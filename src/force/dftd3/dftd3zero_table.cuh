@@ -17,18 +17,8 @@
 Parameters of DFT-D3 with zero damping, D3(0):
   pair radii R0 (r0ab) and functional parameters (s6, sr6, s8, sr8).
 
-Source: Grimme DFT-D3 parameters from the dftd3-lib project, commit
-3c99ee981266548a37588abe3a6f5cb56092d51a, lib/core.f90 (subroutines setr0ab and
-setfuncpar, version 3), GPL version 1 or later.
-
-GENERATED, DO NOT EDIT BY HAND: tools/Miscellaneous/for_coding/dftd3_zero_tables/
-gen_d3zero_tables.py parses the numbers from the source (output d3zero_tables.inc and
-SOURCE.txt with the checksum of core.f90 are kept there). Only changes relative to the
-.inc: values written as float literals, and functional names without '-' (the spelling of
-the BJ table in dftd3.cu; "b-p" is "bp86"). Included by dftd3.cu only.
-
 Major contributors:
-  Michio Katouda: D3(0) tables and zero damping of dftd3.
+  Michio Katouda: initial implementation.
 ------------------------------------------------------------------------------*/
 #pragma once
 

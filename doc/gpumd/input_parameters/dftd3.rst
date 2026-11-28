@@ -27,10 +27,9 @@ This keyword can be put anywhere in the ``run.in`` input file.
 Both dampings are implemented for the two-body term only; the three-body (Axilrod-Teller-Muto) term is not included.
 With ``bj``, a full list of supported functionals can be found from the following link: https://www.chemiebn.uni-bonn.de/pctc/mulliken-center/software/dft-d3/functionalsbj
 
-With ``zero``, the parameters are those of the DFT-D3 method [Grimme2010]_, and only the elements H to Rn (atomic number up to 86) are supported, because for the elements Fr to Pu (87 to 94) the available parameter tables disagree with each other and the correct values are not verified.
-The check is made at the first force evaluation, when the atom types of the system are known; the elements listed in the model file do not matter.
-The functional name must be in lower case and one of the following (``hf`` is Hartree-Fock): ``slaterdiracexchange``, ``blyp``, ``bp86``, ``b97d``, ``revpbe``, ``pbe``, ``pbesol``, ``rpw86pbe``, ``rpbe``, ``tpss``, ``b3lyp``, ``pbe0``, ``hse06``, ``revpbe38``, ``pw6b95``, ``tpss0``, ``b2plyp``, ``pwpb95``, ``b2gpplyp``, ``ptpss``, ``hf``, ``mpwlyp``, ``bpbe``, ``bhlyp``, ``tpssh``, ``pwb6k``, ``b1b95``, ``bop``, ``olyp``, ``opbe``, ``ssb``, ``revssb``, ``otpss``, ``b3pw91``, ``revpbe0``, ``pbe38``, ``mpw1b95``, ``mpwb1k``, ``bmk``, ``camb3lyp``, ``lcwpbe``, ``m05``, ``m052x``, ``m06l``, ``m06``, ``m062x``, ``m06hf``, ``hcth120``.
-If the functional is not available for the chosen damping, or the system contains an element that is not supported, the run stops with an error message; there is no fallback to the other damping.
+With ``zero``, the parameters are those of the DFT-D3 method [Grimme2010]_, and only the elements H to Rn (atomic number up to 86) are supported.
+The functional name is case-insensitive and must be one of the following (``hf`` is Hartree-Fock): ``slaterdiracexchange``, ``blyp``, ``bp86``, ``b97d``, ``revpbe``, ``pbe``, ``pbesol``, ``rpw86pbe``, ``rpbe``, ``tpss``, ``b3lyp``, ``pbe0``, ``hse06``, ``revpbe38``, ``pw6b95``, ``tpss0``, ``b2plyp``, ``pwpb95``, ``b2gpplyp``, ``ptpss``, ``hf``, ``mpwlyp``, ``bpbe``, ``bhlyp``, ``tpssh``, ``pwb6k``, ``b1b95``, ``bop``, ``olyp``, ``opbe``, ``ssb``, ``revssb``, ``otpss``, ``b3pw91``, ``revpbe0``, ``pbe38``, ``mpw1b95``, ``mpwb1k``, ``bmk``, ``camb3lyp``, ``lcwpbe``, ``m05``, ``m052x``, ``m06l``, ``m06``, ``m062x``, ``m06hf``, ``hcth120``.
+If the functional is not available for the chosen damping, or the system contains an unsupported element, the run stops with an error message.
 
 Output
 ------
@@ -50,7 +49,7 @@ This will add the DFT-D3 dispersion correction (BJ damping) to NEP with the PBE 
 
   dftd3 pbe 12 6 zero
 
-This is the same, but with the zero damping, D3(0). See ``examples/gpumd_dftd3_zero``.
+This is the same, but with the zero damping, D3(0).
 
 Notes
 -----
