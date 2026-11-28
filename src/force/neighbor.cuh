@@ -182,6 +182,36 @@ struct NeighborRequirement {
   int capacity;
 };
 
+// Reference coordinates for a list that remains valid within a displacement budget.
+class NeighborListReference
+{
+public:
+  bool needs_rebuild(
+    const Box& box,
+    const GPU_Vector<double>& position,
+    double skin,
+    double deformation_range,
+    const GPU_Vector<int>* species = nullptr);
+  void save(
+    const Box& box, const GPU_Vector<double>& position, const GPU_Vector<int>* species = nullptr);
+  void resize(size_t position_size, size_t species_size = 0);
+  size_t position_size() const { return reference_position.size(); }
+  void invalidate() { ready = false; }
+
+private:
+  Box reference_box;
+  GPU_Vector<double> reference_position;
+  GPU_Vector<int> reference_species;
+  GPU_Vector<int> rebuild;
+  bool ready = false;
+};
+
+struct CompactNeighborList {
+  GPU_Vector<int> atoms, near_counts;
+  GPU_Vector<size_t> offsets;
+  size_t entries = 0;
+};
+
 class NeighborManager
 {
 public:
@@ -199,9 +229,20 @@ public:
     GPU_Vector<int>& NL_local);
   double get_supported_cutoff() const;
   void check_cutoff(const double requested_cutoff) const;
+  // The compact list stores each atom's neighbors contiguously, with the near neighbors first.
+  void initialize_compact(double cutoff, double skin, double near_cutoff);
+  bool update_compact(Box& box, const GPU_Vector<double>& position, int* overlap);
+  const CompactNeighborList& get_compact_list() const { return compact_list; }
 
 private:
   Neighbor neighbor;
   NeighborRequirement requirement;
   bool initialized;
+  double compact_radius = 0.0;
+  double compact_skin = 0.0;
+  double compact_near_squared = 0.0;
+  NeighborListReference compact_reference;
+  CompactNeighborList compact_list;
+  GPU_Vector<size_t> compact_counts;
+  GPU_Vector<int> compact_cell_count, compact_cell_offset, compact_cell_atoms;
 };

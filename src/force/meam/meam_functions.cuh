@@ -14,7 +14,7 @@
 */
 /*----------------------------------------------------------------------------80
 Major contributors:
-  OpenAI Codex: Initial implementation.
+  Xiaojian Sun: MEAM support and validation.
 ------------------------------------------------------------------------------*/
 
 #pragma once

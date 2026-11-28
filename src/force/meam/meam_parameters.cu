@@ -14,7 +14,7 @@
 */
 /*----------------------------------------------------------------------------80
 Major contributors:
-  OpenAI Codex: Initial implementation.
+  Xiaojian Sun: MEAM support and validation.
 ------------------------------------------------------------------------------*/
 
 #include "meam_functions.cuh"
@@ -351,15 +351,18 @@ int read_overrides(
             input_error(file, "theta must be in (0, 180] degrees");
           }
           pair.half_angle = degrees * (1.5707963267948966 / 180.0);
+        } else if (key == "Ec") {
+          pair.cohesive = scalar();
+        } else if (key == "delta") {
+          pair.delta = scalar();
+        } else if (key == "re") {
+          pair.re = scalar();
+        } else if (key == "alpha") {
+          pair.alpha = scalar();
+        } else if (key == "attrac") {
+          pair.attraction = scalar();
         } else {
-          const std::map<std::string, double PairInput::*> properties{
-            {"Ec", &PairInput::cohesive},
-            {"delta", &PairInput::delta},
-            {"re", &PairInput::re},
-            {"alpha", &PairInput::alpha},
-            {"attrac", &PairInput::attraction},
-            {"repuls", &PairInput::repulsion}};
-          pair.*properties.at(key) = scalar();
+          pair.repulsion = scalar();
         }
       } else {
         input_error(file, "unsupported parameter '" + key + "'");

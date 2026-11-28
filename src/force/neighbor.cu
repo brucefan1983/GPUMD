@@ -20,13 +20,16 @@ Major contributors:
   Zheyong Fan: Initial implementation.
   Hekai Bu: Separate intralayer and interlayer neighbors.
   Yixin Deng: Fixed integer overflow in neighbor-list indexing and allocation.
+  Xiaojian Sun: Compact neighbor lists and rebuild checks for deforming boxes.
 ------------------------------------------------------------------------------*/
 
 #include "neighbor.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <limits>
 #include <thrust/execution_policy.h>
 #include <thrust/scan.h>
 
@@ -752,6 +755,143 @@ __global__ void gpu_find_local_neighbor_from_global(
   g_NN_local[n1] = count_local;
 }
 
+struct MotionCheck {
+  double affine[9];
+  double tolerance_squared;
+};
+
+template <bool CheckSpecies>
+__global__ void check_neighbor_motion(
+  Box box,
+  int atoms,
+  const double* positions,
+  const double* reference,
+  MotionCheck check,
+  int* rebuild,
+  const int* species,
+  const int* reference_species)
+{
+  const int atom = blockIdx.x * blockDim.x + threadIdx.x;
+  if (atom < atoms) {
+    if (CheckSpecies) {
+      if (species[atom] != reference_species[atom]) {
+        atomicExch(rebuild, 1);
+        return;
+      }
+    }
+    const double x = reference[atom];
+    const double y = reference[atom + atoms];
+    const double z = reference[atom + 2 * atoms];
+    const auto a = check.affine;
+    double dx = positions[atom] - (a[0] * x + a[1] * y + a[2] * z);
+    double dy = positions[atom + atoms] - (a[3] * x + a[4] * y + a[5] * z);
+    double dz = positions[atom + 2 * atoms] - (a[6] * x + a[7] * y + a[8] * z);
+    apply_mic(box, dx, dy, dz);
+    if (dx * dx + dy * dy + dz * dz > check.tolerance_squared) {
+      atomicExch(rebuild, 1);
+    }
+  }
+}
+
+double neighbor_motion_limit(const Box& current, const Box& old, MotionCheck& check)
+{
+  double distortion_squared = 0.0;
+  for (int row = 0; row < 3; ++row) {
+    for (int col = 0; col < 3; ++col) {
+      double value = 0.0;
+      for (int k = 0; k < 3; ++k) {
+        value += current.cpu_h[row * 3 + k] * old.cpu_h[9 + k * 3 + col];
+      }
+      check.affine[row * 3 + col] = value;
+      const double delta = value - (row == col ? 1.0 : 0.0);
+      distortion_squared += delta * delta;
+    }
+  }
+  // The Frobenius norm bounds the contraction of any periodic image vector.
+  return sqrt(distortion_squared);
+}
+
+struct CellList {
+  int nx, ny, nz;
+  const int* count;
+  const int* offset;
+  const int* atoms;
+};
+
+__global__ void make_compact_neighbors(
+  Box box,
+  int atoms,
+  const double* positions,
+  CellList cells,
+  double cutoff,
+  double near2,
+  int* near_counts,
+  size_t* counts,
+  const size_t* offsets,
+  int* neighbors,
+  int* overlap)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= atoms) {
+    return;
+  }
+  const double x = positions[i];
+  const double y = positions[i + atoms];
+  const double z = positions[i + 2 * atoms];
+  int cx, cy, cz, cell;
+  find_cell_id(box, x, y, z, 1.0 / cutoff, cells.nx, cells.ny, cells.nz, cx, cy, cz, cell);
+  const int sx = min(3, cells.nx);
+  const int sy = min(3, cells.ny);
+  const int sz = min(3, cells.nz);
+  const int bx = -sx / 2;
+  const int ex = bx + sx;
+  const int by = -sy / 2;
+  const int ey = by + sy;
+  const int bz = -sz / 2;
+  const int ez = bz + sz;
+  size_t count = 0;
+  int near_index = 0;
+  int far_index = neighbors ? near_counts[i] : 0;
+  for (int iz = bz; iz < ez; ++iz) {
+    const int bin_z = (cz + iz + cells.nz) % cells.nz;
+    for (int iy = by; iy < ey; ++iy) {
+      const int bin_y = (cy + iy + cells.ny) % cells.ny;
+      for (int ix = bx; ix < ex; ++ix) {
+        const int bin_x = (cx + ix + cells.nx) % cells.nx;
+        const int c = (bin_z * cells.ny + bin_y) * cells.nx + bin_x;
+        const int end = cells.offset[c] + cells.count[c];
+        for (int k = cells.offset[c]; k < end; ++k) {
+          const int j = cells.atoms[k];
+          if (i == j) {
+            continue;
+          }
+          double dx = positions[j] - x;
+          double dy = positions[j + atoms] - y;
+          double dz = positions[j + 2 * atoms] - z;
+          apply_mic(box, dx, dy, dz);
+          const double r2 = dx * dx + dy * dy + dz * dz;
+          if (r2 < cutoff * cutoff) {
+            const bool close = r2 < near2;
+            if (neighbors) {
+              neighbors[offsets[i] + (close ? near_index++ : far_index++)] = j;
+            } else {
+              near_index += close;
+              if (overlap && r2 == 0.0) {
+                atomicMax(overlap, 1);
+              }
+            }
+            ++count;
+          }
+        }
+      }
+    }
+  }
+  if (counts) {
+    counts[i] = count;
+    near_counts[i] = near_index;
+  }
+}
+
 } // namespace
 
 int Neighbor::check_atom_distance(Box& box, const double* x, const double* y, const double* z)
@@ -874,6 +1014,185 @@ void NeighborManager::update(
   Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position_per_atom)
 {
   neighbor.find_neighbor_global(requirement.rc, box, type, position_per_atom);
+}
+
+bool NeighborListReference::needs_rebuild(
+  const Box& box,
+  const GPU_Vector<double>& position,
+  double skin,
+  double deformation_range,
+  const GPU_Vector<int>* species)
+{
+  if (
+    !ready || position.size() != reference_position.size() ||
+    (species && species->size() != reference_species.size()) || box.pbc_x != reference_box.pbc_x ||
+    box.pbc_y != reference_box.pbc_y || box.pbc_z != reference_box.pbc_z) {
+    return true;
+  }
+
+  MotionCheck check{};
+  const double deformation = neighbor_motion_limit(box, reference_box, check);
+  // Reserve part of the skin for box deformation before allowing atomic motion.
+  const double displacement = 0.5 * (skin - deformation_range * deformation);
+  if (!(displacement > 0.0)) {
+    return true;
+  }
+  check.tolerance_squared = displacement * displacement;
+  rebuild.fill(0);
+  const int atoms = position.size() / 3;
+  constexpr int block_size = 128;
+  const int blocks = (atoms - 1) / block_size + 1;
+  if (species) {
+    check_neighbor_motion<true><<<blocks, block_size>>>(
+      box,
+      atoms,
+      position.data(),
+      reference_position.data(),
+      check,
+      rebuild.data(),
+      species->data(),
+      reference_species.data());
+  } else {
+    check_neighbor_motion<false><<<blocks, block_size>>>(
+      box,
+      atoms,
+      position.data(),
+      reference_position.data(),
+      check,
+      rebuild.data(),
+      nullptr,
+      nullptr);
+  }
+  GPU_CHECK_KERNEL
+  int result = 0;
+  rebuild.copy_to_host(&result);
+  return result != 0;
+}
+
+void NeighborListReference::resize(size_t position_size, size_t species_size)
+{
+  if (reference_position.size() != position_size) {
+    reference_position.resize(position_size);
+    ready = false;
+  }
+  if (reference_species.size() != species_size) {
+    reference_species.resize(species_size);
+    ready = false;
+  }
+  if (rebuild.size() == 0) {
+    rebuild.resize(1);
+  }
+}
+
+void NeighborListReference::save(
+  const Box& box, const GPU_Vector<double>& position, const GPU_Vector<int>* species)
+{
+  resize(position.size(), species ? species->size() : 0);
+  CHECK(gpuMemcpy(
+    reference_position.data(),
+    position.data(),
+    position.size() * sizeof(double),
+    gpuMemcpyDeviceToDevice));
+  if (species) {
+    CHECK(gpuMemcpy(
+      reference_species.data(),
+      species->data(),
+      species->size() * sizeof(int),
+      gpuMemcpyDeviceToDevice));
+  }
+  reference_box = box;
+  ready = true;
+}
+
+void NeighborManager::initialize_compact(double cutoff, double skin, double near_cutoff)
+{
+  compact_radius = cutoff;
+  compact_skin = skin;
+  compact_near_squared = near_cutoff * near_cutoff;
+  compact_reference.invalidate();
+}
+
+bool NeighborManager::update_compact(Box& box, const GPU_Vector<double>& position, int* overlap)
+{
+  const int atoms = position.size() / 3;
+  if (atoms == 0) {
+    return false;
+  }
+  const double list_radius = compact_radius + compact_skin;
+  int bins[3];
+  // Computing the bin counts also updates the current thickness of the box.
+  box.get_num_bins(list_radius, bins);
+  if (
+    (box.pbc_x && box.thickness_x <= 2.0 * compact_radius) ||
+    (box.pbc_y && box.thickness_y <= 2.0 * compact_radius) ||
+    (box.pbc_z && box.thickness_z <= 2.0 * compact_radius)) {
+    PRINT_INPUT_ERROR(
+      "Compact neighbor lists require periodic box thickness greater than twice the cutoff.");
+  }
+  if (!compact_reference.needs_rebuild(box, position, compact_skin, list_radius)) {
+    return false;
+  }
+  auto& list = compact_list;
+  if (list.near_counts.size() != static_cast<size_t>(atoms)) {
+    list.near_counts.resize(atoms);
+    list.offsets.resize(atoms + 1);
+    compact_counts.resize(atoms + 1);
+    compact_cell_atoms.resize(atoms);
+  }
+  for (int& count : bins) {
+    count = std::max(1, count);
+  }
+  find_cell_list(
+    list_radius, bins, box, position, compact_cell_count, compact_cell_offset, compact_cell_atoms);
+  const CellList cells{
+    bins[0],
+    bins[1],
+    bins[2],
+    compact_cell_count.data(),
+    compact_cell_offset.data(),
+    compact_cell_atoms.data()};
+  CHECK(gpuMemset(compact_counts.data() + atoms, 0, sizeof(size_t)));
+  constexpr int block_size = 128;
+  const int blocks = (atoms - 1) / block_size + 1;
+  make_compact_neighbors<<<blocks, block_size>>>(
+    box,
+    atoms,
+    position.data(),
+    cells,
+    list_radius,
+    compact_near_squared,
+    list.near_counts.data(),
+    compact_counts.data(),
+    nullptr,
+    nullptr,
+    overlap);
+  GPU_CHECK_KERNEL
+  thrust::exclusive_scan(
+    thrust::device, compact_counts.data(), compact_counts.data() + atoms + 1, list.offsets.data());
+  list.offsets.copy_to_host(&list.entries, 1, atoms);
+  if (list.entries > static_cast<size_t>(std::numeric_limits<int>::max())) {
+    PRINT_INPUT_ERROR("Compact neighbor list exceeds the supported bond index range.");
+  }
+  if (list.entries > list.atoms.size()) {
+    list.atoms.resize(list.entries + list.entries / 8);
+  }
+  if (list.entries) {
+    make_compact_neighbors<<<blocks, block_size>>>(
+      box,
+      atoms,
+      position.data(),
+      cells,
+      list_radius,
+      compact_near_squared,
+      list.near_counts.data(),
+      nullptr,
+      list.offsets.data(),
+      list.atoms.data(),
+      nullptr);
+    GPU_CHECK_KERNEL
+  }
+  compact_reference.save(box, position);
+  return true;
 }
 
 const GPU_Vector<int>& NeighborManager::get_candidate_NN() const { return neighbor.NN; }

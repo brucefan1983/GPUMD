@@ -15,8 +15,42 @@
 
 #pragma once
 
+#include "force/neighbor.cuh"
 #include "force/potential.cuh"
-#include <memory>
+#include "meam_parameters.cuh"
+
+struct MeamScreeningLimits {
+  MeamScreen precise;
+  float minimum;
+  float maximum;
+};
+
+struct MeamEmbeddingGradient {
+  double radial;
+  double weight[3], weight2[3];
+  double dipole[3], quadrupole[6], octupole[10];
+  double quadrupole_trace, octupole_trace[3];
+};
+
+struct MEAM_Data {
+  MeamSettings settings;
+  double candidate_radius;
+  GPU_Vector<MeamElement> elements;
+  GPU_Vector<MeamScreeningLimits> screens;
+  GPU_Vector<double> bounds;
+  GPU_Vector<MeamSpline> tables;
+  GPU_Vector<double> density_table, radial_exponents;
+  GPU_Vector<size_t> reverse;
+  GPU_Vector<int> overlap, active_atoms, active_edges, k_bonds, active_count, k_count;
+  GPU_Vector<double> bond_ci, bond_cj;
+  size_t list_capacity = 0;
+  GPU_Vector<double> screening, inverse_re;
+  GPU_Vector<int> tabulate_density;
+  GPU_Vector<unsigned long long> partial_screeners, certificates;
+  GPU_Vector<unsigned char> previous_blocker;
+  NeighborListReference screen_reference;
+  GPU_Vector<MeamEmbeddingGradient> gradients;
+};
 
 class MEAM : public Potential
 {
@@ -24,7 +58,6 @@ public:
   using Potential::compute;
 
   MEAM(const char* filename, int number_of_types);
-  ~MEAM() override;
 
   void compute(
     Box& box,
@@ -35,6 +68,6 @@ public:
     GPU_Vector<double>& virial) override;
 
 private:
-  struct Data;
-  std::unique_ptr<Data> data_;
+  MEAM_Data meam_data;
+  NeighborManager neighbor_manager;
 };
