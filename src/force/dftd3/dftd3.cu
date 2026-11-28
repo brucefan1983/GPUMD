@@ -1026,45 +1026,45 @@ void DFTD3::compute_small_box(
   GPU_CHECK_KERNEL
 
   if (dftd3_para.damping == 0) {
-    add_dftd3_force_small_box<false><<<(N - 1) / 64 + 1, 64>>>(
-      dftd3_para,
-      N,
-      NN_radial.data(),
-      NL_radial.data(),
-      type.data(),
-      c6_ref.data(),
-      cn_w.data(),
-      cn_dw.data(),
-      r12.data(),
-      r12.data() + size_x12,
-      r12.data() + size_x12 * 2,
-      potential_per_atom.data(),
-      force_per_atom.data(),
-      force_per_atom.data() + N,
-      force_per_atom.data() + N * 2,
-      virial_per_atom.data(),
-      dc6_sum.data(),
-      dc8_sum.data());
+      add_dftd3_force_small_box<false><<<(N - 1) / 64 + 1, 64>>>(
+        dftd3_para,
+        N,
+        NN_radial.data(),
+        NL_radial.data(),
+        type.data(),
+        c6_ref.data(),
+        cn_w.data(),
+        cn_dw.data(),
+        r12.data(),
+        r12.data() + size_x12,
+        r12.data() + size_x12 * 2,
+        potential_per_atom.data(),
+        force_per_atom.data(),
+        force_per_atom.data() + N,
+        force_per_atom.data() + N * 2,
+        virial_per_atom.data(),
+        dc6_sum.data(),
+        dc8_sum.data());
   } else {
-    add_dftd3_force_small_box<true><<<(N - 1) / 64 + 1, 64>>>(
-      dftd3_para,
-      N,
-      NN_radial.data(),
-      NL_radial.data(),
-      type.data(),
-      c6_ref.data(),
-      cn_w.data(),
-      cn_dw.data(),
-      r12.data(),
-      r12.data() + size_x12,
-      r12.data() + size_x12 * 2,
-      potential_per_atom.data(),
-      force_per_atom.data(),
-      force_per_atom.data() + N,
-      force_per_atom.data() + N * 2,
-      virial_per_atom.data(),
-      dc6_sum.data(),
-      dc8_sum.data());
+      add_dftd3_force_small_box<true><<<(N - 1) / 64 + 1, 64>>>(
+        dftd3_para,
+        N,
+        NN_radial.data(),
+        NL_radial.data(),
+        type.data(),
+        c6_ref.data(),
+        cn_w.data(),
+        cn_dw.data(),
+        r12.data(),
+        r12.data() + size_x12,
+        r12.data() + size_x12 * 2,
+        potential_per_atom.data(),
+        force_per_atom.data(),
+        force_per_atom.data() + N,
+        force_per_atom.data() + N * 2,
+        virial_per_atom.data(),
+        dc6_sum.data(),
+        dc8_sum.data());
   }
   GPU_CHECK_KERNEL
 
@@ -1150,57 +1150,57 @@ void DFTD3::compute_large_box(
   GPU_CHECK_KERNEL
 
   if (dftd3_para.damping == 0) {
-    find_dftd3_force_large_box<false><<<(N - 1) / 64 + 1, 64>>>(
-      dftd3_para,
-      rc_radial,
-      N,
-      num_bins_radial[0],
-      num_bins_radial[1],
-      num_bins_radial[2],
-      box,
-      type.data(),
-      cell_count_radial.data(),
-      cell_count_sum_radial.data(),
-      cell_contents_radial.data(),
-      c6_ref.data(),
-      cn_w.data(),
-      cn_dw.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + N,
-      position_per_atom.data() + N * 2,
-      potential_per_atom.data(),
-      force_per_atom.data(),
-      force_per_atom.data() + N,
-      force_per_atom.data() + N * 2,
-      virial_per_atom.data(),
-      dc6_sum.data(),
-      dc8_sum.data());
+      find_dftd3_force_large_box<false><<<(N - 1) / 64 + 1, 64>>>(
+        dftd3_para,
+        rc_radial,
+        N,
+        num_bins_radial[0],
+        num_bins_radial[1],
+        num_bins_radial[2],
+        box,
+        type.data(),
+        cell_count_radial.data(),
+        cell_count_sum_radial.data(),
+        cell_contents_radial.data(),
+        c6_ref.data(),
+        cn_w.data(),
+        cn_dw.data(),
+        position_per_atom.data(),
+        position_per_atom.data() + N,
+        position_per_atom.data() + N * 2,
+        potential_per_atom.data(),
+        force_per_atom.data(),
+        force_per_atom.data() + N,
+        force_per_atom.data() + N * 2,
+        virial_per_atom.data(),
+        dc6_sum.data(),
+        dc8_sum.data());
   } else {
-    find_dftd3_force_large_box<true><<<(N - 1) / 64 + 1, 64>>>(
-      dftd3_para,
-      rc_radial,
-      N,
-      num_bins_radial[0],
-      num_bins_radial[1],
-      num_bins_radial[2],
-      box,
-      type.data(),
-      cell_count_radial.data(),
-      cell_count_sum_radial.data(),
-      cell_contents_radial.data(),
-      c6_ref.data(),
-      cn_w.data(),
-      cn_dw.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + N,
-      position_per_atom.data() + N * 2,
-      potential_per_atom.data(),
-      force_per_atom.data(),
-      force_per_atom.data() + N,
-      force_per_atom.data() + N * 2,
-      virial_per_atom.data(),
-      dc6_sum.data(),
-      dc8_sum.data());
+      find_dftd3_force_large_box<true><<<(N - 1) / 64 + 1, 64>>>(
+        dftd3_para,
+        rc_radial,
+        N,
+        num_bins_radial[0],
+        num_bins_radial[1],
+        num_bins_radial[2],
+        box,
+        type.data(),
+        cell_count_radial.data(),
+        cell_count_sum_radial.data(),
+        cell_contents_radial.data(),
+        c6_ref.data(),
+        cn_w.data(),
+        cn_dw.data(),
+        position_per_atom.data(),
+        position_per_atom.data() + N,
+        position_per_atom.data() + N * 2,
+        potential_per_atom.data(),
+        force_per_atom.data(),
+        force_per_atom.data() + N,
+        force_per_atom.data() + N * 2,
+        virial_per_atom.data(),
+        dc6_sum.data(),
+        dc8_sum.data());
   }
   GPU_CHECK_KERNEL
 
@@ -1292,6 +1292,9 @@ void DFTD3::initialize(
     return std::tolower(c);
   });
 
+  if (damping != "bj" && damping != "zero") {
+    PRINT_INPUT_ERROR("dftd3 damping must be bj or zero.");
+  }
   const bool zero_damping = (damping == "zero");
   dftd3_para.damping = zero_damping ? 1 : 0;
   bool valid = false;
@@ -1308,10 +1311,8 @@ void DFTD3::initialize(
       }
     }
     if (!valid) {
-      std::cout << "The " << functional
-                << " functional is not supported for DFT-D3 with zero damping.\n"
-                << std::endl;
-      exit(1);
+      std::string msg = "dftd3 zero damping does not support the functional " + functional + ".";
+      PRINT_INPUT_ERROR(msg.c_str());
     }
   }
   valid = valid || set_para(functional, "b1b95", 1.000, 0.2092, 1.4507, 5.5545, dftd3_para);
