@@ -178,6 +178,7 @@ void find_cell_list(
   const int* num_bins,
   Box& box,
   const GPU_Vector<double>& position_per_atom,
+  GPU_Exclusive_Scan& scan,
   GPU_Vector<int>& cell_count,
   GPU_Vector<int>& cell_count_sum,
   GPU_Vector<int>& cell_contents)
@@ -205,8 +206,7 @@ void find_cell_list(
     box, N, cell_count.data(), x, y, z, num_bins[0], num_bins[1], num_bins[2], rc_inv);
   GPU_CHECK_KERNEL
 
-  thrust::exclusive_scan(
-    thrust::device, cell_count.data(), cell_count.data() + N_cells, cell_count_sum.data());
+  scan.run(cell_count.data(), cell_count_sum.data(), N_cells, nullptr);
 
   CHECK(gpuMemset(cell_count.data(), 0, sizeof(int) * N_cells));
 
@@ -241,6 +241,7 @@ void find_cell_list(
   Box& box,
   const int N,
   const GPU_Vector<double>& position_per_atom,
+  GPU_Exclusive_Scan& scan,
   GPU_Vector<int>& cell_count,
   GPU_Vector<int>& cell_count_sum,
   GPU_Vector<int>& cell_contents)
@@ -276,15 +277,7 @@ void find_cell_list(
     box, N, cell_count.data(), x, y, z, num_bins[0], num_bins[1], num_bins[2], rc_inv);
   GPU_CHECK_KERNEL
 
-  thrust::exclusive_scan(
-#ifdef USE_HIP
-    thrust::hip::par.on(stream),
-#else
-    thrust::cuda::par.on(stream),
-#endif
-    cell_count.data(),
-    cell_count.data() + N_cells,
-    cell_count_sum.data());
+  scan.run(cell_count.data(), cell_count_sum.data(), N_cells, stream);
 
   set_to_zero<<<(cell_count.size() - 1) / 64 + 1, 64, 0, stream>>>(
     cell_count.size(), cell_count.data());
@@ -313,6 +306,7 @@ void find_neighbor(
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
+  GPU_Exclusive_Scan& scan,
   GPU_Vector<int>& cell_count,
   GPU_Vector<int>& cell_count_sum,
   GPU_Vector<int>& cell_contents,
@@ -332,7 +326,14 @@ void find_neighbor(
   box.get_num_bins(rc_cell_list, num_bins);
 
   find_cell_list(
-    rc_cell_list, num_bins, box, position_per_atom, cell_count, cell_count_sum, cell_contents);
+    rc_cell_list,
+    num_bins,
+    box,
+    position_per_atom,
+    scan,
+    cell_count,
+    cell_count_sum,
+    cell_contents);
 
   gpu_find_neighbor_ON1<<<grid_size, block_size>>>(
     box,
@@ -462,6 +463,7 @@ void find_neighbor_ilp(
   const int* group_label,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
+  GPU_Exclusive_Scan& scan,
   GPU_Vector<int>& cell_count,
   GPU_Vector<int>& cell_count_sum,
   GPU_Vector<int>& cell_contents,
@@ -483,7 +485,14 @@ void find_neighbor_ilp(
   box.get_num_bins(rc_cell_list, num_bins);
 
   find_cell_list(
-    rc_cell_list, num_bins, box, position_per_atom, cell_count, cell_count_sum, cell_contents);
+    rc_cell_list,
+    num_bins,
+    box,
+    position_per_atom,
+    scan,
+    cell_count,
+    cell_count_sum,
+    cell_contents);
 
   gpu_find_neighbor_ON1_ilp<<<grid_size, block_size>>>(
     box,
@@ -611,6 +620,7 @@ void find_neighbor_SW(
   const int* group_label,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
+  GPU_Exclusive_Scan& scan,
   GPU_Vector<int>& cell_count,
   GPU_Vector<int>& cell_count_sum,
   GPU_Vector<int>& cell_contents,
@@ -630,7 +640,14 @@ void find_neighbor_SW(
   box.get_num_bins(rc_cell_list, num_bins);
 
   find_cell_list(
-    rc_cell_list, num_bins, box, position_per_atom, cell_count, cell_count_sum, cell_contents);
+    rc_cell_list,
+    num_bins,
+    box,
+    position_per_atom,
+    scan,
+    cell_count,
+    cell_count_sum,
+    cell_contents);
 
   gpu_find_neighbor_ON1_SW<<<grid_size, block_size>>>(
     box,
@@ -937,6 +954,7 @@ void Neighbor::find_neighbor_global(
       box,
       type,
       position_per_atom,
+      cell_scan_,
       cell_count,
       cell_count_sum,
       cell_contents,
@@ -1143,7 +1161,14 @@ bool NeighborManager::update_compact(Box& box, const GPU_Vector<double>& positio
     count = std::max(1, count);
   }
   find_cell_list(
-    list_radius, bins, box, position, compact_cell_count, compact_cell_offset, compact_cell_atoms);
+    list_radius,
+    bins,
+    box,
+    position,
+    compact_cell_scan,
+    compact_cell_count,
+    compact_cell_offset,
+    compact_cell_atoms);
   const CellList cells{
     bins[0],
     bins[1],
@@ -1167,6 +1192,7 @@ bool NeighborManager::update_compact(Box& box, const GPU_Vector<double>& positio
     nullptr,
     overlap);
   GPU_CHECK_KERNEL
+  // Accumulate in size_t so the total can be checked before converting to bond indices.
   thrust::exclusive_scan(
     thrust::device, compact_counts.data(), compact_counts.data() + atoms + 1, list.offsets.data());
   list.offsets.copy_to_host(&list.entries, 1, atoms);
