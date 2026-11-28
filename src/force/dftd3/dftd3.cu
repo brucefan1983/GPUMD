@@ -216,6 +216,42 @@ static __device__ __forceinline__ void d3_zero_pair(
   f2 = d12_2 > 0.0f ? 0.5f * (p.s6 * c6 * g6 * h6 + p.s8 * c8 * g8 * h8) / d12_2 : 0.0f;
 }
 
+// Damping-dependent part of one pair. c8_over_c6 and d12_2 are in the units of the callers.
+// Outputs: pe = half of the pair energy magnitude (full neighbor list), f2 = force factor
+// (force on atom 1 = 2 f2 r12), damp_6 and damp_8: the damped C6 and C8 functions, used for the
+// coordination number derivative.
+template <bool zero_damping>
+static __device__ __forceinline__ void d3_pair(
+  const DFTD3::DFTD3_Para& dftd3_para,
+  const int z1,
+  const int z2,
+  const float c6,
+  const float c8,
+  const float c8_over_c6,
+  const float d12_2,
+  float& pe,
+  float& f2,
+  float& damp_6,
+  float& damp_8)
+{
+  if (zero_damping) {
+    d3_zero_pair(dftd3_para, z1, z2, c6, c8, d12_2, pe, f2, damp_6, damp_8);
+  } else {
+    float d12_4 = d12_2 * d12_2;
+    float d12_6 = d12_4 * d12_2;
+    float d12_8 = d12_6 * d12_2;
+    float damp = dftd3_para.a1 * sqrt(c8_over_c6) + dftd3_para.a2;
+    float damp_2 = damp * damp;
+    float damp_4 = damp_2 * damp_2;
+    damp_6 = 1.0f / (d12_6 + damp_4 * damp_2);
+    damp_8 = 1.0f / (d12_8 + damp_4 * damp_4);
+    pe = (dftd3_para.s6 * c6 * damp_6 + dftd3_para.s8 * c8 * damp_8) * 0.5f;
+    f2 = dftd3_para.s6 * c6 * 3.0f * d12_4 * (damp_6 * damp_6) +
+         dftd3_para.s8 * c8 * 4.0f * d12_6 * (damp_8 * damp_8);
+  }
+}
+
+template <bool zero_damping>
 void __global__ add_dftd3_force_small_box(
   DFTD3::DFTD3_Para dftd3_para,
   const int N,
@@ -261,9 +297,6 @@ void __global__ add_dftd3_force_small_box(
       int z12 = z_small * max_elem - (z_small * (z_small - 1)) / 2 + (z_large - z_small);
       float r12[3] = {g_x12[index], g_y12[index], g_z12[index]};
       float d12_2 = r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2];
-      float d12_4 = d12_2 * d12_2;
-      float d12_6 = d12_4 * d12_2;
-      float d12_8 = d12_6 * d12_2;
       float c6 = 0.0f;
       float dc6 = 0.0f;
       int num_cn_2 = num_cn[z2];
@@ -277,100 +310,8 @@ void __global__ add_dftd3_force_small_box(
 
       float c8_over_c6 = 3.0f * r2r4[z1] * r2r4[z2] * Bohr2;
       float c8 = c6 * c8_over_c6;
-      float damp = dftd3_para.a1 * sqrt(c8_over_c6) + dftd3_para.a2;
-      float damp_2 = damp * damp;
-      float damp_4 = damp_2 * damp_2;
-      float damp_6 = 1.0f / (d12_6 + damp_4 * damp_2);
-      float damp_8 = 1.0f / (d12_8 + damp_4 * damp_4);
-      s_potential -= (dftd3_para.s6 * c6 * damp_6 + dftd3_para.s8 * c8 * damp_8) * 0.5f;
-      float f2 = dftd3_para.s6 * c6 * 3.0f * d12_4 * (damp_6 * damp_6) +
-                 dftd3_para.s8 * c8 * 4.0f * d12_6 * (damp_8 * damp_8);
-      float f12[3] = {r12[0] * f2, r12[1] * f2, r12[2] * f2};
-      atomicAdd(&g_fx[n1], double(f12[0]));
-      atomicAdd(&g_fy[n1], double(f12[1]));
-      atomicAdd(&g_fz[n1], double(f12[2]));
-      atomicAdd(&g_fx[n2], double(-f12[0]));
-      atomicAdd(&g_fy[n2], double(-f12[1]));
-      atomicAdd(&g_fz[n2], double(-f12[2]));
-      atomicAdd(&g_virial[n2 + 0 * N], double(-r12[0] * f12[0]));
-      atomicAdd(&g_virial[n2 + 1 * N], double(-r12[1] * f12[1]));
-      atomicAdd(&g_virial[n2 + 2 * N], double(-r12[2] * f12[2]));
-      atomicAdd(&g_virial[n2 + 3 * N], double(-r12[0] * f12[1]));
-      atomicAdd(&g_virial[n2 + 4 * N], double(-r12[0] * f12[2]));
-      atomicAdd(&g_virial[n2 + 5 * N], double(-r12[1] * f12[2]));
-      atomicAdd(&g_virial[n2 + 6 * N], double(-r12[1] * f12[0]));
-      atomicAdd(&g_virial[n2 + 7 * N], double(-r12[2] * f12[0]));
-      atomicAdd(&g_virial[n2 + 8 * N], double(-r12[2] * f12[1]));
-      dc6_sum += dc6 * dftd3_para.s6 * damp_6;
-      dc8_sum += dc6 * c8_over_c6 * dftd3_para.s8 * damp_8;
-    }
-    g_potential[n1] += s_potential;
-    g_dc6_sum[n1] = dc6_sum;
-    g_dc8_sum[n1] = dc8_sum;
-  }
-}
-
-void __global__ add_dftd3_force_small_box_zero(
-  DFTD3::DFTD3_Para dftd3_para,
-  const int N,
-  const int* g_NN_radial,
-  const int* g_NL_radial,
-  const int* g_type,
-  const float* g_c6_ref,
-  const float* g_cn_w,
-  const float* g_cn_dw,
-  const float* g_x12,
-  const float* g_y12,
-  const float* g_z12,
-  double* g_potential,
-  double* g_fx,
-  double* g_fy,
-  double* g_fz,
-  double* g_virial,
-  float* g_dc6_sum,
-  float* g_dc8_sum)
-{
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 < N) {
-    int z1 = dftd3_para.atomic_number[g_type[n1]];
-    int num_cn_1 = num_cn[z1];
-    float w1[max_cn];
-    float dw1[max_cn];
-    for (int i = 0; i < num_cn_1; ++i) {
-      w1[i] = g_cn_w[i * N + n1];
-      dw1[i] = g_cn_dw[i * N + n1];
-    }
-    float dc6_sum = 0.0f;
-    float dc8_sum = 0.0f;
-    float s_potential = 0.0f;
-    for (int i1 = 0; i1 < g_NN_radial[n1]; ++i1) {
-      int index = i1 * N + n1;
-      int n2 = g_NL_radial[index];
-      int z2 = dftd3_para.atomic_number[g_type[n2]];
-      int z_small = z1, z_large = z2;
-      if (z1 > z2) {
-        z_small = z2;
-        z_large = z1;
-      }
-      int z12 = z_small * max_elem - (z_small * (z_small - 1)) / 2 + (z_large - z_small);
-      float r12[3] = {g_x12[index], g_y12[index], g_z12[index]};
-      float d12_2 = r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2];
-      float c6 = 0.0f;
-      float dc6 = 0.0f;
-      int num_cn_2 = num_cn[z2];
-      if (num_cn_1 == 1 && num_cn_2 == 1) {
-        c6 = g_c6_ref[z12 * max_cn2];
-      } else {
-        find_c6_cached(g_c6_ref, N, n2, z1, z2, z12, w1, dw1, g_cn_w, c6, dc6);
-      }
-      c6 *= HartreeBohr6;
-      dc6 *= HartreeBohr6;
-
-      float c8_over_c6 = 3.0f * r2r4[z1] * r2r4[z2] * Bohr2;
-      float c8 = c6 * c8_over_c6;
-      float f2, damp_6, damp_8;
-      float pe;
-      d3_zero_pair(dftd3_para, z1, z2, c6, c8, d12_2, pe, f2, damp_6, damp_8);
+      float pe, f2, damp_6, damp_8;
+      d3_pair<zero_damping>(dftd3_para, z1, z2, c6, c8, c8_over_c6, d12_2, pe, f2, damp_6, damp_8);
       s_potential -= pe;
       float f12[3] = {r12[0] * f2, r12[1] * f2, r12[2] * f2};
       atomicAdd(&g_fx[n1], double(f12[0]));
@@ -733,6 +674,7 @@ __global__ void find_dftd3_coordination_number_large_box(
   find_cn_weights(N, n1, atomic_number_1, cn_temp, g_cn_w, g_cn_dw);
 }
 
+template <bool zero_damping>
 __global__ void find_dftd3_force_large_box(
   const DFTD3::DFTD3_Para dftd3_para,
   const float rc,
@@ -825,9 +767,6 @@ __global__ void find_dftd3_force_large_box(
               z_large = atomic_number_1;
             }
             int z12 = z_small * max_elem - (z_small * (z_small - 1)) / 2 + (z_large - z_small);
-            float d12_4 = d12_2 * d12_2;
-            float d12_6 = d12_4 * d12_2;
-            float d12_8 = d12_6 * d12_2;
             float c6 = 0.0f;
             float dc6 = 0.0f;
             int num_cn_2 = num_cn[atomic_number_2];
@@ -842,161 +781,19 @@ __global__ void find_dftd3_force_large_box(
 
             float c8_over_c6 = 3.0f * r2r4[atomic_number_1] * r2r4[atomic_number_2] * Bohr2;
             float c8 = c6 * c8_over_c6;
-            float damp = dftd3_para.a1 * sqrt(c8_over_c6) + dftd3_para.a2;
-            float damp_2 = damp * damp;
-            float damp_4 = damp_2 * damp_2;
-            float damp_6 = 1.0f / (d12_6 + damp_4 * damp_2);
-            float damp_8 = 1.0f / (d12_8 + damp_4 * damp_4);
-            s_pe -= (dftd3_para.s6 * c6 * damp_6 + dftd3_para.s8 * c8 * damp_8) * 0.5f;
-            float f2 = dftd3_para.s6 * c6 * 3.0f * d12_4 * (damp_6 * damp_6) +
-                       dftd3_para.s8 * c8 * 4.0f * d12_6 * (damp_8 * damp_8);
-            float f12[3] = {r12[0] * f2, r12[1] * f2, r12[2] * f2};
-            s_fx += 2.0f * f12[0];
-            s_fy += 2.0f * f12[1];
-            s_fz += 2.0f * f12[2];
-            s_sxx -= r12[0] * f12[0];
-            s_sxy -= r12[0] * f12[1];
-            s_sxz -= r12[0] * f12[2];
-            s_syx -= r12[1] * f12[0];
-            s_syy -= r12[1] * f12[1];
-            s_syz -= r12[1] * f12[2];
-            s_szx -= r12[2] * f12[0];
-            s_szy -= r12[2] * f12[1];
-            s_szz -= r12[2] * f12[2];
-            dc6_sum += dc6 * dftd3_para.s6 * damp_6;
-            dc8_sum += dc6 * c8_over_c6 * dftd3_para.s8 * damp_8;
-          }
-        }
-      }
-    }
-  }
-  g_fx[n1] += s_fx;
-  g_fy[n1] += s_fy;
-  g_fz[n1] += s_fz;
-  g_virial[n1 + 0 * N] += s_sxx;
-  g_virial[n1 + 1 * N] += s_syy;
-  g_virial[n1 + 2 * N] += s_szz;
-  g_virial[n1 + 3 * N] += s_sxy;
-  g_virial[n1 + 4 * N] += s_sxz;
-  g_virial[n1 + 5 * N] += s_syz;
-  g_virial[n1 + 6 * N] += s_syx;
-  g_virial[n1 + 7 * N] += s_szx;
-  g_virial[n1 + 8 * N] += s_szy;
-  g_potential[n1] += s_pe;
-  g_dc6_sum[n1] = dc6_sum;
-  g_dc8_sum[n1] = dc8_sum;
-}
-
-__global__ void find_dftd3_force_large_box_zero(
-  const DFTD3::DFTD3_Para dftd3_para,
-  const float rc,
-  const int N,
-  const int nx,
-  const int ny,
-  const int nz,
-  const Box box,
-  const int* g_type,
-  const int* g_cell_count,
-  const int* g_cell_count_sum,
-  const int* g_cell_contents,
-  const float* g_c6_ref,
-  const float* g_cn_w,
-  const float* g_cn_dw,
-  const double* g_x,
-  const double* g_y,
-  const double* g_z,
-  double* g_potential,
-  double* g_fx,
-  double* g_fy,
-  double* g_fz,
-  double* g_virial,
-  float* g_dc6_sum,
-  float* g_dc8_sum)
-{
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 >= N) {
-    return;
-  }
-  int atomic_number_1 = dftd3_para.atomic_number[g_type[n1]];
-  int num_cn_1 = num_cn[atomic_number_1];
-  float w1[max_cn];
-  float dw1[max_cn];
-  for (int i = 0; i < num_cn_1; ++i) {
-    w1[i] = g_cn_w[i * N + n1];
-    dw1[i] = g_cn_dw[i * N + n1];
-  }
-  float dc6_sum = 0.0f;
-  float dc8_sum = 0.0f;
-  float s_pe = 0.0f;
-  float s_fx = 0.0f;
-  float s_fy = 0.0f;
-  float s_fz = 0.0f;
-  float s_sxx = 0.0f;
-  float s_sxy = 0.0f;
-  float s_sxz = 0.0f;
-  float s_syx = 0.0f;
-  float s_syy = 0.0f;
-  float s_syz = 0.0f;
-  float s_szx = 0.0f;
-  float s_szy = 0.0f;
-  float s_szz = 0.0f;
-
-  double x1 = g_x[n1];
-  double y1 = g_y[n1];
-  double z1 = g_z[n1];
-  int cell_id;
-  int cell_id_x;
-  int cell_id_y;
-  int cell_id_z;
-  find_cell_id(box, x1, y1, z1, 2.0f / rc, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
-
-  const int z_lim = box.pbc_z ? 2 : 0;
-  const int y_lim = box.pbc_y ? 2 : 0;
-  const int x_lim = box.pbc_x ? 2 : 0;
-  for (int zz = -z_lim; zz <= z_lim; ++zz) {
-    for (int yy = -y_lim; yy <= y_lim; ++yy) {
-      for (int xx = -x_lim; xx <= x_lim; ++xx) {
-        int neighbor_cell =
-          find_neighbor_cell(cell_id, cell_id_x, cell_id_y, cell_id_z, nx, ny, nz, xx, yy, zz);
-        const int num_atoms_neighbor_cell = g_cell_count[neighbor_cell];
-        const int num_atoms_previous_cells = g_cell_count_sum[neighbor_cell];
-        for (int m = 0; m < num_atoms_neighbor_cell; ++m) {
-          const int n2 = g_cell_contents[num_atoms_previous_cells + m];
-          if (n1 == n2) {
-            continue;
-          }
-          float x12 = g_x[n2] - x1;
-          float y12 = g_y[n2] - y1;
-          float z12 = g_z[n2] - z1;
-          apply_mic(box, x12, y12, z12);
-          float r12[3] = {x12, y12, z12};
-          float d12_2 = r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2];
-          if (d12_2 < rc * rc) {
-            int atomic_number_2 = dftd3_para.atomic_number[g_type[n2]];
-            int z_small = atomic_number_1, z_large = atomic_number_2;
-            if (atomic_number_1 > atomic_number_2) {
-              z_small = atomic_number_2;
-              z_large = atomic_number_1;
-            }
-            int z12 = z_small * max_elem - (z_small * (z_small - 1)) / 2 + (z_large - z_small);
-            float c6 = 0.0f;
-            float dc6 = 0.0f;
-            int num_cn_2 = num_cn[atomic_number_2];
-            if (num_cn_1 == 1 && num_cn_2 == 1) {
-              c6 = g_c6_ref[z12 * max_cn2];
-            } else {
-              find_c6_cached(
-                g_c6_ref, N, n2, atomic_number_1, atomic_number_2, z12, w1, dw1, g_cn_w, c6, dc6);
-            }
-            c6 *= HartreeBohr6;
-            dc6 *= HartreeBohr6;
-
-            float c8_over_c6 = 3.0f * r2r4[atomic_number_1] * r2r4[atomic_number_2] * Bohr2;
-            float c8 = c6 * c8_over_c6;
-            float f2, damp_6, damp_8;
-            float pe;
-            d3_zero_pair(
-              dftd3_para, atomic_number_1, atomic_number_2, c6, c8, d12_2, pe, f2, damp_6, damp_8);
+            float pe, f2, damp_6, damp_8;
+            d3_pair<zero_damping>(
+              dftd3_para,
+              atomic_number_1,
+              atomic_number_2,
+              c6,
+              c8,
+              c8_over_c6,
+              d12_2,
+              pe,
+              f2,
+              damp_6,
+              damp_8);
             s_pe -= pe;
             float f12[3] = {r12[0] * f2, r12[1] * f2, r12[2] * f2};
             s_fx += 2.0f * f12[0];
@@ -1229,7 +1026,7 @@ void DFTD3::compute_small_box(
   GPU_CHECK_KERNEL
 
   if (dftd3_para.damping == 0) {
-    add_dftd3_force_small_box<<<(N - 1) / 64 + 1, 64>>>(
+    add_dftd3_force_small_box<false><<<(N - 1) / 64 + 1, 64>>>(
       dftd3_para,
       N,
       NN_radial.data(),
@@ -1249,7 +1046,7 @@ void DFTD3::compute_small_box(
       dc6_sum.data(),
       dc8_sum.data());
   } else {
-    add_dftd3_force_small_box_zero<<<(N - 1) / 64 + 1, 64>>>(
+    add_dftd3_force_small_box<true><<<(N - 1) / 64 + 1, 64>>>(
       dftd3_para,
       N,
       NN_radial.data(),
@@ -1353,7 +1150,7 @@ void DFTD3::compute_large_box(
   GPU_CHECK_KERNEL
 
   if (dftd3_para.damping == 0) {
-    find_dftd3_force_large_box<<<(N - 1) / 64 + 1, 64>>>(
+    find_dftd3_force_large_box<false><<<(N - 1) / 64 + 1, 64>>>(
       dftd3_para,
       rc_radial,
       N,
@@ -1379,7 +1176,7 @@ void DFTD3::compute_large_box(
       dc6_sum.data(),
       dc8_sum.data());
   } else {
-    find_dftd3_force_large_box_zero<<<(N - 1) / 64 + 1, 64>>>(
+    find_dftd3_force_large_box<true><<<(N - 1) / 64 + 1, 64>>>(
       dftd3_para,
       rc_radial,
       N,
