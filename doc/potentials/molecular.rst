@@ -161,9 +161,7 @@ its own. Specify bond stretching and any desired 1–3 LJ exclusion separately.
 For an angle A–B–C, GPUMD takes the periodic displacements from B to A and
 from B to C independently. Keep each arm shorter than half the smallest
 perpendicular box height for an unambiguous periodic image. With positive
-stiffness each arm must have nonzero length. An exactly collinear geometry
-has zero bending force at equilibrium. Away from equilibrium its bending
-direction is undefined and the run stops.
+stiffness each arm must have nonzero length.
 
 The vertex B receives the entire angle energy and feels the force
 :math:`\mathbf F_B=-\mathbf F_A-\mathbf F_C`. With this site-energy

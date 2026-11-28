@@ -46,5 +46,4 @@ private:
   GPU_Vector<MolecularAngle> angles_;
   GPU_Vector<int> angle_offsets_, angle_indices_;
   GPU_Vector<float> angle_k_, angle_theta0_, angle_pi_minus_theta0_;
-  GPU_Vector<int> angle_error_reported_;
 };

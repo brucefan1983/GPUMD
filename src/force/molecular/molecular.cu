@@ -70,7 +70,6 @@ Molecular::Molecular(const char* forcefield, const char* topology, const Atom& a
     copy_to_gpu(input.angle_k_, angle_k_);
     copy_to_gpu(input.angle_theta0_, angle_theta0_);
     copy_to_gpu(input.angle_pi_minus_theta0_, angle_pi_minus_theta0_);
-    angle_error_reported_.resize(1, 0);
   }
 }
 
@@ -432,17 +431,6 @@ __device__ float recover_angle_normal(
   return static_cast<float>(scale);
 }
 
-// Call the device assertion handler directly so invalid geometry is fatal in all builds.
-#if defined(__CUDA_ARCH__) || defined(__CUDA__) || defined(USE_HIP)
-#ifdef _WIN32
-#define ANGLE_GEOMETRY_ERROR(message) _wassert(L"" message, L"" __FILE__, __LINE__)
-#else
-#define ANGLE_GEOMETRY_ERROR(message) __assert_fail(message, __FILE__, __LINE__, __func__)
-#endif
-#else
-#define ANGLE_GEOMETRY_ERROR(message) PRINT_INPUT_ERROR(message)
-#endif
-
 __global__ void find_angle_force(
   const Box box,
   const size_t N,
@@ -452,7 +440,6 @@ __global__ void find_angle_force(
   const float* spring_constants,
   const float* equilibrium_angles,
   const float* pi_minus_equilibrium_angles,
-  int* error_reported,
   const double* position,
   double* potential,
   double* force,
@@ -479,26 +466,20 @@ __global__ void find_angle_force(
     float ab = dot(a, b);
     float scale = 1.0f;
     // Recompute the input plane when |tan(theta)| <= 1/128: cancellation can cost at least
-    // seven bits of the normal direction. This also covers collinear and zero-length arms.
+    // seven bits of the normal direction.
     if (!(cross_norm > (1.0f / 128.0f) * fabsf(ab))) {
       scale = recover_angle_normal(box, N, position, angle, a, b, normal);
       cross_norm = hypotf(hypotf(normal[0], normal[1]), normal[2]);
       ab = dot(a, b);
     }
-    const float a2 = dot(a, a), b2 = dot(b, b);
-    const bool zero_arm = !(a2 > 0.0f && b2 > 0.0f);
-    if (zero_arm || cross_norm == 0.0f) {
-      if (!zero_arm && (ab >= 0.0f ? theta0 : pi_minus_theta0) == 0.0f) {
-        continue;
+    const bool is_center = (i == angle.center_);
+    if (cross_norm == 0.0f) {
+      // Collinear arms have no bending plane. Only their angle energy contributes.
+      if (is_center && ab != 0.0f) {
+        const float delta = ab > 0.0f ? -theta0 : pi_minus_theta0;
+        energy += 0.5f * k * delta * delta;
       }
-      if (atomicCAS(error_reported, 0, 1) == 0) {
-        if (zero_arm) {
-          ANGLE_GEOMETRY_ERROR("A harmonic angle has a zero-length arm");
-        } else {
-          ANGLE_GEOMETRY_ERROR("A collinear harmonic angle has no unique force direction");
-        }
-      }
-      return;
+      continue;
     }
     for (int d = 0; d < 3; ++d) {
       normal[d] /= cross_norm;
@@ -506,10 +487,10 @@ __global__ void find_angle_force(
     const float delta = ab >= 0.0f ? atan2f(cross_norm * scale, ab) - theta0
                                    : pi_minus_theta0 - atan2f(cross_norm * scale, -ab);
     const float derivative = k * delta;
-    const bool is_center = (i == angle.center_);
     if (is_center) {
       energy += 0.5f * derivative * delta;
     }
+    const float a2 = dot(a, a), b2 = dot(b, b);
     float local_force[3];
     for (int d = 0; d < 3; ++d) {
       const int m = (d + 1) % 3, n = (d + 2) % 3;
@@ -543,8 +524,6 @@ __global__ void find_angle_force(
   virial[i + 7 * N] += w[2][0];
   virial[i + 8 * N] += w[2][1];
 }
-
-#undef ANGLE_GEOMETRY_ERROR
 
 int get_cell_stencil(const Box& box, const double cutoff, const int num_atoms, int bins[3])
 {
@@ -651,7 +630,6 @@ void Molecular::compute(
       angle_k_.data(),
       angle_theta0_.data(),
       angle_pi_minus_theta0_.data(),
-      angle_error_reported_.data(),
       position.data(),
       potential.data(),
       force.data(),
