@@ -146,11 +146,6 @@ static __device__ __forceinline__ void find_c6_cached(
   }
 }
 
-// Zero-damped term of one pair for the power n (6 or 8) and the exponent alpha = n + 8:
-//   g = f(r) / r^n,  f = 1 / (1 + 6 t^-alpha),  t = r / (sr_n R0),  inv_a = 1 / (sr_n R0),
-//   h = n - alpha (1 - f),   so that  dg/dr = -g h / r.
-// For t < 1 the form g = t^8 inv_a^n / (t^alpha + 6) is used, and for t >= 1 the form
-// g = r^-n / (1 + 6 t^-alpha); neither overflows for any r (and g -> 0 for r -> 0).
 template <int n>
 static __device__ __forceinline__ void
 d3_zero_term(const float r, const float inv_a, float& g, float& h)
@@ -161,7 +156,7 @@ d3_zero_term(const float r, const float inv_a, float& g, float& h)
     const float t2 = t * t;
     const float t4 = t2 * t2;
     const float t8 = t4 * t4;
-    const float p = (n == 6) ? t8 * t4 * t2 : t8 * t8; // t^alpha <= 1
+    const float p = (n == 6) ? t8 * t4 * t2 : t8 * t8;
     const float inv = 1.0f / (p + 6.0f);
     float inv_a_n = 1.0f;
 #pragma unroll
@@ -175,7 +170,7 @@ d3_zero_term(const float r, const float inv_a, float& g, float& h)
     const float u2 = u * u;
     const float u4 = u2 * u2;
     const float u8 = u4 * u4;
-    const float q = (n == 6) ? u8 * u4 * u2 : u8 * u8; // t^-alpha <= 1
+    const float q = (n == 6) ? u8 * u4 * u2 : u8 * u8;
     const float finv = 1.0f / (1.0f + 6.0f * q);
     const float ir = 1.0f / r;
     const float ir2 = ir * ir;
@@ -186,11 +181,8 @@ d3_zero_term(const float r, const float inv_a, float& g, float& h)
   }
 }
 
-// Zero damping, D3(0), of one pair (used instead of the BJ damping when dftd3_para.damping == 1).
-// z1 and z2 are 0-based element indices, c6 is in eV A^6, d12_2 is the squared distance.
-// Outputs: pe = half of the pair energy magnitude (full neighbor list), f2 = force factor
-// (force on atom 1 = 2 f2 r12), and the damped functions g6 and g8: the C6 and C8 terms of
-// the energy are -s6 c6 g6 and -s8 c8 g8 (used for the coordination number derivative).
+// z1, z2: 0-based element indices; c6 in eV A^6; d12_2: squared distance.
+// pe: half of the pair energy magnitude; f2: force factor; g6, g8: damped C6 and C8 functions.
 static __device__ __forceinline__ void d3_zero_pair(
   const DFTD3::DFTD3_Para& p,
   const int z1,
@@ -203,7 +195,7 @@ static __device__ __forceinline__ void d3_zero_pair(
   float& g6,
   float& g8)
 {
-  // R0 in Angstrom, packed lower triangle of the symmetric table
+  // R0 in Angstrom, packed lower triangle
   const int zl = z1 > z2 ? z1 : z2;
   const int zs = z1 > z2 ? z2 : z1;
   const float r0 = d3zero_r0ab[zl * (zl + 1) / 2 + zs];
@@ -212,14 +204,9 @@ static __device__ __forceinline__ void d3_zero_pair(
   d3_zero_term<6>(r, 1.0f / (p.sr6 * r0), g6, h6);
   d3_zero_term<8>(r, 1.0f / (p.sr8 * r0), g8, h8);
   pe = (p.s6 * c6 * g6 + p.s8 * c8 * g8) * 0.5f;
-  // r = 0 (coincident atoms): finite zero force instead of 0/0
   f2 = d12_2 > 0.0f ? 0.5f * (p.s6 * c6 * g6 * h6 + p.s8 * c8 * g8 * h8) / d12_2 : 0.0f;
 }
 
-// Damping-dependent part of one pair. c8_over_c6 and d12_2 are in the units of the callers.
-// Outputs: pe = half of the pair energy magnitude (full neighbor list), f2 = force factor
-// (force on atom 1 = 2 f2 r12), damp_6 and damp_8: the damped C6 and C8 functions, used for the
-// coordination number derivative.
 template <bool zero_damping>
 static __device__ __forceinline__ void d3_pair(
   const DFTD3::DFTD3_Para& dftd3_para,
@@ -1301,14 +1288,14 @@ void DFTD3::initialize(
   dftd3_para.damping = zero_damping ? 1 : 0;
   bool valid = false;
 
-  if (zero_damping) { // D3(0): the parameters of the BJ table below are not used
+  if (zero_damping) {
     for (int k = 0; k < D3ZERO_NUM_PARAMS; ++k) {
       if (functional == D3ZERO_PARAMS[k].name) {
         dftd3_para.s6 = D3ZERO_PARAMS[k].s6;
         dftd3_para.sr6 = D3ZERO_PARAMS[k].sr6;
         dftd3_para.s8 = D3ZERO_PARAMS[k].s8;
         dftd3_para.sr8 = D3ZERO_PARAMS[k].sr8;
-        valid = true; // skips the BJ table below
+        valid = true;
         break;
       }
     }
@@ -1384,7 +1371,7 @@ void DFTD3::initialize(
   std::cout << "        coordination number cutoff = " << rc_coordination_number << " Angstrom"
             << std::endl;
   std::cout << "        functional = " << functional << std::endl;
-  if (zero_damping) { // the printout of BJ damping is unchanged
+  if (zero_damping) {
     std::cout << "        damping = zero (D3(0))" << std::endl;
   }
   std::cout << "            s6 = " << dftd3_para.s6 << std::endl;

@@ -22,6 +22,8 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 #pragma once
 
+namespace
+{
 // D3(0) pair radii R0 in Angstrom, packed lower triangle: index(i, j) = i * (i + 1) / 2 + j for
 // 0-based element indices i >= j (Z = i + 1), Z = 1..94. Only Z <= 86 (H-Rn) is used.
 __constant__ float d3zero_r0ab[4465] = {
@@ -433,8 +435,6 @@ __constant__ float d3zero_r0ab[4465] = {
   4.1276f, 3.9782f, 4.5097f, 4.6769f, 4.5158f, 4.3291f, 4.3609f, 4.3462f, 4.3265f, 4.4341f,
 };
 
-// D3(0) functional parameters (def2-QZVP variant): name, s6, sr6, s8, sr8 (alpha6 = 14,
-// alpha8 = 16).
 struct D3ZeroParam {
   const char* name;
   float s6, sr6, s8, sr8;
@@ -490,3 +490,5 @@ static const D3ZeroParam D3ZERO_PARAMS[D3ZERO_NUM_PARAMS] = {
   {"m06hf", 1.0f, 1.446f, 0.000f, 1.0f},
   {"hcth120", 1.0f, 1.221f, 1.206f, 1.0f},
 };
+
+} // namespace
