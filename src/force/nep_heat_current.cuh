@@ -40,13 +40,15 @@ inline bool need_nep_peratom_virial(const RunInput& run_input)
       return true;
     }
     if (command == "compute" && t.size() > 4) {
-      if (std::find(t.begin() + 4, t.end(), "jp") != t.end() ||
-          std::find(t.begin() + 4, t.end(), "virial") != t.end()) {
+      if (
+        std::find(t.begin() + 4, t.end(), "jp") != t.end() ||
+        std::find(t.begin() + 4, t.end(), "virial") != t.end()) {
         return true;
       }
     }
-    if ((command == "dump_xyz" || command == "dump_netcdf") && t.size() > 3 &&
-        std::find(t.begin() + 3, t.end(), "virial") != t.end()) {
+    if (
+      (command == "dump_xyz" || command == "dump_netcdf") && t.size() > 3 &&
+      std::find(t.begin() + 3, t.end(), "virial") != t.end()) {
       return true;
     }
   }
@@ -61,13 +63,15 @@ inline bool need_nep_peratom_energy(const RunInput& run_input)
       continue;
     }
     if (t[0] == "compute" && t.size() > 4) {
-      if (std::find(t.begin() + 4, t.end(), "jk") != t.end() ||
-          std::find(t.begin() + 4, t.end(), "potential") != t.end()) {
+      if (
+        std::find(t.begin() + 4, t.end(), "jk") != t.end() ||
+        std::find(t.begin() + 4, t.end(), "potential") != t.end()) {
         return true;
       }
     }
-    if ((t[0] == "dump_xyz" || t[0] == "dump_netcdf") && t.size() > 3 &&
-        std::find(t.begin() + 3, t.end(), "potential") != t.end()) {
+    if (
+      (t[0] == "dump_xyz" || t[0] == "dump_netcdf") && t.size() > 3 &&
+      std::find(t.begin() + 3, t.end(), "potential") != t.end()) {
       return true;
     }
   }
@@ -77,8 +81,8 @@ inline bool need_nep_peratom_energy(const RunInput& run_input)
 struct BEC_Gradient {
   float* bec_;
 
-  __device__ void add(
-    int N, int center, int neighbor, const float displacement[3], const float gradient[3]) const
+  __device__ void
+  add(int N, int center, int neighbor, const float displacement[3], const float gradient[3]) const
   {
     // The BEC output uses row-major order.
     for (int row = 0; row < 3; ++row) {
@@ -96,8 +100,8 @@ struct Heat_Gradient {
   const float* moment_;
   double* virial_;
 
-  __device__ void add(
-    int N, int center, int neighbor, const float[3], const float gradient[3]) const
+  __device__ void
+  add(int N, int center, int neighbor, const float[3], const float gradient[3]) const
   {
     if (center == neighbor) {
       return;
