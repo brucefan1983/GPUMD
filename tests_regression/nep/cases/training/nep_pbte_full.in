@@ -1,4 +1,7 @@
 type 2 Pb Te
+basis_size 6 6
+lambda_f 1.0
+lambda_v 0.1
 batch 25
 generation 10
 output_interval 10

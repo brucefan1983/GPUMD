@@ -17,7 +17,7 @@ Syntax
 Parameters
 ----------
 
-Here, ``<weight>`` represents :math:`\lambda_f`, which must satisfy :math:`\lambda_f \geq 0` and defaults to :math:`\lambda_f = 1.0`.
+Here, ``<weight>`` represents :math:`\lambda_f`, which must satisfy :math:`\lambda_f \geq 0` and defaults to :math:`\lambda_f = 2.0`.
 
 Output
 ------
@@ -29,7 +29,7 @@ Examples
 
 ::
 
-  lambda_f 1.0
+  lambda_f 2.0
 
 Notes
 -----

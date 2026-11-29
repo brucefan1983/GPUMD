@@ -1,4 +1,7 @@
 type 2 H O
+basis_size 6 6
+lambda_f 1.0
+lambda_v 0.1
 charge_mode 1
 batch 107
 generation 10

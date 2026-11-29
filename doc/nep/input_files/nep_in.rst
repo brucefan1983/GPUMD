@@ -34,12 +34,12 @@ Apart from the required species list, the values shown are the defaults::
   version     4
   cutoff      8 4
   n_max       6 6
-  basis_size  6 6
+  basis_size  8 8
   l_max       4 1
   neuron      30
   lambda_e    1.0
-  lambda_f    1.0
-  lambda_v    0.1
+  lambda_f    2.0
+  lambda_v    0.2
   batch       1000
   population  50
   generation  100000
@@ -158,7 +158,7 @@ A training run writes both :ref:`nep.txt <nep_txt>` and :ref:`nep.restart <nep_r
 Each mismatch is reported on its own line, naming the keyword, the value used by the current run, whether that value was given in ``nep.in`` or is a default, and the value found in the file, for example::
 
   The model in nep.in is inconsistent with nep.txt:
-      basis_size_radial: nep.in gives 6 (default), nep.txt gives 8.
-      basis_size_angular: nep.in gives 6 (default), nep.txt gives 8.
+      basis_size_radial: nep.in gives 8 (default), nep.txt gives 6.
+      basis_size_angular: nep.in gives 8 (default), nep.txt gives 6.
 
 The same comparison is applied to the :ref:`nep.txt <nep_txt>` read by the :ref:`import_q_scaler keyword <kw_import_q_scaler>`, where a mismatch is always an error.
