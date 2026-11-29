@@ -27,7 +27,7 @@ import numpy as np
 from test_spin_capacity import layout_rows
 from spin_force_helpers import run_case, max_error
 from validate_spin_model import execute, training_xyz
-from validate_spin_training import columns
+from spin_training_helpers import columns
 import validate_spin_nosoc as non_soc
 
 

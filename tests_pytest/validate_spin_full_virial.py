@@ -7,7 +7,7 @@ import re
 import tempfile
 from pathlib import Path
 
-import validate_spin_training as base
+import spin_training_helpers as base
 
 PAIRS = [(i, j) for i in range(3) for j in range(3)]
 CYCLIC = [(1, 2), (2, 0), (0, 1)]

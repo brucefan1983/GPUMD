@@ -267,7 +267,7 @@ def generate(directory):
 def check_radial_cancellation(workdir, ref, model, text):
     from spin_force_helpers import run_case
     from validate_spin_model import execute, training_xyz
-    from validate_spin_training import columns
+    from spin_training_helpers import columns
 
     # Route only the g=j=0 scalar to the ANN. The first three radial channels
     # contract to 2^-25; a projection of 2^25 gives a measurable force.
@@ -316,7 +316,7 @@ def check_radial_cancellation(workdir, ref, model, text):
 def validate(fixtures, workdir):
     from validate_spin_model import execute, training_xyz
     from spin_force_helpers import run_case, max_error, flatten
-    from validate_spin_training import columns, run, NEP
+    from spin_training_helpers import columns, run, NEP
     workdir.mkdir(parents=True,exist_ok=True)
     report={}
     for fixture in sorted(fixtures.glob('*.json')):

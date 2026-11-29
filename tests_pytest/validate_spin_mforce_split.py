@@ -14,7 +14,7 @@ import struct
 import subprocess
 import tempfile
 
-import validate_spin_training as base
+import spin_training_helpers as base
 from validate_spin_training_multigpu import read_restart, run_nep
 
 
