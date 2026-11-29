@@ -44,7 +44,7 @@ def model_input(row):
               'cutoff 6 5 128 128\n')+'ann 4 0\nspin_scaler 1\nenergy_reference 0\n')
     model = header + f'@ parameters {count}\n'+''.join(f'{x:.9g}\n' for x in parameters)
     model += f'@ q_scaler {dim}\n'+''.join(f'{.5+i/dim:.9g}\n' for i in range(dim))
-    text = ('type 1 Fe\n'+common+'neuron 4\nlambda_m 1\nlambda_v 1\n'
+    text = ('type 1 Fe\n'+common+'neuron 4\nlambda_f 1.0\nlambda_m 1\nlambda_v 1\n'
             'population 10\nbatch 1\ngeneration 1\noutput_interval 1\nseed 3401\nsave_potential 1 0 0\n')
     return model, text
 
@@ -156,7 +156,8 @@ def main():
             text = (f'type 3 Fe Bi O\nmodel nep_spin\nspin_version 1\ncutoff 6 5\n'
                     f'n_max 4 4\nbasis_size 8 8\nl_max 4 2 0\nneuron 6\n'
                     f'spin_type Fe\nspin_cutoff 6 5 4\nspin_compress 9\nspin_l_max {l}\n'
-                    f'spin_order {o}\nspin_soc 0\nprediction 1\nnep_compile 0\n')
+                    f'spin_order {o}\nspin_soc 0\nlambda_f 1.0\nlambda_v 0.1\n'
+                    'prediction 1\nnep_compile 0\n')
             execute(directory, text, training_xyz(reference), oracle.model())
             errors['prediction'] = check_prediction(directory, reference)
             independent[name] = errors

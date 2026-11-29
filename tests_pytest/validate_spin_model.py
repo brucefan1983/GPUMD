@@ -39,6 +39,7 @@ spin_compress {C}
 spin_l_max {L}
 spin_order {S}
 spin_cutoff 6
+lambda_f 1.0
 lambda_m 1
 lambda_v 1
 population 10

@@ -336,6 +336,8 @@ spin_order {ref['S']}
 spin_soc 0
 spin_type {' '.join(t for t,a in zip(['Fe','Bi','O'],ref['active']) if a)}
 spin_cutoff 6 5 4
+lambda_f 1.0
+lambda_v 0.1
 lambda_m 1
 population 10
 batch 32

@@ -29,6 +29,8 @@ spin_l_max 2
 spin_cutoff 6.0
 spin_order 2
 spin_soc 1
+lambda_f 1.0
+lambda_v 0.1
 lambda_m 1.0
 lambda_tau 0.5
 population 10
@@ -528,7 +530,7 @@ def validate_default_shape(root):
                 raise RuntimeError(result.stdout + result.stderr)
             checkpoint = (case / "nep.txt").read_text()
             for line in ("spin_compress 3", "spin_order 2", "spin_soc 1",
-                         "spin_l_max 2", "spin_basis_size 6",
+                         "spin_l_max 2", "spin_basis_size 8",
                          "spin_cutoff 8"):
                 if f"\n{line}\n" not in checkpoint:
                     raise AssertionError(f"default checkpoint missing {line}")
