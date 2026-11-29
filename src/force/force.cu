@@ -86,11 +86,12 @@ std::unique_ptr<Potential> Force::create_potential(
   char* potential_name,
   const int num_types,
   const Box& box,
-  const int number_of_atoms,
+  const Atom& atom,
   const RunInput& run_input,
   bool& is_nep)
 {
   const int num_param = tokens.size();
+  const int number_of_atoms = atom.number_of_atoms;
   std::unique_ptr<Potential> potential;
 
   if (strcmp(potential_name, "tersoff_1989") == 0) {
@@ -206,7 +207,7 @@ std::unique_ptr<Potential> Force::create_potential(
 void Force::parse_potential(
   const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input)
 {
-  const int number_of_atoms = atom.type.size();
+  const int number_of_atoms = atom.number_of_atoms;
 #ifdef GPUMD_WPE_ENABLED
   if (tokens.size() != 2u) {
     PRINT_INPUT_ERROR("Wisevolve Potential Engine integration supports exactly one potential file "
@@ -250,7 +251,7 @@ void Force::parse_potential(
   }
   bool is_nep = false;
   std::unique_ptr<Potential> potential = create_potential(
-    tokens, fid_potential, potential_name, num_types, box, number_of_atoms, run_input, is_nep);
+    tokens, fid_potential, potential_name, num_types, box, atom, run_input, is_nep);
 
   if (is_nep) {
     // Check if the types for this potential are compatible with the possibly other potentials
@@ -623,7 +624,7 @@ void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)
   if (potentials.size() != 1) {
     PRINT_INPUT_ERROR("Spin-aware force dispatch requires one NEP_Spin potential.");
   }
-  const int number_of_atoms = atom.type.size();
+  const int number_of_atoms = atom.number_of_atoms;
   if (
     atom.spin_per_atom.size() != static_cast<std::size_t>(number_of_atoms) * 3 ||
     atom.mforce_per_atom.size() != static_cast<std::size_t>(number_of_atoms) * 3) {

@@ -25,6 +25,8 @@ COMMON_KEYWORDS = {
     'basis_size': '8 8',
     'l_max': '4 0 0',
     'neuron': '40',
+    'lambda_f': '1.0',
+    'lambda_v': '0.1',
     'generation': '2',
     'output_interval': '1',
 }
@@ -70,13 +72,13 @@ def run_nep(directory, nep_command, keywords=None):
     )
 
 
-def train_once(directory, nep_command, base_model):
+def train_once(directory, nep_command, base_model, **overrides):
     """Run a short training in an empty directory so that it leaves a nep.txt behind, and return the
     number of parameters that nep.in implies, which is the number of rows a matching nep.restart
     has. The nep.restart that the run itself writes is removed, so that a test only sees one if it
     wrote it with write_nep_restart below."""
     shutil.copy(TRAINING_DIR / 'train.xyz', directory / 'train.xyz')
-    result = run_nep(directory, nep_command, keywords_for(base_model))
+    result = run_nep(directory, nep_command, keywords_for(base_model, **overrides))
     assert result.returncode == 0, result.stdout + result.stderr
     assert (directory / 'nep.txt').exists(), result.stdout + result.stderr
     (directory / 'nep.restart').unlink(missing_ok=True)
@@ -105,7 +107,7 @@ def test_matching_nep_in_is_accepted(tmp_path, nep_command, base_model):
 @pytest.mark.parametrize('base_model', list(BASE_MODELS))
 def test_stale_nep_txt_without_restart_is_ignored(tmp_path, nep_command, base_model):
     """Fresh training ignores the nep.txt that it is about to overwrite."""
-    train_once(tmp_path, nep_command, base_model)
+    train_once(tmp_path, nep_command, base_model, basis_size='6 6')
 
     result = run_nep(tmp_path, nep_command, keywords_for(base_model, basis_size=None))
     assert result.returncode == 0, result.stdout + result.stderr
@@ -118,7 +120,10 @@ def test_stale_nep_txt_without_restart_is_ignored(tmp_path, nep_command, base_mo
 )
 def test_import_q_scaler_with_mismatch_is_fatal(tmp_path, nep_command, overrides, expected_text):
     """Importing scalers makes nep.txt an input, so metadata mismatches must be reported."""
-    number_of_variables = train_once(tmp_path, nep_command, 'nep')
+    model_overrides = {}
+    if 'basis_size' in overrides and overrides['basis_size'] is None:
+        model_overrides['basis_size'] = '6 6'
+    number_of_variables = train_once(tmp_path, nep_command, 'nep', **model_overrides)
     write_nep_restart(tmp_path, number_of_variables)
 
     result = run_nep(tmp_path, nep_command, keywords_for('nep', import_q_scaler='1', **overrides))
@@ -166,7 +171,7 @@ def test_charge_mode_mismatch_is_fatal(
 def test_prediction_with_mismatched_nep_txt_is_fatal(tmp_path, nep_command):
     """In prediction mode nep.txt is an input rather than an output, so a mismatch is an error even
     though there is no nep.restart."""
-    train_once(tmp_path, nep_command, 'nep')
+    train_once(tmp_path, nep_command, 'nep', basis_size='6 6')
 
     result = run_nep(
         tmp_path, nep_command, keywords_for('nep', basis_size=None, prediction='1')
