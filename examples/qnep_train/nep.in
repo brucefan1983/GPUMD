@@ -1,4 +1,15 @@
 type         2 Te Pb
+model        qnep3
 cutoff       8 4
-charge_mode  2
-generation   20000
+
+n_max        6 6
+basis_size   8 8
+l_max        4 1 0 1
+neuron       30
+
+lambda_e     1
+lambda_f     2
+lambda_v     0.2
+
+batch        1000
+generation   10000
