@@ -259,7 +259,8 @@ static __global__ void find_force_charge_real_space_small_box(
   double* g_fz,
   double* g_virial,
   double* g_pe,
-  float* g_D_real)
+  float* g_D_real,
+  float* g_moment)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n1 < N2) {
@@ -275,6 +276,7 @@ static __global__ void find_force_charge_real_space_small_box(
     float s_szx = 0.0f;
     float s_szy = 0.0f;
     float s_szz = 0.0f;
+    float moment[3] = {0.0f};
     float q1 = g_charge[n1];
     float s_pe = -charge_para.two_alpha_over_sqrt_pi * 0.5f * q1 * q1; // self energy part
     float D_real = -q1 * charge_para.two_alpha_over_sqrt_pi;           // self energy part
@@ -290,6 +292,11 @@ static __global__ void find_force_charge_real_space_small_box(
 
       float erfc_r = erfc(charge_para.alpha * d12) * d12inv;
       D_real += q2 * erfc_r;
+      if (g_moment != nullptr) {
+        for (int d = 0; d < 3; ++d) {
+          moment[d] += q2 * erfc_r * r12[d];
+        }
+      }
       s_pe += 0.5f * qq * erfc_r;
       float f2 = erfc_r + charge_para.two_alpha_over_sqrt_pi *
                             exp(-charge_para.alpha * charge_para.alpha * d12 * d12);
@@ -323,6 +330,11 @@ static __global__ void find_force_charge_real_space_small_box(
     g_virial[n1 + 7 * N] += s_szx;
     g_virial[n1 + 8 * N] += s_szy;
     g_D_real[n1] += K_C_SP * D_real;
+    if (g_moment != nullptr) {
+      for (int d = 0; d < 3; ++d) {
+        g_moment[n1 + N * d] += 0.5f * K_C_SP * moment[d];
+      }
+    }
     g_pe[n1] += K_C_SP * s_pe;
   }
 }
@@ -549,7 +561,8 @@ static __global__ void find_force_angular_small_box(
   }
 }
 
-static __global__ void find_bec_radial_small_box(
+template <typename Output>
+static __global__ void accumulate_charge_gradient_radial_small_box(
   const NEP_Charge::ParaMB paramb,
   const NEP_Charge::ANN annmb,
   const int N,
@@ -562,7 +575,7 @@ static __global__ void find_bec_radial_small_box(
   const float* g_y12,
   const float* g_z12,
   const float* g_charge_derivative,
-  float* g_bec)
+  Output output)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n1 < N2) {
@@ -596,40 +609,13 @@ static __global__ void find_bec_radial_small_box(
         }
       }
 
-      float bec_xx = 0.5f * (r12[0] * f12[0]);
-      float bec_xy = 0.5f * (r12[0] * f12[1]);
-      float bec_xz = 0.5f * (r12[0] * f12[2]);
-      float bec_yx = 0.5f * (r12[1] * f12[0]);
-      float bec_yy = 0.5f * (r12[1] * f12[1]);
-      float bec_yz = 0.5f * (r12[1] * f12[2]);
-      float bec_zx = 0.5f * (r12[2] * f12[0]);
-      float bec_zy = 0.5f * (r12[2] * f12[1]);
-      float bec_zz = 0.5f * (r12[2] * f12[2]);
-
-      atomicAdd(&g_bec[n1], bec_xx);
-      atomicAdd(&g_bec[n1 + N], bec_xy);
-      atomicAdd(&g_bec[n1 + N * 2], bec_xz);
-      atomicAdd(&g_bec[n1 + N * 3], bec_yx);
-      atomicAdd(&g_bec[n1 + N * 4], bec_yy);
-      atomicAdd(&g_bec[n1 + N * 5], bec_yz);
-      atomicAdd(&g_bec[n1 + N * 6], bec_zx);
-      atomicAdd(&g_bec[n1 + N * 7], bec_zy);
-      atomicAdd(&g_bec[n1 + N * 8], bec_zz);
-
-      atomicAdd(&g_bec[n2], -bec_xx);
-      atomicAdd(&g_bec[n2 + N], -bec_xy);
-      atomicAdd(&g_bec[n2 + N * 2], -bec_xz);
-      atomicAdd(&g_bec[n2 + N * 3], -bec_yx);
-      atomicAdd(&g_bec[n2 + N * 4], -bec_yy);
-      atomicAdd(&g_bec[n2 + N * 5], -bec_yz);
-      atomicAdd(&g_bec[n2 + N * 6], -bec_zx);
-      atomicAdd(&g_bec[n2 + N * 7], -bec_zy);
-      atomicAdd(&g_bec[n2 + N * 8], -bec_zz);
+      output.add(N, n1, n2, r12, f12);
     }
   }
 }
 
-static __global__ void find_bec_angular_small_box(
+template <typename Output>
+static __global__ void accumulate_charge_gradient_angular_small_box(
   NEP_Charge::ParaMB paramb,
   NEP_Charge::ANN annmb,
   const int N,
@@ -643,7 +629,7 @@ static __global__ void find_bec_angular_small_box(
   const float* g_z12,
   const float* g_charge_derivative,
   const float* g_sum_fxyz,
-  float* g_bec)
+  Output output)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n1 < N2) {
@@ -709,35 +695,7 @@ static __global__ void find_bec_angular_small_box(
           f12);
       }
 
-      float bec_xx = 0.5f * (r12[0] * f12[0]);
-      float bec_xy = 0.5f * (r12[0] * f12[1]);
-      float bec_xz = 0.5f * (r12[0] * f12[2]);
-      float bec_yx = 0.5f * (r12[1] * f12[0]);
-      float bec_yy = 0.5f * (r12[1] * f12[1]);
-      float bec_yz = 0.5f * (r12[1] * f12[2]);
-      float bec_zx = 0.5f * (r12[2] * f12[0]);
-      float bec_zy = 0.5f * (r12[2] * f12[1]);
-      float bec_zz = 0.5f * (r12[2] * f12[2]);
-
-      atomicAdd(&g_bec[n1], bec_xx);
-      atomicAdd(&g_bec[n1 + N], bec_xy);
-      atomicAdd(&g_bec[n1 + N * 2], bec_xz);
-      atomicAdd(&g_bec[n1 + N * 3], bec_yx);
-      atomicAdd(&g_bec[n1 + N * 4], bec_yy);
-      atomicAdd(&g_bec[n1 + N * 5], bec_yz);
-      atomicAdd(&g_bec[n1 + N * 6], bec_zx);
-      atomicAdd(&g_bec[n1 + N * 7], bec_zy);
-      atomicAdd(&g_bec[n1 + N * 8], bec_zz);
-
-      atomicAdd(&g_bec[n2], -bec_xx);
-      atomicAdd(&g_bec[n2 + N], -bec_xy);
-      atomicAdd(&g_bec[n2 + N * 2], -bec_xz);
-      atomicAdd(&g_bec[n2 + N * 3], -bec_yx);
-      atomicAdd(&g_bec[n2 + N * 4], -bec_yy);
-      atomicAdd(&g_bec[n2 + N * 5], -bec_yz);
-      atomicAdd(&g_bec[n2 + N * 6], -bec_zx);
-      atomicAdd(&g_bec[n2 + N * 7], -bec_zy);
-      atomicAdd(&g_bec[n2 + N * 8], -bec_zz);
+      output.add(N, n1, n2, r12, f12);
     }
   }
 }

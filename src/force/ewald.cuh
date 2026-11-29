@@ -32,7 +32,8 @@ public:
     GPU_Vector<float>& D_real,
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& potential_per_atom);
+    GPU_Vector<double>& potential_per_atom,
+    GPU_Vector<float>* moment = nullptr);
 
 private:
   int num_kpoints_max = 1;

@@ -28,7 +28,10 @@ public:
   PPPM();
   ~PPPM();
   void initialize(
-    const float alpha_input, const bool need_peratom_virial_input, const double mesh_spacing_input);
+    const float alpha_input,
+    const bool need_peratom_virial_input,
+    const double mesh_spacing_input,
+    const bool peratom_energy_only = false);
   void find_force(
     const int N,
     const int N1,
@@ -39,7 +42,8 @@ public:
     GPU_Vector<float>& D_real,
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& potential_per_atom);
+    GPU_Vector<double>& potential_per_atom,
+    GPU_Vector<float>* moment = nullptr);
   struct Para {
     int K0K1K2;             // total number of mesh points
     int K0K1;               // K[0] * K[1]
@@ -70,10 +74,12 @@ private:
   bool plan_virial_initialized = false;
   void destroy_plans();
   void allocate_memory();
-  void find_para(const int N, const Box& box);
+  void find_para(const int N, const Box& box, const int num_virial_fields);
   void print_mesh(const int N1, const int N2, const Box& box, const GPU_Vector<float>& charge);
 
   bool need_peratom_virial = false;
+  bool peratom_energy_only_ = false;
+  int num_virial_fields_ = 0; // Six virial fields, with three more for the site moment.
   GPU_Vector<gpufftComplex> mesh_virial;
   gpufftHandle plan_virial;
 };
