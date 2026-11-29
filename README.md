@@ -77,6 +77,10 @@ These examples read their own `nep.in` files. Input formats, training options, a
 
 See [examples/README.md](examples/README.md) for additional examples. GPU selection and multi-GPU execution are described in the [installation guide](https://gpumd.org/dev/installation.html).
 
+### Train a NeSK model or predict electronic bands
+
+Prepare `nesk.in` and `train.xyz`, then run `nesk` from that directory. Training uses reference band energies and writes the model to `nesk.txt`. To predict with an existing model, set `prediction 1` in `nesk.in` and provide `nesk.txt`. See the [NeSK manual](https://gpumd.org/dev/nesk/index.html) for the model, input settings, dataset format, and outputs.
+
 ## Documentation and tutorials
 
 | Resource | What it provides |
