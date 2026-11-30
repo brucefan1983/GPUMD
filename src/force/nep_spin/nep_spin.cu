@@ -1173,14 +1173,9 @@ void NEP_Spin::RadialCache::reserve(std::size_t requested)
     return;
   void* ptr = nullptr;
   const auto status = gpuMalloc(&ptr, bytes);
-#ifdef USE_HIP
-  constexpr auto out_of_memory = hipErrorOutOfMemory;
-#else
-  constexpr auto out_of_memory = cudaErrorMemoryAllocation;
-#endif
-  if (status == out_of_memory) {
+  if (status == gpuErrorMemoryAllocation) {
     const auto pending = gpuGetLastError();
-    if (pending != out_of_memory)
+    if (pending != gpuErrorMemoryAllocation)
       CHECK(pending);
     return;
   }
@@ -1980,13 +1975,8 @@ void NEP_Spin::compute(
 
   launch_spin_descriptors(
     model_, box, type, position, spin, data_, nullptr, 0, spin_descriptor_stream_);
-#ifdef USE_HIP
-  CHECK(hipStreamSynchronize(structural_descriptor_stream_));
-  CHECK(hipStreamSynchronize(spin_descriptor_stream_));
-#else
-  CHECK(cudaStreamSynchronize(structural_descriptor_stream_));
-  CHECK(cudaStreamSynchronize(spin_descriptor_stream_));
-#endif
+  CHECK(gpuStreamSynchronize(structural_descriptor_stream_));
+  CHECK(gpuStreamSynchronize(spin_descriptor_stream_));
   constexpr int potential_lanes_per_atom = 4;
   constexpr int potential_block_size = 128;
   constexpr int potential_atoms_per_block = potential_block_size / potential_lanes_per_atom;

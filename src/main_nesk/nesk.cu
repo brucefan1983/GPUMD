@@ -27,13 +27,9 @@ Major contributors:
 #ifdef USE_HIP
 #include <hip/hip_complex.h>
 #include <hipsolver/hipsolver.h>
-#define gpusolverDnCheevjBatched_bufferSize hipsolverDnCheevjBatched_bufferSize
-#define gpusolverDnCheevjBatched hipsolverDnCheevjBatched
 #else
 #include <cuComplex.h>
 #include <cusolverDn.h>
-#define gpusolverDnCheevjBatched_bufferSize cusolverDnCheevjBatched_bufferSize
-#define gpusolverDnCheevjBatched cusolverDnCheevjBatched
 #endif
 
 #include <algorithm>
@@ -1087,12 +1083,6 @@ void make_block(
 } // namespace
 
 struct NeSK::Eigensolver {
-#ifdef USE_HIP
-  using gpuFloatComplex = hipFloatComplex;
-#else
-  using gpuFloatComplex = cuComplex;
-#endif
-
   std::size_t N_;
   std::size_t batch_size_;
   std::size_t M_;
@@ -1140,12 +1130,7 @@ struct NeSK::Eigensolver {
           static_cast<int>(batch_size_)),
         "query workspace");
     }
-#ifdef USE_HIP
-    const std::size_t max_lwork = std::max(lwork_[0], lwork_[1]);
-    work_.resize((max_lwork + sizeof(gpuFloatComplex) - 1) / sizeof(gpuFloatComplex));
-#else
     work_.resize(std::max(lwork_[0], lwork_[1]));
-#endif
   }
 
   ~Eigensolver()

@@ -73,7 +73,8 @@ Both produce ``gpumd``, ``nep``, and ``nesk`` by default.
 Building for AMD GPUs (ROCm/HIP)
 ================================
 
-Use ``src/makefile.hip`` with a ROCm installation that provides ``hipcc``, rocThrust/rocPRIM, hipBLAS, hipSOLVER, and hipFFT::
+Use ``src/makefile.hip`` with ROCm 7.0 or later, providing
+``hipcc``, rocThrust/rocPRIM, hipBLAS, hipSOLVER, and hipFFT::
 
   cd src
   make -f makefile.hip
