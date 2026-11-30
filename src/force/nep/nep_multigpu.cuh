@@ -16,6 +16,7 @@
 #pragma once
 #include "force/potential.cuh"
 #include "utilities/common.cuh"
+#include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
 
 class RunInput;
@@ -55,6 +56,7 @@ struct NEP_MULTIGPU_Data {
   int N1, N2, N3, N4, N5; // for local system
   int M0, M1, M2;         // for global system
   gpuStream_t stream;
+  GPU_Exclusive_Scan scan;
 };
 
 struct NEP_TEMP_Data {
@@ -158,6 +160,16 @@ private:
   NEP_TEMP_Data nep_temp_data;
 
   int partition_direction = -1;
+
+  template <bool use_temperature>
+  void compute_impl(
+    const float temperature,
+    Box& box,
+    const GPU_Vector<int>& type,
+    const GPU_Vector<double>& position,
+    GPU_Vector<double>& potential,
+    GPU_Vector<double>& force,
+    GPU_Vector<double>& virial);
 
   void allocate_memory();
   void update_potential(float* parameters, ANN& ann);

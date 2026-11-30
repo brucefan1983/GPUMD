@@ -15,7 +15,6 @@
 """Check the spin-private one-layer ANN accumulator against an independent long-double oracle.
 
 This isolates ANN cancellation and its energy derivative from descriptor rounding.
-Use validate_spin_training.py --check-jit for the native/JIT end-to-end contract.
 """
 import argparse
 from pathlib import Path

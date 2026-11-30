@@ -19,7 +19,7 @@ import re
 import subprocess
 from pathlib import Path
 from spin_fixtures import write_xyz
-from validate_spin_training import maximum_error, finite_values
+from spin_training_helpers import maximum_error, finite_values
 
 
 ROOT = Path(__file__).resolve().parents[1]

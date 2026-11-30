@@ -23,7 +23,7 @@ import struct
 from pathlib import Path
 
 from spin_force_helpers import run_case, max_error
-from validate_spin_training import run, NEP, columns, flatten
+from spin_training_helpers import run, NEP, columns, flatten
 
 FIXTURE = Path(__file__).parent / 'fixtures/nep_spin'
 INPUT = '''model nep_spin
@@ -39,6 +39,7 @@ spin_compress {C}
 spin_l_max {L}
 spin_order {S}
 spin_cutoff 6
+lambda_f 1.0
 lambda_m 1
 lambda_v 1
 population 10

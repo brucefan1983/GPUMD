@@ -13,7 +13,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-import validate_spin_training as base
+import spin_training_helpers as base
 
 
 def run_nep(case, env):
