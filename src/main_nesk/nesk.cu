@@ -95,17 +95,11 @@ struct OnsiteMeta {
   int hidden;
   int num_outputs;
   int block_size;
-  int parameter_offset;
 };
 
 OnsiteMeta onsite_meta(const Parameters& para)
 {
-  return {
-    para.dim,
-    para.num_neurons_onsite,
-    para.num_onsite_outputs,
-    para.onsite_block_size,
-    para.offset_onsite};
+  return {para.dim, para.num_neurons_onsite, para.num_onsite_outputs, para.onsite_block_size};
 }
 
 struct HoppingMeta {
@@ -448,8 +442,8 @@ static __global__ void backward_onsite_ann(
   }
 
   const int type = g_atom_types[i];
-  const float* ann = g_parameters + meta.parameter_offset + type * meta.block_size;
-  float* grad_ann = g_grad_parameters + meta.parameter_offset + type * meta.block_size;
+  const float* ann = g_parameters + type * meta.block_size;
+  float* grad_ann = g_grad_parameters + type * meta.block_size;
 
   const int offset_b0 = meta.hidden * meta.dim;
   const int offset_w1 = offset_b0 + meta.hidden;
@@ -833,7 +827,7 @@ void NeSK::compute_model(const double* parameters)
     atom_types_.data(),
     descriptors_.data(),
     q_scaler_.data(),
-    parameters_.data() + para_.offset_onsite,
+    parameters_.data(),
     onsite_.data());
   GPU_CHECK_KERNEL
 
@@ -890,7 +884,7 @@ void NeSK::initialize_parameters(const Parameters& para, std::vector<double>& pa
     const float s1 = 1.0f / std::sqrt(static_cast<float>(H + 1));
     std::normal_distribution<float> w0(0.0f, s0), w1(0.0f, s1);
     for (int t = 0; t < para.num_types; ++t) {
-      const int base = para.offset_onsite + t * para.onsite_block_size;
+      const int base = t * para.onsite_block_size;
       const int b0 = base + H * D;
       const int w1off = b0 + H;
       const int b1 = w1off + para.num_onsite_outputs * H;

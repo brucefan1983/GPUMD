@@ -217,12 +217,12 @@ public:
       if (tokens.size() != static_cast<std::size_t>(columns)) {
         fail("Atom row does not match Properties");
       }
-      Dataset::Atom atom;
-      atom.symbol = tokens[species];
-      const auto type = std::find(para.elements.begin(), para.elements.end(), atom.symbol);
+      const auto& symbol = tokens[species];
+      const auto type = std::find(para.elements.begin(), para.elements.end(), symbol);
       if (type == para.elements.end()) {
-        fail("Unknown element '" + atom.symbol + "'; it is not listed by type");
+        fail("Unknown element '" + symbol + "'; it is not listed by type");
       }
+      Dataset::Atom atom;
       atom.type = static_cast<int>(type - para.elements.begin());
       for (int d = 0; d < 3; ++d) {
         atom.position[d] = real(tokens[position + d]);
@@ -379,15 +379,14 @@ DatasetCollection::DatasetCollection(
       PRINT_INPUT_ERROR(
         (filename + ": frames must consistently include or omit reference bands.").c_str());
     }
-    data.index = static_cast<int>(structures_.size());
-    data.structure.volume = std::abs(determinant(data.structure.lattice));
-    if (!std::isfinite(data.structure.volume) || data.structure.volume < 1.0e-12) {
+    const double volume = std::abs(determinant(data.structure.lattice));
+    if (!std::isfinite(volume) || volume < 1.0e-12) {
       PRINT_INPUT_ERROR(
-        ("Invalid lattice in " + filename + ", frame " + std::to_string(data.index + 1) + ".")
+        ("Invalid lattice in " + filename + ", frame " + std::to_string(structures_.size() + 1) + ".")
           .c_str());
     }
     data.build_cartesian_kpoints();
-    data.build_neighbors(para);
+    data.build_neighbors(para, volume);
     structures_.push_back(std::move(data));
   }
   if (structures_.empty()) {
@@ -441,7 +440,7 @@ void Dataset::build_cartesian_kpoints()
   }
 }
 
-void Dataset::build_neighbors(const Parameters& para)
+void Dataset::build_neighbors(const Parameters& para, const double volume)
 {
   neighbors_radial.clear();
   neighbors_angular.clear();
@@ -451,13 +450,12 @@ void Dataset::build_neighbors(const Parameters& para)
   const auto& b = structure.lattice[1];
   const auto& c = structure.lattice[2];
 
-  const double h_a = structure.volume / norm(cross(b, c));
-  const double h_b = structure.volume / norm(cross(c, a));
-  const double h_c = structure.volume / norm(cross(a, b));
-  const double rc_max = std::max(para.rc_radial, std::max(para.rc_angular, para.rc_hopping));
+  const double h_a = volume / norm(cross(b, c));
+  const double h_b = volume / norm(cross(c, a));
+  const double h_c = volume / norm(cross(a, b));
 
   auto image_count = [&](double height) {
-    const double count = std::ceil(rc_max / height) + 1.0;
+    const double count = std::ceil(para.rc_radial / height) + 1.0;
     if (!(height > 0.0) || !std::isfinite(count) || count >= std::numeric_limits<int>::max()) {
       PRINT_INPUT_ERROR("Cell and cutoff require an invalid number of periodic images.");
     }
@@ -487,18 +485,17 @@ void Dataset::build_neighbors(const Parameters& para)
             const double dy = rj[1] + sx * a[1] + sy * b[1] + sz * c[1] - ri[1];
             const double dz = rj[2] + sx * a[2] + sy * b[2] + sz * c[2] - ri[2];
             const double r2 = dx * dx + dy * dy + dz * dz;
-            if (r2 < tiny) {
+            if (r2 < tiny || !(r2 < rc_radial2)) {
               continue;
             }
 
-            if (r2 < rc_radial2) {
-              neighbors_radial.push_back({i, j, sx, sy, sz, dx, dy, dz, std::sqrt(r2)});
-            }
+            const Neighbor neighbor{i, j, sx, sy, sz, dx, dy, dz, std::sqrt(r2)};
+            neighbors_radial.push_back(neighbor);
             if (r2 < rc_angular2) {
-              neighbors_angular.push_back({i, j, sx, sy, sz, dx, dy, dz, std::sqrt(r2)});
+              neighbors_angular.push_back(neighbor);
             }
             if (r2 < rc_hopping2 && canonical_bond(i, j, sx, sy, sz)) {
-              hopping_bonds.push_back({i, j, sx, sy, sz, dx, dy, dz, std::sqrt(r2)});
+              hopping_bonds.push_back(neighbor);
             }
           }
         }

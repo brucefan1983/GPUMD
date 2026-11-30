@@ -19,8 +19,7 @@ Parameters
 
 The zero-based, half-open interval ``[<min>, <max>)`` must lie inside :ref:`band_range <kw_nesk_band_range>`.
 ``<weight>`` must be finite and non-negative.
-At least one selected band must have positive weight.
-In training mode, the lowest selected band must have positive weight.
+The lowest selected band must have positive weight.
 
 The keyword can occur multiple times.
 A later interval replaces earlier weights where the intervals overlap.
@@ -44,5 +43,3 @@ Notes
 -----
 
 A zero weight excludes a band from the error calculation but leaves its column in the band output.
-The weights are training controls and are not stored in the model file.
-Prediction always uses equal band weights.

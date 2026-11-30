@@ -197,7 +197,6 @@ double Fitness::evaluate_dispersion(
   const int num_orbitals = context.models_[structure_index]->num_orbitals();
 
   double numerator = 0.0;
-  double denominator = 0.0;
   constexpr double dk_tol = 1.0e-10;
 
   for (std::size_t a = 0; a < k_indices.size(); ++a) {
@@ -238,8 +237,7 @@ double Fitness::evaluate_dispersion(
         } else {
           const double weight = band_weight * pair_weight;
           numerator += weight * slope_error * slope_error;
-          denominator += weight;
-          gradient_denominator += band_weight * dk2 * locality;
+          gradient_denominator += weight;
         }
       }
     }
@@ -248,7 +246,7 @@ double Fitness::evaluate_dispersion(
   if (gradient) {
     return 0.0;
   }
-  return denominator > 0.0 ? numerator / denominator : 0.0;
+  return gradient_denominator > 0.0 ? numerator / gradient_denominator : 0.0;
 }
 
 void Fitness::accumulate_eigenvalue_gradient(

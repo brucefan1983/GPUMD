@@ -19,7 +19,6 @@ Parameters
 
 Both values are integers in the range 0 to 16.
 An order of :math:`N_\mathrm{bas}` gives :math:`N_\mathrm{bas}+1` basis functions.
-The expansion coefficients are trainable parameters for each ordered pair of center and neighbor species.
 
 Default
 -------

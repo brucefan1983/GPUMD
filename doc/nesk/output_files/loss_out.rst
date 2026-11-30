@@ -30,11 +30,9 @@ Interpretation
 --------------
 
 The training RMSE (``RMSE-Train`` on the screen) is the arithmetic mean of the batch band RMSEs evaluated before each update.
-It samples successive parameter values during the epoch.
-It is not a full training-set evaluation with a single fixed model.
+It uses the successive models during the epoch, rather than a single final model.
 The test RMSE (``RMSE-Test`` on the screen) is evaluated with the parameters at the end of the epoch, using all test structures, all their k-points, and the full selected band range.
 
-:ref:`Weight decay <kw_nesk_weight_decay>` acts in the AdamW update and is not part of the reported band RMSE.
 ``mean_abs_parameter`` is a diagnostic, not a regularization term.
 
-At the end of training, full-data RMSE and MAE for the final model are printed to the screen, and its predictions are written to :ref:`band_train.out and band_test.out <nesk_band_out>`.
+The final full-data RMSE and MAE are printed to the screen (see :ref:`nesk_model`).

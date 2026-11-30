@@ -39,7 +39,6 @@ class Dataset
 {
 public:
   struct Atom {
-    std::string symbol;
     int type = -1;
     std::array<double, 3> position;
   };
@@ -48,10 +47,7 @@ public:
     int num_atoms = 0;
     std::array<std::array<double, 3>, 3> lattice{};
     std::vector<Atom> atoms;
-    double volume = 0.0;
   };
-
-  int index = -1;
 
   Structure structure;
   std::vector<std::array<double, 3>> kpoints;
@@ -66,7 +62,7 @@ private:
   friend class DatasetCollection;
   Dataset() = default;
   void build_cartesian_kpoints();
-  void build_neighbors(const Parameters& para);
+  void build_neighbors(const Parameters& para, double volume);
 };
 
 class DatasetCollection

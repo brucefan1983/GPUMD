@@ -18,9 +18,6 @@ Parameters
 ----------
 
 Both values must be positive integers.
-There is a separate onsite network for each species and a separate hopping environment network for each unordered pair of species.
-Each network has one hidden layer.
-The two values can be chosen independently.
 
 Default
 -------
@@ -33,9 +30,3 @@ Examples
 ::
 
   neuron 40 30
-
-Notes
------
-
-The number of onsite outputs is fixed by :ref:`basis <kw_nesk_basis>`.
-The hopping environment network produces one coefficient for each radial descriptor component; these coefficients enter the factorized hopping model described in :ref:`nesk_model`.

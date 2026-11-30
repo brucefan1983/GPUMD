@@ -480,50 +480,47 @@ void Parameters::derive_model_sizes()
   max_hopping_outputs = (num_types > 1) ? num_hopping_outputs_hetero : num_hopping_outputs_homo;
 
   dim_radial = n_max_radial + 1;
-  dim_angular = (n_max_angular + 1) * L_max;
+  const int dim_angular = (n_max_angular + 1) * L_max;
   dim = dim_radial + dim_angular;
   if (dim_angular > 90) {
     PRINT_INPUT_ERROR("The angular descriptor dimension cannot exceed 90.");
   }
 
   num_c_radial = (n_max_radial + 1) * (basis_size_radial + 1);
-  num_c_angular = (n_max_angular + 1) * (basis_size_angular + 1);
+  const int num_c_angular = (n_max_angular + 1) * (basis_size_angular + 1);
   descriptor_block_size = num_c_radial + num_c_angular;
 
   onsite_block_size = checked_size(
     static_cast<long long>(num_neurons_onsite) * (dim + 1 + num_onsite_outputs) +
     num_onsite_outputs);
-  number_of_variables_onsite = checked_size(static_cast<long long>(num_types) * onsite_block_size);
+  offset_hopping = checked_size(static_cast<long long>(num_types) * onsite_block_size);
   const int ordered_pairs = checked_size(static_cast<long long>(num_types) * num_types);
   number_of_variables_descriptor =
     checked_size(static_cast<long long>(ordered_pairs) * descriptor_block_size);
   num_element_pairs = static_cast<int>((static_cast<long long>(ordered_pairs) + num_types) / 2);
+  const int homo_block_size = hopping_block_size(num_hopping_outputs_homo);
+  const int hetero_block_size = hopping_block_size(num_hopping_outputs_hetero);
   const long long hopping_size =
-    static_cast<long long>(num_types) * hopping_block_size(num_hopping_outputs_homo) +
-    static_cast<long long>(num_element_pairs - num_types) *
-      hopping_block_size(num_hopping_outputs_hetero);
+    static_cast<long long>(num_types) * homo_block_size +
+    static_cast<long long>(num_element_pairs - num_types) * hetero_block_size;
+  offset_descriptor = checked_size(offset_hopping + hopping_size);
   number_of_variables =
-    checked_size(hopping_size + number_of_variables_onsite + number_of_variables_descriptor);
+    checked_size(static_cast<long long>(offset_descriptor) + number_of_variables_descriptor);
   if (
     prediction == 1 && model_parameters_.size() != static_cast<std::size_t>(number_of_variables)) {
     PRINT_INPUT_ERROR("NeSK parameter count does not match the model architecture.");
   }
   hopping_pair_offsets.assign(num_element_pairs, 0);
   hopping_pair_outputs.assign(num_element_pairs, 0);
-  number_of_variables_hopping = 0;
+  int hopping_offset = 0;
   for (int a = 0; a < num_types; ++a) {
     for (int b = a; b < num_types; ++b) {
       const int p = unordered_type_pair_index(a, b);
-      const int outputs = hopping_outputs_for_pair(a, b);
-      hopping_pair_offsets[p] = number_of_variables_hopping;
-      hopping_pair_outputs[p] = outputs;
-      number_of_variables_hopping += hopping_block_size(outputs);
+      hopping_pair_offsets[p] = hopping_offset;
+      hopping_pair_outputs[p] = hopping_outputs_for_pair(a, b);
+      hopping_offset += a == b ? homo_block_size : hetero_block_size;
     }
   }
-
-  offset_onsite = 0;
-  offset_hopping = number_of_variables_onsite;
-  offset_descriptor = offset_hopping + number_of_variables_hopping;
 }
 
 void Parameters::derive_band_weights()

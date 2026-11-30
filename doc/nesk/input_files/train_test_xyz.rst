@@ -7,13 +7,12 @@
 ==============================
 
 The ``train.xyz`` file contains the structures, k-points, and reference electronic bands used to train a NeSK model.
-The optional ``test.xyz`` file has the same format and provides independent test data.
+The optional ``test.xyz`` file has the same format and is evaluated after each epoch without affecting parameter updates, descriptor scaling, or learning-rate decisions.
 Each file uses extended XYZ records: a structure with :math:`N` atoms occupies :math:`N+2` lines.
 Several structures can be concatenated, with blank lines allowed between records.
 Each supplied file must contain at least one structure.
 
-In :ref:`prediction mode <kw_nesk_prediction>`, ``train.xyz`` supplies the structures and k-points to evaluate.
-Reference bands may be included for comparison or omitted.
+In :ref:`prediction mode <kw_nesk_prediction>`, reference bands are optional.
 All records in a file must consistently include or omit reference bands.
 
 Format for a single structure
@@ -65,11 +64,8 @@ Reference-band conventions
 Provide bands in ascending energy order at each k-point, using a consistent energy reference across the data.
 NeSK compares eigenvalues directly with the supplied values; it does not shift the reference energies during fitting.
 
-For :ref:`band_range <kw_nesk_band_range>` set to ``first last``, the reference indices are zero-based and the interval is :math:`[\mathrm{first},\mathrm{last})`.
-The selected :math:`B=\mathrm{last}-\mathrm{first}` reference bands are matched to the lowest :math:`B` NeSK eigenvalues.
-Consequently, ``last`` must not exceed ``nbands``, and :math:`B` must not exceed the number of atoms times the :ref:`number of orbitals per atom <kw_nesk_basis>`.
 The number of atoms and k-points can vary between structures.
-In prediction mode, omitting ``band_range`` selects the largest common number of bands permitted by all structures and, if present, their reference bands.
+See :ref:`band_range <kw_nesk_band_range>` for the band-selection rules.
 
 Minimal format example
 ----------------------

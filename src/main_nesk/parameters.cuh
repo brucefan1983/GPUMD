@@ -45,18 +45,13 @@ public:
   int max_hopping_outputs;
 
   int dim_radial;
-  int dim_angular;
   int dim;
   int num_c_radial;
-  int num_c_angular;
   int descriptor_block_size;
 
-  int offset_onsite;
   int offset_hopping;
   int offset_descriptor;
   int onsite_block_size;
-  int number_of_variables_onsite;
-  int number_of_variables_hopping;
   int number_of_variables_descriptor;
   int number_of_variables;
 
@@ -85,11 +80,8 @@ public:
   std::vector<double> band_weights;
   double band_weight_sum;
 
-  bool is_sp3sstar() const { return basis == "sp3sstar"; }
-  bool is_sp3d5() const { return basis == "sp3d5"; }
-  bool is_sp3d5sstar() const { return basis == "sp3d5sstar"; }
-  bool has_d_shell() const { return is_sp3d5() || is_sp3d5sstar(); }
-  bool has_sstar_shell() const { return is_sp3sstar() || is_sp3d5sstar(); }
+  bool has_d_shell() const { return basis == "sp3d5" || basis == "sp3d5sstar"; }
+  bool has_sstar_shell() const { return basis == "sp3sstar" || basis == "sp3d5sstar"; }
 
   int hopping_outputs_for_pair(int type_a, int type_b) const;
 

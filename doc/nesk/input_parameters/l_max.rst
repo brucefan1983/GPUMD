@@ -29,10 +29,3 @@ Default
 -------
 
 ``l_max 4``
-
-Examples
---------
-
-::
-
-  l_max 4

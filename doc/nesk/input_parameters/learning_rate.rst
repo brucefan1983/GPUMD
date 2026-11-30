@@ -34,5 +34,4 @@ Examples
 Notes
 -----
 
-AdamW uses first- and second-moment coefficients of 0.9 and 0.999, respectively, and a denominator offset of ``1e-8``.
 The learning rate is reduced automatically when the training objective stops improving.

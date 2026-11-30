@@ -40,7 +40,6 @@ The available bases are:
      - 10
 
 The selected basis applies to every atom.
-Each orbital shell has one environment-dependent onsite energy.
 See :ref:`the model description <nesk_model>` for the construction of onsite and hopping terms.
 
 Default

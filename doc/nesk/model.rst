@@ -59,27 +59,7 @@ activation; :ref:`neuron <kw_nesk_neuron>` controls their respective widths.
 Hamiltonian and bands
 ---------------------
 
-The :ref:`basis <kw_nesk_basis>` keyword selects the orbitals on every atom:
-
-.. list-table::
-   :header-rows: 1
-   :widths: 28 47 25
-
-   * - Keyword value
-     - Orbital shells
-     - Orbitals per atom
-   * - ``sp3``
-     - :math:`s,p`
-     - 4
-   * - ``sp3sstar``
-     - :math:`s,p,s^*`
-     - 5
-   * - ``sp3d5``
-     - :math:`s,p,d`
-     - 9
-   * - ``sp3d5sstar``
-     - :math:`s,p,d,s^*`
-     - 10
+The :ref:`basis <kw_nesk_basis>` keyword selects the orbitals on every atom.
 
 Slater-Koster angular factors convert the hopping integrals into matrix
 elements between orbitals using the direction of each bond.
@@ -113,13 +93,8 @@ the Hamiltonian has dimension :math:`NM`.
 Band selection and accuracy
 ---------------------------
 
-Let :math:`B` be the number of selected bands and :math:`b_{\min}` the
-lower reference-band index specified by :ref:`band_range <kw_nesk_band_range>`.
-The lowest :math:`B` model eigenvalues are compared with reference bands
-:math:`b_{\min},\ldots,b_{\min}+B-1`.
-The comparison follows the band index at each :math:`\mathbf k` point.
-Reference data should therefore use a consistent band ordering and energy
-zero; the supplied energies enter the loss directly.
+The reference-band window and its lower index :math:`b_{\min}` are set by
+:ref:`band_range <kw_nesk_band_range>`.
 
 For the selected structure :math:`s` in a training batch, the band RMSE is
 
@@ -143,9 +118,4 @@ The final MAE is the arithmetic mean of the individual structure mean
 absolute errors, with the same band weights. Both final errors include the
 model energy shift and are reported in eV.
 
-AdamW updates the model parameters during training.
-:ref:`weight_decay <kw_nesk_weight_decay>` controls a separate decoupled
-parameter decay.
-The initial learning rate is set by :ref:`learning_rate <kw_nesk_learning_rate>`
-and is reduced automatically during training.
-See :ref:`loss.out <nesk_loss_out>` for the quantities reported during training.
+Training uses AdamW. See :ref:`loss.out <nesk_loss_out>` for the reported metrics.

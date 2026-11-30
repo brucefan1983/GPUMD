@@ -32,8 +32,3 @@ Examples
 ::
 
   type 2 Si Ge
-
-Notes
------
-
-Use the same species order when loading :ref:`nesk.txt <nesk_txt>` for prediction.
