@@ -1,0 +1,8 @@
+2
+Lattice="10 0 0 0 10 0 0 0 10" Properties=species:S:1:pos:R:3
+H 0.0 0.0 0.0
+H 3.0 0.0 0.0
+2
+Lattice="10 0 0 0 10 0 0 0 10" Properties=species:S:1:pos:R:3
+H 0.0 0.0 0.0
+H 0.74 0.0 0.0

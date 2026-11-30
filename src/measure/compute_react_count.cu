@@ -22,9 +22,10 @@ and reaction-event statistics for variable-topology MD.
 
 The file has two parts:
 
-  1. A host-only, dependency-free core (react_count namespace).  It is the
-     complete analysis: cell list, bond perception, molecule labelling,
-     formula aggregation and event balancing.
+  1. A host-only, dependency-free core (anonymous namespace in production and the
+     react_count namespace in the CPU test).  It is the complete analysis:
+     cell list, bond perception, molecule labelling, formula aggregation and
+     event balancing.
   2. A thin GPUMD Action adapter.  It parses the run.in command, copies the
      current positions/types to the host and calls the core.
 
@@ -42,6 +43,7 @@ Major contributors: tgraphite
 #include "model/box.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/nep_io/compact_nep.cuh"
 #include "utilities/read_file.cuh"
 #endif
 
@@ -53,6 +55,7 @@ Major contributors: tgraphite
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <set>
@@ -89,8 +92,12 @@ static const DefaultElement DEFAULT_ELEMENTS[] = {
 
 inline void fail(const std::string& message)
 {
+#ifndef REACT_COUNT_CORE_ONLY
+  PRINT_INPUT_ERROR(message.c_str());
+#else
   std::fprintf(stderr, "compute_react_count: %s\n", message.c_str());
   std::exit(1);
+#endif
 }
 
 inline std::vector<std::string> split_commas(const std::string& text)
@@ -183,9 +190,31 @@ struct Config {
   }
 };
 
-// CoreBox mirrors the small Box subset needed by the host-only core.  The
-// production adapter copies GPUMD's h/pbc layout with set_from_gpumd; keeping
-// this POD here lets the core compile without CUDA headers for CPU tests.
+// Active NEP types include species that semi-grand MC may introduce later.
+// Atom observations alone cannot identify those initially absent types.
+inline std::vector<std::string> infer_elements(
+  int ntypes,
+  const std::vector<int>& types,
+  const std::vector<std::string>& atom_symbols,
+  const std::vector<std::string>& active_symbols)
+{
+  if (static_cast<int>(active_symbols.size()) == ntypes)
+    return active_symbols;
+  std::vector<std::string> symbols(ntypes);
+  for (size_t i = 0; i < types.size(); ++i) {
+    const int t = types[i];
+    if (t >= 0 && t < ntypes && symbols[t].empty())
+      symbols[t] = atom_symbols[i];
+  }
+  for (int t = 0; t < ntypes; ++t) {
+    if (symbols[t].empty())
+      fail("cannot infer an absent atom type; specify the complete element list");
+  }
+  return symbols;
+}
+
+// The CPU test needs a geometry stub; production uses GPUMD's Box directly.
+#if defined(REACT_COUNT_CORE_ONLY) && !defined(REACT_COUNT_TEST_GPUMD_BOX)
 struct CoreBox {
   double h[18]{};
   int pbc[3]{1, 1, 1};
@@ -308,6 +337,51 @@ struct CoreBox {
     }
   }
 };
+#else
+using CoreBox = Box;
+#endif
+
+inline int box_pbc(const CoreBox& box, int d)
+{
+#if defined(REACT_COUNT_CORE_ONLY) && !defined(REACT_COUNT_TEST_GPUMD_BOX)
+  return box.pbc[d];
+#else
+  if (d == 0)
+    return box.pbc_x;
+  if (d == 1)
+    return box.pbc_y;
+  return box.pbc_z;
+#endif
+}
+
+inline double box_h(const CoreBox& box, int i)
+{
+#if defined(REACT_COUNT_CORE_ONLY) && !defined(REACT_COUNT_TEST_GPUMD_BOX)
+  return box.h[i];
+#else
+  return box.cpu_h[i];
+#endif
+}
+
+// The inverse lattice is current after get_inverse(); Box::thickness_* is
+// only a neighbor-list cache and can be zero or stale (small boxes, NPT).
+inline double box_thickness(const CoreBox& box, int d)
+{
+  const int row = 9 + 3 * d;
+  const double x = box_h(box, row);
+  const double y = box_h(box, row + 1);
+  const double z = box_h(box, row + 2);
+  return 1.0 / std::sqrt(x * x + y * y + z * z);
+}
+
+inline void box_mic(const CoreBox& box, double& x, double& y, double& z)
+{
+#if defined(REACT_COUNT_CORE_ONLY) && !defined(REACT_COUNT_TEST_GPUMD_BOX)
+  box.mic(x, y, z);
+#else
+  apply_mic(box, x, y, z);
+#endif
+}
 
 struct SpecInfo {
   std::string formula;
@@ -356,8 +430,14 @@ public:
         rc_ = std::max(rc_, 0.5 * (cfg_.radius[a] + cfg_.radius[b]) * cfg_.cutoff);
       }
     }
-    if (rc_ <= 0.0)
-      fail("no valid element radii; use the radius keyword");
+    if (rc_ <= 0.0) {
+      std::printf("    Warning: compute_react_count has no positive element radii; "
+                  "reaction analysis is disabled for this run.\n");
+      enabled_ = false;
+      return;
+    }
+    enabled_ = true;
+    max_bond_radius_ = rc_;
     // Candidate margin protects the exact float-threshold test from cell
     // boundary roundoff.  The exact test below still uses the physical bond
     // radius, so the margin only affects the candidate list.
@@ -377,6 +457,8 @@ public:
     open_output();
   }
 
+  bool enabled() const { return enabled_; }
+
   void close()
   {
     if (fspecies_)
@@ -393,11 +475,16 @@ public:
   void
   step(long long step, int number_of_atoms, const int* type, const double* pos, const CoreBox& box)
   {
+    if (!enabled_)
+      return;
     if (number_of_atoms != n_)
       fail("atom count changed during the run");
     type_ = type;
     pos_ = pos;
     box_ = &box;
+    for (int d = 0; d < 3; ++d)
+      thickness_[d] = box_thickness(box, d);
+    check_periodic_box(box);
 
     build_topology();
     label_molecules();
@@ -422,10 +509,13 @@ private:
   };
 
   Config cfg_;
+  bool enabled_ = false;
+  double thickness_[3]{};
   int n_ = 0;
   int ntypes_ = 0;
   int maxbond_ = 1;
   double rc_ = 0.0;
+  double max_bond_radius_ = 0.0;
 
   const int* type_ = nullptr;
   const double* pos_ = nullptr;
@@ -456,9 +546,13 @@ private:
 
   FILE* open_append(const std::string& path, const char* header)
   {
+#ifndef REACT_COUNT_CORE_ONLY
+    FILE* fp = my_fopen(path.c_str(), "a+");
+#else
     FILE* fp = std::fopen(path.c_str(), "a+");
     if (!fp)
       fail("cannot open " + path);
+#endif
     std::fseek(fp, 0, SEEK_END);
     const long size = std::ftell(fp);
     if (size == 0)
@@ -507,40 +601,68 @@ private:
   std::vector<int> cell_start_;
   std::vector<int> cell_contents_;
 
+  int make_bins(double thickness, int pbc) const
+  {
+    if (!pbc)
+      return 1;
+    if (!(thickness > 0.0) || !std::isfinite(thickness) || !(rc_ > 0.0))
+      fail("invalid periodic box thickness or bond cutoff");
+    const double raw = std::floor(thickness / rc_);
+    if (!std::isfinite(raw) || raw > static_cast<double>(std::numeric_limits<int>::max() - 1))
+      fail("periodic cell count exceeds the supported range");
+    return std::max(1, static_cast<int>(raw));
+  }
+
+  void check_periodic_box(const CoreBox& box) const
+  {
+    const double minimum = 2.0 * max_bond_radius_;
+    for (int d = 0; d < 3; ++d) {
+      if (box_pbc(box, d) && thickness_[d] < minimum) {
+        fail("periodic box is too thin for the maximum bond cutoff; the "
+             "minimum-image cell list would miss periodic images");
+      }
+    }
+  }
+
   void build_cells()
   {
-    nx_ = box_->pbc[0] ? std::max(1, static_cast<int>(std::floor(box_->thickness[0] / rc_))) : 1;
-    ny_ = box_->pbc[1] ? std::max(1, static_cast<int>(std::floor(box_->thickness[1] / rc_))) : 1;
-    nz_ = box_->pbc[2] ? std::max(1, static_cast<int>(std::floor(box_->thickness[2] / rc_))) : 1;
+    nx_ = make_bins(thickness_[0], box_pbc(*box_, 0));
+    ny_ = make_bins(thickness_[1], box_pbc(*box_, 1));
+    nz_ = make_bins(thickness_[2], box_pbc(*box_, 2));
 
-    const int ncells = nx_ * ny_ * nz_;
+    constexpr size_t MAX_CELLS = 4000000;
+    if (static_cast<size_t>(nx_) > MAX_CELLS / static_cast<size_t>(ny_) / static_cast<size_t>(nz_))
+      fail(
+        "periodic cell grid is too large; use a smaller box or analyze the trajectory separately");
+    const size_t ncells =
+      static_cast<size_t>(nx_) * static_cast<size_t>(ny_) * static_cast<size_t>(nz_);
     cell_count_.assign(ncells, 0);
     cell_start_.assign(ncells + 1, 0);
     cell_contents_.assign(n_, 0);
 
     for (int i = 0; i < n_; ++i) {
       const double* p = pos_ + 3 * i;
-      const double sx = box_->h[9] * p[0] + box_->h[10] * p[1] + box_->h[11] * p[2];
-      const double sy = box_->h[12] * p[0] + box_->h[13] * p[1] + box_->h[14] * p[2];
-      const double sz = box_->h[15] * p[0] + box_->h[16] * p[1] + box_->h[17] * p[2];
-      int ix = static_cast<int>(std::floor(sx * box_->thickness[0] / rc_));
-      int iy = static_cast<int>(std::floor(sy * box_->thickness[1] / rc_));
-      int iz = static_cast<int>(std::floor(sz * box_->thickness[2] / rc_));
-      if (box_->pbc[0]) {
+      const double sx = box_h(*box_, 9) * p[0] + box_h(*box_, 10) * p[1] + box_h(*box_, 11) * p[2];
+      const double sy = box_h(*box_, 12) * p[0] + box_h(*box_, 13) * p[1] + box_h(*box_, 14) * p[2];
+      const double sz = box_h(*box_, 15) * p[0] + box_h(*box_, 16) * p[1] + box_h(*box_, 17) * p[2];
+      int ix = static_cast<int>(std::floor(sx * thickness_[0] / rc_));
+      int iy = static_cast<int>(std::floor(sy * thickness_[1] / rc_));
+      int iz = static_cast<int>(std::floor(sz * thickness_[2] / rc_));
+      if (box_pbc(*box_, 0)) {
         ix %= nx_;
         if (ix < 0)
           ix += nx_;
       } else {
         ix = std::min(std::max(ix, 0), nx_ - 1);
       }
-      if (box_->pbc[1]) {
+      if (box_pbc(*box_, 1)) {
         iy %= ny_;
         if (iy < 0)
           iy += ny_;
       } else {
         iy = std::min(std::max(iy, 0), ny_ - 1);
       }
-      if (box_->pbc[2]) {
+      if (box_pbc(*box_, 2)) {
         iz %= nz_;
         if (iz < 0)
           iz += nz_;
@@ -556,7 +678,7 @@ private:
     }
 
     int sum = 0;
-    for (int c = 0; c < ncells; ++c) {
+    for (size_t c = 0; c < ncells; ++c) {
       cell_start_[c] = sum;
       sum += cell_count_[c];
     }
@@ -591,7 +713,7 @@ private:
     xc[nxc++] = ix;
     yc[nyc++] = iy;
     zc[nzc++] = iz;
-    if (box_->pbc[0] && nx_ > 1) {
+    if (box_pbc(*box_, 0) && nx_ > 1) {
       xc[nxc++] = (ix + 1) % nx_;
       if (nx_ > 2) {
         const int prev = (ix + nx_ - 1) % nx_;
@@ -599,7 +721,7 @@ private:
           xc[nxc++] = prev;
       }
     }
-    if (box_->pbc[1] && ny_ > 1) {
+    if (box_pbc(*box_, 1) && ny_ > 1) {
       yc[nyc++] = (iy + 1) % ny_;
       if (ny_ > 2) {
         const int prev = (iy + ny_ - 1) % ny_;
@@ -607,7 +729,7 @@ private:
           yc[nyc++] = prev;
       }
     }
-    if (box_->pbc[2] && nz_ > 1) {
+    if (box_pbc(*box_, 2) && nz_ > 1) {
       zc[nzc++] = (iz + 1) % nz_;
       if (nz_ > 2) {
         const int prev = (iz + nz_ - 1) % nz_;
@@ -644,7 +766,7 @@ private:
             double ddx = static_cast<double>(xi) - static_cast<double>(xj);
             double ddy = static_cast<double>(yi) - static_cast<double>(yj);
             double ddz = static_cast<double>(zi) - static_cast<double>(zj);
-            box_->mic(ddx, ddy, ddz);
+            box_mic(*box_, ddx, ddy, ddz);
             const float dist_sq = static_cast<float>(ddx * ddx + ddy * ddy + ddz * ddz);
             if (dist_sq > bond_sq)
               continue;
@@ -861,23 +983,23 @@ private:
       coord_counts[static_cast<size_t>(type_[i]) * ncoord + c] += 1;
     }
 
-    std::vector<int> types(ntypes_);
-    for (int t = 0; t < ntypes_; ++t)
-      types[t] = t;
-    std::sort(types.begin(), types.end(), [&](int a, int b) {
-      if (cfg_.element_of(a) != cfg_.element_of(b))
-        return cfg_.element_of(a) < cfg_.element_of(b);
-      return a < b;
-    });
-    for (int t : types) {
+    std::map<std::pair<std::string, int>, int> coordination;
+    for (int t = 0; t < ntypes_; ++t) {
       int maxc = cfg_.valence[t] > 0 ? cfg_.valence[t] : 0;
       if (maxc > maxbond_)
         maxc = maxbond_;
       for (int c = 0; c <= maxc; ++c) {
-        const int count = coord_counts[static_cast<size_t>(t) * ncoord + c];
-        std::fprintf(fcoord_, "%lld %s %d %d\n", step, cfg_.element_of(t).c_str(), c, count);
+        coordination[{cfg_.element_of(t), c}] += coord_counts[static_cast<size_t>(t) * ncoord + c];
       }
     }
+    for (const auto& entry : coordination)
+      std::fprintf(
+        fcoord_,
+        "%lld %s %d %d\n",
+        step,
+        entry.first.first.c_str(),
+        entry.first.second,
+        entry.second);
   }
 
   void do_events(long long step)
@@ -1030,6 +1152,8 @@ private:
 
 #ifndef REACT_COUNT_CORE_ONLY
 
+namespace
+{
 class ComputeReactCount : public Action
 {
 public:
@@ -1069,20 +1193,15 @@ public:
                           "number of types.");
       symbols = element_list_;
     } else {
-      for (int i = 0; i < n_atoms_; ++i) {
-        const int t = atom.cpu_type[i];
-        if (t >= 0 && t < ntypes && symbols[t].empty())
-          symbols[t] = atom.cpu_atom_symbol[i];
-      }
-      for (int t = 0; t < ntypes; ++t) {
-        if (symbols[t].empty())
-          symbols[t] = std::to_string(t);
-      }
+      symbols =
+        infer_elements(ntypes, atom.cpu_type, atom.cpu_atom_symbol, get_compact_nep_species());
     }
 
     cfg_.make_elements(symbols, radius_override_, valence_override_);
     engine_.reset(new Engine(cfg_));
     engine_->open(n_atoms_);
+    if (!engine_->enabled())
+      return;
 
     std::printf("Compute transient-bond reaction statistics.\n");
     std::printf("    interval %d steps, output base %s\n", cfg_.nfreq, cfg_.output_base.c_str());
@@ -1121,7 +1240,7 @@ public:
     (void)thermo;
     (void)force;
 
-    if ((step + 1) % cfg_.nfreq != 0)
+    if (!engine_->enabled() || (step + 1) % cfg_.nfreq != 0)
       return;
     if (atom.number_of_atoms != n_atoms_)
       PRINT_INPUT_ERROR("compute_react_count atom count changed during the run.");
@@ -1140,9 +1259,7 @@ public:
       xyz_host_[3 * i + 2] = position_host_[2 * n_atoms_ + i];
     }
 
-    CoreBox rb;
-    rb.set_from_gpumd(box.cpu_h, box.pbc_x, box.pbc_y, box.pbc_z);
-    engine_->step(step + 1, n_atoms_, type_host_.data(), xyz_host_.data(), rb);
+    engine_->step(step + 1, n_atoms_, type_host_.data(), xyz_host_.data(), box);
   }
 
   void post_run(
@@ -1203,7 +1320,9 @@ private:
     for (int i = 3; i < static_cast<int>(tokens.size()); ++i) {
       const std::string& key = tokens[i];
       if (key == "cutoff") {
-        if (!is_valid_real(token_value(tokens, i), &cfg_.cutoff) || cfg_.cutoff <= 0.0)
+        if (
+          !is_valid_real(token_value(tokens, i), &cfg_.cutoff) || !std::isfinite(cfg_.cutoff) ||
+          cfg_.cutoff <= 0.0)
           PRINT_INPUT_ERROR("compute_react_count cutoff should be positive.");
       } else if (key == "element") {
         element_list_ = split_commas(token_value(tokens, i));
@@ -1212,7 +1331,7 @@ private:
       } else if (key == "radius") {
         const auto pair = split_pair(token_value(tokens, i));
         double value = 0.0;
-        if (!is_valid_real(pair.second, &value) || value < 0.0)
+        if (!is_valid_real(pair.second, &value) || !std::isfinite(value) || value < 0.0)
           PRINT_INPUT_ERROR("compute_react_count radius should be non-negative.");
         radius_override_[pair.first] = value;
       } else if (key == "valence") {
@@ -1253,8 +1372,12 @@ private:
         PRINT_INPUT_ERROR("compute_react_count has an unknown keyword.");
       }
     }
+    if (cfg_.require_balance)
+      cfg_.events = true;
   }
 };
+
+} // namespace
 
 std::unique_ptr<Action> create_compute_react_count(const std::vector<std::string>& tokens)
 {

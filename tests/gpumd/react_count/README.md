@@ -1,20 +1,32 @@
-# compute_react_count core regression
+# `compute_react_count` regression assets
 
-This CPU-only test compiles the production core with
-`REACT_COUNT_CORE_ONLY` and checks two cases that exercise the short
-periodic-cell path:
+`run.sh` builds the host-only analysis core and a harness using GPUMD's actual
+`Box` implementation. It checks molecular counts, event numbering across runs,
+append behavior, absent and duplicate element types, disabled zero-radius
+behavior, and thin or excessively subdivided periodic boxes.
 
-- 25 independent water molecules in a 20 x 20 x 4.2 Angstrom box with
-  `perception mutual`: 25 H2O and 50 O-H bonds;
-- 80 diamond atoms in a 10 x 1 x 1 conventional-cell box with the default
-  `reax` perception: all 80 carbons are four-coordinate.
+The small triclinic geometry fixture is checked against a separate Python
+oracle that explicitly enumerates periodic images for each atom pair. The
+oracle compares the resulting bonds, coordination numbers, and molecule
+formulas with the production analysis.
 
-Run:
+Run the CPU checks with:
 
 ```sh
-./run.sh
+sh tests/gpumd/react_count/run.sh
 ```
 
-The test needs only a C++14 compiler and Python 3.  The full 1500-frame
-combustion comparison against ReaxTools is maintained in the ReaxTools
-repository under `test/combustion_react_count_gpumd`.
+`run_cuda.sh` compiles the production GPUMD action and parser with `nvcc`; it
+does not require a GPU device:
+
+```sh
+CUDA_HOME=/path/to/cuda sh tests/gpumd/react_count/run_cuda.sh
+```
+
+The optional `run_reference.sh` compares the 1500-frame ReaxTools combustion
+assets with the bundled reference results. By default it expects a sibling
+`reax_tools` checkout; pass its path explicitly when needed:
+
+```sh
+sh tests/gpumd/react_count/run_reference.sh /path/to/reax_tools
+```
