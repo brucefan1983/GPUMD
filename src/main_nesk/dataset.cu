@@ -381,9 +381,9 @@ DatasetCollection::DatasetCollection(
     }
     const double volume = std::abs(determinant(data.structure.lattice));
     if (!std::isfinite(volume) || volume < 1.0e-12) {
-      PRINT_INPUT_ERROR(
-        ("Invalid lattice in " + filename + ", frame " + std::to_string(structures_.size() + 1) + ".")
-          .c_str());
+      PRINT_INPUT_ERROR(("Invalid lattice in " + filename + ", frame " +
+                         std::to_string(structures_.size() + 1) + ".")
+                          .c_str());
     }
     data.build_cartesian_kpoints();
     data.build_neighbors(para, volume);

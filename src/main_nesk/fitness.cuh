@@ -106,6 +106,6 @@ private:
     std::ostream& output,
     int structure_index,
     const std::vector<float>& eigenvalues) const;
-  void write_outputs(
-    const Data& data, const char* label, const char* band_file, double band_rmse) const;
+  void
+  write_outputs(const Data& data, const char* label, const char* band_file, double band_rmse) const;
 };
