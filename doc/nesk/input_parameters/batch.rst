@@ -47,4 +47,5 @@ Notes
 -----
 
 Final outputs and test-set errors use all structures and all their k-points.
-In prediction mode, ``<k_batch>`` controls the eigensolver chunk size while all input k-points are evaluated.
+This keyword is only accepted in training mode.
+Prediction uses a fixed k-point chunk size of 32.

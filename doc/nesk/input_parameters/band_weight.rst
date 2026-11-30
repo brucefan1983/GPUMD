@@ -5,7 +5,7 @@
 ``band_weight``
 ===============
 
-This keyword assigns relative weights to selected reference bands during training or prediction error evaluation.
+This keyword assigns relative weights to selected reference bands during training.
 
 Syntax
 ------
@@ -44,4 +44,5 @@ Notes
 -----
 
 A zero weight excludes a band from the error calculation but leaves its column in the band output.
-The weights are calculation controls and are not stored in the model file.
+The weights are training controls and are not stored in the model file.
+Prediction always uses equal band weights.

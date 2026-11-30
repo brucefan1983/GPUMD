@@ -44,5 +44,5 @@ Notes
 
 The example matches the six lowest NeSK bands to reference bands 4 through 9.
 Without reference bands, an explicit range still selects the lowest ``max - min`` model eigenvalues.
-Use :ref:`band_weight <kw_nesk_band_weight>` to weight bands within this window.
+In training mode, use :ref:`band_weight <kw_nesk_band_weight>` to weight bands within this window.
 The output column labels are documented under :ref:`band_train.out <nesk_band_out>`.

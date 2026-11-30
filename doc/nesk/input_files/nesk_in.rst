@@ -50,7 +50,7 @@ To predict with a trained model, the entire input can be::
 
 Place :ref:`nesk.txt <nesk_txt>` in the same directory and provide the prediction structures and k-points in :ref:`train.xyz <nesk_train_test_xyz>`.
 The model architecture is read entirely from ``nesk.txt``.
-Only ``prediction``, ``batch``, ``band_range``, and ``band_weight`` are accepted in prediction mode.
+Only ``prediction`` and ``band_range`` are accepted in prediction mode.
 See :ref:`prediction <kw_nesk_prediction>` for the default band selection.
 
 The :ref:`keyword reference <nesk_input_parameters>` groups all settings by purpose.

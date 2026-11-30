@@ -93,7 +93,7 @@ void Parameters::read_input(const std::string& filename)
     PRINT_INPUT_ERROR(("Failed to read " + filename + ".").c_str());
   }
   if (prediction == 1) {
-    const std::set<std::string> controls = {"prediction", "batch", "band_range", "band_weight"};
+    const std::set<std::string> controls = {"prediction", "band_range"};
     for (const auto& keyword : keywords) {
       if (!controls.count(keyword)) {
         PRINT_INPUT_ERROR(("Keyword '" + keyword + "' is not used in prediction mode.").c_str());

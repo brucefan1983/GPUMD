@@ -31,16 +31,16 @@ Each training case also runs prediction once per executable with its own saved
 model in a separate `reload/` directory. These checks are part of the training
 case, not additional cases.
 
-Prediction covers SiGe with k-point batch size 3 and all four orbital bases.
+Prediction covers SiGe and all four orbital bases, using the default k-point chunk size and equal band weights.
 For each basis, both executables receive an identical byte-for-byte copy of
 `nesk.txt` from the corresponding successful single-k-point `--old` training run, then run with
 `prediction 1`. Here, fixed means that both predictions use the same baseline
 model without updating it. Predictions use only calculation controls in `nesk.in`.
 Each fixed-model case also checks automatic band selection (with and without
-references), a different band range and k-point chunk size, and a deliberately
+references), a different band range, and a deliberately
 reordered model with a known 0.25 eV energy-shift change. The first available
-fixed-model case checks malformed model files and rejects model architecture
-keywords in prediction input, using the candidate executable. These are
+fixed-model case checks malformed model files and rejects architecture, batch,
+and band-weight controls in prediction input, using the candidate executable. These are
 subchecks included in the 36 cases. The four models are obtained anew from baseline
 training in each suite run; they are not stored reference fixtures.
 
@@ -64,8 +64,9 @@ Training checks completed epochs, model metadata, and scalers. Both modes check
 output dimensions, finite values, structure/k-point indices, band column labels,
 band weights, and reference bands. For each training result and reloaded model,
 the structure-balanced, band-weighted mean energy error must be within
-`2e-5` eV of zero. The bias uses the weights and references from the input,
-not a mean over all k-points pooled across structures.
+`2e-5` eV of zero. The bias uses the weights and references from the training
+input, including for the reloaded model, even though prediction uses equal
+weights. It is not a mean over all k-points pooled across structures.
 The following outputs are compared between the two executables:
 
 | File | Compared content |

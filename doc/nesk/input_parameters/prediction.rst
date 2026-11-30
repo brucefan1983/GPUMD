@@ -25,7 +25,8 @@ Parameters
   The results are written to :ref:`band_train.out <nesk_band_out>`.
 
 In prediction mode the model architecture, parameters, descriptor scalers, and energy shift are read from ``nesk.txt``.
-The only optional controls in ``nesk.in`` are :ref:`batch <kw_nesk_batch>`, :ref:`band_range <kw_nesk_band_range>`, and :ref:`band_weight <kw_nesk_band_weight>`.
+The only optional control in ``nesk.in`` is :ref:`band_range <kw_nesk_band_range>`.
+Prediction uses the default k-point chunk size of 32 and equal weights for all selected bands.
 Model architecture and training-only keywords must be omitted.
 
 Default
