@@ -11,7 +11,7 @@ It starts with a ``#`` header naming the columns, followed by numerical rows.
 File format
 -----------
 
-Without a test set, each row has five columns, in this order:
+Each row has five columns, in this order:
 
 1. ``epoch``: epoch index, starting at 1.
 2. ``learning_rate``: learning rate used for the updates in this epoch.
@@ -19,19 +19,11 @@ Without a test set, each row has five columns, in this order:
 4. ``band_rmse_train_batch``: mean batch band RMSE in eV over the epoch.
 5. ``epoch_seconds``: elapsed time in seconds for the gradient evaluations and parameter updates in this epoch.
 
-When ``test.xyz`` is supplied, one column is inserted immediately before ``epoch_seconds``:
-
-* ``band_rmse_test``: band RMSE in eV over the complete test set.
-
-The file therefore has six columns with a test set.
-``epoch_seconds`` excludes test-set evaluation and output.
-
 Interpretation
 --------------
 
 The training RMSE (``RMSE-Train`` on the screen) is the arithmetic mean of the batch band RMSEs evaluated before each update.
 It uses the successive models during the epoch, rather than a single final model.
-The test RMSE (``RMSE-Test`` on the screen) is evaluated with the parameters at the end of the epoch, using all test structures, all their k-points, and the full selected band range.
 
 ``mean_abs_parameter`` is a diagnostic, not a regularization term.
 

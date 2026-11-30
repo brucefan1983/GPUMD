@@ -129,7 +129,7 @@ void AdamW::train()
     }
 
     const double average_total_loss =
-      fitness_.report_epoch(epoch, parameters_.data(), lr, mean_abs_parameter(), epoch_seconds_sum);
+      fitness_.report_epoch(epoch, lr, mean_abs_parameter(), epoch_seconds_sum);
     if (!loss_comparable) {
       scheduler_plateau_best_ = 1.0e30;
       scheduler_bad_epochs_ = 0;

@@ -1,16 +1,12 @@
 .. _nesk_band_out:
 .. index::
    single: band_train.out (output file)
-   single: band_test.out (output file)
 
-``band_*.out``
-==============
+``band_train.out``
+==================
 
-The ``band_train.out`` and ``band_test.out`` files contain the final model's predicted bands and the corresponding reference bands.
-They cover all structures and k-points in ``train.xyz`` and ``test.xyz``, respectively.
-``band_test.out`` is written only when a test set is supplied during training.
-
-In :ref:`prediction mode <kw_nesk_prediction>`, the results for ``train.xyz`` are also written to ``band_train.out``.
+This file contains the predicted bands for all structures and k-points in ``train.xyz``.
+Reference bands are included when supplied. The file is written after training or prediction.
 
 File format
 -----------

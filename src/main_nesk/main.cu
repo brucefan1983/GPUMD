@@ -28,7 +28,6 @@ Major contributors:
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <memory>
 
 namespace
 {
@@ -56,20 +55,13 @@ int main(int argc, char** argv)
 
   const auto begin = std::chrono::high_resolution_clock::now();
   Parameters para;
-  DatasetCollection train(para, "train.xyz");
-  train.resolve_prediction_band_range(para);
+  DatasetCollection dataset(para, "train.xyz");
+  dataset.resolve_prediction_band_range(para);
   para.print();
+  dataset.print_summary(
+    para.prediction ? "Prediction dataset summary" : "Training dataset summary");
 
-  std::unique_ptr<DatasetCollection> test;
-  if (!para.prediction) {
-    test.reset(new DatasetCollection(para, "test.xyz", true));
-  }
-  train.print_summary(para.prediction ? "Prediction dataset summary" : "Training dataset summary");
-  if (test && test->size()) {
-    test->print_summary("Test dataset summary");
-  }
-
-  Fitness fitness(para, train, test.get());
+  Fitness fitness(para, dataset);
   if (para.prediction) {
     fitness.predict();
   } else {

@@ -68,7 +68,7 @@ private:
 class DatasetCollection
 {
 public:
-  DatasetCollection(const Parameters& para, const std::string& filename, bool optional = false);
+  DatasetCollection(const Parameters& para, const std::string& filename);
 
   int size() const { return static_cast<int>(structures_.size()); }
   const Dataset& operator[](int i) const { return structures_[i]; }

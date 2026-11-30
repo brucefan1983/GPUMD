@@ -8,9 +8,7 @@ Input files
 Run ``nesk`` from a directory containing:
 
 * :ref:`nesk.in <nesk_in>`: the model and training or prediction settings.
-* :ref:`train.xyz <nesk_train_test_xyz>`: the structures, k-points, and reference bands for training.
-
-An optional :ref:`test.xyz <nesk_train_test_xyz>` supplies a separate test set.
+* :ref:`train.xyz <nesk_train_xyz>`: the structures and k-points, with reference bands for training.
 
 For :ref:`prediction <kw_nesk_prediction>`, also provide the trained :ref:`nesk.txt <nesk_txt>` model.
 
@@ -19,4 +17,4 @@ For :ref:`prediction <kw_nesk_prediction>`, also provide the trained :ref:`nesk.
    :caption: Contents
 
    nesk_in
-   train_test_xyz
+   train_xyz

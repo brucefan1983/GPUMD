@@ -27,21 +27,14 @@ class Parameters;
 class Fitness
 {
 public:
-  Fitness(
-    const Parameters& para,
-    const DatasetCollection& dataset,
-    const DatasetCollection* test = nullptr);
+  Fitness(const Parameters& para, const DatasetCollection& dataset);
 
   void initialize_parameters(std::vector<double>& parameters) const;
   void print_training_header() const;
   bool begin_epoch(int epoch);
   void compute(const double* parameters, std::vector<double>& gradient);
-  double report_epoch(
-    int epoch,
-    const double* parameters,
-    double learning_rate,
-    double mean_abs_parameter,
-    double epoch_seconds);
+  double
+  report_epoch(int epoch, double learning_rate, double mean_abs_parameter, double epoch_seconds);
   void write_final_outputs(const double* parameters);
   void predict();
 
@@ -49,14 +42,9 @@ public:
 
 private:
   const Parameters& para_;
-  struct Data {
-    const DatasetCollection& dataset_;
-    std::vector<std::unique_ptr<NeSK>> models_;
-    std::vector<std::vector<float>> eigenvalues_;
-    Data(const Parameters& para, const DatasetCollection& dataset);
-  };
-  Data train_;
-  std::unique_ptr<Data> test_;
+  const DatasetCollection& dataset_;
+  std::vector<std::unique_ptr<NeSK>> models_;
+  std::vector<std::vector<float>> eigenvalues_;
   DatasetCollection::Batch batch_;
   double epoch_loss_sum_ = 0.0;
   double epoch_band_sum_ = 0.0;
@@ -73,16 +61,14 @@ private:
   int curriculum_epoch_count() const;
   void correct_energy_shift(const double* parameters);
 
-  double evaluate_all_bands(Data& data, const double* parameters, bool reuse_full_bands = false);
+  double evaluate_all_bands(const double* parameters, bool reuse_full_bands = false);
   double band_mse_from_eigenvalues(
-    const Data& data,
     int structure_index,
     const std::vector<float>& eigenvalues,
     const std::vector<int>& k_indices,
     int band_count,
     double band_weight_sum) const;
   double evaluate_dispersion(
-    const Data& data,
     int structure_index,
     const std::vector<float>& eigenvalues,
     const std::vector<int>& k_indices,
@@ -91,7 +77,6 @@ private:
     std::vector<double>* gradient = nullptr,
     double prefactor = 0.0) const;
   void accumulate_eigenvalue_gradient(
-    const Data& data,
     int structure_index,
     const std::vector<float>& eigenvalues,
     const std::vector<int>& k_indices,
@@ -100,12 +85,8 @@ private:
     double dispersion_denominator,
     std::vector<double>& eigenvalue_gradient) const;
 
-  double band_mae_from_eigenvalues(const Data& context) const;
+  double band_mae_from_eigenvalues() const;
   void write_bands(
-    const Data& data,
-    std::ostream& output,
-    int structure_index,
-    const std::vector<float>& eigenvalues) const;
-  void
-  write_outputs(const Data& data, const char* label, const char* band_file, double band_rmse) const;
+    std::ostream& output, int structure_index, const std::vector<float>& eigenvalues) const;
+  void write_outputs(const char* label, double band_rmse) const;
 };

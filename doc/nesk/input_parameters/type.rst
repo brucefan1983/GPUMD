@@ -18,7 +18,7 @@ Parameters
 ----------
 
 ``<number_of_types>`` is a positive integer and must equal the number of following symbols.
-The symbols must be distinct and match the species in :ref:`train.xyz and test.xyz <nesk_train_test_xyz>`.
+The symbols must be distinct and match the species in :ref:`train.xyz <nesk_train_xyz>`.
 The order fixes the type indices used by the model.
 
 Default

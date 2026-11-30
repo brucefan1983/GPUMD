@@ -87,16 +87,13 @@ void draw_batch(
 class XYZInput
 {
 public:
-  explicit XYZInput(const std::string& filename, bool optional) : filename_(filename)
+  explicit XYZInput(const std::string& filename) : filename_(filename)
   {
-    errno = 0;
     input_.open(filename);
-    if (!input_.is_open() && !(optional && errno == ENOENT)) {
+    if (!input_.is_open()) {
       fail("Failed to open dataset");
     }
   }
-
-  bool is_open() const { return input_.is_open(); }
 
   bool read(Dataset& data, const Parameters& para)
   {
@@ -123,7 +120,7 @@ public:
       fail("bands and nbands must be supplied together");
     }
     if (!has_bands && !para.prediction) {
-      fail("Training and test data require reference bands and nbands");
+      fail("Training data require reference bands and nbands");
     }
     const int nb = has_bands ? positive_int(field(fields, "nbands")) : 0;
     const long long capacity = static_cast<long long>(na) * para.orbitals_per_atom;
@@ -363,13 +360,9 @@ bool canonical_bond(int i, int j, int sx, int sy, int sz)
 }
 } // namespace
 
-DatasetCollection::DatasetCollection(
-  const Parameters& para, const std::string& filename, bool optional)
+DatasetCollection::DatasetCollection(const Parameters& para, const std::string& filename)
 {
-  XYZInput input(filename, optional);
-  if (!input.is_open()) {
-    return;
-  }
+  XYZInput input(filename);
   while (true) {
     Dataset data;
     if (!input.read(data, para)) {

@@ -41,7 +41,7 @@ The following input explicitly lists common settings for a Si model::
   weight_decay     0.005
 
 Apart from the required species list, these are the default values.
-With this band range, every training or test structure must supply at least six reference bands and contain enough atoms for at least six model eigenvalues.
+With this band range, every training structure must supply at least six reference bands and contain enough atoms for at least six model eigenvalues.
 
 To predict with a trained model, the entire input can be::
 

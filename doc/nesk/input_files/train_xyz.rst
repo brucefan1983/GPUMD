@@ -1,16 +1,14 @@
-.. _nesk_train_test_xyz:
+.. _nesk_train_xyz:
 .. index::
    single: train.xyz (NeSK input file)
-   single: test.xyz (NeSK input file)
 
-``train.xyz`` and ``test.xyz``
-==============================
+``train.xyz``
+=============
 
-The ``train.xyz`` file contains the structures, k-points, and reference electronic bands used to train a NeSK model.
-The optional ``test.xyz`` file has the same format and is evaluated after each epoch without affecting parameter updates, descriptor scaling, or learning-rate decisions.
-Each file uses extended XYZ records: a structure with :math:`N` atoms occupies :math:`N+2` lines.
+The ``train.xyz`` file contains structures, k-points, and reference electronic bands for training or prediction.
+It uses extended XYZ records: a structure with :math:`N` atoms occupies :math:`N+2` lines.
 Several structures can be concatenated, with blank lines allowed between records.
-Each supplied file must contain at least one structure.
+The file must contain at least one structure.
 
 In :ref:`prediction mode <kw_nesk_prediction>`, reference bands are optional.
 All records in a file must consistently include or omit reference bands.
@@ -43,7 +41,7 @@ The following fields are read:
   Thus :math:`\boldsymbol{k}=k_x\boldsymbol{b}_1+k_y\boldsymbol{b}_2+k_z\boldsymbol{b}_3`.
 * ``nbands=M`` gives the positive integer number of reference bands at each k-point.
 * ``bands="E00 E01 ... E10 E11 ..."`` contains exactly :math:`KM` reference eigenvalues in eV, separated by spaces, with all bands of the first k-point followed by all bands of the second, and so on.
-  The ``bands`` and ``nbands`` fields must be supplied together and are required for both training and test data.
+  The ``bands`` and ``nbands`` fields must be supplied together and are required for training.
 * ``pbc="T T T"`` is optional and specifies periodicity in all three cell directions.
   This is also the default when ``pbc`` is absent.
   Each flag must be true (``T``, ``true``, or ``1``, case-insensitive).
