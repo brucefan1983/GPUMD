@@ -57,25 +57,18 @@ void Fitness::initialize_parameters(std::vector<double>& parameters) const
 void Fitness::initialize_global_scaler()
 {
   std::vector<float> global_max_abs(para_.dim, 0.0f);
-  for (int s = 0; s < dataset_.size(); ++s) {
-    std::vector<float> local_max_abs;
-    models_[s]->get_reference_descriptor_max_abs(local_max_abs);
-    if (static_cast<int>(local_max_abs.size()) != para_.dim) {
-      PRINT_INPUT_ERROR("Reference descriptor scaler has the wrong dimension.");
-    }
-    for (int d = 0; d < para_.dim; ++d) {
-      global_max_abs[d] = std::max(global_max_abs[d], local_max_abs[d]);
-    }
+  for (auto& model : models_) {
+    model->accumulate_reference_descriptor_max_abs(global_max_abs);
   }
 
-  std::vector<float> global_q_scaler(para_.dim, 1.0f);
+  q_scaler_.assign(para_.dim, 1.0f);
   for (int d = 0; d < para_.dim; ++d) {
     const double max_abs = global_max_abs[d];
     if (max_abs > 1.0e-12) {
-      global_q_scaler[d] = static_cast<float>(1.0 / max_abs);
+      q_scaler_[d] = static_cast<float>(1.0 / max_abs);
     }
   }
-  set_q_scaler(global_q_scaler);
+  set_q_scaler(q_scaler_);
 }
 
 void Fitness::set_q_scaler(const std::vector<float>& scaler)
@@ -384,9 +377,7 @@ void Fitness::write_final_outputs(const double* parameters)
   print_line_2();
   printf("Energy shift = %.9g eV.\n", energy_shift_);
   write_outputs("Training", train_rmse);
-  std::vector<float> scaler;
-  models_.front()->get_q_scaler(scaler);
-  para_.write_model_file("nesk.txt", parameters, scaler, energy_shift_);
+  para_.write_model_file("nesk.txt", parameters, q_scaler_, energy_shift_);
   printf("Model saved to nesk.txt.\n");
 }
 

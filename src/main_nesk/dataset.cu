@@ -378,7 +378,9 @@ DatasetCollection::DatasetCollection(const Parameters& para, const std::string& 
                          std::to_string(structures_.size() + 1) + ".")
                           .c_str());
     }
-    data.build_cartesian_kpoints();
+    if (!para.prediction) {
+      data.build_cartesian_kpoints();
+    }
     data.build_neighbors(para, volume);
     structures_.push_back(std::move(data));
   }
@@ -515,6 +517,9 @@ void DatasetCollection::print_summary(const char* title) const
 DatasetCollection::Batch::Batch(const Parameters& para, const DatasetCollection& dataset)
   : structure_rng_(static_cast<unsigned int>(para.seed) ^ 0x6a09e667U)
 {
+  if (para.prediction) {
+    return;
+  }
   const int num_structures = dataset.size();
   if (num_structures == 0 || para.k_batch <= 0) {
     PRINT_INPUT_ERROR("Batch requires data and a positive batch size.");

@@ -782,26 +782,23 @@ void NeSK::compute_descriptors(const float* descriptor_parameters)
   GPU_CHECK_KERNEL
 }
 
-void NeSK::initialize_q_scaler()
+void NeSK::accumulate_reference_descriptor_max_abs(std::vector<float>& max_abs)
 {
+  if (static_cast<int>(max_abs.size()) != para_.dim) {
+    PRINT_INPUT_ERROR("Reference descriptor scaler has the wrong dimension.");
+  }
   GPU_Vector<float> reference_c(para_.number_of_variables_descriptor, 1.0f);
   compute_descriptors(reference_c.data());
 
   std::vector<float> q(static_cast<std::size_t>(num_atoms_) * para_.dim);
   descriptors_.copy_to_host(q.data());
-  reference_descriptor_max_abs_.assign(para_.dim, 0.0f);
-  std::vector<float> scaler(para_.dim, 1.0f);
   for (int d = 0; d < para_.dim; ++d) {
-    double max_abs = 0.0;
+    double local_max = 0.0;
     for (int i = 0; i < num_atoms_; ++i) {
-      max_abs = std::max(max_abs, std::fabs(static_cast<double>(q[d * num_atoms_ + i])));
+      local_max = std::max(local_max, std::fabs(static_cast<double>(q[d * num_atoms_ + i])));
     }
-    reference_descriptor_max_abs_[d] = static_cast<float>(max_abs);
-    if (max_abs > 1.0e-12) {
-      scaler[d] = static_cast<float>(1.0 / max_abs);
-    }
+    max_abs[d] = std::max(max_abs[d], static_cast<float>(local_max));
   }
-  q_scaler_.copy_from_host(scaler.data());
 }
 
 void NeSK::compute_model(const double* parameters)
@@ -850,17 +847,6 @@ void NeSK::compute_model(const double* parameters)
 
   onsite_.copy_to_host(onsite_host_.data());
   hopping_.copy_to_host(hopping_host_.data());
-}
-
-void NeSK::get_q_scaler(std::vector<float>& scaler)
-{
-  scaler.resize(para_.dim);
-  q_scaler_.copy_to_host(scaler.data());
-}
-
-void NeSK::get_reference_descriptor_max_abs(std::vector<float>& max_abs) const
-{
-  max_abs = reference_descriptor_max_abs_;
 }
 
 void NeSK::set_q_scaler(const std::vector<float>& scaler)
@@ -1114,7 +1100,7 @@ struct NeSK::Eigensolver {
   GPU_Vector<int> info_;
   std::vector<int> info_cpu_;
 
-  Eigensolver(std::size_t N_in, std::size_t batch_size_in)
+  Eigensolver(std::size_t N_in, std::size_t batch_size_in, const bool prediction)
     : N_(N_in),
       batch_size_(batch_size_in),
       M_(N_ * N_ * batch_size_),
@@ -1131,7 +1117,7 @@ struct NeSK::Eigensolver {
     check_solver(gpusolverDnCreate(&handle_), "create handle");
     check_solver(gpusolverDnCreateSyevjInfo(&para_), "create Jacobi parameters");
 
-    for (int vectors = 0; vectors < 2; ++vectors) {
+    for (int vectors = 0; vectors < (prediction ? 1 : 2); ++vectors) {
       check_solver(
         gpusolverDnCheevjBatched_bufferSize(
           handle_,
@@ -1246,19 +1232,19 @@ NeSK::NeSK(const Parameters& para, const Dataset& dataset) : para_(para), datase
   hopping_.resize(static_cast<std::size_t>(num_bonds_) * para_.max_hopping_outputs);
   copy_to_gpu(para_.hopping_pair_offsets, hopping_pair_offsets_);
 
-  grad_descriptors_.resize(static_cast<std::size_t>(num_atoms_) * para_.dim);
-  grad_parameters_.resize(para_.number_of_variables);
-  grad_onsite_.resize(static_cast<std::size_t>(num_atoms_) * para_.num_onsite_outputs);
-  grad_hopping_.resize(static_cast<std::size_t>(num_bonds_) * para_.max_hopping_outputs);
-
-  initialize_q_scaler();
-
   onsite_host_.resize(static_cast<std::size_t>(num_atoms_) * para_.num_onsite_outputs);
   hopping_host_.resize(static_cast<std::size_t>(num_bonds_) * para_.max_hopping_outputs);
 
   k_batch_size_ = std::min(para_.k_batch, num_kpoints_);
-  eigensolver_.reset(new Eigensolver(num_orbitals_, k_batch_size_));
-  precompute_sk_derivative_blocks();
+  eigensolver_.reset(new Eigensolver(num_orbitals_, k_batch_size_, para_.prediction));
+
+  if (!para_.prediction) {
+    grad_descriptors_.resize(static_cast<std::size_t>(num_atoms_) * para_.dim);
+    grad_parameters_.resize(para_.number_of_variables);
+    grad_onsite_.resize(static_cast<std::size_t>(num_atoms_) * para_.num_onsite_outputs);
+    grad_hopping_.resize(static_cast<std::size_t>(num_bonds_) * para_.max_hopping_outputs);
+    precompute_sk_derivative_blocks();
+  }
 }
 
 NeSK::~NeSK() = default;

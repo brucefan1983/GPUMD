@@ -40,8 +40,7 @@ public:
     std::vector<float>& grad_parameters);
 
   int num_orbitals() const { return num_orbitals_; }
-  void get_q_scaler(std::vector<float>& scaler);
-  void get_reference_descriptor_max_abs(std::vector<float>& max_abs) const;
+  void accumulate_reference_descriptor_max_abs(std::vector<float>& max_abs);
   void set_q_scaler(const std::vector<float>& scaler);
 
 private:
@@ -77,7 +76,6 @@ private:
   GPU_Vector<float> grad_parameters_;
   GPU_Vector<float> grad_onsite_;
   GPU_Vector<float> grad_hopping_;
-  std::vector<float> reference_descriptor_max_abs_;
   std::vector<float> onsite_host_;
   std::vector<float> hopping_host_;
   std::vector<float> eigenvectors_real_;
@@ -86,7 +84,6 @@ private:
   std::vector<int> active_hopping_outputs_;
 
   void copy_neighbor_lists_to_gpu();
-  void initialize_q_scaler();
   void compute_descriptors(const float* descriptor_parameters);
   void compute_model(const double* parameters);
   void precompute_sk_derivative_blocks();

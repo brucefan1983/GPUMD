@@ -45,6 +45,7 @@ private:
   const DatasetCollection& dataset_;
   std::vector<std::unique_ptr<NeSK>> models_;
   std::vector<std::vector<float>> eigenvalues_;
+  std::vector<float> q_scaler_;
   DatasetCollection::Batch batch_;
   double epoch_loss_sum_ = 0.0;
   double epoch_band_sum_ = 0.0;
