@@ -39,7 +39,7 @@ AdamW::AdamW(const Parameters& para, Fitness& fitness)
   gradient_.assign(number_of_variables_, 0.0);
   steps_per_epoch_ = std::max(1, fitness_.estimated_steps_per_epoch());
   resolved_plateau_patience_ =
-    para_.lr_scheduler_explicit ? para_.lr_patience : (steps_per_epoch_ == 1 ? 15 : 5);
+    std::max(para_.lr_patience_min, 1 + (para_.lr_patience_steps - 1) / steps_per_epoch_);
   current_learning_rate_ = para_.learning_rate;
 }
 

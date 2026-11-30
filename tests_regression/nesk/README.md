@@ -25,7 +25,7 @@ Each training case uses two structures, four epochs, and seed 17.
 The single-k-point cases select the full fixture band range, while the
 multi-k-point cases select three bands to cover joint optimization of the
 full selected window within a short run.
-The learning rate is 0.003 with plateau patience 20. These short runs check
+The initial learning rate is 0.003. These short runs check
 numerical regression; they do not assess convergence or fitting quality.
 Each training case also runs prediction once per executable with its own saved
 model in a separate `reload/` directory. These checks are part of the training

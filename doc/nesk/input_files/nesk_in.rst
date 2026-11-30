@@ -35,13 +35,12 @@ The following input explicitly lists common settings for a Si model::
   neuron           30 30
   band_range       0 6
   batch            32
-  epoch            100
+  epoch            500
   seed             2024
   learning_rate    0.01
   weight_decay     0.005
 
 Apart from the required species list, these are the default values.
-The :ref:`plateau scheduler <kw_nesk_lr_scheduler>` chooses its default patience from the number of updates per epoch when ``lr_scheduler`` is omitted.
 With this band range, every training or test structure must supply at least six reference bands and contain enough atoms for at least six model eigenvalues.
 
 To predict with a trained model, the entire input can be::

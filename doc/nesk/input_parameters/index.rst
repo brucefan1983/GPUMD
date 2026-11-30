@@ -38,7 +38,6 @@ See :ref:`nesk.in <nesk_in>` for the input format and an example training setup.
    seed
    learning_rate
    weight_decay
-   lr_scheduler
    batch
 
 .. rubric:: Prediction

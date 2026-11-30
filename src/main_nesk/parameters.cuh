@@ -65,17 +65,17 @@ public:
   std::vector<int> hopping_pair_outputs;
 
   int prediction = 0;
-  int maximum_epoch = 100;
+  int maximum_epoch = 500;
   int seed = 2024;
 
   double learning_rate = 1.0e-2;
   double weight_decay = 0.005;
 
-  bool lr_scheduler_explicit = false;
   double lr_factor = 0.5;
-  int lr_patience = 5;
-  double lr_rel_threshold = 3.0e-4;
-  double lr_min = 1.0e-6;
+  int lr_patience_min = 2;
+  int lr_patience_steps = 1000;
+  double lr_rel_threshold = 1.0e-3;
+  double lr_min = 1.0e-5;
 
   int k_batch = 32;
 

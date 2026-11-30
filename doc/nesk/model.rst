@@ -143,6 +143,6 @@ arithmetic mean of the individual structure mean squared errors.
 AdamW updates the model parameters during training.
 :ref:`weight_decay <kw_nesk_weight_decay>` controls a separate decoupled
 parameter decay.
-The learning rate is controlled by :ref:`learning_rate <kw_nesk_learning_rate>`
-and :ref:`lr_scheduler <kw_nesk_lr_scheduler>`.
+The initial learning rate is set by :ref:`learning_rate <kw_nesk_learning_rate>`
+and is reduced automatically during training.
 See :ref:`loss.out <nesk_loss_out>` for the quantities reported during training.

@@ -17,8 +17,7 @@ Syntax
 Parameters
 ----------
 
-``<learning_rate>`` must be finite and positive.
-It must be at least the minimum learning rate specified by :ref:`lr_scheduler <kw_nesk_lr_scheduler>`.
+``<learning_rate>`` must be finite and at least ``1e-5``.
 
 Default
 -------
@@ -36,4 +35,4 @@ Notes
 -----
 
 AdamW uses first- and second-moment coefficients of 0.9 and 0.999, respectively, and a denominator offset of ``1e-8``.
-The plateau scheduler adjusts the learning rate during training.
+The learning rate is reduced automatically when the training objective stops improving.

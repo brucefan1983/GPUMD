@@ -309,17 +309,6 @@ void Parameters::parse_keyword(const std::vector<std::string>& tokens, const std
     learning_rate = read_double();
   } else if (keyword == "weight_decay") {
     weight_decay = read_double();
-  } else if (keyword == "lr_scheduler") {
-    if (next() != "plateau") {
-      PRINT_INPUT_ERROR(("Only lr_scheduler plateau is supported (" + location + ").").c_str());
-    }
-    lr_scheduler_explicit = true;
-    if (position != tokens.size()) {
-      lr_factor = read_double();
-      lr_patience = read_int();
-      lr_rel_threshold = read_double();
-      lr_min = read_double();
-    }
   } else if (keyword == "batch") {
     k_batch = read_int();
   } else if (keyword == "band_range") {
@@ -405,16 +394,19 @@ void Parameters::validate() const
     PRINT_INPUT_ERROR("weight_decay must be finite and non-negative.");
   }
   if (!(lr_factor > 0.0 && lr_factor < 1.0) || !std::isfinite(lr_factor)) {
-    PRINT_INPUT_ERROR("lr_scheduler factor must lie in (0,1).");
+    PRINT_INPUT_ERROR("The internal learning-rate decay factor must lie in (0,1).");
   }
-  if (lr_patience < 0) {
-    PRINT_INPUT_ERROR("lr_scheduler patience must be non-negative.");
+  if (lr_patience_min < 0 || lr_patience_steps <= 0) {
+    PRINT_INPUT_ERROR("The internal plateau patience settings are invalid.");
   }
   if (lr_rel_threshold < 0.0 || !std::isfinite(lr_rel_threshold)) {
-    PRINT_INPUT_ERROR("lr_scheduler relative threshold must be finite and non-negative.");
+    PRINT_INPUT_ERROR("The internal relative threshold must be finite and non-negative.");
   }
-  if (lr_min <= 0.0 || !std::isfinite(lr_min) || lr_min > learning_rate) {
-    PRINT_INPUT_ERROR("lr_scheduler min_lr must be positive and <= learning_rate.");
+  if (lr_min <= 0.0 || !std::isfinite(lr_min)) {
+    PRINT_INPUT_ERROR("The internal minimum learning rate must be finite and positive.");
+  }
+  if (learning_rate < lr_min) {
+    PRINT_INPUT_ERROR("learning_rate must be at least the internal minimum learning rate.");
   }
   if (k_batch <= 0) {
     PRINT_INPUT_ERROR("batch must be positive.");
@@ -611,13 +603,11 @@ void Parameters::print() const
     printf("  training epochs        = %d\n", maximum_epoch);
     printf("  learning rate          = %g\n", learning_rate);
     printf("  decoupled weight decay = %g\n", weight_decay);
-    printf("  lr scheduler           = plateau factor=%g patience=", lr_factor);
-    if (lr_scheduler_explicit) {
-      printf("%d", lr_patience);
-    } else {
-      printf("auto");
-    }
-    printf(" rel_threshold=%g min_lr=%g\n", lr_rel_threshold, lr_min);
+    printf(
+      "  lr scheduler           = plateau factor=%g rel_threshold=%g min_lr=%g\n",
+      lr_factor,
+      lr_rel_threshold,
+      lr_min);
     printf("  optimizer seed         = %d\n", seed);
     printf("  batch k-points         = %d (capped by data size)\n", k_batch);
   }

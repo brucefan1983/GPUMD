@@ -90,7 +90,6 @@ epoch {metadata['epochs']}
 seed 17
 batch {k_batch}
 learning_rate 0.003
-lr_scheduler plateau 0.5 20 3.0e-4 1.0e-6
 """
     if not automatic:
         control += f"band_range {band_min} {band_max}\n"

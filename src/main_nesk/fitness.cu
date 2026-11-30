@@ -478,9 +478,7 @@ void Fitness::print_training_header(const int steps_per_epoch, const int plateau
     printf("-%zu", max_k);
   }
   printf("\n  estimated steps/epoch         = %d\n", steps_per_epoch);
-  if (!para_.lr_scheduler_explicit) {
-    printf("  resolved plateau patience     = %d\n", plateau_patience);
-  }
+  printf("  resolved plateau patience     = %d\n", plateau_patience);
 
   std::ofstream o("loss.out");
   if (!o.is_open()) {
