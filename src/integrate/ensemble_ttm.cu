@@ -33,12 +33,6 @@ Major contributors:
 #include <sstream>
 #include <string>
 
-#ifdef USE_HIP
-#define TTM_RAND_UNIFORM(a) hiprand_uniform(a)
-#else
-#define TTM_RAND_UNIFORM(a) curand_uniform(a)
-#endif
-
 static void parse_ttm_active_range(
   const std::string& text,
   const std::string& axis_name,
@@ -424,9 +418,9 @@ static __global__ void gpu_update_ttm_force(
     double gfactor = sqrt(Te * 24.0 * K_B * gamma_p / time_step);
 
     gpurandState state = g_state[m];
-    double fx = -gamma * vx + gfactor * (TTM_RAND_UNIFORM(&state) - 0.5);
-    double fy = -gamma * vy + gfactor * (TTM_RAND_UNIFORM(&state) - 0.5);
-    double fz = -gamma * vz + gfactor * (TTM_RAND_UNIFORM(&state) - 0.5);
+    double fx = -gamma * vx + gfactor * (gpurand_uniform(&state) - 0.5);
+    double fy = -gamma * vy + gfactor * (gpurand_uniform(&state) - 0.5);
+    double fz = -gamma * vz + gfactor * (gpurand_uniform(&state) - 0.5);
     g_state[m] = state;
 
     g_ttm_force[m] = fx;
