@@ -260,17 +260,15 @@ void Fitness::accumulate_eigenvalue_gradient(
   const double band_rmse,
   const double dispersion_rmse,
   double dispersion_denominator,
-  const int structure_count,
   std::vector<double>& eigenvalue_gradient) const
 {
   const Dataset& data = context.dataset_[structure_index];
   const int num_orbitals = context.models_[structure_index]->num_orbitals();
   eigenvalue_gradient.assign(k_indices.size() * num_orbitals, 0.0);
-  const double inv_structures = 1.0 / static_cast<double>(structure_count);
 
   if (band_rmse > 1.0e-20) {
     const double denom = static_cast<double>(k_indices.size()) * active_band_weight_sum_;
-    const double prefactor = inv_structures / band_rmse / denom;
+    const double prefactor = 1.0 / band_rmse / denom;
     for (std::size_t kb = 0; kb < k_indices.size(); ++kb) {
       const int k = k_indices[kb];
       const std::size_t offset = kb * num_orbitals;
@@ -288,7 +286,7 @@ void Fitness::accumulate_eigenvalue_gradient(
   if (dispersion_rmse <= 1.0e-20 || !(dispersion_denominator > 0.0)) {
     return;
   }
-  const double rmse_prefactor = inv_structures / dispersion_rmse / dispersion_denominator;
+  const double rmse_prefactor = 1.0 / dispersion_rmse / dispersion_denominator;
   evaluate_dispersion(
     context,
     structure_index,
@@ -300,83 +298,25 @@ void Fitness::accumulate_eigenvalue_gradient(
     rmse_prefactor);
 }
 
-void Fitness::evaluate_data(
-  Data& context,
-  const double* parameters,
-  Breakdown& loss,
-  std::vector<double>* gradient,
-  const bool full,
-  const bool reuse_full_bands)
+double
+Fitness::evaluate_all_bands(Data& context, const double* parameters, const bool reuse_full_bands)
 {
-  if (reuse_full_bands && (!full || gradient)) {
-    PRINT_INPUT_ERROR("Cached NeSK bands require full-k evaluation without gradients.");
-  }
   const bool has_reference = context.dataset_.has_reference();
-  if (!has_reference && (!full || gradient)) {
-    PRINT_INPUT_ERROR("Training loss requires reference bands.");
-  }
-  const int ns =
-    full ? context.dataset_.size() : static_cast<int>(batch_.structure_indices().size());
-  const int band_count = full ? num_reference_bands_ : active_num_reference_bands_;
-  const double band_weight_sum = full ? para_.band_weight_sum : active_band_weight_sum_;
-  std::vector<double> dispersion_denominators(context.dataset_.size(), 0.0);
+  const int ns = context.dataset_.size();
   double sum_structure_band_mse = 0.0;
-  double sum_structure_dispersion_mse = 0.0;
-
-  for (int i = 0; i < ns; ++i) {
-    const int s = full ? i : batch_.structure_indices()[i];
-    std::vector<int> all_k(full ? context.dataset_[s].kpoints.size() : 0);
-    std::iota(all_k.begin(), all_k.end(), 0);
-    const auto& k_indices = full ? all_k : batch_.k_indices(s);
-
-    if (full) {
-      if (!reuse_full_bands) {
-        context.models_[s]->evaluate_all_bands(parameters, context.eigenvalues_[s]);
-      }
-    } else {
-      context.models_[s]->evaluate_bands(
-        parameters, k_indices, context.eigenvalues_[s], gradient != nullptr);
+  for (int s = 0; s < ns; ++s) {
+    if (!reuse_full_bands) {
+      context.models_[s]->evaluate_all_bands(parameters, context.eigenvalues_[s]);
     }
     if (has_reference) {
+      std::vector<int> all_k(context.dataset_[s].kpoints.size());
+      std::iota(all_k.begin(), all_k.end(), 0);
       sum_structure_band_mse += band_mse_from_eigenvalues(
-        context, s, context.eigenvalues_[s], k_indices, band_count, band_weight_sum);
-      // Full-set evaluations report only the band RMSE.
-      if (!full) {
-        sum_structure_dispersion_mse += evaluate_dispersion(
-          context, s, context.eigenvalues_[s], k_indices, band_count, dispersion_denominators[s]);
-      }
+        context, s, context.eigenvalues_[s], all_k, num_reference_bands_, para_.band_weight_sum);
     }
   }
-
   const double inv_structures = 1.0 / static_cast<double>(ns);
-  loss.band_rmse = std::sqrt(sum_structure_band_mse * inv_structures);
-  loss.dispersion_rmse = std::sqrt(sum_structure_dispersion_mse * inv_structures);
-  loss.data_loss = loss.band_rmse + loss.dispersion_rmse;
-
-  if (gradient) {
-    gradient->assign(para_.number_of_variables, 0.0);
-    for (int s : batch_.structure_indices()) {
-      std::vector<double> grad_eigenvalues;
-      accumulate_eigenvalue_gradient(
-        context,
-        s,
-        context.eigenvalues_[s],
-        batch_.k_indices(s),
-        loss.band_rmse,
-        loss.dispersion_rmse,
-        dispersion_denominators[s],
-        ns,
-        grad_eigenvalues);
-      std::vector<float> local_gradient;
-      context.models_[s]->backward(batch_.k_indices(s), grad_eigenvalues, local_gradient);
-      if (local_gradient.size() != gradient->size()) {
-        PRINT_INPUT_ERROR("NeSK local gradient has wrong size.");
-      }
-      for (std::size_t v = 0; v < gradient->size(); ++v) {
-        (*gradient)[v] += local_gradient[v];
-      }
-    }
-  }
+  return std::sqrt(sum_structure_band_mse * inv_structures);
 }
 
 void Fitness::write_bands(
@@ -409,10 +349,9 @@ void Fitness::write_bands(
 void Fitness::write_outputs(
   Data& context, const char* label, const double* parameters, const bool reuse_full_bands)
 {
-  Breakdown loss;
-  evaluate_data(context, parameters, loss, nullptr, true, reuse_full_bands);
+  const double band_rmse = evaluate_all_bands(context, parameters, reuse_full_bands);
   if (context.dataset_.has_reference()) {
-    printf("Final %s: band RMSE = %.9g eV.\n", label, loss.band_rmse);
+    printf("Final %s: band RMSE = %.9g eV.\n", label, band_rmse);
   }
   const std::string band_file = std::string("band_") + label + ".out";
   std::ofstream band_output(band_file);
@@ -486,11 +425,40 @@ bool Fitness::begin_epoch(const int epoch)
 
 void Fitness::compute(const double* parameters, std::vector<double>& gradient)
 {
-  batch_.next();
-  Breakdown breakdown;
-  evaluate_data(train_, parameters, breakdown, &gradient, false);
-  epoch_loss_sum_ += breakdown.data_loss;
-  epoch_band_sum_ += breakdown.band_rmse;
+  if (!train_.dataset_.has_reference()) {
+    PRINT_INPUT_ERROR("Training loss requires reference bands.");
+  }
+  const int s = batch_.next();
+  const auto& k_indices = batch_.k_indices(s);
+  auto& model = *train_.models_[s];
+  auto& eigenvalues = train_.eigenvalues_[s];
+  model.evaluate_bands(parameters, k_indices, eigenvalues, true);
+
+  const double band_rmse = std::sqrt(band_mse_from_eigenvalues(
+    train_, s, eigenvalues, k_indices, active_num_reference_bands_, active_band_weight_sum_));
+  double dispersion_denominator = 0.0;
+  const double dispersion_rmse = std::sqrt(evaluate_dispersion(
+    train_, s, eigenvalues, k_indices, active_num_reference_bands_, dispersion_denominator));
+
+  std::vector<double> grad_eigenvalues;
+  accumulate_eigenvalue_gradient(
+    train_,
+    s,
+    eigenvalues,
+    k_indices,
+    band_rmse,
+    dispersion_rmse,
+    dispersion_denominator,
+    grad_eigenvalues);
+  std::vector<float> local_gradient;
+  model.backward(k_indices, grad_eigenvalues, local_gradient);
+  if (local_gradient.size() != static_cast<std::size_t>(para_.number_of_variables)) {
+    PRINT_INPUT_ERROR("NeSK gradient has wrong size.");
+  }
+  gradient.assign(local_gradient.begin(), local_gradient.end());
+
+  epoch_loss_sum_ += band_rmse + dispersion_rmse;
+  epoch_band_sum_ += band_rmse;
   ++epoch_steps_;
 }
 
@@ -505,7 +473,7 @@ void Fitness::print_training_header(const int steps_per_epoch, const int plateau
   print_line_1();
   printf("Training\n");
   print_line_2();
-  printf("  actual batch structures/k     = %zu / %zu", batch_.structure_indices().size(), min_k);
+  printf("  actual batch k-points         = %zu", min_k);
   if (max_k != min_k) {
     printf("-%zu", max_k);
   }
@@ -547,10 +515,9 @@ double Fitness::report_epoch(
     << mean_abs_parameter << " " << average_band_rmse;
   printf("%8d%12.3e%14.5e%14.5e", epoch, learning_rate, mean_abs_parameter, average_band_rmse);
   if (test_) {
-    Breakdown loss;
-    evaluate_data(*test_, parameters, loss, nullptr, true);
-    o << " " << loss.band_rmse;
-    printf("%14.5e", loss.band_rmse);
+    const double band_rmse = evaluate_all_bands(*test_, parameters);
+    o << " " << band_rmse;
+    printf("%14.5e", band_rmse);
   }
   o << " " << epoch_seconds << "\n";
   printf("%11.3f\n", epoch_seconds);

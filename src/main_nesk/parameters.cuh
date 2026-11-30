@@ -77,7 +77,6 @@ public:
   double lr_rel_threshold = 3.0e-4;
   double lr_min = 1.0e-6;
 
-  int structure_batch = 1;
   int k_batch = 32;
 
   int band_min = 0;

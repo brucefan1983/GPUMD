@@ -84,16 +84,14 @@ public:
   {
   public:
     Batch(const Parameters& para, const DatasetCollection& dataset);
-    void next();
+    int next();
     int estimated_steps_per_epoch() const;
-    const std::vector<int>& structure_indices() const { return structure_indices_; }
     const std::vector<int>& k_indices(int s) const { return k_indices_[s]; }
 
   private:
     std::vector<int> structure_permutation_;
     std::size_t structure_cursor_ = 0;
     std::mt19937 structure_rng_;
-    std::vector<int> structure_indices_;
     std::vector<std::vector<int>> k_permutations_;
     std::vector<std::size_t> k_cursors_;
     std::vector<std::mt19937> k_rngs_;

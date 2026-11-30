@@ -88,7 +88,7 @@ l_max 2
 neuron 4 4
 epoch {metadata['epochs']}
 seed 17
-batch 1 {k_batch}
+batch {k_batch}
 learning_rate 0.003
 lr_scheduler plateau 0.5 20 3.0e-4 1.0e-6
 """
@@ -227,7 +227,7 @@ def check_invalid_models(executable, directory, basis, model, timeout):
         prepare_input(target, "sige", basis, prediction=True)
         (target / "nesk.txt").write_text(content)
         run_executable(executable, target, timeout, expected_error=error)
-    for keyword in ("basis sp3", "batch 1 32", "band_weight 0 1 1"):
+    for keyword in ("basis sp3", "batch 32", "band_weight 0 1 1"):
         name = keyword.split()[0]
         target = directory / (name + "_in_input")
         prepare_input(target, "sige", basis, prediction=True)

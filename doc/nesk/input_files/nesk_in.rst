@@ -34,7 +34,7 @@ The following input explicitly lists common settings for a Si model::
   l_max            4
   neuron           30 30
   band_range       0 6
-  batch            1 32
+  batch            32
   epoch            100
   seed             2024
   learning_rate    0.01

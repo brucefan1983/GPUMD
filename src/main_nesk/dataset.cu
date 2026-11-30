@@ -526,14 +526,12 @@ DatasetCollection::Batch::Batch(const Parameters& para, const DatasetCollection&
   : structure_rng_(static_cast<unsigned int>(para.seed) ^ 0x6a09e667U)
 {
   const int num_structures = dataset.size();
-  if (num_structures == 0 || para.structure_batch <= 0 || para.k_batch <= 0) {
-    PRINT_INPUT_ERROR("Batch requires data and positive batch sizes.");
+  if (num_structures == 0 || para.k_batch <= 0) {
+    PRINT_INPUT_ERROR("Batch requires data and a positive batch size.");
   }
   structure_permutation_.resize(num_structures);
   std::iota(structure_permutation_.begin(), structure_permutation_.end(), 0);
   std::shuffle(structure_permutation_.begin(), structure_permutation_.end(), structure_rng_);
-  structure_cursor_ = 0;
-  structure_indices_.resize(std::min(para.structure_batch, num_structures));
 
   k_permutations_.resize(num_structures);
   k_cursors_.assign(num_structures, 0);
@@ -559,22 +557,20 @@ DatasetCollection::Batch::Batch(const Parameters& para, const DatasetCollection&
   }
 }
 
-void DatasetCollection::Batch::next()
+int DatasetCollection::Batch::next()
 {
-  draw_batch(
-    structure_permutation_,
-    structure_cursor_,
-    static_cast<int>(structure_indices_.size()),
-    structure_rng_,
-    structure_indices_);
-  for (int s : structure_indices_) {
-    draw_batch(
-      k_permutations_[s],
-      k_cursors_[s],
-      static_cast<int>(k_indices_[s].size()),
-      k_rngs_[s],
-      k_indices_[s]);
+  const int s = structure_permutation_[structure_cursor_++];
+  if (structure_cursor_ == structure_permutation_.size()) {
+    structure_cursor_ = 0;
+    std::shuffle(structure_permutation_.begin(), structure_permutation_.end(), structure_rng_);
   }
+  draw_batch(
+    k_permutations_[s],
+    k_cursors_[s],
+    static_cast<int>(k_indices_[s].size()),
+    k_rngs_[s],
+    k_indices_[s]);
+  return s;
 }
 
 int DatasetCollection::Batch::estimated_steps_per_epoch() const
@@ -586,7 +582,5 @@ int DatasetCollection::Batch::estimated_steps_per_epoch() const
     mean_k_per_selected_structure += static_cast<double>(k_indices_[s].size());
   }
   mean_k_per_selected_structure /= static_cast<double>(k_permutations_.size());
-  const double samples_per_step =
-    static_cast<double>(structure_indices_.size()) * mean_k_per_selected_structure;
-  return std::max(1, static_cast<int>(std::ceil(total_k / samples_per_step)));
+  return std::max(1, static_cast<int>(std::ceil(total_k / mean_k_per_selected_structure)));
 }

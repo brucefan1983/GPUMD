@@ -321,7 +321,6 @@ void Parameters::parse_keyword(const std::vector<std::string>& tokens, const std
       lr_min = read_double();
     }
   } else if (keyword == "batch") {
-    structure_batch = read_int();
     k_batch = read_int();
   } else if (keyword == "band_range") {
     band_min = read_int();
@@ -417,8 +416,8 @@ void Parameters::validate() const
   if (lr_min <= 0.0 || !std::isfinite(lr_min) || lr_min > learning_rate) {
     PRINT_INPUT_ERROR("lr_scheduler min_lr must be positive and <= learning_rate.");
   }
-  if (structure_batch <= 0 || k_batch <= 0) {
-    PRINT_INPUT_ERROR("Both batch sizes must be positive.");
+  if (k_batch <= 0) {
+    PRINT_INPUT_ERROR("batch must be positive.");
   }
   if (band_curriculum < 0) {
     PRINT_INPUT_ERROR("band_curriculum must be non-negative.");
@@ -620,8 +619,7 @@ void Parameters::print() const
     }
     printf(" rel_threshold=%g min_lr=%g\n", lr_rel_threshold, lr_min);
     printf("  optimizer seed         = %d\n", seed);
-    printf(
-      "  batch structures/k     = %d / %d (each capped by data size)\n", structure_batch, k_batch);
+    printf("  batch k-points         = %d (capped by data size)\n", k_batch);
   }
   printf("  band range             = [%d, %d)\n", band_min, band_max);
   if (prediction) {

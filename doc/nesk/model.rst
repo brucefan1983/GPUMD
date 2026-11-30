@@ -121,13 +121,12 @@ The comparison follows the band index at each :math:`\mathbf k` point.
 Reference data should therefore use a consistent band ordering and energy
 zero; the supplied energies enter the loss directly.
 
-For :math:`S` structures in a training batch, the band RMSE is
+For the selected structure :math:`s` in a training batch, the band RMSE is
 
 .. math::
 
    L_{\mathrm{band}} =
    \left[
-   \frac{1}{S}\sum_{s=1}^{S}
    \frac{\displaystyle\sum_{k\in K_s}\sum_{n=0}^{B_a-1}
    w_n\left(E_{sn}^{\mathrm{NeSK}}(k)
    -E_{s,b_{\min}+n}^{\mathrm{ref}}(k)\right)^2}
@@ -137,10 +136,9 @@ For :math:`S` structures in a training batch, the band RMSE is
 Here :math:`K_s` contains the selected :math:`\mathbf k` points of structure
 :math:`s`, :math:`w_n` is set by :ref:`band_weight <kw_nesk_band_weight>`,
 and :math:`B_a` is the number of bands included in the batch error.
-Each structure contributes equally after averaging over its own
-:math:`\mathbf k` points and band weights.
 Full-set evaluations use all selected bands and all supplied
-:math:`\mathbf k` points.
+:math:`\mathbf k` points. The full-set RMSE is the square root of the
+arithmetic mean of the individual structure mean squared errors.
 
 AdamW updates the model parameters during training.
 :ref:`weight_decay <kw_nesk_weight_decay>` controls a separate decoupled

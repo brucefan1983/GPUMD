@@ -48,12 +48,6 @@ public:
   int estimated_steps_per_epoch() const { return batch_.estimated_steps_per_epoch(); }
 
 private:
-  struct Breakdown {
-    double band_rmse = 0.0;
-    double dispersion_rmse = 0.0;
-    double data_loss = 0.0;
-  };
-
   const Parameters& para_;
   struct Data {
     const DatasetCollection& dataset_;
@@ -79,13 +73,7 @@ private:
   int curriculum_epoch_count() const;
   void correct_energy_shift(const double* parameters);
 
-  void evaluate_data(
-    Data& data,
-    const double* parameters,
-    Breakdown& loss,
-    std::vector<double>* gradient,
-    bool full,
-    bool reuse_full_bands = false);
+  double evaluate_all_bands(Data& data, const double* parameters, bool reuse_full_bands = false);
   double band_mse_from_eigenvalues(
     const Data& data,
     int structure_index,
@@ -110,7 +98,6 @@ private:
     double band_rmse,
     double dispersion_rmse,
     double dispersion_denominator,
-    int structure_count,
     std::vector<double>& eigenvalue_gradient) const;
 
   void write_bands(
