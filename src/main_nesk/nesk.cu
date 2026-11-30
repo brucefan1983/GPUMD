@@ -687,8 +687,11 @@ void copy_to_gpu(const std::vector<T>& source, GPU_Vector<T>& target)
 
 void copy_to_gpu(const std::vector<double>& source, GPU_Vector<float>& target)
 {
+  if (target.size() != source.size()) {
+    target.resize(source.size());
+  }
   const std::vector<float> buffer(source.begin(), source.end());
-  copy_to_gpu(buffer, target);
+  target.copy_from_host(buffer.data());
 }
 
 } // namespace
@@ -1206,6 +1209,9 @@ NeSK::NeSK(const Parameters& para, const Dataset& dataset) : para_(para), datase
 
   if (num_atoms_ <= 0) {
     PRINT_INPUT_ERROR("NeSK requires at least one atom.");
+  }
+  if (num_bonds_ == 0) {
+    PRINT_INPUT_ERROR("No hopping bonds found. Check the hopping cutoff.");
   }
   if (num_kpoints_ <= 0) {
     PRINT_INPUT_ERROR("NeSK requires at least one k-point.");

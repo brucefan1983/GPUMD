@@ -445,9 +445,13 @@ void Dataset::build_neighbors(const Parameters& para, const double volume)
   const auto& b = structure.lattice[1];
   const auto& c = structure.lattice[2];
 
-  const double h_a = volume / norm(cross(b, c));
-  const double h_b = volume / norm(cross(c, a));
-  const double h_c = volume / norm(cross(a, b));
+  const auto bc = cross(b, c);
+  const auto ca = cross(c, a);
+  const auto ab = cross(a, b);
+  const double signed_volume = determinant(structure.lattice);
+  const double h_a = volume / norm(bc);
+  const double h_b = volume / norm(ca);
+  const double h_c = volume / norm(ab);
 
   auto image_count = [&](double height) {
     const double count = std::ceil(para.rc_radial / height) + 1.0;
@@ -460,6 +464,15 @@ void Dataset::build_neighbors(const Parameters& para, const double volume)
   const int nb = image_count(h_b);
   const int nc = image_count(h_c);
 
+  auto image_center = [&](const std::array<double, 3>& r, const std::array<double, 3>& v, int count) {
+    const double center = -std::round((r[0] * v[0] + r[1] * v[1] + r[2] * v[2]) / signed_volume);
+    if (
+      !std::isfinite(center) || std::abs(center) > std::numeric_limits<int>::max() - count - 1) {
+      PRINT_INPUT_ERROR("Atom positions require an invalid periodic image index.");
+    }
+    return static_cast<int>(center);
+  };
+
   const double rc_radial2 = para.rc_radial * para.rc_radial;
   const double rc_angular2 = para.rc_angular * para.rc_angular;
   const double rc_hopping2 = para.rc_hopping * para.rc_hopping;
@@ -469,9 +482,13 @@ void Dataset::build_neighbors(const Parameters& para, const double volume)
     const auto& ri = structure.atoms[i].position;
     for (int j = 0; j < structure.num_atoms; ++j) {
       const auto& rj = structure.atoms[j].position;
-      for (int sx = -na; sx <= na; ++sx) {
-        for (int sy = -nb; sy <= nb; ++sy) {
-          for (int sz = -nc; sz <= nc; ++sz) {
+      const std::array<double, 3> r12 = {{rj[0] - ri[0], rj[1] - ri[1], rj[2] - ri[2]}};
+      const int mx = image_center(r12, bc, na);
+      const int my = image_center(r12, ca, nb);
+      const int mz = image_center(r12, ab, nc);
+      for (int sx = mx - na; sx <= mx + na; ++sx) {
+        for (int sy = my - nb; sy <= my + nb; ++sy) {
+          for (int sz = mz - nc; sz <= mz + nc; ++sz) {
             if (i == j && sx == 0 && sy == 0 && sz == 0) {
               continue;
             }

@@ -28,6 +28,8 @@ Parameters
 In prediction mode, ``nesk.in`` accepts only ``prediction 1`` and an optional :ref:`band_range <kw_nesk_band_range>`.
 All selected bands have equal weights.
 To assess a trained model on independent data, supply those data as ``train.xyz`` in a separate prediction directory.
+To evaluate the same band range used in training, specify the same ``band_range`` in prediction mode.
+A wider band range can be selected to assess the extrapolation capability of the model.
 
 Default
 -------
