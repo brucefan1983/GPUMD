@@ -30,7 +30,7 @@ Interpretation
 --------------
 
 The reported training RMSE is the arithmetic mean of the batch band RMSEs evaluated before each update.
-It samples successive parameter values during the epoch and uses the bands active under :ref:`band_curriculum <kw_nesk_band_curriculum>`.
+It samples successive parameter values during the epoch.
 It is not a full training-set evaluation with a single fixed model.
 The test errors are evaluated with the parameters at the end of the epoch, using all test structures, all their k-points, and the full selected band range.
 

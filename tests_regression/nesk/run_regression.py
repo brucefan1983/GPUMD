@@ -78,6 +78,7 @@ def prepare_input(directory, name, basis, k_batch, *, prediction=False, automati
     if prediction:
         control = "prediction 1\n" if automatic and k_batch == 32 else f"prediction 1\nbatch 1 {k_batch}\n"
     else:
+        metadata["epochs"] = 4
         control = f"""type {len(elements)} {' '.join(elements)}
 basis {basis}
 cutoff 3.2 3.2 3.2
@@ -85,10 +86,9 @@ n_max 1 1
 basis_size 2 2
 l_max 2
 neuron 4 4
-epoch 2
+epoch {metadata['epochs']}
 seed 17
 batch 1 {k_batch}
-band_curriculum 0
 learning_rate 0.003
 lr_scheduler plateau 0.5 20 3.0e-4 1.0e-6
 """
@@ -129,8 +129,13 @@ def check_run_files(directory, training):
           f"extra={sorted(actual - expected)}")
 
 
+def training_band_range(name, k_batch):
+    return (0, DATASETS[name][1] if k_batch == 1 else 3)
+
+
 def run_training(executable, directory, name, basis, k_batch, timeout):
-    metadata = prepare_input(directory, name, basis, k_batch)
+    metadata = prepare_input(directory, name, basis, k_batch,
+                             band_range=training_band_range(name, k_batch))
     run_executable(executable, directory, timeout)
     bias = check_training_outputs(directory, metadata)
     check_run_files(directory, training=True)
@@ -293,10 +298,11 @@ def main():
                         model_hash = binary_hash(model)
                         reload_dir = directory.parent / "reload"
                         record["weighted_reload_bias_eV"][version] = run_prediction(
-                            executable, reload_dir, name, basis, k_batch, model, model_hash, args.timeout)
+                            executable, reload_dir, name, basis, k_batch, model, model_hash,
+                            args.timeout, band_range=training_band_range(name, k_batch))
                         record["reload_max_abs_difference"][version] = compare_outputs(
                             directory, reload_dir, args.atol, args.rtol, prediction=True)
-                        if name == "sige" and k_batch == 3 and version == "old":
+                        if name == "sige" and k_batch == 1 and version == "old":
                             prediction_models[basis] = (model, model_hash)
                     record["max_abs_difference"] = compare_outputs(
                         outputs["old"], outputs["new"], args.atol, args.rtol)
@@ -308,7 +314,7 @@ def main():
     if "sige" in datasets:
         for basis in bases:
             label = f"predict_sige_{basis}_kbatch_3"
-            training_case = f"train_sige_{basis}_kbatch_3"
+            training_case = f"train_sige_{basis}_kbatch_1"
             record = {"name": label, "training_case": training_case}
             if basis not in prediction_models:
                 record.update(status="SKIP", error=f"baseline training failed: {training_case}")

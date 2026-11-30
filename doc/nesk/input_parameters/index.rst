@@ -28,7 +28,6 @@ See :ref:`nesk.in <nesk_in>` for the input format and an example training setup.
 
    band_range
    band_weight
-   band_curriculum
 
 .. rubric:: Optimization
 

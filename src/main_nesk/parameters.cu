@@ -329,8 +329,6 @@ void Parameters::parse_keyword(const std::vector<std::string>& tokens, const std
     if (band_min < 0 || band_max <= band_min) {
       PRINT_INPUT_ERROR("band_range must satisfy 0 <= min < max.");
     }
-  } else if (keyword == "band_curriculum") {
-    band_curriculum = read_int();
   } else if (keyword == "band_weight") {
     BandWeightRange range;
     range.band_min = read_int();
@@ -553,8 +551,7 @@ void Parameters::derive_band_weights()
     PRINT_INPUT_ERROR("Selected band weights must have a finite, positive sum.");
   }
   if (band_curriculum > 0 && !(band_weights.front() > 0.0)) {
-    PRINT_INPUT_ERROR(
-      "band_curriculum requires the lowest selected band to have positive band_weight.");
+    PRINT_INPUT_ERROR("The lowest selected band must have positive band_weight during training.");
   }
 }
 
@@ -626,13 +623,6 @@ void Parameters::print() const
   printf("  band range             = [%d, %d)\n", band_min, band_max);
   if (prediction) {
     printf("  calculation mode       = prediction\n");
-  } else if (band_curriculum > 0) {
-    printf(
-      "  band curriculum        = %d epoch%s per added band\n",
-      band_curriculum,
-      band_curriculum == 1 ? "" : "s");
-  } else {
-    printf("  band curriculum        = off\n");
   }
   printf("  band weights           =");
   for (int n = 0; n < static_cast<int>(band_weights.size()); ++n) {

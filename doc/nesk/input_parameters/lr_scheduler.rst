@@ -23,7 +23,7 @@ Parameters
 ``<relative_threshold>`` is finite and non-negative.
 ``<min_lr>`` is finite and positive and must not exceed :ref:`learning_rate <kw_nesk_learning_rate>`.
 
-The scheduler monitors the internal training objective averaged over the batches in each epoch.
+The scheduler monitors the internal training objective averaged over the batches in epochs with comparable objectives.
 An epoch improves the recorded best value :math:`L_\mathrm{best}` when
 
 .. math::
@@ -53,5 +53,4 @@ Examples
 Notes
 -----
 
-When :ref:`band_curriculum <kw_nesk_band_curriculum>` is enabled, monitoring begins after the curriculum period.
 Specify all four numeric values when using the long form.

@@ -81,7 +81,8 @@ def check_training_outputs(directory, metadata):
     losses = numbers(path)
     expected = "# epoch learning_rate mean_abs_parameter band_rmse_train_batch epoch_seconds"
     check(path.read_text().splitlines()[0].split() == expected.split(), "wrong loss header")
-    check([row[0] for row in losses] == [1, 2], "wrong epoch sequence")
+    check([row[0] for row in losses] == list(range(1, metadata["epochs"] + 1)),
+          "wrong epoch sequence")
     check(all(len(row) == 5 for row in losses), "wrong loss column count")
     bands = check_band_output(directory / "band_train.out", metadata)
     validate_model(directory / "nesk.txt", metadata)

@@ -513,11 +513,6 @@ void Fitness::print_training_header(const int steps_per_epoch, const int plateau
   if (!para_.lr_scheduler_explicit) {
     printf("  resolved plateau patience     = %d\n", plateau_patience);
   }
-  if (para_.band_curriculum > 0) {
-    printf(
-      "  curriculum ends at epoch      = %d (plateau starts afterward)\n",
-      curriculum_epoch_count());
-  }
 
   std::ofstream o("loss.out");
   if (!o.is_open()) {

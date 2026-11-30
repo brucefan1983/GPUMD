@@ -136,11 +136,9 @@ For :math:`S` structures in a training batch, the band RMSE is
 
 Here :math:`K_s` contains the selected :math:`\mathbf k` points of structure
 :math:`s`, :math:`w_n` is set by :ref:`band_weight <kw_nesk_band_weight>`,
-and :math:`B_a` is the number of active bands.
+and :math:`B_a` is the number of bands included in the batch error.
 Each structure contributes equally after averaging over its own
 :math:`\mathbf k` points and band weights.
-With :ref:`band_curriculum <kw_nesk_band_curriculum>` enabled,
-:math:`B_a` increases during training until it reaches :math:`B`.
 Full-set evaluations use all selected bands and all supplied
 :math:`\mathbf k` points.
 

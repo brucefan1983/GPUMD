@@ -34,4 +34,4 @@ Each subsequent row corresponds to one k-point and contains:
 Thus there are :math:`5+2B` columns with reference bands, or :math:`5+B` without them.
 Rows follow the structure and k-point order of the input file.
 The ``nesk_0`` column always denotes the lowest model eigenvalue, even when the first selected reference-band index is nonzero.
-The output includes the full selected band range, regardless of :ref:`band_curriculum <kw_nesk_band_curriculum>` and band weights.
+The output includes the full selected band range, regardless of band weights.

@@ -21,7 +21,10 @@ Training covers four datasets (`diamond`, `graphene`,
 `silicon`, `sige`), four orbital bases (`sp3`, `sp3sstar`, `sp3d5`, `sp3d5sstar`),
 and k-point batch sizes 1 and 3.
 
-Each training case uses two structures, two epochs, seed 17, and no band curriculum.
+Each training case uses two structures, four epochs, and seed 17.
+The single-k-point cases select the full fixture band range, while the
+multi-k-point cases select three bands to cover joint optimization of the
+full selected window within a short run.
 The learning rate is 0.003 with plateau patience 20. These short runs check
 numerical regression; they do not assess convergence or fitting quality.
 Each training case also runs prediction once per executable with its own saved
@@ -30,7 +33,7 @@ case, not additional cases.
 
 Prediction covers SiGe with k-point batch size 3 and all four orbital bases.
 For each basis, both executables receive an identical byte-for-byte copy of
-`nesk.txt` from the corresponding successful `--old` training run, then run with
+`nesk.txt` from the corresponding successful single-k-point `--old` training run, then run with
 `prediction 1`. Here, fixed means that both predictions use the same baseline
 model without updating it. Predictions use only calculation controls in `nesk.in`.
 Each fixed-model case also checks automatic band selection (with and without
@@ -123,8 +126,9 @@ printed at startup.
 
 Each file in `fixtures/` contains two structures with five and three k-points,
 respectively. The fixtures preserve the source cells, atom order, coordinates,
-and reference band energies. `band_range` selects the reference columns used
-by all four orbital bases.
+and reference band energies. The table lists the full reference-band windows
+used by the single-k-point training and fixed-model prediction cases. The
+multi-k-point training cases select `band_range 0 3`.
 
 Source: [NESK datasets, commit 772024b](https://github.com/brucefan1983/NESK/tree/772024b1af92b2e7d10f4cbd549b20c629f34528/datasets).
 The source manifests and sampling indices are listed below. Structure and

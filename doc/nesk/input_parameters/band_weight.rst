@@ -20,7 +20,7 @@ Parameters
 The zero-based, half-open interval ``[<min>, <max>)`` must lie inside :ref:`band_range <kw_nesk_band_range>`.
 ``<weight>`` must be finite and non-negative.
 At least one selected band must have positive weight.
-When :ref:`band_curriculum <kw_nesk_band_curriculum>` is enabled, the lowest selected band must have positive weight.
+In training mode, the lowest selected band must have positive weight.
 
 The keyword can occur multiple times.
 A later interval replaces earlier weights where the intervals overlap.
