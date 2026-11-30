@@ -113,6 +113,51 @@ void Fitness::set_active_band_count(const int count)
   }
 }
 
+void Fitness::correct_energy_shift(double* parameters)
+{
+  const int band_count = num_reference_bands_;
+  const double band_weight_sum = para_.band_weight_sum;
+  double sum_structure_bias = 0.0;
+
+  for (int s = 0; s < train_.dataset_.size(); ++s) {
+    auto& model = *train_.models_[s];
+    auto& eigenvalues = train_.eigenvalues_[s];
+    const auto& data = train_.dataset_[s];
+    model.evaluate_all_bands(parameters, eigenvalues);
+
+    const int num_orbitals = model.num_orbitals();
+    double weighted_error = 0.0;
+    for (std::size_t k = 0; k < data.kpoints.size(); ++k) {
+      const std::size_t offset = k * num_orbitals;
+      for (int n = 0; n < band_count; ++n) {
+        const double difference = static_cast<double>(eigenvalues[offset + n]) - data.bands[k][n];
+        weighted_error += para_.band_weights[n] * difference;
+      }
+    }
+    sum_structure_bias += weighted_error / (data.kpoints.size() * band_weight_sum);
+  }
+
+  const double shift = -sum_structure_bias / train_.dataset_.size();
+  if (!std::isfinite(shift)) {
+    PRINT_INPUT_ERROR("Non-finite NeSK energy shift.");
+  }
+
+  for (int t = 0; t < para_.num_types; ++t) {
+    const int offset = para_.offset_onsite + (t + 1) * para_.onsite_block_size -
+                       para_.num_onsite_outputs;
+    for (int n = 0; n < para_.num_onsite_outputs; ++n) {
+      parameters[offset + n] += shift;
+    }
+  }
+  // A uniform diagonal shift changes every eigenvalue by the same amount.
+  for (auto& eigenvalues : train_.eigenvalues_) {
+    for (float& value : eigenvalues) {
+      value = static_cast<float>(static_cast<double>(value) + shift);
+    }
+  }
+  printf("Final energy shift = %.9g eV.\n", shift);
+}
+
 double Fitness::band_mse_from_eigenvalues(
   const Data& context,
   const int structure_index,
@@ -284,8 +329,12 @@ double Fitness::evaluate_data(
   const double* parameters,
   Fitness::Breakdown* breakdown,
   std::vector<double>* gradient,
-  const bool full)
+  const bool full,
+  const bool reuse_full_bands)
 {
+  if (reuse_full_bands && (!full || gradient)) {
+    PRINT_INPUT_ERROR("Cached NeSK bands require full-k evaluation without gradients.");
+  }
   const bool has_reference = context.dataset_.has_reference();
   if (!has_reference && (!full || gradient)) {
     PRINT_INPUT_ERROR("Training loss requires reference bands.");
@@ -305,7 +354,9 @@ double Fitness::evaluate_data(
     const auto& k_indices = full ? all_k : batch_.k_indices(s);
 
     if (full) {
-      context.models_[s]->evaluate_all_bands(parameters, context.eigenvalues_[s]);
+      if (!reuse_full_bands) {
+        context.models_[s]->evaluate_all_bands(parameters, context.eigenvalues_[s]);
+      }
     } else {
       context.models_[s]->evaluate_bands(
         parameters, k_indices, context.eigenvalues_[s], gradient != nullptr);
@@ -384,10 +435,11 @@ void Fitness::write_bands(
   }
 }
 
-void Fitness::write_outputs(Data& context, const char* label, const double* parameters)
+void Fitness::write_outputs(
+  Data& context, const char* label, const double* parameters, const bool reuse_full_bands)
 {
   Breakdown loss;
-  evaluate_data(context, parameters, &loss, nullptr, true);
+  evaluate_data(context, parameters, &loss, nullptr, true, reuse_full_bands);
   if (context.dataset_.has_reference()) {
     printf(
       "Final %s: band RMSE = %.9g eV, dispersion RMSE = %.9g eV Angstrom, loss = %.9g eV.\n",
@@ -422,9 +474,10 @@ void Fitness::write_outputs(Data& context, const char* label, const double* para
   }
 }
 
-void Fitness::write_final_outputs(const double* parameters)
+void Fitness::write_final_outputs(double* parameters)
 {
-  write_outputs(train_, "train", parameters);
+  correct_energy_shift(parameters);
+  write_outputs(train_, "train", parameters, true);
   if (test_) {
     write_outputs(*test_, "test", parameters);
   }

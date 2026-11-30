@@ -65,7 +65,7 @@ public:
   {
     return evaluate_data(train_, parameters, breakdown, nullptr, true);
   }
-  void write_final_outputs(const double* parameters);
+  void write_final_outputs(double* parameters);
   void predict();
 
   int estimated_steps_per_epoch() const { return batch_.estimated_steps_per_epoch(); }
@@ -94,13 +94,15 @@ private:
   void set_q_scaler(const std::vector<float>& scaler);
   void set_active_band_count(int count);
   int curriculum_epoch_count() const;
+  void correct_energy_shift(double* parameters);
 
   double evaluate_data(
     Data& data,
     const double* parameters,
     Breakdown* breakdown,
     std::vector<double>* gradient,
-    bool full);
+    bool full,
+    bool reuse_full_bands = false);
   double band_mse_from_eigenvalues(
     const Data& data,
     int structure_index,
@@ -133,5 +135,6 @@ private:
     std::ostream& output,
     int structure_index,
     const std::vector<float>& eigenvalues) const;
-  void write_outputs(Data& data, const char* label, const double* parameters);
+  void write_outputs(
+    Data& data, const char* label, const double* parameters, bool reuse_full_bands = false);
 };
