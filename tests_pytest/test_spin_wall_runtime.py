@@ -6,7 +6,7 @@ import pytest
 from spin_analytic_model import analytic_model
 from spin_force_helpers import GPUMD, run_case
 from validate_spin_model import INPUT, training_xyz
-from validate_spin_training import NEP, TRAIN_XYZ
+from spin_training_helpers import NEP, TRAIN_XYZ
 from validate_spin_training_lifecycle import CONFIG, execute, metadata, predict
 
 

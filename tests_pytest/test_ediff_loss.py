@@ -23,6 +23,8 @@ KEYWORDS = {
     'basis_size': '8 8',
     'l_max': '4 0 0',
     'neuron': '10',
+    'lambda_f': '1.0',
+    'lambda_v': '0.1',
     'batch': '1000',
     'generation': '10',
     'output_interval': '10',

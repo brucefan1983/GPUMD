@@ -21,6 +21,8 @@ KEYWORDS = {
     'basis_size': '8 8',
     'l_max': '4 0 0',
     'neuron': '40',
+    'lambda_f': '1.0',
+    'lambda_v': '0.1',
     'generation': '2',
     'output_interval': '1',
 }
