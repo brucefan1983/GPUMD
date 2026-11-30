@@ -22,6 +22,11 @@ CASES = {
 }
 
 
+FE_SCREENING_LIBRARY = (
+    "'Fe' 'bcc' 8 26 55.85 4.2 2.1 2.3 2.1 2.4 2.86 4.3 0.9 1 1.1 1.2 1.3 1 3\n"
+)
+
+
 def execute(executable, cwd, log_name, *args):
     with (cwd / log_name).open("w", encoding="utf-8") as log:
         result = subprocess.run(
@@ -184,6 +189,73 @@ def test_reference_lattices(gpumd, lammps, root):
         evaluate(gpumd, lammps, cwd, name, symbols, np.arange(4) % 2, xyz, 18.0, False)
 
 
+def test_screening_boundaries(gpumd, lammps, root):
+    cwd = root / "screening_boundaries"
+    cwd.mkdir()
+    (cwd / "library.meam").write_text(FE_SCREENING_LIBRARY, encoding="ascii")
+    cmin, cmax = 1.1, 2.05
+    (cwd / "parameters.meam").write_text(
+        f"rc=5.0\nnn2(1,1)=1\nCmin(1,1,1)={cmin}\nCmax(1,1,1)={cmax}\n",
+        encoding="ascii",
+    )
+    (cwd / "meam.txt").write_text("meam 1 Fe\nlibrary.meam\nparameters.meam\n", encoding="ascii")
+
+    # An isosceles triangle with half-bond length a and height h has C=(h/a)^2.
+    half_bond = 1.25
+    for name, limit in (("Cmin", cmin), ("Cmax", cmax)):
+        for side, delta in (("below", -1e-4), ("above", 1e-4)):
+            height = half_bond * np.sqrt(limit + delta)
+            positions = 16.0 + np.array([[-half_bond, 0, 0], [half_bond, 0, 0], [0, height, 0]])
+            evaluate(
+                gpumd, lammps, cwd, f"{name} {side}", ("Fe",),
+                np.zeros(3, dtype=int), positions, 32.0, False,
+            )
+
+    # Every point on the shell lies inside the central atom's candidate radius.
+    # The center has exactly 63, 64 or 65 candidates without periodic aliases.
+    for count in (63, 64, 65):
+        index = np.arange(count, dtype=float)
+        z = 1.0 - 2.0 * (index + 0.5) / count
+        angle = np.pi * (3.0 - np.sqrt(5.0)) * index
+        xy = np.sqrt(1.0 - z * z)
+        shell = 4.4 * np.column_stack((xy * np.cos(angle), xy * np.sin(angle), z))
+        positions = 16.0 + np.vstack((np.zeros((1, 3)), shell))
+        evaluate(
+            gpumd, lammps, cwd, f"{count} screening candidates", ("Fe",),
+            np.zeros(count + 1, dtype=int), positions, 32.0, True,
+        )
+
+
+def test_descriptor_paths(gpumd, root):
+    cwd = root / "descriptor_paths"
+    cwd.mkdir()
+    for library in ("library.meam", "library#Fe.meam", "library # Fe.meam", "#library.meam"):
+        (cwd / library).write_text(FE_SCREENING_LIBRARY, encoding="ascii")
+    for parameters in ("parameters.meam", "parameters#Fe.meam", "parameters # Fe.meam"):
+        (cwd / parameters).write_text("rc=5.0 # cutoff\n", encoding="ascii")
+
+    positions = np.array([[8.0, 8.0, 8.0], [10.5, 8.0, 8.0], [9.25, 9.8, 8.0]])
+    types = np.zeros(len(positions), dtype=int)
+
+    def calculate(library, parameters):
+        (cwd / "meam.txt").write_text(
+            f"meam 1 Fe\n# library path\n{library}\n# parameter path\n{parameters}\n",
+            encoding="ascii",
+        )
+        return gpumd_results(gpumd, cwd, ("Fe",), types, positions, 30.0, False)
+
+    expected = calculate("library.meam", "parameters.meam")
+    for library, parameters in (
+        ("library.meam # library", "parameters.meam\t# parameters"),
+        ("library#Fe.meam # library", '"parameters # Fe.meam"# parameters'),
+        ("'library # Fe.meam' # library", "parameters#Fe.meam # parameters"),
+        ('"#library.meam"', "parameters.meam"),
+    ):
+        for actual, reference in zip(calculate(library, parameters), expected):
+            np.testing.assert_allclose(actual, reference, atol=1e-12, rtol=0.0)
+    print("MEAM descriptor paths and comments: PASS", flush=True)
+
+
 def test_seven_elements(gpumd, lammps, root, source):
     cwd = root / "seven"
     cwd.mkdir()
@@ -217,6 +289,8 @@ def main():
         lammps = args.lammps.resolve()
         root = Path(folder)
         test_reference_lattices(gpumd, lammps, root)
+        test_screening_boundaries(gpumd, lammps, root)
+        test_descriptor_paths(gpumd, root)
         if args.potentials:
             for case in CASES:
                 cwd = root / case

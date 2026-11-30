@@ -48,8 +48,10 @@ python tests_pytest/validate_meam.py --gpumd src/gpumd --lammps /path/to/lmp
 ```
 
 The default cases cover the reference lattices using synthetic library and
-parameter files. The optional `--potentials` argument accepts a directory with
-`Fe`, `Ge`, `Ga_In`, and `Al_Co_Fe` parameter subdirectories and adds
+parameter files. They also compare configurations on both sides of the screening
+limits and at 63, 64 and 65 neighbors around one atom. The optional
+`--potentials` argument accepts a directory with `Fe`, `Ge`, `Ga_In`, and
+`Al_Co_Fe` parameter subdirectories and adds
 periodic, cluster, and short NVE checks. The Fe cluster with mixed neighbor
 counts exercises both screening paths and a partial thread block. Pass
 `--lammps-potentials` to add LAMMPS's seven-element MEAM alloy case. The

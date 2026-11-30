@@ -34,7 +34,10 @@ namespace
 {
 
 constexpr int block_size = 128;
+// Shared geometry and both screening masks cover the same number of neighbors.
 constexpr int cached_neighbors = 64;
+constexpr float screening_roundoff = 0.0002f;
+constexpr float certificate_roundoff = 0.0004f;
 constexpr int screening_atoms_per_block = 4;
 // Each atom uses one 32-thread tile, including on devices with 64-thread waves.
 constexpr int screening_threads_per_atom = 32;
@@ -263,6 +266,8 @@ __device__ MeamValueSlope screening_term(
   return s;
 }
 
+enum class ScreeningStatus { evaluate, blocked, clear };
+
 struct ScreeningTest {
   float3 displacement;
   float squared_distance;
@@ -272,17 +277,27 @@ struct ScreeningTest {
   bool safe_scale;
 };
 
-__device__ int
+__device__ __forceinline__ ScreeningTest make_screening_test(const Geometry& bond, double bound)
+{
+  const float r2 = bond.squared_distance32;
+  const float bound32 = static_cast<float>(bound);
+  const float guard = screening_roundoff * (r2 + bound32);
+  const float r4 = r2 * r2;
+  const bool safe_scale = r4 >= 1e-28f && r4 <= 1e28f && bound32 <= 64.0f * r2;
+  return {bond.displacement32, r2, bound32, r4, guard, safe_scale};
+}
+
+__device__ ScreeningStatus
 saturated_screening(const ScreeningTest& test, const Geometry& third, MeamScreeningLimits limits)
 {
   // The float filter only accepts a saturated result well outside roundoff.
   // Extreme distances or bounds are classified using the double-precision path.
   if (!test.safe_scale) {
-    return -1;
+    return ScreeningStatus::evaluate;
   }
   const float ik = third.squared_distance32;
   if (ik > test.bound + test.guard) {
-    return 1;
+    return ScreeningStatus::clear;
   }
   const auto w = third.displacement32;
   const float dx = w.x - test.displacement.x;
@@ -291,25 +306,25 @@ saturated_screening(const ScreeningTest& test, const Geometry& third, MeamScreen
   const float jk = dx * dx + dy * dy + dz * dz;
   const float difference = ik - jk;
   if (jk > test.bound + test.guard || fabsf(difference) > test.squared_distance + test.guard) {
-    return 1;
+    return ScreeningStatus::clear;
   }
   // Multiplying the normalized screening formula by r_ij^4 avoids forming
   // ratios for triangles whose screening is exactly zero or one.
   const float a = test.r4 - difference * difference;
   const float margin = test.guard * test.squared_distance;
   if (a <= margin || !isfinite(a)) {
-    return -1;
+    return ScreeningStatus::evaluate;
   }
   const float numerator = 2.0f * (ik + jk - test.squared_distance) * test.squared_distance;
   const float low = limits.minimum;
   const float high = limits.maximum;
   if (fabsf(high) <= 32.0f && numerator - high * a > margin * (3.0f + fabsf(high))) {
-    return 1;
+    return ScreeningStatus::clear;
   }
   if (fabsf(low) <= 32.0f && numerator - low * a < -margin * (3.0f + fabsf(low))) {
-    return 0;
+    return ScreeningStatus::blocked;
   }
-  return -1;
+  return ScreeningStatus::evaluate;
 }
 
 struct DistanceInterval {
@@ -323,22 +338,22 @@ __device__ DistanceInterval bounded_square(float distance_squared, float shift)
   return {fmaxf(0.0f, distance_squared - error), distance_squared + error};
 }
 
-__device__ int certify_screen(
+__device__ ScreeningStatus certify_screen(
   DistanceInterval ij,
   DistanceInterval ik,
   DistanceInterval jk,
   float bound_factor,
   MeamScreeningLimits limits)
 {
-  const float guard = 0.0004f * (ij.high + ik.high + jk.high);
+  const float guard = certificate_roundoff * (ij.high + ik.high + jk.high);
   const float reach = bound_factor * ij.high;
   const float d_min = fmaxf(0.0f, fmaxf(ik.low - jk.high, jk.low - ik.high));
   if (ik.low > reach + guard || jk.low > reach + guard || d_min > ij.high + guard) {
-    return 1;
+    return ScreeningStatus::clear;
   }
   if (!(ij.low > 1.e-12f && ij.high < 1.e12f && fabsf(limits.minimum) <= 32.0f &&
         fabsf(limits.maximum) <= 32.0f)) {
-    return -1;
+    return ScreeningStatus::evaluate;
   }
   // Bound the normalized geometry over all lengths in the three intervals.
   const float inv_hi = 1.f / ij.high;
@@ -348,7 +363,7 @@ __device__ int certify_screen(
   const float margin = guard / ij.low;
   const float cmax = fmaxf(limits.maximum, 0.0f);
   if (2.f * (xpy_min - 1.f) - cmax * a_max > margin * (3.f + cmax)) {
-    return 1;
+    return ScreeningStatus::clear;
   }
   // Certify a blocker only if screening is defined and in range for the entire interval.
   if (ik.high + guard < bound_factor * ij.low && jk.high + guard < bound_factor * ij.low) {
@@ -360,11 +375,11 @@ __device__ int certify_screen(
       const float cmin = limits.minimum;
       const float a = cmin >= 0.f ? a_min : a_max;
       if (2.f * ((ik.high + jk.high) * inv_lo - 1.f) - cmin * a < -margin * (3.f + fabsf(cmin))) {
-        return 0;
+        return ScreeningStatus::blocked;
       }
     }
   }
-  return -1;
+  return ScreeningStatus::evaluate;
 }
 
 struct CertificateGeometry {
@@ -421,22 +436,23 @@ __global__ void build_screen_certificates(
         }
         const auto third = cache[k];
         if (
-          third.distance.low > bound_factor * bond.distance.high +
-                                 0.0004f * (third.distance.high + bond.distance.high)) {
+          third.distance.low >
+          bound_factor * bond.distance.high +
+            certificate_roundoff * (third.distance.high + bond.distance.high)) {
           continue;
         }
         const float x = third.displacement.x - bond.displacement.x;
         const float y = third.displacement.y - bond.displacement.y;
         const float z = third.displacement.z - bond.displacement.z;
         const auto jk = bounded_square(x * x + y * y + z * z, shift);
-        const int code = certify_screen(
+        const auto status = certify_screen(
           bond.distance, third.distance, jk, bound_factor, model.screens[pair * n + third.type]);
-        if (code == 0) {
+        if (status == ScreeningStatus::blocked) {
           // Use the otherwise unused j slot to identify a permanently blocked bond.
           mask = 1ull << q;
           break;
         }
-        if (code < 0) {
+        if (status == ScreeningStatus::evaluate) {
           mask |= 1ull << k;
         }
       }
@@ -523,6 +539,8 @@ __global__ void screen_bonds(
         continue;
       }
     }
+    // The bond's own bit marks a blocked bond. Other set bits still need evaluation.
+    // An empty certificate means that every candidate is clear.
     const bool use_certificate = cached && certificates;
     unsigned long long candidates = use_certificate ? certificates[edge] : 0;
     const bool blocked = use_certificate && (candidates & (1ull << (edge - start)));
@@ -541,12 +559,7 @@ __global__ void screen_bonds(
     const int pair = type[i] * n + bond.type;
     const double bound = model.bounds[pair] * r2;
     const double inverse_r2 = reciprocal(r2);
-    const float r2f = bond.squared_distance32;
-    const float bound32 = static_cast<float>(bound);
-    const float guard = 0.0002f * (r2f + bound32);
-    const float r4 = r2f * r2f;
-    const bool safe_scale = r4 >= 1e-28f && r4 <= 1e28f && bound32 <= 64.0f * r2f;
-    const ScreeningTest test{bond.displacement32, r2f, bound32, r4, guard, safe_scale};
+    const auto test = make_screening_test(bond, bound);
     // Recheck the last atom that completely screened this bond. An old
     // result is never used without evaluating the current geometry.
     const unsigned int witness = previous_blocker[edge];
@@ -554,10 +567,10 @@ __global__ void screen_bonds(
       const size_t k = start + witness - 1;
       const auto third = get_geometry(box, positions, neighbors, i, type, cache, k, cached);
       const auto limits = model.screens[pair * n + third.type];
-      const int saturated = saturated_screening(test, third, limits);
+      const auto status = saturated_screening(test, third, limits);
       if (
-        saturated == 0 ||
-        (saturated == -1 &&
+        status == ScreeningStatus::blocked ||
+        (status == ScreeningStatus::evaluate &&
          screening_term(bond, third, inverse_r2, bound, limits, nullptr, nullptr).value == 0.0)) {
         screening[edge] = 0.0;
         screening[neighbors.reverse[edge]] = 0.0;
@@ -583,11 +596,11 @@ __global__ void screen_bonds(
       if (k != edge) {
         const auto third = get_geometry(box, positions, neighbors, i, type, cache, k, cached);
         const auto limits = model.screens[pair * n + third.type];
-        const int saturated = saturated_screening(test, third, limits);
-        if (saturated == 1) {
+        const auto status = saturated_screening(test, third, limits);
+        if (status == ScreeningStatus::clear) {
           continue;
         }
-        if (saturated == 0) {
+        if (status == ScreeningStatus::blocked) {
           if (k - start < 255) {
             previous_blocker[edge] = k - start + 1;
           }
@@ -597,7 +610,8 @@ __global__ void screen_bonds(
         const auto contribution =
           screening_term(bond, third, inverse_r2, bound, limits, nullptr, nullptr);
         product *= contribution.value;
-        if (k - start < 64 && contribution.slope != 0.0) {
+        // Only terms with a nonzero slope contribute to the screening force.
+        if (k - start < cached_neighbors && contribution.slope != 0.0) {
           active |= 1ull << (k - start);
         }
         if (product == 0.0) {
@@ -1021,7 +1035,8 @@ __global__ void forces_screen(
   const Vec v = bond.displacement;
   const size_t start = neighbors.offset[i];
   const size_t end = neighbors.offset[i + 1];
-  const bool use_mask = end - start <= 64;
+  // If the neighbor list does not fit in the mask, evaluate every candidate.
+  const bool use_mask = end - start <= cached_neighbors;
   unsigned long long pending = partial[edge];
   size_t next = start;
   while (use_mask ? pending != 0 : next < end) {
@@ -1081,7 +1096,7 @@ void rebuild_bond_indices(MEAM_Data& data, const CompactNeighborList& list, int 
   }
 }
 
-bool prepare_screening_cache(
+bool prepare_screening_certificates(
   MEAM_Data& data,
   const Box& box,
   const GPU_Vector<int>& type,
@@ -1265,7 +1280,7 @@ void MEAM::compute(
     meam_data.tabulate_density.data(),
     1.0 / meam_data.settings.smoothing_width};
   const bool certify =
-    prepare_screening_cache(meam_data, box, type, position, neighbors, model, list, rebuilt);
+    prepare_screening_certificates(meam_data, box, type, position, neighbors, model, list, rebuilt);
   CHECK(gpuMemset(meam_data.active_count.data(), 0, sizeof(int)));
   screen_bonds<<<
     (n - 1) / screening_atoms_per_block + 1,

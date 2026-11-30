@@ -155,7 +155,24 @@ Lattice reference_geometry(const PairInput& pair)
   return geometry;
 }
 
-std::vector<std::string> records(const std::string& filename)
+size_t descriptor_path_comment(const std::string& line)
+{
+  if (!line.empty() && (line.front() == '\'' || line.front() == '"')) {
+    const auto closing_quote = line.find(line.front(), 1);
+    if (closing_quote != std::string::npos) {
+      return line.find('#', closing_quote + 1);
+    }
+  }
+  // An unquoted hash within the path is part of its filename.
+  auto comment = line.find('#');
+  while (comment != std::string::npos && comment > 0 && line[comment - 1] != ' ' &&
+         line[comment - 1] != '\t') {
+    comment = line.find('#', comment + 1);
+  }
+  return comment;
+}
+
+std::vector<std::string> records(const std::string& filename, bool descriptor = false)
 {
   std::ifstream input(filename);
   if (!input) {
@@ -163,7 +180,12 @@ std::vector<std::string> records(const std::string& filename)
   }
   std::vector<std::string> lines;
   for (std::string line; std::getline(input, line);) {
-    line = trim(line.substr(0, line.find('#')));
+    const bool path_line = descriptor && (lines.size() == 1 || lines.size() == 2);
+    if (path_line) {
+      line = trim(line);
+    }
+    const auto comment = path_line ? descriptor_path_comment(line) : line.find('#');
+    line = trim(line.substr(0, comment));
     if (!line.empty()) {
       lines.push_back(line);
     }
@@ -758,7 +780,7 @@ private:
 
 MeamParameters read_meam_parameters(const char* filename, int number_of_types)
 {
-  const auto input = records(filename);
+  const auto input = records(filename, true);
   if (number_of_types < 1 || number_of_types > 32 || input.size() < 3 || input.size() > 4) {
     input_error(
       filename,

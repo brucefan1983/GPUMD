@@ -23,8 +23,13 @@ uses indices 1 and 2 for Ga and In, respectively, write::
 
 List the elements in the same order used to index the parameter file.
 Use ``NULL`` on the third line when using library defaults. Relative paths are
-resolved from the descriptor's directory. The optional fourth line
-``library_elements`` provides one alternate library entry name per element.
+resolved from the descriptor's directory. A ``#`` within a filename is
+allowed. Quote a path that starts with ``#`` or contains whitespace followed
+by ``#``. In an unquoted path, whitespace followed by ``#`` starts an
+inline comment.
+
+The optional fourth line ``library_elements`` provides one alternate library
+entry name per element.
 For example, append ``library_elements Ni4`` to a descriptor with the header
 ``meam 1 Ni`` to select the ``Ni4`` parameterization for Ni.
 
