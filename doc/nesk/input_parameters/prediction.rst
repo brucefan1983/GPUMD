@@ -24,8 +24,9 @@ Parameters
   Reference bands may be supplied for comparison or omitted.
   The results are written to :ref:`band_train.out <nesk_band_out>`.
 
-For prediction, the model settings in ``nesk.in`` must match those saved in ``nesk.txt``.
-The simplest setup retains the training input and changes ``prediction`` to 1.
+In prediction mode the model architecture, parameters, descriptor scalers, and energy shift are read from ``nesk.txt``.
+The only optional controls in ``nesk.in`` are :ref:`batch <kw_nesk_batch>`, :ref:`band_range <kw_nesk_band_range>`, and :ref:`band_weight <kw_nesk_band_weight>`.
+Model architecture and training-only keywords must be omitted.
 
 Default
 -------
@@ -43,4 +44,5 @@ Notes
 -----
 
 Prediction reads its structures from ``train.xyz`` and does not read ``test.xyz``.
-It evaluates the full :ref:`selected band window <kw_nesk_band_range>`.
+It evaluates all supplied k-points and the :ref:`selected band window <kw_nesk_band_range>`.
+If no band range is specified, all bands common to the model capacities of the input structures are predicted, limited also by the available reference bands when present.

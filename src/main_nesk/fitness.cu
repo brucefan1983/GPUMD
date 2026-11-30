@@ -113,7 +113,7 @@ void Fitness::set_active_band_count(const int count)
   }
 }
 
-void Fitness::correct_energy_shift(double* parameters)
+void Fitness::correct_energy_shift(const double* parameters)
 {
   const int band_count = num_reference_bands_;
   const double band_weight_sum = para_.band_weight_sum;
@@ -137,25 +137,11 @@ void Fitness::correct_energy_shift(double* parameters)
     sum_structure_bias += weighted_error / (data.kpoints.size() * band_weight_sum);
   }
 
-  const double shift = -sum_structure_bias / train_.dataset_.size();
-  if (!std::isfinite(shift)) {
+  energy_shift_ = -sum_structure_bias / train_.dataset_.size();
+  if (!std::isfinite(energy_shift_)) {
     PRINT_INPUT_ERROR("Non-finite NeSK energy shift.");
   }
-
-  for (int t = 0; t < para_.num_types; ++t) {
-    const int offset = para_.offset_onsite + (t + 1) * para_.onsite_block_size -
-                       para_.num_onsite_outputs;
-    for (int n = 0; n < para_.num_onsite_outputs; ++n) {
-      parameters[offset + n] += shift;
-    }
-  }
-  // A uniform diagonal shift changes every eigenvalue by the same amount.
-  for (auto& eigenvalues : train_.eigenvalues_) {
-    for (float& value : eigenvalues) {
-      value = static_cast<float>(static_cast<double>(value) + shift);
-    }
-  }
-  printf("Final energy shift = %.9g eV.\n", shift);
+  printf("Final energy shift = %.9g eV.\n", energy_shift_);
 }
 
 double Fitness::band_mse_from_eigenvalues(
@@ -178,7 +164,8 @@ double Fitness::band_mse_from_eigenvalues(
     const int k = k_indices[kb];
     const std::size_t offset = kb * num_orbitals;
     for (int n = 0; n < band_count; ++n) {
-      const double difference = static_cast<double>(eigenvalues[offset + n]) - data.bands[k][n];
+      const double difference =
+        static_cast<double>(eigenvalues[offset + n]) + energy_shift_ - data.bands[k][n];
       const double weight = para_.band_weights[n];
       weighted_squared_error += weight * difference * difference;
     }
@@ -415,7 +402,7 @@ void Fitness::write_bands(
     output << structure_index << " " << k << " " << kp[0] << " " << kp[1] << " " << kp[2];
     const std::size_t offset = static_cast<std::size_t>(k) * num_orbitals;
     for (int n = 0; n < num_reference_bands_; ++n) {
-      output << " " << eigenvalues[offset + n];
+      output << " " << (static_cast<double>(eigenvalues[offset + n]) + energy_shift_);
     }
     for (int n = 0; n < num_reference_bands_ && !data.bands.empty(); ++n) {
       output << " " << data.bands[k][n];
@@ -458,24 +445,24 @@ void Fitness::write_outputs(
   }
 }
 
-void Fitness::write_final_outputs(double* parameters)
+void Fitness::write_final_outputs(const double* parameters)
 {
   correct_energy_shift(parameters);
   write_outputs(train_, "train", parameters, true);
   if (test_) {
     write_outputs(*test_, "test", parameters);
   }
-  train_.models_.front()->write_model_file("nesk.txt", parameters);
+  std::vector<float> scaler;
+  train_.models_.front()->get_q_scaler(scaler);
+  para_.write_model_file("nesk.txt", parameters, scaler, energy_shift_);
   printf("Final model saved to nesk.txt.\n");
 }
 
 void Fitness::predict()
 {
-  std::vector<double> parameters;
-  std::vector<float> scaler;
-  train_.models_.front()->read_model_file("nesk.txt", parameters, scaler);
-  set_q_scaler(scaler);
-  write_outputs(train_, "train", parameters.data());
+  energy_shift_ = para_.model_energy_shift();
+  set_q_scaler(para_.model_scaler());
+  write_outputs(train_, "train", para_.model_parameters().data());
   printf("Prediction completed using nesk.txt.\n");
 }
 
@@ -568,8 +555,7 @@ double Fitness::report_epoch(
   }
   o << std::scientific << std::setprecision(16) << epoch << " " << learning_rate << " "
     << mean_abs_parameter << " " << average_band_rmse;
-  printf(
-    "%8d%12.3e%14.5e%14.5e", epoch, learning_rate, mean_abs_parameter, average_band_rmse);
+  printf("%8d%12.3e%14.5e%14.5e", epoch, learning_rate, mean_abs_parameter, average_band_rmse);
   if (test_) {
     Breakdown loss;
     evaluate_data(*test_, parameters, &loss, nullptr, true);

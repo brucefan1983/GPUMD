@@ -77,6 +77,7 @@ public:
   int size() const { return static_cast<int>(structures_.size()); }
   const Dataset& operator[](int i) const { return structures_[i]; }
   void print_summary() const;
+  void resolve_prediction_band_range(Parameters& para);
   bool has_reference() const { return !structures_.empty() && !structures_.front().bands.empty(); }
 
   class Batch

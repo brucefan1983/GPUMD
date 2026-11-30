@@ -5,7 +5,7 @@
 ``band_range``
 ==============
 
-This keyword selects the reference bands used for training and comparison.
+This keyword selects the reference bands used for training and comparison and the number of predicted bands.
 
 Syntax
 ------
@@ -28,7 +28,9 @@ When reference bands are provided, ``<max>`` must not exceed ``nbands`` in the X
 Default
 -------
 
-``band_range 0 6``
+In training mode: ``band_range 0 6``.
+
+In prediction mode: ``band_range 0 B``, where ``B`` is the minimum model band capacity across the structures, also limited by the smallest reference-band count when references are supplied.
 
 Examples
 --------
@@ -40,6 +42,7 @@ Examples
 Notes
 -----
 
-The example fits the six lowest NeSK bands to reference bands 4 through 9.
+The example matches the six lowest NeSK bands to reference bands 4 through 9.
+Without reference bands, an explicit range still selects the lowest ``max - min`` model eigenvalues.
 Use :ref:`band_weight <kw_nesk_band_weight>` to weight bands within this window.
 The output column labels are documented under :ref:`band_train.out <nesk_band_out>`.

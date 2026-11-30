@@ -20,7 +20,7 @@ For training:
    With a test set, ``band_test.out`` contains the test predictions.
    The trained model is written to :ref:`nesk.txt <nesk_txt>`.
 
-To predict with an existing model, set :ref:`prediction 1 <kw_nesk_prediction>` and provide ``nesk.txt``.
+To predict with an existing model, write :ref:`prediction 1 <kw_nesk_prediction>` in ``nesk.in`` and provide ``nesk.txt``. The model architecture is read from ``nesk.txt``.
 The structures and k points to evaluate are read from ``train.xyz``; reference band energies are optional in this mode.
 Run ``nesk`` from that directory and read the predictions in ``band_train.out``.
 

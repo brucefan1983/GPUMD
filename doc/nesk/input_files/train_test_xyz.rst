@@ -57,7 +57,7 @@ Starting from line 3
 
 Write one atom per line, using exactly the columns declared by ``Properties``.
 With the declaration above, each row contains the chemical symbol and three Cartesian coordinates in Angstrom.
-Every symbol must appear in the :ref:`type <kw_nesk_type>` list.
+Every symbol must appear in the model element list, supplied by :ref:`type <kw_nesk_type>` during training or read from ``nesk.txt`` during prediction.
 
 Reference-band conventions
 --------------------------
@@ -69,6 +69,7 @@ For :ref:`band_range <kw_nesk_band_range>` set to ``first last``, the reference 
 The selected :math:`B=\mathrm{last}-\mathrm{first}` reference bands are matched to the lowest :math:`B` NeSK eigenvalues.
 Consequently, ``last`` must not exceed ``nbands``, and :math:`B` must not exceed the number of atoms times the :ref:`number of orbitals per atom <kw_nesk_basis>`.
 The number of atoms and k-points can vary between structures.
+In prediction mode, omitting ``band_range`` selects the largest common number of bands permitted by all structures and, if present, their reference bands.
 
 Minimal format example
 ----------------------
@@ -86,3 +87,4 @@ a complete one-structure ``train.xyz`` is::
 
 The numerical band value illustrates the file format; use calculated reference eigenvalues for model training.
 For prediction without reference data, remove both ``nbands=1`` and ``bands="-3"`` while retaining the other header fields.
+Use a trained Si model in ``nesk.txt`` and an input containing ``prediction 1``.

@@ -17,9 +17,7 @@
 
 #include "utilities/gpu_vector.cuh"
 
-#include <iosfwd>
 #include <memory>
-#include <string>
 #include <vector>
 
 class Parameters;
@@ -62,9 +60,6 @@ public:
   void get_q_scaler(std::vector<float>& scaler);
   void get_reference_descriptor_max_abs(std::vector<float>& max_abs) const;
   void set_q_scaler(const std::vector<float>& scaler);
-  void write_model_file(const std::string& filename, const double* parameters);
-  void read_model_file(
-    const std::string& filename, std::vector<double>& parameters, std::vector<float>& scaler) const;
 
 private:
   const Parameters& para_;
@@ -107,7 +102,6 @@ private:
   std::vector<double> sk_derivative_blocks_;
   std::vector<int> active_hopping_outputs_;
 
-  void write_model_header(std::ostream& output) const;
   void copy_neighbor_lists_to_gpu();
   void initialize_q_scaler();
   void compute_descriptors(const float* descriptor_parameters);

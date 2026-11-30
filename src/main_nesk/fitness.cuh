@@ -65,7 +65,7 @@ public:
   {
     return evaluate_data(train_, parameters, breakdown, nullptr, true);
   }
-  void write_final_outputs(double* parameters);
+  void write_final_outputs(const double* parameters);
   void predict();
 
   int estimated_steps_per_epoch() const { return batch_.estimated_steps_per_epoch(); }
@@ -84,6 +84,7 @@ private:
   double epoch_loss_sum_ = 0.0;
   double epoch_band_sum_ = 0.0;
   int epoch_steps_ = 0;
+  double energy_shift_ = 0.0;
 
   int num_reference_bands_ = 0;
   int active_num_reference_bands_ = 0;
@@ -93,7 +94,7 @@ private:
   void set_q_scaler(const std::vector<float>& scaler);
   void set_active_band_count(int count);
   int curriculum_epoch_count() const;
-  void correct_energy_shift(double* parameters);
+  void correct_energy_shift(const double* parameters);
 
   double evaluate_data(
     Data& data,

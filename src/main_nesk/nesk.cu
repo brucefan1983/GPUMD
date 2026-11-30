@@ -40,15 +40,11 @@ typedef cuComplex tbComplex;
 
 #include <algorithm>
 #include <array>
-#include <cerrno>
 #include <cmath>
 #include <cstdlib>
-#include <fstream>
-#include <iomanip>
 #include <limits>
 #include <numeric>
 #include <random>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -937,169 +933,6 @@ void NeSK::initialize_parameters(const Parameters& para, std::vector<double>& pa
   std::uniform_real_distribution<float> descriptor_dist(-1.0f, 1.0f);
   for (int v = para.offset_descriptor; v < para.number_of_variables; ++v) {
     parameters[v] = descriptor_dist(rng);
-  }
-}
-
-void NeSK::write_model_header(std::ostream& output) const
-{
-  output << std::setprecision(17);
-  output << "nesk 2\n";
-  output << "type " << para_.num_types;
-  for (const auto& element : para_.elements) {
-    output << " " << element;
-  }
-  output << "\n";
-  output << "basis " << para_.basis << "\n";
-  output << "orbitals_per_atom " << para_.orbitals_per_atom << "\n";
-  if (para_.is_sp3()) {
-    output << "orbital_order s px py pz\n";
-    output << "onsite_outputs 2 epsilon_s epsilon_p\n";
-    output << "homo_hopping_outputs 4 ss_sigma sp_sigma pp_sigma pp_pi\n";
-    output << "hetero_hopping_outputs 5 ss_sigma sp_sigma ps_sigma pp_sigma pp_pi\n";
-  } else if (para_.is_sp3sstar()) {
-    output << "orbital_order s px py pz sstar\n";
-    output << "onsite_outputs 3 epsilon_s epsilon_p epsilon_sstar\n";
-    output << "homo_hopping_outputs 7 ss_sigma sp_sigma pp_sigma pp_pi ssstar_sigma sstarp_sigma "
-              "sstarsstar_sigma\n";
-    output << "hetero_hopping_outputs 10 ss_sigma sp_sigma ps_sigma pp_sigma pp_pi ssstar_sigma "
-              "sstars_sigma sstarp_sigma psstar_sigma sstarsstar_sigma\n";
-  } else if (para_.is_sp3d5()) {
-    output << "orbital_order s px py pz dxy dyz dz2 dxz dx2_y2\n";
-    output << "onsite_outputs 3 epsilon_s epsilon_p epsilon_d\n";
-    output << "homo_hopping_outputs 10 ss_sigma sp_sigma pp_sigma pp_pi sd_sigma pd_sigma pd_pi "
-              "dd_sigma dd_pi dd_delta\n";
-    output << "hetero_hopping_outputs 14 ss_sigma sp_sigma ps_sigma pp_sigma pp_pi sd_sigma "
-              "ds_sigma pd_sigma pd_pi dp_sigma dp_pi dd_sigma dd_pi dd_delta\n";
-  } else {
-    output << "orbital_order s px py pz dxy dyz dz2 dxz dx2_y2 sstar\n";
-    output << "onsite_outputs 4 epsilon_s epsilon_p epsilon_d epsilon_sstar\n";
-    output << "homo_hopping_outputs 14 ss_sigma sp_sigma pp_sigma pp_pi sd_sigma pd_sigma pd_pi "
-              "dd_sigma dd_pi dd_delta ssstar_sigma sstarp_sigma sstard_sigma sstarsstar_sigma\n";
-    output << "hetero_hopping_outputs 21 ss_sigma sp_sigma ps_sigma pp_sigma pp_pi sd_sigma "
-              "ds_sigma pd_sigma pd_pi dp_sigma dp_pi dd_sigma dd_pi dd_delta ssstar_sigma "
-              "sstars_sigma sstarp_sigma psstar_sigma sstard_sigma dsstar_sigma sstarsstar_sigma\n";
-  }
-  output << "hetero_channel_order canonical_low_type_to_high_type\n";
-  output << "cutoff " << para_.rc_radial << " " << para_.rc_angular << " " << para_.rc_hopping
-         << "\n";
-  output << "n_max " << para_.n_max_radial << " " << para_.n_max_angular << "\n";
-  output << "basis_size " << para_.basis_size_radial << " " << para_.basis_size_angular << "\n";
-  output << "l_max " << para_.L_max << "\n";
-  output << "neuron " << para_.num_neurons_onsite << " " << para_.num_neurons_hopping << "\n";
-  output << "descriptor_parameterization ordered_center_neighbor_pairs\n";
-  output << "hopping_pair_parameterization unordered_element_pairs\n";
-  output << "hopping_factorization env_ann_times_symmetric_pair_gn\n";
-  output << "band_range " << para_.band_min << " " << para_.band_max << "\n";
-  for (int n = 0; n < (para_.band_max - para_.band_min); ++n) {
-    output << "band_weight " << (para_.band_min + n) << " " << (para_.band_min + n + 1) << " "
-           << para_.band_weights[n] << "\n";
-  }
-}
-
-void NeSK::write_model_file(const std::string& filename, const double* parameters)
-{
-  std::ofstream output(filename);
-  if (!output.is_open()) {
-    PRINT_INPUT_ERROR(("Failed to open " + filename + " for writing.").c_str());
-  }
-
-  write_model_header(output);
-  output << "parameters " << para_.number_of_variables << "\n";
-  for (int v = 0; v < para_.number_of_variables; ++v) {
-    output << std::scientific << std::setprecision(16) << parameters[v] << "\n";
-  }
-
-  std::vector<float> scaler;
-  get_q_scaler(scaler);
-  output << "q_scaler " << scaler.size() << "\n";
-  for (float value : scaler) {
-    output << std::scientific << std::setprecision(9) << value << "\n";
-  }
-}
-
-void NeSK::read_model_file(
-  const std::string& filename, std::vector<double>& parameters, std::vector<float>& scaler) const
-{
-  std::ifstream input(filename);
-  if (!input.is_open()) {
-    PRINT_INPUT_ERROR(("Failed to open " + filename + ".").c_str());
-  }
-  auto next = [&]() {
-    std::string token;
-    if (!(input >> token)) {
-      PRINT_INPUT_ERROR(("Incomplete model in " + filename + ".").c_str());
-    }
-    return token;
-  };
-  auto expect = [&](const std::string& expected, bool real_header_value) {
-    const std::string actual = next();
-    if (actual == expected) {
-      return;
-    }
-    char* end_actual = nullptr;
-    char* end_expected = nullptr;
-    errno = 0;
-    const double a = std::strtod(actual.c_str(), &end_actual);
-    const bool actual_in_range = errno != ERANGE;
-    const double b = std::strtod(expected.c_str(), &end_expected);
-    if (
-      end_actual != actual.c_str() && *end_actual == '\0' && end_expected != expected.c_str() &&
-      *end_expected == '\0' && actual_in_range && std::isfinite(a) && std::isfinite(b)) {
-      if (a == b) {
-        return;
-      }
-      if (real_header_value && std::fabs(b) <= std::numeric_limits<float>::max()) {
-        std::ostringstream previous;
-        previous << std::setprecision(10) << static_cast<float>(b);
-        if (actual == previous.str()) {
-          return;
-        }
-      }
-    }
-    PRINT_INPUT_ERROR((filename + ": expected '" + expected + "', got '" + actual +
-                       "'; the model must match nesk.in.")
-                        .c_str());
-  };
-  std::stringstream header;
-  write_model_header(header);
-  std::string line;
-  while (std::getline(header, line)) {
-    const auto tokens = get_tokens(line);
-    for (std::size_t i = 0; i < tokens.size(); ++i) {
-      const bool real_value =
-        i > 0 && (tokens[0] == "cutoff" || (tokens[0] == "band_weight" && i == 3));
-      expect(tokens[i], real_value);
-    }
-  }
-  auto read_values = [&](const char* label, int count) {
-    expect(label, false);
-    expect(std::to_string(count), false);
-    std::vector<double> values(count);
-    for (double& value : values) {
-      const auto token = next();
-      char* end = nullptr;
-      errno = 0;
-      value = std::strtod(token.c_str(), &end);
-      if (
-        end == token.c_str() || *end != '\0' || !std::isfinite(value) ||
-        std::fabs(value) > std::numeric_limits<float>::max() || (errno == ERANGE && value == 0.0)) {
-        PRINT_INPUT_ERROR((filename + ": invalid " + label + " value '" + token + "'.").c_str());
-      }
-    }
-    return values;
-  };
-  parameters = read_values("parameters", para_.number_of_variables);
-  const auto saved_scaler = read_values("q_scaler", para_.dim);
-  scaler.assign(saved_scaler.begin(), saved_scaler.end());
-  for (float value : scaler) {
-    if (value <= 0.0f) {
-      PRINT_INPUT_ERROR((filename + ": q_scaler values must be positive.").c_str());
-    }
-  }
-
-  std::string extra;
-  if (input >> extra || input.bad()) {
-    PRINT_INPUT_ERROR((filename + ": unexpected data after q_scaler.").c_str());
   }
 }
 

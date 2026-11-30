@@ -126,9 +126,16 @@ public:
       fail("Training and test data require reference bands and nbands");
     }
     const int nb = has_bands ? positive_int(field(fields, "nbands")) : 0;
+    const long long capacity = static_cast<long long>(na) * para.orbitals_per_atom;
+    if (capacity > std::numeric_limits<int>::max()) {
+      fail("NeSK band capacity exceeds the supported integer range");
+    }
+    const int available =
+      has_bands ? std::min(nb, static_cast<int>(capacity)) : static_cast<int>(capacity);
+    const int band_max = para.prediction && para.band_max == 0 ? available : para.band_max;
     if (
-      para.band_min < 0 || para.band_max <= para.band_min || (has_bands && para.band_max > nb) ||
-      para.band_max - para.band_min > static_cast<long long>(na) * para.orbitals_per_atom) {
+      para.band_min < 0 || band_max <= para.band_min || (has_bands && band_max > nb) ||
+      band_max - para.band_min > capacity) {
       fail("band_range exceeds reference or NeSK band capacity");
     }
     auto values = get_tokens(field(fields, "lattice"));
@@ -153,11 +160,11 @@ public:
       if (values.size() != static_cast<std::size_t>(nk) * nb) {
         fail("bands requires nkpoints * nbands values");
       }
-      data.bands.assign(nk, std::vector<double>(para.band_max - para.band_min));
+      data.bands.assign(nk, std::vector<double>(band_max - para.band_min));
       for (int k = 0; k < nk; ++k) {
         for (int n = 0; n < nb; ++n) {
           const double value = real(values[static_cast<std::size_t>(k) * nb + n]);
-          if (n >= para.band_min && n < para.band_max) {
+          if (n >= para.band_min && n < band_max) {
             data.bands[k][n - para.band_min] = value;
           }
         }
@@ -385,6 +392,25 @@ DatasetCollection::DatasetCollection(
   }
   if (structures_.empty()) {
     PRINT_INPUT_ERROR(("No XYZ frames in " + filename + ".").c_str());
+  }
+}
+
+void DatasetCollection::resolve_prediction_band_range(Parameters& para)
+{
+  if (!para.prediction || para.band_max != 0) {
+    return;
+  }
+  int count = std::numeric_limits<int>::max();
+  for (const auto& data : structures_) {
+    const int available = data.bands.empty() ? data.structure.num_atoms * para.orbitals_per_atom
+                                             : static_cast<int>(data.bands.front().size());
+    count = std::min(count, available);
+  }
+  para.resolve_prediction_band_count(count);
+  for (auto& data : structures_) {
+    for (auto& bands : data.bands) {
+      bands.resize(count);
+    }
   }
 }
 

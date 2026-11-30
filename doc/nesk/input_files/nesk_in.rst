@@ -5,7 +5,7 @@
 ``nesk.in``
 ===========
 
-This file selects the NeSK model and controls training or prediction.
+This file defines the model and training controls in training mode, or selects calculation controls in prediction mode.
 See :ref:`the model description <nesk_model>` for the relation between descriptors, Slater-Koster matrix elements, and electronic bands.
 
 File format
@@ -17,8 +17,8 @@ Write one keyword per line::
 
 Blank lines are ignored, and ``#`` starts a comment extending to the end of the line.
 Keyword names and element symbols are case-sensitive.
-The :ref:`type <kw_nesk_type>` keyword is required and must occur once.
-All other keywords have defaults.
+In training mode, the :ref:`type <kw_nesk_type>` keyword is required and must occur once.
+All other training keywords have defaults.
 Choose :ref:`band_range <kw_nesk_band_range>` to match the reference data and the number of orbitals in the model.
 
 Example
@@ -45,11 +45,13 @@ Apart from the required species list, these are the default values.
 The :ref:`plateau scheduler <kw_nesk_lr_scheduler>` chooses its default patience from the number of updates per epoch when ``lr_scheduler`` is omitted.
 With this band range, every training or test structure must supply at least six reference bands and contain enough atoms for at least six model eigenvalues.
 
-To predict with a trained model, keep its model and band settings and add::
+To predict with a trained model, the entire input can be::
 
   prediction 1
 
 Place :ref:`nesk.txt <nesk_txt>` in the same directory and provide the prediction structures and k-points in :ref:`train.xyz <nesk_train_test_xyz>`.
-The model header is checked against ``nesk.in``, including the element order, basis, descriptor and network settings, band range and band weights.
+The model architecture is read entirely from ``nesk.txt``.
+Only ``prediction``, ``batch``, ``band_range``, and ``band_weight`` are accepted in prediction mode.
+See :ref:`prediction <kw_nesk_prediction>` for the default band selection.
 
 The :ref:`keyword reference <nesk_input_parameters>` groups all settings by purpose.

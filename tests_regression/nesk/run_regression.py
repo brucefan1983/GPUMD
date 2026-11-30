@@ -13,7 +13,8 @@ import subprocess
 import tempfile
 
 from output_compare import (
-    BIAS_ATOL, check, check_band_output, check_training_outputs, check_weighted_bias, compare_outputs,
+    BIAS_ATOL, check, check_band_output, check_training_outputs, check_weighted_bias,
+    compare_outputs, near, numbers, read_model,
 )
 
 
@@ -21,6 +22,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 DATASETS = {"diamond": (("C",), 32), "graphene": (("C",), 72),
             "silicon": (("Si",), 28), "sige": (("Si", "Ge"), 28)}
 BASES = ("sp3", "sp3sstar", "sp3d5", "sp3d5sstar")
+ORBITALS = dict(zip(BASES, (4, 5, 9, 10)))
 
 
 def binary_hash(path):
@@ -31,26 +33,52 @@ def binary_hash(path):
     return digest.hexdigest()
 
 
-def prepare_input(directory, name, basis, k_batch):
+def prepare_input(directory, name, basis, k_batch, *, prediction=False, automatic=False,
+                  with_reference=True, band_range=None):
     directory.mkdir(parents=True, exist_ok=False)
-    shutil.copyfile(FIXTURES / (name + ".xyz"), directory / "train.xyz")
     elements, band_max = DATASETS[name]
-    metadata = {"elements": elements, "band_max": band_max, "basis": basis, "structures": [],
-                "band_weights": [0.5] * 2 + [1.5] * (band_max - 2)}
-    # Read the fixed fixture layout to check identities and reference bands in the output.
-    with (directory / "train.xyz").open() as stream:
+    frames = []
+    # Read fixture data independently of the executable.
+    with (FIXTURES / (name + ".xyz")).open() as stream:
         for line in stream:
             count = int(line)
             fields = dict(token.split("=", 1) for token in shlex.split(next(stream)))
             nk, nb = int(fields["nkpoints"]), int(fields["nbands"])
             ks, es = [list(map(float, fields[key].split())) for key in ("kpoints", "bands")]
-            for _ in range(count):
-                next(stream)
+            atoms = [next(stream) for _ in range(count)]
             check(len(ks) == 3*nk and len(es) == nb*nk and nb >= band_max, "invalid fixture bands")
-            metadata["structures"].append({
-                "kpoints": [ks[3*i:3*i+3] for i in range(nk)],
-                "reference": [es[nb*i:nb*i+band_max] for i in range(nk)]})
-    (directory / "nesk.in").write_text(f"""type {len(elements)} {' '.join(elements)}
+            frames.append((count, fields, atoms, nk, nb, ks, es))
+    band_min = 0
+    if automatic:
+        band_max = min(min(count * ORBITALS[basis], nb) if with_reference else
+                       count * ORBITALS[basis] for count, _, _, _, nb, _, _ in frames)
+    elif band_range is not None:
+        band_min, band_max = band_range
+    weights = ([1.0] * (band_max - band_min) if automatic else
+               [0.5 if n < 2 else 1.5 for n in range(band_min, band_max)])
+    metadata = {"elements": elements, "band_min": band_min, "band_max": band_max,
+                "basis": basis, "structures": [], "band_weights": weights,
+                "has_reference": with_reference}
+    for count, fields, atoms, nk, nb, ks, es in frames:
+        check(band_max - band_min <= count * ORBITALS[basis], "invalid model band range")
+        check(not with_reference or band_max <= nb, "invalid reference band range")
+        metadata["structures"].append({
+            "kpoints": [ks[3*i:3*i+3] for i in range(nk)],
+            "reference": [es[nb*i+band_min:nb*i+band_max] for i in range(nk)] if with_reference else []})
+    xyz = directory / "train.xyz"
+    if with_reference:
+        shutil.copyfile(FIXTURES / (name + ".xyz"), xyz)
+    else:
+        with xyz.open("w") as stream:
+            for count, fields, atoms, _, _, _, _ in frames:
+                fields = {key: value for key, value in fields.items() if key not in ("nbands", "bands")}
+                stream.write(str(count) + "\n")
+                stream.write(" ".join(f'{key}="{value}"' for key, value in fields.items()) + "\n")
+                stream.writelines(atoms)
+    if prediction:
+        control = "prediction 1\n" if automatic and k_batch == 32 else f"prediction 1\nbatch 1 {k_batch}\n"
+    else:
+        control = f"""type {len(elements)} {' '.join(elements)}
 basis {basis}
 cutoff 3.2 3.2 3.2
 n_max 1 1
@@ -60,17 +88,21 @@ neuron 4 4
 epoch 2
 seed 17
 batch 1 {k_batch}
-band_range 0 {band_max}
 band_curriculum 0
-band_weight 0 2 0.5
-band_weight 2 {band_max} 1.5
 learning_rate 0.003
 lr_scheduler plateau 0.5 20 3.0e-4 1.0e-6
-""")
+"""
+    if not automatic:
+        control += f"band_range {band_min} {band_max}\n"
+        if band_min < min(2, band_max):
+            control += f"band_weight {band_min} {min(2, band_max)} 0.5\n"
+        if max(2, band_min) < band_max:
+            control += f"band_weight {max(2, band_min)} {band_max} 1.5\n"
+    (directory / "nesk.in").write_text(control)
     return metadata
 
 
-def run_executable(executable, directory, timeout):
+def run_executable(executable, directory, timeout, expected_error=None):
     log = directory / "run.log"
     try:
         result = subprocess.run([str(executable)], cwd=directory, stdout=subprocess.PIPE,
@@ -80,7 +112,11 @@ def run_executable(executable, directory, timeout):
         log.write_text(output.decode(errors="replace") if isinstance(output, bytes) else output)
         raise AssertionError(f"timeout ({timeout}s); see {log}") from exc
     log.write_text("$ " + shlex.quote(str(executable)) + "\n" + result.stdout)
-    check(result.returncode == 0, f"exit {result.returncode}; see {log}\n{result.stdout[-2500:]}")
+    if expected_error is None:
+        check(result.returncode == 0, f"exit {result.returncode}; see {log}\n{result.stdout[-2500:]}")
+    else:
+        check(result.returncode != 0 and expected_error in result.stdout,
+              f"expected failure {expected_error!r}; see {log}")
 
 
 def run_training(executable, directory, name, basis, k_batch, timeout):
@@ -91,10 +127,10 @@ def run_training(executable, directory, name, basis, k_batch, timeout):
     return bias
 
 
-def run_prediction(executable, directory, name, basis, k_batch, model, model_hash, timeout):
-    metadata = prepare_input(directory, name, basis, k_batch)
-    with (directory / "nesk.in").open("a") as stream:
-        stream.write("prediction 1\n")
+def run_prediction(executable, directory, name, basis, k_batch, model, model_hash, timeout,
+                   *, automatic=False, with_reference=True, band_range=None, check_bias=True):
+    metadata = prepare_input(directory, name, basis, k_batch, prediction=True, automatic=automatic,
+                             with_reference=with_reference, band_range=band_range)
     copied_model = directory / "nesk.txt"
     shutil.copyfile(model, copied_model)
     check(binary_hash(copied_model) == model_hash, "prediction model differs from source")
@@ -103,7 +139,88 @@ def run_prediction(executable, directory, name, basis, k_batch, model, model_has
     check(not (directory / "loss.out").exists(), "unexpected prediction loss output")
     check(not (directory / "nesk.restart").exists(), "unexpected prediction restart output")
     bands = check_band_output(directory / "band_train.out", metadata)
-    return check_weighted_bias(bands, metadata)
+    return check_weighted_bias(bands, metadata) if check_bias else metadata
+
+
+def compare_common_bands(baseline, candidate, count, atol, rtol, shift=0.0):
+    a, b = numbers(baseline / "band_train.out"), numbers(candidate / "band_train.out")
+    check(len(a) == len(b), "prediction row count changed")
+    for x, y in zip(a, b):
+        check(x[:5] == y[:5], "prediction structure/k-point coordinates changed")
+        for u, v in zip(x[5:5+count], y[5:5+count]):
+            if shift:
+                near(v - u, shift, atol=BIAS_ATOL, rtol=0)
+            else:
+                near(v, u, atol=atol, rtol=rtol)
+
+
+def check_prediction_controls(executable, directory, basis, model, model_hash, timeout, atol, rtol):
+    # The normal fixed-model prediction is in directory/predict.
+    baseline = directory / "predict"
+    nb = DATASETS["sige"][1]
+    variants = (
+        ("automatic", 32, True, True, None),
+        ("no_reference", 32, True, False, None),
+        ("subset", 1, False, True, (2, nb)),
+    )
+    for label, batch, auto, refs, interval in variants:
+        target = directory / label
+        metadata = run_prediction(executable, target, "sige", basis, batch, model, model_hash,
+                                  timeout, automatic=auto, with_reference=refs, band_range=interval,
+                                  check_bias=False)
+        count = min(nb, metadata["band_max"] - metadata["band_min"])
+        compare_common_bands(baseline, target, count, atol, rtol)
+
+    # Reorder named records and blocks, add comments, and vary only the model's energy zero.
+    fields, parameters, scalers = read_model(model)
+    shift = 0.25
+    shifted = directory / "shifted_model.txt"
+    lines = ["nesk " + " ".join(fields["nesk"]), "# Reordered model records",
+             f"@ Q_SCALER {len(scalers)}", " ".join(map(repr, scalers))]
+    for key in reversed(list(fields)):
+        if key == "nesk":
+            continue
+        values = [repr(float(fields[key][0]) + shift)] if key == "energy_shift" else fields[key]
+        lines.append(key + " " + " ".join(values) + " # field")
+    lines += [f"@ parameters {len(parameters)}", " ".join(map(repr, parameters))]
+    shifted.write_text("\n".join(lines) + "\n")
+    target = directory / "shifted"
+    run_prediction(executable, target, "sige", basis, 3, shifted, binary_hash(shifted), timeout,
+                   check_bias=False)
+    compare_common_bands(baseline, target, nb, atol, rtol, shift=shift)
+
+
+def check_invalid_models(executable, directory, basis, model, timeout):
+    text = model.read_text()
+    lines = text.splitlines(keepends=True)
+    parameter_index = next(i for i, line in enumerate(lines) if line.startswith("@ parameters "))
+    parameter_count = int(lines[parameter_index].split()[2])
+    scaler_index = next(i for i, line in enumerate(lines) if line.startswith("@ q_scaler "))
+    # Remove one value and decrement the declared count, so the block is syntactically complete.
+    truncated = (lines[:parameter_index] + [f"@ parameters {parameter_count - 1}\n"] +
+                 lines[parameter_index+2:])
+    invalid = {
+        "missing_field": ("".join(line for line in lines if not line.startswith("energy_shift ")),
+                          "Missing model field"),
+        "wrong_count": ("".join(truncated), "parameter count does not match"),
+        "bad_scaler": ("".join(lines[:scaler_index+1] + ["0\n"] + lines[scaler_index+2:]),
+                       "q_scaler values must be positive"),
+        "wrong_version": (text.replace("format_version 1", "format_version 2", 1),
+                          "Unsupported NeSK format_version"),
+        "duplicate_field": (text + "basis sp3\n", "Unknown or duplicate model field"),
+        "unknown_block": (text + "@ unsupported 1\n0\n", "Unknown or duplicate model block"),
+    }
+    for label, (content, error) in invalid.items():
+        target = directory / label
+        prepare_input(target, "sige", basis, 3, prediction=True)
+        (target / "nesk.txt").write_text(content)
+        run_executable(executable, target, timeout, expected_error=error)
+    target = directory / "architecture_in_input"
+    prepare_input(target, "sige", basis, 3, prediction=True)
+    shutil.copyfile(model, target / "nesk.txt")
+    with (target / "nesk.in").open("a") as stream:
+        stream.write("basis sp3\n")
+    run_executable(executable, target, timeout, expected_error="not used in prediction mode")
 
 
 def main():
@@ -140,6 +257,7 @@ def main():
               "executables": {name: {"path": str(path), "sha256": binary_hash(path)}
                               for name, path in binaries.items()}, "cases": []}
     prediction_models = {}
+    invalid_models_checked = False
 
     def record_result(record):
         report["cases"].append(record)
@@ -195,6 +313,12 @@ def main():
                         run_prediction(executable, directory, "sige", basis, 3,
                                        model, model_hash, args.timeout)
                         outputs[version] = directory
+                        check_prediction_controls(executable, directory.parent, basis, model, model_hash,
+                                                  args.timeout, args.atol, args.rtol)
+                    if not invalid_models_checked:
+                        check_invalid_models(binaries["new"], work / label / "invalid_models",
+                                             basis, model, args.timeout)
+                        invalid_models_checked = True
                     record["max_abs_difference"] = compare_outputs(
                         outputs["old"], outputs["new"], args.atol, args.rtol, prediction=True)
                     record["status"] = "PASS"

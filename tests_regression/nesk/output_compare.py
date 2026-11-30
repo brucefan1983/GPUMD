@@ -27,9 +27,12 @@ def numbers(path):
 def check_band_output(path, metadata):
     bands = numbers(path)
     count = sum(len(s["kpoints"]) for s in metadata["structures"])
-    nb = metadata["band_max"]
+    band_min, band_max = metadata["band_min"], metadata["band_max"]
+    nb = band_max - band_min
+    refs = metadata["has_reference"]
     expected_columns = (["#", "structure", "kpoint", "kx", "ky", "kz"] +
-                        [f"nesk_{n}" for n in range(nb)] + [f"ref_{n}" for n in range(nb)])
+                        [f"nesk_{n}" for n in range(nb)] +
+                        ([f"ref_{n}" for n in range(band_min, band_max)] if refs else []))
     headers = [line.split() for line in path.read_text().splitlines()
                if line.lstrip().startswith("#")]
     check(len(headers) == 2 and headers[1] == expected_columns, "wrong band column labels")
@@ -37,17 +40,19 @@ def check_band_output(path, metadata):
           "wrong band weight header")
     for n, (token, weight) in enumerate(zip(headers[0][2:], metadata["band_weights"])):
         index, actual = token.split(":")
-        check(int(index) == n and float(actual) == weight, "wrong band weight")
-    check(len(bands) == count and all(len(row) == 5 + 2*nb for row in bands), "incomplete band output")
+        check(int(index) == band_min + n and float(actual) == weight, "wrong band weight")
+    check(len(bands) == count and all(len(row) == 5 + nb*(2 if refs else 1) for row in bands),
+          "incomplete band output")
     cursor = 0
     for sid, source in enumerate(metadata["structures"]):
-        for kid, (kpoint, reference) in enumerate(zip(source["kpoints"], source["reference"])):
+        for kid, kpoint in enumerate(source["kpoints"]):
             row = bands[cursor]
             check(row[:2] == [sid, kid], "wrong structure/k-point index")
             for actual, expected in zip(row[2:5], kpoint):
                 near(actual, expected, atol=2e-7, rtol=2e-6)
-            for actual, expected in zip(row[5+nb:], reference):
-                near(actual, expected, atol=2e-6, rtol=2e-6)
+            if refs:
+                for actual, expected in zip(row[5+nb:], source["reference"][kid]):
+                    near(actual, expected, atol=2e-6, rtol=2e-6)
             cursor += 1
     return bands
 
@@ -84,35 +89,60 @@ def check_training_outputs(directory, metadata):
 
 
 def read_model(path):
-    rows = [line.split() for line in path.read_text().splitlines()
-            if line.strip() and not line.lstrip().startswith("#")]
-    check(rows and rows[0] == ["nesk", "2"], f"unexpected model identifier/version in {path}")
-    i = next(i for i, row in enumerate(rows) if row[0] == "parameters")
-    header = rows[:i]
-    count = int(rows[i][1])
-    check(count > 0, "empty parameter block")
-    values = rows[i+1:i+1+count]
-    check(len(values) == count and all(len(row) == 1 for row in values), "invalid parameter block")
-    parameters = [float(row[0]) for row in values]
-    i += 1 + count
-    check(i < len(rows) and rows[i][0] == "q_scaler", "missing q_scaler block")
-    count = int(rows[i][1])
-    values = rows[i+1:]
-    check(count > 0 and len(values) == count and all(len(row) == 1 for row in values), "invalid q_scaler block")
-    scalers = [float(row[0]) for row in values]
+    rows = [line.split("#", 1)[0].split() for line in path.read_text().splitlines()]
+    check(rows and rows[0] and rows[0][0] == "nesk", f"wrong model identifier in {path}")
+    rows = [row for row in rows if row]
+    fields = {"nesk": rows[0][1:]}
+    check(len(fields["nesk"]) >= 2 and int(fields["nesk"][0]) == len(fields["nesk"]) - 1,
+          "wrong model element count")
+    blocks = {}
+    i = 1
+    while i < len(rows):
+        row = rows[i]
+        i += 1
+        if row[0] == "@":
+            check(len(row) == 3, "invalid model block marker")
+            name, count = row[1].lower(), int(row[2])
+            check(name not in blocks and count > 0, "invalid or duplicate model block")
+            values = []
+            while len(values) < count and i < len(rows):
+                values.extend(map(float, rows[i]))
+                i += 1
+            check(len(values) == count, "invalid model block size")
+            blocks[name] = values
+        else:
+            name = row[0].lower()
+            check(name not in fields, "duplicate model field")
+            fields[name] = row[1:]
+    check(set(fields) == {"nesk", "format_version", "basis", "cutoff", "n_max", "basis_size",
+                          "l_max", "neuron", "energy_shift"}, "wrong model fields")
+    check(fields["format_version"] == ["1"], "wrong model version")
+    check(len(fields["energy_shift"]) == 1 and math.isfinite(float(fields["energy_shift"][0])),
+          "invalid energy shift")
+    check(set(blocks) == {"parameters", "q_scaler"}, "wrong model blocks")
+    parameters, scalers = blocks["parameters"], blocks["q_scaler"]
     check(all(math.isfinite(x) for x in parameters + scalers), "non-finite model data")
     check(all(x > 0 for x in scalers), "nonpositive descriptor scale")
-    return header, parameters, scalers
+    return fields, parameters, scalers
 
 
 def validate_model(path, metadata):
-    header, _, _ = read_model(path)
-    fields = {row[0]: row[1:] for row in header}
-    check("dispersion" not in fields, "obsolete model header field")
+    fields, parameters, scalers = read_model(path)
     check(fields["basis"] == [metadata["basis"]], "wrong model basis")
-    check(fields["type"] == [str(len(metadata["elements"]))] + list(metadata["elements"]),
+    check(fields["nesk"] == [str(len(metadata["elements"]))] + list(metadata["elements"]),
           "wrong model elements")
-    check(fields["band_range"] == ["0", str(metadata["band_max"])], "wrong model band range")
+    check(list(map(float, fields["cutoff"])) == [3.2, 3.2, 3.2], "wrong model cutoffs")
+    for field, expected in (("n_max", [1, 1]), ("basis_size", [2, 2]), ("l_max", [2]), ("neuron", [4, 4])):
+        check(list(map(int, fields[field])) == expected, "wrong model " + field)
+    # Independent parameter-count formula for the fixed regression architecture.
+    onsite, homo, hetero = {"sp3": (2, 4, 5), "sp3sstar": (3, 7, 10),
+                            "sp3d5": (3, 10, 14), "sp3d5sstar": (4, 14, 21)}[metadata["basis"]]
+    t = len(metadata["elements"])
+    dr, d, h = 2, 6, 4
+    expected = (t * (h*d + h + onsite*h + onsite) +
+                t * (h*d + h + dr*h + dr + homo*(dr+1)) +
+                t*(t-1)//2 * (h*d + h + dr*h + dr + hetero*(dr+1)) + t*t*12)
+    check(len(parameters) == expected and len(scalers) == d, "wrong model block counts")
 
 
 def compare_outputs(old, new, atol=2e-5, rtol=2e-4, prediction=False):
@@ -120,7 +150,7 @@ def compare_outputs(old, new, atol=2e-5, rtol=2e-4, prediction=False):
 
     Prediction compares bands only. Training also compares the model and
     loss columns other than elapsed time. Model parameter counts and finiteness
-    are checked, but their value differences are diagnostic only.
+    are checked, but parameter and energy-shift differences are diagnostic only.
     Indices/counts and model metadata must agree exactly. Other numerical
     comparisons use |new-old| <= atol + rtol*|old|. Whitespace and decimal
     formatting do not matter. Return maximum differences.
@@ -168,9 +198,11 @@ def compare_outputs(old, new, atol=2e-5, rtol=2e-4, prediction=False):
     if not prediction:
         ha, pa, qa = read_model(old / "nesk.txt")
         hb, pb, qb = read_model(new / "nesk.txt")
-        check(len(ha) == len(hb), "model header size differs")
-        for a, b in zip(ha, hb):
-            tokens(a, b, "nesk.txt:header")
+        check(set(ha) == set(hb), "model fields differ")
+        for key in ha:
+            if key != "energy_shift":
+                tokens(ha[key], hb[key], "nesk.txt:header")
+        maxima["nesk.txt:energy_shift"] = abs(float(ha["energy_shift"][0]) - float(hb["energy_shift"][0]))
         check(len(pa) == len(pb), "nesk.txt:parameters size differs")
         maxima["nesk.txt:parameters"] = max(abs(a - b) for a, b in zip(pa, pb))
         sequence(qa, qb, "nesk.txt:q_scaler")

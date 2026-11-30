@@ -15,7 +15,6 @@
 
 #pragma once
 
-#include <limits>
 #include <string>
 #include <vector>
 
@@ -97,6 +96,15 @@ public:
   int hopping_outputs_for_pair(int type_a, int type_b) const;
 
   void print() const;
+  void resolve_prediction_band_count(int count);
+  const std::vector<double>& model_parameters() const { return model_parameters_; }
+  const std::vector<float>& model_scaler() const { return model_scaler_; }
+  double model_energy_shift() const { return model_energy_shift_; }
+  void write_model_file(
+    const std::string& filename,
+    const double* parameters,
+    const std::vector<float>& scaler,
+    double energy_shift) const;
 
 private:
   struct BandWeightRange {
@@ -105,12 +113,17 @@ private:
     double weight = 1.0;
   };
   std::vector<BandWeightRange> band_weight_ranges_;
+  std::vector<double> model_parameters_;
+  std::vector<float> model_scaler_;
+  double model_energy_shift_ = 0.0;
 
   int unordered_type_pair_index(int type_a, int type_b) const;
   int hopping_block_size(int num_outputs) const;
   void read_input(const std::string& filename);
+  void read_model_file(const std::string& filename);
   void parse_keyword(const std::vector<std::string>& tokens, const std::string& location);
   void validate() const;
+  void validate_band_selection() const;
   void derive_model_sizes();
   void derive_band_weights();
 };
