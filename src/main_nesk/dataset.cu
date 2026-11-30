@@ -336,6 +336,28 @@ double norm(const std::array<double, 3>& a)
   return std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
 }
 
+int image_count(const double height, const double cutoff)
+{
+  const double count = std::ceil(cutoff / height) + 1.0;
+  if (!(height > 0.0) || !std::isfinite(count) || count >= std::numeric_limits<int>::max()) {
+    PRINT_INPUT_ERROR("Cell and cutoff require an invalid number of periodic images.");
+  }
+  return static_cast<int>(count);
+}
+
+int image_center(
+  const std::array<double, 3>& r,
+  const std::array<double, 3>& v,
+  const double signed_volume,
+  const int count)
+{
+  const double center = -std::round((r[0] * v[0] + r[1] * v[1] + r[2] * v[2]) / signed_volume);
+  if (!std::isfinite(center) || std::abs(center) > std::numeric_limits<int>::max() - count - 1) {
+    PRINT_INPUT_ERROR("Atom positions require an invalid periodic image index.");
+  }
+  return static_cast<int>(center);
+}
+
 bool canonical_bond(int i, int j, int sx, int sy, int sz)
 {
   if (sx > 0) {
@@ -453,25 +475,9 @@ void Dataset::build_neighbors(const Parameters& para, const double volume)
   const double h_b = volume / norm(ca);
   const double h_c = volume / norm(ab);
 
-  auto image_count = [&](double height) {
-    const double count = std::ceil(para.rc_radial / height) + 1.0;
-    if (!(height > 0.0) || !std::isfinite(count) || count >= std::numeric_limits<int>::max()) {
-      PRINT_INPUT_ERROR("Cell and cutoff require an invalid number of periodic images.");
-    }
-    return static_cast<int>(count);
-  };
-  const int na = image_count(h_a);
-  const int nb = image_count(h_b);
-  const int nc = image_count(h_c);
-
-  auto image_center = [&](const std::array<double, 3>& r, const std::array<double, 3>& v, int count) {
-    const double center = -std::round((r[0] * v[0] + r[1] * v[1] + r[2] * v[2]) / signed_volume);
-    if (
-      !std::isfinite(center) || std::abs(center) > std::numeric_limits<int>::max() - count - 1) {
-      PRINT_INPUT_ERROR("Atom positions require an invalid periodic image index.");
-    }
-    return static_cast<int>(center);
-  };
+  const int na = image_count(h_a, para.rc_radial);
+  const int nb = image_count(h_b, para.rc_radial);
+  const int nc = image_count(h_c, para.rc_radial);
 
   const double rc_radial2 = para.rc_radial * para.rc_radial;
   const double rc_angular2 = para.rc_angular * para.rc_angular;
@@ -483,9 +489,9 @@ void Dataset::build_neighbors(const Parameters& para, const double volume)
     for (int j = 0; j < structure.num_atoms; ++j) {
       const auto& rj = structure.atoms[j].position;
       const std::array<double, 3> r12 = {{rj[0] - ri[0], rj[1] - ri[1], rj[2] - ri[2]}};
-      const int mx = image_center(r12, bc, na);
-      const int my = image_center(r12, ca, nb);
-      const int mz = image_center(r12, ab, nc);
+      const int mx = image_center(r12, bc, signed_volume, na);
+      const int my = image_center(r12, ca, signed_volume, nb);
+      const int mz = image_center(r12, ab, signed_volume, nc);
       for (int sx = mx - na; sx <= mx + na; ++sx) {
         for (int sy = my - nb; sy <= my + nb; ++sy) {
           for (int sz = mz - nc; sz <= mz + nc; ++sz) {
