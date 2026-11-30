@@ -100,11 +100,12 @@ private:
     double dispersion_denominator,
     std::vector<double>& eigenvalue_gradient) const;
 
+  double band_mae_from_eigenvalues(const Data& context) const;
   void write_bands(
     const Data& data,
     std::ostream& output,
     int structure_index,
     const std::vector<float>& eigenvalues) const;
   void write_outputs(
-    Data& data, const char* label, const double* parameters, bool reuse_full_bands = false);
+    const Data& data, const char* label, const char* band_file, double band_rmse) const;
 };

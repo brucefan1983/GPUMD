@@ -139,6 +139,9 @@ and :math:`B_a` is the number of bands included in the batch error.
 Full-set evaluations use all selected bands and all supplied
 :math:`\mathbf k` points. The full-set RMSE is the square root of the
 arithmetic mean of the individual structure mean squared errors.
+The final MAE is the arithmetic mean of the individual structure mean
+absolute errors, with the same band weights. Both final errors include the
+model energy shift and are reported in eV.
 
 AdamW updates the model parameters during training.
 :ref:`weight_decay <kw_nesk_weight_decay>` controls a separate decoupled

@@ -141,7 +141,6 @@ void Fitness::correct_energy_shift(const double* parameters)
   if (!std::isfinite(energy_shift_)) {
     PRINT_INPUT_ERROR("Non-finite NeSK energy shift.");
   }
-  printf("Final energy shift = %.9g eV.\n", energy_shift_);
 }
 
 double Fitness::band_mse_from_eigenvalues(
@@ -319,6 +318,28 @@ Fitness::evaluate_all_bands(Data& context, const double* parameters, const bool 
   return std::sqrt(sum_structure_band_mse * inv_structures);
 }
 
+double Fitness::band_mae_from_eigenvalues(const Data& context) const
+{
+  double sum_structure_band_mae = 0.0;
+  for (int s = 0; s < context.dataset_.size(); ++s) {
+    const auto& data = context.dataset_[s];
+    const auto& eigenvalues = context.eigenvalues_[s];
+    const int num_orbitals = context.models_[s]->num_orbitals();
+    double weighted_absolute_error = 0.0;
+    for (std::size_t k = 0; k < data.kpoints.size(); ++k) {
+      const std::size_t offset = k * num_orbitals;
+      for (int n = 0; n < num_reference_bands_; ++n) {
+        const double difference =
+          static_cast<double>(eigenvalues[offset + n]) + energy_shift_ - data.bands[k][n];
+        weighted_absolute_error += para_.band_weights[n] * std::fabs(difference);
+      }
+    }
+    sum_structure_band_mae +=
+      weighted_absolute_error / (data.kpoints.size() * para_.band_weight_sum);
+  }
+  return sum_structure_band_mae / context.dataset_.size();
+}
+
 void Fitness::write_bands(
   const Data& context,
   std::ostream& output,
@@ -347,16 +368,15 @@ void Fitness::write_bands(
 }
 
 void Fitness::write_outputs(
-  Data& context, const char* label, const double* parameters, const bool reuse_full_bands)
+  const Data& context, const char* label, const char* band_file, const double band_rmse) const
 {
-  const double band_rmse = evaluate_all_bands(context, parameters, reuse_full_bands);
   if (context.dataset_.has_reference()) {
-    printf("Final %s: band RMSE = %.9g eV.\n", label, band_rmse);
+    printf("%s band RMSE = %.9g eV.\n", label, band_rmse);
+    printf("%s band MAE  = %.9g eV.\n", label, band_mae_from_eigenvalues(context));
   }
-  const std::string band_file = std::string("band_") + label + ".out";
   std::ofstream band_output(band_file);
   if (!band_output.is_open()) {
-    PRINT_INPUT_ERROR(("Failed to open " + band_file + " for writing.").c_str());
+    PRINT_INPUT_ERROR((std::string("Failed to open ") + band_file + " for writing.").c_str());
   }
 
   band_output << "# band_weights";
@@ -382,22 +402,35 @@ void Fitness::write_outputs(
 void Fitness::write_final_outputs(const double* parameters)
 {
   correct_energy_shift(parameters);
-  write_outputs(train_, "train", parameters, true);
+  const double train_rmse = evaluate_all_bands(train_, parameters, true);
+  print_line_1();
+  printf("Training results\n");
+  print_line_2();
+  printf("Energy shift = %.9g eV.\n", energy_shift_);
+  write_outputs(train_, "Training", "band_train.out", train_rmse);
   if (test_) {
-    write_outputs(*test_, "test", parameters);
+    const double test_rmse = evaluate_all_bands(*test_, parameters);
+    write_outputs(*test_, "Test", "band_test.out", test_rmse);
   }
   std::vector<float> scaler;
   train_.models_.front()->get_q_scaler(scaler);
   para_.write_model_file("nesk.txt", parameters, scaler, energy_shift_);
-  printf("Final model saved to nesk.txt.\n");
+  printf("Model saved to nesk.txt.\n");
 }
 
 void Fitness::predict()
 {
+  print_line_1();
+  printf("Started predicting.\n");
+  print_line_2();
   energy_shift_ = para_.model_energy_shift();
   set_q_scaler(para_.model_scaler());
-  write_outputs(train_, "train", para_.model_parameters().data());
-  printf("Prediction completed using nesk.txt.\n");
+  const double band_rmse = evaluate_all_bands(train_, para_.model_parameters().data());
+  print_line_1();
+  printf("Prediction results\n");
+  print_line_2();
+  write_outputs(train_, "Prediction", "band_train.out", band_rmse);
+  printf("Bands saved to band_train.out.\n");
 }
 
 int Fitness::curriculum_epoch_count() const
@@ -465,7 +498,7 @@ void Fitness::compute(const double* parameters, std::vector<double>& gradient)
 void Fitness::print_training_header() const
 {
   print_line_1();
-  printf("Training\n");
+  printf("Started training.\n");
   print_line_2();
 
   std::ofstream o("loss.out");
@@ -477,9 +510,9 @@ void Fitness::print_training_header() const
     o << " band_rmse_test";
   }
   o << " epoch_seconds\n";
-  printf("\n%8s%12s%14s%14s", "Epoch", "LR", "|param|", "Band-Batch");
+  printf("%8s%12s%14s%14s", "Epoch", "LR", "|param|", "RMSE-Train");
   if (test_) {
-    printf("%14s", "Band-Test");
+    printf("%14s", "RMSE-Test");
   }
   printf("%11s\n", "Sec");
 }

@@ -22,6 +22,7 @@ Parameters
 * ``0`` trains a model using ``train.xyz`` and, if present, monitors ``test.xyz``.
 * ``1`` reads :ref:`nesk.txt <nesk_txt>` and predicts the bands for all structures in ``train.xyz``.
   Reference bands may be supplied for comparison or omitted.
+  With reference bands, the prediction RMSE and MAE in eV are printed to the screen.
   The results are written to :ref:`band_train.out <nesk_band_out>`.
 
 In prediction mode the model architecture, parameters, descriptor scalers, and energy shift are read from ``nesk.txt``.

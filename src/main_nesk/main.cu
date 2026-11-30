@@ -64,11 +64,9 @@ int main(int argc, char** argv)
   if (!para.prediction) {
     test.reset(new DatasetCollection(para, "test.xyz", true));
   }
-  printf(para.prediction ? "Prediction data (train.xyz):\n" : "Training set:\n");
-  train.print_summary();
+  train.print_summary(para.prediction ? "Prediction dataset summary" : "Training dataset summary");
   if (test && test->size()) {
-    printf("Test set:\n");
-    test->print_summary();
+    test->print_summary("Test dataset summary");
   }
 
   Fitness fitness(para, train, test.get());

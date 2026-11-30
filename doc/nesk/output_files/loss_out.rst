@@ -29,12 +29,12 @@ The file therefore has six columns with a test set.
 Interpretation
 --------------
 
-The reported training RMSE is the arithmetic mean of the batch band RMSEs evaluated before each update.
+The training RMSE (``RMSE-Train`` on the screen) is the arithmetic mean of the batch band RMSEs evaluated before each update.
 It samples successive parameter values during the epoch.
 It is not a full training-set evaluation with a single fixed model.
-The test errors are evaluated with the parameters at the end of the epoch, using all test structures, all their k-points, and the full selected band range.
+The test RMSE (``RMSE-Test`` on the screen) is evaluated with the parameters at the end of the epoch, using all test structures, all their k-points, and the full selected band range.
 
 :ref:`Weight decay <kw_nesk_weight_decay>` acts in the AdamW update and is not part of the reported band RMSE.
 ``mean_abs_parameter`` is a diagnostic, not a regularization term.
 
-At the end of training, full-data errors for the final model are printed to the screen, and its predictions are written to :ref:`band_train.out and band_test.out <nesk_band_out>`.
+At the end of training, full-data RMSE and MAE for the final model are printed to the screen, and its predictions are written to :ref:`band_train.out and band_test.out <nesk_band_out>`.

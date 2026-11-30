@@ -137,10 +137,7 @@ void AdamW::train()
     }
     update_epoch_scheduler(average_total_loss);
     if (plateau_at_min_learning_rate()) {
-      printf(
-        "  Plateau scheduler reached the minimum learning rate at epoch %d; "
-        "training stops at this epoch.\n",
-        epoch);
+      printf("\nTraining stopped at epoch %d: minimum learning rate reached.\n", epoch);
       break;
     }
   }

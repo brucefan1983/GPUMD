@@ -570,49 +570,40 @@ void Parameters::print() const
   print_line_1();
   printf("NeSK parameters\n");
   print_line_2();
-  printf("  type                   = %d", num_types);
+  printf("type          = %d", num_types);
   for (const auto& element : elements) {
     printf(" %s", element.c_str());
   }
   printf("\n");
-  printf("  orbital basis          = %s\n", basis.c_str());
-  printf("  orbitals per atom      = %d\n", orbitals_per_atom);
-  printf("  onsite outputs/type    = %d\n", num_onsite_outputs);
-  printf(
-    "  hopping outputs        = homo %d, hetero %d\n",
-    num_hopping_outputs_homo,
-    num_hopping_outputs_hetero);
-  printf("  cutoff radial/angular  = %g / %g Angstrom\n", rc_radial, rc_angular);
-  printf("  cutoff hopping         = %g Angstrom\n", rc_hopping);
-  printf("  n_max radial/angular   = %d / %d\n", n_max_radial, n_max_angular);
-  printf("  basis radial/angular   = %d / %d\n", basis_size_radial, basis_size_angular);
-  printf("  l_max                  = %d\n", L_max);
-  printf("  descriptor dimension   = %d (radial %d, angular %d)\n", dim, dim_radial, dim_angular);
-  printf("  onsite ANN             = %d-%d-%d\n", dim, num_neurons_onsite, num_onsite_outputs);
-  printf("  hopping Env ANN        = %d-%d-%d\n", dim, num_neurons_hopping, dim_radial);
-  printf("  hopping output         = %d-%d (linear)\n", dim_radial, max_hopping_outputs);
-  printf("  onsite ANN blocks      = %d\n", num_types);
-  printf("  hopping ANN blocks     = %d unordered element pairs\n", num_element_pairs);
-  printf("  descriptor c_nk blocks = %d ordered center-neighbor pairs\n", num_types * num_types);
-  printf("  trainable parameters   = %d\n", number_of_variables);
-  printf("    onsite               = %d\n", number_of_variables_onsite);
-  printf("    hopping              = %d\n", number_of_variables_hopping);
-  printf("    descriptor           = %d\n", number_of_variables_descriptor);
+  printf("basis         = %s\n", basis.c_str());
+  printf("cutoff        = %g %g %g A\n", rc_radial, rc_angular, rc_hopping);
+  printf("n_max         = %d %d\n", n_max_radial, n_max_angular);
+  printf("basis_size    = %d %d\n", basis_size_radial, basis_size_angular);
+  printf("l_max         = %d\n", L_max);
+  printf("neuron        = %d %d\n", num_neurons_onsite, num_neurons_hopping);
+  printf("\nband_range    = %d %d\n", band_min, band_max);
   if (!prediction) {
-    printf("  optimizer              = AdamW (analytic gradient)\n");
-    printf("  training epochs        = %d\n", maximum_epoch);
-    printf("  learning rate          = %g\n", learning_rate);
-    printf("  decoupled weight decay = %g\n", weight_decay);
-    printf("  optimizer seed         = %d\n", seed);
-    printf("  batch k-points         = %d (capped by data size)\n", k_batch);
+    const int num_bands = band_max - band_min;
+    for (int first = 0; first < num_bands;) {
+      int last = first + 1;
+      while (last < num_bands && band_weights[last] == band_weights[first]) {
+        ++last;
+      }
+      if (first == 0 && last == num_bands) {
+        printf("band_weight   = %.9g (all bands)\n", band_weights[first]);
+      } else {
+        printf(
+          "band_weight   = %d %d %.9g\n", band_min + first, band_min + last, band_weights[first]);
+      }
+      first = last;
+    }
+    printf("\nbatch         = %d\n", k_batch);
+    printf("epoch         = %d\n", maximum_epoch);
+    printf("seed          = %d\n", seed);
+    printf("learning_rate = %g\n", learning_rate);
+    printf("weight_decay  = %g\n", weight_decay);
   }
-  printf("  band range             = [%d, %d)\n", band_min, band_max);
-  if (prediction) {
-    printf("  calculation mode       = prediction\n");
-  }
-  printf("  band weights           =");
-  for (int n = 0; n < static_cast<int>(band_weights.size()); ++n) {
-    printf(" %d:%g", band_min + n, band_weights[n]);
-  }
-  printf("\n");
+  printf("\nNumber of orbitals per atom = %d\n", orbitals_per_atom);
+  printf("Descriptor dimension        = %d\n", dim);
+  printf("Number of parameters        = %d\n", number_of_variables);
 }

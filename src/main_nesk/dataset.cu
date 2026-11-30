@@ -507,7 +507,7 @@ void Dataset::build_neighbors(const Parameters& para)
   }
 }
 
-void DatasetCollection::print_summary() const
+void DatasetCollection::print_summary(const char* title) const
 {
   std::size_t total_atoms = 0, total_kpoints = 0;
   for (const auto& data : structures_) {
@@ -515,11 +515,11 @@ void DatasetCollection::print_summary() const
     total_kpoints += data.kpoints.size();
   }
   print_line_1();
-  printf("Dataset summary\n");
+  printf("%s\n", title);
   print_line_2();
-  printf("  number of structures          = %zu\n", structures_.size());
-  printf("  total atoms                   = %zu\n", total_atoms);
-  printf("  total k-points                = %zu\n", total_kpoints);
+  printf("Number of structures     = %zu\n", structures_.size());
+  printf("Total number of atoms    = %zu\n", total_atoms);
+  printf("Total number of k-points = %zu\n", total_kpoints);
 }
 
 DatasetCollection::Batch::Batch(const Parameters& para, const DatasetCollection& dataset)
