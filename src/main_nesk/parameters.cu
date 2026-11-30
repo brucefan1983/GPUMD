@@ -401,6 +401,9 @@ void Parameters::validate() const
   if (!prediction || band_max != 0) {
     validate_band_selection();
   }
+  if (!prediction && maximum_epoch < band_max - band_min) {
+    PRINT_INPUT_ERROR("epoch must be at least the number of selected bands.");
+  }
 }
 
 void Parameters::resolve_prediction_band_count(const int count)

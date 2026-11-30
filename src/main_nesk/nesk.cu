@@ -1533,24 +1533,22 @@ void NeSK::backward(
     grad_parameters_.data());
   GPU_CHECK_KERNEL
 
-  if (num_bonds_ > 0) {
-    backward_hopping_ann<<<bond_grid, block_size>>>(
-      num_bonds_,
-      num_atoms_,
-      hopping_meta(para_),
-      atom_types_.data(),
-      bond_i_.data(),
-      bond_j_.data(),
-      bond_r_.data(),
-      descriptors_.data(),
-      q_scaler_.data(),
-      parameters_.data(),
-      hopping_pair_offsets_.data(),
-      grad_hopping_.data(),
-      grad_descriptors_.data(),
-      grad_parameters_.data());
-    GPU_CHECK_KERNEL
-  }
+  backward_hopping_ann<<<bond_grid, block_size>>>(
+    num_bonds_,
+    num_atoms_,
+    hopping_meta(para_),
+    atom_types_.data(),
+    bond_i_.data(),
+    bond_j_.data(),
+    bond_r_.data(),
+    descriptors_.data(),
+    q_scaler_.data(),
+    parameters_.data(),
+    hopping_pair_offsets_.data(),
+    grad_hopping_.data(),
+    grad_descriptors_.data(),
+    grad_parameters_.data());
+  GPU_CHECK_KERNEL
 
   const DescriptorMeta meta = descriptor_meta(para_);
   backward_descriptor_radial<<<atom_grid, block_size>>>(

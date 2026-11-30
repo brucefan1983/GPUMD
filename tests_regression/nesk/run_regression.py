@@ -128,13 +128,13 @@ def check_run_files(directory, training):
           f"extra={sorted(actual - expected)}")
 
 
-def training_band_range(name, k_batch):
-    return (0, DATASETS[name][1] if k_batch == 1 else 3)
+def training_band_range(k_batch):
+    return (0, 4 if k_batch == 1 else 3)
 
 
 def run_training(executable, directory, name, basis, k_batch, timeout):
     metadata = prepare_input(directory, name, basis, k_batch,
-                             band_range=training_band_range(name, k_batch))
+                             band_range=training_band_range(k_batch))
     run_executable(executable, directory, timeout)
     bias = check_training_outputs(directory, metadata)
     check_run_files(directory, training=True)
@@ -300,7 +300,7 @@ def main():
                         reload_dir = directory.parent / "reload"
                         record["weighted_reload_bias_eV"][version] = run_prediction(
                             executable, reload_dir, name, basis, model, model_hash, args.timeout,
-                            band_range=training_band_range(name, k_batch),
+                            band_range=training_band_range(k_batch),
                             bias_metadata=training_metadata)
                         record["reload_max_abs_difference"][version] = compare_outputs(
                             directory, reload_dir, args.atol, args.rtol, prediction=True)

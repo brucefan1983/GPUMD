@@ -23,6 +23,7 @@ The lowest :math:`B` NeSK eigenvalues, ordered by energy at each k-point, are ma
 
 For each structure, :math:`B` must not exceed the number of atoms multiplied by the number of orbitals per atom.
 When reference bands are provided, ``<max>`` must not exceed ``nbands`` in the XYZ header.
+In training mode, :ref:`epoch <kw_nesk_epoch>` must be at least :math:`B`.
 
 Default
 -------

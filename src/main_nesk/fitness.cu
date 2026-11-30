@@ -347,7 +347,7 @@ void Fitness::write_outputs(const char* label, const double band_rmse) const
     PRINT_INPUT_ERROR("Failed to open band_train.out for writing.");
   }
 
-  band_output << "# band_weights";
+  band_output << std::setprecision(17) << "# band_weights";
   for (int n = 0; n < num_reference_bands_; ++n) {
     band_output << " " << (para_.band_min + n) << ":" << para_.band_weights[n];
   }
