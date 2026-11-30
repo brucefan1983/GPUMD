@@ -228,10 +228,10 @@ double Fitness::evaluate_dispersion(
         if (band_weight <= 0.0) {
           continue;
         }
-        const double tb_delta = static_cast<double>(eigenvalues[offset_b + n]) -
-                                static_cast<double>(eigenvalues[offset_a + n]);
+        const double predicted_delta = static_cast<double>(eigenvalues[offset_b + n]) -
+                                       static_cast<double>(eigenvalues[offset_a + n]);
         const double ref_delta = data.bands[kb][n] - data.bands[ka][n];
-        const double slope_error = (tb_delta - ref_delta) / dk;
+        const double slope_error = (predicted_delta - ref_delta) / dk;
         if (gradient) {
           const double contribution = prefactor * band_weight * dk * locality * slope_error;
           (*gradient)[offset_b + n] += contribution;
@@ -300,10 +300,10 @@ void Fitness::accumulate_eigenvalue_gradient(
     rmse_prefactor);
 }
 
-double Fitness::evaluate_data(
+void Fitness::evaluate_data(
   Data& context,
   const double* parameters,
-  Fitness::Breakdown* breakdown,
+  Breakdown& loss,
   std::vector<double>* gradient,
   const bool full,
   const bool reuse_full_bands)
@@ -349,7 +349,6 @@ double Fitness::evaluate_data(
   }
 
   const double inv_structures = 1.0 / static_cast<double>(ns);
-  Fitness::Breakdown loss;
   loss.band_rmse = std::sqrt(sum_structure_band_mse * inv_structures);
   loss.dispersion_rmse = std::sqrt(sum_structure_dispersion_mse * inv_structures);
   loss.data_loss = loss.band_rmse + loss.dispersion_rmse;
@@ -378,10 +377,6 @@ double Fitness::evaluate_data(
       }
     }
   }
-  if (breakdown) {
-    *breakdown = loss;
-  }
-  return loss.data_loss;
 }
 
 void Fitness::write_bands(
@@ -415,7 +410,7 @@ void Fitness::write_outputs(
   Data& context, const char* label, const double* parameters, const bool reuse_full_bands)
 {
   Breakdown loss;
-  evaluate_data(context, parameters, &loss, nullptr, true, reuse_full_bands);
+  evaluate_data(context, parameters, loss, nullptr, true, reuse_full_bands);
   if (context.dataset_.has_reference()) {
     printf("Final %s: band RMSE = %.9g eV.\n", label, loss.band_rmse);
   }
@@ -492,8 +487,8 @@ bool Fitness::begin_epoch(const int epoch)
 void Fitness::compute(const double* parameters, std::vector<double>& gradient)
 {
   batch_.next();
-  Fitness::Breakdown breakdown;
-  evaluate_with_gradient(parameters, gradient, &breakdown);
+  Breakdown breakdown;
+  evaluate_data(train_, parameters, breakdown, &gradient, false);
   epoch_loss_sum_ += breakdown.data_loss;
   epoch_band_sum_ += breakdown.band_rmse;
   ++epoch_steps_;
@@ -558,7 +553,7 @@ double Fitness::report_epoch(
   printf("%8d%12.3e%14.5e%14.5e", epoch, learning_rate, mean_abs_parameter, average_band_rmse);
   if (test_) {
     Breakdown loss;
-    evaluate_data(*test_, parameters, &loss, nullptr, true);
+    evaluate_data(*test_, parameters, loss, nullptr, true);
     o << " " << loss.band_rmse;
     printf("%14.5e", loss.band_rmse);
   }

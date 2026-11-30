@@ -38,7 +38,7 @@ references), a different band range and k-point chunk size, and a deliberately
 reordered model with a known 0.25 eV energy-shift change. The first available
 fixed-model case checks malformed model files and rejects model architecture
 keywords in prediction input, using the candidate executable. These are
-subchecks of the existing 36 cases. The four models are obtained anew from baseline
+subchecks included in the 36 cases. The four models are obtained anew from baseline
 training in each suite run; they are not stored reference fixtures.
 
 To select cases and retain their files:
@@ -71,9 +71,10 @@ The following outputs are compared between the two executables:
 | `band_train.out` | Training and prediction: structure/k-point indices, coordinates, predicted and reference bands |
 | `nesk.txt` | Training: model metadata, parameter count and finiteness, descriptor scalers; maximum parameter and energy-shift differences are diagnostic only |
 
-Prediction checks the copied model's SHA-256 before and after each run, rejects
-`loss.out` or `nesk.restart`, and applies the same band structure, column-label,
-reference-value, and numerical checks as training. Each reload must reproduce
+Each run must produce exactly the files specified for its mode. Prediction
+checks the copied model's SHA-256 before and after each run and applies the
+same band structure, column-label, reference-value, and numerical checks
+as training. Each reload must reproduce
 its own training output within the same band comparison tolerances.
 
 Numerical comparisons (except model parameters, energy shifts, and exact architecture header values) must satisfy:
@@ -82,13 +83,13 @@ Numerical comparisons (except model parameters, energy shifts, and exact archite
 abs(new - old) <= atol + rtol * abs(old)
 ```
 
-The defaults remain `--atol 2e-5 --rtol 2e-4`. Model parameter values can
+The defaults are `--atol 2e-5 --rtol 2e-4`. Model parameter values can
 vary between GPU training runs; their maximum absolute difference is recorded
 separately as `nesk.txt:parameters`, and the energy-shift difference as
 `nesk.txt:energy_shift`. Neither is a failure criterion. The same
 strict tolerances apply to all cases' loss columns, bands, and scalers.
 Use `--atol 0 --rtol 0` to require exact equality for those comparisons.
-The independent absolute bias tolerance remains `2e-5` eV.
+The independent absolute bias tolerance is `2e-5` eV.
 
 Counts, indices, and model architecture header values must agree exactly. Whitespace,
 decimal formatting, terminal messages, and elapsed time do not affect the

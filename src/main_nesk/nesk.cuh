@@ -27,24 +27,10 @@ struct Neighbor;
 class NeSK
 {
 public:
-  struct Result {
-    int num_orbitals = 0;
-    int num_kpoints = 0;
-    std::vector<float> descriptors;
-    std::vector<float> onsite;
-    std::vector<float> hopping;
-    std::vector<double> hamiltonian_real;
-    std::vector<double> hamiltonian_imag;
-    std::vector<float> eigenvalues;
-    std::vector<float> eigenvectors_real;
-    std::vector<float> eigenvectors_imag;
-  };
-
   NeSK(const Parameters& para, const Dataset& dataset);
   ~NeSK();
 
   static void initialize_parameters(const Parameters& para, std::vector<double>& parameters);
-  void forward(const double* parameters, Result& result);
   void evaluate_bands(
     const double* parameters,
     const std::vector<int>& k_indices,
@@ -111,5 +97,4 @@ private:
     const std::vector<int>& k_indices, std::vector<double>& hr, std::vector<double>& hi) const;
   void solve_bands(
     const std::vector<int>& k_indices, std::vector<float>& eigenvalues, bool with_vectors);
-  void solve_all_bands(std::vector<float>& eigenvalues, Result* result = nullptr);
 };

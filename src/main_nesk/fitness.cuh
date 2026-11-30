@@ -27,12 +27,6 @@ class Parameters;
 class Fitness
 {
 public:
-  struct Breakdown {
-    double band_rmse = 0.0;
-    double dispersion_rmse = 0.0;
-    double data_loss = 0.0;
-  };
-
   Fitness(
     const Parameters& para,
     const DatasetCollection& dataset,
@@ -48,29 +42,18 @@ public:
     double learning_rate,
     double mean_abs_parameter,
     double epoch_seconds);
-  void next_batch() { batch_.next(); }
-
-  double evaluate(const double* parameters, Breakdown* breakdown = nullptr)
-  {
-    return evaluate_data(train_, parameters, breakdown, nullptr, false);
-  }
-
-  double evaluate_with_gradient(
-    const double* parameters, std::vector<double>& gradient, Breakdown* breakdown = nullptr)
-  {
-    return evaluate_data(train_, parameters, breakdown, &gradient, false);
-  }
-
-  double evaluate_full_k(const double* parameters, Breakdown* breakdown = nullptr)
-  {
-    return evaluate_data(train_, parameters, breakdown, nullptr, true);
-  }
   void write_final_outputs(const double* parameters);
   void predict();
 
   int estimated_steps_per_epoch() const { return batch_.estimated_steps_per_epoch(); }
 
 private:
+  struct Breakdown {
+    double band_rmse = 0.0;
+    double dispersion_rmse = 0.0;
+    double data_loss = 0.0;
+  };
+
   const Parameters& para_;
   struct Data {
     const DatasetCollection& dataset_;
@@ -96,10 +79,10 @@ private:
   int curriculum_epoch_count() const;
   void correct_energy_shift(const double* parameters);
 
-  double evaluate_data(
+  void evaluate_data(
     Data& data,
     const double* parameters,
-    Breakdown* breakdown,
+    Breakdown& loss,
     std::vector<double>* gradient,
     bool full,
     bool reuse_full_bands = false);

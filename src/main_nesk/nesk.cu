@@ -27,15 +27,15 @@ Major contributors:
 #ifdef USE_HIP
 #include <hip/hip_complex.h>
 #include <hipsolver/hipsolver.h>
-typedef hipFloatComplex tbComplex;
-#define tbsolverDnCheevjBatched_bufferSize hipsolverDnCheevjBatched_bufferSize
-#define tbsolverDnCheevjBatched hipsolverDnCheevjBatched
+typedef hipFloatComplex gpuFloatComplex;
+#define gpusolverDnCheevjBatched_bufferSize hipsolverDnCheevjBatched_bufferSize
+#define gpusolverDnCheevjBatched hipsolverDnCheevjBatched
 #else
 #include <cuComplex.h>
 #include <cusolverDn.h>
-typedef cuComplex tbComplex;
-#define tbsolverDnCheevjBatched_bufferSize cusolverDnCheevjBatched_bufferSize
-#define tbsolverDnCheevjBatched cusolverDnCheevjBatched
+typedef cuComplex gpuFloatComplex;
+#define gpusolverDnCheevjBatched_bufferSize cusolverDnCheevjBatched_bufferSize
+#define gpusolverDnCheevjBatched cusolverDnCheevjBatched
 #endif
 
 #include <algorithm>
@@ -43,7 +43,6 @@ typedef cuComplex tbComplex;
 #include <cmath>
 #include <cstdlib>
 #include <limits>
-#include <numeric>
 #include <random>
 #include <string>
 #include <utility>
@@ -1110,14 +1109,14 @@ struct NeSK::Eigensolver {
   std::size_t batch_size_;
   std::size_t M_;
 
-  GPU_Vector<tbComplex> A_;
-  std::vector<tbComplex> A_cpu_;
+  GPU_Vector<gpuFloatComplex> A_;
+  std::vector<gpuFloatComplex> A_cpu_;
   GPU_Vector<float> W_;
 
   gpusolverDnHandle_t handle_ = nullptr;
   gpusolverSyevjInfo_t para_ = nullptr;
   int lwork_[2] = {0, 0};
-  GPU_Vector<tbComplex> work_;
+  GPU_Vector<gpuFloatComplex> work_;
   GPU_Vector<int> info_;
   std::vector<int> info_cpu_;
 
@@ -1140,7 +1139,7 @@ struct NeSK::Eigensolver {
 
     for (int vectors = 0; vectors < 2; ++vectors) {
       check_solver(
-        tbsolverDnCheevjBatched_bufferSize(
+        gpusolverDnCheevjBatched_bufferSize(
           handle_,
           vectors ? GPUSOLVER_EIG_MODE_VECTOR : GPUSOLVER_EIG_MODE_NOVECTOR,
           GPUSOLVER_FILL_MODE_LOWER,
@@ -1181,7 +1180,7 @@ struct NeSK::Eigensolver {
     A_.copy_from_host(A_cpu_.data());
 
     check_solver(
-      tbsolverDnCheevjBatched(
+      gpusolverDnCheevjBatched(
         handle_,
         vectors ? GPUSOLVER_EIG_MODE_VECTOR : GPUSOLVER_EIG_MODE_NOVECTOR,
         GPUSOLVER_FILL_MODE_LOWER,
@@ -1600,16 +1599,7 @@ void NeSK::backward(
 void NeSK::evaluate_all_bands(const double* parameters, std::vector<float>& eigenvalues)
 {
   compute_model(parameters);
-  solve_all_bands(eigenvalues);
-}
-
-void NeSK::solve_all_bands(std::vector<float>& eigenvalues, Result* result)
-{
   eigenvalues.assign(static_cast<std::size_t>(num_kpoints_) * num_orbitals_, 0.0f);
-  if (result) {
-    result->eigenvectors_real.resize(eigenvalues.size() * num_orbitals_);
-    result->eigenvectors_imag.resize(result->eigenvectors_real.size());
-  }
   std::vector<float> batch_eigenvalues;
   std::vector<int> k_indices(k_batch_size_);
 
@@ -1619,7 +1609,7 @@ void NeSK::solve_all_bands(std::vector<float>& eigenvalues, Result* result)
       k_indices[t] = (start + t) % num_kpoints_;
     }
 
-    solve_bands(k_indices, batch_eigenvalues, result != nullptr);
+    solve_bands(k_indices, batch_eigenvalues, false);
 
     for (int t = 0; t < valid; ++t) {
       const std::size_t src = static_cast<std::size_t>(t) * num_orbitals_;
@@ -1628,37 +1618,8 @@ void NeSK::solve_all_bands(std::vector<float>& eigenvalues, Result* result)
         batch_eigenvalues.begin() + src,
         batch_eigenvalues.begin() + src + num_orbitals_,
         eigenvalues.begin() + dst);
-      if (result) {
-        const std::size_t begin = src * num_orbitals_;
-        const std::size_t end = (src + num_orbitals_) * num_orbitals_;
-        std::copy(
-          eigenvectors_real_.begin() + begin,
-          eigenvectors_real_.begin() + end,
-          result->eigenvectors_real.begin() + dst * num_orbitals_);
-        std::copy(
-          eigenvectors_imag_.begin() + begin,
-          eigenvectors_imag_.begin() + end,
-          result->eigenvectors_imag.begin() + dst * num_orbitals_);
-      }
     }
   }
   eigenvectors_real_.clear();
   eigenvectors_imag_.clear();
-}
-
-void NeSK::forward(const double* parameters, NeSK::Result& result)
-{
-  compute_model(parameters);
-  result.descriptors.resize(static_cast<std::size_t>(num_atoms_) * para_.dim);
-  descriptors_.copy_to_host(result.descriptors.data());
-  result.onsite = onsite_host_;
-  result.hopping = hopping_host_;
-  result.num_orbitals = num_orbitals_;
-  result.num_kpoints = num_kpoints_;
-
-  std::vector<int> all_kpoints(num_kpoints_);
-  std::iota(all_kpoints.begin(), all_kpoints.end(), 0);
-  build_hamiltonians(all_kpoints, result.hamiltonian_real, result.hamiltonian_imag);
-
-  solve_all_bands(result.eigenvalues, &result);
 }

@@ -119,11 +119,21 @@ def run_executable(executable, directory, timeout, expected_error=None):
               f"expected failure {expected_error!r}; see {log}")
 
 
+def check_run_files(directory, training):
+    expected = {"nesk.in", "train.xyz", "nesk.txt", "band_train.out", "run.log"}
+    if training:
+        expected.add("loss.out")
+    actual = {path.name for path in directory.iterdir()}
+    check(actual == expected,
+          f"unexpected file set: missing={sorted(expected - actual)}, "
+          f"extra={sorted(actual - expected)}")
+
+
 def run_training(executable, directory, name, basis, k_batch, timeout):
     metadata = prepare_input(directory, name, basis, k_batch)
     run_executable(executable, directory, timeout)
     bias = check_training_outputs(directory, metadata)
-    check(not (directory / "nesk.restart").exists(), "unexpected restart output")
+    check_run_files(directory, training=True)
     return bias
 
 
@@ -136,8 +146,7 @@ def run_prediction(executable, directory, name, basis, k_batch, model, model_has
     check(binary_hash(copied_model) == model_hash, "prediction model differs from source")
     run_executable(executable, directory, timeout)
     check(binary_hash(copied_model) == model_hash, "prediction changed the model file")
-    check(not (directory / "loss.out").exists(), "unexpected prediction loss output")
-    check(not (directory / "nesk.restart").exists(), "unexpected prediction restart output")
+    check_run_files(directory, training=False)
     bands = check_band_output(directory / "band_train.out", metadata)
     return check_weighted_bias(bands, metadata) if check_bias else metadata
 

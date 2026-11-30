@@ -86,7 +86,6 @@ public:
   std::vector<double> band_weights;
   double band_weight_sum;
 
-  bool is_sp3() const { return basis == "sp3"; }
   bool is_sp3sstar() const { return basis == "sp3sstar"; }
   bool is_sp3d5() const { return basis == "sp3d5"; }
   bool is_sp3d5sstar() const { return basis == "sp3d5sstar"; }
