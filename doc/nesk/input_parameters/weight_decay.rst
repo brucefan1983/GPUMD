@@ -24,7 +24,7 @@ This includes the onsite, hopping, and descriptor parameters.
 Default
 -------
 
-``weight_decay 0``
+``weight_decay 0.005``
 
 Examples
 --------

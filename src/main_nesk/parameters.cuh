@@ -69,7 +69,7 @@ public:
   int seed = 2024;
 
   double learning_rate = 1.0e-3;
-  double weight_decay = 0.0;
+  double weight_decay = 0.005;
 
   bool lr_scheduler_explicit = false;
   double lr_factor = 0.5;

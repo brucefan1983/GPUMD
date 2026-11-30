@@ -39,7 +39,7 @@ The following input explicitly lists common settings for a Si model::
   epoch            100
   seed             2024
   learning_rate    0.001
-  weight_decay     0
+  weight_decay     0.005
 
 Apart from the required species list, these are the default values.
 The :ref:`plateau scheduler <kw_nesk_lr_scheduler>` chooses its default patience from the number of updates per epoch when ``lr_scheduler`` is omitted.
