@@ -68,7 +68,7 @@ public:
   int maximum_epoch = 100;
   int seed = 2024;
 
-  double learning_rate = 1.0e-3;
+  double learning_rate = 1.0e-2;
   double weight_decay = 0.005;
 
   bool lr_scheduler_explicit = false;

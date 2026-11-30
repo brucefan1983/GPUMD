@@ -23,7 +23,7 @@ It must be at least the minimum learning rate specified by :ref:`lr_scheduler <k
 Default
 -------
 
-``learning_rate 0.001``
+``learning_rate 0.01``
 
 Examples
 --------

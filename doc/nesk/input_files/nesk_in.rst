@@ -37,7 +37,7 @@ The following input explicitly lists common settings for a Si model::
   batch            1 32
   epoch            100
   seed             2024
-  learning_rate    0.001
+  learning_rate    0.01
   weight_decay     0.005
 
 Apart from the required species list, these are the default values.
