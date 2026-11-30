@@ -16,7 +16,7 @@
 #pragma once
 
 #include "dataset.cuh"
-#include "tb.cuh"
+#include "nesk.cuh"
 
 #include <iosfwd>
 #include <memory>
@@ -27,44 +27,14 @@ class Parameters;
 class Fitness
 {
 public:
-  struct Breakdown {
-    double band_rmse = 0.0;
-    double dispersion_rmse = 0.0;
-    double data_loss = 0.0;
-  };
-
-  Fitness(
-    const Parameters& para,
-    const DatasetCollection& dataset,
-    const DatasetCollection* test = nullptr);
+  Fitness(const Parameters& para, const DatasetCollection& dataset);
 
   void initialize_parameters(std::vector<double>& parameters) const;
-  void print_training_header(int steps_per_epoch, int plateau_patience) const;
+  void print_training_header() const;
   bool begin_epoch(int epoch);
   void compute(const double* parameters, std::vector<double>& gradient);
-  double report_epoch(
-    int epoch,
-    const double* parameters,
-    double learning_rate,
-    double mean_abs_parameter,
-    double epoch_seconds);
-  void next_batch() { batch_.next(); }
-
-  double evaluate(const double* parameters, Breakdown* breakdown = nullptr)
-  {
-    return evaluate_data(train_, parameters, breakdown, nullptr, false);
-  }
-
-  double evaluate_with_gradient(
-    const double* parameters, std::vector<double>& gradient, Breakdown* breakdown = nullptr)
-  {
-    return evaluate_data(train_, parameters, breakdown, &gradient, false);
-  }
-
-  double evaluate_full_k(const double* parameters, Breakdown* breakdown = nullptr)
-  {
-    return evaluate_data(train_, parameters, breakdown, nullptr, true);
-  }
+  double
+  report_epoch(int epoch, double learning_rate, double mean_abs_parameter, double epoch_seconds);
   void write_final_outputs(const double* parameters);
   void predict();
 
@@ -72,19 +42,15 @@ public:
 
 private:
   const Parameters& para_;
-  struct Data {
-    const DatasetCollection& dataset_;
-    std::vector<std::unique_ptr<TB>> models_;
-    std::vector<std::vector<float>> eigenvalues_;
-    Data(const Parameters& para, const DatasetCollection& dataset);
-  };
-  Data train_;
-  std::unique_ptr<Data> test_;
+  const DatasetCollection& dataset_;
+  std::vector<std::unique_ptr<NeSK>> models_;
+  std::vector<std::vector<float>> eigenvalues_;
+  std::vector<float> q_scaler_;
   DatasetCollection::Batch batch_;
   double epoch_loss_sum_ = 0.0;
   double epoch_band_sum_ = 0.0;
-  double epoch_dispersion_sum_ = 0.0;
   int epoch_steps_ = 0;
+  double energy_shift_ = 0.0;
 
   int num_reference_bands_ = 0;
   int active_num_reference_bands_ = 0;
@@ -93,23 +59,16 @@ private:
   void initialize_global_scaler();
   void set_q_scaler(const std::vector<float>& scaler);
   void set_active_band_count(int count);
-  int curriculum_epoch_count() const;
+  void correct_energy_shift(const double* parameters);
 
-  double evaluate_data(
-    Data& data,
-    const double* parameters,
-    Breakdown* breakdown,
-    std::vector<double>* gradient,
-    bool full);
+  double evaluate_all_bands(const double* parameters, bool reuse_full_bands = false);
   double band_mse_from_eigenvalues(
-    const Data& data,
     int structure_index,
     const std::vector<float>& eigenvalues,
     const std::vector<int>& k_indices,
     int band_count,
     double band_weight_sum) const;
   double evaluate_dispersion(
-    const Data& data,
     int structure_index,
     const std::vector<float>& eigenvalues,
     const std::vector<int>& k_indices,
@@ -118,20 +77,16 @@ private:
     std::vector<double>* gradient = nullptr,
     double prefactor = 0.0) const;
   void accumulate_eigenvalue_gradient(
-    const Data& data,
     int structure_index,
     const std::vector<float>& eigenvalues,
     const std::vector<int>& k_indices,
     double band_rmse,
     double dispersion_rmse,
     double dispersion_denominator,
-    int structure_count,
     std::vector<double>& eigenvalue_gradient) const;
 
+  double band_mae_from_eigenvalues() const;
   void write_bands(
-    const Data& data,
-    std::ostream& output,
-    int structure_index,
-    const std::vector<float>& eigenvalues) const;
-  void write_outputs(Data& data, const char* label, const double* parameters);
+    std::ostream& output, int structure_index, const std::vector<float>& eigenvalues) const;
+  void write_outputs(const char* label, double band_rmse) const;
 };

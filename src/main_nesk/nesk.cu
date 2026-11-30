@@ -19,36 +19,29 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "dataset.cuh"
+#include "nesk.cuh"
 #include "parameters.cuh"
-#include "tb.cuh"
 
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #ifdef USE_HIP
 #include <hip/hip_complex.h>
 #include <hipsolver/hipsolver.h>
-typedef hipFloatComplex tbComplex;
-#define tbsolverDnCheevjBatched_bufferSize hipsolverDnCheevjBatched_bufferSize
-#define tbsolverDnCheevjBatched hipsolverDnCheevjBatched
+#define gpusolverDnCheevjBatched_bufferSize hipsolverDnCheevjBatched_bufferSize
+#define gpusolverDnCheevjBatched hipsolverDnCheevjBatched
 #else
 #include <cuComplex.h>
 #include <cusolverDn.h>
-typedef cuComplex tbComplex;
-#define tbsolverDnCheevjBatched_bufferSize cusolverDnCheevjBatched_bufferSize
-#define tbsolverDnCheevjBatched cusolverDnCheevjBatched
+#define gpusolverDnCheevjBatched_bufferSize cusolverDnCheevjBatched_bufferSize
+#define gpusolverDnCheevjBatched cusolverDnCheevjBatched
 #endif
 
 #include <algorithm>
 #include <array>
-#include <cerrno>
 #include <cmath>
 #include <cstdlib>
-#include <fstream>
-#include <iomanip>
 #include <limits>
-#include <numeric>
 #include <random>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -100,17 +93,11 @@ struct OnsiteMeta {
   int hidden;
   int num_outputs;
   int block_size;
-  int parameter_offset;
 };
 
 OnsiteMeta onsite_meta(const Parameters& para)
 {
-  return {
-    para.dim,
-    para.num_neurons_onsite,
-    para.num_onsite_outputs,
-    para.onsite_block_size,
-    para.offset_onsite};
+  return {para.dim, para.num_neurons_onsite, para.num_onsite_outputs, para.onsite_block_size};
 }
 
 struct HoppingMeta {
@@ -453,8 +440,8 @@ static __global__ void backward_onsite_ann(
   }
 
   const int type = g_atom_types[i];
-  const float* ann = g_parameters + meta.parameter_offset + type * meta.block_size;
-  float* grad_ann = g_grad_parameters + meta.parameter_offset + type * meta.block_size;
+  const float* ann = g_parameters + type * meta.block_size;
+  float* grad_ann = g_grad_parameters + type * meta.block_size;
 
   const int offset_b0 = meta.hidden * meta.dim;
   const int offset_w1 = offset_b0 + meta.hidden;
@@ -698,13 +685,17 @@ void copy_to_gpu(const std::vector<T>& source, GPU_Vector<T>& target)
 
 void copy_to_gpu(const std::vector<double>& source, GPU_Vector<float>& target)
 {
+  if (target.size() != source.size()) {
+    target.resize(source.size());
+  }
   const std::vector<float> buffer(source.begin(), source.end());
-  copy_to_gpu(buffer, target);
+  target.copy_from_host(buffer.data());
 }
 
 } // namespace
 
-void TB::NeighborList::initialize(const int num_atoms, const std::vector<Neighbor>& neighbors)
+void NeSK::NeighborList::initialize(
+  const int num_atoms, const std::vector<Dataset::Neighbor>& neighbors)
 {
   std::vector<int> counts(num_atoms, 0), offsets(num_atoms);
   for (const auto& neighbor : neighbors) {
@@ -737,25 +728,25 @@ void TB::NeighborList::initialize(const int num_atoms, const std::vector<Neighbo
   copy_to_gpu(z, dz_);
 }
 
-void TB::copy_neighbor_lists_to_gpu()
+void NeSK::copy_neighbor_lists_to_gpu()
 {
-  radial_.initialize(num_atoms_, dataset_.neighbors_radial);
-  angular_.initialize(num_atoms_, dataset_.neighbors_angular);
+  radial_.initialize(num_atoms_, dataset_.neighbors_radial_);
+  angular_.initialize(num_atoms_, dataset_.neighbors_angular_);
 
   std::vector<int> bi(num_bonds_);
   std::vector<int> bj(num_bonds_);
   std::vector<float> br(num_bonds_);
   for (int b = 0; b < num_bonds_; ++b) {
-    bi[b] = dataset_.hopping_bonds[b].i;
-    bj[b] = dataset_.hopping_bonds[b].j;
-    br[b] = static_cast<float>(dataset_.hopping_bonds[b].r);
+    bi[b] = dataset_.hopping_bonds_[b].i;
+    bj[b] = dataset_.hopping_bonds_[b].j;
+    br[b] = static_cast<float>(dataset_.hopping_bonds_[b].r);
   }
   copy_to_gpu(bi, bond_i_);
   copy_to_gpu(bj, bond_j_);
   copy_to_gpu(br, bond_r_);
 }
 
-void TB::compute_descriptors(const float* descriptor_parameters)
+void NeSK::compute_descriptors(const float* descriptor_parameters)
 {
   const DescriptorMeta meta = descriptor_meta(para_);
 
@@ -793,35 +784,32 @@ void TB::compute_descriptors(const float* descriptor_parameters)
   GPU_CHECK_KERNEL
 }
 
-void TB::initialize_q_scaler()
+void NeSK::accumulate_reference_descriptor_max_abs(std::vector<float>& max_abs)
 {
+  if (static_cast<int>(max_abs.size()) != para_.dim) {
+    PRINT_INPUT_ERROR("Reference descriptor scaler has the wrong dimension.");
+  }
   GPU_Vector<float> reference_c(para_.number_of_variables_descriptor, 1.0f);
   compute_descriptors(reference_c.data());
 
   std::vector<float> q(static_cast<std::size_t>(num_atoms_) * para_.dim);
   descriptors_.copy_to_host(q.data());
-  reference_descriptor_max_abs_.assign(para_.dim, 0.0f);
-  std::vector<float> scaler(para_.dim, 1.0f);
   for (int d = 0; d < para_.dim; ++d) {
-    double max_abs = 0.0;
+    double local_max = 0.0;
     for (int i = 0; i < num_atoms_; ++i) {
-      max_abs = std::max(max_abs, std::fabs(static_cast<double>(q[d * num_atoms_ + i])));
+      local_max = std::max(local_max, std::fabs(static_cast<double>(q[d * num_atoms_ + i])));
     }
-    reference_descriptor_max_abs_[d] = static_cast<float>(max_abs);
-    if (max_abs > 1.0e-12) {
-      scaler[d] = static_cast<float>(1.0 / max_abs);
-    }
+    max_abs[d] = std::max(max_abs[d], static_cast<float>(local_max));
   }
-  q_scaler_.copy_from_host(scaler.data());
 }
 
-void TB::compute_model(const double* parameters)
+void NeSK::compute_model(const double* parameters)
 {
   for (int v = 0; v < para_.number_of_variables; ++v) {
     if (
       !std::isfinite(parameters[v]) ||
       std::fabs(parameters[v]) > std::numeric_limits<float>::max()) {
-      PRINT_INPUT_ERROR("TB parameter is outside the finite single-precision GPU range.");
+      PRINT_INPUT_ERROR("NeSK parameter is outside the finite single-precision GPU range.");
     }
     parameters_host_[v] = static_cast<float>(parameters[v]);
   }
@@ -838,7 +826,7 @@ void TB::compute_model(const double* parameters)
     atom_types_.data(),
     descriptors_.data(),
     q_scaler_.data(),
-    parameters_.data() + para_.offset_onsite,
+    parameters_.data(),
     onsite_.data());
   GPU_CHECK_KERNEL
 
@@ -863,18 +851,7 @@ void TB::compute_model(const double* parameters)
   hopping_.copy_to_host(hopping_host_.data());
 }
 
-void TB::get_q_scaler(std::vector<float>& scaler)
-{
-  scaler.resize(para_.dim);
-  q_scaler_.copy_to_host(scaler.data());
-}
-
-void TB::get_reference_descriptor_max_abs(std::vector<float>& max_abs) const
-{
-  max_abs = reference_descriptor_max_abs_;
-}
-
-void TB::set_q_scaler(const std::vector<float>& scaler)
+void NeSK::set_q_scaler(const std::vector<float>& scaler)
 {
   if (static_cast<int>(scaler.size()) != para_.dim) {
     PRINT_INPUT_ERROR("q_scaler has the wrong descriptor dimension.");
@@ -882,7 +859,7 @@ void TB::set_q_scaler(const std::vector<float>& scaler)
   q_scaler_.copy_from_host(scaler.data());
 }
 
-void TB::initialize_parameters(const Parameters& para, std::vector<double>& parameters)
+void NeSK::initialize_parameters(const Parameters& para, std::vector<double>& parameters)
 {
   std::mt19937 rng(static_cast<unsigned int>(para.seed));
   parameters.assign(para.number_of_variables, 0.0f);
@@ -895,7 +872,7 @@ void TB::initialize_parameters(const Parameters& para, std::vector<double>& para
     const float s1 = 1.0f / std::sqrt(static_cast<float>(H + 1));
     std::normal_distribution<float> w0(0.0f, s0), w1(0.0f, s1);
     for (int t = 0; t < para.num_types; ++t) {
-      const int base = para.offset_onsite + t * para.onsite_block_size;
+      const int base = t * para.onsite_block_size;
       const int b0 = base + H * D;
       const int w1off = b0 + H;
       const int b1 = w1off + para.num_onsite_outputs * H;
@@ -940,182 +917,13 @@ void TB::initialize_parameters(const Parameters& para, std::vector<double>& para
   }
 }
 
-void TB::write_model_header(std::ostream& output) const
-{
-  output << std::setprecision(17);
-  output << "tb 2\n";
-  output << "type " << para_.num_types;
-  for (const auto& element : para_.elements) {
-    output << " " << element;
-  }
-  output << "\n";
-  output << "basis " << para_.basis << "\n";
-  output << "orbitals_per_atom " << para_.orbitals_per_atom << "\n";
-  if (para_.is_sp3()) {
-    output << "orbital_order s px py pz\n";
-    output << "onsite_outputs 2 epsilon_s epsilon_p\n";
-    output << "homo_hopping_outputs 4 ss_sigma sp_sigma pp_sigma pp_pi\n";
-    output << "hetero_hopping_outputs 5 ss_sigma sp_sigma ps_sigma pp_sigma pp_pi\n";
-  } else if (para_.is_sp3sstar()) {
-    output << "orbital_order s px py pz sstar\n";
-    output << "onsite_outputs 3 epsilon_s epsilon_p epsilon_sstar\n";
-    output << "homo_hopping_outputs 7 ss_sigma sp_sigma pp_sigma pp_pi ssstar_sigma sstarp_sigma "
-              "sstarsstar_sigma\n";
-    output << "hetero_hopping_outputs 10 ss_sigma sp_sigma ps_sigma pp_sigma pp_pi ssstar_sigma "
-              "sstars_sigma sstarp_sigma psstar_sigma sstarsstar_sigma\n";
-  } else if (para_.is_sp3d5()) {
-    output << "orbital_order s px py pz dxy dyz dz2 dxz dx2_y2\n";
-    output << "onsite_outputs 3 epsilon_s epsilon_p epsilon_d\n";
-    output << "homo_hopping_outputs 10 ss_sigma sp_sigma pp_sigma pp_pi sd_sigma pd_sigma pd_pi "
-              "dd_sigma dd_pi dd_delta\n";
-    output << "hetero_hopping_outputs 14 ss_sigma sp_sigma ps_sigma pp_sigma pp_pi sd_sigma "
-              "ds_sigma pd_sigma pd_pi dp_sigma dp_pi dd_sigma dd_pi dd_delta\n";
-  } else {
-    output << "orbital_order s px py pz dxy dyz dz2 dxz dx2_y2 sstar\n";
-    output << "onsite_outputs 4 epsilon_s epsilon_p epsilon_d epsilon_sstar\n";
-    output << "homo_hopping_outputs 14 ss_sigma sp_sigma pp_sigma pp_pi sd_sigma pd_sigma pd_pi "
-              "dd_sigma dd_pi dd_delta ssstar_sigma sstarp_sigma sstard_sigma sstarsstar_sigma\n";
-    output << "hetero_hopping_outputs 21 ss_sigma sp_sigma ps_sigma pp_sigma pp_pi sd_sigma "
-              "ds_sigma pd_sigma pd_pi dp_sigma dp_pi dd_sigma dd_pi dd_delta ssstar_sigma "
-              "sstars_sigma sstarp_sigma psstar_sigma sstard_sigma dsstar_sigma sstarsstar_sigma\n";
-  }
-  output << "hetero_channel_order canonical_low_type_to_high_type\n";
-  output << "cutoff " << para_.rc_radial << " " << para_.rc_angular << " " << para_.rc_hopping
-         << "\n";
-  output << "n_max " << para_.n_max_radial << " " << para_.n_max_angular << "\n";
-  output << "basis_size " << para_.basis_size_radial << " " << para_.basis_size_angular << "\n";
-  output << "l_max " << para_.L_max << "\n";
-  output << "neuron " << para_.num_neurons_onsite << " " << para_.num_neurons_hopping << "\n";
-  output << "descriptor_parameterization ordered_center_neighbor_pairs\n";
-  output << "hopping_pair_parameterization unordered_element_pairs\n";
-  output << "hopping_factorization env_ann_times_symmetric_pair_gn\n";
-  output << "band_range " << para_.band_min << " " << para_.band_max << "\n";
-  for (int n = 0; n < (para_.band_max - para_.band_min); ++n) {
-    output << "band_weight " << (para_.band_min + n) << " " << (para_.band_min + n + 1) << " "
-           << para_.band_weights[n] << "\n";
-  }
-  output << "dispersion " << para_.dispersion_weight << " ";
-  if (std::isinf(para_.dispersion_sigma)) {
-    output << "inf\n";
-  } else {
-    output << para_.dispersion_sigma << "\n";
-  }
-}
-
-void TB::write_model_file(const std::string& filename, const double* parameters)
-{
-  std::ofstream output(filename);
-  if (!output.is_open()) {
-    PRINT_INPUT_ERROR(("Failed to open " + filename + " for writing.").c_str());
-  }
-
-  write_model_header(output);
-  output << "parameters " << para_.number_of_variables << "\n";
-  for (int v = 0; v < para_.number_of_variables; ++v) {
-    output << std::scientific << std::setprecision(16) << parameters[v] << "\n";
-  }
-
-  std::vector<float> scaler;
-  get_q_scaler(scaler);
-  output << "q_scaler " << scaler.size() << "\n";
-  for (float value : scaler) {
-    output << std::scientific << std::setprecision(9) << value << "\n";
-  }
-}
-
-void TB::read_model_file(
-  const std::string& filename, std::vector<double>& parameters, std::vector<float>& scaler) const
-{
-  std::ifstream input(filename);
-  if (!input.is_open()) {
-    PRINT_INPUT_ERROR(("Failed to open " + filename + ".").c_str());
-  }
-  auto next = [&]() {
-    std::string token;
-    if (!(input >> token)) {
-      PRINT_INPUT_ERROR(("Incomplete model in " + filename + ".").c_str());
-    }
-    return token;
-  };
-  auto expect = [&](const std::string& expected, bool real_header_value) {
-    const std::string actual = next();
-    if (actual == expected) {
-      return;
-    }
-    char* end_actual = nullptr;
-    char* end_expected = nullptr;
-    errno = 0;
-    const double a = std::strtod(actual.c_str(), &end_actual);
-    const bool actual_in_range = errno != ERANGE;
-    const double b = std::strtod(expected.c_str(), &end_expected);
-    if (
-      end_actual != actual.c_str() && *end_actual == '\0' && end_expected != expected.c_str() &&
-      *end_expected == '\0' && actual_in_range && std::isfinite(a) && std::isfinite(b)) {
-      if (a == b) {
-        return;
-      }
-      if (real_header_value && std::fabs(b) <= std::numeric_limits<float>::max()) {
-        std::ostringstream previous;
-        previous << std::setprecision(10) << static_cast<float>(b);
-        if (actual == previous.str()) {
-          return;
-        }
-      }
-    }
-    PRINT_INPUT_ERROR((filename + ": expected '" + expected + "', got '" + actual +
-                       "'; the model must match tb.in.")
-                        .c_str());
-  };
-  std::stringstream header;
-  write_model_header(header);
-  std::string line;
-  while (std::getline(header, line)) {
-    const auto tokens = get_tokens(line);
-    for (std::size_t i = 0; i < tokens.size(); ++i) {
-      const bool real_value = i > 0 && (tokens[0] == "cutoff" || tokens[0] == "dispersion" ||
-                                        (tokens[0] == "band_weight" && i == 3));
-      expect(tokens[i], real_value);
-    }
-  }
-  auto read_values = [&](const char* label, int count) {
-    expect(label, false);
-    expect(std::to_string(count), false);
-    std::vector<double> values(count);
-    for (double& value : values) {
-      const auto token = next();
-      char* end = nullptr;
-      errno = 0;
-      value = std::strtod(token.c_str(), &end);
-      if (
-        end == token.c_str() || *end != '\0' || !std::isfinite(value) ||
-        std::fabs(value) > std::numeric_limits<float>::max() || (errno == ERANGE && value == 0.0)) {
-        PRINT_INPUT_ERROR((filename + ": invalid " + label + " value '" + token + "'.").c_str());
-      }
-    }
-    return values;
-  };
-  parameters = read_values("parameters", para_.number_of_variables);
-  const auto saved_scaler = read_values("q_scaler", para_.dim);
-  scaler.assign(saved_scaler.begin(), saved_scaler.end());
-  for (float value : scaler) {
-    if (value <= 0.0f) {
-      PRINT_INPUT_ERROR((filename + ": q_scaler values must be positive.").c_str());
-    }
-  }
-
-  std::string extra;
-  if (input >> extra || input.bad()) {
-    PRINT_INPUT_ERROR((filename + ": unexpected data after q_scaler.").c_str());
-  }
-}
-
 namespace
 {
 
 void check_solver(const int status, const char* operation)
 {
   if (status != 0) {
-    PRINT_INPUT_ERROR((std::string("TB eigensolver failed to ") + operation + " (status " +
+    PRINT_INPUT_ERROR((std::string("NeSK eigensolver failed to ") + operation + " (status " +
                        std::to_string(status) + ").")
                         .c_str());
   }
@@ -1278,23 +1086,29 @@ void make_block(
 
 } // namespace
 
-struct TB::Eigensolver {
+struct NeSK::Eigensolver {
+#ifdef USE_HIP
+  using gpuFloatComplex = hipFloatComplex;
+#else
+  using gpuFloatComplex = cuComplex;
+#endif
+
   std::size_t N_;
   std::size_t batch_size_;
   std::size_t M_;
 
-  GPU_Vector<tbComplex> A_;
-  std::vector<tbComplex> A_cpu_;
+  GPU_Vector<gpuFloatComplex> A_;
+  std::vector<gpuFloatComplex> A_cpu_;
   GPU_Vector<float> W_;
 
   gpusolverDnHandle_t handle_ = nullptr;
   gpusolverSyevjInfo_t para_ = nullptr;
   int lwork_[2] = {0, 0};
-  GPU_Vector<tbComplex> work_;
+  GPU_Vector<gpuFloatComplex> work_;
   GPU_Vector<int> info_;
   std::vector<int> info_cpu_;
 
-  Eigensolver(std::size_t N_in, std::size_t batch_size_in)
+  Eigensolver(std::size_t N_in, std::size_t batch_size_in, const bool prediction)
     : N_(N_in),
       batch_size_(batch_size_in),
       M_(N_ * N_ * batch_size_),
@@ -1305,15 +1119,15 @@ struct TB::Eigensolver {
       info_cpu_(batch_size_)
   {
     if (N_ == 0 || batch_size_ == 0) {
-      PRINT_INPUT_ERROR("TB eigensolver requires nonzero dimensions.");
+      PRINT_INPUT_ERROR("NeSK eigensolver requires nonzero dimensions.");
     }
 
     check_solver(gpusolverDnCreate(&handle_), "create handle");
     check_solver(gpusolverDnCreateSyevjInfo(&para_), "create Jacobi parameters");
 
-    for (int vectors = 0; vectors < 2; ++vectors) {
+    for (int vectors = 0; vectors < (prediction ? 1 : 2); ++vectors) {
       check_solver(
-        tbsolverDnCheevjBatched_bufferSize(
+        gpusolverDnCheevjBatched_bufferSize(
           handle_,
           vectors ? GPUSOLVER_EIG_MODE_VECTOR : GPUSOLVER_EIG_MODE_NOVECTOR,
           GPUSOLVER_FILL_MODE_LOWER,
@@ -1326,7 +1140,12 @@ struct TB::Eigensolver {
           static_cast<int>(batch_size_)),
         "query workspace");
     }
+#ifdef USE_HIP
+    const std::size_t max_lwork = std::max(lwork_[0], lwork_[1]);
+    work_.resize((max_lwork + sizeof(gpuFloatComplex) - 1) / sizeof(gpuFloatComplex));
+#else
     work_.resize(std::max(lwork_[0], lwork_[1]));
+#endif
   }
 
   ~Eigensolver()
@@ -1354,7 +1173,7 @@ struct TB::Eigensolver {
     A_.copy_from_host(A_cpu_.data());
 
     check_solver(
-      tbsolverDnCheevjBatched(
+      gpusolverDnCheevjBatched(
         handle_,
         vectors ? GPUSOLVER_EIG_MODE_VECTOR : GPUSOLVER_EIG_MODE_NOVECTOR,
         GPUSOLVER_FILL_MODE_LOWER,
@@ -1377,8 +1196,8 @@ struct TB::Eigensolver {
     for (std::size_t b = 0; b < batch_size_; ++b) {
       if (info_cpu_[b] != 0) {
         PRINT_INPUT_ERROR(
-          vectors ? "TB eigensolver failed to converge in eigenvector mode."
-                  : "TB eigensolver failed to converge in eigenvalue-only mode.");
+          vectors ? "NeSK eigensolver failed to converge in eigenvector mode."
+                  : "NeSK eigensolver failed to converge in eigenvalue-only mode.");
       }
     }
     if (vectors) {
@@ -1390,19 +1209,22 @@ struct TB::Eigensolver {
   }
 };
 
-TB::TB(const Parameters& para, const Dataset& dataset) : para_(para), dataset_(dataset)
+NeSK::NeSK(const Parameters& para, const Dataset& dataset) : para_(para), dataset_(dataset)
 {
-  num_atoms_ = dataset_.structure.num_atoms;
-  num_bonds_ = static_cast<int>(dataset_.hopping_bonds.size());
-  num_kpoints_ = static_cast<int>(dataset_.kpoints.size());
+  num_atoms_ = dataset_.structure_.num_atoms;
+  num_bonds_ = static_cast<int>(dataset_.hopping_bonds_.size());
+  num_kpoints_ = static_cast<int>(dataset_.kpoints_.size());
   orbitals_per_atom_ = para_.orbitals_per_atom;
   num_orbitals_ = orbitals_per_atom_ * num_atoms_;
 
   if (num_atoms_ <= 0) {
-    PRINT_INPUT_ERROR("TB requires at least one atom.");
+    PRINT_INPUT_ERROR("NeSK requires at least one atom.");
+  }
+  if (num_bonds_ == 0) {
+    PRINT_INPUT_ERROR("No hopping bonds found. Check the hopping cutoff.");
   }
   if (num_kpoints_ <= 0) {
-    PRINT_INPUT_ERROR("TB requires at least one k-point.");
+    PRINT_INPUT_ERROR("NeSK requires at least one k-point.");
   }
   if (
     orbitals_per_atom_ != 4 && orbitals_per_atom_ != 5 && orbitals_per_atom_ != 9 &&
@@ -1412,7 +1234,7 @@ TB::TB(const Parameters& para, const Dataset& dataset) : para_(para), dataset_(d
 
   std::vector<int> atom_types(num_atoms_);
   for (int i = 0; i < num_atoms_; ++i) {
-    atom_types[i] = dataset_.structure.atoms[i].type;
+    atom_types[i] = dataset_.structure_.atoms[i].type;
   }
   copy_to_gpu(atom_types, atom_types_);
 
@@ -1426,24 +1248,24 @@ TB::TB(const Parameters& para, const Dataset& dataset) : para_(para), dataset_(d
   hopping_.resize(static_cast<std::size_t>(num_bonds_) * para_.max_hopping_outputs);
   copy_to_gpu(para_.hopping_pair_offsets, hopping_pair_offsets_);
 
-  grad_descriptors_.resize(static_cast<std::size_t>(num_atoms_) * para_.dim);
-  grad_parameters_.resize(para_.number_of_variables);
-  grad_onsite_.resize(static_cast<std::size_t>(num_atoms_) * para_.num_onsite_outputs);
-  grad_hopping_.resize(static_cast<std::size_t>(num_bonds_) * para_.max_hopping_outputs);
-
-  initialize_q_scaler();
-
   onsite_host_.resize(static_cast<std::size_t>(num_atoms_) * para_.num_onsite_outputs);
   hopping_host_.resize(static_cast<std::size_t>(num_bonds_) * para_.max_hopping_outputs);
 
   k_batch_size_ = std::min(para_.k_batch, num_kpoints_);
-  eigensolver_.reset(new Eigensolver(num_orbitals_, k_batch_size_));
-  precompute_sk_derivative_blocks();
+  eigensolver_.reset(new Eigensolver(num_orbitals_, k_batch_size_, para_.prediction));
+
+  if (!para_.prediction) {
+    grad_descriptors_.resize(static_cast<std::size_t>(num_atoms_) * para_.dim);
+    grad_parameters_.resize(para_.number_of_variables);
+    grad_onsite_.resize(static_cast<std::size_t>(num_atoms_) * para_.num_onsite_outputs);
+    grad_hopping_.resize(static_cast<std::size_t>(num_bonds_) * para_.max_hopping_outputs);
+    precompute_sk_derivative_blocks();
+  }
 }
 
-TB::~TB() = default;
+NeSK::~NeSK() = default;
 
-void TB::precompute_sk_derivative_blocks()
+void NeSK::precompute_sk_derivative_blocks()
 {
   const std::size_t block_size = static_cast<std::size_t>(orbitals_per_atom_) * orbitals_per_atom_;
   sk_derivative_blocks_.assign(
@@ -1451,15 +1273,15 @@ void TB::precompute_sk_derivative_blocks()
   active_hopping_outputs_.assign(num_bonds_, 0);
 
   for (int b = 0; b < num_bonds_; ++b) {
-    const Neighbor& bond = dataset_.hopping_bonds[b];
+    const Dataset::Neighbor& bond = dataset_.hopping_bonds_[b];
     if (bond.r <= 0.0) {
       PRINT_INPUT_ERROR("Cannot precompute SK derivatives for a zero-length bond.");
     }
     const double l = bond.dx / bond.r;
     const double m = bond.dy / bond.r;
     const double n = bond.dz / bond.r;
-    const int ti = dataset_.structure.atoms[bond.i].type;
-    const int tj = dataset_.structure.atoms[bond.j].type;
+    const int ti = dataset_.structure_.atoms[bond.i].type;
+    const int tj = dataset_.structure_.atoms[bond.j].type;
     const int outputs = para_.hopping_outputs_for_pair(ti, tj);
     active_hopping_outputs_[b] = outputs;
 
@@ -1473,7 +1295,7 @@ void TB::precompute_sk_derivative_blocks()
   }
 }
 
-void TB::build_hamiltonians(
+void NeSK::build_hamiltonians(
   const std::vector<int>& k_indices, std::vector<double>& hr, std::vector<double>& hi) const
 {
   constexpr double TWO_PI = 6.2831853071795864769;
@@ -1516,7 +1338,7 @@ void TB::build_hamiltonians(
   }
 
   for (int b = 0; b < num_bonds_; ++b) {
-    const Neighbor& bond = dataset_.hopping_bonds[b];
+    const Dataset::Neighbor& bond = dataset_.hopping_bonds_[b];
     if (bond.r <= 0.0) {
       PRINT_INPUT_ERROR("Encountered a zero-length hopping bond.");
     }
@@ -1525,8 +1347,8 @@ void TB::build_hamiltonians(
     const double m = bond.dy / bond.r;
     const double n = bond.dz / bond.r;
 
-    const int ti = dataset_.structure.atoms[bond.i].type;
-    const int tj = dataset_.structure.atoms[bond.j].type;
+    const int ti = dataset_.structure_.atoms[bond.i].type;
+    const int tj = dataset_.structure_.atoms[bond.j].type;
     const std::size_t hop0 = static_cast<std::size_t>(para_.max_hopping_outputs) * b;
     std::array<double, 100> block{};
     make_block(orbitals_per_atom_, ti, tj, l, m, n, hopping_host_.data() + hop0, block.data());
@@ -1535,7 +1357,7 @@ void TB::build_hamiltonians(
     const int oj = orbitals_per_atom_ * bond.j;
 
     for (int kb = 0; kb < batch_size; ++kb) {
-      const auto& kp = dataset_.kpoints[k_indices[kb]];
+      const auto& kp = dataset_.kpoints_[k_indices[kb]];
       const double k_dot_s = kp[0] * bond.sx + kp[1] * bond.sy + kp[2] * bond.sz;
       const double angle = TWO_PI * k_dot_s;
       const double phase_r = std::cos(angle);
@@ -1558,22 +1380,18 @@ void TB::build_hamiltonians(
   }
 }
 
-void TB::evaluate_bands(
-  const double* parameters,
-  const std::vector<int>& k_indices,
-  std::vector<float>& eigenvalues,
-  const bool with_vectors)
+void NeSK::evaluate_bands(
+  const double* parameters, const std::vector<int>& k_indices, std::vector<float>& eigenvalues)
 {
   compute_model(parameters);
-  solve_bands(k_indices, eigenvalues, with_vectors);
+  solve_bands(k_indices, eigenvalues, true);
 }
 
-void TB::solve_bands(
+void NeSK::solve_bands(
   const std::vector<int>& k_indices, std::vector<float>& eigenvalues, const bool with_vectors)
 {
   if (static_cast<int>(k_indices.size()) != k_batch_size_) {
-    PRINT_INPUT_ERROR(
-      "Training k-point batch size does not match the persistent eigensolver size.");
+    PRINT_INPUT_ERROR("NeSK k-point batch size does not match the persistent eigensolver size.");
   }
   std::vector<double> hr, hi;
   build_hamiltonians(k_indices, hr, hi);
@@ -1590,7 +1408,7 @@ void TB::solve_bands(
     eigenvectors_imag_.data());
 }
 
-void TB::backward(
+void NeSK::backward(
   const std::vector<int>& k_indices,
   const std::vector<double>& eigenvalue_gradients,
   std::vector<float>& grad_parameters)
@@ -1603,7 +1421,7 @@ void TB::backward(
     static_cast<int>(k_indices.size()) != k_batch_size_ ||
     eigenvectors_real_.size() != expected_vec || eigenvectors_imag_.size() != expected_vec ||
     eigenvalue_gradients.size() != expected_eval) {
-    PRINT_INPUT_ERROR("TB backward received inconsistent eigensystem dimensions.");
+    PRINT_INPUT_ERROR("NeSK backward received inconsistent eigensystem dimensions.");
   }
 
   std::vector<double> grad_onsite, grad_hopping;
@@ -1662,12 +1480,12 @@ void TB::backward(
   const std::size_t local_block_size =
     static_cast<std::size_t>(orbitals_per_atom_) * orbitals_per_atom_;
   for (int b = 0; b < num_bonds_; ++b) {
-    const Neighbor& bond = dataset_.hopping_bonds[b];
+    const Dataset::Neighbor& bond = dataset_.hopping_bonds_[b];
     const int oi = orbitals_per_atom_ * bond.i;
     const int oj = orbitals_per_atom_ * bond.j;
     const int outputs = active_hopping_outputs_[b];
     for (int kb = 0; kb < k_batch_size_; ++kb) {
-      const auto& kp = dataset_.kpoints[k_indices[kb]];
+      const auto& kp = dataset_.kpoints_[k_indices[kb]];
       const double angle = TWO_PI * (kp[0] * bond.sx + kp[1] * bond.sy + kp[2] * bond.sz);
       const double pr = std::cos(angle);
       const double pi = -std::sin(angle);
@@ -1715,24 +1533,22 @@ void TB::backward(
     grad_parameters_.data());
   GPU_CHECK_KERNEL
 
-  if (num_bonds_ > 0) {
-    backward_hopping_ann<<<bond_grid, block_size>>>(
-      num_bonds_,
-      num_atoms_,
-      hopping_meta(para_),
-      atom_types_.data(),
-      bond_i_.data(),
-      bond_j_.data(),
-      bond_r_.data(),
-      descriptors_.data(),
-      q_scaler_.data(),
-      parameters_.data(),
-      hopping_pair_offsets_.data(),
-      grad_hopping_.data(),
-      grad_descriptors_.data(),
-      grad_parameters_.data());
-    GPU_CHECK_KERNEL
-  }
+  backward_hopping_ann<<<bond_grid, block_size>>>(
+    num_bonds_,
+    num_atoms_,
+    hopping_meta(para_),
+    atom_types_.data(),
+    bond_i_.data(),
+    bond_j_.data(),
+    bond_r_.data(),
+    descriptors_.data(),
+    q_scaler_.data(),
+    parameters_.data(),
+    hopping_pair_offsets_.data(),
+    grad_hopping_.data(),
+    grad_descriptors_.data(),
+    grad_parameters_.data());
+  GPU_CHECK_KERNEL
 
   const DescriptorMeta meta = descriptor_meta(para_);
   backward_descriptor_radial<<<atom_grid, block_size>>>(
@@ -1770,19 +1586,10 @@ void TB::backward(
   grad_parameters_.copy_to_host(grad_parameters.data());
 }
 
-void TB::evaluate_all_bands(const double* parameters, std::vector<float>& eigenvalues)
+void NeSK::evaluate_all_bands(const double* parameters, std::vector<float>& eigenvalues)
 {
   compute_model(parameters);
-  solve_all_bands(eigenvalues);
-}
-
-void TB::solve_all_bands(std::vector<float>& eigenvalues, Result* result)
-{
   eigenvalues.assign(static_cast<std::size_t>(num_kpoints_) * num_orbitals_, 0.0f);
-  if (result) {
-    result->eigenvectors_real.resize(eigenvalues.size() * num_orbitals_);
-    result->eigenvectors_imag.resize(result->eigenvectors_real.size());
-  }
   std::vector<float> batch_eigenvalues;
   std::vector<int> k_indices(k_batch_size_);
 
@@ -1792,7 +1599,7 @@ void TB::solve_all_bands(std::vector<float>& eigenvalues, Result* result)
       k_indices[t] = (start + t) % num_kpoints_;
     }
 
-    solve_bands(k_indices, batch_eigenvalues, result != nullptr);
+    solve_bands(k_indices, batch_eigenvalues, false);
 
     for (int t = 0; t < valid; ++t) {
       const std::size_t src = static_cast<std::size_t>(t) * num_orbitals_;
@@ -1801,37 +1608,8 @@ void TB::solve_all_bands(std::vector<float>& eigenvalues, Result* result)
         batch_eigenvalues.begin() + src,
         batch_eigenvalues.begin() + src + num_orbitals_,
         eigenvalues.begin() + dst);
-      if (result) {
-        const std::size_t begin = src * num_orbitals_;
-        const std::size_t end = (src + num_orbitals_) * num_orbitals_;
-        std::copy(
-          eigenvectors_real_.begin() + begin,
-          eigenvectors_real_.begin() + end,
-          result->eigenvectors_real.begin() + dst * num_orbitals_);
-        std::copy(
-          eigenvectors_imag_.begin() + begin,
-          eigenvectors_imag_.begin() + end,
-          result->eigenvectors_imag.begin() + dst * num_orbitals_);
-      }
     }
   }
   eigenvectors_real_.clear();
   eigenvectors_imag_.clear();
-}
-
-void TB::forward(const double* parameters, TB::Result& result)
-{
-  compute_model(parameters);
-  result.descriptors.resize(static_cast<std::size_t>(num_atoms_) * para_.dim);
-  descriptors_.copy_to_host(result.descriptors.data());
-  result.onsite = onsite_host_;
-  result.hopping = hopping_host_;
-  result.num_orbitals = num_orbitals_;
-  result.num_kpoints = num_kpoints_;
-
-  std::vector<int> all_kpoints(num_kpoints_);
-  std::iota(all_kpoints.begin(), all_kpoints.end(), 0);
-  build_hamiltonians(all_kpoints, result.hamiltonian_real, result.hamiltonian_imag);
-
-  solve_all_bands(result.eigenvalues, &result);
 }

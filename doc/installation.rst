@@ -30,7 +30,7 @@ Compilation
 ===========
 
 Choose one build method.
-Both produce ``gpumd``, ``nep``, and ``tb`` by default.
+Both produce ``gpumd``, ``nep``, and ``nesk`` by default.
 
 .. tabs::
 
@@ -95,12 +95,16 @@ For example, in a Linux shell after a Make build::
   export PATH="/path/to/GPUMD/src:$PATH"
 
 Replace ``/path/to/GPUMD/src`` with your executable directory; for a CMake build, use ``/path/to/GPUMD/build`` instead.
-Then run ``gpumd`` from the simulation directory or ``nep`` from the training directory.
-Follow the :ref:`MD workflow <gpumd_executable>` or :ref:`NEP training and prediction workflow <nep_executable>` for the required inputs and outputs.
-The repository's `examples directory <https://github.com/brucefan1983/GPUMD/tree/master/examples>`_ provides examples for both programs.
+Then run ``gpumd``, ``nep``, or ``nesk`` from the corresponding calculation directory.
+Follow the :ref:`MD workflow <gpumd_executable>`, :ref:`NEP workflow <nep_executable>`, or :ref:`NeSK workflow <nesk_executable>` for the required inputs and outputs.
+The repository's `examples directory <https://github.com/brucefan1983/GPUMD/tree/master/examples>`_ provides examples for ``gpumd`` and ``nep``.
 
 GPU selection and multi-GPU execution
 =====================================
+
+The ``nesk`` executable uses a single GPU. On CUDA systems, select it with ``CUDA_VISIBLE_DEVICES``, for example::
+
+  CUDA_VISIBLE_DEVICES=0 nesk
 
 The ``nep`` executable uses all GPUs visible to the process. On CUDA systems,
 use ``CUDA_VISIBLE_DEVICES`` to select a subset, for example::

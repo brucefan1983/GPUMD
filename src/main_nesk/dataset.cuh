@@ -23,23 +23,22 @@
 
 class Parameters;
 
-struct Neighbor {
-  int i;
-  int j;
-  int sx;
-  int sy;
-  int sz;
-  double dx;
-  double dy;
-  double dz;
-  double r;
-};
-
 class Dataset
 {
 public:
+  struct Neighbor {
+    int i;
+    int j;
+    int sx;
+    int sy;
+    int sz;
+    double dx;
+    double dy;
+    double dz;
+    double r;
+  };
+
   struct Atom {
-    std::string symbol;
     int type = -1;
     std::array<double, 3> position;
   };
@@ -48,51 +47,47 @@ public:
     int num_atoms = 0;
     std::array<std::array<double, 3>, 3> lattice{};
     std::vector<Atom> atoms;
-    double volume = 0.0;
   };
 
-  int index = -1;
+  Structure structure_;
+  std::vector<std::array<double, 3>> kpoints_;
+  std::vector<std::array<double, 3>> kpoints_cart_;
+  std::vector<std::vector<double>> bands_;
 
-  Structure structure;
-  std::vector<std::array<double, 3>> kpoints;
-  std::vector<std::array<double, 3>> kpoints_cart;
-  std::vector<std::vector<double>> bands;
-
-  std::vector<Neighbor> neighbors_radial;
-  std::vector<Neighbor> neighbors_angular;
-  std::vector<Neighbor> hopping_bonds;
+  std::vector<Neighbor> neighbors_radial_;
+  std::vector<Neighbor> neighbors_angular_;
+  std::vector<Neighbor> hopping_bonds_;
 
 private:
   friend class DatasetCollection;
   Dataset() = default;
   void build_cartesian_kpoints();
-  void build_neighbors(const Parameters& para);
+  void build_neighbors(const Parameters& para, double volume);
 };
 
 class DatasetCollection
 {
 public:
-  DatasetCollection(const Parameters& para, const std::string& filename, bool optional = false);
+  DatasetCollection(const Parameters& para, const std::string& filename);
 
   int size() const { return static_cast<int>(structures_.size()); }
   const Dataset& operator[](int i) const { return structures_[i]; }
-  void print_summary() const;
-  bool has_reference() const { return !structures_.empty() && !structures_.front().bands.empty(); }
+  void print_summary(const char* title) const;
+  void resolve_prediction_band_range(Parameters& para);
+  bool has_reference() const { return !structures_.empty() && !structures_.front().bands_.empty(); }
 
   class Batch
   {
   public:
     Batch(const Parameters& para, const DatasetCollection& dataset);
-    void next();
+    int next();
     int estimated_steps_per_epoch() const;
-    const std::vector<int>& structure_indices() const { return structure_indices_; }
     const std::vector<int>& k_indices(int s) const { return k_indices_[s]; }
 
   private:
     std::vector<int> structure_permutation_;
     std::size_t structure_cursor_ = 0;
     std::mt19937 structure_rng_;
-    std::vector<int> structure_indices_;
     std::vector<std::vector<int>> k_permutations_;
     std::vector<std::size_t> k_cursors_;
     std::vector<std::mt19937> k_rngs_;

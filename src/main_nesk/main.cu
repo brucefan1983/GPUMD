@@ -28,7 +28,6 @@ Major contributors:
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <memory>
 
 namespace
 {
@@ -38,7 +37,8 @@ void print_welcome_information()
          "***************************************************************\n"
          "*                 Welcome to use GPUMD                        *\n"
          "*       (Graphics Processing Units Molecular Dynamics)        *\n"
-         "*                  This is the tb executable                  *\n"
+         "*                 This is the nesk executable                 *\n"
+         "*                  NeSK: Neural Slater-Koster                 *\n"
          "***************************************************************\n\n");
 }
 } // namespace
@@ -55,21 +55,13 @@ int main(int argc, char** argv)
 
   const auto begin = std::chrono::high_resolution_clock::now();
   Parameters para;
+  DatasetCollection dataset(para, "train.xyz");
+  dataset.resolve_prediction_band_range(para);
   para.print();
+  dataset.print_summary(
+    para.prediction ? "Prediction dataset summary" : "Training dataset summary");
 
-  DatasetCollection train(para, "train.xyz");
-  std::unique_ptr<DatasetCollection> test;
-  if (!para.prediction) {
-    test.reset(new DatasetCollection(para, "test.xyz", true));
-  }
-  printf(para.prediction ? "Prediction data (train.xyz):\n" : "Training set:\n");
-  train.print_summary();
-  if (test && test->size()) {
-    printf("Test set:\n");
-    test->print_summary();
-  }
-
-  Fitness fitness(para, train, test.get());
+  Fitness fitness(para, dataset);
   if (para.prediction) {
     fitness.predict();
   } else {
@@ -80,7 +72,7 @@ int main(int argc, char** argv)
   const auto finish = std::chrono::high_resolution_clock::now();
   const std::chrono::duration<double> elapsed = finish - begin;
   print_line_1();
-  printf("Finished running tb in %.3f s.\n", elapsed.count());
+  printf("Finished running nesk in %.3f s.\n", elapsed.count());
   print_line_2();
   return EXIT_SUCCESS;
 }

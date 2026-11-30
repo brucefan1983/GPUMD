@@ -30,6 +30,14 @@ Major contributors:
 #include <cstdlib>
 #include <limits>
 
+namespace
+{
+constexpr double lr_factor = 0.5;
+constexpr int lr_patience_min = 2;
+constexpr int lr_patience_steps = 1000;
+constexpr double lr_rel_threshold = 1.0e-3;
+} // namespace
+
 AdamW::AdamW(const Parameters& para, Fitness& fitness)
   : para_(para), fitness_(fitness), number_of_variables_(para.number_of_variables)
 {
@@ -39,7 +47,7 @@ AdamW::AdamW(const Parameters& para, Fitness& fitness)
   gradient_.assign(number_of_variables_, 0.0);
   steps_per_epoch_ = std::max(1, fitness_.estimated_steps_per_epoch());
   resolved_plateau_patience_ =
-    para_.lr_scheduler_explicit ? para_.lr_patience : (steps_per_epoch_ == 1 ? 15 : 5);
+    std::max(lr_patience_min, 1 + (lr_patience_steps - 1) / steps_per_epoch_);
   current_learning_rate_ = para_.learning_rate;
 }
 
@@ -73,7 +81,7 @@ void AdamW::adamw_update(const int step_index, const double learning_rate)
     const double vhat = second_moment_[v] / corr2;
     parameters_[v] = p_after_decay - learning_rate * (mhat / (std::sqrt(vhat) + epsilon));
     if (!std::isfinite(parameters_[v])) {
-      PRINT_INPUT_ERROR("AdamW produced a non-finite TB parameter.");
+      PRINT_INPUT_ERROR("AdamW produced a non-finite NeSK parameter.");
     }
   }
 }
@@ -84,7 +92,7 @@ void AdamW::update_epoch_scheduler(const double epoch_average_loss)
     return;
   }
 
-  if (epoch_average_loss < scheduler_plateau_best_ * (1.0 - para_.lr_rel_threshold)) {
+  if (epoch_average_loss < scheduler_plateau_best_ * (1.0 - lr_rel_threshold)) {
     scheduler_plateau_best_ = epoch_average_loss;
     scheduler_bad_epochs_ = 0;
   } else {
@@ -92,7 +100,7 @@ void AdamW::update_epoch_scheduler(const double epoch_average_loss)
   }
 
   if (scheduler_bad_epochs_ > resolved_plateau_patience_) {
-    current_learning_rate_ = std::max(para_.lr_min, current_learning_rate_ * para_.lr_factor);
+    current_learning_rate_ = std::max(para_.lr_min, current_learning_rate_ * lr_factor);
     scheduler_bad_epochs_ = 0;
   }
 }
@@ -108,7 +116,7 @@ void AdamW::train()
   if (para_.maximum_epoch > std::numeric_limits<int>::max() / steps_per_epoch_) {
     PRINT_INPUT_ERROR("Requested epoch count produces too many AdamW steps.");
   }
-  fitness_.print_training_header(steps_per_epoch_, resolved_plateau_patience_);
+  fitness_.print_training_header();
 
   for (int epoch_index = 0; epoch_index < para_.maximum_epoch; ++epoch_index) {
     const int epoch = epoch_index + 1;
@@ -129,7 +137,7 @@ void AdamW::train()
     }
 
     const double average_total_loss =
-      fitness_.report_epoch(epoch, parameters_.data(), lr, mean_abs_parameter(), epoch_seconds_sum);
+      fitness_.report_epoch(epoch, lr, mean_abs_parameter(), epoch_seconds_sum);
     if (!loss_comparable) {
       scheduler_plateau_best_ = 1.0e30;
       scheduler_bad_epochs_ = 0;
@@ -137,10 +145,7 @@ void AdamW::train()
     }
     update_epoch_scheduler(average_total_loss);
     if (plateau_at_min_learning_rate()) {
-      printf(
-        "  Plateau scheduler reached the minimum learning rate at epoch %d; "
-        "training stops at this epoch.\n",
-        epoch);
+      printf("\nTraining stopped at epoch %d: minimum learning rate reached.\n", epoch);
       break;
     }
   }
