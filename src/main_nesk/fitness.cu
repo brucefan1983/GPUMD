@@ -28,7 +28,6 @@ Major contributors:
 #include <cstdlib>
 #include <fstream>
 #include <iomanip>
-#include <limits>
 #include <numeric>
 
 Fitness::Fitness(const Parameters& para, const DatasetCollection& dataset)
@@ -107,14 +106,14 @@ void Fitness::correct_energy_shift(const double* parameters)
 
     const int num_orbitals = model.num_orbitals();
     double weighted_error = 0.0;
-    for (std::size_t k = 0; k < data.kpoints.size(); ++k) {
+    for (std::size_t k = 0; k < data.kpoints_.size(); ++k) {
       const std::size_t offset = k * num_orbitals;
       for (int n = 0; n < band_count; ++n) {
-        const double difference = static_cast<double>(eigenvalues[offset + n]) - data.bands[k][n];
+        const double difference = static_cast<double>(eigenvalues[offset + n]) - data.bands_[k][n];
         weighted_error += para_.band_weights[n] * difference;
       }
     }
-    sum_structure_bias += weighted_error / (data.kpoints.size() * band_weight_sum);
+    sum_structure_bias += weighted_error / (data.kpoints_.size() * band_weight_sum);
   }
 
   energy_shift_ = -sum_structure_bias / dataset_.size();
@@ -143,7 +142,7 @@ double Fitness::band_mse_from_eigenvalues(
     const std::size_t offset = kb * num_orbitals;
     for (int n = 0; n < band_count; ++n) {
       const double difference =
-        static_cast<double>(eigenvalues[offset + n]) + energy_shift_ - data.bands[k][n];
+        static_cast<double>(eigenvalues[offset + n]) + energy_shift_ - data.bands_[k][n];
       const double weight = para_.band_weights[n];
       weighted_squared_error += weight * difference * difference;
     }
@@ -179,11 +178,11 @@ double Fitness::evaluate_dispersion(
 
   for (std::size_t a = 0; a < k_indices.size(); ++a) {
     const int ka = k_indices[a];
-    const auto& kca = data.kpoints_cart[ka];
+    const auto& kca = data.kpoints_cart_[ka];
     const std::size_t offset_a = a * num_orbitals;
     for (std::size_t b = a + 1; b < k_indices.size(); ++b) {
       const int kb = k_indices[b];
-      const auto& kcb = data.kpoints_cart[kb];
+      const auto& kcb = data.kpoints_cart_[kb];
       const double dx = kcb[0] - kca[0];
       const double dy = kcb[1] - kca[1];
       const double dz = kcb[2] - kca[2];
@@ -206,7 +205,7 @@ double Fitness::evaluate_dispersion(
         }
         const double predicted_delta = static_cast<double>(eigenvalues[offset_b + n]) -
                                        static_cast<double>(eigenvalues[offset_a + n]);
-        const double ref_delta = data.bands[kb][n] - data.bands[ka][n];
+        const double ref_delta = data.bands_[kb][n] - data.bands_[ka][n];
         const double slope_error = (predicted_delta - ref_delta) / dk;
         if (gradient) {
           const double contribution = prefactor * band_weight * dk * locality * slope_error;
@@ -251,7 +250,7 @@ void Fitness::accumulate_eigenvalue_gradient(
         if (weight <= 0.0) {
           continue;
         }
-        const double diff = static_cast<double>(eigenvalues[offset + n]) - data.bands[k][n];
+        const double diff = static_cast<double>(eigenvalues[offset + n]) - data.bands_[k][n];
         eigenvalue_gradient[offset + n] += prefactor * weight * diff;
       }
     }
@@ -281,7 +280,7 @@ double Fitness::evaluate_all_bands(const double* parameters, const bool reuse_fu
       models_[s]->evaluate_all_bands(parameters, eigenvalues_[s]);
     }
     if (has_reference) {
-      std::vector<int> all_k(dataset_[s].kpoints.size());
+      std::vector<int> all_k(dataset_[s].kpoints_.size());
       std::iota(all_k.begin(), all_k.end(), 0);
       sum_structure_band_mse += band_mse_from_eigenvalues(
         s, eigenvalues_[s], all_k, num_reference_bands_, para_.band_weight_sum);
@@ -299,16 +298,16 @@ double Fitness::band_mae_from_eigenvalues() const
     const auto& eigenvalues = eigenvalues_[s];
     const int num_orbitals = models_[s]->num_orbitals();
     double weighted_absolute_error = 0.0;
-    for (std::size_t k = 0; k < data.kpoints.size(); ++k) {
+    for (std::size_t k = 0; k < data.kpoints_.size(); ++k) {
       const std::size_t offset = k * num_orbitals;
       for (int n = 0; n < num_reference_bands_; ++n) {
         const double difference =
-          static_cast<double>(eigenvalues[offset + n]) + energy_shift_ - data.bands[k][n];
+          static_cast<double>(eigenvalues[offset + n]) + energy_shift_ - data.bands_[k][n];
         weighted_absolute_error += para_.band_weights[n] * std::fabs(difference);
       }
     }
     sum_structure_band_mae +=
-      weighted_absolute_error / (data.kpoints.size() * para_.band_weight_sum);
+      weighted_absolute_error / (data.kpoints_.size() * para_.band_weight_sum);
   }
   return sum_structure_band_mae / dataset_.size();
 }
@@ -318,20 +317,20 @@ void Fitness::write_bands(
 {
   const Dataset& data = dataset_[structure_index];
   const int num_orbitals = models_[structure_index]->num_orbitals();
-  const int nk = static_cast<int>(data.kpoints.size());
+  const int nk = static_cast<int>(data.kpoints_.size());
   if (eigenvalues.size() != static_cast<std::size_t>(nk) * num_orbitals) {
     PRINT_INPUT_ERROR("Full-k eigenvalues are required when writing band outputs.");
   }
 
   for (int k = 0; k < nk; ++k) {
-    const auto& kp = data.kpoints[k];
+    const auto& kp = data.kpoints_[k];
     output << structure_index << " " << k << " " << kp[0] << " " << kp[1] << " " << kp[2];
     const std::size_t offset = static_cast<std::size_t>(k) * num_orbitals;
     for (int n = 0; n < num_reference_bands_; ++n) {
       output << " " << (static_cast<double>(eigenvalues[offset + n]) + energy_shift_);
     }
-    for (int n = 0; n < num_reference_bands_ && !data.bands.empty(); ++n) {
-      output << " " << data.bands[k][n];
+    for (int n = 0; n < num_reference_bands_ && !data.bands_.empty(); ++n) {
+      output << " " << data.bands_[k][n];
     }
     output << "\n";
   }
@@ -396,27 +395,13 @@ void Fitness::predict()
   printf("Bands saved to band_train.out.\n");
 }
 
-int Fitness::curriculum_epoch_count() const
-{
-  if (para_.band_curriculum <= 0) {
-    return 0;
-  }
-  const int num_bands = para_.band_max - para_.band_min;
-  if (num_bands > std::numeric_limits<int>::max() / para_.band_curriculum) {
-    PRINT_INPUT_ERROR("band_curriculum produces too many curriculum epochs.");
-  }
-  return num_bands * para_.band_curriculum;
-}
-
 bool Fitness::begin_epoch(const int epoch)
 {
-  const int count = para_.band_curriculum <= 0
-                      ? num_reference_bands_
-                      : std::min(num_reference_bands_, 1 + (epoch - 1) / para_.band_curriculum);
+  const int count = std::min(num_reference_bands_, epoch);
   set_active_band_count(count);
   epoch_loss_sum_ = epoch_band_sum_ = 0.0;
   epoch_steps_ = 0;
-  return epoch > curriculum_epoch_count();
+  return epoch > num_reference_bands_;
 }
 
 void Fitness::compute(const double* parameters, std::vector<double>& gradient)

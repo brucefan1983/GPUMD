@@ -27,13 +27,11 @@ Major contributors:
 #ifdef USE_HIP
 #include <hip/hip_complex.h>
 #include <hipsolver/hipsolver.h>
-typedef hipFloatComplex gpuFloatComplex;
 #define gpusolverDnCheevjBatched_bufferSize hipsolverDnCheevjBatched_bufferSize
 #define gpusolverDnCheevjBatched hipsolverDnCheevjBatched
 #else
 #include <cuComplex.h>
 #include <cusolverDn.h>
-typedef cuComplex gpuFloatComplex;
 #define gpusolverDnCheevjBatched_bufferSize cusolverDnCheevjBatched_bufferSize
 #define gpusolverDnCheevjBatched cusolverDnCheevjBatched
 #endif
@@ -696,7 +694,8 @@ void copy_to_gpu(const std::vector<double>& source, GPU_Vector<float>& target)
 
 } // namespace
 
-void NeSK::NeighborList::initialize(const int num_atoms, const std::vector<Neighbor>& neighbors)
+void NeSK::NeighborList::initialize(
+  const int num_atoms, const std::vector<Dataset::Neighbor>& neighbors)
 {
   std::vector<int> counts(num_atoms, 0), offsets(num_atoms);
   for (const auto& neighbor : neighbors) {
@@ -731,16 +730,16 @@ void NeSK::NeighborList::initialize(const int num_atoms, const std::vector<Neigh
 
 void NeSK::copy_neighbor_lists_to_gpu()
 {
-  radial_.initialize(num_atoms_, dataset_.neighbors_radial);
-  angular_.initialize(num_atoms_, dataset_.neighbors_angular);
+  radial_.initialize(num_atoms_, dataset_.neighbors_radial_);
+  angular_.initialize(num_atoms_, dataset_.neighbors_angular_);
 
   std::vector<int> bi(num_bonds_);
   std::vector<int> bj(num_bonds_);
   std::vector<float> br(num_bonds_);
   for (int b = 0; b < num_bonds_; ++b) {
-    bi[b] = dataset_.hopping_bonds[b].i;
-    bj[b] = dataset_.hopping_bonds[b].j;
-    br[b] = static_cast<float>(dataset_.hopping_bonds[b].r);
+    bi[b] = dataset_.hopping_bonds_[b].i;
+    bj[b] = dataset_.hopping_bonds_[b].j;
+    br[b] = static_cast<float>(dataset_.hopping_bonds_[b].r);
   }
   copy_to_gpu(bi, bond_i_);
   copy_to_gpu(bj, bond_j_);
@@ -1088,6 +1087,12 @@ void make_block(
 } // namespace
 
 struct NeSK::Eigensolver {
+#ifdef USE_HIP
+  using gpuFloatComplex = hipFloatComplex;
+#else
+  using gpuFloatComplex = cuComplex;
+#endif
+
   std::size_t N_;
   std::size_t batch_size_;
   std::size_t M_;
@@ -1201,9 +1206,9 @@ struct NeSK::Eigensolver {
 
 NeSK::NeSK(const Parameters& para, const Dataset& dataset) : para_(para), dataset_(dataset)
 {
-  num_atoms_ = dataset_.structure.num_atoms;
-  num_bonds_ = static_cast<int>(dataset_.hopping_bonds.size());
-  num_kpoints_ = static_cast<int>(dataset_.kpoints.size());
+  num_atoms_ = dataset_.structure_.num_atoms;
+  num_bonds_ = static_cast<int>(dataset_.hopping_bonds_.size());
+  num_kpoints_ = static_cast<int>(dataset_.kpoints_.size());
   orbitals_per_atom_ = para_.orbitals_per_atom;
   num_orbitals_ = orbitals_per_atom_ * num_atoms_;
 
@@ -1224,7 +1229,7 @@ NeSK::NeSK(const Parameters& para, const Dataset& dataset) : para_(para), datase
 
   std::vector<int> atom_types(num_atoms_);
   for (int i = 0; i < num_atoms_; ++i) {
-    atom_types[i] = dataset_.structure.atoms[i].type;
+    atom_types[i] = dataset_.structure_.atoms[i].type;
   }
   copy_to_gpu(atom_types, atom_types_);
 
@@ -1263,15 +1268,15 @@ void NeSK::precompute_sk_derivative_blocks()
   active_hopping_outputs_.assign(num_bonds_, 0);
 
   for (int b = 0; b < num_bonds_; ++b) {
-    const Neighbor& bond = dataset_.hopping_bonds[b];
+    const Dataset::Neighbor& bond = dataset_.hopping_bonds_[b];
     if (bond.r <= 0.0) {
       PRINT_INPUT_ERROR("Cannot precompute SK derivatives for a zero-length bond.");
     }
     const double l = bond.dx / bond.r;
     const double m = bond.dy / bond.r;
     const double n = bond.dz / bond.r;
-    const int ti = dataset_.structure.atoms[bond.i].type;
-    const int tj = dataset_.structure.atoms[bond.j].type;
+    const int ti = dataset_.structure_.atoms[bond.i].type;
+    const int tj = dataset_.structure_.atoms[bond.j].type;
     const int outputs = para_.hopping_outputs_for_pair(ti, tj);
     active_hopping_outputs_[b] = outputs;
 
@@ -1328,7 +1333,7 @@ void NeSK::build_hamiltonians(
   }
 
   for (int b = 0; b < num_bonds_; ++b) {
-    const Neighbor& bond = dataset_.hopping_bonds[b];
+    const Dataset::Neighbor& bond = dataset_.hopping_bonds_[b];
     if (bond.r <= 0.0) {
       PRINT_INPUT_ERROR("Encountered a zero-length hopping bond.");
     }
@@ -1337,8 +1342,8 @@ void NeSK::build_hamiltonians(
     const double m = bond.dy / bond.r;
     const double n = bond.dz / bond.r;
 
-    const int ti = dataset_.structure.atoms[bond.i].type;
-    const int tj = dataset_.structure.atoms[bond.j].type;
+    const int ti = dataset_.structure_.atoms[bond.i].type;
+    const int tj = dataset_.structure_.atoms[bond.j].type;
     const std::size_t hop0 = static_cast<std::size_t>(para_.max_hopping_outputs) * b;
     std::array<double, 100> block{};
     make_block(orbitals_per_atom_, ti, tj, l, m, n, hopping_host_.data() + hop0, block.data());
@@ -1347,7 +1352,7 @@ void NeSK::build_hamiltonians(
     const int oj = orbitals_per_atom_ * bond.j;
 
     for (int kb = 0; kb < batch_size; ++kb) {
-      const auto& kp = dataset_.kpoints[k_indices[kb]];
+      const auto& kp = dataset_.kpoints_[k_indices[kb]];
       const double k_dot_s = kp[0] * bond.sx + kp[1] * bond.sy + kp[2] * bond.sz;
       const double angle = TWO_PI * k_dot_s;
       const double phase_r = std::cos(angle);
@@ -1470,12 +1475,12 @@ void NeSK::backward(
   const std::size_t local_block_size =
     static_cast<std::size_t>(orbitals_per_atom_) * orbitals_per_atom_;
   for (int b = 0; b < num_bonds_; ++b) {
-    const Neighbor& bond = dataset_.hopping_bonds[b];
+    const Dataset::Neighbor& bond = dataset_.hopping_bonds_[b];
     const int oi = orbitals_per_atom_ * bond.i;
     const int oj = orbitals_per_atom_ * bond.j;
     const int outputs = active_hopping_outputs_[b];
     for (int kb = 0; kb < k_batch_size_; ++kb) {
-      const auto& kp = dataset_.kpoints[k_indices[kb]];
+      const auto& kp = dataset_.kpoints_[k_indices[kb]];
       const double angle = TWO_PI * (kp[0] * bond.sx + kp[1] * bond.sy + kp[2] * bond.sz);
       const double pr = std::cos(angle);
       const double pi = -std::sin(angle);

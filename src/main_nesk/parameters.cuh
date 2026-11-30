@@ -25,7 +25,6 @@ public:
 
   std::vector<std::string> elements;
   int num_types = 0;
-  std::string basis = "sp3";
   double rc_radial = 5.0;
   double rc_angular = 4.0;
   double rc_hopping = 5.0;
@@ -66,22 +65,17 @@ public:
   double learning_rate = 1.0e-2;
   double weight_decay = 0.005;
 
-  double lr_factor = 0.5;
-  int lr_patience_min = 2;
-  int lr_patience_steps = 1000;
-  double lr_rel_threshold = 1.0e-3;
-  double lr_min = 1.0e-5;
+  const double lr_min = 1.0e-5;
 
   int k_batch = 32;
 
   int band_min = 0;
   int band_max = 6;
-  int band_curriculum = 1;
   std::vector<double> band_weights;
   double band_weight_sum;
 
-  bool has_d_shell() const { return basis == "sp3d5" || basis == "sp3d5sstar"; }
-  bool has_sstar_shell() const { return basis == "sp3sstar" || basis == "sp3d5sstar"; }
+  bool has_d_shell() const { return basis_ == "sp3d5" || basis_ == "sp3d5sstar"; }
+  bool has_sstar_shell() const { return basis_ == "sp3sstar" || basis_ == "sp3d5sstar"; }
 
   int hopping_outputs_for_pair(int type_a, int type_b) const;
 
@@ -97,6 +91,7 @@ public:
     double energy_shift) const;
 
 private:
+  std::string basis_ = "sp3";
   struct BandWeightRange {
     int band_min = 0;
     int band_max = 0;

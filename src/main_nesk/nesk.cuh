@@ -15,14 +15,13 @@
 
 #pragma once
 
+#include "dataset.cuh"
 #include "utilities/gpu_vector.cuh"
 
 #include <memory>
 #include <vector>
 
 class Parameters;
-class Dataset;
-struct Neighbor;
 
 class NeSK
 {
@@ -59,7 +58,7 @@ private:
   struct NeighborList {
     GPU_Vector<int> nn_sum_, nn_, nl_;
     GPU_Vector<float> dx_, dy_, dz_;
-    void initialize(int num_atoms, const std::vector<Neighbor>& neighbors);
+    void initialize(int num_atoms, const std::vector<Dataset::Neighbor>& neighbors);
   };
   NeighborList radial_, angular_;
   GPU_Vector<int> bond_i_;

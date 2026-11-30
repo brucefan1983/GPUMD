@@ -59,7 +59,6 @@ private:
   void initialize_global_scaler();
   void set_q_scaler(const std::vector<float>& scaler);
   void set_active_band_count(int count);
-  int curriculum_epoch_count() const;
   void correct_energy_shift(const double* parameters);
 
   double evaluate_all_bands(const double* parameters, bool reuse_full_bands = false);

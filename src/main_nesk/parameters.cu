@@ -99,7 +99,6 @@ void Parameters::read_input(const std::string& filename)
         PRINT_INPUT_ERROR(("Keyword '" + keyword + "' is not used in prediction mode.").c_str());
       }
     }
-    band_curriculum = 0;
     if (!keywords.count("band_range")) {
       band_max = 0;
     }
@@ -231,7 +230,7 @@ void Parameters::write_model_file(
     output << " " << element;
   }
   output << "\nformat_version 1\n";
-  output << "basis " << basis << "\n";
+  output << "basis " << basis_ << "\n";
   output << "cutoff " << rc_radial << " " << rc_angular << " " << rc_hopping << "\n";
   output << "n_max " << n_max_radial << " " << n_max_angular << "\n";
   output << "basis_size " << basis_size_radial << " " << basis_size_angular << "\n";
@@ -285,7 +284,7 @@ void Parameters::parse_keyword(const std::vector<std::string>& tokens, const std
   if (keyword == "prediction") {
     prediction = read_int();
   } else if (keyword == "basis") {
-    basis = next();
+    basis_ = next();
   } else if (keyword == "cutoff") {
     rc_radial = read_double();
     rc_angular = read_double();
@@ -350,7 +349,7 @@ void Parameters::validate() const
       }
     }
   }
-  if (basis != "sp3" && basis != "sp3sstar" && basis != "sp3d5" && basis != "sp3d5sstar") {
+  if (basis_ != "sp3" && basis_ != "sp3sstar" && basis_ != "sp3d5" && basis_ != "sp3d5sstar") {
     PRINT_INPUT_ERROR("basis must be one of: sp3, sp3sstar, sp3d5, sp3d5sstar.");
   }
   if (rc_radial <= 0.0 || rc_angular <= 0.0 || rc_hopping <= 0.0) {
@@ -393,26 +392,11 @@ void Parameters::validate() const
   if (weight_decay < 0.0 || !std::isfinite(weight_decay)) {
     PRINT_INPUT_ERROR("weight_decay must be finite and non-negative.");
   }
-  if (!(lr_factor > 0.0 && lr_factor < 1.0) || !std::isfinite(lr_factor)) {
-    PRINT_INPUT_ERROR("The internal learning-rate decay factor must lie in (0,1).");
-  }
-  if (lr_patience_min < 0 || lr_patience_steps <= 0) {
-    PRINT_INPUT_ERROR("The internal plateau patience settings are invalid.");
-  }
-  if (lr_rel_threshold < 0.0 || !std::isfinite(lr_rel_threshold)) {
-    PRINT_INPUT_ERROR("The internal relative threshold must be finite and non-negative.");
-  }
-  if (lr_min <= 0.0 || !std::isfinite(lr_min)) {
-    PRINT_INPUT_ERROR("The internal minimum learning rate must be finite and positive.");
-  }
   if (learning_rate < lr_min) {
     PRINT_INPUT_ERROR("learning_rate must be at least the internal minimum learning rate.");
   }
   if (k_batch <= 0) {
     PRINT_INPUT_ERROR("batch must be positive.");
-  }
-  if (band_curriculum < 0) {
-    PRINT_INPUT_ERROR("band_curriculum must be non-negative.");
   }
   if (!prediction || band_max != 0) {
     validate_band_selection();
@@ -454,22 +438,22 @@ int Parameters::hopping_block_size(const int outputs) const
 
 void Parameters::derive_model_sizes()
 {
-  if (basis == "sp3") {
+  if (basis_ == "sp3") {
     orbitals_per_atom = 4;
     num_onsite_outputs = 2;
     num_hopping_outputs_homo = 4;
     num_hopping_outputs_hetero = 5;
-  } else if (basis == "sp3sstar") {
+  } else if (basis_ == "sp3sstar") {
     orbitals_per_atom = 5;
     num_onsite_outputs = 3;
     num_hopping_outputs_homo = 7;
     num_hopping_outputs_hetero = 10;
-  } else if (basis == "sp3d5") {
+  } else if (basis_ == "sp3d5") {
     orbitals_per_atom = 9;
     num_onsite_outputs = 3;
     num_hopping_outputs_homo = 10;
     num_hopping_outputs_hetero = 14;
-  } else if (basis == "sp3d5sstar") {
+  } else if (basis_ == "sp3d5sstar") {
     orbitals_per_atom = 10;
     num_onsite_outputs = 4;
     num_hopping_outputs_homo = 14;
@@ -541,7 +525,7 @@ void Parameters::derive_band_weights()
   if (!(band_weight_sum > 0.0) || !std::isfinite(band_weight_sum)) {
     PRINT_INPUT_ERROR("Selected band weights must have a finite, positive sum.");
   }
-  if (band_curriculum > 0 && !(band_weights.front() > 0.0)) {
+  if (!prediction && !(band_weights.front() > 0.0)) {
     PRINT_INPUT_ERROR("The lowest selected band must have positive band_weight during training.");
   }
 }
@@ -572,7 +556,7 @@ void Parameters::print() const
     printf(" %s", element.c_str());
   }
   printf("\n");
-  printf("basis         = %s\n", basis.c_str());
+  printf("basis         = %s\n", basis_.c_str());
   printf("cutoff        = %g %g %g A\n", rc_radial, rc_angular, rc_hopping);
   printf("n_max         = %d %d\n", n_max_radial, n_max_angular);
   printf("basis_size    = %d %d\n", basis_size_radial, basis_size_angular);

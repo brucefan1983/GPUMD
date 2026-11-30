@@ -23,21 +23,21 @@
 
 class Parameters;
 
-struct Neighbor {
-  int i;
-  int j;
-  int sx;
-  int sy;
-  int sz;
-  double dx;
-  double dy;
-  double dz;
-  double r;
-};
-
 class Dataset
 {
 public:
+  struct Neighbor {
+    int i;
+    int j;
+    int sx;
+    int sy;
+    int sz;
+    double dx;
+    double dy;
+    double dz;
+    double r;
+  };
+
   struct Atom {
     int type = -1;
     std::array<double, 3> position;
@@ -49,14 +49,14 @@ public:
     std::vector<Atom> atoms;
   };
 
-  Structure structure;
-  std::vector<std::array<double, 3>> kpoints;
-  std::vector<std::array<double, 3>> kpoints_cart;
-  std::vector<std::vector<double>> bands;
+  Structure structure_;
+  std::vector<std::array<double, 3>> kpoints_;
+  std::vector<std::array<double, 3>> kpoints_cart_;
+  std::vector<std::vector<double>> bands_;
 
-  std::vector<Neighbor> neighbors_radial;
-  std::vector<Neighbor> neighbors_angular;
-  std::vector<Neighbor> hopping_bonds;
+  std::vector<Neighbor> neighbors_radial_;
+  std::vector<Neighbor> neighbors_angular_;
+  std::vector<Neighbor> hopping_bonds_;
 
 private:
   friend class DatasetCollection;
@@ -74,7 +74,7 @@ public:
   const Dataset& operator[](int i) const { return structures_[i]; }
   void print_summary(const char* title) const;
   void resolve_prediction_band_range(Parameters& para);
-  bool has_reference() const { return !structures_.empty() && !structures_.front().bands.empty(); }
+  bool has_reference() const { return !structures_.empty() && !structures_.front().bands_.empty(); }
 
   class Batch
   {
