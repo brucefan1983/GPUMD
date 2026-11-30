@@ -37,4 +37,4 @@ Notes
 -----
 
 Weight decay is applied directly to parameters.
-The loss reported in :ref:`loss.out <nesk_loss_out>` contains the band and dispersion terms.
+The band RMSE reported in :ref:`loss.out <nesk_loss_out>` does not include parameter decay.

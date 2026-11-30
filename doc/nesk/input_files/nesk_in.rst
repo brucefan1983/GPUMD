@@ -35,7 +35,6 @@ The following input explicitly lists common settings for a Si model::
   neuron           30 30
   band_range       0 6
   band_curriculum  1
-  dispersion       0 inf
   batch            1 32
   epoch            100
   seed             2024
@@ -51,6 +50,6 @@ To predict with a trained model, keep its model and band settings and add::
   prediction 1
 
 Place :ref:`nesk.txt <nesk_txt>` in the same directory and provide the prediction structures and k-points in :ref:`train.xyz <nesk_train_test_xyz>`.
-The model header is checked against ``nesk.in``, including the element order, basis, descriptor and network settings, band range, band weights, and dispersion settings.
+The model header is checked against ``nesk.in``, including the element order, basis, descriptor and network settings, band range and band weights.
 
 The :ref:`keyword reference <nesk_input_parameters>` groups all settings by purpose.

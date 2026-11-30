@@ -1,7 +1,7 @@
 .. _nesk_model:
 
-Model and training loss
-=======================
+Model and training
+==================
 
 NeSK (Neural Slater-Koster) combines NEP descriptors of atomic environments
 with a Slater-Koster tight-binding Hamiltonian.
@@ -110,8 +110,8 @@ point.
 For a structure containing :math:`N` atoms and :math:`M` orbitals per atom,
 the Hamiltonian has dimension :math:`NM`.
 
-Band selection and loss
------------------------
+Band selection and accuracy
+---------------------------
 
 Let :math:`B` be the number of selected bands and :math:`b_{\min}` the
 lower reference-band index specified by :ref:`band_range <kw_nesk_band_range>`.
@@ -144,22 +144,7 @@ With :ref:`band_curriculum <kw_nesk_band_curriculum>` enabled,
 Full-set evaluations use all selected bands and all supplied
 :math:`\mathbf k` points.
 
-The optimized data loss is
-
-.. math::
-
-   L = L_{\mathrm{band}} +
-   \lambda_{\mathrm{disp}} L_{\mathrm{disp}}.
-
-The optional dispersion term compares finite differences of band energies
-between pairs of :math:`\mathbf k` points, normalized by their Cartesian
-separation. Its definition and locality weighting are given under
-:ref:`dispersion <kw_nesk_dispersion>`.
-:math:`L_{\mathrm{band}}` and :math:`L` are in eV,
-:math:`L_{\mathrm{disp}}` is in eV Angstrom, and
-:math:`\lambda_{\mathrm{disp}}` is in inverse Angstrom.
-
-AdamW updates the model parameters using gradients of this loss.
+AdamW updates the model parameters during training.
 :ref:`weight_decay <kw_nesk_weight_decay>` controls a separate decoupled
 parameter decay.
 The learning rate is controlled by :ref:`learning_rate <kw_nesk_learning_rate>`

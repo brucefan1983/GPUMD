@@ -29,7 +29,7 @@ def binary_hash(path):
     return digest.hexdigest()
 
 
-def prepare_input(directory, name, basis, dispersion):
+def prepare_input(directory, name, basis, k_batch):
     directory.mkdir(parents=True, exist_ok=False)
     shutil.copyfile(FIXTURES / (name + ".xyz"), directory / "train.xyz")
     elements, band_max = DATASETS[name]
@@ -56,14 +56,13 @@ l_max 2
 neuron 4 4
 epoch 2
 seed 17
-batch 1 3
+batch 1 {k_batch}
 band_range 0 {band_max}
 band_curriculum 0
 band_weight 0 2 0.5
 band_weight 2 {band_max} 1.5
 learning_rate 0.003
 lr_scheduler plateau 0.5 20 3.0e-4 1.0e-6
-dispersion {dispersion} 0.9
 """)
     return metadata
 
@@ -81,15 +80,15 @@ def run_executable(executable, directory, timeout):
     check(result.returncode == 0, f"exit {result.returncode}; see {log}\n{result.stdout[-2500:]}")
 
 
-def run_training(executable, directory, name, basis, dispersion, timeout):
-    metadata = prepare_input(directory, name, basis, dispersion)
+def run_training(executable, directory, name, basis, k_batch, timeout):
+    metadata = prepare_input(directory, name, basis, k_batch)
     run_executable(executable, directory, timeout)
     check_training_outputs(directory, metadata)
     check(not (directory / "nesk.restart").exists(), "unexpected restart output")
 
 
 def run_prediction(executable, directory, basis, model, model_hash, timeout):
-    metadata = prepare_input(directory, "sige", basis, .2)
+    metadata = prepare_input(directory, "sige", basis, 3)
     with (directory / "nesk.in").open("a") as stream:
         stream.write("prediction 1\n")
     copied_model = directory / "nesk.txt"
@@ -145,20 +144,20 @@ def main():
 
     for name in datasets:
         for basis in bases:
-            for dispersion in (0, .2):
-                label = f"train_{name}_{basis}_dispersion_{dispersion}"
+            for k_batch in (1, 3):
+                label = f"train_{name}_{basis}_kbatch_{k_batch}"
                 record = {"name": label}
                 try:
                     outputs = {}
                     for version, executable in binaries.items():
                         directory = work / label / version / "train"
-                        run_training(executable, directory, name, basis, dispersion, args.timeout)
+                        run_training(executable, directory, name, basis, k_batch, args.timeout)
                         outputs[version] = directory
-                        if name == "sige" and dispersion == .2 and version == "old":
+                        if name == "sige" and k_batch == 3 and version == "old":
                             model = directory / "nesk.txt"
                             prediction_models[basis] = (model, binary_hash(model))
                     # Allow for GPU run-to-run variation in this case's model parameters.
-                    factor = 5 if label == "train_graphene_sp3sstar_dispersion_0.2" else 1
+                    factor = 5 if label == "train_graphene_sp3sstar_kbatch_3" else 1
                     record["parameter_atol"] = factor * args.atol
                     record["max_abs_difference"] = compare_outputs(
                         outputs["old"], outputs["new"], args.atol, args.rtol,
@@ -170,8 +169,8 @@ def main():
 
     if "sige" in datasets:
         for basis in bases:
-            label = f"predict_sige_{basis}_dispersion_0.2"
-            training_case = f"train_sige_{basis}_dispersion_0.2"
+            label = f"predict_sige_{basis}_kbatch_3"
+            training_case = f"train_sige_{basis}_kbatch_3"
             record = {"name": label, "training_case": training_case}
             if basis not in prediction_models:
                 record.update(status="SKIP", error=f"baseline training failed: {training_case}")

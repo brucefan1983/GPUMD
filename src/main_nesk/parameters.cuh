@@ -87,9 +87,6 @@ public:
   std::vector<double> band_weights;
   double band_weight_sum;
 
-  double dispersion_weight = 0.0;
-  double dispersion_sigma = std::numeric_limits<double>::infinity();
-
   bool is_sp3() const { return basis == "sp3"; }
   bool is_sp3sstar() const { return basis == "sp3sstar"; }
   bool is_sp3d5() const { return basis == "sp3d5"; }

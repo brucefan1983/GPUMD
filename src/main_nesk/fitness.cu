@@ -203,7 +203,7 @@ double Fitness::evaluate_dispersion(
   if (!gradient) {
     gradient_denominator = 0.0;
   }
-  if (para_.dispersion_weight <= 0.0 || k_indices.size() < 2) {
+  if (k_indices.size() < 2) {
     return 0.0;
   }
 
@@ -213,8 +213,6 @@ double Fitness::evaluate_dispersion(
   double numerator = 0.0;
   double denominator = 0.0;
   constexpr double dk_tol = 1.0e-10;
-  const bool infinite_sigma = std::isinf(para_.dispersion_sigma);
-  const double sigma = para_.dispersion_sigma;
 
   for (std::size_t a = 0; a < k_indices.size(); ++a) {
     const int ka = k_indices[a];
@@ -231,7 +229,7 @@ double Fitness::evaluate_dispersion(
         continue;
       }
       const double dk = std::sqrt(dk2);
-      const double locality = infinite_sigma ? 1.0 : std::exp(-dk2 / (sigma * sigma));
+      const double locality = std::exp(-dk2);
       if (locality < 1.0e-30) {
         continue;
       }
@@ -264,12 +262,7 @@ double Fitness::evaluate_dispersion(
   if (gradient) {
     return 0.0;
   }
-  if (!(denominator > 0.0)) {
-    PRINT_INPUT_ERROR("Dispersion loss is enabled but the selected k batch has no distinct "
-                      "pair with nonzero weight. "
-                      "Increase k_batch or dispersion sigma.");
-  }
-  return numerator / denominator;
+  return denominator > 0.0 ? numerator / denominator : 0.0;
 }
 
 void Fitness::accumulate_eigenvalue_gradient(
@@ -305,14 +298,10 @@ void Fitness::accumulate_eigenvalue_gradient(
     }
   }
 
-  if (para_.dispersion_weight <= 0.0 || dispersion_rmse <= 1.0e-20 || k_indices.size() < 2) {
+  if (dispersion_rmse <= 1.0e-20 || !(dispersion_denominator > 0.0)) {
     return;
   }
-  if (!(dispersion_denominator > 0.0)) {
-    PRINT_INPUT_ERROR("NeSK dispersion-gradient denominator is zero.");
-  }
-  const double rmse_prefactor =
-    para_.dispersion_weight * inv_structures / dispersion_rmse / dispersion_denominator;
+  const double rmse_prefactor = inv_structures / dispersion_rmse / dispersion_denominator;
   evaluate_dispersion(
     context,
     structure_index,
@@ -364,7 +353,8 @@ double Fitness::evaluate_data(
     if (has_reference) {
       sum_structure_band_mse += band_mse_from_eigenvalues(
         context, s, context.eigenvalues_[s], k_indices, band_count, band_weight_sum);
-      if (para_.dispersion_weight > 0.0) {
+      // Full-set evaluations report only the band RMSE.
+      if (!full) {
         sum_structure_dispersion_mse += evaluate_dispersion(
           context, s, context.eigenvalues_[s], k_indices, band_count, dispersion_denominators[s]);
       }
@@ -374,9 +364,8 @@ double Fitness::evaluate_data(
   const double inv_structures = 1.0 / static_cast<double>(ns);
   Fitness::Breakdown loss;
   loss.band_rmse = std::sqrt(sum_structure_band_mse * inv_structures);
-  loss.dispersion_rmse =
-    para_.dispersion_weight > 0.0 ? std::sqrt(sum_structure_dispersion_mse * inv_structures) : 0.0;
-  loss.data_loss = loss.band_rmse + para_.dispersion_weight * loss.dispersion_rmse;
+  loss.dispersion_rmse = std::sqrt(sum_structure_dispersion_mse * inv_structures);
+  loss.data_loss = loss.band_rmse + loss.dispersion_rmse;
 
   if (gradient) {
     gradient->assign(para_.number_of_variables, 0.0);
@@ -441,12 +430,7 @@ void Fitness::write_outputs(
   Breakdown loss;
   evaluate_data(context, parameters, &loss, nullptr, true, reuse_full_bands);
   if (context.dataset_.has_reference()) {
-    printf(
-      "Final %s: band RMSE = %.9g eV, dispersion RMSE = %.9g eV Angstrom, loss = %.9g eV.\n",
-      label,
-      loss.band_rmse,
-      loss.dispersion_rmse,
-      loss.data_loss);
+    printf("Final %s: band RMSE = %.9g eV.\n", label, loss.band_rmse);
   }
   const std::string band_file = std::string("band_") + label + ".out";
   std::ofstream band_output(band_file);
@@ -513,7 +497,7 @@ bool Fitness::begin_epoch(const int epoch)
                       ? num_reference_bands_
                       : std::min(num_reference_bands_, 1 + (epoch - 1) / para_.band_curriculum);
   set_active_band_count(count);
-  epoch_loss_sum_ = epoch_band_sum_ = epoch_dispersion_sum_ = 0.0;
+  epoch_loss_sum_ = epoch_band_sum_ = 0.0;
   epoch_steps_ = 0;
   return epoch > curriculum_epoch_count();
 }
@@ -525,7 +509,6 @@ void Fitness::compute(const double* parameters, std::vector<double>& gradient)
   evaluate_with_gradient(parameters, gradient, &breakdown);
   epoch_loss_sum_ += breakdown.data_loss;
   epoch_band_sum_ += breakdown.band_rmse;
-  epoch_dispersion_sum_ += breakdown.dispersion_rmse;
   ++epoch_steps_;
 }
 
@@ -558,22 +541,14 @@ void Fitness::print_training_header(const int steps_per_epoch, const int plateau
   if (!o.is_open()) {
     PRINT_INPUT_ERROR("Failed to open loss.out.");
   }
-  o << "# epoch learning_rate train_batch_loss mean_abs_parameter band_rmse_train_batch "
-       "dispersion_rmse_train_batch";
+  o << "# epoch learning_rate mean_abs_parameter band_rmse_train_batch";
   if (test_) {
-    o << " band_rmse_test dispersion_rmse_test";
+    o << " band_rmse_test";
   }
   o << " epoch_seconds\n";
-  printf(
-    "\n%8s%12s%14s%14s%14s%14s",
-    "Epoch",
-    "LR",
-    "Batch-Loss",
-    "|param|",
-    "Band-Batch",
-    "Disp-Batch");
+  printf("\n%8s%12s%14s%14s", "Epoch", "LR", "|param|", "Band-Batch");
   if (test_) {
-    printf("%14s%14s", "Band-Test", "Disp-Test");
+    printf("%14s", "Band-Test");
   }
   printf("%11s\n", "Sec");
 }
@@ -587,27 +562,19 @@ double Fitness::report_epoch(
 {
   const double average_total_loss = epoch_loss_sum_ / epoch_steps_;
   const double average_band_rmse = epoch_band_sum_ / epoch_steps_;
-  const double average_dispersion_rmse = epoch_dispersion_sum_ / epoch_steps_;
   std::ofstream o("loss.out", std::ios::app);
   if (!o.is_open()) {
     PRINT_INPUT_ERROR("Failed to append loss.out.");
   }
   o << std::scientific << std::setprecision(16) << epoch << " " << learning_rate << " "
-    << average_total_loss << " " << mean_abs_parameter << " " << average_band_rmse << " "
-    << average_dispersion_rmse;
+    << mean_abs_parameter << " " << average_band_rmse;
   printf(
-    "%8d%12.3e%14.5e%14.5e%14.5e%14.5e",
-    epoch,
-    learning_rate,
-    average_total_loss,
-    mean_abs_parameter,
-    average_band_rmse,
-    average_dispersion_rmse);
+    "%8d%12.3e%14.5e%14.5e", epoch, learning_rate, mean_abs_parameter, average_band_rmse);
   if (test_) {
     Breakdown loss;
     evaluate_data(*test_, parameters, &loss, nullptr, true);
-    o << " " << loss.band_rmse << " " << loss.dispersion_rmse;
-    printf("%14.5e%14.5e", loss.band_rmse, loss.dispersion_rmse);
+    o << " " << loss.band_rmse;
+    printf("%14.5e", loss.band_rmse);
   }
   o << " " << epoch_seconds << "\n";
   printf("%11.3f\n", epoch_seconds);

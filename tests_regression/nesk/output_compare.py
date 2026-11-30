@@ -44,9 +44,12 @@ def check_band_output(path, metadata):
 
 
 def check_training_outputs(directory, metadata):
-    losses = numbers(directory / "loss.out")
+    path = directory / "loss.out"
+    losses = numbers(path)
+    expected = "# epoch learning_rate mean_abs_parameter band_rmse_train_batch epoch_seconds"
+    check(path.read_text().splitlines()[0].split() == expected.split(), "wrong loss header")
     check([row[0] for row in losses] == [1, 2], "wrong epoch sequence")
-    check(all(len(row) == 7 for row in losses), "wrong loss column count")
+    check(all(len(row) == 5 for row in losses), "wrong loss column count")
     check_band_output(directory / "band_train.out", metadata)
     validate_model(directory / "nesk.txt", metadata)
 
@@ -76,6 +79,7 @@ def read_model(path):
 def validate_model(path, metadata):
     header, _, _ = read_model(path)
     fields = {row[0]: row[1:] for row in header}
+    check("dispersion" not in fields, "obsolete model header field")
     check(fields["basis"] == [metadata["basis"]], "wrong model basis")
     check(fields["type"] == [str(len(metadata["elements"]))] + list(metadata["elements"]),
           "wrong model elements")
@@ -131,7 +135,7 @@ def compare_outputs(old, new, atol=2e-5, rtol=2e-4, parameter_atol=None, predict
             check(len(x) == len(y), filename + " column count differs")
             indices = 1 if filename == "loss.out" else 2
             check(x[:indices] == y[:indices], filename + " indices differ")
-            # loss.out: epoch, lr, total, mean-|parameter|, band, dispersion, time.
+            # loss.out: epoch, lr, mean-|parameter|, band, time.
             sequence(x[indices:-1] if filename == "loss.out" else x[indices:],
                      y[indices:-1] if filename == "loss.out" else y[indices:], f"{filename}:row{i}")
 

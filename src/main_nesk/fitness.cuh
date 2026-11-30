@@ -83,7 +83,6 @@ private:
   DatasetCollection::Batch batch_;
   double epoch_loss_sum_ = 0.0;
   double epoch_band_sum_ = 0.0;
-  double epoch_dispersion_sum_ = 0.0;
   int epoch_steps_ = 0;
 
   int num_reference_bands_ = 0;

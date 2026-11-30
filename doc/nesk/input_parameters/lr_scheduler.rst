@@ -23,7 +23,7 @@ Parameters
 ``<relative_threshold>`` is finite and non-negative.
 ``<min_lr>`` is finite and positive and must not exceed :ref:`learning_rate <kw_nesk_learning_rate>`.
 
-The scheduler monitors the mean training-batch loss for each epoch.
+The scheduler monitors the internal training objective averaged over the batches in each epoch.
 An epoch improves the recorded best value :math:`L_\mathrm{best}` when
 
 .. math::

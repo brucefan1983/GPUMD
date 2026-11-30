@@ -994,12 +994,6 @@ void NeSK::write_model_header(std::ostream& output) const
     output << "band_weight " << (para_.band_min + n) << " " << (para_.band_min + n + 1) << " "
            << para_.band_weights[n] << "\n";
   }
-  output << "dispersion " << para_.dispersion_weight << " ";
-  if (std::isinf(para_.dispersion_sigma)) {
-    output << "inf\n";
-  } else {
-    output << para_.dispersion_sigma << "\n";
-  }
 }
 
 void NeSK::write_model_file(const std::string& filename, const double* parameters)
@@ -1072,8 +1066,8 @@ void NeSK::read_model_file(
   while (std::getline(header, line)) {
     const auto tokens = get_tokens(line);
     for (std::size_t i = 0; i < tokens.size(); ++i) {
-      const bool real_value = i > 0 && (tokens[0] == "cutoff" || tokens[0] == "dispersion" ||
-                                        (tokens[0] == "band_weight" && i == 3));
+      const bool real_value =
+        i > 0 && (tokens[0] == "cutoff" || (tokens[0] == "band_weight" && i == 3));
       expect(tokens[i], real_value);
     }
   }

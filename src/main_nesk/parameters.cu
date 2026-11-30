@@ -150,15 +150,6 @@ void Parameters::parse_keyword(const std::vector<std::string>& tokens, const std
     range.band_max = read_int();
     range.weight = read_double();
     band_weight_ranges_.push_back(range);
-  } else if (keyword == "dispersion") {
-    dispersion_weight = read_double();
-    const auto& token = next();
-    if (token == "inf" || token == "infinity" || token == "INF" || token == "INFINITY") {
-      dispersion_sigma = std::numeric_limits<double>::infinity();
-    } else {
-      dispersion_sigma = read_number<double>(token, context);
-    }
-
   } else {
     PRINT_INPUT_ERROR(("Unknown keyword '" + keyword + "' at " + location + ".").c_str());
   }
@@ -255,12 +246,6 @@ void Parameters::validate() const
     if (!std::isfinite(range.weight) || range.weight < 0.0) {
       PRINT_INPUT_ERROR("band_weight values must be finite and non-negative.");
     }
-  }
-  if (!std::isfinite(dispersion_weight) || dispersion_weight < 0.0) {
-    PRINT_INPUT_ERROR("dispersion weight must be finite and non-negative.");
-  }
-  if (!(dispersion_sigma > 0.0) || std::isnan(dispersion_sigma)) {
-    PRINT_INPUT_ERROR("dispersion sigma must be positive or 'inf'.");
   }
 }
 
@@ -439,10 +424,4 @@ void Parameters::print() const
     printf(" %d:%g", band_min + n, band_weights[n]);
   }
   printf("\n");
-  printf("  dispersion weight      = %g 1/Angstrom\n", dispersion_weight);
-  if (std::isinf(dispersion_sigma)) {
-    printf("  dispersion sigma       = inf\n");
-  } else {
-    printf("  dispersion sigma       = %g 1/Angstrom\n", dispersion_sigma);
-  }
 }

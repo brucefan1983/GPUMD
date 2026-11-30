@@ -28,7 +28,6 @@ The header then records the following information, in order:
 * ``hopping_factorization env_ann_times_symmetric_pair_gn``: the factorized hopping construction described in :ref:`the model description <nesk_model>`.
 * ``band_range``: the selected reference-band interval.
 * One ``band_weight`` line per selected band.
-* ``dispersion``: the dispersion weight and reciprocal-space width.
 
 The parameter values and scalers follow the header in this form::
 
@@ -49,7 +48,7 @@ Using the model
 ---------------
 
 Keep the matching :ref:`nesk.in <nesk_in>` with the model and set ``prediction 1`` to evaluate new structures and k-points.
-The model header must agree with ``nesk.in`` in the element list and order, basis, descriptor and network settings, band range, band weights, and dispersion settings.
+The model header must agree with ``nesk.in`` in the element list and order, basis, descriptor and network settings, band range and band weights.
 Training controls such as the epoch count and learning rate are not stored in this header.
 
 The file stores the final model, rather than a model selected by the smallest test error.

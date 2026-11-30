@@ -19,13 +19,13 @@ Its 36 cases are separate from that runner's 255-case `full` suite. See the
 The suite contains **32 training cases and 4 fixed-model prediction cases**.
 Training covers four datasets (`diamond`, `graphene`,
 `silicon`, `sige`), four orbital bases (`sp3`, `sp3sstar`, `sp3d5`, `sp3d5sstar`),
-and dispersion weights 0 and 0.2.
+and k-point batch sizes 1 and 3.
 
 Each training case uses two structures, two epochs, seed 17, and no band curriculum.
 The learning rate is 0.003 with plateau patience 20. These short runs check
 numerical regression; they do not assess convergence or fitting quality.
 
-Prediction covers SiGe with dispersion weight 0.2 and all four orbital bases.
+Prediction covers SiGe with k-point batch size 3 and all four orbital bases.
 For each basis, both executables receive an identical byte-for-byte copy of
 `nesk.txt` from the corresponding successful `--old` training run, then run with
 `prediction 1`. Here, fixed means that both predictions use the same baseline
@@ -70,7 +70,7 @@ abs(new - old) <= atol + rtol * abs(old)
 ```
 
 The defaults are `--atol 2e-5 --rtol 2e-4`. Model parameters in
-`train_graphene_sp3sstar_dispersion_0.2` use `5 * atol` (default: `1e-4`) to
+`train_graphene_sp3sstar_kbatch_3` use `5 * atol` (default: `1e-4`) to
 allow for GPU run-to-run variation. All other fields and cases use the standard
 tolerances. Use `--atol 0 --rtol 0` to require exact numerical equality.
 

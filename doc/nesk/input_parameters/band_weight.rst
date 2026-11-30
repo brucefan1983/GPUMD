@@ -24,7 +24,7 @@ When :ref:`band_curriculum <kw_nesk_band_curriculum>` is enabled, the lowest sel
 
 The keyword can occur multiple times.
 A later interval replaces earlier weights where the intervals overlap.
-Weights apply to both the band error and the :ref:`dispersion error <kw_nesk_dispersion>`, with normalization by the corresponding total weight.
+Weights are normalized by their total when evaluating the band error.
 
 Default
 -------
