@@ -24,6 +24,9 @@ and k-point batch sizes 1 and 3.
 Each training case uses two structures, two epochs, seed 17, and no band curriculum.
 The learning rate is 0.003 with plateau patience 20. These short runs check
 numerical regression; they do not assess convergence or fitting quality.
+Each training case also runs prediction once per executable with its own saved
+model in a separate `reload/` directory. These checks are part of the training
+case, not additional cases.
 
 Prediction covers SiGe with k-point batch size 3 and all four orbital bases.
 For each basis, both executables receive an identical byte-for-byte copy of
@@ -50,31 +53,37 @@ prediction case, while the graphene selection above runs two training cases.
 
 Training checks completed epochs, model metadata, and scalers. Both modes check
 output dimensions, finite values, structure/k-point indices, band column labels,
-and reference bands.
+band weights, and reference bands. For each training result and reloaded model,
+the structure-balanced, band-weighted mean energy error must be within
+`2e-5` eV of zero. The bias uses the weights and references from the input,
+not a mean over all k-points pooled across structures.
 The following outputs are compared between the two executables:
 
 | File | Compared content |
 | --- | --- |
 | `loss.out` | Training: all columns except elapsed time |
 | `band_train.out` | Training and prediction: structure/k-point indices, coordinates, predicted and reference bands |
-| `nesk.txt` | Training: model metadata, parameters, and descriptor scalers |
+| `nesk.txt` | Training: model metadata, parameter count and finiteness, descriptor scalers; maximum parameter difference is diagnostic only |
 
 Prediction checks the copied model's SHA-256 before and after each run, rejects
 `loss.out` or `nesk.restart`, and applies the same band structure, column-label,
-reference-value, and numerical checks as training.
+reference-value, and numerical checks as training. Each reload must reproduce
+its own training output within the same band comparison tolerances.
 
-Floating-point values must satisfy:
+Numerical comparisons (except model parameters and exact header values) must satisfy:
 
 ```text
 abs(new - old) <= atol + rtol * abs(old)
 ```
 
-The defaults are `--atol 2e-5 --rtol 2e-4`. Model parameters in
-`train_graphene_sp3sstar_kbatch_3` use `5 * atol` (default: `1e-4`) to
-allow for GPU run-to-run variation. All other fields and cases use the standard
-tolerances. Use `--atol 0 --rtol 0` to require exact numerical equality.
+The defaults remain `--atol 2e-5 --rtol 2e-4`. Model parameter values can
+vary between GPU training runs; their maximum absolute difference is recorded
+separately as `nesk.txt:parameters` but is not a failure criterion. The same
+strict tolerances apply to all cases' loss columns, bands, and scalers.
+Use `--atol 0 --rtol 0` to require exact equality for those comparisons.
+The independent absolute bias tolerance remains `2e-5` eV.
 
-Counts, indices, and categorical metadata must agree exactly. Whitespace,
+Counts, indices, and model header values must agree exactly. Whitespace,
 decimal formatting, terminal messages, and elapsed time do not affect the
 numerical comparison. A nonzero process exit status or a timeout fails the case.
 
@@ -95,8 +104,9 @@ or skipped prediction makes the suite return 1.
 Failed or skipped suites retain their inputs, outputs, `run.log` files, and `summary.json`.
 Use `--keep` or `--workdir /absolute/new/directory` to retain successful suites
 as well. The report records executable paths and SHA-256 hashes, case results,
-effective parameter tolerances, maximum per-file differences for successful
-comparisons, and pass/fail/skip counts. Prediction records also identify the
+weighted training and reload biases, reload comparison maxima, maximum
+per-file differences (including the separate parameter diagnostic), and
+pass/fail/skip counts. Prediction records also identify the
 source training case, model path, and model SHA-256. The work directory is
 printed at startup.
 

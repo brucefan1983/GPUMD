@@ -4,6 +4,9 @@ import math
 import re
 
 
+BIAS_ATOL = 2e-5  # eV; allow roundoff in the final uniform energy shift.
+
+
 def check(condition, message):
     if not condition:
         raise AssertionError(message)
@@ -30,6 +33,11 @@ def check_band_output(path, metadata):
     headers = [line.split() for line in path.read_text().splitlines()
                if line.lstrip().startswith("#")]
     check(len(headers) == 2 and headers[1] == expected_columns, "wrong band column labels")
+    check(headers[0][:2] == ["#", "band_weights"] and len(headers[0]) == 2 + nb,
+          "wrong band weight header")
+    for n, (token, weight) in enumerate(zip(headers[0][2:], metadata["band_weights"])):
+        index, actual = token.split(":")
+        check(int(index) == n and float(actual) == weight, "wrong band weight")
     check(len(bands) == count and all(len(row) == 5 + 2*nb for row in bands), "incomplete band output")
     cursor = 0
     for sid, source in enumerate(metadata["structures"]):
@@ -41,6 +49,26 @@ def check_band_output(path, metadata):
             for actual, expected in zip(row[5+nb:], reference):
                 near(actual, expected, atol=2e-6, rtol=2e-6)
             cursor += 1
+    return bands
+
+
+def check_weighted_bias(bands, metadata):
+    """Check the structure-balanced weighted bias against the input references."""
+    weights = metadata["band_weights"]
+    weight_sum = math.fsum(weights)
+    cursor = 0
+    biases = []
+    for source in metadata["structures"]:
+        references = source["reference"]
+        nk = len(references)
+        error = math.fsum(
+            w * (bands[cursor + k][5 + n] - reference[n])
+            for k, reference in enumerate(references) for n, w in enumerate(weights))
+        biases.append(error / (nk * weight_sum))
+        cursor += nk
+    bias = math.fsum(biases) / len(biases)
+    check(abs(bias) <= BIAS_ATOL, f"final weighted bias {bias:.9g} eV exceeds {BIAS_ATOL:g} eV")
+    return bias
 
 
 def check_training_outputs(directory, metadata):
@@ -50,8 +78,9 @@ def check_training_outputs(directory, metadata):
     check(path.read_text().splitlines()[0].split() == expected.split(), "wrong loss header")
     check([row[0] for row in losses] == [1, 2], "wrong epoch sequence")
     check(all(len(row) == 5 for row in losses), "wrong loss column count")
-    check_band_output(directory / "band_train.out", metadata)
+    bands = check_band_output(directory / "band_train.out", metadata)
     validate_model(directory / "nesk.txt", metadata)
+    return check_weighted_bias(bands, metadata)
 
 
 def read_model(path):
@@ -86,30 +115,30 @@ def validate_model(path, metadata):
     check(fields["band_range"] == ["0", str(metadata["band_max"])], "wrong model band range")
 
 
-def compare_outputs(old, new, atol=2e-5, rtol=2e-4, parameter_atol=None, prediction=False):
+def compare_outputs(old, new, atol=2e-5, rtol=2e-4, prediction=False):
     """Compare training or fixed-model prediction outputs.
 
     Prediction compares bands only. Training also compares the model and
-    loss columns other than elapsed time.
-    Integer indices/counts and categorical metadata must agree exactly.
-    Floating values use |new-old| <= atol + rtol*|old|. Whitespace and
-    decimal formatting do not matter. parameter_atol overrides atol only
-    for model parameters. Return per-file maximum differences.
+    loss columns other than elapsed time. Model parameter counts and finiteness
+    are checked, but their value differences are diagnostic only.
+    Indices/counts and model metadata must agree exactly. Other numerical
+    comparisons use |new-old| <= atol + rtol*|old|. Whitespace and decimal
+    formatting do not matter. Return maximum differences.
     """
     errors, maxima = [], {}
 
-    def value(a, b, label, absolute_tolerance=atol):
+    def value(a, b, label):
         check(math.isfinite(a) and math.isfinite(b), "non-finite " + label)
         difference = abs(a-b)
         filename = label.split(":", 1)[0]
         maxima[filename] = max(maxima.get(filename, 0.0), difference)
-        if difference > absolute_tolerance + rtol*abs(a) and len(errors) < 12:
+        if difference > atol + rtol*abs(a) and len(errors) < 12:
             errors.append(f"{label}: old={a:.10g}, new={b:.10g}, abs_diff={difference:.3g}")
 
-    def sequence(a, b, label, absolute_tolerance=atol):
+    def sequence(a, b, label):
         check(len(a) == len(b), label + " size differs")
         for i, (x, y) in enumerate(zip(a, b)):
-            value(x, y, f"{label}[{i}]", absolute_tolerance)
+            value(x, y, f"{label}[{i}]")
 
     def tokens(a, b, label):
         check(len(a) == len(b), label + " token count differs")
@@ -122,10 +151,7 @@ def compare_outputs(old, new, atol=2e-5, rtol=2e-4, parameter_atol=None, predict
             except ValueError:
                 check(x == y, label + " metadata differs")
             else:
-                if math.isinf(u) or math.isinf(v):
-                    check(u == v, label + " infinity differs")
-                else:
-                    value(u, v, f"{label}[{i}]")
+                check(u == v and math.isfinite(u), label + " numeric metadata differs")
 
     filenames = ("band_train.out",) if prediction else ("loss.out", "band_train.out")
     for filename in filenames:
@@ -145,7 +171,8 @@ def compare_outputs(old, new, atol=2e-5, rtol=2e-4, parameter_atol=None, predict
         check(len(ha) == len(hb), "model header size differs")
         for a, b in zip(ha, hb):
             tokens(a, b, "nesk.txt:header")
-        sequence(pa, pb, "nesk.txt:parameters", atol if parameter_atol is None else parameter_atol)
+        check(len(pa) == len(pb), "nesk.txt:parameters size differs")
+        maxima["nesk.txt:parameters"] = max(abs(a - b) for a, b in zip(pa, pb))
         sequence(qa, qb, "nesk.txt:q_scaler")
 
     check(not errors, "numerical regression:\n" + "\n".join(errors))

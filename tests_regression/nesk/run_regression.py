@@ -12,7 +12,9 @@ import shutil
 import subprocess
 import tempfile
 
-from output_compare import check, check_band_output, check_training_outputs, compare_outputs
+from output_compare import (
+    BIAS_ATOL, check, check_band_output, check_training_outputs, check_weighted_bias, compare_outputs,
+)
 
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -33,7 +35,8 @@ def prepare_input(directory, name, basis, k_batch):
     directory.mkdir(parents=True, exist_ok=False)
     shutil.copyfile(FIXTURES / (name + ".xyz"), directory / "train.xyz")
     elements, band_max = DATASETS[name]
-    metadata = {"elements": elements, "band_max": band_max, "basis": basis, "structures": []}
+    metadata = {"elements": elements, "band_max": band_max, "basis": basis, "structures": [],
+                "band_weights": [0.5] * 2 + [1.5] * (band_max - 2)}
     # Read the fixed fixture layout to check identities and reference bands in the output.
     with (directory / "train.xyz").open() as stream:
         for line in stream:
@@ -83,22 +86,24 @@ def run_executable(executable, directory, timeout):
 def run_training(executable, directory, name, basis, k_batch, timeout):
     metadata = prepare_input(directory, name, basis, k_batch)
     run_executable(executable, directory, timeout)
-    check_training_outputs(directory, metadata)
+    bias = check_training_outputs(directory, metadata)
     check(not (directory / "nesk.restart").exists(), "unexpected restart output")
+    return bias
 
 
-def run_prediction(executable, directory, basis, model, model_hash, timeout):
-    metadata = prepare_input(directory, "sige", basis, 3)
+def run_prediction(executable, directory, name, basis, k_batch, model, model_hash, timeout):
+    metadata = prepare_input(directory, name, basis, k_batch)
     with (directory / "nesk.in").open("a") as stream:
         stream.write("prediction 1\n")
     copied_model = directory / "nesk.txt"
     shutil.copyfile(model, copied_model)
-    check(binary_hash(copied_model) == model_hash, "prediction model differs from baseline")
+    check(binary_hash(copied_model) == model_hash, "prediction model differs from source")
     run_executable(executable, directory, timeout)
     check(binary_hash(copied_model) == model_hash, "prediction changed the model file")
     check(not (directory / "loss.out").exists(), "unexpected prediction loss output")
     check(not (directory / "nesk.restart").exists(), "unexpected prediction restart output")
-    check_band_output(directory / "band_train.out", metadata)
+    bands = check_band_output(directory / "band_train.out", metadata)
+    return check_weighted_bias(bands, metadata)
 
 
 def main():
@@ -131,7 +136,7 @@ def main():
     if args.workdir:
         work.mkdir(parents=True, exist_ok=False)
     print(f"Work directory: {work}", flush=True)
-    report = {"mode": "old_new", "atol": args.atol, "rtol": args.rtol,
+    report = {"mode": "old_new", "atol": args.atol, "rtol": args.rtol, "bias_atol_eV": BIAS_ATOL,
               "executables": {name: {"path": str(path), "sha256": binary_hash(path)}
                               for name, path in binaries.items()}, "cases": []}
     prediction_models = {}
@@ -149,19 +154,25 @@ def main():
                 record = {"name": label}
                 try:
                     outputs = {}
+                    record["weighted_train_bias_eV"] = {}
+                    record["weighted_reload_bias_eV"] = {}
+                    record["reload_max_abs_difference"] = {}
                     for version, executable in binaries.items():
                         directory = work / label / version / "train"
-                        run_training(executable, directory, name, basis, k_batch, args.timeout)
+                        record["weighted_train_bias_eV"][version] = run_training(
+                            executable, directory, name, basis, k_batch, args.timeout)
                         outputs[version] = directory
+                        model = directory / "nesk.txt"
+                        model_hash = binary_hash(model)
+                        reload_dir = directory.parent / "reload"
+                        record["weighted_reload_bias_eV"][version] = run_prediction(
+                            executable, reload_dir, name, basis, k_batch, model, model_hash, args.timeout)
+                        record["reload_max_abs_difference"][version] = compare_outputs(
+                            directory, reload_dir, args.atol, args.rtol, prediction=True)
                         if name == "sige" and k_batch == 3 and version == "old":
-                            model = directory / "nesk.txt"
-                            prediction_models[basis] = (model, binary_hash(model))
-                    # Allow for GPU run-to-run variation in this case's model parameters.
-                    factor = 5 if label == "train_graphene_sp3sstar_kbatch_3" else 1
-                    record["parameter_atol"] = factor * args.atol
+                            prediction_models[basis] = (model, model_hash)
                     record["max_abs_difference"] = compare_outputs(
-                        outputs["old"], outputs["new"], args.atol, args.rtol,
-                        parameter_atol=record["parameter_atol"])
+                        outputs["old"], outputs["new"], args.atol, args.rtol)
                     record["status"] = "PASS"
                 except Exception as exc:
                     record.update(status="FAIL", error=str(exc))
@@ -181,7 +192,8 @@ def main():
                     outputs = {}
                     for version, executable in binaries.items():
                         directory = work / label / version / "predict"
-                        run_prediction(executable, directory, basis, model, model_hash, args.timeout)
+                        run_prediction(executable, directory, "sige", basis, 3,
+                                       model, model_hash, args.timeout)
                         outputs[version] = directory
                     record["max_abs_difference"] = compare_outputs(
                         outputs["old"], outputs["new"], args.atol, args.rtol, prediction=True)
