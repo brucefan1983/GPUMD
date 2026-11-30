@@ -18,7 +18,7 @@ Parameters
 ----------
 
 All three cutoffs are positive finite distances in angstroms.
-The hopping cutoff must not exceed the radial descriptor cutoff.
+Neither the angular cutoff nor the hopping cutoff may exceed the radial descriptor cutoff.
 The first two values control the atomic environments used by the descriptors; the third controls which atom pairs contribute hopping terms to the Hamiltonian.
 
 Default

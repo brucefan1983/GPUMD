@@ -373,6 +373,9 @@ void Parameters::validate() const
       PRINT_INPUT_ERROR("Cutoff radii are outside the single-precision GPU range.");
     }
   }
+  if (rc_angular > rc_radial) {
+    PRINT_INPUT_ERROR("rc_angular must not exceed rc_radial.");
+  }
   if (rc_hopping > rc_radial) {
     PRINT_INPUT_ERROR("Factorized hopping requires rc_hopping <= rc_radial.");
   }
