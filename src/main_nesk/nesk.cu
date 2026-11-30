@@ -1140,12 +1140,7 @@ struct NeSK::Eigensolver {
           static_cast<int>(batch_size_)),
         "query workspace");
     }
-#ifdef USE_HIP
-    const std::size_t max_lwork = std::max(lwork_[0], lwork_[1]);
-    work_.resize((max_lwork + sizeof(gpuFloatComplex) - 1) / sizeof(gpuFloatComplex));
-#else
     work_.resize(std::max(lwork_[0], lwork_[1]));
-#endif
   }
 
   ~Eigensolver()
