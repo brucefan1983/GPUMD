@@ -603,11 +603,6 @@ void Parameters::print() const
     printf("  training epochs        = %d\n", maximum_epoch);
     printf("  learning rate          = %g\n", learning_rate);
     printf("  decoupled weight decay = %g\n", weight_decay);
-    printf(
-      "  lr scheduler           = plateau factor=%g rel_threshold=%g min_lr=%g\n",
-      lr_factor,
-      lr_rel_threshold,
-      lr_min);
     printf("  optimizer seed         = %d\n", seed);
     printf("  batch k-points         = %d (capped by data size)\n", k_batch);
   }

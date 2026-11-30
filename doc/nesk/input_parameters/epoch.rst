@@ -18,7 +18,7 @@ Parameters
 ----------
 
 ``<number_of_epochs>`` must be a positive integer.
-The number of AdamW updates per epoch is estimated from the dataset and :ref:`batch size <kw_nesk_batch>` and printed at the start of training.
+The number of AdamW updates per epoch is estimated from the dataset and :ref:`batch size <kw_nesk_batch>`.
 Training stops early if the automatic learning-rate scheduler reaches its minimum learning rate.
 
 Default

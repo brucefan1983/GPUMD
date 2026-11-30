@@ -462,23 +462,11 @@ void Fitness::compute(const double* parameters, std::vector<double>& gradient)
   ++epoch_steps_;
 }
 
-void Fitness::print_training_header(const int steps_per_epoch, const int plateau_patience) const
+void Fitness::print_training_header() const
 {
-  std::size_t min_k = batch_.k_indices(0).size(), max_k = min_k;
-  for (int s = 1; s < train_.dataset_.size(); ++s) {
-    const std::size_t nk = batch_.k_indices(s).size();
-    min_k = std::min(min_k, nk);
-    max_k = std::max(max_k, nk);
-  }
   print_line_1();
   printf("Training\n");
   print_line_2();
-  printf("  actual batch k-points         = %zu", min_k);
-  if (max_k != min_k) {
-    printf("-%zu", max_k);
-  }
-  printf("\n  estimated steps/epoch         = %d\n", steps_per_epoch);
-  printf("  resolved plateau patience     = %d\n", plateau_patience);
 
   std::ofstream o("loss.out");
   if (!o.is_open()) {

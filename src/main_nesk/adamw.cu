@@ -108,7 +108,7 @@ void AdamW::train()
   if (para_.maximum_epoch > std::numeric_limits<int>::max() / steps_per_epoch_) {
     PRINT_INPUT_ERROR("Requested epoch count produces too many AdamW steps.");
   }
-  fitness_.print_training_header(steps_per_epoch_, resolved_plateau_patience_);
+  fitness_.print_training_header();
 
   for (int epoch_index = 0; epoch_index < para_.maximum_epoch; ++epoch_index) {
     const int epoch = epoch_index + 1;

@@ -33,7 +33,7 @@ public:
     const DatasetCollection* test = nullptr);
 
   void initialize_parameters(std::vector<double>& parameters) const;
-  void print_training_header(int steps_per_epoch, int plateau_patience) const;
+  void print_training_header() const;
   bool begin_epoch(int epoch);
   void compute(const double* parameters, std::vector<double>& gradient);
   double report_epoch(
