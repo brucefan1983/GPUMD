@@ -1385,21 +1385,17 @@ void NeSK::build_hamiltonians(
 }
 
 void NeSK::evaluate_bands(
-  const double* parameters,
-  const std::vector<int>& k_indices,
-  std::vector<float>& eigenvalues,
-  const bool with_vectors)
+  const double* parameters, const std::vector<int>& k_indices, std::vector<float>& eigenvalues)
 {
   compute_model(parameters);
-  solve_bands(k_indices, eigenvalues, with_vectors);
+  solve_bands(k_indices, eigenvalues, true);
 }
 
 void NeSK::solve_bands(
   const std::vector<int>& k_indices, std::vector<float>& eigenvalues, const bool with_vectors)
 {
   if (static_cast<int>(k_indices.size()) != k_batch_size_) {
-    PRINT_INPUT_ERROR(
-      "Training k-point batch size does not match the persistent eigensolver size.");
+    PRINT_INPUT_ERROR("NeSK k-point batch size does not match the persistent eigensolver size.");
   }
   std::vector<double> hr, hi;
   build_hamiltonians(k_indices, hr, hi);

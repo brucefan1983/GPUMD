@@ -432,7 +432,7 @@ void Fitness::compute(const double* parameters, std::vector<double>& gradient)
   const auto& k_indices = batch_.k_indices(s);
   auto& model = *train_.models_[s];
   auto& eigenvalues = train_.eigenvalues_[s];
-  model.evaluate_bands(parameters, k_indices, eigenvalues, true);
+  model.evaluate_bands(parameters, k_indices, eigenvalues);
 
   const double band_rmse = std::sqrt(band_mse_from_eigenvalues(
     train_, s, eigenvalues, k_indices, active_num_reference_bands_, active_band_weight_sum_));
@@ -450,12 +450,12 @@ void Fitness::compute(const double* parameters, std::vector<double>& gradient)
     dispersion_rmse,
     dispersion_denominator,
     grad_eigenvalues);
-  std::vector<float> local_gradient;
-  model.backward(k_indices, grad_eigenvalues, local_gradient);
-  if (local_gradient.size() != static_cast<std::size_t>(para_.number_of_variables)) {
+  std::vector<float> grad_parameters;
+  model.backward(k_indices, grad_eigenvalues, grad_parameters);
+  if (grad_parameters.size() != static_cast<std::size_t>(para_.number_of_variables)) {
     PRINT_INPUT_ERROR("NeSK gradient has wrong size.");
   }
-  gradient.assign(local_gradient.begin(), local_gradient.end());
+  gradient.assign(grad_parameters.begin(), grad_parameters.end());
 
   epoch_loss_sum_ += band_rmse + dispersion_rmse;
   epoch_band_sum_ += band_rmse;

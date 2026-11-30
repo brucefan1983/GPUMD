@@ -32,10 +32,7 @@ public:
 
   static void initialize_parameters(const Parameters& para, std::vector<double>& parameters);
   void evaluate_bands(
-    const double* parameters,
-    const std::vector<int>& k_indices,
-    std::vector<float>& eigenvalues,
-    bool with_vectors = false);
+    const double* parameters, const std::vector<int>& k_indices, std::vector<float>& eigenvalues);
   void evaluate_all_bands(const double* parameters, std::vector<float>& eigenvalues);
   void backward(
     const std::vector<int>& k_indices,

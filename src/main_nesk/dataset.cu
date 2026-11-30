@@ -576,11 +576,11 @@ int DatasetCollection::Batch::next()
 int DatasetCollection::Batch::estimated_steps_per_epoch() const
 {
   double total_k = 0.0;
-  double mean_k_per_selected_structure = 0.0;
+  double mean_k_batch = 0.0;
   for (std::size_t s = 0; s < k_permutations_.size(); ++s) {
     total_k += static_cast<double>(k_permutations_[s].size());
-    mean_k_per_selected_structure += static_cast<double>(k_indices_[s].size());
+    mean_k_batch += static_cast<double>(k_indices_[s].size());
   }
-  mean_k_per_selected_structure /= static_cast<double>(k_permutations_.size());
-  return std::max(1, static_cast<int>(std::ceil(total_k / mean_k_per_selected_structure)));
+  mean_k_batch /= static_cast<double>(k_permutations_.size());
+  return std::max(1, static_cast<int>(std::ceil(total_k / mean_k_batch)));
 }
