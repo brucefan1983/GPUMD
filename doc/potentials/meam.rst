@@ -43,8 +43,12 @@ Behavior
 MEAM evaluates the screened pair energy and the embedding energy of each
 site. It computes analytic forces and all nine components of the GPUMD
 per-atom virial. Screening candidates may lie beyond the radial pair cutoff.
-Periodic box thicknesses must exceed twice the screening search radius
-derived from the parameter file. Replicate smaller periodic cells before use.
+In each periodic direction, the perpendicular box thickness must satisfy
+:math:`h_i > 2.5(R_{\mathrm{screen}} + \mathrm{skin})`.
+Here :math:`R_{\mathrm{screen}}` is the screening search radius derived from
+the potential parameters, and the skin is that of GPUMD's shared candidate
+list (1 Å). MEAM checks the current box at every force evaluation, including
+during deformation. Replicate smaller periodic cells before use.
 
 The ``meam`` selector supports the standard LAMMPS library and override
 format with up to 32 selected entries. Multi-state MEAM and spline MEAM have

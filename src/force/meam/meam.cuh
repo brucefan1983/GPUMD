@@ -15,14 +15,14 @@
 
 #pragma once
 
-#include "force/neighbor.cuh"
 #include "force/potential.cuh"
+#include "meam_neighbors.cuh"
 #include "meam_parameters.cuh"
 
 struct MeamScreeningLimits {
   MeamScreen precise;
-  float minimum;
-  float maximum;
+  float minimum_minus_one;
+  float maximum_minus_one;
 };
 
 struct MeamEmbeddingGradient {
@@ -32,23 +32,29 @@ struct MeamEmbeddingGradient {
   double quadrupole_trace, octupole_trace[3];
 };
 
+struct MeamScreeningResult {
+  int active_count;
+  int error;
+};
+
 struct MEAM_Data {
   MeamSettings settings;
   double candidate_radius;
+  MeamNeighborList neighbors;
   GPU_Vector<MeamElement> elements;
   GPU_Vector<MeamScreeningLimits> screens;
   GPU_Vector<double> bounds;
   GPU_Vector<MeamSpline> tables;
   GPU_Vector<double> density_table, radial_exponents;
-  GPU_Vector<size_t> reverse;
-  GPU_Vector<int> overlap, active_atoms, active_edges, k_bonds, active_count, k_count;
+  GPU_Vector<MeamScreeningResult> screening_result;
+  GPU_Vector<int> active_atoms, active_edges, k_bonds, k_count;
   GPU_Vector<double> bond_ci, bond_cj;
   size_t list_capacity = 0;
   GPU_Vector<double> screening, inverse_re;
   GPU_Vector<int> tabulate_density;
   GPU_Vector<unsigned long long> partial_screeners, certificates;
   GPU_Vector<unsigned char> previous_blocker;
-  NeighborListReference screen_reference;
+  MeamNeighborReference screen_reference;
   GPU_Vector<MeamEmbeddingGradient> gradients;
 };
 
@@ -69,5 +75,4 @@ public:
 
 private:
   MEAM_Data meam_data;
-  NeighborManager neighbor_manager;
 };

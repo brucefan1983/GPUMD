@@ -128,7 +128,8 @@ def test_case(gpumd, lammps, source, cwd, case):
     )
     rng = np.random.default_rng(104)
     p = np.array(basis)
-    repeats = 4
+    # The Fe cutoff and shared skin require a periodic thickness above 15 angstrom.
+    repeats = 6 if case == "Fe" else 4
     positions = (
         np.indices((repeats,) * 3).reshape(3, -1).T[:, None, :] + p[None, :, :]
     ).reshape(-1, 3) * lattice
@@ -226,6 +227,162 @@ def test_screening_boundaries(gpumd, lammps, root):
         )
 
 
+def test_large_box_requirement(gpumd, root):
+    cwd = root / "large_box"
+    cwd.mkdir()
+    (cwd / "library.meam").write_text(FE_SCREENING_LIBRARY, encoding="ascii")
+    (cwd / "parameters.meam").write_text("rc=5.0\nCmin(1,1,1)=1.1\nCmax(1,1,1)=2.0\n", encoding="ascii")
+    (cwd / "meam.txt").write_text("meam 1 Fe\nlibrary.meam\nparameters.meam\n", encoding="ascii")
+
+    positions = np.array([[4.0, 4.0, 4.0], [6.5, 4.0, 4.0], [5.25, 5.8, 4.0]])
+    types = np.zeros(len(positions), dtype=int)
+
+    def expect_small_box(label, length, *, triclinic=False, deform=False):
+        steps, dt = (4, 1) if deform else (1, 0)
+        write_gpumd(cwd, ("Fe",), types, positions, length, True, steps, dt)
+        if triclinic:
+            model = cwd / "model.xyz"
+            original = model.read_text(encoding="ascii")
+            orthogonal = 'Lattice="16 0 0 0 16 0 0 0 16"'
+            tilted = 'Lattice="16 0 0 8 16 0 0 0 16"'
+            assert orthogonal in original
+            model.write_text(original.replace(orthogonal, tilted), encoding="ascii")
+        if deform:
+            control = cwd / "run.in"
+            run_input = control.read_text(encoding="ascii")
+            control.write_text(run_input.replace("run 4\n", "deform xx -0.01\nrun 4\n"), encoding="ascii")
+        result = subprocess.run(
+            [str(gpumd)], cwd=cwd, capture_output=True, text=True, timeout=90, check=False,
+        )
+        assert result.returncode != 0, label
+        output = result.stdout + result.stderr
+        assert "MEAM periodic x thickness" in output, (label, output)
+
+    gpumd_results(gpumd, cwd, ("Fe",), types, positions, 15.001, True)
+    gpumd_results(gpumd, cwd, ("Fe",), types, positions, 14.999, False)
+    expect_small_box("below the threshold", 14.999)
+    expect_small_box("equal to the threshold", 15.0)
+    expect_small_box("triclinic perpendicular thickness", 16.0, triclinic=True)
+    expect_small_box("compression crosses the threshold", 15.015, deform=True)
+    print("MEAM large-box boundary and deformation: PASS", flush=True)
+
+
+def test_sparse_candidate_capacity(gpumd, root):
+    cwd = root / "sparse_capacity"
+    cwd.mkdir()
+    (cwd / "library.meam").write_text(FE_SCREENING_LIBRARY, encoding="ascii")
+    (cwd / "parameters.meam").write_text("rc=5.0\n", encoding="ascii")
+    (cwd / "meam.txt").write_text("meam 1 Fe\nlibrary.meam\nparameters.meam\n", encoding="ascii")
+
+    # All atoms land in one shared cell for F F F, but their separation exceeds
+    # the shared search radius. The old cell-only bound tried to reserve 14999 slots.
+    n = 15000
+    index = np.arange(n)
+    isolated = 8.0 * (1 + np.column_stack((index % 25, index // 25 % 25, index // 625)))
+    result = gpumd_results(gpumd, cwd, ("Fe",), np.zeros(n, dtype=int), isolated, 224.0, False)
+    for values in result:
+        np.testing.assert_array_equal(values, 0.0)
+
+    # In a tilted T T F cell the periodic stencil spans both short directions.
+    # Compare a stack of isolated layers with a one-layer run in the same box.
+    layers = 600
+    fractional = (np.indices((5, 5)).reshape(2, -1).T + 0.5) / 5.0
+    plane = fractional @ np.array([[17.0, 0.0, 1.0], [4.0, 17.0, 0.0]]) + [0.0, 0.0, 8.0]
+    stack = np.tile(plane, (layers, 1))
+    stack[:, 2] += 8.0 * np.repeat(np.arange(layers), len(plane))
+
+    def run_layers(positions):
+        types = np.zeros(len(positions), dtype=int)
+        write_gpumd(cwd, ("Fe",), types, positions, 4810.0, True, 1, 0)
+        model = cwd / "model.xyz"
+        text = model.read_text(encoding="ascii")
+        orthogonal = 'Lattice="4810 0 0 0 4810 0 0 0 4810" pbc="T T T"'
+        tilted = 'Lattice="17 0 1 4 17 0 0 0 4810" pbc="T T F"'
+        assert orthogonal in text
+        model.write_text(text.replace(orthogonal, tilted, 1), encoding="ascii")
+        execute(gpumd, cwd, "gpumd.log")
+        rows = np.loadtxt(cwd / "gpumd.xyz", skiprows=2, usecols=range(1, 17), ndmin=2)
+        return rows[:, 3:6], rows[:, 6], rows[:, 7:].reshape(-1, 3, 3).sum(axis=0)
+
+    force, energy, virial = run_layers(plane)
+    stacked_force, stacked_energy, stacked_virial = run_layers(stack)
+    np.testing.assert_allclose(stacked_force, np.tile(force, (layers, 1)), rtol=0.0, atol=1e-9)
+    np.testing.assert_allclose(stacked_energy, np.tile(energy, layers), rtol=0.0, atol=1e-10)
+    np.testing.assert_allclose(stacked_virial, layers * virial, rtol=0.0, atol=1e-7)
+    print("MEAM sparse candidate capacity (F F F and triclinic T T F): PASS", flush=True)
+
+
+def test_periodic_candidate_capacity(gpumd, root):
+    cwd = root / "periodic_capacity"
+    cwd.mkdir()
+    (cwd / "library.meam").write_text(FE_SCREENING_LIBRARY, encoding="ascii")
+    (cwd / "parameters.meam").write_text(
+        "rc=0.1\ndelr=0.01\nCmin(1,1,1)=1.1\nCmax(1,1,1)=2.0\n", encoding="ascii",
+    )
+    (cwd / "meam.txt").write_text("meam 1 Fe\nlibrary.meam\nparameters.meam\n", encoding="ascii")
+
+    # Five bins per direction put all atoms in the coarse stencil, but only a
+    # fraction are within the shared cutoff. All separations exceed the pair cutoff.
+    cells = 26
+    spacing = 0.11
+    length = cells * spacing
+    positions = (np.indices((cells,) * 3).reshape(3, -1).T + 0.5) * spacing
+    types = np.zeros(len(positions), dtype=int)
+    for values in gpumd_results(gpumd, cwd, ("Fe",), types, positions, length, True):
+        np.testing.assert_array_equal(values, 0.0)
+
+    # The same legal periodic box now contains a cluster wholly within the shared cutoff.
+    write_gpumd(cwd, ("Fe",), types, positions * 0.05, length, True, 1, 0)
+    result = subprocess.run(
+        [str(gpumd)], cwd=cwd, capture_output=True, text=True, timeout=90, check=False,
+    )
+    assert result.returncode != 0
+    output = result.stdout + result.stderr
+    assert "MEAM shared neighbor search found at least" in output, output
+    assert "This GPU can sort at most" in output, output
+    print("MEAM periodic candidate capacity and sort limit: PASS", flush=True)
+
+
+def test_empty_neighbor_list(gpumd, root):
+    cwd = root / "empty_neighbor_list"
+    cwd.mkdir()
+    (cwd / "library.meam").write_text(FE_SCREENING_LIBRARY, encoding="ascii")
+    (cwd / "meam.txt").write_text("meam 1 Fe\nlibrary.meam\nparameters.meam\n", encoding="ascii")
+    screening = "Cmin(1,1,1)=1.1\nCmax(1,1,1)=2.0\n"
+    params = cwd / "parameters.meam"
+    params.write_text("rc=5.0\ndelr=0.1\n" + screening, encoding="ascii")
+
+    # Compress and expand the same system without replacing the potential instance.
+    positions = np.array([[8.0, 8.0, 8.0], [14.2, 8.0, 8.0]])
+    write_gpumd(cwd, ("Fe",), np.zeros(2, dtype=int), positions, 32.0, True, 1, 0)
+    run_input = ["potential meam.txt"]
+    box_changes = ("", "change_box -12 0 0", "change_box 12 0 0", "change_box -12 0 0")
+    for stage, change in enumerate(box_changes):
+        run_input.extend((
+            change, "time_step 0", "ensemble nve",
+            f"dump_xyz 1 stage-{stage}.xyz precision double force potential virial", "run 1",
+        ))
+    (cwd / "run.in").write_text("\n".join(run_input) + "\n", encoding="ascii")
+    execute(gpumd, cwd, "gpumd.log")
+    results = [
+        np.loadtxt(cwd / f"stage-{stage}.xyz", skiprows=2, usecols=range(4, 17), ndmin=2)
+        for stage in range(4)
+    ]
+    np.testing.assert_array_equal(results[0], 0.0)
+    np.testing.assert_array_equal(results[2], 0.0)
+    assert np.any(results[1][:, :3] != 0.0)
+    np.testing.assert_allclose(results[3], results[1], atol=1e-12, rtol=0.0)
+
+    # A small radius used to make initialization reserve over 16 GB for this
+    # isolated system even though all separations exceed the shared cutoff.
+    params.write_text("rc=0.005\ndelr=0.001\n" + screening, encoding="ascii")
+    positions = np.indices((8,) * 3).reshape(3, -1).T * 3.0
+    types = np.zeros(len(positions), dtype=int)
+    for values in gpumd_results(gpumd, cwd, ("Fe",), types, positions, 26.0, False):
+        np.testing.assert_array_equal(values, 0.0)
+    print("MEAM empty neighbor list transitions and small-cutoff allocation: PASS", flush=True)
+
+
 def test_descriptor_paths(gpumd, root):
     cwd = root / "descriptor_paths"
     cwd.mkdir()
@@ -291,6 +448,10 @@ def main():
         test_reference_lattices(gpumd, lammps, root)
         test_screening_boundaries(gpumd, lammps, root)
         test_descriptor_paths(gpumd, root)
+        test_large_box_requirement(gpumd, root)
+        test_sparse_candidate_capacity(gpumd, root)
+        test_periodic_candidate_capacity(gpumd, root)
+        test_empty_neighbor_list(gpumd, root)
         if args.potentials:
             for case in CASES:
                 cwd = root / case

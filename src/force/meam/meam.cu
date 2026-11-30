@@ -41,8 +41,6 @@ constexpr float certificate_roundoff = 0.0004f;
 constexpr int screening_atoms_per_block = 4;
 // Each atom uses one 32-thread tile, including on devices with 64-thread waves.
 constexpr int screening_threads_per_atom = 32;
-// Distances are in angstroms. The skin is extra search space for list reuse.
-constexpr double neighbor_skin = 0.35;
 // Changes in the three triangle lengths are bounded independently of the
 // Verlet list. Within this bound, the cached masks omit only saturated terms.
 constexpr double screen_certificate_skin = 0.19;
@@ -152,26 +150,6 @@ __device__ Geometry get_geometry(
     return cache[index - neighbors.offset[center]];
   }
   return geometry_for(box, positions, center, neighbors.atom[index], type);
-}
-
-__global__ void reverse_neighbors(
-  int atoms, const size_t* offset, const int* neighbors, size_t* reverse, int* error)
-{
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < atoms) {
-    for (size_t e = offset[i]; e < offset[i + 1]; ++e) {
-      const int j = neighbors[e];
-      size_t r = offset[j];
-      while (r < offset[j + 1] && neighbors[r] != i) {
-        ++r;
-      }
-      if (r == offset[j + 1]) {
-        atomicMax(error, 2);
-        r = e;
-      }
-      reverse[e] = r;
-    }
-  }
 }
 
 struct DensityMoments {
@@ -316,8 +294,8 @@ saturated_screening(const ScreeningTest& test, const Geometry& third, MeamScreen
     return ScreeningStatus::evaluate;
   }
   const float numerator = 2.0f * (ik + jk - test.squared_distance) * test.squared_distance;
-  const float low = limits.minimum;
-  const float high = limits.maximum;
+  const float low = limits.minimum_minus_one;
+  const float high = limits.maximum_minus_one;
   if (fabsf(high) <= 32.0f && numerator - high * a > margin * (3.0f + fabsf(high))) {
     return ScreeningStatus::clear;
   }
@@ -351,8 +329,8 @@ __device__ ScreeningStatus certify_screen(
   if (ik.low > reach + guard || jk.low > reach + guard || d_min > ij.high + guard) {
     return ScreeningStatus::clear;
   }
-  if (!(ij.low > 1.e-12f && ij.high < 1.e12f && fabsf(limits.minimum) <= 32.0f &&
-        fabsf(limits.maximum) <= 32.0f)) {
+  if (!(ij.low > 1.e-12f && ij.high < 1.e12f && fabsf(limits.minimum_minus_one) <= 32.0f &&
+        fabsf(limits.maximum_minus_one) <= 32.0f)) {
     return ScreeningStatus::evaluate;
   }
   // Bound the normalized geometry over all lengths in the three intervals.
@@ -361,7 +339,7 @@ __device__ ScreeningStatus certify_screen(
   const float q_min = d_min * inv_hi;
   const float a_max = 1.f - q_min * q_min;
   const float margin = guard / ij.low;
-  const float cmax = fmaxf(limits.maximum, 0.0f);
+  const float cmax = fmaxf(limits.maximum_minus_one, 0.0f);
   if (2.f * (xpy_min - 1.f) - cmax * a_max > margin * (3.f + cmax)) {
     return ScreeningStatus::clear;
   }
@@ -372,7 +350,7 @@ __device__ ScreeningStatus certify_screen(
       const float inv_lo = 1.f / ij.low;
       const float q_max = d_max * inv_lo;
       const float a_min = 1.f - q_max * q_max;
-      const float cmin = limits.minimum;
+      const float cmin = limits.minimum_minus_one;
       const float a = cmin >= 0.f ? a_min : a_max;
       if (2.f * ((ik.high + jk.high) * inv_lo - 1.f) - cmin * a < -margin * (3.f + fabsf(cmin))) {
         return ScreeningStatus::blocked;
@@ -461,6 +439,25 @@ __global__ void build_screen_certificates(
   }
 }
 
+enum ScreeningError { overlapping_atoms = 1, active_list_overflow = 2 };
+
+__device__ void append_active_bond(
+  int atom,
+  size_t edge,
+  int capacity,
+  int* active_atoms,
+  int* active_edges,
+  MeamScreeningResult* result)
+{
+  const int index = atomicAdd(&result->active_count, 1);
+  if (index < capacity) {
+    active_atoms[index] = atom;
+    active_edges[index] = static_cast<int>(edge);
+  } else {
+    atomicMax(&result->error, active_list_overflow);
+  }
+}
+
 __global__ void screen_bonds(
   Box box,
   Positions positions,
@@ -471,10 +468,10 @@ __global__ void screen_bonds(
   unsigned long long* partial,
   unsigned char* previous_blocker,
   const unsigned long long* certificates,
-  int* overlap,
+  int capacity,
   int* screened_atoms,
   int* screened_edges,
-  int* active_count)
+  MeamScreeningResult* result)
 {
   constexpr int atoms_per_block = screening_atoms_per_block;
   constexpr int threads_per_atom = screening_threads_per_atom;
@@ -509,7 +506,7 @@ __global__ void screen_bonds(
         if (r2 >= cutoff2 || r2 == 0.0) {
           screening[edge] = 0.0;
           if (r2 == 0.0) {
-            atomicMax(overlap, 1);
+            atomicMax(&result->error, overlapping_atoms);
           }
         } else {
           selected = owns_bond(geometry.displacement);
@@ -531,7 +528,7 @@ __global__ void screen_bonds(
       if (r2 >= cutoff2 || r2 == 0.0) {
         screening[edge] = 0.0;
         if (r2 == 0.0) {
-          atomicMax(overlap, 1);
+          atomicMax(&result->error, overlapping_atoms);
         }
         continue;
       }
@@ -550,9 +547,7 @@ __global__ void screen_bonds(
       screening[edge] = value;
       screening[neighbors.reverse[edge]] = value;
       if (!blocked) {
-        const int index = atomicAdd(active_count, 1);
-        screened_atoms[index] = i;
-        screened_edges[index] = edge;
+        append_active_bond(i, edge, capacity, screened_atoms, screened_edges, result);
       }
       continue;
     }
@@ -626,9 +621,7 @@ __global__ void screen_bonds(
     screening[edge] = product;
     screening[neighbors.reverse[edge]] = product;
     if (product != 0.0) {
-      const int index = atomicAdd(active_count, 1);
-      screened_atoms[index] = i;
-      screened_edges[index] = edge;
+      append_active_bond(i, edge, capacity, screened_atoms, screened_edges, result);
     }
   }
 }
@@ -1069,17 +1062,18 @@ __global__ void forces_screen(
     add_virial(third.atom, third.displacement * total - v * sj, dw, atoms, virial);
   }
 }
-void rebuild_bond_indices(MEAM_Data& data, const CompactNeighborList& list, int atoms)
+void reset_screening_data(MEAM_Data& data, const MeamNeighborList& list)
 {
   // Both caches use local neighbor indices, which can change whenever the list is rebuilt.
   data.screen_reference.invalidate();
-  if (list.atoms.size() > data.reverse.size()) {
-    data.reverse.resize(list.atoms.size());
-    data.screening.resize(list.atoms.size());
-    data.partial_screeners.resize(list.atoms.size());
-    data.previous_blocker.resize(list.atoms.size());
+  const size_t entries = list.entry_count();
+  const size_t capacity = list.entry_capacity();
+  if (capacity > data.screening.size()) {
+    data.screening.resize(capacity);
+    data.partial_screeners.resize(capacity);
+    data.previous_blocker.resize(capacity);
   }
-  const size_t list_capacity = list.entries / 2 + 1024;
+  const size_t list_capacity = entries / 2 + 1024;
   if (list_capacity > data.list_capacity) {
     data.list_capacity = list_capacity;
     data.active_atoms.resize(list_capacity);
@@ -1088,11 +1082,8 @@ void rebuild_bond_indices(MEAM_Data& data, const CompactNeighborList& list, int 
     data.bond_ci.resize(list_capacity);
     data.bond_cj.resize(list_capacity);
   }
-  if (list.entries) {
-    CHECK(gpuMemset(data.previous_blocker.data(), 0, list.entries * sizeof(unsigned char)));
-    reverse_neighbors<<<(atoms - 1) / block_size + 1, block_size>>>(
-      atoms, list.offsets.data(), list.atoms.data(), data.reverse.data(), data.overlap.data());
-    GPU_CHECK_KERNEL
+  if (entries) {
+    CHECK(gpuMemset(data.previous_blocker.data(), 0, entries * sizeof(unsigned char)));
   }
 }
 
@@ -1103,36 +1094,37 @@ bool prepare_screening_certificates(
   const GPU_Vector<double>& position,
   Neighbors neighbors,
   Model model,
-  const CompactNeighborList& list,
+  const MeamNeighborList& list,
   bool rebuilt)
 {
-  const double list_radius = data.candidate_radius + neighbor_skin;
+  const size_t entries = list.entry_count();
+  const double list_radius = data.candidate_radius + MeamNeighborList::compact_skin;
   // A single periodic image must remain valid for each short triangle over the cached interval.
   const double box_width = 4.0 * (list_radius + screen_certificate_skin);
   if (
     !box.is_orthogonal || (box.pbc_x && box.thickness_x <= box_width) ||
     (box.pbc_y && box.thickness_y <= box_width) || (box.pbc_z && box.thickness_z <= box_width) ||
-    list.entries == 0) {
+    entries == 0) {
     data.screen_reference.invalidate();
     return false;
   }
 
   if (
-    rebuilt && (data.certificates.size() < list.entries ||
+    rebuilt && (data.certificates.size() < entries ||
                 data.screen_reference.position_size() != position.size())) {
     // Leave room for work arrays and measurements. Screening can run without the cached masks.
     size_t free_bytes = 0;
     size_t total_bytes = 0;
     CHECK(gpuMemGetInfo(&free_bytes, &total_bytes));
-    const size_t bytes = list.atoms.size() * sizeof(unsigned long long) +
+    const size_t bytes = list.entry_capacity() * sizeof(unsigned long long) +
                          position.size() * sizeof(double) + type.size() * sizeof(int);
     if (bytes <= free_bytes / 4) {
-      data.certificates.resize(list.atoms.size());
+      data.certificates.resize(list.entry_capacity());
       data.screen_reference.resize(position.size(), type.size());
     }
   }
   if (
-    data.certificates.size() < list.entries ||
+    data.certificates.size() < entries ||
     data.screen_reference.position_size() != position.size()) {
     data.screen_reference.invalidate();
     return false;
@@ -1140,7 +1132,7 @@ bool prepare_screening_certificates(
 
   // A triangle can have two sides affected by deformation relative to the reference box.
   const double deformation_range = 2.0 * (list_radius + screen_certificate_skin);
-  if (data.screen_reference.needs_rebuild(
+  if (data.screen_reference.expired(
         box, position, screen_certificate_skin, deformation_range, &type)) {
     const Positions positions{position.data(), static_cast<int>(type.size())};
     build_screen_certificates<<<
@@ -1162,7 +1154,12 @@ MEAM::MEAM(const char* filename, int number_of_types)
   rc = meam_data.settings.cutoff;
   meam_data.candidate_radius =
     rc * sqrt(*std::max_element(input.screening_bounds.begin(), input.screening_bounds.end()));
-  neighbor_manager.initialize_compact(meam_data.candidate_radius, neighbor_skin, 0.75 * rc);
+  // The shared neighbor initializer divides by the screening radius cubed.
+  const double radius = meam_data.candidate_radius;
+  const double radius_cubed = radius * radius * radius;
+  if (!(radius_cubed > 0.0) || !std::isfinite(radius_cubed)) {
+    PRINT_INPUT_ERROR("MEAM screening radius is outside the supported numerical range.");
+  }
   meam_data.elements.resize(input.elements.size());
   meam_data.elements.copy_from_host(input.elements.data());
   std::vector<MeamScreeningLimits> screen_table;
@@ -1230,8 +1227,7 @@ MEAM::MEAM(const char* filename, int number_of_types)
   meam_data.radial_exponents.resize(exponents.size());
   meam_data.radial_exponents.copy_from_host(exponents.data());
   meam_data.tabulate_density.copy_from_host(tabulate_density.data());
-  meam_data.overlap.resize(1);
-  meam_data.active_count.resize(1);
+  meam_data.screening_result.resize(1);
   meam_data.k_count.resize(1);
   printf("Use MEAM potential with %d element(s) and cutoff %.6g Angstrom.\n", number_of_types, rc);
 }
@@ -1251,20 +1247,24 @@ void MEAM::compute(
   if (meam_data.gradients.size() != static_cast<size_t>(n)) {
     meam_data.gradients.resize(n);
   }
-  meam_data.overlap.fill(0);
-  const bool rebuilt = neighbor_manager.update_compact(box, position, meam_data.overlap.data());
-  const auto& list = neighbor_manager.get_compact_list();
+  auto& list = meam_data.neighbors;
+  const double near_radius = 0.75 * rc;
+  const bool rebuilt = list.update(box, type, position, meam_data.candidate_radius, near_radius);
   if (rebuilt) {
-    rebuild_bond_indices(meam_data, list, n);
+    reset_screening_data(meam_data, list);
+  }
+  if (list.entry_count() == 0) {
+    // An empty list contributes no energy, force, or virial.
+    return;
   }
 
   // Reused neighbors can move inward from their build-time near/far boundary by at most the skin.
-  const double far_bound = std::max(0.0, 0.75 * rc - neighbor_skin);
+  const double far_bound = std::max(0.0, near_radius - MeamNeighborList::compact_skin);
   const Neighbors neighbors{
-    list.offsets.data(),
-    list.atoms.data(),
-    meam_data.reverse.data(),
-    list.near_counts.data(),
+    list.row_offsets(),
+    list.atom_indices(),
+    list.reverse_indices(),
+    list.near_counts_data(),
     far_bound * far_bound};
   const Positions positions{position.data(), n};
   const int blocks = (n - 1) / block_size + 1;
@@ -1281,7 +1281,7 @@ void MEAM::compute(
     1.0 / meam_data.settings.smoothing_width};
   const bool certify =
     prepare_screening_certificates(meam_data, box, type, position, neighbors, model, list, rebuilt);
-  CHECK(gpuMemset(meam_data.active_count.data(), 0, sizeof(int)));
+  CHECK(gpuMemset(meam_data.screening_result.data(), 0, sizeof(MeamScreeningResult)));
   screen_bonds<<<
     (n - 1) / screening_atoms_per_block + 1,
     screening_atoms_per_block * screening_threads_per_atom>>>(
@@ -1294,16 +1294,20 @@ void MEAM::compute(
     meam_data.partial_screeners.data(),
     meam_data.previous_blocker.data(),
     certify ? meam_data.certificates.data() : nullptr,
-    meam_data.overlap.data(),
+    static_cast<int>(meam_data.list_capacity),
     meam_data.active_atoms.data(),
     meam_data.active_edges.data(),
-    meam_data.active_count.data());
+    meam_data.screening_result.data());
   GPU_CHECK_KERNEL
-  int active_count = 0;
-  meam_data.active_count.copy_to_host(&active_count);
-  if (active_count > static_cast<int>(meam_data.list_capacity)) {
+  MeamScreeningResult screening_result;
+  meam_data.screening_result.copy_to_host(&screening_result);
+  if (screening_result.error == active_list_overflow) {
     PRINT_INPUT_ERROR("MEAM active-bond list overflow.");
   }
+  if (screening_result.error == overlapping_atoms) {
+    PRINT_INPUT_ERROR("MEAM encountered overlapping atoms.");
+  }
+  const int active_count = screening_result.active_count;
   CHECK(gpuMemset(meam_data.k_count.data(), 0, sizeof(int)));
   if (meam_data.settings.alloy_rule == 2) {
     site_energies<true><<<blocks, block_size>>>(
@@ -1316,7 +1320,7 @@ void MEAM::compute(
       meam_data.gradients.data(),
       energy.data());
     GPU_CHECK_KERNEL
-    forces_base<true><<<(active_count - 1) / 128 + 1, 128>>>(
+    forces_base<true><<<(active_count - 1) / block_size + 1, block_size>>>(
       box,
       positions,
       neighbors,
@@ -1345,7 +1349,7 @@ void MEAM::compute(
       meam_data.gradients.data(),
       energy.data());
     GPU_CHECK_KERNEL
-    forces_base<false><<<(active_count - 1) / 128 + 1, 128>>>(
+    forces_base<false><<<(active_count - 1) / block_size + 1, block_size>>>(
       box,
       positions,
       neighbors,
@@ -1366,7 +1370,7 @@ void MEAM::compute(
   }
   int k_count = 0;
   meam_data.k_count.copy_to_host(&k_count);
-  forces_screen<<<(k_count - 1) / 128 + 1, 128>>>(
+  forces_screen<<<(k_count - 1) / block_size + 1, block_size>>>(
     box,
     positions,
     neighbors,
@@ -1383,12 +1387,4 @@ void MEAM::compute(
     force.data(),
     virial.data());
   GPU_CHECK_KERNEL
-  int overlaps;
-  meam_data.overlap.copy_to_host(&overlaps);
-  if (overlaps == 2) {
-    PRINT_INPUT_ERROR("MEAM neighbor list is missing a reverse bond.");
-  }
-  if (overlaps) {
-    PRINT_INPUT_ERROR("MEAM encountered overlapping atoms.");
-  }
 }
