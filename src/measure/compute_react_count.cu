@@ -43,7 +43,11 @@ Major contributors: tgraphite
 #include "model/box.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#if __has_include("utilities/nep_io/compact_nep.cuh")
 #include "utilities/nep_io/compact_nep.cuh"
+#else
+#include "utilities/compact_nep.cuh"
+#endif
 #include "utilities/read_file.cuh"
 #endif
 

@@ -5,17 +5,25 @@ cd "$(dirname "$0")"
 test_dir=$(mktemp -d)
 trap 'rm -rf "$test_dir"' EXIT HUP INT TERM
 cuda_root=${CUDA_HOME:-/usr/local/cuda}
+if [ -d ../../../src/utilities/nep_io ]; then
+  set -- ../../../src/utilities/nep_io/*.cu
+  active_nep_test=yes
+else
+  set -- ../../../src/utilities/compact_nep.cu
+  active_nep_test=no
+fi
 "$cuda_root/bin/nvcc" -x cu -std=c++14 -arch=sm_80 -ccbin /usr/bin/g++ \
   -I../../../src test_box.cpp ../../../src/measure/action.cu \
   ../../../src/utilities/error.cu ../../../src/utilities/read_file.cu \
-  ../../../src/utilities/nep_io/*.cu ../../../src/utilities/run_input.cu \
+  "$@" ../../../src/utilities/run_input.cu \
   -o "$test_dir/test_production"
-python3 - "$test_dir" <<'PY'
+python3 - "$test_dir" "$active_nep_test" <<'PY'
 from pathlib import Path
 import subprocess
 import sys
 
 root = Path(sys.argv[1])
+active_nep_test = sys.argv[2] == "yes"
 binary = str(root / "test_production")
 
 def run(*args, error=None):
@@ -42,9 +50,10 @@ run("duplicate", str(root / "duplicate"))
 coord = Path(root / "duplicate.coord.out").read_text().splitlines()[1:]
 assert coord == [f"{i} C {c} {2 if c == 0 else 0}"
                  for i in (1, 2, 3) for c in range(5)], coord
-run("introduced", str(root / "introduced"))
-species = Path(root / "introduced.species.out").read_text().splitlines()[1:]
-assert species == ["1 C2 1", "2 CO 1", "3 CO 1"], species
+if active_nep_test:
+    run("introduced", str(root / "introduced"))
+    species = Path(root / "introduced.species.out").read_text().splitlines()[1:]
+    assert species == ["1 C2 1", "2 CO 1", "3 CO 1"], species
 run("unmapped", str(root / "unmapped"), error="complete element list")
 for mode in ("zero", "unknown"):
     result = run(mode, str(root / mode))
