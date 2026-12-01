@@ -251,7 +251,7 @@ private:
     int get_capacity() const { return capacity_; }
     // The local spin list is a subset of this buffered list until its next rebuild.
     int occupied_slots() const { return max_neighbors_; }
-    double minimum_safe_box_thickness(double rc) const { return 2.5 * (rc + skin_); }
+    double get_skin() const { return skin_; }
     void find_neighbor_global(
       double rc, Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position);
 
