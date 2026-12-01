@@ -622,7 +622,7 @@ REAXFF_HD void eval_triple_bond_stabilization(
   dE_dDelta_j = real(0.0);
 
   const real gp10 = gp[10];
-  if (r_fabs(gp10) <= real(1.0e-12) || BO <= real(1.0e-10))
+  if (r_fabs(gp10) <= real(1.0e-12) || BO < real(1.0))
     return;
 
   const real gp3 = gp[3];
