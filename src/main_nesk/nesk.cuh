@@ -15,43 +15,23 @@
 
 #pragma once
 
+#include "dataset.cuh"
 #include "utilities/gpu_vector.cuh"
 
-#include <iosfwd>
 #include <memory>
-#include <string>
 #include <vector>
 
 class Parameters;
-class Dataset;
-struct Neighbor;
 
-class TB
+class NeSK
 {
 public:
-  struct Result {
-    int num_orbitals = 0;
-    int num_kpoints = 0;
-    std::vector<float> descriptors;
-    std::vector<float> onsite;
-    std::vector<float> hopping;
-    std::vector<double> hamiltonian_real;
-    std::vector<double> hamiltonian_imag;
-    std::vector<float> eigenvalues;
-    std::vector<float> eigenvectors_real;
-    std::vector<float> eigenvectors_imag;
-  };
-
-  TB(const Parameters& para, const Dataset& dataset);
-  ~TB();
+  NeSK(const Parameters& para, const Dataset& dataset);
+  ~NeSK();
 
   static void initialize_parameters(const Parameters& para, std::vector<double>& parameters);
-  void forward(const double* parameters, Result& result);
   void evaluate_bands(
-    const double* parameters,
-    const std::vector<int>& k_indices,
-    std::vector<float>& eigenvalues,
-    bool with_vectors = false);
+    const double* parameters, const std::vector<int>& k_indices, std::vector<float>& eigenvalues);
   void evaluate_all_bands(const double* parameters, std::vector<float>& eigenvalues);
   void backward(
     const std::vector<int>& k_indices,
@@ -59,12 +39,8 @@ public:
     std::vector<float>& grad_parameters);
 
   int num_orbitals() const { return num_orbitals_; }
-  void get_q_scaler(std::vector<float>& scaler);
-  void get_reference_descriptor_max_abs(std::vector<float>& max_abs) const;
+  void accumulate_reference_descriptor_max_abs(std::vector<float>& max_abs);
   void set_q_scaler(const std::vector<float>& scaler);
-  void write_model_file(const std::string& filename, const double* parameters);
-  void read_model_file(
-    const std::string& filename, std::vector<double>& parameters, std::vector<float>& scaler) const;
 
 private:
   const Parameters& para_;
@@ -82,7 +58,7 @@ private:
   struct NeighborList {
     GPU_Vector<int> nn_sum_, nn_, nl_;
     GPU_Vector<float> dx_, dy_, dz_;
-    void initialize(int num_atoms, const std::vector<Neighbor>& neighbors);
+    void initialize(int num_atoms, const std::vector<Dataset::Neighbor>& neighbors);
   };
   NeighborList radial_, angular_;
   GPU_Vector<int> bond_i_;
@@ -99,7 +75,6 @@ private:
   GPU_Vector<float> grad_parameters_;
   GPU_Vector<float> grad_onsite_;
   GPU_Vector<float> grad_hopping_;
-  std::vector<float> reference_descriptor_max_abs_;
   std::vector<float> onsite_host_;
   std::vector<float> hopping_host_;
   std::vector<float> eigenvectors_real_;
@@ -107,9 +82,7 @@ private:
   std::vector<double> sk_derivative_blocks_;
   std::vector<int> active_hopping_outputs_;
 
-  void write_model_header(std::ostream& output) const;
   void copy_neighbor_lists_to_gpu();
-  void initialize_q_scaler();
   void compute_descriptors(const float* descriptor_parameters);
   void compute_model(const double* parameters);
   void precompute_sk_derivative_blocks();
@@ -117,5 +90,4 @@ private:
     const std::vector<int>& k_indices, std::vector<double>& hr, std::vector<double>& hi) const;
   void solve_bands(
     const std::vector<int>& k_indices, std::vector<float>& eigenvalues, bool with_vectors);
-  void solve_all_bands(std::vector<float>& eigenvalues, Result* result = nullptr);
 };

@@ -87,16 +87,13 @@ void draw_batch(
 class XYZInput
 {
 public:
-  explicit XYZInput(const std::string& filename, bool optional) : filename_(filename)
+  explicit XYZInput(const std::string& filename) : filename_(filename)
   {
-    errno = 0;
     input_.open(filename);
-    if (!input_.is_open() && !(optional && errno == ENOENT)) {
+    if (!input_.is_open()) {
       fail("Failed to open dataset");
     }
   }
-
-  bool is_open() const { return input_.is_open(); }
 
   bool read(Dataset& data, const Parameters& para)
   {
@@ -123,29 +120,36 @@ public:
       fail("bands and nbands must be supplied together");
     }
     if (!has_bands && !para.prediction) {
-      fail("Training and test data require reference bands and nbands");
+      fail("Training data require reference bands and nbands");
     }
     const int nb = has_bands ? positive_int(field(fields, "nbands")) : 0;
+    const long long capacity = static_cast<long long>(na) * para.orbitals_per_atom;
+    if (capacity > std::numeric_limits<int>::max()) {
+      fail("NeSK band capacity exceeds the supported integer range");
+    }
+    const int available =
+      has_bands ? std::min(nb, static_cast<int>(capacity)) : static_cast<int>(capacity);
+    const int band_max = para.prediction && para.band_max == 0 ? available : para.band_max;
     if (
-      para.band_min < 0 || para.band_max <= para.band_min || (has_bands && para.band_max > nb) ||
-      para.band_max - para.band_min > static_cast<long long>(na) * para.orbitals_per_atom) {
-      fail("band_range exceeds reference or TB band capacity");
+      para.band_min < 0 || band_max <= para.band_min || (has_bands && band_max > nb) ||
+      band_max - para.band_min > capacity) {
+      fail("band_range exceeds reference or NeSK band capacity");
     }
     auto values = get_tokens(field(fields, "lattice"));
     if (values.size() != 9) {
       fail("Lattice requires nine values");
     }
     for (int i = 0; i < 9; ++i) {
-      data.structure.lattice[i / 3][i % 3] = real(values[i]);
+      data.structure_.lattice[i / 3][i % 3] = real(values[i]);
     }
     values = get_tokens(field(fields, "kpoints"));
     if (values.size() != static_cast<std::size_t>(nk) * 3) {
       fail("kpoints requires 3 * nkpoints values");
     }
-    data.kpoints.resize(nk);
+    data.kpoints_.resize(nk);
     for (int k = 0; k < nk; ++k) {
       for (int d = 0; d < 3; ++d) {
-        data.kpoints[k][d] = real(values[3 * static_cast<std::size_t>(k) + d]);
+        data.kpoints_[k][d] = real(values[3 * static_cast<std::size_t>(k) + d]);
       }
     }
     if (has_bands) {
@@ -153,12 +157,12 @@ public:
       if (values.size() != static_cast<std::size_t>(nk) * nb) {
         fail("bands requires nkpoints * nbands values");
       }
-      data.bands.assign(nk, std::vector<double>(para.band_max - para.band_min));
+      data.bands_.assign(nk, std::vector<double>(band_max - para.band_min));
       for (int k = 0; k < nk; ++k) {
         for (int n = 0; n < nb; ++n) {
           const double value = real(values[static_cast<std::size_t>(k) * nb + n]);
-          if (n >= para.band_min && n < para.band_max) {
-            data.bands[k][n - para.band_min] = value;
+          if (n >= para.band_min && n < band_max) {
+            data.bands_[k][n - para.band_min] = value;
           }
         }
       }
@@ -172,7 +176,7 @@ public:
       for (auto value : values) {
         lower(value);
         if (value != "t" && value != "true" && value != "1") {
-          fail("TB requires periodicity in all three lattice directions");
+          fail("NeSK requires periodicity in all three lattice directions");
         }
       }
     }
@@ -204,23 +208,23 @@ public:
     if (species < 0 || position < 0) {
       fail("Properties must include species:S:1 and pos:R:3");
     }
-    data.structure.num_atoms = na;
+    data.structure_.num_atoms = na;
     for (int i = 0; i < na; ++i) {
       tokens = get_tokens(read_line());
       if (tokens.size() != static_cast<std::size_t>(columns)) {
         fail("Atom row does not match Properties");
       }
-      Dataset::Atom atom;
-      atom.symbol = tokens[species];
-      const auto type = std::find(para.elements.begin(), para.elements.end(), atom.symbol);
+      const auto& symbol = tokens[species];
+      const auto type = std::find(para.elements.begin(), para.elements.end(), symbol);
       if (type == para.elements.end()) {
-        fail("Unknown element '" + atom.symbol + "'; it is not listed by type");
+        fail("Unknown element '" + symbol + "'; it is not listed by type");
       }
+      Dataset::Atom atom;
       atom.type = static_cast<int>(type - para.elements.begin());
       for (int d = 0; d < 3; ++d) {
         atom.position[d] = real(tokens[position + d]);
       }
-      data.structure.atoms.push_back(atom);
+      data.structure_.atoms.push_back(atom);
     }
     return true;
   }
@@ -332,6 +336,28 @@ double norm(const std::array<double, 3>& a)
   return std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
 }
 
+int image_count(const double height, const double cutoff)
+{
+  const double count = std::ceil(cutoff / height) + 1.0;
+  if (!(height > 0.0) || !std::isfinite(count) || count >= std::numeric_limits<int>::max()) {
+    PRINT_INPUT_ERROR("Cell and cutoff require an invalid number of periodic images.");
+  }
+  return static_cast<int>(count);
+}
+
+int image_center(
+  const std::array<double, 3>& r,
+  const std::array<double, 3>& v,
+  const double signed_volume,
+  const int count)
+{
+  const double center = -std::round((r[0] * v[0] + r[1] * v[1] + r[2] * v[2]) / signed_volume);
+  if (!std::isfinite(center) || std::abs(center) > std::numeric_limits<int>::max() - count - 1) {
+    PRINT_INPUT_ERROR("Atom positions require an invalid periodic image index.");
+  }
+  return static_cast<int>(center);
+}
+
 bool canonical_bond(int i, int j, int sx, int sy, int sz)
 {
   if (sx > 0) {
@@ -356,31 +382,28 @@ bool canonical_bond(int i, int j, int sx, int sy, int sz)
 }
 } // namespace
 
-DatasetCollection::DatasetCollection(
-  const Parameters& para, const std::string& filename, bool optional)
+DatasetCollection::DatasetCollection(const Parameters& para, const std::string& filename)
 {
-  XYZInput input(filename, optional);
-  if (!input.is_open()) {
-    return;
-  }
+  XYZInput input(filename);
   while (true) {
     Dataset data;
     if (!input.read(data, para)) {
       break;
     }
-    if (!structures_.empty() && has_reference() != !data.bands.empty()) {
+    if (!structures_.empty() && has_reference() != !data.bands_.empty()) {
       PRINT_INPUT_ERROR(
         (filename + ": frames must consistently include or omit reference bands.").c_str());
     }
-    data.index = static_cast<int>(structures_.size());
-    data.structure.volume = std::abs(determinant(data.structure.lattice));
-    if (!std::isfinite(data.structure.volume) || data.structure.volume < 1.0e-12) {
-      PRINT_INPUT_ERROR(
-        ("Invalid lattice in " + filename + ", frame " + std::to_string(data.index + 1) + ".")
-          .c_str());
+    const double volume = std::abs(determinant(data.structure_.lattice));
+    if (!std::isfinite(volume) || volume < 1.0e-12) {
+      PRINT_INPUT_ERROR(("Invalid lattice in " + filename + ", frame " +
+                         std::to_string(structures_.size() + 1) + ".")
+                          .c_str());
     }
-    data.build_cartesian_kpoints();
-    data.build_neighbors(para);
+    if (!para.prediction) {
+      data.build_cartesian_kpoints();
+    }
+    data.build_neighbors(para, volume);
     structures_.push_back(std::move(data));
   }
   if (structures_.empty()) {
@@ -388,12 +411,31 @@ DatasetCollection::DatasetCollection(
   }
 }
 
+void DatasetCollection::resolve_prediction_band_range(Parameters& para)
+{
+  if (!para.prediction || para.band_max != 0) {
+    return;
+  }
+  int count = std::numeric_limits<int>::max();
+  for (const auto& data : structures_) {
+    const int available = data.bands_.empty() ? data.structure_.num_atoms * para.orbitals_per_atom
+                                              : static_cast<int>(data.bands_.front().size());
+    count = std::min(count, available);
+  }
+  para.resolve_prediction_band_count(count);
+  for (auto& data : structures_) {
+    for (auto& bands : data.bands_) {
+      bands.resize(count);
+    }
+  }
+}
+
 void Dataset::build_cartesian_kpoints()
 {
   constexpr double two_pi = 6.2831853071795864769;
-  const auto& a1 = structure.lattice[0];
-  const auto& a2 = structure.lattice[1];
-  const auto& a3 = structure.lattice[2];
+  const auto& a1 = structure_.lattice[0];
+  const auto& a2 = structure_.lattice[1];
+  const auto& a3 = structure_.lattice[2];
   const auto c23 = cross(a2, a3);
   const auto c31 = cross(a3, a1);
   const auto c12 = cross(a1, a2);
@@ -406,53 +448,53 @@ void Dataset::build_cartesian_kpoints()
     b[2][d] = two_pi * c12[d] / signed_volume;
   }
 
-  kpoints_cart.resize(kpoints.size());
-  for (std::size_t ik = 0; ik < kpoints.size(); ++ik) {
+  kpoints_cart_.resize(kpoints_.size());
+  for (std::size_t ik = 0; ik < kpoints_.size(); ++ik) {
     for (int d = 0; d < 3; ++d) {
-      kpoints_cart[ik][d] =
-        kpoints[ik][0] * b[0][d] + kpoints[ik][1] * b[1][d] + kpoints[ik][2] * b[2][d];
+      kpoints_cart_[ik][d] =
+        kpoints_[ik][0] * b[0][d] + kpoints_[ik][1] * b[1][d] + kpoints_[ik][2] * b[2][d];
     }
   }
 }
 
-void Dataset::build_neighbors(const Parameters& para)
+void Dataset::build_neighbors(const Parameters& para, const double volume)
 {
-  neighbors_radial.clear();
-  neighbors_angular.clear();
-  hopping_bonds.clear();
+  neighbors_radial_.clear();
+  neighbors_angular_.clear();
+  hopping_bonds_.clear();
 
-  const auto& a = structure.lattice[0];
-  const auto& b = structure.lattice[1];
-  const auto& c = structure.lattice[2];
+  const auto& a = structure_.lattice[0];
+  const auto& b = structure_.lattice[1];
+  const auto& c = structure_.lattice[2];
 
-  const double h_a = structure.volume / norm(cross(b, c));
-  const double h_b = structure.volume / norm(cross(c, a));
-  const double h_c = structure.volume / norm(cross(a, b));
-  const double rc_max = std::max(para.rc_radial, std::max(para.rc_angular, para.rc_hopping));
+  const auto bc = cross(b, c);
+  const auto ca = cross(c, a);
+  const auto ab = cross(a, b);
+  const double signed_volume = determinant(structure_.lattice);
+  const double h_a = volume / norm(bc);
+  const double h_b = volume / norm(ca);
+  const double h_c = volume / norm(ab);
 
-  auto image_count = [&](double height) {
-    const double count = std::ceil(rc_max / height) + 1.0;
-    if (!(height > 0.0) || !std::isfinite(count) || count >= std::numeric_limits<int>::max()) {
-      PRINT_INPUT_ERROR("Cell and cutoff require an invalid number of periodic images.");
-    }
-    return static_cast<int>(count);
-  };
-  const int na = image_count(h_a);
-  const int nb = image_count(h_b);
-  const int nc = image_count(h_c);
+  const int na = image_count(h_a, para.rc_radial);
+  const int nb = image_count(h_b, para.rc_radial);
+  const int nc = image_count(h_c, para.rc_radial);
 
   const double rc_radial2 = para.rc_radial * para.rc_radial;
   const double rc_angular2 = para.rc_angular * para.rc_angular;
   const double rc_hopping2 = para.rc_hopping * para.rc_hopping;
   const double tiny = 1.0e-20;
 
-  for (int i = 0; i < structure.num_atoms; ++i) {
-    const auto& ri = structure.atoms[i].position;
-    for (int j = 0; j < structure.num_atoms; ++j) {
-      const auto& rj = structure.atoms[j].position;
-      for (int sx = -na; sx <= na; ++sx) {
-        for (int sy = -nb; sy <= nb; ++sy) {
-          for (int sz = -nc; sz <= nc; ++sz) {
+  for (int i = 0; i < structure_.num_atoms; ++i) {
+    const auto& ri = structure_.atoms[i].position;
+    for (int j = 0; j < structure_.num_atoms; ++j) {
+      const auto& rj = structure_.atoms[j].position;
+      const std::array<double, 3> r12 = {{rj[0] - ri[0], rj[1] - ri[1], rj[2] - ri[2]}};
+      const int mx = image_center(r12, bc, signed_volume, na);
+      const int my = image_center(r12, ca, signed_volume, nb);
+      const int mz = image_center(r12, ab, signed_volume, nc);
+      for (int sx = mx - na; sx <= mx + na; ++sx) {
+        for (int sy = my - nb; sy <= my + nb; ++sy) {
+          for (int sz = mz - nc; sz <= mz + nc; ++sz) {
             if (i == j && sx == 0 && sy == 0 && sz == 0) {
               continue;
             }
@@ -461,18 +503,17 @@ void Dataset::build_neighbors(const Parameters& para)
             const double dy = rj[1] + sx * a[1] + sy * b[1] + sz * c[1] - ri[1];
             const double dz = rj[2] + sx * a[2] + sy * b[2] + sz * c[2] - ri[2];
             const double r2 = dx * dx + dy * dy + dz * dz;
-            if (r2 < tiny) {
+            if (r2 < tiny || !(r2 < rc_radial2)) {
               continue;
             }
 
-            if (r2 < rc_radial2) {
-              neighbors_radial.push_back({i, j, sx, sy, sz, dx, dy, dz, std::sqrt(r2)});
-            }
+            const Neighbor neighbor{i, j, sx, sy, sz, dx, dy, dz, std::sqrt(r2)};
+            neighbors_radial_.push_back(neighbor);
             if (r2 < rc_angular2) {
-              neighbors_angular.push_back({i, j, sx, sy, sz, dx, dy, dz, std::sqrt(r2)});
+              neighbors_angular_.push_back(neighbor);
             }
             if (r2 < rc_hopping2 && canonical_bond(i, j, sx, sy, sz)) {
-              hopping_bonds.push_back({i, j, sx, sy, sz, dx, dy, dz, std::sqrt(r2)});
+              hopping_bonds_.push_back(neighbor);
             }
           }
         }
@@ -481,33 +522,34 @@ void Dataset::build_neighbors(const Parameters& para)
   }
 }
 
-void DatasetCollection::print_summary() const
+void DatasetCollection::print_summary(const char* title) const
 {
   std::size_t total_atoms = 0, total_kpoints = 0;
   for (const auto& data : structures_) {
-    total_atoms += data.structure.num_atoms;
-    total_kpoints += data.kpoints.size();
+    total_atoms += data.structure_.num_atoms;
+    total_kpoints += data.kpoints_.size();
   }
   print_line_1();
-  printf("Dataset summary\n");
+  printf("%s\n", title);
   print_line_2();
-  printf("  number of structures          = %zu\n", structures_.size());
-  printf("  total atoms                   = %zu\n", total_atoms);
-  printf("  total k-points                = %zu\n", total_kpoints);
+  printf("Number of structures     = %zu\n", structures_.size());
+  printf("Total number of atoms    = %zu\n", total_atoms);
+  printf("Total number of k-points = %zu\n", total_kpoints);
 }
 
 DatasetCollection::Batch::Batch(const Parameters& para, const DatasetCollection& dataset)
   : structure_rng_(static_cast<unsigned int>(para.seed) ^ 0x6a09e667U)
 {
+  if (para.prediction) {
+    return;
+  }
   const int num_structures = dataset.size();
-  if (num_structures == 0 || para.structure_batch <= 0 || para.k_batch <= 0) {
-    PRINT_INPUT_ERROR("Batch requires data and positive batch sizes.");
+  if (num_structures == 0 || para.k_batch <= 0) {
+    PRINT_INPUT_ERROR("Batch requires data and a positive batch size.");
   }
   structure_permutation_.resize(num_structures);
   std::iota(structure_permutation_.begin(), structure_permutation_.end(), 0);
   std::shuffle(structure_permutation_.begin(), structure_permutation_.end(), structure_rng_);
-  structure_cursor_ = 0;
-  structure_indices_.resize(std::min(para.structure_batch, num_structures));
 
   k_permutations_.resize(num_structures);
   k_cursors_.assign(num_structures, 0);
@@ -515,7 +557,7 @@ DatasetCollection::Batch::Batch(const Parameters& para, const DatasetCollection&
   k_rngs_.reserve(num_structures);
 
   for (int s = 0; s < num_structures; ++s) {
-    const int nk = static_cast<int>(dataset[s].kpoints.size());
+    const int nk = static_cast<int>(dataset[s].kpoints_.size());
     if (nk <= 0) {
       PRINT_INPUT_ERROR("Every dataset structure requires at least one k-point.");
     }
@@ -533,34 +575,30 @@ DatasetCollection::Batch::Batch(const Parameters& para, const DatasetCollection&
   }
 }
 
-void DatasetCollection::Batch::next()
+int DatasetCollection::Batch::next()
 {
-  draw_batch(
-    structure_permutation_,
-    structure_cursor_,
-    static_cast<int>(structure_indices_.size()),
-    structure_rng_,
-    structure_indices_);
-  for (int s : structure_indices_) {
-    draw_batch(
-      k_permutations_[s],
-      k_cursors_[s],
-      static_cast<int>(k_indices_[s].size()),
-      k_rngs_[s],
-      k_indices_[s]);
+  const int s = structure_permutation_[structure_cursor_++];
+  if (structure_cursor_ == structure_permutation_.size()) {
+    structure_cursor_ = 0;
+    std::shuffle(structure_permutation_.begin(), structure_permutation_.end(), structure_rng_);
   }
+  draw_batch(
+    k_permutations_[s],
+    k_cursors_[s],
+    static_cast<int>(k_indices_[s].size()),
+    k_rngs_[s],
+    k_indices_[s]);
+  return s;
 }
 
 int DatasetCollection::Batch::estimated_steps_per_epoch() const
 {
   double total_k = 0.0;
-  double mean_k_per_selected_structure = 0.0;
+  double mean_k_batch = 0.0;
   for (std::size_t s = 0; s < k_permutations_.size(); ++s) {
     total_k += static_cast<double>(k_permutations_[s].size());
-    mean_k_per_selected_structure += static_cast<double>(k_indices_[s].size());
+    mean_k_batch += static_cast<double>(k_indices_[s].size());
   }
-  mean_k_per_selected_structure /= static_cast<double>(k_permutations_.size());
-  const double samples_per_step =
-    static_cast<double>(structure_indices_.size()) * mean_k_per_selected_structure;
-  return std::max(1, static_cast<int>(std::ceil(total_k / samples_per_step)));
+  mean_k_batch /= static_cast<double>(k_permutations_.size());
+  return std::max(1, static_cast<int>(std::ceil(total_k / mean_k_batch)));
 }

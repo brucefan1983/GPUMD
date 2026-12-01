@@ -31,7 +31,7 @@ private:
   Fitness& fitness_;
   int number_of_variables_ = 0;
   int steps_per_epoch_ = 1;
-  int resolved_plateau_patience_ = 5;
+  int resolved_plateau_patience_;
   std::vector<double> parameters_;
   std::vector<double> first_moment_;
   std::vector<double> second_moment_;

@@ -15,18 +15,16 @@
 
 #pragma once
 
-#include <limits>
 #include <string>
 #include <vector>
 
 class Parameters
 {
 public:
-  explicit Parameters(const std::string& input_file = "tb.in");
+  explicit Parameters(const std::string& input_file = "nesk.in");
 
   std::vector<std::string> elements;
   int num_types = 0;
-  std::string basis = "sp3";
   double rc_radial = 5.0;
   double rc_angular = 4.0;
   double rc_hopping = 5.0;
@@ -46,18 +44,13 @@ public:
   int max_hopping_outputs;
 
   int dim_radial;
-  int dim_angular;
   int dim;
   int num_c_radial;
-  int num_c_angular;
   int descriptor_block_size;
 
-  int offset_onsite;
   int offset_hopping;
   int offset_descriptor;
   int onsite_block_size;
-  int number_of_variables_onsite;
-  int number_of_variables_hopping;
   int number_of_variables_descriptor;
   int number_of_variables;
 
@@ -66,54 +59,56 @@ public:
   std::vector<int> hopping_pair_outputs;
 
   int prediction = 0;
-  int maximum_epoch = 100;
+  int maximum_epoch = 500;
   int seed = 2024;
 
-  double learning_rate = 1.0e-3;
-  double weight_decay = 0.0;
+  double learning_rate = 1.0e-2;
+  double weight_decay = 0.005;
 
-  bool lr_scheduler_explicit = false;
-  double lr_factor = 0.5;
-  int lr_patience = 5;
-  double lr_rel_threshold = 3.0e-4;
-  double lr_min = 1.0e-6;
+  const double lr_min = 1.0e-5;
 
-  int structure_batch = 1;
   int k_batch = 32;
 
   int band_min = 0;
   int band_max = 6;
-  int band_curriculum = 1;
   std::vector<double> band_weights;
   double band_weight_sum;
 
-  double dispersion_weight = 0.0;
-  double dispersion_sigma = std::numeric_limits<double>::infinity();
-
-  bool is_sp3() const { return basis == "sp3"; }
-  bool is_sp3sstar() const { return basis == "sp3sstar"; }
-  bool is_sp3d5() const { return basis == "sp3d5"; }
-  bool is_sp3d5sstar() const { return basis == "sp3d5sstar"; }
-  bool has_d_shell() const { return is_sp3d5() || is_sp3d5sstar(); }
-  bool has_sstar_shell() const { return is_sp3sstar() || is_sp3d5sstar(); }
+  bool has_d_shell() const { return basis_ == "sp3d5" || basis_ == "sp3d5sstar"; }
+  bool has_sstar_shell() const { return basis_ == "sp3sstar" || basis_ == "sp3d5sstar"; }
 
   int hopping_outputs_for_pair(int type_a, int type_b) const;
 
   void print() const;
+  void resolve_prediction_band_count(int count);
+  const std::vector<double>& model_parameters() const { return model_parameters_; }
+  const std::vector<float>& model_scaler() const { return model_scaler_; }
+  double model_energy_shift() const { return model_energy_shift_; }
+  void write_model_file(
+    const std::string& filename,
+    const double* parameters,
+    const std::vector<float>& scaler,
+    double energy_shift) const;
 
 private:
+  std::string basis_ = "sp3";
   struct BandWeightRange {
     int band_min = 0;
     int band_max = 0;
     double weight = 1.0;
   };
   std::vector<BandWeightRange> band_weight_ranges_;
+  std::vector<double> model_parameters_;
+  std::vector<float> model_scaler_;
+  double model_energy_shift_ = 0.0;
 
   int unordered_type_pair_index(int type_a, int type_b) const;
   int hopping_block_size(int num_outputs) const;
   void read_input(const std::string& filename);
+  void read_model_file(const std::string& filename);
   void parse_keyword(const std::vector<std::string>& tokens, const std::string& location);
   void validate() const;
+  void validate_band_selection() const;
   void derive_model_sizes();
   void derive_band_weights();
 };

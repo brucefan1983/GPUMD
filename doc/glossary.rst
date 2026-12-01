@@ -89,6 +89,9 @@ Glossary
    NEP
         :ref:`neuroevolution potential <nep_formalism>`
 
+   NeSK
+        :ref:`Neural Slater-Koster <nesk_model>` tight-binding model
+
    NHC
         :ref:`Nosé-Hoover chain thermostat <nose_hoover_chain_thermostat>` [Tuckerman2010]_
 

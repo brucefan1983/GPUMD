@@ -5,6 +5,8 @@ Introduction
 It is a general-purpose molecular dynamics (:term:`MD`) package fully implemented on graphics processing units (:term:`GPU`).
 In addition to :ref:`several empirical interatomic potentials <potentials>`, it supports :ref:`neuroevolution potential <nep_formalism>` (:term:`NEP`) models.
 :program:`GPUMD` also allows one to construct the latter type of models using the :ref:`nep executable <nep_executable>`.
+The :ref:`nesk executable <nesk_executable>` trains Neural Slater-Koster (:term:`NeSK`) tight-binding models and predicts electronic bands.
+NeSK combines NEP descriptors of local atomic environments with the Slater-Koster representation of an electronic Hamiltonian.
 
 :program:`GPUMD` is also highly efficient for conducting :term:`MD` simulations with many-body potentials such as the Tersoff potential and is particularly good for heat transport applications.
 It is written in CUDA C++ for NVIDIA GPUs and also supports AMD GPUs through ROCm/HIP.
