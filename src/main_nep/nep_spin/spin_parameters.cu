@@ -247,9 +247,6 @@ void Spin_Parameters::validate_spin_parameters()
     spin_order > 4 || (spin_soc != 0 && spin_soc != 1) || spin_cutoff <= 0.0f) {
     PRINT_INPUT_ERROR("Unsupported Spin NEP shape in nep.in.\n");
   }
-#ifdef USE_CJ
-  PRINT_INPUT_ERROR("NEP-spin requires pair-dependent descriptor coefficients (no USE_CJ).\n");
-#endif
 
   auto resolve_active_types =
     [&](const std::vector<std::string>& names, bool is_set, std::vector<int>& active) {

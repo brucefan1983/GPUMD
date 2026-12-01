@@ -78,11 +78,7 @@ static __global__ void find_descriptors_radial(
       for (int n = 0; n <= paramb.n_max_radial; ++n) {
         float gn12 = 0.0f;
         for (int k = 0; k <= paramb.basis_size_radial; ++k) {
-#ifdef USE_CJ
-          int type_index = t2;
-#else
           int type_index = t1 * paramb.num_types + t2;
-#endif
           int c_index =
             get_c_index(type_index, n, k, paramb.n_max_radial, paramb.basis_size_radial);
           gn12 += fn12[k] * annmb.c[c_index];
@@ -134,11 +130,7 @@ static __global__ void find_descriptors_angular(
         find_fn(paramb.basis_size_angular, rcinv, d12, fc12, fn12);
         float gn12 = 0.0f;
         for (int k = 0; k <= paramb.basis_size_angular; ++k) {
-#ifdef USE_CJ
-          int type_index = t2;
-#else
           int type_index = t1 * paramb.num_types + t2;
-#endif
           int c_index = get_c_index(
             type_index, n, k, paramb.n_max_angular, paramb.basis_size_angular, paramb.num_c_radial);
           gn12 += fn12[k] * annmb.c[c_index];
@@ -210,12 +202,8 @@ void NEP_VDW::initialize_model(const NEP_Energy_Parameters& para)
   paramb.basis_size_radial = para.basis_size_radial;
   paramb.basis_size_angular = para.basis_size_angular;
   paramb.num_types_sq = para.num_types * para.num_types;
-#ifdef USE_CJ
-  paramb.num_c_radial = paramb.num_types * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
-#else
   paramb.num_c_radial =
     paramb.num_types_sq * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
-#endif
 
   initialize_nep_zbl(para, zbl);
 }
@@ -491,11 +479,7 @@ static __global__ void find_force_radial(
       for (int n = 0; n <= paramb.n_max_radial; ++n) {
         float gnp12 = 0.0f;
         for (int k = 0; k <= paramb.basis_size_radial; ++k) {
-#ifdef USE_CJ
-          int type_index = t2;
-#else
           int type_index = t1 * paramb.num_types + t2;
-#endif
           int c_index =
             get_c_index(type_index, n, k, paramb.n_max_radial, paramb.basis_size_radial);
           gnp12 += fnp12[k] * annmb.c[c_index];
@@ -594,11 +578,7 @@ static __global__ void find_force_angular(
         float gn12 = 0.0f;
         float gnp12 = 0.0f;
         for (int k = 0; k <= paramb.basis_size_angular; ++k) {
-#ifdef USE_CJ
-          int type_index = t2;
-#else
           int type_index = t1 * paramb.num_types + t2;
-#endif
           int c_index = get_c_index(
             type_index, n, k, paramb.n_max_angular, paramb.basis_size_angular, paramb.num_c_radial);
           gn12 += fn12[k] * annmb.c[c_index];

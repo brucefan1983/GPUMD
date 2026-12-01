@@ -230,11 +230,6 @@ namespace
 {
 NEP_Compile_Config make_compile_config(const NEP_Charge_Parameters& para)
 {
-#ifdef USE_CJ
-  warning_nep_compile("qNEP, charge-vdW, and TNEP specialization is not available in "
-                      "this USE_CJ configuration.");
-  return NEP_Compile_Config();
-#endif
   NEP_Compile_Config config = make_nep_compile_config(para);
   config.model_name = "qNEP";
   config.source_file = "main_nep/nep_charge/nep_charge_specialized.cu";

@@ -43,58 +43,19 @@ static void read_nep_file(const std::string& filename, NEP_Model_File& model)
   }
 }
 
-static std::vector<float> get_nep_parameters(
-  int num_types,
-  int ann_size,
-  int num_radial_basis,
-  int num_angular_basis,
-  const std::vector<float>& values)
-{
-#ifdef USE_CJ
-  std::vector<float> parameters(ann_size + (num_radial_basis + num_angular_basis) * num_types);
-  std::copy(values.begin(), values.begin() + ann_size, parameters.begin());
-  int input_offset = ann_size;
-  int output_offset = ann_size;
-  for (const int num_basis : {num_radial_basis, num_angular_basis}) {
-    for (int t2 = 0; t2 < num_types; ++t2) {
-      for (int nk = 0; nk < num_basis; ++nk) {
-        const float value = values[input_offset + t2 * num_basis + nk];
-        for (int t1 = 1; t1 < num_types; ++t1) {
-          if (values[input_offset + (t1 * num_types + t2) * num_basis + nk] != value) {
-            PRINT_INPUT_ERROR("This model requires type-pair descriptors. Rebuild without USE_CJ.");
-          }
-        }
-        parameters[output_offset + t2 * num_basis + nk] = value;
-      }
-    }
-    input_offset += num_types * num_types * num_basis;
-    output_offset += num_types * num_basis;
-  }
-  return parameters;
-#else
-  return values;
-#endif
-}
-
 static void
 read_nep_parameters(const NEP_Model_File& model, const NEP_Parameters& para, float* parameters)
 {
-  const std::vector<float> parsed = get_nep_parameters(
-    model.num_types,
-    model.layout.number_of_variables_ann * model.layout.ann_count,
-    (model.n_max_radial + 1) * (model.basis_size_radial + 1),
-    (model.n_max_angular + 1) * (model.basis_size_angular + 1),
-    model.parameters);
   if (
     model.name != para.model_name || model.elements != para.elements ||
     model.layout.dim != para.dim || model.layout.ann_count != para.ann_count ||
     model.layout.number_of_variables_ann != para.number_of_variables_ann ||
     model.layout.number_of_variables_ann_1 != para.number_of_variables_ann_1 ||
     model.layout.global_parameters != para.global_parameters ||
-    parsed.size() != static_cast<std::size_t>(para.number_of_variables)) {
+    model.parameters.size() != static_cast<std::size_t>(para.number_of_variables)) {
     PRINT_INPUT_ERROR("The NEP model parameter layout does not match nep.in.");
   }
-  std::copy(parsed.begin(), parsed.end(), parameters);
+  std::copy(model.parameters.begin(), model.parameters.end(), parameters);
 }
 
 void read_nep_model(const std::string& filename, NEP_Parameters& para, float* parameters)
@@ -185,9 +146,8 @@ static void read_nep_restart_file(
     if (input.bad() || !input.eof()) {
       PRINT_INPUT_ERROR((filename + ": input stream failure.").c_str());
     }
-    *mu = get_nep_parameters(num_types, ann_size, num_radial_basis, num_angular_basis, parsed_mu);
-    *sigma =
-      get_nep_parameters(num_types, ann_size, num_radial_basis, num_angular_basis, parsed_sigma);
+    mu->swap(parsed_mu);
+    sigma->swap(parsed_sigma);
   }
   reference.swap(parsed_reference);
 }
@@ -203,12 +163,8 @@ bool read_nep_restart(
     return false;
   }
   std::vector<double> reference;
-#ifdef USE_CJ
-  read_nep_restart_file(filename, para, para.num_types, reference, &mu, &sigma);
-#else
   read_nep_restart_file(
     filename, para, para.num_types, reference, &mu, &sigma, para.number_of_variables);
-#endif
   if (energy_reference != nullptr) {
     *energy_reference = reference;
   }
@@ -316,37 +272,6 @@ static void write_nep_block(FILE* file, const char* name, const float* values, i
   }
 }
 
-static std::vector<float>
-get_nep_file_parameters(const NEP_Parameters& para, const float* parameters)
-{
-  std::vector<float> values(parameters, parameters + para.number_of_variables);
-#ifdef USE_CJ
-  const int ann_size = para.number_of_variables_ann * para.ann_count;
-  const int num_radial_basis = (para.n_max_radial + 1) * (para.basis_size_radial + 1);
-  const int num_angular_basis = (para.n_max_angular + 1) * (para.basis_size_angular + 1);
-  std::vector<float> expanded(
-    ann_size + (num_radial_basis + num_angular_basis) * para.num_types * para.num_types);
-  std::copy(values.begin(), values.begin() + ann_size, expanded.begin());
-  int input_offset = ann_size;
-  int output_offset = ann_size;
-  for (const int num_basis : {num_radial_basis, num_angular_basis}) {
-    for (int t1 = 0; t1 < para.num_types; ++t1) {
-      for (int t2 = 0; t2 < para.num_types; ++t2) {
-        const int offset = input_offset + t2 * num_basis;
-        std::copy(
-          values.begin() + offset,
-          values.begin() + offset + num_basis,
-          expanded.begin() + output_offset + (t1 * para.num_types + t2) * num_basis);
-      }
-    }
-    input_offset += para.num_types * num_basis;
-    output_offset += para.num_types * para.num_types * num_basis;
-  }
-  values.swap(expanded);
-#endif
-  return values;
-}
-
 void write_nep_restart(
   const char* filename,
   const NEP_Parameters& para,
@@ -354,15 +279,13 @@ void write_nep_restart(
   const std::vector<float>& sigma)
 {
   FILE* file = my_fopen(filename, "w");
-  const std::vector<float> mu_file = get_nep_file_parameters(para, mu.data());
-  const std::vector<float> sigma_file = get_nep_file_parameters(para, sigma.data());
   fprintf(file, "nep_restart\nenergy_reference %d", int(para.energy_reference.size()));
   for (double value : para.energy_reference) {
     fprintf(file, " %.17g", value);
   }
-  fprintf(file, "\nparameters %d\n", int(mu_file.size()));
-  for (int n = 0; n < mu_file.size(); ++n) {
-    fprintf(file, "%.9g %.9g\n", mu_file[n], sigma_file[n]);
+  fprintf(file, "\nparameters %d\n", para.number_of_variables);
+  for (int n = 0; n < para.number_of_variables; ++n) {
+    fprintf(file, "%.9g %.9g\n", mu[n], sigma[n]);
   }
   const bool failed = ferror(file) != 0;
   if (fclose(file) != 0 || failed) {
@@ -381,8 +304,7 @@ void write_nep_model(
 
 void write_nep_model_parameters(FILE* file, const NEP_Parameters& para, const float* parameters)
 {
-  const std::vector<float> values = get_nep_file_parameters(para, parameters);
-  write_nep_block(file, "parameters", values.data(), values.size());
+  write_nep_block(file, "parameters", parameters, para.number_of_variables);
   write_nep_block(file, "q_scaler", para.q_scaler_cpu.data(), para.dim);
   if (para.flexible_zbl) {
     write_nep_block(

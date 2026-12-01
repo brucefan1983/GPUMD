@@ -20,7 +20,7 @@
 
 class NEP_Parameters;
 
-const int NEP_SPECIALIZED_INTERFACE_VERSION = 4;
+const int NEP_SPECIALIZED_INTERFACE_VERSION = 5;
 
 struct NEP_Compile_Config {
   std::string model_name;
@@ -52,8 +52,6 @@ struct NEP_Compile_Config {
   int has_q_134 = 0;
   int num_L = 0;
   int num_c_radial = 0;
-
-  bool descriptor_use_cj = false;
 
   std::vector<float> rc_radial;
   std::vector<float> rc_angular;

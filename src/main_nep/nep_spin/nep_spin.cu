@@ -63,12 +63,8 @@ void NEP_Spin_Model::initialize_model(const Spin_Parameters& para)
   paramb.basis_size_radial = para.basis_size_radial;
   paramb.basis_size_angular = para.basis_size_angular;
   paramb.num_types_sq = para.num_types * para.num_types;
-#ifdef USE_CJ
-  paramb.num_c_radial = paramb.num_types * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
-#else
   paramb.num_c_radial =
     paramb.num_types_sq * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
-#endif
 
   initialize_nep_zbl(para, zbl);
 }

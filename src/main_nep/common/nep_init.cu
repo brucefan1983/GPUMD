@@ -40,11 +40,7 @@ static void initialize_nep_mu_and_sigma_fine_tune(
   const int num_ann = ann_stride * para.ann_count;
   const int num_radial_basis = (para.n_max_radial + 1) * (para.basis_size_radial + 1);
   const int num_angular_basis = (para.n_max_angular + 1) * (para.basis_size_angular + 1);
-#ifdef USE_CJ
-  const int num_cnk_radial = NUM89 * num_radial_basis;
-#else
   const int num_cnk_radial = NUM89 * NUM89 * num_radial_basis;
-#endif
   std::vector<float> restart_mu;
   std::vector<float> restart_sigma;
 
@@ -68,45 +64,6 @@ static void initialize_nep_mu_and_sigma_fine_tune(
       ++count;
     }
   }
-
-#ifdef USE_CJ
-
-  // radial descriptors
-  for (int t2 = 0; t2 < para.num_types; ++t2) {
-    int element_index_2 = element_map[para.atomic_numbers[t2] - 1];
-    for (int n = 0; n <= para.n_max_radial; ++n) {
-      for (int k = 0; k <= para.basis_size_radial; ++k) {
-        int nk = n * (para.basis_size_radial + 1) + k;
-        mu[count] = restart_mu[element_index_2 * num_radial_basis + nk + num_ann];
-        if (para.fine_tune_descriptor) {
-          sigma[count] = restart_sigma[element_index_2 * num_radial_basis + nk + num_ann];
-        } else {
-          sigma[count] = 0.0f;
-        }
-        ++count;
-      }
-    }
-  }
-
-  // angular descriptors
-  for (int t2 = 0; t2 < para.num_types; ++t2) {
-    int element_index_2 = element_map[para.atomic_numbers[t2] - 1];
-    for (int n = 0; n <= para.n_max_angular; ++n) {
-      for (int k = 0; k <= para.basis_size_angular; ++k) {
-        int nk = n * (para.basis_size_angular + 1) + k;
-        mu[count] = restart_mu[element_index_2 * num_angular_basis + nk + num_ann + num_cnk_radial];
-        if (para.fine_tune_descriptor) {
-          sigma[count] =
-            restart_sigma[element_index_2 * num_angular_basis + nk + num_ann + num_cnk_radial];
-        } else {
-          sigma[count] = 0.0f;
-        }
-        ++count;
-      }
-    }
-  }
-
-#else
 
   // radial descriptors
   for (int t1 = 0; t1 < para.num_types; ++t1) {
@@ -149,8 +106,6 @@ static void initialize_nep_mu_and_sigma_fine_tune(
       }
     }
   }
-
-#endif
 }
 
 NEP_Initialization initialize_nep_mu_and_sigma(
@@ -199,21 +154,6 @@ void find_nep_type_of_variable(
   }
 
   // descriptor part
-#ifdef USE_CJ
-  const int num_radial_basis = (para.n_max_radial + 1) * (para.basis_size_radial + 1);
-  for (int t1 = 0; t1 < para.num_types; ++t1) {
-    for (int basis = 0; basis < num_radial_basis; ++basis) {
-      type_of_variable[t1 * num_radial_basis + basis + offset] = t1;
-    }
-  }
-  offset += num_radial_basis * para.num_types;
-  const int num_angular_basis = (para.n_max_angular + 1) * (para.basis_size_angular + 1);
-  for (int t1 = 0; t1 < para.num_types; ++t1) {
-    for (int basis = 0; basis < num_angular_basis; ++basis) {
-      type_of_variable[t1 * num_angular_basis + basis + offset] = t1;
-    }
-  }
-#else
   const int num_radial_basis = (para.n_max_radial + 1) * (para.basis_size_radial + 1);
   for (int t1 = 0; t1 < para.num_types; ++t1) {
     for (int t2 = 0; t2 < para.num_types; ++t2) {
@@ -233,5 +173,4 @@ void find_nep_type_of_variable(
       }
     }
   }
-#endif
 }
