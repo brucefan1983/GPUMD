@@ -1339,6 +1339,10 @@ void ILP_TERSOFF::compute_ilp(
   GPU_Vector<double>& virial_per_atom,
   const std::vector<Group>& group)
 {
+  if (box.is_small_box(std::max({rc, rc_tersoff, sqrt(BIG_ILP_CUTOFF_SQUARE)}))) {
+    PRINT_INPUT_ERROR("Cannot use small box for ILP-Tersoff.");
+  }
+
   const int number_of_atoms = type.size();
   int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
 
