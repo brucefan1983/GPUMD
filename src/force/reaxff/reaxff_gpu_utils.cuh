@@ -61,8 +61,7 @@ inline bool get_expanded_box(const double rc, const Box& box, ExpandedBox& ebox)
     ebox.h[17] = ebox.h[0] * ebox.h[4] - ebox.h[1] * ebox.h[3];
 
     const double det = ebox.h[0] * ebox.h[9] + ebox.h[1] * ebox.h[12] + ebox.h[2] * ebox.h[15];
-    for (int n = 9; n < 18; ++n)
-      ebox.h[n] /= det;
+    for (int n = 9; n < 18; ++n) ebox.h[n] /= det;
   }
   return is_small;
 }
@@ -82,7 +81,7 @@ static __device__ __forceinline__ T subwarp_reduce_sum(T val)
 {
 #pragma unroll
   for (int offset = LANES / 2; offset > 0; offset >>= 1) {
-#ifdef USE_HIP
+#if defined(USE_HIP) || defined(__HIPCC__)
     val += __shfl_down(val, offset, LANES);
 #else
     val += __shfl_down_sync(0xffffffffu, val, offset, LANES);
@@ -111,12 +110,9 @@ static __device__ __forceinline__ void apply_mic_small_box(
   double sx = ebox.h[9] * dx + ebox.h[10] * dy + ebox.h[11] * dz;
   double sy = ebox.h[12] * dx + ebox.h[13] * dy + ebox.h[14] * dz;
   double sz = ebox.h[15] * dx + ebox.h[16] * dy + ebox.h[17] * dz;
-  if (box.pbc_x == 1)
-    sx -= nearbyint(sx);
-  if (box.pbc_y == 1)
-    sy -= nearbyint(sy);
-  if (box.pbc_z == 1)
-    sz -= nearbyint(sz);
+  if (box.pbc_x == 1) sx -= nearbyint(sx);
+  if (box.pbc_y == 1) sy -= nearbyint(sy);
+  if (box.pbc_z == 1) sz -= nearbyint(sz);
   x12 = static_cast<real>(ebox.h[0] * sx + ebox.h[1] * sy + ebox.h[2] * sz);
   y12 = static_cast<real>(ebox.h[3] * sx + ebox.h[4] * sy + ebox.h[5] * sz);
   z12 = static_cast<real>(ebox.h[6] * sx + ebox.h[7] * sy + ebox.h[8] * sz);
@@ -129,16 +125,15 @@ static __device__ __forceinline__ double block_reduce_sum(double val, double* s_
   s_buf[tid] = val;
   __syncthreads();
   for (int stride = BLOCK_SIZE / 2; stride > 0; stride >>= 1) {
-    if (tid < stride)
-      s_buf[tid] += s_buf[tid + stride];
+    if (tid < stride) s_buf[tid] += s_buf[tid + stride];
     __syncthreads();
   }
   return s_buf[0];
 }
 
 template <int BLOCK_SIZE>
-static __device__ __forceinline__ void
-block_reduce_sum2(double v0, double v1, double* s0, double* s1, double& out0, double& out1)
+static __device__ __forceinline__ void block_reduce_sum2(
+  double v0, double v1, double* s0, double* s1, double& out0, double& out1)
 {
   const int tid = threadIdx.x;
   s0[tid] = v0;
@@ -192,6 +187,53 @@ static __device__ __forceinline__ void block_reduce_sum4(
 }
 
 template <typename real>
+static __device__ __forceinline__ void add_atom_virial(
+  int a,
+  int N,
+  real rx,
+  real ry,
+  real rz,
+  real fx,
+  real fy,
+  real fz,
+  real* g_virial)
+{
+  const real w[9] = {
+    rx * fx, ry * fy, rz * fz,
+    rx * fy, rx * fz, ry * fz,
+    ry * fx, rz * fx, rz * fy};
+#pragma unroll
+  for (int c = 0; c < 9; ++c) {
+    atomicAdd(&g_virial[a + c * N], w[c]);
+  }
+}
+
+template <typename real>
+static __device__ __forceinline__ void add_owner_pair_force_virial(
+  int owner,
+  int target,
+  int N,
+  real r_ot_x,
+  real r_ot_y,
+  real r_ot_z,
+  real gx,
+  real gy,
+  real gz,
+  real* g_fx,
+  real* g_fy,
+  real* g_fz,
+  real* g_virial)
+{
+  atomicAdd(&g_fx[owner], gx);
+  atomicAdd(&g_fy[owner], gy);
+  atomicAdd(&g_fz[owner], gz);
+  atomicAdd(&g_fx[target], -gx);
+  atomicAdd(&g_fy[target], -gy);
+  atomicAdd(&g_fz[target], -gz);
+  add_atom_virial<real>(target, N, -r_ot_x, -r_ot_y, -r_ot_z, gx, gy, gz, g_virial);
+}
+
+template <typename real>
 static __device__ __forceinline__ void add_pair_force_virial(
   int a,
   int b,
@@ -216,15 +258,9 @@ static __device__ __forceinline__ void add_pair_force_virial(
 
   const real half = real(-0.5);
   const real w[9] = {
-    half * rx * gx,
-    half * ry * gy,
-    half * rz * gz,
-    half * rx * gy,
-    half * rx * gz,
-    half * ry * gz,
-    half * ry * gx,
-    half * rz * gx,
-    half * rz * gy};
+    half * rx * gx, half * ry * gy, half * rz * gz,
+    half * rx * gy, half * rx * gz, half * ry * gz,
+    half * ry * gx, half * rz * gx, half * rz * gy};
 
 #pragma unroll
   for (int c = 0; c < 9; ++c) {
