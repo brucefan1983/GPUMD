@@ -2,7 +2,9 @@
 .. _kw_nve_sib:
 .. _kw_nvt_sib:
 .. _kw_npt_sib:
+.. _kw_nvt_lan_sib:
 .. index::
+   single: nvt_lan_sib (keyword in run.in)
    single: nve_sib (keyword in run.in)
    single: nvt_sib (keyword in run.in)
    single: npt_sib (keyword in run.in)
@@ -35,6 +37,26 @@ For pressure-controlled dynamics, use::
 The MTTK portion of ``npt_sib`` has the same syntax as
 :ref:`npt_mttk <kw_ensemble_mttk>`. SIB options must follow all MTTK options.
 
+For coupled fixed-cell dynamics, use::
+
+    ensemble nve_sib lattice on [gamma <value>]
+    ensemble nvt_lan_sib <T_1> <T_2> <T_coup> [alpha <value>] [gamma <value>] [stemp <-1|0|value>] [seed <value>]
+
+With ``nve_sib lattice on``, velocity Verlet advances the atoms without a
+thermostat. Use zero ``alpha`` and leave ``stemp`` at its default of ``-1``.
+The conservative spin motion is precession and preserves each initial length.
+Monitor the sum of lattice kinetic and potential energies. The lattice kick
+uses forces evaluated at the corrected endpoint spins.
+
+With ``nvt_lan_sib``, the lattice uses independent local Langevin velocity
+updates before and after Verlet, with the same coupling convention as
+:ref:`nvt_lan_tspin <kw_nvt_lan_tspin>`. Both temperature targets may be
+zero. The spin step retains its native Gilbert damping and rotational noise.
+``stemp 0`` follows the lattice target, ``stemp -1`` suppresses spin noise,
+and positive ``stemp`` selects a separate spin temperature. Setting
+``alpha 0`` turns off the spin bath while the lattice stays thermostatted.
+The lattice and spin noise use separate draws from ``seed``. See :ref:`spin_restart`.
+
 Parameters
 ----------
 
@@ -44,12 +66,12 @@ Parameters
   the same target also controls the lattice thermostat.
 
 ``T_coup``
-  Nosé-Hoover-chain coupling period in time steps for the lattice. It remains
+  Lattice thermostat coupling period in time steps. It remains
   required by ``nvt_sib`` when ``lattice off`` but then does not alter the
   spin equation.
 
 ``lattice on|off``
-  Available only for ``nvt_sib`` and defaults to ``on``. ``off`` keeps atomic
+  For ``nvt_sib``, defaults to ``on``. ``off`` keeps atomic
   positions and velocities fixed.
 
 ``alpha <value>``
@@ -69,7 +91,7 @@ Parameters
 
   For ``nve_sib``, the default is ``-1`` because there is no lattice target
   temperature. A fixed positive spin temperature is accepted, while ``0`` is
-  rejected. ``nve_sib`` always keeps lattice positions and velocities fixed.
+  rejected. Omit ``lattice on`` to retain fixed-lattice dynamics with these spin-bath options.
 
 ``seed <value>``
   Positive integer for counter-based Gaussian noise. The default is
@@ -104,10 +126,9 @@ Notes
 -----
 
 SIB requires one Spin potential, ``spin:R:3`` on every atom, a positive
-timestep, positive target temperatures, ``alpha >= 0``, ``gamma > 0``, and a
+timestep, ``alpha >= 0``, ``gamma > 0``, and a
 positive seed. Target temperatures are only required by the NVT/NPT forms. A
-zero spin vector remains zero. ``nve_sib`` always fixes the lattice and does
-not accept ``lattice``; ``npt_sib`` always includes
+zero spin vector remains zero. ``npt_sib`` always includes
 lattice and cell dynamics and therefore does not accept ``lattice off``.
 SIB propagates nonzero moments of elements listed in ``spin_type``. Moments
 of other elements are masked to zero, receive no magnetic noise, and remain

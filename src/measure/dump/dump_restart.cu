@@ -118,6 +118,9 @@ void Dump_Restart::end_of_step(
     box.cpu_h[5],
     box.cpu_h[8]);
 
+  if (atom.spin_langevin_step)
+    fprintf(
+      fid, "spin_langevin_step=%llu ", static_cast<unsigned long long>(atom.spin_langevin_step));
   fprintf(fid, "Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3");
   if (atom.has_spin) {
     fprintf(fid, ":spin:R:3");

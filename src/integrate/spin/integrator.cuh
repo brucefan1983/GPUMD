@@ -18,6 +18,7 @@ Spin integrator implementation.
 */
 
 #pragma once
+#include <cstdint>
 
 class Atom;
 
@@ -26,7 +27,7 @@ class Spin_Integrator
 public:
   virtual ~Spin_Integrator(void) = default;
 
-  virtual void compute1(const double time_step, Atom& atom) = 0;
+  virtual void compute1(const double time_step, Atom& atom, std::uint64_t noise_step) = 0;
   virtual void compute2(const double time_step, Atom& atom) = 0;
 
   double temperature = 0.0;

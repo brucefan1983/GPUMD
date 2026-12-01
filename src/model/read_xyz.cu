@@ -64,6 +64,7 @@ static void read_xyz_line_2(
   bool& has_spin,
   bool& has_spin_velocity,
   const bool enable_spin,
+  std::uint64_t& spin_langevin_step,
   int& num_columns,
   int* property_offset,
   std::vector<Group>& group)
@@ -75,8 +76,19 @@ static void read_xyz_line_2(
   }
 
   box.pbc_x = box.pbc_y = box.pbc_z = 1; // default is periodic
+  bool has_spin_step = false;
   bool has_pbc = false;
   for (int n = 0; n < tokens.size(); ++n) {
+    const std::string prefix = "spin_langevin_step=";
+    if (enable_spin && tokens[n].compare(0, prefix.size(), prefix) == 0) {
+      const auto value = tokens[n].substr(prefix.size());
+      std::istringstream input_step(value);
+      if (
+        has_spin_step || value.find_first_not_of("0123456789") != std::string::npos ||
+        !(input_step >> spin_langevin_step))
+        PRINT_INPUT_ERROR("Invalid or duplicate spin_langevin_step in model.xyz.");
+      has_spin_step = true;
+    }
     const std::string tmp_string = "pbc=";
     if (tokens[n].substr(0, tmp_string.length()) == tmp_string) {
       if (has_pbc) {
@@ -486,6 +498,7 @@ void initialize_position(
     atom.has_spin,
     atom.spin_velocity_initialized,
     NEP_Spin_Model_File::is_spin_model(filename_potential),
+    atom.spin_langevin_step,
     num_columns,
     property_offset,
     group);

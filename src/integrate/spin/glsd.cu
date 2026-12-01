@@ -139,7 +139,7 @@ Spin_GLSD::Spin_GLSD(
   iteration_status_.resize(1);
 }
 
-void Spin_GLSD::compute1(const double time_step, Atom& atom)
+void Spin_GLSD::compute1(const double time_step, Atom& atom, std::uint64_t noise_step)
 {
   const double dt_ps = time_step * TIME_UNIT_CONVERSION / 1000.0;
   if (!(dt_ps > 0.0) || !std::isfinite(dt_ps)) {
@@ -163,7 +163,7 @@ void Spin_GLSD::compute1(const double time_step, Atom& atom)
     sigma,
     midpoint_tolerance_,
     seed_,
-    step_,
+    noise_step,
     atom.mforce_per_atom.data(),
     atom.spin_per_atom.data(),
     spin_start_.data(),
