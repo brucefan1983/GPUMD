@@ -50,8 +50,8 @@ Pairs with :math:`\mathrm{BO}'_{ij}` above the force-field cutoff (``0.01 * gp[2
 Bonded interactions
 ^^^^^^^^^^^^^^^^^^^
 
-* **Bond energy** (:math:`E_{\mathrm{bond}}`): attractive covalent energy as a function of :math:`\mathrm{BO}^{\sigma}_{ij}`, :math:`\mathrm{BO}^{\pi}_{ij}`, and :math:`\mathrm{BO}^{\pi\pi}_{ij}`.
-* **Lone-pair, over- and under-coordination** (:math:`E_{\mathrm{lp}}, E_{\mathrm{over}}, E_{\mathrm{under}}`): penalize deviations of the total bond order from the optimal atomic valency and account for lone-pair electrons.
+* **Bond energy** (:math:`E_{\mathrm{bond}}`): attractive covalent energy as a function of :math:`\mathrm{BO}^{\sigma}_{ij}`, :math:`\mathrm{BO}^{\pi}_{ij}`, and :math:`\mathrm{BO}^{\pi\pi}_{ij}`, including terminal triple-bond stabilization.
+* **Lone-pair, over- and under-coordination** (:math:`E_{\mathrm{lp}}, E_{\mathrm{over}}, E_{\mathrm{under}}`): penalize deviations of the total bond order from the optimal atomic valency, account for lone-pair electrons, and apply the :math:`\mathrm{C}_2` destabilization correction.
 * **Three-body valence angles** (:math:`E_{\mathrm{val}}, E_{\mathrm{pen}}, E_{\mathrm{coa}}`): bond-order-weighted valence angle energy, double-bond penalty, and three-body conjugation terms for triplets exceeding ``thb_cut`` and ``thb_cutsq``.
 * **Four-body torsions** (:math:`E_{\mathrm{tors}}, E_{\mathrm{conj}}`): dihedral angle and four-body conjugation energies (automatically skipped when the active elements have no torsion parameters).
 * **Hydrogen bonds** (:math:`E_{\mathrm{H\text{-}bond}}`): donor--hydrogen--acceptor interaction for :math:`\mathrm{X{-}H\cdots Y}` triplets within ``hbond_cut`` (automatically skipped when no hydrogen-bond parameters are active).
@@ -61,7 +61,7 @@ Nonbonded interactions and QEq
 
 Nonbonded van der Waals (:math:`E_{\mathrm{vdW}}`, shielded Morse form with optional inner-wall and low-gradient London dispersion correction ``lgvdw``) and shielded Coulomb (:math:`E_{\mathrm{Coul}}`) interactions are evaluated for all atom pairs within ``nonb_cut`` and smoothly truncated to zero between ``nonb_low`` and ``nonb_cut`` using a seventh-order taper polynomial :math:`\mathrm{Tap}(r)`.
 
-At every ``qeq_freq`` steps (when ``qeq 1``), atomic partial charges :math:`q_i` are determined by minimizing the electrostatic energy subject to total charge neutrality :math:`\sum_i q_i = 0`:
+At every force evaluation (when ``qeq 1``), atomic partial charges :math:`q_i` are determined by minimizing the electrostatic energy subject to total charge neutrality :math:`\sum_i q_i = 0`:
 
 .. math::
 
@@ -76,7 +76,7 @@ File format
 -----------
 
 A ReaxFF potential is loaded via a wrapper file (for example, ``reaxff.txt``) passed to the :ref:`potential <kw_potential>` command in ``run.in``.
-The first line declares ``reaxff``, the number of atom types, and the chemical symbols in the same order as :ref:`model.xyz <model_xyz>`.
+The first line declares ``reaxff``, the number of atom types, and the chemical symbols (which may be listed in any order, provided each symbol exists in the ``ffield`` parameter file; :program:`GPUMD` maps them automatically to :ref:`model.xyz <model_xyz>`).
 Subsequent lines specify key--value pairs; text following ``#`` is treated as a comment.
 
 Minimal example (all optional parameters use defaults)::
@@ -121,7 +121,7 @@ Full configuration showing all supported keywords and their default values::
      - Floating-point precision for force and QEq evaluation: ``single`` (``float`` / ``fp32``) or ``double`` (``fp64``).
    * - ``qeq``
      - ``1``
-     - Enable (``1``) or disable (``0``) dynamic QEq charge equilibration.
+     - Enable (``1``) or disable (``0``) dynamic QEq charge equilibration. When ``0``, fixed charges are initialized from ``model.xyz`` (or ``0`` if no ``charge`` column is present).
    * - ``qeq_tol``
      - ``1e-6``
      - Relative residual tolerance for the QEq CG solver.
@@ -130,7 +130,7 @@ Full configuration showing all supported keywords and their default values::
      - Maximum CG iterations per QEq solve.
    * - ``qeq_freq``
      - ``1``
-     - Interval (in MD steps) between QEq solves. Setting ``1`` equilibrates charges every step and allows nonbonded and bond-order kernels to reuse the exact QEq neighbor list.
+     - Interval between QEq solves. Currently only ``1`` (every force evaluation) is supported so that segmented ``run`` blocks produce identical trajectories.
    * - ``qeq_check_freq``
      - ``4``
      - Number of CG iterations between host convergence checks (reduces device-to-host synchronization overhead).
@@ -160,13 +160,13 @@ Full configuration showing all supported keywords and their default values::
      - Number of grid points for the 1D cubic Hermite lookup table of vdW, Coulomb, and QEq pair functions (``0`` disables tabulation and evaluates analytic expressions directly).
    * - ``max_nbrs``
      - ``600``
-     - Maximum nonbonded neighbors per atom allocated on the GPU.
+     - Initial nonbonded neighbor capacity per atom on the GPU (automatically grown on demand if exceeded).
    * - ``max_bonds``
      - ``32``
-     - Maximum covalent bonds per atom allocated on the GPU.
+     - Initial covalent bond capacity per atom on the GPU (automatically grown on demand if exceeded).
    * - ``max_hbonds``
      - ``128``
-     - Maximum candidate hydrogen-bond acceptors per hydrogen atom allocated on the GPU.
+     - Initial candidate hydrogen-bond capacity per hydrogen atom on the GPU (automatically grown on demand if exceeded).
 
 Molecular dynamics
 ------------------
@@ -187,4 +187,5 @@ Notes
 * **Timestep:** Because ReaxFF includes stiff covalent and bond-order derivatives (especially for hydrogen-containing systems), a short timestep of ``0.1``--``0.25`` fs is recommended for stable integration.
 * **Precision:** ``precision single`` is the default and offers higher GPU throughput while using overflow-safe bond-order and valence-angle math. Use ``precision double`` when high-precision energy, force, or virial evaluation is required.
 * **Small simulation boxes:** When any periodic box thickness is smaller than :math:`2(r_c + 1\,\text{\AA})`, :program:`GPUMD` automatically switches to a periodic-image traversal so that all nonbonded, QEq, bond-order, and hydrogen-bond interactions across periodic boundaries are captured accurately.
-* **Buffer capacities:** For very dense or high-pressure systems, increase ``max_nbrs``, ``max_bonds``, or ``max_hbonds`` in the wrapper file if a buffer overflow is reported.
+* **Buffer capacities:** ``max_nbrs``, ``max_bonds``, and ``max_hbonds`` set the initial GPU allocation per atom; if any capacity is exceeded during a simulation, :program:`GPUMD` automatically doubles the buffer and retries the step without silently dropping interactions.
+* **Per-atom virial and heat current:** When heat-current or per-atom virial diagnostics are requested, :program:`GPUMD` computes exact per-atom virials consistent with its heat-current definition, including bonded chain-rule propagation and dynamic QEq charge-response adjoints.
