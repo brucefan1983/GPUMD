@@ -32,6 +32,7 @@ Major contributors:
   Erik Fransson: Increased NEP descriptor limits.
 ------------------------------------------------------------------------------*/
 
+#include "force/neighbor.cuh"
 #include "nep_multigpu.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -569,13 +570,16 @@ static __global__ void find_neighbor_list_large_box(
     cell_id_z,
     cell_id);
 
-  const int z_lim = box.pbc_z ? 2 : 0;
-  const int y_lim = box.pbc_y ? 2 : 0;
-  const int x_lim = box.pbc_x ? 2 : 0;
+  int z_begin, z_end;
+  int y_begin, y_end;
+  int x_begin, x_end;
+  get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
+  get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
+  get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
 
-  for (int zz = -z_lim; zz <= z_lim; ++zz) {
-    for (int yy = -y_lim; yy <= y_lim; ++yy) {
-      for (int xx = -x_lim; xx <= x_lim; ++xx) {
+  for (int zz = z_begin; zz < z_end; ++zz) {
+    for (int yy = y_begin; yy < y_end; ++yy) {
+      for (int xx = x_begin; xx < x_end; ++xx) {
         int xxx = xx;
         int yyy = yy;
         int zzz = zz;
