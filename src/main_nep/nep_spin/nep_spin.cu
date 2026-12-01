@@ -74,11 +74,7 @@ void NEP_Spin_Model::initialize_device(const Spin_Parameters& para, int N, int d
   NEP_Data& data = nep_data[device_id];
   ann.dim = para.dim;
   ann.num_neurons1 = para.num_neurons1;
-  ann.num_hidden_layers = para.num_hidden_layers;
   ann.num_para = para.number_of_variables;
-  if (para.num_hidden_layers == 2) {
-    ann.num_neurons2 = para.num_neurons2;
-  }
   ann.one_ann_no_bias = para.number_of_variables_ann_1;
 
   data.descriptors.resize(N * ann.dim);

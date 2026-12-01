@@ -17,7 +17,7 @@
 Major contributors:
   Zheyong Fan: Initial implementation.
   Jiuyang Shi: Temperature-dependent NEP models.
-  Benrui Tang: NEP models with two hidden layers.
+  Benrui Tang: Neural-network implementation.
   Zaixu Duan: Additional four-body NEP descriptors.
 ------------------------------------------------------------------------------*/
 
@@ -183,33 +183,16 @@ static __global__ void apply_ann(
 
     const int neu1 = annmb.num_neurons1;
     const int neu1_dim = neu1 * annmb.dim;
-    if (annmb.num_hidden_layers == 2) {
-      const int neu2 = annmb.num_neurons2;
-      apply_ann_two_layers(
-        annmb.dim,
-        neu1,
-        neu2,
-        annmb.wb[type],
-        annmb.wb[type] + neu1_dim,
-        annmb.wb[type] + neu1 * (annmb.dim + 1),
-        annmb.wb[type] + neu1 * (annmb.dim + 1 + neu2),
-        annmb.wb[type] + neu1 * (annmb.dim + 1 + neu2) + neu2,
-        annmb.b,
-        q,
-        F,
-        Fp);
-    } else {
-      apply_ann_one_layer(
-        annmb.dim,
-        neu1,
-        annmb.wb[type],
-        annmb.wb[type] + neu1_dim,
-        annmb.wb[type] + neu1 * (annmb.dim + 1),
-        annmb.b,
-        q,
-        F,
-        Fp);
-    }
+    apply_ann_one_layer(
+      annmb.dim,
+      neu1,
+      annmb.wb[type],
+      annmb.wb[type] + neu1_dim,
+      annmb.wb[type] + neu1 * (annmb.dim + 1),
+      annmb.b,
+      q,
+      F,
+      Fp);
     g_pe[n1] = static_cast<double>(F);
 
     for (int d = 0; d < annmb.dim; ++d) {

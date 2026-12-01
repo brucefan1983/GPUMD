@@ -71,8 +71,6 @@ NEP_Compile_Config make_nep_compile_config(const NEP_Parameters& para)
   c.num_types = para.num_types;
   c.ann_dim = para.dim;
   c.num_neurons1 = para.num_neurons1;
-  c.num_neurons2 = para.num_neurons2;
-  c.num_hidden_layers = para.num_hidden_layers;
   c.one_ann_no_bias = para.number_of_variables_ann_1;
   c.ann_set_size = para.number_of_variables_ann;
 
@@ -117,10 +115,6 @@ bool validate_nep_compile_config(const NEP_Compile_Config& c)
     warning_nep_compile("Invalid cutoff data.");
     return false;
   }
-  if (c.num_hidden_layers != 1 && c.num_hidden_layers != 2) {
-    warning_nep_compile("Only one or two hidden ANN layers are supported.");
-    return false;
-  }
   return true;
 }
 
@@ -138,8 +132,6 @@ std::string make_nep_compile_config_text(const NEP_Compile_Config& c)
   output << "#define NUM_TYPES_JIT " << c.num_types << "\n";
   output << "#define ANN_DIM_JIT " << c.ann_dim << "\n";
   output << "#define NUM_NEURONS1_JIT " << c.num_neurons1 << "\n";
-  output << "#define NUM_NEURONS2_JIT " << c.num_neurons2 << "\n";
-  output << "#define NUM_HIDDEN_LAYERS_JIT " << c.num_hidden_layers << "\n";
   output << "#define ONE_ANN_NO_BIAS_JIT " << c.one_ann_no_bias << "\n";
   output << "#define ANN_SET_SIZE_JIT " << c.ann_set_size << "\n";
   output << "#define C_OFFSET_JIT " << c.c_offset << "\n";

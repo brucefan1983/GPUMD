@@ -73,8 +73,6 @@ public:
   struct ANN {
     int dim = 0;                   // dimension of the descriptor
     int num_neurons1 = 0;          // number of neurons in the hidden layer
-    int num_neurons2 = 0;          // number of neurons in the second hidden layer
-    int num_hidden_layers = 0;     // number of hidden layers
     int one_ann_no_bias = 0;       // number of parameters in the ANN without bias
     int num_para = 0;              // number of parameters
     const float* wb[NUM_ELEMENTS]; // weights and biases for the hidden layer

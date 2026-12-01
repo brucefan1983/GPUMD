@@ -20,7 +20,7 @@
 
 class NEP_Parameters;
 
-const int NEP_SPECIALIZED_INTERFACE_VERSION = 5;
+const int NEP_SPECIALIZED_INTERFACE_VERSION = 6;
 
 struct NEP_Compile_Config {
   std::string model_name;
@@ -30,8 +30,6 @@ struct NEP_Compile_Config {
   int num_types = 0;
   int ann_dim = 0;
   int num_neurons1 = 0;
-  int num_neurons2 = 0;
-  int num_hidden_layers = 0;
   int one_ann_no_bias = 0;
   int ann_set_size = 0;
 

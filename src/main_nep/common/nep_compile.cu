@@ -245,12 +245,11 @@ bool NEP_Compile::compile(const NEP_Compile_Config& config)
   }
   printf(").\n");
   printf(
-    "    types=%d, dim=%d, neurons=(%d,%d), n_max=(%d,%d), "
+    "    types=%d, dim=%d, neurons=%d, n_max=(%d,%d), "
     "basis=(%d,%d), l_max=%d.\n",
     config.num_types,
     config.ann_dim,
     config.num_neurons1,
-    config.num_neurons2,
     config.n_max_radial,
     config.n_max_angular,
     config.basis_size_radial,

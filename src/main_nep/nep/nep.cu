@@ -24,7 +24,7 @@ Major contributors:
   Jiahui Liu: Short-range ZBL repulsion.
   Yong Wang: Multi-GPU evaluation of candidate NEP models.
   Jiuyang Shi: Temperature-dependent NEP models.
-  Benrui Tang: NEP models with two hidden layers.
+  Benrui Tang: Neural-network implementation.
   Zaixu Duan: Additional four-body NEP descriptors.
 ------------------------------------------------------------------------------*/
 
@@ -83,11 +83,7 @@ void NEP::initialize_device(const NEP_Potential_Parameters& para, int N, int dev
   NEP_Data& data = nep_data[device_id];
   ann.dim = para.dim;
   ann.num_neurons1 = para.num_neurons1;
-  ann.num_hidden_layers = para.num_hidden_layers;
   ann.num_para = para.number_of_variables;
-  if (para.num_hidden_layers == 2) {
-    ann.num_neurons2 = para.num_neurons2;
-  }
   ann.one_ann_no_bias = para.number_of_variables_ann_1;
 
   data.descriptors.resize(N * ann.dim);

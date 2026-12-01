@@ -32,10 +32,8 @@ public:
   virtual bool parse_keyword(const char** param, int num_param);
 
   // parameters to be read in
-  int version;           // NEP version; only NEP4 is supported
-  int num_neurons1;      // number of neurons in the first hidden layer
-  int num_neurons2;      // number of neurons in the second hidden layer; 0 if unused
-  int num_hidden_layers; // number of hidden layers
+  int version;      // NEP version; only NEP4 is supported
+  int num_neurons1; // number of neurons in the hidden layer
   int basis_size_radial;
   int basis_size_angular;
   int n_max_radial;   // maximum order of the radial Chebyshev polynomials

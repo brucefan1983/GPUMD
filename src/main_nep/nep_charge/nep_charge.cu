@@ -1662,9 +1662,6 @@ NEP_Charge::NEP_Charge(const ParameterInput& input) : model_parameters(new NEP_C
   para.charge_mode = input.charge_mode;
   para.flip_charge = input.flip_charge;
   para.read(input);
-  if (para.num_hidden_layers == 2) {
-    PRINT_INPUT_ERROR("Can only use one hidden layer.");
-  }
   if (para.has_multiple_cutoffs) {
     PRINT_INPUT_ERROR("Can only use uniform cutoff for qNEP.");
   }

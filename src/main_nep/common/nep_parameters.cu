@@ -17,7 +17,7 @@
 Major contributors:
   Zheyong Fan: Initial implementation.
   Jiahui Liu: Short-range ZBL repulsion.
-  Benrui Tang: NEP models with two hidden layers.
+  Benrui Tang: Neural-network implementation.
   Zaixu Duan: Additional four-body NEP descriptors.
   Paul Erhart: Training on energy differences and combinations.
 ------------------------------------------------------------------------------*/
@@ -65,8 +65,6 @@ NEP_Parameters::NEP_Parameters()
   has_q_233 = 0;          // default is not to include q_233
   has_q_134 = 0;          // default is not to include q_134
   num_neurons1 = 30;      // a relatively small value to achieve high speed
-  num_neurons2 = 0;       // no second hidden layer by default
-  num_hidden_layers = 1;  // one hidden layer by default
   lambda_e = 1.0f;
   lambda_f = 2.0f;
   lambda_v = 0.2f;     // virial is less important
@@ -524,35 +522,18 @@ void NEP_Parameters::parse_neuron(const char** param, int num_param)
 {
   is_neuron_set = true;
 
-  if (num_param < 2 || num_param > 3) {
-    PRINT_INPUT_ERROR("neuron should have 1 or 2 parameters.\n");
+  if (num_param != 2) {
+    PRINT_INPUT_ERROR("neuron should have 1 parameter.\n");
   }
 
   if (!is_valid_int(param[1], &num_neurons1)) {
-    PRINT_INPUT_ERROR("number of neurons1 should be an integer.\n");
+    PRINT_INPUT_ERROR("number of neurons should be an integer.\n");
   }
 
   if (num_neurons1 < 1) {
-    PRINT_INPUT_ERROR("number of neurons1 should >= 1.");
+    PRINT_INPUT_ERROR("number of neurons should >= 1.");
   } else if (num_neurons1 > 120) {
-    PRINT_INPUT_ERROR("number of neurons1 should <= 120.");
-  }
-  num_hidden_layers = 1;
-
-  if (num_param == 3) {
-    if (!is_valid_int(param[2], &num_neurons2)) {
-      PRINT_INPUT_ERROR("number of neurons in the second hidden layer should be an integer.\n");
-    }
-    if (num_neurons2 < 0) {
-      PRINT_INPUT_ERROR("number of neurons in the second hidden layer should >= 0.");
-    } else if (num_neurons2 > 120) {
-      PRINT_INPUT_ERROR("number of neurons in the second hidden layer should <= 120.");
-    }
-    num_hidden_layers = 2;
-
-    if (num_neurons2 == 0) {
-      num_hidden_layers = 1;
-    }
+    PRINT_INPUT_ERROR("number of neurons should <= 120.");
   }
 }
 
@@ -807,11 +788,7 @@ void NEP_Parameters::report_inputs(
   }
 
   if (is_neuron_set) {
-    if (num_hidden_layers == 2) {
-      printf("    (input)   number of neurons = %d-%d.\n", num_neurons1, num_neurons2);
-    } else {
-      printf("    (input)   number of neurons = %d.\n", num_neurons1);
-    }
+    printf("    (input)   number of neurons = %d.\n", num_neurons1);
   } else {
     printf("    (default) number of neurons = %d.\n", num_neurons1);
   }
@@ -908,11 +885,7 @@ void NEP_Parameters::report_inputs(
   printf("    number of radial descriptor components = %d.\n", dim_radial);
   printf("    number of angular descriptor components = %d.\n", dim_angular);
   printf("    total number of descriptor components = %d.\n", dim);
-  if (num_hidden_layers == 2) {
-    printf("    NN architecture = %d-%d-%d-1.\n", dim, num_neurons1, num_neurons2);
-  } else {
-    printf("    NN architecture = %d-%d-1.\n", dim, num_neurons1);
-  }
+  printf("    NN architecture = %d-%d-1.\n", dim, num_neurons1);
   printf(
     "    number of NN parameters to be optimized = %d.\n", number_of_variables_ann * ann_count);
   printf(

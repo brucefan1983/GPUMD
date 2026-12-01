@@ -228,9 +228,6 @@ void Spin_Parameters::validate_spin_parameters()
   if (spin_cutoff > rc_radial_max) {
     PRINT_INPUT_ERROR("spin_cutoff must not exceed the NEP radial cutoff.\n");
   }
-  if (num_hidden_layers == 2) {
-    PRINT_INPUT_ERROR("Spin NEP only supports one hidden layer.\n");
-  }
   if (fine_tune) {
     PRINT_INPUT_ERROR("Spin NEP fine_tune is not supported until the "
                       "species-transfer checkpoint reader is implemented.\n");

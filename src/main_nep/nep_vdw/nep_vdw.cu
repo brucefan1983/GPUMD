@@ -212,11 +212,7 @@ void NEP_VDW::initialize_device(const NEP_Energy_Parameters& para, int N, int Nc
   CHECK(gpuSetDevice(device_id));
   annmb[device_id].dim = para.dim;
   annmb[device_id].num_neurons1 = para.num_neurons1;
-  annmb[device_id].num_hidden_layers = para.num_hidden_layers;
   annmb[device_id].num_para = para.number_of_variables;
-  if (para.num_hidden_layers == 2) {
-    annmb[device_id].num_neurons2 = para.num_neurons2;
-  }
   annmb[device_id].one_ann_no_bias = para.number_of_variables_ann_1;
 
   nep_data[device_id].descriptors.resize(N * annmb[device_id].dim);
@@ -1121,9 +1117,6 @@ NEP_VDW::NEP_VDW(const ParameterInput& input) : model_parameters(new NEP_Energy_
 {
   auto& para = *model_parameters;
   para.read(input);
-  if (para.num_hidden_layers == 2) {
-    PRINT_INPUT_ERROR("Can only use one hidden layer.");
-  }
   configure(para);
   para.finish_reading(input, "potential", "add environment-dependent vdW to ordinary NEP.");
 }

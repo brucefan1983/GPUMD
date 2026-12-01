@@ -1636,9 +1636,6 @@ NEP_Charge_VDW::NEP_Charge_VDW(const ParameterInput& input)
   para.charge_mode = input.charge_mode;
   para.flip_charge = input.flip_charge;
   para.read(input);
-  if (para.num_hidden_layers == 2) {
-    PRINT_INPUT_ERROR("Can only use one hidden layer.");
-  }
   configure(para);
   para.finish_reading(input, "potential", "use the combined charge-vdW model.");
 }

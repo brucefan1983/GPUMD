@@ -24,7 +24,7 @@ J. Chem. Theory Comput. 20, 3273 (2024).
 Major contributors:
   Zheyong Fan: Initial implementation.
   Yifan Li: Atomic dipole and polarizability training.
-  Benrui Tang: NEP models with two hidden layers.
+  Benrui Tang: Neural-network implementation.
   Zaixu Duan: Additional four-body NEP descriptors.
 ------------------------------------------------------------------------------*/
 
@@ -228,10 +228,6 @@ void TNEP::initialize_device(const TNEP_Parameters& para, int N, int device_id)
   ann.dim = para.dim;
   ann.num_neurons1 = para.num_neurons1;
   ann.num_para = para.number_of_variables;
-  ann.num_hidden_layers = para.num_hidden_layers;
-  if (para.num_hidden_layers == 2) {
-    ann.num_neurons2 = para.num_neurons2;
-  }
   ann.one_ann_no_bias = para.number_of_variables_ann_1;
 
   data.descriptors.resize(N * ann.dim);
@@ -428,33 +424,16 @@ static __global__ void apply_ann(
 
     const int neu1 = annmb.num_neurons1;
     const int neu1_dim = neu1 * annmb.dim;
-    if (annmb.num_hidden_layers == 2) {
-      const int neu2 = annmb.num_neurons2;
-      apply_ann_two_layers(
-        annmb.dim,
-        neu1,
-        neu2,
-        annmb.wb[type],
-        annmb.wb[type] + neu1_dim,
-        annmb.wb[type] + neu1 * (annmb.dim + 1),
-        annmb.wb[type] + neu1 * (annmb.dim + 1 + neu2),
-        annmb.wb[type] + neu1 * (annmb.dim + 1 + neu2) + neu2,
-        annmb.b,
-        q,
-        F,
-        Fp);
-    } else {
-      apply_ann_one_layer(
-        annmb.dim,
-        neu1,
-        annmb.wb[type],
-        annmb.wb[type] + neu1_dim,
-        annmb.wb[type] + neu1 * (annmb.dim + 1),
-        annmb.b,
-        q,
-        F,
-        Fp);
-    }
+    apply_ann_one_layer(
+      annmb.dim,
+      neu1,
+      annmb.wb[type],
+      annmb.wb[type] + neu1_dim,
+      annmb.wb[type] + neu1 * (annmb.dim + 1),
+      annmb.b,
+      q,
+      F,
+      Fp);
     g_pe[n1] = static_cast<double>(F);
 
     for (int d = 0; d < annmb.dim; ++d) {
@@ -488,33 +467,16 @@ static __global__ void apply_ann_pol(
     // scalar part
     const int neu1 = annmb.num_neurons1;
     const int neu1_dim = neu1 * annmb.dim;
-    const int neu2 = annmb.num_neurons2;
-    if (annmb.num_hidden_layers == 2) {
-      apply_ann_two_layers(
-        annmb.dim,
-        neu1,
-        neu2,
-        annmb.wb_pol[type],
-        annmb.wb_pol[type] + neu1_dim,
-        annmb.wb_pol[type] + neu1 * (annmb.dim + 1),
-        annmb.wb_pol[type] + neu1 * (annmb.dim + 1 + neu2),
-        annmb.wb_pol[type] + neu1 * (annmb.dim + 1 + neu2) + neu2,
-        annmb.b_pol,
-        q,
-        F,
-        Fp);
-    } else {
-      apply_ann_one_layer(
-        annmb.dim,
-        neu1,
-        annmb.wb_pol[type],
-        annmb.wb_pol[type] + neu1_dim,
-        annmb.wb_pol[type] + neu1 * (annmb.dim + 1),
-        annmb.b_pol,
-        q,
-        F,
-        Fp);
-    }
+    apply_ann_one_layer(
+      annmb.dim,
+      neu1,
+      annmb.wb_pol[type],
+      annmb.wb_pol[type] + neu1_dim,
+      annmb.wb_pol[type] + neu1 * (annmb.dim + 1),
+      annmb.b_pol,
+      q,
+      F,
+      Fp);
     g_virial[n1] = F;
     g_virial[n1 + N] = F;
     g_virial[n1 + N * 2] = F;
@@ -523,32 +485,16 @@ static __global__ void apply_ann_pol(
     for (int d = 0; d < annmb.dim; ++d) {
       Fp[d] = 0.0f;
     }
-    if (annmb.num_hidden_layers == 2) {
-      apply_ann_two_layers(
-        annmb.dim,
-        neu1,
-        neu2,
-        annmb.wb[type],
-        annmb.wb[type] + neu1_dim,
-        annmb.wb[type] + neu1 * (annmb.dim + 1),
-        annmb.wb[type] + neu1 * (annmb.dim + 1 + neu2),
-        annmb.wb[type] + neu1 * (annmb.dim + 1 + neu2) + neu2,
-        annmb.b,
-        q,
-        F,
-        Fp);
-    } else {
-      apply_ann_one_layer(
-        annmb.dim,
-        neu1,
-        annmb.wb[type],
-        annmb.wb[type] + neu1_dim,
-        annmb.wb[type] + neu1 * (annmb.dim + 1),
-        annmb.b,
-        q,
-        F,
-        Fp);
-    }
+    apply_ann_one_layer(
+      annmb.dim,
+      neu1,
+      annmb.wb[type],
+      annmb.wb[type] + neu1_dim,
+      annmb.wb[type] + neu1 * (annmb.dim + 1),
+      annmb.b,
+      q,
+      F,
+      Fp);
 
     for (int d = 0; d < annmb.dim; ++d) {
       g_Fp[n1 + d * N] = Fp[d] * g_q_scaler[d];

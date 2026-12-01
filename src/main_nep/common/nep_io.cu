@@ -239,8 +239,7 @@ void write_nep_header(FILE* file, const NEP_Parameters& para, int max_radial, in
     para.has_q_123,
     para.has_q_233,
     para.has_q_134);
-  fprintf(
-    file, "ann %d %d\n", para.num_neurons1, para.num_hidden_layers == 2 ? para.num_neurons2 : 0);
+  fprintf(file, "ann %d 0\n", para.num_neurons1);
   if (!para.energy_reference.empty()) {
     fprintf(file, "energy_reference");
     for (const double reference : para.energy_reference) {
@@ -490,13 +489,6 @@ static void compare_with_nep_txt_fine_tune(
 
   compare_int(
     "neuron", para.num_neurons1, para.is_neuron_set, header.num_neurons1, filename, mismatches);
-  compare_int(
-    "neuron (second hidden layer)",
-    (para.num_hidden_layers == 2) ? para.num_neurons2 : 0,
-    para.is_neuron_set,
-    header.num_neurons2,
-    filename,
-    mismatches);
 }
 
 static void compare_with_nep_txt(
@@ -634,13 +626,6 @@ static void compare_with_nep_txt(
 
   compare_int(
     "neuron", para.num_neurons1, para.is_neuron_set, header.num_neurons1, filename, mismatches);
-  compare_int(
-    "neuron (second hidden layer)",
-    (para.num_hidden_layers == 2) ? para.num_neurons2 : 0,
-    para.is_neuron_set,
-    header.num_neurons2,
-    filename,
-    mismatches);
 }
 
 static void check_nep_file(const NEP_Parameters& para, const std::string& filename, bool fine_tune)
