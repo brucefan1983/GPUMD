@@ -75,7 +75,6 @@ public:
   bool is_lambda_f_set;
   bool is_lambda_v_set;
   bool is_lambda_shear_set;
-  bool is_type_weight_set;
   bool is_force_delta_set;
   bool is_zbl_set;
   bool is_use_typewise_cutoff_zbl_set;

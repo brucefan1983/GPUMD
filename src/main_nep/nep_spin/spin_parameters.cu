@@ -31,9 +31,6 @@ Major contributors:
 #include <limits>
 Spin_Parameters::Spin_Parameters(const ParameterInput& input)
 {
-  if (input.model_type != 0 || input.charge_mode || input.vdw || input.charge_vdw) {
-    PRINT_INPUT_ERROR("Spin NEP only supports a NEP4 potential model without charge/vdW.");
-  }
   read(input);
   if (!is_spin_basis_size_set)
     spin_basis_size = basis_size_angular;
@@ -216,9 +213,6 @@ void Spin_Parameters::validate_spin_parameters()
   if (split_mforce_loss && !(is_lambda_m_parallel_set && is_lambda_m_perp_set)) {
     PRINT_INPUT_ERROR(
       "Specify both lambda_m_parallel and lambda_m_perp; use 0 to disable a component.\n");
-  }
-  if (version != 4) {
-    PRINT_INPUT_ERROR("Spin NEP only supports a NEP4 potential model.\n");
   }
   if (has_multiple_cutoffs) {
     PRINT_INPUT_ERROR(

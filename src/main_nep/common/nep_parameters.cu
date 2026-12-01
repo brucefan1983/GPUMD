@@ -47,7 +47,6 @@ NEP_Parameters::NEP_Parameters()
   is_lambda_f_set = false;
   is_lambda_v_set = false;
   is_lambda_shear_set = false;
-  is_type_weight_set = false;
   is_zbl_set = false;
   is_force_delta_set = false;
   is_use_typewise_cutoff_zbl_set = false;
@@ -275,8 +274,6 @@ void NEP_Parameters::parse_type(const char** param, int num_param)
 
 void NEP_Parameters::parse_type_weight(const char** param, int num_param)
 {
-  is_type_weight_set = true;
-
   if (!is_type_set) {
     PRINT_INPUT_ERROR("Please set type before setting type weight.\n");
   }
@@ -636,8 +633,6 @@ void NEP_Parameters::parse_use_typewise_cutoff_zbl(const char** param, int num_p
 
 void NEP_Parameters::parse_output_descriptor(const char** param, int num_param)
 {
-  output_descriptor = true;
-
   if (num_param != 2) {
     PRINT_INPUT_ERROR("output_descriptor should have 1 parameter.\n");
   }

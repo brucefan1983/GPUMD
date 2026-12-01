@@ -200,9 +200,8 @@ void NEP_VDW::initialize_model(const NEP_Energy_Parameters& para)
 
   paramb.basis_size_radial = para.basis_size_radial;
   paramb.basis_size_angular = para.basis_size_angular;
-  paramb.num_types_sq = para.num_types * para.num_types;
   paramb.num_c_radial =
-    paramb.num_types_sq * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
+    para.num_types * para.num_types * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
 
   initialize_nep_zbl(para, zbl);
 }
@@ -212,7 +211,6 @@ void NEP_VDW::initialize_device(const NEP_Energy_Parameters& para, int N, int Nc
   CHECK(gpuSetDevice(device_id));
   annmb[device_id].dim = para.dim;
   annmb[device_id].num_neurons1 = para.num_neurons1;
-  annmb[device_id].num_para = para.number_of_variables;
   annmb[device_id].one_ann_no_bias = para.number_of_variables_ann_1;
 
   nep_data[device_id].descriptors.resize(N * annmb[device_id].dim);
@@ -222,7 +220,7 @@ void NEP_VDW::initialize_device(const NEP_Energy_Parameters& para, int N, int Nc
   nep_data[device_id].D_C6.resize(N);
   nep_data[device_id].sum_fxyz.resize(
     N * (paramb.n_max_angular + 1) * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1));
-  nep_data[device_id].parameters.resize(annmb[device_id].num_para);
+  nep_data[device_id].parameters.resize(para.number_of_variables);
   nep_data[device_id].kpoint_offset.resize(Nc + 1);
 }
 

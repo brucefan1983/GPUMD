@@ -98,7 +98,7 @@ public:
 private:
   void copy_structures(std::vector<Structure>& structures_input, int n1, int n2);
   void find_has_type(NEP_Parameters& para);
-  void find_Na(NEP_Parameters& para);
+  void find_Na();
   void initialize_gpu_data(NEP_Parameters& para);
   void find_neighbor(NEP_Parameters& para);
 };

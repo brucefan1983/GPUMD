@@ -216,9 +216,8 @@ void TNEP::initialize_model(const TNEP_Parameters& para)
 
   paramb.basis_size_radial = para.basis_size_radial;
   paramb.basis_size_angular = para.basis_size_angular;
-  paramb.num_types_sq = para.num_types * para.num_types;
   paramb.num_c_radial =
-    paramb.num_types_sq * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
+    para.num_types * para.num_types * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
 }
 
 void TNEP::initialize_device(const TNEP_Parameters& para, int N, int device_id)
@@ -227,14 +226,13 @@ void TNEP::initialize_device(const TNEP_Parameters& para, int N, int device_id)
   TNEP_Data& data = nep_data[device_id];
   ann.dim = para.dim;
   ann.num_neurons1 = para.num_neurons1;
-  ann.num_para = para.number_of_variables;
   ann.one_ann_no_bias = para.number_of_variables_ann_1;
 
   data.descriptors.resize(N * ann.dim);
   data.Fp.resize(N * ann.dim);
   data.sum_fxyz.resize(
     N * (paramb.n_max_angular + 1) * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1));
-  data.parameters.resize(ann.num_para);
+  data.parameters.resize(para.number_of_variables);
 }
 
 namespace
@@ -402,7 +400,6 @@ void TNEP::bind_parameters(const TNEP_Parameters& para, const float* parameters,
 
 static __global__ void apply_ann(
   const int N,
-  const TNEP::ParaMB paramb,
   const TNEP::ANN annmb,
   const int* __restrict__ g_type,
   const float* __restrict__ g_descriptors,
@@ -444,7 +441,6 @@ static __global__ void apply_ann(
 
 static __global__ void apply_ann_pol(
   const int N,
-  const TNEP::ParaMB paramb,
   const TNEP::ANN annmb,
   const int* __restrict__ g_type,
   const float* __restrict__ g_descriptors,
@@ -805,7 +801,6 @@ void TNEP::evaluate_ann(
     if (is_polarizability) {
       apply_ann_pol<<<grid_size, block_size>>>(
         dataset.N,
-        paramb,
         ann,
         dataset.type.data(),
         data.descriptors.data(),
@@ -816,7 +811,6 @@ void TNEP::evaluate_ann(
     } else {
       apply_ann<<<grid_size, block_size>>>(
         dataset.N,
-        paramb,
         ann,
         dataset.type.data(),
         data.descriptors.data(),

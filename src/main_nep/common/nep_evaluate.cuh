@@ -100,7 +100,6 @@ struct NEP_Descriptor_Parameters {
   int has_q_134;
   int num_L;
   int num_types = 0;
-  int num_types_sq = 0;
   int num_c_radial = 0;
 };
 
@@ -108,7 +107,6 @@ struct NEP_ANN {
   int dim = 0;                   // full ANN input dimension
   int num_neurons1 = 0;          // number of neurons in the hidden layer
   int one_ann_no_bias = 0;       // number of parameters in the ANN without bias
-  int num_para = 0;              // number of parameters
   const float* wb[NUM_ELEMENTS]; // weights and biases for the hidden layer
   const float* b;                // bias for the output layer
   const float* c;                // for elements in descriptor

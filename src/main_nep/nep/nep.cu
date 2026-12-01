@@ -70,9 +70,8 @@ void NEP::initialize_model(const NEP_Potential_Parameters& para)
 
   paramb.basis_size_radial = para.basis_size_radial;
   paramb.basis_size_angular = para.basis_size_angular;
-  paramb.num_types_sq = para.num_types * para.num_types;
   paramb.num_c_radial =
-    paramb.num_types_sq * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
+    para.num_types * para.num_types * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
 
   initialize_nep_zbl(para, zbl);
 }
@@ -83,14 +82,13 @@ void NEP::initialize_device(const NEP_Potential_Parameters& para, int N, int dev
   NEP_Data& data = nep_data[device_id];
   ann.dim = para.dim;
   ann.num_neurons1 = para.num_neurons1;
-  ann.num_para = para.number_of_variables;
   ann.one_ann_no_bias = para.number_of_variables_ann_1;
 
   data.descriptors.resize(N * ann.dim);
   data.Fp.resize(N * ann.dim);
   data.sum_fxyz.resize(
     N * (paramb.n_max_angular + 1) * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1));
-  data.parameters.resize(ann.num_para);
+  data.parameters.resize(para.number_of_variables);
 }
 
 namespace
