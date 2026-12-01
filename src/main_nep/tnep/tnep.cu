@@ -197,7 +197,6 @@ void TNEP::initialize(TNEP_Parameters& para, int N, int deviceCount)
 
 void TNEP::initialize_model(const TNEP_Parameters& para)
 {
-  paramb.version = para.version;
   paramb.num_types = para.num_types;
   for (int t = 0; t < paramb.num_types; ++t) {
     paramb.rc_radial[t] = para.rc_radial[t];

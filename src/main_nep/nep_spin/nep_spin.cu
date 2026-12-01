@@ -42,7 +42,6 @@ void NEP_Spin_Model::initialize(Spin_Parameters& para, int N, int deviceCount)
 
 void NEP_Spin_Model::initialize_model(const Spin_Parameters& para)
 {
-  paramb.version = para.version;
   paramb.num_types = para.num_types;
   for (int t = 0; t < paramb.num_types; ++t) {
     paramb.rc_radial[t] = para.rc_radial[t];

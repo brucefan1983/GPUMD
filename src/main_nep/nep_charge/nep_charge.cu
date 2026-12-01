@@ -180,7 +180,6 @@ void NEP_Charge::initialize(NEP_Charge_Parameters& para, int N, int Nc, int devi
 void NEP_Charge::initialize_model(const NEP_Charge_Parameters& para)
 {
   paramb.charge_mode = para.charge_mode;
-  paramb.version = para.version;
   paramb.rc_radial = para.rc_radial[0];
   paramb.rc_angular = para.rc_angular[0];
   paramb.num_types = para.num_types;

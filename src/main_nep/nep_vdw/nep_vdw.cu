@@ -174,7 +174,6 @@ void NEP_VDW::initialize(NEP_Energy_Parameters& para, int N, int Nc, int deviceC
 
 void NEP_VDW::initialize_model(const NEP_Energy_Parameters& para)
 {
-  paramb.version = para.version;
   paramb.num_types = para.num_types;
   for (int t = 0; t < paramb.num_types; ++t) {
     paramb.rc_radial[t] = para.rc_radial[t];

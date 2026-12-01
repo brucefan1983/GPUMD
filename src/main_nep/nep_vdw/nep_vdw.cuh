@@ -68,7 +68,6 @@ public:
     int num_types = 0;
     int num_types_sq = 0;
     int num_c_radial = 0;
-    int version = 4;
   };
 
   struct ANN {
