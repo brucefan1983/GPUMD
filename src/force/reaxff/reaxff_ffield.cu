@@ -31,13 +31,15 @@ namespace
 
 std::string to_upper(std::string s)
 {
-  for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  for (char& c : s)
+    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
   return s;
 }
 
 std::string to_lower(std::string s)
 {
-  for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  for (char& c : s)
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   return s;
 }
 
@@ -46,7 +48,8 @@ std::vector<std::string> split_ws(const std::string& line)
   std::istringstream iss(line);
   std::vector<std::string> out;
   std::string tok;
-  while (iss >> tok) out.push_back(tok);
+  while (iss >> tok)
+    out.push_back(tok);
   return out;
 }
 
@@ -54,8 +57,10 @@ bool read_nonempty_line(std::istream& in, std::string& line, int& lineno)
 {
   while (std::getline(in, line)) {
     ++lineno;
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    if (!split_ws(line).empty()) return true;
+    if (!line.empty() && line.back() == '\r')
+      line.pop_back();
+    if (!split_ws(line).empty())
+      return true;
   }
   return false;
 }
@@ -65,7 +70,8 @@ double parse_double(const std::string& tok, const std::string& file, int lineno)
   try {
     return std::stod(tok);
   } catch (...) {
-    throw std::runtime_error(file + ":" + std::to_string(lineno) + ": invalid double '" + tok + "'");
+    throw std::runtime_error(
+      file + ":" + std::to_string(lineno) + ": invalid double '" + tok + "'");
   }
 }
 
@@ -79,10 +85,7 @@ int parse_int(const std::string& tok, const std::string& file, int lineno)
 }
 
 void check_cols(
-  const std::vector<std::string>& toks,
-  size_t need,
-  const std::string& file,
-  int lineno)
+  const std::vector<std::string>& toks, size_t need, const std::string& file, int lineno)
 {
   if (toks.size() < need) {
     throw std::runtime_error(
@@ -103,7 +106,8 @@ void parse_ffield_file(const std::string& filename, ForceFieldHost& ff)
   std::string line;
   int lineno = 0;
 
-  if (!std::getline(in, line)) throw std::runtime_error(filename + ": empty file");
+  if (!std::getline(in, line))
+    throw std::runtime_error(filename + ": empty file");
   ++lineno;
 
   if (!read_nonempty_line(in, line, lineno)) {
@@ -113,10 +117,12 @@ void parse_ffield_file(const std::string& filename, ForceFieldHost& ff)
   int n_global = parse_int(toks[0], filename, lineno);
   if (n_global < 39 || n_global > MAX_GLOBAL_PARAMS) {
     throw std::runtime_error(
-      filename + ":" + std::to_string(lineno) + ": unsupported n_global = " + std::to_string(n_global));
+      filename + ":" + std::to_string(lineno) +
+      ": unsupported n_global = " + std::to_string(n_global));
   }
   ff.n_global = n_global;
-  for (int i = 0; i < MAX_GLOBAL_PARAMS; ++i) ff.gp[i] = 0.0;
+  for (int i = 0; i < MAX_GLOBAL_PARAMS; ++i)
+    ff.gp[i] = 0.0;
 
   for (int i = 0; i < n_global; ++i) {
     if (!read_nonempty_line(in, line, lineno)) {
@@ -131,7 +137,8 @@ void parse_ffield_file(const std::string& filename, ForceFieldHost& ff)
   }
   toks = split_ws(line);
   const int ntypes = parse_int(toks[0], filename, lineno);
-  if (ntypes <= 0) throw std::runtime_error(filename + ": invalid atom type count");
+  if (ntypes <= 0)
+    throw std::runtime_error(filename + ": invalid atom type count");
   ff.num_ff_types = ntypes;
   for (int c = 0; c < 3; ++c) {
     if (!std::getline(in, line)) {
@@ -145,7 +152,8 @@ void parse_ffield_file(const std::string& filename, ForceFieldHost& ff)
   ff.thbp.assign(ntypes * ntypes * ntypes, ThreeBodyHeaderT<double>{});
   ff.fbp.assign(ntypes * ntypes * ntypes * ntypes, FourBodyHeaderT<double>{});
   ff.hbp.assign(ntypes * ntypes * ntypes, HBondParamsT<double>{});
-  for (auto& hb : ff.hbp) hb.r0_hb = -1.0;
+  for (auto& hb : ff.hbp)
+    hb.r0_hb = -1.0;
 
   auto idx2 = [ntypes](int a, int b) { return a * ntypes + b; };
   auto idx3 = [ntypes](int a, int b, int c) { return (a * ntypes + b) * ntypes + c; };
@@ -228,12 +236,15 @@ void parse_ffield_file(const std::string& filename, ForceFieldHost& ff)
 
     if (s.rcore2 > 0.01 && s.acore2 > 0.01) {
       if (s.gamma_w > 0.5) {
-        if (detected_vdw_type == 0) detected_vdw_type = 3;
+        if (detected_vdw_type == 0)
+          detected_vdw_type = 3;
       } else {
-        if (detected_vdw_type == 0) detected_vdw_type = 2;
+        if (detected_vdw_type == 0)
+          detected_vdw_type = 2;
       }
     } else if (s.gamma_w > 0.5) {
-      if (detected_vdw_type == 0) detected_vdw_type = 1;
+      if (detected_vdw_type == 0)
+        detected_vdw_type = 1;
     }
   }
   ff.ctrl.vdw_type = (detected_vdw_type == 0) ? 1 : detected_vdw_type;
@@ -263,7 +274,8 @@ void parse_ffield_file(const std::string& filename, ForceFieldHost& ff)
     const int j = parse_int(toks[0], filename, lineno) - 1;
     const int k = parse_int(toks[1], filename, lineno) - 1;
     if (j < 0 || k < 0) {
-      throw std::runtime_error(filename + ":" + std::to_string(lineno) + ": invalid bond atom index");
+      throw std::runtime_error(
+        filename + ":" + std::to_string(lineno) + ": invalid bond atom index");
     }
     if (j < ntypes && k < ntypes) {
       auto& tjk = ff.tbp[idx2(j, k)];
@@ -339,20 +351,27 @@ void parse_ffield_file(const std::string& filename, ForceFieldHost& ff)
       auto& tjk = ff.tbp[idx2(j, k)];
       auto& tkj = ff.tbp[idx2(k, j)];
       double val = parse_double(toks[2], filename, lineno);
-      if (val > 0.0) tjk.D = tkj.D = val;
+      if (val > 0.0)
+        tjk.D = tkj.D = val;
       val = parse_double(toks[3], filename, lineno);
-      if (val > 0.0) tjk.r_vdW = tkj.r_vdW = 2.0 * val;
+      if (val > 0.0)
+        tjk.r_vdW = tkj.r_vdW = 2.0 * val;
       val = parse_double(toks[4], filename, lineno);
-      if (val > 0.0) tjk.alpha = tkj.alpha = val;
+      if (val > 0.0)
+        tjk.alpha = tkj.alpha = val;
       val = parse_double(toks[5], filename, lineno);
-      if (val > 0.0) tjk.r_s = tkj.r_s = val;
+      if (val > 0.0)
+        tjk.r_s = tkj.r_s = val;
       val = parse_double(toks[6], filename, lineno);
-      if (val > 0.0) tjk.r_p = tkj.r_p = val;
+      if (val > 0.0)
+        tjk.r_p = tkj.r_p = val;
       val = parse_double(toks[7], filename, lineno);
-      if (val > 0.0) tjk.r_pp = tkj.r_pp = val;
+      if (val > 0.0)
+        tjk.r_pp = tkj.r_pp = val;
       if (ff.ctrl.lgflag) {
         val = parse_double(toks[8], filename, lineno);
-        if (val >= 0.0) tjk.lgcij = tkj.lgcij = val;
+        if (val >= 0.0)
+          tjk.lgcij = tkj.lgcij = val;
       }
     }
   }
@@ -385,7 +404,8 @@ void parse_ffield_file(const std::string& filename, ForceFieldHost& ff)
         h1.prm[h1.cnt++] = prm;
         if (j != l) {
           auto& h2 = ff.thbp[idx3(l, k, j)];
-          if (h2.cnt < MAX_3BODY_PARAM) h2.prm[h2.cnt++] = prm;
+          if (h2.cnt < MAX_3BODY_PARAM)
+            h2.prm[h2.cnt++] = prm;
         }
       }
     }
@@ -443,7 +463,8 @@ void parse_ffield_file(const std::string& filename, ForceFieldHost& ff)
     toks = split_ws(line);
     const int nhb = parse_int(toks[0], filename, lineno);
     for (int i = 0; i < nhb; ++i) {
-      if (!read_nonempty_line(in, line, lineno)) break;
+      if (!read_nonempty_line(in, line, lineno))
+        break;
       toks = split_ws(line);
       check_cols(toks, 7, filename, lineno);
       const int j = parse_int(toks[0], filename, lineno) - 1;
@@ -466,13 +487,11 @@ void parse_ffield_file(const std::string& filename, ForceFieldHost& ff)
 }
 
 void parse_wrapper_and_ffield(
-  FILE* fid,
-  int num_types,
-  const std::string& wrapper_dir,
-  ForceFieldHost& ff)
+  FILE* fid, int num_types, const std::string& wrapper_dir, ForceFieldHost& ff)
 {
   if (num_types <= 0 || num_types > MAX_GPUMD_TYPES) {
-    throw std::runtime_error("ReaxFF num_types must be in [1, " + std::to_string(MAX_GPUMD_TYPES) + "]");
+    throw std::runtime_error(
+      "ReaxFF num_types must be in [1, " + std::to_string(MAX_GPUMD_TYPES) + "]");
   }
   ff.num_gpumd_types = num_types;
   ff.gpumd_symbols.resize(num_types);
@@ -495,9 +514,11 @@ void parse_wrapper_and_ffield(
   while (std::fgets(buf, sizeof(buf), fid) != nullptr) {
     std::string line(buf);
     auto hash_pos = line.find('#');
-    if (hash_pos != std::string::npos) line = line.substr(0, hash_pos);
+    if (hash_pos != std::string::npos)
+      line = line.substr(0, hash_pos);
     auto toks = split_ws(line);
-    if (toks.empty()) continue;
+    if (toks.empty())
+      continue;
 
     const std::string key = to_lower(toks[0]);
     if (key == "ffield" && toks.size() >= 2) {
@@ -559,13 +580,16 @@ void parse_wrapper_and_ffield(
   std::string resolved_path = ff.ffield_path;
   if (!wrapper_dir.empty() && !resolved_path.empty() && resolved_path[0] != '/') {
     std::ifstream probe(resolved_path);
-    if (!probe.is_open()) resolved_path = wrapper_dir + "/" + ff.ffield_path;
+    if (!probe.is_open())
+      resolved_path = wrapper_dir + "/" + ff.ffield_path;
   }
 
   parse_ffield_file(resolved_path, ff);
 
-  if (override_nonb_low) ff.ctrl.nonb_low = custom_nonb_low;
-  if (override_nonb_cut) ff.ctrl.nonb_cut = custom_nonb_cut;
+  if (override_nonb_low)
+    ff.ctrl.nonb_low = custom_nonb_low;
+  if (override_nonb_cut)
+    ff.ctrl.nonb_cut = custom_nonb_cut;
   if (override_nonb_low || override_nonb_cut) {
     init_taper_coeffs<double>(ff.ctrl.nonb_low, ff.ctrl.nonb_cut, ff.ctrl.tap);
   }

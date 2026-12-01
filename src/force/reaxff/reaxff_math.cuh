@@ -25,20 +25,24 @@ template <typename real>
 REAXFF_HD real r_exp_clamped(real x)
 {
   const real lim = (sizeof(real) == 4) ? real(60.0) : real(500.0);
-  if (x > lim) x = lim;
-  if (x < -lim) x = -lim;
+  if (x > lim)
+    x = lim;
+  if (x < -lim)
+    x = -lim;
   return r_exp(x);
 }
 
 // Overflow-proof evaluation of f = (2 + exp(a)) / (1 + exp(a) + exp(b))
-// and df/dx = (da*exp(a)*(1+exp(a)+exp(b)) - (2+exp(a))*(da*exp(a)+db*exp(b))) / (1+exp(a)+exp(b))^2
+// and df/dx = (da*exp(a)*(1+exp(a)+exp(b)) - (2+exp(a))*(da*exp(a)+db*exp(b))) /
+// (1+exp(a)+exp(b))^2
 template <typename real>
-REAXFF_HD void eval_exp_ratio_211(
-  real a, real b, real da, real db, real& f_val, real& df_val)
+REAXFF_HD void eval_exp_ratio_211(real a, real b, real da, real db, real& f_val, real& df_val)
 {
   real m = real(0.0);
-  if (a > m) m = a;
-  if (b > m) m = b;
+  if (a > m)
+    m = a;
+  if (b > m)
+    m = b;
   const real em0 = r_exp_clamped(-m);
   const real ea = r_exp_clamped(a - m);
   const real eb = r_exp_clamped(b - m);
@@ -69,8 +73,8 @@ REAXFF_HD void init_taper_coeffs(double r_low, double r_cut, real tap[8])
   tap[2] = static_cast<real>(-210.0 * (swa3 * swb2 + swa2 * swb3) / d7);
   tap[1] = static_cast<real>(140.0 * swa3 * swb3 / d7);
   tap[0] = static_cast<real>(
-    (-35.0 * swa3 * swb2 * swb2 + 21.0 * swa2 * swb3 * swb2 -
-     7.0 * swa * swb3 * swb3 + swb3 * swb3 * swb) /
+    (-35.0 * swa3 * swb2 * swb2 + 21.0 * swa2 * swb3 * swb2 - 7.0 * swa * swb3 * swb3 +
+     swb3 * swb3 * swb) /
     d7);
 }
 
@@ -104,8 +108,7 @@ REAXFF_HD void eval_taper(real r, real r_low, real r_cut, const real tap[8], rea
 }
 
 template <typename real>
-REAXFF_HD real eval_qeq_H_ij(
-  real r, real gamma_inv3, real r_low, real r_cut, const real tap[8])
+REAXFF_HD real eval_qeq_H_ij(real r, real gamma_inv3, real r_low, real r_cut, const real tap[8])
 {
   real Tap, dTap;
   eval_taper(r, r_low, r_cut, tap, Tap, dTap);
@@ -213,8 +216,18 @@ REAXFF_HD void eval_nonbonded_pair(
 {
   real dEvdw_dr_ev, e_coul_unit_ev, dEcoul_unit_dr_ev;
   eval_nonbonded_components<real>(
-    r, twbp, p_vdW1, vdw_type, lgflag, r_low, r_cut, tap,
-    e_vdw_ev, dEvdw_dr_ev, e_coul_unit_ev, dEcoul_unit_dr_ev);
+    r,
+    twbp,
+    p_vdW1,
+    vdw_type,
+    lgflag,
+    r_low,
+    r_cut,
+    tap,
+    e_vdw_ev,
+    dEvdw_dr_ev,
+    e_coul_unit_ev,
+    dEcoul_unit_dr_ev);
   const real qiqj = qi * qj;
   e_coul_ev = qiqj * e_coul_unit_ev;
   dE_dr_ev = dEvdw_dr_ev + qiqj * dEcoul_unit_dr_ev;
@@ -222,19 +235,15 @@ REAXFF_HD void eval_nonbonded_pair(
 
 // Fast cubic Hermite lookup for QEq H_ij(r) (zero cbrt/taper in inner loop)
 template <typename real>
-REAXFF_HD real eval_qeq_H_ij_table(
-  real r,
-  int gti,
-  int gtj,
-  int ti,
-  int tj,
-  const DeviceParamsT<real>& params)
+REAXFF_HD real
+eval_qeq_H_ij_table(real r, int gti, int gtj, int ti, int tj, const DeviceParamsT<real>& params)
 {
   const int ntab = params.ctrl.tab_size;
   if (ntab > 0 && params.lr_table != nullptr && r >= params.ctrl.tab_rmin) {
     const real x = (r - params.ctrl.tab_rmin) * params.ctrl.tab_inv_dr;
     int idx = static_cast<int>(x);
-    if (idx >= ntab) idx = ntab - 1;
+    if (idx >= ntab)
+      idx = ntab - 1;
     const real u = x - static_cast<real>(idx);
     const int base = (gti * params.num_gpumd_types + gtj) * (ntab + 1) + idx;
     const LRTableEntryT<real>& e0 = params.lr_table[base];
@@ -270,7 +279,8 @@ REAXFF_HD void eval_nonbonded_table(
     const real inv_dr = params.ctrl.tab_inv_dr;
     const real x = (r - params.ctrl.tab_rmin) * inv_dr;
     int idx = static_cast<int>(x);
-    if (idx >= ntab) idx = ntab - 1;
+    if (idx >= ntab)
+      idx = ntab - 1;
     const real u = x - static_cast<real>(idx);
     const int base = (gti * params.num_gpumd_types + gtj) * (ntab + 1) + idx;
     const LRTableEntryT<real>& e0 = params.lr_table[base];
@@ -287,8 +297,7 @@ REAXFF_HD void eval_nonbonded_table(
     const real c3 = e0.m_coul + e1.m_coul - real(2.0) * dc;
     const real qiqj = qi * qj;
     e_coul_ev = qiqj * (e0.e_coul + u * (e0.m_coul + u * (c2 + u * c3)));
-    const real dEcoul_dr =
-      qiqj * (e0.m_coul + u * (real(2.0) * c2 + u * real(3.0) * c3)) * inv_dr;
+    const real dEcoul_dr = qiqj * (e0.m_coul + u * (real(2.0) * c2 + u * real(3.0) * c3)) * inv_dr;
 
     dE_dr_ev = dEvdw_dr + dEcoul_dr;
     return;
@@ -360,7 +369,8 @@ REAXFF_HD real eval_uncorrected_bo(
   dBOp_pi2_dr = Cln_BOp_pi2 * BO_pi2;
 
   BO_s -= bo_cut;
-  if (BO_s < real(0.0)) BO_s = real(0.0);
+  if (BO_s < real(0.0))
+    BO_s = real(0.0);
   BO = BO_s + BO_pi + BO_pi2;
   return BO;
 }
@@ -418,8 +428,10 @@ REAXFF_HD void eval_corrected_bo(
     const real a1i = -p_boc1 * Delta_p_i;
     const real a1j = -p_boc1 * Delta_p_j;
     real m1 = real(0.0);
-    if (a1i > m1) m1 = a1i;
-    if (a1j > m1) m1 = a1j;
+    if (a1i > m1)
+      m1 = a1i;
+    if (a1j > m1)
+      m1 = a1j;
     const real s = r_exp_clamped(-m1);
     const real e1i = r_exp_clamped(a1i - m1);
     const real e1j = r_exp_clamped(a1j - m1);
@@ -470,7 +482,8 @@ REAXFF_HD void eval_corrected_bo(
   BO_pi = BOp_pi * f1145;
   BO_pi2 = BOp_pi2 * f1145;
   BO_s = BO - (BO_pi + BO_pi2);
-  if (BO_s < real(0.0)) BO_s = real(0.0);
+  if (BO_s < real(0.0))
+    BO_s = real(0.0);
 
   const real df45_dBOp = df4_dBOp * f5 + f4 * df5_dBOp;
   C1dbo = f145 + BOp * f1 * df45_dBOp;
@@ -524,10 +537,7 @@ REAXFF_HD void eval_bond_energy(
 
 template <typename real>
 REAXFF_HD void eval_atom_lone_pair_state(
-  const SingleBodyParamsT<real>& sbp,
-  real p_lp1,
-  real total_bo,
-  AtomBondStateT<real>& st)
+  const SingleBodyParamsT<real>& sbp, real p_lp1, real total_bo, AtomBondStateT<real>& st)
 {
   st.total_bo = total_bo;
   st.Delta = total_bo - sbp.valency;
@@ -549,8 +559,14 @@ REAXFF_HD void eval_atom_lone_pair_state(
 
 template <typename real>
 REAXFF_HD void eval_angle_geometry(
-  real xji, real yji, real zji, real dji,
-  real xjk, real yjk, real zjk, real djk,
+  real xji,
+  real yji,
+  real zji,
+  real dji,
+  real xjk,
+  real yjk,
+  real zjk,
+  real djk,
   real& cos_theta,
   real& sin_theta,
   real& theta,
@@ -561,12 +577,15 @@ REAXFF_HD void eval_angle_geometry(
   const real inv_jk = real(1.0) / djk;
   const real inv_jijk = inv_ji * inv_jk;
   real c = (xji * xjk + yji * yjk + zji * zjk) * inv_jijk;
-  if (c > real(1.0)) c = real(1.0);
-  if (c < -real(1.0)) c = -real(1.0);
+  if (c > real(1.0))
+    c = real(1.0);
+  if (c < -real(1.0))
+    c = -real(1.0);
   cos_theta = c;
   theta = r_acos(c);
   sin_theta = r_sin(theta);
-  if (sin_theta < real(1.0e-5)) sin_theta = real(1.0e-5);
+  if (sin_theta < real(1.0e-5))
+    sin_theta = real(1.0e-5);
 
   const real inv_ji2 = inv_ji * inv_ji;
   const real inv_jk2 = inv_jk * inv_jk;
@@ -605,12 +624,14 @@ REAXFF_HD bool eval_dihedral_geometry(
   const real r_jk = r_sqrt(d_jk[0] * d_jk[0] + d_jk[1] * d_jk[1] + d_jk[2] * d_jk[2]);
   const real r_kl = r_sqrt(d_kl[0] * d_kl[0] + d_kl[1] * d_kl[1] + d_kl[2] * d_kl[2]);
 
-  if (a2 < real(1.0e-10) || b2 < real(1.0e-10) || r_ij < real(1.0e-6) ||
-      r_jk < real(1.0e-6) || r_kl < real(1.0e-6)) {
+  if (
+    a2 < real(1.0e-10) || b2 < real(1.0e-10) || r_ij < real(1.0e-6) || r_jk < real(1.0e-6) ||
+    r_kl < real(1.0e-6)) {
     cos_omega = real(1.0);
     sin_ijk = real(0.0);
     sin_jkl = real(0.0);
-    for (int c = 0; c < 3; ++c) dcos_ddij[c] = dcos_ddjk[c] = dcos_ddkl[c] = real(0.0);
+    for (int c = 0; c < 3; ++c)
+      dcos_ddij[c] = dcos_ddjk[c] = dcos_ddkl[c] = real(0.0);
     return false;
   }
 
@@ -618,33 +639,36 @@ REAXFF_HD bool eval_dihedral_geometry(
   const real norm_b = r_sqrt(b2);
   sin_ijk = norm_a / (r_ij * r_jk);
   sin_jkl = norm_b / (r_jk * r_kl);
-  if (sin_ijk > real(1.0)) sin_ijk = real(1.0);
-  if (sin_jkl > real(1.0)) sin_jkl = real(1.0);
+  if (sin_ijk > real(1.0))
+    sin_ijk = real(1.0);
+  if (sin_jkl > real(1.0))
+    sin_jkl = real(1.0);
 
   const real inv_ab = real(1.0) / (norm_a * norm_b);
   real c = (ax * bx + ay * by + az * bz) * inv_ab;
-  if (c > real(1.0)) c = real(1.0);
-  if (c < -real(1.0)) c = -real(1.0);
+  if (c > real(1.0))
+    c = real(1.0);
+  if (c < -real(1.0))
+    c = -real(1.0);
   cos_omega = c;
 
   const real inv_a2 = real(1.0) / a2;
   const real inv_b2 = real(1.0) / b2;
   const real dc_da[3] = {
-    bx * inv_ab - c * ax * inv_a2,
-    by * inv_ab - c * ay * inv_a2,
-    bz * inv_ab - c * az * inv_a2};
+    bx * inv_ab - c * ax * inv_a2, by * inv_ab - c * ay * inv_a2, bz * inv_ab - c * az * inv_a2};
   const real dc_db[3] = {
-    ax * inv_ab - c * bx * inv_b2,
-    ay * inv_ab - c * by * inv_b2,
-    az * inv_ab - c * bz * inv_b2};
+    ax * inv_ab - c * bx * inv_b2, ay * inv_ab - c * by * inv_b2, az * inv_ab - c * bz * inv_b2};
 
   dcos_ddij[0] = d_jk[1] * dc_da[2] - d_jk[2] * dc_da[1];
   dcos_ddij[1] = d_jk[2] * dc_da[0] - d_jk[0] * dc_da[2];
   dcos_ddij[2] = d_jk[0] * dc_da[1] - d_jk[1] * dc_da[0];
 
-  dcos_ddjk[0] = (dc_da[1] * d_ij[2] - dc_da[2] * d_ij[1]) + (d_kl[1] * dc_db[2] - d_kl[2] * dc_db[1]);
-  dcos_ddjk[1] = (dc_da[2] * d_ij[0] - dc_da[0] * d_ij[2]) + (d_kl[2] * dc_db[0] - d_kl[0] * dc_db[2]);
-  dcos_ddjk[2] = (dc_da[0] * d_ij[1] - dc_da[1] * d_ij[0]) + (d_kl[0] * dc_db[1] - d_kl[1] * dc_db[0]);
+  dcos_ddjk[0] =
+    (dc_da[1] * d_ij[2] - dc_da[2] * d_ij[1]) + (d_kl[1] * dc_db[2] - d_kl[2] * dc_db[1]);
+  dcos_ddjk[1] =
+    (dc_da[2] * d_ij[0] - dc_da[0] * d_ij[2]) + (d_kl[2] * dc_db[0] - d_kl[0] * dc_db[2]);
+  dcos_ddjk[2] =
+    (dc_da[0] * d_ij[1] - dc_da[1] * d_ij[0]) + (d_kl[0] * dc_db[1] - d_kl[1] * dc_db[0]);
 
   dcos_ddkl[0] = dc_db[1] * d_jk[2] - dc_db[2] * d_jk[1];
   dcos_ddkl[1] = dc_db[2] * d_jk[0] - dc_db[0] * d_jk[2];

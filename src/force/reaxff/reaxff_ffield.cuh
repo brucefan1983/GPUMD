@@ -65,8 +65,10 @@ struct ForceFieldTyped {
     DeviceParamsT<real> p{};
     p.num_ff_types = num_ff_types;
     p.num_gpumd_types = num_gpumd_types;
-    for (int i = 0; i < MAX_GPUMD_TYPES; ++i) p.type_map[i] = type_map[i];
-    for (int i = 0; i < MAX_GLOBAL_PARAMS; ++i) p.gp[i] = gp[i];
+    for (int i = 0; i < MAX_GPUMD_TYPES; ++i)
+      p.type_map[i] = type_map[i];
+    for (int i = 0; i < MAX_GLOBAL_PARAMS; ++i)
+      p.gp[i] = gp[i];
     p.ctrl = ctrl;
     p.sbp = sbp.data();
     p.tbp = tbp.data();
@@ -84,8 +86,10 @@ inline ForceFieldTyped<real> convert_force_field(const ForceFieldHost& src)
   ForceFieldTyped<real> dst;
   dst.num_ff_types = src.num_ff_types;
   dst.num_gpumd_types = src.num_gpumd_types;
-  for (int i = 0; i < MAX_GPUMD_TYPES; ++i) dst.type_map[i] = src.type_map[i];
-  for (int i = 0; i < MAX_GLOBAL_PARAMS; ++i) dst.gp[i] = static_cast<real>(src.gp[i]);
+  for (int i = 0; i < MAX_GPUMD_TYPES; ++i)
+    dst.type_map[i] = src.type_map[i];
+  for (int i = 0; i < MAX_GLOBAL_PARAMS; ++i)
+    dst.gp[i] = static_cast<real>(src.gp[i]);
 
   dst.ctrl.nonb_low = static_cast<real>(src.ctrl.nonb_low);
   dst.ctrl.nonb_cut = static_cast<real>(src.ctrl.nonb_cut);
@@ -106,7 +110,8 @@ inline ForceFieldTyped<real> convert_force_field(const ForceFieldHost& src)
   dst.ctrl.max_hbonds = src.ctrl.max_hbonds;
   dst.ctrl.tab_size = src.ctrl.tab_size;
   dst.ctrl.tab_rmin = static_cast<real>(src.ctrl.tab_rmin);
-  for (int i = 0; i < 8; ++i) dst.ctrl.tap[i] = static_cast<real>(src.ctrl.tap[i]);
+  for (int i = 0; i < 8; ++i)
+    dst.ctrl.tap[i] = static_cast<real>(src.ctrl.tap[i]);
 
   dst.sbp.resize(src.sbp.size());
   for (size_t i = 0; i < src.sbp.size(); ++i) {
@@ -271,10 +276,7 @@ inline ForceFieldTyped<real> convert_force_field(const ForceFieldHost& src)
 }
 
 void parse_wrapper_and_ffield(
-  FILE* fid,
-  int num_types,
-  const std::string& wrapper_dir,
-  ForceFieldHost& ff);
+  FILE* fid, int num_types, const std::string& wrapper_dir, ForceFieldHost& ff);
 
 void parse_ffield_file(const std::string& filename, ForceFieldHost& ff);
 

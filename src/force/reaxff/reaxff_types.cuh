@@ -21,9 +21,9 @@ supporting runtime selection of single (float) or double precision via
 
 #pragma once
 
+#include "utilities/gpu_macro.cuh"
 #include <cmath>
 #include <cstdint>
-#include "utilities/gpu_macro.cuh"
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
 #define REAXFF_HD __host__ __device__ __forceinline__
@@ -104,10 +104,10 @@ constexpr int QEQ_HIST_LEN = 5;
 // 1D cubic Hermite lookup table entry for long-range nonbonded (vdW + Coulomb/QEq)
 template <typename real>
 struct LRTableEntryT {
-  real e_vdw;   // E_vdW(r) in eV
-  real m_vdw;   // (dE_vdW/dr) * dr in eV
-  real e_coul;  // E_coul_unit(r) = Tap(r) * C_ELE_EV / (r^3 + gamma)^(1/3) in eV
-  real m_coul;  // (dE_coul_unit/dr) * dr in eV
+  real e_vdw;  // E_vdW(r) in eV
+  real m_vdw;  // (dE_vdW/dr) * dr in eV
+  real e_coul; // E_coul_unit(r) = Tap(r) * C_ELE_EV / (r^3 + gamma)^(1/3) in eV
+  real m_coul; // (dE_coul_unit/dr) * dr in eV
 };
 
 template <typename real>

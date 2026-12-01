@@ -76,8 +76,8 @@ static __device__ __forceinline__ void extrapolate_st_history(
   } else if (hist_count >= 4) {
     si = real(4.0) * s_hist[i] - real(6.0) * s_hist[N + i] + real(4.0) * s_hist[2 * N + i] -
          s_hist[3 * N + i];
-    ti_val = real(4.0) * t_hist[i] - real(6.0) * t_hist[N + i] +
-             real(4.0) * t_hist[2 * N + i] - t_hist[3 * N + i];
+    ti_val = real(4.0) * t_hist[i] - real(6.0) * t_hist[N + i] + real(4.0) * t_hist[2 * N + i] -
+             t_hist[3 * N + i];
   }
 }
 
@@ -139,7 +139,8 @@ __global__ void gpu_qeq_build_H_and_init(
         for (int ia = 0; ia < ebox.num_cells[0]; ++ia) {
           for (int ib = 0; ib < ebox.num_cells[1]; ++ib) {
             for (int ic = 0; ic < ebox.num_cells[2]; ++ic) {
-              if (ia == 0 && ib == 0 && ic == 0 && j == i) continue;
+              if (ia == 0 && ib == 0 && ic == 0 && j == i)
+                continue;
               real xij, yij, zij;
               apply_mic_small_box<real>(box, ebox, ia, ib, ic, dx0, dy0, dz0, xij, yij, zij);
               const real r2 = xij * xij + yij * yij + zij * zij;
@@ -184,7 +185,8 @@ __global__ void gpu_qeq_build_H_and_init(
   const double bns2_sum = block_reduce_sum<QEQ_BLOCK_SIZE>(local_bns2, s_buf);
   if (threadIdx.x == 0) {
     atomicAdd(&d_scalars[SC_BN_S2], bns2_sum);
-    if (blockIdx.x == 0) d_scalars[SC_BN_T2] = double(N);
+    if (blockIdx.x == 0)
+      d_scalars[SC_BN_T2] = double(N);
   }
 }
 
@@ -290,7 +292,8 @@ __global__ void gpu_qeq_dual_matvec_dot(
   const int i = gtid / QEQ_SPMV_LANES;
   const int lane = gtid & (QEQ_SPMV_LANES - 1);
 
-  if (blockIdx.x == 0 && threadIdx.x < 6) d_scalars[sc_idx(next_p, threadIdx.x)] = 0.0;
+  if (blockIdx.x == 0 && threadIdx.x < 6)
+    d_scalars[sc_idx(next_p, threadIdx.x)] = 0.0;
 
   real qs = real(0.0);
   real qt = real(0.0);
@@ -403,16 +406,17 @@ __global__ void gpu_qeq_dual_update_d(
   const double* __restrict__ d_scalars)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N) return;
+  if (i >= N)
+    return;
 
   const double sos = d_scalars[sc_idx(p, SC_OFF_SIG_S)];
   const double sot = d_scalars[sc_idx(p, SC_OFF_SIG_T)];
-  const real beta_s =
-    (fabs(sos) > 1.0e-30) ? static_cast<real>(d_scalars[sc_idx(next_p, SC_OFF_SIG_S)] / sos)
-                          : real(0.0);
-  const real beta_t =
-    (fabs(sot) > 1.0e-30) ? static_cast<real>(d_scalars[sc_idx(next_p, SC_OFF_SIG_T)] / sot)
-                          : real(0.0);
+  const real beta_s = (fabs(sos) > 1.0e-30)
+                        ? static_cast<real>(d_scalars[sc_idx(next_p, SC_OFF_SIG_S)] / sos)
+                        : real(0.0);
+  const real beta_t = (fabs(sot) > 1.0e-30)
+                        ? static_cast<real>(d_scalars[sc_idx(next_p, SC_OFF_SIG_T)] / sot)
+                        : real(0.0);
 
   g_d_s[i] = g_z_s[i] + beta_s * g_d_s[i];
   g_d_t[i] = g_z_t[i] + beta_t * g_d_t[i];
@@ -462,7 +466,8 @@ __global__ void gpu_qeq_combine_charges(
   float* q_float)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N) return;
+  if (i >= N)
+    return;
 
   const double sum_t = d_scalars[SC_SUM_T];
   const real u =
@@ -494,28 +499,72 @@ void ReaxFFEngine<real>::solve_qeq(
 
   if (is_small_box) {
     gpu_qeq_build_H_and_init<real, true><<<grid, QEQ_BLOCK_SIZE>>>(
-      d_params_, N, box, ebox, qeq_hist_count_, nullptr, nullptr, type.data(),
-      position.data(), position.data() + N, position.data() + 2 * N,
-      qeq_s_hist_.data(), qeq_t_hist_.data(),
-      qeq_H_nn_.data(), qeq_H_nbr_.data(), qeq_H_val_.data(),
-      qeq_H_diag_.data(), qeq_H_diag_inv_.data(), qeq_s_.data(), qeq_t_.data(),
+      d_params_,
+      N,
+      box,
+      ebox,
+      qeq_hist_count_,
+      nullptr,
+      nullptr,
+      type.data(),
+      position.data(),
+      position.data() + N,
+      position.data() + 2 * N,
+      qeq_s_hist_.data(),
+      qeq_t_hist_.data(),
+      qeq_H_nn_.data(),
+      qeq_H_nbr_.data(),
+      qeq_H_val_.data(),
+      qeq_H_diag_.data(),
+      qeq_H_diag_inv_.data(),
+      qeq_s_.data(),
+      qeq_t_.data(),
       qeq_scalars_.data());
   } else {
     gpu_qeq_build_H_and_init<real, false><<<grid, QEQ_BLOCK_SIZE>>>(
-      d_params_, N, box, ebox, qeq_hist_count_, NN.data(), NL.data(), type.data(),
-      position.data(), position.data() + N, position.data() + 2 * N,
-      qeq_s_hist_.data(), qeq_t_hist_.data(),
-      qeq_H_nn_.data(), qeq_H_nbr_.data(), qeq_H_val_.data(),
-      qeq_H_diag_.data(), qeq_H_diag_inv_.data(), qeq_s_.data(), qeq_t_.data(),
+      d_params_,
+      N,
+      box,
+      ebox,
+      qeq_hist_count_,
+      NN.data(),
+      NL.data(),
+      type.data(),
+      position.data(),
+      position.data() + N,
+      position.data() + 2 * N,
+      qeq_s_hist_.data(),
+      qeq_t_hist_.data(),
+      qeq_H_nn_.data(),
+      qeq_H_nbr_.data(),
+      qeq_H_val_.data(),
+      qeq_H_diag_.data(),
+      qeq_H_diag_inv_.data(),
+      qeq_s_.data(),
+      qeq_t_.data(),
       qeq_scalars_.data());
   }
   GPU_CHECK_KERNEL
 
   gpu_qeq_dual_init_res<real><<<spmv_grid, QEQ_BLOCK_SIZE>>>(
-    d_params_, N, max_nbrs, type.data(), qeq_H_nn_.data(), qeq_H_nbr_.data(), qeq_H_val_.data(),
-    qeq_H_diag_.data(), qeq_H_diag_inv_.data(), qeq_s_.data(), qeq_t_.data(),
-    qeq_r_s_.data(), qeq_r_t_.data(), qeq_z_s_.data(), qeq_z_t_.data(),
-    qeq_d_s_.data(), qeq_d_t_.data(), qeq_scalars_.data());
+    d_params_,
+    N,
+    max_nbrs,
+    type.data(),
+    qeq_H_nn_.data(),
+    qeq_H_nbr_.data(),
+    qeq_H_val_.data(),
+    qeq_H_diag_.data(),
+    qeq_H_diag_inv_.data(),
+    qeq_s_.data(),
+    qeq_t_.data(),
+    qeq_r_s_.data(),
+    qeq_r_t_.data(),
+    qeq_z_s_.data(),
+    qeq_z_t_.data(),
+    qeq_d_s_.data(),
+    qeq_d_t_.data(),
+    qeq_scalars_.data());
   GPU_CHECK_KERNEL
 
   const double tol2 = double(d_params_.ctrl.qeq_tol) * double(d_params_.ctrl.qeq_tol);
@@ -527,19 +576,46 @@ void ReaxFFEngine<real>::solve_qeq(
     const int next_p = p ^ 1;
 
     gpu_qeq_dual_matvec_dot<real><<<spmv_grid, QEQ_BLOCK_SIZE>>>(
-      N, max_nbrs, p, next_p, qeq_H_nn_.data(), qeq_H_nbr_.data(), qeq_H_val_.data(),
-      qeq_H_diag_.data(), qeq_d_s_.data(), qeq_d_t_.data(),
-      qeq_q_s_.data(), qeq_q_t_.data(), qeq_scalars_.data());
+      N,
+      max_nbrs,
+      p,
+      next_p,
+      qeq_H_nn_.data(),
+      qeq_H_nbr_.data(),
+      qeq_H_val_.data(),
+      qeq_H_diag_.data(),
+      qeq_d_s_.data(),
+      qeq_d_t_.data(),
+      qeq_q_s_.data(),
+      qeq_q_t_.data(),
+      qeq_scalars_.data());
 
     gpu_qeq_dual_update_xr_dot<real><<<grid, QEQ_BLOCK_SIZE>>>(
-      N, p, next_p, qeq_H_diag_inv_.data(), qeq_d_s_.data(), qeq_d_t_.data(),
-      qeq_q_s_.data(), qeq_q_t_.data(), qeq_s_.data(), qeq_t_.data(),
-      qeq_r_s_.data(), qeq_r_t_.data(), qeq_z_s_.data(), qeq_z_t_.data(),
+      N,
+      p,
+      next_p,
+      qeq_H_diag_inv_.data(),
+      qeq_d_s_.data(),
+      qeq_d_t_.data(),
+      qeq_q_s_.data(),
+      qeq_q_t_.data(),
+      qeq_s_.data(),
+      qeq_t_.data(),
+      qeq_r_s_.data(),
+      qeq_r_t_.data(),
+      qeq_z_s_.data(),
+      qeq_z_t_.data(),
       qeq_scalars_.data());
 
     gpu_qeq_dual_update_d<real><<<grid, QEQ_BLOCK_SIZE>>>(
-      N, p, next_p, qeq_z_s_.data(), qeq_z_t_.data(),
-      qeq_d_s_.data(), qeq_d_t_.data(), qeq_scalars_.data());
+      N,
+      p,
+      next_p,
+      qeq_z_s_.data(),
+      qeq_z_t_.data(),
+      qeq_d_s_.data(),
+      qeq_d_t_.data(),
+      qeq_scalars_.data());
     GPU_CHECK_KERNEL
 
     if ((iter + 1) % check_freq == 0 || iter + 1 == d_params_.ctrl.qeq_maxiter) {
@@ -548,13 +624,15 @@ void ReaxFFEngine<real>::solve_qeq(
         (h_sc[SC_BN_S2] < 1.0e-30) || (h_sc[sc_idx(next_p, SC_OFF_RN_S2)] <= tol2 * h_sc[SC_BN_S2]);
       const bool conv_t =
         (h_sc[SC_BN_T2] < 1.0e-30) || (h_sc[sc_idx(next_p, SC_OFF_RN_T2)] <= tol2 * h_sc[SC_BN_T2]);
-      if (conv_s && conv_t) break;
+      if (conv_s && conv_t)
+        break;
     }
   }
 
   gpu_qeq_push_hist_and_sum<real><<<grid, QEQ_BLOCK_SIZE>>>(
     N, qeq_s_.data(), qeq_t_.data(), qeq_s_hist_.data(), qeq_t_hist_.data(), qeq_scalars_.data());
-  if (qeq_hist_count_ < QEQ_HIST_LEN) ++qeq_hist_count_;
+  if (qeq_hist_count_ < QEQ_HIST_LEN)
+    ++qeq_hist_count_;
 
   gpu_qeq_combine_charges<real><<<grid, QEQ_BLOCK_SIZE>>>(
     N, qeq_scalars_.data(), qeq_s_.data(), qeq_t_.data(), charge_.data(), charge_float_.data());
@@ -562,10 +640,20 @@ void ReaxFFEngine<real>::solve_qeq(
 }
 
 template void ReaxFFEngine<float>::solve_qeq(
-  Box&, bool, const ExpandedBox&, const GPU_Vector<int>&, const GPU_Vector<double>&,
-  const GPU_Vector<int>&, const GPU_Vector<int>&);
+  Box&,
+  bool,
+  const ExpandedBox&,
+  const GPU_Vector<int>&,
+  const GPU_Vector<double>&,
+  const GPU_Vector<int>&,
+  const GPU_Vector<int>&);
 template void ReaxFFEngine<double>::solve_qeq(
-  Box&, bool, const ExpandedBox&, const GPU_Vector<int>&, const GPU_Vector<double>&,
-  const GPU_Vector<int>&, const GPU_Vector<int>&);
+  Box&,
+  bool,
+  const ExpandedBox&,
+  const GPU_Vector<int>&,
+  const GPU_Vector<double>&,
+  const GPU_Vector<int>&,
+  const GPU_Vector<int>&);
 
 } // namespace reaxff

@@ -59,8 +59,10 @@ void ReaxFFEngine<real>::upload_parameters()
 
   d_params_.num_ff_types = ff_typed_.num_ff_types;
   d_params_.num_gpumd_types = ff_typed_.num_gpumd_types;
-  for (int i = 0; i < MAX_GPUMD_TYPES; ++i) d_params_.type_map[i] = ff_typed_.type_map[i];
-  for (int i = 0; i < MAX_GLOBAL_PARAMS; ++i) d_params_.gp[i] = ff_typed_.gp[i];
+  for (int i = 0; i < MAX_GPUMD_TYPES; ++i)
+    d_params_.type_map[i] = ff_typed_.type_map[i];
+  for (int i = 0; i < MAX_GLOBAL_PARAMS; ++i)
+    d_params_.gp[i] = ff_typed_.gp[i];
   d_params_.ctrl = ff_typed_.ctrl;
 
   d_params_.sbp = d_sbp_.data();
@@ -79,10 +81,12 @@ void ReaxFFEngine<real>::upload_parameters()
       const int tb = ff_typed_.type_map[b];
       for (int c = 0; c < ng; ++c) {
         const int tc = ff_typed_.type_map[c];
-        if (ff_typed_.hbp[(ta * nf + tb) * nf + tc].r0_hb > real(0.0)) has_hbonds_ = true;
+        if (ff_typed_.hbp[(ta * nf + tb) * nf + tc].r0_hb > real(0.0))
+          has_hbonds_ = true;
         for (int d = 0; d < ng; ++d) {
           const int td = ff_typed_.type_map[d];
-          if (ff_typed_.fbp[((ta * nf + tb) * nf + tc) * nf + td].cnt > 0) has_torsions_ = true;
+          if (ff_typed_.fbp[((ta * nf + tb) * nf + tc) * nf + td].cnt > 0)
+            has_torsions_ = true;
         }
       }
     }
@@ -188,7 +192,8 @@ namespace
 std::string get_parent_dir(const std::string& path)
 {
   const auto pos = path.find_last_of("/\\");
-  if (pos == std::string::npos) return "";
+  if (pos == std::string::npos)
+    return "";
   return path.substr(0, pos);
 }
 
@@ -234,8 +239,10 @@ ReaxFF::ReaxFF(FILE* fid, int num_types, int num_atoms, const std::string& poten
     ff_host.ctrl.qeq_check_freq);
 
   rc = ff_host.ctrl.nonb_cut;
-  if (ff_host.ctrl.hbond_cut > rc) rc = ff_host.ctrl.hbond_cut;
-  if (ff_host.ctrl.bond_cut > rc) rc = ff_host.ctrl.bond_cut;
+  if (ff_host.ctrl.hbond_cut > rc)
+    rc = ff_host.ctrl.hbond_cut;
+  if (ff_host.ctrl.bond_cut > rc)
+    rc = ff_host.ctrl.bond_cut;
 
   if (ff_host.use_double) {
     engine_fp64_.reset(new reaxff::ReaxFFEngine<double>(ff_host, num_atoms, rc));
@@ -263,6 +270,7 @@ void ReaxFF::compute(
 
 GPU_Vector<float>& ReaxFF::get_charge_reference()
 {
-  if (engine_fp64_) return engine_fp64_->get_charge_reference();
+  if (engine_fp64_)
+    return engine_fp64_->get_charge_reference();
   return engine_fp32_->get_charge_reference();
 }

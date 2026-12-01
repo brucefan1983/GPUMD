@@ -63,10 +63,9 @@ REAXFF_HD void eval_lp_over_under_atom(
     const real inv_B = real(1.0) / B;
     e_over = sum_ovun1 * (D_corr * inv_B) * G_ov;
     dE_dsum_ovun1 = (D_corr * inv_B) * G_ov;
-    dEov_dDcorr =
-      sum_ovun1 * G_ov *
-      ((sbp_i.valency + real(1.0e-8)) * inv_B * inv_B -
-       (D_corr * inv_B) * sbp_i.p_ovun2 * (real(1.0) - G_ov));
+    dEov_dDcorr = sum_ovun1 * G_ov *
+                  ((sbp_i.valency + real(1.0e-8)) * inv_B * inv_B -
+                   (D_corr * inv_B) * sbp_i.p_ovun2 * (real(1.0) - G_ov));
   } else {
     e_over = real(0.0);
     dE_dsum_ovun1 = real(0.0);
@@ -161,8 +160,7 @@ REAXFF_HD void eval_valence_angle_term(
 
   if (r_fabs(prm.p_pen1) > real(1.0e-10)) {
     real f9, df9;
-    eval_exp_ratio_211<real>(
-      -p_pen3 * Delta_j, p_pen4 * Delta_j, -p_pen3, p_pen4, f9, df9);
+    eval_exp_ratio_211<real>(-p_pen3 * Delta_j, p_pen4 * Delta_j, -p_pen3, p_pen4, f9, df9);
 
     const real d_ij = BO_ij - real(2.0);
     const real d_jk = BO_jk - real(2.0);
@@ -235,8 +233,7 @@ REAXFF_HD void eval_torsion_conj_term(
   const real f10 = f10_ij * f10_jk * f10_kl;
 
   real f11, df11;
-  eval_exp_ratio_211<real>(
-    -p_tor3 * djk_sum, p_tor4 * djk_sum, -p_tor3, p_tor4, f11, df11);
+  eval_exp_ratio_211<real>(-p_tor3 * djk_sum, p_tor4 * djk_sum, -p_tor3, p_tor4, f11, df11);
 
   const real arg_v2 = real(2.0) - BO_jk_pi - f11;
   const real exp_v2 = r_exp(prm.p_tor1 * arg_v2 * arg_v2);
@@ -248,10 +245,9 @@ REAXFF_HD void eval_torsion_conj_term(
   const real dcos2w_dc = real(4.0) * c;
   const real dcos3w_dc = real(12.0) * c2 - real(3.0);
 
-  const real V_bracket =
-    real(0.5) * prm.V1 * (real(1.0) + c) +
-    real(0.5) * prm.V2 * exp_v2 * (real(1.0) - cos_2w) +
-    real(0.5) * prm.V3 * (real(1.0) + cos_3w);
+  const real V_bracket = real(0.5) * prm.V1 * (real(1.0) + c) +
+                         real(0.5) * prm.V2 * exp_v2 * (real(1.0) - cos_2w) +
+                         real(0.5) * prm.V3 * (real(1.0) + cos_3w);
 
   const real dV_dc =
     real(0.5) * prm.V1 - real(0.5) * prm.V2 * exp_v2 * dcos2w_dc + real(0.5) * prm.V3 * dcos3w_dc;
