@@ -50,11 +50,12 @@ REAXFF_HD void eval_lp_over_under_atom(
     sbp_i.p_lp2 * inv_lp * (real(1.0) + real(75.0) * dlp * (real(1.0) - inv_lp));
   const real dE_dDi = dElp_ddlp * ddl_dDe;
 
+  const real dfvl = (sbp_i.mass > real(21.0)) ? real(0.0) : real(1.0);
   const real exp_34 = p_ovun3 * r_exp_clamped(p_ovun4 * sum_ovun2);
   const real F_34 = real(1.0) / (real(1.0) + exp_34);
-  const real D_corr = st_i.Delta - dlp * F_34;
-  const real dDcorr_dDi = real(1.0) - F_34 * ddl_dDe;
-  const real dDcorr_dS2 = dlp * F_34 * (real(1.0) - F_34) * p_ovun4;
+  const real D_corr = st_i.Delta - dfvl * dlp * F_34;
+  const real dDcorr_dDi = real(1.0) - dfvl * F_34 * ddl_dDe;
+  const real dDcorr_dS2 = dfvl * dlp * F_34 * (real(1.0) - F_34) * p_ovun4;
 
   const real B = D_corr + sbp_i.valency + real(1.0e-8);
   const real G_ov = real(1.0) / (real(1.0) + r_exp_clamped(sbp_i.p_ovun2 * D_corr));
@@ -127,6 +128,7 @@ REAXFF_HD void eval_valence_angle_term(
   real total_bo_i,
   real total_bo_k,
   real Delta_j,
+  real Delta_boc_j,
   real Delta_val_j,
   real theta,
   real SBO2,
@@ -172,13 +174,14 @@ REAXFF_HD void eval_valence_angle_term(
 
     real ratio_f8, dratio_f8;
     eval_exp_ratio_211<real>(
-      p_val6 * Delta_val_j, -prm.p_val7 * Delta_val_j, p_val6, -prm.p_val7, ratio_f8, dratio_f8);
+      p_val6 * Delta_boc_j, -prm.p_val7 * Delta_boc_j, p_val6, -prm.p_val7, ratio_f8, dratio_f8);
     const real f8 = sbp_j.p_val5 - (sbp_j.p_val5 - real(1.0)) * ratio_f8;
     const real df8 = -(sbp_j.p_val5 - real(1.0)) * dratio_f8;
 
     const real dth = theta_0 - theta;
     const real exp_th = r_exp(-prm.p_val2 * dth * dth);
-    const real ang_term = prm.p_val1 * (real(1.0) - exp_th);
+    const real ang_term =
+      (prm.p_val1 > real(0.0)) ? (prm.p_val1 * (real(1.0) - exp_th)) : (-prm.p_val1 * exp_th);
     const real dang_ddth = real(2.0) * prm.p_val1 * prm.p_val2 * dth * exp_th;
 
     e_val = f7_ij * f7_jk * f8 * ang_term;
