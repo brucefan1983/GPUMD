@@ -104,7 +104,7 @@ void Spin_Parameters::report_model_inputs() const
 
 bool Spin_Parameters::parse_keyword(const char** param, int num_param)
 {
-  if (strcmp(param[0], "lambda_m") == 0 || strcmp(param[0], "lambda_mforce") == 0) {
+  if (strcmp(param[0], "lambda_m") == 0) {
     parse_lambda_m(param, num_param);
   } else if (strcmp(param[0], "lambda_m_parallel") == 0) {
     parse_lambda_m_component(param, num_param, lambda_m_parallel, is_lambda_m_parallel_set);
@@ -211,8 +211,7 @@ void Spin_Parameters::validate_spin_parameters()
 {
   split_mforce_loss = is_lambda_m_parallel_set || is_lambda_m_perp_set;
   if (split_mforce_loss && is_lambda_m_set) {
-    PRINT_INPUT_ERROR(
-      "Do not combine lambda_m/lambda_mforce with lambda_m_parallel or lambda_m_perp.\n");
+    PRINT_INPUT_ERROR("Do not combine lambda_m with lambda_m_parallel or lambda_m_perp.\n");
   }
   if (split_mforce_loss && !(is_lambda_m_parallel_set && is_lambda_m_perp_set)) {
     PRINT_INPUT_ERROR(
@@ -275,7 +274,7 @@ void Spin_Parameters::calculate_spin_dimensions()
 void Spin_Parameters::parse_lambda_m(const char** param, int num_param)
 {
   if (is_lambda_m_set) {
-    PRINT_INPUT_ERROR("Duplicate lambda_m/lambda_mforce keyword.\n");
+    PRINT_INPUT_ERROR("Duplicate lambda_m keyword.\n");
   }
   is_lambda_m_set = true;
   if (num_param != 2) {
