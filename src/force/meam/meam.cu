@@ -14,7 +14,7 @@
 */
 /*----------------------------------------------------------------------------80
 Major contributors:
-  Xiaojian Sun: MEAM support and validation.
+  Xiaojian Sun: Initial implementation.
 ------------------------------------------------------------------------------*/
 
 #include "meam.cuh"

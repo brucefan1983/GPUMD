@@ -15,7 +15,7 @@
 
 /*----------------------------------------------------------------------------80
 Major contributors:
-  Xiaojian Sun: MEAM neighbor list integration, capacity checks, and validation.
+  Xiaojian Sun: Initial implementation.
 ------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"

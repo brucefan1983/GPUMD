@@ -18,7 +18,6 @@ Major contributors:
   Zheyong Fan: Initial implementation.
   Eric Lindgren: Multiple-potential evaluation and averaging.
   Paul Erhart: Corrected potential dispatch for observer calculations.
-  Xiaojian Sun: Registered the MEAM potential.
 ------------------------------------------------------------------------------*/
 
 #ifdef USE_DEEPMD
