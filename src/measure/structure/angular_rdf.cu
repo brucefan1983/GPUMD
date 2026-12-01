@@ -599,6 +599,12 @@ void AngularRDF::end_of_step(
     return;
   }
 
+  if (box.is_small_box(r_cut_)) {
+    PRINT_INPUT_ERROR(
+      "The box has a thickness <= 2 angular RDF radial cutoffs in a periodic direction.\n"
+      "Please increase the box size or reduce the angular RDF cutoff.");
+  }
+
   // repeat times
   num_repeat_++;
 
@@ -758,15 +764,10 @@ void AngularRDF::parse(const std::vector<std::string>& tokens, Box& box, const i
   if (r_cut_ <= 0) {
     PRINT_INPUT_ERROR("radial cutoff should be positive.\n");
   }
-  double thickness_half[3] = {
-    box.get_volume() / box.get_area(0) / 2.5,
-    box.get_volume() / box.get_area(1) / 2.5,
-    box.get_volume() / box.get_area(2) / 2.5};
-  if (r_cut_ > thickness_half[0] || r_cut_ > thickness_half[1] || r_cut_ > thickness_half[2]) {
-    std::string message =
-      "The box has a thickness < 2.5 RDF radial cutoffs in a periodic direction.\n"
-      "                Please increase the periodic direction(s).\n";
-    PRINT_INPUT_ERROR(message.c_str());
+  if (box.is_small_box(r_cut_)) {
+    PRINT_INPUT_ERROR(
+      "The box has a thickness <= 2 angular RDF radial cutoffs in a periodic direction.\n"
+      "Please increase the box size or reduce the angular RDF cutoff.");
   }
   printf("    radial cutoff %g.\n", r_cut_);
 

@@ -153,18 +153,16 @@ __global__ void gpu_find_rdf_ON1(
 
 void RDF::find_rdf(Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position)
 {
+  if (box.is_small_box(rdf_para.rc)) {
+    PRINT_INPUT_ERROR("The box has a thickness <= 2 RDF radial cutoffs in a periodic direction.\n"
+                      "Please increase the box size or reduce the RDF cutoff.");
+  }
+
   const int N = type.size();
   const double rc_cell_list = 0.5 * rdf_para.rc;
   const double rc_inv_cell_list = 2.0 / rdf_para.rc;
   int num_bins[3];
   box.get_num_bins(rc_cell_list, num_bins);
-  // The RDF kernel visits five cells in each periodic direction.
-  if (
-    (box.pbc_x && num_bins[0] < 5) || (box.pbc_y && num_bins[1] < 5) ||
-    (box.pbc_z && num_bins[2] < 5)) {
-    PRINT_INPUT_ERROR("The box has a thickness < 2.5 RDF radial cutoffs in a periodic direction.\n"
-                      "Please increase the box size or reduce the RDF cutoff.");
-  }
   find_cell_list(
     rc_cell_list, num_bins, box, position, cell_scan_, cell_count, cell_count_sum, cell_contents);
 

@@ -60,6 +60,14 @@ double Box::get_volume(void) const
   return volume;
 }
 
+bool Box::is_small_box(const double cutoff) const
+{
+  const double volume = get_volume();
+  return (pbc_x && volume / get_area(0) <= 2.0 * cutoff) ||
+         (pbc_y && volume / get_area(1) <= 2.0 * cutoff) ||
+         (pbc_z && volume / get_area(2) <= 2.0 * cutoff);
+}
+
 void Box::get_inverse(void)
 {
   double det;
