@@ -573,12 +573,9 @@ __global__ void gpu_qeq_build_adjoint_rhs(
   }
 
   const real gk = sbp.chi + sbp.eta * qk + hq_sum;
-  if (box.pbc_x == 0)
-    px += static_cast<real>(xk) * gk;
-  if (box.pbc_y == 0)
-    py += static_cast<real>(yk) * gk;
-  if (box.pbc_z == 0)
-    pz += static_cast<real>(zk) * gk;
+  px += static_cast<real>(xk) * gk;
+  py += static_cast<real>(yk) * gk;
+  pz += static_cast<real>(zk) * gk;
 
   g_adj_b[k] = px;
   g_adj_b[N + k] = py;
@@ -965,6 +962,13 @@ void ReaxFFEngine<real>::solve_qeq_virial_adjoint(
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position)
 {
+  if (box.pbc_x != 0 || box.pbc_y != 0 || box.pbc_z != 0) {
+    PRINT_INPUT_ERROR(
+      "ReaxFF per-atom virial / heat-current diagnostics with dynamic QEq (qeq 1) are currently "
+      "only supported for non-periodic systems (pbc 0 0 0). Use qeq 0 for periodic per-atom "
+      "virial / heat-current calculations, or disable per-atom virial output for periodic QEq MD.");
+  }
+
   const int N = num_atoms_;
   const int max_nbrs = d_params_.ctrl.max_nbrs;
   const int grid = (N + QEQ_BLOCK_SIZE - 1) / QEQ_BLOCK_SIZE;
@@ -1029,9 +1033,12 @@ void ReaxFFEngine<real>::solve_qeq_virial_adjoint(
     GPU_CHECK_KERNEL
 
     double h_sc[20] = {0.0};
+    bool adj_converged = false;
+    int final_next_p = 1;
     for (int iter = 0; iter < d_params_.ctrl.qeq_maxiter; ++iter) {
       const int p = iter & 1;
       const int next_p = p ^ 1;
+      final_next_p = next_p;
 
       gpu_qeq_single_matvec_dot<real><<<spmv_grid, QEQ_BLOCK_SIZE>>>(
         N,
@@ -1066,9 +1073,39 @@ void ReaxFFEngine<real>::solve_qeq_virial_adjoint(
         qeq_scalars_.copy_to_host(h_sc, 20);
         const double bn2 = h_sc[SC_BN_S2];
         const double rn2 = h_sc[sc_idx(next_p, SC_OFF_RN_S2)];
-        if (bn2 < 1.0e-30 || rn2 <= tol2 * bn2)
+        if (!std::isfinite(bn2) || !std::isfinite(rn2)) {
+          char msg[256];
+          std::snprintf(
+            msg,
+            sizeof(msg),
+            "ReaxFF QEq virial adjoint solver (axis %d) produced non-finite residual at iteration "
+            "%d.\n",
+            alpha,
+            iter + 1);
+          PRINT_INPUT_ERROR(msg);
+        }
+        if (bn2 < 1.0e-30 || rn2 <= tol2 * bn2) {
+          adj_converged = true;
           break;
+        }
       }
+    }
+
+    if (!adj_converged) {
+      const double bn2 = h_sc[SC_BN_S2];
+      const double rn2 = h_sc[sc_idx(final_next_p, SC_OFF_RN_S2)];
+      const double rel = (bn2 > 1.0e-30) ? std::sqrt(rn2 / bn2) : 0.0;
+      char msg[256];
+      std::snprintf(
+        msg,
+        sizeof(msg),
+        "ReaxFF QEq virial adjoint solver (axis %d) failed to converge within %d iterations "
+        "(rel_res=%.3e, tol=%.3e).\n",
+        alpha,
+        d_params_.ctrl.qeq_maxiter,
+        rel,
+        double(d_params_.ctrl.qeq_tol));
+      PRINT_INPUT_ERROR(msg);
     }
 
     CHECK(gpuMemset(qeq_scalars_.data() + SC_SUM_S, 0, sizeof(double)));
