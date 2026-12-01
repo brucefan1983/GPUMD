@@ -103,7 +103,8 @@ bool parse_dump_quantity(
   DumpQuantities& quantities,
   const bool is_nep_charge,
   const std::vector<Group>& groups,
-  const char* keyword)
+  const char* keyword,
+  const bool is_reaxff)
 {
   if (token == "velocity") {
     set_quantity(quantities.has_velocity_, token, keyword);
@@ -124,6 +125,8 @@ bool parse_dump_quantity(
     set_quantity(quantities.has_charge_, token, keyword);
     if (is_nep_charge) {
       printf("    has charge predicted by NEP-charge.\n");
+    } else if (is_reaxff) {
+      printf("    has charge computed by ReaxFF.\n");
     } else {
       printf("    has charge specified in model.xyz.\n");
     }

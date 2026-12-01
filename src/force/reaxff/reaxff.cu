@@ -1,0 +1,268 @@
+/*
+    Copyright 2017 Zheyong Fan and GPUMD development team
+    This file is part of GPUMD.
+    GPUMD is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Lesser General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+    GPUMD is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Lesser General Public License for more details.
+    You should have received a copy of the GNU Lesser General Public License
+    along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+#include "reaxff.cuh"
+#include "utilities/error.cuh"
+#include "utilities/gpu_macro.cuh"
+#include <cstdio>
+#include <stdexcept>
+
+namespace reaxff
+{
+
+template <typename real>
+ReaxFFEngine<real>::ReaxFFEngine(const ForceFieldHost& ff_host, int num_atoms, double rc)
+  : rc_(rc), ff_typed_(convert_force_field<real>(ff_host))
+{
+  upload_parameters();
+  allocate_buffers(num_atoms);
+  neighbor_manager_.initialize(rc_, num_atoms, ff_typed_.ctrl.max_nbrs);
+}
+
+template <typename real>
+void ReaxFFEngine<real>::upload_parameters()
+{
+  d_sbp_.resize(ff_typed_.sbp.size());
+  d_sbp_.copy_from_host(ff_typed_.sbp.data());
+
+  d_tbp_.resize(ff_typed_.tbp.size());
+  d_tbp_.copy_from_host(ff_typed_.tbp.data());
+
+  d_thbp_.resize(ff_typed_.thbp.size());
+  d_thbp_.copy_from_host(ff_typed_.thbp.data());
+
+  d_fbp_.resize(ff_typed_.fbp.size());
+  d_fbp_.copy_from_host(ff_typed_.fbp.data());
+
+  d_hbp_.resize(ff_typed_.hbp.size());
+  d_hbp_.copy_from_host(ff_typed_.hbp.data());
+
+  if (!ff_typed_.lr_table.empty()) {
+    d_lr_table_.resize(ff_typed_.lr_table.size());
+    d_lr_table_.copy_from_host(ff_typed_.lr_table.data());
+    d_params_.lr_table = d_lr_table_.data();
+  } else {
+    d_params_.lr_table = nullptr;
+  }
+
+  d_params_.num_ff_types = ff_typed_.num_ff_types;
+  d_params_.num_gpumd_types = ff_typed_.num_gpumd_types;
+  for (int i = 0; i < MAX_GPUMD_TYPES; ++i) d_params_.type_map[i] = ff_typed_.type_map[i];
+  for (int i = 0; i < MAX_GLOBAL_PARAMS; ++i) d_params_.gp[i] = ff_typed_.gp[i];
+  d_params_.ctrl = ff_typed_.ctrl;
+
+  d_params_.sbp = d_sbp_.data();
+  d_params_.tbp = d_tbp_.data();
+  d_params_.thbp = d_thbp_.data();
+  d_params_.fbp = d_fbp_.data();
+  d_params_.hbp = d_hbp_.data();
+
+  has_torsions_ = false;
+  has_hbonds_ = false;
+  const int ng = ff_typed_.num_gpumd_types;
+  const int nf = ff_typed_.num_ff_types;
+  for (int a = 0; a < ng; ++a) {
+    const int ta = ff_typed_.type_map[a];
+    for (int b = 0; b < ng; ++b) {
+      const int tb = ff_typed_.type_map[b];
+      for (int c = 0; c < ng; ++c) {
+        const int tc = ff_typed_.type_map[c];
+        if (ff_typed_.hbp[(ta * nf + tb) * nf + tc].r0_hb > real(0.0)) has_hbonds_ = true;
+        for (int d = 0; d < ng; ++d) {
+          const int td = ff_typed_.type_map[d];
+          if (ff_typed_.fbp[((ta * nf + tb) * nf + tc) * nf + td].cnt > 0) has_torsions_ = true;
+        }
+      }
+    }
+  }
+}
+
+template <typename real>
+void ReaxFFEngine<real>::allocate_buffers(int num_atoms)
+{
+  num_atoms_ = num_atoms;
+  const size_t N = static_cast<size_t>(num_atoms);
+  const size_t max_b = static_cast<size_t>(ff_typed_.ctrl.max_bonds);
+  const size_t max_hb = static_cast<size_t>(ff_typed_.ctrl.max_hbonds);
+  const size_t max_nb = static_cast<size_t>(ff_typed_.ctrl.max_nbrs);
+
+  bond_num_.resize(N, 0);
+  bond_list_.resize(N * max_b);
+  atom_state_.resize(N);
+  dE_dBOp_arr_.resize(N * max_b, real(0.0));
+  dE_dBOp_pi_arr_.resize(N * max_b, real(0.0));
+  dE_dBOp_pi2_arr_.resize(N * max_b, real(0.0));
+  bond_overflow_flag_.resize(1, 0);
+
+  hbond_num_.resize(N, 0);
+  hbond_list_.resize(N * max_hb, 0);
+
+  pe_tmp_.resize(N, real(0.0));
+  f_tmp_.resize(N * 3, real(0.0));
+  v_tmp_.resize(N * 9, real(0.0));
+
+  charge_.resize(N, real(0.0));
+  charge_float_.resize(N, 0.0f);
+
+  qeq_H_nn_.resize(N, 0);
+  qeq_H_nbr_.resize(N * max_nb, 0);
+  qeq_H_val_.resize(N * max_nb, real(0.0));
+  qeq_H_diag_.resize(N, real(1.0));
+  qeq_H_diag_inv_.resize(N, real(1.0));
+  qeq_s_.resize(N, real(0.0));
+  qeq_t_.resize(N, real(0.0));
+  qeq_s_hist_.resize(N * QEQ_HIST_LEN, real(0.0));
+  qeq_t_hist_.resize(N * QEQ_HIST_LEN, real(0.0));
+  qeq_r_s_.resize(N, real(0.0));
+  qeq_r_t_.resize(N, real(0.0));
+  qeq_d_s_.resize(N, real(0.0));
+  qeq_d_t_.resize(N, real(0.0));
+  qeq_q_s_.resize(N, real(0.0));
+  qeq_q_t_.resize(N, real(0.0));
+  qeq_z_s_.resize(N, real(0.0));
+  qeq_z_t_.resize(N, real(0.0));
+  qeq_scalars_.resize(24, 0.0);
+}
+
+template <typename real>
+void ReaxFFEngine<real>::compute(
+  Box& box,
+  const GPU_Vector<int>& type,
+  const GPU_Vector<double>& position,
+  GPU_Vector<double>& potential,
+  GPU_Vector<double>& force,
+  GPU_Vector<double>& virial)
+{
+  const int N = static_cast<int>(type.size());
+  if (N != num_atoms_) {
+    allocate_buffers(N);
+    neighbor_manager_.initialize(rc_, N, ff_typed_.ctrl.max_nbrs);
+    qeq_hist_count_ = 0;
+  }
+
+  ExpandedBox ebox{};
+  const bool is_small_box = get_expanded_box(rc_, box, ebox);
+  if (!is_small_box) {
+    neighbor_manager_.update(box, type, position);
+  }
+  const GPU_Vector<int>& NN = neighbor_manager_.get_candidate_NN();
+  const GPU_Vector<int>& NL = neighbor_manager_.get_candidate_NL();
+
+  CHECK(gpuMemset(pe_tmp_.data(), 0, sizeof(real) * N));
+  CHECK(gpuMemset(f_tmp_.data(), 0, sizeof(real) * 3 * N));
+  CHECK(gpuMemset(v_tmp_.data(), 0, sizeof(real) * 9 * N));
+
+  if (d_params_.ctrl.qeq_flag && (step_count_ % d_params_.ctrl.qeq_freq == 0)) {
+    solve_qeq(box, is_small_box, ebox, type, position, NN, NL);
+  }
+
+  compute_bond_orders(box, is_small_box, ebox, type, position, NN, NL);
+  compute_bonded_terms(box, is_small_box, ebox, type, position);
+  compute_bond_order_forces();
+  compute_nonbonded_and_flush(
+    box, is_small_box, ebox, type, position, NN, NL, potential, force, virial);
+
+  ++step_count_;
+}
+
+template class ReaxFFEngine<float>;
+template class ReaxFFEngine<double>;
+
+} // namespace reaxff
+
+namespace
+{
+
+std::string get_parent_dir(const std::string& path)
+{
+  const auto pos = path.find_last_of("/\\");
+  if (pos == std::string::npos) return "";
+  return path.substr(0, pos);
+}
+
+} // namespace
+
+ReaxFF::ReaxFF(FILE* fid, int num_types, int num_atoms, const std::string& potential_file)
+{
+  reaxff::ForceFieldHost ff_host;
+  try {
+    reaxff::parse_wrapper_and_ffield(fid, num_types, get_parent_dir(potential_file), ff_host);
+  } catch (const std::exception& e) {
+    PRINT_INPUT_ERROR(e.what());
+  }
+
+  printf(
+    "Use %d-element ReaxFF potential (LAMMPS-compatible, %s precision):\n",
+    num_types,
+    ff_host.use_double ? "double" : "single");
+  printf("  ffield file     = %s\n", ff_host.ffield_path.c_str());
+  printf("  elements        =");
+  for (int n = 0; n < num_types; ++n) {
+    printf(" %s(ff:%d)", ff_host.gpumd_symbols[n].c_str(), ff_host.type_map[n] + 1);
+  }
+  printf("\n");
+  printf(
+    "  nonb_cut        = %.4f A (taper low = %.4f A), bond_cut = %.4f A, hbond_cut = %.4f A\n",
+    ff_host.ctrl.nonb_cut,
+    ff_host.ctrl.nonb_low,
+    ff_host.ctrl.bond_cut,
+    ff_host.ctrl.hbond_cut);
+  printf(
+    "  vdw_type        = %d, lgvdw = %d, bo_cut = %.6f, tabulate = %d\n",
+    ff_host.ctrl.vdw_type,
+    ff_host.ctrl.lgflag,
+    ff_host.ctrl.bo_cut,
+    ff_host.ctrl.tab_size);
+  printf(
+    "  QEq             = %s (dual-CG, tol = %.1e, maxiter = %d, freq = %d, check_freq = %d)\n",
+    ff_host.ctrl.qeq_flag ? "enabled" : "disabled",
+    ff_host.ctrl.qeq_tol,
+    ff_host.ctrl.qeq_maxiter,
+    ff_host.ctrl.qeq_freq,
+    ff_host.ctrl.qeq_check_freq);
+
+  rc = ff_host.ctrl.nonb_cut;
+  if (ff_host.ctrl.hbond_cut > rc) rc = ff_host.ctrl.hbond_cut;
+  if (ff_host.ctrl.bond_cut > rc) rc = ff_host.ctrl.bond_cut;
+
+  if (ff_host.use_double) {
+    engine_fp64_.reset(new reaxff::ReaxFFEngine<double>(ff_host, num_atoms, rc));
+  } else {
+    engine_fp32_.reset(new reaxff::ReaxFFEngine<float>(ff_host, num_atoms, rc));
+  }
+}
+
+ReaxFF::~ReaxFF(void) {}
+
+void ReaxFF::compute(
+  Box& box,
+  const GPU_Vector<int>& type,
+  const GPU_Vector<double>& position,
+  GPU_Vector<double>& potential,
+  GPU_Vector<double>& force,
+  GPU_Vector<double>& virial)
+{
+  if (engine_fp64_) {
+    engine_fp64_->compute(box, type, position, potential, force, virial);
+  } else {
+    engine_fp32_->compute(box, type, position, potential, force, virial);
+  }
+}
+
+GPU_Vector<float>& ReaxFF::get_charge_reference()
+{
+  if (engine_fp64_) return engine_fp64_->get_charge_reference();
+  return engine_fp32_->get_charge_reference();
+}

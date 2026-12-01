@@ -39,6 +39,7 @@ Major contributors:
 #include "force/ilp/ilp_tersoff.cuh"
 #include "force/ilp/ilp_tmd_sw.cuh"
 #include "force/lj/lj.cuh"
+#include "force/reaxff/reaxff.cuh"
 #include "force/nep/nep.cuh"
 #include "force/nep/nep_multigpu.cuh"
 #include "force/nep_charge/nep_charge.cuh"
@@ -175,6 +176,8 @@ std::unique_ptr<Potential> Force::create_potential(
 #endif
   } else if (strcmp(potential_name, "lj") == 0) {
     potential.reset(new LJ(fid_potential, num_types, number_of_atoms));
+  } else if (strcmp(potential_name, "reaxff") == 0) {
+    potential.reset(new ReaxFF(fid_potential, num_types, number_of_atoms, tokens[1]));
   } else if (strcmp(potential_name, "nep_ilp") == 0) {
     if (num_param != 3) {
       PRINT_INPUT_ERROR("potential should contain an ILP potential file and a NEP map file.\n");

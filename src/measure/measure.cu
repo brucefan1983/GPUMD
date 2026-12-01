@@ -97,7 +97,7 @@ bool Measure::parse_action(
 #ifdef USE_NETCDF
     std::unique_ptr<Action> action;
     action.reset(
-      new DUMP_NETCDF(tokens, group, atom, is_nep_charge_potential(first_potential_filename)));
+      new DUMP_NETCDF(tokens, group, atom, is_nep_charge_potential(first_potential_filename), (force.get_number_of_potentials() > 0 && force.get_potential(0).is_reaxff())));
     actions_.emplace_back(std::move(action));
 #else
     PRINT_INPUT_ERROR("dump_netcdf is available only when USE_NETCDF flag is set.\n");
@@ -130,7 +130,7 @@ bool Measure::parse_action(
   } else if (tokens[0] == "dump_xyz") {
     std::unique_ptr<Action> action;
     action.reset(
-      new Dump_XYZ(tokens, group, atom, is_nep_charge_potential(first_potential_filename)));
+      new Dump_XYZ(tokens, group, atom, is_nep_charge_potential(first_potential_filename), (force.get_number_of_potentials() > 0 && force.get_potential(0).is_reaxff())));
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "dump_cg") {
     std::unique_ptr<Action> action;

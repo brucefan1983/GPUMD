@@ -263,9 +263,11 @@ DUMP_NETCDF::DUMP_NETCDF(
   const std::vector<std::string>& tokens,
   const std::vector<Group>& groups,
   Atom& atom,
-  bool is_nep_charge)
+  bool is_nep_charge,
+  bool is_reaxff)
 {
   is_nep_charge_ = is_nep_charge;
+  is_reaxff_ = is_reaxff;
 
   parse(tokens, groups);
 
@@ -370,7 +372,7 @@ void DUMP_NETCDF::parse(const std::vector<std::string>& tokens, const std::vecto
       }
       compression_seen = true;
     } else if (!parse_dump_quantity(
-                 tokens[k], quantities_, is_nep_charge_, groups, "dump_netcdf")) {
+                 tokens[k], quantities_, is_nep_charge_, groups, "dump_netcdf", is_reaxff_)) {
       PRINT_INPUT_ERROR("Unrecognized argument in dump_netcdf.\n");
     }
   }
@@ -1016,7 +1018,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
   }
   if (quantities_.has_charge_) {
     GPU_Vector<float>& charge =
-      is_nep_charge_ ? force.get_potential(0).get_charge_reference() : atom.charge;
+      (is_nep_charge_ || is_reaxff_) ? force.get_potential(0).get_charge_reference() : atom.charge;
     stage(charge, 1, gather_float_, host_float_);
     pack_scalar_by_precision(precision_, number_to_dump, host_float_, pack_float_, pack_double_);
     put_packed(charge_var, atom_start, atom_count);
