@@ -2345,6 +2345,9 @@ void ILP_NEP::compute_ilp(
   GPU_Vector<double>& virial_per_atom,
   const std::vector<Group>& group)
 {
+  if (box.is_small_box(rc)) {
+    PRINT_INPUT_ERROR("Cannot use small box for ILP-NEP.");
+  }
 
   const int number_of_atoms = type.size();
   int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_ILP + 1;

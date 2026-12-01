@@ -1,4 +1,4 @@
-replicate 2 2 2
+replicate 3 3 3
 mc sgc 2 1 300 300 2 Cu 0 Ag 0
 add_efield 0 0 0 0 0 charge
 potential unep_first.txt

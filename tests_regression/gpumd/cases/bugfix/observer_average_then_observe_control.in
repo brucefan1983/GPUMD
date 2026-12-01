@@ -1,3 +1,4 @@
+replicate 2 2 2
 potential C_2022_NEP4.txt
 potential C_2022_NEP4_MODIFIED.txt
 velocity 300 seed 20260920
