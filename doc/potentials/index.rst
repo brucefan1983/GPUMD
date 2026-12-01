@@ -12,7 +12,7 @@ Use the parameter order given on the corresponding model page.
 
 * **Machine-learned models:** :ref:`NEP <nep_formalism>` and :ref:`NEP-spin <nep_spin>`.
   Training is described in :ref:`the NEP chapter <nep_executable>`.
-* **Analytical and tabulated models:** Tersoff, Lennard-Jones, EAM, ADP, and force constant potentials.
+* **Analytical and tabulated models:** Tersoff, Lennard-Jones, EAM, MEAM, ADP, and force constant potentials.
 * **Layered materials:** NEP+ILP, SW+ILP, and Tersoff+ILP combine separate intralayer and interlayer interactions.
   Their layer assignments and auxiliary files are part of the model setup.
 
@@ -25,6 +25,7 @@ Use the parameter order given on the corresponding model page.
    tersoff_mini
    lennard_jones
    eam
+   meam
    fcp
    nep
    nep_spin
