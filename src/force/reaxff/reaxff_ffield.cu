@@ -78,11 +78,7 @@ bool read_nonempty_line(std::istream& in, std::string& line, int& lineno)
 }
 
 bool parse_double(
-  const std::string& tok,
-  const std::string& file,
-  int lineno,
-  double& out,
-  std::string& err)
+  const std::string& tok, const std::string& file, int lineno, double& out, std::string& err)
 {
   if (tok.empty()) {
     err = file + ":" + std::to_string(lineno) + ": empty floating-point token";
@@ -100,11 +96,7 @@ bool parse_double(
 }
 
 bool parse_int(
-  const std::string& tok,
-  const std::string& file,
-  int lineno,
-  int& out,
-  std::string& err)
+  const std::string& tok, const std::string& file, int lineno, int& out, std::string& err)
 {
   if (tok.empty()) {
     err = file + ":" + std::to_string(lineno) + ": empty integer token";
@@ -114,8 +106,8 @@ bool parse_int(
   char* end = nullptr;
   const long v = std::strtol(tok.c_str(), &end, 10);
   if (
-    errno == ERANGE || end != tok.c_str() + tok.size() ||
-    v < std::numeric_limits<int>::min() || v > std::numeric_limits<int>::max()) {
+    errno == ERANGE || end != tok.c_str() + tok.size() || v < std::numeric_limits<int>::min() ||
+    v > std::numeric_limits<int>::max()) {
     err = file + ":" + std::to_string(lineno) + ": invalid integer '" + tok + "'";
     return false;
   }
@@ -163,14 +155,16 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
   }
   auto toks = split_ws(line);
   int n_global = 0;
-  if (!parse_int(toks[0], filename, lineno, n_global, err)) return false;
+  if (!parse_int(toks[0], filename, lineno, n_global, err))
+    return false;
   if (n_global < 39 || n_global > MAX_GLOBAL_PARAMS) {
     err = filename + ":" + std::to_string(lineno) +
           ": unsupported n_global = " + std::to_string(n_global);
     return false;
   }
   ff.n_global = n_global;
-  for (int i = 0; i < MAX_GLOBAL_PARAMS; ++i) ff.gp[i] = 0.0;
+  for (int i = 0; i < MAX_GLOBAL_PARAMS; ++i)
+    ff.gp[i] = 0.0;
 
   for (int i = 0; i < n_global; ++i) {
     if (!read_nonempty_line(in, line, lineno)) {
@@ -178,7 +172,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
       return false;
     }
     toks = split_ws(line);
-    if (!parse_double(toks[0], filename, lineno, ff.gp[i], err)) return false;
+    if (!parse_double(toks[0], filename, lineno, ff.gp[i], err))
+      return false;
   }
 
   if (!read_nonempty_line(in, line, lineno)) {
@@ -187,7 +182,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
   }
   toks = split_ws(line);
   int ntypes = 0;
-  if (!parse_int(toks[0], filename, lineno, ntypes, err)) return false;
+  if (!parse_int(toks[0], filename, lineno, ntypes, err))
+    return false;
   if (ntypes <= 0) {
     err = filename + ": invalid atom type count";
     return false;
@@ -206,7 +202,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
   ff.thbp.assign(ntypes * ntypes * ntypes, ThreeBodyHeaderT<double>{});
   ff.fbp.assign(ntypes * ntypes * ntypes * ntypes, FourBodyHeaderT<double>{});
   ff.hbp.assign(ntypes * ntypes * ntypes, HBondParamsT<double>{});
-  for (auto& hb : ff.hbp) hb.r0_hb = -1.0;
+  for (auto& hb : ff.hbp)
+    hb.r0_hb = -1.0;
 
   auto idx2 = [ntypes](int a, int b) { return a * ntypes + b; };
   auto idx3 = [ntypes](int a, int b, int c) { return (a * ntypes + b) * ntypes + c; };
@@ -224,7 +221,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
       return false;
     }
     toks = split_ws(line);
-    if (!check_cols(toks, 9, filename, lineno, err)) return false;
+    if (!check_cols(toks, 9, filename, lineno, err))
+      return false;
     std::string sym = to_upper(toks[0]);
     std::strncpy(s.name, sym.c_str(), 3);
     s.name[3] = '\0';
@@ -246,7 +244,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
       return false;
     }
     toks = split_ws(line);
-    if (!check_cols(toks, 8, filename, lineno, err)) return false;
+    if (!check_cols(toks, 8, filename, lineno, err))
+      return false;
     double eta_half = 0.0, phb = 0.0;
     if (
       !parse_double(toks[0], filename, lineno, s.alpha, err) ||
@@ -266,7 +265,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
       return false;
     }
     toks = split_ws(line);
-    if (!check_cols(toks, 7, filename, lineno, err)) return false;
+    if (!check_cols(toks, 7, filename, lineno, err))
+      return false;
     if (
       !parse_double(toks[0], filename, lineno, s.r_pi_pi, err) ||
       !parse_double(toks[1], filename, lineno, s.p_lp2, err) ||
@@ -282,7 +282,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
       return false;
     }
     toks = split_ws(line);
-    if (!check_cols(toks, 8, filename, lineno, err)) return false;
+    if (!check_cols(toks, 8, filename, lineno, err))
+      return false;
     if (
       !parse_double(toks[0], filename, lineno, s.p_ovun2, err) ||
       !parse_double(toks[1], filename, lineno, s.p_val3, err) ||
@@ -300,7 +301,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
         return false;
       }
       toks = split_ws(line);
-      if (!check_cols(toks, 2, filename, lineno, err)) return false;
+      if (!check_cols(toks, 2, filename, lineno, err))
+        return false;
       if (
         !parse_double(toks[0], filename, lineno, s.lgcij, err) ||
         !parse_double(toks[1], filename, lineno, s.lgre, err)) {
@@ -313,12 +315,15 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
 
     if (s.rcore2 > 0.01 && s.acore2 > 0.01) {
       if (s.gamma_w > 0.5) {
-        if (detected_vdw_type == 0) detected_vdw_type = 3;
+        if (detected_vdw_type == 0)
+          detected_vdw_type = 3;
       } else {
-        if (detected_vdw_type == 0) detected_vdw_type = 2;
+        if (detected_vdw_type == 0)
+          detected_vdw_type = 2;
       }
     } else if (s.gamma_w > 0.5) {
-      if (detected_vdw_type == 0) detected_vdw_type = 1;
+      if (detected_vdw_type == 0)
+        detected_vdw_type = 1;
     }
   }
   ff.ctrl.vdw_type = (detected_vdw_type == 0) ? 1 : detected_vdw_type;
@@ -336,7 +341,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
   toks = split_ws(line);
   int nbonds = 0;
   if (!parse_int(toks[0], filename, lineno, nbonds, err) || nbonds < 0) {
-    if (err.empty()) err = filename + ": invalid bond parameter count";
+    if (err.empty())
+      err = filename + ": invalid bond parameter count";
     return false;
   }
   if (!std::getline(in, line)) {
@@ -351,9 +357,12 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
       return false;
     }
     toks = split_ws(line);
-    if (!check_cols(toks, 10, filename, lineno, err)) return false;
+    if (!check_cols(toks, 10, filename, lineno, err))
+      return false;
     int j1 = 0, k1 = 0;
-    if (!parse_int(toks[0], filename, lineno, j1, err) || !parse_int(toks[1], filename, lineno, k1, err)) {
+    if (
+      !parse_int(toks[0], filename, lineno, j1, err) ||
+      !parse_int(toks[1], filename, lineno, k1, err)) {
       return false;
     }
     const int j = j1 - 1;
@@ -364,7 +373,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
     }
     double bvals[8] = {0.0};
     for (int c = 0; c < 8; ++c) {
-      if (!parse_double(toks[2 + c], filename, lineno, bvals[c], err)) return false;
+      if (!parse_double(toks[2 + c], filename, lineno, bvals[c], err))
+        return false;
     }
     if (j < ntypes && k < ntypes) {
       auto& tjk = ff.tbp[idx2(j, k)];
@@ -384,10 +394,12 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
       return false;
     }
     toks = split_ws(line);
-    if (!check_cols(toks, 7, filename, lineno, err)) return false;
+    if (!check_cols(toks, 7, filename, lineno, err))
+      return false;
     double b2[7] = {0.0};
     for (int c = 0; c < 7; ++c) {
-      if (!parse_double(toks[c], filename, lineno, b2[c], err)) return false;
+      if (!parse_double(toks[c], filename, lineno, b2[c], err))
+        return false;
     }
     if (j < ntypes && k < ntypes) {
       auto& tjk = ff.tbp[idx2(j, k)];
@@ -435,7 +447,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
   toks = split_ws(line);
   int noff = 0;
   if (!parse_int(toks[0], filename, lineno, noff, err) || noff < 0) {
-    if (err.empty()) err = filename + ": invalid off-diagonal parameter count";
+    if (err.empty())
+      err = filename + ": invalid off-diagonal parameter count";
     return false;
   }
   for (int i = 0; i < noff; ++i) {
@@ -448,7 +461,9 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
       return false;
     }
     int j1 = 0, k1 = 0;
-    if (!parse_int(toks[0], filename, lineno, j1, err) || !parse_int(toks[1], filename, lineno, k1, err)) {
+    if (
+      !parse_int(toks[0], filename, lineno, j1, err) ||
+      !parse_int(toks[1], filename, lineno, k1, err)) {
       return false;
     }
     const int j = j1 - 1;
@@ -456,18 +471,26 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
     double ovals[7] = {0.0};
     const int n_ov = ff.ctrl.lgflag ? 7 : 6;
     for (int c = 0; c < n_ov; ++c) {
-      if (!parse_double(toks[2 + c], filename, lineno, ovals[c], err)) return false;
+      if (!parse_double(toks[2 + c], filename, lineno, ovals[c], err))
+        return false;
     }
     if (j >= 0 && k >= 0 && j < ntypes && k < ntypes) {
       auto& tjk = ff.tbp[idx2(j, k)];
       auto& tkj = ff.tbp[idx2(k, j)];
-      if (ovals[0] > 0.0) tjk.D = tkj.D = ovals[0];
-      if (ovals[1] > 0.0) tjk.r_vdW = tkj.r_vdW = 2.0 * ovals[1];
-      if (ovals[2] > 0.0) tjk.alpha = tkj.alpha = ovals[2];
-      if (ovals[3] > 0.0) tjk.r_s = tkj.r_s = ovals[3];
-      if (ovals[4] > 0.0) tjk.r_p = tkj.r_p = ovals[4];
-      if (ovals[5] > 0.0) tjk.r_pp = tkj.r_pp = ovals[5];
-      if (ff.ctrl.lgflag && ovals[6] >= 0.0) tjk.lgcij = tkj.lgcij = ovals[6];
+      if (ovals[0] > 0.0)
+        tjk.D = tkj.D = ovals[0];
+      if (ovals[1] > 0.0)
+        tjk.r_vdW = tkj.r_vdW = 2.0 * ovals[1];
+      if (ovals[2] > 0.0)
+        tjk.alpha = tkj.alpha = ovals[2];
+      if (ovals[3] > 0.0)
+        tjk.r_s = tkj.r_s = ovals[3];
+      if (ovals[4] > 0.0)
+        tjk.r_p = tkj.r_p = ovals[4];
+      if (ovals[5] > 0.0)
+        tjk.r_pp = tkj.r_pp = ovals[5];
+      if (ff.ctrl.lgflag && ovals[6] >= 0.0)
+        tjk.lgcij = tkj.lgcij = ovals[6];
     }
   }
 
@@ -478,7 +501,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
   toks = split_ws(line);
   int nangles = 0;
   if (!parse_int(toks[0], filename, lineno, nangles, err) || nangles < 0) {
-    if (err.empty()) err = filename + ": invalid valence angle parameter count";
+    if (err.empty())
+      err = filename + ": invalid valence angle parameter count";
     return false;
   }
   for (int i = 0; i < nangles; ++i) {
@@ -487,7 +511,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
       return false;
     }
     toks = split_ws(line);
-    if (!check_cols(toks, 10, filename, lineno, err)) return false;
+    if (!check_cols(toks, 10, filename, lineno, err))
+      return false;
     int j1 = 0, k1 = 0, l1 = 0;
     if (
       !parse_int(toks[0], filename, lineno, j1, err) ||
@@ -513,7 +538,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
         h1.prm[h1.cnt++] = prm;
         if (j != l) {
           auto& h2 = ff.thbp[idx3(l, k, j)];
-          if (h2.cnt < MAX_3BODY_PARAM) h2.prm[h2.cnt++] = prm;
+          if (h2.cnt < MAX_3BODY_PARAM)
+            h2.prm[h2.cnt++] = prm;
         }
       }
     }
@@ -527,7 +553,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
   toks = split_ws(line);
   int ntors = 0;
   if (!parse_int(toks[0], filename, lineno, ntors, err) || ntors < 0) {
-    if (err.empty()) err = filename + ": invalid torsion parameter count";
+    if (err.empty())
+      err = filename + ": invalid torsion parameter count";
     return false;
   }
   for (int i = 0; i < ntors; ++i) {
@@ -536,7 +563,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
       return false;
     }
     toks = split_ws(line);
-    if (!check_cols(toks, 9, filename, lineno, err)) return false;
+    if (!check_cols(toks, 9, filename, lineno, err))
+      return false;
     int j1 = 0, k1 = 0, l1 = 0, m1 = 0;
     if (
       !parse_int(toks[0], filename, lineno, j1, err) ||
@@ -585,7 +613,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
     toks = split_ws(line);
     int nhb = 0;
     if (!parse_int(toks[0], filename, lineno, nhb, err) || nhb < 0) {
-      if (err.empty()) err = filename + ": invalid hydrogen bond parameter count";
+      if (err.empty())
+        err = filename + ": invalid hydrogen bond parameter count";
       return false;
     }
     for (int i = 0; i < nhb; ++i) {
@@ -595,7 +624,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
         return false;
       }
       toks = split_ws(line);
-      if (!check_cols(toks, 7, filename, lineno, err)) return false;
+      if (!check_cols(toks, 7, filename, lineno, err))
+        return false;
       int j1 = 0, k1 = 0, l1 = 0;
       if (
         !parse_int(toks[0], filename, lineno, j1, err) ||
@@ -635,11 +665,7 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
 }
 
 bool parse_wrapper_and_ffield(
-  FILE* fid,
-  int num_types,
-  const std::string& wrapper_dir,
-  ForceFieldHost& ff,
-  std::string& err)
+  FILE* fid, int num_types, const std::string& wrapper_dir, ForceFieldHost& ff, std::string& err)
 {
   if (num_types <= 0 || num_types > MAX_GPUMD_TYPES) {
     err = "ReaxFF num_types must be in [1, " + std::to_string(MAX_GPUMD_TYPES) + "]";
@@ -670,12 +696,15 @@ bool parse_wrapper_and_ffield(
     ++wline;
     std::string line(buf);
     auto hash_pos = line.find('#');
-    if (hash_pos != std::string::npos) line = line.substr(0, hash_pos);
+    if (hash_pos != std::string::npos)
+      line = line.substr(0, hash_pos);
     auto toks = split_ws(line);
-    if (toks.empty()) continue;
+    if (toks.empty())
+      continue;
 
     if (toks.size() != 2) {
-      err = wname + ":" + std::to_string(wline) + ": expected 'keyword value', got '" + toks[0] + "'";
+      err =
+        wname + ":" + std::to_string(wline) + ": expected 'keyword value', got '" + toks[0] + "'";
       return false;
     }
 
@@ -698,77 +727,88 @@ bool parse_wrapper_and_ffield(
         return false;
       }
     } else if (key == "qeq") {
-      if (!parse_int(val, wname, wline, ival, err)) return false;
+      if (!parse_int(val, wname, wline, ival, err))
+        return false;
       if (ival != 0 && ival != 1) {
         err = "ReaxFF 'qeq' must be 0 or 1";
         return false;
       }
       ff.ctrl.qeq_flag = ival;
     } else if (key == "qeq_tol") {
-      if (!parse_double(val, wname, wline, dval, err)) return false;
+      if (!parse_double(val, wname, wline, dval, err))
+        return false;
       if (dval <= 0.0) {
         err = "ReaxFF 'qeq_tol' must be > 0";
         return false;
       }
       ff.ctrl.qeq_tol = dval;
     } else if (key == "qeq_maxiter") {
-      if (!parse_int(val, wname, wline, ival, err)) return false;
+      if (!parse_int(val, wname, wline, ival, err))
+        return false;
       if (ival <= 0) {
         err = "ReaxFF 'qeq_maxiter' must be > 0";
         return false;
       }
       ff.ctrl.qeq_maxiter = ival;
     } else if (key == "qeq_freq") {
-      if (!parse_int(val, wname, wline, ival, err)) return false;
+      if (!parse_int(val, wname, wline, ival, err))
+        return false;
       if (ival != 1) {
         err = "ReaxFF 'qeq_freq' currently only supports 1 (every force evaluation)";
         return false;
       }
       ff.ctrl.qeq_freq = ival;
     } else if (key == "qeq_check_freq") {
-      if (!parse_int(val, wname, wline, ival, err)) return false;
+      if (!parse_int(val, wname, wline, ival, err))
+        return false;
       if (ival <= 0) {
         err = "ReaxFF 'qeq_check_freq' must be >= 1";
         return false;
       }
       ff.ctrl.qeq_check_freq = ival;
     } else if (key == "lgvdw") {
-      if (!parse_int(val, wname, wline, ival, err)) return false;
+      if (!parse_int(val, wname, wline, ival, err))
+        return false;
       if (ival != 0 && ival != 1) {
         err = "ReaxFF 'lgvdw' must be 0 or 1";
         return false;
       }
       ff.ctrl.lgflag = ival;
     } else if (key == "bond_cut") {
-      if (!parse_double(val, wname, wline, dval, err)) return false;
+      if (!parse_double(val, wname, wline, dval, err))
+        return false;
       if (dval <= 0.0) {
         err = "ReaxFF 'bond_cut' must be > 0";
         return false;
       }
       ff.ctrl.bond_cut = dval;
     } else if (key == "hbond_cut") {
-      if (!parse_double(val, wname, wline, dval, err)) return false;
+      if (!parse_double(val, wname, wline, dval, err))
+        return false;
       if (dval < 0.0) {
         err = "ReaxFF 'hbond_cut' must be >= 0";
         return false;
       }
       ff.ctrl.hbond_cut = dval;
     } else if (key == "thb_cut") {
-      if (!parse_double(val, wname, wline, dval, err)) return false;
+      if (!parse_double(val, wname, wline, dval, err))
+        return false;
       if (dval < 0.0) {
         err = "ReaxFF 'thb_cut' must be >= 0";
         return false;
       }
       ff.ctrl.thb_cut = dval;
     } else if (key == "thb_cutsq") {
-      if (!parse_double(val, wname, wline, dval, err)) return false;
+      if (!parse_double(val, wname, wline, dval, err))
+        return false;
       if (dval < 0.0) {
         err = "ReaxFF 'thb_cutsq' must be >= 0";
         return false;
       }
       ff.ctrl.thb_cutsq = dval;
     } else if (key == "nonb_cut") {
-      if (!parse_double(val, wname, wline, dval, err)) return false;
+      if (!parse_double(val, wname, wline, dval, err))
+        return false;
       if (dval <= 0.0) {
         err = "ReaxFF 'nonb_cut' must be > 0";
         return false;
@@ -776,7 +816,8 @@ bool parse_wrapper_and_ffield(
       custom_nonb_cut = dval;
       override_nonb_cut = true;
     } else if (key == "nonb_low") {
-      if (!parse_double(val, wname, wline, dval, err)) return false;
+      if (!parse_double(val, wname, wline, dval, err))
+        return false;
       if (dval < 0.0) {
         err = "ReaxFF 'nonb_low' must be >= 0";
         return false;
@@ -784,28 +825,32 @@ bool parse_wrapper_and_ffield(
       custom_nonb_low = dval;
       override_nonb_low = true;
     } else if (key == "max_nbrs") {
-      if (!parse_int(val, wname, wline, ival, err)) return false;
+      if (!parse_int(val, wname, wline, ival, err))
+        return false;
       if (ival <= 0) {
         err = "ReaxFF 'max_nbrs' must be > 0";
         return false;
       }
       ff.ctrl.max_nbrs = ival;
     } else if (key == "max_bonds") {
-      if (!parse_int(val, wname, wline, ival, err)) return false;
+      if (!parse_int(val, wname, wline, ival, err))
+        return false;
       if (ival <= 0) {
         err = "ReaxFF 'max_bonds' must be > 0";
         return false;
       }
       ff.ctrl.max_bonds = ival;
     } else if (key == "max_hbonds") {
-      if (!parse_int(val, wname, wline, ival, err)) return false;
+      if (!parse_int(val, wname, wline, ival, err))
+        return false;
       if (ival <= 0) {
         err = "ReaxFF 'max_hbonds' must be > 0";
         return false;
       }
       ff.ctrl.max_hbonds = ival;
     } else if (key == "tabulate") {
-      if (!parse_int(val, wname, wline, ival, err)) return false;
+      if (!parse_int(val, wname, wline, ival, err))
+        return false;
       if (ival < 0) {
         err = "ReaxFF 'tabulate' must be >= 0";
         return false;
@@ -825,13 +870,17 @@ bool parse_wrapper_and_ffield(
   std::string resolved_path = ff.ffield_path;
   if (!wrapper_dir.empty() && !resolved_path.empty() && resolved_path[0] != '/') {
     std::ifstream probe(resolved_path);
-    if (!probe.is_open()) resolved_path = wrapper_dir + "/" + ff.ffield_path;
+    if (!probe.is_open())
+      resolved_path = wrapper_dir + "/" + ff.ffield_path;
   }
 
-  if (!parse_ffield_file(resolved_path, ff, err)) return false;
+  if (!parse_ffield_file(resolved_path, ff, err))
+    return false;
 
-  if (override_nonb_low) ff.ctrl.nonb_low = custom_nonb_low;
-  if (override_nonb_cut) ff.ctrl.nonb_cut = custom_nonb_cut;
+  if (override_nonb_low)
+    ff.ctrl.nonb_low = custom_nonb_low;
+  if (override_nonb_cut)
+    ff.ctrl.nonb_cut = custom_nonb_cut;
   if (ff.ctrl.nonb_low < 0.0 || ff.ctrl.nonb_cut <= ff.ctrl.nonb_low) {
     err = "Invalid ReaxFF nonbonded taper cutoffs: require 0 <= nonb_low < nonb_cut";
     return false;

@@ -47,7 +47,8 @@ static __device__ __forceinline__ void try_record_bond(
   real BO_s, BO_pi, BO_pi2, dBOp_s, dBOp_pi, dBOp_pi2;
   const real BOp =
     eval_uncorrected_bo<real>(r, twbp, bo_cut, BO_s, BO_pi, BO_pi2, dBOp_s, dBOp_pi, dBOp_pi2);
-  if (BOp <= real(0.0)) return;
+  if (BOp <= real(0.0))
+    return;
 
   if (nb < max_bonds) {
     BondDataT<real>& b = g_bond_list[static_cast<size_t>(i) * max_bonds + nb];
@@ -100,7 +101,8 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
   int* g_overflow_flags)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N) return;
+  if (i >= N)
+    return;
 
   const int ti = params.map_type(g_type[i]);
   const SingleBodyParamsT<real>& sbp_i = params.sbp[ti];
@@ -126,14 +128,26 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
       for (int ia = 0; ia < ebox.num_cells[0]; ++ia) {
         for (int ib = 0; ib < ebox.num_cells[1]; ++ib) {
           for (int ic = 0; ic < ebox.num_cells[2]; ++ic) {
-            if (ia == 0 && ib == 0 && ic == 0 && j == i) continue;
+            if (ia == 0 && ib == 0 && ic == 0 && j == i)
+              continue;
             real xij, yij, zij;
             apply_mic_small_box<real>(box, ebox, ia, ib, ic, dx0, dy0, dz0, xij, yij, zij);
             const real r2 = xij * xij + yij * yij + zij * zij;
             if (r2 > real(1.0e-10) && r2 <= bond_cut2) {
               try_record_bond<real>(
-                i, j, xij, yij, zij, r2, twbp, params.ctrl.bo_cut, max_bonds, nb, total_bo_p,
-                g_bond_list, g_overflow_flags);
+                i,
+                j,
+                xij,
+                yij,
+                zij,
+                r2,
+                twbp,
+                params.ctrl.bo_cut,
+                max_bonds,
+                nb,
+                total_bo_p,
+                g_bond_list,
+                g_overflow_flags);
             }
           }
         }
@@ -149,7 +163,8 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
       real zij = static_cast<real>(r_ldg(&g_z[j]) - zi);
       apply_mic(box, xij, yij, zij);
       const real r2 = xij * xij + yij * yij + zij * zij;
-      if (r2 < real(1.0e-10)) continue;
+      if (r2 < real(1.0e-10))
+        continue;
 
       const int tj = params.map_type(g_type[j]);
       if (sbp_i.p_hbond == 1 && params.sbp[tj].p_hbond == 2 && r2 < hbond_cut2) {
@@ -161,8 +176,19 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
       }
       if (r2 <= bond_cut2) {
         try_record_bond<real>(
-          i, j, xij, yij, zij, r2, params.tbp[params.idx2(ti, tj)], params.ctrl.bo_cut,
-          max_bonds, nb, total_bo_p, g_bond_list, g_overflow_flags);
+          i,
+          j,
+          xij,
+          yij,
+          zij,
+          r2,
+          params.tbp[params.idx2(ti, tj)],
+          params.ctrl.bo_cut,
+          max_bonds,
+          nb,
+          total_bo_p,
+          g_bond_list,
+          g_overflow_flags);
       }
     }
   }
@@ -187,7 +213,8 @@ __global__ void gpu_compute_corrected_bo_and_lp(
   AtomBondStateT<real>* g_state)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N) return;
+  if (i >= N)
+    return;
 
   const int ti = params.map_type(g_type[i]);
   const SingleBodyParamsT<real>& sbp_i = params.sbp[ti];
@@ -206,8 +233,9 @@ __global__ void gpu_compute_corrected_bo_and_lp(
     int sym_idx = -1;
     for (int k = 0; k < nb_j; ++k) {
       const BondDataT<real>& bj = g_bond_list[static_cast<size_t>(j) * max_bonds + k];
-      if (bj.nbr == i &&
-          r_fabs(bj.dx + b.dx) + r_fabs(bj.dy + b.dy) + r_fabs(bj.dz + b.dz) < real(1.0e-4)) {
+      if (
+        bj.nbr == i &&
+        r_fabs(bj.dx + b.dx) + r_fabs(bj.dy + b.dy) + r_fabs(bj.dz + b.dz) < real(1.0e-4)) {
         sym_idx = k;
         break;
       }
@@ -216,12 +244,33 @@ __global__ void gpu_compute_corrected_bo_and_lp(
 
     real BO, BO_s, BO_pi, BO_pi2;
     eval_corrected_bo<real>(
-      sbp_i, params.sbp[tj], params.tbp[params.idx2(ti, tj)], params.gp[0], params.gp[1],
-      Delta_p_i, g_state[j].Delta_p, Delta_boc_i, g_state[j].Delta_boc,
-      b.BO_s, b.BO_pi, b.BO_pi2, BO, BO_s, BO_pi, BO_pi2,
-      b.C1dbo, b.C2dbo, b.C3dbo,
-      b.C1dbopi, b.C2dbopi, b.C3dbopi, b.C4dbopi,
-      b.C1dbopi2, b.C2dbopi2, b.C3dbopi2, b.C4dbopi2);
+      sbp_i,
+      params.sbp[tj],
+      params.tbp[params.idx2(ti, tj)],
+      params.gp[0],
+      params.gp[1],
+      Delta_p_i,
+      g_state[j].Delta_p,
+      Delta_boc_i,
+      g_state[j].Delta_boc,
+      b.BO_s,
+      b.BO_pi,
+      b.BO_pi2,
+      BO,
+      BO_s,
+      BO_pi,
+      BO_pi2,
+      b.C1dbo,
+      b.C2dbo,
+      b.C3dbo,
+      b.C1dbopi,
+      b.C2dbopi,
+      b.C3dbopi,
+      b.C4dbopi,
+      b.C1dbopi2,
+      b.C2dbopi2,
+      b.C3dbopi2,
+      b.C4dbopi2);
 
     b.BO = BO;
     b.BO_s = BO_s;
@@ -248,7 +297,8 @@ __global__ void gpu_bo_forces_pass1(
   real* g_dE_dBOp_pi2_r)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N) return;
+  if (i >= N)
+    return;
 
   const int nb = g_bond_num[i];
   const real CdDelta_i = g_state[i].CdDelta;
@@ -259,7 +309,8 @@ __global__ void gpu_bo_forces_pass1(
     const size_t idx_ij = static_cast<size_t>(i) * max_bonds + m;
     const BondDataT<real>& b = g_bond_list[idx_ij];
     const int j = b.nbr;
-    if (i > j || b.sym_index < 0 || (i == j && m >= b.sym_index)) continue;
+    if (i > j || b.sym_index < 0 || (i == j && m >= b.sym_index))
+      continue;
 
     const size_t idx_ji = static_cast<size_t>(j) * max_bonds + b.sym_index;
     const BondDataT<real>& b_sym = g_bond_list[idx_ji];
@@ -280,9 +331,9 @@ __global__ void gpu_bo_forces_pass1(
 
 #pragma unroll
     for (int c = 0; c < 3; ++c) {
-      const real Cdbo_eff_r =
-        b.Cdbo_r[c] + (b_sym.Cdbo_r[c] + rij[c] * b_sym.Cdbo) +
-        CdDelta_ir[c] + (g_state[j].CdDelta_r[c] + rij[c] * g_state[j].CdDelta);
+      const real Cdbo_eff_r = b.Cdbo_r[c] + (b_sym.Cdbo_r[c] + rij[c] * b_sym.Cdbo) +
+                              CdDelta_ir[c] +
+                              (g_state[j].CdDelta_r[c] + rij[c] * g_state[j].CdDelta);
       const real Cdbopi_tot_r = b.Cdbopi_r[c] + (b_sym.Cdbopi_r[c] + rij[c] * b_sym.Cdbopi);
       const real Cdbopi2_tot_r = b.Cdbopi2_r[c] + (b_sym.Cdbopi2_r[c] + rij[c] * b_sym.Cdbopi2);
 
@@ -294,10 +345,9 @@ __global__ void gpu_bo_forces_pass1(
 
       const real gi_r =
         Cdbo_eff_r * b.C2dbo + Cdbopi_tot_r * b.C3dbopi + Cdbopi2_tot_r * b.C3dbopi2;
-      const real gj_r =
-        (Cdbo_eff_r - rij[c] * Cdbo_eff) * b.C3dbo +
-        (Cdbopi_tot_r - rij[c] * Cdbopi_tot) * b.C4dbopi +
-        (Cdbopi2_tot_r - rij[c] * Cdbopi2_tot) * b.C4dbopi2;
+      const real gj_r = (Cdbo_eff_r - rij[c] * Cdbo_eff) * b.C3dbo +
+                        (Cdbopi_tot_r - rij[c] * Cdbopi_tot) * b.C4dbopi +
+                        (Cdbopi2_tot_r - rij[c] * Cdbopi2_tot) * b.C4dbopi2;
       atomicAdd(&g_state[i].CdDelta_p_r[c], gi_r);
       atomicAdd(&g_state[j].CdDelta_p_r[c], gj_r);
     }
@@ -323,7 +373,8 @@ __global__ void gpu_bo_forces_pass2(
   real* g_virial)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N) return;
+  if (i >= N)
+    return;
 
   const int nb = g_bond_num[i];
   const real CdDelta_p_i = g_state[i].CdDelta_p;
@@ -335,15 +386,16 @@ __global__ void gpu_bo_forces_pass2(
     const size_t idx_ij = static_cast<size_t>(i) * max_bonds + m;
     const BondDataT<real>& b = g_bond_list[idx_ij];
     const int j = b.nbr;
-    if (i > j || b.sym_index < 0 || (i == j && m >= b.sym_index)) continue;
-    if (b.d <= real(1.0e-10)) continue;
+    if (i > j || b.sym_index < 0 || (i == j && m >= b.sym_index))
+      continue;
+    if (b.d <= real(1.0e-10))
+      continue;
 
     const real dBOp_sum = b.dBOp_s_dr + b.dBOp_pi_dr + b.dBOp_pi2_dr;
     const real dE_dBOp_tot = g_dE_dBOp[idx_ij] + CdDelta_p_i + g_state[j].CdDelta_p;
-    const real dE_dr_ev =
-      (dE_dBOp_tot * dBOp_sum + g_dE_dBOp_pi[idx_ij] * b.dBOp_pi_dr +
-       g_dE_dBOp_pi2[idx_ij] * b.dBOp_pi2_dr) *
-      k2e;
+    const real dE_dr_ev = (dE_dBOp_tot * dBOp_sum + g_dE_dBOp_pi[idx_ij] * b.dBOp_pi_dr +
+                           g_dE_dBOp_pi2[idx_ij] * b.dBOp_pi2_dr) *
+                          k2e;
 
     const real inv_d = real(1.0) / b.d;
     const real ux = b.dx * inv_d;
@@ -367,22 +419,24 @@ __global__ void gpu_bo_forces_pass2(
 #pragma unroll
     for (int c = 0; c < 3; ++c) {
       const size_t ridx = idx_ij * 3 + c;
-      const real dE_dBOp_tot_r =
-        g_dE_dBOp_r[ridx] + CdDelta_p_ir[c] +
-        (g_state[j].CdDelta_p_r[c] + rij[c] * g_state[j].CdDelta_p);
-      dE_dr_r[c] =
-        (dE_dBOp_tot_r * dBOp_sum + g_dE_dBOp_pi_r[ridx] * b.dBOp_pi_dr +
-         g_dE_dBOp_pi2_r[ridx] * b.dBOp_pi2_dr) *
-        k2e;
+      const real dE_dBOp_tot_r = g_dE_dBOp_r[ridx] + CdDelta_p_ir[c] +
+                                 (g_state[j].CdDelta_p_r[c] + rij[c] * g_state[j].CdDelta_p);
+      dE_dr_r[c] = (dE_dBOp_tot_r * dBOp_sum + g_dE_dBOp_pi_r[ridx] * b.dBOp_pi_dr +
+                    g_dE_dBOp_pi2_r[ridx] * b.dBOp_pi2_dr) *
+                   k2e;
     }
 
     add_atom_virial<real>(i, N, -dE_dr_r[0], -dE_dr_r[1], -dE_dr_r[2], ux, uy, uz, g_virial);
     add_atom_virial<real>(
-      j, N,
+      j,
+      N,
       dE_dr_r[0] - rij[0] * dE_dr_ev,
       dE_dr_r[1] - rij[1] * dE_dr_ev,
       dE_dr_r[2] - rij[2] * dE_dr_ev,
-      ux, uy, uz, g_virial);
+      ux,
+      uy,
+      uz,
+      g_virial);
   }
 }
 
@@ -406,31 +460,68 @@ void ReaxFFEngine<real>::compute_bond_orders(
 
     if (is_small_box) {
       gpu_build_bond_list_and_uncorrected_bo<real, true, false><<<grid, BO_BLOCK_SIZE>>>(
-        d_params_, N, box, ebox, nullptr, nullptr, type.data(),
-        position.data(), position.data() + N, position.data() + 2 * N,
-        bond_num_.data(), bond_list_.data(), atom_state_.data(),
-        hbond_num_.data(), nullptr, overflow_flags_.data());
+        d_params_,
+        N,
+        box,
+        ebox,
+        nullptr,
+        nullptr,
+        type.data(),
+        position.data(),
+        position.data() + N,
+        position.data() + 2 * N,
+        bond_num_.data(),
+        bond_list_.data(),
+        atom_state_.data(),
+        hbond_num_.data(),
+        nullptr,
+        overflow_flags_.data());
     } else if (
       d_params_.ctrl.qeq_flag != 0 && d_params_.ctrl.qeq_freq == 1 &&
       d_params_.ctrl.nonb_cut >= d_params_.ctrl.bond_cut &&
       d_params_.ctrl.nonb_cut >= d_params_.ctrl.hbond_cut) {
       gpu_build_bond_list_and_uncorrected_bo<real, false, true><<<grid, BO_BLOCK_SIZE>>>(
-        d_params_, N, box, ebox, qeq_H_nn_.data(), qeq_H_nbr_.data(), type.data(),
-        position.data(), position.data() + N, position.data() + 2 * N,
-        bond_num_.data(), bond_list_.data(), atom_state_.data(),
-        hbond_num_.data(), hbond_list_.data(), overflow_flags_.data());
+        d_params_,
+        N,
+        box,
+        ebox,
+        qeq_H_nn_.data(),
+        qeq_H_nbr_.data(),
+        type.data(),
+        position.data(),
+        position.data() + N,
+        position.data() + 2 * N,
+        bond_num_.data(),
+        bond_list_.data(),
+        atom_state_.data(),
+        hbond_num_.data(),
+        hbond_list_.data(),
+        overflow_flags_.data());
     } else {
       gpu_build_bond_list_and_uncorrected_bo<real, false, false><<<grid, BO_BLOCK_SIZE>>>(
-        d_params_, N, box, ebox, NN.data(), NL.data(), type.data(),
-        position.data(), position.data() + N, position.data() + 2 * N,
-        bond_num_.data(), bond_list_.data(), atom_state_.data(),
-        hbond_num_.data(), hbond_list_.data(), overflow_flags_.data());
+        d_params_,
+        N,
+        box,
+        ebox,
+        NN.data(),
+        NL.data(),
+        type.data(),
+        position.data(),
+        position.data() + N,
+        position.data() + 2 * N,
+        bond_num_.data(),
+        bond_list_.data(),
+        atom_state_.data(),
+        hbond_num_.data(),
+        hbond_list_.data(),
+        overflow_flags_.data());
     }
     GPU_CHECK_KERNEL
 
     int h_ov[3] = {0, 0, 0};
     overflow_flags_.copy_to_host(h_ov, 3);
-    if (h_ov[1] == 0 && h_ov[2] == 0) break;
+    if (h_ov[1] == 0 && h_ov[2] == 0)
+      break;
 
     if (h_ov[1] != 0) {
       ff_typed_.ctrl.max_bonds *= 2;
@@ -447,7 +538,8 @@ void ReaxFFEngine<real>::compute_bond_orders(
     if (h_ov[2] != 0) {
       ff_typed_.ctrl.max_hbonds *= 2;
       d_params_.ctrl.max_hbonds = ff_typed_.ctrl.max_hbonds;
-      hbond_list_.resize(static_cast<size_t>(N) * static_cast<size_t>(ff_typed_.ctrl.max_hbonds), 0);
+      hbond_list_.resize(
+        static_cast<size_t>(N) * static_cast<size_t>(ff_typed_.ctrl.max_hbonds), 0);
     }
   }
 
@@ -463,25 +555,54 @@ void ReaxFFEngine<real>::compute_bond_order_forces()
   const int grid = (N + BO_BLOCK_SIZE - 1) / BO_BLOCK_SIZE;
 
   gpu_bo_forces_pass1<real><<<grid, BO_BLOCK_SIZE>>>(
-    N, d_params_.ctrl.max_bonds, bond_num_.data(), bond_list_.data(), atom_state_.data(),
-    dE_dBOp_arr_.data(), dE_dBOp_pi_arr_.data(), dE_dBOp_pi2_arr_.data(),
-    dE_dBOp_r_arr_.data(), dE_dBOp_pi_r_arr_.data(), dE_dBOp_pi2_r_arr_.data());
+    N,
+    d_params_.ctrl.max_bonds,
+    bond_num_.data(),
+    bond_list_.data(),
+    atom_state_.data(),
+    dE_dBOp_arr_.data(),
+    dE_dBOp_pi_arr_.data(),
+    dE_dBOp_pi2_arr_.data(),
+    dE_dBOp_r_arr_.data(),
+    dE_dBOp_pi_r_arr_.data(),
+    dE_dBOp_pi2_r_arr_.data());
   GPU_CHECK_KERNEL
 
   gpu_bo_forces_pass2<real><<<grid, BO_BLOCK_SIZE>>>(
-    N, d_params_.ctrl.max_bonds, bond_num_.data(), bond_list_.data(), atom_state_.data(),
-    dE_dBOp_arr_.data(), dE_dBOp_pi_arr_.data(), dE_dBOp_pi2_arr_.data(),
-    dE_dBOp_r_arr_.data(), dE_dBOp_pi_r_arr_.data(), dE_dBOp_pi2_r_arr_.data(),
-    f_tmp_.data(), f_tmp_.data() + N, f_tmp_.data() + 2 * N, v_tmp_.data());
+    N,
+    d_params_.ctrl.max_bonds,
+    bond_num_.data(),
+    bond_list_.data(),
+    atom_state_.data(),
+    dE_dBOp_arr_.data(),
+    dE_dBOp_pi_arr_.data(),
+    dE_dBOp_pi2_arr_.data(),
+    dE_dBOp_r_arr_.data(),
+    dE_dBOp_pi_r_arr_.data(),
+    dE_dBOp_pi2_r_arr_.data(),
+    f_tmp_.data(),
+    f_tmp_.data() + N,
+    f_tmp_.data() + 2 * N,
+    v_tmp_.data());
   GPU_CHECK_KERNEL
 }
 
 template void ReaxFFEngine<float>::compute_bond_orders(
-  Box&, bool, const ExpandedBox&, const GPU_Vector<int>&, const GPU_Vector<double>&,
-  const GPU_Vector<int>&, const GPU_Vector<int>&);
+  Box&,
+  bool,
+  const ExpandedBox&,
+  const GPU_Vector<int>&,
+  const GPU_Vector<double>&,
+  const GPU_Vector<int>&,
+  const GPU_Vector<int>&);
 template void ReaxFFEngine<double>::compute_bond_orders(
-  Box&, bool, const ExpandedBox&, const GPU_Vector<int>&, const GPU_Vector<double>&,
-  const GPU_Vector<int>&, const GPU_Vector<int>&);
+  Box&,
+  bool,
+  const ExpandedBox&,
+  const GPU_Vector<int>&,
+  const GPU_Vector<double>&,
+  const GPU_Vector<int>&,
+  const GPU_Vector<int>&);
 template void ReaxFFEngine<float>::compute_bond_order_forces();
 template void ReaxFFEngine<double>::compute_bond_order_forces();
 

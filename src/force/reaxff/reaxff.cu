@@ -241,9 +241,8 @@ bool check_need_peratom_virial(const RunInput& run_input)
     }
     if (
       tokens[0] == "compute_hac" || tokens[0] == "compute_hnemd" ||
-      tokens[0] == "compute_hnemdec" || tokens[0] == "compute_shc" ||
-      tokens[0] == "compute_gkma" || tokens[0] == "compute_hnema" ||
-      tokens[0] == "dump_shock_nemd") {
+      tokens[0] == "compute_hnemdec" || tokens[0] == "compute_shc" || tokens[0] == "compute_gkma" ||
+      tokens[0] == "compute_hnema" || tokens[0] == "dump_shock_nemd") {
       return true;
     }
     if (tokens[0] == "compute") {
@@ -275,7 +274,8 @@ ReaxFF::ReaxFF(
 {
   reaxff::ForceFieldHost ff_host;
   std::string err;
-  if (!reaxff::parse_wrapper_and_ffield(fid, num_types, get_parent_dir(potential_file), ff_host, err)) {
+  if (!reaxff::parse_wrapper_and_ffield(
+        fid, num_types, get_parent_dir(potential_file), ff_host, err)) {
     PRINT_INPUT_ERROR(err.c_str());
   }
 
@@ -320,13 +320,11 @@ ReaxFF::ReaxFF(
   }
 
   if (ff_host.use_double) {
-    engine_fp64_.reset(
-      new reaxff::ReaxFFEngine<double>(
-        ff_host, atom.number_of_atoms, rc, need_peratom_virial, atom.cpu_charge));
+    engine_fp64_.reset(new reaxff::ReaxFFEngine<double>(
+      ff_host, atom.number_of_atoms, rc, need_peratom_virial, atom.cpu_charge));
   } else {
-    engine_fp32_.reset(
-      new reaxff::ReaxFFEngine<float>(
-        ff_host, atom.number_of_atoms, rc, need_peratom_virial, atom.cpu_charge));
+    engine_fp32_.reset(new reaxff::ReaxFFEngine<float>(
+      ff_host, atom.number_of_atoms, rc, need_peratom_virial, atom.cpu_charge));
   }
 }
 
