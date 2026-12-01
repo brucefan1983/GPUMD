@@ -39,11 +39,12 @@ The MTTK portion of ``npt_sib`` has the same syntax as
 
 For coupled fixed-cell dynamics, use::
 
-    ensemble nve_sib lattice on [gamma <value>]
+    ensemble nve_sib lattice on [alpha 0] [gamma <value>] [stemp <-1|value>]
     ensemble nvt_lan_sib <T_1> <T_2> <T_coup> [alpha <value>] [gamma <value>] [stemp <-1|0|value>] [seed <value>]
 
 With ``nve_sib lattice on``, velocity Verlet advances the atoms without a
-thermostat. Use zero ``alpha`` and leave ``stemp`` at its default of ``-1``.
+thermostat. Keep ``alpha`` at zero (the default). At zero damping, a positive
+``stemp`` has no effect on the trajectory.
 The conservative spin motion is precession and preserves each initial length.
 Monitor the sum of lattice kinetic and potential energies. The lattice kick
 uses forces evaluated at the corrected endpoint spins.

@@ -368,10 +368,8 @@ Spin_Ensemble::Spin_Ensemble(
           "GLSD damping/gamma conversion exceeds the representable mobility range.");
       }
     }
-    if (
-      nve && spin_lattice_enabled &&
-      (spin_sib_alpha != 0.0 || spin_glsd_damping != 0.0 || spin_dynamics_temperature != -1.0))
-      PRINT_INPUT_ERROR("Coupled NVE requires zero spin damping and stemp -1.");
+    if (nve && spin_lattice_enabled && (spin_sib_alpha != 0.0 || spin_glsd_damping != 0.0))
+      PRINT_INPUT_ERROR("Coupled NVE requires zero spin damping.");
     if (nve && spin_dynamics_temperature == 0.0) {
       PRINT_INPUT_ERROR("SIB/GLSD stemp 0 requires a temperature-controlled ensemble; use stemp -1 "
                         "or a positive temperature with nve_sib/nve_glsd.");

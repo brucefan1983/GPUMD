@@ -31,11 +31,12 @@ Syntax
 
 For coupled fixed-cell dynamics, use::
 
-    ensemble nve_glsd lattice on damping 0 [gamma <value>]
+    ensemble nve_glsd lattice on damping 0 [gamma <value>] [stemp <-1|value>]
     ensemble nvt_lan_glsd <T_1> <T_2> <T_coup> damping <value> [gamma <value>] [stemp <-1|0|value>] [seed <value>]
 
 With ``nve_glsd lattice on``, velocity Verlet advances the atoms without a
-thermostat. Use zero ``damping`` and leave ``stemp`` at its default of ``-1``.
+thermostat. Specify ``damping 0``. At zero damping, a positive
+``stemp`` has no effect on the trajectory.
 The conservative spin motion is precession and preserves each initial length.
 Monitor the sum of lattice kinetic and potential energies. The lattice kick
 uses forces evaluated at the corrected endpoint spins.
