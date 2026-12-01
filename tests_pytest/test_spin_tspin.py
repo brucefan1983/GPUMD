@@ -450,8 +450,11 @@ def test_spin_xyz_full_virial_and_npt_stress(tmp_path, ensemble, replicas):
     volume = abs(np.linalg.det(_read_last_lattice(frame).reshape(3, 3)))
     assert np.max(np.abs(virial - virial.T)) / volume > 1e-8
     for comment in (rows[1], (directory / "bare.xyz").read_text().splitlines()[1]):
-        header = np.fromstring(re.search(r'\bvirial="([^"]+)"', comment)[1], sep=" ")
+        header = np.fromstring(re.search(r'\bspin_virial="([^"]+)"', comment)[1], sep=" ")
         np.testing.assert_allclose(header.reshape(3, 3), virial, rtol=0, atol=1e-11)
+        header = np.fromstring(re.search(r'\bvirial="([^"]+)"', comment)[1], sep=" ")
+        expected = np.triu(virial) + np.triu(virial, 1).T
+        np.testing.assert_allclose(header.reshape(3, 3), expected, rtol=0, atol=1e-11)
     if ensemble.startswith("npt_"):
         kinetic = (velocity.T * mass) @ velocity
         expected = (0.5 * (virial + virial.T) + kinetic) / volume
