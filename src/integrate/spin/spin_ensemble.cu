@@ -26,7 +26,6 @@ Major contributors:
 #include "sib.cuh"
 #include "spin_ensemble.cuh"
 #include "tspin.cuh"
-#include <limits>
 
 // Independent OU increments for the two half steps and the two kinds of velocity.
 // Components 0..2 are reserved for the SIB/GLSD stochastic spin equations.
@@ -39,7 +38,7 @@ static __global__ void thermostat_velocity(
   const int* labels,
   int fixed,
   int seed,
-  std::uint64_t step,
+  int step,
   int component,
   double* velocity)
 {
@@ -54,7 +53,7 @@ static __global__ void thermostat_velocity(
   }
 }
 
-void Spin_Ensemble::langevin_half(bool first, const std::vector<Group>& group, Atom& atom)
+void Spin_Ensemble::langevin_half(bool first, int step, const std::vector<Group>& group, Atom& atom)
 {
   const int n = atom.number_of_atoms;
   const double c = exp(-0.5 / temperature_coupling);
@@ -70,7 +69,7 @@ void Spin_Ensemble::langevin_half(bool first, const std::vector<Group>& group, A
     fixed_group >= 0 ? group[fixed_grouping_method].label.data() : nullptr,
     fixed_group,
     seed,
-    atom.spin_langevin_step,
+    step,
     component,
     atom.velocity_per_atom.data());
   GPU_CHECK_KERNEL
@@ -85,7 +84,7 @@ void Spin_Ensemble::langevin_half(bool first, const std::vector<Group>& group, A
       nullptr,
       -1,
       seed,
-      atom.spin_langevin_step,
+      step,
       component + 3,
       atom.spin_velocity_per_atom.data());
     GPU_CHECK_KERNEL
@@ -232,15 +231,11 @@ void Spin_Ensemble::compute1(
   if (lattice_)
     lattice_->compute1(dt, step, steps, group, box, atom, thermo);
   else if (spin_lattice_enabled) {
-    if (type == EnsembleType::NVT_LAN) {
-      if (atom.spin_langevin_step == std::numeric_limits<std::uint64_t>::max())
-        PRINT_INPUT_ERROR("Spin Langevin noise counter exhausted.");
-      langevin_half(true, group, atom);
-    }
+    if (type == EnsembleType::NVT_LAN)
+      langevin_half(true, step, group, atom);
     verlet_lattice(true, dt, group, atom);
   }
-  spin_integrator->compute1(
-    dt, atom, type == EnsembleType::NVT_LAN ? atom.spin_langevin_step : step);
+  spin_integrator->compute1(dt, atom);
   // Capture the next potential evaluation before Actions add their increments.
   // The request is consumed there, so the corrector cannot overwrite it.
   if (!use_spin_tspin)
@@ -274,10 +269,8 @@ void Spin_Ensemble::compute2(
   } else {
     if (spin_lattice_enabled) {
       verlet_lattice(false, dt, group, atom);
-      if (type == EnsembleType::NVT_LAN) {
-        langevin_half(false, group, atom);
-        ++atom.spin_langevin_step;
-      }
+      if (type == EnsembleType::NVT_LAN)
+        langevin_half(false, step, group, atom);
     }
     find_thermo(
       box.get_volume(),

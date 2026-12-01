@@ -54,7 +54,7 @@ private:
   double temperature1 = 0.0, temperature2 = 0.0;
   bool uses_lattice_midpoint() const;
   void verlet_lattice(bool first, double dt, const std::vector<Group>& group, Atom& atom);
-  void langevin_half(bool first, const std::vector<Group>& group, Atom& atom);
+  void langevin_half(bool first, int step, const std::vector<Group>& group, Atom& atom);
   void set_step_temperature(int, int);
   double temperature_coupling = 100.0;
   std::vector<double> spin_mass_factor_by_type;

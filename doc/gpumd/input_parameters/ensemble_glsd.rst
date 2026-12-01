@@ -92,8 +92,8 @@ atoms and the cell.
   positions and velocities. It does not disable spin dynamics.
 
 ``seed``
-  Positive integer random seed; default ``12345``. The coupled Langevin counter
-  continues across runs. See :ref:`spin_restart` for restart behavior.
+  Positive integer random seed; default ``12345``. Each run initializes its noise sequence
+  from this seed. See :ref:`spin_restart` for restart behavior.
 
 ``midpoint_tol``
   Finite positive relative convergence tolerance; default ``1e-7``. A midpoint
@@ -174,5 +174,4 @@ Notes
   Zero moments can evolve when driven by a field or noise.
 * Timestep and midpoint convergence must be checked for the chosen model and
   conditions. A finite trajectory alone does not establish accurate sampling.
-* Specify an ensemble before every ``run``. For the noise counter and the temperature schedule on restart, see
-  :ref:`spin_restart`.
+* Specify an ensemble before every ``run``. See :ref:`spin_restart` for restart behavior.

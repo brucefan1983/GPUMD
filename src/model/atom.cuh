@@ -15,7 +15,6 @@
 
 #pragma once
 #include "utilities/gpu_vector.cuh"
-#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -50,7 +49,6 @@ public:
   GPU_Vector<double> potential_per_atom;     // per-atom potential energy (1 component)
   bool has_spin = false;
   bool spin_velocity_initialized = false;
-  std::uint64_t spin_langevin_step = 0;
   // for beads in PIMD
   int number_of_beads = 0;
   std::vector<GPU_Vector<double>> position_beads;

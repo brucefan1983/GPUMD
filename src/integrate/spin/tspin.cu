@@ -396,7 +396,7 @@ double Spin_TSPIN::find_nhc_factor(const double time_step, const Atom& atom)
   return factor;
 }
 
-void Spin_TSPIN::compute1(const double time_step, Atom& atom, std::uint64_t)
+void Spin_TSPIN::compute1(const double time_step, Atom& atom)
 {
   const int number_of_atoms = atom.number_of_atoms;
   const int number_of_blocks = (number_of_atoms - 1) / 128 + 1;

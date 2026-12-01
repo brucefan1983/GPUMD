@@ -190,7 +190,7 @@ Spin_SIB::Spin_SIB(double alpha, double gamma, double spin_temperature, int seed
   noise_increment_.resize(3 * number_of_atoms);
 }
 
-void Spin_SIB::compute1(const double time_step, Atom& atom, std::uint64_t noise_step)
+void Spin_SIB::compute1(const double time_step, Atom& atom)
 {
   const double dt_ps = time_step * TIME_UNIT_CONVERSION / 1000.0;
   const double denominator = 1.0 + alpha_ * alpha_;
@@ -213,7 +213,7 @@ void Spin_SIB::compute1(const double time_step, Atom& atom, std::uint64_t noise_
     alpha_,
     noise_prefactor,
     seed_,
-    noise_step,
+    step_,
     atom.mforce_per_atom.data(),
     atom.spin_per_atom.data(),
     spin_start_.data(),
@@ -235,4 +235,5 @@ void Spin_SIB::compute2(const double time_step, Atom& atom)
     atom.mforce_per_atom.data(),
     atom.spin_per_atom.data());
   GPU_CHECK_KERNEL
+  ++step_;
 }

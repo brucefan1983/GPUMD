@@ -30,7 +30,7 @@ class Spin_SIB : public Spin_Integrator
 public:
   Spin_SIB(double alpha, double gamma, double spin_temperature, int seed, Atom& atom);
 
-  void compute1(const double time_step, Atom& atom, std::uint64_t noise_step) override;
+  void compute1(const double time_step, Atom& atom) override;
   void compute2(const double time_step, Atom& atom) override;
 
 private:
@@ -38,6 +38,7 @@ private:
   double gamma_;            // (eV ps)^-1
   double spin_temperature_; // -1: no noise, 0: follow ensemble, >0: fixed K
   std::uint64_t seed_;
+  std::uint64_t step_ = 0;
   GPU_Vector<double> spin_start_;
   GPU_Vector<double> noise_increment_;
 };

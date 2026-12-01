@@ -38,7 +38,7 @@ public:
     const std::vector<int>& spin_types,
     Atom& atom);
 
-  void compute1(const double time_step, Atom& atom, std::uint64_t noise_step) override;
+  void compute1(const double time_step, Atom& atom) override;
   void compute2(const double time_step, Atom& atom) override;
 
   const double* mass_factors() const { return mass_factor_per_atom_.data(); }

@@ -40,7 +40,7 @@ public:
     int seed,
     const std::vector<int>& spin_types,
     Atom& atom);
-  void compute1(const double time_step, Atom& atom, std::uint64_t noise_step) override;
+  void compute1(const double time_step, Atom& atom) override;
   void compute2(const double time_step, Atom& atom) override;
   bool converged() const { return converged_; }
   void finish_step(Atom& atom);
