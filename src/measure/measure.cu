@@ -33,7 +33,6 @@ Major contributors:
 #include "deform.cuh"
 #include "dos.cuh"
 #include "electron_stop.cuh"
-#include "extrapolation.cuh"
 #include "force/force.cuh"
 #include "force/nep_spin/mfield.cuh"
 #include "integrate/integrate.cuh"
@@ -50,10 +49,12 @@ Major contributors:
 #include "measure/dump/dump_thermo.cuh"
 #include "measure/dump/dump_xyz.cuh"
 #include "measure/enhanced_sampling/enhanced_sampling.cuh"
+#include "measure/extrapolation/extrapolation.cuh"
 #include "measure/structure/adf.cuh"
 #include "measure/structure/angular_rdf.cuh"
 #include "measure/structure/orientorder.cuh"
 #include "measure/structure/rdf.cuh"
+#include "measure/structure/xrd.cuh"
 #include "measure/transport/hac.cuh"
 #include "measure/transport/hnemd_kappa.cuh"
 #include "measure/transport/hnemdec_kappa.cuh"
@@ -185,6 +186,8 @@ bool Measure::parse_action(
     std::unique_ptr<Action> action;
     action.reset(new RDF(tokens, box, atom.cpu_type_size));
     actions_.emplace_back(std::move(action));
+  } else if (tokens[0] == "compute_xrd") {
+    actions_.emplace_back(new XRD(tokens, group));
   } else if (tokens[0] == "compute_adf") {
     std::unique_ptr<Action> action;
     action.reset(new ADF(tokens, box, number_of_types));

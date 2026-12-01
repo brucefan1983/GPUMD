@@ -26,8 +26,6 @@ Major contributors:
 #include <algorithm>
 #include <future>
 #include <limits>
-#include <thrust/execution_policy.h>
-#include <thrust/scan.h>
 
 namespace
 {
@@ -158,6 +156,7 @@ static void __global__ set_to_zero(int size, int* data)
 
 static void find_cell_list(
   gpuStream_t& stream,
+  GPU_Exclusive_Scan& scan,
   const int partition_direction,
   const double rc,
   const int* num_bins,
@@ -209,15 +208,7 @@ static void find_cell_list(
     rc_inv);
   GPU_CHECK_KERNEL
 
-  thrust::exclusive_scan(
-#ifdef USE_HIP
-    thrust::hip::par.on(stream),
-#else
-    thrust::cuda::par.on(stream),
-#endif
-    cell_count.data(),
-    cell_count.data() + N_cells,
-    cell_count_sum.data());
+  scan.run(cell_count.data(), cell_count_sum.data(), N_cells, stream);
 
   set_to_zero<<<(cell_count.size() - 1) / 64 + 1, 64, 0, stream>>>(
     cell_count.size(), cell_count.data());
@@ -319,11 +310,7 @@ void transfer(void* dst, int dst_gpu, const void* src, int src_gpu, size_t bytes
     CHECK(gpuMemcpy(dst, src, bytes, gpuMemcpyDeviceToDevice));
   } else {
     // The runtime stages through host memory if direct peer transfer is unavailable.
-#ifdef USE_HIP
-    CHECK(hipMemcpyPeer(dst, dst_gpu, src, src_gpu, bytes));
-#else
-    CHECK(cudaMemcpyPeer(dst, dst_gpu, src, src_gpu, bytes));
-#endif
+    CHECK(gpuMemcpyPeer(dst, dst_gpu, src, src_gpu, bytes));
   }
 }
 } // namespace
@@ -433,6 +420,7 @@ void NEP_Spin_MultiGPU::compute(
       direction_ = std::max_element(bins, bins + 3) - bins;
     find_cell_list(
       partition_stream_,
+      partition_scan_,
       direction_,
       cell_width,
       bins,
@@ -442,11 +430,7 @@ void NEP_Spin_MultiGPU::compute(
       cell_count_,
       cell_sum_,
       order_);
-#ifdef USE_HIP
-    CHECK(hipStreamSynchronize(partition_stream_));
-#else
-    CHECK(cudaStreamSynchronize(partition_stream_));
-#endif
+    CHECK(gpuStreamSynchronize(partition_stream_));
     prefix_.resize(cells + 1);
     cell_sum_.copy_to_host(prefix_.data(), cells);
     prefix_[cells] = n;

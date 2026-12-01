@@ -14,7 +14,7 @@ import struct
 import subprocess
 import tempfile
 
-import validate_spin_training as base
+import spin_training_helpers as base
 from validate_spin_training_multigpu import read_restart, run_nep
 
 
@@ -152,7 +152,9 @@ def main():
         restart = (initial / 'nep.restart').read_text().splitlines()
         frozen = '\n'.join(restart[:3]) + '\n' + ''.join(f'{row.split()[0]} 0\n' for row in restart[3:])
         report['torque_threshold'] = check_torque_threshold(root, common, initial, frozen, env)
-        objective = common.replace('lambda_tau 0.5', 'lambda_tau 0') + 'lambda_e 0\nlambda_f 0\nlambda_v 0\n'
+        objective = (common.replace('lambda_tau 0.5\n', 'lambda_tau 0\n')
+                     .replace('lambda_f 1.0\n', 'lambda_f 0\n')
+                     .replace('lambda_v 0.1\n', 'lambda_v 0\n') + 'lambda_e 0\n')
         terms = [('parallel', 2, 0), ('perp', 0, .5), ('mixed', 2, .5), ('disabled', 0, 0)]
         fixed = {}; predictions = []
         for name, lp, lt in terms:

@@ -1,6 +1,6 @@
 # qNEP training
 
-This example trains a charge-aware PbTe potential using `charge_mode 2`.
+This example trains a charge-aware PbTe potential using `model qnep3`.
 
 Run:
 
