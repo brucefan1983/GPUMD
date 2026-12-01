@@ -20,8 +20,6 @@
 
 class NEP_Parameters;
 
-const int NEP_SPECIALIZED_INTERFACE_VERSION = 6;
-
 struct NEP_Compile_Config {
   std::string model_name;
   std::string source_file;

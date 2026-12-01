@@ -277,18 +277,6 @@ bool NEP_Compile::compile(const NEP_Compile_Config& config)
     return false;
   }
 
-  typedef int (*InterfaceVersionFunction)();
-  InterfaceVersionFunction interface_version = nullptr;
-  if (
-    !load_symbol("nep_train_specialized_interface_version", interface_version) ||
-    interface_version() != NEP_SPECIALIZED_INTERFACE_VERSION) {
-    warning_nep_compile("Incompatible NEP specialization interface version.");
-    dlclose(library_);
-    library_ = nullptr;
-    cleanup_files();
-    return false;
-  }
-
   return true;
 #else
   (void)config;

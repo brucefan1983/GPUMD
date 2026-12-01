@@ -127,8 +127,6 @@ std::string make_nep_compile_config_text(const NEP_Compile_Config& c)
 
   std::ostringstream output;
   output << "#pragma once\n";
-  output << "#define NEP_SPECIAL_CONFIG_INTERFACE_VERSION " << NEP_SPECIALIZED_INTERFACE_VERSION
-         << "\n";
   output << "#define NUM_TYPES_JIT " << c.num_types << "\n";
   output << "#define ANN_DIM_JIT " << c.ann_dim << "\n";
   output << "#define NUM_NEURONS1_JIT " << c.num_neurons1 << "\n";
