@@ -215,8 +215,7 @@ void Spin_Parameters::validate_spin_parameters()
       "Specify both lambda_m_parallel and lambda_m_perp; use 0 to disable a component.\n");
   }
   if (has_multiple_cutoffs) {
-    PRINT_INPUT_ERROR(
-      "NEP-spin does not support charge/vdW or type-dependent structural cutoffs.\n");
+    PRINT_INPUT_ERROR("NEP-spin does not support type-dependent structural cutoffs.\n");
   }
   if (spin_cutoff > rc_radial_max) {
     PRINT_INPUT_ERROR("spin_cutoff must not exceed the NEP radial cutoff.\n");
