@@ -24,7 +24,7 @@ J. Chem. Theory Comput. 20, 3273 (2024).
 Major contributors:
   Zheyong Fan: Initial implementation.
   Yifan Li: Atomic dipole and polarizability training.
-  Benrui Tang: NEP models with two hidden layers.
+  Benrui Tang: Neural-network implementation.
   Zaixu Duan: Additional four-body NEP descriptors.
 ------------------------------------------------------------------------------*/
 
@@ -197,7 +197,6 @@ void TNEP::initialize(TNEP_Parameters& para, int N, int deviceCount)
 
 void TNEP::initialize_model(const TNEP_Parameters& para)
 {
-  paramb.version = para.version;
   paramb.num_types = para.num_types;
   for (int t = 0; t < paramb.num_types; ++t) {
     paramb.rc_radial[t] = para.rc_radial[t];
@@ -217,9 +216,8 @@ void TNEP::initialize_model(const TNEP_Parameters& para)
 
   paramb.basis_size_radial = para.basis_size_radial;
   paramb.basis_size_angular = para.basis_size_angular;
-  paramb.num_types_sq = para.num_types * para.num_types;
   paramb.num_c_radial =
-    paramb.num_types_sq * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
+    para.num_types * para.num_types * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
 }
 
 void TNEP::initialize_device(const TNEP_Parameters& para, int N, int device_id)
@@ -228,29 +226,19 @@ void TNEP::initialize_device(const TNEP_Parameters& para, int N, int device_id)
   TNEP_Data& data = nep_data[device_id];
   ann.dim = para.dim;
   ann.num_neurons1 = para.num_neurons1;
-  ann.num_para = para.number_of_variables;
-  ann.num_hidden_layers = para.num_hidden_layers;
-  if (para.num_hidden_layers == 2) {
-    ann.num_neurons2 = para.num_neurons2;
-  }
   ann.one_ann_no_bias = para.number_of_variables_ann_1;
 
   data.descriptors.resize(N * ann.dim);
   data.Fp.resize(N * ann.dim);
   data.sum_fxyz.resize(
     N * (paramb.n_max_angular + 1) * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1));
-  data.parameters.resize(ann.num_para);
+  data.parameters.resize(para.number_of_variables);
 }
 
 namespace
 {
 NEP_Compile_Config make_compile_config(const TNEP_Parameters& para)
 {
-#ifdef USE_CJ
-  warning_nep_compile("qNEP, charge-vdW, and TNEP specialization is not available in "
-                      "this USE_CJ configuration.");
-  return NEP_Compile_Config();
-#endif
   NEP_Compile_Config config = make_nep_compile_config(para);
   config.model_name = "TNEP";
   config.source_file = "main_nep/tnep/tnep_specialized.cu";
@@ -412,7 +400,6 @@ void TNEP::bind_parameters(const TNEP_Parameters& para, const float* parameters,
 
 static __global__ void apply_ann(
   const int N,
-  const TNEP::ParaMB paramb,
   const TNEP::ANN annmb,
   const int* __restrict__ g_type,
   const float* __restrict__ g_descriptors,
@@ -434,33 +421,16 @@ static __global__ void apply_ann(
 
     const int neu1 = annmb.num_neurons1;
     const int neu1_dim = neu1 * annmb.dim;
-    if (annmb.num_hidden_layers == 2) {
-      const int neu2 = annmb.num_neurons2;
-      apply_ann_two_layers(
-        annmb.dim,
-        neu1,
-        neu2,
-        annmb.wb[type],
-        annmb.wb[type] + neu1_dim,
-        annmb.wb[type] + neu1 * (annmb.dim + 1),
-        annmb.wb[type] + neu1 * (annmb.dim + 1 + neu2),
-        annmb.wb[type] + neu1 * (annmb.dim + 1 + neu2) + neu2,
-        annmb.b,
-        q,
-        F,
-        Fp);
-    } else {
-      apply_ann_one_layer(
-        annmb.dim,
-        neu1,
-        annmb.wb[type],
-        annmb.wb[type] + neu1_dim,
-        annmb.wb[type] + neu1 * (annmb.dim + 1),
-        annmb.b,
-        q,
-        F,
-        Fp);
-    }
+    apply_ann_one_layer(
+      annmb.dim,
+      neu1,
+      annmb.wb[type],
+      annmb.wb[type] + neu1_dim,
+      annmb.wb[type] + neu1 * (annmb.dim + 1),
+      annmb.b,
+      q,
+      F,
+      Fp);
     g_pe[n1] = static_cast<double>(F);
 
     for (int d = 0; d < annmb.dim; ++d) {
@@ -471,7 +441,6 @@ static __global__ void apply_ann(
 
 static __global__ void apply_ann_pol(
   const int N,
-  const TNEP::ParaMB paramb,
   const TNEP::ANN annmb,
   const int* __restrict__ g_type,
   const float* __restrict__ g_descriptors,
@@ -494,33 +463,16 @@ static __global__ void apply_ann_pol(
     // scalar part
     const int neu1 = annmb.num_neurons1;
     const int neu1_dim = neu1 * annmb.dim;
-    const int neu2 = annmb.num_neurons2;
-    if (annmb.num_hidden_layers == 2) {
-      apply_ann_two_layers(
-        annmb.dim,
-        neu1,
-        neu2,
-        annmb.wb_pol[type],
-        annmb.wb_pol[type] + neu1_dim,
-        annmb.wb_pol[type] + neu1 * (annmb.dim + 1),
-        annmb.wb_pol[type] + neu1 * (annmb.dim + 1 + neu2),
-        annmb.wb_pol[type] + neu1 * (annmb.dim + 1 + neu2) + neu2,
-        annmb.b_pol,
-        q,
-        F,
-        Fp);
-    } else {
-      apply_ann_one_layer(
-        annmb.dim,
-        neu1,
-        annmb.wb_pol[type],
-        annmb.wb_pol[type] + neu1_dim,
-        annmb.wb_pol[type] + neu1 * (annmb.dim + 1),
-        annmb.b_pol,
-        q,
-        F,
-        Fp);
-    }
+    apply_ann_one_layer(
+      annmb.dim,
+      neu1,
+      annmb.wb_pol[type],
+      annmb.wb_pol[type] + neu1_dim,
+      annmb.wb_pol[type] + neu1 * (annmb.dim + 1),
+      annmb.b_pol,
+      q,
+      F,
+      Fp);
     g_virial[n1] = F;
     g_virial[n1 + N] = F;
     g_virial[n1 + N * 2] = F;
@@ -529,32 +481,16 @@ static __global__ void apply_ann_pol(
     for (int d = 0; d < annmb.dim; ++d) {
       Fp[d] = 0.0f;
     }
-    if (annmb.num_hidden_layers == 2) {
-      apply_ann_two_layers(
-        annmb.dim,
-        neu1,
-        neu2,
-        annmb.wb[type],
-        annmb.wb[type] + neu1_dim,
-        annmb.wb[type] + neu1 * (annmb.dim + 1),
-        annmb.wb[type] + neu1 * (annmb.dim + 1 + neu2),
-        annmb.wb[type] + neu1 * (annmb.dim + 1 + neu2) + neu2,
-        annmb.b,
-        q,
-        F,
-        Fp);
-    } else {
-      apply_ann_one_layer(
-        annmb.dim,
-        neu1,
-        annmb.wb[type],
-        annmb.wb[type] + neu1_dim,
-        annmb.wb[type] + neu1 * (annmb.dim + 1),
-        annmb.b,
-        q,
-        F,
-        Fp);
-    }
+    apply_ann_one_layer(
+      annmb.dim,
+      neu1,
+      annmb.wb[type],
+      annmb.wb[type] + neu1_dim,
+      annmb.wb[type] + neu1 * (annmb.dim + 1),
+      annmb.b,
+      q,
+      F,
+      Fp);
 
     for (int d = 0; d < annmb.dim; ++d) {
       g_Fp[n1 + d * N] = Fp[d] * g_q_scaler[d];
@@ -865,7 +801,6 @@ void TNEP::evaluate_ann(
     if (is_polarizability) {
       apply_ann_pol<<<grid_size, block_size>>>(
         dataset.N,
-        paramb,
         ann,
         dataset.type.data(),
         data.descriptors.data(),
@@ -876,7 +811,6 @@ void TNEP::evaluate_ann(
     } else {
       apply_ann<<<grid_size, block_size>>>(
         dataset.N,
-        paramb,
         ann,
         dataset.type.data(),
         data.descriptors.data(),
@@ -1207,7 +1141,7 @@ TNEP::TNEP(const ParameterInput& input) : model_parameters(new TNEP_Parameters)
     para.lambda_v = 1.0f;
   }
   configure(para);
-  para.finish_reading(input, para.model_type == 1 ? "dipole" : "polarizability");
+  para.finish_reading(input);
 }
 
 int TNEP::prepare_data()

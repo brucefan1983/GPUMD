@@ -27,15 +27,12 @@ public:
   NEP_Parameters();
   virtual ~NEP_Parameters() = default;
   void read(const ParameterInput& input);
-  void finish_reading(
-    const ParameterInput& input, const char* model_name, const char* model_description = nullptr);
+  void finish_reading(const ParameterInput& input, const char* model_description = nullptr);
   virtual bool parse_keyword(const char** param, int num_param);
 
   // parameters to be read in
-  int version;           // NEP version; only NEP4 is supported
-  int num_neurons1;      // number of neurons in the first hidden layer
-  int num_neurons2;      // number of neurons in the second hidden layer; 0 if unused
-  int num_hidden_layers; // number of hidden layers
+  int version;      // NEP version; only NEP4 is supported
+  int num_neurons1; // number of neurons in the hidden layer
   int basis_size_radial;
   int basis_size_angular;
   int n_max_radial;   // maximum order of the radial Chebyshev polynomials
@@ -78,7 +75,6 @@ public:
   bool is_lambda_f_set;
   bool is_lambda_v_set;
   bool is_lambda_shear_set;
-  bool is_type_weight_set;
   bool is_force_delta_set;
   bool is_zbl_set;
   bool is_use_typewise_cutoff_zbl_set;
@@ -113,8 +109,7 @@ public:
   GPU_Vector<float> q_scaler_min[16]; // used to scale some descriptor components (GPU)
 
 protected:
-  void
-  report_inputs(const ParameterInput& input, const char* model_name, const char* model_description);
+  void report_inputs(const ParameterInput& input, const char* model_description = nullptr);
   virtual void report_model_inputs() const {}
   virtual void read_zbl_in();
 
