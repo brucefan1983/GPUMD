@@ -63,7 +63,7 @@ __global__ void gpu_bond_energy(
     b.Cdbopi += real(0.5) * dBOpi;
     b.Cdbopi2 += real(0.5) * dBOpi2;
 
-    if (is_co_pair<real>(sbp_i, params.sbp[tj])) {
+    if (is_co_pair<real>(sbp_i, params.sbp[tj]) || r_fabs(params.gp[37] - real(2.0)) < real(0.5)) {
       real e_trip, dt_dBO, dt_dDi, dt_dDj;
       eval_triple_bond_stabilization<real>(
         params.gp,
@@ -119,7 +119,8 @@ __global__ void gpu_lp_over_under(
     const int tj = params.map_type(g_type[j]);
     const TwoBodyParamsT<real>& twbp = params.tbp[params.idx2(ti, tj)];
     sum_ovun1 += twbp.p_ovun1 * twbp.De_s * b.BO;
-    sum_ovun2 += (g_state[j].Delta - g_state[j].Delta_lp) * (b.BO_pi + b.BO_pi2);
+    const real dfvl_j = (params.sbp[tj].mass > real(21.0)) ? real(0.0) : real(1.0);
+    sum_ovun2 += (g_state[j].Delta - dfvl_j * g_state[j].Delta_lp) * (b.BO_pi + b.BO_pi2);
   }
 
   real e_lp, e_over, e_under, dE_dDi, dE_dS1, dE_dS2;
@@ -151,12 +152,14 @@ __global__ void gpu_lp_over_under(
       atomicAdd(&b.Cdbo, dCdbo);
 
     if (dE_dS2 != real(0.0)) {
-      const real dj_factor = g_state[j].Delta - g_state[j].Delta_lp;
+      const real dfvl_j = (params.sbp[tj].mass > real(21.0)) ? real(0.0) : real(1.0);
+      const real dj_factor = g_state[j].Delta - dfvl_j * g_state[j].Delta_lp;
       const real dCdbopi = dE_dS2 * dj_factor;
       atomicAdd(&b.Cdbopi, dCdbopi);
       atomicAdd(&b.Cdbopi2, dCdbopi);
 
-      const real dCdDj = dE_dS2 * (real(1.0) - g_state[j].dDelta_lp) * (b.BO_pi + b.BO_pi2);
+      const real dCdDj =
+        dE_dS2 * (real(1.0) - dfvl_j * g_state[j].dDelta_lp) * (b.BO_pi + b.BO_pi2);
       atomicAdd(&g_state[j].CdDelta, dCdDj);
       atomicAdd(&g_state[j].CdDelta_r[0], -b.dx * dCdDj);
       atomicAdd(&g_state[j].CdDelta_r[1], -b.dy * dCdDj);
@@ -218,9 +221,10 @@ __global__ void gpu_valence_angles(
     sum_bo8 += bo4 * bo4;
   }
   const real prod_SBO = r_exp(-sum_bo8);
+  const real Delta_boc_j = g_state[j].Delta_boc_corr;
   const real Delta_val_j = g_state[j].Delta_val;
   const real nlp_j = g_state[j].nlp;
-  const real sbo_coeff = -Delta_val_j - p_val8 * nlp_j;
+  const real sbo_coeff = -Delta_boc_j - p_val8 * nlp_j;
   const real SBO = SBOp + (real(1.0) - prod_SBO) * sbo_coeff;
 
   real SBO2 = real(0.0);
@@ -294,6 +298,7 @@ __global__ void gpu_valence_angles(
           g_state[i].total_bo,
           g_state[k].total_bo,
           g_state[j].Delta,
+          Delta_boc_j,
           Delta_val_j,
           theta,
           SBO2,
@@ -510,8 +515,8 @@ __global__ void gpu_torsion_angles(
           BOA_jk,
           BOA_kl,
           b_jk.BO_pi,
-          g_state[j].Delta_val,
-          g_state[k].Delta_val,
+          g_state[j].Delta_boc_corr,
+          g_state[k].Delta_boc_corr,
           cos_omega,
           sin_ijk,
           sin_jkl,
