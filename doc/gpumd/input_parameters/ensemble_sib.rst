@@ -48,8 +48,8 @@ The conservative spin motion is precession and preserves each initial length.
 Monitor the sum of lattice kinetic and potential energies. The lattice kick
 uses forces evaluated at the corrected endpoint spins.
 
-With ``nvt_lan_sib``, the lattice uses independent local Langevin velocity
-updates before and after Verlet, with the same coupling convention as
+With ``nvt_lan_sib``, the lattice uses Langevin half steps with the same
+coupling and center-of-mass treatment as
 :ref:`nvt_lan_tspin <kw_nvt_lan_tspin>`. Both temperature targets may be
 zero. The spin step retains its native Gilbert damping and rotational noise.
 ``stemp 0`` follows the lattice target, ``stemp -1`` suppresses spin noise,

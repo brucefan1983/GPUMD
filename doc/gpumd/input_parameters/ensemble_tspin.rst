@@ -42,9 +42,11 @@ atom and each active spin velocity. The latter uses mass :math:`m_i f_i`.
 Each bath brackets the Verlet step with two Ornstein--Uhlenbeck half steps
 at the current target temperature. Each half step multiplies the velocity by
 :math:`c=\exp[-1/(2T_{\rm coup})]` and adds a Gaussian with variance
-:math:`(1-c^2)k_{\rm B}T/m` per component. These local baths allow the
-center-of-mass momentum to fluctuate. At zero target temperature only friction
-remains. The two targets must be finite and nonnegative and ``T_coup >= 1``
+:math:`(1-c^2)k_{\rm B}T/m` per component. After each half step, the lattice velocities have their mass-weighted
+mean subtracted, as in ``nvt_lan``. When a nonempty group is fixed, its atoms
+stay at rest and mobile atoms retain their thermal velocities without this
+projection. Spin velocities are thermostatted independently in both cases.
+At zero target temperature the random increment vanishes. The two targets must be finite and nonnegative and ``T_coup >= 1``
 is measured in steps. ``seed`` also selects the bath noise when initial
 spin velocities are provided. See :ref:`spin_restart` for continuation.
 
