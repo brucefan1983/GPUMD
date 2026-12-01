@@ -321,14 +321,26 @@ def test_periodic_candidate_capacity(gpumd, root):
     )
     (cwd / "meam.txt").write_text("meam 1 Fe\nlibrary.meam\nparameters.meam\n", encoding="ascii")
 
-    # Five bins per direction put all atoms in the coarse stencil, but only a
-    # fraction are within the shared cutoff. All separations exceed the pair cutoff.
+    # The expanded box fits the coarse bound. After compression, five bins per
+    # direction put all atoms in the coarse stencil and require exact counting.
     cells = 26
     spacing = 0.11
     length = cells * spacing
     positions = (np.indices((cells,) * 3).reshape(3, -1).T + 0.5) * spacing
     types = np.zeros(len(positions), dtype=int)
-    for values in gpumd_results(gpumd, cwd, ("Fe",), types, positions, length, True):
+    write_gpumd(cwd, ("Fe",), types, 2.0 * positions, 2.0 * length, True, 1, 0)
+    run_input = cwd / "run.in"
+    run_input.write_text(
+        run_input.read_text(encoding="ascii")
+        + f"\nchange_box {-length:.17g}\ntime_step 0\nensemble nve\n"
+        "dump_xyz 1 compressed.xyz precision double force potential virial\nrun 1\n",
+        encoding="ascii",
+    )
+    execute(gpumd, cwd, "gpumd.log")
+    for output in ("gpumd.xyz", "compressed.xyz"):
+        # All separations exceed the pair cutoff in both configurations.
+        values = np.loadtxt(cwd / output, skiprows=2, usecols=range(4, 17), ndmin=2)
+        assert len(values) == len(positions)
         np.testing.assert_array_equal(values, 0.0)
 
     # The same legal periodic box now contains a cluster wholly within the shared cutoff.

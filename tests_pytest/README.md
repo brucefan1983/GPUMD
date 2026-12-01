@@ -52,7 +52,8 @@ parameter files. They also compare configurations on both sides of the screening
 limits and at 63, 64 and 65 neighbors around one atom. The suite checks the
 minimum periodic box thickness, including a triclinic box and compression,
 and validates capacity in isolated, mixed-periodic, and fully periodic systems,
-including an input that exceeds the shared GPU sort limit. It also checks
+including a run that switches from the coarse bound to exact counting after
+compression and an input that exceeds the shared GPU sort limit. It also checks
 transitions between empty and nonempty lists and allocation at a small cutoff.
 The optional `--potentials` argument accepts `Fe`, `Ge`, `Ga_In`, and
 `Al_Co_Fe` parameter subdirectories and adds periodic, cluster, and short

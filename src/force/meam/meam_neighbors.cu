@@ -118,6 +118,36 @@ void check_periodic_box(Box& box, double screening_radius, double shared_skin)
   }
 }
 
+__global__ void count_atoms_per_cell(
+  Box box,
+  int number_of_atoms,
+  const double* position,
+  int nx,
+  int ny,
+  int nz,
+  double inverse_cell_width,
+  int* cell_counts)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < number_of_atoms) {
+    int cx, cy, cz, cell_id;
+    find_cell_id(
+      box,
+      position[i],
+      position[i + number_of_atoms],
+      position[i + 2 * number_of_atoms],
+      inverse_cell_width,
+      nx,
+      ny,
+      nz,
+      cx,
+      cy,
+      cz,
+      cell_id);
+    atomicAdd(&cell_counts[cell_id], 1);
+  }
+}
+
 __global__ void bound_candidate_capacity(
   Box box, int nx, int ny, int nz, const int* cell_counts, int* max_candidates)
 {
@@ -503,7 +533,15 @@ int MeamNeighborList::get_candidate_capacity(
     bins[axis] = static_cast<int>(count);
     cells *= bins[axis];
   }
-  find_cell_list(cell_width, bins, box, position, cell_scan, cell_counts, cell_offsets, cell_atoms);
+  const int n = position.size() / 3;
+  const int blocks = (n - 1) / block_size + 1;
+  if (cells > cell_counts.size()) {
+    cell_counts.resize(cells);
+  }
+  CHECK(gpuMemset(cell_counts.data(), 0, sizeof(int) * cells));
+  count_atoms_per_cell<<<blocks, block_size>>>(
+    box, n, position.data(), bins[0], bins[1], bins[2], 1.0 / cell_width, cell_counts.data());
+  GPU_CHECK_KERNEL
   max_candidates.fill(1);
   bound_candidate_capacity<<<(cells - 1) / block_size + 1, block_size>>>(
     box, bins[0], bins[1], bins[2], cell_counts.data(), max_candidates.data());
@@ -519,9 +557,17 @@ int MeamNeighborList::get_candidate_capacity(
     capacity = sparse_capacity_bound(box, position, shared_radius, capacity);
   }
   if (capacity > sort_limit) {
-    const int n = position.size() / 3;
+    // The shared builder grows its offset buffer only when its count buffer grows.
+    if (cells > cell_offsets.size()) {
+      cell_offsets.resize(cells);
+    }
+    if (n > cell_atoms.size()) {
+      cell_atoms.resize(n);
+    }
+    find_cell_list(
+      cell_width, bins, box, position, cell_scan, cell_counts, cell_offsets, cell_atoms);
     max_candidates.fill(1);
-    count_candidate_capacity<<<(n - 1) / block_size + 1, block_size>>>(
+    count_candidate_capacity<<<blocks, block_size>>>(
       box,
       n,
       position.data(),
@@ -571,7 +617,6 @@ bool MeamNeighborList::update(
     near_counts.resize(n);
     counts.resize(n + 1);
     offsets.resize(n + 1);
-    cell_atoms.resize(n);
   }
   if (max_candidates.size() == 0) {
     max_candidates.resize(1);
