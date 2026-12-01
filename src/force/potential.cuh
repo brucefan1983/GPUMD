@@ -78,8 +78,6 @@ public:
     return dummy_charge;
   }
 
-  virtual bool is_reaxff() const { return false; }
-
   virtual GPU_Vector<float>& get_bec_reference()
   {
     static GPU_Vector<float> dummy_bec;

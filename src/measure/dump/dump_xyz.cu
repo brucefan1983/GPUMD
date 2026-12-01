@@ -63,11 +63,9 @@ Dump_XYZ::Dump_XYZ(
   const std::vector<std::string>& tokens,
   const std::vector<Group>& groups,
   Atom& atom,
-  bool is_nep_charge_input,
-  bool is_reaxff_input)
+  bool is_nep_charge_input)
 {
   is_nep_charge = is_nep_charge_input;
-  is_reaxff = is_reaxff_input;
 
   parse(tokens, groups);
 
@@ -184,7 +182,7 @@ void Dump_XYZ::parse(const std::vector<std::string>& tokens, const std::vector<G
       printf("    split every %d frames.\n", split_frames_);
       continue;
     }
-    if (!parse_dump_quantity(tokens[m], quantities, is_nep_charge, groups, "dump_xyz", is_reaxff)) {
+    if (!parse_dump_quantity(tokens[m], quantities, is_nep_charge, groups, "dump_xyz")) {
       PRINT_INPUT_ERROR("Unrecognized argument in dump_xyz.\n");
     }
   }
@@ -411,8 +409,8 @@ void Dump_XYZ::end_of_step(
     atom.mass.copy_to_host(atom.cpu_mass.data());
   }
   if (quantities.has_charge_) {
-    if (is_nep_charge || is_reaxff) {
-      GPU_Vector<float>& pot_charge = force.get_potential(0).get_charge_reference();
+    GPU_Vector<float>& pot_charge = force.get_potential(0).get_charge_reference();
+    if (is_nep_charge || static_cast<int>(pot_charge.size()) == atom.number_of_atoms) {
       pot_charge.copy_to_host(atom.cpu_charge.data());
     } else {
       atom.charge.copy_to_host(atom.cpu_charge.data());

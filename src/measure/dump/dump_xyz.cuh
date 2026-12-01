@@ -31,8 +31,7 @@ public:
     const std::vector<std::string>& tokens,
     const std::vector<Group>& groups,
     Atom& atom,
-    bool is_nep_charge,
-    bool is_reaxff = false);
+    bool is_nep_charge);
   void parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups);
   virtual void pre_run(
     const int number_of_steps,
@@ -67,7 +66,6 @@ public:
 
 private:
   bool is_nep_charge = false;
-  bool is_reaxff = false;
   int grouping_method_ = -1;
   int group_id_ = -1;
   int dump_interval_ = 1;

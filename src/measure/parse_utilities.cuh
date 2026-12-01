@@ -49,5 +49,4 @@ bool parse_dump_quantity(
   DumpQuantities& quantities,
   const bool is_nep_charge,
   const std::vector<Group>& groups,
-  const char* keyword,
-  const bool is_reaxff = false);
+  const char* keyword);

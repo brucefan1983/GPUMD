@@ -13,6 +13,11 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+/*----------------------------------------------------------------------------80
+Major contributors:
+  GPUMD ReaxFF contributors: Initial implementation.
+------------------------------------------------------------------------------*/
+
 #pragma once
 
 #include "force/potential.cuh"
@@ -21,11 +26,18 @@
 #include <memory>
 #include <string>
 
+class Atom;
+class RunInput;
+
 class ReaxFF : public Potential
 {
 public:
-  using Potential::compute;
-  ReaxFF(FILE* fid, int num_types, int num_atoms, const std::string& potential_file);
+  ReaxFF(
+    FILE* fid,
+    int num_types,
+    const Atom& atom,
+    const std::string& potential_file,
+    const RunInput& run_input);
   virtual ~ReaxFF(void);
 
   virtual void compute(
@@ -37,7 +49,6 @@ public:
     GPU_Vector<double>& virial) override;
 
   virtual GPU_Vector<float>& get_charge_reference() override;
-  virtual bool is_reaxff() const override { return true; }
 
 private:
   std::unique_ptr<reaxff::ReaxFFEngine<float>> engine_fp32_;
