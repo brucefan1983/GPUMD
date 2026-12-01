@@ -1672,7 +1672,7 @@ NEP_Charge::NEP_Charge(const ParameterInput& input) : model_parameters(new NEP_C
   } else if (para.charge_mode == 3) {
     model_description = "use NEP-Charge and include k-space and the self-energy correction.";
   }
-  para.finish_reading(input, "potential", model_description);
+  para.finish_reading(input, model_description);
 }
 
 int NEP_Charge::prepare_data()

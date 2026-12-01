@@ -299,8 +299,7 @@ NEP::NEP(const ParameterInput& input) : model_parameters(new NEP_Potential_Param
   para.model_type = input.model_type;
   para.read(input);
   configure(para);
-  para.finish_reading(
-    input, para.model_type == 3 ? "temperature-dependent free energy" : "potential");
+  para.finish_reading(input);
 }
 
 int NEP::prepare_data()

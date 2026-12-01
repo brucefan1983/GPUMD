@@ -27,8 +27,7 @@ public:
   NEP_Parameters();
   virtual ~NEP_Parameters() = default;
   void read(const ParameterInput& input);
-  void finish_reading(
-    const ParameterInput& input, const char* model_name, const char* model_description = nullptr);
+  void finish_reading(const ParameterInput& input, const char* model_description = nullptr);
   virtual bool parse_keyword(const char** param, int num_param);
 
   // parameters to be read in
@@ -111,8 +110,7 @@ public:
   GPU_Vector<float> q_scaler_min[16]; // used to scale some descriptor components (GPU)
 
 protected:
-  void
-  report_inputs(const ParameterInput& input, const char* model_name, const char* model_description);
+  void report_inputs(const ParameterInput& input, const char* model_description = nullptr);
   virtual void report_model_inputs() const {}
   virtual void read_zbl_in();
 

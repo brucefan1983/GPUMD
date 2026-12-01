@@ -1147,7 +1147,7 @@ TNEP::TNEP(const ParameterInput& input) : model_parameters(new TNEP_Parameters)
     para.lambda_v = 1.0f;
   }
   configure(para);
-  para.finish_reading(input, para.model_type == 1 ? "dipole" : "polarizability");
+  para.finish_reading(input);
 }
 
 int TNEP::prepare_data()

@@ -1,3 +1,4 @@
+model nep
 type 2 Te Pb
 basis_size 8 8
 l_max 4 1 0 1

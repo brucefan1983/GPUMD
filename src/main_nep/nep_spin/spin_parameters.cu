@@ -58,7 +58,7 @@ Spin_Parameters::Spin_Parameters(const ParameterInput& input)
   model_name = "nep_spin";
   set_regularization_defaults();
   initialize_spin_checkpoint();
-  report_inputs(input, "NEP-spin potential", nullptr);
+  report_inputs(input);
   printf(
     "Spin O%d/C%d: %d structural + %d magnetic descriptors, %d parameters.\n",
     spin_order,

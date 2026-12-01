@@ -1637,7 +1637,7 @@ NEP_Charge_VDW::NEP_Charge_VDW(const ParameterInput& input)
   para.flip_charge = input.flip_charge;
   para.read(input);
   configure(para);
-  para.finish_reading(input, "potential", "use the combined charge-vdW model.");
+  para.finish_reading(input, "use the combined charge-vdW model.");
 }
 
 int NEP_Charge_VDW::prepare_data()

@@ -1118,7 +1118,7 @@ NEP_VDW::NEP_VDW(const ParameterInput& input) : model_parameters(new NEP_Energy_
   auto& para = *model_parameters;
   para.read(input);
   configure(para);
-  para.finish_reading(input, "potential", "add environment-dependent vdW to ordinary NEP.");
+  para.finish_reading(input, "add environment-dependent vdW to ordinary NEP.");
 }
 
 int NEP_VDW::prepare_data()

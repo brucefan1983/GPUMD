@@ -109,8 +109,7 @@ void NEP_Parameters::read(const ParameterInput& input)
   }
 }
 
-void NEP_Parameters::finish_reading(
-  const ParameterInput& input, const char* model_name, const char* model_description)
+void NEP_Parameters::finish_reading(const ParameterInput& input, const char* model_description)
 {
   if (flexible_zbl && this->model_name != "nep") {
     PRINT_INPUT_ERROR("Flexible ZBL is only supported for model nep.");
@@ -118,7 +117,7 @@ void NEP_Parameters::finish_reading(
   set_regularization_defaults();
   check_existing_nep_model(*this);
   initialize_q_scaler();
-  report_inputs(input, model_name, model_description);
+  report_inputs(input, model_description);
   print_line_1();
   printf("Finished reading nep.in.\n");
   print_line_2();
@@ -687,19 +686,14 @@ void NEP_Parameters::parse_import_q_scaler(const char** param, int num_param)
   import_q_scaler = (flag == 1);
 }
 
-void NEP_Parameters::report_inputs(
-  const ParameterInput& input, const char* model_name, const char* model_description)
+void NEP_Parameters::report_inputs(const ParameterInput& input, const char* model_description)
 {
   printf("Input or default parameters:\n");
 
   if (!input.model.empty()) {
     printf("    (input)   model = %s.\n", input.model.c_str());
   } else {
-    printf(
-      "    (%s) %smodel_type = %s.\n",
-      input.is_model_type_set ? "input" : "default",
-      input.is_model_type_set ? "  " : "",
-      model_name);
+    printf("    (default) model = nep.\n");
   }
 
   std::string calculation_mode_name = "train";
@@ -751,7 +745,6 @@ void NEP_Parameters::report_inputs(
   if (model_description) {
     printf("    (input)   %s\n", model_description);
   }
-  input.report_disabled_models();
 
   if (is_n_max_set) {
     printf("    (input)   n_max_radial = %d.\n", n_max_radial);
