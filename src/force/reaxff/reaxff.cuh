@@ -32,6 +32,7 @@ class RunInput;
 class ReaxFF : public Potential
 {
 public:
+  using Potential::compute;
   ReaxFF(
     FILE* fid,
     int num_types,
