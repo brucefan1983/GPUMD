@@ -14,10 +14,10 @@
 */
 
 #pragma once
-#include <nep_special_config.cuh>
 #include "utilities/nep_utilities.cuh"
 #include <cmath>
 #include <cuda_runtime.h>
+#include <nep_special_config.cuh>
 
 static __device__ __forceinline__ float get_rc_radial_jit(const int t1, const int t2)
 {
