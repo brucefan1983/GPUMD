@@ -212,7 +212,6 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
   };
 
   int detected_vdw_type = 0;
-  double tmp_d = 0.0;
 
   for (int i = 0; i < ntypes; ++i) {
     auto& s = ff.sbp[i];
@@ -652,7 +651,6 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
     }
   }
 
-  (void)tmp_d;
   ff.ctrl.bo_cut = 0.01 * ff.gp[29];
   ff.ctrl.nonb_low = ff.gp[11];
   ff.ctrl.nonb_cut = ff.gp[12];
