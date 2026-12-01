@@ -109,10 +109,6 @@ ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms
     initialize_sw_1985_3(fid_sw);
   }
 
-  if (rc < rc_sw || rc * rc < BIG_ILP_CUTOFF_SQUARE) {
-    PRINT_INPUT_ERROR("ILP cutoff must cover the SW cutoff and normal-neighbor search radius.");
-  }
-
   // initialize neighbor lists and some temp vectors
   int max_neighbor_number = std::min(num_atoms, CUDA_MAX_NL_TMD);
   ilp_data.NN.resize(num_atoms);

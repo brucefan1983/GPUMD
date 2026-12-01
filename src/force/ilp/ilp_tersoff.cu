@@ -129,10 +129,6 @@ ILP_TERSOFF::ILP_TERSOFF(FILE* fid_ilp, FILE* fid_tersoff, int num_types, int nu
   // read Tersoff potential parameter
   initialize_tersoff_1988(fid_tersoff, num_atoms);
 
-  if (rc < rc_tersoff || rc * rc < BIG_ILP_CUTOFF_SQUARE) {
-    PRINT_INPUT_ERROR("ILP cutoff must cover the Tersoff cutoff and normal-neighbor search radius.");
-  }
-
   // initialize neighbor lists and some temp vectors
   int max_neighbor_number = std::min(num_atoms, CUDA_MAX_NL_CBN);
   ilp_data.NN.resize(num_atoms);
