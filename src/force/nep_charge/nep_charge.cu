@@ -1874,6 +1874,7 @@ void NEP_Charge::compute(
 
   const bool is_small_box = get_expanded_box(paramb.rc_radial, box, ebox);
   if (is_small_box) {
+    neighbor_manager.invalidate();
     // update small_box_data
     const int current_num_atoms = type.size();
     if (small_box_data.NN_radial.size() != current_num_atoms) {

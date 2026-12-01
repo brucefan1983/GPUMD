@@ -1023,6 +1023,7 @@ const GPU_Vector<double>& NEP_Response::compute(Box& box, const GPU_Vector<doubl
 
   const bool is_small_box = get_expanded_box(paramb_.rc_radial_max, box, ebox_);
   if (is_small_box) {
+    neighbor_.invalidate();
     const int current_num_atoms = type_.size();
     if (small_box_data_.NN_radial.size() != current_num_atoms) {
       const int big_neighbor_size = 2000;

@@ -549,6 +549,7 @@ void NEP_Extrapolation::compute(Box& box, const GPU_Vector<double>& position)
 
   const bool is_small_box = get_expanded_box(paramb_.rc_radial_max, box, ebox_);
   if (is_small_box) {
+    neighbor_.invalidate();
     if (small_box_data_.NN_radial.size() != static_cast<size_t>(num_atoms_)) {
       const int big_neighbor_size = 2000;
       const int size_x12 = num_atoms_ * big_neighbor_size;

@@ -399,10 +399,8 @@ void DP::compute_gpu_edges(
   const int N = type.size();
   const int grid_size = (N - 1) / BLOCK_SIZE_FORCE + 1;
 
-  // The global list is (re)built at rc + skin only when an atom has drifted
-  // more than skin/2, then filtered to the true cutoff rc for this step's
-  // edges. The rebuild is amortized over many steps instead of running every
-  // step.
+  // Reuse the buffered list while the skin covers atomic motion and box deformation,
+  // then filter to the true cutoff rc for this step's edges.
   dp_neighbor.find_neighbor_global(rc, box, type, position_per_atom);
   dp_neighbor.find_local_neighbor_from_global(rc, box, position_per_atom, dp_NN_local, dp_NL_local);
 
@@ -689,6 +687,7 @@ void DP::compute(
     }
   }
 
+  dp_neighbor.invalidate();
   // Always use DeePMD's internal neighbor list construction (bypass path).
   // This avoids ghost atom construction which causes force inconsistency
   // for message-passing networks on both bulk and slab systems.
