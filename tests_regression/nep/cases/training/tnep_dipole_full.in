@@ -1,4 +1,4 @@
-model_type 1
+model nep_dipole
 type 6 H C N O S Cl
 basis_size 6 6
 lambda_f 0.0

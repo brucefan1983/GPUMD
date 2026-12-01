@@ -17,8 +17,8 @@ Syntax
 Parameters
 ----------
 
-The names match the ``model`` field in ``nep.txt``. If no model-selection
-keyword is given, the default is ``nep``.
+The names match the ``model`` field in ``nep.txt``. If ``model`` is omitted,
+the default is ``nep``.
 
 .. list-table::
    :header-rows: 1
@@ -48,9 +48,9 @@ keyword is given, the default is ``nep``.
 
 Specify ``model`` at most once.
 
-For ``model nep_spin``, :ref:`spin_version <kw_spin_version>` defaults to ``1``.
-It is an error to combine ``spin_version``
-with any other explicit ``model``.
+For ``model nep_spin``, :ref:`spin_version <kw_spin_version>` is optional and
+defaults to ``1``. If specified, ``spin_version`` requires an explicit
+``model nep_spin`` line. The two lines may appear in either order.
 
 See :ref:`flip_charge <kw_flip_charge>` for the restart option.
 

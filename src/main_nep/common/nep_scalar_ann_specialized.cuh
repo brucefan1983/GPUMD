@@ -23,32 +23,16 @@ static __device__ __forceinline__ void apply_scalar_ann_jit(
   const float* wb = parameters + set_offset + type * ONE_ANN_NO_BIAS_JIT;
   const float* b = parameters + set_offset + NUM_TYPES_JIT * ONE_ANN_NO_BIAS_JIT;
 
-  if (NUM_HIDDEN_LAYERS_JIT == 2) {
-    apply_ann_two_layers(
-      ANN_DIM_JIT,
-      NUM_NEURONS1_JIT,
-      NUM_NEURONS2_JIT,
-      wb,
-      wb + NUM_NEURONS1_JIT * ANN_DIM_JIT,
-      wb + NUM_NEURONS1_JIT * (ANN_DIM_JIT + 1),
-      wb + NUM_NEURONS1_JIT * (ANN_DIM_JIT + 1 + NUM_NEURONS2_JIT),
-      wb + NUM_NEURONS1_JIT * (ANN_DIM_JIT + 1 + NUM_NEURONS2_JIT) + NUM_NEURONS2_JIT,
-      b,
-      q,
-      F,
-      Fp);
-  } else {
-    apply_ann_one_layer(
-      ANN_DIM_JIT,
-      NUM_NEURONS1_JIT,
-      wb,
-      wb + NUM_NEURONS1_JIT * ANN_DIM_JIT,
-      wb + NUM_NEURONS1_JIT * (ANN_DIM_JIT + 1),
-      b,
-      q,
-      F,
-      Fp);
-  }
+  apply_ann_one_layer(
+    ANN_DIM_JIT,
+    NUM_NEURONS1_JIT,
+    wb,
+    wb + NUM_NEURONS1_JIT * ANN_DIM_JIT,
+    wb + NUM_NEURONS1_JIT * (ANN_DIM_JIT + 1),
+    b,
+    q,
+    F,
+    Fp);
 }
 
 static __global__ void ann_nep_jit(

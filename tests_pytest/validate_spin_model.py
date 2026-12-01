@@ -195,12 +195,28 @@ def main():
     assert min(response) > 1e-6, response
     symmetry['Bi_O_energy_response'] = response
     report['symmetry'] = symmetry
-    # Model selection is independent of keyword order.
+    # Model selection is independent of keyword order; the version defaults to 1.
     fixed_text = INPUT.format(C=3,L=2,S=2)
     reverse = fixed_text.replace('model nep_spin\nspin_version 1',
                                  'spin_version 1\nmodel nep_spin')
-    execute(args.workdir/'selector-order', reverse+'prediction 1\n',
-            training_xyz(original), fixed_model)
+    for label, text in (
+        ('selector-order', reverse),
+        ('selector-default-version', fixed_text.replace('spin_version 1\n', '')),
+    ):
+        execute(args.workdir/label, text+'prediction 1\n',
+                training_xyz(original), fixed_model)
+    for label, text in (
+        ('selector-missing-model', fixed_text.replace('model nep_spin\n', '')),
+        ('selector-other-model', fixed_text.replace('model nep_spin', 'model nep')),
+    ):
+        directory = args.workdir/label; directory.mkdir()
+        (directory/'nep.in').write_text(text)
+        (directory/'train.xyz').write_text(training_xyz(original))
+        result = run(NEP,directory)
+        diagnostic = result.stdout+result.stderr
+        (directory/'stdout.log').write_text(diagnostic)
+        assert result.returncode != 0, label
+        assert 'spin_version requires model nep_spin.' in diagnostic, (label,diagnostic)
     for label, old, new in [
         ('order','spin_order 2','spin_order 5'),
         ('rank','spin_l_max 2','spin_l_max 5'),

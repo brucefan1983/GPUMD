@@ -249,7 +249,9 @@ Comparison is deliberately strict:
 - the generated-file inventory must exactly match the manifest;
 - ordinary generated files are compared byte for byte;
 - `stdout` is compared after removing the version banner and declared timing
-  and speed metadata identically on both sides; PPPM mesh lines are retained
+  and speed metadata identically on both sides. In the complete NEP JIT
+  configuration line, `neurons=(N,0)` and `neurons=N` are compared as
+  `neurons=N`, retaining all parameter values. PPPM mesh lines are retained
   and checked independently for each executable;
 - `stderr` is compared after removing only internal source-file and source-line
   locations;

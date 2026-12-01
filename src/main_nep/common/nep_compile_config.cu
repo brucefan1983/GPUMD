@@ -71,8 +71,6 @@ NEP_Compile_Config make_nep_compile_config(const NEP_Parameters& para)
   c.num_types = para.num_types;
   c.ann_dim = para.dim;
   c.num_neurons1 = para.num_neurons1;
-  c.num_neurons2 = para.num_neurons2;
-  c.num_hidden_layers = para.num_hidden_layers;
   c.one_ann_no_bias = para.number_of_variables_ann_1;
   c.ann_set_size = para.number_of_variables_ann;
 
@@ -94,14 +92,7 @@ NEP_Compile_Config make_nep_compile_config(const NEP_Parameters& para)
   c.has_q_134 = para.has_q_134;
   c.num_L = para.dim_angular / (para.n_max_angular + 1);
 
-#ifdef USE_CJ
-  c.descriptor_use_cj = true;
-#else
-  c.descriptor_use_cj = false;
-#endif
-
-  const int num_descriptor_types =
-    c.descriptor_use_cj ? para.num_types : para.num_types * para.num_types;
+  const int num_descriptor_types = para.num_types * para.num_types;
   c.num_c_radial = num_descriptor_types * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
 
   c.rc_radial.assign(para.rc_radial.begin(), para.rc_radial.begin() + para.num_types);
@@ -124,10 +115,6 @@ bool validate_nep_compile_config(const NEP_Compile_Config& c)
     warning_nep_compile("Invalid cutoff data.");
     return false;
   }
-  if (c.num_hidden_layers != 1 && c.num_hidden_layers != 2) {
-    warning_nep_compile("Only one or two hidden ANN layers are supported.");
-    return false;
-  }
   return true;
 }
 
@@ -140,13 +127,9 @@ std::string make_nep_compile_config_text(const NEP_Compile_Config& c)
 
   std::ostringstream output;
   output << "#pragma once\n";
-  output << "#define NEP_SPECIAL_CONFIG_INTERFACE_VERSION " << NEP_SPECIALIZED_INTERFACE_VERSION
-         << "\n";
   output << "#define NUM_TYPES_JIT " << c.num_types << "\n";
   output << "#define ANN_DIM_JIT " << c.ann_dim << "\n";
   output << "#define NUM_NEURONS1_JIT " << c.num_neurons1 << "\n";
-  output << "#define NUM_NEURONS2_JIT " << c.num_neurons2 << "\n";
-  output << "#define NUM_HIDDEN_LAYERS_JIT " << c.num_hidden_layers << "\n";
   output << "#define ONE_ANN_NO_BIAS_JIT " << c.one_ann_no_bias << "\n";
   output << "#define ANN_SET_SIZE_JIT " << c.ann_set_size << "\n";
   output << "#define C_OFFSET_JIT " << c.c_offset << "\n";
@@ -166,7 +149,6 @@ std::string make_nep_compile_config_text(const NEP_Compile_Config& c)
   output << "#define HAS_Q_134_JIT " << c.has_q_134 << "\n";
   output << "#define NUM_L_JIT " << c.num_L << "\n";
   output << "#define NUM_C_RADIAL_JIT " << c.num_c_radial << "\n";
-  output << "#define DESCRIPTOR_USE_CJ_JIT " << (c.descriptor_use_cj ? 1 : 0) << "\n";
   output << "#define RC_RADIAL_COMMON_JIT " << (common_radial ? 1 : 0) << "\n";
   output << "#define RC_ANGULAR_COMMON_JIT " << (common_angular ? 1 : 0) << "\n";
   output << "#define RC_RADIAL_COMMON_VALUE_JIT " << float_literal(c.rc_radial[0]) << "\n";

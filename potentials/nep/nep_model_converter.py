@@ -174,16 +174,10 @@ def read_model(filename):
         fields.append(("l_max", values))
         where, values = read_field(source, filename, "ann", 2, 2)
         n1 = integer(values[0], 1, 300, where)
-        n2 = integer(values[1], 0, 120, where)
-        if is_nep3 and n2:
-            raise ValueError(f"{where}: NEP3 supports only one hidden layer")
-        if n2 and n1 > 120:
-            raise ValueError(f"{where}: two hidden layers allow at most 120 neurons each")
-        if n2 and name not in ("nep", "nep_temperature", "nep_dipole", "nep_polarizability"):
-            raise ValueError(f"{where}: {name} supports only one hidden layer")
+        integer(values[1], 0, 0, f"{where}: reserved field")
         fields.append(("ann", values))
 
-        ann_size = (dim + 1) * n1 + (n1 + 2) * n2 if n2 else (dim + 2 + extra_outputs) * n1
+        ann_size = (dim + 2 + extra_outputs) * n1
         ann_types = 1 if is_nep3 else num_types
         parameters = (ann_types * ann_size + globals_count) * ann_count
         parameters += num_types**2 * ((nr + 1) * (br + 1) + (na + 1) * (ba + 1))

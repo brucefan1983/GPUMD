@@ -34,8 +34,8 @@ COMMON_KEYWORDS = {
 BASE_MODELS = {
     'nep': {'zbl': '1.5'},
     'nep_without_zbl': {},
-    'qnep_mode1': {'zbl': '1.5', 'charge_mode': '1'},
-    'qnep_mode2': {'zbl': '1.5', 'charge_mode': '2'},
+    'qnep_mode1': {'zbl': '1.5', 'model': 'qnep1'},
+    'qnep_mode2': {'zbl': '1.5', 'model': 'qnep2'},
 }
 
 # each mutation of the base nep.in, with the text that must appear in the resulting report
@@ -145,27 +145,39 @@ def test_zbl_added_to_a_model_without_it_is_fatal(tmp_path, nep_command):
 
 
 @pytest.mark.parametrize(
-    'base_model, charge_mode, expected_text',
+    'base_model, model, expected_text',
     [
-        ('qnep_mode2', '1', 'model: nep.in implies qnep1, nep.txt holds qnep2.'),
+        ('qnep_mode2', 'qnep1', 'model: nep.in implies qnep1, nep.txt holds qnep2.'),
         ('qnep_mode1', None, 'model: nep.in implies nep, nep.txt holds qnep1.'),
-        ('nep', '2', 'model: nep.in implies qnep2, nep.txt holds nep.'),
+        ('nep', 'qnep2', 'model: nep.in implies qnep2, nep.txt holds nep.'),
     ],
     ids=['mode 2 model read as mode 1', 'charge model read as plain', 'plain model read as qNEP'],
 )
-def test_charge_mode_mismatch_is_fatal(
-    tmp_path, nep_command, base_model, charge_mode, expected_text
+def test_model_mismatch_is_fatal(
+    tmp_path, nep_command, base_model, model, expected_text
 ):
-    """Importing scalers requires the same model type, including the charge mode."""
+    """Importing scalers requires the same model."""
     number_of_variables = train_once(tmp_path, nep_command, base_model)
     write_nep_restart(tmp_path, number_of_variables)
 
     result = run_nep(
         tmp_path, nep_command,
-        keywords_for(base_model, charge_mode=charge_mode, import_q_scaler='1')
+        keywords_for(base_model, model=model, import_q_scaler='1')
     )
     assert result.returncode != 0
     assert expected_text in result.stdout
+
+
+@pytest.mark.parametrize(
+    'keyword, value',
+    [('model_type', '0'), ('charge_mode', '0'), ('vdw', '0'), ('charge_vdw', '0'),
+     ('charge_mode', '2 1')],
+)
+def test_legacy_model_keywords_are_rejected(tmp_path, nep_command, keyword, value):
+    """Removed model selectors are rejected even when they explicitly disable a feature."""
+    result = run_nep(tmp_path, nep_command, keywords_for('nep', **{keyword: value}))
+    assert result.returncode != 0
+    assert f'{keyword} is not supported by this model.' in result.stderr
 
 
 def test_prediction_with_mismatched_nep_txt_is_fatal(tmp_path, nep_command):
@@ -219,14 +231,14 @@ def test_restart_row_count_is_checked_without_a_nep_txt(tmp_path, nep_command):
 TENSOR_MODELS = {
     'dipole': (
         'tnep-water-polarization.txt',
-        {'type': '2 O H', 'model_type': '1', 'cutoff': '6 4', 'n_max': '6 6',
+        {'type': '2 O H', 'model': 'nep_dipole', 'cutoff': '6 4', 'n_max': '6 6',
          'basis_size': '10 10', 'l_max': '4 2 1', 'neuron': '10', 'prediction': '1'},
         'water-nat63-from-md.xyz',
         'dipole="0 0 0"',
     ),
     'polarizability': (
         'tnep-BaZrO3-susceptibility.txt',
-        {'type': '3 Ba Zr O', 'model_type': '2', 'cutoff': '6 4', 'n_max': '4 4',
+        {'type': '3 Ba Zr O', 'model': 'nep_polarizability', 'cutoff': '6 4', 'n_max': '4 4',
          'basis_size': '10 10', 'l_max': '4 2 0', 'neuron': '20', 'prediction': '1'},
         'BaZrO3-nat40-rattled.xyz',
         'pol="0 0 0 0 0 0 0 0 0"',

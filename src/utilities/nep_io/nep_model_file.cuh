@@ -38,7 +38,6 @@ public:
   std::vector<std::string> elements;
   int num_types = 0;
   int num_neurons1 = 0;
-  int num_neurons2 = 0;
   int n_max_radial = 0;
   int n_max_angular = 0;
   int basis_size_radial = 0;
