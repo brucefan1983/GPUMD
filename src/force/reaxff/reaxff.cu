@@ -28,6 +28,116 @@ Major contributors:
 namespace reaxff
 {
 
+namespace
+{
+
+constexpr double REAXFF_CAND_SKIN = 1.0;
+
+__global__ void gpu_check_cand_displacement(
+  const int N,
+  const Box box,
+  const double threshold_sq,
+  const double* __restrict__ g_x,
+  const double* __restrict__ g_y,
+  const double* __restrict__ g_z,
+  const double* __restrict__ g_x0,
+  const double* __restrict__ g_y0,
+  const double* __restrict__ g_z0,
+  int* g_flag)
+{
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n >= N)
+    return;
+  double dx = g_x[n] - g_x0[n];
+  double dy = g_y[n] - g_y0[n];
+  double dz = g_z[n] - g_z0[n];
+  apply_mic(box, dx, dy, dz);
+  if (dx * dx + dy * dy + dz * dz > threshold_sq) {
+    *g_flag = 1;
+  }
+}
+
+__global__ void gpu_build_reaxff_candidates(
+  const Box box,
+  const int N,
+  const int cand_cap,
+  const int* __restrict__ cell_counts,
+  const int* __restrict__ cell_count_sum,
+  const int* __restrict__ cell_contents,
+  int* g_NN,
+  int* g_NL,
+  int* g_max_needed,
+  const double* __restrict__ x,
+  const double* __restrict__ y,
+  const double* __restrict__ z,
+  const int nx,
+  const int ny,
+  const int nz,
+  const double rc_inv,
+  const double cutoff_square)
+{
+  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 >= N)
+    return;
+
+  const double x1 = x[n1];
+  const double y1 = y[n1];
+  const double z1 = z[n1];
+  int cell_id, cell_id_x, cell_id_y, cell_id_z;
+  find_cell_id(box, x1, y1, z1, rc_inv, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
+
+  int z_begin, z_end, y_begin, y_end, x_begin, x_end;
+  get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
+  get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
+  get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
+
+  int count = 0;
+  for (int k = z_begin; k < z_end; ++k) {
+    for (int j = y_begin; j < y_end; ++j) {
+      for (int i = x_begin; i < x_end; ++i) {
+        int neighbor_cell = cell_id + k * nx * ny + j * nx + i;
+        if (cell_id_x + i < 0)
+          neighbor_cell += nx;
+        else if (cell_id_x + i >= nx)
+          neighbor_cell -= nx;
+        if (cell_id_y + j < 0)
+          neighbor_cell += ny * nx;
+        else if (cell_id_y + j >= ny)
+          neighbor_cell -= ny * nx;
+        if (cell_id_z + k < 0)
+          neighbor_cell += nz * ny * nx;
+        else if (cell_id_z + k >= nz)
+          neighbor_cell -= nz * ny * nx;
+
+        const int num_atoms_cell = cell_counts[neighbor_cell];
+        const int cell_offset = cell_count_sum[neighbor_cell];
+        for (int m = 0; m < num_atoms_cell; ++m) {
+          const int n2 = cell_contents[cell_offset + m];
+          if (n2 == n1)
+            continue;
+          double x12 = x[n2] - x1;
+          double y12 = y[n2] - y1;
+          double z12 = z[n2] - z1;
+          apply_mic(box, x12, y12, z12);
+          const double d2 = x12 * x12 + y12 * y12 + z12 * z12;
+          if (d2 < cutoff_square) {
+            if (count < cand_cap) {
+              g_NL[static_cast<size_t>(N) * count + n1] = n2;
+            }
+            ++count;
+          }
+        }
+      }
+    }
+  }
+  g_NN[n1] = (count <= cand_cap) ? count : cand_cap;
+  if (count > cand_cap) {
+    atomicMax(g_max_needed, count);
+  }
+}
+
+} // namespace
+
 template <typename real>
 ReaxFFEngine<real>::ReaxFFEngine(
   const ForceFieldHost& ff_host,
@@ -41,7 +151,6 @@ ReaxFFEngine<real>::ReaxFFEngine(
 {
   upload_parameters();
   allocate_buffers(num_atoms);
-  neighbor_manager_.initialize(rc_, num_atoms, ff_typed_.ctrl.max_nbrs);
 
   if (static_cast<int>(init_charges.size()) == num_atoms) {
     std::vector<real> q_real(num_atoms);
@@ -171,6 +280,104 @@ void ReaxFFEngine<real>::allocate_buffers(int num_atoms)
     qeq_adj_lam_.resize(N * 3, real(0.0));
   }
   qeq_scalars_.resize(24, 0.0);
+
+  const double rc_skin = rc_ + REAXFF_CAND_SKIN;
+  const double ratio = (rc_ > 0.0) ? (rc_skin / rc_) : 1.0;
+  cand_cap_ = std::max(1, static_cast<int>(ff_typed_.ctrl.max_nbrs * ratio * ratio * ratio));
+  cand_NN_.resize(N, 0);
+  cand_NL_.resize(static_cast<size_t>(N) * cand_cap_, 0);
+  cand_x0_.resize(N, 0.0);
+  cand_y0_.resize(N, 0.0);
+  cand_z0_.resize(N, 0.0);
+  cand_cell_contents_.resize(N, 0);
+  cand_flag_.resize(1, 0);
+  cand_initialized_ = false;
+}
+
+template <typename real>
+void ReaxFFEngine<real>::update_candidate_neighbors(Box& box, const GPU_Vector<double>& position)
+{
+  const int N = num_atoms_;
+  const int block_size = 256;
+  const int grid_size = (N + block_size - 1) / block_size;
+  const double* x = position.data();
+  const double* y = position.data() + N;
+  const double* z = position.data() + 2 * N;
+
+  if (cand_initialized_) {
+    CHECK(gpuMemset(cand_flag_.data(), 0, sizeof(int)));
+    const double thr_sq = 0.25 * REAXFF_CAND_SKIN * REAXFF_CAND_SKIN;
+    gpu_check_cand_displacement<<<grid_size, block_size>>>(
+      N,
+      box,
+      thr_sq,
+      x,
+      y,
+      z,
+      cand_x0_.data(),
+      cand_y0_.data(),
+      cand_z0_.data(),
+      cand_flag_.data());
+    GPU_CHECK_KERNEL
+    int need_rebuild = 0;
+    cand_flag_.copy_to_host(&need_rebuild, 1);
+    if (!need_rebuild)
+      return;
+  }
+
+  const double rc_skin = rc_ + REAXFF_CAND_SKIN;
+  const double rc_cell = 0.5 * rc_skin;
+  const double rc_inv = 2.0 / rc_skin;
+  const double cutoff_sq = rc_skin * rc_skin;
+
+  int num_bins[3];
+  box.get_num_bins(rc_cell, num_bins);
+  find_cell_list(
+    rc_cell,
+    num_bins,
+    box,
+    position,
+    cand_scan_,
+    cand_cell_count_,
+    cand_cell_count_sum_,
+    cand_cell_contents_);
+
+  while (true) {
+    CHECK(gpuMemset(cand_flag_.data(), 0, sizeof(int)));
+    gpu_build_reaxff_candidates<<<grid_size, block_size>>>(
+      box,
+      N,
+      cand_cap_,
+      cand_cell_count_.data(),
+      cand_cell_count_sum_.data(),
+      cand_cell_contents_.data(),
+      cand_NN_.data(),
+      cand_NL_.data(),
+      cand_flag_.data(),
+      x,
+      y,
+      z,
+      num_bins[0],
+      num_bins[1],
+      num_bins[2],
+      rc_inv,
+      cutoff_sq);
+    GPU_CHECK_KERNEL
+
+    int max_needed = 0;
+    cand_flag_.copy_to_host(&max_needed, 1);
+    if (max_needed > cand_cap_) {
+      cand_cap_ = std::max(cand_cap_ * 2, max_needed);
+      cand_NL_.resize(static_cast<size_t>(N) * cand_cap_, 0);
+      continue;
+    }
+    break;
+  }
+
+  CHECK(gpuMemcpy(cand_x0_.data(), x, sizeof(double) * N, gpuMemcpyDeviceToDevice));
+  CHECK(gpuMemcpy(cand_y0_.data(), y, sizeof(double) * N, gpuMemcpyDeviceToDevice));
+  CHECK(gpuMemcpy(cand_z0_.data(), z, sizeof(double) * N, gpuMemcpyDeviceToDevice));
+  cand_initialized_ = true;
 }
 
 template <typename real>
@@ -185,17 +392,16 @@ void ReaxFFEngine<real>::compute(
   const int N = static_cast<int>(type.size());
   if (N != num_atoms_) {
     allocate_buffers(N);
-    neighbor_manager_.initialize(rc_, N, ff_typed_.ctrl.max_nbrs);
     qeq_hist_count_ = 0;
   }
 
   ExpandedBox ebox{};
   const bool is_small_box = get_expanded_box(rc_, box, ebox);
   if (!is_small_box) {
-    neighbor_manager_.update(box, type, position);
+    update_candidate_neighbors(box, position);
   }
-  const GPU_Vector<int>& NN = neighbor_manager_.get_candidate_NN();
-  const GPU_Vector<int>& NL = neighbor_manager_.get_candidate_NL();
+  const GPU_Vector<int>& NN = cand_NN_;
+  const GPU_Vector<int>& NL = cand_NL_;
 
   CHECK(gpuMemset(pe_tmp_.data(), 0, sizeof(real) * N));
   CHECK(gpuMemset(f_tmp_.data(), 0, sizeof(real) * 3 * N));
