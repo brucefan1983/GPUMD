@@ -659,32 +659,12 @@ void DP::compute(
     return;
   int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 
-  // Build the neighbor list and edge schema on the GPU and run the exported
-  // model on device tensors (no host neighbor-list build, no per-step
-  // host-device transfers).  This path resolves neighbors by the minimum-image
-  // convention, which is valid only when the cutoff is smaller than half the
-  // box thickness along every periodic direction.  Smaller cells
-  // (cutoff >= L/2) use the host fallback below.  Box thicknesses are computed
-  // directly because Box::thickness_* is only populated as a side effect of
-  // get_num_bins, which has not run yet at this point.
-  {
-    // The reused global list spans rc + skin, so the minimum-image build is
-    // only unambiguous when every periodic thickness exceeds 2 * (rc + skin);
-    // thinner cells use the host fallback below. The skin here
-    // must match Neighbor::skin (1.0 A).
-    const double neighbor_rc = rc + 1.0;
-    const double volume = box.get_volume();
-    const double thickness_x = volume / box.get_area(0);
-    const double thickness_y = volume / box.get_area(1);
-    const double thickness_z = volume / box.get_area(2);
-    const bool mic_valid = (box.pbc_x == 0 || thickness_x > 2.0 * neighbor_rc) &&
-                           (box.pbc_y == 0 || thickness_y > 2.0 * neighbor_rc) &&
-                           (box.pbc_z == 0 || thickness_z > 2.0 * neighbor_rc);
-    if (mic_valid && deep_pot.supports_device_edge_inference()) {
-      compute_gpu_edges(
-        box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
-      return;
-    }
+  // The GPU-edge path uses a buffered minimum-image neighbor list.
+  // Smaller periodic cells use DeePMD's internal neighbor construction below.
+  if (!box.is_small_box(rc + dp_neighbor.get_skin()) && deep_pot.supports_device_edge_inference()) {
+    compute_gpu_edges(
+      box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+    return;
   }
 
   dp_neighbor.invalidate();

@@ -34,6 +34,7 @@ Major contributors:
 #include <cstring>
 
 #define BLOCK_SIZE_FORCE 128
+#define BIG_ILP_CUTOFF_SQUARE 50.0
 
 // there are most 6 intra-layer neighbors for TMD
 #define NNEI 6
@@ -106,6 +107,10 @@ ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms
   }
   if (num_types == 3) {
     initialize_sw_1985_3(fid_sw);
+  }
+
+  if (rc < rc_sw || rc * rc < BIG_ILP_CUTOFF_SQUARE) {
+    PRINT_INPUT_ERROR("ILP cutoff must cover the SW cutoff and normal-neighbor search radius.");
   }
 
   // initialize neighbor lists and some temp vectors
@@ -1142,7 +1147,6 @@ void ILP_TMD_SW::compute(
 
 #define USE_FIXED_NEIGHBOR 1
 #define UPDATE_TEMP 10
-#define BIG_ILP_CUTOFF_SQUARE 50.0
 // find force and related quantities
 void ILP_TMD_SW::compute_ilp(
   Box& box,
@@ -1153,7 +1157,7 @@ void ILP_TMD_SW::compute_ilp(
   GPU_Vector<double>& virial_per_atom,
   const std::vector<Group>& group)
 {
-  if (box.is_small_box(std::max({rc, rc_sw, sqrt(BIG_ILP_CUTOFF_SQUARE)}))) {
+  if (box.is_small_box(rc)) {
     PRINT_INPUT_ERROR("Cannot use small box for ILP-TMD-SW.");
   }
 

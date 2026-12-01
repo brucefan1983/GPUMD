@@ -1228,7 +1228,7 @@ void DFTD3::compute(
     check_elements(type);
   }
 
-  const bool is_small_box = get_expanded_box(std::max(rc_radial, rc_angular), box, ebox);
+  const bool is_small_box = get_expanded_box(rc_radial, box, ebox);
 
   if (is_small_box) {
     compute_small_box(
@@ -1273,6 +1273,9 @@ void DFTD3::initialize(
   const std::string& potential_file_name,
   const std::string& damping)
 {
+  if (!(rc_coordination_number > 0.0f && rc_potential >= rc_coordination_number)) {
+    PRINT_INPUT_ERROR("dftd3 requires 0 < coordination number cutoff <= potential cutoff.");
+  }
   rc_radial = rc_potential;
   rc_angular = rc_coordination_number;
 

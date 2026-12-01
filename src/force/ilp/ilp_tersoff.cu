@@ -30,6 +30,7 @@ Major contributors:
 #include <cstring>
 
 #define BLOCK_SIZE_FORCE 128
+#define BIG_ILP_CUTOFF_SQUARE 50.0
 
 // there are most 3 intra-layer neighbors for gr and hbn
 #define NNEI 3
@@ -127,6 +128,10 @@ ILP_TERSOFF::ILP_TERSOFF(FILE* fid_ilp, FILE* fid_tersoff, int num_types, int nu
 
   // read Tersoff potential parameter
   initialize_tersoff_1988(fid_tersoff, num_atoms);
+
+  if (rc < rc_tersoff || rc * rc < BIG_ILP_CUTOFF_SQUARE) {
+    PRINT_INPUT_ERROR("ILP cutoff must cover the Tersoff cutoff and normal-neighbor search radius.");
+  }
 
   // initialize neighbor lists and some temp vectors
   int max_neighbor_number = std::min(num_atoms, CUDA_MAX_NL_CBN);
@@ -1328,7 +1333,6 @@ void ILP_TERSOFF::compute(
 
 // #define USE_FIXED_NEIGHBOR 1
 #define UPDATE_TEMP 10
-#define BIG_ILP_CUTOFF_SQUARE 50.0
 // find force and related quantities
 void ILP_TERSOFF::compute_ilp(
   Box& box,
@@ -1339,7 +1343,7 @@ void ILP_TERSOFF::compute_ilp(
   GPU_Vector<double>& virial_per_atom,
   const std::vector<Group>& group)
 {
-  if (box.is_small_box(std::max({rc, rc_tersoff, sqrt(BIG_ILP_CUTOFF_SQUARE)}))) {
+  if (box.is_small_box(rc)) {
     PRINT_INPUT_ERROR("Cannot use small box for ILP-Tersoff.");
   }
 
