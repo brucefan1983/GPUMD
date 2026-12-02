@@ -3,15 +3,10 @@
 Confirms each keyword runs without error (exit code 0) and produces a parseable output file of
 the expected shape -- not physical correctness. See io_helpers.py's module docstring.
 
-GPUMD enforces a stricter constraint than plain minimum-image convention for the RDF-family
-commands (compute_rdf/adf/angular_rdf): box thickness must be >= 2.5x the cutoff in every
-periodic direction ("The box has a thickness < 2.5 RDF radial cutoffs in a periodic direction",
-confirmed against the real binary). bulk_C's box is the thinnest of this suite's structures, so
-rather than shrinking the cutoff to fit it (which would only ever sample the first coordination
-shell, not a representative RDF), these three cases request a 2x2x2 repeat of whatever structure
-they run against (CommandIOCase.repeat) to get enough headroom for a cutoff that spans a few
-coordination shells uniformly across all structures. compute_orientorder shares the same nominal
-cutoff for simplicity but has no such thickness constraint, so it runs unrepeated.
+The RDF-family commands and compute_orientorder require periodic box thicknesses
+greater than twice the search cutoff. The RDF-family cases repeat each structure
+2x2x2 to sample several coordination shells with a common cutoff.
+compute_orientorder uses a smaller cutoff that fits the unrepeated structures.
 
 compute_elastic runs a few tens of seconds per case (single-GPU measurement) -- comfortably
 `fast`. Crystalline structures only (bulk_C, bulk_perovskite); bulk_water is skipped below since
@@ -31,8 +26,7 @@ from test_parsing import read_dpdt_out
 
 pytestmark = pytest.mark.fast
 
-SAFE_CUTOFF = 1.6  # Angstrom; small, universally-safe cutoff for cutoff-based commands that
-# aren't subject to the RDF-family thickness constraint (currently just compute_orientorder).
+SAFE_CUTOFF = 1.6  # Angstrom; fits all unrepeated structures for compute_orientorder.
 RDF_CUTOFF = 3.0  # Angstrom; see module docstring -- paired with CommandIOCase.repeat=(2, 2, 2)
 # on the RDF-family cases below to give every structure enough box thickness for it.
 

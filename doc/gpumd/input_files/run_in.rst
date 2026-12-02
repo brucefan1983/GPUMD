@@ -128,6 +128,10 @@ Simulation setup
      - Add spring interactions to selected atom groups
      - No
      - No
+   * - :ref:`add_indenter <kw_add_indenter>`
+     - Apply the repulsive force of a virtual indenter
+     - No
+     - No
    * - :ref:`deposit <kw_deposit>`
      - Add atoms periodically during a deposition run
      - No

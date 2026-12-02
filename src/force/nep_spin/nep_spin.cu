@@ -1782,14 +1782,7 @@ void NEP_Spin::compute(
   if (!(box.pbc_x && box.pbc_y && box.pbc_z)) {
     PRINT_INPUT_ERROR("NEP_Spin requires periodic boundary conditions in all three directions.");
   }
-  const double volume = box.get_volume();
-  const double thickness_x = volume / box.get_area(0);
-  const double thickness_y = volume / box.get_area(1);
-  const double thickness_z = volume / box.get_area(2);
-  const double minimum_safe_thickness = neighbor_.minimum_safe_box_thickness(rc);
-  const bool is_small_box = (box.pbc_x && thickness_x < minimum_safe_thickness) ||
-                            (box.pbc_y && thickness_y < minimum_safe_thickness) ||
-                            (box.pbc_z && thickness_z < minimum_safe_thickness);
+  const bool is_small_box = box.is_small_box(rc + neighbor_.get_skin());
 
   constexpr int block_size = 64;
   const int grid_size = (N - 1) / block_size + 1;

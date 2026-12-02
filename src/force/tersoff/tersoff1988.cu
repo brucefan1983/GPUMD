@@ -503,6 +503,9 @@ void Tersoff1988::compute(
   const int number_of_atoms = type.size();
   int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
 
+  if (box.is_small_box(rc + 1.0)) {
+    PRINT_INPUT_ERROR("Cannot use small box for Tersoff1988.");
+  }
   neighbor_manager.update(box, type, position_per_atom);
 
   neighbor_manager.find_local_neighbor(
