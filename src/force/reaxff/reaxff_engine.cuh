@@ -69,20 +69,13 @@ private:
   GPU_Vector<HBondParamsT<real>> d_hbp_;
   GPU_Vector<LRTableEntryT<real>> d_lr_table_;
 
-  GPU_Vector<int> cand_NN_;
-  GPU_Vector<int> cand_NL_;
-  GPU_Vector<double> cand_x0_;
-  GPU_Vector<double> cand_y0_;
-  GPU_Vector<double> cand_z0_;
-  GPU_Exclusive_Scan cand_scan_;
-  GPU_Vector<int> cand_cell_count_;
-  GPU_Vector<int> cand_cell_count_sum_;
-  GPU_Vector<int> cand_cell_contents_;
-  GPU_Vector<int> cand_flag_;
+  NeighborManager neighbor_manager_;
   int cand_cap_ = 0;
-  bool cand_initialized_ = false;
-  double cand_h_[9] = {0.0};
-  int cand_pbc_[3] = {0, 0, 0};
+  GPU_Exclusive_Scan cap_scan_;
+  GPU_Vector<int> cap_cell_count_;
+  GPU_Vector<int> cap_cell_count_sum_;
+  GPU_Vector<int> cap_cell_contents_;
+  GPU_Vector<int> cap_max_needed_;
 
   GPU_Vector<int> bond_num_;
   GPU_Vector<BondDataT<real>> bond_list_;
@@ -128,7 +121,7 @@ private:
 
   void upload_parameters();
   void allocate_buffers(int num_atoms);
-  void update_candidate_neighbors(Box& box, const GPU_Vector<double>& position);
+  void ensure_candidate_capacity(Box& box, const GPU_Vector<double>& position);
 
   void solve_qeq(
     Box& box,
