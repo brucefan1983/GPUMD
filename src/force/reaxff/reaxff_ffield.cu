@@ -184,8 +184,10 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
   int ntypes = 0;
   if (!parse_int(toks[0], filename, lineno, ntypes, err))
     return false;
-  if (ntypes <= 0) {
-    err = filename + ": invalid atom type count";
+  constexpr int MAX_FF_TYPES = 64;
+  if (ntypes <= 0 || ntypes > MAX_FF_TYPES) {
+    err = filename + ":" + std::to_string(lineno) + ": invalid atom type count " +
+          std::to_string(ntypes) + " (supported range: 1.." + std::to_string(MAX_FF_TYPES) + ")";
     return false;
   }
   ff.num_ff_types = ntypes;
@@ -197,11 +199,12 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
     ++lineno;
   }
 
-  ff.sbp.assign(ntypes, SingleBodyParamsT<double>{});
-  ff.tbp.assign(ntypes * ntypes, TwoBodyParamsT<double>{});
-  ff.thbp.assign(ntypes * ntypes * ntypes, ThreeBodyHeaderT<double>{});
-  ff.fbp.assign(ntypes * ntypes * ntypes * ntypes, FourBodyHeaderT<double>{});
-  ff.hbp.assign(ntypes * ntypes * ntypes, HBondParamsT<double>{});
+  const size_t nt = static_cast<size_t>(ntypes);
+  ff.sbp.assign(nt, SingleBodyParamsT<double>{});
+  ff.tbp.assign(nt * nt, TwoBodyParamsT<double>{});
+  ff.thbp.assign(nt * nt * nt, ThreeBodyHeaderT<double>{});
+  ff.fbp.assign(nt * nt * nt * nt, FourBodyHeaderT<double>{});
+  ff.hbp.assign(nt * nt * nt, HBondParamsT<double>{});
   for (auto& hb : ff.hbp)
     hb.r0_hb = -1.0;
 
@@ -366,8 +369,10 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
     }
     const int j = j1 - 1;
     const int k = k1 - 1;
-    if (j < 0 || k < 0) {
-      err = filename + ":" + std::to_string(lineno) + ": invalid bond atom index";
+    if (j < 0 || k < 0 || j >= ntypes || k >= ntypes) {
+      err = filename + ":" + std::to_string(lineno) + ": bond atom type index out of range (" +
+            std::to_string(j1) + ", " + std::to_string(k1) + "; valid 1.." +
+            std::to_string(ntypes) + ")";
       return false;
     }
     double bvals[8] = {0.0};
@@ -467,6 +472,12 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
     }
     const int j = j1 - 1;
     const int k = k1 - 1;
+    if (j < 0 || k < 0 || j >= ntypes || k >= ntypes) {
+      err = filename + ":" + std::to_string(lineno) +
+            ": off-diagonal atom type index out of range (" + std::to_string(j1) + ", " +
+            std::to_string(k1) + "; valid 1.." + std::to_string(ntypes) + ")";
+      return false;
+    }
     double ovals[7] = {0.0};
     const int n_ov = ff.ctrl.lgflag ? 7 : 6;
     for (int c = 0; c < n_ov; ++c) {
@@ -520,6 +531,13 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
       return false;
     }
     const int j = j1 - 1, k = k1 - 1, l = l1 - 1;
+    if (j < 0 || k < 0 || l < 0 || j >= ntypes || k >= ntypes || l >= ntypes) {
+      err = filename + ":" + std::to_string(lineno) +
+            ": valence angle atom type index out of range (" + std::to_string(j1) + ", " +
+            std::to_string(k1) + ", " + std::to_string(l1) + "; valid 1.." +
+            std::to_string(ntypes) + ")";
+      return false;
+    }
     ThreeBodyParamT<double> prm{};
     if (
       !parse_double(toks[3], filename, lineno, prm.theta_00, err) ||
@@ -555,7 +573,7 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
     }
   }
 
-  std::vector<char> tor_flag(ntypes * ntypes * ntypes * ntypes, 0);
+  std::vector<char> tor_flag(nt * nt * nt * nt, 0);
   if (!read_nonempty_line(in, line, lineno)) {
     err = filename + ": missing torsion parameter count";
     return false;
@@ -584,6 +602,15 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
       return false;
     }
     const int j = j1 - 1, k = k1 - 1, l = l1 - 1, m = m1 - 1;
+    if (
+      j1 < 0 || j1 > ntypes || m1 < 0 || m1 > ntypes || k < 0 || k >= ntypes || l < 0 ||
+      l >= ntypes) {
+      err = filename + ":" + std::to_string(lineno) +
+            ": torsion atom type index out of range (" + std::to_string(j1) + ", " +
+            std::to_string(k1) + ", " + std::to_string(l1) + ", " + std::to_string(m1) +
+            "; valid 1.." + std::to_string(ntypes) + ", or 0 wildcard for outer atoms)";
+      return false;
+    }
     FourBodyParamT<double> prm{};
     if (
       !parse_double(toks[4], filename, lineno, prm.V1, err) ||
@@ -644,6 +671,13 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
         return false;
       }
       const int j = j1 - 1, k = k1 - 1, l = l1 - 1;
+      if (j < 0 || k < 0 || l < 0 || j >= ntypes || k >= ntypes || l >= ntypes) {
+        err = filename + ":" + std::to_string(lineno) +
+              ": hydrogen bond atom type index out of range (" + std::to_string(j1) + ", " +
+              std::to_string(k1) + ", " + std::to_string(l1) + "; valid 1.." +
+              std::to_string(ntypes) + ")";
+        return false;
+      }
       double r0 = 0.0, p1 = 0.0, p2 = 0.0, p3 = 0.0;
       if (
         !parse_double(toks[3], filename, lineno, r0, err) ||
