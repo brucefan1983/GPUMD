@@ -4,7 +4,7 @@ Fixed-topology molecular force field
 ************************************
 
 Use two files to assign Lennard-Jones (LJ) interactions, harmonic bonds, harmonic angles,
-periodic proper dihedrals and fixed atomic charges to a fixed list of atoms::
+periodic proper dihedrals, harmonic improper dihedrals and fixed atomic charges to a fixed list of atoms::
 
   potential forcefield.in topology.in
 
@@ -230,3 +230,54 @@ the virial on atom :math:`i` is
 where each displacement follows the same periodically unwrapped chain and
 :math:`\mathbf F_i` is the force from this term. Define bond stretching,
 angle bending and any 1–4 LJ or Coulomb scaling in their own sections.
+
+Harmonic improper dihedrals
+===========================
+
+Use an improper dihedral to restrain four atoms toward a specified signed
+angle. For example, the carbonyl carbon in formamide has three neighbors.
+With the atom indices shown below, the planar configuration has
+:math:`\chi=0`:
+
+.. math::
+
+   \begin{array}{ccccc}
+       && \mathrm{O}(1) && \\
+       && \Vert && \\
+       && \mathrm{C}(0) && \\
+       & / && \backslash & \\
+       \mathrm{N}(2) &&&& \mathrm{H}(3)
+   \end{array}
+
+Append the type ID, force constant :math:`k_\chi\geq 0` in eV/rad² and
+equilibrium angle :math:`\chi_0` in degrees (from −180 to 180 inclusive)
+to the force-field file::
+
+  improper_types 1
+  0 3.0 0
+
+In the topology, give four distinct atom indices and the improper type ID.
+**The first atom I is the center.** The next three entries J, K and L give
+its neighbors in the order used to define the angle. For the example above::
+
+  impropers 1
+  0 1 2 3 0
+
+Take the periodic displacements from I to J, K and L independently, using
+the same image convention as for bonds. In that geometry, project J→I and
+K→L onto the plane perpendicular to J→K. The signed angle from the first
+projection to the second follows the right-hand rule about J→K. Interchanging
+J and K reverses the sign. List each ordered quartet and type once. Specify
+bonds, angles and pair exclusions separately.
+
+The energy is :math:`U=\tfrac12 k_\chi\Delta^2`, where :math:`\Delta` is the
+shortest signed angular displacement from :math:`\chi_0` to :math:`\chi` in
+radians. At exactly :math:`|\Delta|=\pi`, both rotation directions lower the
+energy equally. GPUMD retains the energy and uses zero torque. If either
+plane is undefined, the term contributes zero energy, force and virial.
+
+Atom I receives the full term energy. The contribution to the virial on
+each atom :math:`i` is :math:`\mathbf r_{Ii}\otimes\mathbf F_i`, where
+:math:`\mathbf r_{Ii}` points from the center to the selected image of atom
+:math:`i`, and :math:`\mathbf F_i` is its force from this improper. The
+center's virial contribution is zero.

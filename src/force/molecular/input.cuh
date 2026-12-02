@@ -32,6 +32,11 @@ struct MolecularDihedralType {
   double phase_pi_; // Phase in units of pi, reduced to [-1, 1].
 };
 
+struct MolecularImproperType {
+  float k_;
+  double equilibrium_pi_; // Signed equilibrium angle in units of pi.
+};
+
 struct MolecularInput {
   double cutoff_;
   double pppm_spacing_ = 0.0;
@@ -48,6 +53,9 @@ struct MolecularInput {
   std::vector<MolecularDihedralType> dihedral_types_;
   std::vector<MolecularDihedral> dihedrals_;
   std::vector<int> dihedral_offsets_, dihedral_indices_;
+  std::vector<MolecularImproperType> improper_types_;
+  std::vector<MolecularDihedral> impropers_;
+  std::vector<int> improper_offsets_, improper_indices_;
 };
 
 MolecularInput read_molecular_input(

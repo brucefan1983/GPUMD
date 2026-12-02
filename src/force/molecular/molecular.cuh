@@ -25,6 +25,7 @@ class PPPM;
 struct MolecularAngle;
 struct MolecularDihedral;
 struct MolecularDihedralType;
+struct MolecularImproperType;
 
 class Molecular : public Potential
 {
@@ -57,6 +58,9 @@ private:
   GPU_Vector<MolecularDihedral> dihedrals_;
   GPU_Vector<MolecularDihedralType> dihedral_types_;
   GPU_Vector<int> dihedral_offsets_, dihedral_indices_;
+  GPU_Vector<MolecularDihedral> impropers_;
+  GPU_Vector<MolecularImproperType> improper_types_;
+  GPU_Vector<int> improper_offsets_, improper_indices_;
   GPU_Vector<MolecularAngle> angles_;
   GPU_Vector<int> angle_offsets_, angle_indices_;
   GPU_Vector<float> angle_k_, angle_theta0_, angle_pi_minus_theta0_;

@@ -14,7 +14,7 @@
 */
 
 /*----------------------------------------------------------------------------80
-Lennard-Jones, harmonic bond, and harmonic angle forces for fixed molecular topologies.
+Nonbonded and bonded forces for fixed molecular topologies.
 
 Major contributors:
   Zheyong Fan: Initial implementation.
@@ -87,6 +87,12 @@ Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom)
     copy_to_gpu(input.dihedral_types_, dihedral_types_);
     copy_to_gpu(input.dihedral_offsets_, dihedral_offsets_);
     copy_to_gpu(input.dihedral_indices_, dihedral_indices_);
+  }
+  if (!input.impropers_.empty()) {
+    copy_to_gpu(input.impropers_, impropers_);
+    copy_to_gpu(input.improper_types_, improper_types_);
+    copy_to_gpu(input.improper_offsets_, improper_offsets_);
+    copy_to_gpu(input.improper_indices_, improper_indices_);
   }
   if (!input.angles_.empty()) {
     copy_to_gpu(input.angles_, angles_);
@@ -620,7 +626,7 @@ __device__ void half_phase_sincos(double arg, double& sine, double& cosine)
 }
 
 template <typename T>
-__device__ bool add_dihedral(
+__device__ bool dihedral_vectors(
   const Box& box,
   const size_t N,
   const double* position,
@@ -628,14 +634,125 @@ __device__ bool add_dihedral(
   const MolecularDihedralType& type,
   int role,
   T min_sine_squared,
+  T a[3],
+  T b[3],
+  T c[3],
+  T arm[3])
+{
+  // Large multiplicity amplifies phase rounding; select double before computing the geometry.
+  if (min_sine_squared > 0 && type.multiplicity_ > 32) {
+    return false;
+  }
+  bond_vector(box, N, position, term.atoms_[1], term.atoms_[0], a);
+  bond_vector(box, N, position, term.atoms_[2], term.atoms_[1], b);
+  bond_vector(box, N, position, term.atoms_[3], term.atoms_[2], c);
+  // Each central atom of a proper dihedral owns half the site energy.
+  for (int d = 0; d < 3; ++d) {
+    arm[d] = (role < 2 ? T(-0.5) : T(0.5)) * b[d];
+    if (role == 0) {
+      arm[d] -= a[d];
+    } else if (role == 3) {
+      arm[d] += c[d];
+    }
+  }
+  return true;
+}
+
+template <typename T>
+__device__ bool dihedral_vectors(
+  const Box& box,
+  const size_t N,
+  const double* position,
+  const MolecularDihedral& term,
+  const MolecularImproperType&,
+  int role,
+  T min_sine_squared,
+  T a[3],
+  T b[3],
+  T c[3],
+  T arm[3])
+{
+  bond_vector(box, N, position, term.atoms_[1], term.atoms_[0], a);
+  // All three neighbors use the periodic image selected relative to atom I.
+  T ik[3], il[3];
+  bond_vector(box, N, position, term.atoms_[2], term.atoms_[0], ik);
+  bond_vector(box, N, position, term.atoms_[3], term.atoms_[0], il);
+  for (int d = 0; d < 3; ++d) {
+    switch (role) {
+      case 0:
+        arm[d] = T(0);
+        break;
+      case 1:
+        arm[d] = a[d];
+        break;
+      case 2:
+        arm[d] = ik[d];
+        break;
+      default:
+        arm[d] = il[d];
+        break;
+    }
+    b[d] = ik[d] - a[d];
+    c[d] = il[d] - ik[d];
+  }
+  if (dot(b, b) < min_sine_squared * dot(a, a) || dot(c, c) < min_sine_squared * dot(ik, ik)) {
+    return false;
+  }
+  return true;
+}
+
+template <typename T>
+__device__ bool dihedral_energy_torque(
+  const MolecularDihedralType& type, int role, T phi_pi, float& energy, T& torque)
+{
+  T sine, cosine;
+  half_phase_sincos(type.multiplicity_ * phi_pi - T(type.phase_pi_), sine, cosine);
+  torque = (T(2) * sine * cosine) * type.k_ * type.multiplicity_;
+  if (role == 1 || role == 2) {
+    energy += type.k_ * cosine * cosine;
+  }
+  return true;
+}
+
+template <typename T>
+__device__ bool dihedral_energy_torque(
+  const MolecularImproperType& type, int role, T phi_pi, float& energy, T& torque)
+{
+  T delta = phi_pi - T(type.equilibrium_pi_);
+  if (delta > T(1)) {
+    delta -= T(2);
+  } else if (delta < T(-1)) {
+    delta += T(2);
+  }
+  // Resolve the side of the discontinuous torque from double positions near the cusp.
+  if (sizeof(T) == sizeof(float) && ::fabs(delta) > T(1 - 128 * FLT_EPSILON)) {
+    return false;
+  }
+  const T radians = delta * T(3.14159265358979323846);
+  if (role == 0) {
+    energy += T(0.5) * type.k_ * radians * radians;
+  }
+  torque = ::fabs(delta) == T(1) ? T(0) : -type.k_ * radians;
+  return true;
+}
+
+template <typename T, typename Parameter>
+__device__ bool add_dihedral(
+  const Box& box,
+  const size_t N,
+  const double* position,
+  const MolecularDihedral& term,
+  const Parameter& type,
+  int role,
+  T min_sine_squared,
   float& energy,
   float force_sum[3],
   float w[3][3])
 {
-  T a[3], b[3], c[3], left[3], right[3];
-  bond_vector(box, N, position, term.atoms_[1], term.atoms_[0], a);
-  bond_vector(box, N, position, term.atoms_[2], term.atoms_[1], b);
-  bond_vector(box, N, position, term.atoms_[3], term.atoms_[2], c);
+  T a[3], b[3], c[3], arm[3], left[3], right[3];
+  if (!dihedral_vectors(box, N, position, term, type, role, min_sine_squared, a, b, c, arm)) {
+    return false;
+  }
   cross_product(a, b, left);
   cross_product(b, c, right);
   const T b2 = dot(b, b), l2 = dot(left, left), r2 = dot(right, right);
@@ -650,37 +767,29 @@ __device__ bool add_dihedral(
   T twist[3];
   cross_product(left, right, twist);
   const T phi_pi = ::atan2(dot(twist, b) / length, dot(left, right)) / T(3.14159265358979323846);
-  T sine, cosine;
-  half_phase_sincos(type.multiplicity_ * phi_pi - T(type.phase_pi_), sine, cosine);
-  const T torque = (T(2) * sine * cosine) * type.k_ * type.multiplicity_;
-  if (role == 1 || role == 2) {
-    energy += type.k_ * cosine * cosine;
+  T torque;
+  if (!dihedral_energy_torque(type, role, phi_pi, energy, torque)) {
+    return false;
   }
 
   const T p = dot(a, b) / b2, q = dot(c, b) / b2;
-  T local_force[3], arm[3];
+  T local_force[3];
   for (int d = 0; d < 3; ++d) {
     const T fa = -torque * (length / l) * left[d];
     const T fd = torque * (length / r) * right[d];
     const T transfer = q * fd - p * fa;
-    // Each central atom owns half the site energy. Average the two unwrapped
-    // displacements from those sites to this atom, using consecutive bonds only.
     switch (role) {
       case 0:
         local_force[d] = fa;
-        arm[d] = -a[d] - T(0.5) * b[d];
         break;
       case 1:
         local_force[d] = transfer - fa;
-        arm[d] = -T(0.5) * b[d];
         break;
       case 2:
         local_force[d] = -transfer - fd;
-        arm[d] = T(0.5) * b[d];
         break;
       default:
         local_force[d] = fd;
-        arm[d] = T(0.5) * b[d] + c[d];
         break;
     }
     force_sum[d] += local_force[d];
@@ -693,11 +802,12 @@ __device__ bool add_dihedral(
   return true;
 }
 
+template <typename Parameter>
 __global__ void find_dihedral_force(
   const Box box,
   const size_t N,
   const MolecularDihedral* terms,
-  const MolecularDihedralType* types,
+  const Parameter* types,
   const int* offsets,
   const int* indices,
   const double* position,
@@ -713,15 +823,13 @@ __global__ void find_dihedral_force(
   for (int p = offsets[i]; p < offsets[i + 1]; ++p) {
     const int entry = indices[p], role = entry % 4;
     const MolecularDihedral& term = terms[entry / 4];
-    const MolecularDihedralType& type = types[term.type_];
+    const Parameter& type = types[term.type_];
     if (type.k_ == 0.0f) {
       continue;
     }
-    // A small bend loses precision in a float plane normal. Large multiplicity
-    // also amplifies phase rounding. Re-evaluate those terms from the double positions.
-    if (
-      type.multiplicity_ > 32 ||
-      !add_dihedral(box, N, position, term, type, role, 1.0f / (128 * 128), energy, force_sum, w)) {
+    // Retry ill-conditioned geometries and phases from the original double positions.
+    if (!add_dihedral(
+          box, N, position, term, type, role, 1.0f / (128 * 128), energy, force_sum, w)) {
       add_dihedral(box, N, position, term, type, role, 0.0, energy, force_sum, w);
     }
   }
@@ -857,6 +965,20 @@ void Molecular::compute(
       dihedral_types_.data(),
       dihedral_offsets_.data(),
       dihedral_indices_.data(),
+      position.data(),
+      potential.data(),
+      force.data(),
+      virial.data());
+    GPU_CHECK_KERNEL
+  }
+  if (impropers_.size() > 0) {
+    find_dihedral_force<<<grid_size, block_size>>>(
+      box,
+      N,
+      impropers_.data(),
+      improper_types_.data(),
+      improper_offsets_.data(),
+      improper_indices_.data(),
       position.data(),
       potential.data(),
       force.data(),
