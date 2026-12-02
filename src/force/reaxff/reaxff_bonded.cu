@@ -557,8 +557,8 @@ __global__ void gpu_torsion_angles(
         }
 
         if (dihedral_ok) {
-          const real dsin_ijk_dc = (sin_ijk > real(1.0e-5)) ? (-cos_ijk / sin_ijk) : real(0.0);
-          const real dsin_jkl_dc = (sin_jkl > real(1.0e-5)) ? (-cos_jkl / sin_jkl) : real(0.0);
+          const real dsin_ijk_dc = -cos_ijk / sin_ijk;
+          const real dsin_jkl_dc = -cos_jkl / sin_jkl;
 
           real g_ij[3], g_jk[3], g_kl[3];
           for (int c = 0; c < 3; ++c) {
