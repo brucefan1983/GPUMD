@@ -81,12 +81,11 @@ static __device__ __forceinline__ void try_record_bond(
   }
 }
 
-template <typename real, bool is_small_box, bool use_row_major>
+template <typename real, bool use_row_major>
 __global__ void gpu_build_bond_list_and_uncorrected_bo(
   const DeviceParamsT<real> params,
   const int N,
   const Box box,
-  const ExpandedBox ebox,
   const int* __restrict__ g_NN,
   const int* __restrict__ g_NL,
   const int* __restrict__ g_type,
@@ -118,78 +117,41 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
   int nhb = 0;
   real total_bo_p = real(0.0);
 
-  if (is_small_box) {
-    for (int j = 0; j < N; ++j) {
-      const int tj = params.map_type(g_type[j]);
-      const TwoBodyParamsT<real>& twbp = params.tbp[params.idx2(ti, tj)];
-      const double dx0 = g_x[j] - xi;
-      const double dy0 = g_y[j] - yi;
-      const double dz0 = g_z[j] - zi;
-      for (int ia = 0; ia < ebox.num_cells[0]; ++ia) {
-        for (int ib = 0; ib < ebox.num_cells[1]; ++ib) {
-          for (int ic = 0; ic < ebox.num_cells[2]; ++ic) {
-            if (ia == 0 && ib == 0 && ic == 0 && j == i)
-              continue;
-            real xij, yij, zij;
-            apply_mic_small_box<real>(box, ebox, ia, ib, ic, dx0, dy0, dz0, xij, yij, zij);
-            const real r2 = xij * xij + yij * yij + zij * zij;
-            if (r2 > real(1.0e-10) && r2 <= bond_cut2) {
-              try_record_bond<real>(
-                i,
-                j,
-                xij,
-                yij,
-                zij,
-                r2,
-                twbp,
-                params.ctrl.bo_cut,
-                max_bonds,
-                nb,
-                total_bo_p,
-                g_bond_list,
-                g_overflow_flags);
-            }
-          }
-        }
+  const int nn = g_NN[i];
+  const size_t row = static_cast<size_t>(i) * params.ctrl.max_nbrs;
+  for (int m = 0; m < nn; ++m) {
+    const int j = use_row_major ? g_NL[row + m] : g_NL[static_cast<size_t>(N) * m + i];
+    real xij = static_cast<real>(r_ldg(&g_x[j]) - xi);
+    real yij = static_cast<real>(r_ldg(&g_y[j]) - yi);
+    real zij = static_cast<real>(r_ldg(&g_z[j]) - zi);
+    apply_mic(box, xij, yij, zij);
+    const real r2 = xij * xij + yij * yij + zij * zij;
+    if (r2 < real(1.0e-10))
+      continue;
+
+    const int tj = params.map_type(g_type[j]);
+    if (sbp_i.p_hbond == 1 && params.sbp[tj].p_hbond == 2 && r2 < hbond_cut2) {
+      if (nhb < max_hbonds) {
+        g_hbond_list[static_cast<size_t>(i) * max_hbonds + nhb++] = j;
+      } else {
+        g_overflow_flags[2] = 1;
       }
     }
-  } else {
-    const int nn = g_NN[i];
-    const size_t row = static_cast<size_t>(i) * params.ctrl.max_nbrs;
-    for (int m = 0; m < nn; ++m) {
-      const int j = use_row_major ? g_NL[row + m] : g_NL[static_cast<size_t>(N) * m + i];
-      real xij = static_cast<real>(r_ldg(&g_x[j]) - xi);
-      real yij = static_cast<real>(r_ldg(&g_y[j]) - yi);
-      real zij = static_cast<real>(r_ldg(&g_z[j]) - zi);
-      apply_mic(box, xij, yij, zij);
-      const real r2 = xij * xij + yij * yij + zij * zij;
-      if (r2 < real(1.0e-10))
-        continue;
-
-      const int tj = params.map_type(g_type[j]);
-      if (sbp_i.p_hbond == 1 && params.sbp[tj].p_hbond == 2 && r2 < hbond_cut2) {
-        if (nhb < max_hbonds) {
-          g_hbond_list[static_cast<size_t>(i) * max_hbonds + nhb++] = j;
-        } else {
-          g_overflow_flags[2] = 1;
-        }
-      }
-      if (r2 <= bond_cut2) {
-        try_record_bond<real>(
-          i,
-          j,
-          xij,
-          yij,
-          zij,
-          r2,
-          params.tbp[params.idx2(ti, tj)],
-          params.ctrl.bo_cut,
-          max_bonds,
-          nb,
-          total_bo_p,
-          g_bond_list,
-          g_overflow_flags);
-      }
+    if (r2 <= bond_cut2) {
+      try_record_bond<real>(
+        i,
+        j,
+        xij,
+        yij,
+        zij,
+        r2,
+        params.tbp[params.idx2(ti, tj)],
+        params.ctrl.bo_cut,
+        max_bonds,
+        nb,
+        total_bo_p,
+        g_bond_list,
+        g_overflow_flags);
     }
   }
 
@@ -445,8 +407,6 @@ __global__ void gpu_bo_forces_pass2(
 template <typename real>
 void ReaxFFEngine<real>::compute_bond_orders(
   Box& box,
-  bool is_small_box,
-  const ExpandedBox& ebox,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
   const GPU_Vector<int>& NN,
@@ -458,33 +418,14 @@ void ReaxFFEngine<real>::compute_bond_orders(
   for (;;) {
     CHECK(gpuMemset(overflow_flags_.data() + 1, 0, sizeof(int) * 2));
 
-    if (is_small_box) {
-      gpu_build_bond_list_and_uncorrected_bo<real, true, false><<<grid, BO_BLOCK_SIZE>>>(
-        d_params_,
-        N,
-        box,
-        ebox,
-        nullptr,
-        nullptr,
-        type.data(),
-        position.data(),
-        position.data() + N,
-        position.data() + 2 * N,
-        bond_num_.data(),
-        bond_list_.data(),
-        atom_state_.data(),
-        hbond_num_.data(),
-        nullptr,
-        overflow_flags_.data());
-    } else if (
+    if (
       d_params_.ctrl.qeq_flag != 0 && d_params_.ctrl.qeq_freq == 1 &&
       d_params_.ctrl.nonb_cut >= d_params_.ctrl.bond_cut &&
       d_params_.ctrl.nonb_cut >= d_params_.ctrl.hbond_cut) {
-      gpu_build_bond_list_and_uncorrected_bo<real, false, true><<<grid, BO_BLOCK_SIZE>>>(
+      gpu_build_bond_list_and_uncorrected_bo<real, true><<<grid, BO_BLOCK_SIZE>>>(
         d_params_,
         N,
         box,
-        ebox,
         qeq_H_nn_.data(),
         qeq_H_nbr_.data(),
         type.data(),
@@ -498,11 +439,10 @@ void ReaxFFEngine<real>::compute_bond_orders(
         hbond_list_.data(),
         overflow_flags_.data());
     } else {
-      gpu_build_bond_list_and_uncorrected_bo<real, false, false><<<grid, BO_BLOCK_SIZE>>>(
+      gpu_build_bond_list_and_uncorrected_bo<real, false><<<grid, BO_BLOCK_SIZE>>>(
         d_params_,
         N,
         box,
-        ebox,
         NN.data(),
         NL.data(),
         type.data(),
@@ -589,16 +529,12 @@ void ReaxFFEngine<real>::compute_bond_order_forces()
 
 template void ReaxFFEngine<float>::compute_bond_orders(
   Box&,
-  bool,
-  const ExpandedBox&,
   const GPU_Vector<int>&,
   const GPU_Vector<double>&,
   const GPU_Vector<int>&,
   const GPU_Vector<int>&);
 template void ReaxFFEngine<double>::compute_bond_orders(
   Box&,
-  bool,
-  const ExpandedBox&,
   const GPU_Vector<int>&,
   const GPU_Vector<double>&,
   const GPU_Vector<int>&,

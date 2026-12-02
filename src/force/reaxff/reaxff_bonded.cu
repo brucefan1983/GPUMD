@@ -223,8 +223,10 @@ __global__ void gpu_valence_angles(
   const real prod_SBO = r_exp(-sum_bo8);
   const real Delta_boc_j = g_state[j].Delta_boc_corr;
   const real Delta_val_j = g_state[j].Delta_val;
-  const real nlp_j = g_state[j].nlp;
-  const real sbo_coeff = -Delta_boc_j - p_val8 * nlp_j;
+  const bool use_lp_sbo = (g_state[j].vlpex < real(0.0));
+  const real nlp_sbo = use_lp_sbo ? g_state[j].nlp : real(0.0);
+  const real dDelta_lp_sbo = use_lp_sbo ? g_state[j].dDelta_lp : real(0.0);
+  const real sbo_coeff = -Delta_boc_j - p_val8 * nlp_sbo;
   const real SBO = SBOp + (real(1.0) - prod_SBO) * sbo_coeff;
 
   real SBO2 = real(0.0);
@@ -374,7 +376,7 @@ __global__ void gpu_valence_angles(
 
   if (dE_dSBO_total != real(0.0)) {
     dE_dDelta_j_total +=
-      dE_dSBO_total * (real(1.0) - prod_SBO) * (-real(1.0) + p_val8 * g_state[j].dDelta_lp);
+      dE_dSBO_total * (real(1.0) - prod_SBO) * (-real(1.0) + p_val8 * dDelta_lp_sbo);
     for (int m = 0; m < nb; ++m) {
       BondDataT<real>& b = g_bond_list[static_cast<size_t>(j) * max_bonds + m];
       atomicAdd(&b.Cdbopi, dE_dSBO_total);
@@ -479,27 +481,28 @@ __global__ void gpu_torsion_angles(
 
         real cos_omega, sin_ijk, sin_jkl;
         real dcos_ddij[3], dcos_ddjk[3], dcos_ddkl[3];
-        if (!eval_dihedral_geometry<real>(
-              d_ij, d_jk, d_kl, cos_omega, sin_ijk, sin_jkl, dcos_ddij, dcos_ddjk, dcos_ddkl)) {
-          continue;
-        }
+        const bool dihedral_ok = eval_dihedral_geometry<real>(
+          d_ij, d_jk, d_kl, cos_omega, sin_ijk, sin_jkl, dcos_ddij, dcos_ddjk, dcos_ddkl);
 
-        real cos_jkl, sin_jkl_ang, th_jkl;
-        real dcos_jkl_drkj[3], dcos_jkl_drkl[3];
-        eval_angle_geometry<real>(
-          -b_jk.dx,
-          -b_jk.dy,
-          -b_jk.dz,
-          b_jk.d,
-          b_kl.dx,
-          b_kl.dy,
-          b_kl.dz,
-          b_kl.d,
-          cos_jkl,
-          sin_jkl_ang,
-          th_jkl,
-          dcos_jkl_drkj,
-          dcos_jkl_drkl);
+        real cos_jkl = real(0.0), sin_jkl_ang = real(0.0), th_jkl = real(0.0);
+        real dcos_jkl_drkj[3] = {real(0.0), real(0.0), real(0.0)};
+        real dcos_jkl_drkl[3] = {real(0.0), real(0.0), real(0.0)};
+        if (dihedral_ok) {
+          eval_angle_geometry<real>(
+            -b_jk.dx,
+            -b_jk.dy,
+            -b_jk.dz,
+            b_jk.d,
+            b_kl.dx,
+            b_kl.dy,
+            b_kl.dz,
+            b_kl.d,
+            cos_jkl,
+            sin_jkl_ang,
+            th_jkl,
+            dcos_jkl_drkj,
+            dcos_jkl_drkl);
+        }
 
         real e_tors, e_conj;
         real dE_dcw, dE_dsin_ijk, dE_dsin_jkl;
@@ -553,56 +556,58 @@ __global__ void gpu_torsion_angles(
           atomicAdd(&g_state[k].CdDelta_r[2], -d_jk[2] * dE_dDjk);
         }
 
-        const real dsin_ijk_dc = (sin_ijk > real(1.0e-5)) ? (-cos_ijk / sin_ijk) : real(0.0);
-        const real dsin_jkl_dc = (sin_jkl > real(1.0e-5)) ? (-cos_jkl / sin_jkl) : real(0.0);
+        if (dihedral_ok) {
+          const real dsin_ijk_dc = (sin_ijk > real(1.0e-5)) ? (-cos_ijk / sin_ijk) : real(0.0);
+          const real dsin_jkl_dc = (sin_jkl > real(1.0e-5)) ? (-cos_jkl / sin_jkl) : real(0.0);
 
-        real g_ij[3], g_jk[3], g_kl[3];
-        for (int c = 0; c < 3; ++c) {
-          g_ij[c] = (dE_dcw * dcos_ddij[c] - dE_dsin_ijk * dsin_ijk_dc * dcos_ijk_drji[c]) *
-                    kcal_to_ev<real>();
-          g_jk[c] = (dE_dcw * dcos_ddjk[c] + dE_dsin_ijk * dsin_ijk_dc * dcos_ijk_drjk[c] -
-                     dE_dsin_jkl * dsin_jkl_dc * dcos_jkl_drkj[c]) *
-                    kcal_to_ev<real>();
-          g_kl[c] = (dE_dcw * dcos_ddkl[c] + dE_dsin_jkl * dsin_jkl_dc * dcos_jkl_drkl[c]) *
-                    kcal_to_ev<real>();
+          real g_ij[3], g_jk[3], g_kl[3];
+          for (int c = 0; c < 3; ++c) {
+            g_ij[c] = (dE_dcw * dcos_ddij[c] - dE_dsin_ijk * dsin_ijk_dc * dcos_ijk_drji[c]) *
+                      kcal_to_ev<real>();
+            g_jk[c] = (dE_dcw * dcos_ddjk[c] + dE_dsin_ijk * dsin_ijk_dc * dcos_ijk_drjk[c] -
+                       dE_dsin_jkl * dsin_jkl_dc * dcos_jkl_drkj[c]) *
+                      kcal_to_ev<real>();
+            g_kl[c] = (dE_dcw * dcos_ddkl[c] + dE_dsin_jkl * dsin_jkl_dc * dcos_jkl_drkl[c]) *
+                      kcal_to_ev<real>();
+          }
+
+          // Energy U_j is owned by j: forces on i, j, k, l and exact owner-j per-atom virials
+          atomicAdd(&g_fx[i], g_ij[0]);
+          atomicAdd(&g_fy[i], g_ij[1]);
+          atomicAdd(&g_fz[i], g_ij[2]);
+          atomicAdd(&g_fx[j], g_jk[0] - g_ij[0]);
+          atomicAdd(&g_fy[j], g_jk[1] - g_ij[1]);
+          atomicAdd(&g_fz[j], g_jk[2] - g_ij[2]);
+          atomicAdd(&g_fx[k], g_kl[0] - g_jk[0]);
+          atomicAdd(&g_fy[k], g_kl[1] - g_jk[1]);
+          atomicAdd(&g_fz[k], g_kl[2] - g_jk[2]);
+          atomicAdd(&g_fx[l], -g_kl[0]);
+          atomicAdd(&g_fy[l], -g_kl[1]);
+          atomicAdd(&g_fz[l], -g_kl[2]);
+
+          add_atom_virial<real>(
+            i, N, d_ij[0], d_ij[1], d_ij[2], -g_ij[0], -g_ij[1], -g_ij[2], g_virial);
+          add_atom_virial<real>(
+            k,
+            N,
+            -d_jk[0],
+            -d_jk[1],
+            -d_jk[2],
+            g_jk[0] - g_kl[0],
+            g_jk[1] - g_kl[1],
+            g_jk[2] - g_kl[2],
+            g_virial);
+          add_atom_virial<real>(
+            l,
+            N,
+            -(d_jk[0] + d_kl[0]),
+            -(d_jk[1] + d_kl[1]),
+            -(d_jk[2] + d_kl[2]),
+            g_kl[0],
+            g_kl[1],
+            g_kl[2],
+            g_virial);
         }
-
-        // Energy U_j is owned by j: forces on i, j, k, l and exact owner-j per-atom virials
-        atomicAdd(&g_fx[i], g_ij[0]);
-        atomicAdd(&g_fy[i], g_ij[1]);
-        atomicAdd(&g_fz[i], g_ij[2]);
-        atomicAdd(&g_fx[j], g_jk[0] - g_ij[0]);
-        atomicAdd(&g_fy[j], g_jk[1] - g_ij[1]);
-        atomicAdd(&g_fz[j], g_jk[2] - g_ij[2]);
-        atomicAdd(&g_fx[k], g_kl[0] - g_jk[0]);
-        atomicAdd(&g_fy[k], g_kl[1] - g_jk[1]);
-        atomicAdd(&g_fz[k], g_kl[2] - g_jk[2]);
-        atomicAdd(&g_fx[l], -g_kl[0]);
-        atomicAdd(&g_fy[l], -g_kl[1]);
-        atomicAdd(&g_fz[l], -g_kl[2]);
-
-        add_atom_virial<real>(
-          i, N, d_ij[0], d_ij[1], d_ij[2], -g_ij[0], -g_ij[1], -g_ij[2], g_virial);
-        add_atom_virial<real>(
-          k,
-          N,
-          -d_jk[0],
-          -d_jk[1],
-          -d_jk[2],
-          g_jk[0] - g_kl[0],
-          g_jk[1] - g_kl[1],
-          g_jk[2] - g_kl[2],
-          g_virial);
-        add_atom_virial<real>(
-          l,
-          N,
-          -(d_jk[0] + d_kl[0]),
-          -(d_jk[1] + d_kl[1]),
-          -(d_jk[2] + d_kl[2]),
-          g_kl[0],
-          g_kl[1],
-          g_kl[2],
-          g_virial);
       }
     }
   }
@@ -670,12 +675,11 @@ static __device__ __forceinline__ void accum_hbond_triplet(
     j, k, N, xjk, yjk, zjk, g_jk[0], g_jk[1], g_jk[2], g_fx, g_fy, g_fz, g_virial);
 }
 
-template <typename real, bool is_small_box>
+template <typename real>
 __global__ void gpu_hydrogen_bonds(
   const DeviceParamsT<real> params,
   const int N,
   const Box box,
-  const ExpandedBox ebox,
   const int* __restrict__ g_type,
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
@@ -699,7 +703,7 @@ __global__ void gpu_hydrogen_bonds(
     return;
 
   const int nb_j = g_bond_num[j];
-  const int nhb_j = is_small_box ? 1 : g_hbond_num[j];
+  const int nhb_j = g_hbond_num[j];
   if (nb_j == 0 || nhb_j == 0)
     return;
 
@@ -721,89 +725,39 @@ __global__ void gpu_hydrogen_bonds(
     if (params.sbp[ti].p_hbond != 2)
       continue;
 
-    if (is_small_box) {
-      for (int k = 0; k < N; ++k) {
-        const int tk = params.map_type(g_type[k]);
-        if (params.sbp[tk].p_hbond != 2)
-          continue;
-        const HBondParamsT<real>& hbp = params.hbp[params.idx3(ti, tj, tk)];
-        if (hbp.r0_hb <= real(0.0))
-          continue;
-        const double dx0 = g_x[k] - xj;
-        const double dy0 = g_y[k] - yj;
-        const double dz0 = g_z[k] - zj;
-        for (int ia = 0; ia < ebox.num_cells[0]; ++ia) {
-          for (int ib = 0; ib < ebox.num_cells[1]; ++ib) {
-            for (int ic = 0; ic < ebox.num_cells[2]; ++ic) {
-              if (ia == 0 && ib == 0 && ic == 0 && k == j)
-                continue;
-              real xjk, yjk, zjk;
-              apply_mic_small_box<real>(box, ebox, ia, ib, ic, dx0, dy0, dz0, xjk, yjk, zjk);
-              const real r2 = xjk * xjk + yjk * yjk + zjk * zjk;
-              if (r2 >= hbond_cut2 || r2 < real(1.0e-12))
-                continue;
-              if (
-                k == i && r_fabs(xjk - b_ji.dx) + r_fabs(yjk - b_ji.dy) + r_fabs(zjk - b_ji.dz) <
-                            real(1.0e-4)) {
-                continue;
-              }
-              accum_hbond_triplet<real>(
-                i,
-                j,
-                k,
-                N,
-                idx_ji,
-                b_ji,
-                xjk,
-                yjk,
-                zjk,
-                r_sqrt(r2),
-                hbp,
-                g_bond_list,
-                e_sum_kcal,
-                g_fx,
-                g_fy,
-                g_fz,
-                g_virial);
-            }
-          }
-        }
-      }
-    } else {
-      for (int m_k = 0; m_k < nhb_j; ++m_k) {
-        const int k = g_hbond_list[static_cast<size_t>(j) * max_hbonds + m_k];
-        if (k == i)
-          continue;
-        const int tk = params.map_type(g_type[k]);
-        const HBondParamsT<real>& hbp = params.hbp[params.idx3(ti, tj, tk)];
-        if (hbp.r0_hb <= real(0.0))
-          continue;
-        real xjk = static_cast<real>(g_x[k] - xj);
-        real yjk = static_cast<real>(g_y[k] - yj);
-        real zjk = static_cast<real>(g_z[k] - zj);
-        apply_mic(box, xjk, yjk, zjk);
-        const real r2 = xjk * xjk + yjk * yjk + zjk * zjk;
-        if (r2 >= hbond_cut2 || r2 < real(1.0e-12))
-          continue;
-        accum_hbond_triplet<real>(
-          i,
-          j,
-          k,
-          N,
-          idx_ji,
-          b_ji,
-          xjk,
-          yjk,
-          zjk,
-          r_sqrt(r2),
-          hbp,
-          g_bond_list,
-          e_sum_kcal,
-          g_fx,
-          g_fy,
-          g_fz,
-          g_virial);
-      }
+    for (int m_k = 0; m_k < nhb_j; ++m_k) {
+      const int k = g_hbond_list[static_cast<size_t>(j) * max_hbonds + m_k];
+      if (k == i)
+        continue;
+      const int tk = params.map_type(g_type[k]);
+      const HBondParamsT<real>& hbp = params.hbp[params.idx3(ti, tj, tk)];
+      if (hbp.r0_hb <= real(0.0))
+        continue;
+      real xjk = static_cast<real>(g_x[k] - xj);
+      real yjk = static_cast<real>(g_y[k] - yj);
+      real zjk = static_cast<real>(g_z[k] - zj);
+      apply_mic(box, xjk, yjk, zjk);
+      const real r2 = xjk * xjk + yjk * yjk + zjk * zjk;
+      if (r2 >= hbond_cut2 || r2 < real(1.0e-12))
+        continue;
+      accum_hbond_triplet<real>(
+        i,
+        j,
+        k,
+        N,
+        idx_ji,
+        b_ji,
+        xjk,
+        yjk,
+        zjk,
+        r_sqrt(r2),
+        hbp,
+        g_bond_list,
+        e_sum_kcal,
+        g_fx,
+        g_fy,
+        g_fz,
+        g_virial);
     }
   }
 
@@ -813,11 +767,7 @@ __global__ void gpu_hydrogen_bonds(
 
 template <typename real>
 void ReaxFFEngine<real>::compute_bonded_terms(
-  Box& box,
-  bool is_small_box,
-  const ExpandedBox& ebox,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position)
+  Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position)
 {
   const int N = num_atoms_;
   const int grid = (N + BONDED_BLOCK_SIZE - 1) / BONDED_BLOCK_SIZE;
@@ -873,52 +823,30 @@ void ReaxFFEngine<real>::compute_bonded_terms(
   }
 
   if (has_hbonds_) {
-    if (is_small_box) {
-      gpu_hydrogen_bonds<real, true><<<grid, BONDED_BLOCK_SIZE>>>(
-        d_params_,
-        N,
-        box,
-        ebox,
-        type.data(),
-        position.data(),
-        position.data() + N,
-        position.data() + 2 * N,
-        bond_num_.data(),
-        bond_list_.data(),
-        nullptr,
-        nullptr,
-        pe_tmp_.data(),
-        f_tmp_.data(),
-        f_tmp_.data() + N,
-        f_tmp_.data() + 2 * N,
-        v_tmp_.data());
-    } else {
-      gpu_hydrogen_bonds<real, false><<<grid, BONDED_BLOCK_SIZE>>>(
-        d_params_,
-        N,
-        box,
-        ebox,
-        type.data(),
-        position.data(),
-        position.data() + N,
-        position.data() + 2 * N,
-        bond_num_.data(),
-        bond_list_.data(),
-        hbond_num_.data(),
-        hbond_list_.data(),
-        pe_tmp_.data(),
-        f_tmp_.data(),
-        f_tmp_.data() + N,
-        f_tmp_.data() + 2 * N,
-        v_tmp_.data());
-    }
+    gpu_hydrogen_bonds<real><<<grid, BONDED_BLOCK_SIZE>>>(
+      d_params_,
+      N,
+      box,
+      type.data(),
+      position.data(),
+      position.data() + N,
+      position.data() + 2 * N,
+      bond_num_.data(),
+      bond_list_.data(),
+      hbond_num_.data(),
+      hbond_list_.data(),
+      pe_tmp_.data(),
+      f_tmp_.data(),
+      f_tmp_.data() + N,
+      f_tmp_.data() + 2 * N,
+      v_tmp_.data());
     GPU_CHECK_KERNEL
   }
 }
 
-template void ReaxFFEngine<float>::compute_bonded_terms(
-  Box&, bool, const ExpandedBox&, const GPU_Vector<int>&, const GPU_Vector<double>&);
-template void ReaxFFEngine<double>::compute_bonded_terms(
-  Box&, bool, const ExpandedBox&, const GPU_Vector<int>&, const GPU_Vector<double>&);
+template void
+ReaxFFEngine<float>::compute_bonded_terms(Box&, const GPU_Vector<int>&, const GPU_Vector<double>&);
+template void
+ReaxFFEngine<double>::compute_bonded_terms(Box&, const GPU_Vector<int>&, const GPU_Vector<double>&);
 
 } // namespace reaxff
