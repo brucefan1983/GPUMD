@@ -82,6 +82,12 @@ Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom)
     copy_to_gpu(input.bond_k_, bond_k_);
     copy_to_gpu(input.bond_r0_, bond_r0_);
   }
+  if (!input.dihedrals_.empty()) {
+    copy_to_gpu(input.dihedrals_, dihedrals_);
+    copy_to_gpu(input.dihedral_types_, dihedral_types_);
+    copy_to_gpu(input.dihedral_offsets_, dihedral_offsets_);
+    copy_to_gpu(input.dihedral_indices_, dihedral_indices_);
+  }
   if (!input.angles_.empty()) {
     copy_to_gpu(input.angles_, angles_);
     copy_to_gpu(input.angle_offsets_, angle_offsets_);
@@ -427,7 +433,8 @@ __global__ void find_bond_force(
   sum.write(i, N, potential, force, virial);
 }
 
-__device__ float dot(const float a[3], const float b[3])
+template <typename T>
+__device__ T dot(const T a[3], const T b[3])
 {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
@@ -450,7 +457,7 @@ __device__ void get_pair_displacement(
 }
 
 template <typename T>
-__device__ void find_angle_arm(
+__device__ void bond_vector(
   const Box& box, const size_t N, const double* position, int endpoint, int center, T arm[3])
 {
   get_pair_displacement(
@@ -464,7 +471,7 @@ __device__ void find_angle_arm(
 }
 
 template <typename T>
-__device__ void angle_normal(const T a[3], const T b[3], T normal[3])
+__device__ void cross_product(const T a[3], const T b[3], T normal[3])
 {
   normal[0] = difference_of_products(a[1], b[2], a[2], b[1]);
   normal[1] = difference_of_products(a[2], b[0], a[0], b[2]);
@@ -483,9 +490,9 @@ __device__ float recover_angle_normal(
   float normal[3])
 {
   double raw_a[3], raw_b[3], raw_normal[3];
-  find_angle_arm(box, N, position, angle.first_, angle.center_, raw_a);
-  find_angle_arm(box, N, position, angle.last_, angle.center_, raw_b);
-  angle_normal(raw_a, raw_b, raw_normal);
+  bond_vector(box, N, position, angle.first_, angle.center_, raw_a);
+  bond_vector(box, N, position, angle.last_, angle.center_, raw_b);
+  cross_product(raw_a, raw_b, raw_normal);
   const double scale = fmax(fabs(raw_normal[0]), fmax(fabs(raw_normal[1]), fabs(raw_normal[2])));
   for (int d = 0; d < 3; ++d) {
     a[d] = raw_a[d];
@@ -493,6 +500,31 @@ __device__ float recover_angle_normal(
     normal[d] = scale == 0.0 ? 0.0f : static_cast<float>(raw_normal[d] / scale);
   }
   return static_cast<float>(scale);
+}
+
+__device__ void write_many_body(
+  const int i,
+  const size_t N,
+  const float energy,
+  const float force_sum[3],
+  const float w[3][3],
+  double* potential,
+  double* force,
+  double* virial)
+{
+  potential[i] += energy;
+  for (int d = 0; d < 3; ++d) {
+    force[i + d * N] += force_sum[d];
+  }
+  virial[i] += w[0][0];
+  virial[i + N] += w[1][1];
+  virial[i + 2 * N] += w[2][2];
+  virial[i + 3 * N] += w[0][1];
+  virial[i + 4 * N] += w[0][2];
+  virial[i + 5 * N] += w[1][2];
+  virial[i + 6 * N] += w[1][0];
+  virial[i + 7 * N] += w[2][0];
+  virial[i + 8 * N] += w[2][1];
 }
 
 __global__ void find_angle_force(
@@ -523,9 +555,9 @@ __global__ void find_angle_force(
     const float theta0 = equilibrium_angles[angle.type_];
     const float pi_minus_theta0 = pi_minus_equilibrium_angles[angle.type_];
     float a[3], b[3], normal[3];
-    find_angle_arm(box, N, position, angle.first_, angle.center_, a);
-    find_angle_arm(box, N, position, angle.last_, angle.center_, b);
-    angle_normal(a, b, normal);
+    bond_vector(box, N, position, angle.first_, angle.center_, a);
+    bond_vector(box, N, position, angle.last_, angle.center_, b);
+    cross_product(a, b, normal);
     float cross_norm = hypotf(hypotf(normal[0], normal[1]), normal[2]);
     float ab = dot(a, b);
     float scale = 1.0f;
@@ -574,19 +606,126 @@ __global__ void find_angle_force(
       }
     }
   }
-  potential[i] += energy;
-  for (int d = 0; d < 3; ++d) {
-    force[i + d * N] += force_sum[d];
+  write_many_body(i, N, energy, force_sum, w, potential, force, virial);
+}
+
+__device__ void half_phase_sincos(float arg, float& sine, float& cosine)
+{
+  sincospif(0.5f * arg, &sine, &cosine);
+}
+
+__device__ void half_phase_sincos(double arg, double& sine, double& cosine)
+{
+  sincospi(0.5 * arg, &sine, &cosine);
+}
+
+template <typename T>
+__device__ bool add_dihedral(
+  const Box& box,
+  const size_t N,
+  const double* position,
+  const MolecularDihedral& term,
+  const MolecularDihedralType& type,
+  int role,
+  T min_sine_squared,
+  float& energy,
+  float force_sum[3],
+  float w[3][3])
+{
+  T a[3], b[3], c[3], left[3], right[3];
+  bond_vector(box, N, position, term.atoms_[1], term.atoms_[0], a);
+  bond_vector(box, N, position, term.atoms_[2], term.atoms_[1], b);
+  bond_vector(box, N, position, term.atoms_[3], term.atoms_[2], c);
+  cross_product(a, b, left);
+  cross_product(b, c, right);
+  const T b2 = dot(b, b), l2 = dot(left, left), r2 = dot(right, right);
+  if (!(l2 > min_sine_squared * dot(a, a) * b2 && r2 > min_sine_squared * dot(c, c) * b2)) {
+    return false;
   }
-  virial[i] += w[0][0];
-  virial[i + N] += w[1][1];
-  virial[i + 2 * N] += w[2][2];
-  virial[i + 3 * N] += w[0][1];
-  virial[i + 4 * N] += w[0][2];
-  virial[i + 5 * N] += w[1][2];
-  virial[i + 6 * N] += w[1][0];
-  virial[i + 7 * N] += w[2][0];
-  virial[i + 8 * N] += w[2][1];
+  const T length = ::sqrt(b2), l = ::sqrt(l2), r = ::sqrt(r2);
+  for (int d = 0; d < 3; ++d) {
+    left[d] /= l;
+    right[d] /= r;
+  }
+  T twist[3];
+  cross_product(left, right, twist);
+  const T phi_pi = ::atan2(dot(twist, b) / length, dot(left, right)) / T(3.14159265358979323846);
+  T sine, cosine;
+  half_phase_sincos(type.multiplicity_ * phi_pi - T(type.phase_pi_), sine, cosine);
+  const T torque = (T(2) * sine * cosine) * type.k_ * type.multiplicity_;
+  if (role == 1 || role == 2) {
+    energy += type.k_ * cosine * cosine;
+  }
+
+  const T p = dot(a, b) / b2, q = dot(c, b) / b2;
+  T local_force[3], arm[3];
+  for (int d = 0; d < 3; ++d) {
+    const T fa = -torque * (length / l) * left[d];
+    const T fd = torque * (length / r) * right[d];
+    const T transfer = q * fd - p * fa;
+    // Each central atom owns half the site energy. Average the two unwrapped
+    // displacements from those sites to this atom, using consecutive bonds only.
+    switch (role) {
+      case 0:
+        local_force[d] = fa;
+        arm[d] = -a[d] - T(0.5) * b[d];
+        break;
+      case 1:
+        local_force[d] = transfer - fa;
+        arm[d] = -T(0.5) * b[d];
+        break;
+      case 2:
+        local_force[d] = -transfer - fd;
+        arm[d] = T(0.5) * b[d];
+        break;
+      default:
+        local_force[d] = fd;
+        arm[d] = T(0.5) * b[d] + c[d];
+        break;
+    }
+    force_sum[d] += local_force[d];
+  }
+  for (int row = 0; row < 3; ++row) {
+    for (int col = 0; col < 3; ++col) {
+      w[row][col] += arm[row] * local_force[col];
+    }
+  }
+  return true;
+}
+
+__global__ void find_dihedral_force(
+  const Box box,
+  const size_t N,
+  const MolecularDihedral* terms,
+  const MolecularDihedralType* types,
+  const int* offsets,
+  const int* indices,
+  const double* position,
+  double* potential,
+  double* force,
+  double* virial)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= N || offsets[i] == offsets[i + 1]) {
+    return;
+  }
+  float energy = 0.0f, force_sum[3] = {}, w[3][3] = {};
+  for (int p = offsets[i]; p < offsets[i + 1]; ++p) {
+    const int entry = indices[p], role = entry % 4;
+    const MolecularDihedral& term = terms[entry / 4];
+    const MolecularDihedralType& type = types[term.type_];
+    if (type.k_ == 0.0f) {
+      continue;
+    }
+    // A small bend loses precision in a float plane normal. Large multiplicity
+    // also amplifies phase rounding. Re-evaluate those terms from the double positions.
+    if (
+      type.multiplicity_ > 32 ||
+      !add_dihedral(box, N, position, term, type, role, 1.0f / (128 * 128), energy, force_sum, w)) {
+      add_dihedral(box, N, position, term, type, role, 0.0, energy, force_sum, w);
+    }
+  }
+  write_many_body(i, N, energy, force_sum, w, potential, force, virial);
 }
 
 int get_cell_stencil(const Box& box, const double cutoff, const int num_atoms, int bins[3])
@@ -704,6 +843,20 @@ void Molecular::compute(
       angle_k_.data(),
       angle_theta0_.data(),
       angle_pi_minus_theta0_.data(),
+      position.data(),
+      potential.data(),
+      force.data(),
+      virial.data());
+    GPU_CHECK_KERNEL
+  }
+  if (dihedrals_.size() > 0) {
+    find_dihedral_force<<<grid_size, block_size>>>(
+      box,
+      N,
+      dihedrals_.data(),
+      dihedral_types_.data(),
+      dihedral_offsets_.data(),
+      dihedral_indices_.data(),
       position.data(),
       potential.data(),
       force.data(),

@@ -187,6 +187,29 @@ void read_harmonic_types(Records& file, int count, bool is_angle, MolecularInput
   }
 }
 
+void read_dihedral_types(Records& file, int count, MolecularInput& data)
+{
+  std::map<int, MolecularDihedralType> types;
+  for (int t = 0; t < count; ++t) {
+    file.row(4, "<dihedral type ID> <amplitude> <multiplicity> <phase in degrees>");
+    const int id = file.integer(0);
+    const double k = file.real(1);
+    const int multiplicity = file.integer(2);
+    const double phase = std::remainder(file.real(3), 360.0) / 180.0;
+    if (k < 0.0 || multiplicity == 0) {
+      file.fail("dihedral amplitude must be nonnegative and multiplicity must be positive");
+    }
+    const MolecularDihedralType type = {
+      file.as_float(k, "dihedral amplitude"), multiplicity, phase};
+    if (id >= count || !types.emplace(id, type).second) {
+      file.fail("invalid or duplicate dihedral type ID");
+    }
+  }
+  for (const auto& entry : types) {
+    data.dihedral_types_.push_back(entry.second);
+  }
+}
+
 std::vector<std::string> read_forcefield(const char* filename, MolecularInput& data)
 {
   Records file(filename);
@@ -272,10 +295,13 @@ std::vector<std::string> read_forcefield(const char* filename, MolecularInput& d
       continue;
     }
     const int entries = file.section_count(seen);
-    if (file.fields_[0] != "angle_types" && file.fields_[0] != "bond_types") {
+    if (file.fields_[0] == "dihedral_types") {
+      read_dihedral_types(file, entries, data);
+    } else if (file.fields_[0] == "angle_types" || file.fields_[0] == "bond_types") {
+      read_harmonic_types(file, entries, file.fields_[0] == "angle_types", data);
+    } else {
       file.fail("unexpected force-field section '" + file.fields_[0] + "'");
     }
-    read_harmonic_types(file, entries, file.fields_[0] == "angle_types", data);
   }
   return symbols;
 }
@@ -423,6 +449,53 @@ void read_angles(Records& file, int n, int count, MolecularInput& data)
   }
 }
 
+void read_dihedrals(Records& file, int n, int count, MolecularInput& data)
+{
+  if (count == 0) {
+    return;
+  }
+  if (count > std::numeric_limits<int>::max() / 4) {
+    file.fail("dihedral count exceeds the kernel index range");
+  }
+  if (data.dihedral_types_.empty()) {
+    file.fail("dihedrals require dihedral_types in the force-field file");
+  }
+  std::set<std::array<int, 5>> seen;
+  data.dihedral_offsets_.resize(static_cast<size_t>(n) + 1, 0);
+  for (int t = 0; t < count; ++t) {
+    file.row(5, "<atom i> <atom j> <atom k> <atom l> <dihedral type ID>");
+    MolecularDihedral term = {
+      {file.integer(0), file.integer(1), file.integer(2), file.integer(3)}, file.integer(4)};
+    for (int k = 0; k < 4; ++k) {
+      const int id = term.atoms_[k];
+      if (id >= n || std::find(term.atoms_, term.atoms_ + k, id) != term.atoms_ + k) {
+        file.fail("dihedral requires four distinct atom IDs from model.xyz");
+      }
+      ++data.dihedral_offsets_[id + 1];
+    }
+    if (static_cast<size_t>(term.type_) >= data.dihedral_types_.size()) {
+      file.fail("dihedral type ID is out of range");
+    }
+    if (term.atoms_[0] > term.atoms_[3]) {
+      std::reverse(term.atoms_, term.atoms_ + 4);
+    }
+    if (!seen.insert({term.atoms_[0], term.atoms_[1], term.atoms_[2], term.atoms_[3], term.type_})
+           .second) {
+      file.fail("duplicate dihedral term");
+    }
+    data.dihedrals_.push_back(term);
+  }
+  auto& offsets = data.dihedral_offsets_;
+  std::partial_sum(offsets.begin(), offsets.end(), offsets.begin());
+  std::vector<int> next = offsets;
+  data.dihedral_indices_.resize(4 * count);
+  for (int t = 0; t < count; ++t) {
+    for (int k = 0; k < 4; ++k) {
+      data.dihedral_indices_[next[data.dihedrals_[t].atoms_[k]]++] = 4 * t + k;
+    }
+  }
+}
+
 void read_topology_sections(Records& file, int n, MolecularInput& data)
 {
   std::set<std::string> seen;
@@ -430,6 +503,8 @@ void read_topology_sections(Records& file, int n, MolecularInput& data)
     const int count = file.section_count(seen);
     if (file.fields_[0] == "angles") {
       read_angles(file, n, count, data);
+    } else if (file.fields_[0] == "dihedrals") {
+      read_dihedrals(file, n, count, data);
     } else if (file.fields_[0] == "bonds" || file.fields_[0] == "special_pairs") {
       if (
         count > std::numeric_limits<int>::max() / 2 ||

@@ -22,6 +22,16 @@ struct MolecularAngle {
   int first_, center_, last_, type_;
 };
 
+struct MolecularDihedral {
+  int atoms_[4], type_;
+};
+
+struct MolecularDihedralType {
+  float k_;
+  int multiplicity_;
+  double phase_pi_; // Phase in units of pi, reduced to [-1, 1].
+};
+
 struct MolecularInput {
   double cutoff_;
   double pppm_spacing_ = 0.0;
@@ -35,6 +45,9 @@ struct MolecularInput {
   std::vector<float> angle_k_, angle_theta0_, angle_pi_minus_theta0_;
   std::vector<MolecularAngle> angles_;
   std::vector<int> angle_offsets_, angle_indices_;
+  std::vector<MolecularDihedralType> dihedral_types_;
+  std::vector<MolecularDihedral> dihedrals_;
+  std::vector<int> dihedral_offsets_, dihedral_indices_;
 };
 
 MolecularInput read_molecular_input(

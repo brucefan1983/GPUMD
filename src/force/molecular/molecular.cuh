@@ -23,6 +23,8 @@
 class Atom;
 class PPPM;
 struct MolecularAngle;
+struct MolecularDihedral;
+struct MolecularDihedralType;
 
 class Molecular : public Potential
 {
@@ -52,6 +54,9 @@ private:
   GPU_Vector<float> lj_weights_;
   GPU_Vector<int> bond_offsets_, bond_partners_, bond_types_;
   GPU_Vector<float> bond_k_, bond_r0_;
+  GPU_Vector<MolecularDihedral> dihedrals_;
+  GPU_Vector<MolecularDihedralType> dihedral_types_;
+  GPU_Vector<int> dihedral_offsets_, dihedral_indices_;
   GPU_Vector<MolecularAngle> angles_;
   GPU_Vector<int> angle_offsets_, angle_indices_;
   GPU_Vector<float> angle_k_, angle_theta0_, angle_pi_minus_theta0_;

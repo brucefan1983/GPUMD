@@ -3,8 +3,8 @@
 Fixed-topology molecular force field
 ************************************
 
-Use two files to assign Lennard-Jones (LJ) interactions, harmonic bonds, harmonic angles and
-fixed atomic charges to a fixed list of atoms::
+Use two files to assign Lennard-Jones (LJ) interactions, harmonic bonds, harmonic angles,
+periodic proper dihedrals and fixed atomic charges to a fixed list of atoms::
 
   potential forcefield.in topology.in
 
@@ -189,3 +189,44 @@ assignment the endpoint virials contributed by this angle are
 vertex virial contribution is zero. Here :math:`\mathbf r_{BA}` points
 from B to A. GPUMD retains all nine per-atom virial components for the
 heat current.
+
+Periodic proper dihedrals
+=========================
+
+An optional force-field section lists the type ID, amplitude :math:`K\geq0` in
+eV, positive integer multiplicity :math:`n`, and phase :math:`\delta` in
+degrees. Each type ID from zero to the number of types minus one appears once.
+For example::
+
+  dihedral_types 2
+  0 0.30 1 60
+  1 0.12 3 180
+
+The topology lists four distinct atom indices along the chain A–B–C–D,
+followed by the type ID. These two records add two Fourier terms to the same
+dihedral::
+
+  dihedrals 2
+  0 1 2 3 0
+  0 1 2 3 1
+
+Each term contributes :math:`K[1+\cos(n\phi-\delta)]`. The axis points from B
+to C. Project the vectors from B to A and from C to D onto the plane
+perpendicular to the axis. The signed angle from the first projection to
+the second follows the right-hand rule about B–C. Thus cis is zero and
+trans is 180 degrees. Reversing all four atom indices describes the same
+dihedral. Supply a given quartet and type only once.
+
+Each of the three consecutive bond vectors uses the same periodic image
+convention as a harmonic bond. Keep each
+bond shorter than half the smallest perpendicular box height to ensure an
+unambiguous chain. If either plane is undefined (a zero bond or an exactly
+collinear triplet), the term contributes zero energy, force and virial at
+that geometry. A defined, nearly collinear dihedral can exert large forces.
+
+Atoms B and C each receive half the term energy. For this assignment,
+the virial on atom :math:`i` is
+:math:`(\mathbf r_{Bi}+\mathbf r_{Ci})\otimes\mathbf F_i/2`,
+where each displacement follows the same periodically unwrapped chain and
+:math:`\mathbf F_i` is the force from this term. Define bond stretching,
+angle bending and any 1–4 LJ or Coulomb scaling in their own sections.
