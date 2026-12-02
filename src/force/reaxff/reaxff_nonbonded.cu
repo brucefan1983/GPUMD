@@ -207,110 +207,11 @@ __global__ void gpu_reaxff_nonbonded_and_flush_large(
   }
 }
 
-template <typename real>
-__global__ void gpu_reaxff_nonbonded_and_flush_small(
-  const DeviceParamsT<real> params,
-  const int N,
-  const Box box,
-  const ExpandedBox ebox,
-  const int* __restrict__ g_type,
-  const double* __restrict__ g_x,
-  const double* __restrict__ g_y,
-  const double* __restrict__ g_z,
-  const real* __restrict__ g_q,
-  const real* __restrict__ g_lam,
-  const real* __restrict__ g_pe_tmp,
-  const real* __restrict__ g_fx_tmp,
-  const real* __restrict__ g_fy_tmp,
-  const real* __restrict__ g_fz_tmp,
-  const real* __restrict__ g_v_tmp,
-  double* g_pe,
-  double* g_fx,
-  double* g_fy,
-  double* g_fz,
-  double* g_virial)
-{
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N)
-    return;
-
-  const int gti = g_type[i];
-  const int ti = params.map_type(gti);
-  const SingleBodyParamsT<real>& sbp_i = params.sbp[ti];
-  const double xi = g_x[i];
-  const double yi = g_y[i];
-  const double zi = g_z[i];
-  const real qi = g_q[i];
-  const real r_cut2 = params.ctrl.nonb_cut * params.ctrl.nonb_cut;
-
-  real s_pe = sbp_i.chi * qi + real(0.5) * sbp_i.eta * qi * qi + g_pe_tmp[i];
-  real s_fx = g_fx_tmp[i];
-  real s_fy = g_fy_tmp[i];
-  real s_fz = g_fz_tmp[i];
-  real s_vir[9];
-#pragma unroll
-  for (int c = 0; c < 9; ++c)
-    s_vir[c] = g_v_tmp[i + c * N];
-
-  for (int j = 0; j < N; ++j) {
-    const int gtj = r_ldg(&g_type[j]);
-    const int tj = params.map_type(gtj);
-    const real qj = r_ldg(&g_q[j]);
-    const double dx0 = r_ldg(&g_x[j]) - xi;
-    const double dy0 = r_ldg(&g_y[j]) - yi;
-    const double dz0 = r_ldg(&g_z[j]) - zi;
-    for (int ia = 0; ia < ebox.num_cells[0]; ++ia) {
-      for (int ib = 0; ib < ebox.num_cells[1]; ++ib) {
-        for (int ic = 0; ic < ebox.num_cells[2]; ++ic) {
-          if (ia == 0 && ib == 0 && ic == 0 && j == i)
-            continue;
-          real xij, yij, zij;
-          apply_mic_small_box<real>(box, ebox, ia, ib, ic, dx0, dy0, dz0, xij, yij, zij);
-          const real r2 = xij * xij + yij * yij + zij * zij;
-          if (r2 < r_cut2 && r2 > real(1.0e-10)) {
-            accum_nonbonded_pair<real>(
-              params,
-              xij,
-              yij,
-              zij,
-              r2,
-              qi,
-              qj,
-              gti,
-              gtj,
-              ti,
-              tj,
-              g_lam,
-              i,
-              j,
-              N,
-              s_pe,
-              s_fx,
-              s_fy,
-              s_fz,
-              s_vir);
-          }
-        }
-      }
-    }
-  }
-
-  g_pe[i] += double(s_pe);
-  g_fx[i] += double(s_fx);
-  g_fy[i] += double(s_fy);
-  g_fz[i] += double(s_fz);
-#pragma unroll
-  for (int c = 0; c < 9; ++c)
-    g_virial[i + c * N] += double(s_vir[c]);
-}
-
 } // namespace
 
 template <typename real>
 void ReaxFFEngine<real>::compute_nonbonded_and_flush(
   Box& box,
-  bool is_small_box,
-  const ExpandedBox& ebox,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
   const GPU_Vector<int>& NN,
@@ -323,13 +224,17 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
   const real* lam_ptr =
     (need_peratom_virial_ && d_params_.ctrl.qeq_flag) ? qeq_adj_lam_.data() : nullptr;
 
-  if (is_small_box) {
-    const int grid = (N + NB_BLOCK_SIZE - 1) / NB_BLOCK_SIZE;
-    gpu_reaxff_nonbonded_and_flush_small<real><<<grid, NB_BLOCK_SIZE>>>(
+  const int atoms_per_block = NB_BLOCK_SIZE / NB_LANES;
+  const int grid = (N + atoms_per_block - 1) / atoms_per_block;
+  const bool use_qeq_nbr = (d_params_.ctrl.qeq_flag != 0) && (d_params_.ctrl.qeq_freq == 1);
+  if (use_qeq_nbr) {
+    gpu_reaxff_nonbonded_and_flush_large<real, true><<<grid, NB_BLOCK_SIZE>>>(
       d_params_,
       N,
+      d_params_.ctrl.max_nbrs,
       box,
-      ebox,
+      qeq_H_nn_.data(),
+      qeq_H_nbr_.data(),
       type.data(),
       position.data(),
       position.data() + N,
@@ -347,66 +252,35 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
       force.data() + 2 * N,
       virial.data());
   } else {
-    const int atoms_per_block = NB_BLOCK_SIZE / NB_LANES;
-    const int grid = (N + atoms_per_block - 1) / atoms_per_block;
-    const bool use_qeq_nbr = (d_params_.ctrl.qeq_flag != 0) && (d_params_.ctrl.qeq_freq == 1);
-    if (use_qeq_nbr) {
-      gpu_reaxff_nonbonded_and_flush_large<real, true><<<grid, NB_BLOCK_SIZE>>>(
-        d_params_,
-        N,
-        d_params_.ctrl.max_nbrs,
-        box,
-        qeq_H_nn_.data(),
-        qeq_H_nbr_.data(),
-        type.data(),
-        position.data(),
-        position.data() + N,
-        position.data() + 2 * N,
-        charge_.data(),
-        lam_ptr,
-        pe_tmp_.data(),
-        f_tmp_.data(),
-        f_tmp_.data() + N,
-        f_tmp_.data() + 2 * N,
-        v_tmp_.data(),
-        potential.data(),
-        force.data(),
-        force.data() + N,
-        force.data() + 2 * N,
-        virial.data());
-    } else {
-      gpu_reaxff_nonbonded_and_flush_large<real, false><<<grid, NB_BLOCK_SIZE>>>(
-        d_params_,
-        N,
-        d_params_.ctrl.max_nbrs,
-        box,
-        NN.data(),
-        NL.data(),
-        type.data(),
-        position.data(),
-        position.data() + N,
-        position.data() + 2 * N,
-        charge_.data(),
-        lam_ptr,
-        pe_tmp_.data(),
-        f_tmp_.data(),
-        f_tmp_.data() + N,
-        f_tmp_.data() + 2 * N,
-        v_tmp_.data(),
-        potential.data(),
-        force.data(),
-        force.data() + N,
-        force.data() + 2 * N,
-        virial.data());
-    }
+    gpu_reaxff_nonbonded_and_flush_large<real, false><<<grid, NB_BLOCK_SIZE>>>(
+      d_params_,
+      N,
+      d_params_.ctrl.max_nbrs,
+      box,
+      NN.data(),
+      NL.data(),
+      type.data(),
+      position.data(),
+      position.data() + N,
+      position.data() + 2 * N,
+      charge_.data(),
+      lam_ptr,
+      pe_tmp_.data(),
+      f_tmp_.data(),
+      f_tmp_.data() + N,
+      f_tmp_.data() + 2 * N,
+      v_tmp_.data(),
+      potential.data(),
+      force.data(),
+      force.data() + N,
+      force.data() + 2 * N,
+      virial.data());
   }
   GPU_CHECK_KERNEL
 }
 
 template void ReaxFFEngine<float>::compute_nonbonded_and_flush(
   Box&,
-  bool,
-  const ExpandedBox&,
   const GPU_Vector<int>&,
   const GPU_Vector<double>&,
   const GPU_Vector<int>&,
@@ -416,8 +290,6 @@ template void ReaxFFEngine<float>::compute_nonbonded_and_flush(
   GPU_Vector<double>&);
 template void ReaxFFEngine<double>::compute_nonbonded_and_flush(
   Box&,
-  bool,
-  const ExpandedBox&,
   const GPU_Vector<int>&,
   const GPU_Vector<double>&,
   const GPU_Vector<int>&,

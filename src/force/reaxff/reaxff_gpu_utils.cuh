@@ -23,50 +23,6 @@
 namespace reaxff
 {
 
-struct ExpandedBox {
-  int num_cells[3] = {1, 1, 1};
-  double h[18] = {0.0};
-};
-
-inline bool get_expanded_box(const double rc, const Box& box, ExpandedBox& ebox)
-{
-  const double volume = box.get_volume();
-  const double tx = volume / box.get_area(0);
-  const double ty = volume / box.get_area(1);
-  const double tz = volume / box.get_area(2);
-
-  ebox.num_cells[0] = box.pbc_x ? std::max(1, static_cast<int>(std::ceil(2.0 * rc / tx))) : 1;
-  ebox.num_cells[1] = box.pbc_y ? std::max(1, static_cast<int>(std::ceil(2.0 * rc / ty))) : 1;
-  ebox.num_cells[2] = box.pbc_z ? std::max(1, static_cast<int>(std::ceil(2.0 * rc / tz))) : 1;
-
-  // Use small-box periodic-image path whenever any periodic thickness < 2*(rc + skin)
-  const double min_large = 2.0 * (rc + 1.0);
-  const bool is_small =
-    (box.pbc_x && tx < min_large) || (box.pbc_y && ty < min_large) || (box.pbc_z && tz < min_large);
-
-  if (is_small) {
-    for (int col = 0; col < 3; ++col) {
-      ebox.h[0 + col] = box.cpu_h[0 + col] * ebox.num_cells[col];
-      ebox.h[3 + col] = box.cpu_h[3 + col] * ebox.num_cells[col];
-      ebox.h[6 + col] = box.cpu_h[6 + col] * ebox.num_cells[col];
-    }
-    ebox.h[9] = ebox.h[4] * ebox.h[8] - ebox.h[5] * ebox.h[7];
-    ebox.h[10] = ebox.h[2] * ebox.h[7] - ebox.h[1] * ebox.h[8];
-    ebox.h[11] = ebox.h[1] * ebox.h[5] - ebox.h[2] * ebox.h[4];
-    ebox.h[12] = ebox.h[5] * ebox.h[6] - ebox.h[3] * ebox.h[8];
-    ebox.h[13] = ebox.h[0] * ebox.h[8] - ebox.h[2] * ebox.h[6];
-    ebox.h[14] = ebox.h[2] * ebox.h[3] - ebox.h[0] * ebox.h[5];
-    ebox.h[15] = ebox.h[3] * ebox.h[7] - ebox.h[4] * ebox.h[6];
-    ebox.h[16] = ebox.h[1] * ebox.h[6] - ebox.h[0] * ebox.h[7];
-    ebox.h[17] = ebox.h[0] * ebox.h[4] - ebox.h[1] * ebox.h[3];
-
-    const double det = ebox.h[0] * ebox.h[9] + ebox.h[1] * ebox.h[12] + ebox.h[2] * ebox.h[15];
-    for (int n = 9; n < 18; ++n)
-      ebox.h[n] /= det;
-  }
-  return is_small;
-}
-
 template <typename T>
 static __device__ __forceinline__ T r_ldg(const T* ptr)
 {
@@ -89,37 +45,6 @@ static __device__ __forceinline__ T subwarp_reduce_sum(T val)
 #endif
   }
   return val;
-}
-
-template <typename real>
-static __device__ __forceinline__ void apply_mic_small_box(
-  const Box& box,
-  const ExpandedBox& ebox,
-  const int ia,
-  const int ib,
-  const int ic,
-  const double dx_raw,
-  const double dy_raw,
-  const double dz_raw,
-  real& x12,
-  real& y12,
-  real& z12)
-{
-  const double dx = dx_raw + box.cpu_h[0] * ia + box.cpu_h[1] * ib + box.cpu_h[2] * ic;
-  const double dy = dy_raw + box.cpu_h[3] * ia + box.cpu_h[4] * ib + box.cpu_h[5] * ic;
-  const double dz = dz_raw + box.cpu_h[6] * ia + box.cpu_h[7] * ib + box.cpu_h[8] * ic;
-  double sx = ebox.h[9] * dx + ebox.h[10] * dy + ebox.h[11] * dz;
-  double sy = ebox.h[12] * dx + ebox.h[13] * dy + ebox.h[14] * dz;
-  double sz = ebox.h[15] * dx + ebox.h[16] * dy + ebox.h[17] * dz;
-  if (box.pbc_x == 1)
-    sx -= nearbyint(sx);
-  if (box.pbc_y == 1)
-    sy -= nearbyint(sy);
-  if (box.pbc_z == 1)
-    sz -= nearbyint(sz);
-  x12 = static_cast<real>(ebox.h[0] * sx + ebox.h[1] * sy + ebox.h[2] * sz);
-  y12 = static_cast<real>(ebox.h[3] * sx + ebox.h[4] * sy + ebox.h[5] * sz);
-  z12 = static_cast<real>(ebox.h[6] * sx + ebox.h[7] * sy + ebox.h[8] * sz);
 }
 
 template <int BLOCK_SIZE>

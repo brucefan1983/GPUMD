@@ -81,6 +81,8 @@ private:
   GPU_Vector<int> cand_flag_;
   int cand_cap_ = 0;
   bool cand_initialized_ = false;
+  double cand_h_[9] = {0.0};
+  int cand_pbc_[3] = {0, 0, 0};
 
   GPU_Vector<int> bond_num_;
   GPU_Vector<BondDataT<real>> bond_list_;
@@ -130,42 +132,28 @@ private:
 
   void solve_qeq(
     Box& box,
-    bool is_small_box,
-    const ExpandedBox& ebox,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
     const GPU_Vector<int>& NN,
     const GPU_Vector<int>& NL);
 
   void solve_qeq_virial_adjoint(
-    Box& box,
-    bool is_small_box,
-    const ExpandedBox& ebox,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position);
+    Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position);
 
   void compute_bond_orders(
     Box& box,
-    bool is_small_box,
-    const ExpandedBox& ebox,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
     const GPU_Vector<int>& NN,
     const GPU_Vector<int>& NL);
 
-  void compute_bonded_terms(
-    Box& box,
-    bool is_small_box,
-    const ExpandedBox& ebox,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position);
+  void
+  compute_bonded_terms(Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position);
 
   void compute_bond_order_forces();
 
   void compute_nonbonded_and_flush(
     Box& box,
-    bool is_small_box,
-    const ExpandedBox& ebox,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
     const GPU_Vector<int>& NN,

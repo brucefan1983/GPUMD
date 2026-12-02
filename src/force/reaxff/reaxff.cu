@@ -305,24 +305,32 @@ void ReaxFFEngine<real>::update_candidate_neighbors(Box& box, const GPU_Vector<d
   const double* z = position.data() + 2 * N;
 
   if (cand_initialized_) {
-    CHECK(gpuMemset(cand_flag_.data(), 0, sizeof(int)));
-    const double thr_sq = 0.25 * REAXFF_CAND_SKIN * REAXFF_CAND_SKIN;
-    gpu_check_cand_displacement<<<grid_size, block_size>>>(
-      N,
-      box,
-      thr_sq,
-      x,
-      y,
-      z,
-      cand_x0_.data(),
-      cand_y0_.data(),
-      cand_z0_.data(),
-      cand_flag_.data());
-    GPU_CHECK_KERNEL
-    int need_rebuild = 0;
-    cand_flag_.copy_to_host(&need_rebuild, 1);
-    if (!need_rebuild)
-      return;
+    bool box_changed =
+      (box.pbc_x != cand_pbc_[0]) || (box.pbc_y != cand_pbc_[1]) || (box.pbc_z != cand_pbc_[2]);
+    for (int i = 0; i < 9 && !box_changed; ++i) {
+      if (box.cpu_h[i] != cand_h_[i])
+        box_changed = true;
+    }
+    if (!box_changed) {
+      CHECK(gpuMemset(cand_flag_.data(), 0, sizeof(int)));
+      const double thr_sq = 0.25 * REAXFF_CAND_SKIN * REAXFF_CAND_SKIN;
+      gpu_check_cand_displacement<<<grid_size, block_size>>>(
+        N,
+        box,
+        thr_sq,
+        x,
+        y,
+        z,
+        cand_x0_.data(),
+        cand_y0_.data(),
+        cand_z0_.data(),
+        cand_flag_.data());
+      GPU_CHECK_KERNEL
+      int need_rebuild = 0;
+      cand_flag_.copy_to_host(&need_rebuild, 1);
+      if (!need_rebuild)
+        return;
+    }
   }
 
   const double rc_skin = rc_ + REAXFF_CAND_SKIN;
@@ -377,6 +385,11 @@ void ReaxFFEngine<real>::update_candidate_neighbors(Box& box, const GPU_Vector<d
   CHECK(gpuMemcpy(cand_x0_.data(), x, sizeof(double) * N, gpuMemcpyDeviceToDevice));
   CHECK(gpuMemcpy(cand_y0_.data(), y, sizeof(double) * N, gpuMemcpyDeviceToDevice));
   CHECK(gpuMemcpy(cand_z0_.data(), z, sizeof(double) * N, gpuMemcpyDeviceToDevice));
+  for (int i = 0; i < 9; ++i)
+    cand_h_[i] = box.cpu_h[i];
+  cand_pbc_[0] = box.pbc_x;
+  cand_pbc_[1] = box.pbc_y;
+  cand_pbc_[2] = box.pbc_z;
   cand_initialized_ = true;
 }
 
@@ -395,11 +408,28 @@ void ReaxFFEngine<real>::compute(
     qeq_hist_count_ = 0;
   }
 
-  ExpandedBox ebox{};
-  const bool is_small_box = get_expanded_box(rc_, box, ebox);
-  if (!is_small_box) {
-    update_candidate_neighbors(box, position);
+  const double volume = box.get_volume();
+  const double tx = volume / box.get_area(0);
+  const double ty = volume / box.get_area(1);
+  const double tz = volume / box.get_area(2);
+  const double min_thickness = 2.0 * (rc_ + REAXFF_CAND_SKIN);
+  if (
+    (box.pbc_x && tx < min_thickness) || (box.pbc_y && ty < min_thickness) ||
+    (box.pbc_z && tz < min_thickness)) {
+    char msg[256];
+    std::snprintf(
+      msg,
+      sizeof(msg),
+      "ReaxFF requires periodic box thickness >= %.2f A (2*(rc+skin)); got (%.2f, %.2f, %.2f) A. "
+      "Please replicate the simulation cell.",
+      min_thickness,
+      tx,
+      ty,
+      tz);
+    PRINT_INPUT_ERROR(msg);
   }
+
+  update_candidate_neighbors(box, position);
   const GPU_Vector<int>& NN = cand_NN_;
   const GPU_Vector<int>& NL = cand_NL_;
 
@@ -408,17 +438,16 @@ void ReaxFFEngine<real>::compute(
   CHECK(gpuMemset(v_tmp_.data(), 0, sizeof(real) * 9 * N));
 
   if (d_params_.ctrl.qeq_flag) {
-    solve_qeq(box, is_small_box, ebox, type, position, NN, NL);
+    solve_qeq(box, type, position, NN, NL);
     if (need_peratom_virial_) {
-      solve_qeq_virial_adjoint(box, is_small_box, ebox, type, position);
+      solve_qeq_virial_adjoint(box, type, position);
     }
   }
 
-  compute_bond_orders(box, is_small_box, ebox, type, position, NN, NL);
-  compute_bonded_terms(box, is_small_box, ebox, type, position);
+  compute_bond_orders(box, type, position, NN, NL);
+  compute_bonded_terms(box, type, position);
   compute_bond_order_forces();
-  compute_nonbonded_and_flush(
-    box, is_small_box, ebox, type, position, NN, NL, potential, force, virial);
+  compute_nonbonded_and_flush(box, type, position, NN, NL, potential, force, virial);
 }
 
 template class ReaxFFEngine<float>;
@@ -485,6 +514,11 @@ ReaxFF::ReaxFF(
     PRINT_INPUT_ERROR(err.c_str());
   }
 
+  for (const auto& line : run_input.lines()) {
+    if (!line.tokens.empty() && line.tokens[0] == "add_efield") {
+      PRINT_INPUT_ERROR("ReaxFF does not currently support add_efield.\n");
+    }
+  }
   const bool need_peratom_virial = check_need_peratom_virial(run_input);
 
   printf(

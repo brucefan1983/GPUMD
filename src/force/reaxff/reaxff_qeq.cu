@@ -87,12 +87,11 @@ static __device__ __forceinline__ void extrapolate_st_history(
   }
 }
 
-template <typename real, bool is_small_box>
+template <typename real>
 __global__ void gpu_qeq_build_H_and_init(
   const DeviceParamsT<real> params,
   const int N,
   const Box box,
-  const ExpandedBox ebox,
   const int hist_count,
   const int* __restrict__ g_NN,
   const int* __restrict__ g_NL,
@@ -136,56 +135,23 @@ __global__ void gpu_qeq_build_H_and_init(
     real eta_eff = sbp.eta;
     int count = 0;
 
-    if (is_small_box) {
-      for (int j = 0; j < N; ++j) {
-        const int gtj = r_ldg(&g_type[j]);
-        const int tj = params.map_type(gtj);
-        const double dx0 = r_ldg(&g_x[j]) - xi;
-        const double dy0 = r_ldg(&g_y[j]) - yi;
-        const double dz0 = r_ldg(&g_z[j]) - zi;
-        for (int ia = 0; ia < ebox.num_cells[0]; ++ia) {
-          for (int ib = 0; ib < ebox.num_cells[1]; ++ib) {
-            for (int ic = 0; ic < ebox.num_cells[2]; ++ic) {
-              if (ia == 0 && ib == 0 && ic == 0 && j == i)
-                continue;
-              real xij, yij, zij;
-              apply_mic_small_box<real>(box, ebox, ia, ib, ic, dx0, dy0, dz0, xij, yij, zij);
-              const real r2 = xij * xij + yij * yij + zij * zij;
-              if (r2 < r_cut2 && r2 > real(1.0e-10)) {
-                const real hij = eval_qeq_H_ij_table<real>(r_sqrt(r2), gti, gtj, ti, tj, params);
-                if (j == i) {
-                  eta_eff += hij;
-                } else if (count < max_nbrs) {
-                  g_H_nbr[row + count] = j;
-                  g_H_val[row + count] = hij;
-                  ++count;
-                } else {
-                  g_overflow_flags[0] = 1;
-                }
-              }
-            }
-          }
-        }
-      }
-    } else {
-      const int nn = g_NN[i];
-      for (int m = 0; m < nn; ++m) {
-        const int j = g_NL[static_cast<size_t>(N) * m + i];
-        real xij = static_cast<real>(r_ldg(&g_x[j]) - xi);
-        real yij = static_cast<real>(r_ldg(&g_y[j]) - yi);
-        real zij = static_cast<real>(r_ldg(&g_z[j]) - zi);
-        apply_mic(box, xij, yij, zij);
-        const real r2 = xij * xij + yij * yij + zij * zij;
-        if (r2 < r_cut2 && r2 > real(1.0e-10)) {
-          if (count < max_nbrs) {
-            const int gtj = r_ldg(&g_type[j]);
-            const int tj = params.map_type(gtj);
-            g_H_nbr[row + count] = j;
-            g_H_val[row + count] = eval_qeq_H_ij_table<real>(r_sqrt(r2), gti, gtj, ti, tj, params);
-            ++count;
-          } else {
-            g_overflow_flags[0] = 1;
-          }
+    const int nn = g_NN[i];
+    for (int m = 0; m < nn; ++m) {
+      const int j = g_NL[static_cast<size_t>(N) * m + i];
+      real xij = static_cast<real>(r_ldg(&g_x[j]) - xi);
+      real yij = static_cast<real>(r_ldg(&g_y[j]) - yi);
+      real zij = static_cast<real>(r_ldg(&g_z[j]) - zi);
+      apply_mic(box, xij, yij, zij);
+      const real r2 = xij * xij + yij * yij + zij * zij;
+      if (r2 < r_cut2 && r2 > real(1.0e-10)) {
+        if (count < max_nbrs) {
+          const int gtj = r_ldg(&g_type[j]);
+          const int tj = params.map_type(gtj);
+          g_H_nbr[row + count] = j;
+          g_H_val[row + count] = eval_qeq_H_ij_table<real>(r_sqrt(r2), gti, gtj, ti, tj, params);
+          ++count;
+        } else {
+          g_overflow_flags[0] = 1;
         }
       }
     }
@@ -491,13 +457,12 @@ __global__ void gpu_qeq_combine_charges(
 }
 
 // Build 3 adjoint RHS vectors b^alpha (alpha=x,y,z) for exact QEq per-atom virial response
-template <typename real, bool is_small_box>
+template <typename real>
 __global__ void gpu_qeq_build_adjoint_rhs(
   const DeviceParamsT<real> params,
   const int N,
   const int max_nbrs,
   const Box box,
-  const ExpandedBox ebox,
   const int* __restrict__ g_type,
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
@@ -520,56 +485,23 @@ __global__ void gpu_qeq_build_adjoint_rhs(
   const double zk = g_z[k];
   const real qk = g_q[k];
   const real ele_over_qeq = real(1.0) / qeq_over_ele<real>();
-  const real r_cut2 = params.ctrl.nonb_cut * params.ctrl.nonb_cut;
 
   real px = real(0.0), py = real(0.0), pz = real(0.0);
   real hq_sum = real(0.0);
-
-  if (is_small_box) {
-    for (int j = 0; j < N; ++j) {
-      const int gtj = r_ldg(&g_type[j]);
-      const int tj = params.map_type(gtj);
-      const real qj = r_ldg(&g_q[j]);
-      const double dx0 = r_ldg(&g_x[j]) - xk;
-      const double dy0 = r_ldg(&g_y[j]) - yk;
-      const double dz0 = r_ldg(&g_z[j]) - zk;
-      for (int ia = 0; ia < ebox.num_cells[0]; ++ia) {
-        for (int ib = 0; ib < ebox.num_cells[1]; ++ib) {
-          for (int ic = 0; ic < ebox.num_cells[2]; ++ic) {
-            if (ia == 0 && ib == 0 && ic == 0 && j == k)
-              continue;
-            real xkj, ykj, zkj;
-            apply_mic_small_box<real>(box, ebox, ia, ib, ic, dx0, dy0, dz0, xkj, ykj, zkj);
-            const real r2 = xkj * xkj + ykj * ykj + zkj * zkj;
-            if (r2 < r_cut2 && r2 > real(1.0e-10)) {
-              const real h_coul =
-                eval_qeq_H_ij_table<real>(r_sqrt(r2), gtk, gtj, tk, tj, params) * ele_over_qeq;
-              const real hq = h_coul * qj;
-              hq_sum += hq;
-              px += real(0.5) * xkj * hq;
-              py += real(0.5) * ykj * hq;
-              pz += real(0.5) * zkj * hq;
-            }
-          }
-        }
-      }
-    }
-  } else {
-    const int nn = g_H_nn[k];
-    const size_t row = static_cast<size_t>(k) * max_nbrs;
-    for (int m = 0; m < nn; ++m) {
-      const int j = g_H_nbr[row + m];
-      const real h_coul = g_H_val[row + m] * ele_over_qeq;
-      const real hq = h_coul * r_ldg(&g_q[j]);
-      real xkj = static_cast<real>(r_ldg(&g_x[j]) - xk);
-      real ykj = static_cast<real>(r_ldg(&g_y[j]) - yk);
-      real zkj = static_cast<real>(r_ldg(&g_z[j]) - zk);
-      apply_mic(box, xkj, ykj, zkj);
-      hq_sum += hq;
-      px += real(0.5) * xkj * hq;
-      py += real(0.5) * ykj * hq;
-      pz += real(0.5) * zkj * hq;
-    }
+  const int nn = g_H_nn[k];
+  const size_t row = static_cast<size_t>(k) * max_nbrs;
+  for (int m = 0; m < nn; ++m) {
+    const int j = g_H_nbr[row + m];
+    const real h_coul = g_H_val[row + m] * ele_over_qeq;
+    const real hq = h_coul * r_ldg(&g_q[j]);
+    real xkj = static_cast<real>(r_ldg(&g_x[j]) - xk);
+    real ykj = static_cast<real>(r_ldg(&g_y[j]) - yk);
+    real zkj = static_cast<real>(r_ldg(&g_z[j]) - zk);
+    apply_mic(box, xkj, ykj, zkj);
+    hq_sum += hq;
+    px += real(0.5) * xkj * hq;
+    py += real(0.5) * ykj * hq;
+    pz += real(0.5) * zkj * hq;
   }
 
   const real gk = sbp.chi + sbp.eta * qk + hq_sum;
@@ -746,8 +678,6 @@ __global__ void gpu_qeq_project_neutral(
 template <typename real>
 void ReaxFFEngine<real>::solve_qeq(
   Box& box,
-  bool is_small_box,
-  const ExpandedBox& ebox,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
   const GPU_Vector<int>& NN,
@@ -762,55 +692,28 @@ void ReaxFFEngine<real>::solve_qeq(
     CHECK(gpuMemset(qeq_scalars_.data(), 0, sizeof(double) * 24));
     CHECK(gpuMemset(overflow_flags_.data(), 0, sizeof(int)));
 
-    if (is_small_box) {
-      gpu_qeq_build_H_and_init<real, true><<<grid, QEQ_BLOCK_SIZE>>>(
-        d_params_,
-        N,
-        box,
-        ebox,
-        qeq_hist_count_,
-        nullptr,
-        nullptr,
-        type.data(),
-        position.data(),
-        position.data() + N,
-        position.data() + 2 * N,
-        qeq_s_hist_.data(),
-        qeq_t_hist_.data(),
-        qeq_H_nn_.data(),
-        qeq_H_nbr_.data(),
-        qeq_H_val_.data(),
-        qeq_H_diag_.data(),
-        qeq_H_diag_inv_.data(),
-        qeq_s_.data(),
-        qeq_t_.data(),
-        qeq_scalars_.data(),
-        overflow_flags_.data());
-    } else {
-      gpu_qeq_build_H_and_init<real, false><<<grid, QEQ_BLOCK_SIZE>>>(
-        d_params_,
-        N,
-        box,
-        ebox,
-        qeq_hist_count_,
-        NN.data(),
-        NL.data(),
-        type.data(),
-        position.data(),
-        position.data() + N,
-        position.data() + 2 * N,
-        qeq_s_hist_.data(),
-        qeq_t_hist_.data(),
-        qeq_H_nn_.data(),
-        qeq_H_nbr_.data(),
-        qeq_H_val_.data(),
-        qeq_H_diag_.data(),
-        qeq_H_diag_inv_.data(),
-        qeq_s_.data(),
-        qeq_t_.data(),
-        qeq_scalars_.data(),
-        overflow_flags_.data());
-    }
+    gpu_qeq_build_H_and_init<real><<<grid, QEQ_BLOCK_SIZE>>>(
+      d_params_,
+      N,
+      box,
+      qeq_hist_count_,
+      NN.data(),
+      NL.data(),
+      type.data(),
+      position.data(),
+      position.data() + N,
+      position.data() + 2 * N,
+      qeq_s_hist_.data(),
+      qeq_t_hist_.data(),
+      qeq_H_nn_.data(),
+      qeq_H_nbr_.data(),
+      qeq_H_val_.data(),
+      qeq_H_diag_.data(),
+      qeq_H_diag_inv_.data(),
+      qeq_s_.data(),
+      qeq_t_.data(),
+      qeq_scalars_.data(),
+      overflow_flags_.data());
     GPU_CHECK_KERNEL
 
     int h_ov = 0;
@@ -956,11 +859,7 @@ void ReaxFFEngine<real>::solve_qeq(
 
 template <typename real>
 void ReaxFFEngine<real>::solve_qeq_virial_adjoint(
-  Box& box,
-  bool is_small_box,
-  const ExpandedBox& ebox,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position)
+  Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position)
 {
   if (box.pbc_x != 0 || box.pbc_y != 0 || box.pbc_z != 0) {
     PRINT_INPUT_ERROR(
@@ -978,39 +877,20 @@ void ReaxFFEngine<real>::solve_qeq_virial_adjoint(
   double h_sum_t = 0.0;
   qeq_scalars_.copy_to_host(&h_sum_t, 1, SC_SUM_T);
 
-  if (is_small_box) {
-    gpu_qeq_build_adjoint_rhs<real, true><<<grid, QEQ_BLOCK_SIZE>>>(
-      d_params_,
-      N,
-      max_nbrs,
-      box,
-      ebox,
-      type.data(),
-      position.data(),
-      position.data() + N,
-      position.data() + 2 * N,
-      charge_.data(),
-      qeq_H_nn_.data(),
-      qeq_H_nbr_.data(),
-      qeq_H_val_.data(),
-      qeq_adj_b_.data());
-  } else {
-    gpu_qeq_build_adjoint_rhs<real, false><<<grid, QEQ_BLOCK_SIZE>>>(
-      d_params_,
-      N,
-      max_nbrs,
-      box,
-      ebox,
-      type.data(),
-      position.data(),
-      position.data() + N,
-      position.data() + 2 * N,
-      charge_.data(),
-      qeq_H_nn_.data(),
-      qeq_H_nbr_.data(),
-      qeq_H_val_.data(),
-      qeq_adj_b_.data());
-  }
+  gpu_qeq_build_adjoint_rhs<real><<<grid, QEQ_BLOCK_SIZE>>>(
+    d_params_,
+    N,
+    max_nbrs,
+    box,
+    type.data(),
+    position.data(),
+    position.data() + N,
+    position.data() + 2 * N,
+    charge_.data(),
+    qeq_H_nn_.data(),
+    qeq_H_nbr_.data(),
+    qeq_H_val_.data(),
+    qeq_adj_b_.data());
   GPU_CHECK_KERNEL
 
   const double tol2 = double(d_params_.ctrl.qeq_tol) * double(d_params_.ctrl.qeq_tol);
@@ -1118,23 +998,19 @@ void ReaxFFEngine<real>::solve_qeq_virial_adjoint(
 
 template void ReaxFFEngine<float>::solve_qeq(
   Box&,
-  bool,
-  const ExpandedBox&,
   const GPU_Vector<int>&,
   const GPU_Vector<double>&,
   const GPU_Vector<int>&,
   const GPU_Vector<int>&);
 template void ReaxFFEngine<double>::solve_qeq(
   Box&,
-  bool,
-  const ExpandedBox&,
   const GPU_Vector<int>&,
   const GPU_Vector<double>&,
   const GPU_Vector<int>&,
   const GPU_Vector<int>&);
 template void ReaxFFEngine<float>::solve_qeq_virial_adjoint(
-  Box&, bool, const ExpandedBox&, const GPU_Vector<int>&, const GPU_Vector<double>&);
+  Box&, const GPU_Vector<int>&, const GPU_Vector<double>&);
 template void ReaxFFEngine<double>::solve_qeq_virial_adjoint(
-  Box&, bool, const ExpandedBox&, const GPU_Vector<int>&, const GPU_Vector<double>&);
+  Box&, const GPU_Vector<int>&, const GPU_Vector<double>&);
 
 } // namespace reaxff
