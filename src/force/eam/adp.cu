@@ -41,131 +41,7 @@ Major contributors:
 #define BLOCK_SIZE_FORCE 128
 constexpr int ADP_MAX_NEIGHBORS = 400;
 
-constexpr int PBC_SHIFT_BIAS = 15;
-constexpr int PBC_SHIFT_PAYLOAD_MASK = 0x7FFF;
-constexpr int PBC_SHIFT_FLAG = 1 << 15;
-
-__host__ __device__ __forceinline__ int
-encode_neighbor_shift(const int sx, const int sy, const int sz)
-{
-  if (sx == 0 && sy == 0 && sz == 0) {
-    return 0;
-  }
-  const int bx = sx + PBC_SHIFT_BIAS;
-  const int by = sy + PBC_SHIFT_BIAS;
-  const int bz = sz + PBC_SHIFT_BIAS;
-  return ((bx & 0x1F) | ((by & 0x1F) << 5) | ((bz & 0x1F) << 10)) | PBC_SHIFT_FLAG;
-}
-
-__host__ __device__ __forceinline__ void
-decode_neighbor_shift(const int code, int& sx, int& sy, int& sz)
-{
-  if (code == 0) {
-    sx = sy = sz = 0;
-    return;
-  }
-  const int payload = code & PBC_SHIFT_PAYLOAD_MASK;
-  sx = ((payload & 0x1F) - PBC_SHIFT_BIAS);
-  sy = (((payload >> 5) & 0x1F) - PBC_SHIFT_BIAS);
-  sz = (((payload >> 10) & 0x1F) - PBC_SHIFT_BIAS);
-}
-
 __host__ __device__ __forceinline__ static int get_pair_index(int type1, int type2);
-
-// Simple O(N^2) neighbor construction for small boxes (avoids duplicates with coarse cell lists)
-static __global__ void build_neighbor_ON2(
-  const Box box,
-  const int N,
-  const int N1,
-  const int N2,
-  const double rc2,
-  const double* __restrict__ x,
-  const double* __restrict__ y,
-  const double* __restrict__ z,
-  int* __restrict__ NN,
-  int* __restrict__ NL,
-  int* __restrict__ shift_codes,
-  const int max_neighbors)
-{
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 >= N2)
-    return;
-
-  const double x1 = x[n1];
-  const double y1 = y[n1];
-  const double z1 = z[n1];
-
-  const double rc = sqrt(rc2);
-  const double hx0 = box.cpu_h[0];
-  const double hx1 = box.cpu_h[1];
-  const double hx2 = box.cpu_h[2];
-  const double hy0 = box.cpu_h[3];
-  const double hy1 = box.cpu_h[4];
-  const double hy2 = box.cpu_h[5];
-  const double hz0 = box.cpu_h[6];
-  const double hz1 = box.cpu_h[7];
-  const double hz2 = box.cpu_h[8];
-
-  int px = 0;
-  if (box.pbc_x && box.thickness_x > 0.0) {
-    double needed = rc / box.thickness_x - 0.5;
-    if (needed > 0.0) {
-      px = static_cast<int>(ceil(needed));
-    } else {
-      px = 1;
-    }
-  }
-  int py = 0;
-  if (box.pbc_y && box.thickness_y > 0.0) {
-    double needed = rc / box.thickness_y - 0.5;
-    if (needed > 0.0) {
-      py = static_cast<int>(ceil(needed));
-    } else {
-      py = 1;
-    }
-  }
-  int pz = 0;
-  if (box.pbc_z && box.thickness_z > 0.0) {
-    double needed = rc / box.thickness_z - 0.5;
-    if (needed > 0.0) {
-      pz = static_cast<int>(ceil(needed));
-    } else {
-      pz = 1;
-    }
-  }
-
-  int count = 0;
-
-  for (int n2 = 0; n2 < N; ++n2) {
-    for (int iz = -pz; iz <= pz; ++iz) {
-      for (int iy = -py; iy <= py; ++iy) {
-        for (int ix = -px; ix <= px; ++ix) {
-          if (ix == 0 && iy == 0 && iz == 0 && n2 == n1)
-            continue;
-
-          const double shift_x = ix * hx0 + iy * hx1 + iz * hx2;
-          const double shift_y = ix * hy0 + iy * hy1 + iz * hy2;
-          const double shift_z = ix * hz0 + iy * hz1 + iz * hz2;
-
-          const double dx = (x[n2] + shift_x) - x1;
-          const double dy = (y[n2] + shift_y) - y1;
-          const double dz = (z[n2] + shift_z) - z1;
-          const double d2 = dx * dx + dy * dy + dz * dz;
-
-          if (d2 < rc2 && d2 > 1.0e-12) {
-            if (count < max_neighbors) {
-              NL[count * N + n1] = n2;
-              shift_codes[count * N + n1] = encode_neighbor_shift(ix, iy, iz);
-              ++count;
-            }
-          }
-        }
-      }
-    }
-  }
-
-  NN[n1] = count;
-}
 
 ADP::ADP(const char* file_potential, const int number_of_atoms)
 {
@@ -280,9 +156,6 @@ void ADP::ensure_capacity(int number_of_atoms)
   const int neighbor_capacity = number_of_atoms * ADP_MAX_NEIGHBORS;
   if (adp_data.NL.size() < neighbor_capacity) {
     adp_data.NL.resize(neighbor_capacity);
-  }
-  if (adp_data.NL_shift.size() < neighbor_capacity) {
-    adp_data.NL_shift.resize(neighbor_capacity);
   }
 
   ensure_double_capacity(adp_data.Fp, number_of_atoms);
@@ -581,7 +454,6 @@ static __global__ void find_force_adp_step1(
   const Box box,
   const int* __restrict__ g_NN,
   const int* __restrict__ g_NL,
-  const int* __restrict__ g_shift,
   const int* __restrict__ g_type,
   const int* __restrict__ pair_index_map,
   const double* __restrict__ g_x,
@@ -620,16 +492,6 @@ static __global__ void find_force_adp_step1(
   const double y1 = g_y[n1];
   const double z1 = g_z[n1];
 
-  const double hx0 = box.cpu_h[0];
-  const double hx1 = box.cpu_h[1];
-  const double hx2 = box.cpu_h[2];
-  const double hy0 = box.cpu_h[3];
-  const double hy1 = box.cpu_h[4];
-  const double hy2 = box.cpu_h[5];
-  const double hz0 = box.cpu_h[6];
-  const double hz1 = box.cpu_h[7];
-  const double hz2 = box.cpu_h[8];
-
   const double rc2 = rc * rc;
   const int* pair_row = pair_index_map + type1 * Nelements;
 
@@ -656,16 +518,7 @@ static __global__ void find_force_adp_step1(
     double dely = y1 - y2;
     double delz = z1 - z2;
 
-    if (g_shift) {
-      const int code = g_shift[idx];
-      int sx, sy, sz;
-      decode_neighbor_shift(code, sx, sy, sz);
-      delx -= sx * hx0 + sy * hx1 + sz * hx2;
-      dely -= sx * hy0 + sy * hy1 + sz * hy2;
-      delz -= sx * hz0 + sy * hz1 + sz * hz2;
-    } else {
-      apply_mic(box, delx, dely, delz);
-    }
+    apply_mic(box, delx, dely, delz);
 
     const double d2 = delx * delx + dely * dely + delz * delz;
     if (d2 >= rc2 || d2 <= 1.0e-24) {
@@ -751,7 +604,6 @@ static __global__ void find_force_adp_step2(
   const Box box,
   const int* __restrict__ g_NN,
   const int* __restrict__ g_NL,
-  const int* __restrict__ g_shift,
   const int* __restrict__ g_type,
   const int* __restrict__ pair_index_map,
   const double* __restrict__ g_Fp,
@@ -793,16 +645,6 @@ static __global__ void find_force_adp_step2(
   const double x1 = g_x[n1];
   const double y1 = g_y[n1];
   const double z1 = g_z[n1];
-
-  const double hx0 = box.cpu_h[0];
-  const double hx1 = box.cpu_h[1];
-  const double hx2 = box.cpu_h[2];
-  const double hy0 = box.cpu_h[3];
-  const double hy1 = box.cpu_h[4];
-  const double hy2 = box.cpu_h[5];
-  const double hz0 = box.cpu_h[6];
-  const double hz1 = box.cpu_h[7];
-  const double hz2 = box.cpu_h[8];
 
   const double rc2 = rc * rc;
   const int* pair_row = pair_index_map + type1 * Nelements;
@@ -857,16 +699,7 @@ static __global__ void find_force_adp_step2(
     double dely = y1 - y2;
     double delz = z1 - z2;
 
-    if (g_shift) {
-      const int code = g_shift[idx];
-      int sx, sy, sz;
-      decode_neighbor_shift(code, sx, sy, sz);
-      delx -= sx * hx0 + sy * hx1 + sz * hx2;
-      dely -= sx * hy0 + sy * hy1 + sz * hy2;
-      delz -= sx * hz0 + sy * hz1 + sz * hz2;
-    } else {
-      apply_mic(box, delx, dely, delz);
-    }
+    apply_mic(box, delx, dely, delz);
 
     const double d2 = delx * delx + dely * dely + delz * delz;
     if (d2 >= rc2 || d2 <= 1.0e-24) {
@@ -996,58 +829,28 @@ void ADP::compute(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
+  if (box.is_small_box(adp_data.rc)) {
+    PRINT_INPUT_ERROR("Cannot use small box for ADP.");
+  }
+
   const int number_of_atoms = type.size();
   ensure_capacity(number_of_atoms);
   int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
-  const int* neighbor_shift_ptr = nullptr;
   const int* type_ptr = type.data();
 
-  {
-    int nbins[3];
-    bool small_box = box.get_num_bins(0.5 * adp_data.rc, nbins);
-
-    // Use O(N) cell list for normal boxes, O(N^2) brute force when rc > 0.5*box_size
-    const int max_neighbors =
-      number_of_atoms > 0 ? adp_data.NL.size() / number_of_atoms : ADP_MAX_NEIGHBORS;
-    neighbor_shift_ptr = nullptr;
-
-    if (!small_box) {
-      find_neighbor(
-        N1,
-        N2,
-        adp_data.rc,
-        box,
-        type,
-        position_per_atom,
-        cell_scan_,
-        adp_data.cell_count,
-        adp_data.cell_count_sum,
-        adp_data.cell_contents,
-        adp_data.NN,
-        adp_data.NL);
-    } else {
-      const double* gx = position_per_atom.data();
-      const double* gy = position_per_atom.data() + number_of_atoms;
-      const double* gz = position_per_atom.data() + number_of_atoms * 2;
-      const int block = 256;
-      const int grid = (N2 - N1 - 1) / block + 1;
-      build_neighbor_ON2<<<grid, block>>>(
-        box,
-        number_of_atoms,
-        N1,
-        N2,
-        adp_data.rc * adp_data.rc,
-        gx,
-        gy,
-        gz,
-        adp_data.NN.data(),
-        adp_data.NL.data(),
-        adp_data.NL_shift.data(),
-        max_neighbors);
-      GPU_CHECK_KERNEL
-      neighbor_shift_ptr = adp_data.NL_shift.data();
-    }
-  }
+  find_neighbor(
+    N1,
+    N2,
+    adp_data.rc,
+    box,
+    type,
+    position_per_atom,
+    cell_scan_,
+    adp_data.cell_count,
+    adp_data.cell_count_sum,
+    adp_data.cell_contents,
+    adp_data.NN,
+    adp_data.NL);
 
   // Zero only internal accumulators needed for this step; top-level framework already zeroed
   // force/potential/virial.
@@ -1071,7 +874,6 @@ void ADP::compute(
     box,
     adp_data.NN.data(),
     adp_data.NL.data(),
-    neighbor_shift_ptr,
     type_ptr,
     adp_data.pair_index_map_g.data(),
     position_per_atom.data(),
@@ -1112,7 +914,6 @@ void ADP::compute(
     box,
     adp_data.NN.data(),
     adp_data.NL.data(),
-    neighbor_shift_ptr,
     type_ptr,
     adp_data.pair_index_map_g.data(),
     adp_data.Fp.data(),

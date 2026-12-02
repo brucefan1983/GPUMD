@@ -34,6 +34,7 @@ Major contributors:
 #include <cstring>
 
 #define BLOCK_SIZE_FORCE 128
+#define BIG_ILP_CUTOFF_SQUARE 50.0
 
 // there are most 6 intra-layer neighbors for TMD
 #define NNEI 6
@@ -1142,7 +1143,6 @@ void ILP_TMD_SW::compute(
 
 #define USE_FIXED_NEIGHBOR 1
 #define UPDATE_TEMP 10
-#define BIG_ILP_CUTOFF_SQUARE 50.0
 // find force and related quantities
 void ILP_TMD_SW::compute_ilp(
   Box& box,
@@ -1153,6 +1153,10 @@ void ILP_TMD_SW::compute_ilp(
   GPU_Vector<double>& virial_per_atom,
   const std::vector<Group>& group)
 {
+  if (box.is_small_box(rc)) {
+    PRINT_INPUT_ERROR("Cannot use small box for ILP-TMD-SW.");
+  }
+
   const int number_of_atoms = type.size();
   int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
 
