@@ -18,13 +18,17 @@
 #include "force/potential.cuh"
 #include "utilities/gpu_scan.cuh"
 
+#include <memory>
+
 class Atom;
+class PPPM;
 struct MolecularAngle;
 
 class Molecular : public Potential
 {
 public:
   Molecular(const char* forcefield, const char* topology, Atom& atom);
+  ~Molecular() override;
   using Potential::compute;
   void compute(
     Box& box,
@@ -36,6 +40,7 @@ public:
 
 private:
   Ewald ewald_;
+  std::unique_ptr<PPPM> pppm_;
   float alpha_ = 0.0f;
   GPU_Vector<float> charges_, coulomb_weights_, charge_derivative_;
   GPU_Exclusive_Scan cell_scan_;

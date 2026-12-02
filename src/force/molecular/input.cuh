@@ -24,6 +24,7 @@ struct MolecularAngle {
 
 struct MolecularInput {
   double cutoff_;
+  double pppm_spacing_ = 0.0;
   int num_types_;
   std::vector<int> types_;
   std::vector<float> c6_, c12_;

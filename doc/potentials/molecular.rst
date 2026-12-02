@@ -75,6 +75,16 @@ and LJ terms share the cutoff. The splitting parameter is
 :math:`\alpha=3.5/r_c`. The energy includes the reciprocal sum and the
 Gaussian self-energy. All-zero charges use only the short-range forces.
 
+By default the reciprocal sum is evaluated directly. To use the particle-particle
+particle-mesh (PPPM) solver, add one record after the LJ pair table in the
+force-field file, for example::
+
+  pppm 0.8
+
+The number is the target mesh spacing in angstroms (0.2 to 2.0 inclusive).
+Smaller spacings give finer meshes. Both solvers use the same real-space
+cutoff, splitting parameter and special-pair weights.
+
 Special pairs
 =============
 

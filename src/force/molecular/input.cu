@@ -261,6 +261,16 @@ std::vector<std::string> read_forcefield(const char* filename, MolecularInput& d
   }
   std::set<std::string> seen;
   while (file.next()) {
+    if (file.fields_[0] == "pppm") {
+      if (file.fields_.size() != 2 || data.pppm_spacing_ != 0.0) {
+        file.fail("expected one pppm <mesh spacing> record");
+      }
+      data.pppm_spacing_ = file.real(1);
+      if (data.pppm_spacing_ < 0.2 || data.pppm_spacing_ > 2.0) {
+        file.fail("PPPM mesh spacing must be between 0.2 and 2.0 angstroms");
+      }
+      continue;
+    }
     const int entries = file.section_count(seen);
     if (file.fields_[0] != "angle_types" && file.fields_[0] != "bond_types") {
       file.fail("unexpected force-field section '" + file.fields_[0] + "'");

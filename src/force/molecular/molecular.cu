@@ -21,6 +21,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
+#include "force/pppm.cuh"
 #include "input.cuh"
 #include "model/atom.cuh"
 #include "molecular.cuh"
@@ -50,7 +51,12 @@ Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom)
   if (std::any_of(
         input.charges_.begin(), input.charges_.end(), [](float q) { return q != 0.0f; })) {
     alpha_ = 3.5 / rc;
-    ewald_.initialize(alpha_);
+    if (input.pppm_spacing_ > 0.0) {
+      pppm_ = std::make_unique<PPPM>();
+      pppm_->initialize(alpha_, true, input.pppm_spacing_);
+    } else {
+      ewald_.initialize(alpha_);
+    }
     copy_to_gpu(input.charges_, charges_);
     charge_derivative_.resize(atom.number_of_atoms);
     atom.cpu_charge = input.charges_;
@@ -85,6 +91,8 @@ Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom)
     copy_to_gpu(input.angle_pi_minus_theta0_, angle_pi_minus_theta0_);
   }
 }
+
+Molecular::~Molecular() = default;
 
 namespace
 {
@@ -429,7 +437,7 @@ template <typename T>
 __device__ T difference_of_products(T a, T b, T c, T d)
 {
   const T cd = c * d;
-  return std::fma(a, b, -cd) + std::fma(-c, d, cd);
+  return ::fma(a, b, -cd) + ::fma(-c, d, cd);
 }
 
 __device__ void get_pair_displacement(
@@ -664,7 +672,10 @@ void Molecular::compute(
     force.data(),
     virial.data());
   GPU_CHECK_KERNEL
-  if (charges_.size()) {
+  if (pppm_) {
+    pppm_->find_force(
+      N, 0, N, box, charges_, position, charge_derivative_, force, virial, potential);
+  } else if (charges_.size()) {
     ewald_.find_force(
       N, 0, N, box.cpu_h, charges_, position, charge_derivative_, force, virial, potential);
   }

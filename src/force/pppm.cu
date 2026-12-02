@@ -144,6 +144,15 @@ void __global__ set_mesh_to_zero(const PPPM::Para para, gpufftComplex* g_mesh)
   }
 }
 
+__device__ inline float mesh_coordinate(const double* row, double x, double y, double z, int count)
+{
+  double fractional = row[0] * x + row[1] * y + row[2] * z;
+  if (fractional < 0.0 || fractional > 1.0) {
+    fractional -= floor(fractional);
+  }
+  return fractional * count;
+}
+
 __device__ inline int get_index_within_mesh(const int K, const int n)
 {
   int y = n;
@@ -172,9 +181,9 @@ __global__ void find_mesh(
     const double y = g_y[n];
     const double z = g_z[n];
     const float q = g_charge[n];
-    const float sx = (box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z) * para.K[0];
-    const float sy = (box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z) * para.K[1];
-    const float sz = (box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z) * para.K[2];
+    const float sx = mesh_coordinate(box.cpu_h + 9, x, y, z, para.K[0]);
+    const float sy = mesh_coordinate(box.cpu_h + 12, x, y, z, para.K[1]);
+    const float sz = mesh_coordinate(box.cpu_h + 15, x, y, z, para.K[2]);
     const int ix = int(sx + 0.5f); // can be 0, ..., K[0]
     const int iy = int(sy + 0.5f); // can be 0, ..., K[1]
     const int iz = int(sz + 0.5f); // can be 0, ..., K[2]
@@ -321,9 +330,9 @@ __global__ void find_force_from_field(
     const double y = g_y[n];
     const double z = g_z[n];
     const float q = K_C_SP * g_charge[n] * 2.0f;
-    const float sx = (box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z) * para.K[0];
-    const float sy = (box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z) * para.K[1];
-    const float sz = (box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z) * para.K[2];
+    const float sx = mesh_coordinate(box.cpu_h + 9, x, y, z, para.K[0]);
+    const float sy = mesh_coordinate(box.cpu_h + 12, x, y, z, para.K[1]);
+    const float sz = mesh_coordinate(box.cpu_h + 15, x, y, z, para.K[2]);
     const int ix = int(sx + 0.5f); // can be 0, ..., K[0]
     const int iy = int(sy + 0.5f); // can be 0, ..., K[1]
     const int iz = int(sz + 0.5f); // can be 0, ..., K[2]
@@ -402,9 +411,9 @@ __global__ void find_force_virial_potential_from_field(
     const double y = g_y[n];
     const double z = g_z[n];
     const float q = K_C_SP * g_charge[n];
-    const float sx = (box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z) * para.K[0];
-    const float sy = (box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z) * para.K[1];
-    const float sz = (box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z) * para.K[2];
+    const float sx = mesh_coordinate(box.cpu_h + 9, x, y, z, para.K[0]);
+    const float sy = mesh_coordinate(box.cpu_h + 12, x, y, z, para.K[1]);
+    const float sz = mesh_coordinate(box.cpu_h + 15, x, y, z, para.K[2]);
     const int ix = int(sx + 0.5f); // can be 0, ..., K[0]
     const int iy = int(sy + 0.5f); // can be 0, ..., K[1]
     const int iz = int(sz + 0.5f); // can be 0, ..., K[2]
