@@ -68,7 +68,8 @@ The indenter force is added to the interatomic force before the velocity update,
 Boundary conditions and ensembles
 ---------------------------------
 
-Only fixed orthogonal boxes and the classical ``nve``, ``nvt_ber``, ``nvt_nhc``, ``nvt_lan``, ``nvt_bdp``, ``nvt_bao``, ``heat_lan``, ``heat_nhc``, and ``heat_bdp`` ensembles are supported.
+The simulation box must be fixed, with a diagonal cell matrix and positive diagonal entries.
+The supported classical ensembles are ``nve``, ``nvt_ber``, ``nvt_nhc``, ``nvt_lan``, ``nvt_bdp``, ``nvt_bao``, ``heat_lan``, ``heat_nhc``, and ``heat_bdp``.
 Use :ref:`kw_fix` to hold atoms fixed and :ref:`kw_ensemble_heat` with zero temperature difference to thermostat two groups at the same temperature while other mobile atoms evolve freely.
 For spheres and cylinders, minimum-image distances are used along periodic directions relevant to the geometry.
 The radius must be strictly smaller than half the box length along each such direction.
@@ -76,7 +77,8 @@ For cylinders, the axial direction is irrelevant to this condition.
 The normal direction of a plane must be nonperiodic.
 The indenter coordinates in the output are not wrapped, even when it crosses a periodic boundary.
 
-This command is incompatible with ``deform``, ``mc``, ``enhanced_sampling``, ``plumed``, HNEMD methods, and spin dynamics.
+This command is incompatible with ``deform``, ``mc``, ``enhanced_sampling``, ``plumed``, and HNEMD methods.
+NEP-spin potentials are unsupported, including runs with fixed spins.
 It is intended for ordinary MD runs, not minimization, deposition, or replica simulations.
 The combination with ``deposit`` or ``multi_replica`` is rejected.
 Multiple indenters may be specified in one run, provided that their output filenames are distinct.

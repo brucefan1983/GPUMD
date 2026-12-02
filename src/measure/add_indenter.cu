@@ -15,6 +15,9 @@
 
 /*----------------------------------------------------------------------------80
 Apply the repulsive force of a moving virtual indenter.
+
+Major contributors:
+  Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
 #include "add_indenter.cuh"
@@ -299,11 +302,11 @@ void Add_Indenter::pre_run(
     PRINT_INPUT_ERROR("add_indenter only supports classical NVE, NVT, and local heat ensembles.");
   }
   if (atom.has_spin) {
-    PRINT_INPUT_ERROR("add_indenter does not support spin dynamics.");
+    PRINT_INPUT_ERROR("add_indenter does not support NEP-spin potentials, even with fixed spins.");
   }
   box.set_is_orthogonal();
   if (!box.is_orthogonal) {
-    PRINT_INPUT_ERROR("add_indenter requires an orthogonal box.");
+    PRINT_INPUT_ERROR("add_indenter requires an orthogonal box aligned with the Cartesian axes.");
   }
   const int pbc[3] = {box.pbc_x, box.pbc_y, box.pbc_z};
   for (int k = 0; k < 3; ++k) {
