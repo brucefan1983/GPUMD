@@ -440,23 +440,6 @@ __global__ void gpu_torsion_angles(
       const int ti = params.map_type(g_type[i]);
       const real d_ij[3] = {-b_ji.dx, -b_ji.dy, -b_ji.dz};
 
-      real cos_ijk, sin_ijk_ang, th_ijk;
-      real dcos_ijk_drji[3], dcos_ijk_drjk[3];
-      eval_angle_geometry<real>(
-        b_ji.dx,
-        b_ji.dy,
-        b_ji.dz,
-        b_ji.d,
-        b_jk.dx,
-        b_jk.dy,
-        b_jk.dz,
-        b_jk.d,
-        cos_ijk,
-        sin_ijk_ang,
-        th_ijk,
-        dcos_ijk_drji,
-        dcos_ijk_drjk);
-
       for (int m_kl = 0; m_kl < nb_k; ++m_kl) {
         const size_t idx_kl = static_cast<size_t>(k) * max_bonds + m_kl;
         const BondDataT<real>& b_kl = g_bond_list[idx_kl];
@@ -479,30 +462,9 @@ __global__ void gpu_torsion_angles(
 
         const real d_kl[3] = {b_kl.dx, b_kl.dy, b_kl.dz};
 
-        real cos_omega, sin_ijk, sin_jkl;
-        real dcos_ddij[3], dcos_ddjk[3], dcos_ddkl[3];
-        const bool dihedral_ok = eval_dihedral_geometry<real>(
-          d_ij, d_jk, d_kl, cos_omega, sin_ijk, sin_jkl, dcos_ddij, dcos_ddjk, dcos_ddkl);
+        DihedralGeometry geom;
+        const bool dihedral_ok = eval_dihedral_geometry(d_ij, d_jk, d_kl, geom);
 
-        real cos_jkl = real(0.0), sin_jkl_ang = real(0.0), th_jkl = real(0.0);
-        real dcos_jkl_drkj[3] = {real(0.0), real(0.0), real(0.0)};
-        real dcos_jkl_drkl[3] = {real(0.0), real(0.0), real(0.0)};
-        if (dihedral_ok) {
-          eval_angle_geometry<real>(
-            -b_jk.dx,
-            -b_jk.dy,
-            -b_jk.dz,
-            b_jk.d,
-            b_kl.dx,
-            b_kl.dy,
-            b_kl.dz,
-            b_kl.d,
-            cos_jkl,
-            sin_jkl_ang,
-            th_jkl,
-            dcos_jkl_drkj,
-            dcos_jkl_drkl);
-        }
 
         real e_tors, e_conj;
         real dE_dcw, dE_dsin_ijk, dE_dsin_jkl;
@@ -520,9 +482,9 @@ __global__ void gpu_torsion_angles(
           b_jk.BO_pi,
           g_state[j].Delta_boc_corr,
           g_state[k].Delta_boc_corr,
-          cos_omega,
-          sin_ijk,
-          sin_jkl,
+          real(geom.cosine),
+          real(geom.s1),
+          real(geom.s2),
           e_tors,
           e_conj,
           dE_dcw,
@@ -557,18 +519,14 @@ __global__ void gpu_torsion_angles(
         }
 
         if (dihedral_ok) {
-          const real dsin_ijk_dc = -cos_ijk / sin_ijk;
-          const real dsin_jkl_dc = -cos_jkl / sin_jkl;
-
           real g_ij[3], g_jk[3], g_kl[3];
+          dihedral_energy_gradients(
+            geom, dE_dcw, dE_dsin_ijk, dE_dsin_jkl, g_ij, g_jk, g_kl);
+
           for (int c = 0; c < 3; ++c) {
-            g_ij[c] = (dE_dcw * dcos_ddij[c] - dE_dsin_ijk * dsin_ijk_dc * dcos_ijk_drji[c]) *
-                      kcal_to_ev<real>();
-            g_jk[c] = (dE_dcw * dcos_ddjk[c] + dE_dsin_ijk * dsin_ijk_dc * dcos_ijk_drjk[c] -
-                       dE_dsin_jkl * dsin_jkl_dc * dcos_jkl_drkj[c]) *
-                      kcal_to_ev<real>();
-            g_kl[c] = (dE_dcw * dcos_ddkl[c] + dE_dsin_jkl * dsin_jkl_dc * dcos_jkl_drkl[c]) *
-                      kcal_to_ev<real>();
+            g_ij[c] *= kcal_to_ev<real>();
+            g_jk[c] *= kcal_to_ev<real>();
+            g_kl[c] *= kcal_to_ev<real>();
           }
 
           // Energy U_j is owned by j: forces on i, j, k, l and exact owner-j per-atom virials

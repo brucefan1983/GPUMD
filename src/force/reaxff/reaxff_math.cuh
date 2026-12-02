@@ -707,92 +707,106 @@ REAXFF_HD void eval_angle_geometry(
   dcos_drjk[2] = zji * inv_jijk - c * zjk * inv_jk2;
 }
 
-template <typename real>
-REAXFF_HD bool eval_dihedral_geometry(
-  const real d_ij[3],
-  const real d_jk[3],
-  const real d_kl[3],
-  real& cos_omega,
-  real& sin_ijk,
-  real& sin_jkl,
-  real dcos_ddij[3],
-  real dcos_ddjk[3],
-  real dcos_ddkl[3])
+// Work on directed bond vectors i->j, j->k, k->l. Normalize the plane
+// normals before differentiating so nearly linear bonds retain their direction.
+struct DihedralVec {
+  double x, y, z;
+};
+
+REAXFF_HD double dihedral_dot(DihedralVec a, DihedralVec b)
 {
-  const real ax = d_ij[1] * d_jk[2] - d_ij[2] * d_jk[1];
-  const real ay = d_ij[2] * d_jk[0] - d_ij[0] * d_jk[2];
-  const real az = d_ij[0] * d_jk[1] - d_ij[1] * d_jk[0];
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
 
-  const real bx = d_jk[1] * d_kl[2] - d_jk[2] * d_kl[1];
-  const real by = d_jk[2] * d_kl[0] - d_jk[0] * d_kl[2];
-  const real bz = d_jk[0] * d_kl[1] - d_jk[1] * d_kl[0];
+REAXFF_HD double dihedral_det(double a, double b, double c, double d)
+{
+  const double cd = c * d;
+  return fma(a, b, -cd) + fma(-c, d, cd);
+}
 
-  const real a2 = ax * ax + ay * ay + az * az;
-  const real b2 = bx * bx + by * by + bz * bz;
-  const real r_ij = r_sqrt(d_ij[0] * d_ij[0] + d_ij[1] * d_ij[1] + d_ij[2] * d_ij[2]);
-  const real r_jk = r_sqrt(d_jk[0] * d_jk[0] + d_jk[1] * d_jk[1] + d_jk[2] * d_jk[2]);
-  const real r_kl = r_sqrt(d_kl[0] * d_kl[0] + d_kl[1] * d_kl[1] + d_kl[2] * d_kl[2]);
+REAXFF_HD DihedralVec dihedral_cross(DihedralVec a, DihedralVec b)
+{
+  return {
+    dihedral_det(a.y, b.z, a.z, b.y),
+    dihedral_det(a.z, b.x, a.x, b.z),
+    dihedral_det(a.x, b.y, a.y, b.x)};
+}
 
-  const real cross_eps2 = (sizeof(real) >= 8) ? real(1.0e-30) : real(1.0e-14);
-  if (
-    a2 < cross_eps2 || b2 < cross_eps2 || r_ij < real(1.0e-6) || r_jk < real(1.0e-6) ||
-    r_kl < real(1.0e-6)) {
-    cos_omega = real(1.0);
-    sin_ijk = (a2 >= cross_eps2 && r_ij >= real(1.0e-6) && r_jk >= real(1.0e-6))
-                ? (r_sqrt(a2) / (r_ij * r_jk))
-                : real(0.0);
-    sin_jkl = (b2 >= cross_eps2 && r_jk >= real(1.0e-6) && r_kl >= real(1.0e-6))
-                ? (r_sqrt(b2) / (r_jk * r_kl))
-                : real(0.0);
-    if (sin_ijk > real(1.0))
-      sin_ijk = real(1.0);
-    if (sin_jkl > real(1.0))
-      sin_jkl = real(1.0);
-    for (int c = 0; c < 3; ++c)
-      dcos_ddij[c] = dcos_ddjk[c] = dcos_ddkl[c] = real(0.0);
+REAXFF_HD DihedralVec dihedral_scale(DihedralVec a, double s)
+{
+  return {a.x * s, a.y * s, a.z * s};
+}
+
+REAXFF_HD DihedralVec dihedral_add(DihedralVec a, DihedralVec b)
+{
+  return {a.x + b.x, a.y + b.y, a.z + b.z};
+}
+
+struct DihedralGeometry {
+  DihedralVec u, v, w, n, m; // unit bonds and unit plane normals
+  double lu, lv, lw, ln, lm, cosine, s1, s2;
+};
+
+template <typename real>
+REAXFF_HD bool
+eval_dihedral_geometry(const real a[3], const real b[3], const real c[3], DihedralGeometry& g)
+{
+  const DihedralVec u = {a[0], a[1], a[2]}, v = {b[0], b[1], b[2]}, w = {c[0], c[1], c[2]};
+  const DihedralVec n = dihedral_cross(u, v), m = dihedral_cross(v, w);
+  g.lu = sqrt(dihedral_dot(u, u));
+  g.lv = sqrt(dihedral_dot(v, v));
+  g.lw = sqrt(dihedral_dot(w, w));
+  g.ln = sqrt(dihedral_dot(n, n));
+  g.lm = sqrt(dihedral_dot(m, m));
+  g.s1 = g.s2 = 0.0;
+  g.cosine = 1.0;
+  if (g.lu < 1e-6 || g.lv < 1e-6 || g.lw < 1e-6)
     return false;
-  }
-
-  const real norm_a = r_sqrt(a2);
-  const real norm_b = r_sqrt(b2);
-  sin_ijk = norm_a / (r_ij * r_jk);
-  sin_jkl = norm_b / (r_jk * r_kl);
-  if (sin_ijk > real(1.0))
-    sin_ijk = real(1.0);
-  if (sin_jkl > real(1.0))
-    sin_jkl = real(1.0);
-
-  const real inv_ab = real(1.0) / (norm_a * norm_b);
-  real c = (ax * bx + ay * by + az * bz) * inv_ab;
-  if (c > real(1.0))
-    c = real(1.0);
-  if (c < -real(1.0))
-    c = -real(1.0);
-  cos_omega = c;
-
-  const real inv_a2 = real(1.0) / a2;
-  const real inv_b2 = real(1.0) / b2;
-  const real dc_da[3] = {
-    bx * inv_ab - c * ax * inv_a2, by * inv_ab - c * ay * inv_a2, bz * inv_ab - c * az * inv_a2};
-  const real dc_db[3] = {
-    ax * inv_ab - c * bx * inv_b2, ay * inv_ab - c * by * inv_b2, az * inv_ab - c * bz * inv_b2};
-
-  dcos_ddij[0] = d_jk[1] * dc_da[2] - d_jk[2] * dc_da[1];
-  dcos_ddij[1] = d_jk[2] * dc_da[0] - d_jk[0] * dc_da[2];
-  dcos_ddij[2] = d_jk[0] * dc_da[1] - d_jk[1] * dc_da[0];
-
-  dcos_ddjk[0] =
-    (dc_da[1] * d_ij[2] - dc_da[2] * d_ij[1]) + (d_kl[1] * dc_db[2] - d_kl[2] * dc_db[1]);
-  dcos_ddjk[1] =
-    (dc_da[2] * d_ij[0] - dc_da[0] * d_ij[2]) + (d_kl[2] * dc_db[0] - d_kl[0] * dc_db[2]);
-  dcos_ddjk[2] =
-    (dc_da[0] * d_ij[1] - dc_da[1] * d_ij[0]) + (d_kl[0] * dc_db[1] - d_kl[1] * dc_db[0]);
-
-  dcos_ddkl[0] = dc_db[1] * d_jk[2] - dc_db[2] * d_jk[1];
-  dcos_ddkl[1] = dc_db[2] * d_jk[0] - dc_db[0] * d_jk[2];
-  dcos_ddkl[2] = dc_db[0] * d_jk[1] - dc_db[1] * d_jk[0];
-
+  g.s1 = fmin(1.0, g.ln / (g.lu * g.lv));
+  g.s2 = fmin(1.0, g.lm / (g.lv * g.lw));
+  if (g.ln == 0.0 || g.lm == 0.0)
+    return false;
+  g.u = dihedral_scale(u, 1.0 / g.lu);
+  g.v = dihedral_scale(v, 1.0 / g.lv);
+  g.w = dihedral_scale(w, 1.0 / g.lw);
+  g.n = dihedral_scale(n, 1.0 / g.ln);
+  g.m = dihedral_scale(m, 1.0 / g.lm);
+  g.cosine = fmax(-1.0, fmin(1.0, dihedral_dot(g.n, g.m)));
   return true;
+}
+
+// Differentiate the same normalized cross products used by the energy.
+// Weight the cosine gradient before dividing by the small normal lengths.
+template <typename real>
+REAXFF_HD void dihedral_energy_gradients(
+  const DihedralGeometry& g, double dc, double ds1, double ds2, real ga[3], real gb[3], real gc[3])
+{
+  const DihedralVec dn =
+    dihedral_scale(dihedral_add(g.m, dihedral_scale(g.n, -g.cosine)), dc / g.ln);
+  const DihedralVec dm =
+    dihedral_scale(dihedral_add(g.n, dihedral_scale(g.m, -g.cosine)), dc / g.lm);
+  const double uv = dihedral_dot(g.u, g.v), vw = dihedral_dot(g.v, g.w);
+  const DihedralVec du = dihedral_add(
+    dihedral_scale(dihedral_cross(g.v, dn), g.lv),
+    dihedral_scale(dihedral_cross(g.u, g.n), ds1 * uv / g.lu));
+  const DihedralVec dv = dihedral_add(
+    dihedral_add(
+      dihedral_scale(dihedral_cross(dn, g.u), g.lu), dihedral_scale(dihedral_cross(g.w, dm), g.lw)),
+    dihedral_add(
+      dihedral_scale(dihedral_cross(g.n, g.v), ds1 * uv / g.lv),
+      dihedral_scale(dihedral_cross(g.v, g.m), ds2 * vw / g.lv)));
+  const DihedralVec dw = dihedral_add(
+    dihedral_scale(dihedral_cross(dm, g.v), g.lv),
+    dihedral_scale(dihedral_cross(g.m, g.w), ds2 * vw / g.lw));
+  ga[0] = real(du.x);
+  ga[1] = real(du.y);
+  ga[2] = real(du.z);
+  gb[0] = real(dv.x);
+  gb[1] = real(dv.y);
+  gb[2] = real(dv.z);
+  gc[0] = real(dw.x);
+  gc[1] = real(dw.y);
+  gc[2] = real(dw.z);
 }
 
 } // namespace reaxff
