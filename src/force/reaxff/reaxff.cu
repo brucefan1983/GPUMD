@@ -420,7 +420,8 @@ void ReaxFFEngine<real>::compute(
     std::snprintf(
       msg,
       sizeof(msg),
-      "ReaxFF requires periodic box thickness >= %.2f A (2*(rc+skin)).",
+      "ReaxFF requires a box thickness >= %.2f A in each periodic direction. "
+      "Actual thicknesses (x, y, z): (%.2f, %.2f, %.2f) A.",
       min_thickness,
       tx,
       ty,
