@@ -533,13 +533,24 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
     }
     if (j >= 0 && k >= 0 && l >= 0 && j < ntypes && k < ntypes && l < ntypes) {
       auto& h1 = ff.thbp[idx3(j, k, l)];
-      if (h1.cnt < MAX_3BODY_PARAM) {
-        h1.prm[h1.cnt++] = prm;
-        if (j != l) {
-          auto& h2 = ff.thbp[idx3(l, k, j)];
-          if (h2.cnt < MAX_3BODY_PARAM)
-            h2.prm[h2.cnt++] = prm;
-        }
+      if (h1.cnt >= MAX_3BODY_PARAM) {
+        err = filename + ":" + std::to_string(lineno) +
+              ": too many valence angle entries for triplet " + std::string(ff.sbp[j].name) + "-" +
+              std::string(ff.sbp[k].name) + "-" + std::string(ff.sbp[l].name) + " (maximum " +
+              std::to_string(MAX_3BODY_PARAM) + ")";
+        return false;
+      }
+      if (j != l && ff.thbp[idx3(l, k, j)].cnt >= MAX_3BODY_PARAM) {
+        err = filename + ":" + std::to_string(lineno) +
+              ": too many valence angle entries for triplet " + std::string(ff.sbp[l].name) + "-" +
+              std::string(ff.sbp[k].name) + "-" + std::string(ff.sbp[j].name) + " (maximum " +
+              std::to_string(MAX_3BODY_PARAM) + ")";
+        return false;
+      }
+      h1.prm[h1.cnt++] = prm;
+      if (j != l) {
+        auto& h2 = ff.thbp[idx3(l, k, j)];
+        h2.prm[h2.cnt++] = prm;
       }
     }
   }
