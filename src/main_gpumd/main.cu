@@ -48,6 +48,12 @@ int main(int argc, char* argv[])
 
   RunInput run_input("run.in");
   Deposition deposition;
+  if (
+    run_input.contains("add_indenter") &&
+    (has_multi_replica(run_input) || deposition.has_deposition(run_input))) {
+    PRINT_INPUT_ERROR("add_indenter is not supported with multi_replica or deposit.");
+  }
+
   if (has_multi_replica(run_input)) {
     run_replica(run_input);
   } else if (!deposition.has_deposition(run_input)) {

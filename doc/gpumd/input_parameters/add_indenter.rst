@@ -1,0 +1,128 @@
+.. _kw_add_indenter:
+.. index::
+   single: add_indenter (keyword in run.in)
+
+``add_indenter``
+================
+
+Apply the repulsive force of a rigid virtual indenter to the atoms during a run.
+No explicit indenter atoms or additional interatomic potential are needed.
+
+Syntax
+------
+
+::
+
+  add_indenter <K> sphere <cx> <cy> <cz> <R> <interval> <filename> [group <method> <id>] [velocity <vx> <vy> <vz>]
+  add_indenter <K> cylinder <axis> <c1> <c2> <R> <interval> <filename> [group <method> <id>] [velocity <v1> <v2>]
+  add_indenter <K> plane <axis> <position> <side> <interval> <filename> [group <method> <id>] [velocity <v>]
+
+Parameters
+----------
+
+* ``K``: Positive force constant in eV/Å³.
+* ``cx``, ``cy``, and ``cz``: Initial Cartesian coordinates of the sphere center, in Å.
+* ``R``: Positive radius in Å.
+* ``axis``: ``x``, ``y``, or ``z`` for the cylinder axis or plane normal. The cylinder is infinitely long.
+* ``c1`` and ``c2``: Coordinates of the cylinder axis in its transverse plane, in Å.
+  They are ordered as ``y z`` for axis ``x``, ``x z`` for axis ``y``, and ``x y`` for axis ``z``.
+* ``position``: Initial coordinate of the plane along its normal, in Å.
+* ``side``: ``lo`` repels atoms on the lower-coordinate side of the plane toward increasing coordinates;
+  ``hi`` repels atoms on the higher-coordinate side toward decreasing coordinates.
+* ``interval``: Positive integer number of MD steps between output rows.
+* ``filename``: Name of a dedicated output file in the working directory (without a directory path).
+  Use a different filename for each indenter in the same run and do not reuse filenames of other input or output files.
+* ``group <method> <id>`` (optional): Select a nonempty group defined in :ref:`model.xyz <grouping_methods>`.
+  If omitted, the indenter acts on all atoms, including any fixed atoms.
+* ``velocity`` (optional): Constant velocity components in Å/fs.
+  For a sphere, specify three Cartesian components; for a cylinder, specify two transverse components in the order of ``c1`` and ``c2``;
+  for a plane, specify one component along its normal. If omitted, the indenter is stationary.
+
+The optional parameters may appear in either order, at most once each.
+
+Theory
+------
+
+The indenter center moves as :math:`\mathbf C(t)=\mathbf C(0)+\mathbf v t`, where :math:`t` is the elapsed physical time within the current run.
+For a sphere, define :math:`\mathbf d_i=\mathbf r_i-\mathbf C(t)` and :math:`d_i=|\mathbf d_i|`.
+For a cylinder, remove the axial component of :math:`\mathbf d_i` before evaluating its norm.
+For both geometries, the penetration is :math:`\delta_i=\max(0,R-d_i)`.
+The interaction energy and the additional force are
+
+.. math::
+
+   U_i = \frac{K}{3}\delta_i^3, \qquad
+   \mathbf F_i = K\delta_i^2\frac{\mathbf d_i}{d_i}.
+
+The force is zero outside or on the surface.
+The direction is undefined at the exact sphere center or cylinder axis; the force is set to zero there and the interaction energy is still evaluated.
+Initial configurations and loading rates should avoid deep penetration and these singular geometries.
+
+For a plane normal to coordinate :math:`a`, let :math:`s=+1` for ``lo`` and :math:`s=-1` for ``hi``.
+The penetration is :math:`\delta_i=\max(0,-s(r_{ia}-C_a(t)))`.
+The energy is the same cubic function of penetration, and :math:`\mathbf F_i=s K\delta_i^2\hat{\mathbf e}_a`.
+
+The reaction force on the indenter is :math:`-\sum_i\mathbf F_i` and its interaction energy is :math:`\sum_i U_i`.
+The indenter force is added to the interatomic force before the velocity update, including the initial force evaluation at step zero.
+
+Boundary conditions and ensembles
+---------------------------------
+
+Only fixed orthogonal boxes and the classical ``nve``, ``nvt_ber``, ``nvt_nhc``, ``nvt_lan``, ``nvt_bdp``, ``nvt_bao``, ``heat_lan``, ``heat_nhc``, and ``heat_bdp`` ensembles are supported.
+Use :ref:`kw_fix` to hold atoms fixed and :ref:`kw_ensemble_heat` with zero temperature difference to thermostat two groups at the same temperature while other mobile atoms evolve freely.
+For spheres and cylinders, minimum-image distances are used along periodic directions relevant to the geometry.
+The radius must be strictly smaller than half the box length along each such direction.
+For cylinders, the axial direction is irrelevant to this condition.
+The normal direction of a plane must be nonperiodic.
+The indenter coordinates in the output are not wrapped, even when it crosses a periodic boundary.
+
+This command is incompatible with ``deform``, ``mc``, ``enhanced_sampling``, ``plumed``, HNEMD methods, and spin dynamics.
+It is intended for ordinary MD runs, not minimization, deposition, or replica simulations.
+The combination with ``deposit`` or ``multi_replica`` is rejected.
+Multiple indenters may be specified in one run, provided that their output filenames are distinct.
+Each indenter independently contributes forces to its selected atoms; the atomic force includes the sum of all contributions.
+
+Output
+------
+
+Each specified output file is appended to, with a comment header for each run and the following nine columns:
+
+.. code-block:: text
+
+  step time(fs) cx(A) cy(A) cz(A) Fx(eV/A) Fy(eV/A) Fz(eV/A) U(eV)
+
+``step`` and ``time`` start from zero for each run.
+Rows are written at step zero, each multiple of ``interval``, and the final step (even if it is not a multiple of ``interval``).
+For a plane, the two unused position components are zero; for a cylinder, the axial component is zero.
+The force is the force on the indenter, not the force on the atoms.
+
+The indenter energy and virial are not added to the internal material potential energy or virial used by :ref:`kw_dump_thermo` and :ref:`kw_dump_xyz`.
+The atomic forces in ``dump_xyz`` include the indenter contribution.
+For an NVE run with a stationary indenter and no other external driving, the conserved energy is the sum of the material kinetic energy, material potential energy, and indenter energy (up to integration error).
+For a translating indenter, the power supplied by its prescribed motion is minus the reaction force dotted with its velocity.
+
+Examples
+--------
+
+Move a spherical indenter along negative z::
+
+  add_indenter 10 sphere 50 50 100 30 100 indent.out group 0 1 velocity 0 0 -0.001
+
+Hold an infinite cylinder along y at a fixed position::
+
+  add_indenter 10 cylinder y 50 100 30 100 cylinder.out
+
+Move a plane along negative z, repelling atoms above it downward::
+
+  add_indenter 10 plane z 100 hi 100 top.out velocity -0.001
+
+Confine a system between two parallel repulsive planes (z must be nonperiodic)::
+
+  add_indenter 10 plane z 0 lo 100 bottom.out
+  add_indenter 10 plane z 100 hi 100 top.out
+
+To compress the system, specify positive and negative normal velocities for the lower and upper planes, respectively.
+These are soft, purely repulsive walls.
+
+Repeat the command before each run that requires an indenter.
+For loading, holding, and unloading in separate runs, use the final coordinates from the previous run as the next initial coordinates and change the velocity as needed.
