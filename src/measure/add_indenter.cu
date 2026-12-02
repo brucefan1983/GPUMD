@@ -94,7 +94,7 @@ static __global__ void gpu_add_indenter(
     }
   }
 
-  // Reduce only on output steps. The first three components are the reaction force.
+  // Reduce only on sampling steps. The first three components are the reaction force.
   if (sample) {
     __shared__ double sum[4][block_size];
     sum[0][lane] = -f[0];
@@ -118,8 +118,8 @@ static __global__ void gpu_add_indenter(
   }
 }
 
-static __global__ void
-gpu_sum_indenter(const int number_of_blocks, const double* g_partial, double* g_total)
+static __global__ void gpu_sum_indenter(
+  const int number_of_blocks, const double* g_partial, const bool first_sample, double* g_total)
 {
   const int component = blockIdx.x;
   const int lane = threadIdx.x;
@@ -137,7 +137,11 @@ gpu_sum_indenter(const int number_of_blocks, const double* g_partial, double* g_
     __syncthreads();
   }
   if (lane == 0) {
-    g_total[component] = sum[0];
+    if (first_sample) {
+      g_total[component] = sum[0];
+    } else {
+      g_total[component] += sum[0];
+    }
   }
 }
 
@@ -161,10 +165,10 @@ Add_Indenter::Add_Indenter(const std::vector<std::string>& tokens, const std::ve
   if (geometry != "sphere" && geometry != "cylinder" && geometry != "plane") {
     PRINT_INPUT_ERROR("add_indenter geometry should be sphere, cylinder, or plane.");
   }
-  const int required = geometry == "plane" ? 8 : 9;
+  const int required = geometry == "plane" ? 9 : 10;
   if (num_param < required) {
     PRINT_INPUT_ERROR(
-      "add_indenter is missing required geometry, interval, or filename parameters.");
+      "add_indenter is missing required geometry, intervals, or filename parameters.");
   }
   stiffness_ = parse_indenter_real(tokens[1]);
   if (stiffness_ <= 0.0) {
@@ -204,6 +208,9 @@ Add_Indenter::Add_Indenter(const std::vector<std::string>& tokens, const std::ve
     if (radius_ <= 0.0) {
       PRINT_INPUT_ERROR("add_indenter radius should be positive.");
     }
+  }
+  if (!is_valid_int(tokens[next++], &sample_interval_) || sample_interval_ <= 0) {
+    PRINT_INPUT_ERROR("add_indenter sample interval should be a positive integer.");
   }
   if (!is_valid_int(tokens[next++], &output_interval_) || output_interval_ <= 0) {
     PRINT_INPUT_ERROR("add_indenter output interval should be a positive integer.");
@@ -274,7 +281,8 @@ Add_Indenter::Add_Indenter(const std::vector<std::string>& tokens, const std::ve
   if (side_ == 0) {
     printf("    radius = %g A.\n", radius_);
   }
-  printf("    output every %d steps to %s.\n", output_interval_, filename_.c_str());
+  printf("    with sampling interval %d.\n", sample_interval_);
+  printf("    average over %d samples and output to %s.\n", output_interval_, filename_.c_str());
 }
 
 Add_Indenter::~Add_Indenter()
@@ -285,7 +293,7 @@ Add_Indenter::~Add_Indenter()
 }
 
 void Add_Indenter::pre_run(
-  const int number_of_steps,
+  const int,
   const double,
   Integrate& integrate,
   std::vector<Group>& group,
@@ -327,9 +335,12 @@ void Add_Indenter::pre_run(
   const int blocks = (group_size - 1) / block_size + 1;
   partial_sum_.resize(4 * blocks);
   total_.resize(4);
-  number_of_steps_ = number_of_steps;
   output_ = my_fopen(filename_.c_str(), "a");
-  fprintf(output_, "# add_indenter: run-local step and time; force on the indenter\n");
+  fprintf(
+    output_,
+    "# add_indenter: sample_interval %d output_interval %d; run-local end step and mean values\n",
+    sample_interval_,
+    output_interval_);
   fprintf(output_, "# step time(fs) cx(A) cy(A) cz(A) Fx(eV/A) Fy(eV/A) Fz(eV/A) U(eV)\n");
 }
 
@@ -337,6 +348,8 @@ void Add_Indenter::setup_force(
   const double, Integrate&, std::vector<Group>& group, Atom& atom, Box& box, Force&)
 {
   elapsed_time_ = 0.0;
+  time_sum_ = 0.0;
+  num_samples_ = 0;
   apply_force(0, group, atom, box);
 }
 
@@ -370,7 +383,7 @@ void Add_Indenter::apply_force(
   const int* contents = grouping_method_ < 0 ? nullptr : group[grouping_method_].contents.data();
   const int blocks = (group_size - 1) / block_size + 1;
   const int N = atom.number_of_atoms;
-  const bool sample = step % output_interval_ == 0 || step == number_of_steps_;
+  const bool sample = step > 0 && step % sample_interval_ == 0;
   gpu_add_indenter<<<blocks, block_size>>>(
     group_size,
     group_offset,
@@ -392,23 +405,34 @@ void Add_Indenter::apply_force(
     sample,
     partial_sum_.data());
   GPU_CHECK_KERNEL
-  if (sample) {
-    gpu_sum_indenter<<<4, block_size>>>(blocks, partial_sum_.data(), total_.data());
-    GPU_CHECK_KERNEL
+  if (!sample) {
+    return;
+  }
+  gpu_sum_indenter<<<4, block_size>>>(
+    blocks, partial_sum_.data(), num_samples_ == 0, total_.data());
+  GPU_CHECK_KERNEL
+  time_sum_ += elapsed_time_;
+  if (++num_samples_ == output_interval_) {
     double total[4];
     total_.copy_to_host(total);
+    const double mean_time = time_sum_ / num_samples_;
+    for (int k = 0; k < 3; ++k) {
+      center[k] = origin_[k] + velocity_[k] * mean_time;
+    }
     fprintf(
       output_,
       "%d %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n",
       step,
-      elapsed_time_,
+      mean_time,
       center[0],
       center[1],
       center[2],
-      total[0],
-      total[1],
-      total[2],
-      total[3]);
+      total[0] / num_samples_,
+      total[1] / num_samples_,
+      total[2] / num_samples_,
+      total[3] / num_samples_);
     fflush(output_);
+    time_sum_ = 0.0;
+    num_samples_ = 0;
   }
 }

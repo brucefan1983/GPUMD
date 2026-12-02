@@ -13,9 +13,9 @@ Syntax
 
 ::
 
-  add_indenter <K> sphere <cx> <cy> <cz> <R> <interval> <filename> [group <method> <id>] [velocity <vx> <vy> <vz>]
-  add_indenter <K> cylinder <axis> <c1> <c2> <R> <interval> <filename> [group <method> <id>] [velocity <v1> <v2>]
-  add_indenter <K> plane <axis> <position> <side> <interval> <filename> [group <method> <id>] [velocity <v>]
+  add_indenter <K> sphere <cx> <cy> <cz> <R> <sample_interval> <output_interval> <filename> [group <method> <id>] [velocity <vx> <vy> <vz>]
+  add_indenter <K> cylinder <axis> <c1> <c2> <R> <sample_interval> <output_interval> <filename> [group <method> <id>] [velocity <v1> <v2>]
+  add_indenter <K> plane <axis> <position> <side> <sample_interval> <output_interval> <filename> [group <method> <id>] [velocity <v>]
 
 Parameters
 ----------
@@ -29,7 +29,10 @@ Parameters
 * ``position``: Initial coordinate of the plane along its normal, in Å.
 * ``side``: ``lo`` repels atoms on the lower-coordinate side of the plane toward increasing coordinates;
   ``hi`` repels atoms on the higher-coordinate side toward decreasing coordinates.
-* ``interval``: Positive integer number of MD steps between output rows.
+* ``sample_interval``: Positive integer number of MD steps between samples.
+* ``output_interval``: Positive integer number of samples to average for each output row.
+  As in :ref:`kw_compute` and :ref:`kw_compute_chunk`, the number of MD steps between output rows is the product of the two intervals.
+  Set ``output_interval`` to 1 to output instantaneous values.
 * ``filename``: Name of a dedicated output file in the working directory (without a directory path).
   Use a different filename for each indenter in the same run and do not reuse filenames of other input or output files.
 * ``group <method> <id>`` (optional): Select a nonempty group defined in :ref:`model.xyz <grouping_methods>`.
@@ -94,14 +97,19 @@ Each specified output file is appended to, with a comment header for each run an
 
   step time(fs) cx(A) cy(A) cz(A) Fx(eV/A) Fy(eV/A) Fz(eV/A) U(eV)
 
-``step`` and ``time`` start from zero for each run.
-Rows are written at step zero, each multiple of ``interval``, and the final step (even if it is not a multiple of ``interval``).
+Sampling begins at step ``sample_interval`` of each run, not at step zero.
+Each row contains the run-local step number of the last sample in a complete averaging block.
+The remaining columns are the arithmetic means of the sampled physical times, indenter coordinates, reaction forces, and interaction energies.
+For variable time steps, samples have equal weight, not weights proportional to the time step.
+Averaging blocks do not overlap; incomplete blocks at the end of a run are discarded.
+Sampling and averaging start anew in each run.
 For a plane, the two unused position components are zero; for a cylinder, the axial component is zero.
 The force is the force on the indenter, not the force on the atoms.
 
 The indenter energy and virial are not added to the internal material potential energy or virial used by :ref:`kw_dump_thermo` and :ref:`kw_dump_xyz`.
 The atomic forces in ``dump_xyz`` include the indenter contribution.
 For an NVE run with a stationary indenter and no other external driving, the conserved energy is the sum of the material kinetic energy, material potential energy, and indenter energy (up to integration error).
+Use instantaneous outputs at matching steps when checking energy conservation.
 For a translating indenter, the power supplied by its prescribed motion is minus the reaction force dotted with its velocity.
 
 Examples
@@ -109,23 +117,24 @@ Examples
 
 Move a spherical indenter along negative z::
 
-  add_indenter 10 sphere 50 50 100 30 100 indent.out group 0 1 velocity 0 0 -0.001
+  add_indenter 10 sphere 50 50 100 30 10 10 indent.out group 0 1 velocity 0 0 -0.001
 
 Hold an infinite cylinder along y at a fixed position::
 
-  add_indenter 10 cylinder y 50 100 30 100 cylinder.out
+  add_indenter 10 cylinder y 50 100 30 100 1 cylinder.out
 
 Move a plane along negative z, repelling atoms above it downward::
 
-  add_indenter 10 plane z 100 hi 100 top.out velocity -0.001
+  add_indenter 10 plane z 100 hi 10 10 top.out velocity -0.001
 
 Confine a system between two parallel repulsive planes (z must be nonperiodic)::
 
-  add_indenter 10 plane z 0 lo 100 bottom.out
-  add_indenter 10 plane z 100 hi 100 top.out
+  add_indenter 10 plane z 0 lo 10 10 bottom.out
+  add_indenter 10 plane z 100 hi 10 10 top.out
 
 To compress the system, specify positive and negative normal velocities for the lower and upper planes, respectively.
 These are soft, purely repulsive walls.
 
 Repeat the command before each run that requires an indenter.
-For loading, holding, and unloading in separate runs, use the final coordinates from the previous run as the next initial coordinates and change the velocity as needed.
+For loading, holding, and unloading in separate runs, calculate the final coordinates of the previous run from its initial coordinates, velocity, and actual elapsed time, and use them as the next initial coordinates.
+The last averaged output position is not necessarily the final position.

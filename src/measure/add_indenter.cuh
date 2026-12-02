@@ -61,13 +61,15 @@ private:
   int group_id_ = -1;
   int axis_ = -1; // -1 for a sphere; 0, 1, 2 for a cylinder axis or plane normal
   int side_ = 0;  // 0 for sphere/cylinder; +1 or -1 for the plane force direction
+  int sample_interval_ = 1;
   int output_interval_ = 1;
-  int number_of_steps_ = 0;
+  int num_samples_ = 0;
   double stiffness_ = 0.0;
   double radius_ = 0.0;
   double origin_[3] = {0.0, 0.0, 0.0};
   double velocity_[3] = {0.0, 0.0, 0.0}; // A/fs
   double elapsed_time_ = 0.0;            // fs since the beginning of this run
+  double time_sum_ = 0.0;
   GPU_Vector<double> partial_sum_;
   GPU_Vector<double> total_;
   std::string filename_;
