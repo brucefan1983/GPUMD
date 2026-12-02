@@ -325,53 +325,52 @@ static __global__ void initialize_properties(
 
 void Force::finalize() { multiple_potentials_mode_ = "observe"; }
 
-static __global__ void
-gpu_apply_pbc(int N, Box box, double* g_x, double* g_y, double* g_z, int* g_position_image)
+static __device__ bool wrap_fractional(double& s, int periodic, int* image, int index)
 {
-  int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (!periodic) {
+    return false;
+  }
+  double shift;
+  if (s < 0.0) {
+    shift = floor(s);
+    s -= shift;
+  } else if (s > 1.0) {
+    // Repeated single-period wrapping sends positive integer coordinates to the upper face.
+    const double upper = ceil(s);
+    shift = upper - 1.0;
+    s = (s - upper) + 1.0;
+  } else {
+    return false;
+  }
+  if (image != nullptr) {
+    image[index] = static_cast<int>(image[index] + shift);
+  }
+  return true;
+}
+
+static __global__ void
+gpu_apply_pbc(int N, Box box, const double* position, double* wrapped_position, int* image)
+{
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
-    double x = g_x[n];
-    double y = g_y[n];
-    double z = g_z[n];
+    double x = position[n];
+    double y = position[n + N];
+    double z = position[n + 2 * N];
     double sx = box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z;
     double sy = box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z;
     double sz = box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z;
-    if (box.pbc_x == 1) {
-      if (sx < 0.0) {
-        sx += 1.0;
-        if (g_position_image != nullptr)
-          g_position_image[n]--;
-      } else if (sx > 1.0) {
-        sx -= 1.0;
-        if (g_position_image != nullptr)
-          g_position_image[n]++;
-      }
+    const bool wrapped_x = wrap_fractional(sx, box.pbc_x, image, n);
+    const bool wrapped_y = wrap_fractional(sy, box.pbc_y, image, n + N);
+    const bool wrapped_z = wrap_fractional(sz, box.pbc_z, image, n + 2 * N);
+    // Keep the MD round trip. An observer copies in-box coordinates exactly as supplied.
+    if (wrapped_position == position || wrapped_x || wrapped_y || wrapped_z) {
+      x = box.cpu_h[0] * sx + box.cpu_h[1] * sy + box.cpu_h[2] * sz;
+      y = box.cpu_h[3] * sx + box.cpu_h[4] * sy + box.cpu_h[5] * sz;
+      z = box.cpu_h[6] * sx + box.cpu_h[7] * sy + box.cpu_h[8] * sz;
     }
-    if (box.pbc_y == 1) {
-      if (sy < 0.0) {
-        sy += 1.0;
-        if (g_position_image != nullptr)
-          g_position_image[n + N]--;
-      } else if (sy > 1.0) {
-        sy -= 1.0;
-        if (g_position_image != nullptr)
-          g_position_image[n + N]++;
-      }
-    }
-    if (box.pbc_z == 1) {
-      if (sz < 0.0) {
-        sz += 1.0;
-        if (g_position_image != nullptr)
-          g_position_image[n + N * 2]--;
-      } else if (sz > 1.0) {
-        sz -= 1.0;
-        if (g_position_image != nullptr)
-          g_position_image[n + N * 2]++;
-      }
-    }
-    g_x[n] = box.cpu_h[0] * sx + box.cpu_h[1] * sy + box.cpu_h[2] * sz;
-    g_y[n] = box.cpu_h[3] * sx + box.cpu_h[4] * sy + box.cpu_h[5] * sz;
-    g_z[n] = box.cpu_h[6] * sx + box.cpu_h[7] * sy + box.cpu_h[8] * sz;
+    wrapped_position[n] = x;
+    wrapped_position[n + N] = y;
+    wrapped_position[n + 2 * N] = z;
   }
 }
 
@@ -411,25 +410,25 @@ int Force::get_number_of_potentials() const { return potentials.size(); }
 
 Potential& Force::get_potential(const int index) { return *potentials[index]; }
 
-void Force::prepare_compute(
+GPU_Vector<double>& Force::prepare_compute(
   const int number_of_atoms,
   Box& box,
   GPU_Vector<double>& position_per_atom,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom,
-  int* position_image)
+  int* position_image,
+  GPU_Vector<double>* position_copy)
 {
   box.set_is_orthogonal();
 
+  GPU_Vector<double>& positions = position_copy && !is_fcp ? *position_copy : position_per_atom;
   if (!is_fcp) {
+    if (positions.size() != position_per_atom.size()) {
+      positions.resize(position_per_atom.size());
+    }
     gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-      number_of_atoms,
-      box,
-      position_per_atom.data(),
-      position_per_atom.data() + number_of_atoms,
-      position_per_atom.data() + number_of_atoms * 2,
-      position_image);
+      number_of_atoms, box, position_per_atom.data(), positions.data(), position_image);
   }
 
   initialize_properties<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
@@ -440,6 +439,7 @@ void Force::prepare_compute(
     potential_per_atom.data(),
     virial_per_atom.data());
   GPU_CHECK_KERNEL
+  return positions;
 }
 
 void Force::compute_single_potential(
@@ -480,19 +480,19 @@ void Force::compute_one_potential(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  const int number_of_atoms = type.size();
-  initialize_properties<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    number_of_atoms,
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + number_of_atoms * 2,
-    potential_per_atom.data(),
-    virial_per_atom.data());
-  GPU_CHECK_KERNEL
+  auto& positions = prepare_compute(
+    type.size(),
+    box,
+    position_per_atom,
+    potential_per_atom,
+    force_per_atom,
+    virial_per_atom,
+    nullptr,
+    &observer_positions_);
   compute_single_potential(
     *potentials[potential_index],
     box,
-    position_per_atom,
+    positions,
     type,
     group,
     potential_per_atom,

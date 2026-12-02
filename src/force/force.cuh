@@ -63,8 +63,7 @@ public:
 
   void compute(Box& box, Atom& atom, const std::vector<Group>& group);
 
-  // Zeroes the given arrays and evaluates one potential alone into them. The positions and the
-  // float box are read as they are.
+  // Evaluate one potential into the supplied outputs, preserving the frame's positions.
   void compute_one_potential(
     const int potential_index,
     Box& box,
@@ -107,20 +106,22 @@ private:
   double delta_T;
   std::vector<std::unique_ptr<Potential>> potentials;
   std::unique_ptr<Spin_Runtime> spin_runtime_;
+  GPU_Vector<double> observer_positions_;
   bool is_fcp = false;
   bool has_non_nep = false;
   std::string multiple_potentials_mode_ = "observe"; // "observe" or "average"
   std::string atom_types[NUM_ELEMENTS];
 
   void check_types(const std::string& file_potential);
-  void prepare_compute(
+  GPU_Vector<double>& prepare_compute(
     const int number_of_atoms,
     Box& box,
     GPU_Vector<double>& position_per_atom,
     GPU_Vector<double>& potential_per_atom,
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom,
-    int* position_image);
+    int* position_image,
+    GPU_Vector<double>* position_copy = nullptr);
   void compute_potentials(
     const int number_of_atoms,
     Box& box,

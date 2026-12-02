@@ -153,6 +153,8 @@ def test_dump_xyz_position_crosses_boundaries(
     atoms = Atoms('C3', cell=cell, pbc=[True, True, periodic_z],
                   scaled_positions=[[0.998, 0.35, 0.6], [0.6, 0.002, 0.4],
                                     [0.3, 0.6, 0.998]])
+    # Keep one atom several periodic images away at input to check its initial image counters.
+    atoms.positions[0] += 5 * cell[0] - 6 * cell[1]
     # All pair distances exceed the model's 7 Angstrom cutoff, so motion is uniform.
     velocity = np.diag([0.004, -0.004, 0.004]) @ cell
     atoms.new_array('vel', velocity)  # model.xyz velocities are in Angstrom/fs
