@@ -14,6 +14,7 @@
 */
 
 #pragma once
+#include "force/ewald.cuh"
 #include "force/potential.cuh"
 #include "utilities/gpu_scan.cuh"
 
@@ -23,7 +24,7 @@ struct MolecularAngle;
 class Molecular : public Potential
 {
 public:
-  Molecular(const char* forcefield, const char* topology, const Atom& atom);
+  Molecular(const char* forcefield, const char* topology, Atom& atom);
   using Potential::compute;
   void compute(
     Box& box,
@@ -34,6 +35,9 @@ public:
     GPU_Vector<double>& virial) override;
 
 private:
+  Ewald ewald_;
+  float alpha_ = 0.0f;
+  GPU_Vector<float> charges_, coulomb_weights_, charge_derivative_;
   GPU_Exclusive_Scan cell_scan_;
   GPU_Vector<int> cell_count_, cell_sum_, cell_contents_;
   int num_types_;

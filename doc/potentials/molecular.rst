@@ -3,8 +3,8 @@
 Fixed-topology molecular force field
 ************************************
 
-Use two files to assign Lennard-Jones (LJ) interactions, harmonic bonds and
-harmonic angles to a fixed list of atoms::
+Use two files to assign Lennard-Jones (LJ) interactions, harmonic bonds, harmonic angles and
+fixed atomic charges to a fixed list of atoms::
 
   potential forcefield.in topology.in
 
@@ -65,17 +65,25 @@ For two argon atoms using the first force field, the topology reads::
 
 Each atom row gives its force-field type ID and charge in elementary charges.
 The declared element of the type must match that atom's species in
-``model.xyz``. This model currently supports neutral LJ sites. Use zero
-charges in the topology and omit the optional XYZ charge column or set it
-to zero.
+``model.xyz``. The topology supplies the fixed charges. An optional nonzero XYZ
+charge must agree with the topology at that atom. The topology charges are
+available to ``dump_xyz charge`` and ``add_efield``.
 
-Special LJ pairs
-================
+For a neutral cell containing charged sites, GPUMD uses three-dimensional
+Ewald summation with conducting boundary conditions. The real-space Coulomb
+and LJ terms share the cutoff. The splitting parameter is
+:math:`\alpha=3.5/r_c`. The energy includes the reciprocal sum and the
+Gaussian self-energy. All-zero charges use only the short-range forces.
+
+Special pairs
+=============
 
 Append an optional ``special_pairs`` section after the atom rows.
 List each unordered pair once using zero-based atom indices in XYZ order.
 The last two fields give the LJ and Coulomb weights, both in the range
-from zero to one. With neutral sites only the LJ weight affects this model.
+from zero to one. The Coulomb weight scales the primary-image interaction,
+including beyond the real-space cutoff. Interactions with periodic replicas
+retain their full Coulomb weight.
 
 For example, these records exclude atoms 0 and 1 and scale the 0–3
 interaction by one half in a topology with at least four atoms::

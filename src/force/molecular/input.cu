@@ -311,7 +311,7 @@ std::pair<int, int> atom_pair(Records& file, int n)
 
 void read_special_pairs(Records& file, int n, int count, MolecularInput& data)
 {
-  std::map<std::pair<int, int>, float> pairs;
+  std::map<std::pair<int, int>, std::pair<float, float>> pairs;
   for (int p = 0; p < count; ++p) {
     file.row(4, "<atom i> <atom j> <LJ weight> <Coulomb weight>");
     const auto pair = atom_pair(file, n);
@@ -320,11 +320,22 @@ void read_special_pairs(Records& file, int n, int count, MolecularInput& data)
     if (lj < 0.0 || lj > 1.0 || coulomb < 0.0 || coulomb > 1.0) {
       file.fail("special pair weights must lie in [0, 1]");
     }
-    if (!pairs.emplace(pair, file.as_float(lj, "special LJ weight")).second) {
+    if (!pairs
+           .emplace(
+             pair,
+             std::make_pair(
+               file.as_float(lj, "special LJ weight"),
+               file.as_float(coulomb, "special Coulomb weight")))
+           .second) {
       file.fail("duplicate special pair");
     }
   }
-  store_pairs(n, pairs, data.offsets_, data.partners_, data.lj_weights_);
+  std::vector<std::pair<float, float>> weights;
+  store_pairs(n, pairs, data.offsets_, data.partners_, weights);
+  for (const auto& weight : weights) {
+    data.lj_weights_.push_back(weight.first);
+    data.coulomb_weights_.push_back(weight.second);
+  }
 }
 
 void read_bonds(Records& file, int n, int count, MolecularInput& data)
@@ -442,16 +453,22 @@ MolecularInput read_molecular_input(
     file.fail("atom count must match model.xyz");
   }
   data.types_.resize(n);
+  data.charges_.resize(n);
+  long double total_charge = 0.0L, absolute_charge = 0.0L;
   for (int i = 0; i < n; ++i) {
     file.row(2, "<force-field type ID> <charge>");
     const int type = file.integer(0);
     if (type >= data.num_types_ || symbols[type] != atom_symbols[i]) {
       file.fail("force-field type does not match atom " + std::to_string(i) + " in model.xyz");
     }
-    if (file.real(1) != 0.0) {
-      file.fail("molecular LJ requires zero atomic charges");
-    }
+    const double charge = file.real(1);
+    data.charges_[i] = file.as_float(charge, "atomic charge");
+    total_charge += charge;
+    absolute_charge += std::abs(charge);
     data.types_[i] = type;
+  }
+  if (std::abs(total_charge) > 1.e-10L * absolute_charge) {
+    file.fail("fixed-charge Ewald requires an electrically neutral cell");
   }
   read_topology_sections(file, n, data);
   return data;

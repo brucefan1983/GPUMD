@@ -24,6 +24,7 @@ Major contributors:
 #include "input.cuh"
 #include "model/atom.cuh"
 #include "molecular.cuh"
+#include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include <algorithm>
 #include <cfloat>
@@ -36,16 +37,28 @@ static void copy_to_gpu(const std::vector<T>& source, GPU_Vector<T>& target)
   target.copy_from_host(source.data());
 }
 
-Molecular::Molecular(const char* forcefield, const char* topology, const Atom& atom)
+Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom)
 {
   const MolecularInput input =
     read_molecular_input(forcefield, topology, atom.number_of_atoms, atom.cpu_atom_symbol);
-  for (const float charge : atom.cpu_charge) {
-    if (charge != 0.0f) {
-      PRINT_INPUT_ERROR("The molecular LJ potential requires zero charges in model.xyz.");
+  rc = input.cutoff_;
+  for (int i = 0; i < atom.number_of_atoms; ++i) {
+    if (atom.cpu_charge[i] != 0.0f && atom.cpu_charge[i] != input.charges_[i]) {
+      PRINT_INPUT_ERROR("The model.xyz charge conflicts with the molecular topology.");
     }
   }
-  rc = input.cutoff_;
+  if (std::any_of(
+        input.charges_.begin(), input.charges_.end(), [](float q) { return q != 0.0f; })) {
+    alpha_ = 3.5 / rc;
+    ewald_.initialize(alpha_);
+    copy_to_gpu(input.charges_, charges_);
+    charge_derivative_.resize(atom.number_of_atoms);
+    atom.cpu_charge = input.charges_;
+    atom.charge.copy_from_host(atom.cpu_charge.data());
+    if (!input.partners_.empty()) {
+      copy_to_gpu(input.coulomb_weights_, coulomb_weights_);
+    }
+  }
   cell_contents_.resize(atom.number_of_atoms);
   num_types_ = input.num_types_;
   copy_to_gpu(input.types_, types_);
@@ -238,6 +251,33 @@ __device__ bool is_special(const int partner, const int* partners, int begin, co
   return begin < end && partners[begin] == partner;
 }
 
+// An explicit pair replaces the primary-image Coulomb interaction with weight / r.
+__device__ void add_coulomb(
+  float qq, float alpha, float dx, float dy, float dz, float r2, float weight, PairSum& sum)
+{
+  if (qq == 0.0f) {
+    return;
+  }
+  constexpr float inv_sqrt_pi = 0.56418958355f;
+  if (weight == 0.0f && r2 == 0.0f) {
+    sum.energy_ -= qq * alpha * inv_sqrt_pi;
+    return;
+  }
+  const float r = sqrtf(r2);
+  const float ar = alpha * r;
+  const float radial = weight == 1.0f ? erfcf(ar) : weight - erff(ar);
+  const float prefactor = qq / r;
+  sum.energy_ += 0.5f * prefactor * radial;
+  if (weight == 0.0f && ar < 0.05f) {
+    // Series for the derivative of -erf(alpha*r)/r near the origin.
+    sum.add_force(
+      dx, dy, dz, qq * alpha * alpha * alpha * inv_sqrt_pi * (4.0f / 3.0f - 0.8f * ar * ar));
+  } else {
+    sum.add_force(
+      dx, dy, dz, -prefactor * (radial + 2.0f * inv_sqrt_pi * ar * expf(-ar * ar)) / r2);
+  }
+}
+
 __global__ void find_force(
   const Box box,
   const size_t N,
@@ -256,6 +296,9 @@ __global__ void find_force(
   const int* offsets,
   const int* partners,
   const float* weights,
+  const float* charges,
+  const float* coulomb_weights,
+  float alpha,
   const double* position,
   double* potential,
   double* force,
@@ -282,6 +325,10 @@ __global__ void find_force(
   const float inner_cutoff2 = cutoff2_float * (1.0f - 64.0f * FLT_EPSILON);
   const float outer_cutoff2 = cutoff2_float * (1.0f + 64.0f * FLT_EPSILON);
   PairSum sum = {};
+  const float qi = charges ? K_C_SP * charges[i] : 0.0f;
+  if (charges) {
+    sum.energy_ -= qi * charges[i] * alpha * 0.56418958355f;
+  }
   for (int oz = z0; oz < z1; ++oz) {
     const int plane = wrap_bin(iz + oz, nz) * ny;
     for (int oy = y0; oy < y1; ++oy) {
@@ -303,6 +350,9 @@ __global__ void find_force(
           if (
             r2 <= outer_cutoff2 && !is_special(j, partners, begin, end) &&
             (r2 < inner_cutoff2 || inside_lj_cutoff(box, raw_x, raw_y, raw_z, cutoff2))) {
+            if (charges) {
+              add_coulomb(qi * charges[j], alpha, dx, dy, dz, r2, 1.0f, sum);
+            }
             const size_t pair = row + types[j];
             add_pair(c6[pair], c12[pair], dx, dy, dz, r2, 1.0f, sum);
           }
@@ -312,7 +362,7 @@ __global__ void find_force(
   }
   // Explicit scaled pairs use the main periodic image even outside the ordinary cutoff.
   for (int p = begin; p < end; ++p) {
-    if (weights[p] == 0.0f) {
+    if (!charges && weights[p] == 0.0f) {
       continue;
     }
     const int j = partners[p];
@@ -320,7 +370,13 @@ __global__ void find_force(
     get_pair_displacement(
       box, position[j] - xi, position[j + N] - yi, position[j + 2 * N] - zi, dx, dy, dz);
     const size_t pair = row + types[j];
-    add_pair(c6[pair], c12[pair], dx, dy, dz, dx * dx + dy * dy + dz * dz, weights[p], sum);
+    const float r2 = dx * dx + dy * dy + dz * dz;
+    if (charges) {
+      add_coulomb(qi * charges[j], alpha, dx, dy, dz, r2, coulomb_weights[p], sum);
+    }
+    if (weights[p] != 0.0f) {
+      add_pair(c6[pair], c12[pair], dx, dy, dz, r2, weights[p], sum);
+    }
   }
 
   sum.write(i, N, potential, force, virial);
@@ -600,11 +656,18 @@ void Molecular::compute(
     offsets_.size() ? offsets_.data() : nullptr,
     partners_.size() ? partners_.data() : nullptr,
     lj_weights_.size() ? lj_weights_.data() : nullptr,
+    charges_.size() ? charges_.data() : nullptr,
+    coulomb_weights_.size() ? coulomb_weights_.data() : nullptr,
+    alpha_,
     position.data(),
     potential.data(),
     force.data(),
     virial.data());
   GPU_CHECK_KERNEL
+  if (charges_.size()) {
+    ewald_.find_force(
+      N, 0, N, box.cpu_h, charges_, position, charge_derivative_, force, virial, potential);
+  }
   if (bond_partners_.size() > 0) {
     find_bond_force<<<grid_size, block_size>>>(
       box,

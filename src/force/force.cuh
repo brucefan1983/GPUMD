@@ -99,7 +99,7 @@ private:
     char* potential_name,
     const int num_types,
     const Box& box,
-    const Atom& atom,
+    Atom& atom,
     const RunInput& run_input,
     bool& is_nep);
 

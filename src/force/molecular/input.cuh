@@ -28,7 +28,7 @@ struct MolecularInput {
   std::vector<int> types_;
   std::vector<float> c6_, c12_;
   std::vector<int> offsets_, partners_;
-  std::vector<float> lj_weights_;
+  std::vector<float> lj_weights_, coulomb_weights_, charges_;
   std::vector<float> bond_k_, bond_r0_;
   std::vector<int> bond_offsets_, bond_partners_, bond_types_;
   std::vector<float> angle_k_, angle_theta0_, angle_pi_minus_theta0_;
