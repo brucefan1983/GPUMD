@@ -420,8 +420,7 @@ void ReaxFFEngine<real>::compute(
     std::snprintf(
       msg,
       sizeof(msg),
-      "ReaxFF requires periodic box thickness >= %.2f A (2*(rc+skin)); got (%.2f, %.2f, %.2f) A. "
-      "Please replicate the simulation cell.",
+      "ReaxFF requires periodic box thickness >= %.2f A (2*(rc+skin)).",
       min_thickness,
       tx,
       ty,
@@ -516,7 +515,7 @@ ReaxFF::ReaxFF(
 
   for (const auto& line : run_input.lines()) {
     if (!line.tokens.empty() && line.tokens[0] == "add_efield") {
-      PRINT_INPUT_ERROR("ReaxFF does not currently support add_efield.\n");
+      PRINT_INPUT_ERROR("ReaxFF not support add_efield keyword.\n");
     }
   }
   const bool need_peratom_virial = check_need_peratom_virial(run_input);
@@ -524,7 +523,7 @@ ReaxFF::ReaxFF(
   printf(
     "Use %d-element ReaxFF potential (%s precision):\n",
     num_types,
-    ff_host.use_double ? "double/FP64" : "single/FP32");
+    ff_host.use_double ? "double" : "single");
   printf("  ffield file     = %s\n", ff_host.ffield_path.c_str());
   printf("  elements        =");
   for (int n = 0; n < num_types; ++n) {
