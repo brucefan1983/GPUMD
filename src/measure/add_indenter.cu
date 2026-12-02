@@ -27,8 +27,7 @@ Major contributors:
 #include "utilities/read_file.cuh"
 #include <cmath>
 
-// The indenter can move through arbitrarily many periodic images.
-// Unlike the single-image correction, this also handles unwrapped coordinates.
+// Apply the minimum-image convention to unwrapped displacements.
 static __device__ double indenter_mic(const double d, const double length, const int pbc)
 {
   return pbc ? d - length * nearbyint(d / length) : d;
