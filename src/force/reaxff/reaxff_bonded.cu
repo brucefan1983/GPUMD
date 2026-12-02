@@ -465,7 +465,6 @@ __global__ void gpu_torsion_angles(
         DihedralGeometry geom;
         const bool dihedral_ok = eval_dihedral_geometry(d_ij, d_jk, d_kl, geom);
 
-
         real e_tors, e_conj;
         real dE_dcw, dE_dsin_ijk, dE_dsin_jkl;
         real dE_dBOij, dE_dBOjk, dE_dBOkl, dE_dBOjk_pi, dE_dDjk;
@@ -520,8 +519,7 @@ __global__ void gpu_torsion_angles(
 
         if (dihedral_ok) {
           real g_ij[3], g_jk[3], g_kl[3];
-          dihedral_energy_gradients(
-            geom, dE_dcw, dE_dsin_ijk, dE_dsin_jkl, g_ij, g_jk, g_kl);
+          dihedral_energy_gradients(geom, dE_dcw, dE_dsin_ijk, dE_dsin_jkl, g_ij, g_jk, g_kl);
 
           for (int c = 0; c < 3; ++c) {
             g_ij[c] *= kcal_to_ev<real>();
