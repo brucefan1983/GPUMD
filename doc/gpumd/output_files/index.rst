@@ -193,6 +193,10 @@ A file page describes its columns, units, and any headers or blocks needed to se
      - :ref:`add_spring <kw_add_spring>`
      - Ghost-spring restart state
      - Overwrite
+   * - ``<filename>`` (user-specified)
+     - :ref:`add_indenter <kw_add_indenter>`
+     - Indenter position, reaction force, and interaction energy
+     - Append
    * - ``deposited_N.xyz`` (:ref:`details <kw_deposit>`)
      - :ref:`deposit <kw_deposit>`
      - Structure after each deposition sub-run
