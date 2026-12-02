@@ -733,12 +733,21 @@ REAXFF_HD bool eval_dihedral_geometry(
   const real r_jk = r_sqrt(d_jk[0] * d_jk[0] + d_jk[1] * d_jk[1] + d_jk[2] * d_jk[2]);
   const real r_kl = r_sqrt(d_kl[0] * d_kl[0] + d_kl[1] * d_kl[1] + d_kl[2] * d_kl[2]);
 
+  const real cross_eps2 = (sizeof(real) >= 8) ? real(1.0e-30) : real(1.0e-14);
   if (
-    a2 < real(1.0e-10) || b2 < real(1.0e-10) || r_ij < real(1.0e-6) || r_jk < real(1.0e-6) ||
+    a2 < cross_eps2 || b2 < cross_eps2 || r_ij < real(1.0e-6) || r_jk < real(1.0e-6) ||
     r_kl < real(1.0e-6)) {
     cos_omega = real(1.0);
-    sin_ijk = real(0.0);
-    sin_jkl = real(0.0);
+    sin_ijk = (a2 >= cross_eps2 && r_ij >= real(1.0e-6) && r_jk >= real(1.0e-6))
+                ? (r_sqrt(a2) / (r_ij * r_jk))
+                : real(0.0);
+    sin_jkl = (b2 >= cross_eps2 && r_jk >= real(1.0e-6) && r_kl >= real(1.0e-6))
+                ? (r_sqrt(b2) / (r_jk * r_kl))
+                : real(0.0);
+    if (sin_ijk > real(1.0))
+      sin_ijk = real(1.0);
+    if (sin_jkl > real(1.0))
+      sin_jkl = real(1.0);
     for (int c = 0; c < 3; ++c)
       dcos_ddij[c] = dcos_ddjk[c] = dcos_ddkl[c] = real(0.0);
     return false;
