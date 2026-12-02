@@ -78,11 +78,7 @@ static __global__ void find_descriptors_radial(
       for (int n = 0; n <= paramb.n_max_radial; ++n) {
         float gn12 = 0.0f;
         for (int k = 0; k <= paramb.basis_size_radial; ++k) {
-#ifdef USE_CJ
-          int type_index = t2;
-#else
           int type_index = t1 * paramb.num_types + t2;
-#endif
           int c_index =
             get_c_index(type_index, n, k, paramb.n_max_radial, paramb.basis_size_radial);
           gn12 += fn12[k] * annmb.c[c_index];
@@ -134,11 +130,7 @@ static __global__ void find_descriptors_angular(
         find_fn(paramb.basis_size_angular, rcinv, d12, fc12, fn12);
         float gn12 = 0.0f;
         for (int k = 0; k <= paramb.basis_size_angular; ++k) {
-#ifdef USE_CJ
-          int type_index = t2;
-#else
           int type_index = t1 * paramb.num_types + t2;
-#endif
           int c_index = get_c_index(
             type_index, n, k, paramb.n_max_angular, paramb.basis_size_angular, paramb.num_c_radial);
           gn12 += fn12[k] * annmb.c[c_index];
@@ -182,7 +174,6 @@ void NEP_VDW::initialize(NEP_Energy_Parameters& para, int N, int Nc, int deviceC
 
 void NEP_VDW::initialize_model(const NEP_Energy_Parameters& para)
 {
-  paramb.version = para.version;
   paramb.num_types = para.num_types;
   for (int t = 0; t < paramb.num_types; ++t) {
     paramb.rc_radial[t] = para.rc_radial[t];
@@ -209,13 +200,8 @@ void NEP_VDW::initialize_model(const NEP_Energy_Parameters& para)
 
   paramb.basis_size_radial = para.basis_size_radial;
   paramb.basis_size_angular = para.basis_size_angular;
-  paramb.num_types_sq = para.num_types * para.num_types;
-#ifdef USE_CJ
-  paramb.num_c_radial = paramb.num_types * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
-#else
   paramb.num_c_radial =
-    paramb.num_types_sq * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
-#endif
+    para.num_types * para.num_types * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
 
   initialize_nep_zbl(para, zbl);
 }
@@ -225,11 +211,6 @@ void NEP_VDW::initialize_device(const NEP_Energy_Parameters& para, int N, int Nc
   CHECK(gpuSetDevice(device_id));
   annmb[device_id].dim = para.dim;
   annmb[device_id].num_neurons1 = para.num_neurons1;
-  annmb[device_id].num_hidden_layers = para.num_hidden_layers;
-  annmb[device_id].num_para = para.number_of_variables;
-  if (para.num_hidden_layers == 2) {
-    annmb[device_id].num_neurons2 = para.num_neurons2;
-  }
   annmb[device_id].one_ann_no_bias = para.number_of_variables_ann_1;
 
   nep_data[device_id].descriptors.resize(N * annmb[device_id].dim);
@@ -239,7 +220,7 @@ void NEP_VDW::initialize_device(const NEP_Energy_Parameters& para, int N, int Nc
   nep_data[device_id].D_C6.resize(N);
   nep_data[device_id].sum_fxyz.resize(
     N * (paramb.n_max_angular + 1) * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1));
-  nep_data[device_id].parameters.resize(annmb[device_id].num_para);
+  nep_data[device_id].parameters.resize(para.number_of_variables);
   nep_data[device_id].kpoint_offset.resize(Nc + 1);
 }
 
@@ -491,11 +472,7 @@ static __global__ void find_force_radial(
       for (int n = 0; n <= paramb.n_max_radial; ++n) {
         float gnp12 = 0.0f;
         for (int k = 0; k <= paramb.basis_size_radial; ++k) {
-#ifdef USE_CJ
-          int type_index = t2;
-#else
           int type_index = t1 * paramb.num_types + t2;
-#endif
           int c_index =
             get_c_index(type_index, n, k, paramb.n_max_radial, paramb.basis_size_radial);
           gnp12 += fnp12[k] * annmb.c[c_index];
@@ -594,11 +571,7 @@ static __global__ void find_force_angular(
         float gn12 = 0.0f;
         float gnp12 = 0.0f;
         for (int k = 0; k <= paramb.basis_size_angular; ++k) {
-#ifdef USE_CJ
-          int type_index = t2;
-#else
           int type_index = t1 * paramb.num_types + t2;
-#endif
           int c_index = get_c_index(
             type_index, n, k, paramb.n_max_angular, paramb.basis_size_angular, paramb.num_c_radial);
           gn12 += fn12[k] * annmb.c[c_index];
@@ -1142,11 +1115,8 @@ NEP_VDW::NEP_VDW(const ParameterInput& input) : model_parameters(new NEP_Energy_
 {
   auto& para = *model_parameters;
   para.read(input);
-  if (para.num_hidden_layers == 2) {
-    PRINT_INPUT_ERROR("Can only use one hidden layer.");
-  }
   configure(para);
-  para.finish_reading(input, "potential", "add environment-dependent vdW to ordinary NEP.");
+  para.finish_reading(input, "add environment-dependent vdW to ordinary NEP.");
 }
 
 int NEP_VDW::prepare_data()

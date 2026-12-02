@@ -17,7 +17,7 @@
 Major contributors:
   Zheyong Fan: Initial implementation.
   Jiuyang Shi: Temperature-dependent NEP models.
-  Benrui Tang: NEP models with two hidden layers.
+  Benrui Tang: Neural-network implementation.
   Zaixu Duan: Additional four-body NEP descriptors.
 ------------------------------------------------------------------------------*/
 
@@ -75,11 +75,7 @@ static __global__ void find_descriptors_radial(
       for (int n = 0; n <= paramb.n_max_radial; ++n) {
         float gn12 = 0.0f;
         for (int k = 0; k <= paramb.basis_size_radial; ++k) {
-#ifdef USE_CJ
-          int type_index = t2;
-#else
           int type_index = t1 * paramb.num_types + t2;
-#endif
           int c_index =
             get_c_index(type_index, n, k, paramb.n_max_radial, paramb.basis_size_radial);
           gn12 += fn12[k] * c[c_index];
@@ -131,11 +127,7 @@ static __global__ void find_descriptors_angular(
         find_fn(paramb.basis_size_angular, rcinv, d12, fc12, fn12);
         float gn12 = 0.0f;
         for (int k = 0; k <= paramb.basis_size_angular; ++k) {
-#ifdef USE_CJ
-          int type_index = t2;
-#else
           int type_index = t1 * paramb.num_types + t2;
-#endif
           int c_index = get_c_index(
             type_index, n, k, paramb.n_max_angular, paramb.basis_size_angular, paramb.num_c_radial);
           gn12 += fn12[k] * c[c_index];
@@ -191,33 +183,16 @@ static __global__ void apply_ann(
 
     const int neu1 = annmb.num_neurons1;
     const int neu1_dim = neu1 * annmb.dim;
-    if (annmb.num_hidden_layers == 2) {
-      const int neu2 = annmb.num_neurons2;
-      apply_ann_two_layers(
-        annmb.dim,
-        neu1,
-        neu2,
-        annmb.wb[type],
-        annmb.wb[type] + neu1_dim,
-        annmb.wb[type] + neu1 * (annmb.dim + 1),
-        annmb.wb[type] + neu1 * (annmb.dim + 1 + neu2),
-        annmb.wb[type] + neu1 * (annmb.dim + 1 + neu2) + neu2,
-        annmb.b,
-        q,
-        F,
-        Fp);
-    } else {
-      apply_ann_one_layer(
-        annmb.dim,
-        neu1,
-        annmb.wb[type],
-        annmb.wb[type] + neu1_dim,
-        annmb.wb[type] + neu1 * (annmb.dim + 1),
-        annmb.b,
-        q,
-        F,
-        Fp);
-    }
+    apply_ann_one_layer(
+      annmb.dim,
+      neu1,
+      annmb.wb[type],
+      annmb.wb[type] + neu1_dim,
+      annmb.wb[type] + neu1 * (annmb.dim + 1),
+      annmb.b,
+      q,
+      F,
+      Fp);
     g_pe[n1] = static_cast<double>(F);
 
     for (int d = 0; d < annmb.dim; ++d) {
@@ -314,11 +289,7 @@ static __global__ void find_force_radial(
       for (int n = 0; n <= paramb.n_max_radial; ++n) {
         float gnp12 = 0.0f;
         for (int k = 0; k <= paramb.basis_size_radial; ++k) {
-#ifdef USE_CJ
-          int type_index = t2;
-#else
           int type_index = t1 * paramb.num_types + t2;
-#endif
           int c_index =
             get_c_index(type_index, n, k, paramb.n_max_radial, paramb.basis_size_radial);
           gnp12 += fnp12[k] * c[c_index];
@@ -412,11 +383,7 @@ static __global__ void find_force_angular(
         float gn12 = 0.0f;
         float gnp12 = 0.0f;
         for (int k = 0; k <= paramb.basis_size_angular; ++k) {
-#ifdef USE_CJ
-          int type_index = t2;
-#else
           int type_index = t1 * paramb.num_types + t2;
-#endif
           int c_index = get_c_index(
             type_index, n, k, paramb.n_max_angular, paramb.basis_size_angular, paramb.num_c_radial);
           gn12 += fn12[k] * c[c_index];

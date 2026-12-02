@@ -57,21 +57,15 @@ public:
   // Preparation hooks run before the reader switches to the next XYZ file.
   // Model labels use index_in_file to survive sorting and ediff grouping.
   virtual bool uses_grouped_batches() const { return false; }
-  virtual void prepare_train(
-    std::vector<Structure>& structures,
-    int batch_size,
-    int& num_batches,
-    std::vector<int>& batch_sizes)
-  {
-  }
-  virtual void prepare_test(const std::vector<Structure>& structures, bool has_test_set) {}
-  virtual void prepare_dataset(Dataset& dataset) {}
+  virtual void prepare_train(std::vector<Structure>&, int, int&, std::vector<int>&) {}
+  virtual void prepare_test(const std::vector<Structure>&, bool) {}
+  virtual void prepare_dataset(Dataset&) {}
 
 protected:
   NEP_Parameters& para;
   virtual void begin_reading() {}
   virtual void read_structure(const XYZ_Record& record, Structure& structure);
-  virtual void print_summary(const std::vector<Structure>& structures) const {}
+  virtual void print_summary(const std::vector<Structure>&) const {}
   void read_geometry(const XYZ_Record& record, Structure& structure) const;
   void read_energy(const XYZ_Record& record, Structure& structure, bool required) const;
 };

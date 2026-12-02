@@ -28,7 +28,7 @@ The ``nep_dipole`` and ``nep_polarizability`` models reject this keyword and
 :ref:`use_typewise_cutoff_zbl <kw_use_typewise_cutoff_zbl>`.
 
 NEP-spin supports universal ZBL but not flexible ZBL. With ZBL enabled,
-remove ``zbl.in`` for :ref:`spin_version 1 <kw_spin_version>` training.
+remove ``zbl.in`` when training with ``model nep_spin``.
 ZBL contributes to energy, force, and virial, but not magnetic force or torque.
 
 Permissible values are 1 Å :math:`\leq r_\mathrm{c}^\mathrm{ZBL-outer} \leq` 4 Å.

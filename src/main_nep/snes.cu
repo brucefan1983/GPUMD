@@ -120,7 +120,6 @@ void SNES::run(Parameters& para, Fitness* fitness_function)
 
   for (int n = 0; n < maximum_generation; ++n) {
     create_population();
-    potential.set_population_mean(gpu_mu.data());
     fitness_function->compute(
       n,
       para,
@@ -148,12 +147,12 @@ void SNES::run(Parameters& para, Fitness* fitness_function)
     update_mu_and_sigma();
     if (0 == (n + 1) % para.output_interval) {
       const char* filename = "nep.restart";
-      output_mu_and_sigma(para, filename);
+      output_mu_and_sigma(filename);
     }
     // Optionally save the nep.restart file at the same time as save_potential
     if (!checkpoint_base.empty() && para.save_potential_restart) {
       const std::string restart_file = checkpoint_base + ".restart";
-      output_mu_and_sigma(para, restart_file.c_str());
+      output_mu_and_sigma(restart_file.c_str());
     }
   }
 }
@@ -268,7 +267,7 @@ void SNES::update_mu_and_sigma()
   GPU_CHECK_KERNEL;
 }
 
-void SNES::output_mu_and_sigma(Parameters& para, const char* filename)
+void SNES::output_mu_and_sigma(const char* filename)
 {
   gpuSetDevice(0); // normally use GPU-0
   gpu_mu.copy_to_host(mu.data());

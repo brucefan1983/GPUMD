@@ -1,5 +1,8 @@
 type 2 Pb Te
-charge_vdw 1
+basis_size 6 6
+lambda_f 1.0
+lambda_v 0.1
+model qnep3_vdw
 batch 9
 generation 10
 output_interval 10

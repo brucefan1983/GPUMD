@@ -28,6 +28,9 @@ public:
     float s8 = 0.0;
     float a1 = 0.0;
     float a2 = 0.0;
+    int damping = 0; // 0: BJ damping, 1: zero damping, D3(0)
+    float sr6 = 0.0;
+    float sr8 = 1.0;
     int atomic_number[94];
   };
 
@@ -90,8 +93,11 @@ public:
     std::string& ex_functional,
     const float rc_radial,
     const float rc_angular,
-    const std::string& potential_file_name);
+    const std::string& potential_file_name,
+    const std::string& damping = "bj");
 
 private:
+  bool elements_checked = false;
+  void check_elements(const GPU_Vector<int>& type);
   GPU_Exclusive_Scan cell_scan_;
 };

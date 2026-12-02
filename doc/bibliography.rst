@@ -10,6 +10,12 @@ Bibliography
    | Applied Mathematics Research eXpress **2014**, 332–352 (2014)
    | DOI: `10.1093/amrx/abu005 <https://doi.org/10.1093/amrx/abu005>`_
 
+.. [Baskes1992]
+   | M. I. Baskes
+   | *Modified embedded-atom potentials for cubic materials and impurities*
+   | Phys. Rev. B **46**, 2727 (1992)
+   | DOI: `10.1103/PhysRevB.46.2727 <https://doi.org/10.1103/PhysRevB.46.2727>`_
+
 .. [Berger2026]
    | Ethan Berger, Tobias Hainer, Tobias Möslinger, Paul Erhart, and Julia Wiktor
    | *Stability of Polarons and Oxygen Vacancies in BiVO₄ Revealed by Machine-Learning-Driven Simulations*
@@ -189,6 +195,12 @@ Bibliography
    | *Kinetic moments method for the canonical ensemble distribution*
    | Physics Letters A, **211**, 253-257 (1996)
    | DOI: `10.1016/0375-9601(95)00973-6 <https://doi.org/10.1016/0375-9601(95)00973-6>`
+
+.. [Lee2000]
+   | B.-J. Lee and M. I. Baskes
+   | *Second nearest-neighbor modified embedded-atom-method potential*
+   | Phys. Rev. B **62**, 8564 (2000)
+   | DOI: `10.1103/PhysRevB.62.8564 <https://doi.org/10.1103/PhysRevB.62.8564>`_
 
 .. [Leimkuhler2013]
    | Benedict Leimkuhler and Charles Matthews

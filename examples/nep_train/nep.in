@@ -1,2 +1,14 @@
 type         2 Te Pb
+cutoff       8 4
+
+n_max        6 6
+basis_size   8 8
+l_max        4 1 0 1
+neuron       30
+
+lambda_e     1
+lambda_f     2
+lambda_v     0.2
+
+batch        1000
 generation   10000

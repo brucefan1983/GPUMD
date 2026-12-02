@@ -48,7 +48,7 @@ void Dataset::find_has_type(NEP_Parameters& para)
   }
 }
 
-void Dataset::find_Na(NEP_Parameters& para)
+void Dataset::find_Na()
 {
   Na_cpu.resize(Nc);
   Na_sum_cpu.resize(Nc);
@@ -170,7 +170,6 @@ void Dataset::set_energy_reference(const std::vector<double>& reference)
 }
 
 static __global__ void gpu_find_neighbor_number(
-  const int N,
   const int* Na,
   const int* Na_sum,
   const int* g_type,
@@ -235,7 +234,6 @@ static __global__ void gpu_find_neighbor_number(
 }
 
 static __global__ void gpu_find_neighbor_list(
-  const int N,
   const int* Na,
   const int* Na_sum,
   const int* g_type,
@@ -350,7 +348,6 @@ void NEP_Neighbor::prepare(NEP_Parameters& para, Dataset& dataset, int device_id
   }
 
   gpu_find_neighbor_list<<<dataset.Nc, 256>>>(
-    dataset.N,
     dataset.Na.data(),
     dataset.Na_sum.data(),
     dataset.type.data(),
@@ -393,7 +390,6 @@ void Dataset::find_neighbor(NEP_Parameters& para)
   rc_angular.copy_from_host(para.rc_angular.data());
 
   gpu_find_neighbor_number<<<Nc, 256>>>(
-    N,
     Na.data(),
     Na_sum.data(),
     type.data(),
@@ -495,7 +491,7 @@ void Dataset::construct(
   error_cpu.resize(Nc);
   error_gpu.resize(Nc);
 
-  find_Na(para);
+  find_Na();
   initialize_gpu_data(para);
   find_neighbor(para);
 }
