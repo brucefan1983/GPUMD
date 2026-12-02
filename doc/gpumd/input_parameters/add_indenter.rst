@@ -77,7 +77,8 @@ For cylinders, the axial direction is irrelevant to this condition.
 The normal direction of a plane must be nonperiodic.
 The indenter coordinates in the output are not wrapped, even when it crosses a periodic boundary.
 
-This command is incompatible with ``deform``, ``mc``, ``enhanced_sampling``, ``plumed``, and HNEMD methods.
+GPUMD currently rejects runs that combine ``add_indenter`` with ``deform``, ``mc``, ``enhanced_sampling``, ``plumed``,
+``compute_hnemd``, ``compute_hnemdec``, or ``compute_hnema``.
 NEP-spin potentials are unsupported, including runs with fixed spins.
 It is intended for ordinary MD runs, not minimization, deposition, or replica simulations.
 The combination with ``deposit`` or ``multi_replica`` is rejected.
