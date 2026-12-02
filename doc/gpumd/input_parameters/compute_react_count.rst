@@ -13,13 +13,21 @@ variable-topology simulation:
 * coordination-number distributions;
 * optional reaction events, balanced at the formula level.
 
-The analysis is performed on the host at the requested interval.  With a
-periodic cell list the cost is linear in the number of atoms plus the number
-of transient bonds; no extra CUDA kernel and no MPI communication are
-involved.  A non-periodic direction uses a single cell in that direction, and a fully
-non-periodic system or a slab can therefore approach O(N^2) distance checks;
-increase the interval (or use a periodic box) for large non-periodic systems.  The action is usable with any GPUMD
-potential, including NEP models trained for reactive systems.
+The analysis is performed on the host at the requested interval.  A periodic
+cell list limits distance checks to nearby cells in ordinary bounded-density
+systems; highly occupied cells can still require O(N^2) candidate checks.
+``max_neigh`` limits retained candidates after this search.  A non-periodic
+direction uses a single cell, so fully non-periodic systems and slabs can also
+approach O(N^2) distance checks.  Increase the interval for large systems with
+many candidates.  No extra CUDA kernel or MPI communication is involved.  The
+action is usable with any GPUMD potential, including NEP models trained for
+reactive systems.
+Host memory also grows with the number of analyzed molecules.  With
+``events yes``, previous and current formula/composition records are retained;
+highly fragmented, large systems can require substantial additional host RAM.
+The per-atom bond table reserves up to ``N * maxbond`` entries.  ``maxbond`` is
+at least 1 and otherwise the largest active valence capped by ``N - 1``;
+unusually large valence settings can therefore increase host memory sharply.
 
 Syntax
 ------
@@ -29,8 +37,11 @@ Syntax
   compute_react_count <interval> <output_base> [keyword value ...]
 
 ``interval`` is a positive integer.  The analysis is performed every
-``interval`` MD steps.  ``output_base`` is a path prefix.  Three files are always created; a fourth file, ``.events.out``, is
-created only with ``events yes``:
+``interval`` MD steps.  ``output_base`` is a path prefix; its parent directory
+must already exist.  If at least one configured radius is positive, three files
+are created; a fourth file,
+``.events.out``, is created when event output is enabled with ``events yes`` or
+``require_balance yes``:
 
 ::
 
@@ -40,9 +51,12 @@ created only with ``events yes``:
   <output_base>.events.out
 
 The output files are appended when a new run uses an existing prefix.  A
-header beginning with a hash is written only when a file is created.  Because
+header beginning with a hash is written when an output file is empty.  Because
 step numbering and event IDs restart per run, reusing a prefix places another
 run rows after the previous rows; use distinct prefixes for independent runs.
+GPUMD permits at most one ``compute_react_count`` action per run.  A later run
+may configure the action again and reuse the prefix to append another set of
+rows.
 Remove the files first if a single fresh output set is wanted.  Their columns are:
 
 .. list-table::
@@ -59,6 +73,11 @@ Remove the files first if a single fresh output set is wanted.  Their columns ar
    * - ``.events.out``
      - ``step event_id n_reactants n_products reactants products balanced atom_conserved``
 
+Species rows are written only for formulas present in that frame, and bond rows
+only for element pairs with at least one bond.  Coordination rows include every
+active element/coordination bin through its configured valence capped at
+``max(1, N - 1)``, including bins with a count of zero.
+
 Bond labels use the lexicographically larger element first, for
 example ``O-H`` and ``H-C``.  This is the ReaxTools convention; it is not atomic-mass
 ordering.
@@ -74,9 +93,16 @@ For atoms :math:`i` and :math:`j` with covalent radii :math:`r_i` and
    d_{ij} < \frac{1}{2}(r_i+r_j)\,\eta,
 
 where :math:`\eta` is ``cutoff`` (default 1.2).  The comparison is strict and
-is performed with the same float rounding as ReaxTools: coordinates are
-converted to single precision, the minimum-image displacement is accumulated
-in double precision, and the squared distance is stored as a float.
+uses GPUMD's double-precision coordinates and box matrix.  Each atom's periodic
+fractional coordinates are wrapped to ``[0, 1)`` before the displacement is
+reduced using GPUMD's component-wise fractional minimum-image convention.  This keeps
+the result invariant under arbitrary integer lattice translations within the
+fractional precision retained by the stored coordinates.  Highly skewed cells
+follow this GPUMD convention; other lattice images are not enumerated for a
+closest-vector search.  The squared distance and bond threshold are compared in
+single precision; configurations whose squared bond threshold underflows to
+zero or overflows are rejected.  Coordinates are not converted to single
+precision before the displacement is calculated.
 
 Atoms are visited in ascending atom index (which is also the GPUMD atom order
 and therefore the ReaxTools atom-ID order).  Candidates are sorted by the
@@ -96,28 +122,42 @@ this action retains candidates by normalized distance and breaks ties by
 atom index.  Crowded environments and equal-distance candidates can therefore
 produce different bonds.  Byte-for-byte agreement is not guaranteed; compare
 species, bond, coordination and reaction statistics for the system of interest.
+Because accepted bonds consume valence as atoms are visited, reordering the
+same coordinates can change the ``reax`` topology and its formula counts.  This
+order sensitivity follows ReaxTools' ``build_bonds_by_radius`` traversal; keep
+atom order fixed when comparing runs.
 
 With ``perception mutual``, every atom first selects its nearest candidates
 and a bond is accepted only when both atoms select each other.  This mode is
-symmetric; when valence capacity is saturated, conflicts are resolved
-in ascending atom-index order, so it is not strictly rank-invariant in
-that limit.  The two modes can produce different statistics; ``perception
-reax`` uses the ReaxTools-style greedy rule.
+symmetric, and each atom's degree is bounded by its selected candidate count
+and valence.  Equal-distance candidate ties are broken by atom index, so
+reordering atoms can change selections in tied environments.  The two modes
+can produce different statistics; ``perception reax`` uses the ReaxTools-style
+greedy rule.
 
-Species are identified by formula, for example ``C2H4O2``.  No SMILES, ring
-perception or reaction graph is constructed.
+Species are grouped by formula, for example ``C2H4O2``.  This is a lite
+analysis: constitutional isomers with the same formula are not distinguished,
+and no SMILES, bond-order, or ring analysis is performed.
 
 Reaction events
 ---------------
 
-When ``events yes`` is given, each molecule is represented by a 64-bit hash
-of its atom indices and by its formula.  Between two analysis frames, atoms
-whose molecule hash changes are collected, the old and new molecule hashes are
-joined with a union-find, and each connected component is reported as one
-event.  The reactant and product sides are written as formula multisets, for
-example ``C2H6O+O2+O2``.  ``balanced`` compares the element counts and
-``atom_conserved`` compares the total number of atoms; both are written as
-``0`` or ``1``.
+When event output is enabled with ``events yes`` or implied by
+``require_balance yes``, each exact formula is assigned a unique run-local
+integer ID.  Molecules with the same formula share the same ID, independent of
+their atom indices.  Between analysis frames, atoms whose formula ID changes or
+enter or leave the analyzed set are collected.  Previous and current molecules
+are joined through every shared atom; components containing a changed atom form
+events.  The reactant
+and product sides are written as formula multisets, for example
+``C2H6O+O2+O2``.  A ``-`` marks an empty event side.  ``balanced`` compares the
+element counts of analyzed
+molecules, and ``atom_conserved`` compares their total atom counts; both are
+written as ``0`` or ``1``.
+
+Events use formula identity.  Changes to bonds or molecular connectivity that
+leave every involved molecule with the same formula are not reported as events.
+Isomerization is therefore outside the scope of this analysis.
 
 The first analysis frame only initializes the previous-frame state; no events
 are emitted for it.  Events are emitted immediately; there is no ``stable``
@@ -126,16 +166,31 @@ delay.  Event numbering and the reference state are reset for each run.
 Default element table
 --------------------
 
-Radii are in Angstrom and are used as the covalent radii above.  Elements
-not in the table have radius 0 (no bonds) and valence 4.
+Radii are in Angstrom and are used as the covalent radii above.  Element symbols
+must be one of the 118 chemical elements or ``X``.  A valid element absent from
+the table requires a user-provided ``radius``; a positive radius also requires
+``valence``.  ``X`` is the undefined-element fallback and defaults to radius 0
+and valence 0.  Giving ``X`` a positive radius requires an explicit valence or
+``valence *`` value.
 If all configured element radii are zero, the action prints a warning once
 and skips all reaction analysis for that run.  It creates no output files
 and leaves existing output files untouched.  No positions or types are
 copied from the GPU for this disabled action.
 
+When at least one element has a positive radius, an element configured with
+radius 0 is excluded from bond, molecule, species, coordination, and event
+components.  It can be used for a background material that should not appear in
+the analyzed reaction products.  A type switch across the zero/positive-radius
+boundary is tracked as entry to or exit from the analyzed set; the zero-radius
+type itself is never written.  For example, an isolated ``C`` changing to a
+zero-radius type produces ``C -> -``.  If positive-radius atoms remain
+connected, their formulas appear on both affected sides.  ``-`` appears only
+when an event side contains no analyzed molecules.
+
 ========  ======  =======
 Element   radius  valence
 ========  ======  =======
+X          0.00        0
 H          1.05        1
 He         1.40        0
 Li         1.82        1
@@ -178,22 +233,34 @@ Keywords
    includes initially absent species requested by semi-grand MC.  If a type
    cannot be identified, a complete explicit list is required.  Multiple
    types may map to the same element; all statistics aggregate by element.
+   Symbols are validated against the 118 elements plus ``X``.
 
 ``radius <E:r>``
    Override the covalent radius of element ``E`` in Angstrom.  May be repeated.
-   Unknown elements have radius 0 and cannot form bonds.
+   Several overrides may also be given as a comma-separated value, for example
+   ``radius Sc:1.8,Ti:1.9,V:1.7``.  This keeps long configurations within
+   GPUMD's 32-token limit for each run command; do not put spaces around commas.
+   ``E`` must occur in the configured type-to-element mapping.  A zero radius
+   excludes that element from the analysis.  Elements without default values
+   require an explicit radius.  A positive radius also requires a valence,
+   either per element or through ``valence *:v``; a zero-radius element does
+   not need a valence value.
 
 ``valence <E:v>``
    Override the maximum valence of element ``E``.  May be repeated.
-   ``valence *:0`` applies the value to every element and takes precedence
-   over individual E:v entries; when 0, all coordination rows collapse to 0.
+   Several overrides may be comma-separated in one value, for example
+   ``valence Sc:3,Ti:4,V:5``; spaces around commas are not allowed.
+   ``E`` must occur in the configured type-to-element mapping.
+   ``valence *:v`` applies the value to every configured type, including ``X``,
+   as a default.  Individual ``E:v`` entries override this value regardless of
+   keyword order.
 
 ``max_neigh <int>``
    Maximum number of nearest candidates considered per atom.  Default: ``10``.
 
 ``order <s1,s2,...>``
-   Formula element order.  Default: ``C,H,N,O``.  Elements not listed are
-   appended in alphabetical order.
+   Formula element order.  Symbols must be valid elements or ``X``.  Default:
+   ``C,H,N,O``.  Elements not listed are appended in alphabetical order.
 
 ``events <yes|no>``
    Write the reaction-event output file.  Default: ``no``.
@@ -220,16 +287,18 @@ This analyzes every 10 MD steps and writes ``react/combustion.species.out``,
 Restrictions
 ------------
 
-* Each periodic direction must be at least twice the largest bond radius
-  (half the pair cutoff); thinner boxes are rejected because a single
-  minimum-image bond per atom pair would miss periodic images.  If the box
-  is only slightly thicker than this minimum, the cell grid can have one bin
-  in that direction, so that direction is analyzed without a cell-list
-  speedup.
+* Each atom pair uses GPUMD's single minimum-image displacement; periodic
+  images are not enumerated separately.  A periodic direction with one or two
+  cell bins visits every bin in that direction, so small periodic cells do
+  not require an additional cell-size guard.
 * The periodic cell grid is capped at four million cells; larger grids are
   rejected instead of allocating unbounded memory.
 * Not intended for path-integral MD; the centroid position is used.
 * Every atom must be present in every analysis frame.  Atom insertion or
-  deletion is not modelled.
+  deletion is not modelled.  ``atom_conserved`` compares the analyzed atoms
+  in an event and can be zero when a type enters or leaves the analyzed set.
 * The action is host-side.  For very large systems, increase ``interval`` to
   amortize the position/type copies.
+* At most 32 configured atom types are supported in one run.  The element
+  whitelist still recognizes all 118 elements and ``X``; the limit is on the
+  number of simultaneously configured GPUMD types.

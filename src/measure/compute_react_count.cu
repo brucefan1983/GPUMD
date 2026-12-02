@@ -20,45 +20,29 @@
 compute_react_count: distance-based transient-bond species, bond, coordination
 and reaction-event statistics for variable-topology MD.
 
-The file has two parts:
-
-  1. A host-only, dependency-free core (anonymous namespace in production and the
-     react_count namespace in the CPU test).  It is the complete analysis:
-     cell list, bond perception, molecule labelling, formula aggregation and
-     event balancing.
-  2. A thin GPUMD Action adapter.  It parses the run.in command, copies the
-     current positions/types to the host and calls the core.
-
-The split keeps the algorithm testable on a CPU (compile with
--DREACT_COUNT_CORE_ONLY) while the production path is a normal GPUMD
-compute action.  No extra header, no CUDA kernel, no MPI.
+The host analysis uses GPUMD's Box and a local periodic cell list. The Action
+adapter parses run.in and copies the current positions and types to the host.
 
 Initial implementation: tgraphite
 Major contributors: tgraphite
 ------------------------------------------------------------------------------*/
 
-#ifndef REACT_COUNT_CORE_ONLY
 #include "action.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#if __has_include("utilities/nep_io/compact_nep.cuh")
 #include "utilities/nep_io/compact_nep.cuh"
-#else
-#include "utilities/compact_nep.cuh"
-#endif
 #include "utilities/read_file.cuh"
-#endif
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <limits>
 #include <map>
 #include <memory>
@@ -68,14 +52,12 @@ Major contributors: tgraphite
 #include <utility>
 #include <vector>
 
-#ifdef REACT_COUNT_CORE_ONLY
-namespace react_count
-#else
 namespace
-#endif
 {
 
 constexpr int MAXELEMS = 32;
+
+inline size_t xyz_offset(int atom_index) { return static_cast<size_t>(atom_index) * 3; }
 
 struct DefaultElement {
   const char* symbol;
@@ -83,43 +65,48 @@ struct DefaultElement {
   int valence;
 };
 
-// The same distance-perception table used by the LAMMPS fix and by
-// ReaxTools.  Unknown elements have no radius and valence 4.
+// Distance-perception defaults shared with ReaxTools.
 static const DefaultElement DEFAULT_ELEMENTS[] = {
   {"H", 1.05, 1},  {"He", 1.40, 0}, {"Li", 1.82, 1}, {"Be", 2.00, 2}, {"B", 2.00, 3},
   {"C", 1.70, 4},  {"N", 1.55, 4},  {"O", 1.70, 2},  {"F", 1.35, 1},  {"Ne", 1.54, 0},
   {"Na", 1.36, 1}, {"Mg", 1.18, 2}, {"Al", 2.00, 3}, {"Si", 2.10, 4}, {"P", 1.80, 6},
   {"S", 1.80, 6},  {"Cl", 2.27, 7}, {"Ar", 1.88, 0}, {"K", 1.76, 1},  {"Ca", 1.37, 2},
   {"Fe", 2.00, 6}, {"Co", 2.00, 3}, {"Ni", 1.63, 2}, {"Cu", 1.90, 2}, {"Zn", 1.39, 2},
-  {"Br", 1.85, 7}, {"I", 1.98, 7},
+  {"Br", 1.85, 7}, {"I", 1.98, 7},  {"X", 0.0, 0},
 };
 
-inline void fail(const std::string& message)
-{
-#ifndef REACT_COUNT_CORE_ONLY
-  PRINT_INPUT_ERROR(message.c_str());
-#else
-  std::fprintf(stderr, "compute_react_count: %s\n", message.c_str());
-  std::exit(1);
-#endif
-}
+inline void fail(const std::string& message) { PRINT_INPUT_ERROR(message.c_str()); }
 
 inline std::vector<std::string> split_commas(const std::string& text)
 {
   std::vector<std::string> out;
   std::string item;
+  auto append = [&]() {
+    const size_t begin = item.find_first_not_of(" \t");
+    if (begin == std::string::npos)
+      fail("compute_react_count comma-separated values cannot be empty.");
+    const size_t end = item.find_last_not_of(" \t");
+    out.push_back(item.substr(begin, end - begin + 1));
+    item.clear();
+  };
   for (char c : text) {
-    if (c == ',') {
-      if (!item.empty())
-        out.push_back(item);
-      item.clear();
-    } else if (c != ' ' && c != '\t') {
+    if (c == ',')
+      append();
+    else
       item.push_back(c);
-    }
   }
-  if (!item.empty())
-    out.push_back(item);
+  append();
   return out;
+}
+
+inline bool is_element_symbol(const std::string& symbol)
+{
+  static const std::vector<std::string> symbols = split_commas(
+    "H,He,Li,Be,B,C,N,O,F,Ne,Na,Mg,Al,Si,P,S,Cl,Ar,K,Ca,Sc,Ti,V,Cr,Mn,Fe,Co,Ni,Cu,Zn,Ga,Ge,As,Se,"
+    "Br,Kr,Rb,Sr,Y,Zr,Nb,Mo,Tc,Ru,Rh,Pd,Ag,Cd,In,Sn,Sb,Te,I,Xe,Cs,Ba,La,Ce,Pr,Nd,Pm,Sm,Eu,Gd,Tb,Dy,"
+    "Ho,Er,Tm,Yb,Lu,Hf,Ta,W,Re,Os,Ir,Pt,Au,Hg,Tl,Pb,Bi,Po,At,Rn,Fr,Ra,Ac,Th,Pa,U,Np,Pu,Am,Cm,Bk,Cf,"
+    "Es,Fm,Md,No,Lr,Rf,Db,Sg,Bh,Hs,Mt,Ds,Rg,Cn,Nh,Fl,Mc,Lv,Ts,Og,X");
+  return std::find(symbols.begin(), symbols.end(), symbol) != symbols.end();
 }
 
 inline bool parse_bool(const std::string& text, bool& value)
@@ -135,6 +122,19 @@ inline bool parse_bool(const std::string& text, bool& value)
   return false;
 }
 
+inline bool parse_int(const std::string& text, int& value)
+{
+  char* end = nullptr;
+  errno = 0;
+  const long long parsed = std::strtoll(text.c_str(), &end, 0);
+  if (
+    errno != 0 || end == text.c_str() || *end != '\0' || parsed < std::numeric_limits<int>::min() ||
+    parsed > std::numeric_limits<int>::max())
+    return false;
+  value = static_cast<int>(parsed);
+  return true;
+}
+
 struct Config {
   std::string output_base;
   int nfreq = 1;
@@ -148,7 +148,7 @@ struct Config {
   bool require_balance = false;
   bool valence_all_set = false;
   int valence_all = 0;
-  int perception = 0; // 0 = reax (tag-order greedy), 1 = mutual nearest
+  int perception = 0; // 0 = reax (atom-index-order greedy), 1 = mutual nearest
 
   void make_elements(
     const std::vector<std::string>& symbols,
@@ -157,25 +157,49 @@ struct Config {
   {
     elements = symbols;
     radius.assign(elements.size(), 0.0);
-    valence.assign(elements.size(), 4);
+    valence.assign(elements.size(), 0);
+
+    auto contains = [&](const std::string& symbol) {
+      return std::find(elements.begin(), elements.end(), symbol) != elements.end();
+    };
+    for (const auto& entry : radius_override) {
+      if (!is_element_symbol(entry.first) || !contains(entry.first))
+        fail("compute_react_count radius override does not match a configured element.");
+    }
+    for (const auto& entry : valence_override) {
+      if (!is_element_symbol(entry.first) || !contains(entry.first))
+        fail("compute_react_count valence override does not match a configured element.");
+    }
+
     for (size_t t = 0; t < elements.size(); ++t) {
       const std::string& sym = elements[t];
+      if (!is_element_symbol(sym))
+        fail("compute_react_count element symbols must be valid elements or X.");
+      bool has_default = false;
       for (const auto& entry : DEFAULT_ELEMENTS) {
         if (sym == entry.symbol) {
           radius[t] = entry.radius;
           valence[t] = entry.valence;
+          has_default = true;
           break;
         }
       }
       auto rit = radius_override.find(sym);
       if (rit != radius_override.end())
         radius[t] = rit->second;
+      if (valence_all_set)
+        valence[t] = valence_all;
       auto vit = valence_override.find(sym);
       if (vit != valence_override.end())
         valence[t] = vit->second;
+      const bool needs_radius = sym != "X" && !has_default;
+      const bool needs_valence = (sym == "X" || !has_default) && radius[t] > 0.0;
+      if (
+        (needs_radius && rit == radius_override.end()) ||
+        (needs_valence && vit == valence_override.end() && !valence_all_set))
+        fail("compute_react_count requires a radius for elements without defaults and a valence "
+             "for positive-radius X or elements without defaults.");
     }
-    if (valence_all_set)
-      std::fill(valence.begin(), valence.end(), valence_all);
   }
 
   std::string element_of(int type) const
@@ -188,8 +212,10 @@ struct Config {
   int max_valence() const
   {
     int value = 0;
-    for (int v : valence)
-      value = std::max(value, v);
+    for (size_t i = 0; i < valence.size(); ++i) {
+      if (radius[i] > 0.0)
+        value = std::max(value, valence[i]);
+    }
     return value;
   }
 };
@@ -217,174 +243,68 @@ inline std::vector<std::string> infer_elements(
   return symbols;
 }
 
-// The CPU test needs a geometry stub; production uses GPUMD's Box directly.
-#if defined(REACT_COUNT_CORE_ONLY) && !defined(REACT_COUNT_TEST_GPUMD_BOX)
-struct CoreBox {
-  double h[18]{};
-  int pbc[3]{1, 1, 1};
-  bool orth = true;
-  double thickness[3]{1.0, 1.0, 1.0};
-
-#ifdef REACT_COUNT_CORE_ONLY
-  void set_lattice(const double lattice[9], int px, int py, int pz)
-  {
-    // GPUMD stores box vectors as columns: a=(h0,h3,h6), ...
-    h[0] = lattice[0];
-    h[3] = lattice[1];
-    h[6] = lattice[2];
-    h[1] = lattice[3];
-    h[4] = lattice[4];
-    h[7] = lattice[5];
-    h[2] = lattice[6];
-    h[5] = lattice[7];
-    h[8] = lattice[8];
-    pbc[0] = px;
-    pbc[1] = py;
-    pbc[2] = pz;
-    make_inverse();
-    orth = (h[1] == 0.0 && h[2] == 0.0 && h[3] == 0.0 && h[5] == 0.0 && h[6] == 0.0 && h[7] == 0.0);
-    make_thickness();
-  }
-#endif
-
-  void set_from_gpumd(const double h18[18], int px, int py, int pz)
-  {
-    for (int i = 0; i < 9; ++i)
-      h[i] = h18[i];
-    pbc[0] = px;
-    pbc[1] = py;
-    pbc[2] = pz;
-    make_inverse();
-    orth = (h[1] == 0.0 && h[2] == 0.0 && h[3] == 0.0 && h[5] == 0.0 && h[6] == 0.0 && h[7] == 0.0);
-    make_thickness();
-  }
-
-  void make_inverse()
-  {
-    h[9] = h[4] * h[8] - h[5] * h[7];
-    h[10] = h[2] * h[7] - h[1] * h[8];
-    h[11] = h[1] * h[5] - h[2] * h[4];
-    h[12] = h[5] * h[6] - h[3] * h[8];
-    h[13] = h[0] * h[8] - h[2] * h[6];
-    h[14] = h[2] * h[3] - h[0] * h[5];
-    h[15] = h[3] * h[7] - h[4] * h[6];
-    h[16] = h[1] * h[6] - h[0] * h[7];
-    h[17] = h[0] * h[4] - h[1] * h[3];
-    const double det = h[0] * (h[4] * h[8] - h[5] * h[7]) + h[1] * (h[5] * h[6] - h[3] * h[8]) +
-                       h[2] * (h[3] * h[7] - h[4] * h[6]);
-    if (det == 0.0)
-      fail("box has zero volume");
-    for (int i = 9; i < 18; ++i)
-      h[i] /= det;
-  }
-
-  void make_thickness()
-  {
-    const double a[3] = {h[0], h[3], h[6]};
-    const double b[3] = {h[1], h[4], h[7]};
-    const double c[3] = {h[2], h[5], h[8]};
-    auto cross = [](const double u[3], const double v[3], double out[3]) {
-      out[0] = u[1] * v[2] - u[2] * v[1];
-      out[1] = u[2] * v[0] - u[0] * v[2];
-      out[2] = u[0] * v[1] - u[1] * v[0];
-    };
-    auto norm = [](const double u[3]) {
-      return std::sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
-    };
-    double bc[3], ca[3], ab[3];
-    cross(b, c, bc);
-    cross(c, a, ca);
-    cross(a, b, ab);
-    const double volume = std::fabs(a[0] * bc[0] + a[1] * bc[1] + a[2] * bc[2]);
-    if (volume == 0.0)
-      fail("box has zero volume");
-    thickness[0] = volume / norm(bc);
-    thickness[1] = volume / norm(ca);
-    thickness[2] = volume / norm(ab);
-  }
-
-  void mic(double& x12, double& y12, double& z12) const
-  {
-    if (orth) {
-      const double Lx = h[0], Ly = h[4], Lz = h[8];
-      if (pbc[0]) {
-        if (x12 < -0.5 * Lx)
-          x12 += Lx;
-        else if (x12 > 0.5 * Lx)
-          x12 -= Lx;
-      }
-      if (pbc[1]) {
-        if (y12 < -0.5 * Ly)
-          y12 += Ly;
-        else if (y12 > 0.5 * Ly)
-          y12 -= Ly;
-      }
-      if (pbc[2]) {
-        if (z12 < -0.5 * Lz)
-          z12 += Lz;
-        else if (z12 > 0.5 * Lz)
-          z12 -= Lz;
-      }
-    } else {
-      double sx = h[9] * x12 + h[10] * y12 + h[11] * z12;
-      double sy = h[12] * x12 + h[13] * y12 + h[14] * z12;
-      double sz = h[15] * x12 + h[16] * y12 + h[17] * z12;
-      if (pbc[0])
-        sx -= std::nearbyint(sx);
-      if (pbc[1])
-        sy -= std::nearbyint(sy);
-      if (pbc[2])
-        sz -= std::nearbyint(sz);
-      x12 = h[0] * sx + h[1] * sy + h[2] * sz;
-      y12 = h[3] * sx + h[4] * sy + h[5] * sz;
-      z12 = h[6] * sx + h[7] * sy + h[8] * sz;
-    }
-  }
-};
-#else
-using CoreBox = Box;
-#endif
-
-inline int box_pbc(const CoreBox& box, int d)
+inline int box_pbc(const Box& box, int d)
 {
-#if defined(REACT_COUNT_CORE_ONLY) && !defined(REACT_COUNT_TEST_GPUMD_BOX)
-  return box.pbc[d];
-#else
-  if (d == 0)
-    return box.pbc_x;
-  if (d == 1)
-    return box.pbc_y;
-  return box.pbc_z;
-#endif
+  return d == 0 ? box.pbc_x : (d == 1 ? box.pbc_y : box.pbc_z);
 }
 
-inline double box_h(const CoreBox& box, int i)
+inline int cell_index(double fractional, int bins, int periodic)
 {
-#if defined(REACT_COUNT_CORE_ONLY) && !defined(REACT_COUNT_TEST_GPUMD_BOX)
-  return box.h[i];
-#else
-  return box.cpu_h[i];
-#endif
+  if (!std::isfinite(fractional))
+    fail("compute_react_count received a non-finite fractional coordinate.");
+  if (!periodic)
+    return 0;
+  fractional -= std::floor(fractional);
+  return std::min(static_cast<int>(std::floor(fractional * bins)), bins - 1);
 }
 
 // The inverse lattice is current after get_inverse(); Box::thickness_* is
 // only a neighbor-list cache and can be zero or stale (small boxes, NPT).
-inline double box_thickness(const CoreBox& box, int d)
+inline double box_thickness(const Box& box, int d)
 {
   const int row = 9 + 3 * d;
-  const double x = box_h(box, row);
-  const double y = box_h(box, row + 1);
-  const double z = box_h(box, row + 2);
-  return 1.0 / std::sqrt(x * x + y * y + z * z);
+  const double x = box.cpu_h[row];
+  const double y = box.cpu_h[row + 1];
+  const double z = box.cpu_h[row + 2];
+  return 1.0 / std::hypot(std::hypot(x, y), z);
 }
 
-inline void box_mic(const CoreBox& box, double& x, double& y, double& z)
+// Use GPUMD's component-wise fractional MIC after wrapping each atom. This keeps
+// the result invariant when either atom is translated by periodic lattice vectors.
+inline void
+box_mic(const Box& box, const double* pi, const double* pj, double& x, double& y, double& z)
 {
-#if defined(REACT_COUNT_CORE_ONLY) && !defined(REACT_COUNT_TEST_GPUMD_BOX)
-  box.mic(x, y, z);
-#else
-  apply_mic(box, x, y, z);
-#endif
+  const double* h = box.cpu_h;
+  double sx = h[9] * pi[0] + h[10] * pi[1] + h[11] * pi[2];
+  double sy = h[12] * pi[0] + h[13] * pi[1] + h[14] * pi[2];
+  double sz = h[15] * pi[0] + h[16] * pi[1] + h[17] * pi[2];
+  double tx = h[9] * pj[0] + h[10] * pj[1] + h[11] * pj[2];
+  double ty = h[12] * pj[0] + h[13] * pj[1] + h[14] * pj[2];
+  double tz = h[15] * pj[0] + h[16] * pj[1] + h[17] * pj[2];
+  if (box.pbc_x) {
+    sx -= std::floor(sx);
+    tx -= std::floor(tx);
+  }
+  if (box.pbc_y) {
+    sy -= std::floor(sy);
+    ty -= std::floor(ty);
+  }
+  if (box.pbc_z) {
+    sz -= std::floor(sz);
+    tz -= std::floor(tz);
+  }
+  sx -= tx;
+  sy -= ty;
+  sz -= tz;
+  if (box.pbc_x)
+    sx -= std::nearbyint(sx);
+  if (box.pbc_y)
+    sy -= std::nearbyint(sy);
+  if (box.pbc_z)
+    sz -= std::nearbyint(sz);
+  x = h[0] * sx + h[1] * sy + h[2] * sz;
+  y = h[3] * sx + h[4] * sy + h[5] * sz;
+  z = h[6] * sx + h[7] * sy + h[8] * sz;
 }
 
 struct SpecInfo {
@@ -394,18 +314,9 @@ struct SpecInfo {
 };
 
 struct MoleculeRec {
-  uint64_t hash = 0;
   int count = 0;
   std::array<int, MAXELEMS> elems{};
 };
-
-inline uint64_t tag_hash(uint64_t tag)
-{
-  uint64_t z = tag + 0x9e3779b97f4a7c15ULL;
-  z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
-  z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
-  return z ^ (z >> 31);
-}
 
 class Engine
 {
@@ -423,15 +334,25 @@ public:
     if (ntypes_ > MAXELEMS)
       fail("too many atom types");
 
-    maxbond_ = std::max(1, cfg_.max_valence());
-    maxbond_ = std::max(maxbond_, cfg_.max_neigh);
+    maxbond_ = std::min(std::max(1, cfg_.max_valence()), std::max(1, n_ - 1));
 
     rc_ = 0.0;
+    max_bond_radius_ = 0.0;
     for (int a = 0; a < ntypes_; ++a) {
       for (int b = 0; b < ntypes_; ++b) {
         if (cfg_.radius[a] <= 0.0 || cfg_.radius[b] <= 0.0)
           continue;
-        rc_ = std::max(rc_, 0.5 * (cfg_.radius[a] + cfg_.radius[b]) * cfg_.cutoff);
+        const double pair_radius = 0.5 * (cfg_.radius[a] + cfg_.radius[b]) * cfg_.cutoff;
+        const float pair_radius_float =
+          0.5f * (static_cast<float>(cfg_.radius[a]) + static_cast<float>(cfg_.radius[b])) *
+          static_cast<float>(cfg_.cutoff);
+        const float pair_radius_sq = pair_radius_float * pair_radius_float;
+        if (
+          !std::isfinite(pair_radius) || !std::isfinite(pair_radius_float) ||
+          !std::isfinite(pair_radius_sq) || !(pair_radius_sq > 0.0f))
+          fail("compute_react_count bond radius is outside the supported single-precision range.");
+        rc_ = std::max(rc_, pair_radius);
+        max_bond_radius_ = std::max(max_bond_radius_, static_cast<double>(pair_radius_float));
       }
     }
     if (rc_ <= 0.0) {
@@ -441,22 +362,26 @@ public:
       return;
     }
     enabled_ = true;
-    max_bond_radius_ = rc_;
     // Candidate margin protects the exact float-threshold test from cell
     // boundary roundoff.  The exact test below still uses the physical bond
     // radius, so the margin only affects the candidate list.
-    rc_ += 0.05;
+    rc_ = std::max(rc_, max_bond_radius_) + 0.05;
 
     nbond_.assign(n_, 0);
     bond_idx_.assign(static_cast<size_t>(n_) * maxbond_, -1);
     parent_.assign(n_, 0);
-    cur_hash_.assign(n_, 0);
-    prev_hash_.assign(n_, 0);
+    if (cfg_.events) {
+      cur_formula_id_.assign(n_, 0);
+      prev_formula_id_.assign(n_, 0);
+      cur_molecule_id_.assign(n_, -1);
+      prev_molecule_id_.assign(n_, -1);
+    }
     cell_of_.assign(n_, 0);
     cell_x_.assign(n_, 0);
     cell_y_.assign(n_, 0);
     cell_z_.assign(n_, 0);
-    selected_.assign(n_, {});
+    if (cfg_.perception == 1)
+      selected_.assign(n_, {});
 
     open_output();
   }
@@ -476,8 +401,7 @@ public:
     fspecies_ = fbond_ = fcoord_ = fevents_ = nullptr;
   }
 
-  void
-  step(long long step, int number_of_atoms, const int* type, const double* pos, const CoreBox& box)
+  void step(long long step, int number_of_atoms, const int* type, const double* pos, const Box& box)
   {
     if (!enabled_)
       return;
@@ -488,7 +412,6 @@ public:
     box_ = &box;
     for (int d = 0; d < 3; ++d)
       thickness_[d] = box_thickness(box, d);
-    check_periodic_box(box);
 
     build_topology();
     label_molecules();
@@ -523,7 +446,7 @@ private:
 
   const int* type_ = nullptr;
   const double* pos_ = nullptr;
-  const CoreBox* box_ = nullptr;
+  const Box* box_ = nullptr;
 
   FILE* fspecies_ = nullptr;
   FILE* fbond_ = nullptr;
@@ -539,24 +462,22 @@ private:
   std::vector<int> cell_z_;
   std::vector<std::vector<int>> selected_;
 
-  std::vector<uint64_t> cur_hash_;
-  std::vector<uint64_t> prev_hash_;
+  std::vector<uint64_t> cur_formula_id_;
+  std::vector<uint64_t> prev_formula_id_;
+  std::vector<int> cur_molecule_id_;
+  std::vector<int> prev_molecule_id_;
+  std::map<std::string, uint64_t> formula_ids_;
+  uint64_t next_formula_id_ = 1;
 
   bool first_frame_ = true;
-  int event_id_ = 0;
+  uint64_t event_id_ = 0;
   std::map<std::string, int> species_counts_;
-  std::unordered_map<uint64_t, SpecInfo> prev_registry_;
-  std::unordered_map<uint64_t, SpecInfo> curr_registry_;
+  std::unordered_map<int, SpecInfo> prev_registry_;
+  std::unordered_map<int, SpecInfo> curr_registry_;
 
   FILE* open_append(const std::string& path, const char* header)
   {
-#ifndef REACT_COUNT_CORE_ONLY
     FILE* fp = my_fopen(path.c_str(), "a+");
-#else
-    FILE* fp = std::fopen(path.c_str(), "a+");
-    if (!fp)
-      fail("cannot open " + path);
-#endif
     std::fseek(fp, 0, SEEK_END);
     const long size = std::ftell(fp);
     if (size == 0)
@@ -617,17 +538,6 @@ private:
     return std::max(1, static_cast<int>(raw));
   }
 
-  void check_periodic_box(const CoreBox& box) const
-  {
-    const double minimum = 2.0 * max_bond_radius_;
-    for (int d = 0; d < 3; ++d) {
-      if (box_pbc(box, d) && thickness_[d] < minimum) {
-        fail("periodic box is too thin for the maximum bond cutoff; the "
-             "minimum-image cell list would miss periodic images");
-      }
-    }
-  }
-
   void build_cells()
   {
     nx_ = make_bins(thickness_[0], box_pbc(*box_, 0));
@@ -645,34 +555,13 @@ private:
     cell_contents_.assign(n_, 0);
 
     for (int i = 0; i < n_; ++i) {
-      const double* p = pos_ + 3 * i;
-      const double sx = box_h(*box_, 9) * p[0] + box_h(*box_, 10) * p[1] + box_h(*box_, 11) * p[2];
-      const double sy = box_h(*box_, 12) * p[0] + box_h(*box_, 13) * p[1] + box_h(*box_, 14) * p[2];
-      const double sz = box_h(*box_, 15) * p[0] + box_h(*box_, 16) * p[1] + box_h(*box_, 17) * p[2];
-      int ix = static_cast<int>(std::floor(sx * thickness_[0] / rc_));
-      int iy = static_cast<int>(std::floor(sy * thickness_[1] / rc_));
-      int iz = static_cast<int>(std::floor(sz * thickness_[2] / rc_));
-      if (box_pbc(*box_, 0)) {
-        ix %= nx_;
-        if (ix < 0)
-          ix += nx_;
-      } else {
-        ix = std::min(std::max(ix, 0), nx_ - 1);
-      }
-      if (box_pbc(*box_, 1)) {
-        iy %= ny_;
-        if (iy < 0)
-          iy += ny_;
-      } else {
-        iy = std::min(std::max(iy, 0), ny_ - 1);
-      }
-      if (box_pbc(*box_, 2)) {
-        iz %= nz_;
-        if (iz < 0)
-          iz += nz_;
-      } else {
-        iz = std::min(std::max(iz, 0), nz_ - 1);
-      }
+      const double* p = pos_ + xyz_offset(i);
+      const double sx = box_->cpu_h[9] * p[0] + box_->cpu_h[10] * p[1] + box_->cpu_h[11] * p[2];
+      const double sy = box_->cpu_h[12] * p[0] + box_->cpu_h[13] * p[1] + box_->cpu_h[14] * p[2];
+      const double sz = box_->cpu_h[15] * p[0] + box_->cpu_h[16] * p[1] + box_->cpu_h[17] * p[2];
+      const int ix = cell_index(sx, nx_, box_->pbc_x);
+      const int iy = cell_index(sy, ny_, box_->pbc_y);
+      const int iz = cell_index(sz, nz_, box_->pbc_z);
       cell_x_[i] = ix;
       cell_y_[i] = iy;
       cell_z_[i] = iz;
@@ -703,10 +592,7 @@ private:
     if (ri <= 0.0)
       return;
 
-    const double* pi = pos_ + 3 * i;
-    const float xi = static_cast<float>(pi[0]);
-    const float yi = static_cast<float>(pi[1]);
-    const float zi = static_cast<float>(pi[2]);
+    const double* pi = pos_ + xyz_offset(i);
 
     const int ix = cell_x_[i];
     const int iy = cell_y_[i];
@@ -763,16 +649,11 @@ private:
             const float bond_r = 0.5f * (static_cast<float>(ri) + static_cast<float>(rj)) *
                                  static_cast<float>(cfg_.cutoff);
             const float bond_sq = bond_r * bond_r;
-            const double* pj = pos_ + 3 * j;
-            const float xj = static_cast<float>(pj[0]);
-            const float yj = static_cast<float>(pj[1]);
-            const float zj = static_cast<float>(pj[2]);
-            double ddx = static_cast<double>(xi) - static_cast<double>(xj);
-            double ddy = static_cast<double>(yi) - static_cast<double>(yj);
-            double ddz = static_cast<double>(zi) - static_cast<double>(zj);
-            box_mic(*box_, ddx, ddy, ddz);
+            const double* pj = pos_ + xyz_offset(j);
+            double ddx, ddy, ddz;
+            box_mic(*box_, pi, pj, ddx, ddy, ddz);
             const float dist_sq = static_cast<float>(ddx * ddx + ddy * ddy + ddz * ddz);
-            if (dist_sq > bond_sq)
+            if (!std::isfinite(dist_sq) || dist_sq > bond_sq)
               continue;
             const float rel = dist_sq / bond_sq;
             if (rel >= 1.0f)
@@ -913,17 +794,21 @@ private:
     std::unordered_map<int, MoleculeRec> local;
     local.reserve(n_ / 2 + 1);
     for (int i = 0; i < n_; ++i) {
+      if (cfg_.radius[type_[i]] <= 0.0)
+        continue;
       const int root = parent_[i];
       MoleculeRec& rec = local[root];
       rec.count += 1;
-      rec.hash ^= tag_hash(static_cast<uint64_t>(i + 1));
       rec.elems[type_[i]] += 1;
     }
 
-    std::vector<uint64_t> root_hash(n_, 0);
+    std::vector<uint64_t> root_formula_id;
+    if (cfg_.events) {
+      root_formula_id.assign(n_, 0);
+      curr_registry_.clear();
+      curr_registry_.reserve(local.size());
+    }
     species_counts_.clear();
-    curr_registry_.clear();
-    curr_registry_.reserve(local.size());
 
     for (const auto& kv : local) {
       const MoleculeRec& rec = kv.second;
@@ -933,13 +818,27 @@ private:
           elems[cfg_.element_of(t)] += rec.elems[t];
       }
       const std::string formula = formula_of(elems);
-      root_hash[kv.first] = rec.hash;
       species_counts_[formula] += 1;
-      curr_registry_[rec.hash] = SpecInfo{formula, elems, rec.count};
+      if (cfg_.events) {
+        auto formula_it = formula_ids_.find(formula);
+        if (formula_it == formula_ids_.end())
+          formula_it = formula_ids_.emplace(formula, next_formula_id_++).first;
+        root_formula_id[kv.first] = formula_it->second;
+        curr_registry_[kv.first] = SpecInfo{formula, elems, rec.count};
+      }
     }
 
-    for (int i = 0; i < n_; ++i)
-      cur_hash_[i] = root_hash[parent_[i]];
+    if (cfg_.events) {
+      for (int i = 0; i < n_; ++i) {
+        if (cfg_.radius[type_[i]] <= 0.0) {
+          cur_formula_id_[i] = 0;
+          cur_molecule_id_[i] = -1;
+        } else {
+          cur_formula_id_[i] = root_formula_id[parent_[i]];
+          cur_molecule_id_[i] = parent_[i];
+        }
+      }
+    }
   }
 
   void write_counts(long long step)
@@ -981,6 +880,8 @@ private:
     const int ncoord = maxbond_ + 1;
     std::vector<int> coord_counts(static_cast<size_t>(ntypes_) * ncoord, 0);
     for (int i = 0; i < n_; ++i) {
+      if (cfg_.radius[type_[i]] <= 0.0)
+        continue;
       int c = nbond_[i];
       if (c > maxbond_)
         c = maxbond_;
@@ -989,6 +890,8 @@ private:
 
     std::map<std::pair<std::string, int>, int> coordination;
     for (int t = 0; t < ntypes_; ++t) {
+      if (cfg_.radius[t] <= 0.0)
+        continue;
       int maxc = cfg_.valence[t] > 0 ? cfg_.valence[t] : 0;
       if (maxc > maxbond_)
         maxc = maxbond_;
@@ -1011,27 +914,37 @@ private:
     if (!cfg_.events)
       return;
 
-    if (first_frame_) {
-      prev_hash_ = cur_hash_;
+    auto store_current_state = [&]() {
+      prev_formula_id_ = cur_formula_id_;
+      prev_molecule_id_ = cur_molecule_id_;
       prev_registry_ = curr_registry_;
+    };
+
+    if (first_frame_) {
+      store_current_state();
       first_frame_ = false;
       return;
     }
 
     struct Change {
-      uint64_t old_hash;
-      uint64_t new_hash;
+      int old_molecule;
+      int new_molecule;
+      bool old_active;
+      bool new_active;
     };
     std::vector<Change> changes;
     changes.reserve(n_ / 8 + 1);
     for (int i = 0; i < n_; ++i) {
-      if (prev_hash_[i] != cur_hash_[i])
-        changes.push_back({prev_hash_[i], cur_hash_[i]});
+      const bool old_active = prev_molecule_id_[i] >= 0;
+      const bool new_active = cur_molecule_id_[i] >= 0;
+      const bool formula_changed =
+        old_active && new_active && prev_formula_id_[i] != cur_formula_id_[i];
+      if (old_active != new_active || formula_changed)
+        changes.push_back({prev_molecule_id_[i], cur_molecule_id_[i], old_active, new_active});
     }
-    prev_hash_ = cur_hash_;
 
     if (changes.empty()) {
-      prev_registry_ = curr_registry_;
+      store_current_state();
       return;
     }
 
@@ -1059,27 +972,47 @@ private:
         uf[b] = a;
     };
 
-    for (const Change& c : changes) {
-      add_key(c.old_hash);
-      add_key(c.new_hash);
-      unite_key(c.old_hash, c.new_hash);
+    for (int i = 0; i < n_; ++i) {
+      const bool old_active = prev_molecule_id_[i] >= 0;
+      const bool new_active = cur_molecule_id_[i] >= 0;
+      const uint64_t old_node = old_active ? static_cast<uint64_t>(prev_molecule_id_[i]) : 0;
+      const uint64_t new_node = new_active ? static_cast<uint64_t>(n_) + cur_molecule_id_[i] : 0;
+      if (old_active)
+        add_key(old_node);
+      if (new_active)
+        add_key(new_node);
+      if (old_active && new_active)
+        unite_key(old_node, new_node);
     }
 
-    std::map<uint64_t, std::pair<std::set<uint64_t>, std::set<uint64_t>>> raw;
+    std::set<uint64_t> changed_roots;
     for (const Change& c : changes) {
-      const uint64_t root = find_key(c.old_hash);
-      raw[root].first.insert(c.old_hash);
-      raw[root].second.insert(c.new_hash);
+      const uint64_t node = c.old_active ? static_cast<uint64_t>(c.old_molecule)
+                                         : static_cast<uint64_t>(n_) + c.new_molecule;
+      changed_roots.insert(find_key(node));
     }
 
-    std::map<uint64_t, std::pair<std::set<uint64_t>, std::set<uint64_t>>> comps;
-    for (const auto& r : raw) {
+    using MoleculeSets = std::pair<std::set<int>, std::set<int>>;
+    std::map<uint64_t, MoleculeSets> groups;
+    for (const auto& entry : uf) {
+      const uint64_t node = entry.first;
+      const uint64_t root = find_key(node);
+      if (changed_roots.count(root) == 0)
+        continue;
+      if (node < static_cast<uint64_t>(n_))
+        groups[root].first.insert(static_cast<int>(node));
+      else
+        groups[root].second.insert(static_cast<int>(node - n_));
+    }
+
+    std::map<uint64_t, MoleculeSets> comps;
+    for (const auto& group : groups) {
       uint64_t key = UINT64_MAX;
-      for (uint64_t h : r.second.first)
-        key = std::min(key, h);
-      for (uint64_t h : r.second.second)
-        key = std::min(key, h);
-      comps[key] = r.second;
+      for (int root : group.second.first)
+        key = std::min(key, static_cast<uint64_t>(root));
+      for (int root : group.second.second)
+        key = std::min(key, static_cast<uint64_t>(n_) + root);
+      comps.emplace(key, group.second);
     }
 
     for (const auto& kv : comps) {
@@ -1090,8 +1023,8 @@ private:
       int old_atoms = 0;
       int new_atoms = 0;
 
-      for (uint64_t h : kv.second.first) {
-        auto it = prev_registry_.find(h);
+      for (int root : kv.second.first) {
+        auto it = prev_registry_.find(root);
         if (it == prev_registry_.end())
           continue;
         old_atoms += it->second.atoms;
@@ -1099,8 +1032,8 @@ private:
         for (const auto& e : it->second.elems)
           reactant_elems[e.first] += e.second;
       }
-      for (uint64_t h : kv.second.second) {
-        auto it = curr_registry_.find(h);
+      for (int root : kv.second.second) {
+        auto it = curr_registry_.find(root);
         if (it == curr_registry_.end())
           continue;
         new_atoms += it->second.atoms;
@@ -1113,6 +1046,9 @@ private:
       const bool atom_conserved = (old_atoms == new_atoms);
       if (cfg_.require_balance && !balanced)
         continue;
+
+      if (event_id_ == std::numeric_limits<uint64_t>::max())
+        fail("compute_react_count event ID range is exhausted.");
 
       std::string rtext;
       for (const auto& e : reactant_mols) {
@@ -1130,12 +1066,16 @@ private:
           ptext += e.first;
         }
       }
+      if (rtext.empty())
+        rtext = "-";
+      if (ptext.empty())
+        ptext = "-";
 
       std::fprintf(
         fevents_,
-        "%lld %d %d %d %s %s %d %d\n",
+        "%lld %llu %d %d %s %s %d %d\n",
         step,
-        event_id_++,
+        static_cast<unsigned long long>(event_id_++),
         static_cast<int>(kv.second.first.size()),
         static_cast<int>(kv.second.second.size()),
         rtext.c_str(),
@@ -1144,17 +1084,11 @@ private:
         atom_conserved ? 1 : 0);
     }
 
-    prev_registry_ = curr_registry_;
+    store_current_state();
   }
 };
 
-#ifdef REACT_COUNT_CORE_ONLY
-} // namespace react_count
-#else
 } // namespace
-#endif
-
-#ifndef REACT_COUNT_CORE_ONLY
 
 namespace
 {
@@ -1257,10 +1191,13 @@ public:
     atom.type.copy_to_host(type_host_.data());
     atom.position_per_atom.copy_to_host(position_host_.data());
     // GPUMD stores positions as x[N], y[N], z[N]; the core uses xyzxyz.
+    const size_t n = static_cast<size_t>(n_atoms_);
     for (int i = 0; i < n_atoms_; ++i) {
-      xyz_host_[3 * i] = position_host_[i];
-      xyz_host_[3 * i + 1] = position_host_[n_atoms_ + i];
-      xyz_host_[3 * i + 2] = position_host_[2 * n_atoms_ + i];
+      const size_t atom_index = static_cast<size_t>(i);
+      const size_t xyz = xyz_offset(i);
+      xyz_host_[xyz] = position_host_[atom_index];
+      xyz_host_[xyz + 1] = position_host_[n + atom_index];
+      xyz_host_[xyz + 2] = position_host_[2 * n + atom_index];
     }
 
     engine_->step(step + 1, n_atoms_, type_host_.data(), xyz_host_.data(), box);
@@ -1317,7 +1254,7 @@ private:
       PRINT_INPUT_ERROR("compute_react_count should have 2 parameters: "
                         "interval output_base.");
 
-    if (!is_valid_int(tokens[1], &cfg_.nfreq) || cfg_.nfreq <= 0)
+    if (!parse_int(tokens[1], cfg_.nfreq) || cfg_.nfreq <= 0)
       PRINT_INPUT_ERROR("compute_react_count interval should be a positive integer.");
     cfg_.output_base = tokens[2];
 
@@ -1333,29 +1270,35 @@ private:
         if (element_list_.empty())
           PRINT_INPUT_ERROR("compute_react_count element list is empty.");
       } else if (key == "radius") {
-        const auto pair = split_pair(token_value(tokens, i));
-        double value = 0.0;
-        if (!is_valid_real(pair.second, &value) || !std::isfinite(value) || value < 0.0)
-          PRINT_INPUT_ERROR("compute_react_count radius should be non-negative.");
-        radius_override_[pair.first] = value;
+        for (const std::string& entry : split_commas(token_value(tokens, i))) {
+          const auto pair = split_pair(entry);
+          double value = 0.0;
+          if (!is_valid_real(pair.second, &value) || !std::isfinite(value) || value < 0.0)
+            PRINT_INPUT_ERROR("compute_react_count radius should be non-negative.");
+          radius_override_[pair.first] = value;
+        }
       } else if (key == "valence") {
-        const auto pair = split_pair(token_value(tokens, i));
-        int value = 0;
-        if (!is_valid_int(pair.second, &value) || value < 0)
-          PRINT_INPUT_ERROR("compute_react_count valence should be non-negative.");
-        if (pair.first == "*") {
-          cfg_.valence_all_set = true;
-          cfg_.valence_all = value;
-        } else {
-          valence_override_[pair.first] = value;
+        for (const std::string& entry : split_commas(token_value(tokens, i))) {
+          const auto pair = split_pair(entry);
+          int value = 0;
+          if (!parse_int(pair.second, value) || value < 0)
+            PRINT_INPUT_ERROR("compute_react_count valence should be non-negative.");
+          if (pair.first == "*") {
+            cfg_.valence_all_set = true;
+            cfg_.valence_all = value;
+          } else {
+            valence_override_[pair.first] = value;
+          }
         }
       } else if (key == "max_neigh") {
-        if (!is_valid_int(token_value(tokens, i), &cfg_.max_neigh) || cfg_.max_neigh <= 0)
+        if (!parse_int(token_value(tokens, i), cfg_.max_neigh) || cfg_.max_neigh <= 0)
           PRINT_INPUT_ERROR("compute_react_count max_neigh should be positive.");
       } else if (key == "order") {
         cfg_.order = split_commas(token_value(tokens, i));
-        if (cfg_.order.empty())
-          PRINT_INPUT_ERROR("compute_react_count order list is empty.");
+        for (const std::string& symbol : cfg_.order) {
+          if (!is_element_symbol(symbol))
+            PRINT_INPUT_ERROR("compute_react_count order should use valid elements or X.");
+        }
       } else if (key == "events") {
         if (!parse_bool(token_value(tokens, i), cfg_.events))
           PRINT_INPUT_ERROR("compute_react_count events should be yes/no.");
@@ -1387,5 +1330,3 @@ std::unique_ptr<Action> create_compute_react_count(const std::vector<std::string
 {
   return std::unique_ptr<Action>(new ComputeReactCount(tokens));
 }
-
-#endif
