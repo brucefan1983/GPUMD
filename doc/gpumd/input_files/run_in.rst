@@ -243,6 +243,10 @@ Actions
      - Compute Steinhardt bond-orientational order parameters
      - No
      - No
+   * - :ref:`compute_cluster <kw_compute_cluster>`
+     - Compute geometric cluster connectivity and size statistics
+     - No
+     - No
    * - :ref:`compute_hessian <kw_compute_hessian>`
      - Compute an analytic Cartesian Hessian
      - Yes

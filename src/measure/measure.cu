@@ -53,6 +53,7 @@ Major contributors:
 #include "measure/extrapolation/extrapolation.cuh"
 #include "measure/structure/adf.cuh"
 #include "measure/structure/angular_rdf.cuh"
+#include "measure/structure/cluster.cuh"
 #include "measure/structure/orientorder.cuh"
 #include "measure/structure/rdf.cuh"
 #include "measure/structure/xrd.cuh"
@@ -197,6 +198,8 @@ bool Measure::parse_action(
     std::unique_ptr<Action> action;
     action.reset(new OrientOrder(tokens));
     actions_.emplace_back(std::move(action));
+  } else if (tokens[0] == "compute_cluster") {
+    actions_.emplace_back(std::make_unique<Cluster>(tokens, group, atom));
   } else if (tokens[0] == "compute_angular_rdf") {
     std::unique_ptr<Action> action;
     action.reset(new AngularRDF(tokens, box, number_of_types));
