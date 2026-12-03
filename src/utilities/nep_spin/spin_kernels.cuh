@@ -644,7 +644,6 @@ static __global__ void forces(
     return;
   Real s[3], center_pull[3] = {};
   double center_force[3] = {};
-  double center_virial[CenterVirial ? 9 : 1] = {};
   SpinValue<Real> phi_i[Layout::spin_capacity];
   read_spin(n, i, type, active, spins, s);
   primitives_at<true>(v, s, phi_i);
@@ -1041,13 +1040,11 @@ static __global__ void forces(
       if (active[type[j]])
         atomicAdd(mforce + d * n + j, -edge_mforce[d]);
     }
+    // The energy derivative of site i contributes to the virial of neighbor j.
+    // Keep CenterVirial's force-path optimizations without center-owned virials.
 #pragma unroll
-    for (int k = 0; k < 9; ++k) {
-      if (CenterVirial)
-        center_virial[k] += edge_virial[k];
-      else
-        atomicAdd(virial + k * n + (neighbor_virial ? j : i), edge_virial[k]);
-    }
+    for (int k = 0; k < 9; ++k)
+      atomicAdd(virial + k * n + ((CenterVirial || neighbor_virial) ? j : i), edge_virial[k]);
   }
   for (int channel = 0; channel < (direct_pull || use_geometry ? 0 : channel_count); ++channel) {
     const Real* density = group_density;
@@ -1066,18 +1063,6 @@ static __global__ void forces(
     for (int offset = Layout::tile / 2; offset > 0; offset /= 2) {
       center_pull[d] += __shfl_down_sync(mask, center_pull[d], offset, Layout::tile);
       center_force[d] += __shfl_down_sync(mask, center_force[d], offset, Layout::tile);
-    }
-  }
-  // MD assigns each edge virial to its center. Reduce before the atomic write;
-  // the training path retains its neighbor-owned per-atom convention.
-  if (CenterVirial) {
-#pragma unroll
-    for (int k = 0; k < 9; ++k) {
-#pragma unroll
-      for (int offset = Layout::tile / 2; offset > 0; offset /= 2)
-        center_virial[k] += __shfl_down_sync(mask, center_virial[k], offset, Layout::tile);
-      if (lane == 0)
-        atomicAdd(virial + k * n + i, center_virial[k]);
     }
   }
   if (lane != 0)

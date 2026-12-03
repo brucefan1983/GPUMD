@@ -795,18 +795,17 @@ static __global__ void find_force_adp_step2(
                           2.0 * lambda2_xz * delx * delz + 2.0 * lambda2_yz * dely * delz;
     const double nu2 = lambda2_xx + lambda2_yy + lambda2_zz;
     const double incoming_radial =
-      (-(0.5 * phi_deriv + Fp2 * rho2_deriv) + trmu2 * u_deriv - w_deriv * trlam2) *
-        inv_r +
+      (-(0.5 * phi_deriv + Fp2 * rho2_deriv) + trmu2 * u_deriv - w_deriv * trlam2) * inv_r +
       (nu2 / 3.0) * w_scale;
-    const double incoming_fx = incoming_radial * delx + u_val * mu2_x -
-                               w_val_2 *
-                                 (lambda2_xx * delx + lambda2_xy * dely + lambda2_xz * delz);
-    const double incoming_fy = incoming_radial * dely + u_val * mu2_y -
-                               w_val_2 *
-                                 (lambda2_xy * delx + lambda2_yy * dely + lambda2_yz * delz);
-    const double incoming_fz = incoming_radial * delz + u_val * mu2_z -
-                               w_val_2 *
-                                 (lambda2_xz * delx + lambda2_yz * dely + lambda2_zz * delz);
+    const double incoming_fx =
+      incoming_radial * delx + u_val * mu2_x -
+      w_val_2 * (lambda2_xx * delx + lambda2_xy * dely + lambda2_xz * delz);
+    const double incoming_fy =
+      incoming_radial * dely + u_val * mu2_y -
+      w_val_2 * (lambda2_xy * delx + lambda2_yy * dely + lambda2_yz * delz);
+    const double incoming_fz =
+      incoming_radial * delz + u_val * mu2_z -
+      w_val_2 * (lambda2_xz * delx + lambda2_yz * dely + lambda2_zz * delz);
 
     s_sxx += delx * incoming_fx;
     s_syy += dely * incoming_fy;
