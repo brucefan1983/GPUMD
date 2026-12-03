@@ -48,7 +48,8 @@ __global__ void gpu_count_max_candidate_neighbors(
   const float cutoff_square)
 {
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 >= N) return;
+  if (n1 >= N)
+    return;
 
   const double x1 = x[n1];
   const double y1 = y[n1];
@@ -83,7 +84,8 @@ __global__ void gpu_count_max_candidate_neighbors(
         const int cell_offset = cell_count_sum[neighbor_cell];
         for (int m = 0; m < num_atoms_cell; ++m) {
           const int n2 = cell_contents[cell_offset + m];
-          if (n2 == n1) continue;
+          if (n2 == n1)
+            continue;
           float x12 = static_cast<float>(x[n2] - x1);
           float y12 = static_cast<float>(y[n2] - y1);
           float z12 = static_cast<float>(z[n2] - z1);
@@ -100,7 +102,6 @@ __global__ void gpu_count_max_candidate_neighbors(
 
 } // namespace
 
-
 template <typename real>
 ReaxFFEngine<real>::ReaxFFEngine(
   const ForceFieldHost& ff_host,
@@ -115,7 +116,8 @@ ReaxFFEngine<real>::ReaxFFEngine(
   upload_parameters();
   allocate_buffers(num_atoms);
   neighbor_manager_.initialize(rc_, num_atoms, ff_typed_.ctrl.max_nbrs);
-  cand_cap_ = (num_atoms > 0) ? static_cast<int>(neighbor_manager_.get_candidate_NL().size() / num_atoms) : 0;
+  cand_cap_ =
+    (num_atoms > 0) ? static_cast<int>(neighbor_manager_.get_candidate_NL().size() / num_atoms) : 0;
 
   if (static_cast<int>(init_charges.size()) == num_atoms) {
     std::vector<real> q_real(num_atoms);
@@ -253,23 +255,41 @@ template <typename real>
 void ReaxFFEngine<real>::ensure_candidate_capacity(Box& box, const GPU_Vector<double>& position)
 {
   const int N = num_atoms_;
-  if (N <= 1) return;
+  if (N <= 1)
+    return;
   const double rc_skin = rc_ + 1.0;
   const double rc_cell = 0.5 * rc_skin;
   const double rc_inv = 2.0 / rc_skin;
   int num_bins[3];
   box.get_num_bins(rc_cell, num_bins);
   find_cell_list(
-    rc_cell, num_bins, box, position, cap_scan_,
-    cap_cell_count_, cap_cell_count_sum_, cap_cell_contents_);
+    rc_cell,
+    num_bins,
+    box,
+    position,
+    cap_scan_,
+    cap_cell_count_,
+    cap_cell_count_sum_,
+    cap_cell_contents_);
 
   CHECK(gpuMemset(cap_max_needed_.data(), 0, sizeof(int)));
   const int block_size = 256;
   const int grid_size = (N + block_size - 1) / block_size;
   gpu_count_max_candidate_neighbors<<<grid_size, block_size>>>(
-    box, N, cap_cell_count_.data(), cap_cell_count_sum_.data(), cap_cell_contents_.data(),
-    cap_max_needed_.data(), position.data(), position.data() + N, position.data() + 2 * N,
-    num_bins[0], num_bins[1], num_bins[2], rc_inv, static_cast<float>(rc_skin * rc_skin));
+    box,
+    N,
+    cap_cell_count_.data(),
+    cap_cell_count_sum_.data(),
+    cap_cell_contents_.data(),
+    cap_max_needed_.data(),
+    position.data(),
+    position.data() + N,
+    position.data() + 2 * N,
+    num_bins[0],
+    num_bins[1],
+    num_bins[2],
+    rc_inv,
+    static_cast<float>(rc_skin * rc_skin));
   GPU_CHECK_KERNEL
 
   int max_needed = 0;
