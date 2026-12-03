@@ -183,7 +183,7 @@ void Dump_Observer::end_of_step(
     const int number_of_potentials = force.get_number_of_potentials();
     const auto& positions = force.prepare_observer_positions(box, atom);
     for (int potential_index = 0; potential_index < number_of_potentials; potential_index++) {
-      force.compute_one_potential(
+      force.compute_observer_potential(
         potential_index,
         box,
         positions,

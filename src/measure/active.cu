@@ -207,7 +207,7 @@ void Active::end_of_step(
   // thermo vector of the run unchanged.
   // Potential 0 is evaluated last and leaves its properties in the scratch arrays for active.xyz.
   for (int potential_index = number_of_potentials - 1; potential_index >= 0; potential_index--) {
-    force.compute_one_potential(
+    force.compute_observer_potential(
       potential_index,
       box,
       positions,

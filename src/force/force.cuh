@@ -65,7 +65,7 @@ public:
 
   const GPU_Vector<double>& prepare_observer_positions(Box& box, const Atom& atom);
 
-  void compute_one_potential(
+  void compute_observer_potential(
     const int potential_index,
     Box& box,
     const GPU_Vector<double>& position_per_atom,
@@ -81,7 +81,6 @@ public:
 
   void finalize();
 
-  int get_number_of_types(FILE* fid_potential);
   void set_multiple_potentials_mode(std::string mode);
   void set_temperature_range(
     const double temperature1, const double temperature2, const int number_of_steps);
@@ -113,6 +112,7 @@ private:
   std::string multiple_potentials_mode_ = "observe"; // "observe" or "average"
   std::string atom_types[NUM_ELEMENTS];
 
+  int get_number_of_types(FILE* fid_potential);
   void check_types(const std::string& file_potential);
   void prepare_compute(
     const int number_of_atoms,

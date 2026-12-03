@@ -493,7 +493,7 @@ void Force::compute_single_potential(
   }
 }
 
-void Force::compute_one_potential(
+void Force::compute_observer_potential(
   const int potential_index,
   Box& box,
   const GPU_Vector<double>& position_per_atom,
