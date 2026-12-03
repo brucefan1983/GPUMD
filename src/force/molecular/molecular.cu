@@ -241,7 +241,7 @@ get_pair_displacement(const Box& box, double dx, double dy, double dz, float& x,
 }
 
 __device__ bool
-inside_lj_cutoff(const Box& box, double dx, double dy, double dz, const double cutoff2)
+inside_pair_cutoff(const Box& box, double dx, double dy, double dz, const double cutoff2)
 {
   apply_pair_mic(box, dx, dy, dz);
   return dx * dx + dy * dy + dz * dz < cutoff2;
@@ -308,7 +308,7 @@ __global__ void find_force(
   const float* c12,
   const int* offsets,
   const int* partners,
-  const float* weights,
+  const float* lj_weights,
   const float* charges,
   const float* coulomb_weights,
   float alpha,
@@ -360,7 +360,7 @@ __global__ void find_force(
           const float r2 = dx * dx + dy * dy + dz * dz;
           if (
             r2 <= outer_cutoff2 && !is_special(j, partners, begin, end) &&
-            (r2 < inner_cutoff2 || inside_lj_cutoff(box, raw_x, raw_y, raw_z, cutoff2))) {
+            (r2 < inner_cutoff2 || inside_pair_cutoff(box, raw_x, raw_y, raw_z, cutoff2))) {
             if (charges) {
               add_coulomb(qi * charges[j], alpha, dx, dy, dz, r2, 1.0f, sum);
             }
@@ -372,7 +372,7 @@ __global__ void find_force(
     }
   }
   for (int p = begin; p < end; ++p) {
-    if (!charges && weights[p] == 0.0f) {
+    if (!charges && lj_weights[p] == 0.0f) {
       continue;
     }
     const int j = partners[p];
@@ -384,8 +384,8 @@ __global__ void find_force(
     if (charges) {
       add_coulomb(qi * charges[j], alpha, dx, dy, dz, r2, coulomb_weights[p], sum);
     }
-    if (weights[p] != 0.0f) {
-      add_pair(c6[pair], c12[pair], dx, dy, dz, r2, weights[p], sum);
+    if (lj_weights[p] != 0.0f) {
+      add_pair(c6[pair], c12[pair], dx, dy, dz, r2, lj_weights[p], sum);
     }
   }
 

@@ -582,7 +582,7 @@ MolecularInput read_molecular_input(
     data.types_[i] = type;
   }
   if (std::abs(total_charge) > 1.e-10L * absolute_charge) {
-    file.fail("fixed-charge Ewald requires an electrically neutral cell");
+    file.fail("The molecular potential requires an electrically neutral cell.");
   }
   read_topology_sections(file, n, data);
   return data;
