@@ -63,7 +63,6 @@ public:
 
   void compute(Box& box, Atom& atom, const std::vector<Group>& group);
 
-  // Evaluate one potential into the supplied outputs, preserving the frame's positions.
   void compute_one_potential(
     const int potential_index,
     Box& box,

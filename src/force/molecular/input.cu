@@ -86,7 +86,6 @@ public:
 
   int integer(size_t column) const
   {
-    // Interpret numbered records as decimal, including entries with leading zeros.
     const std::string& token = fields_[column];
     const size_t first = token.find_first_not_of('0');
     int value = 0;
@@ -162,7 +161,6 @@ void read_harmonic_types(Records& file, int count, bool is_angle, MolecularInput
       }
       const double radians_per_degree = std::acos(-1.0) / 180.0;
       parameter.equilibrium_ = file.as_float(equilibrium * radians_per_degree, "equilibrium angle");
-      // Convert the supplement independently so near-straight equilibria retain their precision.
       parameter.pi_minus_theta0_ =
         file.as_float((180.0 - equilibrium) * radians_per_degree, "equilibrium angle supplement");
     } else {
@@ -349,7 +347,6 @@ void store_pairs(
   partners.resize(2 * pairs.size());
   values.resize(partners.size());
   std::vector<int> next = offsets;
-  // Ordered (i,j), i<j: each row receives its smaller partners first, then its larger partners.
   for (const auto& pair : pairs) {
     const int i = pair.first.first;
     const int j = pair.first.second;
@@ -429,7 +426,6 @@ void read_angles(Records& file, int n, int count, MolecularInput& data)
     return;
   }
   const long long pairs_per_center = static_cast<long long>(n - 1) * (n - 2) / 2;
-  // Compare ceil(count / n) to avoid overflowing the number of possible triplets.
   if (
     count > std::numeric_limits<int>::max() / 3 ||
     (static_cast<long long>(count) + n - 1) / n > pairs_per_center) {

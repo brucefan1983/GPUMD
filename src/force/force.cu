@@ -341,7 +341,6 @@ static __device__ bool wrap_fractional(double& s, int periodic, int* image, int 
     shift = floor(s);
     s -= shift;
   } else if (s > 1.0) {
-    // Repeated single-period wrapping sends positive integer coordinates to the upper face.
     const double upper = ceil(s);
     shift = upper - 1.0;
     s = (s - upper) + 1.0;
@@ -368,7 +367,6 @@ gpu_apply_pbc(int N, Box box, const double* position, double* wrapped_position, 
     const bool wrapped_x = wrap_fractional(sx, box.pbc_x, image, n);
     const bool wrapped_y = wrap_fractional(sy, box.pbc_y, image, n + N);
     const bool wrapped_z = wrap_fractional(sz, box.pbc_z, image, n + 2 * N);
-    // Keep the MD round trip. An observer copies in-box coordinates exactly as supplied.
     if (wrapped_position == position || wrapped_x || wrapped_y || wrapped_z) {
       x = box.cpu_h[0] * sx + box.cpu_h[1] * sy + box.cpu_h[2] * sz;
       y = box.cpu_h[3] * sx + box.cpu_h[4] * sy + box.cpu_h[5] * sz;

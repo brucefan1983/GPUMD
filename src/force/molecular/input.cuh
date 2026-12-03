@@ -29,12 +29,12 @@ struct MolecularDihedral {
 struct MolecularDihedralType {
   float k_;
   int multiplicity_;
-  double phase_pi_; // Phase in units of pi, reduced to [-1, 1].
+  double phase_pi_;
 };
 
 struct MolecularImproperType {
   float k_;
-  double equilibrium_pi_; // Signed equilibrium angle in units of pi.
+  double equilibrium_pi_;
 };
 
 struct MolecularInput {

@@ -117,7 +117,6 @@ struct PairSum {
     fx_ += dx * f;
     fy_ += dy * f;
     fz_ += dz * f;
-    // W_i = -r_ij tensor F_ij / 2 for a directed pair.
     const float v = -0.5f * f;
     xx_ += dx * dx * v;
     yy_ += dy * dy * v;
@@ -168,7 +167,6 @@ __device__ void add_pair(
   sum.add_force(dx, dy, dz, f);
 }
 
-// Check the rounding uncertainty of the fractional-coordinate dot product before choosing an image.
 __device__ bool find_image(float a, float b, float c, float& image)
 {
   const float s = a + b + c;
@@ -179,7 +177,6 @@ __device__ bool find_image(float a, float b, float c, float& image)
 
 __device__ bool subtract_image(float& d, float a, float b, float c)
 {
-  // If the subtraction loses more than four bits, reduce the original double coordinates instead.
   const float scale = fmaxf(fmaxf(fabsf(d), fabsf(a)), fmaxf(fabsf(b), fabsf(c)));
   d -= a + b + c;
   return scale <= 16.0f * fabsf(d);
@@ -188,7 +185,6 @@ __device__ bool subtract_image(float& d, float a, float b, float c)
 __device__ bool wrap_orthogonal(float& d, float length, float inverse_length)
 {
   const float s = d * inverse_length;
-  // Leave a rounding margin near half a period for the image check below.
   if (fabsf(s) < 0.5f - 4.0f * FLT_EPSILON) {
     return true;
   }
@@ -214,7 +210,6 @@ __device__ bool apply_pair_mic(const Box& box, float& x, float& y, float& z)
   if (ix == 0.0f && iy == 0.0f && iz == 0.0f) {
     return true;
   }
-  // Subtract the lattice translation directly to retain short vectors in highly skewed cells.
   return subtract_image(x, h[0] * ix, h[1] * iy, h[2] * iz) &&
          subtract_image(y, h[3] * ix, h[4] * iy, h[5] * iz) &&
          subtract_image(z, h[6] * ix, h[7] * iy, h[8] * iz);
@@ -271,7 +266,6 @@ __device__ bool is_special(const int partner, const int* partners, int begin, co
   return begin < end && partners[begin] == partner;
 }
 
-// An explicit pair replaces the primary-image Coulomb interaction with weight / r.
 __device__ void add_coulomb(
   float qq, float alpha, float dx, float dy, float dz, float r2, float weight, PairSum& sum)
 {
@@ -289,7 +283,6 @@ __device__ void add_coulomb(
   const float prefactor = qq / r;
   sum.energy_ += 0.5f * prefactor * radial;
   if (weight == 0.0f && ar < 0.05f) {
-    // Series for the derivative of -erf(alpha*r)/r near the origin.
     sum.add_force(
       dx, dy, dz, qq * alpha * alpha * alpha * inv_sqrt_pi * (4.0f / 3.0f - 0.8f * ar * ar));
   } else {
@@ -339,8 +332,6 @@ __global__ void find_force(
   get_neighbor_cell_offset_range(box.pbc_x, nx < stencil_size ? nx : stencil_size, x0, x1);
   get_neighbor_cell_offset_range(box.pbc_y, ny < stencil_size ? ny : stencil_size, y0, y1);
   get_neighbor_cell_offset_range(box.pbc_z, nz < stencil_size ? nz : stencil_size, z0, z1);
-  // The unshifted LJ energy jumps at the cutoff. Classify only its float roundoff
-  // neighborhood using the original coordinates.
   const float cutoff2_float = cutoff2;
   const float inner_cutoff2 = cutoff2_float * (1.0f - 64.0f * FLT_EPSILON);
   const float outer_cutoff2 = cutoff2_float * (1.0f + 64.0f * FLT_EPSILON);
@@ -380,7 +371,6 @@ __global__ void find_force(
       }
     }
   }
-  // Explicit scaled pairs use the main periodic image even outside the ordinary cutoff.
   for (int p = begin; p < end; ++p) {
     if (!charges && weights[p] == 0.0f) {
       continue;
@@ -431,7 +421,6 @@ __global__ void find_bond_force(
     const float extension = r - equilibrium_lengths[type];
     const float derivative = spring_constants[type] * extension;
     sum.energy_ += 0.25f * derivative * extension;
-    // At coincident endpoints no force direction is defined.
     if (r > 0.0f) {
       sum.add_force(dx, dy, dz, derivative / r);
     }
@@ -445,7 +434,6 @@ __device__ T dot(const T a[3], const T b[3])
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
-// Correct for rounding in c*d so two exactly equal products cancel even with FMA enabled.
 template <typename T>
 __device__ T difference_of_products(T a, T b, T c, T d)
 {
@@ -484,8 +472,6 @@ __device__ void cross_product(const T a[3], const T b[3], T normal[3])
   normal[2] = difference_of_products(a[0], b[1], a[1], b[0]);
 }
 
-// Recover the bending plane from the input coordinates when rounding the two arms to float
-// can create or erase a small bend. Scaling before narrowing preserves its direction.
 __device__ float recover_angle_normal(
   const Box& box,
   const size_t N,
@@ -567,8 +553,6 @@ __global__ void find_angle_force(
     float cross_norm = hypotf(hypotf(normal[0], normal[1]), normal[2]);
     float ab = dot(a, b);
     float scale = 1.0f;
-    // Recompute the input plane when |tan(theta)| <= 1/128: cancellation can cost at least
-    // seven bits of the normal direction.
     if (!(cross_norm > (1.0f / 128.0f) * fabsf(ab))) {
       scale = recover_angle_normal(box, N, position, angle, a, b, normal);
       cross_norm = hypotf(hypotf(normal[0], normal[1]), normal[2]);
@@ -576,7 +560,6 @@ __global__ void find_angle_force(
     }
     const bool is_center = (i == angle.center_);
     if (cross_norm == 0.0f) {
-      // Collinear arms have no bending plane. Only their angle energy contributes.
       if (is_center && ab != 0.0f) {
         const float delta = ab > 0.0f ? -theta0 : pi_minus_theta0;
         energy += 0.5f * k * delta * delta;
@@ -601,8 +584,6 @@ __global__ void find_angle_force(
       local_force[d] = is_center ? -(f_first + f_last) : (i == angle.first_ ? f_first : f_last);
       force_sum[d] += local_force[d];
     }
-    // With the angle energy at the vertex, each endpoint gets the outer product of its arm and
-    // force.
     if (!is_center) {
       const float* arm = (i == angle.first_) ? a : b;
       for (int row = 0; row < 3; ++row) {
@@ -639,14 +620,12 @@ __device__ bool dihedral_vectors(
   T c[3],
   T arm[3])
 {
-  // Large multiplicity amplifies phase rounding; select double before computing the geometry.
   if (min_sine_squared > 0 && type.multiplicity_ > 32) {
     return false;
   }
   bond_vector(box, N, position, term.atoms_[1], term.atoms_[0], a);
   bond_vector(box, N, position, term.atoms_[2], term.atoms_[1], b);
   bond_vector(box, N, position, term.atoms_[3], term.atoms_[2], c);
-  // Each central atom of a proper dihedral owns half the site energy.
   for (int d = 0; d < 3; ++d) {
     arm[d] = (role < 2 ? T(-0.5) : T(0.5)) * b[d];
     if (role == 0) {
@@ -673,7 +652,6 @@ __device__ bool dihedral_vectors(
   T arm[3])
 {
   bond_vector(box, N, position, term.atoms_[1], term.atoms_[0], a);
-  // All three neighbors use the periodic image selected relative to atom I.
   T ik[3], il[3];
   bond_vector(box, N, position, term.atoms_[2], term.atoms_[0], ik);
   bond_vector(box, N, position, term.atoms_[3], term.atoms_[0], il);
@@ -724,7 +702,6 @@ __device__ bool dihedral_energy_torque(
   } else if (delta < T(-1)) {
     delta += T(2);
   }
-  // Resolve the side of the discontinuous torque from double positions near the cusp.
   if (sizeof(T) == sizeof(float) && ::fabs(delta) > T(1 - 128 * FLT_EPSILON)) {
     return false;
   }
@@ -827,7 +804,6 @@ __global__ void find_dihedral_force(
     if (type.k_ == 0.0f) {
       continue;
     }
-    // Retry ill-conditioned geometries and phases from the original double positions.
     if (!add_dihedral(
           box, N, position, term, type, role, 1.0f / (128 * 128), energy, force_sum, w)) {
       add_dihedral(box, N, position, term, type, role, 0.0, energy, force_sum, w);
@@ -851,7 +827,6 @@ int get_cell_stencil(const Box& box, const double cutoff, const int num_atoms, i
     }
   }
 
-  // Keep cell storage proportional to N even for dilute systems or elongated boxes.
   double width = 0.5 * cutoff;
   const int max_cells = std::max(num_atoms, 64);
   for (;;) {
@@ -884,8 +859,6 @@ void Molecular::compute(
   const int N = type.size();
   int bins[3];
   const int stencil = get_cell_stencil(box, rc, N, bins);
-  // Unit width and these counts make find_cell_id use floor(fraction * bins).
-  // Every lattice translation then shifts the index by exactly a full period.
   Box grid = box;
   grid.thickness_x = bins[0];
   grid.thickness_y = bins[1];
