@@ -63,5 +63,5 @@ protected:
   void create_population();
   void sort_population(Parameters& para);
   void update_mu_and_sigma();
-  void output_mu_and_sigma(Parameters& para, const char* filename);
+  void output_mu_and_sigma(const char* filename);
 };

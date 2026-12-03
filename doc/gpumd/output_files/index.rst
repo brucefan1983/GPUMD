@@ -181,6 +181,10 @@ A file page describes its columns, units, and any headers or blocks needed to se
      - :ref:`compute_orientorder <kw_compute_orientorder>`
      - Steinhardt bond-orientational order parameters
      - Append
+   * - :ref:`sro.out <sro_out>`
+     - :ref:`compute_sro <kw_compute_sro>`
+     - Multi-shell Warren-Cowley short-range order parameters
+     - Append
    * - :ref:`shock-wave histogram files <shock_nemd_hist_out>`
      - :ref:`dump_shock_nemd <kw_dump_shock_nemd>`
      - ``temperature_hist.txt``, stress, density, and particle-velocity profiles
@@ -193,6 +197,10 @@ A file page describes its columns, units, and any headers or blocks needed to se
      - :ref:`add_spring <kw_add_spring>`
      - Ghost-spring restart state
      - Overwrite
+   * - ``<filename>`` (user-specified)
+     - :ref:`add_indenter <kw_add_indenter>`
+     - Indenter position, reaction force, and interaction energy
+     - Append
    * - ``deposited_N.xyz`` (:ref:`details <kw_deposit>`)
      - :ref:`deposit <kw_deposit>`
      - Structure after each deposition sub-run
@@ -240,6 +248,7 @@ A file page describes its columns, units, and any headers or blocks needed to se
    lsqt_sigma_out
    angular_rdf_out
    orientorder_out
+   sro_out
 
 .. _replica_output_files:
 

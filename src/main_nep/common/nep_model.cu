@@ -16,7 +16,7 @@
 /*----------------------------------------------------------------------------80
 Major contributors:
   Zheyong Fan: Initial implementation.
-  Benrui Tang: NEP models with two hidden layers.
+  Benrui Tang: Neural-network implementation.
   Zaixu Duan: Additional four-body NEP descriptors.
 ------------------------------------------------------------------------------*/
 
@@ -57,25 +57,14 @@ void calculate_nep_model_parameters(
   para.dim = para.dim_radial + para.dim_angular;
   para.dim += extra_inputs;
 
-  if (para.num_hidden_layers == 2) {
-    para.number_of_variables_ann_1 =
-      (para.dim + 1) * para.num_neurons1 + (para.num_neurons1 + 2) * para.num_neurons2;
-  } else {
-    para.number_of_variables_ann_1 = (para.dim + 2) * para.num_neurons1;
-  }
+  para.number_of_variables_ann_1 = (para.dim + 2) * para.num_neurons1;
   para.number_of_variables_ann_1 += extra_outputs * para.num_neurons1;
   para.number_of_variables_ann =
     para.number_of_variables_ann_1 * para.num_types + global_parameters;
 
-#ifdef USE_CJ
-  para.number_of_variables_descriptor =
-    para.num_types * (para.dim_radial * (para.basis_size_radial + 1) +
-                      (para.n_max_angular + 1) * (para.basis_size_angular + 1));
-#else
   para.number_of_variables_descriptor = para.num_types * para.num_types *
                                         (para.dim_radial * (para.basis_size_radial + 1) +
                                          (para.n_max_angular + 1) * (para.basis_size_angular + 1));
-#endif
 
   para.number_of_variables = para.number_of_variables_ann + para.number_of_variables_descriptor;
   para.number_of_variables += (ann_count - 1) * para.number_of_variables_ann;

@@ -1,0 +1,12 @@
+molecular 1 C
+cutoff 9
+types 1
+0 C
+pairs 1
+0 0 3.5 0.00286203
+bond_types 1
+0 23.24316 1.529
+angle_types 1
+0 5.06059 112.7
+dihedral_types 1
+0 0.02819 3 0

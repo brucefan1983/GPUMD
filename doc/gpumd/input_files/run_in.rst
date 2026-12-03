@@ -128,6 +128,10 @@ Simulation setup
      - Add spring interactions to selected atom groups
      - No
      - No
+   * - :ref:`add_indenter <kw_add_indenter>`
+     - Apply the repulsive force of a virtual indenter
+     - No
+     - No
    * - :ref:`deposit <kw_deposit>`
      - Add atoms periodically during a deposition run
      - No
@@ -261,6 +265,10 @@ Actions
      - No
    * - :ref:`compute_rdf <kw_compute_rdf>`
      - Compute the radial distribution function (:term:`RDF`)
+     - No
+     - No
+   * - :ref:`compute_sro <kw_compute_sro>`
+     - Compute the Warren-Cowley short-range order parameters
      - No
      - No
    * - :ref:`compute_xrd <kw_compute_xrd>`

@@ -18,7 +18,7 @@ Parameters
 ----------
 
 ``N_bas_R`` and ``N_bas_A`` set :math:`N_\mathrm{bas}^\mathrm{R}` and :math:`N_\mathrm{bas}^\mathrm{A}`, respectively.
-Both default to 6, which is usually sufficient.
+Both default to 8, which is usually sufficient.
 The recommended range for each parameter is 0 to 8.
 
 Output

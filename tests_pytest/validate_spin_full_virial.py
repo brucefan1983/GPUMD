@@ -7,7 +7,7 @@ import re
 import tempfile
 from pathlib import Path
 
-import validate_spin_training as base
+import spin_training_helpers as base
 
 PAIRS = [(i, j) for i in range(3) for j in range(3)]
 CYCLIC = [(1, 2), (2, 0), (0, 1)]
@@ -16,7 +16,8 @@ VIRIAL = 'virial="0 0 0 0 0 0 0 0 0"'
 FULL = 'virial="' + ' '.join(map(str, TENSOR)) + '"'
 STRESS = 'stress="0 0 0 0 0 0 0 0 0"'
 STRESS_ERROR = 'NEP-Spin does not accept stress labels. Use the nine-component virial field.'
-CONFIG = base.NEP_IN + 'seed 20261122\nzbl 1.3\nlambda_e 1\nlambda_f 1\nlambda_v 1\n'
+CONFIG = (base.NEP_IN.replace('lambda_v 0.1\n', 'lambda_v 1\n')
+          + 'seed 20261122\nzbl 1.3\nlambda_e 1\n')
 
 
 def check_near(actual, expected, tolerance):

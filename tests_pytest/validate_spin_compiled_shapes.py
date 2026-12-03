@@ -18,7 +18,7 @@ import json
 import random
 import re
 from pathlib import Path
-from validate_spin_training import maximum_error
+from spin_training_helpers import maximum_error
 from validate_spin_model import FIXTURE, INPUT, execute, training_xyz
 
 

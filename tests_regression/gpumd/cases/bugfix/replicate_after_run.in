@@ -1,4 +1,4 @@
-change_box 3
+change_box 6
 potential potential.txt
 velocity 300 seed 20260920
 time_step 0.1

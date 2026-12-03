@@ -310,11 +310,7 @@ void transfer(void* dst, int dst_gpu, const void* src, int src_gpu, size_t bytes
     CHECK(gpuMemcpy(dst, src, bytes, gpuMemcpyDeviceToDevice));
   } else {
     // The runtime stages through host memory if direct peer transfer is unavailable.
-#ifdef USE_HIP
-    CHECK(hipMemcpyPeer(dst, dst_gpu, src, src_gpu, bytes));
-#else
-    CHECK(cudaMemcpyPeer(dst, dst_gpu, src, src_gpu, bytes));
-#endif
+    CHECK(gpuMemcpyPeer(dst, dst_gpu, src, src_gpu, bytes));
   }
 }
 } // namespace
@@ -434,11 +430,7 @@ void NEP_Spin_MultiGPU::compute(
       cell_count_,
       cell_sum_,
       order_);
-#ifdef USE_HIP
-    CHECK(hipStreamSynchronize(partition_stream_));
-#else
-    CHECK(cudaStreamSynchronize(partition_stream_));
-#endif
+    CHECK(gpuStreamSynchronize(partition_stream_));
     prefix_.resize(cells + 1);
     cell_sum_.copy_to_host(prefix_.data(), cells);
     prefix_[cells] = n;

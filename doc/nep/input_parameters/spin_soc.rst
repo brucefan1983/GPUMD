@@ -19,7 +19,7 @@ Parameters
 ----------
 
 The flag can be 0 or 1 and defaults to 1. It is used only with
-``spin_version 1``.
+``model nep_spin``.
 
 .. list-table::
    :header-rows: 1

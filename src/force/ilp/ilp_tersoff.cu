@@ -30,6 +30,7 @@ Major contributors:
 #include <cstring>
 
 #define BLOCK_SIZE_FORCE 128
+#define BIG_ILP_CUTOFF_SQUARE 50.0
 
 // there are most 3 intra-layer neighbors for gr and hbn
 #define NNEI 3
@@ -775,10 +776,6 @@ static __global__ void gpu_find_force(
     int index_ilp_vec[3] = {n1, n1 + number_of_particles, n1 + (number_of_particles << 1)};
     float fk_temp[9] = {0.0f};
 
-    float delkix_half[3] = {0.0f, 0.0f, 0.0f};
-    float delkiy_half[3] = {0.0f, 0.0f, 0.0f};
-    float delkiz_half[3] = {0.0f, 0.0f, 0.0f};
-
     // calculate the normal
     int cont = 0;
     float normal[3];
@@ -809,10 +806,6 @@ static __global__ void gpu_find_force(
       vet[cont][1] = float(y12d);
       vet[cont][2] = float(z12d);
       ++cont;
-
-      delkix_half[i1] = float(x12d) * 0.5f;
-      delkiy_half[i1] = float(y12d) * 0.5f;
-      delkiz_half[i1] = float(z12d) * 0.5f;
     }
 
     calc_normal(vet, cont, normal, dnormdri, dnormal);
@@ -902,10 +895,6 @@ static __global__ void gpu_find_force(
       dely = -y12f;
       delz = -z12f;
 
-      float delx_half = delx * 0.5f;
-      float dely_half = dely * 0.5f;
-      float delz_half = delz * 0.5f;
-
       // calculate the transverse distance
       prodnorm1 = normal[0] * delx + normal[1] * dely + normal[2] * delz;
       rhosq1 = rsq - prodnorm1 * prodnorm1;
@@ -965,27 +954,9 @@ static __global__ void gpu_find_force(
         fk_temp[kk] += fk[0];
         fk_temp[kk + 3] += fk[1];
         fk_temp[kk + 6] += fk[2];
-
-        s_sxx += delkix_half[kk] * fk[0];
-        s_sxy += delkix_half[kk] * fk[1];
-        s_sxz += delkix_half[kk] * fk[2];
-        s_syx += delkiy_half[kk] * fk[0];
-        s_syy += delkiy_half[kk] * fk[1];
-        s_syz += delkiy_half[kk] * fk[2];
-        s_szx += delkiz_half[kk] * fk[0];
-        s_szy += delkiz_half[kk] * fk[1];
-        s_szz += delkiz_half[kk] * fk[2];
       }
+      // The repulsive site-energy virial is accumulated at neighbors in the reducer.
       s_pe += Tap * Vilp;
-      s_sxx += delx_half * fkcx;
-      s_sxy += delx_half * fkcy;
-      s_sxz += delx_half * fkcz;
-      s_syx += dely_half * fkcx;
-      s_syy += dely_half * fkcy;
-      s_syz += dely_half * fkcz;
-      s_szx += delz_half * fkcx;
-      s_szy += delz_half * fkcy;
-      s_szz += delz_half * fkcz;
     }
 
     // save force
@@ -1328,7 +1299,6 @@ void ILP_TERSOFF::compute(
 
 // #define USE_FIXED_NEIGHBOR 1
 #define UPDATE_TEMP 10
-#define BIG_ILP_CUTOFF_SQUARE 50.0
 // find force and related quantities
 void ILP_TERSOFF::compute_ilp(
   Box& box,
@@ -1339,6 +1309,10 @@ void ILP_TERSOFF::compute_ilp(
   GPU_Vector<double>& virial_per_atom,
   const std::vector<Group>& group)
 {
+  if (box.is_small_box(rc)) {
+    PRINT_INPUT_ERROR("Cannot use small box for ILP-Tersoff.");
+  }
+
   const int number_of_atoms = type.size();
   int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
 

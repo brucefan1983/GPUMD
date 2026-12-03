@@ -52,4 +52,5 @@ jobs:
       - name: Check whitespace in the PR diff
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         shell: bash
-        run: git diff --check "$BASE_SHA"...HEAD
+        run: |
+          git diff --check "$BASE_SHA"...HEAD -- . ':(exclude,glob)**/*.out'

@@ -245,12 +245,11 @@ bool NEP_Compile::compile(const NEP_Compile_Config& config)
   }
   printf(").\n");
   printf(
-    "    types=%d, dim=%d, neurons=(%d,%d), n_max=(%d,%d), "
+    "    types=%d, dim=%d, neurons=%d, n_max=(%d,%d), "
     "basis=(%d,%d), l_max=%d.\n",
     config.num_types,
     config.ann_dim,
     config.num_neurons1,
-    config.num_neurons2,
     config.n_max_radial,
     config.n_max_angular,
     config.basis_size_radial,
@@ -275,18 +274,6 @@ bool NEP_Compile::compile(const NEP_Compile_Config& config)
     const std::string message = (error_message == nullptr) ? "unknown dlopen error" : error_message;
     cleanup_files();
     warning_nep_compile("Cannot load the specialized NEP training library: " + message);
-    return false;
-  }
-
-  typedef int (*InterfaceVersionFunction)();
-  InterfaceVersionFunction interface_version = nullptr;
-  if (
-    !load_symbol("nep_train_specialized_interface_version", interface_version) ||
-    interface_version() != NEP_SPECIALIZED_INTERFACE_VERSION) {
-    warning_nep_compile("Incompatible NEP specialization interface version.");
-    dlclose(library_);
-    library_ = nullptr;
-    cleanup_files();
     return false;
   }
 

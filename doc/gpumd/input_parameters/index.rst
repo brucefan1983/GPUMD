@@ -74,6 +74,7 @@ See :ref:`run.in <run_in>` for command order and how settings apply to successiv
    add_efield
    add_mfield
    add_spring
+   add_indenter
    fix
    move
    correct_velocity
@@ -103,6 +104,7 @@ See :ref:`run.in <run_in>` for command order and how settings apply to successiv
    compute_angular_rdf
    compute_adf
    compute_orientorder
+   compute_sro
 
 .. rubric:: Transport and time correlations
 

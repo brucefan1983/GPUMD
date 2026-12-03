@@ -24,6 +24,9 @@ The following per-atom quantities are included when the corresponding keyword is
 ``unwrapped_position``, ``virial``, and ``group_labels``.
 The comment line of each frame always carries the time, the periodic boundary flags, the cell,
 and the total energy, virial, and stress.
+For spin simulations, the comment line also contains the ``spin_virial``
+field, which gives the sum of the raw per-atom virials over the whole
+system in eV, in row-major order ``xx xy xz yx yy yz zx zy zz``.
 
 File format
 -----------

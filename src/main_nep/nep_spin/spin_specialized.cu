@@ -194,8 +194,4 @@ extern "C" void nep_spin_launch_force_v5(
   GPU_CHECK_KERNEL
 }
 
-extern "C" int nep_train_specialized_interface_version()
-{
-  return NEP_SPECIAL_CONFIG_INTERFACE_VERSION;
-}
 #endif
