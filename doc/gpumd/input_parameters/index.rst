@@ -105,6 +105,7 @@ See :ref:`run.in <run_in>` for command order and how settings apply to successiv
    compute_adf
    compute_orientorder
    compute_sro
+   compute_cna
 
 .. rubric:: Transport and time correlations
 
