@@ -85,14 +85,17 @@ ordering.
 Bond perception
 ---------------
 
-For atoms :math:`i` and :math:`j` with covalent radii :math:`r_i` and
-:math:`r_j`, a transient bond exists when
+For atoms :math:`i` and :math:`j` with atom bond-perception radii
+:math:`r_i` and :math:`r_j`, a transient bond exists when
 
 .. math::
 
    d_{ij} < \frac{1}{2}(r_i+r_j)\,\eta,
 
-where :math:`\eta` is ``cutoff`` (default 1.2).  The comparison is strict and
+where :math:`\eta` is the global effective bond-perception parameter ``cutoff``
+(default 1.2).  The atom bond-perception radii are reference radii used by this
+distance criterion.  The parameters and defaults follow the ReaxTools
+distance-perception convention.  The comparison is strict and
 uses GPUMD's double-precision coordinates and box matrix.  Each atom's periodic
 fractional coordinates are wrapped to ``[0, 1)`` before the displacement is
 reduced using GPUMD's component-wise fractional minimum-image convention.  This keeps
@@ -112,8 +115,9 @@ normalized squared distance
 
    \tilde d_{ij}^2 = \frac{d_{ij}^2}{r_{ij}^2},
 
-where the bond radius is half the sum of the two covalent radii times the
-cutoff; ties are broken by atom index.  Each atom accepts its nearest
+where :math:`r_{ij}` is half the sum of the two atom bond-perception radii
+multiplied by the global effective bond-perception parameter.  Ties are broken
+by atom index.  Each atom accepts its nearest
 candidates first, subject to its valence.  A candidate is rejected when the
 other atom is already saturated; this one-sided greedy rule follows
 ReaxTools.  ``max_neigh`` limits the candidate list before the greedy
@@ -166,9 +170,10 @@ delay.  Event numbering and the reference state are reset for each run.
 Default element table
 --------------------
 
-Radii are in Angstrom and are used as the covalent radii above.  Element symbols
-must be one of the 118 chemical elements or ``X``.  A valid element absent from
-the table requires a user-provided ``radius``; a positive radius also requires
+Atom bond-perception radii are reference radii in Angstrom for the distance
+criterion above.  The default radii and valences follow ReaxTools.  Element
+symbols must be one of the 118 chemical elements or ``X``.  A valid element
+absent from the table requires a user-provided ``radius``; a positive radius also requires
 ``valence``.  ``X`` is the undefined-element fallback and defaults to radius 0
 and valence 0.  Giving ``X`` a positive radius requires an explicit valence or
 ``valence *`` value.
@@ -224,7 +229,7 @@ Keywords
 --------
 
 ``cutoff <real>``
-   Distance prefactor :math:`\eta`.  Default: ``1.2``.
+   Global effective bond-perception parameter :math:`\eta`.  Default: ``1.2``.
 
 ``element <s1,s2,...>``
    Comma-separated element symbols, in GPUMD type order.  If omitted, the
@@ -236,7 +241,8 @@ Keywords
    Symbols are validated against the 118 elements plus ``X``.
 
 ``radius <E:r>``
-   Override the covalent radius of element ``E`` in Angstrom.  May be repeated.
+   Override the atom bond-perception radius of element ``E`` in Angstrom.
+   May be repeated.
    Several overrides may also be given as a comma-separated value, for example
    ``radius Sc:1.8,Ti:1.9,V:1.7``.  This keeps long configurations within
    GPUMD's 32-token limit for each run command; do not put spaces around commas.

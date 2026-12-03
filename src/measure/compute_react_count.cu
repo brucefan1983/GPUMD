@@ -23,8 +23,8 @@ and reaction-event statistics for variable-topology MD.
 The host analysis uses GPUMD's Box and a local periodic cell list. The Action
 adapter parses run.in and copies the current positions and types to the host.
 
-Initial implementation: tgraphite
-Major contributors: tgraphite
+Major contributors:
+  Hanxiang Chen: Initial implementation.
 ------------------------------------------------------------------------------*/
 
 #include "action.cuh"
@@ -64,7 +64,7 @@ struct DefaultElement {
   int valence;
 };
 
-// Distance-perception defaults shared with ReaxTools.
+// Atom bond-perception radii and valence defaults follow ReaxTools.
 static const DefaultElement DEFAULT_ELEMENTS[] = {
   {"H", 1.05, 1},  {"He", 1.40, 0}, {"Li", 1.82, 1}, {"Be", 2.00, 2}, {"B", 2.00, 3},
   {"C", 1.70, 4},  {"N", 1.55, 4},  {"O", 1.70, 2},  {"F", 1.35, 1},  {"Ne", 1.54, 0},
@@ -79,22 +79,19 @@ inline void fail(const std::string& message) { PRINT_INPUT_ERROR(message.c_str()
 inline std::vector<std::string> split_commas(const std::string& text)
 {
   std::vector<std::string> out;
-  std::string item;
-  auto append = [&]() {
+  size_t start = 0;
+  while (true) {
+    const size_t comma = text.find(',', start);
+    const std::string item = text.substr(start, comma - start);
     const size_t begin = item.find_first_not_of(" \t");
     if (begin == std::string::npos)
       fail("compute_react_count comma-separated values cannot be empty.");
     const size_t end = item.find_last_not_of(" \t");
     out.push_back(item.substr(begin, end - begin + 1));
-    item.clear();
-  };
-  for (char c : text) {
-    if (c == ',')
-      append();
-    else
-      item.push_back(c);
+    if (comma == std::string::npos)
+      break;
+    start = comma + 1;
   }
-  append();
   return out;
 }
 
@@ -124,10 +121,10 @@ inline bool parse_bool(const std::string& text, bool& value)
 struct Config {
   std::string output_base;
   int nfreq = 1;
-  double cutoff = 1.2;
+  double cutoff = 1.2; // Global effective bond-perception parameter.
   int max_neigh = 10;
   std::vector<std::string> elements; // type 0 .. ntypes-1
-  std::vector<double> radius;
+  std::vector<double> radius;        // Atom bond-perception radius for each type.
   std::vector<int> valence;
   std::vector<std::string> order{"C", "H", "N", "O"};
   bool events = false;
@@ -145,15 +142,16 @@ struct Config {
     radius.assign(elements.size(), 0.0);
     valence.assign(elements.size(), 0);
 
-    auto contains = [&](const std::string& symbol) {
-      return std::find(elements.begin(), elements.end(), symbol) != elements.end();
-    };
     for (const auto& entry : radius_override) {
-      if (!is_element_symbol(entry.first) || !contains(entry.first))
+      if (
+        !is_element_symbol(entry.first) ||
+        std::find(elements.begin(), elements.end(), entry.first) == elements.end())
         fail("compute_react_count radius override does not match a configured element.");
     }
     for (const auto& entry : valence_override) {
-      if (!is_element_symbol(entry.first) || !contains(entry.first))
+      if (
+        !is_element_symbol(entry.first) ||
+        std::find(elements.begin(), elements.end(), entry.first) == elements.end())
         fail("compute_react_count valence override does not match a configured element.");
     }
 
@@ -304,6 +302,19 @@ struct MoleculeRec {
   std::array<int, MAXELEMS> elems{};
 };
 
+uint64_t find_event_root(std::unordered_map<uint64_t, uint64_t>& parent, uint64_t key)
+{
+  uint64_t root = key;
+  while (parent[root] != root)
+    root = parent[root];
+  while (parent[key] != key) {
+    const uint64_t next = parent[key];
+    parent[key] = root;
+    key = next;
+  }
+  return root;
+}
+
 class Engine
 {
 public:
@@ -322,6 +333,8 @@ public:
 
     maxbond_ = std::min(std::max(1, cfg_.max_valence()), std::max(1, n_ - 1));
 
+    // ReaxTools uses the mean atom bond-perception radius multiplied by the
+    // global effective bond-perception parameter as the pair distance cutoff.
     rc_ = 0.0;
     max_bond_radius_ = 0.0;
     for (int a = 0; a < ntypes_; ++a) {
@@ -422,6 +435,13 @@ private:
     float rel;
     int index;
   };
+
+  static bool candidate_less(const Candidate& a, const Candidate& b)
+  {
+    if (a.rel != b.rel)
+      return a.rel < b.rel;
+    return a.index < b.index;
+  }
 
   Config cfg_;
   bool enabled_ = false;
@@ -652,11 +672,7 @@ private:
       }
     }
 
-    std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) {
-      if (a.rel != b.rel)
-        return a.rel < b.rel;
-      return a.index < b.index;
-    });
+    std::sort(candidates.begin(), candidates.end(), candidate_less);
     if (static_cast<int>(candidates.size()) > cfg_.max_neigh)
       candidates.resize(cfg_.max_neigh);
   }
@@ -897,16 +913,17 @@ private:
         entry.second);
   }
 
+  void store_current_state()
+  {
+    prev_formula_id_ = cur_formula_id_;
+    prev_molecule_id_ = cur_molecule_id_;
+    prev_registry_ = curr_registry_;
+  }
+
   void do_events(long long step)
   {
     if (!cfg_.events)
       return;
-
-    auto store_current_state = [&]() {
-      prev_formula_id_ = cur_formula_id_;
-      prev_molecule_id_ = cur_molecule_id_;
-      prev_registry_ = curr_registry_;
-    };
 
     if (first_frame_) {
       store_current_state();
@@ -938,53 +955,35 @@ private:
 
     std::unordered_map<uint64_t, uint64_t> uf;
     uf.reserve(changes.size() * 2);
-    auto add_key = [&](uint64_t key) {
-      if (uf.find(key) == uf.end())
-        uf.emplace(key, key);
-    };
-    auto find_key = [&](uint64_t key) {
-      uint64_t root = key;
-      while (uf[root] != root)
-        root = uf[root];
-      while (uf[key] != key) {
-        const uint64_t next = uf[key];
-        uf[key] = root;
-        key = next;
-      }
-      return root;
-    };
-    auto unite_key = [&](uint64_t a, uint64_t b) {
-      a = find_key(a);
-      b = find_key(b);
-      if (a != b)
-        uf[b] = a;
-    };
-
     for (int i = 0; i < n_; ++i) {
       const bool old_active = prev_molecule_id_[i] >= 0;
       const bool new_active = cur_molecule_id_[i] >= 0;
       const uint64_t old_node = old_active ? static_cast<uint64_t>(prev_molecule_id_[i]) : 0;
       const uint64_t new_node = new_active ? static_cast<uint64_t>(n_) + cur_molecule_id_[i] : 0;
       if (old_active)
-        add_key(old_node);
+        uf.emplace(old_node, old_node);
       if (new_active)
-        add_key(new_node);
-      if (old_active && new_active)
-        unite_key(old_node, new_node);
+        uf.emplace(new_node, new_node);
+      if (old_active && new_active) {
+        const uint64_t old_root = find_event_root(uf, old_node);
+        const uint64_t new_root = find_event_root(uf, new_node);
+        if (old_root != new_root)
+          uf[new_root] = old_root;
+      }
     }
 
     std::set<uint64_t> changed_roots;
     for (const Change& c : changes) {
       const uint64_t node = c.old_active ? static_cast<uint64_t>(c.old_molecule)
                                          : static_cast<uint64_t>(n_) + c.new_molecule;
-      changed_roots.insert(find_key(node));
+      changed_roots.insert(find_event_root(uf, node));
     }
 
     using MoleculeSets = std::pair<std::set<int>, std::set<int>>;
     std::map<uint64_t, MoleculeSets> groups;
     for (const auto& entry : uf) {
       const uint64_t node = entry.first;
-      const uint64_t root = find_key(node);
+      const uint64_t root = find_event_root(uf, node);
       if (changed_roots.count(root) == 0)
         continue;
       if (node < static_cast<uint64_t>(n_))
