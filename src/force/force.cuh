@@ -63,11 +63,13 @@ public:
 
   void compute(Box& box, Atom& atom, const std::vector<Group>& group);
 
+  const GPU_Vector<double>& prepare_observer_positions(Box& box, const Atom& atom);
+
   void compute_one_potential(
     const int potential_index,
     Box& box,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<int>& type,
+    const GPU_Vector<double>& position_per_atom,
+    const Atom& atom,
     const std::vector<Group>& group,
     GPU_Vector<double>& potential_per_atom,
     GPU_Vector<double>& force_per_atom,
@@ -112,15 +114,14 @@ private:
   std::string atom_types[NUM_ELEMENTS];
 
   void check_types(const std::string& file_potential);
-  GPU_Vector<double>& prepare_compute(
+  void prepare_compute(
     const int number_of_atoms,
     Box& box,
     GPU_Vector<double>& position_per_atom,
     GPU_Vector<double>& potential_per_atom,
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom,
-    int* position_image,
-    GPU_Vector<double>* position_copy = nullptr);
+    int* position_image);
   void compute_potentials(
     const int number_of_atoms,
     Box& box,
@@ -133,8 +134,8 @@ private:
   void compute_single_potential(
     Potential& potential,
     Box& box,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<int>& type,
+    const GPU_Vector<double>& position_per_atom,
+    const GPU_Vector<int>& type,
     const std::vector<Group>& group,
     GPU_Vector<double>& potential_per_atom,
     GPU_Vector<double>& force_per_atom,

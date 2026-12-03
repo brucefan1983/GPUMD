@@ -198,6 +198,7 @@ void Active::end_of_step(
     return;
 
   const int number_of_potentials = force.get_number_of_potentials();
+  const auto& positions = force.prepare_observer_positions(box, atom);
   const int number_of_atoms = atom.number_of_atoms;
   mean_force_.fill(0.0);
   squared_force_deviation_sum_.fill(0.0);
@@ -209,8 +210,8 @@ void Active::end_of_step(
     force.compute_one_potential(
       potential_index,
       box,
-      atom.position_per_atom,
-      atom.type,
+      positions,
+      atom,
       group,
       active_potential_per_atom_,
       active_force_per_atom_,

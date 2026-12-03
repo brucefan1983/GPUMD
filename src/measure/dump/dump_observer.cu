@@ -181,12 +181,13 @@ void Dump_Observer::end_of_step(
     // the per-atom arrays and the thermo vector of the run unchanged for the next step and for the
     // other actions.
     const int number_of_potentials = force.get_number_of_potentials();
+    const auto& positions = force.prepare_observer_positions(box, atom);
     for (int potential_index = 0; potential_index < number_of_potentials; potential_index++) {
       force.compute_one_potential(
         potential_index,
         box,
-        atom.position_per_atom,
-        atom.type,
+        positions,
+        atom,
         group,
         observer_potential_per_atom_,
         observer_force_per_atom_,

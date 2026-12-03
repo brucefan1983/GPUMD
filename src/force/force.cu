@@ -414,27 +414,12 @@ int Force::get_number_of_potentials() const { return potentials.size(); }
 
 Potential& Force::get_potential(const int index) { return *potentials[index]; }
 
-GPU_Vector<double>& Force::prepare_compute(
+static void clear_properties(
   const int number_of_atoms,
-  Box& box,
-  GPU_Vector<double>& position_per_atom,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  int* position_image,
-  GPU_Vector<double>* position_copy)
+  GPU_Vector<double>& virial_per_atom)
 {
-  box.set_is_orthogonal();
-
-  GPU_Vector<double>& positions = position_copy && !is_fcp ? *position_copy : position_per_atom;
-  if (!is_fcp) {
-    if (positions.size() != position_per_atom.size()) {
-      positions.resize(position_per_atom.size());
-    }
-    gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-      number_of_atoms, box, position_per_atom.data(), positions.data(), position_image);
-  }
-
   initialize_properties<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
     number_of_atoms,
     force_per_atom.data(),
@@ -443,14 +428,48 @@ GPU_Vector<double>& Force::prepare_compute(
     potential_per_atom.data(),
     virial_per_atom.data());
   GPU_CHECK_KERNEL
-  return positions;
+}
+
+void Force::prepare_compute(
+  const int number_of_atoms,
+  Box& box,
+  GPU_Vector<double>& position_per_atom,
+  GPU_Vector<double>& potential_per_atom,
+  GPU_Vector<double>& force_per_atom,
+  GPU_Vector<double>& virial_per_atom,
+  int* position_image)
+{
+  box.set_is_orthogonal();
+  if (!is_fcp) {
+    double* position = position_per_atom.data();
+    gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
+      number_of_atoms, box, position, position, position_image);
+  }
+  clear_properties(number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
+}
+
+const GPU_Vector<double>& Force::prepare_observer_positions(Box& box, const Atom& atom)
+{
+  box.set_is_orthogonal();
+  if (is_fcp) {
+    return atom.position_per_atom;
+  }
+
+  if (observer_positions_.size() != atom.position_per_atom.size()) {
+    observer_positions_.resize(atom.position_per_atom.size());
+  }
+  const int number_of_atoms = atom.number_of_atoms;
+  gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
+    number_of_atoms, box, atom.position_per_atom.data(), observer_positions_.data(), nullptr);
+  GPU_CHECK_KERNEL
+  return observer_positions_;
 }
 
 void Force::compute_single_potential(
   Potential& potential,
   Box& box,
-  GPU_Vector<double>& position_per_atom,
-  GPU_Vector<int>& type,
+  const GPU_Vector<double>& position_per_atom,
+  const GPU_Vector<int>& type,
   const std::vector<Group>& group,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
@@ -477,27 +496,19 @@ void Force::compute_single_potential(
 void Force::compute_one_potential(
   const int potential_index,
   Box& box,
-  GPU_Vector<double>& position_per_atom,
-  GPU_Vector<int>& type,
+  const GPU_Vector<double>& position_per_atom,
+  const Atom& atom,
   const std::vector<Group>& group,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  auto& positions = prepare_compute(
-    type.size(),
-    box,
-    position_per_atom,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom,
-    nullptr,
-    &observer_positions_);
+  clear_properties(atom.number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
   compute_single_potential(
     *potentials[potential_index],
     box,
-    positions,
-    type,
+    position_per_atom,
+    atom.type,
     group,
     potential_per_atom,
     force_per_atom,
