@@ -11,7 +11,7 @@ executables. Each case runs both executables in separate directories with
 identical inputs, using the selected XYZ fixture as `train.xyz`.
 
 This suite runs independently of the GPUMD/NEP runner in the parent directory.
-Its 36 cases are separate from that runner's 255-case `full` suite. See the
+Its 36 cases are separate from that runner's 258-case `full` suite. See the
 [regression overview](../README.md) for the other test collections.
 
 ## Cases
