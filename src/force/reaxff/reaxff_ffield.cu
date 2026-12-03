@@ -605,10 +605,10 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
     if (
       j1 < 0 || j1 > ntypes || m1 < 0 || m1 > ntypes || k < 0 || k >= ntypes || l < 0 ||
       l >= ntypes) {
-      err = filename + ":" + std::to_string(lineno) +
-            ": torsion atom type index out of range (" + std::to_string(j1) + ", " +
-            std::to_string(k1) + ", " + std::to_string(l1) + ", " + std::to_string(m1) +
-            "; valid 1.." + std::to_string(ntypes) + ", or 0 wildcard for outer atoms)";
+      err = filename + ":" + std::to_string(lineno) + ": torsion atom type index out of range (" +
+            std::to_string(j1) + ", " + std::to_string(k1) + ", " + std::to_string(l1) + ", " +
+            std::to_string(m1) + "; valid 1.." + std::to_string(ntypes) +
+            ", or 0 wildcard for outer atoms)";
       return false;
     }
     FourBodyParamT<double> prm{};
