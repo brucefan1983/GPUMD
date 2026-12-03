@@ -224,7 +224,6 @@ static __global__ void find_force_charge_reciprocal_space(
       temp_energy_sum += qGSE;
       const float alpha_k_factor = 2.0f * alpha_factor + 2.0f / (kx * kx + ky * ky + kz * kz);
       if (g_moment) {
-        // First spatial moment of the pair kernel, including its half-energy partition.
         const float scale = -alpha_k_factor * imag_term;
         moment[0] += scale * kx;
         moment[1] += scale * ky;

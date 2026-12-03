@@ -106,7 +106,7 @@ private:
 
   bool need_peratom_virial = false;
   bool peratom_energy_only_ = false;
-  int num_virial_fields_ = 0; // Six virial fields, with three more for the site moment.
+  int num_virial_fields_ = 0;
   GPU_Vector<gpufftComplex> mesh_virial;
   gpufftHandle plan_virial;
 };

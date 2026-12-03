@@ -238,12 +238,9 @@ static __device__ __forceinline__ void d3_pair(
   }
 }
 
-// Each endpoint owns half the dispersion pair energy. Its change with CN_i
-// at the opposite endpoint contributes the moment M_i = sum_j r_ij dU_j/dCN_i.
 static __device__ __forceinline__ void
 accumulate_cn_moment(const float d_pair_magnitude, const float r12[3], float moment[3])
 {
-  // Dispersion energies are negative and each endpoint owns half the pair.
   const float derivative = -0.5f * d_pair_magnitude;
   for (int d = 0; d < 3; ++d) {
     moment[d] += derivative * r12[d];
@@ -256,8 +253,6 @@ static __device__ __forceinline__ int virial_component(int row, int col)
   return index[row][col];
 }
 
-// The CN bond function is symmetric in its two species. Differentiating
-// either endpoint's CN with respect to the center gives the same gradient.
 static __device__ __forceinline__ void find_cn_bond_moment(
   const float* g_moment,
   const int N,
@@ -421,7 +416,6 @@ void __global__ add_dftd3_force_extra_small_box(
         for (int col = 0; col < 3; ++col) {
           float virial = -r12[row] * f12[col];
           if (add_moment) {
-            // Scatter to the neighbor, whose CN gradient has the opposite sign.
             virial -= bond_moment[row] * r12[col];
           }
           atomicAdd(g_virial + n2 + N * virial_component(row, col), double(virial));

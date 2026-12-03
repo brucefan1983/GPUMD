@@ -311,7 +311,6 @@ void __global__ find_mesh_virial(
     }
     const gpufftComplex S = g_S[n];
     if (g_mesh_moment) {
-      // IFFT of i k H(k) S(k) gives half the first spatial moment of the pair potential.
       const gpufftComplex iHS = {-H * S.y, H * S.x};
       g_mesh_moment[n] = {kx * iHS.x, kx * iHS.y};
       g_mesh_moment[n + para.K0K1K2] = {ky * iHS.x, ky * iHS.y};
@@ -1055,7 +1054,6 @@ void PPPM_VDW::find_force_channel(
       peratom_energy_only_ ? potential_per_atom.data() : nullptr);
     GPU_CHECK_KERNEL
 
-    // Block 6 distributes the total energy when site energies were not requested.
     const int num_blocks = peratom_energy_only_ ? 6 : 7;
     find_potential_and_virial<<<num_blocks, 1024>>>(
       N,

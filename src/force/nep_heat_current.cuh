@@ -14,7 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Descriptor derivatives for Born effective charges and dynamic-source heat currents.
 Major contributors:
   Zheyong Fan: Initial implementation of the NEP descriptor and BEC kernels.
 ------------------------------------------------------------------------------*/
@@ -84,7 +83,6 @@ struct BEC_Gradient {
   __device__ void
   add(int N, int center, int neighbor, const float displacement[3], const float gradient[3]) const
   {
-    // The BEC output uses row-major order.
     for (int row = 0; row < 3; ++row) {
       for (int col = 0; col < 3; ++col) {
         const float value = 0.5f * (displacement[row] * gradient[col]);
@@ -106,8 +104,6 @@ struct Heat_Gradient {
     if (center == neighbor) {
       return;
     }
-    // grad(p_center) with respect to this bond's neighbor has the opposite
-    // sign to its contribution at the center. Their total virial is zero.
     const int component[3][3] = {{0, 3, 4}, {6, 1, 5}, {7, 8, 2}};
     for (int row = 0; row < 3; ++row) {
       const float moment = moment_[center + row * N];

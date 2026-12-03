@@ -1326,7 +1326,6 @@ static __global__ void find_force_vdw_reciprocal_space(
       const float imag = S_real * sin_kr + S_imag * cos_kr;
       const float imag_term = G * imag;
       if (compute_moment) {
-        // First spatial moment of the dispersion energy per unit source amplitude.
         const float hm = -H * imag;
         moment[0] += kx * hm;
         moment[1] += ky * hm;
