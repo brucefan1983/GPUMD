@@ -160,13 +160,13 @@ Full configuration showing all supported keywords and their default values::
      - Number of grid points for the 1D cubic Hermite lookup table of vdW, Coulomb, and QEq pair functions (``0`` disables tabulation and evaluates analytic expressions directly).
    * - ``max_nbrs``
      - ``600``
-     - Initial nonbonded neighbor capacity per atom on the GPU (automatically grown on demand if exceeded).
+     - Pre-allocated nonbonded neighbor capacity per atom on the GPU.
    * - ``max_bonds``
      - ``32``
-     - Initial covalent bond capacity per atom on the GPU (automatically grown on demand if exceeded).
+     - Pre-allocated covalent bond capacity per atom on the GPU.
    * - ``max_hbonds``
      - ``128``
-     - Initial candidate hydrogen-bond capacity per hydrogen atom on the GPU (automatically grown on demand if exceeded).
+     - Pre-allocated candidate hydrogen-bond capacity per hydrogen atom on the GPU.
 
 Molecular dynamics
 ------------------
@@ -187,6 +187,6 @@ Notes
 * **Timestep:** Because ReaxFF includes stiff covalent and bond-order derivatives (especially for hydrogen-containing systems), a short timestep of ``0.1``--``0.25`` fs is recommended for stable integration.
 * **Precision:** ``precision single`` is the default and offers higher GPU throughput while using overflow-safe bond-order and valence-angle math. Use ``precision double`` when high-precision energy, force, or virial evaluation is required.
 * **Minimum box size:** Along every periodic direction, the box thickness must be at least :math:`2(r_c + 1\,\text{\AA})` (for example, :math:`22\,\text{\AA}` when ``nonb_cut`` is ``10.0`` Å); smaller periodic cells raise an input error and should be expanded with :ref:`replicate <kw_replicate>`.
-* **Buffer capacities:** ``max_nbrs``, ``max_bonds``, and ``max_hbonds`` set the initial GPU allocation per atom; if any capacity is exceeded during a simulation, :program:`GPUMD` automatically doubles the buffer and retries the step without silently dropping interactions.
+* **Buffer capacities:** ``max_nbrs``, ``max_bonds``, and ``max_hbonds`` set fixed pre-allocated per-atom capacities on the GPU (the defaults ``600``, ``32``, and ``128`` are conservative for typical ReaxFF systems; increase them in the wrapper file for unusually dense or high-pressure systems).
 * **Per-atom virial and heat current:** Total stress/virial (for example in NPT or thermodynamic output) is supported for all periodic and non-periodic simulations. Exact per-atom virial and heat-current diagnostics are supported for fixed-charge runs (``qeq 0``, periodic or non-periodic) and for dynamic QEq runs (``qeq 1``) in non-periodic systems (``pbc 0 0 0``); requesting per-atom virial or heat-current output for periodic ``qeq 1`` systems reports an error rather than returning inconsistent per-atom virials.
 * **Electric field:** ``add_efield`` is not currently supported with ReaxFF and raises an input error if specified in ``run.in``.
