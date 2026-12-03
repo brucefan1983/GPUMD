@@ -28,80 +28,6 @@ Major contributors:
 namespace reaxff
 {
 
-namespace
-{
-
-__global__ void gpu_count_max_candidate_neighbors(
-  const Box box,
-  const int N,
-  const int* __restrict__ cell_counts,
-  const int* __restrict__ cell_count_sum,
-  const int* __restrict__ cell_contents,
-  int* g_max_needed,
-  const double* __restrict__ x,
-  const double* __restrict__ y,
-  const double* __restrict__ z,
-  const int nx,
-  const int ny,
-  const int nz,
-  const double rc_inv,
-  const float cutoff_square)
-{
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 >= N)
-    return;
-
-  const double x1 = x[n1];
-  const double y1 = y[n1];
-  const double z1 = z[n1];
-  int cell_id, cell_id_x, cell_id_y, cell_id_z;
-  find_cell_id(box, x1, y1, z1, rc_inv, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
-
-  int z_begin, z_end, y_begin, y_end, x_begin, x_end;
-  get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
-  get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
-  get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
-
-  int count = 0;
-  for (int k = z_begin; k < z_end; ++k) {
-    for (int j = y_begin; j < y_end; ++j) {
-      for (int i = x_begin; i < x_end; ++i) {
-        int neighbor_cell = cell_id + k * nx * ny + j * nx + i;
-        if (cell_id_x + i < 0)
-          neighbor_cell += nx;
-        else if (cell_id_x + i >= nx)
-          neighbor_cell -= nx;
-        if (cell_id_y + j < 0)
-          neighbor_cell += ny * nx;
-        else if (cell_id_y + j >= ny)
-          neighbor_cell -= ny * nx;
-        if (cell_id_z + k < 0)
-          neighbor_cell += nz * ny * nx;
-        else if (cell_id_z + k >= nz)
-          neighbor_cell -= nz * ny * nx;
-
-        const int num_atoms_cell = cell_counts[neighbor_cell];
-        const int cell_offset = cell_count_sum[neighbor_cell];
-        for (int m = 0; m < num_atoms_cell; ++m) {
-          const int n2 = cell_contents[cell_offset + m];
-          if (n2 == n1)
-            continue;
-          float x12 = static_cast<float>(x[n2] - x1);
-          float y12 = static_cast<float>(y[n2] - y1);
-          float z12 = static_cast<float>(z[n2] - z1);
-          apply_mic(box, x12, y12, z12);
-          if (x12 * x12 + y12 * y12 + z12 * z12 < cutoff_square) {
-            ++count;
-          }
-        }
-      }
-    }
-  }
-  atomicMax(g_max_needed, count);
-}
-
-} // namespace
-
 template <typename real>
 ReaxFFEngine<real>::ReaxFFEngine(
   const ForceFieldHost& ff_host,
@@ -116,8 +42,6 @@ ReaxFFEngine<real>::ReaxFFEngine(
   upload_parameters();
   allocate_buffers(num_atoms);
   neighbor_manager_.initialize(rc_, num_atoms, ff_typed_.ctrl.max_nbrs);
-  cand_cap_ =
-    (num_atoms > 0) ? static_cast<int>(neighbor_manager_.get_candidate_NL().size() / num_atoms) : 0;
 
   if (static_cast<int>(init_charges.size()) == num_atoms) {
     std::vector<real> q_real(num_atoms);
@@ -213,7 +137,6 @@ void ReaxFFEngine<real>::allocate_buffers(int num_atoms)
   dE_dBOp_r_arr_.resize(N * max_b * 3, real(0.0));
   dE_dBOp_pi_r_arr_.resize(N * max_b * 3, real(0.0));
   dE_dBOp_pi2_r_arr_.resize(N * max_b * 3, real(0.0));
-  overflow_flags_.resize(3, 0);
 
   hbond_num_.resize(N, 0);
   hbond_list_.resize(N * max_hb, 0);
@@ -247,57 +170,6 @@ void ReaxFFEngine<real>::allocate_buffers(int num_atoms)
     qeq_adj_lam_.resize(N * 3, real(0.0));
   }
   qeq_scalars_.resize(24, 0.0);
-  cap_cell_contents_.resize(N, 0);
-  cap_max_needed_.resize(1, 0);
-}
-
-template <typename real>
-void ReaxFFEngine<real>::ensure_candidate_capacity(Box& box, const GPU_Vector<double>& position)
-{
-  const int N = num_atoms_;
-  if (N <= 1)
-    return;
-  const double rc_skin = rc_ + 1.0;
-  const double rc_cell = 0.5 * rc_skin;
-  const double rc_inv = 2.0 / rc_skin;
-  int num_bins[3];
-  box.get_num_bins(rc_cell, num_bins);
-  find_cell_list(
-    rc_cell,
-    num_bins,
-    box,
-    position,
-    cap_scan_,
-    cap_cell_count_,
-    cap_cell_count_sum_,
-    cap_cell_contents_);
-
-  CHECK(gpuMemset(cap_max_needed_.data(), 0, sizeof(int)));
-  const int block_size = 256;
-  const int grid_size = (N + block_size - 1) / block_size;
-  gpu_count_max_candidate_neighbors<<<grid_size, block_size>>>(
-    box,
-    N,
-    cap_cell_count_.data(),
-    cap_cell_count_sum_.data(),
-    cap_cell_contents_.data(),
-    cap_max_needed_.data(),
-    position.data(),
-    position.data() + N,
-    position.data() + 2 * N,
-    num_bins[0],
-    num_bins[1],
-    num_bins[2],
-    rc_inv,
-    static_cast<float>(rc_skin * rc_skin));
-  GPU_CHECK_KERNEL
-
-  int max_needed = 0;
-  cap_max_needed_.copy_to_host(&max_needed, 1);
-  if (max_needed > cand_cap_) {
-    cand_cap_ = std::max(std::max(1, cand_cap_ * 2), max_needed);
-    neighbor_manager_.set_candidate_capacity(cand_cap_);
-  }
 }
 
 template <typename real>
@@ -313,7 +185,6 @@ void ReaxFFEngine<real>::compute(
   if (N != num_atoms_) {
     allocate_buffers(N);
     neighbor_manager_.initialize(rc_, N, ff_typed_.ctrl.max_nbrs);
-    cand_cap_ = (N > 0) ? static_cast<int>(neighbor_manager_.get_candidate_NL().size() / N) : 0;
     qeq_hist_count_ = 0;
   }
 
@@ -338,7 +209,6 @@ void ReaxFFEngine<real>::compute(
     PRINT_INPUT_ERROR(msg);
   }
 
-  ensure_candidate_capacity(box, position);
   neighbor_manager_.update(box, type, position);
   const GPU_Vector<int>& NN = neighbor_manager_.get_candidate_NN();
   const GPU_Vector<int>& NL = neighbor_manager_.get_candidate_NL();

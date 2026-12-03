@@ -108,8 +108,7 @@ __global__ void gpu_qeq_build_H_and_init(
   real* g_H_diag_inv,
   real* g_s,
   real* g_t,
-  double* d_scalars,
-  int* g_overflow_flags)
+  double* d_scalars)
 {
   __shared__ double s_buf[QEQ_BLOCK_SIZE];
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -150,8 +149,6 @@ __global__ void gpu_qeq_build_H_and_init(
           g_H_nbr[row + count] = j;
           g_H_val[row + count] = eval_qeq_H_ij_table<real>(r_sqrt(r2), gti, gtj, ti, tj, params);
           ++count;
-        } else {
-          g_overflow_flags[0] = 1;
         }
       }
     }
@@ -688,45 +685,30 @@ void ReaxFFEngine<real>::solve_qeq(
   const int atoms_per_block = QEQ_BLOCK_SIZE / QEQ_SPMV_LANES;
   const int spmv_grid = (N + atoms_per_block - 1) / atoms_per_block;
 
-  for (;;) {
-    CHECK(gpuMemset(qeq_scalars_.data(), 0, sizeof(double) * 24));
-    CHECK(gpuMemset(overflow_flags_.data(), 0, sizeof(int)));
+  CHECK(gpuMemset(qeq_scalars_.data(), 0, sizeof(double) * 24));
 
-    gpu_qeq_build_H_and_init<real><<<grid, QEQ_BLOCK_SIZE>>>(
-      d_params_,
-      N,
-      box,
-      qeq_hist_count_,
-      NN.data(),
-      NL.data(),
-      type.data(),
-      position.data(),
-      position.data() + N,
-      position.data() + 2 * N,
-      qeq_s_hist_.data(),
-      qeq_t_hist_.data(),
-      qeq_H_nn_.data(),
-      qeq_H_nbr_.data(),
-      qeq_H_val_.data(),
-      qeq_H_diag_.data(),
-      qeq_H_diag_inv_.data(),
-      qeq_s_.data(),
-      qeq_t_.data(),
-      qeq_scalars_.data(),
-      overflow_flags_.data());
-    GPU_CHECK_KERNEL
-
-    int h_ov = 0;
-    overflow_flags_.copy_to_host(&h_ov, 1);
-    if (h_ov == 0)
-      break;
-
-    ff_typed_.ctrl.max_nbrs *= 2;
-    d_params_.ctrl.max_nbrs = ff_typed_.ctrl.max_nbrs;
-    const size_t cap = static_cast<size_t>(N) * static_cast<size_t>(ff_typed_.ctrl.max_nbrs);
-    qeq_H_nbr_.resize(cap, 0);
-    qeq_H_val_.resize(cap, real(0.0));
-  }
+  gpu_qeq_build_H_and_init<real><<<grid, QEQ_BLOCK_SIZE>>>(
+    d_params_,
+    N,
+    box,
+    qeq_hist_count_,
+    NN.data(),
+    NL.data(),
+    type.data(),
+    position.data(),
+    position.data() + N,
+    position.data() + 2 * N,
+    qeq_s_hist_.data(),
+    qeq_t_hist_.data(),
+    qeq_H_nn_.data(),
+    qeq_H_nbr_.data(),
+    qeq_H_val_.data(),
+    qeq_H_diag_.data(),
+    qeq_H_diag_inv_.data(),
+    qeq_s_.data(),
+    qeq_t_.data(),
+    qeq_scalars_.data());
+  GPU_CHECK_KERNEL
 
   const int max_nbrs = d_params_.ctrl.max_nbrs;
 

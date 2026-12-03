@@ -40,8 +40,7 @@ static __device__ __forceinline__ void try_record_bond(
   const int max_bonds,
   int& nb,
   real& total_bo_p,
-  BondDataT<real>* g_bond_list,
-  int* g_overflow_flags)
+  BondDataT<real>* g_bond_list)
 {
   const real r = r_sqrt(r2);
   real BO_s, BO_pi, BO_pi2, dBOp_s, dBOp_pi, dBOp_pi2;
@@ -76,8 +75,6 @@ static __device__ __forceinline__ void try_record_bond(
     }
     total_bo_p += BOp;
     ++nb;
-  } else {
-    g_overflow_flags[1] = 1;
   }
 }
 
@@ -96,8 +93,7 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
   BondDataT<real>* g_bond_list,
   AtomBondStateT<real>* g_state,
   int* g_hbond_num,
-  int* g_hbond_list,
-  int* g_overflow_flags)
+  int* g_hbond_list)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N)
@@ -133,8 +129,6 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
     if (sbp_i.p_hbond == 1 && params.sbp[tj].p_hbond == 2 && r2 < hbond_cut2) {
       if (nhb < max_hbonds) {
         g_hbond_list[static_cast<size_t>(i) * max_hbonds + nhb++] = j;
-      } else {
-        g_overflow_flags[2] = 1;
       }
     }
     if (r2 <= bond_cut2) {
@@ -150,8 +144,7 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
         max_bonds,
         nb,
         total_bo_p,
-        g_bond_list,
-        g_overflow_flags);
+        g_bond_list);
     }
   }
 
@@ -415,73 +408,43 @@ void ReaxFFEngine<real>::compute_bond_orders(
   const int N = num_atoms_;
   const int grid = (N + BO_BLOCK_SIZE - 1) / BO_BLOCK_SIZE;
 
-  for (;;) {
-    CHECK(gpuMemset(overflow_flags_.data() + 1, 0, sizeof(int) * 2));
-
-    if (
-      d_params_.ctrl.qeq_flag != 0 && d_params_.ctrl.qeq_freq == 1 &&
-      d_params_.ctrl.nonb_cut >= d_params_.ctrl.bond_cut &&
-      d_params_.ctrl.nonb_cut >= d_params_.ctrl.hbond_cut) {
-      gpu_build_bond_list_and_uncorrected_bo<real, true><<<grid, BO_BLOCK_SIZE>>>(
-        d_params_,
-        N,
-        box,
-        qeq_H_nn_.data(),
-        qeq_H_nbr_.data(),
-        type.data(),
-        position.data(),
-        position.data() + N,
-        position.data() + 2 * N,
-        bond_num_.data(),
-        bond_list_.data(),
-        atom_state_.data(),
-        hbond_num_.data(),
-        hbond_list_.data(),
-        overflow_flags_.data());
-    } else {
-      gpu_build_bond_list_and_uncorrected_bo<real, false><<<grid, BO_BLOCK_SIZE>>>(
-        d_params_,
-        N,
-        box,
-        NN.data(),
-        NL.data(),
-        type.data(),
-        position.data(),
-        position.data() + N,
-        position.data() + 2 * N,
-        bond_num_.data(),
-        bond_list_.data(),
-        atom_state_.data(),
-        hbond_num_.data(),
-        hbond_list_.data(),
-        overflow_flags_.data());
-    }
-    GPU_CHECK_KERNEL
-
-    int h_ov[3] = {0, 0, 0};
-    overflow_flags_.copy_to_host(h_ov, 3);
-    if (h_ov[1] == 0 && h_ov[2] == 0)
-      break;
-
-    if (h_ov[1] != 0) {
-      ff_typed_.ctrl.max_bonds *= 2;
-      d_params_.ctrl.max_bonds = ff_typed_.ctrl.max_bonds;
-      const size_t cap = static_cast<size_t>(N) * static_cast<size_t>(ff_typed_.ctrl.max_bonds);
-      bond_list_.resize(cap);
-      dE_dBOp_arr_.resize(cap, real(0.0));
-      dE_dBOp_pi_arr_.resize(cap, real(0.0));
-      dE_dBOp_pi2_arr_.resize(cap, real(0.0));
-      dE_dBOp_r_arr_.resize(cap * 3, real(0.0));
-      dE_dBOp_pi_r_arr_.resize(cap * 3, real(0.0));
-      dE_dBOp_pi2_r_arr_.resize(cap * 3, real(0.0));
-    }
-    if (h_ov[2] != 0) {
-      ff_typed_.ctrl.max_hbonds *= 2;
-      d_params_.ctrl.max_hbonds = ff_typed_.ctrl.max_hbonds;
-      hbond_list_.resize(
-        static_cast<size_t>(N) * static_cast<size_t>(ff_typed_.ctrl.max_hbonds), 0);
-    }
+  if (
+    d_params_.ctrl.qeq_flag != 0 && d_params_.ctrl.qeq_freq == 1 &&
+    d_params_.ctrl.nonb_cut >= d_params_.ctrl.bond_cut &&
+    d_params_.ctrl.nonb_cut >= d_params_.ctrl.hbond_cut) {
+    gpu_build_bond_list_and_uncorrected_bo<real, true><<<grid, BO_BLOCK_SIZE>>>(
+      d_params_,
+      N,
+      box,
+      qeq_H_nn_.data(),
+      qeq_H_nbr_.data(),
+      type.data(),
+      position.data(),
+      position.data() + N,
+      position.data() + 2 * N,
+      bond_num_.data(),
+      bond_list_.data(),
+      atom_state_.data(),
+      hbond_num_.data(),
+      hbond_list_.data());
+  } else {
+    gpu_build_bond_list_and_uncorrected_bo<real, false><<<grid, BO_BLOCK_SIZE>>>(
+      d_params_,
+      N,
+      box,
+      NN.data(),
+      NL.data(),
+      type.data(),
+      position.data(),
+      position.data() + N,
+      position.data() + 2 * N,
+      bond_num_.data(),
+      bond_list_.data(),
+      atom_state_.data(),
+      hbond_num_.data(),
+      hbond_list_.data());
   }
+  GPU_CHECK_KERNEL
 
   gpu_compute_corrected_bo_and_lp<real><<<grid, BO_BLOCK_SIZE>>>(
     d_params_, N, type.data(), bond_num_.data(), bond_list_.data(), atom_state_.data());
