@@ -138,7 +138,8 @@ void NEP_Charge::initialize_dftd3(const RunInput& run_input)
         xc_functional,
         rc_potential,
         rc_coordination_number,
-        get_first_potential_filename(run_input));
+        get_first_potential_filename(run_input),
+        need_nep_peratom_virial(run_input));
       break;
     }
   }

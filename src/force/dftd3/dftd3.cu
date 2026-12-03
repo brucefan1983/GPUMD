@@ -238,6 +238,39 @@ static __device__ __forceinline__ void d3_pair(
   }
 }
 
+// Each endpoint owns half the dispersion pair energy. Its change with CN_i
+// at the opposite endpoint contributes the moment M_i = sum_j r_ij dU_j/dCN_i.
+static __device__ __forceinline__ void
+accumulate_cn_moment(const float d_pair_magnitude, const float r12[3], float moment[3])
+{
+  // Dispersion energies are negative and each endpoint owns half the pair.
+  const float derivative = -0.5f * d_pair_magnitude;
+  for (int d = 0; d < 3; ++d) {
+    moment[d] += derivative * r12[d];
+  }
+}
+
+static __device__ __forceinline__ int virial_component(int row, int col)
+{
+  const int index[3][3] = {{0, 3, 4}, {6, 1, 5}, {7, 8, 2}};
+  return index[row][col];
+}
+
+// The CN bond function is symmetric in its two species. Differentiating
+// either endpoint's CN with respect to the center gives the same gradient.
+static __device__ __forceinline__ void find_cn_bond_moment(
+  const float* g_moment,
+  const int N,
+  const int n1,
+  const int n2,
+  const float cn_gradient_factor,
+  float bond_moment[3])
+{
+  for (int d = 0; d < 3; ++d) {
+    bond_moment[d] = cn_gradient_factor * (g_moment[n1 + d * N] + g_moment[n2 + d * N]);
+  }
+}
+
 template <bool zero_damping>
 void __global__ add_dftd3_force_small_box(
   DFTD3::DFTD3_Para dftd3_para,
@@ -257,7 +290,8 @@ void __global__ add_dftd3_force_small_box(
   double* g_fz,
   double* g_virial,
   float* g_dc6_sum,
-  float* g_dc8_sum)
+  float* g_dc8_sum,
+  float* g_moment)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < N) {
@@ -271,6 +305,7 @@ void __global__ add_dftd3_force_small_box(
     }
     float dc6_sum = 0.0f;
     float dc8_sum = 0.0f;
+    float moment[3] = {};
     float s_potential = 0.0f;
     for (int i1 = 0; i1 < g_NN_radial[n1]; ++i1) {
       int index = i1 * N + n1;
@@ -316,12 +351,22 @@ void __global__ add_dftd3_force_small_box(
       atomicAdd(&g_virial[n2 + 6 * N], double(-r12[1] * f12[0]));
       atomicAdd(&g_virial[n2 + 7 * N], double(-r12[2] * f12[0]));
       atomicAdd(&g_virial[n2 + 8 * N], double(-r12[2] * f12[1]));
-      dc6_sum += dc6 * dftd3_para.s6 * damp_6;
-      dc8_sum += dc6 * c8_over_c6 * dftd3_para.s8 * damp_8;
+      const float d6 = dc6 * dftd3_para.s6;
+      const float d8 = dc6 * c8_over_c6 * dftd3_para.s8;
+      dc6_sum = fmaf(d6, damp_6, dc6_sum);
+      dc8_sum = fmaf(d8, damp_8, dc8_sum);
+      if (g_moment) {
+        accumulate_cn_moment(d6 * damp_6 + d8 * damp_8, r12, moment);
+      }
     }
     g_potential[n1] += s_potential;
     g_dc6_sum[n1] = dc6_sum;
     g_dc8_sum[n1] = dc8_sum;
+    if (g_moment) {
+      for (int d = 0; d < 3; ++d) {
+        g_moment[n1 + d * N] = moment[d];
+      }
+    }
   }
 }
 
@@ -333,6 +378,7 @@ void __global__ add_dftd3_force_extra_small_box(
   const int* g_type,
   const float* g_dc6_sum,
   const float* g_dc8_sum,
+  const float* g_moment,
   const float* g_x12,
   const float* g_y12,
   const float* g_z12,
@@ -356,8 +402,9 @@ void __global__ add_dftd3_force_extra_small_box(
       float d12_2 = r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2];
       float d12 = sqrt(d12_2);
       float cn_exp_factor = exp(-16.0f * ((R_cov_1 + R_cov_2) / d12 - 1.0f));
-      float f2 = cn_exp_factor * 16.0f * (R_cov_1 + R_cov_2) * (dc6_sum + dc8_sum); // not 8.0f
-      f2 /= (cn_exp_factor + 1.0f) * (cn_exp_factor + 1.0f) * d12 * d12_2;
+      const float numerator = cn_exp_factor * 16.0f * (R_cov_1 + R_cov_2);
+      const float denominator = (cn_exp_factor + 1.0f) * (cn_exp_factor + 1.0f) * d12 * d12_2;
+      const float f2 = numerator * (dc6_sum + dc8_sum) / denominator;
       float f12[3] = {r12[0] * f2, r12[1] * f2, r12[2] * f2};
       atomicAdd(&g_fx[n1], double(f12[0]));
       atomicAdd(&g_fy[n1], double(f12[1]));
@@ -365,15 +412,21 @@ void __global__ add_dftd3_force_extra_small_box(
       atomicAdd(&g_fx[n2], double(-f12[0]));
       atomicAdd(&g_fy[n2], double(-f12[1]));
       atomicAdd(&g_fz[n2], double(-f12[2]));
-      atomicAdd(&g_virial[n2 + 0 * N], double(-r12[0] * f12[0]));
-      atomicAdd(&g_virial[n2 + 1 * N], double(-r12[1] * f12[1]));
-      atomicAdd(&g_virial[n2 + 2 * N], double(-r12[2] * f12[2]));
-      atomicAdd(&g_virial[n2 + 3 * N], double(-r12[0] * f12[1]));
-      atomicAdd(&g_virial[n2 + 4 * N], double(-r12[0] * f12[2]));
-      atomicAdd(&g_virial[n2 + 5 * N], double(-r12[1] * f12[2]));
-      atomicAdd(&g_virial[n2 + 6 * N], double(-r12[1] * f12[0]));
-      atomicAdd(&g_virial[n2 + 7 * N], double(-r12[2] * f12[0]));
-      atomicAdd(&g_virial[n2 + 8 * N], double(-r12[2] * f12[1]));
+      float bond_moment[3];
+      const bool add_moment = g_moment && n1 != n2;
+      if (add_moment) {
+        find_cn_bond_moment(g_moment, N, n1, n2, numerator / denominator, bond_moment);
+      }
+      for (int row = 0; row < 3; ++row) {
+        for (int col = 0; col < 3; ++col) {
+          float virial = -r12[row] * f12[col];
+          if (add_moment) {
+            // Scatter to the neighbor, whose CN gradient has the opposite sign.
+            virial -= bond_moment[row] * r12[col];
+          }
+          atomicAdd(g_virial + n2 + N * virial_component(row, col), double(virial));
+        }
+      }
     }
   }
 }
@@ -679,7 +732,8 @@ __global__ void find_dftd3_force_large_box(
   double* g_fz,
   double* g_virial,
   float* g_dc6_sum,
-  float* g_dc8_sum)
+  float* g_dc8_sum,
+  float* g_moment)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 >= N) {
@@ -695,6 +749,7 @@ __global__ void find_dftd3_force_large_box(
   }
   float dc6_sum = 0.0f;
   float dc8_sum = 0.0f;
+  float moment[3] = {};
   float s_pe = 0.0f;
   float s_fx = 0.0f;
   float s_fy = 0.0f;
@@ -791,8 +846,13 @@ __global__ void find_dftd3_force_large_box(
             s_szx -= r12[2] * f12[0];
             s_szy -= r12[2] * f12[1];
             s_szz -= r12[2] * f12[2];
-            dc6_sum += dc6 * dftd3_para.s6 * damp_6;
-            dc8_sum += dc6 * c8_over_c6 * dftd3_para.s8 * damp_8;
+            const float d6 = dc6 * dftd3_para.s6;
+            const float d8 = dc6 * c8_over_c6 * dftd3_para.s8;
+            dc6_sum = fmaf(d6, damp_6, dc6_sum);
+            dc8_sum = fmaf(d8, damp_8, dc8_sum);
+            if (g_moment) {
+              accumulate_cn_moment(d6 * damp_6 + d8 * damp_8, r12, moment);
+            }
           }
         }
       }
@@ -813,6 +873,11 @@ __global__ void find_dftd3_force_large_box(
   g_potential[n1] += s_pe;
   g_dc6_sum[n1] = dc6_sum;
   g_dc8_sum[n1] = dc8_sum;
+  if (g_moment) {
+    for (int d = 0; d < 3; ++d) {
+      g_moment[n1 + d * N] = moment[d];
+    }
+  }
 }
 
 __global__ void find_dftd3_force_extra_large_box(
@@ -829,6 +894,7 @@ __global__ void find_dftd3_force_extra_large_box(
   const int* g_cell_contents,
   const float* g_dc6_sum,
   const float* g_dc8_sum,
+  const float* g_moment,
   const double* g_x,
   const double* g_y,
   const double* g_z,
@@ -847,15 +913,7 @@ __global__ void find_dftd3_force_extra_large_box(
   float s_fx = 0.0f;
   float s_fy = 0.0f;
   float s_fz = 0.0f;
-  float s_sxx = 0.0f;
-  float s_sxy = 0.0f;
-  float s_sxz = 0.0f;
-  float s_syx = 0.0f;
-  float s_syy = 0.0f;
-  float s_syz = 0.0f;
-  float s_szx = 0.0f;
-  float s_szy = 0.0f;
-  float s_szz = 0.0f;
+  float virial[3][3] = {};
 
   double x1 = g_x[n1];
   double y1 = g_y[n1];
@@ -897,6 +955,7 @@ __global__ void find_dftd3_force_extra_large_box(
             float cn_exp_factor = exp(-16.0f * ((R_cov_1 + R_cov_2) / d12 - 1.0f));
             float f12_factor = cn_exp_factor * 16.0f * (R_cov_1 + R_cov_2);
             f12_factor /= (cn_exp_factor + 1.0f) * (cn_exp_factor + 1.0f) * d12 * d12_2;
+            const float cn_gradient_factor = f12_factor;
             float f21_factor = f12_factor;
             f12_factor *= dc6_sum_plus_dc8_sum_1;
             f21_factor *= -(g_dc6_sum[n2] + g_dc8_sum[n2]);
@@ -905,15 +964,18 @@ __global__ void find_dftd3_force_extra_large_box(
             s_fx += f12[0] - f21[0];
             s_fy += f12[1] - f21[1];
             s_fz += f12[2] - f21[2];
-            s_sxx += r12[0] * f21[0];
-            s_sxy += r12[0] * f21[1];
-            s_sxz += r12[0] * f21[2];
-            s_syx += r12[1] * f21[0];
-            s_syy += r12[1] * f21[1];
-            s_syz += r12[1] * f21[2];
-            s_szx += r12[2] * f21[0];
-            s_szy += r12[2] * f21[1];
-            s_szz += r12[2] * f21[2];
+            float bond_moment[3];
+            if (g_moment) {
+              find_cn_bond_moment(g_moment, N, n1, n2, cn_gradient_factor, bond_moment);
+            }
+            for (int row = 0; row < 3; ++row) {
+              for (int col = 0; col < 3; ++col) {
+                virial[row][col] += r12[row] * f21[col];
+                if (g_moment) {
+                  virial[row][col] += bond_moment[row] * r12[col];
+                }
+              }
+            }
           }
         }
       }
@@ -922,15 +984,11 @@ __global__ void find_dftd3_force_extra_large_box(
   g_fx[n1] += s_fx;
   g_fy[n1] += s_fy;
   g_fz[n1] += s_fz;
-  g_virial[n1 + 0 * N] += s_sxx;
-  g_virial[n1 + 1 * N] += s_syy;
-  g_virial[n1 + 2 * N] += s_szz;
-  g_virial[n1 + 3 * N] += s_sxy;
-  g_virial[n1 + 4 * N] += s_sxz;
-  g_virial[n1 + 5 * N] += s_syz;
-  g_virial[n1 + 6 * N] += s_syx;
-  g_virial[n1 + 7 * N] += s_szx;
-  g_virial[n1 + 8 * N] += s_szy;
+  for (int row = 0; row < 3; ++row) {
+    for (int col = 0; col < 3; ++col) {
+      g_virial[n1 + N * virial_component(row, col)] += virial[row][col];
+    }
+  }
 }
 
 bool set_para(
@@ -969,6 +1027,9 @@ void DFTD3::compute_small_box(
     cn_dw.resize(N * max_cn);
     dc6_sum.resize(N);
     dc8_sum.resize(N);
+    if (need_peratom_virial_) {
+      cn_moment_.resize(3 * N);
+    }
 
     NN_radial.resize(N);
     NL_radial.resize(size_x12);
@@ -1011,6 +1072,7 @@ void DFTD3::compute_small_box(
     cn_dw.data());
   GPU_CHECK_KERNEL
 
+  float* moment = need_peratom_virial_ ? cn_moment_.data() : nullptr;
   if (dftd3_para.damping == 0) {
     add_dftd3_force_small_box<false><<<(N - 1) / 64 + 1, 64>>>(
       dftd3_para,
@@ -1030,7 +1092,8 @@ void DFTD3::compute_small_box(
       force_per_atom.data() + N * 2,
       virial_per_atom.data(),
       dc6_sum.data(),
-      dc8_sum.data());
+      dc8_sum.data(),
+      moment);
   } else {
     add_dftd3_force_small_box<true><<<(N - 1) / 64 + 1, 64>>>(
       dftd3_para,
@@ -1050,7 +1113,8 @@ void DFTD3::compute_small_box(
       force_per_atom.data() + N * 2,
       virial_per_atom.data(),
       dc6_sum.data(),
-      dc8_sum.data());
+      dc8_sum.data(),
+      moment);
   }
   GPU_CHECK_KERNEL
 
@@ -1062,6 +1126,7 @@ void DFTD3::compute_small_box(
     type.data(),
     dc6_sum.data(),
     dc8_sum.data(),
+    moment,
     r12.data() + size_x12 * 3,
     r12.data() + size_x12 * 4,
     r12.data() + size_x12 * 5,
@@ -1086,6 +1151,9 @@ void DFTD3::compute_large_box(
     cn_dw.resize(N * max_cn);
     dc6_sum.resize(N);
     dc8_sum.resize(N);
+    if (need_peratom_virial_) {
+      cn_moment_.resize(3 * N);
+    }
     cell_count_radial.resize(N);
     cell_count_sum_radial.resize(N);
     cell_contents_radial.resize(N);
@@ -1137,6 +1205,7 @@ void DFTD3::compute_large_box(
     cn_dw.data());
   GPU_CHECK_KERNEL
 
+  float* moment = need_peratom_virial_ ? cn_moment_.data() : nullptr;
   if (dftd3_para.damping == 0) {
     find_dftd3_force_large_box<false><<<(N - 1) / 64 + 1, 64>>>(
       dftd3_para,
@@ -1162,7 +1231,8 @@ void DFTD3::compute_large_box(
       force_per_atom.data() + N * 2,
       virial_per_atom.data(),
       dc6_sum.data(),
-      dc8_sum.data());
+      dc8_sum.data(),
+      moment);
   } else {
     find_dftd3_force_large_box<true><<<(N - 1) / 64 + 1, 64>>>(
       dftd3_para,
@@ -1188,7 +1258,8 @@ void DFTD3::compute_large_box(
       force_per_atom.data() + N * 2,
       virial_per_atom.data(),
       dc6_sum.data(),
-      dc8_sum.data());
+      dc8_sum.data(),
+      moment);
   }
   GPU_CHECK_KERNEL
 
@@ -1206,6 +1277,7 @@ void DFTD3::compute_large_box(
     cell_contents_angular.data(),
     dc6_sum.data(),
     dc8_sum.data(),
+    moment,
     position_per_atom.data(),
     position_per_atom.data() + N,
     position_per_atom.data() + N * 2,
@@ -1271,8 +1343,10 @@ void DFTD3::initialize(
   const float rc_potential,
   const float rc_coordination_number,
   const std::string& potential_file_name,
+  bool need_peratom_virial,
   const std::string& damping)
 {
+  need_peratom_virial_ = need_peratom_virial;
   if (!(rc_coordination_number > 0.0f && rc_potential >= rc_coordination_number)) {
     PRINT_INPUT_ERROR("dftd3 requires 0 < coordination number cutoff <= potential cutoff.");
   }

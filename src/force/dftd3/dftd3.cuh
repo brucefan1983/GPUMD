@@ -94,9 +94,12 @@ public:
     const float rc_radial,
     const float rc_angular,
     const std::string& potential_file_name,
+    bool need_peratom_virial,
     const std::string& damping = "bj");
 
 private:
+  bool need_peratom_virial_ = false;
+  GPU_Vector<float> cn_moment_;
   bool elements_checked = false;
   void check_elements(const GPU_Vector<int>& type);
   GPU_Exclusive_Scan cell_scan_;
