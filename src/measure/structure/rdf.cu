@@ -87,13 +87,16 @@ __global__ void gpu_find_rdf_ON1(
     int cell_id_z;
     find_cell_id(box, x1, y1, z1, rc_inv, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
 
-    const int z_lim = box.pbc_z ? 2 : 0;
-    const int y_lim = box.pbc_y ? 2 : 0;
-    const int x_lim = box.pbc_x ? 2 : 0;
+    int z_begin, z_end;
+    int y_begin, y_end;
+    int x_begin, x_end;
+    get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
+    get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
+    get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
 
-    for (int k = -z_lim; k <= z_lim; ++k) {
-      for (int j = -y_lim; j <= y_lim; ++j) {
-        for (int i = -x_lim; i <= x_lim; ++i) {
+    for (int k = z_begin; k < z_end; ++k) {
+      for (int j = y_begin; j < y_end; ++j) {
+        for (int i = x_begin; i < x_end; ++i) {
           int neighbor_cell = cell_id + k * nx * ny + j * nx + i;
           if (cell_id_x + i < 0)
             neighbor_cell += nx;
@@ -150,18 +153,16 @@ __global__ void gpu_find_rdf_ON1(
 
 void RDF::find_rdf(Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position)
 {
+  if (box.is_small_box(rdf_para.rc)) {
+    PRINT_INPUT_ERROR("The box has a thickness <= 2 RDF radial cutoffs in a periodic direction.\n"
+                      "Please increase the box size or reduce the RDF cutoff.");
+  }
+
   const int N = type.size();
   const double rc_cell_list = 0.5 * rdf_para.rc;
   const double rc_inv_cell_list = 2.0 / rdf_para.rc;
   int num_bins[3];
   box.get_num_bins(rc_cell_list, num_bins);
-  // The RDF kernel visits five cells in each periodic direction.
-  if (
-    (box.pbc_x && num_bins[0] < 5) || (box.pbc_y && num_bins[1] < 5) ||
-    (box.pbc_z && num_bins[2] < 5)) {
-    PRINT_INPUT_ERROR("The box has a thickness < 2.5 RDF radial cutoffs in a periodic direction.\n"
-                      "Please increase the box size or reduce the RDF cutoff.");
-  }
   find_cell_list(
     rc_cell_list, num_bins, box, position, cell_scan_, cell_count, cell_count_sum, cell_contents);
 

@@ -254,6 +254,62 @@ class RelationRunnerTests(unittest.TestCase):
         )
         self.assertEqual(runner.normalize_stdout(data), b"kept line\n")
 
+    def test_nep_jit_neuron_format_normalization(self):
+        old = (
+            b"    types=2, dim=80, neurons=(30,0), n_max=(4,4), "
+            b"basis=(8,8), l_max=4."
+        )
+        new = old.replace(b"neurons=(30,0)", b"neurons=30")
+        prefix = b"Compile specialized NEP training kernels (sm_89).\n"
+        for ending in (b"\n", b"\r\n", b""):
+            with self.subTest(ending=ending):
+                expected = prefix + new + ending
+                self.assertEqual(runner.normalize_stdout(prefix + old + ending), expected)
+                self.assertEqual(runner.normalize_stdout(expected), expected)
+
+    def test_nep_jit_normalization_preserves_parameter_changes(self):
+        old = (
+            b"    types=2, dim=80, neurons=(30,0), n_max=(4,4), "
+            b"basis=(8,8), l_max=4.\n"
+        )
+        new = old.replace(b"neurons=(30,0)", b"neurons=30")
+        for before, after in (
+            (b"types=2", b"types=3"),
+            (b"dim=80", b"dim=81"),
+            (b"neurons=30", b"neurons=31"),
+            (b"n_max=(4,4)", b"n_max=(5,4)"),
+            (b"n_max=(4,4)", b"n_max=(4,5)"),
+            (b"basis=(8,8)", b"basis=(9,8)"),
+            (b"basis=(8,8)", b"basis=(8,9)"),
+            (b"l_max=4", b"l_max=5"),
+        ):
+            with self.subTest(field=before):
+                self.assertNotEqual(
+                    runner.normalize_stdout(old),
+                    runner.normalize_stdout(new.replace(before, after)),
+                )
+
+    def test_nep_jit_normalization_preserves_other_text(self):
+        old = (
+            b"    types=2, dim=80, neurons=(30,0), n_max=(4,4), "
+            b"basis=(8,8), l_max=4.\n"
+        )
+        for data in (
+            old.replace(b"(30,0)", b"(30,1)"),
+            old.replace(b"(30,0)", b"(30,-1)"),
+            b"Error: " + old,
+            old.rstrip(b"\n") + b" unexpected\n",
+            old.rstrip(b"\n") + b"\xff\n",
+            b"neurons=(30,0)\n",
+        ):
+            with self.subTest(data=data):
+                self.assertEqual(runner.normalize_stdout(data), data)
+        self.assertNotEqual(
+            runner.normalize_stdout(old.replace(b"\n", b"\r\n")),
+            runner.normalize_stdout(old),
+        )
+        self.assertNotEqual(runner.normalize_stdout(old), b"")
+
     def test_nep_program_stages_input_as_nep_in(self):
         source_dir = self.invocation_root / "sources" / "nep_input"
         source_dir.mkdir(parents=True)

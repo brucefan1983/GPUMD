@@ -288,9 +288,9 @@ Restrictions
 ------------
 
 * Each atom pair uses GPUMD's single minimum-image displacement; periodic
-  images are not enumerated separately.  A periodic direction with one or two
-  cell bins visits every bin in that direction, so small periodic cells do
-  not require an additional cell-size guard.
+  images are not enumerated separately.  Before each analysis, GPUMD's
+  ``Box::is_small_box`` checks the current box against the maximum bond cutoff.
+  Analysis exits with an input error if the box is too small.
 * The periodic cell grid is capped at four million cells; larger grids are
   rejected instead of allocating unbounded memory.
 * Not intended for path-integral MD; the centroid position is used.

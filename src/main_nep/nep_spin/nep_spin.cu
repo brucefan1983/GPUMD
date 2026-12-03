@@ -42,7 +42,6 @@ void NEP_Spin_Model::initialize(Spin_Parameters& para, int N, int deviceCount)
 
 void NEP_Spin_Model::initialize_model(const Spin_Parameters& para)
 {
-  paramb.version = para.version;
   paramb.num_types = para.num_types;
   for (int t = 0; t < paramb.num_types; ++t) {
     paramb.rc_radial[t] = para.rc_radial[t];
@@ -62,13 +61,8 @@ void NEP_Spin_Model::initialize_model(const Spin_Parameters& para)
 
   paramb.basis_size_radial = para.basis_size_radial;
   paramb.basis_size_angular = para.basis_size_angular;
-  paramb.num_types_sq = para.num_types * para.num_types;
-#ifdef USE_CJ
-  paramb.num_c_radial = paramb.num_types * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
-#else
   paramb.num_c_radial =
-    paramb.num_types_sq * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
-#endif
+    para.num_types * para.num_types * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
 
   initialize_nep_zbl(para, zbl);
 }
@@ -79,18 +73,13 @@ void NEP_Spin_Model::initialize_device(const Spin_Parameters& para, int N, int d
   NEP_Data& data = nep_data[device_id];
   ann.dim = para.dim;
   ann.num_neurons1 = para.num_neurons1;
-  ann.num_hidden_layers = para.num_hidden_layers;
-  ann.num_para = para.number_of_variables;
-  if (para.num_hidden_layers == 2) {
-    ann.num_neurons2 = para.num_neurons2;
-  }
   ann.one_ann_no_bias = para.number_of_variables_ann_1;
 
   data.descriptors.resize(N * ann.dim);
   data.Fp.resize(N * ann.dim);
   data.sum_fxyz.resize(
     N * (paramb.n_max_angular + 1) * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1));
-  data.parameters.resize(ann.num_para);
+  data.parameters.resize(para.number_of_variables);
 }
 
 void NEP_Spin_Model::initialize_compiled_kernel(const Spin_Parameters& para)

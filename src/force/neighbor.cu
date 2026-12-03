@@ -26,6 +26,7 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 static __device__ void find_cell_id(
@@ -674,10 +675,16 @@ void find_neighbor_SW(
 namespace
 {
 
+struct BoxDeformation {
+  double matrix[9]; // H_current * inv(H_build) - I
+};
+
+template <bool deformed>
 __global__ void gpu_check_atom_distance(
   const Box box,
   int N,
   double d2,
+  const BoxDeformation deformation,
   const double* x_old,
   const double* y_old,
   const double* z_old,
@@ -692,12 +699,22 @@ __global__ void gpu_check_atom_distance(
   __shared__ int s_sum[128];
   s_sum[tid] = 0;
   if (n < N) {
-    float dx = x_new[n] - x_old[n];
-    float dy = y_new[n] - y_old[n];
-    float dz = z_new[n] - z_old[n];
-    apply_mic(box, dx, dy, dz);
-    if ((dx * dx + dy * dy + dz * dz) > d2) {
-      s_sum[tid] = 1;
+    if (deformed) {
+      const auto a = deformation.matrix;
+      const double x = x_old[n];
+      const double y = y_old[n];
+      const double z = z_old[n];
+      double dx = (x_new[n] - x) - (a[0] * x + a[1] * y + a[2] * z);
+      double dy = (y_new[n] - y) - (a[3] * x + a[4] * y + a[5] * z);
+      double dz = (z_new[n] - z) - (a[6] * x + a[7] * y + a[8] * z);
+      apply_mic(box, dx, dy, dz);
+      s_sum[tid] = dx * dx + dy * dy + dz * dz > d2;
+    } else {
+      float dx = x_new[n] - x_old[n];
+      float dy = y_new[n] - y_old[n];
+      float dz = z_new[n] - z_old[n];
+      apply_mic(box, dx, dy, dz);
+      s_sum[tid] = dx * dx + dy * dy + dz * dz > d2;
     }
   }
   __syncthreads();
@@ -769,16 +786,47 @@ __global__ void gpu_find_local_neighbor_from_global(
 
 } // namespace
 
-int Neighbor::check_atom_distance(Box& box, const double* x, const double* y, const double* z)
+int Neighbor::check_atom_distance(
+  const double rc, const Box& box, const double* x, const double* y, const double* z)
 {
   const int N = NN.size();
-  double d2 = skin * skin * 0.25;
+  const bool deformed = !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h);
+  BoxDeformation deformation{};
+  double displacement = 0.5 * skin;
+  if (deformed) {
+    double distortion_squared = 0.0;
+    for (int row = 0; row < 3; ++row) {
+      for (int col = 0; col < 3; ++col) {
+        double value = 0.0;
+        for (int k = 0; k < 3; ++k) {
+          value += (box.cpu_h[row * 3 + k] - box_at_build_.cpu_h[row * 3 + k]) *
+                   box_at_build_.cpu_h[9 + k * 3 + col];
+        }
+        deformation.matrix[row * 3 + col] = value;
+        distortion_squared += value * value;
+      }
+    }
+    // At the buffered cutoff, the lower bound on the deformed pair length is
+    // (rc + skin) * (1 - ||H_current * inv(H_build) - I||).
+    // The Frobenius norm bounds the operator norm. Reserve the rest of the
+    // skin for the nonaffine motion of both atoms.
+    displacement = 0.5 * (skin - (rc + skin) * std::sqrt(distortion_squared));
+    if (!(displacement > 0.0)) {
+      return 1;
+    }
+  }
+  const double d2 = displacement * displacement;
   int* gpu_s2;
   CHECK(gpuGetSymbolAddress((void**)&gpu_s2, static_s2));
   int cpu_s2[1] = {0};
   CHECK(gpuMemcpy(gpu_s2, cpu_s2, sizeof(int), gpuMemcpyHostToDevice));
-  gpu_check_atom_distance<<<(N - 1) / 128 + 1, 128>>>(
-    box, N, d2, x0.data(), y0.data(), z0.data(), x, y, z, gpu_s2);
+  if (deformed) {
+    gpu_check_atom_distance<true><<<(N - 1) / 128 + 1, 128>>>(
+      box, N, d2, deformation, x0.data(), y0.data(), z0.data(), x, y, z, gpu_s2);
+  } else {
+    gpu_check_atom_distance<false><<<(N - 1) / 128 + 1, 128>>>(
+      box, N, d2, deformation, x0.data(), y0.data(), z0.data(), x, y, z, gpu_s2);
+  }
   GPU_CHECK_KERNEL
   CHECK(gpuMemcpy(cpu_s2, gpu_s2, sizeof(int), gpuMemcpyDeviceToHost));
   return cpu_s2[0];
@@ -795,16 +843,17 @@ void Neighbor::find_neighbor_global(
   const double* y = position_per_atom.data() + N;
   const double* z = position_per_atom.data() + N * 2;
 
-  bool is_first_time = false;
-
-  if (x0.size() == 0) {
-    is_first_time = true;
+  if (x0.size() != N) {
+    invalidate();
     x0.resize(N);
     y0.resize(N);
     z0.resize(N);
   }
 
-  if (is_first_time || check_atom_distance(box, x, y, z)) {
+  if (
+    !valid_ || rc != cutoff_at_build_ || box.pbc_x != box_at_build_.pbc_x ||
+    box.pbc_y != box_at_build_.pbc_y || box.pbc_z != box_at_build_.pbc_z ||
+    check_atom_distance(rc, box, x, y, z)) {
     find_neighbor(
       0,
       N,
@@ -821,6 +870,9 @@ void Neighbor::find_neighbor_global(
 
     gpu_update_xyz0<<<(N - 1) / 128 + 1, 128>>>(N, x, y, z, x0.data(), y0.data(), z0.data());
     GPU_CHECK_KERNEL
+    box_at_build_ = box;
+    cutoff_at_build_ = rc;
+    valid_ = true;
   }
 }
 
@@ -848,6 +900,7 @@ void Neighbor::find_local_neighbor_from_global(
 
 void Neighbor::initialize(const double rc, const int num_atoms, const int num_neighbors)
 {
+  invalidate();
   const double rc_plus_skin = rc + skin;
   const int MN = num_neighbors * rc_plus_skin * rc_plus_skin * rc_plus_skin / (rc * rc * rc);
   NN.resize(num_atoms);
@@ -900,6 +953,7 @@ void NeighborManager::set_candidate_capacity(const int capacity)
 {
   neighbor.NL.resize(static_cast<size_t>(requirement.num_atoms) * capacity);
   requirement.capacity = capacity;
+  neighbor.invalidate();
 }
 
 void NeighborManager::find_local_neighbor(

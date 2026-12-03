@@ -37,7 +37,6 @@ Major contributors: tgraphite
 
 #include <algorithm>
 #include <array>
-#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -120,19 +119,6 @@ inline bool parse_bool(const std::string& text, bool& value)
     return true;
   }
   return false;
-}
-
-inline bool parse_int(const std::string& text, int& value)
-{
-  char* end = nullptr;
-  errno = 0;
-  const long long parsed = std::strtoll(text.c_str(), &end, 0);
-  if (
-    errno != 0 || end == text.c_str() || *end != '\0' || parsed < std::numeric_limits<int>::min() ||
-    parsed > std::numeric_limits<int>::max())
-    return false;
-  value = static_cast<int>(parsed);
-  return true;
 }
 
 struct Config {
@@ -407,6 +393,8 @@ public:
       return;
     if (number_of_atoms != n_)
       fail("atom count changed during the run");
+    if (box.is_small_box(max_bond_radius_))
+      PRINT_INPUT_ERROR("compute_react_count box is too small for the maximum bond cutoff.");
     type_ = type;
     pos_ = pos;
     box_ = &box;
@@ -1254,7 +1242,7 @@ private:
       PRINT_INPUT_ERROR("compute_react_count should have 2 parameters: "
                         "interval output_base.");
 
-    if (!parse_int(tokens[1], cfg_.nfreq) || cfg_.nfreq <= 0)
+    if (!is_valid_int(tokens[1], &cfg_.nfreq) || cfg_.nfreq <= 0)
       PRINT_INPUT_ERROR("compute_react_count interval should be a positive integer.");
     cfg_.output_base = tokens[2];
 
@@ -1281,7 +1269,7 @@ private:
         for (const std::string& entry : split_commas(token_value(tokens, i))) {
           const auto pair = split_pair(entry);
           int value = 0;
-          if (!parse_int(pair.second, value) || value < 0)
+          if (!is_valid_int(pair.second, &value) || value < 0)
             PRINT_INPUT_ERROR("compute_react_count valence should be non-negative.");
           if (pair.first == "*") {
             cfg_.valence_all_set = true;
@@ -1291,7 +1279,7 @@ private:
           }
         }
       } else if (key == "max_neigh") {
-        if (!parse_int(token_value(tokens, i), cfg_.max_neigh) || cfg_.max_neigh <= 0)
+        if (!is_valid_int(token_value(tokens, i), &cfg_.max_neigh) || cfg_.max_neigh <= 0)
           PRINT_INPUT_ERROR("compute_react_count max_neigh should be positive.");
       } else if (key == "order") {
         cfg_.order = split_commas(token_value(tokens, i));

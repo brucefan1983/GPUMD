@@ -74,6 +74,7 @@ See :ref:`run.in <run_in>` for command order and how settings apply to successiv
    add_efield
    add_mfield
    add_spring
+   add_indenter
    fix
    move
    correct_velocity

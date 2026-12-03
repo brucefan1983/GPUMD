@@ -10,7 +10,7 @@ at zero. Condition labels are ``p_index * M_T + t_index``.
 Collect equilibrium statistics by condition label, because replicas change conditions.
 
 ``remd_npt_conditions.out``
---------------------------
+---------------------------
 
 Written once and overwritten on resume. Full column order::
 
@@ -20,7 +20,7 @@ Temperature is in K; pressure is in GPa. This table maps every condition label
 to its grid position and target conditions.
 
 ``remd_npt_exchange.out``
-------------------------
+-------------------------
 
 One row per attempted pair, describing states before swapping::
 
@@ -31,7 +31,7 @@ potential energies in eV and volumes in Angstrom cubed. The log ratio and
 probability are dimensionless; ``accepted`` is 0 or 1.
 
 ``remd_npt_status.out``
-----------------------
+-----------------------
 
 Written initially and at exchange, trajectory and final boundaries, after any
 exchange. Column order::
@@ -39,7 +39,7 @@ exchange. Column order::
   step condition_label_of_replica_0 condition_label_of_replica_1 ...
 
 ``remd_npt_thermo.out``
-----------------------
+-----------------------
 
 Column order is one production step followed by three columns per replica::
 
@@ -52,7 +52,7 @@ and final advancement boundaries. Sampling intervals can be nonuniform. Use the
 step column when selecting or time-weighting samples.
 
 ``remd_npt_pairs.out``
----------------------
+----------------------
 
 One row per neighboring condition pair; overwritten at normal completion. Columns::
 

@@ -37,8 +37,6 @@ Major contributors:
 #include "spin_structural_kernels.cuh"
 #include "utilities/nep_spin/spin_math.cuh"
 
-static_assert(NUM_HIDDEN_LAYERS_JIT == 1, "NEP-spin supports one hidden layer");
-
 static __global__ void spin_ann_jit(
   int N,
   const int* type,

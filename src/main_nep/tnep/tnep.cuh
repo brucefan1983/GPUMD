@@ -67,17 +67,12 @@ public:
     int has_q_134;
     int num_L;
     int num_types = 0;
-    int num_types_sq = 0;
     int num_c_radial = 0;
-    int version = 4;
   };
 
   struct ANN {
     int dim = 0;                   // dimension of the descriptor
     int num_neurons1 = 0;          // number of neurons in the hidden layer
-    int num_neurons2 = 0;          // number of neurons in the second hidden layer
-    int num_hidden_layers = 0;     // number of hidden layers
-    int num_para = 0;              // number of parameters
     int one_ann_no_bias = 0;       // number of parameters in the ANN without bias
     const float* wb[NUM_ELEMENTS]; // weight from the input layer to the hidden layer for dipole
     const float* b;                // bias for the output layer for dipole

@@ -125,7 +125,7 @@ def main():
             ('lambda_m_parallel 1', 'Specify both'),
             ('lambda_m_perp 1', 'Specify both'),
             ('lambda_m 1\nlambda_m_parallel 1\nlambda_m_perp 1', 'Do not combine'),
-            ('lambda_m_parallel 1\nlambda_m_perp 1\nlambda_mforce 1', 'Do not combine'),
+            ('lambda_mforce 1', 'lambda_mforce is not supported by this model.'),
             ('lambda_m_parallel 1\nlambda_m_perp 1\nlambda_m_parallel 2', 'Duplicate'),
             ('lambda_m_parallel 1 2\nlambda_m_perp 1', '1 parameter'),
         ]

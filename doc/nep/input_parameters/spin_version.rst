@@ -5,8 +5,8 @@
 ``spin_version``
 ====================
 
-This keyword specifies the magnetic descriptor version
-of the spin-dependent energy model.
+This optional keyword specifies the magnetic descriptor version for
+``model nep_spin``.
 
 Syntax
 ------
@@ -18,8 +18,9 @@ Syntax
 Parameters
 ----------
 
-The only supported value is ``1``, which is also the default for
-``model nep_spin``. Omit this keyword for other models.
+The only supported value is ``1``, which is also the default.
+This keyword requires an explicit ``model nep_spin`` line;
+``model`` and ``spin_version`` may appear in either order.
 Version 1 uses the magnetic descriptor described in :ref:`nep_spin`.
 The :ref:`spin_order <kw_spin_order>` keyword independently sets the maximum polynomial degree of the spin inputs.
 

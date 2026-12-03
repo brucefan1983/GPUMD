@@ -202,14 +202,11 @@ bool NEP_Model_File::read_ann(
   const NEP_File& document, std::vector<std::string>& handled, std::string& error)
 {
   const NEP_File::Field* field = require_field(document, "ann", 2, 2, handled, error);
+  int reserved;
   if (
     field == nullptr || !read_integer(*field, 0, 1, 300, num_neurons1, error) ||
-    !read_integer(*field, 1, 0, 120, num_neurons2, error)) {
+    !read_integer(*field, 1, 0, 0, reserved, error)) {
     return false;
-  }
-  if (num_neurons2 > 0 && num_neurons1 > 120) {
-    return fail(
-      error, "ann allows at most 120 neurons per layer with two hidden layers.", field->line);
   }
   return true;
 }
@@ -290,12 +287,7 @@ void NEP_Model_File::calculate_layout(
   layout.dim += extra_inputs;
   layout.ann_count = ann_count;
   layout.global_parameters = globals;
-  if (num_neurons2 > 0) {
-    layout.number_of_variables_ann_1 =
-      (layout.dim + 1) * num_neurons1 + (num_neurons1 + 2) * num_neurons2;
-  } else {
-    layout.number_of_variables_ann_1 = (layout.dim + 2 + extra_outputs) * num_neurons1;
-  }
+  layout.number_of_variables_ann_1 = (layout.dim + 2 + extra_outputs) * num_neurons1;
   layout.number_of_variables_ann = layout.number_of_variables_ann_1 * num_types + globals;
   layout.number_of_variables_descriptor =
     num_types * num_types *
@@ -318,10 +310,6 @@ bool NEP_Model_File::read_parameters(
 bool NEP_Model_File::validate_md(std::string& error) const
 {
   error.clear();
-  if (num_neurons2 != 0) {
-    error = "Native MD supports only one hidden layer.";
-    return false;
-  }
   if (zbl_parameters.size() > 550) {
     error = "Native MD supports flexible ZBL for at most 10 active elements.";
     return false;

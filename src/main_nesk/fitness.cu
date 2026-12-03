@@ -1,0 +1,477 @@
+/*
+    Copyright 2017 Zheyong Fan and GPUMD development team
+    This file is part of GPUMD.
+    GPUMD is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Lesser General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+    GPUMD is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Lesser General Public License for more details.
+    You should have received a copy of the GNU Lesser General Public License
+    along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+/*----------------------------------------------------------------------------80
+Major contributors:
+  Zheyong Fan: Initial implementation.
+------------------------------------------------------------------------------*/
+
+#include "fitness.cuh"
+#include "parameters.cuh"
+#include "utilities/error.cuh"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iomanip>
+#include <numeric>
+
+Fitness::Fitness(const Parameters& para, const DatasetCollection& dataset)
+  : para_(para), dataset_(dataset), batch_(para, dataset)
+{
+  models_.reserve(dataset_.size());
+  eigenvalues_.resize(dataset_.size());
+  for (int s = 0; s < dataset_.size(); ++s) {
+    models_.emplace_back(new NeSK(para_, dataset_[s]));
+  }
+
+  num_reference_bands_ = para_.band_max - para_.band_min;
+  active_num_reference_bands_ = num_reference_bands_;
+  active_band_weight_sum_ = para_.band_weight_sum;
+
+  if (!para_.prediction) {
+    initialize_global_scaler();
+  }
+}
+
+void Fitness::initialize_parameters(std::vector<double>& parameters) const
+{
+  NeSK::initialize_parameters(para_, parameters);
+}
+
+void Fitness::initialize_global_scaler()
+{
+  std::vector<float> global_max_abs(para_.dim, 0.0f);
+  for (auto& model : models_) {
+    model->accumulate_reference_descriptor_max_abs(global_max_abs);
+  }
+
+  q_scaler_.assign(para_.dim, 1.0f);
+  for (int d = 0; d < para_.dim; ++d) {
+    const double max_abs = global_max_abs[d];
+    if (max_abs > 1.0e-12) {
+      q_scaler_[d] = static_cast<float>(1.0 / max_abs);
+    }
+  }
+  set_q_scaler(q_scaler_);
+}
+
+void Fitness::set_q_scaler(const std::vector<float>& scaler)
+{
+  for (auto& model : models_) {
+    model->set_q_scaler(scaler);
+  }
+}
+
+void Fitness::set_active_band_count(const int count)
+{
+  if (count <= 0 || count > num_reference_bands_) {
+    PRINT_INPUT_ERROR("Active NeSK band count is outside the selected band range.");
+  }
+  active_num_reference_bands_ = count;
+  active_band_weight_sum_ = 0.0;
+  for (int n = 0; n < active_num_reference_bands_; ++n) {
+    active_band_weight_sum_ += para_.band_weights[n];
+  }
+  if (!(active_band_weight_sum_ > 0.0)) {
+    PRINT_INPUT_ERROR("Active NeSK band curriculum stage has zero total band weight.");
+  }
+}
+
+void Fitness::correct_energy_shift(const double* parameters)
+{
+  const int band_count = num_reference_bands_;
+  const double band_weight_sum = para_.band_weight_sum;
+  double sum_structure_bias = 0.0;
+
+  for (int s = 0; s < dataset_.size(); ++s) {
+    auto& model = *models_[s];
+    auto& eigenvalues = eigenvalues_[s];
+    const auto& data = dataset_[s];
+    model.evaluate_all_bands(parameters, eigenvalues);
+
+    const int num_orbitals = model.num_orbitals();
+    double weighted_error = 0.0;
+    for (std::size_t k = 0; k < data.kpoints_.size(); ++k) {
+      const std::size_t offset = k * num_orbitals;
+      for (int n = 0; n < band_count; ++n) {
+        const double difference = static_cast<double>(eigenvalues[offset + n]) - data.bands_[k][n];
+        weighted_error += para_.band_weights[n] * difference;
+      }
+    }
+    sum_structure_bias += weighted_error / (data.kpoints_.size() * band_weight_sum);
+  }
+
+  energy_shift_ = -sum_structure_bias / dataset_.size();
+  if (!std::isfinite(energy_shift_)) {
+    PRINT_INPUT_ERROR("Non-finite NeSK energy shift.");
+  }
+}
+
+double Fitness::band_mse_from_eigenvalues(
+  const int structure_index,
+  const std::vector<float>& eigenvalues,
+  const std::vector<int>& k_indices,
+  const int band_count,
+  const double band_weight_sum) const
+{
+  const Dataset& data = dataset_[structure_index];
+  const int num_orbitals = models_[structure_index]->num_orbitals();
+  const std::size_t expected = k_indices.size() * num_orbitals;
+  if (eigenvalues.size() != expected) {
+    PRINT_INPUT_ERROR("The mini-batch NeSK eigenvalue array has the wrong size.");
+  }
+
+  double weighted_squared_error = 0.0;
+  for (std::size_t kb = 0; kb < k_indices.size(); ++kb) {
+    const int k = k_indices[kb];
+    const std::size_t offset = kb * num_orbitals;
+    for (int n = 0; n < band_count; ++n) {
+      const double difference =
+        static_cast<double>(eigenvalues[offset + n]) + energy_shift_ - data.bands_[k][n];
+      const double weight = para_.band_weights[n];
+      weighted_squared_error += weight * difference * difference;
+    }
+  }
+  const double denominator = static_cast<double>(k_indices.size()) * band_weight_sum;
+  if (!(denominator > 0.0)) {
+    PRINT_INPUT_ERROR("Cannot compute weighted band loss with zero total weight.");
+  }
+  return weighted_squared_error / denominator;
+}
+
+double Fitness::evaluate_dispersion(
+  const int structure_index,
+  const std::vector<float>& eigenvalues,
+  const std::vector<int>& k_indices,
+  const int band_count,
+  double& gradient_denominator,
+  std::vector<double>* gradient,
+  const double prefactor) const
+{
+  if (!gradient) {
+    gradient_denominator = 0.0;
+  }
+  if (k_indices.size() < 2) {
+    return 0.0;
+  }
+
+  const Dataset& data = dataset_[structure_index];
+  const int num_orbitals = models_[structure_index]->num_orbitals();
+
+  double numerator = 0.0;
+  constexpr double dk_tol = 1.0e-10;
+
+  for (std::size_t a = 0; a < k_indices.size(); ++a) {
+    const int ka = k_indices[a];
+    const auto& kca = data.kpoints_cart_[ka];
+    const std::size_t offset_a = a * num_orbitals;
+    for (std::size_t b = a + 1; b < k_indices.size(); ++b) {
+      const int kb = k_indices[b];
+      const auto& kcb = data.kpoints_cart_[kb];
+      const double dx = kcb[0] - kca[0];
+      const double dy = kcb[1] - kca[1];
+      const double dz = kcb[2] - kca[2];
+      const double dk2 = dx * dx + dy * dy + dz * dz;
+      if (dk2 <= dk_tol * dk_tol) {
+        continue;
+      }
+      const double dk = std::sqrt(dk2);
+      const double locality = std::exp(-dk2);
+      if (locality < 1.0e-30) {
+        continue;
+      }
+      const double pair_weight = dk2 * locality;
+      const std::size_t offset_b = b * num_orbitals;
+
+      for (int n = 0; n < band_count; ++n) {
+        const double band_weight = para_.band_weights[n];
+        if (band_weight <= 0.0) {
+          continue;
+        }
+        const double predicted_delta = static_cast<double>(eigenvalues[offset_b + n]) -
+                                       static_cast<double>(eigenvalues[offset_a + n]);
+        const double ref_delta = data.bands_[kb][n] - data.bands_[ka][n];
+        const double slope_error = (predicted_delta - ref_delta) / dk;
+        if (gradient) {
+          const double contribution = prefactor * band_weight * dk * locality * slope_error;
+          (*gradient)[offset_b + n] += contribution;
+          (*gradient)[offset_a + n] -= contribution;
+        } else {
+          const double weight = band_weight * pair_weight;
+          numerator += weight * slope_error * slope_error;
+          gradient_denominator += weight;
+        }
+      }
+    }
+  }
+
+  if (gradient) {
+    return 0.0;
+  }
+  return gradient_denominator > 0.0 ? numerator / gradient_denominator : 0.0;
+}
+
+void Fitness::accumulate_eigenvalue_gradient(
+  const int structure_index,
+  const std::vector<float>& eigenvalues,
+  const std::vector<int>& k_indices,
+  const double band_rmse,
+  const double dispersion_rmse,
+  double dispersion_denominator,
+  std::vector<double>& eigenvalue_gradient) const
+{
+  const Dataset& data = dataset_[structure_index];
+  const int num_orbitals = models_[structure_index]->num_orbitals();
+  eigenvalue_gradient.assign(k_indices.size() * num_orbitals, 0.0);
+
+  if (band_rmse > 1.0e-20) {
+    const double denom = static_cast<double>(k_indices.size()) * active_band_weight_sum_;
+    const double prefactor = 1.0 / band_rmse / denom;
+    for (std::size_t kb = 0; kb < k_indices.size(); ++kb) {
+      const int k = k_indices[kb];
+      const std::size_t offset = kb * num_orbitals;
+      for (int n = 0; n < active_num_reference_bands_; ++n) {
+        const double weight = para_.band_weights[n];
+        if (weight <= 0.0) {
+          continue;
+        }
+        const double diff = static_cast<double>(eigenvalues[offset + n]) - data.bands_[k][n];
+        eigenvalue_gradient[offset + n] += prefactor * weight * diff;
+      }
+    }
+  }
+
+  if (dispersion_rmse <= 1.0e-20 || !(dispersion_denominator > 0.0)) {
+    return;
+  }
+  const double rmse_prefactor = 1.0 / dispersion_rmse / dispersion_denominator;
+  evaluate_dispersion(
+    structure_index,
+    eigenvalues,
+    k_indices,
+    active_num_reference_bands_,
+    dispersion_denominator,
+    &eigenvalue_gradient,
+    rmse_prefactor);
+}
+
+double Fitness::evaluate_all_bands(const double* parameters, const bool reuse_full_bands)
+{
+  const bool has_reference = dataset_.has_reference();
+  const int ns = dataset_.size();
+  double sum_structure_band_mse = 0.0;
+  for (int s = 0; s < ns; ++s) {
+    if (!reuse_full_bands) {
+      models_[s]->evaluate_all_bands(parameters, eigenvalues_[s]);
+    }
+    if (has_reference) {
+      std::vector<int> all_k(dataset_[s].kpoints_.size());
+      std::iota(all_k.begin(), all_k.end(), 0);
+      sum_structure_band_mse += band_mse_from_eigenvalues(
+        s, eigenvalues_[s], all_k, num_reference_bands_, para_.band_weight_sum);
+    }
+  }
+  const double inv_structures = 1.0 / static_cast<double>(ns);
+  return std::sqrt(sum_structure_band_mse * inv_structures);
+}
+
+double Fitness::band_mae_from_eigenvalues() const
+{
+  double sum_structure_band_mae = 0.0;
+  for (int s = 0; s < dataset_.size(); ++s) {
+    const auto& data = dataset_[s];
+    const auto& eigenvalues = eigenvalues_[s];
+    const int num_orbitals = models_[s]->num_orbitals();
+    double weighted_absolute_error = 0.0;
+    for (std::size_t k = 0; k < data.kpoints_.size(); ++k) {
+      const std::size_t offset = k * num_orbitals;
+      for (int n = 0; n < num_reference_bands_; ++n) {
+        const double difference =
+          static_cast<double>(eigenvalues[offset + n]) + energy_shift_ - data.bands_[k][n];
+        weighted_absolute_error += para_.band_weights[n] * std::fabs(difference);
+      }
+    }
+    sum_structure_band_mae +=
+      weighted_absolute_error / (data.kpoints_.size() * para_.band_weight_sum);
+  }
+  return sum_structure_band_mae / dataset_.size();
+}
+
+void Fitness::write_bands(
+  std::ostream& output, const int structure_index, const std::vector<float>& eigenvalues) const
+{
+  const Dataset& data = dataset_[structure_index];
+  const int num_orbitals = models_[structure_index]->num_orbitals();
+  const int nk = static_cast<int>(data.kpoints_.size());
+  if (eigenvalues.size() != static_cast<std::size_t>(nk) * num_orbitals) {
+    PRINT_INPUT_ERROR("Full-k eigenvalues are required when writing band outputs.");
+  }
+
+  for (int k = 0; k < nk; ++k) {
+    const auto& kp = data.kpoints_[k];
+    output << structure_index << " " << k << " " << kp[0] << " " << kp[1] << " " << kp[2];
+    const std::size_t offset = static_cast<std::size_t>(k) * num_orbitals;
+    for (int n = 0; n < num_reference_bands_; ++n) {
+      output << " " << (static_cast<double>(eigenvalues[offset + n]) + energy_shift_);
+    }
+    for (int n = 0; n < num_reference_bands_ && !data.bands_.empty(); ++n) {
+      output << " " << data.bands_[k][n];
+    }
+    output << "\n";
+  }
+}
+
+void Fitness::write_outputs(const char* label, const double band_rmse) const
+{
+  if (dataset_.has_reference()) {
+    printf("%s band RMSE = %.9g eV.\n", label, band_rmse);
+    printf("%s band MAE  = %.9g eV.\n", label, band_mae_from_eigenvalues());
+  }
+  std::ofstream band_output("band_train.out");
+  if (!band_output.is_open()) {
+    PRINT_INPUT_ERROR("Failed to open band_train.out for writing.");
+  }
+
+  band_output << std::setprecision(17) << "# band_weights";
+  for (int n = 0; n < num_reference_bands_; ++n) {
+    band_output << " " << (para_.band_min + n) << ":" << para_.band_weights[n];
+  }
+  band_output << "\n";
+  band_output << "# structure kpoint kx ky kz";
+  for (int n = 0; n < num_reference_bands_; ++n) {
+    band_output << " nesk_" << n;
+  }
+  for (int n = 0; n < num_reference_bands_ && dataset_.has_reference(); ++n) {
+    band_output << " ref_" << (para_.band_min + n);
+  }
+  band_output << "\n";
+  band_output << std::scientific << std::setprecision(16);
+
+  for (int s = 0; s < dataset_.size(); ++s) {
+    write_bands(band_output, s, eigenvalues_[s]);
+  }
+}
+
+void Fitness::write_final_outputs(const double* parameters)
+{
+  correct_energy_shift(parameters);
+  const double train_rmse = evaluate_all_bands(parameters, true);
+  print_line_1();
+  printf("Training results\n");
+  print_line_2();
+  printf("Energy shift = %.9g eV.\n", energy_shift_);
+  write_outputs("Training", train_rmse);
+  para_.write_model_file("nesk.txt", parameters, q_scaler_, energy_shift_);
+  printf("Model saved to nesk.txt.\n");
+}
+
+void Fitness::predict()
+{
+  print_line_1();
+  printf("Started predicting.\n");
+  print_line_2();
+  energy_shift_ = para_.model_energy_shift();
+  set_q_scaler(para_.model_scaler());
+  const double band_rmse = evaluate_all_bands(para_.model_parameters().data());
+  print_line_1();
+  printf("Prediction results\n");
+  print_line_2();
+  write_outputs("Prediction", band_rmse);
+  printf("Bands saved to band_train.out.\n");
+}
+
+bool Fitness::begin_epoch(const int epoch)
+{
+  const int count = std::min(num_reference_bands_, epoch);
+  set_active_band_count(count);
+  epoch_loss_sum_ = epoch_band_sum_ = 0.0;
+  epoch_steps_ = 0;
+  return epoch > num_reference_bands_;
+}
+
+void Fitness::compute(const double* parameters, std::vector<double>& gradient)
+{
+  if (!dataset_.has_reference()) {
+    PRINT_INPUT_ERROR("Training loss requires reference bands.");
+  }
+  const int s = batch_.next();
+  const auto& k_indices = batch_.k_indices(s);
+  auto& model = *models_[s];
+  auto& eigenvalues = eigenvalues_[s];
+  model.evaluate_bands(parameters, k_indices, eigenvalues);
+
+  const double band_rmse = std::sqrt(band_mse_from_eigenvalues(
+    s, eigenvalues, k_indices, active_num_reference_bands_, active_band_weight_sum_));
+  double dispersion_denominator = 0.0;
+  const double dispersion_rmse = std::sqrt(evaluate_dispersion(
+    s, eigenvalues, k_indices, active_num_reference_bands_, dispersion_denominator));
+
+  std::vector<double> grad_eigenvalues;
+  accumulate_eigenvalue_gradient(
+    s,
+    eigenvalues,
+    k_indices,
+    band_rmse,
+    dispersion_rmse,
+    dispersion_denominator,
+    grad_eigenvalues);
+  std::vector<float> grad_parameters;
+  model.backward(k_indices, grad_eigenvalues, grad_parameters);
+  if (grad_parameters.size() != static_cast<std::size_t>(para_.number_of_variables)) {
+    PRINT_INPUT_ERROR("NeSK gradient has wrong size.");
+  }
+  gradient.assign(grad_parameters.begin(), grad_parameters.end());
+
+  epoch_loss_sum_ += band_rmse + dispersion_rmse;
+  epoch_band_sum_ += band_rmse;
+  ++epoch_steps_;
+}
+
+void Fitness::print_training_header() const
+{
+  print_line_1();
+  printf("Started training.\n");
+  print_line_2();
+
+  std::ofstream o("loss.out");
+  if (!o.is_open()) {
+    PRINT_INPUT_ERROR("Failed to open loss.out.");
+  }
+  o << "# epoch learning_rate mean_abs_parameter band_rmse_train_batch epoch_seconds\n";
+  printf("%8s%12s%14s%14s%11s\n", "Epoch", "LR", "|param|", "RMSE-Train", "Sec");
+}
+
+double Fitness::report_epoch(
+  const int epoch,
+  const double learning_rate,
+  const double mean_abs_parameter,
+  const double epoch_seconds)
+{
+  const double average_total_loss = epoch_loss_sum_ / epoch_steps_;
+  const double average_band_rmse = epoch_band_sum_ / epoch_steps_;
+  std::ofstream o("loss.out", std::ios::app);
+  if (!o.is_open()) {
+    PRINT_INPUT_ERROR("Failed to append loss.out.");
+  }
+  o << std::scientific << std::setprecision(16) << epoch << " " << learning_rate << " "
+    << mean_abs_parameter << " " << average_band_rmse;
+  printf("%8d%12.3e%14.5e%14.5e", epoch, learning_rate, mean_abs_parameter, average_band_rmse);
+  o << " " << epoch_seconds << "\n";
+  printf("%11.3f\n", epoch_seconds);
+  return average_total_loss;
+}

@@ -29,21 +29,10 @@ public:
   int vdw = 0;
   int charge_vdw = 0;
   int flip_charge = 0;
-  bool is_model_type_set = false;
-  bool is_charge_mode_set = false;
-  bool is_vdw_set = false;
-  bool is_charge_vdw_set = false;
   std::vector<std::vector<std::string>> keywords;
-  void report_disabled_models() const;
 
 private:
   bool is_flip_charge_set = false;
-  bool is_legacy_flip_charge_set = false;
   void parse_model(const char** param, int num_param);
   void parse_flip_charge(const char** param, int num_param);
-  void report_deprecated_selectors() const;
-  void parse_model_type(const char** param, int num_param);
-  void parse_charge_mode(const char** param, int num_param);
-  void parse_vdw(const char** param, int num_param);
-  void parse_charge_vdw(const char** param, int num_param);
 };
