@@ -125,16 +125,16 @@ static __global__ void reduce_force_many_body(
       s_fy -= f21y;
       s_fz -= f21z;
 
-      // per-atom virial
-      s_sxx += x12f * f21x * 0.5f;
-      s_sxy += x12f * f21y * 0.5f;
-      s_sxz += x12f * f21z * 0.5f;
-      s_syx += y12f * f21x * 0.5f;
-      s_syy += y12f * f21y * 0.5f;
-      s_syz += y12f * f21z * 0.5f;
-      s_szx += z12f * f21x * 0.5f;
-      s_szy += z12f * f21y * 0.5f;
-      s_szz += z12f * f21z * 0.5f;
+      // Assign the full site-energy virial contribution to the receiving atom.
+      s_sxx += x12f * f21x;
+      s_sxy += x12f * f21y;
+      s_sxz += x12f * f21z;
+      s_syx += y12f * f21x;
+      s_syy += y12f * f21y;
+      s_syz += y12f * f21z;
+      s_szx += z12f * f21x;
+      s_szy += z12f * f21y;
+      s_szz += z12f * f21z;
     }
 
     int ilp_neighbor_number_1 = g_ilp_neighbor_number[n1];
@@ -168,16 +168,16 @@ static __global__ void reduce_force_many_body(
       s_fy += f21y;
       s_fz += f21z;
 
-      // per-atom virial
-      s_sxx += -x12f * f21x * 0.5f;
-      s_sxy += -x12f * f21y * 0.5f;
-      s_sxz += -x12f * f21z * 0.5f;
-      s_syx += -y12f * f21x * 0.5f;
-      s_syy += -y12f * f21y * 0.5f;
-      s_syz += -y12f * f21z * 0.5f;
-      s_szx += -z12f * f21x * 0.5f;
-      s_szy += -z12f * f21y * 0.5f;
-      s_szz += -z12f * f21z * 0.5f;
+      // Normal-derivative forces also belong entirely to the receiving atom.
+      s_sxx -= x12f * f21x;
+      s_sxy -= x12f * f21y;
+      s_sxz -= x12f * f21z;
+      s_syx -= y12f * f21x;
+      s_syy -= y12f * f21y;
+      s_syz -= y12f * f21z;
+      s_szx -= z12f * f21x;
+      s_szy -= z12f * f21y;
+      s_szz -= z12f * f21z;
     }
 
     // save force

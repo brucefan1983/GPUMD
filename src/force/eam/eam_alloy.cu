@@ -412,12 +412,18 @@ static __global__ void find_force_eam_step2(
         fy_sum += fy;
         fz_sum += fz;
 
-        vxx -= fx * xij * 0.5f;
-        vyy -= fy * yij * 0.5f;
-        vzz -= fz * zij * 0.5f;
-        vxy -= fx * yij * 0.5f;
-        vxz -= fx * zij * 0.5f;
-        vyz -= fy * zij * 0.5f;
+        // The per-atom virial uses the derivative of the neighboring site energy,
+        // not half of the total pair force. The force calculation above is unchanged.
+        const float incoming = (0.5f * d_phi_r_i + d_F_j) * rinv;
+        const float vfx = incoming * xij;
+        const float vfy = incoming * yij;
+        const float vfz = incoming * zij;
+        vxx -= vfx * xij;
+        vyy -= vfy * yij;
+        vzz -= vfz * zij;
+        vxy -= vfx * yij;
+        vxz -= vfx * zij;
+        vyz -= vfy * zij;
       }
     }
 

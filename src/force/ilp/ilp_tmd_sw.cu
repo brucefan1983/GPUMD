@@ -757,10 +757,6 @@ static __global__ void gpu_find_force(
     double y1 = g_y[n1];
     double z1 = g_z[n1];
 
-    float delkix_half[NNEI] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    float delkiy_half[NNEI] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    float delkiz_half[NNEI] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-
     // calculate the normal
     int cont = 0;
     float normal[3];
@@ -791,10 +787,6 @@ static __global__ void gpu_find_force(
       vet[cont][1] = float(y12d);
       vet[cont][2] = float(z12d);
       ++cont;
-
-      delkix_half[i1] = float(x12d) * 0.5f;
-      delkiy_half[i1] = float(y12d) * 0.5f;
-      delkiz_half[i1] = float(z12d) * 0.5f;
     }
 
     calc_normal(vet, cont, normal, dnormdri, dnormal);
@@ -888,10 +880,6 @@ static __global__ void gpu_find_force(
       dely = -y12f;
       delz = -z12f;
 
-      float delx_half = delx * 0.5f;
-      float dely_half = dely * 0.5f;
-      float delz_half = delz * 0.5f;
-
       // calculate the transverse distance
       prodnorm1 = normal[0] * delx + normal[1] * dely + normal[2] * delz;
       rhosq1 = rsq - prodnorm1 * prodnorm1;
@@ -953,27 +941,9 @@ static __global__ void gpu_find_force(
         g_f12x_ilp_neigh[n1 + number_of_particles * kk] += fk[0];
         g_f12y_ilp_neigh[n1 + number_of_particles * kk] += fk[1];
         g_f12z_ilp_neigh[n1 + number_of_particles * kk] += fk[2];
-
-        s_sxx += delkix_half[kk] * fk[0];
-        s_sxy += delkix_half[kk] * fk[1];
-        s_sxz += delkix_half[kk] * fk[2];
-        s_syx += delkiy_half[kk] * fk[0];
-        s_syy += delkiy_half[kk] * fk[1];
-        s_syz += delkiy_half[kk] * fk[2];
-        s_szx += delkiz_half[kk] * fk[0];
-        s_szy += delkiz_half[kk] * fk[1];
-        s_szz += delkiz_half[kk] * fk[2];
       }
+      // The repulsive site-energy virial is accumulated at neighbors in the reducer.
       s_pe += Tap * Vilp;
-      s_sxx += delx_half * fkcx;
-      s_sxy += delx_half * fkcy;
-      s_sxz += delx_half * fkcz;
-      s_syx += dely_half * fkcx;
-      s_syy += dely_half * fkcy;
-      s_syz += dely_half * fkcz;
-      s_szx += delz_half * fkcx;
-      s_szy += delz_half * fkcy;
-      s_szz += delz_half * fkcz;
     }
 
     // save force

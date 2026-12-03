@@ -787,22 +787,35 @@ static __global__ void find_force_adp_step2(
     fz += force_total_z;
     pe += 0.5 * phi_val;
 
-    const double half_vxx = 0.5 * delx * force_total_x;
-    const double half_vyy = 0.5 * dely * force_total_y;
-    const double half_vzz = 0.5 * delz * force_total_z;
-    const double half_vxy = 0.5 * delx * force_total_y;
-    const double half_vxz = 0.5 * delx * force_total_z;
-    const double half_vyz = 0.5 * dely * force_total_z;
+    // del = r_i - r_j. The virial of atom i uses the force on i due
+    // to the site energy U_j, including the dipole and quadrupole terms.
+    const double trmu2 = mu2_x * delx + mu2_y * dely + mu2_z * delz;
+    const double trlam2 = lambda2_xx * delx * delx + lambda2_yy * dely * dely +
+                          lambda2_zz * delz * delz + 2.0 * lambda2_xy * delx * dely +
+                          2.0 * lambda2_xz * delx * delz + 2.0 * lambda2_yz * dely * delz;
+    const double nu2 = lambda2_xx + lambda2_yy + lambda2_zz;
+    const double incoming_radial =
+      (-(0.5 * phi_deriv + Fp2 * rho2_deriv) + trmu2 * u_deriv - w_deriv * trlam2) * inv_r +
+      (nu2 / 3.0) * w_scale;
+    const double incoming_fx =
+      incoming_radial * delx + u_val * mu2_x -
+      w_val_2 * (lambda2_xx * delx + lambda2_xy * dely + lambda2_xz * delz);
+    const double incoming_fy =
+      incoming_radial * dely + u_val * mu2_y -
+      w_val_2 * (lambda2_xy * delx + lambda2_yy * dely + lambda2_yz * delz);
+    const double incoming_fz =
+      incoming_radial * delz + u_val * mu2_z -
+      w_val_2 * (lambda2_xz * delx + lambda2_yz * dely + lambda2_zz * delz);
 
-    s_sxx += half_vxx;
-    s_syy += half_vyy;
-    s_szz += half_vzz;
-    s_sxy += half_vxy;
-    s_sxz += half_vxz;
-    s_syz += half_vyz;
-    s_syx += half_vxy;
-    s_szx += half_vxz;
-    s_szy += half_vyz;
+    s_sxx += delx * incoming_fx;
+    s_syy += dely * incoming_fy;
+    s_szz += delz * incoming_fz;
+    s_sxy += delx * incoming_fy;
+    s_sxz += delx * incoming_fz;
+    s_syz += dely * incoming_fz;
+    s_syx += dely * incoming_fx;
+    s_szx += delz * incoming_fx;
+    s_szy += delz * incoming_fy;
   }
 
   g_fx[n1] += fx;
