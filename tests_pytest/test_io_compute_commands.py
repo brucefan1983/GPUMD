@@ -3,7 +3,7 @@
 Confirms each keyword runs without error (exit code 0) and produces a parseable output file of
 the expected shape -- not physical correctness. See io_helpers.py's module docstring.
 
-The RDF-family commands and compute_orientorder require periodic box thicknesses
+The RDF-family commands, compute_sro, and compute_orientorder require periodic box thicknesses
 greater than twice the search cutoff. The RDF-family cases repeat each structure
 2x2x2 to sample several coordination shells with a common cutoff.
 compute_orientorder uses a smaller cutoff that fits the unrepeated structures.
@@ -71,6 +71,11 @@ COMPUTE_COMMAND_CASES = [
         # >=2, not ==2: rdf.out also has one column per distinct atom-type pair (only 1 type
         # here, so 3 total; more with multiple species) on top of [radius, whole-system RDF].
         parse_check=lambda p: _check_columns(p, ncols=2, exact=False)),
+    CommandIOCase(
+        name='compute_sro', repeat=(2, 2, 2),
+        run_in_lines=[('compute_sro', [BASE_N_STEPS, 2.0, RDF_CUTOFF])],
+        expected_output_files=['sro.out'],
+        parse_check=lambda p: _check_columns(p, ncols=3, exact=False)),
     CommandIOCase(
         # interval must be small enough to actually sample within io_helpers.BASE_N_STEPS, or
         # adf.out is silently written empty rather than erroring (confirmed against the real

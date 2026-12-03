@@ -267,6 +267,10 @@ Actions
      - Compute the radial distribution function (:term:`RDF`)
      - No
      - No
+   * - :ref:`compute_sro <kw_compute_sro>`
+     - Compute the Warren-Cowley short-range order parameters
+     - No
+     - No
    * - :ref:`compute_xrd <kw_compute_xrd>`
      - Compute kinematic X-ray diffraction intensities
      - No
