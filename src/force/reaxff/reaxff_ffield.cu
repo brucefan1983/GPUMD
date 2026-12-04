@@ -14,8 +14,10 @@
 */
 
 /*----------------------------------------------------------------------------80
+ReaxFF interface for GPUMD
+
 Major contributors:
-  GPUMD ReaxFF contributors: Initial implementation.
+  Benrui Tang: Initial implementation.
 ------------------------------------------------------------------------------*/
 
 #include "reaxff_ffield.cuh"

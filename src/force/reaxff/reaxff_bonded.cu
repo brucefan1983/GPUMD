@@ -13,6 +13,13 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+/*----------------------------------------------------------------------------80
+ReaxFF interface for GPUMD
+
+Major contributors:
+  Benrui Tang: Initial implementation.
+------------------------------------------------------------------------------*/
+
 #include "reaxff_bonded_math.cuh"
 #include "reaxff_engine.cuh"
 #include "reaxff_gpu_utils.cuh"
