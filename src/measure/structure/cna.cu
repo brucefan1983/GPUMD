@@ -24,6 +24,7 @@ Major contributors:
 --------------------------------------------------------------------------------------------------*/
 
 #include "cna.cuh"
+#include "force/force.cuh"
 #include "force/neighbor.cuh"
 #include "integrate/integrate.cuh"
 #include "measure/parse_utilities.cuh"
@@ -34,8 +35,8 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
-#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 
 namespace
@@ -49,7 +50,6 @@ constexpr int PHASE_CUBIC_DIAMOND = 5;
 constexpr int PHASE_HEX_DIAMOND = 6;
 constexpr int MAX_CNA_PHASES = 7;
 constexpr int MAX_CNA_NEIGHBORS = 14;
-constexpr double CNA_TIE_TOL = 1.0e-14;
 constexpr double CNA_12_FACTOR = 1.2071067811865475;      // (1 + sqrt(2)) / 2
 constexpr double CNA_INV_SQRT3_HALF = 1.1547005383792517; // 2 / sqrt(3)
 
@@ -97,554 +97,384 @@ void prepare_cna_cell_grid(Box& box, const double cutoff, int num_bins[3])
   }
 }
 
-__device__ __forceinline__ int popcount16(unsigned int v)
+struct Vec3 {
+  double x, y, z;
+};
+
+struct Positions {
+  const double* x;
+  const double* y;
+  const double* z;
+};
+
+struct CellList {
+  const int* counts;
+  const int* offsets;
+  const int* atoms;
+  int nx, ny, nz;
+  double inverse_width;
+  double cutoff_sq;
+};
+
+__device__ __forceinline__ Vec3
+displacement(const Box& box, const Positions pos, const int from, const int to)
 {
-  v = v - ((v >> 1) & 0x5555u);
-  v = (v & 0x3333u) + ((v >> 2) & 0x3333u);
-  v = (v + (v >> 4)) & 0x0F0Fu;
-  return static_cast<int>((v + (v >> 8)) & 0x1Fu);
+  Vec3 d{pos.x[to] - pos.x[from], pos.y[to] - pos.y[from], pos.z[to] - pos.z[from]};
+  apply_mic(box, d.x, d.y, d.z);
+  return d;
 }
 
-__device__ __forceinline__ bool
-is_connected_6_cycle(const unsigned int cn_mask, const unsigned int* adj, const int num_verts)
+__device__ __forceinline__ double norm_squared(const Vec3 v)
 {
-  int start_bit = -1;
-  for (int w = 0; w < num_verts; ++w) {
-    if (cn_mask & (1u << w)) {
-      start_bit = w;
-      break;
-    }
-  }
-  if (start_bit < 0) {
-    return false;
-  }
-  unsigned int reach = (1u << start_bit);
-  for (int iter = 0; iter < 5; ++iter) {
-    unsigned int next_reach = reach;
-    for (int w = 0; w < num_verts; ++w) {
-      if (reach & (1u << w)) {
-        next_reach |= (adj[w] & cn_mask);
-      }
-    }
-    if (next_reach == reach) {
-      break;
-    }
-    reach = next_reach;
-  }
-  return reach == cn_mask;
+  return v.x * v.x + v.y * v.y + v.z * v.z;
 }
 
-__device__ __forceinline__ int classify_12_shell(
-  const double vx[12], const double vy[12], const double vz[12], const double rc_bond_sq)
+__device__ __forceinline__ Vec3 difference(const Vec3 a, const Vec3 b)
 {
-  unsigned int adj[12] = {0u};
-  for (int p = 0; p < 12; ++p) {
-    for (int q = p + 1; q < 12; ++q) {
-      const double dx = vx[p] - vx[q];
-      const double dy = vy[p] - vy[q];
-      const double dz = vz[p] - vz[q];
-      if (dx * dx + dy * dy + dz * dz <= rc_bond_sq) {
-        adj[p] |= (1u << q);
-        adj[q] |= (1u << p);
+  return {a.x - b.x, a.y - b.y, a.z - b.z};
+}
+
+__device__ __forceinline__ void
+build_bond_graph(const Vec3* shell, const int size, const double cutoff_sq, unsigned int* adjacency)
+{
+  for (int p = 0; p < size; ++p) {
+    for (int q = p + 1; q < size; ++q) {
+      // Both vectors already refer to the same center and periodic image.
+      if (norm_squared(difference(shell[p], shell[q])) <= cutoff_sq) {
+        adjacency[p] |= 1u << q;
+        adjacency[q] |= 1u << p;
       }
     }
   }
+}
 
+__device__ __forceinline__ int bond_chain_signature(
+  const unsigned int* adjacency,
+  const unsigned int common,
+  const int n_common,
+  const int expected_bonds)
+{
+  int degree_sum = 0;
+  bool all_degree_two = true;
+  unsigned int bonded = 0u;
+  for (unsigned int remaining = common; remaining; remaining &= remaining - 1) {
+    const int node = __ffs(remaining) - 1;
+    const int degree = __popc(adjacency[node] & common);
+    degree_sum += degree;
+    all_degree_two &= degree == 2;
+    if (degree > 0) {
+      bonded |= 1u << node;
+    }
+  }
+  if (degree_sum != 2 * expected_bonds) {
+    return 0;
+  }
+  if (expected_bonds == 2) {
+    // Two separate edges touch four vertices. A connected pair touches three.
+    return __popc(bonded) == 4 ? 1 : 2;
+  }
+  // A graph of fewer than six vertices with every degree equal to two is one cycle.
+  if (all_degree_two && n_common < 6) {
+    return expected_bonds;
+  }
+
+  // For the 444, 555 and 666 signatures, all bonds must be in the same component.
+  // Isolated common neighbors do not contribute to that component.
+  unsigned int reached = bonded & (0u - bonded);
+  for (unsigned int frontier = reached; frontier;) {
+    const int node = __ffs(frontier) - 1;
+    const unsigned int next = (adjacency[node] & bonded) & ~reached;
+    reached |= next;
+    frontier = (frontier & (frontier - 1)) | next;
+  }
+  return reached == bonded ? expected_bonds : 0;
+}
+
+__device__ __forceinline__ int classify_12_shell(const Vec3* shell, const double cutoff_sq)
+{
+  unsigned int adjacency[12] = {};
+  build_bond_graph(shell, 12, cutoff_sq, adjacency);
   int n_421 = 0;
   int n_422 = 0;
   int n_555 = 0;
-  for (int u = 0; u < 12; ++u) {
-    const unsigned int cn_mask = adj[u];
-    const int n_cn = popcount16(cn_mask);
-    if (n_cn != 4 && n_cn != 5) {
-      return PHASE_OTHER;
-    }
-
-    int sum_deg = 0;
-    int min_deg = 12;
-    int max_deg = 0;
-    for (int w = 0; w < 12; ++w) {
-      if (cn_mask & (1u << w)) {
-        const int deg = popcount16(adj[w] & cn_mask);
-        sum_deg += deg;
-        if (deg < min_deg)
-          min_deg = deg;
-        if (deg > max_deg)
-          max_deg = deg;
-      }
-    }
-    const int n_bonds = sum_deg >> 1;
-    if (n_cn == 4 && n_bonds == 2) {
-      if (max_deg == 1 && min_deg == 1) {
+  for (int i = 0; i < 12; ++i) {
+    const unsigned int common = adjacency[i];
+    const int n_common = __popc(common);
+    if (n_common == 4) {
+      const int chain = bond_chain_signature(adjacency, common, 4, 2);
+      if (chain == 1) {
         ++n_421;
-      } else if (max_deg == 2 && min_deg == 0) {
+      } else if (chain == 2) {
         ++n_422;
       } else {
         return PHASE_OTHER;
       }
-    } else if (n_cn == 5 && n_bonds == 5 && max_deg == 2 && min_deg == 2) {
+    } else if (n_common == 5 && bond_chain_signature(adjacency, common, 5, 5) == 5) {
       ++n_555;
     } else {
       return PHASE_OTHER;
     }
   }
-
   if (n_421 == 12) {
     return PHASE_FCC;
   }
   if (n_421 == 6 && n_422 == 6) {
     return PHASE_HCP;
   }
-  if (n_555 == 12) {
-    return PHASE_ICO;
-  }
-  return PHASE_OTHER;
+  return n_555 == 12 ? PHASE_ICO : PHASE_OTHER;
 }
 
-__device__ __forceinline__ int classify_14_bcc(
-  const double vx[14], const double vy[14], const double vz[14], const double rc_bond_sq)
+__device__ __forceinline__ int classify_14_shell(const Vec3* shell, const double cutoff_sq)
 {
-  unsigned int adj[14] = {0u};
-  for (int p = 0; p < 14; ++p) {
-    for (int q = p + 1; q < 14; ++q) {
-      const double dx = vx[p] - vx[q];
-      const double dy = vy[p] - vy[q];
-      const double dz = vz[p] - vz[q];
-      if (dx * dx + dy * dy + dz * dz <= rc_bond_sq) {
-        adj[p] |= (1u << q);
-        adj[q] |= (1u << p);
-      }
-    }
-  }
-
-  int n_666 = 0;
+  unsigned int adjacency[14] = {};
+  build_bond_graph(shell, 14, cutoff_sq, adjacency);
   int n_444 = 0;
-  for (int u = 0; u < 14; ++u) {
-    const unsigned int cn_mask = adj[u];
-    const int n_cn = popcount16(cn_mask);
-    if (n_cn != 4 && n_cn != 6) {
-      return PHASE_OTHER;
-    }
-
-    int sum_deg = 0;
-    int min_deg = 14;
-    int max_deg = 0;
-    for (int w = 0; w < 14; ++w) {
-      if (cn_mask & (1u << w)) {
-        const int deg = popcount16(adj[w] & cn_mask);
-        sum_deg += deg;
-        if (deg < min_deg)
-          min_deg = deg;
-        if (deg > max_deg)
-          max_deg = deg;
-      }
-    }
-    const int n_bonds = sum_deg >> 1;
-    if (n_cn == 4 && n_bonds == 4 && max_deg == 2 && min_deg == 2) {
+  int n_666 = 0;
+  for (int i = 0; i < 14; ++i) {
+    const unsigned int common = adjacency[i];
+    const int n_common = __popc(common);
+    if (n_common == 4 && bond_chain_signature(adjacency, common, 4, 4) == 4) {
       ++n_444;
-    } else if (
-      n_cn == 6 && n_bonds == 6 && max_deg == 2 && min_deg == 2 &&
-      is_connected_6_cycle(cn_mask, adj, 14)) {
+    } else if (n_common == 6 && bond_chain_signature(adjacency, common, 6, 6) == 6) {
       ++n_666;
     } else {
       return PHASE_OTHER;
     }
   }
-
-  return (n_666 == 8 && n_444 == 6) ? PHASE_BCC : PHASE_OTHER;
+  return n_444 == 6 && n_666 == 8 ? PHASE_BCC : PHASE_OTHER;
 }
 
-__device__ __forceinline__ void insert_sorted_neighbor(
-  const int max_keep,
-  int& count,
-  double* d2_arr,
-  int* id_arr,
-  double* vx_arr,
-  double* vy_arr,
-  double* vz_arr,
-  const double d2,
-  const int n2,
-  const double dx,
-  const double dy,
-  const double dz)
+__device__ __forceinline__ int offset_cell(const int cell, const int offset, const int bins)
 {
-  int pos = count;
-  for (int k = 0; k < count; ++k) {
-    if (d2 < d2_arr[k] - CNA_TIE_TOL || (fabs(d2 - d2_arr[k]) <= CNA_TIE_TOL && n2 < id_arr[k])) {
-      pos = k;
-      break;
+  const int index = cell + offset;
+  return index < 0 ? index + bins : (index >= bins ? index - bins : index);
+}
+
+template <int Capacity, bool Sorted>
+__device__ __forceinline__ int find_neighbors(
+  const Box& box,
+  const Positions pos,
+  const CellList cells,
+  const int center,
+  int (&ids)[Capacity],
+  double (&distances_sq)[Capacity])
+{
+  int cx, cy, cz, cell_id;
+  find_cell_id(
+    box,
+    pos.x[center],
+    pos.y[center],
+    pos.z[center],
+    cells.inverse_width,
+    cells.nx,
+    cells.ny,
+    cells.nz,
+    cx,
+    cy,
+    cz,
+    cell_id);
+  int x_begin, x_end, y_begin, y_end, z_begin, z_end;
+  get_neighbor_cell_offset_range(box.pbc_x, cells.nx, x_begin, x_end);
+  get_neighbor_cell_offset_range(box.pbc_y, cells.ny, y_begin, y_end);
+  get_neighbor_cell_offset_range(box.pbc_z, cells.nz, z_begin, z_end);
+
+  int count = 0;
+  for (int z = z_begin; z < z_end; ++z) {
+    const int layer = cells.nx * cells.ny * offset_cell(cz, z, cells.nz);
+    for (int y = y_begin; y < y_end; ++y) {
+      const int row = layer + cells.nx * offset_cell(cy, y, cells.ny);
+      for (int x = x_begin; x < x_end; ++x) {
+        const int cell = row + offset_cell(cx, x, cells.nx);
+        const int offset = cells.offsets[cell];
+        for (int i = offset; i < offset + cells.counts[cell]; ++i) {
+          const int neighbor = cells.atoms[i];
+          if (neighbor == center) {
+            continue;
+          }
+          const double d2 = norm_squared(displacement(box, pos, center, neighbor));
+          if (!(d2 > 0.0 && d2 <= cells.cutoff_sq)) {
+            continue;
+          }
+          if (!Sorted) {
+            if (count == Capacity) {
+              return Capacity + 1;
+            }
+            ids[count++] = neighbor;
+            continue;
+          }
+
+          // Strict lexicographic order makes the result independent of cell-list fill order.
+          int rank = count;
+          while (rank > 0 && (d2 < distances_sq[rank - 1] ||
+                              (d2 == distances_sq[rank - 1] && neighbor < ids[rank - 1]))) {
+            --rank;
+          }
+          if (rank < Capacity) {
+            count += count < Capacity;
+            for (int j = count - 1; j > rank; --j) {
+              ids[j] = ids[j - 1];
+              distances_sq[j] = distances_sq[j - 1];
+            }
+            ids[rank] = neighbor;
+            distances_sq[rank] = d2;
+          }
+        }
+      }
     }
   }
-  if (pos >= max_keep) {
-    return;
-  }
-  const int new_count = (count < max_keep) ? (count + 1) : max_keep;
-  for (int k = new_count - 1; k > pos; --k) {
-    d2_arr[k] = d2_arr[k - 1];
-    id_arr[k] = id_arr[k - 1];
-    vx_arr[k] = vx_arr[k - 1];
-    vy_arr[k] = vy_arr[k - 1];
-    vz_arr[k] = vz_arr[k - 1];
-  }
-  d2_arr[pos] = d2;
-  id_arr[pos] = n2;
-  vx_arr[pos] = dx;
-  vy_arr[pos] = dy;
-  vz_arr[pos] = dz;
-  count = new_count;
+  return count;
 }
 
 __global__ void gpu_find_nn4(
-  const int N,
-  const double rc_max_sq,
-  const Box box,
-  const int* __restrict__ cell_counts,
-  const int* __restrict__ cell_count_sum,
-  const int* __restrict__ cell_contents,
-  const int nx,
-  const int ny,
-  const int nz,
-  const double rc_inv,
-  const double* __restrict__ x,
-  const double* __restrict__ y,
-  const double* __restrict__ z,
-  int* nn4_count,
-  int* nn4_idx,
-  double* nn4_vec)
+  const int num_atoms, const Box box, const Positions pos, const CellList cells, int* nn4)
 {
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 >= N) {
+  const int atom = blockIdx.x * blockDim.x + threadIdx.x;
+  if (atom >= num_atoms) {
     return;
   }
-
-  const double x1 = x[n1];
-  const double y1 = y[n1];
-  const double z1 = z[n1];
-  int cell_id, cell_id_x, cell_id_y, cell_id_z;
-  find_cell_id(box, x1, y1, z1, rc_inv, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
-
-  int i_begin, i_end, j_begin, j_end, k_begin, k_end;
-  get_neighbor_cell_offset_range(box.pbc_x, nx, i_begin, i_end);
-  get_neighbor_cell_offset_range(box.pbc_y, ny, j_begin, j_end);
-  get_neighbor_cell_offset_range(box.pbc_z, nz, k_begin, k_end);
-
-  int count = 0;
-  double d2_arr[4];
-  int id_arr[4];
-  double vx_arr[4];
-  double vy_arr[4];
-  double vz_arr[4];
-
-  for (int k = k_begin; k < k_end; ++k) {
-    int cz = cell_id_z + k;
-    if (cz < 0)
-      cz += nz;
-    if (cz >= nz)
-      cz -= nz;
-    for (int j = j_begin; j < j_end; ++j) {
-      int cy = cell_id_y + j;
-      if (cy < 0)
-        cy += ny;
-      if (cy >= ny)
-        cy -= ny;
-      for (int i = i_begin; i < i_end; ++i) {
-        int cx = cell_id_x + i;
-        if (cx < 0)
-          cx += nx;
-        if (cx >= nx)
-          cx -= nx;
-        const int neighbor_cell = cx + nx * cy + nx * ny * cz;
-        const int num_in_cell = cell_counts[neighbor_cell];
-        const int offset = cell_count_sum[neighbor_cell];
-
-        for (int m = 0; m < num_in_cell; ++m) {
-          const int n2 = cell_contents[offset + m];
-          if (n1 == n2) {
-            continue;
-          }
-          double dx = x[n2] - x1;
-          double dy = y[n2] - y1;
-          double dz = z[n2] - z1;
-          apply_mic(box, dx, dy, dz);
-          const double d2 = dx * dx + dy * dy + dz * dz;
-          if (!(d2 > 0.0 && d2 <= rc_max_sq)) {
-            continue;
-          }
-          insert_sorted_neighbor(
-            4, count, d2_arr, id_arr, vx_arr, vy_arr, vz_arr, d2, n2, dx, dy, dz);
-        }
-      }
-    }
-  }
-
-  nn4_count[n1] = count;
-  for (int a = 0; a < count; ++a) {
-    nn4_idx[n1 * 4 + a] = id_arr[a];
-    const int base = (n1 * 4 + a) * 3;
-    nn4_vec[base + 0] = vx_arr[a];
-    nn4_vec[base + 1] = vy_arr[a];
-    nn4_vec[base + 2] = vz_arr[a];
+  double distances_sq[4];
+  int ids[4];
+  const int count = find_neighbors<4, true>(box, pos, cells, atom, ids, distances_sq);
+  int* nearest = nn4 + static_cast<size_t>(atom) * 4;
+  for (int i = 0; i < 4; ++i) {
+    nearest[i] = i < count ? ids[i] : -1;
   }
 }
 
+__device__ __noinline__ int
+classify_diamond(const Box& box, const Positions pos, const int center, const int* nn4)
+{
+  const int* first = nn4 + static_cast<size_t>(center) * 4;
+  if (first[3] < 0) {
+    return PHASE_OTHER;
+  }
+
+  constexpr double coincidence_sq = 1.0e-8;
+  Vec3 shell[12];
+  int count = 0;
+  double radius_sum = 0.0;
+  for (int a = 0; a < 4; ++a) {
+    const int neighbor = first[a];
+    const int* next = nn4 + static_cast<size_t>(neighbor) * 4;
+    if (next[3] < 0) {
+      return PHASE_OTHER;
+    }
+    int back = 0;
+    while (back < 4 && next[back] != center) {
+      ++back;
+    }
+    if (back == 4) {
+      return PHASE_OTHER;
+    }
+
+    const Vec3 first_leg = displacement(box, pos, center, neighbor);
+    for (int b = 0; b < 4; ++b) {
+      if (b == back) {
+        continue;
+      }
+      // Follow both minimum-image legs; rewrapping the sum would change the cage.
+      const Vec3 second_leg = displacement(box, pos, neighbor, next[b]);
+      const Vec3 second{
+        first_leg.x + second_leg.x, first_leg.y + second_leg.y, first_leg.z + second_leg.z};
+      const double r2 = norm_squared(second);
+      if (r2 <= coincidence_sq) {
+        return PHASE_OTHER;
+      }
+      for (int i = 0; i < count; ++i) {
+        if (norm_squared(difference(second, shell[i])) <= coincidence_sq) {
+          return PHASE_OTHER;
+        }
+      }
+      shell[count++] = second;
+      radius_sum += sqrt(r2);
+    }
+  }
+
+  const double cutoff = CNA_12_FACTOR * (radius_sum / 12.0);
+  const int phase = classify_12_shell(shell, cutoff * cutoff);
+  if (phase == PHASE_FCC) {
+    return PHASE_CUBIC_DIAMOND;
+  }
+  return phase == PHASE_HCP ? PHASE_HEX_DIAMOND : PHASE_OTHER;
+}
+
+template <bool Adaptive>
+__device__ __forceinline__ int
+classify_cna(const Box& box, const Positions pos, const CellList cells, const int center)
+{
+  int ids[MAX_CNA_NEIGHBORS];
+  double distances_sq[MAX_CNA_NEIGHBORS];
+  const int count =
+    find_neighbors<MAX_CNA_NEIGHBORS, Adaptive>(box, pos, cells, center, ids, distances_sq);
+  if (Adaptive ? count < 12 : (count != 12 && count != 14)) {
+    return PHASE_OTHER;
+  }
+
+  Vec3 shell[MAX_CNA_NEIGHBORS];
+  for (int i = 0; i < count; ++i) {
+    shell[i] = displacement(box, pos, center, ids[i]);
+  }
+  if (!Adaptive) {
+    return count == 12 ? classify_12_shell(shell, cells.cutoff_sq)
+                       : classify_14_shell(shell, cells.cutoff_sq);
+  }
+
+  double first_eight = 0.0;
+  double next_four = 0.0;
+  for (int i = 0; i < 8; ++i) {
+    first_eight += sqrt(distances_sq[i]);
+  }
+  for (int i = 8; i < 12; ++i) {
+    next_four += sqrt(distances_sq[i]);
+  }
+  const double cutoff_12 = CNA_12_FACTOR * ((first_eight + next_four) / 12.0);
+  const int phase = classify_12_shell(shell, cutoff_12 * cutoff_12);
+  if (phase != PHASE_OTHER || count < 14) {
+    return phase;
+  }
+
+  const double outer = next_four + sqrt(distances_sq[12]) + sqrt(distances_sq[13]);
+  const double cutoff_bcc = CNA_12_FACTOR * ((first_eight * CNA_INV_SQRT3_HALF + outer) / 14.0);
+  return classify_14_shell(shell, cutoff_bcc * cutoff_bcc);
+}
+
+template <bool Adaptive, bool Diamond>
 __global__ void gpu_compute_cna(
-  const int N,
   const int num_selected,
   const int* __restrict__ selected_atoms,
-  const bool adaptive,
-  const bool diamond,
-  const double rc_sq,
   const Box box,
-  const int* __restrict__ cell_counts,
-  const int* __restrict__ cell_count_sum,
-  const int* __restrict__ cell_contents,
-  const int nx,
-  const int ny,
-  const int nz,
-  const double rc_inv,
-  const double* __restrict__ x,
-  const double* __restrict__ y,
-  const double* __restrict__ z,
-  const int* __restrict__ nn4_count,
-  const int* __restrict__ nn4_idx,
-  const double* __restrict__ nn4_vec,
+  const Positions pos,
+  const CellList cells,
+  const int* __restrict__ nn4,
   int* phase_counts)
 {
-  __shared__ int s_counts[MAX_CNA_PHASES];
-  const int num_phases = diamond ? MAX_CNA_PHASES : 5;
-  for (int idx = threadIdx.x; idx < num_phases; idx += blockDim.x) {
-    s_counts[idx] = 0;
+  constexpr int num_phases = Diamond ? MAX_CNA_PHASES : 5;
+  __shared__ int counts[num_phases];
+  if (threadIdx.x < num_phases) {
+    counts[threadIdx.x] = 0;
   }
   __syncthreads();
 
-  const int sel_idx = blockIdx.x * blockDim.x + threadIdx.x;
-  if (sel_idx < num_selected) {
-    const int n1 = (selected_atoms != nullptr) ? selected_atoms[sel_idx] : sel_idx;
-    const double x1 = x[n1];
-    const double y1 = y[n1];
-    const double z1 = z[n1];
-    int cell_id, cell_id_x, cell_id_y, cell_id_z;
-    find_cell_id(box, x1, y1, z1, rc_inv, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
-
-    int i_begin, i_end, j_begin, j_end, k_begin, k_end;
-    get_neighbor_cell_offset_range(box.pbc_x, nx, i_begin, i_end);
-    get_neighbor_cell_offset_range(box.pbc_y, ny, j_begin, j_end);
-    get_neighbor_cell_offset_range(box.pbc_z, nz, k_begin, k_end);
-
-    int count = 0;
-    bool overflow_cutoff = false;
-    double d2_arr[MAX_CNA_NEIGHBORS];
-    int id_arr[MAX_CNA_NEIGHBORS];
-    double vx_arr[MAX_CNA_NEIGHBORS];
-    double vy_arr[MAX_CNA_NEIGHBORS];
-    double vz_arr[MAX_CNA_NEIGHBORS];
-
-    for (int k = k_begin; k < k_end && !overflow_cutoff; ++k) {
-      int cz = cell_id_z + k;
-      if (cz < 0)
-        cz += nz;
-      if (cz >= nz)
-        cz -= nz;
-      for (int j = j_begin; j < j_end && !overflow_cutoff; ++j) {
-        int cy = cell_id_y + j;
-        if (cy < 0)
-          cy += ny;
-        if (cy >= ny)
-          cy -= ny;
-        for (int i = i_begin; i < i_end && !overflow_cutoff; ++i) {
-          int cx = cell_id_x + i;
-          if (cx < 0)
-            cx += nx;
-          if (cx >= nx)
-            cx -= nx;
-          const int neighbor_cell = cx + nx * cy + nx * ny * cz;
-          const int num_in_cell = cell_counts[neighbor_cell];
-          const int offset = cell_count_sum[neighbor_cell];
-
-          for (int m = 0; m < num_in_cell; ++m) {
-            const int n2 = cell_contents[offset + m];
-            if (n1 == n2) {
-              continue;
-            }
-            double dx = x[n2] - x1;
-            double dy = y[n2] - y1;
-            double dz = z[n2] - z1;
-            apply_mic(box, dx, dy, dz);
-            const double d2 = dx * dx + dy * dy + dz * dz;
-            if (!(d2 > 0.0 && d2 <= rc_sq)) {
-              continue;
-            }
-            if (!adaptive) {
-              if (count >= MAX_CNA_NEIGHBORS) {
-                overflow_cutoff = true;
-                break;
-              }
-              d2_arr[count] = d2;
-              id_arr[count] = n2;
-              vx_arr[count] = dx;
-              vy_arr[count] = dy;
-              vz_arr[count] = dz;
-              ++count;
-            } else {
-              insert_sorted_neighbor(
-                MAX_CNA_NEIGHBORS,
-                count,
-                d2_arr,
-                id_arr,
-                vx_arr,
-                vy_arr,
-                vz_arr,
-                d2,
-                n2,
-                dx,
-                dy,
-                dz);
-            }
-          }
-        }
-      }
+  const int selected = blockIdx.x * blockDim.x + threadIdx.x;
+  if (selected < num_selected) {
+    const int center = selected_atoms != nullptr ? selected_atoms[selected] : selected;
+    int phase = Diamond ? classify_diamond(box, pos, center, nn4) : PHASE_OTHER;
+    if (phase == PHASE_OTHER) {
+      phase = classify_cna<Adaptive>(box, pos, cells, center);
     }
-
-    int phase = PHASE_OTHER;
-
-    if (!adaptive) {
-      if (!overflow_cutoff) {
-        if (count == 12) {
-          phase = classify_12_shell(vx_arr, vy_arr, vz_arr, rc_sq);
-        } else if (count == 14) {
-          phase = classify_14_bcc(vx_arr, vy_arr, vz_arr, rc_sq);
-        }
-      }
-    } else {
-      if (diamond && count >= 4 && nn4_count[n1] >= 4) {
-        bool valid_dia = true;
-        double sec_vx[12];
-        double sec_vy[12];
-        double sec_vz[12];
-        int out_k = 0;
-
-        for (int a = 0; a < 4 && valid_dia; ++a) {
-          const int nb = nn4_idx[n1 * 4 + a];
-          const int base_i = (n1 * 4 + a) * 3;
-          const double d_ix = nn4_vec[base_i + 0];
-          const double d_iy = nn4_vec[base_i + 1];
-          const double d_iz = nn4_vec[base_i + 2];
-
-          if (nn4_count[nb] < 4) {
-            valid_dia = false;
-            break;
-          }
-
-          int back_pos = -1;
-          for (int b = 0; b < 4; ++b) {
-            if (nn4_idx[nb * 4 + b] == n1) {
-              const int base_nb = (nb * 4 + b) * 3;
-              const double rx = nn4_vec[base_nb + 0] + d_ix;
-              const double ry = nn4_vec[base_nb + 1] + d_iy;
-              const double rz = nn4_vec[base_nb + 2] + d_iz;
-              if (rx * rx + ry * ry + rz * rz <= 1.0e-8) {
-                back_pos = b;
-                break;
-              }
-            }
-          }
-          if (back_pos < 0) {
-            valid_dia = false;
-            break;
-          }
-
-          for (int b = 0; b < 4; ++b) {
-            if (b == back_pos) {
-              continue;
-            }
-            const int base_nb = (nb * 4 + b) * 3;
-            const double wx = d_ix + nn4_vec[base_nb + 0];
-            const double wy = d_iy + nn4_vec[base_nb + 1];
-            const double wz = d_iz + nn4_vec[base_nb + 2];
-            if (wx * wx + wy * wy + wz * wz <= 1.0e-8) {
-              valid_dia = false;
-              break;
-            }
-            sec_vx[out_k] = wx;
-            sec_vy[out_k] = wy;
-            sec_vz[out_k] = wz;
-            ++out_k;
-          }
-        }
-
-        if (valid_dia && out_k == 12) {
-          bool pairwise_distinct = true;
-          for (int p = 0; p < 12 && pairwise_distinct; ++p) {
-            for (int q = p + 1; q < 12; ++q) {
-              const double dx = sec_vx[p] - sec_vx[q];
-              const double dy = sec_vy[p] - sec_vy[q];
-              const double dz = sec_vz[p] - sec_vz[q];
-              if (dx * dx + dy * dy + dz * dz <= 1.0e-8) {
-                pairwise_distinct = false;
-                break;
-              }
-            }
-          }
-          if (pairwise_distinct) {
-            double sum_r2nn = 0.0;
-            for (int p = 0; p < 12; ++p) {
-              sum_r2nn +=
-                sqrt(sec_vx[p] * sec_vx[p] + sec_vy[p] * sec_vy[p] + sec_vz[p] * sec_vz[p]);
-            }
-            const double rc_dia = CNA_12_FACTOR * (sum_r2nn / 12.0);
-            const int dia_12 = classify_12_shell(sec_vx, sec_vy, sec_vz, rc_dia * rc_dia);
-            if (dia_12 == PHASE_FCC) {
-              phase = PHASE_CUBIC_DIAMOND;
-            } else if (dia_12 == PHASE_HCP) {
-              phase = PHASE_HEX_DIAMOND;
-            }
-          }
-        }
-      }
-
-      if (phase == PHASE_OTHER && count >= 12) {
-        double r_vals[MAX_CNA_NEIGHBORS];
-        for (int p = 0; p < count; ++p) {
-          r_vals[p] = sqrt(d2_arr[p]);
-        }
-        double sum_r12 = 0.0;
-        for (int p = 0; p < 12; ++p) {
-          sum_r12 += r_vals[p];
-        }
-        const double rc_12 = CNA_12_FACTOR * (sum_r12 / 12.0);
-        phase = classify_12_shell(vx_arr, vy_arr, vz_arr, rc_12 * rc_12);
-
-        if (phase == PHASE_OTHER && count >= 14) {
-          double sum_bcc_1 = 0.0;
-          double sum_bcc_2 = 0.0;
-          for (int p = 0; p < 8; ++p) {
-            sum_bcc_1 += r_vals[p];
-          }
-          for (int p = 8; p < 14; ++p) {
-            sum_bcc_2 += r_vals[p];
-          }
-          const double a_est = (sum_bcc_1 * CNA_INV_SQRT3_HALF + sum_bcc_2) / 14.0;
-          const double rc_bcc = CNA_12_FACTOR * a_est;
-          phase = classify_14_bcc(vx_arr, vy_arr, vz_arr, rc_bcc * rc_bcc);
-        }
-      }
-    }
-
-    atomicAdd(&s_counts[phase], 1);
+    atomicAdd(&counts[phase], 1);
   }
 
   __syncthreads();
-  for (int idx = threadIdx.x; idx < num_phases; idx += blockDim.x) {
-    if (s_counts[idx] > 0) {
-      atomicAdd(&phase_counts[idx], s_counts[idx]);
-    }
+  if (threadIdx.x < num_phases && counts[threadIdx.x] > 0) {
+    atomicAdd(&phase_counts[threadIdx.x], counts[threadIdx.x]);
   }
 }
 } // namespace
 
 void CNA::find_cna(
   const int N,
-  Box& box,
+  const Box& box,
   const GPU_Vector<double>& position,
   const int num_selected,
   const int* selected_atoms)
@@ -659,11 +489,9 @@ void CNA::find_cna(
     return;
   }
 
-  const double rc_cell_list = 0.5 * rc_;
-  const double rc_inv_cell_list = 1.0 / rc_cell_list;
-
+  const double cell_width = 0.5 * rc_;
   find_cell_list(
-    rc_cell_list,
+    cell_width,
     num_bins,
     cell_box,
     position,
@@ -671,50 +499,31 @@ void CNA::find_cna(
     cell_count_,
     cell_count_sum_,
     cell_contents_);
-
-  if (adaptive_ && diamond_) {
-    gpu_find_nn4<<<(N - 1) / 256 + 1, 256>>>(
-      N,
-      rc_ * rc_,
-      cell_box,
-      cell_count_.data(),
-      cell_count_sum_.data(),
-      cell_contents_.data(),
-      num_bins[0],
-      num_bins[1],
-      num_bins[2],
-      rc_inv_cell_list,
-      position.data(),
-      position.data() + N,
-      position.data() + N * 2,
-      nn4_count_.data(),
-      nn4_idx_.data(),
-      nn4_vec_.data());
-    GPU_CHECK_KERNEL
-  }
-
-  gpu_compute_cna<<<(num_selected - 1) / 256 + 1, 256>>>(
-    N,
-    num_selected,
-    selected_atoms,
-    adaptive_,
-    diamond_,
-    rc_ * rc_,
-    cell_box,
+  const Positions pos{
+    position.data(), position.data() + N, position.data() + 2 * static_cast<size_t>(N)};
+  const CellList cells{
     cell_count_.data(),
     cell_count_sum_.data(),
     cell_contents_.data(),
     num_bins[0],
     num_bins[1],
     num_bins[2],
-    rc_inv_cell_list,
-    position.data(),
-    position.data() + N,
-    position.data() + N * 2,
-    diamond_ ? nn4_count_.data() : nullptr,
-    diamond_ ? nn4_idx_.data() : nullptr,
-    diamond_ ? nn4_vec_.data() : nullptr,
-    phase_counts_.data());
+    1.0 / cell_width,
+    rc_ * rc_};
+
+  const int blocks = (num_selected - 1) / 256 + 1;
+  if (diamond_) {
+    gpu_find_nn4<<<(N - 1) / 256 + 1, 256>>>(N, cell_box, pos, cells, nn4_idx_.data());
+    GPU_CHECK_KERNEL
+    gpu_compute_cna<true, true><<<blocks, 256>>>(
+      num_selected, selected_atoms, cell_box, pos, cells, nn4_idx_.data(), phase_counts_.data());
+  } else if (adaptive_) {
+    gpu_compute_cna<true, false><<<blocks, 256>>>(
+      num_selected, selected_atoms, cell_box, pos, cells, nullptr, phase_counts_.data());
+  } else {
+    gpu_compute_cna<false, false><<<blocks, 256>>>(
+      num_selected, selected_atoms, cell_box, pos, cells, nullptr, phase_counts_.data());
+  }
   GPU_CHECK_KERNEL
 }
 
@@ -740,10 +549,8 @@ void CNA::pre_run(
   cell_count_sum_.resize(atom.number_of_atoms);
   cell_contents_.resize(atom.number_of_atoms);
 
-  if (adaptive_ && diamond_) {
-    nn4_count_.resize(atom.number_of_atoms, 0);
-    nn4_idx_.resize(atom.number_of_atoms * 4, -1);
-    nn4_vec_.resize(atom.number_of_atoms * 12, 0.0);
+  if (diamond_) {
+    nn4_idx_.resize(static_cast<size_t>(atom.number_of_atoms) * 4);
   }
 
   fid_ = my_fopen("cna.out", "a");
@@ -792,12 +599,12 @@ void CNA::end_of_step(
       group[grouping_method_].contents.data() + group[grouping_method_].cpu_size_sum[group_id_];
   }
 
-  find_cna(
-    atom.number_of_atoms,
-    box,
-    is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom,
-    num_selected,
-    selected_atoms);
+  const auto& position =
+    is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom;
+  const auto& cna_position = num_selected > 0 && (box.pbc_x || box.pbc_y || box.pbc_z)
+                               ? force.wrap_observer_positions(box, position)
+                               : position;
+  find_cna(atom.number_of_atoms, box, cna_position, num_selected, selected_atoms);
 
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
   std::vector<int> h_counts(num_phases, 0);

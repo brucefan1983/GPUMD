@@ -76,9 +76,7 @@ private:
   FILE* fid_ = nullptr;
 
   GPU_Vector<int> phase_counts_;
-  GPU_Vector<int> nn4_count_;
   GPU_Vector<int> nn4_idx_;
-  GPU_Vector<double> nn4_vec_;
   GPU_Exclusive_Scan cell_scan_;
   GPU_Vector<int> cell_count_;
   GPU_Vector<int> cell_count_sum_;
@@ -87,7 +85,7 @@ private:
   void parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups);
   void find_cna(
     const int N,
-    Box& box,
+    const Box& box,
     const GPU_Vector<double>& position,
     const int num_selected,
     const int* selected_atoms);

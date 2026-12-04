@@ -58,6 +58,11 @@ pytest --dump-fixtures     # write representative run.in/model.xyz pairs into
                             # manually and separately, not part of the pytest run)
 ```
 
+For CNA, install the optional `ovito` Python package and run
+`pytest -q test_compute_cna.py -k ovito` to compare adaptive CNA and both
+diamond polytypes with OVITO. The test compares diamond center labels and
+uses center groups to check the reference class of each atom.
+
 ## Fixture layout
 
 ```

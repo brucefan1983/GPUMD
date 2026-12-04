@@ -89,39 +89,19 @@ def _parse_cna_out(path: Path) -> tuple[list[list[str]], list[tuple[int, np.ndar
 # --- Independent Python CNA reference embedded for self-contained pytest execution ---
 
 def _ref_longest_bond_chain(sub_adj: list[list[int]]) -> int:
-    n_verts = len(sub_adj)
-    edges: list[tuple[int, int]] = []
-    vert_edges: list[list[int]] = [[] for _ in range(n_verts)]
-    for u in range(n_verts):
-        for v in sub_adj[u]:
-            if u < v:
-                e_idx = len(edges)
-                edges.append((u, v))
-                vert_edges[u].append(e_idx)
-                vert_edges[v].append(e_idx)
-    n_edges = len(edges)
-    if n_edges == 0:
-        return 0
-    best = 0
-
-    def dfs(curr_v: int, used_mask: int, length: int) -> None:
-        nonlocal best
-        if length > best:
-            best = length
-        if best == n_edges:
-            return
-        for e_idx in vert_edges[curr_v]:
-            bit = 1 << e_idx
-            if not (used_mask & bit):
-                u, v = edges[e_idx]
-                dfs(v if curr_v == u else u, used_mask | bit, length + 1)
-
-    for start_v in range(n_verts):
-        if vert_edges[start_v]:
-            dfs(start_v, 0, 0)
-            if best == n_edges:
-                break
-    return best
+    remaining = set(range(len(sub_adj)))
+    largest = 0
+    while remaining:
+        component = set()
+        stack = [remaining.pop()]
+        while stack:
+            node = stack.pop()
+            component.add(node)
+            undiscovered = remaining.intersection(sub_adj[node])
+            remaining.difference_update(undiscovered)
+            stack.extend(undiscovered)
+        largest = max(largest, sum(len(sub_adj[node]) for node in component) // 2)
+    return largest
 
 
 def _ref_sig_counts(vecs: np.ndarray, r_cut_sq: float) -> dict[tuple[int, int, int], int]:
@@ -145,13 +125,7 @@ def _ref_sig_counts(vecs: np.ndarray, r_cut_sq: float) -> dict[tuple[int, int, i
                         sub_adj[idx_a].append(idx_b)
                         sub_adj[idx_b].append(idx_a)
                         n_bonds += 1
-            degrees = [len(nb) for nb in sub_adj]
-            if (n_cn, n_bonds) in {(4, 2), (4, 4), (5, 5), (6, 6)}:
-                l_max = _ref_longest_bond_chain(sub_adj)
-                if n_cn >= 4 and n_bonds == n_cn and (max(degrees) != 2 or min(degrees) != 2):
-                    l_max = -1
-            else:
-                l_max = -1
+            l_max = _ref_longest_bond_chain(sub_adj)
             sig = (n_cn, n_bonds, l_max)
         counts[sig] = counts.get(sig, 0) + 1
     return counts
@@ -209,20 +183,11 @@ def _python_reference_cna_counts(
     top_vec: list[np.ndarray] = []
     top_r: list[np.ndarray] = []
     for i in range(n):
-        cand_sorted: list[tuple[float, int]] = []
-        for j in range(n):
-            if j == i or not (0.0 < dist_sq[i, j] <= rc_sq):
-                continue
-            d2_val = float(dist_sq[i, j])
-            pos_ins = len(cand_sorted)
-            for k_idx, (prev_d2, prev_j) in enumerate(cand_sorted):
-                if d2_val < prev_d2 - 1.0e-14 or (abs(d2_val - prev_d2) <= 1.0e-14 and j < prev_j):
-                    pos_ins = k_idx
-                    break
-            if pos_ins < 14:
-                cand_sorted.insert(pos_ins, (d2_val, j))
-                if len(cand_sorted) > 14:
-                    cand_sorted.pop()
+        cand_sorted = sorted(
+            (float(dist_sq[i, j]), j)
+            for j in range(n)
+            if j != i and 0.0 < dist_sq[i, j] <= rc_sq
+        )[:14]
         idxs = [j for _, j in cand_sorted]
         top_idx.append(idxs)
         top_vec.append(diff[i, idxs] if idxs else np.zeros((0, 3)))
@@ -546,10 +511,11 @@ def test_dynamic_md_trajectory_parity_and_zero_perturbation(
         "time_step 1.0",
         "ensemble nvt_ber 500 500 100",
         "dump_thermo 2",
+        "dump_xyz 2 traj.xyz precision double velocity",
     ]
     (dir_base / "run.in").write_text("\n".join([*common_lines, "run 10"]) + "\n", encoding="utf-8")
     (dir_cna / "run.in").write_text(
-        "\n".join([*common_lines, "compute_cna 2 adaptive", "dump_xyz 2 traj.xyz", "run 10"]) + "\n",
+        "\n".join([*common_lines, "compute_cna 2 adaptive diamond", "run 10"]) + "\n",
         encoding="utf-8",
     )
 
@@ -557,15 +523,24 @@ def test_dynamic_md_trajectory_parity_and_zero_perturbation(
     res1 = _run_gpumd(gpumd_command, dir_cna)
     assert res0.returncode == 0 and res1.returncode == 0
 
-    # Zero trajectory perturbation: thermo.out must be byte-identical
-    assert (dir_base / "thermo.out").read_bytes() == (dir_cna / "thermo.out").read_bytes()
-
+    # GPU reductions can differ in their last digits. Check atom states as well as thermodynamics.
+    np.testing.assert_allclose(
+        np.loadtxt(dir_base / "thermo.out"), np.loadtxt(dir_cna / "thermo.out"),
+        rtol=1e-8, atol=1e-7,
+    )
     _, rows = _parse_cna_out(dir_cna / "cna.out")
-    frames = read(str(dir_cna / "traj.xyz"), index=":", format="extxyz")
-    assert len(rows) == len(frames) == 5
-    for idx, frame in enumerate(frames):
+    base_frames = read(dir_base / "traj.xyz", index=":", format="extxyz")
+    frames = read(dir_cna / "traj.xyz", index=":", format="extxyz")
+    assert len(rows) == len(frames) == len(base_frames) == 5
+    for idx, (base, frame) in enumerate(zip(base_frames, frames, strict=True)):
         assert rows[idx][0] == (idx + 1) * 2
-        ref = _python_reference_cna_counts(frame, mode="adaptive")
+        np.testing.assert_array_equal(base.numbers, frame.numbers)
+        np.testing.assert_allclose(base.cell, frame.cell, rtol=0.0, atol=1e-10)
+        np.testing.assert_allclose(base.positions, frame.positions, rtol=0.0, atol=2e-8)
+        np.testing.assert_allclose(
+            base.arrays["vel"], frame.arrays["vel"], rtol=0.0, atol=2e-8,
+        )
+        ref = _python_reference_cna_counts(frame, mode="adaptive", diamond=True)
         np.testing.assert_array_equal(rows[idx][1], ref)
 
 
@@ -729,3 +704,206 @@ def test_cna_tiny_cutoff_in_nonperiodic_box(tmp_path: Path, gpumd_command: list[
     _, rows = _parse_cna_out(tmp_path / "cna.out")
     assert len(rows) == 1
     np.testing.assert_array_equal(rows[0][1], [4, 0, 0, 0, 0])
+
+
+def _write_static_fcp(folder: Path, atoms: Atoms) -> None:
+    """A zero-force FCP leaves all periodic images as supplied to GPUMD."""
+    symbol = atoms.get_chemical_symbols()[0]
+    (folder / "fcp.txt").write_text(f"fcp 1 {symbol}\n2 2\nfc\n", encoding="utf-8")
+    fc = folder / "fc"
+    fc.mkdir()
+    np.savetxt(fc / "r0.in", atoms.positions, fmt="%.12f")
+    (fc / "fcs_order2.in").write_text(
+        "1\n" + "".join(f"{i} {j} 0\n" for i in range(3) for j in range(3)),
+        encoding="utf-8",
+    )
+    (fc / "clusters_order2.in").write_text(
+        f"{len(atoms)}\n" + "".join(f"{i} {i} 0\n" for i in range(len(atoms))),
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.parametrize("triclinic", [False, True])
+@pytest.mark.parametrize(
+    "mode, structure, expected_phase",
+    [("cutoff 3.09", "fcc", 1), ("adaptive", "fcc", 1), ("adaptive diamond", "diamond", 5)],
+)
+def test_cna_invariant_to_fcp_periodic_images(
+    tmp_path: Path, gpumd_command: list[str], triclinic: bool,
+    mode: str, structure: str, expected_phase: int,
+) -> None:
+    element, a = ("Si", 5.431) if structure == "diamond" else ("Cu", 3.615)
+    system = bulk(element, structure, a=a, cubic=True) * (4, 4, 4)
+    if triclinic:
+        system.set_cell(
+            system.cell @ np.array([[1.0, 0.04, 0.0], [0.0, 1.0, 0.02], [0.0, 0.0, 1.0]]),
+            scale_atoms=True,
+        )
+        system.pbc = [True, True, False]
+    for shifted in (False, True):
+        folder = tmp_path / ("shifted" if shifted else "reference")
+        folder.mkdir()
+        atoms = system.copy()
+        if shifted:
+            rng = np.random.default_rng(1969)
+            images = rng.integers(-4, 5, size=(len(atoms), 3)) * atoms.pbc
+            atoms.positions += images @ atoms.cell
+        _write_extxyz(folder / "model.xyz", atoms)
+        _write_static_fcp(folder, atoms)
+        (folder / "run.in").write_text(
+            "potential fcp.txt\nvelocity 1 seed 1969\ntime_step 0.0\nensemble nve\n"
+            f"compute_cna 1 {mode}\ndump_xyz 1 traj.xyz precision double\nrun 2\n",
+            encoding="utf-8",
+        )
+        res = _run_gpumd(gpumd_command, folder)
+        assert res.returncode == 0, res.stdout + res.stderr
+        counts = np.loadtxt(folder / "cna.out", dtype=int, ndmin=2)[:, 1:]
+        assert counts[0, expected_phase] > 0
+        np.testing.assert_array_equal(counts[1], counts[0])
+        if shifted:
+            np.testing.assert_array_equal(counts, reference_counts)
+        else:
+            reference_counts = counts
+            if not triclinic:
+                assert counts[0, expected_phase] == len(atoms)
+        for frame in read(folder / "traj.xyz", index=":", format="extxyz"):
+            np.testing.assert_allclose(frame.positions, atoms.positions, rtol=0.0, atol=2e-8)
+
+
+def test_adaptive_sorts_nearly_equal_shell_neighbors_by_distance(
+    tmp_path: Path, gpumd_command: list[str],
+) -> None:
+    # The thirteenth neighbor is slightly farther than all 12 FCC shell atoms.
+    # Putting it first in atom-ID order exposes the previous approximate comparator.
+    shell = [
+        np.roll([i, j, 0.0], axis) for axis in range(3) for i in (-0.5, 0.5)
+        for j in (-0.5, 0.5)
+    ]
+    extra = [math.sqrt(0.5 + 6e-15), 0.0, 0.0]
+    positions = np.array([extra, *shell, [0.0, 0.0, 0.0]])
+    rng = np.random.default_rng(1969)
+    for attempt, order in enumerate((np.arange(14), rng.permutation(14), rng.permutation(14))):
+        folder = tmp_path / str(attempt)
+        folder.mkdir()
+        atoms = Atoms("Cu14", positions=positions[order], cell=[16.0] * 3, pbc=False)
+        _write_extxyz(folder / "model.xyz", atoms, groups=(order != 13).astype(int))
+        # ASE's default extxyz output rounds positions to 8 decimal places.
+        lines = (folder / "model.xyz").read_text(encoding="utf-8").splitlines()
+        data = [
+            "Cu " + " ".join(f"{x:.17g}" for x in p) + f" {int(i != 13)}"
+            for p, i in zip(atoms.positions, order, strict=True)
+        ]
+        (folder / "model.xyz").write_text("\n".join([*lines[:2], *data]) + "\n", encoding="utf-8")
+        _write_lj_potential(folder / "lj.txt", ["Cu"])
+        (folder / "run.in").write_text(
+            "potential lj.txt\nvelocity 1 seed 1969\ntime_step 0.0\nensemble nve\n"
+            "compute_cna 1 adaptive rc_max 1.5 group 0 0\nrun 8\n",
+            encoding="utf-8",
+        )
+        res = _run_gpumd(gpumd_command, folder)
+        assert res.returncode == 0, res.stdout + res.stderr
+        counts = np.loadtxt(folder / "cna.out", dtype=int, ndmin=2)[:, 1:]
+        np.testing.assert_array_equal(counts, np.tile([0, 1, 0, 0, 0], (8, 1)))
+
+
+@pytest.mark.parametrize("ensemble", ["npt", "pimd"])
+def test_cna_on_rescaled_cells_and_ring_polymer_bead_zero(
+    tmp_path: Path, gpumd_command: list[str], ensemble: str,
+) -> None:
+    atoms = bulk("Cu", "fcc", a=3.615, cubic=True) * (4, 4, 4)
+    del atoms[[0, 83, 131]]
+    _write_extxyz(tmp_path / "model.xyz", atoms)
+    _write_lj_potential(tmp_path / "lj.txt", ["Cu"])
+    if ensemble == "npt":
+        control = "ensemble npt_ber 300 300 100 1 100 10\n"
+        dump = "dump_xyz 2 traj.xyz precision double\n"
+        trajectory = "traj.xyz"
+    else:
+        control = "ensemble pimd 4 300 300 100\n"
+        dump = "dump_beads 2 0 0\n"
+        trajectory = "beads_dump_0.xyz"
+    (tmp_path / "run.in").write_text(
+        "potential lj.txt\nvelocity 300 seed 1969\ntime_step 0.5\n"
+        f"{control}compute_cna 2 adaptive{'' if ensemble == 'npt' else ' diamond'}\n{dump}run 6\n",
+        encoding="utf-8",
+    )
+    res = _run_gpumd(gpumd_command, tmp_path)
+    assert res.returncode == 0, res.stdout + res.stderr
+    frames = read(tmp_path / trajectory, index=":", format="extxyz")
+    _, rows = _parse_cna_out(tmp_path / "cna.out")
+    assert [step for step, _ in rows] == [2, 4, 6]
+    assert len(frames) == len(rows)
+    if ensemble == "npt":
+        assert np.max(np.abs(frames[0].cell - frames[-1].cell)) > 1e-6
+    for (_, counts), frame in zip(rows, frames, strict=True):
+        reference = _python_reference_cna_counts(frame, diamond=ensemble == "pimd")
+        np.testing.assert_array_equal(counts, reference)
+
+
+def _ovito_test_structures() -> dict[str, Atoms]:
+    rng = np.random.default_rng(1969)
+    fcc = bulk("Cu", "fcc", a=3.615, cubic=True) * (5, 5, 5)
+    bcc = bulk("Fe", "bcc", a=2.866, cubic=True) * (6, 6, 6)
+    hcp = bulk("Mg", "hcp", a=3.21, c=5.21) * (5, 5, 4)
+    diamond = bulk("Si", "diamond", a=5.431, cubic=True) * (4, 4, 4)
+    hex_diamond = bulk("SiC", "wurtzite", a=3.08, c=5.03, u=0.375) * (6, 6, 4)
+    for atoms in (fcc, bcc, hcp, diamond, hex_diamond):
+        del atoms[[0, 25, 61]]
+        atoms.positions += rng.normal(0.0, 0.10, size=atoms.positions.shape)
+        atoms.wrap()
+    mixed = Atoms(cell=[120.0, 30.0, 30.0], pbc=False)
+    for index, domain in enumerate((fcc, bcc, diamond, hex_diamond)):
+        island = domain.copy()
+        island.positions -= island.positions.min(axis=0)
+        island.translate([30.0 * index + 1.0, 1.0, 1.0])
+        mixed += island
+    rotated = fcc[rng.permutation(len(fcc))]
+    rotated.rotate(23.0, (1.0, 2.0, 3.0), rotate_cell=True)
+    return {
+        "fcc": fcc, "rotated_fcc": rotated, "bcc": bcc, "hcp": hcp, "cubic_diamond": diamond,
+        "hex_diamond": hex_diamond, "mixed": mixed,
+    }
+
+
+@pytest.mark.parametrize("with_diamond", [False, True], ids=["adaptive", "diamond"])
+def test_cna_against_ovito_particle_labels(
+    tmp_path: Path, gpumd_command: list[str], with_diamond: bool,
+) -> None:
+    pytest.importorskip("ovito")
+    from ovito.io import import_file
+    from ovito.modifiers import CommonNeighborAnalysisModifier, IdentifyDiamondModifier
+
+    for name, atoms in _ovito_test_structures().items():
+        folder = tmp_path / name
+        folder.mkdir()
+        _write_extxyz(folder / "model.xyz", atoms)
+        pipeline = import_file(str(folder / "model.xyz"))
+        pipeline.modifiers.append(
+            CommonNeighborAnalysisModifier(mode=CommonNeighborAnalysisModifier.Mode.AdaptiveCutoff)
+        )
+        labels = np.array(pipeline.compute().particles["Structure Type"], copy=True)
+        if with_diamond:
+            pipeline.modifiers.clear()
+            pipeline.modifiers.append(IdentifyDiamondModifier())
+            extended = np.array(pipeline.compute().particles["Structure Type"])
+            # Only the central cubic and hexagonal diamond labels take precedence.
+            labels[extended == int(IdentifyDiamondModifier.Type.CUBIC_DIAMOND)] = 5
+            labels[extended == int(IdentifyDiamondModifier.Type.HEX_DIAMOND)] = 6
+
+        # Put every OVITO reference class into a center group. Checking each class
+        # separately rules out canceled errors that would leave global counts unchanged.
+        classes, group, populations = np.unique(labels, return_inverse=True, return_counts=True)
+        _write_extxyz(folder / "model.xyz", atoms, group)
+        _write_lj_potential(folder / "lj.txt", sorted(set(atoms.get_chemical_symbols())))
+        options = "adaptive diamond" if with_diamond else "adaptive"
+        commands = ["potential lj.txt", "velocity 1 seed 1969", "time_step 0.0"]
+        for group_id in range(len(classes)):
+            commands += [
+                "ensemble nve", f"compute_cna 1 {options} group 0 {group_id}", "run 1",
+            ]
+        (folder / "run.in").write_text("\n".join(commands) + "\n", encoding="utf-8")
+        res = _run_gpumd(gpumd_command, folder)
+        assert res.returncode == 0, res.stdout + res.stderr
+        counts = np.loadtxt(folder / "cna.out", dtype=int, ndmin=2)[:, 1:]
+        expected = np.eye(7 if with_diamond else 5, dtype=int)[classes] * populations[:, None]
+        np.testing.assert_array_equal(counts, expected, err_msg=name)

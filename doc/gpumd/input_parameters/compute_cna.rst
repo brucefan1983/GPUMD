@@ -31,6 +31,7 @@ Parameters
 
 In every periodic direction, the simulation box thickness must be greater than twice the radial search cutoff (:math:`2\,r_{\mathrm{max}}` in :attr:`adaptive` mode or :math:`2\,r_c` in :attr:`cutoff` mode; small boxes with thickness :math:`\le 2` cutoffs are rejected).
 The radial search cutoff also sets the cell width for neighbor searching. A cutoff that is too small relative to the box can require more cells than GPUMD can index. If the cell grid is rejected for this reason, increase :attr:`rc_max` or :attr:`rc`, as appropriate for the analysis.
+CNA wraps a separate set of analysis positions in the periodic directions at every sample. The simulation coordinates and periodic image counters are unaffected.
 Specify ``compute_cna`` before each :ref:`run <kw_run>` that should produce output.
 For path-integral runs (:term:`PIMD`, :term:`RPMD`, and :term:`TRPMD`), the calculation uses the positions of bead 0, following :ref:`compute_rdf <kw_compute_rdf>`.
 
@@ -64,7 +65,7 @@ For each center atom :math:`i` and each neighbor :math:`u` in its local coordina
 
 * :math:`n_{\mathrm{cn}}`: number of common neighbors shared by :math:`i` and :math:`u`;
 * :math:`n_{\mathrm{bonds}}`: number of bonds among those :math:`n_{\mathrm{cn}}` common neighbors;
-* :math:`l_{\mathrm{max}}`: number of bonds in the longest continuous bond chain among the common neighbors.
+* :math:`l_{\mathrm{max}}`: number of bonds in the largest connected set of bonds among the common neighbors.
 
 Atoms are classified from their local bond signatures as follows:
 
@@ -74,7 +75,8 @@ Atoms are classified from their local bond signatures as follows:
 * ``BCC``: 14 neighbors with 8 bonds of :math:`(6, 6, 6)` and 6 bonds of :math:`(4, 4, 4)`;
 * ``OTHER``: any atom not matching the above crystalline signatures (e.g., liquid, amorphous, free surface, grain boundary, or dislocation core).
 
-In :attr:`adaptive` mode, the local bond cutoff for testing 12-coordinated structures is scaled per atom from the sorted nearest-neighbor distances :math:`r_{(1)} \le \dots \le r_{(12)}` as
+In :attr:`adaptive` mode, neighbors are ordered by squared distance, with atom index used to break exact ties.
+The local bond cutoff for testing 12-coordinated structures is scaled per atom from the sorted nearest-neighbor distances :math:`r_{(1)} \le \dots \le r_{(12)}` as
 
 .. math::
 
