@@ -92,7 +92,6 @@ Full configuration showing all supported keywords and their default values::
    qeq 1
    qeq_tol 1e-6
    qeq_maxiter 200
-   qeq_freq 1
    qeq_check_freq 4
    lgvdw 0
    bond_cut 5.0
@@ -128,9 +127,6 @@ Full configuration showing all supported keywords and their default values::
    * - ``qeq_maxiter``
      - ``200``
      - Maximum CG iterations per QEq solve.
-   * - ``qeq_freq``
-     - ``1``
-     - Interval between QEq solves. Currently only ``1`` (every force evaluation) is supported so that segmented ``run`` blocks produce identical trajectories.
    * - ``qeq_check_freq``
      - ``4``
      - Number of CG iterations between host convergence checks (reduces device-to-host synchronization overhead).
