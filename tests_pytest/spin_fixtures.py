@@ -9,7 +9,7 @@ def write_xyz(path, case):
     lines = [
         str(len(case["types"])),
         f'Lattice="{lattice}" '
-        'Properties=species:S:1:pos:R:3:spin:R:3 pbc="T T T"',
+        f'Properties=species:S:1:pos:R:3:spin:R:3 pbc="{case.get("pbc", "T T T")}"',
     ]
     for symbol, position, spin in zip(
             case["types"], case["positions"], case["spins"]):
