@@ -29,6 +29,7 @@ class Spin_TSPIN : public Spin_Integrator
 {
 public:
   Spin_TSPIN(
+    bool use_nhc,
     double initial_temperature,
     double temperature_coupling,
     double time_step,
@@ -40,7 +41,10 @@ public:
   void compute1(const double time_step, Atom& atom) override;
   void compute2(const double time_step, Atom& atom) override;
 
+  const double* mass_factors() const { return mass_factor_per_atom_.data(); }
+
 private:
+  bool use_nhc_;
   double find_twice_kinetic_energy(const Atom& atom);
   double find_nhc_factor(const double time_step, const Atom& atom);
   void initialize_spin_velocity(double initial_temperature, int seed, Atom& atom);

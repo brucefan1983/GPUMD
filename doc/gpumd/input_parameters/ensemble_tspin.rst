@@ -1,7 +1,11 @@
 .. _kw_ensemble_tspin:
+.. _kw_nve_tspin:
 .. _kw_nvt_tspin:
 .. _kw_npt_tspin:
+.. _kw_nvt_lan_tspin:
 .. index::
+   single: nvt_lan_tspin (keyword in run.in)
+   single: nve_tspin (keyword in run.in)
    single: nvt_tspin (keyword in run.in)
    single: npt_tspin (keyword in run.in)
    single: TSPIN integrator
@@ -10,17 +14,43 @@
 ========================
 
 Use TSPIN to propagate the Cartesian spin coordinates of a Spin potential.
-Choose ``nvt_tspin`` for a fixed simulation cell, optionally with lattice
-dynamics, or ``npt_tspin`` when the simulation cell and pressure must also be
-controlled.
-
-Both methods use a spin Nosé-Hoover-chain thermostat.
+Use ``nve_tspin`` for unthermostatted spin--lattice dynamics at fixed cell and
+``nvt_lan_tspin`` to couple both sets of velocities to Langevin baths.
+The ``nvt_tspin`` and ``npt_tspin`` ensembles use a spin Nosé-Hoover chain.
 The lattice uses a Nosé-Hoover chain in ``nvt_tspin`` and :ref:`MTTK temperature and pressure control <kw_ensemble_mttk>` in ``npt_tspin``.
 
 Syntax
 ------
 
-For fixed-cell NVT dynamics, use::
+For fixed-cell dynamics with moving atoms, use::
+
+    ensemble nve_tspin [mass_factor <value> | mass_factor <element> <value> ...]
+    ensemble nvt_lan_tspin <T_1> <T_2> <T_coup> [mass_factor <value> | mass_factor <element> <value> ...] [seed <value>]
+
+Both ensembles use velocity Verlet for the lattice and Cartesian spins.
+In NVE, a missing ``spin_vel:R:3`` starts at zero. The conserved energy is
+the potential energy plus the lattice and spin kinetic energies. Add
+:math:`\sum_i m_i f_i |\dot{\boldsymbol S}_i|^2/2` to the lattice kinetic and
+potential energies when checking conservation, using natural units and the
+per-atom mass factor :math:`f_i`. Standard thermodynamic output includes
+only the lattice contribution to kinetic energy.
+For velocities from ``dump_xyz`` in per-fs units, multiply each velocity
+by 10.18051 before evaluating the kinetic energy in eV with masses in Da.
+
+In Langevin dynamics, independent Gaussian increments act on each mobile
+atom and each active spin velocity. The latter uses mass :math:`m_i f_i`.
+Each bath brackets the Verlet step with two Ornstein--Uhlenbeck half steps
+at the current target temperature. Each half step multiplies the velocity by
+:math:`c=\exp[-1/(2T_{\rm coup})]` and adds a Gaussian with variance
+:math:`(1-c^2)k_{\rm B}T/m` per component. After each half step, the lattice velocities have their mass-weighted
+mean subtracted, as in ``nvt_lan``. When a nonempty group is fixed, its atoms
+stay at rest and mobile atoms retain their thermal velocities without this
+projection. Spin velocities are thermostatted independently in both cases.
+At zero target temperature the random increment vanishes. The two targets must be finite and nonnegative and ``T_coup >= 1``
+is measured in steps. ``seed`` also selects the bath noise when initial
+spin velocities are provided. See :ref:`spin_restart` for continuation.
+
+For Nosé-Hoover fixed-cell NVT dynamics, use::
 
     ensemble nvt_tspin <T_1> <T_2> <T_coup> [lattice on|off] [mass_factor <value> | mass_factor <element> <value> ...] [seed <value>]
 
@@ -70,8 +100,8 @@ Parameters
 
 ``seed <value>``
   Positive integer used to generate spin velocities when ``spin_vel:R:3`` is
-  absent. The default is ``12345``. The seed is ignored when initialized spin
-  velocities are supplied.
+  absent. The default is ``12345``. With initialized spin velocities,
+  ``nvt_lan_tspin`` still uses the seed for bath noise.
 
 Output
 ------
@@ -112,8 +142,8 @@ replace or change the lattice atomic masses.
 Notes
 -----
 
-TSPIN requires exactly one NEP-spin potential, a positive time step, positive
-target temperatures, and finite integration parameters. The MTTK restriction
+TSPIN requires exactly one NEP-spin potential, a positive time step and finite integration
+parameters. The Nosé-Hoover ensembles require positive target temperatures. The MTTK restriction
 ``pperiod >= 200`` also applies to ``npt_tspin``.
 
 For ``npt_tspin``, the MTTK defaults are ``tperiod 100`` and ``pperiod 1000``.
@@ -133,11 +163,11 @@ State initialization and restart
 Each atom must have a ``spin:R:3`` vector. TSPIN propagates the full Cartesian
 vector and does not normalize its length.
 
-If ``spin_vel:R:3`` is absent, GPUMD generates spin velocities from ``seed``
-and rescales them separately for each atom type to ``T_1``. If
-``spin_vel:R:3`` is present, GPUMD uses every supplied value and ignores
-``seed``. For an element whose mass factor is zero, any supplied spin velocity
-is replaced by zero. Initialized spin velocities are reused by later ``run``
+When ``spin_vel:R:3`` is absent, NVE and a zero initial target start the
+spin velocities at zero. With a positive initial temperature, GPUMD generates
+them from ``seed`` and rescales each active atom type to ``T_1``.
+When ``spin_vel:R:3`` is present, GPUMD uses the supplied values and
+sets the velocities of elements with zero mass factor to zero. Initialized spin velocities are reused by later ``run``
 commands.
 They are also written by ``dump_restart`` and reused when its ``restart.xyz``
 is loaded as ``model.xyz``. Thermostat and barostat internal variables are

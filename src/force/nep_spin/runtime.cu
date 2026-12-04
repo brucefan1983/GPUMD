@@ -20,6 +20,7 @@ Major contributors:
   Chengbing Chen: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "integrate/spin/spin_ensemble.cuh"
 #include "nep_spin.cuh"
 #include "nep_spin_multigpu.cuh"
 #include "runtime.cuh"
@@ -57,11 +58,8 @@ void Spin_Runtime::check_command(const std::vector<std::string>& tokens) const
     unsupported = unsupported || tokens[0] == name;
   }
   if (tokens[0] == "ensemble") {
-    unsupported = tokens.size() < 2 ||
-                  (tokens[1] != "nve" && tokens[1] != "nvt_nhc" && tokens[1] != "nvt_tspin" &&
-                   tokens[1] != "npt_tspin" && tokens[1] != "nve_sib" && tokens[1] != "nvt_sib" &&
-                   tokens[1] != "npt_sib" && tokens[1] != "nve_glsd" && tokens[1] != "nvt_glsd" &&
-                   tokens[1] != "npt_glsd");
+    unsupported = tokens.size() < 2 || (tokens[1] != "nve" && tokens[1] != "nvt_nhc" &&
+                                        !Spin_Ensemble::supports(tokens[1]));
   }
   if (tokens[0] == "minimize")
     unsupported = tokens.size() < 2 || tokens[1] != "spin_fire";
