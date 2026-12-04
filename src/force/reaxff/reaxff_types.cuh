@@ -61,8 +61,6 @@ REAXFF_HD double r_trunc(double x) { return trunc(x); }
 constexpr double EV_TO_KCAL_D = 23.060549;
 constexpr double KCAL_TO_EV_D = 1.0 / EV_TO_KCAL_D;
 constexpr double C_ELE_EV_D = 332.06371 / EV_TO_KCAL_D;
-constexpr double C_QEQ_EV_D = 14.4;
-constexpr double QEQ_OVER_ELE_D = C_QEQ_EV_D / C_ELE_EV_D;
 constexpr double REAX_PI_D = 3.14159265358979323846;
 constexpr double DEG_TO_RAD_D = REAX_PI_D / 180.0;
 
@@ -75,16 +73,6 @@ template <typename real>
 REAXFF_HD constexpr real c_ele_ev()
 {
   return static_cast<real>(C_ELE_EV_D);
-}
-template <typename real>
-REAXFF_HD constexpr real c_qeq_ev()
-{
-  return static_cast<real>(C_QEQ_EV_D);
-}
-template <typename real>
-REAXFF_HD constexpr real qeq_over_ele()
-{
-  return static_cast<real>(QEQ_OVER_ELE_D);
 }
 template <typename real>
 REAXFF_HD constexpr real reax_pi()
@@ -123,7 +111,6 @@ struct ControlParamsT {
   int vdw_type = 1;
   int lgflag = 0;
   int qeq_flag = 1;
-  int qeq_freq = 1;
   int qeq_maxiter = 200;
   int qeq_check_freq = 4;
   real qeq_tol = real(1.0e-6);
@@ -134,7 +121,6 @@ struct ControlParamsT {
   real tab_rmin = real(0.2);
   real tab_dr = real(0.0);
   real tab_inv_dr = real(0.0);
-  real tap[8] = {real(0.0)};
 };
 
 template <typename real>
