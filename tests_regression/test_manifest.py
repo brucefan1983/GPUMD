@@ -500,6 +500,17 @@ def test_manifest_has_no_unused_fixture_data():
 
 def test_numeric_exceptions_are_explicit_per_output():
     manifest = runner.read_manifest_data()
+    scoped = {
+        (case["id"], output, key): value
+        for case in manifest["cases"]
+        for output, comparison in case.get("comparisons", {}).items()
+        for key, value in comparison.items()
+        if key in {"frame_virial_atol", "pressure_atol"}
+    }
+    assert scoped == {
+        ("qnep_pppm_future_bec", "bec.xyz", "frame_virial_atol"): 1e-4,
+        ("qnep_pppm_future_bec", "thermo.out", "pressure_atol"): 1e-6,
+    }
     actual = {
         case["id"]: {
             output: (comparison["rtol"], comparison["atol"])
