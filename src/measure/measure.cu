@@ -31,6 +31,7 @@ Major contributors:
 #include "compute_cmass.cuh"
 #include "compute_dpdt.cuh"
 #include "compute_es.cuh"
+#include "compute_react_count.cuh"
 #include "deform.cuh"
 #include "dos.cuh"
 #include "electron_stop.cuh"
@@ -76,8 +77,6 @@ Major contributors:
 #include <string>
 #include <utility>
 #include <vector>
-
-std::unique_ptr<Action> create_compute_react_count(const std::vector<std::string>& tokens);
 
 bool Measure::parse_action(
   const std::vector<std::string>& tokens,
@@ -256,7 +255,9 @@ bool Measure::parse_action(
     action.reset(new ComputeChunk(tokens, box));
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "compute_react_count") {
-    actions_.emplace_back(create_compute_react_count(tokens));
+    std::unique_ptr<Action> action;
+    action.reset(new ComputeReactCount(tokens));
+    actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "compute") {
     std::unique_ptr<Action> action;
     action.reset(new Compute(tokens, group));

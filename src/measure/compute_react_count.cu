@@ -27,7 +27,7 @@ Major contributors:
   Hanxiang Chen: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "action.cuh"
+#include "compute_react_count.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "utilities/error.cuh"
@@ -1077,139 +1077,7 @@ private:
 
 } // namespace
 
-namespace
-{
-class ComputeReactCount : public Action
-{
-public:
-  explicit ComputeReactCount(const std::vector<std::string>& tokens)
-  {
-    parse(tokens);
-    action_name = "compute_react_count";
-  }
-
-  void pre_run(
-    const int number_of_steps,
-    const double time_step,
-    Integrate& integrate,
-    std::vector<Group>& group,
-    Atom& atom,
-    ::Box& box,
-    Force& force) override
-  {
-    (void)number_of_steps;
-    (void)time_step;
-    (void)integrate;
-    (void)group;
-    (void)box;
-    (void)force;
-
-    n_atoms_ = atom.number_of_atoms;
-    const int ntypes = static_cast<int>(atom.cpu_type_size.size());
-    if (ntypes <= 0)
-      PRINT_INPUT_ERROR("compute_react_count found no atom types.");
-    if (ntypes > MAXELEMS)
-      PRINT_INPUT_ERROR("compute_react_count supports at most 32 atom types.");
-
-    std::vector<std::string> symbols(ntypes);
-    if (!element_list_.empty()) {
-      if (static_cast<int>(element_list_.size()) != ntypes)
-        PRINT_INPUT_ERROR("compute_react_count element list does not match the "
-                          "number of types.");
-      symbols = element_list_;
-    } else {
-      symbols =
-        infer_elements(ntypes, atom.cpu_type, atom.cpu_atom_symbol, get_compact_nep_species());
-    }
-
-    cfg_.make_elements(symbols, radius_override_, valence_override_);
-    engine_.reset(new Engine(cfg_));
-    engine_->open(n_atoms_);
-    if (!engine_->enabled())
-      return;
-
-    std::printf("Compute transient-bond reaction statistics.\n");
-    std::printf("    interval %d steps, output base %s\n", cfg_.nfreq, cfg_.output_base.c_str());
-    std::printf(
-      "    cutoff %.3f, max_neigh %d, perception %s\n",
-      cfg_.cutoff,
-      cfg_.max_neigh,
-      cfg_.perception == 0 ? "reax" : "mutual");
-    std::printf("    %d atoms, %d types", n_atoms_, ntypes);
-    for (int t = 0; t < ntypes; ++t)
-      std::printf(" %s(r=%.2f,v=%d)", symbols[t].c_str(), cfg_.radius[t], cfg_.valence[t]);
-    std::printf("\n");
-  }
-
-  void end_of_step(
-    const int number_of_steps,
-    int step,
-    const int fixed_group,
-    const int move_group,
-    const double global_time,
-    const double temperature,
-    Integrate& integrate,
-    ::Box& box,
-    std::vector<Group>& group,
-    GPU_Vector<double>& thermo,
-    Atom& atom,
-    Force& force) override
-  {
-    (void)number_of_steps;
-    (void)fixed_group;
-    (void)move_group;
-    (void)global_time;
-    (void)temperature;
-    (void)integrate;
-    (void)group;
-    (void)thermo;
-    (void)force;
-
-    if (!engine_->enabled() || (step + 1) % cfg_.nfreq != 0)
-      return;
-    if (atom.number_of_atoms != n_atoms_)
-      PRINT_INPUT_ERROR("compute_react_count atom count changed during the run.");
-
-    if (static_cast<int>(type_host_.size()) != n_atoms_) {
-      type_host_.resize(n_atoms_);
-      position_host_.resize(static_cast<size_t>(n_atoms_) * 3);
-      xyz_host_.resize(static_cast<size_t>(n_atoms_) * 3);
-    }
-    atom.type.copy_to_host(type_host_.data());
-    atom.position_per_atom.copy_to_host(position_host_.data());
-    // GPUMD stores positions as x[N], y[N], z[N]; the core uses xyzxyz.
-    const size_t n = static_cast<size_t>(n_atoms_);
-    for (int i = 0; i < n_atoms_; ++i) {
-      const size_t atom_index = static_cast<size_t>(i);
-      const size_t xyz = xyz_offset(i);
-      xyz_host_[xyz] = position_host_[atom_index];
-      xyz_host_[xyz + 1] = position_host_[n + atom_index];
-      xyz_host_[xyz + 2] = position_host_[2 * n + atom_index];
-    }
-
-    engine_->step(step + 1, n_atoms_, type_host_.data(), xyz_host_.data(), box);
-  }
-
-  void post_run(
-    Atom& atom,
-    ::Box& box,
-    Integrate& integrate,
-    const int number_of_steps,
-    const double time_step,
-    const double temperature) override
-  {
-    (void)atom;
-    (void)box;
-    (void)integrate;
-    (void)number_of_steps;
-    (void)time_step;
-    (void)temperature;
-    if (engine_)
-      engine_->close();
-    engine_.reset();
-  }
-
-private:
+struct ComputeReactCount::State {
   Config cfg_;
   std::vector<std::string> element_list_;
   std::map<std::string, double> radius_override_;
@@ -1219,101 +1087,230 @@ private:
   std::vector<double> position_host_;
   std::vector<double> xyz_host_;
   std::unique_ptr<Engine> engine_;
-
-  static std::string token_value(const std::vector<std::string>& tokens, int& i)
-  {
-    if (i + 1 >= static_cast<int>(tokens.size()))
-      PRINT_INPUT_ERROR("compute_react_count keyword is missing a value.");
-    return tokens[++i];
-  }
-
-  static std::pair<std::string, std::string> split_pair(const std::string& text)
-  {
-    const size_t pos = text.find(':');
-    if (pos == std::string::npos)
-      PRINT_INPUT_ERROR("compute_react_count radius/valence value must be E:value.");
-    return {text.substr(0, pos), text.substr(pos + 1)};
-  }
-
-  void parse(const std::vector<std::string>& tokens)
-  {
-    if (tokens.size() < 3)
-      PRINT_INPUT_ERROR("compute_react_count should have 2 parameters: "
-                        "interval output_base.");
-
-    if (!is_valid_int(tokens[1], &cfg_.nfreq) || cfg_.nfreq <= 0)
-      PRINT_INPUT_ERROR("compute_react_count interval should be a positive integer.");
-    cfg_.output_base = tokens[2];
-
-    for (int i = 3; i < static_cast<int>(tokens.size()); ++i) {
-      const std::string& key = tokens[i];
-      if (key == "cutoff") {
-        if (
-          !is_valid_real(token_value(tokens, i), &cfg_.cutoff) || !std::isfinite(cfg_.cutoff) ||
-          cfg_.cutoff <= 0.0)
-          PRINT_INPUT_ERROR("compute_react_count cutoff should be positive.");
-      } else if (key == "element") {
-        element_list_ = split_commas(token_value(tokens, i));
-        if (element_list_.empty())
-          PRINT_INPUT_ERROR("compute_react_count element list is empty.");
-      } else if (key == "radius") {
-        for (const std::string& entry : split_commas(token_value(tokens, i))) {
-          const auto pair = split_pair(entry);
-          double value = 0.0;
-          if (!is_valid_real(pair.second, &value) || !std::isfinite(value) || value < 0.0)
-            PRINT_INPUT_ERROR("compute_react_count radius should be non-negative.");
-          radius_override_[pair.first] = value;
-        }
-      } else if (key == "valence") {
-        for (const std::string& entry : split_commas(token_value(tokens, i))) {
-          const auto pair = split_pair(entry);
-          int value = 0;
-          if (!is_valid_int(pair.second, &value) || value < 0)
-            PRINT_INPUT_ERROR("compute_react_count valence should be non-negative.");
-          if (pair.first == "*") {
-            cfg_.valence_all_set = true;
-            cfg_.valence_all = value;
-          } else {
-            valence_override_[pair.first] = value;
-          }
-        }
-      } else if (key == "max_neigh") {
-        if (!is_valid_int(token_value(tokens, i), &cfg_.max_neigh) || cfg_.max_neigh <= 0)
-          PRINT_INPUT_ERROR("compute_react_count max_neigh should be positive.");
-      } else if (key == "order") {
-        cfg_.order = split_commas(token_value(tokens, i));
-        for (const std::string& symbol : cfg_.order) {
-          if (!is_element_symbol(symbol))
-            PRINT_INPUT_ERROR("compute_react_count order should use valid elements or X.");
-        }
-      } else if (key == "events") {
-        if (!parse_bool(token_value(tokens, i), cfg_.events))
-          PRINT_INPUT_ERROR("compute_react_count events should be yes/no.");
-      } else if (key == "require_balance") {
-        if (!parse_bool(token_value(tokens, i), cfg_.require_balance))
-          PRINT_INPUT_ERROR("compute_react_count require_balance should be yes/no.");
-        if (cfg_.require_balance)
-          cfg_.events = true;
-      } else if (key == "perception") {
-        const std::string value = token_value(tokens, i);
-        if (value == "reax")
-          cfg_.perception = 0;
-        else if (value == "mutual")
-          cfg_.perception = 1;
-        else
-          PRINT_INPUT_ERROR("compute_react_count perception should be reax or mutual.");
-      } else {
-        PRINT_INPUT_ERROR("compute_react_count has an unknown keyword.");
-      }
-    }
-    if (cfg_.require_balance)
-      cfg_.events = true;
-  }
 };
 
-} // namespace
-
-std::unique_ptr<Action> create_compute_react_count(const std::vector<std::string>& tokens)
+ComputeReactCount::ComputeReactCount(const std::vector<std::string>& tokens) : state_(new State)
 {
-  return std::unique_ptr<Action>(new ComputeReactCount(tokens));
+  parse(tokens);
+  action_name = "compute_react_count";
+}
+
+ComputeReactCount::~ComputeReactCount() = default;
+
+void ComputeReactCount::pre_run(
+  const int number_of_steps,
+  const double time_step,
+  Integrate& integrate,
+  std::vector<Group>& group,
+  Atom& atom,
+  ::Box& box,
+  Force& force)
+{
+  (void)number_of_steps;
+  (void)time_step;
+  (void)integrate;
+  (void)group;
+  (void)box;
+  (void)force;
+
+  state_->n_atoms_ = atom.number_of_atoms;
+  const int ntypes = static_cast<int>(atom.cpu_type_size.size());
+  if (ntypes <= 0)
+    PRINT_INPUT_ERROR("compute_react_count found no atom types.");
+  if (ntypes > MAXELEMS)
+    PRINT_INPUT_ERROR("compute_react_count supports at most 32 atom types.");
+
+  std::vector<std::string> symbols(ntypes);
+  if (!state_->element_list_.empty()) {
+    if (static_cast<int>(state_->element_list_.size()) != ntypes)
+      PRINT_INPUT_ERROR("compute_react_count element list does not match the "
+                        "number of types.");
+    symbols = state_->element_list_;
+  } else {
+    symbols =
+      infer_elements(ntypes, atom.cpu_type, atom.cpu_atom_symbol, get_compact_nep_species());
+  }
+
+  state_->cfg_.make_elements(symbols, state_->radius_override_, state_->valence_override_);
+  state_->engine_.reset(new Engine(state_->cfg_));
+  state_->engine_->open(state_->n_atoms_);
+  if (!state_->engine_->enabled())
+    return;
+
+  std::printf("Compute transient-bond reaction statistics.\n");
+  std::printf(
+    "    interval %d steps, output base %s\n",
+    state_->cfg_.nfreq,
+    state_->cfg_.output_base.c_str());
+  std::printf(
+    "    cutoff %.3f, max_neigh %d, perception %s\n",
+    state_->cfg_.cutoff,
+    state_->cfg_.max_neigh,
+    state_->cfg_.perception == 0 ? "reax" : "mutual");
+  std::printf("    %d atoms, %d types", state_->n_atoms_, ntypes);
+  for (int t = 0; t < ntypes; ++t)
+    std::printf(
+      " %s(r=%.2f,v=%d)", symbols[t].c_str(), state_->cfg_.radius[t], state_->cfg_.valence[t]);
+  std::printf("\n");
+}
+
+void ComputeReactCount::end_of_step(
+  const int number_of_steps,
+  int step,
+  const int fixed_group,
+  const int move_group,
+  const double global_time,
+  const double temperature,
+  Integrate& integrate,
+  ::Box& box,
+  std::vector<Group>& group,
+  GPU_Vector<double>& thermo,
+  Atom& atom,
+  Force& force)
+{
+  (void)number_of_steps;
+  (void)fixed_group;
+  (void)move_group;
+  (void)global_time;
+  (void)temperature;
+  (void)integrate;
+  (void)group;
+  (void)thermo;
+  (void)force;
+
+  if (!state_->engine_->enabled() || (step + 1) % state_->cfg_.nfreq != 0)
+    return;
+  if (atom.number_of_atoms != state_->n_atoms_)
+    PRINT_INPUT_ERROR("compute_react_count atom count changed during the run.");
+
+  if (static_cast<int>(state_->type_host_.size()) != state_->n_atoms_) {
+    state_->type_host_.resize(state_->n_atoms_);
+    state_->position_host_.resize(static_cast<size_t>(state_->n_atoms_) * 3);
+    state_->xyz_host_.resize(static_cast<size_t>(state_->n_atoms_) * 3);
+  }
+  atom.type.copy_to_host(state_->type_host_.data());
+  atom.position_per_atom.copy_to_host(state_->position_host_.data());
+  // GPUMD stores positions as x[N], y[N], z[N]; the core uses xyzxyz.
+  const size_t n = static_cast<size_t>(state_->n_atoms_);
+  for (int i = 0; i < state_->n_atoms_; ++i) {
+    const size_t atom_index = static_cast<size_t>(i);
+    const size_t xyz = xyz_offset(i);
+    state_->xyz_host_[xyz] = state_->position_host_[atom_index];
+    state_->xyz_host_[xyz + 1] = state_->position_host_[n + atom_index];
+    state_->xyz_host_[xyz + 2] = state_->position_host_[2 * n + atom_index];
+  }
+
+  state_->engine_->step(
+    step + 1, state_->n_atoms_, state_->type_host_.data(), state_->xyz_host_.data(), box);
+}
+
+void ComputeReactCount::post_run(
+  Atom& atom,
+  ::Box& box,
+  Integrate& integrate,
+  const int number_of_steps,
+  const double time_step,
+  const double temperature)
+{
+  (void)atom;
+  (void)box;
+  (void)integrate;
+  (void)number_of_steps;
+  (void)time_step;
+  (void)temperature;
+  if (state_->engine_)
+    state_->engine_->close();
+  state_->engine_.reset();
+}
+
+std::string ComputeReactCount::token_value(const std::vector<std::string>& tokens, int& i)
+{
+  if (i + 1 >= static_cast<int>(tokens.size()))
+    PRINT_INPUT_ERROR("compute_react_count keyword is missing a value.");
+  return tokens[++i];
+}
+
+std::pair<std::string, std::string> ComputeReactCount::split_pair(const std::string& text)
+{
+  const size_t pos = text.find(':');
+  if (pos == std::string::npos)
+    PRINT_INPUT_ERROR("compute_react_count radius/valence value must be E:value.");
+  return {text.substr(0, pos), text.substr(pos + 1)};
+}
+
+void ComputeReactCount::parse(const std::vector<std::string>& tokens)
+{
+  if (tokens.size() < 3)
+    PRINT_INPUT_ERROR("compute_react_count should have 2 parameters: "
+                      "interval output_base.");
+
+  if (!is_valid_int(tokens[1], &state_->cfg_.nfreq) || state_->cfg_.nfreq <= 0)
+    PRINT_INPUT_ERROR("compute_react_count interval should be a positive integer.");
+  state_->cfg_.output_base = tokens[2];
+
+  for (int i = 3; i < static_cast<int>(tokens.size()); ++i) {
+    const std::string& key = tokens[i];
+    if (key == "cutoff") {
+      if (
+        !is_valid_real(token_value(tokens, i), &state_->cfg_.cutoff) ||
+        !std::isfinite(state_->cfg_.cutoff) || state_->cfg_.cutoff <= 0.0)
+        PRINT_INPUT_ERROR("compute_react_count cutoff should be positive.");
+    } else if (key == "element") {
+      state_->element_list_ = split_commas(token_value(tokens, i));
+      if (state_->element_list_.empty())
+        PRINT_INPUT_ERROR("compute_react_count element list is empty.");
+    } else if (key == "radius") {
+      for (const std::string& entry : split_commas(token_value(tokens, i))) {
+        const auto pair = split_pair(entry);
+        double value = 0.0;
+        if (!is_valid_real(pair.second, &value) || !std::isfinite(value) || value < 0.0)
+          PRINT_INPUT_ERROR("compute_react_count radius should be non-negative.");
+        state_->radius_override_[pair.first] = value;
+      }
+    } else if (key == "valence") {
+      for (const std::string& entry : split_commas(token_value(tokens, i))) {
+        const auto pair = split_pair(entry);
+        int value = 0;
+        if (!is_valid_int(pair.second, &value) || value < 0)
+          PRINT_INPUT_ERROR("compute_react_count valence should be non-negative.");
+        if (pair.first == "*") {
+          state_->cfg_.valence_all_set = true;
+          state_->cfg_.valence_all = value;
+        } else {
+          state_->valence_override_[pair.first] = value;
+        }
+      }
+    } else if (key == "max_neigh") {
+      if (
+        !is_valid_int(token_value(tokens, i), &state_->cfg_.max_neigh) ||
+        state_->cfg_.max_neigh <= 0)
+        PRINT_INPUT_ERROR("compute_react_count max_neigh should be positive.");
+    } else if (key == "order") {
+      state_->cfg_.order = split_commas(token_value(tokens, i));
+      for (const std::string& symbol : state_->cfg_.order) {
+        if (!is_element_symbol(symbol))
+          PRINT_INPUT_ERROR("compute_react_count order should use valid elements or X.");
+      }
+    } else if (key == "events") {
+      if (!parse_bool(token_value(tokens, i), state_->cfg_.events))
+        PRINT_INPUT_ERROR("compute_react_count events should be yes/no.");
+    } else if (key == "require_balance") {
+      if (!parse_bool(token_value(tokens, i), state_->cfg_.require_balance))
+        PRINT_INPUT_ERROR("compute_react_count require_balance should be yes/no.");
+      if (state_->cfg_.require_balance)
+        state_->cfg_.events = true;
+    } else if (key == "perception") {
+      const std::string value = token_value(tokens, i);
+      if (value == "reax")
+        state_->cfg_.perception = 0;
+      else if (value == "mutual")
+        state_->cfg_.perception = 1;
+      else
+        PRINT_INPUT_ERROR("compute_react_count perception should be reax or mutual.");
+    } else {
+      PRINT_INPUT_ERROR("compute_react_count has an unknown keyword.");
+    }
+  }
+  if (state_->cfg_.require_balance)
+    state_->cfg_.events = true;
 }
