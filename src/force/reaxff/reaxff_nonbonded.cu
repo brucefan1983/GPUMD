@@ -57,7 +57,7 @@ static __device__ __forceinline__ void accum_nonbonded_pair(
 {
   const real r = r_sqrt(r2);
   real e_vdw, e_coul, dE_dr, dEcoul_unit_dr;
-  eval_nonbonded_table_ext<real>(
+  eval_nonbonded_table<real>(
     r, qi, qj, gti, gtj, ti, tj, params, e_vdw, e_coul, dE_dr, dEcoul_unit_dr);
 
   s_pe += real(0.5) * (e_vdw + e_coul);
@@ -82,7 +82,7 @@ static __device__ __forceinline__ void accum_nonbonded_pair(
   s_vir[8] -= real(0.5) * zij * fy;
 
   if (g_lam != nullptr) {
-    const real dH_dr_over_r = qeq_over_ele<real>() * dEcoul_unit_dr * inv_r;
+    const real dH_dr_over_r = dEcoul_unit_dr * inv_r;
     const real lx = (r_ldg(&g_lam[i]) * qj + r_ldg(&g_lam[j]) * qi) * dH_dr_over_r;
     const real ly = (r_ldg(&g_lam[N + i]) * qj + r_ldg(&g_lam[N + j]) * qi) * dH_dr_over_r;
     const real lz = (r_ldg(&g_lam[2 * N + i]) * qj + r_ldg(&g_lam[2 * N + j]) * qi) * dH_dr_over_r;
@@ -226,7 +226,7 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
 
   const int atoms_per_block = NB_BLOCK_SIZE / NB_LANES;
   const int grid = (N + atoms_per_block - 1) / atoms_per_block;
-  const bool use_qeq_nbr = (d_params_.ctrl.qeq_flag != 0) && (d_params_.ctrl.qeq_freq == 1);
+  const bool use_qeq_nbr = (d_params_.ctrl.qeq_flag != 0);
   if (use_qeq_nbr) {
     gpu_reaxff_nonbonded_and_flush_large<real, true><<<grid, NB_BLOCK_SIZE>>>(
       d_params_,

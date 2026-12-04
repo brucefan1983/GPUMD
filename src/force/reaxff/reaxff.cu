@@ -105,7 +105,9 @@ void ReaxFFEngine<real>::upload_parameters()
       const int tb = ff_typed_.type_map[b];
       for (int c = 0; c < ng; ++c) {
         const int tc = ff_typed_.type_map[c];
-        if (ff_typed_.hbp[(ta * nf + tb) * nf + tc].r0_hb > real(0.0)) {
+        if (
+          ff_typed_.ctrl.hbond_cut > real(0.0) &&
+          ff_typed_.hbp[(ta * nf + tb) * nf + tc].r0_hb > real(0.0)) {
           has_hbonds_ = true;
         }
         for (int d = 0; d < ng; ++d) {
@@ -117,6 +119,20 @@ void ReaxFFEngine<real>::upload_parameters()
       }
     }
   }
+
+  // Release host parameter tables after GPU upload (ctrl metadata stays in ff_typed_.ctrl)
+  ff_typed_.sbp.clear();
+  ff_typed_.sbp.shrink_to_fit();
+  ff_typed_.tbp.clear();
+  ff_typed_.tbp.shrink_to_fit();
+  ff_typed_.thbp.clear();
+  ff_typed_.thbp.shrink_to_fit();
+  ff_typed_.fbp.clear();
+  ff_typed_.fbp.shrink_to_fit();
+  ff_typed_.hbp.clear();
+  ff_typed_.hbp.shrink_to_fit();
+  ff_typed_.lr_table.clear();
+  ff_typed_.lr_table.shrink_to_fit();
 }
 
 template <typename real>
@@ -124,9 +140,9 @@ void ReaxFFEngine<real>::allocate_buffers(int num_atoms)
 {
   num_atoms_ = num_atoms;
   const size_t N = static_cast<size_t>(num_atoms);
-  const size_t max_b = static_cast<size_t>(ff_typed_.ctrl.max_bonds);
-  const size_t max_hb = static_cast<size_t>(ff_typed_.ctrl.max_hbonds);
-  const size_t max_nb = static_cast<size_t>(ff_typed_.ctrl.max_nbrs);
+  const size_t max_b = static_cast<size_t>(d_params_.ctrl.max_bonds);
+  const size_t max_hb = static_cast<size_t>(d_params_.ctrl.max_hbonds);
+  const size_t max_nb = static_cast<size_t>(d_params_.ctrl.max_nbrs);
 
   bond_num_.resize(N, 0);
   bond_list_.resize(N * max_b);
@@ -134,12 +150,16 @@ void ReaxFFEngine<real>::allocate_buffers(int num_atoms)
   dE_dBOp_arr_.resize(N * max_b, real(0.0));
   dE_dBOp_pi_arr_.resize(N * max_b, real(0.0));
   dE_dBOp_pi2_arr_.resize(N * max_b, real(0.0));
-  dE_dBOp_r_arr_.resize(N * max_b * 3, real(0.0));
-  dE_dBOp_pi_r_arr_.resize(N * max_b * 3, real(0.0));
-  dE_dBOp_pi2_r_arr_.resize(N * max_b * 3, real(0.0));
+  if (need_peratom_virial_) {
+    dE_dBOp_r_arr_.resize(N * max_b * 3, real(0.0));
+    dE_dBOp_pi_r_arr_.resize(N * max_b * 3, real(0.0));
+    dE_dBOp_pi2_r_arr_.resize(N * max_b * 3, real(0.0));
+  }
 
-  hbond_num_.resize(N, 0);
-  hbond_list_.resize(N * max_hb, 0);
+  if (has_hbonds_) {
+    hbond_num_.resize(N, 0);
+    hbond_list_.resize(N * max_hb, 0);
+  }
 
   pe_tmp_.resize(N, real(0.0));
   f_tmp_.resize(N * 3, real(0.0));
@@ -148,28 +168,30 @@ void ReaxFFEngine<real>::allocate_buffers(int num_atoms)
   charge_.resize(N, real(0.0));
   charge_float_.resize(N, 0.0f);
 
-  qeq_H_nn_.resize(N, 0);
-  qeq_H_nbr_.resize(N * max_nb, 0);
-  qeq_H_val_.resize(N * max_nb, real(0.0));
-  qeq_H_diag_.resize(N, real(1.0));
-  qeq_H_diag_inv_.resize(N, real(1.0));
-  qeq_s_.resize(N, real(0.0));
-  qeq_t_.resize(N, real(0.0));
-  qeq_s_hist_.resize(N * QEQ_HIST_LEN, real(0.0));
-  qeq_t_hist_.resize(N * QEQ_HIST_LEN, real(0.0));
-  qeq_r_s_.resize(N, real(0.0));
-  qeq_r_t_.resize(N, real(0.0));
-  qeq_d_s_.resize(N, real(0.0));
-  qeq_d_t_.resize(N, real(0.0));
-  qeq_q_s_.resize(N, real(0.0));
-  qeq_q_t_.resize(N, real(0.0));
-  qeq_z_s_.resize(N, real(0.0));
-  qeq_z_t_.resize(N, real(0.0));
-  if (need_peratom_virial_) {
-    qeq_adj_b_.resize(N * 3, real(0.0));
-    qeq_adj_lam_.resize(N * 3, real(0.0));
+  if (d_params_.ctrl.qeq_flag != 0) {
+    qeq_H_nn_.resize(N, 0);
+    qeq_H_nbr_.resize(N * max_nb, 0);
+    qeq_H_val_.resize(N * max_nb, real(0.0));
+    qeq_H_diag_.resize(N, real(1.0));
+    qeq_H_diag_inv_.resize(N, real(1.0));
+    qeq_s_.resize(N, real(0.0));
+    qeq_t_.resize(N, real(0.0));
+    qeq_s_hist_.resize(N * QEQ_HIST_LEN, real(0.0));
+    qeq_t_hist_.resize(N * QEQ_HIST_LEN, real(0.0));
+    qeq_r_s_.resize(N, real(0.0));
+    qeq_r_t_.resize(N, real(0.0));
+    qeq_d_s_.resize(N, real(0.0));
+    qeq_d_t_.resize(N, real(0.0));
+    qeq_q_s_.resize(N, real(0.0));
+    qeq_q_t_.resize(N, real(0.0));
+    qeq_z_s_.resize(N, real(0.0));
+    qeq_z_t_.resize(N, real(0.0));
+    if (need_peratom_virial_) {
+      qeq_adj_b_.resize(N * 3, real(0.0));
+      qeq_adj_lam_.resize(N * 3, real(0.0));
+    }
+    qeq_scalars_.resize(24, 0.0);
   }
-  qeq_scalars_.resize(24, 0.0);
 }
 
 template <typename real>

@@ -101,7 +101,6 @@ inline ForceFieldTyped<real> convert_force_field(const ForceFieldHost& src)
   dst.ctrl.vdw_type = src.ctrl.vdw_type;
   dst.ctrl.lgflag = src.ctrl.lgflag;
   dst.ctrl.qeq_flag = src.ctrl.qeq_flag;
-  dst.ctrl.qeq_freq = src.ctrl.qeq_freq;
   dst.ctrl.qeq_maxiter = src.ctrl.qeq_maxiter;
   dst.ctrl.qeq_check_freq = src.ctrl.qeq_check_freq;
   dst.ctrl.qeq_tol = static_cast<real>(src.ctrl.qeq_tol);
@@ -110,8 +109,6 @@ inline ForceFieldTyped<real> convert_force_field(const ForceFieldHost& src)
   dst.ctrl.max_hbonds = src.ctrl.max_hbonds;
   dst.ctrl.tab_size = src.ctrl.tab_size;
   dst.ctrl.tab_rmin = static_cast<real>(src.ctrl.tab_rmin);
-  for (int i = 0; i < 8; ++i)
-    dst.ctrl.tap[i] = static_cast<real>(src.ctrl.tap[i]);
 
   dst.sbp.resize(src.sbp.size());
   for (size_t i = 0; i < src.sbp.size(); ++i) {
@@ -252,7 +249,6 @@ inline ForceFieldTyped<real> convert_force_field(const ForceFieldHost& src)
             src.ctrl.lgflag,
             src.ctrl.nonb_low,
             src.ctrl.nonb_cut,
-            src.ctrl.tap,
             e_vdw,
             dEvdw_dr,
             e_coul_u,

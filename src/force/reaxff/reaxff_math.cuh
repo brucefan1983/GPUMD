@@ -54,33 +54,7 @@ REAXFF_HD void eval_exp_ratio_211(real a, real b, real da, real db, real& f_val,
 }
 
 template <typename real>
-REAXFF_HD void init_taper_coeffs(double r_low, double r_cut, real tap[8])
-{
-  const double d1 = r_cut - r_low;
-  const double d7 = d1 * d1 * d1 * d1 * d1 * d1 * d1;
-  const double swa = r_low;
-  const double swb = r_cut;
-  const double swa2 = swa * swa;
-  const double swa3 = swa2 * swa;
-  const double swb2 = swb * swb;
-  const double swb3 = swb2 * swb;
-
-  tap[7] = static_cast<real>(20.0 / d7);
-  tap[6] = static_cast<real>(-70.0 * (swa + swb) / d7);
-  tap[5] = static_cast<real>(84.0 * (swa2 + 3.0 * swa * swb + swb2) / d7);
-  tap[4] = static_cast<real>(-35.0 * (swa3 + 9.0 * swa2 * swb + 9.0 * swa * swb2 + swb3) / d7);
-  tap[3] = static_cast<real>(140.0 * (swa3 * swb + 3.0 * swa2 * swb2 + swa * swb3) / d7);
-  tap[2] = static_cast<real>(-210.0 * (swa3 * swb2 + swa2 * swb3) / d7);
-  tap[1] = static_cast<real>(140.0 * swa3 * swb3 / d7);
-  tap[0] = static_cast<real>(
-    (-35.0 * swa3 * swb2 * swb2 + 21.0 * swa2 * swb3 * swb2 - 7.0 * swa * swb3 * swb3 +
-     swb3 * swb3 * swb) /
-    d7);
-}
-
-template <typename real>
-REAXFF_HD void
-eval_taper(real r, real r_low, real r_cut, const real /*tap*/[8], real& Tap, real& dTap)
+REAXFF_HD void eval_taper(real r, real r_low, real r_cut, real& Tap, real& dTap)
 {
   if (r <= r_low) {
     Tap = real(1.0);
@@ -102,12 +76,12 @@ eval_taper(real r, real r_low, real r_cut, const real /*tap*/[8], real& Tap, rea
 }
 
 template <typename real>
-REAXFF_HD real eval_qeq_H_ij(real r, real gamma_inv3, real r_low, real r_cut, const real tap[8])
+REAXFF_HD real eval_qeq_H_ij(real r, real gamma_inv3, real r_low, real r_cut)
 {
   real Tap, dTap;
-  eval_taper(r, r_low, r_cut, tap, Tap, dTap);
+  eval_taper(r, r_low, r_cut, Tap, dTap);
   const real denom = r_cbrt(r * r * r + gamma_inv3);
-  return Tap * c_qeq_ev<real>() / denom;
+  return Tap * c_ele_ev<real>() / denom;
 }
 
 // Evaluate vdW and unit-charge Coulomb energies & radial derivatives (in eV and eV/A).
@@ -121,14 +95,13 @@ REAXFF_HD void eval_nonbonded_components(
   int lgflag,
   real r_low,
   real r_cut,
-  const real tap[8],
   real& e_vdw_ev,
   real& dEvdw_dr_ev,
   real& e_coul_unit_ev,
   real& dEcoul_unit_dr_ev)
 {
   real Tap, dTap;
-  eval_taper(r, r_low, r_cut, tap, Tap, dTap);
+  eval_taper(r, r_low, r_cut, Tap, dTap);
 
   real e_vdw_kcal = real(0.0);
   real dEvdw_dr_kcal = real(0.0);
@@ -203,7 +176,6 @@ REAXFF_HD void eval_nonbonded_pair(
   int lgflag,
   real r_low,
   real r_cut,
-  const real tap[8],
   real& e_vdw_ev,
   real& e_coul_ev,
   real& dE_dr_ev)
@@ -217,7 +189,6 @@ REAXFF_HD void eval_nonbonded_pair(
     lgflag,
     r_low,
     r_cut,
-    tap,
     e_vdw_ev,
     dEvdw_dr_ev,
     e_coul_unit_ev,
@@ -245,76 +216,15 @@ eval_qeq_H_ij_table(real r, int gti, int gtj, int ti, int tj, const DeviceParams
     const real d = e1.e_coul - e0.e_coul;
     const real c2 = real(3.0) * d - real(2.0) * e0.m_coul - e1.m_coul;
     const real c3 = e0.m_coul + e1.m_coul - real(2.0) * d;
-    const real e_coul_unit = e0.e_coul + u * (e0.m_coul + u * (c2 + u * c3));
-    return e_coul_unit * qeq_over_ele<real>();
+    return e0.e_coul + u * (e0.m_coul + u * (c2 + u * c3));
   }
   const real gamma_inv3 = params.tbp[params.idx2(ti, tj)].gamma;
-  return eval_qeq_H_ij<real>(
-    r, gamma_inv3, params.ctrl.nonb_low, params.ctrl.nonb_cut, params.ctrl.tap);
+  return eval_qeq_H_ij<real>(r, gamma_inv3, params.ctrl.nonb_low, params.ctrl.nonb_cut);
 }
 
-// Fast cubic Hermite lookup for vdW + Coulomb energy and radial force (zero pow/exp/cbrt)
+// Fast cubic Hermite lookup for vdW + Coulomb energy and radial derivatives (zero pow/exp/cbrt)
 template <typename real>
 REAXFF_HD void eval_nonbonded_table(
-  real r,
-  real qi,
-  real qj,
-  int gti,
-  int gtj,
-  int ti,
-  int tj,
-  const DeviceParamsT<real>& params,
-  real& e_vdw_ev,
-  real& e_coul_ev,
-  real& dE_dr_ev)
-{
-  const int ntab = params.ctrl.tab_size;
-  if (ntab > 0 && params.lr_table != nullptr && r >= params.ctrl.tab_rmin) {
-    const real inv_dr = params.ctrl.tab_inv_dr;
-    const real x = (r - params.ctrl.tab_rmin) * inv_dr;
-    int idx = static_cast<int>(x);
-    if (idx >= ntab)
-      idx = ntab - 1;
-    const real u = x - static_cast<real>(idx);
-    const int base = (gti * params.num_gpumd_types + gtj) * (ntab + 1) + idx;
-    const LRTableEntryT<real>& e0 = params.lr_table[base];
-    const LRTableEntryT<real>& e1 = params.lr_table[base + 1];
-
-    const real dv = e1.e_vdw - e0.e_vdw;
-    const real v2 = real(3.0) * dv - real(2.0) * e0.m_vdw - e1.m_vdw;
-    const real v3 = e0.m_vdw + e1.m_vdw - real(2.0) * dv;
-    e_vdw_ev = e0.e_vdw + u * (e0.m_vdw + u * (v2 + u * v3));
-    const real dEvdw_dr = (e0.m_vdw + u * (real(2.0) * v2 + u * real(3.0) * v3)) * inv_dr;
-
-    const real dc = e1.e_coul - e0.e_coul;
-    const real c2 = real(3.0) * dc - real(2.0) * e0.m_coul - e1.m_coul;
-    const real c3 = e0.m_coul + e1.m_coul - real(2.0) * dc;
-    const real qiqj = qi * qj;
-    e_coul_ev = qiqj * (e0.e_coul + u * (e0.m_coul + u * (c2 + u * c3)));
-    const real dEcoul_dr = qiqj * (e0.m_coul + u * (real(2.0) * c2 + u * real(3.0) * c3)) * inv_dr;
-
-    dE_dr_ev = dEvdw_dr + dEcoul_dr;
-    return;
-  }
-
-  eval_nonbonded_pair<real>(
-    r,
-    qi,
-    qj,
-    params.tbp[params.idx2(ti, tj)],
-    params.gp[28],
-    params.ctrl.vdw_type,
-    params.ctrl.lgflag,
-    params.ctrl.nonb_low,
-    params.ctrl.nonb_cut,
-    params.ctrl.tap,
-    e_vdw_ev,
-    e_coul_ev,
-    dE_dr_ev);
-}
-
-template <typename real>
-REAXFF_HD void eval_nonbonded_table_ext(
   real r,
   real qi,
   real qj,
@@ -365,7 +275,6 @@ REAXFF_HD void eval_nonbonded_table_ext(
     params.ctrl.lgflag,
     params.ctrl.nonb_low,
     params.ctrl.nonb_cut,
-    params.ctrl.tap,
     e_vdw_ev,
     dEvdw_dr_ev,
     e_coul_unit_ev,

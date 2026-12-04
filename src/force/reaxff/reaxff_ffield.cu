@@ -215,6 +215,7 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
   };
 
   int detected_vdw_type = 0;
+  bool vdw_type_mismatch = false;
 
   for (int i = 0; i < ntypes; ++i) {
     auto& s = ff.sbp[i];
@@ -315,20 +316,29 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
       s.lgre = 0.0;
     }
 
+    int atom_vdw_type = 0;
     if (s.rcore2 > 0.01 && s.acore2 > 0.01) {
-      if (s.gamma_w > 0.5) {
-        if (detected_vdw_type == 0)
-          detected_vdw_type = 3;
-      } else {
-        if (detected_vdw_type == 0)
-          detected_vdw_type = 2;
-      }
+      atom_vdw_type = (s.gamma_w > 0.5) ? 3 : 2;
     } else if (s.gamma_w > 0.5) {
-      if (detected_vdw_type == 0)
-        detected_vdw_type = 1;
+      atom_vdw_type = 1;
+    }
+    if (atom_vdw_type != 0) {
+      if (detected_vdw_type == 0) {
+        detected_vdw_type = atom_vdw_type;
+      } else if (atom_vdw_type != detected_vdw_type) {
+        vdw_type_mismatch = true;
+      }
     }
   }
   ff.ctrl.vdw_type = (detected_vdw_type == 0) ? 1 : detected_vdw_type;
+  if (vdw_type_mismatch) {
+    std::fprintf(
+      stderr,
+      "Warning: ReaxFF force field %s has inconsistent per-element vdW shielding/inner-wall "
+      "flags; using first detected vdw_type = %d.\n",
+      filename.c_str(),
+      ff.ctrl.vdw_type);
+  }
 
   for (int i = 0; i < ntypes; ++i) {
     if (ff.sbp[i].mass < 21.0 && ff.sbp[i].valency_val != ff.sbp[i].valency_boc) {
@@ -621,26 +631,34 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
       return false;
     }
 
-    if (j >= 0 && m >= 0) {
-      if (j < ntypes && k >= 0 && k < ntypes && l >= 0 && l < ntypes && m < ntypes) {
-        tor_flag[idx4(j, k, l, m)] = 1;
-        tor_flag[idx4(m, l, k, j)] = 1;
-        ff.fbp[idx4(j, k, l, m)].cnt = 1;
-        ff.fbp[idx4(j, k, l, m)].prm[0] = prm;
-        ff.fbp[idx4(m, l, k, j)].cnt = 1;
-        ff.fbp[idx4(m, l, k, j)].prm[0] = prm;
+    // Priority in tor_flag: 2 = exact (j,k,l,m), 1 = single-sided wildcard, 0 = unset/double
+    // wildcard
+    auto set_tor = [&](int a, int b, int c, int d, int prio) {
+      const size_t id = idx4(a, b, c, d);
+      if (tor_flag[id] <= prio) {
+        tor_flag[id] = prio;
+        ff.fbp[id].cnt = 1;
+        ff.fbp[id].prm[0] = prm;
       }
-    } else if (k >= 0 && k < ntypes && l >= 0 && l < ntypes) {
+    };
+    if (j >= 0 && m >= 0) {
+      set_tor(j, k, l, m, 2);
+      set_tor(m, l, k, j, 2);
+    } else if (j < 0 && m >= 0) {
+      for (int p = 0; p < ntypes; ++p) {
+        set_tor(p, k, l, m, 1);
+        set_tor(m, l, k, p, 1);
+      }
+    } else if (j >= 0 && m < 0) {
+      for (int o = 0; o < ntypes; ++o) {
+        set_tor(j, k, l, o, 1);
+        set_tor(o, l, k, j, 1);
+      }
+    } else {
       for (int p = 0; p < ntypes; ++p) {
         for (int o = 0; o < ntypes; ++o) {
-          if (tor_flag[idx4(p, k, l, o)] == 0) {
-            ff.fbp[idx4(p, k, l, o)].cnt = 1;
-            ff.fbp[idx4(p, k, l, o)].prm[0] = prm;
-          }
-          if (tor_flag[idx4(o, l, k, p)] == 0) {
-            ff.fbp[idx4(o, l, k, p)].cnt = 1;
-            ff.fbp[idx4(o, l, k, p)].prm[0] = prm;
-          }
+          set_tor(p, k, l, o, 0);
+          set_tor(o, l, k, p, 0);
         }
       }
     }
@@ -703,7 +721,6 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
     err = filename + ": invalid taper cutoffs (require 0 <= nonb_low < nonb_cut)";
     return false;
   }
-  init_taper_coeffs<double>(ff.ctrl.nonb_low, ff.ctrl.nonb_cut, ff.ctrl.tap);
   return true;
 }
 
@@ -793,14 +810,7 @@ bool parse_wrapper_and_ffield(
         return false;
       }
       ff.ctrl.qeq_maxiter = ival;
-    } else if (key == "qeq_freq") {
-      if (!parse_int(val, wname, wline, ival, err))
-        return false;
-      if (ival != 1) {
-        err = "ReaxFF 'qeq_freq' currently only supports 1 (every force evaluation)";
-        return false;
-      }
-      ff.ctrl.qeq_freq = ival;
+
     } else if (key == "qeq_check_freq") {
       if (!parse_int(val, wname, wline, ival, err))
         return false;
@@ -927,9 +937,6 @@ bool parse_wrapper_and_ffield(
   if (ff.ctrl.nonb_low < 0.0 || ff.ctrl.nonb_cut <= ff.ctrl.nonb_low) {
     err = "Invalid ReaxFF nonbonded taper cutoffs: require 0 <= nonb_low < nonb_cut";
     return false;
-  }
-  if (override_nonb_low || override_nonb_cut) {
-    init_taper_coeffs<double>(ff.ctrl.nonb_low, ff.ctrl.nonb_cut, ff.ctrl.tap);
   }
 
   for (int n = 0; n < num_types; ++n) {
