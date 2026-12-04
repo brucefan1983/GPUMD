@@ -334,8 +334,6 @@ REAXFF_HD real eval_uncorrected_bo(
   dBOp_pi2_dr = Cln_BOp_pi2 * BO_pi2;
 
   BO_s -= bo_cut;
-  if (BO_s < real(0.0))
-    BO_s = real(0.0);
   BO = BO_s + BO_pi + BO_pi2;
   return BO;
 }
