@@ -435,7 +435,7 @@ __global__ void gpu_qeq_push_hist_and_sum(
 template <typename real>
 __global__ void gpu_qeq_combine_charges(
   const int N,
-  const double* __restrict__ d_scalars,
+  const real u,
   const real* __restrict__ g_s,
   const real* __restrict__ g_t,
   real* q_real,
@@ -445,9 +445,6 @@ __global__ void gpu_qeq_combine_charges(
   if (i >= N)
     return;
 
-  const double sum_t = d_scalars[SC_SUM_T];
-  const real u =
-    (fabs(sum_t) > 1.0e-30) ? static_cast<real>(d_scalars[SC_SUM_S] / sum_t) : real(0.0);
   const real qi = g_s[i] - u * g_t[i];
   q_real[i] = qi;
   q_float[i] = static_cast<float>(qi);
@@ -481,7 +478,6 @@ __global__ void gpu_qeq_build_adjoint_rhs(
   const double yk = g_y[k];
   const double zk = g_z[k];
   const real qk = g_q[k];
-  const real ele_over_qeq = real(1.0) / qeq_over_ele<real>();
 
   real px = real(0.0), py = real(0.0), pz = real(0.0);
   real hq_sum = real(0.0);
@@ -489,7 +485,7 @@ __global__ void gpu_qeq_build_adjoint_rhs(
   const size_t row = static_cast<size_t>(k) * max_nbrs;
   for (int m = 0; m < nn; ++m) {
     const int j = g_H_nbr[row + m];
-    const real h_coul = g_H_val[row + m] * ele_over_qeq;
+    const real h_coul = g_H_val[row + m];
     const real hq = h_coul * r_ldg(&g_q[j]);
     real xkj = static_cast<real>(r_ldg(&g_x[j]) - xk);
     real ykj = static_cast<real>(r_ldg(&g_y[j]) - yk);
@@ -831,11 +827,23 @@ void ReaxFFEngine<real>::solve_qeq(
 
   gpu_qeq_push_hist_and_sum<real><<<grid, QEQ_BLOCK_SIZE>>>(
     N, qeq_s_.data(), qeq_t_.data(), qeq_s_hist_.data(), qeq_t_hist_.data(), qeq_scalars_.data());
+  GPU_CHECK_KERNEL
+
+  double h_sum_st[2] = {0.0, 0.0};
+  qeq_scalars_.copy_to_host(h_sum_st, 2, SC_SUM_S);
+  if (
+    !std::isfinite(h_sum_st[0]) || !std::isfinite(h_sum_st[1]) ||
+    std::fabs(h_sum_st[1]) <= 1.0e-30) {
+    qeq_hist_count_ = 0;
+    PRINT_INPUT_ERROR("ReaxFF QEq encountered degenerate or non-finite sum(t); cannot enforce "
+                      "charge neutrality.\n");
+  }
   if (qeq_hist_count_ < QEQ_HIST_LEN)
     ++qeq_hist_count_;
 
+  const real u = static_cast<real>(h_sum_st[0] / h_sum_st[1]);
   gpu_qeq_combine_charges<real><<<grid, QEQ_BLOCK_SIZE>>>(
-    N, qeq_scalars_.data(), qeq_s_.data(), qeq_t_.data(), charge_.data(), charge_float_.data());
+    N, u, qeq_s_.data(), qeq_t_.data(), charge_.data(), charge_float_.data());
   GPU_CHECK_KERNEL
 }
 
@@ -844,10 +852,8 @@ void ReaxFFEngine<real>::solve_qeq_virial_adjoint(
   Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position)
 {
   if (box.pbc_x != 0 || box.pbc_y != 0 || box.pbc_z != 0) {
-    PRINT_INPUT_ERROR(
-      "ReaxFF per-atom virial / heat-current diagnostics with dynamic QEq (qeq 1) are currently "
-      "only supported for non-periodic systems (pbc 0 0 0). Use qeq 0 for periodic per-atom "
-      "virial / heat-current calculations, or disable per-atom virial output for periodic QEq MD.");
+    PRINT_INPUT_ERROR("ReaxFF per-atom virial/heat current with qeq 1 requires non-periodic "
+                      "boundaries (pbc 0 0 0).");
   }
 
   const int N = num_atoms_;
@@ -858,6 +864,9 @@ void ReaxFFEngine<real>::solve_qeq_virial_adjoint(
 
   double h_sum_t = 0.0;
   qeq_scalars_.copy_to_host(&h_sum_t, 1, SC_SUM_T);
+  if (!std::isfinite(h_sum_t) || std::fabs(h_sum_t) <= 1.0e-30) {
+    PRINT_INPUT_ERROR("ReaxFF QEq virial adjoint encountered degenerate or non-finite sum(t).\n");
+  }
 
   gpu_qeq_build_adjoint_rhs<real><<<grid, QEQ_BLOCK_SIZE>>>(
     d_params_,
