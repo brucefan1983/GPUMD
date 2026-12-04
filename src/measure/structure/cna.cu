@@ -36,6 +36,7 @@ Major contributors:
 #include "utilities/read_file.cuh"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace
 {
@@ -49,8 +50,52 @@ constexpr int PHASE_HEX_DIAMOND = 6;
 constexpr int MAX_CNA_PHASES = 7;
 constexpr int MAX_CNA_NEIGHBORS = 14;
 constexpr double CNA_TIE_TOL = 1.0e-14;
-constexpr double CNA_12_FACTOR = 1.2071067811865475; // (1 + sqrt(2)) / 2
+constexpr double CNA_12_FACTOR = 1.2071067811865475;      // (1 + sqrt(2)) / 2
 constexpr double CNA_INV_SQRT3_HALF = 1.1547005383792517; // 2 / sqrt(3)
+
+void prepare_cna_cell_grid(Box& box, const double cutoff, int num_bins[3])
+{
+  if (box.is_small_box(cutoff)) {
+    PRINT_INPUT_ERROR("The box has a thickness <= 2 CNA radial cutoffs in a periodic direction.\n"
+                      "Please increase the box size or reduce the CNA cutoff.");
+  }
+
+  const double cell_width = 0.5 * cutoff;
+  if (!std::isfinite(1.0 / cell_width)) {
+    PRINT_INPUT_ERROR("The CNA search cutoff is too small for cell binning.");
+  }
+
+  // Box::get_num_bins and find_cell_list use int dimensions, cell IDs, and cell counts.
+  // Check the grid before either helper converts or multiplies those dimensions.
+  constexpr int max_cells = std::numeric_limits<int>::max();
+  const int periodic[3] = {box.pbc_x, box.pbc_y, box.pbc_z};
+  const double volume = box.get_volume();
+  int num_cells = 1;
+  for (int d = 0; d < 3; ++d) {
+    if (!periodic[d]) {
+      continue;
+    }
+    const double bins = std::floor((volume / box.get_area(d)) / cell_width);
+    // Leave room for the neighbor search's +2 offset before wrapping each index.
+    if (!(bins >= 1.0 && bins <= max_cells - 2) || static_cast<int>(bins) > max_cells / num_cells) {
+      PRINT_INPUT_ERROR("The CNA cell grid exceeds the supported number of bins.\n"
+                        "Please increase the CNA search cutoff.");
+    }
+    num_cells *= static_cast<int>(bins);
+  }
+
+  box.get_num_bins(cell_width, num_bins);
+  // The shared cell-ID routine uses these scales even for the single nonperiodic bin.
+  if (!box.pbc_x) {
+    box.thickness_x = 0.0;
+  }
+  if (!box.pbc_y) {
+    box.thickness_y = 0.0;
+  }
+  if (!box.pbc_z) {
+    box.thickness_z = 0.0;
+  }
+}
 
 __device__ __forceinline__ int popcount16(unsigned int v)
 {
@@ -60,8 +105,8 @@ __device__ __forceinline__ int popcount16(unsigned int v)
   return static_cast<int>((v + (v >> 8)) & 0x1Fu);
 }
 
-__device__ __forceinline__ bool is_connected_6_cycle(
-  const unsigned int cn_mask, const unsigned int* adj, const int num_verts)
+__device__ __forceinline__ bool
+is_connected_6_cycle(const unsigned int cn_mask, const unsigned int* adj, const int num_verts)
 {
   int start_bit = -1;
   for (int w = 0; w < num_verts; ++w) {
@@ -225,9 +270,7 @@ __device__ __forceinline__ void insert_sorted_neighbor(
 {
   int pos = count;
   for (int k = 0; k < count; ++k) {
-    if (
-      d2 < d2_arr[k] - CNA_TIE_TOL ||
-      (fabs(d2 - d2_arr[k]) <= CNA_TIE_TOL && n2 < id_arr[k])) {
+    if (d2 < d2_arr[k] - CNA_TIE_TOL || (fabs(d2 - d2_arr[k]) <= CNA_TIE_TOL && n2 < id_arr[k])) {
       pos = k;
       break;
     }
@@ -606,10 +649,9 @@ void CNA::find_cna(
   const int num_selected,
   const int* selected_atoms)
 {
-  if (box.is_small_box(rc_)) {
-    PRINT_INPUT_ERROR("The box has a thickness <= 2 CNA radial cutoffs in a periodic direction.\n"
-                      "Please increase the box size or reduce the CNA cutoff.");
-  }
+  Box cell_box = box;
+  int num_bins[3];
+  prepare_cna_cell_grid(cell_box, rc_, num_bins);
 
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
   CHECK(gpuMemset(phase_counts_.data(), 0, sizeof(int) * num_phases));
@@ -618,14 +660,12 @@ void CNA::find_cna(
   }
 
   const double rc_cell_list = 0.5 * rc_;
-  const double rc_inv_cell_list = 2.0 / rc_;
-  int num_bins[3];
-  box.get_num_bins(rc_cell_list, num_bins);
+  const double rc_inv_cell_list = 1.0 / rc_cell_list;
 
   find_cell_list(
     rc_cell_list,
     num_bins,
-    box,
+    cell_box,
     position,
     cell_scan_,
     cell_count_,
@@ -636,7 +676,7 @@ void CNA::find_cna(
     gpu_find_nn4<<<(N - 1) / 256 + 1, 256>>>(
       N,
       rc_ * rc_,
-      box,
+      cell_box,
       cell_count_.data(),
       cell_count_sum_.data(),
       cell_contents_.data(),
@@ -660,7 +700,7 @@ void CNA::find_cna(
     adaptive_,
     diamond_,
     rc_ * rc_,
-    box,
+    cell_box,
     cell_count_.data(),
     cell_count_sum_.data(),
     cell_contents_.data(),
@@ -690,10 +730,9 @@ void CNA::pre_run(
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("CNA sampling interval should not exceed the number of MD steps.\n");
   }
-  if (box.is_small_box(rc_)) {
-    PRINT_INPUT_ERROR("The box has a thickness <= 2 CNA radial cutoffs in a periodic direction.\n"
-                      "Please increase the box size or reduce the CNA cutoff.");
-  }
+  Box cell_box = box;
+  int num_bins[3];
+  prepare_cna_cell_grid(cell_box, rc_, num_bins);
 
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
   phase_counts_.resize(num_phases, 0);
@@ -749,8 +788,8 @@ void CNA::end_of_step(
   const int* selected_atoms = nullptr;
   if (grouping_method_ >= 0) {
     num_selected = group[grouping_method_].cpu_size[group_id_];
-    selected_atoms = group[grouping_method_].contents.data() +
-                     group[grouping_method_].cpu_size_sum[group_id_];
+    selected_atoms =
+      group[grouping_method_].contents.data() + group[grouping_method_].cpu_size_sum[group_id_];
   }
 
   find_cna(

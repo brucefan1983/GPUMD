@@ -5,7 +5,8 @@
 ``compute_cna``
 ===============
 
-This keyword computes crystal structure counts on the fly using Common Neighbor Analysis (CNA), supporting both parameter-free adaptive CNA (a-CNA) with optional extended diamond identification and conventional fixed-cutoff CNA.
+This keyword counts atoms in each local structure class on the fly using Common Neighbor Analysis (CNA).
+It supports adaptive CNA (a-CNA), which computes local bond cutoffs from the neighbor distances, and conventional fixed-cutoff CNA.
 It works for both classical :term:`MD` (including hybrid :term:`MC`/:term:`MD`) and :term:`PIMD`.
 
 Syntax
@@ -29,6 +30,7 @@ Parameters
 * :attr:`group` *(optional)* restricts structure counting to center atoms belonging to :attr:`group_id` of :attr:`grouping_method`, while retaining all atoms in the simulation box as candidate neighbors so local coordination shells at group boundaries remain intact.
 
 In every periodic direction, the simulation box thickness must be greater than twice the radial search cutoff (:math:`2\,r_{\mathrm{max}}` in :attr:`adaptive` mode or :math:`2\,r_c` in :attr:`cutoff` mode; small boxes with thickness :math:`\le 2` cutoffs are rejected).
+The radial search cutoff also sets the cell width for neighbor searching. A cutoff that is too small relative to the box can require more cells than GPUMD can index. If the cell grid is rejected for this reason, increase :attr:`rc_max` or :attr:`rc`, as appropriate for the analysis.
 Specify ``compute_cna`` before each :ref:`run <kw_run>` that should produce output.
 For path-integral runs (:term:`PIMD`, :term:`RPMD`, and :term:`TRPMD`), the calculation uses the positions of bead 0, following :ref:`compute_rdf <kw_compute_rdf>`.
 
@@ -85,3 +87,4 @@ and for 14-coordinated ``BCC`` structures from :math:`r_{(1)} \le \dots \le r_{(
    r_{\mathrm{cut}}^{\mathrm{bcc}} = \frac{1 + \sqrt{2}}{2} \left[ \frac{1}{14} \left( \sum_{m=1}^{8} \frac{r_{(m)}}{\sqrt{3}/2} + \sum_{m=9}^{14} r_{(m)} \right) \right].
 
 When :attr:`diamond` is enabled in :attr:`adaptive` mode, for each atom whose 4 nearest neighbors mutually include it among their own 4 nearest neighbors, the 12 second-nearest neighbors are assembled by vector addition and tested with the 12-neighbor adaptive CNA criterion above, classifying ``FCC``-like second-neighbor cages as ``CUBIC_DIAMOND`` and ``HCP``-like cages as ``HEX_DIAMOND``.
+These labels describe the local coordination of individual atoms.

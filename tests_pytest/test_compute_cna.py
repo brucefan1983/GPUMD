@@ -692,3 +692,40 @@ def test_compute_cna_invalid_inputs_rejected(
     out = res.stdout + res.stderr
     assert res.returncode != 0, f"Expected failure for `{cna_line}`, but GPUMD succeeded!"
     assert expected_err in out, f"Expected `{expected_err}` in output for `{cna_line}`, got:\n{out}"
+
+
+@pytest.mark.parametrize("options", ["cutoff 0.015625", "adaptive rc_max 0.015625", "cutoff 1e-9"])
+def test_cna_rejects_grid_index_overflow(tmp_path: Path, gpumd_command: list[str], options: str) -> None:
+    # The first two cutoffs require 2048**3 bins, while the last overflows even a single axis.
+    atoms = Atoms(
+        "Ar4", positions=[(1, 1, 1), (1, 5, 5), (5, 1, 5), (5, 5, 1)], cell=[16] * 3, pbc=True
+    )
+    _write_extxyz(tmp_path / "model.xyz", atoms)
+    _write_lj_potential(tmp_path / "lj.txt", ["Ar"])
+    (tmp_path / "run.in").write_text(
+        "potential lj.txt\ntime_step 0.0\nvelocity 1\nensemble nve\n"
+        f"compute_cna 1 {options}\nrun 1\n",
+        encoding="utf-8",
+    )
+    res = _run_gpumd(gpumd_command, tmp_path)
+    assert res.returncode != 0
+    assert "The CNA cell grid exceeds the supported number of bins" in res.stdout + res.stderr
+    assert not (tmp_path / "cna.out").exists()
+
+
+def test_cna_tiny_cutoff_in_nonperiodic_box(tmp_path: Path, gpumd_command: list[str]) -> None:
+    atoms = Atoms(
+        "Ar4", positions=[(1, 1, 1), (1, 5, 5), (5, 1, 5), (5, 5, 1)], cell=[16] * 3, pbc=False
+    )
+    _write_extxyz(tmp_path / "model.xyz", atoms)
+    _write_lj_potential(tmp_path / "lj.txt", ["Ar"])
+    (tmp_path / "run.in").write_text(
+        "potential lj.txt\ntime_step 0.0\nvelocity 1\nensemble nve\n"
+        "compute_cna 1 cutoff 1e-9\nrun 1\n",
+        encoding="utf-8",
+    )
+    res = _run_gpumd(gpumd_command, tmp_path)
+    assert res.returncode == 0, res.stdout + res.stderr
+    _, rows = _parse_cna_out(tmp_path / "cna.out")
+    assert len(rows) == 1
+    np.testing.assert_array_equal(rows[0][1], [4, 0, 0, 0, 0])
