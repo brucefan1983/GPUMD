@@ -154,7 +154,7 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
   AtomBondStateT<real> st{};
   st.total_bo_p = total_bo_p;
   st.Delta_p = total_bo_p - sbp_i.valency;
-  st.Delta_boc = total_bo_p - sbp_i.valency_boc;
+  st.Delta_boc = total_bo_p - sbp_i.valency_val;
   g_state[i] = st;
 }
 
