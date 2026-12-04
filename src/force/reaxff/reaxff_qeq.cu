@@ -838,6 +838,7 @@ void ReaxFFEngine<real>::solve_qeq(
     PRINT_INPUT_ERROR("ReaxFF QEq encountered degenerate or non-finite sum(t); cannot enforce "
                       "charge neutrality.\n");
   }
+  qeq_last_sum_t_ = h_sum_st[1];
   if (qeq_hist_count_ < QEQ_HIST_LEN)
     ++qeq_hist_count_;
 
@@ -853,7 +854,7 @@ void ReaxFFEngine<real>::solve_qeq_virial_adjoint(
 {
   if (box.pbc_x != 0 || box.pbc_y != 0 || box.pbc_z != 0) {
     PRINT_INPUT_ERROR("ReaxFF per-atom virial/heat current with qeq 1 requires non-periodic "
-                      "boundaries (pbc 0 0 0).");
+                      "boundaries (pbc 0 0 0).\n");
   }
 
   const int N = num_atoms_;
@@ -862,8 +863,7 @@ void ReaxFFEngine<real>::solve_qeq_virial_adjoint(
   const int atoms_per_block = QEQ_BLOCK_SIZE / QEQ_SPMV_LANES;
   const int spmv_grid = (N + atoms_per_block - 1) / atoms_per_block;
 
-  double h_sum_t = 0.0;
-  qeq_scalars_.copy_to_host(&h_sum_t, 1, SC_SUM_T);
+  const double h_sum_t = qeq_last_sum_t_;
   if (!std::isfinite(h_sum_t) || std::fabs(h_sum_t) <= 1.0e-30) {
     PRINT_INPUT_ERROR("ReaxFF QEq virial adjoint encountered degenerate or non-finite sum(t).\n");
   }

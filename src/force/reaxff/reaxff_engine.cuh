@@ -111,6 +111,7 @@ private:
   GPU_Vector<real> qeq_adj_lam_; // 3 * N (only populated when need_peratom_virial_)
   GPU_Vector<double> qeq_scalars_;
   int qeq_hist_count_ = 0;
+  double qeq_last_sum_t_ = 0.0;
 
   void upload_parameters();
   void allocate_buffers(int num_atoms);

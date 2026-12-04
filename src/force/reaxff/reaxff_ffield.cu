@@ -953,6 +953,37 @@ bool parse_wrapper_and_ffield(
     }
     ff.type_map[n] = found;
   }
+
+  // Validate vdW denominators only for active GPUMD element pairs (leaves unused placeholders
+  // untouched)
+  const int vdw_type = ff.ctrl.vdw_type;
+  if ((vdw_type == 1 || vdw_type == 3) && (!std::isfinite(ff.gp[28]) || ff.gp[28] <= 0.0)) {
+    err = resolved_path + ": invalid general parameter gp[28] (p_vdW1) for shielded vdW";
+    return false;
+  }
+  for (int gi = 0; gi < num_types; ++gi) {
+    const int ti = ff.type_map[gi];
+    for (int gj = gi; gj < num_types; ++gj) {
+      const int tj = ff.type_map[gj];
+      const auto& twbp = ff.tbp[ti * ff.num_ff_types + tj];
+      const std::string pair_name = ff.gpumd_symbols[gi] + "-" + ff.gpumd_symbols[gj];
+      if (!std::isfinite(twbp.r_vdW) || twbp.r_vdW <= 0.0) {
+        err = resolved_path + ": invalid r_vdW <= 0 for active pair " + pair_name;
+        return false;
+      }
+      if (
+        (vdw_type == 1 || vdw_type == 3) && (!std::isfinite(twbp.gamma_w) || twbp.gamma_w <= 0.0)) {
+        err = resolved_path + ": invalid gamma_w <= 0 for active pair " + pair_name +
+              " under vdw_type " + std::to_string(vdw_type);
+        return false;
+      }
+      if ((vdw_type == 2 || vdw_type == 3) && (!std::isfinite(twbp.rcore) || twbp.rcore <= 0.0)) {
+        err = resolved_path + ": invalid rcore <= 0 for active pair " + pair_name +
+              " under vdw_type " + std::to_string(vdw_type);
+        return false;
+      }
+    }
+  }
   return true;
 }
 
