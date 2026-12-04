@@ -13,6 +13,7 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+#include "force/nep_heat_current.cuh"
 #include "model/box.cuh"
 #include "nep_charge.cuh"
 #include "utilities/common.cuh"
@@ -561,7 +562,6 @@ static __global__ void find_force_angular_small_box(
   }
 }
 
-template <typename Output>
 static __global__ void accumulate_charge_gradient_radial_small_box(
   const NEP_Charge::ParaMB paramb,
   const NEP_Charge::ANN annmb,
@@ -575,7 +575,7 @@ static __global__ void accumulate_charge_gradient_radial_small_box(
   const float* g_y12,
   const float* g_z12,
   const float* g_charge_derivative,
-  Output output)
+  Source_Gradient output)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n1 < N2) {
@@ -614,7 +614,6 @@ static __global__ void accumulate_charge_gradient_radial_small_box(
   }
 }
 
-template <typename Output>
 static __global__ void accumulate_charge_gradient_angular_small_box(
   NEP_Charge::ParaMB paramb,
   NEP_Charge::ANN annmb,
@@ -629,7 +628,7 @@ static __global__ void accumulate_charge_gradient_angular_small_box(
   const float* g_z12,
   const float* g_charge_derivative,
   const float* g_sum_fxyz,
-  Output output)
+  Source_Gradient output)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n1 < N2) {

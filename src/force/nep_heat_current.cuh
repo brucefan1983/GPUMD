@@ -77,41 +77,35 @@ inline bool need_nep_peratom_energy(const RunInput& run_input)
   return false;
 }
 
-struct BEC_Gradient {
+struct Source_Gradient {
   float* bec_;
-
-  __device__ void
-  add(int N, int center, int neighbor, const float displacement[3], const float gradient[3]) const
-  {
-    for (int row = 0; row < 3; ++row) {
-      for (int col = 0; col < 3; ++col) {
-        const float value = 0.5f * (displacement[row] * gradient[col]);
-        const int offset = (3 * row + col) * N;
-        atomicAdd(bec_ + center + offset, value);
-        atomicAdd(bec_ + neighbor + offset, -value);
-      }
-    }
-  }
-};
-
-struct Heat_Gradient {
   const float* moment_;
   double* virial_;
 
   __device__ void
-  add(int N, int center, int neighbor, const float[3], const float gradient[3]) const
+  add(int N, int center, int neighbor, const float displacement[3], const float gradient[3]) const
   {
-    if (center == neighbor) {
-      return;
+    if (bec_) {
+      for (int row = 0; row < 3; ++row) {
+        for (int col = 0; col < 3; ++col) {
+          const float value = 0.5f * (displacement[row] * gradient[col]);
+          const int offset = (3 * row + col) * N;
+          atomicAdd(bec_ + center + offset, value);
+          atomicAdd(bec_ + neighbor + offset, -value);
+        }
+      }
     }
-    const int component[3][3] = {{0, 3, 4}, {6, 1, 5}, {7, 8, 2}};
-    for (int row = 0; row < 3; ++row) {
-      const float moment = moment_[center + row * N];
-      for (int col = 0; col < 3; ++col) {
-        const double value = double(moment * gradient[col]);
-        const int offset = component[row][col] * N;
-        atomicAdd(virial_ + neighbor + offset, value);
-        atomicAdd(virial_ + center + offset, -value);
+    if (moment_ && center != neighbor) {
+      const unsigned char component[3][3] = {{0, 3, 4}, {6, 1, 5}, {7, 8, 2}};
+#pragma unroll 1
+      for (int row = 0; row < 3; ++row) {
+        const float moment = moment_[center + row * N];
+        for (int col = 0; col < 3; ++col) {
+          const double value = double(moment * gradient[col]);
+          const int offset = component[row][col] * N;
+          atomicAdd(virial_ + neighbor + offset, value);
+          atomicAdd(virial_ + center + offset, -value);
+        }
       }
     }
   }

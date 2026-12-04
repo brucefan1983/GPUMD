@@ -502,8 +502,7 @@ static __global__ void find_force_angular_small_box(
   }
 }
 
-template <typename Output>
-static __global__ void find_bec_radial_small_box(
+static __global__ void accumulate_source_gradient_radial_small_box(
   const NEP_Charge_VDW::ParaMB paramb,
   const NEP_Charge_VDW::ANN annmb,
   const int N,
@@ -515,8 +514,8 @@ static __global__ void find_bec_radial_small_box(
   const float* g_x12,
   const float* g_y12,
   const float* g_z12,
-  const float* g_charge_derivative,
-  Output output)
+  const float* g_source_derivative,
+  Source_Gradient output)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n1 < N2) {
@@ -544,7 +543,7 @@ static __global__ void find_bec_radial_small_box(
             t1 * paramb.num_types + t2, n, k, paramb.n_max_radial, paramb.basis_size_radial);
           gnp12 += fnp12[k] * annmb.c[c_index];
         }
-        const float tmp12 = g_charge_derivative[n1 + n * N] * gnp12 * d12inv;
+        const float tmp12 = g_source_derivative[n1 + n * N] * gnp12 * d12inv;
         for (int d = 0; d < 3; ++d) {
           f12[d] += tmp12 * r12[d];
         }
@@ -555,8 +554,7 @@ static __global__ void find_bec_radial_small_box(
   }
 }
 
-template <typename Output>
-static __global__ void find_bec_angular_small_box(
+static __global__ void accumulate_source_gradient_angular_small_box(
   NEP_Charge_VDW::ParaMB paramb,
   NEP_Charge_VDW::ANN annmb,
   const int N,
@@ -568,16 +566,16 @@ static __global__ void find_bec_angular_small_box(
   const float* g_x12,
   const float* g_y12,
   const float* g_z12,
-  const float* g_charge_derivative,
+  const float* g_source_derivative,
   const float* g_sum_fxyz,
-  Output output)
+  Source_Gradient output)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n1 < N2) {
     float Fp[MAX_DIM_ANGULAR] = {0.0f};
     float sum_fxyz[NUM_OF_ABC * MAX_NUM_N];
     for (int d = 0; d < paramb.dim_angular; ++d) {
-      Fp[d] = g_charge_derivative[(paramb.n_max_radial + 1 + d) * N + n1];
+      Fp[d] = g_source_derivative[(paramb.n_max_radial + 1 + d) * N + n1];
     }
     for (int n = 0; n < paramb.n_max_angular + 1; ++n) {
       for (int abc = 0; abc < (paramb.L_max + 1) * (paramb.L_max + 1) - 1; ++abc) {
