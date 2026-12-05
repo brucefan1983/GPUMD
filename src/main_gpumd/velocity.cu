@@ -477,12 +477,17 @@ void Velocity::apply_ramp(
   if (count == 0) {
     return;
   }
-  const int* contents = selected_group == nullptr
-                          ? nullptr
-                          : selected_group->contents.data() + selected_group->cpu_size_sum[group_label];
+  const int* contents = selected_group == nullptr ? nullptr
+                                                  : selected_group->contents.data() +
+                                                      selected_group->cpu_size_sum[group_label];
   const int block_size = 128;
   apply_velocity_ramp<<<(count - 1) / block_size + 1, block_size>>>(
-    count, contents, vlo, vhi, clo, chi,
+    count,
+    contents,
+    vlo,
+    vhi,
+    clo,
+    chi,
     atom.position_per_atom.data() + dim * N,
     atom.velocity_per_atom.data() + vdim * N);
   GPU_CHECK_KERNEL

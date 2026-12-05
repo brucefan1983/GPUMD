@@ -428,12 +428,14 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
   }
 
   double vlo, vhi, clo, chi;
-  if (!is_valid_real(tokens[2], &vlo) || !is_valid_real(tokens[3], &vhi) ||
-      !std::isfinite(vlo * TIME_UNIT_CONVERSION) || !std::isfinite(vhi * TIME_UNIT_CONVERSION)) {
+  if (
+    !is_valid_real(tokens[2], &vlo) || !is_valid_real(tokens[3], &vhi) ||
+    !std::isfinite(vlo * TIME_UNIT_CONVERSION) || !std::isfinite(vhi * TIME_UNIT_CONVERSION)) {
     PRINT_INPUT_ERROR("velocity_ramp endpoint velocities should be finite real numbers.");
   }
-  if (!is_valid_real(tokens[5], &clo) || !is_valid_real(tokens[6], &chi) ||
-      !std::isfinite(clo) || !std::isfinite(chi) || !std::isfinite(chi - clo) || chi <= clo) {
+  if (
+    !is_valid_real(tokens[5], &clo) || !is_valid_real(tokens[6], &chi) || !std::isfinite(clo) ||
+    !std::isfinite(chi) || !std::isfinite(chi - clo) || chi <= clo) {
     PRINT_INPUT_ERROR("velocity_ramp requires finite coordinates with chi > clo and finite width.");
   }
 
@@ -444,13 +446,15 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
     if (tokens[7] != "group") {
       PRINT_INPUT_ERROR("velocity_ramp optional arguments should start with group.");
     }
-    if (!is_valid_int(tokens[8], &grouping_method) || grouping_method < 0 ||
-        grouping_method >= static_cast<int>(group.size())) {
+    if (
+      !is_valid_int(tokens[8], &grouping_method) || grouping_method < 0 ||
+      grouping_method >= static_cast<int>(group.size())) {
       PRINT_INPUT_ERROR("velocity_ramp grouping method is out of range.");
     }
     selected_group = &group[grouping_method];
-    if (!is_valid_int(tokens[9], &group_label) || group_label < 0 ||
-        group_label >= selected_group->number) {
+    if (
+      !is_valid_int(tokens[9], &group_label) || group_label < 0 ||
+      group_label >= selected_group->number) {
       PRINT_INPUT_ERROR("velocity_ramp group label is out of range.");
     }
   }
@@ -465,8 +469,15 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
   }
 
   velocity.apply_ramp(
-    vdim, vlo * TIME_UNIT_CONVERSION, vhi * TIME_UNIT_CONVERSION, dim, clo, chi,
-    selected_group, group_label, atom);
+    vdim,
+    vlo * TIME_UNIT_CONVERSION,
+    vhi * TIME_UNIT_CONVERSION,
+    dim,
+    clo,
+    chi,
+    selected_group,
+    group_label,
+    atom);
 }
 
 void Run::parse_correct_velocity(
