@@ -19,13 +19,6 @@
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
 
-struct SW_Data {
-  GPU_Vector<double> f12x; // partial forces
-  GPU_Vector<double> f12y;
-  GPU_Vector<double> f12z;
-  GPU_Vector<int> NN, NL; // neighbor list for angular-dependent potentials
-};
-
 class SW : public Potential
 {
 public:
@@ -40,10 +33,14 @@ public:
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial);
 
-protected:
-  int num_types;
-  GPU_Vector<double> pair_params;
-  GPU_Vector<double> triplet_params;
-  SW_Data sw_data;
-  NeighborManager neighbor_manager;
+private:
+  int num_types_;
+  GPU_Vector<double> pair_params_;
+  GPU_Vector<double> triplet_params_;
+  GPU_Vector<double> f12x_; // partial forces
+  GPU_Vector<double> f12y_;
+  GPU_Vector<double> f12z_;
+  GPU_Vector<int> NN_; // local neighbor list
+  GPU_Vector<int> NL_;
+  NeighborManager neighbor_manager_;
 };

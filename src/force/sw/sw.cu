@@ -31,8 +31,9 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/read_file.cuh"
+#include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -58,12 +59,17 @@ Major contributors:
 
 static double parse_double_token(const std::string& token)
 {
-  char* endptr = nullptr;
-  const double value = std::strtod(token.c_str(), &endptr);
-  if (endptr == token.c_str() || *endptr != '\0') {
-    PRINT_INPUT_ERROR("Reading error for SW potential parameter.");
+  double value = 0.0;
+  if (!is_valid_real(token, &value)) {
+    PRINT_INPUT_ERROR("Reading error for SW potential parameter (invalid real number).");
   }
   return value;
+}
+
+static bool are_params_consistent(const double a, const double b, const double tol = 1.0e-5)
+{
+  const double scale = std::max(1.0, std::max(std::fabs(a), std::fabs(b)));
+  return std::fabs(a - b) <= tol * scale;
 }
 
 SW::SW(FILE* fid, int num_of_types, const int num_atoms)
@@ -72,12 +78,12 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
     PRINT_INPUT_ERROR("Number of types for SW potential must be >= 1.");
   }
 
-  num_types = num_of_types;
-  printf("Use SW (%d-element) potential with element(s):", num_types);
+  num_types_ = num_of_types;
+  printf("Use SW (%d-element) potential with element(s):", num_types_);
 
-  std::vector<std::string> atom_symbols(num_types);
+  std::vector<std::string> atom_symbols(num_types_);
   std::unordered_map<std::string, int> symbol_to_type;
-  for (int n = 0; n < num_types; ++n) {
+  for (int n = 0; n < num_types_; ++n) {
     char atom_symbol[100];
     int count = fscanf(fid, "%99s", atom_symbol);
     PRINT_SCANF_ERROR(count, 1, "Reading error for SW potential.");
@@ -95,8 +101,8 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
   while ((ch = fgetc(fid)) != '\n' && ch != EOF) {
   }
 
-  const int num_types2 = num_types * num_types;
-  const int num_types3 = num_types2 * num_types;
+  const int num_types2 = num_types_ * num_types_;
+  const int num_types3 = num_types2 * num_types_;
   std::vector<double> cpu_pair_params(num_types2 * NUM_PAIR_PARAMS, 0.0);
   std::vector<double> cpu_triplet_params(num_types3 * NUM_TRIPLET_PARAMS, 0.0);
   std::vector<int> triplet_loaded(num_types3, 0);
@@ -127,6 +133,16 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
           const int t2 = it2->second;
           const int t3 = it3->second;
 
+          const int ijk = t1 * num_types2 + t2 * num_types_ + t3;
+          if (triplet_loaded[ijk]) {
+            printf(
+              "Error: Duplicate SW parameter entry for (%s, %s, %s).\n",
+              atom_symbols[t1].c_str(),
+              atom_symbols[t2].c_str(),
+              atom_symbols[t3].c_str());
+            exit(1);
+          }
+
           const double epsilon = parse_double_token(entry_tokens[3]);
           const double sigma = parse_double_token(entry_tokens[4]);
           const double a = parse_double_token(entry_tokens[5]);
@@ -144,15 +160,18 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
             B < 0.0 || p < 0.0 || q < 0.0 || tol < 0.0) {
             PRINT_INPUT_ERROR("Illegal negative parameter in SW potential file.");
           }
+          if (cos0 < -1.0 || cos0 > 1.0) {
+            PRINT_INPUT_ERROR(
+              "Illegal costheta0 parameter in SW potential file (must be in [-1, 1]).");
+          }
 
-          const int ijk = t1 * num_types2 + t2 * num_types + t3;
           cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA] = epsilon * lambda;
           cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_COS0] = cos0;
           triplet_loaded[ijk] = 1;
 
           // Two-body and radial cutoff parameters come from the I-J-J entry (LAMMPS convention)
           if (t2 == t3) {
-            const int ij = t1 * num_types + t2;
+            const int ij = t1 * num_types_ + t2;
             cpu_pair_params[ij * NUM_PAIR_PARAMS + PAIR_EPS_A] = epsilon * A;
             cpu_pair_params[ij * NUM_PAIR_PARAMS + PAIR_B] = B;
             cpu_pair_params[ij * NUM_PAIR_PARAMS + PAIR_SIGMA] = sigma;
@@ -171,10 +190,10 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
     PRINT_INPUT_ERROR("Incomplete parameter entry in SW potential file.");
   }
 
-  for (int t1 = 0; t1 < num_types; ++t1) {
-    for (int t2 = 0; t2 < num_types; ++t2) {
-      for (int t3 = 0; t3 < num_types; ++t3) {
-        const int ijk = t1 * num_types2 + t2 * num_types + t3;
+  for (int t1 = 0; t1 < num_types_; ++t1) {
+    for (int t2 = 0; t2 < num_types_; ++t2) {
+      for (int t3 = 0; t3 < num_types_; ++t3) {
+        const int ijk = t1 * num_types2 + t2 * num_types_ + t3;
         if (!triplet_loaded[ijk]) {
           printf(
             "Error: Missing SW parameter entry for (%s, %s, %s).\n",
@@ -187,17 +206,96 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
     }
   }
 
-  // Symmetrize three-body lambda in (j, k) for exact energy conservation under small rounding
-  for (int t1 = 0; t1 < num_types; ++t1) {
-    for (int t2 = 0; t2 < num_types; ++t2) {
-      for (int t3 = t2 + 1; t3 < num_types; ++t3) {
-        const int ijk = t1 * num_types2 + t2 * num_types + t3;
-        const int ikj = t1 * num_types2 + t3 * num_types + t2;
-        const double lam_avg =
-          0.5 * (cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA] +
-                 cpu_triplet_params[ikj * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA]);
-        cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA] = lam_avg;
-        cpu_triplet_params[ikj * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA] = lam_avg;
+  // Check two-body parameter symmetry between I-J-J and J-I-I
+  for (int t1 = 0; t1 < num_types_; ++t1) {
+    for (int t2 = t1 + 1; t2 < num_types_; ++t2) {
+      const int ij = t1 * num_types_ + t2;
+      const int ji = t2 * num_types_ + t1;
+      for (int p = 0; p < NUM_PAIR_PARAMS; ++p) {
+        if (!are_params_consistent(
+              cpu_pair_params[ij * NUM_PAIR_PARAMS + p],
+              cpu_pair_params[ji * NUM_PAIR_PARAMS + p])) {
+          printf(
+            "Error: Inconsistent two-body SW parameters between (%s, %s, %s) and (%s, %s, %s).\n",
+            atom_symbols[t1].c_str(),
+            atom_symbols[t2].c_str(),
+            atom_symbols[t2].c_str(),
+            atom_symbols[t2].c_str(),
+            atom_symbols[t1].c_str(),
+            atom_symbols[t1].c_str());
+          exit(1);
+        }
+      }
+    }
+  }
+
+  // Check three-body parameter symmetry (epsilon * lambda and cos0) between I-J-K and I-K-J
+  for (int t1 = 0; t1 < num_types_; ++t1) {
+    for (int t2 = 0; t2 < num_types_; ++t2) {
+      for (int t3 = t2 + 1; t3 < num_types_; ++t3) {
+        const int ijk = t1 * num_types2 + t2 * num_types_ + t3;
+        const int ikj = t1 * num_types2 + t3 * num_types_ + t2;
+        const bool lambda_ok = are_params_consistent(
+          cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA],
+          cpu_triplet_params[ikj * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA]);
+        const bool cos0_ok = are_params_consistent(
+          cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_COS0],
+          cpu_triplet_params[ikj * NUM_TRIPLET_PARAMS + TRIPLET_COS0]);
+        if (!lambda_ok || !cos0_ok) {
+          printf(
+            "Error: Inconsistent three-body SW parameters between (%s, %s, %s) and (%s, %s, %s).\n",
+            atom_symbols[t1].c_str(),
+            atom_symbols[t2].c_str(),
+            atom_symbols[t3].c_str(),
+            atom_symbols[t1].c_str(),
+            atom_symbols[t3].c_str(),
+            atom_symbols[t2].c_str());
+          exit(1);
+        }
+      }
+    }
+  }
+
+  // Validate gamma consistency on I-J-J pairs against active three-body terms:
+  // active three-body term => gamma > 0; all associated three-body terms inactive => gamma == 0
+  for (int t1 = 0; t1 < num_types_; ++t1) {
+    for (int t2 = 0; t2 < num_types_; ++t2) {
+      const int ij = t1 * num_types_ + t2;
+      const double rc_ij = cpu_pair_params[ij * NUM_PAIR_PARAMS + PAIR_RC];
+      const double sigma_gamma_ij = cpu_pair_params[ij * NUM_PAIR_PARAMS + PAIR_SIGMA_GAMMA];
+      int active_t3 = -1;
+      if (rc_ij > 0.0) {
+        for (int t3 = 0; t3 < num_types_; ++t3) {
+          const int ik = t1 * num_types_ + t3;
+          const int ijk = t1 * num_types2 + t2 * num_types_ + t3;
+          if (
+            cpu_pair_params[ik * NUM_PAIR_PARAMS + PAIR_RC] > 0.0 &&
+            cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA] > 0.0) {
+            active_t3 = t3;
+            break;
+          }
+        }
+      }
+      if (active_t3 >= 0 && sigma_gamma_ij == 0.0) {
+        printf(
+          "Error: SW parameter gamma for (%s, %s, %s) must be > 0 when three-body term (%s, %s, "
+          "%s) is active.\n",
+          atom_symbols[t1].c_str(),
+          atom_symbols[t2].c_str(),
+          atom_symbols[t2].c_str(),
+          atom_symbols[t1].c_str(),
+          atom_symbols[t2].c_str(),
+          atom_symbols[active_t3].c_str());
+        exit(1);
+      }
+      if (active_t3 < 0 && sigma_gamma_ij > 0.0) {
+        printf(
+          "Error: SW parameter gamma for (%s, %s, %s) must be 0 when all associated three-body "
+          "terms are inactive.\n",
+          atom_symbols[t1].c_str(),
+          atom_symbols[t2].c_str(),
+          atom_symbols[t2].c_str());
+        exit(1);
       }
     }
   }
@@ -214,17 +312,17 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
   }
 
   const int num_of_neighbors = 50 * num_atoms;
-  sw_data.f12x.resize(num_of_neighbors);
-  sw_data.f12y.resize(num_of_neighbors);
-  sw_data.f12z.resize(num_of_neighbors);
-  sw_data.NN.resize(num_atoms);
-  sw_data.NL.resize(num_of_neighbors);
-  neighbor_manager.initialize(rc, num_atoms, 50);
+  f12x_.resize(num_of_neighbors);
+  f12y_.resize(num_of_neighbors);
+  f12z_.resize(num_of_neighbors);
+  NN_.resize(num_atoms);
+  NL_.resize(num_of_neighbors);
+  neighbor_manager_.initialize(rc, num_atoms, 50);
 
-  pair_params.resize(num_types2 * NUM_PAIR_PARAMS);
-  pair_params.copy_from_host(cpu_pair_params.data());
-  triplet_params.resize(num_types3 * NUM_TRIPLET_PARAMS);
-  triplet_params.copy_from_host(cpu_triplet_params.data());
+  pair_params_.resize(num_types2 * NUM_PAIR_PARAMS);
+  pair_params_.copy_from_host(cpu_pair_params.data());
+  triplet_params_.resize(num_types3 * NUM_TRIPLET_PARAMS);
+  triplet_params_.copy_from_host(cpu_triplet_params.data());
 }
 
 SW::~SW(void)
@@ -424,9 +522,9 @@ void SW::compute(
   if (box.is_small_box(rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for SW.");
   }
-  neighbor_manager.update(box, type, position_per_atom);
+  neighbor_manager_.update(box, type, position_per_atom);
 
-  neighbor_manager.find_local_neighbor(rc, box, position_per_atom, sw_data.NN, sw_data.NL);
+  neighbor_manager_.find_local_neighbor(rc, box, position_per_atom, NN_, NL_);
 
   // step 1: calculate the partial forces
   gpu_find_force_sw_partial<<<grid_size, BLOCK_SIZE_FORCE>>>(
@@ -434,29 +532,29 @@ void SW::compute(
     N1,
     N2,
     box,
-    num_types,
-    pair_params.data(),
-    triplet_params.data(),
-    sw_data.NN.data(),
-    sw_data.NL.data(),
+    num_types_,
+    pair_params_.data(),
+    triplet_params_.data(),
+    NN_.data(),
+    NL_.data(),
     type.data(),
     position_per_atom.data(),
     position_per_atom.data() + number_of_atoms,
     position_per_atom.data() + number_of_atoms * 2,
     potential_per_atom.data(),
-    sw_data.f12x.data(),
-    sw_data.f12y.data(),
-    sw_data.f12z.data());
+    f12x_.data(),
+    f12y_.data(),
+    f12z_.data());
   GPU_CHECK_KERNEL
 
   // step 2: calculate force and related quantities
   find_properties_many_body(
     box,
-    sw_data.NN.data(),
-    sw_data.NL.data(),
-    sw_data.f12x.data(),
-    sw_data.f12y.data(),
-    sw_data.f12z.data(),
+    NN_.data(),
+    NL_.data(),
+    f12x_.data(),
+    f12y_.data(),
+    f12z_.data(),
     position_per_atom,
     force_per_atom,
     virial_per_atom);
