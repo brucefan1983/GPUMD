@@ -45,6 +45,7 @@ Major contributors:
 #include "force/nep/nep_multigpu.cuh"
 #include "force/nep_charge/nep_charge.cuh"
 #include "force/reaxff/reaxff.cuh"
+#include "force/sw/sw.cuh"
 #include "force/tersoff/tersoff1988.cuh"
 #include "force/tersoff/tersoff1989.cuh"
 #include "force/tersoff/tersoff_mini.cuh"
@@ -103,6 +104,10 @@ std::unique_ptr<Potential> Force::create_potential(
     potential.reset(new Tersoff1988(fid_potential, num_types, number_of_atoms));
   } else if (strcmp(potential_name, "tersoff_mini") == 0) {
     potential.reset(new Tersoff_mini(fid_potential, num_types, number_of_atoms));
+  } else if (strcmp(potential_name, "sw") == 0) {
+    potential.reset(new SW(fid_potential, num_types, number_of_atoms, false));
+  } else if (strcmp(potential_name, "sw_mod") == 0) {
+    potential.reset(new SW(fid_potential, num_types, number_of_atoms, true));
   } else if (strcmp(potential_name, "eam_zhou_2004") == 0) {
     potential.reset(new EAM(fid_potential, potential_name, num_types, number_of_atoms));
   } else if (strcmp(potential_name, "eam_dai_2006") == 0) {
