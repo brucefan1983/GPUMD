@@ -286,8 +286,9 @@ Molecular dynamics
 Load the exported model with ``potential nep.txt`` and provide Cartesian
 magnetic moments through ``spin:R:3`` in :ref:`model.xyz <model_xyz>`.
 The ``nve`` and ``nvt_nhc`` ensembles evolve positions and velocities while
-keeping the magnetic moments fixed. Only one potential is allowed, and all
-three cell directions must be periodic.
+keeping the magnetic moments fixed. Only one potential is allowed.
+The potential follows the per-direction ``pbc`` flags in ``model.xyz``.
+For example, ``pbc="T T F"`` gives a slab with free boundaries along the third cell vector.
 
 Atoms whose elements are absent from ``spin_type`` have zero effective spin.
 Their input spin values are ignored; they still contribute geometric

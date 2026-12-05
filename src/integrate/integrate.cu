@@ -246,10 +246,7 @@ void Integrate::parse_ensemble(
   if (tokens[1] == "nve") {
     ensemble_ = std::make_unique<Ensemble_NVE>(tokens);
     type = EnsembleType::NVE;
-  } else if (
-    tokens[1] == "nvt_tspin" || tokens[1] == "npt_tspin" || tokens[1] == "nve_sib" ||
-    tokens[1] == "nvt_sib" || tokens[1] == "npt_sib" || tokens[1] == "nve_glsd" ||
-    tokens[1] == "nvt_glsd" || tokens[1] == "npt_glsd") {
+  } else if (Spin_Ensemble::supports(tokens[1])) {
     auto ensemble_spin = std::make_unique<Spin_Ensemble>(tokens, atom, box, group, force);
     type = ensemble_spin->type;
     temperature1 = ensemble_spin->get_temperature1();
