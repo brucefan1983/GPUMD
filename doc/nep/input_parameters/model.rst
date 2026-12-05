@@ -123,8 +123,15 @@ Converge the vacuum thickness: the minimum gap excludes short-range interactions
 For ``qnep3_vdw``, the dispersion sum remains three-dimensionally periodic and also requires vacuum convergence.
 Only cell deformations preserving the slab geometry are supported (see :ref:`train.xyz and test.xyz <train_test_xyz>`).
 
-For MD with ``gpumd``, these models require periodic boundaries in all three directions and use a single GPU.
+For MD with ``gpumd``, all five models support fully periodic cells and use a single GPU.
+The four charge models also support ``pbc="T T F"`` in ``model.xyz`` with the same slab correction and geometry requirements as in training.
 The charge models enforce zero total charge during MD.
+For slabs, all atoms must remain inside the cell along z and the vacuum gap must exceed the maximum radial cutoff of the full model throughout the simulation.
+Axis-aligned orthogonal cells must have positive box lengths.
+The existing small-cell restrictions also apply.
+Slab calculations do not support ``dftd3``, heat-current measurements or driving forces, ``dump_shock_nemd``, or ``compute_viscosity``.
+The virial is defined for deformations preserving the slab geometry; stresses use the full cell volume including vacuum.
+
 Load the trained model in ``run.in`` using the :ref:`potential keyword <kw_potential>`::
 
   potential nep.txt

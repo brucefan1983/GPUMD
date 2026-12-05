@@ -56,3 +56,4 @@ Notes
 
 Specify ``kspace`` at most once in ``run.in``.
 The setting applies to every ``run``, wherever the line appears in ``run.in``.
+For neutral qNEP slabs with ``pbc="T T F"``, both methods use the three-dimensional reciprocal-space sum with the Yeh--Berkowitz electrostatic correction (see :ref:`long-range NEP models <nep_long_range_models>`).
