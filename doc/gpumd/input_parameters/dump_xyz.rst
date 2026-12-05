@@ -85,8 +85,8 @@ Notes
 * With no ``split`` option or trailing ``*``, the output file has an appending behavior.
   With ``split``, each run creates new numbered files without overwriting existing chunks.
 * Different from many of the other keywords, this keyword is allowed to be invoked multiple times within one run.
-* For qNEP models, the charge values dumped out are predicted by the qNEP models.
-  For other models, the charge values are those specified in ``model.xyz`` via ``charge:R:1``.
+* If the potential provides atomic charges, these charges are written.
+  Otherwise, the charges specified in ``model.xyz`` via ``charge:R:1`` are written.
 * The Born effective charge (:term:`BEC`) is only meaningful for a qNEP model trained with target :term:`BEC`.
 * ``spin`` and ``mforce`` are three-component vectors that require both a
   NEP-spin model and ``spin:R:3`` in ``model.xyz``. The XYZ property alone
