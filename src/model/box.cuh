@@ -28,11 +28,11 @@ public:
   double thickness_z = 0.0;                           // thickness perpendicular to (a x b)
   double get_area(const int d) const;                 // get the area of one face
   double get_volume(void) const;                      // get the volume of the box
-  void get_inverse(void);                             // get the inverse box matrix
+  // Update the inverse matrix, float copy, and orthogonality flag.
+  void get_inverse(void);
   bool get_num_bins(const double rc, int num_bins[]); // get the number of bins in each direction
   bool is_small_box(const double cutoff) const;
   bool is_orthogonal = false;
-  void set_is_orthogonal();
 };
 
 inline __host__ __device__ void apply_mic(const Box& box, double& x12, double& y12, double& z12)

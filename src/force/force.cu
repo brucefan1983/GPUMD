@@ -439,7 +439,6 @@ void Force::prepare_compute(
   GPU_Vector<double>& virial_per_atom,
   int* position_image)
 {
-  box.set_is_orthogonal();
   if (!is_fcp) {
     double* position = position_per_atom.data();
     gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
@@ -450,7 +449,6 @@ void Force::prepare_compute(
 
 const GPU_Vector<double>& Force::prepare_observer_positions(Box& box, const Atom& atom)
 {
-  box.set_is_orthogonal();
   if (is_fcp) {
     return atom.position_per_atom;
   }

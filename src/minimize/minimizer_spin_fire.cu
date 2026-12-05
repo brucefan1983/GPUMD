@@ -663,7 +663,6 @@ void Minimizer_Spin_FIRE::compute(
                 working_box.cpu_h[3 * i + j] += strain[3 * i + k] * saved_box.cpu_h[3 * k + j];
             }
           working_box.get_inverse();
-          working_box.set_is_orthogonal();
         }
         strain_gpu.copy_from_host(strain);
         move_atoms<<<blocks, BLOCK>>>(

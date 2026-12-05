@@ -603,7 +603,7 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
     printf("\n");
   }
 
-  Box new_box;
+  Box new_box = box;
   for (int r = 0; r < 3; ++r) {
     for (int c = 0; c < 3; ++c) {
       double tmp = 0.0;
@@ -623,9 +623,7 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
       PRINT_INPUT_ERROR("change_box inverse cell matrix must be finite.");
     }
   }
-  for (int n = 0; n < 18; ++n) {
-    box.cpu_h[n] = new_box.cpu_h[n];
-  }
+  box = new_box;
 
   const int number_of_atoms = atom.number_of_atoms;
   gpu_deform_atom<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
