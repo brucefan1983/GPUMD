@@ -14,19 +14,16 @@
 */
 
 /*----------------------------------------------------------------------------80
-This file implements the Stillinger-Weber (SW) and modified SW (sw_mod)
-potentials:
+This file implements the Stillinger-Weber (SW) potential.
 [1] Frank H. Stillinger and Thomas A. Weber,
     Computer simulation of local order in condensed phases of silicon,
     Phys. Rev. B 31, 5262 (1985).
-[2] Jin-Wu Jiang,
-    Misfit strain-induced buckling for transition-metal dichalcogenide lateral
-    heterostructures: A molecular dynamics study,
-    Acta Mech. Solida Sin. 32, 17 (2019).
+
+Supports an arbitrary number of atom types using the LAMMPS 14-column entry
+format with a GPUMD header line: `sw <num_types> <elem_1> ... <elem_N>`.
 
 Major contributors:
   Zheyong Fan: Initial implementation.
-  Benrui Tang: Added sw_mod format compatibility and cleanup.
 ------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
@@ -69,16 +66,14 @@ static double parse_double_token(const std::string& token)
   return value;
 }
 
-SW::SW(FILE* fid, int num_of_types, const int num_atoms, const bool is_mod)
+SW::SW(FILE* fid, int num_of_types, const int num_atoms)
 {
   if (num_of_types < 1) {
     PRINT_INPUT_ERROR("Number of types for SW potential must be >= 1.");
   }
 
   num_types = num_of_types;
-  is_mod_ = is_mod;
-  printf(
-    "Use %s (%d-element) potential with element(s):", is_mod_ ? "SW/mod" : "SW", num_types);
+  printf("Use SW (%d-element) potential with element(s):", num_types);
 
   std::vector<std::string> atom_symbols(num_types);
   std::unordered_map<std::string, int> symbol_to_type;
@@ -198,8 +193,9 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms, const bool is_mod)
       for (int t3 = t2 + 1; t3 < num_types; ++t3) {
         const int ijk = t1 * num_types2 + t2 * num_types + t3;
         const int ikj = t1 * num_types2 + t3 * num_types + t2;
-        const double lam_avg = 0.5 * (cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA] +
-                                      cpu_triplet_params[ikj * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA]);
+        const double lam_avg =
+          0.5 * (cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA] +
+                 cpu_triplet_params[ikj * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA]);
         cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA] = lam_avg;
         cpu_triplet_params[ikj * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA] = lam_avg;
       }
@@ -280,15 +276,12 @@ static __device__ void find_p2_and_f2(
 }
 
 // find the partial forces dU_i/dr_ij
-template <bool is_mod>
 static __global__ void gpu_find_force_sw_partial(
   const int number_of_particles,
   const int N1,
   const int N2,
   const Box box,
   const int num_types,
-  const double delta1,
-  const double delta2,
   const double* __restrict__ pair_params,
   const double* __restrict__ triplet_params,
   const int* g_neighbor_number,
@@ -390,18 +383,7 @@ static __global__ void gpu_find_force_sw_partial(
         const double one_over_d12d13 = d12inv / d13;
         const double cos123 = (x12 * x13 + y12 * y13 + z12 * z13) * one_over_d12d13;
         const double cos123_over_d12d12 = cos123 * d12inv * d12inv;
-        double delta_cos = cos123 - cos0;
-
-        if (is_mod) {
-          const double abs_delta_cos = fabs(delta_cos);
-          if (abs_delta_cos >= delta2) {
-            continue;
-          } else if (abs_delta_cos > delta1) {
-            const double factor =
-              0.5 + 0.5 * cos(PI * (abs_delta_cos - delta1) / (delta2 - delta1));
-            delta_cos *= factor;
-          }
-        }
+        const double delta_cos = cos123 - cos0;
 
         const double tmp1 = exp123 * delta_cos * lambda;
         const double tmp2 = tmp * delta_cos * d12inv;
@@ -447,49 +429,24 @@ void SW::compute(
   neighbor_manager.find_local_neighbor(rc, box, position_per_atom, sw_data.NN, sw_data.NL);
 
   // step 1: calculate the partial forces
-  if (is_mod_) {
-    gpu_find_force_sw_partial<true><<<grid_size, BLOCK_SIZE_FORCE>>>(
-      number_of_atoms,
-      N1,
-      N2,
-      box,
-      num_types,
-      delta1_,
-      delta2_,
-      pair_params.data(),
-      triplet_params.data(),
-      sw_data.NN.data(),
-      sw_data.NL.data(),
-      type.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + number_of_atoms,
-      position_per_atom.data() + number_of_atoms * 2,
-      potential_per_atom.data(),
-      sw_data.f12x.data(),
-      sw_data.f12y.data(),
-      sw_data.f12z.data());
-  } else {
-    gpu_find_force_sw_partial<false><<<grid_size, BLOCK_SIZE_FORCE>>>(
-      number_of_atoms,
-      N1,
-      N2,
-      box,
-      num_types,
-      delta1_,
-      delta2_,
-      pair_params.data(),
-      triplet_params.data(),
-      sw_data.NN.data(),
-      sw_data.NL.data(),
-      type.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + number_of_atoms,
-      position_per_atom.data() + number_of_atoms * 2,
-      potential_per_atom.data(),
-      sw_data.f12x.data(),
-      sw_data.f12y.data(),
-      sw_data.f12z.data());
-  }
+  gpu_find_force_sw_partial<<<grid_size, BLOCK_SIZE_FORCE>>>(
+    number_of_atoms,
+    N1,
+    N2,
+    box,
+    num_types,
+    pair_params.data(),
+    triplet_params.data(),
+    sw_data.NN.data(),
+    sw_data.NL.data(),
+    type.data(),
+    position_per_atom.data(),
+    position_per_atom.data() + number_of_atoms,
+    position_per_atom.data() + number_of_atoms * 2,
+    potential_per_atom.data(),
+    sw_data.f12x.data(),
+    sw_data.f12y.data(),
+    sw_data.f12z.data());
   GPU_CHECK_KERNEL
 
   // step 2: calculate force and related quantities

@@ -105,9 +105,7 @@ std::unique_ptr<Potential> Force::create_potential(
   } else if (strcmp(potential_name, "tersoff_mini") == 0) {
     potential.reset(new Tersoff_mini(fid_potential, num_types, number_of_atoms));
   } else if (strcmp(potential_name, "sw") == 0) {
-    potential.reset(new SW(fid_potential, num_types, number_of_atoms, false));
-  } else if (strcmp(potential_name, "sw_mod") == 0) {
-    potential.reset(new SW(fid_potential, num_types, number_of_atoms, true));
+    potential.reset(new SW(fid_potential, num_types, number_of_atoms));
   } else if (strcmp(potential_name, "eam_zhou_2004") == 0) {
     potential.reset(new EAM(fid_potential, potential_name, num_types, number_of_atoms));
   } else if (strcmp(potential_name, "eam_dai_2006") == 0) {

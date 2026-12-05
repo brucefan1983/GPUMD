@@ -30,7 +30,7 @@ class SW : public Potential
 {
 public:
   using Potential::compute;
-  SW(FILE*, int num_of_types, const int num_atoms, const bool is_mod = false);
+  SW(FILE*, int num_of_types, const int num_atoms);
   virtual ~SW(void);
   virtual void compute(
     Box& box,
@@ -42,9 +42,6 @@ public:
 
 protected:
   int num_types;
-  bool is_mod_;
-  double delta1_ = 0.25;
-  double delta2_ = 0.35;
   GPU_Vector<double> pair_params;
   GPU_Vector<double> triplet_params;
   SW_Data sw_data;
