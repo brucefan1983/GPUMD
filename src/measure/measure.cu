@@ -54,6 +54,7 @@ Major contributors:
 #include "measure/extrapolation/extrapolation.cuh"
 #include "measure/structure/adf.cuh"
 #include "measure/structure/angular_rdf.cuh"
+#include "measure/structure/cna.cuh"
 #include "measure/structure/orientorder.cuh"
 #include "measure/structure/rdf.cuh"
 #include "measure/structure/sro.cuh"
@@ -192,6 +193,10 @@ bool Measure::parse_action(
   } else if (tokens[0] == "compute_sro") {
     std::unique_ptr<Action> action;
     action.reset(new SRO(tokens, atom));
+    actions_.emplace_back(std::move(action));
+  } else if (tokens[0] == "compute_cna") {
+    std::unique_ptr<Action> action;
+    action.reset(new CNA(tokens, group));
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "compute_xrd") {
     actions_.emplace_back(new XRD(tokens, group));
