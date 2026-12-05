@@ -76,9 +76,7 @@ void NEP_Replica::invalidate_neighbor_list(const gpuStream_t stream)
 bool NEP_Replica::uses_small_box(const Box& box) const
 {
   ExpandedBox unused;
-  Box copy = box;
-  copy.set_is_orthogonal();
-  return get_expanded_box(paramb.rc_radial_max, copy, unused);
+  return get_expanded_box(paramb.rc_radial_max, box, unused);
 }
 
 // Appends the largest neighbor counts to neighbor.out every 1000 calls of a workspace.
@@ -121,7 +119,6 @@ void NEP_Replica::compute(
   Workspace& workspace = get_workspace(stream);
   std::lock_guard<std::mutex> lock(workspace.mutex);
   Box stream_box = box;
-  stream_box.set_is_orthogonal();
 
   if (get_expanded_box(paramb.rc_radial_max, stream_box, workspace.expanded_box)) {
     Small_Box_Data& small_box = workspace.small_box;
@@ -184,7 +181,6 @@ void NEP_Replica::compute_batched(
   if (N <= 0 || N > num_atoms_ || box.atoms_per_replica <= 0 || N % box.atoms_per_replica != 0)
     PRINT_INPUT_ERROR("The batched NEP workspace does not match the batch.\n");
   Batch_Box batch_box = box;
-  batch_box.box.set_is_orthogonal();
   if (uses_small_box(batch_box.box))
     PRINT_INPUT_ERROR("Batched NEP evaluation does not support small boxes.\n");
 

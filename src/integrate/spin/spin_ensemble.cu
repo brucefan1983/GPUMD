@@ -286,7 +286,6 @@ void Spin_Ensemble::compute2(
       thermo);
   }
   if (!use_spin_tspin && !midpoint) {
-    box.set_is_orthogonal();
     atom.update_unwrapped_position(box);
     refresh_endpoint(dt, force, box, atom, group, thermo);
   }

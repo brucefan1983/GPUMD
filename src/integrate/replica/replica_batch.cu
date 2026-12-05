@@ -208,7 +208,6 @@ Replica_Batch::Replica_Batch(
   if (capacity_ <= 0 || atoms_per_replica_ <= 0)
     PRINT_INPUT_ERROR("Invalid replica batch size.");
   gpu_detail::Device_Guard guard(device_id_);
-  box_.set_is_orthogonal();
   const int total = capacity_ * atoms_per_replica_;
   nep_.reset(new NEP_Replica(potential_file.c_str(), total, false));
   supported_ = !nep_->uses_small_box(box_);

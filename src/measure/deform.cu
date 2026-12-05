@@ -178,8 +178,6 @@ void Deform::pre_run(
   Box& box,
   Force& force)
 {
-  box.set_is_orthogonal();
-
   if (
     integrate.get_type() != EnsembleType::NVE && !is_standard_nvt(integrate.get_type()) &&
     !is_standard_npt(integrate.get_type())) {
@@ -237,7 +235,6 @@ void Deform::post_integrate1(
   Box& box,
   Force& force)
 {
-  box.set_is_orthogonal();
   const bool has_shear = deform_component_[3] || deform_component_[4] || deform_component_[5];
 
   if (box.is_orthogonal && !has_shear) {
@@ -320,7 +317,6 @@ void Deform::post_integrate1(
     box.cpu_h[i] = h_new[i];
   }
   box.get_inverse();
-  box.set_is_orthogonal();
 
   const int number_of_atoms = atom.number_of_atoms;
   gpu_deform_atom<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
