@@ -340,6 +340,8 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
     parse_change_box(tokens);
   } else if (tokens[0] == "velocity") {
     parse_velocity(tokens);
+  } else if (tokens[0] == "velocity_ramp") {
+    parse_velocity_ramp(tokens);
   } else if (tokens[0] == "ensemble") {
     integrate.parse_ensemble(tokens, atom, box, group, force);
   } else if (tokens[0] == "time_step") {
@@ -407,6 +409,75 @@ void Run::parse_velocity(const std::vector<std::string>& tokens)
   if (!has_velocity_in_xyz) {
     printf("Initialized velocities with input T = %g K.\n", initial_temperature);
   }
+}
+
+void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
+{
+  const int num_param = tokens.size();
+  if (num_param != 7 && num_param != 10) {
+    PRINT_INPUT_ERROR("velocity_ramp should have 6 or 9 parameters.");
+  }
+
+  const int vdim = tokens[1] == "vx" ? 0 : tokens[1] == "vy" ? 1 : tokens[1] == "vz" ? 2 : -1;
+  if (vdim < 0) {
+    PRINT_INPUT_ERROR("velocity_ramp velocity component should be vx, vy, or vz.");
+  }
+  const int dim = tokens[4] == "x" ? 0 : tokens[4] == "y" ? 1 : tokens[4] == "z" ? 2 : -1;
+  if (dim < 0) {
+    PRINT_INPUT_ERROR("velocity_ramp coordinate direction should be x, y, or z.");
+  }
+
+  double vlo, vhi, clo, chi;
+  if (
+    !is_valid_real(tokens[2], &vlo) || !is_valid_real(tokens[3], &vhi) ||
+    !std::isfinite(vlo * TIME_UNIT_CONVERSION) || !std::isfinite(vhi * TIME_UNIT_CONVERSION)) {
+    PRINT_INPUT_ERROR("velocity_ramp endpoint velocities should be finite real numbers.");
+  }
+  if (
+    !is_valid_real(tokens[5], &clo) || !is_valid_real(tokens[6], &chi) || !std::isfinite(clo) ||
+    !std::isfinite(chi) || !std::isfinite(chi - clo) || chi <= clo) {
+    PRINT_INPUT_ERROR("velocity_ramp requires finite coordinates with chi > clo and finite width.");
+  }
+
+  const Group* selected_group = nullptr;
+  int group_label = -1;
+  int grouping_method = -1;
+  if (num_param == 10) {
+    if (tokens[7] != "group") {
+      PRINT_INPUT_ERROR("velocity_ramp optional arguments should start with group.");
+    }
+    if (
+      !is_valid_int(tokens[8], &grouping_method) || grouping_method < 0 ||
+      grouping_method >= static_cast<int>(group.size())) {
+      PRINT_INPUT_ERROR("velocity_ramp grouping method is out of range.");
+    }
+    selected_group = &group[grouping_method];
+    if (
+      !is_valid_int(tokens[9], &group_label) || group_label < 0 ||
+      group_label >= selected_group->number) {
+      PRINT_INPUT_ERROR("velocity_ramp group label is out of range.");
+    }
+  }
+
+  printf("Add a linear velocity ramp once.\n");
+  printf("    %s from %g to %g A/fs.\n", tokens[1].c_str(), vlo, vhi);
+  printf("    %s from %g to %g A.\n", tokens[4].c_str(), clo, chi);
+  if (selected_group != nullptr) {
+    printf("    for group %d in grouping method %d.\n", group_label, grouping_method);
+  } else {
+    printf("    for the whole system.\n");
+  }
+
+  velocity.apply_ramp(
+    vdim,
+    vlo * TIME_UNIT_CONVERSION,
+    vhi * TIME_UNIT_CONVERSION,
+    dim,
+    clo,
+    chi,
+    selected_group,
+    group_label,
+    atom);
 }
 
 void Run::parse_correct_velocity(
