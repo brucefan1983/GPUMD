@@ -1521,7 +1521,7 @@ void NEP_Charge_VDW::find_force(
       compute_bec(ann, data, neighbors, storage);
     }
 
-    // Long range: reciprocal-space Ewald for PPP and direct summation for FFF.
+    // Use 3D reciprocal-space Ewald for PPP/PPF and direct summation for FFF.
     prepare_kpoints(data, device_id);
 
     compute_nep_structure_factor(
@@ -1535,6 +1535,8 @@ void NEP_Charge_VDW::find_force(
       storage.S_imag.data());
 
     compute_charge_long_range(data, storage);
+
+    add_nep_slab_correction(data, charge_dataset, storage.D_real.data());
 
     // Chain rule correction: D_real -= mean(D_real) per structure
     subtract_nep_charge_derivative_mean(data, storage.D_real.data());
