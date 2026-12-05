@@ -183,6 +183,9 @@ std::unique_ptr<Potential> Force::create_potential(
   } else if (strcmp(potential_name, "lj") == 0) {
     potential.reset(new LJ(fid_potential, num_types, number_of_atoms));
   } else if (strcmp(potential_name, "reaxff") == 0) {
+    if (num_param != 2) {
+      PRINT_INPUT_ERROR("ReaxFF requires exactly one potential file.\n");
+    }
     potential.reset(new ReaxFF(fid_potential, num_types, atom, tokens[1], run_input));
   } else if (strcmp(potential_name, "nep_ilp") == 0) {
     if (num_param != 3) {
