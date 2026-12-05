@@ -194,8 +194,8 @@ Notes
   every quantity in a frame refers to the same axes.
 * AMBER variables use AMBER units; GPUMD extensions use GPUMD units, as listed above.
   Check each variable's ``units`` attribute when reading a trajectory.
-* For qNEP models the charge values are predicted by the model. For other models they are those
-  specified in :ref:`model.xyz <model_xyz>` via ``charge:R:1``.
+* If the potential provides atomic charges, these charges are written. Otherwise, the charges
+  specified in :ref:`model.xyz <model_xyz>` via ``charge:R:1`` are written.
 * The Born effective charge (:term:`BEC`) requires a qNEP model trained with target :term:`BEC`,
   and is refused for any other model.
 * ``group_labels`` requires at least one grouping method to be defined in

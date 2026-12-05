@@ -181,6 +181,14 @@ A file page describes its columns, units, and any headers or blocks needed to se
      - :ref:`compute_orientorder <kw_compute_orientorder>`
      - Steinhardt bond-orientational order parameters
      - Append
+   * - :ref:`sro.out <sro_out>`
+     - :ref:`compute_sro <kw_compute_sro>`
+     - Multi-shell Warren-Cowley short-range order parameters
+     - Append
+   * - :ref:`cna.out <cna_out>`
+     - :ref:`compute_cna <kw_compute_cna>`
+     - Crystal structure counts from Common Neighbor Analysis
+     - Append
    * - :ref:`cluster.out <cluster_out>`
      - :ref:`compute_cluster <kw_compute_cluster>`
      - Geometric cluster counts, size moments, and histograms
@@ -248,6 +256,8 @@ A file page describes its columns, units, and any headers or blocks needed to se
    lsqt_sigma_out
    angular_rdf_out
    orientorder_out
+   sro_out
+   cna_out
    cluster_out
 
 .. _replica_output_files:

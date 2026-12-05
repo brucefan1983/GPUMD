@@ -1,0 +1,8 @@
+potential forcefield.in topology.in
+velocity 75
+ensemble nve
+time_step 0.1
+compute 0 1 1 jp jk
+dump_thermo 1
+dump_xyz 1 state.xyz precision double velocity potential force virial charge
+run 4

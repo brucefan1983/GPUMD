@@ -1,13 +1,13 @@
 # Durable behavior-contract diagnostics
 
-`full` is the only acceptance suite. It runs all 255 manifest cases and then
+`full` is the only acceptance suite. It runs all 258 manifest cases and then
 evaluates all 25 cross-case relations for their declared roles:
 
 ```text
-Summary: 255 passed, 0 failed; relations: 25 passed, 0 failed, 0 skipped
+Summary: 258 passed, 0 failed; relations: 25 passed, 0 failed, 0 skipped
 ```
 
-The 23 focused suites are diagnostic views of the same manifest. They may skip
+The 24 focused suites are diagnostic views of the same manifest. They may skip
 relations when not all members are selected and therefore do not replace the
 `full` acceptance run.
 
@@ -29,6 +29,7 @@ relations when not all members are selected and therefore do not replace the
 | `parsing_validation` | option grammar, duplicate/conflicting options, and positive intervals |
 | `invalid` | intentionally rejected inputs and diagnostics |
 | `actions` | Action ordering, execution, output, and cleanup |
+| `molecular` | four-site carbon chain, SPC/Fw water with PPPM, and a harmonic improper across a periodic boundary |
 | `potential` | potential initialization, transition, and consumers |
 | `snapshot` | supported commands that depend on later input settings |
 | `state` | force/integrator state across runs |

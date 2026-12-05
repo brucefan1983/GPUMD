@@ -29,6 +29,7 @@ class Spin_Integrator;
 class Spin_Ensemble final : public Ensemble
 {
 public:
+  static bool supports(const std::string& name);
   Spin_Ensemble(
     const std::vector<std::string>&, const Atom&, const Box&, const std::vector<Group>&, Force&);
   ~Spin_Ensemble() override;
@@ -51,6 +52,9 @@ private:
   std::unique_ptr<Ensemble> lattice_;
   std::unique_ptr<Spin_Integrator> spin_integrator;
   double temperature1 = 0.0, temperature2 = 0.0;
+  bool uses_lattice_midpoint() const;
+  void verlet_lattice(bool first, double dt, const std::vector<Group>& group, Atom& atom);
+  void langevin_half(bool first, int step, const std::vector<Group>& group, Atom& atom);
   void set_step_temperature(int, int);
   double temperature_coupling = 100.0;
   std::vector<double> spin_mass_factor_by_type;

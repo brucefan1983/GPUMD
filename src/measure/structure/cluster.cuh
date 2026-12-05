@@ -65,8 +65,6 @@ public:
     const double temperature);
 
 private:
-  static constexpr int MAX_HISTO_BINS = 1024;
-
   int sampling_interval_ = 100;
   double rc_ = 3.0;
   int min_size_ = 1;
@@ -76,6 +74,7 @@ private:
   bool use_type_filter_ = false;
   int num_global_types_ = 0;
   std::vector<int> h_active_types_;
+  std::vector<std::string> selected_symbols_;
   FILE* fid_ = nullptr;
 
   GPU_Vector<int> active_types_gpu_;
@@ -89,8 +88,8 @@ private:
   GPU_Vector<int> cell_count_sum_;
   GPU_Vector<int> cell_contents_;
 
-  void parse(
-    const std::vector<std::string>& tokens, const std::vector<Group>& groups, const Atom& atom);
+  void
+  parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups, const Atom& atom);
   void find_clusters(
     const int N,
     Box& box,

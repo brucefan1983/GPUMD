@@ -37,11 +37,65 @@ Major contributors:
 #include "utilities/read_file.cuh"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace
 {
 constexpr int BLOCK_SIZE = 256;
 constexpr int MAX_SHARED_HISTO = 256;
+constexpr int MAX_HISTO_BINS = 1024;
+
+// Cell storage grows with the cell count. Allow at least 2^24 cells, or 64 cells per atom.
+constexpr long long MIN_CELL_LIMIT = 1LL << 24;
+constexpr long long CELLS_PER_ATOM_LIMIT = 64;
+
+void prepare_cluster_cell_grid(Box& box, const double cutoff, const int num_atoms, int num_bins[3])
+{
+  if (box.is_small_box(cutoff)) {
+    PRINT_INPUT_ERROR(
+      "The box has a thickness <= 2 cluster radial cutoffs in a periodic direction.\n"
+      "Please increase the box size or reduce the cluster cutoff.");
+  }
+
+  const double cell_width = 0.5 * cutoff;
+  if (!std::isfinite(1.0 / cell_width)) {
+    PRINT_INPUT_ERROR("The cluster search cutoff is too small for cell binning.");
+  }
+
+  // Box::get_num_bins and find_cell_list use int dimensions, cell IDs, and cell counts.
+  // Check the grid before either helper converts or multiplies those dimensions.
+  constexpr int max_bins = std::numeric_limits<int>::max();
+  const long long atom_limit = CELLS_PER_ATOM_LIMIT * (num_atoms > 0 ? num_atoms : 1);
+  const long long cell_limit = atom_limit > MIN_CELL_LIMIT ? atom_limit : MIN_CELL_LIMIT;
+  const int max_cells = cell_limit < max_bins ? static_cast<int>(cell_limit) : max_bins;
+  const int periodic[3] = {box.pbc_x, box.pbc_y, box.pbc_z};
+  const double volume = box.get_volume();
+  int num_cells = 1;
+  for (int d = 0; d < 3; ++d) {
+    if (!periodic[d]) {
+      continue;
+    }
+    const double bins = std::floor((volume / box.get_area(d)) / cell_width);
+    // Leave room for the neighbor search's +2 offset before wrapping each index.
+    if (!(bins >= 1.0 && bins <= max_bins - 2) || static_cast<int>(bins) > max_cells / num_cells) {
+      PRINT_INPUT_ERROR("The cluster cell grid exceeds the supported number of bins.\n"
+                        "Please increase the cluster search cutoff.");
+    }
+    num_cells *= static_cast<int>(bins);
+  }
+
+  box.get_num_bins(cell_width, num_bins);
+  // The shared cell-ID routine uses these scales even for the single nonperiodic bin.
+  if (!box.pbc_x) {
+    box.thickness_x = 0.0;
+  }
+  if (!box.pbc_y) {
+    box.thickness_y = 0.0;
+  }
+  if (!box.pbc_z) {
+    box.thickness_z = 0.0;
+  }
+}
 
 __device__ __forceinline__ bool is_atom_selected(
   const int i,
@@ -67,10 +121,9 @@ __device__ __forceinline__ bool is_atom_selected(
 
 __device__ __forceinline__ int find_root_splitting(int* parent, int x)
 {
-  int p = parent[x];
-  while (p != parent[p]) {
-    const int gp = parent[p];
-    parent[x] = gp;
+  int p = atomicAdd(&parent[x], 0);
+  for (int gp = atomicAdd(&parent[p], 0); p != gp; gp = atomicAdd(&parent[p], 0)) {
+    atomicMin(&parent[x], gp);
     x = p;
     p = gp;
   }
@@ -121,6 +174,16 @@ __global__ void gpu_init_cluster_state(
   }
 }
 
+__device__ __forceinline__ int wrap_cell_index(int index, int num_bins)
+{
+  if (index < 0) {
+    index += num_bins;
+  } else if (index >= num_bins) {
+    index -= num_bins;
+  }
+  return index;
+}
+
 __global__ void gpu_unite_clusters(
   const int N,
   const double rc_sq,
@@ -138,7 +201,7 @@ __global__ void gpu_unite_clusters(
   int* parent)
 {
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 >= N || parent[n1] < 0) {
+  if (n1 >= N || atomicAdd(&parent[n1], 0) < 0) {
     return;
   }
 
@@ -161,26 +224,17 @@ __global__ void gpu_unite_clusters(
   for (int k = z_begin; k < z_end; ++k) {
     for (int j = y_begin; j < y_end; ++j) {
       for (int i = x_begin; i < x_end; ++i) {
-        int neighbor_cell = cell_id + k * nx * ny + j * nx + i;
-        if (cell_id_x + i < 0)
-          neighbor_cell += nx;
-        if (cell_id_x + i >= nx)
-          neighbor_cell -= nx;
-        if (cell_id_y + j < 0)
-          neighbor_cell += ny * nx;
-        if (cell_id_y + j >= ny)
-          neighbor_cell -= ny * nx;
-        if (cell_id_z + k < 0)
-          neighbor_cell += nz * ny * nx;
-        if (cell_id_z + k >= nz)
-          neighbor_cell -= nz * ny * nx;
+        const int ix = wrap_cell_index(cell_id_x + i, nx);
+        const int iy = wrap_cell_index(cell_id_y + j, ny);
+        const int iz = wrap_cell_index(cell_id_z + k, nz);
+        const int neighbor_cell = ix + nx * (iy + ny * iz);
 
         const int num_atoms_neighbor_cell = cell_counts[neighbor_cell];
         const int num_atoms_previous_cells = cell_count_sum[neighbor_cell];
 
         for (int m = 0; m < num_atoms_neighbor_cell; ++m) {
           const int n2 = cell_contents[num_atoms_previous_cells + m];
-          if (n2 <= n1 || parent[n2] < 0) {
+          if (n2 <= n1 || atomicAdd(&parent[n2], 0) < 0) {
             continue;
           }
           double x12 = x[n2] - x1;
@@ -201,18 +255,14 @@ __global__ void gpu_flatten_clusters(const int N, int* parent)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < N) {
-    int p = parent[i];
-    if (p >= 0) {
-      while (p != parent[p]) {
-        p = parent[p];
-      }
-      parent[i] = p;
+    if (atomicAdd(&parent[i], 0) >= 0) {
+      atomicMin(&parent[i], find_root_splitting(parent, i));
     }
   }
 }
 
-__global__ void gpu_count_cluster_sizes(
-  const int N, const int* __restrict__ parent, int* cluster_size)
+__global__ void
+gpu_count_cluster_sizes(const int N, const int* __restrict__ parent, int* cluster_size)
 {
   __shared__ int s_fast_root;
   __shared__ int s_fast_count;
@@ -224,7 +274,7 @@ __global__ void gpu_count_cluster_sizes(
 
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   const int r = (i < N) ? parent[i] : -1;
-  if (r >= 0 && s_fast_root == -1) {
+  if (r >= 0 && atomicAdd(&s_fast_root, 0) == -1) {
     atomicCAS(&s_fast_root, -1, r);
   }
   __syncthreads();
@@ -338,11 +388,9 @@ void Cluster::find_clusters(
   const GPU_Vector<double>& position,
   const int* group_label)
 {
-  if (box.is_small_box(rc_)) {
-    PRINT_INPUT_ERROR(
-      "The box has a thickness <= 2 cluster radial cutoffs in a periodic direction.\n"
-      "Please increase the box size or reduce the cluster cutoff.");
-  }
+  Box cell_box = box;
+  int num_bins[3];
+  prepare_cluster_cell_grid(cell_box, rc_, N, num_bins);
 
   CHECK(gpuMemset(out_ints_.data(), 0, sizeof(int) * 3));
   CHECK(gpuMemset(out_ulls_.data(), 0, sizeof(unsigned long long) * 2));
@@ -368,14 +416,12 @@ void Cluster::find_clusters(
   GPU_CHECK_KERNEL
 
   const double rc_cell_list = 0.5 * rc_;
-  const double rc_inv_cell_list = 2.0 / rc_;
-  int num_bins[3];
-  box.get_num_bins(rc_cell_list, num_bins);
+  const double rc_inv_cell_list = 1.0 / rc_cell_list;
 
   find_cell_list(
     rc_cell_list,
     num_bins,
-    box,
+    cell_box,
     position,
     cell_scan_,
     cell_count_,
@@ -385,7 +431,7 @@ void Cluster::find_clusters(
   gpu_unite_clusters<<<grid_size, BLOCK_SIZE>>>(
     N,
     rc_ * rc_,
-    box,
+    cell_box,
     cell_count_.data(),
     cell_count_sum_.data(),
     cell_contents_.data(),
@@ -429,11 +475,9 @@ void Cluster::pre_run(
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("Cluster sampling interval should not exceed the number of MD steps.\n");
   }
-  if (box.is_small_box(rc_)) {
-    PRINT_INPUT_ERROR(
-      "The box has a thickness <= 2 cluster radial cutoffs in a periodic direction.\n"
-      "Please increase the box size or reduce the cluster cutoff.");
-  }
+  Box cell_box = box;
+  int num_bins[3];
+  prepare_cluster_cell_grid(cell_box, rc_, atom.number_of_atoms, num_bins);
 
   const int alloc_size = std::max(1, atom.number_of_atoms);
   parent_.resize(alloc_size);
@@ -455,13 +499,26 @@ void Cluster::pre_run(
   }
 
   fid_ = my_fopen("cluster.out", "a");
-  fprintf(fid_, "#step n_selected n_clusters s_max s_num_avg s_wt_avg s_wt_avg_excl_max");
+  fprintf(fid_, "# compute_cluster %d %.17g min_size %d", sampling_interval_, rc_, min_size_);
+  if (histo_bins_ > 0) {
+    fprintf(fid_, " histo %d", histo_bins_);
+  }
+  if (grouping_method_ >= 0) {
+    fprintf(fid_, " group %d %d", grouping_method_, group_id_);
+  }
+  if (use_type_filter_) {
+    fprintf(fid_, " types");
+    for (const auto& symbol : selected_symbols_) {
+      fprintf(fid_, " %s", symbol.c_str());
+    }
+  }
+  fprintf(fid_, "\n# step n_selected n_clusters s_max s_num_avg s_wt_avg s_wt_avg_excl_max");
   for (int b = 0; b < histo_bins_; ++b) {
-    const int sz_label = min_size_ + b;
+    const long long size_label = static_cast<long long>(min_size_) + b;
     if (b + 1 < histo_bins_) {
-      fprintf(fid_, " count_s%d", sz_label);
+      fprintf(fid_, " count_s%lld", size_label);
     } else {
-      fprintf(fid_, " count_s>=%d", sz_label);
+      fprintf(fid_, " count_s>=%lld", size_label);
     }
   }
   fprintf(fid_, "\n");
@@ -486,8 +543,7 @@ void Cluster::end_of_step(
     return;
   }
 
-  const int* group_label =
-    (grouping_method_ >= 0) ? group[grouping_method_].label.data() : nullptr;
+  const int* group_label = (grouping_method_ >= 0) ? group[grouping_method_].label.data() : nullptr;
 
   find_clusters(
     atom.number_of_atoms,
@@ -512,11 +568,10 @@ void Cluster::end_of_step(
     (n_clusters > 0) ? (static_cast<double>(sum_s1) / static_cast<double>(n_clusters)) : 0.0;
   const double s_wt_avg =
     (sum_s1 > 0ULL) ? (static_cast<double>(sum_s2) / static_cast<double>(sum_s1)) : 0.0;
-  const double s_wt_avg_excl_max =
-    (sum_s1 > s_max_ull)
-      ? (static_cast<double>(sum_s2 - s_max_ull * s_max_ull) /
-         static_cast<double>(sum_s1 - s_max_ull))
-      : 0.0;
+  const double s_wt_avg_excl_max = (sum_s1 > s_max_ull)
+                                     ? (static_cast<double>(sum_s2 - s_max_ull * s_max_ull) /
+                                        static_cast<double>(sum_s1 - s_max_ull))
+                                     : 0.0;
 
   fprintf(
     fid_,
@@ -530,8 +585,8 @@ void Cluster::end_of_step(
     s_wt_avg_excl_max);
 
   if (histo_bins_ > 0) {
-    std::vector<int> h_histo(histo_bins_, 0);
-    histo_counts_.copy_to_host(h_histo.data());
+    int h_histo[MAX_HISTO_BINS];
+    histo_counts_.copy_to_host(h_histo);
     for (int b = 0; b < histo_bins_; ++b) {
       fprintf(fid_, " %d", h_histo[b]);
     }
@@ -581,7 +636,7 @@ void Cluster::parse(
   if (!is_valid_real(tokens[2].c_str(), &rc_)) {
     PRINT_INPUT_ERROR("radial cutoff for compute_cluster should be a number.\n");
   }
-  if (rc_ <= 0.0) {
+  if (!std::isfinite(rc_) || rc_ <= 0.0) {
     PRINT_INPUT_ERROR("radial cutoff for compute_cluster should be positive.\n");
   }
   printf("    cluster cutoff is %g A.\n", rc_);
@@ -661,6 +716,7 @@ void Cluster::parse(
           PRINT_INPUT_ERROR("Atom symbol in 'types' of compute_cluster is not in the system.\n");
         }
         printf("    selected species: %s\n", sym.c_str());
+        selected_symbols_.push_back(sym);
         ++num_parsed_types;
         ++k;
       }

@@ -1779,9 +1779,6 @@ void NEP_Spin::compute(
     spin.size() != static_cast<std::size_t>(3 * N)) {
     PRINT_INPUT_ERROR("NEP_Spin input sizes do not match the initialized atom count.");
   }
-  if (!(box.pbc_x && box.pbc_y && box.pbc_z)) {
-    PRINT_INPUT_ERROR("NEP_Spin requires periodic boundary conditions in all three directions.");
-  }
   const bool is_small_box = box.is_small_box(rc + neighbor_.get_skin());
 
   constexpr int block_size = 64;

@@ -11,7 +11,9 @@ It is generated when invoking the :ref:`compute_cluster keyword <kw_compute_clus
 File format
 -----------
 
-At the start of each :ref:`run <kw_run>`, a ``#``-prefixed header line is written. Each sampled step appends one whitespace-separated row whose first 7 columns are:
+At the start of each :ref:`run <kw_run>`, two ``#``-prefixed header lines are written.
+The first records the cutoff and active command settings, and the second lists the column names.
+Each sampled step appends one whitespace-separated row whose first 7 columns are:
 
 * column 1: :term:`MD` step
 * column 2: ``n_selected`` — total number of active atoms matching the selection criteria

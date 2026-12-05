@@ -1015,8 +1015,9 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
     put_packed(potential_var, atom_start, atom_count);
   }
   if (quantities_.has_charge_) {
+    GPU_Vector<float>& pot_charge = force.get_potential(0).get_charge_reference();
     GPU_Vector<float>& charge =
-      is_nep_charge_ ? force.get_potential(0).get_charge_reference() : atom.charge;
+      (static_cast<int>(pot_charge.size()) == atom.number_of_atoms) ? pot_charge : atom.charge;
     stage(charge, 1, gather_float_, host_float_);
     pack_scalar_by_precision(precision_, number_to_dump, host_float_, pack_float_, pack_double_);
     put_packed(charge_var, atom_start, atom_count);

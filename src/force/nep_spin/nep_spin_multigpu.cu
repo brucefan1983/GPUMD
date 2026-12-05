@@ -389,8 +389,6 @@ void NEP_Spin_MultiGPU::compute(
   const int n = type.size();
   if (n != atoms_ || position.size() != size_t(n) * 3 || spin.size() != size_t(n) * 3)
     PRINT_INPUT_ERROR("NEP-Spin multi-GPU atom count mismatch.");
-  if (!(box.pbc_x && box.pbc_y && box.pbc_z))
-    PRINT_INPUT_ERROR("NEP_Spin requires periodic boundary conditions in all three directions.");
   bool repartition = !partition_valid_ || !std::equal(box.cpu_h, box.cpu_h + 9, partition_box_);
   if (!repartition) {
     partition_changed_.fill(0);
@@ -437,8 +435,7 @@ void NEP_Spin_MultiGPU::compute(
     const int longitudinal = bins[direction_];
     const int transverse = cells / longitudinal;
     // Four half-cutoff cells span 2*rc; the fifth supplies displacement
-    // skin plus a rounding margin. If halos overlap, copy each global atom once and retain full
-    // PBC.
+    // skin plus a rounding margin. If halos overlap, copy each global atom once.
     constexpr int halo = 5;
     for (int gpu = 0; gpu < devices_; ++gpu) {
       Domain& dom = *domains_[gpu];

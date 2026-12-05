@@ -590,7 +590,12 @@ def test_group_types_intersection_empty_selection_and_multirun_append(tmp_path, 
     assert res.returncode == 0, f"GPUMD failed:\n{res.stdout}\n{res.stderr}"
 
     headers, rows = _parse_cluster_out(tmp_path / "cluster.out")
-    assert len(headers) == 2
+    assert len(headers) == 4
+    assert headers[0] == ["compute_cluster", "1", "1.5", "min_size", "1", "histo", "3",
+                          "group", "0", "1", "types", "V", "Cr"]
+    assert headers[2] == headers[0][:9] + ["2"] + headers[0][10:]
+    assert headers[1] == headers[3]
+    assert headers[1][-3:] == ["count_s1", "count_s2", "count_s>=3"]
     assert len(rows) == 3
     for r in rows[:2]:
         assert r[1:4] == (3, 2, 2)
@@ -696,6 +701,7 @@ INVALID_CLUSTER_CASES = [
         "compute_cluster 1 6.1",
         "The box has a thickness <= 2 cluster radial cutoffs in a periodic direction",
     ),
+    ("oversized_grid", "compute_cluster 1 1e-8", "cluster cell grid exceeds"),
     ("bad_min_size", "compute_cluster 1 2.5 min_size 0", "min_size for compute_cluster should be >= 1"),
     ("dup_min_size", "compute_cluster 1 2.5 min_size 2 min_size 3", "specified more than once"),
     ("bad_histo_zero", "compute_cluster 1 2.5 histo 0", "between 1 and 1024"),

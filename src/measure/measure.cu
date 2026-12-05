@@ -31,6 +31,7 @@ Major contributors:
 #include "compute_cmass.cuh"
 #include "compute_dpdt.cuh"
 #include "compute_es.cuh"
+#include "compute_react_count.cuh"
 #include "deform.cuh"
 #include "dos.cuh"
 #include "electron_stop.cuh"
@@ -54,8 +55,10 @@ Major contributors:
 #include "measure/structure/adf.cuh"
 #include "measure/structure/angular_rdf.cuh"
 #include "measure/structure/cluster.cuh"
+#include "measure/structure/cna.cuh"
 #include "measure/structure/orientorder.cuh"
 #include "measure/structure/rdf.cuh"
+#include "measure/structure/sro.cuh"
 #include "measure/structure/xrd.cuh"
 #include "measure/transport/hac.cuh"
 #include "measure/transport/hnemd_kappa.cuh"
@@ -188,6 +191,14 @@ bool Measure::parse_action(
     std::unique_ptr<Action> action;
     action.reset(new RDF(tokens, box, atom.cpu_type_size));
     actions_.emplace_back(std::move(action));
+  } else if (tokens[0] == "compute_sro") {
+    std::unique_ptr<Action> action;
+    action.reset(new SRO(tokens, atom));
+    actions_.emplace_back(std::move(action));
+  } else if (tokens[0] == "compute_cna") {
+    std::unique_ptr<Action> action;
+    action.reset(new CNA(tokens, group));
+    actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "compute_xrd") {
     actions_.emplace_back(new XRD(tokens, group));
   } else if (tokens[0] == "compute_adf") {
@@ -255,6 +266,10 @@ bool Measure::parse_action(
   } else if (tokens[0] == "compute_chunk") {
     std::unique_ptr<Action> action;
     action.reset(new ComputeChunk(tokens, box));
+    actions_.emplace_back(std::move(action));
+  } else if (tokens[0] == "compute_react_count") {
+    std::unique_ptr<Action> action;
+    action.reset(new ComputeReactCount(tokens));
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "compute") {
     std::unique_ptr<Action> action;
