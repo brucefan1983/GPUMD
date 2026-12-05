@@ -24,7 +24,6 @@ Major contributors:
 --------------------------------------------------------------------------------------------------*/
 
 #include "cna.cuh"
-#include "force/force.cuh"
 #include "force/neighbor.cuh"
 #include "integrate/integrate.cuh"
 #include "measure/parse_utilities.cuh"
@@ -41,14 +40,18 @@ Major contributors:
 
 namespace
 {
-constexpr int PHASE_OTHER = 0;
-constexpr int PHASE_FCC = 1;
-constexpr int PHASE_HCP = 2;
-constexpr int PHASE_BCC = 3;
-constexpr int PHASE_ICO = 4;
-constexpr int PHASE_CUBIC_DIAMOND = 5;
-constexpr int PHASE_HEX_DIAMOND = 6;
-constexpr int MAX_CNA_PHASES = 7;
+enum Phase : int {
+  PHASE_OTHER = 0,
+  PHASE_FCC,
+  PHASE_HCP,
+  PHASE_BCC,
+  PHASE_ICO,
+  PHASE_CUBIC_DIAMOND,
+  PHASE_HEX_DIAMOND,
+  NUM_DIAMOND_PHASES,
+};
+
+constexpr int NUM_BASE_PHASES = PHASE_ICO + 1;
 constexpr int MAX_CNA_NEIGHBORS = 14;
 constexpr double CNA_12_FACTOR = 1.2071067811865475;      // (1 + sqrt(2)) / 2
 constexpr double CNA_INV_SQRT3_HALF = 1.1547005383792517; // 2 / sqrt(3)
@@ -448,7 +451,7 @@ __global__ void gpu_compute_cna(
   const int* __restrict__ nn4,
   int* phase_counts)
 {
-  constexpr int num_phases = Diamond ? MAX_CNA_PHASES : 5;
+  constexpr int num_phases = Diamond ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
   __shared__ int counts[num_phases];
   if (threadIdx.x < num_phases) {
     counts[threadIdx.x] = 0;
@@ -585,7 +588,7 @@ void CNA::end_of_step(
   std::vector<Group>& group,
   GPU_Vector<double>& thermo,
   Atom& atom,
-  Force& force)
+  Force&)
 {
   if ((step + 1) % sampling_interval_ != 0) {
     return;
@@ -601,14 +604,11 @@ void CNA::end_of_step(
 
   const auto& position =
     is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom;
-  const auto& cna_position = num_selected > 0 && (box.pbc_x || box.pbc_y || box.pbc_z)
-                               ? force.wrap_observer_positions(box, position)
-                               : position;
-  find_cna(atom.number_of_atoms, box, cna_position, num_selected, selected_atoms);
+  find_cna(atom.number_of_atoms, box, position, num_selected, selected_atoms);
 
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
-  std::vector<int> h_counts(num_phases, 0);
-  phase_counts_.copy_to_host(h_counts.data());
+  int h_counts[NUM_DIAMOND_PHASES];
+  phase_counts_.copy_to_host(h_counts);
 
   fprintf(fid_, "%d", step + 1);
   for (int p = 0; p < num_phases; ++p) {

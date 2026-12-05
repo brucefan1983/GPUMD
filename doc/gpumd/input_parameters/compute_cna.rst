@@ -31,7 +31,6 @@ Parameters
 
 In every periodic direction, the simulation box thickness must be greater than twice the radial search cutoff (:math:`2\,r_{\mathrm{max}}` in :attr:`adaptive` mode or :math:`2\,r_c` in :attr:`cutoff` mode; small boxes with thickness :math:`\le 2` cutoffs are rejected).
 The radial search cutoff also sets the cell width for neighbor searching. A cutoff that is too small relative to the box can require more cells than GPUMD can index. If the cell grid is rejected for this reason, increase :attr:`rc_max` or :attr:`rc`, as appropriate for the analysis.
-CNA wraps a separate set of analysis positions in the periodic directions at every sample. The simulation coordinates and periodic image counters are unaffected.
 Specify ``compute_cna`` before each :ref:`run <kw_run>` that should produce output.
 For path-integral runs (:term:`PIMD`, :term:`RPMD`, and :term:`TRPMD`), the calculation uses the positions of bead 0, following :ref:`compute_rdf <kw_compute_rdf>`.
 

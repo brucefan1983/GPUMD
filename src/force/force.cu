@@ -455,21 +455,12 @@ const GPU_Vector<double>& Force::prepare_observer_positions(Box& box, const Atom
     return atom.position_per_atom;
   }
 
-  return wrap_observer_positions(box, atom.position_per_atom);
-}
-
-const GPU_Vector<double>&
-Force::wrap_observer_positions(const Box& box, const GPU_Vector<double>& position)
-{
-  const int number_of_atoms = position.size() / 3;
-  if (number_of_atoms == 0) {
-    return position;
+  if (observer_positions_.size() != atom.position_per_atom.size()) {
+    observer_positions_.resize(atom.position_per_atom.size());
   }
-  if (observer_positions_.size() != position.size()) {
-    observer_positions_.resize(position.size());
-  }
+  const int number_of_atoms = atom.number_of_atoms;
   gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    number_of_atoms, box, position.data(), observer_positions_.data(), nullptr);
+    number_of_atoms, box, atom.position_per_atom.data(), observer_positions_.data(), nullptr);
   GPU_CHECK_KERNEL
   return observer_positions_;
 }

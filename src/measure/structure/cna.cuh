@@ -64,9 +64,6 @@ public:
     const double temperature);
 
 private:
-  static constexpr int NUM_BASE_PHASES = 5;
-  static constexpr int NUM_DIAMOND_PHASES = 7;
-
   int sampling_interval_ = 100;
   bool adaptive_ = true;
   bool diamond_ = false;

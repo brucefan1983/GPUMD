@@ -64,9 +64,6 @@ public:
   void compute(Box& box, Atom& atom, const std::vector<Group>& group);
 
   const GPU_Vector<double>& prepare_observer_positions(Box& box, const Atom& atom);
-  // Wrap into reusable observer storage without changing the input or image counters.
-  const GPU_Vector<double>&
-  wrap_observer_positions(const Box& box, const GPU_Vector<double>& position);
 
   void compute_observer_potential(
     const int potential_index,
