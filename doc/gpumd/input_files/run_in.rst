@@ -76,6 +76,10 @@ Simulation setup
      - Set the initial velocities
      - Yes
      - N/A
+   * - :ref:`velocity_ramp <kw_velocity_ramp>`
+     - Add a linear velocity profile once
+     - Yes
+     - N/A
    * - :ref:`correct_velocity <kw_correct_velocity>`
      - Remove linear and angular momenta at regular intervals
      - No
