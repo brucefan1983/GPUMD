@@ -24,6 +24,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
+#include "force/nep_heat_current.cuh"
 #include "nep_charge_vdw.cuh"
 #include "nep_charge_vdw_small_box.cuh"
 #include "utilities/common.cuh"
@@ -111,37 +112,6 @@ void NEP_Charge_VDW::check_need_bec(const RunInput& run_input)
       }
     }
   }
-}
-
-static bool check_need_peratom_virial(const RunInput& run_input)
-{
-  for (const auto& line : run_input.lines()) {
-    const std::vector<std::string>& tokens = line.tokens;
-    if (tokens.empty()) {
-      continue;
-    }
-    if (
-      tokens[0] == "compute_hac" || tokens[0] == "compute_hnemd" ||
-      tokens[0] == "compute_hnemdec" || tokens[0] == "compute_shc" || tokens[0] == "compute_gkma" ||
-      tokens[0] == "compute_hnema" || tokens[0] == "dump_shock_nemd") {
-      return true;
-    }
-    if (tokens[0] == "compute") {
-      for (const auto& token : tokens) {
-        if (token == "virial" || token == "jp") {
-          return true;
-        }
-      }
-    }
-    if (tokens[0] == "dump_xyz" || tokens[0] == "dump_netcdf") {
-      for (const auto& token : tokens) {
-        if (token == "virial") {
-          return true;
-        }
-      }
-    }
-  }
-  return false;
 }
 
 NEP_Charge_VDW::NEP_Charge_VDW(
@@ -290,9 +260,20 @@ NEP_Charge_VDW::NEP_Charge_VDW(
     "    use %s for %s.\n",
     use_pppm ? "PPPM" : "Ewald",
     paramb.has_charge ? "charge and dispersion" : "dispersion");
+  const bool per_atom_virial = need_nep_peratom_virial(run_input);
+  if (per_atom_virial) {
+    vdw_moment_.resize(3 * num_atoms);
+    if (paramb.has_charge) {
+      charge_moment_.resize(3 * num_atoms);
+    }
+  }
   if (use_pppm) {
     pppm.initialize(
-      charge_para.alpha, paramb.has_charge, check_need_peratom_virial(run_input), pppm_spacing);
+      charge_para.alpha,
+      paramb.has_charge,
+      per_atom_virial,
+      pppm_spacing,
+      !per_atom_virial && need_nep_peratom_energy(run_input));
   } else if (paramb.has_charge) {
     ewald.initialize(charge_para.alpha);
   }
@@ -758,7 +739,7 @@ static __global__ void find_bec_diagonal(const int N, const float* g_q, float* g
   }
 }
 
-static __global__ void find_bec_radial(
+static __global__ void accumulate_source_gradient_radial(
   const NEP_Charge_VDW::ParaMB paramb,
   const NEP_Charge_VDW::ANN annmb,
   const int N,
@@ -771,8 +752,8 @@ static __global__ void find_bec_radial(
   const double* g_x,
   const double* g_y,
   const double* g_z,
-  const float* g_charge_derivative,
-  float* g_bec)
+  const float* g_source_derivative,
+  Source_Gradient output)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n1 < N2) {
@@ -806,46 +787,18 @@ static __global__ void find_bec_radial(
             t1 * paramb.num_types + t2, n, k, paramb.n_max_radial, paramb.basis_size_radial);
           gnp12 += fnp12[k] * annmb.c[c_index];
         }
-        const float tmp12 = g_charge_derivative[n1 + n * N] * gnp12 * d12inv;
+        const float tmp12 = g_source_derivative[n1 + n * N] * gnp12 * d12inv;
         for (int d = 0; d < 3; ++d) {
           f12[d] += tmp12 * r12[d];
         }
       }
 
-      float bec_xx = 0.5f * (r12[0] * f12[0]);
-      float bec_xy = 0.5f * (r12[0] * f12[1]);
-      float bec_xz = 0.5f * (r12[0] * f12[2]);
-      float bec_yx = 0.5f * (r12[1] * f12[0]);
-      float bec_yy = 0.5f * (r12[1] * f12[1]);
-      float bec_yz = 0.5f * (r12[1] * f12[2]);
-      float bec_zx = 0.5f * (r12[2] * f12[0]);
-      float bec_zy = 0.5f * (r12[2] * f12[1]);
-      float bec_zz = 0.5f * (r12[2] * f12[2]);
-
-      atomicAdd(&g_bec[n1], bec_xx);
-      atomicAdd(&g_bec[n1 + N], bec_xy);
-      atomicAdd(&g_bec[n1 + N * 2], bec_xz);
-      atomicAdd(&g_bec[n1 + N * 3], bec_yx);
-      atomicAdd(&g_bec[n1 + N * 4], bec_yy);
-      atomicAdd(&g_bec[n1 + N * 5], bec_yz);
-      atomicAdd(&g_bec[n1 + N * 6], bec_zx);
-      atomicAdd(&g_bec[n1 + N * 7], bec_zy);
-      atomicAdd(&g_bec[n1 + N * 8], bec_zz);
-
-      atomicAdd(&g_bec[n2], -bec_xx);
-      atomicAdd(&g_bec[n2 + N], -bec_xy);
-      atomicAdd(&g_bec[n2 + N * 2], -bec_xz);
-      atomicAdd(&g_bec[n2 + N * 3], -bec_yx);
-      atomicAdd(&g_bec[n2 + N * 4], -bec_yy);
-      atomicAdd(&g_bec[n2 + N * 5], -bec_yz);
-      atomicAdd(&g_bec[n2 + N * 6], -bec_zx);
-      atomicAdd(&g_bec[n2 + N * 7], -bec_zy);
-      atomicAdd(&g_bec[n2 + N * 8], -bec_zz);
+      output.add(N, n1, n2, r12, f12);
     }
   }
 }
 
-static __global__ void find_bec_angular(
+static __global__ void accumulate_source_gradient_angular(
   NEP_Charge_VDW::ParaMB paramb,
   NEP_Charge_VDW::ANN annmb,
   const int N,
@@ -858,16 +811,16 @@ static __global__ void find_bec_angular(
   const double* g_x,
   const double* g_y,
   const double* g_z,
-  const float* g_charge_derivative,
+  const float* g_source_derivative,
   const float* g_sum_fxyz,
-  float* g_bec)
+  Source_Gradient output)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n1 < N2) {
     float Fp[MAX_DIM_ANGULAR] = {0.0f};
     float sum_fxyz[NUM_OF_ABC * MAX_NUM_N];
     for (int d = 0; d < paramb.dim_angular; ++d) {
-      Fp[d] = g_charge_derivative[(paramb.n_max_radial + 1 + d) * N + n1];
+      Fp[d] = g_source_derivative[(paramb.n_max_radial + 1 + d) * N + n1];
     }
     for (int n = 0; n < paramb.n_max_angular + 1; ++n) {
       for (int abc = 0; abc < (paramb.L_max + 1) * (paramb.L_max + 1) - 1; ++abc) {
@@ -932,35 +885,7 @@ static __global__ void find_bec_angular(
           f12);
       }
 
-      float bec_xx = 0.5f * (r12[0] * f12[0]);
-      float bec_xy = 0.5f * (r12[0] * f12[1]);
-      float bec_xz = 0.5f * (r12[0] * f12[2]);
-      float bec_yx = 0.5f * (r12[1] * f12[0]);
-      float bec_yy = 0.5f * (r12[1] * f12[1]);
-      float bec_yz = 0.5f * (r12[1] * f12[2]);
-      float bec_zx = 0.5f * (r12[2] * f12[0]);
-      float bec_zy = 0.5f * (r12[2] * f12[1]);
-      float bec_zz = 0.5f * (r12[2] * f12[2]);
-
-      atomicAdd(&g_bec[n1], bec_xx);
-      atomicAdd(&g_bec[n1 + N], bec_xy);
-      atomicAdd(&g_bec[n1 + N * 2], bec_xz);
-      atomicAdd(&g_bec[n1 + N * 3], bec_yx);
-      atomicAdd(&g_bec[n1 + N * 4], bec_yy);
-      atomicAdd(&g_bec[n1 + N * 5], bec_yz);
-      atomicAdd(&g_bec[n1 + N * 6], bec_zx);
-      atomicAdd(&g_bec[n1 + N * 7], bec_zy);
-      atomicAdd(&g_bec[n1 + N * 8], bec_zz);
-
-      atomicAdd(&g_bec[n2], -bec_xx);
-      atomicAdd(&g_bec[n2 + N], -bec_xy);
-      atomicAdd(&g_bec[n2 + N * 2], -bec_xz);
-      atomicAdd(&g_bec[n2 + N * 3], -bec_yx);
-      atomicAdd(&g_bec[n2 + N * 4], -bec_yy);
-      atomicAdd(&g_bec[n2 + N * 5], -bec_yz);
-      atomicAdd(&g_bec[n2 + N * 6], -bec_zx);
-      atomicAdd(&g_bec[n2 + N * 7], -bec_zy);
-      atomicAdd(&g_bec[n2 + N * 8], -bec_zz);
+      output.add(N, n1, n2, r12, f12);
     }
   }
 }
@@ -1349,6 +1274,7 @@ static __global__ void find_structure_factor(
   }
 }
 
+template <bool compute_moment>
 static __global__ void find_force_vdw_reciprocal_space(
   const int N,
   const int N1,
@@ -1371,7 +1297,8 @@ static __global__ void find_force_vdw_reciprocal_space(
   double* g_fy,
   double* g_fz,
   double* g_virial,
-  double* g_pe)
+  double* g_pe,
+  float* g_moment)
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n < N2) {
@@ -1382,6 +1309,7 @@ static __global__ void find_force_vdw_reciprocal_space(
     float temp_virial_sum[6] = {0.0f};
     float temp_force_sum[3] = {0.0f};
     float temp_D_C6_sum = 0.0f;
+    float moment[3] = {0.0f};
     for (int nk = 0; nk < num_kpoints; ++nk) {
       const float kx = g_kx[nk];
       const float ky = g_ky[nk];
@@ -1393,7 +1321,14 @@ static __global__ void find_force_vdw_reciprocal_space(
       const float S_imag = g_S_imag[nk];
       float sin_kr = sin(kr);
       float cos_kr = cos(kr);
-      const float imag_term = G * (S_real * sin_kr + S_imag * cos_kr);
+      const float imag = S_real * sin_kr + S_imag * cos_kr;
+      const float imag_term = G * imag;
+      if (compute_moment) {
+        const float hm = -H * imag;
+        moment[0] += kx * hm;
+        moment[1] += ky * hm;
+        moment[2] += kz * hm;
+      }
       const float SE = S_real * cos_kr - S_imag * sin_kr;
       const float GSE = G * SE;
       // Use the per-atom partition of MD Ewald; summing C6_1 * SE gives |S|^2.
@@ -1410,6 +1345,11 @@ static __global__ void find_force_vdw_reciprocal_space(
       temp_force_sum[0] += kx * imag_term;
       temp_force_sum[1] += ky * imag_term;
       temp_force_sum[2] += kz * imag_term;
+    }
+    if (compute_moment) {
+      g_moment[n] = moment[0];
+      g_moment[n + N] = moment[1];
+      g_moment[n + 2 * N] = moment[2];
     }
     // Remove the r=0 self interaction contained in the structure factor.
     g_pe[n] += temp_energy_sum + double(alpha_sixth) * C6_1 * C6_1 / 12.0;
@@ -1430,6 +1370,7 @@ static __global__ void find_force_vdw_reciprocal_space(
   }
 }
 
+template <bool compute_moment>
 void NEP_Charge_VDW::find_force_vdw(
   const int N,
   const GPU_Vector<double>& position_per_atom,
@@ -1452,7 +1393,7 @@ void NEP_Charge_VDW::find_force_vdw(
     nep_data.S_imag.data());
   GPU_CHECK_KERNEL
 
-  find_force_vdw_reciprocal_space<<<(N2 - N1 - 1) / 64 + 1, 64>>>(
+  find_force_vdw_reciprocal_space<compute_moment><<<(N2 - N1 - 1) / 64 + 1, 64>>>(
     N,
     N1,
     N2,
@@ -1474,7 +1415,8 @@ void NEP_Charge_VDW::find_force_vdw(
     force_per_atom.data() + N,
     force_per_atom.data() + N * 2,
     virial_per_atom.data(),
-    potential_per_atom.data());
+    potential_per_atom.data(),
+    compute_moment ? vdw_moment_.data() : nullptr);
   GPU_CHECK_KERNEL
 }
 
@@ -1500,7 +1442,9 @@ void NEP_Charge_VDW::find_force_kspace(
       nep_data.D_C6,
       force_per_atom,
       virial_per_atom,
-      potential_per_atom);
+      potential_per_atom,
+      charge_moment_.size() ? &charge_moment_ : nullptr,
+      vdw_moment_.size() ? &vdw_moment_ : nullptr);
   } else {
     if (paramb.has_charge) {
       ewald.find_force(
@@ -1513,10 +1457,17 @@ void NEP_Charge_VDW::find_force_kspace(
         nep_data.D_real,
         force_per_atom,
         virial_per_atom,
-        potential_per_atom);
+        potential_per_atom,
+        charge_moment_.size() ? &charge_moment_ : nullptr);
     }
     find_k_and_G(box.cpu_h);
-    find_force_vdw(N, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+    if (vdw_moment_.size()) {
+      find_force_vdw<true>(
+        N, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+    } else {
+      find_force_vdw<false>(
+        N, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+    }
   }
 
   if (paramb.has_charge) {
@@ -1616,58 +1567,65 @@ void NEP_Charge_VDW::compute_large_box(
   GPU_CHECK_KERNEL
 
   if (paramb.has_charge) {
-    // enforce charge neutrality
     zero_total_charge<<<1, 1024>>>(N, nep_data.charge.data());
     GPU_CHECK_KERNEL
-
-    if (need_bec) {
-      // get BEC (the diagonal part)
-      find_bec_diagonal<<<grid_size, BLOCK_SIZE>>>(N, nep_data.charge.data(), nep_data.bec.data());
-      GPU_CHECK_KERNEL
-
-      // get BEC (radial descriptor part)
-      find_bec_radial<<<grid_size, BLOCK_SIZE>>>(
-        paramb,
-        annmb,
-        N,
-        N1,
-        N2,
-        box,
-        nep_data.NN_radial.data(),
-        nep_data.NL_radial.data(),
-        type.data(),
-        position_per_atom.data(),
-        position_per_atom.data() + N,
-        position_per_atom.data() + N * 2,
-        nep_data.charge_derivative.data(),
-        nep_data.bec.data());
-      GPU_CHECK_KERNEL
-
-      // get BEC (angular descriptor part)
-      find_bec_angular<<<grid_size, BLOCK_SIZE>>>(
-        paramb,
-        annmb,
-        N,
-        N1,
-        N2,
-        box,
-        nep_data.NN_angular.data(),
-        nep_data.NL_angular.data(),
-        type.data(),
-        position_per_atom.data(),
-        position_per_atom.data() + N,
-        position_per_atom.data() + N * 2,
-        nep_data.charge_derivative.data(),
-        nep_data.sum_fxyz.data(),
-        nep_data.bec.data());
-      GPU_CHECK_KERNEL
-
-      scale_bec<<<grid_size, BLOCK_SIZE>>>(N, annmb.sqrt_epsilon_inf, nep_data.bec.data());
-      GPU_CHECK_KERNEL
-    }
   }
 
   find_force_kspace(N, box, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+
+  auto add_source_gradient = [&](const float* derivative, Source_Gradient output) {
+    accumulate_source_gradient_radial<<<grid_size, BLOCK_SIZE>>>(
+      paramb,
+      annmb,
+      N,
+      N1,
+      N2,
+      box,
+      nep_data.NN_radial.data(),
+      nep_data.NL_radial.data(),
+      type.data(),
+      position_per_atom.data(),
+      position_per_atom.data() + N,
+      position_per_atom.data() + N * 2,
+      derivative,
+      output);
+    GPU_CHECK_KERNEL
+    accumulate_source_gradient_angular<<<grid_size, BLOCK_SIZE>>>(
+      paramb,
+      annmb,
+      N,
+      N1,
+      N2,
+      box,
+      nep_data.NN_angular.data(),
+      nep_data.NL_angular.data(),
+      type.data(),
+      position_per_atom.data(),
+      position_per_atom.data() + N,
+      position_per_atom.data() + N * 2,
+      derivative,
+      nep_data.sum_fxyz.data(),
+      output);
+    GPU_CHECK_KERNEL
+  };
+
+  if (paramb.has_charge && (need_bec || charge_moment_.size())) {
+    float* bec = need_bec ? nep_data.bec.data() : nullptr;
+    if (bec) {
+      find_bec_diagonal<<<grid_size, BLOCK_SIZE>>>(N, nep_data.charge.data(), bec);
+      GPU_CHECK_KERNEL
+    }
+    const float* moment = charge_moment_.size() ? charge_moment_.data() : nullptr;
+    add_source_gradient(nep_data.charge_derivative.data(), {bec, moment, virial_per_atom.data()});
+    if (bec) {
+      scale_bec<<<grid_size, BLOCK_SIZE>>>(N, annmb.sqrt_epsilon_inf, bec);
+      GPU_CHECK_KERNEL
+    }
+  }
+  if (vdw_moment_.size()) {
+    add_source_gradient(
+      nep_data.C6_derivative.data(), {nullptr, vdw_moment_.data(), virial_per_atom.data()});
+  }
 
   find_force_radial<<<grid_size, BLOCK_SIZE>>>(
     paramb,
@@ -1841,56 +1799,63 @@ void NEP_Charge_VDW::compute_small_box(
   GPU_CHECK_KERNEL
 
   if (paramb.has_charge) {
-    // enforce charge neutrality
     zero_total_charge<<<1, 1024>>>(N, nep_data.charge.data());
     GPU_CHECK_KERNEL
-
-    if (need_bec) {
-      // get BEC (the diagonal part)
-      find_bec_diagonal<<<grid_size, BLOCK_SIZE>>>(N, nep_data.charge.data(), nep_data.bec.data());
-      GPU_CHECK_KERNEL
-
-      // get BEC (radial descriptor part)
-      find_bec_radial_small_box<<<grid_size, BLOCK_SIZE>>>(
-        paramb,
-        annmb,
-        N,
-        N1,
-        N2,
-        small_box_data.NN_radial.data(),
-        small_box_data.NL_radial.data(),
-        type.data(),
-        small_box_data.r12.data(),
-        small_box_data.r12.data() + size_x12,
-        small_box_data.r12.data() + size_x12 * 2,
-        nep_data.charge_derivative.data(),
-        nep_data.bec.data());
-      GPU_CHECK_KERNEL
-
-      // get BEC (angular descriptor part)
-      find_bec_angular_small_box<<<grid_size, BLOCK_SIZE>>>(
-        paramb,
-        annmb,
-        N,
-        N1,
-        N2,
-        small_box_data.NN_angular.data(),
-        small_box_data.NL_angular.data(),
-        type.data(),
-        small_box_data.r12.data() + size_x12 * 3,
-        small_box_data.r12.data() + size_x12 * 4,
-        small_box_data.r12.data() + size_x12 * 5,
-        nep_data.charge_derivative.data(),
-        nep_data.sum_fxyz.data(),
-        nep_data.bec.data());
-      GPU_CHECK_KERNEL
-
-      scale_bec<<<grid_size, BLOCK_SIZE>>>(N, annmb.sqrt_epsilon_inf, nep_data.bec.data());
-      GPU_CHECK_KERNEL
-    }
   }
 
   find_force_kspace(N, box, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+
+  auto add_source_gradient = [&](const float* derivative, Source_Gradient output) {
+    accumulate_source_gradient_radial_small_box<<<grid_size, BLOCK_SIZE>>>(
+      paramb,
+      annmb,
+      N,
+      N1,
+      N2,
+      small_box_data.NN_radial.data(),
+      small_box_data.NL_radial.data(),
+      type.data(),
+      small_box_data.r12.data(),
+      small_box_data.r12.data() + size_x12,
+      small_box_data.r12.data() + size_x12 * 2,
+      derivative,
+      output);
+    GPU_CHECK_KERNEL
+    accumulate_source_gradient_angular_small_box<<<grid_size, BLOCK_SIZE>>>(
+      paramb,
+      annmb,
+      N,
+      N1,
+      N2,
+      small_box_data.NN_angular.data(),
+      small_box_data.NL_angular.data(),
+      type.data(),
+      small_box_data.r12.data() + size_x12 * 3,
+      small_box_data.r12.data() + size_x12 * 4,
+      small_box_data.r12.data() + size_x12 * 5,
+      derivative,
+      nep_data.sum_fxyz.data(),
+      output);
+    GPU_CHECK_KERNEL
+  };
+
+  if (paramb.has_charge && (need_bec || charge_moment_.size())) {
+    float* bec = need_bec ? nep_data.bec.data() : nullptr;
+    if (bec) {
+      find_bec_diagonal<<<grid_size, BLOCK_SIZE>>>(N, nep_data.charge.data(), bec);
+      GPU_CHECK_KERNEL
+    }
+    const float* moment = charge_moment_.size() ? charge_moment_.data() : nullptr;
+    add_source_gradient(nep_data.charge_derivative.data(), {bec, moment, virial_per_atom.data()});
+    if (bec) {
+      scale_bec<<<grid_size, BLOCK_SIZE>>>(N, annmb.sqrt_epsilon_inf, bec);
+      GPU_CHECK_KERNEL
+    }
+  }
+  if (vdw_moment_.size()) {
+    add_source_gradient(
+      nep_data.C6_derivative.data(), {nullptr, vdw_moment_.data(), virial_per_atom.data()});
+  }
 
   find_force_radial_small_box<<<grid_size, BLOCK_SIZE>>>(
     paramb,

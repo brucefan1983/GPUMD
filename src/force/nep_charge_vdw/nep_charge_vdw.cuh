@@ -155,6 +155,8 @@ private:
   Ewald ewald;
   PPPM_VDW pppm;
   NeighborManager neighbor_manager;
+  GPU_Vector<float> charge_moment_;
+  GPU_Vector<float> vdw_moment_;
 
   void update_potential(float* parameters, ANN& ann);
 
@@ -178,6 +180,7 @@ private:
   double kpoint_box[9] = {0.0};
   void find_k_and_G(const double* box);
 
+  template <bool compute_moment>
   void find_force_vdw(
     const int N,
     const GPU_Vector<double>& position_per_atom,

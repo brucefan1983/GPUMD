@@ -30,6 +30,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
+#include "force/nep_heat_current.cuh"
 #include "nep.cuh"
 #include "nep_small_box.cuh"
 #include "utilities/common.cuh"
@@ -73,6 +74,7 @@ void NEP::initialize_dftd3(const RunInput& run_input)
         rc_potential,
         rc_coordination_number,
         get_first_potential_filename(run_input),
+        need_nep_peratom_virial(run_input),
         damping);
       break;
     }

@@ -197,7 +197,8 @@ static __global__ void find_force_charge_reciprocal_space(
   double* g_fy,
   double* g_fz,
   double* g_virial,
-  double* g_pe)
+  double* g_pe,
+  float* g_moment)
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n < N2) {
@@ -205,6 +206,7 @@ static __global__ void find_force_charge_reciprocal_space(
     float temp_energy_sum = 0.0f;
     float temp_virial_sum[6] = {0.0f};
     float temp_force_sum[3] = {0.0f};
+    float moment[3] = {};
     float temp_D_real_sum = 0.0f;
     for (int nk = 0; nk < num_kpoints; ++nk) {
       const float kx = g_kx[nk];
@@ -221,6 +223,12 @@ static __global__ void find_force_charge_reciprocal_space(
       const float qGSE = q * GSE;
       temp_energy_sum += qGSE;
       const float alpha_k_factor = 2.0f * alpha_factor + 2.0f / (kx * kx + ky * ky + kz * kz);
+      if (g_moment) {
+        const float scale = -alpha_k_factor * imag_term;
+        moment[0] += scale * kx;
+        moment[1] += scale * ky;
+        moment[2] += scale * kz;
+      }
       temp_virial_sum[0] += qGSE * (1.0f - alpha_k_factor * kx * kx); // xx
       temp_virial_sum[1] += qGSE * (1.0f - alpha_k_factor * ky * ky); // yy
       temp_virial_sum[2] += qGSE * (1.0f - alpha_k_factor * kz * kz); // zz
@@ -231,6 +239,11 @@ static __global__ void find_force_charge_reciprocal_space(
       temp_force_sum[0] += kx * imag_term;
       temp_force_sum[1] += ky * imag_term;
       temp_force_sum[2] += kz * imag_term;
+    }
+    if (g_moment) {
+      for (int d = 0; d < 3; ++d) {
+        g_moment[n + d * N] = K_C_SP * moment[d];
+      }
     }
     g_pe[n] += K_C_SP * temp_energy_sum;
     g_virial[n + 0 * N] += K_C_SP * temp_virial_sum[0];
@@ -260,7 +273,8 @@ void Ewald::find_force(
   GPU_Vector<float>& D_real,
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& potential_per_atom)
+  GPU_Vector<double>& potential_per_atom,
+  GPU_Vector<float>* moment)
 {
   find_k_and_G(box);
   find_structure_factor<<<(num_kpoints - 1) / 64 + 1, 64>>>(
@@ -299,6 +313,7 @@ void Ewald::find_force(
     force_per_atom.data() + N,
     force_per_atom.data() + N * 2,
     virial_per_atom.data(),
-    potential_per_atom.data());
+    potential_per_atom.data(),
+    moment ? moment->data() : nullptr);
   GPU_CHECK_KERNEL
 }

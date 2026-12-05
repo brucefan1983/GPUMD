@@ -153,6 +153,7 @@ private:
   ExpandedBox ebox;
   DFTD3 dftd3;
   Charge_Para charge_para;
+  GPU_Vector<float> charge_moment_;
   Ewald ewald;
   PPPM pppm;
   NeighborManager neighbor_manager;
