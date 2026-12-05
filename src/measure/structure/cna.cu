@@ -52,11 +52,16 @@ enum Phase : int {
 };
 
 constexpr int NUM_BASE_PHASES = PHASE_ICO + 1;
+constexpr const char* PHASE_NAMES[NUM_DIAMOND_PHASES] = {
+  "OTHER", "FCC", "HCP", "BCC", "ICO", "CUBIC_DIAMOND", "HEX_DIAMOND"};
 constexpr int MAX_CNA_NEIGHBORS = 14;
 constexpr double CNA_12_FACTOR = 1.2071067811865475;      // (1 + sqrt(2)) / 2
 constexpr double CNA_INV_SQRT3_HALF = 1.1547005383792517; // 2 / sqrt(3)
+// Cell storage grows with the cell count. Allow at least 2^24 cells, or 64 cells per atom.
+constexpr long long MIN_CELL_LIMIT = 1LL << 24;
+constexpr long long CELLS_PER_ATOM_LIMIT = 64;
 
-void prepare_cna_cell_grid(Box& box, const double cutoff, int num_bins[3])
+void prepare_cna_cell_grid(Box& box, const double cutoff, const int num_atoms, int num_bins[3])
 {
   if (box.is_small_box(cutoff)) {
     PRINT_INPUT_ERROR("The box has a thickness <= 2 CNA radial cutoffs in a periodic direction.\n"
@@ -70,7 +75,10 @@ void prepare_cna_cell_grid(Box& box, const double cutoff, int num_bins[3])
 
   // Box::get_num_bins and find_cell_list use int dimensions, cell IDs, and cell counts.
   // Check the grid before either helper converts or multiplies those dimensions.
-  constexpr int max_cells = std::numeric_limits<int>::max();
+  constexpr int max_bins = std::numeric_limits<int>::max();
+  const long long atom_limit = CELLS_PER_ATOM_LIMIT * (num_atoms > 0 ? num_atoms : 1);
+  const long long cell_limit = atom_limit > MIN_CELL_LIMIT ? atom_limit : MIN_CELL_LIMIT;
+  const int max_cells = cell_limit < max_bins ? static_cast<int>(cell_limit) : max_bins;
   const int periodic[3] = {box.pbc_x, box.pbc_y, box.pbc_z};
   const double volume = box.get_volume();
   int num_cells = 1;
@@ -80,7 +88,7 @@ void prepare_cna_cell_grid(Box& box, const double cutoff, int num_bins[3])
     }
     const double bins = std::floor((volume / box.get_area(d)) / cell_width);
     // Leave room for the neighbor search's +2 offset before wrapping each index.
-    if (!(bins >= 1.0 && bins <= max_cells - 2) || static_cast<int>(bins) > max_cells / num_cells) {
+    if (!(bins >= 1.0 && bins <= max_bins - 2) || static_cast<int>(bins) > max_cells / num_cells) {
       PRINT_INPUT_ERROR("The CNA cell grid exceeds the supported number of bins.\n"
                         "Please increase the CNA search cutoff.");
     }
@@ -151,7 +159,9 @@ build_bond_graph(const Vec3* shell, const int size, const double cutoff_sq, unsi
   }
 }
 
-__device__ __forceinline__ int bond_chain_signature(
+// Return the number of bonds in the largest connected bond set among the common neighbors
+// when it identifies a 421, 422, 444, 555, or 666 signature, and 0 otherwise.
+__device__ __forceinline__ int common_neighbor_bond_signature(
   const unsigned int* adjacency,
   const unsigned int common,
   const int n_common,
@@ -204,15 +214,15 @@ __device__ __forceinline__ int classify_12_shell(const Vec3* shell, const double
     const unsigned int common = adjacency[i];
     const int n_common = __popc(common);
     if (n_common == 4) {
-      const int chain = bond_chain_signature(adjacency, common, 4, 2);
-      if (chain == 1) {
+      const int l_max = common_neighbor_bond_signature(adjacency, common, 4, 2);
+      if (l_max == 1) {
         ++n_421;
-      } else if (chain == 2) {
+      } else if (l_max == 2) {
         ++n_422;
       } else {
         return PHASE_OTHER;
       }
-    } else if (n_common == 5 && bond_chain_signature(adjacency, common, 5, 5) == 5) {
+    } else if (n_common == 5 && common_neighbor_bond_signature(adjacency, common, 5, 5) == 5) {
       ++n_555;
     } else {
       return PHASE_OTHER;
@@ -236,9 +246,9 @@ __device__ __forceinline__ int classify_14_shell(const Vec3* shell, const double
   for (int i = 0; i < 14; ++i) {
     const unsigned int common = adjacency[i];
     const int n_common = __popc(common);
-    if (n_common == 4 && bond_chain_signature(adjacency, common, 4, 4) == 4) {
+    if (n_common == 4 && common_neighbor_bond_signature(adjacency, common, 4, 4) == 4) {
       ++n_444;
-    } else if (n_common == 6 && bond_chain_signature(adjacency, common, 6, 6) == 6) {
+    } else if (n_common == 6 && common_neighbor_bond_signature(adjacency, common, 6, 6) == 6) {
       ++n_666;
     } else {
       return PHASE_OTHER;
@@ -484,7 +494,7 @@ void CNA::find_cna(
 {
   Box cell_box = box;
   int num_bins[3];
-  prepare_cna_cell_grid(cell_box, rc_, num_bins);
+  prepare_cna_cell_grid(cell_box, rc_, N, num_bins);
 
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
   CHECK(gpuMemset(phase_counts_.data(), 0, sizeof(int) * num_phases));
@@ -544,7 +554,7 @@ void CNA::pre_run(
   }
   Box cell_box = box;
   int num_bins[3];
-  prepare_cna_cell_grid(cell_box, rc_, num_bins);
+  prepare_cna_cell_grid(cell_box, rc_, atom.number_of_atoms, num_bins);
 
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
   phase_counts_.resize(num_phases, 0);
@@ -568,11 +578,11 @@ void CNA::pre_run(
   if (grouping_method_ >= 0) {
     fprintf(fid_, " group %d %d", grouping_method_, group_id_);
   }
-  if (diamond_) {
-    fprintf(fid_, "\n# step OTHER FCC HCP BCC ICO CUBIC_DIAMOND HEX_DIAMOND\n");
-  } else {
-    fprintf(fid_, "\n# step OTHER FCC HCP BCC ICO\n");
+  fprintf(fid_, "\n# step");
+  for (int p = 0; p < num_phases; ++p) {
+    fprintf(fid_, " %s", PHASE_NAMES[p]);
   }
+  fprintf(fid_, "\n");
   fflush(fid_);
 }
 

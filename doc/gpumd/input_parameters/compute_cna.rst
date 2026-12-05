@@ -23,14 +23,16 @@ Parameters
 * :attr:`interval` is the sampling interval in :term:`MD` steps. It must be a positive integer not exceeding the number of steps in the current :ref:`run <kw_run>`.
 * :attr:`adaptive` selects adaptive CNA (Stukowski, 2012), which scales local bond cutoffs automatically from each atom's sorted nearest-neighbor distances.
 
-  * :attr:`rc_max` *(optional)* sets the upper search radius :math:`r_{\mathrm{max}}` (in Ångstrom, default ``6.0``) used to pre-screen candidate nearest neighbors.
+  * :attr:`rc_max` *(optional)* sets the radius :math:`r_{\mathrm{max}}` (in Ångstrom, default ``6.0``) within which nearest neighbors are searched.
+    The ``FCC``, ``HCP``, and ``ICO`` tests require at least 12 neighbors within :math:`r_{\mathrm{max}}` of the center atom, and the ``BCC`` test requires at least 14; choose :math:`r_{\mathrm{max}}` larger than the lattice constant to identify ``BCC``.
+    The ``diamond`` test requires the 4 nearest neighbors of the center atom and of each of these neighbors within :math:`r_{\mathrm{max}}`; the reconstructed second-neighbor shell may extend beyond :math:`r_{\mathrm{max}}`.
   * :attr:`diamond` *(optional)* enables extended second-nearest-neighbor diamond structure identification (Maras et al., 2016) to classify four-coordinated ``CUBIC_DIAMOND`` and ``HEX_DIAMOND`` environments in addition to close-packed and ``BCC`` structures.
 
 * :attr:`cutoff` selects conventional fixed-cutoff CNA (Faken & Jónsson, 1994) using a positive radial cutoff :attr:`rc` (in Ångstrom).
 * :attr:`group` *(optional)* restricts structure counting to center atoms belonging to :attr:`group_id` of :attr:`grouping_method`, while retaining all atoms in the simulation box as candidate neighbors so local coordination shells at group boundaries remain intact.
 
 In every periodic direction, the simulation box thickness must be greater than twice the radial search cutoff (:math:`2\,r_{\mathrm{max}}` in :attr:`adaptive` mode or :math:`2\,r_c` in :attr:`cutoff` mode; small boxes with thickness :math:`\le 2` cutoffs are rejected).
-The radial search cutoff also sets the cell width for neighbor searching. A cutoff that is too small relative to the box can require more cells than GPUMD can index. If the cell grid is rejected for this reason, increase :attr:`rc_max` or :attr:`rc`, as appropriate for the analysis.
+The radial search cutoff also sets the cell width for neighbor searching. A cutoff that is too small relative to the box can require more cells than GPUMD can index, or more than the larger of :math:`2^{24}` cells and 64 cells per atom. If the cell grid is rejected for this reason, increase :attr:`rc_max` or :attr:`rc`, as appropriate for the analysis.
 Specify ``compute_cna`` before each :ref:`run <kw_run>` that should produce output.
 For path-integral runs (:term:`PIMD`, :term:`RPMD`, and :term:`TRPMD`), the calculation uses the positions of bead 0, following :ref:`compute_rdf <kw_compute_rdf>`.
 
@@ -66,6 +68,9 @@ For each center atom :math:`i` and each neighbor :math:`u` in its local coordina
 * :math:`n_{\mathrm{bonds}}`: number of bonds among those :math:`n_{\mathrm{cn}}` common neighbors;
 * :math:`l_{\mathrm{max}}`: number of bonds in the largest connected set of bonds among the common neighbors.
 
+This definition of :math:`l_{\mathrm{max}}` follows the adaptive CNA of Stukowski (2012).
+It requires the bonds of the :math:`(4, 4, 4)`, :math:`(5, 5, 5)`, and :math:`(6, 6, 6)` signatures to be connected, whereas criteria based only on the numbers of bonds per common neighbor do not.
+
 Atoms are classified from their local bond signatures as follows:
 
 * ``FCC``: 12 neighbors with all 12 bonds having signature :math:`(4, 2, 1)`;
@@ -89,3 +94,6 @@ and for 14-coordinated ``BCC`` structures from :math:`r_{(1)} \le \dots \le r_{(
 
 When :attr:`diamond` is enabled in :attr:`adaptive` mode, for each atom whose 4 nearest neighbors mutually include it among their own 4 nearest neighbors, the 12 second-nearest neighbors are assembled by vector addition and tested with the 12-neighbor adaptive CNA criterion above, classifying ``FCC``-like second-neighbor cages as ``CUBIC_DIAMOND`` and ``HCP``-like cages as ``HEX_DIAMOND``.
 These labels describe the local coordination of individual atoms.
+The diamond test is applied first, and atoms that it does not classify are tested with adaptive CNA.
+Only atoms with a complete diamond second-neighbor shell are counted as ``CUBIC_DIAMOND`` or ``HEX_DIAMOND``.
+Separate labels for the first and second neighbors of diamond atoms, as provided by some analysis tools, are not used; such atoms are counted by the adaptive CNA result, usually ``OTHER``.
