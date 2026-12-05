@@ -424,9 +424,9 @@ void Dump_XYZ::end_of_step(
     atom.mass.copy_to_host(atom.cpu_mass.data());
   }
   if (quantities.has_charge_) {
-    if (is_nep_charge) {
-      GPU_Vector<float>& nep_charge = force.get_potential(0).get_charge_reference();
-      nep_charge.copy_to_host(atom.cpu_charge.data());
+    GPU_Vector<float>& pot_charge = force.get_potential(0).get_charge_reference();
+    if (static_cast<int>(pot_charge.size()) == atom.number_of_atoms) {
+      pot_charge.copy_to_host(atom.cpu_charge.data());
     } else {
       atom.charge.copy_to_host(atom.cpu_charge.data());
     }
