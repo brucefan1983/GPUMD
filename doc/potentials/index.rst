@@ -23,6 +23,7 @@ Use the parameter order given on the corresponding model page.
    tersoff_1988
    tersoff_1989
    tersoff_mini
+   sw
    lennard_jones
    molecular
    eam
@@ -35,4 +36,3 @@ Use the parameter order given on the corresponding model page.
    sw_ilp
    tersoff_ilp
    adp
-   sw
