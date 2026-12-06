@@ -199,7 +199,7 @@ static __global__ void gpu_flip(
 {
   g_type[i] = type_j;
   g_mass[i] = mass_j;
-  g_vx[i] *= mass_scaler; // momentum conservation
+  g_vx[i] *= mass_scaler; // preserve the transmuted atom's kinetic energy
   g_vy[i] *= mass_scaler;
   g_vz[i] *= mass_scaler;
 }
@@ -391,7 +391,7 @@ void MC_Ensemble_SGC::compute(
         i,
         type_j,
         mass_new,
-        mass_old / mass_new,
+        sqrt(mass_old / mass_new),
         atom.type.data(),
         atom.mass.data(),
         atom.velocity_per_atom.data(),
