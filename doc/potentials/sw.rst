@@ -98,3 +98,4 @@ Notes on parameter conventions:
 * Entries are mapped by element symbol rather than row order, and entries containing elements not listed in the header line are ignored (allowing subsets of species to be used directly from multi-element LAMMPS ``.sw`` files).
 * Two-body parameters between ``(I, J, J)`` and ``(J, I, I)`` and three-body parameters (:math:`\epsilon\lambda`, :math:`\cos\theta_0`) between ``(I, J, K)`` and ``(I, K, J)`` are checked for consistency within a tolerance of :math:`10^{-5}` (with symmetric three-body parameters averaged after passing the check).
 * For any ``(I, J, J)`` pair participating in an active three-body interaction (:math:`\epsilon\lambda_{IJK} > 0`), :math:`\gamma > 0` is required.
+* The ``tol`` parameter is read for file format compatibility but is not used in the calculations.
