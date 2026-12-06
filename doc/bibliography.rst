@@ -233,6 +233,12 @@ Bibliography
    | Acta Materialia **53**, 4029 (2005)
    | DOI: `10.1016/j.actamat.2005.05.001 <https://doi.org/10.1016/j.actamat.2005.05.001>`
 
+.. [MoeiniArdakani2021]
+   | S. Sina Moeini-Ardakani, S. Mohadeseh Taheri-Mousavi, and Ju Li
+   | *Highly efficient parallel grand canonical simulations of interstitial-driven diffusion-deformation processes*
+   | Modelling Simul. Mater. Sci. Eng. **29**, 055018 (2021)
+   | DOI: `10.1088/1361-651X/ac01b9 <https://doi.org/10.1088/1361-651X/ac01b9>`_
+
 .. [Parrinello1981]
    | M. Parrinello and A. Rahman
    | *Polymorphic transitions in single crystals: A new molecular dynamics method*
