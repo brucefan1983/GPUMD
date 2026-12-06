@@ -25,17 +25,12 @@ except ImportError:
 pytestmark = pytest.mark.fast
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-_REPO_UNEP = (
+UNEP_POTENTIAL = (
     REPO_ROOT
     / "potentials"
     / "nep"
     / "Song-2024-UNEP-v1-AgAlAuCrCuMgMoNiPbPdPtTaTiVWZr.txt"
 )
-_LOCAL_UNEP = Path(
-    "/home/cj/workspaces/gpumd_compute_sro/potentials/"
-    "Song-2024-UNEP-v1-AgAlAuCrCuMgMoNiPbPdPtTaTiVWZr.txt"
-)
-UNEP_POTENTIAL = _REPO_UNEP if _REPO_UNEP.exists() else _LOCAL_UNEP
 
 
 def _write_lj_potential(path: Path, symbols: list[str], cutoff: float = 2.5) -> None:
