@@ -182,7 +182,6 @@ void Spin_Ensemble::refresh_endpoint(
     for (int i = 0; i < 9; ++i)
       box.cpu_h[i] = 0.5 * (start_box_.cpu_h[i] + endpoint_box.cpu_h[i]);
     box.get_inverse();
-    box.set_is_orthogonal();
     // Interpolate continuously, then wrap completely in the midpoint cell before force evaluation.
     midpoint_position<<<(n + 127) / 128, 128>>>(
       n,

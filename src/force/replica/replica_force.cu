@@ -160,7 +160,6 @@ void Replica_Force::compute(
   if (model_type_ == Model_Type::none || stream == nullptr)
     PRINT_INPUT_ERROR("Replica force evaluation requires a potential and a GPU stream.\n");
   Box stream_box = box;
-  stream_box.set_is_orthogonal();
   const int number_of_atoms = type.size();
   apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
     number_of_atoms,

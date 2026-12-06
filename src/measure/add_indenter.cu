@@ -311,7 +311,6 @@ void Add_Indenter::pre_run(
   if (atom.has_spin) {
     PRINT_INPUT_ERROR("add_indenter does not support NEP-spin potentials, even with fixed spins.");
   }
-  box.set_is_orthogonal();
   if (!box.is_orthogonal) {
     PRINT_INPUT_ERROR("add_indenter requires an orthogonal box aligned with the Cartesian axes.");
   }

@@ -434,6 +434,65 @@ static __global__ void apply_velocity_correction(
   }
 }
 
+static __global__ void apply_velocity_ramp(
+  const int count,
+  const int* contents,
+  const double vlo,
+  const double vhi,
+  const double clo,
+  const double chi,
+  const double* position,
+  double* velocity)
+{
+  const int k = blockIdx.x * blockDim.x + threadIdx.x;
+  if (k < count) {
+    const int n = contents == nullptr ? k : contents[k];
+    const double r = position[n];
+    double dv;
+    if (r <= clo) {
+      dv = vlo;
+    } else if (r >= chi) {
+      dv = vhi;
+    } else {
+      const double s = (r - clo) / (chi - clo);
+      dv = (1.0 - s) * vlo + s * vhi;
+    }
+    velocity[n] += dv;
+  }
+}
+
+void Velocity::apply_ramp(
+  const int vdim,
+  const double vlo,
+  const double vhi,
+  const int dim,
+  const double clo,
+  const double chi,
+  const Group* selected_group,
+  const int group_label,
+  Atom& atom)
+{
+  const int N = atom.number_of_atoms;
+  const int count = selected_group == nullptr ? N : selected_group->cpu_size[group_label];
+  if (count == 0) {
+    return;
+  }
+  const int* contents = selected_group == nullptr ? nullptr
+                                                  : selected_group->contents.data() +
+                                                      selected_group->cpu_size_sum[group_label];
+  const int block_size = 128;
+  apply_velocity_ramp<<<(count - 1) / block_size + 1, block_size>>>(
+    count,
+    contents,
+    vlo,
+    vhi,
+    clo,
+    chi,
+    atom.position_per_atom.data() + dim * N,
+    atom.velocity_per_atom.data() + vdim * N);
+  GPU_CHECK_KERNEL
+}
+
 void Velocity::correct_velocity(const int step, const std::vector<Group>& group, Atom& atom)
 {
   const int N = atom.number_of_atoms;

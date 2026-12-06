@@ -45,6 +45,7 @@ private:
 
   // keyword parsing functions
   void parse_velocity(const std::vector<std::string>& tokens);
+  void parse_velocity_ramp(const std::vector<std::string>& tokens);
   void parse_change_box(const std::vector<std::string>& tokens);
   void
   parse_correct_velocity(const std::vector<std::string>& tokens, const std::vector<Group>& group);
