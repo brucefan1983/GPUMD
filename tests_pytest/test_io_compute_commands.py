@@ -3,9 +3,9 @@
 Confirms each keyword runs without error (exit code 0) and produces a parseable output file of
 the expected shape -- not physical correctness. See io_helpers.py's module docstring.
 
-The RDF-family commands, compute_sro, compute_cna, and compute_orientorder require periodic
-box thicknesses greater than twice the search cutoff. The RDF-family cases repeat each structure
-2x2x2 to sample several coordination shells with a common cutoff.
+The RDF-family commands, compute_sro, compute_cna, compute_cluster, and compute_orientorder
+require periodic box thicknesses greater than twice the search cutoff. The RDF-family and
+cluster cases repeat each structure 2x2x2 for the common cutoff.
 compute_orientorder uses a smaller cutoff that fits the unrepeated structures.
 
 compute_elastic runs a few tens of seconds per case (single-GPU measurement) -- comfortably
@@ -111,6 +111,11 @@ COMPUTE_COMMAND_CASES = [
         run_in_lines=[('compute_orientorder', [10, 'cutoff', SAFE_CUTOFF, 1, 4, 0, 0, 0])],
         expected_output_files=['orientorder.out']),
     CommandIOCase(
+        name='compute_cluster', repeat=(2, 2, 2),
+        run_in_lines=[('compute_cluster', [BASE_N_STEPS, RDF_CUTOFF, 'histo', 4])],
+        expected_output_files=['cluster.out'],
+        parse_check=lambda p: _check_columns(p, ncols=11)),
+    CommandIOCase(
         name='compute', n_groups=1, run_in_lines=[('compute', [0, 1, 1, 'temperature'])],
         expected_output_files=['compute.out'], parse_check=lambda p: _check_columns(p, ncols=3)),
     CommandIOCase(
@@ -152,6 +157,8 @@ TOO_LONG_SAMPLING_INTERVALS = [
      'RDF sampling interval should not exceed the number of MD steps'),
     ('compute_angular_rdf', [RDF_CUTOFF, 21, 21, BASE_N_STEPS + 1],
      'Angular RDF sampling interval should not exceed the number of MD steps'),
+    ('compute_cluster', [BASE_N_STEPS + 1, RDF_CUTOFF],
+     'Cluster sampling interval should not exceed the number of MD steps'),
 ]
 
 

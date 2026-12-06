@@ -108,6 +108,7 @@ See :ref:`run.in <run_in>` for command order and how settings apply to successiv
    compute_orientorder
    compute_sro
    compute_cna
+   compute_cluster
 
 .. rubric:: Transport and time correlations
 
