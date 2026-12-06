@@ -323,17 +323,23 @@ def validate_comparisons(comparisons: Any, outputs: Set[str], case_id: str) -> N
         )
     required_keys = {"mode", "rtol", "atol", "reason"}
     for output, comparison in comparisons.items():
-        if not isinstance(comparison, dict) or set(comparison) != required_keys:
+        tolerances = {"rtol", "atol"}
+        if output.endswith(".xyz"):
+            tolerances.add("frame_virial_atol")
+        elif output == "thermo.out":
+            tolerances.add("pressure_atol")
+        if not isinstance(comparison, dict) or not (
+            required_keys <= comparison.keys() <= required_keys | tolerances
+        ):
             raise ConfigurationError(
-                f"Case {case_id} comparison for {output} must contain "
-                "mode, rtol, atol, and reason"
+                f"Case {case_id} comparison for {output} has missing or unsupported fields"
             )
         if comparison["mode"] != "numeric":
             raise ConfigurationError(
                 f"Case {case_id} comparison for {output} only supports "
                 "mode 'numeric'"
             )
-        for tolerance in ("rtol", "atol"):
+        for tolerance in tolerances.intersection(comparison):
             value = comparison[tolerance]
             if (
                 not is_finite_number(value)
@@ -1306,6 +1312,37 @@ def compare_exact_bytes(
     raise ComparisonError(f"{label}: text differs; unified diff: {diff_path}")
 
 
+def aggregate_field_indices(text: str, label: str, *, pressure: bool) -> Set[int]:
+    indices = set()
+    offset = 0
+    columns = []
+    pressure_columns = []
+    for line in text.splitlines():
+        count = len(NUMBER_RE.findall(line))
+        if not pressure and line.startswith("Time="):
+            virial = re.search(r'\svirial="([^"]*)"', line)
+            if not virial or len(virial[1].split()) != 9 or not all(
+                NUMBER_RE.fullmatch(value) for value in virial[1].split()
+            ):
+                raise ComparisonError(f"{label}: expected nine frame virial values")
+            start = offset + len(NUMBER_RE.findall(line[:virial.start(1)])) + 1
+            indices.update(range(start, start + 9))
+        elif pressure and line.startswith("# columns "):
+            columns = line.split()[2:]
+            names = ("sxx", "syy", "szz", "syz", "sxz", "sxy")
+            if any(columns.count(name) != 1 for name in names):
+                raise ComparisonError(f"{label}: expected six named pressure columns")
+            pressure_columns = [columns.index(name) for name in names]
+        elif pressure and line.strip() and not line.startswith("#"):
+            if not columns or count != len(columns):
+                raise ComparisonError(f"{label}: thermo row does not match its column header")
+            indices.update(offset + column + 1 for column in pressure_columns)
+        offset += count
+    if not indices:
+        raise ComparisonError(f"{label}: no fields found for the specified aggregate tolerance")
+    return indices
+
+
 def compare_numeric_text(
     left_text: str,
     right_text: str,
@@ -1313,8 +1350,14 @@ def compare_numeric_text(
     rtol: float,
     atol: float,
     recorder: DifferenceRecorder,
+    *,
+    frame_virial_atol: Optional[float] = None,
+    pressure_atol: Optional[float] = None,
 ) -> Dict[str, Any]:
-    if not math.isfinite(rtol) or not math.isfinite(atol) or rtol < 0 or atol < 0:
+    if frame_virial_atol is not None and pressure_atol is not None:
+        raise ComparisonError(f"{label}: frame virial and thermo pressure use separate output formats")
+    aggregate_atol = frame_virial_atol if frame_virial_atol is not None else pressure_atol
+    if any(not is_finite_number(t) or t < 0 for t in (rtol, atol, aggregate_atol) if t is not None):
         raise ComparisonError(f"{label}: numeric tolerances must be finite and non-negative")
     if NONFINITE_RE.search(left_text) or NONFINITE_RE.search(right_text):
         raise ComparisonError(f"{label}: NaN or Inf is not allowed")
@@ -1333,6 +1376,10 @@ def compare_numeric_text(
         raise ComparisonError(
             f"{label}: numeric field count differs ({len(left_numbers)} != {len(right_numbers)})"
         )
+    aggregate_fields = (
+        aggregate_field_indices(left_text, label, pressure=pressure_atol is not None)
+        if aggregate_atol is not None else set()
+    )
     max_abs = 0.0
     max_rel = 0.0
     for index, (left_value, right_value) in enumerate(
@@ -1343,14 +1390,15 @@ def compare_numeric_text(
         relative = difference / scale if scale else 0.0
         max_abs = max(max_abs, difference)
         max_rel = max(max_rel, relative)
-        if not math.isclose(left_value, right_value, rel_tol=rtol, abs_tol=atol):
+        field_atol = aggregate_atol if index in aggregate_fields else atol
+        if not math.isclose(left_value, right_value, rel_tol=rtol, abs_tol=field_atol):
             raise ComparisonError(
                 f"{label}: numeric field {index} differs: "
                 f"{left_value:.17g} vs {right_value:.17g} "
                 f"(abs={difference:.3e}, rel={relative:.3e}, "
-                f"rtol={rtol:.3e}, atol={atol:.3e})"
+                f"rtol={rtol:.3e}, atol={field_atol:.3e})"
             )
-    return {
+    result = {
         "mode": "numeric",
         "rtol": rtol,
         "atol": atol,
@@ -1358,6 +1406,11 @@ def compare_numeric_text(
         "max_rel": max_rel,
         "numeric_fields": len(left_numbers),
     }
+    if frame_virial_atol is not None:
+        result["frame_virial_atol"] = frame_virial_atol
+    if pressure_atol is not None:
+        result["pressure_atol"] = pressure_atol
+    return result
 
 
 def read_stream(path: Path) -> bytes:
@@ -1421,6 +1474,8 @@ def compare_run_pair(
                     float(comparison["rtol"]),
                     float(comparison["atol"]),
                     recorder,
+                    frame_virial_atol=comparison.get("frame_virial_atol"),
+                    pressure_atol=comparison.get("pressure_atol"),
                 )
                 metrics[output]["reason"] = comparison["reason"]
         except (ComparisonError, OSError) as exc:

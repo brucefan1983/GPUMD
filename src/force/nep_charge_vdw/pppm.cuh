@@ -31,7 +31,8 @@ public:
     const float alpha_input,
     const bool has_charge_input,
     const bool need_peratom_virial_input,
-    const double mesh_spacing_input);
+    const double mesh_spacing_input,
+    const bool peratom_energy_only = false);
   // C6 stores the positive amplitude sqrt(C6), as in NEP_Charge_VDW.
   // Empty charge and D_real vectors are allowed when has_charge is false.
   // Energy, force and virial are added; active D_real and D_C6 outputs are overwritten.
@@ -48,7 +49,9 @@ public:
     GPU_Vector<float>& D_C6,
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& potential_per_atom);
+    GPU_Vector<double>& potential_per_atom,
+    GPU_Vector<float>* charge_moment = nullptr,
+    GPU_Vector<float>* vdw_moment = nullptr);
   struct Para {
     bool has_charge;
     int K0K1K2;             // total number of mesh points
@@ -85,7 +88,7 @@ private:
   bool plan_virial_initialized = false;
   void destroy_plans();
   void allocate_memory();
-  void find_para(const Box& box);
+  void find_para(const Box& box, const int num_virial_fields);
   void print_mesh(const int N1, const int N2, const Box& box, const GPU_Vector<float>& charge);
   void find_force_channel(
     const bool is_vdw,
@@ -98,9 +101,12 @@ private:
     GPU_Vector<float>& D,
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& potential_per_atom);
+    GPU_Vector<double>& potential_per_atom,
+    GPU_Vector<float>* moment);
 
   bool need_peratom_virial = false;
+  bool peratom_energy_only_ = false;
+  int num_virial_fields_ = 0;
   GPU_Vector<gpufftComplex> mesh_virial;
   gpufftHandle plan_virial;
 };

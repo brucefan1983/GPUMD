@@ -342,6 +342,38 @@ class RelationRunnerTests(unittest.TestCase):
         self.assertTrue((workdir / "nep.in").is_file())
         self.assertFalse((workdir / "run.in").exists())
 
+    def test_pppm_tolerances_apply_only_to_total_virial_and_pressure(self):
+        tensor = "10 11 12 13 14 15 16 17 18"
+        xyz = (
+            '1\nTime=0 pbc="T T T" Lattice="23 0 0 0 23 0 0 0 23" energy=9 '
+            f'virial="{tensor}" stress="20 0 0 0 0 0 0 0 0" '
+            'Properties=species:S:1:pos:R:3:bec:R:9:virial:R:9\n'
+            f'Ba 0 0 0 30 0 0 0 0 0 0 0 0 {tensor}\n'
+        )
+        thermo = (
+            "# dump_thermo 1\n# format_version 1\n# num_atoms 1080\n# dt_output 0.2 fs\n"
+            "# columns T KE PE sxx syy szz syz sxz sxy ax ay az bx by bz cx cy cz\n"
+            "300 21 22 10 11 12 13 14 15 23 0 0 0 23 0 0 0 23\n"
+        )
+        cases = [
+            (xyz, "bec.xyz", 1e-5, {"frame_virial_atol": 1e-4}, 'virial="10', 'virial="10.00005',
+             [('virial="10', 'virial="10.0002'), ('stress="20', 'stress="20.00005'),
+              ("30 0", "30.00005 0"), ("18\n", "18.00005\n")]),
+            (thermo, "thermo.out", 1e-7, {"pressure_atol": 1e-6}, "14 15 ", "14 15.0000005 ",
+             [("14 15 ", "14 15.000002 "), ("22 ", "22.0000005 "), ("23 ", "23.0000005 "),
+              ("0.2 fs", "0.2000005 fs")]),
+        ]
+        for sample, label, default, optional, old, new, strict in cases:
+            baseline = sample * 2
+            candidate = sample + sample.replace(old, new)
+            runner.compare_numeric_text(baseline, candidate, label, 0, default, self.recorder, **optional)
+            with self.assertRaises(runner.ComparisonError):
+                runner.compare_numeric_text(baseline, candidate, label, 0, default, self.recorder)
+            for old, new in strict:
+                with self.subTest(field=old), self.assertRaises(runner.ComparisonError):
+                    runner.compare_numeric_text(baseline, sample + sample.replace(old, new),
+                                                label, 0, default, self.recorder, **optional)
+
     def test_numeric_comparison_preserves_structure_and_reports_all_outputs(self):
         runner.compare_numeric_text(
             "value 1.0000000\n",

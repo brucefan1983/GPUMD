@@ -3681,13 +3681,15 @@
           "mode": "numeric",
           "rtol": 0,
           "atol": 1e-05,
-          "reason": "Same-mesh qNEP/PPPM BEC comparison: repeated regression observed 6.07e-6 absolute atomicAdd drift."
+          "frame_virial_atol": 1e-04,
+          "reason": "Same-binary PPPM runs on an RTX 4090 showed up to 4.31e-5 eV drift in the total frame virial. The per-atom comparison retains the bound calibrated for 6.07e-6 BEC drift."
         },
         "thermo.out": {
           "mode": "numeric",
           "rtol": 0,
           "atol": 1e-07,
-          "reason": "Same-mesh PPPM comparison: float mesh atomics caused up to 4.01e-8 same-binary thermodynamic drift."
+          "pressure_atol": 1e-06,
+          "reason": "Same-binary PPPM runs on an RTX 4090 showed up to 4.96e-7 GPa drift in the six pressure components."
         },
         "dpdt.out": {
           "mode": "numeric",

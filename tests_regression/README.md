@@ -273,8 +273,11 @@ The manifest contains narrowly scoped zero-relative-tolerance numerical
 comparisons for qNEP outputs affected by unordered single-precision GPU
 accumulation. The comparator still requires identical token counts, token
 order, and nonnumeric text, and rejects non-finite or overflowing values.
-PPPM comparisons use calibrated same-mesh absolute bounds, including separate
-BEC/DPDT bounds for `qnep_pppm_future_bec`.
+PPPM comparisons use calibrated same-mesh absolute bounds. For
+`qnep_pppm_future_bec`, `frame_virial_atol` applies to the nine total virial
+components in each XYZ frame header, and `pressure_atol` applies to the six
+pressure columns in `thermo.out`. Each file's `atol` applies to its other
+numeric fields. `dpdt.out` has its own bound.
 These bounds must be checked by self-comparison on the target GPU. Other
 outputs remain byte-exact unless their manifest entry explicitly says otherwise.
 

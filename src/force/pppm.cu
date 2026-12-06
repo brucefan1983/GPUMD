@@ -258,7 +258,8 @@ void __global__ find_mesh_virial(
   gpufftComplex* g_mesh_virial_zz,
   gpufftComplex* g_mesh_virial_xy,
   gpufftComplex* g_mesh_virial_yz,
-  gpufftComplex* g_mesh_virial_zx)
+  gpufftComplex* g_mesh_virial_zx,
+  gpufftComplex* g_mesh_moment)
 {
   const int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < para.K0K1K2) {
@@ -266,6 +267,14 @@ void __global__ find_mesh_virial(
     const float ky = g_ky[n];
     const float kz = g_kz[n];
     const float ksq = kx * kx + ky * ky + kz * kz;
+    if (g_mesh_moment) {
+      const float H = ksq == 0.0f ? 0.0f : g_G[n] * (2.0f * para.alpha_factor + 2.0f / ksq);
+      const gpufftComplex S = g_S[n];
+      const gpufftComplex iHS = {-H * S.y, H * S.x};
+      g_mesh_moment[n] = {kx * iHS.x, kx * iHS.y};
+      g_mesh_moment[n + para.K0K1K2] = {ky * iHS.x, ky * iHS.y};
+      g_mesh_moment[n + 2 * para.K0K1K2] = {kz * iHS.x, kz * iHS.y};
+    }
     if (ksq != 0.0f) {
       const float alpha_k_factor = 2.0f * para.alpha_factor + 2.0f / ksq;
       const float G = g_G[n];
@@ -313,7 +322,8 @@ __global__ void find_force_from_field(
   float* g_D_real,
   double* g_fx,
   double* g_fy,
-  double* g_fz)
+  double* g_fz,
+  double* g_pe)
 {
   const int n = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n < N2) {
@@ -362,6 +372,9 @@ __global__ void find_force_from_field(
         }
       }
     }
+    if (g_pe) {
+      g_pe[n] += 0.5f * q * D_real;
+    }
     g_D_real[n] = 2.0f * K_C_SP * D_real;
     g_fx[n] += q * E[0];
     g_fy[n] += q * E[1];
@@ -394,7 +407,9 @@ __global__ void find_force_virial_potential_from_field(
   double* g_fy,
   double* g_fz,
   double* g_virial,
-  double* g_pe)
+  double* g_pe,
+  const gpufftComplex* g_mesh_moment,
+  float* g_moment)
 {
   const int n = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n < N2) {
@@ -428,6 +443,7 @@ __global__ void find_force_virial_potential_from_field(
     }
     float D_real = 0.0f;
     float E[3] = {0.0f, 0.0f, 0.0f};
+    float moment[3] = {};
     float V[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     for (int n0 = -2; n0 <= 2; ++n0) {
       const int neighbor0 = get_index_within_mesh(para.K[0], ix + n0); // can be 0, ..., K[0]-1
@@ -441,6 +457,11 @@ __global__ void find_force_virial_potential_from_field(
           E[0] += W * g_mesh_fft_x_ifft[neighbor012].x;
           E[1] += W * g_mesh_fft_y_ifft[neighbor012].x;
           E[2] += W * g_mesh_fft_z_ifft[neighbor012].x;
+          if (g_moment) {
+            for (int d = 0; d < 3; ++d) {
+              moment[d] += W * g_mesh_moment[neighbor012 + d * para.K0K1K2].x;
+            }
+          }
           V[0] += W * g_mesh_virial_xx[neighbor012].x;
           V[1] += W * g_mesh_virial_yy[neighbor012].x;
           V[2] += W * g_mesh_virial_zz[neighbor012].x;
@@ -467,6 +488,11 @@ __global__ void find_force_virial_potential_from_field(
     g_virial[n + 8 * N] += q * V[4]; // zy
     g_virial[n + 4 * N] += q * V[5]; // xz
     g_virial[n + 7 * N] += q * V[5]; // zx
+    if (g_moment) {
+      for (int d = 0; d < 3; ++d) {
+        g_moment[n + d * N] = K_C_SP * moment[d];
+      }
+    }
     g_pe[n] += q * D_real;
   }
 }
@@ -612,13 +638,22 @@ void PPPM::allocate_memory()
   }
   plan_initialized = true;
 
-  if (need_peratom_virial) {
-    mesh_virial.resize(para.K0K1K2 * 6);
+  if (num_virial_fields_) {
+    mesh_virial.resize(para.K0K1K2 * num_virial_fields_);
     int n[3] = {para.K[2], para.K[1], para.K[0]};
     if (
       gpufftPlanMany(
-        &plan_virial, 3, n, NULL, 1, para.K0K1K2, NULL, 1, para.K0K1K2, GPUFFT_C2C, 6) !=
-      GPUFFT_SUCCESS) {
+        &plan_virial,
+        3,
+        n,
+        NULL,
+        1,
+        para.K0K1K2,
+        NULL,
+        1,
+        para.K0K1K2,
+        GPUFFT_C2C,
+        num_virial_fields_) != GPUFFT_SUCCESS) {
       std::cout << "GPUFFT error: plan_virial creation failed" << std::endl;
       exit(1);
     }
@@ -627,17 +662,21 @@ void PPPM::allocate_memory()
 }
 
 void PPPM::initialize(
-  const float alpha_input, const bool need_peratom_virial_input, const double mesh_spacing_input)
+  const float alpha_input,
+  const bool need_peratom_virial_input,
+  const double mesh_spacing_input,
+  const bool peratom_energy_only)
 {
   destroy_plans();
   para = {};
   mesh_spacing = mesh_spacing_input;
+  peratom_energy_only_ = peratom_energy_only;
   need_peratom_virial = need_peratom_virial_input;
   para.alpha = alpha_input;
   para.alpha_factor = 0.25f / (para.alpha * para.alpha);
 }
 
-void PPPM::find_para(const int N, const Box& box)
+void PPPM::find_para(const int N, const Box& box, const int num_virial_fields)
 {
   const float two_pi = 6.2831853f;
   const double volume = box.get_volume();
@@ -654,7 +693,8 @@ void PPPM::find_para(const int N, const Box& box)
   if (number_of_points > max_mesh_points) {
     PRINT_INPUT_ERROR("PPPM mesh is too large; increase spacing or reduce the box size.");
   }
-  if (number_of_points != para.K0K1K2) {
+  if (number_of_points != para.K0K1K2 || num_virial_fields != num_virial_fields_) {
+    num_virial_fields_ = num_virial_fields;
     para.K0K1 = para.K[0] * para.K[1];
     para.K0K1K2 = static_cast<int>(number_of_points);
     allocate_memory();
@@ -727,10 +767,11 @@ void PPPM::find_force(
   GPU_Vector<float>& D_real,
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& potential_per_atom)
+  GPU_Vector<double>& potential_per_atom,
+  GPU_Vector<float>* moment)
 {
   const bool first_mesh = !plan_initialized;
-  find_para(N, box);
+  find_para(N, box, moment ? 9 : (need_peratom_virial ? 6 : 0));
   if (first_mesh) {
     print_mesh(N1, N2, box, charge);
   }
@@ -774,7 +815,9 @@ void PPPM::find_force(
   find_mesh_G<<<(para.K0K1K2 - 1) / 64 + 1, 64>>>(para, G.data(), mesh.data(), mesh_G.data());
   GPU_CHECK_KERNEL
 
-  if (need_peratom_virial) {
+  gpufftComplex* moment_mesh =
+    num_virial_fields_ == 9 ? mesh_virial.data() + 6 * para.K0K1K2 : nullptr;
+  if (num_virial_fields_) {
     find_mesh_virial<<<(para.K0K1K2 - 1) / 64 + 1, 64>>>(
       para,
       kx.data(),
@@ -787,7 +830,8 @@ void PPPM::find_force(
       mesh_virial.data() + para.K0K1K2 * 2,
       mesh_virial.data() + para.K0K1K2 * 3,
       mesh_virial.data() + para.K0K1K2 * 4,
-      mesh_virial.data() + para.K0K1K2 * 5);
+      mesh_virial.data() + para.K0K1K2 * 5,
+      moment_mesh);
     GPU_CHECK_KERNEL
   }
 
@@ -811,7 +855,7 @@ void PPPM::find_force(
     exit(1);
   }
 
-  if (need_peratom_virial) {
+  if (num_virial_fields_) {
     if (
       gpufftExecC2C(plan_virial, mesh_virial.data(), mesh_virial.data(), GPUFFT_INVERSE) !=
       GPUFFT_SUCCESS) {
@@ -845,10 +889,11 @@ void PPPM::find_force(
       force_per_atom.data() + N,
       force_per_atom.data() + N * 2,
       virial_per_atom.data(),
-      potential_per_atom.data());
+      potential_per_atom.data(),
+      moment_mesh,
+      moment ? moment->data() : nullptr);
     GPU_CHECK_KERNEL
   } else {
-    // get force only
     find_force_from_field<<<(N - 1) / 64 + 1, 64>>>(
       N1,
       N2,
@@ -865,11 +910,12 @@ void PPPM::find_force(
       D_real.data(),
       force_per_atom.data(),
       force_per_atom.data() + N,
-      force_per_atom.data() + N * 2);
+      force_per_atom.data() + N * 2,
+      peratom_energy_only_ ? potential_per_atom.data() : nullptr);
     GPU_CHECK_KERNEL
 
-    // then get average potential and virial
-    find_potential_and_virial<<<7, 1024>>>(
+    const int num_blocks = peratom_energy_only_ ? 6 : 7;
+    find_potential_and_virial<<<num_blocks, 1024>>>(
       N,
       para,
       mesh.data(),
