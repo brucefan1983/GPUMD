@@ -33,13 +33,14 @@ namespace
 {
 void print_welcome_information()
 {
-  printf("\n"
-         "***************************************************************\n"
-         "*                 Welcome to use GPUMD                        *\n"
-         "*       (Graphics Processing Units Molecular Dynamics)        *\n"
-         "*                 This is the nesk executable                 *\n"
-         "*                  NeSK: Neural Slater-Koster                 *\n"
-         "***************************************************************\n\n");
+  printf("\n");
+  printf("***************************************************************\n");
+  printf("*                     Welcome to use GPUMD                    *\n");
+  printf("*        (Graphics Processing Units Molecular Dynamics)       *\n");
+  printf("*                         version 6.0                         *\n");
+  printf("*                 This is the nesk executable                 *\n");
+  printf("***************************************************************\n");
+  printf("\n");
 }
 } // namespace
 

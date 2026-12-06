@@ -74,10 +74,10 @@ void print_welcome_information(void)
 {
   printf("\n");
   printf("***************************************************************\n");
-  printf("*                 Welcome to use GNEP                         *\n");
-  printf("*      (Gradient-optimized Neuroevolution Potentials)         *\n");
-  printf("*             Potential extension for GPUMD                   *\n");
-  printf("*                   version 5.9.1                             *\n");
+  printf("*                     Welcome to use GPUMD                    *\n");
+  printf("*        (Graphics Processing Units Molecular Dynamics)       *\n");
+  printf("*                         version 6.0                         *\n");
+  printf("*                 This is the gnep executable                 *\n");
   printf("***************************************************************\n");
   printf("\n");
 }
