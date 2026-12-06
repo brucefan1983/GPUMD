@@ -191,7 +191,7 @@ static __global__ void gpu_find_neighbor_number(
     const float* __restrict__ box = g_box + 18 * blockIdx.x;
     const float* __restrict__ box_original = g_box_original + 9 * blockIdx.x;
     const int* __restrict__ num_cell = g_num_cell + 3 * blockIdx.x;
-    const int is_periodic = g_pbc[blockIdx.x];
+    const int pbc = g_pbc[blockIdx.x];
     float x1 = x[n1];
     float y1 = y[n1];
     float z1 = z[n1];
@@ -211,8 +211,8 @@ static __global__ void gpu_find_neighbor_number(
             float x12 = x[n2] + delta_x - x1;
             float y12 = y[n2] + delta_y - y1;
             float z12 = z[n2] + delta_z - z1;
-            if (is_periodic) {
-              dev_apply_mic(box, x12, y12, z12);
+            if (pbc) {
+              dev_apply_mic(box, pbc, x12, y12, z12);
             }
             float distance_square = x12 * x12 + y12 * y12 + z12 * z12;
             int t2 = g_type[n2];
@@ -265,7 +265,7 @@ static __global__ void gpu_find_neighbor_list(
     const float* __restrict__ box = g_box + 18 * blockIdx.x;
     const float* __restrict__ box_original = g_box_original + 9 * blockIdx.x;
     const int* __restrict__ num_cell = g_num_cell + 3 * blockIdx.x;
-    const int is_periodic = g_pbc[blockIdx.x];
+    const int pbc = g_pbc[blockIdx.x];
     float x1 = x[n1];
     float y1 = y[n1];
     float z1 = z[n1];
@@ -285,8 +285,8 @@ static __global__ void gpu_find_neighbor_list(
             float x12 = x[n2] + delta_x - x1;
             float y12 = y[n2] + delta_y - y1;
             float z12 = z[n2] + delta_z - z1;
-            if (is_periodic) {
-              dev_apply_mic(box, x12, y12, z12);
+            if (pbc) {
+              dev_apply_mic(box, pbc, x12, y12, z12);
             }
             float distance_square = x12 * x12 + y12 * y12 + z12 * z12;
             int t2 = g_type[n2];

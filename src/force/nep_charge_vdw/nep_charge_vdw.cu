@@ -298,6 +298,7 @@ NEP_Charge_VDW::NEP_Charge_VDW(
   }
   if (paramb.has_charge) {
     check_need_bec(run_input);
+    slab_.initialize(run_input, full_rc_radial);
     charge_para.two_alpha_over_sqrt_pi = 2.0f * charge_para.alpha / sqrt(float(PI));
     nep_data.D_real.resize(num_atoms);
     nep_data.charge.resize(num_atoms);
@@ -1531,6 +1532,17 @@ void NEP_Charge_VDW::find_force_kspace(
       nep_data.D_real.data());
     GPU_CHECK_KERNEL
 
+    if (!box.pbc_z) {
+      slab_.add_correction(
+        box,
+        position_per_atom,
+        nep_data.charge,
+        potential_per_atom,
+        force_per_atom,
+        virial_per_atom,
+        nep_data.D_real);
+    }
+
     // Chain rule correction: D_real -= mean(D_real)
     zero_mean_D_real<<<1, 1024>>>(N, nep_data.D_real.data());
     GPU_CHECK_KERNEL
@@ -2020,7 +2032,14 @@ void NEP_Charge_VDW::compute(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  if (!box.pbc_x || !box.pbc_y || !box.pbc_z) {
+  if (paramb.has_charge) {
+    if (!box.pbc_x || !box.pbc_y) {
+      PRINT_INPUT_ERROR("qNEP MD supports only pbc=\"T T T\" or pbc=\"T T F\".");
+    }
+    if (!box.pbc_z) {
+      slab_.prepare(box, position_per_atom);
+    }
+  } else if (!box.pbc_x || !box.pbc_y || !box.pbc_z) {
     PRINT_INPUT_ERROR("Cannot use non-periodic boundaries for vdW NEP models.");
   }
 

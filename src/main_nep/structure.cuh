@@ -23,7 +23,7 @@ struct XYZ_Record;
 
 struct Structure {
   int index_in_file = 0; // position of the structure in train.xyz or test.xyz
-  int pbc = 1;           // 1 for PPP and 0 for FFF in long-range training
+  int pbc = 7;           // Periodicity along x, y, and z (bits 0, 1, and 2)
   int num_cell[3];
   int num_atom;
   int has_virial = 0;
@@ -71,5 +71,5 @@ protected:
 };
 
 // Boundary handling shared by the long-range models.
-void read_nep_boundaries(const XYZ_Record& record, Structure& structure);
+void read_nep_boundaries(const XYZ_Record& record, Structure& structure, bool allow_slab = false);
 void print_nep_boundaries(const std::vector<Structure>& structures);

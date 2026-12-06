@@ -66,6 +66,10 @@ static void change_box(const NEP_Parameters& para, const XYZ_Record& record, Str
   if (structure.pbc) {
     const float area[3] = {get_area(b, c), get_area(c, a), get_area(a, b)};
     for (int d = 0; d < 3; ++d) {
+      if (!(structure.pbc & (1 << d))) {
+        structure.num_cell[d] = 1;
+        continue;
+      }
       const double count = ceil(2.0f * para.rc_radial_max / (structure.volume / area[d]));
       if (!std::isfinite(count) || count < 1.0 || count > INT_MAX / num_cells) {
         print_lattice_input_error(
@@ -312,7 +316,7 @@ void NEP_Data_Reader::read_structure(const XYZ_Record& record, Structure& struct
   }
 }
 
-void read_nep_boundaries(const XYZ_Record& record, Structure& structure)
+void read_nep_boundaries(const XYZ_Record& record, Structure& structure, bool allow_slab)
 {
   const auto& tokens = record.tokens;
   // Read boundaries for long-range models. Keep PPP as the default for
@@ -328,23 +332,35 @@ void read_nep_boundaries(const XYZ_Record& record, Structure& structure)
         PRINT_INPUT_ERROR("Each pbc value should be T or F.");
       }
       const char pbc[3] = {tokens[n].back(), tokens[n + 1].front(), tokens[n + 2].front()};
-      if (pbc[0] != pbc[1] || pbc[1] != pbc[2]) {
+      const int pbc_mask =
+        (pbc[0] == 't' ? 1 : 0) | (pbc[1] == 't' ? 2 : 0) | (pbc[2] == 't' ? 4 : 0);
+      if (pbc_mask != 0 && pbc_mask != 7 && !(allow_slab && pbc_mask == 3)) {
+        if (allow_slab) {
+          PRINT_INPUT_ERROR(
+            "Charge NEP models support only pbc=\"T T T\", \"T T F\" or \"F F F\".");
+        }
         PRINT_INPUT_ERROR("Long-range models support only pbc=\"T T T\" or pbc=\"F F F\".");
       }
-      structure.pbc = (pbc[0] == 't');
+      structure.pbc = pbc_mask;
     }
   }
 }
 
 void print_nep_boundaries(const std::vector<Structure>& structures)
 {
-  int Nc = structures.size();
+  int num_ppp = 0;
+  int num_ppf = 0;
   int num_fff = 0;
   for (const auto& structure : structures) {
-    num_fff += 1 - structure.pbc;
+    num_ppp += (structure.pbc == 7);
+    num_ppf += (structure.pbc == 3);
+    num_fff += (structure.pbc == 0);
   }
-  printf("Number of PPP configurations = %d.\n", Nc - num_fff);
+  printf("Number of PPP configurations = %d.\n", num_ppp);
   printf("Number of FFF configurations = %d.\n", num_fff);
+  if (num_ppf > 0) {
+    printf("Number of PPF configurations = %d (Yeh-Berkowitz slab correction).\n", num_ppf);
+  }
 }
 
 bool NEP_Data_Reader::read_structures(bool is_train, std::vector<Structure>& structures)

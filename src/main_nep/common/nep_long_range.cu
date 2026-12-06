@@ -23,6 +23,7 @@ Major contributors:
 #include "nep_charge_dataset.cuh"
 #include "nep_long_range.cuh"
 #include "utilities/error.cuh"
+#include "utilities/nep_slab.cuh"
 #include <climits>
 #include <stdexcept>
 #include <vector>
@@ -135,6 +136,71 @@ static __global__ void zero_total_charge(
     if (n < N2) {
       g_charge_shifted[n] = g_charge[n] + (g_charge_ref[blockIdx.x] - s_charge[0]) / (N2 - N1);
     }
+  }
+}
+
+// One block per configuration. Only slabs have a nonzero factor.
+static __global__ void add_slab_correction(
+  const int N,
+  const int* Na,
+  const int* Na_sum,
+  const double* g_factor,
+  const float* g_charge,
+  const float* g_z,
+  double* g_energy,
+  float* g_fz,
+  float* g_virial,
+  float* g_D_real)
+{
+  const double factor = g_factor[blockIdx.x];
+  if (factor == 0.0) {
+    return;
+  }
+  const int tid = threadIdx.x;
+  const int N1 = Na_sum[blockIdx.x];
+  const int N2 = N1 + Na[blockIdx.x];
+  const double z0 = g_z[N1];
+  __shared__ double s_q[256];
+  __shared__ double s_z[256];
+  __shared__ double s_qz[256];
+  double sum_q = 0.0;
+  double sum_z = 0.0;
+  double sum_qz = 0.0;
+  for (int n = N1 + tid; n < N2; n += blockDim.x) {
+    const double q = g_charge[n];
+    const double z = double(g_z[n]) - z0;
+    sum_q += q;
+    sum_z += z;
+    sum_qz += q * z;
+  }
+  s_q[tid] = sum_q;
+  s_z[tid] = sum_z;
+  s_qz[tid] = sum_qz;
+  __syncthreads();
+  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
+    if (tid < offset) {
+      s_q[tid] += s_q[tid + offset];
+      s_z[tid] += s_z[tid + offset];
+      s_qz[tid] += s_qz[tid + offset];
+    }
+    __syncthreads();
+  }
+
+  // Center both coordinates and charges to eliminate residual roundoff in the net charge.
+  const double mean_q = s_q[0] / (N2 - N1);
+  const double mean_z = s_z[0] / (N2 - N1);
+  const double moment = s_qz[0] - s_q[0] * mean_z;
+  for (int n = N1 + tid; n < N2; n += blockDim.x) {
+    const auto contribution = nep_slab_contribution(
+      factor, moment, double(g_charge[n]) - mean_q, double(g_z[n]) - z0 - mean_z);
+    g_energy[n] += contribution.energy;
+    g_fz[n] += float(contribution.force_z);
+    g_D_real[n] += float(contribution.charge_derivative);
+    // Explicit strain contribution for the z-normal slab; the charge chain rule follows below.
+    const float energy = float(contribution.energy);
+    g_virial[n] += energy;
+    g_virial[n + N] += energy;
+    g_virial[n + 2 * N] -= energy;
   }
 }
 
@@ -336,6 +402,26 @@ void enforce_nep_total_charge(Dataset& dataset, NEP_Charge_Dataset& charge_datas
     charge_dataset.charge_ref_gpu.data(),
     charge_dataset.charge.data(),
     charge_dataset.charge_shifted.data());
+  GPU_CHECK_KERNEL
+}
+
+void add_nep_slab_correction(
+  Dataset& dataset, const NEP_Charge_Dataset& charge_dataset, float* D_real)
+{
+  if (charge_dataset.slab_factor().size() == 0) {
+    return;
+  }
+  add_slab_correction<<<dataset.Nc, 256>>>(
+    dataset.N,
+    dataset.Na.data(),
+    dataset.Na_sum.data(),
+    charge_dataset.slab_factor().data(),
+    charge_dataset.charge_shifted.data(),
+    dataset.r.data() + 2 * dataset.N,
+    dataset.energy.data(),
+    dataset.force.data() + 2 * dataset.N,
+    dataset.virial.data(),
+    D_real);
   GPU_CHECK_KERNEL
 }
 

@@ -106,11 +106,32 @@ Boundary conditions and MD use
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 For training and prediction with ``nep``, all five long-range models support fully periodic (``pbc="T T T"``) and fully nonperiodic (``pbc="F F F"``) structures.
-The default is fully periodic; mixed boundary conditions are not supported.
+The default is fully periodic.
 For nonperiodic structures, the long-range contribution is evaluated by direct summation without periodic images.
+The four charge models also support neutral slabs (``pbc="T T F"``) in training and prediction, including nonorthogonal in-plane lattice vectors.
+The local environment is periodic only in the first two directions, while the reciprocal-space sum uses the original cell with explicit vacuum.
+The electrostatic energy includes the Yeh--Berkowitz slab correction [Yeh and Berkowitz, J. Chem. Phys. 111, 3155 (1999), https://doi.org/10.1063/1.479595]:
 
-For MD with ``gpumd``, these models require periodic boundaries in all three directions and use a single GPU.
+.. math::
+
+   E_{\mathrm{YB}} = \frac{2\pi k_{\mathrm e}}{V}\left(\sum_i q_i z_i\right)^2.
+
+Here, :math:`q_i` are the charge-neutralized effective charges used in the electrostatic energy, and :math:`V` is the original cell volume including vacuum.
+The forces and virials include the charge derivatives of this correction.
+Use reference labels consistent with the slab electrostatic boundary conditions.
+Converge the vacuum thickness: the minimum gap excludes short-range interactions between periodic images but does not guarantee convergence of the long-range energy and forces.
+For ``qnep3_vdw``, the dispersion sum remains three-dimensionally periodic and also requires vacuum convergence.
+Only cell deformations preserving the slab geometry are supported (see :ref:`train.xyz and test.xyz <train_test_xyz>`).
+
+For MD with ``gpumd``, all five models support fully periodic cells and use a single GPU.
+The four charge models also support ``pbc="T T F"`` in ``model.xyz`` with the same slab correction and geometry requirements as in training.
 The charge models enforce zero total charge during MD.
+For slabs, all atoms must remain inside the cell along z and the vacuum gap must exceed the maximum radial cutoff of the full model throughout the simulation.
+Axis-aligned orthogonal cells must have positive box lengths.
+The existing small-cell restrictions also apply.
+Slab calculations do not support ``dftd3``, heat-current measurements or driving forces, ``dump_shock_nemd``, or ``compute_viscosity``.
+The virial is defined for deformations preserving the slab geometry; stresses use the full cell volume including vacuum.
+
 Load the trained model in ``run.in`` using the :ref:`potential keyword <kw_potential>`::
 
   potential nep.txt
