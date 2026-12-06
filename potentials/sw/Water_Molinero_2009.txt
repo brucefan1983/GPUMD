@@ -1,0 +1,5 @@
+sw 1 mW
+# V. Molinero and E. B. Moore, J. Phys. Chem. B 113, 4008 (2009)
+# Units: metal (epsilon = 6.189 kcal/mol = 0.26838044 eV; mass = 18.015 amu)
+# elem1 elem2 elem3 epsilon sigma a lambda gamma costheta0 A B p q tol
+mW mW mW 0.26838044 2.3925 1.80 23.15 1.20 -0.333333333333 7.049556277 0.6022245584 4.0 0.0 0.0
