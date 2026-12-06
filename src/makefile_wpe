@@ -117,6 +117,8 @@ LIBS = -lcublas -lcusolver -lcufft
 # source files
 ###########################################################
 
+DXA_SOURCES = $(wildcard measure/structure/dxa/*.cu)
+
 SOURCES_GPUMD =                   \
 	$(wildcard main_gpumd/*.cu)   \
 	$(wildcard minimize/*.cu)     \
@@ -127,6 +129,7 @@ SOURCES_GPUMD =                   \
 	$(wildcard force/*.cu)        \
 	$(wildcard force/*/*.cu)      \
 	$(wildcard measure/*.cu)      \
+	$(DXA_SOURCES)                \
 	$(wildcard measure/*/*.cu)      \
 	$(wildcard model/*.cu)        \
 	$(wildcard utilities/*.cu)   \
@@ -143,6 +146,8 @@ OBJ_GPUMD = $(patsubst %.cu,$(OBJDIR)/%.o,$(SOURCES_GPUMD))
 
 WPE_ADAPTER_OBJ = $(OBJDIR)/wpe/wpe_adapter.o
 WPE_STAGE_OBJ = $(OBJDIR)/wpe/wpe_stage.o
+
+$(patsubst %.cu,$(OBJDIR)/%.o,$(DXA_SOURCES) measure/structure/dxa.cu): override CFLAGS += --fmad=false --prec-div=true --prec-sqrt=true
 
 OBJECTS = $(OBJ_GPUMD) $(WPE_ADAPTER_OBJ) $(WPE_STAGE_OBJ)
 

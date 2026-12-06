@@ -53,6 +53,8 @@ endif
 ###########################################################
 # source files
 ###########################################################
+DXA_SOURCES = $(wildcard measure/structure/dxa/*.cu)
+
 SOURCES_GPUMD =                   \
 	$(wildcard main_gpumd/*.cu)   \
 	$(wildcard minimize/*.cu)     \
@@ -63,6 +65,7 @@ SOURCES_GPUMD =                   \
 	$(wildcard force/*.cu)        \
 	$(wildcard force/*/*.cu)      \
 	$(wildcard measure/*.cu)      \
+	$(DXA_SOURCES)                \
 	$(wildcard measure/*/*.cu)      \
 	$(wildcard model/*.cu)        \
 	$(wildcard utilities/*.cu)   \
@@ -102,6 +105,8 @@ endif
 ###########################################################
 # compiler-generated header dependencies
 ###########################################################
+$(patsubst %.cu,%.o,$(DXA_SOURCES) measure/structure/dxa.cu) $(patsubst %.cu,%.obj,$(DXA_SOURCES) measure/structure/dxa.cu): override CFLAGS += --fmad=false --prec-div=true --prec-sqrt=true
+
 OBJECTS = $(sort $(OBJ_GPUMD) $(OBJ_NEP) $(OBJ_NESK) $(OBJ_GNEP))
 DEPFILES = $(addsuffix .d,$(basename $(OBJECTS)))
 

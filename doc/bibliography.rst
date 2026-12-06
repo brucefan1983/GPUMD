@@ -424,6 +424,12 @@ Bibliography
    | Phys. Rev. Materials 5, 103801, (2021)
    | DOI: `10.1103/PhysRevMaterials.5.103801 <https://doi.org/10.1103/PhysRevMaterials.5.103801>`_
 
+.. [Stukowski2012]
+   | Alexander Stukowski, Vasily V. Bulatov and Athanasios Arsenlis
+   | *Automated identification and indexing of dislocations in crystal interfaces*
+   | Modelling and Simulation in Materials Science and Engineering 20, 085007 (2012)
+   | DOI: `10.1088/0965-0393/20/8/085007 <https://doi.org/10.1088/0965-0393/20/8/085007>`_
+
 .. [Steinhardt1983]
    | Steinhardt, P. J., Nelson, D. R., & Ronchetti, M.
    | *Bond-orientational order in liquids and glasses* 

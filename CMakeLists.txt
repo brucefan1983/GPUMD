@@ -31,7 +31,10 @@ file(GLOB GPUMD_SOURCES
     src/model/*.cu
     src/utilities/*.cu
     src/utilities/*/*.cu)
-add_executable(gpumd ${GPUMD_SOURCES})
+file(GLOB DXA_SOURCES src/measure/structure/dxa/*.cu)
+set_source_files_properties(${DXA_SOURCES} src/measure/structure/dxa.cu PROPERTIES
+    COMPILE_OPTIONS "--fmad=false;--prec-div=true;--prec-sqrt=true")
+add_executable(gpumd ${GPUMD_SOURCES} ${DXA_SOURCES})
 target_include_directories(gpumd PRIVATE src)
 target_link_libraries(gpumd PRIVATE CUDA::cublas CUDA::cusolver CUDA::cufft Threads::Threads)
 

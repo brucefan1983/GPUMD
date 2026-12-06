@@ -177,6 +177,10 @@ A file page describes its columns, units, and any headers or blocks needed to se
      - :ref:`compute_lsqt <kw_compute_lsqt>`
      - Electrical conductivity
      - Append
+   * - :ref:`dxa.out <dxa_out>`
+     - :ref:`compute_dxa <kw_compute_dxa>`
+     - Dislocation segment counts and line lengths
+     - Append
    * - :ref:`orientorder.out <orientorder_out>`
      - :ref:`compute_orientorder <kw_compute_orientorder>`
      - Steinhardt bond-orientational order parameters
@@ -251,6 +255,7 @@ A file page describes its columns, units, and any headers or blocks needed to se
    lsqt_velocity_out
    lsqt_sigma_out
    angular_rdf_out
+   dxa_out
    orientorder_out
    sro_out
    cna_out

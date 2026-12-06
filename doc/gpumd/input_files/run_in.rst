@@ -247,6 +247,10 @@ Actions
      - Compute the multicomponent system thermal conductivity using the :term:`HNEMDEC` method
      - No
      - No
+   * - :ref:`compute_dxa <kw_compute_dxa>`
+     - Identify dislocations and measure line length by Burgers-vector family
+     - No
+     - No
    * - :ref:`compute_orientorder <kw_compute_orientorder>`
      - Compute Steinhardt bond-orientational order parameters
      - No

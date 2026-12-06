@@ -55,6 +55,9 @@ Major contributors:
 #include "measure/structure/adf.cuh"
 #include "measure/structure/angular_rdf.cuh"
 #include "measure/structure/cna.cuh"
+#ifndef USE_HIP
+#include "measure/structure/dxa.cuh"
+#endif
 #include "measure/structure/orientorder.cuh"
 #include "measure/structure/rdf.cuh"
 #include "measure/structure/sro.cuh"
@@ -204,6 +207,14 @@ bool Measure::parse_action(
     std::unique_ptr<Action> action;
     action.reset(new ADF(tokens, box, number_of_types));
     actions_.emplace_back(std::move(action));
+  } else if (tokens[0] == "compute_dxa") {
+#ifdef USE_HIP
+    PRINT_INPUT_ERROR("compute_dxa requires the NVIDIA CUDA build.");
+#else
+    std::unique_ptr<Action> action;
+    action.reset(new Dxa(tokens));
+    actions_.emplace_back(std::move(action));
+#endif
   } else if (tokens[0] == "compute_orientorder") {
     std::unique_ptr<Action> action;
     action.reset(new OrientOrder(tokens));
