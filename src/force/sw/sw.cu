@@ -31,10 +31,8 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include "utilities/read_file.cuh"
 #include <algorithm>
 #include <cmath>
-#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -56,15 +54,6 @@ Major contributors:
 #define TRIPLET_LAMBDA 0
 #define TRIPLET_COS0 1
 #define NUM_TRIPLET_PARAMS 2
-
-static double parse_double_token(const std::string& token)
-{
-  double value = 0.0;
-  if (!is_valid_real(token, &value)) {
-    PRINT_INPUT_ERROR("Reading error for SW potential parameter (invalid real number).");
-  }
-  return value;
-}
 
 static bool are_params_consistent(const double a, const double b, const double tol = 1.0e-5)
 {
@@ -118,9 +107,7 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
       line.erase(comment_pos);
     }
 
-    std::istringstream iss(line);
-    std::string tok;
-    while (iss >> tok) {
+    for (const auto& tok : get_tokens(line)) {
       entry_tokens.push_back(tok);
       if (entry_tokens.size() == 14) {
         auto it1 = symbol_to_type.find(entry_tokens[0]);
@@ -135,25 +122,22 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
 
           const int ijk = t1 * num_types2 + t2 * num_types_ + t3;
           if (triplet_loaded[ijk]) {
-            printf(
-              "Error: Duplicate SW parameter entry for (%s, %s, %s).\n",
-              atom_symbols[t1].c_str(),
-              atom_symbols[t2].c_str(),
-              atom_symbols[t3].c_str());
-            exit(1);
+            const std::string msg = "Duplicate SW parameter entry for (" + atom_symbols[t1] + ", " +
+                                    atom_symbols[t2] + ", " + atom_symbols[t3] + ").";
+            PRINT_INPUT_ERROR(msg.c_str());
           }
 
-          const double epsilon = parse_double_token(entry_tokens[3]);
-          const double sigma = parse_double_token(entry_tokens[4]);
-          const double a = parse_double_token(entry_tokens[5]);
-          const double lambda = parse_double_token(entry_tokens[6]);
-          const double gamma = parse_double_token(entry_tokens[7]);
-          const double cos0 = parse_double_token(entry_tokens[8]);
-          const double A = parse_double_token(entry_tokens[9]);
-          const double B = parse_double_token(entry_tokens[10]);
-          const double p = parse_double_token(entry_tokens[11]);
-          const double q = parse_double_token(entry_tokens[12]);
-          const double tol = parse_double_token(entry_tokens[13]);
+          const double epsilon = get_double_from_token(entry_tokens[3], __FILE__, __LINE__);
+          const double sigma = get_double_from_token(entry_tokens[4], __FILE__, __LINE__);
+          const double a = get_double_from_token(entry_tokens[5], __FILE__, __LINE__);
+          const double lambda = get_double_from_token(entry_tokens[6], __FILE__, __LINE__);
+          const double gamma = get_double_from_token(entry_tokens[7], __FILE__, __LINE__);
+          const double cos0 = get_double_from_token(entry_tokens[8], __FILE__, __LINE__);
+          const double A = get_double_from_token(entry_tokens[9], __FILE__, __LINE__);
+          const double B = get_double_from_token(entry_tokens[10], __FILE__, __LINE__);
+          const double p = get_double_from_token(entry_tokens[11], __FILE__, __LINE__);
+          const double q = get_double_from_token(entry_tokens[12], __FILE__, __LINE__);
+          const double tol = get_double_from_token(entry_tokens[13], __FILE__, __LINE__);
 
           if (
             epsilon < 0.0 || sigma < 0.0 || a < 0.0 || lambda < 0.0 || gamma < 0.0 || A < 0.0 ||
@@ -195,12 +179,9 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
       for (int t3 = 0; t3 < num_types_; ++t3) {
         const int ijk = t1 * num_types2 + t2 * num_types_ + t3;
         if (!triplet_loaded[ijk]) {
-          printf(
-            "Error: Missing SW parameter entry for (%s, %s, %s).\n",
-            atom_symbols[t1].c_str(),
-            atom_symbols[t2].c_str(),
-            atom_symbols[t3].c_str());
-          exit(1);
+          const std::string msg = "Missing SW parameter entry for (" + atom_symbols[t1] + ", " +
+                                  atom_symbols[t2] + ", " + atom_symbols[t3] + ").";
+          PRINT_INPUT_ERROR(msg.c_str());
         }
       }
     }
@@ -219,15 +200,11 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
         if (!are_params_consistent(
               cpu_pair_params[ij * NUM_PAIR_PARAMS + p],
               cpu_pair_params[ji * NUM_PAIR_PARAMS + p])) {
-          printf(
-            "Error: Inconsistent two-body SW parameters between (%s, %s, %s) and (%s, %s, %s).\n",
-            atom_symbols[t1].c_str(),
-            atom_symbols[t2].c_str(),
-            atom_symbols[t2].c_str(),
-            atom_symbols[t2].c_str(),
-            atom_symbols[t1].c_str(),
-            atom_symbols[t1].c_str());
-          exit(1);
+          const std::string msg = "Inconsistent two-body SW parameters between (" +
+                                  atom_symbols[t1] + ", " + atom_symbols[t2] + ", " +
+                                  atom_symbols[t2] + ") and (" + atom_symbols[t2] + ", " +
+                                  atom_symbols[t1] + ", " + atom_symbols[t1] + ").";
+          PRINT_INPUT_ERROR(msg.c_str());
         }
       }
     }
@@ -245,15 +222,11 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
         const double cos_ijk = cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_COS0];
         const double cos_ikj = cpu_triplet_params[ikj * NUM_TRIPLET_PARAMS + TRIPLET_COS0];
         if (!are_params_consistent(lam_ijk, lam_ikj) || !are_params_consistent(cos_ijk, cos_ikj)) {
-          printf(
-            "Error: Inconsistent three-body SW parameters between (%s, %s, %s) and (%s, %s, %s).\n",
-            atom_symbols[t1].c_str(),
-            atom_symbols[t2].c_str(),
-            atom_symbols[t3].c_str(),
-            atom_symbols[t1].c_str(),
-            atom_symbols[t3].c_str(),
-            atom_symbols[t2].c_str());
-          exit(1);
+          const std::string msg = "Inconsistent three-body SW parameters between (" +
+                                  atom_symbols[t1] + ", " + atom_symbols[t2] + ", " +
+                                  atom_symbols[t3] + ") and (" + atom_symbols[t1] + ", " +
+                                  atom_symbols[t3] + ", " + atom_symbols[t2] + ").";
+          PRINT_INPUT_ERROR(msg.c_str());
         }
         const double lam_avg = 0.5 * (lam_ijk + lam_ikj);
         const double cos_avg = 0.5 * (cos_ijk + cos_ikj);
@@ -280,16 +253,11 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
         if (
           cpu_pair_params[ik * NUM_PAIR_PARAMS + PAIR_RC] > 0.0 &&
           cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA] > 0.0) {
-          printf(
-            "Error: SW parameter gamma for (%s, %s, %s) must be > 0 when three-body term (%s, %s, "
-            "%s) is active.\n",
-            atom_symbols[t1].c_str(),
-            atom_symbols[t2].c_str(),
-            atom_symbols[t2].c_str(),
-            atom_symbols[t1].c_str(),
-            atom_symbols[t2].c_str(),
-            atom_symbols[t3].c_str());
-          exit(1);
+          const std::string msg = "SW parameter gamma for (" + atom_symbols[t1] + ", " +
+                                  atom_symbols[t2] + ", " + atom_symbols[t2] +
+                                  ") must be > 0 when three-body term (" + atom_symbols[t1] + ", " +
+                                  atom_symbols[t2] + ", " + atom_symbols[t3] + ") is active.";
+          PRINT_INPUT_ERROR(msg.c_str());
         }
       }
     }
