@@ -1,0 +1,5 @@
+sw 1 Si
+# X. Zhang et al., Phys. Rev. B 89, 054310 (2014) - Optimized SW2 (Table I)
+# (Alternative Optimized SW1: Si Si Si 2.1683 2.00336 1.774753 15.662962 1.181855 -0.44561015 6.0 0.618328 4.0 0.0 0.0)
+# elem1 elem2 elem3 epsilon sigma a lambda gamma costheta0 A B p q tol
+Si Si Si 2.1683 1.99751 1.80 22.275515 1.20 -0.44561011 5.834064 0.602225 4.0 0.0 0.0
