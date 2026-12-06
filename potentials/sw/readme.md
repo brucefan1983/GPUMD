@@ -17,17 +17,3 @@ X. Zhang et al., \
 Thermal conductivity of silicene calculated using an optimized Stillinger-Weber potential, \
 Phys. Rev. B **89**, 054310 (2014). \
 https://doi.org/10.1103/PhysRevB.89.054310
-
-* Phosphorene_Xu_2015.txt \
-W. Xu, et al., \
-Direction dependent thermal conductivity of monolayer phosphorene: \
-Parameterization of stillinger-weber potential and molecular dynamics study, \
-J. Appl. Phys. **117**, 214308 (2015). \
-https://doi.org/10.1063/1.4922118
-
-* Phosphorene_Jiang_2015.txt \
-J.-W. Jiang, \
-Parametrization of Stillinger–Weber potential based on valence force field model:
-application to single-layer MoS2 and black phosphorus, \
-Nanotechnology **26**, 315706 (2015). \
-https://doi.org/10.1088/0957-4484/26/31/315706
