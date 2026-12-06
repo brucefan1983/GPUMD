@@ -27,8 +27,7 @@ https://doi.org/10.1063/1.4922118
 
 * Phosphorene_Jiang_2015.txt \
 J.-W. Jiang, \
-Parametrization of Stillinger–Weber potential based on valence force field model: 
+Parametrization of Stillinger–Weber potential based on valence force field model:
 application to single-layer MoS2 and black phosphorus, \
 Nanotechnology **26**, 315706 (2015). \
 https://doi.org/10.1088/0957-4484/26/31/315706
-
