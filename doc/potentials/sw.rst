@@ -94,6 +94,7 @@ The extension to more than two components is accordingly, requiring all :math:`N
 
 Notes on parameter conventions:
 
+* For nonstandard species labels such as mW, atomic masses must be explicitly specified in model.xyz. For the mW water model, the mass of each particle should be 18.015 amu.
 * Two-body parameters (:math:`\epsilon A`, :math:`B`, :math:`\sigma`, :math:`a\sigma`, :math:`p`, :math:`q`) and the three-body radial factor :math:`\gamma\sigma` for pair :math:`(I, J)` are taken from the ``I J J`` entry; three-body parameters (:math:`\epsilon\lambda` and :math:`\cos\theta_0`) for triplet :math:`(I, J, K)` are taken from the ``I J K`` entry.
 * Entries are mapped by element symbol rather than row order, and entries containing elements not listed in the header line are ignored (allowing subsets of species to be used directly from multi-element LAMMPS ``.sw`` files).
 * Two-body parameters between ``(I, J, J)`` and ``(J, I, I)`` and three-body parameters (:math:`\epsilon\lambda`, :math:`\cos\theta_0`) between ``(I, J, K)`` and ``(I, K, J)`` are checked for consistency within a tolerance of :math:`10^{-5}` (with symmetric three-body parameters averaged after passing the check).
