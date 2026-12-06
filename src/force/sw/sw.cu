@@ -207,11 +207,15 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
   }
 
   // Check two-body parameter symmetry between I-J-J and J-I-I
+  // (PAIR_SIGMA_GAMMA is only used in three-body terms and excluded from two-body symmetry check)
   for (int t1 = 0; t1 < num_types_; ++t1) {
     for (int t2 = t1 + 1; t2 < num_types_; ++t2) {
       const int ij = t1 * num_types_ + t2;
       const int ji = t2 * num_types_ + t1;
       for (int p = 0; p < NUM_PAIR_PARAMS; ++p) {
+        if (p == PAIR_SIGMA_GAMMA) {
+          continue;
+        }
         if (!are_params_consistent(
               cpu_pair_params[ij * NUM_PAIR_PARAMS + p],
               cpu_pair_params[ji * NUM_PAIR_PARAMS + p])) {
@@ -229,19 +233,18 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
     }
   }
 
-  // Check three-body parameter symmetry (epsilon * lambda and cos0) between I-J-K and I-K-J
+  // Check three-body parameter symmetry (epsilon * lambda and cos0) between I-J-K and I-K-J,
+  // then symmetrize within tolerance for exact energy, force, and heat-flux consistency
   for (int t1 = 0; t1 < num_types_; ++t1) {
     for (int t2 = 0; t2 < num_types_; ++t2) {
       for (int t3 = t2 + 1; t3 < num_types_; ++t3) {
         const int ijk = t1 * num_types2 + t2 * num_types_ + t3;
         const int ikj = t1 * num_types2 + t3 * num_types_ + t2;
-        const bool lambda_ok = are_params_consistent(
-          cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA],
-          cpu_triplet_params[ikj * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA]);
-        const bool cos0_ok = are_params_consistent(
-          cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_COS0],
-          cpu_triplet_params[ikj * NUM_TRIPLET_PARAMS + TRIPLET_COS0]);
-        if (!lambda_ok || !cos0_ok) {
+        const double lam_ijk = cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA];
+        const double lam_ikj = cpu_triplet_params[ikj * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA];
+        const double cos_ijk = cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_COS0];
+        const double cos_ikj = cpu_triplet_params[ikj * NUM_TRIPLET_PARAMS + TRIPLET_COS0];
+        if (!are_params_consistent(lam_ijk, lam_ikj) || !are_params_consistent(cos_ijk, cos_ikj)) {
           printf(
             "Error: Inconsistent three-body SW parameters between (%s, %s, %s) and (%s, %s, %s).\n",
             atom_symbols[t1].c_str(),
@@ -252,50 +255,42 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
             atom_symbols[t2].c_str());
           exit(1);
         }
+        const double lam_avg = 0.5 * (lam_ijk + lam_ikj);
+        const double cos_avg = 0.5 * (cos_ijk + cos_ikj);
+        cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA] = lam_avg;
+        cpu_triplet_params[ikj * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA] = lam_avg;
+        cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_COS0] = cos_avg;
+        cpu_triplet_params[ikj * NUM_TRIPLET_PARAMS + TRIPLET_COS0] = cos_avg;
       }
     }
   }
 
-  // Validate gamma consistency on I-J-J pairs against active three-body terms:
-  // active three-body term => gamma > 0; all associated three-body terms inactive => gamma == 0
+  // Reject gamma == 0 on I-J-J pairs that participate in active three-body terms
   for (int t1 = 0; t1 < num_types_; ++t1) {
     for (int t2 = 0; t2 < num_types_; ++t2) {
       const int ij = t1 * num_types_ + t2;
       const double rc_ij = cpu_pair_params[ij * NUM_PAIR_PARAMS + PAIR_RC];
       const double sigma_gamma_ij = cpu_pair_params[ij * NUM_PAIR_PARAMS + PAIR_SIGMA_GAMMA];
-      int active_t3 = -1;
-      if (rc_ij > 0.0) {
-        for (int t3 = 0; t3 < num_types_; ++t3) {
-          const int ik = t1 * num_types_ + t3;
-          const int ijk = t1 * num_types2 + t2 * num_types_ + t3;
-          if (
-            cpu_pair_params[ik * NUM_PAIR_PARAMS + PAIR_RC] > 0.0 &&
-            cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA] > 0.0) {
-            active_t3 = t3;
-            break;
-          }
+      if (rc_ij <= 0.0 || sigma_gamma_ij > 0.0) {
+        continue;
+      }
+      for (int t3 = 0; t3 < num_types_; ++t3) {
+        const int ik = t1 * num_types_ + t3;
+        const int ijk = t1 * num_types2 + t2 * num_types_ + t3;
+        if (
+          cpu_pair_params[ik * NUM_PAIR_PARAMS + PAIR_RC] > 0.0 &&
+          cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_LAMBDA] > 0.0) {
+          printf(
+            "Error: SW parameter gamma for (%s, %s, %s) must be > 0 when three-body term (%s, %s, "
+            "%s) is active.\n",
+            atom_symbols[t1].c_str(),
+            atom_symbols[t2].c_str(),
+            atom_symbols[t2].c_str(),
+            atom_symbols[t1].c_str(),
+            atom_symbols[t2].c_str(),
+            atom_symbols[t3].c_str());
+          exit(1);
         }
-      }
-      if (active_t3 >= 0 && sigma_gamma_ij == 0.0) {
-        printf(
-          "Error: SW parameter gamma for (%s, %s, %s) must be > 0 when three-body term (%s, %s, "
-          "%s) is active.\n",
-          atom_symbols[t1].c_str(),
-          atom_symbols[t2].c_str(),
-          atom_symbols[t2].c_str(),
-          atom_symbols[t1].c_str(),
-          atom_symbols[t2].c_str(),
-          atom_symbols[active_t3].c_str());
-        exit(1);
-      }
-      if (active_t3 < 0 && sigma_gamma_ij > 0.0) {
-        printf(
-          "Error: SW parameter gamma for (%s, %s, %s) must be 0 when all associated three-body "
-          "terms are inactive.\n",
-          atom_symbols[t1].c_str(),
-          atom_symbols[t2].c_str(),
-          atom_symbols[t2].c_str());
-        exit(1);
       }
     }
   }
