@@ -168,7 +168,7 @@ are emitted for it.  Events are emitted immediately; there is no ``stable``
 delay.  Event numbering and the reference state are reset for each run.
 
 Default element table
---------------------
+---------------------
 
 Atom bond-perception radii are reference radii in Angstrom for the distance
 criterion above.  The default radii and valences follow ReaxTools.  Element

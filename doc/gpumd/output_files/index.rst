@@ -185,6 +185,10 @@ A file page describes its columns, units, and any headers or blocks needed to se
      - :ref:`compute_sro <kw_compute_sro>`
      - Multi-shell Warren-Cowley short-range order parameters
      - Append
+   * - :ref:`cna.out <cna_out>`
+     - :ref:`compute_cna <kw_compute_cna>`
+     - Crystal structure counts from Common Neighbor Analysis
+     - Append
    * - :ref:`shock-wave histogram files <shock_nemd_hist_out>`
      - :ref:`dump_shock_nemd <kw_dump_shock_nemd>`
      - ``temperature_hist.txt``, stress, density, and particle-velocity profiles
@@ -249,6 +253,7 @@ A file page describes its columns, units, and any headers or blocks needed to se
    angular_rdf_out
    orientorder_out
    sro_out
+   cna_out
 
 .. _replica_output_files:
 

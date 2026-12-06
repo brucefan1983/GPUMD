@@ -76,6 +76,10 @@ Simulation setup
      - Set the initial velocities
      - Yes
      - N/A
+   * - :ref:`velocity_ramp <kw_velocity_ramp>`
+     - Add a linear velocity profile once
+     - Yes
+     - N/A
    * - :ref:`correct_velocity <kw_correct_velocity>`
      - Remove linear and angular momenta at regular intervals
      - No
@@ -273,6 +277,10 @@ Actions
      - No
    * - :ref:`compute_sro <kw_compute_sro>`
      - Compute the Warren-Cowley short-range order parameters
+     - No
+     - No
+   * - :ref:`compute_cna <kw_compute_cna>`
+     - Compute crystal structure counts using Common Neighbor Analysis
      - No
      - No
    * - :ref:`compute_xrd <kw_compute_xrd>`

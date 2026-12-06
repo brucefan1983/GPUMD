@@ -8,6 +8,7 @@ See the [potential documentation](../doc/potentials/index.rst) for formats and u
 | [lj](lj/) | Lennard-Jones potentials for Ar. |
 | [eam](eam/readme.md) | Embedded-atom-method potentials and parameter tables. |
 | [adp](adp/) | Angular-dependent potentials. |
+| [sw](sw/readme.md) | Stillinger-Weber potentials and references. |
 | [tersoff](tersoff/readme.md) | Tersoff potentials and references. |
 | [nep](nep/readme.md) | NEP models, format documentation, and a model converter. |
 | [hybrid_nep_ilp](hybrid_nep_ilp/) | NEP and interlayer potential files. |
