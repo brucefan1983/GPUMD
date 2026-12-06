@@ -2,7 +2,7 @@
 .. index::
    single: lambda_spin_response (keyword in nep.in)
 
-:attr:`lambda_spin_response`
+``lambda_spin_response``
 =============================
 
 This keyword sets the weight of grouped magnetic-response loss.
@@ -18,7 +18,7 @@ Parameters
 ----------
 
 The weight must be finite and non-negative and defaults to 0. A positive value
-requires ``spin_version 1`` and a valid :ref:`response.xyz <response_xyz>` in
+requires ``model nep_spin`` and a valid :ref:`response.xyz <response_xyz>` in
 the working directory. With weight 0, the file is not opened. See that file's
 page for required labels, group metadata, and data-splitting rules.
 

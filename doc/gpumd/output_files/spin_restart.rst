@@ -19,9 +19,9 @@ new atomic velocities if you want to reuse the saved values. For example::
 The file contains positions, masses, atomic velocities, groups and magnetic
 moments. When TSPIN spin velocities are initialized, it also contains
 ``spin_vel:R:3``. TSPIN reuses these velocities; when they are absent, it
-initializes them from the input temperature and seed. Starting SIB or GLSD
-discards previous TSPIN velocities. A restart written during either ensemble
-omits ``spin_vel``, and a subsequent TSPIN run initializes fresh velocities.
+starts them at zero in NVE or initializes them at the initial bath temperature.
+Starting SIB or GLSD discards previous TSPIN velocities. A restart written
+during either ensemble omits ``spin_vel``, and a subsequent TSPIN run initializes fresh velocities.
 
 As with ordinary GPUMD restart, this is a physical-state snapshot.
 NHC/MTTK internal variables, the execution clock, temperature/pressure ramp
@@ -30,7 +30,7 @@ are initialized from the new input, and ramps span the newly requested run.
 Choose the initial temperature/pressure for the stage you want to simulate.
 The resulting trajectory need not match an uninterrupted simulation.
 
-Each SIB or GLSD ``run`` initializes its noise sequence from ``seed``.
+Each stochastic spin ensemble starts its noise sequence from ``seed`` at each ``run``.
 Reusing the same seed repeats the sequence from its beginning; choose another
 seed when a different sequence is desired. Within the same GPUMD process,
 atomic and spin coordinates remain current across run boundaries, and TSPIN

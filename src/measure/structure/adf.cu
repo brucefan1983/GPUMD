@@ -269,6 +269,11 @@ void ADF::end_of_step(
     return;
   }
 
+  if (box.is_small_box(rc_max_)) {
+    PRINT_INPUT_ERROR("The box has a thickness <= 2 ADF radial cutoffs in a periodic direction.\n"
+                      "Please increase the box size or reduce the ADF cutoff.");
+  }
+
   const int BLOCK_SIZE = 64;
   int grid_size = (num_atoms_ - 1) / BLOCK_SIZE + 1;
   find_neighbor(
@@ -278,6 +283,7 @@ void ADF::end_of_step(
     box,
     atom.type,
     atom.position_per_atom,
+    cell_scan_,
     cell_count,
     cell_count_sum,
     cell_contents,
@@ -417,15 +423,9 @@ void ADF::parse(const std::vector<std::string>& tokens, Box& box, const int numb
       PRINT_INPUT_ERROR("minimum radial cutoff should be positive.\n");
     }
     global_ = true;
-    double thickness_half[3] = {
-      box.get_volume() / box.get_area(0) / 2.5,
-      box.get_volume() / box.get_area(1) / 2.5,
-      box.get_volume() / box.get_area(2) / 2.5};
-    if (rc_max_ > thickness_half[0] || rc_max_ > thickness_half[1] || rc_max_ > thickness_half[2]) {
-      std::string message =
-        "The box has a thickness < 2.5 RDF radial cutoffs in a periodic direction.\n"
-        "                Please increase the periodic direction(s).\n";
-      PRINT_INPUT_ERROR(message.c_str());
+    if (box.is_small_box(rc_max_)) {
+      PRINT_INPUT_ERROR("The box has a thickness <= 2 ADF radial cutoffs in a periodic direction.\n"
+                        "Please increase the box size or reduce the ADF cutoff.");
     }
     printf("    Global ADF will be computed.\n");
     printf("    ADF sample interval is %d step.\n", num_interval_);
@@ -544,15 +544,9 @@ void ADF::parse(const std::vector<std::string>& tokens, Box& box, const int numb
         rc_max_ = rc_max_k_cpu[i];
       }
     }
-    double thickness_half[3] = {
-      box.get_volume() / box.get_area(0) / 2.5,
-      box.get_volume() / box.get_area(1) / 2.5,
-      box.get_volume() / box.get_area(2) / 2.5};
-    if (rc_max_ > thickness_half[0] || rc_max_ > thickness_half[1] || rc_max_ > thickness_half[2]) {
-      std::string message =
-        "The box has a thickness < 2.5 RDF radial cutoffs in a periodic direction.\n"
-        "                Please increase the periodic direction(s).\n";
-      PRINT_INPUT_ERROR(message.c_str());
+    if (box.is_small_box(rc_max_)) {
+      PRINT_INPUT_ERROR("The box has a thickness <= 2 ADF radial cutoffs in a periodic direction.\n"
+                        "Please increase the box size or reduce the ADF cutoff.");
     }
     printf("    Local triple ADF will be computed.\n");
     printf("    ADF sample interval is %d step.\n", num_interval_);

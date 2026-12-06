@@ -21,16 +21,16 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #ifdef USE_DEEPMD
-#include "dp.cuh"
+#include "force/dp/dp.cuh"
 #endif
 #ifdef USE_NNAP
-#include "nnap.cuh"
+#include "force/nnap/nnap.cuh"
 #endif
-#include "fcp.cuh"
 #include "force.cuh"
 #include "force/eam/adp.cuh"
 #include "force/eam/eam.cuh"
 #include "force/eam/eam_alloy.cuh"
+#include "force/fcp/fcp.cuh"
 #include "model/atom.cuh"
 #ifdef GPUMD_WPE_ENABLED
 #include "wpe_adapter.cuh"
@@ -38,13 +38,16 @@ Major contributors:
 #include "force/ilp/ilp_nep.cuh"
 #include "force/ilp/ilp_tersoff.cuh"
 #include "force/ilp/ilp_tmd_sw.cuh"
+#include "force/lj/lj.cuh"
+#include "force/meam/meam.cuh"
+#include "force/molecular/molecular.cuh"
 #include "force/nep/nep.cuh"
 #include "force/nep/nep_multigpu.cuh"
 #include "force/nep_charge/nep_charge.cuh"
+#include "force/reaxff/reaxff.cuh"
 #include "force/tersoff/tersoff1988.cuh"
 #include "force/tersoff/tersoff1989.cuh"
 #include "force/tersoff/tersoff_mini.cuh"
-#include "lj.cuh"
 #include "nep_charge_vdw/nep_charge_vdw.cuh"
 #include "nep_spin/runtime.cuh"
 #include "potential.cuh"
@@ -86,11 +89,12 @@ std::unique_ptr<Potential> Force::create_potential(
   char* potential_name,
   const int num_types,
   const Box& box,
-  const int number_of_atoms,
+  Atom& atom,
   const RunInput& run_input,
   bool& is_nep)
 {
   const int num_param = tokens.size();
+  const int number_of_atoms = atom.number_of_atoms;
   std::unique_ptr<Potential> potential;
 
   if (strcmp(potential_name, "tersoff_1989") == 0) {
@@ -113,6 +117,11 @@ std::unique_ptr<Potential> Force::create_potential(
     potential.reset(new EAMAlloy(tokens[1].c_str(), number_of_atoms, max_neigh));
   } else if (strcmp(potential_name, "adp") == 0) {
     potential.reset(new ADP(tokens[1].c_str(), number_of_atoms));
+  } else if (strcmp(potential_name, "meam") == 0) {
+    if (num_param != 2) {
+      PRINT_INPUT_ERROR("MEAM expects only the potential descriptor filename.");
+    }
+    potential = std::make_unique<MEAM>(tokens[1].c_str(), num_types);
   } else if (strcmp(potential_name, "fcp") == 0) {
     potential.reset(new FCP(fid_potential, num_types, number_of_atoms, box));
     is_fcp = true;
@@ -172,8 +181,18 @@ std::unique_ptr<Potential> Force::create_potential(
     }
     potential.reset(new NNAP(tokens[1].c_str(), tokens[2].c_str(), number_of_atoms));
 #endif
+  } else if (strcmp(potential_name, "molecular") == 0) {
+    if (num_param != 3) {
+      PRINT_INPUT_ERROR("The molecular potential requires a force-field file and a topology file.");
+    }
+    potential.reset(new Molecular(tokens[1].c_str(), tokens[2].c_str(), atom));
   } else if (strcmp(potential_name, "lj") == 0) {
     potential.reset(new LJ(fid_potential, num_types, number_of_atoms));
+  } else if (strcmp(potential_name, "reaxff") == 0) {
+    if (num_param != 2) {
+      PRINT_INPUT_ERROR("ReaxFF requires exactly one potential file.\n");
+    }
+    potential.reset(new ReaxFF(fid_potential, num_types, atom, tokens[1], run_input));
   } else if (strcmp(potential_name, "nep_ilp") == 0) {
     if (num_param != 3) {
       PRINT_INPUT_ERROR("potential should contain an ILP potential file and a NEP map file.\n");
@@ -206,7 +225,7 @@ std::unique_ptr<Potential> Force::create_potential(
 void Force::parse_potential(
   const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input)
 {
-  const int number_of_atoms = atom.type.size();
+  const int number_of_atoms = atom.number_of_atoms;
 #ifdef GPUMD_WPE_ENABLED
   if (tokens.size() != 2u) {
     PRINT_INPUT_ERROR("Wisevolve Potential Engine integration supports exactly one potential file "
@@ -250,7 +269,7 @@ void Force::parse_potential(
   }
   bool is_nep = false;
   std::unique_ptr<Potential> potential = create_potential(
-    tokens, fid_potential, potential_name, num_types, box, number_of_atoms, run_input, is_nep);
+    tokens, fid_potential, potential_name, num_types, box, atom, run_input, is_nep);
 
   if (is_nep) {
     // Check if the types for this potential are compatible with the possibly other potentials
@@ -318,53 +337,50 @@ static __global__ void initialize_properties(
 
 void Force::finalize() { multiple_potentials_mode_ = "observe"; }
 
-static __global__ void
-gpu_apply_pbc(int N, Box box, double* g_x, double* g_y, double* g_z, int* g_position_image)
+static __device__ bool wrap_fractional(double& s, int periodic, int* image, int index)
 {
-  int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (!periodic) {
+    return false;
+  }
+  double shift;
+  if (s < 0.0) {
+    shift = floor(s);
+    s -= shift;
+  } else if (s > 1.0) {
+    const double upper = ceil(s);
+    shift = upper - 1.0;
+    s = (s - upper) + 1.0;
+  } else {
+    return false;
+  }
+  if (image != nullptr) {
+    image[index] = static_cast<int>(image[index] + shift);
+  }
+  return true;
+}
+
+static __global__ void
+gpu_apply_pbc(int N, Box box, const double* position, double* wrapped_position, int* image)
+{
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
-    double x = g_x[n];
-    double y = g_y[n];
-    double z = g_z[n];
+    double x = position[n];
+    double y = position[n + N];
+    double z = position[n + 2 * N];
     double sx = box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z;
     double sy = box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z;
     double sz = box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z;
-    if (box.pbc_x == 1) {
-      if (sx < 0.0) {
-        sx += 1.0;
-        if (g_position_image != nullptr)
-          g_position_image[n]--;
-      } else if (sx > 1.0) {
-        sx -= 1.0;
-        if (g_position_image != nullptr)
-          g_position_image[n]++;
-      }
+    const bool wrapped_x = wrap_fractional(sx, box.pbc_x, image, n);
+    const bool wrapped_y = wrap_fractional(sy, box.pbc_y, image, n + N);
+    const bool wrapped_z = wrap_fractional(sz, box.pbc_z, image, n + 2 * N);
+    if (wrapped_position == position || wrapped_x || wrapped_y || wrapped_z) {
+      x = box.cpu_h[0] * sx + box.cpu_h[1] * sy + box.cpu_h[2] * sz;
+      y = box.cpu_h[3] * sx + box.cpu_h[4] * sy + box.cpu_h[5] * sz;
+      z = box.cpu_h[6] * sx + box.cpu_h[7] * sy + box.cpu_h[8] * sz;
     }
-    if (box.pbc_y == 1) {
-      if (sy < 0.0) {
-        sy += 1.0;
-        if (g_position_image != nullptr)
-          g_position_image[n + N]--;
-      } else if (sy > 1.0) {
-        sy -= 1.0;
-        if (g_position_image != nullptr)
-          g_position_image[n + N]++;
-      }
-    }
-    if (box.pbc_z == 1) {
-      if (sz < 0.0) {
-        sz += 1.0;
-        if (g_position_image != nullptr)
-          g_position_image[n + N * 2]--;
-      } else if (sz > 1.0) {
-        sz -= 1.0;
-        if (g_position_image != nullptr)
-          g_position_image[n + N * 2]++;
-      }
-    }
-    g_x[n] = box.cpu_h[0] * sx + box.cpu_h[1] * sy + box.cpu_h[2] * sz;
-    g_y[n] = box.cpu_h[3] * sx + box.cpu_h[4] * sy + box.cpu_h[5] * sz;
-    g_z[n] = box.cpu_h[6] * sx + box.cpu_h[7] * sy + box.cpu_h[8] * sz;
+    wrapped_position[n] = x;
+    wrapped_position[n + N] = y;
+    wrapped_position[n + 2 * N] = z;
   }
 }
 
@@ -404,27 +420,12 @@ int Force::get_number_of_potentials() const { return potentials.size(); }
 
 Potential& Force::get_potential(const int index) { return *potentials[index]; }
 
-void Force::prepare_compute(
+static void clear_properties(
   const int number_of_atoms,
-  Box& box,
-  GPU_Vector<double>& position_per_atom,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  int* position_image)
+  GPU_Vector<double>& virial_per_atom)
 {
-  box.set_is_orthogonal();
-
-  if (!is_fcp) {
-    gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-      number_of_atoms,
-      box,
-      position_per_atom.data(),
-      position_per_atom.data() + number_of_atoms,
-      position_per_atom.data() + number_of_atoms * 2,
-      position_image);
-  }
-
   initialize_properties<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
     number_of_atoms,
     force_per_atom.data(),
@@ -435,11 +436,46 @@ void Force::prepare_compute(
   GPU_CHECK_KERNEL
 }
 
+void Force::prepare_compute(
+  const int number_of_atoms,
+  Box& box,
+  GPU_Vector<double>& position_per_atom,
+  GPU_Vector<double>& potential_per_atom,
+  GPU_Vector<double>& force_per_atom,
+  GPU_Vector<double>& virial_per_atom,
+  int* position_image)
+{
+  box.set_is_orthogonal();
+  if (!is_fcp) {
+    double* position = position_per_atom.data();
+    gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
+      number_of_atoms, box, position, position, position_image);
+  }
+  clear_properties(number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
+}
+
+const GPU_Vector<double>& Force::prepare_observer_positions(Box& box, const Atom& atom)
+{
+  box.set_is_orthogonal();
+  if (is_fcp) {
+    return atom.position_per_atom;
+  }
+
+  if (observer_positions_.size() != atom.position_per_atom.size()) {
+    observer_positions_.resize(atom.position_per_atom.size());
+  }
+  const int number_of_atoms = atom.number_of_atoms;
+  gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
+    number_of_atoms, box, atom.position_per_atom.data(), observer_positions_.data(), nullptr);
+  GPU_CHECK_KERNEL
+  return observer_positions_;
+}
+
 void Force::compute_single_potential(
   Potential& potential,
   Box& box,
-  GPU_Vector<double>& position_per_atom,
-  GPU_Vector<int>& type,
+  const GPU_Vector<double>& position_per_atom,
+  const GPU_Vector<int>& type,
   const std::vector<Group>& group,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
@@ -463,30 +499,22 @@ void Force::compute_single_potential(
   }
 }
 
-void Force::compute_one_potential(
+void Force::compute_observer_potential(
   const int potential_index,
   Box& box,
-  GPU_Vector<double>& position_per_atom,
-  GPU_Vector<int>& type,
+  const GPU_Vector<double>& position_per_atom,
+  const Atom& atom,
   const std::vector<Group>& group,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  const int number_of_atoms = type.size();
-  initialize_properties<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    number_of_atoms,
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + number_of_atoms * 2,
-    potential_per_atom.data(),
-    virial_per_atom.data());
-  GPU_CHECK_KERNEL
+  clear_properties(atom.number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
   compute_single_potential(
     *potentials[potential_index],
     box,
     position_per_atom,
-    type,
+    atom.type,
     group,
     potential_per_atom,
     force_per_atom,
@@ -623,7 +651,7 @@ void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)
   if (potentials.size() != 1) {
     PRINT_INPUT_ERROR("Spin-aware force dispatch requires one NEP_Spin potential.");
   }
-  const int number_of_atoms = atom.type.size();
+  const int number_of_atoms = atom.number_of_atoms;
   if (
     atom.spin_per_atom.size() != static_cast<std::size_t>(number_of_atoms) * 3 ||
     atom.mforce_per_atom.size() != static_cast<std::size_t>(number_of_atoms) * 3) {

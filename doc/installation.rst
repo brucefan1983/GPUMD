@@ -30,7 +30,7 @@ Compilation
 ===========
 
 Choose one build method.
-Both produce ``gpumd``, ``nep``, and ``tb`` by default.
+Both produce ``gpumd``, ``nep``, and ``nesk`` by default.
 
 .. tabs::
 
@@ -73,7 +73,8 @@ Both produce ``gpumd``, ``nep``, and ``tb`` by default.
 Building for AMD GPUs (ROCm/HIP)
 ================================
 
-Use ``src/makefile.hip`` with a ROCm installation that provides ``hipcc``, rocThrust/rocPRIM, hipBLAS, hipSOLVER, and hipFFT::
+Use ``src/makefile.hip`` with ROCm 7.0 or later, providing
+``hipcc``, rocThrust/rocPRIM, hipBLAS, hipSOLVER, and hipFFT::
 
   cd src
   make -f makefile.hip
@@ -95,12 +96,16 @@ For example, in a Linux shell after a Make build::
   export PATH="/path/to/GPUMD/src:$PATH"
 
 Replace ``/path/to/GPUMD/src`` with your executable directory; for a CMake build, use ``/path/to/GPUMD/build`` instead.
-Then run ``gpumd`` from the simulation directory or ``nep`` from the training directory.
-Follow the :ref:`MD workflow <gpumd_executable>` or :ref:`NEP training and prediction workflow <nep_executable>` for the required inputs and outputs.
-The repository's `examples directory <https://github.com/brucefan1983/GPUMD/tree/master/examples>`_ provides examples for both programs.
+Then run ``gpumd``, ``nep``, or ``nesk`` from the corresponding calculation directory.
+Follow the :ref:`MD workflow <gpumd_executable>`, :ref:`NEP workflow <nep_executable>`, or :ref:`NeSK workflow <nesk_executable>` for the required inputs and outputs.
+The repository's `examples directory <https://github.com/brucefan1983/GPUMD/tree/master/examples>`_ provides examples for ``gpumd`` and ``nep``.
 
 GPU selection and multi-GPU execution
 =====================================
+
+The ``nesk`` executable uses a single GPU. On CUDA systems, select it with ``CUDA_VISIBLE_DEVICES``, for example::
+
+  CUDA_VISIBLE_DEVICES=0 nesk
 
 The ``nep`` executable uses all GPUs visible to the process. On CUDA systems,
 use ``CUDA_VISIBLE_DEVICES`` to select a subset, for example::
@@ -305,6 +310,9 @@ Supported model formats
 The installed DeePMD-kit version and backend must support the model being used.
 Follow the `model-freezing instructions <https://docs.deepmodeling.com/projects/deepmd/en/stable/freeze/freeze.html>`_ for that version to produce the appropriate file.
 The DeePMD-kit C++ API selects the backend from the model file.
+
+A build with ``USE_DEEPMD`` compiles the canonical-graph and float32 edge calls, so ``DeepPot.h`` must declare ``uses_canonical_graph_inference``, ``compute_canonical_graph_gpu``, ``uses_fp32_edge_vectors``, and ``has_long_range``.
+This interface was tested with `deepmodeling/deepmd-kit <https://github.com/deepmodeling/deepmd-kit>`_ commit ``5fac80e6c12f30a932cff01a8a6f2b67433055e3``.
 
 Install the DeePMD-kit C++ interface
 ------------------------------------

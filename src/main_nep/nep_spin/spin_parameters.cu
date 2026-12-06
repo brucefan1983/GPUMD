@@ -18,11 +18,11 @@ Major contributors:
   Chengbing Chen: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "force/nep_spin/spin_layout.cuh"
 #include "main_nep/common/nep_model.cuh"
 #include "spin_parameters.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
+#include "utilities/nep_spin/spin_layout.cuh"
 #include "utilities/nep_utilities.cuh"
 #include "utilities/read_file.cuh"
 #include <algorithm>
@@ -31,9 +31,6 @@ Major contributors:
 #include <limits>
 Spin_Parameters::Spin_Parameters(const ParameterInput& input)
 {
-  if (input.model_type != 0 || input.charge_mode || input.vdw || input.charge_vdw) {
-    PRINT_INPUT_ERROR("Spin NEP only supports a NEP4 potential model without charge/vdW.");
-  }
   read(input);
   if (!is_spin_basis_size_set)
     spin_basis_size = basis_size_angular;
@@ -58,7 +55,7 @@ Spin_Parameters::Spin_Parameters(const ParameterInput& input)
   model_name = "nep_spin";
   set_regularization_defaults();
   initialize_spin_checkpoint();
-  report_inputs(input, "NEP-spin potential", nullptr);
+  report_inputs(input);
   printf(
     "Spin O%d/C%d: %d structural + %d magnetic descriptors, %d parameters.\n",
     spin_order,
@@ -104,7 +101,7 @@ void Spin_Parameters::report_model_inputs() const
 
 bool Spin_Parameters::parse_keyword(const char** param, int num_param)
 {
-  if (strcmp(param[0], "lambda_m") == 0 || strcmp(param[0], "lambda_mforce") == 0) {
+  if (strcmp(param[0], "lambda_m") == 0) {
     parse_lambda_m(param, num_param);
   } else if (strcmp(param[0], "lambda_m_parallel") == 0) {
     parse_lambda_m_component(param, num_param, lambda_m_parallel, is_lambda_m_parallel_set);
@@ -129,35 +126,99 @@ bool Spin_Parameters::parse_keyword(const char** param, int num_param)
     parse_spin_cutoff(param, num_param);
   } else if (strcmp(param[0], "spin_type") == 0) {
     parse_spin_type(param, num_param);
+  } else if (strcmp(param[0], "spin_wall") == 0) {
+    if (!spin_wall_input_.empty() || num_param < 2)
+      PRINT_INPUT_ERROR("Duplicate or incomplete spin_wall keyword.");
+    spin_wall_input_.assign(param + 1, param + num_param);
   } else {
     return NEP_Energy_Parameters::parse_keyword(param, num_param);
   }
   return true;
 }
 
+void Spin_Parameters::configure_spin_walls(const std::vector<Spin_Walls>& checkpoint)
+{
+  if (spin_wall_input_.empty()) {
+    if (prediction || spin_restart)
+      spin_walls_ = checkpoint;
+    else
+      spin_walls_.resize(num_types);
+    return;
+  }
+  std::string error;
+  if (!parse_spin_wall(
+        spin_wall_input_,
+        spin_type_active,
+        spin_walls_,
+        prediction ? nullptr : &auto_walls_,
+        error))
+    PRINT_INPUT_ERROR(error.c_str());
+  if (spin_restart) {
+    for (int t = 0; t < num_types; ++t) {
+      for (int side = 0; side < Spin_Walls::count; ++side) {
+        auto& value = spin_walls_[t].side[side];
+        const auto saved = checkpoint[t].side[side];
+        if (auto_walls_[t].side[side].stiffness > 0)
+          value = saved;
+        else if (value.threshold != saved.threshold || value.stiffness != saved.stiffness)
+          PRINT_INPUT_ERROR("spin_wall in nep.in conflicts with the Spin checkpoint.");
+      }
+    }
+    auto_walls_.clear();
+  }
+  validate_spin_wall_order();
+}
+
+bool Spin_Parameters::needs_spin_wall_bounds() const
+{
+  return std::any_of(
+    auto_walls_.begin(), auto_walls_.end(), [](const Spin_Walls& wall) { return wall.enabled(); });
+}
+
+void Spin_Parameters::resolve_spin_wall_bounds(
+  const std::vector<double>& minima, const std::vector<double>& maxima)
+{
+  for (int t = 0; t < num_types; ++t) {
+    if (minima[t] == std::numeric_limits<double>::infinity())
+      continue;
+    for (int side = 0; side < Spin_Walls::count; ++side) {
+      const auto spec = auto_walls_[t].side[side];
+      if (spec.stiffness == 0)
+        continue;
+      const double bound =
+        side == Spin_Walls::high ? maxima[t] + spec.threshold : minima[t] - spec.threshold;
+      if (!std::isfinite(bound))
+        PRINT_INPUT_ERROR("spin_wall auto produced a non-finite threshold.");
+      if (bound > 0)
+        spin_walls_[t].side[side] = {bound, spec.stiffness};
+    }
+  }
+  auto_walls_.clear();
+  validate_spin_wall_order();
+}
+
+void Spin_Parameters::validate_spin_wall_order() const
+{
+  for (const auto& wall : spin_walls_)
+    if (!wall.ordered())
+      PRINT_INPUT_ERROR("spin_wall lower threshold must be below the upper threshold.");
+}
+
 void Spin_Parameters::validate_spin_parameters()
 {
   split_mforce_loss = is_lambda_m_parallel_set || is_lambda_m_perp_set;
   if (split_mforce_loss && is_lambda_m_set) {
-    PRINT_INPUT_ERROR(
-      "Do not combine lambda_m/lambda_mforce with lambda_m_parallel or lambda_m_perp.\n");
+    PRINT_INPUT_ERROR("Do not combine lambda_m with lambda_m_parallel or lambda_m_perp.\n");
   }
   if (split_mforce_loss && !(is_lambda_m_parallel_set && is_lambda_m_perp_set)) {
     PRINT_INPUT_ERROR(
       "Specify both lambda_m_parallel and lambda_m_perp; use 0 to disable a component.\n");
   }
-  if (version != 4) {
-    PRINT_INPUT_ERROR("Spin NEP only supports a NEP4 potential model.\n");
-  }
   if (has_multiple_cutoffs) {
-    PRINT_INPUT_ERROR(
-      "NEP-spin does not support charge/vdW or type-dependent structural cutoffs.\n");
+    PRINT_INPUT_ERROR("NEP-spin does not support type-dependent structural cutoffs.\n");
   }
   if (spin_cutoff > rc_radial_max) {
     PRINT_INPUT_ERROR("spin_cutoff must not exceed the NEP radial cutoff.\n");
-  }
-  if (num_hidden_layers == 2) {
-    PRINT_INPUT_ERROR("Spin NEP only supports one hidden layer.\n");
   }
   if (fine_tune) {
     PRINT_INPUT_ERROR("Spin NEP fine_tune is not supported until the "
@@ -175,9 +236,6 @@ void Spin_Parameters::validate_spin_parameters()
     spin_order > 4 || (spin_soc != 0 && spin_soc != 1) || spin_cutoff <= 0.0f) {
     PRINT_INPUT_ERROR("Unsupported Spin NEP shape in nep.in.\n");
   }
-#ifdef USE_CJ
-  PRINT_INPUT_ERROR("NEP-spin requires pair-dependent descriptor coefficients (no USE_CJ).\n");
-#endif
 
   auto resolve_active_types =
     [&](const std::vector<std::string>& names, bool is_set, std::vector<int>& active) {
@@ -209,7 +267,7 @@ void Spin_Parameters::calculate_spin_dimensions()
 void Spin_Parameters::parse_lambda_m(const char** param, int num_param)
 {
   if (is_lambda_m_set) {
-    PRINT_INPUT_ERROR("Duplicate lambda_m/lambda_mforce keyword.\n");
+    PRINT_INPUT_ERROR("Duplicate lambda_m keyword.\n");
   }
   is_lambda_m_set = true;
   if (num_param != 2) {

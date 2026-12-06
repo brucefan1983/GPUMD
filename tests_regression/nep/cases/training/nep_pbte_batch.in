@@ -1,4 +1,8 @@
+model nep
 type 2 Pb Te
+basis_size 6 6
+lambda_f 1.0
+lambda_v 0.1
 cutoff 8 5 7 6
 batch 9
 generation 10

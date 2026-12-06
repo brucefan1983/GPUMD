@@ -1,5 +1,8 @@
-model_type 2
+model nep_polarizability
 type 6 H C N O S Cl
+basis_size 6 6
+lambda_f 0.0
+lambda_v 1.0
 batch 120
 generation 10
 output_interval 10

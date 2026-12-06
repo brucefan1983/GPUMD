@@ -23,6 +23,7 @@ Major contributors:
 #include "active.cuh"
 #include "add_efield.cuh"
 #include "add_force.cuh"
+#include "add_indenter.cuh"
 #include "add_random_force.cuh"
 #include "add_spring.cuh"
 #include "compute.cuh"
@@ -30,10 +31,10 @@ Major contributors:
 #include "compute_cmass.cuh"
 #include "compute_dpdt.cuh"
 #include "compute_es.cuh"
+#include "compute_react_count.cuh"
 #include "deform.cuh"
 #include "dos.cuh"
 #include "electron_stop.cuh"
-#include "extrapolation.cuh"
 #include "force/force.cuh"
 #include "force/nep_spin/mfield.cuh"
 #include "integrate/integrate.cuh"
@@ -50,10 +51,13 @@ Major contributors:
 #include "measure/dump/dump_thermo.cuh"
 #include "measure/dump/dump_xyz.cuh"
 #include "measure/enhanced_sampling/enhanced_sampling.cuh"
+#include "measure/extrapolation/extrapolation.cuh"
 #include "measure/structure/adf.cuh"
 #include "measure/structure/angular_rdf.cuh"
 #include "measure/structure/orientorder.cuh"
 #include "measure/structure/rdf.cuh"
+#include "measure/structure/sro.cuh"
+#include "measure/structure/xrd.cuh"
 #include "measure/transport/hac.cuh"
 #include "measure/transport/hnemd_kappa.cuh"
 #include "measure/transport/hnemdec_kappa.cuh"
@@ -185,6 +189,12 @@ bool Measure::parse_action(
     std::unique_ptr<Action> action;
     action.reset(new RDF(tokens, box, atom.cpu_type_size));
     actions_.emplace_back(std::move(action));
+  } else if (tokens[0] == "compute_sro") {
+    std::unique_ptr<Action> action;
+    action.reset(new SRO(tokens, atom));
+    actions_.emplace_back(std::move(action));
+  } else if (tokens[0] == "compute_xrd") {
+    actions_.emplace_back(new XRD(tokens, group));
   } else if (tokens[0] == "compute_adf") {
     std::unique_ptr<Action> action;
     action.reset(new ADF(tokens, box, number_of_types));
@@ -249,6 +259,10 @@ bool Measure::parse_action(
     std::unique_ptr<Action> action;
     action.reset(new ComputeChunk(tokens, box));
     actions_.emplace_back(std::move(action));
+  } else if (tokens[0] == "compute_react_count") {
+    std::unique_ptr<Action> action;
+    action.reset(new ComputeReactCount(tokens));
+    actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "compute") {
     std::unique_ptr<Action> action;
     action.reset(new Compute(tokens, group));
@@ -265,6 +279,16 @@ bool Measure::parse_action(
     std::unique_ptr<Action> action;
     action.reset(new Add_Force(tokens, group));
     actions_.emplace_back(std::move(action));
+  } else if (tokens[0] == "add_indenter") {
+    auto indenter = std::make_unique<Add_Indenter>(tokens, group);
+    for (const auto& action : actions_) {
+      if (
+        action->action_name == "add_indenter" &&
+        static_cast<const Add_Indenter&>(*action).get_filename() == indenter->get_filename()) {
+        PRINT_INPUT_ERROR("add_indenter output filenames must be distinct within a run.");
+      }
+    }
+    actions_.emplace_back(std::move(indenter));
   } else if (tokens[0] == "add_spring") {
     std::unique_ptr<Action> action;
     action.reset(new Add_Spring(tokens, group, atom));
@@ -304,19 +328,19 @@ void Measure::pre_run(
   int number_of_modal_methods = 0;
   bool has_deform = false;
   bool has_enhanced_sampling = false;
+  bool has_indenter = false;
   for (auto& action : actions_) {
     if (action->action_name == "") {
       printf("Dear developer:\n");
       printf("    Please set the action name you developed.\n");
       exit(1);
     }
-    // dump_xyz, dump_netcdf, compute_chunk, add_force, add_spring, add_efield, and
-    // add_mfield are allowed to be called multiple times; others are not
+    // These actions may be specified multiple times within a run.
     if (
       action->action_name != "dump_xyz" && action->action_name != "dump_netcdf" &&
       action->action_name != "compute_chunk" && action->action_name != "add_force" &&
       action->action_name != "add_spring" && action->action_name != "add_efield" &&
-      action->action_name != "add_mfield") {
+      action->action_name != "add_mfield" && action->action_name != "add_indenter") {
       for (auto& action_name : action_names) {
         if (action_name == action->action_name) {
           std::cout << "There are multiple " << action->action_name
@@ -339,10 +363,25 @@ void Measure::pre_run(
     if (action->action_name == "enhanced_sampling") {
       has_enhanced_sampling = true;
     }
+    if (action->action_name == "add_indenter") {
+      has_indenter = true;
+    }
     action_names.emplace_back(action->action_name);
   }
   if (has_deform && has_enhanced_sampling) {
     PRINT_INPUT_ERROR("Enhanced sampling V1A does not support box deformation.");
+  }
+
+  if (has_indenter) {
+    for (const auto& action_name : action_names) {
+      if (
+        action_name == "deform" || action_name == "mc" || action_name == "enhanced_sampling" ||
+        action_name == "plumed" || action_name == "compute_hnemd" ||
+        action_name == "compute_hnemdec" || action_name == "compute_hnema") {
+        PRINT_INPUT_ERROR("add_indenter is incompatible with deform, mc, enhanced_sampling, "
+                          "plumed, and HNEMD methods.");
+      }
+    }
   }
 
   if (number_of_modal_methods > 1) {

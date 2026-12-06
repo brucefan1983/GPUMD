@@ -2,7 +2,7 @@
 .. index::
    single: basis_size (keyword in nep.in)
 
-:attr:`basis_size`
+``basis_size``
 ==================
 
 Set the basis sizes used to construct the radial and angular descriptor functions; see Sects. II.B and II.C and Eq. (3) of [Fan2022b]_.
@@ -18,7 +18,7 @@ Parameters
 ----------
 
 ``N_bas_R`` and ``N_bas_A`` set :math:`N_\mathrm{bas}^\mathrm{R}` and :math:`N_\mathrm{bas}^\mathrm{A}`, respectively.
-Both default to 6, which is usually sufficient.
+Both default to 8, which is usually sufficient.
 The recommended range for each parameter is 0 to 8.
 
 Output

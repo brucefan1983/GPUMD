@@ -128,6 +128,10 @@ Simulation setup
      - Add spring interactions to selected atom groups
      - No
      - No
+   * - :ref:`add_indenter <kw_add_indenter>`
+     - Apply the repulsive force of a virtual indenter
+     - No
+     - No
    * - :ref:`deposit <kw_deposit>`
      - Add atoms periodically during a deposition run
      - No
@@ -185,6 +189,10 @@ Actions
      - No
    * - :ref:`compute_chunk <kw_compute_chunk>`
      - Compute time-averaged quantities in dynamic spatial bins
+     - No
+     - No
+   * - :ref:`compute_react_count <kw_compute_react_count>`
+     - Compute transient-bond species, bond, coordination, and reaction-event statistics
      - No
      - No
    * - :ref:`compute_adf <kw_compute_adf>`
@@ -261,6 +269,14 @@ Actions
      - No
    * - :ref:`compute_rdf <kw_compute_rdf>`
      - Compute the radial distribution function (:term:`RDF`)
+     - No
+     - No
+   * - :ref:`compute_sro <kw_compute_sro>`
+     - Compute the Warren-Cowley short-range order parameters
+     - No
+     - No
+   * - :ref:`compute_xrd <kw_compute_xrd>`
+     - Compute kinematic X-ray diffraction intensities
      - No
      - No
    * - :ref:`compute_shc <kw_compute_shc>`

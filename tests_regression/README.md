@@ -1,7 +1,7 @@
 # GPUMD regression tests
 
 This directory contains differential regression tests for the `gpumd`, `nep`, and
-`tb` executables. It compares previously accepted
+`nesk` executables. It compares previously accepted
 executables with candidate executables and is intended to be run after source changes.
 
 Tests of replica dynamics (`multi_replica` runs of `gpumd`) compare against
@@ -12,9 +12,10 @@ expected behavior rather than a baseline executable; they are in
 
 | Location | Contents |
 |---|---|
-| `gpumd/` | 231 simulation cases, their fixtures, all 25 cross-case relations, and PPPM checks |
+| `gpumd/` | 234 simulation cases, their fixtures, all 25 cross-case relations, and PPPM checks |
 | `nep/` | 24 training and prediction cases and their fixtures |
-| `tb/` | 32 tight-binding training cases with their own comparison runner |
+| `nesk/` | 32 NeSK training cases and 4 fixed-model prediction cases with their own comparison runner |
+| `multigpu/` | Opt-in NEP89 single-GPU partition correctness and performance checks |
 | `manifest.json` | Shared schema version and default timeout |
 | `run_regression.py` | Shared command-line entry, execution, comparison, and reporting |
 | `post_checks.py` | Semantic checks used by both executables |
@@ -25,9 +26,14 @@ each case has its own fresh working directory. `package:` paths are
 relative to `tests_regression/`, including the executable directory name.
 The usual entry point and suite options apply to both collections.
 
-The TB suite has its own runner and comparison rules. Run its 32 cases separately
-using the commands in [tb/README.md](tb/README.md). The shared `--suite full`
-command covers the 255 GPUMD/NEP cases and 25 relations.
+The NeSK suite has its own runner and comparison rules. Run its 36 cases separately
+using the commands in [nesk/README.md](nesk/README.md). The shared `--suite full`
+command covers the 258 GPUMD/NEP cases and 25 relations.
+
+The [multi-GPU package](multigpu/README.md) has a separate standard-library
+runner for CUDA and HIP. It compares ordinary NEP and `-DZHEYONG` (three
+partitions) on one physical GPU, prints results on screen, and removes all
+temporary run files. It is not part of `--suite full` or a requirement for every PR.
 
 ## Running the tests
 
@@ -61,12 +67,12 @@ regression-specific inputs self-contained.
 
 ## Acceptance contract
 
-`full` is the only acceptance suite. It contains all 255 cases and evaluates
+`full` is the only acceptance suite. It contains all 258 cases and evaluates
 all 25 cross-case relations after the cases pass. Every case and relation runs
 for both the baseline and candidate, using the same expectations. A successful run ends with:
 
 ```text
-Summary: 255 passed, 0 failed; relations: 25 passed, 0 failed, 0 skipped
+Summary: 258 passed, 0 failed; relations: 25 passed, 0 failed, 0 skipped
 ```
 
 Focused suites are diagnostic subsets only. A focused result is not a
@@ -91,7 +97,7 @@ python3 tests_regression/run_regression.py \
   --suite full --keep-all
 ```
 
-The intended self-comparison result is 255 passing cases and 25 passing
+The intended self-comparison result is 258 passing cases and 25 passing
 relations. A failure requires inspecting the diagnostic or numerical delta;
 using the same executable does not bypass any check or guarantee bitwise
 GPU reproducibility. After self-comparison, use the accepted and candidate
@@ -107,6 +113,10 @@ executables for the normal regression run.
 Use the last accepted executables as the baseline and the newly built executables
 as the candidates. Clean the build when compiler options or optional features
 change so that stale objects cannot mix configurations.
+
+The fixed-topology `molecular` cases require `-DDEBUG` in both `gpumd`
+executables for reproducible initialization. See the [focused run
+command](gpumd/README.md#fixed-topology-molecular-dynamics).
 
 The NEP training cases start from scratch and rely on deterministic SNES
 initialization. Build both baseline and candidate `nep` executables with `-DDEBUG`.
@@ -155,7 +165,7 @@ python3 tests_regression/run_regression.py \
 
 ## Suites
 
-The manifest defines 24 suites. `full` is the acceptance gate; the other
+The manifest defines 25 suites. `full` is the acceptance gate; the other
 suites exist only to isolate a failure:
 
 | Suite | Diagnostic scope |
@@ -174,6 +184,7 @@ suites exist only to isolate a failure:
 | `parsing_validation` | option grammar, bounds, and interval validation |
 | `invalid` | rejected input and public diagnostics |
 | `actions` | Action parsing, ordering, state, and output |
+| `molecular` | four-site carbon chain, SPC/Fw water with PPPM, and a harmonic improper across a periodic boundary |
 | `potential` | potential setup, transitions, and consumers |
 | `snapshot` | supported commands that inspect later input settings |
 | `state` | cross-run state propagation and reset |
@@ -183,7 +194,7 @@ suites exist only to isolate a failure:
 | `training` | NEP, qNEP, vdW, charge-vdW, and tensorial-NEP training paths |
 | `prediction` | NEP prediction from an existing model over multiple batches |
 | `pppm` | spacing, mesh sizing, resource lifecycle, and related existing qNEP cases |
-| `full` | all 255 cases and all 25 relations |
+| `full` | all 258 cases and all 25 relations |
 
 For example, a focused rerun may help diagnose a full-suite failure:
 
@@ -243,7 +254,9 @@ Comparison is deliberately strict:
 - the generated-file inventory must exactly match the manifest;
 - ordinary generated files are compared byte for byte;
 - `stdout` is compared after removing the version banner and declared timing
-  and speed metadata identically on both sides; PPPM mesh lines are retained
+  and speed metadata identically on both sides. In the complete NEP JIT
+  configuration line, `neurons=(N,0)` and `neurons=N` are compared as
+  `neurons=N`, retaining all parameter values. PPPM mesh lines are retained
   and checked independently for each executable;
 - `stderr` is compared after removing only internal source-file and source-line
   locations;

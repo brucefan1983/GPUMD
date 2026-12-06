@@ -1,0 +1,52 @@
+.. _nesk_in:
+.. index::
+   single: nesk.in (input file)
+
+``nesk.in``
+===========
+
+This file defines the model and training controls in training mode, or selects calculation controls in prediction mode.
+See :ref:`the model description <nesk_model>` for the relation between descriptors, Slater-Koster matrix elements, and electronic bands.
+
+File format
+-----------
+
+Write one keyword per line::
+
+  keyword parameter_1 parameter_2 ...
+
+Blank lines are ignored, and ``#`` starts a comment extending to the end of the line.
+Keyword names and element symbols are case-sensitive.
+In training mode, the :ref:`type <kw_nesk_type>` keyword is required and must occur once.
+All other training keywords have defaults.
+Choose :ref:`band_range <kw_nesk_band_range>` to match the reference data and the number of orbitals in the model.
+
+Example
+-------
+
+The following input explicitly lists common settings for a Si model::
+
+  type             1 Si
+  basis            sp3
+  cutoff           5 4 5
+  n_max            6 6
+  basis_size       6 6
+  l_max            4
+  neuron           30 30
+  band_range       0 6
+  batch            32
+  epoch            500
+  seed             2024
+  learning_rate    0.01
+  weight_decay     0.005
+
+Apart from the required species list, these are the default values.
+With this band range, every training structure must supply at least six reference bands and contain enough atoms for at least six model eigenvalues.
+
+To predict with a trained model, the entire input can be::
+
+  prediction 1
+
+See :ref:`prediction <kw_nesk_prediction>` for the required files and band selection.
+
+The :ref:`keyword reference <nesk_input_parameters>` groups all settings by purpose.

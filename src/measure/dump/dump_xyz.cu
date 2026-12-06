@@ -20,7 +20,7 @@ Major contributors:
   Zheyong Fan: Initial implementation.
   Paul Erhart: Configurable trajectory precision.
   Xiangyang Liu: Trajectory splitting by frame count.
-  Chengbing Chen: Spin trajectories and magnetic forces.
+  Chengbing Chen: Spin trajectories, magnetic forces, and full spin virials.
   Ting Liang: Output of unwrapped positions only.
 --------------------------------------------------------------------------------------------------*/
 
@@ -221,8 +221,9 @@ void Dump_XYZ::pre_run(
   // %.9g round-trips a float and %.17g round-trips a double.
   fmt_ = (precision_ == 1) ? " %.9g" : " %.17g";
 
-  gpu_total_virial_.resize(6);
-  cpu_total_virial_.resize(6);
+  const int num_components = atom.has_spin ? 9 : 6;
+  gpu_total_virial_.resize(num_components);
+  cpu_total_virial_.resize(num_components);
   if (quantities.has_force_) {
     cpu_force_per_atom_.resize(atom.number_of_atoms * 3);
   }
@@ -298,11 +299,11 @@ void Dump_XYZ::output_line2(
     box.cpu_h[8]};
   print_tensor("Lattice", lattice);
 
-  // energy and virial (symmetric tensor) in eV, and stress (symmetric tensor) in eV/A^3
+  // Energy and virials in eV, and symmetric stress in eV/A^3.
   double cpu_thermo[8];
   gpu_thermo.copy_to_host(cpu_thermo, 8);
   const int N = virial_per_atom.size() / 9;
-  gpu_sum<<<6, 1024>>>(N, virial_per_atom.data(), gpu_total_virial_.data());
+  gpu_sum<<<gpu_total_virial_.size(), 1024>>>(N, virial_per_atom.data(), gpu_total_virial_.data());
   gpu_total_virial_.copy_to_host(cpu_total_virial_.data());
 
   fprintf(fid_, " energy=");
@@ -319,6 +320,20 @@ void Dump_XYZ::output_line2(
     cpu_total_virial_[5],
     cpu_total_virial_[2]};
   print_tensor("virial", virial);
+
+  if (cpu_total_virial_.size() == 9) {
+    const double spin_virial[9] = {
+      cpu_total_virial_[0],
+      cpu_total_virial_[3],
+      cpu_total_virial_[4],
+      cpu_total_virial_[6],
+      cpu_total_virial_[1],
+      cpu_total_virial_[5],
+      cpu_total_virial_[7],
+      cpu_total_virial_[8],
+      cpu_total_virial_[2]};
+    print_tensor("spin_virial", spin_virial);
+  }
 
   const double stress[9] = {
     cpu_thermo[2],
@@ -409,9 +424,9 @@ void Dump_XYZ::end_of_step(
     atom.mass.copy_to_host(atom.cpu_mass.data());
   }
   if (quantities.has_charge_) {
-    if (is_nep_charge) {
-      GPU_Vector<float>& nep_charge = force.get_potential(0).get_charge_reference();
-      nep_charge.copy_to_host(atom.cpu_charge.data());
+    GPU_Vector<float>& pot_charge = force.get_potential(0).get_charge_reference();
+    if (static_cast<int>(pot_charge.size()) == atom.number_of_atoms) {
+      pot_charge.copy_to_host(atom.cpu_charge.data());
     } else {
       atom.charge.copy_to_host(atom.cpu_charge.data());
     }

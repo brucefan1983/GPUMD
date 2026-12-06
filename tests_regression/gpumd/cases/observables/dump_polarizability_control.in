@@ -1,3 +1,4 @@
+change_box 1
 potential nep.txt
 time_step 1
 velocity 300 seed 20260919

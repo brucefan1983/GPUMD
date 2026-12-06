@@ -2,12 +2,14 @@
 .. _kw_nve_glsd:
 .. _kw_nvt_glsd:
 .. _kw_npt_glsd:
+.. _kw_nvt_lan_glsd:
 .. index::
+   single: nvt_lan_glsd (keyword in run.in)
    single: nve_glsd (keyword in run.in)
    single: nvt_glsd (keyword in run.in)
    single: npt_glsd (keyword in run.in)
 
-:attr:`ensemble` (GLSD)
+``ensemble`` (GLSD)
 =======================
 
 Evolve both the directions and magnitudes of magnetic moments using generalized
@@ -27,17 +29,39 @@ Syntax
     ensemble nvt_glsd <T_1> <T_2> <T_coup> damping <value> [lattice on|off] [gamma <value>] [stemp <value>] [seed <value>] [midpoint_tol <value>] [midpoint_max_iter <N>]
     ensemble npt_glsd temp <T_1> <T_2> <pressure_terms> [tperiod <tau_temp>] [pperiod <tau_press>] damping <value> [gamma <value>] [stemp <value>] [seed <value>] [midpoint_tol <value>] [midpoint_max_iter <N>]
 
+For coupled fixed-cell dynamics, use::
+
+    ensemble nve_glsd lattice on damping 0 [gamma <value>] [stemp <-1|value>]
+    ensemble nvt_lan_glsd <T_1> <T_2> <T_coup> damping <value> [gamma <value>] [stemp <-1|0|value>] [seed <value>]
+
+With ``nve_glsd lattice on``, velocity Verlet advances the atoms without a
+thermostat. Specify ``damping 0``. At zero damping, a positive
+``stemp`` has no effect on the trajectory.
+The conservative spin motion is precession and preserves each initial length.
+Monitor the sum of lattice kinetic and potential energies. The lattice kick
+uses forces evaluated at the corrected endpoint spins.
+
+With ``nvt_lan_glsd``, the lattice uses Langevin half steps with the same
+coupling and center-of-mass treatment as
+:ref:`nvt_lan_tspin <kw_nvt_lan_tspin>`. Both temperature targets may be
+zero. The spin step retains its native Cartesian mobility and additive noise.
+``stemp 0`` follows the lattice target, ``stemp -1`` suppresses spin noise,
+and positive ``stemp`` selects a separate spin temperature. Setting
+``damping 0`` turns off the spin bath while the lattice stays thermostatted.
+The lattice and spin noise use separate draws from ``seed``. See :ref:`spin_restart`.
+The GLSD midpoint options below apply to both coupled modes.
+
 Parameters
 ----------
 
-``nve_glsd`` fixes atomic positions and velocities. ``nvt_glsd`` optionally
+By default ``nve_glsd`` fixes atomic positions and velocities. ``nvt_glsd`` optionally
 couples the spins to moving atoms at fixed cell. ``npt_glsd`` evolves spins,
 atoms and the cell.
 
 ``T_1``, ``T_2``, ``T_coup``
   NVT initial and final target temperatures in K, and thermostat coupling time
-  in time steps, as for :ref:`NHC <kw_ensemble_standard>`. Temperatures must be
-  positive and ``T_coup`` must be at least 1. The target changes linearly during
+  in time steps. :ref:`NHC <kw_ensemble_standard>` requires positive
+  temperatures. Langevin accepts zero. Both require ``T_coup >= 1``. The target changes linearly during
   each run. ``T_coup`` is required even with ``lattice off``.
 
 ``pressure_terms``, ``tperiod``, ``pperiod``
@@ -65,12 +89,12 @@ atoms and the cell.
   ``nve_glsd`` does not accept ``stemp 0``.
 
 ``lattice``
-  Available only for ``nvt_glsd``; default ``on``. ``off`` fixes atomic
+  For ``nvt_glsd``, the default is ``on``. ``off`` fixes atomic
   positions and velocities. It does not disable spin dynamics.
 
 ``seed``
-  Positive integer random seed; default ``12345``. A new run initializes a
-  fresh spin-noise stream. See :ref:`spin_restart` for restart behavior.
+  Positive integer random seed; default ``12345``. Each run initializes its noise sequence
+  from this seed. See :ref:`spin_restart` for restart behavior.
 
 ``midpoint_tol``
   Finite positive relative convergence tolerance; default ``1e-7``. A midpoint
@@ -144,13 +168,11 @@ material-independent recommendations.
 Notes
 -----
 
-* ``nve_glsd`` names the fixed-lattice driver. With positive damping, spin energy
+* With the default fixed lattice and positive damping, spin energy
   can dissipate even when noise is disabled; the name does not imply energy
   conservation. With noise enabled, energy exchanges with the spin bath.
 * The potential must describe the range of magnetic-moment magnitudes visited.
   Zero moments can evolve when driven by a field or noise.
 * Timestep and midpoint convergence must be checked for the chosen model and
   conditions. A finite trajectory alone does not establish accurate sampling.
-* Specify an ensemble before every ``run``. Physical-state restarts do not
-  continue the previous noise or thermostat trajectory exactly; see
-  :ref:`spin_restart`.
+* Specify an ensemble before every ``run``. See :ref:`spin_restart` for restart behavior.

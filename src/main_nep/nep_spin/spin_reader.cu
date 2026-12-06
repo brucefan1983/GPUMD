@@ -26,6 +26,7 @@ Major contributors:
 #include <array>
 #include <cmath>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <sstream>
 
@@ -37,8 +38,7 @@ static void read_spin_geometry(const XYZ_Record& record, Spin_Data::Geometry& ge
     const std::string key = "lattice=";
     if (record.tokens[n].compare(0, key.size(), key) != 0)
       continue;
-    if (n + 8 >= record.tokens.size())
-      PRINT_INPUT_ERROR("Incomplete spin lattice tensor.");
+    record.validate_array(n, 9);
     const int transpose[9] = {0, 3, 6, 1, 4, 7, 2, 5, 8};
     for (int k = 0; k < 9; ++k) {
       const auto& token = record.tokens[n + k];
@@ -52,7 +52,7 @@ static void read_spin_geometry(const XYZ_Record& record, Spin_Data::Geometry& ge
   }
   if (!has_cell)
     PRINT_INPUT_ERROR("'lattice' is missing in the second line of a frame.");
-  const int pos = record.get_property_offset("pos");
+  const int pos = record.get_property_offset("pos", 'R', 3);
   if (pos < 0)
     PRINT_INPUT_ERROR("'pos' is missing in properties.");
   geometry.position.resize(record.num_atoms);
@@ -62,26 +62,33 @@ static void read_spin_geometry(const XYZ_Record& record, Spin_Data::Geometry& ge
         record.atoms[a][pos + d], record.filename.c_str(), record.comment_line_number + a + 1);
 }
 
-static void read_spin_tensor(
-  const XYZ_Record& record, size_t first, size_t key_length, double scale, float* result)
+static void read_spin_tensor(const XYZ_Record& record, size_t first, double scale, float* result)
 {
-  if (first + 8 >= record.tokens.size())
-    PRINT_INPUT_ERROR("Incomplete spin virial/stress tensor.");
+  record.validate_array(first, 9);
   double tensor[9];
   for (int k = 0; k < 9; ++k) {
     const auto& token = record.tokens[first + k];
-    const size_t start = k == 0 ? key_length + 1 : 0;
+    const size_t start = k == 0 ? token.find('"') + 1 : 0;
     tensor[k] = get_double_from_token(
       token.substr(start, token.size() - start - (k == 8)),
       record.filename.c_str(),
       record.comment_line_number);
   }
-  result[0] = tensor[0] * scale;
-  result[1] = tensor[4] * scale;
-  result[2] = tensor[8] * scale;
-  result[3] = (tensor[1] + tensor[3]) * (.5 * scale);
-  result[4] = (tensor[5] + tensor[7]) * (.5 * scale);
-  result[5] = (tensor[6] + tensor[2]) * (.5 * scale);
+  const double projected[9] = {
+    tensor[0] * scale,
+    tensor[4] * scale,
+    tensor[8] * scale,
+    (tensor[1] + tensor[3]) * (.5 * scale),
+    (tensor[5] + tensor[7]) * (.5 * scale),
+    (tensor[6] + tensor[2]) * (.5 * scale),
+    (tensor[1] - tensor[3]) * (.5 * scale),
+    (tensor[5] - tensor[7]) * (.5 * scale),
+    (tensor[6] - tensor[2]) * (.5 * scale)};
+  for (int d = 0; d < 9; ++d) {
+    if (!std::isfinite(projected[d]) || std::abs(projected[d]) > std::numeric_limits<float>::max())
+      PRINT_INPUT_ERROR("Per-atom virial values must be finite and within the float range.");
+    result[d] = projected[d];
+  }
 }
 
 // A local displacement for differentiating a sampled spin path. The sphere log
@@ -151,43 +158,31 @@ void NEP_Spin_Model::Spin_Reader::read_structure(const XYZ_Record& record, Struc
   labels.emplace_back();
   auto& label = labels.back();
   read_spin_geometry(record, label.geometry);
-  const auto& h = label.geometry.cell;
-  const double volume = std::abs(
-    h[0] * (h[4] * h[8] - h[5] * h[7]) - h[1] * (h[3] * h[8] - h[5] * h[6]) +
-    h[2] * (h[3] * h[7] - h[4] * h[6]));
-  float virial[6] = {}, stress[6] = {};
-  bool has_virial = false, has_stress = false;
+  for (const auto& token : record.tokens) {
+    if (token.compare(0, 7, "stress=") == 0)
+      PRINT_INPUT_ERROR(
+        "NEP-Spin does not accept stress labels. Use the nine-component virial field.");
+  }
+
+  float virial[9] = {};
+  bool has_virial = false;
   // Common energy/force handling receives no model-specific tensor labels.
   XYZ_Record energy_record = record;
-  for (size_t n = 0; n < energy_record.tokens.size();) {
-    const auto& token = energy_record.tokens[n];
-    const bool v = token.compare(0, 7, "virial=") == 0;
-    const bool p = token.compare(0, 7, "stress=") == 0;
-    if (!v && !p) {
-      ++n;
+  for (size_t n = 0; n < record.tokens.size(); ++n) {
+    if (record.tokens[n].compare(0, 7, "virial=") != 0)
       continue;
-    }
-    read_spin_tensor(
-      energy_record,
-      n,
-      7,
-      v ? 1.0 / record.num_atoms : -volume / record.num_atoms,
-      v ? virial : stress);
-    (v ? has_virial : has_stress) = true;
+    read_spin_tensor(record, n, 1.0 / record.num_atoms, virial);
+    has_virial = true;
     energy_record.tokens.erase(
       energy_record.tokens.begin() + n, energy_record.tokens.begin() + n + 9);
+    break;
   }
   NEP_Energy_Reader::read_structure(energy_record, structure);
-  if (has_virial && has_stress) {
-    for (int d = 0; d < 6; ++d)
-      if (std::abs(virial[d] - stress[d]) > 1e-3f && para.prediction == 0)
-        PRINT_INPUT_ERROR("Virials and stresses for structure are inconsistent!");
-    if (para.prediction == 0)
-      printf("Structure has both defined virials and stresses. Will use virial information.\n");
+  if (has_virial) {
+    structure.has_virial = true;
+    std::copy_n(virial, 6, structure.virial);
+    std::copy_n(virial + 6, 3, label.antisymmetric_virial.begin());
   }
-  structure.has_virial = has_virial || has_stress;
-  for (int d = 0; d < 6; ++d)
-    structure.virial[d] = has_virial ? virial[d] : (has_stress ? stress[d] : -1e6f);
   int spin_offset = -1, mforce_offset = -1, offset = 0;
   for (int k = 0; k < record.properties.size() / 3; ++k) {
     const auto& name = record.properties[3 * k];
@@ -273,6 +268,25 @@ void NEP_Spin_Model::Spin_Reader::read_structure(const XYZ_Record& record, Struc
 void NEP_Spin_Model::Spin_Reader::prepare_train(
   std::vector<Structure>& structures, int batch_size, int& batches, std::vector<int>& sizes)
 {
+  if (parameters.needs_spin_wall_bounds()) {
+    const double infinity = std::numeric_limits<double>::infinity();
+    std::vector<double> minima(parameters.num_types, infinity);
+    std::vector<double> maxima(parameters.num_types, -infinity);
+    for (const auto& structure : structures) {
+      const auto& label = labels.at(structure.index_in_file);
+      for (int a = 0; a < structure.num_atom; ++a) {
+        const int type = structure.type[a];
+        if (!parameters.spin_type_active[type])
+          continue;
+        const double norm = std::hypot(std::hypot(label.sx[a], label.sy[a]), label.sz[a]);
+        if (!std::isfinite(norm))
+          PRINT_INPUT_ERROR("Cannot resolve spin wall auto from a non-finite training moment.");
+        minima[type] = std::min(minima[type], norm);
+        maxima[type] = std::max(maxima[type], norm);
+      }
+    }
+    parameters.resolve_spin_wall_bounds(minima, maxima);
+  }
   for (const auto& structure : structures) {
     const auto& label = labels.at(structure.index_in_file);
     if (label.has_spin_response_metadata)

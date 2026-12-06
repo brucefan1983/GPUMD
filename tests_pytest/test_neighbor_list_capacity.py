@@ -126,12 +126,12 @@ def test_angular_list_of_an_extrapolation_model(tmp_path, gpumd_command):
 def test_trial_list_of_monte_carlo(tmp_path, gpumd_command, mc):
     # Compressed to 0.4 of its lattice parameter, BaTiO3 has 1080 to 1126 atoms within the radial
     # cutoff of 6 Angstrom of every atom, against the 1000 atoms an MC trial holds.
-    # The 16 Angstrom cell takes the small-box path of the potential, whose lists hold 2000.
+    # The 12.8 Angstrom cell takes the small-box path of the potential, whose lists hold 2000.
     atoms = read(STRUCTURES_DIR / 'BaTiO3-nat40-rattled.xyz')
     atoms.calc = None
     atoms.set_cell(atoms.cell * 0.4, scale_atoms=True)
     model = MODELS_DIR / 'nep_BaTiO3.txt'
-    result = _run(tmp_path, gpumd_command, atoms.repeat(5), model, [mc])
+    result = _run(tmp_path, gpumd_command, atoms.repeat(4), model, [mc])
     message = (
         r'A Monte Carlo trial holds 1000 atoms within the radial cutoff of its trial atoms, '
         r'but the trial of atoms? \d+( and \d+)? has \d+')

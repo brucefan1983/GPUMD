@@ -15,6 +15,7 @@
 
 #pragma once
 #include "force/potential.cuh"
+#include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
 
@@ -23,7 +24,6 @@
 
 struct ADP_Data {
   GPU_Vector<int> NN, NL;
-  GPU_Vector<int> NL_shift; // encoded periodic image shifts per neighbor entry
   GPU_Vector<int> cell_count;
   GPU_Vector<int> cell_count_sum;
   GPU_Vector<int> cell_contents;
@@ -100,4 +100,7 @@ protected:
     double* d,
     int n_functions,
     int n_points);
+
+private:
+  GPU_Exclusive_Scan cell_scan_;
 };

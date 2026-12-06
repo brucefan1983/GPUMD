@@ -267,7 +267,7 @@ def generate(directory):
 def check_radial_cancellation(workdir, ref, model, text):
     from spin_force_helpers import run_case
     from validate_spin_model import execute, training_xyz
-    from validate_spin_training import columns
+    from spin_training_helpers import columns
 
     # Route only the g=j=0 scalar to the ANN. The first three radial channels
     # contract to 2^-25; a projection of 2^25 gives a measurable force.
@@ -316,7 +316,7 @@ def check_radial_cancellation(workdir, ref, model, text):
 def validate(fixtures, workdir):
     from validate_spin_model import execute, training_xyz
     from spin_force_helpers import run_case, max_error, flatten
-    from validate_spin_training import columns, run, NEP
+    from spin_training_helpers import columns, run, NEP
     workdir.mkdir(parents=True,exist_ok=True)
     report={}
     for fixture in sorted(fixtures.glob('*.json')):
@@ -336,6 +336,8 @@ spin_order {ref['S']}
 spin_soc 0
 spin_type {' '.join(t for t,a in zip(['Fe','Bi','O'],ref['active']) if a)}
 spin_cutoff 6 5 4
+lambda_f 1.0
+lambda_v 0.1
 lambda_m 1
 population 10
 batch 32
@@ -349,7 +351,7 @@ seed 3401
             p=workdir/f'{name}-jit{jit}';execute(p,text+f'prediction 1\noutput_descriptor 2\nnep_compile {jit}\n',xyz,model)
             if jit:
                 assert 'Spin aggregate JIT ready:' in (p/'stdout.log').read_text()
-            energy=columns(p/'energy_train.out',1);force=columns(p/'force_train.out',3);mforce=columns(p/'mforce_train.out',3);virial=columns(p/'virial_train.out',6)
+            energy=columns(p/'energy_train.out',1);force=columns(p/'force_train.out',3);mforce=columns(p/'mforce_train.out',3);virial=columns(p/'virial_train.out',9)
             q=columns(p/'descriptor.out',ref['dimension'])
             assert len(q)==len(force)==len(mforce)==4*len(ref['cases'])
             assert len(energy)==len(virial)==len(ref['cases'])
@@ -357,7 +359,7 @@ seed 3401
             for k,case in enumerate(ref['cases']):
                 errors['energy']=max(errors['energy'],abs(4*energy[k][0]-case['energy']))
                 for field,rows in [('force',force),('mforce',mforce)]:errors[field]=max(errors[field],max_error(rows[4*k:4*k+4],case[field]))
-                errors['virial']=max(errors['virial'],max_error([4*x for x in virial[k]],[case['virial'][t] for t in (0,4,8,1,5,6)]))
+                errors['virial']=max(errors['virial'],max_error([4*x for x in virial[k]],case['virial']))
                 errors['descriptor']=max(errors['descriptor'],max_error([row[30:] for row in q[4*k:4*k+4]],[[x*scale for x,scale in zip(row,ref['scaler'][30:])] for row in case['descriptor']]))
                 torque=[sum(s[(d+1)%3]*h[(d+2)%3]-s[(d+2)%3]*h[(d+1)%3] for s,h in zip(case['spins'],mforce[4*k:4*k+4])) for d in range(3)]
                 errors['net_spin_torque']=max(errors['net_spin_torque'],max(abs(x) for x in torque))

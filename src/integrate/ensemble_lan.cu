@@ -280,6 +280,13 @@ void Ensemble_LAN::integrate_nvt_lan_half(
     velocity_per_atom.data() + 2 * number_of_atoms);
   GPU_CHECK_KERNEL
 
+  remove_center_of_mass_velocity(mass, velocity_per_atom);
+}
+
+void Ensemble_LAN::remove_center_of_mass_velocity(
+  const GPU_Vector<double>& mass, GPU_Vector<double>& velocity_per_atom)
+{
+  const int number_of_atoms = mass.size();
   gpu_find_momentum<<<4, 1024>>>(
     number_of_atoms,
     mass.data(),

@@ -33,117 +33,13 @@ Major contributors:
 #include "utilities/run_input.cuh"
 #include <algorithm>
 #include <cctype>
+#include <climits>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <iostream>
-#include <map>
 #include <sstream>
 #include <string>
-
-const std::map<std::string, double> MASS_TABLE{
-  {"H", 1.0080000000},
-  {"He", 4.0026020000},
-  {"Li", 6.9400000000},
-  {"Be", 9.0121831000},
-  {"B", 10.8100000000},
-  {"C", 12.0110000000},
-  {"N", 14.0070000000},
-  {"O", 15.9990000000},
-  {"F", 18.9984031630},
-  {"Ne", 20.1797000000},
-  {"Na", 22.9897692800},
-  {"Mg", 24.3050000000},
-  {"Al", 26.9815385000},
-  {"Si", 28.0850000000},
-  {"P", 30.9737619980},
-  {"S", 32.0600000000},
-  {"Cl", 35.4500000000},
-  {"Ar", 39.9480000000},
-  {"K", 39.0983000000},
-  {"Ca", 40.0780000000},
-  {"Sc", 44.9559080000},
-  {"Ti", 47.8670000000},
-  {"V", 50.9415000000},
-  {"Cr", 51.9961000000},
-  {"Mn", 54.9380440000},
-  {"Fe", 55.8450000000},
-  {"Co", 58.9331940000},
-  {"Ni", 58.6934000000},
-  {"Cu", 63.5460000000},
-  {"Zn", 65.3800000000},
-  {"Ga", 69.7230000000},
-  {"Ge", 72.6300000000},
-  {"As", 74.9215950000},
-  {"Se", 78.9710000000},
-  {"Br", 79.9040000000},
-  {"Kr", 83.7980000000},
-  {"Rb", 85.4678000000},
-  {"Sr", 87.6200000000},
-  {"Y", 88.9058400000},
-  {"Zr", 91.2240000000},
-  {"Nb", 92.9063700000},
-  {"Mo", 95.9500000000},
-  {"Tc", 98},
-  {"Ru", 101.0700000000},
-  {"Rh", 102.9055000000},
-  {"Pd", 106.4200000000},
-  {"Ag", 107.8682000000},
-  {"Cd", 112.4140000000},
-  {"In", 114.8180000000},
-  {"Sn", 118.7100000000},
-  {"Sb", 121.7600000000},
-  {"Te", 127.6000000000},
-  {"I", 126.9044700000},
-  {"Xe", 131.2930000000},
-  {"Cs", 132.9054519600},
-  {"Ba", 137.3270000000},
-  {"La", 138.9054700000},
-  {"Ce", 140.1160000000},
-  {"Pr", 140.9076600000},
-  {"Nd", 144.2420000000},
-  {"Pm", 145},
-  {"Sm", 150.3600000000},
-  {"Eu", 151.9640000000},
-  {"Gd", 157.2500000000},
-  {"Tb", 158.9253500000},
-  {"Dy", 162.5000000000},
-  {"Ho", 164.9303300000},
-  {"Er", 167.2590000000},
-  {"Tm", 168.9342200000},
-  {"Yb", 173.0450000000},
-  {"Lu", 174.9668000000},
-  {"Hf", 178.4900000000},
-  {"Ta", 180.9478800000},
-  {"W", 183.8400000000},
-  {"Re", 186.2070000000},
-  {"Os", 190.2300000000},
-  {"Ir", 192.2170000000},
-  {"Pt", 195.0840000000},
-  {"Au", 196.9665690000},
-  {"Hg", 200.5920000000},
-  {"Tl", 204.3800000000},
-  {"Pb", 207.2000000000},
-  {"Bi", 208.9804000000},
-  {"Po", 210},
-  {"At", 210},
-  {"Rn", 222},
-  {"Fr", 223},
-  {"Ra", 226},
-  {"Ac", 227},
-  {"Th", 232.0377000000},
-  {"Pa", 231.0358800000},
-  {"U", 238.0289100000},
-  {"Np", 237},
-  {"Pu", 244},
-  {"Am", 243},
-  {"Cm", 247},
-  {"Bk", 247},
-  {"Cf", 251},
-  {"Es", 252},
-  {"Fm", 257},
-  {"Md", 258},
-  {"No", 259},
-  {"Lr", 262}};
 
 static void read_xyz_line_1(std::ifstream& input, int& N)
 {
@@ -179,30 +75,24 @@ static void read_xyz_line_2(
   }
 
   box.pbc_x = box.pbc_y = box.pbc_z = 1; // default is periodic
+  bool has_pbc = false;
   for (int n = 0; n < tokens.size(); ++n) {
     const std::string tmp_string = "pbc=";
     if (tokens[n].substr(0, tmp_string.length()) == tmp_string) {
-      if (tokens[n].back() == 't') {
-        box.pbc_x = 1;
-      } else if (tokens[n].back() == 'f') {
-        box.pbc_x = 0;
-      } else {
-        PRINT_INPUT_ERROR("periodic boundary in x direction should be T or F.");
+      if (has_pbc) {
+        PRINT_INPUT_ERROR("Duplicate pbc field in model.xyz.");
       }
-      if (tokens[n + 1] == "t") {
-        box.pbc_y = 1;
-      } else if (tokens[n + 1] == "f") {
-        box.pbc_y = 0;
-      } else {
-        PRINT_INPUT_ERROR("periodic boundary in y direction should be T or F.");
+      has_pbc = true;
+      if (
+        tokens.size() - n < 3 || (tokens[n] != "pbc=\"t" && tokens[n] != "pbc=\"f") ||
+        (tokens[n + 1] != "t" && tokens[n + 1] != "f") ||
+        (tokens[n + 2] != "t\"" && tokens[n + 2] != "f\"")) {
+        PRINT_INPUT_ERROR("pbc in model.xyz must contain exactly three T/F "
+                          "values in double quotes.");
       }
-      if (tokens[n + 2].front() == 't') {
-        box.pbc_z = 1;
-      } else if (tokens[n + 2].front() == 'f') {
-        box.pbc_z = 0;
-      } else {
-        PRINT_INPUT_ERROR("periodic boundary in z direction should be T or F.");
-      }
+      box.pbc_x = tokens[n] == "pbc=\"t";
+      box.pbc_y = tokens[n + 1] == "t";
+      box.pbc_z = tokens[n + 2] == "t\"";
     }
   }
   printf("Use %s boundary conditions along x.\n", (box.pbc_x == 1) ? "periodic" : "free");
@@ -214,15 +104,27 @@ static void read_xyz_line_2(
   for (int n = 0; n < tokens.size(); ++n) {
     const std::string lattice_string = "lattice=";
     if (tokens[n].substr(0, lattice_string.length()) == lattice_string) {
+      if (has_lattice_in_exyz) {
+        PRINT_INPUT_ERROR("Duplicate lattice field in model.xyz.");
+      }
+      if (
+        tokens.size() - n < 9 || tokens[n].substr(0, lattice_string.length() + 1) != "lattice=\"" ||
+        tokens[n + 8].back() != '"') {
+        PRINT_INPUT_ERROR("lattice in model.xyz must contain exactly nine "
+                          "values in double quotes.");
+      }
       has_lattice_in_exyz = true;
       const int transpose_index[9] = {0, 3, 6, 1, 4, 7, 2, 5, 8};
       for (int m = 0; m < 9; ++m) {
-        box.cpu_h[transpose_index[m]] = get_double_from_token(
-          tokens[n + m].substr(
-            (m == 0) ? (lattice_string.length() + 1) : 0,
-            (m == 8) ? (tokens[n + m].length() - 1) : tokens[n + m].length()),
-          __FILE__,
-          __LINE__);
+        std::string value = tokens[n + m].substr((m == 0) ? lattice_string.length() + 1 : 0);
+        if (m == 8) {
+          value.pop_back();
+        }
+        if (value.empty() || value.find('"') != std::string::npos) {
+          PRINT_INPUT_ERROR("lattice in model.xyz must contain exactly nine "
+                            "values in double quotes.");
+        }
+        box.cpu_h[transpose_index[m]] = get_double_from_token(value, __FILE__, __LINE__);
       }
     }
   }
@@ -237,7 +139,18 @@ static void read_xyz_line_2(
       printf("\n");
     }
 
+    const double volume = box.get_volume();
+    if (!std::isfinite(volume) || volume == 0.0) {
+      PRINT_INPUT_ERROR(
+        "Invalid lattice in model.xyz line 2: cell volume must be finite and nonzero.");
+    }
     box.get_inverse();
+    for (int n = 9; n < 18; ++n) {
+      if (!std::isfinite(box.cpu_h[n])) {
+        PRINT_INPUT_ERROR(
+          "Invalid lattice in model.xyz line 2: inverse cell matrix must be finite.");
+      }
+    }
 
     printf("Inverse box matrix g = inv(h) is\n");
     for (int d1 = 0; d1 < 3; ++d1) {
@@ -252,36 +165,57 @@ static void read_xyz_line_2(
   const int num_properties = 8;
   std::string property_name[num_properties] = {
     "species", "pos", "mass", "charge", "vel", "group", "spin", "spin_vel"};
+  const std::string property_type[num_properties] = {"s", "r", "r", "r", "r", "i", "r", "r"};
+  const int property_size[num_properties] = {1, 3, 1, 1, 3, 0, 3, 3};
   int property_position[num_properties] = {-1, -1, -1, -1, -1, -1, -1, -1};
+  bool has_properties = false;
   for (int n = 0; n < tokens.size(); ++n) {
     const std::string properties_string = "properties=";
     if (tokens[n].substr(0, properties_string.length()) == properties_string) {
+      if (has_properties) {
+        PRINT_INPUT_ERROR("Duplicate properties field in model.xyz.");
+      }
+      has_properties = true;
       std::string line = tokens[n].substr(properties_string.length(), tokens[n].length());
+      if (
+        line.empty() || line.front() == ':' || line.back() == ':' ||
+        line.find("::") != std::string::npos) {
+        PRINT_INPUT_ERROR("properties in model.xyz must contain complete "
+                          "name:type:columns triples.");
+      }
       for (auto& letter : line) {
         if (letter == ':') {
           letter = ' ';
         }
       }
       std::vector<std::string> sub_tokens = get_tokens(line);
+      if (sub_tokens.size() % 3 != 0) {
+        PRINT_INPUT_ERROR("properties in model.xyz must contain complete "
+                          "name:type:columns triples.");
+      }
+      std::vector<int> property_lengths(sub_tokens.size() / 3);
       for (int k = 0; k < sub_tokens.size() / 3; ++k) {
+        const int length = get_int_from_token(sub_tokens[k * 3 + 2], __FILE__, __LINE__);
+        if (length <= 0 || length > INT_MAX - num_columns) {
+          PRINT_INPUT_ERROR("properties in model.xyz must have positive column "
+                            "counts with a total <= INT_MAX.");
+        }
+        property_lengths[k] = length;
+        num_columns += length;
         for (int prop = 0; prop < num_properties; ++prop) {
           if (sub_tokens[k * 3] == property_name[prop] && (prop < 6 || enable_spin)) {
-            if (prop >= 6 && property_position[prop] >= 0) {
+            if (property_position[prop] >= 0) {
               PRINT_INPUT_ERROR(
-                prop == 6 ? "Duplicate spin property." : "Duplicate spin_vel property.");
+                ("Duplicate " + property_name[prop] + " property in model.xyz.").c_str());
+            }
+            if (
+              sub_tokens[k * 3 + 1] != property_type[prop] ||
+              (property_size[prop] != 0 && length != property_size[prop])) {
+              PRINT_INPUT_ERROR(
+                ("Invalid type or column count for " + property_name[prop] + " in model.xyz.")
+                  .c_str());
             }
             property_position[prop] = k;
-          }
-        }
-      }
-
-      for (int prop : {6, 7}) {
-        if (property_position[prop] >= 0) {
-          const int base = property_position[prop] * 3;
-          if (
-            sub_tokens[base + 1] != "r" ||
-            get_int_from_token(sub_tokens[base + 2], __FILE__, __LINE__) != 3) {
-            PRINT_INPUT_ERROR(prop == 6 ? "spin must be R:3." : "spin_vel must be R:3.");
           }
         }
       }
@@ -298,20 +232,18 @@ static void read_xyz_line_2(
         group.resize(0);
         printf("Have no grouping method.\n");
       } else {
-        int num_of_grouping_methods =
-          get_int_from_token(sub_tokens[property_position[5] * 3 + 2], __FILE__, __LINE__);
+        int num_of_grouping_methods = property_lengths[property_position[5]];
         group.resize(num_of_grouping_methods);
         printf("Have %d grouping method(s).\n", num_of_grouping_methods);
       }
 
       for (int k = 0; k < sub_tokens.size() / 3; ++k) {
-        const int tmp_length = get_int_from_token(sub_tokens[k * 3 + 2], __FILE__, __LINE__);
+        const int tmp_length = property_lengths[k];
         for (int prop = 0; prop < num_properties; ++prop) {
           if (k < property_position[prop]) {
             property_offset[prop] += tmp_length;
           }
         }
-        num_columns += tmp_length;
       }
     }
   }
@@ -406,7 +338,7 @@ void read_xyz_in_line_3(
         PRINT_INPUT_ERROR("Atom mass should > 0.");
       }
     } else {
-      cpu_mass[n] = MASS_TABLE.at(cpu_atom_symbol[n]);
+      cpu_mass[n] = Atom::default_mass(cpu_atom_symbol[n]);
     }
 
     if (has_charge) {
@@ -489,12 +421,6 @@ std::string get_filename_potential(const RunInput& run_input)
   } else {
     return filename_potential;
   }
-}
-
-std::string get_filename_potential()
-{
-  RunInput run_input("run.in");
-  return get_filename_potential(run_input);
 }
 
 std::vector<std::string> get_atom_symbols(std::string& filename_potential)

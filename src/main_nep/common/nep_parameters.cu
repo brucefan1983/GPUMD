@@ -17,7 +17,7 @@
 Major contributors:
   Zheyong Fan: Initial implementation.
   Jiahui Liu: Short-range ZBL repulsion.
-  Benrui Tang: NEP models with two hidden layers.
+  Benrui Tang: Neural-network implementation.
   Zaixu Duan: Additional four-body NEP descriptors.
   Paul Erhart: Training on energy differences and combinations.
 ------------------------------------------------------------------------------*/
@@ -47,30 +47,28 @@ NEP_Parameters::NEP_Parameters()
   is_lambda_f_set = false;
   is_lambda_v_set = false;
   is_lambda_shear_set = false;
-  is_type_weight_set = false;
   is_zbl_set = false;
   is_force_delta_set = false;
   is_use_typewise_cutoff_zbl_set = false;
 
-  version = 4;                // NEP4 is the best
-  basis_size_radial = 6;      // large enough in most cases
-  basis_size_angular = 6;     // large enough in most cases
-  n_max_radial = 6;           // large enough in most cases
-  n_max_angular = 6;          // large enough in most cases
-  L_max = 4;                  // default value
-  has_q_222 = 1;              // default is to include q_222
-  has_q_1111 = 0;             // default is not to include q_1111
-  has_q_112 = 0;              // default is not to include q_112
-  has_q_123 = 0;              // default is not to include q_123
-  has_q_233 = 0;              // default is not to include q_233
-  has_q_134 = 0;              // default is not to include q_134
-  num_neurons1 = 30;          // a relatively small value to achieve high speed
-  num_neurons2 = 0;           // no second hidden layer by default
-  num_hidden_layers = 1;      // one hidden layer by default
-  lambda_e = lambda_f = 1.0f; // energy and force are more important
-  lambda_v = 0.1f;            // virial is less important
-  lambda_shear = 1.0f;        // do not weight shear virial more by default
-  force_delta = 0.0f;         // no modification of force loss
+  version = 4;            // NEP4 is the best
+  basis_size_radial = 8;  // large enough in most cases
+  basis_size_angular = 8; // large enough in most cases
+  n_max_radial = 6;       // large enough in most cases
+  n_max_angular = 6;      // large enough in most cases
+  L_max = 4;              // default value
+  has_q_222 = 1;          // default is to include q_222
+  has_q_1111 = 0;         // default is not to include q_1111
+  has_q_112 = 0;          // default is not to include q_112
+  has_q_123 = 0;          // default is not to include q_123
+  has_q_233 = 0;          // default is not to include q_233
+  has_q_134 = 0;          // default is not to include q_134
+  num_neurons1 = 30;      // a relatively small value to achieve high speed
+  lambda_e = 1.0f;
+  lambda_f = 2.0f;
+  lambda_v = 0.2f;     // virial is less important
+  lambda_shear = 1.0f; // do not weight shear virial more by default
+  force_delta = 0.0f;  // no modification of force loss
   use_typewise_cutoff_zbl = false;
   typewise_cutoff_zbl_factor = -1.0f;
   output_descriptor = false;
@@ -110,8 +108,7 @@ void NEP_Parameters::read(const ParameterInput& input)
   }
 }
 
-void NEP_Parameters::finish_reading(
-  const ParameterInput& input, const char* model_name, const char* model_description)
+void NEP_Parameters::finish_reading(const ParameterInput& input, const char* model_description)
 {
   if (flexible_zbl && this->model_name != "nep") {
     PRINT_INPUT_ERROR("Flexible ZBL is only supported for model nep.");
@@ -119,7 +116,7 @@ void NEP_Parameters::finish_reading(
   set_regularization_defaults();
   check_existing_nep_model(*this);
   initialize_q_scaler();
-  report_inputs(input, model_name, model_description);
+  report_inputs(input, model_description);
   print_line_1();
   printf("Finished reading nep.in.\n");
   print_line_2();
@@ -277,8 +274,6 @@ void NEP_Parameters::parse_type(const char** param, int num_param)
 
 void NEP_Parameters::parse_type_weight(const char** param, int num_param)
 {
-  is_type_weight_set = true;
-
   if (!is_type_set) {
     PRINT_INPUT_ERROR("Please set type before setting type weight.\n");
   }
@@ -523,35 +518,18 @@ void NEP_Parameters::parse_neuron(const char** param, int num_param)
 {
   is_neuron_set = true;
 
-  if (num_param < 2 || num_param > 3) {
-    PRINT_INPUT_ERROR("neuron should have 1 or 2 parameters.\n");
+  if (num_param != 2) {
+    PRINT_INPUT_ERROR("neuron should have 1 parameter.\n");
   }
 
   if (!is_valid_int(param[1], &num_neurons1)) {
-    PRINT_INPUT_ERROR("number of neurons1 should be an integer.\n");
+    PRINT_INPUT_ERROR("number of neurons should be an integer.\n");
   }
 
   if (num_neurons1 < 1) {
-    PRINT_INPUT_ERROR("number of neurons1 should >= 1.");
+    PRINT_INPUT_ERROR("number of neurons should >= 1.");
   } else if (num_neurons1 > 120) {
-    PRINT_INPUT_ERROR("number of neurons1 should <= 120.");
-  }
-  num_hidden_layers = 1;
-
-  if (num_param == 3) {
-    if (!is_valid_int(param[2], &num_neurons2)) {
-      PRINT_INPUT_ERROR("number of neurons in the second hidden layer should be an integer.\n");
-    }
-    if (num_neurons2 < 0) {
-      PRINT_INPUT_ERROR("number of neurons in the second hidden layer should >= 0.");
-    } else if (num_neurons2 > 120) {
-      PRINT_INPUT_ERROR("number of neurons in the second hidden layer should <= 120.");
-    }
-    num_hidden_layers = 2;
-
-    if (num_neurons2 == 0) {
-      num_hidden_layers = 1;
-    }
+    PRINT_INPUT_ERROR("number of neurons should <= 120.");
   }
 }
 
@@ -655,8 +633,6 @@ void NEP_Parameters::parse_use_typewise_cutoff_zbl(const char** param, int num_p
 
 void NEP_Parameters::parse_output_descriptor(const char** param, int num_param)
 {
-  output_descriptor = true;
-
   if (num_param != 2) {
     PRINT_INPUT_ERROR("output_descriptor should have 1 parameter.\n");
   }
@@ -705,19 +681,14 @@ void NEP_Parameters::parse_import_q_scaler(const char** param, int num_param)
   import_q_scaler = (flag == 1);
 }
 
-void NEP_Parameters::report_inputs(
-  const ParameterInput& input, const char* model_name, const char* model_description)
+void NEP_Parameters::report_inputs(const ParameterInput& input, const char* model_description)
 {
   printf("Input or default parameters:\n");
 
   if (!input.model.empty()) {
     printf("    (input)   model = %s.\n", input.model.c_str());
   } else {
-    printf(
-      "    (%s) %smodel_type = %s.\n",
-      input.is_model_type_set ? "input" : "default",
-      input.is_model_type_set ? "  " : "",
-      model_name);
+    printf("    (default) model = nep.\n");
   }
 
   std::string calculation_mode_name = "train";
@@ -769,7 +740,6 @@ void NEP_Parameters::report_inputs(
   if (model_description) {
     printf("    (input)   %s\n", model_description);
   }
-  input.report_disabled_models();
 
   if (is_n_max_set) {
     printf("    (input)   n_max_radial = %d.\n", n_max_radial);
@@ -806,11 +776,7 @@ void NEP_Parameters::report_inputs(
   }
 
   if (is_neuron_set) {
-    if (num_hidden_layers == 2) {
-      printf("    (input)   number of neurons = %d-%d.\n", num_neurons1, num_neurons2);
-    } else {
-      printf("    (input)   number of neurons = %d.\n", num_neurons1);
-    }
+    printf("    (input)   number of neurons = %d.\n", num_neurons1);
   } else {
     printf("    (default) number of neurons = %d.\n", num_neurons1);
   }
@@ -907,11 +873,7 @@ void NEP_Parameters::report_inputs(
   printf("    number of radial descriptor components = %d.\n", dim_radial);
   printf("    number of angular descriptor components = %d.\n", dim_angular);
   printf("    total number of descriptor components = %d.\n", dim);
-  if (num_hidden_layers == 2) {
-    printf("    NN architecture = %d-%d-%d-1.\n", dim, num_neurons1, num_neurons2);
-  } else {
-    printf("    NN architecture = %d-%d-1.\n", dim, num_neurons1);
-  }
+  printf("    NN architecture = %d-%d-1.\n", dim, num_neurons1);
   printf(
     "    number of NN parameters to be optimized = %d.\n", number_of_variables_ann * ann_count);
   printf(

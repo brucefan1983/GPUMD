@@ -15,7 +15,7 @@
 
 /*----------------------------------------------------------------------------80
 Major contributors:
-  Yongchao Wu: Initial implementation and spline-evaluation optimization.
+  Yongchao Wu: Initial implementation.
   Zheyong Fan: Faster EAM force evaluation.
 ------------------------------------------------------------------------------*/
 
@@ -412,12 +412,18 @@ static __global__ void find_force_eam_step2(
         fy_sum += fy;
         fz_sum += fz;
 
-        vxx -= fx * xij * 0.5f;
-        vyy -= fy * yij * 0.5f;
-        vzz -= fz * zij * 0.5f;
-        vxy -= fx * yij * 0.5f;
-        vxz -= fx * zij * 0.5f;
-        vyz -= fy * zij * 0.5f;
+        // The per-atom virial uses the derivative of the neighboring site energy,
+        // not half of the total pair force. The force calculation above is unchanged.
+        const float incoming = (0.5f * d_phi_r_i + d_F_j) * rinv;
+        const float vfx = incoming * xij;
+        const float vfy = incoming * yij;
+        const float vfz = incoming * zij;
+        vxx -= vfx * xij;
+        vyy -= vfy * yij;
+        vzz -= vfz * zij;
+        vxy -= vfx * yij;
+        vxz -= vfx * zij;
+        vyz -= vfy * zij;
       }
     }
 
@@ -449,6 +455,9 @@ void EAMAlloy::compute(
 
   int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
 
+  if (box.is_small_box(eam_data.rc + 1.0)) {
+    PRINT_INPUT_ERROR("Cannot use small box for EAM-alloy.");
+  }
   neighbor_manager.update(box, type, position_per_atom);
 
   const GPU_Vector<int>& NN = neighbor_manager.get_candidate_NN();

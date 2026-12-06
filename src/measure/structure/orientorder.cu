@@ -658,6 +658,10 @@ void OrientOrder::end_of_step(
     return;
   }
 
+  if (box.is_small_box(rc_)) {
+    PRINT_INPUT_ERROR("Cannot use small box for compute_orientorder.");
+  }
+
   const int BLOCK_SIZE = 64;
   int grid_size = (num_atoms_ - 1) / BLOCK_SIZE + 1;
   find_neighbor(
@@ -667,6 +671,7 @@ void OrientOrder::end_of_step(
     box,
     atom.type,
     atom.position_per_atom,
+    cell_scan_,
     cell_count,
     cell_count_sum,
     cell_contents,

@@ -35,8 +35,31 @@ Major contributors:
 class Spin_Ensemble::Lattice_MTTK final : public Ensemble_MTTK
 {
 public:
-  using Ensemble_MTTK::Ensemble_MTTK;
+  Lattice_MTTK(const std::vector<std::string>& tokens, const GPU_Vector<double>& pressure_virial)
+    : Ensemble_MTTK(tokens), pressure_virial_(pressure_virial)
+  {
+  }
+
   double get_temperature_period() const { return t_period; }
+
+private:
+  const GPU_Vector<double>& pressure_virial_;
+
+  void find_thermo(
+    const std::vector<Group>& group,
+    const Box& box,
+    const Atom& atom,
+    GPU_Vector<double>& thermo) override
+  {
+    Ensemble::find_thermo(
+      box.get_volume(),
+      group,
+      atom.mass,
+      atom.potential_per_atom,
+      atom.velocity_per_atom,
+      pressure_virial_,
+      thermo);
+  }
 };
 
 namespace
@@ -71,6 +94,26 @@ void print_spin_mass_factors(const Atom& atom, const std::vector<double>& mass_f
 }
 } // namespace
 
+bool Spin_Ensemble::supports(const std::string& name)
+{
+  for (const char* ensemble :
+       {"nve_tspin",
+        "nve_sib",
+        "nve_glsd",
+        "nvt_lan_tspin",
+        "nvt_lan_sib",
+        "nvt_lan_glsd",
+        "nvt_tspin",
+        "nvt_sib",
+        "nvt_glsd",
+        "npt_tspin",
+        "npt_sib",
+        "npt_glsd"})
+    if (name == ensemble)
+      return true;
+  return false;
+}
+
 Spin_Ensemble::Spin_Ensemble(
   const std::vector<std::string>& tokens,
   const Atom& atom,
@@ -81,25 +124,28 @@ Spin_Ensemble::Spin_Ensemble(
 {
   if (!atom.has_spin)
     PRINT_INPUT_ERROR("A spin ensemble requires NEP-spin and spin:R:3.");
-  use_spin_tspin = tokens[1] == "nvt_tspin" || tokens[1] == "npt_tspin";
-  use_spin_sib = tokens[1] == "nve_sib" || tokens[1] == "nvt_sib" || tokens[1] == "npt_sib";
-  use_spin_glsd = tokens[1] == "nve_glsd" || tokens[1] == "nvt_glsd" || tokens[1] == "npt_glsd";
+  const auto& name = tokens[1];
+  const bool nve = name.compare(0, 4, "nve_") == 0;
+  const bool langevin = name.compare(0, 8, "nvt_lan_") == 0;
+  const auto method = name.substr(name.rfind('_') + 1);
+  use_spin_tspin = method == "tspin";
+  use_spin_sib = method == "sib";
+  use_spin_glsd = method == "glsd";
   const int num_param = tokens.size();
   std::vector<const char*> args;
   for (const auto& token : tokens)
     args.push_back(token.c_str());
   const char** param = args.data();
-  const bool spin_only = tokens[1] == "nve_sib" || tokens[1] == "nve_glsd";
-  spin_lattice_enabled = !spin_only;
+  spin_lattice_enabled = !nve || use_spin_tspin;
   spin_mass_factor_by_type.assign(atom.cpu_type_size.size(), 1.0);
   spin_seed = 12345;
   spin_sib_alpha = 0.0;
   spin_dynamics_gamma = 2.0 * 1000.0 / (HBAR * TIME_UNIT_CONVERSION);
-  spin_dynamics_temperature = spin_only ? -1.0 : 0.0;
+  spin_dynamics_temperature = nve ? -1.0 : 0.0;
   spin_dynamics_seed = 12345;
   spin_glsd_damping = spin_glsd_mobility = 0.0;
   const bool npt = tokens[1] == "npt_tspin" || tokens[1] == "npt_sib" || tokens[1] == "npt_glsd";
-  int spin_option_start = spin_only ? 2 : 5;
+  int spin_option_start = nve ? 2 : 5;
   if (npt) {
     spin_option_start = num_param;
     for (int i = 2; i < num_param; ++i) {
@@ -220,8 +266,9 @@ Spin_Ensemble::Spin_Ensemble(
         PRINT_INPUT_ERROR("SIB/GLSD optional keywords require a value.");
       }
       if (strcmp(param[index], "lattice") == 0) {
-        if (strcmp(param[1], "nvt_sib") != 0 && strcmp(param[1], "nvt_glsd") != 0) {
-          PRINT_INPUT_ERROR("lattice is only valid for nvt_sib or nvt_glsd.");
+        if (npt || langevin || (nve && strcmp(param[index + 1], "on") != 0)) {
+          PRINT_INPUT_ERROR(
+            "Use lattice on for coupled NVE, or lattice on|off with nvt_sib/nvt_glsd.");
         }
         if (has_lattice) {
           PRINT_INPUT_ERROR("SIB/GLSD lattice cannot be repeated.");
@@ -321,7 +368,9 @@ Spin_Ensemble::Spin_Ensemble(
           "GLSD damping/gamma conversion exceeds the representable mobility range.");
       }
     }
-    if (spin_only && spin_dynamics_temperature == 0.0) {
+    if (nve && spin_lattice_enabled && (spin_sib_alpha != 0.0 || spin_glsd_damping != 0.0))
+      PRINT_INPUT_ERROR("Coupled NVE requires zero spin damping.");
+    if (nve && spin_dynamics_temperature == 0.0) {
       PRINT_INPUT_ERROR("SIB/GLSD stemp 0 requires a temperature-controlled ensemble; use stemp -1 "
                         "or a positive temperature with nve_sib/nve_glsd.");
     }
@@ -330,14 +379,31 @@ Spin_Ensemble::Spin_Ensemble(
   std::vector<std::string> lattice(tokens.begin(), tokens.begin() + spin_option_start);
   if (npt) {
     lattice[1] = "npt_mttk";
-    auto mttk = std::make_unique<Lattice_MTTK>(lattice);
+    auto mttk = std::make_unique<Lattice_MTTK>(lattice, pressure_virial_);
     temperature1 = mttk->t_start;
     temperature2 = mttk->t_stop;
     temperature = temperature1;
     temperature_coupling = mttk->get_temperature_period();
     type = EnsembleType::MTTK;
     lattice_ = std::move(mttk);
-  } else if (spin_only) {
+  } else if (langevin) {
+    type = EnsembleType::NVT_LAN;
+    temperature1 = get_double_from_token(tokens[2], __FILE__, __LINE__);
+    temperature2 = get_double_from_token(tokens[3], __FILE__, __LINE__);
+    temperature_coupling = get_double_from_token(tokens[4], __FILE__, __LINE__);
+    if (
+      !std::isfinite(temperature1) || temperature1 < 0.0 || !std::isfinite(temperature2) ||
+      temperature2 < 0.0 || !std::isfinite(temperature_coupling) || temperature_coupling < 1.0)
+      PRINT_INPUT_ERROR("Spin Langevin requires finite temperatures >= 0 and coupling >= 1 step.");
+    temperature = temperature1;
+    printf(
+      "Coupled Langevin lattice: %g to %g K, coupling %g steps.\n",
+      temperature1,
+      temperature2,
+      temperature_coupling);
+  } else if (nve) {
+    if (spin_lattice_enabled)
+      printf("Coupled NVE spin and lattice dynamics.\n");
     temperature = temperature1 = temperature2 = 0.0;
     type = EnsembleType::NVE;
     lattice_.reset();

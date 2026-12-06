@@ -23,6 +23,8 @@ KEYWORDS = {
     'basis_size': '8 8',
     'l_max': '4 0 0',
     'neuron': '10',
+    'lambda_f': '1.0',
+    'lambda_v': '0.1',
     'batch': '1000',
     'generation': '10',
     'output_interval': '10',
@@ -169,7 +171,7 @@ def read_total_energies(path, num_atoms):
     return [e * n for e, n in zip(energies_per_atom, num_atoms)]
 
 
-@pytest.mark.parametrize('overrides', [{}, {'charge_mode': '1', 'zbl': '1.5'}], ids=['nep', 'qnep'])
+@pytest.mark.parametrize('overrides', [{}, {'model': 'qnep1', 'zbl': '1.5'}], ids=['nep', 'qnep'])
 def test_ediff_columns_are_appended(tmp_path, nep_command, overrides):
     """The two ediff columns follow all other columns, and every row has one value per column."""
     setup_directory(tmp_path, 's0 - s1\ns2 - s3\n', {'lambda_d': '1', **overrides})
@@ -338,11 +340,11 @@ INPUT_ERRORS = {
         {},
         'No combination in ediff.in has all its structures in train.xyz',
     ),
-    'dipole model': ('s0 - s1\n', {'model_type': '1'}, 'lambda_d is not supported by this model.'),
+    'dipole model': ('s0 - s1\n', {'model': 'nep_dipole'}, 'lambda_d is not supported by this model.'),
     'nan lambda_d': (
         's0 - s1\n',
         {'lambda_d': 'nan'},
-        'should be a finite positive number within the range of float',
+        'Energy difference loss weight should be a number.',
     ),
     'negative lambda_d': (
         's0 - s1\n',
@@ -494,7 +496,7 @@ def test_imbalance_of_whole_atoms_suggests_no_fraction(tmp_path, nep_command, ed
     [
         ({}, 'have the same geometry, for which the model predicts the same energy'),
         (
-            {'charge_mode': '1', 'zbl': '1.5'},
+            {'model': 'qnep1', 'zbl': '1.5'},
             'differ only in charge=, for which a qNEP model predicts no meaningful energy',
         ),
     ],
@@ -526,7 +528,7 @@ def test_same_structure_in_test_xyz_is_an_input_error(tmp_path, nep_command):
 
 def test_open_copies_in_different_cells_are_an_input_error(tmp_path, nep_command):
     """The cell of a structure with open boundaries does not enter its energy."""
-    frames = setup_directory(tmp_path, 's0 - s1\n', {'lambda_d': '1', 'vdw': '1'})
+    frames = setup_directory(tmp_path, 's0 - s1\n', {'lambda_d': '1', 'model': 'nep_vdw'})
     open_frame = [frames[0][0], frames[0][1].replace('pbc="T T T"', 'pbc="F F F"')] + frames[0][2:]
     match = re.search(r'Lattice="([^"]+)"', open_frame[1])
     large_cell = ' '.join(['30.0', '0.0', '0.0', '0.0', '30.0', '0.0', '0.0', '0.0', '30.0'])
@@ -540,7 +542,7 @@ def test_open_copies_in_different_cells_are_an_input_error(tmp_path, nep_command
 
 def test_different_boundaries_make_different_structures(tmp_path, nep_command):
     """A long-range model reads pbc=, so a periodic and an open copy of one cell differ."""
-    frames = setup_directory(tmp_path, 's0 - s1\n', {'lambda_d': '1', 'vdw': '1'})
+    frames = setup_directory(tmp_path, 's0 - s1\n', {'lambda_d': '1', 'model': 'nep_vdw'})
     open_copy = with_energy(
         [frames[0][0], frames[0][1].replace('pbc="T T T"', 'pbc="F F F"')] + frames[0][2:],
         total_reference_energy(frames[0]) + 1.0,
@@ -552,8 +554,8 @@ def test_different_boundaries_make_different_structures(tmp_path, nep_command):
 
 
 def test_different_temperatures_make_different_structures(tmp_path, nep_command):
-    """The cgNEP model of model_type 3 takes temperature= as an input."""
-    frames = setup_directory(tmp_path, 's0 - s1\n', {'lambda_d': '1', 'model_type': '3'})
+    """The nep_temperature model takes temperature= as an input."""
+    frames = setup_directory(tmp_path, 's0 - s1\n', {'lambda_d': '1', 'model': 'nep_temperature'})
     structures = [
         with_comment_fields(frames[0], 'temperature=300'),
         with_energy(

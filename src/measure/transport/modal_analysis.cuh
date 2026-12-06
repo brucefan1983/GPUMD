@@ -13,10 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-GPUMD Contributing author: Alexander Gabourie (Stanford University)
-------------------------------------------------------------------------------*/
-
 #pragma once
 #include "measure/action.cuh"
 #include "utilities/common.cuh"
@@ -140,7 +136,7 @@ private:
 
   gpublasHandle_t ma_handle;
 
-  // stress by by square root mass (intermediate term)
+  // stress by square root mass (intermediate term)
   GPU_Vector<float> smx;
   GPU_Vector<float> smy;
   GPU_Vector<float> smz;

@@ -25,6 +25,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
+#include "ilp_force_reduction.cuh"
 #include "ilp_tmd_sw.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -33,6 +34,7 @@ Major contributors:
 #include <cstring>
 
 #define BLOCK_SIZE_FORCE 128
+#define BIG_ILP_CUTOFF_SQUARE 50.0
 
 // there are most 6 intra-layer neighbors for TMD
 #define NNEI 6
@@ -545,7 +547,7 @@ static __device__ void calc_normal(
         }
       }
     }
-    // Calculte dNave/dri, defined as dpvdri
+    // Calculate dNave/dri, defined as dpvdri
     for (id = 0; id < 3; id++) {
       for (ip = 0; ip < 3; ip++) {
         dpvdri[id][ip] = 0.0;
@@ -755,10 +757,6 @@ static __global__ void gpu_find_force(
     double y1 = g_y[n1];
     double z1 = g_z[n1];
 
-    float delkix_half[NNEI] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    float delkiy_half[NNEI] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    float delkiz_half[NNEI] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-
     // calculate the normal
     int cont = 0;
     float normal[3];
@@ -789,10 +787,6 @@ static __global__ void gpu_find_force(
       vet[cont][1] = float(y12d);
       vet[cont][2] = float(z12d);
       ++cont;
-
-      delkix_half[i1] = float(x12d) * 0.5f;
-      delkiy_half[i1] = float(y12d) * 0.5f;
-      delkiz_half[i1] = float(z12d) * 0.5f;
     }
 
     calc_normal(vet, cont, normal, dnormdri, dnormal);
@@ -886,10 +880,6 @@ static __global__ void gpu_find_force(
       dely = -y12f;
       delz = -z12f;
 
-      float delx_half = delx * 0.5f;
-      float dely_half = dely * 0.5f;
-      float delz_half = delz * 0.5f;
-
       // calculate the transverse distance
       prodnorm1 = normal[0] * delx + normal[1] * dely + normal[2] * delz;
       rhosq1 = rsq - prodnorm1 * prodnorm1;
@@ -951,27 +941,9 @@ static __global__ void gpu_find_force(
         g_f12x_ilp_neigh[n1 + number_of_particles * kk] += fk[0];
         g_f12y_ilp_neigh[n1 + number_of_particles * kk] += fk[1];
         g_f12z_ilp_neigh[n1 + number_of_particles * kk] += fk[2];
-
-        s_sxx += delkix_half[kk] * fk[0];
-        s_sxy += delkix_half[kk] * fk[1];
-        s_sxz += delkix_half[kk] * fk[2];
-        s_syx += delkiy_half[kk] * fk[0];
-        s_syy += delkiy_half[kk] * fk[1];
-        s_syz += delkiy_half[kk] * fk[2];
-        s_szx += delkiz_half[kk] * fk[0];
-        s_szy += delkiz_half[kk] * fk[1];
-        s_szz += delkiz_half[kk] * fk[2];
       }
+      // The repulsive site-energy virial is accumulated at neighbors in the reducer.
       s_pe += Tap * Vilp;
-      s_sxx += delx_half * fkcx;
-      s_sxy += delx_half * fkcy;
-      s_sxz += delx_half * fkcz;
-      s_syx += dely_half * fkcx;
-      s_syy += dely_half * fkcy;
-      s_syz += dely_half * fkcz;
-      s_szx += delz_half * fkcx;
-      s_szy += delz_half * fkcy;
-      s_szz += delz_half * fkcz;
     }
 
     // save force
@@ -995,186 +967,6 @@ static __global__ void gpu_find_force(
 
     // save potential
     g_potential[n1] += s_pe;
-  }
-}
-
-// build a neighbor list for reducing force
-static __global__ void build_reduce_neighbor_list(
-  const int number_of_particles,
-  const int N1,
-  const int N2,
-  const int* g_neighbor_number,
-  const int* g_neighbor_list,
-  int* g_reduce_neighbor_list)
-{
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (N1 < N2) {
-    int neighbor_number = g_neighbor_number[n1];
-    int l, r, m, tmp_value;
-    for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      int index = n1 + i1 * number_of_particles;
-      int n2 = g_neighbor_list[index];
-
-      l = 0;
-      r = g_neighbor_number[n2];
-      while (l < r) {
-        m = (l + r) >> 1;
-        tmp_value = g_neighbor_list[n2 + number_of_particles * m];
-        if (tmp_value < n1) {
-          l = m + 1;
-        } else if (tmp_value > n1) {
-          r = m - 1;
-        } else {
-          break;
-        }
-      }
-      g_reduce_neighbor_list[index] = (l + r) >> 1;
-    }
-  }
-}
-
-// reduce the rep force
-static __global__ void reduce_force_many_body(
-  const int number_of_particles,
-  const int N1,
-  const int N2,
-  const Box box,
-  const int* g_neighbor_number,
-  const int* g_neighbor_list,
-  int* g_reduce_neighbor_list,
-  int* g_ilp_neighbor_number,
-  int* g_ilp_neighbor_list,
-  const double* __restrict__ g_x,
-  const double* __restrict__ g_y,
-  const double* __restrict__ g_z,
-  double* g_fx,
-  double* g_fy,
-  double* g_fz,
-  double* g_virial,
-  float* g_f12x,
-  float* g_f12y,
-  float* g_f12z,
-  float* g_f12x_ilp_neigh,
-  float* g_f12y_ilp_neigh,
-  float* g_f12z_ilp_neigh)
-{
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1; // particle index
-  float s_fx = 0.0f;                                   // force_x
-  float s_fy = 0.0f;                                   // force_y
-  float s_fz = 0.0f;                                   // force_z
-  float s_sxx = 0.0f;                                  // virial_stress_xx
-  float s_sxy = 0.0f;                                  // virial_stress_xy
-  float s_sxz = 0.0f;                                  // virial_stress_xz
-  float s_syx = 0.0f;                                  // virial_stress_yx
-  float s_syy = 0.0f;                                  // virial_stress_yy
-  float s_syz = 0.0f;                                  // virial_stress_yz
-  float s_szx = 0.0f;                                  // virial_stress_zx
-  float s_szy = 0.0f;                                  // virial_stress_zy
-  float s_szz = 0.0f;                                  // virial_stress_zz
-
-  if (n1 < N2) {
-    double x12d, y12d, z12d;
-    float x12f, y12f, z12f;
-    int neighbor_number_1 = g_neighbor_number[n1];
-    double x1 = g_x[n1];
-    double y1 = g_y[n1];
-    double z1 = g_z[n1];
-
-    // calculate energy and force
-    for (int i1 = 0; i1 < neighbor_number_1; ++i1) {
-      int index = n1 + number_of_particles * i1;
-      int n2 = g_neighbor_list[index];
-
-      x12d = g_x[n2] - x1;
-      y12d = g_y[n2] - y1;
-      z12d = g_z[n2] - z1;
-      apply_mic(box, x12d, y12d, z12d);
-      x12f = float(x12d);
-      y12f = float(y12d);
-      z12f = float(z12d);
-
-      index = n2 + number_of_particles * g_reduce_neighbor_list[index];
-      float f21x = g_f12x[index];
-      float f21y = g_f12y[index];
-      float f21z = g_f12z[index];
-
-      s_fx -= f21x;
-      s_fy -= f21y;
-      s_fz -= f21z;
-
-      // per-atom virial
-      s_sxx += x12f * f21x * 0.5f;
-      s_sxy += x12f * f21y * 0.5f;
-      s_sxz += x12f * f21z * 0.5f;
-      s_syx += y12f * f21x * 0.5f;
-      s_syy += y12f * f21y * 0.5f;
-      s_syz += y12f * f21z * 0.5f;
-      s_szx += z12f * f21x * 0.5f;
-      s_szy += z12f * f21y * 0.5f;
-      s_szz += z12f * f21z * 0.5f;
-    }
-
-    int ilp_neighbor_number_1 = g_ilp_neighbor_number[n1];
-
-    for (int i1 = 0; i1 < ilp_neighbor_number_1; ++i1) {
-      int index = n1 + number_of_particles * i1;
-      int n2 = g_ilp_neighbor_list[index];
-      int ilp_neighbor_number_2 = g_ilp_neighbor_number[n2];
-
-      x12d = g_x[n2] - x1;
-      y12d = g_y[n2] - y1;
-      z12d = g_z[n2] - z1;
-      apply_mic(box, x12d, y12d, z12d);
-      x12f = float(x12d);
-      y12f = float(y12d);
-      z12f = float(z12d);
-
-      int offset = 0;
-      for (int k = 0; k < ilp_neighbor_number_2; ++k) {
-        if (n1 == g_ilp_neighbor_list[n2 + number_of_particles * k]) {
-          offset = k;
-          break;
-        }
-      }
-      index = n2 + number_of_particles * offset;
-      float f21x = g_f12x_ilp_neigh[index];
-      float f21y = g_f12y_ilp_neigh[index];
-      float f21z = g_f12z_ilp_neigh[index];
-
-      s_fx += f21x;
-      s_fy += f21y;
-      s_fz += f21z;
-
-      // per-atom virial
-      s_sxx += -x12f * f21x * 0.5f;
-      s_sxy += -x12f * f21y * 0.5f;
-      s_sxz += -x12f * f21z * 0.5f;
-      s_syx += -y12f * f21x * 0.5f;
-      s_syy += -y12f * f21y * 0.5f;
-      s_syz += -y12f * f21z * 0.5f;
-      s_szx += -z12f * f21x * 0.5f;
-      s_szy += -z12f * f21y * 0.5f;
-      s_szz += -z12f * f21z * 0.5f;
-    }
-
-    // save force
-    g_fx[n1] += s_fx;
-    g_fy[n1] += s_fy;
-    g_fz[n1] += s_fz;
-
-    // save virial
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
-    g_virial[n1 + 0 * number_of_particles] += s_sxx;
-    g_virial[n1 + 1 * number_of_particles] += s_syy;
-    g_virial[n1 + 2 * number_of_particles] += s_szz;
-    g_virial[n1 + 3 * number_of_particles] += s_sxy;
-    g_virial[n1 + 4 * number_of_particles] += s_sxz;
-    g_virial[n1 + 5 * number_of_particles] += s_syz;
-    g_virial[n1 + 6 * number_of_particles] += s_syx;
-    g_virial[n1 + 7 * number_of_particles] += s_szx;
-    g_virial[n1 + 8 * number_of_particles] += s_szy;
   }
 }
 
@@ -1321,7 +1113,6 @@ void ILP_TMD_SW::compute(
 
 #define USE_FIXED_NEIGHBOR 1
 #define UPDATE_TEMP 10
-#define BIG_ILP_CUTOFF_SQUARE 50.0
 // find force and related quantities
 void ILP_TMD_SW::compute_ilp(
   Box& box,
@@ -1332,6 +1123,10 @@ void ILP_TMD_SW::compute_ilp(
   GPU_Vector<double>& virial_per_atom,
   const std::vector<Group>& group)
 {
+  if (box.is_small_box(rc)) {
+    PRINT_INPUT_ERROR("Cannot use small box for ILP-TMD-SW.");
+  }
+
   const int number_of_atoms = type.size();
   int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
 
@@ -1353,6 +1148,7 @@ void ILP_TMD_SW::compute_ilp(
       group_label,
       type,
       position_per_atom,
+      cell_scan_,
       ilp_data.cell_count,
       ilp_data.cell_count_sum,
       ilp_data.cell_contents,
@@ -1369,6 +1165,7 @@ void ILP_TMD_SW::compute_ilp(
       group_label,
       type,
       position_per_atom,
+      cell_scan_,
       sw2_data.cell_count,
       sw2_data.cell_count_sum,
       sw2_data.cell_contents,

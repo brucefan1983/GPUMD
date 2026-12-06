@@ -38,13 +38,20 @@ element-dependent neural network used by ordinary NEP4. The total energy is
    U(\{\boldsymbol{r}_i,\boldsymbol{s}_i\})
    = \sum_i \left[
        U_i(\boldsymbol{q}^{i}) + E^0_{Z_i}
+       + E^{\mathrm{wall}}_{Z_i}(|\boldsymbol{s}_i|)
      \right] + U_\mathrm{ZBL},
 
 where :math:`\boldsymbol{r}_i` is the position, :math:`\boldsymbol{s}_i` is a
 Cartesian magnetic-moment vector in Bohr magnetons (muB), :math:`Z_i` denotes the atom type, and
 :math:`E^0_{Z_i}` is a fitted per-type energy baseline. The ZBL term is present
 when ZBL is enabled and contains no spin dependence. The reference energies
-use the shared ``energy_reference`` convention.
+use the shared ``energy_reference`` convention. The optional
+:ref:`spin_wall <kw_spin_wall>` term :math:`E^{\mathrm{wall}}_{Z_i}` is a
+fixed analytic function of the moment magnitude. Its negative spin gradient
+contributes a longitudinal magnetic force. Training, prediction, and MD all
+include these contributions. They vanish for disabled walls and elements
+without active spin degrees of freedom. The wall adds no descriptor
+components or trainable parameters.
 
 This architecture allows the nonlinear network to combine structural and
 magnetic coordinates. Therefore, ``spin_order`` describes the maximum polynomial degree of
@@ -164,6 +171,30 @@ The spin torque used for training diagnostics is
 ZBL contributes to energy, atomic force, and virial but not to magnetic force
 or torque because it is spin independent.
 
+.. _spin_full_virial:
+
+Full virial supervision
+=======================
+
+NEP-Spin takes the full cell tensor from the nine-component :ref:`virial field <train_test_xyz>`.
+The deformation gradient :math:`F` acts on the cell and atomic positions while the Cartesian spins are held fixed.
+The virial is :math:`W_{ij}=-\left.\partial U/\partial F_{ji}\right|_{F=I}`, evaluated at the undeformed configuration.
+The full tensor includes the structural, spin and ZBL derivatives. Only the spin term can contribute to the antisymmetric part of the cell virial.
+Rotational invariance of the joint spin and lattice rotation gives
+
+.. math::
+
+   (W_{yz}-W_{zy},\, W_{zx}-W_{xz},\, W_{xy}-W_{yx})
+   = -\sum_i \boldsymbol{s}_i\times\boldsymbol{M}_i.
+
+The :ref:`lambda_v <kw_lambda_v>` objective uses all nine Cartesian residuals of the per-atom virial for every labeled frame, including symmetric and zero tensors.
+The RMSE divides the sum of squared residuals by nine times the number of frames with a ``virial`` label; unlabeled frames do not contribute.
+For the training loss, the structure ``weight`` multiplies every residual and :ref:`lambda_shear <kw_lambda_shear>` also multiplies each off-diagonal residual before squaring.
+
+For NPT molecular dynamics, the barostat uses the symmetric part
+:math:`(\mathbf{W} + \mathbf{W}^{T})/2` of the potential virial.
+The force calculation and the per-atom ``dump_xyz`` virial retain all nine components.
+
 Spin loss terms
 ===============
 
@@ -244,7 +275,6 @@ The exported ``nep.txt`` uses ``format_version 1``, ``model nep_spin``, and ``sp
 Universal :ref:`ZBL <kw_zbl>` is optional; flexible ZBL is not supported.
 Parameters from the previous Spin3 descriptor layout are incompatible with this model.
 See :ref:`spin_version <kw_spin_version>` for the training settings and compatibility requirements.
-Spin virial and stress labels use the symmetric tensor part when reduced to six components.
 The parameter and scaler layouts are specified in
 `the NEP model format <https://github.com/brucefan1983/GPUMD/blob/master/potentials/nep/nep_model_format.md>`_.
 
@@ -256,8 +286,9 @@ Molecular dynamics
 Load the exported model with ``potential nep.txt`` and provide Cartesian
 magnetic moments through ``spin:R:3`` in :ref:`model.xyz <model_xyz>`.
 The ``nve`` and ``nvt_nhc`` ensembles evolve positions and velocities while
-keeping the magnetic moments fixed. Only one potential is allowed, and all
-three cell directions must be periodic.
+keeping the magnetic moments fixed. Only one potential is allowed.
+The potential follows the per-direction ``pbc`` flags in ``model.xyz``.
+For example, ``pbc="T T F"`` gives a slab with free boundaries along the third cell vector.
 
 Atoms whose elements are absent from ``spin_type`` have zero effective spin.
 Their input spin values are ignored; they still contribute geometric

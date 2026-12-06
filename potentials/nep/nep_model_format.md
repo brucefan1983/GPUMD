@@ -170,22 +170,16 @@ and must not exceed 135. The full ANN input dimension must not exceed 150.
 ### 3.7 `ann`
 
 ```text
-ann <num_neurons_layer1> <num_neurons_layer2>
+ann <num_neurons> 0
 ```
 
-For a one-hidden-layer network:
+For example:
 
 ```text
 ann 80 0
 ```
 
-For a two-hidden-layer network:
-
-```text
-ann 80 40
-```
-
-A zero second value means one hidden layer. One hidden layer allows up to 300 neurons, two hidden layers up to 120 each. Model-specific restrictions are listed in Section 5.
+The network has one hidden layer with 1 to 300 neurons. The final field is reserved and must be `0`. Model-specific limits are listed in Section 5.
 
 ### 3.8 `energy_reference`
 
@@ -268,8 +262,7 @@ na = n_max_angular
 br = basis_size_radial
 ba = basis_size_angular
 D  = ANN input dimension
-N1 = first hidden-layer size
-N2 = second hidden-layer size
+H  = number of neurons in the hidden layer
 O  = number of ANN outputs per element
 G  = number of global parameters in one ANN set
 S  = number of ANN sets
@@ -320,14 +313,14 @@ G global parameters
 
 Each set includes its own global parameters. Descriptor coefficients follow all ANN sets.
 
-#### 4.1.2 One-hidden-layer ANN
+#### 4.1.2 ANN parameter ordering
 
-For `N2 = 0`, each element stores these arrays in order:
+Each element stores these arrays in order:
 
 ```text
-W0    : [N1, D]
-b0    : [N1]
-Wout  : [O, N1]
+W0    : [H, D]
+b0    : [H]
+Wout  : [O, H]
 ```
 
 All multidimensional arrays use C/row-major order: the last index varies fastest.
@@ -335,8 +328,8 @@ All multidimensional arrays use C/row-major order: the last index varies fastest
 The number of parameters for one element is
 
 ```text
-A_element = N1 * D + N1 + O * N1
-          = N1 * (D + 1 + O).
+A_element = H * D + H + O * H
+          = H * (D + 1 + O).
 ```
 
 For the first (energy) output of an energy model,
@@ -348,34 +341,7 @@ E_ANN = sum_n Wout[0,n] * h[n] - b_global
 
 where `b_global` is the common output bias stored after all element-specific ANN parameters in the ANN set. Additional outputs such as charge and C6 use subsequent rows of `Wout`; they do not have this energy-output bias.
 
-#### 4.1.3 Two-hidden-layer ANN
-
-For `N2 > 0`, there is one ANN output. Each element stores these arrays in order, also in C/row-major order:
-
-```text
-W0 : [N1, D]
-b0 : [N1]
-W1 : [N2, N1]
-b1 : [N2]
-W2 : [N2]
-```
-
-The number of parameters for one element is
-
-```text
-A_element = N1 * D + N1 + N2 * N1 + N2 + N2
-          = (D + 1) * N1 + (N1 + 2) * N2.
-```
-
-The network evaluates
-
-```text
-h1 = tanh(W0 @ q  - b0)
-h2 = tanh(W1 @ h1 - b1)
-y  = W2 @ h2 - b_global
-```
-
-#### 4.1.4 Size of the ANN part
+#### 4.1.3 Size of the ANN part
 
 For one ANN set,
 
@@ -391,7 +357,7 @@ A_total = S * A_set.
 
 The descriptor coefficients start at zero-based offset `A_total` in the `parameters` block.
 
-#### 4.1.5 Descriptor coefficient ordering
+#### 4.1.4 Descriptor coefficient ordering
 
 Define
 
@@ -459,7 +425,7 @@ angular = angular_flat.reshape(T, T, na + 1, ba + 1)
 
 using NumPy's default C-order reshape.
 
-#### 4.1.6 Total parameter count
+#### 4.1.5 Total parameter count
 
 The number of descriptor coefficients is
 
@@ -542,7 +508,7 @@ with the rows ordered as above.
 
 ## 5. Model-specific requirements
 
-`qnep1`, `qnep2`, `qnep3`, `nep_vdw`, and `qnep3_vdw` require one hidden layer. `qnep1`, `qnep2`, and `qnep3` also require uniform cutoffs.
+`qnep1`, `qnep2`, and `qnep3` require uniform cutoffs.
 
 The model tables in Section 4.1 determine the number of outputs, global parameters, and ANN sets. Use these together with the descriptor and network dimensions to determine all array lengths.
 
@@ -551,7 +517,7 @@ The model tables in Section 4.1 determine the number of outputs, global paramete
 For `model nep_spin`, `spin_version` identifies the magnetic descriptor and
 parameter layout, independently of `format_version`. Its only supported value
 is `1`. The following fields supplement the common energy-model fields;
-all are required except `spin_type`.
+all are required except `spin_type` and `spin_wall`.
 
 | Field | Version-1 meaning |
 |---|---|
@@ -564,13 +530,27 @@ all are required except `spin_type`.
 | `spin_cutoff ...` | One cutoff, or `T` cutoffs in element order, in angstroms; `3 <= cutoff <= rc_radial`; pair cutoff is their arithmetic mean |
 | `spin_scaler 1` | Per-component scaling is present in `q_scaler` |
 | `spin_type <elements...>` | Optional nonempty subset with independent spin degrees of freedom; defaults to all elements |
+| `spin_wall ...` | Optional longitudinal wall parameters, four numbers per element in element order |
 
 Entries in `spin_type` must be distinct elements from the first line. This
 selection does not change the element order or the sizes of parameter arrays.
 All atom types are energy centers. For descriptor definitions and units, see
 [the Spin potential documentation](../../doc/potentials/nep_spin.rst).
 
-Version 1 requires one hidden layer (`ann N1 0`, `1 <= N1 <= 120`) and uniform
+A `spin_wall` record contains exactly `4*T` finite nonnegative numbers. For
+each element on the first line, write
+`low_threshold low_stiffness high_threshold high_stiffness`, in that order.
+Thresholds are in μB. Lower and upper stiffnesses are in eV/μB and eV/μB³,
+respectively. The file stores resolved numbers only; `auto` is invalid.
+Zero stiffness disables the corresponding side, which is written as `0 0`.
+Elements excluded by `spin_type` have both sides disabled (`0 0 0 0`). Each
+enabled side requires a positive threshold. If both sides are enabled for an
+element, its lower threshold must be strictly below its upper threshold.
+Omitting the record disables all walls. The record adds no parameters or
+scalers. See [the spin wall documentation](../../doc/nep/input_parameters/spin_wall.rst)
+for the energy and magnetic-force formulas.
+
+Version 1 requires one hidden layer (`ann H 0`, `1 <= H <= 120`) and uniform
 structural cutoffs with `3 <= rc_angular <= rc_radial <= 100`. Structural
 indices satisfy `0 <= nr <= 12`, `0 <= na <= 8`, `0 <= br <= 16`,
 `0 <= ba <= 12`, and `2 <= L_max <= 8`. At most 90 structural angular
@@ -637,7 +617,7 @@ channel index `0..C-1` varies fastest in each array. Path and primitive
 indices follow the rules above. The total parameter count is
 
 ```text
-N = T * N1 * (D + 2) + 1
+N = T * H * (D + 2) + 1
     + T*T * ((nr + 1)*(br + 1) + (na + 1)*(ba + 1))
     + C * (na + 1 + N_path + N_prim).
 ```

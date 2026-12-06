@@ -20,7 +20,6 @@ Major contributors:
 
 #include "force/force.cuh"
 #include "force/nep/nep.cuh"
-#include "gpu_macro_ext.cuh"
 #include "model/atom.cuh"
 #include "model/group.cuh"
 #include "nep_analytic_hessian.cuh"
@@ -28,6 +27,7 @@ Major contributors:
 #include "nep_hessian_model.cuh"
 #include "sparse_hessian.cuh"
 #include "utilities/error.cuh"
+#include "utilities/gpu_macro.cuh"
 #include "utilities/nep_utilities.cuh"
 #include <algorithm>
 #include <cmath>

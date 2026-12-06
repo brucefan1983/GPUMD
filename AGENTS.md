@@ -46,7 +46,7 @@ For HIP, set `HIP_ARCH` to match the AMD GPU. This example targets `gfx1100`.
 make -C src -f makefile.hip -j4 HIP_ARCH=gfx1100
 ```
 
-The default Make targets produce `gpumd`, `nep`, and `tb` in `src/`.
+The default Make targets produce `gpumd`, `nep`, and `nesk` in `src/`.
 The two Makefiles share object files. Clean the build before switching backends
 in the same tree or changing compiler flags, toolkits, or architectures.
 When adding source files or changing shared code, check the applicable targets
@@ -69,7 +69,7 @@ existing compiler settings.
 | `src/mc/` | Monte Carlo moves for hybrid Monte Carlo and molecular dynamics |
 | `src/utilities/` | Shared GPU wrappers, containers, parsing, and error helpers |
 | `src/main_nep/` | NEP training and prediction |
-| `src/main_tb/` | Tight-binding model training and prediction |
+| `src/main_nesk/` | NeSK tight-binding model training and prediction |
 | `doc/` | User documentation |
 
 For a standard MD run, `RunInput` tokenizes commands and `Run` dispatches them.
@@ -115,16 +115,21 @@ unsupported keywords.
 
 ## Code style and GPU work
 
-- Follow neighboring code. Use clang-format 18 or 19 with the repository's
+- Follow neighboring code. Use clang-format 19 with the repository's
   [.clang-format](.clang-format) configuration. For every PR, format all added
   or modified C++/CUDA source and header files in full, and add contributor
   information as appropriate. Do not reformat unrelated files. Preserve existing
   copyright and license notices and use the project header for new source files.
-- Name the original implementers in the header of each new source file.
-  When a change adds major functionality, fixes a significant correctness issue,
-  substantially improves performance, or substantially refactors an existing
-  file, update its header in the same change to credit the contributors
-  responsible. Describe each contribution briefly and specifically.
+- Add contributor information to implementation files and headers containing
+  substantive function implementations, such as static or inline helpers.
+  Omit it from headers containing only declarations, data structures, or simple
+  accessors. In files with contributor information, name the original
+  implementers. When a change adds major functionality, fixes a significant
+  correctness issue, substantially improves performance, or substantially
+  refactors an existing file, update its header in the same change to credit the
+  contributors responsible. Describe each contribution briefly and specifically.
+  If a contributor is already credited with `Initial implementation`, keep only
+  that attribution for them in that file; do not list their later improvements.
 - Use the existing input utilities to check argument counts, types, ranges, and
   incompatible options. Do not introduce C++ exceptions for error handling.
   Report fatal errors and exit through the appropriate project helper in
@@ -164,12 +169,12 @@ they do not require rebuilding executables.
 | Area | Instructions |
 | --- | --- |
 | GPUMD/NEP differential regression | [tests_regression/README.md](tests_regression/README.md) |
-| TB differential regression | [tests_regression/tb/README.md](tests_regression/tb/README.md) |
+| NeSK differential regression | [tests_regression/nesk/README.md](tests_regression/nesk/README.md) |
 | Pytest integration and numerical checks | [tests_pytest/README.md](tests_pytest/README.md) |
 | Spin model, training, runtime, and integration checks | [tests_pytest/SPIN_VALIDATION.md](tests_pytest/SPIN_VALIDATION.md) |
 
 For source changes covered by GPUMD/NEP regression, follow its `full` acceptance
-contract; a focused subset does not replace the full run. The TB suite runs
+contract; a focused subset does not replace the full run. The NeSK suite runs
 separately. Add or update a focused test for a new feature or bug fix, using
 physical expectations, an independent formula, or an accepted baseline.
 

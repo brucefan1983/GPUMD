@@ -531,6 +531,54 @@
           "target": "nep.txt"
         }
       ]
+    },
+    "molecular_four_site_chain": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/molecular/chain.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/molecular/chain.ff",
+          "target": "forcefield.in"
+        },
+        {
+          "source": "package:gpumd/fixtures/molecular/chain.top",
+          "target": "topology.in"
+        }
+      ]
+    },
+    "molecular_spcfw_pppm": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/molecular/spcfw.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/molecular/spcfw.ff",
+          "target": "forcefield.in"
+        },
+        {
+          "source": "package:gpumd/fixtures/molecular/spcfw.top",
+          "target": "topology.in"
+        }
+      ]
+    },
+    "molecular_improper": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/molecular/improper.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/molecular/improper.ff",
+          "target": "forcefield.in"
+        },
+        {
+          "source": "package:gpumd/fixtures/molecular/improper.top",
+          "target": "topology.in"
+        }
+      ]
     }
   },
   "known_manual_gaps": [
@@ -7006,6 +7054,89 @@
           "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
         }
       }
+    },
+    {
+      "id": "molecular_four_site_chain",
+      "description": "Four-site carbon chain with a 90-degree torsion, direct Ewald and scaled 1-4 LJ and Coulomb interactions",
+      "suites": [
+        "full",
+        "molecular"
+      ],
+      "fixture": "molecular_four_site_chain",
+      "input": "package:gpumd/cases/molecular/nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:molecular",
+        "contract:proper-dihedral",
+        "contract:1-4-scaling",
+        "contract:fixed-charge-ewald"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "molecular_spcfw_pppm",
+      "description": "Two flexible SPC/Fw waters with intramolecular exclusions and fixed-charge PPPM",
+      "suites": [
+        "full",
+        "molecular"
+      ],
+      "fixture": "molecular_spcfw_pppm",
+      "input": "package:gpumd/cases/molecular/nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:molecular",
+        "contract:flexible-water",
+        "contract:coulomb-exclusions",
+        "contract:fixed-charge-pppm"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical",
+      "pppm": {
+        "spacing": 0.2,
+        "initial_mesh": [
+          80,
+          80,
+          80
+        ],
+        "frames": 4
+      }
+    },
+    {
+      "id": "molecular_improper",
+      "description": "A displaced signed harmonic improper with one neighbor across the periodic boundary",
+      "suites": [
+        "full",
+        "molecular"
+      ],
+      "fixture": "molecular_improper",
+      "input": "package:gpumd/cases/molecular/nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:molecular",
+        "contract:harmonic-improper",
+        "contract:periodic-images"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
     }
   ]
 }

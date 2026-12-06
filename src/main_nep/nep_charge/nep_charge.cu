@@ -180,7 +180,6 @@ void NEP_Charge::initialize(NEP_Charge_Parameters& para, int N, int Nc, int devi
 void NEP_Charge::initialize_model(const NEP_Charge_Parameters& para)
 {
   paramb.charge_mode = para.charge_mode;
-  paramb.version = para.version;
   paramb.rc_radial = para.rc_radial[0];
   paramb.rc_angular = para.rc_angular[0];
   paramb.num_types = para.num_types;
@@ -198,9 +197,8 @@ void NEP_Charge::initialize_model(const NEP_Charge_Parameters& para)
 
   paramb.basis_size_radial = para.basis_size_radial;
   paramb.basis_size_angular = para.basis_size_angular;
-  paramb.num_types_sq = para.num_types * para.num_types;
   paramb.num_c_radial =
-    paramb.num_types_sq * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
+    para.num_types * para.num_types * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
 
   initialize_nep_zbl(para, zbl);
 
@@ -214,14 +212,13 @@ void NEP_Charge::initialize_device(const NEP_Charge_Parameters& para, int N, int
   CHECK(gpuSetDevice(device_id));
   annmb[device_id].dim = para.dim;
   annmb[device_id].num_neurons1 = para.num_neurons1;
-  annmb[device_id].num_para = para.number_of_variables;
 
   nep_data[device_id].descriptors.resize(N * annmb[device_id].dim);
   nep_data[device_id].charge_derivative.resize(N * annmb[device_id].dim);
   nep_data[device_id].Fp.resize(N * annmb[device_id].dim);
   nep_data[device_id].sum_fxyz.resize(
     N * (paramb.n_max_angular + 1) * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1));
-  nep_data[device_id].parameters.resize(annmb[device_id].num_para);
+  nep_data[device_id].parameters.resize(para.number_of_variables);
   nep_data[device_id].D_real.resize(N);
   nep_data[device_id].kpoint_offset.resize(Nc + 1);
 }
@@ -230,11 +227,6 @@ namespace
 {
 NEP_Compile_Config make_compile_config(const NEP_Charge_Parameters& para)
 {
-#ifdef USE_CJ
-  warning_nep_compile("qNEP, charge-vdW, and TNEP specialization is not available in "
-                      "this USE_CJ configuration.");
-  return NEP_Compile_Config();
-#endif
   NEP_Compile_Config config = make_nep_compile_config(para);
   config.model_name = "qNEP";
   config.source_file = "main_nep/nep_charge/nep_charge_specialized.cu";
@@ -390,7 +382,6 @@ void NEP_Charge::bind_parameters(const float* parameters, ANN& ann)
 
 static __global__ void apply_ann(
   const int N,
-  const NEP_Charge::ParaMB paramb,
   const NEP_Charge::ANN annmb,
   const int* __restrict__ g_type,
   const float* __restrict__ g_descriptors,
@@ -1272,7 +1263,6 @@ void NEP_Charge::evaluate_ann(
   } else {
     apply_ann<<<grid_size, block_size>>>(
       data.N,
-      paramb,
       ann,
       data.type.data(),
       storage.descriptors.data(),
@@ -1668,9 +1658,6 @@ NEP_Charge::NEP_Charge(const ParameterInput& input) : model_parameters(new NEP_C
   para.charge_mode = input.charge_mode;
   para.flip_charge = input.flip_charge;
   para.read(input);
-  if (para.num_hidden_layers == 2) {
-    PRINT_INPUT_ERROR("Can only use one hidden layer.");
-  }
   if (para.has_multiple_cutoffs) {
     PRINT_INPUT_ERROR("Can only use uniform cutoff for qNEP.");
   }
@@ -1681,7 +1668,7 @@ NEP_Charge::NEP_Charge(const ParameterInput& input) : model_parameters(new NEP_C
   } else if (para.charge_mode == 3) {
     model_description = "use NEP-Charge and include k-space and the self-energy correction.";
   }
-  para.finish_reading(input, "potential", model_description);
+  para.finish_reading(input, model_description);
 }
 
 int NEP_Charge::prepare_data()

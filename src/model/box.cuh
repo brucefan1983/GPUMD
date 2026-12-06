@@ -30,6 +30,7 @@ public:
   double get_volume(void) const;                      // get the volume of the box
   void get_inverse(void);                             // get the inverse box matrix
   bool get_num_bins(const double rc, int num_bins[]); // get the number of bins in each direction
+  bool is_small_box(const double cutoff) const;
   bool is_orthogonal = false;
   void set_is_orthogonal();
 };

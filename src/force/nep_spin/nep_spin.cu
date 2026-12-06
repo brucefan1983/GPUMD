@@ -23,18 +23,17 @@ Combining high accuracy and low cost in atomistic simulations and application to
 heat transport, Phys. Rev. B. 104, 104309 (2021).
 
 Major contributors:
-  Chengbing Chen: Initial implementation, shared channel contractions, and MD kernel dispatch
-  with optional radial caching.
+  Chengbing Chen: Initial implementation.
 ------------------------------------------------------------------------------*/
 
 #include "nep_spin.cuh"
 #include "nep_spin_small_box.cuh"
-#include "spin_kernels.cuh"
-#include "spin_md_layouts.cuh"
-#include "spin_warp.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_io/nep_spin_model_file.cuh"
+#include "utilities/nep_spin/spin_kernels.cuh"
+#include "utilities/nep_spin/spin_md_layouts.cuh"
+#include "utilities/nep_spin/spin_warp.cuh"
 #include "utilities/nep_utilities.cuh"
 #include <algorithm>
 #include <cmath>
@@ -1174,14 +1173,9 @@ void NEP_Spin::RadialCache::reserve(std::size_t requested)
     return;
   void* ptr = nullptr;
   const auto status = gpuMalloc(&ptr, bytes);
-#ifdef USE_HIP
-  constexpr auto out_of_memory = hipErrorOutOfMemory;
-#else
-  constexpr auto out_of_memory = cudaErrorMemoryAllocation;
-#endif
-  if (status == out_of_memory) {
+  if (status == gpuErrorMemoryAllocation) {
     const auto pending = gpuGetLastError();
-    if (pending != out_of_memory)
+    if (pending != gpuErrorMemoryAllocation)
       CHECK(pending);
     return;
   }
@@ -1583,6 +1577,12 @@ void NEP_Spin::read_model(const char* file_potential)
   const auto& energy_reference = model_.energy_reference;
   data_.energy_reference.resize(energy_reference.size());
   data_.energy_reference.copy_from_host(energy_reference.data());
+  if (std::any_of(file.spin_walls.begin(), file.spin_walls.end(), [](const Spin_Walls& wall) {
+        return wall.enabled();
+      })) {
+    data_.spin_walls.resize(file.spin_walls.size());
+    data_.spin_walls.copy_from_host(file.spin_walls.data());
+  }
   // MD keeps model parameters fixed: contract once, then reuse on every step.
   const int radial_count =
     model_.num_types * model_.num_types * model_.spin_compress * (model_.basis_size_angular + 1);
@@ -1779,20 +1779,18 @@ void NEP_Spin::compute(
     spin.size() != static_cast<std::size_t>(3 * N)) {
     PRINT_INPUT_ERROR("NEP_Spin input sizes do not match the initialized atom count.");
   }
-  if (!(box.pbc_x && box.pbc_y && box.pbc_z)) {
-    PRINT_INPUT_ERROR("NEP_Spin requires periodic boundary conditions in all three directions.");
-  }
-  const double volume = box.get_volume();
-  const double thickness_x = volume / box.get_area(0);
-  const double thickness_y = volume / box.get_area(1);
-  const double thickness_z = volume / box.get_area(2);
-  const double minimum_safe_thickness = neighbor_.minimum_safe_box_thickness(rc);
-  const bool is_small_box = (box.pbc_x && thickness_x < minimum_safe_thickness) ||
-                            (box.pbc_y && thickness_y < minimum_safe_thickness) ||
-                            (box.pbc_z && thickness_z < minimum_safe_thickness);
+  const bool is_small_box = box.is_small_box(rc + neighbor_.get_skin());
 
   constexpr int block_size = 64;
   const int grid_size = (N - 1) / block_size + 1;
+  auto finish = [&]() {
+    if (data_.spin_walls.size()) {
+      add_spin_wall<<<grid_size, block_size>>>(
+        N, type.data(), spin.data(), data_.spin_walls.data(), potential.data(), mforce.data());
+      GPU_CHECK_KERNEL
+    }
+    save_force_snapshot(force, mforce, potential, virial);
+  };
   auto launch_potential = [&]() {
     auto launch = [&](auto precision, const double* wide) {
       auto launch_dim = [&](auto capacity) {
@@ -1933,7 +1931,7 @@ void NEP_Spin::compute(
         potential.data());
       GPU_CHECK_KERNEL
     }
-    save_force_snapshot(force, mforce, potential, virial);
+    finish();
     return;
   }
 
@@ -1967,13 +1965,8 @@ void NEP_Spin::compute(
 
   launch_spin_descriptors(
     model_, box, type, position, spin, data_, nullptr, 0, spin_descriptor_stream_);
-#ifdef USE_HIP
-  CHECK(hipStreamSynchronize(structural_descriptor_stream_));
-  CHECK(hipStreamSynchronize(spin_descriptor_stream_));
-#else
-  CHECK(cudaStreamSynchronize(structural_descriptor_stream_));
-  CHECK(cudaStreamSynchronize(spin_descriptor_stream_));
-#endif
+  CHECK(gpuStreamSynchronize(structural_descriptor_stream_));
+  CHECK(gpuStreamSynchronize(spin_descriptor_stream_));
   constexpr int potential_lanes_per_atom = 4;
   constexpr int potential_block_size = 128;
   constexpr int potential_atoms_per_block = potential_block_size / potential_lanes_per_atom;
@@ -2123,5 +2116,5 @@ void NEP_Spin::compute(
       potential.data());
     GPU_CHECK_KERNEL
   }
-  save_force_snapshot(force, mforce, potential, virial);
+  finish();
 }

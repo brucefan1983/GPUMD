@@ -27,7 +27,7 @@ import numpy as np
 from test_spin_capacity import layout_rows
 from spin_force_helpers import run_case, max_error
 from validate_spin_model import execute, training_xyz
-from validate_spin_training import columns
+from spin_training_helpers import columns
 import validate_spin_nosoc as non_soc
 
 
@@ -44,7 +44,7 @@ def model_input(row):
               'cutoff 6 5 128 128\n')+'ann 4 0\nspin_scaler 1\nenergy_reference 0\n')
     model = header + f'@ parameters {count}\n'+''.join(f'{x:.9g}\n' for x in parameters)
     model += f'@ q_scaler {dim}\n'+''.join(f'{.5+i/dim:.9g}\n' for i in range(dim))
-    text = ('type 1 Fe\n'+common+'neuron 4\nlambda_m 1\nlambda_v 1\n'
+    text = ('type 1 Fe\n'+common+'neuron 4\nlambda_f 1.0\nlambda_m 1\nlambda_v 1\n'
             'population 10\nbatch 1\ngeneration 1\noutput_interval 1\nseed 3401\nsave_potential 1 0 0\n')
     return model, text
 
@@ -54,9 +54,8 @@ def check_prediction(directory, state):
     errors = {'energy': abs(n*columns(directory/'energy_train.out', 1)[0][0]-state['energy'])}
     for field in ('force', 'mforce'):
         errors[field] = max_error(columns(directory/f'{field}_train.out', 3), state[field])
-    v = np.array(state['virial']).reshape(3, 3)
-    symmetric = [(v[i,j]+v[j,i])/2 for i,j in ((0,0),(1,1),(2,2),(0,1),(1,2),(2,0))]
-    errors['virial'] = max_error([n*x for x in columns(directory/'virial_train.out', 6)[0]], symmetric)
+    errors['virial'] = max_error(
+        [n*x for x in columns(directory/'virial_train.out', 9)[0]], state['virial'])
     assert max(errors.values()) < 5e-5, (directory, errors)
     return errors
 
@@ -157,7 +156,8 @@ def main():
             text = (f'type 3 Fe Bi O\nmodel nep_spin\nspin_version 1\ncutoff 6 5\n'
                     f'n_max 4 4\nbasis_size 8 8\nl_max 4 2 0\nneuron 6\n'
                     f'spin_type Fe\nspin_cutoff 6 5 4\nspin_compress 9\nspin_l_max {l}\n'
-                    f'spin_order {o}\nspin_soc 0\nprediction 1\nnep_compile 0\n')
+                    f'spin_order {o}\nspin_soc 0\nlambda_f 1.0\nlambda_v 0.1\n'
+                    'prediction 1\nnep_compile 0\n')
             execute(directory, text, training_xyz(reference), oracle.model())
             errors['prediction'] = check_prediction(directory, reference)
             independent[name] = errors

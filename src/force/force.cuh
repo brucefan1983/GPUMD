@@ -63,13 +63,13 @@ public:
 
   void compute(Box& box, Atom& atom, const std::vector<Group>& group);
 
-  // Zeroes the given arrays and evaluates one potential alone into them. The positions and the
-  // float box are read as they are.
-  void compute_one_potential(
+  const GPU_Vector<double>& prepare_observer_positions(Box& box, const Atom& atom);
+
+  void compute_observer_potential(
     const int potential_index,
     Box& box,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<int>& type,
+    const GPU_Vector<double>& position_per_atom,
+    const Atom& atom,
     const std::vector<Group>& group,
     GPU_Vector<double>& potential_per_atom,
     GPU_Vector<double>& force_per_atom,
@@ -81,7 +81,6 @@ public:
 
   void finalize();
 
-  int get_number_of_types(FILE* fid_potential);
   void set_multiple_potentials_mode(std::string mode);
   void set_temperature_range(
     const double temperature1, const double temperature2, const int number_of_steps);
@@ -99,7 +98,7 @@ private:
     char* potential_name,
     const int num_types,
     const Box& box,
-    const int number_of_atoms,
+    Atom& atom,
     const RunInput& run_input,
     bool& is_nep);
 
@@ -107,11 +106,13 @@ private:
   double delta_T;
   std::vector<std::unique_ptr<Potential>> potentials;
   std::unique_ptr<Spin_Runtime> spin_runtime_;
+  GPU_Vector<double> observer_positions_;
   bool is_fcp = false;
   bool has_non_nep = false;
   std::string multiple_potentials_mode_ = "observe"; // "observe" or "average"
   std::string atom_types[NUM_ELEMENTS];
 
+  int get_number_of_types(FILE* fid_potential);
   void check_types(const std::string& file_potential);
   void prepare_compute(
     const int number_of_atoms,
@@ -133,8 +134,8 @@ private:
   void compute_single_potential(
     Potential& potential,
     Box& box,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<int>& type,
+    const GPU_Vector<double>& position_per_atom,
+    const GPU_Vector<int>& type,
     const std::vector<Group>& group,
     GPU_Vector<double>& potential_per_atom,
     GPU_Vector<double>& force_per_atom,

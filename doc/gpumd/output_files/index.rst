@@ -82,7 +82,7 @@ A file page describes its columns, units, and any headers or blocks needed to se
      - Structures selected by the NEP extrapolation grade
      - Append
    * - :ref:`ttm_electron_temperature.out <ttm_electron_temperature_out>`
-     - :ref:`ensemble <kw_ensemble>` with :attr:`ttm` or :attr:`heat_ttm`
+     - :ref:`ensemble <kw_ensemble>` with ``ttm`` or ``heat_ttm``
      - Electron temperature snapshots on the TTM grid
      - Overwrite
    * - :ref:`hac.out <hac_out>`
@@ -149,6 +149,10 @@ A file page describes its columns, units, and any headers or blocks needed to se
      - :ref:`compute_rdf <kw_compute_rdf>`
      - Radial distribution function (:term:`RDF`)
      - Append
+   * - :ref:`xrd.out <xrd_out>`
+     - :ref:`compute_xrd <kw_compute_xrd>`
+     - X-ray diffraction intensities on a reciprocal-space grid
+     - Append
    * - :ref:`adf.out <adf_out>`
      - :ref:`compute_adf <kw_compute_adf>`
      - Angular distribution function (:term:`ADF`)
@@ -177,6 +181,10 @@ A file page describes its columns, units, and any headers or blocks needed to se
      - :ref:`compute_orientorder <kw_compute_orientorder>`
      - Steinhardt bond-orientational order parameters
      - Append
+   * - :ref:`sro.out <sro_out>`
+     - :ref:`compute_sro <kw_compute_sro>`
+     - Multi-shell Warren-Cowley short-range order parameters
+     - Append
    * - :ref:`shock-wave histogram files <shock_nemd_hist_out>`
      - :ref:`dump_shock_nemd <kw_dump_shock_nemd>`
      - ``temperature_hist.txt``, stress, density, and particle-velocity profiles
@@ -189,6 +197,10 @@ A file page describes its columns, units, and any headers or blocks needed to se
      - :ref:`add_spring <kw_add_spring>`
      - Ghost-spring restart state
      - Overwrite
+   * - ``<filename>`` (user-specified)
+     - :ref:`add_indenter <kw_add_indenter>`
+     - Indenter position, reaction force, and interaction energy
+     - Append
    * - ``deposited_N.xyz`` (:ref:`details <kw_deposit>`)
      - :ref:`deposit <kw_deposit>`
      - Structure after each deposition sub-run
@@ -228,6 +240,7 @@ A file page describes its columns, units, and any headers or blocks needed to se
    viscosity_out
    onsager_out
    rdf_out
+   xrd_out
    adf_out
    mcmd_out
    lsqt_dos_out
@@ -235,6 +248,7 @@ A file page describes its columns, units, and any headers or blocks needed to se
    lsqt_sigma_out
    angular_rdf_out
    orientorder_out
+   sro_out
 
 .. _replica_output_files:
 
@@ -274,6 +288,10 @@ Temperature ladders, ladder reports, and restart files are overwritten.
      - :ref:`multi_replica remd <replica_remd>`
      - Acceptance statistics
      - Overwrite
+   * - :ref:`remd_npt_*.out <replica_remd_npt_output>`
+     - :ref:`multi_replica remd <replica_remd_npt>`
+     - Temperature-pressure conditions, exchanges, and thermodynamic states
+     - Append on resume; conditions and pair reports overwrite
    * - :ref:`prd_events.out <replica_prd_events>`
      - :ref:`multi_replica prd <replica_prd>`
      - Transitions and physical clock
@@ -295,6 +313,7 @@ Temperature ladders, ladder reports, and restart files are overwritten.
    remd_status
    remd_thermo
    remd_ladder
+   remd_npt
    prd_events
    replica_trajectory
    replica_restart
