@@ -358,6 +358,12 @@ Bibliography
    | npj Computational Materials **11**, 80 (2025)
    | DOI: `10.1038/s41524-025-01577-7 <https://doi.org/10.1038/s41524-025-01577-7>`_
 
+.. [Yeh1999]
+   | In-Chul Yeh and Max L. Berkowitz
+   | *Ewald summation for systems with slab geometry*
+   | J. Chem. Phys. **111**, 3155-3162 (1999)
+   | DOI: `10.1063/1.479595 <https://doi.org/10.1063/1.479595>`_
+
 .. [Podryabinkin2023]
    | Evgeny Podryabinkin, Kamil Garifullin, Alexander Shapeev, and Ivan Novikov
    | *MLIP-3: Active learning on atomic environments with moment tensor potentials*
