@@ -348,9 +348,7 @@ void Dump_Observer::write_exyz(
       const double natural_to_A_per_fs = 1.0 / TIME_UNIT_CONVERSION;
       for (int d = 0; d < 3; ++d) {
         fprintf(
-          fid_,
-          " %.8f",
-          atom.cpu_velocity_per_atom[n + num_atoms_total * d] * natural_to_A_per_fs);
+          fid_, " %.8f", atom.cpu_velocity_per_atom[n + num_atoms_total * d] * natural_to_A_per_fs);
       }
     }
     if (has_force_) {
