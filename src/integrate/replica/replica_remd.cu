@@ -1074,7 +1074,7 @@ void REMD_Driver::write_trajectories(const long long step)
       fprintf(
         file,
         "%s %.16g %.16g %.16g",
-        source_atom_.cpu_atom_symbol[i].c_str(),
+        slot->atom.get_symbol(i).c_str(),
         slot->atom.cpu_position_per_atom[i],
         slot->atom.cpu_position_per_atom[i + n],
         slot->atom.cpu_position_per_atom[i + 2 * n]);

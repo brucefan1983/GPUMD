@@ -380,7 +380,7 @@ void write_restart_xyz(
     fprintf(
       file,
       "%s %.17g %.17g %.17g %.17g",
-      source_atom.cpu_atom_symbol[atom].c_str(),
+      slot.atom.get_symbol(atom).c_str(),
       slot.atom.cpu_position_per_atom[atom],
       slot.atom.cpu_position_per_atom[atom + number_of_atoms],
       slot.atom.cpu_position_per_atom[atom + 2 * number_of_atoms],
@@ -453,7 +453,7 @@ void read_restart_xyz_atoms(
         atom.cpu_position_per_atom[i + 2 * n] >> mass) ||
       !read_restart_xyz_velocity(input, natural_velocity, atom.cpu_velocity_per_atom, i))
       mode_error(mode, "restart xyz atom data is incomplete.");
-    if (symbol != source_atom.cpu_atom_symbol[i] || !values_match(mass, source_atom.cpu_mass[i]))
+    if (symbol != source_atom.get_symbol(i) || !values_match(mass, source_atom.cpu_mass[i]))
       mode_error(mode, "restart xyz species or mass does not match model.xyz.");
     for (int d = 0; d < 3; ++d) {
       if (
