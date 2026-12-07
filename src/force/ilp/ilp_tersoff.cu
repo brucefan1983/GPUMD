@@ -21,12 +21,12 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
-#include "utilities/neighbor_capacity.cuh"
 #include "ilp_force_reduction.cuh"
 #include "ilp_tersoff.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/neighbor_capacity.cuh"
 #include <algorithm>
 #include <cstring>
 

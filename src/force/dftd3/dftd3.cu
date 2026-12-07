@@ -33,13 +33,13 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "dftd3.cuh"
-#include "utilities/neighbor_capacity.cuh"
 #include "dftd3para.cuh"
 #include "dftd3zero_table.cuh"
 #include "force/neighbor.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/neighbor_capacity.cuh"
 #include <algorithm>
 #include <cctype>
 #include <cstring>

@@ -14,10 +14,10 @@
 */
 
 #include "model/box.cuh"
-#include "utilities/neighbor_capacity.cuh"
 #include "nep.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/neighbor_capacity.cuh"
 #include "utilities/nep_utilities.cuh"
 
 static __device__ void apply_mic_small_box(

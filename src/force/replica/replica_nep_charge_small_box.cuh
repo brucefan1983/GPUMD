@@ -20,10 +20,10 @@ force/nep_charge/nep_charge_small_box.cuh. Keep it in sync by hand.
 
 #pragma once
 #include "model/box.cuh"
-#include "utilities/neighbor_capacity.cuh"
 #include "replica_nep_charge_model.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/neighbor_capacity.cuh"
 #include "utilities/nep_utilities.cuh"
 
 static __device__ void apply_mic_small_box(

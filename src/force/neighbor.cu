@@ -23,9 +23,9 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "neighbor.cuh"
-#include "utilities/neighbor_capacity.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/neighbor_capacity.cuh"
 #include <algorithm>
 #include <cmath>
 #include <cstring>

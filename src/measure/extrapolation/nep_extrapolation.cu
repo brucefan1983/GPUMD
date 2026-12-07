@@ -24,10 +24,10 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "model/atom.cuh"
-#include "utilities/neighbor_capacity.cuh"
 #include "nep_extrapolation.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/neighbor_capacity.cuh"
 #include "utilities/nep_io/nep_model_file.cuh"
 #include "utilities/nep_utilities.cuh"
 #include "utilities/read_file.cuh"

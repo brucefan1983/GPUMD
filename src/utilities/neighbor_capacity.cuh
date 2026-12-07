@@ -19,9 +19,6 @@
 #include <cassert>
 #include <cstdio>
 
-// A full list must never be published or consumed after truncation. Fail on the
-// device before the first invalid store, without synchronizing the host in the
-// normal path. The trap keeps the check active even with NDEBUG.
 static __device__ __forceinline__ void gpu_neighbor_capacity_trap()
 {
 #ifdef USE_HIP
@@ -31,22 +28,22 @@ static __device__ __forceinline__ void gpu_neighbor_capacity_trap()
 #endif
 }
 
-#define GPU_CHECK_NEIGHBOR(slot, capacity)                                                       \
-  do {                                                                                           \
-    const int neighbor_slot_ = (slot);                                                           \
-    const int neighbor_capacity_ = (capacity);                                                   \
-    if (neighbor_slot_ < 0 || neighbor_slot_ >= neighbor_capacity_) {                            \
-      printf(                                                                                    \
-        "\nNeighbor List Error:\n"                                                               \
-        "    File:       %s\n"                                                                   \
-        "    Line:       %d\n"                                                                   \
-        "    Error text: %s %d.\n\n",                                                            \
-        __FILE__,                                                                                \
-        __LINE__,                                                                                \
-        neighbor_slot_ < 0 ? "Invalid neighbor index:"                                           \
-                           : "The number of neighbors exceeds the list capacity of",             \
-        neighbor_slot_ < 0 ? neighbor_slot_ : neighbor_capacity_);                               \
-      assert(false && "Neighbor list capacity exceeded");                                        \
-      gpu_neighbor_capacity_trap();                                                              \
-    }                                                                                            \
+#define GPU_CHECK_NEIGHBOR(slot, capacity)                                                         \
+  do {                                                                                             \
+    const int neighbor_slot_ = (slot);                                                             \
+    const int neighbor_capacity_ = (capacity);                                                     \
+    if (neighbor_slot_ < 0 || neighbor_slot_ >= neighbor_capacity_) {                              \
+      printf(                                                                                      \
+        "\nNeighbor List Error:\n"                                                                 \
+        "    File:       %s\n"                                                                     \
+        "    Line:       %d\n"                                                                     \
+        "    Error text: %s %d.\n\n",                                                              \
+        __FILE__,                                                                                  \
+        __LINE__,                                                                                  \
+        neighbor_slot_ < 0 ? "Invalid neighbor index:"                                             \
+                           : "The number of neighbors exceeds the list capacity of",               \
+        neighbor_slot_ < 0 ? neighbor_slot_ : neighbor_capacity_);                                 \
+      assert(false && "Neighbor list capacity exceeded");                                          \
+      gpu_neighbor_capacity_trap();                                                                \
+    }                                                                                              \
   } while (0)
