@@ -15,7 +15,7 @@
 
 /*----------------------------------------------------------------------------80
 Major contributors:
-  Zheyong Fan: Yeh-Berkowitz slab electrostatics.
+  Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
 #include "model/box.cuh"
@@ -157,7 +157,6 @@ __global__ void apply_correction(
     potential[n] += contribution.energy;
     fz[n] += contribution.force_z;
     D_real[n] += float(contribution.charge_derivative);
-    // Explicit strain contribution; charge derivatives enter through D_real.
     virial[n] += contribution.energy;
     virial[n + N] += contribution.energy;
     virial[n + 2 * N] -= contribution.energy;
@@ -211,7 +210,6 @@ void NEP_Slab::prepare(const Box& box, const GPU_Vector<double>& position)
     totals_.resize(3);
   }
 
-  // Validate coordinates before the neighbor and reciprocal-space kernels access them.
   find_bounds<<<blocks, block_size>>>(N, position.data(), partial_.data());
   GPU_CHECK_KERNEL
   finish_bounds<<<1, block_size>>>(blocks, partial_.data(), totals_.data());
