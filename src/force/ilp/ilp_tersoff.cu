@@ -376,24 +376,11 @@ static __global__ void ILP_neighbor(
       double rcutsq = ilp_para.rcutsq_ilp[type1][type2];
 
       if (group_label[n1] == group_label[n2] && d12sq < rcutsq && d12sq != 0) {
+        GPU_CHECK_NEIGHBOR(count, MAX_ILP_NEIGHBOR_CBN);
         ilp_neighbor_list[count++ * number_of_particles + n1] = n2;
       }
     }
     ilp_neighbor_number[n1] = count;
-
-    if (count > MAX_ILP_NEIGHBOR_CBN) {
-      // error, there are too many neighbors for some atoms,
-      printf("\n===== ILP neighbor number[%d] is greater than 3 =====\n", count);
-
-      int nei1 = ilp_neighbor_list[0 * number_of_particles + n1];
-      int nei2 = ilp_neighbor_list[1 * number_of_particles + n1];
-      int nei3 = ilp_neighbor_list[2 * number_of_particles + n1];
-      int nei4 = ilp_neighbor_list[3 * number_of_particles + n1];
-      printf(
-        "===== n1[%d] nei1[%d] nei2 [%d] nei3[%d] nei4[%d] =====\n", n1, nei1, nei2, nei3, nei4);
-      return;
-      // please check your configuration
-    }
   }
 }
 

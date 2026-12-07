@@ -300,7 +300,8 @@ static __global__ void find_force_eam_step1(
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
   float* g_Fp,
-  double* g_pe)
+  double* g_pe,
+  const int capacity)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1; // particle index
 
@@ -332,6 +333,7 @@ static __global__ void find_force_eam_step1(
           find_f(eam2006dai, d12, rho12);
         }
         rho += rho12;
+        GPU_CHECK_NEIGHBOR(count_local, capacity);
         g_NL_local[count_local++ * N + n1] = n2;
       }
     }
@@ -515,7 +517,8 @@ void EAM::compute(
       position_per_atom.data() + number_of_atoms,
       position_per_atom.data() + number_of_atoms * 2,
       eam_data.Fp.data(),
-      potential_per_atom.data());
+      potential_per_atom.data(),
+      static_cast<int>(eam_data.NL.size() / eam_data.NN.size()));
     GPU_CHECK_KERNEL
 
     find_force_eam_step2<0><<<grid_size, BLOCK_SIZE_FORCE>>>(
@@ -558,7 +561,8 @@ void EAM::compute(
       position_per_atom.data() + number_of_atoms,
       position_per_atom.data() + number_of_atoms * 2,
       eam_data.Fp.data(),
-      potential_per_atom.data());
+      potential_per_atom.data(),
+      static_cast<int>(eam_data.NL.size() / eam_data.NN.size()));
     GPU_CHECK_KERNEL
 
     find_force_eam_step2<1><<<grid_size, BLOCK_SIZE_FORCE>>>(
