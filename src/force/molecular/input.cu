@@ -21,6 +21,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "input.cuh"
+#include "model/atom.cuh"
 #include "utilities/error.cuh"
 #include "utilities/read_file.cuh"
 #include <algorithm>
@@ -553,17 +554,13 @@ void read_topology_sections(Records& file, int n, MolecularInput& data)
 
 } // namespace
 
-MolecularInput read_molecular_input(
-  const char* forcefield,
-  const char* topology,
-  const int number_of_atoms,
-  const std::vector<std::string>& atom_symbols)
+MolecularInput read_molecular_input(const char* forcefield, const char* topology, const Atom& atom)
 {
   MolecularInput data;
   const std::vector<std::string> symbols = read_forcefield(forcefield, data);
   Records file(topology);
   const int n = file.count("atoms");
-  if (n == 0 || n != number_of_atoms || static_cast<size_t>(n) != atom_symbols.size()) {
+  if (n == 0 || n != atom.number_of_atoms || static_cast<size_t>(n) != atom.cpu_type.size()) {
     file.fail("atom count must match model.xyz");
   }
   data.types_.resize(n);
@@ -572,7 +569,7 @@ MolecularInput read_molecular_input(
   for (int i = 0; i < n; ++i) {
     file.row(2, "<force-field type ID> <charge>");
     const int type = file.integer(0);
-    if (type >= data.num_types_ || symbols[type] != atom_symbols[i]) {
+    if (type >= data.num_types_ || symbols[type] != atom.get_symbol(i)) {
       file.fail("force-field type does not match atom " + std::to_string(i) + " in model.xyz");
     }
     const double charge = file.real(1);
