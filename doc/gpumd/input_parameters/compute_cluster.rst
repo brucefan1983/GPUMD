@@ -23,7 +23,7 @@ Parameters
 * :attr:`min_size` *(optional)* sets the minimum cluster atom count :math:`M \ge 1` (default ``1``) included in the reported cluster count, size moments, and histogram.
 * :attr:`histo` *(optional)* appends :math:`K` (:math:`1 \le K \le 1024`) cluster-count histogram columns covering sizes :math:`M, M+1, \dots, M+K-2` and an overflow tail bin :math:`s \ge M+K-1`.
 * :attr:`group` *(optional)* restricts the active atom set to :attr:`group_id` of :attr:`grouping_method`.
-* :attr:`types` *(optional)* restricts the active atom set to one or more chemical species symbols (evaluated dynamically from current atom types at each sampled step, supporting :ref:`mc <kw_mc>` runs). When both :attr:`group` and :attr:`types` are given, their intersection is used.
+* :attr:`types` *(optional)* restricts the active atom set to one or more chemical species symbols (evaluated dynamically from current atom types at each sampled step, supporting :ref:`mc <kw_mc>` runs). Symbols must belong to the runtime type mapping, and may refer to a type with no atoms in the initial structure. When both :attr:`group` and :attr:`types` are given, their intersection is used.
 
 Specify ``compute_cluster`` before each :ref:`run <kw_run>` that should produce output.
 For path-integral runs (:term:`PIMD`, :term:`RPMD`, and :term:`TRPMD`), the calculation uses the positions of bead 0, following :ref:`compute_rdf <kw_compute_rdf>`.

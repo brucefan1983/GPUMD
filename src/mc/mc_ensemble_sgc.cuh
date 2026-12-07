@@ -23,7 +23,6 @@ public:
     const std::vector<std::string>& tokens,
     int num_steps_mc,
     bool is_vcsgc,
-    std::vector<std::string>& species,
     std::vector<int>& types,
     std::vector<int>& num_atoms_species,
     std::vector<double>& mu_or_phi,
@@ -44,7 +43,6 @@ private:
   GPU_Vector<int> NN_ij;
   GPU_Vector<int> NL_ij;
   bool is_vcsgc = false;
-  std::vector<std::string> species;
   std::vector<int> types;
   std::vector<int> num_atoms_species;
   std::vector<double> mu_or_phi;
@@ -52,5 +50,5 @@ private:
   int index_new_species;
   double kappa;
 
-  bool allowed_species(std::string& species_found);
+  bool allowed_type(int type_found);
 };

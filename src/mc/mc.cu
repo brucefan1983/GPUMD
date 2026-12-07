@@ -148,17 +148,13 @@ static std::vector<std::string> get_atom_symbols_in_nep(const std::string& poten
 void MC::check_species_sgc(
   std::vector<Group>& groups, Atom& atom, const std::string& potential_file_name)
 {
-  auto atom_symbols_in_nep = get_atom_symbols_in_nep(potential_file_name);
+  const auto atom_symbols_in_nep = get_atom_symbols_in_nep(potential_file_name);
+  if (atom_symbols_in_nep != atom.type_symbols) {
+    PRINT_INPUT_ERROR("The MC potential type mapping does not match the atom type mapping.");
+  }
   for (int s = 0; s < species.size(); ++s) {
-    bool allowed_species = false;
-    for (int n = 0; n < atom_symbols_in_nep.size(); ++n) {
-      if (species[s] == atom_symbols_in_nep[n]) {
-        allowed_species = true;
-        types[s] = n;
-        break;
-      }
-    }
-    if (!allowed_species) {
+    types[s] = atom.get_type(species[s]);
+    if (types[s] < 0) {
       PRINT_INPUT_ERROR("There are listed species not allowed in the NEP model.");
     }
   }
@@ -166,7 +162,7 @@ void MC::check_species_sgc(
   if (grouping_method < 0) {
     for (int s = 0; s < species.size(); ++s) {
       for (int n = 0; n < atom.number_of_atoms; ++n) {
-        if (atom.cpu_atom_symbol[n] == species[s]) {
+        if (atom.cpu_type[n] == types[s]) {
           ++num_atoms_species[s];
         }
       }
@@ -176,7 +172,7 @@ void MC::check_species_sgc(
       for (int k = 0; k < groups[grouping_method].cpu_size[group_id]; ++k) {
         int n =
           groups[grouping_method].cpu_contents[groups[grouping_method].cpu_size_sum[group_id] + k];
-        if (atom.cpu_atom_symbol[n] == species[s]) {
+        if (atom.cpu_type[n] == types[s]) {
           ++num_atoms_species[s];
         }
       }
@@ -325,7 +321,6 @@ void MC::parse_mc(
       tokens,
       num_steps_mc,
       false,
-      species,
       types,
       num_atoms_species,
       mu_or_phi,
@@ -334,14 +329,6 @@ void MC::parse_mc(
   } else if (mc_ensemble_type == 2) {
     check_species_sgc(groups, atom, potential_file_name);
     mc_ensemble.reset(new MC_Ensemble_SGC(
-      tokens,
-      num_steps_mc,
-      true,
-      species,
-      types,
-      num_atoms_species,
-      mu_or_phi,
-      kappa,
-      potential_file_name));
+      tokens, num_steps_mc, true, types, num_atoms_species, mu_or_phi, kappa, potential_file_name));
   }
 }
