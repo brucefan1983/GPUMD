@@ -24,6 +24,7 @@ Major contributors:
 #include "box.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -145,14 +146,13 @@ int Atom::get_type(const std::string& symbol) const
   return -1;
 }
 
-int Atom::number_of_type(std::string& symbol)
+int Atom::number_of_type(const std::string& symbol) const
 {
-  int sum = 0;
-  for (int i = 0; i < number_of_atoms; i++) {
-    if (cpu_atom_symbol[i] == symbol)
-      sum++;
+  const int type_index = get_type(symbol);
+  if (type_index < 0) {
+    return 0;
   }
-  return sum;
+  return static_cast<int>(std::count(cpu_type.begin(), cpu_type.end(), type_index));
 }
 
 static __global__ void gpu_update_unwrapped_position(

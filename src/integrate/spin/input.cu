@@ -81,14 +81,13 @@ bool is_langevin_spin_option(const char* value)
 void print_spin_mass_factors(const Atom& atom, const std::vector<double>& mass_factor_by_type)
 {
   for (std::size_t type = 0; type < mass_factor_by_type.size(); ++type) {
-    for (int atom_index = 0; atom_index < atom.number_of_atoms; ++atom_index) {
-      if (atom.cpu_type[atom_index] == static_cast<int>(type)) {
-        printf(
-          "    spin mass factor for %s is %g.\n",
-          atom.cpu_atom_symbol[atom_index].c_str(),
-          mass_factor_by_type[type]);
-        break;
-      }
+    if (
+      std::find(atom.cpu_type.begin(), atom.cpu_type.end(), static_cast<int>(type)) !=
+      atom.cpu_type.end()) {
+      printf(
+        "    spin mass factor for %s is %g.\n",
+        atom.type_symbols[type].c_str(),
+        mass_factor_by_type[type]);
     }
   }
 }
@@ -137,7 +136,7 @@ Spin_Ensemble::Spin_Ensemble(
     args.push_back(token.c_str());
   const char** param = args.data();
   spin_lattice_enabled = !nve || use_spin_tspin;
-  spin_mass_factor_by_type.assign(atom.cpu_type_size.size(), 1.0);
+  spin_mass_factor_by_type.assign(atom.type_symbols.size(), 1.0);
   spin_seed = 12345;
   spin_sib_alpha = 0.0;
   spin_dynamics_gamma = 2.0 * 1000.0 / (HBAR * TIME_UNIT_CONVERSION);
@@ -199,20 +198,16 @@ Spin_Ensemble::Spin_Ensemble(
             spin_mass_factor_by_type.begin(), spin_mass_factor_by_type.end(), common_factor);
           index += 2;
         } else {
-          std::vector<int> configured(atom.cpu_type_size.size(), 0);
+          std::vector<int> configured(atom.type_symbols.size(), 0);
           ++index;
           while (index < num_param && !is_tspin_option(param[index])) {
             if (index + 1 >= num_param || is_tspin_option(param[index + 1])) {
               PRINT_INPUT_ERROR("Element-wise TSPIN mass_factor requires element-value pairs.");
             }
-            int type = -1;
-            for (int atom_index = 0; atom_index < atom.number_of_atoms; ++atom_index) {
-              if (atom.cpu_atom_symbol[atom_index] == param[index]) {
-                type = atom.cpu_type[atom_index];
-                break;
-              }
-            }
-            if (type < 0) {
+            const int type = atom.get_type(param[index]);
+            if (
+              type < 0 ||
+              std::find(atom.cpu_type.begin(), atom.cpu_type.end(), type) == atom.cpu_type.end()) {
               PRINT_INPUT_ERROR("Unknown element in TSPIN mass_factor.");
             }
             if (configured[type] != 0) {
