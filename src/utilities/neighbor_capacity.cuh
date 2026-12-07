@@ -19,15 +19,6 @@
 #include <cassert>
 #include <cstdio>
 
-static __device__ __forceinline__ void gpu_neighbor_capacity_trap()
-{
-#ifdef USE_HIP
-  __builtin_trap();
-#else
-  __trap();
-#endif
-}
-
 #define GPU_CHECK_NEIGHBOR(slot, capacity)                                                         \
   do {                                                                                             \
     const int neighbor_slot_ = (slot);                                                             \
@@ -44,6 +35,6 @@ static __device__ __forceinline__ void gpu_neighbor_capacity_trap()
                            : "The number of neighbors exceeds the list capacity of",               \
         neighbor_slot_ < 0 ? neighbor_slot_ : neighbor_capacity_);                                 \
       assert(false && "Neighbor list capacity exceeded");                                          \
-      gpu_neighbor_capacity_trap();                                                                \
+      gpuTrap();                                                                                   \
     }                                                                                              \
   } while (0)
