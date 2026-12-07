@@ -359,7 +359,7 @@ void print_nep_boundaries(const std::vector<Structure>& structures)
   printf("Number of PPP configurations = %d.\n", num_ppp);
   printf("Number of FFF configurations = %d.\n", num_fff);
   if (num_ppf > 0) {
-    printf("Number of PPF configurations = %d (Yeh-Berkowitz slab correction).\n", num_ppf);
+    printf("Number of PPF configurations = %d.\n", num_ppf);
   }
 }
 
