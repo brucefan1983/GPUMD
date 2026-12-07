@@ -310,11 +310,7 @@ void transfer(void* dst, int dst_gpu, const void* src, int src_gpu, size_t bytes
     CHECK(gpuMemcpy(dst, src, bytes, gpuMemcpyDeviceToDevice));
   } else {
     // The runtime stages through host memory if direct peer transfer is unavailable.
-#ifdef USE_HIP
-    CHECK(hipMemcpyPeer(dst, dst_gpu, src, src_gpu, bytes));
-#else
-    CHECK(cudaMemcpyPeer(dst, dst_gpu, src, src_gpu, bytes));
-#endif
+    CHECK(gpuMemcpyPeer(dst, dst_gpu, src, src_gpu, bytes));
   }
 }
 } // namespace
@@ -393,8 +389,6 @@ void NEP_Spin_MultiGPU::compute(
   const int n = type.size();
   if (n != atoms_ || position.size() != size_t(n) * 3 || spin.size() != size_t(n) * 3)
     PRINT_INPUT_ERROR("NEP-Spin multi-GPU atom count mismatch.");
-  if (!(box.pbc_x && box.pbc_y && box.pbc_z))
-    PRINT_INPUT_ERROR("NEP_Spin requires periodic boundary conditions in all three directions.");
   bool repartition = !partition_valid_ || !std::equal(box.cpu_h, box.cpu_h + 9, partition_box_);
   if (!repartition) {
     partition_changed_.fill(0);
@@ -434,19 +428,14 @@ void NEP_Spin_MultiGPU::compute(
       cell_count_,
       cell_sum_,
       order_);
-#ifdef USE_HIP
-    CHECK(hipStreamSynchronize(partition_stream_));
-#else
-    CHECK(cudaStreamSynchronize(partition_stream_));
-#endif
+    CHECK(gpuStreamSynchronize(partition_stream_));
     prefix_.resize(cells + 1);
     cell_sum_.copy_to_host(prefix_.data(), cells);
     prefix_[cells] = n;
     const int longitudinal = bins[direction_];
     const int transverse = cells / longitudinal;
     // Four half-cutoff cells span 2*rc; the fifth supplies displacement
-    // skin plus a rounding margin. If halos overlap, copy each global atom once and retain full
-    // PBC.
+    // skin plus a rounding margin. If halos overlap, copy each global atom once.
     constexpr int halo = 5;
     for (int gpu = 0; gpu < devices_; ++gpu) {
       Domain& dom = *domains_[gpu];

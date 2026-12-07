@@ -157,6 +157,7 @@ class Neighbor
 public:
   GPU_Vector<int> NN, NL; // global neighbor list
   void initialize(const double rc, const int num_atoms, const int num_neighbors);
+  void invalidate() { valid_ = false; }
   double get_skin() const;
   int get_capacity() const;
   void find_neighbor_global(
@@ -178,7 +179,11 @@ private:
   GPU_Vector<int> cell_count_sum; // for cell list
   GPU_Vector<int> cell_contents;  // for cell list
   GPU_Vector<double> x0, y0, z0;  // for checking atom distance
-  int check_atom_distance(Box& box, const double* x, const double* y, const double* z);
+  Box box_at_build_{};
+  double cutoff_at_build_ = 0.0;
+  bool valid_ = false;
+  int check_atom_distance(
+    const double rc, const Box& box, const double* x, const double* y, const double* z);
 };
 
 struct NeighborRequirement {
@@ -194,6 +199,7 @@ public:
   NeighborManager();
   void initialize(const double rc, const int num_atoms, const int num_neighbors);
   void update(Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position_per_atom);
+  void invalidate() { neighbor.invalidate(); }
   const GPU_Vector<int>& get_candidate_NN() const;
   const GPU_Vector<int>& get_candidate_NL() const;
   void set_candidate_capacity(const int capacity);

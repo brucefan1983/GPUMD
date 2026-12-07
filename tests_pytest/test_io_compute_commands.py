@@ -3,15 +3,10 @@
 Confirms each keyword runs without error (exit code 0) and produces a parseable output file of
 the expected shape -- not physical correctness. See io_helpers.py's module docstring.
 
-GPUMD enforces a stricter constraint than plain minimum-image convention for the RDF-family
-commands (compute_rdf/adf/angular_rdf): box thickness must be >= 2.5x the cutoff in every
-periodic direction ("The box has a thickness < 2.5 RDF radial cutoffs in a periodic direction",
-confirmed against the real binary). bulk_C's box is the thinnest of this suite's structures, so
-rather than shrinking the cutoff to fit it (which would only ever sample the first coordination
-shell, not a representative RDF), these three cases request a 2x2x2 repeat of whatever structure
-they run against (CommandIOCase.repeat) to get enough headroom for a cutoff that spans a few
-coordination shells uniformly across all structures. compute_orientorder shares the same nominal
-cutoff for simplicity but has no such thickness constraint, so it runs unrepeated.
+The RDF-family commands, compute_sro, compute_cna, compute_cluster, and compute_orientorder
+require periodic box thicknesses greater than twice the search cutoff. The RDF-family and
+cluster cases repeat each structure 2x2x2 for the common cutoff.
+compute_orientorder uses a smaller cutoff that fits the unrepeated structures.
 
 compute_elastic runs a few tens of seconds per case (single-GPU measurement) -- comfortably
 `fast`. Crystalline structures only (bulk_C, bulk_perovskite); bulk_water is skipped below since
@@ -31,8 +26,7 @@ from test_parsing import read_dpdt_out
 
 pytestmark = pytest.mark.fast
 
-SAFE_CUTOFF = 1.6  # Angstrom; small, universally-safe cutoff for cutoff-based commands that
-# aren't subject to the RDF-family thickness constraint (currently just compute_orientorder).
+SAFE_CUTOFF = 1.6  # Angstrom; fits all unrepeated structures for compute_orientorder.
 RDF_CUTOFF = 3.0  # Angstrom; see module docstring -- paired with CommandIOCase.repeat=(2, 2, 2)
 # on the RDF-family cases below to give every structure enough box thickness for it.
 
@@ -78,6 +72,16 @@ COMPUTE_COMMAND_CASES = [
         # here, so 3 total; more with multiple species) on top of [radius, whole-system RDF].
         parse_check=lambda p: _check_columns(p, ncols=2, exact=False)),
     CommandIOCase(
+        name='compute_sro', repeat=(2, 2, 2),
+        run_in_lines=[('compute_sro', [BASE_N_STEPS, 2.0, RDF_CUTOFF])],
+        expected_output_files=['sro.out'],
+        parse_check=lambda p: _check_columns(p, ncols=3, exact=False)),
+    CommandIOCase(
+        name='compute_cna', repeat=(2, 2, 2),
+        run_in_lines=[('compute_cna', [BASE_N_STEPS, 'adaptive', 'rc_max', RDF_CUTOFF, 'diamond'])],
+        expected_output_files=['cna.out'],
+        parse_check=lambda p: _check_columns(p, ncols=8)),
+    CommandIOCase(
         # interval must be small enough to actually sample within io_helpers.BASE_N_STEPS, or
         # adf.out is silently written empty rather than erroring (confirmed against the real
         # binary).
@@ -106,6 +110,11 @@ COMPUTE_COMMAND_CASES = [
         name='compute_orientorder', n_groups=0,
         run_in_lines=[('compute_orientorder', [10, 'cutoff', SAFE_CUTOFF, 1, 4, 0, 0, 0])],
         expected_output_files=['orientorder.out']),
+    CommandIOCase(
+        name='compute_cluster', repeat=(2, 2, 2),
+        run_in_lines=[('compute_cluster', [BASE_N_STEPS, RDF_CUTOFF, 'histo', 4])],
+        expected_output_files=['cluster.out'],
+        parse_check=lambda p: _check_columns(p, ncols=11)),
     CommandIOCase(
         name='compute', n_groups=1, run_in_lines=[('compute', [0, 1, 1, 'temperature'])],
         expected_output_files=['compute.out'], parse_check=lambda p: _check_columns(p, ncols=3)),
@@ -148,6 +157,8 @@ TOO_LONG_SAMPLING_INTERVALS = [
      'RDF sampling interval should not exceed the number of MD steps'),
     ('compute_angular_rdf', [RDF_CUTOFF, 21, 21, BASE_N_STEPS + 1],
      'Angular RDF sampling interval should not exceed the number of MD steps'),
+    ('compute_cluster', [BASE_N_STEPS + 1, RDF_CUTOFF],
+     'Cluster sampling interval should not exceed the number of MD steps'),
 ]
 
 

@@ -41,9 +41,14 @@ public:
 
   std::vector<bool> has_bec;
 
+  const GPU_Vector<double>& slab_factor() const { return slab_factor_; }
+
   void construct(const Dataset& dataset, const std::vector<NEP_Charge_Labels>& labels);
   std::vector<float> get_rmse_charge(NEP_Charge_Parameters& para, Dataset& dataset, int device_id);
   std::vector<float> get_rmse_bec(NEP_Charge_Parameters& para, Dataset& dataset, int device_id);
+
+private:
+  GPU_Vector<double> slab_factor_; // 2*pi*k_e/V per slab; zero for other configurations
 };
 
 void copy_nep_charge_predictions(NEP_Charge_Dataset& data, bool has_bec);

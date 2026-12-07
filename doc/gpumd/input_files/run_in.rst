@@ -76,6 +76,10 @@ Simulation setup
      - Set the initial velocities
      - Yes
      - N/A
+   * - :ref:`velocity_ramp <kw_velocity_ramp>`
+     - Add a linear velocity profile once
+     - Yes
+     - N/A
    * - :ref:`correct_velocity <kw_correct_velocity>`
      - Remove linear and angular momenta at regular intervals
      - No
@@ -126,6 +130,10 @@ Simulation setup
      - No
    * - :ref:`add_spring <kw_add_spring>`
      - Add spring interactions to selected atom groups
+     - No
+     - No
+   * - :ref:`add_indenter <kw_add_indenter>`
+     - Apply the repulsive force of a virtual indenter
      - No
      - No
    * - :ref:`deposit <kw_deposit>`
@@ -187,6 +195,10 @@ Actions
      - Compute time-averaged quantities in dynamic spatial bins
      - No
      - No
+   * - :ref:`compute_react_count <kw_compute_react_count>`
+     - Compute transient-bond species, bond, coordination, and reaction-event statistics
+     - No
+     - No
    * - :ref:`compute_adf <kw_compute_adf>`
      - Compute the angular distribution function (:term:`ADF`)
      - No
@@ -239,6 +251,10 @@ Actions
      - Compute Steinhardt bond-orientational order parameters
      - No
      - No
+   * - :ref:`compute_cluster <kw_compute_cluster>`
+     - Compute geometric cluster connectivity and size statistics
+     - No
+     - No
    * - :ref:`compute_hessian <kw_compute_hessian>`
      - Compute an analytic Cartesian Hessian
      - Yes
@@ -261,6 +277,14 @@ Actions
      - No
    * - :ref:`compute_rdf <kw_compute_rdf>`
      - Compute the radial distribution function (:term:`RDF`)
+     - No
+     - No
+   * - :ref:`compute_sro <kw_compute_sro>`
+     - Compute the Warren-Cowley short-range order parameters
+     - No
+     - No
+   * - :ref:`compute_cna <kw_compute_cna>`
+     - Compute crystal structure counts using Common Neighbor Analysis
      - No
      - No
    * - :ref:`compute_xrd <kw_compute_xrd>`

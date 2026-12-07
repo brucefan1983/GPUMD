@@ -256,7 +256,8 @@ void NEP_Replica_Model::find_neighbor_lists_small_box(
     small_box.r12.data() + size_x12 * 2,
     small_box.r12.data() + size_x12 * 3,
     small_box.r12.data() + size_x12 * 4,
-    small_box.r12.data() + size_x12 * 5);
+    small_box.r12.data() + size_x12 * 5,
+    REPLICA_SMALL_BOX_NEIGHBORS);
   GPU_CHECK_KERNEL
 }
 

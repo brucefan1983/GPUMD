@@ -298,6 +298,7 @@ NEP_Charge_VDW::NEP_Charge_VDW(
   }
   if (paramb.has_charge) {
     check_need_bec(run_input);
+    slab_.initialize(run_input, full_rc_radial);
     charge_para.two_alpha_over_sqrt_pi = 2.0f * charge_para.alpha / sqrt(float(PI));
     nep_data.D_real.resize(num_atoms);
     nep_data.charge.resize(num_atoms);
@@ -506,8 +507,10 @@ static __global__ void find_neighbor_list_large_box(
     if (d12_square >= rc_radial * rc_radial) {
       continue;
     }
+    GPU_CHECK_NEIGHBOR(count_radial, paramb.MN_radial);
     g_NL_radial[count_radial++ * N + n1] = n2;
     if (d12_square < rc_angular * rc_angular) {
+      GPU_CHECK_NEIGHBOR(count_angular, paramb.MN_angular);
       g_NL_angular[count_angular++ * N + n1] = n2;
     }
   }
@@ -1531,6 +1534,17 @@ void NEP_Charge_VDW::find_force_kspace(
       nep_data.D_real.data());
     GPU_CHECK_KERNEL
 
+    if (!box.pbc_z) {
+      slab_.add_correction(
+        box,
+        position_per_atom,
+        nep_data.charge,
+        potential_per_atom,
+        force_per_atom,
+        virial_per_atom,
+        nep_data.D_real);
+    }
+
     // Chain rule correction: D_real -= mean(D_real)
     zero_mean_D_real<<<1, 1024>>>(N, nep_data.D_real.data());
     GPU_CHECK_KERNEL
@@ -1787,7 +1801,8 @@ void NEP_Charge_VDW::compute_small_box(
     small_box_data.r12.data() + size_x12 * 2,
     small_box_data.r12.data() + size_x12 * 3,
     small_box_data.r12.data() + size_x12 * 4,
-    small_box_data.r12.data() + size_x12 * 5);
+    small_box_data.r12.data() + size_x12 * 5,
+    big_neighbor_size);
   GPU_CHECK_KERNEL
 
   static int num_calls = 0;
@@ -1963,30 +1978,20 @@ void NEP_Charge_VDW::compute_small_box(
 
 static bool get_expanded_box(const double rc, const Box& box, NEP_Charge_VDW::ExpandedBox& ebox)
 {
-  double volume = box.get_volume();
-  double thickness_x = volume / box.get_area(0);
-  double thickness_y = volume / box.get_area(1);
-  double thickness_z = volume / box.get_area(2);
-  ebox.num_cells[0] = box.pbc_x ? int(ceil(2.0 * rc / thickness_x)) : 1;
-  ebox.num_cells[1] = box.pbc_y ? int(ceil(2.0 * rc / thickness_y)) : 1;
-  ebox.num_cells[2] = box.pbc_z ? int(ceil(2.0 * rc / thickness_z)) : 1;
-
-  bool is_small_box = false;
-  if (box.pbc_x && thickness_x <= 2.5 * (rc + 1.0)) {
-    is_small_box = true;
-  }
-  if (box.pbc_y && thickness_y <= 2.5 * (rc + 1.0)) {
-    is_small_box = true;
-  }
-  if (box.pbc_z && thickness_z <= 2.5 * (rc + 1.0)) {
-    is_small_box = true;
-  }
-
+  const bool is_small_box = box.is_small_box(rc + 1.0);
   if (is_small_box) {
+    const double volume = box.get_volume();
+    const double thickness_x = volume / box.get_area(0);
+    const double thickness_y = volume / box.get_area(1);
+    const double thickness_z = volume / box.get_area(2);
+    ebox.num_cells[0] = box.pbc_x ? int(ceil(2.0 * rc / thickness_x)) : 1;
+    ebox.num_cells[1] = box.pbc_y ? int(ceil(2.0 * rc / thickness_y)) : 1;
+    ebox.num_cells[2] = box.pbc_z ? int(ceil(2.0 * rc / thickness_z)) : 1;
+
     if (thickness_x > 10 * rc || thickness_y > 10 * rc || thickness_z > 10 * rc) {
       std::cout << "Error:\n"
                 << "    The box has\n"
-                << "        a thickness < 2.5 radial cutoffs in a periodic direction.\n"
+                << "        a thickness <= 2 * (radial cutoff + skin) in a periodic direction.\n"
                 << "        and a thickness > 10 radial cutoffs in another direction.\n"
                 << "    Please increase the periodic direction(s).\n";
       exit(1);
@@ -2030,12 +2035,20 @@ void NEP_Charge_VDW::compute(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  if (!box.pbc_x || !box.pbc_y || !box.pbc_z) {
+  if (paramb.has_charge) {
+    if (!box.pbc_x || !box.pbc_y) {
+      PRINT_INPUT_ERROR("qNEP MD supports only pbc=\"T T T\" or pbc=\"T T F\".");
+    }
+    if (!box.pbc_z) {
+      slab_.prepare(box, position_per_atom);
+    }
+  } else if (!box.pbc_x || !box.pbc_y || !box.pbc_z) {
     PRINT_INPUT_ERROR("Cannot use non-periodic boundaries for vdW NEP models.");
   }
 
   const bool is_small_box = get_expanded_box(paramb.rc_radial, box, ebox);
   if (is_small_box) {
+    neighbor_manager.invalidate();
     // update small_box_data
     const int current_num_atoms = type.size();
     if (small_box_data.NN_radial.size() != current_num_atoms) {

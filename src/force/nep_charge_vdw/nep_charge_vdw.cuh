@@ -16,6 +16,7 @@
 #pragma once
 #include "force/ewald.cuh"
 #include "force/neighbor.cuh"
+#include "force/nep_slab.cuh"
 #include "force/potential.cuh"
 #include "pppm.cuh"
 #include "utilities/common.cuh"
@@ -155,6 +156,7 @@ private:
   Ewald ewald;
   PPPM_VDW pppm;
   NeighborManager neighbor_manager;
+  NEP_Slab slab_;
 
   void update_potential(float* parameters, ANN& ann);
 

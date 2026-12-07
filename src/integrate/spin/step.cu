@@ -108,7 +108,32 @@ __global__ void restore_modifiers(
     }
   }
 }
+
+__global__ void project_pressure_virial(int n, const double* virial, double* pressure_virial)
+{
+  const size_t i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n) {
+    for (int d = 0; d < 3; ++d) {
+      pressure_virial[i + d * size_t(n)] = virial[i + d * size_t(n)];
+      // The yx, zx and zy planes follow xy, xz and yz.
+      const size_t shear = i + (d + 3) * size_t(n);
+      pressure_virial[shear] = 0.5 * (virial[shear] + virial[shear + 3 * size_t(n)]);
+    }
+  }
+}
 } // namespace
+
+const GPU_Vector<double>& Spin_Ensemble::prepare_pressure_virial(const Atom& atom)
+{
+  if (pressure_virial_.size() == 0)
+    return atom.virial_per_atom;
+
+  const int n = atom.number_of_atoms;
+  project_pressure_virial<<<(n + 127) / 128, 128>>>(
+    n, atom.virial_per_atom.data(), pressure_virial_.data());
+  GPU_CHECK_KERNEL
+  return pressure_virial_;
+}
 
 void Spin_Ensemble::refresh_endpoint(
   double dt,
@@ -134,8 +159,6 @@ void Spin_Ensemble::refresh_endpoint(
     modifiers_.energy.data(),
     modifiers_.virial.data());
   GPU_CHECK_KERNEL
-  if (use_spin_sib)
-    spin_integrator->compute2(dt, atom);
   auto evaluate = [&]() {
     force.compute(box, atom, group);
     restore_modifiers<<<(n + 127) / 128, 128>>>(
@@ -151,15 +174,14 @@ void Spin_Ensemble::refresh_endpoint(
       atom.virial_per_atom.data());
     GPU_CHECK_KERNEL
   };
-  const bool coupled_glsd = use_spin_glsd && lattice_;
+  const bool midpoint = uses_lattice_midpoint();
   const Box endpoint_box = box;
-  if (coupled_glsd) {
+  if (midpoint) {
     endpoint_position_.copy_from_device(atom.position_per_atom.data());
     endpoint_images_.copy_from_device(atom.position_image.data());
     for (int i = 0; i < 9; ++i)
       box.cpu_h[i] = 0.5 * (start_box_.cpu_h[i] + endpoint_box.cpu_h[i]);
     box.get_inverse();
-    box.set_is_orthogonal();
     // Interpolate continuously, then wrap completely in the midpoint cell before force evaluation.
     midpoint_position<<<(n + 127) / 128, 128>>>(
       n,
@@ -171,6 +193,8 @@ void Spin_Ensemble::refresh_endpoint(
     atom.position_image.fill(0);
     evaluate();
   }
+  if (use_spin_sib)
+    spin_integrator->compute2(dt, atom);
   if (use_spin_glsd) {
     // With fixed geometry the predictor field already belongs to the midpoint.
     for (int iteration = 0;; ++iteration) {
@@ -183,19 +207,21 @@ void Spin_Ensemble::refresh_endpoint(
       evaluate();
     }
   }
-  if (coupled_glsd) {
+  if (midpoint) {
     box = endpoint_box;
     atom.position_per_atom.copy_from_device(endpoint_position_.data());
     atom.position_image.copy_from_device(endpoint_images_.data());
   }
   evaluate();
   atom.update_unwrapped_position(box);
+  if (midpoint && !lattice_)
+    return; // Coupled Verlet evaluates thermo after its final velocity update.
   find_thermo(
     box.get_volume(),
     group,
     atom.mass,
     atom.potential_per_atom,
     atom.velocity_per_atom,
-    atom.virial_per_atom,
+    prepare_pressure_virial(atom),
     thermo);
 }

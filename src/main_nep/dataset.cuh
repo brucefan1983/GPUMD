@@ -42,7 +42,7 @@ public:
   GPU_Vector<float> box;          // (expanded) box and inverse box (18 components)
   GPU_Vector<float> box_original; // (original) box (9 components)
   GPU_Vector<int> num_cell;       // number of cells in the expanded box (3 components)
-  GPU_Vector<int> pbc;            // 1 for PPP and 0 for FFF (one value per configuration)
+  GPU_Vector<int> pbc;            // Periodicity bit mask (one value per configuration)
 
   GPU_Vector<int> NN_radial;      // radial neighbor number
   GPU_Vector<int> NN_angular;     // angular neighbor number
@@ -98,7 +98,7 @@ public:
 private:
   void copy_structures(std::vector<Structure>& structures_input, int n1, int n2);
   void find_has_type(NEP_Parameters& para);
-  void find_Na(NEP_Parameters& para);
+  void find_Na();
   void initialize_gpu_data(NEP_Parameters& para);
   void find_neighbor(NEP_Parameters& para);
 };

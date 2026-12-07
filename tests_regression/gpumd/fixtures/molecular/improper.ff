@@ -1,0 +1,8 @@
+molecular 1 C
+cutoff 6
+types 1
+0 C
+pairs 1
+0 0 3.5 0
+improper_types 1
+0 3 -20

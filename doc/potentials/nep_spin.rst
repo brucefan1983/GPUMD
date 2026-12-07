@@ -191,6 +191,10 @@ The :ref:`lambda_v <kw_lambda_v>` objective uses all nine Cartesian residuals of
 The RMSE divides the sum of squared residuals by nine times the number of frames with a ``virial`` label; unlabeled frames do not contribute.
 For the training loss, the structure ``weight`` multiplies every residual and :ref:`lambda_shear <kw_lambda_shear>` also multiplies each off-diagonal residual before squaring.
 
+For NPT molecular dynamics, the barostat uses the symmetric part
+:math:`(\mathbf{W} + \mathbf{W}^{T})/2` of the potential virial.
+The force calculation and the per-atom ``dump_xyz`` virial retain all nine components.
+
 Spin loss terms
 ===============
 
@@ -282,8 +286,9 @@ Molecular dynamics
 Load the exported model with ``potential nep.txt`` and provide Cartesian
 magnetic moments through ``spin:R:3`` in :ref:`model.xyz <model_xyz>`.
 The ``nve`` and ``nvt_nhc`` ensembles evolve positions and velocities while
-keeping the magnetic moments fixed. Only one potential is allowed, and all
-three cell directions must be periodic.
+keeping the magnetic moments fixed. Only one potential is allowed.
+The potential follows the per-direction ``pbc`` flags in ``model.xyz``.
+For example, ``pbc="T T F"`` gives a slab with free boundaries along the third cell vector.
 
 Atoms whose elements are absent from ``spin_type`` have zero effective spin.
 Their input spin values are ignored; they still contribute geometric

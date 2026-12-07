@@ -31,6 +31,8 @@ public:
 
   double get_temperature1() const;
   double get_temperature2() const;
+  static void remove_center_of_mass_velocity(
+    const GPU_Vector<double>& mass, GPU_Vector<double>& velocity_per_atom);
 
   void initialize_run(
     const double time_step, Atom& atom, Box& box, const std::vector<Group>& group) override;

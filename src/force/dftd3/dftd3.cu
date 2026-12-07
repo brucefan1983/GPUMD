@@ -38,6 +38,7 @@ Major contributors:
 #include "force/neighbor.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
+#include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
 #include <cctype>
@@ -380,31 +381,21 @@ void __global__ add_dftd3_force_extra_small_box(
 
 bool get_expanded_box(const double rc, const Box& box, DFTD3::ExpandedBox& ebox)
 {
-  double volume = box.get_volume();
-  double thickness_x = volume / box.get_area(0);
-  double thickness_y = volume / box.get_area(1);
-  double thickness_z = volume / box.get_area(2);
-  ebox.num_cells[0] = box.pbc_x ? int(ceil(2.0 * rc / thickness_x)) : 1;
-  ebox.num_cells[1] = box.pbc_y ? int(ceil(2.0 * rc / thickness_y)) : 1;
-  ebox.num_cells[2] = box.pbc_z ? int(ceil(2.0 * rc / thickness_z)) : 1;
-
-  bool is_small_box = false;
-  if (box.pbc_x && thickness_x <= 2.5 * rc) {
-    is_small_box = true;
-  }
-  if (box.pbc_y && thickness_y <= 2.5 * rc) {
-    is_small_box = true;
-  }
-  if (box.pbc_z && thickness_z <= 2.5 * rc) {
-    is_small_box = true;
-  }
-
+  const bool is_small_box = box.is_small_box(rc);
   if (is_small_box) {
+    const double volume = box.get_volume();
+    const double thickness_x = volume / box.get_area(0);
+    const double thickness_y = volume / box.get_area(1);
+    const double thickness_z = volume / box.get_area(2);
+    ebox.num_cells[0] = box.pbc_x ? int(ceil(2.0 * rc / thickness_x)) : 1;
+    ebox.num_cells[1] = box.pbc_y ? int(ceil(2.0 * rc / thickness_y)) : 1;
+    ebox.num_cells[2] = box.pbc_z ? int(ceil(2.0 * rc / thickness_z)) : 1;
+
     if (thickness_x > 10 * rc || thickness_y > 10 * rc || thickness_z > 10 * rc) {
       std::cout << "Error:\n"
                 << "    The box has\n"
-                << "        a thickness < 2.5 radial cutoffs in a periodic direction.\n"
-                << "        and a thickness > 10 radial cutoffs in another direction.\n"
+                << "        a thickness <= 2 D3 cutoffs in a periodic direction.\n"
+                << "        and a thickness > 10 D3 cutoffs in another direction.\n"
                 << "    Please increase the periodic direction(s).\n";
       exit(1);
     }
@@ -474,7 +465,8 @@ static __global__ void find_neighbor_list_small_box(
   float* g_z12_radial,
   float* g_x12_angular,
   float* g_y12_angular,
-  float* g_z12_angular)
+  float* g_z12_angular,
+  const int capacity)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < N) {
@@ -504,6 +496,7 @@ static __global__ void find_neighbor_list_small_box(
 
             float distance_square = x12 * x12 + y12 * y12 + z12 * z12;
             if (distance_square < rc_radial_sq) {
+              GPU_CHECK_NEIGHBOR(count_radial, capacity);
               g_NL_radial[count_radial * N + n1] = n2;
               g_x12_radial[count_radial * N + n1] = x12;
               g_y12_radial[count_radial * N + n1] = y12;
@@ -511,6 +504,7 @@ static __global__ void find_neighbor_list_small_box(
               count_radial++;
             }
             if (distance_square < rc_angular_sq) {
+              GPU_CHECK_NEIGHBOR(count_angular, capacity);
               g_NL_angular[count_angular * N + n1] = n2;
               g_x12_angular[count_angular * N + n1] = x12;
               g_y12_angular[count_angular * N + n1] = y12;
@@ -627,12 +621,15 @@ __global__ void find_dftd3_coordination_number_large_box(
   int cell_id_z;
   find_cell_id(box, x1, y1, z1, 2.0f / rc, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
 
-  const int z_lim = box.pbc_z ? 2 : 0;
-  const int y_lim = box.pbc_y ? 2 : 0;
-  const int x_lim = box.pbc_x ? 2 : 0;
-  for (int zz = -z_lim; zz <= z_lim; ++zz) {
-    for (int yy = -y_lim; yy <= y_lim; ++yy) {
-      for (int xx = -x_lim; xx <= x_lim; ++xx) {
+  int z_begin, z_end;
+  int y_begin, y_end;
+  int x_begin, x_end;
+  get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
+  get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
+  get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
+  for (int zz = z_begin; zz < z_end; ++zz) {
+    for (int yy = y_begin; yy < y_end; ++yy) {
+      for (int xx = x_begin; xx < x_end; ++xx) {
         int neighbor_cell =
           find_neighbor_cell(cell_id, cell_id_x, cell_id_y, cell_id_z, nx, ny, nz, xx, yy, zz);
         const int num_atoms_neighbor_cell = g_cell_count[neighbor_cell];
@@ -725,12 +722,15 @@ __global__ void find_dftd3_force_large_box(
   int cell_id_z;
   find_cell_id(box, x1, y1, z1, 2.0f / rc, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
 
-  const int z_lim = box.pbc_z ? 2 : 0;
-  const int y_lim = box.pbc_y ? 2 : 0;
-  const int x_lim = box.pbc_x ? 2 : 0;
-  for (int zz = -z_lim; zz <= z_lim; ++zz) {
-    for (int yy = -y_lim; yy <= y_lim; ++yy) {
-      for (int xx = -x_lim; xx <= x_lim; ++xx) {
+  int z_begin, z_end;
+  int y_begin, y_end;
+  int x_begin, x_end;
+  get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
+  get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
+  get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
+  for (int zz = z_begin; zz < z_end; ++zz) {
+    for (int yy = y_begin; yy < y_end; ++yy) {
+      for (int xx = x_begin; xx < x_end; ++xx) {
         int neighbor_cell =
           find_neighbor_cell(cell_id, cell_id_x, cell_id_y, cell_id_z, nx, ny, nz, xx, yy, zz);
         const int num_atoms_neighbor_cell = g_cell_count[neighbor_cell];
@@ -870,12 +870,15 @@ __global__ void find_dftd3_force_extra_large_box(
   int cell_id_z;
   find_cell_id(box, x1, y1, z1, 2.0f / rc, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
 
-  const int z_lim = box.pbc_z ? 2 : 0;
-  const int y_lim = box.pbc_y ? 2 : 0;
-  const int x_lim = box.pbc_x ? 2 : 0;
-  for (int zz = -z_lim; zz <= z_lim; ++zz) {
-    for (int yy = -y_lim; yy <= y_lim; ++yy) {
-      for (int xx = -x_lim; xx <= x_lim; ++xx) {
+  int z_begin, z_end;
+  int y_begin, y_end;
+  int x_begin, x_end;
+  get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
+  get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
+  get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
+  for (int zz = z_begin; zz < z_end; ++zz) {
+    for (int yy = y_begin; yy < y_end; ++yy) {
+      for (int xx = x_begin; xx < x_end; ++xx) {
         int neighbor_cell =
           find_neighbor_cell(cell_id, cell_id_x, cell_id_y, cell_id_z, nx, ny, nz, xx, yy, zz);
         const int num_atoms_neighbor_cell = g_cell_count[neighbor_cell];
@@ -996,7 +999,8 @@ void DFTD3::compute_small_box(
     r12.data() + size_x12 * 2,
     r12.data() + size_x12 * 3,
     r12.data() + size_x12 * 4,
-    r12.data() + size_x12 * 5);
+    r12.data() + size_x12 * 5,
+    MN);
   GPU_CHECK_KERNEL
 
   find_dftd3_coordination_number_small_box<<<(N - 1) / 64 + 1, 64>>>(
@@ -1274,6 +1278,9 @@ void DFTD3::initialize(
   const std::string& potential_file_name,
   const std::string& damping)
 {
+  if (!(rc_coordination_number > 0.0f && rc_potential >= rc_coordination_number)) {
+    PRINT_INPUT_ERROR("dftd3 requires 0 < coordination number cutoff <= potential cutoff.");
+  }
   rc_radial = rc_potential;
   rc_angular = rc_coordination_number;
 

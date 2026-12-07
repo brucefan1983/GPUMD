@@ -188,25 +188,6 @@ static void computeGPUMD_(
   }
 }
 
-static bool check_if_small_box(const double rc, const Box& box)
-{
-  double volume = box.get_volume();
-  double thickness_x = volume / box.get_area(0);
-  double thickness_y = volume / box.get_area(1);
-  double thickness_z = volume / box.get_area(2);
-  bool is_small_box = false;
-  if (box.pbc_x && thickness_x <= 2.5 * (rc + 1.0)) {
-    is_small_box = true;
-  }
-  if (box.pbc_y && thickness_y <= 2.5 * (rc + 1.0)) {
-    is_small_box = true;
-  }
-  if (box.pbc_z && thickness_z <= 2.5 * (rc + 1.0)) {
-    is_small_box = true;
-  }
-  return is_small_box;
-}
-
 NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
 {
   // init GPUMD settings, like zbl
@@ -359,7 +340,8 @@ static __global__ void valid_nl_(
   const double* __restrict__ g_z,
   float* __restrict__ nl_dx,
   float* __restrict__ nl_dy,
-  float* __restrict__ nl_dz)
+  float* __restrict__ nl_dz,
+  const int capacity)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1; // particle index
   if (n1 < N2) {
@@ -369,6 +351,7 @@ static __global__ void valid_nl_(
     float z1 = (float)g_z[n1];
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
+      GPU_CHECK_NEIGHBOR(i1, capacity);
       int n2 = g_neighbor_list[n1 + number_of_particles * i1];
       float x12 = (float)g_x[n2] - x1;
       float y12 = (float)g_y[n2] - y1;
@@ -475,7 +458,7 @@ void NNAP::compute(
   GPU_Vector<double>& force,
   GPU_Vector<double>& virial)
 {
-  if (check_if_small_box(rc, box)) {
+  if (box.is_small_box(rc + neighbor.get_skin())) {
     printf("Cannot use small box for NNAP.\n");
     exit(1);
   }
@@ -497,7 +480,8 @@ void NNAP::compute(
     position.data() + number_of_atoms * 2,
     nl_dx.data(),
     nl_dy.data(),
-    nl_dz.data());
+    nl_dz.data(),
+    nn_max);
   GPU_CHECK_KERNEL
 
   // invoke NNAP_cuda.computeGPUMD(...)

@@ -11,6 +11,7 @@ NEP = Path(os.environ.get("NEP_COMMAND", ROOT / "src" / "nep"))
 NEP_IN = """\
 type 2 Fe Ge
 version 4
+model nep_spin
 spin_version 1
 spin_type Fe
 cutoff 6.0 5.0

@@ -33,6 +33,7 @@ Major contributors:
 #define gpuFreeHost hipHostFree
 #define gpuMemcpy hipMemcpy
 #define gpuMemcpyAsync hipMemcpyAsync
+#define gpuMemcpyPeer hipMemcpyPeer
 #define gpuMemcpy2DAsync hipMemcpy2DAsync
 #define gpuMemcpyFromSymbol hipMemcpyFromSymbol
 #define gpuMemcpyToSymbol hipMemcpyToSymbol
@@ -42,12 +43,15 @@ Major contributors:
 #define gpuMemcpyHostToHost hipMemcpyHostToHost
 #define gpuMemcpyDeviceToDevice hipMemcpyDeviceToDevice
 #define gpuMemset hipMemset
+#define gpuMemGetInfo hipMemGetInfo
 
 // error handling
 #define gpuError_t hipError_t
 #define gpuSuccess hipSuccess
+#define gpuErrorMemoryAllocation hipErrorOutOfMemory
 #define gpuGetErrorString hipGetErrorString
 #define gpuGetLastError hipGetLastError
+#define gpuTrap __builtin_trap
 
 // device manipulation
 #define gpuSetDevice hipSetDevice
@@ -58,6 +62,9 @@ Major contributors:
 #define gpuDeviceCanAccessPeer hipDeviceCanAccessPeer
 #define gpuDeviceEnablePeerAccess hipDeviceEnablePeerAccess
 #define gpuDeviceSynchronize hipDeviceSynchronize
+#define gpuDeviceGetLimit hipDeviceGetLimit
+#define gpuDeviceSetLimit hipDeviceSetLimit
+#define gpuLimitStackSize hipLimitStackSize
 
 // stream
 #define gpuStream_t hipStream_t
@@ -80,6 +87,7 @@ Major contributors:
 #define gpurandState hiprandState
 #define gpurand_normal_double hiprand_normal_double
 #define gpurand_normal hiprand_normal
+#define gpurand_uniform hiprand_uniform
 #define gpurand_init hiprand_init
 
 // blas
@@ -95,6 +103,7 @@ Major contributors:
 #define GPUBLAS_OP_T HIPBLAS_OP_T
 
 // lapack
+#define gpuFloatComplex hipFloatComplex
 #define gpuDoubleComplex hipDoubleComplex
 #define gpusolverDnHandle_t hipsolverDnHandle_t
 #define gpusolverDnCreate hipsolverDnCreate
@@ -113,6 +122,8 @@ Major contributors:
 #define gpusolverDnZheevd hipsolverDnZheevd
 #define gpusolverDnDsyevj_bufferSize hipsolverDnDsyevj_bufferSize
 #define gpusolverDnDsyevj hipsolverDnDsyevj
+#define gpusolverDnCheevjBatched_bufferSize hipsolverDnCheevjBatched_bufferSize
+#define gpusolverDnCheevjBatched hipsolverDnCheevjBatched
 #define gpusolverDnZheevjBatched_bufferSize hipsolverDnZheevjBatched_bufferSize
 #define gpusolverDnZheevjBatched hipsolverDnZheevjBatched
 
@@ -156,6 +167,7 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define gpuFreeHost cudaFreeHost
 #define gpuMemcpy cudaMemcpy
 #define gpuMemcpyAsync cudaMemcpyAsync
+#define gpuMemcpyPeer cudaMemcpyPeer
 #define gpuMemcpy2DAsync cudaMemcpy2DAsync
 #define gpuMemcpyFromSymbol cudaMemcpyFromSymbol
 #define gpuMemcpyToSymbol cudaMemcpyToSymbol
@@ -165,12 +177,15 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define gpuMemcpyHostToHost cudaMemcpyHostToHost
 #define gpuMemcpyDeviceToDevice cudaMemcpyDeviceToDevice
 #define gpuMemset cudaMemset
+#define gpuMemGetInfo cudaMemGetInfo
 
 // error handling
 #define gpuError_t cudaError_t
 #define gpuSuccess cudaSuccess
+#define gpuErrorMemoryAllocation cudaErrorMemoryAllocation
 #define gpuGetErrorString cudaGetErrorString
 #define gpuGetLastError cudaGetLastError
+#define gpuTrap __trap
 
 // device manipulation
 #define gpuSetDevice cudaSetDevice
@@ -181,6 +196,9 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define gpuDeviceCanAccessPeer cudaDeviceCanAccessPeer
 #define gpuDeviceEnablePeerAccess cudaDeviceEnablePeerAccess
 #define gpuDeviceSynchronize cudaDeviceSynchronize
+#define gpuDeviceGetLimit cudaDeviceGetLimit
+#define gpuDeviceSetLimit cudaDeviceSetLimit
+#define gpuLimitStackSize cudaLimitStackSize
 
 // stream
 #define gpuStream_t cudaStream_t
@@ -203,6 +221,7 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define gpurandState curandState
 #define gpurand_normal_double curand_normal_double
 #define gpurand_normal curand_normal
+#define gpurand_uniform curand_uniform
 #define gpurand_init curand_init
 
 // blas
@@ -221,6 +240,7 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define GPUBLAS_OP_T CUBLAS_OP_T
 
 // lapack
+#define gpuFloatComplex cuComplex
 #define gpuDoubleComplex cuDoubleComplex
 #define gpusolverDnHandle_t cusolverDnHandle_t
 #define gpusolverDnCreate cusolverDnCreate
@@ -239,6 +259,8 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define gpusolverDnZheevd cusolverDnZheevd
 #define gpusolverDnDsyevj_bufferSize cusolverDnDsyevj_bufferSize
 #define gpusolverDnDsyevj cusolverDnDsyevj
+#define gpusolverDnCheevjBatched_bufferSize cusolverDnCheevjBatched_bufferSize
+#define gpusolverDnCheevjBatched cusolverDnCheevjBatched
 #define gpusolverDnZheevjBatched_bufferSize cusolverDnZheevjBatched_bufferSize
 #define gpusolverDnZheevjBatched cusolverDnZheevjBatched
 

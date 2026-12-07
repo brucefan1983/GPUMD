@@ -55,7 +55,11 @@ Essentially any keyword is allowed, but we only read the following ones:
 * ``charge=total_charge`` is optional for ``qnep1``, ``qnep2``, ``qnep3``, and ``qnep3_vdw`` models. It gives the total charge of the structure in units of elementary charge e and defaults to 0.
 * ``temperature=temperature_value`` is required for the ``nep_temperature`` model and gives the electronic temperature in kelvin.
 * ``pbc="T T T"`` or ``pbc="F F F"`` specifies fully periodic or fully nonperiodic boundaries for the long-range models ``qnep1``, ``qnep2``, ``qnep3``, ``nep_vdw``, and ``qnep3_vdw`` (see :ref:`model <kw_model>`).
-  The default is ``T T T``. Mixed periodic and nonperiodic directions are not supported for these models.
+  The default is ``T T T``.
+  The four charge models (``qnep1``, ``qnep2``, ``qnep3``, and ``qnep3_vdw``) additionally accept ``pbc="T T F"`` for neutral slabs in training and prediction.
+  The lattice components :math:`a_z, b_z, c_x, c_y` must be exactly zero and :math:`c_z = L_z > 0`; the in-plane vectors need not be orthogonal.
+  All atoms must lie within ``0 <= z < Lz``, with ``Lz - (zmax - zmin)`` greater than the maximum radial cutoff.
+  The lattice must include the vacuum. Other mixed boundary conditions are not supported.
 * ``name=label`` is optional and gives the structure a label, by which :ref:`ediff.in <ediff_in>` refers to it.
   Labels are matched case-insensitively for the letters A to Z and must be unique within a file.
   A label must not begin with ``#``, ``+`` or ``-``, or contain whitespace or any of ``* / = " ' { }``, and a structure has at most one ``name`` field.
@@ -69,8 +73,8 @@ Essentially any keyword is allowed, but we only read the following ones:
   * ``adipole:R:3`` or ``atomic_dipole:R:3`` target atomic dipole vector in the order :math:`x,y,z` (required for ``model nep_dipole`` with ``atomic_v 1``)
   * ``apol:R:9`` or ``atomic_polarizability:R:9`` target atomic polarizability tensor in the order :math:`xx,xy,xz,yx,yy,yz,zx,zy,zz` (required for ``model nep_polarizability`` with ``atomic_v 1``)
   * ``spin:R:3``, ``spins:R:3``, ``moment:R:3``, or
-    ``moments:R:3`` Cartesian magnetic-moment vector in muB (required when
-    :ref:`spin_version <kw_spin_version>` is specified)
+    ``moments:R:3`` Cartesian magnetic-moment vector in muB (required for
+    ``model nep_spin``)
   * ``mforce:R:3`` target magnetic-force vector (optional). The aliases
     ``mforces``, ``force_mag``, ``forces_mag``, ``magnetic_force``, and
     ``magnetic_forces`` are also accepted.

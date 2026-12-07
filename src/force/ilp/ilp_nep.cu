@@ -582,7 +582,10 @@ static __global__ void gpu_find_neighbor_ON1_ilp_nep(
   const int ny,
   const int nz,
   const double rc_inv,
-  const float ilp_cutoff_square)
+  const float ilp_cutoff_square,
+  const int ilp_capacity,
+  const int radial_capacity,
+  const int angular_capacity)
 {
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n1 < N2) {
@@ -650,11 +653,14 @@ static __global__ void gpu_find_neighbor_ON1_ilp_nep(
 
               bool different_layer = group_label_ilp[n1] != group_label_ilp[n2];
               if (different_layer) {
+                GPU_CHECK_NEIGHBOR(ilp_count_diff, ilp_capacity);
                 NL[ilp_count_diff++ * N + n1] = n2;
               } else if (d2 < rc_radial_sq) {
+                GPU_CHECK_NEIGHBOR(nep_count_radial, radial_capacity);
                 NL_nep_radial[nep_count_radial++ * N + n1] = n2;
 
                 if (d2 < rc_angular_sq) {
+                  GPU_CHECK_NEIGHBOR(nep_count_angular, angular_capacity);
                   NL_nep_angular[nep_count_angular++ * N + n1] = n2;
                 }
               }
@@ -714,6 +720,7 @@ void find_neighbor_ilp_nep(
     cell_count_sum,
     cell_contents);
 
+  const int MN = NL.size() / NN.size();
   gpu_find_neighbor_ON1_ilp_nep<<<grid_size, block_size>>>(
     nep_map,
     type_map,
@@ -741,10 +748,12 @@ void find_neighbor_ilp_nep(
     num_bins[1],
     num_bins[2],
     rc_inv_cell_list,
-    rc * rc);
+    rc * rc,
+    MN,
+    static_cast<int>(NL_nep_radial.size() / NN_nep_radial.size()),
+    static_cast<int>(NL_nep_angular.size() / NN_nep_angular.size()));
   GPU_CHECK_KERNEL
 
-  const int MN = NL.size() / NN.size();
   gpu_sort_neighbor_list<<<N, std::min(1024, MN), MN * sizeof(int)>>>(N, NN.data(), NL.data());
   GPU_CHECK_KERNEL
 }
@@ -799,7 +808,8 @@ static __global__ void ILP_neighbor(
       if (
         group_label[n1] == group_label[n2] && d12sq < rcutsq &&
         (type1 == type2 || !sublayer_flag[type1]) && d12sq != 0) {
-        // ilp_neighbor_list[count++ * number_of_particles + n1] = n2;
+        GPU_CHECK_NEIGHBOR(
+          count, sublayer_flag[type1] ? MAX_ILP_NEIGHBOR_TMD : MAX_ILP_NEIGHBOR_CBN);
         neighptr[count++] = n2;
       }
     }
@@ -841,10 +851,6 @@ static __global__ void ILP_neighbor(
             break;
           }
         }
-      } else if (count > MAX_ILP_NEIGHBOR_TMD) {
-        printf("ERROR in ILP NEIGHBOR LIST\n");
-        printf("\n===== ILP neighbor number[%d] is greater than 6 =====\n", count);
-        return;
       }
 
       // sort the order of neighbors of atom n1
@@ -873,7 +879,7 @@ static __global__ void ILP_neighbor(
           ++ll;
         }
       }
-    } else if (count <= MAX_ILP_NEIGHBOR_CBN) {
+    } else {
       for (int jj = 0; jj < count; ++jj) {
         neighsort[jj] = neighptr[jj];
       }
@@ -1522,10 +1528,6 @@ static __global__ void gpu_find_force(
     double y1 = g_y[n1];
     double z1 = g_z[n1];
 
-    float delkix_half[MAX_ILP_NEIGHBOR_TMD] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    float delkiy_half[MAX_ILP_NEIGHBOR_TMD] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    float delkiz_half[MAX_ILP_NEIGHBOR_TMD] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-
     // calculate the normal
     int cont = 0;
     float normal[3];
@@ -1556,10 +1558,6 @@ static __global__ void gpu_find_force(
       vet[cont][1] = float(y12d);
       vet[cont][2] = float(z12d);
       ++cont;
-
-      delkix_half[i1] = float(x12d) * 0.5f;
-      delkiy_half[i1] = float(y12d) * 0.5f;
-      delkiz_half[i1] = float(z12d) * 0.5f;
     }
 
     if (sublayer_flag[type1]) {
@@ -1657,10 +1655,6 @@ static __global__ void gpu_find_force(
       dely = -y12f;
       delz = -z12f;
 
-      float delx_half = delx * 0.5f;
-      float dely_half = dely * 0.5f;
-      float delz_half = delz * 0.5f;
-
       // calculate the transverse distance
       prodnorm1 = normal[0] * delx + normal[1] * dely + normal[2] * delz;
       rhosq1 = rsq - prodnorm1 * prodnorm1;
@@ -1722,27 +1716,9 @@ static __global__ void gpu_find_force(
         g_f12x_ilp_neigh[n1 + number_of_particles * kk] += fk[0];
         g_f12y_ilp_neigh[n1 + number_of_particles * kk] += fk[1];
         g_f12z_ilp_neigh[n1 + number_of_particles * kk] += fk[2];
-
-        s_sxx += delkix_half[kk] * fk[0];
-        s_sxy += delkix_half[kk] * fk[1];
-        s_sxz += delkix_half[kk] * fk[2];
-        s_syx += delkiy_half[kk] * fk[0];
-        s_syy += delkiy_half[kk] * fk[1];
-        s_syz += delkiy_half[kk] * fk[2];
-        s_szx += delkiz_half[kk] * fk[0];
-        s_szy += delkiz_half[kk] * fk[1];
-        s_szz += delkiz_half[kk] * fk[2];
       }
+      // The repulsive site-energy virial is accumulated at neighbors in the reducer.
       s_pe += Tap * Vilp;
-      s_sxx += delx_half * fkcx;
-      s_sxy += delx_half * fkcy;
-      s_sxz += delx_half * fkcz;
-      s_syx += dely_half * fkcx;
-      s_syy += dely_half * fkcy;
-      s_syz += dely_half * fkcz;
-      s_szx += delz_half * fkcx;
-      s_szy += delz_half * fkcy;
-      s_szz += delz_half * fkcz;
     }
 
     // save force
@@ -2345,6 +2321,9 @@ void ILP_NEP::compute_ilp(
   GPU_Vector<double>& virial_per_atom,
   const std::vector<Group>& group)
 {
+  if (box.is_small_box(rc)) {
+    PRINT_INPUT_ERROR("Cannot use small box for ILP-NEP.");
+  }
 
   const int number_of_atoms = type.size();
   int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_ILP + 1;

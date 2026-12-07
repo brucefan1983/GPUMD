@@ -1173,14 +1173,9 @@ void NEP_Spin::RadialCache::reserve(std::size_t requested)
     return;
   void* ptr = nullptr;
   const auto status = gpuMalloc(&ptr, bytes);
-#ifdef USE_HIP
-  constexpr auto out_of_memory = hipErrorOutOfMemory;
-#else
-  constexpr auto out_of_memory = cudaErrorMemoryAllocation;
-#endif
-  if (status == out_of_memory) {
+  if (status == gpuErrorMemoryAllocation) {
     const auto pending = gpuGetLastError();
-    if (pending != out_of_memory)
+    if (pending != gpuErrorMemoryAllocation)
       CHECK(pending);
     return;
   }
@@ -1784,17 +1779,7 @@ void NEP_Spin::compute(
     spin.size() != static_cast<std::size_t>(3 * N)) {
     PRINT_INPUT_ERROR("NEP_Spin input sizes do not match the initialized atom count.");
   }
-  if (!(box.pbc_x && box.pbc_y && box.pbc_z)) {
-    PRINT_INPUT_ERROR("NEP_Spin requires periodic boundary conditions in all three directions.");
-  }
-  const double volume = box.get_volume();
-  const double thickness_x = volume / box.get_area(0);
-  const double thickness_y = volume / box.get_area(1);
-  const double thickness_z = volume / box.get_area(2);
-  const double minimum_safe_thickness = neighbor_.minimum_safe_box_thickness(rc);
-  const bool is_small_box = (box.pbc_x && thickness_x < minimum_safe_thickness) ||
-                            (box.pbc_y && thickness_y < minimum_safe_thickness) ||
-                            (box.pbc_z && thickness_z < minimum_safe_thickness);
+  const bool is_small_box = box.is_small_box(rc + neighbor_.get_skin());
 
   constexpr int block_size = 64;
   const int grid_size = (N - 1) / block_size + 1;
@@ -1980,13 +1965,8 @@ void NEP_Spin::compute(
 
   launch_spin_descriptors(
     model_, box, type, position, spin, data_, nullptr, 0, spin_descriptor_stream_);
-#ifdef USE_HIP
-  CHECK(hipStreamSynchronize(structural_descriptor_stream_));
-  CHECK(hipStreamSynchronize(spin_descriptor_stream_));
-#else
-  CHECK(cudaStreamSynchronize(structural_descriptor_stream_));
-  CHECK(cudaStreamSynchronize(spin_descriptor_stream_));
-#endif
+  CHECK(gpuStreamSynchronize(structural_descriptor_stream_));
+  CHECK(gpuStreamSynchronize(spin_descriptor_stream_));
   constexpr int potential_lanes_per_atom = 4;
   constexpr int potential_block_size = 128;
   constexpr int potential_atoms_per_block = potential_block_size / potential_lanes_per_atom;

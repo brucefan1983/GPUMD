@@ -32,6 +32,7 @@ Major contributors:
   Erik Fransson: Increased NEP descriptor limits.
 ------------------------------------------------------------------------------*/
 
+#include "force/neighbor.cuh"
 #include "nep_multigpu.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -569,13 +570,16 @@ static __global__ void find_neighbor_list_large_box(
     cell_id_z,
     cell_id);
 
-  const int z_lim = box.pbc_z ? 2 : 0;
-  const int y_lim = box.pbc_y ? 2 : 0;
-  const int x_lim = box.pbc_x ? 2 : 0;
+  int z_begin, z_end;
+  int y_begin, y_end;
+  int x_begin, x_end;
+  get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
+  get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
+  get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
 
-  for (int zz = -z_lim; zz <= z_lim; ++zz) {
-    for (int yy = -y_lim; yy <= y_lim; ++yy) {
-      for (int xx = -x_lim; xx <= x_lim; ++xx) {
+  for (int zz = z_begin; zz < z_end; ++zz) {
+    for (int yy = y_begin; yy < y_end; ++yy) {
+      for (int xx = x_begin; xx < x_end; ++xx) {
         int xxx = xx;
         int yyy = yy;
         int zzz = zz;
@@ -625,9 +629,11 @@ static __global__ void find_neighbor_list_large_box(
             continue;
           }
 
+          GPU_CHECK_NEIGHBOR(count_radial, paramb.MN_radial);
           g_NL_radial[static_cast<size_t>(N) * count_radial++ + n1] = n2;
 
           if (d12_square < rc_angular * rc_angular) {
+            GPU_CHECK_NEIGHBOR(count_angular, paramb.MN_angular);
             g_NL_angular[count_angular++ * N + n1] = n2;
           }
         }
@@ -1281,19 +1287,16 @@ void NEP_MULTIGPU::compute_impl(
   GPU_Vector<double>& force,
   GPU_Vector<double>& virial)
 {
+  if (box.is_small_box(rc)) {
+    PRINT_INPUT_ERROR("The box has a thickness <= 2 NEP cutoffs in a periodic direction.\n"
+                      "This is not allowed for the multi-GPU version of NEP.\n"
+                      "Please increase the periodic direction(s).");
+  }
+
   const int N = type.size();
   const double rc_cell_list = 0.5 * rc;
   int num_bins[3];
   box.get_num_bins(rc_cell_list, num_bins);
-
-  if (
-    (box.pbc_x && num_bins[0] < 3) || (box.pbc_y && num_bins[1] < 3) ||
-    (box.pbc_z && num_bins[2] < 3)) {
-    std::cout << "A periodic direction has less than three times of the NEP cutoff.\n";
-    std::cout << "This is not allowed for the multi-GPU version of NEP.\n";
-    std::cout << "Please increase the periodic direction(s).\n";
-    exit(1);
-  }
 
   if (partition_direction < 0) {
     partition_direction = 2;

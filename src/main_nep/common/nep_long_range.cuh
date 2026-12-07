@@ -23,6 +23,9 @@ class NEP_Charge_Dataset;
 // K-point generation, storage, and cache lifetime remain model-specific.
 void enforce_nep_total_charge(Dataset& dataset, NEP_Charge_Dataset& charge_dataset);
 
+void add_nep_slab_correction(
+  Dataset& dataset, const NEP_Charge_Dataset& charge_dataset, float* D_real);
+
 void subtract_nep_charge_derivative_mean(const Dataset& dataset, float* D_real);
 
 void initialize_nep_bec(Dataset& dataset, NEP_Charge_Dataset& charge_dataset);

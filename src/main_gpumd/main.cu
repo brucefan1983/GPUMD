@@ -64,6 +64,9 @@ int main(int argc, char* argv[])
   } else if (!deposition.has_deposition(run_input)) {
     Run run(run_input);
   } else {
+    if (run_input.contains("add_indenter")) {
+      PRINT_INPUT_ERROR("add_indenter is not supported with deposit.");
+    }
     deposition.initialize(run_input);
     for (int i = 0; i < deposition.num_subruns; ++i) {
       RunInput subrun_input = deposition.prepare_subrun(i);

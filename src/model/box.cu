@@ -60,6 +60,14 @@ double Box::get_volume(void) const
   return volume;
 }
 
+bool Box::is_small_box(const double cutoff) const
+{
+  const double volume = get_volume();
+  return (pbc_x && volume / get_area(0) <= 2.0 * cutoff) ||
+         (pbc_y && volume / get_area(1) <= 2.0 * cutoff) ||
+         (pbc_z && volume / get_area(2) <= 2.0 * cutoff);
+}
+
 void Box::get_inverse(void)
 {
   double det;
@@ -77,6 +85,12 @@ void Box::get_inverse(void)
         cpu_h[2] * (cpu_h[3] * cpu_h[7] - cpu_h[4] * cpu_h[6]);
   for (int n = 9; n < 18; n++) {
     cpu_h[n] /= det;
+  }
+
+  is_orthogonal = cpu_h[1] == 0 && cpu_h[2] == 0 && cpu_h[3] == 0 && cpu_h[5] == 0 &&
+                  cpu_h[6] == 0 && cpu_h[7] == 0;
+  for (int d = 0; d < 18; ++d) {
+    float_h[d] = cpu_h[d];
   }
 }
 
@@ -109,13 +123,4 @@ bool Box::get_num_bins(const double rc, int num_bins[])
     use_ON2 = true;
   }
   return use_ON2;
-}
-
-void Box::set_is_orthogonal()
-{
-  is_orthogonal = cpu_h[1] == 0 && cpu_h[2] == 0 && cpu_h[3] == 0 && cpu_h[5] == 0 &&
-                  cpu_h[6] == 0 && cpu_h[7] == 0;
-  for (int d = 0; d < 18; ++d) {
-    float_h[d] = cpu_h[d];
-  }
 }

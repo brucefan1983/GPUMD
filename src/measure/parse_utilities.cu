@@ -122,11 +122,7 @@ bool parse_dump_quantity(
     printf("    has mass.\n");
   } else if (token == "charge") {
     set_quantity(quantities.has_charge_, token, keyword);
-    if (is_nep_charge) {
-      printf("    has charge predicted by NEP-charge.\n");
-    } else {
-      printf("    has charge specified in model.xyz.\n");
-    }
+    printf("    has charge.\n");
   } else if (token == "bec") {
     set_quantity(quantities.has_bec_, token, keyword);
     if (is_nep_charge) {

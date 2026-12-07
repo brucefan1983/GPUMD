@@ -15,6 +15,7 @@
 
 #pragma once
 #include "gpu_macro.cuh"
+#include <cassert>
 #include <fstream>
 #include <stdio.h>
 #include <string>
@@ -74,6 +75,26 @@
     CHECK(gpuGetLastError());                                                                      \
   }
 #endif
+
+#define GPU_CHECK_NEIGHBOR(slot, capacity)                                                         \
+  do {                                                                                             \
+    const int neighbor_slot_ = (slot);                                                             \
+    const int neighbor_capacity_ = (capacity);                                                     \
+    if (neighbor_slot_ < 0 || neighbor_slot_ >= neighbor_capacity_) {                              \
+      printf(                                                                                      \
+        "\nNeighbor List Error:\n"                                                                 \
+        "    File:       %s\n"                                                                     \
+        "    Line:       %d\n"                                                                     \
+        "    Error text: %s %d.\n\n",                                                              \
+        __FILE__,                                                                                  \
+        __LINE__,                                                                                  \
+        neighbor_slot_ < 0 ? "Invalid neighbor index:"                                             \
+                           : "The number of neighbors exceeds the list capacity of",               \
+        neighbor_slot_ < 0 ? neighbor_slot_ : neighbor_capacity_);                                 \
+      assert(false && "Neighbor list capacity exceeded");                                          \
+      gpuTrap();                                                                                   \
+    }                                                                                              \
+  } while (0)
 
 void print_line_1(void);
 void print_line_2(void);

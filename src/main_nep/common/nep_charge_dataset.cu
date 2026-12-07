@@ -22,6 +22,7 @@ Major contributors:
 #include "nep_charge_parameters.cuh"
 #include "nep_output.cuh"
 #include "utilities/common.cuh"
+#include "utilities/nep_slab.cuh"
 
 void NEP_Charge_Dataset::construct(
   const Dataset& dataset, const std::vector<NEP_Charge_Labels>& labels)
@@ -38,8 +39,16 @@ void NEP_Charge_Dataset::construct(
   bec_ref_cpu.resize(N * 9);
   bec_ref_gpu.resize(N * 9);
   has_bec.resize(Nc);
+  std::vector<double> slab_factors;
   for (int n = 0; n < Nc; ++n) {
-    const auto& label = labels[dataset.structures[n].index_in_file];
+    const auto& structure = dataset.structures[n];
+    const auto& label = labels[structure.index_in_file];
+    if (structure.pbc == 3) {
+      if (slab_factors.empty()) {
+        slab_factors.resize(Nc, 0.0);
+      }
+      slab_factors[n] = nep_slab_factor(structure.box_original);
+    }
     charge_ref_cpu[n] = label.charge;
     has_bec[n] = label.has_bec;
     for (int na = 0; na < dataset.Na_cpu[n]; ++na) {
@@ -47,6 +56,10 @@ void NEP_Charge_Dataset::construct(
         bec_ref_cpu[dataset.Na_sum_cpu[n] + na + N * d] = label.bec[na * 9 + d];
       }
     }
+  }
+  if (!slab_factors.empty()) {
+    slab_factor_.resize(Nc);
+    slab_factor_.copy_from_host(slab_factors.data());
   }
   charge_ref_gpu.copy_from_host(charge_ref_cpu.data());
   bec_ref_gpu.copy_from_host(bec_ref_cpu.data());

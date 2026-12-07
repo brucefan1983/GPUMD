@@ -117,8 +117,10 @@ static __global__ void find_neighbor_list_large_box(
     if (d12_square >= rc_radial * rc_radial) {
       continue;
     }
+    GPU_CHECK_NEIGHBOR(count_radial, paramb.MN_radial);
     g_NL_radial[static_cast<size_t>(N) * count_radial++ + n1] = n2;
     if (d12_square < rc_angular * rc_angular) {
+      GPU_CHECK_NEIGHBOR(count_angular, paramb.MN_angular);
       g_NL_angular[count_angular++ * N + n1] = n2;
     }
   }
@@ -274,30 +276,20 @@ static __global__ void find_descriptor(
 
 static bool get_expanded_box(const double rc, const Box& box, NEP_Extrapolation::ExpandedBox& ebox)
 {
-  double volume = box.get_volume();
-  double thickness_x = volume / box.get_area(0);
-  double thickness_y = volume / box.get_area(1);
-  double thickness_z = volume / box.get_area(2);
-  ebox.num_cells[0] = box.pbc_x ? int(ceil(2.0 * rc / thickness_x)) : 1;
-  ebox.num_cells[1] = box.pbc_y ? int(ceil(2.0 * rc / thickness_y)) : 1;
-  ebox.num_cells[2] = box.pbc_z ? int(ceil(2.0 * rc / thickness_z)) : 1;
-
-  bool is_small_box = false;
-  if (box.pbc_x && thickness_x <= 2.5 * (rc + 1.0)) {
-    is_small_box = true;
-  }
-  if (box.pbc_y && thickness_y <= 2.5 * (rc + 1.0)) {
-    is_small_box = true;
-  }
-  if (box.pbc_z && thickness_z <= 2.5 * (rc + 1.0)) {
-    is_small_box = true;
-  }
-
+  const bool is_small_box = box.is_small_box(rc + 1.0);
   if (is_small_box) {
+    const double volume = box.get_volume();
+    const double thickness_x = volume / box.get_area(0);
+    const double thickness_y = volume / box.get_area(1);
+    const double thickness_z = volume / box.get_area(2);
+    ebox.num_cells[0] = box.pbc_x ? int(ceil(2.0 * rc / thickness_x)) : 1;
+    ebox.num_cells[1] = box.pbc_y ? int(ceil(2.0 * rc / thickness_y)) : 1;
+    ebox.num_cells[2] = box.pbc_z ? int(ceil(2.0 * rc / thickness_z)) : 1;
+
     if (thickness_x > 10 * rc || thickness_y > 10 * rc || thickness_z > 10 * rc) {
       std::cout << "Error:\n"
                 << "    The box has\n"
-                << "        a thickness < 2.5 radial cutoffs in a periodic direction.\n"
+                << "        a thickness <= 2 * (radial cutoff + skin) in a periodic direction.\n"
                 << "        and a thickness > 10 radial cutoffs in another direction.\n"
                 << "    Please increase the periodic direction(s).\n";
       exit(1);
@@ -514,7 +506,8 @@ void NEP_Extrapolation::compute_small_box(Box& box, const GPU_Vector<double>& po
     small_box_data_.r12.data() + size_x12 * 2,
     small_box_data_.r12.data() + size_x12 * 3,
     small_box_data_.r12.data() + size_x12 * 4,
-    small_box_data_.r12.data() + size_x12 * 5);
+    small_box_data_.r12.data() + size_x12 * 5,
+    big_neighbor_size);
   GPU_CHECK_KERNEL
 
   find_descriptor_small_box<<<grid_size, BLOCK_SIZE>>>(
@@ -549,6 +542,7 @@ void NEP_Extrapolation::compute(Box& box, const GPU_Vector<double>& position)
 
   const bool is_small_box = get_expanded_box(paramb_.rc_radial_max, box, ebox_);
   if (is_small_box) {
+    neighbor_.invalidate();
     if (small_box_data_.NN_radial.size() != static_cast<size_t>(num_atoms_)) {
       const int big_neighbor_size = 2000;
       const int size_x12 = num_atoms_ * big_neighbor_size;
