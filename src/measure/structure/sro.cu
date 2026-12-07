@@ -401,7 +401,7 @@ void SRO::parse(const std::vector<std::string>& tokens, const Atom& atom)
   type_symbols_.clear();
 
   const std::vector<std::string>& compact_species = get_compact_nep_species();
-  const int num_global_types = static_cast<int>(atom.cpu_type_size.size());
+  const int num_global_types = static_cast<int>(atom.type_symbols.size());
   if (num_global_types > MAX_TYPES) {
     PRINT_INPUT_ERROR("compute_sro supports at most 89 atom types.\n");
   }
@@ -414,21 +414,8 @@ void SRO::parse(const std::vector<std::string>& tokens, const Atom& atom)
     if (!is_active) {
       continue;
     }
-    std::string symbol;
-    for (int n = 0; n < atom.number_of_atoms; ++n) {
-      if (atom.cpu_type[n] == t) {
-        symbol = atom.cpu_atom_symbol[n];
-        break;
-      }
-    }
-    if (symbol.empty() && t < static_cast<int>(compact_species.size())) {
-      symbol = compact_species[t];
-    }
-    if (symbol.empty()) {
-      symbol = "Type" + std::to_string(t);
-    }
     para_.global_to_active[t] = para_.num_types;
-    type_symbols_.push_back(symbol);
+    type_symbols_.push_back(atom.type_symbols[t]);
     para_.num_types++;
   }
 }

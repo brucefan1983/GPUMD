@@ -616,7 +616,7 @@ void XRD::pre_run(
     PRINT_INPUT_ERROR("compute_xrd requires a nonempty atom selection.");
   }
 
-  storage_->cpu_factors.resize(atom.cpu_type_size.size());
+  storage_->cpu_factors.resize(atom.type_symbols.size());
   storage_->factor_initialized.assign(storage_->cpu_factors.size(), false);
   storage_->factors.resize(storage_->cpu_factors.size());
   update_factors(atom, groups);
@@ -643,7 +643,7 @@ void XRD::update_factors(const Atom& atom, const std::vector<Group>& groups)
     const int j = indices ? indices[i] : i;
     const int type = atom.cpu_type[j];
     if (!storage_->factor_initialized[type]) {
-      const auto& element = atom.cpu_atom_symbol[j];
+      const auto& element = atom.type_symbols[type];
       const FormFactor* factor = find_builtin_form_factor(element);
       if (!factor) {
         const std::string error = "No built-in compute_xrd form factor for " + element + ".";

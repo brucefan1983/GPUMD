@@ -246,21 +246,14 @@ void RDF::post_run(
 
   FILE* fid = fopen("rdf.out", "a");
 
-  std::vector<std::string> type_symbols(rdf_para.num_types);
-  for (int a = 0; a < rdf_para.num_types; a++) {
-    int type_idx = rdf_para.type_index[a];
-    for (int n = 0; n < atom.number_of_atoms; n++) {
-      if (atom.cpu_type[n] == type_idx) {
-        type_symbols[a] = atom.cpu_atom_symbol[n];
-        break;
-      }
-    }
-  }
-
   fprintf(fid, "#radius total");
   for (int a = 0; a < rdf_para.num_types; a++) {
     for (int b = a; b < rdf_para.num_types; b++) {
-      fprintf(fid, " %s-%s", type_symbols[a].c_str(), type_symbols[b].c_str());
+      fprintf(
+        fid,
+        " %s-%s",
+        atom.type_symbols[rdf_para.type_index[a]].c_str(),
+        atom.type_symbols[rdf_para.type_index[b]].c_str());
     }
   }
   fprintf(fid, "\n");
