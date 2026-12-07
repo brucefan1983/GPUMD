@@ -14,6 +14,7 @@
 */
 
 #include "model/box.cuh"
+#include "utilities/neighbor_capacity.cuh"
 #include "nep.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -56,7 +57,8 @@ static __global__ void find_neighbor_list_small_box(
   float* g_z12_radial,
   float* g_x12_angular,
   float* g_y12_angular,
-  float* g_z12_angular)
+  float* g_z12_angular,
+  const int capacity)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n1 < N2) {
@@ -92,6 +94,7 @@ static __global__ void find_neighbor_list_small_box(
             float rc_angular = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
 
             if (distance_square < rc_radial * rc_radial) {
+              GPU_CHECK_NEIGHBOR(count_radial, capacity);
               g_NL_radial[count_radial * N + n1] = n2;
               g_x12_radial[count_radial * N + n1] = x12;
               g_y12_radial[count_radial * N + n1] = y12;
@@ -99,6 +102,7 @@ static __global__ void find_neighbor_list_small_box(
               count_radial++;
             }
             if (distance_square < rc_angular * rc_angular) {
+              GPU_CHECK_NEIGHBOR(count_angular, capacity);
               g_NL_angular[count_angular * N + n1] = n2;
               g_x12_angular[count_angular * N + n1] = x12;
               g_y12_angular[count_angular * N + n1] = y12;

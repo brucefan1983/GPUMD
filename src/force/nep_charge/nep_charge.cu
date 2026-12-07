@@ -28,6 +28,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
+#include "utilities/neighbor_capacity.cuh"
 #include "nep_charge.cuh"
 #include "nep_charge_small_box.cuh"
 #include "utilities/common.cuh"
@@ -408,8 +409,10 @@ static __global__ void find_neighbor_list_large_box(
     if (d12_square >= rc_radial * rc_radial) {
       continue;
     }
+    GPU_CHECK_NEIGHBOR(count_radial, paramb.MN_radial);
     g_NL_radial[count_radial++ * N + n1] = n2;
     if (d12_square < rc_angular * rc_angular) {
+      GPU_CHECK_NEIGHBOR(count_angular, paramb.MN_angular);
       g_NL_angular[count_angular++ * N + n1] = n2;
     }
   }
@@ -1584,7 +1587,8 @@ void NEP_Charge::compute_small_box(
     small_box_data.r12.data() + size_x12 * 2,
     small_box_data.r12.data() + size_x12 * 3,
     small_box_data.r12.data() + size_x12 * 4,
-    small_box_data.r12.data() + size_x12 * 5);
+    small_box_data.r12.data() + size_x12 * 5,
+    big_neighbor_size);
   GPU_CHECK_KERNEL
 
   static int num_calls = 0;

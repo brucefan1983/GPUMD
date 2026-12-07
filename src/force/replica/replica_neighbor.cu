@@ -21,6 +21,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
+#include "utilities/neighbor_capacity.cuh"
 #include "replica_neighbor.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -162,7 +163,8 @@ __global__ void gpu_find_neighbor_ON1(
   const int ny,
   const int nz,
   const double rc_inv,
-  const float cutoff_square)
+  const float cutoff_square,
+  const int neighbor_capacity)
 {
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (!*rebuild || n1 >= N) {
@@ -216,6 +218,7 @@ __global__ void gpu_find_neighbor_ON1(
             apply_mic(box, x12, y12, z12);
             const float d2 = x12 * x12 + y12 * y12 + z12 * z12;
             if (d2 < cutoff_square) {
+              GPU_CHECK_NEIGHBOR(count, neighbor_capacity);
               NL[static_cast<size_t>(N) * count++ + n1] = n2;
             }
           }
@@ -444,7 +447,8 @@ void Replica_Neighbor::update_list(
     num_bins[1],
     num_bins[2],
     rc_inv_cell_list,
-    rc_neighbor * rc_neighbor);
+    rc_neighbor * rc_neighbor,
+    static_cast<int>(NL.size() / NN.size()));
   GPU_CHECK_KERNEL
 
   // the list capacity per atom is fixed by initialize()

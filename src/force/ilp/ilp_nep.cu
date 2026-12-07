@@ -28,6 +28,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
+#include "utilities/neighbor_capacity.cuh"
 #include "ilp_force_reduction.cuh"
 #include "ilp_nep.cuh"
 #include "utilities/common.cuh"
@@ -582,7 +583,10 @@ static __global__ void gpu_find_neighbor_ON1_ilp_nep(
   const int ny,
   const int nz,
   const double rc_inv,
-  const float ilp_cutoff_square)
+  const float ilp_cutoff_square,
+  const int ilp_capacity,
+  const int radial_capacity,
+  const int angular_capacity)
 {
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n1 < N2) {
@@ -650,11 +654,14 @@ static __global__ void gpu_find_neighbor_ON1_ilp_nep(
 
               bool different_layer = group_label_ilp[n1] != group_label_ilp[n2];
               if (different_layer) {
+                GPU_CHECK_NEIGHBOR(ilp_count_diff, ilp_capacity);
                 NL[ilp_count_diff++ * N + n1] = n2;
               } else if (d2 < rc_radial_sq) {
+                GPU_CHECK_NEIGHBOR(nep_count_radial, radial_capacity);
                 NL_nep_radial[nep_count_radial++ * N + n1] = n2;
 
                 if (d2 < rc_angular_sq) {
+                  GPU_CHECK_NEIGHBOR(nep_count_angular, angular_capacity);
                   NL_nep_angular[nep_count_angular++ * N + n1] = n2;
                 }
               }
@@ -741,7 +748,10 @@ void find_neighbor_ilp_nep(
     num_bins[1],
     num_bins[2],
     rc_inv_cell_list,
-    rc * rc);
+    rc * rc,
+    static_cast<int>(NL.size() / NN.size()),
+    static_cast<int>(NL_nep_radial.size() / NN_nep_radial.size()),
+    static_cast<int>(NL_nep_angular.size() / NN_nep_angular.size()));
   GPU_CHECK_KERNEL
 
   const int MN = NL.size() / NN.size();
@@ -800,6 +810,8 @@ static __global__ void ILP_neighbor(
         group_label[n1] == group_label[n2] && d12sq < rcutsq &&
         (type1 == type2 || !sublayer_flag[type1]) && d12sq != 0) {
         // ilp_neighbor_list[count++ * number_of_particles + n1] = n2;
+        GPU_CHECK_NEIGHBOR(
+          count, sublayer_flag[type1] ? MAX_ILP_NEIGHBOR_TMD : MAX_ILP_NEIGHBOR_CBN);
         neighptr[count++] = n2;
       }
     }
@@ -841,10 +853,6 @@ static __global__ void ILP_neighbor(
             break;
           }
         }
-      } else if (count > MAX_ILP_NEIGHBOR_TMD) {
-        printf("ERROR in ILP NEIGHBOR LIST\n");
-        printf("\n===== ILP neighbor number[%d] is greater than 6 =====\n", count);
-        return;
       }
 
       // sort the order of neighbors of atom n1

@@ -25,6 +25,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
+#include "utilities/neighbor_capacity.cuh"
 #include "ilp_force_reduction.cuh"
 #include "ilp_tmd_sw.cuh"
 #include "utilities/common.cuh"
@@ -335,6 +336,7 @@ static __global__ void ILP_neighbor(
 
       if (group_label[n1] == group_label[n2] && d12sq < rcutsq && type1 == type2 && d12sq != 0) {
         // ilp_neighbor_list[count++ * number_of_particles + n1] = n2;
+        GPU_CHECK_NEIGHBOR(count, NNEI);
         neighptr[count++] = n2;
       }
     }
@@ -374,10 +376,6 @@ static __global__ void ILP_neighbor(
           break;
         }
       }
-    } else if (count > NNEI) {
-      printf("ERROR in ILP NEIGHBOR LIST\n");
-      printf("\n===== ILP neighbor number[%d] is greater than 6 =====\n", count);
-      return;
     }
 
     // TMD

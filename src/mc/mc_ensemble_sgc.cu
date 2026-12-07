@@ -31,7 +31,9 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "mc_ensemble_sgc.cuh"
+#include "utilities/neighbor_capacity.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <algorithm>
 #include <cstring>
 
 MC_Ensemble_SGC::MC_Ensemble_SGC(
@@ -102,7 +104,8 @@ static __global__ void get_neighbors_of_i(
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
   int* g_NN_i,
-  int* g_NL_i)
+  int* g_NL_i,
+  const int capacity)
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
@@ -117,7 +120,9 @@ static __global__ void get_neighbors_of_i(
     float distance_square_i = float(x0i * x0i + y0i * y0i + z0i * z0i);
 
     if (distance_square_i < rc_radial_square) {
-      g_NL_i[atomicAdd(g_NN_i, 1)] = n;
+      const int slot = atomicAdd(g_NN_i, 1);
+      GPU_CHECK_NEIGHBOR(slot, capacity);
+      g_NL_i[slot] = n;
     }
   }
 }
@@ -145,7 +150,9 @@ static __global__ void create_inputs_for_energy_calculator(
   float* g_z12_radial,
   float* g_x12_angular,
   float* g_y12_angular,
-  float* g_z12_angular)
+  float* g_z12_angular,
+  const int radial_capacity,
+  const int angular_capacity)
 {
   int n2 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n2 < N) {
@@ -165,6 +172,7 @@ static __global__ void create_inputs_for_energy_calculator(
       float distance_square = float(x12 * x12 + y12 * y12 + z12 * z12);
       if (distance_square < rc_radial_square) {
         int count_radial = atomicAdd(&g_NN_radial[k], 1);
+        GPU_CHECK_NEIGHBOR(count_radial, radial_capacity);
         int index_radial = count_radial * N_local + k;
         g_t2_radial_before[index_radial] = g_type_before[n2];
         g_t2_radial_after[index_radial] = g_type_after[n2];
@@ -174,6 +182,7 @@ static __global__ void create_inputs_for_energy_calculator(
       }
       if (distance_square < rc_angular_square) {
         int count_angular = atomicAdd(&g_NN_angular[k], 1);
+        GPU_CHECK_NEIGHBOR(count_angular, angular_capacity);
         int index_angular = count_angular * N_local + k;
         g_t2_angular_before[index_angular] = g_type_before[n2];
         g_t2_angular_after[index_angular] = g_type_after[n2];
@@ -269,7 +278,8 @@ void MC_Ensemble_SGC::compute(
       atom.position_per_atom.data() + atom.number_of_atoms,
       atom.position_per_atom.data() + atom.number_of_atoms * 2,
       NN_ij.data(),
-      NL_ij.data());
+      NL_ij.data(),
+      static_cast<int>(std::min(NL_ij.size(), NN_radial.size())));
     GPU_CHECK_KERNEL
 
     int NN_ij_cpu;
@@ -313,7 +323,9 @@ void MC_Ensemble_SGC::compute(
       z12_radial.data(),
       x12_angular.data(),
       y12_angular.data(),
-      z12_angular.data());
+      z12_angular.data(),
+      static_cast<int>(t2_radial_before.size() / std::max(NN_ij_cpu, 1)),
+      static_cast<int>(t2_angular_before.size() / std::max(NN_ij_cpu, 1)));
     GPU_CHECK_KERNEL
 
     nep_energy.find_energy(

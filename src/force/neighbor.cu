@@ -23,6 +23,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "neighbor.cuh"
+#include "utilities/neighbor_capacity.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
@@ -105,7 +106,8 @@ static __global__ void gpu_find_neighbor_ON1(
   const int ny,
   const int nz,
   const double rc_inv,
-  const float cutoff_square)
+  const float cutoff_square,
+  const int capacity)
 {
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   int count = 0;
@@ -158,6 +160,7 @@ static __global__ void gpu_find_neighbor_ON1(
               const float d2 = x12 * x12 + y12 * y12 + z12 * z12;
 
               if (d2 < cutoff_square) {
+                GPU_CHECK_NEIGHBOR(count, capacity);
                 NL[static_cast<size_t>(N) * count++ + n1] = n2;
               }
             }
@@ -349,7 +352,8 @@ void find_neighbor(
     num_bins[1],
     num_bins[2],
     rc_inv_cell_list,
-    rc * rc);
+    rc * rc,
+    static_cast<int>(NL.size() / NN.size()));
   GPU_CHECK_KERNEL
 
   const int MN = NL.size() / NN.size();
@@ -380,7 +384,9 @@ static __global__ void gpu_find_neighbor_ON1_ilp(
   const int nz,
   const double rc_inv,
   const double cutoff_square,
-  const double big_ilp_cutoff_square)
+  const double big_ilp_cutoff_square,
+  const int capacity,
+  const int big_ilp_capacity)
 {
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   int count = 0;
@@ -436,8 +442,10 @@ static __global__ void gpu_find_neighbor_ON1_ilp(
 
               bool different_layer = group_label[n1] != group_label[n2];
               if (different_layer && d2 < cutoff_square) {
+                GPU_CHECK_NEIGHBOR(count, capacity);
                 NL[count++ * N + n1] = n2;
               } else if (!different_layer && d2 < big_ilp_cutoff_square) {
+                GPU_CHECK_NEIGHBOR(ilp_count, big_ilp_capacity);
                 big_ilp_NL[ilp_count++ * N + n1] = n2;
               }
             }
@@ -512,7 +520,9 @@ void find_neighbor_ilp(
     num_bins[2],
     rc_inv_cell_list,
     rc * rc,
-    big_ilp_cutoff_square);
+    big_ilp_cutoff_square,
+    static_cast<int>(NL.size() / NN.size()),
+    static_cast<int>(big_ilp_NL.size() / big_ilp_NN.size()));
   GPU_CHECK_KERNEL
 
   const int MN = NL.size() / NN.size();
@@ -544,7 +554,8 @@ static __global__ void gpu_find_neighbor_ON1_SW(
   const int ny,
   const int nz,
   const double rc_inv,
-  const double cutoff_square)
+  const double cutoff_square,
+  const int capacity)
 {
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   int count = 0;
@@ -597,6 +608,7 @@ static __global__ void gpu_find_neighbor_ON1_SW(
               const double d2 = x12 * x12 + y12 * y12 + z12 * z12;
 
               if (d2 < cutoff_square && group_label[n1] == group_label[n2]) {
+                GPU_CHECK_NEIGHBOR(count, capacity);
                 NL[static_cast<size_t>(N) * count++ + n1] = n2;
               }
             }
@@ -664,7 +676,8 @@ void find_neighbor_SW(
     num_bins[1],
     num_bins[2],
     rc_inv_cell_list,
-    rc * rc);
+    rc * rc,
+    static_cast<int>(NL.size() / NN.size()));
   GPU_CHECK_KERNEL
 
   const int MN = NL.size() / NN.size();
@@ -754,7 +767,8 @@ __global__ void gpu_find_local_neighbor_from_global(
   const int* __restrict__ g_NN_global,
   const int* __restrict__ g_NL_global,
   int* g_NN_local,
-  int* g_NL_local)
+  int* g_NL_local,
+  const int capacity)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 >= N) {
@@ -778,6 +792,7 @@ __global__ void gpu_find_local_neighbor_from_global(
     if (d12_square >= rc_square) {
       continue;
     }
+    GPU_CHECK_NEIGHBOR(count_local, capacity);
     g_NL_local[static_cast<size_t>(N) * count_local++ + n1] = n2;
   }
 
@@ -894,7 +909,8 @@ void Neighbor::find_local_neighbor_from_global(
     NN.data(),
     NL.data(),
     NN_local.data(),
-    NL_local.data());
+    NL_local.data(),
+    static_cast<int>(NL_local.size() / NN_local.size()));
   GPU_CHECK_KERNEL
 }
 

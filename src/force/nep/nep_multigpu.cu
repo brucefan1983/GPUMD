@@ -33,6 +33,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
+#include "utilities/neighbor_capacity.cuh"
 #include "nep_multigpu.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -629,9 +630,11 @@ static __global__ void find_neighbor_list_large_box(
             continue;
           }
 
+          GPU_CHECK_NEIGHBOR(count_radial, paramb.MN_radial);
           g_NL_radial[static_cast<size_t>(N) * count_radial++ + n1] = n2;
 
           if (d12_square < rc_angular * rc_angular) {
+            GPU_CHECK_NEIGHBOR(count_angular, paramb.MN_angular);
             g_NL_angular[count_angular++ * N + n1] = n2;
           }
         }
