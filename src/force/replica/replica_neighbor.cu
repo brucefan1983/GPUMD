@@ -24,7 +24,6 @@ Major contributors:
 #include "replica_neighbor.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include "utilities/neighbor_capacity.cuh"
 #include <algorithm>
 
 namespace

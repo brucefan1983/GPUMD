@@ -22,8 +22,8 @@ Small-box NEP kernels of replica dynamics: a copy of force/nep/nep_small_box.cuh
 #include "model/box.cuh"
 #include "replica_nep_model.cuh"
 #include "utilities/common.cuh"
+#include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include "utilities/neighbor_capacity.cuh"
 #include "utilities/nep_utilities.cuh"
 
 static __device__ void apply_mic_small_box(

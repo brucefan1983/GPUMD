@@ -31,8 +31,8 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "mc_ensemble_sgc.cuh"
+#include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include "utilities/neighbor_capacity.cuh"
 #include <algorithm>
 #include <cstring>
 

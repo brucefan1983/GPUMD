@@ -26,7 +26,6 @@ Major contributors:
 #include "force/neighbor.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include "utilities/neighbor_capacity.cuh"
 #include <cstring>
 #define BLOCK_SIZE_FORCE 64
 

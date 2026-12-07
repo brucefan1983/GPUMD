@@ -14,7 +14,7 @@
 */
 
 #include "nep_extrapolation.cuh"
-#include "utilities/neighbor_capacity.cuh"
+#include "utilities/error.cuh"
 #include "utilities/nep_utilities.cuh"
 
 static __device__ void apply_mic_small_box(

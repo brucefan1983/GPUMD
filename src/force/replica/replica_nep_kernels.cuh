@@ -25,8 +25,8 @@ batch_box.cuh) and launched on a given stream. Keep it in sync with force/nep/ne
 #include "replica_many_body.cuh"
 #include "replica_nep_model.cuh"
 #include "utilities/common.cuh"
+#include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include "utilities/neighbor_capacity.cuh"
 #include "utilities/nep_utilities.cuh"
 
 template <typename Box_View>
