@@ -135,7 +135,7 @@ void Dump_Restart::end_of_step(
     fprintf(
       fid,
       "%s %.17g %.17g %.17g %.17g %.17g %.17g %.17g ",
-      atom.cpu_atom_symbol[n].c_str(),
+      atom.get_symbol(n).c_str(),
       atom.cpu_position_per_atom[n],
       atom.cpu_position_per_atom[n + number_of_atoms],
       atom.cpu_position_per_atom[n + 2 * number_of_atoms],

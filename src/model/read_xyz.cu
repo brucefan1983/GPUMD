@@ -529,6 +529,7 @@ void initialize_position(
     group[m].find_contents(atom.number_of_atoms);
   }
 
+  atom.type_symbols = atom_symbols;
   find_type_size(atom.number_of_atoms, number_of_types, atom.cpu_type, atom.cpu_type_size);
 }
 

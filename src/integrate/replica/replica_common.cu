@@ -656,6 +656,7 @@ void Replica_Runtime::report_batches() const
 void Replica_Runtime::clone_source_state(Replica_Slot& slot) const
 {
   slot.atom.number_of_atoms = source_atom_.number_of_atoms;
+  slot.atom.type_symbols = source_atom_.type_symbols;
   slot.atom.cpu_type = source_atom_.cpu_type;
   slot.atom.cpu_type_size = source_atom_.cpu_type_size;
   slot.atom.cpu_mass = source_atom_.cpu_mass;

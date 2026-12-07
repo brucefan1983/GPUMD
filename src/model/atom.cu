@@ -135,6 +135,16 @@ const std::map<std::string, double> MASS_TABLE{
 
 double Atom::default_mass(const std::string& symbol) { return MASS_TABLE.at(symbol); }
 
+int Atom::get_type(const std::string& symbol) const
+{
+  for (int t = 0; t < static_cast<int>(type_symbols.size()); ++t) {
+    if (type_symbols[t] == symbol) {
+      return t;
+    }
+  }
+  return -1;
+}
+
 int Atom::number_of_type(std::string& symbol)
 {
   int sum = 0;
