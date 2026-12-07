@@ -879,7 +879,7 @@ static __global__ void ILP_neighbor(
           ++ll;
         }
       }
-    } else if (count <= MAX_ILP_NEIGHBOR_CBN) {
+    } else {
       for (int jj = 0; jj < count; ++jj) {
         neighsort[jj] = neighptr[jj];
       }
