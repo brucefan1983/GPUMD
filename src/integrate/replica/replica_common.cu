@@ -663,7 +663,6 @@ void Replica_Runtime::clone_source_state(Replica_Slot& slot) const
   slot.atom.cpu_charge = source_atom_.cpu_charge;
   slot.atom.cpu_position_per_atom = source_atom_.cpu_position_per_atom;
   slot.atom.cpu_velocity_per_atom = source_atom_.cpu_velocity_per_atom;
-  slot.atom.cpu_atom_symbol = source_atom_.cpu_atom_symbol;
   slot.box = source_box_;
   slot.group.resize(source_group_.size());
   for (size_t method = 0; method < source_group_.size(); ++method) {

@@ -33,7 +33,6 @@ public:
   std::vector<double> cpu_velocity_per_atom;
   std::vector<double> cpu_spin_per_atom;
   std::vector<double> cpu_spin_velocity_per_atom;
-  std::vector<std::string> cpu_atom_symbol;
   GPU_Vector<int> type;                      // per-atom type (1 component)
   GPU_Vector<double> mass;                   // per-atom mass (1 component)
   GPU_Vector<float> charge;                  // per-atom charge (1 component)

@@ -376,9 +376,6 @@ void MC_Ensemble_Canonical::compute(
       atom.cpu_type[i] = type_j;
       atom.cpu_type[j] = type_i;
 
-      atom.cpu_atom_symbol[i] = atom.get_symbol(i);
-      atom.cpu_atom_symbol[j] = atom.get_symbol(j);
-
       double mass_i = atom.cpu_mass[i];
       atom.cpu_mass[i] = atom.cpu_mass[j];
       atom.cpu_mass[j] = mass_i;

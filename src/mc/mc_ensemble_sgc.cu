@@ -391,7 +391,6 @@ void MC_Ensemble_SGC::compute(
 
       atom.cpu_type[i] = type_j;
       const auto& symbol = atom.type_symbols[type_j];
-      atom.cpu_atom_symbol[i] = symbol;
       double mass_old = atom.cpu_mass[i];
       double mass_new = Atom::default_mass(symbol);
       atom.cpu_mass[i] = mass_new;

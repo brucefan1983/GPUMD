@@ -283,7 +283,6 @@ void read_xyz_in_line_3(
   const int* property_offset,
   int& number_of_types,
   std::vector<std::string>& atom_symbols,
-  std::vector<std::string>& cpu_atom_symbol,
   std::vector<int>& cpu_type,
   std::vector<double>& cpu_mass,
   std::vector<float>& cpu_charge,
@@ -293,7 +292,6 @@ void read_xyz_in_line_3(
   std::vector<double>& cpu_spin_velocity_per_atom,
   std::vector<Group>& group)
 {
-  cpu_atom_symbol.resize(N);
   cpu_type.resize(N);
   cpu_mass.resize(N);
   cpu_charge.resize(N, 0.0);
@@ -314,11 +312,11 @@ void read_xyz_in_line_3(
       PRINT_INPUT_ERROR("number of columns does not match properties.\n");
     }
 
-    cpu_atom_symbol[n] = tokens[property_offset[0]];
+    const auto& symbol = tokens[property_offset[0]];
 
     bool is_allowed_element = false;
     for (int t = 0; t < number_of_types; ++t) {
-      if (cpu_atom_symbol[n] == atom_symbols[t]) {
+      if (symbol == atom_symbols[t]) {
         cpu_type[n] = t;
         is_allowed_element = true;
       }
@@ -338,7 +336,7 @@ void read_xyz_in_line_3(
         PRINT_INPUT_ERROR("Atom mass should > 0.");
       }
     } else {
-      cpu_mass[n] = Atom::default_mass(cpu_atom_symbol[n]);
+      cpu_mass[n] = Atom::default_mass(symbol);
     }
 
     if (has_charge) {
@@ -502,7 +500,6 @@ void initialize_position(
     property_offset,
     number_of_types,
     atom_symbols,
-    atom.cpu_atom_symbol,
     atom.cpu_type,
     atom.cpu_mass,
     atom.cpu_charge,
@@ -514,14 +511,30 @@ void initialize_position(
 
   input.close();
 
-  prepare_compact_nep_files(atom.cpu_atom_symbol, run_input);
+  std::vector<bool> present(atom_symbols.size(), false);
+  for (const int type : atom.cpu_type) {
+    present[type] = true;
+  }
+  std::vector<std::string> present_symbols;
+  for (size_t t = 0; t < atom_symbols.size(); ++t) {
+    if (present[t]) {
+      present_symbols.push_back(atom_symbols[t]);
+    }
+  }
+  prepare_compact_nep_files(present_symbols, run_input);
   const std::vector<std::string>& compact_species = get_compact_nep_species();
   if (compact_species.size() > 0 && compact_species.size() < atom_symbols.size()) {
+    std::vector<int> type_map(atom_symbols.size(), -1);
+    for (size_t t = 0; t < atom_symbols.size(); ++t) {
+      if (present[t]) {
+        type_map[t] = get_compact_nep_type(atom_symbols[t]);
+      }
+    }
+    for (int& type : atom.cpu_type) {
+      type = type_map[type];
+    }
     atom_symbols = compact_species;
     number_of_types = atom_symbols.size();
-    for (int n = 0; n < atom.number_of_atoms; ++n) {
-      atom.cpu_type[n] = get_compact_nep_type(atom.cpu_atom_symbol[n]);
-    }
   }
 
   for (int m = 0; m < group.size(); ++m) {
