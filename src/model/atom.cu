@@ -146,6 +146,22 @@ int Atom::get_type(const std::string& symbol) const
   return -1;
 }
 
+std::vector<int> Atom::map_types(const std::vector<std::string>& symbols) const
+{
+  std::vector<int> type_map(type_symbols.size(), -1);
+  for (size_t t = 0; t < type_symbols.size(); ++t) {
+    const auto it = std::find(symbols.begin(), symbols.end(), type_symbols[t]);
+    if (it != symbols.end()) {
+      type_map[t] = static_cast<int>(it - symbols.begin());
+    }
+  }
+  std::vector<int> mapped_types(cpu_type.size());
+  for (size_t n = 0; n < cpu_type.size(); ++n) {
+    mapped_types[n] = type_map[cpu_type[n]];
+  }
+  return mapped_types;
+}
+
 int Atom::number_of_type(const std::string& symbol) const
 {
   const int type_index = get_type(symbol);

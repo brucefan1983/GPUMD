@@ -61,6 +61,7 @@ public:
   static double default_mass(const std::string& symbol);
   int get_type(const std::string& symbol) const;
   const std::string& get_symbol(int n) const { return type_symbols[cpu_type[n]]; }
+  std::vector<int> map_types(const std::vector<std::string>& symbols) const;
   int number_of_type(const std::string& symbol) const;
   void enable_unwrapped_position();
   void update_unwrapped_position(const Box& box);
