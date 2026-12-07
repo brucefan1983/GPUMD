@@ -22,6 +22,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "gcmc_driver.cuh"
+#include "main_gpumd/run.cuh"
 #include "mc_ensemble_gcmc.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
@@ -38,10 +39,16 @@ Major contributors:
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <memory>
+#include <string>
+#include <vector>
 
-static const char* SUBRUN_XYZ = "gcmc_subrun.xyz";
+namespace
+{
 
-static void copy_file(const std::string& in_file, const std::string& out_file)
+const char* SUBRUN_XYZ = "gcmc_subrun.xyz";
+
+void copy_file(const std::string& in_file, const std::string& out_file)
 {
   std::ifstream input(in_file, std::ios::binary);
   if (!input.is_open()) {
@@ -56,7 +63,7 @@ static void copy_file(const std::string& in_file, const std::string& out_file)
   output << input.rdbuf();
 }
 
-static int get_number_of_grouping_methods(const std::string& filename)
+int get_number_of_grouping_methods(const std::string& filename)
 {
   std::ifstream input(filename);
   if (!input.is_open()) {
@@ -97,7 +104,7 @@ static int get_number_of_grouping_methods(const std::string& filename)
   return 0;
 }
 
-static bool model_is_periodic(const std::string& filename)
+bool model_is_periodic(const std::string& filename)
 {
   std::ifstream input(filename);
   if (!input.is_open()) {
@@ -119,7 +126,7 @@ static bool model_is_periodic(const std::string& filename)
   return true;
 }
 
-static int find_nep_type(const std::vector<std::string>& atom_symbols, const std::string& symbol)
+int find_nep_type(const std::vector<std::string>& atom_symbols, const std::string& symbol)
 {
   for (int n = 0; n < (int)atom_symbols.size(); ++n) {
     if (atom_symbols[n] == symbol) {
@@ -129,7 +136,7 @@ static int find_nep_type(const std::vector<std::string>& atom_symbols, const std
   return -1;
 }
 
-static std::string get_first_potential_file(const RunInput& run_input)
+std::string get_first_potential_file(const RunInput& run_input)
 {
   for (const auto& line : run_input.lines()) {
     if (line.tokens.size() >= 2 && line.tokens[0] == "potential") {
@@ -140,7 +147,7 @@ static std::string get_first_potential_file(const RunInput& run_input)
   return "";
 }
 
-static bool is_one_shot_keyword(const std::string& keyword)
+bool is_one_shot_keyword(const std::string& keyword)
 {
   static const char* one_shot_keywords[] = {
     "replicate",
@@ -158,14 +165,14 @@ static bool is_one_shot_keyword(const std::string& keyword)
   return false;
 }
 
-static std::string format_real(const double value)
+std::string format_real(const double value)
 {
   char buffer[32];
   snprintf(buffer, sizeof(buffer), "%.17g", value);
   return buffer;
 }
 
-static std::string join_tokens(const std::vector<std::string>& tokens)
+std::string join_tokens(const std::vector<std::string>& tokens)
 {
   std::string result = tokens[0];
   for (size_t n = 1; n < tokens.size(); ++n) {
@@ -174,7 +181,7 @@ static std::string join_tokens(const std::vector<std::string>& tokens)
   return result;
 }
 
-static std::vector<int> get_schedule_indices(const std::vector<std::string>& tokens)
+std::vector<int> get_schedule_indices(const std::vector<std::string>& tokens)
 {
   std::vector<int> indices;
   if (tokens.size() < 2) {
@@ -206,7 +213,7 @@ static std::vector<int> get_schedule_indices(const std::vector<std::string>& tok
   return indices;
 }
 
-static std::string
+std::string
 get_subrun_ensemble_line(const RunInputLine& line, const int subrun, const int num_subruns)
 {
   std::vector<std::string> tokens = line.tokens;
@@ -229,7 +236,7 @@ get_subrun_ensemble_line(const RunInputLine& line, const int subrun, const int n
   return join_tokens(tokens);
 }
 
-static bool is_periodic_output_keyword(const std::string& keyword)
+bool is_periodic_output_keyword(const std::string& keyword)
 {
   static const char* periodic_output_keywords[] = {
     "dump_thermo",
@@ -249,7 +256,7 @@ static bool is_periodic_output_keyword(const std::string& keyword)
   return false;
 }
 
-static void check_output_intervals(const std::vector<std::string>& tokens, const int num_steps_md)
+void check_output_intervals(const std::vector<std::string>& tokens, const int num_steps_md)
 {
   int interval = 0;
   if (is_periodic_output_keyword(tokens[0])) {
@@ -282,7 +289,7 @@ static void check_output_intervals(const std::vector<std::string>& tokens, const
   }
 }
 
-static bool get_subrun_output_line(
+bool get_subrun_output_line(
   const RunInputLine& line, const int num_steps_md, const int subrun, std::string& subrun_line)
 {
   std::vector<std::string> tokens = line.tokens;
@@ -299,7 +306,7 @@ static bool get_subrun_output_line(
   return true;
 }
 
-static void write_model(
+void write_model(
   const std::string& filename,
   const int num_original_atoms,
   Atom& atom,
@@ -374,19 +381,33 @@ static void write_model(
   fclose(fid);
 }
 
-GCMC_Driver::GCMC_Driver(void) {}
-
-GCMC_Driver::~GCMC_Driver(void) {}
-
-bool GCMC_Driver::has_gcmc(const RunInput& run_input)
+class GCMC_Driver
 {
-  for (const auto& line : run_input.lines()) {
-    if (line.tokens.size() >= 2 && line.tokens[0] == "mc" && line.tokens[1] == "gcmc") {
-      return true;
-    }
-  }
-  return false;
-}
+public:
+  int num_subruns = 0;
+
+  void initialize(const RunInput& run_input);
+  RunInput prepare_subrun(int run_idx);
+  void mc_step(int run_idx);
+
+private:
+  void parse_gcmc(const std::vector<std::string>& tokens);
+  void analyze_run(const RunInput& run_input);
+
+  std::vector<std::string> input_raw_lines;
+  std::vector<std::vector<std::string>> subrun_lines;
+  std::string potential_file_name;
+  std::vector<std::string> atom_symbols_in_nep;
+  std::unique_ptr<MC_Ensemble_GCMC> gcmc;
+
+  int num_steps_md = 0;
+  int num_steps_total = 0;
+  double temperature_initial = 0.0;
+  double temperature_final = 0.0;
+  int num_grouping_methods = 0;
+  int grouping_method = -1;
+  int group_id = -1;
+};
 
 void GCMC_Driver::parse_gcmc(const std::vector<std::string>& tokens)
 {
@@ -713,4 +734,29 @@ void GCMC_Driver::mc_step(int run_idx)
   gcmc->compute(md_step, temperature, atom, box, groups, grouping_method, group_id);
 
   write_model("model.xyz", num_original_atoms, atom, box, groups, grouping_method, group_id);
+}
+
+} // namespace
+
+bool has_gcmc(const RunInput& run_input)
+{
+  for (const auto& line : run_input.lines()) {
+    if (line.tokens.size() >= 2 && line.tokens[0] == "mc" && line.tokens[1] == "gcmc") {
+      return true;
+    }
+  }
+  return false;
+}
+
+void run_gcmc(const RunInput& run_input)
+{
+  GCMC_Driver driver;
+  driver.initialize(run_input);
+  for (int i = 0; i < driver.num_subruns; ++i) {
+    RunInput subrun_input = driver.prepare_subrun(i);
+    {
+      Run run(subrun_input);
+    }
+    driver.mc_step(i);
+  }
 }

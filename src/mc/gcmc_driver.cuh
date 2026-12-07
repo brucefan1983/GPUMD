@@ -14,47 +14,13 @@
 */
 
 /*----------------------------------------------------------------------------80
-The GCMC_Driver class splits a run.in file with mc gcmc into sub-runs of N_md
-steps and performs grand canonical insertions and deletions between consecutive
-sub-runs.
+A run.in file with mc gcmc is split into sub-runs of N_md steps, and grand
+canonical insertions and deletions are performed between consecutive sub-runs.
 ------------------------------------------------------------------------------*/
 
 #pragma once
-#include <memory>
-#include <string>
-#include <vector>
 
 class RunInput;
-class MC_Ensemble_GCMC;
 
-class GCMC_Driver
-{
-public:
-  GCMC_Driver(void);
-  ~GCMC_Driver(void);
-
-  int num_subruns = 0;
-
-  bool has_gcmc(const RunInput& run_input);
-  void initialize(const RunInput& run_input);
-  RunInput prepare_subrun(int run_idx);
-  void mc_step(int run_idx);
-
-private:
-  void parse_gcmc(const std::vector<std::string>& tokens);
-  void analyze_run(const RunInput& run_input);
-
-  std::vector<std::string> input_raw_lines;
-  std::vector<std::vector<std::string>> subrun_lines;
-  std::string potential_file_name;
-  std::vector<std::string> atom_symbols_in_nep;
-  std::unique_ptr<MC_Ensemble_GCMC> gcmc;
-
-  int num_steps_md = 0;
-  int num_steps_total = 0;
-  double temperature_initial = 0.0;
-  double temperature_final = 0.0;
-  int num_grouping_methods = 0;
-  int grouping_method = -1;
-  int group_id = -1;
-};
+bool has_gcmc(const RunInput& run_input);
+void run_gcmc(const RunInput& run_input);
