@@ -116,105 +116,105 @@ def _gcmc_run_in(mc_line, ensemble='nvt_lan 300 300 100'):
     [
         (
             'potential nep_C.txt\n'
-            'mc gcmc 10 300 300 1 1.0 1 1 C -7 12.011 auto\n'
+            'mc gcmc 10 1 300 300 1.0 1 1 C -7 12.011 auto\n'
             'run 10\n',
             'a_plus should be in (0, 1)',
         ),
         (
             'potential nep_C.txt\n'
-            'mc gcmc 10 300 300 1 0.5 1 1 H -7 1.008 auto\n'
+            'mc gcmc 10 1 300 300 0.5 1 1 H -7 1.008 auto\n'
             'run 10\n',
             'a gcmc species is not allowed in the NEP model',
         ),
         (
             'potential nep_C.txt\n'
-            'mc gcmc 10 300 300 1 0.5 1 1 C -7 12.011 auto unknown\n'
+            'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto unknown\n'
             'run 10\n',
             'unknown option for mc gcmc',
         ),
         (
             'potential nep_C.txt\n'
-            'mc gcmc 10 300 300 1 0.5 1 1 C -7 12.011 auto overlap_cutoff 1 C 8.0\n'
+            'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto overlap_cutoff 1 C 8.0\n'
             'run 10\n',
             'overlap_cutoff for mc gcmc should not exceed the NEP radial cutoff',
         ),
         (
             'potential nep_C.txt\n'
-            'mc gcmc 10 300 300 1 0.5 1 1 C -7 12.011 auto parallel\n'
+            'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto parallel\n'
             'run 10\n',
             'n_sep of mc gcmc should be at least 2 with parallel',
         ),
         (
             'potential nep_C.txt\n'
-            'mc gcmc 10 300 300 1 0.5 1 1 C -7 12.011 auto\n'
+            'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto\n'
             'run 15\n',
             'should be a multiple of N_md',
         ),
         (
             'potential nep_C.txt\n'
-            'mc gcmc 10 300 300 1 0.5 1 1 C -7 12.011 auto\n'
+            'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto\n'
             'run 10\n'
             'run 10\n',
             'run should appear only once',
         ),
         (
             'potential nep_C.txt\n'
-            'mc gcmc 10 300 300 1 0.5 1 1 C -7 12.011 auto\n'
+            'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto\n'
             'run 10\n'
             'minimize sd 1.0e-6 10\n',
             'minimize should appear before run when mc gcmc is used',
         ),
         (
             'potential nep_C.txt\n'
-            'mc gcmc 10 300 300 1 0.5 1 1 C -7 12.011 auto\n'
+            'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto\n'
             'deposit 10 2 5.0 atom C 1 0\n'
             'run 10\n',
             'cannot be used together with deposit',
         ),
         (
             'potential nep_C.txt\n'
-            'mc gcmc 10 300 300 1 0.5 1 1 C -7 12.011 auto\n'
+            'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto\n'
             'dump_observer average 10 10 0 0\n'
             'run 10\n',
             'mc gcmc cannot be used together with dump_observer average',
         ),
         (
             'potential nep_C.txt\n'
-            'mc gcmc 10 300 300 1 0.5 1 1 C -7 12.011 auto\n'
+            'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto\n'
             'dump_thermo 15\n'
             'run 10\n',
             'dump_thermo interval should divide or be a multiple of N_md',
         ),
         (
             'potential nep_C.txt\n'
-            'mc gcmc 10 300 300 1 0.5 1 1 C -7 12.011 auto\n'
+            'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto\n'
             'compute 0 5 4 temperature\n'
             'run 10\n',
             'compute sample_interval * output_interval should divide N_md',
         ),
         (
             'potential nep_C.txt\n'
-            'mc gcmc 10 300 300 1 0.5 1 1 C -7 12.011 auto\n'
+            'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto\n'
             'dump_observer observe 15 15 0 0\n'
             'run 10\n',
             'dump_observer intervals should divide N_md',
         ),
         (
             'potential nep_C.txt\n'
-            'mc gcmc 10 300 300 1 0.5 1 1 C -7 12.011 auto\n'
+            'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto\n'
             'dump_xyz 10 pos*\n'
             'run 10\n',
             'dump_xyz with a filename ending in * cannot be used',
         ),
         (
             'potential nep_C.txt\n'
-            'mc gcmc 10 300 300 1 0.5 1 1 C -7 12.011 auto group 0 1\n'
+            'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto group 0 1\n'
             'run 10\n',
             'grouping method of mc gcmc should be less than the number of grouping methods',
         ),
         (
             'potential nep_C.txt\n'
-            'mc gcmc 10 300 300 1 0.5 1 1 C -7 12.011 auto\n'
+            'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto\n'
             'mc canonical 10 10 300 300\n'
             'run 10\n',
             'mc gcmc should be the only mc keyword',
@@ -228,7 +228,7 @@ def test_gcmc_rejects_invalid_input(tmp_path, gpumd_command, run_in, message):
 
 
 def test_gcmc_splits_the_run_into_sub_runs(tmp_path, gpumd_command):
-    run_in = _gcmc_run_in('mc gcmc 10 300 300 1 0.5 1 1 C -100 12.011 auto seed 3')
+    run_in = _gcmc_run_in('mc gcmc 10 1 300 300 0.5 1 1 C -100 12.011 auto seed 3')
     result = _run(tmp_path, gpumd_command, run_in)
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.count('Running sub-run') == 3
@@ -250,7 +250,7 @@ def test_gcmc_writes_outputs_at_the_steps_of_the_whole_run(tmp_path, gpumd_comma
         'velocity 300 seed 11\n'
         'time_step 1\n'
         'ensemble nvt_lan 300 300 100\n'
-        'mc gcmc 10 300 300 1 0.5 1 1 C -100 12.011 auto seed 3\n'
+        'mc gcmc 10 1 300 300 0.5 1 1 C -100 12.011 auto seed 3\n'
         'dump_thermo 5\n'
         'dump_xyz 20 dump.xyz\n'
         'run 60\n'
@@ -269,7 +269,7 @@ def test_gcmc_rejects_a_nonperiodic_box(tmp_path, gpumd_command):
     result = _run(
         tmp_path,
         gpumd_command,
-        _gcmc_run_in('mc gcmc 10 300 300 1 0.5 1 1 C -100 12.011 auto seed 3'),
+        _gcmc_run_in('mc gcmc 10 1 300 300 0.5 1 1 C -100 12.011 auto seed 3'),
         write_model=_write_free_z_model,
     )
     assert result.returncode != 0, result.stdout + result.stderr
@@ -281,7 +281,7 @@ def test_gcmc_keeps_an_existing_original_model(tmp_path, gpumd_command):
     result = _run(
         tmp_path,
         gpumd_command,
-        _gcmc_run_in('mc gcmc 10 300 300 1 0.5 1 1 C -100 12.011 auto seed 3'),
+        _gcmc_run_in('mc gcmc 10 1 300 300 0.5 1 1 C -100 12.011 auto seed 3'),
     )
     assert result.returncode != 0, result.stdout + result.stderr
     assert 'model.xyz.original already exists' in result.stdout + result.stderr
@@ -297,7 +297,7 @@ def test_gcmc_runs_one_shot_commands_only_in_the_first_sub_run(tmp_path, gpumd_c
         'velocity 300 seed 11\n'
         'time_step 1\n'
         'ensemble nvt_lan 300 300 100\n'
-        'mc gcmc 10 300 300 1 0.5 1 1 C -100 12.011 auto seed 3\n'
+        'mc gcmc 10 1 300 300 0.5 1 1 C -100 12.011 auto seed 3\n'
         'dump_thermo 1\n'
         'dump_xyz 10 dump.xyz\n'
         'run 30\n'
@@ -321,7 +321,7 @@ def test_gcmc_low_chemical_potential_deletes_atoms(tmp_path, gpumd_command):
     result = _run(
         tmp_path,
         gpumd_command,
-        _gcmc_run_in(f'mc gcmc 10 300 300 {NUM_SWEEPS} 0.5 1 1 C -100 12.011 auto seed 3'),
+        _gcmc_run_in(f'mc gcmc 10 {NUM_SWEEPS} 300 300 0.5 1 1 C -100 12.011 auto seed 3'),
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -347,7 +347,7 @@ def test_gcmc_high_chemical_potential_inserts_atoms(tmp_path, gpumd_command):
         tmp_path,
         gpumd_command,
         _gcmc_run_in(
-            f'mc gcmc 10 300 300 {NUM_SWEEPS} 0.5 2 1 C 100 12.011 auto '
+            f'mc gcmc 10 {NUM_SWEEPS} 300 300 0.5 2 1 C 100 12.011 auto '
             'parallel seed 5 overlap_cutoff 1 C 1.0'
         ),
     )
@@ -370,9 +370,9 @@ def test_gcmc_high_chemical_potential_inserts_atoms(tmp_path, gpumd_command):
 @pytest.mark.parametrize(
     'mc_line',
     [
-        f'mc gcmc 10 300 300 {NUM_SWEEPS} 0.5 1 1 C -100 12.011 auto seed 3 '
+        f'mc gcmc 10 {NUM_SWEEPS} 300 300 0.5 1 1 C -100 12.011 auto seed 3 '
         'overlap_cutoff 1 C 2.0',
-        f'mc gcmc 10 300 300 {NUM_SWEEPS} 0.5 2 1 C -100 12.011 auto parallel seed 5 '
+        f'mc gcmc 10 {NUM_SWEEPS} 300 300 0.5 2 1 C -100 12.011 auto parallel seed 5 '
         'overlap_cutoff 1 C 2.0',
     ],
 )
@@ -393,7 +393,7 @@ def test_gcmc_group_option_selects_the_exchanged_atoms(tmp_path, gpumd_command, 
         tmp_path,
         gpumd_command,
         _gcmc_run_in(
-            f'mc gcmc 10 300 300 {NUM_SWEEPS} 0.5 1 1 C {mu} 12.011 auto seed 3 group 0 1'
+            f'mc gcmc 10 {NUM_SWEEPS} 300 300 0.5 1 1 C {mu} 12.011 auto seed 3 group 0 1'
         ),
         write_model=_write_grouped_model,
     )
@@ -410,7 +410,7 @@ def test_gcmc_works_with_other_thermostats(tmp_path, gpumd_command):
         tmp_path,
         gpumd_command,
         _gcmc_run_in(
-            f'mc gcmc 10 300 300 {NUM_SWEEPS} 0.5 1 1 C 100 12.011 auto seed 7',
+            f'mc gcmc 10 {NUM_SWEEPS} 300 300 0.5 1 1 C 100 12.011 auto seed 7',
             ensemble='nvt_ber 300 300 100',
         ),
     )
@@ -449,7 +449,7 @@ def test_gcmc_splits_the_ensemble_schedule_over_the_whole_run(
     result = _run(
         tmp_path,
         gpumd_command,
-        _gcmc_run_in('mc gcmc 10 300 600 1 0.5 1 1 C -100 12.011 auto seed 3', ensemble=ensemble),
+        _gcmc_run_in('mc gcmc 10 1 300 600 0.5 1 1 C -100 12.011 auto seed 3', ensemble=ensemble),
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -466,7 +466,7 @@ def test_gcmc_uses_the_first_potential(tmp_path, gpumd_command):
         run_dir = tmp_path / first.replace('.txt', '')
         run_dir.mkdir()
         _write_potential(run_dir / 'nep_C_shifted.txt', 1000.0)
-        run_in = _gcmc_run_in('mc gcmc 10 300 300 1 0.5 1 1 C -100 12.011 auto seed 3').replace(
+        run_in = _gcmc_run_in('mc gcmc 10 1 300 300 0.5 1 1 C -100 12.011 auto seed 3').replace(
             'potential nep_C.txt\n', f'potential {first}\npotential {second}\n'
         )
         result = _run(run_dir, gpumd_command, run_in)
@@ -482,7 +482,7 @@ def test_gcmc_auto_e0_is_the_isolated_atom_energy(tmp_path, gpumd_command):
         'potential nep_C.txt\n'
         'time_step 1\n'
         'ensemble nve\n'
-        'mc gcmc 1 300 300 1 0.5 3 1 C 100 12.011 auto seed 3\n'
+        'mc gcmc 1 1 300 300 0.5 3 1 C 100 12.011 auto seed 3\n'
         'dump_thermo 1\n'
         'run 1\n',
         energy_reference=-5.0,
@@ -498,8 +498,8 @@ def test_gcmc_auto_e0_is_the_isolated_atom_energy(tmp_path, gpumd_command):
 @pytest.mark.parametrize(
     'mc_line',
     [
-        f'mc gcmc 10 300 300 {NUM_SWEEPS} 0.5 1 1 C -100 12.011 auto seed 3',
-        f'mc gcmc 10 300 300 {NUM_SWEEPS} 0.5 2 1 C 100 12.011 auto '
+        f'mc gcmc 10 {NUM_SWEEPS} 300 300 0.5 1 1 C -100 12.011 auto seed 3',
+        f'mc gcmc 10 {NUM_SWEEPS} 300 300 0.5 2 1 C 100 12.011 auto '
         'parallel seed 5 overlap_cutoff 1 C 1.0',
     ],
 )

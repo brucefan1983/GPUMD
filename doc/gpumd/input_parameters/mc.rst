@@ -19,7 +19,7 @@ Syntax
     mc canonical <md_steps> <mc_trials> <T_i> <T_f> [group <grouping_method> <group_id>]
     mc sgc <md_steps> <mc_trials> <T_i> <T_f> <num_species> {<species_0> <mu_0> <species_1> <mu_1> ...} [group <grouping_method>  <group_id>]
     mc vcsgc <md_steps> <mc_trials> <T_i> <T_f> <num_species> {<species_0> <phi_0> <species_1> <phi_1> ...} <kappa> [group <grouping_method>  <group_id>]
-    mc gcmc <md_steps> <T_i> <T_f> <num_sweeps> <a_plus> <n_sep> <num_species> {<species_0> <mu_0> <mass_0> <e0_0> ...} [parallel] [seed <seed>] [overlap_cutoff <num> {<species> <d>} ...] [group <grouping_method> <group_id>]
+    mc gcmc <md_steps> <num_sweeps> <T_i> <T_f> <a_plus> <n_sep> <num_species> {<species_0> <mu_0> <mass_0> <e0_0> ...} [parallel] [seed <seed>] [overlap_cutoff <num> {<species> <d>} ...] [group <grouping_method> <group_id>]
 
 Parameters
 ----------
@@ -172,7 +172,7 @@ Example 4
 
 Here is an example for inserting and deleting H atoms in the grand canonical ensemble::
 
-  mc gcmc 100 300 300 1 0.5 3 1 H -2.5 1.008 auto parallel overlap_cutoff 1 H 1.0
+  mc gcmc 100 1 300 300 0.5 3 1 H -2.5 1.008 auto parallel overlap_cutoff 1 H 1.0
   potential nep.txt
 
 This means

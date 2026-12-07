@@ -415,13 +415,17 @@ void GCMC_Driver::parse_gcmc(const std::vector<std::string>& tokens)
 
   const int num_param = tokens.size();
   if (num_param < 13) {
-    PRINT_INPUT_ERROR("mc gcmc needs at least: N_md T_i T_f N_sweeps a_plus n_sep N_species "
+    PRINT_INPUT_ERROR("mc gcmc needs at least: N_md N_sweeps T_i T_f a_plus n_sep N_species "
                       "(species mu mass e0)...\n");
   }
 
   int idx = 2;
+  int num_gcmc_sweeps = 0;
   if (!is_valid_int(tokens[idx++], &num_steps_md) || num_steps_md <= 0) {
     PRINT_INPUT_ERROR("number of MD steps for GCMC should be a positive integer.\n");
+  }
+  if (!is_valid_int(tokens[idx++], &num_gcmc_sweeps) || num_gcmc_sweeps < 1) {
+    PRINT_INPUT_ERROR("gcmc number of sweeps should be a positive integer.\n");
   }
   if (!is_valid_real(tokens[idx++], &temperature_initial) || temperature_initial <= 0) {
     PRINT_INPUT_ERROR("initial temperature for GCMC should be a positive number.\n");
@@ -430,18 +434,15 @@ void GCMC_Driver::parse_gcmc(const std::vector<std::string>& tokens)
     PRINT_INPUT_ERROR("final temperature for GCMC should be a positive number.\n");
   }
   printf(
-    "    %d MD steps between GCMC calls, T from %g to %g K.\n",
+    "    %d sweeps after every %d MD steps, T from %g to %g K.\n",
+    num_gcmc_sweeps,
     num_steps_md,
     temperature_initial,
     temperature_final);
 
-  int num_gcmc_sweeps = 0;
   int n_sep = 3;
   int num_species = 0;
   double a_plus = 0.5;
-  if (!is_valid_int(tokens[idx++], &num_gcmc_sweeps) || num_gcmc_sweeps < 1) {
-    PRINT_INPUT_ERROR("gcmc number of sweeps should be a positive integer.\n");
-  }
   if (!is_valid_real(tokens[idx++], &a_plus) || a_plus <= 0 || a_plus >= 1) {
     PRINT_INPUT_ERROR("gcmc insertion probability a_plus should be in (0, 1).\n");
   }
@@ -497,7 +498,7 @@ void GCMC_Driver::parse_gcmc(const std::vector<std::string>& tokens)
         temperature_initial);
     }
   }
-  printf("    %d sweeps per call, a_plus = %g, n_sep = %d.\n", num_gcmc_sweeps, a_plus, n_sep);
+  printf("    a_plus = %g, n_sep = %d.\n", a_plus, n_sep);
 
   bool gcmc_parallel = false;
   bool has_seed = false;
