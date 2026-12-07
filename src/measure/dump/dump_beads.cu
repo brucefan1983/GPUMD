@@ -179,7 +179,7 @@ void Dump_Beads::end_of_step(
 
     // other lines
     for (int n = 0; n < num_atoms_total; n++) {
-      fprintf(fid_[k], "%s", atom.cpu_atom_symbol[n].c_str());
+      fprintf(fid_[k], "%s", atom.get_symbol(n).c_str());
       for (int d = 0; d < 3; ++d) {
         fprintf(fid_[k], " %.8f", cpu_position_[n + num_atoms_total * d]);
       }

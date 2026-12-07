@@ -334,7 +334,7 @@ void Active::write_frame(
 
   const double natural_to_A_per_fs = 1.0 / TIME_UNIT_CONVERSION;
   for (int n = 0; n < number_of_atoms; n++) {
-    fprintf(exyz_file_, "%s", atom.cpu_atom_symbol[n].c_str());
+    fprintf(exyz_file_, "%s", atom.get_symbol(n).c_str());
     for (int d = 0; d < 3; ++d) {
       fprintf(exyz_file_, " %.8f", cpu_position[n + number_of_atoms * d]);
     }
