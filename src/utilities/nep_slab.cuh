@@ -15,14 +15,13 @@
 
 /*----------------------------------------------------------------------------80
 Major contributors:
-  Zheyong Fan: Yeh-Berkowitz slab correction.
+  Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
 #pragma once
 #include "common.cuh"
 #include <cmath>
 
-// The first nine box entries are the Cartesian lattice matrix, as in Box and Structure.
 template <typename T>
 inline double nep_slab_volume(const T* h)
 {
@@ -64,7 +63,6 @@ struct NEP_Slab_Contribution {
   double charge_derivative;
 };
 
-// Both q and z are centered. Sum the site energies to obtain factor * moment^2.
 inline __host__ __device__ NEP_Slab_Contribution
 nep_slab_contribution(double factor, double moment, double q, double z)
 {
