@@ -720,6 +720,7 @@ void find_neighbor_ilp_nep(
     cell_count_sum,
     cell_contents);
 
+  const int MN = NL.size() / NN.size();
   gpu_find_neighbor_ON1_ilp_nep<<<grid_size, block_size>>>(
     nep_map,
     type_map,
@@ -748,12 +749,11 @@ void find_neighbor_ilp_nep(
     num_bins[2],
     rc_inv_cell_list,
     rc * rc,
-    static_cast<int>(NL.size() / NN.size()),
+    MN,
     static_cast<int>(NL_nep_radial.size() / NN_nep_radial.size()),
     static_cast<int>(NL_nep_angular.size() / NN_nep_angular.size()));
   GPU_CHECK_KERNEL
 
-  const int MN = NL.size() / NN.size();
   gpu_sort_neighbor_list<<<N, std::min(1024, MN), MN * sizeof(int)>>>(N, NN.data(), NL.data());
   GPU_CHECK_KERNEL
 }
@@ -808,7 +808,6 @@ static __global__ void ILP_neighbor(
       if (
         group_label[n1] == group_label[n2] && d12sq < rcutsq &&
         (type1 == type2 || !sublayer_flag[type1]) && d12sq != 0) {
-        // ilp_neighbor_list[count++ * number_of_particles + n1] = n2;
         GPU_CHECK_NEIGHBOR(
           count, sublayer_flag[type1] ? MAX_ILP_NEIGHBOR_TMD : MAX_ILP_NEIGHBOR_CBN);
         neighptr[count++] = n2;

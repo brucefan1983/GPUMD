@@ -333,6 +333,7 @@ void find_neighbor(
     cell_count_sum,
     cell_contents);
 
+  const int MN = NL.size() / NN.size();
   gpu_find_neighbor_ON1<<<grid_size, block_size>>>(
     box,
     N,
@@ -352,10 +353,9 @@ void find_neighbor(
     num_bins[2],
     rc_inv_cell_list,
     rc * rc,
-    static_cast<int>(NL.size() / NN.size()));
+    MN);
   GPU_CHECK_KERNEL
 
-  const int MN = NL.size() / NN.size();
   gpu_sort_neighbor_list<<<N, std::min(1024, MN), MN * sizeof(int)>>>(N, NN.data(), NL.data());
   GPU_CHECK_KERNEL
 }
@@ -497,6 +497,8 @@ void find_neighbor_ilp(
     cell_count_sum,
     cell_contents);
 
+  const int MN = NL.size() / NN.size();
+  const int big_ilp_MN = big_ilp_NL.size() / big_ilp_NN.size();
   gpu_find_neighbor_ON1_ilp<<<grid_size, block_size>>>(
     box,
     N,
@@ -520,15 +522,13 @@ void find_neighbor_ilp(
     rc_inv_cell_list,
     rc * rc,
     big_ilp_cutoff_square,
-    static_cast<int>(NL.size() / NN.size()),
-    static_cast<int>(big_ilp_NL.size() / big_ilp_NN.size()));
+    MN,
+    big_ilp_MN);
   GPU_CHECK_KERNEL
 
-  const int MN = NL.size() / NN.size();
   gpu_sort_neighbor_list<<<N, std::min(1024, MN), MN * sizeof(int)>>>(N, NN.data(), NL.data());
   GPU_CHECK_KERNEL
 
-  const int big_ilp_MN = big_ilp_NL.size() / big_ilp_NN.size();
   gpu_sort_neighbor_list<<<N, std::min(1024, big_ilp_MN), big_ilp_MN * sizeof(int)>>>(
     N, big_ilp_NN.data(), big_ilp_NL.data());
   GPU_CHECK_KERNEL
@@ -656,6 +656,7 @@ void find_neighbor_SW(
     cell_count_sum,
     cell_contents);
 
+  const int MN = NL.size() / NN.size();
   gpu_find_neighbor_ON1_SW<<<grid_size, block_size>>>(
     box,
     N,
@@ -676,10 +677,9 @@ void find_neighbor_SW(
     num_bins[2],
     rc_inv_cell_list,
     rc * rc,
-    static_cast<int>(NL.size() / NN.size()));
+    MN);
   GPU_CHECK_KERNEL
 
-  const int MN = NL.size() / NN.size();
   gpu_sort_neighbor_list<<<N, std::min(1024, MN), MN * sizeof(int)>>>(N, NN.data(), NL.data());
   GPU_CHECK_KERNEL
 }

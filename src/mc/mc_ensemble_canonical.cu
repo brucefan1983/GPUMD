@@ -108,16 +108,10 @@ static __global__ void get_neighbors_of_i_and_j(
     apply_mic(box, x0j, y0j, z0j);
     float distance_square_j = float(x0j * x0j + y0j * y0j + z0j * z0j);
 
-    if (distance_square_i < rc_radial_square) {
+    if (distance_square_i < rc_radial_square || distance_square_j < rc_radial_square) {
       const int slot = atomicAdd(g_NN_ij, 1);
       GPU_CHECK_NEIGHBOR(slot, capacity);
       g_NL_ij[slot] = n;
-    } else {
-      if (distance_square_j < rc_radial_square) {
-        const int slot = atomicAdd(g_NN_ij, 1);
-        GPU_CHECK_NEIGHBOR(slot, capacity);
-        g_NL_ij[slot] = n;
-      }
     }
   }
 }

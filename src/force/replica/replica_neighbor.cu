@@ -429,6 +429,8 @@ void Replica_Neighbor::update_list(
     rc_inv_cell_list);
   GPU_CHECK_KERNEL
 
+  // the list capacity per atom is fixed by initialize()
+  const int MN = NL.size() / NN.size();
   gpu_find_neighbor_ON1<<<grid_size, block_size, 0, stream>>>(
     rebuild_.data(),
     box,
@@ -447,11 +449,9 @@ void Replica_Neighbor::update_list(
     num_bins[2],
     rc_inv_cell_list,
     rc_neighbor * rc_neighbor,
-    static_cast<int>(NL.size() / NN.size()));
+    MN);
   GPU_CHECK_KERNEL
 
-  // the list capacity per atom is fixed by initialize()
-  const int MN = NL.size() / NN.size();
   gpu_sort_neighbor_list_if_rebuilt<<<N, std::min(1024, MN), MN * sizeof(int), stream>>>(
     rebuild_.data(), N, NN.data(), NL.data());
   GPU_CHECK_KERNEL
