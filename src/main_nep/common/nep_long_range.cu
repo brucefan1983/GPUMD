@@ -139,7 +139,6 @@ static __global__ void zero_total_charge(
   }
 }
 
-// One block per configuration. Only slabs have a nonzero factor.
 static __global__ void add_slab_correction(
   const int N,
   const int* Na,
@@ -186,7 +185,6 @@ static __global__ void add_slab_correction(
     __syncthreads();
   }
 
-  // Center both coordinates and charges to eliminate residual roundoff in the net charge.
   const double mean_q = s_q[0] / (N2 - N1);
   const double mean_z = s_z[0] / (N2 - N1);
   const double moment = s_qz[0] - s_q[0] * mean_z;
@@ -196,7 +194,6 @@ static __global__ void add_slab_correction(
     g_energy[n] += contribution.energy;
     g_fz[n] += float(contribution.force_z);
     g_D_real[n] += float(contribution.charge_derivative);
-    // Explicit strain contribution for the z-normal slab; the charge chain rule follows below.
     const float energy = float(contribution.energy);
     g_virial[n] += energy;
     g_virial[n + N] += energy;
