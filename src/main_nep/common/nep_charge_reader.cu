@@ -22,11 +22,41 @@ Major contributors:
 #include "nep_charge_parameters.cuh"
 #include "nep_charge_reader.cuh"
 #include "utilities/error.cuh"
+#include "utilities/nep_slab.cuh"
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+void check_slab_geometry(const Structure& structure, float cutoff)
+{
+  if (!is_nep_slab_cell(structure.box_original)) {
+    PRINT_INPUT_ERROR("Slab requires in-plane a and b vectors and a positive c vector along z.");
+  }
+  for (int n = 0; n < structure.num_atom; ++n) {
+    if (
+      !std::isfinite(structure.x[n]) || !std::isfinite(structure.y[n]) ||
+      !std::isfinite(structure.z[n])) {
+      PRINT_INPUT_ERROR("Slab positions must be finite.");
+    }
+  }
+  const auto bounds = std::minmax_element(structure.z.begin(), structure.z.end());
+  if (!nep_slab_positions_inside(structure.box_original[8], *bounds.first, *bounds.second)) {
+    PRINT_INPUT_ERROR("Slab atoms must lie within 0 <= z < Lz.");
+  }
+  if (!nep_slab_has_vacuum(structure.box_original[8], *bounds.first, *bounds.second, cutoff)) {
+    PRINT_INPUT_ERROR("Slab vacuum gap must exceed the maximum cutoff.");
+  }
+}
+} // namespace
 
 void NEP_Charge_Reader::read_structure(const XYZ_Record& record, Structure& structure)
 {
-  read_nep_boundaries(record, structure);
+  read_nep_boundaries(record, structure, true);
   NEP_Energy_Reader::read_structure(record, structure);
+  if (structure.pbc == 3) {
+    check_slab_geometry(structure, para.rc_radial_max);
+  }
   labels.emplace_back();
   auto& label = labels.back();
   const auto& tokens = record.tokens;
@@ -36,8 +66,12 @@ void NEP_Charge_Reader::read_structure(const XYZ_Record& record, Structure& stru
   for (const auto& token : tokens) {
     const std::string charge_string = "charge=";
     if (token.substr(0, charge_string.length()) == charge_string) {
-      label.charge = get_double_from_token(
+      const double charge = get_double_from_token(
         token.substr(charge_string.length(), token.length()), xyz_filename.c_str(), line_number);
+      if (structure.pbc == 3 && charge != 0.0) {
+        PRINT_INPUT_ERROR("Slab correction requires charge=0.");
+      }
+      label.charge = charge;
     }
   }
 

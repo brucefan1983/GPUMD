@@ -18,14 +18,20 @@ minimum image convention
 ------------------------------------------------------------------------------*/
 
 static __device__ void
-dev_apply_mic(const float* __restrict__ h, float& x12, float& y12, float& z12)
+dev_apply_mic(const float* __restrict__ h, const int pbc, float& x12, float& y12, float& z12)
 {
   float sx12 = h[9] * x12 + h[10] * y12 + h[11] * z12;
   float sy12 = h[12] * x12 + h[13] * y12 + h[14] * z12;
   float sz12 = h[15] * x12 + h[16] * y12 + h[17] * z12;
-  sx12 -= nearbyint(sx12);
-  sy12 -= nearbyint(sy12);
-  sz12 -= nearbyint(sz12);
+  if (pbc & 1) {
+    sx12 -= nearbyint(sx12);
+  }
+  if (pbc & 2) {
+    sy12 -= nearbyint(sy12);
+  }
+  if (pbc & 4) {
+    sz12 -= nearbyint(sz12);
+  }
   x12 = h[0] * sx12 + h[1] * sy12 + h[2] * sz12;
   y12 = h[3] * sx12 + h[4] * sy12 + h[5] * sz12;
   z12 = h[6] * sx12 + h[7] * sy12 + h[8] * sz12;

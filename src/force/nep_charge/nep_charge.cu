@@ -309,6 +309,7 @@ NEP_Charge::NEP_Charge(const char* file_potential, const int num_atoms, const Ru
   charge_para.alpha = float(PI) / paramb.rc_radial; // a good value
   check_ewald_pppm(run_input);
   check_need_bec(run_input);
+  slab_.initialize(run_input, paramb.rc_radial);
   if (use_pppm) {
     pppm.initialize(charge_para.alpha, check_need_peratom_virial(run_input), pppm_spacing);
   } else {
@@ -1453,6 +1454,17 @@ void NEP_Charge::compute_large_box(
     GPU_CHECK_KERNEL
   }
 
+  if (!box.pbc_z) {
+    slab_.add_correction(
+      box,
+      position_per_atom,
+      nep_data.charge,
+      potential_per_atom,
+      force_per_atom,
+      virial_per_atom,
+      nep_data.D_real);
+  }
+
   // Chain rule correction: D_real -= mean(D_real)
   zero_mean_D_real<<<1, 1024>>>(N, nep_data.D_real.data());
   GPU_CHECK_KERNEL
@@ -1730,6 +1742,17 @@ void NEP_Charge::compute_small_box(
     GPU_CHECK_KERNEL
   }
 
+  if (!box.pbc_z) {
+    slab_.add_correction(
+      box,
+      position_per_atom,
+      nep_data.charge,
+      potential_per_atom,
+      force_per_atom,
+      virial_per_atom,
+      nep_data.D_real);
+  }
+
   // Chain rule correction: D_real -= mean(D_real)
   zero_mean_D_real<<<1, 1024>>>(N, nep_data.D_real.data());
   GPU_CHECK_KERNEL
@@ -1858,8 +1881,11 @@ void NEP_Charge::compute(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  if (!box.pbc_x || !box.pbc_y || !box.pbc_z) {
-    PRINT_INPUT_ERROR("Cannot use non-periodic boundaries for qNEP models.");
+  if (!box.pbc_x || !box.pbc_y) {
+    PRINT_INPUT_ERROR("qNEP MD supports only pbc=\"T T T\" or pbc=\"T T F\".");
+  }
+  if (!box.pbc_z) {
+    slab_.prepare(box, position_per_atom);
   }
 
   const bool is_small_box = get_expanded_box(paramb.rc_radial, box, ebox);

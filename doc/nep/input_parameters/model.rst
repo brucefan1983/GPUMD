@@ -105,12 +105,23 @@ The weights of the total-charge and Born-effective-charge loss terms are set by 
 Boundary conditions and MD use
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-For training and prediction with ``nep``, all five long-range models support fully periodic (``pbc="T T T"``) and fully nonperiodic (``pbc="F F F"``) structures.
-The default is fully periodic; mixed boundary conditions are not supported.
-For nonperiodic structures, the long-range contribution is evaluated by direct summation without periodic images.
-
-For MD with ``gpumd``, these models require periodic boundaries in all three directions and use a single GPU.
+For training and prediction with ``nep``, all five long-range models support fully periodic (``pbc="T T T"``, default) and fully nonperiodic (``pbc="F F F"``) structures.
+Nonperiodic structures use direct summation.
+For MD with ``gpumd``, all five models support fully periodic cells and use a single GPU.
 The charge models enforce zero total charge during MD.
+
+The four charge models also support neutral slabs (``pbc="T T F"``) in both ``nep`` and ``gpumd`` (see :ref:`train.xyz and test.xyz <train_test_xyz>` for the slab geometry).
+The electrostatic energy includes the Yeh--Berkowitz slab correction [Yeh1999]_:
+
+.. math::
+
+   E_{\mathrm{YB}} = \frac{2\pi k_{\mathrm e}}{V}\left(\sum_i q_i z_i\right)^2.
+
+Here, :math:`q_i` are the charge-neutralized effective charges and :math:`V` is the cell volume including vacuum.
+The reciprocal-space sums remain three-dimensional, including the dispersion sum in ``qnep3_vdw``.
+Use reference labels consistent with the slab boundary conditions and converge the vacuum thickness.
+Slab virials correspond to deformations preserving the slab geometry, and stresses use the full cell volume.
+
 Load the trained model in ``run.in`` using the :ref:`potential keyword <kw_potential>`::
 
   potential nep.txt

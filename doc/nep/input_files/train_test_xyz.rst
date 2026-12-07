@@ -55,7 +55,11 @@ Essentially any keyword is allowed, but we only read the following ones:
 * ``charge=total_charge`` is optional for ``qnep1``, ``qnep2``, ``qnep3``, and ``qnep3_vdw`` models. It gives the total charge of the structure in units of elementary charge e and defaults to 0.
 * ``temperature=temperature_value`` is required for the ``nep_temperature`` model and gives the electronic temperature in kelvin.
 * ``pbc="T T T"`` or ``pbc="F F F"`` specifies fully periodic or fully nonperiodic boundaries for the long-range models ``qnep1``, ``qnep2``, ``qnep3``, ``nep_vdw``, and ``qnep3_vdw`` (see :ref:`model <kw_model>`).
-  The default is ``T T T``. Mixed periodic and nonperiodic directions are not supported for these models.
+  The default is ``T T T``.
+  The four charge models (``qnep1``, ``qnep2``, ``qnep3``, and ``qnep3_vdw``) additionally accept ``pbc="T T F"`` for neutral slabs in training and prediction.
+  The lattice components :math:`a_z, b_z, c_x, c_y` must be exactly zero and :math:`c_z = L_z > 0`; the in-plane vectors need not be orthogonal.
+  All atoms must lie within ``0 <= z < Lz``, with ``Lz - (zmax - zmin)`` greater than the maximum radial cutoff.
+  The lattice must include the vacuum. Other mixed boundary conditions are not supported.
 * ``name=label`` is optional and gives the structure a label, by which :ref:`ediff.in <ediff_in>` refers to it.
   Labels are matched case-insensitively for the letters A to Z and must be unique within a file.
   A label must not begin with ``#``, ``+`` or ``-``, or contain whitespace or any of ``* / = " ' { }``, and a structure has at most one ``name`` field.
