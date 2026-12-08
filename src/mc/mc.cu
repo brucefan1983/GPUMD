@@ -41,25 +41,21 @@ MC::MC(
   parse_mc(tokens, group, atom, potential_file_name);
 }
 
-void MC::compute(int step, int num_steps, Atom& atom, Box& box, std::vector<Group>& group)
+void MC::pre_force(
+  const int number_of_steps,
+  const int step,
+  const double,
+  Integrate&,
+  std::vector<Group>& group,
+  Atom& atom,
+  Box& box,
+  Force&)
 {
   if ((step + 1) % num_steps_md == 0) {
-    double temperature =
-      temperature_initial + step * (temperature_final - temperature_initial) / num_steps;
+    const double temperature =
+      temperature_initial + step * (temperature_final - temperature_initial) / number_of_steps;
     mc_ensemble->compute(step + 1, temperature, atom, box, group, grouping_method, group_id);
   }
-}
-
-void MC::pre_run(
-  const int number_of_steps, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
-{
-  number_of_steps_run = number_of_steps;
-}
-
-void MC::pre_force(
-  const int step, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box& box, Force&)
-{
-  compute(step, number_of_steps_run, atom, box, group);
 }
 
 void MC::parse_group(

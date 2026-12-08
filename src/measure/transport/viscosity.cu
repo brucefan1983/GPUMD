@@ -20,6 +20,7 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "integrate/integrate.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
@@ -91,16 +92,13 @@ static __global__ void gpu_sum_stress(
 
 void Viscosity::end_of_step(
   const int number_of_steps,
-  int step,
-  const int fixed_group,
-  const int move_group,
+  const int step,
   const double global_time,
-  const double temperature,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& group,
-  GPU_Vector<double>& thermo,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>& thermo,
   Force& force)
 {
   if (!compute)
@@ -208,12 +206,7 @@ find_viscosity(const int Nc, const double factor, const double* correlation, dou
 }
 
 void Viscosity::post_run(
-  Atom& atom,
-  Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
+  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
   if (!compute)
     return;
@@ -235,7 +228,7 @@ void Viscosity::post_run(
 
   correlation_gpu.copy_to_host(correlation_cpu.data());
 
-  double factor = dt * 0.5 / (K_B * temperature * box.get_volume());
+  double factor = dt * 0.5 / (K_B * integrate.get_temperature2() * box.get_volume());
   factor *= PRESSURE_UNIT_CONVERSION * TIME_UNIT_CONVERSION * 1.0e-6; // Pa s
 
   find_viscosity(Nc, factor, correlation_cpu.data(), viscosity.data());

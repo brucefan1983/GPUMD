@@ -1071,21 +1071,8 @@ ComputeReactCount::ComputeReactCount(const std::vector<std::string>& tokens) : s
 ComputeReactCount::~ComputeReactCount() = default;
 
 void ComputeReactCount::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  ::Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, ::Box&, Force&)
 {
-  (void)number_of_steps;
-  (void)time_step;
-  (void)integrate;
-  (void)group;
-  (void)box;
-  (void)force;
-
   state_->n_atoms_ = atom.number_of_atoms;
   const int ntypes = static_cast<int>(atom.type_symbols.size());
   if (ntypes <= 0)
@@ -1122,29 +1109,16 @@ void ComputeReactCount::pre_run(
 }
 
 void ComputeReactCount::end_of_step(
-  const int number_of_steps,
-  int step,
-  const int fixed_group,
-  const int move_group,
-  const double global_time,
-  const double temperature,
-  Integrate& integrate,
-  ::Box& box,
-  std::vector<Group>& group,
-  GPU_Vector<double>& thermo,
+  const int,
+  const int step,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
-  Force& force)
+  ::Box& box,
+  GPU_Vector<double>&,
+  Force&)
 {
-  (void)number_of_steps;
-  (void)fixed_group;
-  (void)move_group;
-  (void)global_time;
-  (void)temperature;
-  (void)integrate;
-  (void)group;
-  (void)thermo;
-  (void)force;
-
   if (!state_->engine_->enabled() || (step + 1) % state_->cfg_.nfreq != 0)
     return;
   if (atom.number_of_atoms != state_->n_atoms_)
@@ -1171,20 +1145,8 @@ void ComputeReactCount::end_of_step(
     step + 1, state_->n_atoms_, state_->type_host_.data(), state_->xyz_host_.data(), box);
 }
 
-void ComputeReactCount::post_run(
-  Atom& atom,
-  ::Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
+void ComputeReactCount::post_run(const int, const double, Integrate&, Atom&, ::Box&)
 {
-  (void)atom;
-  (void)box;
-  (void)integrate;
-  (void)number_of_steps;
-  (void)time_step;
-  (void)temperature;
   if (state_->engine_)
     state_->engine_->close();
   state_->engine_.reset();

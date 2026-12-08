@@ -221,16 +221,13 @@ void Electron_Stop::post_force(
 
 void Electron_Stop::end_of_step(
   const int,
-  int,
   const int,
-  const int,
-  const double,
   const double,
   Integrate&,
-  Box&,
   std::vector<Group>&,
-  GPU_Vector<double>&,
   Atom& atom,
+  Box&,
+  GPU_Vector<double>&,
   Force&)
 {
   accumulate_stopping_loss(atom);
@@ -300,12 +297,7 @@ Electron_Stop::Electron_Stop(
 }
 
 void Electron_Stop::post_run(
-  Atom& atom,
-  Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
+  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
   printf("Total electron stopping power loss = %g eV.\n", stopping_power_loss);
 }

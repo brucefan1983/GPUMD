@@ -488,49 +488,28 @@ void Measure::setup_force(
 }
 
 void Measure::post_run(
-  Atom& atom,
-  Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
+  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
-
   for (auto& action : actions_) {
-    action->post_run(atom, box, integrate, number_of_steps, time_step, temperature);
+    action->post_run(number_of_steps, time_step, integrate, atom, box);
   }
-
   actions_.clear();
 }
 
 void Measure::end_of_step(
   const int number_of_steps,
-  int step,
-  const int fixed_group,
-  const int move_group,
+  const int step,
   const double global_time,
-  const double temperature,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& group,
-  GPU_Vector<double>& thermo,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>& thermo,
   Force& force)
 {
   for (auto& action : actions_) {
     action->end_of_step(
-      number_of_steps,
-      step,
-      fixed_group,
-      move_group,
-      global_time,
-      temperature,
-      integrate,
-      box,
-      group,
-      thermo,
-      atom,
-      force);
+      number_of_steps, step, global_time, integrate, group, atom, box, thermo, force);
   }
 }
 
@@ -549,6 +528,7 @@ void Measure::post_integrate1(
 }
 
 void Measure::pre_force(
+  const int number_of_steps,
   const int step,
   const double time_step,
   Integrate& integrate,
@@ -558,7 +538,7 @@ void Measure::pre_force(
   Force& force)
 {
   for (auto& action : actions_) {
-    action->pre_force(step, time_step, integrate, group, atom, box, force);
+    action->pre_force(number_of_steps, step, time_step, integrate, group, atom, box, force);
   }
 }
 

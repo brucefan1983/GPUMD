@@ -395,30 +395,15 @@ void Compute_es::find_force(
   GPU_CHECK_KERNEL
 }
 
-void Compute_es::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
-{
-  // nothing
-}
-
 void Compute_es::end_of_step(
   const int number_of_steps,
-  int step,
-  const int fixed_group,
-  const int move_group,
+  const int step,
   const double global_time,
-  const double temperature,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& group,
-  GPU_Vector<double>& thermo,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>& thermo,
   Force& force)
 {
   const int N = atom.number_of_atoms;
@@ -454,17 +439,6 @@ void Compute_es::end_of_step(
   fprintf(fid_energy, "%16.8e\n", potential_total);
   fclose(fid_force);
   fclose(fid_energy);
-}
-
-void Compute_es::post_run(
-  Atom& atom,
-  Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
-{
-  // nothing
 }
 
 void Compute_es::parse(const std::vector<std::string>& tokens)

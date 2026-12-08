@@ -43,7 +43,7 @@ Spin_Magnetic_Field::Spin_Magnetic_Field(
 }
 
 void Spin_Magnetic_Field::pre_run(
-  int, double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force& force)
 {
   const std::vector<int>* types = nullptr;
   if (force.get_number_of_potentials() == 1) {
@@ -62,13 +62,13 @@ void Spin_Magnetic_Field::pre_run(
 }
 
 void Spin_Magnetic_Field::setup_force(
-  double, Integrate&, std::vector<Group>& group, Atom& atom, Box& box, Force&)
+  const double, Integrate&, std::vector<Group>& group, Atom& atom, Box& box, Force&)
 {
   compute(box, group, atom);
 }
 
 void Spin_Magnetic_Field::post_force(
-  int, double, Integrate&, std::vector<Group>& group, Atom& atom, Box& box, Force&)
+  const int, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box& box, Force&)
 {
   compute(box, group, atom);
 }

@@ -23,6 +23,7 @@ Major contributors:
 
 #include "compute_heat.cuh"
 #include "hac.cuh"
+#include "integrate/integrate.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
@@ -87,16 +88,13 @@ gpu_sum_heat(const int N, const int Nd, const int nd, const double* g_heat, doub
 // sample heat current data for HAC calculations.
 void HAC::end_of_step(
   const int number_of_steps,
-  int step,
-  const int fixed_group,
-  const int move_group,
+  const int step,
   const double global_time,
-  const double temperature,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& group,
-  GPU_Vector<double>& thermo,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>& thermo,
   Force& force)
 {
   if (!compute)
@@ -187,12 +185,7 @@ static void find_rtc(const int Nc, const double factor, const double* hac, doubl
 // Calculate HAC (heat current auto-correlation function)
 // and RTC (running thermal conductivity)
 void HAC::post_run(
-  Atom& atom,
-  Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
+  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
   if (!compute)
     return;
@@ -214,6 +207,7 @@ void HAC::post_run(
 
   hac_gpu.copy_to_host(hac_cpu.data());
 
+  const double temperature = integrate.get_temperature2();
   double factor = dt * 0.5 / (K_B * temperature * temperature * box.get_volume());
   factor *= KAPPA_UNIT_CONVERSION;
 
