@@ -149,9 +149,8 @@ void NEP_Spin::Neighbors::initialize(double rc, int atoms, int capacity)
 }
 
 void NEP_Spin::Neighbors::find_neighbor_global(
-  double rc, Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position)
+  const int n, double rc, Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position)
 {
-  const int n = type.size();
   const int grid = (n + 255) / 256;
   int changed = !valid_ || !std::equal(box_, box_ + 9, box.cpu_h);
   if (!changed) {
@@ -166,7 +165,7 @@ void NEP_Spin::Neighbors::find_neighbor_global(
   int bins[3];
   box.get_num_bins(0.5 * cutoff, bins);
   find_cell_list(
-    0.5 * cutoff, bins, box, position, cell_scan_, cell_count_, cell_sum_, cell_contents_);
+    n, 0.5 * cutoff, bins, box, position, cell_scan_, cell_count_, cell_sum_, cell_contents_);
   flag_.fill(0);
   find_spin_neighbors<<<grid, 256>>>(
     box,

@@ -1105,6 +1105,7 @@ void DFTD3::compute_large_box(
   box.get_num_bins(0.5 * rc_angular, num_bins_angular);
 
   find_cell_list(
+    N,
     0.5 * rc_radial,
     num_bins_radial,
     box,
@@ -1114,6 +1115,7 @@ void DFTD3::compute_large_box(
     cell_count_sum_radial,
     cell_contents_radial);
   find_cell_list(
+    N,
     0.5 * rc_angular,
     num_bins_angular,
     box,

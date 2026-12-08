@@ -1563,7 +1563,7 @@ void NEP_Charge_VDW::compute_large_box(
   const int BLOCK_SIZE = 64;
   const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
 
-  neighbor_manager.update(box, type, position_per_atom);
+  neighbor_manager.update(N, box, type, position_per_atom);
 
   find_neighbor_list_large_box<<<grid_size, BLOCK_SIZE>>>(
     paramb,
@@ -1732,6 +1732,7 @@ void NEP_Charge_VDW::compute_large_box(
   GPU_CHECK_KERNEL
 
   find_properties_many_body(
+    N,
     box,
     nep_data.NN_angular.data(),
     nep_data.NL_angular.data(),

@@ -89,6 +89,7 @@ public:
 
 protected:
   void find_properties_many_body(
+    const int number_of_atoms,
     Box& box,
     const int* NN,
     const int* NL,
@@ -100,6 +101,7 @@ protected:
     GPU_Vector<double>& virial_per_atom);
 
   void find_properties_many_body(
+    const int number_of_atoms,
     Box& box,
     const int* NN,
     const int* NL,

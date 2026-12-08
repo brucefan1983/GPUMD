@@ -38,8 +38,6 @@ Potential::~Potential(void)
 
 static __global__ void gpu_find_force_many_body(
   const int number_of_particles,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
@@ -54,7 +52,7 @@ static __global__ void gpu_find_force_many_body(
   double* g_fz,
   double* g_virial)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   double s_fx = 0.0;  // force_x
   double s_fy = 0.0;  // force_y
   double s_fz = 0.0;  // force_z
@@ -68,7 +66,7 @@ static __global__ void gpu_find_force_many_body(
   double s_szy = 0.0; // virial_stress_zy
   double s_szz = 0.0; // virial_stress_zz
 
-  if (n1 >= N1 && n1 < N2) {
+  if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
     double x1 = g_x[n1];
     double y1 = g_y[n1];
@@ -138,6 +136,7 @@ static __global__ void gpu_find_force_many_body(
 }
 
 void Potential::find_properties_many_body(
+  const int number_of_atoms,
   Box& box,
   const int* NN,
   const int* NL,
@@ -148,13 +147,10 @@ void Potential::find_properties_many_body(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  const int number_of_atoms = position_per_atom.size() / 3;
-  int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
+  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 
   gpu_find_force_many_body<<<grid_size, BLOCK_SIZE_FORCE>>>(
     number_of_atoms,
-    N1,
-    N2,
     box,
     NN,
     NL,
@@ -173,8 +169,6 @@ void Potential::find_properties_many_body(
 
 static __global__ void gpu_find_force_many_body(
   const int number_of_particles,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
@@ -189,7 +183,7 @@ static __global__ void gpu_find_force_many_body(
   double* g_fz,
   double* g_virial)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   float s_fx = 0.0f;  // force_x
   float s_fy = 0.0f;  // force_y
   float s_fz = 0.0f;  // force_z
@@ -203,7 +197,7 @@ static __global__ void gpu_find_force_many_body(
   float s_szy = 0.0f; // virial_stress_zy
   float s_szz = 0.0f; // virial_stress_zz
 
-  if (n1 >= N1 && n1 < N2) {
+  if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
     double x1 = g_x[n1];
     double y1 = g_y[n1];
@@ -291,6 +285,7 @@ static __global__ void gpu_find_force_many_body(
 }
 
 void Potential::find_properties_many_body(
+  const int number_of_atoms,
   Box& box,
   const int* NN,
   const int* NL,
@@ -301,13 +296,10 @@ void Potential::find_properties_many_body(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  const int number_of_atoms = position_per_atom.size() / 3;
-  int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
+  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 
   gpu_find_force_many_body<<<grid_size, BLOCK_SIZE_FORCE>>>(
     number_of_atoms,
-    N1,
-    N2,
     box,
     NN,
     NL,

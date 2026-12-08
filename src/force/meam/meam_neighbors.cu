@@ -565,7 +565,7 @@ int MeamNeighborList::get_candidate_capacity(
       cell_atoms.resize(n);
     }
     find_cell_list(
-      cell_width, bins, box, position, cell_scan, cell_counts, cell_offsets, cell_atoms);
+      n, cell_width, bins, box, position, cell_scan, cell_counts, cell_offsets, cell_atoms);
     max_candidates.fill(1);
     count_candidate_capacity<<<blocks, block_size>>>(
       box,
@@ -630,7 +630,7 @@ bool MeamNeighborList::update(
   NeighborManager manager;
   manager.initialize(screening_radius, n, 0);
   manager.set_candidate_capacity(capacity);
-  manager.update(box, type, position);
+  manager.update(n, box, type, position);
 
   const int blocks = (n - 1) / block_size + 1;
   const double cutoff_squared = radius * radius;

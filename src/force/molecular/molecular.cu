@@ -864,7 +864,7 @@ void Molecular::compute(
   grid.thickness_x = bins[0];
   grid.thickness_y = bins[1];
   grid.thickness_z = bins[2];
-  find_cell_list(1.0, bins, grid, position, cell_scan_, cell_count_, cell_sum_, cell_contents_);
+  find_cell_list(N, 1.0, bins, grid, position, cell_scan_, cell_count_, cell_sum_, cell_contents_);
   const int block_size = 128;
   const int grid_size = (N - 1) / block_size + 1;
   find_force<<<grid_size, block_size>>>(

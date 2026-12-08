@@ -173,6 +173,7 @@ void SRO::find_sro(Box& box, const GPU_Vector<int>& type, const GPU_Vector<doubl
   box.get_num_bins(rc_cell_list, num_bins);
 
   find_cell_list(
+    N,
     rc_cell_list,
     num_bins,
     box,

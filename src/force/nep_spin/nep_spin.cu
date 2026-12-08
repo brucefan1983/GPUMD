@@ -1935,7 +1935,7 @@ void NEP_Spin::compute(
   if (small_box_initialized_) {
     resize_domain(N);
   }
-  neighbor_.find_neighbor_global(rc, box, type, position);
+  neighbor_.find_neighbor_global(N, rc, box, type, position);
   constexpr int neighbor_block_size = 128;
   const int neighbor_grid_size = (N - 1) / neighbor_block_size + 1;
   find_local_neighbors_spin<<<neighbor_grid_size, neighbor_block_size>>>(
@@ -2079,6 +2079,7 @@ void NEP_Spin::compute(
   GPU_CHECK_KERNEL
   if (!use_direct_angular_force) {
     find_properties_many_body(
+      N,
       box,
       data_.NN_angular.data(),
       data_.NL_angular.data(),

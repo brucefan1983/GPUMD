@@ -665,7 +665,6 @@ void OrientOrder::end_of_step(
   const int BLOCK_SIZE = 64;
   int grid_size = (num_atoms_ - 1) / BLOCK_SIZE + 1;
   find_neighbor(
-    0,
     num_atoms_,
     rc_,
     box,

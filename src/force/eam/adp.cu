@@ -852,8 +852,7 @@ void ADP::compute(
   const int* type_ptr = type.data();
 
   find_neighbor(
-    N1,
-    N2,
+    number_of_atoms,
     adp_data.rc,
     box,
     type,

@@ -1312,8 +1312,7 @@ void ILP_TERSOFF::compute_ilp(
   if (num_calls++ == 0) {
 #endif
     find_neighbor_ilp(
-      N1,
-      N2,
+      number_of_atoms,
       rc,
       BIG_ILP_CUTOFF_SQUARE,
       box,
@@ -1330,8 +1329,7 @@ void ILP_TERSOFF::compute_ilp(
       ilp_data.big_ilp_NL);
 
     find_neighbor_SW(
-      N1,
-      N2,
+      number_of_atoms,
       rc_tersoff,
       box,
       group_label,
@@ -1505,6 +1503,7 @@ void ILP_TERSOFF::compute_ilp(
 
   // the final step: calculate force and related quantities
   find_properties_many_body(
+    number_of_atoms,
     box,
     tersoff_data.NN.data(),
     tersoff_data.NL.data(),

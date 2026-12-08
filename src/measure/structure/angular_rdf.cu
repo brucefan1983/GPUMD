@@ -622,6 +622,7 @@ void AngularRDF::end_of_step(
   int num_bins[3];
   box.get_num_bins(rc_cell_list, num_bins);
   find_cell_list(
+    atom.number_of_atoms,
     rc_cell_list,
     num_bins,
     box,

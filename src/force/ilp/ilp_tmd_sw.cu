@@ -1137,8 +1137,7 @@ void ILP_TMD_SW::compute_ilp(
   if (num_calls++ == 0) {
 #endif
     find_neighbor_ilp(
-      N1,
-      N2,
+      number_of_atoms,
       rc,
       BIG_ILP_CUTOFF_SQUARE,
       box,
@@ -1155,8 +1154,7 @@ void ILP_TMD_SW::compute_ilp(
       ilp_data.big_ilp_NL);
 
     find_neighbor_SW(
-      N1,
-      N2,
+      number_of_atoms,
       rc_sw,
       box,
       group_label,
@@ -1309,6 +1307,7 @@ void ILP_TMD_SW::compute_ilp(
 
   // step 2: calculate force and related quantities
   find_properties_many_body(
+    number_of_atoms,
     box,
     sw2_data.NN.data(),
     sw2_data.NL.data(),

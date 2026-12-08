@@ -504,6 +504,7 @@ void CNA::find_cna(
 
   const double cell_width = 0.5 * rc_;
   find_cell_list(
+    N,
     cell_width,
     num_bins,
     cell_box,

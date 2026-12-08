@@ -485,9 +485,9 @@ void SW::compute(
   if (box.is_small_box(rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for SW.");
   }
-  neighbor_manager_.update(box, type, position_per_atom);
+  neighbor_manager_.update(number_of_atoms, box, type, position_per_atom);
 
-  neighbor_manager_.find_local_neighbor(rc, box, position_per_atom, NN_, NL_);
+  neighbor_manager_.find_local_neighbor(number_of_atoms, rc, box, position_per_atom, NN_, NL_);
 
   // step 1: calculate the partial forces
   gpu_find_force_sw_partial<<<grid_size, BLOCK_SIZE_FORCE>>>(
@@ -512,6 +512,7 @@ void SW::compute(
 
   // step 2: calculate force and related quantities
   find_properties_many_body(
+    number_of_atoms,
     box,
     NN_.data(),
     NL_.data(),

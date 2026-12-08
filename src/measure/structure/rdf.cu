@@ -164,7 +164,15 @@ void RDF::find_rdf(Box& box, const GPU_Vector<int>& type, const GPU_Vector<doubl
   int num_bins[3];
   box.get_num_bins(rc_cell_list, num_bins);
   find_cell_list(
-    rc_cell_list, num_bins, box, position, cell_scan_, cell_count, cell_count_sum, cell_contents);
+    N,
+    rc_cell_list,
+    num_bins,
+    box,
+    position,
+    cell_scan_,
+    cell_count,
+    cell_count_sum,
+    cell_contents);
 
   gpu_find_rdf_ON1<<<(N - 1) / 256 + 1, 256>>>(
     N,

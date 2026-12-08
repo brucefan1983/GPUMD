@@ -562,8 +562,6 @@ static __global__ void gpu_find_neighbor_ON1_ilp_nep(
   void* h_parambs,
   const Box box,
   const int N,
-  const int N1,
-  const int N2,
   const int* __restrict__ type,
   const int* __restrict__ cell_counts,
   const int* __restrict__ cell_count_sum,
@@ -587,8 +585,8 @@ static __global__ void gpu_find_neighbor_ON1_ilp_nep(
   const int radial_capacity,
   const int angular_capacity)
 {
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     int nep_id = nep_map[group_label_nep[n1]];
     float* paramb = (float*)h_parambs + nep_id * H_PAR_OFFSET;
     float rc_radial = paramb[RCR];
@@ -638,7 +636,7 @@ static __global__ void gpu_find_neighbor_ON1_ilp_nep(
           for (int m = 0; m < num_atoms_neighbor_cell; ++m) {
             const int n2 = cell_contents[num_atoms_previous_cells + m];
             // neighbors in different layers
-            if (n2 >= N1 && n2 < N2 && n1 != n2) {
+            if (n1 != n2) {
 
               double x12 = x[n2] - x1;
               double y12 = y[n2] - y1;
@@ -676,8 +674,7 @@ static __global__ void gpu_find_neighbor_ON1_ilp_nep(
 }
 
 void find_neighbor_ilp_nep(
-  const int N1,
-  const int N2,
+  const int N,
   const int* nep_map,
   const int* type_map,
   const int* group_label_nep,
@@ -698,9 +695,8 @@ void find_neighbor_ilp_nep(
   GPU_Vector<int>& NN_nep_angular,
   GPU_Vector<int>& NL_nep_angular)
 {
-  const int N = NN.size();
   const int block_size = 256;
-  const int grid_size = (N2 - N1 - 1) / block_size + 1;
+  const int grid_size = (N - 1) / block_size + 1;
   const double* x = position_per_atom.data();
   const double* y = position_per_atom.data() + N;
   const double* z = position_per_atom.data() + N * 2;
@@ -711,6 +707,7 @@ void find_neighbor_ilp_nep(
   box.get_num_bins(rc_cell_list, num_bins);
 
   find_cell_list(
+    N,
     rc_cell_list,
     num_bins,
     box,
@@ -728,8 +725,6 @@ void find_neighbor_ilp_nep(
     h_parambs,
     box,
     N,
-    N1,
-    N2,
     type.data(),
     cell_count.data(),
     cell_count_sum.data(),
@@ -2344,8 +2339,7 @@ void ILP_NEP::compute_ilp(
   if (num_calls++ == 0) {
 #endif
     find_neighbor_ilp_nep(
-      N1,
-      N2,
+      number_of_atoms,
       g_nep_map,
       g_type_map,
       group_label_nep,

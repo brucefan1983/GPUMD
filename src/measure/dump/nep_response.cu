@@ -781,7 +781,7 @@ void NEP_Response::compute_large_box(Box& box, const GPU_Vector<double>& positio
   const int N2 = N;
   const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
 
-  neighbor_.find_neighbor_global(paramb_.rc_radial_max, box, type_, position);
+  neighbor_.find_neighbor_global(N, paramb_.rc_radial_max, box, type_, position);
 
   find_neighbor_list_large_box<<<grid_size, BLOCK_SIZE>>>(
     paramb_,

@@ -465,7 +465,7 @@ void NNAP::compute(
   }
 
   // build neighbor list here
-  neighbor.find_neighbor_global(rc, box, type, position);
+  neighbor.find_neighbor_global(number_of_atoms, rc, box, type, position);
   int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_NNAP + 1;
   valid_nl_<<<grid_size, BLOCK_SIZE_NNAP>>>(
     number_of_atoms,

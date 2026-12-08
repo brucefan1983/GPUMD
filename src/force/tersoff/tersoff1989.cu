@@ -522,10 +522,10 @@ void Tersoff1989::compute(
   if (box.is_small_box(rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for Tersoff1989.");
   }
-  neighbor_manager.update(box, type, position_per_atom);
+  neighbor_manager.update(number_of_atoms, box, type, position_per_atom);
 
   neighbor_manager.find_local_neighbor(
-    rc, box, position_per_atom, tersoff_data.NN, tersoff_data.NL);
+    number_of_atoms, rc, box, position_per_atom, tersoff_data.NN, tersoff_data.NL);
 
   // pre-compute the bond order functions and their derivatives
   find_force_tersoff_step1<<<grid_size, BLOCK_SIZE_FORCE>>>(
@@ -571,6 +571,7 @@ void Tersoff1989::compute(
 
   // the final step: calculate force and related quantities
   find_properties_many_body(
+    number_of_atoms,
     box,
     tersoff_data.NN.data(),
     tersoff_data.NL.data(),

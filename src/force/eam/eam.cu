@@ -494,7 +494,7 @@ void EAM::compute(
   if (box.is_small_box(rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for EAM.");
   }
-  neighbor_manager.update(box, type, position_per_atom);
+  neighbor_manager.update(number_of_atoms, box, type, position_per_atom);
 
   const GPU_Vector<int>& NN = neighbor_manager.get_candidate_NN();
   const GPU_Vector<int>& NL = neighbor_manager.get_candidate_NL();

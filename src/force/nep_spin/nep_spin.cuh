@@ -256,7 +256,11 @@ private:
     int occupied_slots() const { return max_neighbors_; }
     double get_skin() const { return skin_; }
     void find_neighbor_global(
-      double rc, Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position);
+      const int n,
+      double rc,
+      Box& box,
+      const GPU_Vector<int>& type,
+      const GPU_Vector<double>& position);
 
   private:
     static constexpr double skin_ = 1.0;

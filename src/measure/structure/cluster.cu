@@ -418,6 +418,7 @@ void Cluster::find_clusters(
   const double rc_inv_cell_list = 1.0 / rc_cell_list;
 
   find_cell_list(
+    N,
     rc_cell_list,
     num_bins,
     cell_box,

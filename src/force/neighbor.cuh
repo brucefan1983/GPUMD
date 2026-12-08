@@ -20,6 +20,7 @@
 #include "utilities/gpu_vector.cuh"
 
 void find_cell_list(
+  const int N,
   const double rc,
   const int* num_bins,
   Box& box,
@@ -30,8 +31,7 @@ void find_cell_list(
   GPU_Vector<int>& cell_contents);
 
 void find_neighbor(
-  const int N1,
-  const int N2,
+  const int N,
   double rc,
   Box& box,
   const GPU_Vector<int>& type,
@@ -45,8 +45,7 @@ void find_neighbor(
 
 // For ILP
 void find_neighbor_ilp(
-  const int N1,
-  const int N2,
+  const int N,
   double rc,
   double big_ilp_cutoff_square,
   Box& box,
@@ -64,8 +63,7 @@ void find_neighbor_ilp(
 
 // for SW
 void find_neighbor_SW(
-  const int N1,
-  const int N2,
+  const int N,
   double rc,
   Box& box,
   const int* group_label,
@@ -161,11 +159,13 @@ public:
   double get_skin() const;
   int get_capacity() const;
   void find_neighbor_global(
+    const int N,
     const double rc,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position_per_atom);
   void find_local_neighbor_from_global(
+    const int N,
     const double rc,
     Box& box,
     const GPU_Vector<double>& position_per_atom,
@@ -183,7 +183,12 @@ private:
   double cutoff_at_build_ = 0.0;
   bool valid_ = false;
   int check_atom_distance(
-    const double rc, const Box& box, const double* x, const double* y, const double* z);
+    const int N,
+    const double rc,
+    const Box& box,
+    const double* x,
+    const double* y,
+    const double* z);
 };
 
 struct NeighborRequirement {
@@ -198,12 +203,17 @@ class NeighborManager
 public:
   NeighborManager();
   void initialize(const double rc, const int num_atoms, const int num_neighbors);
-  void update(Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position_per_atom);
+  void update(
+    const int N,
+    Box& box,
+    const GPU_Vector<int>& type,
+    const GPU_Vector<double>& position_per_atom);
   void invalidate() { neighbor.invalidate(); }
   const GPU_Vector<int>& get_candidate_NN() const;
   const GPU_Vector<int>& get_candidate_NL() const;
   void set_candidate_capacity(const int capacity);
   void find_local_neighbor(
+    const int N,
     const double rc,
     Box& box,
     const GPU_Vector<double>& position_per_atom,
