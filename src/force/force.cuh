@@ -110,10 +110,8 @@ private:
   bool is_fcp = false;
   bool has_non_nep = false;
   std::string multiple_potentials_mode_ = "observe"; // "observe" or "average"
-  std::string atom_types[NUM_ELEMENTS];
 
   int get_number_of_types(FILE* fid_potential);
-  void check_types(const std::string& file_potential);
   void prepare_compute(
     const int number_of_atoms,
     Box& box,

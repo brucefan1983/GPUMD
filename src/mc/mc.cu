@@ -25,10 +25,12 @@ Major contributors:
 #include "mc_ensemble_canonical.cuh"
 #include "mc_ensemble_sgc.cuh"
 #include "model/atom.cuh"
+#include "model/read_xyz.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/nep_io/nep_file.cuh"
 #include "utilities/read_file.cuh"
-#include <cstring>
+#include <algorithm>
 
 MC::MC(
   const std::vector<std::string>& tokens,
@@ -123,35 +125,8 @@ void MC::check_species_canonical(std::vector<Group>& groups, Atom& atom)
   }
 }
 
-static std::vector<std::string> get_atom_symbols_in_nep(const std::string& potential_file_name)
+void MC::check_species_sgc(std::vector<Group>& groups, Atom& atom)
 {
-  std::ifstream input_potential(potential_file_name);
-  if (!input_potential.is_open()) {
-    PRINT_INPUT_ERROR("Cannot open potential file.");
-  }
-  std::string line;
-  std::getline(input_potential, line);
-  std::vector<std::string> tokens = get_tokens(line);
-  if (tokens[0].substr(0, 3) != "nep") {
-    PRINT_INPUT_ERROR("MCMD only supports NEP models.");
-  }
-
-  int num_types = get_int_from_token(tokens[1], __FILE__, __LINE__);
-  std::vector<std::string> atom_symbols_in_nep(num_types);
-  for (int n = 0; n < num_types; ++n) {
-    atom_symbols_in_nep[n] = tokens[2 + n];
-  }
-  input_potential.close();
-  return atom_symbols_in_nep;
-}
-
-void MC::check_species_sgc(
-  std::vector<Group>& groups, Atom& atom, const std::string& potential_file_name)
-{
-  const auto atom_symbols_in_nep = get_atom_symbols_in_nep(potential_file_name);
-  if (atom_symbols_in_nep != atom.type_symbols) {
-    PRINT_INPUT_ERROR("The MC potential type mapping does not match the atom type mapping.");
-  }
   for (int s = 0; s < species.size(); ++s) {
     types[s] = atom.get_type(species[s]);
     if (types[s] < 0) {
@@ -309,6 +284,15 @@ void MC::parse_mc(
     printf("    only for atoms in group %d of grouping method %d.\n", group_id, grouping_method);
   }
 
+  const auto header = get_potential_header(potential_file_name);
+  if (!NEP_File::is_nep_header(header.front())) {
+    PRINT_INPUT_ERROR("MCMD only supports NEP models.");
+  }
+  if (!std::equal(
+        header.begin() + 2, header.end(), atom.type_symbols.begin(), atom.type_symbols.end())) {
+    PRINT_INPUT_ERROR("The MC potential type mapping does not match the atom type mapping.");
+  }
+
   types.resize(num_types_mc);
   num_atoms_species.resize(num_types_mc, 0);
   std::fill(num_atoms_species.begin(), num_atoms_species.end(), 0);
@@ -316,7 +300,7 @@ void MC::parse_mc(
     check_species_canonical(groups, atom);
     mc_ensemble.reset(new MC_Ensemble_Canonical(tokens, num_steps_mc, potential_file_name));
   } else if (mc_ensemble_type == 1) {
-    check_species_sgc(groups, atom, potential_file_name);
+    check_species_sgc(groups, atom);
     mc_ensemble.reset(new MC_Ensemble_SGC(
       tokens,
       num_steps_mc,
@@ -327,7 +311,7 @@ void MC::parse_mc(
       kappa,
       potential_file_name));
   } else if (mc_ensemble_type == 2) {
-    check_species_sgc(groups, atom, potential_file_name);
+    check_species_sgc(groups, atom);
     mc_ensemble.reset(new MC_Ensemble_SGC(
       tokens, num_steps_mc, true, types, num_atoms_species, mu_or_phi, kappa, potential_file_name));
   }

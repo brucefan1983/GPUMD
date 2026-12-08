@@ -30,21 +30,6 @@ Major contributors:
 #include <sstream>
 #include <string>
 
-static void check_is_nep(const std::string& potential_file_name)
-{
-  std::ifstream input_potential(potential_file_name);
-  if (!input_potential.is_open()) {
-    PRINT_INPUT_ERROR("Cannot open potential file.");
-  }
-  std::string line;
-  std::getline(input_potential, line);
-  std::vector<std::string> tokens = get_tokens(line);
-  if (tokens[0].substr(0, 3) != "nep") {
-    PRINT_INPUT_ERROR("MCMD only supports NEP models.");
-  }
-  input_potential.close();
-}
-
 MC_Ensemble::MC_Ensemble(
   const std::vector<std::string>& tokens, const std::string& potential_file_name)
 {
@@ -76,7 +61,6 @@ MC_Ensemble::MC_Ensemble(
   pe_before.resize(n_max);
   pe_after.resize(n_max);
 
-  check_is_nep(potential_file_name);
   nep_energy.initialize(potential_file_name.c_str());
 
 #ifdef DEBUG

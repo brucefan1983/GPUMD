@@ -399,7 +399,7 @@ std::string get_filename_potential(const RunInput& run_input)
   }
 }
 
-static std::vector<std::string> get_potential_header(const std::string& filename_potential)
+std::vector<std::string> get_potential_header(const std::string& filename_potential)
 {
   std::ifstream input_potential(filename_potential);
   if (!input_potential.is_open()) {

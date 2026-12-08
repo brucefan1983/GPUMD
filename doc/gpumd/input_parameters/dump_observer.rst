@@ -83,4 +83,5 @@ Notes
   In `observe` mode, the runs share one `.out` and one `.xyz` file for each potential.
   In `average` mode, they share `observer.out` and `observer.xyz`.
 
-The supplied potentials must have their atomic species written in the same order, with the same ``type`` declaration in each model file.
+After any automatic NEP compaction, the supplied potentials must have identical
+type tables, including the number, names, and order of the types.

@@ -32,6 +32,7 @@ Major contributors:
 #include "force/eam/eam_alloy.cuh"
 #include "force/fcp/fcp.cuh"
 #include "model/atom.cuh"
+#include "model/read_xyz.cuh"
 #ifdef GPUMD_WPE_ENABLED
 #include "wpe_adapter.cuh"
 #endif
@@ -65,24 +66,6 @@ Major contributors:
 Force::Force(void) {}
 
 Force::~Force() = default;
-
-void Force::check_types(const std::string& file_potential)
-{
-  std::ifstream input(file_potential);
-  std::vector<std::string> tokens = get_tokens(input);
-  int num_types = get_int_from_token(tokens[1], __FILE__, __LINE__);
-  for (int n = 0; n < num_types; ++n) {
-    std::string token = tokens[2 + n];
-    if (potentials.size() == 0) {
-      atom_types[n] = token;
-    } else {
-      if (token != atom_types[n]) {
-        PRINT_INPUT_ERROR("The atomic species and/or the order of the species are not consistent "
-                          "between the multiple potentials.\n");
-      }
-    }
-  }
-}
 
 std::unique_ptr<Potential> Force::create_potential(
   const std::vector<std::string>& tokens,
@@ -251,6 +234,13 @@ void Force::parse_potential(
     PRINT_INPUT_ERROR("potential should have 1 or 2 parameters.\n");
   }
 
+  if (get_atom_symbols(tokens[1]) != atom.type_symbols) {
+    PRINT_INPUT_ERROR(("The atomic species and/or the order of the species are not consistent "
+                       "between the multiple potentials: " +
+                       tokens[1])
+                        .c_str());
+  }
+
   FILE* fid_potential = my_fopen(tokens[1].c_str(), "r");
   char potential_name[100];
   int count = fscanf(fid_potential, "%99s", potential_name);
@@ -274,10 +264,6 @@ void Force::parse_potential(
   std::unique_ptr<Potential> potential = create_potential(
     tokens, fid_potential, potential_name, num_types, box, atom, run_input, is_nep);
 
-  if (is_nep) {
-    // Check if the types for this potential are compatible with the possibly other potentials
-    check_types(tokens[1]);
-  }
   fclose(fid_potential);
 
   potential->N1 = 0;
