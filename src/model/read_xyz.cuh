@@ -19,9 +19,8 @@ class Box;
 class Neighbor;
 class Group;
 class Atom;
+class RunInput;
 #include "utilities/gpu_vector.cuh"
-#include "utilities/read_file.cuh"
-#include "utilities/run_input.cuh"
 #include <vector>
 
 void initialize_position(
