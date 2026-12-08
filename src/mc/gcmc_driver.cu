@@ -156,7 +156,8 @@ bool is_one_shot_keyword(const std::string& keyword)
     "compute_phonon",
     "compute_hessian",
     "compute_cohesive",
-    "compute_elastic"};
+    "compute_elastic",
+    "velocity_ramp"};
   for (const char* one_shot_keyword : one_shot_keywords) {
     if (keyword == one_shot_keyword) {
       return true;

@@ -302,6 +302,7 @@ def test_gcmc_runs_one_shot_commands_only_in_the_first_sub_run(tmp_path, gpumd_c
         'change_box 0.1\n'
         'minimize sd 1.0e-6 10\n'
         'velocity 300 seed 11\n'
+        'velocity_ramp vx 0 0.001 z 0 10\n'
         'time_step 1\n'
         'ensemble nvt_lan 300 300 100\n'
         'mc gcmc 10 1 300 300 0.5 1 1 C -100 12.011 auto seed 3\n'
@@ -313,6 +314,7 @@ def test_gcmc_runs_one_shot_commands_only_in_the_first_sub_run(tmp_path, gpumd_c
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.count('Start to do an energy minimization.') == 1
     assert result.stdout.count('Change box:') == 1
+    assert result.stdout.count('Add a linear velocity ramp once.') == 1
 
     model = _make_cubic_model()
     counts = _read_mcmd(tmp_path / 'mcmd.out')[:, 3].astype(int).tolist()
