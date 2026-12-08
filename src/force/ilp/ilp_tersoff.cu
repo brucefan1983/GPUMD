@@ -1274,6 +1274,7 @@ static __global__ void find_force_tersoff_step2(
 
 // define the pure virtual func
 void ILP_TERSOFF::compute(
+  const int /* number_of_atoms */,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -1288,6 +1289,7 @@ void ILP_TERSOFF::compute(
 #define UPDATE_TEMP 10
 // find force and related quantities
 void ILP_TERSOFF::compute_ilp(
+  const int number_of_atoms,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -1300,7 +1302,6 @@ void ILP_TERSOFF::compute_ilp(
     PRINT_INPUT_ERROR("Cannot use small box for ILP-Tersoff.");
   }
 
-  const int number_of_atoms = type.size();
   int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
 
   // ILP group labels

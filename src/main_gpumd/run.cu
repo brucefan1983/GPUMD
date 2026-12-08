@@ -200,6 +200,7 @@ void Run::compute_force()
   if (is_pimd(integrate.get_type())) {
     for (int k = 0; k < integrate.get_number_of_beads(); ++k) {
       force.compute(
+        atom.number_of_atoms,
         box,
         atom.position_beads[k],
         atom.type,

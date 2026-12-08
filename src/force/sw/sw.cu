@@ -472,6 +472,7 @@ static __global__ void gpu_find_force_sw_partial(
 
 // Find force and related quantities for the SW potential (A wrapper)
 void SW::compute(
+  const int number_of_atoms,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -479,7 +480,6 @@ void SW::compute(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  const int number_of_atoms = type.size();
   const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
 
   if (box.is_small_box(rc + 1.0)) {

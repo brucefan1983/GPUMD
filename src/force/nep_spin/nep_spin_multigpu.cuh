@@ -29,6 +29,7 @@ public:
   ~NEP_Spin_MultiGPU() override;
   using Potential::compute;
   void compute(
+    const int,
     Box&,
     const GPU_Vector<int>&,
     const GPU_Vector<double>&,
@@ -39,6 +40,7 @@ public:
     PRINT_INPUT_ERROR("NEP_Spin requires spin inputs.");
   }
   void compute(
+    const int n,
     Box&,
     const GPU_Vector<int>&,
     const GPU_Vector<double>&,

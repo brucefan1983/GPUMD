@@ -845,6 +845,7 @@ int get_cell_stencil(const Box& box, const double cutoff, const int num_atoms, i
 } // namespace
 
 void Molecular::compute(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
@@ -852,10 +853,11 @@ void Molecular::compute(
   GPU_Vector<double>& force,
   GPU_Vector<double>& virial)
 {
-  if (type.size() != cell_contents_.size() || position.size() != 3 * cell_contents_.size()) {
+  if (
+    static_cast<size_t>(N) != cell_contents_.size() || type.size() != cell_contents_.size() ||
+    position.size() != 3 * cell_contents_.size()) {
     PRINT_INPUT_ERROR("The atom count must match the fixed molecular topology.");
   }
-  const int N = type.size();
   int bins[3];
   const int stencil = get_cell_stencil(box, rc, N, bins);
   Box grid = box;

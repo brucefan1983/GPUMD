@@ -451,6 +451,7 @@ static __global__ void find_force_ZBL(
 }
 
 void NNAP::compute(
+  const int number_of_atoms,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
@@ -462,8 +463,6 @@ void NNAP::compute(
     printf("Cannot use small box for NNAP.\n");
     exit(1);
   }
-
-  const int number_of_atoms = type.size();
 
   // build neighbor list here
   neighbor.find_neighbor_global(rc, box, type, position);

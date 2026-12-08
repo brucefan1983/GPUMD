@@ -22,6 +22,7 @@ class Group;
 class Force;
 
 void find_H12(
+  const int number_of_atoms,
   const double displacement,
   const size_t n1,
   const size_t n2,

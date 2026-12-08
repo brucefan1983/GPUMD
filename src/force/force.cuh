@@ -41,6 +41,7 @@ public:
     const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input);
 
   void compute(
+    const int number_of_atoms,
     Box& box,
     GPU_Vector<double>& position_per_atom,
     GPU_Vector<int>& type,
@@ -50,6 +51,7 @@ public:
     GPU_Vector<double>& virial_per_atom);
 
   void compute(
+    const int number_of_atoms,
     Box& box,
     GPU_Vector<double>& position_per_atom,
     GPU_Vector<int>& type,
@@ -136,6 +138,7 @@ private:
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom);
   void compute_single_potential(
+    const int number_of_atoms,
     Potential& potential,
     Box& box,
     const GPU_Vector<double>& position_per_atom,

@@ -84,14 +84,16 @@ public:
   ILP_TMD_SW(FILE*, FILE*, int, int);
   virtual ~ILP_TMD_SW(void);
   virtual void compute(
+    const int number_of_atoms,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
+    GPU_Vector<double>& virial) override;
 
   virtual void compute_ilp(
+    const int number_of_atoms,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,

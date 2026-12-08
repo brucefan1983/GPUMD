@@ -105,6 +105,7 @@ void NEP_Replica::report_neighbors(
 }
 
 void NEP_Replica::compute(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
@@ -113,7 +114,6 @@ void NEP_Replica::compute(
   GPU_Vector<double>& virial,
   const gpuStream_t stream)
 {
-  const int N = type.size();
   if (N != num_atoms_)
     PRINT_INPUT_ERROR("The replica NEP workspace atom count cannot change.\n");
   Workspace& workspace = get_workspace(stream);

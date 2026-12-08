@@ -1097,6 +1097,7 @@ static __global__ void gpu_find_force_sw3_partial(
 
 // define the pure virtual func
 void ILP_TMD_SW::compute(
+  const int /* number_of_atoms */,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -1111,6 +1112,7 @@ void ILP_TMD_SW::compute(
 #define UPDATE_TEMP 10
 // find force and related quantities
 void ILP_TMD_SW::compute_ilp(
+  const int number_of_atoms,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -1123,7 +1125,6 @@ void ILP_TMD_SW::compute_ilp(
     PRINT_INPUT_ERROR("Cannot use small box for ILP-TMD-SW.");
   }
 
-  const int number_of_atoms = type.size();
   int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
 
   // assume the first group column is for ILP

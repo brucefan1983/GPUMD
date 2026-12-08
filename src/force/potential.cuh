@@ -30,6 +30,7 @@ public:
   virtual ~Potential(void);
 
   virtual void compute(
+    const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
@@ -38,6 +39,7 @@ public:
     GPU_Vector<double>& virial) = 0;
 
   virtual void compute(
+    const int /* number_of_atoms */,
     const float /* temperature */,
     Box& /* box */,
     const GPU_Vector<int>& /* type */,
@@ -50,6 +52,7 @@ public:
 
   // add group message for ILPs
   virtual void compute_ilp(
+    const int /* number_of_atoms */,
     Box& /* box */,
     const GPU_Vector<int>& /* type */,
     const GPU_Vector<double>& /* position */,

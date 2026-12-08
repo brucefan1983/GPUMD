@@ -764,6 +764,7 @@ static __global__ void find_force_ZBL(
 // large box for MD applications
 template <bool use_temperature>
 void NEP::compute_large_box(
+  const int N,
   const float temperature,
   Box& box,
   const GPU_Vector<int>& type,
@@ -773,7 +774,6 @@ void NEP::compute_large_box(
   GPU_Vector<double>& virial_per_atom)
 {
   const int BLOCK_SIZE = 64;
-  const int N = type.size();
   const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
 
   neighbor_manager.update(box, type, position_per_atom);
@@ -918,6 +918,7 @@ void NEP::compute_large_box(
 // small box possibly used for active learning:
 template <bool use_temperature>
 void NEP::compute_small_box(
+  const int N,
   const float temperature,
   Box& box,
   const GPU_Vector<int>& type,
@@ -927,11 +928,10 @@ void NEP::compute_small_box(
   GPU_Vector<double>& virial_per_atom)
 {
   const int BLOCK_SIZE = 64;
-  const int N = type.size();
   const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
 
   const int big_neighbor_size = 2000;
-  const int size_x12 = type.size() * big_neighbor_size;
+  const int size_x12 = N * big_neighbor_size;
 
   find_neighbor_list_small_box<<<grid_size, BLOCK_SIZE>>>(
     paramb,
@@ -1118,6 +1118,7 @@ static bool get_expanded_box(const double rc, const Box& box, NEP::ExpandedBox& 
 }
 
 void NEP::compute(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -1126,10 +1127,11 @@ void NEP::compute(
   GPU_Vector<double>& virial_per_atom)
 {
   compute_impl<false>(
-    0.0f, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+    N, 0.0f, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
 }
 
 void NEP::compute(
+  const int N,
   const float temperature,
   Box& box,
   const GPU_Vector<int>& type,
@@ -1139,11 +1141,19 @@ void NEP::compute(
   GPU_Vector<double>& virial_per_atom)
 {
   compute_impl<true>(
-    temperature, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+    N,
+    temperature,
+    box,
+    type,
+    position_per_atom,
+    potential_per_atom,
+    force_per_atom,
+    virial_per_atom);
 }
 
 template <bool use_temperature>
 void NEP::compute_impl(
+  const int N,
   const float temperature,
   Box& box,
   const GPU_Vector<int>& type,
@@ -1156,7 +1166,7 @@ void NEP::compute_impl(
   if (is_small_box) {
     neighbor_manager.invalidate();
     // update small_box_data
-    const int current_num_atoms = type.size();
+    const int current_num_atoms = N;
     if (small_box_data.NN_radial.size() != current_num_atoms) {
       const int big_neighbor_size = 2000;
       const int size_x12 = current_num_atoms * big_neighbor_size;
@@ -1169,6 +1179,7 @@ void NEP::compute_impl(
     }
 
     compute_small_box<use_temperature>(
+      N,
       temperature,
       box,
       type,
@@ -1178,6 +1189,7 @@ void NEP::compute_impl(
       virial_per_atom);
   } else {
     compute_large_box<use_temperature>(
+      N,
       temperature,
       box,
       type,

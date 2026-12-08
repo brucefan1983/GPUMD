@@ -34,6 +34,7 @@ public:
   ~Molecular() override;
   using Potential::compute;
   void compute(
+    const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,

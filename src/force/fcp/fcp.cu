@@ -1086,6 +1086,7 @@ gpu_correct_force(int N, double one_over_N, double* g_fx, double* g_fy, double* 
 
 // Wrapper of the above kernels
 void FCP::compute(
+  const int number_of_atoms,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -1093,7 +1094,6 @@ void FCP::compute(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  const int number_of_atoms = type.size();
   const int block_size = 1024;
 
   gpu_get_u<<<(number_of_atoms - 1) / block_size + 1, block_size>>>(

@@ -265,6 +265,7 @@ void Hessian::find_H(Force& force, Box& box, Atom& atom, std::vector<Group>& gro
       }
       size_t offset = (nb * number_of_atoms + n2) * 9;
       find_H12(
+        number_of_atoms,
         displacement,
         n1,
         n2,

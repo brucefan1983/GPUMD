@@ -1963,6 +1963,7 @@ bool compute_nep_analytic_hessian(
       // Refresh caches at the original geometry, then restore the saved outputs.
       std::vector<Group> empty_groups;
       force.compute(
+        atom.number_of_atoms,
         box,
         atom.position_per_atom,
         atom.type,
@@ -1995,6 +1996,7 @@ bool compute_nep_analytic_hessian(
   // 1. Run normal NEP force computation to get Fp, sum_fxyz, forces
   std::vector<Group> empty_groups;
   force.compute(
+    atom.number_of_atoms,
     box,
     atom.position_per_atom,
     atom.type,

@@ -125,6 +125,7 @@ void Spin_Runtime::compute(Potential& potential, Box& box, Atom& atom) const
 {
   auto evaluate = [&](auto& model) {
     model.compute(
+      atom.number_of_atoms,
       box,
       atom.type,
       atom.position_per_atom,

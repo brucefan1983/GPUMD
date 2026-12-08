@@ -43,6 +43,7 @@ public:
   ~ReaxFFEngine() = default;
 
   void compute(
+    const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,

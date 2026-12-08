@@ -33,12 +33,13 @@ public:
   DP(const char*, int);
   virtual ~DP(void);
   virtual void compute(
+    const int number_of_atoms,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
+    GPU_Vector<double>& virial) override;
   void initialize_dp(const char* filename_dp);
 
 protected:
@@ -80,6 +81,7 @@ protected:
   GPU_Vector<double> dp_force_rowmajor;  // [nloc * 3] row-major model force
   GPU_Vector<double> dp_atom_virial_gpu; // [nloc * 9] row-major model virial
   void compute_gpu_edges(
+    const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position_per_atom,

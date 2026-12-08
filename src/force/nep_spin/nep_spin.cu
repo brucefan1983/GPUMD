@@ -1653,6 +1653,7 @@ void NEP_Spin::read_model(const char* file_potential)
 }
 
 void NEP_Spin::compute(
+  const int,
   Box&,
   const GPU_Vector<int>&,
   const GPU_Vector<double>&,
@@ -1759,6 +1760,7 @@ void NEP_Spin::resize_small_box_storage(int capacity)
 }
 
 void NEP_Spin::compute(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
@@ -1768,9 +1770,9 @@ void NEP_Spin::compute(
   GPU_Vector<double>& virial,
   GPU_Vector<double>& mforce)
 {
-  const int N = type.size();
   if (
-    N != num_atoms_ || position.size() != static_cast<std::size_t>(3 * N) ||
+    N != num_atoms_ || type.size() != static_cast<size_t>(N) ||
+    position.size() != static_cast<std::size_t>(3 * N) ||
     spin.size() != static_cast<std::size_t>(3 * N)) {
     PRINT_INPUT_ERROR("NEP_Spin input sizes do not match the initialized atom count.");
   }

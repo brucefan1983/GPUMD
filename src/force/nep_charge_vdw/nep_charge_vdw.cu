@@ -1552,6 +1552,7 @@ void NEP_Charge_VDW::find_force_kspace(
 }
 
 void NEP_Charge_VDW::compute_large_box(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -1560,7 +1561,6 @@ void NEP_Charge_VDW::compute_large_box(
   GPU_Vector<double>& virial_per_atom)
 {
   const int BLOCK_SIZE = 64;
-  const int N = type.size();
   const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
 
   neighbor_manager.update(box, type, position_per_atom);
@@ -1767,6 +1767,7 @@ void NEP_Charge_VDW::compute_large_box(
 }
 
 void NEP_Charge_VDW::compute_small_box(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -1775,11 +1776,10 @@ void NEP_Charge_VDW::compute_small_box(
   GPU_Vector<double>& virial_per_atom)
 {
   const int BLOCK_SIZE = 64;
-  const int N = type.size();
   const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
 
   const int big_neighbor_size = 2000;
-  const int size_x12 = type.size() * big_neighbor_size;
+  const int size_x12 = N * big_neighbor_size;
 
   find_neighbor_list_small_box<<<grid_size, BLOCK_SIZE>>>(
     paramb,
@@ -2028,6 +2028,7 @@ static bool get_expanded_box(const double rc, const Box& box, NEP_Charge_VDW::Ex
 }
 
 void NEP_Charge_VDW::compute(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -2050,7 +2051,7 @@ void NEP_Charge_VDW::compute(
   if (is_small_box) {
     neighbor_manager.invalidate();
     // update small_box_data
-    const int current_num_atoms = type.size();
+    const int current_num_atoms = N;
     if (small_box_data.NN_radial.size() != current_num_atoms) {
       const int big_neighbor_size = 2000;
       const int size_x12 = current_num_atoms * big_neighbor_size;
@@ -2062,10 +2063,10 @@ void NEP_Charge_VDW::compute(
       small_box_data.r12.resize(size_x12 * 6);
     }
     compute_small_box(
-      box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+      N, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
   } else {
     compute_large_box(
-      box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+      N, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
   }
 }
 

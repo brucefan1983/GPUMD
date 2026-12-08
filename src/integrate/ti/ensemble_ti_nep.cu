@@ -320,7 +320,13 @@ void Ensemble_TI_Nep::compute2(
   GPU_CHECK_KERNEL
 
   force.get_potential(1).compute(
-    box, atoms.type, atoms.position_per_atom, potential_nep2, force_nep2, virial_nep2);
+    atoms.number_of_atoms,
+    box,
+    atoms.type,
+    atoms.position_per_atom,
+    potential_nep2,
+    force_nep2,
+    virial_nep2);
 
   find_lambda(step, box, group, atoms, thermo);
   add_nep2_force(atoms);

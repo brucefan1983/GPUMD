@@ -1233,6 +1233,7 @@ MEAM::MEAM(const char* filename, int number_of_types)
 }
 
 void MEAM::compute(
+  const int n,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
@@ -1240,7 +1241,6 @@ void MEAM::compute(
   GPU_Vector<double>& force,
   GPU_Vector<double>& virial)
 {
-  const int n = type.size();
   if (n == 0) {
     return;
   }

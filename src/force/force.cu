@@ -426,6 +426,22 @@ static void clear_properties(
   GPU_CHECK_KERNEL
 }
 
+static void check_force_array_sizes(
+  const int number_of_atoms,
+  const GPU_Vector<int>& type,
+  const GPU_Vector<double>& position,
+  const GPU_Vector<double>& potential,
+  const GPU_Vector<double>& force,
+  const GPU_Vector<double>& virial)
+{
+  const auto N = static_cast<size_t>(number_of_atoms);
+  if (
+    number_of_atoms <= 0 || type.size() != N || position.size() != 3 * N || potential.size() != N ||
+    force.size() != 3 * N || virial.size() != 9 * N) {
+    PRINT_INPUT_ERROR("Force input and output arrays must match the current atom count.");
+  }
+}
+
 void Force::prepare_compute(
   const int number_of_atoms,
   Box& box,
@@ -460,6 +476,7 @@ const GPU_Vector<double>& Force::prepare_observer_positions(Box& box, const Atom
 }
 
 void Force::compute_single_potential(
+  const int number_of_atoms,
   Potential& potential,
   Box& box,
   const GPU_Vector<double>& position_per_atom,
@@ -471,6 +488,7 @@ void Force::compute_single_potential(
 {
   if (3 == potential.nep_model_type) {
     potential.compute(
+      number_of_atoms,
       temperature,
       box,
       type,
@@ -480,10 +498,23 @@ void Force::compute_single_potential(
       virial_per_atom);
   } else if (1 == potential.ilp_flag) {
     potential.compute_ilp(
-      box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom, group);
+      number_of_atoms,
+      box,
+      type,
+      position_per_atom,
+      potential_per_atom,
+      force_per_atom,
+      virial_per_atom,
+      group);
   } else {
     potential.compute(
-      box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+      number_of_atoms,
+      box,
+      type,
+      position_per_atom,
+      potential_per_atom,
+      force_per_atom,
+      virial_per_atom);
   }
 }
 
@@ -497,8 +528,17 @@ void Force::compute_observer_potential(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  clear_properties(atom.number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
+  const int number_of_atoms = atom.number_of_atoms;
+  check_force_array_sizes(
+    number_of_atoms,
+    atom.type,
+    position_per_atom,
+    potential_per_atom,
+    force_per_atom,
+    virial_per_atom);
+  clear_properties(number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
   compute_single_potential(
+    number_of_atoms,
     *potentials[potential_index],
     box,
     position_per_atom,
@@ -522,6 +562,7 @@ void Force::compute_potentials(
   if (multiple_potentials_mode_.compare("observe") == 0) {
     // If observing, calculate using main potential only
     compute_single_potential(
+      number_of_atoms,
       *potentials[0],
       box,
       position_per_atom,
@@ -535,6 +576,7 @@ void Force::compute_potentials(
     for (int i = 0; i < potentials.size(); i++) {
       // potential->compute automatically adds the properties
       compute_single_potential(
+        number_of_atoms,
         *potentials[i],
         box,
         position_per_atom,
@@ -558,6 +600,7 @@ void Force::compute_potentials(
 }
 
 void Force::compute(
+  const int number_of_atoms,
   Box& box,
   GPU_Vector<double>& position_per_atom,
   GPU_Vector<int>& type,
@@ -566,7 +609,8 @@ void Force::compute(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  const int number_of_atoms = type.size();
+  check_force_array_sizes(
+    number_of_atoms, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
   prepare_compute(
     number_of_atoms,
     box,
@@ -587,6 +631,7 @@ void Force::compute(
 }
 
 void Force::compute(
+  const int number_of_atoms,
   Box& box,
   GPU_Vector<double>& position_per_atom,
   GPU_Vector<int>& type,
@@ -598,7 +643,8 @@ void Force::compute(
   GPU_Vector<double>& mass_per_atom,
   int* position_image)
 {
-  const int number_of_atoms = type.size();
+  check_force_array_sizes(
+    number_of_atoms, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
   prepare_compute(
     number_of_atoms,
     box,
@@ -623,6 +669,7 @@ void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)
   int* position_image = atom.position_image.size() > 0 ? atom.position_image.data() : nullptr;
   if (!spin_runtime_) {
     compute(
+      atom.number_of_atoms,
       box,
       atom.position_per_atom,
       atom.type,
@@ -640,6 +687,13 @@ void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)
     PRINT_INPUT_ERROR("Spin-aware force dispatch requires one NEP_Spin potential.");
   }
   const int number_of_atoms = atom.number_of_atoms;
+  check_force_array_sizes(
+    number_of_atoms,
+    atom.type,
+    atom.position_per_atom,
+    atom.potential_per_atom,
+    atom.force_per_atom,
+    atom.virial_per_atom);
   if (
     atom.spin_per_atom.size() != static_cast<std::size_t>(number_of_atoms) * 3 ||
     atom.mforce_per_atom.size() != static_cast<std::size_t>(number_of_atoms) * 3) {

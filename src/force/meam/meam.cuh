@@ -66,6 +66,7 @@ public:
   MEAM(const char* filename, int number_of_types);
 
   void compute(
+    const int n,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,

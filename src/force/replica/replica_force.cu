@@ -149,6 +149,7 @@ void Replica_Force::prepare_stream(const gpuStream_t stream)
 }
 
 void Replica_Force::compute(
+  const int number_of_atoms,
   Box& box,
   GPU_Vector<double>& position_per_atom,
   GPU_Vector<int>& type,
@@ -160,7 +161,13 @@ void Replica_Force::compute(
   if (model_type_ == Model_Type::none || stream == nullptr)
     PRINT_INPUT_ERROR("Replica force evaluation requires a potential and a GPU stream.\n");
   Box stream_box = box;
-  const int number_of_atoms = type.size();
+  const auto N = static_cast<size_t>(number_of_atoms);
+  if (
+    number_of_atoms <= 0 || type.size() != N || position_per_atom.size() != 3 * N ||
+    potential_per_atom.size() != N || force_per_atom.size() != 3 * N ||
+    virial_per_atom.size() != 9 * N) {
+    PRINT_INPUT_ERROR("Replica force arrays must match the current atom count.");
+  }
   apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
     number_of_atoms,
     stream_box,
@@ -178,6 +185,7 @@ void Replica_Force::compute(
   GPU_CHECK_KERNEL
   if (model_type_ == Model_Type::energy_nep) {
     energy_nep_->compute(
+      number_of_atoms,
       stream_box,
       type,
       position_per_atom,
@@ -191,5 +199,11 @@ void Replica_Force::compute(
   if (iterator == charge_neps_.end())
     PRINT_INPUT_ERROR("The qNEP stream has not been prepared.\n");
   iterator->second->compute(
-    stream_box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+    number_of_atoms,
+    stream_box,
+    type,
+    position_per_atom,
+    potential_per_atom,
+    force_per_atom,
+    virial_per_atom);
 }

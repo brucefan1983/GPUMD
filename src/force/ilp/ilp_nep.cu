@@ -2296,6 +2296,7 @@ static __global__ void init_f12(
 
 // define the pure virtual func
 void ILP_NEP::compute(
+  const int /* number_of_atoms */,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -2313,6 +2314,7 @@ void ILP_NEP::compute(
 #define BIG_ILP_CUTOFF_SQUARE 50.0
 // find force and related quantities
 void ILP_NEP::compute_ilp(
+  const int number_of_atoms,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -2325,7 +2327,6 @@ void ILP_NEP::compute_ilp(
     PRINT_INPUT_ERROR("Cannot use small box for ILP-NEP.");
   }
 
-  const int number_of_atoms = type.size();
   int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_ILP + 1;
 
   // get labels of ILP and nep

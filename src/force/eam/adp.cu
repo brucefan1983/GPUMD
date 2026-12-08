@@ -835,6 +835,7 @@ static __global__ void find_force_adp_step2(
 }
 
 void ADP::compute(
+  const int number_of_atoms,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -846,7 +847,6 @@ void ADP::compute(
     PRINT_INPUT_ERROR("Cannot use small box for ADP.");
   }
 
-  const int number_of_atoms = type.size();
   ensure_capacity(number_of_atoms);
   int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
   const int* type_ptr = type.data();

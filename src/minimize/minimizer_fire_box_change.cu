@@ -268,6 +268,7 @@ void Minimizer_FIRE_Box_Change::compute(
   for (int step = 0; step < number_of_steps_; ++step) {
 
     force.compute(
+      atom.number_of_atoms,
       box,
       position_per_atom,
       atom.type,

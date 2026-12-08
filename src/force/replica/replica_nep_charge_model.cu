@@ -952,6 +952,7 @@ static __global__ void find_charge_self_energy(
 }
 
 void NEP_Charge_Replica_Model::compute_large_box(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -960,7 +961,6 @@ void NEP_Charge_Replica_Model::compute_large_box(
   GPU_Vector<double>& virial_per_atom)
 {
   const int BLOCK_SIZE = 64;
-  const int N = type.size();
   const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
 
   const int* candidate_NN = nullptr;
@@ -1171,6 +1171,7 @@ void NEP_Charge_Replica_Model::compute_large_box(
 
 // small box possibly used for active learning:
 void NEP_Charge_Replica_Model::compute_small_box(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -1179,7 +1180,6 @@ void NEP_Charge_Replica_Model::compute_small_box(
   GPU_Vector<double>& virial_per_atom)
 {
   const int BLOCK_SIZE = 64;
-  const int N = type.size();
   const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
 
   const int size_x12 = N * REPLICA_SMALL_BOX_NEIGHBORS;
@@ -1380,6 +1380,7 @@ void NEP_Charge_Replica_Model::compute_small_box(
 }
 
 void NEP_Charge_Replica_Model::compute(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -1389,11 +1390,11 @@ void NEP_Charge_Replica_Model::compute(
 {
   // The replica drivers accept qNEP only with periodic boundaries in all directions.
   if (get_expanded_box(paramb.rc_radial, box, ebox)) {
-    small_box_data.resize(type.size());
+    small_box_data.resize(N);
     compute_small_box(
-      box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+      N, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
   } else {
     compute_large_box(
-      box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+      N, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
   }
 }

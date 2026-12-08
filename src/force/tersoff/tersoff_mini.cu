@@ -326,6 +326,7 @@ static __global__ void find_force_step2(
 
 // Wrapper of force evaluation for the SBOP potential
 void Tersoff_mini::compute(
+  const int number_of_atoms,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -333,7 +334,6 @@ void Tersoff_mini::compute(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  const int number_of_atoms = type.size();
   const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
 
   if (box.is_small_box(rc + 1.0)) {

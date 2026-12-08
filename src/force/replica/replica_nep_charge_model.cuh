@@ -111,12 +111,13 @@ public:
 
   virtual ~NEP_Charge_Replica_Model(void);
   virtual void compute(
+    const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
+    GPU_Vector<double>& virial) override;
 
 protected:
   // verbose = false skips the model and PPPM mesh information, e.g. for all but one of
@@ -150,6 +151,7 @@ protected:
   void update_potential(float* parameters, ANN& ann);
 
   void compute_small_box(
+    const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
@@ -158,6 +160,7 @@ protected:
     GPU_Vector<double>& virial);
 
   void compute_large_box(
+    const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,

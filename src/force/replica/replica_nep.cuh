@@ -44,6 +44,7 @@ public:
 
   // One replica on the workspace of the stream.
   void compute(
+    const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,

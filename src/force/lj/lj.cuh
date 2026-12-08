@@ -35,12 +35,13 @@ public:
   LJ(FILE*, int, int);
   virtual ~LJ(void);
   virtual void compute(
+    const int number_of_atoms,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
+    GPU_Vector<double>& virial) override;
 
 protected:
   LJ_Para lj_para;
