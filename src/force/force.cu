@@ -272,9 +272,7 @@ void Force::parse_potential(
     is_short_range_nep_ = strcmp(potential_name, "nep") == 0 && !run_input.contains("dftd3");
   }
 
-  // Move the pointer into the list of potentials
   potentials.push_back(std::move(potential));
-  // Check if a non-NEP potential has previously been defined
   if (spin_runtime_ && potentials.size() != 1) {
     PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
   }

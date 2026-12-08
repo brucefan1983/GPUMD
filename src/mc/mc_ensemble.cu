@@ -69,7 +69,6 @@ MC_Ensemble::MC_Ensemble(
 
 MC_Ensemble::~MC_Ensemble(void)
 {
-  // nothing now
 }
 
 bool MC_Ensemble::check_if_small_box(const double rc, const Box& box)

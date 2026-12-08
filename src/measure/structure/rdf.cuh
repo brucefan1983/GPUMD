@@ -29,17 +29,17 @@ class RDF : public Action
 
 public:
   struct RDF_Para {
-    int num_types;                     // number of atom types in model.xyz
-    int num_RDFs;                      // 1 + (num_type * (num_types + 1)) / 2
-    int num_bins;                      // number of bins in the RDFs
-    double volume;                     // volume could change during NPT simulations
-    double rc;                         // cutoff for RDF calculation
-    double rc_square;                  // rc * rc
-    double dr;                         // rc / num_bins
-    int type_index[NUM_ELEMENTS];      // runtime type index for each RDF species
-    int num_atoms[NUM_ELEMENTS];       // number of atoms for each RDF species
-    double density_global;             // N/volume
-    double density_type[NUM_ELEMENTS]; // num_atoms/volume
+    int num_types;
+    int num_RDFs;
+    int num_bins;
+    double volume;
+    double rc;
+    double rc_square;
+    double dr;
+    int type_index[NUM_ELEMENTS];
+    int num_atoms[NUM_ELEMENTS];
+    double density_global;
+    double density_type[NUM_ELEMENTS];
   };
 
   virtual void pre_run(

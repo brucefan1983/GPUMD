@@ -222,7 +222,6 @@ void Dump_Observer::end_of_step(
       }
     }
   } else if (mode_.compare("average") == 0) {
-    // If average, dump already computed properties to file.
     if (write_exyz_now) {
       write_exyz(global_time, box, atom, atom.force_per_atom, atom.virial_per_atom, thermo, 0);
     }
@@ -338,7 +337,6 @@ void Dump_Observer::write_exyz(
   // line 2
   output_line2(global_time, box, virial_per_atom, gpu_thermo, fid_);
 
-  // other lines
   for (int n = 0; n < num_atoms_total; n++) {
     fprintf(fid_, "%s", atom.get_symbol(n).c_str());
     for (int d = 0; d < 3; ++d) {
