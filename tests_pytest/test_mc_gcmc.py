@@ -181,6 +181,13 @@ def _gcmc_run_in(mc_line, ensemble='nvt_lan 300 300 100'):
         (
             'potential nep_C.txt\n'
             'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto\n'
+            'dump_netcdf 10\n'
+            'run 10\n',
+            'mc gcmc cannot be used together with dump_netcdf',
+        ),
+        (
+            'potential nep_C.txt\n'
+            'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto\n'
             'dump_observer average 10 10 0 0\n'
             'run 10\n',
             'mc gcmc cannot be used together with dump_observer average',
