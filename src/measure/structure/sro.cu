@@ -29,7 +29,6 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include "utilities/nep_io/compact_nep.cuh"
 #include "utilities/read_file.cuh"
 #include <cmath>
 #include <cstring>
@@ -56,7 +55,6 @@ __global__ void gpu_find_sro_ON1(
   const int num_shells,
   const double rc_max_square,
   const double* __restrict__ rc_square,
-  const int* __restrict__ global_to_active,
   const Box box,
   const int* __restrict__ cell_counts,
   const int* __restrict__ cell_count_sum,
@@ -90,72 +88,68 @@ __global__ void gpu_find_sro_ON1(
 
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < N) {
-    const int t1 = type[n1];
-    const int a = (t1 >= 0 && t1 < MAX_SHARED_TYPES) ? global_to_active[t1] : -1;
-    if (a >= 0) {
-      if (use_shared) {
-        atomicAdd(&s_type_counts[a], 1);
-      } else {
-        atomicAdd(&type_counts[a], 1);
-      }
+    const int a = type[n1];
+    if (use_shared) {
+      atomicAdd(&s_type_counts[a], 1);
+    } else {
+      atomicAdd(&type_counts[a], 1);
+    }
 
-      const double x1 = x[n1];
-      const double y1 = y[n1];
-      const double z1 = z[n1];
-      int cell_id;
-      int cell_id_x;
-      int cell_id_y;
-      int cell_id_z;
-      find_cell_id(box, x1, y1, z1, rc_inv, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
+    const double x1 = x[n1];
+    const double y1 = y[n1];
+    const double z1 = z[n1];
+    int cell_id;
+    int cell_id_x;
+    int cell_id_y;
+    int cell_id_z;
+    find_cell_id(box, x1, y1, z1, rc_inv, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
 
-      int z_begin, z_end;
-      int y_begin, y_end;
-      int x_begin, x_end;
-      get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
-      get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
-      get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
+    int z_begin, z_end;
+    int y_begin, y_end;
+    int x_begin, x_end;
+    get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
+    get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
+    get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
 
-      for (int k = z_begin; k < z_end; ++k) {
-        for (int j = y_begin; j < y_end; ++j) {
-          for (int i = x_begin; i < x_end; ++i) {
-            int neighbor_cell = cell_id + k * nx * ny + j * nx + i;
-            if (cell_id_x + i < 0)
-              neighbor_cell += nx;
-            if (cell_id_x + i >= nx)
-              neighbor_cell -= nx;
-            if (cell_id_y + j < 0)
-              neighbor_cell += ny * nx;
-            if (cell_id_y + j >= ny)
-              neighbor_cell -= ny * nx;
-            if (cell_id_z + k < 0)
-              neighbor_cell += nz * ny * nx;
-            if (cell_id_z + k >= nz)
-              neighbor_cell -= nz * ny * nx;
+    for (int k = z_begin; k < z_end; ++k) {
+      for (int j = y_begin; j < y_end; ++j) {
+        for (int i = x_begin; i < x_end; ++i) {
+          int neighbor_cell = cell_id + k * nx * ny + j * nx + i;
+          if (cell_id_x + i < 0)
+            neighbor_cell += nx;
+          if (cell_id_x + i >= nx)
+            neighbor_cell -= nx;
+          if (cell_id_y + j < 0)
+            neighbor_cell += ny * nx;
+          if (cell_id_y + j >= ny)
+            neighbor_cell -= ny * nx;
+          if (cell_id_z + k < 0)
+            neighbor_cell += nz * ny * nx;
+          if (cell_id_z + k >= nz)
+            neighbor_cell -= nz * ny * nx;
 
-            const int num_atoms_neighbor_cell = cell_counts[neighbor_cell];
-            const int num_atoms_previous_cells = cell_count_sum[neighbor_cell];
+          const int num_atoms_neighbor_cell = cell_counts[neighbor_cell];
+          const int num_atoms_previous_cells = cell_count_sum[neighbor_cell];
 
-            for (int m = 0; m < num_atoms_neighbor_cell; ++m) {
-              const int n2 = cell_contents[num_atoms_previous_cells + m];
-              if (n1 != n2) {
-                double x12 = x[n2] - x1;
-                double y12 = y[n2] - y1;
-                double z12 = z[n2] - z1;
-                apply_mic(box, x12, y12, z12);
-                const double d2 = x12 * x12 + y12 * y12 + z12 * z12;
-                if (!(d2 > 0.0 && d2 <= rc_max_square)) {
-                  continue;
-                }
-                const int s = find_sro_shell(d2, rc_square, num_shells);
-                const int t2 = type[n2];
-                const int b = (t2 >= 0 && t2 < MAX_SHARED_TYPES) ? global_to_active[t2] : -1;
-                if (s >= 0 && b >= 0) {
-                  const int pair_idx = (s * num_types + a) * num_types + b;
-                  if (use_shared) {
-                    atomicAdd(&s_pair_counts[pair_idx], 1ULL);
-                  } else {
-                    atomicAdd(&pair_counts[pair_idx], 1ULL);
-                  }
+          for (int m = 0; m < num_atoms_neighbor_cell; ++m) {
+            const int n2 = cell_contents[num_atoms_previous_cells + m];
+            if (n1 != n2) {
+              double x12 = x[n2] - x1;
+              double y12 = y[n2] - y1;
+              double z12 = z[n2] - z1;
+              apply_mic(box, x12, y12, z12);
+              const double d2 = x12 * x12 + y12 * y12 + z12 * z12;
+              if (!(d2 > 0.0 && d2 <= rc_max_square)) {
+                continue;
+              }
+              const int s = find_sro_shell(d2, rc_square, num_shells);
+              if (s >= 0) {
+                const int b = type[n2];
+                const int pair_idx = (s * num_types + a) * num_types + b;
+                if (use_shared) {
+                  atomicAdd(&s_pair_counts[pair_idx], 1ULL);
+                } else {
+                  atomicAdd(&pair_counts[pair_idx], 1ULL);
                 }
               }
             }
@@ -216,7 +210,6 @@ void SRO::find_sro(Box& box, const GPU_Vector<int>& type, const GPU_Vector<doubl
     para_.num_shells,
     para_.rc_max * para_.rc_max,
     rc_square_gpu_.data(),
-    global_to_active_gpu_.data(),
     box,
     cell_count_.data(),
     cell_count_sum_.data(),
@@ -253,8 +246,6 @@ void SRO::pre_run(
 
   rc_square_gpu_.resize(para_.num_shells);
   rc_square_gpu_.copy_from_host(para_.rc_square);
-  global_to_active_gpu_.resize(MAX_TYPES);
-  global_to_active_gpu_.copy_from_host(para_.global_to_active);
   type_counts_.resize(para_.num_types, 0);
   pair_counts_.resize(para_.num_shells * para_.num_types * para_.num_types, 0);
   cell_count_.resize(atom.number_of_atoms);
@@ -269,7 +260,7 @@ void SRO::pre_run(
   fprintf(fid_, "\n# step shell");
   for (int a = 0; a < para_.num_types; ++a) {
     for (int b = 0; b < para_.num_types; ++b) {
-      fprintf(fid_, " %s-%s", type_symbols_[a].c_str(), type_symbols_[b].c_str());
+      fprintf(fid_, " %s-%s", atom.type_symbols[a].c_str(), atom.type_symbols[b].c_str());
     }
   }
   fprintf(fid_, "\n");
@@ -394,24 +385,8 @@ void SRO::parse(const std::vector<std::string>& tokens, const Atom& atom)
   }
   para_.rc_max = cutoffs_.back();
 
-  for (int t = 0; t < MAX_TYPES; ++t) {
-    para_.global_to_active[t] = -1;
-  }
-  para_.num_types = 0;
-  type_symbols_.clear();
-
-  const bool include_empty_types = has_compact_nep_types();
-  const int num_global_types = static_cast<int>(atom.type_symbols.size());
-  if (num_global_types > MAX_TYPES) {
+  para_.num_types = static_cast<int>(atom.type_symbols.size());
+  if (para_.num_types > MAX_TYPES) {
     PRINT_INPUT_ERROR("compute_sro supports at most 89 atom types.\n");
-  }
-
-  for (int t = 0; t < num_global_types; ++t) {
-    if (!include_empty_types && atom.cpu_type_size[t] == 0) {
-      continue;
-    }
-    para_.global_to_active[t] = para_.num_types;
-    type_symbols_.push_back(atom.type_symbols[t]);
-    para_.num_types++;
   }
 }

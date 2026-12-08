@@ -24,6 +24,7 @@ At the start of each run, two ``#`` header lines are written:
    # step shell <A-A> <A-B> ...
 
 The first header line records the outer radial cutoffs (in Å) of shells :math:`1, 2, \dots, M`, so shell :math:`s` covers :math:`(r_{s-1}, r_s]` with :math:`r_0 = 0`.
-The second header line lists the column names in order.
+The second header line lists all ordered pairs in runtime atom type order, including types with zero atoms.
+Entries involving a type with zero atoms at the sampled step are written as ``nan``.
 At each sampled step, one row per radial shell is appended.
 The pair counting and normalization are defined under :ref:`compute_sro <kw_compute_sro>`.

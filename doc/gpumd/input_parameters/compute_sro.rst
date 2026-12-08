@@ -29,6 +29,7 @@ Output
 ------
 
 The results are written to the :ref:`sro.out <sro_out>` file.
+All runtime atom types are included, even when some types have no atoms in a sampled configuration.
 
 Examples
 --------

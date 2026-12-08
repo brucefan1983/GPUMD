@@ -27,5 +27,4 @@ void prepare_compact_nep_files(
 std::string get_compact_nep_filename(const std::string& filename);
 float get_original_nep_radial_cutoff(const std::string& filename, float fallback);
 std::string get_first_potential_filename(const RunInput& run_input);
-bool has_compact_nep_types();
 void remove_compact_nep_files();

@@ -41,7 +41,6 @@ struct CompactPotentialFile {
 };
 
 static std::vector<CompactPotentialFile> compact_files;
-static bool compact_nep_types_available = false;
 static std::vector<std::string> registered_required_species;
 static bool cleanup_registered = false;
 
@@ -195,7 +194,6 @@ void prepare_compact_nep_files(
     cleanup_registered = true;
   }
   remove_compact_nep_files();
-  compact_nep_types_available = false;
   if (!compactable) {
     return;
   }
@@ -219,7 +217,6 @@ void prepare_compact_nep_files(
   }
 
   if (compact_species.size() == type_symbols.size()) {
-    compact_nep_types_available = true;
     return;
   }
 
@@ -241,7 +238,6 @@ void prepare_compact_nep_files(
     type = type_map[type];
   }
   type_symbols.swap(compact_species);
-  compact_nep_types_available = true;
   printf("Active atom types for this simulation:\n");
   for (int n = 0; n < static_cast<int>(type_symbols.size()); ++n) {
     printf("    type %d = %s.\n", n, type_symbols[n].c_str());
@@ -279,8 +275,6 @@ std::string get_first_potential_filename(const RunInput& run_input)
   }
   return "";
 }
-
-bool has_compact_nep_types() { return compact_nep_types_available; }
 
 void remove_compact_nep_files()
 {
