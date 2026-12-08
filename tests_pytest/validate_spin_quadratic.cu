@@ -79,8 +79,8 @@ void check(int n)
   QUAD_CHECK(cudaMemset(reference, 0, 15 * n * sizeof(double)));
   QUAD_CHECK(cudaMemset(candidate, 0, 15 * n * sizeof(double)));
   // The scalar reference walks all terms directly and needs no packed adjoint tables.
-  using Reference = typename std::conditional<Layout::soc, nep_spin::MDLayoutSOC<1>,
-                                              nep_spin::MDLayoutNoSOC<1>>::type;
+  using Reference = typename std::
+    conditional<Layout::soc, nep_spin::MDLayoutSOC<1>, nep_spin::MDLayoutNoSOC<1>>::type;
   const int blocks = (n * v.channels + 63) / 64;
   nep_spin::forces<Reference, CenterVirial, false><<<blocks, 64>>>(
     Reference{},

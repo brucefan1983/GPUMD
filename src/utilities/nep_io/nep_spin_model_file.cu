@@ -180,14 +180,12 @@ bool NEP_Spin_Model_File::read(std::istream& input, std::string& error)
 
   int scaler_flag;
   if (
-    !scalar("spin_basis_size", 0, 12, spin_basis_size) ||
-    !scalar("spin_l_max", 0, 4, spin_l_max) || !scalar("spin_compress", 1, 9, spin_compress) ||
-    !scalar("spin_order", 1, 4, spin_order) || !scalar("spin_soc", 0, 1, spin_soc) ||
-    !scalar("spin_scaler", 1, 1, scaler_flag))
+    !scalar("spin_basis_size", 0, 12, spin_basis_size) || !scalar("spin_l_max", 0, 4, spin_l_max) ||
+    !scalar("spin_compress", 1, 9, spin_compress) || !scalar("spin_order", 1, 4, spin_order) ||
+    !scalar("spin_soc", 0, 1, spin_soc) || !scalar("spin_scaler", 1, 1, scaler_flag))
     return false;
   const nep_spin::Layout spin_layout(spin_compress, spin_l_max, spin_order, spin_soc);
-  projection_parameter_count =
-    spin_layout.independent_parameter_count(types, spin_basis_size + 1);
+  projection_parameter_count = spin_layout.independent_parameter_count(types, spin_basis_size + 1);
   const int legacy_projection_count = spin_layout.parameter_count(n_max[1] + 1);
   f = field("spin_cutoff", 1, types);
   if (!f)
@@ -295,7 +293,8 @@ bool NEP_Spin_Model_File::read(std::istream& input, std::string& error)
   if (independent) {
     if (!block("parameters", parameter_count, parameters, false))
       return false;
-  } else if (spin_basis_size == basis_size[1] && pblock->values.size() == size_t(legacy_parameter_count)) {
+  } else if (
+    spin_basis_size == basis_size[1] && pblock->values.size() == size_t(legacy_parameter_count)) {
     const auto& raw = pblock->values;
     parameters.resize(parameter_count);
     for (int i = 0; i < base_count; ++i) {

@@ -93,7 +93,8 @@ void NEP_Spin_Model::initialize_search(
   const int spin_radial_count = type_pairs * spin_channels * spin_basis_count;
   const int spin_radial_end = spin_offset + spin_radial_count;
 
-  // Initialize Chebyshev coefficients with DCT rows; repeat rows when channels exceed the basis size.
+  // Initialize Chebyshev coefficients with DCT rows; repeat rows when channels exceed the basis
+  // size.
   const int modes = std::min(2 * spin_channels, spin_basis_count);
   const int mode_offset = modes - std::min(spin_channels, modes);
   const double pi = std::acos(-1.0);
