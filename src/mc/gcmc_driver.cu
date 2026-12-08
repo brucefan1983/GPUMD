@@ -193,8 +193,6 @@ std::vector<int> get_schedule_indices(const std::vector<std::string>& tokens)
     name == "nvt_ber" || name == "npt_ber" || name == "nvt_nhc" || name == "nvt_lan" ||
     name == "nvt_bdp" || name == "nvt_bao" || name == "nvt_qtb" || name == "npt_scr") {
     indices.push_back(2);
-  } else if (name == "pimd" || name == "pimd_scr") {
-    indices.push_back(3);
   } else if (name == "nvt_mttk" || name == "npt_mttk" || name == "nph_mttk" || name == "npt_qtb") {
     int i = 2;
     while (i < (int)tokens.size()) {
@@ -243,7 +241,6 @@ bool is_periodic_output_keyword(const std::string& keyword)
     "dump_thermo",
     "dump_xyz",
     "dump_restart",
-    "dump_beads",
     "dump_dipole",
     "dump_polarizability",
     "dump_cg",
@@ -613,6 +610,11 @@ void GCMC_Driver::analyze_run(const RunInput& run_input)
       PRINT_INPUT_ERROR("add_indenter is not supported with mc gcmc.\n");
     } else if (tokens[0] == "dump_netcdf") {
       PRINT_INPUT_ERROR("mc gcmc cannot be used together with dump_netcdf.\n");
+    } else if (
+      tokens[0] == "ensemble" && tokens.size() >= 2 &&
+      (tokens[1] == "pimd" || tokens[1] == "pimd_scr" || tokens[1] == "rpmd" ||
+       tokens[1] == "trpmd")) {
+      PRINT_INPUT_ERROR("mc gcmc cannot be used together with path-integral ensembles.\n");
     } else if (tokens[0] == "dump_observer" && tokens.size() >= 2 && tokens[1] == "average") {
       PRINT_INPUT_ERROR("mc gcmc cannot be used together with dump_observer average.\n");
     } else if (tokens[0] == "run") {
