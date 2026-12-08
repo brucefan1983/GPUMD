@@ -53,7 +53,7 @@ Parameters
 For all three forms, ``mc_trials`` trials are performed every ``md_steps`` MD steps.
 The MC target temperature changes linearly from ``T_i`` to ``T_f`` during the run.
 
-* The listed species must be supported by the :term:`NEP` model.
+* The listed species must be distinct and supported by the :term:`NEP` model.
 
 * For all the :term:`MC` ensembles, there is an option to specify the grouping method ``grouping_method`` and the group ID ``group_id`` in the given grouping method, after the parameter ``group``.
   The functionality is illustrated in the example section below.

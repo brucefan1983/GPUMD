@@ -131,6 +131,9 @@ void MC::check_species_sgc(std::vector<Group>& groups, Atom& atom)
     if (types[s] < 0) {
       PRINT_INPUT_ERROR("There are listed species not allowed in the NEP model.");
     }
+    if (std::find(types.begin(), types.begin() + s, types[s]) != types.begin() + s) {
+      PRINT_INPUT_ERROR("SGC/VCSGC species must be distinct.");
+    }
   }
 
   if (grouping_method < 0) {
