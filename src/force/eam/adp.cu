@@ -837,7 +837,9 @@ void ADP::compute(
   const GPU_Vector<double>& position_per_atom,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+  GPU_Vector<double>& virial_per_atom,
+  const std::vector<Group>&,
+  const float)
 {
   if (box.is_small_box(adp_data.rc)) {
     PRINT_INPUT_ERROR("Cannot use small box for ADP.");

@@ -188,7 +188,9 @@ void LJ::compute(
   const GPU_Vector<double>& position_per_atom,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+  GPU_Vector<double>& virial_per_atom,
+  const std::vector<Group>&,
+  const float)
 {
   int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 

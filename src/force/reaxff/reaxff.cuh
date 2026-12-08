@@ -32,7 +32,6 @@ class RunInput;
 class ReaxFF : public Potential
 {
 public:
-  using Potential::compute;
   ReaxFF(
     FILE* fid,
     int num_types,
@@ -48,7 +47,9 @@ public:
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial) override;
+    GPU_Vector<double>& virial,
+    const std::vector<Group>&,
+    const float) override;
 
   virtual GPU_Vector<float>& get_charge_reference() override;
 

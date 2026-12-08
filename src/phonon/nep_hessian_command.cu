@@ -563,12 +563,8 @@ void NEP_Hessian_Command::compute(
   if (!nep)
     PRINT_INPUT_ERROR("compute_hessian requires the single-GPU NEP implementation; this potential "
                       "implementation is unsupported.");
-  if (nep->nep_model_type == 3)
+  if (nep->is_temperature_dependent())
     PRINT_INPUT_ERROR("compute_hessian does not support temperature-dependent NEP models.");
-  if (nep->nep_model_type != 0)
-    PRINT_INPUT_ERROR("compute_hessian supports only ordinary NEP energy models.");
-  if (nep->ilp_flag != 0)
-    PRINT_INPUT_ERROR("compute_hessian does not support NEP with ILP.");
   if (run_input.contains("dftd3"))
     PRINT_INPUT_ERROR("compute_hessian does not support the DFT-D3 dispersion correction.");
   if (potential_filename.empty())

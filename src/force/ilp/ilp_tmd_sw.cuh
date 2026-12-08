@@ -80,19 +80,9 @@ struct SW2_Data {
 class ILP_TMD_SW : public Potential
 {
 public:
-  using Potential::compute;
   ILP_TMD_SW(FILE*, FILE*, int, int);
   virtual ~ILP_TMD_SW(void);
-  virtual void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial) override;
-
-  virtual void compute_ilp(
+  void compute(
     const int number_of_atoms,
     Box& box,
     const GPU_Vector<int>& type,
@@ -100,7 +90,8 @@ public:
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial,
-    const std::vector<Group>& group) override;
+    const std::vector<Group>& group,
+    const float) override;
 
   // sw term
   void initialize_sw_1985_1(FILE*); // called by the constructor

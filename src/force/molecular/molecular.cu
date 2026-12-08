@@ -851,7 +851,9 @@ void Molecular::compute(
   const GPU_Vector<double>& position,
   GPU_Vector<double>& potential,
   GPU_Vector<double>& force,
-  GPU_Vector<double>& virial)
+  GPU_Vector<double>& virial,
+  const std::vector<Group>&,
+  const float)
 {
   if (
     static_cast<size_t>(N) != cell_contents_.size() || type.size() != cell_contents_.size() ||

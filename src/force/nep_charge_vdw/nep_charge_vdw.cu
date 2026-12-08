@@ -1978,7 +1978,9 @@ void NEP_Charge_VDW::compute(
   const GPU_Vector<double>& position_per_atom,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+  GPU_Vector<double>& virial_per_atom,
+  const std::vector<Group>&,
+  const float)
 {
   if (paramb.has_charge) {
     if (!box.pbc_x || !box.pbc_y) {

@@ -32,7 +32,6 @@ class Molecular : public Potential
 public:
   Molecular(const char* forcefield, const char* topology, Atom& atom);
   ~Molecular() override;
-  using Potential::compute;
   void compute(
     const int N,
     Box& box,
@@ -40,7 +39,9 @@ public:
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial) override;
+    GPU_Vector<double>& virial,
+    const std::vector<Group>&,
+    const float) override;
 
 private:
   Ewald ewald_;

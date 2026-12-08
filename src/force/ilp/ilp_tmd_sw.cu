@@ -148,9 +148,6 @@ ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms
   // init constant cutoff coeff
   float h_tap_coeff[8] = {1.0f, 0.0f, 0.0f, 0.0f, -35.0f, 84.0f, -70.0f, 20.0f};
   CHECK(gpuMemcpyToSymbol(Tap_coeff_tmd, h_tap_coeff, 8 * sizeof(float)));
-
-  // set ilp_flag to 1
-  ilp_flag = 1;
 }
 
 ILP_TMD_SW::~ILP_TMD_SW(void)
@@ -1089,23 +1086,9 @@ static __global__ void gpu_find_force_sw3_partial(
   }
 }
 
-// define the pure virtual func
-void ILP_TMD_SW::compute(
-  const int /* number_of_atoms */,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
-{
-  // nothing
-}
-
 #define USE_FIXED_NEIGHBOR 1
 #define UPDATE_TEMP 10
-// find force and related quantities
-void ILP_TMD_SW::compute_ilp(
+void ILP_TMD_SW::compute(
   const int number_of_atoms,
   Box& box,
   const GPU_Vector<int>& type,
@@ -1113,7 +1096,8 @@ void ILP_TMD_SW::compute_ilp(
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>& group)
+  const std::vector<Group>& group,
+  const float)
 {
   if (box.is_small_box(rc)) {
     PRINT_INPUT_ERROR("Cannot use small box for ILP-TMD-SW.");

@@ -255,7 +255,6 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
 
     annmbs[i].num_neurons1 = model.num_neurons1;
     annmbs[i].dim = model.layout.dim;
-    nep_model_type = parambs[i].model_type;
     max_dim = std::max(max_dim, annmbs[i].dim);
     printf("    ANN = %d-%d-1.\n", annmbs[i].dim, annmbs[i].num_neurons1);
 
@@ -347,9 +346,6 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
   // init constant cutoff coeff
   float h_tap_coeff[8] = {1.0f, 0.0f, 0.0f, 0.0f, -35.0f, 84.0f, -70.0f, 20.0f};
   CHECK(gpuMemcpyToSymbol(Tap_coeff, h_tap_coeff, 8 * sizeof(float)));
-
-  // set ilp_flag to 1
-  ilp_flag = 1;
 
   // initialize nep neighbor lists
   nep_data.f12x.resize(num_atoms * max_MN_angular);
@@ -2273,26 +2269,12 @@ static __global__ void init_f12(
 
 // nep part of compute func
 
-// define the pure virtual func
-void ILP_NEP::compute(
-  const int /* number_of_atoms */,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
-{
-  // nothing
-}
-
 // #define CHECK_NEIGHBOR 1
 #define BLOCK_SIZE_ILP 128
 // #define USE_FIXED_NEIGHBOR 1
 #define UPDATE_TEMP 10
 #define BIG_ILP_CUTOFF_SQUARE 50.0
-// find force and related quantities
-void ILP_NEP::compute_ilp(
+void ILP_NEP::compute(
   const int number_of_atoms,
   Box& box,
   const GPU_Vector<int>& type,
@@ -2300,7 +2282,8 @@ void ILP_NEP::compute_ilp(
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>& group)
+  const std::vector<Group>& group,
+  const float)
 {
   if (box.is_small_box(rc)) {
     PRINT_INPUT_ERROR("Cannot use small box for ILP-NEP.");

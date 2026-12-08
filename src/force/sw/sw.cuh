@@ -22,7 +22,6 @@
 class SW : public Potential
 {
 public:
-  using Potential::compute;
   SW(FILE*, int num_of_types, const int num_atoms);
   virtual ~SW(void);
   virtual void compute(
@@ -32,7 +31,9 @@ public:
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial) override;
+    GPU_Vector<double>& virial,
+    const std::vector<Group>&,
+    const float) override;
 
 private:
   int num_types_;

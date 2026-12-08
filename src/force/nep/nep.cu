@@ -96,7 +96,6 @@ NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_in
   }
   paramb.model_type = model.name == "nep_temperature" ? 3 : 0;
   paramb.num_types = model.num_types;
-  nep_model_type = paramb.model_type;
 
   if (paramb.num_types == 1) {
     printf("Use the NEP4 potential with %d atom type.\n", paramb.num_types);
@@ -1095,31 +1094,24 @@ void NEP::compute(
   const GPU_Vector<double>& position_per_atom,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+  GPU_Vector<double>& virial_per_atom,
+  const std::vector<Group>&,
+  const float temperature)
 {
-  compute_impl<false>(
-    N, 0.0f, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
-}
-
-void NEP::compute(
-  const int N,
-  const float temperature,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
-{
-  compute_impl<true>(
-    N,
-    temperature,
-    box,
-    type,
-    position_per_atom,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom);
+  if (is_temperature_dependent()) {
+    compute_impl<true>(
+      N,
+      temperature,
+      box,
+      type,
+      position_per_atom,
+      potential_per_atom,
+      force_per_atom,
+      virial_per_atom);
+  } else {
+    compute_impl<false>(
+      N, 0.0f, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+  }
 }
 
 template <bool use_temperature>

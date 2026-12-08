@@ -135,24 +135,18 @@ public:
     const int partition_direction,
     const RunInput& run_input);
   virtual ~NEP_MULTIGPU(void);
-  virtual void compute(
+  void compute(
     const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial) override;
+    GPU_Vector<double>& virial,
+    const std::vector<Group>&,
+    const float temperature) override;
 
-  virtual void compute(
-    const int N,
-    const float temperature,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial) override;
+  bool is_temperature_dependent() const override { return paramb.model_type == 3; }
 
 private:
   ParaMB paramb;

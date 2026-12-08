@@ -32,7 +32,6 @@ struct FCP_Data {
 class FCP : public Potential
 {
 public:
-  using Potential::compute;
   FCP(FILE* fid, const int num_types, const int N, const Box& box);
   virtual ~FCP(void);
   virtual void compute(
@@ -42,7 +41,9 @@ public:
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial) override;
+    GPU_Vector<double>& virial,
+    const std::vector<Group>&,
+    const float) override;
 
 protected:
   int order, heat_order, number2, number3, number4, number5, number6;

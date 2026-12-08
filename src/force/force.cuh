@@ -31,6 +31,8 @@ class RunInput;
 class Spin_Runtime;
 class Atom;
 
+enum class PotentialMode { Observe, Average, Sum };
+
 class Force
 {
 public:
@@ -71,7 +73,8 @@ public:
 
   void finalize();
 
-  void set_multiple_potentials_mode(std::string mode);
+  void set_multiple_potentials_mode(PotentialMode mode);
+  bool supports_sum() const;
   void set_temperature_range(
     const double temperature1, const double temperature2, const int number_of_steps);
   void advance_temperature();
@@ -96,7 +99,7 @@ private:
     bool& is_nep);
 
   double temperature = 0;
-  double delta_T;
+  double delta_T = 0;
   std::vector<std::unique_ptr<Potential>> potentials;
   std::unique_ptr<Spin_Runtime> spin_runtime_;
   GPU_Vector<double> observer_positions_;
@@ -105,7 +108,7 @@ private:
 #ifndef GPUMD_WPE_ENABLED
   bool is_short_range_nep_ = false;
 #endif
-  std::string multiple_potentials_mode_ = "observe"; // "observe" or "average"
+  PotentialMode multiple_potentials_mode_ = PotentialMode::Observe;
 
   int get_number_of_types(FILE* fid_potential);
   void prepare_compute(
@@ -121,16 +124,6 @@ private:
     Box& box,
     GPU_Vector<double>& position_per_atom,
     GPU_Vector<int>& type,
-    const std::vector<Group>& group,
-    GPU_Vector<double>& potential_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom);
-  void compute_single_potential(
-    const int number_of_atoms,
-    Potential& potential,
-    Box& box,
-    const GPU_Vector<double>& position_per_atom,
-    const GPU_Vector<int>& type,
     const std::vector<Group>& group,
     GPU_Vector<double>& potential_per_atom,
     GPU_Vector<double>& force_per_atom,

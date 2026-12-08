@@ -381,7 +381,9 @@ void ReaxFF::compute(
   const GPU_Vector<double>& position,
   GPU_Vector<double>& potential,
   GPU_Vector<double>& force,
-  GPU_Vector<double>& virial)
+  GPU_Vector<double>& virial,
+  const std::vector<Group>&,
+  const float)
 {
   if (engine_fp64_) {
     engine_fp64_->compute(N, box, type, position, potential, force, virial);

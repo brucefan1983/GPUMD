@@ -31,7 +31,6 @@ struct LJ_Para {
 class LJ : public Potential
 {
 public:
-  using Potential::compute;
   LJ(FILE*, int, int);
   virtual ~LJ(void);
   virtual void compute(
@@ -41,7 +40,9 @@ public:
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial) override;
+    GPU_Vector<double>& virial,
+    const std::vector<Group>&,
+    const float) override;
 
 protected:
   LJ_Para lj_para;

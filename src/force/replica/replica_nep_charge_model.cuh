@@ -50,8 +50,6 @@ struct NEP_Charge_Replica_Data {
 class NEP_Charge_Replica_Model : public Potential
 {
 public:
-  using Potential::compute;
-
   struct ParaMB {
     int charge_mode = 0;
     bool use_typewise_cutoff_zbl = false;
@@ -117,7 +115,9 @@ public:
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial) override;
+    GPU_Vector<double>& virial,
+    const std::vector<Group>&,
+    const float) override;
 
 protected:
   // verbose = false skips the model and PPPM mesh information, e.g. for all but one of

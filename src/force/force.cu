@@ -320,7 +320,7 @@ static __global__ void initialize_properties(
   }
 }
 
-void Force::finalize() { multiple_potentials_mode_ = "observe"; }
+void Force::finalize() { multiple_potentials_mode_ = PotentialMode::Observe; }
 
 static __device__ bool wrap_fractional(double& s, int periodic, int* image, int index)
 {
@@ -390,7 +390,27 @@ static __global__ void gpu_average_properties(
   }
 }
 
-void Force::set_multiple_potentials_mode(std::string mode) { multiple_potentials_mode_ = mode; }
+void Force::set_multiple_potentials_mode(PotentialMode mode) { multiple_potentials_mode_ = mode; }
+
+bool Force::supports_sum() const
+{
+#ifdef GPUMD_WPE_ENABLED
+  return false;
+#else
+  if (!is_short_range_nep_) {
+    return false;
+  }
+  for (const auto& potential : potentials) {
+    if (
+      potential->is_temperature_dependent() ||
+      (dynamic_cast<const NEP*>(potential.get()) == nullptr &&
+       dynamic_cast<const NEP_MULTIGPU*>(potential.get()) == nullptr)) {
+      return false;
+    }
+  }
+  return true;
+#endif
+}
 
 void Force::set_temperature_range(
   const double temperature1, const double temperature2, const int number_of_steps)
@@ -470,49 +490,6 @@ const GPU_Vector<double>& Force::prepare_observer_positions(Box& box, const Atom
   return observer_positions_;
 }
 
-void Force::compute_single_potential(
-  const int number_of_atoms,
-  Potential& potential,
-  Box& box,
-  const GPU_Vector<double>& position_per_atom,
-  const GPU_Vector<int>& type,
-  const std::vector<Group>& group,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
-{
-  if (3 == potential.nep_model_type) {
-    potential.compute(
-      number_of_atoms,
-      temperature,
-      box,
-      type,
-      position_per_atom,
-      potential_per_atom,
-      force_per_atom,
-      virial_per_atom);
-  } else if (1 == potential.ilp_flag) {
-    potential.compute_ilp(
-      number_of_atoms,
-      box,
-      type,
-      position_per_atom,
-      potential_per_atom,
-      force_per_atom,
-      virial_per_atom,
-      group);
-  } else {
-    potential.compute(
-      number_of_atoms,
-      box,
-      type,
-      position_per_atom,
-      potential_per_atom,
-      force_per_atom,
-      virial_per_atom);
-  }
-}
-
 void Force::compute_observer_potential(
   const int potential_index,
   Box& box,
@@ -532,16 +509,16 @@ void Force::compute_observer_potential(
     force_per_atom,
     virial_per_atom);
   clear_properties(number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
-  compute_single_potential(
+  potentials[potential_index]->compute(
     number_of_atoms,
-    *potentials[potential_index],
     box,
-    position_per_atom,
     atom.type,
-    group,
+    position_per_atom,
     potential_per_atom,
     force_per_atom,
-    virial_per_atom);
+    virial_per_atom,
+    group,
+    temperature);
 }
 
 void Force::compute_potentials(
@@ -554,34 +531,20 @@ void Force::compute_potentials(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  if (multiple_potentials_mode_.compare("observe") == 0) {
-    // If observing, calculate using main potential only
-    compute_single_potential(
+  const int count = multiple_potentials_mode_ == PotentialMode::Observe ? 1 : potentials.size();
+  for (int i = 0; i < count; ++i) {
+    potentials[i]->compute(
       number_of_atoms,
-      *potentials[0],
       box,
-      position_per_atom,
       type,
-      group,
+      position_per_atom,
       potential_per_atom,
       force_per_atom,
-      virial_per_atom);
-  } else if (multiple_potentials_mode_.compare("average") == 0) {
-    // Calculate average potential, force and virial per atom.
-    for (int i = 0; i < potentials.size(); i++) {
-      // potential->compute automatically adds the properties
-      compute_single_potential(
-        number_of_atoms,
-        *potentials[i],
-        box,
-        position_per_atom,
-        type,
-        group,
-        potential_per_atom,
-        force_per_atom,
-        virial_per_atom);
-    }
-    // Compute average and copy properties back into original vectors.
+      virial_per_atom,
+      group,
+      temperature);
+  }
+  if (multiple_potentials_mode_ == PotentialMode::Average) {
     gpu_average_properties<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
       number_of_atoms,
       potential_per_atom.data(),
@@ -589,8 +552,6 @@ void Force::compute_potentials(
       virial_per_atom.data(),
       (double)potentials.size());
     GPU_CHECK_KERNEL
-  } else {
-    PRINT_INPUT_ERROR("Invalid mode for multiple potentials.\n");
   }
 }
 

@@ -60,7 +60,6 @@ struct EAM_Data {
 class EAM : public Potential
 {
 public:
-  using Potential::compute;
   EAM(FILE*, char*, int num_types, const int number_of_atoms);
   virtual ~EAM(void);
   virtual void compute(
@@ -70,7 +69,9 @@ public:
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial) override;
+    GPU_Vector<double>& virial,
+    const std::vector<Group>&,
+    const float) override;
   void initialize_eam2004zhou(FILE*, int num_types);
   void initialize_eam2006dai(FILE*);
 

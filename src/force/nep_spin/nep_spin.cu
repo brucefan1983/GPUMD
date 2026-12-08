@@ -1654,7 +1654,9 @@ void NEP_Spin::compute(
   const GPU_Vector<double>&,
   GPU_Vector<double>&,
   GPU_Vector<double>&,
-  GPU_Vector<double>&)
+  GPU_Vector<double>&,
+  const std::vector<Group>&,
+  const float)
 {
   PRINT_INPUT_ERROR("NEP_Spin requires spin inputs.");
 }

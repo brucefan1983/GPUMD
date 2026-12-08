@@ -54,8 +54,6 @@ struct NEP_Charge_Data {
 class NEP_Charge : public Potential
 {
 public:
-  using Potential::compute;
-
   NEP_Charge_Data nep_data;
 
   struct ParaMB {
@@ -138,7 +136,9 @@ public:
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial) override;
+    GPU_Vector<double>& virial,
+    const std::vector<Group>&,
+    const float) override;
 
   const GPU_Vector<int>& get_NN_radial_ptr();
 

@@ -29,7 +29,7 @@ class Dump_Observer : public Action
 public:
   Dump_Observer(const std::vector<std::string>& tokens);
   void parse(const std::vector<std::string>& tokens);
-  bool uses_average_potential() const { return mode_ == "average"; }
+  PotentialMode get_mode() const { return mode_; }
   virtual void pre_run(
     const int number_of_steps,
     const double time_step,
@@ -75,7 +75,7 @@ private:
   GPU_Vector<double> observer_force_per_atom_;
   GPU_Vector<double> observer_virial_per_atom_;
   GPU_Vector<double> observer_thermo_;
-  std::string mode_ = "observe"; // observe or average
+  PotentialMode mode_ = PotentialMode::Observe;
   void output_line2(
     const double time,
     const Box& box,

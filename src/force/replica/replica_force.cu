@@ -205,5 +205,7 @@ void Replica_Force::compute(
     position_per_atom,
     potential_per_atom,
     force_per_atom,
-    virial_per_atom);
+    virial_per_atom,
+    {},
+    0.0f);
 }

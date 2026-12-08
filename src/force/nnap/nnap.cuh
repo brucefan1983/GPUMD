@@ -37,7 +37,6 @@ public:
     float typewise_cutoff_factor = 0.0f;
   };
 
-  using Potential::compute;
   NNAP(const char* setting_file, const char* nnap_file, int num_atoms);
   virtual ~NNAP(void);
 
@@ -48,7 +47,9 @@ public:
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial) override;
+    GPU_Vector<double>& virial,
+    const std::vector<Group>&,
+    const float) override;
 
 private:
   ZBL zbl;

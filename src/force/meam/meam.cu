@@ -1240,7 +1240,9 @@ void MEAM::compute(
   const GPU_Vector<double>& position,
   GPU_Vector<double>& energy,
   GPU_Vector<double>& force,
-  GPU_Vector<double>& virial)
+  GPU_Vector<double>& virial,
+  const std::vector<Group>&,
+  const float)
 {
   if (n == 0) {
     return;

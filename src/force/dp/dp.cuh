@@ -29,7 +29,6 @@ namespace deepmd_compat = deepmd;
 class DP : public Potential
 {
 public:
-  using Potential::compute;
   DP(const char*, int);
   virtual ~DP(void);
   virtual void compute(
@@ -39,7 +38,9 @@ public:
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial) override;
+    GPU_Vector<double>& virial,
+    const std::vector<Group>&,
+    const float) override;
   void initialize_dp(const char* filename_dp);
 
 protected:

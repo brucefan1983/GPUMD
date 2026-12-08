@@ -340,6 +340,7 @@ void Measure::pre_run(
   bool has_mc = false;
   bool has_variable_composition = false;
   bool has_rdf = false;
+  PotentialMode potential_mode = PotentialMode::Observe;
   for (auto& action : actions_) {
     if (action->action_name == "") {
       printf("Dear developer:\n");
@@ -381,10 +382,21 @@ void Measure::pre_run(
       has_mc = true;
       has_variable_composition = static_cast<const MC&>(*action).changes_composition();
     }
+    if (action->action_name == "dump_observer") {
+      potential_mode = static_cast<const Dump_Observer&>(*action).get_mode();
+    }
     if (action->action_name == "compute_rdf" || action->action_name == "compute_angular_rdf") {
       has_rdf = true;
     }
     action_names.emplace_back(action->action_name);
+  }
+  if (potential_mode == PotentialMode::Sum && !force.supports_sum()) {
+    PRINT_INPUT_ERROR("dump_observer sum requires short-range energy NEP models without dftd3.");
+  }
+  if (
+    potential_mode != PotentialMode::Observe && force.get_number_of_potentials() > 1 &&
+    integrate.get_type() == EnsembleType::TI_NEP) {
+    PRINT_INPUT_ERROR("ensemble ti_nep is incompatible with dump_observer average or sum.");
   }
   if (has_variable_composition && has_rdf) {
     PRINT_INPUT_ERROR("compute_rdf and compute_angular_rdf require fixed species populations "
@@ -410,14 +422,17 @@ void Measure::pre_run(
       PRINT_INPUT_ERROR(
         "mc is incompatible with thermodynamic integration ensembles within a run.");
     }
-    for (const auto& action : actions_) {
-      const auto& action_name = action->action_name;
-      if (
-        action_name == "dump_observer" && force.get_number_of_potentials() > 1 &&
-        static_cast<const Dump_Observer&>(*action).uses_average_potential()) {
+    if (force.get_number_of_potentials() > 1) {
+      if (potential_mode == PotentialMode::Average) {
         PRINT_INPUT_ERROR(
           "mc is incompatible with dump_observer average with multiple potentials.");
       }
+      if (potential_mode == PotentialMode::Sum) {
+        PRINT_INPUT_ERROR("mc is incompatible with dump_observer sum with multiple potentials.");
+      }
+    }
+    for (const auto& action : actions_) {
+      const auto& action_name = action->action_name;
       if (
         action_name == "dump_dipole" || action_name == "dump_polarizability" ||
         action_name == "compute_extrapolation" || action_name == "compute_dos" ||

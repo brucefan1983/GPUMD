@@ -451,7 +451,9 @@ void NNAP::compute(
   const GPU_Vector<double>& position,
   GPU_Vector<double>& potential,
   GPU_Vector<double>& force,
-  GPU_Vector<double>& virial)
+  GPU_Vector<double>& virial,
+  const std::vector<Group>&,
+  const float)
 {
   if (box.is_small_box(rc + neighbor.get_skin())) {
     printf("Cannot use small box for NNAP.\n");

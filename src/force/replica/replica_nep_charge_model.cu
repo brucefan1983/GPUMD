@@ -1329,7 +1329,9 @@ void NEP_Charge_Replica_Model::compute(
   const GPU_Vector<double>& position_per_atom,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+  GPU_Vector<double>& virial_per_atom,
+  const std::vector<Group>&,
+  const float)
 {
   if (N <= 0 || static_cast<size_t>(N) != nep_data.charge.size())
     PRINT_INPUT_ERROR("The replica qNEP workspace atom count cannot change.\n");

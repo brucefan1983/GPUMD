@@ -215,8 +215,6 @@ public:
   NEP_Spin(const char* file_potential, const int num_atoms);
   virtual ~NEP_Spin(void);
 
-  using Potential::compute;
-
   void compute(
     const int N,
     Box& box,
@@ -224,7 +222,9 @@ public:
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial) override;
+    GPU_Vector<double>& virial,
+    const std::vector<Group>&,
+    const float) override;
 
   void compute(
     const int N,
