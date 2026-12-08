@@ -337,6 +337,8 @@ void Measure::pre_run(
   bool has_deform = false;
   bool has_enhanced_sampling = false;
   bool has_indenter = false;
+  bool has_variable_composition = false;
+  bool has_rdf = false;
   for (auto& action : actions_) {
     if (action->action_name == "") {
       printf("Dear developer:\n");
@@ -374,7 +376,17 @@ void Measure::pre_run(
     if (action->action_name == "add_indenter") {
       has_indenter = true;
     }
+    if (action->action_name == "mc") {
+      has_variable_composition = static_cast<const MC&>(*action).changes_composition();
+    }
+    if (action->action_name == "compute_rdf" || action->action_name == "compute_angular_rdf") {
+      has_rdf = true;
+    }
     action_names.emplace_back(action->action_name);
+  }
+  if (has_variable_composition && has_rdf) {
+    PRINT_INPUT_ERROR("compute_rdf and compute_angular_rdf require fixed species populations "
+                      "within a run and are incompatible with mc sgc and mc vcsgc.");
   }
   if (has_deform && has_enhanced_sampling) {
     PRINT_INPUT_ERROR("Enhanced sampling V1A does not support box deformation.");

@@ -10,6 +10,8 @@ Three :term:`MC` ensembles are supported, including the canonical, the semi-gran
 
 This keyword requires an ordinary energy NEP (``model nep``) in the
 :ref:`nep.txt format <nep_txt>`.
+:ref:`compute_rdf <kw_compute_rdf>` and :ref:`compute_angular_rdf <kw_compute_angular_rdf>`
+can be used with canonical MC, but not with SGC or VCSGC MC in the same :ref:`run <kw_run>`.
 
 Syntax
 ------

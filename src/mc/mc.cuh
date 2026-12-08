@@ -36,6 +36,9 @@ public:
 
   std::unique_ptr<MC_Ensemble> mc_ensemble;
 
+  // Only SGC and VCSGC specify species for transmutation.
+  bool changes_composition() const { return num_types_mc > 0; }
+
   void compute(int step, int num_steps, Atom& atom, Box& box, std::vector<Group>& group);
 
   void parse_mc(
