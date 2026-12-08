@@ -257,11 +257,8 @@ def main():
     (restart/'nep.in').write_text(text)
     (restart/'train.xyz').write_text(xyz)
     reference=next(l.split(' ',1)[1] for l in lines if l.startswith('energy_reference '))
-    state = 'nep_restart\nenergy_reference 3 ' + reference + '\n{} 7444\n' + ''.join(v+' 0\n' for v in parameters)
-    (restart/'nep.restart').write_text(state.format('parameters'))
-    incompatible = run(NEP,restart)
-    assert incompatible.returncode and 'invalid parameter count' in incompatible.stderr
-    (restart/'nep.restart').write_text(state.format('independent_spin_parameters'))
+    state = 'nep_restart\nenergy_reference 3 ' + reference + '\nparameters 7444\n' + ''.join(v+' 0\n' for v in parameters)
+    (restart/'nep.restart').write_text(state)
     result=run(NEP,restart)
     (restart/'stdout.log').write_text(result.stdout+result.stderr)
     assert result.returncode == 0,result.stdout+result.stderr

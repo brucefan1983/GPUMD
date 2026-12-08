@@ -84,7 +84,7 @@ void write_checkpoint_metadata(FILE* fid_nep, const Spin_Parameters& para)
     std::any_of(para.spin_type_active.begin(), para.spin_type_active.end(), [](int active) {
       return active != 1;
     });
-  fprintf(fid_nep, "spin_version 1\nspin_radial independent\n");
+  fprintf(fid_nep, "spin_version 1\n");
   fprintf(fid_nep, "spin_basis_size %d\n", para.spin_basis_size);
   fprintf(fid_nep, "spin_l_max %d\n", para.spin_l_max);
   fprintf(fid_nep, "spin_compress %d\n", para.spin_compress);

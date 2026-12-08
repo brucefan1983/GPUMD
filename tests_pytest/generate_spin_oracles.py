@@ -64,7 +64,10 @@ def main():
         parameters = []
         for net in base.fitting_nets:
             for t in (net.w0.T, net.b0, net.w1): parameters.extend(t.detach().flatten().tolist())
-        for t in (base.b1, base.c_param_2, base.c_param_3, model.radial_mix, model.weights, model.center_mix):
+        # Export the prototype's radial functions as ordered-pair Chebyshev coefficients.
+        angular = base.c_param_3.detach().reshape(len(b.TYPES), len(b.TYPES), 5, 9).numpy()
+        spin_radial = torch.from_numpy(np.einsum('ijak,ac->ijck', angular, model.radial_mix.detach().reshape(5, C).numpy()))
+        for t in (base.b1, base.c_param_2, base.c_param_3, spin_radial, model.weights, model.center_mix):
             parameters.extend(t.detach().flatten().tolist())
         # Models are stored as FP32: round the oracle's parameters/scalers too.
         with torch.no_grad():

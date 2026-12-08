@@ -70,13 +70,13 @@ def float32(value):
     return struct.unpack('f', struct.pack('f', float(value)))[0]
 
 
-@pytest.mark.parametrize('name,dimension,legacy_count,canonical_count', [
-    ('c3l2s2',64,7270,7498), ('c2l4s4',70,8151,8303), ('c1l0s1',32,4081,4157)])
-def test_spin_model(codec, tmp_path, name, dimension, legacy_count, canonical_count):
+@pytest.mark.parametrize('name,dimension,count', [
+    ('c3l2s2',64,7498), ('c2l4s4',70,8303), ('c1l0s1',32,4157)])
+def test_spin_model(codec, tmp_path, name, dimension, count):
     model = (Path(__file__).parent/'fixtures/nep_spin'/(name+'.nep')).read_text()
     parsed = parse(codec,tmp_path/'model.nep',model)
     assert parsed['dimensions'] == [30,dimension-30]
-    assert len(parsed['parameters']) == canonical_count
+    assert len(parsed['parameters']) == count
     assert len(parsed['q_scaler']) == dimension
     assert parsed['spin_type'] == [1,0,0]
 
@@ -89,6 +89,7 @@ def test_spin_model(codec, tmp_path, name, dimension, legacy_count, canonical_co
     ('spin_l_max 2','spin_l_max 5'),
     ('spin_basis_size 8','spin_basis_size 7'),
     ('spin_basis_size 8','spin_basis_size 13'),
+    ('spin_version 1', 'spin_version 1\nspin_radial independent'),
     ('spin_type Fe','spin_dof_type Fe'),
 ])
 def test_spin_reject_invalid(codec,tmp_path,old,new):
@@ -98,30 +99,20 @@ def test_spin_reject_invalid(codec,tmp_path,old,new):
     assert result.returncode == 1 and result.stderr
 
 
-@pytest.mark.parametrize('channels,rank,order,dimension,legacy_projection', [
-    (3,2,2,61,87), (1,3,2,44,36), (1,4,4,58,98), (2,1,4,42,54)])
-def test_spin_nosoc_layout(codec,tmp_path,channels,rank,order,dimension,legacy_projection):
+@pytest.mark.parametrize('spin_basis', [6, 8])
+@pytest.mark.parametrize('channels,rank,order,dimension,tail', [
+    (3,2,2,61,72), (1,3,2,44,31), (1,4,4,58,93), (2,1,4,42,44)])
+def test_spin_nosoc_layout(codec,tmp_path,channels,rank,order,dimension,tail,spin_basis):
     template=(Path(__file__).parent/'fixtures/nep_spin/c3l2s2.nep').read_text().split('@ parameters')[0]
     for old,new in [('spin_soc 1','spin_soc 0'),('spin_compress 3',f'spin_compress {channels}'),
                     ('spin_l_max 2',f'spin_l_max {rank}'),('spin_order 2',f'spin_order {order}')]:
         template=template.replace(old,new)
-    delta = (9 * 9 - 5) * channels
-    legacy_count=3*32*(dimension+2)+1+810+legacy_projection
-    canonical_count=legacy_count+delta
-    # Legacy parameter block auto-expands into canonical independent layout.
-    model_leg=template+f'@ parameters {legacy_count}\n'+'0\n'*legacy_count+f'@ q_scaler {dimension}\n'+'1\n'*dimension
-    parsed_leg=parse(codec,tmp_path/'nosoc_leg.nep',model_leg)
-    assert parsed_leg['dimensions']==[30,dimension-30]
-    assert len(parsed_leg['parameters'])==canonical_count
-    # Direct canonical independent parameter block loads without expansion, including spin_basis_size != basis_size_angular.
-    template += 'spin_radial independent\n'
-    model_ind=template+f'@ parameters {canonical_count}\n'+'0\n'*canonical_count+f'@ q_scaler {dimension}\n'+'1\n'*dimension
-    parsed_ind=parse(codec,tmp_path/'nosoc_ind.nep',model_ind)
-    assert len(parsed_ind['parameters'])==canonical_count
-    sb_count = canonical_count - 9 * channels * 9 + 9 * channels * 7
-    model_sb=template.replace('spin_basis_size 8','spin_basis_size 6')+f'@ parameters {sb_count}\n'+'0\n'*sb_count+f'@ q_scaler {dimension}\n'+'1\n'*dimension
-    parsed_sb=parse(codec,tmp_path/'nosoc_sb6.nep',model_sb)
-    assert len(parsed_sb['parameters'])==sb_count
+    template=template.replace('spin_basis_size 8', f'spin_basis_size {spin_basis}')
+    count=3*32*(dimension+2)+1+810+9*channels*(spin_basis+1)+tail
+    model=template+f'@ parameters {count}\n'+'0\n'*count+f'@ q_scaler {dimension}\n'+'1\n'*dimension
+    parsed=parse(codec,tmp_path/'nosoc.nep',model)
+    assert parsed['dimensions']==[30,dimension-30]
+    assert len(parsed['parameters'])==count
 
 
 @pytest.mark.parametrize('name', ['c3l2s2', 'c2l4s4', 'c1l0s1', 'c3l2s2_fege'])
@@ -129,38 +120,10 @@ def test_parameter_and_scaler_order(codec, tmp_path, name):
     model = (Path(__file__).parent/'fixtures/nep_spin'/(name+'.nep')).read_text()
     parsed = parse(codec, tmp_path/'model.nep', model)
     lines = model.splitlines()
-    # q_scaler matches verbatim
-    qa = next(i for i,l in enumerate(lines) if l.startswith('@ q_scaler '))
-    qcount = int(lines[qa].split()[2])
-    assert parsed['q_scaler'] == [float32(v) for v in lines[qa+1:qa+1+qcount]]
-    # Legacy parameters contract c_angular @ radial_mix into canonical independent layout, and canonical roundtrip is verbatim.
-    pa = next(i for i,l in enumerate(lines) if l.startswith('@ parameters '))
-    pcount = int(lines[pa].split()[2])
-    raw = [float(v) for v in lines[pa+1:pa+1+pcount]]
-    types = int(lines[0].split()[1])
-    channels = int(next(l.split()[1] for l in lines if l.startswith('spin_compress ')))
-    na = int(next(l.split()[2] for l in lines if l.startswith('n_max '))) + 1
-    bs = int(next(l.split()[1] for l in lines if l.startswith('spin_basis_size '))) + 1
-    nr = int(next(l.split()[1] for l in lines if l.startswith('n_max '))) + 1
-    br = int(next(l.split()[1] for l in lines if l.startswith('basis_size '))) + 1
-    neurons = int(next(l.split()[1] for l in lines if l.startswith('ann ')))
-    ann_count = (qcount + 2) * neurons * types + 1
-    rad_count = types * types * nr * br
-    ang_count = types * types * na * bs
-    base_count = ann_count + rad_count + ang_count
-    expected = [float32(v) for v in raw[:base_count]]
-    for pair in range(types * types):
-        for c in range(channels):
-            for k in range(bs):
-                s = sum(raw[ann_count + rad_count + (pair * na + a) * bs + k] *
-                        raw[base_count + a * channels + c] for a in range(na))
-                expected.append(float32(s))
-    expected.extend(float32(v) for v in raw[base_count + na * channels:])
-    assert parsed['parameters'] == expected
-    # Direct canonical block roundtrips bit-for-bit verbatim.
-    canon = model.split('@ parameters')[0] + f'spin_radial independent\n@ parameters {len(expected)}\n' + '\n'.join(f'{v:.17g}' for v in expected) + '\n' + '\n'.join(lines[qa:]) + '\n'
-    parsed_canon = parse(codec, tmp_path/'canon.nep', canon)
-    assert parsed_canon['parameters'] == expected
+    for key in ('parameters','q_scaler'):
+        a = next(i for i,l in enumerate(lines) if l.startswith('@ '+key+' '))
+        count = int(lines[a].split()[2])
+        assert parsed[key] == [float32(v) for v in lines[a+1:a+1+count]]
 
 
 @pytest.mark.parametrize('old,new', [
@@ -263,35 +226,3 @@ def test_spin_wall_energy_and_gradient(codec, tmp_path):
     path.write_text(model.replace('spin_type Fe\n', 'spin_type Fe\n'
                                   'spin_wall 1e-180 1 0 0  0 0 0 0  0 0 0 0\n'))
     assert evaluate((5e-181, 0, 0))[1:] == pytest.approx([0.5625, 0.0, 0.0])
-
-def test_equal_length_radial_layouts(codec, tmp_path):
-    # One type, one basis function and one angular channel: 2 * 3 != 3.
-    header = """nep 1 Fe
-format_version 1
-model nep_spin
-spin_version 1
-cutoff 5 4 16 16
-n_max 0 0
-basis_size 0 0
-l_max 2 0 0
-ann 1 0
-spin_basis_size 0
-spin_l_max 0
-spin_compress 1
-spin_order 1
-spin_soc 1
-spin_scaler 1
-spin_cutoff 4
-energy_reference 0
-"""
-    # Three structural and two magnetic coordinates, followed by one shared bias.
-    dim = 5
-    base = (dim + 2) + 1
-    params = [0] * base + [1, 2, 3, 1]
-    blocks = (f'@ parameters {len(params)}\n' + ''.join(f'{v}\n' for v in params) +
-              f'@ q_scaler {dim}\n' + '1\n' * dim)
-    path = tmp_path / 'equal.nep'
-    old = parse(codec, path, header + blocks)
-    new = parse(codec, path, header + 'spin_radial independent\n' + blocks)
-    assert old['parameters'][base + 2] == 6
-    assert new['parameters'][base + 2] == 3

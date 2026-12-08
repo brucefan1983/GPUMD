@@ -64,7 +64,7 @@ def read_restart(path):
     assert reference[0] == 'energy_reference'
     assert int(reference[1]) == len(reference) - 2
     count = lines[2].split()
-    assert count[0] == 'independent_spin_parameters'
+    assert count[0] == 'parameters'
     parameters = [[float(v) for v in row.split()] for row in lines[3:]]
     assert len(parameters) == int(count[1])
     assert all(len(row) == 2 for row in parameters)

@@ -45,7 +45,7 @@ Spin_Parameters::Spin_Parameters(const ParameterInput& input)
   calculate_nep_model_parameters(*this, dim_spin, 0, 1, 1);
   nep_spin::Layout layout(spin_compress, spin_l_max, spin_order, spin_soc);
   number_of_variables_spin_projection =
-    layout.independent_parameter_count(num_types, spin_basis_size + 1);
+    layout.parameter_count(num_types * num_types * (spin_basis_size + 1));
   number_of_variables_descriptor += number_of_variables_spin_projection;
   printf(
     "Spin layout: %d paths, %d tensor components, %d output columns.\n",

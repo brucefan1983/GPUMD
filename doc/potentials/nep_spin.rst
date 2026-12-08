@@ -74,10 +74,6 @@ It forms scalar invariants from local spin and geometric densities. The main cho
 
 The spin descriptor has independent radial coefficients for each ordered element pair and compressed channel.
 ``spin_basis_size`` sets the Chebyshev order from 0 to 12 and defaults to the structural angular basis order.
-New version 1 models identify these coefficients with ``spin_radial independent``.
-Unmarked version 1 potentials use the shared angular contraction and can still be evaluated.
-The independent-coefficient training state uses an ``independent_spin_parameters`` block in ``nep.restart``.
-Old shared-coefficient optimizer states cannot be resumed with the independent model.
 The default spin settings are ``spin_compress 3``, ``spin_order 2``, ``spin_l_max 2``, and ``spin_soc 1``.
 Spin vectors are not normalized, and zero moments are supported.
 

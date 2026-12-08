@@ -134,7 +134,7 @@ def validate(root):
         count = int(lines[start].split()[2])
         reference = metadata(model)["energy_reference"]
         frozen = ("nep_restart\nenergy_reference " + str(len(reference)) + " " + " ".join(reference)
-                  + f"\nindependent_spin_parameters {count}\n"
+                  + f"\nparameters {count}\n"
                   + "".join(f"{x} 0\n" for x in lines[start+1:start+1+count]))
         resumed = root / (name + "_resume")
         execute(resumed, NO_MASKS.replace("generation 1", "generation 2"), model=model, restart=frozen)
