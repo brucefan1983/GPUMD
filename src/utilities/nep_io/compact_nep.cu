@@ -61,14 +61,6 @@ void register_compact_nep_required_species(const std::string& atom_symbol)
   }
 }
 
-static bool is_compactable_nep(const std::vector<std::string>& tokens)
-{
-  if (tokens.size() < 3) {
-    return false;
-  }
-  return NEP_File::is_nep_header(tokens[0]);
-}
-
 static std::vector<std::string> get_potential_files(const RunInput& run_input)
 {
   std::vector<std::string> files;
@@ -78,18 +70,6 @@ static std::vector<std::string> get_potential_files(const RunInput& run_input)
     }
   }
   return files;
-}
-
-static std::vector<std::string> get_first_line(const std::string& filename)
-{
-  std::ifstream input(filename);
-  if (!input.is_open()) {
-    std::string error = "Cannot open potential file " + filename + ".";
-    PRINT_INPUT_ERROR(error.c_str());
-  }
-  std::vector<std::string> tokens = get_tokens(input);
-  input.close();
-  return tokens;
 }
 
 static void add_required_species(
@@ -223,7 +203,7 @@ void prepare_compact_nep_files(
   for (int n = 0; n < static_cast<int>(potential_files.size()); ++n) {
     if (
       n + 1 != static_cast<int>(potential_files.size()) &&
-      !is_compactable_nep(get_first_line(potential_files[n]))) {
+      !NEP_File::is_nep_header(get_potential_header(potential_files[n]).front())) {
       continue;
     }
     CompactPotentialFile file;
