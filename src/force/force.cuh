@@ -86,6 +86,9 @@ public:
     const double temperature1, const double temperature2, const int number_of_steps);
   void advance_temperature();
   int get_number_of_potentials() const;
+#ifndef GPUMD_WPE_ENABLED
+  bool is_short_range_nep() const { return is_short_range_nep_; }
+#endif
   Potential& get_potential(const int index);
 
 private:
@@ -109,6 +112,9 @@ private:
   GPU_Vector<double> observer_positions_;
   bool is_fcp = false;
   bool has_non_nep = false;
+#ifndef GPUMD_WPE_ENABLED
+  bool is_short_range_nep_ = false;
+#endif
   std::string multiple_potentials_mode_ = "observe"; // "observe" or "average"
 
   int get_number_of_types(FILE* fid_potential);

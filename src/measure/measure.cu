@@ -391,6 +391,11 @@ void Measure::pre_run(
                       "within a run and are incompatible with mc sgc and mc vcsgc.");
   }
   if (has_mc) {
+#ifndef GPUMD_WPE_ENABLED
+    if (!force.is_short_range_nep()) {
+      PRINT_INPUT_ERROR("mc requires a short-range energy NEP without dftd3.");
+    }
+#endif
     const auto type = integrate.get_type();
     if (is_pimd(type)) {
       PRINT_INPUT_ERROR("mc is incompatible with PIMD, RPMD, and TRPMD within a run.");
@@ -402,7 +407,14 @@ void Measure::pre_run(
       PRINT_INPUT_ERROR(
         "mc is incompatible with thermodynamic integration ensembles within a run.");
     }
-    for (const auto& action_name : action_names) {
+    for (const auto& action : actions_) {
+      const auto& action_name = action->action_name;
+      if (
+        action_name == "dump_observer" && force.get_number_of_potentials() > 1 &&
+        static_cast<const Dump_Observer&>(*action).uses_average_potential()) {
+        PRINT_INPUT_ERROR(
+          "mc is incompatible with dump_observer average with multiple potentials.");
+      }
       if (
         action_name == "dump_dipole" || action_name == "dump_polarizability" ||
         action_name == "compute_extrapolation" || action_name == "compute_dos" ||

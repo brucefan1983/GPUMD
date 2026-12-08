@@ -8,8 +8,8 @@
 The ``mc`` keyword is used to carry out Monte Carlo (:term:`MC`) trial steps, usually in combination with a :term:`MD` simulation.
 Three :term:`MC` ensembles are supported, including the canonical, the semi-grand canonical (:term:`SGC`), and the variance-constrained semi-grand canonical (:term:`VCSGC`) [Sadigh2012a]_ [Sadigh2012b]_ ensemble.
 
-This keyword requires an ordinary energy NEP (``model nep``) in the
-:ref:`nep.txt format <nep_txt>`.
+This keyword requires a short-range energy NEP (``model nep``) in the
+:ref:`nep.txt format <nep_txt>`. The optional ZBL correction is supported.
 :ref:`compute_rdf <kw_compute_rdf>` and :ref:`compute_angular_rdf <kw_compute_angular_rdf>`
 can be used with canonical MC, but not with SGC or VCSGC MC in the same :ref:`run <kw_run>`.
 
@@ -26,6 +26,14 @@ ensembles (``ti``, ``ti_spring``, ``ti_liquid``, ``ti_nep``, ``ti_rs``, and ``ti
 within the same run. The MC acceptance rule is defined for the ordinary energy NEP,
 not ring-polymer sampling or the thermodynamic integration protocols.
 Complete MC equilibration in a separate classical MD run before using these ensembles.
+
+The MC energy does not include the :ref:`DFT-D3 correction <kw_dftd3>`.
+In native GPUMD, ``mc`` cannot be used in a simulation containing ``dftd3``,
+regardless of where that keyword appears in ``run.in``.
+MC uses the first potential only, so :ref:`dump_observer <kw_dump_observer>` in
+``average`` mode is incompatible with MC within the same run if more than one
+potential is supplied. The ``observe`` mode and ``average`` mode with a single
+potential are compatible with MC.
 
 Syntax
 ------

@@ -269,6 +269,10 @@ void Force::parse_potential(
   potential->N1 = 0;
   potential->N2 = number_of_atoms;
 
+  if (potentials.empty()) {
+    is_short_range_nep_ = strcmp(potential_name, "nep") == 0 && !run_input.contains("dftd3");
+  }
+
   // Move the pointer into the list of potentials
   potentials.push_back(std::move(potential));
   // Check if a non-NEP potential has previously been defined

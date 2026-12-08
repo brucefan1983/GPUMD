@@ -29,6 +29,7 @@ class Dump_Observer : public Action
 public:
   Dump_Observer(const std::vector<std::string>& tokens);
   void parse(const std::vector<std::string>& tokens);
+  bool uses_average_potential() const { return mode_ == "average"; }
   virtual void pre_run(
     const int number_of_steps,
     const double time_step,
