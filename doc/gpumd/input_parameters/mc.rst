@@ -13,6 +13,13 @@ This keyword requires an ordinary energy NEP (``model nep``) in the
 :ref:`compute_rdf <kw_compute_rdf>` and :ref:`compute_angular_rdf <kw_compute_angular_rdf>`
 can be used with canonical MC, but not with SGC or VCSGC MC in the same :ref:`run <kw_run>`.
 
+The following keywords are incompatible with all three MC ensembles within the same run:
+``dump_dipole``, ``dump_polarizability``, ``compute_extrapolation``, ``compute_dos``,
+``compute_ic``, ``compute_gkma``, ``compute_hnema``, ``compute_hnemdec``, and ``plumed``.
+These methods rely on fixed per-atom types or masses, require uninterrupted MD dynamics,
+or use a bias not included in the MC energy.
+Use these keywords in a separate run without MC, after equilibration of the composition and atomic species.
+
 Syntax
 ------
 

@@ -337,6 +337,7 @@ void Measure::pre_run(
   bool has_deform = false;
   bool has_enhanced_sampling = false;
   bool has_indenter = false;
+  bool has_mc = false;
   bool has_variable_composition = false;
   bool has_rdf = false;
   for (auto& action : actions_) {
@@ -377,6 +378,7 @@ void Measure::pre_run(
       has_indenter = true;
     }
     if (action->action_name == "mc") {
+      has_mc = true;
       has_variable_composition = static_cast<const MC&>(*action).changes_composition();
     }
     if (action->action_name == "compute_rdf" || action->action_name == "compute_angular_rdf") {
@@ -387,6 +389,18 @@ void Measure::pre_run(
   if (has_variable_composition && has_rdf) {
     PRINT_INPUT_ERROR("compute_rdf and compute_angular_rdf require fixed species populations "
                       "within a run and are incompatible with mc sgc and mc vcsgc.");
+  }
+  if (has_mc) {
+    for (const auto& action_name : action_names) {
+      if (
+        action_name == "dump_dipole" || action_name == "dump_polarizability" ||
+        action_name == "compute_extrapolation" || action_name == "compute_dos" ||
+        action_name == "compute_ic" || action_name == "compute_gkma" ||
+        action_name == "compute_hnema" || action_name == "compute_hnemdec" ||
+        action_name == "plumed") {
+        PRINT_INPUT_ERROR((action_name + " is incompatible with mc within a run.").c_str());
+      }
+    }
   }
   if (has_deform && has_enhanced_sampling) {
     PRINT_INPUT_ERROR("Enhanced sampling V1A does not support box deformation.");
