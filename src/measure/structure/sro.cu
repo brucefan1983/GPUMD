@@ -35,7 +35,6 @@ Major contributors:
 
 namespace
 {
-constexpr int MAX_SHARED_TYPES = 89;
 constexpr int MAX_SHARED_PAIRS = 512;
 
 __device__ __forceinline__ int
@@ -70,11 +69,11 @@ __global__ void gpu_find_sro_ON1(
   int* type_counts,
   unsigned long long* pair_counts)
 {
-  __shared__ int s_type_counts[MAX_SHARED_TYPES];
+  __shared__ int s_type_counts[NUM_ELEMENTS];
   __shared__ unsigned long long s_pair_counts[MAX_SHARED_PAIRS];
 
   const int num_pair_bins = num_shells * num_types * num_types;
-  const bool use_shared = (num_types <= MAX_SHARED_TYPES) && (num_pair_bins <= MAX_SHARED_PAIRS);
+  const bool use_shared = num_pair_bins <= MAX_SHARED_PAIRS;
 
   if (use_shared) {
     for (int idx = threadIdx.x; idx < num_types; idx += blockDim.x) {
@@ -386,7 +385,9 @@ void SRO::parse(const std::vector<std::string>& tokens, const Atom& atom)
   para_.rc_max = cutoffs_.back();
 
   para_.num_types = static_cast<int>(atom.type_symbols.size());
-  if (para_.num_types > MAX_TYPES) {
-    PRINT_INPUT_ERROR("compute_sro supports at most 89 atom types.\n");
+  if (para_.num_types > NUM_ELEMENTS) {
+    const auto message =
+      "compute_sro supports at most " + std::to_string(NUM_ELEMENTS) + " atom types.";
+    PRINT_INPUT_ERROR(message.c_str());
   }
 }

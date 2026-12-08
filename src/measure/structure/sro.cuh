@@ -64,7 +64,6 @@ public:
     const double temperature);
 
 private:
-  static constexpr int MAX_TYPES = 89;
   static constexpr int MAX_SHELLS = 16;
 
   struct SRO_Para {

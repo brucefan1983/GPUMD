@@ -323,6 +323,9 @@ void RDF::parse(
   rdf_para.num_types = 0;
   for (int t = 0; t < cpu_type_size.size(); ++t) {
     if (cpu_type_size[t] != 0) {
+      if (rdf_para.num_types >= NUM_ELEMENTS) {
+        PRINT_INPUT_ERROR("compute_rdf exceeds the supported number of atom types.");
+      }
       rdf_para.type_index[rdf_para.num_types] = t;
       rdf_para.num_atoms[rdf_para.num_types] = cpu_type_size[t];
       rdf_para.num_types++;
