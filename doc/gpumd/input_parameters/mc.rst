@@ -100,8 +100,9 @@ When ``mc gcmc`` is used, the :ref:`run <kw_run>` is split into sub-runs of ``md
 Each sub-run is an ordinary :term:`MD` run of the input with the ``mc gcmc`` line removed.
 After each sub-run, the final structure (positions, masses, velocities, and group labels) is read back, the trials are performed, and the result is written to :ref:`model.xyz <model_xyz>` for the next sub-run.
 :ref:`run.in <run_in>` is not changed.
+The final structure of each sub-run is passed to the trials through the file ``gcmc_subrun.xyz``, which is reserved for this purpose and cannot be used in :ref:`run.in <run_in>`.
 The original ``model.xyz`` is kept as ``model.xyz.original``, and ``model.xyz`` holds the structure after the last trials when the run finishes.
-The run stops with an error if ``model.xyz.original`` already exists, so that a second run in the same directory does not overwrite it.
+The run stops with an error if ``model.xyz.original`` or ``gcmc_subrun.xyz`` already exists, so that existing files are not overwritten.
 
 * The ``mc gcmc`` line can appear anywhere in :ref:`run.in <run_in>`, and any ensemble except the path-integral ensembles can be used for the :term:`MD` part.
 * :ref:`run.in <run_in>` must contain exactly one ``run`` keyword, and its number of steps must be a multiple of ``md_steps``.

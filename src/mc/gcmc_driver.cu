@@ -599,6 +599,9 @@ void GCMC_Driver::analyze_run(const RunInput& run_input)
     if (tokens.empty()) {
       continue;
     }
+    if (std::find(tokens.begin(), tokens.end(), SUBRUN_XYZ) != tokens.end()) {
+      PRINT_INPUT_ERROR("gcmc_subrun.xyz is reserved for mc gcmc and cannot be used in run.in.\n");
+    }
     if (tokens[0] == "mc") {
       if (gcmc_line >= 0 || tokens.size() < 2 || tokens[1] != "gcmc") {
         PRINT_INPUT_ERROR("mc gcmc should be the only mc keyword in run.in.\n");
@@ -686,6 +689,10 @@ void GCMC_Driver::initialize(const RunInput& run_input)
     PRINT_INPUT_ERROR(
       "model.xyz.original already exists; move or remove it before running mc gcmc.\n");
   }
+  if (std::ifstream(SUBRUN_XYZ).is_open()) {
+    PRINT_INPUT_ERROR(
+      "gcmc_subrun.xyz already exists; move or remove it before running mc gcmc.\n");
+  }
   if (!model_is_periodic("model.xyz")) {
     PRINT_INPUT_ERROR("mc gcmc needs periodic boundaries in all directions.\n");
   }
@@ -696,7 +703,6 @@ void GCMC_Driver::initialize(const RunInput& run_input)
   potential_file_name = get_first_potential_file(run_input);
   atom_symbols_in_nep = get_atom_symbols(potential_file_name);
   num_grouping_methods = get_number_of_grouping_methods("model.xyz");
-  std::remove(SUBRUN_XYZ);
 
   analyze_run(run_input);
   copy_file("model.xyz", "model.xyz.original");

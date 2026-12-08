@@ -229,6 +229,13 @@ def _gcmc_run_in(mc_line, ensemble='nvt_lan 300 300 100'):
         ),
         (
             'potential nep_C.txt\n'
+            'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto\n'
+            'dump_xyz 10 gcmc_subrun.xyz\n'
+            'run 10\n',
+            'gcmc_subrun.xyz is reserved for mc gcmc',
+        ),
+        (
+            'potential nep_C.txt\n'
             'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto group 0 1\n'
             'run 10\n',
             'grouping method of mc gcmc should be less than the number of grouping methods',
@@ -307,6 +314,20 @@ def test_gcmc_keeps_an_existing_original_model(tmp_path, gpumd_command):
     assert result.returncode != 0, result.stdout + result.stderr
     assert 'model.xyz.original already exists' in result.stdout + result.stderr
     assert original.read_text() == 'keep\n'
+
+
+def test_gcmc_keeps_an_existing_subrun_file(tmp_path, gpumd_command):
+    subrun = tmp_path / 'gcmc_subrun.xyz'
+    subrun.write_text('keep\n')
+    result = _run(
+        tmp_path,
+        gpumd_command,
+        _gcmc_run_in('mc gcmc 10 1 300 300 0.5 1 1 C -100 12.011 auto seed 3'),
+    )
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert 'gcmc_subrun.xyz already exists' in result.stdout + result.stderr
+    assert subrun.read_text() == 'keep\n'
+    assert not (tmp_path / 'model.xyz.original').exists()
 
 
 def test_gcmc_runs_one_shot_commands_only_in_the_first_sub_run(tmp_path, gpumd_command):
