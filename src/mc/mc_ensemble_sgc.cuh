@@ -46,9 +46,5 @@ private:
   std::vector<int> types;
   std::vector<int> num_atoms_species;
   std::vector<double> mu_or_phi;
-  int index_old_species;
-  int index_new_species;
   double kappa;
-
-  bool allowed_type(int type_found);
 };

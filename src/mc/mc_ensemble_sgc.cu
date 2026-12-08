@@ -34,7 +34,6 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
-#include <cstring>
 
 MC_Ensemble_SGC::MC_Ensemble_SGC(
   const std::vector<std::string>& tokens,
@@ -211,17 +210,6 @@ static __global__ void gpu_flip(
   g_vz[i] *= mass_scaler;
 }
 
-bool MC_Ensemble_SGC::allowed_type(int type_found)
-{
-  for (int k = 0; k < types.size(); ++k) {
-    if (types[k] == type_found) {
-      index_old_species = k;
-      return true;
-    }
-  }
-  return false;
-}
-
 void MC_Ensemble_SGC::compute(
   int md_step,
   double temperature,
@@ -249,20 +237,23 @@ void MC_Ensemble_SGC::compute(
   for (int step = 0; step < num_steps_mc; ++step) {
     int i = -1;
     int type_i = -1;
+    int index_old_species;
     do {
       i = grouping_method >= 0
             ? groups[grouping_method]
                 .cpu_contents[groups[grouping_method].cpu_size_sum[group_id] + r1(rng)]
             : r1(rng);
       type_i = atom.cpu_type[i];
-    } while (!allowed_type(type_i));
+      index_old_species = std::find(types.begin(), types.end(), type_i) - types.begin();
+    } while (index_old_species == types.size());
 
-    int type_j = type_i;
+    int type_j;
+    int index_new_species;
     std::uniform_int_distribution<int> rand_int2(0, types.size() - 1);
-    while (type_j == type_i) {
+    do {
       index_new_species = rand_int2(rng);
       type_j = types[index_new_species];
-    }
+    } while (type_j == type_i);
 
     CHECK(gpuMemset(NN_ij.data(), 0, sizeof(int)));
     get_neighbors_of_i<<<(atom.number_of_atoms - 1) / 64 + 1, 64>>>(

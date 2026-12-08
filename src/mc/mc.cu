@@ -292,25 +292,20 @@ void MC::parse_mc(
   }
 
   types.resize(num_types_mc);
-  num_atoms_species.resize(num_types_mc, 0);
-  std::fill(num_atoms_species.begin(), num_atoms_species.end(), 0);
+  num_atoms_species.assign(num_types_mc, 0);
   if (mc_ensemble_type == 0) {
     check_species_canonical(groups, atom);
     mc_ensemble.reset(new MC_Ensemble_Canonical(tokens, num_steps_mc, potential_file_name));
-  } else if (mc_ensemble_type == 1) {
+  } else {
     check_species_sgc(groups, atom);
     mc_ensemble.reset(new MC_Ensemble_SGC(
       tokens,
       num_steps_mc,
-      false,
+      mc_ensemble_type == 2,
       types,
       num_atoms_species,
       mu_or_phi,
       kappa,
       potential_file_name));
-  } else if (mc_ensemble_type == 2) {
-    check_species_sgc(groups, atom);
-    mc_ensemble.reset(new MC_Ensemble_SGC(
-      tokens, num_steps_mc, true, types, num_atoms_species, mu_or_phi, kappa, potential_file_name));
   }
 }
