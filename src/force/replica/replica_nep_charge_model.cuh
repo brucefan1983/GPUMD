@@ -134,8 +134,8 @@ protected:
   // Global (candidate) neighbor list for the large-box path, provided by the derived class
   // on its stream.
   virtual void update_candidate_neighbors(
+    const int N,
     Box& box,
-    const GPU_Vector<int>& type,
     const GPU_Vector<double>& position_per_atom,
     const int*& NN,
     const int*& NL) = 0;

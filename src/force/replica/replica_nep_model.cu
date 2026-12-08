@@ -224,23 +224,19 @@ void NEP_Replica_Model::find_neighbor_lists_small_box(
   const Box& box,
   const ExpandedBox& expanded_box,
   const int N,
-  const int N1,
-  const int N2,
   const int* type,
   const double* position,
   Small_Box_Data& small_box,
   gpuStream_t stream) const
 {
   const int BLOCK_SIZE = 64;
-  const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
+  const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
   const int size_x12 = N * REPLICA_SMALL_BOX_NEIGHBORS;
 
   find_neighbor_list_small_box<<<grid_size, BLOCK_SIZE, 0, stream>>>(
     paramb,
     N,
-    N1,
-    N2,
     box,
     expanded_box,
     type,
@@ -263,8 +259,6 @@ void NEP_Replica_Model::find_neighbor_lists_small_box(
 
 void NEP_Replica_Model::compute_small_box_from_neighbor_lists(
   const int N,
-  const int N1,
-  const int N2,
   const int* type,
   double* potential,
   double* force,
@@ -274,7 +268,7 @@ void NEP_Replica_Model::compute_small_box_from_neighbor_lists(
   gpuStream_t stream)
 {
   const int BLOCK_SIZE = 64;
-  const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
+  const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
   const int size_x12 = N * REPLICA_SMALL_BOX_NEIGHBORS;
 
@@ -282,8 +276,6 @@ void NEP_Replica_Model::compute_small_box_from_neighbor_lists(
     paramb,
     annmb,
     N,
-    N1,
-    N2,
     small_box.NN_radial.data(),
     small_box.NL_radial.data(),
     small_box.NN_angular.data(),
@@ -305,8 +297,6 @@ void NEP_Replica_Model::compute_small_box_from_neighbor_lists(
     paramb,
     annmb,
     N,
-    N1,
-    N2,
     small_box.NN_radial.data(),
     small_box.NL_radial.data(),
     type,
@@ -324,8 +314,6 @@ void NEP_Replica_Model::compute_small_box_from_neighbor_lists(
     paramb,
     annmb,
     N,
-    N1,
-    N2,
     small_box.NN_angular.data(),
     small_box.NL_angular.data(),
     type,
@@ -345,8 +333,6 @@ void NEP_Replica_Model::compute_small_box_from_neighbor_lists(
       paramb,
       N,
       zbl,
-      N1,
-      N2,
       small_box.NN_angular.data(),
       small_box.NL_angular.data(),
       type,

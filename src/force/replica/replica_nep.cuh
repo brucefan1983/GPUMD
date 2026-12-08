@@ -35,9 +35,9 @@ concatenated into one system can be evaluated with one set of kernel launches.
 class NEP_Replica : public NEP_Replica_Model
 {
 public:
-  // num_atoms is the number of atoms evaluated per stream (all replicas of a batch);
+  // atom_capacity is the maximum number of atoms per stream (all replicas of a batch);
   // verbose prints the model information.
-  NEP_Replica(const char* file_potential, const int num_atoms, const bool verbose);
+  NEP_Replica(const char* file_potential, const int atom_capacity, const bool verbose);
 
   // Allocates the workspace of a stream; compute() also does it on first use.
   void prepare_stream(gpuStream_t stream);
@@ -81,7 +81,7 @@ private:
     std::mutex mutex; // one submission at a time per stream
   };
 
-  int num_atoms_ = 0;
+  int atom_capacity_ = 0;
   int device_id_ = -1;
   std::map<gpuStream_t, std::unique_ptr<Workspace>> workspaces_;
   std::mutex workspaces_mutex_;

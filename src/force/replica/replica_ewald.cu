@@ -152,8 +152,7 @@ void Replica_Ewald::find_k_and_G(const double* box)
 
 static __global__ void find_structure_factor(
   const int num_kpoints,
-  const int N1,
-  const int N2,
+  const int N,
   const float* g_charge,
   const double* g_x,
   const double* g_y,
@@ -168,7 +167,7 @@ static __global__ void find_structure_factor(
   if (nk < num_kpoints) {
     float S_real = 0.0f;
     float S_imag = 0.0f;
-    for (int n = N1; n < N2; ++n) {
+    for (int n = 0; n < N; ++n) {
       float kr = g_kx[nk] * float(g_x[n]) + g_ky[nk] * float(g_y[n]) + g_kz[nk] * float(g_z[n]);
       const float charge = g_charge[n];
       float sin_kr = sin(kr);
@@ -183,8 +182,6 @@ static __global__ void find_structure_factor(
 
 static __global__ void find_force_charge_reciprocal_space(
   const int N,
-  const int N1,
-  const int N2,
   const int num_kpoints,
   const float alpha_factor,
   const float* g_charge,
@@ -204,8 +201,8 @@ static __global__ void find_force_charge_reciprocal_space(
   double* g_virial,
   double* g_pe)
 {
-  int n = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n < N2) {
+  int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n < N) {
     const float q = g_charge[n];
     float temp_energy_sum = 0.0f;
     float temp_virial_sum[6] = {0.0f};
@@ -257,8 +254,6 @@ static __global__ void find_force_charge_reciprocal_space(
 
 void Replica_Ewald::find_force(
   const int N,
-  const int N1,
-  const int N2,
   const double* box,
   const GPU_Vector<float>& charge,
   const GPU_Vector<double>& position_per_atom,
@@ -270,8 +265,7 @@ void Replica_Ewald::find_force(
   find_k_and_G(box);
   find_structure_factor<<<(num_kpoints - 1) / 64 + 1, 64, 0, stream_>>>(
     num_kpoints,
-    N1,
-    N2,
+    N,
     charge.data(),
     position_per_atom.data(),
     position_per_atom.data() + N,
@@ -285,8 +279,6 @@ void Replica_Ewald::find_force(
 
   find_force_charge_reciprocal_space<<<(N - 1) / 64 + 1, 64, 0, stream_>>>(
     N,
-    N1,
-    N2,
     num_kpoints,
     alpha_factor,
     charge.data(),

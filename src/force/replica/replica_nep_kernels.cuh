@@ -33,8 +33,6 @@ template <typename Box_View>
 static __global__ void find_neighbor_list_large_box(
   NEP_Replica_Model::ParaMB paramb,
   const int N,
-  const int N1,
-  const int N2,
   const Box_View box,
   const int* g_type,
   const double* __restrict__ g_x,
@@ -47,8 +45,8 @@ static __global__ void find_neighbor_list_large_box(
   int* g_NN_angular,
   int* g_NL_angular)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 >= N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 >= N) {
     return;
   }
 
@@ -89,8 +87,6 @@ static __global__ void find_descriptor(
   NEP_Replica_Model::ParaMB paramb,
   NEP_Replica_Model::ANN annmb,
   const int N,
-  const int N1,
-  const int N2,
   const Box_View box,
   const int* g_NN,
   const int* g_NL,
@@ -105,8 +101,8 @@ static __global__ void find_descriptor(
   double* g_virial,
   float* g_sum_fxyz)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     int t1 = g_type[n1];
     double x1 = g_x[n1];
     double y1 = g_y[n1];
@@ -212,8 +208,6 @@ static __global__ void find_force_radial(
   NEP_Replica_Model::ParaMB paramb,
   NEP_Replica_Model::ANN annmb,
   const int N,
-  const int N1,
-  const int N2,
   const Box_View box,
   const int* g_NN,
   const int* g_NL,
@@ -227,8 +221,8 @@ static __global__ void find_force_radial(
   double* g_fz,
   double* g_virial)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     int t1 = g_type[n1];
     float s_fx = 0.0f;
     float s_fy = 0.0f;
@@ -319,8 +313,6 @@ static __global__ void find_partial_force_angular(
   NEP_Replica_Model::ParaMB paramb,
   NEP_Replica_Model::ANN annmb,
   const int N,
-  const int N1,
-  const int N2,
   const Box_View box,
   const int* g_NN_angular,
   const int* g_NL_angular,
@@ -334,8 +326,8 @@ static __global__ void find_partial_force_angular(
   float* g_f12y,
   float* g_f12z)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
 
     float Fp[MAX_DIM_ANGULAR] = {0.0f};
     float sum_fxyz[NUM_OF_ABC * MAX_NUM_N];
@@ -417,8 +409,6 @@ static __global__ void find_force_ZBL(
   NEP_Replica_Model::ParaMB paramb,
   const int N,
   const NEP_Replica_Model::ZBL zbl,
-  const int N1,
-  const int N2,
   const Box_View box,
   const int* g_NN,
   const int* g_NL,
@@ -432,8 +422,8 @@ static __global__ void find_force_ZBL(
   double* g_virial,
   double* g_pe)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     float s_pe = 0.0f;
     float s_fx = 0.0f;
     float s_fy = 0.0f;
@@ -531,8 +521,6 @@ template <typename Box_View>
 void NEP_Replica_Model::find_neighbor_lists_large_box(
   const Box_View& box,
   const int N,
-  const int N1,
-  const int N2,
   const int* type,
   const double* position,
   const int* NN_global,
@@ -541,13 +529,11 @@ void NEP_Replica_Model::find_neighbor_lists_large_box(
   gpuStream_t stream) const
 {
   const int BLOCK_SIZE = 64;
-  const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
+  const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
   find_neighbor_list_large_box<<<grid_size, BLOCK_SIZE, 0, stream>>>(
     paramb,
     N,
-    N1,
-    N2,
     box,
     type,
     position,
@@ -566,8 +552,6 @@ template <typename Box_View>
 void NEP_Replica_Model::compute_large_box_from_neighbor_lists(
   const Box_View& box,
   const int N,
-  const int N1,
-  const int N2,
   const int* type,
   const double* position,
   double* potential,
@@ -577,7 +561,7 @@ void NEP_Replica_Model::compute_large_box_from_neighbor_lists(
   gpuStream_t stream)
 {
   const int BLOCK_SIZE = 64;
-  const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
+  const int grid_size = (N - 1) / BLOCK_SIZE + 1;
   const double* x = position;
   const double* y = position + N;
   const double* z = position + N * 2;
@@ -586,8 +570,6 @@ void NEP_Replica_Model::compute_large_box_from_neighbor_lists(
     paramb,
     annmb,
     N,
-    N1,
-    N2,
     box,
     data.NN_radial.data(),
     data.NL_radial.data(),
@@ -607,8 +589,6 @@ void NEP_Replica_Model::compute_large_box_from_neighbor_lists(
     paramb,
     annmb,
     N,
-    N1,
-    N2,
     box,
     data.NN_radial.data(),
     data.NL_radial.data(),
@@ -627,8 +607,6 @@ void NEP_Replica_Model::compute_large_box_from_neighbor_lists(
     paramb,
     annmb,
     N,
-    N1,
-    N2,
     box,
     data.NN_angular.data(),
     data.NL_angular.data(),
@@ -646,8 +624,6 @@ void NEP_Replica_Model::compute_large_box_from_neighbor_lists(
   find_properties_many_body_replica(
     box,
     N,
-    N1,
-    N2,
     data.NN_angular.data(),
     data.NL_angular.data(),
     data.f12x.data(),
@@ -663,8 +639,6 @@ void NEP_Replica_Model::compute_large_box_from_neighbor_lists(
       paramb,
       N,
       zbl,
-      N1,
-      N2,
       box,
       data.NN_angular.data(),
       data.NL_angular.data(),

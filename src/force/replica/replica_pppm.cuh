@@ -31,8 +31,6 @@ public:
   void initialize(const float alpha_input, const double mesh_spacing_input);
   void find_force(
     const int N,
-    const int N1,
-    const int N2,
     const Box& box,
     const GPU_Vector<float>& charge,
     const GPU_Vector<double>& position_per_atom,
@@ -76,5 +74,5 @@ private:
   void destroy_plans();
   void allocate_memory();
   void find_para(const int N, const Box& box);
-  void print_mesh(const int N1, const int N2, const Box& box, const GPU_Vector<float>& charge);
+  void print_mesh(const int number_of_charges, const Box& box, const GPU_Vector<float>& charge);
 };

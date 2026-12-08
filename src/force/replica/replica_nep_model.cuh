@@ -106,7 +106,7 @@ public:
   NEP_Replica_Model(const char* file_potential, const bool verbose);
 
 protected:
-  // Large-box evaluation of atoms [N1, N2) of N atoms in two steps: the radial and
+  // Large-box evaluation of N active atoms in two steps: the radial and
   // angular neighbor lists from a global candidate list, then energy, force and virial.
   // Box_View is a Box, or a Batch_Box for replicas concatenated into one system.
   // Defined in replica_nep_kernels.cuh.
@@ -114,8 +114,6 @@ protected:
   void find_neighbor_lists_large_box(
     const Box_View& box,
     const int N,
-    const int N1,
-    const int N2,
     const int* type,
     const double* position,
     const int* NN_global,
@@ -127,8 +125,6 @@ protected:
   void compute_large_box_from_neighbor_lists(
     const Box_View& box,
     const int N,
-    const int N1,
-    const int N2,
     const int* type,
     const double* position,
     double* potential,
@@ -142,8 +138,6 @@ protected:
     const Box& box,
     const ExpandedBox& expanded_box,
     const int N,
-    const int N1,
-    const int N2,
     const int* type,
     const double* position,
     Small_Box_Data& small_box,
@@ -151,8 +145,6 @@ protected:
 
   void compute_small_box_from_neighbor_lists(
     const int N,
-    const int N1,
-    const int N2,
     const int* type,
     double* potential,
     double* force,

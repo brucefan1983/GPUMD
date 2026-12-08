@@ -40,8 +40,8 @@ public:
 
 protected:
   void update_candidate_neighbors(
+    const int N,
     Box& box,
-    const GPU_Vector<int>& type,
     const GPU_Vector<double>& position_per_atom,
     const int*& NN,
     const int*& NL) override;
