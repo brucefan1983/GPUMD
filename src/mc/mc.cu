@@ -136,11 +136,7 @@ void MC::check_species_sgc(std::vector<Group>& groups, Atom& atom)
 
   if (grouping_method < 0) {
     for (int s = 0; s < species.size(); ++s) {
-      for (int n = 0; n < atom.number_of_atoms; ++n) {
-        if (atom.cpu_type[n] == types[s]) {
-          ++num_atoms_species[s];
-        }
-      }
+      num_atoms_species[s] = atom.cpu_type_size[types[s]];
     }
   } else {
     for (int s = 0; s < species.size(); ++s) {

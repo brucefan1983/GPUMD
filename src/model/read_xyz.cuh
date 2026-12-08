@@ -27,7 +27,6 @@ class RunInput;
 void initialize_position(
   const RunInput& run_input,
   int& has_velocity_in_xyz,
-  int& number_of_types,
   Box& box,
   std::vector<Group>& group,
   Atom& atom);

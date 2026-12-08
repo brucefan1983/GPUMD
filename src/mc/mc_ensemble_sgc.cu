@@ -389,6 +389,8 @@ void MC_Ensemble_SGC::compute(
       ++num_atoms_species[index_new_species];
       --num_atoms_species[index_old_species];
 
+      --atom.cpu_type_size[type_i];
+      ++atom.cpu_type_size[type_j];
       atom.cpu_type[i] = type_j;
       const auto& symbol = atom.type_symbols[type_j];
       double mass_old = atom.cpu_mass[i];

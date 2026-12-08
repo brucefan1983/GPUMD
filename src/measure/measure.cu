@@ -83,7 +83,6 @@ Major contributors:
 
 bool Measure::parse_action(
   const std::vector<std::string>& tokens,
-  const int number_of_types,
   Integrate& integrate,
   std::vector<Group>& group,
   Atom& atom,
@@ -91,6 +90,7 @@ bool Measure::parse_action(
   Force& force,
   const std::string& first_potential_filename)
 {
+  const int number_of_types = static_cast<int>(atom.type_symbols.size());
   if (tokens[0] == "dump_thermo") {
     std::unique_ptr<Action> action;
     action.reset(new Dump_Thermo(tokens));

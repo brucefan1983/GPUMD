@@ -127,11 +127,10 @@ void run_replica(const RunInput& run_input)
   printf("Started initializing positions and related parameters.\n");
   print_line_2();
   int has_velocity_in_xyz = 0;
-  int number_of_types = 0;
   Atom atom;
   Box box;
   std::vector<Group> group;
-  initialize_position(run_input, has_velocity_in_xyz, number_of_types, box, group, atom);
+  initialize_position(run_input, has_velocity_in_xyz, box, group, atom);
   // Reading model.xyz prepares the compact NEP files and assigns their atom types.
   input.model_commands = input.potential_commands;
   for (auto& command : input.model_commands) {

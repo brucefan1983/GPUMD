@@ -81,9 +81,7 @@ bool is_langevin_spin_option(const char* value)
 void print_spin_mass_factors(const Atom& atom, const std::vector<double>& mass_factor_by_type)
 {
   for (std::size_t type = 0; type < mass_factor_by_type.size(); ++type) {
-    if (
-      std::find(atom.cpu_type.begin(), atom.cpu_type.end(), static_cast<int>(type)) !=
-      atom.cpu_type.end()) {
+    if (atom.cpu_type_size[type] != 0) {
       printf(
         "    spin mass factor for %s is %g.\n",
         atom.type_symbols[type].c_str(),
@@ -205,9 +203,7 @@ Spin_Ensemble::Spin_Ensemble(
               PRINT_INPUT_ERROR("Element-wise TSPIN mass_factor requires element-value pairs.");
             }
             const int type = atom.get_type(param[index]);
-            if (
-              type < 0 ||
-              std::find(atom.cpu_type.begin(), atom.cpu_type.end(), type) == atom.cpu_type.end()) {
+            if (type < 0 || atom.cpu_type_size[type] == 0) {
               PRINT_INPUT_ERROR("Unknown element in TSPIN mass_factor.");
             }
             if (configured[type] != 0) {
@@ -222,8 +218,8 @@ Spin_Ensemble::Spin_Ensemble(
             configured[type] = 1;
             index += 2;
           }
-          for (int atom_index = 0; atom_index < atom.number_of_atoms; ++atom_index) {
-            if (configured[atom.cpu_type[atom_index]] == 0) {
+          for (size_t type = 0; type < configured.size(); ++type) {
+            if (atom.cpu_type_size[type] != 0 && configured[type] == 0) {
               PRINT_INPUT_ERROR(
                 "Element-wise TSPIN mass_factor must list every element in model.xyz.");
             }

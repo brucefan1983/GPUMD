@@ -168,7 +168,28 @@ int Atom::number_of_type(const std::string& symbol) const
   if (type_index < 0) {
     return 0;
   }
-  return static_cast<int>(std::count(cpu_type.begin(), cpu_type.end(), type_index));
+  return cpu_type_size[type_index];
+}
+
+void Atom::update_type_size()
+{
+  cpu_type_size.assign(type_symbols.size(), 0);
+  for (const int type : cpu_type) {
+    ++cpu_type_size[type];
+  }
+}
+
+void Atom::print_type_size() const
+{
+  const int number_of_types = static_cast<int>(type_symbols.size());
+  if (number_of_types == 1) {
+    printf("There is only one atom type.\n");
+  } else {
+    printf("There are %d atom types.\n", number_of_types);
+  }
+  for (int t = 0; t < number_of_types; ++t) {
+    printf("    %d atoms of type %d.\n", cpu_type_size[t], t);
+  }
 }
 
 static __global__ void gpu_update_unwrapped_position(

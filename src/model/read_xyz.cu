@@ -365,25 +365,6 @@ static void read_xyz_in_line_3(
   }
 }
 
-static void find_type_size(Atom& atom)
-{
-  const int number_of_types = static_cast<int>(atom.type_symbols.size());
-  atom.cpu_type_size.assign(number_of_types, 0);
-
-  if (number_of_types == 1) {
-    printf("There is only one atom type.\n");
-  } else {
-    printf("There are %d atom types.\n", number_of_types);
-  }
-
-  for (const int type : atom.cpu_type) {
-    ++atom.cpu_type_size[type];
-  }
-  for (int m = 0; m < number_of_types; m++) {
-    printf("    %d atoms of type %d.\n", atom.cpu_type_size[m], m);
-  }
-}
-
 std::string get_filename_potential(const RunInput& run_input)
 {
   std::string filename_potential;
@@ -438,7 +419,6 @@ std::vector<std::string> get_atom_symbols(const std::string& filename_potential)
 void initialize_position(
   const RunInput& run_input,
   int& has_velocity_in_xyz,
-  int& number_of_types,
   Box& box,
   std::vector<Group>& group,
   Atom& atom)
@@ -483,14 +463,14 @@ void initialize_position(
     atom.cpu_type,
     run_input,
     NEP_File::is_nep_header(header.front()) && !spin_model);
-  number_of_types = static_cast<int>(atom.type_symbols.size());
 
   for (int m = 0; m < group.size(); ++m) {
     group[m].find_size(atom.number_of_atoms, m);
     group[m].find_contents(atom.number_of_atoms);
   }
 
-  find_type_size(atom);
+  atom.update_type_size();
+  atom.print_type_size();
 }
 
 void allocate_memory_gpu(std::vector<Group>& group, Atom& atom, GPU_Vector<double>& thermo)

@@ -48,7 +48,7 @@ void HNEMDEC::pre_run(
   if (compute == -1)
     return;
 
-  number_of_types = atom.cpu_type_size.size();
+  number_of_types = atom.type_symbols.size();
   if (compute > number_of_types) {
     PRINT_INPUT_ERROR("compute for HNEMDEC should be an integer between 0 and number_of_types.\n");
   }

@@ -117,20 +117,11 @@ void Replicate(const int r[3], Box& box, Atom& atoms, std::vector<Group>& groups
     new_atoms.cpu_spin_per_atom.begin(), new_atoms.cpu_spin_per_atom.end());
   atoms.cpu_spin_velocity_per_atom.assign(
     new_atoms.cpu_spin_velocity_per_atom.begin(), new_atoms.cpu_spin_velocity_per_atom.end());
-  for (int& i : atoms.cpu_type_size)
-    i = i * r[0] * r[1] * r[2];
+  atoms.update_type_size();
 
   print_line_1();
   printf("Replicate cell by %d * %d * %d.\n", r[0], r[1], r[2]);
   printf("Number of atoms is %d.\n", atoms.number_of_atoms);
-  int number_of_types = atoms.cpu_type_size.size();
-  if (number_of_types == 1) {
-    printf("There is only one atom type.\n");
-  } else {
-    printf("There are %d atom types.\n", number_of_types);
-  }
-  for (int m = 0; m < number_of_types; m++) {
-    printf("    %d atoms of type %d.\n", atoms.cpu_type_size[m], m);
-  }
+  atoms.print_type_size();
   print_line_2();
 }
