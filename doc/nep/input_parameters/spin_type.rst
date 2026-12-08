@@ -24,6 +24,7 @@ an explicit conflicting selection is rejected.
 
 All atom types are energy centers. Selected types have active spin coordinates and contribute to magnetic losses when labels are present.
 All atom types contribute to the geometric environment and retain their atomic forces.
+The magnetic radial coefficients are trained for every ordered element pair, including pairs of two excluded types.
 For excluded types, effective spins and magnetic forces are zero, and magnetic-force labels are ignored.
 The original data files need no modification.
 

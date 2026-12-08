@@ -1,7 +1,7 @@
 {
-  "model_sha256": "c153fb39c4ab649aa9d362f7a68779c12035919d24b25410f4525768cf3e4cfc",
+  "model_sha256": "e53f80e8b138fc21a10fe8133a10b1e37f71014ebdf598f5228e9862f4597d48",
   "dimension": 32,
-  "parameters": 4081,
+  "parameters": 4157,
   "cases": {
     "large": {
       "types": [

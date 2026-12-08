@@ -188,9 +188,10 @@ struct Layout {
             centers.push_back({primitive.offset + m, sector.offset + m, p - 1});
       }
   }
-  int parameter_count(int radial_channels) const
+  int parameter_count(int radial_weights_per_channel) const
   {
-    return channels * (radial_channels + path_count + static_cast<int>(primitives.size()) - 1);
+    return channels *
+           (radial_weights_per_channel + path_count + static_cast<int>(primitives.size()) - 1);
   }
 };
 

@@ -66,15 +66,15 @@ Magnetic descriptor
 The descriptor combines the central spin, neighboring spins, and local atomic geometry within :ref:`spin_cutoff <kw_spin_cutoff>`.
 It forms scalar invariants from local spin and geometric densities. The main choices are:
 
-* :ref:`spin_compress <kw_spin_compress>` sets the number of learned radial channels.
+* :ref:`spin_n_max <kw_spin_n_max>` sets the maximum magnetic radial channel index.
 * :ref:`spin_order <kw_spin_order>` sets the maximum polynomial degree of the spin inputs, including changes in moment magnitude.
 * :ref:`spin_l_max <kw_spin_l_max>` bounds the spatial and spin tensor ranks and, in SOC mode, the coupled rank.
 * :ref:`spin_soc <kw_spin_soc>` controls whether spin orientation couples to the local lattice orientation.
 * :ref:`spin_type <kw_spin_type>` selects the elements with active spin degrees of freedom.
 
-The spin descriptor reuses the structural angular radial coefficients with its own magnetic cutoff.
-The second :ref:`basis_size <kw_basis_size>` value also sets its radial basis; ``basis_size 8 8`` gives nine basis functions.
-The default spin settings are ``spin_compress 3``, ``spin_order 2``, ``spin_l_max 2``, and ``spin_soc 1``.
+The spin descriptor has independent radial coefficients for each ordered element pair and magnetic radial channel.
+:ref:`spin_basis_size <kw_spin_basis_size>` sets the Chebyshev order from 0 to 12 and defaults to the structural angular basis order.
+The default spin settings are ``spin_n_max 2``, ``spin_order 2``, ``spin_l_max 2``, and ``spin_soc 1``.
 Spin vectors are not normalized, and zero moments are supported.
 
 Symmetries
@@ -110,12 +110,12 @@ Original energy and atomic-force labels are retained; input files are unchanged.
 Model dimensions
 ================
 
-The magnetic dimension depends on :ref:`spin_compress <kw_spin_compress>`,
+The magnetic dimension depends on :ref:`spin_n_max <kw_spin_n_max>`,
 :ref:`spin_order <kw_spin_order>`, :ref:`spin_l_max <kw_spin_l_max>`, and :ref:`spin_soc <kw_spin_soc>`.
-The default ``spin_compress 3``, ``spin_l_max 2``, ``spin_order 2`` shape has
+The default ``spin_n_max 2``, ``spin_l_max 2``, ``spin_order 2`` shape has
 34 magnetic coordinates with SOC and 31 without SOC.
 
-All combinations of ``spin_compress 1--9``, ``spin_l_max 0--4``, ``spin_order 1--4``, and ``spin_soc 0/1`` are supported.
+All combinations of ``spin_n_max 0--8``, ``spin_l_max 0--4``, ``spin_order 1--4``, and ``spin_soc 0/1`` are supported.
 The limits are 236 magnetic and 339 combined structural and magnetic coordinates; the structural angular limit remains 90.
 
 .. _nep_spin_scaling:

@@ -74,9 +74,9 @@ extern "C" void nep_spin_launch_descriptor_v4(
   nep_spin::CompiledLayout layout;
   if (layout.edge_cached && r12_plane_size > 0) {
     float* cache = const_cast<float*>(descriptor_coefficients) +
-                   NUM_TYPES_JIT * NUM_TYPES_JIT * layout.channels * (BASIS_SIZE_ANGULAR_JIT + 1);
+                   NUM_TYPES_JIT * NUM_TYPES_JIT * layout.channels * (SPIN_BASIS_SIZE_JIT + 1);
     layout.edge_radial = cache;
-    nep_spin::cache_radial_edges<nep_spin::CompiledLayout, BASIS_SIZE_ANGULAR_JIT>
+    nep_spin::cache_radial_edges<nep_spin::CompiledLayout, SPIN_BASIS_SIZE_JIT>
       <<<(r12_plane_size + 127) / 128, 128>>>(
         atom_count,
         r12_plane_size,
@@ -107,8 +107,7 @@ extern "C" void nep_spin_launch_descriptor_v4(
       atom_count,
       struct_dim,
       NUM_TYPES_JIT,
-      N_MAX_ANGULAR_JIT,
-      BASIS_SIZE_ANGULAR_JIT,
+      SPIN_BASIS_SIZE_JIT,
       Box{},
       type,
       spin_type_active,
@@ -154,7 +153,7 @@ extern "C" void nep_spin_launch_force_v5(
   ForceLayout layout;
   if (layout.edge_cached)
     layout.edge_radial = descriptor_coefficients + NUM_TYPES_JIT * NUM_TYPES_JIT * layout.channels *
-                                                     (BASIS_SIZE_ANGULAR_JIT + 1);
+                                                     (SPIN_BASIS_SIZE_JIT + 1);
 #ifdef NEP_SPIN_WIDE_FORWARD
   const auto* radial = wide_radial;
 #else
@@ -169,8 +168,7 @@ extern "C" void nep_spin_launch_force_v5(
       atom_count,
       struct_dim,
       NUM_TYPES_JIT,
-      N_MAX_ANGULAR_JIT,
-      BASIS_SIZE_ANGULAR_JIT,
+      SPIN_BASIS_SIZE_JIT,
       Box{},
       type,
       spin_type_active,

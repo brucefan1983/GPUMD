@@ -77,8 +77,10 @@ Keywords
      - one spin cutoff or one cutoff per element, bounded by the NEP radial cutoff
    * - :ref:`spin_l_max <kw_spin_l_max>`
      - maximum spatial tensor rank used by the spin descriptor
-   * - :ref:`spin_compress <kw_spin_compress>`
-     - number of shared compressed radial channels
+   * - :ref:`spin_basis_size <kw_spin_basis_size>`
+     - Chebyshev order for the magnetic radial expansion
+   * - :ref:`spin_n_max <kw_spin_n_max>`
+     - maximum magnetic radial channel index
    * - :ref:`spin_order <kw_spin_order>`
      - maximum polynomial degree of primitive spin inputs
    * - :ref:`spin_soc <kw_spin_soc>`

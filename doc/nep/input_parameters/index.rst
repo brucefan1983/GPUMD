@@ -81,7 +81,8 @@ See :ref:`nep.in <nep_in>` for the input format and an example training setup.
    spin_wall
    spin_cutoff
    spin_l_max
-   spin_compress
+   spin_basis_size
+   spin_n_max
    spin_order
    spin_soc
    lambda_m
