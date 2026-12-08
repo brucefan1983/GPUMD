@@ -42,7 +42,7 @@ template <class Layout, bool CenterVirial = true, bool FuseChannels = false>
 void check(int n)
 {
   Layout v;
-  constexpr int dim = 96, types = 3, na = 4, basis = 8, neighbors = 6;
+  constexpr int dim = 96, types = 3, basis = 8, neighbors = 6;
   const int plane = neighbors * n,
             parameters = (types * types * (basis + 1) + v.path_count + v.center_count) * v.channels;
   int *type = allocate<int>(n), *active = allocate<int>(types);
@@ -87,7 +87,6 @@ void check(int n)
     n,
     30,
     types,
-    na,
     basis,
     Box{},
     type,
@@ -114,7 +113,6 @@ void check(int n)
       n,
       30,
       types,
-      na,
       basis,
       Box{},
       type,
