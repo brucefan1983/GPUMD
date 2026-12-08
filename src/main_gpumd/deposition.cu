@@ -23,7 +23,6 @@ Major contributors:
 
 #include "deposition.cuh"
 #include "model/atom.cuh"
-#include "model/read_xyz.cuh"
 #include "utilities/error.cuh"
 #include "utilities/nep_io/compact_nep.cuh"
 #include "utilities/read_file.cuh"

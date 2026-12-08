@@ -964,7 +964,7 @@ void LSQT::post_run(
 LSQT::LSQT(const std::vector<std::string>& tokens)
 {
   parse(tokens);
-  action_name = "lsqt";
+  action_name = "compute_lsqt";
 }
 
 void LSQT::parse(const std::vector<std::string>& tokens)

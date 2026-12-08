@@ -24,6 +24,7 @@ Major contributors:
 #include "error.cuh"
 #include "read_file.cuh"
 #include "utilities/nep_io/nep_file.cuh"
+#include <algorithm>
 #include <climits>
 #include <cmath>
 #include <cstdlib>
@@ -31,6 +32,7 @@ Major contributors:
 #include <ctype.h>
 #include <errno.h>
 #include <fstream>
+#include <iostream>
 
 int is_valid_int(const char* s, int* result)
 {
@@ -69,6 +71,42 @@ int is_valid_real(const char* s, double* result)
 }
 
 int is_valid_real(const std::string& s, double* result) { return is_valid_real(s.c_str(), result); }
+
+std::vector<std::string> get_potential_header(const std::string& filename_potential)
+{
+  std::ifstream input_potential(filename_potential);
+  if (!input_potential.is_open()) {
+    std::cout << "Error: cannot open " + filename_potential << std::endl;
+    exit(1);
+  }
+
+  std::vector<std::string> tokens = get_tokens(input_potential);
+  if (tokens.size() < 3) {
+    std::cout << "The first line of the potential file should have at least 3 items." << std::endl;
+    exit(1);
+  }
+
+  int number_of_types = get_int_from_token(tokens[1], __FILE__, __LINE__);
+  if (tokens.size() != 2 + number_of_types) {
+    std::cout << "The first line of the potential file should have " << number_of_types
+              << " atom symbols." << std::endl;
+    exit(1);
+  }
+
+  for (auto it = tokens.begin() + 2; it != tokens.end(); ++it) {
+    if (std::find(tokens.begin() + 2, it, *it) != it) {
+      PRINT_INPUT_ERROR("Duplicate element in the potential file header.");
+    }
+  }
+
+  return tokens;
+}
+
+std::vector<std::string> get_atom_symbols(const std::string& filename_potential)
+{
+  const auto tokens = get_potential_header(filename_potential);
+  return {tokens.begin() + 2, tokens.end()};
+}
 
 bool is_nep_charge_potential(const std::string& potential_file_name)
 {

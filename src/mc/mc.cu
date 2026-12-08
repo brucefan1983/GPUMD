@@ -25,7 +25,6 @@ Major contributors:
 #include "mc_ensemble_canonical.cuh"
 #include "mc_ensemble_sgc.cuh"
 #include "model/atom.cuh"
-#include "model/read_xyz.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_io/nep_file.cuh"

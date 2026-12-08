@@ -69,3 +69,18 @@ const RunInputLine* RunInput::find_first(const std::string& keyword) const
 }
 
 bool RunInput::contains(const std::string& keyword) const { return find_first(keyword) != nullptr; }
+
+std::string get_filename_potential(const RunInput& run_input)
+{
+  std::string filename_potential;
+  for (const auto& line : run_input.lines()) {
+    if (line.tokens.size() >= 2 && line.tokens[0] == "potential") {
+      filename_potential = line.tokens[1];
+    }
+  }
+  if (filename_potential.size() == 0) {
+    PRINT_INPUT_ERROR("There is no 'potential' keyword in run.in.");
+  } else {
+    return filename_potential;
+  }
+}
