@@ -29,6 +29,7 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_io/compact_nep.cuh"
+#include "utilities/nep_io/nep_file.cuh"
 #include "utilities/nep_io/nep_spin_model_file.cuh"
 #include "utilities/run_input.cuh"
 #include <algorithm>
@@ -271,35 +272,24 @@ static void read_xyz_line_2(
   }
 }
 
-void read_xyz_in_line_3(
+static void read_xyz_in_line_3(
   std::ifstream& input,
-  const int N,
   const int has_velocity_in_xyz,
   const bool has_mass,
   const bool has_charge,
-  const bool has_spin,
-  const bool has_spin_velocity,
   const int num_columns,
   const int* property_offset,
-  int& number_of_types,
-  std::vector<std::string>& atom_symbols,
-  std::vector<int>& cpu_type,
-  std::vector<double>& cpu_mass,
-  std::vector<float>& cpu_charge,
-  std::vector<double>& cpu_position_per_atom,
-  std::vector<double>& cpu_velocity_per_atom,
-  std::vector<double>& cpu_spin_per_atom,
-  std::vector<double>& cpu_spin_velocity_per_atom,
+  Atom& atom,
   std::vector<Group>& group)
 {
-  cpu_type.resize(N);
-  cpu_mass.resize(N);
-  cpu_charge.resize(N, 0.0);
-  cpu_position_per_atom.resize(N * 3);
-  cpu_velocity_per_atom.resize(N * 3);
-  cpu_spin_per_atom.resize(has_spin ? N * 3 : 0);
-  cpu_spin_velocity_per_atom.resize(has_spin ? N * 3 : 0, 0.0);
-  number_of_types = atom_symbols.size();
+  const int N = atom.number_of_atoms;
+  atom.cpu_type.resize(N);
+  atom.cpu_mass.resize(N);
+  atom.cpu_charge.resize(N, 0.0);
+  atom.cpu_position_per_atom.resize(N * 3);
+  atom.cpu_velocity_per_atom.resize(N * 3);
+  atom.cpu_spin_per_atom.resize(atom.has_spin ? N * 3 : 0);
+  atom.cpu_spin_velocity_per_atom.resize(atom.has_spin ? N * 3 : 0, 0.0);
 
   for (int m = 0; m < group.size(); ++m) {
     group[m].cpu_label.resize(N);
@@ -314,55 +304,49 @@ void read_xyz_in_line_3(
 
     const auto& symbol = tokens[property_offset[0]];
 
-    bool is_allowed_element = false;
-    for (int t = 0; t < number_of_types; ++t) {
-      if (symbol == atom_symbols[t]) {
-        cpu_type[n] = t;
-        is_allowed_element = true;
-      }
-    }
-    if (!is_allowed_element) {
+    atom.cpu_type[n] = atom.get_type(symbol);
+    if (atom.cpu_type[n] < 0) {
       PRINT_INPUT_ERROR("There is atom in model.xyz that is not allowed in the used potential.\n");
     }
 
     for (int d = 0; d < 3; ++d) {
-      cpu_position_per_atom[n + N * d] =
+      atom.cpu_position_per_atom[n + N * d] =
         get_double_from_token(tokens[property_offset[1] + d], __FILE__, __LINE__);
     }
 
     if (has_mass) {
-      cpu_mass[n] = get_double_from_token(tokens[property_offset[2]], __FILE__, __LINE__);
-      if (cpu_mass[n] <= 0) {
+      atom.cpu_mass[n] = get_double_from_token(tokens[property_offset[2]], __FILE__, __LINE__);
+      if (atom.cpu_mass[n] <= 0) {
         PRINT_INPUT_ERROR("Atom mass should > 0.");
       }
     } else {
-      cpu_mass[n] = Atom::default_mass(symbol);
+      atom.cpu_mass[n] = Atom::default_mass(symbol);
     }
 
     if (has_charge) {
-      cpu_charge[n] = get_double_from_token(tokens[property_offset[3]], __FILE__, __LINE__);
+      atom.cpu_charge[n] = get_double_from_token(tokens[property_offset[3]], __FILE__, __LINE__);
     }
 
     if (has_velocity_in_xyz) {
       const double A_per_fs_to_natural = TIME_UNIT_CONVERSION;
       for (int d = 0; d < 3; ++d) {
-        cpu_velocity_per_atom[n + N * d] =
+        atom.cpu_velocity_per_atom[n + N * d] =
           get_double_from_token(tokens[property_offset[4] + d], __FILE__, __LINE__) *
           A_per_fs_to_natural;
       }
     }
 
-    if (has_spin) {
+    if (atom.has_spin) {
       for (int d = 0; d < 3; ++d) {
-        cpu_spin_per_atom[n + N * d] =
+        atom.cpu_spin_per_atom[n + N * d] =
           get_double_from_token(tokens[property_offset[6] + d], __FILE__, __LINE__);
       }
     }
 
-    if (has_spin_velocity) {
+    if (atom.spin_velocity_initialized) {
       const double spin_velocity_to_natural = TIME_UNIT_CONVERSION;
       for (int d = 0; d < 3; ++d) {
-        cpu_spin_velocity_per_atom[n + N * d] =
+        atom.cpu_spin_velocity_per_atom[n + N * d] =
           get_double_from_token(tokens[property_offset[7] + d], __FILE__, __LINE__) *
           spin_velocity_to_natural;
       }
@@ -381,13 +365,10 @@ void read_xyz_in_line_3(
   }
 }
 
-void find_type_size(
-  const int N,
-  const int number_of_types,
-  const std::vector<int>& cpu_type,
-  std::vector<int>& cpu_type_size)
+static void find_type_size(Atom& atom)
 {
-  cpu_type_size.resize(number_of_types);
+  const int number_of_types = static_cast<int>(atom.type_symbols.size());
+  atom.cpu_type_size.assign(number_of_types, 0);
 
   if (number_of_types == 1) {
     printf("There is only one atom type.\n");
@@ -395,14 +376,11 @@ void find_type_size(
     printf("There are %d atom types.\n", number_of_types);
   }
 
-  for (int m = 0; m < number_of_types; m++) {
-    cpu_type_size[m] = 0;
-  }
-  for (int n = 0; n < N; n++) {
-    cpu_type_size[cpu_type[n]]++;
+  for (const int type : atom.cpu_type) {
+    ++atom.cpu_type_size[type];
   }
   for (int m = 0; m < number_of_types; m++) {
-    printf("    %d atoms of type %d.\n", cpu_type_size[m], m);
+    printf("    %d atoms of type %d.\n", atom.cpu_type_size[m], m);
   }
 }
 
@@ -421,7 +399,7 @@ std::string get_filename_potential(const RunInput& run_input)
   }
 }
 
-std::vector<std::string> get_atom_symbols(std::string& filename_potential)
+static std::vector<std::string> get_potential_header(const std::string& filename_potential)
 {
   std::ifstream input_potential(filename_potential);
   if (!input_potential.is_open()) {
@@ -442,13 +420,19 @@ std::vector<std::string> get_atom_symbols(std::string& filename_potential)
     exit(1);
   }
 
-  std::vector<std::string> atom_symbols(number_of_types);
-  for (int n = 0; n < number_of_types; ++n) {
-    atom_symbols[n] = tokens[2 + n];
+  for (auto it = tokens.begin() + 2; it != tokens.end(); ++it) {
+    if (std::find(tokens.begin() + 2, it, *it) != it) {
+      PRINT_INPUT_ERROR("Duplicate element in the potential file header.");
+    }
   }
 
-  input_potential.close();
-  return atom_symbols;
+  return tokens;
+}
+
+std::vector<std::string> get_atom_symbols(const std::string& filename_potential)
+{
+  const auto tokens = get_potential_header(filename_potential);
+  return {tokens.begin() + 2, tokens.end()};
 }
 
 void initialize_position(
@@ -466,9 +450,10 @@ void initialize_position(
     PRINT_INPUT_ERROR("Failed to open model.xyz.");
   }
 
-  std::vector<std::string> atom_symbols;
-  auto filename_potential = get_filename_potential(run_input);
-  atom_symbols = get_atom_symbols(filename_potential);
+  const auto filename_potential = get_filename_potential(run_input);
+  const auto header = get_potential_header(filename_potential);
+  atom.type_symbols.assign(header.begin() + 2, header.end());
+  const bool spin_model = NEP_Spin_Model_File::is_spin_model(filename_potential);
 
   read_xyz_line_1(input, atom.number_of_atoms);
   int property_offset[8] = {0, 0, 0, 0, 0, 0, 0, 0};
@@ -483,67 +468,29 @@ void initialize_position(
     has_charge,
     atom.has_spin,
     atom.spin_velocity_initialized,
-    NEP_Spin_Model_File::is_spin_model(filename_potential),
+    spin_model,
     num_columns,
     property_offset,
     group);
 
   read_xyz_in_line_3(
-    input,
-    atom.number_of_atoms,
-    has_velocity_in_xyz,
-    has_mass,
-    has_charge,
-    atom.has_spin,
-    atom.spin_velocity_initialized,
-    num_columns,
-    property_offset,
-    number_of_types,
-    atom_symbols,
-    atom.cpu_type,
-    atom.cpu_mass,
-    atom.cpu_charge,
-    atom.cpu_position_per_atom,
-    atom.cpu_velocity_per_atom,
-    atom.cpu_spin_per_atom,
-    atom.cpu_spin_velocity_per_atom,
-    group);
+    input, has_velocity_in_xyz, has_mass, has_charge, num_columns, property_offset, atom, group);
 
   input.close();
 
-  std::vector<bool> present(atom_symbols.size(), false);
-  for (const int type : atom.cpu_type) {
-    present[type] = true;
-  }
-  std::vector<std::string> present_symbols;
-  for (size_t t = 0; t < atom_symbols.size(); ++t) {
-    if (present[t]) {
-      present_symbols.push_back(atom_symbols[t]);
-    }
-  }
-  prepare_compact_nep_files(present_symbols, run_input);
-  const std::vector<std::string>& compact_species = get_compact_nep_species();
-  if (compact_species.size() > 0 && compact_species.size() < atom_symbols.size()) {
-    std::vector<int> type_map(atom_symbols.size(), -1);
-    for (size_t t = 0; t < atom_symbols.size(); ++t) {
-      if (present[t]) {
-        type_map[t] = get_compact_nep_type(atom_symbols[t]);
-      }
-    }
-    for (int& type : atom.cpu_type) {
-      type = type_map[type];
-    }
-    atom_symbols = compact_species;
-    number_of_types = atom_symbols.size();
-  }
+  prepare_compact_nep_files(
+    atom.type_symbols,
+    atom.cpu_type,
+    run_input,
+    NEP_File::is_nep_header(header.front()) && !spin_model);
+  number_of_types = static_cast<int>(atom.type_symbols.size());
 
   for (int m = 0; m < group.size(); ++m) {
     group[m].find_size(atom.number_of_atoms, m);
     group[m].find_contents(atom.number_of_atoms);
   }
 
-  atom.type_symbols = atom_symbols;
-  find_type_size(atom.number_of_atoms, number_of_types, atom.cpu_type, atom.cpu_type_size);
+  find_type_size(atom);
 }
 
 void allocate_memory_gpu(std::vector<Group>& group, Atom& atom, GPU_Vector<double>& thermo)

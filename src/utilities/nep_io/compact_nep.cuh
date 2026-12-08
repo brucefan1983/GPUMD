@@ -20,10 +20,12 @@ class RunInput;
 
 void register_compact_nep_required_species(const std::string& atom_symbol);
 void prepare_compact_nep_files(
-  const std::vector<std::string>& atom_symbols, const RunInput& run_input);
+  std::vector<std::string>& type_symbols,
+  std::vector<int>& types,
+  const RunInput& run_input,
+  const bool compactable);
 std::string get_compact_nep_filename(const std::string& filename);
 float get_original_nep_radial_cutoff(const std::string& filename, float fallback);
 std::string get_first_potential_filename(const RunInput& run_input);
-const std::vector<std::string>& get_compact_nep_species();
-int get_compact_nep_type(const std::string& atom_symbol);
+bool has_compact_nep_types();
 void remove_compact_nep_files();
