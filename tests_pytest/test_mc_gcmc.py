@@ -174,6 +174,13 @@ def _gcmc_run_in(mc_line, ensemble='nvt_lan 300 300 100'):
         (
             'potential nep_C.txt\n'
             'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto\n'
+            'add_indenter 1.0 plane z 10.0 hi 1 1 indenter.out\n'
+            'run 10\n',
+            'add_indenter is not supported with mc gcmc',
+        ),
+        (
+            'potential nep_C.txt\n'
+            'mc gcmc 10 1 300 300 0.5 1 1 C -7 12.011 auto\n'
             'dump_observer average 10 10 0 0\n'
             'run 10\n',
             'mc gcmc cannot be used together with dump_observer average',

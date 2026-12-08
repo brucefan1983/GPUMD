@@ -609,6 +609,8 @@ void GCMC_Driver::analyze_run(const RunInput& run_input)
       gcmc_line = n;
     } else if (tokens[0] == "deposit") {
       PRINT_INPUT_ERROR("mc gcmc cannot be used together with deposit.\n");
+    } else if (tokens[0] == "add_indenter") {
+      PRINT_INPUT_ERROR("add_indenter is not supported with mc gcmc.\n");
     } else if (tokens[0] == "dump_observer" && tokens.size() >= 2 && tokens[1] == "average") {
       PRINT_INPUT_ERROR("mc gcmc cannot be used together with dump_observer average.\n");
     } else if (tokens[0] == "run") {
