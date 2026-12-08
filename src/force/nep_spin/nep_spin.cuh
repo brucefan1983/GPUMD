@@ -188,6 +188,7 @@ private:
     int max_neighbors_global = 0;
     int max_neighbors_angular = 0;
     int neighbor_capacity = 0;
+    int spin_basis_size = 0;
     int spin_compress = 0;
     int spin_order = 0;
     int spin_soc = 0;

@@ -44,7 +44,8 @@ Spin_Parameters::Spin_Parameters(const ParameterInput& input)
   calculate_spin_dimensions();
   calculate_nep_model_parameters(*this, dim_spin, 0, 1, 1);
   nep_spin::Layout layout(spin_compress, spin_l_max, spin_order, spin_soc);
-  number_of_variables_spin_projection = layout.parameter_count(n_max_angular + 1);
+  number_of_variables_spin_projection =
+    layout.independent_parameter_count(num_types, spin_basis_size + 1);
   number_of_variables_descriptor += number_of_variables_spin_projection;
   printf(
     "Spin layout: %d paths, %d tensor components, %d output columns.\n",
@@ -228,8 +229,8 @@ void Spin_Parameters::validate_spin_parameters()
     const char* message =
       NEP_Spin_Model_File::angular_rank_error(L_max, has_q_123, has_q_233, has_q_134))
     PRINT_INPUT_ERROR(message);
-  if (spin_basis_size != basis_size_angular) {
-    PRINT_INPUT_ERROR("spin_basis_size must be equal to the structural angular basis_size.\n");
+  if (spin_basis_size < 0 || spin_basis_size > 12) {
+    PRINT_INPUT_ERROR("spin_basis_size must be in [0, 12].\n");
   }
   if (
     spin_compress < 1 || spin_compress > 9 || spin_l_max < 0 || spin_l_max > 4 || spin_order < 1 ||

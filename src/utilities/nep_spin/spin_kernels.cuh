@@ -235,21 +235,13 @@ __device__ inline void displacement(
       r[d] = delta[d];
   }
 }
-// Contract the shared angular coefficients with the channel mix once per model evaluation.
-// B[p,c,k] = sum_a angular[p,a,k] mix[a,c]; reuse B in forward and adjoint kernels.
+// Copy independent per-pair spin radial coefficients into the active evaluation precision.
 template <class Real>
-static __global__ void contract_radial(
-  int count, int channels, int na, int basis, const float* angular, const float* mix, Real* result)
+static __global__ void copy_spin_radial(int count, const float* src, Real* dst)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= count)
-    return;
-  const int k = i % (basis + 1), c = (i / (basis + 1)) % channels;
-  const int pair = i / ((basis + 1) * channels);
-  Real value = 0;
-  for (int a = 0; a <= na; ++a)
-    value += Real(angular[(pair * (na + 1) + a) * (basis + 1) + k]) * mix[a * channels + c];
-  result[i] = value;
+  if (i < count)
+    dst[i] = Real(src[i]);
 }
 // Materialize only the contracted value and derivative, not the much larger
 // basis/harmonic tables. All channels and both passes share each edge evaluation.
@@ -407,7 +399,7 @@ static __global__ void descriptors(
   SpinValue<Real> phi_i[Layout::spin_capacity];
   read_spin(n, i, type, active, spins, s);
   primitives_at<false>(v, s, phi_i);
-  const float* weights = parameters + (na + 1) * v.channels;
+  const float* weights = parameters + types * types * v.channels * (basis + 1);
   const float* center = weights + v.path_count * v.channels;
   Real density[WarpDensity ? 1 : geometry][WarpDensity ? 1 : spin] = {};
   Real sums[WarpDensity ? (elements + lanes - 1) / lanes : 1] = {};
@@ -681,7 +673,7 @@ static __global__ void forces(
   constexpr int neighbor_offset = 4 * harmonics_per_channel;
   constexpr int adjoint_size = neighbor_offset + 9 * harmonics_per_channel;
   __shared__ volatile Real edge_pull[Quadratic ? adjoint_size * groups * channels : 1];
-  const float* weights = parameters + (na + 1) * v.channels;
+  const float* weights = parameters + types * types * v.channels * (basis + 1);
   const float* center = weights + v.path_count * v.channels;
   // Reuse each edge geometry across the channels in this batch.
   for (int channel = 0; channel < channel_count; ++channel) {

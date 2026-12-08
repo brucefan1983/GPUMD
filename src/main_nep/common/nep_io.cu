@@ -128,7 +128,8 @@ static void read_nep_restart_file(
   const int num_parameters =
     expected_count ? expected_count
                    : ann_size + (num_radial_basis + num_angular_basis) * num_types * num_types;
-  if (!(input >> token >> count) || token != "parameters" || count != num_parameters) {
+  const char* parameter_block = para.model_name == "nep_spin" ? "independent_spin_parameters" : "parameters";
+  if (!(input >> token >> count) || token != parameter_block || count != num_parameters) {
     PRINT_INPUT_ERROR((filename + ": invalid parameter count.").c_str());
   }
   if (mu != nullptr) {
@@ -282,7 +283,8 @@ void write_nep_restart(
   for (double value : para.energy_reference) {
     fprintf(file, " %.17g", value);
   }
-  fprintf(file, "\nparameters %d\n", para.number_of_variables);
+  const char* parameter_block = para.model_name == "nep_spin" ? "independent_spin_parameters" : "parameters";
+  fprintf(file, "\n%s %d\n", parameter_block, para.number_of_variables);
   for (int n = 0; n < para.number_of_variables; ++n) {
     fprintf(file, "%.9g %.9g\n", mu[n], sigma[n]);
   }

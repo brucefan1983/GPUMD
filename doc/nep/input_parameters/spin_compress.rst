@@ -5,7 +5,7 @@
 ``spin_compress``
 ======================
 
-This keyword sets the shared latent radial rank of the spin descriptor.
+This keyword sets the number of independent radial channels per ordered element pair of the spin descriptor.
 
 Syntax
 ------

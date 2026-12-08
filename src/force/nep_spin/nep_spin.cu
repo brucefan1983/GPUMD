@@ -1225,7 +1225,7 @@ void NEP_Spin::launch_spin_descriptors(
         offset,
         model.num_types,
         model.n_max_angular,
-        model.basis_size_angular,
+        model.spin_basis_size,
         box,
         type.data(),
         data.spin_type_active.data(),
@@ -1296,7 +1296,7 @@ void NEP_Spin::launch_spin_forces(
       model.struct_descriptor_dim,
       model.num_types,
       model.n_max_angular,
-      model.basis_size_angular,
+      model.spin_basis_size,
       box,
       type.data(),
       data.spin_type_active.data(),
@@ -1509,6 +1509,7 @@ void NEP_Spin::read_model(const char* file_potential)
   model_.body.has_q_233 = file.l_max[5] != 0;
   model_.body.has_q_134 = file.l_max[6] != 0;
   model_.hidden_neurons = file.num_neurons;
+  model_.spin_basis_size = file.spin_basis_size;
   model_.spin_compress = file.spin_compress;
   model_.spin_cutoff_by_type.assign(file.spin_cutoff.begin(), file.spin_cutoff.end());
   model_.spin_cutoff = *std::max_element(file.spin_cutoff.begin(), file.spin_cutoff.end());
@@ -1530,13 +1531,15 @@ void NEP_Spin::read_model(const char* file_potential)
     !nep_spin::needs_wide_forward(model_.spin_soc, l, file.spin_order));
   const float* projection =
     file.parameters.data() + file.parameters.size() - file.projection_parameter_count;
+  const int radial_count =
+    model_.num_types * model_.num_types * model_.spin_compress * (model_.spin_basis_size + 1);
   data_.spin_layout.initialize(
     model_.spin_compress,
     l,
     model_.spin_order,
     model_.spin_soc,
     lanes,
-    projection + (file.n_max[1] + 1) * file.spin_compress,
+    projection + radial_count,
     warp_density,
     cache_rows);
   model_.spin_moment_count = data_.spin_layout.view.components * model_.spin_compress;
@@ -1583,16 +1586,10 @@ void NEP_Spin::read_model(const char* file_potential)
     data_.spin_walls.resize(file.spin_walls.size());
     data_.spin_walls.copy_from_host(file.spin_walls.data());
   }
-  // MD keeps model parameters fixed: contract once, then reuse on every step.
-  const int radial_count =
-    model_.num_types * model_.num_types * model_.spin_compress * (model_.basis_size_angular + 1);
-  auto contract = [&](auto* output) {
-    nep_spin::contract_radial<<<(radial_count + 127) / 128, 128>>>(
+  // MD keeps model parameters fixed: stage independent c_spin once, then reuse on every step.
+  auto stage_radial = [&](auto* output) {
+    nep_spin::copy_spin_radial<<<(radial_count + 127) / 128, 128>>>(
       radial_count,
-      model_.spin_compress,
-      model_.n_max_angular,
-      model_.basis_size_angular,
-      data_.parameters.data() + model_.ann_parameter_count + model_.radial_parameter_count,
       data_.parameters.data() + model_.model_parameter_count -
         model_.spin_projection_parameter_count,
       output);
@@ -1600,10 +1597,10 @@ void NEP_Spin::read_model(const char* file_potential)
   };
   if (nep_spin::needs_wide_forward(model_.spin_soc, file.spin_l_max, model_.spin_order)) {
     data_.wide_radial.resize(radial_count);
-    contract(data_.wide_radial.data());
+    stage_radial(data_.wide_radial.data());
   } else {
     data_.radial_coefficients.resize(radial_count);
-    contract(data_.radial_coefficients.data());
+    stage_radial(data_.radial_coefficients.data());
   }
   data_.spin_type_active.resize(model_.spin_type_active.size());
   data_.spin_type_active.copy_from_host(model_.spin_type_active.data());

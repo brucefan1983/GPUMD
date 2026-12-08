@@ -180,13 +180,15 @@ bool NEP_Spin_Model_File::read(std::istream& input, std::string& error)
 
   int scaler_flag;
   if (
-    !scalar("spin_basis_size", basis_size[1], basis_size[1], spin_basis_size) ||
+    !scalar("spin_basis_size", 0, 12, spin_basis_size) ||
     !scalar("spin_l_max", 0, 4, spin_l_max) || !scalar("spin_compress", 1, 9, spin_compress) ||
     !scalar("spin_order", 1, 4, spin_order) || !scalar("spin_soc", 0, 1, spin_soc) ||
     !scalar("spin_scaler", 1, 1, scaler_flag))
     return false;
+  const nep_spin::Layout spin_layout(spin_compress, spin_l_max, spin_order, spin_soc);
   projection_parameter_count =
-    nep_spin::Layout(spin_compress, spin_l_max, spin_order, spin_soc).parameter_count(n_max[1] + 1);
+    spin_layout.independent_parameter_count(types, spin_basis_size + 1);
+  const int legacy_projection_count = spin_layout.parameter_count(n_max[1] + 1);
   f = field("spin_cutoff", 1, types);
   if (!f)
     return false;
@@ -264,10 +266,12 @@ bool NEP_Spin_Model_File::read(std::istream& input, std::string& error)
   dim = dim_struct + dim_spin;
   if (dim_angular > 90 || dim > MAX_DIM_SPIN)
     return fail(error, "descriptor dimensions exceed the supported Spin shape.");
-  const int parameter_count =
-    (dim + 2) * num_neurons * types + 1 +
-    types * types * ((n_max[0] + 1) * (basis_size[0] + 1) + (n_max[1] + 1) * (basis_size[1] + 1)) +
-    projection_parameter_count;
+  const int ann_count = (dim + 2) * num_neurons * types + 1;
+  const int radial_count = types * types * (n_max[0] + 1) * (basis_size[0] + 1);
+  const int angular_count = types * types * (n_max[1] + 1) * (basis_size[1] + 1);
+  const int base_count = ann_count + radial_count + angular_count;
+  const int parameter_count = base_count + projection_parameter_count;
+  const int legacy_parameter_count = base_count + legacy_projection_count;
   auto block = [&](const char* name, int count, std::vector<float>& values, bool positive) {
     const auto* b = doc.find_block(name);
     if (!b || b->values.size() != size_t(count))
@@ -279,8 +283,52 @@ bool NEP_Spin_Model_File::read(std::istream& input, std::string& error)
     }
     return true;
   };
-  return block("parameters", parameter_count, parameters, false) &&
-         block("q_scaler", dim, q_scaler, true) &&
+  const auto* pblock = doc.find_block("parameters");
+  if (!pblock)
+    return fail(error, "incorrect count in block 'parameters'.");
+  const bool independent = doc.find_field("spin_radial") != nullptr;
+  if (independent) {
+    f = field("spin_radial", 1, 1);
+    if (!f || f->values[0] != "independent")
+      return fail(error, "unknown spin_radial layout.");
+  }
+  if (independent) {
+    if (!block("parameters", parameter_count, parameters, false))
+      return false;
+  } else if (spin_basis_size == basis_size[1] && pblock->values.size() == size_t(legacy_parameter_count)) {
+    const auto& raw = pblock->values;
+    parameters.resize(parameter_count);
+    for (int i = 0; i < base_count; ++i) {
+      if (!to_float(raw[i], parameters[i]))
+        return fail(error, "invalid value in block 'parameters'.");
+    }
+    const int na = n_max[1] + 1;
+    const int basis = spin_basis_size + 1;
+    const int c_spin_count = types * types * spin_compress * basis;
+    const int angular_offset = ann_count + radial_count;
+    const int legacy_mix_offset = base_count;
+    for (int pair = 0; pair < types * types; ++pair) {
+      for (int c = 0; c < spin_compress; ++c) {
+        for (int k = 0; k < basis; ++k) {
+          double sum = 0.0;
+          for (int a = 0; a < na; ++a)
+            sum += raw[angular_offset + (pair * na + a) * basis + k] *
+                   raw[legacy_mix_offset + a * spin_compress + c];
+          if (!to_float(sum, parameters[base_count + (pair * spin_compress + c) * basis + k]))
+            return fail(error, "invalid value in block 'parameters'.");
+        }
+      }
+    }
+    const int legacy_tail_offset = base_count + na * spin_compress;
+    const int tail_count = legacy_parameter_count - legacy_tail_offset;
+    for (int i = 0; i < tail_count; ++i) {
+      if (!to_float(raw[legacy_tail_offset + i], parameters[base_count + c_spin_count + i]))
+        return fail(error, "invalid value in block 'parameters'.");
+    }
+  } else {
+    return fail(error, "incorrect count in block 'parameters'.");
+  }
+  return block("q_scaler", dim, q_scaler, true) &&
          doc.check_unhandled(handled, {"parameters", "q_scaler"}, error);
 }
 

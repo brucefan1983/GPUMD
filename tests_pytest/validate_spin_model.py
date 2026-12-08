@@ -221,7 +221,7 @@ def main():
         ('order','spin_order 2','spin_order 5'),
         ('rank','spin_l_max 2','spin_l_max 5'),
         ('soc','spin_order 2','spin_order 2\nspin_soc 2'),
-        ('basis','spin_order 2','spin_order 2\nspin_basis_size 7'),
+        ('basis','spin_order 2','spin_order 2\nspin_basis_size 13'),
         ('degree','spin_order 2','spin_degree 2'),
         ('initial-para','spin_order 2','spin_order 2\ninitial_para 1'),
         ('version','spin_version 1','spin_version 2'),
@@ -232,14 +232,14 @@ def main():
         result = run(NEP,directory)
         (directory/'stdout.log').write_text(result.stdout+result.stderr)
         assert result.returncode != 0, label
-    # Train the default 64-column model, reload, and preserve zero-variance restart.
+    # Train a 64-column model with independent spin basis width, then reload and restart.
     ref=json.loads((FIXTURE/'c3l2s2.json').read_text())
     xyz=''.join(training_xyz(c) for c in ref['cases'].values())
-    text=INPUT.format(C=3,L=2,S=2)
+    text=INPUT.format(C=3,L=2,S=2) + "spin_basis_size 6\n"
     train=args.workdir/'training'
     execute(train,text,xyz)
     model=(train/'nep.txt').read_text()
-    assert '\nspin_version 1\n' in model and '@ parameters 7270\n' in model
+    assert '\nspin_version 1\n' in model and '@ parameters 7444\n' in model
     assert all(math.isfinite(float(x)) for line in (train/'loss.out').read_text().splitlines()
                if not line.startswith('#') for x in line.split())
     execute(args.workdir/'trained-prediction',text+'prediction 1\n',xyz,model)
@@ -251,25 +251,29 @@ def main():
         assert max_error(md[field],[x[:3] for x in columns(pred/(field+'_train.out'),6)[:4]]) < 2e-4
     lines=model.splitlines()
     start=next(i+1 for i,l in enumerate(lines) if l.startswith('@ parameters '))
-    parameters=lines[start:start+7270]
+    parameters=lines[start:start+7444]
     restart=args.workdir/'restart';restart.mkdir()
     (restart/'nep.txt').write_text(model)
     (restart/'nep.in').write_text(text)
     (restart/'train.xyz').write_text(xyz)
     reference=next(l.split(' ',1)[1] for l in lines if l.startswith('energy_reference '))
-    (restart/'nep.restart').write_text('nep_restart\nenergy_reference 3 '+reference+'\nparameters 7270\n'+''.join(v+' 0\n' for v in parameters))
+    state = 'nep_restart\nenergy_reference 3 ' + reference + '\n{} 7444\n' + ''.join(v+' 0\n' for v in parameters)
+    (restart/'nep.restart').write_text(state.format('parameters'))
+    incompatible = run(NEP,restart)
+    assert incompatible.returncode and 'invalid parameter count' in incompatible.stderr
+    (restart/'nep.restart').write_text(state.format('independent_spin_parameters'))
     result=run(NEP,restart)
     (restart/'stdout.log').write_text(result.stdout+result.stderr)
     assert result.returncode == 0,result.stdout+result.stderr
     resumed=(restart/'nep.txt').read_text()
     resumed_lines = resumed.splitlines()
     assert resumed_lines[:start] == lines[:start], 'Restart changed model metadata'
-    assert resumed_lines[start+7270:] == lines[start+7270:], 'Restart changed scalers'
+    assert resumed_lines[start+7444:] == lines[start+7444:], 'Restart changed scalers'
     restart_error = max_error(list(map(float,parameters)),
-                              list(map(float,resumed_lines[start:start+7270])))
+                              list(map(float,resumed_lines[start:start+7444])))
     # SNES recombination can move a zero-variance mean by one FP32 ULP.
     assert restart_error < 1e-7, restart_error
-    report['training']={'parameters':7270,'dimension':64,'restart_max_abs':restart_error,
+    report['training']={'parameters':7444,'dimension':64,'restart_max_abs':restart_error,
                         'restart_scalers':'identical','generations':2}
     (args.workdir/'report.json').write_text(json.dumps(report,indent=2)+'\n')
     print('Spin native runtime, training, prediction and restart passed',flush=True)

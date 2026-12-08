@@ -78,7 +78,7 @@ Keywords
    * - :ref:`spin_l_max <kw_spin_l_max>`
      - maximum spatial tensor rank used by the spin descriptor
    * - :ref:`spin_compress <kw_spin_compress>`
-     - number of shared compressed radial channels
+     - number of magnetic radial channels
    * - :ref:`spin_order <kw_spin_order>`
      - maximum polynomial degree of primitive spin inputs
    * - :ref:`spin_soc <kw_spin_soc>`
