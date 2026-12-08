@@ -14,7 +14,7 @@ This keyword requires a short-range energy NEP (``model nep``) in the
 can be used with canonical MC, but not with SGC or VCSGC MC in the same :ref:`run <kw_run>`.
 
 The following keywords are incompatible with all three MC ensembles within the same run:
-``dump_dipole``, ``dump_polarizability``, ``compute_extrapolation``, and ``plumed``;
+``dump_dipole``, ``dump_polarizability``, ``compute_extrapolation``, ``add_spring``, and ``plumed``;
 all time-correlation and transport methods (``compute_dos``, ``compute_msd``,
 ``compute_sdc``, ``compute_ic``, ``compute_hac``, ``compute_viscosity``,
 ``compute_shc``, ``compute_hnemd``, ``compute_hnemdec``, ``compute_gkma``,

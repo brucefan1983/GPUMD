@@ -423,7 +423,7 @@ void Measure::pre_run(
         action_name == "compute_hnemd" || action_name == "compute_hac" ||
         action_name == "compute_msd" || action_name == "compute_sdc" ||
         action_name == "compute_shc" || action_name == "compute_viscosity" ||
-        action_name == "compute_lsqt" || action_name == "plumed") {
+        action_name == "compute_lsqt" || action_name == "plumed" || action_name == "add_spring") {
         PRINT_INPUT_ERROR((action_name + " is incompatible with mc within a run.").c_str());
       }
     }
