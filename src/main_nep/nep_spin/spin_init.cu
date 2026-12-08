@@ -111,20 +111,10 @@ void NEP_Spin_Model::initialize_search(
   }
 
   for (int pair = 0; pair < type_pairs; ++pair) {
-    const int t1 = pair / para.num_types;
-    const int t2 = pair % para.num_types;
-    const bool pair_active = para.spin_type_active[t1] || para.spin_type_active[t2];
     for (int c = 0; c < spin_channels; ++c) {
       for (int k = 0; k < spin_basis_count; ++k) {
         const int index = spin_offset + (pair * spin_channels + c) * spin_basis_count + k;
-        const float draw = normal(rng);
-        if (pair_active) {
-          mu[index] = dct_base[c * spin_basis_count + k] + draw * spin_noise;
-          sigma[index] = para.sigma0 * descriptor_scale;
-        } else {
-          mu[index] = 0.0f;
-          sigma[index] = 0.0f;
-        }
+        mu[index] = dct_base[c * spin_basis_count + k] + normal(rng) * spin_noise;
       }
     }
   }

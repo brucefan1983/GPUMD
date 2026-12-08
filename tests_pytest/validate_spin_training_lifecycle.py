@@ -119,6 +119,34 @@ def validate_inactive_input(root, config, model, restart):
     return "raw and zeroed inputs agree; energy/atomic-force labels and input files preserved"
 
 
+def check_inactive_pair(root, fresh, model):
+    # Fe/Ge fixture: two four-neuron ANNs, one output bias, and one structural
+    # radial and angular coefficient per pair. Ge-Ge is the fourth pair.
+    channels = 2
+    ann = 2 * 4 * (len(scalers(model)) + 2) + 1
+    ge_ge = ann + 4 * 2 + 3 * channels
+    restart = (fresh / "nep.restart").read_text().splitlines()
+    first = next(i + 1 for i, row in enumerate(restart) if row.startswith("parameters "))
+    sigmas = [float(row.split()[1]) for row in restart[first+ge_ge:first+ge_ge+channels]]
+    assert len(sigmas) == channels and all(s > 0 for s in sigmas), sigmas
+
+    xyz = """2
+Lattice="24 0 0 0 24 0 0 0 24" Properties=species:S:1:pos:R:3:force:R:3:spin:R:3:mforce:R:3 energy=0
+Ge 1 1 1 0 0 0 1 0 0 0 0 0
+Ge 3 1 1 0 0 0 0 1 0 0 0 0
+"""
+    lines = model.splitlines()
+    first = next(i + 1 for i, row in enumerate(lines) if row.startswith("@ parameters "))
+    energies = []
+    for weight in (0, 1):
+        lines[first+ge_ge] = str(weight)
+        result = predict(root / f"ge_pair_{weight}", "\n".join(lines) + "\n", xyz, CONFIG)
+        assert result["mforce"] == [[0.0] * 3] * 2
+        energies.append(result["energy"][0][0])
+    assert abs(energies[1] - energies[0]) > 1e-7, energies
+    return {"sigma": sigmas, "energy_per_atom": energies}
+
+
 def validate(root):
     report = {}
     for name, config in (("fe_only", CONFIG), ("all_types", NO_MASKS)):
@@ -150,6 +178,7 @@ def validate(root):
         # An exported import model must also be accepted with omitted input masks.
         predict(root / (name + "_import_reload"), (imported / "nep.txt").read_text())
         if name == "fe_only":
+            report["inactive_pair"] = check_inactive_pair(root, fresh, model)
             execute(root / "unsupported_version", NO_MASKS + "prediction 1\n",
                     model=model.replace("spin_version 1\n", "spin_version 3\n"),
                     error="invalid integer in 'spin_version'")
