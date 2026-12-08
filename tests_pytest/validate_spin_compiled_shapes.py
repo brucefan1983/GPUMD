@@ -31,12 +31,12 @@ def main():
     cases = json.loads((FIXTURE/'c3l2s2.json').read_text())['cases']
     xyz = ''.join(training_xyz(case) for case in cases.values())
     # FP64 autograd reference for the seeded models below: E/atom, first Fe
-    # force and magnetic force, then the six symmetric virial components/atom.
+    # force and magnetic force, then the nine Cartesian virial components/atom.
     triclinic_reference = {
         3: [-0.093372810, 0.008088197, 0.004969645, 0.004590185, 0.068694857, -0.036129852, 0.097424615,
-            -0.015086823, -0.011065506, -0.003353500, 0.006059121, 0.004509304, 0.000060084],
+            -0.015086823, 0.006408705, -0.000218914, 0.005709537, -0.011065506, 0.004483228, 0.000339082, 0.004535380, -0.003353500],
         4: [-0.069951015, 0.010821427, -0.013008111, 0.003552373, -0.038673555, 0.018705025, -0.051425240,
-            0.016128310, 0.001791774, 0.013009128, 0.000144274, -0.000484273, 0.001359799],
+            0.016128310, 0.000278577, 0.001280042, 0.000009971, 0.001791774, -0.000612517, 0.001439555, -0.000356028, 0.013009128],
     }
     report = {}
     for C,L,S,response,tail in [
@@ -76,7 +76,7 @@ def main():
             atom = sum(len(case['types']) for case in list(cases.values())[:frame])
             actual = []
             for field, row, width in [('energy',frame,1), ('force',atom,3),
-                                      ('mforce',atom,3), ('virial',frame,6)]:
+                                      ('mforce',atom,3), ('virial',frame,9)]:
                 lines = (dirs[1]/f'{field}_train.out').read_text().splitlines()
                 actual.extend(map(float, lines[row].split()[:width]))
             errors['triclinic_FP64'] = maximum_error(actual, triclinic_reference[L])
