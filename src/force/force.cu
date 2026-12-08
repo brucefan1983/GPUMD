@@ -32,8 +32,6 @@ Major contributors:
 #include "force/eam/eam_alloy.cuh"
 #include "force/fcp/fcp.cuh"
 #include "model/atom.cuh"
-#include "utilities/read_file.cuh"
-#include "utilities/run_input.cuh"
 #ifdef GPUMD_WPE_ENABLED
 #include "wpe_adapter.cuh"
 #endif
@@ -58,6 +56,8 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_io/nep_file.cuh"
+#include "utilities/read_file.cuh"
+#include "utilities/run_input.cuh"
 #include <cstring>
 #include <fstream>
 #include <vector>

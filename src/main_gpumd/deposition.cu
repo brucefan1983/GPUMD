@@ -546,7 +546,7 @@ void Deposition::initialize(const RunInput& run_input)
 
   initialize_rng();
 
-  std::string potential_filename = get_filename_potential(run_input);
+  std::string potential_filename = get_last_potential_filename(run_input);
   atom_symbols = get_atom_symbols(potential_filename);
 
   std::ifstream model_input("model.xyz");

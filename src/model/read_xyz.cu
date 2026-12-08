@@ -379,7 +379,7 @@ void initialize_position(
     PRINT_INPUT_ERROR("Failed to open model.xyz.");
   }
 
-  const auto filename_potential = get_filename_potential(run_input);
+  const auto filename_potential = get_last_potential_filename(run_input);
   const auto header = get_potential_header(filename_potential);
   atom.type_symbols.assign(header.begin() + 2, header.end());
   const bool spin_model = NEP_Spin_Model_File::is_spin_model(filename_potential);

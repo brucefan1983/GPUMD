@@ -32,7 +32,6 @@ Major contributors:
 #include <ctype.h>
 #include <errno.h>
 #include <fstream>
-#include <iostream>
 
 int is_valid_int(const char* s, int* result)
 {
@@ -76,21 +75,19 @@ std::vector<std::string> get_potential_header(const std::string& filename_potent
 {
   std::ifstream input_potential(filename_potential);
   if (!input_potential.is_open()) {
-    std::cout << "Error: cannot open " + filename_potential << std::endl;
-    exit(1);
+    PRINT_INPUT_ERROR(("Cannot open " + filename_potential).c_str());
   }
 
   std::vector<std::string> tokens = get_tokens(input_potential);
   if (tokens.size() < 3) {
-    std::cout << "The first line of the potential file should have at least 3 items." << std::endl;
-    exit(1);
+    PRINT_INPUT_ERROR("The first line of the potential file should have at least 3 items.");
   }
 
-  int number_of_types = get_int_from_token(tokens[1], __FILE__, __LINE__);
-  if (tokens.size() != 2 + number_of_types) {
-    std::cout << "The first line of the potential file should have " << number_of_types
-              << " atom symbols." << std::endl;
-    exit(1);
+  const int number_of_types = get_int_from_token(tokens[1], __FILE__, __LINE__);
+  if (number_of_types <= 0 || static_cast<size_t>(number_of_types) != tokens.size() - 2) {
+    const auto message = "The first line of the potential file should have " +
+                         std::to_string(number_of_types) + " atom symbols.";
+    PRINT_INPUT_ERROR(message.c_str());
   }
 
   for (auto it = tokens.begin() + 2; it != tokens.end(); ++it) {

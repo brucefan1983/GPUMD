@@ -39,4 +39,4 @@ private:
   std::vector<RunInputLine> lines_;
 };
 
-std::string get_filename_potential(const RunInput& run_input);
+std::string get_last_potential_filename(const RunInput& run_input);
