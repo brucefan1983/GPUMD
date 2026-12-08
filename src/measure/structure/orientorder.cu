@@ -668,7 +668,6 @@ void OrientOrder::end_of_step(
     num_atoms_,
     rc_,
     box,
-    atom.type,
     atom.position_per_atom,
     cell_scan_,
     cell_count,

@@ -280,7 +280,6 @@ void ADF::end_of_step(
     num_atoms_,
     rc_max_,
     box,
-    atom.type,
     atom.position_per_atom,
     cell_scan_,
     cell_count,

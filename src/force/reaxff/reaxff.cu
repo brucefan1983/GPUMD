@@ -233,7 +233,7 @@ void ReaxFFEngine<real>::compute(
     PRINT_INPUT_ERROR(msg);
   }
 
-  neighbor_manager_.update(N, box, type, position);
+  neighbor_manager_.update(N, box, position);
   const GPU_Vector<int>& NN = neighbor_manager_.get_candidate_NN();
   const GPU_Vector<int>& NL = neighbor_manager_.get_candidate_NL();
 

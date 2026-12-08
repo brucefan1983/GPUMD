@@ -602,40 +602,7 @@ void Force::compute(
   const std::vector<Group>& group,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
-{
-  check_force_array_sizes(
-    number_of_atoms, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
-  prepare_compute(
-    number_of_atoms,
-    box,
-    position_per_atom,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom,
-    nullptr);
-  compute_potentials(
-    number_of_atoms,
-    box,
-    position_per_atom,
-    type,
-    group,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom);
-}
-
-void Force::compute(
-  const int number_of_atoms,
-  Box& box,
-  GPU_Vector<double>& position_per_atom,
-  GPU_Vector<int>& type,
-  const std::vector<Group>& group,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& velocity_per_atom,
-  GPU_Vector<double>& mass_per_atom,
   int* position_image)
 {
   check_force_array_sizes(
@@ -672,8 +639,6 @@ void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)
       atom.potential_per_atom,
       atom.force_per_atom,
       atom.virial_per_atom,
-      atom.velocity_per_atom,
-      atom.mass,
       position_image);
     return;
   }

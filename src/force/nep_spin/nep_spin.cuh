@@ -255,12 +255,7 @@ private:
     // The local spin list is a subset of this buffered list until its next rebuild.
     int occupied_slots() const { return max_neighbors_; }
     double get_skin() const { return skin_; }
-    void find_neighbor_global(
-      const int n,
-      double rc,
-      Box& box,
-      const GPU_Vector<int>& type,
-      const GPU_Vector<double>& position);
+    void find_neighbor_global(const int n, double rc, Box& box, const GPU_Vector<double>& position);
 
   private:
     static constexpr double skin_ = 1.0;
@@ -286,6 +281,7 @@ private:
 
   template <int atoms_per_warp, int edge_lanes, bool l4_q222_only>
   void launch_force_angular_warp(
+    const int N,
     const NEP_Spin::ParaMB& paramb,
     const NEP_Spin::ANN& ann,
     const Box& box,
@@ -299,6 +295,7 @@ private:
     const std::size_t shared_size);
 
   void launch_structural_descriptors(
+    const int n,
     const Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
@@ -309,6 +306,7 @@ private:
     gpuStream_t stream = nullptr);
 
   void launch_spin_descriptors(
+    const int N,
     const Model& model,
     const Box& box,
     const GPU_Vector<int>& type,
@@ -320,6 +318,7 @@ private:
     gpuStream_t stream = nullptr);
 
   void launch_spin_forces(
+    const int N,
     const Model& model,
     const Box& box,
     const GPU_Vector<int>& type,

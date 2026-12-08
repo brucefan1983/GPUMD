@@ -207,9 +207,7 @@ void Run::compute_force()
         group,
         atom.potential_beads[k],
         atom.force_beads[k],
-        atom.virial_beads[k],
-        atom.velocity_beads[k],
-        atom.mass);
+        atom.virial_beads[k]);
     }
   } else {
     force.compute(box, atom, group);

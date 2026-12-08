@@ -401,7 +401,7 @@ void DP::compute_gpu_edges(
 
   // Reuse the buffered list while the skin covers atomic motion and box deformation,
   // then filter to the true cutoff rc for this step's edges.
-  dp_neighbor.find_neighbor_global(N, rc, box, type, position_per_atom);
+  dp_neighbor.find_neighbor_global(N, rc, box, position_per_atom);
   dp_neighbor.find_local_neighbor_from_global(
     N, rc, box, position_per_atom, dp_NN_local, dp_NL_local);
 

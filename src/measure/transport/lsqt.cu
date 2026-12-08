@@ -753,7 +753,6 @@ void LSQT::end_of_step(
     number_of_atoms,
     2.1,
     box,
-    atom.type,
     atom.position_per_atom,
     cell_scan_,
     cell_count,

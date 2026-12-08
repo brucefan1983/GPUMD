@@ -766,7 +766,7 @@ void NEP::compute_large_box(
   const int BLOCK_SIZE = 64;
   const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
-  neighbor_manager.update(N, box, type, position_per_atom);
+  neighbor_manager.update(N, box, position_per_atom);
 
   find_neighbor_list_large_box<<<grid_size, BLOCK_SIZE>>>(
     paramb,
@@ -938,8 +938,8 @@ void NEP::compute_small_box(
 
   static int num_calls = 0;
   if (num_calls++ % 1000 == 0) {
-    std::vector<int> cpu_NN_radial(type.size());
-    std::vector<int> cpu_NN_angular(type.size());
+    std::vector<int> cpu_NN_radial(N);
+    std::vector<int> cpu_NN_angular(N);
     small_box_data.NN_radial.copy_to_host(cpu_NN_radial.data());
     small_box_data.NN_angular.copy_to_host(cpu_NN_angular.data());
     int radial_actual = 0;
@@ -1137,14 +1137,13 @@ void NEP::compute_impl(
   if (is_small_box) {
     neighbor_manager.invalidate();
     // update small_box_data
-    const int current_num_atoms = N;
-    if (small_box_data.NN_radial.size() != current_num_atoms) {
+    if (small_box_data.NN_radial.size() != N) {
       const int big_neighbor_size = 2000;
-      const int size_x12 = current_num_atoms * big_neighbor_size;
+      const int size_x12 = N * big_neighbor_size;
 
-      small_box_data.NN_radial.resize(current_num_atoms);
+      small_box_data.NN_radial.resize(N);
       small_box_data.NL_radial.resize(size_x12);
-      small_box_data.NN_angular.resize(current_num_atoms);
+      small_box_data.NN_angular.resize(N);
       small_box_data.NL_angular.resize(size_x12);
       small_box_data.r12.resize(size_x12 * 6);
     }

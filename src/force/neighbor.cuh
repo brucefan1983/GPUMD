@@ -34,7 +34,6 @@ void find_neighbor(
   const int N,
   double rc,
   Box& box,
-  const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
   GPU_Exclusive_Scan& scan,
   GPU_Vector<int>& cell_count,
@@ -50,7 +49,6 @@ void find_neighbor_ilp(
   double big_ilp_cutoff_square,
   Box& box,
   const int* group_label,
-  const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
   GPU_Exclusive_Scan& scan,
   GPU_Vector<int>& cell_count,
@@ -67,7 +65,6 @@ void find_neighbor_SW(
   double rc,
   Box& box,
   const int* group_label,
-  const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
   GPU_Exclusive_Scan& scan,
   GPU_Vector<int>& cell_count,
@@ -157,13 +154,8 @@ public:
   void initialize(const double rc, const int num_atoms, const int num_neighbors);
   void invalidate() { valid_ = false; }
   double get_skin() const;
-  int get_capacity() const;
   void find_neighbor_global(
-    const int N,
-    const double rc,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position_per_atom);
+    const int N, const double rc, Box& box, const GPU_Vector<double>& position_per_atom);
   void find_local_neighbor_from_global(
     const int N,
     const double rc,
@@ -191,23 +183,11 @@ private:
     const double* z);
 };
 
-struct NeighborRequirement {
-  double rc;
-  double skin;
-  int num_atoms;
-  int capacity;
-};
-
 class NeighborManager
 {
 public:
-  NeighborManager();
   void initialize(const double rc, const int num_atoms, const int num_neighbors);
-  void update(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position_per_atom);
+  void update(const int N, Box& box, const GPU_Vector<double>& position_per_atom);
   void invalidate() { neighbor.invalidate(); }
   const GPU_Vector<int>& get_candidate_NN() const;
   const GPU_Vector<int>& get_candidate_NL() const;
@@ -224,6 +204,6 @@ public:
 
 private:
   Neighbor neighbor;
-  NeighborRequirement requirement;
-  bool initialized;
+  double rc_ = 0.0;
+  bool initialized_ = false;
 };

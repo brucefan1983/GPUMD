@@ -851,7 +851,6 @@ void ADP::compute(
     number_of_atoms,
     adp_data.rc,
     box,
-    type,
     position_per_atom,
     cell_scan_,
     adp_data.cell_count,

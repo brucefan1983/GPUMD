@@ -90,7 +90,6 @@ static __global__ void find_cell_contents(
 static __global__ void gpu_find_neighbor_ON1(
   const Box box,
   const int N,
-  const int* __restrict__ type,
   const int* __restrict__ cell_counts,
   const int* __restrict__ cell_count_sum,
   const int* __restrict__ cell_contents,
@@ -299,7 +298,6 @@ void find_neighbor(
   const int N,
   double rc,
   Box& box,
-  const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
   GPU_Exclusive_Scan& scan,
   GPU_Vector<int>& cell_count,
@@ -334,7 +332,6 @@ void find_neighbor(
   gpu_find_neighbor_ON1<<<grid_size, block_size>>>(
     box,
     N,
-    type.data(),
     cell_count.data(),
     cell_count_sum.data(),
     cell_contents.data(),
@@ -359,7 +356,6 @@ void find_neighbor(
 static __global__ void gpu_find_neighbor_ON1_ilp(
   const Box box,
   const int N,
-  const int* __restrict__ type,
   const int* __restrict__ cell_counts,
   const int* __restrict__ cell_count_sum,
   const int* __restrict__ cell_contents,
@@ -456,7 +452,6 @@ void find_neighbor_ilp(
   double big_ilp_cutoff_square,
   Box& box,
   const int* group_label,
-  const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
   GPU_Exclusive_Scan& scan,
   GPU_Vector<int>& cell_count,
@@ -494,7 +489,6 @@ void find_neighbor_ilp(
   gpu_find_neighbor_ON1_ilp<<<grid_size, block_size>>>(
     box,
     N,
-    type.data(),
     cell_count.data(),
     cell_count_sum.data(),
     cell_contents.data(),
@@ -527,7 +521,6 @@ void find_neighbor_ilp(
 static __global__ void gpu_find_neighbor_ON1_SW(
   const Box box,
   const int N,
-  const int* __restrict__ type,
   const int* __restrict__ cell_counts,
   const int* __restrict__ cell_count_sum,
   const int* __restrict__ cell_contents,
@@ -612,7 +605,6 @@ void find_neighbor_SW(
   double rc,
   Box& box,
   const int* group_label,
-  const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
   GPU_Exclusive_Scan& scan,
   GPU_Vector<int>& cell_count,
@@ -647,7 +639,6 @@ void find_neighbor_SW(
   gpu_find_neighbor_ON1_SW<<<grid_size, block_size>>>(
     box,
     N,
-    type.data(),
     cell_count.data(),
     cell_count_sum.data(),
     cell_contents.data(),
@@ -831,11 +822,7 @@ int Neighbor::check_atom_distance(
 }
 
 void Neighbor::find_neighbor_global(
-  const int N,
-  const double rc,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom)
+  const int N, const double rc, Box& box, const GPU_Vector<double>& position_per_atom)
 {
   if (N <= 0 || NN.size() != static_cast<size_t>(N)) {
     PRINT_INPUT_ERROR("Neighbor list atom count does not match the current system.");
@@ -859,7 +846,6 @@ void Neighbor::find_neighbor_global(
       N,
       rc + skin,
       box,
-      type,
       position_per_atom,
       cell_scan_,
       cell_count,
@@ -913,37 +899,16 @@ void Neighbor::initialize(const double rc, const int num_atoms, const int num_ne
 
 double Neighbor::get_skin() const { return skin; }
 
-int Neighbor::get_capacity() const
-{
-  if (NN.size() == 0) {
-    return 0;
-  }
-  return static_cast<int>(NL.size() / NN.size());
-}
-
-NeighborManager::NeighborManager()
-{
-  requirement.rc = 0.0;
-  requirement.skin = 0.0;
-  requirement.num_atoms = 0;
-  requirement.capacity = 0;
-  initialized = false;
-}
-
 void NeighborManager::initialize(const double rc, const int num_atoms, const int num_neighbors)
 {
   neighbor.initialize(rc, num_atoms, num_neighbors);
-  requirement.rc = rc;
-  requirement.skin = neighbor.get_skin();
-  requirement.num_atoms = num_atoms;
-  requirement.capacity = neighbor.get_capacity();
-  initialized = true;
+  rc_ = rc;
+  initialized_ = true;
 }
 
-void NeighborManager::update(
-  const int N, Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position_per_atom)
+void NeighborManager::update(const int N, Box& box, const GPU_Vector<double>& position_per_atom)
 {
-  neighbor.find_neighbor_global(N, requirement.rc, box, type, position_per_atom);
+  neighbor.find_neighbor_global(N, rc_, box, position_per_atom);
 }
 
 const GPU_Vector<int>& NeighborManager::get_candidate_NN() const { return neighbor.NN; }
@@ -952,8 +917,7 @@ const GPU_Vector<int>& NeighborManager::get_candidate_NL() const { return neighb
 
 void NeighborManager::set_candidate_capacity(const int capacity)
 {
-  neighbor.NL.resize(static_cast<size_t>(requirement.num_atoms) * capacity);
-  requirement.capacity = capacity;
+  neighbor.NL.resize(neighbor.NN.size() * capacity);
   neighbor.invalidate();
 }
 
@@ -969,14 +933,14 @@ void NeighborManager::find_local_neighbor(
   neighbor.find_local_neighbor_from_global(N, rc, box, position_per_atom, NN_local, NL_local);
 }
 
-double NeighborManager::get_supported_cutoff() const { return requirement.rc; }
+double NeighborManager::get_supported_cutoff() const { return rc_; }
 
 void NeighborManager::check_cutoff(const double requested_cutoff) const
 {
-  if (!initialized) {
+  if (!initialized_) {
     PRINT_INPUT_ERROR("Neighbor manager has not been initialized.");
   }
-  if (requested_cutoff > requirement.rc) {
+  if (requested_cutoff > rc_) {
     PRINT_INPUT_ERROR("Requested neighbor cutoff exceeds the supported candidate cutoff.");
   }
 }

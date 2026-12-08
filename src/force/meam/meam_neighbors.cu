@@ -363,10 +363,13 @@ open_bin_widths(const Box& box, const std::array<double, 3>& extent, double radi
 }
 
 int sparse_capacity_bound(
-  const Box& box, const GPU_Vector<double>& position, double radius, int coarse_capacity)
+  const size_t n,
+  const Box& box,
+  const GPU_Vector<double>& position,
+  double radius,
+  int coarse_capacity)
 {
   // This fallback only counts cell occupancies. NeighborManager still finds the candidates.
-  const size_t n = position.size() / 3;
   std::vector<double> xyz(position.size());
   CHECK(gpuMemcpy(
     xyz.data(), position.data(), position.size() * sizeof(double), gpuMemcpyDeviceToHost));
@@ -429,6 +432,7 @@ int sparse_capacity_bound(
 constexpr double MeamNeighborList::compact_skin;
 
 bool MeamNeighborReference::expired(
+  const int atoms,
   const Box& box,
   const GPU_Vector<double>& position,
   double skin,
@@ -451,7 +455,6 @@ bool MeamNeighborReference::expired(
   }
   check.tolerance_squared = displacement * displacement;
   rebuild.fill(0);
-  const int atoms = position.size() / 3;
   const int blocks = (atoms - 1) / block_size + 1;
   if (species) {
     check_reference_motion<true><<<blocks, block_size>>>(
@@ -516,7 +519,7 @@ void MeamNeighborReference::save(
 }
 
 int MeamNeighborList::get_candidate_capacity(
-  Box& box, const GPU_Vector<double>& position, double shared_radius)
+  const int n, Box& box, const GPU_Vector<double>& position, double shared_radius)
 {
   // The shared search writes before returning its counts. Reserve space for every
   // atom in its cell stencil, including candidates the distance test may discard.
@@ -533,7 +536,6 @@ int MeamNeighborList::get_candidate_capacity(
     bins[axis] = static_cast<int>(count);
     cells *= bins[axis];
   }
-  const int n = position.size() / 3;
   const int blocks = (n - 1) / block_size + 1;
   if (cells > cell_counts.size()) {
     cell_counts.resize(cells);
@@ -554,7 +556,7 @@ int MeamNeighborList::get_candidate_capacity(
   CHECK(gpuGetDeviceProperties(&properties, device));
   const int sort_limit = properties.sharedMemPerBlock / sizeof(int);
   if (capacity > sort_limit && !(box.pbc_x && box.pbc_y && box.pbc_z)) {
-    capacity = sparse_capacity_bound(box, position, shared_radius, capacity);
+    capacity = sparse_capacity_bound(n, box, position, shared_radius, capacity);
   }
   if (capacity > sort_limit) {
     // The shared builder grows its offset buffer only when its count buffer grows.
@@ -599,8 +601,8 @@ int MeamNeighborList::get_candidate_capacity(
 }
 
 bool MeamNeighborList::update(
+  const int n,
   Box& box,
-  const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
   double screening_radius,
   double near_radius)
@@ -608,12 +610,11 @@ bool MeamNeighborList::update(
   static const double shared_skin = Neighbor{}.get_skin();
   check_periodic_box(box, screening_radius, shared_skin);
   const double radius = screening_radius + compact_skin;
-  if (!reference.expired(box, position, compact_skin, radius)) {
+  if (!reference.expired(n, box, position, compact_skin, radius)) {
     return false;
   }
 
-  const int n = type.size();
-  if (near_counts.size() != type.size()) {
+  if (near_counts.size() != static_cast<size_t>(n)) {
     near_counts.resize(n);
     counts.resize(n + 1);
     offsets.resize(n + 1);
@@ -623,14 +624,14 @@ bool MeamNeighborList::update(
     error.resize(1);
   }
   error.fill(0);
-  const int capacity = get_candidate_capacity(box, position, screening_radius + shared_skin);
+  const int capacity = get_candidate_capacity(n, box, position, screening_radius + shared_skin);
   // A fresh manager searches the current box. The MEAM reference controls only
   // reuse of the compact copy and accounts for both motion and box deformation.
   // Reserve candidate slots using the checked capacity before the first search.
   NeighborManager manager;
   manager.initialize(screening_radius, n, 0);
   manager.set_candidate_capacity(capacity);
-  manager.update(n, box, type, position);
+  manager.update(n, box, position);
 
   const int blocks = (n - 1) / block_size + 1;
   const double cutoff_squared = radius * radius;

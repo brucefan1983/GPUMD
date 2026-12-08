@@ -483,7 +483,7 @@ void SW::compute(
   if (box.is_small_box(rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for SW.");
   }
-  neighbor_manager_.update(number_of_atoms, box, type, position_per_atom);
+  neighbor_manager_.update(number_of_atoms, box, position_per_atom);
 
   neighbor_manager_.find_local_neighbor(number_of_atoms, rc, box, position_per_atom, NN_, NL_);
 

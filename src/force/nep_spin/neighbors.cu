@@ -30,7 +30,6 @@ namespace
 static __global__ void find_spin_neighbors(
   const Box box,
   const int N,
-  const int* __restrict__ type,
   const int* __restrict__ cell_counts,
   const int* __restrict__ cell_count_sum,
   const int* __restrict__ cell_contents,
@@ -147,7 +146,7 @@ void NEP_Spin::Neighbors::initialize(double rc, int atoms, int capacity)
 }
 
 void NEP_Spin::Neighbors::find_neighbor_global(
-  const int n, double rc, Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position)
+  const int n, double rc, Box& box, const GPU_Vector<double>& position)
 {
   const int grid = (n + 255) / 256;
   int changed = !valid_ || !std::equal(box_, box_ + 9, box.cpu_h);
@@ -168,7 +167,6 @@ void NEP_Spin::Neighbors::find_neighbor_global(
   find_spin_neighbors<<<grid, 256>>>(
     box,
     n,
-    type.data(),
     cell_count_.data(),
     cell_sum_.data(),
     cell_contents_.data(),

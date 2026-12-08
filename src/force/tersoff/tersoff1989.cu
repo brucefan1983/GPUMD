@@ -518,7 +518,7 @@ void Tersoff1989::compute(
   if (box.is_small_box(rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for Tersoff1989.");
   }
-  neighbor_manager.update(number_of_atoms, box, type, position_per_atom);
+  neighbor_manager.update(number_of_atoms, box, position_per_atom);
 
   neighbor_manager.find_local_neighbor(
     number_of_atoms, rc, box, position_per_atom, tersoff_data.NN, tersoff_data.NL);

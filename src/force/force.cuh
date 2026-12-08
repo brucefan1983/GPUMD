@@ -48,19 +48,7 @@ public:
     const std::vector<Group>& group,
     GPU_Vector<double>& potential_per_atom,
     GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom);
-
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<int>& type,
-    const std::vector<Group>& group,
-    GPU_Vector<double>& potential_per_atom,
-    GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& velocity_per_atom,
-    GPU_Vector<double>& mass_per_atom,
     int* position_image = nullptr);
 
   void compute(Box& box, Atom& atom, const std::vector<Group>& group);
