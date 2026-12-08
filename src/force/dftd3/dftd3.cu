@@ -959,6 +959,7 @@ bool set_para(
 } // namespace
 
 void DFTD3::compute_small_box(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -966,7 +967,6 @@ void DFTD3::compute_small_box(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  const int N = type.size();
   const int size_x12 = N * MN;
   if (NN_radial.size() == 0) {
     cn_w.resize(N * max_cn);
@@ -1078,6 +1078,7 @@ void DFTD3::compute_small_box(
 }
 
 void DFTD3::compute_large_box(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -1085,7 +1086,6 @@ void DFTD3::compute_large_box(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  const int N = type.size();
   if (cell_contents_radial.size() == 0) {
     cn_w.resize(N * max_cn);
     cn_dw.resize(N * max_cn);
@@ -1224,6 +1224,7 @@ void DFTD3::compute_large_box(
 }
 
 void DFTD3::compute(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -1232,23 +1233,22 @@ void DFTD3::compute(
   GPU_Vector<double>& virial_per_atom)
 {
   if (dftd3_para.damping == 1 && !elements_checked) {
-    check_elements(type);
+    check_elements(N, type);
   }
 
   const bool is_small_box = get_expanded_box(rc_radial, box, ebox);
 
   if (is_small_box) {
     compute_small_box(
-      box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+      N, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
   } else {
     compute_large_box(
-      box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+      N, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
   }
 }
 
-void DFTD3::check_elements(const GPU_Vector<int>& type)
+void DFTD3::check_elements(const int N, const GPU_Vector<int>& type)
 {
-  const int N = type.size();
   std::vector<int> h_type(N);
   CHECK(gpuMemcpy(h_type.data(), type.data(), sizeof(int) * N, gpuMemcpyDeviceToHost));
   std::vector<bool> bad(NUM_ELEMENTS, false);

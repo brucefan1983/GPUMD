@@ -66,6 +66,7 @@ public:
   ExpandedBox ebox;
 
   void compute_small_box(
+    const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position_per_atom,
@@ -74,6 +75,7 @@ public:
     GPU_Vector<double>& virial_per_atom);
 
   void compute_large_box(
+    const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position_per_atom,
@@ -82,6 +84,7 @@ public:
     GPU_Vector<double>& virial_per_atom);
 
   void compute(
+    const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position_per_atom,
@@ -98,6 +101,6 @@ public:
 
 private:
   bool elements_checked = false;
-  void check_elements(const GPU_Vector<int>& type);
+  void check_elements(const int N, const GPU_Vector<int>& type);
   GPU_Exclusive_Scan cell_scan_;
 };

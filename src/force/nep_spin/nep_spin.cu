@@ -634,8 +634,6 @@ static __global__ void find_force_radial(
   NEP_Spin::ParaMB paramb,
   NEP_Spin::ANN annmb,
   const int N,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_NN,
   const int* g_NL,
@@ -649,8 +647,8 @@ static __global__ void find_force_radial(
   double* g_fz,
   double* g_virial)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     int t1 = g_type[n1];
     float s_fx = 0.0f;
     float s_fy = 0.0f;
@@ -740,8 +738,6 @@ static __global__ void find_partial_force_angular(
   NEP_Spin::ParaMB paramb,
   NEP_Spin::ANN annmb,
   const int N,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_NN_angular,
   const int* g_NL_angular,
@@ -755,8 +751,8 @@ static __global__ void find_partial_force_angular(
   float* g_f12y,
   float* g_f12z)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
 
     float Fp[MAX_DIM_ANGULAR] = {0.0f};
     float sum_fxyz[NUM_OF_ABC * MAX_NUM_N];
@@ -1861,8 +1857,6 @@ void NEP_Spin::compute(
       paramb_,
       ann_,
       N,
-      0,
-      N,
       data_.NN_radial.data(),
       data_.NL_radial.data(),
       type.data(),
@@ -1878,8 +1872,6 @@ void NEP_Spin::compute(
     spin_find_force_angular_small_box<<<grid_size, block_size>>>(
       paramb_,
       ann_,
-      N,
-      0,
       N,
       data_.NN_angular.data(),
       data_.NL_angular.data(),
@@ -1996,8 +1988,6 @@ void NEP_Spin::compute(
     paramb_,
     ann_,
     N,
-    0,
-    N,
     box,
     data_.NN_radial.data(),
     data_.NL_radial.data(),
@@ -2060,8 +2050,6 @@ void NEP_Spin::compute(
     find_partial_force_angular<<<(N + 63) / 64, 64>>>(
       paramb_,
       ann_,
-      N,
-      0,
       N,
       box,
       data_.NN_angular.data(),

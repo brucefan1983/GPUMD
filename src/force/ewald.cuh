@@ -24,8 +24,6 @@ public:
   void initialize(const float alpha_input);
   void find_force(
     const int N,
-    const int N1,
-    const int N2,
     const double* box,
     const GPU_Vector<float>& charge,
     const GPU_Vector<double>& position_per_atom,
