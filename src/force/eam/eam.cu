@@ -287,8 +287,6 @@ static __global__ void find_force_eam_step1(
   const EAM2004Zhou eam2004zhou,
   const EAM2006Dai eam2006dai,
   const int N,
-  const int N1,
-  const int N2,
   const Box box,
   const float rc,
   const int* g_NN_global,
@@ -303,9 +301,9 @@ static __global__ void find_force_eam_step1(
   double* g_pe,
   const int capacity)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1; // particle index
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
 
-  if (n1 < N2) {
+  if (n1 < N) {
     int NN = g_NN_global[n1];
 
     double x1 = g_x[n1];
@@ -358,8 +356,6 @@ static __global__ void find_force_eam_step2(
   const EAM2004Zhou eam2004zhou,
   const EAM2006Dai eam2006dai,
   const int N,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_NN,
   const int* g_NL,
@@ -374,7 +370,7 @@ static __global__ void find_force_eam_step2(
   double* g_virial,
   double* g_pe)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   float s_fx = 0.0f;  // force_x
   float s_fy = 0.0f;  // force_y
   float s_fz = 0.0f;  // force_z
@@ -389,7 +385,7 @@ static __global__ void find_force_eam_step2(
   float s_szy = 0.0f; // virial_stress_zy
   float s_szz = 0.0f; // virial_stress_zz
 
-  if (n1 < N2) {
+  if (n1 < N) {
     int type1 = g_type[n1];
     int NN = g_NN[n1];
     double x1 = g_x[n1];
@@ -489,7 +485,7 @@ void EAM::compute(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
+  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 
   if (box.is_small_box(rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for EAM.");
@@ -504,8 +500,6 @@ void EAM::compute(
       eam2004zhou,
       eam2006dai,
       number_of_atoms,
-      N1,
-      N2,
       box,
       rc,
       NN.data(),
@@ -525,8 +519,6 @@ void EAM::compute(
       eam2004zhou,
       eam2006dai,
       number_of_atoms,
-      N1,
-      N2,
       box,
       eam_data.NN.data(),
       eam_data.NL.data(),
@@ -548,8 +540,6 @@ void EAM::compute(
       eam2004zhou,
       eam2006dai,
       number_of_atoms,
-      N1,
-      N2,
       box,
       rc,
       NN.data(),
@@ -569,8 +559,6 @@ void EAM::compute(
       eam2004zhou,
       eam2006dai,
       number_of_atoms,
-      N1,
-      N2,
       box,
       eam_data.NN.data(),
       eam_data.NL.data(),

@@ -163,8 +163,6 @@ static __device__ void find_g(double h, double cos, double& g)
 // step 1: pre-compute all the bond-order functions and their derivatives
 static __global__ void find_force_step1(
   const int number_of_particles,
-  const int N1,
-  const int N2,
   const Box box,
   const int num_types,
   const int* g_neighbor_number,
@@ -177,8 +175,8 @@ static __global__ void find_force_step1(
   double* g_b,
   double* g_bp)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
     int type1 = g_type[n1];
     double x1 = g_x[n1];
@@ -229,8 +227,6 @@ static __global__ void find_force_step1(
 // step 2: calculate all the partial forces dU_i/dr_ij
 static __global__ void find_force_step2(
   const int number_of_particles,
-  const int N1,
-  const int N2,
   const Box box,
   const int num_types,
   const int* g_neighbor_number,
@@ -247,8 +243,8 @@ static __global__ void find_force_step2(
   double* g_f12y,
   double* g_f12z)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
     int type1 = g_type[n1];
     double x1 = g_x[n1];
@@ -334,7 +330,7 @@ void Tersoff_mini::compute(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
+  const int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 
   if (box.is_small_box(rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for Tersoff-mini.");
@@ -347,8 +343,6 @@ void Tersoff_mini::compute(
   // pre-compute the bond order functions and their derivatives
   find_force_step1<<<grid_size, BLOCK_SIZE_FORCE>>>(
     number_of_atoms,
-    N1,
-    N2,
     box,
     num_types,
     tersoff_mini_data.NN.data(),
@@ -365,8 +359,6 @@ void Tersoff_mini::compute(
   // pre-compute the partial forces
   find_force_step2<<<grid_size, BLOCK_SIZE_FORCE>>>(
     number_of_atoms,
-    N1,
-    N2,
     box,
     num_types,
     tersoff_mini_data.NN.data(),

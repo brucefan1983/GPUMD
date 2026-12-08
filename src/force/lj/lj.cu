@@ -79,8 +79,6 @@ static __device__ void find_p2_and_f2(float s6e4, float s12e4, float d12sq, floa
 static __global__ void gpu_find_force(
   LJ_Para lj,
   const int number_of_particles,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
@@ -94,22 +92,22 @@ static __global__ void gpu_find_force(
   double* g_virial,
   double* g_potential)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1; // particle index
-  float s_fx = 0.0f;                                   // force_x
-  float s_fy = 0.0f;                                   // force_y
-  float s_fz = 0.0f;                                   // force_z
-  float s_pe = 0.0f;                                   // potential energy
-  float s_sxx = 0.0f;                                  // virial_stress_xx
-  float s_sxy = 0.0f;                                  // virial_stress_xy
-  float s_sxz = 0.0f;                                  // virial_stress_xz
-  float s_syx = 0.0f;                                  // virial_stress_yx
-  float s_syy = 0.0f;                                  // virial_stress_yy
-  float s_syz = 0.0f;                                  // virial_stress_yz
-  float s_szx = 0.0f;                                  // virial_stress_zx
-  float s_szy = 0.0f;                                  // virial_stress_zy
-  float s_szz = 0.0f;                                  // virial_stress_zz
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
+  float s_fx = 0.0f;                              // force_x
+  float s_fy = 0.0f;                              // force_y
+  float s_fz = 0.0f;                              // force_z
+  float s_pe = 0.0f;                              // potential energy
+  float s_sxx = 0.0f;                             // virial_stress_xx
+  float s_sxy = 0.0f;                             // virial_stress_xy
+  float s_sxz = 0.0f;                             // virial_stress_xz
+  float s_syx = 0.0f;                             // virial_stress_yx
+  float s_syy = 0.0f;                             // virial_stress_yy
+  float s_syz = 0.0f;                             // virial_stress_yz
+  float s_szx = 0.0f;                             // virial_stress_zx
+  float s_szy = 0.0f;                             // virial_stress_zy
+  float s_szz = 0.0f;                             // virial_stress_zz
 
-  if (n1 < N2) {
+  if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
     int type1 = g_type[n1];
     double x1 = g_x[n1];
@@ -192,7 +190,7 @@ void LJ::compute(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
+  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 
   if (box.is_small_box(rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for LJ.");
@@ -205,8 +203,6 @@ void LJ::compute(
   gpu_find_force<<<grid_size, BLOCK_SIZE_FORCE>>>(
     lj_para,
     number_of_atoms,
-    N1,
-    N2,
     box,
     NN.data(),
     NL.data(),

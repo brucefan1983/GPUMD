@@ -339,8 +339,6 @@ static __device__ void find_p2_and_f2(
 // find the partial forces dU_i/dr_ij
 static __global__ void gpu_find_force_sw_partial(
   const int number_of_particles,
-  const int N1,
-  const int N2,
   const Box box,
   const int num_types,
   const double* __restrict__ pair_params,
@@ -357,8 +355,8 @@ static __global__ void gpu_find_force_sw_partial(
   double* g_f12z)
 {
   const int num_types2 = num_types * num_types;
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1; // particle index
-  if (n1 >= N1 && n1 < N2) {
+  const int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
+  if (n1 < number_of_particles) {
     const int neighbor_number = g_neighbor_number[n1];
     const int type1 = g_type[n1];
     const double x1 = LDG(g_x, n1);
@@ -480,7 +478,7 @@ void SW::compute(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
+  const int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 
   if (box.is_small_box(rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for SW.");
@@ -492,8 +490,6 @@ void SW::compute(
   // step 1: calculate the partial forces
   gpu_find_force_sw_partial<<<grid_size, BLOCK_SIZE_FORCE>>>(
     number_of_atoms,
-    N1,
-    N2,
     box,
     num_types_,
     pair_params_.data(),
