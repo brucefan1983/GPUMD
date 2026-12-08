@@ -78,7 +78,6 @@ private:
   SRO_Para para_;
   std::vector<double> cutoffs_;
   GPU_Vector<double> rc_square_gpu_;
-  GPU_Vector<int> type_counts_;
   GPU_Vector<unsigned long long> pair_counts_;
   GPU_Exclusive_Scan cell_scan_;
   GPU_Vector<int> cell_count_;

@@ -66,19 +66,14 @@ __global__ void gpu_find_sro_ON1(
   const double* __restrict__ y,
   const double* __restrict__ z,
   const int* __restrict__ type,
-  int* type_counts,
   unsigned long long* pair_counts)
 {
-  __shared__ int s_type_counts[NUM_ELEMENTS];
   __shared__ unsigned long long s_pair_counts[MAX_SHARED_PAIRS];
 
   const int num_pair_bins = num_shells * num_types * num_types;
   const bool use_shared = num_pair_bins <= MAX_SHARED_PAIRS;
 
   if (use_shared) {
-    for (int idx = threadIdx.x; idx < num_types; idx += blockDim.x) {
-      s_type_counts[idx] = 0;
-    }
     for (int idx = threadIdx.x; idx < num_pair_bins; idx += blockDim.x) {
       s_pair_counts[idx] = 0ULL;
     }
@@ -88,11 +83,6 @@ __global__ void gpu_find_sro_ON1(
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < N) {
     const int a = type[n1];
-    if (use_shared) {
-      atomicAdd(&s_type_counts[a], 1);
-    } else {
-      atomicAdd(&type_counts[a], 1);
-    }
 
     const double x1 = x[n1];
     const double y1 = y[n1];
@@ -160,11 +150,6 @@ __global__ void gpu_find_sro_ON1(
 
   if (use_shared) {
     __syncthreads();
-    for (int idx = threadIdx.x; idx < num_types; idx += blockDim.x) {
-      if (s_type_counts[idx] > 0) {
-        atomicAdd(&type_counts[idx], s_type_counts[idx]);
-      }
-    }
     for (int idx = threadIdx.x; idx < num_pair_bins; idx += blockDim.x) {
       if (s_pair_counts[idx] > 0ULL) {
         atomicAdd(&pair_counts[idx], s_pair_counts[idx]);
@@ -197,7 +182,6 @@ void SRO::find_sro(Box& box, const GPU_Vector<int>& type, const GPU_Vector<doubl
     cell_count_sum_,
     cell_contents_);
 
-  CHECK(gpuMemset(type_counts_.data(), 0, sizeof(int) * para_.num_types));
   CHECK(gpuMemset(
     pair_counts_.data(),
     0,
@@ -221,7 +205,6 @@ void SRO::find_sro(Box& box, const GPU_Vector<int>& type, const GPU_Vector<doubl
     position.data() + N,
     position.data() + N * 2,
     type.data(),
-    type_counts_.data(),
     pair_counts_.data());
   GPU_CHECK_KERNEL
 }
@@ -245,7 +228,6 @@ void SRO::pre_run(
 
   rc_square_gpu_.resize(para_.num_shells);
   rc_square_gpu_.copy_from_host(para_.rc_square);
-  type_counts_.resize(para_.num_types, 0);
   pair_counts_.resize(para_.num_shells * para_.num_types * para_.num_types, 0);
   cell_count_.resize(atom.number_of_atoms);
   cell_count_sum_.resize(atom.number_of_atoms);
@@ -291,9 +273,8 @@ void SRO::end_of_step(
 
   const int K = para_.num_types;
   const int M = para_.num_shells;
-  std::vector<int> h_type_counts(K, 0);
+  const auto& h_type_counts = atom.cpu_type_size;
   std::vector<unsigned long long> h_pair_counts(M * K * K, 0ULL);
-  type_counts_.copy_to_host(h_type_counts.data());
   pair_counts_.copy_to_host(h_pair_counts.data());
 
   const int N = atom.number_of_atoms;
