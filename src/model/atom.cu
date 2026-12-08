@@ -134,7 +134,16 @@ const std::map<std::string, double> MASS_TABLE{
   {"No", 259},
   {"Lr", 262}};
 
-double Atom::default_mass(const std::string& symbol) { return MASS_TABLE.at(symbol); }
+double Atom::default_mass(const std::string& symbol)
+{
+  const auto it = MASS_TABLE.find(symbol);
+  if (it == MASS_TABLE.end()) {
+    const auto message =
+      "No default mass for atom symbol " + symbol + ". Specify the atom mass explicitly.";
+    PRINT_INPUT_ERROR(message.c_str());
+  }
+  return it->second;
+}
 
 int Atom::get_type(const std::string& symbol) const
 {
