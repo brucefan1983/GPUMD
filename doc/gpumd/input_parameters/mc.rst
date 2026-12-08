@@ -134,7 +134,7 @@ In native GPUMD, MC is incompatible with ``dftd3`` anywhere in ``run.in``.
 
 Within the same :ref:`run <kw_run>`:
 
-* SGC and VCSGC are incompatible with :ref:`compute_rdf <kw_compute_rdf>` and :ref:`compute_angular_rdf <kw_compute_angular_rdf>`.
+* SGC and VCSGC are incompatible with :ref:`compute_rdf <kw_compute_rdf>`, :ref:`compute_angular_rdf <kw_compute_angular_rdf>`, and :ref:`MSST <kw_ensemble_msst>`.
 * MC is incompatible with path-integral and thermodynamic integration ensembles.
 * MC is incompatible with ``dump_dipole``, ``dump_polarizability``, ``compute_extrapolation``, ``add_spring``, ``plumed``, ``compute_dos``, ``compute_msd``, ``compute_sdc``, ``compute_ic``, ``compute_hac``, ``compute_viscosity``, ``compute_shc``, ``compute_hnemd``, ``compute_hnemdec``, ``compute_gkma``, ``compute_hnema``, and ``compute_lsqt``.
 * :ref:`dump_observer <kw_dump_observer>` in ``average`` mode is incompatible with MC when multiple potentials are supplied.

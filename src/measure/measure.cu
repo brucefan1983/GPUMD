@@ -397,6 +397,9 @@ void Measure::pre_run(
     }
 #endif
     const auto type = integrate.get_type();
+    if (has_variable_composition && type == EnsembleType::MSST) {
+      PRINT_INPUT_ERROR("SGC and VCSGC are incompatible with MSST.");
+    }
     if (is_pimd(type)) {
       PRINT_INPUT_ERROR("mc is incompatible with PIMD, RPMD, and TRPMD within a run.");
     }
