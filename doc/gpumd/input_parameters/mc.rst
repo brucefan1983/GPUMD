@@ -20,6 +20,13 @@ These methods rely on fixed per-atom types or masses, require uninterrupted MD d
 or use a bias not included in the MC energy.
 Use these keywords in a separate run without MC, after equilibration of the composition and atomic species.
 
+All three MC ensembles are also incompatible with path-integral ensembles (``pimd``,
+``pimd_scr``, ``rpmd``, and ``trpmd``, including Eco-PIMD) and thermodynamic integration
+ensembles (``ti``, ``ti_spring``, ``ti_liquid``, ``ti_nep``, ``ti_rs``, and ``ti_as``)
+within the same run. The MC acceptance rule is defined for the ordinary energy NEP,
+not ring-polymer sampling or the thermodynamic integration protocols.
+Complete MC equilibration in a separate classical MD run before using these ensembles.
+
 Syntax
 ------
 

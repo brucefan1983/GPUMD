@@ -391,6 +391,17 @@ void Measure::pre_run(
                       "within a run and are incompatible with mc sgc and mc vcsgc.");
   }
   if (has_mc) {
+    const auto type = integrate.get_type();
+    if (is_pimd(type)) {
+      PRINT_INPUT_ERROR("mc is incompatible with PIMD, RPMD, and TRPMD within a run.");
+    }
+    if (
+      type == EnsembleType::TI || type == EnsembleType::TI_SPRING || type == EnsembleType::TI_RS ||
+      type == EnsembleType::TI_AS || type == EnsembleType::TI_LIQUID ||
+      type == EnsembleType::TI_NEP) {
+      PRINT_INPUT_ERROR(
+        "mc is incompatible with thermodynamic integration ensembles within a run.");
+    }
     for (const auto& action_name : action_names) {
       if (
         action_name == "dump_dipole" || action_name == "dump_polarizability" ||
