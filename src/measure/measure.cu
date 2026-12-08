@@ -83,7 +83,6 @@ Major contributors:
 
 bool Measure::parse_action(
   const std::vector<std::string>& tokens,
-  const int number_of_types,
   Integrate& integrate,
   std::vector<Group>& group,
   Atom& atom,
@@ -91,6 +90,7 @@ bool Measure::parse_action(
   Force& force,
   const std::string& first_potential_filename)
 {
+  const int number_of_types = static_cast<int>(atom.type_symbols.size());
   if (tokens[0] == "dump_thermo") {
     std::unique_ptr<Action> action;
     action.reset(new Dump_Thermo(tokens));
@@ -337,6 +337,9 @@ void Measure::pre_run(
   bool has_deform = false;
   bool has_enhanced_sampling = false;
   bool has_indenter = false;
+  bool has_mc = false;
+  bool has_variable_composition = false;
+  bool has_rdf = false;
   for (auto& action : actions_) {
     if (action->action_name == "") {
       printf("Dear developer:\n");
@@ -374,7 +377,59 @@ void Measure::pre_run(
     if (action->action_name == "add_indenter") {
       has_indenter = true;
     }
+    if (action->action_name == "mc") {
+      has_mc = true;
+      has_variable_composition = static_cast<const MC&>(*action).changes_composition();
+    }
+    if (action->action_name == "compute_rdf" || action->action_name == "compute_angular_rdf") {
+      has_rdf = true;
+    }
     action_names.emplace_back(action->action_name);
+  }
+  if (has_variable_composition && has_rdf) {
+    PRINT_INPUT_ERROR("compute_rdf and compute_angular_rdf require fixed species populations "
+                      "within a run and are incompatible with mc sgc and mc vcsgc.");
+  }
+  if (has_mc) {
+#ifndef GPUMD_WPE_ENABLED
+    if (!force.is_short_range_nep()) {
+      PRINT_INPUT_ERROR("mc requires a short-range energy NEP without dftd3.");
+    }
+#endif
+    const auto type = integrate.get_type();
+    if (has_variable_composition && type == EnsembleType::MSST) {
+      PRINT_INPUT_ERROR("SGC and VCSGC are incompatible with MSST.");
+    }
+    if (is_pimd(type)) {
+      PRINT_INPUT_ERROR("mc is incompatible with PIMD, RPMD, and TRPMD within a run.");
+    }
+    if (
+      type == EnsembleType::TI || type == EnsembleType::TI_SPRING || type == EnsembleType::TI_RS ||
+      type == EnsembleType::TI_AS || type == EnsembleType::TI_LIQUID ||
+      type == EnsembleType::TI_NEP) {
+      PRINT_INPUT_ERROR(
+        "mc is incompatible with thermodynamic integration ensembles within a run.");
+    }
+    for (const auto& action : actions_) {
+      const auto& action_name = action->action_name;
+      if (
+        action_name == "dump_observer" && force.get_number_of_potentials() > 1 &&
+        static_cast<const Dump_Observer&>(*action).uses_average_potential()) {
+        PRINT_INPUT_ERROR(
+          "mc is incompatible with dump_observer average with multiple potentials.");
+      }
+      if (
+        action_name == "dump_dipole" || action_name == "dump_polarizability" ||
+        action_name == "compute_extrapolation" || action_name == "compute_dos" ||
+        action_name == "compute_ic" || action_name == "compute_gkma" ||
+        action_name == "compute_hnema" || action_name == "compute_hnemdec" ||
+        action_name == "compute_hnemd" || action_name == "compute_hac" ||
+        action_name == "compute_msd" || action_name == "compute_sdc" ||
+        action_name == "compute_shc" || action_name == "compute_viscosity" ||
+        action_name == "compute_lsqt" || action_name == "plumed" || action_name == "add_spring") {
+        PRINT_INPUT_ERROR((action_name + " is incompatible with mc within a run.").c_str());
+      }
+    }
   }
   if (has_deform && has_enhanced_sampling) {
     PRINT_INPUT_ERROR("Enhanced sampling V1A does not support box deformation.");

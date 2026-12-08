@@ -7,6 +7,7 @@
 
 This keyword is used to compute the radial distribution function (:term:`RDF`) for all atoms or pairs of species.
 It works for both classical :term:`MD` and :term:`PIMD`.
+This keyword requires fixed species populations within a run and is incompatible with SGC and VCSGC :ref:`mc <kw_mc>`.
 
 Syntax
 ------

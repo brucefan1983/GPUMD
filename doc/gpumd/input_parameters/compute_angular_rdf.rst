@@ -7,6 +7,7 @@
 
 This keyword is used to compute the angular-dependent radial distribution function (:term:`ARDF`) for all atoms or pairs of species.
 It works for classical :term:`MD`.
+This keyword requires fixed species populations within a run and is incompatible with SGC and VCSGC :ref:`mc <kw_mc>`.
 
 Syntax
 ------

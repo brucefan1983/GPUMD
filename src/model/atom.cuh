@@ -24,6 +24,7 @@ class Atom
 {
 public:
   int number_of_atoms = 0;
+  std::vector<std::string> type_symbols;
   std::vector<int> cpu_type;
   std::vector<int> cpu_type_size;
   std::vector<double> cpu_mass;
@@ -32,7 +33,6 @@ public:
   std::vector<double> cpu_velocity_per_atom;
   std::vector<double> cpu_spin_per_atom;
   std::vector<double> cpu_spin_velocity_per_atom;
-  std::vector<std::string> cpu_atom_symbol;
   GPU_Vector<int> type;                      // per-atom type (1 component)
   GPU_Vector<double> mass;                   // per-atom mass (1 component)
   GPU_Vector<float> charge;                  // per-atom charge (1 component)
@@ -58,7 +58,12 @@ public:
   std::vector<GPU_Vector<double>> virial_beads;
 
   static double default_mass(const std::string& symbol);
-  int number_of_type(std::string& symbol);
+  int get_type(const std::string& symbol) const;
+  const std::string& get_symbol(int n) const { return type_symbols[cpu_type[n]]; }
+  std::vector<int> map_types(const std::vector<std::string>& symbols) const;
+  int number_of_type(const std::string& symbol) const;
+  void update_type_size();
+  void print_type_size() const;
   void enable_unwrapped_position();
   void update_unwrapped_position(const Box& box);
 };

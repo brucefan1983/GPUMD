@@ -29,6 +29,7 @@ class Dump_Observer : public Action
 public:
   Dump_Observer(const std::vector<std::string>& tokens);
   void parse(const std::vector<std::string>& tokens);
+  bool uses_average_potential() const { return mode_ == "average"; }
   virtual void pre_run(
     const int number_of_steps,
     const double time_step,
@@ -84,11 +85,7 @@ private:
   void write_exyz(
     const double global_time,
     const Box& box,
-    const std::vector<std::string>& cpu_atom_symbol,
-    GPU_Vector<double>& position_per_atom,
-    std::vector<double>& cpu_position_per_atom,
-    GPU_Vector<double>& velocity_per_atom,
-    std::vector<double>& cpu_velocity_per_atom,
+    Atom& atom,
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom,
     GPU_Vector<double>& gpu_thermo,

@@ -411,7 +411,7 @@ void write_metadata(
   for (int i = 0; i < N; ++i) {
     if (i)
       output << ", ";
-    output << "\"" << json_escape(atom.cpu_atom_symbol[i]) << "\"";
+    output << "\"" << json_escape(atom.get_symbol(i)) << "\"";
   }
   output << "],\n";
   output << "    \"types\": [";
@@ -499,7 +499,7 @@ void write_structure_snapshot(
            << (box.pbc_z ? "T" : "F") << "\" hessian_interaction_range_A=" << interaction_range
            << "\n";
   for (int i = 0; i < N; ++i) {
-    snapshot << atom.cpu_atom_symbol[i];
+    snapshot << atom.get_symbol(i);
     for (int d = 0; d < 3; ++d)
       snapshot << " " << position[i + d * N];
     snapshot << " " << atom.cpu_mass[i];

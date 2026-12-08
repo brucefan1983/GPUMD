@@ -40,8 +40,7 @@ static void copy_to_gpu(const std::vector<T>& source, GPU_Vector<T>& target)
 
 Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom)
 {
-  const MolecularInput input =
-    read_molecular_input(forcefield, topology, atom.number_of_atoms, atom.cpu_atom_symbol);
+  const MolecularInput input = read_molecular_input(forcefield, topology, atom);
   rc = input.cutoff_;
   for (int i = 0; i < atom.number_of_atoms; ++i) {
     if (atom.cpu_charge[i] != 0.0f && atom.cpu_charge[i] != input.charges_[i]) {

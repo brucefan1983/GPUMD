@@ -204,11 +204,7 @@ void Dump_Observer::end_of_step(
         write_exyz(
           global_time,
           box,
-          atom.cpu_atom_symbol,
-          atom.position_per_atom,
-          atom.cpu_position_per_atom,
-          atom.velocity_per_atom,
-          atom.cpu_velocity_per_atom,
+          atom,
           observer_force_per_atom_,
           observer_virial_per_atom_,
           observer_thermo_,
@@ -226,20 +222,8 @@ void Dump_Observer::end_of_step(
       }
     }
   } else if (mode_.compare("average") == 0) {
-    // If average, dump already computed properties to file.
     if (write_exyz_now) {
-      write_exyz(
-        global_time,
-        box,
-        atom.cpu_atom_symbol,
-        atom.position_per_atom,
-        atom.cpu_position_per_atom,
-        atom.velocity_per_atom,
-        atom.cpu_velocity_per_atom,
-        atom.force_per_atom,
-        atom.virial_per_atom,
-        thermo,
-        0);
+      write_exyz(global_time, box, atom, atom.force_per_atom, atom.virial_per_atom, thermo, 0);
     }
     if (write_thermo_now) {
       write_thermo_row(
@@ -331,21 +315,17 @@ void Dump_Observer::output_line2(
 void Dump_Observer::write_exyz(
   const double global_time,
   const Box& box,
-  const std::vector<std::string>& cpu_atom_symbol,
-  GPU_Vector<double>& position_per_atom,
-  std::vector<double>& cpu_position_per_atom,
-  GPU_Vector<double>& velocity_per_atom,
-  std::vector<double>& cpu_velocity_per_atom,
+  Atom& atom,
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom,
   GPU_Vector<double>& gpu_thermo,
   const int file_index)
 {
-  const int num_atoms_total = position_per_atom.size() / 3;
+  const int num_atoms_total = atom.position_per_atom.size() / 3;
   FILE* fid_ = exyz_files_[file_index];
-  position_per_atom.copy_to_host(cpu_position_per_atom.data());
+  atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
   if (has_velocity_) {
-    velocity_per_atom.copy_to_host(cpu_velocity_per_atom.data());
+    atom.velocity_per_atom.copy_to_host(atom.cpu_velocity_per_atom.data());
   }
   if (has_force_) {
     force_per_atom.copy_to_host(cpu_force_per_atom_.data());
@@ -357,17 +337,16 @@ void Dump_Observer::write_exyz(
   // line 2
   output_line2(global_time, box, virial_per_atom, gpu_thermo, fid_);
 
-  // other lines
   for (int n = 0; n < num_atoms_total; n++) {
-    fprintf(fid_, "%s", cpu_atom_symbol[n].c_str());
+    fprintf(fid_, "%s", atom.get_symbol(n).c_str());
     for (int d = 0; d < 3; ++d) {
-      fprintf(fid_, " %.8f", cpu_position_per_atom[n + num_atoms_total * d]);
+      fprintf(fid_, " %.8f", atom.cpu_position_per_atom[n + num_atoms_total * d]);
     }
     if (has_velocity_) {
       const double natural_to_A_per_fs = 1.0 / TIME_UNIT_CONVERSION;
       for (int d = 0; d < 3; ++d) {
         fprintf(
-          fid_, " %.8f", cpu_velocity_per_atom[n + num_atoms_total * d] * natural_to_A_per_fs);
+          fid_, " %.8f", atom.cpu_velocity_per_atom[n + num_atoms_total * d] * natural_to_A_per_fs);
       }
     }
     if (has_force_) {

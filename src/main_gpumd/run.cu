@@ -133,7 +133,7 @@ Run::Run(const RunInput& run_input)
 
   has_replicate_ = parse_initial_replicate(run_input, replicate_size_);
 
-  initialize_position(run_input, has_velocity_in_xyz, number_of_types, box, group, atom);
+  initialize_position(run_input, has_velocity_in_xyz, box, group, atom);
   first_potential_filename_ = get_first_potential_filename(run_input);
 
   if (has_replicate_) {
@@ -365,14 +365,7 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
   } else if (tokens[0] == "run") {
     parse_run(tokens);
   } else if (!measure.parse_action(
-               tokens,
-               number_of_types,
-               integrate,
-               group,
-               atom,
-               box,
-               force,
-               first_potential_filename_)) {
+               tokens, integrate, group, atom, box, force, first_potential_filename_)) {
     PRINT_KEYWORD_ERROR(tokens[0].c_str());
   }
 }

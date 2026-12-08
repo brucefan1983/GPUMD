@@ -38,3 +38,5 @@ private:
   void append_line(const std::string& raw_line, int line_number);
   std::vector<RunInputLine> lines_;
 };
+
+std::string get_last_potential_filename(const RunInput& run_input);

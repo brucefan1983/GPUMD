@@ -246,21 +246,14 @@ void RDF::post_run(
 
   FILE* fid = fopen("rdf.out", "a");
 
-  std::vector<std::string> type_symbols(rdf_para.num_types);
-  for (int a = 0; a < rdf_para.num_types; a++) {
-    int type_idx = rdf_para.type_index[a];
-    for (int n = 0; n < atom.number_of_atoms; n++) {
-      if (atom.cpu_type[n] == type_idx) {
-        type_symbols[a] = atom.cpu_atom_symbol[n];
-        break;
-      }
-    }
-  }
-
   fprintf(fid, "#radius total");
   for (int a = 0; a < rdf_para.num_types; a++) {
     for (int b = a; b < rdf_para.num_types; b++) {
-      fprintf(fid, " %s-%s", type_symbols[a].c_str(), type_symbols[b].c_str());
+      fprintf(
+        fid,
+        " %s-%s",
+        atom.type_symbols[rdf_para.type_index[a]].c_str(),
+        atom.type_symbols[rdf_para.type_index[b]].c_str());
     }
   }
   fprintf(fid, "\n");
@@ -330,6 +323,9 @@ void RDF::parse(
   rdf_para.num_types = 0;
   for (int t = 0; t < cpu_type_size.size(); ++t) {
     if (cpu_type_size[t] != 0) {
+      if (rdf_para.num_types >= NUM_ELEMENTS) {
+        PRINT_INPUT_ERROR("compute_rdf exceeds the supported number of atom types.");
+      }
       rdf_para.type_index[rdf_para.num_types] = t;
       rdf_para.num_atoms[rdf_para.num_types] = cpu_type_size[t];
       rdf_para.num_types++;

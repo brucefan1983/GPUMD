@@ -236,7 +236,7 @@ Spin_TSPIN::Spin_TSPIN(
     atom.cpu_spin_velocity_per_atom.size() != 3 * number_of_atoms) {
     PRINT_INPUT_ERROR("Initialized TSPIN velocities have an invalid size.");
   }
-  if (mass_factor_by_type.size() != atom.cpu_type_size.size()) {
+  if (mass_factor_by_type.size() != atom.type_symbols.size()) {
     PRINT_INPUT_ERROR("TSPIN mass factors do not match the atom types.");
   }
   cpu_mass_factor_per_atom_.resize(number_of_atoms);
@@ -296,7 +296,7 @@ void Spin_TSPIN::initialize_spin_velocity(double initial_temperature, int seed, 
   }
 
   const int number_of_atoms = atom.number_of_atoms;
-  const int number_of_types = atom.cpu_type_size.size();
+  const int number_of_types = atom.type_symbols.size();
   atom.cpu_spin_velocity_per_atom.assign(3 * number_of_atoms, 0.0);
   if (initial_temperature == 0.0) {
     atom.spin_velocity_per_atom.fill(0.0);

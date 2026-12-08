@@ -22,7 +22,6 @@ Major contributors:
 #include "dump_dipole.cuh"
 #include "measure/parse_utilities.cuh"
 #include "model/box.cuh"
-#include "model/read_xyz.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"

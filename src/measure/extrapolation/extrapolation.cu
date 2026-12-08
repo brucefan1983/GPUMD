@@ -176,14 +176,8 @@ void Extrapolation::load_asi()
   std::string token;
   if (f.is_open()) {
     while (f >> token) {
-      int type_of_atom = -1;
-      std::string element = token;
-      for (int m = 0; m < atom->number_of_atoms; ++m) {
-        if (element == atom->cpu_atom_symbol[m]) {
-          type_of_atom = atom->cpu_type[m];
-          break;
-        }
-      }
+      const std::string element = token;
+      const int type_of_atom = atom->get_type(element);
       f >> token;
       int shape1 = std::stoi(token);
       f >> token;
@@ -331,7 +325,7 @@ void Extrapolation::dump()
 
   // other lines
   for (int n = 0; n < num_atoms_total; n++) {
-    fprintf(f, "%s", atom->cpu_atom_symbol[n].c_str());
+    fprintf(f, "%s", atom->get_symbol(n).c_str());
     for (int d = 0; d < 3; ++d) {
       fprintf(f, " %.8f", atom->cpu_position_per_atom[n + num_atoms_total * d]);
     }

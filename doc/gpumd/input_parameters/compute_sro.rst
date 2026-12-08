@@ -56,6 +56,6 @@ The Warren-Cowley short-range order parameter is defined as
 
    \alpha_{ab}^{(s)} = 1 - \frac{P_{ab}^{(s)}}{c_b},
 
-where :math:`c_b = N_b / N` is the instantaneous atomic fraction of species :math:`b` counted directly from the current atom types at each sampled step, so variable-composition :ref:`mc <kw_mc>` (:attr:`sgc` and :attr:`vcsgc`) runs are normalized using the instantaneous composition.
+where :math:`c_b = N_b / N` is the instantaneous atomic fraction of species :math:`b`, including during variable-composition :ref:`mc <kw_mc>` runs.
 For hetero-atomic pairs (:math:`a \neq b`), :math:`\alpha_{ab}^{(s)} = 0` corresponds to a random solid solution, :math:`\alpha_{ab}^{(s)} < 0` indicates favored :math:`a`-:math:`b` pairing (chemical ordering), and :math:`\alpha_{ab}^{(s)} > 0` indicates :math:`a`-:math:`b` avoidance (clustering or phase separation).
 When :math:`N_a = 0`, :math:`N_b = 0`, or :math:`Z_a^{(s)} = 0`, the corresponding entry is written as ``nan``.

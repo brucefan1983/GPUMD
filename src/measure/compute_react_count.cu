@@ -29,7 +29,6 @@ Major contributors:
 #include "model/box.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include "utilities/nep_io/compact_nep.cuh"
 #include "utilities/read_file.cuh"
 
 #include <algorithm>
@@ -200,29 +199,6 @@ struct Config {
     return value;
   }
 };
-
-// Active NEP types include species that semi-grand MC may introduce later.
-// Atom observations alone cannot identify those initially absent types.
-inline std::vector<std::string> infer_elements(
-  int ntypes,
-  const std::vector<int>& types,
-  const std::vector<std::string>& atom_symbols,
-  const std::vector<std::string>& active_symbols)
-{
-  if (static_cast<int>(active_symbols.size()) == ntypes)
-    return active_symbols;
-  std::vector<std::string> symbols(ntypes);
-  for (size_t i = 0; i < types.size(); ++i) {
-    const int t = types[i];
-    if (t >= 0 && t < ntypes && symbols[t].empty())
-      symbols[t] = atom_symbols[i];
-  }
-  for (int t = 0; t < ntypes; ++t) {
-    if (symbols[t].empty())
-      fail("cannot infer an absent atom type; specify the complete element list");
-  }
-  return symbols;
-}
 
 inline int box_pbc(const Box& box, int d)
 {
@@ -1111,22 +1087,16 @@ void ComputeReactCount::pre_run(
   (void)force;
 
   state_->n_atoms_ = atom.number_of_atoms;
-  const int ntypes = static_cast<int>(atom.cpu_type_size.size());
+  const int ntypes = static_cast<int>(atom.type_symbols.size());
   if (ntypes <= 0)
     PRINT_INPUT_ERROR("compute_react_count found no atom types.");
   if (ntypes > MAXELEMS)
     PRINT_INPUT_ERROR("compute_react_count supports at most 32 atom types.");
 
-  std::vector<std::string> symbols(ntypes);
-  if (!state_->element_list_.empty()) {
-    if (static_cast<int>(state_->element_list_.size()) != ntypes)
-      PRINT_INPUT_ERROR("compute_react_count element list does not match the "
-                        "number of types.");
-    symbols = state_->element_list_;
-  } else {
-    symbols =
-      infer_elements(ntypes, atom.cpu_type, atom.cpu_atom_symbol, get_compact_nep_species());
-  }
+  const auto& symbols = state_->element_list_.empty() ? atom.type_symbols : state_->element_list_;
+  if (static_cast<int>(symbols.size()) != ntypes)
+    PRINT_INPUT_ERROR("compute_react_count element list does not match the "
+                      "number of types.");
 
   state_->cfg_.make_elements(symbols, state_->radius_override_, state_->valence_override_);
   state_->engine_.reset(new Engine(state_->cfg_));

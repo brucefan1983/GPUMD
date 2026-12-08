@@ -31,7 +31,6 @@ class Measure
 public:
   bool parse_action(
     const std::vector<std::string>& tokens,
-    const int number_of_types,
     Integrate& integrate,
     std::vector<Group>& group,
     Atom& atom,

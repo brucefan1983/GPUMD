@@ -52,7 +52,6 @@ private:
   void parse_time_step(const std::vector<std::string>& tokens);
   void parse_run(const std::vector<std::string>& tokens);
 
-  int number_of_types; // number of atom types
   int has_velocity_in_xyz = 0;
   bool has_seen_dftd3_command = false;
   bool has_seen_kspace_command = false;

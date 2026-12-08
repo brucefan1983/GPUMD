@@ -36,6 +36,8 @@ public:
 
   std::unique_ptr<MC_Ensemble> mc_ensemble;
 
+  bool changes_composition() const { return num_types_mc > 0; }
+
   void compute(int step, int num_steps, Atom& atom, Box& box, std::vector<Group>& group);
 
   void parse_mc(
@@ -80,6 +82,5 @@ private:
   void parse_group(
     const std::vector<std::string>& tokens, std::vector<Group>& groups, int num_param_before_group);
   void check_species_canonical(std::vector<Group>& groups, Atom& atom);
-  void
-  check_species_sgc(std::vector<Group>& groups, Atom& atom, const std::string& potential_file_name);
+  void check_species_sgc(std::vector<Group>& groups, Atom& atom);
 };

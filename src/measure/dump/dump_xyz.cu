@@ -275,7 +275,6 @@ void Dump_XYZ::output_line2(
   const double time,
   const Box& box,
   std::vector<Group>& groups,
-  const std::vector<std::string>& cpu_atom_symbol,
   GPU_Vector<double>& virial_per_atom,
   GPU_Vector<double>& gpu_thermo)
 {
@@ -476,7 +475,7 @@ void Dump_XYZ::end_of_step(
   fprintf(fid_, "%d\n", number_of_atoms_to_dump);
 
   // line 2
-  output_line2(global_time, box, groups, atom.cpu_atom_symbol, atom.virial_per_atom, thermo);
+  output_line2(global_time, box, groups, atom.virial_per_atom, thermo);
 
   // other lines
   const auto& positions =
@@ -489,7 +488,7 @@ void Dump_XYZ::end_of_step(
       m = groups[grouping_method_].cpu_contents[group_size_sum + n];
     }
 
-    fprintf(fid_, "%s", atom.cpu_atom_symbol[m].c_str());
+    fprintf(fid_, "%s", atom.get_symbol(m).c_str());
     for (int d = 0; d < 3; ++d) {
       fprintf(fid_, fmt_.c_str(), positions[m + atom.number_of_atoms * d]);
     }

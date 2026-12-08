@@ -64,7 +64,6 @@ public:
     const double temperature);
 
 private:
-  static constexpr int MAX_TYPES = 89;
   static constexpr int MAX_SHELLS = 16;
 
   struct SRO_Para {
@@ -72,17 +71,13 @@ private:
     int num_shells = 0;
     double rc_max = 0.0;
     double rc_square[MAX_SHELLS];
-    int global_to_active[MAX_TYPES];
   };
 
   int sampling_interval_ = 100;
   FILE* fid_ = nullptr;
   SRO_Para para_;
   std::vector<double> cutoffs_;
-  std::vector<std::string> type_symbols_;
   GPU_Vector<double> rc_square_gpu_;
-  GPU_Vector<int> global_to_active_gpu_;
-  GPU_Vector<int> type_counts_;
   GPU_Vector<unsigned long long> pair_counts_;
   GPU_Exclusive_Scan cell_scan_;
   GPU_Vector<int> cell_count_;

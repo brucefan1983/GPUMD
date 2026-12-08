@@ -380,7 +380,7 @@ void write_restart_xyz(
     fprintf(
       file,
       "%s %.17g %.17g %.17g %.17g",
-      source_atom.cpu_atom_symbol[atom].c_str(),
+      slot.atom.get_symbol(atom).c_str(),
       slot.atom.cpu_position_per_atom[atom],
       slot.atom.cpu_position_per_atom[atom + number_of_atoms],
       slot.atom.cpu_position_per_atom[atom + 2 * number_of_atoms],
@@ -453,7 +453,7 @@ void read_restart_xyz_atoms(
         atom.cpu_position_per_atom[i + 2 * n] >> mass) ||
       !read_restart_xyz_velocity(input, natural_velocity, atom.cpu_velocity_per_atom, i))
       mode_error(mode, "restart xyz atom data is incomplete.");
-    if (symbol != source_atom.cpu_atom_symbol[i] || !values_match(mass, source_atom.cpu_mass[i]))
+    if (symbol != source_atom.get_symbol(i) || !values_match(mass, source_atom.cpu_mass[i]))
       mode_error(mode, "restart xyz species or mass does not match model.xyz.");
     for (int d = 0; d < 3; ++d) {
       if (
@@ -656,13 +656,13 @@ void Replica_Runtime::report_batches() const
 void Replica_Runtime::clone_source_state(Replica_Slot& slot) const
 {
   slot.atom.number_of_atoms = source_atom_.number_of_atoms;
+  slot.atom.type_symbols = source_atom_.type_symbols;
   slot.atom.cpu_type = source_atom_.cpu_type;
   slot.atom.cpu_type_size = source_atom_.cpu_type_size;
   slot.atom.cpu_mass = source_atom_.cpu_mass;
   slot.atom.cpu_charge = source_atom_.cpu_charge;
   slot.atom.cpu_position_per_atom = source_atom_.cpu_position_per_atom;
   slot.atom.cpu_velocity_per_atom = source_atom_.cpu_velocity_per_atom;
-  slot.atom.cpu_atom_symbol = source_atom_.cpu_atom_symbol;
   slot.box = source_box_;
   slot.group.resize(source_group_.size());
   for (size_t method = 0; method < source_group_.size(); ++method) {
