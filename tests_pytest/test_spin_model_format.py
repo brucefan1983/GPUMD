@@ -86,6 +86,9 @@ def test_spin_model(codec, tmp_path, name, dimension, count):
     ('spin_version 1','spin_version 1.0'),
     ('spin_soc 1','spin_soc 0'),
     ('spin_order 2','spin_order 5'),
+    ('spin_n_max 2','spin_n_max 9'),
+    ('spin_n_max 2','spin_n_max -1'),
+    ('spin_n_max 2','spin_compress 3'),
     ('spin_l_max 2','spin_l_max 5'),
     ('spin_basis_size 8','spin_basis_size 7'),
     ('spin_basis_size 8','spin_basis_size 13'),
@@ -104,7 +107,7 @@ def test_spin_reject_invalid(codec,tmp_path,old,new):
     (3,2,2,61,72), (1,3,2,44,31), (1,4,4,58,93), (2,1,4,42,44)])
 def test_spin_nosoc_layout(codec,tmp_path,channels,rank,order,dimension,tail,spin_basis):
     template=(Path(__file__).parent/'fixtures/nep_spin/c3l2s2.nep').read_text().split('@ parameters')[0]
-    for old,new in [('spin_soc 1','spin_soc 0'),('spin_compress 3',f'spin_compress {channels}'),
+    for old,new in [('spin_soc 1','spin_soc 0'),('spin_n_max 2',f'spin_n_max {channels - 1}'),
                     ('spin_l_max 2',f'spin_l_max {rank}'),('spin_order 2',f'spin_order {order}')]:
         template=template.replace(old,new)
     template=template.replace('spin_basis_size 8', f'spin_basis_size {spin_basis}')

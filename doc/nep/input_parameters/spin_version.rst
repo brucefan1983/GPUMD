@@ -48,7 +48,7 @@ All atom types are energy centers; only Fe has independent spin degrees of freed
   neuron           30
   spin_type        Fe
   spin_cutoff      6
-  spin_compress    3
+  spin_n_max    2
   spin_l_max       2
   spin_order       2
   spin_soc         1

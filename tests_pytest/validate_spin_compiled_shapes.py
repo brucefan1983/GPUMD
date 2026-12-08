@@ -50,7 +50,7 @@ def main():
         dim = 30+response
         count = 3*(32*dim+64)+1+810+9*C*9+tail
         header = template
-        for key,value in [('spin_compress',C),('spin_l_max',L),('spin_order',S)]:
+        for key,value in [('spin_n_max',C-1),('spin_l_max',L),('spin_order',S)]:
             header = re.sub(rf'(?m)^{key} .*$', f'{key} {value}', header)
         rng = random.Random(3401)
         model = header + f'@ parameters {count}\n'
@@ -59,7 +59,7 @@ def main():
         dirs = []
         for jit in (0,1):
             directory = args.workdir/f'c{C}l{L}s{S}-jit{jit}'
-            text = INPUT.format(C=C,L=L,S=S) + f'prediction 1\noutput_descriptor 1\nnep_compile {jit}\n'
+            text = INPUT.format(N=C-1,L=L,S=S) + f'prediction 1\noutput_descriptor 1\nnep_compile {jit}\n'
             execute(directory, text, xyz, model)
             if jit:
                 assert 'Spin aggregate JIT ready:' in (directory/'stdout.log').read_text()

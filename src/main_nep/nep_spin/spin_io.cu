@@ -44,7 +44,7 @@ void validate_model(Spin_Parameters& para, const NEP_Spin_Model_File& model)
     model.basis_size[1] != para.basis_size_angular ||
     !std::equal(model.l_max, model.l_max + 7, l_max) || model.num_neurons != para.num_neurons1 ||
     model.spin_basis_size != para.spin_basis_size || model.spin_l_max != para.spin_l_max ||
-    model.spin_compress != para.spin_compress || model.spin_order != para.spin_order ||
+    model.spin_n_max != para.spin_n_max || model.spin_order != para.spin_order ||
     model.spin_soc != para.spin_soc || model.dim != para.dim ||
     model.parameters.size() != size_t(para.number_of_variables)) {
     PRINT_INPUT_ERROR("nep.in is inconsistent with the Spin model in nep.txt.");
@@ -87,7 +87,7 @@ void write_checkpoint_metadata(FILE* fid_nep, const Spin_Parameters& para)
   fprintf(fid_nep, "spin_version 1\n");
   fprintf(fid_nep, "spin_basis_size %d\n", para.spin_basis_size);
   fprintf(fid_nep, "spin_l_max %d\n", para.spin_l_max);
-  fprintf(fid_nep, "spin_compress %d\n", para.spin_compress);
+  fprintf(fid_nep, "spin_n_max %d\n", para.spin_n_max);
   fprintf(fid_nep, "spin_cutoff");
   const bool uniform_spin_cutoff = std::all_of(
     para.spin_cutoff_by_type.begin() + 1, para.spin_cutoff_by_type.end(), [&](float value) {

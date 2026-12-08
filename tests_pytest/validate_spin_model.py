@@ -35,7 +35,7 @@ basis_size 8 8
 l_max 4 2 0
 neuron 32
 spin_type Fe
-spin_compress {C}
+spin_n_max {N}
 spin_l_max {L}
 spin_order {S}
 spin_cutoff 6
@@ -87,7 +87,7 @@ def main():
         model = fixture.with_suffix('.nep').read_text()
         assert hashlib.sha256(model.encode()).hexdigest() == ref['model_sha256']
         C,L,S = map(int,re.fullmatch(r'c(\d+)l(\d+)s(\d+)',name).groups())
-        text = INPUT.format(C=C,L=L,S=S)
+        text = INPUT.format(N=C-1,L=L,S=S)
         errors = {}
         for case_name,case in ref['cases'].items():
             got = run_case(args.workdir,name+'-'+case_name,case,model)
@@ -142,7 +142,7 @@ def main():
                 for row in case['positions']:
                     row[0] = (row[0]+shift) % case['cell'][0]
                 directory = args.workdir/f'geometry-{triclinic}-{jit}-{index}'
-                execute(directory, INPUT.format(C=3,L=2,S=2)+f'prediction 1\nnep_compile {jit}\n',
+                execute(directory, INPUT.format(N=2,L=2,S=2)+f'prediction 1\nnep_compile {jit}\n',
                         training_xyz(case), geometry_model)
                 states[jit,index] = sum((sum(columns(directory/(field+'_train.out'),width), [])
                     for field,width in (('energy',2),('force',6),('mforce',6),('virial',18))), [])
@@ -155,7 +155,7 @@ def main():
                     quantized['cell'] = list(map(f32, case['cell']))
                     quantized['positions'] = [list(map(f32, row)) for row in case['positions']]
                     quantized_dir = args.workdir/f'geometry-rounded-{index}'
-                    execute(quantized_dir, INPUT.format(C=3,L=2,S=2)+'prediction 1\nnep_compile 0\n',
+                    execute(quantized_dir, INPUT.format(N=2,L=2,S=2)+'prediction 1\nnep_compile 0\n',
                             training_xyz(quantized), geometry_model)
                     rounded[index] = columns(quantized_dir/'mforce_train.out', 6)
         errors = {str(key):max_error(states[0,0],value) for key,value in states.items()}
@@ -196,7 +196,7 @@ def main():
     symmetry['Bi_O_energy_response'] = response
     report['symmetry'] = symmetry
     # Model selection is independent of keyword order; the version defaults to 1.
-    fixed_text = INPUT.format(C=3,L=2,S=2)
+    fixed_text = INPUT.format(N=2,L=2,S=2)
     reverse = fixed_text.replace('model nep_spin\nspin_version 1',
                                  'spin_version 1\nmodel nep_spin')
     for label, text in (
@@ -235,7 +235,7 @@ def main():
     # Train a 64-column model with independent spin basis width, then reload and restart.
     ref=json.loads((FIXTURE/'c3l2s2.json').read_text())
     xyz=''.join(training_xyz(c) for c in ref['cases'].values())
-    text=INPUT.format(C=3,L=2,S=2) + "spin_basis_size 6\n"
+    text=INPUT.format(N=2,L=2,S=2) + "spin_basis_size 6\n"
     train=args.workdir/'training'
     execute(train,text,xyz)
     model=(train/'nep.txt').read_text()

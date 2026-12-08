@@ -84,7 +84,7 @@ l_max 4 2 0
 ann 32 0
 spin_basis_size 8
 spin_l_max {L}
-spin_compress {C}
+spin_n_max {C - 1}
 spin_order {S}
 spin_soc 1
 spin_scaler 1

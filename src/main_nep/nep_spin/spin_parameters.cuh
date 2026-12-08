@@ -20,7 +20,7 @@ class Spin_Parameters : public NEP_Energy_Parameters
 {
 public:
   explicit Spin_Parameters(const ParameterInput& input);
-  int spin_compress = 3, spin_order = 2, spin_soc = 1;
+  int spin_n_max = 2, spin_order = 2, spin_soc = 1;
   int spin_basis_size = 0;
   int spin_l_max = 2;
   float spin_cutoff = 8.0f;
@@ -58,7 +58,7 @@ private:
   bool is_lambda_spin_response_set = false;
   bool is_lambda_tau_set = false;
   bool is_spin_basis_size_set = false;
-  bool is_spin_compress_set = false;
+  bool is_spin_n_max_set = false;
   bool is_spin_cutoff_set = false;
   bool is_spin_l_max_set = false;
   bool is_spin_order_set = false;
@@ -67,7 +67,7 @@ private:
   void parse_lambda_m_component(const char** param, int num_param, float&, bool&);
   void parse_lambda_tau(const char** param, int num_param);
   void parse_lambda_spin_response(const char** param, int num_param);
-  void parse_spin_compress(const char** param, int num_param);
+  void parse_spin_n_max(const char** param, int num_param);
   void parse_spin_order(const char** param, int num_param);
   void parse_spin_soc(const char** param, int num_param);
   void parse_spin_basis_size(const char** param, int num_param);

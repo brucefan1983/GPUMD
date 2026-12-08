@@ -36,7 +36,7 @@ def model_input(row):
     dim = 103 + magnetic
     common = (f'model nep_spin\nspin_version 1\ncutoff 6 5\nn_max 12 8\n'
               f'basis_size 0 8\nl_max 8 2 1\nspin_basis_size 8\nspin_cutoff 6\n'
-              f'spin_type Fe\nspin_compress {c}\nspin_l_max {l}\nspin_order {o}\nspin_soc {soc}\n')
+              f'spin_type Fe\nspin_n_max {c - 1}\nspin_l_max {l}\nspin_order {o}\nspin_soc {soc}\n')
     count = 4*(dim+2)+1+13+81+projection
     rng = random.Random(3401)
     parameters = [rng.uniform(-.08, .08) for _ in range(count)]
@@ -155,7 +155,7 @@ def main():
             directory = root/(name+'-prediction')
             text = (f'type 3 Fe Bi O\nmodel nep_spin\nspin_version 1\ncutoff 6 5\n'
                     f'n_max 4 4\nbasis_size 8 8\nl_max 4 2 0\nneuron 6\n'
-                    f'spin_type Fe\nspin_cutoff 6 5 4\nspin_compress 9\nspin_l_max {l}\n'
+                    f'spin_type Fe\nspin_cutoff 6 5 4\nspin_n_max 8\nspin_l_max {l}\n'
                     f'spin_order {o}\nspin_soc 0\nlambda_f 1.0\nlambda_v 0.1\n'
                     'prediction 1\nnep_compile 0\n')
             execute(directory, text, training_xyz(reference), oracle.model())

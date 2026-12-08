@@ -32,7 +32,7 @@ Major contributors:
 
 void NEP_Spin_Model::initialize_spin(Spin_Parameters& para, int N, int device_count)
 {
-  spin_compress_ = para.spin_compress;
+  const int spin_channels = para.spin_n_max + 1;
   struct_dim_ = para.dim_struct;
   spin_projection_offset_ =
     para.number_of_variables_descriptor - para.number_of_variables_spin_projection;
@@ -61,9 +61,9 @@ void NEP_Spin_Model::initialize_spin(Spin_Parameters& para, int N, int device_co
     data.spin_cutoff_pair.copy_from_host(spin_cutoff_pair.data(), spin_cutoff_pair.size());
     const bool fused =
       spin_force_jit_ && nep_spin::fused_training_adjoint(
-                           para.spin_compress, para.spin_l_max, para.spin_order, para.spin_soc);
+                           spin_channels, para.spin_l_max, para.spin_order, para.spin_soc);
     data.spin_layout.initialize(
-      para.spin_compress,
+      spin_channels,
       para.spin_l_max,
       para.spin_order,
       para.spin_soc,
@@ -75,12 +75,11 @@ void NEP_Spin_Model::initialize_spin(Spin_Parameters& para, int N, int device_co
     if (nep_spin::needs_wide_forward(para.spin_soc, para.spin_l_max, para.spin_order)) {
       data.wide_spin_descriptors.resize(size_t(N) * para.dim_spin);
       data.wide_radial.resize(
-        size_t(num_types_) * num_types_ * spin_compress_ * (para.spin_basis_size + 1));
+        size_t(num_types_) * num_types_ * spin_channels * (para.spin_basis_size + 1));
     }
     const int harmonics = (para.spin_l_max + 1) * (para.spin_l_max + 1);
     data.spin_moments.resize(
-      size_t(N) * para.spin_compress *
-      (data.spin_layout.view.components + (fused ? harmonics : 0)));
+      size_t(N) * spin_channels * (data.spin_layout.view.components + (fused ? harmonics : 0)));
 
     data.force.resize(3 * N);
     data.mforce.resize(3 * N);
@@ -91,13 +90,14 @@ void NEP_Spin_Model::initialize_spin(Spin_Parameters& para, int N, int device_co
 void NEP_Spin_Model::find_additional_descriptors(
   Spin_Parameters& para, Dataset& dataset, int device_id)
 {
+  const int spin_channels = para.spin_n_max + 1;
   auto& data = spin_data_[device_id];
   auto& magnetic_data = magnetic(dataset);
   const int plane_size = dataset.N * magnetic_data.max_NN_spin;
   const float* projection = annmb[device_id].c + spin_projection_offset_;
-  const int count = num_types_ * num_types_ * spin_compress_ * (para.spin_basis_size + 1);
+  const int count = num_types_ * num_types_ * spin_channels * (para.spin_basis_size + 1);
   const size_t edge_count = spin_descriptor_jit_ && para.spin_l_max == 2 && para.spin_order == 2
-                              ? size_t(2) * spin_compress_ * plane_size
+                              ? size_t(2) * spin_channels * plane_size
                               : 0;
   auto stage_radial = [&](auto* radial) {
     nep_spin::copy_spin_radial<<<(count + 127) / 128, 128>>>(count, projection, radial);
@@ -112,7 +112,7 @@ void NEP_Spin_Model::find_additional_descriptors(
   }
   if (!spin_descriptor_jit_) {
     auto launch = [&](auto layout, auto* radial, auto* output, int offset) {
-      nep_spin::descriptors<<<(dataset.N * spin_compress_ + 63) / 64, 64>>>(
+      nep_spin::descriptors<<<(dataset.N * spin_channels + 63) / 64, 64>>>(
         layout,
         dataset.N,
         offset,
@@ -182,6 +182,7 @@ void NEP_Spin_Model::initialize_additional_outputs(Dataset& dataset, int device_
 
 void NEP_Spin_Model::find_additional_force(Spin_Parameters& para, Dataset& dataset, int device_id)
 {
+  const int spin_channels = para.spin_n_max + 1;
   auto& data = spin_data_[device_id];
   auto& magnetic_data = magnetic(dataset);
   const int block_size = 128;
@@ -190,7 +191,7 @@ void NEP_Spin_Model::find_additional_force(Spin_Parameters& para, Dataset& datas
   const float* projection = annmb[device_id].c + spin_projection_offset_;
   if (!spin_force_jit_) {
     auto launch = [&](auto layout, auto* radial) {
-      nep_spin::forces<<<(dataset.N * spin_compress_ + 63) / 64, 64>>>(
+      nep_spin::forces<<<(dataset.N * spin_channels + 63) / 64, 64>>>(
         layout,
         dataset.N,
         struct_dim_,
@@ -275,7 +276,7 @@ void NEP_Spin_Model::initialize_spin_compiled(const Spin_Parameters& para)
   if (!para.nep_compile)
     return;
   const nep_spin::Layout layout(
-    para.spin_compress, para.spin_l_max, para.spin_order, para.spin_soc);
+    para.spin_n_max + 1, para.spin_l_max, para.spin_order, para.spin_soc);
   auto config = make_nep_compile_config(para);
   config.model_name = "Spin";
   config.source_file = "main_nep/nep_spin/spin_specialized.cu";
@@ -295,7 +296,7 @@ void NEP_Spin_Model::initialize_spin_compiled(const Spin_Parameters& para)
   } else {
     printf(
       "Spin aggregate JIT ready: C=%d L=%d order=%d SOC=%d.\n",
-      para.spin_compress,
+      para.spin_n_max + 1,
       para.spin_l_max,
       para.spin_order,
       para.spin_soc);

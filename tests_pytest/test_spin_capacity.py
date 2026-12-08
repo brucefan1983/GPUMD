@@ -169,7 +169,7 @@ int main() {
     text << "nep 1 Fe\nformat_version 1\nmodel nep_spin\nspin_version 1\n"
       "cutoff 6 5 128 128\nn_max 12 8\nbasis_size 0 8\nl_max 8 2 1\nann 4 0\n"
       "spin_basis_size 8\nspin_cutoff 6\nspin_scaler 1\nspin_type Fe\nenergy_reference 0\n"
-      "spin_compress " << c << "\nspin_l_max " << l << "\nspin_order " << o
+      "spin_n_max " << (c - 1) << "\nspin_l_max " << l << "\nspin_order " << o
       << "\nspin_soc " << soc << "\n@ parameters " << parameters << '\n';
     for(int i=0;i<parameters;i++) text << "0\n";
     text << "@ q_scaler " << dim << '\n';

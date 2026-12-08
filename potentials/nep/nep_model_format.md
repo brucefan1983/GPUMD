@@ -521,7 +521,7 @@ all are required except `spin_type` and `spin_wall`.
 | `spin_version 1` | Magnetic descriptor and parameter-layout version |
 | `spin_basis_size K` | Maximum magnetic radial basis index, from 0 to 12 |
 | `spin_l_max L` | Maximum spatial/spin tensor rank, `L` in `0..4` |
-| `spin_compress C` | Number of learned radial channels, `C` in `1..9` |
+| `spin_n_max N` | Maximum magnetic radial channel index, `N` in `0..8` (`C = N + 1` channels) |
 | `spin_order s` | Maximum spin polynomial degree, `s` in `1..4` |
 | `spin_soc <flag>` | Independent spin/spatial rotations (`0`) or joint rotations (`1`) |
 | `spin_cutoff ...` | One cutoff, or `T` cutoffs in element order, in angstroms; `3 <= cutoff <= rc_radial`; pair cutoff is their arithmetic mean |
@@ -557,7 +557,7 @@ and optional universal `zbl` use the shared syntax; flexible ZBL and the
 
 #### Primitive, path and sector ordering
 
-Here `C`, `L` and `s` denote `spin_compress`, `spin_l_max` and `spin_order`.
+Here `C`, `L` and `s` denote `spin_n_max + 1`, `spin_l_max` and `spin_order`.
 The primitive `(d,j)` is `|spin|^(d-j) * Y_j(spin)`, where `Y_j` is the
 component-normalized real solid harmonic of rank `j`. Enumerate primitives
 by increasing degree `d = 0..s`, then increasing rank

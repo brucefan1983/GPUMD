@@ -89,7 +89,7 @@ void NEP_Spin_Model::initialize_search(
 
   const int spin_offset = descriptor_offset + structural_count;
   const int spin_basis_count = para.spin_basis_size + 1;
-  const int spin_channels = para.spin_compress;
+  const int spin_channels = para.spin_n_max + 1;
   const int spin_radial_count = type_pairs * spin_channels * spin_basis_count;
   const int spin_radial_end = spin_offset + spin_radial_count;
 

@@ -176,7 +176,7 @@ l_max 4 2 0
 ann {self.H} 0
 spin_basis_size 8
 spin_l_max {self.L}
-spin_compress {self.C}
+spin_n_max {self.C - 1}
 spin_order {self.S}
 spin_soc 0
 spin_scaler 1
@@ -327,7 +327,7 @@ n_max 4 4
 basis_size 8 8
 l_max 4 2 0
 neuron {ref['neurons']}
-spin_compress {ref['C']}
+spin_n_max {ref['C'] - 1}
 spin_l_max {ref['L']}
 spin_order {ref['S']}
 spin_soc 0

@@ -9,7 +9,7 @@ l_max 4 2 0
 ann 32 0
 spin_basis_size 8
 spin_l_max 2
-spin_compress 3
+spin_n_max 2
 spin_order 2
 spin_soc 1
 spin_scaler 1
