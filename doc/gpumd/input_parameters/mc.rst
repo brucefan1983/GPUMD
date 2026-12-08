@@ -8,35 +8,7 @@
 The ``mc`` keyword is used to carry out Monte Carlo (:term:`MC`) trial steps, usually in combination with a :term:`MD` simulation.
 Three :term:`MC` ensembles are supported, including the canonical, the semi-grand canonical (:term:`SGC`), and the variance-constrained semi-grand canonical (:term:`VCSGC`) [Sadigh2012a]_ [Sadigh2012b]_ ensemble.
 
-This keyword requires a short-range energy NEP (``model nep``) in the
-:ref:`nep.txt format <nep_txt>`. The optional ZBL correction is supported.
-:ref:`compute_rdf <kw_compute_rdf>` and :ref:`compute_angular_rdf <kw_compute_angular_rdf>`
-can be used with canonical MC, but not with SGC or VCSGC MC in the same :ref:`run <kw_run>`.
-
-The following keywords are incompatible with all three MC ensembles within the same run:
-``dump_dipole``, ``dump_polarizability``, ``compute_extrapolation``, ``add_spring``, and ``plumed``;
-all time-correlation and transport methods (``compute_dos``, ``compute_msd``,
-``compute_sdc``, ``compute_ic``, ``compute_hac``, ``compute_viscosity``,
-``compute_shc``, ``compute_hnemd``, ``compute_hnemdec``, ``compute_gkma``,
-``compute_hnema``, and ``compute_lsqt``).
-These methods rely on fixed per-atom types or masses, require uninterrupted MD dynamics,
-or use a bias not included in the MC energy.
-Use these keywords in a separate run without MC, after equilibration of the composition and atomic species.
-
-All three MC ensembles are also incompatible with path-integral ensembles (``pimd``,
-``pimd_scr``, ``rpmd``, and ``trpmd``, including Eco-PIMD) and thermodynamic integration
-ensembles (``ti``, ``ti_spring``, ``ti_liquid``, ``ti_nep``, ``ti_rs``, and ``ti_as``)
-within the same run. The MC acceptance rule is defined for the ordinary energy NEP,
-not ring-polymer sampling or the thermodynamic integration protocols.
-Complete MC equilibration in a separate classical MD run before using these ensembles.
-
-The MC energy does not include the :ref:`DFT-D3 correction <kw_dftd3>`.
-In native GPUMD, ``mc`` cannot be used in a simulation containing ``dftd3``,
-regardless of where that keyword appears in ``run.in``.
-MC uses the first potential only, so :ref:`dump_observer <kw_dump_observer>` in
-``average`` mode is incompatible with MC within the same run if more than one
-potential is supplied. The ``observe`` mode and ``average`` mode with a single
-potential are compatible with MC.
+This keyword requires a short-range energy NEP (``model nep``), with optional ZBL correction, in the :ref:`nep.txt format <nep_txt>`.
 
 Syntax
 ------
@@ -157,4 +129,12 @@ This means
 Notes
 -----
 
-None.
+MC evaluates trial energy changes using only the first NEP potential.
+In native GPUMD, MC is incompatible with ``dftd3`` anywhere in ``run.in``.
+
+Within the same :ref:`run <kw_run>`:
+
+* SGC and VCSGC are incompatible with :ref:`compute_rdf <kw_compute_rdf>` and :ref:`compute_angular_rdf <kw_compute_angular_rdf>`.
+* MC is incompatible with path-integral and thermodynamic integration ensembles.
+* MC is incompatible with ``dump_dipole``, ``dump_polarizability``, ``compute_extrapolation``, ``add_spring``, ``plumed``, ``compute_dos``, ``compute_msd``, ``compute_sdc``, ``compute_ic``, ``compute_hac``, ``compute_viscosity``, ``compute_shc``, ``compute_hnemd``, ``compute_hnemdec``, ``compute_gkma``, ``compute_hnema``, and ``compute_lsqt``.
+* :ref:`dump_observer <kw_dump_observer>` in ``average`` mode is incompatible with MC when multiple potentials are supplied.

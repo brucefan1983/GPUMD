@@ -83,5 +83,4 @@ Notes
   In `observe` mode, the runs share one `.out` and one `.xyz` file for each potential.
   In `average` mode, they share `observer.out` and `observer.xyz`.
 
-After any automatic NEP compaction, the supplied potentials must have identical
-type tables, including the number, names, and order of the types.
+All potentials must have identical runtime type tables after NEP compaction.
