@@ -21,8 +21,6 @@
 class Potential
 {
 public:
-  int N1;
-  int N2;
   double rc;               // maximum cutoff distance
   int nep_model_type = -1; // -1 for non-NEP, 0 for potential, 3 for temperature
   int ilp_flag = 0;        // 0 for non_ilp, 1 for ilp

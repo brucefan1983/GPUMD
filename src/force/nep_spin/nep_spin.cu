@@ -1402,8 +1402,6 @@ NEP_Spin::NEP_Spin(const char* file_potential, const int num_atoms) : num_atoms_
 void NEP_Spin::resize_domain(int num_atoms)
 {
   num_atoms_ = num_atoms;
-  N1 = 0;
-  N2 = num_atoms;
   small_box_initialized_ = false;
   neighbor_.initialize(rc, num_atoms_, input_neighbor_capacity_);
   model_.neighbor_capacity = neighbor_.get_capacity();

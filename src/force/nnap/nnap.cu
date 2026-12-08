@@ -149,8 +149,6 @@ static void computeGPUMD_(
   JNIEnv* aEnv,
   jobject aSelf,
   const int number_of_particles,
-  const int N1,
-  const int N2,
   const int nn_max,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
@@ -171,8 +169,8 @@ static void computeGPUMD_(
       aSelf,
       sComputeGPUMD,
       (jint)number_of_particles,
-      (jint)N1,
-      (jint)N2,
+      (jint)0,
+      (jint)number_of_particles,
       (jint)nn_max,
       (jlong)(intptr_t)g_neighbor_number,
       (jlong)(intptr_t)g_neighbor_list,
@@ -330,8 +328,6 @@ NNAP::~NNAP(void)
 
 static __global__ void valid_nl_(
   const int number_of_particles,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
@@ -343,8 +339,8 @@ static __global__ void valid_nl_(
   float* __restrict__ nl_dz,
   const int capacity)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1; // particle index
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
+  if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
     float x1 = (float)g_x[n1];
     float y1 = (float)g_y[n1];
@@ -368,8 +364,6 @@ static __global__ void valid_nl_(
 static __global__ void find_force_ZBL(
   const int N,
   const NNAP::ZBL zbl,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_NN,
   const int* g_NL,
@@ -383,8 +377,8 @@ static __global__ void find_force_ZBL(
   double* g_virial,
   double* g_pe)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     float s_pe = 0.0f;
     float s_fx = 0.0f, s_fy = 0.0f, s_fz = 0.0f;
     float s_sxx = 0.0f, s_sxy = 0.0f, s_sxz = 0.0f;
@@ -466,11 +460,9 @@ void NNAP::compute(
 
   // build neighbor list here
   neighbor.find_neighbor_global(number_of_atoms, rc, box, type, position);
-  int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_NNAP + 1;
+  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_NNAP + 1;
   valid_nl_<<<grid_size, BLOCK_SIZE_NNAP>>>(
     number_of_atoms,
-    N1,
-    N2,
     box,
     neighbor.NN.data(),
     neighbor.NL.data(),
@@ -488,8 +480,6 @@ void NNAP::compute(
     mEnv,
     mCore,
     number_of_atoms,
-    N1,
-    N2,
     nn_max,
     neighbor.NN.data(),
     neighbor.NL.data(),
@@ -510,8 +500,6 @@ void NNAP::compute(
     find_force_ZBL<<<grid_size, BLOCK_SIZE_NNAP>>>(
       number_of_atoms,
       zbl,
-      N1,
-      N2,
       box,
       neighbor.NN.data(),
       neighbor.NL.data(),

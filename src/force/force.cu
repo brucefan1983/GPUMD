@@ -210,8 +210,8 @@ std::unique_ptr<Potential> Force::create_potential(
 void Force::parse_potential(
   const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input)
 {
-  const int number_of_atoms = atom.number_of_atoms;
 #ifdef GPUMD_WPE_ENABLED
+  const int number_of_atoms = atom.number_of_atoms;
   if (tokens.size() != 2u) {
     PRINT_INPUT_ERROR("Wisevolve Potential Engine integration supports exactly one potential file "
                       "and no additional potential parameters.\n");
@@ -223,8 +223,6 @@ void Force::parse_potential(
   (void)box;
   (void)run_input;
   std::unique_ptr<Potential> wpe_potential(new WpePotential(tokens[1].c_str(), number_of_atoms));
-  wpe_potential->N1 = 0;
-  wpe_potential->N2 = number_of_atoms;
   potentials.push_back(std::move(wpe_potential));
   return;
 #else
@@ -264,9 +262,6 @@ void Force::parse_potential(
     tokens, fid_potential, potential_name, num_types, box, atom, run_input, is_nep);
 
   fclose(fid_potential);
-
-  potential->N1 = 0;
-  potential->N2 = number_of_atoms;
 
   if (potentials.empty()) {
     is_short_range_nep_ = strcmp(potential_name, "nep") == 0 && !run_input.contains("dftd3");
