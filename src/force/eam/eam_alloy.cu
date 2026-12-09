@@ -260,8 +260,6 @@ EAMAlloy::~EAMAlloy(void)
 
 static __global__ void find_force_eam_step1(
   const int N,
-  const int N1,
-  const int N2,
   const Box box,
   const int* __restrict__ g_NN_global,
   const int* __restrict__ g_NL_global,
@@ -283,9 +281,9 @@ static __global__ void find_force_eam_step1(
   const double* __restrict__ g_z,
   double* g_pe)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
 
-  if (n1 < N2) {
+  if (n1 < N) {
     int NN = g_NN_global[n1];
     double x1 = g_x[n1];
     double y1 = g_y[n1];
@@ -342,8 +340,6 @@ static __global__ void find_force_eam_step1(
 
 static __global__ void find_force_eam_step2(
   const int N,
-  const int N1,
-  const int N2,
   const Box box,
   const int* __restrict__ g_NN,
   const int* __restrict__ g_NL,
@@ -364,9 +360,9 @@ static __global__ void find_force_eam_step2(
   double* g_fz,
   double* g_virial)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
 
-  if (n1 < N2) {
+  if (n1 < N) {
     int NN = g_NN[n1];
     double x1 = g_x[n1];
     double y1 = g_y[n1];
@@ -444,21 +440,22 @@ static __global__ void find_force_eam_step2(
 
 // Force evaluation wrapper
 void EAMAlloy::compute(
+  const int number_of_atoms,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+  GPU_Vector<double>& virial_per_atom,
+  const std::vector<Group>&,
+  const float)
 {
-  const int number_of_atoms = type.size();
-
-  int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
+  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 
   if (box.is_small_box(eam_data.rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for EAM-alloy.");
   }
-  neighbor_manager.update(box, type, position_per_atom);
+  neighbor_manager.update(number_of_atoms, box, position_per_atom);
 
   const GPU_Vector<int>& NN = neighbor_manager.get_candidate_NN();
   const GPU_Vector<int>& NL = neighbor_manager.get_candidate_NL();
@@ -470,8 +467,6 @@ void EAMAlloy::compute(
   eam_data.d_F_rho_i_g.fill(0.0f);
   find_force_eam_step1<<<grid_size, BLOCK_SIZE_FORCE>>>(
     number_of_atoms,
-    N1,
-    N2,
     box,
     NN.data(),
     NL.data(),
@@ -496,8 +491,6 @@ void EAMAlloy::compute(
 
   find_force_eam_step2<<<grid_size, BLOCK_SIZE_FORCE>>>(
     number_of_atoms,
-    N1,
-    N2,
     box,
     NN.data(),
     NL.data(),

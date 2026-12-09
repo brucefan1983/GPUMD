@@ -1088,6 +1088,7 @@ void reset_screening_data(MEAM_Data& data, const MeamNeighborList& list)
 }
 
 bool prepare_screening_certificates(
+  const int n,
   MEAM_Data& data,
   const Box& box,
   const GPU_Vector<int>& type,
@@ -1133,8 +1134,8 @@ bool prepare_screening_certificates(
   // A triangle can have two sides affected by deformation relative to the reference box.
   const double deformation_range = 2.0 * (list_radius + screen_certificate_skin);
   if (data.screen_reference.expired(
-        box, position, screen_certificate_skin, deformation_range, &type)) {
-    const Positions positions{position.data(), static_cast<int>(type.size())};
+        n, box, position, screen_certificate_skin, deformation_range, &type)) {
+    const Positions positions{position.data(), n};
     build_screen_certificates<<<
       (positions.size - 1) / screening_atoms_per_block + 1,
       screening_atoms_per_block * screening_threads_per_atom>>>(
@@ -1233,14 +1234,16 @@ MEAM::MEAM(const char* filename, int number_of_types)
 }
 
 void MEAM::compute(
+  const int n,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
   GPU_Vector<double>& energy,
   GPU_Vector<double>& force,
-  GPU_Vector<double>& virial)
+  GPU_Vector<double>& virial,
+  const std::vector<Group>&,
+  const float)
 {
-  const int n = type.size();
   if (n == 0) {
     return;
   }
@@ -1249,7 +1252,7 @@ void MEAM::compute(
   }
   auto& list = meam_data.neighbors;
   const double near_radius = 0.75 * rc;
-  const bool rebuilt = list.update(box, type, position, meam_data.candidate_radius, near_radius);
+  const bool rebuilt = list.update(n, box, position, meam_data.candidate_radius, near_radius);
   if (rebuilt) {
     reset_screening_data(meam_data, list);
   }
@@ -1279,8 +1282,8 @@ void MEAM::compute(
     meam_data.inverse_re.data(),
     meam_data.tabulate_density.data(),
     1.0 / meam_data.settings.smoothing_width};
-  const bool certify =
-    prepare_screening_certificates(meam_data, box, type, position, neighbors, model, list, rebuilt);
+  const bool certify = prepare_screening_certificates(
+    n, meam_data, box, type, position, neighbors, model, list, rebuilt);
   CHECK(gpuMemset(meam_data.screening_result.data(), 0, sizeof(MeamScreeningResult)));
   screen_bonds<<<
     (n - 1) / screening_atoms_per_block + 1,

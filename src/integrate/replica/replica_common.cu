@@ -694,6 +694,7 @@ void Replica_Runtime::compute_force(Device_Context& device, Replica_Slot& slot)
     PRINT_INPUT_ERROR("Replica slot has no thermostat.");
   device.force.prepare_stream(slot.stream.get());
   device.force.compute(
+    slot.atom.number_of_atoms,
     slot.box,
     slot.atom.position_per_atom,
     slot.atom.type,
@@ -921,6 +922,7 @@ void Replica_Runtime::advance_device(
           slot.target_temperature, slot.box, slot.atom, slot.stream.get());
       slot.thermostat->compute1(time_step_, slot.atom, slot.stream.get());
       device.force.compute(
+        slot.atom.number_of_atoms,
         slot.box,
         slot.atom.position_per_atom,
         slot.atom.type,
@@ -1005,6 +1007,7 @@ void Replica_Runtime::compute_forces(const std::vector<unsigned char>& active_re
       if (!active_replicas[slot.replica_id])
         continue;
       device->force.compute(
+        slot.atom.number_of_atoms,
         slot.box,
         slot.atom.position_per_atom,
         slot.atom.type,

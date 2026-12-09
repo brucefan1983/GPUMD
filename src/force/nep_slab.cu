@@ -188,7 +188,7 @@ void NEP_Slab::initialize(const RunInput& run_input, double cutoff)
   }
 }
 
-void NEP_Slab::prepare(const Box& box, const GPU_Vector<double>& position)
+void NEP_Slab::prepare(const int N, const Box& box, const GPU_Vector<double>& position)
 {
   if (!unsupported_command_.empty()) {
     const std::string error =
@@ -201,7 +201,6 @@ void NEP_Slab::prepare(const Box& box, const GPU_Vector<double>& position)
   if (box.is_orthogonal && (box.cpu_h[0] <= 0.0 || box.cpu_h[4] <= 0.0)) {
     PRINT_INPUT_ERROR("Slab orthogonal box lengths must be positive.");
   }
-  const int N = position.size() / 3;
   const int blocks = reduction_blocks(N);
   if (partial_.size() < 3 * blocks) {
     partial_.resize(3 * blocks);
@@ -225,6 +224,7 @@ void NEP_Slab::prepare(const Box& box, const GPU_Vector<double>& position)
 }
 
 void NEP_Slab::add_correction(
+  const int N,
   const Box& box,
   const GPU_Vector<double>& position,
   const GPU_Vector<float>& charge,
@@ -233,7 +233,6 @@ void NEP_Slab::add_correction(
   GPU_Vector<double>& virial,
   GPU_Vector<float>& D_real)
 {
-  const int N = charge.size();
   const int blocks = reduction_blocks(N);
   const double* z = position.data() + 2 * N;
   find_moments<<<blocks, block_size>>>(N, charge.data(), z, partial_.data());

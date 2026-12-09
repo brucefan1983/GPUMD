@@ -24,14 +24,12 @@ Major contributors:
 // Find the reverse slot of each neighbor pair in the sorted neighbor list.
 static __global__ void build_reduce_neighbor_list(
   const int number_of_particles,
-  const int N1,
-  const int N2,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
   int* g_reduce_neighbor_list)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
     int l, r, m, tmp_value;
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
@@ -59,8 +57,6 @@ static __global__ void build_reduce_neighbor_list(
 // Accumulate the repulsive force and virial contributions for each atom.
 static __global__ void reduce_force_many_body(
   const int number_of_particles,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
@@ -81,21 +77,21 @@ static __global__ void reduce_force_many_body(
   float* g_f12y_ilp_neigh,
   float* g_f12z_ilp_neigh)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1; // particle index
-  float s_fx = 0.0f;                                   // force_x
-  float s_fy = 0.0f;                                   // force_y
-  float s_fz = 0.0f;                                   // force_z
-  float s_sxx = 0.0f;                                  // virial_stress_xx
-  float s_sxy = 0.0f;                                  // virial_stress_xy
-  float s_sxz = 0.0f;                                  // virial_stress_xz
-  float s_syx = 0.0f;                                  // virial_stress_yx
-  float s_syy = 0.0f;                                  // virial_stress_yy
-  float s_syz = 0.0f;                                  // virial_stress_yz
-  float s_szx = 0.0f;                                  // virial_stress_zx
-  float s_szy = 0.0f;                                  // virial_stress_zy
-  float s_szz = 0.0f;                                  // virial_stress_zz
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
+  float s_fx = 0.0f;                              // force_x
+  float s_fy = 0.0f;                              // force_y
+  float s_fz = 0.0f;                              // force_z
+  float s_sxx = 0.0f;                             // virial_stress_xx
+  float s_sxy = 0.0f;                             // virial_stress_xy
+  float s_sxz = 0.0f;                             // virial_stress_xz
+  float s_syx = 0.0f;                             // virial_stress_yx
+  float s_syy = 0.0f;                             // virial_stress_yy
+  float s_syz = 0.0f;                             // virial_stress_yz
+  float s_szx = 0.0f;                             // virial_stress_zx
+  float s_szy = 0.0f;                             // virial_stress_zy
+  float s_szz = 0.0f;                             // virial_stress_zz
 
-  if (n1 < N2) {
+  if (n1 < number_of_particles) {
     double x12d, y12d, z12d;
     float x12f, y12f, z12f;
     int neighbor_number_1 = g_neighbor_number[n1];

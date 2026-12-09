@@ -10,7 +10,7 @@ It requires at least two potentials, and every potential must be a NEP potential
 GPUMD stops with an input error otherwise.
 The first potential specified in :ref:`run.in <run_in>` is the main potential.
 The main potential propagates the molecular dynamics simulation.
-With `dump_observer` in `average` mode, the average of the potentials propagates it instead.
+With `dump_observer` in `average` or `sum` mode, the average or sum of the potentials propagates it instead.
 
 Syntax
 ------

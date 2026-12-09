@@ -38,24 +38,14 @@ public:
 
   bool changes_composition() const { return num_types_mc > 0; }
 
-  void compute(int step, int num_steps, Atom& atom, Box& box, std::vector<Group>& group);
-
   void parse_mc(
     const std::vector<std::string>& tokens,
     std::vector<Group>& group,
     Atom& atom,
     const std::string& potential_file_name);
 
-  void pre_run(
-    const int number_of_steps,
-    const double time_step,
-    Integrate& integrate,
-    std::vector<Group>& group,
-    Atom& atom,
-    Box& box,
-    Force& force) override;
-
   void pre_force(
+    const int number_of_steps,
     const int step,
     const double time_step,
     Integrate& integrate,
@@ -65,7 +55,6 @@ public:
     Force& force) override;
 
 private:
-  int number_of_steps_run = 0;
   int num_steps_md = 0;
   int num_steps_mc = 0;
   int num_types_mc = 0;

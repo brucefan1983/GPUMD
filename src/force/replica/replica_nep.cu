@@ -25,8 +25,8 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 
-NEP_Replica::NEP_Replica(const char* file_potential, const int num_atoms, const bool verbose)
-  : NEP_Replica_Model(file_potential, verbose), num_atoms_(num_atoms)
+NEP_Replica::NEP_Replica(const char* file_potential, const int atom_capacity, const bool verbose)
+  : NEP_Replica_Model(file_potential, verbose), atom_capacity_(atom_capacity)
 {
   CHECK(gpuGetDevice(&device_id_));
 }
@@ -47,7 +47,7 @@ NEP_Replica::Workspace& NEP_Replica::get_workspace(const gpuStream_t stream)
 
   std::unique_ptr<Workspace> workspace(new Workspace);
   NEP_Replica_Data& data = workspace->data;
-  const size_t N = num_atoms_;
+  const size_t N = atom_capacity_;
   data.f12x.resize(N * paramb.MN_angular);
   data.f12y.resize(N * paramb.MN_angular);
   data.f12z.resize(N * paramb.MN_angular);
@@ -58,7 +58,7 @@ NEP_Replica::Workspace& NEP_Replica::get_workspace(const gpuStream_t stream)
   data.Fp.resize(N * annmb.dim);
   data.sum_fxyz.resize(
     N * (paramb.n_max_angular + 1) * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1));
-  workspace->neighbor.initialize(rc, num_atoms_, paramb.MN_radial);
+  workspace->neighbor.initialize(rc, atom_capacity_, paramb.MN_radial);
   workspace->cpu_NN_radial.resize(N);
   workspace->cpu_NN_angular.resize(N);
   return *workspaces_.emplace(stream, std::move(workspace)).first->second;
@@ -105,6 +105,7 @@ void NEP_Replica::report_neighbors(
 }
 
 void NEP_Replica::compute(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
@@ -113,8 +114,7 @@ void NEP_Replica::compute(
   GPU_Vector<double>& virial,
   const gpuStream_t stream)
 {
-  const int N = type.size();
-  if (N != num_atoms_)
+  if (N != atom_capacity_)
     PRINT_INPUT_ERROR("The replica NEP workspace atom count cannot change.\n");
   Workspace& workspace = get_workspace(stream);
   std::lock_guard<std::mutex> lock(workspace.mutex);
@@ -124,11 +124,9 @@ void NEP_Replica::compute(
     Small_Box_Data& small_box = workspace.small_box;
     small_box.resize(N);
     find_neighbor_lists_small_box(
-      stream_box, workspace.expanded_box, N, 0, N, type.data(), position.data(), small_box, stream);
+      stream_box, workspace.expanded_box, N, type.data(), position.data(), small_box, stream);
     report_neighbors(workspace, small_box.NN_radial, small_box.NN_angular, N, 1, stream);
     compute_small_box_from_neighbor_lists(
-      N,
-      0,
       N,
       type.data(),
       potential.data(),
@@ -144,8 +142,6 @@ void NEP_Replica::compute(
   find_neighbor_lists_large_box(
     stream_box,
     N,
-    0,
-    N,
     type.data(),
     position.data(),
     workspace.neighbor.NN.data(),
@@ -155,8 +151,6 @@ void NEP_Replica::compute(
   report_neighbors(workspace, workspace.data.NN_radial, workspace.data.NN_angular, N, 1, stream);
   compute_large_box_from_neighbor_lists(
     stream_box,
-    N,
-    0,
     N,
     type.data(),
     position.data(),
@@ -178,7 +172,7 @@ void NEP_Replica::compute_batched(
   const gpuStream_t stream)
 {
   const int N = number_of_atoms;
-  if (N <= 0 || N > num_atoms_ || box.atoms_per_replica <= 0 || N % box.atoms_per_replica != 0)
+  if (N <= 0 || N > atom_capacity_ || box.atoms_per_replica <= 0 || N % box.atoms_per_replica != 0)
     PRINT_INPUT_ERROR("The batched NEP workspace does not match the batch.\n");
   Batch_Box batch_box = box;
   if (uses_small_box(batch_box.box))
@@ -189,8 +183,6 @@ void NEP_Replica::compute_batched(
   workspace.neighbor.update(rc, batch_box, N, position, stream);
   find_neighbor_lists_large_box(
     batch_box,
-    N,
-    0,
     N,
     type,
     position,
@@ -206,5 +198,5 @@ void NEP_Replica::compute_batched(
     N / box.atoms_per_replica,
     stream);
   compute_large_box_from_neighbor_lists(
-    batch_box, N, 0, N, type, position, potential, force, virial, workspace.data, stream);
+    batch_box, N, type, position, potential, force, virial, workspace.data, stream);
 }

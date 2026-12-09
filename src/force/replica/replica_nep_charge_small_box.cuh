@@ -50,8 +50,6 @@ static __device__ void apply_mic_small_box(
 static __global__ void find_neighbor_list_small_box(
   NEP_Charge_Replica_Model::ParaMB paramb,
   const int N,
-  const int N1,
-  const int N2,
   const Box box,
   const NEP_Charge_Replica_Model::ExpandedBox ebox,
   const int* g_type,
@@ -70,14 +68,14 @@ static __global__ void find_neighbor_list_small_box(
   float* g_z12_angular,
   const int capacity)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     float x1 = g_x[n1];
     float y1 = g_y[n1];
     float z1 = g_z[n1];
     int count_radial = 0;
     int count_angular = 0;
-    for (int n2 = N1; n2 < N2; ++n2) {
+    for (int n2 = 0; n2 < N; ++n2) {
       for (int ia = 0; ia < ebox.num_cells[0]; ++ia) {
         for (int ib = 0; ib < ebox.num_cells[1]; ++ib) {
           for (int ic = 0; ic < ebox.num_cells[2]; ++ic) {
@@ -130,8 +128,6 @@ static __global__ void find_descriptor_small_box(
   NEP_Charge_Replica_Model::ParaMB paramb,
   NEP_Charge_Replica_Model::ANN annmb,
   const int N,
-  const int N1,
-  const int N2,
   const int* g_NN_radial,
   const int* g_NL_radial,
   const int* g_NN_angular,
@@ -150,8 +146,8 @@ static __global__ void find_descriptor_small_box(
   double* g_virial,
   float* g_sum_fxyz)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     int t1 = g_type[n1];
     float q[MAX_DIM] = {0.0f};
 
@@ -259,8 +255,6 @@ static __global__ void find_descriptor_small_box(
 static __global__ void find_force_charge_real_space_small_box(
   const int N,
   const NEP_Charge_Replica_Model::Charge_Para charge_para,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_NN,
   const int* g_NL,
@@ -275,8 +269,8 @@ static __global__ void find_force_charge_real_space_small_box(
   double* g_pe,
   float* g_D_real)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     float s_fx = 0.0f;
     float s_fy = 0.0f;
     float s_fz = 0.0f;
@@ -345,8 +339,6 @@ static __global__ void find_force_radial_small_box(
   NEP_Charge_Replica_Model::ParaMB paramb,
   NEP_Charge_Replica_Model::ANN annmb,
   const int N,
-  const int N1,
-  const int N2,
   const int* g_NN,
   const int* g_NL,
   const int* __restrict__ g_type,
@@ -361,8 +353,8 @@ static __global__ void find_force_radial_small_box(
   double* g_fz,
   double* g_virial)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     int t1 = g_type[n1];
     for (int i1 = 0; i1 < g_NN[n1]; ++i1) {
       int index = i1 * N + n1;
@@ -438,8 +430,6 @@ static __global__ void find_force_angular_small_box(
   NEP_Charge_Replica_Model::ParaMB paramb,
   NEP_Charge_Replica_Model::ANN annmb,
   const int N,
-  const int N1,
-  const int N2,
   const int* g_NN_angular,
   const int* g_NL_angular,
   const int* __restrict__ g_type,
@@ -455,8 +445,8 @@ static __global__ void find_force_angular_small_box(
   double* g_fz,
   double* g_virial)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
 
     float Fp[MAX_DIM_ANGULAR] = {0.0f};
     float sum_fxyz[NUM_OF_ABC * MAX_NUM_N];
@@ -567,8 +557,6 @@ static __global__ void find_force_ZBL_small_box(
   NEP_Charge_Replica_Model::ParaMB paramb,
   const int N,
   const NEP_Charge_Replica_Model::ZBL zbl,
-  const int N1,
-  const int N2,
   const int* g_NN,
   const int* g_NL,
   const int* __restrict__ g_type,
@@ -581,8 +569,8 @@ static __global__ void find_force_ZBL_small_box(
   double* g_virial,
   double* g_pe)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     float s_pe = 0.0f;
     int type1 = g_type[n1];
     int zi = zbl.atomic_numbers[type1];

@@ -30,9 +30,6 @@ namespace
 static __global__ void find_spin_neighbors(
   const Box box,
   const int N,
-  const int N1,
-  const int N2,
-  const int* __restrict__ type,
   const int* __restrict__ cell_counts,
   const int* __restrict__ cell_count_sum,
   const int* __restrict__ cell_contents,
@@ -49,9 +46,9 @@ static __global__ void find_spin_neighbors(
   const int neighbor_capacity,
   int* required_capacity)
 {
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
+  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   int count = 0;
-  if (n1 < N2) {
+  if (n1 < N) {
     const double x1 = x[n1];
     const double y1 = y[n1];
     const double z1 = z[n1];
@@ -91,7 +88,7 @@ static __global__ void find_spin_neighbors(
 
           for (int m = 0; m < num_atoms_neighbor_cell; ++m) {
             const int n2 = cell_contents[num_atoms_previous_cells + m];
-            if (n2 >= N1 && n2 < N2 && n1 != n2) {
+            if (n1 != n2) {
 
               double x12 = x[n2] - x1;
               double y12 = y[n2] - y1;
@@ -149,9 +146,8 @@ void NEP_Spin::Neighbors::initialize(double rc, int atoms, int capacity)
 }
 
 void NEP_Spin::Neighbors::find_neighbor_global(
-  double rc, Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position)
+  const int n, double rc, Box& box, const GPU_Vector<double>& position)
 {
-  const int n = type.size();
   const int grid = (n + 255) / 256;
   int changed = !valid_ || !std::equal(box_, box_ + 9, box.cpu_h);
   if (!changed) {
@@ -166,14 +162,11 @@ void NEP_Spin::Neighbors::find_neighbor_global(
   int bins[3];
   box.get_num_bins(0.5 * cutoff, bins);
   find_cell_list(
-    0.5 * cutoff, bins, box, position, cell_scan_, cell_count_, cell_sum_, cell_contents_);
+    n, 0.5 * cutoff, bins, box, position, cell_scan_, cell_count_, cell_sum_, cell_contents_);
   flag_.fill(0);
   find_spin_neighbors<<<grid, 256>>>(
     box,
     n,
-    0,
-    n,
-    type.data(),
     cell_count_.data(),
     cell_sum_.data(),
     cell_contents_.data(),

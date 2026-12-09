@@ -56,25 +56,17 @@ public:
     Force& force);
 
   void post_run(
-    Atom& atom,
-    Box& box,
-    Integrate& integrate,
-    const int number_of_steps,
-    const double time_step,
-    const double temperature);
+    const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box);
 
   void end_of_step(
     const int number_of_steps,
-    int step,
-    const int fixed_group,
-    const int move_group,
+    const int step,
     const double global_time,
-    const double temperature,
     Integrate& integrate,
-    Box& box,
     std::vector<Group>& group,
-    GPU_Vector<double>& thermo,
     Atom& atom,
+    Box& box,
+    GPU_Vector<double>& thermo,
     Force& force);
 
   void post_integrate1(
@@ -87,6 +79,7 @@ public:
     Force& force);
 
   void pre_force(
+    const int number_of_steps,
     const int step,
     const double time_step,
     Integrate& integrate,

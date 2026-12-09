@@ -23,6 +23,7 @@ class MeamNeighborReference
 {
 public:
   bool expired(
+    const int atoms,
     const Box& box,
     const GPU_Vector<double>& position,
     double skin,
@@ -47,8 +48,8 @@ public:
   static constexpr double compact_skin = 0.35;
 
   bool update(
+    const int n,
     Box& box,
-    const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
     double screening_radius,
     double near_radius);
@@ -61,7 +62,8 @@ public:
   size_t entry_capacity() const { return atoms.size(); }
 
 private:
-  int get_candidate_capacity(Box& box, const GPU_Vector<double>& position, double shared_radius);
+  int get_candidate_capacity(
+    const int n, Box& box, const GPU_Vector<double>& position, double shared_radius);
 
   GPU_Vector<int> atoms, near_counts;
   GPU_Vector<size_t> offsets, reverse;

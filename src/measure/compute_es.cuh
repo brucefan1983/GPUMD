@@ -26,36 +26,16 @@ public:
 
   int sample_interval;
 
-  virtual void pre_run(
+  void end_of_step(
     const int number_of_steps,
-    const double time_step,
-    Integrate& integrate,
-    std::vector<Group>& group,
-    Atom& atom,
-    Box& box,
-    Force& force);
-
-  virtual void end_of_step(
-    const int number_of_steps,
-    int step,
-    const int fixed_group,
-    const int move_group,
+    const int step,
     const double global_time,
-    const double temperature,
     Integrate& integrate,
-    Box& box,
     std::vector<Group>& group,
-    GPU_Vector<double>& thermo,
-    Atom& atom,
-    Force& force);
-
-  virtual void post_run(
     Atom& atom,
     Box& box,
-    Integrate& integrate,
-    const int number_of_steps,
-    const double time_step,
-    const double temperature);
+    GPU_Vector<double>& thermo,
+    Force& force) override;
 
   void parse(const std::vector<std::string>& tokens);
 
@@ -63,8 +43,6 @@ private:
   void initialize();
   void find_force(
     const int N,
-    const int N1,
-    const int N2,
     Box& box,
     const GPU_Vector<float>& charge,
     const GPU_Vector<double>& position_per_atom,

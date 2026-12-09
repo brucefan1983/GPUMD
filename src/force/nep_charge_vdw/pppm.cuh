@@ -38,8 +38,6 @@ public:
   // Dispersion self corrections are included; charge self corrections remain in the caller.
   void find_force(
     const int N,
-    const int N1,
-    const int N2,
     const Box& box,
     const GPU_Vector<float>& charge,
     const GPU_Vector<float>& C6,
@@ -86,12 +84,10 @@ private:
   void destroy_plans();
   void allocate_memory();
   void find_para(const Box& box);
-  void print_mesh(const int N1, const int N2, const Box& box, const GPU_Vector<float>& charge);
+  void print_mesh(const int number_of_charges, const Box& box, const GPU_Vector<float>& charge);
   void find_force_channel(
     const bool is_vdw,
     const int N,
-    const int N1,
-    const int N2,
     const Box& box,
     const GPU_Vector<float>& source,
     const GPU_Vector<double>& position_per_atom,

@@ -163,8 +163,6 @@ static __device__ void find_g(double h, double cos, double& g)
 // step 1: pre-compute all the bond-order functions and their derivatives
 static __global__ void find_force_step1(
   const int number_of_particles,
-  const int N1,
-  const int N2,
   const Box box,
   const int num_types,
   const int* g_neighbor_number,
@@ -177,8 +175,8 @@ static __global__ void find_force_step1(
   double* g_b,
   double* g_bp)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
     int type1 = g_type[n1];
     double x1 = g_x[n1];
@@ -229,8 +227,6 @@ static __global__ void find_force_step1(
 // step 2: calculate all the partial forces dU_i/dr_ij
 static __global__ void find_force_step2(
   const int number_of_particles,
-  const int N1,
-  const int N2,
   const Box box,
   const int num_types,
   const int* g_neighbor_number,
@@ -247,8 +243,8 @@ static __global__ void find_force_step2(
   double* g_f12y,
   double* g_f12z)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
     int type1 = g_type[n1];
     double x1 = g_x[n1];
@@ -326,29 +322,29 @@ static __global__ void find_force_step2(
 
 // Wrapper of force evaluation for the SBOP potential
 void Tersoff_mini::compute(
+  const int number_of_atoms,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+  GPU_Vector<double>& virial_per_atom,
+  const std::vector<Group>&,
+  const float)
 {
-  const int number_of_atoms = type.size();
-  const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
+  const int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 
   if (box.is_small_box(rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for Tersoff-mini.");
   }
-  neighbor_manager.update(box, type, position_per_atom);
+  neighbor_manager.update(number_of_atoms, box, position_per_atom);
 
   neighbor_manager.find_local_neighbor(
-    rc, box, position_per_atom, tersoff_mini_data.NN, tersoff_mini_data.NL);
+    number_of_atoms, rc, box, position_per_atom, tersoff_mini_data.NN, tersoff_mini_data.NL);
 
   // pre-compute the bond order functions and their derivatives
   find_force_step1<<<grid_size, BLOCK_SIZE_FORCE>>>(
     number_of_atoms,
-    N1,
-    N2,
     box,
     num_types,
     tersoff_mini_data.NN.data(),
@@ -365,8 +361,6 @@ void Tersoff_mini::compute(
   // pre-compute the partial forces
   find_force_step2<<<grid_size, BLOCK_SIZE_FORCE>>>(
     number_of_atoms,
-    N1,
-    N2,
     box,
     num_types,
     tersoff_mini_data.NN.data(),
@@ -386,6 +380,7 @@ void Tersoff_mini::compute(
 
   // the final step: calculate force and related quantities
   find_properties_many_body(
+    number_of_atoms,
     box,
     tersoff_mini_data.NN.data(),
     tersoff_mini_data.NL.data(),

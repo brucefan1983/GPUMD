@@ -21,6 +21,7 @@ Major contributors:
 --------------------------------------------------------------------------------------------------*/
 
 #include "dump_cg.cuh"
+#include "integrate/integrate.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
@@ -289,16 +290,13 @@ void Dump_CG::output_line2(FILE* fid, const Box& box, double relative_step, doub
 
 void Dump_CG::end_of_step(
   const int number_of_steps,
-  int step,
-  const int fixed_group,
-  const int move_group,
+  const int step,
   const double global_time,
-  const double temperature,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& group,
-  GPU_Vector<double>& thermo,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>& thermo,
   Force& force)
 {
   if ((step + 1) % dump_interval_ != 0)
@@ -345,7 +343,7 @@ void Dump_CG::end_of_step(
     // line 1
     fprintf(fid_, "%d\n", num_beads);
 
-    double extra_virial = (num_atoms_total - num_beads) * K_B * temperature;
+    const double extra_virial = (num_atoms_total - num_beads) * K_B * integrate.get_temperature2();
 
     // line 2
     output_line2(fid_, box, relative_step, extra_virial);
@@ -376,12 +374,7 @@ void Dump_CG::end_of_step(
 }
 
 void Dump_CG::post_run(
-  Atom& atom,
-  Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
+  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
   fclose(fid_);
 }

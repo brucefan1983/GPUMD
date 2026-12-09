@@ -61,17 +61,18 @@ struct MEAM_Data {
 class MEAM : public Potential
 {
 public:
-  using Potential::compute;
-
   MEAM(const char* filename, int number_of_types);
 
   void compute(
+    const int n,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
     GPU_Vector<double>& energy,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial) override;
+    GPU_Vector<double>& virial,
+    const std::vector<Group>&,
+    const float) override;
 
 private:
   MEAM_Data meam_data;

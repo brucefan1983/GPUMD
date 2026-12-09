@@ -183,8 +183,7 @@ __device__ inline int get_index_within_mesh(const int K, const int n)
 }
 
 __global__ void find_mesh(
-  const int N1,
-  const int N2,
+  const int N,
   const PPPM_VDW::Para para,
   const Box box,
   const float* g_charge,
@@ -195,8 +194,8 @@ __global__ void find_mesh(
   gpufftComplex* g_mesh_charge,
   gpufftComplex* g_mesh_vdw)
 {
-  const int n = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n < N2) {
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n < N) {
     const double x = g_x[n];
     const double y = g_y[n];
     const double z = g_z[n];
@@ -327,8 +326,7 @@ void __global__ find_mesh_virial(
 }
 
 __global__ void find_force_from_field(
-  const int N1,
-  const int N2,
+  const int N,
   const PPPM_VDW::Para para,
   const Box box,
   const float prefactor,
@@ -345,8 +343,8 @@ __global__ void find_force_from_field(
   double* g_fy,
   double* g_fz)
 {
-  const int n = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n < N2) {
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n < N) {
     const double x = g_x[n];
     const double y = g_y[n];
     const double z = g_z[n];
@@ -401,8 +399,6 @@ __global__ void find_force_from_field(
 
 __global__ void find_force_virial_potential_from_field(
   const int N,
-  const int N1,
-  const int N2,
   const PPPM_VDW::Para para,
   const Box box,
   const float prefactor,
@@ -427,8 +423,8 @@ __global__ void find_force_virial_potential_from_field(
   double* g_virial,
   double* g_pe)
 {
-  const int n = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n < N2) {
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n < N) {
     const double x = g_x[n];
     const double y = g_y[n];
     const double z = g_z[n];
@@ -611,11 +607,11 @@ void __global__ find_potential_and_virial(
   }
 }
 
-__global__ void find_vdw_self_energy(
-  const int N1, const int N2, const float alpha, const float* g_C6, float* g_D_C6, double* g_pe)
+__global__ void
+find_vdw_self_energy(const int N, const float alpha, const float* g_C6, float* g_D_C6, double* g_pe)
 {
-  const int n = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n < N2) {
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n < N) {
     const float alpha_squared = alpha * alpha;
     const float alpha_sixth = alpha_squared * alpha_squared * alpha_squared;
     const float C6 = g_C6[n];
@@ -730,7 +726,7 @@ void PPPM_VDW::find_para(const Box& box)
 }
 
 void PPPM_VDW::print_mesh(
-  const int N1, const int N2, const Box& box, const GPU_Vector<float>& charge)
+  const int number_of_charges, const Box& box, const GPU_Vector<float>& charge)
 {
   const double volume = box.get_volume();
   printf(
@@ -760,10 +756,9 @@ void PPPM_VDW::print_mesh(
     143.0 / 69120.0,
     517231.0 / 106536960.0,
     106640677.0 / 11737571328.0};
-  const int number_of_charges = N2 - N1;
   std::vector<float> q(number_of_charges);
-  CHECK(gpuMemcpy(
-    q.data(), charge.data() + N1, sizeof(float) * number_of_charges, gpuMemcpyDeviceToHost));
+  CHECK(
+    gpuMemcpy(q.data(), charge.data(), sizeof(float) * number_of_charges, gpuMemcpyDeviceToHost));
   double sum_of_squared_charges = 0.0;
   for (const float q_i : q) {
     sum_of_squared_charges += double(q_i) * q_i;
@@ -788,8 +783,6 @@ void PPPM_VDW::print_mesh(
 
 void PPPM_VDW::find_force(
   const int N,
-  const int N1,
-  const int N2,
   const Box& box,
   const GPU_Vector<float>& charge,
   const GPU_Vector<float>& C6,
@@ -803,7 +796,7 @@ void PPPM_VDW::find_force(
   const bool first_mesh = !plan_initialized;
   find_para(box);
   if (first_mesh) {
-    print_mesh(N1, N2, box, charge);
+    print_mesh(N, box, charge);
   }
 
   // The influence functions depend on the box, grid and fixed alpha, not on the sources.
@@ -826,9 +819,8 @@ void PPPM_VDW::find_force(
   GPU_CHECK_KERNEL
 
   // Both sources use the same grid indices and five-point interpolation weights.
-  find_mesh<<<(N2 - N1 - 1) / 64 + 1, 64>>>(
-    N1,
-    N2,
+  find_mesh<<<(N - 1) / 64 + 1, 64>>>(
+    N,
     para,
     box,
     para.has_charge ? charge.data() : nullptr,
@@ -844,8 +836,6 @@ void PPPM_VDW::find_force(
     find_force_channel(
       false,
       N,
-      N1,
-      N2,
       box,
       charge,
       position_per_atom,
@@ -855,28 +845,16 @@ void PPPM_VDW::find_force(
       potential_per_atom);
   }
   find_force_channel(
-    true,
-    N,
-    N1,
-    N2,
-    box,
-    C6,
-    position_per_atom,
-    D_C6,
-    force_per_atom,
-    virial_per_atom,
-    potential_per_atom);
+    true, N, box, C6, position_per_atom, D_C6, force_per_atom, virial_per_atom, potential_per_atom);
 
-  find_vdw_self_energy<<<(N2 - N1 - 1) / 64 + 1, 64>>>(
-    N1, N2, para.alpha, C6.data(), D_C6.data(), potential_per_atom.data());
+  find_vdw_self_energy<<<(N - 1) / 64 + 1, 64>>>(
+    N, para.alpha, C6.data(), D_C6.data(), potential_per_atom.data());
   GPU_CHECK_KERNEL
 }
 
 void PPPM_VDW::find_force_channel(
   const bool is_vdw,
   const int N,
-  const int N1,
-  const int N2,
   const Box& box,
   const GPU_Vector<float>& source,
   const GPU_Vector<double>& position_per_atom,
@@ -960,8 +938,6 @@ void PPPM_VDW::find_force_channel(
     // get force, virial, and potential in single kernel
     find_force_virial_potential_from_field<<<(N - 1) / 64 + 1, 64>>>(
       N,
-      N1,
-      N2,
       para,
       box,
       prefactor,
@@ -989,8 +965,7 @@ void PPPM_VDW::find_force_channel(
   } else {
     // get force only
     find_force_from_field<<<(N - 1) / 64 + 1, 64>>>(
-      N1,
-      N2,
+      N,
       para,
       box,
       prefactor,

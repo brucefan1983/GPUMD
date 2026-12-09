@@ -300,10 +300,10 @@ void Ensemble_TI_Nep::compute2(
   Force& force)
 {
   if (!potentials_checked) {
-    if (force.get_number_of_potentials() < 2) {
-      PRINT_INPUT_ERROR("ensemble ti_nep requires two potentials (NEP1 and NEP2) in run.in.");
+    if (force.get_number_of_potentials() != 2) {
+      PRINT_INPUT_ERROR("ensemble ti_nep requires exactly two NEP potentials in run.in.");
     }
-    if (force.get_potential(1).nep_model_type == 3) {
+    if (force.get_potential(1).is_temperature_dependent()) {
       PRINT_INPUT_ERROR("ensemble ti_nep does not support a temperature-dependent second NEP.");
     }
     potentials_checked = true;
@@ -320,7 +320,15 @@ void Ensemble_TI_Nep::compute2(
   GPU_CHECK_KERNEL
 
   force.get_potential(1).compute(
-    box, atoms.type, atoms.position_per_atom, potential_nep2, force_nep2, virial_nep2);
+    atoms.number_of_atoms,
+    box,
+    atoms.type,
+    atoms.position_per_atom,
+    potential_nep2,
+    force_nep2,
+    virial_nep2,
+    group,
+    0.0f);
 
   find_lambda(step, box, group, atoms, thermo);
   add_nep2_force(atoms);

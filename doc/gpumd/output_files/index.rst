@@ -31,11 +31,11 @@ A file page describes its columns, units, and any headers or blocks needed to se
      - Append
    * - :ref:`observer.xyz <observer_xyz>`
      - :ref:`dump_observer <kw_dump_observer>`
-     - Atomistic quantities as evaluated with observing potentials
+     - Atomistic quantities evaluated with individual or combined potentials
      - Append
    * - :ref:`observer.out <observer_out>`
      - :ref:`dump_observer <kw_dump_observer>`
-     - Thermodynamic quantities evaluated with observing potentials
+     - Thermodynamic quantities evaluated with individual or combined potentials
      - Append
    * - :ref:`active.xyz <active_xyz>`
      - :ref:`active <kw_active>`

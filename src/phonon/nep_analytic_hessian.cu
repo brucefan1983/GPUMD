@@ -1890,7 +1890,7 @@ bool compute_nep_analytic_hessian(
   if (force.get_number_of_potentials() != 1)
     return fail("Analytic Hessian requires exactly one potential.");
   auto* nep = dynamic_cast<NEP*>(&force.get_potential(0));
-  if (nep == nullptr || nep->nep_model_type != 0 || nep->ilp_flag != 0)
+  if (nep == nullptr || nep->is_temperature_dependent())
     return fail("Analytic Hessian requires ordinary single-GPU NEP without ILP.");
   const bool use_expanded_box = model_requires_expanded_box(model, box);
   if (
@@ -1963,6 +1963,7 @@ bool compute_nep_analytic_hessian(
       // Refresh caches at the original geometry, then restore the saved outputs.
       std::vector<Group> empty_groups;
       force.compute(
+        atom.number_of_atoms,
         box,
         atom.position_per_atom,
         atom.type,
@@ -1995,6 +1996,7 @@ bool compute_nep_analytic_hessian(
   // 1. Run normal NEP force computation to get Fp, sum_fxyz, forces
   std::vector<Group> empty_groups;
   force.compute(
+    atom.number_of_atoms,
     box,
     atom.position_per_atom,
     atom.type,

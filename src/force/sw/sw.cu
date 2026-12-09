@@ -339,8 +339,6 @@ static __device__ void find_p2_and_f2(
 // find the partial forces dU_i/dr_ij
 static __global__ void gpu_find_force_sw_partial(
   const int number_of_particles,
-  const int N1,
-  const int N2,
   const Box box,
   const int num_types,
   const double* __restrict__ pair_params,
@@ -357,8 +355,8 @@ static __global__ void gpu_find_force_sw_partial(
   double* g_f12z)
 {
   const int num_types2 = num_types * num_types;
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1; // particle index
-  if (n1 >= N1 && n1 < N2) {
+  const int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
+  if (n1 < number_of_particles) {
     const int neighbor_number = g_neighbor_number[n1];
     const int type1 = g_type[n1];
     const double x1 = LDG(g_x, n1);
@@ -472,28 +470,28 @@ static __global__ void gpu_find_force_sw_partial(
 
 // Find force and related quantities for the SW potential (A wrapper)
 void SW::compute(
+  const int number_of_atoms,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+  GPU_Vector<double>& virial_per_atom,
+  const std::vector<Group>&,
+  const float)
 {
-  const int number_of_atoms = type.size();
-  const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
+  const int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 
   if (box.is_small_box(rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for SW.");
   }
-  neighbor_manager_.update(box, type, position_per_atom);
+  neighbor_manager_.update(number_of_atoms, box, position_per_atom);
 
-  neighbor_manager_.find_local_neighbor(rc, box, position_per_atom, NN_, NL_);
+  neighbor_manager_.find_local_neighbor(number_of_atoms, rc, box, position_per_atom, NN_, NL_);
 
   // step 1: calculate the partial forces
   gpu_find_force_sw_partial<<<grid_size, BLOCK_SIZE_FORCE>>>(
     number_of_atoms,
-    N1,
-    N2,
     box,
     num_types_,
     pair_params_.data(),
@@ -512,6 +510,7 @@ void SW::compute(
 
   // step 2: calculate force and related quantities
   find_properties_many_body(
+    number_of_atoms,
     box,
     NN_.data(),
     NL_.data(),

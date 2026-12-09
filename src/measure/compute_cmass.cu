@@ -82,8 +82,8 @@ ComputeCmass::ComputeCmass(
 }
 
 void ComputeCmass::pre_run(
-  int number_of_steps,
-  double time_step,
+  const int number_of_steps,
+  const double time_step,
   Integrate& integrate,
   std::vector<Group>& groups,
   Atom& atom,
@@ -104,17 +104,14 @@ void ComputeCmass::pre_run(
 }
 
 void ComputeCmass::end_of_step(
-  int number_of_steps,
-  int step,
-  int fixed_group,
-  int move_group,
-  double global_time,
-  double temperature,
+  const int number_of_steps,
+  const int step,
+  const double global_time,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& groups,
-  GPU_Vector<double>& thermo,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>& thermo,
   Force& force)
 {
   if ((step + 1) % sample_interval_ != 0) {
@@ -150,12 +147,7 @@ void ComputeCmass::end_of_step(
 }
 
 void ComputeCmass::post_run(
-  Atom& atom,
-  Box& box,
-  Integrate& integrate,
-  int number_of_steps,
-  double time_step,
-  double temperature)
+  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
   fclose(file_);
 }

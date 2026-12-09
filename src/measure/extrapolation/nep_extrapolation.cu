@@ -427,7 +427,7 @@ void NEP_Extrapolation::compute_large_box(Box& box, const GPU_Vector<double>& po
   const int N = num_atoms_;
   const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
-  neighbor_.find_neighbor_global(paramb_.rc_radial_max, box, type_, position);
+  neighbor_.find_neighbor_global(N, paramb_.rc_radial_max, box, position);
 
   find_neighbor_list_large_box<<<grid_size, BLOCK_SIZE>>>(
     paramb_,

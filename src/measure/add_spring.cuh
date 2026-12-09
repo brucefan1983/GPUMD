@@ -43,12 +43,11 @@ public:
     Force& force) override;
 
   void post_run(
-    Atom& atom,
-    Box& box,
-    Integrate& integrate,
     const int number_of_steps,
     const double time_step,
-    const double temperature) override;
+    Integrate& integrate,
+    Atom& atom,
+    Box& box) override;
 
 private:
   enum SpringMode { MODE_GHOST_COM = 0, MODE_GHOST_ATOM = 1, MODE_COM_COM = 2 };

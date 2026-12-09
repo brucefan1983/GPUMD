@@ -27,18 +27,21 @@ class NEP_Spin_MultiGPU : public Spin_Potential
 public:
   NEP_Spin_MultiGPU(int devices, const char* model, int atoms, int direction);
   ~NEP_Spin_MultiGPU() override;
-  using Potential::compute;
   void compute(
+    const int,
     Box&,
     const GPU_Vector<int>&,
     const GPU_Vector<double>&,
     GPU_Vector<double>&,
     GPU_Vector<double>&,
-    GPU_Vector<double>&) override
+    GPU_Vector<double>&,
+    const std::vector<Group>&,
+    const float) override
   {
     PRINT_INPUT_ERROR("NEP_Spin requires spin inputs.");
   }
   void compute(
+    const int n,
     Box&,
     const GPU_Vector<int>&,
     const GPU_Vector<double>&,

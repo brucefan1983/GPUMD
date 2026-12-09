@@ -32,6 +32,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "hnemd_force.cuh"
+#include "integrate/integrate.cuh"
 #include "modal_analysis.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -577,16 +578,13 @@ void MODAL_ANALYSIS::post_force(
 
 void MODAL_ANALYSIS::end_of_step(
   const int number_of_steps,
-  int step,
-  const int fixed_group,
-  const int move_group,
+  const int step,
   const double global_time,
-  const double temperature,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& group,
-  GPU_Vector<double>& thermo,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>& thermo,
   Force& force)
 {
   if (!compute)
@@ -604,6 +602,7 @@ void MODAL_ANALYSIS::end_of_step(
   GPU_CHECK_KERNEL
 
   if (method == HNEMA_METHOD) {
+    const double temperature = integrate.get_temperature2();
     float factor =
       KAPPA_UNIT_CONVERSION / (box.get_volume() * temperature * fe * (float)samples_per_output);
     int num_bins_stored = num_bins * NUM_OF_HEAT_COMPONENTS;
@@ -636,12 +635,7 @@ void MODAL_ANALYSIS::end_of_step(
 }
 
 void MODAL_ANALYSIS::post_run(
-  Atom& atom,
-  Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
+  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
   if (!compute)
     return;

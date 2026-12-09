@@ -418,6 +418,7 @@ void Cluster::find_clusters(
   const double rc_inv_cell_list = 1.0 / rc_cell_list;
 
   find_cell_list(
+    N,
     rc_cell_list,
     num_bins,
     cell_box,
@@ -526,16 +527,13 @@ void Cluster::pre_run(
 
 void Cluster::end_of_step(
   const int number_of_steps,
-  int step,
-  const int fixed_group,
-  const int move_group,
+  const int step,
   const double global_time,
-  const double temperature,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& group,
-  GPU_Vector<double>& thermo,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>& thermo,
   Force& force)
 {
   if ((step + 1) % sampling_interval_ != 0) {
@@ -595,12 +593,7 @@ void Cluster::end_of_step(
 }
 
 void Cluster::post_run(
-  Atom& atom,
-  Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
+  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
   if (fid_ != nullptr) {
     fclose(fid_);

@@ -29,6 +29,20 @@ Major contributors:
 #include <cmath>
 #include <cstring>
 
+static void check_neighbor_array_sizes(
+  const int N,
+  const GPU_Vector<double>& position_per_atom,
+  const GPU_Vector<int>& NN,
+  const GPU_Vector<int>& NL)
+{
+  const auto number_of_atoms = static_cast<size_t>(N);
+  if (
+    N <= 0 || position_per_atom.size() != 3 * number_of_atoms || NN.size() != number_of_atoms ||
+    NL.size() < number_of_atoms || NL.size() % number_of_atoms != 0) {
+    PRINT_INPUT_ERROR("Neighbor position and list arrays must match the current atom count.");
+  }
+}
+
 static __device__ void find_cell_id(
   const Box& box,
   const double x,
@@ -90,9 +104,6 @@ static __global__ void find_cell_contents(
 static __global__ void gpu_find_neighbor_ON1(
   const Box box,
   const int N,
-  const int N1,
-  const int N2,
-  const int* __restrict__ type,
   const int* __restrict__ cell_counts,
   const int* __restrict__ cell_count_sum,
   const int* __restrict__ cell_contents,
@@ -108,9 +119,9 @@ static __global__ void gpu_find_neighbor_ON1(
   const float cutoff_square,
   const int capacity)
 {
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
+  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   int count = 0;
-  if (n1 < N2) {
+  if (n1 < N) {
     const double x1 = x[n1];
     const double y1 = y[n1];
     const double z1 = z[n1];
@@ -150,7 +161,7 @@ static __global__ void gpu_find_neighbor_ON1(
 
           for (int m = 0; m < num_atoms_neighbor_cell; ++m) {
             const int n2 = cell_contents[num_atoms_previous_cells + m];
-            if (n2 >= N1 && n2 < N2 && n1 != n2) {
+            if (n1 != n2) {
 
               float x12 = x[n2] - x1;
               float y12 = y[n2] - y1;
@@ -172,6 +183,7 @@ static __global__ void gpu_find_neighbor_ON1(
 }
 
 void find_cell_list(
+  const int N,
   const double rc,
   const int* num_bins,
   Box& box,
@@ -181,7 +193,6 @@ void find_cell_list(
   GPU_Vector<int>& cell_count_sum,
   GPU_Vector<int>& cell_contents)
 {
-  const int N = position_per_atom.size() / 3;
   const int block_size = 256;
   const int grid_size = (N - 1) / block_size + 1;
   const double rc_inv = 1.0 / rc;
@@ -298,11 +309,9 @@ void find_cell_list(
 }
 
 void find_neighbor(
-  const int N1,
-  const int N2,
+  const int N,
   double rc,
   Box& box,
-  const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
   GPU_Exclusive_Scan& scan,
   GPU_Vector<int>& cell_count,
@@ -311,9 +320,8 @@ void find_neighbor(
   GPU_Vector<int>& NN,
   GPU_Vector<int>& NL)
 {
-  const int N = NN.size();
   const int block_size = 256;
-  const int grid_size = (N2 - N1 - 1) / block_size + 1;
+  const int grid_size = (N - 1) / block_size + 1;
   const double* x = position_per_atom.data();
   const double* y = position_per_atom.data() + N;
   const double* z = position_per_atom.data() + N * 2;
@@ -324,6 +332,7 @@ void find_neighbor(
   box.get_num_bins(rc_cell_list, num_bins);
 
   find_cell_list(
+    N,
     rc_cell_list,
     num_bins,
     box,
@@ -337,9 +346,6 @@ void find_neighbor(
   gpu_find_neighbor_ON1<<<grid_size, block_size>>>(
     box,
     N,
-    N1,
-    N2,
-    type.data(),
     cell_count.data(),
     cell_count_sum.data(),
     cell_contents.data(),
@@ -364,9 +370,6 @@ void find_neighbor(
 static __global__ void gpu_find_neighbor_ON1_ilp(
   const Box box,
   const int N,
-  const int N1,
-  const int N2,
-  const int* __restrict__ type,
   const int* __restrict__ cell_counts,
   const int* __restrict__ cell_count_sum,
   const int* __restrict__ cell_contents,
@@ -387,10 +390,10 @@ static __global__ void gpu_find_neighbor_ON1_ilp(
   const int capacity,
   const int big_ilp_capacity)
 {
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
+  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   int count = 0;
   int ilp_count = 0;
-  if (n1 < N2) {
+  if (n1 < N) {
     const double x1 = x[n1];
     const double y1 = y[n1];
     const double z1 = z[n1];
@@ -431,7 +434,7 @@ static __global__ void gpu_find_neighbor_ON1_ilp(
           for (int m = 0; m < num_atoms_neighbor_cell; ++m) {
             const int n2 = cell_contents[num_atoms_previous_cells + m];
             // neighbors in different layers
-            if (n2 >= N1 && n2 < N2 && n1 != n2) {
+            if (n1 != n2) {
 
               double x12 = x[n2] - x1;
               double y12 = y[n2] - y1;
@@ -458,13 +461,11 @@ static __global__ void gpu_find_neighbor_ON1_ilp(
 }
 
 void find_neighbor_ilp(
-  const int N1,
-  const int N2,
+  const int N,
   double rc,
   double big_ilp_cutoff_square,
   Box& box,
   const int* group_label,
-  const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
   GPU_Exclusive_Scan& scan,
   GPU_Vector<int>& cell_count,
@@ -475,9 +476,8 @@ void find_neighbor_ilp(
   GPU_Vector<int>& big_ilp_NN,
   GPU_Vector<int>& big_ilp_NL)
 {
-  const int N = NN.size();
   const int block_size = 256;
-  const int grid_size = (N2 - N1 - 1) / block_size + 1;
+  const int grid_size = (N - 1) / block_size + 1;
   const double* x = position_per_atom.data();
   const double* y = position_per_atom.data() + N;
   const double* z = position_per_atom.data() + N * 2;
@@ -488,6 +488,7 @@ void find_neighbor_ilp(
   box.get_num_bins(rc_cell_list, num_bins);
 
   find_cell_list(
+    N,
     rc_cell_list,
     num_bins,
     box,
@@ -502,9 +503,6 @@ void find_neighbor_ilp(
   gpu_find_neighbor_ON1_ilp<<<grid_size, block_size>>>(
     box,
     N,
-    N1,
-    N2,
-    type.data(),
     cell_count.data(),
     cell_count_sum.data(),
     cell_contents.data(),
@@ -537,9 +535,6 @@ void find_neighbor_ilp(
 static __global__ void gpu_find_neighbor_ON1_SW(
   const Box box,
   const int N,
-  const int N1,
-  const int N2,
-  const int* __restrict__ type,
   const int* __restrict__ cell_counts,
   const int* __restrict__ cell_count_sum,
   const int* __restrict__ cell_contents,
@@ -556,9 +551,9 @@ static __global__ void gpu_find_neighbor_ON1_SW(
   const double cutoff_square,
   const int capacity)
 {
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
+  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   int count = 0;
-  if (n1 < N2) {
+  if (n1 < N) {
     const double x1 = x[n1];
     const double y1 = y[n1];
     const double z1 = z[n1];
@@ -598,7 +593,7 @@ static __global__ void gpu_find_neighbor_ON1_SW(
 
           for (int m = 0; m < num_atoms_neighbor_cell; ++m) {
             const int n2 = cell_contents[num_atoms_previous_cells + m];
-            if (n2 >= N1 && n2 < N2 && n1 != n2) {
+            if (n1 != n2) {
 
               double x12 = x[n2] - x1;
               double y12 = y[n2] - y1;
@@ -620,12 +615,10 @@ static __global__ void gpu_find_neighbor_ON1_SW(
 }
 
 void find_neighbor_SW(
-  const int N1,
-  const int N2,
+  const int N,
   double rc,
   Box& box,
   const int* group_label,
-  const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
   GPU_Exclusive_Scan& scan,
   GPU_Vector<int>& cell_count,
@@ -634,9 +627,8 @@ void find_neighbor_SW(
   GPU_Vector<int>& NN,
   GPU_Vector<int>& NL)
 {
-  const int N = NN.size();
   const int block_size = 256;
-  const int grid_size = (N2 - N1 - 1) / block_size + 1;
+  const int grid_size = (N - 1) / block_size + 1;
   const double* x = position_per_atom.data();
   const double* y = position_per_atom.data() + N;
   const double* z = position_per_atom.data() + N * 2;
@@ -647,6 +639,7 @@ void find_neighbor_SW(
   box.get_num_bins(rc_cell_list, num_bins);
 
   find_cell_list(
+    N,
     rc_cell_list,
     num_bins,
     box,
@@ -660,9 +653,6 @@ void find_neighbor_SW(
   gpu_find_neighbor_ON1_SW<<<grid_size, block_size>>>(
     box,
     N,
-    N1,
-    N2,
-    type.data(),
     cell_count.data(),
     cell_count_sum.data(),
     cell_contents.data(),
@@ -801,9 +791,8 @@ __global__ void gpu_find_local_neighbor_from_global(
 } // namespace
 
 int Neighbor::check_atom_distance(
-  const double rc, const Box& box, const double* x, const double* y, const double* z)
+  const int N, const double rc, const Box& box, const double* x, const double* y, const double* z)
 {
-  const int N = NN.size();
   const bool deformed = !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h);
   BoxDeformation deformation{};
   double displacement = 0.5 * skin;
@@ -847,12 +836,9 @@ int Neighbor::check_atom_distance(
 }
 
 void Neighbor::find_neighbor_global(
-  const double rc,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom)
+  const int N, const double rc, Box& box, const GPU_Vector<double>& position_per_atom)
 {
-  const int N = type.size();
+  check_neighbor_array_sizes(N, position_per_atom, NN, NL);
   const double* x = position_per_atom.data();
   const double* y = position_per_atom.data() + N;
   const double* z = position_per_atom.data() + N * 2;
@@ -867,13 +853,11 @@ void Neighbor::find_neighbor_global(
   if (
     !valid_ || rc != cutoff_at_build_ || box.pbc_x != box_at_build_.pbc_x ||
     box.pbc_y != box_at_build_.pbc_y || box.pbc_z != box_at_build_.pbc_z ||
-    check_atom_distance(rc, box, x, y, z)) {
+    check_atom_distance(N, rc, box, x, y, z)) {
     find_neighbor(
-      0,
       N,
       rc + skin,
       box,
-      type,
       position_per_atom,
       cell_scan_,
       cell_count,
@@ -891,13 +875,15 @@ void Neighbor::find_neighbor_global(
 }
 
 void Neighbor::find_local_neighbor_from_global(
+  const int N,
   const double rc,
   Box& box,
   const GPU_Vector<double>& position_per_atom,
   GPU_Vector<int>& NN_local,
   GPU_Vector<int>& NL_local)
 {
-  const int N = position_per_atom.size() / 3;
+  check_neighbor_array_sizes(N, position_per_atom, NN, NL);
+  check_neighbor_array_sizes(N, position_per_atom, NN_local, NL_local);
   gpu_find_local_neighbor_from_global<<<(N - 1) / 128 + 1, 128>>>(
     N,
     box,
@@ -909,7 +895,7 @@ void Neighbor::find_local_neighbor_from_global(
     NL.data(),
     NN_local.data(),
     NL_local.data(),
-    static_cast<int>(NL_local.size() / NN_local.size()));
+    static_cast<int>(NL_local.size() / N));
   GPU_CHECK_KERNEL
 }
 
@@ -927,37 +913,16 @@ void Neighbor::initialize(const double rc, const int num_atoms, const int num_ne
 
 double Neighbor::get_skin() const { return skin; }
 
-int Neighbor::get_capacity() const
-{
-  if (NN.size() == 0) {
-    return 0;
-  }
-  return static_cast<int>(NL.size() / NN.size());
-}
-
-NeighborManager::NeighborManager()
-{
-  requirement.rc = 0.0;
-  requirement.skin = 0.0;
-  requirement.num_atoms = 0;
-  requirement.capacity = 0;
-  initialized = false;
-}
-
 void NeighborManager::initialize(const double rc, const int num_atoms, const int num_neighbors)
 {
   neighbor.initialize(rc, num_atoms, num_neighbors);
-  requirement.rc = rc;
-  requirement.skin = neighbor.get_skin();
-  requirement.num_atoms = num_atoms;
-  requirement.capacity = neighbor.get_capacity();
-  initialized = true;
+  rc_ = rc;
+  initialized_ = true;
 }
 
-void NeighborManager::update(
-  Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position_per_atom)
+void NeighborManager::update(const int N, Box& box, const GPU_Vector<double>& position_per_atom)
 {
-  neighbor.find_neighbor_global(requirement.rc, box, type, position_per_atom);
+  neighbor.find_neighbor_global(N, rc_, box, position_per_atom);
 }
 
 const GPU_Vector<int>& NeighborManager::get_candidate_NN() const { return neighbor.NN; }
@@ -966,12 +931,12 @@ const GPU_Vector<int>& NeighborManager::get_candidate_NL() const { return neighb
 
 void NeighborManager::set_candidate_capacity(const int capacity)
 {
-  neighbor.NL.resize(static_cast<size_t>(requirement.num_atoms) * capacity);
-  requirement.capacity = capacity;
+  neighbor.NL.resize(neighbor.NN.size() * capacity);
   neighbor.invalidate();
 }
 
 void NeighborManager::find_local_neighbor(
+  const int N,
   const double rc,
   Box& box,
   const GPU_Vector<double>& position_per_atom,
@@ -979,17 +944,17 @@ void NeighborManager::find_local_neighbor(
   GPU_Vector<int>& NL_local)
 {
   check_cutoff(rc);
-  neighbor.find_local_neighbor_from_global(rc, box, position_per_atom, NN_local, NL_local);
+  neighbor.find_local_neighbor_from_global(N, rc, box, position_per_atom, NN_local, NL_local);
 }
 
-double NeighborManager::get_supported_cutoff() const { return requirement.rc; }
+double NeighborManager::get_supported_cutoff() const { return rc_; }
 
 void NeighborManager::check_cutoff(const double requested_cutoff) const
 {
-  if (!initialized) {
+  if (!initialized_) {
     PRINT_INPUT_ERROR("Neighbor manager has not been initialized.");
   }
-  if (requested_cutoff > requirement.rc) {
+  if (requested_cutoff > rc_) {
     PRINT_INPUT_ERROR("Requested neighbor cutoff exceeds the supported candidate cutoff.");
   }
 }

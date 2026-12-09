@@ -29,37 +29,33 @@ class Dump_Observer : public Action
 public:
   Dump_Observer(const std::vector<std::string>& tokens);
   void parse(const std::vector<std::string>& tokens);
-  bool uses_average_potential() const { return mode_ == "average"; }
-  virtual void pre_run(
+  PotentialMode get_mode() const { return mode_; }
+  void pre_run(
     const int number_of_steps,
     const double time_step,
     Integrate& integrate,
     std::vector<Group>& group,
     Atom& atom,
     Box& box,
-    Force& force);
+    Force& force) override;
 
-  virtual void end_of_step(
+  void end_of_step(
     const int number_of_steps,
-    int step,
-    const int fixed_group,
-    const int move_group,
+    const int step,
     const double global_time,
-    const double temperature,
     Integrate& integrate,
-    Box& box,
     std::vector<Group>& group,
-    GPU_Vector<double>& thermo,
-    Atom& atom,
-    Force& force);
-
-  virtual void post_run(
     Atom& atom,
     Box& box,
-    Integrate& integrate,
+    GPU_Vector<double>& thermo,
+    Force& force) override;
+
+  void post_run(
     const int number_of_steps,
     const double time_step,
-    const double temperature);
+    Integrate& integrate,
+    Atom& atom,
+    Box& box) override;
 
 private:
   int dump_interval_thermo_ = 1;
@@ -75,7 +71,7 @@ private:
   GPU_Vector<double> observer_force_per_atom_;
   GPU_Vector<double> observer_virial_per_atom_;
   GPU_Vector<double> observer_thermo_;
-  std::string mode_ = "observe"; // observe or average
+  PotentialMode mode_ = PotentialMode::Observe;
   void output_line2(
     const double time,
     const Box& box,

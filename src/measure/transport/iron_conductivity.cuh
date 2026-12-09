@@ -28,38 +28,32 @@ public:
   int sample_interval_ = 1;
   int num_correlation_steps_ = 100;
 
-  virtual void pre_run(
+  void pre_run(
     const int number_of_steps,
     const double time_step,
     Integrate& integrate,
     std::vector<Group>& group,
     Atom& atom,
     Box& box,
-    Force& force);
+    Force& force) override;
 
-  virtual void end_of_step(
+  void end_of_step(
     const int number_of_steps,
-    int step,
-    const int fixed_group,
-    const int move_group,
+    const int step,
     const double global_time,
-    const double temperature,
     Integrate& integrate,
-    Box& box,
     std::vector<Group>& group,
-    GPU_Vector<double>& thermo,
-    Atom& atom,
-    Force& force);
-
-  virtual void post_run(
     Atom& atom,
     Box& box,
-    Integrate& integrate,
+    GPU_Vector<double>& thermo,
+    Force& force) override;
+
+  void post_run(
     const int number_of_steps,
     const double time_step,
-    const double temperature);
-
-  virtual void write(const char* filename);
+    Integrate& integrate,
+    Atom& atom,
+    Box& box) override;
 
   IC(const std::vector<std::string>& tokens, Atom& atom);
   void parse(const std::vector<std::string>& tokens);
@@ -75,5 +69,6 @@ private:
   GPU_Vector<double> msdx_, msdy_, msdz_;
   double charge_ = 0.0;
   double volume_ = 0.0;
-  double temperature_ = 0.0;
+
+  void write(const char* filename, const double temperature);
 };

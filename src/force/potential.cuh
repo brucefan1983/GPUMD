@@ -21,44 +21,22 @@
 class Potential
 {
 public:
-  int N1;
-  int N2;
-  double rc;               // maximum cutoff distance
-  int nep_model_type = -1; // -1 for non-NEP, 0 for potential, 3 for temperature
-  int ilp_flag = 0;        // 0 for non_ilp, 1 for ilp
+  double rc;
   Potential(void);
   virtual ~Potential(void);
 
   virtual void compute(
+    const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial) = 0;
+    GPU_Vector<double>& virial,
+    const std::vector<Group>& group,
+    const float temperature) = 0;
 
-  virtual void compute(
-    const float /* temperature */,
-    Box& /* box */,
-    const GPU_Vector<int>& /* type */,
-    const GPU_Vector<double>& /* position */,
-    GPU_Vector<double>& /* potential */,
-    GPU_Vector<double>& /* force */,
-    GPU_Vector<double>& /* virial */)
-  {
-  }
-
-  // add group message for ILPs
-  virtual void compute_ilp(
-    Box& /* box */,
-    const GPU_Vector<int>& /* type */,
-    const GPU_Vector<double>& /* position */,
-    GPU_Vector<double>& /* potential */,
-    GPU_Vector<double>& /* force */,
-    GPU_Vector<double>& /* virial */,
-    const std::vector<Group>& /* group */)
-  {
-  }
+  virtual bool is_temperature_dependent() const { return false; }
 
   virtual const GPU_Vector<int>& get_NN_radial_ptr()
   {
@@ -86,6 +64,7 @@ public:
 
 protected:
   void find_properties_many_body(
+    const int number_of_atoms,
     Box& box,
     const int* NN,
     const int* NL,
@@ -97,6 +76,7 @@ protected:
     GPU_Vector<double>& virial_per_atom);
 
   void find_properties_many_body(
+    const int number_of_atoms,
     Box& box,
     const int* NN,
     const int* NL,

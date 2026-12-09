@@ -30,8 +30,6 @@ Keep it in sync with force/potential.cu by hand.
 template <typename Box_View>
 static __global__ void replica_find_force_many_body(
   const int number_of_particles,
-  const int N1,
-  const int N2,
   const Box_View box,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
@@ -46,7 +44,7 @@ static __global__ void replica_find_force_many_body(
   double* g_fz,
   double* g_virial)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   float s_fx = 0.0f;  // force_x
   float s_fy = 0.0f;  // force_y
   float s_fz = 0.0f;  // force_z
@@ -60,7 +58,7 @@ static __global__ void replica_find_force_many_body(
   float s_szy = 0.0f; // virial_stress_zy
   float s_szz = 0.0f; // virial_stress_zz
 
-  if (n1 >= N1 && n1 < N2) {
+  if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
     double x1 = g_x[n1];
     double y1 = g_y[n1];
@@ -144,8 +142,6 @@ template <typename Box_View>
 static void find_properties_many_body_replica(
   const Box_View& box,
   const int number_of_atoms,
-  const int N1,
-  const int N2,
   const int* NN,
   const int* NL,
   const float* f12x,
@@ -156,12 +152,10 @@ static void find_properties_many_body_replica(
   double* virial_per_atom,
   gpuStream_t stream)
 {
-  int grid_size = (N2 - N1 - 1) / 64 + 1;
+  int grid_size = (number_of_atoms - 1) / 64 + 1;
 
   replica_find_force_many_body<<<grid_size, 64, 0, stream>>>(
     number_of_atoms,
-    N1,
-    N2,
     box,
     NN,
     NL,

@@ -601,7 +601,13 @@ XRD::XRD(const std::vector<std::string>& tokens, const std::vector<Group>& group
 XRD::~XRD() = default;
 
 void XRD::pre_run(
-  int number_of_steps, double, Integrate&, std::vector<Group>& groups, Atom& atom, Box& box, Force&)
+  const int number_of_steps,
+  const double,
+  Integrate&,
+  std::vector<Group>& groups,
+  Atom& atom,
+  Box& box,
+  Force&)
 {
   if (interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("compute_xrd interval exceeds the number of run steps.");
@@ -764,17 +770,14 @@ void XRD::update_mesh(const Box& box)
 }
 
 void XRD::end_of_step(
-  int,
-  int step,
-  int,
-  int,
-  double,
-  double,
+  const int,
+  const int step,
+  const double,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& groups,
-  GPU_Vector<double>&,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>&,
   Force&)
 {
   if ((step + 1) % interval_) {

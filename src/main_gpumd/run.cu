@@ -200,15 +200,14 @@ void Run::compute_force()
   if (is_pimd(integrate.get_type())) {
     for (int k = 0; k < integrate.get_number_of_beads(); ++k) {
       force.compute(
+        atom.number_of_atoms,
         box,
         atom.position_beads[k],
         atom.type,
         group,
         atom.potential_beads[k],
         atom.force_beads[k],
-        atom.virial_beads[k],
-        atom.velocity_beads[k],
-        atom.mass);
+        atom.virial_beads[k]);
     }
   } else {
     force.compute(box, atom, group);
@@ -243,7 +242,7 @@ void Run::perform_a_run(const int number_of_steps)
 
     force.advance_temperature();
 
-    measure.pre_force(step, time_step, integrate, group, atom, box, force);
+    measure.pre_force(number_of_steps, step, time_step, integrate, group, atom, box, force);
     compute_force();
 
     atom.update_unwrapped_position(box);
@@ -253,18 +252,7 @@ void Run::perform_a_run(const int number_of_steps)
     atom.update_unwrapped_position(box);
 
     measure.end_of_step(
-      number_of_steps,
-      step,
-      integrate.get_fixed_group(),
-      integrate.get_move_group(),
-      global_time,
-      integrate.get_temperature2(),
-      integrate,
-      box,
-      group,
-      thermo,
-      atom,
-      force);
+      number_of_steps, step, global_time, integrate, group, atom, box, thermo, force);
 
     int base = (10 <= number_of_steps) ? (number_of_steps / 10) : 1;
     if (0 == (step + 1) % base) {
@@ -282,7 +270,7 @@ void Run::perform_a_run(const int number_of_steps)
   printf("Speed of this run = %g atom*step/second.\n", run_speed);
   print_line_2();
 
-  measure.post_run(atom, box, integrate, number_of_steps, time_step, integrate.get_temperature2());
+  measure.post_run(number_of_steps, time_step, integrate, atom, box);
 
   integrate.finalize(atom, box);
   velocity.finalize();

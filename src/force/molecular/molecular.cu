@@ -845,24 +845,28 @@ int get_cell_stencil(const Box& box, const double cutoff, const int num_atoms, i
 } // namespace
 
 void Molecular::compute(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
   GPU_Vector<double>& potential,
   GPU_Vector<double>& force,
-  GPU_Vector<double>& virial)
+  GPU_Vector<double>& virial,
+  const std::vector<Group>&,
+  const float)
 {
-  if (type.size() != cell_contents_.size() || position.size() != 3 * cell_contents_.size()) {
+  if (
+    static_cast<size_t>(N) != cell_contents_.size() || type.size() != cell_contents_.size() ||
+    position.size() != 3 * cell_contents_.size()) {
     PRINT_INPUT_ERROR("The atom count must match the fixed molecular topology.");
   }
-  const int N = type.size();
   int bins[3];
   const int stencil = get_cell_stencil(box, rc, N, bins);
   Box grid = box;
   grid.thickness_x = bins[0];
   grid.thickness_y = bins[1];
   grid.thickness_z = bins[2];
-  find_cell_list(1.0, bins, grid, position, cell_scan_, cell_count_, cell_sum_, cell_contents_);
+  find_cell_list(N, 1.0, bins, grid, position, cell_scan_, cell_count_, cell_sum_, cell_contents_);
   const int block_size = 128;
   const int grid_size = (N - 1) / block_size + 1;
   find_force<<<grid_size, block_size>>>(
@@ -892,11 +896,10 @@ void Molecular::compute(
     virial.data());
   GPU_CHECK_KERNEL
   if (pppm_) {
-    pppm_->find_force(
-      N, 0, N, box, charges_, position, charge_derivative_, force, virial, potential);
+    pppm_->find_force(N, box, charges_, position, charge_derivative_, force, virial, potential);
   } else if (charges_.size()) {
     ewald_.find_force(
-      N, 0, N, box.cpu_h, charges_, position, charge_derivative_, force, virial, potential);
+      N, box.cpu_h, charges_, position, charge_derivative_, force, virial, potential);
   }
   if (bond_partners_.size() > 0) {
     find_bond_force<<<grid_size, block_size>>>(
