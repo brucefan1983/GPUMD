@@ -314,6 +314,23 @@ void NEP_Data_Reader::read_structure(const XYZ_Record& record, Structure& struct
     structure.fz[na] =
       get_double_from_token(tokens[2 + force_offset], xyz_filename.c_str(), line_number);
   }
+
+  // Optional per-atom weights of the squared force errors in the training loss. A frame without
+  // this property keeps the default weight of one for all its atoms.
+  int force_weight_offset = record.get_property_offset("force_weight", 'R', 1);
+  if (force_weight_offset >= 0) {
+    structure.force_weight.resize(structure.num_atom);
+    for (int na = 0; na < structure.num_atom; ++na) {
+      line_number = record.comment_line_number + na + 1;
+      structure.force_weight[na] = get_double_from_token(
+        record.atoms[na][force_weight_offset], xyz_filename.c_str(), line_number);
+      if (!(structure.force_weight[na] >= 0.0f) || !std::isfinite(structure.force_weight[na])) {
+        const std::string message = xyz_filename + " line " + std::to_string(line_number) +
+                                    ": force_weight should be >= 0 and finite.";
+        PRINT_INPUT_ERROR(message.c_str());
+      }
+    }
+  }
 }
 
 void read_nep_boundaries(const XYZ_Record& record, Structure& structure, bool allow_slab)
@@ -363,6 +380,27 @@ void print_nep_boundaries(const std::vector<Structure>& structures)
   }
 }
 
+static void print_force_weights(const std::vector<Structure>& structures, const bool is_used)
+{
+  int num_configurations = 0;
+  int num_atoms = 0;
+  for (const auto& structure : structures) {
+    num_configurations += !structure.force_weight.empty();
+    for (const float force_weight : structure.force_weight) {
+      num_atoms += force_weight != 1.0f;
+    }
+  }
+  if (num_configurations == 0) {
+    return;
+  }
+  printf("Number of configurations having force_weight = %d.\n", num_configurations);
+  if (is_used) {
+    printf("Number of atoms with force_weight different from 1 = %d.\n", num_atoms);
+  } else {
+    printf("force_weight is used only in the training loss and is ignored here.\n");
+  }
+}
+
 bool NEP_Data_Reader::read_structures(bool is_train, std::vector<Structure>& structures)
 {
   begin_reading();
@@ -390,6 +428,13 @@ bool NEP_Data_Reader::read_structures(bool is_train, std::vector<Structure>& str
       PRINT_INPUT_ERROR("train.xyz must contain at least one configuration.");
     }
     printf("Number of configurations = %d.\n", (int)structures.size());
+    const bool use_force_weights = is_train && para.prediction == 0;
+    print_force_weights(structures, use_force_weights);
+    if (!use_force_weights) {
+      for (auto& structure : structures) {
+        structure.force_weight.clear();
+      }
+    }
     print_summary(structures);
     input.close();
   }
