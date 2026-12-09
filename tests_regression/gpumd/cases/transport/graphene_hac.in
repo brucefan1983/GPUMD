@@ -4,8 +4,8 @@ velocity    300
 ensemble    npt_ber 300 300 100 0 0 0 53.4059 53.4059 53.4059 2000
 time_step   1
 dump_thermo 100
-run         10000
+run         2000
 
 ensemble    nve
-compute_hac 20 500 10
-run         10000
+compute_hac 20 100 10
+run         3000
