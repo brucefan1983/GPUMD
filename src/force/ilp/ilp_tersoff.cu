@@ -684,7 +684,6 @@ static __device__ void calc_vdW(
   r6inv = r2inv * r2inv * r2inv;
   r8inv = r2inv * r6inv;
 
-  // TSvdw = 1.0 + exp(-d_Seff * r + d);
   // use double to avoid inf from exp function
   TSvdw = 1.0 + exp((double)(-d_Seff * r + d));
   TSvdwinv_double = 1.0 / TSvdw;

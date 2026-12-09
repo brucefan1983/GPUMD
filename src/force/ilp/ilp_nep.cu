@@ -980,9 +980,6 @@ static __device__ void calc_normal_cbn(
     n1[1] = pv12[1];
     n1[2] = pv12[2];
     // the magnitude of the normal vector
-    // nn2 = n1[0] * n1[0] + n1[1] * n1[1] + n1[2] * n1[2];
-    // nn = sqrt(nn2);
-    // nninv = 1.0 / nn;
     nninv = rnorm3df(n1[0], n1[1], n1[2]);
 
     // the unit normal vector
@@ -1126,7 +1123,6 @@ static __device__ void calc_normal_cbn(
     n1[2] = (pv12[2] + pv31[2] + pv23[2]) * continv;
     // the magnitude of the normal vector
 
-    // nninv = 1.0 / nn;
     nninv = rnorm3df(n1[0], n1[1], n1[2]);
     // the unit normal vector
     normal[0] = n1[0] * nninv;
@@ -1369,7 +1365,6 @@ static __device__ void calc_normal_tmd(
       Nave[ip] /= MAX_ILP_NEIGHBOR_TMD;
     }
     // the magnitude of the normal vector
-    // nn2 = Nave[0] * Nave[0] + Nave[1] * Nave[1] + Nave[2] * Nave[2];
     nninv = rnorm3df(Nave[0], Nave[1], Nave[2]);
     // the unit normal vector
     normal[0] = Nave[0] * nninv;
@@ -1444,10 +1439,7 @@ static __device__ void calc_vdW(
   r6inv = r2inv * r2inv * r2inv;
   r8inv = r2inv * r6inv;
 
-  // TSvdw = 1.0 + exp(-d_Seff * r + d);
-  // TSvdw = 1.0f + expf(-d_Seff * r + d);
   TSvdw_double = 1.0 + exp((double)(-d_Seff * r + d));
-  // TSvdwinv = 1.0f / TSvdw;
   TSvdwinv_double = 1.0 / TSvdw_double;
   TSvdwinv_float = (float)TSvdwinv_double;
   Vilp = -C_6 * r6inv * TSvdwinv_float;
@@ -1611,9 +1603,6 @@ static __global__ void gpu_find_force(
 
       s_pe += p2_vdW * 0.5f;
 
-      // if (n1 == 0)
-      // printf("n2[%d] dx[%.16f] dy[%.16f] dz[%.16f] r[%.16f] rsq[%.16f] rinv[%.16f] tap[%.16f]
-      // att[%.16f]\n", n2, x12d, y12d, z12d, r, rsq, rinv, Tap, p2_vdW);
       s_sxx += x12f * f21x;
       s_sxy += x12f * f21y;
       s_sxz += x12f * f21z;
@@ -1799,7 +1788,6 @@ static __global__ void find_descriptor(
     }
 
     // get angular descriptors
-    // for (int n = 0; n <= paramb.n_max_angular; ++n) {
     for (int n = 0; n <= paramb_int[NMAXA]; ++n) {
       float s[NUM_OF_ABC] = {0.0f};
       for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
@@ -1865,9 +1853,7 @@ static __global__ void find_descriptor(
       Fp);
     g_pe[n1] += double(F) + energy_reference[g_type[n1] + type_offset];
 
-    // for (int d = 0; d < annmb.dim; ++d) {
     for (int d = 0; d < ann_dim; ++d) {
-      // g_Fp[d * N + n1] = Fp[d] * paramb.q_scaler[d];
       g_Fp[d * N + n1] = Fp[d] * q_scaler[d];
     }
 

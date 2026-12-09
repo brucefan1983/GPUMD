@@ -647,7 +647,6 @@ static __global__ void find_properties_many_body_response(
       float f12x = g_f12x[index];
       float f12y = g_f12y[index];
       float f12z = g_f12z[index];
-      // int offset = 0;
 
       int l = 0;
       int r = g_neighbor_number[n2];
@@ -664,12 +663,6 @@ static __global__ void find_properties_many_body_response(
           break;
         }
       }
-      // for (int k = 0; k < neighbor_number_2; ++k) {
-      //   if (n1 == g_neighbor_list[n2 + number_of_particles * k]) {
-      //     offset = k;
-      //     break;
-      //   }
-      // }
       index = ((l + r) >> 1) * number_of_particles + n2;
       float f21x = g_f12x[index];
       float f21y = g_f12y[index];
