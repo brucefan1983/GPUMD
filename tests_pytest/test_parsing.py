@@ -20,21 +20,7 @@ pytestmark = pytest.mark.fast
 THERMO_OUT_NCOLS = 18
 DPDT_OUT_NCOLS = 7
 
-# calorine.nep.model.read_model is a hand-rolled parser. As of calorine's
-# bug/fix-read_model-behavior-for-missing-version-line fix (merged to master, commit f02fad6),
-# every file-content validation check in the read path (missing header fields, bad version,
-# malformed cutoff/basis_size/n_max/l_max, non-finite cutoff, unknown field, wrong token count)
-# raises ValueError or OSError -- the remaining `assert` statements in read_model are reserved
-# for internal invariants ("please submit a bug report" style) that malformed *input* should
-# never be able to trigger. So AssertionError is deliberately excluded from this envelope: if
-# hypothesis ever finds a malformed nep.txt that raises AssertionError, that is itself the bug
-# report (a calorine internal-invariant check firing on bad input, not a suite issue to paper
-# over by widening this tuple). Anything else outside (KeyError, IndexError, TypeError,
-# UnicodeDecodeError, ...) is likewise a real parser bug to report.
-EXPECTED_MODEL_PARSE_EXCEPTIONS = (ValueError, OSError)
-
 ALL_MODEL_FILES = sorted(MODELS_DIR.glob('*.txt'))
-REFERENCE_HEADER_LINES = (MODELS_DIR / 'nep_C.txt').read_text().splitlines()
 
 
 def _read_fixed_width_output(path, ncols, label):
@@ -114,63 +100,6 @@ def test_read_dpdt_out_rejects_non_numeric_field(tmp_path):
     path.write_text(' '.join(fields) + '\n')
     with pytest.raises(ValueError):
         read_dpdt_out(path)
-
-
-@given(text=st.text())
-@settings(max_examples=200)
-def test_read_model_never_crashes_on_arbitrary_text(text):
-    """Parser should raise one of its documented exception types on malformed input, never an
-    unhandled exception (KeyError, IndexError, etc.) or silent wrong-value return.
-
-    Uses its own temporary directory per example rather than the tmp_path fixture, since
-    tmp_path is function-scoped and hypothesis warns (FailedHealthCheck) when a function-scoped
-    fixture isn't reset between generated examples.
-    """
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        path = Path(tmp_dir) / 'nep.txt'
-        path.write_text(text)
-        try:
-            read_model(str(path))
-        except EXPECTED_MODEL_PARSE_EXCEPTIONS:
-            pass
-
-
-@st.composite
-def corrupted_nep_header(draw):
-    """Mutates a real nep.txt's lines: truncate, drop a line, blank a line, or garble one
-    token — more likely to trip real parsing bugs than pure random text once the trivial crash
-    cases are covered."""
-    lines = list(REFERENCE_HEADER_LINES)
-    corruption = draw(st.sampled_from(['truncate', 'drop_line', 'blank_line', 'garble_token']))
-    if corruption == 'truncate':
-        n = draw(st.integers(min_value=0, max_value=len(lines)))
-        lines = lines[:n]
-    elif corruption == 'drop_line' and len(lines) > 1:
-        idx = draw(st.integers(min_value=0, max_value=len(lines) - 1))
-        del lines[idx]
-    elif corruption == 'blank_line' and lines:
-        idx = draw(st.integers(min_value=0, max_value=len(lines) - 1))
-        lines[idx] = ''
-    elif corruption == 'garble_token' and lines:
-        idx = draw(st.integers(min_value=0, max_value=min(len(lines), 6) - 1))
-        tokens = lines[idx].split()
-        if tokens:
-            pos = draw(st.integers(min_value=0, max_value=len(tokens) - 1))
-            tokens[pos] = draw(st.text(min_size=1, max_size=6))
-            lines[idx] = ' '.join(tokens)
-    return '\n'.join(lines)
-
-
-@given(text=corrupted_nep_header())
-@settings(max_examples=150)
-def test_read_model_never_crashes_on_corrupted_header(text):
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        path = Path(tmp_dir) / 'nep.txt'
-        path.write_text(text)
-        try:
-            read_model(str(path))
-        except EXPECTED_MODEL_PARSE_EXCEPTIONS:
-            pass
 
 
 @st.composite

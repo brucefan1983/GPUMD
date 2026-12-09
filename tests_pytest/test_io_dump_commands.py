@@ -21,6 +21,10 @@ from calorine.gpumd import read_xyz
 
 from conftest import MODELS_DIR, make_bulk_perovskite
 from io_helpers import BASE_N_STEPS, CommandIOCase, run_and_check, run_command_io_case
+from io_model_cases import (
+    ALL_MODELS, CHARGE_MODELS, NEUTRAL_MODELS, PARSER_MODELS,
+    REPRESENTATIVE_MODELS, io_models,
+)
 from test_parsing import read_thermo_out
 
 pytestmark = pytest.mark.fast
@@ -135,6 +139,7 @@ DUMP_COMMAND_CASE_NAMES = [
 
 
 @pytest.mark.parametrize('case_name', DUMP_COMMAND_CASE_NAMES)
+@io_models(REPRESENTATIVE_MODELS)
 def test_command_io(tmp_path, structure, model_path, model_type, gpumd_command, case_name):
     case = _build_case(case_name, len(structure))
     run_and_check(tmp_path, structure, model_path, model_type, gpumd_command, case)
@@ -205,6 +210,7 @@ def test_dump_xyz_position_crosses_boundaries(
 
 
 @pytest.mark.parametrize('precision', ['single', 'double'])
+@io_models(REPRESENTATIVE_MODELS)
 def test_dump_xyz_both_matches_single_coordinate_modes(
         tmp_path, structure, model_path, model_type, gpumd_command, precision):
     """Both coordinate sets and velocities must retain the requested output precision."""
@@ -266,6 +272,7 @@ def test_dump_xyz_position_mode_preserves_velocity_reinitialization(tmp_path, gp
     np.testing.assert_array_equal(velocities['both'], velocities['wrapped'])
 
 
+@io_models(REPRESENTATIVE_MODELS)
 def test_dump_xyz_split_matches_unsplit_across_runs(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """Splitting changes file boundaries, not frames, including after a second run command."""
@@ -297,6 +304,7 @@ def test_dump_xyz_split_matches_unsplit_across_runs(
         tmp_path / 'unsplit.xyz').read_bytes()
 
 
+@io_models(ALL_MODELS)
 def test_dump_xyz_comment_line_is_well_formed(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """Lattice, virial, and stress go through Dump_XYZ::print_tensor, which loops over the nine
@@ -334,6 +342,7 @@ def test_dump_xyz_comment_line_is_well_formed(
     assert frame.get_stress().shape == (6,)
 
 
+@io_models(REPRESENTATIVE_MODELS)
 def test_dump_xyz_precision_reaches_the_comment_line(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """`precision` must apply to the comment-line tensors too, not only the per-atom columns.
@@ -360,6 +369,7 @@ def test_dump_xyz_precision_reaches_the_comment_line(
             f'precision double did not widen {key}: {single_digits} vs {double_digits} digits')
 
 
+@io_models(REPRESENTATIVE_MODELS)
 def test_dump_xyz_default_precision_is_single(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """The default is single precision, and asking for it explicitly changes nothing. Without this
@@ -418,6 +428,7 @@ def test_dump_xyz_precision_is_independent_of_magnitude(tmp_path, gpumd_command)
         f'relative error {relative_error:.3e} is too large for nine significant digits')
 
 
+@io_models(ALL_MODELS)
 def test_dump_xyz_per_atom_virial_is_consistent_with_the_total(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """The per-atom virial columns must add up to the total virial on the comment line.
@@ -462,6 +473,7 @@ def _dumped_per_atom_virial(directory, structure, model_path, model_type, gpumd_
     return read(directory / 'virial.xyz', index=0).arrays['virial']
 
 
+@io_models(CHARGE_MODELS)
 def test_dump_xyz_per_atom_virial_agrees_between_pppm_and_ewald(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """Regression guard for check_need_peratom_virial in utilities/read_file.cu, which decides
@@ -473,8 +485,6 @@ def test_dump_xyz_per_atom_virial_agrees_between_pppm_and_ewald(
     methods have to be compared against each other: with the scan broken, the PPPM virial silently
     loses its k-space part while Ewald keeps it. Tolerances match test_kspace_consistency.py, where
     the same two methods are compared on energies and forces."""
-    if model_type == 'nep':
-        pytest.skip('a charge model is needed for there to be a reciprocal-space contribution')
 
     pppm = _dumped_per_atom_virial(
         tmp_path / 'pppm', structure, model_path, model_type, gpumd_command, 'pppm')
@@ -486,6 +496,7 @@ def test_dump_xyz_per_atom_virial_agrees_between_pppm_and_ewald(
     np.testing.assert_allclose(pppm, ewald, rtol=1e-2, atol=5e-3)
 
 
+@io_models(REPRESENTATIVE_MODELS)
 def test_dump_xyz_column_order_does_not_follow_argument_order(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """The per-atom columns are emitted in an order fixed by the code, not in the order the
@@ -510,6 +521,7 @@ def test_dump_xyz_column_order_does_not_follow_argument_order(
         'species:S:1:pos:R:3:mass:R:1:vel:R:3:forces:R:3:energy_atom:R:1:virial:R:9')
 
 
+@io_models(REPRESENTATIVE_MODELS)
 def test_dump_xyz_group_labels_match_the_groupings(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """`group_labels` writes one integer column per grouping method."""
@@ -529,6 +541,7 @@ def test_dump_xyz_group_labels_match_the_groupings(
     np.testing.assert_array_equal(labels.reshape(-1), expected)
 
 
+@io_models(REPRESENTATIVE_MODELS)
 def test_dump_xyz_writes_one_file_per_frame_for_a_starred_name(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """A file name ending in a star writes one file per frame, with the star replaced by the step
@@ -636,6 +649,7 @@ INVALID_DUMP_XYZ_ARGUMENTS = [
 
 
 @pytest.mark.parametrize('args, expected_message', INVALID_DUMP_XYZ_ARGUMENTS)
+@io_models(PARSER_MODELS)
 def test_invalid_dump_xyz_arguments_are_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command, args, expected_message):
     """Invalid options must fail with a useful message. Check the message as well as the exit
@@ -650,6 +664,7 @@ def test_invalid_dump_xyz_arguments_are_rejected(
         f'dump_xyz {args} did not report {expected_message!r}\nstdout:\n{result.stdout}')
 
 
+@io_models(PARSER_MODELS)
 def test_dump_xyz_group_labels_without_a_grouping_method_is_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """With no grouping method the Properties field would read group:I:0, which ase cannot parse
@@ -676,6 +691,7 @@ REMOVED_COMMANDS = [
 
 
 @pytest.mark.parametrize('keyword, args', REMOVED_COMMANDS)
+@io_models(PARSER_MODELS)
 def test_removed_commands_are_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command, keyword, args):
     """The removed keywords, and the old dump_xyz argument order, must fail with a message naming
@@ -706,6 +722,7 @@ def _check_netcdf_result(result):
         f'stderr:\n{result.stderr}')
 
 
+@io_models(REPRESENTATIVE_MODELS)
 def test_dump_netcdf_appends_across_run_commands(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """Two dump_netcdf commands writing the same file in one execution extend it, since the
@@ -739,6 +756,7 @@ def test_dump_netcdf_appends_across_run_commands(
 
 @pytest.mark.filterwarnings('ignore:.*already contains files from an earlier calculation')
 @pytest.mark.parametrize('position_mode', ['wrapped', 'unwrapped', 'both'])
+@io_models(REPRESENTATIVE_MODELS)
 def test_dump_netcdf_appends_across_executions(
         tmp_path, structure, model_path, model_type, gpumd_command, position_mode):
     """Rerunning gpumd in a directory that already holds the file extends it rather than replacing
@@ -773,6 +791,7 @@ def test_dump_netcdf_appends_across_executions(
 
 
 @pytest.mark.filterwarnings('ignore:.*already contains files from an earlier calculation')
+@io_models(REPRESENTATIVE_MODELS)
 def test_dump_netcdf_appending_with_changed_quantities_is_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """A NetCDF layout is fixed when the file is created, so a rerun that asks for a different set
@@ -805,6 +824,7 @@ def test_dump_netcdf_appending_with_changed_quantities_is_rejected(
         assert 'forces' not in dataset.variables
 
 
+@io_models(PARSER_MODELS)
 def test_dump_netcdf_existing_file_that_is_not_netcdf_is_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """Appending means opening whatever is already there, so a file of that name that is not a
@@ -827,6 +847,7 @@ def test_dump_netcdf_existing_file_that_is_not_netcdf_is_rejected(
         'the file that could not be opened was modified')
 
 
+@io_models(PARSER_MODELS)
 def test_dump_netcdf_appending_to_a_file_without_recorded_quantities_is_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """The quantities a file holds are compared through the gpumd_quantities attribute, and a
@@ -891,6 +912,7 @@ def _rewrite_with_a_per_atom_mass(netcdf4, path):
 
 
 @pytest.mark.filterwarnings('ignore:.*already contains files from an earlier calculation')
+@io_models(REPRESENTATIVE_MODELS)
 def test_dump_netcdf_appending_to_a_file_with_a_per_atom_mass_is_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """The mass carries a frame dimension, so a file that stores one mass per atom has no room
@@ -1007,6 +1029,7 @@ def test_dump_netcdf_position_crosses_boundaries(
     ('wrapped', 'unwrapped'), ('unwrapped', 'wrapped'),
     ('both', 'unwrapped'), ('unwrapped', 'both'),
     ('wrapped', 'both'), ('both', 'wrapped')])
+@io_models(PARSER_MODELS)
 def test_dump_netcdf_appending_with_changed_position_is_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command, first_mode, second_mode):
     """Coordinate meaning cannot change halfway through an existing trajectory."""
@@ -1030,6 +1053,7 @@ def test_dump_netcdf_appending_with_changed_position_is_rejected(
         np.testing.assert_array_equal(dataset.variables['coordinates'][:], original)
 
 
+@io_models(REPRESENTATIVE_MODELS)
 def test_dump_netcdf_without_velocity(
         tmp_path, structure, model_path, model_type, gpumd_command):
     netcdf4 = pytest.importorskip('netCDF4')
@@ -1047,6 +1071,7 @@ def test_dump_netcdf_without_velocity(
         assert 'velocities' not in dataset.variables
 
 
+@io_models(REPRESENTATIVE_MODELS)
 def test_dump_netcdf_group_double_deflate(
         tmp_path, structure, model_path, model_type, gpumd_command):
     netcdf4 = pytest.importorskip('netCDF4')
@@ -1080,6 +1105,7 @@ def test_dump_netcdf_group_double_deflate(
         assert dataset.getncattr('gpumd_group_id') == 1
 
 
+@io_models(ALL_MODELS)
 def test_dump_netcdf_group_mass_is_the_mass_of_the_selected_atoms(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """With a group selected the mass is gathered on the device, like every other per-frame
@@ -1111,6 +1137,7 @@ def test_dump_netcdf_group_mass_is_the_mass_of_the_selected_atoms(
     np.testing.assert_array_equal(group_mass, whole_mass[:, half:])
 
 
+@io_models(REPRESENTATIVE_MODELS)
 def test_dump_netcdf_multiple_groups_in_one_run(
         tmp_path, structure, model_path, model_type, gpumd_command):
     netcdf4 = pytest.importorskip('netCDF4')
@@ -1146,6 +1173,7 @@ def test_dump_netcdf_multiple_groups_in_one_run(
         trajectories[0][intervals[1] - 1::intervals[1]], trajectories[1])
 
 
+@io_models(ALL_MODELS)
 def test_dump_netcdf_group_agrees_with_the_whole_system(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """Grouped output is gathered on the device, so that only the group's values cross to the host,
@@ -1189,6 +1217,7 @@ def test_dump_netcdf_group_agrees_with_the_whole_system(
                 err_msg=f'{name} gathered for the group differs from the whole-system rows')
 
 
+@io_models(PARSER_MODELS)
 def test_dump_netcdf_rejects_duplicate_filename_in_one_run(
         tmp_path, structure, model_path, model_type, gpumd_command):
     pytest.importorskip('netCDF4')
@@ -1208,6 +1237,7 @@ def test_dump_netcdf_rejects_duplicate_filename_in_one_run(
     assert 'dump_netcdf filenames must be unique within one run.' in output
 
 
+@io_models(ALL_MODELS)
 def test_dump_netcdf_rotates_general_cell(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """AMBER NetCDF stores only cell lengths and angles, so a general GPUMD cell is written in a
@@ -1299,6 +1329,7 @@ NETCDF_QUANTITY_LAYOUT = {
 }
 
 
+@io_models(ALL_MODELS)
 def test_dump_netcdf_quantity_layout(tmp_path, structure, model_path, model_type, gpumd_command):
     """Each quantity has to land in the variable, with the dimensions and units, that the
     documentation promises, since that layout is the whole interface to the file. The group
@@ -1388,6 +1419,7 @@ def test_dump_netcdf_mass_follows_the_species_of_a_site(tmp_path, gpumd_command)
             err_msg=f'frame {frame}: the canonical ensemble did not conserve the composition')
 
 
+@io_models(REPRESENTATIVE_MODELS)
 def test_dump_netcdf_writes_only_the_requested_quantities(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """A quantity that was not asked for must not be in the file at all."""
@@ -1410,6 +1442,7 @@ def test_dump_netcdf_writes_only_the_requested_quantities(
         assert dataset.getncattr('gpumd_quantities') == 'force'
 
 
+@io_models(REPRESENTATIVE_MODELS)
 def test_dump_netcdf_is_readable_by_mdanalysis(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """The file declares Conventions=AMBER, so readers that believe it are entitled to AMBER units
@@ -1443,12 +1476,11 @@ def test_dump_netcdf_is_readable_by_mdanalysis(
     assert np.max(np.abs(frame.forces)) > 0
 
 
+@io_models(CHARGE_MODELS)
 def test_dump_netcdf_bec(tmp_path, structure, model_path, model_type, gpumd_command):
     """BEC is a rank-2 tensor per atom and needs a charge model, so it is checked apart from the
     other quantities."""
     netcdf4 = pytest.importorskip('netCDF4')
-    if model_type == 'nep':
-        pytest.skip('BEC requires a qNEP charge model')
     case = CommandIOCase(
         name='dump_netcdf_bec',
         run_in_lines=[('dump_netcdf', [1, 'bec.nc', 'bec', 'precision', 'double'])],
@@ -1465,12 +1497,11 @@ def test_dump_netcdf_bec(tmp_path, structure, model_path, model_type, gpumd_comm
         assert np.all(np.isfinite(np.array(variable[0])))
 
 
+@io_models(NEUTRAL_MODELS)
 def test_dump_netcdf_bec_without_a_charge_model_is_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """BEC is only defined for a qNEP model trained against it, so asking for it otherwise has to
     be refused rather than writing zeros."""
-    if model_type != 'nep':
-        pytest.skip('this is about the models that cannot produce BEC')
     case = CommandIOCase(
         name='dump_netcdf_bec_no_charge_model',
         run_in_lines=[('dump_netcdf', [1, 'bec.nc', 'bec'])],
@@ -1483,6 +1514,7 @@ def test_dump_netcdf_bec_without_a_charge_model_is_rejected(
     assert 'BEC' in output, output
 
 
+@io_models(PARSER_MODELS)
 def test_dump_netcdf_group_labels_without_a_grouping_method_is_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """With no grouping method the grouping_method dimension would have length zero, which
@@ -1517,6 +1549,7 @@ def _netcdf_per_atom_virial(directory, structure, model_path, model_type, gpumd_
         return np.array(dataset.variables['virial'][0]).reshape(len(structure), 9)
 
 
+@io_models(CHARGE_MODELS)
 def test_dump_netcdf_per_atom_virial_agrees_between_pppm_and_ewald(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """The dump_netcdf counterpart of the dump_xyz test above, guarding the same scan in
@@ -1527,8 +1560,6 @@ def test_dump_netcdf_per_atom_virial_agrees_between_pppm_and_ewald(
     be compared against each other: with dump_netcdf missing from the scan, the PPPM virial
     silently loses its k-space part while Ewald keeps it, and the file still looks perfectly
     well-formed."""
-    if model_type == 'nep':
-        pytest.skip('a charge model is needed for there to be a reciprocal-space contribution')
 
     pppm = _netcdf_per_atom_virial(
         tmp_path / 'pppm', structure, model_path, model_type, gpumd_command, 'pppm')
@@ -1566,6 +1597,7 @@ INVALID_DUMP_NETCDF_ARGUMENTS = [
 
 
 @pytest.mark.parametrize('args, expected_message', INVALID_DUMP_NETCDF_ARGUMENTS)
+@io_models(PARSER_MODELS)
 def test_invalid_dump_netcdf_arguments_are_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command, args, expected_message):
     """The dump_xyz rejection table applied to dump_netcdf. As there, the asserted substring
@@ -1583,6 +1615,7 @@ def test_invalid_dump_netcdf_arguments_are_rejected(
         f'dump_netcdf {args} did not report {expected_message!r}\nstdout:\n{result.stdout}')
 
 
+@io_models(PARSER_MODELS)
 def test_dump_netcdf_old_positional_form_is_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """An input file written for the old positional form must be told what to write instead.
@@ -1605,6 +1638,7 @@ def test_dump_netcdf_old_positional_form_is_rejected(
     assert 'dump_netcdf <interval> <filename>' in output, output
 
 
+@io_models(REPRESENTATIVE_MODELS)
 def test_dump_netcdf_rejects_an_empty_group(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """An empty group must be refused rather than written, and this is the case where leaving the
@@ -1634,6 +1668,7 @@ def test_dump_netcdf_rejects_an_empty_group(
     assert not (tmp_path / 'empty.nc').exists(), 'a file was written for an empty group'
 
 
+@io_models(ALL_MODELS)
 def test_dump_observer(tmp_path, structure, model_path, model_type, gpumd_command):
     """dump_observer needs 2+ NEP potentials with identical species/order; reusing the same
     model file for both is a valid, if physically redundant, way to satisfy that for a smoke

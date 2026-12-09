@@ -33,6 +33,28 @@ work directories for diagnosis. Run this file in addition to the complete
 differential suite; it does not replace the comparison of retained numerical
 paths.
 
+## IO coverage and parser tests
+
+`io_model_cases.py` defines valid model/structure pairs and explicit smaller
+matrices for model-independent IO and grammar checks. All option variants are
+retained. The representative IO matrix includes single- and multi-species
+structures, triclinic and orthogonal cells, a liquid, and both qNEP modes.
+The parser matrix includes an ordinary NEP and a qNEP; type-index boundary
+checks additionally retain all three distinct species counts. Invalid model
+combinations are not collected in the three IO modules. Charge-dependent
+numeric checks retain all available charge pairs, and physical checks retain
+full matrices where the model or geometry changes the numerical path.
+The four identical basic setup smoke cases are covered by `ensemble_nve`.
+The separate CNA, SRO, cluster, chunk, observer and behavior-contract tests
+remain in place; their numerical tolerances and inputs are unchanged.
+The deferred NEP phonon smoke placeholder is not collected; this is not new
+NEP phonon coverage.
+
+`test_parsing.py` retains model-file compatibility checks for the tracked
+models and tests of the repository's own fixed-width output readers. Random
+malformed-model fuzzing of calorine's internal `read_model` parser belongs in
+calorine's own test suite.
+
 ## Prerequisites
 
 - A GPU-equipped machine for executable-level tests. Parser and host-side checks

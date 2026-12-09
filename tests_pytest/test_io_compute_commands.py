@@ -9,10 +9,10 @@ cluster cases repeat each structure 2x2x2 for the common cutoff.
 compute_orientorder uses a smaller cutoff that fits the unrepeated structures.
 
 compute_elastic runs a few tens of seconds per case (single-GPU measurement) -- comfortably
-`fast`. Crystalline structures only (bulk_C, bulk_perovskite); bulk_water is skipped below since
+`fast`. Use only the crystalline model/structure pairs for compute_elastic;
 elastic constants presuppose a stable equilibrium lattice.
 
-compute_phonon is deferred entirely, not just skipped: this suite's 6-7 Angstrom NEP cutoffs need
+compute_phonon is not included in this IO tier: its 6-7 Angstrom NEP cutoffs need
 a multi-thousand-atom supercell (doc/gpumd/input_parameters/compute_phonon.rst's box-size
 requirement for many-body potentials) -- measured at 6+ minutes on a 3456-atom bulk_C supercell,
 too expensive for a smoke-test tier.
@@ -22,6 +22,10 @@ import pytest
 from calorine.gpumd import read_msd
 
 from io_helpers import BASE_N_STEPS, CommandIOCase, run_and_check, run_command_io_case
+from io_model_cases import (
+    ALL_MODELS, CHARGE_MODELS, CRYSTAL_MODELS, PARSER_MODELS,
+    REPRESENTATIVE_MODELS, TYPE_COUNT_MODELS, io_command_cases, io_models,
+)
 from test_parsing import read_dpdt_out
 
 pytestmark = pytest.mark.fast
@@ -133,19 +137,28 @@ COMPUTE_ELASTIC_CASE = CommandIOCase(
     expected_output_files=['elastic.out'], parse_check=_check_elastic_format)
 
 
-@pytest.mark.parametrize(
-    'case', [*COMPUTE_COMMAND_CASES, COMPUTE_ELASTIC_CASE], ids=lambda c: c.name)
+_REPRESENTATIVE_COMMANDS = {
+    'compute_sro', 'compute_cna', 'compute_cluster', 'compute_chunk',
+    'compute_orientorder', 'compute', 'compute_msd',
+}
+
+
+def _models_for_command(case):
+    if case.name == 'compute_elastic':
+        return CRYSTAL_MODELS
+    if case.name in _REPRESENTATIVE_COMMANDS:
+        return REPRESENTATIVE_MODELS
+    return ALL_MODELS
+
+
+@io_command_cases([*COMPUTE_COMMAND_CASES, COMPUTE_ELASTIC_CASE], _models_for_command)
 def test_command_io(tmp_path, structure, structure_name, model_path, model_type, gpumd_command,
                      case):
-    if case.name == 'compute_elastic' and structure_name == 'bulk_water':
-        pytest.skip('compute_elastic needs a crystalline reference structure; bulk_water has no '
-                    'well-defined equilibrium lattice.')
     run_and_check(tmp_path, structure, model_path, model_type, gpumd_command, case)
 
 
+@io_models(CHARGE_MODELS)
 def test_compute_dpdt(tmp_path, structure, model_type, model_path, gpumd_command):
-    if model_type == 'nep':
-        pytest.skip('compute_dpdt is only meaningful for qNEP models trained with BEC targets.')
     case = CommandIOCase(
         name='compute_dpdt', run_in_lines=[('compute_dpdt', 1)],
         expected_output_files=['dpdt.out'], parse_check=_check_dpdt_format)
@@ -165,6 +178,7 @@ TOO_LONG_SAMPLING_INTERVALS = [
 @pytest.mark.parametrize(
     'keyword, args, expected_message', TOO_LONG_SAMPLING_INTERVALS,
     ids=[case[0] for case in TOO_LONG_SAMPLING_INTERVALS])
+@io_models(PARSER_MODELS)
 def test_sampling_interval_beyond_the_run_is_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command, keyword, args,
         expected_message):
@@ -188,6 +202,7 @@ def _number_of_types(structure):
     return len(set(structure.get_chemical_symbols()))
 
 
+@io_models(REPRESENTATIVE_MODELS)
 def test_angular_rdf_accepts_an_atom_type_pair(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """The optional `atom type1 type2` triple adds a partial angular RDF as a fourth column, on
@@ -219,6 +234,7 @@ ANGULAR_RDF_INVALID_OPTIONS = [
 @pytest.mark.parametrize(
     'options, expected_message', [case[1:] for case in ANGULAR_RDF_INVALID_OPTIONS],
     ids=[case[0] for case in ANGULAR_RDF_INVALID_OPTIONS])
+@io_models(TYPE_COUNT_MODELS)
 def test_invalid_angular_rdf_options_are_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command, options, expected_message):
     """The optional arguments of compute_angular_rdf come in triples and name types the model
@@ -237,8 +253,3 @@ def test_invalid_angular_rdf_options_are_rejected(
     assert result.returncode != 0, f'compute_angular_rdf {options} unexpectedly succeeded'
     assert expected_message in output, (
         f'compute_angular_rdf {options} did not report {expected_message!r}\n{output}')
-
-
-def test_compute_phonon():
-    pytest.skip("deferred: this suite's NEP cutoffs need a multi-thousand-atom supercell for "
-                'compute_phonon (see module docstring) -- too expensive for a smoke-test tier.')

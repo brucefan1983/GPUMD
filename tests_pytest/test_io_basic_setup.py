@@ -4,9 +4,9 @@ Confirms each keyword runs without error (exit code 0) and produces thermo.out (
 steps executed, not just a no-op parse). Does not validate physical correctness -- see
 io_helpers.py's module docstring.
 
-No qNEP dependency: every case here works identically for plain NEP and qNEP models, so this
-file runs across the full structure x model_type matrix, with skips for combinations
-conftest.py's model_path fixture already skips for missing models.
+The base NVE run exercises potential, time_step, velocity and run together.
+Keep all available model/structure pairs for the main MD, cell and potential
+paths, and representative pairs for model-independent controls.
 """
 from dataclasses import replace
 
@@ -15,6 +15,7 @@ import pytest
 
 from conftest import MODELS_DIR, make_bulk_C, make_bulk_perovskite
 from io_helpers import BASE_N_STEPS, CommandIOCase, run_and_check, run_command_io_case
+from io_model_cases import ALL_MODELS, REPRESENTATIVE_MODELS, io_command_cases
 
 pytestmark = pytest.mark.fast
 
@@ -63,10 +64,6 @@ def _npt_ber_params(cell):
 
 
 BASIC_SETUP_CASES = [
-    CommandIOCase(name='potential'),
-    CommandIOCase(name='time_step'),
-    CommandIOCase(name='run'),
-    CommandIOCase(name='velocity'),
     CommandIOCase(name='ensemble_nve', ensemble='nve'),
     CommandIOCase(name='ensemble_nvt_ber', ensemble='nvt_ber', ensemble_params=(300, 300, 100)),
     CommandIOCase(
@@ -130,7 +127,15 @@ def _resolve_case(case, structure, model_path):
     )
 
 
-@pytest.mark.parametrize('case', BASIC_SETUP_CASES, ids=lambda c: c.name)
+_CONTROL_CASES = {
+    'correct_velocity', 'replicate', 'fix', 'add_force', 'add_spring', 'move',
+}
+
+
+@io_command_cases(
+    BASIC_SETUP_CASES,
+    lambda case: REPRESENTATIVE_MODELS if case.name in _CONTROL_CASES else ALL_MODELS,
+)
 def test_command_io(tmp_path, structure, structure_name, model_path, model_type, gpumd_command,
                      case):
     if case.name == 'change_box' and structure_name == 'bulk_C':
