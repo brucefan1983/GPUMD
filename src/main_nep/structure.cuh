@@ -42,7 +42,8 @@ struct Structure {
   std::vector<float> fx;
   std::vector<float> fy;
   std::vector<float> fz;
-  std::string name; // lowercase label from the optional name= field
+  std::vector<float> force_weight; // optional weights in the force loss; empty means all one
+  std::string name;                // lowercase label from the optional name= field
 };
 
 // The default reader handles energy, force and virial labels. Models extend it
