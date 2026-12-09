@@ -34,24 +34,35 @@ using false_type = integral_constant<bool, false>;
 using true_type = integral_constant<bool, true>;
 
 template <class A, class B>
-struct is_same : false_type {};
+struct is_same : false_type {
+};
 template <class A>
-struct is_same<A, A> : true_type {};
+struct is_same<A, A> : true_type {
+};
 
 template <class Base, class Derived>
-struct is_base_of : integral_constant<bool, __is_base_of(Base, Derived)> {};
+struct is_base_of : integral_constant<bool, __is_base_of(Base, Derived)> {
+};
 
 template <bool Condition, class A, class B>
-struct conditional { using type = A; };
+struct conditional {
+  using type = A;
+};
 template <class A, class B>
-struct conditional<false, A, B> { using type = B; };
+struct conditional<false, A, B> {
+  using type = B;
+};
 
 template <decltype(sizeof(0))... Indices>
-struct index_sequence {};
+struct index_sequence {
+};
 template <decltype(sizeof(0)) N, decltype(sizeof(0))... Indices>
-struct make_index_sequence_impl : make_index_sequence_impl<N - 1, N - 1, Indices...> {};
+struct make_index_sequence_impl : make_index_sequence_impl<N - 1, N - 1, Indices...> {
+};
 template <decltype(sizeof(0))... Indices>
-struct make_index_sequence_impl<0, Indices...> { using type = index_sequence<Indices...>; };
+struct make_index_sequence_impl<0, Indices...> {
+  using type = index_sequence<Indices...>;
+};
 template <decltype(sizeof(0)) N>
 using make_index_sequence = typename make_index_sequence_impl<N>::type;
 } // namespace spin_traits

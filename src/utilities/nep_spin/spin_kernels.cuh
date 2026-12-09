@@ -19,8 +19,8 @@
 #include "model/box.cuh"
 #include "utilities/nep_spin/spin_math.cuh"
 #include "utilities/nep_spin/spin_storage.cuh"
-#include "utilities/nep_spin/spin_warp.cuh"
 #include "utilities/nep_spin/spin_traits.cuh"
+#include "utilities/nep_spin/spin_warp.cuh"
 #ifndef __CUDACC_RTC__
 #include "utilities/gpu_macro.cuh"
 #define NEP_SPIN_KERNEL static __global__
@@ -134,7 +134,8 @@ __device__ __forceinline__ void spherical(Layout v, const Real* x, SpinValue<Rea
     else
       y[i].value = 0;
   }
-  spherical_terms(v.lmax, x, y, spin_traits::make_index_sequence<sizeof(harmonics) / sizeof(Harmonic)>{});
+  spherical_terms(
+    v.lmax, x, y, spin_traits::make_index_sequence<sizeof(harmonics) / sizeof(Harmonic)>{});
   if (Gradients)
     spherical_derivatives<Layout::harmonic_capacity>(
       (v.lmax + 1) * (v.lmax + 1), y, HarmonicDerivativeIndices{});
@@ -785,7 +786,8 @@ NEP_SPIN_KERNEL void forces(
     } else if (!Quadratic || lane == 0) {
       const int first = shared_density ? adjoint_order[lane] : 0;
       const int end = shared_density ? adjoint_order[lane + 1] : v.term_count;
-      constexpr int term_unroll = Quadratic && !spin_traits::is_base_of<View, Layout>::value ? 512 : 1;
+      constexpr int term_unroll =
+        Quadratic && !spin_traits::is_base_of<View, Layout>::value ? 512 : 1;
 #pragma unroll term_unroll
       for (int t = first; t < end; ++t) {
         const int index = shared_density ? adjoint_order[t] : t;

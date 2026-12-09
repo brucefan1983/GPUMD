@@ -157,7 +157,7 @@ endif
 # Generate the embedded source header before compiling the NVRTC translation unit.
 ifndef OS
 ifeq ($(NEP_NVRTC_SUPPORTED),yes)
-main_nep/common/nep_nvrtc.o: $(NEP_JIT_HEADER)
+main_nep/common/nep_compile.o: $(NEP_JIT_HEADER)
 $(NEP_JIT_GENERATOR): main_nep/common/embed_nep_jit.cpp
 	$(CXX) $(CXXFLAGS) -std=c++14 -O2 $< -o $@
 $(NEP_JIT_HEADER): $(NEP_JIT_GENERATOR) $(NEP_JIT_MANIFEST) $(NEP_JIT_FILES)

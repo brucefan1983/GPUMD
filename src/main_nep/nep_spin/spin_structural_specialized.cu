@@ -18,7 +18,7 @@ Major contributors:
   Chengbing Chen: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#ifdef NEP_SPECIALIZED_RUNTIME_BUILD
+#ifdef __CUDACC_RTC__
 #define HAS_CHARGE_JIT 0
 #define HAS_VDW_JIT 0
 #define TENSOR_VIRIAL_JIT 0

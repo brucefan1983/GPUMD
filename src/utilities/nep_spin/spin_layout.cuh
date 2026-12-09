@@ -220,10 +220,7 @@ constexpr bool quadratic_training_layout(int c, int l, int order)
   return c == 3 && l == 2 && order == 2;
 }
 
-constexpr int training_tile(int l, int order)
-{
-  return l == 2 && order == 2 ? 2 : 1;
-}
+constexpr int training_tile(int l, int order) { return l == 2 && order == 2 ? 2 : 1; }
 
 constexpr int training_forward_threads(int c, int l, int order, int soc)
 {

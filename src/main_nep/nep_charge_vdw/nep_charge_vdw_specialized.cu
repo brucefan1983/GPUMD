@@ -18,7 +18,7 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#ifdef NEP_SPECIALIZED_RUNTIME_BUILD
+#ifdef __CUDACC_RTC__
 #define HAS_CHARGE_JIT 1
 #define HAS_VDW_JIT 1
 #define TENSOR_VIRIAL_JIT 0
@@ -91,4 +91,4 @@ extern "C" __global__ void ann_charge_vdw_jit(
   }
 }
 
-#endif // NEP_SPECIALIZED_RUNTIME_BUILD
+#endif // __CUDACC_RTC__

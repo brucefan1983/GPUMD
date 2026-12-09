@@ -18,7 +18,7 @@ Major contributors:
   Chengbing Chen: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#ifdef NEP_SPECIALIZED_RUNTIME_BUILD
+#ifdef __CUDACC_RTC__
 // The generated configuration uses the Spin layout types.
 #include "utilities/nep_spin/spin_layout.cuh"
 
@@ -30,7 +30,8 @@ Major contributors:
 namespace
 {
 constexpr bool quadratic_training = nep_spin::quadratic_training_layout(
-  nep_spin::CompiledLayout::channels, nep_spin::CompiledLayout::lmax,
+  nep_spin::CompiledLayout::channels,
+  nep_spin::CompiledLayout::lmax,
   nep_spin::CompiledLayout::order);
 using QuadraticForceLayout = typename nep_spin::spin_traits::conditional<
   nep_spin::CompiledLayout::soc,
@@ -44,8 +45,8 @@ struct WarpForceLayout : Compiled {
 };
 using PolynomialForceLayout =
   typename nep_spin::spin_traits::conditional<fused_polynomial, WarpForceLayout, Compiled>::type;
-using ForceLayout =
-  typename nep_spin::spin_traits::conditional<quadratic_training, QuadraticForceLayout, PolynomialForceLayout>::type;
+using ForceLayout = typename nep_spin::spin_traits::
+  conditional<quadratic_training, QuadraticForceLayout, PolynomialForceLayout>::type;
 } // namespace
 
 #ifdef SPIN_CACHE_RADIAL_JIT
@@ -62,8 +63,16 @@ extern "C" __global__ void spin_cache_radial_edges_jit(
   float* cache = descriptor_coefficients +
                  NUM_TYPES_JIT * NUM_TYPES_JIT * Compiled::channels * (SPIN_BASIS_SIZE_JIT + 1);
   nep_spin::cache_radial_edges<Compiled, SPIN_BASIS_SIZE_JIT>(
-    atom_count, r12_plane_size, NUM_TYPES_JIT, type, NN_spin, NL_spin, r12_spin,
-    spin_cutoff_pair, descriptor_coefficients, cache);
+    atom_count,
+    r12_plane_size,
+    NUM_TYPES_JIT,
+    type,
+    NN_spin,
+    NL_spin,
+    r12_spin,
+    spin_cutoff_pair,
+    descriptor_coefficients,
+    cache);
 }
 #endif
 
@@ -89,8 +98,8 @@ extern "C" __global__ void spin_descriptor_jit(
 {
   nep_spin::CompiledLayout layout;
   if (layout.edge_cached && r12_plane_size > 0) {
-    layout.edge_radial = descriptor_coefficients +
-                         NUM_TYPES_JIT * NUM_TYPES_JIT * layout.channels * (SPIN_BASIS_SIZE_JIT + 1);
+    layout.edge_radial = descriptor_coefficients + NUM_TYPES_JIT * NUM_TYPES_JIT * layout.channels *
+                                                     (SPIN_BASIS_SIZE_JIT + 1);
   }
 #ifdef NEP_SPIN_WIDE_FORWARD
   auto* radial = wide_radial;

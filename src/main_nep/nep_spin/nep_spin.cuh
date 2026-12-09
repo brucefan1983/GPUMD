@@ -108,8 +108,8 @@ private:
   NEP_ZBL zbl;
   std::unique_ptr<NEP_Compiled_Evaluation> compiled_kernel_;
   std::unique_ptr<NEP_Compile> compiled_spin_;
-  using SpinCacheFunction = void (*)(
-    int, int, const float*, const int*, const int*, const int*, const double*, float*);
+  using SpinCacheFunction =
+    void (*)(int, int, const float*, const int*, const int*, const int*, const double*, float*);
   NEP_Compiled_Function<SpinCacheFunction> spin_cache_jit_;
   using SpinDescriptorFunction = void (*)(
     int atom_count,
