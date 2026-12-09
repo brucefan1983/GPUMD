@@ -538,7 +538,6 @@ void Ensemble_MTTK::propagate_box(Box& box, Atom& atom)
   copy_h_matrix_to_box(box);
 }
 
-
 void Ensemble_MTTK::propagate_box_off_diagonal()
 {
   double expfac;
