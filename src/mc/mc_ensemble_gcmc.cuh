@@ -76,6 +76,7 @@ private:
   int domain_separation_factor = 3;
   std::vector<float> overlap_cutoff2_by_type;
 
+  int candidate_capacity = 0;
   bool gcmc_grid_logged = false;
   bool gcmc_parallel = false;
 

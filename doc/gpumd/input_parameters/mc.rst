@@ -86,6 +86,7 @@ Every ``md_steps`` :term:`MD` steps, ``num_sweeps`` sweeps of insertion and dele
 The box is divided into cells of width about the radial cutoff of the :term:`NEP` model.
 In each sweep, a random set of cells at least ``n_sep`` cutoffs apart is chosen [MoeiniArdakani2021]_, and each of them makes one trial: a species is chosen at random, and an insertion at a random point of the cell is tried with probability ``a_plus`` (0 < ``a_plus`` < 1), otherwise the deletion of a random atom of that species in the cell.
 The energy change is calculated with the :term:`NEP` model only.
+Its neighbor lists use the cutoff of each pair of species and the maximum numbers of neighbors of the :term:`NEP` model with a margin of 25%, as in the :term:`MD`. The atoms within the largest radial cutoff of a trial are collected first, with room for the maximum number of radial neighbors times the cube of the ratio of the largest to the smallest radial cutoff. The run stops with an error if a list exceeds its capacity.
 
 * ``num_species``: number of species to be inserted and deleted.
   For each species, one specifies the chemical symbol (``species_i``), the chemical potential (``mu_i``) in eV relative to the isolated atom, the mass (``mass_i``) in Dalton used for the thermal de Broglie wavelength and for the inserted atoms, and the energy of an isolated atom given by the :term:`NEP` model (``e0_i``) in eV, or ``auto`` to calculate it.
