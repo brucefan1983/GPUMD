@@ -300,8 +300,8 @@ void Ensemble_TI_Nep::compute2(
   Force& force)
 {
   if (!potentials_checked) {
-    if (force.get_number_of_potentials() < 2) {
-      PRINT_INPUT_ERROR("ensemble ti_nep requires two potentials (NEP1 and NEP2) in run.in.");
+    if (force.get_number_of_potentials() != 2) {
+      PRINT_INPUT_ERROR("ensemble ti_nep requires exactly two NEP potentials in run.in.");
     }
     if (force.get_potential(1).is_temperature_dependent()) {
       PRINT_INPUT_ERROR("ensemble ti_nep does not support a temperature-dependent second NEP.");

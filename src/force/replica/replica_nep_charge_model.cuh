@@ -108,7 +108,7 @@ public:
   };
 
   virtual ~NEP_Charge_Replica_Model(void);
-  virtual void compute(
+  void compute(
     const int N,
     Box& box,
     const GPU_Vector<int>& type,
