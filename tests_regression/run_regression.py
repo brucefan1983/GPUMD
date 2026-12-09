@@ -42,6 +42,8 @@ IGNORED_STDOUT_LINES = (
     re.compile(rb"^\s*Time used(?: for this run)?\s*=.*$"),
     re.compile(rb"^\s*Time used for (?:initialization|training|predicting)\s*=.*$"),
     re.compile(rb"^\s*Speed of this run\s*=.*$"),
+    re.compile(rb"^    Compilation time: [0-9]+\.[0-9]+ s\.$"),
+    re.compile(rb"^Specialized NEP training kernels enabled \(NVRTC\)\.$"),
 )
 IGNORED_STDERR_LINES = (
     re.compile(rb"^\s*File:\s+.*$"),
@@ -1217,8 +1219,15 @@ def filter_stream_lines(
 
 
 def normalize_stdout(data: bytes) -> bytes:
-    """Remove declared metadata and normalize the NEP JIT neuron field."""
+    """Remove declared metadata and normalize equivalent NEP JIT output."""
     data = filter_stream_lines(data, IGNORED_STDOUT_LINES)
+    data = re.sub(
+        rb"^(Compile specialized (?:NEP|qNEP|NEP-vdW|NEP-charge-vdW|TNEP|NEP-spin|Spin) training kernels)"
+        rb" with NVRTC( \(sm_[0-9]+\)\.\r?$)",
+        rb"\g<1>\g<2>",
+        data,
+        flags=re.MULTILINE,
+    )
     return NEP_JIT_STDOUT_NEURONS.sub(rb"\g<1>\g<2>\g<3>", data)
 
 

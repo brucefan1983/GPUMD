@@ -14,8 +14,8 @@ python3 tests_regression/run_regression.py \
   --suite full --program nep --device 0
 ```
 
-Use matching builds with `-DDEBUG` and keep each executable in its corresponding
-compiled source tree so runtime-specialized kernels use the matching sources.
+Use matching builds with `-DDEBUG`. The current `nep` embeds its JIT sources;
+keep older baselines that read JIT sources at runtime in their corresponding compiled source tree.
 Paths beginning with `package:` are relative to `tests_regression/`; `repo:`
 paths refer to the supplied repository root.
 

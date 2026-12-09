@@ -50,9 +50,8 @@ ifeq ($(NEP_NVRTC_SUPPORTED),yes)
 NEP_CUDA_BIN := $(shell dirname "$$(readlink -f "$$(command -v $(firstword $(CC)))")")
 NEP_LIBS += -L"$(NEP_CUDA_BIN)/../lib64" -L"$(NEP_CUDA_BIN)/../lib64/stubs" \
             -lnvrtc_static -lnvrtc-builtins_static -lnvptxcompiler_static -lcuda -lpthread -ldl -lrt
-PYTHON ?= python3
 NEP_JIT_MANIFEST := main_nep/common/nep_jit_sources.txt
-NEP_JIT_GENERATOR := main_nep/common/embed_nep_jit.py
+NEP_JIT_GENERATOR := nep_jit_embed
 NEP_JIT_FILES := $(shell cat $(NEP_JIT_MANIFEST))
 NEP_JIT_HEADER := nep_jit_sources_generated.cuh
 endif
@@ -159,8 +158,10 @@ endif
 ifndef OS
 ifeq ($(NEP_NVRTC_SUPPORTED),yes)
 main_nep/common/nep_nvrtc.o: $(NEP_JIT_HEADER)
+$(NEP_JIT_GENERATOR): main_nep/common/embed_nep_jit.cpp
+	$(CXX) $(CXXFLAGS) -std=c++14 -O2 $< -o $@
 $(NEP_JIT_HEADER): $(NEP_JIT_GENERATOR) $(NEP_JIT_MANIFEST) $(NEP_JIT_FILES)
-	$(PYTHON) $(NEP_JIT_GENERATOR) --source-dir . --manifest $(NEP_JIT_MANIFEST) --output $@
+	./$(NEP_JIT_GENERATOR) . $(NEP_JIT_MANIFEST) $@
 endif
 endif
 
@@ -181,5 +182,5 @@ clean:
 ifdef OS
 	del /s *.obj *.d *.exp *.lib *.exe
 else
-	rm -f */*.o */*/*.o */*.d */*/*.d gpumd nep gnep nesk nep_jit_sources_generated.cuh
+	rm -f */*.o */*/*.o */*.d */*/*.d gpumd nep gnep nesk nep_jit_embed nep_jit_sources_generated.cuh
 endif

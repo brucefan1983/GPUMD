@@ -81,13 +81,18 @@ public:
   ~DeviceGuard()
   {
     if (original_ >= 0) {
-      cudaSetDevice(original_);
+      const cudaError_t result = cudaSetDevice(original_);
+      if (result != cudaSuccess) {
+        std::cerr << "Warning: NEP NVRTC could not restore GPU " << original_ << ": "
+                  << cudaGetErrorString(result) << std::endl;
+      }
     }
   }
 
   bool select(int device) const
   {
-    return original_ >= 0 && check_runtime(cudaSetDevice(device), "cudaSetDevice");
+    return original_ >= 0 &&
+           check_runtime(cudaSetDevice(device), "cudaSetDevice on GPU " + std::to_string(device));
   }
 
 private:
@@ -196,7 +201,11 @@ struct NEP_NVRTC::Impl {
     DeviceGuard guard;
     for (size_t device = 0; device < modules.size(); ++device) {
       if (modules[device].handle && guard.select(static_cast<int>(device))) {
-        cuModuleUnload(modules[device].handle);
+        const CUresult result = cuModuleUnload(modules[device].handle);
+        if (result != CUDA_SUCCESS) {
+          std::cerr << "Warning: NEP NVRTC could not unload module on GPU " << device << ": "
+                    << driver_error(result) << std::endl;
+        }
       }
     }
   }
@@ -313,7 +322,10 @@ NEP_NVRTC::NEP_NVRTC(const NEP_Compile_Config& config)
   DeviceGuard guard;
   impl_->modules.resize(device_count);
   for (int device = 0; device < device_count; ++device) {
+    // Before CUDA 12, cudaSetDevice alone does not initialize the primary context.
     if (!guard.select(device) ||
+        !check_runtime(
+          cudaFree(nullptr), "Initialize CUDA context on GPU " + std::to_string(device)) ||
         !check_driver(
           cuModuleLoadData(&impl_->modules[device].handle, cubins.at(architectures[device]).data()),
           "cuModuleLoadData on GPU " + std::to_string(device))) {
