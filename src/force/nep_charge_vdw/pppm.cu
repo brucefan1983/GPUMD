@@ -622,9 +622,7 @@ find_vdw_self_energy(const int N, const float alpha, const float* g_C6, float* g
 
 } // namespace
 
-PPPM_VDW::PPPM_VDW()
-{
-}
+PPPM_VDW::PPPM_VDW() = default;
 
 PPPM_VDW::~PPPM_VDW() { destroy_plans(); }
 

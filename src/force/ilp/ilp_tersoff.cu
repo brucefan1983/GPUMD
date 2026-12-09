@@ -170,9 +170,7 @@ ILP_TERSOFF::ILP_TERSOFF(FILE* fid_ilp, FILE* fid_tersoff, int num_types, int nu
   CHECK(gpuMemcpyToSymbol(Tap_coeff_CBN, h_tap_coeff, 8 * sizeof(float)));
 }
 
-ILP_TERSOFF::~ILP_TERSOFF(void)
-{
-}
+ILP_TERSOFF::~ILP_TERSOFF() = default;
 
 void ILP_TERSOFF::initialize_tersoff_1988(FILE* fid, int num_atoms)
 {

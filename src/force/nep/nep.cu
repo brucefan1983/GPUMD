@@ -239,9 +239,7 @@ NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_in
   initialize_dftd3(run_input);
 }
 
-NEP::~NEP(void)
-{
-}
+NEP::~NEP() = default;
 
 void NEP::update_potential(float* parameters, ANN& ann)
 {

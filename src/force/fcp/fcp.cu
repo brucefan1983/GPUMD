@@ -70,9 +70,7 @@ FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box)
     read_fc6(N);
 }
 
-FCP::~FCP(void)
-{
-}
+FCP::~FCP() = default;
 
 void FCP::read_r0(const int N)
 {

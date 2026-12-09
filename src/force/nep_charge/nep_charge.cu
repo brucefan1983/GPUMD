@@ -343,9 +343,7 @@ NEP_Charge::NEP_Charge(const char* file_potential, const int num_atoms, const Ru
   initialize_dftd3(run_input);
 }
 
-NEP_Charge::~NEP_Charge(void)
-{
-}
+NEP_Charge::~NEP_Charge() = default;
 
 void NEP_Charge::update_potential(float* parameters, ANN& ann)
 {

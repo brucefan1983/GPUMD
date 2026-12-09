@@ -48,7 +48,7 @@ ADP::ADP(const char* file_potential, const int number_of_atoms)
   initialize(file_potential, number_of_atoms);
 }
 
-ADP::~ADP(void) {}
+ADP::~ADP() = default;
 
 void ADP::initialize(const char* file_potential, const int number_of_atoms)
 {

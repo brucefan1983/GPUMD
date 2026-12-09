@@ -61,9 +61,7 @@ LJ::LJ(FILE* fid, int num_types, int num_atoms)
   neighbor_manager.initialize(rc, num_atoms, 700); // TODO
 }
 
-LJ::~LJ(void)
-{
-}
+LJ::~LJ() = default;
 
 // get U_ij and (d U_ij / d r_ij) / r_ij (the LJ potential)
 static __device__ void find_p2_and_f2(float s6e4, float s12e4, float d12sq, float& p2, float& f2)

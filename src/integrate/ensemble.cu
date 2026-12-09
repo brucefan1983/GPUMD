@@ -27,9 +27,7 @@ Major contributors:
 #include <cstring>
 #define DIM 3
 
-Ensemble::Ensemble(void)
-{
-}
+Ensemble::Ensemble() = default;
 
 Ensemble::~Ensemble(void) = default;
 

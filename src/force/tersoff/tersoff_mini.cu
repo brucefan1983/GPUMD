@@ -99,9 +99,7 @@ Tersoff_mini::Tersoff_mini(FILE* fid, int num_of_types, const int num_atoms)
   neighbor_manager.initialize(rc, num_atoms, 50);
 }
 
-Tersoff_mini::~Tersoff_mini(void)
-{
-}
+Tersoff_mini::~Tersoff_mini() = default;
 
 static __device__ void find_fr_and_frp(double a, double lambda, double d12, double& fr, double& frp)
 {

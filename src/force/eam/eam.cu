@@ -125,9 +125,7 @@ void EAM::initialize_eam2006dai(FILE* fid)
   rc = eam2006dai.rc;
 }
 
-EAM::~EAM(void)
-{
-}
+EAM::~EAM() = default;
 
 // pair function (phi and phip have been intentionally halved here)
 static __device__ void

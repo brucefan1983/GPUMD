@@ -258,9 +258,7 @@ NEP_Charge_Replica_Model::NEP_Charge_Replica_Model(
   nep_data.cpu_NN_angular.resize(num_atoms);
 }
 
-NEP_Charge_Replica_Model::~NEP_Charge_Replica_Model(void)
-{
-}
+NEP_Charge_Replica_Model::~NEP_Charge_Replica_Model() = default;
 
 void NEP_Charge_Replica_Model::update_potential(float* parameters, ANN& ann)
 {

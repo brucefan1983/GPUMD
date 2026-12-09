@@ -326,9 +326,7 @@ NEP_Charge_VDW::NEP_Charge_VDW(
   neighbor_manager.initialize(rc, num_atoms, paramb.MN_radial);
 }
 
-NEP_Charge_VDW::~NEP_Charge_VDW(void)
-{
-}
+NEP_Charge_VDW::~NEP_Charge_VDW() = default;
 
 void NEP_Charge_VDW::update_potential(float* parameters, ANN& ann)
 {

@@ -31,9 +31,7 @@ Major contributors:
 
 Potential::Potential(void) { rc = 0.0; }
 
-Potential::~Potential(void)
-{
-}
+Potential::~Potential() = default;
 
 static __global__ void gpu_find_force_many_body(
   const int number_of_particles,

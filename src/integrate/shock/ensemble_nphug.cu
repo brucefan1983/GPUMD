@@ -33,7 +33,7 @@ void matrix_scale(double a[3][3], double b, double c[3][3])
 }
 } // namespace
 
-Ensemble_NPHug::Ensemble_NPHug(void) {}
+Ensemble_NPHug::Ensemble_NPHug() = default;
 
 Ensemble_NPHug::Ensemble_NPHug(const std::vector<std::string>& tokens)
 {

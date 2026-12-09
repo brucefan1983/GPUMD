@@ -15,9 +15,6 @@
 
 #pragma once
 
-class Force;
-class Integrate;
-class Measure;
 class RunInput;
 
 #include "force/force.cuh"

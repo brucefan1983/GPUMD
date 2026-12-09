@@ -152,9 +152,7 @@ Tersoff1989::Tersoff1989(FILE* fid, int num_of_types, const int num_atoms)
   neighbor_manager.initialize(rc, num_atoms, 50);
 }
 
-Tersoff1989::~Tersoff1989(void)
-{
-}
+Tersoff1989::~Tersoff1989() = default;
 
 static __device__ void find_fr_and_frp(
   int type1,

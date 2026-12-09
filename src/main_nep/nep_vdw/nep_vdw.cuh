@@ -24,7 +24,6 @@
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
-class Dataset;
 
 struct NEP_VDW_Data {
   GPU_Vector<float> descriptors; // descriptors

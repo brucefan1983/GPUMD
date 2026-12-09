@@ -150,9 +150,7 @@ ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms
   CHECK(gpuMemcpyToSymbol(Tap_coeff_tmd, h_tap_coeff, 8 * sizeof(float)));
 }
 
-ILP_TMD_SW::~ILP_TMD_SW(void)
-{
-}
+ILP_TMD_SW::~ILP_TMD_SW() = default;
 
 void ILP_TMD_SW::initialize_sw_1985_1(FILE* fid)
 {

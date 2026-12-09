@@ -31,7 +31,7 @@ Major contributors:
 #include <cstdlib>
 #include <cstring>
 
-Ensemble_LAN::Ensemble_LAN() {}
+Ensemble_LAN::Ensemble_LAN() = default;
 
 Ensemble_LAN::Ensemble_LAN(const std::vector<std::string>& tokens, const std::vector<Group>& group)
 {

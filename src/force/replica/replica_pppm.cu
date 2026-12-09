@@ -422,9 +422,7 @@ void __global__ find_potential_and_virial(
 
 } // namespace
 
-Replica_PPPM::Replica_PPPM()
-{
-}
+Replica_PPPM::Replica_PPPM() = default;
 
 Replica_PPPM::~Replica_PPPM() { destroy_plans(); }
 

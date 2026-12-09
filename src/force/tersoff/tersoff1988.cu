@@ -195,9 +195,7 @@ Tersoff1988::Tersoff1988(FILE* fid, int num_of_types, const int num_atoms)
   ters.copy_from_host(cpu_ters.data());
 }
 
-Tersoff1988::~Tersoff1988(void)
-{
-}
+Tersoff1988::~Tersoff1988() = default;
 
 static __device__ void
 find_fr_and_frp(int i, const double* __restrict__ ters, double d12, double& fr, double& frp)

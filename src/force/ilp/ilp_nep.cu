@@ -509,9 +509,7 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
   para_buf_ptrw = nullptr;
 }
 
-ILP_NEP::~ILP_NEP(void)
-{
-}
+ILP_NEP::~ILP_NEP() = default;
 
 static __device__ __forceinline__ float calc_Tap(const float r_ij, const float Rcutinv)
 {

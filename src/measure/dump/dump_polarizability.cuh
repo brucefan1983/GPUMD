@@ -23,10 +23,6 @@
 #include <memory>
 #include <string>
 #include <vector>
-class Box;
-class Atom;
-class Force;
-class Integrate;
 
 class Dump_Polarizability : public Action
 {
