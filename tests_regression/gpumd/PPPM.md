@@ -61,9 +61,10 @@ PPPM/Ewald accuracy equivalence.
 
 ## Running the tests
 
-1. Run manifest validation, `test_manifest.py`, and unittest discovery.
-2. Run `tests_pytest/test_behavior_contracts.py` for the mesh and default-equivalence
-   oracles, and `test_kspace_validation.py` for invalid-input checks.
+1. Run manifest validation and `python3 -m pytest -q tests_regression/test_*.py`.
+2. Run `tests_pytest/test_pppm_checks.py` for the oracle self-tests,
+   `test_behavior_contracts.py` for mesh and default-equivalence oracles, and
+   `test_kspace_validation.py` for invalid-input checks.
 3. Check the setup by passing the same executable for both roles, as shown in
    [the regression overview](../README.md). Keep failing artifacts for numerical inspection.
 4. Run `--suite full --keep-all` with the accepted and candidate GPUMD/NEP pairs.

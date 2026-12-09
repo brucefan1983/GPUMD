@@ -1,8 +1,8 @@
 """Independent behavior and numerical contracts for the current executables.
 
-The case table is independent of the differential manifests. Only the low-level
-output validators, text comparators and numerical formulas are shared with the
-old runner, pending the framework cleanup. No baseline is executed here.
+The case table is independent of the differential manifests. The low-level
+output validators, text comparators and numerical formulas live in tests_common.
+No baseline is executed here.
 """
 
 import difflib
@@ -11,7 +11,6 @@ from pathlib import Path
 import os
 import shutil
 import subprocess
-import sys
 
 import pytest
 
@@ -19,16 +18,8 @@ from contract_cases import CASES, FIXTURES, POST_CHECKS, PPPM_CHECKS, RELATIONS
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-# Import the unchanged low-level oracles without duplicating them. The regression
-# runner's CLI, manifests, workdir management and dual-version execution are
-# deliberately not used. Keep its temporary import path local to these imports.
-sys.path.insert(0, str(REPO_ROOT / 'tests_regression'))
-try:
-    import post_checks
-    import run_regression as checks
-    from gpumd import pppm_checks
-finally:
-    sys.path.pop(0)
+from tests_common import output_checks as checks, post_checks, pppm_checks
+from tests_common.runtime import resolve_device_environment
 
 
 def _references(relation):
@@ -101,7 +92,7 @@ def _execute_case(root, command, case_id):
         shutil.copyfile(REPO_ROOT / source, workdir / target)
     input_name = 'nep.in' if case.program == 'nep' else 'run.in'
     shutil.copyfile(REPO_ROOT / case.input_path, workdir / input_name)
-    initial = {path.name: checks.sha256_file(path) for path in workdir.iterdir()}
+    initial = checks.snapshot_flat_inputs(workdir)
 
     executable = Path(command).resolve()
     stdout_path, stderr_path = root / 'stdout.txt', root / 'stderr.txt'
@@ -111,7 +102,7 @@ def _execute_case(root, command, case_id):
         result = subprocess.run(
             [str(executable)], cwd=workdir, stdout=stdout, stderr=stderr,
             timeout=case.timeout_s, check=False,
-            env={**os.environ, **checks.resolve_device_environment(None)},
+            env={**os.environ, **resolve_device_environment(None)},
         )
     diagnostic = f'{case_id}: exit={result.returncode}; logs: {root}'
     assert result.returncode == 0, diagnostic
@@ -122,22 +113,9 @@ def _execute_case(root, command, case_id):
         assert case.stderr_contains.encode('utf-8') in checks.normalize_stderr(
             stderr_path.read_bytes()), diagnostic
 
-    entries = list(workdir.iterdir())
-    unsafe = [path.name for path in entries if path.is_symlink() or not path.is_file()]
-    assert not unsafe, f'{diagnostic}; non-regular paths: {unsafe}'
-    expected = set(initial) | set(case.outputs)
-    actual = {path.name for path in entries}
-    assert actual == expected, (
-        f'{diagnostic}; missing={sorted(expected - actual)}, '
-        f'unexpected={sorted(actual - expected)}'
+    checks.validate_flat_run_directory(
+        workdir, initial, case.outputs, diagnostic, allow_empty_outputs=case.allow_empty_outputs,
     )
-    for name, digest in initial.items():
-        assert checks.sha256_file(workdir / name) == digest, f'{diagnostic}; input changed: {name}'
-    for name in case.outputs:
-        checks.validate_generated_output(
-            workdir / name, name, f'{case_id}:{name}',
-            allow_empty=name in case.allow_empty_outputs,
-        )
     return {'workdir': workdir, 'stdout_path': stdout_path, 'stderr_path': stderr_path}
 
 

@@ -551,7 +551,6 @@
     "ti_liquid implicitly requires the first potential to provide NEP radial neighbor data",
     "the ti_as manual example gives tswitch without the required matching tequil"
   ],
-  "relations": [],
   "cases": [
     {
       "id": "neighbor_alias_aliased",

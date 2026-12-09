@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gpumd import pppm_checks
+from tests_common import pppm_checks
 
 
 INITIAL = "PPPM mesh: 16 x 16 x 16 (target spacing 1 A; actual spacing 0.99375 0.5 0.5 A).\n"
@@ -23,6 +23,8 @@ class PPPMCheckTests(unittest.TestCase):
 
     def test_initial_mesh(self):
         self.assertEqual(self.check(INITIAL), {"initial_mesh": [16, 16, 16]})
+        with self.assertRaisesRegex(ValueError, "initial mesh"):
+            self.check(INITIAL.replace("16 x 16 x 16", "18 x 16 x 16"))
 
     def test_force_error_estimate(self):
         self.assertEqual(self.check(INITIAL + ESTIMATE), {"initial_mesh": [16, 16, 16]})

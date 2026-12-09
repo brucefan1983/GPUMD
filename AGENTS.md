@@ -178,6 +178,11 @@ contract; a focused subset does not replace the full run. The NeSK suite runs
 separately. Add or update a focused test for a new feature or bug fix, using
 physical expectations, an independent formula, or an accepted baseline.
 
+Keep differential regression and single-version correctness tests separate.
+Run both for complete release validation. Reuse shared read-only fixtures and
+`tests_common/` checks; do not make correctness tests depend on regression
+manifest execution. Use ASE/calorine where they simplify setup or validate
+public Python interfaces, without hiding native input/output and error behavior.
 Test behavior primarily through the executables and their public inputs and
 outputs. Test public model-file interfaces directly where appropriate.
 Do not expose internal state or add `friend` declarations or accessors solely

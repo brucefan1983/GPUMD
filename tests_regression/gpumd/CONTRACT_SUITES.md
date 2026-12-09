@@ -3,7 +3,7 @@
 `full` is the differential acceptance suite. It runs all 157 manifest cases:
 
 ```text
-Summary: 157 passed, 0 failed; relations: 0 passed, 0 failed, 0 skipped
+Summary: 157 passed, 0 failed; report: reports/report-....json
 ```
 
 The 22 focused suites are diagnostic views of the same manifest and do not

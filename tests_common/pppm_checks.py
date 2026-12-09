@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from post_checks import read_extxyz
+from .post_checks import read_extxyz
 
 
 NUMBER = r"[-+0-9.eE]+"

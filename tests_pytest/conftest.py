@@ -4,14 +4,16 @@ Executable-level tests require a GPU; parser and host-side tests do not.
 The shared NEP fixtures use frozen GPUMD outputs and numerical consistency checks.
 Spin-specific modules also use independent analytic and FP64 reference data.
 """
+import os
+import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
-from ase.io import read
-from calorine.calculators import GPUNEP
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+from tests_common.runtime import find_executable, require_executable
 FIXTURES_DIR = Path(__file__).resolve().parent / 'fixtures'
 MODELS_DIR = FIXTURES_DIR / 'models'
 STRUCTURES_DIR = FIXTURES_DIR / 'structures'
@@ -19,27 +21,15 @@ TRAINING_DIR = FIXTURES_DIR / 'training'
 GOLDEN_DIR = FIXTURES_DIR / 'golden'
 SANITIZER_INPUTS_DIR = FIXTURES_DIR / 'sanitizer_inputs'
 
-def _find_gpumd_executable():
-    """Defaults to REPO_ROOT/src/gpumd, where `cd src && make` puts it -- so the suite works
-    right after a normal build with no extra setup. Falls back to REPO_ROOT/gpumd for a manually
-    placed copy/symlink there."""
-    default_path = REPO_ROOT / 'src' / 'gpumd'
-    if default_path.exists():
-        return default_path
-    return REPO_ROOT / 'gpumd'
+def _find_executable(program):
+    try:
+        return find_executable(REPO_ROOT, program)
+    except ValueError as exc:
+        raise pytest.UsageError(str(exc)) from exc
 
 
-def _find_nep_executable():
-    """The same lookup as _find_gpumd_executable, for the NEP training executable, which `cd src
-    && make` builds alongside gpumd."""
-    default_path = REPO_ROOT / 'src' / 'nep'
-    if default_path.exists():
-        return default_path
-    return REPO_ROOT / 'nep'
-
-
-GPUMD_EXECUTABLE = _find_gpumd_executable()
-NEP_EXECUTABLE = _find_nep_executable()
+GPUMD_EXECUTABLE = _find_executable('gpumd')
+NEP_EXECUTABLE = _find_executable('nep')
 
 # Tolerances are set with fp32 accumulation error and non-associative reduction order in mind:
 # GPUMD sums per-atom contributions across GPU threads/blocks in an order that is not fixed
@@ -93,6 +83,10 @@ GPU_FINITE_DIFFERENCE_FORCE_TOLERANCE = dict(rtol=1e-2, atol=4e-3)
 
 def pytest_addoption(parser):
     parser.addoption(
+        '--require-executables', action='store_true', default=False,
+        help='Fail before collection if gpumd or nep is missing (full GPU acceptance).',
+    )
+    parser.addoption(
         '--update-golden',
         action='store_true',
         default=False,
@@ -108,6 +102,16 @@ def pytest_addoption(parser):
 
 
 def pytest_configure(config):
+    if config.getoption('--require-executables'):
+        for path in (GPUMD_EXECUTABLE, NEP_EXECUTABLE):
+            try:
+                require_executable(path)
+            except ValueError as exc:
+                raise pytest.UsageError(str(exc)) from exc
+    # Replica and spin modules have legacy module-level executable settings.
+    # Normalize aliases before collection, keeping their standalone CLIs intact.
+    os.environ['GPUMD_COMMAND'] = os.environ['GPUMD'] = str(GPUMD_EXECUTABLE)
+    os.environ['NEP_COMMAND'] = str(NEP_EXECUTABLE)
     if config.getoption('--dump-fixtures'):
         _write_sanitizer_fixtures()
         pytest.exit('Wrote sanitizer fixtures to fixtures/sanitizer_inputs/', returncode=0)
@@ -145,12 +149,17 @@ def compare_or_update_golden(name, values, tolerances, update_golden):
 
 @pytest.fixture
 def gpumd_command():
-    return str(GPUMD_EXECUTABLE)
+    return require_executable(GPUMD_EXECUTABLE)
 
 
 @pytest.fixture
 def nep_command():
-    return str(NEP_EXECUTABLE)
+    return require_executable(NEP_EXECUTABLE)
+
+
+def _read_structure(name):
+    from ase.io import read
+    return read(STRUCTURES_DIR / name)
 
 
 def make_bulk_C():
@@ -158,14 +167,14 @@ def make_bulk_C():
     forces, and stress embedded as extended-xyz arrays. Diamond is high-symmetry with zero
     forces at the ideal positions, so we read an already-rattled structure from file rather
     than rattling the ideal cell in-fixture."""
-    return read(STRUCTURES_DIR / 'C-nat16-rattled.xyz')
+    return _read_structure('C-nat16-rattled.xyz')
 
 
 def make_bulk_perovskite():
     """40-atom (2x2x2) cubic BaTiO3 cell, a=4.009 Angstrom, pre-rattled (stdev=0.01, seed=42)
     with reference NEP energy, forces, and stress embedded. Same high-symmetry rationale as
     bulk_C above."""
-    return read(STRUCTURES_DIR / 'BaTiO3-nat40-rattled.xyz')
+    return _read_structure('BaTiO3-nat40-rattled.xyz')
 
 
 def make_bulk_water():
@@ -175,7 +184,7 @@ def make_bulk_water():
     contribution uses Ewald/PPPM summation, which assumes periodicity) without needing manual
     vacuum padding. No embedded energy/forces/stress in this file (unlike bulk_C/bulk_perovskite
     above) -- it carries only species and positions."""
-    return read(STRUCTURES_DIR / 'water-nat63-from-md.xyz')
+    return _read_structure('water-nat63-from-md.xyz')
 
 
 def make_bulk_bazro3():
@@ -184,7 +193,7 @@ def make_bulk_bazro3():
     used elsewhere, since both consumers pair it with one specific model rather than sweeping
     it across every model_type. No embedded energy/forces/stress -- species and positions
     only."""
-    return read(STRUCTURES_DIR / 'BaZrO3-nat40-rattled.xyz')
+    return _read_structure('BaZrO3-nat40-rattled.xyz')
 
 
 _STRUCTURE_BUILDERS = {
@@ -245,6 +254,7 @@ def make_gpunep(model_path, gpumd_command, model_type):
     the same structure aren't also, incidentally, comparisons between two different
     reciprocal-space methods.
     """
+    from calorine.calculators import GPUNEP
     calc = GPUNEP(str(model_path), command=gpumd_command)
     if model_type != 'nep':
         calc.single_point_parameters = calc.single_point_parameters + [('kspace', 'ewald')]
@@ -261,6 +271,7 @@ def _write_sanitizer_fixtures():
     fixtures/sanitizer_inputs/, reusing the same structure builders and model files as the
     pytest fixtures above so run_sanitizer_checks.sh doesn't duplicate structure-generation
     logic. Covers a plain-NEP case and a qNEP case (to exercise the charge/BEC/dpdt kernels)."""
+    from calorine.calculators import GPUNEP
     SANITIZER_INPUTS_DIR.mkdir(parents=True, exist_ok=True)
 
     cases = [

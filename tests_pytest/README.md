@@ -14,12 +14,13 @@ isolated temporary directory. Original relation IDs and numerical tolerances
 are preserved. The two PPPM relations use the same strict numeric-text
 comparator as regression; all other relations are byte-exact.
 
-The case table is independent of the regression manifests. Read-only inputs
-and numerical helpers still needed by regression are shared during the
-transition rather than copied; correctness-only inputs are in
-`fixtures/contracts/`. The retained helper modules and framework compatibility
-code can be reorganized in the framework cleanup. Do not remove shared fixture
-files merely because a differential case is removed.
+The case table is independent of the regression manifests. Read-only fixture
+files and inputs needed by both suites have a single physical copy, at their
+existing paths; correctness-only inputs are in `fixtures/contracts/`.
+The shared strict output validators and independent numerical oracles live in
+`tests_common/`. Their self-tests are `test_post_checks.py`, `test_pppm_checks.py`
+and `test_framework_helpers.py`. When deleting or moving fixture files, check
+both the manifests and `contract_cases.py` and the rejection tests.
 
 Build both executables with `-DDEBUG` as for the original regression cases:
 
@@ -59,11 +60,20 @@ calorine's own test suite.
 
 - A GPU-equipped machine for executable-level tests. Parser and host-side checks
   can run without a GPU.
-- Python packages: `ase`, `calorine`, `numpy`, `pytest`, `hypothesis`. Install with:
+- Full correctness-suite dependencies include `ase`, `calorine`, `numpy`,
+  `pytest`, `hypothesis`, and `scipy`. Install with:
 
   ```bash
-  pip install ase calorine numpy pytest hypothesis
+  pip install ase calorine numpy pytest hypothesis scipy
   ```
+
+ASE and calorine are used for structure preparation, calculator integration,
+and supported output readers. Native rejection and behavior-contract tests
+invoke the actual executables without a wrapper that could change the input or
+hide an error. Host-only framework/oracle checks need only NumPy and pytest;
+ASE and calorine are imported by their users rather than unconditionally by
+`conftest.py`. Optional NetCDF, MDAnalysis, OVITO, PLUMED and hardware-specific
+checks retain their own prerequisites and explicit skips.
 
 ## Building `gpumd` and `nep`
 
@@ -77,10 +87,14 @@ build prerequisites.
 
 ### How the suite finds the executables
 
-`conftest.py` looks for each executable at `<repo root>/src/gpumd` and `<repo root>/src/nep`
-first — where the build above puts them, so a normal build needs no extra setup — and falls back
-to `<repo root>/gpumd` and `<repo root>/nep` if nothing exists at the default location (e.g. a
-manually placed copy or symlink).
+`GPUMD_COMMAND` and `NEP_COMMAND` select explicit executable paths for pytest.
+`GPUMD` remains a compatible alias; conflicting overrides are rejected.
+Without an override, lookup uses `src/gpumd` and `src/nep` first, then the
+repository root. Before collecting tests, pytest normalizes the legacy aliases
+used by the replica and spin modules. Explicitly selected missing binaries never
+fall back to another executable. The regular executable fixtures require
+executable files; full acceptance additionally uses `--require-executables`
+to prevent missing binaries from turning required tests into skips.
 
 Training and prediction tests use `nep`; simulation tests use `gpumd`. Standalone
 validation scripts document their executable options in `--help` or their module
@@ -91,13 +105,28 @@ For spin validator setup and executable selection, see
 
 ## Running the tests
 
-From this directory (`tests_pytest/`):
+From the repository root, for complete GPU acceptance:
 
 ```bash
-pytest -q                 # everything
-pytest -m "not slow" -q   # excludes MD-conservation-scale tests (the expensive tier)
-pytest -m fast -q         # single-point-evaluation / quick-command subset only
+CUDA_VISIBLE_DEVICES=0 python3 -m pytest -q tests_pytest \
+    --require-executables -rs --durations=10 \
+    --basetemp="$PWD/tests_pytest/.work"
 ```
+
+`-m "not slow"` explicitly omits slow tests; `-m fast` selects only the marked
+subset. Neither is the full acceptance run. Inspect and report all skip reasons;
+optional-feature skips do not establish coverage of those features.
+
+The host-only checks can run on a machine without a GPU, without ASE or calorine:
+
+```bash
+python3 -m pytest -q tests_regression/test_*.py \
+    tests_pytest/test_post_checks.py tests_pytest/test_pppm_checks.py \
+    tests_pytest/test_framework_helpers.py \
+    tests_pytest/test_behavior_contracts.py::test_contract_inventory
+```
+
+The hosted GitHub workflow runs these host checks, not GPU integration tests.
 
 The ensemble, input-parser, measurement, model and kspace rejection tests run
 `gpumd` directly, checking exit code, error diagnostics, generated files, and
@@ -146,8 +175,8 @@ dependencies are documented in the scripts.
 ## Replica dynamics
 
 `test_replica.py` holds 20 integration tests of replica dynamics, i.e. `gpumd` runs with a
-`multi_replica` command, marked `slow`. They need only the Python standard library and `pytest`
-(the packages above are needed because pytest loads `conftest.py`):
+`multi_replica` command, marked `slow`. The tests use the Python standard library
+and pytest; pytest's shared conftest also imports NumPy:
 
 ```bash
 pytest test_replica.py -q
@@ -161,10 +190,10 @@ python3 tests_pytest/test_replica.py
 
 Both DEBUG and release builds are supported; fixed initial seeds are not required. The tests
 use the first device selected by `CUDA_VISIBLE_DEVICES`, or device `0` if that variable is unset;
-multiple replicas share that GPU. `GPUMD` selects another executable:
+multiple replicas share that GPU. For pytest, `GPUMD_COMMAND` (or `GPUMD`) selects another executable:
 
 ```bash
-GPUMD=/path/to/gpumd CUDA_VISIBLE_DEVICES=1 pytest test_replica.py -q
+GPUMD_COMMAND=/path/to/gpumd CUDA_VISIBLE_DEVICES=1 pytest test_replica.py -q
 ```
 
 The tests check:

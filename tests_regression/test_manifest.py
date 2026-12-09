@@ -4,7 +4,7 @@ import re
 import subprocess
 
 import run_regression as runner
-import post_checks
+from tests_common import post_checks
 import sys
 from pathlib import Path
 
@@ -113,10 +113,12 @@ def test_manifest_uses_single_run_byte_exact_defaults():
 
 def test_manifest_has_only_differential_oracles():
     manifest = runner.read_manifest_data()
-    assert manifest["relations"] == []
+    assert "relations" not in manifest
     for case in manifest["cases"]:
         assert "post_checks" not in case
         assert "pppm" not in case
+        assert "expected_returncode" not in case
+        assert case["expect"] == "success"
 
 
 def test_runner_exposes_explicit_external_paths():

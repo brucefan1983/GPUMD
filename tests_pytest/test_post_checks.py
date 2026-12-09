@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-import post_checks
+from tests_common import post_checks
 
 
 class PostCheckTests(unittest.TestCase):

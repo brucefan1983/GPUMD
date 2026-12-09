@@ -18,7 +18,7 @@ expected behavior rather than a baseline executable; they are in
 | `multigpu/` | Opt-in NEP89 single-GPU partition correctness and performance checks |
 | `manifest.json` | Shared schema version and default timeout |
 | `run_regression.py` | Shared command-line entry, execution, comparison, and reporting |
-| `post_checks.py`, `gpumd/pppm_checks.py` | Shared numerical oracles used by the single-version pytest suite |
+| `../tests_common/` | Shared output checks, device selection, and independent numerical oracles |
 
 The `gpumd/` and `nep/` directories each have their own `manifest.json`, `cases/`, and `fixtures/`.
 The runner combines the manifests and executes GPUMD cases followed by NEP cases;
@@ -72,7 +72,7 @@ case runs for both the baseline and candidate using the same expectations.
 A successful run ends with:
 
 ```text
-Summary: 157 passed, 0 failed; relations: 0 passed, 0 failed, 0 skipped
+Summary: 157 passed, 0 failed; report: reports/report-....json
 ```
 
 All cases expect successful execution. Input rejection, the 25 cross-case
@@ -111,7 +111,8 @@ executables for the normal regression run.
 
 ## Requirements and reproducible builds
 
-- Python 3.9 or newer, the standard library, and NumPy;
+- Python 3.9 or newer (the main runner requires only the standard library;
+  host-side fixture and numerical-oracle tests also need NumPy and pytest);
 - Linux with one available CUDA or HIP device;
 - baseline and candidate built from the intended sources with identical
   compiler, backend, architecture, feature, and optimization options.
@@ -154,8 +155,7 @@ The package self-tests verify the manifest and runner contracts:
 GPUMD_REPO_ROOT=/path/to/GPUMD \
   python3 tests_regression/test_manifest.py
 
-python3 -m unittest discover \
-  -s tests_regression -p 'test_*.py'
+python3 -m pytest -q tests_regression/test_*.py
 ```
 
 Use `--list` and optional shell-style case patterns to inspect a selection
@@ -288,9 +288,12 @@ also compared byte for byte between baseline and candidate after execution.
 The former cross-case relations and numerical post-check declarations now
 live in `tests_pytest/contract_cases.py`. The pytest tests run each required
 case once with the current executable and evaluate the unchanged oracles.
-There are no cross-case relations or semantic post-checks in the production
-regression manifests. Generic runner support and its unit tests remain until
-the framework cleanup.
+The differential manifest and runner no longer support input rejection,
+relations, or semantic post-checks. The shared validators and numerical
+comparators live in `tests_common/`. The correctness-oracle self-tests live in
+`tests_pytest/test_post_checks.py` and `tests_pytest/test_pppm_checks.py`.
+Schema-v2 reports retain empty relation fields for compatibility with existing
+report readers; no relation evaluation is performed by the runner.
 
 Captured `stdout` and `stderr` are stored in runner-private directories outside
 the GPUMD working directory. Therefore an executable-created file literally

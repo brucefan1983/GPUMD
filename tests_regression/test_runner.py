@@ -76,11 +76,11 @@ class RunnerImportTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
-class RelationRunnerTests(unittest.TestCase):
+class DifferentialRunnerTests(unittest.TestCase):
     def setUp(self):
         runner.WORK_ROOT.mkdir(parents=True, exist_ok=True)
         self.invocation_root = Path(
-            tempfile.mkdtemp(prefix="relation-test-", dir=runner.WORK_ROOT)
+            tempfile.mkdtemp(prefix="runner-test-", dir=runner.WORK_ROOT)
         )
         self.addCleanup(shutil.rmtree, self.invocation_root, True)
         self.recorder = runner.DifferenceRecorder(self.invocation_root)
@@ -122,7 +122,7 @@ class RelationRunnerTests(unittest.TestCase):
             "fixture": "minimal",
             "input": self.package_source(run_input),
             "outputs": [],
-            "expect": "failure",
+            "expect": "success",
         }
         if mutable_inputs is not None:
             case["mutable_inputs"] = mutable_inputs
@@ -142,94 +142,20 @@ class RelationRunnerTests(unittest.TestCase):
         }
         return executable, case, manifest
 
-    def test_equal_and_concat_relations(self):
-        case_results = {
-            "part_a": self.make_case("part_a", {"data.out": b"alpha\n"}),
-            "part_b": self.make_case("part_b", {"data.out": b"beta\n"}),
-            "combined": self.make_case(
-                "combined", {"data.out": b"alpha\nbeta\n", "same.out": b"state\n"}
-            ),
-            "control": self.make_case("control", {"same.out": b"state\n"}),
-        }
-        relations = [
-            {
-                "id": "ordered_concat",
-                "description": "ordered byte concatenation",
-                "roles": ["candidate"],
-                "operation": "concat",
-                "parts": [
-                    {"case": "part_a", "output": "data.out"},
-                    {"case": "part_b", "output": "data.out"},
-                ],
-                "result": {"case": "combined", "output": "data.out"},
-            },
-            {
-                "id": "same_state",
-                "description": "equal state",
-                "roles": ["baseline", "candidate"],
-                "operation": "equal",
-                "members": [
-                    {"case": "control", "output": "same.out"},
-                    {"case": "combined", "output": "same.out"},
-                ],
-            },
-        ]
-        results = runner.evaluate_relations(
-            relations, set(case_results), case_results, self.recorder
-        )
-        self.assertEqual([result["status"] for result in results], ["PASS", "PASS"])
+    def test_exact_comparison_preserves_order(self):
+        expected = b"alpha\nbeta\n"
+        runner.compare_exact_bytes(expected, b"alpha\n" + b"beta\n", "ordered", self.recorder)
+        with self.assertRaises(runner.ComparisonError):
+            runner.compare_exact_bytes(expected, b"beta\nalpha\n", "ordered", self.recorder)
 
-    def test_relation_is_skipped_until_all_cases_are_selected(self):
-        case_results = {
-            "one": self.make_case("one", {"x.out": b"same\n"}),
-        }
-        relation = {
-            "id": "needs_two",
-            "description": "requires both controls",
-            "roles": ["candidate"],
-            "operation": "equal",
-            "members": [
-                {"case": "one", "output": "x.out"},
-                {"case": "two", "output": "x.out"},
-            ],
-        }
-        result = runner.evaluate_relation(
-            relation, {"one"}, case_results, self.recorder
-        )
-        self.assertEqual(result["status"], "SKIP")
-        self.assertEqual(result["missing_case_ids"], ["two"])
-
-    def test_relation_failure_retains_only_implicated_passing_cases(self):
-        case_results = {
-            "left": self.make_case("left", {"x.out": b"left\n"}),
-            "right": self.make_case("right", {"x.out": b"right\n"}),
-            "unrelated": self.make_case("unrelated", {"x.out": b"other\n"}),
-        }
-        relation = {
-            "id": "mismatch",
-            "description": "intentional mismatch",
-            "roles": ["candidate"],
-            "operation": "equal",
-            "members": [
-                {"case": "left", "output": "x.out"},
-                {"case": "right", "output": "x.out"},
-            ],
-        }
-        relation_result = runner.evaluate_relation(
-            relation, set(case_results), case_results, self.recorder
-        )
-        self.assertEqual(relation_result["status"], "FAIL")
-        self.assertTrue((self.invocation_root / "diffs").is_dir())
-
-        results = list(case_results.values())
-        runner.cleanup_case_workdirs(
-            results, [relation_result], self.invocation_root, keep_all=False
-        )
-        self.assertTrue((self.invocation_root / "cases" / "left").is_dir())
-        self.assertTrue((self.invocation_root / "cases" / "right").is_dir())
-        self.assertFalse((self.invocation_root / "cases" / "unrelated").exists())
-        self.assertTrue(case_results["left"]["workdirs_retained"])
-        self.assertFalse(case_results["unrelated"]["workdirs_retained"])
+    def test_cleanup_retains_failed_cases(self):
+        failed = self.make_case("failed", {"x.out": b"data\n"}, status="FAIL")
+        passed = self.make_case("passed", {"x.out": b"data\n"})
+        runner.cleanup_case_workdirs([failed, passed], self.invocation_root, keep_all=False)
+        self.assertTrue((self.invocation_root / "cases" / "failed").is_dir())
+        self.assertFalse((self.invocation_root / "cases" / "passed").exists())
+        self.assertTrue(failed["workdirs_retained"])
+        self.assertFalse(passed["workdirs_retained"])
 
     def test_stream_comparison_is_lossless(self):
         self.assertEqual(runner.normalize_stdout(b"value\xff\r\n"), b"value\xff\r\n")
@@ -464,21 +390,19 @@ raise SystemExit(1)
             )
         self.assertIn("mutable:run.in", str(context.exception))
 
-    def test_expected_failure_still_enforces_output_inventory(self):
-        workdir = self.invocation_root / "cases" / "failure_inventory" / "baseline"
-        capture_dir = self.invocation_root / "captures" / "failure_inventory" / "baseline"
+    def test_successful_exit_still_enforces_output_inventory(self):
+        workdir = self.invocation_root / "cases" / "unexpected_inventory" / "baseline"
+        capture_dir = self.invocation_root / "captures" / "unexpected_inventory" / "baseline"
         workdir.mkdir(parents=True)
         capture_dir.mkdir(parents=True)
         (workdir / "undeclared.out").write_text("unexpected\n", encoding="utf-8")
         stdout_path = capture_dir / "stdout.txt"
         stderr_path = capture_dir / "stderr.txt"
         stdout_path.write_bytes(b"")
-        stderr_path.write_bytes(b"expected failure\n")
+        stderr_path.write_bytes(b"")
         case = {
-            "id": "failure_inventory",
-            "expect": "failure",
-            "expected_returncode": 1,
-            "stderr_contains": "expected failure",
+            "id": "unexpected_inventory",
+            "expect": "success",
             "outputs": [],
         }
         result = {
@@ -486,30 +410,32 @@ raise SystemExit(1)
             "workdir": str(workdir),
             "stdout_path": str(stdout_path),
             "stderr_path": str(stderr_path),
-            "returncode": 1,
+            "returncode": 0,
             "timed_out": False,
             "unsafe_workdir_entries": [],
             "unauthorized_input_changes": [],
             "generated_files": ["undeclared.out"],
         }
-        with self.assertRaises(runner.ComparisonError):
+        with self.assertRaisesRegex(runner.ComparisonError, "generated-file inventory"):
             runner.validate_run_result(result, case)
 
-    def test_identical_invalid_input_is_checked_on_both_sides(self):
+    def test_identical_nonzero_exits_fail_on_both_sides(self):
         executable, case, manifest = self.minimal_run_case(
             "invalid_on_both_sides",
             "#!/usr/bin/env python3\nimport sys\nsys.stderr.write('invalid spacing\\n')\nraise SystemExit(1)\n",
         )
-        case.update(description="Shared invalid-input contract", expected_returncode=1,
-                    stderr_contains="invalid spacing")
+        case.update(description="Unexpected nonzero exit", stderr_contains="invalid spacing")
         with redirect_stdout(io.StringIO()):
             result = runner.execute_case(
                 case, manifest, executable, executable, self.invocation_root,
                 runner.PACKAGE_ROOT, {}, 1.0, self.recorder,
             )
-        self.assertEqual(result["status"], "PASS", result["errors"])
+        self.assertEqual(result["status"], "FAIL", result["errors"])
         self.assertEqual(set(result["runs"]), {"baseline", "candidate"})
-        self.assertTrue(result["cross_version_compared"])
+        self.assertFalse(result["cross_version_compared"])
+        self.assertEqual(len(result["errors"]), 2)
+        for role in ("baseline", "candidate"):
+            self.assertTrue(any(f":{role}: expected exit 0" in error for error in result["errors"]))
 
     def test_generated_symlinks_are_rejected(self):
         workdir = self.invocation_root / "unsafe"
@@ -540,23 +466,17 @@ raise SystemExit(1)
         with self.assertRaises(runner.ComparisonError):
             runner.validate_generated_output(text_output, "overflow.out", "text")
 
-    def test_numeric_relation_reports_tolerance_and_rejects_real_differences(self):
-        cases = {
-            "left": self.make_case("left", {"x.out": b"value 1.0000000\n"}),
-            "right": self.make_case("right", {"x.out": b"value 1.0000001\n"}),
-        }
-        relation = {
-            "id": "numeric_contract", "description": "explicit numerical relation",
-            "roles": ["candidate"], "operation": "numeric_equal",
-            "members": [{"case": "left", "output": "x.out"}, {"case": "right", "output": "x.out"}],
-            "comparison": {"mode": "numeric", "rtol": 0, "atol": 2e-7, "reason": "test bound"},
-        }
-        result = runner.evaluate_relation(relation, set(cases), cases, self.recorder)
-        self.assertEqual(result["status"], "PASS")
-        self.assertEqual(result["metrics"]["candidate"][0]["comparison"]["atol"], 2e-7)
-        (Path(cases["right"]["runs"]["candidate"]["workdir"]) / "x.out").write_text("value 1.1\n")
-        result = runner.evaluate_relation(relation, set(cases), cases, self.recorder)
-        self.assertEqual(result["status"], "FAIL")
+    def test_numeric_comparison_reports_tolerance_and_rejects_real_differences(self):
+        result = runner.compare_numeric_text(
+            "value 1.0000000\n", "value 1.0000001\n", "within-tolerance",
+            0, 2e-7, self.recorder,
+        )
+        self.assertEqual(result["atol"], 2e-7)
+        with self.assertRaises(runner.ComparisonError):
+            runner.compare_numeric_text(
+                "value 1.0000000\n", "value 1.1\n", "outside-tolerance",
+                0, 2e-7, self.recorder,
+            )
 
     def make_pppm_case(self, case_id):
         executable, case, manifest = self.minimal_run_case(
@@ -567,9 +487,8 @@ raise SystemExit(1)
             "print('finished')\n"
             "Path('data.out').write_text('value 1.0000000\\n')\n",
         )
-        case.update(description="Shared PPPM contract", expect="success",
-                    stdout_contains="finished", outputs=["data.out"],
-                    pppm={"spacing": 1.0, "initial_mesh": [16, 16, 16]})
+        case.update(description="PPPM stdout/output comparison", expect="success",
+                    stdout_contains="finished", outputs=["data.out"])
         return executable, case, manifest
 
     def test_same_executable_pppm_self_comparison(self):
@@ -581,10 +500,9 @@ raise SystemExit(1)
             )
         self.assertEqual(result["status"], "PASS", result["errors"])
         self.assertTrue(result["cross_version_compared"])
-        self.assertEqual(set(result["metrics"]["pppm"]), {"baseline", "candidate"})
         self.assertEqual(result["metrics"]["stdout"]["mode"], "exact")
 
-    def test_pppm_mesh_errors_are_rejected_on_either_side(self):
+    def test_pppm_mesh_stdout_difference_fails_on_either_side(self):
         for bad_role in ("baseline", "candidate"):
             with self.subTest(role=bad_role):
                 executable, case, manifest = self.make_pppm_case("bad_mesh_" + bad_role)
@@ -598,7 +516,7 @@ raise SystemExit(1)
                         runner.PACKAGE_ROOT, {}, 1.0, self.recorder,
                     )
                 self.assertEqual(result["status"], "FAIL")
-                self.assertTrue(any(f":{bad_role}: PPPM check failed:" in e for e in result["errors"]))
+                self.assertTrue(any(":stdout:" in e for e in result["errors"]))
 
     def test_pppm_result_regression_still_fails(self):
         executable, case, manifest = self.make_pppm_case("pppm_result_regression")
