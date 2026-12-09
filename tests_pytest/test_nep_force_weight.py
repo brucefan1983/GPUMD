@@ -244,11 +244,3 @@ def test_invalid_force_weight_is_rejected(
     result = run_nep(tmp_path / 'run', nep_command, frames)
     assert result.returncode != 0
     assert expected_text in result.stdout + result.stderr
-
-
-def test_type_weight_keyword_points_to_force_weight(tmp_path, nep_command):
-    result = run_nep(tmp_path / 'run', nep_command, read_frames(),
-                     keywords={**KEYWORDS, 'type_weight': '1.0 0.5 2.0'})
-    assert result.returncode != 0
-    assert 'type_weight has been removed. Use the per-atom property force_weight:R:1' in \
-        result.stdout + result.stderr

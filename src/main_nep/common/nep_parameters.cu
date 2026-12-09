@@ -128,9 +128,6 @@ bool NEP_Parameters::parse_keyword(const char** param, int num_param)
     parse_version(param, num_param);
   } else if (strcmp(param[0], "type") == 0) {
     parse_type(param, num_param);
-  } else if (strcmp(param[0], "type_weight") == 0) {
-    PRINT_INPUT_ERROR("type_weight has been removed. Use the per-atom property force_weight:R:1 "
-                      "in train.xyz instead (force_weight = type_weight^2).");
   } else if (strcmp(param[0], "zbl") == 0) {
     parse_zbl(param, num_param);
   } else if (strcmp(param[0], "force_delta") == 0) {

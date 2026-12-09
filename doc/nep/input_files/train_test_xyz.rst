@@ -75,7 +75,6 @@ Essentially any keyword is allowed, but we only read the following ones:
     A weight of 0 removes the force of the atom from the loss function.
     The normalization by the number of atoms does not change.
     The weights are used only in the loss function during training: the force :term:`RMSE` values in :ref:`loss.out <loss_out>` and :ref:`force_train.out <force_out_nep>` are not weighted, and the property is not used in ``test.xyz`` or in :ref:`prediction <kw_prediction>` mode.
-    This property replaces the former ``nep.in`` keyword ``type_weight``: a type weight :math:`w_t` corresponds to ``force_weight`` :math:`w_t^2` on all atoms of species :math:`t`.
   * ``bec:R:9`` target Born effective charge (:term:`BEC`) tensor (optional)
   * ``adipole:R:3`` or ``atomic_dipole:R:3`` target atomic dipole vector in the order :math:`x,y,z` (required for ``model nep_dipole`` with ``atomic_v 1``)
   * ``apol:R:9`` or ``atomic_polarizability:R:9`` target atomic polarizability tensor in the order :math:`xx,xy,xz,yx,yy,yz,zx,zy,zz` (required for ``model nep_polarizability`` with ``atomic_v 1``)
