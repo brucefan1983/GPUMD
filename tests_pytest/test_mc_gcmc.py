@@ -11,6 +11,7 @@ import subprocess
 
 import numpy as np
 import pytest
+from ase import Atoms
 from ase.build import bulk
 from ase.io import read
 
@@ -60,6 +61,17 @@ def _make_cubic_model():
 
 def _write_cubic_model(path):
     _write_atoms(path, _make_cubic_model())
+
+
+def _make_isolated_grid():
+    spacing = 7.5
+    positions = [
+        ((i + 0.5) * spacing, (j + 0.5) * spacing, (k + 0.5) * spacing)
+        for i in range(4)
+        for j in range(4)
+        for k in range(4)
+    ]
+    return Atoms('C64', positions=positions, cell=[30.0, 30.0, 30.0], pbc=True)
 
 
 def _write_isolated_pair(path):
@@ -330,6 +342,35 @@ def test_gcmc_keeps_an_existing_subrun_file(tmp_path, gpumd_command):
     assert 'gcmc_subrun.xyz already exists' in result.stdout + result.stderr
     assert subrun.read_text() == 'keep\n'
     assert not (tmp_path / 'model.xyz.original').exists()
+
+
+@pytest.mark.parametrize('parallel', [False, True], ids=['serial', 'parallel'])
+def test_gcmc_inserted_atoms_do_not_reuse_deleted_atom_slots(tmp_path, gpumd_command, parallel):
+    """The original atoms are isolated and all in group 1. Without the group option an inserted
+    atom belongs to group 0, so an atom of group 1 away from the original sites would be an
+    insertion into the slot of a deleted atom."""
+    model = _make_isolated_grid()
+    n_sep = 2 if parallel else 1
+    option = ' parallel' if parallel else ''
+    result = _run(
+        tmp_path,
+        gpumd_command,
+        'potential nep_C.txt\n'
+        'time_step 0.000001\n'
+        'ensemble nve\n'
+        f'mc gcmc 1 20 300 300 0.5 {n_sep} 1 C -0.25 12.011 auto seed 3{option}\n'
+        'run 1\n',
+        write_model=lambda path: _write_atoms(path, model, [1] * len(model)),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    mcmd = _read_mcmd(tmp_path / 'mcmd.out')
+    assert mcmd[0, 4] > 0 and mcmd[0, 5] > 0
+    final = read(tmp_path / 'model.xyz')
+    kept = final.positions[final.arrays['group'] == 1]
+    assert len(kept) < len(model)
+    distances = np.linalg.norm(kept[:, None, :] - model.positions[None, :, :], axis=2)
+    np.testing.assert_allclose(distances.min(axis=1), 0.0, atol=1e-3)
 
 
 def test_gcmc_runs_one_shot_commands_only_in_the_first_sub_run(tmp_path, gpumd_command):

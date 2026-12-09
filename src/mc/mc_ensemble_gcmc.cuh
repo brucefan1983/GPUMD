@@ -77,6 +77,7 @@ private:
   std::vector<float> overlap_cutoff2_by_type;
 
   int candidate_capacity = 0;
+  int first_ghost_slot = 0;
   bool gcmc_grid_logged = false;
   bool gcmc_parallel = false;
 

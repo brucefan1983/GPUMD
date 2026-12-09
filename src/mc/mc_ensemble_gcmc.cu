@@ -427,6 +427,7 @@ void MC_Ensemble_GCMC::add_ghost_slots(Atom& atom, Box& box, int num_slots)
   atom.position_per_atom.copy_from_host(gz.data(), num_slots, 2 * cap + N0);
 
   atom.number_of_atoms = cap;
+  first_ghost_slot = N0;
 }
 
 void MC_Ensemble_GCMC::write_statistics(
@@ -678,7 +679,9 @@ void MC_Ensemble_GCMC::gcmc_phase(
     for (int n = 0; n < cap; ++n) {
       int t = htype[n];
       if (t < 0) {
-        free_slots.push_back(n);
+        if (n >= first_ghost_slot) {
+          free_slots.push_back(n);
+        }
       } else {
         bool is_impurity = false;
         for (int s = 0; s < (int)gcmc_types.size(); ++s) {
@@ -820,7 +823,9 @@ void MC_Ensemble_GCMC::gcmc_phase(
               atom.velocity_per_atom.copy_from_host(&zero, 1, j);
               atom.velocity_per_atom.copy_from_host(&zero, 1, cap + j);
               atom.velocity_per_atom.copy_from_host(&zero, 1, 2 * cap + j);
-              free_slots.push_back(j);
+              if (j >= first_ghost_slot) {
+                free_slots.push_back(j);
+              }
               auto& lst = cell_atoms[cell_id];
               for (size_t q = 0; q < lst.size(); ++q) {
                 if (lst[q] == j) {
@@ -1209,7 +1214,9 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
     for (int n = 0; n < cap; ++n) {
       int t = htype[n];
       if (t < 0) {
-        free_slots.push_back(n);
+        if (n >= first_ghost_slot) {
+          free_slots.push_back(n);
+        }
       } else {
         for (int s = 0; s < (int)gcmc_types.size(); ++s) {
           if (t == gcmc_types[s]) {
