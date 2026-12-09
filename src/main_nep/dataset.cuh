@@ -66,7 +66,7 @@ public:
   std::vector<float> force_ref_cpu;     // reference force in CPU
   std::vector<float> weight_cpu;        // configuration weight in CPU
 
-  GPU_Vector<float> type_weight_gpu; // relative force weight for different atom types (GPU)
+  GPU_Vector<float> force_weight_gpu; // force weight for each atom (GPU)
 
   std::vector<double> energy_error_cpu;
   GPU_Vector<double> energy_error_gpu;

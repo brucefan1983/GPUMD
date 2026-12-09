@@ -100,6 +100,7 @@ void Dataset::initialize_gpu_data(NEP_Parameters& para)
   energy_weight_cpu.resize(Nc);
   virial_ref_cpu.resize(Nc * 6);
   force_ref_cpu.resize(N * 3);
+  std::vector<float> force_weight_cpu(N);
 
   for (int n = 0; n < Nc; ++n) {
     pbc_cpu[n] = structures[n].pbc;
@@ -126,20 +127,21 @@ void Dataset::initialize_gpu_data(NEP_Parameters& para)
       force_ref_cpu[Na_sum_cpu[n] + na] = structures[n].fx[na];
       force_ref_cpu[Na_sum_cpu[n] + na + N] = structures[n].fy[na];
       force_ref_cpu[Na_sum_cpu[n] + na + N * 2] = structures[n].fz[na];
+      force_weight_cpu[Na_sum_cpu[n] + na] =
+        structures[n].force_weight.empty() ? 1.0f : structures[n].force_weight[na];
     }
   }
-
-  type_weight_gpu.resize(NUM_ELEMENTS);
 
   energy_ref_gpu.resize(Nc);
   energy_weight_gpu.resize(Nc);
   virial_ref_gpu.resize(Nc * 6);
   force_ref_gpu.resize(N * 3);
-  type_weight_gpu.copy_from_host(para.type_weight_cpu.data());
+  force_weight_gpu.resize(N);
   set_energy_reference(para.energy_reference);
   energy_weight_gpu.copy_from_host(energy_weight_cpu.data());
   virial_ref_gpu.copy_from_host(virial_ref_cpu.data());
   force_ref_gpu.copy_from_host(force_ref_cpu.data());
+  force_weight_gpu.copy_from_host(force_weight_cpu.data());
 
   box.resize(Nc * 18);
   box_original.resize(Nc * 9);
@@ -501,8 +503,7 @@ static __global__ void gpu_sum_force_error(
   float force_delta,
   int* g_Na,
   int* g_Na_sum,
-  int* g_type,
-  float* g_type_weight,
+  const float* g_force_weight,
   float* g_fx,
   float* g_fy,
   float* g_fz,
@@ -527,8 +528,7 @@ static __global__ void gpu_sum_force_error(
     float dz = g_fz[n] - fz_ref;
     float diff_square = dx * dx + dy * dy + dz * dz;
     if (use_weight) {
-      float type_weight = g_type_weight[g_type[n]];
-      diff_square *= type_weight * type_weight;
+      diff_square *= g_force_weight[n];
     }
     if (use_weight && force_delta > 0.0f) {
       float force_magnitude = sqrt(fx_ref * fx_ref + fy_ref * fy_ref + fz_ref * fz_ref);
@@ -560,8 +560,7 @@ Dataset::get_rmse_force(NEP_Parameters& para, const bool use_weight, int device_
     para.force_delta,
     Na.data(),
     Na_sum.data(),
-    type.data(),
-    type_weight_gpu.data(),
+    force_weight_gpu.data(),
     force.data(),
     force.data() + N,
     force.data() + N * 2,

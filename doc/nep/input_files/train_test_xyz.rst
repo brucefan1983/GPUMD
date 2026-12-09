@@ -69,6 +69,9 @@ Essentially any keyword is allowed, but we only read the following ones:
   * ``species:S:1`` chemical symbol in the periodic table (case-sensitive)
   * ``pos:R:3`` position vector
   * ``force:R:3`` or ``forces:R:3`` target force vector
+  * ``force_weight:R:1`` per-atom weight for the squared force error in the training loss (optional).
+    It must be finite and non-negative and defaults to 1.
+    It is not used in the reported RMSEs.
   * ``bec:R:9`` target Born effective charge (:term:`BEC`) tensor (optional)
   * ``adipole:R:3`` or ``atomic_dipole:R:3`` target atomic dipole vector in the order :math:`x,y,z` (required for ``model nep_dipole`` with ``atomic_v 1``)
   * ``apol:R:9`` or ``atomic_polarizability:R:9`` target atomic polarizability tensor in the order :math:`xx,xy,xz,yx,yy,yz,zx,zy,zz` (required for ``model nep_polarizability`` with ``atomic_v 1``)
