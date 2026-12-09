@@ -370,9 +370,6 @@ int MC_Ensemble_GCMC::get_max_insertions(Box& box)
 
 void MC_Ensemble_GCMC::add_ghost_slots(Atom& atom, Box& box, int num_slots)
 {
-  if (atom.has_spin) {
-    PRINT_INPUT_ERROR("mc gcmc does not support spin models.\n");
-  }
   const int N0 = atom.number_of_atoms;
   const int cap = N0 + num_slots;
 
@@ -387,7 +384,6 @@ void MC_Ensemble_GCMC::add_ghost_slots(Atom& atom, Box& box, int num_slots)
   repack_host(atom.cpu_charge, 1, N0, cap, 0.0f);
   repack_host(atom.cpu_position_per_atom, 3, N0, cap, 0.0);
   repack_host(atom.cpu_velocity_per_atom, 3, N0, cap, 0.0);
-  repack_host(atom.cpu_atom_symbol, 1, N0, cap, std::string("X"));
 
   const double* h = box.cpu_h;
   std::uniform_real_distribution<double> uf(0.0, 1.0);
@@ -765,7 +761,6 @@ void MC_Ensemble_GCMC::gcmc_phase(
               atom.velocity_per_atom.copy_from_host(&vz_ins, 1, 2 * cap + g);
               atom.cpu_type[g] = t_ins;
               atom.cpu_mass[g] = mass;
-              atom.cpu_atom_symbol[g] = gcmc_species[s_idx];
               htype[g] = t_ins;
               hpos[g] = Bx;
               hpos[cap + g] = By;
@@ -807,7 +802,6 @@ void MC_Ensemble_GCMC::gcmc_phase(
               int ghost = GHOST_TYPE;
               atom.type.copy_from_host(&ghost, 1, j);
               atom.cpu_type[j] = GHOST_TYPE;
-              atom.cpu_atom_symbol[j] = std::string("X");
               htype[j] = GHOST_TYPE;
               double zero = 0.0;
               atom.velocity_per_atom.copy_from_host(&zero, 1, j);
@@ -1296,6 +1290,7 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
     }
 
     find_cell_list(
+      cap,
       rc_cl,
       num_bins,
       box,
@@ -1443,7 +1438,6 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
           atom.velocity_per_atom.copy_from_host(&vz, 1, 2 * cap + g);
           atom.cpu_type[g] = gcmc_types[s_idx];
           atom.cpu_mass[g] = mass;
-          atom.cpu_atom_symbol[g] = gcmc_species[s_idx];
         } else {
           int ghost = GHOST_TYPE;
           atom.type.copy_from_host(&ghost, 1, g);
@@ -1461,7 +1455,6 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
           int ghost = GHOST_TYPE;
           atom.type.copy_from_host(&ghost, 1, j);
           atom.cpu_type[j] = GHOST_TYPE;
-          atom.cpu_atom_symbol[j] = std::string("X");
           htype[j] = GHOST_TYPE;
           double zero = 0.0;
           atom.velocity_per_atom.copy_from_host(&zero, 1, j);
