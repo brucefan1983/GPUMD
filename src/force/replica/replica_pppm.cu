@@ -424,7 +424,6 @@ void __global__ find_potential_and_virial(
 
 Replica_PPPM::Replica_PPPM()
 {
-  // nothing
 }
 
 Replica_PPPM::~Replica_PPPM() { destroy_plans(); }

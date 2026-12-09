@@ -154,7 +154,6 @@ Tersoff1989::Tersoff1989(FILE* fid, int num_of_types, const int num_atoms)
 
 Tersoff1989::~Tersoff1989(void)
 {
-  // nothing
 }
 
 static __device__ void find_fr_and_frp(
@@ -498,7 +497,6 @@ static __global__ void find_force_tersoff_step2(
       g_f12y[index] = f12y;
       g_f12z[index] = f12z;
     }
-    // save potential
     g_potential[n1] += potential_energy;
   }
 }

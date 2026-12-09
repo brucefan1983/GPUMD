@@ -101,7 +101,6 @@ Tersoff_mini::Tersoff_mini(FILE* fid, int num_of_types, const int num_atoms)
 
 Tersoff_mini::~Tersoff_mini(void)
 {
-  // nothing
 }
 
 static __device__ void find_fr_and_frp(double a, double lambda, double d12, double& fr, double& frp)
@@ -315,7 +314,6 @@ static __global__ void find_force_step2(
       g_f12y[index] = f12y;
       g_f12z[index] = f12z;
     }
-    // save potential
     g_potential[n1] += pot_energy;
   }
 }

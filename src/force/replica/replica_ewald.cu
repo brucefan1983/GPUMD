@@ -28,12 +28,10 @@ Major contributors:
 
 Replica_Ewald::Replica_Ewald()
 {
-  // nothing
 }
 
 Replica_Ewald::~Replica_Ewald()
 {
-  // nothing
 }
 
 void Replica_Ewald::initialize(const float alpha_input)

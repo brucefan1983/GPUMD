@@ -152,7 +152,6 @@ ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms
 
 ILP_TMD_SW::~ILP_TMD_SW(void)
 {
-  // nothing
 }
 
 void ILP_TMD_SW::initialize_sw_1985_1(FILE* fid)
@@ -931,12 +930,10 @@ static __global__ void gpu_find_force(
       s_pe += Tap * Vilp;
     }
 
-    // save force
     g_fx[n1] += s_fx;
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
 
-    // save virial
     // xx xy xz    0 3 4
     // yx yy yz    6 1 5
     // zx zy zz    7 8 2
@@ -950,7 +947,6 @@ static __global__ void gpu_find_force(
     g_virial[n1 + 7 * number_of_particles] += s_szx;
     g_virial[n1 + 8 * number_of_particles] += s_szy;
 
-    // save potential
     g_potential[n1] += s_pe;
   }
 }
@@ -1077,7 +1073,6 @@ static __global__ void gpu_find_force_sw3_partial(
       g_f12y[index] = f12y;
       g_f12z[index] = f12z;
     }
-    // save potential
     g_potential[n1] += potential_energy;
   }
 }

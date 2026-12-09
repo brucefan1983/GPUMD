@@ -28,12 +28,10 @@ Major contributors:
 
 Ewald::Ewald()
 {
-  // nothing
 }
 
 Ewald::~Ewald()
 {
-  // nothing
 }
 
 void Ewald::initialize(const float alpha_input)

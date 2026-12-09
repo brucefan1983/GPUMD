@@ -42,7 +42,6 @@ void find_neighbor(
   GPU_Vector<int>& NN,
   GPU_Vector<int>& NL);
 
-// For ILP
 void find_neighbor_ilp(
   const int N,
   double rc,
@@ -59,7 +58,6 @@ void find_neighbor_ilp(
   GPU_Vector<int>& big_ilp_NN,
   GPU_Vector<int>& big_ilp_NL);
 
-// for SW
 void find_neighbor_SW(
   const int N,
   double rc,

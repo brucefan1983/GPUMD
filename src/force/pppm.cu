@@ -572,7 +572,6 @@ void __global__ find_potential_and_virial(
 
 PPPM::PPPM()
 {
-  // nothing
 }
 
 PPPM::~PPPM() { destroy_plans(); }

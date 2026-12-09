@@ -255,7 +255,6 @@ void EAMAlloy::initialize_eamalloy(const char* filename, const int number_of_ato
 
 EAMAlloy::~EAMAlloy(void)
 {
-  // nothing
 }
 
 static __global__ void find_force_eam_step1(
