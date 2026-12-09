@@ -25,11 +25,11 @@ struct NEP_Compiled_Evaluation {
   NEP_Compile library;
   NEP_Compiled_Kernels common;
   using AnnNepFunction =
-    int (*)(int, const int*, const float*, const float*, const float*, double*, float*);
+    void (*)(int, const int*, const float*, const float*, const float*, double*, float*);
   using AnnTemperatureFunction =
-    int (*)(int, const int*, const float*, float*, const float*, const float*, double*, float*);
-  AnnNepFunction ann_nep_ = nullptr;
-  AnnTemperatureFunction ann_temperature_ = nullptr;
+    void (*)(int, const int*, const float*, float*, const float*, const float*, double*, float*);
+  NEP_Compiled_Function<AnnNepFunction> ann_nep_;
+  NEP_Compiled_Function<AnnTemperatureFunction> ann_temperature_;
   bool valid = false;
   explicit NEP_Compiled_Evaluation(const NEP_Compile_Config& config);
   bool is_valid() const { return valid; }

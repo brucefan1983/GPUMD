@@ -108,6 +108,9 @@ private:
   NEP_ZBL zbl;
   std::unique_ptr<NEP_Compiled_Evaluation> compiled_kernel_;
   std::unique_ptr<NEP_Compile> compiled_spin_;
+  using SpinCacheFunction =
+    void (*)(int, int, const float*, const int*, const int*, const int*, const double*, float*);
+  NEP_Compiled_Function<SpinCacheFunction> spin_cache_jit_;
   using SpinDescriptorFunction = void (*)(
     int atom_count,
     int struct_dim,
@@ -127,7 +130,7 @@ private:
     double* wide_spin_descriptors,
     const double* wide_radial,
     nep_spin::ProjectionView forward);
-  SpinDescriptorFunction spin_descriptor_jit_ = nullptr;
+  NEP_Compiled_Function<SpinDescriptorFunction> spin_descriptor_jit_;
   using SpinForceFunction = void (*)(
     int atom_count,
     int struct_dim,
@@ -149,7 +152,7 @@ private:
     double* virial,
     const double* wide_radial,
     nep_spin::ProjectionView transpose);
-  SpinForceFunction spin_force_jit_ = nullptr;
+  NEP_Compiled_Function<SpinForceFunction> spin_force_jit_;
   void initialize_spin_compiled(const Spin_Parameters&);
   void initialize(Spin_Parameters&, int, int);
   void initialize_model(const Spin_Parameters&);

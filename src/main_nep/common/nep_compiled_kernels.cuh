@@ -17,7 +17,7 @@
 #include "nep_compile.cuh"
 
 struct NEP_Compiled_Kernels {
-  using DescriptorRadialFunction = int (*)(
+  using DescriptorRadialFunction = void (*)(
     int,
     const int*,
     const int*,
@@ -28,7 +28,7 @@ struct NEP_Compiled_Kernels {
     const float*,
     const float*,
     float*);
-  using DescriptorAngularFunction = int (*)(
+  using DescriptorAngularFunction = void (*)(
     int,
     const int*,
     const int*,
@@ -40,33 +40,12 @@ struct NEP_Compiled_Kernels {
     const float*,
     float*,
     float*);
-  using ForceRadialFunction = int (*)(
+  using ForceRadialFunction = void (*)(
     int,
     const int*,
     const int*,
     const int*,
     const int*,
-    const float*,
-    const float*,
-    const float*,
-    const float*,
-    const float*,
-    const float*,
-    const float*,
-    const float*,
-    const float*,
-    int,
-    float*,
-    float*,
-    float*,
-    float*);
-  using ForceAngularFunction = int (*)(
-    int,
-    const int*,
-    const int*,
-    const int*,
-    const int*,
-    const float*,
     const float*,
     const float*,
     const float*,
@@ -81,11 +60,32 @@ struct NEP_Compiled_Kernels {
     float*,
     float*,
     float*);
-  DescriptorRadialFunction descriptor_radial_ = nullptr;
-  DescriptorAngularFunction descriptor_angular_ = nullptr;
-  ForceRadialFunction force_radial_ = nullptr;
-  ForceAngularFunction force_angular_ = nullptr;
-  bool load(NEP_Compile& library);
+  using ForceAngularFunction = void (*)(
+    int,
+    const int*,
+    const int*,
+    const int*,
+    const int*,
+    const float*,
+    const float*,
+    const float*,
+    const float*,
+    const float*,
+    const float*,
+    const float*,
+    const float*,
+    const float*,
+    const float*,
+    int,
+    float*,
+    float*,
+    float*,
+    float*);
+  NEP_Compiled_Function<DescriptorRadialFunction> descriptor_radial_;
+  NEP_Compiled_Function<DescriptorAngularFunction> descriptor_angular_;
+  NEP_Compiled_Function<ForceRadialFunction> force_radial_;
+  NEP_Compiled_Function<ForceAngularFunction> force_angular_;
+  bool load(NEP_Compile& library, bool spin_structural = false);
   void launch_descriptor_radial(
     int N,
     const int* NN_sum,
@@ -112,7 +112,7 @@ struct NEP_Compiled_Kernels {
 };
 
 struct NEP_Compiled_BEC {
-  using BecRadialFunction = int (*)(
+  using BecRadialFunction = void (*)(
     int,
     const int*,
     const int*,
@@ -124,7 +124,7 @@ struct NEP_Compiled_BEC {
     const float*,
     const float*,
     float*);
-  using BecAngularFunction = int (*)(
+  using BecAngularFunction = void (*)(
     int,
     const int*,
     const int*,
@@ -137,8 +137,8 @@ struct NEP_Compiled_BEC {
     const float*,
     const float*,
     float*);
-  BecRadialFunction bec_radial_ = nullptr;
-  BecAngularFunction bec_angular_ = nullptr;
+  NEP_Compiled_Function<BecRadialFunction> bec_radial_;
+  NEP_Compiled_Function<BecAngularFunction> bec_angular_;
   bool load(NEP_Compile& library);
   void launch_bec_radial(
     int N,

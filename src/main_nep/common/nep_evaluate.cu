@@ -653,7 +653,7 @@ void NEP_Compiled_Evaluation::launch_ann(
   double* pe,
   float* Fp)
 {
-  check_nep_launch(ann_nep_(N, type, descriptors, q_scaler, parameters, pe, Fp), "ann_nep_jit");
+  ann_nep_(N, type, descriptors, q_scaler, parameters, pe, Fp);
 }
 
 void NEP_Compiled_Evaluation::launch_ann_temperature(
@@ -666,9 +666,7 @@ void NEP_Compiled_Evaluation::launch_ann_temperature(
   double* pe,
   float* Fp)
 {
-  check_nep_launch(
-    ann_temperature_(N, type, descriptors, q_scaler, temperature, parameters, pe, Fp),
-    "ann_temperature_jit");
+  ann_temperature_(N, type, descriptors, q_scaler, temperature, parameters, pe, Fp);
 }
 
 void NEP_Compiled_Evaluation::launch_force_radial(
@@ -687,28 +685,26 @@ void NEP_Compiled_Evaluation::launch_force_radial(
   float* fz,
   float* virial)
 {
-  check_nep_launch(
-    common.force_radial_(
-      N,
-      NN_sum,
-      NN,
-      NL,
-      type,
-      x12,
-      y12,
-      z12,
-      parameters,
-      Fp,
-      nullptr,
-      nullptr,
-      nullptr,
-      nullptr,
-      0,
-      fx,
-      fy,
-      fz,
-      virial),
-    "force_radial_jit");
+  common.force_radial_(
+    N,
+    NN_sum,
+    NN,
+    NL,
+    type,
+    x12,
+    y12,
+    z12,
+    parameters,
+    Fp,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    0,
+    fx,
+    fy,
+    fz,
+    virial);
 }
 
 void NEP_Compiled_Evaluation::launch_force_angular(
@@ -728,29 +724,27 @@ void NEP_Compiled_Evaluation::launch_force_angular(
   float* fz,
   float* virial)
 {
-  check_nep_launch(
-    common.force_angular_(
-      N,
-      NN_sum,
-      NN,
-      NL,
-      type,
-      x12,
-      y12,
-      z12,
-      parameters,
-      Fp,
-      nullptr,
-      nullptr,
-      nullptr,
-      nullptr,
-      sum_fxyz,
-      0,
-      fx,
-      fy,
-      fz,
-      virial),
-    "force_angular_jit");
+  common.force_angular_(
+    N,
+    NN_sum,
+    NN,
+    NL,
+    type,
+    x12,
+    y12,
+    z12,
+    parameters,
+    Fp,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    sum_fxyz,
+    0,
+    fx,
+    fy,
+    fz,
+    virial);
 }
 
 NEP_Compiled_Evaluation::NEP_Compiled_Evaluation(const NEP_Compile_Config& config) : library(config)
@@ -758,7 +752,10 @@ NEP_Compiled_Evaluation::NEP_Compiled_Evaluation(const NEP_Compile_Config& confi
   if (!library.is_valid()) {
     return;
   }
-  valid = common.load(library);
-  valid &= library.load_symbol("nep_train_launch_ann_nep", ann_nep_);
-  valid &= library.load_symbol("nep_train_launch_ann_temperature", ann_temperature_);
+  const bool spin_structural = config.model_name == "NEP-spin";
+  valid = common.load(library, spin_structural);
+  valid &= ann_nep_.load(library, spin_structural ? "spin_ann_jit" : "ann_nep_jit");
+  if (!spin_structural) {
+    valid &= ann_temperature_.load(library, "ann_temperature_jit");
+  }
 }

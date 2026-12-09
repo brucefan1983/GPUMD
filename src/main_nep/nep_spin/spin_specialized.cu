@@ -18,24 +18,22 @@ Major contributors:
   Chengbing Chen: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#ifdef NEP_SPECIALIZED_RUNTIME_BUILD
+#ifdef __CUDACC_RTC__
 // The generated configuration uses the Spin layout types.
 #include "utilities/nep_spin/spin_layout.cuh"
 
 #include "model/box.cuh"
 #include "nep_special_config.cuh"
-#include "nep_spin.cuh"
-#include "utilities/gpu_macro.cuh"
 #include "utilities/nep_spin/spin_kernels.cuh"
 #include "utilities/nep_spin/spin_md_layouts.cuh"
-#include <type_traits>
 
 namespace
 {
-constexpr bool quadratic_training = nep_spin::CompiledLayout::channels == 3 &&
-                                    nep_spin::CompiledLayout::lmax == 2 &&
-                                    nep_spin::CompiledLayout::order == 2;
-using QuadraticForceLayout = typename std::conditional<
+constexpr bool quadratic_training = nep_spin::quadratic_training_layout(
+  nep_spin::CompiledLayout::channels,
+  nep_spin::CompiledLayout::lmax,
+  nep_spin::CompiledLayout::order);
+using QuadraticForceLayout = typename nep_spin::spin_traits::conditional<
   nep_spin::CompiledLayout::soc,
   nep_spin::MDLayoutSOC<4, true>,
   nep_spin::MDLayoutNoSOC<4, true>>::type;
@@ -46,12 +44,39 @@ struct WarpForceLayout : Compiled {
   enum { tile = nep_spin::SpinProjection::width };
 };
 using PolynomialForceLayout =
-  typename std::conditional<fused_polynomial, WarpForceLayout, Compiled>::type;
-using ForceLayout =
-  typename std::conditional<quadratic_training, QuadraticForceLayout, PolynomialForceLayout>::type;
+  typename nep_spin::spin_traits::conditional<fused_polynomial, WarpForceLayout, Compiled>::type;
+using ForceLayout = typename nep_spin::spin_traits::
+  conditional<quadratic_training, QuadraticForceLayout, PolynomialForceLayout>::type;
 } // namespace
 
-extern "C" void nep_spin_launch_descriptor_v4(
+#ifdef SPIN_CACHE_RADIAL_JIT
+extern "C" __global__ void spin_cache_radial_edges_jit(
+  int r12_plane_size,
+  int atom_count,
+  const float* spin_cutoff_pair,
+  const int* type,
+  const int* NN_spin,
+  const int* NL_spin,
+  const double* r12_spin,
+  float* descriptor_coefficients)
+{
+  float* cache = descriptor_coefficients +
+                 NUM_TYPES_JIT * NUM_TYPES_JIT * Compiled::channels * (SPIN_BASIS_SIZE_JIT + 1);
+  nep_spin::cache_radial_edges<Compiled, SPIN_BASIS_SIZE_JIT>(
+    atom_count,
+    r12_plane_size,
+    NUM_TYPES_JIT,
+    type,
+    NN_spin,
+    NL_spin,
+    r12_spin,
+    spin_cutoff_pair,
+    descriptor_coefficients,
+    cache);
+}
+#endif
+
+extern "C" __global__ void spin_descriptor_jit(
   int atom_count,
   int struct_dim,
   const float* spin_cutoff_pair,
@@ -73,22 +98,8 @@ extern "C" void nep_spin_launch_descriptor_v4(
 {
   nep_spin::CompiledLayout layout;
   if (layout.edge_cached && r12_plane_size > 0) {
-    float* cache = const_cast<float*>(descriptor_coefficients) +
-                   NUM_TYPES_JIT * NUM_TYPES_JIT * layout.channels * (SPIN_BASIS_SIZE_JIT + 1);
-    layout.edge_radial = cache;
-    nep_spin::cache_radial_edges<nep_spin::CompiledLayout, SPIN_BASIS_SIZE_JIT>
-      <<<(r12_plane_size + 127) / 128, 128>>>(
-        atom_count,
-        r12_plane_size,
-        NUM_TYPES_JIT,
-        type,
-        NN_spin,
-        NL_spin,
-        r12_spin,
-        spin_cutoff_pair,
-        descriptor_coefficients,
-        cache);
-    GPU_CHECK_KERNEL
+    layout.edge_radial = descriptor_coefficients + NUM_TYPES_JIT * NUM_TYPES_JIT * layout.channels *
+                                                     (SPIN_BASIS_SIZE_JIT + 1);
   }
 #ifdef NEP_SPIN_WIDE_FORWARD
   auto* radial = wide_radial;
@@ -100,35 +111,32 @@ extern "C" void nep_spin_launch_descriptor_v4(
 #endif
   constexpr bool warp =
     nep_spin::warp_training_forward(Compiled::lmax, Compiled::order, Compiled::soc);
-  constexpr int lanes = warp ? int(nep_spin::SpinProjection::width) : int(Compiled::tile);
-  nep_spin::descriptors<warp, false, warp>
-    <<<(atom_count * Compiled::channels * lanes + 63) / 64, 64>>>(
-      layout,
-      atom_count,
-      struct_dim,
-      NUM_TYPES_JIT,
-      SPIN_BASIS_SIZE_JIT,
-      Box{},
-      type,
-      spin_type_active,
-      position,
-      spin,
-      NN_spin,
-      NL_spin,
-      r12_spin,
-      r12_plane_size,
-      spin_cutoff_pair,
-      radial,
-      projection,
-      moments,
-      q,
-      forward,
-      fused_polynomial ? moments + size_t(atom_count) * Compiled::channels * Compiled::components
-                       : nullptr);
-  GPU_CHECK_KERNEL
+  nep_spin::descriptors<warp, false, warp>(
+    layout,
+    atom_count,
+    struct_dim,
+    NUM_TYPES_JIT,
+    SPIN_BASIS_SIZE_JIT,
+    Box{},
+    type,
+    spin_type_active,
+    position,
+    spin,
+    NN_spin,
+    NL_spin,
+    r12_spin,
+    r12_plane_size,
+    spin_cutoff_pair,
+    radial,
+    projection,
+    moments,
+    q,
+    forward,
+    fused_polynomial ? moments + size_t(atom_count) * Compiled::channels * Compiled::components
+                     : nullptr);
 }
 
-extern "C" void nep_spin_launch_force_v5(
+extern "C" __global__ void spin_force_jit(
   int atom_count,
   int struct_dim,
   const float* spin_cutoff_pair,
@@ -161,35 +169,32 @@ extern "C" void nep_spin_launch_force_v5(
 #endif
   // Retain training's neighbor-owned virial while sharing the MD polynomial adjoint.
   constexpr bool fuse = quadratic_training || fused_polynomial;
-  constexpr int batches = fuse ? (Compiled::channels + 2) / 3 : int(Compiled::channels);
-  nep_spin::forces<ForceLayout, false, quadratic_training, fuse, fused_polynomial, false, true>
-    <<<(atom_count * batches * ForceLayout::tile + 63) / 64, 64>>>(
-      layout,
-      atom_count,
-      struct_dim,
-      NUM_TYPES_JIT,
-      SPIN_BASIS_SIZE_JIT,
-      Box{},
-      type,
-      spin_type_active,
-      position,
-      spin,
-      NN_spin,
-      NL_spin,
-      r12_spin,
-      r12_plane_size,
-      spin_cutoff_pair,
-      radial,
-      projection,
-      moments,
-      Fp,
-      force,
-      mforce,
-      virial,
-      true,
-      nullptr,
-      transpose);
-  GPU_CHECK_KERNEL
+  nep_spin::forces<ForceLayout, false, quadratic_training, fuse, fused_polynomial, false, true>(
+    layout,
+    atom_count,
+    struct_dim,
+    NUM_TYPES_JIT,
+    SPIN_BASIS_SIZE_JIT,
+    Box{},
+    type,
+    spin_type_active,
+    position,
+    spin,
+    NN_spin,
+    NL_spin,
+    r12_spin,
+    r12_plane_size,
+    spin_cutoff_pair,
+    radial,
+    projection,
+    moments,
+    Fp,
+    force,
+    mforce,
+    virial,
+    true,
+    nullptr,
+    transpose);
 }
 
 #endif

@@ -244,7 +244,7 @@ NEP_VDW::Compiled_Kernel::Compiled_Kernel(const NEP_Compile_Config& config) : li
     return;
   }
   valid = common.load(library);
-  valid &= library.load_symbol("nep_train_launch_ann_vdw", ann_vdw_);
+  valid &= ann_vdw_.load(library, "ann_vdw_jit");
 }
 
 void NEP_VDW::Compiled_Kernel::launch_ann_vdw(
@@ -258,8 +258,7 @@ void NEP_VDW::Compiled_Kernel::launch_ann_vdw(
   float* C6,
   float* C6_derivative)
 {
-  check_nep_launch(
-    ann_vdw_(N, type, descriptors, q_scaler, parameters, pe, Fp, C6, C6_derivative), "ann_vdw_jit");
+  ann_vdw_(N, type, descriptors, q_scaler, parameters, pe, Fp, C6, C6_derivative);
 }
 
 void NEP_VDW::Compiled_Kernel::launch_force_vdw_radial(
@@ -280,28 +279,26 @@ void NEP_VDW::Compiled_Kernel::launch_force_vdw_radial(
   float* fz,
   float* virial)
 {
-  check_nep_launch(
-    common.force_radial_(
-      N,
-      NN_sum,
-      NN,
-      NL,
-      type,
-      x12,
-      y12,
-      z12,
-      parameters,
-      Fp,
-      nullptr,
-      nullptr,
-      C6_derivative,
-      D_C6,
-      0,
-      fx,
-      fy,
-      fz,
-      virial),
-    "force_vdw_radial_jit");
+  common.force_radial_(
+    N,
+    NN_sum,
+    NN,
+    NL,
+    type,
+    x12,
+    y12,
+    z12,
+    parameters,
+    Fp,
+    nullptr,
+    nullptr,
+    C6_derivative,
+    D_C6,
+    0,
+    fx,
+    fy,
+    fz,
+    virial);
 }
 
 void NEP_VDW::Compiled_Kernel::launch_force_vdw_angular(
@@ -323,29 +320,27 @@ void NEP_VDW::Compiled_Kernel::launch_force_vdw_angular(
   float* fz,
   float* virial)
 {
-  check_nep_launch(
-    common.force_angular_(
-      N,
-      NN_sum,
-      NN,
-      NL,
-      type,
-      x12,
-      y12,
-      z12,
-      parameters,
-      Fp,
-      nullptr,
-      nullptr,
-      C6_derivative,
-      D_C6,
-      sum_fxyz,
-      0,
-      fx,
-      fy,
-      fz,
-      virial),
-    "force_vdw_angular_jit");
+  common.force_angular_(
+    N,
+    NN_sum,
+    NN,
+    NL,
+    type,
+    x12,
+    y12,
+    z12,
+    parameters,
+    Fp,
+    nullptr,
+    nullptr,
+    C6_derivative,
+    D_C6,
+    sum_fxyz,
+    0,
+    fx,
+    fy,
+    fz,
+    virial);
 }
 
 void NEP_VDW::initialize_compiled_kernel(const NEP_Energy_Parameters& para)
@@ -988,6 +983,9 @@ void NEP_VDW::find_force(
 
   for (int device_id = 0; device_id < device_in_this_iter; ++device_id) {
     CHECK(gpuSetDevice(device_id));
+    if (compiled_kernel_) {
+      compiled_kernel_->library.select_device(device_id);
+    }
     auto& data = dataset[device_id];
     auto& neighbors = neighbor[device_id];
     auto& storage = nep_data[device_id];

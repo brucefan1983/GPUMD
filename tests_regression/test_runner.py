@@ -248,67 +248,35 @@ class RelationRunnerTests(unittest.TestCase):
     def test_nep_timing_lines_are_the_only_extra_stdout_noise(self):
         data = (
             b"Time used for initialization = 0.123 s.\n"
+            b"    Compilation time: 0.456 s.\n"
             b"kept line\n"
             b"Time used for training = 1.234 s.\n"
             b"Time used for predicting = 2.345 s.\n"
         )
         self.assertEqual(runner.normalize_stdout(data), b"kept line\n")
 
-    def test_nep_jit_neuron_format_normalization(self):
-        old = (
-            b"    types=2, dim=80, neurons=(30,0), n_max=(4,4), "
-            b"basis=(8,8), l_max=4."
+    def test_nep_jit_output_is_preserved(self):
+        data = (
+            b"Compile specialized NEP training kernels with NVRTC (sm_89).\n"
+            b"    types=2, dim=80, neurons=30, n_max=(4,4), basis=(8,8), l_max=4.\n"
+            b"Specialized NEP training kernels enabled (NVRTC).\n"
         )
-        new = old.replace(b"neurons=(30,0)", b"neurons=30")
-        prefix = b"Compile specialized NEP training kernels (sm_89).\n"
         for ending in (b"\n", b"\r\n", b""):
             with self.subTest(ending=ending):
-                expected = prefix + new + ending
-                self.assertEqual(runner.normalize_stdout(prefix + old + ending), expected)
-                self.assertEqual(runner.normalize_stdout(expected), expected)
-
-    def test_nep_jit_normalization_preserves_parameter_changes(self):
-        old = (
-            b"    types=2, dim=80, neurons=(30,0), n_max=(4,4), "
-            b"basis=(8,8), l_max=4.\n"
-        )
-        new = old.replace(b"neurons=(30,0)", b"neurons=30")
+                output = data.rstrip(b"\n") + ending
+                self.assertEqual(runner.normalize_stdout(output), output)
         for before, after in (
-            (b"types=2", b"types=3"),
-            (b"dim=80", b"dim=81"),
+            (b" with NVRTC", b""),
+            (b"sm_89", b"sm_80"),
+            (b"neurons=30", b"neurons=(30,0)"),
             (b"neurons=30", b"neurons=31"),
-            (b"n_max=(4,4)", b"n_max=(5,4)"),
-            (b"n_max=(4,4)", b"n_max=(4,5)"),
-            (b"basis=(8,8)", b"basis=(9,8)"),
-            (b"basis=(8,8)", b"basis=(8,9)"),
-            (b"l_max=4", b"l_max=5"),
+            (b"Specialized NEP training kernels enabled (NVRTC).\n", b""),
         ):
             with self.subTest(field=before):
                 self.assertNotEqual(
-                    runner.normalize_stdout(old),
-                    runner.normalize_stdout(new.replace(before, after)),
+                    runner.normalize_stdout(data),
+                    runner.normalize_stdout(data.replace(before, after)),
                 )
-
-    def test_nep_jit_normalization_preserves_other_text(self):
-        old = (
-            b"    types=2, dim=80, neurons=(30,0), n_max=(4,4), "
-            b"basis=(8,8), l_max=4.\n"
-        )
-        for data in (
-            old.replace(b"(30,0)", b"(30,1)"),
-            old.replace(b"(30,0)", b"(30,-1)"),
-            b"Error: " + old,
-            old.rstrip(b"\n") + b" unexpected\n",
-            old.rstrip(b"\n") + b"\xff\n",
-            b"neurons=(30,0)\n",
-        ):
-            with self.subTest(data=data):
-                self.assertEqual(runner.normalize_stdout(data), data)
-        self.assertNotEqual(
-            runner.normalize_stdout(old.replace(b"\n", b"\r\n")),
-            runner.normalize_stdout(old),
-        )
-        self.assertNotEqual(runner.normalize_stdout(old), b"")
 
     def test_nep_program_stages_input_as_nep_in(self):
         source_dir = self.invocation_root / "sources" / "nep_input"

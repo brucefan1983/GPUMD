@@ -19,105 +19,355 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "nep_compile.cuh"
-
-#include <cerrno>
-#include <cstdio>
 #include <cstdlib>
-#include <fstream>
 #include <iostream>
-#include <sstream>
-#include <string>
-
-#if !defined(USE_HIP) && !defined(_WIN32)
-#include <cuda_runtime.h>
-#include <dlfcn.h>
-#include <limits.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
 
 void warning_nep_compile(const std::string& message)
 {
   std::cerr << "Warning: NEP training specialization disabled: " << message << std::endl;
 }
 
+#if !defined(USE_HIP) && !defined(_WIN32)
+#include <cuda_runtime.h>
+#endif
+
+#if !defined(USE_HIP) && !defined(_WIN32) && defined(CUDART_VERSION) && CUDART_VERSION >= 11050
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cuda.h>
+#include <map>
+#include <nep_jit_sources_generated.cuh>
+#include <nvrtc.h>
+#include <vector>
+
 namespace
 {
-#if !defined(USE_HIP) && !defined(_WIN32)
-
-bool file_exists(const std::string& filename)
+std::string driver_error(CUresult result)
 {
-  std::ifstream input(filename.c_str(), std::ios::binary);
-  return input.good();
+  const char* message = nullptr;
+  cuGetErrorString(result, &message);
+  return message ? message : std::to_string(static_cast<int>(result));
 }
 
-std::string shell_quote(const std::string& text)
+bool check_driver(CUresult result, const std::string& operation)
 {
-  std::string result = "'";
-  for (const char c : text) {
-    if (c == '\'') {
-      result += "'\\''";
-    } else {
-      result += c;
+  if (result == CUDA_SUCCESS) {
+    return true;
+  }
+  warning_nep_compile(operation + ": " + driver_error(result));
+  return false;
+}
+
+bool check_runtime(cudaError_t result, const std::string& operation)
+{
+  if (result == cudaSuccess) {
+    return true;
+  }
+  warning_nep_compile(operation + ": " + cudaGetErrorString(result));
+  return false;
+}
+
+bool check_nvrtc(nvrtcResult result, const std::string& operation)
+{
+  if (result == NVRTC_SUCCESS) {
+    return true;
+  }
+  warning_nep_compile(operation + ": " + nvrtcGetErrorString(result));
+  return false;
+}
+
+class DeviceGuard
+{
+public:
+  DeviceGuard()
+  {
+    if (!check_runtime(cudaGetDevice(&original_), "cudaGetDevice")) {
+      original_ = -1;
     }
   }
-  result += "'";
-  return result;
-}
 
-std::string read_text_file(const std::string& filename)
-{
-  std::ifstream input(filename.c_str(), std::ios::binary);
-  if (!input.is_open()) {
-    return std::string();
-  }
-  std::ostringstream output;
-  output << input.rdbuf();
-  return output.str();
-}
-
-std::string get_gpumd_source_dir(const std::string& source_file)
-{
-  const char* source_env = std::getenv("GPUMD_SRC");
-  if (source_env != nullptr && source_env[0] != '\0') {
-    const std::string source_dir(source_env);
-    if (
-      file_exists(source_dir + "/utilities/nep_utilities.cuh") &&
-      file_exists(source_dir + "/" + source_file)) {
-      return source_dir;
+  ~DeviceGuard()
+  {
+    if (original_ >= 0) {
+      const cudaError_t result = cudaSetDevice(original_);
+      if (result != cudaSuccess) {
+        std::cerr << "Warning: NEP NVRTC could not restore GPU " << original_ << ": "
+                  << cudaGetErrorString(result) << std::endl;
+      }
     }
-    warning_nep_compile("GPUMD_SRC does not point to a valid GPUMD src directory.");
-    return std::string();
   }
 
-  char path[PATH_MAX];
-  const ssize_t size = readlink("/proc/self/exe", path, sizeof(path) - 1);
-  if (size <= 0) {
-    warning_nep_compile("Cannot determine the location of the nep executable.");
-    return std::string();
-  }
-  path[size] = '\0';
-
-  const std::string executable(path);
-  const size_t pos = executable.find_last_of('/');
-  if (pos == std::string::npos) {
-    warning_nep_compile("Cannot determine the GPUMD source directory.");
-    return std::string();
+  bool select(int device) const
+  {
+    return original_ >= 0 &&
+           check_runtime(cudaSetDevice(device), "cudaSetDevice on GPU " + std::to_string(device));
   }
 
-  const std::string source_dir = executable.substr(0, pos);
-  if (
-    !file_exists(source_dir + "/utilities/nep_utilities.cuh") ||
-    !file_exists(source_dir + "/" + source_file)) {
-    warning_nep_compile("Cannot find runtime-specialization sources next to the nep executable. "
-                        "Run nep from the compiled src tree or set GPUMD_SRC.");
-    return std::string();
+private:
+  int original_ = -1;
+};
+
+struct Program {
+  nvrtcProgram handle = nullptr;
+
+  ~Program()
+  {
+    if (handle) {
+      nvrtcDestroyProgram(&handle);
+    }
   }
-  return source_dir;
+};
+
+bool compile_cubin(
+  const char* source_name,
+  const char* source,
+  const std::vector<const char*>& names,
+  const std::vector<const char*>& texts,
+  int architecture,
+  std::vector<char>& cubin)
+{
+  Program program;
+  if (!check_nvrtc(
+        nvrtcCreateProgram(
+          &program.handle,
+          source,
+          source_name,
+          static_cast<int>(names.size()),
+          texts.data(),
+          names.data()),
+        "nvrtcCreateProgram")) {
+    return false;
+  }
+
+  const std::string target = "--gpu-architecture=sm_" + std::to_string(architecture);
+  const char* options[] = {target.c_str(), "--std=c++14", "--device-as-default-execution-space"};
+  const nvrtcResult result = nvrtcCompileProgram(
+    program.handle, static_cast<int>(sizeof(options) / sizeof(options[0])), options);
+  if (result != NVRTC_SUCCESS) {
+    size_t log_size = 0;
+    if (nvrtcGetProgramLogSize(program.handle, &log_size) == NVRTC_SUCCESS && log_size > 1) {
+      std::vector<char> log(log_size);
+      if (nvrtcGetProgramLog(program.handle, log.data()) == NVRTC_SUCCESS) {
+        std::cerr << log.data();
+      }
+    }
+    check_nvrtc(result, "nvrtcCompileProgram (sm_" + std::to_string(architecture) + ")");
+    return false;
+  }
+
+  size_t cubin_size = 0;
+  if (!check_nvrtc(nvrtcGetCUBINSize(program.handle, &cubin_size), "nvrtcGetCUBINSize")) {
+    return false;
+  }
+  if (cubin_size == 0) {
+    warning_nep_compile("NVRTC returned an empty CUBIN.");
+    return false;
+  }
+  cubin.resize(cubin_size);
+  return check_nvrtc(nvrtcGetCUBIN(program.handle, cubin.data()), "nvrtcGetCUBIN");
 }
-
-#endif
 } // namespace
+
+struct NEP_Compile::Impl {
+  struct Module {
+    CUmodule handle = nullptr;
+    std::vector<CUfunction> kernels;
+  };
+
+  std::vector<Module> modules;
+  std::vector<std::string> kernel_names;
+
+  ~Impl()
+  {
+    if (modules.empty()) {
+      return;
+    }
+    DeviceGuard guard;
+    for (size_t device = 0; device < modules.size(); ++device) {
+      if (modules[device].handle && guard.select(static_cast<int>(device))) {
+        const CUresult result = cuModuleUnload(modules[device].handle);
+        if (result != CUDA_SUCCESS) {
+          std::cerr << "Warning: NEP NVRTC could not unload module on GPU " << device << ": "
+                    << driver_error(result) << std::endl;
+        }
+      }
+    }
+  }
+};
+
+NEP_Compile::NEP_Compile(const NEP_Compile_Config& config)
+{
+  if (!validate_nep_compile_config(config)) {
+    return;
+  }
+  impl_.reset(new Impl);
+
+  const char* source = nullptr;
+  std::vector<const char*> names;
+  std::vector<const char*> texts;
+  for (const auto& entry : nep_jit_sources::sources) {
+    if (config.source_file == entry.name) {
+      source = entry.text;
+    } else if (entry.is_header) {
+      names.push_back(entry.name);
+      texts.push_back(entry.text);
+    }
+  }
+  if (!source) {
+    warning_nep_compile("Missing embedded JIT source " + config.source_file);
+    return;
+  }
+  const std::string config_text = make_nep_compile_config_text(config);
+  names.push_back("nep_special_config.cuh");
+  texts.push_back(config_text.c_str());
+
+  int device_count = 0;
+  if (!check_runtime(cudaGetDeviceCount(&device_count), "cudaGetDeviceCount")) {
+    return;
+  }
+  if (device_count < 1) {
+    warning_nep_compile("No CUDA device is visible.");
+    return;
+  }
+  if (!check_driver(cuInit(0), "cuInit")) {
+    return;
+  }
+
+  int num_supported = 0;
+  if (!check_nvrtc(nvrtcGetNumSupportedArchs(&num_supported), "nvrtcGetNumSupportedArchs")) {
+    return;
+  }
+  if (num_supported < 1) {
+    warning_nep_compile("NVRTC reports no supported GPU architectures.");
+    return;
+  }
+  std::vector<int> supported(num_supported);
+  if (!check_nvrtc(nvrtcGetSupportedArchs(supported.data()), "nvrtcGetSupportedArchs")) {
+    return;
+  }
+
+  std::vector<int> architectures(device_count);
+  for (int device = 0; device < device_count; ++device) {
+    cudaDeviceProp properties;
+    if (!check_runtime(cudaGetDeviceProperties(&properties, device), "cudaGetDeviceProperties")) {
+      return;
+    }
+    const int architecture = properties.major * 10 + properties.minor;
+    if (std::find(supported.begin(), supported.end(), architecture) == supported.end()) {
+      warning_nep_compile("NVRTC does not support sm_" + std::to_string(architecture) + ".");
+      return;
+    }
+    architectures[device] = architecture;
+  }
+
+  std::map<int, std::vector<char>> cubins;
+  for (const int architecture : architectures) {
+    if (cubins.count(architecture) != 0) {
+      continue;
+    }
+    printf(
+      "Compile specialized %s training kernels with NVRTC (sm_%d).\n",
+      config.model_name.c_str(),
+      architecture);
+    printf(
+      "    types=%d, dim=%d, neurons=%d, n_max=(%d,%d), "
+      "basis=(%d,%d), l_max=%d.\n",
+      config.num_types,
+      config.ann_dim,
+      config.num_neurons1,
+      config.n_max_radial,
+      config.n_max_angular,
+      config.basis_size_radial,
+      config.basis_size_angular,
+      config.L_max);
+    fflush(stdout);
+    const auto start = std::chrono::steady_clock::now();
+    if (!compile_cubin(
+          config.source_file.c_str(), source, names, texts, architecture, cubins[architecture])) {
+      return;
+    }
+    const double seconds =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    printf("    Compilation time: %.3f s.\n", seconds);
+  }
+
+  DeviceGuard guard;
+  impl_->modules.resize(device_count);
+  for (int device = 0; device < device_count; ++device) {
+    // Before CUDA 12, cudaSetDevice alone does not initialize the primary context.
+    if (
+      !guard.select(device) ||
+      !check_runtime(
+        cudaFree(nullptr), "Initialize CUDA context on GPU " + std::to_string(device)) ||
+      !check_driver(
+        cuModuleLoadData(&impl_->modules[device].handle, cubins.at(architectures[device]).data()),
+        "cuModuleLoadData on GPU " + std::to_string(device))) {
+      return;
+    }
+  }
+  valid_ = true;
+}
+
+NEP_Compile::~NEP_Compile() = default;
+
+bool NEP_Compile::load_kernel(const char* name, int& kernel)
+{
+  if (!valid_) {
+    return false;
+  }
+  DeviceGuard guard;
+  std::vector<CUfunction> functions(impl_->modules.size());
+  for (size_t device = 0; device < impl_->modules.size(); ++device) {
+    if (
+      !guard.select(static_cast<int>(device)) ||
+      !check_driver(
+        cuModuleGetFunction(&functions[device], impl_->modules[device].handle, name),
+        std::string("cuModuleGetFunction (") + name + ") on GPU " + std::to_string(device))) {
+      return false;
+    }
+  }
+  kernel = static_cast<int>(impl_->kernel_names.size());
+  impl_->kernel_names.emplace_back(name);
+  for (size_t device = 0; device < impl_->modules.size(); ++device) {
+    impl_->modules[device].kernels.push_back(functions[device]);
+  }
+  return true;
+}
+
+void NEP_Compile::launch(int kernel, int grid_size, int block_size, void** parameters) const
+{
+  const CUresult result = cuLaunchKernel(
+    impl_->modules[device_].kernels[kernel],
+    grid_size,
+    1,
+    1,
+    block_size,
+    1,
+    1,
+    0,
+    nullptr,
+    parameters,
+    nullptr);
+  if (result != CUDA_SUCCESS) {
+    std::cerr << "Specialized NVRTC kernel launch failed in " << impl_->kernel_names[kernel]
+              << " on GPU " << device_ << ": " << driver_error(result) << std::endl;
+    std::exit(1);
+  }
+#ifdef STRONG_DEBUG
+  const cudaError_t sync_error = cudaDeviceSynchronize();
+  if (sync_error != cudaSuccess) {
+    std::cerr << "Specialized NVRTC kernel execution failed in " << impl_->kernel_names[kernel]
+              << " on GPU " << device_ << ": " << cudaGetErrorString(sync_error) << std::endl;
+    std::exit(1);
+  }
+#endif
+}
+
+#else
+
+struct NEP_Compile::Impl {
+};
 
 NEP_Compile::NEP_Compile(const NEP_Compile_Config& config)
 {
@@ -128,223 +378,16 @@ NEP_Compile::NEP_Compile(const NEP_Compile_Config& config)
   (void)config;
   warning_nep_compile("nep_compile on is supported on Linux only.");
 #else
-  valid_ = compile(config);
-#endif
-}
-
-NEP_Compile::~NEP_Compile()
-{
-#if !defined(USE_HIP) && !defined(_WIN32)
-  if (library_ != nullptr) {
-    dlclose(library_);
-    library_ = nullptr;
-  }
-#endif
-  cleanup_files();
-}
-
-bool NEP_Compile::compile(const NEP_Compile_Config& config)
-{
-#if !defined(USE_HIP) && !defined(_WIN32)
-  if (!validate_nep_compile_config(config)) {
-    return false;
-  }
-
-  const std::string source_dir = get_gpumd_source_dir(config.source_file);
-  if (source_dir.empty()) {
-    return false;
-  }
-  const std::string specialized_file = source_dir + "/" + config.source_file;
-  const std::string config_text = make_nep_compile_config_text(config);
-
-  int device_count = 0;
-  cudaError_t error = cudaGetDeviceCount(&device_count);
-  if (error != cudaSuccess || device_count < 1) {
-    warning_nep_compile(
-      error == cudaSuccess ? "No CUDA device is visible." : cudaGetErrorString(error));
-    return false;
-  }
-
-  std::vector<int> architectures;
-  for (int device = 0; device < device_count; ++device) {
-    cudaDeviceProp properties;
-    error = cudaGetDeviceProperties(&properties, device);
-    if (error != cudaSuccess) {
-      warning_nep_compile(cudaGetErrorString(error));
-      return false;
-    }
-
-    const int architecture = properties.major * 10 + properties.minor;
-    bool found = false;
-    for (size_t i = 0; i < architectures.size(); ++i) {
-      if (architectures[i] == architecture) {
-        found = true;
-        break;
-      }
-    }
-    if (!found) {
-      architectures.push_back(architecture);
-    }
-  }
-
-  // Runtime specialization is intentionally non-persistent.
-  // Prefer TMPDIR supplied by the user/scheduler; fall back to /tmp.
-  const char* tmpdir_env = std::getenv("TMPDIR");
-  std::string tmp_base = (tmpdir_env != nullptr && tmpdir_env[0] != '\0') ? tmpdir_env : "/tmp";
-  while (tmp_base.size() > 1 && tmp_base.back() == '/') {
-    tmp_base.pop_back();
-  }
-
-  std::string temp_template = tmp_base + "/gpumd-nep-train-compile-XXXXXX";
-  std::vector<char> temp_buffer(temp_template.begin(), temp_template.end());
-  temp_buffer.push_back('\0');
-
-  char* temp_dir = mkdtemp(temp_buffer.data());
-  if (temp_dir == nullptr) {
-    warning_nep_compile(
-      "Cannot create the runtime-specialization temporary directory under " + tmp_base + ".");
-    return false;
-  }
-
-  temp_dir_ = temp_dir;
-  config_file_ = temp_dir_ + "/nep_special_config.cuh";
-  log_file_ = temp_dir_ + "/build.log";
-  library_file_ = temp_dir_ + "/nep_specialized.so";
-
-  {
-    std::ofstream output(config_file_.c_str());
-    if (!output.is_open()) {
-      cleanup_files();
-      warning_nep_compile("Cannot create nep_special_config.cuh.");
-      return false;
-    }
-    output << config_text;
-  }
-
-  const char* compiler_env = std::getenv("CUDACXX");
-  const std::string compiler =
-    (compiler_env != nullptr && compiler_env[0] != '\0') ? compiler_env : "nvcc";
-
-  std::ostringstream command;
-  command << shell_quote(compiler) << " -std=c++14 -O3";
-  for (size_t i = 0; i < architectures.size(); ++i) {
-    command << " -gencode=arch=compute_" << architectures[i] << ",code=sm_" << architectures[i];
-  }
-  command << " -shared -Xcompiler=-fPIC"
-          << " -DNEP_SPECIALIZED_RUNTIME_BUILD"
-          << " -I" << shell_quote(temp_dir_) << " -I" << shell_quote(source_dir) << " "
-          << shell_quote(specialized_file) << " -o " << shell_quote(library_file_) << " > "
-          << shell_quote(log_file_) << " 2>&1";
-
-  printf("Compile specialized %s training kernels (", config.model_name.c_str());
-  for (size_t i = 0; i < architectures.size(); ++i) {
-    if (i != 0) {
-      printf(", ");
-    }
-    printf("sm_%d", architectures[i]);
-  }
-  printf(").\n");
-  printf(
-    "    types=%d, dim=%d, neurons=%d, n_max=(%d,%d), "
-    "basis=(%d,%d), l_max=%d.\n",
-    config.num_types,
-    config.ann_dim,
-    config.num_neurons1,
-    config.n_max_radial,
-    config.n_max_angular,
-    config.basis_size_radial,
-    config.basis_size_angular,
-    config.L_max);
-  fflush(stdout);
-
-  const int status = std::system(command.str().c_str());
-  if (status != 0) {
-    const std::string log = read_text_file(log_file_);
-    if (!log.empty()) {
-      std::cerr << log;
-    }
-    cleanup_files();
-    warning_nep_compile("nvcc failed while compiling specialized NEP training kernels.");
-    return false;
-  }
-
-  library_ = dlopen(library_file_.c_str(), RTLD_NOW | RTLD_LOCAL);
-  if (library_ == nullptr) {
-    const char* error_message = dlerror();
-    const std::string message = (error_message == nullptr) ? "unknown dlopen error" : error_message;
-    cleanup_files();
-    warning_nep_compile("Cannot load the specialized NEP training library: " + message);
-    return false;
-  }
-
-  return true;
-#else
-  (void)config;
-  return false;
-#endif
-}
-
-void NEP_Compile::cleanup_files()
-{
-#if !defined(USE_HIP) && !defined(_WIN32)
-  if (!config_file_.empty()) {
-    std::remove(config_file_.c_str());
-    config_file_.clear();
-  }
-  if (!log_file_.empty()) {
-    std::remove(log_file_.c_str());
-    log_file_.clear();
-  }
-  if (!library_file_.empty()) {
-    std::remove(library_file_.c_str());
-    library_file_.clear();
-  }
-  if (!temp_dir_.empty()) {
-    rmdir(temp_dir_.c_str());
-    temp_dir_.clear();
+  if (validate_nep_compile_config(config)) {
+    warning_nep_compile("NVRTC specialization requires CUDA 11.5 or later on Linux.");
   }
 #endif
 }
 
-void check_nep_launch(const int error_code, const char* kernel_name)
-{
-#if !defined(USE_HIP) && !defined(_WIN32)
-  if (error_code != static_cast<int>(cudaSuccess)) {
-    std::cerr << "Specialized kernel launch failed in " << kernel_name << ": "
-              << cudaGetErrorString(static_cast<cudaError_t>(error_code)) << std::endl;
-    std::exit(1);
-  }
-#ifdef STRONG_DEBUG
-  const cudaError_t sync_error = cudaDeviceSynchronize();
-  if (sync_error != cudaSuccess) {
-    std::cerr << "Specialized kernel execution failed in " << kernel_name << ": "
-              << cudaGetErrorString(sync_error) << std::endl;
-    std::exit(1);
-  }
-#endif
-#else
-  (void)error_code;
-  (void)kernel_name;
-#endif
-}
+NEP_Compile::~NEP_Compile() = default;
 
-void* NEP_Compile::find_symbol(const char* name)
-{
-#if !defined(USE_HIP) && !defined(_WIN32)
-  if (library_ == nullptr) {
-    return nullptr;
-  }
-  dlerror();
-  void* function = dlsym(library_, name);
-  const char* error = dlerror();
-  if (error != nullptr || function == nullptr) {
-    warning_nep_compile(
-      std::string("Cannot find symbol ") + name + " in the specialized NEP library.");
-    return nullptr;
-  }
-  return function;
-#else
-  (void)name;
-  return nullptr;
+bool NEP_Compile::load_kernel(const char*, int&) { return false; }
+
+void NEP_Compile::launch(int, int, int, void**) const { std::abort(); }
+
 #endif
-}

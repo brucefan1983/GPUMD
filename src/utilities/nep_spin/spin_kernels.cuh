@@ -17,12 +17,16 @@
 // gradients.
 #pragma once
 #include "model/box.cuh"
-#include "spin_math.cuh"
-#include "spin_storage.cuh"
-#include "utilities/gpu_macro.cuh"
+#include "utilities/nep_spin/spin_math.cuh"
+#include "utilities/nep_spin/spin_storage.cuh"
+#include "utilities/nep_spin/spin_traits.cuh"
 #include "utilities/nep_spin/spin_warp.cuh"
-#include <type_traits>
-#include <utility>
+#ifndef __CUDACC_RTC__
+#include "utilities/gpu_macro.cuh"
+#define NEP_SPIN_KERNEL static __global__
+#else
+#define NEP_SPIN_KERNEL static __device__ __forceinline__
+#endif
 
 namespace nep_spin
 {
@@ -95,7 +99,7 @@ __device__ __forceinline__ void add_harmonic(int lmax, const Real* x, SpinValue<
 
 template <class Real, size_t... I>
 __device__ __forceinline__ void
-spherical_terms(int lmax, const Real* x, SpinValue<Real>* y, std::index_sequence<I...>)
+spherical_terms(int lmax, const Real* x, SpinValue<Real>* y, spin_traits::index_sequence<I...>)
 {
   int ordered[] = {0, (add_harmonic<I>(lmax, x, y), 0)...};
   (void)ordered;
@@ -112,13 +116,13 @@ __device__ __forceinline__ void add_harmonic_derivative(int count, SpinValue<Rea
 
 template <int H, class Real, size_t... I>
 __device__ __forceinline__ void
-spherical_derivatives(int count, SpinValue<Real>* y, std::index_sequence<I...>)
+spherical_derivatives(int count, SpinValue<Real>* y, spin_traits::index_sequence<I...>)
 {
   int ordered[] = {0, (add_harmonic_derivative<I, H>(count, y), 0)...};
   (void)ordered;
 }
 using HarmonicDerivativeIndices =
-  std::make_index_sequence<sizeof(harmonic_derivatives) / sizeof(HarmonicDerivative)>;
+  spin_traits::make_index_sequence<sizeof(harmonic_derivatives) / sizeof(HarmonicDerivative)>;
 
 template <bool Gradients, class Layout, class Real>
 __device__ __forceinline__ void spherical(Layout v, const Real* x, SpinValue<Real>* y)
@@ -130,7 +134,8 @@ __device__ __forceinline__ void spherical(Layout v, const Real* x, SpinValue<Rea
     else
       y[i].value = 0;
   }
-  spherical_terms(v.lmax, x, y, std::make_index_sequence<sizeof(harmonics) / sizeof(Harmonic)>{});
+  spherical_terms(
+    v.lmax, x, y, spin_traits::make_index_sequence<sizeof(harmonics) / sizeof(Harmonic)>{});
   if (Gradients)
     spherical_derivatives<Layout::harmonic_capacity>(
       (v.lmax + 1) * (v.lmax + 1), y, HarmonicDerivativeIndices{});
@@ -146,7 +151,7 @@ apply_harmonic_gradient(const Real* coeff, const Real* y, Real* grad)
 
 template <int H, class Real, size_t... I>
 __device__ __forceinline__ void
-harmonic_pull(const Real* coeff, const Real* y, Real* grad, std::index_sequence<I...>)
+harmonic_pull(const Real* coeff, const Real* y, Real* grad, spin_traits::index_sequence<I...>)
 {
   int ordered[] = {0, (apply_harmonic_gradient<I, H>(coeff, y, grad), 0)...};
   (void)ordered;
@@ -246,7 +251,7 @@ static __global__ void copy_spin_radial(int count, const float* src, Real* dst)
 // Materialize only the contracted value and derivative, not the much larger
 // basis/harmonic tables. All channels and both passes share each edge evaluation.
 template <class Layout, int Basis>
-static __global__ void cache_radial_edges(
+NEP_SPIN_KERNEL void cache_radial_edges(
   int n,
   int plane,
   int types,
@@ -326,7 +331,7 @@ __device__ inline void radial(
 }
 
 template <class Layout>
-struct CenterMomentRows : std::false_type {
+struct CenterMomentRows : spin_traits::false_type {
 };
 
 template <class Layout>
@@ -343,7 +348,7 @@ template <
   class Layout,
   class Real = float,
   class Output = float>
-static __global__ void descriptors(
+NEP_SPIN_KERNEL void descriptors(
   Layout v,
   int n,
   int structural_dim,
@@ -553,12 +558,12 @@ static __global__ void descriptors(
 }
 
 template <class Layout>
-__device__ __forceinline__ Term force_term(Layout v, int i, std::false_type)
+__device__ __forceinline__ Term force_term(Layout v, int i, spin_traits::false_type)
 {
   return v.term(i);
 }
 template <class Layout>
-__device__ __forceinline__ Term force_term(Layout v, int i, std::true_type)
+__device__ __forceinline__ Term force_term(Layout v, int i, spin_traits::true_type)
 {
   return v.quadratic_term(i);
 }
@@ -580,7 +585,7 @@ template <
   bool ReadRadial = false,
   bool CandidateWeights = false,
   class Real = float>
-static __global__ void forces(
+NEP_SPIN_KERNEL void forces(
   Layout v,
   int n,
   int structural_dim,
@@ -614,7 +619,7 @@ static __global__ void forces(
   // A single channel reuses less geometry; cap its live density matrix at 2 KiB.
   constexpr bool single_pull = Layout::tile == SpinProjection::width &&
                                Layout::harmonic_capacity * Layout::spin_capacity <= 512;
-  constexpr bool direct_pull = !Quadratic && std::is_same<Real, float>::value &&
+  constexpr bool direct_pull = !Quadratic && spin_traits::is_same<Real, float>::value &&
                                (FuseChannels || (CenterVirial && single_pull));
   static_assert(
     !FuseChannels || Quadratic || direct_pull, "channel fusion requires a tiled adjoint");
@@ -781,11 +786,12 @@ static __global__ void forces(
     } else if (!Quadratic || lane == 0) {
       const int first = shared_density ? adjoint_order[lane] : 0;
       const int end = shared_density ? adjoint_order[lane + 1] : v.term_count;
-      constexpr int term_unroll = Quadratic && !std::is_base_of<View, Layout>::value ? 512 : 1;
+      constexpr int term_unroll =
+        Quadratic && !spin_traits::is_base_of<View, Layout>::value ? 512 : 1;
 #pragma unroll term_unroll
       for (int t = first; t < end; ++t) {
         const int index = shared_density ? adjoint_order[t] : t;
-        const Term term = force_term(v, index, std::integral_constant<bool, Quadratic>{});
+        const Term term = force_term(v, index, spin_traits::integral_constant<bool, Quadratic>{});
         const Real adjoint =
           pull[term.output] * weights[term.path * v.channels + c] * term.coefficient;
         if (term.neighbor) {
@@ -1065,3 +1071,5 @@ static __global__ void forces(
       atomicAdd(mforce + d * n + i, -static_cast<double>(center_pull[d]));
 }
 } // namespace nep_spin
+
+#undef NEP_SPIN_KERNEL

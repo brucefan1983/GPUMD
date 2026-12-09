@@ -44,6 +44,38 @@ file(GLOB NEP_SOURCES
 add_executable(nep ${NEP_SOURCES})
 target_include_directories(nep PRIVATE src)
 target_link_libraries(nep PRIVATE CUDA::cublas CUDA::cusolver CUDA::cufft)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    if(CUDAToolkit_VERSION VERSION_GREATER_EQUAL "11.5")
+        # CMake 3.24 does not provide the NVRTC static imported targets.
+        # Find archives in the selected toolkit, not another CUDA installation.
+        find_library(NEP_NVRTC_STATIC NAMES nvrtc_static
+            HINTS "${CUDAToolkit_LIBRARY_DIR}" "${CUDAToolkit_TARGET_DIR}/lib"
+            NO_DEFAULT_PATH REQUIRED NO_CACHE)
+        find_library(NEP_NVRTC_BUILTINS_STATIC NAMES nvrtc-builtins_static
+            HINTS "${CUDAToolkit_LIBRARY_DIR}" "${CUDAToolkit_TARGET_DIR}/lib"
+            NO_DEFAULT_PATH REQUIRED NO_CACHE)
+        find_library(NEP_NVPTXCOMPILER_STATIC NAMES nvptxcompiler_static
+            HINTS "${CUDAToolkit_LIBRARY_DIR}" "${CUDAToolkit_TARGET_DIR}/lib"
+            NO_DEFAULT_PATH REQUIRED NO_CACHE)
+        target_link_libraries(nep PRIVATE
+            "${NEP_NVRTC_STATIC}" "${NEP_NVRTC_BUILTINS_STATIC}" "${NEP_NVPTXCOMPILER_STATIC}"
+            CUDA::cuda_driver Threads::Threads ${CMAKE_DL_LIBS} rt)
+
+        add_executable(nep_jit_embed EXCLUDE_FROM_ALL src/main_nep/common/embed_nep_jit.cpp)
+        set(NEP_JIT_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/src/main_nep/common/nep_jit_sources.txt")
+        set(NEP_JIT_HEADER "${CMAKE_CURRENT_BINARY_DIR}/nep_jit_sources_generated.cuh")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NEP_JIT_MANIFEST}")
+        file(STRINGS "${NEP_JIT_MANIFEST}" NEP_JIT_FILES)
+        list(TRANSFORM NEP_JIT_FILES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/src/")
+        add_custom_command(OUTPUT "${NEP_JIT_HEADER}"
+            COMMAND $<TARGET_FILE:nep_jit_embed> "${CMAKE_CURRENT_SOURCE_DIR}/src"
+                "${NEP_JIT_MANIFEST}" "${NEP_JIT_HEADER}"
+            DEPENDS nep_jit_embed "${NEP_JIT_MANIFEST}" ${NEP_JIT_FILES}
+            VERBATIM)
+        target_sources(nep PRIVATE "${NEP_JIT_HEADER}")
+        target_include_directories(nep BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    endif()
+endif()
 
 # --- nesk ---
 file(GLOB NESK_SOURCES src/main_nesk/*.cu)

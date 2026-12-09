@@ -15,10 +15,10 @@
 
 #pragma once
 #include "nep_compile_config.cuh"
+#include <memory>
 #include <string>
 
 void warning_nep_compile(const std::string& message);
-void check_nep_launch(int error_code, const char* kernel_name);
 
 class NEP_Compile
 {
@@ -28,22 +28,48 @@ public:
   NEP_Compile(const NEP_Compile&) = delete;
   NEP_Compile& operator=(const NEP_Compile&) = delete;
   bool is_valid() const { return valid_; }
+  bool load_kernel(const char* name, int& kernel);
+  void select_device(int device) { device_ = device; }
+  void launch(int kernel, int grid_size, int block_size, void** parameters) const;
 
-  template <typename T>
-  bool load_symbol(const char* name, T& function)
+private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+  bool valid_ = false;
+  int device_ = 0;
+};
+
+template <typename Function>
+class NEP_Compiled_Function;
+
+template <typename... Args>
+class NEP_Compiled_Function<void (*)(int, Args...)>
+{
+public:
+  bool load(NEP_Compile& library, const char* name, int block_size = 32, int threads_per_item = 1)
   {
-    function = reinterpret_cast<T>(find_symbol(name));
-    return function != nullptr;
+    library_ = &library;
+    block_size_ = block_size;
+    threads_per_item_ = threads_per_item;
+    kernel_ = -1;
+    return library.load_kernel(name, kernel_);
+  }
+
+  explicit operator bool() const { return kernel_ >= 0; }
+
+  void operator()(int N, Args... args) const
+  {
+    if (N == 0) {
+      return;
+    }
+    void* parameters[] = {&N, &args...};
+    const int grid_size = (static_cast<long long>(N) * threads_per_item_ - 1) / block_size_ + 1;
+    library_->launch(kernel_, grid_size, block_size_, parameters);
   }
 
 private:
-  bool valid_ = false;
-  void* library_ = nullptr;
-  std::string temp_dir_;
-  std::string config_file_;
-  std::string library_file_;
-  std::string log_file_;
-  bool compile(const NEP_Compile_Config& config);
-  void* find_symbol(const char* name);
-  void cleanup_files();
+  NEP_Compile* library_ = nullptr;
+  int kernel_ = -1;
+  int block_size_ = 32;
+  int threads_per_item_ = 1;
 };

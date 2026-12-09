@@ -186,17 +186,8 @@ for tests.
 Build baseline and candidate executables with matching toolchains, backends,
 architectures, and flags. Follow each suite's reproducibility requirements,
 including `-DDEBUG` for NEP differential training tests. Preserve the baseline
-and its matching source tree. Do not regenerate reference outputs from the
-candidate implementation or relax tolerances just to make a failure pass.
-
-When changing `nep` evaluation code that supports runtime specialization,
-compare native and specialized kernels on Linux with CUDA using identical
-parameters and descriptor scalers. Confirm that the specialized kernels
-compiled and loaded. Keep the matching source tree available. If needed,
-use `GPUMD_SRC` to select its `src/` directory and `CUDACXX` to select the
-CUDA compiler.
-Use fixed seeds for training comparisons and inspect physical predictions as
-well as losses: small floating-point changes can alter population ranking.
+executable and record its source revision. Do not regenerate reference outputs
+from the candidate implementation or relax tolerances just to make a failure pass.
 
 Record the commands, build configuration, and results. Distinguish passing,
 failing, skipped, and unrun checks. If suitable hardware or dependencies are

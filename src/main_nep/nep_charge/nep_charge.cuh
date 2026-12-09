@@ -129,9 +129,9 @@ private:
     NEP_Compile library;
     NEP_Compiled_Kernels common;
     NEP_Compiled_BEC bec;
-    using AnnChargeFunction = int (*)(
+    using AnnChargeFunction = void (*)(
       int, const int*, const float*, const float*, const float*, double*, float*, float*, float*);
-    AnnChargeFunction ann_charge_ = nullptr;
+    NEP_Compiled_Function<AnnChargeFunction> ann_charge_;
     bool valid = false;
     explicit Compiled_Kernel(const NEP_Compile_Config& config);
     bool is_valid() const { return valid; }

@@ -121,9 +121,7 @@ command](gpumd/README.md#fixed-topology-molecular-dynamics).
 The NEP training cases start from scratch and rely on deterministic SNES
 initialization. Build both baseline and candidate `nep` executables with `-DDEBUG`.
 The training inputs intentionally leave `nep_compile` at its default `on` value so
-runtime-specialized training kernels are part of the regression path. Each `nep`
-executable should remain in its corresponding compiled `src` tree so runtime
-specialization finds the matching `main_nep/nep_specialized.cu` and utilities.
+runtime-specialized training kernels are part of the regression path.
 The package is designed for deterministic single-GPU execution. By default the runner exposes the first
 device already selected by `CUDA_VISIBLE_DEVICES` or `HIP_VISIBLE_DEVICES`, or
 device `0` when neither variable is set. Use `--device` to select another

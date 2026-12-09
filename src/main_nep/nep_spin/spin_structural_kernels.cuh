@@ -20,10 +20,7 @@ Major contributors:
 
 #pragma once
 
-namespace
-{
 constexpr int structural_radial_lanes = 8;
-constexpr int structural_radial_block_size = 128;
 
 __device__ __forceinline__ unsigned structural_radial_mask()
 {
@@ -41,7 +38,7 @@ structural_radial_basis(int center_type, int neighbor_type, float x, float y, fl
   find_fn(BASIS_SIZE_RADIAL_JIT, inverse_cutoff, distance, cutoff_value, basis);
 }
 
-__global__ void spin_structural_radial_descriptor(
+extern "C" __global__ void spin_structural_radial_descriptor(
   int count,
   const int* offsets,
   const int* neighbors,
@@ -100,7 +97,7 @@ __global__ void spin_structural_radial_descriptor(
   }
 }
 
-__global__ void spin_structural_radial_force(
+extern "C" __global__ void spin_structural_radial_force(
   int count,
   const int* offsets,
   const int* neighbors,
@@ -111,6 +108,11 @@ __global__ void spin_structural_radial_force(
   const float* z,
   const float* parameters,
   const float* descriptor_gradient,
+  const float*,
+  const float*,
+  const float*,
+  const float*,
+  int,
   float* fx,
   float* fy,
   float* fz,
@@ -208,7 +210,7 @@ __global__ void spin_structural_radial_force(
   }
 }
 
-static __global__ void spin_structural_angular_descriptor(
+extern "C" __global__ void spin_structural_angular_descriptor(
   const int N,
   const int* NN_sum,
   const int* NN,
@@ -301,86 +303,4 @@ static __global__ void spin_structural_angular_descriptor(
       descriptors[n1 + (DIM_RADIAL_JIT + ln) * N] = q[ln];
     }
   }
-}
-
-} // namespace
-
-extern "C" int nep_train_launch_descriptor_angular(
-  int N,
-  const int* NN_sum,
-  const int* NN,
-  const int* NL,
-  const int* type,
-  const float* x12,
-  const float* y12,
-  const float* z12,
-  const float* parameters,
-  float* descriptors,
-  float* sum_fxyz)
-{
-  const int block_size = 32;
-  const int grid_size = (N - 1) / block_size + 1;
-  spin_structural_angular_descriptor<<<grid_size, block_size>>>(
-    N, NN_sum, NN, NL, type, x12, y12, z12, parameters, descriptors, sum_fxyz);
-  return static_cast<int>(cudaGetLastError());
-}
-
-extern "C" int nep_train_launch_descriptor_radial(
-  int count,
-  const int* offsets,
-  const int* neighbors,
-  const int* neighbor_index,
-  const int* type,
-  const float* x,
-  const float* y,
-  const float* z,
-  const float* parameters,
-  float* descriptors)
-{
-  constexpr int atoms_per_block = structural_radial_block_size / structural_radial_lanes;
-  const int blocks = (count + atoms_per_block - 1) / atoms_per_block;
-  spin_structural_radial_descriptor<<<blocks, structural_radial_block_size>>>(
-    count, offsets, neighbors, neighbor_index, type, x, y, z, parameters, descriptors);
-  return static_cast<int>(cudaGetLastError());
-}
-
-extern "C" int nep_train_launch_force_radial(
-  int count,
-  const int* offsets,
-  const int* neighbors,
-  const int* neighbor_index,
-  const int* type,
-  const float* x,
-  const float* y,
-  const float* z,
-  const float* parameters,
-  const float* descriptor_gradient,
-  const float*,
-  const float*,
-  const float*,
-  const float*,
-  int,
-  float* fx,
-  float* fy,
-  float* fz,
-  float* virial)
-{
-  constexpr int atoms_per_block = structural_radial_block_size / structural_radial_lanes;
-  const int blocks = (count + atoms_per_block - 1) / atoms_per_block;
-  spin_structural_radial_force<<<blocks, structural_radial_block_size>>>(
-    count,
-    offsets,
-    neighbors,
-    neighbor_index,
-    type,
-    x,
-    y,
-    z,
-    parameters,
-    descriptor_gradient,
-    fx,
-    fy,
-    fz,
-    virial);
-  return static_cast<int>(cudaGetLastError());
 }

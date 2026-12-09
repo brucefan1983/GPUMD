@@ -15,8 +15,10 @@
 
 // Chengbing Chen: GPU storage and indexing for packed spin projections.
 #pragma once
-#include "spin_layout.cuh"
+#include "utilities/nep_spin/spin_layout.cuh"
+#ifndef __CUDACC_RTC__
 #include "utilities/gpu_vector.cuh"
+#endif
 
 namespace nep_spin
 {
@@ -69,6 +71,7 @@ struct ProjectionView {
     return m;
   }
 };
+#ifndef __CUDACC_RTC__
 struct ProjectionStorage {
   GPU_Vector<ProjectionRow> rows;
   GPU_Vector<ProjectionTerm> terms;
@@ -190,4 +193,5 @@ struct Storage {
       count};
   }
 };
+#endif
 } // namespace nep_spin

@@ -42,15 +42,11 @@ IGNORED_STDOUT_LINES = (
     re.compile(rb"^\s*Time used(?: for this run)?\s*=.*$"),
     re.compile(rb"^\s*Time used for (?:initialization|training|predicting)\s*=.*$"),
     re.compile(rb"^\s*Speed of this run\s*=.*$"),
+    re.compile(rb"^    Compilation time: [0-9]+\.[0-9]+ s\.$"),
 )
 IGNORED_STDERR_LINES = (
     re.compile(rb"^\s*File:\s+.*$"),
     re.compile(rb"^\s*Line:\s+\d+\s*$"),
-)
-NEP_JIT_STDOUT_NEURONS = re.compile(
-    rb"^(    types=[0-9]+, dim=[0-9]+, neurons=)\(([0-9]+),0\)"
-    rb"(, n_max=\([0-9]+,[0-9]+\), basis=\([0-9]+,[0-9]+\), l_max=[0-9]+\.\r?$)",
-    re.MULTILINE,
 )
 
 
@@ -1217,9 +1213,8 @@ def filter_stream_lines(
 
 
 def normalize_stdout(data: bytes) -> bytes:
-    """Remove declared metadata and normalize the NEP JIT neuron field."""
-    data = filter_stream_lines(data, IGNORED_STDOUT_LINES)
-    return NEP_JIT_STDOUT_NEURONS.sub(rb"\g<1>\g<2>\g<3>", data)
+    """Remove declared metadata."""
+    return filter_stream_lines(data, IGNORED_STDOUT_LINES)
 
 
 def normalize_stderr(data: bytes) -> bytes:

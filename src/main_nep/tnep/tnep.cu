@@ -252,8 +252,8 @@ TNEP::Compiled_Kernel::Compiled_Kernel(const NEP_Compile_Config& config) : libra
     return;
   }
   valid = common.load(library);
-  valid &= library.load_symbol("nep_train_launch_ann_nep", ann_nep_);
-  valid &= library.load_symbol("nep_train_launch_ann_tnep_pol", ann_tnep_pol_);
+  valid &= ann_nep_.load(library, "ann_nep_jit");
+  valid &= ann_tnep_pol_.load(library, "ann_tnep_pol_jit");
 }
 
 void TNEP::Compiled_Kernel::launch_ann(
@@ -265,7 +265,7 @@ void TNEP::Compiled_Kernel::launch_ann(
   double* pe,
   float* Fp)
 {
-  check_nep_launch(ann_nep_(N, type, descriptors, q_scaler, parameters, pe, Fp), "ann_nep_jit");
+  ann_nep_(N, type, descriptors, q_scaler, parameters, pe, Fp);
 }
 
 void TNEP::Compiled_Kernel::launch_ann_tnep_pol(
@@ -277,8 +277,7 @@ void TNEP::Compiled_Kernel::launch_ann_tnep_pol(
   float* virial,
   float* Fp)
 {
-  check_nep_launch(
-    ann_tnep_pol_(N, type, descriptors, q_scaler, parameters, virial, Fp), "ann_tnep_pol_jit");
+  ann_tnep_pol_(N, type, descriptors, q_scaler, parameters, virial, Fp);
 }
 
 void TNEP::Compiled_Kernel::launch_force_tnep_radial(
@@ -298,28 +297,26 @@ void TNEP::Compiled_Kernel::launch_force_tnep_radial(
   float* fz,
   float* virial)
 {
-  check_nep_launch(
-    common.force_radial_(
-      N,
-      NN_sum,
-      NN,
-      NL,
-      type,
-      x12,
-      y12,
-      z12,
-      parameters,
-      Fp,
-      nullptr,
-      nullptr,
-      nullptr,
-      nullptr,
-      is_dipole ? 1 : 0,
-      fx,
-      fy,
-      fz,
-      virial),
-    "force_tnep_radial_jit");
+  common.force_radial_(
+    N,
+    NN_sum,
+    NN,
+    NL,
+    type,
+    x12,
+    y12,
+    z12,
+    parameters,
+    Fp,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    is_dipole ? 1 : 0,
+    fx,
+    fy,
+    fz,
+    virial);
 }
 
 void TNEP::Compiled_Kernel::launch_force_tnep_angular(
@@ -340,29 +337,27 @@ void TNEP::Compiled_Kernel::launch_force_tnep_angular(
   float* fz,
   float* virial)
 {
-  check_nep_launch(
-    common.force_angular_(
-      N,
-      NN_sum,
-      NN,
-      NL,
-      type,
-      x12,
-      y12,
-      z12,
-      parameters,
-      Fp,
-      nullptr,
-      nullptr,
-      nullptr,
-      nullptr,
-      sum_fxyz,
-      is_dipole ? 1 : 0,
-      fx,
-      fy,
-      fz,
-      virial),
-    "force_tnep_angular_jit");
+  common.force_angular_(
+    N,
+    NN_sum,
+    NN,
+    NL,
+    type,
+    x12,
+    y12,
+    z12,
+    parameters,
+    Fp,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    sum_fxyz,
+    is_dipole ? 1 : 0,
+    fx,
+    fy,
+    fz,
+    virial);
 }
 
 void TNEP::initialize_compiled_kernel(const TNEP_Parameters& para)
@@ -923,6 +918,9 @@ void TNEP::find_force(
 
   for (int device_id = 0; device_id < device_in_this_iter; ++device_id) {
     CHECK(gpuSetDevice(device_id));
+    if (compiled_kernel_) {
+      compiled_kernel_->library.select_device(device_id);
+    }
     neighbor[device_id].prepare(para, dataset[device_id], device_id);
 
     compute_descriptors(

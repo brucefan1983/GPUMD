@@ -18,7 +18,7 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#ifdef NEP_SPECIALIZED_RUNTIME_BUILD
+#ifdef __CUDACC_RTC__
 #define HAS_CHARGE_JIT 1
 #define HAS_VDW_JIT 0
 #define TENSOR_VIRIAL_JIT 0
@@ -26,7 +26,7 @@ Major contributors:
 #include "main_nep/common/nep_bec_specialized.cuh"
 #include "main_nep/common/nep_specialized.cuh"
 
-static __global__ void ann_charge_jit(
+extern "C" __global__ void ann_charge_jit(
   const int N,
   const int* type,
   const float* descriptors,
@@ -71,22 +71,4 @@ static __global__ void ann_charge_jit(
   }
 }
 
-extern "C" int nep_train_launch_ann_charge(
-  int N,
-  const int* type,
-  const float* descriptors,
-  const float* q_scaler,
-  const float* parameters,
-  double* pe,
-  float* Fp,
-  float* charge,
-  float* charge_derivative)
-{
-  const int block_size = 32;
-  const int grid_size = (N - 1) / block_size + 1;
-  ann_charge_jit<<<grid_size, block_size>>>(
-    N, type, descriptors, q_scaler, parameters, pe, Fp, charge, charge_derivative);
-  return static_cast<int>(cudaGetLastError());
-}
-
-#endif // NEP_SPECIALIZED_RUNTIME_BUILD
+#endif // __CUDACC_RTC__

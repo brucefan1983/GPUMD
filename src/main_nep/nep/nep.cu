@@ -109,6 +109,9 @@ void NEP::initialize_compiled_kernel(const NEP_Potential_Parameters& para)
     compiled_kernel_.reset(new NEP_Compiled_Evaluation(make_compile_config(para)));
     if (!compiled_kernel_->is_valid()) {
       compiled_kernel_.reset();
+      printf("Use generic NEP training kernels.\n");
+    } else {
+      printf("Specialized NEP training kernels enabled (NVRTC).\n");
     }
   }
 }
@@ -129,6 +132,9 @@ void NEP::find_force(
 
   for (int device_id = 0; device_id < device_in_this_iter; ++device_id) {
     CHECK(gpuSetDevice(device_id));
+    if (compiled_kernel_) {
+      compiled_kernel_->library.select_device(device_id);
+    }
     neighbor[device_id].prepare(para, dataset[device_id], device_id);
 
     compute_nep_descriptors(

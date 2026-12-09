@@ -44,7 +44,7 @@ inline std::string compile_layout(const Layout& v, int soc, const char* table = 
   };
   count("edge_cached", v.lmax == 2 && v.order == 2 ? 1 : 0);
   out << "const float* edge_radial = nullptr;\n";
-  count("tile", v.lmax == 2 && v.order == 2 ? 2 : 1);
+  count("tile", training_tile(v.lmax, v.order));
   count("channels", v.channels);
   count("lmax", v.lmax);
   count("order", v.order);

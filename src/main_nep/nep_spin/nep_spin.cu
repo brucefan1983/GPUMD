@@ -255,6 +255,12 @@ void NEP_Spin_Model::find_force(
 
   for (int device_id = 0; device_id < device_in_this_iter; ++device_id) {
     CHECK(gpuSetDevice(device_id));
+    if (compiled_kernel_) {
+      compiled_kernel_->library.select_device(device_id);
+    }
+    if (compiled_spin_) {
+      compiled_spin_->select_device(device_id);
+    }
     neighbor[device_id].prepare(para, dataset[device_id], device_id);
 
     compute_nep_descriptors(

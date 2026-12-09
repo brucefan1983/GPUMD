@@ -124,11 +124,11 @@ private:
     NEP_Compile library;
     NEP_Compiled_Kernels common;
     using AnnNepFunction =
-      int (*)(int, const int*, const float*, const float*, const float*, double*, float*);
+      void (*)(int, const int*, const float*, const float*, const float*, double*, float*);
     using AnnTnepPolFunction =
-      int (*)(int, const int*, const float*, const float*, const float*, float*, float*);
-    AnnNepFunction ann_nep_ = nullptr;
-    AnnTnepPolFunction ann_tnep_pol_ = nullptr;
+      void (*)(int, const int*, const float*, const float*, const float*, float*, float*);
+    NEP_Compiled_Function<AnnNepFunction> ann_nep_;
+    NEP_Compiled_Function<AnnTnepPolFunction> ann_tnep_pol_;
     bool valid = false;
     explicit Compiled_Kernel(const NEP_Compile_Config& config);
     bool is_valid() const { return valid; }
