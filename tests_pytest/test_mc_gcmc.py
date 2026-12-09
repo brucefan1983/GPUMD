@@ -1,11 +1,12 @@
-"""Grand canonical MC (`mc gcmc`): input checks, the sub-run driver, and the chemical-potential
-limits of the insertion and deletion acceptance.
+"""Grand canonical MC (`mc gcmc`): input checks, the sub-run driver, the chemical-potential
+limits of the insertion and deletion acceptance, and the energy change of a trial.
 
 The 1024-atom diamond cell (the 16-atom fixture repeated 4 x 4 x 4) is about 16.5 A thick, so it is
 not a small box for the 7 A radial cutoff of nep_C.txt. The run of 30 steps is split into three
 sub-runs of 10 steps, each followed by one call of the trials.
 """
 import re
+import shutil
 import subprocess
 
 import numpy as np
@@ -13,11 +14,12 @@ import pytest
 from ase.build import bulk
 from ase.io import read
 
-from conftest import MODELS_DIR, make_bulk_C
+from conftest import MODELS_DIR, make_bulk_C, make_bulk_perovskite
 
 N_REAL = 1024
 NUM_SWEEPS = 20
 NUM_ACTIVE_CELLS = 1
+ENERGY_TOLERANCE = 1e-3
 
 
 def _write_atoms(path, atoms, labels=None, pbc='T T T'):
@@ -565,3 +567,97 @@ def test_gcmc_auto_e0_cancels_the_energy_reference(tmp_path, gpumd_command, mc_l
     e0_with, mcmd_with = outputs[1000.0]
     assert e0_with - e0_without == pytest.approx(1000.0, abs=1e-2)
     np.testing.assert_array_equal(mcmd_with, mcmd_without)
+
+
+def _typewise_cutoff_potential():
+    potential = (MODELS_DIR / 'nep_BaTiO3.txt').read_text()
+    assert 'cutoff 6 4 86 26\n' in potential
+    assert 'energy_reference 0 0 0\n' in potential
+    return potential.replace('cutoff 6 4 86 26\n', 'cutoff 6 4 5 4 4.5 3.5 86 26\n').replace(
+        'energy_reference 0 0 0\n', 'energy_reference -1.5 -2.5 -3.5\n'
+    )
+
+
+ENERGY_SYSTEMS = {
+    'C': (
+        lambda: (MODELS_DIR / 'nep_C.txt').read_text(),
+        lambda: make_bulk_C().repeat(4),
+        'C 12.011',
+    ),
+    'BaTiO3': (
+        _typewise_cutoff_potential,
+        lambda: make_bulk_perovskite().repeat(2),
+        'O 15.999',
+    ),
+    'BaO': (
+        _typewise_cutoff_potential,
+        lambda: bulk('BaO', 'rocksalt', a=5.52, cubic=True).repeat(3),
+        'O 15.999',
+    ),
+}
+
+
+def _single_trial(run_dir, gpumd_command, potential, atoms, species, mu, insertion, parallel):
+    run_dir.mkdir()
+    (run_dir / 'nep.txt').write_text(potential)
+    _write_atoms(run_dir / 'model.xyz', atoms)
+    symbol, mass = species.split()
+    a_plus = 0.999 if insertion else 0.001
+    n_sep = 2 if parallel else 1
+    option = ' parallel' if parallel else ''
+    (run_dir / 'run.in').write_text(
+        'potential nep.txt\n'
+        'time_step 0.000001\n'
+        'ensemble nve\n'
+        f'mc gcmc 1 1 0.001 0.001 {a_plus} {n_sep} 1 {symbol} {mu:.10f} {mass} 0 seed 3{option}\n'
+        'dump_thermo 1\n'
+        'run 1\n'
+    )
+    result = subprocess.run([gpumd_command], cwd=run_dir, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    mcmd = _read_mcmd(run_dir / 'mcmd.out')
+    assert mcmd.shape[0] == 1 and mcmd[0, 2] == 1
+    return mcmd[0, 1] == 1.0
+
+
+def _potential_energy(run_dir, gpumd_command):
+    (run_dir / 'run.in').write_text(
+        'potential nep.txt\ntime_step 0.000001\nensemble nve\ndump_thermo 1\nrun 1\n'
+    )
+    result = subprocess.run([gpumd_command], cwd=run_dir, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return np.loadtxt(run_dir / 'thermo.out', ndmin=2)[0, 2]
+
+
+@pytest.mark.parametrize('parallel', [False, True], ids=['serial', 'parallel'])
+@pytest.mark.parametrize('insertion', [True, False], ids=['insertion', 'deletion'])
+@pytest.mark.parametrize('system', list(ENERGY_SYSTEMS))
+def test_gcmc_energy_change_matches_the_full_system_energy(
+    tmp_path, gpumd_command, system, insertion, parallel
+):
+    """At T = 0.001 K and e0 = 0, a trial is accepted only on one side of mu = dU (insertion) or
+    mu = -dU (deletion), so rerunning the same trial at mu on both sides of the full-system dU
+    pins the local energy change of the trial to it. BaTiO3 and BaO use species-dependent cutoffs,
+    and BaO also a compact model without Ti, which renumbers O."""
+    make_potential, make_atoms, species = ENERGY_SYSTEMS[system]
+    potential = make_potential()
+    atoms = make_atoms()
+
+    def accepted(name, mu):
+        return _single_trial(
+            tmp_path / name, gpumd_command, potential, atoms, species, mu, insertion, parallel
+        )
+
+    sign = 1.0 if insertion else -1.0
+    assert accepted('forced', sign * 1e6)
+    energy_before = np.loadtxt(tmp_path / 'forced' / 'thermo.out', ndmin=2)[0, 2]
+    after_dir = tmp_path / 'after'
+    after_dir.mkdir()
+    (after_dir / 'nep.txt').write_text(potential)
+    shutil.copy(tmp_path / 'forced' / 'model.xyz', after_dir / 'model.xyz')
+    delta_u = _potential_energy(after_dir, gpumd_command) - energy_before
+
+    threshold = sign * delta_u
+    tolerance = max(ENERGY_TOLERANCE, 1e-5 * abs(delta_u))
+    assert accepted('above', threshold + tolerance) == insertion
+    assert accepted('below', threshold - tolerance) != insertion
