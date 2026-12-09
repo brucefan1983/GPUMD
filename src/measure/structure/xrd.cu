@@ -601,7 +601,13 @@ XRD::XRD(const std::vector<std::string>& tokens, const std::vector<Group>& group
 XRD::~XRD() = default;
 
 void XRD::pre_run(
-  int number_of_steps, double, Integrate&, std::vector<Group>& groups, Atom& atom, Box& box, Force&)
+  const int number_of_steps,
+  const double,
+  Integrate&,
+  std::vector<Group>& groups,
+  Atom& atom,
+  Box& box,
+  Force&)
 {
   if (interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("compute_xrd interval exceeds the number of run steps.");
@@ -616,7 +622,7 @@ void XRD::pre_run(
     PRINT_INPUT_ERROR("compute_xrd requires a nonempty atom selection.");
   }
 
-  storage_->cpu_factors.resize(atom.cpu_type_size.size());
+  storage_->cpu_factors.resize(atom.type_symbols.size());
   storage_->factor_initialized.assign(storage_->cpu_factors.size(), false);
   storage_->factors.resize(storage_->cpu_factors.size());
   update_factors(atom, groups);
@@ -643,7 +649,7 @@ void XRD::update_factors(const Atom& atom, const std::vector<Group>& groups)
     const int j = indices ? indices[i] : i;
     const int type = atom.cpu_type[j];
     if (!storage_->factor_initialized[type]) {
-      const auto& element = atom.cpu_atom_symbol[j];
+      const auto& element = atom.type_symbols[type];
       const FormFactor* factor = find_builtin_form_factor(element);
       if (!factor) {
         const std::string error = "No built-in compute_xrd form factor for " + element + ".";
@@ -764,17 +770,14 @@ void XRD::update_mesh(const Box& box)
 }
 
 void XRD::end_of_step(
-  int,
-  int step,
-  int,
-  int,
-  double,
-  double,
+  const int,
+  const int step,
+  const double,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& groups,
-  GPU_Vector<double>&,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>&,
   Force&)
 {
   if ((step + 1) % interval_) {

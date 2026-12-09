@@ -50,8 +50,6 @@ struct NEP_Charge_Replica_Data {
 class NEP_Charge_Replica_Model : public Potential
 {
 public:
-  using Potential::compute;
-
   struct ParaMB {
     int charge_mode = 0;
     bool use_typewise_cutoff_zbl = false;
@@ -110,13 +108,16 @@ public:
   };
 
   virtual ~NEP_Charge_Replica_Model(void);
-  virtual void compute(
+  void compute(
+    const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
+    GPU_Vector<double>& virial,
+    const std::vector<Group>&,
+    const float) override;
 
 protected:
   // verbose = false skips the model and PPPM mesh information, e.g. for all but one of
@@ -133,8 +134,8 @@ protected:
   // Global (candidate) neighbor list for the large-box path, provided by the derived class
   // on its stream.
   virtual void update_candidate_neighbors(
+    const int N,
     Box& box,
-    const GPU_Vector<int>& type,
     const GPU_Vector<double>& position_per_atom,
     const int*& NN,
     const int*& NL) = 0;
@@ -150,6 +151,7 @@ protected:
   void update_potential(float* parameters, ANN& ann);
 
   void compute_small_box(
+    const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
@@ -158,6 +160,7 @@ protected:
     GPU_Vector<double>& virial);
 
   void compute_large_box(
+    const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,

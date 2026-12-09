@@ -38,7 +38,7 @@ def test_md_wall(tmp_path, length):
 @pytest.mark.skipif(not NEP.is_file(), reason='NEP executable unavailable')
 @pytest.mark.parametrize('compile_', [0, 1])
 def test_prediction_wall(tmp_path, compile_):
-    config = INPUT.format(C=3, L=2, S=2).replace('type 3 Fe Bi O', 'type 2 Fe Ge')
+    config = INPUT.format(N=2, L=2, S=2).replace('type 3 Fe Bi O', 'type 2 Fe Ge')
     config += f'nep_compile {compile_}\n'
     case = tmp_path / 'predict'
     xyz = training_xyz(geometry(24))

@@ -148,7 +148,7 @@ void Ensemble_TI::init(const Atom& atom, const GPU_Vector<double>& thermo)
   gpu_k.resize(N);
   cpu_k.resize(N);
   for (int i = 0; i < N; i++) {
-    std::string ele = atom.cpu_atom_symbol[i];
+    const auto& ele = atom.get_symbol(i);
     if (spring_map.find(ele) == spring_map.end())
       PRINT_INPUT_ERROR("You must specify the spring constants for all the elements.");
     cpu_k[i] = spring_map[ele];

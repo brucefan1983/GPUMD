@@ -24,6 +24,7 @@ Major contributors:
 #include "box.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -133,16 +134,71 @@ const std::map<std::string, double> MASS_TABLE{
   {"No", 259},
   {"Lr", 262}};
 
-double Atom::default_mass(const std::string& symbol) { return MASS_TABLE.at(symbol); }
-
-int Atom::number_of_type(std::string& symbol)
+double Atom::default_mass(const std::string& symbol)
 {
-  int sum = 0;
-  for (int i = 0; i < number_of_atoms; i++) {
-    if (cpu_atom_symbol[i] == symbol)
-      sum++;
+  const auto it = MASS_TABLE.find(symbol);
+  if (it == MASS_TABLE.end()) {
+    const auto message =
+      "No default mass for atom symbol " + symbol + ". Specify the atom mass explicitly.";
+    PRINT_INPUT_ERROR(message.c_str());
   }
-  return sum;
+  return it->second;
+}
+
+int Atom::get_type(const std::string& symbol) const
+{
+  for (int t = 0; t < static_cast<int>(type_symbols.size()); ++t) {
+    if (type_symbols[t] == symbol) {
+      return t;
+    }
+  }
+  return -1;
+}
+
+std::vector<int> Atom::map_types(const std::vector<std::string>& symbols) const
+{
+  std::vector<int> type_map(type_symbols.size(), -1);
+  for (size_t t = 0; t < type_symbols.size(); ++t) {
+    const auto it = std::find(symbols.begin(), symbols.end(), type_symbols[t]);
+    if (it != symbols.end()) {
+      type_map[t] = static_cast<int>(it - symbols.begin());
+    }
+  }
+  std::vector<int> mapped_types(cpu_type.size());
+  for (size_t n = 0; n < cpu_type.size(); ++n) {
+    mapped_types[n] = type_map[cpu_type[n]];
+  }
+  return mapped_types;
+}
+
+int Atom::number_of_type(const std::string& symbol) const
+{
+  const int type_index = get_type(symbol);
+  if (type_index < 0) {
+    return 0;
+  }
+  return cpu_type_size[type_index];
+}
+
+void Atom::update_type_size()
+{
+  cpu_type_size.assign(type_symbols.size(), 0);
+  for (const int type : cpu_type) {
+    ++cpu_type_size[type];
+  }
+}
+
+void Atom::print_type_size() const
+{
+  const int number_of_types = static_cast<int>(type_symbols.size());
+  if (number_of_types == 1) {
+    printf("There is only one atom type.\n");
+  } else {
+    printf("There are %d atom types.\n", number_of_types);
+  }
+  for (int t = 0; t < number_of_types; ++t) {
+    printf("    %d atoms of type %d.\n", cpu_type_size[t], t);
+  }
 }
 
 static __global__ void gpu_update_unwrapped_position(

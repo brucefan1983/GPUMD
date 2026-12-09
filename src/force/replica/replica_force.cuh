@@ -54,6 +54,7 @@ public:
 
   // Wraps positions into the box and evaluates potential, force and virial on a stream.
   void compute(
+    const int number_of_atoms,
     Box& box,
     GPU_Vector<double>& position_per_atom,
     GPU_Vector<int>& type,

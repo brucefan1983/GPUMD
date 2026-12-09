@@ -441,8 +441,6 @@ __host__ __device__ __forceinline__ static int get_pair_index(int type1, int typ
 // Calculate density and dipole/quadruple terms
 static __global__ void find_force_adp_step1(
   const int N,
-  const int N1,
-  const int N2,
   const int Nelements,
   const int nrho,
   const double drho,
@@ -480,8 +478,8 @@ static __global__ void find_force_adp_step1(
   double* __restrict__ g_lambda,
   double* __restrict__ g_pe)
 {
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 >= N2) {
+  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 >= N) {
     return;
   }
 
@@ -594,8 +592,6 @@ static __global__ void find_force_adp_step1(
 // Calculate forces
 static __global__ void find_force_adp_step2(
   const int N,
-  const int N1,
-  const int N2,
   const int Nelements,
   const int nr,
   const double dr,
@@ -634,8 +630,8 @@ static __global__ void find_force_adp_step2(
   double* __restrict__ g_virial,
   double* __restrict__ g_pe)
 {
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 >= N2) {
+  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 >= N) {
     return;
   }
 
@@ -835,28 +831,28 @@ static __global__ void find_force_adp_step2(
 }
 
 void ADP::compute(
+  const int number_of_atoms,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+  GPU_Vector<double>& virial_per_atom,
+  const std::vector<Group>&,
+  const float)
 {
   if (box.is_small_box(adp_data.rc)) {
     PRINT_INPUT_ERROR("Cannot use small box for ADP.");
   }
 
-  const int number_of_atoms = type.size();
   ensure_capacity(number_of_atoms);
-  int grid_size = (N2 - N1 - 1) / BLOCK_SIZE_FORCE + 1;
+  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
   const int* type_ptr = type.data();
 
   find_neighbor(
-    N1,
-    N2,
+    number_of_atoms,
     adp_data.rc,
     box,
-    type,
     position_per_atom,
     cell_scan_,
     adp_data.cell_count,
@@ -874,8 +870,6 @@ void ADP::compute(
   // Step 1: Calculate density, embedding energy, and angular terms
   find_force_adp_step1<<<grid_size, BLOCK_SIZE_FORCE>>>(
     number_of_atoms,
-    N1,
-    N2,
     adp_data.Nelements,
     adp_data.nrho,
     adp_data.drho,
@@ -917,8 +911,6 @@ void ADP::compute(
   // Step 2: Calculate forces
   find_force_adp_step2<<<grid_size, BLOCK_SIZE_FORCE>>>(
     number_of_atoms,
-    N1,
-    N2,
     adp_data.Nelements,
     adp_data.nr,
     adp_data.dr,

@@ -233,11 +233,9 @@ Keywords
 
 ``element <s1,s2,...>``
    Comma-separated element symbols, in GPUMD type order.  If omitted, the
-   complete active NEP species mapping is used when available; otherwise
-   symbols are inferred from the atoms in ``model.xyz``.  The active mapping
-   includes initially absent species requested by semi-grand MC.  If a type
-   cannot be identified, a complete explicit list is required.  Multiple
-   types may map to the same element; all statistics aggregate by element.
+   runtime type-to-symbol mapping is used, including types that have no atoms
+   in the initial structure.  Multiple types may map to the same element;
+   all statistics aggregate by element.
    Symbols are validated against the 118 elements plus ``X``.
 
 ``radius <E:r>``

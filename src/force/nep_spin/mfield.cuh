@@ -28,23 +28,23 @@ public:
   Spin_Magnetic_Field(const std::vector<std::string>& tokens, const std::vector<Group>& group);
 
   void pre_run(
-    int number_of_steps,
-    double time_step,
+    const int number_of_steps,
+    const double time_step,
     Integrate& integrate,
     std::vector<Group>& group,
     Atom& atom,
     Box& box,
     Force& force) override;
   void setup_force(
-    double time_step,
+    const double time_step,
     Integrate& integrate,
     std::vector<Group>& group,
     Atom& atom,
     Box& box,
     Force& force) override;
   void post_force(
-    int step,
-    double time_step,
+    const int step,
+    const double time_step,
     Integrate& integrate,
     std::vector<Group>& group,
     Atom& atom,

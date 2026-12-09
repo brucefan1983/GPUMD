@@ -25,7 +25,7 @@ class ComputeChunk : public Action
 public:
   ComputeChunk(const std::vector<std::string>& tokens, Box& box);
 
-  virtual void pre_run(
+  void pre_run(
     const int number_of_steps,
     const double time_step,
     Integrate& integrate,
@@ -34,27 +34,23 @@ public:
     Box& box,
     Force& force) override;
 
-  virtual void end_of_step(
+  void end_of_step(
     const int number_of_steps,
-    int step,
-    const int fixed_group,
-    const int move_group,
+    const int step,
     const double global_time,
-    const double temperature,
     Integrate& integrate,
-    Box& box,
     std::vector<Group>& group,
-    GPU_Vector<double>& thermo,
     Atom& atom,
+    Box& box,
+    GPU_Vector<double>& thermo,
     Force& force) override;
 
-  virtual void post_run(
-    Atom& atom,
-    Box& box,
-    Integrate& integrate,
+  void post_run(
     const int number_of_steps,
     const double time_step,
-    const double temperature) override;
+    Integrate& integrate,
+    Atom& atom,
+    Box& box) override;
 
 private:
   enum Quantity { Temperature, NumberDensity, MassDensity, Vx, Vy, Vz, Fx, Fy, Fz };

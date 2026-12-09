@@ -199,6 +199,7 @@ Minimizer_FIRE_Replica::Result Minimizer_FIRE_Replica::compute(
 
   for (int step = 0; step < number_of_steps_; ++step) {
     force.compute(
+      atom.number_of_atoms,
       box,
       position_per_atom,
       atom.type,

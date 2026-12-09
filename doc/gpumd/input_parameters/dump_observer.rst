@@ -5,7 +5,7 @@
 ``dump_observer``
 =====================
 
-Writes atomistic properties such as positions, velocities and forces for each of the supplied NEP potentials, or for their average, in the `extended XYZ format <https://github.com/libAtoms/extxyz>`_.
+Writes atomistic properties such as positions, velocities and forces for each of the supplied NEP potentials, or for their average or sum, in the `extended XYZ format <https://github.com/libAtoms/extxyz>`_.
 
 Syntax
 ------
@@ -17,7 +17,7 @@ Syntax
 Parameters
 ----------
 
-``mode`` corresponds to the two modes described under Output, and can be either `observe` or `average`.
+``mode`` can be `observe`, `average`, or `sum`.
 ``interval_thermo`` parameter is the output interval (number of steps) for writing thermo files.
 ``interval_exyz`` parameter is the output interval (number of steps) of writing exyz files.
 ``has_velocity`` can be 1 or 0, which means the velocities will or will not be included in the exyz output.
@@ -40,9 +40,10 @@ The `stress` field in the extended XYZ files holds the pressure tensor in eV/Ã…Â
 The forces exclude those that other keywords add to the atoms, such as `add_force` and `add_efield`.
 Evaluating the potentials leaves the molecular dynamics run unchanged.
 
-If set to `average`, all supplied NEP potentials will be evaluated at every timestep, with the average of all potentials used to propagate the molecular dynamics.
-In this case, two files will be written: `observer.out` every `interval_thermo` time steps, and `observer.xyz` every `interval_exyz` time steps.
-`observer.out` holds the thermo vector of the run, which the average potential propagates.
+In `average` and `sum` modes, all supplied potentials are evaluated at every step and their average or sum propagates the dynamics.
+The `sum` mode requires short-range energy NEP models without DFT-D3.
+In these modes, two files will be written: `observer.out` every `interval_thermo` time steps, and `observer.xyz` every `interval_exyz` time steps.
+`observer.out` holds the thermo vector of the run.
 `observer.xyz` holds the per-atom arrays of the run, and takes its energy and `stress` from the same thermo vector.
 A row of `observer.out` equals the row of :ref:`thermo.out <thermo_out>` of the same step.
 The forces in `observer.xyz` include those that other keywords add to the atoms, such as `add_force` and `add_efield`.
@@ -81,6 +82,6 @@ Notes
 * Repeat this command before each run that needs it.
 * Every run appends to the output files, named as described above.
   In `observe` mode, the runs share one `.out` and one `.xyz` file for each potential.
-  In `average` mode, they share `observer.out` and `observer.xyz`.
+  In `average` and `sum` modes, they share `observer.out` and `observer.xyz`.
 
-The supplied potentials must have their atomic species written in the same order, with the same ``type`` declaration in each model file.
+All potentials must have identical runtime type tables after NEP compaction.

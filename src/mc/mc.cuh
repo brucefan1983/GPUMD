@@ -36,7 +36,7 @@ public:
 
   std::unique_ptr<MC_Ensemble> mc_ensemble;
 
-  void compute(int step, int num_steps, Atom& atom, Box& box, std::vector<Group>& group);
+  bool changes_composition() const { return num_types_mc > 0; }
 
   void parse_mc(
     const std::vector<std::string>& tokens,
@@ -44,16 +44,8 @@ public:
     Atom& atom,
     const std::string& potential_file_name);
 
-  void pre_run(
-    const int number_of_steps,
-    const double time_step,
-    Integrate& integrate,
-    std::vector<Group>& group,
-    Atom& atom,
-    Box& box,
-    Force& force) override;
-
   void pre_force(
+    const int number_of_steps,
     const int step,
     const double time_step,
     Integrate& integrate,
@@ -63,7 +55,6 @@ public:
     Force& force) override;
 
 private:
-  int number_of_steps_run = 0;
   int num_steps_md = 0;
   int num_steps_mc = 0;
   int num_types_mc = 0;
@@ -80,6 +71,5 @@ private:
   void parse_group(
     const std::vector<std::string>& tokens, std::vector<Group>& groups, int num_param_before_group);
   void check_species_canonical(std::vector<Group>& groups, Atom& atom);
-  void
-  check_species_sgc(std::vector<Group>& groups, Atom& atom, const std::string& potential_file_name);
+  void check_species_sgc(std::vector<Group>& groups, Atom& atom);
 };

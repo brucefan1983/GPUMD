@@ -31,26 +31,26 @@ def main():
     cases = json.loads((FIXTURE/'c3l2s2.json').read_text())['cases']
     xyz = ''.join(training_xyz(case) for case in cases.values())
     # FP64 autograd reference for the seeded models below: E/atom, first Fe
-    # force and magnetic force, then the six symmetric virial components/atom.
+    # force and magnetic force, then the nine Cartesian virial components/atom.
     triclinic_reference = {
-        3: [-.093570807, .006894585, .004953089, .004489590, .070759494, -.035416741,
-            .097256480, -.014927060, -.011665854, -.003631408, .005918129, .004268369, .000251857],
-        4: [-.067485760, .013377681, -.010326244, .001702646, -.042160576, .021577156,
-            -.058922727, .017591940, .000237735, .012242427, -.000468419, -.000441563, .001200707],
+        3: [-0.093372810, 0.008088197, 0.004969645, 0.004590185, 0.068694857, -0.036129852, 0.097424615,
+            -0.015086823, 0.006408705, -0.000218914, 0.005709537, -0.011065506, 0.004483228, 0.000339082, 0.004535380, -0.003353500],
+        4: [-0.069951015, 0.010821427, -0.013008111, 0.003552373, -0.038673555, 0.018705025, -0.051425240,
+            0.016128310, 0.000278577, 0.001280042, 0.000009971, 0.001791774, -0.000612517, 0.001439555, -0.000356028, 0.013009128],
     }
     report = {}
-    for C,L,S,response,projection in [
-        (2,1,4,14,62),
-        (1,4,1,15,35),
-        (1,3,2,16,60),
-        (3,3,2,46,180),
-        (3,4,2,58,237),
-        (2,4,4,40,428),
+    for C,L,S,response,tail in [
+        (2,1,4,14,52),
+        (1,4,1,15,30),
+        (1,3,2,16,55),
+        (3,3,2,46,165),
+        (3,4,2,58,222),
+        (2,4,4,40,418),
     ]:
         dim = 30+response
-        count = 3*(32*dim+64)+1+810+projection
+        count = 3*(32*dim+64)+1+810+9*C*9+tail
         header = template
-        for key,value in [('spin_compress',C),('spin_l_max',L),('spin_order',S)]:
+        for key,value in [('spin_n_max',C-1),('spin_l_max',L),('spin_order',S)]:
             header = re.sub(rf'(?m)^{key} .*$', f'{key} {value}', header)
         rng = random.Random(3401)
         model = header + f'@ parameters {count}\n'
@@ -59,7 +59,7 @@ def main():
         dirs = []
         for jit in (0,1):
             directory = args.workdir/f'c{C}l{L}s{S}-jit{jit}'
-            text = INPUT.format(C=C,L=L,S=S) + f'prediction 1\noutput_descriptor 1\nnep_compile {jit}\n'
+            text = INPUT.format(N=C-1,L=L,S=S) + f'prediction 1\noutput_descriptor 1\nnep_compile {jit}\n'
             execute(directory, text, xyz, model)
             if jit:
                 assert 'Spin aggregate JIT ready:' in (directory/'stdout.log').read_text()
@@ -76,7 +76,7 @@ def main():
             atom = sum(len(case['types']) for case in list(cases.values())[:frame])
             actual = []
             for field, row, width in [('energy',frame,1), ('force',atom,3),
-                                      ('mforce',atom,3), ('virial',frame,6)]:
+                                      ('mforce',atom,3), ('virial',frame,9)]:
                 lines = (dirs[1]/f'{field}_train.out').read_text().splitlines()
                 actual.extend(map(float, lines[row].split()[:width]))
             errors['triclinic_FP64'] = maximum_error(actual, triclinic_reference[L])

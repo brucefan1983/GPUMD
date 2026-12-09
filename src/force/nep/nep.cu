@@ -96,7 +96,6 @@ NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_in
   }
   paramb.model_type = model.name == "nep_temperature" ? 3 : 0;
   paramb.num_types = model.num_types;
-  nep_model_type = paramb.model_type;
 
   if (paramb.num_types == 1) {
     printf("Use the NEP4 potential with %d atom type.\n", paramb.num_types);
@@ -265,8 +264,6 @@ void NEP::update_potential(float* parameters, ANN& ann)
 static __global__ void find_neighbor_list_large_box(
   NEP::ParaMB paramb,
   const int N,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_type,
   const double* __restrict__ g_x,
@@ -279,8 +276,8 @@ static __global__ void find_neighbor_list_large_box(
   int* g_NN_angular,
   int* g_NL_angular)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 >= N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 >= N) {
     return;
   }
 
@@ -322,8 +319,6 @@ static __global__ void find_descriptor(
   NEP::ParaMB paramb,
   NEP::ANN annmb,
   const int N,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_NN,
   const int* g_NL,
@@ -338,8 +333,8 @@ static __global__ void find_descriptor(
   double* g_virial,
   float* g_sum_fxyz)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     int t1 = g_type[n1];
     double x1 = g_x[n1];
     double y1 = g_y[n1];
@@ -448,8 +443,6 @@ static __global__ void find_force_radial(
   NEP::ParaMB paramb,
   NEP::ANN annmb,
   const int N,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_NN,
   const int* g_NL,
@@ -463,8 +456,8 @@ static __global__ void find_force_radial(
   double* g_fz,
   double* g_virial)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     int t1 = g_type[n1];
     float s_fx = 0.0f;
     float s_fy = 0.0f;
@@ -554,8 +547,6 @@ static __global__ void find_partial_force_angular(
   NEP::ParaMB paramb,
   NEP::ANN annmb,
   const int N,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_NN_angular,
   const int* g_NL_angular,
@@ -569,8 +560,8 @@ static __global__ void find_partial_force_angular(
   float* g_f12y,
   float* g_f12z)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
 
     float Fp[MAX_DIM_ANGULAR] = {0.0f};
     float sum_fxyz[NUM_OF_ABC * MAX_NUM_N];
@@ -651,8 +642,6 @@ static __global__ void find_force_ZBL(
   NEP::ParaMB paramb,
   const int N,
   const NEP::ZBL zbl,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_NN,
   const int* g_NL,
@@ -666,8 +655,8 @@ static __global__ void find_force_ZBL(
   double* g_virial,
   double* g_pe)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     float s_pe = 0.0f;
     float s_fx = 0.0f;
     float s_fy = 0.0f;
@@ -764,6 +753,7 @@ static __global__ void find_force_ZBL(
 // large box for MD applications
 template <bool use_temperature>
 void NEP::compute_large_box(
+  const int N,
   const float temperature,
   Box& box,
   const GPU_Vector<int>& type,
@@ -773,16 +763,13 @@ void NEP::compute_large_box(
   GPU_Vector<double>& virial_per_atom)
 {
   const int BLOCK_SIZE = 64;
-  const int N = type.size();
-  const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
+  const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
-  neighbor_manager.update(box, type, position_per_atom);
+  neighbor_manager.update(N, box, position_per_atom);
 
   find_neighbor_list_large_box<<<grid_size, BLOCK_SIZE>>>(
     paramb,
     N,
-    N1,
-    N2,
     box,
     type.data(),
     position_per_atom.data(),
@@ -823,8 +810,6 @@ void NEP::compute_large_box(
     paramb,
     annmb,
     N,
-    N1,
-    N2,
     box,
     nep_data.NN_radial.data(),
     nep_data.NL_radial.data(),
@@ -844,8 +829,6 @@ void NEP::compute_large_box(
     paramb,
     annmb,
     N,
-    N1,
-    N2,
     box,
     nep_data.NN_radial.data(),
     nep_data.NL_radial.data(),
@@ -864,8 +847,6 @@ void NEP::compute_large_box(
     paramb,
     annmb,
     N,
-    N1,
-    N2,
     box,
     nep_data.NN_angular.data(),
     nep_data.NL_angular.data(),
@@ -881,6 +862,7 @@ void NEP::compute_large_box(
   GPU_CHECK_KERNEL
 
   find_properties_many_body(
+    N,
     box,
     nep_data.NN_angular.data(),
     nep_data.NL_angular.data(),
@@ -897,8 +879,6 @@ void NEP::compute_large_box(
       paramb,
       N,
       zbl,
-      N1,
-      N2,
       box,
       nep_data.NN_angular.data(),
       nep_data.NL_angular.data(),
@@ -918,6 +898,7 @@ void NEP::compute_large_box(
 // small box possibly used for active learning:
 template <bool use_temperature>
 void NEP::compute_small_box(
+  const int N,
   const float temperature,
   Box& box,
   const GPU_Vector<int>& type,
@@ -927,17 +908,14 @@ void NEP::compute_small_box(
   GPU_Vector<double>& virial_per_atom)
 {
   const int BLOCK_SIZE = 64;
-  const int N = type.size();
-  const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
+  const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
   const int big_neighbor_size = 2000;
-  const int size_x12 = type.size() * big_neighbor_size;
+  const int size_x12 = N * big_neighbor_size;
 
   find_neighbor_list_small_box<<<grid_size, BLOCK_SIZE>>>(
     paramb,
     N,
-    N1,
-    N2,
     box,
     ebox,
     type.data(),
@@ -959,8 +937,8 @@ void NEP::compute_small_box(
 
   static int num_calls = 0;
   if (num_calls++ % 1000 == 0) {
-    std::vector<int> cpu_NN_radial(type.size());
-    std::vector<int> cpu_NN_angular(type.size());
+    std::vector<int> cpu_NN_radial(N);
+    std::vector<int> cpu_NN_angular(N);
     small_box_data.NN_radial.copy_to_host(cpu_NN_radial.data());
     small_box_data.NN_angular.copy_to_host(cpu_NN_angular.data());
     int radial_actual = 0;
@@ -986,8 +964,6 @@ void NEP::compute_small_box(
     paramb,
     annmb,
     N,
-    N1,
-    N2,
     small_box_data.NN_radial.data(),
     small_box_data.NL_radial.data(),
     small_box_data.NN_angular.data(),
@@ -1009,8 +985,6 @@ void NEP::compute_small_box(
     paramb,
     annmb,
     N,
-    N1,
-    N2,
     small_box_data.NN_radial.data(),
     small_box_data.NL_radial.data(),
     type.data(),
@@ -1028,8 +1002,6 @@ void NEP::compute_small_box(
     paramb,
     annmb,
     N,
-    N1,
-    N2,
     small_box_data.NN_angular.data(),
     small_box_data.NL_angular.data(),
     type.data(),
@@ -1049,8 +1021,6 @@ void NEP::compute_small_box(
       paramb,
       N,
       zbl,
-      N1,
-      N2,
       small_box_data.NN_angular.data(),
       small_box_data.NL_angular.data(),
       type.data(),
@@ -1118,32 +1088,35 @@ static bool get_expanded_box(const double rc, const Box& box, NEP::ExpandedBox& 
 }
 
 void NEP::compute(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+  GPU_Vector<double>& virial_per_atom,
+  const std::vector<Group>&,
+  const float temperature)
 {
-  compute_impl<false>(
-    0.0f, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
-}
-
-void NEP::compute(
-  const float temperature,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
-{
-  compute_impl<true>(
-    temperature, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+  if (is_temperature_dependent()) {
+    compute_impl<true>(
+      N,
+      temperature,
+      box,
+      type,
+      position_per_atom,
+      potential_per_atom,
+      force_per_atom,
+      virial_per_atom);
+  } else {
+    compute_impl<false>(
+      N, 0.0f, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+  }
 }
 
 template <bool use_temperature>
 void NEP::compute_impl(
+  const int N,
   const float temperature,
   Box& box,
   const GPU_Vector<int>& type,
@@ -1156,19 +1129,19 @@ void NEP::compute_impl(
   if (is_small_box) {
     neighbor_manager.invalidate();
     // update small_box_data
-    const int current_num_atoms = type.size();
-    if (small_box_data.NN_radial.size() != current_num_atoms) {
+    if (small_box_data.NN_radial.size() != N) {
       const int big_neighbor_size = 2000;
-      const int size_x12 = current_num_atoms * big_neighbor_size;
+      const int size_x12 = N * big_neighbor_size;
 
-      small_box_data.NN_radial.resize(current_num_atoms);
+      small_box_data.NN_radial.resize(N);
       small_box_data.NL_radial.resize(size_x12);
-      small_box_data.NN_angular.resize(current_num_atoms);
+      small_box_data.NN_angular.resize(N);
       small_box_data.NL_angular.resize(size_x12);
       small_box_data.r12.resize(size_x12 * 6);
     }
 
     compute_small_box<use_temperature>(
+      N,
       temperature,
       box,
       type,
@@ -1178,6 +1151,7 @@ void NEP::compute_impl(
       virial_per_atom);
   } else {
     compute_large_box<use_temperature>(
+      N,
       temperature,
       box,
       type,
@@ -1188,7 +1162,7 @@ void NEP::compute_impl(
   }
   if (has_dftd3) {
     dftd3.compute(
-      box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+      N, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
   }
 }
 

@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
+#include <type_traits>
 
 #define QUAD_CHECK(call)                                                                           \
   do {                                                                                             \
@@ -41,9 +42,9 @@ template <class Layout, bool CenterVirial = true, bool FuseChannels = false>
 void check(int n)
 {
   Layout v;
-  constexpr int dim = 96, types = 3, na = 4, basis = 8, neighbors = 6;
+  constexpr int dim = 96, types = 3, basis = 8, neighbors = 6;
   const int plane = neighbors * n,
-            parameters = (na + 1 + v.path_count + v.center_count) * v.channels;
+            parameters = (types * types * (basis + 1) + v.path_count + v.center_count) * v.channels;
   int *type = allocate<int>(n), *active = allocate<int>(types);
   int *nn = allocate<int>(n), *nl = allocate<int>(plane);
   double *spin = allocate<double>(3 * n), *edges = allocate<double>(3 * plane);
@@ -77,13 +78,15 @@ void check(int n)
     fp[i] = .01 * std::sin(.41 * i);
   QUAD_CHECK(cudaMemset(reference, 0, 15 * n * sizeof(double)));
   QUAD_CHECK(cudaMemset(candidate, 0, 15 * n * sizeof(double)));
-  const int blocks = (n * v.channels * Layout::tile + 63) / 64;
-  nep_spin::forces<Layout, CenterVirial, false><<<blocks, 64>>>(
-    v,
+  // The scalar reference walks all terms directly and needs no packed adjoint tables.
+  using Reference = typename std::
+    conditional<Layout::soc, nep_spin::MDLayoutSOC<1>, nep_spin::MDLayoutNoSOC<1>>::type;
+  const int blocks = (n * v.channels + 63) / 64;
+  nep_spin::forces<Reference, CenterVirial, false><<<blocks, 64>>>(
+    Reference{},
     n,
     30,
     types,
-    na,
     basis,
     Box{},
     type,
@@ -110,7 +113,6 @@ void check(int n)
       n,
       30,
       types,
-      na,
       basis,
       Box{},
       type,

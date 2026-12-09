@@ -72,16 +72,18 @@ struct ADP_Data {
 class ADP : public Potential
 {
 public:
-  using Potential::compute;
   ADP(const char* file_potential, const int number_of_atoms);
   virtual ~ADP(void);
-  virtual void compute(
+  void compute(
+    const int number_of_atoms,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
+    GPU_Vector<double>& virial,
+    const std::vector<Group>&,
+    const float) override;
   void initialize(const char* file_potential, const int number_of_atoms);
   void ensure_capacity(int number_of_atoms);
 

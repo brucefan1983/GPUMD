@@ -15,6 +15,7 @@
 
 #pragma once
 #include "measure/action.cuh"
+#include "utilities/common.cuh"
 #include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
@@ -28,49 +29,45 @@ class RDF : public Action
 
 public:
   struct RDF_Para {
-    int num_types;           // number of atom types in model.xyz
-    int num_RDFs;            // 1 + (num_type * (num_types + 1)) / 2
-    int num_bins;            // number of bins in the RDFs
-    double volume;           // volume could change during NPT simulations
-    double rc;               // cutoff for RDF calculation
-    double rc_square;        // rc * rc
-    double dr;               // rc / num_bins
-    int type_index[89];      // map of atom type from model.xyz to nep.txt
-    int num_atoms[89];       // number of atoms for each atom type
-    double density_global;   // N/volume
-    double density_type[89]; // num_atoms[89]/volume
+    int num_types;
+    int num_RDFs;
+    int num_bins;
+    double volume;
+    double rc;
+    double rc_square;
+    double dr;
+    int type_index[NUM_ELEMENTS];
+    int num_atoms[NUM_ELEMENTS];
+    double density_global;
+    double density_type[NUM_ELEMENTS];
   };
 
-  virtual void pre_run(
+  void pre_run(
     const int number_of_steps,
     const double time_step,
     Integrate& integrate,
     std::vector<Group>& group,
     Atom& atom,
     Box& box,
-    Force& force);
+    Force& force) override;
 
-  virtual void end_of_step(
+  void end_of_step(
     const int number_of_steps,
-    int step,
-    const int fixed_group,
-    const int move_group,
+    const int step,
     const double global_time,
-    const double temperature,
     Integrate& integrate,
-    Box& box,
     std::vector<Group>& group,
-    GPU_Vector<double>& thermo,
-    Atom& atom,
-    Force& force);
-
-  virtual void post_run(
     Atom& atom,
     Box& box,
-    Integrate& integrate,
+    GPU_Vector<double>& thermo,
+    Force& force) override;
+
+  void post_run(
     const int number_of_steps,
     const double time_step,
-    const double temperature);
+    Integrate& integrate,
+    Atom& atom,
+    Box& box) override;
 
   void
   parse(const std::vector<std::string>& tokens, Box& box, const std::vector<int>& cpu_type_size);

@@ -36,16 +36,18 @@ struct Tersoff1989_Data {
 class Tersoff1989 : public Potential
 {
 public:
-  using Potential::compute;
   Tersoff1989(FILE*, int sum_of_types, const int num_atoms);
   virtual ~Tersoff1989(void);
-  virtual void compute(
+  void compute(
+    const int number_of_atoms,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
+    GPU_Vector<double>& virial,
+    const std::vector<Group>&,
+    const float) override;
 
 protected:
   Tersoff1989_Parameters ters0;

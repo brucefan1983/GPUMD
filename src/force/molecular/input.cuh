@@ -18,6 +18,8 @@
 #include <string>
 #include <vector>
 
+class Atom;
+
 struct MolecularAngle {
   int first_, center_, last_, type_;
 };
@@ -58,8 +60,4 @@ struct MolecularInput {
   std::vector<int> improper_offsets_, improper_indices_;
 };
 
-MolecularInput read_molecular_input(
-  const char* forcefield,
-  const char* topology,
-  const int number_of_atoms,
-  const std::vector<std::string>& atom_symbols);
+MolecularInput read_molecular_input(const char* forcefield, const char* topology, const Atom& atom);

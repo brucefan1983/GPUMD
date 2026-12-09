@@ -24,8 +24,8 @@ public:
     const std::vector<std::string>& tokens, const std::vector<Group>& groups, Atom& atom);
 
   void pre_run(
-    int number_of_steps,
-    double time_step,
+    const int number_of_steps,
+    const double time_step,
     Integrate& integrate,
     std::vector<Group>& groups,
     Atom& atom,
@@ -33,26 +33,22 @@ public:
     Force& force) override;
 
   void end_of_step(
-    int number_of_steps,
-    int step,
-    int fixed_group,
-    int move_group,
-    double global_time,
-    double temperature,
+    const int number_of_steps,
+    const int step,
+    const double global_time,
     Integrate& integrate,
-    Box& box,
     std::vector<Group>& groups,
-    GPU_Vector<double>& thermo,
     Atom& atom,
+    Box& box,
+    GPU_Vector<double>& thermo,
     Force& force) override;
 
   void post_run(
-    Atom& atom,
-    Box& box,
+    const int number_of_steps,
+    const double time_step,
     Integrate& integrate,
-    int number_of_steps,
-    double time_step,
-    double temperature) override;
+    Atom& atom,
+    Box& box) override;
 
 private:
   int sample_interval_ = 1;

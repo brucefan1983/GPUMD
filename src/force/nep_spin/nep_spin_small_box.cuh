@@ -366,8 +366,6 @@ static __global__ void spin_find_force_radial_small_box(
   NEP_Spin::ParaMB paramb,
   NEP_Spin::ANN annmb,
   const int N,
-  const int N1,
-  const int N2,
   const int* g_NN,
   const int* g_NL,
   const int* __restrict__ g_type,
@@ -380,8 +378,8 @@ static __global__ void spin_find_force_radial_small_box(
   double* g_fz,
   double* g_virial)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     int t1 = g_type[n1];
     for (int i1 = 0; i1 < g_NN[n1]; ++i1) {
       int index = i1 * N + n1;
@@ -457,8 +455,6 @@ static __global__ void spin_find_force_angular_small_box(
   NEP_Spin::ParaMB paramb,
   NEP_Spin::ANN annmb,
   const int N,
-  const int N1,
-  const int N2,
   const int* g_NN_angular,
   const int* g_NL_angular,
   const int* __restrict__ g_type,
@@ -472,8 +468,8 @@ static __global__ void spin_find_force_angular_small_box(
   double* g_fz,
   double* g_virial)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     float Fp[MAX_DIM_ANGULAR] = {0.0f};
     float sum_fxyz[NUM_OF_ABC * MAX_NUM_N];
     for (int d = 0; d < paramb.dim_angular; ++d) {

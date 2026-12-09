@@ -48,7 +48,7 @@ void HNEMDEC::pre_run(
   if (compute == -1)
     return;
 
-  number_of_types = atom.cpu_type_size.size();
+  number_of_types = atom.type_symbols.size();
   if (compute > number_of_types) {
     PRINT_INPUT_ERROR("compute for HNEMDEC should be an integer between 0 and number_of_types.\n");
   }
@@ -387,22 +387,19 @@ void HNEMDEC::post_force(
 
 void HNEMDEC::end_of_step(
   const int number_of_steps,
-  int step,
-  const int fixed_group,
-  const int move_group,
+  const int step,
   const double global_time,
-  const double temperature,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& group,
-  GPU_Vector<double>& thermo,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>& thermo,
   Force& force)
 {
   if (compute == -1)
     return;
   const int output_flag = ((step + 1) % output_interval == 0);
-  step %= output_interval;
+  const int sample_step = step % output_interval;
 
   const int N = atom.number_of_atoms;
 
@@ -415,7 +412,7 @@ void HNEMDEC::end_of_step(
 
   gpu_sum_heat_and_diffusion<<<NUM_OF_HEAT_COMPONENTS + NUM_OF_DIFFUSION_COMPONENTS, 1024>>>(
     N,
-    step,
+    sample_step,
     atom.type.data(),
     mass_type.data(),
     atom.velocity_per_atom.data(),
@@ -447,7 +444,8 @@ void HNEMDEC::end_of_step(
       }
     }
 
-    double volume = box.get_volume();
+    const double temperature = integrate.get_temperature2();
+    const double volume = box.get_volume();
     double factor1 = 0;
     double factor2 = 0;
     if (compute == 0) {
@@ -478,12 +476,7 @@ void HNEMDEC::end_of_step(
 }
 
 void HNEMDEC::post_run(
-  Atom& atom,
-  Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
+  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
   compute = -1;
 }

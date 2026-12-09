@@ -44,7 +44,7 @@ class Oracle:
         self.H = 6
         rng = np.random.default_rng(3401+channels+10*lmax+100*order)
         f32 = lambda x: np.asarray(x, dtype=np.float32).astype(np.float64)
-        self.mix = f32(rng.uniform(.08, .3, (5, channels)))
+        self.radial = f32(rng.uniform(.005, .035, (3, 3, channels, 9)))
         self.weight = f32(rng.uniform(-.5, .5, (len(self.paths), channels)))
         self.center = f32(rng.uniform(-.3, .3, (len(self.primitives)-1, channels)))
         self.W = f32(rng.uniform(-.18, .18, (3, self.H, self.dim)))
@@ -95,12 +95,13 @@ class Oracle:
             u = dr/distance[:, None]
             x = 2*(distance/cutoff-1)**2-1
             t0, t1 = np.ones_like(x), x
-            total = (t0+1)*.5+(t1+1)*.5
+            basis = [t0, (t1+1)*.5]
             for k in range(2, 9):
                 t0, t1 = t1, 2*x*t1-t0
-                total += (t1+1)*.5
-            radial = total*(1+np.cos(np.pi*distance/cutoff))*.5*self.coefficient
-            radial = radial[:, None]*self.mix.sum(axis=0)[None, :]
+                basis.append((t1+1)*.5)
+            radial = np.einsum('nk,nck->nc', np.stack(basis, axis=1),
+                               self.radial[types[i], types[neighbors]])
+            radial *= ((1+np.cos(np.pi*distance/cutoff))*.5)[:, None]
             row = [s2[i]**(d//2) for d, j in self.primitives if d > 0 and j == 0]
             for g, j in self.sectors:
                 amps, spins, directions = [], [], []
@@ -162,7 +163,7 @@ class Oracle:
         for t in range(3):
             parameters.extend(self.W[t].flatten()); parameters.extend(self.b[t]); parameters.extend(self.v[t])
         parameters += [self.b1]+[0.]*405+[self.coefficient]*405
-        for array in (self.mix, self.weight, self.center):
+        for array in (self.radial, self.weight, self.center):
             parameters.extend(array.flatten())
         text = f'''nep 3 Fe Bi O
 format_version 1
@@ -175,7 +176,7 @@ l_max 4 2 0
 ann {self.H} 0
 spin_basis_size 8
 spin_l_max {self.L}
-spin_compress {self.C}
+spin_n_max {self.C - 1}
 spin_order {self.S}
 spin_soc 0
 spin_scaler 1
@@ -264,13 +265,12 @@ def generate(directory):
         print(name,oracle.dim,len(cases),'FD consistency',fd_error,flush=True)
 
 
-def check_radial_cancellation(workdir, ref, model, text):
+def check_radial_force(workdir, ref, model, text):
     from spin_force_helpers import run_case
     from validate_spin_model import execute, training_xyz
     from spin_training_helpers import columns
 
-    # Route only the g=j=0 scalar to the ANN. The first three radial channels
-    # contract to 2^-25; a projection of 2^25 gives a measurable force.
+    # Amplify a small independent radial weight through the scalar path.
     lines = model.splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith('@ parameters')) + 1
     scale = next(i for i, line in enumerate(lines) if line.startswith('@ q_scaler'))
@@ -281,13 +281,10 @@ def check_radial_cancellation(workdir, ref, model, text):
         params[offset + 32] = 1.
         params[offset + hidden * (dim + 1)] = 1.
     radial = 3 * hidden * (dim + 2) + 1
-    angular = radial + 9 * 5 * 9
+    spin_offset = radial + 2 * 9 * 5 * 9
     for pair in range(9):
-        for channel in range(3):
-            params[angular + (pair * 5 + channel) * 9] = 1.
-    mix = angular + 9 * 5 * 9
-    params[mix:mix+3] = [1., 2.**-25, -1.]
-    params[mix+5] = 2.**25
+        params[spin_offset + pair * 9] = 2.**-25
+    params[spin_offset + 9 * 9] = 2.**25
     lines[start:scale] = list(map(str, params))
     lines[scale+1:] = ['1'] * dim
     model = '\n'.join(lines) + '\n'
@@ -330,7 +327,7 @@ n_max 4 4
 basis_size 8 8
 l_max 4 2 0
 neuron {ref['neurons']}
-spin_compress {ref['C']}
+spin_n_max {ref['C'] - 1}
 spin_l_max {ref['L']}
 spin_order {ref['S']}
 spin_soc 0
@@ -368,7 +365,7 @@ seed 3401
             assert all(math.isfinite(x) and x<1e-4 for x in errors.values()),(name,jit,errors)
             results[f'training_jit{jit}']=errors
         if (ref['C'], ref['L'], ref['S']) == (1, 4, 4):
-            results['radial_cancellation_fd'] = check_radial_cancellation(workdir, ref, model, text)
+            results['radial_force_fd'] = check_radial_force(workdir, ref, model, text)
             for case in ref.get('wide_training_cases', []):
                 md = run_case(workdir, name+'-md-'+case['name'], case, model)
                 for field in ('energy', 'force', 'mforce', 'virial'):

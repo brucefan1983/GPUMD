@@ -33,10 +33,12 @@ Major contributors:
 static __global__ void gpu_shift_atom(const double dx, double* x) { x[0] += dx; }
 
 static void shift_atom(
-  const double dx, const size_t n2, const size_t beta, GPU_Vector<double>& position_per_atom)
+  const int number_of_atoms,
+  const double dx,
+  const size_t n2,
+  const size_t beta,
+  GPU_Vector<double>& position_per_atom)
 {
-  const int number_of_atoms = position_per_atom.size() / 3;
-
   if (beta == 0) {
     gpu_shift_atom<<<1, 1>>>(dx, position_per_atom.data() + n2);
     GPU_CHECK_KERNEL
@@ -50,6 +52,7 @@ static void shift_atom(
 }
 
 static void get_f(
+  const int number_of_atoms,
   const double dx,
   const size_t n1,
   const size_t n2,
@@ -64,12 +67,17 @@ static void get_f(
   Force& force,
   double* f)
 {
-  const int number_of_atoms = type.size();
-
-  shift_atom(dx, n2, beta, position_per_atom);
+  shift_atom(number_of_atoms, dx, n2, beta, position_per_atom);
 
   force.compute(
-    box, position_per_atom, type, group, potential_per_atom, force_per_atom, virial_per_atom);
+    number_of_atoms,
+    box,
+    position_per_atom,
+    type,
+    group,
+    potential_per_atom,
+    force_per_atom,
+    virial_per_atom);
 
   size_t M = sizeof(double);
   CHECK(gpuMemcpy(f + 0, force_per_atom.data() + n1, M, gpuMemcpyDeviceToHost));
@@ -77,10 +85,11 @@ static void get_f(
   CHECK(
     gpuMemcpy(f + 2, force_per_atom.data() + n1 + number_of_atoms * 2, M, gpuMemcpyDeviceToHost));
 
-  shift_atom(-dx, n2, beta, position_per_atom);
+  shift_atom(number_of_atoms, -dx, n2, beta, position_per_atom);
 }
 
 void find_H12(
+  const int number_of_atoms,
   const double displacement,
   const size_t n1,
   const size_t n2,
@@ -99,6 +108,7 @@ void find_H12(
   double f_negative[3];
   for (size_t beta = 0; beta < 3; ++beta) {
     get_f(
+      number_of_atoms,
       -displacement,
       n1,
       n2,
@@ -114,6 +124,7 @@ void find_H12(
       f_negative);
 
     get_f(
+      number_of_atoms,
       displacement,
       n1,
       n2,

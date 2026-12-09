@@ -43,13 +43,14 @@ Spin_Parameters::Spin_Parameters(const ParameterInput& input)
   dim_struct = dim;
   calculate_spin_dimensions();
   calculate_nep_model_parameters(*this, dim_spin, 0, 1, 1);
-  nep_spin::Layout layout(spin_compress, spin_l_max, spin_order, spin_soc);
-  number_of_variables_spin_projection = layout.parameter_count(n_max_angular + 1);
+  nep_spin::Layout layout(spin_n_max + 1, spin_l_max, spin_order, spin_soc);
+  number_of_variables_spin_projection =
+    layout.parameter_count(num_types * num_types * (spin_basis_size + 1));
   number_of_variables_descriptor += number_of_variables_spin_projection;
   printf(
     "Spin layout: %d paths, %d tensor components, %d output columns.\n",
     layout.path_count,
-    layout.components * spin_compress,
+    layout.components * (spin_n_max + 1),
     layout.dimension);
   number_of_variables = number_of_variables_ann + number_of_variables_descriptor;
   model_name = "nep_spin";
@@ -59,7 +60,7 @@ Spin_Parameters::Spin_Parameters(const ParameterInput& input)
   printf(
     "Spin O%d/C%d: %d structural + %d magnetic descriptors, %d parameters.\n",
     spin_order,
-    spin_compress,
+    spin_n_max + 1,
     dim_struct,
     dim_spin,
     number_of_variables);
@@ -70,10 +71,7 @@ void Spin_Parameters::report_model_inputs() const
   NEP_Energy_Parameters::report_model_inputs();
   printf("    spin_version = 1.\n");
   printf(
-    "    spin_order = %d, spin_compress = %d, spin_soc = %d.\n",
-    spin_order,
-    spin_compress,
-    spin_soc);
+    "    spin_order = %d, spin_n_max = %d, spin_soc = %d.\n", spin_order, spin_n_max, spin_soc);
   printf("    spin_l_max = %d.\n", spin_l_max);
   if (split_mforce_loss) {
     printf(
@@ -111,8 +109,8 @@ bool Spin_Parameters::parse_keyword(const char** param, int num_param)
     parse_lambda_tau(param, num_param);
   } else if (strcmp(param[0], "lambda_spin_response") == 0) {
     parse_lambda_spin_response(param, num_param);
-  } else if (strcmp(param[0], "spin_compress") == 0) {
-    parse_spin_compress(param, num_param);
+  } else if (strcmp(param[0], "spin_n_max") == 0) {
+    parse_spin_n_max(param, num_param);
   } else if (strcmp(param[0], "spin_order") == 0) {
     parse_spin_order(param, num_param);
   } else if (strcmp(param[0], "spin_soc") == 0) {
@@ -228,11 +226,11 @@ void Spin_Parameters::validate_spin_parameters()
     const char* message =
       NEP_Spin_Model_File::angular_rank_error(L_max, has_q_123, has_q_233, has_q_134))
     PRINT_INPUT_ERROR(message);
-  if (spin_basis_size != basis_size_angular) {
-    PRINT_INPUT_ERROR("spin_basis_size must be equal to the structural angular basis_size.\n");
+  if (spin_basis_size < 0 || spin_basis_size > 12) {
+    PRINT_INPUT_ERROR("spin_basis_size must be in [0, 12].\n");
   }
   if (
-    spin_compress < 1 || spin_compress > 9 || spin_l_max < 0 || spin_l_max > 4 || spin_order < 1 ||
+    spin_n_max < 0 || spin_n_max > 8 || spin_l_max < 0 || spin_l_max > 4 || spin_order < 1 ||
     spin_order > 4 || (spin_soc != 0 && spin_soc != 1) || spin_cutoff <= 0.0f) {
     PRINT_INPUT_ERROR("Unsupported Spin NEP shape in nep.in.\n");
   }
@@ -256,7 +254,7 @@ void Spin_Parameters::validate_spin_parameters()
 
 void Spin_Parameters::calculate_spin_dimensions()
 {
-  dim_spin = nep_spin::Layout(spin_compress, spin_l_max, spin_order, spin_soc).dimension;
+  dim_spin = nep_spin::Layout(spin_n_max + 1, spin_l_max, spin_order, spin_soc).dimension;
   dim = dim_struct + dim_spin;
   if (dim > NEP_Spin_Model_File::MAX_DIM_SPIN) {
     PRINT_INPUT_ERROR(
@@ -337,16 +335,14 @@ void Spin_Parameters::parse_lambda_spin_response(const char** param, int num_par
   lambda_spin_response = value;
 }
 
-void Spin_Parameters::parse_spin_compress(const char** param, int num_param)
+void Spin_Parameters::parse_spin_n_max(const char** param, int num_param)
 {
-  if (is_spin_compress_set) {
-    PRINT_INPUT_ERROR("Duplicate spin_compress keyword.\n");
+  if (is_spin_n_max_set) {
+    PRINT_INPUT_ERROR("Duplicate spin_n_max keyword.\n");
   }
-  is_spin_compress_set = true;
-  if (
-    num_param != 2 || !is_valid_int(param[1], &spin_compress) || spin_compress < 1 ||
-    spin_compress > 9) {
-    PRINT_INPUT_ERROR("spin_compress should be an integer from 1 to 9.\n");
+  is_spin_n_max_set = true;
+  if (num_param != 2 || !is_valid_int(param[1], &spin_n_max) || spin_n_max < 0 || spin_n_max > 8) {
+    PRINT_INPUT_ERROR("spin_n_max should be an integer from 0 to 8.\n");
   }
 }
 

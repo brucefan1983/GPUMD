@@ -519,9 +519,9 @@ all are required except `spin_type` and `spin_wall`.
 | Field | Version-1 meaning |
 |---|---|
 | `spin_version 1` | Magnetic descriptor and parameter-layout version |
-| `spin_basis_size K` | Maximum magnetic radial basis index; must equal the second structural `basis_size` value |
+| `spin_basis_size K` | Maximum magnetic radial basis index, from 0 to 12 |
 | `spin_l_max L` | Maximum spatial/spin tensor rank, `L` in `0..4` |
-| `spin_compress C` | Number of learned radial channels, `C` in `1..9` |
+| `spin_n_max N` | Maximum magnetic radial channel index, `N` in `0..8` (`C = N + 1` channels) |
 | `spin_order s` | Maximum spin polynomial degree, `s` in `1..4` |
 | `spin_soc <flag>` | Independent spin/spatial rotations (`0`) or joint rotations (`1`) |
 | `spin_cutoff ...` | One cutoff, or `T` cutoffs in element order, in angstroms; `3 <= cutoff <= rc_radial`; pair cutoff is their arithmetic mean |
@@ -557,7 +557,7 @@ and optional universal `zbl` use the shared syntax; flexible ZBL and the
 
 #### Primitive, path and sector ordering
 
-Here `C`, `L` and `s` denote `spin_compress`, `spin_l_max` and `spin_order`.
+Here `C`, `L` and `s` denote `spin_n_max + 1`, `spin_l_max` and `spin_order`.
 The primitive `(d,j)` is `|spin|^(d-j) * Y_j(spin)`, where `Y_j` is the
 component-normalized real solid harmonic of rank `j`. Enumerate primitives
 by increasing degree `d = 0..s`, then increasing rank
@@ -603,20 +603,20 @@ With `O = G = S = 1` in Section 4.1, the parameter vector is:
 ANN parameters and common energy-output bias
 structural radial coefficients   [T, T, nr + 1, br + 1]
 structural angular coefficients  [T, T, na + 1, ba + 1]
-radial mixing                   [na + 1, C]
+magnetic radial coefficients    [T, T, C, K + 1]
 coupling-path weights           [N_path, C]
 center-primitive mixing         [N_prim, C]
 ```
 
-All arrays use C order. The structural angular coefficients are reused by
-the spin descriptor. The three final arrays are shared across element types;
-channel index `0..C-1` varies fastest in each array. Path and primitive
+All arrays use C order. Magnetic radial coefficients are indexed by center type,
+neighbor type, channel and basis index. Only the path and center-primitive
+weights are shared across element types. Path and primitive
 indices follow the rules above. The total parameter count is
 
 ```text
 N = T * H * (D + 2) + 1
     + T*T * ((nr + 1)*(br + 1) + (na + 1)*(ba + 1))
-    + C * (na + 1 + N_path + N_prim).
+    + T*T * C * (K + 1) + C * (N_path + N_prim).
 ```
 
 #### Scaler layout
@@ -636,7 +636,7 @@ the non-SOC sector `(g,j) = (0,0)`. Squared norms are divided by `2*o+1`
 for SOC and by `(2*g+1)*(2*j+1)` for non-SOC. Each scaler corresponds to
 one descriptor coordinate in this order.
 
-Spin models use the shared `nep.restart` syntax in Section 6. Its `mu` and
+The Section 6 restart file uses `parameters <N>`. The `mu` and
 `sigma` vectors use the same parameter ordering above; spin metadata and
 `q_scaler` are stored only in the corresponding `nep.txt`.
 

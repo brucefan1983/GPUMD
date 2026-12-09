@@ -78,6 +78,7 @@ void Minimizer_SD::compute(
   std::vector<Group>& group)
 {
   force.compute(
+    atom.number_of_atoms,
     box,
     position_per_atom,
     atom.type,
@@ -123,6 +124,7 @@ void Minimizer_SD::compute(
     }
 
     force.compute(
+      atom.number_of_atoms,
       box,
       position_per_atom_temp_,
       atom.type,

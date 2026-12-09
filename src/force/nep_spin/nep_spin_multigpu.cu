@@ -376,6 +376,7 @@ NEP_Spin_MultiGPU::~NEP_Spin_MultiGPU()
 }
 
 void NEP_Spin_MultiGPU::compute(
+  const int n,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
@@ -386,8 +387,9 @@ void NEP_Spin_MultiGPU::compute(
   GPU_Vector<double>& mforce)
 {
   CHECK(gpuSetDevice(0));
-  const int n = type.size();
-  if (n != atoms_ || position.size() != size_t(n) * 3 || spin.size() != size_t(n) * 3)
+  if (
+    n != atoms_ || type.size() != size_t(n) || position.size() != size_t(n) * 3 ||
+    spin.size() != size_t(n) * 3)
     PRINT_INPUT_ERROR("NEP-Spin multi-GPU atom count mismatch.");
   bool repartition = !partition_valid_ || !std::equal(box.cpu_h, box.cpu_h + 9, partition_box_);
   if (!repartition) {
@@ -514,7 +516,15 @@ void NEP_Spin_MultiGPU::compute(
         dom.potential->invalidate_neighbors();
       Box local_box = box; // Neighbor/box bookkeeping is local to each host worker.
       dom.potential->compute(
-        local_box, dom.type, dom.position, dom.spin, dom.energy, dom.force, dom.virial, dom.mforce);
+        dom.size,
+        local_box,
+        dom.type,
+        dom.position,
+        dom.spin,
+        dom.energy,
+        dom.force,
+        dom.virial,
+        dom.mforce);
       CHECK(gpuDeviceSynchronize());
     }));
   }

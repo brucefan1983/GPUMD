@@ -23,7 +23,6 @@ Major contributors:
 
 #include "deposition.cuh"
 #include "model/atom.cuh"
-#include "model/read_xyz.cuh"
 #include "utilities/error.cuh"
 #include "utilities/nep_io/compact_nep.cuh"
 #include "utilities/read_file.cuh"
@@ -547,7 +546,7 @@ void Deposition::initialize(const RunInput& run_input)
 
   initialize_rng();
 
-  std::string potential_filename = get_filename_potential(run_input);
+  std::string potential_filename = get_last_potential_filename(run_input);
   atom_symbols = get_atom_symbols(potential_filename);
 
   std::ifstream model_input("model.xyz");

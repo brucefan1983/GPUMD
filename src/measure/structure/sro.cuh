@@ -32,39 +32,34 @@ class SRO : public Action
 public:
   SRO(const std::vector<std::string>& tokens, const Atom& atom);
 
-  virtual void pre_run(
+  void pre_run(
     const int number_of_steps,
     const double time_step,
     Integrate& integrate,
     std::vector<Group>& group,
     Atom& atom,
     Box& box,
-    Force& force);
+    Force& force) override;
 
-  virtual void end_of_step(
+  void end_of_step(
     const int number_of_steps,
-    int step,
-    const int fixed_group,
-    const int move_group,
+    const int step,
     const double global_time,
-    const double temperature,
     Integrate& integrate,
-    Box& box,
     std::vector<Group>& group,
-    GPU_Vector<double>& thermo,
-    Atom& atom,
-    Force& force);
-
-  virtual void post_run(
     Atom& atom,
     Box& box,
-    Integrate& integrate,
+    GPU_Vector<double>& thermo,
+    Force& force) override;
+
+  void post_run(
     const int number_of_steps,
     const double time_step,
-    const double temperature);
+    Integrate& integrate,
+    Atom& atom,
+    Box& box) override;
 
 private:
-  static constexpr int MAX_TYPES = 89;
   static constexpr int MAX_SHELLS = 16;
 
   struct SRO_Para {
@@ -72,17 +67,13 @@ private:
     int num_shells = 0;
     double rc_max = 0.0;
     double rc_square[MAX_SHELLS];
-    int global_to_active[MAX_TYPES];
   };
 
   int sampling_interval_ = 100;
   FILE* fid_ = nullptr;
   SRO_Para para_;
   std::vector<double> cutoffs_;
-  std::vector<std::string> type_symbols_;
   GPU_Vector<double> rc_square_gpu_;
-  GPU_Vector<int> global_to_active_gpu_;
-  GPU_Vector<int> type_counts_;
   GPU_Vector<unsigned long long> pair_counts_;
   GPU_Exclusive_Scan cell_scan_;
   GPU_Vector<int> cell_count_;

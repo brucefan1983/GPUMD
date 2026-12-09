@@ -29,7 +29,6 @@ Major contributors:
 #include "model/box.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include "utilities/nep_io/compact_nep.cuh"
 #include "utilities/read_file.cuh"
 
 #include <algorithm>
@@ -200,29 +199,6 @@ struct Config {
     return value;
   }
 };
-
-// Active NEP types include species that semi-grand MC may introduce later.
-// Atom observations alone cannot identify those initially absent types.
-inline std::vector<std::string> infer_elements(
-  int ntypes,
-  const std::vector<int>& types,
-  const std::vector<std::string>& atom_symbols,
-  const std::vector<std::string>& active_symbols)
-{
-  if (static_cast<int>(active_symbols.size()) == ntypes)
-    return active_symbols;
-  std::vector<std::string> symbols(ntypes);
-  for (size_t i = 0; i < types.size(); ++i) {
-    const int t = types[i];
-    if (t >= 0 && t < ntypes && symbols[t].empty())
-      symbols[t] = atom_symbols[i];
-  }
-  for (int t = 0; t < ntypes; ++t) {
-    if (symbols[t].empty())
-      fail("cannot infer an absent atom type; specify the complete element list");
-  }
-  return symbols;
-}
 
 inline int box_pbc(const Box& box, int d)
 {
@@ -1095,38 +1071,19 @@ ComputeReactCount::ComputeReactCount(const std::vector<std::string>& tokens) : s
 ComputeReactCount::~ComputeReactCount() = default;
 
 void ComputeReactCount::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  ::Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, ::Box&, Force&)
 {
-  (void)number_of_steps;
-  (void)time_step;
-  (void)integrate;
-  (void)group;
-  (void)box;
-  (void)force;
-
   state_->n_atoms_ = atom.number_of_atoms;
-  const int ntypes = static_cast<int>(atom.cpu_type_size.size());
+  const int ntypes = static_cast<int>(atom.type_symbols.size());
   if (ntypes <= 0)
     PRINT_INPUT_ERROR("compute_react_count found no atom types.");
   if (ntypes > MAXELEMS)
     PRINT_INPUT_ERROR("compute_react_count supports at most 32 atom types.");
 
-  std::vector<std::string> symbols(ntypes);
-  if (!state_->element_list_.empty()) {
-    if (static_cast<int>(state_->element_list_.size()) != ntypes)
-      PRINT_INPUT_ERROR("compute_react_count element list does not match the "
-                        "number of types.");
-    symbols = state_->element_list_;
-  } else {
-    symbols =
-      infer_elements(ntypes, atom.cpu_type, atom.cpu_atom_symbol, get_compact_nep_species());
-  }
+  const auto& symbols = state_->element_list_.empty() ? atom.type_symbols : state_->element_list_;
+  if (static_cast<int>(symbols.size()) != ntypes)
+    PRINT_INPUT_ERROR("compute_react_count element list does not match the "
+                      "number of types.");
 
   state_->cfg_.make_elements(symbols, state_->radius_override_, state_->valence_override_);
   state_->engine_.reset(new Engine(state_->cfg_));
@@ -1152,29 +1109,16 @@ void ComputeReactCount::pre_run(
 }
 
 void ComputeReactCount::end_of_step(
-  const int number_of_steps,
-  int step,
-  const int fixed_group,
-  const int move_group,
-  const double global_time,
-  const double temperature,
-  Integrate& integrate,
-  ::Box& box,
-  std::vector<Group>& group,
-  GPU_Vector<double>& thermo,
+  const int,
+  const int step,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
-  Force& force)
+  ::Box& box,
+  GPU_Vector<double>&,
+  Force&)
 {
-  (void)number_of_steps;
-  (void)fixed_group;
-  (void)move_group;
-  (void)global_time;
-  (void)temperature;
-  (void)integrate;
-  (void)group;
-  (void)thermo;
-  (void)force;
-
   if (!state_->engine_->enabled() || (step + 1) % state_->cfg_.nfreq != 0)
     return;
   if (atom.number_of_atoms != state_->n_atoms_)
@@ -1201,20 +1145,8 @@ void ComputeReactCount::end_of_step(
     step + 1, state_->n_atoms_, state_->type_host_.data(), state_->xyz_host_.data(), box);
 }
 
-void ComputeReactCount::post_run(
-  Atom& atom,
-  ::Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
+void ComputeReactCount::post_run(const int, const double, Integrate&, Atom&, ::Box&)
 {
-  (void)atom;
-  (void)box;
-  (void)integrate;
-  (void)number_of_steps;
-  (void)time_step;
-  (void)temperature;
   if (state_->engine_)
     state_->engine_->close();
   state_->engine_.reset();

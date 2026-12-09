@@ -27,6 +27,7 @@ The run must contain at least ``2 * (tequil + tswitch)`` steps.
 
 Exactly two NEP potentials are needed in the ``run.in`` file.
 The first one is NEP1 (:math:`\lambda=0`) and the second one is NEP2 (:math:`\lambda=1`).
+The ``average`` and ``sum`` modes of :ref:`dump_observer <kw_dump_observer>` are incompatible with this ensemble.
 The potential energy and pressure written by :ref:`dump_thermo <kw_dump_thermo>` are those of NEP1 throughout the run; use ``ti_nep.csv`` for the energies of both models.
 
 Output

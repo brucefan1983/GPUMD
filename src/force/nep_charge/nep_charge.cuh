@@ -54,8 +54,6 @@ struct NEP_Charge_Data {
 class NEP_Charge : public Potential
 {
 public:
-  using Potential::compute;
-
   NEP_Charge_Data nep_data;
 
   struct ParaMB {
@@ -131,13 +129,16 @@ public:
 
   NEP_Charge(const char* file_potential, const int num_atoms, const RunInput& run_input);
   virtual ~NEP_Charge(void);
-  virtual void compute(
+  void compute(
+    const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
+    GPU_Vector<double>& virial,
+    const std::vector<Group>&,
+    const float) override;
 
   const GPU_Vector<int>& get_NN_radial_ptr();
 
@@ -162,6 +163,7 @@ private:
   void update_potential(float* parameters, ANN& ann);
 
   void compute_small_box(
+    const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
@@ -170,6 +172,7 @@ private:
     GPU_Vector<double>& virial);
 
   void compute_large_box(
+    const int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,

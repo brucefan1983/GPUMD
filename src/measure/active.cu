@@ -182,16 +182,13 @@ void Active::pre_run(
 
 void Active::end_of_step(
   const int number_of_steps,
-  int step,
-  const int fixed_group,
-  const int move_group,
+  const int step,
   const double global_time,
-  const double temperature,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& group,
-  GPU_Vector<double>& thermo,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>& thermo,
   Force& force)
 {
   if ((step + 1) % check_interval_ != 0)
@@ -334,7 +331,7 @@ void Active::write_frame(
 
   const double natural_to_A_per_fs = 1.0 / TIME_UNIT_CONVERSION;
   for (int n = 0; n < number_of_atoms; n++) {
-    fprintf(exyz_file_, "%s", atom.cpu_atom_symbol[n].c_str());
+    fprintf(exyz_file_, "%s", atom.get_symbol(n).c_str());
     for (int d = 0; d < 3; ++d) {
       fprintf(exyz_file_, " %.8f", cpu_position[n + number_of_atoms * d]);
     }
@@ -357,12 +354,7 @@ void Active::write_frame(
 }
 
 void Active::post_run(
-  Atom& atom,
-  Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
+  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
   fclose(exyz_file_);
   fclose(out_file_);

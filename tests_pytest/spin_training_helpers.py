@@ -19,7 +19,7 @@ n_max 0 0
 basis_size 0 0
 l_max 2 0 0
 neuron 4
-spin_compress 2
+spin_n_max 1
 spin_l_max 2
 spin_cutoff 6.0
 spin_order 2

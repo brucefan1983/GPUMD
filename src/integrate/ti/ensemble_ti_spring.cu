@@ -219,7 +219,7 @@ void Ensemble_TI_Spring::init(
 
   if (!auto_k) {
     for (int i = 0; i < N; i++) {
-      std::string ele = atom.cpu_atom_symbol[i];
+      const auto& ele = atom.get_symbol(i);
       if (spring_map.find(ele) == spring_map.end())
         PRINT_INPUT_ERROR("You must specify the spring constants for all the elements.");
       cpu_k[i] = spring_map[ele];
@@ -365,7 +365,7 @@ void Ensemble_TI_Spring::find_lambda(
   if ((step == t_equil - 1) && auto_k) {
     gpu_k.copy_to_host(cpu_k.data());
     for (int i = 0; i < N; i++) {
-      std::string ele = atom.cpu_atom_symbol[i];
+      const auto& ele = atom.get_symbol(i);
       if (spring_map.find(ele) == spring_map.end())
         spring_map[ele] = 0;
       spring_map[ele] += cpu_k[i];
@@ -373,14 +373,14 @@ void Ensemble_TI_Spring::find_lambda(
     printf("---------------------------------------\n");
     printf("Estimating spring constants from MSD...\n");
     for (const auto& myPair : spring_map) {
-      std::string ele = myPair.first;
+      const auto& ele = myPair.first;
       spring_map[ele] /= atom.number_of_type(ele) * t_equil;
       spring_map[ele] = 3 * K_B * temperature / spring_map[ele];
       printf("  %s --- %f eV/A^2\n", myPair.first.c_str(), myPair.second);
     }
     printf("---------------------------------------\n");
     for (int i = 0; i < N; i++) {
-      std::string ele = atom.cpu_atom_symbol[i];
+      const auto& ele = atom.get_symbol(i);
       cpu_k[i] = spring_map[ele];
     }
     gpu_k.copy_from_host(cpu_k.data());

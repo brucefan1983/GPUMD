@@ -156,8 +156,7 @@ __device__ inline int get_index_within_mesh(const int K, const int n)
 }
 
 __global__ void find_mesh(
-  const int N1,
-  const int N2,
+  const int N,
   const Replica_PPPM::Para para,
   const Box box,
   const float* g_charge,
@@ -166,8 +165,8 @@ __global__ void find_mesh(
   const double* g_z,
   gpufftComplex* g_mesh)
 {
-  const int n = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n < N2) {
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n < N) {
     const double x = g_x[n];
     const double y = g_y[n];
     const double z = g_z[n];
@@ -250,8 +249,7 @@ void __global__ find_mesh_G(
 }
 
 __global__ void find_force_from_field(
-  const int N1,
-  const int N2,
+  const int N,
   const Replica_PPPM::Para para,
   const Box box,
   const float* g_charge,
@@ -267,8 +265,8 @@ __global__ void find_force_from_field(
   double* g_fy,
   double* g_fz)
 {
-  const int n = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n < N2) {
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n < N) {
     const double x = g_x[n];
     const double y = g_y[n];
     const double z = g_z[n];
@@ -514,7 +512,7 @@ void Replica_PPPM::find_para(const int N, const Box& box)
 }
 
 void Replica_PPPM::print_mesh(
-  const int N1, const int N2, const Box& box, const GPU_Vector<float>& charge)
+  const int number_of_charges, const Box& box, const GPU_Vector<float>& charge)
 {
   const double volume = box.get_volume();
   printf(
@@ -538,13 +536,12 @@ void Replica_PPPM::print_mesh(
     143.0 / 69120.0,
     517231.0 / 106536960.0,
     106640677.0 / 11737571328.0};
-  const int number_of_charges = N2 - N1;
   std::vector<float> q(number_of_charges);
   if (stream_ != nullptr) {
     CHECK(gpuStreamSynchronize(stream_));
   }
-  CHECK(gpuMemcpy(
-    q.data(), charge.data() + N1, sizeof(float) * number_of_charges, gpuMemcpyDeviceToHost));
+  CHECK(
+    gpuMemcpy(q.data(), charge.data(), sizeof(float) * number_of_charges, gpuMemcpyDeviceToHost));
   double sum_of_squared_charges = 0.0;
   for (const float q_i : q) {
     sum_of_squared_charges += double(q_i) * q_i;
@@ -569,8 +566,6 @@ void Replica_PPPM::print_mesh(
 
 void Replica_PPPM::find_force(
   const int N,
-  const int N1,
-  const int N2,
   const Box& box,
   const GPU_Vector<float>& charge,
   const GPU_Vector<double>& position_per_atom,
@@ -582,7 +577,7 @@ void Replica_PPPM::find_force(
   const bool first_mesh = !plan_initialized;
   find_para(N, box);
   if (first_mesh && verbose_) {
-    print_mesh(N1, N2, box, charge);
+    print_mesh(N, box, charge);
   }
 
   find_k_and_G_opt<<<(para.K0K1K2 - 1) / 64 + 1, 64, 0, stream_>>>(
@@ -593,8 +588,7 @@ void Replica_PPPM::find_force(
   GPU_CHECK_KERNEL
 
   find_mesh<<<(N - 1) / 64 + 1, 64, 0, stream_>>>(
-    N1,
-    N2,
+    N,
     para,
     box,
     charge.data(),
@@ -647,8 +641,7 @@ void Replica_PPPM::find_force(
 
   // get force only
   find_force_from_field<<<(N - 1) / 64 + 1, 64, 0, stream_>>>(
-    N1,
-    N2,
+    N,
     para,
     box,
     charge.data(),

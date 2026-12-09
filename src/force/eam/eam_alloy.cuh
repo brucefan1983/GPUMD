@@ -38,17 +38,18 @@ struct EAMAlloy_Data {
 class EAMAlloy : public Potential
 {
 public:
-  using Potential::compute;
-
   EAMAlloy(const char*, const int number_of_atoms, const int max_neighbor = 400);
   virtual ~EAMAlloy(void);
-  virtual void compute(
+  void compute(
+    const int number_of_atoms,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
+    GPU_Vector<double>& virial,
+    const std::vector<Group>&,
+    const float) override;
   void initialize_eamalloy(const char*, const int);
 
 protected:

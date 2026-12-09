@@ -812,7 +812,7 @@ void PRD_Driver::write_event_trajectory(const int replica_id, const bool correla
     fprintf(
       trajectory_file_,
       "%s %.17g %.17g %.17g\n",
-      source_atom_.cpu_atom_symbol[atom].c_str(),
+      source_atom_.get_symbol(atom).c_str(),
       basin_position_[atom],
       basin_position_[atom + number_of_atoms],
       basin_position_[atom + 2 * number_of_atoms]);
@@ -885,7 +885,7 @@ void PRD_Driver::write_restart_basin() const
     fprintf(
       file,
       "%s %.17g %.17g %.17g %.17g\n",
-      source_atom_.cpu_atom_symbol[atom].c_str(),
+      source_atom_.get_symbol(atom).c_str(),
       basin_position_[atom],
       basin_position_[atom + number_of_atoms],
       basin_position_[atom + 2 * number_of_atoms],
@@ -986,9 +986,7 @@ void PRD_Driver::read_restart_basin()
     if (!(input >> symbol >> basin_position_[atom] >> basin_position_[atom + n] >>
           basin_position_[atom + 2 * n] >> mass))
       PRINT_INPUT_ERROR("PRD basin restart xyz atom data is incomplete.");
-    if (
-      symbol != source_atom_.cpu_atom_symbol[atom] ||
-      !values_match(mass, source_atom_.cpu_mass[atom]))
+    if (symbol != source_atom_.get_symbol(atom) || !values_match(mass, source_atom_.cpu_mass[atom]))
       PRINT_INPUT_ERROR("PRD basin restart species or mass does not match model.xyz.");
     for (int dimension = 0; dimension < 3; ++dimension) {
       if (!std::isfinite(basin_position_[atom + dimension * n]))

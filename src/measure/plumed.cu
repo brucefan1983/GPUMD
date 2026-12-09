@@ -250,16 +250,13 @@ void PLUMED::post_force(
 
 void PLUMED::end_of_step(
   const int number_of_steps,
-  int step_input,
-  const int fixed_group,
-  const int move_group,
+  const int step_input,
   const double global_time,
-  const double temperature,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& group,
-  GPU_Vector<double>& thermo,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>& thermo,
   Force& force)
 {
   // interval = 1 is handled by setup_force() and post_force() so the PLUMED
@@ -275,12 +272,7 @@ void PLUMED::end_of_step(
 }
 
 void PLUMED::post_run(
-  Atom& atom,
-  Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
+  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
   if (use_plumed == 1) {
     use_plumed = 0;

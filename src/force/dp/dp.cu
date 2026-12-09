@@ -389,6 +389,7 @@ static __global__ void dp_scatter_outputs(
 } // namespace
 
 void DP::compute_gpu_edges(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -396,13 +397,13 @@ void DP::compute_gpu_edges(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  const int N = type.size();
   const int grid_size = (N - 1) / BLOCK_SIZE_FORCE + 1;
 
   // Reuse the buffered list while the skin covers atomic motion and box deformation,
   // then filter to the true cutoff rc for this step's edges.
-  dp_neighbor.find_neighbor_global(rc, box, type, position_per_atom);
-  dp_neighbor.find_local_neighbor_from_global(rc, box, position_per_atom, dp_NN_local, dp_NL_local);
+  dp_neighbor.find_neighbor_global(N, rc, box, position_per_atom);
+  dp_neighbor.find_local_neighbor_from_global(
+    N, rc, box, position_per_atom, dp_NN_local, dp_NL_local);
 
   // find_neighbor_global uses cells of width (rc + skin) / 2 and a five-cell
   // stencil.  Wrapped cells can alias only when a periodic direction has
@@ -647,14 +648,16 @@ void DP::compute_gpu_edges(
 }
 
 void DP::compute(
+  const int number_of_atoms,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+  GPU_Vector<double>& virial_per_atom,
+  const std::vector<Group>&,
+  const float)
 {
-  const int number_of_atoms = type.size();
   if (number_of_atoms <= 0)
     return;
   int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
@@ -663,7 +666,13 @@ void DP::compute(
   // Smaller periodic cells use DeePMD's internal neighbor construction below.
   if (!box.is_small_box(rc + dp_neighbor.get_skin()) && deep_pot.supports_device_edge_inference()) {
     compute_gpu_edges(
-      box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+      number_of_atoms,
+      box,
+      type,
+      position_per_atom,
+      potential_per_atom,
+      force_per_atom,
+      virial_per_atom);
     return;
   }
 

@@ -30,7 +30,7 @@ public:
   int get_deform_xz() const;
   int get_deform_yz() const;
 
-  virtual void pre_run(
+  void pre_run(
     const int number_of_steps,
     const double time_step,
     Integrate& integrate,
@@ -39,7 +39,7 @@ public:
     Box& box,
     Force& force) override;
 
-  virtual void post_integrate1(
+  void post_integrate1(
     const int step,
     const double time_step,
     Integrate& integrate,

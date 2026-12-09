@@ -180,13 +180,12 @@ bool NEP_Spin_Model_File::read(std::istream& input, std::string& error)
 
   int scaler_flag;
   if (
-    !scalar("spin_basis_size", basis_size[1], basis_size[1], spin_basis_size) ||
-    !scalar("spin_l_max", 0, 4, spin_l_max) || !scalar("spin_compress", 1, 9, spin_compress) ||
-    !scalar("spin_order", 1, 4, spin_order) || !scalar("spin_soc", 0, 1, spin_soc) ||
-    !scalar("spin_scaler", 1, 1, scaler_flag))
+    !scalar("spin_basis_size", 0, 12, spin_basis_size) || !scalar("spin_l_max", 0, 4, spin_l_max) ||
+    !scalar("spin_n_max", 0, 8, spin_n_max) || !scalar("spin_order", 1, 4, spin_order) ||
+    !scalar("spin_soc", 0, 1, spin_soc) || !scalar("spin_scaler", 1, 1, scaler_flag))
     return false;
-  projection_parameter_count =
-    nep_spin::Layout(spin_compress, spin_l_max, spin_order, spin_soc).parameter_count(n_max[1] + 1);
+  projection_parameter_count = nep_spin::Layout(spin_n_max + 1, spin_l_max, spin_order, spin_soc)
+                                 .parameter_count(types * types * (spin_basis_size + 1));
   f = field("spin_cutoff", 1, types);
   if (!f)
     return false;
@@ -260,7 +259,7 @@ bool NEP_Spin_Model_File::read(std::istream& input, std::string& error)
     angular_channels += l_max[i];
   const int dim_angular = (n_max[1] + 1) * angular_channels;
   dim_struct = n_max[0] + 1 + dim_angular;
-  dim_spin = nep_spin::Layout(spin_compress, spin_l_max, spin_order, spin_soc).dimension;
+  dim_spin = nep_spin::Layout(spin_n_max + 1, spin_l_max, spin_order, spin_soc).dimension;
   dim = dim_struct + dim_spin;
   if (dim_angular > 90 || dim > MAX_DIM_SPIN)
     return fail(error, "descriptor dimensions exceed the supported Spin shape.");

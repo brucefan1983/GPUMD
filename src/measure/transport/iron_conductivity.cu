@@ -21,6 +21,7 @@ Major contributors:
   Benrui Tang: Initial implementation.
 --------------------------------------------------------------------------------------------------*/
 
+#include "integrate/integrate.cuh"
 #include "iron_conductivity.cuh"
 #include "measure/parse_utilities.cuh"
 #include "model/group.cuh"
@@ -162,21 +163,17 @@ void IC::pre_run(
 
 void IC::end_of_step(
   const int number_of_steps,
-  int step,
-  const int fixed_group,
-  const int move_group,
+  const int step,
   const double global_time,
-  const double temperature,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& groups,
-  GPU_Vector<double>& thermo,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>& thermo,
   Force& force)
 {
   if (!compute_)
     return;
-  temperature_ = temperature;
   if ((step + 1) % sample_interval_ != 0)
     return;
 
@@ -215,7 +212,7 @@ void IC::end_of_step(
   }
 }
 
-void IC::write(const char* filename)
+void IC::write(const char* filename, const double temperature)
 {
   CHECK(gpuDeviceSynchronize());
 
@@ -226,7 +223,7 @@ void IC::write(const char* filename)
   double factor = 0.0;
   if (num_time_origins_ > 0) {
     factor = charge_ * charge_ * 1.602176634e7 * 0.5 /
-             (TIME_UNIT_CONVERSION * volume_ * K_B * temperature_ * num_time_origins_ *
+             (TIME_UNIT_CONVERSION * volume_ * K_B * temperature * num_time_origins_ *
               dt_in_natural_units_);
   }
 
@@ -245,16 +242,11 @@ void IC::write(const char* filename)
 }
 
 void IC::post_run(
-  Atom& atom,
-  Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
+  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
   if (!compute_)
     return;
-  write("ic.out");
+  write("ic.out", integrate.get_temperature2());
   compute_ = false;
 }
 

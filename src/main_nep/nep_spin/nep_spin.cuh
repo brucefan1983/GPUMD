@@ -177,7 +177,6 @@ private:
     GPU_Vector<double> mforce;
     GPU_Vector<double> virial;
   };
-  int spin_compress_ = 0;
   int spin_projection_offset_ = 0;
   int struct_dim_ = 0;
   int num_types_ = 0;

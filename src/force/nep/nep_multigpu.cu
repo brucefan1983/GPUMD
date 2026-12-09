@@ -89,7 +89,6 @@ NEP_MULTIGPU::NEP_MULTIGPU(
   }
   paramb.model_type = model.name == "nep_temperature" ? 3 : 0;
   paramb.num_types = model.num_types;
-  nep_model_type = paramb.model_type;
 
   if (paramb.num_types == 1) {
     printf("Use the NEP4 potential with %d atom type.\n", paramb.num_types);
@@ -1142,12 +1141,12 @@ static __global__ void collect_properties(
   if (n_local < N2) {
     int n_global = cell_contents[n_local - N1 + M1];
     for (int d = 0; d < 3; ++d) {
-      g_force_global[n_global + d * num_atoms_global] =
+      g_force_global[n_global + d * num_atoms_global] +=
         g_force_local[n_local + d * num_atoms_local];
     }
-    g_potential_global[n_global] = g_potential_local[n_local];
+    g_potential_global[n_global] += g_potential_local[n_local];
     for (int d = 0; d < 9; ++d) {
-      g_virial_global[n_global + d * num_atoms_global] =
+      g_virial_global[n_global + d * num_atoms_global] +=
         g_virial_local[n_local + d * num_atoms_local];
     }
   }
@@ -1255,30 +1254,26 @@ static __global__ void gpu_find_force_many_body(
 }
 
 void NEP_MULTIGPU::compute(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
   GPU_Vector<double>& potential,
   GPU_Vector<double>& force,
-  GPU_Vector<double>& virial)
+  GPU_Vector<double>& virial,
+  const std::vector<Group>&,
+  const float temperature)
 {
-  compute_impl<false>(0.0f, box, type, position, potential, force, virial);
-}
-
-void NEP_MULTIGPU::compute(
-  const float temperature,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  GPU_Vector<double>& potential,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial)
-{
-  compute_impl<true>(temperature, box, type, position, potential, force, virial);
+  if (is_temperature_dependent()) {
+    compute_impl<true>(N, temperature, box, type, position, potential, force, virial);
+  } else {
+    compute_impl<false>(N, 0.0f, box, type, position, potential, force, virial);
+  }
 }
 
 template <bool use_temperature>
 void NEP_MULTIGPU::compute_impl(
+  const int N,
   const float temperature,
   Box& box,
   const GPU_Vector<int>& type,
@@ -1293,7 +1288,6 @@ void NEP_MULTIGPU::compute_impl(
                       "Please increase the periodic direction(s).");
   }
 
-  const int N = type.size();
   const double rc_cell_list = 0.5 * rc;
   int num_bins[3];
   box.get_num_bins(rc_cell_list, num_bins);

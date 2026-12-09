@@ -344,16 +344,9 @@ NEP_Extrapolation::NEP_Extrapolation(const char* file_potential, const Atom& ato
   }
   paramb_.num_types = model.num_types;
 
-  std::vector<int> mapped_type(num_atoms_);
-  for (int n = 0; n < num_atoms_; ++n) {
-    mapped_type[n] = -1;
-    for (int t = 0; t < paramb_.num_types; ++t) {
-      if (atom.cpu_atom_symbol[n] == model.elements[t]) {
-        mapped_type[n] = t;
-        break;
-      }
-    }
-    if (mapped_type[n] < 0) {
+  const auto mapped_type = atom.map_types(model.elements);
+  for (const int t : mapped_type) {
+    if (t < 0) {
       PRINT_INPUT_ERROR("There is atom in model.xyz that is not allowed in the extrapolation NEP.");
     }
   }
@@ -434,7 +427,7 @@ void NEP_Extrapolation::compute_large_box(Box& box, const GPU_Vector<double>& po
   const int N = num_atoms_;
   const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
-  neighbor_.find_neighbor_global(paramb_.rc_radial_max, box, type_, position);
+  neighbor_.find_neighbor_global(N, paramb_.rc_radial_max, box, position);
 
   find_neighbor_list_large_box<<<grid_size, BLOCK_SIZE>>>(
     paramb_,

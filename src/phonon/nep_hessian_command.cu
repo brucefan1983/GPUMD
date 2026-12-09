@@ -411,7 +411,7 @@ void write_metadata(
   for (int i = 0; i < N; ++i) {
     if (i)
       output << ", ";
-    output << "\"" << json_escape(atom.cpu_atom_symbol[i]) << "\"";
+    output << "\"" << json_escape(atom.get_symbol(i)) << "\"";
   }
   output << "],\n";
   output << "    \"types\": [";
@@ -499,7 +499,7 @@ void write_structure_snapshot(
            << (box.pbc_z ? "T" : "F") << "\" hessian_interaction_range_A=" << interaction_range
            << "\n";
   for (int i = 0; i < N; ++i) {
-    snapshot << atom.cpu_atom_symbol[i];
+    snapshot << atom.get_symbol(i);
     for (int d = 0; d < 3; ++d)
       snapshot << " " << position[i + d * N];
     snapshot << " " << atom.cpu_mass[i];
@@ -563,12 +563,8 @@ void NEP_Hessian_Command::compute(
   if (!nep)
     PRINT_INPUT_ERROR("compute_hessian requires the single-GPU NEP implementation; this potential "
                       "implementation is unsupported.");
-  if (nep->nep_model_type == 3)
+  if (nep->is_temperature_dependent())
     PRINT_INPUT_ERROR("compute_hessian does not support temperature-dependent NEP models.");
-  if (nep->nep_model_type != 0)
-    PRINT_INPUT_ERROR("compute_hessian supports only ordinary NEP energy models.");
-  if (nep->ilp_flag != 0)
-    PRINT_INPUT_ERROR("compute_hessian does not support NEP with ILP.");
   if (run_input.contains("dftd3"))
     PRINT_INPUT_ERROR("compute_hessian does not support the DFT-D3 dispersion correction.");
   if (potential_filename.empty())

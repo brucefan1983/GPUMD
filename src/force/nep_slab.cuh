@@ -24,8 +24,9 @@ class NEP_Slab
 {
 public:
   void initialize(const RunInput& run_input, double cutoff);
-  void prepare(const Box& box, const GPU_Vector<double>& position);
+  void prepare(const int N, const Box& box, const GPU_Vector<double>& position);
   void add_correction(
+    const int N,
     const Box& box,
     const GPU_Vector<double>& position,
     const GPU_Vector<float>& charge,

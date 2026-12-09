@@ -33,7 +33,6 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include "utilities/nep_io/compact_nep.cuh"
 #include "utilities/read_file.cuh"
 #include <algorithm>
 #include <cmath>
@@ -419,6 +418,7 @@ void Cluster::find_clusters(
   const double rc_inv_cell_list = 1.0 / rc_cell_list;
 
   find_cell_list(
+    N,
     rc_cell_list,
     num_bins,
     cell_box,
@@ -527,16 +527,13 @@ void Cluster::pre_run(
 
 void Cluster::end_of_step(
   const int number_of_steps,
-  int step,
-  const int fixed_group,
-  const int move_group,
+  const int step,
   const double global_time,
-  const double temperature,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& group,
-  GPU_Vector<double>& thermo,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>& thermo,
   Force& force)
 {
   if ((step + 1) % sampling_interval_ != 0) {
@@ -596,12 +593,7 @@ void Cluster::end_of_step(
 }
 
 void Cluster::post_run(
-  Atom& atom,
-  Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
+  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
   if (fid_ != nullptr) {
     fclose(fid_);
@@ -641,9 +633,8 @@ void Cluster::parse(
   }
   printf("    cluster cutoff is %g A.\n", rc_);
 
-  num_global_types_ = static_cast<int>(atom.cpu_type_size.size());
+  num_global_types_ = static_cast<int>(atom.type_symbols.size());
   h_active_types_.assign(num_global_types_, 0);
-  const std::vector<std::string>& compact_species = get_compact_nep_species();
 
   bool min_size_set = false;
   bool histo_set = false;
@@ -695,26 +686,11 @@ void Cluster::parse(
       int num_parsed_types = 0;
       while (k < num_param && !is_cluster_option_keyword(tokens[k])) {
         const std::string& sym = tokens[k];
-        bool matched = false;
-        for (int n = 0; n < atom.number_of_atoms; ++n) {
-          if (atom.cpu_atom_symbol[n] == sym) {
-            const int t = atom.cpu_type[n];
-            if (t >= 0 && t < num_global_types_) {
-              h_active_types_[t] = 1;
-              matched = true;
-            }
-          }
-        }
-        for (int t = 0; t < static_cast<int>(compact_species.size()) && t < num_global_types_;
-             ++t) {
-          if (compact_species[t] == sym) {
-            h_active_types_[t] = 1;
-            matched = true;
-          }
-        }
-        if (!matched) {
+        const int t = atom.get_type(sym);
+        if (t < 0) {
           PRINT_INPUT_ERROR("Atom symbol in 'types' of compute_cluster is not in the system.\n");
         }
+        h_active_types_[t] = 1;
         printf("    selected species: %s\n", sym.c_str());
         selected_symbols_.push_back(sym);
         ++num_parsed_types;

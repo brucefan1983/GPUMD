@@ -8,8 +8,7 @@
 The ``mc`` keyword is used to carry out Monte Carlo (:term:`MC`) trial steps, usually in combination with a :term:`MD` simulation.
 Four :term:`MC` ensembles are supported, including the canonical, the semi-grand canonical (:term:`SGC`), the variance-constrained semi-grand canonical (:term:`VCSGC`) [Sadigh2012a]_ [Sadigh2012b]_, and the grand canonical [MoeiniArdakani2021]_ ensemble.
 
-This keyword requires an ordinary energy NEP (``model nep``) in the
-:ref:`nep.txt format <nep_txt>`.
+This keyword requires a short-range energy NEP (``model nep``), with optional ZBL correction, in the :ref:`nep.txt format <nep_txt>`.
 
 Syntax
 ------
@@ -28,7 +27,7 @@ For the ``canonical``, ``sgc``, and ``vcsgc`` forms, ``mc_trials`` trials are pe
 The parameters of the ``gcmc`` form are described in its own section below.
 The MC target temperature changes linearly from ``T_i`` to ``T_f`` during the run.
 
-* The listed species must be supported by the :term:`NEP` model.
+* The listed species must be distinct and supported by the :term:`NEP` model.
 
 * For the ``canonical``, ``sgc``, and ``vcsgc`` ensembles, there is an option to specify the grouping method ``grouping_method`` and the group ID ``group_id`` in the given grouping method, after the parameter ``group``.
   The functionality is illustrated in the example section below.
@@ -186,4 +185,12 @@ This means
 Notes
 -----
 
-None.
+MC evaluates trial energy changes using only the first NEP potential.
+In native GPUMD, MC is incompatible with ``dftd3`` anywhere in ``run.in``.
+
+Within the same :ref:`run <kw_run>`:
+
+* SGC and VCSGC are incompatible with :ref:`compute_rdf <kw_compute_rdf>`, :ref:`compute_angular_rdf <kw_compute_angular_rdf>`, and :ref:`MSST <kw_ensemble_msst>`.
+* MC is incompatible with path-integral and thermodynamic integration ensembles.
+* MC is incompatible with ``dump_dipole``, ``dump_polarizability``, ``compute_extrapolation``, ``add_spring``, ``plumed``, ``compute_dos``, ``compute_msd``, ``compute_sdc``, ``compute_ic``, ``compute_hac``, ``compute_viscosity``, ``compute_shc``, ``compute_hnemd``, ``compute_hnemdec``, ``compute_gkma``, ``compute_hnema``, and ``compute_lsqt``.
+* :ref:`dump_observer <kw_dump_observer>` in ``average`` or ``sum`` mode is incompatible with MC when multiple potentials are supplied.

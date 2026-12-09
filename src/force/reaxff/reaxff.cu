@@ -198,6 +198,7 @@ void ReaxFFEngine<real>::allocate_buffers(int num_atoms)
 
 template <typename real>
 void ReaxFFEngine<real>::compute(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
@@ -205,7 +206,6 @@ void ReaxFFEngine<real>::compute(
   GPU_Vector<double>& force,
   GPU_Vector<double>& virial)
 {
-  const int N = static_cast<int>(type.size());
   if (N != num_atoms_) {
     allocate_buffers(N);
     neighbor_manager_.initialize(rc_, N, ff_typed_.ctrl.max_nbrs);
@@ -233,7 +233,7 @@ void ReaxFFEngine<real>::compute(
     PRINT_INPUT_ERROR(msg);
   }
 
-  neighbor_manager_.update(box, type, position);
+  neighbor_manager_.update(N, box, position);
   const GPU_Vector<int>& NN = neighbor_manager_.get_candidate_NN();
   const GPU_Vector<int>& NL = neighbor_manager_.get_candidate_NL();
 
@@ -375,17 +375,20 @@ ReaxFF::ReaxFF(
 ReaxFF::~ReaxFF(void) {}
 
 void ReaxFF::compute(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
   GPU_Vector<double>& potential,
   GPU_Vector<double>& force,
-  GPU_Vector<double>& virial)
+  GPU_Vector<double>& virial,
+  const std::vector<Group>&,
+  const float)
 {
   if (engine_fp64_) {
-    engine_fp64_->compute(box, type, position, potential, force, virial);
+    engine_fp64_->compute(N, box, type, position, potential, force, virial);
   } else {
-    engine_fp32_->compute(box, type, position, potential, force, virial);
+    engine_fp32_->compute(N, box, type, position, potential, force, virial);
   }
 }
 

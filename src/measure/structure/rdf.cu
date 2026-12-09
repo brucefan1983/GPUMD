@@ -164,7 +164,15 @@ void RDF::find_rdf(Box& box, const GPU_Vector<int>& type, const GPU_Vector<doubl
   int num_bins[3];
   box.get_num_bins(rc_cell_list, num_bins);
   find_cell_list(
-    rc_cell_list, num_bins, box, position, cell_scan_, cell_count, cell_count_sum, cell_contents);
+    N,
+    rc_cell_list,
+    num_bins,
+    box,
+    position,
+    cell_scan_,
+    cell_count,
+    cell_count_sum,
+    cell_contents);
 
   gpu_find_rdf_ON1<<<(N - 1) / 256 + 1, 256>>>(
     N,
@@ -206,16 +214,13 @@ void RDF::pre_run(
 
 void RDF::end_of_step(
   const int number_of_steps,
-  int step,
-  const int fixed_group,
-  const int move_group,
+  const int step,
   const double global_time,
-  const double temperature,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& group,
-  GPU_Vector<double>& thermo,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>& thermo,
   Force& force)
 {
   if ((step + 1) % sampling_interval_ != 0) {
@@ -234,33 +239,21 @@ void RDF::end_of_step(
 }
 
 void RDF::post_run(
-  Atom& atom,
-  Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
+  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
   std::vector<double> rdf_(rdf_para.num_RDFs * rdf_para.num_bins, 0);
   rdf_g_.copy_to_host(rdf_.data());
 
   FILE* fid = fopen("rdf.out", "a");
 
-  std::vector<std::string> type_symbols(rdf_para.num_types);
-  for (int a = 0; a < rdf_para.num_types; a++) {
-    int type_idx = rdf_para.type_index[a];
-    for (int n = 0; n < atom.number_of_atoms; n++) {
-      if (atom.cpu_type[n] == type_idx) {
-        type_symbols[a] = atom.cpu_atom_symbol[n];
-        break;
-      }
-    }
-  }
-
   fprintf(fid, "#radius total");
   for (int a = 0; a < rdf_para.num_types; a++) {
     for (int b = a; b < rdf_para.num_types; b++) {
-      fprintf(fid, " %s-%s", type_symbols[a].c_str(), type_symbols[b].c_str());
+      fprintf(
+        fid,
+        " %s-%s",
+        atom.type_symbols[rdf_para.type_index[a]].c_str(),
+        atom.type_symbols[rdf_para.type_index[b]].c_str());
     }
   }
   fprintf(fid, "\n");
@@ -330,6 +323,9 @@ void RDF::parse(
   rdf_para.num_types = 0;
   for (int t = 0; t < cpu_type_size.size(); ++t) {
     if (cpu_type_size[t] != 0) {
+      if (rdf_para.num_types >= NUM_ELEMENTS) {
+        PRINT_INPUT_ERROR("compute_rdf exceeds the supported number of atom types.");
+      }
       rdf_para.type_index[rdf_para.num_types] = t;
       rdf_para.num_atoms[rdf_para.num_types] = cpu_type_size[t];
       rdf_para.num_types++;

@@ -88,12 +88,39 @@ void NEP_Spin_Model::initialize_search(
     radial_count + type_pairs * angular_channel_count * angular_basis_count;
 
   const int spin_offset = descriptor_offset + structural_count;
+  const int spin_basis_count = para.spin_basis_size + 1;
+  const int spin_channels = para.spin_n_max + 1;
+  const int spin_radial_count = type_pairs * spin_channels * spin_basis_count;
+  const int spin_radial_end = spin_offset + spin_radial_count;
 
-  const int radial_mix_end = spin_offset + angular_channel_count * para.spin_compress;
-  for (int index = spin_offset; index < para.number_of_variables; ++index) {
-    const float scale =
-      index < radial_mix_end ? 1.0f / std::sqrt(float(angular_channel_count)) : 0.2f;
-    mu[index] = normal(rng) * scale;
-    sigma[index] = para.sigma0 * scale;
+  // Initialize Chebyshev coefficients with DCT rows; repeat rows when channels exceed the basis
+  // size.
+  const int modes = std::min(2 * spin_channels, spin_basis_count);
+  const int mode_offset = modes - std::min(spin_channels, modes);
+  const double pi = std::acos(-1.0);
+  const double c0 = std::sqrt(1.0 / double(modes));
+  const double ck = std::sqrt(2.0 / double(modes));
+  std::vector<float> dct_base(spin_channels * spin_basis_count, 0.0f);
+  for (int c = 0; c < spin_channels; ++c) {
+    const int m = mode_offset + (c % modes);
+    const double theta = pi * (double(m) + 0.5) / double(modes);
+    dct_base[c * spin_basis_count] = static_cast<float>(c0);
+    for (int k = 1; k < modes; ++k) {
+      dct_base[c * spin_basis_count + k] = static_cast<float>(ck * std::cos(double(k) * theta));
+    }
+  }
+
+  for (int pair = 0; pair < type_pairs; ++pair) {
+    for (int c = 0; c < spin_channels; ++c) {
+      for (int k = 0; k < spin_basis_count; ++k) {
+        const int index = spin_offset + (pair * spin_channels + c) * spin_basis_count + k;
+        mu[index] = dct_base[c * spin_basis_count + k] + normal(rng) * spin_noise;
+      }
+    }
+  }
+
+  for (int index = spin_radial_end; index < para.number_of_variables; ++index) {
+    mu[index] = normal(rng) * 0.2f;
+    sigma[index] = para.sigma0 * 0.2f;
   }
 }

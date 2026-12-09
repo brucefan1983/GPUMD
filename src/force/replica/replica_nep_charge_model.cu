@@ -285,8 +285,6 @@ void NEP_Charge_Replica_Model::update_potential(float* parameters, ANN& ann)
 static __global__ void find_neighbor_list_large_box(
   NEP_Charge_Replica_Model::ParaMB paramb,
   const int N,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_type,
   const double* __restrict__ g_x,
@@ -299,8 +297,8 @@ static __global__ void find_neighbor_list_large_box(
   int* g_NN_angular,
   int* g_NL_angular)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 >= N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 >= N) {
     return;
   }
 
@@ -338,8 +336,6 @@ static __global__ void find_descriptor(
   NEP_Charge_Replica_Model::ParaMB paramb,
   NEP_Charge_Replica_Model::ANN annmb,
   const int N,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_NN,
   const int* g_NL,
@@ -356,8 +352,8 @@ static __global__ void find_descriptor(
   double* g_virial,
   float* g_sum_fxyz)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     int t1 = g_type[n1];
     double x1 = g_x[n1];
     double y1 = g_y[n1];
@@ -538,8 +534,6 @@ static __global__ void find_force_radial(
   NEP_Charge_Replica_Model::ParaMB paramb,
   NEP_Charge_Replica_Model::ANN annmb,
   const int N,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_NN,
   const int* g_NL,
@@ -555,8 +549,8 @@ static __global__ void find_force_radial(
   double* g_fz,
   double* g_virial)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     int t1 = g_type[n1];
     float s_fx = 0.0f;
     float s_fy = 0.0f;
@@ -648,8 +642,6 @@ static __global__ void find_partial_force_angular(
   NEP_Charge_Replica_Model::ParaMB paramb,
   NEP_Charge_Replica_Model::ANN annmb,
   const int N,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_NN_angular,
   const int* g_NL_angular,
@@ -665,8 +657,8 @@ static __global__ void find_partial_force_angular(
   float* g_f12y,
   float* g_f12z)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
 
     float Fp[MAX_DIM_ANGULAR] = {0.0f};
     float sum_fxyz[NUM_OF_ABC * MAX_NUM_N];
@@ -749,8 +741,6 @@ static __global__ void find_force_ZBL(
   NEP_Charge_Replica_Model::ParaMB paramb,
   const int N,
   const NEP_Charge_Replica_Model::ZBL zbl,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_NN,
   const int* g_NL,
@@ -764,8 +754,8 @@ static __global__ void find_force_ZBL(
   double* g_virial,
   double* g_pe)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     float s_pe = 0.0f;
     float s_fx = 0.0f;
     float s_fy = 0.0f;
@@ -845,8 +835,6 @@ static __global__ void find_force_ZBL(
 static __global__ void find_force_charge_real_space(
   const int N,
   const NEP_Charge_Replica_Model::Charge_Para charge_para,
-  const int N1,
-  const int N2,
   const Box box,
   const int* g_NN,
   const int* g_NL,
@@ -861,8 +849,8 @@ static __global__ void find_force_charge_real_space(
   double* g_pe,
   float* g_D_real)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     float s_fx = 0.0f;
     float s_fy = 0.0f;
     float s_fz = 0.0f;
@@ -935,14 +923,13 @@ static __global__ void find_force_charge_real_space(
 
 static __global__ void find_charge_self_energy(
   const NEP_Charge_Replica_Model::Charge_Para charge_para,
-  const int N1,
-  const int N2,
+  const int N,
   const float* g_charge,
   double* g_pe,
   float* g_D_real)
 {
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 < N2) {
+  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
     const float q1 = g_charge[n1];
     const float s_pe = -charge_para.two_alpha_over_sqrt_pi * 0.5f * q1 * q1;
     const float D_real = -q1 * charge_para.two_alpha_over_sqrt_pi;
@@ -952,6 +939,7 @@ static __global__ void find_charge_self_energy(
 }
 
 void NEP_Charge_Replica_Model::compute_large_box(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -960,18 +948,15 @@ void NEP_Charge_Replica_Model::compute_large_box(
   GPU_Vector<double>& virial_per_atom)
 {
   const int BLOCK_SIZE = 64;
-  const int N = type.size();
-  const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
+  const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
   const int* candidate_NN = nullptr;
   const int* candidate_NL = nullptr;
-  update_candidate_neighbors(box, type, position_per_atom, candidate_NN, candidate_NL);
+  update_candidate_neighbors(N, box, position_per_atom, candidate_NN, candidate_NL);
 
   find_neighbor_list_large_box<<<grid_size, BLOCK_SIZE, 0, stream_>>>(
     paramb,
     N,
-    N1,
-    N2,
     box,
     type.data(),
     position_per_atom.data(),
@@ -1003,8 +988,6 @@ void NEP_Charge_Replica_Model::compute_large_box(
     paramb,
     annmb,
     N,
-    N1,
-    N2,
     box,
     nep_data.NN_radial.data(),
     nep_data.NL_radial.data(),
@@ -1029,8 +1012,6 @@ void NEP_Charge_Replica_Model::compute_large_box(
   if (use_pppm) {
     pppm.find_force(
       N,
-      N1,
-      N2,
       box,
       nep_data.charge,
       position_per_atom,
@@ -1041,8 +1022,6 @@ void NEP_Charge_Replica_Model::compute_large_box(
   } else {
     ewald.find_force(
       N,
-      N1,
-      N2,
       box.cpu_h,
       nep_data.charge,
       position_per_atom,
@@ -1056,8 +1035,6 @@ void NEP_Charge_Replica_Model::compute_large_box(
     find_force_charge_real_space<<<grid_size, BLOCK_SIZE, 0, stream_>>>(
       N,
       charge_para,
-      N1,
-      N2,
       box,
       nep_data.NN_radial.data(),
       nep_data.NL_radial.data(),
@@ -1074,12 +1051,7 @@ void NEP_Charge_Replica_Model::compute_large_box(
     GPU_CHECK_KERNEL
   } else if (paramb.charge_mode == 3) {
     find_charge_self_energy<<<grid_size, BLOCK_SIZE, 0, stream_>>>(
-      charge_para,
-      N1,
-      N2,
-      nep_data.charge.data(),
-      potential_per_atom.data(),
-      nep_data.D_real.data());
+      charge_para, N, nep_data.charge.data(), potential_per_atom.data(), nep_data.D_real.data());
     GPU_CHECK_KERNEL
   }
 
@@ -1091,8 +1063,6 @@ void NEP_Charge_Replica_Model::compute_large_box(
     paramb,
     annmb,
     N,
-    N1,
-    N2,
     box,
     nep_data.NN_radial.data(),
     nep_data.NL_radial.data(),
@@ -1113,8 +1083,6 @@ void NEP_Charge_Replica_Model::compute_large_box(
     paramb,
     annmb,
     N,
-    N1,
-    N2,
     box,
     nep_data.NN_angular.data(),
     nep_data.NL_angular.data(),
@@ -1134,8 +1102,6 @@ void NEP_Charge_Replica_Model::compute_large_box(
   find_properties_many_body_replica(
     box,
     N,
-    N1,
-    N2,
     nep_data.NN_angular.data(),
     nep_data.NL_angular.data(),
     nep_data.f12x.data(),
@@ -1151,8 +1117,6 @@ void NEP_Charge_Replica_Model::compute_large_box(
       paramb,
       N,
       zbl,
-      N1,
-      N2,
       box,
       nep_data.NN_angular.data(),
       nep_data.NL_angular.data(),
@@ -1171,6 +1135,7 @@ void NEP_Charge_Replica_Model::compute_large_box(
 
 // small box possibly used for active learning:
 void NEP_Charge_Replica_Model::compute_small_box(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
@@ -1179,16 +1144,13 @@ void NEP_Charge_Replica_Model::compute_small_box(
   GPU_Vector<double>& virial_per_atom)
 {
   const int BLOCK_SIZE = 64;
-  const int N = type.size();
-  const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
+  const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
   const int size_x12 = N * REPLICA_SMALL_BOX_NEIGHBORS;
 
   find_neighbor_list_small_box<<<grid_size, BLOCK_SIZE, 0, stream_>>>(
     paramb,
     N,
-    N1,
-    N2,
     box,
     ebox,
     type.data(),
@@ -1228,8 +1190,6 @@ void NEP_Charge_Replica_Model::compute_small_box(
     paramb,
     annmb,
     N,
-    N1,
-    N2,
     small_box_data.NN_radial.data(),
     small_box_data.NL_radial.data(),
     small_box_data.NN_angular.data(),
@@ -1256,8 +1216,6 @@ void NEP_Charge_Replica_Model::compute_small_box(
   if (use_pppm) {
     pppm.find_force(
       N,
-      N1,
-      N2,
       box,
       nep_data.charge,
       position_per_atom,
@@ -1268,8 +1226,6 @@ void NEP_Charge_Replica_Model::compute_small_box(
   } else {
     ewald.find_force(
       N,
-      N1,
-      N2,
       box.cpu_h,
       nep_data.charge,
       position_per_atom,
@@ -1283,8 +1239,6 @@ void NEP_Charge_Replica_Model::compute_small_box(
     find_force_charge_real_space_small_box<<<grid_size, BLOCK_SIZE, 0, stream_>>>(
       N,
       charge_para,
-      N1,
-      N2,
       box,
       small_box_data.NN_radial.data(),
       small_box_data.NL_radial.data(),
@@ -1301,12 +1255,7 @@ void NEP_Charge_Replica_Model::compute_small_box(
     GPU_CHECK_KERNEL
   } else if (paramb.charge_mode == 3) {
     find_charge_self_energy<<<grid_size, BLOCK_SIZE, 0, stream_>>>(
-      charge_para,
-      N1,
-      N2,
-      nep_data.charge.data(),
-      potential_per_atom.data(),
-      nep_data.D_real.data());
+      charge_para, N, nep_data.charge.data(), potential_per_atom.data(), nep_data.D_real.data());
     GPU_CHECK_KERNEL
   }
 
@@ -1318,8 +1267,6 @@ void NEP_Charge_Replica_Model::compute_small_box(
     paramb,
     annmb,
     N,
-    N1,
-    N2,
     small_box_data.NN_radial.data(),
     small_box_data.NL_radial.data(),
     type.data(),
@@ -1339,8 +1286,6 @@ void NEP_Charge_Replica_Model::compute_small_box(
     paramb,
     annmb,
     N,
-    N1,
-    N2,
     small_box_data.NN_angular.data(),
     small_box_data.NL_angular.data(),
     type.data(),
@@ -1362,8 +1307,6 @@ void NEP_Charge_Replica_Model::compute_small_box(
       paramb,
       N,
       zbl,
-      N1,
-      N2,
       small_box_data.NN_angular.data(),
       small_box_data.NL_angular.data(),
       type.data(),
@@ -1380,20 +1323,25 @@ void NEP_Charge_Replica_Model::compute_small_box(
 }
 
 void NEP_Charge_Replica_Model::compute(
+  const int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+  GPU_Vector<double>& virial_per_atom,
+  const std::vector<Group>&,
+  const float)
 {
+  if (N <= 0 || static_cast<size_t>(N) != nep_data.charge.size())
+    PRINT_INPUT_ERROR("The replica qNEP workspace atom count cannot change.\n");
   // The replica drivers accept qNEP only with periodic boundaries in all directions.
   if (get_expanded_box(paramb.rc_radial, box, ebox)) {
-    small_box_data.resize(type.size());
+    small_box_data.resize(N);
     compute_small_box(
-      box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+      N, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
   } else {
     compute_large_box(
-      box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+      N, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
   }
 }

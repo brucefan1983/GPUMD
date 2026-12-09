@@ -275,7 +275,6 @@ void Dump_XYZ::output_line2(
   const double time,
   const Box& box,
   std::vector<Group>& groups,
-  const std::vector<std::string>& cpu_atom_symbol,
   GPU_Vector<double>& virial_per_atom,
   GPU_Vector<double>& gpu_thermo)
 {
@@ -399,16 +398,13 @@ void Dump_XYZ::output_line2(
 
 void Dump_XYZ::end_of_step(
   const int number_of_steps,
-  int step,
-  const int fixed_group,
-  const int move_group,
+  const int step,
   const double global_time,
-  const double temperature,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& groups,
-  GPU_Vector<double>& thermo,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>& thermo,
   Force& force)
 {
   if ((step + 1) % dump_interval_ != 0)
@@ -476,7 +472,7 @@ void Dump_XYZ::end_of_step(
   fprintf(fid_, "%d\n", number_of_atoms_to_dump);
 
   // line 2
-  output_line2(global_time, box, groups, atom.cpu_atom_symbol, atom.virial_per_atom, thermo);
+  output_line2(global_time, box, groups, atom.virial_per_atom, thermo);
 
   // other lines
   const auto& positions =
@@ -489,7 +485,7 @@ void Dump_XYZ::end_of_step(
       m = groups[grouping_method_].cpu_contents[group_size_sum + n];
     }
 
-    fprintf(fid_, "%s", atom.cpu_atom_symbol[m].c_str());
+    fprintf(fid_, "%s", atom.get_symbol(m).c_str());
     for (int d = 0; d < 3; ++d) {
       fprintf(fid_, fmt_.c_str(), positions[m + atom.number_of_atoms * d]);
     }
@@ -570,12 +566,7 @@ void Dump_XYZ::end_of_step(
 }
 
 void Dump_XYZ::post_run(
-  Atom& atom,
-  Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
+  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
   if (separated_ == 0 && fid_ != nullptr) {
     fclose(fid_);

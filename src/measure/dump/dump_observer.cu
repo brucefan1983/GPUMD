@@ -68,9 +68,14 @@ void Dump_Observer::parse(const std::vector<std::string>& tokens)
   if (num_param != 6) {
     PRINT_INPUT_ERROR("dump_observer should have 5 parameters.");
   }
-  mode_ = tokens[1];
-  if (mode_.compare("observe") != 0 && mode_.compare("average") != 0) {
-    PRINT_INPUT_ERROR("observer mode should be 'observe' or 'average'");
+  if (tokens[1] == "observe") {
+    mode_ = PotentialMode::Observe;
+  } else if (tokens[1] == "average") {
+    mode_ = PotentialMode::Average;
+  } else if (tokens[1] == "sum") {
+    mode_ = PotentialMode::Sum;
+  } else {
+    PRINT_INPUT_ERROR("observer mode should be 'observe', 'average', or 'sum'");
   }
   if (!is_valid_int(tokens[2], &dump_interval_thermo_)) {
     PRINT_INPUT_ERROR("dump interval thermo should be an integer.");
@@ -106,15 +111,16 @@ void Dump_Observer::parse(const std::vector<std::string>& tokens)
     printf("    with force data.\n");
   }
 
-  if (mode_.compare("observe") == 0) {
+  if (mode_ == PotentialMode::Observe) {
     printf(
       "    evaluate all potentials, dumping .out every %d and .exyz every %d steps.\n",
       dump_interval_thermo_,
       dump_interval_exyz_);
-  } else if (mode_.compare("average") == 0) {
+  } else {
     printf(
-      "    use the average potential in the molecular dynamics run, and dump .out every %d and "
+      "    use the %s in the molecular dynamics run, and dump .out every %d and "
       ".exyz every %d steps.\n",
+      mode_ == PotentialMode::Average ? "average potential" : "sum of the potentials",
       dump_interval_thermo_,
       dump_interval_exyz_);
   }
@@ -129,9 +135,8 @@ void Dump_Observer::pre_run(
   Box& box,
   Force& force)
 {
-  force.set_multiple_potentials_mode(mode_);
   const int number_of_files =
-    (mode_.compare("observe") == 0) ? force.get_number_of_potentials() : 1;
+    mode_ == PotentialMode::Observe ? force.get_number_of_potentials() : 1;
   for (int i = 0; i < number_of_files; i++) {
     const std::string file_number = (number_of_files == 1) ? "" : std::to_string(i);
     std::string exyz_filename = "observer" + file_number + ".xyz";
@@ -144,7 +149,7 @@ void Dump_Observer::pre_run(
   if (has_force_) {
     cpu_force_per_atom_.resize(atom.number_of_atoms * 3);
   }
-  if (mode_.compare("observe") == 0) {
+  if (mode_ == PotentialMode::Observe) {
     observer_potential_per_atom_.resize(atom.number_of_atoms);
     observer_force_per_atom_.resize(atom.number_of_atoms * 3);
     observer_virial_per_atom_.resize(atom.number_of_atoms * 9);
@@ -155,16 +160,13 @@ void Dump_Observer::pre_run(
 
 void Dump_Observer::end_of_step(
   const int number_of_steps,
-  int step,
-  const int fixed_group,
-  const int move_group,
+  const int step,
   const double global_time,
-  const double temperature,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& group,
-  GPU_Vector<double>& thermo,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>& thermo,
   Force& force)
 {
   const bool write_thermo_now = (step + 1) % dump_interval_thermo_ == 0;
@@ -176,10 +178,7 @@ void Dump_Observer::end_of_step(
     integrate.get_number_of_atoms_for_temperature(atom.number_of_atoms, group);
   const double temperature_target = integrate.get_target_temperature_of_step();
 
-  if (mode_.compare("observe") == 0) {
-    // Every potential is evaluated into scratch arrays at the positions of the frame, which leaves
-    // the per-atom arrays and the thermo vector of the run unchanged for the next step and for the
-    // other actions.
+  if (mode_ == PotentialMode::Observe) {
     const int number_of_potentials = force.get_number_of_potentials();
     const auto& positions = force.prepare_observer_positions(box, atom);
     for (int potential_index = 0; potential_index < number_of_potentials; potential_index++) {
@@ -204,11 +203,7 @@ void Dump_Observer::end_of_step(
         write_exyz(
           global_time,
           box,
-          atom.cpu_atom_symbol,
-          atom.position_per_atom,
-          atom.cpu_position_per_atom,
-          atom.velocity_per_atom,
-          atom.cpu_velocity_per_atom,
+          atom,
           observer_force_per_atom_,
           observer_virial_per_atom_,
           observer_thermo_,
@@ -225,21 +220,9 @@ void Dump_Observer::end_of_step(
           box);
       }
     }
-  } else if (mode_.compare("average") == 0) {
-    // If average, dump already computed properties to file.
+  } else {
     if (write_exyz_now) {
-      write_exyz(
-        global_time,
-        box,
-        atom.cpu_atom_symbol,
-        atom.position_per_atom,
-        atom.cpu_position_per_atom,
-        atom.velocity_per_atom,
-        atom.cpu_velocity_per_atom,
-        atom.force_per_atom,
-        atom.virial_per_atom,
-        thermo,
-        0);
+      write_exyz(global_time, box, atom, atom.force_per_atom, atom.virial_per_atom, thermo, 0);
     }
     if (write_thermo_now) {
       write_thermo_row(
@@ -331,21 +314,17 @@ void Dump_Observer::output_line2(
 void Dump_Observer::write_exyz(
   const double global_time,
   const Box& box,
-  const std::vector<std::string>& cpu_atom_symbol,
-  GPU_Vector<double>& position_per_atom,
-  std::vector<double>& cpu_position_per_atom,
-  GPU_Vector<double>& velocity_per_atom,
-  std::vector<double>& cpu_velocity_per_atom,
+  Atom& atom,
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom,
   GPU_Vector<double>& gpu_thermo,
   const int file_index)
 {
-  const int num_atoms_total = position_per_atom.size() / 3;
+  const int num_atoms_total = atom.position_per_atom.size() / 3;
   FILE* fid_ = exyz_files_[file_index];
-  position_per_atom.copy_to_host(cpu_position_per_atom.data());
+  atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
   if (has_velocity_) {
-    velocity_per_atom.copy_to_host(cpu_velocity_per_atom.data());
+    atom.velocity_per_atom.copy_to_host(atom.cpu_velocity_per_atom.data());
   }
   if (has_force_) {
     force_per_atom.copy_to_host(cpu_force_per_atom_.data());
@@ -357,17 +336,16 @@ void Dump_Observer::write_exyz(
   // line 2
   output_line2(global_time, box, virial_per_atom, gpu_thermo, fid_);
 
-  // other lines
   for (int n = 0; n < num_atoms_total; n++) {
-    fprintf(fid_, "%s", cpu_atom_symbol[n].c_str());
+    fprintf(fid_, "%s", atom.get_symbol(n).c_str());
     for (int d = 0; d < 3; ++d) {
-      fprintf(fid_, " %.8f", cpu_position_per_atom[n + num_atoms_total * d]);
+      fprintf(fid_, " %.8f", atom.cpu_position_per_atom[n + num_atoms_total * d]);
     }
     if (has_velocity_) {
       const double natural_to_A_per_fs = 1.0 / TIME_UNIT_CONVERSION;
       for (int d = 0; d < 3; ++d) {
         fprintf(
-          fid_, " %.8f", cpu_velocity_per_atom[n + num_atoms_total * d] * natural_to_A_per_fs);
+          fid_, " %.8f", atom.cpu_velocity_per_atom[n + num_atoms_total * d] * natural_to_A_per_fs);
       }
     }
     if (has_force_) {
@@ -382,12 +360,7 @@ void Dump_Observer::write_exyz(
 }
 
 void Dump_Observer::post_run(
-  Atom& atom,
-  Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
+  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
   for (int i = 0; i < exyz_files_.size(); i++) {
     fclose(exyz_files_[i]);

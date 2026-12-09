@@ -19,14 +19,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "action.cuh"
-#include <cstring>
 
-Action::Action(void)
-{
-  // nothing now
-}
+Action::Action(void) = default;
 
-Action::~Action(void)
-{
-  // nothing now
-}
+Action::~Action(void) = default;

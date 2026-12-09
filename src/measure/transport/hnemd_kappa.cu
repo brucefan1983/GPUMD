@@ -27,6 +27,7 @@ Major contributors:
 #include "compute_heat.cuh"
 #include "hnemd_force.cuh"
 #include "hnemd_kappa.cuh"
+#include "integrate/integrate.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -99,29 +100,26 @@ gpu_sum_heat(const int N, const int step, const double* g_heat, double* g_heat_s
 
 void HNEMD::end_of_step(
   const int number_of_steps,
-  int step,
-  const int fixed_group,
-  const int move_group,
+  const int step,
   const double global_time,
-  const double temperature,
   Integrate& integrate,
-  Box& box,
   std::vector<Group>& group,
-  GPU_Vector<double>& thermo,
   Atom& atom,
+  Box& box,
+  GPU_Vector<double>& thermo,
   Force& force)
 {
   if (!compute)
     return;
   const int output_flag = ((step + 1) % output_interval == 0);
-  step %= output_interval;
+  const int sample_step = step % output_interval;
 
   const int N = atom.number_of_atoms;
 
   compute_heat(atom.virial_per_atom, atom.velocity_per_atom, atom.heat_per_atom);
 
   gpu_sum_heat<<<NUM_OF_HEAT_COMPONENTS, 1024>>>(
-    N, step, atom.heat_per_atom.data(), heat_all.data());
+    N, sample_step, atom.heat_per_atom.data(), heat_all.data());
   GPU_CHECK_KERNEL
 
   if (output_flag) {
@@ -138,7 +136,7 @@ void HNEMD::end_of_step(
       }
     }
     double factor = KAPPA_UNIT_CONVERSION / output_interval;
-    factor /= (box.get_volume() * temperature * fe);
+    factor /= (box.get_volume() * integrate.get_temperature2() * fe);
 
     FILE* fid = fopen("kappa.out", "a");
     for (int n = 0; n < NUM_OF_HEAT_COMPONENTS; n++) {
@@ -151,12 +149,7 @@ void HNEMD::end_of_step(
 }
 
 void HNEMD::post_run(
-  Atom& atom,
-  Box& box,
-  Integrate& integrate,
-  const int number_of_steps,
-  const double time_step,
-  const double temperature)
+  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
   compute = 0;
 }
