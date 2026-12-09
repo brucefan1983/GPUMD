@@ -27,7 +27,6 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 
 namespace
 {

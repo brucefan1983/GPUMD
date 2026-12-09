@@ -41,9 +41,7 @@ Major contributors:
 #include "utilities/nep_utilities.cuh"
 #include "utilities/run_input.cuh"
 #include <cstddef>
-#include <cstring>
 #include <fstream>
-#include <iostream>
 #include <string>
 #include <vector>
 

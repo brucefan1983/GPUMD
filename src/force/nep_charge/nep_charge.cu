@@ -38,9 +38,7 @@ Major contributors:
 #include "utilities/nep_utilities.cuh"
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
-#include <chrono>
 #include <cmath>
-#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <string>

@@ -41,7 +41,6 @@ Major contributors:
 #include "utilities/gpu_vector.cuh"
 #include "utilities/nep_utilities.cuh"
 #include <algorithm>
-#include <cstring>
 
 static __global__ void find_descriptors_radial(
   const int N,

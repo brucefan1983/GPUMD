@@ -25,7 +25,6 @@ Major contributors:
 #include "minimizer_fire.cuh"
 #include "model/atom.cuh"
 #include "utilities/gpu_macro.cuh"
-#include <cstring>
 
 namespace
 {

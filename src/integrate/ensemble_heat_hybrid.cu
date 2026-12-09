@@ -41,7 +41,6 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
 #include <cstdlib>
-#include <cstring>
 #define DIM 3
 
 static double nhc(

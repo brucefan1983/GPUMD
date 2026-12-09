@@ -27,8 +27,7 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/gpu_vector.cuh"
-#include <cstring>
-#include <iostream>
+#include <fstream>
 #include <vector>
 
 static void __global__ find_stopping_force(

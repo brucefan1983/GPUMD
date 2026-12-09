@@ -24,7 +24,6 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 
-#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>

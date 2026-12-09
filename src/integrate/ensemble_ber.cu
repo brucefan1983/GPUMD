@@ -27,7 +27,6 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
-#include <cstring>
 
 Ensemble_BER::Ensemble_BER(const std::vector<std::string>& tokens, const Box& box)
 {

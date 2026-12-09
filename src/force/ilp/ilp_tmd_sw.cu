@@ -31,7 +31,6 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
-#include <cstring>
 
 #define BLOCK_SIZE_FORCE 128
 #define BIG_ILP_CUTOFF_SQUARE 50.0

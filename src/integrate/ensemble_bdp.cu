@@ -28,7 +28,6 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
 #include <chrono>
-#include <cstring>
 #define DIM 3
 
 void Ensemble_BDP::initialize_rng()

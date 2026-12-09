@@ -27,7 +27,6 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include <cstring>
 #include <vector>
 
 #define LDG(a, n) __ldg(a + n)

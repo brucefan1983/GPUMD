@@ -27,8 +27,6 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/gpu_vector.cuh"
 #include "utilities/read_file.cuh"
-#include <cstring>
-#include <iostream>
 #include <vector>
 
 static __global__ void sum_dipole(
