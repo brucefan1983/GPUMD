@@ -25,7 +25,6 @@
 
 // C, h-BN, TMD
 #define MAX_TYPE_ILP_NEP 7
-#define CUDA_MAX_NL_ILP_NEP_CBN 1024 // neighs in different layer
 #define CUDA_MAX_NL_ILP_NEP_TMD 2048 // neighs in different layer
 #define MAX_ILP_NEIGHBOR_CBN 3       // neighs to calc normal
 #define MAX_ILP_NEIGHBOR_TMD 6       // neighs to calc normal
@@ -110,7 +109,6 @@ struct ILP_Data {
 #define ANNDIM 0                                 // ann dim
 #define NNEUR 1                                  // num_neurous1
 #define OUTB1 2                                  // bias for output layer
-#define EPT 3                                    // empty
 #define PTRC 4                                   // pointer of c
 #define PTRW0 (PTRC + PTR_OFFSET)                // pointer of w0 of type0
 #define PTRB0 (PTRW0 + PTR_OFFSET)               // pointer of b0 of type0

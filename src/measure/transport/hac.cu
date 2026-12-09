@@ -30,7 +30,6 @@ Major contributors:
 #include <vector>
 
 #define NUM_OF_HEAT_COMPONENTS 5
-#define FILE_NAME_LENGTH 200
 #define DIM 3
 
 // Allocate memory for recording heat current data
