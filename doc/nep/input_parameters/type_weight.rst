@@ -37,4 +37,4 @@ For a model with two species, in the order declared by ``type``::
 Notes
 -----
 
-None.
+Weights for individual atoms can be given with the optional property ``force_weight`` in :ref:`train.xyz <train_test_xyz>`.
