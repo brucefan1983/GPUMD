@@ -62,7 +62,7 @@ Major contributors:
 #include <fstream>
 #include <vector>
 
-Force::Force(void) {}
+Force::Force() = default;
 
 Force::~Force() = default;
 

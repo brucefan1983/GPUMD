@@ -29,9 +29,8 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
 #include <cstdlib>
-#include <cstring>
 
-Ensemble_LAN::Ensemble_LAN() {}
+Ensemble_LAN::Ensemble_LAN() = default;
 
 Ensemble_LAN::Ensemble_LAN(const std::vector<std::string>& tokens, const std::vector<Group>& group)
 {

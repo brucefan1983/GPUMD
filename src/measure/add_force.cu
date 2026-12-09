@@ -24,8 +24,7 @@ Major contributors:
 #include "model/atom.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
-#include <cstring>
-#include <iostream>
+#include <fstream>
 #include <vector>
 
 static void __global__ add_force(

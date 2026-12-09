@@ -31,7 +31,6 @@ Major contributors:
 #include "compute_heat.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include <cstring>
 
 namespace
 {

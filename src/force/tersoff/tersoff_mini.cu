@@ -30,7 +30,6 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include <cstring>
 
 #define BLOCK_SIZE_FORCE 64
 
@@ -99,10 +98,7 @@ Tersoff_mini::Tersoff_mini(FILE* fid, int num_of_types, const int num_atoms)
   neighbor_manager.initialize(rc, num_atoms, 50);
 }
 
-Tersoff_mini::~Tersoff_mini(void)
-{
-  // nothing
-}
+Tersoff_mini::~Tersoff_mini() = default;
 
 static __device__ void find_fr_and_frp(double a, double lambda, double d12, double& fr, double& frp)
 {
@@ -315,7 +311,6 @@ static __global__ void find_force_step2(
       g_f12y[index] = f12y;
       g_f12z[index] = f12z;
     }
-    // save potential
     g_potential[n1] += pot_energy;
   }
 }

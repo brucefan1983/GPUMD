@@ -106,7 +106,6 @@ public:
     GPU_Vector<double>& thermo,
     Force& force);
 
-  // get inputs from run.in
   void parse_ensemble(
     const std::vector<std::string>& tokens,
     const Atom& atom,

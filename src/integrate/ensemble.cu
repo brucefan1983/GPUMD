@@ -27,10 +27,7 @@ Major contributors:
 #include <cstring>
 #define DIM 3
 
-Ensemble::Ensemble(void)
-{
-  // nothing now
-}
+Ensemble::Ensemble() = default;
 
 Ensemble::~Ensemble(void) = default;
 
@@ -491,7 +488,6 @@ gpu_scale_velocity(const int N, const double factor, double* g_vx, double* g_vy,
   }
 }
 
-// wrapper of the above kernel
 void Ensemble::scale_velocity_global(const double factor, GPU_Vector<double>& velocity_per_atom)
 {
   const int number_of_atoms = velocity_per_atom.size() / 3;
@@ -581,7 +577,6 @@ static __global__ void gpu_find_vc_and_ke(
   }
 }
 
-// wrapper of the above kernel
 void Ensemble::find_vc_and_ke(
   const std::vector<Group>& group,
   const GPU_Vector<double>& mass,
@@ -654,7 +649,6 @@ static __global__ void gpu_scale_velocity(
   }
 }
 
-// wrapper of the above kernel
 void Ensemble::scale_velocity_local(
   const double factor_1,
   const double factor_2,

@@ -40,7 +40,6 @@ Major contributors:
 #include "utilities/nep_utilities.cuh"
 #include "utilities/run_input.cuh"
 #include <cstddef>
-#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -239,10 +238,7 @@ NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_in
   initialize_dftd3(run_input);
 }
 
-NEP::~NEP(void)
-{
-  // nothing
-}
+NEP::~NEP() = default;
 
 void NEP::update_potential(float* parameters, ANN& ann)
 {
@@ -527,7 +523,6 @@ static __global__ void find_force_radial(
     g_fx[n1] += s_fx;
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
-    // save virial
     // xx xy xz    0 3 4
     // yx yy yz    6 1 5
     // zx zy zz    7 8 2

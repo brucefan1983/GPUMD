@@ -34,7 +34,6 @@ Major contributors:
 #include <vector>
 
 #define NUM_OF_HEAT_COMPONENTS 3
-#define FILE_NAME_LENGTH 200
 
 void HNEMDEC::pre_run(
   const int number_of_steps,

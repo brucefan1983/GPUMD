@@ -23,9 +23,6 @@
 #include <string>
 #include <vector>
 
-class Group;
-class Atom;
-
 class AngularRDF : public Action
 {
 public:

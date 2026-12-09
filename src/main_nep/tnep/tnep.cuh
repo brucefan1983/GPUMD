@@ -23,7 +23,6 @@
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
-class Dataset;
 
 struct TNEP_Data {
   GPU_Vector<float> descriptors; // descriptors

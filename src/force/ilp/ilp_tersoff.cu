@@ -27,7 +27,6 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
-#include <cstring>
 
 #define BLOCK_SIZE_FORCE 128
 #define BIG_ILP_CUTOFF_SQUARE 50.0
@@ -170,10 +169,7 @@ ILP_TERSOFF::ILP_TERSOFF(FILE* fid_ilp, FILE* fid_tersoff, int num_types, int nu
   CHECK(gpuMemcpyToSymbol(Tap_coeff_CBN, h_tap_coeff, 8 * sizeof(float)));
 }
 
-ILP_TERSOFF::~ILP_TERSOFF(void)
-{
-  // nothing
-}
+ILP_TERSOFF::~ILP_TERSOFF() = default;
 
 void ILP_TERSOFF::initialize_tersoff_1988(FILE* fid, int num_atoms)
 {
@@ -684,7 +680,6 @@ static __device__ void calc_vdW(
   r6inv = r2inv * r2inv * r2inv;
   r8inv = r2inv * r6inv;
 
-  // TSvdw = 1.0 + exp(-d_Seff * r + d);
   // use double to avoid inf from exp function
   TSvdw = 1.0 + exp((double)(-d_Seff * r + d));
   TSvdwinv_double = 1.0 / TSvdw;
@@ -939,7 +934,6 @@ static __global__ void gpu_find_force(
       s_pe += Tap * Vilp;
     }
 
-    // save force
     g_fx[n1] += s_fx;
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
@@ -953,7 +947,6 @@ static __global__ void gpu_find_force(
     g_f12z_ilp_neigh[index_ilp_vec[1]] = fk_temp[7];
     g_f12z_ilp_neigh[index_ilp_vec[2]] = fk_temp[8];
 
-    // save virial
     // xx xy xz    0 3 4
     // yx yy yz    6 1 5
     // zx zy zz    7 8 2
@@ -967,7 +960,6 @@ static __global__ void gpu_find_force(
     g_virial[n1 + 7 * number_of_particles] += s_szx;
     g_virial[n1 + 8 * number_of_particles] += s_szy;
 
-    // save potential
     g_potential[n1] += s_pe;
   }
 }
@@ -1256,7 +1248,6 @@ static __global__ void find_force_tersoff_step2(
       g_f12y[index] = f12y;
       g_f12z[index] = f12z;
     }
-    // save potential
     g_potential[n1] += pot_energy;
   }
 }

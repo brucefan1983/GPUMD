@@ -22,7 +22,6 @@
 #include <vector>
 
 class Integrate;
-class Atom;
 class Force;
 
 class Action

@@ -27,8 +27,7 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/gpu_vector.cuh"
 #include "utilities/read_file.cuh"
-#include <cstring>
-#include <iostream>
+#include <fstream>
 #include <vector>
 
 static void __global__ add_efield(

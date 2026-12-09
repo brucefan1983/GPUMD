@@ -15,9 +15,6 @@
 
 #pragma once
 
-class Force;
-class Integrate;
-class Measure;
 class RunInput;
 
 #include "force/force.cuh"
@@ -43,7 +40,6 @@ private:
   void compute_force();
   void parse_one_keyword(const std::vector<std::string>& tokens, const RunInput& run_input);
 
-  // keyword parsing functions
   void parse_velocity(const std::vector<std::string>& tokens);
   void parse_velocity_ramp(const std::vector<std::string>& tokens);
   void parse_change_box(const std::vector<std::string>& tokens);

@@ -22,7 +22,6 @@ Major contributors:
 
 #include "minimizer.cuh"
 #include "utilities/gpu_macro.cuh"
-#include <cstring>
 
 namespace
 {

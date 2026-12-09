@@ -39,7 +39,6 @@ Major contributors:
 #include "utilities/nep_utilities.cuh"
 #include "utilities/nep_vdw_parameters.cuh"
 #include <algorithm>
-#include <cstring>
 
 static __global__ void find_descriptors_radial(
   const int N,

@@ -38,7 +38,6 @@ template <typename T>
 class GPU_Vector
 {
 public:
-  // default constructor
   GPU_Vector()
   {
     size_ = 0;
@@ -47,21 +46,18 @@ public:
     allocated_ = false;
   }
 
-  // only allocate memory
   GPU_Vector(const size_t size, const Memory_Type memory_type = Memory_Type::global)
   {
     allocated_ = false;
     resize(size, memory_type);
   }
 
-  // allocate memory and initialize
   GPU_Vector(const size_t size, const T value, const Memory_Type memory_type = Memory_Type::global)
   {
     allocated_ = false;
     resize(size, value, memory_type);
   }
 
-  // deallocate memory
   ~GPU_Vector()
   {
     if (allocated_) {
@@ -70,7 +66,6 @@ public:
     }
   }
 
-  // only allocate memory
   void resize(const size_t size, const Memory_Type memory_type = Memory_Type::global)
   {
     size_ = size;
@@ -89,7 +84,6 @@ public:
     }
   }
 
-  // allocate memory and initialize
   void resize(const size_t size, const T value, const Memory_Type memory_type = Memory_Type::global)
   {
     size_ = size;
@@ -109,20 +103,17 @@ public:
     fill(value);
   }
 
-  // copy data from host with the default size
   void copy_from_host(const T* h_data)
   {
     CHECK(gpuMemcpy(data_, h_data, memory_, gpuMemcpyHostToDevice));
   }
 
-  // copy data from host with a given size
   void copy_from_host(const T* h_data, const size_t size)
   {
     const size_t memory = sizeof(T) * size;
     CHECK(gpuMemcpy(data_, h_data, memory, gpuMemcpyHostToDevice));
   }
 
-  // copy data from host with a given size and a gpu offset
   void copy_from_host(const T* h_data, const size_t size, const int offset)
   {
     const size_t memory = sizeof(T) * size;
@@ -140,36 +131,30 @@ public:
     CHECK(gpuMemcpyAsync(data_, h_data, sizeof(T) * size, gpuMemcpyHostToDevice, stream));
   }
 
-  // copy data from device with the default size
   void copy_from_device(const T* d_data)
   {
     CHECK(gpuMemcpy(data_, d_data, memory_, gpuMemcpyDeviceToDevice));
   }
 
-  // copy data from device with a given size
   void copy_from_device(const T* d_data, const size_t size)
   {
     const size_t memory = sizeof(T) * size;
     CHECK(gpuMemcpy(data_, d_data, memory, gpuMemcpyDeviceToDevice));
   }
 
-  // asynchronously copy data from device using a given stream
   void copy_from_device_async(const T* d_data, const gpuStream_t stream)
   {
     CHECK(gpuMemcpyAsync(data_, d_data, memory_, gpuMemcpyDeviceToDevice, stream));
   }
 
-  // copy data to host with the default size
   void copy_to_host(T* h_data) { CHECK(gpuMemcpy(h_data, data_, memory_, gpuMemcpyDeviceToHost)); }
 
-  // copy data to host with a given size
   void copy_to_host(T* h_data, const size_t size)
   {
     const size_t memory = sizeof(T) * size;
     CHECK(gpuMemcpy(h_data, data_, memory, gpuMemcpyDeviceToHost));
   }
 
-  // copy data to host with a given size and a gpu offset
   void copy_to_host(T* h_data, const size_t size, const int offset)
   {
     const size_t memory = sizeof(T) * size;
@@ -187,26 +172,22 @@ public:
     CHECK(gpuMemcpyAsync(h_data, data_, sizeof(T) * size, gpuMemcpyDeviceToHost, stream));
   }
 
-  // copy data to device with the default size
   void copy_to_device(T* d_data)
   {
     CHECK(gpuMemcpy(d_data, data_, memory_, gpuMemcpyDeviceToDevice));
   }
 
-  // copy data to device with a given size
   void copy_to_device(T* d_data, const size_t size)
   {
     const size_t memory = sizeof(T) * size;
     CHECK(gpuMemcpy(d_data, data_, memory, gpuMemcpyDeviceToDevice));
   }
 
-  // asynchronously copy data to device using a given stream
   void copy_to_device_async(T* d_data, const gpuStream_t stream)
   {
     CHECK(gpuMemcpyAsync(d_data, data_, memory_, gpuMemcpyDeviceToDevice, stream));
   }
 
-  // give "value" to each element
   void fill(const T value)
   {
     if (memory_type_ == Memory_Type::global) {
@@ -221,7 +202,6 @@ public:
     }
   }
 
-  // asynchronously give "value" to each element using a given stream
   void fill_async(const T value, const gpuStream_t stream)
   {
     if (size_ == 0)
@@ -232,10 +212,8 @@ public:
     GPU_CHECK_KERNEL
   }
 
-  // the [] operator
   T& operator[](int index) { return data_[index]; }
 
-  // some getters
   size_t size() const { return size_; }
   T const* data() const { return data_; }
   T* data() { return data_; }

@@ -311,8 +311,6 @@ Eco_PIMD_Result find_eco_pimd_frequencies(
   for (int k = 0; k < number_of_modes; ++k) {
     frequencies[k] = 2.0 * static_cast<double>(k + 1) * pi;
   }
-  Objective matsubara_objective = evaluate_objective(target, grid, weights, frequencies);
-  result.rmse_matsubara = std::sqrt(2.0 * matsubara_objective.value);
 
   if (!initial_frequencies.empty()) {
     frequencies = initial_frequencies;

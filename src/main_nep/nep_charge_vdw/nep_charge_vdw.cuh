@@ -25,7 +25,6 @@
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
-class Dataset;
 
 class NEP_Charge_VDW : public Potential
 {

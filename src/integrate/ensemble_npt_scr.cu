@@ -31,7 +31,6 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
 #include <chrono>
-#include <cstring>
 
 void Ensemble_NPT_SCR::initialize_rng()
 {

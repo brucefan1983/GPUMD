@@ -435,7 +435,6 @@ static __global__ void spin_find_force_radial_small_box(
       atomicAdd(&g_fx[n2], -f12_double[0]);
       atomicAdd(&g_fy[n2], -f12_double[1]);
       atomicAdd(&g_fz[n2], -f12_double[2]);
-      // save virial
       // xx xy xz    0 3 4
       // yx yy yz    6 1 5
       // zx zy zz    7 8 2
@@ -556,7 +555,6 @@ static __global__ void spin_find_force_angular_small_box(
       atomicAdd(&g_fx[n2], -f12_double[0]);
       atomicAdd(&g_fy[n2], -f12_double[1]);
       atomicAdd(&g_fz[n2], -f12_double[2]);
-      // save virial
       // xx xy xz    0 3 4
       // yx yy yz    6 1 5
       // zx zy zz    7 8 2

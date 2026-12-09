@@ -372,7 +372,7 @@ ReaxFF::ReaxFF(
   }
 }
 
-ReaxFF::~ReaxFF(void) {}
+ReaxFF::~ReaxFF() = default;
 
 void ReaxFF::compute(
   const int N,

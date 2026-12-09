@@ -83,8 +83,6 @@ public:
   double p_current;
   double dhugo, dray;
   double tscale = 0;
-  double lagrangian_position = 0;
-  double lagrangian_velocity;
   double omega;
   double total_mass = 0;
   double etotal;

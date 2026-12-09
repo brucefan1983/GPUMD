@@ -186,7 +186,6 @@ private:
     int basis_size_angular = 0;
     int hidden_neurons = 0;
     int max_neighbors_global = 0;
-    int max_neighbors_angular = 0;
     int neighbor_capacity = 0;
     int spin_basis_size = 0;
     int spin_n_max = 0;

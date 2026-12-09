@@ -25,8 +25,6 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
 #include <cstdlib>
-#include <cstring>
-#include <iostream>
 #include <vector>
 
 static __global__ void initialize_curand_states(gpurandState* state, int N, int seed)

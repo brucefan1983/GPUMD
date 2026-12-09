@@ -26,15 +26,9 @@ Major contributors:
 #include <cmath>
 #include <vector>
 
-Ewald::Ewald()
-{
-  // nothing
-}
+Ewald::Ewald() = default;
 
-Ewald::~Ewald()
-{
-  // nothing
-}
+Ewald::~Ewald() = default;
 
 void Ewald::initialize(const float alpha_input)
 {

@@ -26,15 +26,9 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include <cmath>
 
-Replica_Ewald::Replica_Ewald()
-{
-  // nothing
-}
+Replica_Ewald::Replica_Ewald() = default;
 
-Replica_Ewald::~Replica_Ewald()
-{
-  // nothing
-}
+Replica_Ewald::~Replica_Ewald() = default;
 
 void Replica_Ewald::initialize(const float alpha_input)
 {

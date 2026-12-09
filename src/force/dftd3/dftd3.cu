@@ -42,7 +42,6 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
 #include <cctype>
-#include <cstring>
 #include <iostream>
 #include <string>
 #include <vector>

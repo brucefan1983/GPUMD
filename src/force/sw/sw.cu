@@ -288,10 +288,7 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
   triplet_params_.copy_from_host(cpu_triplet_params.data());
 }
 
-SW::~SW(void)
-{
-  // nothing
-}
+SW::~SW() = default;
 
 // two-body part of the SW potential: returns p2 = phi_2(d12) and f2 = (1/d12) * d(phi_2)/d(d12)
 static __device__ void find_p2_and_f2(
@@ -463,7 +460,6 @@ static __global__ void gpu_find_force_sw_partial(
       g_f12y[index] = f12y;
       g_f12z[index] = f12z;
     }
-    // save potential
     g_potential[n1] += potential_energy;
   }
 }

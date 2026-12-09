@@ -538,19 +538,6 @@ void Ensemble_MTTK::propagate_box(Box& box, Atom& atom)
   copy_h_matrix_to_box(box);
 }
 
-// void Ensemble_MTTK::propagate_box_off_diagonal()
-//{
-// // compute delta_h
-// matrix_scale(omega_dot, dt4, tmp1);
-// matrix_multiply(tmp1, h, tmp2);
-// for (int i = 0; i < 3; i++) {
-// for (int j = 0; j < 3; j++) {
-// if (i != j && p_flag[i][j])
-// h[i][j] += tmp2[i][j];
-// }
-// }
-//}
-
 void Ensemble_MTTK::propagate_box_off_diagonal()
 {
   double expfac;

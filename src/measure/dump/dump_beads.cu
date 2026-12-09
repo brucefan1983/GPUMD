@@ -28,7 +28,6 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/gpu_vector.cuh"
 #include "utilities/read_file.cuh"
-#include <cstring>
 
 Dump_Beads::Dump_Beads(const std::vector<std::string>& tokens)
 {

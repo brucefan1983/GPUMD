@@ -24,7 +24,6 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 
-#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -253,10 +252,7 @@ void EAMAlloy::initialize_eamalloy(const char* filename, const int number_of_ato
   eam_data.phi_r_g.copy_from_host(phi_r_packed.data(), phi_r_packed.size());
 }
 
-EAMAlloy::~EAMAlloy(void)
-{
-  // nothing
-}
+EAMAlloy::~EAMAlloy() = default;
 
 static __global__ void find_force_eam_step1(
   const int N,

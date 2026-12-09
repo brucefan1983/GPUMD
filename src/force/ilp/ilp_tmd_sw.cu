@@ -31,7 +31,6 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
-#include <cstring>
 
 #define BLOCK_SIZE_FORCE 128
 #define BIG_ILP_CUTOFF_SQUARE 50.0
@@ -150,10 +149,7 @@ ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms
   CHECK(gpuMemcpyToSymbol(Tap_coeff_tmd, h_tap_coeff, 8 * sizeof(float)));
 }
 
-ILP_TMD_SW::~ILP_TMD_SW(void)
-{
-  // nothing
-}
+ILP_TMD_SW::~ILP_TMD_SW() = default;
 
 void ILP_TMD_SW::initialize_sw_1985_1(FILE* fid)
 {
@@ -604,7 +600,6 @@ static __device__ void calc_normal(
       Nave[ip] /= NNEI;
     }
     // the magnitude of the normal vector
-    // nn2 = Nave[0] * Nave[0] + Nave[1] * Nave[1] + Nave[2] * Nave[2];
     nninv = rnorm3df(Nave[0], Nave[1], Nave[2]);
     // the unit normal vector
     normal[0] = Nave[0] * nninv;
@@ -677,7 +672,6 @@ static __device__ void calc_vdW(
   r6inv = r2inv * r2inv * r2inv;
   r8inv = r2inv * r6inv;
 
-  // TSvdw = 1.0 + exp(-d_Seff * r + d);
   // use double to avoid inf from exp function
   TSvdw = 1.0 + exp((double)(-d_Seff * r + d));
   TSvdwinv_double = 1.0 / TSvdw;
@@ -875,8 +869,6 @@ static __global__ void gpu_find_force(
       rdsq1 = rhosq1 * delta2inv;
 
       // store exponents
-      // exp0 = exp(-lambda_ * (r - z0));
-      // exp1 = exp(-rdsq1);
       exp0 = expf(-lambda_ * (r - z0));
       exp1 = expf(-rdsq1);
 
@@ -935,12 +927,10 @@ static __global__ void gpu_find_force(
       s_pe += Tap * Vilp;
     }
 
-    // save force
     g_fx[n1] += s_fx;
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
 
-    // save virial
     // xx xy xz    0 3 4
     // yx yy yz    6 1 5
     // zx zy zz    7 8 2
@@ -954,7 +944,6 @@ static __global__ void gpu_find_force(
     g_virial[n1 + 7 * number_of_particles] += s_szx;
     g_virial[n1 + 8 * number_of_particles] += s_szy;
 
-    // save potential
     g_potential[n1] += s_pe;
   }
 }
@@ -1081,7 +1070,6 @@ static __global__ void gpu_find_force_sw3_partial(
       g_f12y[index] = f12y;
       g_f12z[index] = f12z;
     }
-    // save potential
     g_potential[n1] += potential_energy;
   }
 }

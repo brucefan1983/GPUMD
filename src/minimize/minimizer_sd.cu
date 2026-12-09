@@ -24,7 +24,6 @@ Major contributors:
 #include "minimizer_sd.cuh"
 #include "model/atom.cuh"
 #include "utilities/gpu_macro.cuh"
-#include <cstring>
 
 #define MIN_POSITION_STEP 1e-8
 

@@ -26,7 +26,6 @@ struct Eco_PIMD_Result {
   std::vector<double> independent_frequencies;
 
   double rmse_trotter = 0.0;
-  double rmse_matsubara = 0.0;
   double rmse_eco = 0.0;
   int number_of_iterations = 0;
 };
