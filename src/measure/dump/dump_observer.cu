@@ -135,7 +135,6 @@ void Dump_Observer::pre_run(
   Box& box,
   Force& force)
 {
-  force.set_multiple_potentials_mode(mode_);
   const int number_of_files =
     mode_ == PotentialMode::Observe ? force.get_number_of_potentials() : 1;
   for (int i = 0; i < number_of_files; i++) {

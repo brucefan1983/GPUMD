@@ -34,7 +34,7 @@ class FCP : public Potential
 public:
   FCP(FILE* fid, const int num_types, const int N, const Box& box);
   virtual ~FCP(void);
-  virtual void compute(
+  void compute(
     const int number_of_atoms,
     Box& box,
     const GPU_Vector<int>& type,

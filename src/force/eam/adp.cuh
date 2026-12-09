@@ -74,7 +74,7 @@ class ADP : public Potential
 public:
   ADP(const char* file_potential, const int number_of_atoms);
   virtual ~ADP(void);
-  virtual void compute(
+  void compute(
     const int number_of_atoms,
     Box& box,
     const GPU_Vector<int>& type,

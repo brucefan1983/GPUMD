@@ -33,7 +33,7 @@ class LJ : public Potential
 public:
   LJ(FILE*, int, int);
   virtual ~LJ(void);
-  virtual void compute(
+  void compute(
     const int number_of_atoms,
     Box& box,
     const GPU_Vector<int>& type,

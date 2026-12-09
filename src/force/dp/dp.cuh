@@ -31,7 +31,7 @@ class DP : public Potential
 public:
   DP(const char*, int);
   virtual ~DP(void);
-  virtual void compute(
+  void compute(
     const int number_of_atoms,
     Box& box,
     const GPU_Vector<int>& type,

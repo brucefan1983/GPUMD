@@ -62,7 +62,7 @@ class EAM : public Potential
 public:
   EAM(FILE*, char*, int num_types, const int number_of_atoms);
   virtual ~EAM(void);
-  virtual void compute(
+  void compute(
     const int number_of_atoms,
     Box& box,
     const GPU_Vector<int>& type,

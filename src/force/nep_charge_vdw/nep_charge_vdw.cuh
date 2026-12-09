@@ -129,7 +129,7 @@ public:
 
   NEP_Charge_VDW(const char* file_potential, const int num_atoms, const RunInput& run_input);
   virtual ~NEP_Charge_VDW(void);
-  virtual void compute(
+  void compute(
     const int N,
     Box& box,
     const GPU_Vector<int>& type,

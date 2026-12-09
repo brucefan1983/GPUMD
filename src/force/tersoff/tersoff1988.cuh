@@ -36,7 +36,7 @@ class Tersoff1988 : public Potential
 public:
   Tersoff1988(FILE*, int sum_of_types, const int num_atoms);
   virtual ~Tersoff1988(void);
-  virtual void compute(
+  void compute(
     const int number_of_atoms,
     Box& box,
     const GPU_Vector<int>& type,

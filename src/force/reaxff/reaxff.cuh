@@ -40,7 +40,7 @@ public:
     const RunInput& run_input);
   virtual ~ReaxFF(void);
 
-  virtual void compute(
+  void compute(
     const int N,
     Box& box,
     const GPU_Vector<int>& type,
@@ -51,7 +51,7 @@ public:
     const std::vector<Group>&,
     const float) override;
 
-  virtual GPU_Vector<float>& get_charge_reference() override;
+  GPU_Vector<float>& get_charge_reference() override;
 
 private:
   std::unique_ptr<reaxff::ReaxFFEngine<float>> engine_fp32_;

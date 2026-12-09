@@ -40,7 +40,7 @@ public:
   NNAP(const char* setting_file, const char* nnap_file, int num_atoms);
   virtual ~NNAP(void);
 
-  virtual void compute(
+  void compute(
     const int number_of_atoms,
     Box& box,
     const GPU_Vector<int>& type,

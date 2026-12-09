@@ -423,7 +423,13 @@ void Force::advance_temperature() { temperature += delta_T; }
 
 int Force::get_number_of_potentials() const { return potentials.size(); }
 
-Potential& Force::get_potential(const int index) { return *potentials[index]; }
+Potential& Force::get_potential(const int index)
+{
+  if (index < 0 || static_cast<size_t>(index) >= potentials.size()) {
+    PRINT_INPUT_ERROR("Potential index is out of range.");
+  }
+  return *potentials[index];
+}
 
 static void clear_properties(
   const int number_of_atoms,
@@ -466,6 +472,9 @@ void Force::prepare_compute(
   GPU_Vector<double>& virial_per_atom,
   int* position_image)
 {
+  if (potentials.empty()) {
+    PRINT_INPUT_ERROR("A potential must be initialized before force evaluation.");
+  }
   if (!is_fcp) {
     double* position = position_per_atom.data();
     gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
@@ -500,6 +509,7 @@ void Force::compute_observer_potential(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
+  Potential& potential = get_potential(potential_index);
   const int number_of_atoms = atom.number_of_atoms;
   check_force_array_sizes(
     number_of_atoms,
@@ -509,7 +519,7 @@ void Force::compute_observer_potential(
     force_per_atom,
     virial_per_atom);
   clear_properties(number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
-  potentials[potential_index]->compute(
+  potential.compute(
     number_of_atoms,
     box,
     atom.type,
@@ -589,10 +599,16 @@ void Force::compute(
 
 void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)
 {
+  const int number_of_atoms = atom.number_of_atoms;
+  if (
+    atom.position_image.size() != 0 &&
+    atom.position_image.size() != 3 * static_cast<size_t>(number_of_atoms)) {
+    PRINT_INPUT_ERROR("Position image array must have three components per atom.");
+  }
   int* position_image = atom.position_image.size() > 0 ? atom.position_image.data() : nullptr;
   if (!spin_runtime_) {
     compute(
-      atom.number_of_atoms,
+      number_of_atoms,
       box,
       atom.position_per_atom,
       atom.type,
@@ -607,7 +623,6 @@ void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)
   if (potentials.size() != 1) {
     PRINT_INPUT_ERROR("Spin-aware force dispatch requires one NEP_Spin potential.");
   }
-  const int number_of_atoms = atom.number_of_atoms;
   check_force_array_sizes(
     number_of_atoms,
     atom.type,

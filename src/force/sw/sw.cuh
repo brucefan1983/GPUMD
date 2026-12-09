@@ -24,7 +24,7 @@ class SW : public Potential
 public:
   SW(FILE*, int num_of_types, const int num_atoms);
   virtual ~SW(void);
-  virtual void compute(
+  void compute(
     const int number_of_atoms,
     Box& box,
     const GPU_Vector<int>& type,

@@ -29,6 +29,20 @@ Major contributors:
 #include <cmath>
 #include <cstring>
 
+static void check_neighbor_array_sizes(
+  const int N,
+  const GPU_Vector<double>& position_per_atom,
+  const GPU_Vector<int>& NN,
+  const GPU_Vector<int>& NL)
+{
+  const auto number_of_atoms = static_cast<size_t>(N);
+  if (
+    N <= 0 || position_per_atom.size() != 3 * number_of_atoms || NN.size() != number_of_atoms ||
+    NL.size() < number_of_atoms || NL.size() % number_of_atoms != 0) {
+    PRINT_INPUT_ERROR("Neighbor position and list arrays must match the current atom count.");
+  }
+}
+
 static __device__ void find_cell_id(
   const Box& box,
   const double x,
@@ -824,9 +838,7 @@ int Neighbor::check_atom_distance(
 void Neighbor::find_neighbor_global(
   const int N, const double rc, Box& box, const GPU_Vector<double>& position_per_atom)
 {
-  if (N <= 0 || NN.size() != static_cast<size_t>(N)) {
-    PRINT_INPUT_ERROR("Neighbor list atom count does not match the current system.");
-  }
+  check_neighbor_array_sizes(N, position_per_atom, NN, NL);
   const double* x = position_per_atom.data();
   const double* y = position_per_atom.data() + N;
   const double* z = position_per_atom.data() + N * 2;
@@ -870,6 +882,8 @@ void Neighbor::find_local_neighbor_from_global(
   GPU_Vector<int>& NN_local,
   GPU_Vector<int>& NL_local)
 {
+  check_neighbor_array_sizes(N, position_per_atom, NN, NL);
+  check_neighbor_array_sizes(N, position_per_atom, NN_local, NL_local);
   gpu_find_local_neighbor_from_global<<<(N - 1) / 128 + 1, 128>>>(
     N,
     box,
@@ -881,7 +895,7 @@ void Neighbor::find_local_neighbor_from_global(
     NL.data(),
     NN_local.data(),
     NL_local.data(),
-    static_cast<int>(NL_local.size() / NN_local.size()));
+    static_cast<int>(NL_local.size() / N));
   GPU_CHECK_KERNEL
 }
 

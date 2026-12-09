@@ -47,7 +47,7 @@ class Tersoff_mini : public Potential
 public:
   Tersoff_mini(FILE*, int, const int num_atoms);
   virtual ~Tersoff_mini(void);
-  virtual void compute(
+  void compute(
     const int number_of_atoms,
     Box& box,
     const GPU_Vector<int>& type,

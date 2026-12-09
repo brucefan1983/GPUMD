@@ -469,6 +469,7 @@ void Measure::pre_run(
     PRINT_INPUT_ERROR("Cannot have more than one HNEMD method within one run.");
   }
 
+  force.set_multiple_potentials_mode(potential_mode);
   for (auto& action : actions_) {
     action->pre_run(number_of_steps, time_step, integrate, group, atom, box, force);
   }
