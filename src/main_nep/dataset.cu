@@ -100,6 +100,7 @@ void Dataset::initialize_gpu_data(NEP_Parameters& para)
   energy_weight_cpu.resize(Nc);
   virial_ref_cpu.resize(Nc * 6);
   force_ref_cpu.resize(N * 3);
+  std::vector<float> force_weight_cpu(N);
 
   for (int n = 0; n < Nc; ++n) {
     pbc_cpu[n] = structures[n].pbc;
@@ -126,37 +127,21 @@ void Dataset::initialize_gpu_data(NEP_Parameters& para)
       force_ref_cpu[Na_sum_cpu[n] + na] = structures[n].fx[na];
       force_ref_cpu[Na_sum_cpu[n] + na + N] = structures[n].fy[na];
       force_ref_cpu[Na_sum_cpu[n] + na + N * 2] = structures[n].fz[na];
+      force_weight_cpu[Na_sum_cpu[n] + na] =
+        structures[n].force_weight.empty() ? 1.0f : structures[n].force_weight[na];
     }
   }
-
-  type_weight_gpu.resize(NUM_ELEMENTS);
 
   energy_ref_gpu.resize(Nc);
   energy_weight_gpu.resize(Nc);
   virial_ref_gpu.resize(Nc * 6);
   force_ref_gpu.resize(N * 3);
-  type_weight_gpu.copy_from_host(para.type_weight_cpu.data());
+  force_weight_gpu.resize(N);
   set_energy_reference(para.energy_reference);
   energy_weight_gpu.copy_from_host(energy_weight_cpu.data());
   virial_ref_gpu.copy_from_host(virial_ref_cpu.data());
   force_ref_gpu.copy_from_host(force_ref_cpu.data());
-
-  // Per-atom force weights are optional. Without them the vector stays empty and the force loss
-  // is evaluated exactly as before.
-  bool has_force_weight = false;
-  for (int n = 0; n < Nc; ++n) {
-    has_force_weight = has_force_weight || !structures[n].force_weight.empty();
-  }
-  if (has_force_weight) {
-    std::vector<float> force_weight_cpu(N, 1.0f);
-    for (int n = 0; n < Nc; ++n) {
-      for (int na = 0; na < static_cast<int>(structures[n].force_weight.size()); ++na) {
-        force_weight_cpu[Na_sum_cpu[n] + na] = structures[n].force_weight[na];
-      }
-    }
-    force_weight_gpu.resize(N);
-    force_weight_gpu.copy_from_host(force_weight_cpu.data());
-  }
+  force_weight_gpu.copy_from_host(force_weight_cpu.data());
 
   box.resize(Nc * 18);
   box_original.resize(Nc * 9);
@@ -518,15 +503,13 @@ static __global__ void gpu_sum_force_error(
   float force_delta,
   int* g_Na,
   int* g_Na_sum,
-  int* g_type,
-  float* g_type_weight,
+  const float* g_force_weight,
   float* g_fx,
   float* g_fy,
   float* g_fz,
   float* g_fx_ref,
   float* g_fy_ref,
   float* g_fz_ref,
-  const float* g_force_weight,
   float* error_gpu)
 {
   int tid = threadIdx.x;
@@ -545,15 +528,11 @@ static __global__ void gpu_sum_force_error(
     float dz = g_fz[n] - fz_ref;
     float diff_square = dx * dx + dy * dy + dz * dz;
     if (use_weight) {
-      float type_weight = g_type_weight[g_type[n]];
-      diff_square *= type_weight * type_weight;
+      diff_square *= g_force_weight[n];
     }
     if (use_weight && force_delta > 0.0f) {
       float force_magnitude = sqrt(fx_ref * fx_ref + fy_ref * fy_ref + fz_ref * fz_ref);
       diff_square *= force_delta / (force_delta + force_magnitude);
-    }
-    if (use_weight && g_force_weight != nullptr) {
-      diff_square *= g_force_weight[n];
     }
     s_error[tid] += diff_square;
   }
@@ -581,15 +560,13 @@ Dataset::get_rmse_force(NEP_Parameters& para, const bool use_weight, int device_
     para.force_delta,
     Na.data(),
     Na_sum.data(),
-    type.data(),
-    type_weight_gpu.data(),
+    force_weight_gpu.data(),
     force.data(),
     force.data() + N,
     force.data() + N * 2,
     force_ref_gpu.data(),
     force_ref_gpu.data() + N,
     force_ref_gpu.data() + N * 2,
-    force_weight_gpu.size() > 0 ? force_weight_gpu.data() : nullptr,
     error_gpu.data());
   int mem = sizeof(float) * Nc;
   CHECK(gpuMemcpy(error_cpu.data(), error_gpu.data(), mem, gpuMemcpyDeviceToHost));

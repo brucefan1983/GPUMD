@@ -93,15 +93,14 @@ public:
 
   // some arrays
 
-  std::vector<float> type_weight_cpu; // relative force weight for different atom types (CPU)
-  std::vector<float> q_scaler_cpu;    // used to scale some descriptor components (CPU)
-  std::vector<std::string> elements;  // atom symbols
-  std::vector<int> atomic_numbers;    // atomic numbers
-  std::vector<float> zbl_para;        // parameters of zbl potential
-  std::vector<float> rc_radial;       // radial cutoff distance
-  std::vector<float> rc_angular;      // angular cutoff distance
-  float rc_radial_max = 0.0f;         // maximal radial cutoff
-  float rc_angular_max = 0.0f;        // maximal angular cutoff
+  std::vector<float> q_scaler_cpu;   // used to scale some descriptor components (CPU)
+  std::vector<std::string> elements; // atom symbols
+  std::vector<int> atomic_numbers;   // atomic numbers
+  std::vector<float> zbl_para;       // parameters of zbl potential
+  std::vector<float> rc_radial;      // radial cutoff distance
+  std::vector<float> rc_angular;     // angular cutoff distance
+  float rc_radial_max = 0.0f;        // maximal radial cutoff
+  float rc_angular_max = 0.0f;       // maximal angular cutoff
   bool has_multiple_cutoffs = false;
 
   GPU_Vector<float> q_scaler_gpu[16]; // used to scale some descriptor components (GPU)
@@ -118,7 +117,6 @@ private:
   void parse_nep_compile(const char** param, int num_param);
   void parse_version(const char** param, int num_param);
   void parse_type(const char** param, int num_param);
-  void parse_type_weight(const char** param, int num_param);
   void parse_zbl(const char** param, int num_param);
   void parse_force_delta(const char** param, int num_param);
   void parse_cutoff(const char** param, int num_param);

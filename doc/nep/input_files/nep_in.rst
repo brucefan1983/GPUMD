@@ -17,7 +17,7 @@ Write one keyword per line::
 
 Blank lines are ignored, and ``#`` starts a comment that extends to the end of the line.
 Put the required :ref:`type <kw_type>` keyword first, followed by the settings to change from their defaults.
-In particular, ``type`` must precede :ref:`cutoff <kw_cutoff>`, :ref:`type_weight <kw_type_weight>`, and :ref:`spin_cutoff <kw_spin_cutoff>`.
+In particular, ``type`` must precede :ref:`cutoff <kw_cutoff>` and :ref:`spin_cutoff <kw_spin_cutoff>`.
 All other keywords have defaults for ordinary NEP training.
 
 Use :ref:`model <kw_model>` to select another model family, such as ``model qnep2``.
@@ -61,8 +61,6 @@ Keywords
      - select the NEP version (currently only NEP4)
    * - :ref:`type <kw_type>`
      - number of atom types and list of chemical species
-   * - :ref:`type_weight <kw_type_weight>`
-     - force weights for different atom types
    * - :ref:`model <kw_model>`
      - select the model for training or prediction
    * - :ref:`flip_charge <kw_flip_charge>`

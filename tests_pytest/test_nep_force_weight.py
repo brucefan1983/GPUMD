@@ -130,19 +130,14 @@ def test_unit_weights_do_not_change_training(tmp_path, nep_command, weighted_fra
     assert_same_training(tmp_path / 'plain', tmp_path / 'weighted')
 
 
-def test_force_weight_equals_squared_type_weight(tmp_path, nep_command):
-    """type_weight multiplies the force error of an atom and force_weight its squared force error,
-    so giving every atom of a species the squared type weight is the same training."""
-    type_weight = {'Ba': 1.0, 'Ti': 0.5, 'O': 2.0}
+def test_uniform_weight_scales_the_force_term(tmp_path, nep_command):
+    """A weight of 4 on every atom multiplies the squared force errors by 4, which is the same
+    training as lambda_f 2."""
     frames = read_frames()
-    weighted = [
-        with_force_weight(frame, [type_weight[symbol] ** 2 for symbol in species(frame)])
-        for frame in frames
-    ]
-    train(tmp_path / 'by_type', nep_command, frames,
-          keywords={**KEYWORDS, 'type_weight': '1.0 0.5 2.0'})
+    weighted = [with_force_weight(frame, ['4.0'] * (len(frame) - 2)) for frame in frames]
+    train(tmp_path / 'by_lambda', nep_command, frames, keywords={**KEYWORDS, 'lambda_f': '2.0'})
     train(tmp_path / 'by_atom', nep_command, weighted)
-    assert_same_training(tmp_path / 'by_type', tmp_path / 'by_atom')
+    assert_same_training(tmp_path / 'by_lambda', tmp_path / 'by_atom')
 
     train(tmp_path / 'plain', nep_command, frames)
     assert (tmp_path / 'plain' / 'nep.txt').read_text() != \
@@ -249,3 +244,11 @@ def test_invalid_force_weight_is_rejected(
     result = run_nep(tmp_path / 'run', nep_command, frames)
     assert result.returncode != 0
     assert expected_text in result.stdout + result.stderr
+
+
+def test_type_weight_keyword_points_to_force_weight(tmp_path, nep_command):
+    result = run_nep(tmp_path / 'run', nep_command, read_frames(),
+                     keywords={**KEYWORDS, 'type_weight': '1.0 0.5 2.0'})
+    assert result.returncode != 0
+    assert 'type_weight has been removed. Use the per-atom property force_weight:R:1' in \
+        result.stdout + result.stderr

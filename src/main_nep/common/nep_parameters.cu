@@ -74,12 +74,10 @@ NEP_Parameters::NEP_Parameters()
   output_descriptor = false;
   nep_compile = true;
 
-  type_weight_cpu.resize(NUM_ELEMENTS);
   rc_radial.resize(NUM_ELEMENTS);
   rc_angular.resize(NUM_ELEMENTS);
   zbl_para.resize(550); // Maximum number of zbl parameters
   for (int n = 0; n < NUM_ELEMENTS; ++n) {
-    type_weight_cpu[n] = 1.0f; // uniform weight by default
     rc_radial[n] = 8.0f;
     rc_angular[n] = 4.0f;
   }
@@ -131,7 +129,8 @@ bool NEP_Parameters::parse_keyword(const char** param, int num_param)
   } else if (strcmp(param[0], "type") == 0) {
     parse_type(param, num_param);
   } else if (strcmp(param[0], "type_weight") == 0) {
-    parse_type_weight(param, num_param);
+    PRINT_INPUT_ERROR("type_weight has been removed. Use the per-atom property force_weight:R:1 "
+                      "in train.xyz instead (force_weight = type_weight^2).");
   } else if (strcmp(param[0], "zbl") == 0) {
     parse_zbl(param, num_param);
   } else if (strcmp(param[0], "force_delta") == 0) {
@@ -269,25 +268,6 @@ void NEP_Parameters::parse_type(const char** param, int num_param)
     if (!is_valid_element) {
       PRINT_INPUT_ERROR("Some element in nep.in is not in the periodic table.");
     }
-  }
-}
-
-void NEP_Parameters::parse_type_weight(const char** param, int num_param)
-{
-  if (!is_type_set) {
-    PRINT_INPUT_ERROR("Please set type before setting type weight.\n");
-  }
-
-  if (num_param != 1 + num_types) {
-    PRINT_INPUT_ERROR("type_weight should have num_types parameters.\n");
-  }
-
-  for (int n = 0; n < num_types; ++n) {
-    double weight_tmp = 0.0;
-    if (!is_valid_real(param[1 + n], &weight_tmp)) {
-      PRINT_INPUT_ERROR("type weight should be a number.\n");
-    }
-    type_weight_cpu[n] = weight_tmp;
   }
 }
 

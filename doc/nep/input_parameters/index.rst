@@ -38,7 +38,6 @@ See :ref:`nep.in <nep_in>` for the input format and an example training setup.
    lambda_d
    lambda_1
    lambda_2
-   type_weight
    force_delta
    atomic_v
 
