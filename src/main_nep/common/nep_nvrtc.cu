@@ -24,13 +24,12 @@
 #if !defined(USE_HIP) && !defined(_WIN32) && defined(CUDART_VERSION) && CUDART_VERSION >= 11050
 #include <cuda.h>
 #include <nvrtc.h>
+#include <nep_jit_sources_generated.cuh>
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
-#include <fstream>
 #include <iostream>
 #include <map>
-#include <sstream>
 #include <vector>
 
 namespace
@@ -100,19 +99,14 @@ struct Source {
   std::string text;
 };
 
-bool read_source(const std::string& directory, Source& source)
+bool load_embedded_source(Source& source)
 {
-  const std::string path = directory + "/" + source.name;
-  std::ifstream input(path);
-  std::ostringstream text;
-  if (input) {
-    text << input.rdbuf();
-  }
-  source.text = text.str();
-  if (source.text.empty() || input.bad()) {
-    warning_nep_compile("Cannot read JIT source " + path);
+  const char* text = nep_jit_sources::find(source.name);
+  if (text == nullptr || text[0] == '\0') {
+    warning_nep_compile("Missing embedded JIT source " + source.name);
     return false;
   }
+  source.text = text;
   return true;
 }
 
@@ -208,7 +202,7 @@ struct NEP_NVRTC::Impl {
   }
 };
 
-NEP_NVRTC::NEP_NVRTC(const NEP_Compile_Config& config, const std::string& source_dir)
+NEP_NVRTC::NEP_NVRTC(const NEP_Compile_Config& config)
   : impl_(new Impl)
 {
   Source source{config.source_file, {}};
@@ -237,11 +231,11 @@ NEP_NVRTC::NEP_NVRTC(const NEP_Compile_Config& config, const std::string& source
       headers.push_back({"main_nep/common/nep_scalar_ann_specialized.cuh", {}});
     }
   }
-  if (!read_source(source_dir, source)) {
+  if (!load_embedded_source(source)) {
     return;
   }
   for (auto& header : headers) {
-    if (!read_source(source_dir, header)) {
+    if (!load_embedded_source(header)) {
       return;
     }
   }
@@ -380,7 +374,7 @@ void NEP_NVRTC::launch(int kernel, int grid_size, int block_size, void** paramet
 
 struct NEP_NVRTC::Impl {};
 
-NEP_NVRTC::NEP_NVRTC(const NEP_Compile_Config&, const std::string&)
+NEP_NVRTC::NEP_NVRTC(const NEP_Compile_Config&)
 {
   warning_nep_compile("NVRTC specialization requires CUDA 11.5 or later on Linux.");
 }

@@ -22,7 +22,7 @@ struct NEP_Compile_Config;
 class NEP_NVRTC
 {
 public:
-  NEP_NVRTC(const NEP_Compile_Config& config, const std::string& source_dir);
+  explicit NEP_NVRTC(const NEP_Compile_Config& config);
   ~NEP_NVRTC();
   NEP_NVRTC(const NEP_NVRTC&) = delete;
   NEP_NVRTC& operator=(const NEP_NVRTC&) = delete;

@@ -48,7 +48,13 @@ LIBS += -lpthread
 NEP_NVRTC_SUPPORTED := $(shell $(CC) --version 2>/dev/null | awk '/release/ {split($$5,v,"."); if (v[1]>11 || (v[1]==11 && v[2]+0>=5)) print "yes"}')
 ifeq ($(NEP_NVRTC_SUPPORTED),yes)
 NEP_CUDA_BIN := $(shell dirname "$$(readlink -f "$$(command -v $(firstword $(CC)))")")
-NEP_LIBS += -L"$(NEP_CUDA_BIN)/../lib64/stubs" -lnvrtc -lcuda
+NEP_LIBS += -L"$(NEP_CUDA_BIN)/../lib64" -L"$(NEP_CUDA_BIN)/../lib64/stubs" \
+            -lnvrtc_static -lnvrtc-builtins_static -lnvptxcompiler_static -lcuda -lpthread -ldl -lrt
+PYTHON ?= python3
+NEP_JIT_MANIFEST := main_nep/common/nep_jit_sources.txt
+NEP_JIT_GENERATOR := main_nep/common/embed_nep_jit.py
+NEP_JIT_FILES := $(shell cat $(NEP_JIT_MANIFEST))
+NEP_JIT_HEADER := nep_jit_sources_generated.cuh
 endif
 GNEP_LIBS += -lpthread
 endif
@@ -149,6 +155,15 @@ $(OBJECTS): %.o: %.cu
 	$(CC) $(CFLAGS) $(INC) $(DEPFLAGS) -c $< -o $@
 endif
 
+# Generate the embedded source header before compiling the NVRTC translation unit.
+ifndef OS
+ifeq ($(NEP_NVRTC_SUPPORTED),yes)
+main_nep/common/nep_nvrtc.o: $(NEP_JIT_HEADER)
+$(NEP_JIT_HEADER): $(NEP_JIT_GENERATOR) $(NEP_JIT_MANIFEST) $(NEP_JIT_FILES)
+	$(PYTHON) $(NEP_JIT_GENERATOR) --source-dir . --manifest $(NEP_JIT_MANIFEST) --output $@
+endif
+endif
+
 # Rebuild objects whose dependency files are missing, including older builds.
 $(foreach obj,$(OBJECTS),$(if $(wildcard $(basename $(obj)).d),,$(obj))): FORCE
 
@@ -166,5 +181,5 @@ clean:
 ifdef OS
 	del /s *.obj *.d *.exp *.lib *.exe
 else
-	rm -f */*.o */*/*.o */*.d */*/*.d gpumd nep gnep nesk
+	rm -f */*.o */*/*.o */*.d */*/*.d gpumd nep gnep nesk nep_jit_sources_generated.cuh
 endif
