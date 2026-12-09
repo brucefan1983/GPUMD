@@ -119,8 +119,7 @@ static __global__ void gpu_pack_triclinic_path(
       }
     }
   }
-  const bool ambiguous =
-    hi[0] - lo[0] >= 0.5 || hi[1] - lo[1] >= 0.5 || hi[2] - lo[2] >= 0.5;
+  const bool ambiguous = hi[0] - lo[0] >= 0.5 || hi[1] - lo[1] >= 0.5 || hi[2] - lo[2] >= 0.5;
   for (int d = 0; d < 3; ++d) {
     mean[d] /= p;
     const double ref = ambiguous ? NAN : ref0[d];
@@ -257,7 +256,6 @@ void PLUMED::prepare_path(Integrate& integrate, Atom& atom, Box& box)
   bead_positions.copy_from_host(pos_ptrs.data());
   bead_forces.copy_from_host(force_ptrs.data());
   bead_virials.copy_from_host(virial_ptrs.data());
-
 }
 
 void PLUMED::calculate_path(int plumed_step, Box& box)
@@ -345,12 +343,7 @@ void PLUMED::calculate_path(int plumed_step, Box& box)
   if (nonzero_force) {
     path_work.copy_from_host(cpu_f_vector.data());
     gpu_add_path_bias_forces<<<grid, 128>>>(
-      physical_atoms,
-      beads,
-      centroid_only,
-      contraction,
-      path_work.data(),
-      bead_forces.data());
+      physical_atoms, beads, centroid_only, contraction, path_work.data(), bead_forces.data());
     GPU_CHECK_KERNEL
   }
 

@@ -115,7 +115,6 @@ PLUMED::PLUMED(const std::vector<std::string>& tokens)
   action_name = "plumed";
 }
 
-
 void PLUMED::parse(const std::vector<std::string>& tokens)
 {
   use_plumed = 1;
@@ -125,8 +124,7 @@ void PLUMED::parse(const std::vector<std::string>& tokens)
   const size_t num_tokens = tokens.size();
   if (num_tokens != 4) {
     if ((num_tokens != 6 && num_tokens != 8) || tokens[4] != "path_integral") {
-      PRINT_INPUT_ERROR(
-        "Expected plumed <file> <interval> <restart> [path_integral <mode>].");
+      PRINT_INPUT_ERROR("Expected plumed <file> <interval> <restart> [path_integral <mode>].");
     }
     if (tokens[5] == "coordinate_mean" && num_tokens == 6) {
       path_mode = PathMode::coordinate_mean;
@@ -141,8 +139,7 @@ void PLUMED::parse(const std::vector<std::string>& tokens)
         PRINT_INPUT_ERROR("path_contraction must be a finite number in [0,1].");
       }
     } else {
-      PRINT_INPUT_ERROR(
-        "Expected coordinate_mean or cv_mean with optional path_contraction.");
+      PRINT_INPUT_ERROR("Expected coordinate_mean or cv_mean with optional path_contraction.");
     }
   }
   input_file = tokens[1];
