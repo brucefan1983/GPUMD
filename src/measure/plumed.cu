@@ -19,6 +19,7 @@ Interface to the PLUMED plugin: https://www.plumed.org
 Major contributors:
   Jintu Zhang: Initial implementation.
   Zheyong Fan: Corrected biased dynamics and pressure.
+  Pengchao Zhang: Whole-path PIMD biasing support.
 ------------------------------------------------------------------------------*/
 
 #ifdef USE_PLUMED
@@ -30,6 +31,7 @@ Major contributors:
 #include "utilities/gpu_vector.cuh"
 #include "utilities/read_file.cuh"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #define E_C 1.602176634E-19 // Elementary charge
@@ -83,14 +85,28 @@ void PLUMED::pre_run(
   Force& force)
 {
   n_atom = atom.number_of_atoms;
+  if (uses_path_bias()) {
+    prepare_path(integrate, atom, box);
+  }
   cpu_b_vector = std::vector<double>(9);
   cpu_v_vector = std::vector<double>(9);
-  cpu_m_vector = std::vector<double>(3 * n_atom);
+  if (uses_path_bias()) {
+    cpu_m_vector = std::vector<double>(n_atom);
+    for (int i = 0; i < n_atom; ++i) {
+      cpu_m_vector[i] = atom.cpu_mass[i % physical_atoms];
+    }
+  } else {
+    cpu_m_vector = std::vector<double>(3 * n_atom);
+    memcpy(cpu_m_vector.data(), atom.cpu_mass.data(), n_atom * sizeof(double));
+  }
   cpu_f_vector = std::vector<double>(3 * n_atom);
   cpu_q_vector = std::vector<double>(3 * n_atom);
-  memcpy(cpu_m_vector.data(), atom.cpu_mass.data(), n_atom * sizeof(double));
 
-  init(time_step, integrate.get_temperature());
+  temperature_ramp = uses_path_bias() && integrate.get_type() == EnsembleType::PIMD &&
+                     integrate.get_temperature1() != integrate.get_temperature2();
+  const double init_temperature =
+    uses_path_bias() ? integrate.get_temperature2() : integrate.get_temperature();
+  init(time_step, init_temperature);
 }
 
 PLUMED::PLUMED(const std::vector<std::string>& tokens)
@@ -99,14 +115,35 @@ PLUMED::PLUMED(const std::vector<std::string>& tokens)
   action_name = "plumed";
 }
 
+
 void PLUMED::parse(const std::vector<std::string>& tokens)
 {
   use_plumed = 1;
   if (!plumed_installed()) {
     PRINT_INPUT_ERROR("PLUMED not installed!\n");
   }
-  if (tokens.size() != 4) {
-    PRINT_INPUT_ERROR("plumed should have 3 parameters.");
+  const size_t num_tokens = tokens.size();
+  if (num_tokens != 4) {
+    if ((num_tokens != 6 && num_tokens != 8) || tokens[4] != "path_integral") {
+      PRINT_INPUT_ERROR(
+        "Expected plumed <file> <interval> <restart> [path_integral <mode>].");
+    }
+    if (tokens[5] == "coordinate_mean" && num_tokens == 6) {
+      path_mode = PathMode::coordinate_mean;
+      contraction = 0.0;
+    } else if (tokens[5] == "cv_mean") {
+      path_mode = PathMode::cv_mean;
+      contraction = 1.0;
+      if (
+        num_tokens == 8 &&
+        (tokens[6] != "path_contraction" || !is_valid_real(tokens[7], &contraction) ||
+         !std::isfinite(contraction) || contraction < 0.0 || contraction > 1.0)) {
+        PRINT_INPUT_ERROR("path_contraction must be a finite number in [0,1].");
+      }
+    } else {
+      PRINT_INPUT_ERROR(
+        "Expected coordinate_mean or cv_mean with optional path_contraction.");
+    }
   }
   input_file = tokens[1];
   output_file = input_file + ".out";
@@ -123,6 +160,11 @@ void PLUMED::parse(const std::vector<std::string>& tokens)
   printf("    input  file: '%s'.\n", input_file.c_str());
   printf("    output file: '%s'.\n", output_file.c_str());
   printf("    invoke freq: every %d steps.\n", interval);
+  if (path_mode == PathMode::coordinate_mean) {
+    printf("    path mode  : coordinate_mean.\n");
+  } else if (path_mode == PathMode::cv_mean) {
+    printf("    path mode  : cv_mean (path_contraction = %g).\n", contraction);
+  }
   if (restart) {
     printf("    will restart calculations from old files.\n");
   }
@@ -142,13 +184,20 @@ void PLUMED::init(const double ts, const double T)
   const double charge_unit = 1.0;                       // e -> e
 
   plumed_main = plumed_create();
-  plumed_cmd(plumed_main, "setKbT", &KbT);
+  if (!uses_path_bias()) {
+    plumed_cmd(plumed_main, "setKbT", &KbT);
+  }
   plumed_cmd(plumed_main, "setMDEngine", engine_name);
   plumed_cmd(plumed_main, "setMDTimeUnits", &time_unit);
   plumed_cmd(plumed_main, "setMDMassUnits", &mass_unit);
   plumed_cmd(plumed_main, "setMDEnergyUnits", &energy_unit);
   plumed_cmd(plumed_main, "setMDLengthUnits", &length_unit);
   plumed_cmd(plumed_main, "setMDChargeUnits", &charge_unit);
+  // PLUMED thermal actions initialize once. During a temperature ramp they
+  // require an explicit reference TEMP in the PLUMED input.
+  if (uses_path_bias() && !temperature_ramp) {
+    plumed_cmd(plumed_main, "setKbT", &KbT);
+  }
   plumed_cmd(plumed_main, "setPlumedDat", input_file.c_str());
   plumed_cmd(plumed_main, "setLogFile", output_file.c_str());
   plumed_cmd(plumed_main, "setTimestep", &time_step);
@@ -229,7 +278,12 @@ void PLUMED::setup_force(
 {
   if (interval == 1) {
     step = 0;
-    calculate(step, box, atom);
+    if (!uses_path_bias()) {
+      calculate(step, box, atom);
+    } else {
+      memcpy(initial_box_h, box.cpu_h, 9 * sizeof(double));
+      calculate_path(step, box);
+    }
   }
 }
 
@@ -243,8 +297,20 @@ void PLUMED::post_force(
   Force& force)
 {
   if (interval == 1) {
+    if (uses_path_bias()) {
+      if (time_step != this->time_step) {
+        PRINT_INPUT_ERROR("PLUMED path bias requires a constant timestep.");
+      }
+      if (!variable_cell && memcmp(initial_box_h, box.cpu_h, 9 * sizeof(double)) != 0) {
+        PRINT_INPUT_ERROR("PLUMED path bias does not support external box deformation.");
+      }
+    }
     step = step_input + 1;
-    calculate(step, box, atom);
+    if (!uses_path_bias()) {
+      calculate(step, box, atom);
+    } else {
+      calculate_path(step, box);
+    }
   }
 }
 

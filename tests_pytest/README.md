@@ -208,3 +208,17 @@ c++ -std=c++14 -Isrc tests_pytest/generate_spin_md_layouts.cpp -o /path/to/gener
 ```
 
 Both outputs use the project license header and repository formatting.
+
+## PLUMED path-integral bias tests
+
+With a PLUMED-enabled deterministic build (`-DDEBUG`) on a GPU, run the path-integral
+PLUMED regression tests with:
+
+```bash
+GPUMD_PLUMED_EXECUTABLE=/absolute/path/to/gpumd pytest --noconftest -q tests_pytest/test_plumed_path.py
+```
+
+The suite checks pulled-back bead forces, velocity kicks, centroid-virial kinetic energy,
+isotropic/orthogonal/triclinic bias virials and NPT barostat response against independent
+finite differences, zero-bias agreement with unmodified PIMD/RPMD/TRPMD/PIMD_SCR runs,
+classical-MD and analysis-only PIMD backward compatibility, and unsupported-input guards.
