@@ -170,15 +170,6 @@
           "reason": "Test-set reporting uses the same single-precision atomic force accumulation and six-significant-digit output as predict_nep_pbte_batch. Apply its force-only rounding bounds, in eV/angstrom."
         }
       },
-      "post_checks": [
-        {
-          "name": "nep_energy_difference",
-          "output": "loss.out",
-          "generations": 10,
-          "batches": 3,
-          "empty_batch": 2
-        }
-      ],
       "timeout_s": 900
     },
     {

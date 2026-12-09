@@ -111,41 +111,12 @@ def test_manifest_uses_single_run_byte_exact_defaults():
         assert isinstance(comparisons, dict)
 
 
-def test_manifest_cross_case_relations_are_declarative():
+def test_manifest_has_only_differential_oracles():
     manifest = runner.read_manifest_data()
-    cases = {case["id"]: case for case in manifest["cases"]}
-    relations = manifest["relations"]
-    assert relations
-    assert len({relation["id"] for relation in relations}) == len(relations)
-    assert {relation["operation"] for relation in relations} <= {"equal", "concat", "numeric_equal"}
-
-    for relation in relations:
-        assert relation["roles"] == ["baseline", "candidate"]
-        if relation["id"].startswith("pppm_default_equivalence_"):
-            assert relation["operation"] == "numeric_equal"
-        if relation["operation"] in ("equal", "numeric_equal"):
-            references = relation["members"]
-            assert len(references) >= 2
-        else:
-            references = relation["parts"] + [relation["result"]]
-            assert relation["parts"]
-        for reference in references:
-            assert reference["case"] in cases
-            assert reference["output"] in cases[reference["case"]]["outputs"]
-            assert "full" in cases[reference["case"]]["suites"]
-            assert not cases[reference["case"]].get("candidate_only", False)
-
-    neighbor_relation = next(
-        relation
-        for relation in relations
-        if relation["id"] == "neighbor_alias_translation_invariance"
-    )
-    assert neighbor_relation["roles"] == ["baseline", "candidate"]
-    assert neighbor_relation["operation"] == "equal"
-    assert neighbor_relation["members"] == [
-        {"case": "neighbor_alias_aliased", "output": "thermo.out"},
-        {"case": "neighbor_alias_control", "output": "thermo.out"},
-    ]
+    assert manifest["relations"] == []
+    for case in manifest["cases"]:
+        assert "post_checks" not in case
+        assert "pppm" not in case
 
 
 def test_runner_exposes_explicit_external_paths():
@@ -200,8 +171,6 @@ def test_package_fixture_hashes_are_pinned():
             "d058a4054474f8cc1daa260942e05e53b53654f0339bde6f72d2af331eba2a09",
         "gpumd/fixtures/systems/neighbor_alias_aliased.xyz":
             "3a86e6e3b62bc15935e3e253be232dc6f2c44719d67b89823f6e019f4946e5a6",
-        "gpumd/fixtures/systems/neighbor_alias_control.xyz":
-            "a3ab3c1eff0e29c96fdb5e706d3ae9412e9c79a7b2ac6adbf86faef27a96cfdb",
         "gpumd/fixtures/systems/replicate_lj_with_velocity.xyz":
             "de3338e0caf391f62d51bb86b242f7fb7eaaec53e78e73cb2e5a764a43e3ebcd",
         "gpumd/fixtures/phonon/cu_fcc_single_atom.xyz":
@@ -353,12 +322,21 @@ def test_behavior_contract_cases_are_full_differential_cases():
     cases = {case["id"]: case for case in manifest["cases"]}
     behavior_contract_ids = {
         "neighbor_alias_aliased",
-        "neighbor_alias_control",
         "compute_chunk_multiple",
-        "phonon_comments_before_replicate",
+        "dos_only",
+        "sdc_only",
+        "dos_then_sdc",
+        "phonon_clean",
         "phonon_single_atom_replicate",
-        "hnemdec_before_ensemble",
+        "hnemdec_standard",
         "observer_average_two_runs",
+        "observer_average_then_observe_control",
+        "msd_options_canonical",
+        "active_no_threshold",
+        "dump_dipole",
+        "dump_polarizability",
+        "pppm_default",
+        "pppm_spacing_late",
         "replicate_default_velocity",
         "replicate_velocity_unseeded",
         "replicate_model_velocity",
@@ -413,7 +391,6 @@ def test_parsing_validation_cases_match_the_accepted_baseline():
         "kspace_single_late",
         "dftd3_kspace_one_each",
         "msd_options_canonical",
-        "msd_options_reversed",
     }
     assert all(case["expect"] == "success" for case in parsing_cases.values())
 
@@ -438,26 +415,21 @@ def test_parsing_validation_cases_match_the_accepted_baseline():
         assert parsing_cases[case_id]["expect"] == "success"
         assert "role_expectations" not in parsing_cases[case_id]
 
-    relation = next(
-        relation
-        for relation in manifest["relations"]
-        if relation["id"] == "msd_option_order_equality"
-    )
-    assert relation["roles"] == ["baseline", "candidate"]
-    assert relation["members"] == [
-        {"case": "msd_options_canonical", "output": "msd.out"},
-        {"case": "msd_options_reversed", "output": "msd.out"},
-    ]
 
 
-
-def test_semantic_postchecks_preserve_cross_version_comparisons():
+def test_representative_correctness_cases_keep_differential_comparisons():
     manifest = runner.read_manifest_data()
-    post_checked = [case for case in manifest["cases"] if case.get("post_checks")]
-    assert post_checked
-    for case in post_checked:
-        expected = {"force_test.out"} if case["id"] == "train_nep_pbte_ediff" else set()
+    cases = {case["id"]: case for case in manifest["cases"]}
+    representatives = {
+        "active_no_threshold", "msd_all_groups_numpy", "msd_group_0_numpy",
+        "msd_all_atoms_numpy", "train_nep_pbte_ediff",
+    }
+    for case_id in representatives:
+        case = cases[case_id]
+        expected = {"force_test.out"} if case_id == "train_nep_pbte_ediff" else set()
         assert set(case.get("comparisons", {})) == expected
+        assert case["expect"] == "success"
+        assert "full" in case["suites"]
         assert "role_expectations" not in case
         assert case.get("compare_cross_version", True) is True
 
@@ -526,7 +498,6 @@ def test_numeric_exceptions_are_explicit_per_output():
 
     pppm_same_mesh_ids = {
         "pppm_default",
-        "pppm_explicit",
         "pppm_round_power2",
         "pppm_mode2",
         "pppm_peratom",
@@ -535,7 +506,6 @@ def test_numeric_exceptions_are_explicit_per_output():
         "pppm_shear_same_mesh",
         "pppm_npt",
         "pppm_two_runs",
-        "pppm_spacing_one",
         "pppm_spacing_late",
         "pppm_spacing_fine",
         "pppm_spacing_coarse",
@@ -557,7 +527,7 @@ if __name__ == "__main__":
         test_manifest_suite_and_input_style_contract,
         test_manifest_rejects_asymmetric_contracts,
         test_manifest_uses_single_run_byte_exact_defaults,
-        test_manifest_cross_case_relations_are_declarative,
+        test_manifest_has_only_differential_oracles,
         test_runner_exposes_explicit_external_paths,
         test_manifest_accounts_for_every_case_input,
         test_package_fixture_hashes_are_pinned,
@@ -567,7 +537,7 @@ if __name__ == "__main__":
         test_behavior_contract_cases_are_full_differential_cases,
         test_default_runtime_consumers_are_full_cases,
         test_parsing_validation_cases_match_the_accepted_baseline,
-        test_semantic_postchecks_preserve_cross_version_comparisons,
+        test_representative_correctness_cases_keep_differential_comparisons,
         test_manifest_has_no_unused_fixture_data,
         test_numeric_exceptions_are_explicit_per_output,
     )

@@ -12,13 +12,13 @@ expected behavior rather than a baseline executable; they are in
 
 | Location | Contents |
 |---|---|
-| `gpumd/` | 149 simulation cases, their fixtures, all 25 cross-case relations, and PPPM checks |
+| `gpumd/` | 133 simulation cases and their fixtures |
 | `nep/` | 24 training and prediction cases and their fixtures |
 | `nesk/` | 32 NeSK training cases and 4 fixed-model prediction cases with their own comparison runner |
 | `multigpu/` | Opt-in NEP89 single-GPU partition correctness and performance checks |
 | `manifest.json` | Shared schema version and default timeout |
 | `run_regression.py` | Shared command-line entry, execution, comparison, and reporting |
-| `post_checks.py` | Semantic checks used by both executables |
+| `post_checks.py`, `gpumd/pppm_checks.py` | Shared numerical oracles used by the single-version pytest suite |
 
 The `gpumd/` and `nep/` directories each have their own `manifest.json`, `cases/`, and `fixtures/`.
 The runner combines the manifests and executes GPUMD cases followed by NEP cases;
@@ -28,7 +28,7 @@ The usual entry point and suite options apply to both collections.
 
 The NeSK suite has its own runner and comparison rules. Run its 36 cases separately
 using the commands in [nesk/README.md](nesk/README.md). The shared `--suite full`
-command covers the 173 GPUMD/NEP cases and 25 relations.
+command covers the 157 GPUMD/NEP differential cases.
 
 The [multi-GPU package](multigpu/README.md) has a separate standard-library
 runner for CUDA and HIP. It compares ordinary NEP and `-DZHEYONG` (three
@@ -67,18 +67,19 @@ regression-specific inputs self-contained.
 
 ## Acceptance contract
 
-`full` is the only acceptance suite. It contains all 173 cases and evaluates
-all 25 cross-case relations after the cases pass. Every case and relation runs
-for both the baseline and candidate, using the same expectations. A successful run ends with:
+`full` is the differential acceptance suite. It contains all 157 cases. Every
+case runs for both the baseline and candidate using the same expectations.
+A successful run ends with:
 
 ```text
-Summary: 173 passed, 0 failed; relations: 25 passed, 0 failed, 0 skipped
+Summary: 157 passed, 0 failed; relations: 0 passed, 0 failed, 0 skipped
 ```
 
-All 173 cases expect successful execution. Input rejection tests, including
-ensemble, parser, measurement, model and kspace validation, now live in
-[`tests_pytest`](../tests_pytest/README.md) and run against the current executable
-only.
+All cases expect successful execution. Input rejection, the 25 cross-case
+relations, and independent Active, MSD, NEP energy-difference and PPPM
+oracles now run against the current executable in
+[`tests_pytest`](../tests_pytest/README.md#single-version-behavior-contracts).
+Run both suites for complete validation.
 
 Focused suites are diagnostic subsets only. A focused result is not a
 substitute for a successful `full` run. The intended sequence after every
@@ -102,8 +103,8 @@ python3 tests_regression/run_regression.py \
   --suite full --keep-all
 ```
 
-The intended self-comparison result is 173 passing cases and 25 passing
-relations. A failure requires inspecting the diagnostic or numerical delta;
+The intended self-comparison result is 157 passing cases. A failure requires
+inspecting the diagnostic or numerical delta;
 using the same executable does not bypass any check or guarantee bitwise
 GPU reproducibility. After self-comparison, use the accepted and candidate
 executables for the normal regression run.
@@ -183,7 +184,7 @@ suites exist only to isolate a failure:
 | `ti` | thermodynamic-integration variants |
 | `lifecycle` | multiple runs and setting propagation or cleanup |
 | `parser` | lexical parsing and top-level token handling |
-| `parsing_validation` | accepted late settings and MSD option-order equivalence |
+| `parsing_validation` | accepted late settings and representative MSD options |
 | `actions` | Action parsing, ordering, state, and output |
 | `molecular` | four-site carbon chain, SPC/Fw water with PPPM, and a harmonic improper across a periodic boundary |
 | `potential` | potential setup, transitions, and consumers |
@@ -195,7 +196,7 @@ suites exist only to isolate a failure:
 | `training` | NEP, qNEP, vdW, charge-vdW, and tensorial-NEP training paths |
 | `prediction` | NEP prediction from an existing model over multiple batches |
 | `pppm` | spacing, mesh sizing, resource lifecycle, and related existing qNEP cases |
-| `full` | all 173 cases and all 25 relations |
+| `full` | all 157 differential cases |
 
 For example, a focused rerun may help diagnose a full-suite failure:
 
@@ -208,10 +209,8 @@ python3 tests_regression/run_regression.py \
   --keep-all
 ```
 
-Relations whose members are outside a focused selection are reported as
-skipped. This is expected for diagnostics; the acceptance run must report zero
-skipped relations. See [gpumd/CONTRACT_SUITES.md](gpumd/CONTRACT_SUITES.md)
-for the durable relation oracles.
+See [gpumd/CONTRACT_SUITES.md](gpumd/CONTRACT_SUITES.md) for the corresponding
+single-version correctness checks and representative differential cases.
 
 ## Execution and comparison contract
 
@@ -235,10 +234,9 @@ The energy-difference case adds `lambda_d 0.1` and uses `output_interval 1`.
 Four PbTe structures carry `name` labels; their physical data are unchanged.
 Two weighted energy differences occupy two of the three training batches, leaving
 one batch without a combination. The same structures also serve as the test set
-to exercise reporting. A semantic check requires positive energy-difference RMSE
-for the selected combinations and zero training RMSE in the empty batch at
-generations 3, 6, and 9. Test-set prediction files are also compared; only
-`force_test.out` uses the force-rounding bounds described below.
+to exercise reporting. The independent batch-loss oracle is checked in pytest.
+Test-set prediction files are compared here; only `force_test.out` uses the
+force-rounding bounds described below.
 
 The prediction case reuses the fixed model from `examples/nep_prediction/nep.txt`
 and the PbTe training fixture, split into three batches. It compares
@@ -255,10 +253,8 @@ Comparison is deliberately strict:
 - the generated-file inventory must exactly match the manifest;
 - ordinary generated files are compared byte for byte;
 - `stdout` is compared after removing the version banner and declared timing
-  and speed metadata identically on both sides. In the complete NEP JIT
-  configuration line, `neurons=(N,0)` and `neurons=N` are compared as
-  `neurons=N`, retaining all parameter values. PPPM mesh lines are retained
-  and checked independently for each executable;
+  and speed metadata, including NVRTC compilation time, identically on both
+  sides. JIT configuration and PPPM mesh lines remain in the comparison;
 - `stderr` is compared after removing only internal source-file and source-line
   locations;
 - missing, unexpected, empty, or unauthorized modified files fail the case.
@@ -279,32 +275,22 @@ BEC/DPDT bounds for `qnep_pppm_future_bec`.
 These bounds must be checked by self-comparison on the target GPU. Other
 outputs remain byte-exact unless their manifest entry explicitly says otherwise.
 
-Selected cases also declare NumPy-based semantic post-checks. These checks are
-additional oracles applied independently to the baseline and candidate after
-the direct outputs have satisfied the normal byte-exact comparison. Tolerances
-are permitted only inside these post-processing checks, currently for quantities
-that can be recomputed independently from generated data: active-learning
-uncertainty and MSD. They do not relax baseline/candidate output comparison.
+Independent physical and numerical checks run in pytest. Their tolerances
+are separate from, and do not relax, the baseline/candidate comparison bounds.
 
 Inputs and staged fixtures are hashed before and after execution. A case that
 intentionally rewrites an input must declare it in `mutable_inputs`.
 Unexpected mutation or deletion fails the case. Declared mutable inputs are
 also compared byte for byte between baseline and candidate after execution.
 
-### Cross-case relations
+### Single-version behavior contracts
 
-The `relations` list in `gpumd/manifest.json` provides oracles involving multiple cases:
-
-- `equal` requires all referenced case/output members to be byte-identical;
-- `concat` requires a result output to equal the ordered bytewise
-  concatenation of its parts;
-- `numeric_equal` requires identical text structure and numerical agreement
-  within explicitly declared tolerances and a reason (PPPM float atomics only).
-
-A relation runs only after all referenced cases pass. `full` includes every
-relation member, so all 25 relations run for their declared roles. Passing work
-directories are retained until applicable relations complete. A relation
-failure retains all implicated case directories and exits unsuccessfully.
+The former cross-case relations and numerical post-check declarations now
+live in `tests_pytest/contract_cases.py`. The pytest tests run each required
+case once with the current executable and evaluate the unchanged oracles.
+There are no cross-case relations or semantic post-checks in the production
+regression manifests. Generic runner support and its unit tests remain until
+the framework cleanup.
 
 Captured `stdout` and `stderr` are stored in runner-private directories outside
 the GPUMD working directory. Therefore an executable-created file literally
@@ -354,8 +340,8 @@ retained below:
 tests_regression/.work/<run-id>/
 ```
 
-Passing directories are normally removed after their hashes and applicable
-relations have been recorded. Before each actual regression run, any previous
+Passing directories are normally removed after their hashes have been
+recorded. Before each actual regression run, any previous
 `.work` tree is removed, so retained work from at most the current run remains.
 Add `--keep-all` to retain all baseline and candidate directories for that run.
 Inspect the report and retained files before changing an expected output,
@@ -376,14 +362,12 @@ conditions are exercised.
 
 Potential coverage includes EAM, Tersoff, NEP89, multiple NEPs,
 temperature-dependent NEP, qNEP Ewald/PPPM with charge and BEC consumers, and
-three hybrid ILP paths. Additional cases exercise RDF/angular RDF, active learning (including interval,
-threshold, output-field, and observer-independence contracts), observer
-observe/average modes, dipole and polarizability response dumps, fixed/moving
-atoms, and electric-field consumers. NumPy post-checks independently recompute
-active uncertainty and MSD. Dipole, polarizability, observer, and liquid-TI
-outputs are checked by the normal byte-exact baseline/candidate regression and
-by exact cross-case side-effect relations where applicable; no historical
-hardcoded response or free-energy values are used.
+three hybrid ILP paths. Additional cases exercise RDF/angular RDF, active
+learning, observer observe/average modes, dipole and polarizability response
+dumps, fixed/moving atoms, and electric-field consumers. Representative
+outputs are compared between baseline and candidate; interval, threshold,
+output-field, side-effect and independent numerical oracles are checked in
+pytest. No historical hardcoded response or free-energy values are used.
 Coverage is recorded through generic `covers` tags rather than inferred from
 case names.
 

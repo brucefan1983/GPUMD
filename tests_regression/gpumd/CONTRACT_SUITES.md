@@ -1,15 +1,14 @@
 # Durable behavior-contract diagnostics
 
-`full` is the only acceptance suite. It runs all 173 manifest cases and then
-evaluates all 25 cross-case relations for their declared roles:
+`full` is the differential acceptance suite. It runs all 157 manifest cases:
 
 ```text
-Summary: 173 passed, 0 failed; relations: 25 passed, 0 failed, 0 skipped
+Summary: 157 passed, 0 failed; relations: 0 passed, 0 failed, 0 skipped
 ```
 
-The 22 focused suites are diagnostic views of the same manifest. They may skip
-relations when not all members are selected and therefore do not replace the
-`full` acceptance run.
+The 22 focused suites are diagnostic views of the same manifest and do not
+replace the `full` acceptance run. The correctness tests below are run separately
+against the current executable.
 
 ## Diagnostic suites
 
@@ -25,7 +24,7 @@ relations when not all members are selected and therefore do not replace the
 | `ti` | thermodynamic-integration variants |
 | `lifecycle` | multiple runs and setting propagation/reset |
 | `parser` | lexical and top-level command parsing |
-| `parsing_validation` | accepted late settings and MSD option-order equivalence |
+| `parsing_validation` | accepted late settings and representative MSD options |
 | `actions` | Action ordering, execution, output, and cleanup |
 | `molecular` | four-site carbon chain, SPC/Fw water with PPPM, and a harmonic improper across a periodic boundary |
 | `potential` | potential initialization, transition, and consumers |
@@ -40,11 +39,11 @@ relations when not all members are selected and therefore do not replace the
 
 ## Cross-case relation oracles
 
-All 25 relations are evaluated independently for baseline and candidate.
-The two PPPM default-equivalence relations use narrowly declared numerical
-tolerances for same-mesh float atomics; see `PPPM.md`. The relations compare
-different inputs that should be physically or operationally equivalent,
-complementing the baseline/candidate comparisons.
+All 25 relations are checked in `tests_pytest/test_behavior_contracts.py`
+against the current executable. Each original case is executed once and shared
+by the relevant checks. The two PPPM default-equivalence relations retain the
+original same-mesh numerical tolerances; all other relations remain byte-exact.
+The representative numerical paths are retained for baseline/candidate comparison.
 
 | Relation | Oracle |
 |---|---|
@@ -74,8 +73,8 @@ complementing the baseline/candidate comparisons.
 | `pppm_default_equivalence_thermo` | four default input forms give equivalent thermodynamics |
 | `pppm_default_equivalence_state` | four default input forms give equivalent coordinates, forces, energy and global virial |
 
-Single-version pytest checks complement these relations. The migrated input
-and measurement rejection tests preserve sequential validation of late or
+The single-version input and measurement rejection tests complement these
+relations. They preserve sequential validation of late or
 duplicate `replicate`, malformed optional arguments, conflicting MSD selections,
 and zero or negative output intervals. Cases that reject a command after a
 completed run also verify that the earlier run finished before the later error
@@ -93,5 +92,9 @@ python3 tests_regression/run_regression.py \
   --keep-all
 ```
 
-Acceptance always uses `--suite full` with both the GPUMD and NEP
-baseline/candidate executable pairs.
+Differential acceptance uses `--suite full` with both the GPUMD and NEP
+baseline/candidate executable pairs. Also run the migrated correctness tests:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python3 -m pytest -q tests_pytest/test_behavior_contracts.py
+```

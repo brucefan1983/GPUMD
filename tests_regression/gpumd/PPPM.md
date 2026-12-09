@@ -14,15 +14,16 @@ The `pppm` focused suite is a subset of `full`.
   diagnostic and generated-file checks.
 - Every case compares the generated files and normalized stdout/stderr between
   baseline and candidate. No case disables cross-version comparison.
-- The per-case `pppm` declaration checks the initial mesh dimensions, even
-  FFT-friendly sizes, target/actual spacing and, where declared, frame count
-  and final cell independently for each executable.
+- The 24 original per-case mesh declarations are checked against the current
+  executable in `tests_pytest/test_behavior_contracts.py`: initial mesh,
+  even FFT-friendly sizes, target/actual spacing, frame count and final cell.
 - Exactly one initial mesh message is required when forces are evaluated.
   No-force construction/destruction cases must not create a mesh.
-- Mesh lines remain in both stdout streams. The runner stores the independent
-  results under `metrics.pppm.baseline` and `metrics.pppm.candidate`.
-- Both PPPM default-equivalence relations run for both executables. They compare
-  omitted `kspace`, `kspace pppm`, `kspace pppm 1.0`, and late `kspace pppm 1.0`.
+- Mesh lines remain in the baseline/candidate stdout comparison.
+- Both PPPM default-equivalence relations run in pytest. They compare omitted
+  `kspace`, `kspace pppm`, `kspace pppm 1.0`, and late `kspace pppm 1.0`.
+  Omitted and late explicit spacing remain differential cases; the other two
+  are correctness-only variants.
 
 ## Numerical comparisons
 
@@ -61,12 +62,10 @@ PPPM/Ewald accuracy equivalence.
 ## Running the tests
 
 1. Run manifest validation, `test_manifest.py`, and unittest discovery.
-2. Check the setup by passing the same executable for both roles, as shown in
+2. Run `tests_pytest/test_behavior_contracts.py` for the mesh and default-equivalence
+   oracles, and `test_kspace_validation.py` for invalid-input checks.
+3. Check the setup by passing the same executable for both roles, as shown in
    [the regression overview](../README.md). Keep failing artifacts for numerical inspection.
-3. Run `--suite full --keep-all` with the accepted and candidate GPUMD/NEP pairs.
-
-The focused suite omits unrelated relation members, so skipped relations are
-expected for a focused run. For a full run, all cases and relations must pass,
-with no skipped relations.
+4. Run `--suite full --keep-all` with the accepted and candidate GPUMD/NEP pairs.
 
 The FFT radix policy builds on the idea in GPUMD PR #1800 / issue #1796.

@@ -4,6 +4,35 @@ Automated tests for `gpumd` and `nep`, including numerical consistency, parser,
 output, training, spin and replica checks. These complement the executable
 comparisons in [tests_regression](../tests_regression/README.md).
 
+## Single-version behavior contracts
+
+`test_behavior_contracts.py` preserves the 25 cross-case relations, nine
+Active/MSD/energy-difference checks and 24 PPPM mesh checks previously executed
+on both sides of the differential suite. It uses the current `gpumd` and `nep`
+fixtures and runs each of the 55 original inputs once per executable in an
+isolated temporary directory. Original relation IDs and numerical tolerances
+are preserved. The two PPPM relations use the same strict numeric-text
+comparator as regression; all other relations are byte-exact.
+
+The case table is independent of the regression manifests. Read-only inputs
+and numerical helpers still needed by regression are shared during the
+transition rather than copied; correctness-only inputs are in
+`fixtures/contracts/`. The retained helper modules and framework compatibility
+code can be reorganized in the framework cleanup. Do not remove shared fixture
+files merely because a differential case is removed.
+
+Build both executables with `-DDEBUG` as for the original regression cases:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python3 -m pytest -q tests_pytest/test_behavior_contracts.py
+```
+
+The file contains 58 behavioral/numerical checks and one host-side inventory
+check. Test stdout/stderr and generated outputs remain in pytest temporary
+work directories for diagnosis. Run this file in addition to the complete
+differential suite; it does not replace the comparison of retained numerical
+paths.
+
 ## Prerequisites
 
 - A GPU-equipped machine for executable-level tests. Parser and host-side checks

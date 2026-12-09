@@ -216,18 +216,6 @@
         }
       ]
     },
-    "neighbor_alias_control": {
-      "stage": [
-        {
-          "source": "package:gpumd/fixtures/systems/neighbor_alias_control.xyz",
-          "target": "model.xyz"
-        },
-        {
-          "source": "package:gpumd/fixtures/potentials/neighbor_alias_lj.txt",
-          "target": "potential.txt"
-        }
-      ]
-    },
     "replicate_lj_with_velocity": {
       "stage": [
         {
@@ -563,547 +551,7 @@
     "ti_liquid implicitly requires the first potential to provide NEP radial neighbor data",
     "the ti_as manual example gives tswitch without the required matching tequil"
   ],
-  "relations": [
-    {
-      "id": "neighbor_alias_translation_invariance",
-      "description": "The fixed neighbor search gives byte-identical thermodynamics after translating the two-atom system",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "neighbor_alias_aliased",
-          "output": "thermo.out"
-        },
-        {
-          "case": "neighbor_alias_control",
-          "output": "thermo.out"
-        }
-      ]
-    },
-    {
-      "id": "compute_chunk_output_concatenation",
-      "description": "The two-Action chunk output is the ordered concatenation of both controls",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "concat",
-      "parts": [
-        {
-          "case": "compute_chunk_single_1d",
-          "output": "compute_chunk.out"
-        },
-        {
-          "case": "compute_chunk_single_2d",
-          "output": "compute_chunk.out"
-        }
-      ],
-      "result": {
-        "case": "compute_chunk_multiple",
-        "output": "compute_chunk.out"
-      }
-    },
-    {
-      "id": "compute_chunk_restart_equality",
-      "description": "Standalone and multiple chunk Actions leave identical restart states",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "compute_chunk_single_1d",
-          "output": "restart.xyz"
-        },
-        {
-          "case": "compute_chunk_single_2d",
-          "output": "restart.xyz"
-        },
-        {
-          "case": "compute_chunk_multiple",
-          "output": "restart.xyz"
-        }
-      ]
-    },
-    {
-      "id": "dos_output_equality",
-      "description": "DOS output is independent of SDC presence and Action order",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "dos_only",
-          "output": "dos.out"
-        },
-        {
-          "case": "dos_then_sdc",
-          "output": "dos.out"
-        },
-        {
-          "case": "sdc_then_dos",
-          "output": "dos.out"
-        }
-      ]
-    },
-    {
-      "id": "mvac_output_equality",
-      "description": "MVAC output is independent of SDC presence and Action order",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "dos_only",
-          "output": "mvac.out"
-        },
-        {
-          "case": "dos_then_sdc",
-          "output": "mvac.out"
-        },
-        {
-          "case": "sdc_then_dos",
-          "output": "mvac.out"
-        }
-      ]
-    },
-    {
-      "id": "sdc_output_equality",
-      "description": "SDC output is independent of DOS presence and Action order",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "sdc_only",
-          "output": "sdc.out"
-        },
-        {
-          "case": "dos_then_sdc",
-          "output": "sdc.out"
-        },
-        {
-          "case": "sdc_then_dos",
-          "output": "sdc.out"
-        }
-      ]
-    },
-    {
-      "id": "dos_sdc_thermo_equality",
-      "description": "DOS and SDC analysis choices do not change the thermodynamic trajectory",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "dos_only",
-          "output": "thermo.out"
-        },
-        {
-          "case": "sdc_only",
-          "output": "thermo.out"
-        },
-        {
-          "case": "dos_then_sdc",
-          "output": "thermo.out"
-        },
-        {
-          "case": "sdc_then_dos",
-          "output": "thermo.out"
-        }
-      ]
-    },
-    {
-      "id": "dos_sdc_restart_equality",
-      "description": "DOS and SDC analysis choices leave identical restart states",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "dos_only",
-          "output": "restart.xyz"
-        },
-        {
-          "case": "sdc_only",
-          "output": "restart.xyz"
-        },
-        {
-          "case": "dos_then_sdc",
-          "output": "restart.xyz"
-        },
-        {
-          "case": "sdc_then_dos",
-          "output": "restart.xyz"
-        }
-      ]
-    },
-    {
-      "id": "phonon_d_output_equality",
-      "description": "Leading comments before replicate do not change the phonon matrix",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "phonon_clean",
-          "output": "D.out"
-        },
-        {
-          "case": "phonon_comments_before_replicate",
-          "output": "D.out"
-        }
-      ]
-    },
-    {
-      "id": "phonon_omega2_output_equality",
-      "description": "Leading comments before replicate do not change phonon frequencies",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "phonon_clean",
-          "output": "omega2.out"
-        },
-        {
-          "case": "phonon_comments_before_replicate",
-          "output": "omega2.out"
-        }
-      ]
-    },
-    {
-      "id": "hnemdec_onsager_placement_equality",
-      "description": "Moving HNEMDEC before ensemble does not change Onsager output",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "hnemdec_standard",
-          "output": "onsager.out"
-        },
-        {
-          "case": "hnemdec_before_ensemble",
-          "output": "onsager.out"
-        }
-      ]
-    },
-    {
-      "id": "hnemdec_thermo_placement_equality",
-      "description": "Moving HNEMDEC before ensemble does not change thermodynamics",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "hnemdec_standard",
-          "output": "thermo.out"
-        },
-        {
-          "case": "hnemdec_before_ensemble",
-          "output": "thermo.out"
-        }
-      ]
-    },
-    {
-      "id": "hnemdec_restart_placement_equality",
-      "description": "Moving HNEMDEC before ensemble leaves the same restart state",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "hnemdec_standard",
-          "output": "restart.xyz"
-        },
-        {
-          "case": "hnemdec_before_ensemble",
-          "output": "restart.xyz"
-        }
-      ]
-    },
-    {
-      "id": "observer_first_run_output_equality",
-      "description": "Observer reset and explicit control have the same first-run scalar output",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "observer_average_two_runs",
-          "output": "observer.out"
-        },
-        {
-          "case": "observer_average_then_observe_control",
-          "output": "observer.out"
-        }
-      ]
-    },
-    {
-      "id": "observer_first_run_xyz_equality",
-      "description": "Observer reset and explicit control have the same first-run XYZ output",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "observer_average_two_runs",
-          "output": "observer.xyz"
-        },
-        {
-          "case": "observer_average_then_observe_control",
-          "output": "observer.xyz"
-        }
-      ]
-    },
-    {
-      "id": "observer_reset_second_run_equality",
-      "description": "The implicit observer reset matches an explicit observe-mode control",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "observer_average_two_runs",
-          "output": "second.xyz"
-        },
-        {
-          "case": "observer_average_then_observe_control",
-          "output": "second.xyz"
-        }
-      ]
-    },
-    {
-      "id": "observer_reset_restart_equality",
-      "description": "The implicit observer reset leaves the explicit-control restart state",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "observer_average_two_runs",
-          "output": "restart.xyz"
-        },
-        {
-          "case": "observer_average_then_observe_control",
-          "output": "restart.xyz"
-        }
-      ]
-    },
-    {
-      "id": "msd_option_order_equality",
-      "description": "MSD tagged options produce identical output in either order",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "msd_options_canonical",
-          "output": "msd.out"
-        },
-        {
-          "case": "msd_options_reversed",
-          "output": "msd.out"
-        }
-      ]
-    },
-    {
-      "id": "active_observer_independence_out",
-      "description": "dump_observer does not change active uncertainty output",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "active_no_threshold",
-          "output": "active.out"
-        },
-        {
-          "case": "active_without_observer",
-          "output": "active.out"
-        }
-      ]
-    },
-    {
-      "id": "active_observer_independence_xyz",
-      "description": "dump_observer does not change selected active structures",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "active_no_threshold",
-          "output": "active.xyz"
-        },
-        {
-          "case": "active_without_observer",
-          "output": "active.xyz"
-        }
-      ]
-    },
-    {
-      "id": "dump_dipole_thermo_side_effect",
-      "description": "dump_dipole does not change thermodynamic output",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "dump_dipole",
-          "output": "thermo.out"
-        },
-        {
-          "case": "dump_dipole_control",
-          "output": "thermo.out"
-        }
-      ]
-    },
-    {
-      "id": "dump_dipole_xyz_side_effect",
-      "description": "dump_dipole does not change trajectory output",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "dump_dipole",
-          "output": "dump.xyz"
-        },
-        {
-          "case": "dump_dipole_control",
-          "output": "dump.xyz"
-        }
-      ]
-    },
-    {
-      "id": "dump_polarizability_thermo_side_effect",
-      "description": "dump_polarizability does not change thermodynamic output",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "equal",
-      "members": [
-        {
-          "case": "dump_polarizability",
-          "output": "thermo.out"
-        },
-        {
-          "case": "dump_polarizability_control",
-          "output": "thermo.out"
-        }
-      ]
-    },
-    {
-      "id": "pppm_default_equivalence_thermo",
-      "description": "Omitted, explicit, explicit-spacing and late-spacing defaults agree within same-mesh atomic noise",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "numeric_equal",
-      "members": [
-        {
-          "case": "pppm_default",
-          "output": "thermo.out"
-        },
-        {
-          "case": "pppm_explicit",
-          "output": "thermo.out"
-        },
-        {
-          "case": "pppm_spacing_one",
-          "output": "thermo.out"
-        },
-        {
-          "case": "pppm_spacing_late",
-          "output": "thermo.out"
-        }
-      ],
-      "comparison": {
-        "mode": "numeric",
-        "rtol": 0,
-        "atol": 1e-07,
-        "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
-      }
-    },
-    {
-      "id": "pppm_default_equivalence_state",
-      "description": "Omitted, explicit, explicit-spacing and late-spacing defaults agree within same-mesh atomic noise",
-      "roles": [
-        "baseline",
-        "candidate"
-      ],
-      "operation": "numeric_equal",
-      "members": [
-        {
-          "case": "pppm_default",
-          "output": "state.xyz"
-        },
-        {
-          "case": "pppm_explicit",
-          "output": "state.xyz"
-        },
-        {
-          "case": "pppm_spacing_one",
-          "output": "state.xyz"
-        },
-        {
-          "case": "pppm_spacing_late",
-          "output": "state.xyz"
-        }
-      ],
-      "comparison": {
-        "mode": "numeric",
-        "rtol": 0,
-        "atol": 2e-05,
-        "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
-      }
-    }
-  ],
+  "relations": [],
   "cases": [
     {
       "id": "neighbor_alias_aliased",
@@ -1117,26 +565,6 @@
         "ensemble:nve",
         "potential:lj",
         "contract:neighbor-cell-alias",
-        "contract:translation-invariance"
-      ],
-      "expect": "success",
-      "outputs": [
-        "thermo.out"
-      ],
-      "input_style": "canonical"
-    },
-    {
-      "id": "neighbor_alias_control",
-      "description": "Translated coordinates provide a control without periodic cell aliasing",
-      "suites": [
-        "full"
-      ],
-      "fixture": "neighbor_alias_control",
-      "input": "package:gpumd/cases/bugfix/neighbor_alias_control.in",
-      "covers": [
-        "ensemble:nve",
-        "potential:lj",
-        "contract:neighbor-cell-alias-control",
         "contract:translation-invariance"
       ],
       "expect": "success",
@@ -2656,46 +2084,6 @@
       "input_style": "compatibility"
     },
     {
-      "id": "compute_chunk_single_1d",
-      "description": "First standalone control for the multiple compute_chunk contract",
-      "suites": [
-        "full"
-      ],
-      "fixture": "cu",
-      "input": "package:gpumd/cases/actions/compute_chunk_single_1d.in",
-      "covers": [
-        "ensemble:nve",
-        "potential:eam",
-        "command:compute_chunk"
-      ],
-      "expect": "success",
-      "outputs": [
-        "compute_chunk.out",
-        "restart.xyz"
-      ],
-      "input_style": "canonical"
-    },
-    {
-      "id": "compute_chunk_single_2d",
-      "description": "Second standalone control for the multiple compute_chunk contract",
-      "suites": [
-        "full"
-      ],
-      "fixture": "cu",
-      "input": "package:gpumd/cases/actions/compute_chunk_single_2d.in",
-      "covers": [
-        "ensemble:nve",
-        "potential:eam",
-        "command:compute_chunk"
-      ],
-      "expect": "success",
-      "outputs": [
-        "compute_chunk.out",
-        "restart.xyz"
-      ],
-      "input_style": "canonical"
-    },
-    {
       "id": "compute_chunk_multiple",
       "description": "Two compute_chunk Actions execute in input order within one run",
       "suites": [
@@ -2787,32 +2175,6 @@
       "input_style": "canonical"
     },
     {
-      "id": "sdc_then_dos",
-      "description": "DOS and SDC coexist with SDC first",
-      "suites": [
-        "full"
-      ],
-      "fixture": "cu",
-      "input": "package:gpumd/cases/actions/sdc_then_dos.in",
-      "covers": [
-        "ensemble:nve",
-        "potential:eam",
-        "command:compute_dos",
-        "command:compute_sdc",
-        "contract:dos-sdc-coexist",
-        "contract:action-order"
-      ],
-      "expect": "success",
-      "outputs": [
-        "dos.out",
-        "mvac.out",
-        "sdc.out",
-        "thermo.out",
-        "restart.xyz"
-      ],
-      "input_style": "canonical"
-    },
-    {
       "id": "temperature_nep_two_run_ramp",
       "description": "Temperature-dependent NEP follows the temperature ramp and resets between two runs",
       "suites": [
@@ -2847,26 +2209,6 @@
         "potential:tersoff",
         "command:compute_phonon",
         "contract:replicate-first-effective"
-      ],
-      "expect": "success",
-      "outputs": [
-        "D.out",
-        "omega2.out"
-      ],
-      "input_style": "canonical"
-    },
-    {
-      "id": "phonon_comments_before_replicate",
-      "description": "Phonon finds replicate after leading blank and comment lines",
-      "suites": [
-        "full"
-      ],
-      "fixture": "phonon_si_tersoff",
-      "input": "package:gpumd/cases/bugfix/phonon_comments_before_replicate.in",
-      "covers": [
-        "potential:tersoff",
-        "command:compute_phonon",
-        "contract:comments-before-replicate"
       ],
       "expect": "success",
       "outputs": [
@@ -2966,14 +2308,6 @@
         "neighbor.out"
       ],
       "input_style": "canonical",
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          28,
-          28,
-          28
-        ]
-      },
       "comparisons": {
         "bec.xyz": {
           "mode": "numeric",
@@ -3153,29 +2487,6 @@
         "restart.xyz"
       ],
       "input_style": "canonical"
-    },
-    {
-      "id": "hnemdec_before_ensemble",
-      "description": "HNEMDEC before ensemble uses the following run temperature",
-      "suites": [
-        "full"
-      ],
-      "fixture": "cu",
-      "input": "package:gpumd/cases/bugfix/hnemdec_before_ensemble.in",
-      "covers": [
-        "ensemble:nvt_ber",
-        "potential:eam",
-        "command:compute_hnemdec",
-        "contract:action-before-ensemble",
-        "contract:hnemdec-init"
-      ],
-      "expect": "success",
-      "outputs": [
-        "onsager.out",
-        "thermo.out",
-        "restart.xyz"
-      ],
-      "input_style": "compatibility"
     },
     {
       "id": "observer_average_two_runs",
@@ -3414,15 +2725,7 @@
         "thermo.out",
         "restart.xyz"
       ],
-      "input_style": "canonical",
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          16,
-          16,
-          16
-        ]
-      }
+      "input_style": "canonical"
     },
     {
       "id": "qnep_force_accessors",
@@ -3644,27 +2947,6 @@
       "input_style": "canonical"
     },
     {
-      "id": "msd_options_reversed",
-      "description": "MSD accepts save_every followed by all_groups",
-      "suites": [
-        "actions",
-        "parsing_validation",
-        "full"
-      ],
-      "fixture": "cu",
-      "input": "package:gpumd/cases/parsing/msd_options_reversed.in",
-      "covers": [
-        "ensemble:nve",
-        "command:compute-msd",
-        "contract:option-order"
-      ],
-      "expect": "success",
-      "outputs": [
-        "msd.out"
-      ],
-      "input_style": "canonical"
-    },
-    {
       "id": "graphene_hac",
       "description": "HAC measurement on the established 8640-atom TTF graphene system",
       "suites": [
@@ -3799,252 +3081,6 @@
         "observer5.out",
         "observer5.xyz"
       ],
-      "input_style": "canonical",
-      "post_checks": [
-        {
-          "name": "active_uncertainty",
-          "observers": 6,
-          "check_interval": 1,
-          "threshold": 0.0,
-          "expected_selection": "all",
-          "has_velocity": true,
-          "has_force": true,
-          "has_atom_uncertainty": true,
-          "rtol": 1e-07,
-          "atol": 1e-08
-        }
-      ]
-    },
-    {
-      "id": "active_interval_10",
-      "description": "Active uncertainty sampling every tenth step matches observer-force predictions",
-      "suites": [
-        "actions",
-        "potential",
-        "full"
-      ],
-      "fixture": "active_six_nep",
-      "input": "package:gpumd/cases/active/active_interval_10.in",
-      "covers": [
-        "ensemble:nvt_ber",
-        "potential:multiple-nep",
-        "command:active",
-        "contract:active-uncertainty"
-      ],
-      "expect": "success",
-      "outputs": [
-        "active.out",
-        "active.xyz",
-        "thermo.out",
-        "neighbor.out",
-        "observer0.out",
-        "observer0.xyz",
-        "observer1.out",
-        "observer1.xyz",
-        "observer2.out",
-        "observer2.xyz",
-        "observer3.out",
-        "observer3.xyz",
-        "observer4.out",
-        "observer4.xyz",
-        "observer5.out",
-        "observer5.xyz"
-      ],
-      "input_style": "canonical",
-      "post_checks": [
-        {
-          "name": "active_uncertainty",
-          "observers": 6,
-          "check_interval": 10,
-          "threshold": 0.0,
-          "expected_selection": "all",
-          "has_velocity": true,
-          "has_force": true,
-          "has_atom_uncertainty": true,
-          "rtol": 1e-07,
-          "atol": 1e-08
-        }
-      ]
-    },
-    {
-      "id": "active_low_threshold",
-      "description": "Active threshold writes only structures above the low uncertainty threshold",
-      "suites": [
-        "actions",
-        "potential",
-        "full"
-      ],
-      "fixture": "active_six_nep",
-      "input": "package:gpumd/cases/active/active_low_threshold.in",
-      "covers": [
-        "ensemble:nvt_ber",
-        "potential:multiple-nep",
-        "command:active",
-        "contract:active-uncertainty"
-      ],
-      "expect": "success",
-      "outputs": [
-        "active.out",
-        "active.xyz",
-        "thermo.out",
-        "neighbor.out",
-        "observer0.out",
-        "observer0.xyz",
-        "observer1.out",
-        "observer1.xyz",
-        "observer2.out",
-        "observer2.xyz",
-        "observer3.out",
-        "observer3.xyz",
-        "observer4.out",
-        "observer4.xyz",
-        "observer5.out",
-        "observer5.xyz"
-      ],
-      "input_style": "canonical",
-      "post_checks": [
-        {
-          "name": "active_uncertainty",
-          "observers": 6,
-          "check_interval": 1,
-          "threshold": 0.015,
-          "expected_selection": "partial",
-          "has_velocity": true,
-          "has_force": true,
-          "has_atom_uncertainty": true,
-          "rtol": 1e-07,
-          "atol": 1e-08
-        }
-      ]
-    },
-    {
-      "id": "active_high_threshold",
-      "description": "Active high threshold writes no selected structures",
-      "suites": [
-        "actions",
-        "potential",
-        "full"
-      ],
-      "fixture": "active_six_nep",
-      "input": "package:gpumd/cases/active/active_high_threshold.in",
-      "covers": [
-        "ensemble:nvt_ber",
-        "potential:multiple-nep",
-        "command:active",
-        "contract:active-uncertainty"
-      ],
-      "expect": "success",
-      "outputs": [
-        "active.out",
-        "active.xyz",
-        "thermo.out",
-        "neighbor.out",
-        "observer0.out",
-        "observer0.xyz",
-        "observer1.out",
-        "observer1.xyz",
-        "observer2.out",
-        "observer2.xyz",
-        "observer3.out",
-        "observer3.xyz",
-        "observer4.out",
-        "observer4.xyz",
-        "observer5.out",
-        "observer5.xyz"
-      ],
-      "input_style": "canonical",
-      "post_checks": [
-        {
-          "name": "active_uncertainty",
-          "observers": 6,
-          "check_interval": 1,
-          "threshold": 1.0,
-          "expected_selection": "none",
-          "has_velocity": true,
-          "has_force": true,
-          "has_atom_uncertainty": true,
-          "rtol": 1e-07,
-          "atol": 1e-08
-        }
-      ],
-      "allow_empty_outputs": [
-        "active.xyz"
-      ]
-    },
-    {
-      "id": "active_no_fields",
-      "description": "Active output can omit velocities and forces while retaining uncertainty",
-      "suites": [
-        "actions",
-        "potential",
-        "full"
-      ],
-      "fixture": "active_six_nep",
-      "input": "package:gpumd/cases/active/active_no_fields.in",
-      "covers": [
-        "ensemble:nvt_ber",
-        "potential:multiple-nep",
-        "command:active",
-        "contract:active-uncertainty"
-      ],
-      "expect": "success",
-      "outputs": [
-        "active.out",
-        "active.xyz",
-        "thermo.out",
-        "neighbor.out",
-        "observer0.out",
-        "observer0.xyz",
-        "observer1.out",
-        "observer1.xyz",
-        "observer2.out",
-        "observer2.xyz",
-        "observer3.out",
-        "observer3.xyz",
-        "observer4.out",
-        "observer4.xyz",
-        "observer5.out",
-        "observer5.xyz"
-      ],
-      "input_style": "canonical",
-      "post_checks": [
-        {
-          "name": "active_uncertainty",
-          "observers": 6,
-          "check_interval": 1,
-          "threshold": 0.0,
-          "expected_selection": "all",
-          "has_velocity": false,
-          "has_force": false,
-          "has_atom_uncertainty": true,
-          "rtol": 1e-07,
-          "atol": 1e-08
-        }
-      ]
-    },
-    {
-      "id": "active_without_observer",
-      "description": "Active uncertainty is unchanged when dump_observer is absent",
-      "suites": [
-        "actions",
-        "potential",
-        "full"
-      ],
-      "fixture": "active_six_nep",
-      "input": "package:gpumd/cases/active/active_without_observer.in",
-      "covers": [
-        "ensemble:nvt_ber",
-        "potential:multiple-nep",
-        "command:active",
-        "contract:active-observer-independence"
-      ],
-      "expect": "success",
-      "outputs": [
-        "active.out",
-        "active.xyz",
-        "thermo.out",
-        "neighbor.out"
-      ],
       "input_style": "canonical"
     },
     {
@@ -4066,29 +3102,6 @@
       "expect": "success",
       "outputs": [
         "dipole.out",
-        "dump.xyz",
-        "thermo.out",
-        "neighbor.out"
-      ],
-      "input_style": "canonical"
-    },
-    {
-      "id": "dump_dipole_control",
-      "description": "Control trajectory without dipole response output",
-      "suites": [
-        "actions",
-        "potential",
-        "full"
-      ],
-      "fixture": "tnep_dipole",
-      "input": "package:gpumd/cases/observables/dump_dipole_control.in",
-      "covers": [
-        "ensemble:nve",
-        "potential:nep",
-        "contract:response-side-effect-control"
-      ],
-      "expect": "success",
-      "outputs": [
         "dump.xyz",
         "thermo.out",
         "neighbor.out"
@@ -4145,28 +3158,6 @@
       "input_style": "canonical"
     },
     {
-      "id": "dump_polarizability_control",
-      "description": "Control trajectory without polarizability response output",
-      "suites": [
-        "actions",
-        "potential",
-        "full"
-      ],
-      "fixture": "tnep_polarizability",
-      "input": "package:gpumd/cases/observables/dump_polarizability_control.in",
-      "covers": [
-        "ensemble:nve",
-        "potential:nep",
-        "contract:response-side-effect-control"
-      ],
-      "expect": "success",
-      "outputs": [
-        "thermo.out",
-        "neighbor.out"
-      ],
-      "input_style": "canonical"
-    },
-    {
       "id": "dump_polarizability_replicated",
       "description": "Polarizability reduction is exercised on a 2560-atom replicated system",
       "suites": [
@@ -4217,30 +3208,7 @@
         "group_2.xyz",
         "neighbor.out"
       ],
-      "input_style": "canonical",
-      "post_checks": [
-        {
-          "name": "msd_from_xyz",
-          "output": "msd.out",
-          "window": 5,
-          "trajectories": [
-            {
-              "xyz": "group_0.xyz",
-              "column_start": 1
-            },
-            {
-              "xyz": "group_1.xyz",
-              "column_start": 7
-            },
-            {
-              "xyz": "group_2.xyz",
-              "column_start": 13
-            }
-          ],
-          "rtol": 1e-05,
-          "atol": 1e-08
-        }
-      ]
+      "input_style": "canonical"
     },
     {
       "id": "msd_group_0_numpy",
@@ -4263,22 +3231,7 @@
         "group_0.xyz",
         "neighbor.out"
       ],
-      "input_style": "canonical",
-      "post_checks": [
-        {
-          "name": "msd_from_xyz",
-          "output": "msd.out",
-          "window": 5,
-          "trajectories": [
-            {
-              "xyz": "group_0.xyz",
-              "column_start": 1
-            }
-          ],
-          "rtol": 1e-05,
-          "atol": 1e-08
-        }
-      ]
+      "input_style": "canonical"
     },
     {
       "id": "msd_all_atoms_numpy",
@@ -4301,22 +3254,7 @@
         "all_atoms.xyz",
         "neighbor.out"
       ],
-      "input_style": "canonical",
-      "post_checks": [
-        {
-          "name": "msd_from_xyz",
-          "output": "msd.out",
-          "window": 5,
-          "trajectories": [
-            {
-              "xyz": "all_atoms.xyz",
-              "column_start": 1
-            }
-          ],
-          "rtol": 1e-05,
-          "atol": 1e-08
-        }
-      ]
+      "input_style": "canonical"
     },
     {
       "id": "pppm_default",
@@ -4339,105 +3277,6 @@
         "thermo.out",
         "state.xyz"
       ],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          16,
-          16,
-          16
-        ],
-        "frames": 1
-      },
-      "comparisons": {
-        "thermo.out": {
-          "mode": "numeric",
-          "rtol": 0,
-          "atol": 1e-07,
-          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
-        },
-        "state.xyz": {
-          "mode": "numeric",
-          "rtol": 0,
-          "atol": 2e-05,
-          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
-        }
-      }
-    },
-    {
-      "id": "pppm_explicit",
-      "description": "pppm explicit",
-      "suites": [
-        "pppm",
-        "full"
-      ],
-      "fixture": "pppm_exact_1",
-      "input": "package:gpumd/cases/pppm/pppm_explicit.in",
-      "input_style": "canonical",
-      "covers": [
-        "potential:qnep",
-        "command:kspace-pppm",
-        "contract:pppm-mesh"
-      ],
-      "expect": "success",
-      "outputs": [
-        "neighbor.out",
-        "thermo.out",
-        "state.xyz"
-      ],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          16,
-          16,
-          16
-        ],
-        "frames": 1
-      },
-      "comparisons": {
-        "thermo.out": {
-          "mode": "numeric",
-          "rtol": 0,
-          "atol": 1e-07,
-          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
-        },
-        "state.xyz": {
-          "mode": "numeric",
-          "rtol": 0,
-          "atol": 2e-05,
-          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
-        }
-      }
-    },
-    {
-      "id": "pppm_spacing_one",
-      "description": "pppm spacing one",
-      "suites": [
-        "pppm",
-        "full"
-      ],
-      "fixture": "pppm_exact_1",
-      "input": "package:gpumd/cases/pppm/pppm_spacing_one.in",
-      "input_style": "canonical",
-      "covers": [
-        "potential:qnep",
-        "command:kspace-pppm",
-        "contract:pppm-mesh"
-      ],
-      "expect": "success",
-      "outputs": [
-        "neighbor.out",
-        "thermo.out",
-        "state.xyz"
-      ],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          16,
-          16,
-          16
-        ],
-        "frames": 1
-      },
       "comparisons": {
         "thermo.out": {
           "mode": "numeric",
@@ -4474,15 +3313,6 @@
         "thermo.out",
         "state.xyz"
       ],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          16,
-          16,
-          16
-        ],
-        "frames": 1
-      },
       "comparisons": {
         "thermo.out": {
           "mode": "numeric",
@@ -4519,15 +3349,6 @@
         "thermo.out",
         "state.xyz"
       ],
-      "pppm": {
-        "spacing": 0.5,
-        "initial_mesh": [
-          48,
-          16,
-          16
-        ],
-        "frames": 1
-      },
       "comparisons": {
         "thermo.out": {
           "mode": "numeric",
@@ -4564,15 +3385,6 @@
         "thermo.out",
         "state.xyz"
       ],
-      "pppm": {
-        "spacing": 1.5,
-        "initial_mesh": [
-          16,
-          16,
-          16
-        ],
-        "frames": 1
-      },
       "comparisons": {
         "thermo.out": {
           "mode": "numeric",
@@ -4609,15 +3421,6 @@
         "thermo.out",
         "state.xyz"
       ],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          24,
-          16,
-          16
-        ],
-        "frames": 1
-      },
       "comparisons": {
         "thermo.out": {
           "mode": "numeric",
@@ -4654,15 +3457,6 @@
         "thermo.out",
         "state.xyz"
       ],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          28,
-          16,
-          16
-        ],
-        "frames": 1
-      },
       "comparisons": {
         "thermo.out": {
           "mode": "numeric",
@@ -4699,15 +3493,6 @@
         "thermo.out",
         "state.xyz"
       ],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          32,
-          16,
-          16
-        ],
-        "frames": 1
-      },
       "comparisons": {
         "thermo.out": {
           "mode": "numeric",
@@ -4744,15 +3529,6 @@
         "thermo.out",
         "state.xyz"
       ],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          40,
-          56,
-          16
-        ],
-        "frames": 1
-      },
       "comparisons": {
         "thermo.out": {
           "mode": "numeric",
@@ -4789,15 +3565,6 @@
         "thermo.out",
         "state.xyz"
       ],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          16,
-          16,
-          16
-        ],
-        "frames": 1
-      },
       "comparisons": {
         "thermo.out": {
           "mode": "numeric",
@@ -4834,15 +3601,6 @@
         "thermo.out",
         "state.xyz"
       ],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          16,
-          16,
-          16
-        ],
-        "frames": 1
-      },
       "comparisons": {
         "thermo.out": {
           "mode": "numeric",
@@ -4879,15 +3637,6 @@
         "thermo.out",
         "state.xyz"
       ],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          16,
-          16,
-          16
-        ],
-        "frames": 1
-      },
       "comparisons": {
         "thermo.out": {
           "mode": "numeric",
@@ -4924,26 +3673,6 @@
         "thermo.out",
         "state.xyz"
       ],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          16,
-          16,
-          16
-        ],
-        "frames": 6,
-        "last_cell": [
-          15.9,
-          0,
-          0,
-          0,
-          8,
-          0,
-          0,
-          0,
-          8
-        ]
-      },
       "comparisons": {
         "thermo.out": {
           "mode": "numeric",
@@ -4980,26 +3709,6 @@
         "thermo.out",
         "state.xyz"
       ],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          16,
-          16,
-          16
-        ],
-        "frames": 6,
-        "last_cell": [
-          15.9,
-          0,
-          0,
-          0,
-          8,
-          0,
-          0,
-          0,
-          8
-        ]
-      },
       "comparisons": {
         "thermo.out": {
           "mode": "numeric",
@@ -5036,26 +3745,6 @@
         "thermo.out",
         "state.xyz"
       ],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          16,
-          16,
-          16
-        ],
-        "frames": 3,
-        "last_cell": [
-          8.3,
-          0,
-          0,
-          0,
-          8,
-          0,
-          0,
-          0,
-          8
-        ]
-      },
       "comparisons": {
         "thermo.out": {
           "mode": "numeric",
@@ -5092,26 +3781,6 @@
         "thermo.out",
         "state.xyz"
       ],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          16,
-          16,
-          16
-        ],
-        "frames": 3,
-        "last_cell": [
-          8,
-          0,
-          0,
-          1.6,
-          8,
-          0,
-          0,
-          0,
-          8
-        ]
-      },
       "comparisons": {
         "thermo.out": {
           "mode": "numeric",
@@ -5148,15 +3817,6 @@
         "thermo.out",
         "state.xyz"
       ],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          16,
-          16,
-          16
-        ],
-        "frames": 3
-      },
       "comparisons": {
         "thermo.out": {
           "mode": "numeric",
@@ -5193,15 +3853,6 @@
         "thermo.out",
         "state.xyz"
       ],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          16,
-          16,
-          16
-        ],
-        "frames": 2
-      },
       "comparisons": {
         "thermo.out": {
           "mode": "numeric",
@@ -5233,10 +3884,6 @@
       ],
       "expect": "success",
       "outputs": [],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": null
-      },
       "stdout_contains": "Finished executing the commands in run.in."
     },
     {
@@ -5278,15 +3925,6 @@
         "thermo.out",
         "state.xyz"
       ],
-      "pppm": {
-        "spacing": 1.0,
-        "initial_mesh": [
-          18,
-          16,
-          16
-        ],
-        "frames": 1
-      },
       "comparisons": {
         "thermo.out": {
           "mode": "numeric",
@@ -5350,16 +3988,7 @@
         "state.xyz",
         "compute.out"
       ],
-      "input_style": "canonical",
-      "pppm": {
-        "spacing": 0.2,
-        "initial_mesh": [
-          80,
-          80,
-          80
-        ],
-        "frames": 4
-      }
+      "input_style": "canonical"
     },
     {
       "id": "molecular_improper",

@@ -18,6 +18,6 @@ Use matching builds with `-DDEBUG`.
 Paths beginning with `package:` are relative to `tests_regression/`; `repo:`
 paths refer to the supplied repository root.
 
-This selection has no cross-case relations of its own. Relations belonging to
-the GPUMD cases are reported as skipped. Use the combined command in the
-[main README](../README.md) for acceptance of all 173 cases and 25 relations.
+Use the combined command in the [main README](../README.md) for acceptance of
+all 157 differential cases. The independent energy-difference batch-loss
+oracle is checked in `tests_pytest/test_behavior_contracts.py`.
