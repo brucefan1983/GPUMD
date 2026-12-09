@@ -69,12 +69,9 @@ Essentially any keyword is allowed, but we only read the following ones:
   * ``species:S:1`` chemical symbol in the periodic table (case-sensitive)
   * ``pos:R:3`` position vector
   * ``force:R:3`` or ``forces:R:3`` target force vector
-  * ``force_weight:R:1`` weight of the atom in the force term of the loss function (optional).
-    It must be finite and non-negative and defaults to 1, also for structures without this property in a file where other structures have it.
-    It multiplies the squared force error of the atom, in addition to the weighting specified by ``weight`` and :ref:`force_delta <kw_force_delta>`.
-    A weight of 0 removes the force of the atom from the loss function.
-    The normalization by the number of atoms does not change.
-    The weights are used only in the loss function during training: the force :term:`RMSE` values in :ref:`loss.out <loss_out>` and :ref:`force_train.out <force_out_nep>` are not weighted, and the property is not used in ``test.xyz`` or in :ref:`prediction <kw_prediction>` mode.
+  * ``force_weight:R:1`` per-atom weight for the squared force error in the training loss (optional).
+    It must be finite and non-negative and defaults to 1.
+    It is not used in the reported RMSEs.
   * ``bec:R:9`` target Born effective charge (:term:`BEC`) tensor (optional)
   * ``adipole:R:3`` or ``atomic_dipole:R:3`` target atomic dipole vector in the order :math:`x,y,z` (required for ``model nep_dipole`` with ``atomic_v 1``)
   * ``apol:R:9`` or ``atomic_polarizability:R:9`` target atomic polarizability tensor in the order :math:`xx,xy,xz,yx,yy,yz,zx,zy,zz` (required for ``model nep_polarizability`` with ``atomic_v 1``)
