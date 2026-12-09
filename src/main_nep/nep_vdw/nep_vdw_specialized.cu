@@ -25,7 +25,7 @@ Major contributors:
 #define INITIALIZE_RADIAL_SHEAR_JIT 0
 #include "main_nep/common/nep_specialized.cuh"
 
-static __global__ void ann_vdw_jit(
+extern "C" __global__ void ann_vdw_jit(
   const int N,
   const int* type,
   const float* descriptors,
@@ -70,24 +70,6 @@ static __global__ void ann_vdw_jit(
     Fp_out[n1 + d * N] = Fp[d] * q_scaler[d];
     C6_derivative_out[n1 + d * N] = C6_exp * C6_SCALING_FACTOR_JIT * C6_derivative[d] * q_scaler[d];
   }
-}
-
-extern "C" int nep_train_launch_ann_vdw(
-  int N,
-  const int* type,
-  const float* descriptors,
-  const float* q_scaler,
-  const float* parameters,
-  double* pe,
-  float* Fp,
-  float* C6,
-  float* C6_derivative)
-{
-  const int block_size = 32;
-  const int grid_size = (N - 1) / block_size + 1;
-  ann_vdw_jit<<<grid_size, block_size>>>(
-    N, type, descriptors, q_scaler, parameters, pe, Fp, C6, C6_derivative);
-  return static_cast<int>(cudaGetLastError());
 }
 
 #endif // NEP_SPECIALIZED_RUNTIME_BUILD

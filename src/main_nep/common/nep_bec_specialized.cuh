@@ -15,9 +15,9 @@
 
 #pragma once
 
-#include "nep_specialized.cuh"
+#include "main_nep/common/nep_specialized.cuh"
 
-static __global__ void bec_radial_jit(
+extern "C" __global__ void bec_radial_jit(
   const int N,
   const int* NN_sum,
   const int* NN,
@@ -106,7 +106,7 @@ static __global__ void bec_radial_jit(
   }
 }
 
-static __global__ void bec_angular_jit(
+extern "C" __global__ void bec_angular_jit(
   const int N,
   const int* NN_sum,
   const int* NN,
@@ -227,45 +227,4 @@ static __global__ void bec_angular_jit(
     atomicAdd(&bec[n2 + 7 * N], -bec_zy);
     atomicAdd(&bec[n2 + 8 * N], -bec_zz);
   }
-}
-
-extern "C" int nep_train_launch_bec_radial(
-  int N,
-  const int* NN_sum,
-  const int* NN,
-  const int* NL,
-  const int* type,
-  const float* x12,
-  const float* y12,
-  const float* z12,
-  const float* parameters,
-  const float* charge_derivative,
-  float* bec)
-{
-  const int block_size = 32;
-  const int grid_size = (N - 1) / block_size + 1;
-  bec_radial_jit<<<grid_size, block_size>>>(
-    N, NN_sum, NN, NL, type, x12, y12, z12, parameters, charge_derivative, bec);
-  return static_cast<int>(cudaGetLastError());
-}
-
-extern "C" int nep_train_launch_bec_angular(
-  int N,
-  const int* NN_sum,
-  const int* NN,
-  const int* NL,
-  const int* type,
-  const float* x12,
-  const float* y12,
-  const float* z12,
-  const float* parameters,
-  const float* charge_derivative,
-  const float* sum_fxyz,
-  float* bec)
-{
-  const int block_size = 32;
-  const int grid_size = (N - 1) / block_size + 1;
-  bec_angular_jit<<<grid_size, block_size>>>(
-    N, NN_sum, NN, NL, type, x12, y12, z12, parameters, charge_derivative, sum_fxyz, bec);
-  return static_cast<int>(cudaGetLastError());
 }

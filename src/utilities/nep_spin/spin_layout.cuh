@@ -15,11 +15,13 @@
 
 // Chengbing Chen: packed forward and transposed spin projections.
 #pragma once
-#include "spin_tables.cuh"
+#include "utilities/nep_spin/spin_tables.cuh"
+#ifndef __CUDACC_RTC__
 #include <algorithm>
 #include <cstdlib>
 #include <tuple>
 #include <vector>
+#endif
 
 namespace nep_spin
 {
@@ -84,6 +86,7 @@ struct View {
   const Harmonic* harmonics;
   int harmonic_count;
 };
+#ifndef __CUDACC_RTC__
 struct Layout {
   std::vector<Primitive> primitives;
   std::vector<Sector> sectors;
@@ -195,6 +198,8 @@ struct Layout {
   }
 };
 
+#endif
+
 constexpr bool large_polynomial_density(int l, int order)
 {
   return order > 2 && (l + 1) * (l + 1) * PrimitiveBasis(l, order).components >= 256;
@@ -208,6 +213,29 @@ constexpr bool warp_training_forward(int l, int order, int soc)
 constexpr bool fused_training_adjoint(int c, int l, int order, int soc)
 {
   return c > 1 && warp_training_forward(l, order, soc);
+}
+
+constexpr bool quadratic_training_layout(int c, int l, int order)
+{
+  return c == 3 && l == 2 && order == 2;
+}
+
+constexpr int training_tile(int l, int order)
+{
+  return l == 2 && order == 2 ? 2 : 1;
+}
+
+constexpr int training_forward_threads(int c, int l, int order, int soc)
+{
+  return c * (warp_training_forward(l, order, soc) ? 32 : training_tile(l, order));
+}
+
+constexpr int training_force_threads(int c, int l, int order, int soc)
+{
+  const bool quadratic = quadratic_training_layout(c, l, order);
+  const bool fused = fused_training_adjoint(c, l, order, soc);
+  const int batches = quadratic || fused ? (c + 2) / 3 : c;
+  return batches * (quadratic ? 4 : fused ? 32 : training_tile(l, order));
 }
 
 struct ProjectionRow {
@@ -227,6 +255,7 @@ constexpr bool compact_fused_rows(int lanes, int elements, bool fused)
 
 struct SpinProjection {
   static constexpr int width = 32;
+#ifndef __CUDACC_RTC__
   std::vector<ProjectionRow> rows;
   std::vector<ProjectionTerm> packed;
   std::vector<float> neighbor_weights;
@@ -313,5 +342,6 @@ struct SpinProjection {
       }
     }
   }
+#endif
 };
 } // namespace nep_spin

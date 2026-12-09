@@ -23,21 +23,11 @@ Major contributors:
 #define HAS_VDW_JIT 0
 #define TENSOR_VIRIAL_JIT 0
 #define INITIALIZE_RADIAL_SHEAR_JIT 1
-// Use Spin's launchers while reusing the shared angular force and device helpers.
-#define nep_train_launch_descriptor_radial                                                         \
-  __attribute__((visibility("hidden"))) spin_structural_baseline_descriptor_radial
-#define nep_train_launch_descriptor_angular                                                        \
-  __attribute__((visibility("hidden"))) spin_structural_baseline_descriptor_angular
-#define nep_train_launch_force_radial                                                              \
-  __attribute__((visibility("hidden"))) spin_structural_baseline_force_radial
 #include "main_nep/common/nep_specialized.cuh"
-#undef nep_train_launch_descriptor_radial
-#undef nep_train_launch_descriptor_angular
-#undef nep_train_launch_force_radial
-#include "spin_structural_kernels.cuh"
+#include "main_nep/nep_spin/spin_structural_kernels.cuh"
 #include "utilities/nep_spin/spin_math.cuh"
 
-static __global__ void spin_ann_jit(
+extern "C" __global__ void spin_ann_jit(
   int N,
   const int* type,
   const float* descriptors,
@@ -73,22 +63,4 @@ static __global__ void spin_ann_jit(
     Fp_out[atom + d * N] = derivative[d] * q_scaler[d];
 }
 
-extern "C" int nep_train_launch_ann_nep(
-  int N,
-  const int* type,
-  const float* descriptors,
-  const float* q_scaler,
-  const float* parameters,
-  double* pe,
-  float* Fp)
-{
-  spin_ann_jit<<<(N + 31) / 32, 32>>>(N, type, descriptors, q_scaler, parameters, pe, Fp);
-  return static_cast<int>(cudaGetLastError());
-}
-// The shared loader requires this symbol; spin has no temperature ANN input.
-extern "C" int nep_train_launch_ann_temperature(
-  int, const int*, const float*, float*, const float*, const float*, double*, float*)
-{
-  return static_cast<int>(cudaErrorNotSupported);
-}
 #endif

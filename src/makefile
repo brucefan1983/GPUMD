@@ -27,7 +27,7 @@ CFLAGS = -O3 $(CUDA_ARCH)
 # nvcc supports -MMD only on Linux.
 DEPFLAGS = -MD
 else # For linux
-CFLAGS = -std=c++14 -O3 $(CUDA_ARCH) -Xcompiler="$(WARN_FLAGS)"
+CFLAGS = -std=c++14 -O3 $(CUDA_ARCH) -Xcompiler="$(WARN_FLAGS)" -DDEBUG
 DEPFLAGS = -MMD
 endif
 DEPFLAGS += -MP -MF $(basename $@).d -MT $@
@@ -45,7 +45,11 @@ NEP_LIBS =
 GNEP_LIBS =
 ifndef OS
 LIBS += -lpthread
-NEP_LIBS += -ldl
+NEP_NVRTC_SUPPORTED := $(shell $(CC) --version 2>/dev/null | awk '/release/ {split($$5,v,"."); if (v[1]>11 || (v[1]==11 && v[2]+0>=5)) print "yes"}')
+ifeq ($(NEP_NVRTC_SUPPORTED),yes)
+NEP_CUDA_BIN := $(shell dirname "$$(readlink -f "$$(command -v $(firstword $(CC)))")")
+NEP_LIBS += -L"$(NEP_CUDA_BIN)/../lib64/stubs" -lnvrtc -lcuda
+endif
 GNEP_LIBS += -lpthread
 endif
 

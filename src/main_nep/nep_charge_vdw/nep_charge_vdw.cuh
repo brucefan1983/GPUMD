@@ -133,7 +133,7 @@ private:
     NEP_Compile library;
     NEP_Compiled_Kernels common;
     NEP_Compiled_BEC bec;
-    using AnnChargeVdwFunction = int (*)(
+    using AnnChargeVdwFunction = void (*)(
       int,
       const int*,
       const float*,
@@ -145,7 +145,7 @@ private:
       float*,
       float*,
       float*);
-    AnnChargeVdwFunction ann_charge_vdw_ = nullptr;
+    NEP_Compiled_Function<AnnChargeVdwFunction> ann_charge_vdw_;
     bool valid = false;
     explicit Compiled_Kernel(const NEP_Compile_Config& config);
     bool is_valid() const { return valid; }

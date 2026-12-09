@@ -148,6 +148,17 @@ void NEP_Spin_Model::find_additional_descriptors(
     return;
   }
 
+  if (spin_cache_jit_ && plane_size > 0) {
+    spin_cache_jit_(
+      plane_size,
+      dataset.N,
+      data.spin_cutoff_pair.data(),
+      dataset.type.data(),
+      magnetic_data.NN_spin.data(),
+      magnetic_data.NL_spin.data(),
+      magnetic_data.r12_spin.data(),
+      data.radial_coefficients.data());
+  }
   spin_descriptor_jit_(
     dataset.N,
     struct_dim_,
@@ -270,8 +281,9 @@ void NEP_Spin_Model::find_additional_force(Spin_Parameters& para, Dataset& datas
 
 void NEP_Spin_Model::initialize_spin_compiled(const Spin_Parameters& para)
 {
-  spin_descriptor_jit_ = nullptr;
-  spin_force_jit_ = nullptr;
+  spin_cache_jit_ = {};
+  spin_descriptor_jit_ = {};
+  spin_force_jit_ = {};
   compiled_spin_.reset();
   if (!para.nep_compile)
     return;
@@ -285,13 +297,22 @@ void NEP_Spin_Model::initialize_spin_compiled(const Spin_Parameters& para)
     "#define SPIN_BASIS_SIZE_JIT " + std::to_string(para.spin_basis_size) + "\n";
   if (nep_spin::needs_wide_forward(para.spin_soc, layout.lmax, layout.order))
     config.extra_config += "#define NEP_SPIN_WIDE_FORWARD\n";
+  const bool cache_radial = layout.lmax == 2 && layout.order == 2;
+  if (cache_radial)
+    config.extra_config += "#define SPIN_CACHE_RADIAL_JIT\n";
+  const int forward_threads =
+    nep_spin::training_forward_threads(layout.channels, layout.lmax, layout.order, para.spin_soc);
+  const int force_threads =
+    nep_spin::training_force_threads(layout.channels, layout.lmax, layout.order, para.spin_soc);
   compiled_spin_.reset(new NEP_Compile(config));
   if (
     !compiled_spin_->is_valid() ||
-    !compiled_spin_->load_symbol("nep_spin_launch_descriptor_v4", spin_descriptor_jit_) ||
-    !compiled_spin_->load_symbol("nep_spin_launch_force_v5", spin_force_jit_)) {
-    spin_descriptor_jit_ = nullptr;
-    spin_force_jit_ = nullptr;
+    (cache_radial && !spin_cache_jit_.load(*compiled_spin_, "spin_cache_radial_edges_jit", 128)) ||
+    !spin_descriptor_jit_.load(*compiled_spin_, "spin_descriptor_jit", 64, forward_threads) ||
+    !spin_force_jit_.load(*compiled_spin_, "spin_force_jit", 64, force_threads)) {
+    spin_cache_jit_ = {};
+    spin_descriptor_jit_ = {};
+    spin_force_jit_ = {};
     compiled_spin_.reset();
   } else {
     printf(

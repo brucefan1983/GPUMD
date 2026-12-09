@@ -244,7 +244,7 @@ NEP_Charge::Compiled_Kernel::Compiled_Kernel(const NEP_Compile_Config& config) :
   }
   valid = common.load(library);
   valid &= bec.load(library);
-  valid &= library.load_symbol("nep_train_launch_ann_charge", ann_charge_);
+  valid &= ann_charge_.load(library, "ann_charge_jit");
 }
 
 void NEP_Charge::Compiled_Kernel::launch_ann_charge(
@@ -258,9 +258,7 @@ void NEP_Charge::Compiled_Kernel::launch_ann_charge(
   float* charge,
   float* charge_derivative)
 {
-  check_nep_launch(
-    ann_charge_(N, type, descriptors, q_scaler, parameters, pe, Fp, charge, charge_derivative),
-    "ann_charge_jit");
+  ann_charge_(N, type, descriptors, q_scaler, parameters, pe, Fp, charge, charge_derivative);
 }
 
 void NEP_Charge::Compiled_Kernel::launch_force_charge_radial(
@@ -281,28 +279,26 @@ void NEP_Charge::Compiled_Kernel::launch_force_charge_radial(
   float* fz,
   float* virial)
 {
-  check_nep_launch(
-    common.force_radial_(
-      N,
-      NN_sum,
-      NN,
-      NL,
-      type,
-      x12,
-      y12,
-      z12,
-      parameters,
-      Fp,
-      charge_derivative,
-      D_real,
-      nullptr,
-      nullptr,
-      0,
-      fx,
-      fy,
-      fz,
-      virial),
-    "force_charge_radial_jit");
+  common.force_radial_(
+    N,
+    NN_sum,
+    NN,
+    NL,
+    type,
+    x12,
+    y12,
+    z12,
+    parameters,
+    Fp,
+    charge_derivative,
+    D_real,
+    nullptr,
+    nullptr,
+    0,
+    fx,
+    fy,
+    fz,
+    virial);
 }
 
 void NEP_Charge::Compiled_Kernel::launch_force_charge_angular(
@@ -324,29 +320,27 @@ void NEP_Charge::Compiled_Kernel::launch_force_charge_angular(
   float* fz,
   float* virial)
 {
-  check_nep_launch(
-    common.force_angular_(
-      N,
-      NN_sum,
-      NN,
-      NL,
-      type,
-      x12,
-      y12,
-      z12,
-      parameters,
-      Fp,
-      charge_derivative,
-      D_real,
-      nullptr,
-      nullptr,
-      sum_fxyz,
-      0,
-      fx,
-      fy,
-      fz,
-      virial),
-    "force_charge_angular_jit");
+  common.force_angular_(
+    N,
+    NN_sum,
+    NN,
+    NL,
+    type,
+    x12,
+    y12,
+    z12,
+    parameters,
+    Fp,
+    charge_derivative,
+    D_real,
+    nullptr,
+    nullptr,
+    sum_fxyz,
+    0,
+    fx,
+    fy,
+    fz,
+    virial);
 }
 
 void NEP_Charge::initialize_compiled_kernel(const NEP_Charge_Parameters& para)
@@ -1516,6 +1510,9 @@ void NEP_Charge::find_force(
 
   for (int device_id = 0; device_id < device_in_this_iter; ++device_id) {
     CHECK(gpuSetDevice(device_id));
+    if (compiled_kernel_) {
+      compiled_kernel_->library.select_device(device_id);
+    }
     auto& data = dataset[device_id];
     auto& charge_dataset = charge_data.get(data);
     auto& neighbors = neighbor[device_id];

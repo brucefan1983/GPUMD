@@ -20,10 +20,12 @@ Major contributors:
 
 #pragma once
 
+#ifndef __CUDACC_RTC__
 #ifdef USE_HIP
 #include <hip/hip_runtime.h>
 #else
 #include <cuda_runtime.h>
+#endif
 #endif
 
 namespace nep_spin

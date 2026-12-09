@@ -15,7 +15,7 @@
 
 #pragma once
 
-#include "nep_specialized.cuh"
+#include "main_nep/common/nep_specialized.cuh"
 
 static __device__ __forceinline__ void apply_scalar_ann_jit(
   const float* parameters, const int set_offset, const int type, float* q, float& F, float* Fp)
@@ -35,7 +35,7 @@ static __device__ __forceinline__ void apply_scalar_ann_jit(
     Fp);
 }
 
-static __global__ void ann_nep_jit(
+extern "C" __global__ void ann_nep_jit(
   const int N,
   const int* type,
   const float* descriptors,
@@ -64,19 +64,4 @@ static __global__ void ann_nep_jit(
   for (int d = 0; d < ANN_DIM_JIT; ++d) {
     Fp_out[n1 + d * N] = Fp[d] * q_scaler[d];
   }
-}
-
-extern "C" int nep_train_launch_ann_nep(
-  int N,
-  const int* type,
-  const float* descriptors,
-  const float* q_scaler,
-  const float* parameters,
-  double* pe,
-  float* Fp)
-{
-  const int block_size = 32;
-  const int grid_size = (N - 1) / block_size + 1;
-  ann_nep_jit<<<grid_size, block_size>>>(N, type, descriptors, q_scaler, parameters, pe, Fp);
-  return static_cast<int>(cudaGetLastError());
 }

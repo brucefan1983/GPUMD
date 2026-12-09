@@ -16,13 +16,17 @@
 // Chengbing Chen: streaming evaluation of the radial basis and its derivatives.
 
 #pragma once
+#ifndef __CUDACC_RTC__
 #ifdef USE_HIP
 #include <hip/hip_runtime.h>
 #else
 #include <cuda_runtime.h>
 #endif
+#endif
 #include "utilities/nep_utilities.cuh"
+#ifndef __CUDACC_RTC__
 #include <cmath>
+#endif
 
 namespace nep_spin
 {
