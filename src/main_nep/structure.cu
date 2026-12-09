@@ -430,11 +430,6 @@ bool NEP_Data_Reader::read_structures(bool is_train, std::vector<Structure>& str
     printf("Number of configurations = %d.\n", (int)structures.size());
     const bool use_force_weights = is_train && para.prediction == 0;
     print_force_weights(structures, use_force_weights);
-    if (!use_force_weights) {
-      for (auto& structure : structures) {
-        structure.force_weight.clear();
-      }
-    }
     print_summary(structures);
     input.close();
   }

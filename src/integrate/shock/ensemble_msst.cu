@@ -392,7 +392,4 @@ void Ensemble_MSST::compute2(
   msst_v(atom);
   find_thermo(box, group, atom, thermo);
   get_omega();
-
-  // calculate Lagrangian position of computational cell
-  lagrangian_position -= vs * vol / v0 * time_step;
 }

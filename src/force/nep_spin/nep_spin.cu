@@ -1485,7 +1485,6 @@ void NEP_Spin::read_model(const char* file_potential)
   model_.cutoff_radial = file.rc_radial;
   model_.cutoff_angular = file.rc_angular;
   model_.max_neighbors_global = file.max_radial;
-  model_.max_neighbors_angular = file.max_angular;
   if (file.max_radial <= 0 || file.max_angular <= 0) {
     throw std::runtime_error("NEP_Spin neighbor capacities must be positive");
   }

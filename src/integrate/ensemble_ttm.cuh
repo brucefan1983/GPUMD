@@ -108,7 +108,6 @@ private:
   GPU_Vector<gpurandState> curand_states_sink;
 
   int ttm_grouping_method;
-  int ttm_group_id;
   int N_metal;
   int offset_metal;
   GPU_Vector<gpurandState> curand_states_metal;

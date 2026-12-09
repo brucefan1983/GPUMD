@@ -759,7 +759,6 @@ void Ensemble_TTM::initialize_ttm_common(
   type = type_input;
 
   ttm_grouping_method = ttm_parameters.grouping_method;
-  ttm_group_id = ttm_parameters.group_id;
   N_metal = ttm_group_size;
   offset_metal = ttm_group_offset;
   initialize_ttm_random_states();
