@@ -8,8 +8,10 @@ The `pppm` focused suite is a subset of `full`.
 
 ## Shared checks
 
-- Both executables must accept valid explicit spacing and reject invalid input
-  with the current diagnostic and exit status.
+- Both executables must accept valid explicit spacing. Invalid spacing, command
+  syntax and mesh-limit rejection are tested against the current executable in
+  `tests_pytest/test_kspace_validation.py`, including the original exit status,
+  diagnostic and generated-file checks.
 - Every case compares the generated files and normalized stdout/stderr between
   baseline and candidate. No case disables cross-version comparison.
 - The per-case `pppm` declaration checks the initial mesh dimensions, even

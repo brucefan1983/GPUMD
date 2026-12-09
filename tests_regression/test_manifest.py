@@ -72,16 +72,11 @@ def test_manifest_suite_and_input_style_contract():
     assert all("input_style" not in case for case in nep_cases)
 
     styles = {case["input_style"] for case in gpumd_cases}
-    assert {"canonical", "compatibility"} <= styles
-    assert styles <= {"canonical", "compatibility", "intentional_invalid"}
-    for case in gpumd_cases:
-        if case["input_style"] != "intentional_invalid":
-            continue
-        assert case["expect"] == "failure"
-        assert case["expected_returncode"] == 1
-        assert "full" in case["suites"]
+    assert styles == {"canonical", "compatibility"}
 
     for case in cases:
+        assert case["expect"] == "success", case["id"]
+        assert case.get("expected_returncode", 0) == 0, case["id"]
         assert not {"role_expectations", "compare_cross_version", "candidate_only"}.intersection(case)
 
 
@@ -245,7 +240,6 @@ def test_package_fixture_hashes_are_pinned():
     expected["gpumd/fixtures/systems/pppm_batio3_above8.xyz"] = "e25849411b53c9361eb440b4d73f0bdccfbb72c70be202fc4445ae70541aa7dc"
     expected["gpumd/fixtures/systems/pppm_batio3_tilt.xyz"] = "c4d06e41bccf3b33c341be6a1640326f785eefcc49ea956c8d41ffd905054375"
     expected["gpumd/fixtures/systems/pppm_batio3_shear45.xyz"] = "43170c26dcfac9f4268fd1f1ed8966ab0c95a71221da2e4858a2560f6168a488"
-    expected["gpumd/fixtures/systems/pppm_batio3_mesh_limit.xyz"] = "b0218360043739fe7663b93954daa366f01c5eeea26aac8b241ebf11f69361b3"
     for relative_path, expected_digest in expected.items():
         digest = hashlib.sha256((PACKAGE_ROOT / relative_path).read_bytes()).hexdigest()
         assert digest == expected_digest, relative_path
@@ -364,30 +358,18 @@ def test_behavior_contract_cases_are_full_differential_cases():
         "phonon_comments_before_replicate",
         "phonon_single_atom_replicate",
         "hnemdec_before_ensemble",
-        "hnemdec_invalid_type",
         "observer_average_two_runs",
         "replicate_default_velocity",
         "replicate_velocity_unseeded",
         "replicate_model_velocity",
-        "replicate_after_potential",
-        "replicate_after_velocity",
-        "replicate_after_run",
-        "replicate_duplicate",
-        "dftd3_duplicate",
-        "kspace_duplicate",
+        "dftd3_single_late",
+        "kspace_single_late",
     }
     for case_id in behavior_contract_ids:
         case = cases[case_id]
         assert "full" in case["suites"]
         assert "role_expectations" not in case
         assert "compare_cross_version" not in case
-
-    assert cases["replicate_after_run"]["stdout_contains"] == (
-        "1 steps completed."
-    )
-    assert cases["replicate_duplicate"]["stdout_contains"] == (
-        "Replicate cell by 1 * 1 * 1."
-    )
 
 
 def test_default_runtime_consumers_are_full_cases():
@@ -426,7 +408,14 @@ def test_parsing_validation_cases_match_the_accepted_baseline():
         for case_id, case in cases.items()
         if "parsing_validation" in case["suites"]
     }
-    assert len(parsing_cases) == 37
+    assert set(parsing_cases) == {
+        "dftd3_single_late",
+        "kspace_single_late",
+        "dftd3_kspace_one_each",
+        "msd_options_canonical",
+        "msd_options_reversed",
+    }
+    assert all(case["expect"] == "success" for case in parsing_cases.values())
 
     candidate_only_ids = {
         case_id
@@ -441,11 +430,6 @@ def test_parsing_validation_cases_match_the_accepted_baseline():
         if "role_expectations" in case
     }
     assert role_case_ids == set()
-    for case in parsing_cases.values():
-        if case["input_style"] == "intentional_invalid":
-            assert case["expect"] == "failure"
-            assert case["expected_returncode"] == 1
-            assert case.get("stdout_contains") or case.get("stderr_contains")
     for case_id in (
         "dftd3_single_late",
         "kspace_single_late",

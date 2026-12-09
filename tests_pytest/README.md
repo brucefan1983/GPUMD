@@ -48,6 +48,15 @@ pytest -m "not slow" -q   # excludes MD-conservation-scale tests (the expensive 
 pytest -m fast -q         # single-point-evaluation / quick-command subset only
 ```
 
+The ensemble, input-parser, measurement, model and kspace rejection tests run
+`gpumd` directly, checking exit code, error diagnostics, generated files, and
+input-file integrity. Run the 85 rejection tests from this directory with:
+
+```bash
+pytest -q test_ensemble_validation.py test_input_validation.py \
+    test_measurement_validation.py test_model_validation.py test_kspace_validation.py
+```
+
 Two extra flags control fixture regeneration, both deliberate/manual (never automatic):
 
 ```bash

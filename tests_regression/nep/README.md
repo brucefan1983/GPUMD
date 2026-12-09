@@ -20,4 +20,4 @@ paths refer to the supplied repository root.
 
 This selection has no cross-case relations of its own. Relations belonging to
 the GPUMD cases are reported as skipped. Use the combined command in the
-[main README](../README.md) for acceptance of all 258 cases and 25 relations.
+[main README](../README.md) for acceptance of all 173 cases and 25 relations.

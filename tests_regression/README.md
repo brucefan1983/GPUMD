@@ -12,7 +12,7 @@ expected behavior rather than a baseline executable; they are in
 
 | Location | Contents |
 |---|---|
-| `gpumd/` | 234 simulation cases, their fixtures, all 25 cross-case relations, and PPPM checks |
+| `gpumd/` | 149 simulation cases, their fixtures, all 25 cross-case relations, and PPPM checks |
 | `nep/` | 24 training and prediction cases and their fixtures |
 | `nesk/` | 32 NeSK training cases and 4 fixed-model prediction cases with their own comparison runner |
 | `multigpu/` | Opt-in NEP89 single-GPU partition correctness and performance checks |
@@ -28,7 +28,7 @@ The usual entry point and suite options apply to both collections.
 
 The NeSK suite has its own runner and comparison rules. Run its 36 cases separately
 using the commands in [nesk/README.md](nesk/README.md). The shared `--suite full`
-command covers the 258 GPUMD/NEP cases and 25 relations.
+command covers the 173 GPUMD/NEP cases and 25 relations.
 
 The [multi-GPU package](multigpu/README.md) has a separate standard-library
 runner for CUDA and HIP. It compares ordinary NEP and `-DZHEYONG` (three
@@ -67,13 +67,18 @@ regression-specific inputs self-contained.
 
 ## Acceptance contract
 
-`full` is the only acceptance suite. It contains all 258 cases and evaluates
+`full` is the only acceptance suite. It contains all 173 cases and evaluates
 all 25 cross-case relations after the cases pass. Every case and relation runs
 for both the baseline and candidate, using the same expectations. A successful run ends with:
 
 ```text
-Summary: 258 passed, 0 failed; relations: 25 passed, 0 failed, 0 skipped
+Summary: 173 passed, 0 failed; relations: 25 passed, 0 failed, 0 skipped
 ```
+
+All 173 cases expect successful execution. Input rejection tests, including
+ensemble, parser, measurement, model and kspace validation, now live in
+[`tests_pytest`](../tests_pytest/README.md) and run against the current executable
+only.
 
 Focused suites are diagnostic subsets only. A focused result is not a
 substitute for a successful `full` run. The intended sequence after every
@@ -97,7 +102,7 @@ python3 tests_regression/run_regression.py \
   --suite full --keep-all
 ```
 
-The intended self-comparison result is 258 passing cases and 25 passing
+The intended self-comparison result is 173 passing cases and 25 passing
 relations. A failure requires inspecting the diagnostic or numerical delta;
 using the same executable does not bypass any check or guarantee bitwise
 GPU reproducibility. After self-comparison, use the accepted and candidate
@@ -163,7 +168,7 @@ python3 tests_regression/run_regression.py \
 
 ## Suites
 
-The manifest defines 25 suites. `full` is the acceptance gate; the other
+The manifest defines 23 suites. `full` is the acceptance gate; the other
 suites exist only to isolate a failure:
 
 | Suite | Diagnostic scope |
@@ -177,10 +182,8 @@ suites exist only to isolate a failure:
 | `special` | MSST, NPHug, and moving-wall ensembles |
 | `ti` | thermodynamic-integration variants |
 | `lifecycle` | multiple runs and setting propagation or cleanup |
-| `lifecycle_contract` | required ensemble/run lifecycle rules |
 | `parser` | lexical parsing and top-level token handling |
-| `parsing_validation` | option grammar, bounds, and interval validation |
-| `invalid` | rejected input and public diagnostics |
+| `parsing_validation` | accepted late settings and MSD option-order equivalence |
 | `actions` | Action parsing, ordering, state, and output |
 | `molecular` | four-site carbon chain, SPC/Fw water with PPPM, and a harmonic improper across a periodic boundary |
 | `potential` | potential setup, transitions, and consumers |
@@ -192,7 +195,7 @@ suites exist only to isolate a failure:
 | `training` | NEP, qNEP, vdW, charge-vdW, and tensorial-NEP training paths |
 | `prediction` | NEP prediction from an existing model over multiple batches |
 | `pppm` | spacing, mesh sizing, resource lifecycle, and related existing qNEP cases |
-| `full` | all 258 cases and all 25 relations |
+| `full` | all 173 cases and all 25 relations |
 
 For example, a focused rerun may help diagnose a full-suite failure:
 
@@ -309,16 +312,17 @@ named `stdout.txt` or `stderr.txt` remains visible as an undeclared output.
 
 ## Input styles
 
-Every manifest case declares one input style:
+Every GPUMD manifest case declares one of two input styles:
 
 - `canonical` follows the recommended layout: comments and blank lines,
   optional `replicate` as the first effective command, a contiguous potential
   block, optional global initialization commands, and run blocks beginning
   with `ensemble` and ending with `run`;
 - `compatibility` exercises a supported noncanonical order, such as `fix`,
-  `move`, `deform`, or an Action before `ensemble`;
-- `intentional_invalid` violates a declared input contract and must fail with
-  the expected public diagnostic.
+  `move`, `deform`, or an Action before `ensemble`.
+
+The runner retains support for `intentional_invalid` during the framework
+cleanup, but no current manifest case uses it.
 
 The style annotation validates test data; it does not alter parsing. An
 `ensemble` is the recommended beginning of a run block but is not a collection

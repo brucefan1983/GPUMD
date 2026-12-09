@@ -40,10 +40,10 @@ The unmodified companion is staged directly from
 
 
 Additional self-contained systems support semantic regression checks for
-active learning, TNEP dipole/polarizability response output, observer species
-validation, and grouped MSD. Their response or test-specific NEP models are
-stored under `../models/`; ordinary public GPUMD potentials continue to be
-staged from the repository-level `potentials/` directory when available.
+active learning, TNEP dipole/polarizability response output, and grouped MSD.
+Their response or test-specific NEP models are stored under `../models/`;
+ordinary public GPUMD potentials continue to be staged from the repository-level
+`potentials/` directory when available.
 Legacy NEP3 fixtures used by these tests were converted to the equivalent
 NEP4 parameter layout before being added here. The NEP fixtures now use
 format 1, with type-pair-major CIJ blocks and unchanged parameter values.
@@ -59,6 +59,5 @@ the cell to 15.9 x 8 x 8 Angstrom. These controlled geometries exercise mesh
 boundaries; they are not equilibrium reference structures. Fixture SHA-256
 values are pinned in `test_manifest.py`.
 
-`pppm_batio3_mesh_limit.xyz` keeps the 40 atomic positions of the 8 Angstrom
-fixture in a 102.6 x 102 x 102 Angstrom cell. At spacing 0.2, its
-540 x 512 x 512 mesh exceeds the point limit and is rejected before allocation.
+The mesh-limit fixture has moved to `tests_pytest/fixtures/structures/`.
+Its SHA-256 and rejection contract are checked in `test_kspace_validation.py`.

@@ -1,13 +1,13 @@
 # Durable behavior-contract diagnostics
 
-`full` is the only acceptance suite. It runs all 258 manifest cases and then
+`full` is the only acceptance suite. It runs all 173 manifest cases and then
 evaluates all 25 cross-case relations for their declared roles:
 
 ```text
-Summary: 258 passed, 0 failed; relations: 25 passed, 0 failed, 0 skipped
+Summary: 173 passed, 0 failed; relations: 25 passed, 0 failed, 0 skipped
 ```
 
-The 24 focused suites are diagnostic views of the same manifest. They may skip
+The 22 focused suites are diagnostic views of the same manifest. They may skip
 relations when not all members are selected and therefore do not replace the
 `full` acceptance run.
 
@@ -24,10 +24,8 @@ relations when not all members are selected and therefore do not replace the
 | `special` | MSST, NPHug, and moving-wall ensembles |
 | `ti` | thermodynamic-integration variants |
 | `lifecycle` | multiple runs and setting propagation/reset |
-| `lifecycle_contract` | ensemble/run ordering requirements |
 | `parser` | lexical and top-level command parsing |
-| `parsing_validation` | option grammar, duplicate/conflicting options, and positive intervals |
-| `invalid` | intentionally rejected inputs and diagnostics |
+| `parsing_validation` | accepted late settings and MSD option-order equivalence |
 | `actions` | Action ordering, execution, output, and cleanup |
 | `molecular` | four-site carbon chain, SPC/Fw water with PPPM, and a harmonic improper across a periodic boundary |
 | `potential` | potential initialization, transition, and consumers |
@@ -76,12 +74,13 @@ complementing the baseline/candidate comparisons.
 | `pppm_default_equivalence_thermo` | four default input forms give equivalent thermodynamics |
 | `pppm_default_equivalence_state` | four default input forms give equivalent coordinates, forces, energy and global virial |
 
-Several negative cases complement these relations. In particular, they
-preserve sequential validation of late or duplicate `replicate`, duplicate
-`dftd3`/`kspace`, malformed optional arguments, conflicting MSD selections,
+Single-version pytest checks complement these relations. The migrated input
+and measurement rejection tests preserve sequential validation of late or
+duplicate `replicate`, malformed optional arguments, conflicting MSD selections,
 and zero or negative output intervals. Cases that reject a command after a
 completed run also verify that the earlier run finished before the later error
-was reported.
+was reported. Duplicate `dftd3`/`kspace` and incompatible model checks also
+live in pytest, as do invalid PPPM spacing and mesh-overflow checks.
 
 To inspect a failure with a focused suite:
 
