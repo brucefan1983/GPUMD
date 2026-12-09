@@ -20,6 +20,8 @@ Major contributors:
 
 #pragma once
 
+#include <cstring>
+
 #ifdef USE_HIP // HIP for AMD card
 #include <hip/hip_runtime.h>
 #include <hipfft/hipfft.h>
