@@ -1,7 +1,7 @@
 """Standalone GPUNEP vs. CPUNEP comparison utility.
 
-Not part of the pytest suite (tests_pytest/) -- CPUNEP has no role there (see
-tests_pytest/conftest.py's module docstring): it's a separately maintained, independently
+Not part of the pytest suite (tests/pytest/) -- CPUNEP has no role there (see
+tests/pytest/conftest.py's module docstring): it's a separately maintained, independently
 implemented CPU evaluator not guaranteed to support the same features as GPUMD. This script is
 preserved as an opt-in developer utility because it once caught a real bug in calorine's nep_cpu
 charge-model force formula (charge neutrality shifts predicted charges by -mean(charge), but the
@@ -18,7 +18,7 @@ import numpy as np
 from calorine.calculators import CPUNEP
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT / 'tests_pytest'))
+sys.path.insert(0, str(REPO_ROOT / 'tests/pytest'))
 
 import conftest  # noqa: E402
 

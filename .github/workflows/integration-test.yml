@@ -13,12 +13,12 @@ jobs:
       - name: Install host-side test dependencies
         run: python3 -m pip install numpy pytest pytest-subtests
       - name: Validate differential manifest
-        run: python3 tests_regression/run_regression.py --repo-root "$PWD" --check-manifest
+        run: python3 tests/regression/run_regression.py --repo-root "$PWD" --check-manifest
       - name: Run host-side framework and oracle tests
         run: |
-          python3 -m pytest -q tests_regression/test_*.py \
-            tests_pytest/test_post_checks.py tests_pytest/test_pppm_checks.py \
-            tests_pytest/test_framework_helpers.py \
-            tests_pytest/test_behavior_contracts.py::test_contract_inventory
+          python3 -m pytest -q tests/regression/test_*.py \
+            tests/pytest/test_post_checks.py tests/pytest/test_pppm_checks.py \
+            tests/pytest/test_framework_helpers.py \
+            tests/pytest/test_behavior_contracts.py::test_contract_inventory
       # GPU integration (including calorine) requires a suitable GPU runner.
       # Full local acceptance commands are documented in both test READMEs.

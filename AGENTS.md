@@ -168,10 +168,10 @@ they do not require rebuilding executables.
 
 | Area | Instructions |
 | --- | --- |
-| GPUMD/NEP differential regression | [tests_regression/README.md](tests_regression/README.md) |
-| NeSK differential regression | [tests_regression/nesk/README.md](tests_regression/nesk/README.md) |
-| Pytest integration and numerical checks | [tests_pytest/README.md](tests_pytest/README.md) |
-| Spin model, training, runtime, and integration checks | [tests_pytest/SPIN_VALIDATION.md](tests_pytest/SPIN_VALIDATION.md) |
+| GPUMD/NEP differential regression | [tests/regression/README.md](tests/regression/README.md) |
+| NeSK differential regression | [tests/regression/nesk/README.md](tests/regression/nesk/README.md) |
+| Pytest integration and numerical checks | [tests/pytest/README.md](tests/pytest/README.md) |
+| Spin model, training, runtime, and integration checks | [tests/pytest/SPIN_VALIDATION.md](tests/pytest/SPIN_VALIDATION.md) |
 
 For source changes covered by GPUMD/NEP regression, follow its `full` acceptance
 contract; a focused subset does not replace the full run. The NeSK suite runs
@@ -180,7 +180,7 @@ physical expectations, an independent formula, or an accepted baseline.
 
 Keep differential regression and single-version correctness tests separate.
 Run both for complete release validation. Reuse shared read-only fixtures and
-`tests_common/` checks; do not make correctness tests depend on regression
+`tests/common/` checks; do not make correctness tests depend on regression
 manifest execution. Use ASE/calorine where they simplify setup or validate
 public Python interfaces, without hiding native input/output and error behavior.
 Test behavior primarily through the executables and their public inputs and
