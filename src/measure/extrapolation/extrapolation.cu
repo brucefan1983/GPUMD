@@ -211,12 +211,12 @@ void Extrapolation::load_asi()
       // ASI files may contain additional elements absent from the model.
       if (type_of_atom < 0)
         continue;
-      asi_list.emplace_back(std::make_unique<GPU_Vector<double>>(B_size));
+      asi_list.emplace_back(B_size);
       auto& asi = asi_list.back();
-      asi->copy_from_host(cpu_asi.data());
+      asi.copy_from_host(cpu_asi.data());
       for (int j = 0; j < atom->number_of_atoms; j++) {
         if (atom->cpu_type[j] == type_of_atom) {
-          cpu_blas_A[j] = asi->data();
+          cpu_blas_A[j] = asi.data();
         }
       }
     }

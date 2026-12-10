@@ -256,14 +256,18 @@ void NEP_MULTIGPU::allocate_memory()
     CHECK(gpuSetDevice(gpu));
 #endif
 
-    nep_data[gpu].f12x.resize(static_cast<size_t>(nep_temp_data.num_atoms_per_gpu) * paramb.MN_angular);
-    nep_data[gpu].f12y.resize(static_cast<size_t>(nep_temp_data.num_atoms_per_gpu) * paramb.MN_angular);
-    nep_data[gpu].f12z.resize(static_cast<size_t>(nep_temp_data.num_atoms_per_gpu) * paramb.MN_angular);
+    nep_data[gpu].f12x.resize(
+      static_cast<size_t>(nep_temp_data.num_atoms_per_gpu) * paramb.MN_angular);
+    nep_data[gpu].f12y.resize(
+      static_cast<size_t>(nep_temp_data.num_atoms_per_gpu) * paramb.MN_angular);
+    nep_data[gpu].f12z.resize(
+      static_cast<size_t>(nep_temp_data.num_atoms_per_gpu) * paramb.MN_angular);
     nep_data[gpu].NN_radial.resize(nep_temp_data.num_atoms_per_gpu);
     nep_data[gpu].NL_radial.resize(
       static_cast<size_t>(nep_temp_data.num_atoms_per_gpu) * paramb.MN_radial);
     nep_data[gpu].NN_angular.resize(nep_temp_data.num_atoms_per_gpu);
-    nep_data[gpu].NL_angular.resize(static_cast<size_t>(nep_temp_data.num_atoms_per_gpu) * paramb.MN_angular);
+    nep_data[gpu].NL_angular.resize(
+      static_cast<size_t>(nep_temp_data.num_atoms_per_gpu) * paramb.MN_angular);
     nep_data[gpu].Fp.resize(static_cast<size_t>(nep_temp_data.num_atoms_per_gpu) * annmb[gpu].dim);
     nep_data[gpu].sum_fxyz.resize(
       static_cast<size_t>(nep_temp_data.num_atoms_per_gpu) * (paramb.n_max_angular + 1) *

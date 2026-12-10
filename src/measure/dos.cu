@@ -319,9 +319,6 @@ void DOS::allocate_memory()
   vacx_.resize(num_groups_ * num_correlation_steps_, 0.0);
   vacy_.resize(num_groups_ * num_correlation_steps_, 0.0);
   vacz_.resize(num_groups_ * num_correlation_steps_, 0.0);
-  dosx_.resize(num_groups_ * num_dos_points_);
-  dosy_.resize(num_groups_ * num_dos_points_);
-  dosz_.resize(num_groups_ * num_dos_points_);
   dosx_.assign(num_groups_ * num_dos_points_, 0.0);
   dosy_.assign(num_groups_ * num_dos_points_, 0.0);
   dosz_.assign(num_groups_ * num_dos_points_, 0.0);
@@ -383,9 +380,12 @@ void DOS::find_vac(const int correlation_step)
     for (int n = 0; n < num_groups_; ++n) {
       const int size_n = group_->cpu_size[n];
       const double* mass = mass_.data() + group_->cpu_size_sum[n];
-      const double* vx_all = vx_.data() + static_cast<size_t>(num_correlation_steps_) * group_->cpu_size_sum[n];
-      const double* vy_all = vy_.data() + static_cast<size_t>(num_correlation_steps_) * group_->cpu_size_sum[n];
-      const double* vz_all = vz_.data() + static_cast<size_t>(num_correlation_steps_) * group_->cpu_size_sum[n];
+      const double* vx_all =
+        vx_.data() + static_cast<size_t>(num_correlation_steps_) * group_->cpu_size_sum[n];
+      const double* vy_all =
+        vy_.data() + static_cast<size_t>(num_correlation_steps_) * group_->cpu_size_sum[n];
+      const double* vz_all =
+        vz_.data() + static_cast<size_t>(num_correlation_steps_) * group_->cpu_size_sum[n];
       const double* vx = vx_all + static_cast<size_t>(correlation_step) * size_n;
       const double* vy = vy_all + static_cast<size_t>(correlation_step) * size_n;
       const double* vz = vz_all + static_cast<size_t>(correlation_step) * size_n;

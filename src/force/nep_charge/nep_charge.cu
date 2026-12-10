@@ -333,7 +333,8 @@ NEP_Charge::NEP_Charge(const char* file_potential, const int num_atoms, const Ru
   nep_data.NL_angular.resize(static_cast<size_t>(num_atoms) * paramb.MN_angular);
   nep_data.Fp.resize(static_cast<size_t>(num_atoms) * annmb.dim);
   nep_data.sum_fxyz.resize(
-    static_cast<size_t>(num_atoms) * (paramb.n_max_angular + 1) * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1));
+    static_cast<size_t>(num_atoms) * (paramb.n_max_angular + 1) *
+    ((paramb.L_max + 1) * (paramb.L_max + 1) - 1));
   nep_data.cpu_NN_radial.resize(num_atoms);
   nep_data.cpu_NN_angular.resize(num_atoms);
   neighbor_manager.initialize(rc, num_atoms, paramb.MN_radial);
@@ -511,7 +512,9 @@ static __global__ void find_descriptor(
         s,
         q + (paramb.n_max_radial + 1));
       for (int abc = 0; abc < (paramb.L_max + 1) * (paramb.L_max + 1) - 1; ++abc) {
-        g_sum_fxyz[(n * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1) + abc) * static_cast<size_t>(N) + n1] = s[abc];
+        g_sum_fxyz
+          [(n * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1) + abc) * static_cast<size_t>(N) +
+           n1] = s[abc];
       }
     }
 
@@ -542,7 +545,8 @@ static __global__ void find_descriptor(
 
     for (int d = 0; d < annmb.dim; ++d) {
       g_Fp[d * static_cast<size_t>(N) + n1] = Fp[d] * annmb.q_scaler[d];
-      g_charge_derivative[d * static_cast<size_t>(N) + n1] = charge_derivative[d] * annmb.q_scaler[d];
+      g_charge_derivative[d * static_cast<size_t>(N) + n1] =
+        charge_derivative[d] * annmb.q_scaler[d];
     }
   }
 }
@@ -736,8 +740,8 @@ static __global__ void find_bec_angular(
     }
     for (int n = 0; n < paramb.n_max_angular + 1; ++n) {
       for (int abc = 0; abc < (paramb.L_max + 1) * (paramb.L_max + 1) - 1; ++abc) {
-        sum_fxyz[n * NUM_OF_ABC + abc] =
-          g_sum_fxyz[(n * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1) + abc) * static_cast<size_t>(N) + n1];
+        sum_fxyz[n * NUM_OF_ABC + abc] = g_sum_fxyz
+          [(n * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1) + abc) * static_cast<size_t>(N) + n1];
       }
     }
 
@@ -973,13 +977,14 @@ static __global__ void find_partial_force_angular(
     float sum_fxyz[NUM_OF_ABC * MAX_NUM_N];
     for (int d = 0; d < paramb.dim_angular; ++d) {
       float tmp = g_Fp[(paramb.n_max_radial + 1 + d) * static_cast<size_t>(N) + n1] +
-                  g_charge_derivative[(paramb.n_max_radial + 1 + d) * static_cast<size_t>(N) + n1] * g_D_real[n1];
+                  g_charge_derivative[(paramb.n_max_radial + 1 + d) * static_cast<size_t>(N) + n1] *
+                    g_D_real[n1];
       Fp[d] = tmp;
     }
     for (int n = 0; n < paramb.n_max_angular + 1; ++n) {
       for (int abc = 0; abc < (paramb.L_max + 1) * (paramb.L_max + 1) - 1; ++abc) {
-        sum_fxyz[n * NUM_OF_ABC + abc] =
-          g_sum_fxyz[(n * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1) + abc) * static_cast<size_t>(N) + n1];
+        sum_fxyz[n * NUM_OF_ABC + abc] = g_sum_fxyz
+          [(n * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1) + abc) * static_cast<size_t>(N) + n1];
       }
     }
 

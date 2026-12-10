@@ -210,8 +210,9 @@ void SHC::end_of_step(
   } else {
     if (group_id == -1) {
       for (int n = 1; n < group_num; ++n) {
-        const size_t offset_s = static_cast<size_t>(Nc) * group[group_method].cpu_size_sum[n] +
-                       static_cast<size_t>(correlation_step) * group[group_method].cpu_size[n];
+        const size_t offset_s =
+          static_cast<size_t>(Nc) * group[group_method].cpu_size_sum[n] +
+          static_cast<size_t>(correlation_step) * group[group_method].cpu_size[n];
         gpu_copy_data<<<
           (group[group_method].cpu_size[n] - 1) / BLOCK_SIZE_SHC + 1,
           BLOCK_SIZE_SHC>>>(
@@ -259,7 +260,8 @@ void SHC::end_of_step(
     if (group_id == -1) {
       for (int n = 1; n < group_num; ++n) {
         const size_t offset_s = static_cast<size_t>(Nc) * group[group_method].cpu_size_sum[n];
-        const size_t offset_e = offset_s + static_cast<size_t>(correlation_step) * group[group_method].cpu_size[n];
+        const size_t offset_e =
+          offset_s + static_cast<size_t>(correlation_step) * group[group_method].cpu_size[n];
         gpu_find_k<<<Nc, BLOCK_SIZE_SHC>>>(
           group[group_method].cpu_size[n],
           correlation_step,

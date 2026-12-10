@@ -71,7 +71,7 @@ public:
     Force& force) override;
 
   FILE* f;
-  std::vector<std::unique_ptr<GPU_Vector<double>>> asi_list;
+  std::vector<GPU_Vector<double>> asi_list;
   GPU_Vector<double> gamma_full; // N x B_size
   GPU_Vector<double> gamma;      // maximum of each component: N
   std::vector<double> cpu_gamma;

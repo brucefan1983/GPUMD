@@ -580,10 +580,7 @@ void MODAL_ANALYSIS::pre_run(
 
   } else {
     num_bins = (int)ceil((double)num_modes / (double)bin_size);
-    cpu_bin_count.resize(num_bins);
-    for (int i_ = 0; i_ < num_bins; i_++) {
-      cpu_bin_count[i_] = (int)bin_size;
-    }
+    cpu_bin_count.assign(num_bins, bin_size);
     if (num_modes % bin_size != 0) {
       cpu_bin_count[num_bins - 1] = num_modes % bin_size;
     }
