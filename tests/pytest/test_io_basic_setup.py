@@ -166,3 +166,67 @@ def test_deform_legacy_format_requires_an_orthogonal_box(
     else:
         assert result.returncode != 0, 'the legacy deform form was accepted on a triclinic box'
         assert expected_message in output, f'did not report {expected_message!r}\n{output}'
+
+
+@pytest.mark.parametrize('variable', [False, True], ids=['fixed-magnitude', 'variable-magnitude'])
+def test_spin_minimize(tmp_path, gpumd_command, variable):
+    import math
+    from spin_analytic_model import analytic_model, structure
+    from validate_spin_fire_runtime import check_run, norm, read_frame, run_case
+
+    if variable:
+        case, result = run_case(tmp_path, 'variable_onsite', analytic_model(True), structure(),
+                                'minimize spin_fire 1e-6 3000 1\n')
+        record, state = check_run(case, result, 1e-6)
+        assert max(map(norm, state['spin'])) < 6e-6
+        initial = read_frame(case / 'model.xyz')['spin']
+        assert abs(record['initial_energy'] - sum(math.tanh(.1 * norm(s)**2) for s in initial)) < 2e-7
+    else:
+        case, result = run_case(tmp_path, 'fixed_radial', analytic_model(True), structure(),
+                                'minimize spin_fire 1e-7 10 0\nminimize spin_fire 1e-7 10 0\n')
+        record, state = check_run(case, result, 1e-7)
+        assert record['steps'] == 0
+        assert max(map(norm, state['mforce'])) > .1
+
+
+def test_spin_minimize_joint_cell(tmp_path, gpumd_command):
+    """Compare a joint spin/atom/cell FIRE step with the dumped force and virial."""
+    import re
+    from spin_analytic_model import REFERENCE_MODEL, structure
+    from validate_spin_fire_runtime import norm, polar_step, read_frame, run_case
+
+    potential = REFERENCE_MODEL.read_text()
+    skew = structure().replace('20 0 0 0 20 0 0 0 20', '20 0 0 2 20 0 0 1 20')
+    case, result = run_case(tmp_path, 'reference', potential, skew, '')
+    assert result.returncode == 0, result.stdout + result.stderr
+    ref = read_frame(case / 'state.xyz')
+    h = [[20., 2., 0.], [0., 20., 1.], [0., 0., 20.]]
+    w = [sum(row[k] for row in ref['virial']) for k in range(9)]
+    strain = [[.01 * w[3*j+i] / 400 for j in range(3)] for i in range(3)]
+    assert norm([v for row in strain for v in row]) < .01
+    assert 1e-10 < max(map(norm, ref['forces'])) < 10
+    assert max(map(norm, ref['mforce'])) < 10
+    case, result = run_case(tmp_path, 'joint', potential, skew, 'minimize spin_fire 1e-14 1 1 0 1\n')
+    assert result.returncode == 0, result.stdout + result.stderr
+    final = read_frame(case / 'state.xyz')
+    errors = {'position': 0., 'spin': 0., 'cell': 0.}
+    for p, f, s, g, q, t in zip(ref['unwrapped_position'], ref['forces'], ref['spin'],
+                                  ref['mforce'], final['unwrapped_position'], final['spin']):
+        expected = [p[i] + .01*f[i] + sum(strain[i][j]*p[j] for j in range(3)) for i in range(3)]
+        errors['position'] = max(errors['position'], max(abs(x-y) for x,y in zip(expected,q)))
+        errors['spin'] = max(errors['spin'], max(abs(a-b) for a,b in zip(polar_step(s,g,.1),t)))
+    cell = list(map(float, re.search(r'Lattice="([^"]+)"',
+                                     (case / 'state.xyz').read_text())[1].split()))
+    errors['cell'] = max(abs(cell[3*j+i] - h[i][j] - sum(strain[i][k]*h[k][j] for k in range(3)))
+                         for i in range(3) for j in range(3))
+    assert max(errors.values()) < 1e-8, errors
+
+
+def test_lattice_fire(tmp_path, gpumd_command):
+    """Ordinary lattice FIRE must not require a magnetic potential."""
+    from conftest import STRUCTURES_DIR
+    from validate_spin_fire_runtime import run_case
+    _, result = run_case(tmp_path, 'lattice_fire', (MODELS_DIR / 'nep_C.txt').read_text(),
+                         (STRUCTURES_DIR / 'C-nat16-rattled.xyz').read_text(),
+                         'minimize fire 1e-3 20\n', dump=False, single_gpu=True)
+    assert result.returncode == 0, result.stdout + result.stderr

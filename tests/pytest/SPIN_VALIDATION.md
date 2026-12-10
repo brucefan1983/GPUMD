@@ -50,14 +50,15 @@ clearing/redeclaration across runs.
 ```sh
 python3 tests/pytest/validate_spin_training_lifecycle.py
 python3 tests/pytest/validate_spin_full_virial.py --check-jit
-python3 -m pytest --noconftest -q tests/pytest/test_spin_wall_runtime.py
+python3 -m pytest -q tests/pytest/test_nep_model_consistency.py -k spin
 python3 tests/pytest/validate_response_file_runtime.py
 python3 tests/pytest/validate_spin_mforce_split.py --devices 1 \
   --output "$RESULTS/split-single"
 ```
 
-The wall tests exercise both MD box paths, native and specialized prediction,
-and the automatic bounds saved at export and restart.
+The regular pytest suite uses representative Spin NEP reference, wall, native prediction
+and training/restart cases. Specialized prediction is checked by the separate executable
+validators above when requested.
 
 These checks cover input validation, training/prediction and restart,
 native/JIT agreement at fixed parameters, descriptor scaling, magnetic losses,
@@ -67,18 +68,21 @@ GPU settings fixed when comparing revisions.
 
 ### Integration and minimization
 
+The regular pytest suite covers magnetic models together with other NEP models,
+ensemble algorithms, output/restart and minimization tests:
+
 ```sh
-python3 -m pytest --noconftest -q \
-  tests/pytest/test_spin_tspin.py tests/pytest/test_spin_restart.py \
-  tests/pytest/test_spin_sib.py tests/pytest/test_spin_fire.py \
-  tests/pytest/test_spin_force_modifiers.py
+python3 -m pytest -q tests/pytest/test_regression.py \
+  tests/pytest/test_nep_model_consistency.py tests/pytest/test_ensembles.py \
+  tests/pytest/test_io_dump_commands.py tests/pytest/test_io_basic_setup.py \
+  -k 'spin or tspin or sib or glsd or corrector_preserves_force_modifiers or lattice_fire'
 ```
 
-TSPIN is compared with an independent one-step formula; SIB with independent
-Cayley and thermal-increment references. Restart checks cover physical-state
-round trips, new NVT/NPT runs, and output-independent run boundaries. FIRE
-checks cover spin, atomic, and cell relaxation. Field and force-modifier checks
-cover minimization/MD separation, corrector behavior, and cleanup across runs.
+The representative tests check frozen independent reference data, thermal and
+fixed-lattice behavior, SIB and GLSD numerical properties, restart round trips,
+and spin/atom/cell minimization. Detailed historical CLI diagnostics (such as
+`validate_spin_fire_runtime.py`) remain optional; the ordinary pytest run no
+longer invokes their exhaustive parameter matrices.
 
 ## Four-GPU checks
 

@@ -1,4 +1,5 @@
 """Host-side checks of native test infrastructure (no GPU or calorine needed)."""
+from spin_training_helpers import maximum_error, parity_tolerance
 import os
 from pathlib import Path
 
@@ -57,3 +58,21 @@ def test_executable_selection(tmp_path):
     assert find_executable(tmp_path, 'nep', {'NEP_COMMAND': str(binary)}) == binary
     with pytest.raises(ValueError, match='Conflicting'):
         find_executable(tmp_path, 'gpumd', {'GPUMD': str(binary), 'GPUMD_COMMAND': str(missing)})
+
+
+@pytest.mark.parametrize("comparison", [maximum_error, parity_tolerance])
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), -float("inf")])
+@pytest.mark.parametrize("side", [0, 1])
+def test_comparison_rejects_nonfinite(comparison, invalid, side):
+    values = [[[0.0, 0.0, 0.0]], [[0.0, 0.0, 0.0]]]
+    values[side][0][1] = invalid
+    with pytest.raises(AssertionError, match="nonfinite"):
+        comparison(*values)
+
+def test_comparison_finite_values_and_shape():
+    assert maximum_error([[0.0, -2.0]], [[0.0, -1.5]]) == 0.5
+    assert parity_tolerance([2.0], [-1.0]) == 5e-5 + 5e-6 * 2
+    with pytest.raises(AssertionError, match="shape mismatch"):
+        maximum_error([0.0], [0.0, 0.0])
+    with pytest.raises(AssertionError, match="empty"):
+        maximum_error([], [])

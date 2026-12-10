@@ -17,6 +17,10 @@ for Ewald and PPPM. It selects each kspace method explicitly, bypassing
 make_gpunep's Ewald default. test_kspace_consistency.py separately compares the
 two methods with each other.
 """
+import os
+import numpy as np
+from spin_fixtures import FIXTURE
+from spin_force_helpers import GPUMD as SPIN_GPUMD, run_case
 import pytest
 from calorine.calculators import GPUNEP
 
@@ -47,3 +51,46 @@ def test_bec_regression(update_golden, gpumd_command, kspace):
     bec = calc.get_born_effective_charges(atoms)
     compare_or_update_golden(
         f'bec_bulk_perovskite_qnep_mode1_{kspace}', {'bec': bec}, TOLERANCES['bec'], update_golden)
+
+
+@pytest.mark.parametrize('model_name, geometry', [
+    ('c3l2s2', 'large'), ('c3l2s2', 'triclinic'), ('c2l4s4', 'large'),
+])
+def test_spin_nep_reference(tmp_path, gpumd_command, model_name, geometry):
+    """Use frozen independent FP64 energy, force, magnetic force and virial data."""
+    from spin_fixtures import load_fixture
+    from spin_force_helpers import max_error, run_case
+    from spin_training_helpers import flatten
+
+    model, reference = load_fixture(model_name)
+    case = reference['cases'][geometry]
+    actual = run_case(tmp_path, 'md', case, model)
+    for field in ('energy', 'potential', 'force', 'mforce', 'virial'):
+        scale = max(abs(value) for value in flatten(case[field]))
+        error = max_error(actual[field], case[field])
+        assert error < 5e-5 + 3e-5 * scale, (field, error, scale)
+
+
+@pytest.mark.skipif(not SPIN_GPUMD.is_file(), reason="GPUMD executable not built")
+@pytest.mark.parametrize("pbc,width", [("T T F", 5)])
+def test_spin_free_boundaries(tmp_path, monkeypatch, pbc, width):
+    model = (FIXTURE / "c3l2s2_fege.nep").read_text()
+    lengths = np.array([96, width, 20])
+    # Pairs straddle the x partition and sit on opposite z faces (18 A apart, 2 A via PBC).
+    case = dict(types=["Fe"] * 4, positions=[[47, 1, 1], [49, 2, 1],
+                                             [47, 1, 19], [49, 2, 19]],
+                spins=[[1, .2, 0], [.4, -.3, .7], [-.2, .8, .5], [.6, .1, -.4]],
+                cell=np.diag(lengths).ravel(), pbc=pbc)
+    got = run_case(tmp_path, "free", case, model)
+
+    # Use a single GPU for both controls even when the open cell runs on multiple GPUs.
+    devices = os.environ.get("CUDA_VISIBLE_DEVICES", "0").split(",")
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", devices[0])
+    case["pbc"] = "T T T"
+    periodic = run_case(tmp_path, "periodic", case, model)
+    vacuum = [20 if flag == "F" else 0 for flag in pbc.split()]
+    case["cell"] = np.diag(lengths + vacuum).ravel()
+    reference = run_case(tmp_path, "vacuum", case, model)
+    assert np.max(np.abs(np.subtract(periodic["force"], reference["force"]))) > 5e-5
+    for key in ("potential", "force", "mforce", "atom_virial"):
+        np.testing.assert_allclose(got[key], reference[key], rtol=1e-5, atol=5e-6)

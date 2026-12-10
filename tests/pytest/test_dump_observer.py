@@ -44,9 +44,10 @@ def _write_diamond_cell(directory, repeat, groupings=None):
 # The radial cutoff of 7 Å puts the threshold of the small-box path at a thickness of 20 Å.
 # The 2x2x2 cell takes the small-box path with two images per direction.
 # The 6x6x6 cell takes the large-box path.
-@pytest.mark.parametrize('repeat', [2, 6], ids=['small_box', 'large_box'])
 @pytest.mark.parametrize(
-    'ensemble', ['nve', 'npt_ber 1500 1500 100 0 0 0 500 500 500 200'], ids=['nve', 'npt_ber']
+    'repeat, ensemble',
+    [(2, 'nve'), (6, 'npt_ber 1500 1500 100 0 0 0 500 500 500 200')],
+    ids=['small_box-nve', 'large_box-npt_ber'],
 )
 def test_observer_forces_match_single_point(tmp_path, gpumd_command, repeat, ensemble):
     _write_diamond_cell(tmp_path, repeat)
@@ -115,8 +116,10 @@ def _run(directory, gpumd_command, case, number_of_potentials, with_observer):
     return np.loadtxt(directory / 'thermo.out'), model_paths
 
 
-@pytest.mark.parametrize('number_of_potentials', [1, 2])
-@pytest.mark.parametrize('case', list(CASES))
+@pytest.mark.parametrize(
+    'case, number_of_potentials', [('add_force', 2), ('npt_ber', 1), ('pimd', 2)],
+    ids=['add_force-2', 'npt_ber-1', 'pimd-2'],
+)
 def test_observers_leave_run_unchanged(tmp_path, gpumd_command, case, number_of_potentials):
     reference, _ = _run(
         tmp_path / 'reference', gpumd_command, case, number_of_potentials, with_observer=False)

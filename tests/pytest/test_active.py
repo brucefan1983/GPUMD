@@ -127,10 +127,10 @@ def test_active_keeps_average_mode(tmp_path, gpumd_command, models):
 def test_uncertainty_is_population_standard_deviation(tmp_path, gpumd_command, models):
     """The uncertainty of an atom is the norm of the standard deviations of its force components
     over the M models, with the factor 1/M, at every check."""
-    _run(tmp_path, gpumd_command, _rattled_diamond(), models, NVE + ['active 4 0 0 1 0'] + RUN)
+    _run(tmp_path, gpumd_command, _rattled_diamond(), models, NVE + ['active 10 0 0 1 0'] + RUN)
     frames = read(tmp_path / 'active.xyz', index=':')
     uncertainty = np.loadtxt(tmp_path / 'active.out', ndmin=2)[:, 1]
-    assert len(frames) == len(uncertainty) == 5
+    assert len(frames) == len(uncertainty) == 2
     for frame, maximum in zip(frames, uncertainty):
         forces = []
         for model in models:

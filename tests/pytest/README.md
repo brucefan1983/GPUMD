@@ -128,12 +128,13 @@ python3 -m pytest -q tests/regression/test_*.py \
 
 The hosted GitHub workflow runs these host checks, not GPU integration tests.
 
-The ensemble, input-parser, measurement, model and kspace rejection tests run
+The ensemble, input-parser, measurement, model and kspace tests run
 `gpumd` directly, checking exit code, error diagnostics, generated files, and
-input-file integrity. Run the 85 rejection tests from this directory with:
+input-file integrity. Run the input-rejection tests from this directory with:
 
 ```bash
-pytest -q test_ensemble_validation.py test_input_validation.py \
+pytest -q test_ensembles.py::test_ensemble_rejection \
+    test_ensembles.py::test_ensemble_option_rejection test_input_validation.py \
     test_measurement_validation.py test_model_validation.py test_kspace_validation.py
 ```
 
@@ -173,6 +174,15 @@ multi-GPU checks; some are also imported by pytest tests. They are
 maintained test tools and are not all run by `pytest` discovery. Their additional
 dependencies are documented in the scripts.
 
+## NEP training losses
+
+`test_nep_loss.py` checks the ordinary loss layout and weighted total, the optional
+energy-difference loss (including unequal-size structures and a large-energy
+cancellation case), linked batches, and representative invalid inputs.
+The frozen numerical references, invariance checks and conservation checks
+remain in their existing modules. The ordinary suite does not use a loose
+mixed-precision finite-difference force check.
+
 ## Replica dynamics
 
 `test_replica.py` holds 20 integration tests of replica dynamics, i.e. `gpumd` runs with a
@@ -200,7 +210,7 @@ GPUMD_COMMAND=/path/to/gpumd CUDA_VISIBLE_DEVICES=1 pytest test_replica.py -q
 The tests check:
 
 - exchange attempts at every interval for two replicas;
-- alternating neighbor pairs, accepted swaps, and label mappings for 4/8 replicas;
+- alternating neighbor pairs, accepted swaps, and label mappings for four replicas;
 - initial PRD correlation, unaccelerated correlation exits, discrete event clocks,
   and the lowest-index winner for simultaneous exits;
 - continuation of REMD temperature mappings and exchange schedules between exchanges,
@@ -218,7 +228,7 @@ The tests check:
   initial NEP energy for a model.xyz with only some species of the model, both equal
   to those of an ordinary `gpumd` run;
 - single-segment dephasing syntax and the retry limit;
-- rejection of the unsupported `verbose` and `verbose_output` options in both modes;
+- representative rejection of unsupported `verbose` and `verbose_output` options in REMD and PRD;
 - batched integration (forced with `GPUMD_REPLICA_BATCH=1`) reproducing the per-slot
   path (`GPUMD_REPLICA_BATCH=0`) bit for bit for REMD and PRD, on a 2000-atom triclinic
   PbTe supercell that uses the large-box NEP path;
@@ -265,11 +275,18 @@ Set `REPLICA_SAMPLING=1` for ideal-gas sampling; `REPLICA_SAMPLING_STEPS` change
 its length (at least 1000000 steps). Ordinary MD reference snapshots use zero MD
 time step and `dump_xyz ... precision double mass velocity force potential virial`.
 
-## Spin validation
+## Model and MC coverage
 
-See [SPIN_VALIDATION.md](SPIN_VALIDATION.md) for single-GPU model evaluation
-and training, integration/restart checks, and four-GPU comparisons.
-It also documents how to run the ordinary GPUMD/NEP regression alongside spin checks.
+Spin is a NEP model, not a separate test suite. Its representative frozen-reference,
+training/prediction, integration, restart and minimization cases are included in
+`test_regression.py`, `test_nep_model_consistency.py`, `test_ensembles.py`,
+`test_io_dump_commands.py` and `test_io_basic_setup.py`.
+
+`test_mc.py` covers canonical, SGC, VCSGC and GCMC through the same public MC interface.
+The default suite uses representative cases instead of exhaustive option combinations.
+
+[Additional Spin validation](SPIN_VALIDATION.md) documents existing optional executable-level
+diagnostics and multi-GPU comparisons.
 
 ## PLUMED path-integral bias tests
 

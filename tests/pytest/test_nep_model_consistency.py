@@ -5,6 +5,12 @@ resume, ignores nep.txt. The new restart format validates energy-reference and p
 it does not store model hyperparameters. Tests cover NEP with and without ZBL, both qNEP charge
 modes, and tensor models.
 """
+import math
+from spin_analytic_model import analytic_model
+from spin_force_helpers import GPUMD, run_case
+from spin_training_helpers import NEP, TRAIN_XYZ
+from validate_spin_model import INPUT, training_xyz
+from validate_spin_training_lifecycle import CONFIG, execute, metadata, predict
 import re
 import shutil
 import subprocess
@@ -121,7 +127,7 @@ def test_matching_nep_in_is_accepted(tmp_path, nep_command, base_model, train_on
     assert 'inconsistent' not in result.stdout
 
 
-@pytest.mark.parametrize('base_model', list(BASE_MODELS))
+@pytest.mark.parametrize('base_model', ['nep', 'qnep_mode2'])
 def test_stale_nep_txt_without_restart_is_ignored(tmp_path, nep_command, base_model, train_once):
     """Fresh training ignores the nep.txt that it is about to overwrite."""
     train_once(tmp_path, nep_command, base_model, basis_size='6 6')
@@ -339,3 +345,98 @@ def test_resume_of_a_tensor_model_with_mismatched_nep_restart_is_fatal(
     result = run_nep(tmp_path, nep_command, dict(keywords, basis_size='10 8'))
     assert result.returncode != 0
     assert 'nep.restart: invalid parameter count.' in result.stderr
+
+
+def test_spin_nep_prediction_reference(tmp_path, nep_command):
+    """One prediction run covers all four frozen geometries of one Spin model."""
+    from spin_fixtures import load_fixture
+    from spin_training_helpers import columns, maximum_error
+    from validate_spin_model import INPUT, execute, training_xyz
+
+    model, reference = load_fixture('c3l2s2')
+    cases = list(reference['cases'].values())
+    directory = tmp_path / 'prediction'
+    execute(directory, INPUT.format(N=2, L=2, S=2) + 'prediction 1\nnep_compile 0\n',
+            ''.join(training_xyz(case) for case in cases), model)
+    energies = columns(directory / 'energy_train.out', 2)
+    assert maximum_error([row[0] for row in energies],
+                         [case['energy'] / len(case['types']) for case in cases]) < 5e-5
+    for field in ('force', 'mforce'):
+        rows = columns(directory / (field + '_train.out'), 6)
+        assert maximum_error([row[:3] for row in rows],
+                             sum([case[field] for case in cases], [])) < 1e-4
+
+
+SPINS = [[3, 4, 0], [0, 1, 0], [0, 0, 0], [3, 4, 0]]
+
+WALLS = 'spin_wall 2 1.5 4 3  0 0 0 0\n'
+
+MODEL = analytic_model(False).replace('spin_type Fe Ge\n', 'spin_type Fe\n' + WALLS)
+
+ENERGY = [1, 0.75**3, 1, 0]
+
+MF = [[-1.8, -2.4, 0], [0, 1.5 * 0.75**2, 0], [0, 0, 0], [0, 0, 0]]
+
+def _spin_wall_geometry(length):
+    zeros = [[0] * 3 for _ in SPINS]
+    return dict(types=['Fe', 'Fe', 'Fe', 'Ge'], spins=SPINS,
+                positions=[[1, 1, 1], [3, 2, 1], [2, 1, 2], [1, 2, 1]],
+                cell=[length, 0, 0, 0, length, 0, 0, 0, length],
+                energy=0, force=zeros, mforce=zeros, virial=[0] * 9)
+
+@pytest.mark.skipif(not GPUMD.is_file(), reason='GPUMD executable unavailable')
+@pytest.mark.parametrize('length', [8])
+def test_spin_md_wall(tmp_path, length):
+    got = run_case(tmp_path, 'md', _spin_wall_geometry(length), MODEL)
+    assert got['potential'] == pytest.approx(ENERGY, abs=1e-12)
+    for vector, expected in zip(got['mforce'], MF):
+        assert vector == pytest.approx(expected, abs=1e-12)
+    assert not any(v for row in got['force'] + got['atom_virial'] for v in row)
+
+@pytest.mark.skipif(not NEP.is_file(), reason='NEP executable unavailable')
+@pytest.mark.parametrize('compile_', [0])
+def test_spin_prediction_wall(tmp_path, compile_):
+    config = INPUT.format(N=2, L=2, S=2).replace('type 3 Fe Bi O', 'type 2 Fe Ge')
+    config += f'nep_compile {compile_}\n'
+    case = tmp_path / 'predict'
+    xyz = training_xyz(_spin_wall_geometry(24))
+    got = predict(case, MODEL, xyz, config)
+    if compile_:
+        log = (case / 'run.log').read_text()
+        assert 'Spin aggregate JIT ready' in log
+    assert got['energy'][0][0] == pytest.approx(sum(ENERGY) / len(SPINS), abs=1e-6)
+    for vector, expected in zip(got['mforce'], MF):
+        assert vector == pytest.approx(expected, abs=1e-6)
+    assert not any(v for row in got['force'] + got['virial'] for v in row)
+
+    config += 'spin_wall 0 0 0 0\n'
+    control = predict(tmp_path / 'disabled', MODEL, xyz, config)
+    assert not any(v for outputs in control.values() for row in outputs for v in row)
+
+@pytest.mark.skipif(not NEP.is_file(), reason='NEP executable unavailable')
+@pytest.mark.parametrize('per_element', [True])
+def test_spin_auto_wall_export_and_restart(tmp_path, per_element):
+    xyz = TRAIN_XYZ
+    lower = math.hypot(.8, .1) - .2
+    upper = math.hypot(1, .1) + .5
+    if per_element:
+        config = CONFIG.replace('spin_type Fe', 'spin_type Fe Ge')
+        config += 'spin_wall auto 0.2 1.5  2 3   0 0  auto 0.7 2\n'
+        xyz = xyz.replace('0.0 0.0 0.0 9.0 9.0 9.0', '0.3 0.0 0.0 9.0 9.0 9.0')
+        expected = [lower, 1.5, 2, 3, 0, 0, 1, 2]
+    else:
+        config = CONFIG + 'spin_wall auto 0.2 1.5  auto 0.5 2\n'
+        expected = [lower, 1.5, upper, 2, 0, 0, 0, 0]
+    fresh = tmp_path / 'fresh'
+    execute(fresh, config, xyz, test_xyz=training_xyz(_spin_wall_geometry(24)))
+    model = (fresh / 'nep.txt').read_text()
+    checkpoint = (fresh / 'nep.restart').read_text()
+    exported = metadata(model)['spin_wall']
+    assert list(map(float, exported)) == pytest.approx(expected)
+
+    resumed = tmp_path / 'resumed'
+    shifted = xyz.replace('1.0 0.1 0.0 0.2 -0.1 0.05', '2.0 0.1 0.0 0.2 -0.1 0.05')
+    if per_element:
+        shifted = shifted.replace('0.3 0.0 0.0 9.0 9.0 9.0', '0.5 0.0 0.0 9.0 9.0 9.0')
+    execute(resumed, config, shifted, model, checkpoint)
+    assert metadata((resumed / 'nep.txt').read_text())['spin_wall'] == exported

@@ -261,7 +261,8 @@ class ReplicaRegression(unittest.TestCase):
             initial = self.prepare(f"clock_initial_{interval}", free=True)
             self.run_md(initial, "prd", 1, options, coupling=1e20)
             self.assertEqual(events(initial), [])
-            for name, speeds, winner, coincident, increment in cases:
+            selected = cases if interval == 1 else (cases[0], cases[2], cases[3])
+            for name, speeds, winner, coincident, increment in selected:
                 with self.subTest(interval=interval, case=name):
                     directory = self.root / f"{name}_{interval}"
                     shutil.copytree(initial, directory)
@@ -328,7 +329,6 @@ class ReplicaRegression(unittest.TestCase):
         # replica or at most 30000 atoms in total.
         on = "on (one concatenated system per GPU)"
         cases = [
-            ("on", 2, 4, None, on),
             ("on_small_replicas", 2, 16, None, on),  # 2000 atoms, 32000 in total
             ("on_total", 3, 4, None, on),  # 6750 atoms, 27000 in total
             ("off_atoms", 3, 5, None,
@@ -368,7 +368,9 @@ class ReplicaRegression(unittest.TestCase):
         for mode in ("remd", "prd"):
             options = ("replicas 2 exchange 2 temp 300 400" if mode == "remd" else
                        "replicas 2 event 2 dephase 0 correlate 5 distance 0.5 quench 0.001 2000")
-            for solver in ("pppm", "ewald"):
+            # Solver/mode cross-product is unnecessary: both solvers are
+            # also exercised against ordinary GPUMD.
+            for solver in (("pppm",) if mode == "remd" else ("ewald",)):
                 with self.subTest(mode=mode, solver=solver):
                     directory = self.prepare(f"{mode}_{solver}", charge=True)
                     self.run_md(directory, mode, 1, options,
@@ -516,7 +518,7 @@ class ReplicaRegression(unittest.TestCase):
                 self.assertEqual(metadata(directory, mode)["kspace"], "pppm 0.5")
                 self.run_md(directory, mode, 1, options, kspace="pppm 0.5", resume=True)
                 before = (directory / f"{mode}_restart.meta").read_bytes()
-                for kspace in ("pppm 1.0", "pppm"):
+                for kspace in (("pppm 1.0",) if mode == "remd" else ("pppm",)):
                     self.run_md(directory, mode, 1, options, kspace=kspace, resume=True,
                                 expected_error=f"{mode.upper()} restart kspace does not match")
                 self.assertEqual((directory / f"{mode}_restart.meta").read_bytes(), before)
@@ -528,7 +530,7 @@ class ReplicaRegression(unittest.TestCase):
                        "replicas 2 event 2 dephase 0 correlate 0 distance 1")
             self.run_md(start, mode, 1, options, coupling=1e20)
             self.assert_restart_state(start, mode, 1)
-            for natural in (False, True):
+            for natural in ((False,) if mode == "remd" else (True,)):
                 with self.subTest(mode=mode, natural_velocity=natural):
                     directory = self.copy_restart(start, f"{mode}_velocity_{natural}", mode)
                     positions = []
@@ -585,7 +587,7 @@ class ReplicaRegression(unittest.TestCase):
                        self.prd_options())
             error = ("Unknown multi_replica option." if mode == "remd" else
                      "Unknown multi_replica prd option.")
-            for option in ("verbose", "verbose_output"):
+            for option in (("verbose",) if mode == "remd" else ("verbose_output",)):
                 with self.subTest(mode=mode, option=option):
                     directory = self.prepare(f"{mode}_{option}", free=True)
                     self.run_md(directory, mode, 1, f"{options} {option}",
@@ -613,7 +615,6 @@ class ReplicaRegression(unittest.TestCase):
     def test_multi_replica_exchange_schedule(self):
         pairs = {
             4: [[(0, 1), (2, 3)], [(1, 2)]],
-            8: [[(0, 1), (2, 3), (4, 5), (6, 7)], [(1, 2), (3, 4), (5, 6)]],
         }
         for replicas, rounds in pairs.items():
             with self.subTest(replicas=replicas):

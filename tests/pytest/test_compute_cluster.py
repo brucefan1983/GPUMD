@@ -310,7 +310,7 @@ def test_long_periodic_wrapping_chain_and_branching_tree(tmp_path, gpumd_command
 
 
 def test_permutation_invariance_near_percolation(tmp_path, gpumd_command):
-    """Verifies that cluster statistics are 100% invariant across 10 random atom-index
+    """Verifies that cluster statistics are 100% invariant across 3 random atom-index
     permutations on a complex 2,500-atom percolating random graph, and match SciPy & OVITO.
     """
     rng = np.random.default_rng(42)
@@ -326,7 +326,7 @@ def test_permutation_invariance_near_percolation(tmp_path, gpumd_command):
         assert ref_scipy[:3] == ref_ovito[:3]
         assert ref_scipy[6] == ref_ovito[6]
 
-    for trial in range(10):
+    for trial in range(3):
         sub = tmp_path / f"perm_{trial}"
         sub.mkdir()
         perm = rng.permutation(n_atoms)

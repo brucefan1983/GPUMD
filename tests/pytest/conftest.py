@@ -70,17 +70,6 @@ GPU_TRANSFORM_ENERGY_TOLERANCE = dict(rtol=1e-4, atol=1e-5)
 GPU_TRANSFORM_FORCE_TOLERANCE = dict(rtol=1e-4, atol=3e-5)
 
 
-# test_force_energy_consistency.py checks GPUNEP's own analytic forces against a central
-# finite-difference of GPUNEP's own energy -- deliberately GPUNEP only, since the point is to
-# validate GPUMD's (this repo's) force/energy self-consistency, not calorine's separate nep_cpu
-# reference implementation. GPU-computed energies have a precision floor that a smaller
-# finite-difference step does not shrink below (unlike the usual truncation-error argument for
-# picking a small step), so DISPLACEMENT is chosen large enough that the resulting energy
-# difference sits comfortably above that floor, and the tolerance below is set accordingly rather
-# than to the tightest value truncation error alone would justify.
-GPU_FINITE_DIFFERENCE_FORCE_TOLERANCE = dict(rtol=1e-2, atol=4e-3)
-
-
 def pytest_addoption(parser):
     parser.addoption(
         '--require-executables', action='store_true', default=False,

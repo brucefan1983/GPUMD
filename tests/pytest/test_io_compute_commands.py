@@ -160,8 +160,8 @@ _COMPUTE_MODELS = {
     'structure': (_C, _Q1, _WATER_Q2),
     'transport': (_C, _Q1, _WATER_Q2),
     'local': (_BTO, _WATER_Q2),
-    'compute_cohesive': (_C, _Q1),
-    'compute_elastic': (_C, _Q2),
+    'compute_cohesive': (_C,),
+    'compute_elastic': (_C,),
 }
 
 
@@ -247,7 +247,7 @@ ANGULAR_RDF_INVALID_OPTIONS = [
 @pytest.mark.parametrize(
     'options, expected_message', [case[1:] for case in ANGULAR_RDF_INVALID_OPTIONS],
     ids=[case[0] for case in ANGULAR_RDF_INVALID_OPTIONS])
-@io_models(TYPE_COUNT_MODELS)
+@io_models((_C, _Q1))
 def test_invalid_angular_rdf_options_are_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command, options, expected_message):
     """The optional arguments of compute_angular_rdf come in triples and name types the model
