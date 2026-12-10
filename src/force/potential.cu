@@ -199,7 +199,7 @@ static __global__ void gpu_find_force_many_body(
     double z1 = g_z[n1];
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      int index = i1 * number_of_particles + n1;
+      size_t index = i1 * static_cast<size_t>(number_of_particles) + n1;
       int n2 = g_neighbor_list[index];
 
       double x12double = g_x[n2] - x1;
@@ -220,7 +220,7 @@ static __global__ void gpu_find_force_many_body(
       int tmp_value = 0;
       while (l < r) {
         m = (l + r) >> 1;
-        tmp_value = g_neighbor_list[n2 + number_of_particles * m];
+        tmp_value = g_neighbor_list[n2 + static_cast<size_t>(number_of_particles) * m];
         if (tmp_value < n1) {
           l = m + 1;
         } else if (tmp_value > n1) {
@@ -229,7 +229,7 @@ static __global__ void gpu_find_force_many_body(
           break;
         }
       }
-      index = ((l + r) >> 1) * number_of_particles + n2;
+      index = ((l + r) >> 1) * static_cast<size_t>(number_of_particles) + n2;
       float f21x = g_f12x[index];
       float f21y = g_f12y[index];
       float f21z = g_f12z[index];

@@ -100,7 +100,7 @@ __global__ void gpu_find_vac(
 {
   int tid = threadIdx.x;
   int bid = blockIdx.x;
-  int size_sum = bid * num_atoms;
+  const size_t size_sum = static_cast<size_t>(bid) * num_atoms;
   int number_of_rounds = (num_atoms - 1) / 128 + 1;
   __shared__ double s_vac_x[128];
   __shared__ double s_vac_y[128];
@@ -313,9 +313,9 @@ void DOS::initialize_parameters(
 
 void DOS::allocate_memory()
 {
-  vx_.resize(num_atoms_ * num_correlation_steps_);
-  vy_.resize(num_atoms_ * num_correlation_steps_);
-  vz_.resize(num_atoms_ * num_correlation_steps_);
+  vx_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+  vy_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+  vz_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
   vacx_.resize(num_groups_ * num_correlation_steps_, 0.0);
   vacy_.resize(num_groups_ * num_correlation_steps_, 0.0);
   vacz_.resize(num_groups_ * num_correlation_steps_, 0.0);
@@ -343,7 +343,7 @@ void DOS::copy_mass(const GPU_Vector<double>& mass)
 void DOS::copy_velocity(const int correlation_step, const GPU_Vector<double>& velocity_per_atom)
 {
   const int number_of_atoms_total = velocity_per_atom.size() / 3;
-  const int step_offset = correlation_step * num_atoms_;
+  const size_t step_offset = static_cast<size_t>(correlation_step) * num_atoms_;
   const double* vxi = velocity_per_atom.data();
   const double* vyi = velocity_per_atom.data() + number_of_atoms_total;
   const double* vzi = velocity_per_atom.data() + number_of_atoms_total * 2;
@@ -362,8 +362,9 @@ void DOS::copy_velocity(const int correlation_step, const GPU_Vector<double>& ve
     } else {
       for (int n = 0; n < num_groups_; ++n) {
         const int group_size = group_->cpu_size[n];
-        const int step_offset =
-          num_correlation_steps_ * group_->cpu_size_sum[n] + correlation_step * group_size;
+        const size_t step_offset =
+          static_cast<size_t>(num_correlation_steps_) * group_->cpu_size_sum[n] +
+          static_cast<size_t>(correlation_step) * group_size;
         const int* group_contents = group_->contents.data() + group_->cpu_size_sum[n];
         vxo = vx_.data() + step_offset;
         vyo = vy_.data() + step_offset;
@@ -382,12 +383,12 @@ void DOS::find_vac(const int correlation_step)
     for (int n = 0; n < num_groups_; ++n) {
       const int size_n = group_->cpu_size[n];
       const double* mass = mass_.data() + group_->cpu_size_sum[n];
-      const double* vx_all = vx_.data() + num_correlation_steps_ * group_->cpu_size_sum[n];
-      const double* vy_all = vy_.data() + num_correlation_steps_ * group_->cpu_size_sum[n];
-      const double* vz_all = vz_.data() + num_correlation_steps_ * group_->cpu_size_sum[n];
-      const double* vx = vx_all + correlation_step * size_n;
-      const double* vy = vy_all + correlation_step * size_n;
-      const double* vz = vz_all + correlation_step * size_n;
+      const double* vx_all = vx_.data() + static_cast<size_t>(num_correlation_steps_) * group_->cpu_size_sum[n];
+      const double* vy_all = vy_.data() + static_cast<size_t>(num_correlation_steps_) * group_->cpu_size_sum[n];
+      const double* vz_all = vz_.data() + static_cast<size_t>(num_correlation_steps_) * group_->cpu_size_sum[n];
+      const double* vx = vx_all + static_cast<size_t>(correlation_step) * size_n;
+      const double* vy = vy_all + static_cast<size_t>(correlation_step) * size_n;
+      const double* vz = vz_all + static_cast<size_t>(correlation_step) * size_n;
       double* vacx = vacx_.data() + num_correlation_steps_ * n;
       double* vacy = vacy_.data() + num_correlation_steps_ * n;
       double* vacz = vacz_.data() + num_correlation_steps_ * n;
@@ -395,7 +396,7 @@ void DOS::find_vac(const int correlation_step)
         size_n, correlation_step, mass, vx, vy, vz, vx_all, vy_all, vz_all, vacx, vacy, vacz);
     }
   } else {
-    const int step_offset = correlation_step * num_atoms_;
+    const size_t step_offset = static_cast<size_t>(correlation_step) * num_atoms_;
     const double* vx = vx_.data() + step_offset;
     const double* vy = vy_.data() + step_offset;
     const double* vz = vz_.data() + step_offset;

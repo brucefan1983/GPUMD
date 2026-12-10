@@ -289,7 +289,7 @@ static __global__ void find_force_eam_step1(
     float pe_local = 0.0f;
 
     for (int i1 = 0; i1 < NN; ++i1) {
-      int n2 = g_NL_global[n1 + N * i1];
+      int n2 = g_NL_global[n1 + static_cast<size_t>(N) * i1];
       float x12 = g_x[n2] - x1;
       float y12 = g_y[n2] - y1;
       float z12 = g_z[n2] - z1;
@@ -371,7 +371,7 @@ static __global__ void find_force_eam_step2(
     float vxy = 0.0f, vxz = 0.0f, vyz = 0.0f;
 
     for (int i1 = 0; i1 < NN; ++i1) {
-      int n2 = g_NL[n1 + N * i1];
+      int n2 = g_NL[n1 + static_cast<size_t>(N) * i1];
       float xij = g_x[n2] - x1;
       float yij = g_y[n2] - y1;
       float zij = g_z[n2] - z1;

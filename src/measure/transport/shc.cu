@@ -68,12 +68,12 @@ void SHC::pre_run(
     }
   }
 
-  vx.resize(group_size * Nc);
-  vy.resize(group_size * Nc);
-  vz.resize(group_size * Nc);
-  sx.resize(group_size * Nc);
-  sy.resize(group_size * Nc);
-  sz.resize(group_size * Nc);
+  vx.resize(static_cast<size_t>(group_size) * Nc);
+  vy.resize(static_cast<size_t>(group_size) * Nc);
+  vz.resize(static_cast<size_t>(group_size) * Nc);
+  sx.resize(static_cast<size_t>(group_size) * Nc);
+  sy.resize(static_cast<size_t>(group_size) * Nc);
+  sz.resize(static_cast<size_t>(group_size) * Nc);
   ki_negative.resize(Nc * group_num, 0.0);
   ko_negative.resize(Nc * group_num, 0.0);
   ki_positive.resize(Nc * group_num, 0.0);
@@ -102,7 +102,7 @@ static __global__ void gpu_find_k(
 {
   int tid = threadIdx.x;
   int bid = blockIdx.x;
-  int size_sum = bid * group_size;
+  const size_t size_sum = static_cast<size_t>(bid) * group_size;
   int number_of_rounds = (group_size - 1) / BLOCK_SIZE_SHC + 1;
   __shared__ double s_ki[BLOCK_SIZE_SHC];
   __shared__ double s_ko[BLOCK_SIZE_SHC];
@@ -188,7 +188,7 @@ void SHC::end_of_step(
   }
   int sample_step = step / sample_interval; // 0, 1, ..., Nc-1, Nc, Nc+1, ...
   int correlation_step = sample_step % Nc;  // 0, 1, ..., Nc-1, 0, 1, ...
-  int offset = correlation_step * group_size;
+  const size_t offset = static_cast<size_t>(correlation_step) * group_size;
 
   const int N = atom.number_of_atoms;
 
@@ -210,8 +210,8 @@ void SHC::end_of_step(
   } else {
     if (group_id == -1) {
       for (int n = 1; n < group_num; ++n) {
-        int offset_s = Nc * group[group_method].cpu_size_sum[n] +
-                       correlation_step * group[group_method].cpu_size[n];
+        const size_t offset_s = static_cast<size_t>(Nc) * group[group_method].cpu_size_sum[n] +
+                       static_cast<size_t>(correlation_step) * group[group_method].cpu_size[n];
         gpu_copy_data<<<
           (group[group_method].cpu_size[n] - 1) / BLOCK_SIZE_SHC + 1,
           BLOCK_SIZE_SHC>>>(
@@ -258,8 +258,8 @@ void SHC::end_of_step(
 
     if (group_id == -1) {
       for (int n = 1; n < group_num; ++n) {
-        int offset_s = Nc * group[group_method].cpu_size_sum[n];
-        int offset_e = offset_s + correlation_step * group[group_method].cpu_size[n];
+        const size_t offset_s = static_cast<size_t>(Nc) * group[group_method].cpu_size_sum[n];
+        const size_t offset_e = offset_s + static_cast<size_t>(correlation_step) * group[group_method].cpu_size[n];
         gpu_find_k<<<Nc, BLOCK_SIZE_SHC>>>(
           group[group_method].cpu_size[n],
           correlation_step,

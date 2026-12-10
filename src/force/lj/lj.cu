@@ -111,7 +111,7 @@ static __global__ void gpu_find_force(
     double z1 = g_z[n1];
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      int n2 = g_neighbor_list[n1 + number_of_particles * i1];
+      int n2 = g_neighbor_list[n1 + static_cast<size_t>(number_of_particles) * i1];
       int type2 = g_type[n2];
 
       float x12 = g_x[n2] - x1;

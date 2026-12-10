@@ -256,14 +256,14 @@ void NEP_MULTIGPU::allocate_memory()
     CHECK(gpuSetDevice(gpu));
 #endif
 
-    nep_data[gpu].f12x.resize(nep_temp_data.num_atoms_per_gpu * paramb.MN_angular);
-    nep_data[gpu].f12y.resize(nep_temp_data.num_atoms_per_gpu * paramb.MN_angular);
-    nep_data[gpu].f12z.resize(nep_temp_data.num_atoms_per_gpu * paramb.MN_angular);
+    nep_data[gpu].f12x.resize(static_cast<size_t>(nep_temp_data.num_atoms_per_gpu) * paramb.MN_angular);
+    nep_data[gpu].f12y.resize(static_cast<size_t>(nep_temp_data.num_atoms_per_gpu) * paramb.MN_angular);
+    nep_data[gpu].f12z.resize(static_cast<size_t>(nep_temp_data.num_atoms_per_gpu) * paramb.MN_angular);
     nep_data[gpu].NN_radial.resize(nep_temp_data.num_atoms_per_gpu);
     nep_data[gpu].NL_radial.resize(
       static_cast<size_t>(nep_temp_data.num_atoms_per_gpu) * paramb.MN_radial);
     nep_data[gpu].NN_angular.resize(nep_temp_data.num_atoms_per_gpu);
-    nep_data[gpu].NL_angular.resize(nep_temp_data.num_atoms_per_gpu * paramb.MN_angular);
+    nep_data[gpu].NL_angular.resize(static_cast<size_t>(nep_temp_data.num_atoms_per_gpu) * paramb.MN_angular);
     nep_data[gpu].Fp.resize(static_cast<size_t>(nep_temp_data.num_atoms_per_gpu) * annmb[gpu].dim);
     nep_data[gpu].sum_fxyz.resize(
       static_cast<size_t>(nep_temp_data.num_atoms_per_gpu) * (paramb.n_max_angular + 1) *
@@ -631,7 +631,7 @@ static __global__ void find_neighbor_list_large_box(
 
           if (d12_square < rc_angular * rc_angular) {
             GPU_CHECK_NEIGHBOR(count_angular, paramb.MN_angular);
-            g_NL_angular[count_angular++ * N + n1] = n2;
+            g_NL_angular[count_angular++ * static_cast<size_t>(N) + n1] = n2;
           }
         }
       }
@@ -702,7 +702,7 @@ static __global__ void find_descriptor(
     for (int n = 0; n <= paramb.n_max_angular; ++n) {
       float s[NUM_OF_ABC] = {0.0f};
       for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
-        int n2 = g_NL_angular[n1 + N * i1];
+        int n2 = g_NL_angular[n1 + static_cast<size_t>(N) * i1];
         float x12 = g_x[n2] - x1;
         float y12 = g_y[n2] - y1;
         float z12 = g_z[n2] - z1;
@@ -914,8 +914,8 @@ static __global__ void find_partial_force_angular(
     float y1 = g_y[n1];
     float z1 = g_z[n1];
     for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
-      int index = i1 * N + n1;
-      int n2 = g_NL_angular[n1 + N * i1];
+      size_t index = i1 * static_cast<size_t>(N) + n1;
+      int n2 = g_NL_angular[n1 + static_cast<size_t>(N) * i1];
       float x12 = g_x[n2] - x1;
       float y12 = g_y[n2] - y1;
       float z12 = g_z[n2] - z1;
@@ -1013,7 +1013,7 @@ static __global__ void find_force_ZBL(
     int zi = zbl.atomic_numbers[type1];
     float pow_zi = pow(float(zi), 0.23f);
     for (int i1 = 0; i1 < g_NN[n1]; ++i1) {
-      int n2 = g_NL[n1 + N * i1];
+      int n2 = g_NL[n1 + static_cast<size_t>(N) * i1];
       float x12 = g_x[n2] - x1;
       float y12 = g_y[n2] - y1;
       float z12 = g_z[n2] - z1;
@@ -1188,7 +1188,7 @@ static __global__ void gpu_find_force_many_body(
     float z1 = g_z[n1];
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      int index = i1 * number_of_particles + n1;
+      size_t index = i1 * static_cast<size_t>(number_of_particles) + n1;
       int n2 = g_neighbor_list[index];
       int neighbor_number_2 = g_neighbor_number[n2];
 
@@ -1202,12 +1202,12 @@ static __global__ void gpu_find_force_many_body(
       float f12z = g_f12z[index];
       int offset = 0;
       for (int k = 0; k < neighbor_number_2; ++k) {
-        if (n1 == g_neighbor_list[n2 + number_of_particles * k]) {
+        if (n1 == g_neighbor_list[n2 + static_cast<size_t>(number_of_particles) * k]) {
           offset = k;
           break;
         }
       }
-      index = offset * number_of_particles + n2;
+      index = offset * static_cast<size_t>(number_of_particles) + n2;
       float f21x = g_f12x[index];
       float f21y = g_f12y[index];
       float f21z = g_f12z[index];
