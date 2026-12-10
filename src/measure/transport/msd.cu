@@ -86,7 +86,7 @@ __global__ void gpu_find_msd(
 {
   int tid = threadIdx.x;
   int bid = blockIdx.x;
-  int size_sum = bid * num_atoms;
+  const size_t size_sum = static_cast<size_t>(bid) * num_atoms;
   int number_of_rounds = (num_atoms - 1) / 128 + 1;
   __shared__ double s_msd_x[128];
   __shared__ double s_msd_y[128];
@@ -157,7 +157,7 @@ __global__ void gpu_find_msd_per_group(
   // Need the size_sum! Sum 0 to l, 1 to l, etc.
   int tid = threadIdx.x;
   int bid = blockIdx.x;
-  int size_sum = bid * num_atoms;
+  const size_t size_sum = static_cast<size_t>(bid) * num_atoms;
   int number_of_rounds = (num_atoms - 1) / blockDim.x + 1; // rounds needed to sum over all atoms
 
   for (int round = 0; round < number_of_rounds; ++round) {
@@ -239,15 +239,15 @@ void MSD::pre_run(
   dt_in_ps_ = dt_in_natural_units_ * TIME_UNIT_CONVERSION / 1000.0;
   for (int i = 0; i < 9; ++i)
     cpu_h_[i] = box.cpu_h[i];
-  x_.resize(num_atoms_ * num_correlation_steps_);
-  y_.resize(num_atoms_ * num_correlation_steps_);
-  z_.resize(num_atoms_ * num_correlation_steps_);
-  msdx_.resize(num_correlation_steps_ * num_groups_, 0.0, Memory_Type::managed);
-  msdy_.resize(num_correlation_steps_ * num_groups_, 0.0, Memory_Type::managed);
-  msdz_.resize(num_correlation_steps_ * num_groups_, 0.0, Memory_Type::managed);
-  msdx_out_.resize(num_correlation_steps_ * num_groups_, 0.0, Memory_Type::managed);
-  msdy_out_.resize(num_correlation_steps_ * num_groups_, 0.0, Memory_Type::managed);
-  msdz_out_.resize(num_correlation_steps_ * num_groups_, 0.0, Memory_Type::managed);
+  x_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+  y_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+  z_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+  msdx_.resize(num_correlation_steps_ * num_groups_, 0.0);
+  msdy_.resize(num_correlation_steps_ * num_groups_, 0.0);
+  msdz_.resize(num_correlation_steps_ * num_groups_, 0.0);
+  msdx_out_.resize(msdx_.size());
+  msdy_out_.resize(msdy_.size());
+  msdz_out_.resize(msdz_.size());
 
   num_time_origins_ = 0;
 }
@@ -270,7 +270,7 @@ void MSD::end_of_step(
 
   const int sample_step = step / sample_interval_;
   const int correlation_step = sample_step % num_correlation_steps_;
-  const int step_offset = correlation_step * num_atoms_;
+  const size_t step_offset = static_cast<size_t>(correlation_step) * num_atoms_;
   const int number_of_atoms_total = atom.number_of_atoms;
 
   // copy the position data at the current step to appropriate place
@@ -346,7 +346,9 @@ void MSD::end_of_step(
 
 void MSD::write(const char* filename)
 {
-  CHECK(gpuDeviceSynchronize()); // needed for pre-Pascal GPU
+  msdx_.copy_to_host(msdx_out_.data());
+  msdy_.copy_to_host(msdy_out_.data());
+  msdz_.copy_to_host(msdz_out_.data());
 
   std::vector<double> sdc_x(num_correlation_steps_ * num_groups_, 0.0);
   std::vector<double> sdc_y(num_correlation_steps_ * num_groups_, 0.0);
@@ -365,9 +367,9 @@ void MSD::write(const char* filename)
 
     int group_index = group_id * num_correlation_steps_;
     for (int nc = group_index + 0; nc < group_index + num_correlation_steps_; nc++) {
-      msdx_out_[nc] = msdx_[nc] * msd_scaler;
-      msdy_out_[nc] = msdy_[nc] * msd_scaler;
-      msdz_out_[nc] = msdz_[nc] * msd_scaler;
+      msdx_out_[nc] *= msd_scaler;
+      msdy_out_[nc] *= msd_scaler;
+      msdz_out_[nc] *= msd_scaler;
     }
 
     const double dt2inv = 0.5 / dt_in_natural_units_;

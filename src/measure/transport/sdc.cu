@@ -85,7 +85,7 @@ __global__ void gpu_find_vac(
 {
   int tid = threadIdx.x;
   int bid = blockIdx.x;
-  int size_sum = bid * num_atoms;
+  const size_t size_sum = static_cast<size_t>(bid) * num_atoms;
   int number_of_rounds = (num_atoms - 1) / 128 + 1;
   __shared__ double s_vac_x[128];
   __shared__ double s_vac_y[128];
@@ -152,12 +152,12 @@ void SDC::pre_run(
     (grouping_method_ < 0) ? atom.number_of_atoms : groups[grouping_method_].cpu_size[group_id_];
   dt_in_natural_units_ = time_step * sample_interval_;
   dt_in_ps_ = dt_in_natural_units_ * TIME_UNIT_CONVERSION / 1000.0;
-  vx_.resize(num_atoms_ * num_correlation_steps_);
-  vy_.resize(num_atoms_ * num_correlation_steps_);
-  vz_.resize(num_atoms_ * num_correlation_steps_);
-  vacx_.resize(num_correlation_steps_, 0.0, Memory_Type::managed);
-  vacy_.resize(num_correlation_steps_, 0.0, Memory_Type::managed);
-  vacz_.resize(num_correlation_steps_, 0.0, Memory_Type::managed);
+  vx_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+  vy_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+  vz_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+  vacx_.resize(num_correlation_steps_, 0.0);
+  vacy_.resize(num_correlation_steps_, 0.0);
+  vacz_.resize(num_correlation_steps_, 0.0);
 
   num_time_origins_ = 0;
 }
@@ -180,7 +180,7 @@ void SDC::end_of_step(
 
   const int sample_step = step / sample_interval_;
   const int correlation_step = sample_step % num_correlation_steps_;
-  const int step_offset = correlation_step * num_atoms_;
+  const size_t step_offset = static_cast<size_t>(correlation_step) * num_atoms_;
   const int number_of_atoms_total = atom.number_of_atoms;
 
   // copy the velocity data at the current step to appropriate place
@@ -234,14 +234,19 @@ void SDC::post_run(
   if (!compute_)
     return;
 
-  CHECK(gpuDeviceSynchronize()); // needed for pre-Pascal GPU
+  std::vector<double> cpu_vacx(vacx_.size());
+  std::vector<double> cpu_vacy(vacy_.size());
+  std::vector<double> cpu_vacz(vacz_.size());
+  vacx_.copy_to_host(cpu_vacx.data());
+  vacy_.copy_to_host(cpu_vacy.data());
+  vacz_.copy_to_host(cpu_vacz.data());
 
   // normalize by the number of atoms and number of time origins
   const double vac_scaler = 1.0 / ((double)num_atoms_ * (double)num_time_origins_);
   for (int nc = 0; nc < num_correlation_steps_; nc++) {
-    vacx_[nc] *= vac_scaler;
-    vacy_[nc] *= vac_scaler;
-    vacz_[nc] *= vac_scaler;
+    cpu_vacx[nc] *= vac_scaler;
+    cpu_vacy[nc] *= vac_scaler;
+    cpu_vacz[nc] *= vac_scaler;
   }
 
   std::vector<double> sdc_x(num_correlation_steps_, 0.0);
@@ -249,9 +254,9 @@ void SDC::post_run(
   std::vector<double> sdc_z(num_correlation_steps_, 0.0);
   const double dt2 = dt_in_natural_units_ * 0.5;
   for (int nc = 1; nc < num_correlation_steps_; nc++) {
-    sdc_x[nc] = sdc_x[nc - 1] + (vacx_[nc - 1] + vacx_[nc]) * dt2;
-    sdc_y[nc] = sdc_y[nc - 1] + (vacy_[nc - 1] + vacy_[nc]) * dt2;
-    sdc_z[nc] = sdc_z[nc - 1] + (vacz_[nc - 1] + vacz_[nc]) * dt2;
+    sdc_x[nc] = sdc_x[nc - 1] + (cpu_vacx[nc - 1] + cpu_vacx[nc]) * dt2;
+    sdc_y[nc] = sdc_y[nc - 1] + (cpu_vacy[nc - 1] + cpu_vacy[nc]) * dt2;
+    sdc_z[nc] = sdc_z[nc - 1] + (cpu_vacz[nc - 1] + cpu_vacz[nc]) * dt2;
   }
 
   const double sdc_unit_conversion = 1.0e3 / TIME_UNIT_CONVERSION;
@@ -283,9 +288,9 @@ void SDC::post_run(
       fid,
       "%g %g %g %g %g %g %g\n",
       nc * dt_in_ps_,
-      vacx_[nc] * vac_unit_conversion,
-      vacy_[nc] * vac_unit_conversion,
-      vacz_[nc] * vac_unit_conversion,
+      cpu_vacx[nc] * vac_unit_conversion,
+      cpu_vacy[nc] * vac_unit_conversion,
+      cpu_vacz[nc] * vac_unit_conversion,
       sdc_x[nc] * sdc_unit_conversion,
       sdc_y[nc] * sdc_unit_conversion,
       sdc_z[nc] * sdc_unit_conversion);

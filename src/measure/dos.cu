@@ -100,7 +100,7 @@ __global__ void gpu_find_vac(
 {
   int tid = threadIdx.x;
   int bid = blockIdx.x;
-  int size_sum = bid * num_atoms;
+  const size_t size_sum = static_cast<size_t>(bid) * num_atoms;
   int number_of_rounds = (num_atoms - 1) / 128 + 1;
   __shared__ double s_vac_x[128];
   __shared__ double s_vac_y[128];
@@ -255,11 +255,16 @@ void DOS::post_run(
   if (!compute_)
     return;
 
-  CHECK(gpuDeviceSynchronize()); // needed for pre-Pascal GPU
+  std::vector<double> cpu_vacx(vacx_.size());
+  std::vector<double> cpu_vacy(vacy_.size());
+  std::vector<double> cpu_vacz(vacz_.size());
+  vacx_.copy_to_host(cpu_vacx.data());
+  vacy_.copy_to_host(cpu_vacy.data());
+  vacz_.copy_to_host(cpu_vacz.data());
 
-  normalize_vac();
-  output_vac();
-  find_dos();
+  normalize_vac(cpu_vacx, cpu_vacy, cpu_vacz);
+  output_vac(cpu_vacx, cpu_vacy, cpu_vacz);
+  find_dos(cpu_vacx, cpu_vacy, cpu_vacz);
   output_dos();
 
   compute_ = false;
@@ -308,15 +313,12 @@ void DOS::initialize_parameters(
 
 void DOS::allocate_memory()
 {
-  vx_.resize(num_atoms_ * num_correlation_steps_);
-  vy_.resize(num_atoms_ * num_correlation_steps_);
-  vz_.resize(num_atoms_ * num_correlation_steps_);
-  vacx_.resize(num_groups_ * num_correlation_steps_, 0.0, Memory_Type::managed);
-  vacy_.resize(num_groups_ * num_correlation_steps_, 0.0, Memory_Type::managed);
-  vacz_.resize(num_groups_ * num_correlation_steps_, 0.0, Memory_Type::managed);
-  dosx_.resize(num_groups_ * num_dos_points_);
-  dosy_.resize(num_groups_ * num_dos_points_);
-  dosz_.resize(num_groups_ * num_dos_points_);
+  vx_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+  vy_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+  vz_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+  vacx_.resize(num_groups_ * num_correlation_steps_, 0.0);
+  vacy_.resize(num_groups_ * num_correlation_steps_, 0.0);
+  vacz_.resize(num_groups_ * num_correlation_steps_, 0.0);
   dosx_.assign(num_groups_ * num_dos_points_, 0.0);
   dosy_.assign(num_groups_ * num_dos_points_, 0.0);
   dosz_.assign(num_groups_ * num_dos_points_, 0.0);
@@ -338,7 +340,7 @@ void DOS::copy_mass(const GPU_Vector<double>& mass)
 void DOS::copy_velocity(const int correlation_step, const GPU_Vector<double>& velocity_per_atom)
 {
   const int number_of_atoms_total = velocity_per_atom.size() / 3;
-  const int step_offset = correlation_step * num_atoms_;
+  const size_t step_offset = static_cast<size_t>(correlation_step) * num_atoms_;
   const double* vxi = velocity_per_atom.data();
   const double* vyi = velocity_per_atom.data() + number_of_atoms_total;
   const double* vzi = velocity_per_atom.data() + number_of_atoms_total * 2;
@@ -357,8 +359,9 @@ void DOS::copy_velocity(const int correlation_step, const GPU_Vector<double>& ve
     } else {
       for (int n = 0; n < num_groups_; ++n) {
         const int group_size = group_->cpu_size[n];
-        const int step_offset =
-          num_correlation_steps_ * group_->cpu_size_sum[n] + correlation_step * group_size;
+        const size_t step_offset =
+          static_cast<size_t>(num_correlation_steps_) * group_->cpu_size_sum[n] +
+          static_cast<size_t>(correlation_step) * group_size;
         const int* group_contents = group_->contents.data() + group_->cpu_size_sum[n];
         vxo = vx_.data() + step_offset;
         vyo = vy_.data() + step_offset;
@@ -377,12 +380,15 @@ void DOS::find_vac(const int correlation_step)
     for (int n = 0; n < num_groups_; ++n) {
       const int size_n = group_->cpu_size[n];
       const double* mass = mass_.data() + group_->cpu_size_sum[n];
-      const double* vx_all = vx_.data() + num_correlation_steps_ * group_->cpu_size_sum[n];
-      const double* vy_all = vy_.data() + num_correlation_steps_ * group_->cpu_size_sum[n];
-      const double* vz_all = vz_.data() + num_correlation_steps_ * group_->cpu_size_sum[n];
-      const double* vx = vx_all + correlation_step * size_n;
-      const double* vy = vy_all + correlation_step * size_n;
-      const double* vz = vz_all + correlation_step * size_n;
+      const double* vx_all =
+        vx_.data() + static_cast<size_t>(num_correlation_steps_) * group_->cpu_size_sum[n];
+      const double* vy_all =
+        vy_.data() + static_cast<size_t>(num_correlation_steps_) * group_->cpu_size_sum[n];
+      const double* vz_all =
+        vz_.data() + static_cast<size_t>(num_correlation_steps_) * group_->cpu_size_sum[n];
+      const double* vx = vx_all + static_cast<size_t>(correlation_step) * size_n;
+      const double* vy = vy_all + static_cast<size_t>(correlation_step) * size_n;
+      const double* vz = vz_all + static_cast<size_t>(correlation_step) * size_n;
       double* vacx = vacx_.data() + num_correlation_steps_ * n;
       double* vacy = vacy_.data() + num_correlation_steps_ * n;
       double* vacz = vacz_.data() + num_correlation_steps_ * n;
@@ -390,7 +396,7 @@ void DOS::find_vac(const int correlation_step)
         size_n, correlation_step, mass, vx, vy, vz, vx_all, vy_all, vz_all, vacx, vacy, vacz);
     }
   } else {
-    const int step_offset = correlation_step * num_atoms_;
+    const size_t step_offset = static_cast<size_t>(correlation_step) * num_atoms_;
     const double* vx = vx_.data() + step_offset;
     const double* vy = vy_.data() + step_offset;
     const double* vz = vz_.data() + step_offset;
@@ -411,22 +417,24 @@ void DOS::find_vac(const int correlation_step)
   GPU_CHECK_KERNEL
 }
 
-void DOS::normalize_vac()
+void DOS::normalize_vac(
+  std::vector<double>& vacx, std::vector<double>& vacy, std::vector<double>& vacz)
 {
   for (int n = 0; n < num_groups_; ++n) {
     const int vac_offset = num_correlation_steps_ * n;
-    const double vacx_0 = vacx_[vac_offset];
-    const double vacy_0 = vacy_[vac_offset];
-    const double vacz_0 = vacz_[vac_offset];
+    const double vacx_0 = vacx[vac_offset];
+    const double vacy_0 = vacy[vac_offset];
+    const double vacz_0 = vacz[vac_offset];
     for (int nc = 0; nc < num_correlation_steps_; nc++) {
-      vacx_[nc + vac_offset] /= vacx_0;
-      vacy_[nc + vac_offset] /= vacy_0;
-      vacz_[nc + vac_offset] /= vacz_0;
+      vacx[nc + vac_offset] /= vacx_0;
+      vacy[nc + vac_offset] /= vacy_0;
+      vacz[nc + vac_offset] /= vacz_0;
     }
   }
 }
 
-void DOS::output_vac()
+void DOS::output_vac(
+  const std::vector<double>& vacx, const std::vector<double>& vacy, const std::vector<double>& vacz)
 {
   FILE* fid = fopen("mvac.out", "a");
 
@@ -437,9 +445,9 @@ void DOS::output_vac()
         fid,
         "%g %g %g %g\n",
         nc * dt_in_ps_,
-        vacx_[nc + offset],
-        vacy_[nc + offset],
-        vacz_[nc + offset]);
+        vacx[nc + offset],
+        vacy[nc + offset],
+        vacz[nc + offset]);
     }
   }
 
@@ -447,7 +455,7 @@ void DOS::output_vac()
   fclose(fid);
 }
 
-void DOS::find_dos()
+void DOS::find_dos(std::vector<double>& vacx, std::vector<double>& vacy, std::vector<double>& vacz)
 {
   const double d_omega = omega_max_ / num_dos_points_;
 
@@ -456,9 +464,9 @@ void DOS::find_dos()
     for (int nc = 0; nc < num_correlation_steps_; nc++) {
       const double hann_window = (cos((PI * nc) / num_correlation_steps_) + 1.0) * 0.5;
       const double multiply_factor = (nc == 0) ? hann_window : 2.0 * hann_window;
-      vacx_[nc + num_correlation_steps_ * n] *= multiply_factor;
-      vacy_[nc + num_correlation_steps_ * n] *= multiply_factor;
-      vacz_[nc + num_correlation_steps_ * n] *= multiply_factor;
+      vacx[nc + num_correlation_steps_ * n] *= multiply_factor;
+      vacy[nc + num_correlation_steps_ * n] *= multiply_factor;
+      vacz[nc + num_correlation_steps_ * n] *= multiply_factor;
     }
 
     for (int nw = 0; nw < num_dos_points_; nw++) {
@@ -466,9 +474,9 @@ void DOS::find_dos()
 
       for (int nc = 0; nc < num_correlation_steps_; nc++) {
         const double cos_factor = cos(omega * nc * dt_in_ps_);
-        dosx_[nw + num_dos_points_ * n] += vacx_[nc + num_correlation_steps_ * n] * cos_factor;
-        dosy_[nw + num_dos_points_ * n] += vacy_[nc + num_correlation_steps_ * n] * cos_factor;
-        dosz_[nw + num_dos_points_ * n] += vacz_[nc + num_correlation_steps_ * n] * cos_factor;
+        dosx_[nw + num_dos_points_ * n] += vacx[nc + num_correlation_steps_ * n] * cos_factor;
+        dosy_[nw + num_dos_points_ * n] += vacy[nc + num_correlation_steps_ * n] * cos_factor;
+        dosz_[nw + num_dos_points_ * n] += vacz[nc + num_correlation_steps_ * n] * cos_factor;
       }
 
       const int group_size = (num_groups_ == 1) ? num_atoms_ : group_->cpu_size[n];

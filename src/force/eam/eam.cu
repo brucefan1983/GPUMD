@@ -43,7 +43,7 @@ EAM::EAM(FILE* fid, char* name, int num_types, const int number_of_atoms)
 
   eam_data.Fp.resize(number_of_atoms);
   eam_data.NN.resize(number_of_atoms);
-  eam_data.NL.resize(number_of_atoms * 400); // very safe for EAM
+  eam_data.NL.resize(static_cast<size_t>(number_of_atoms) * 400); // very safe for EAM
   neighbor_manager.initialize(rc, number_of_atoms, 400);
 }
 
@@ -312,7 +312,7 @@ static __global__ void find_force_eam_step1(
     // Calculate the density
     float rho = 0.0f;
     for (int i1 = 0; i1 < NN; ++i1) {
-      int n2 = g_NL_global[n1 + N * i1];
+      int n2 = g_NL_global[n1 + static_cast<size_t>(N) * i1];
       float x12 = g_x[n2] - x1;
       float y12 = g_y[n2] - y1;
       float z12 = g_z[n2] - z1;
@@ -329,7 +329,7 @@ static __global__ void find_force_eam_step1(
         }
         rho += rho12;
         GPU_CHECK_NEIGHBOR(count_local, capacity);
-        g_NL_local[count_local++ * N + n1] = n2;
+        g_NL_local[count_local++ * static_cast<size_t>(N) + n1] = n2;
       }
     }
 
@@ -391,7 +391,7 @@ static __global__ void find_force_eam_step2(
     float Fp1 = g_Fp[n1];
 
     for (int i1 = 0; i1 < NN; ++i1) {
-      int n2 = g_NL[n1 + N * i1];
+      int n2 = g_NL[n1 + static_cast<size_t>(N) * i1];
       int type2 = g_type[n2];
       float Fp2 = g_Fp[n2];
       float x12 = g_x[n2] - x1;

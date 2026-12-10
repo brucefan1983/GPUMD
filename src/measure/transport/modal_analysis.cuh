@@ -129,6 +129,7 @@ private:
   double fe_z = 0.0;
   double fe;
   GPU_Vector<double> force_sum_;
+  std::vector<float> cpu_bin_out;
 
   gpublasHandle_t ma_handle;
 
@@ -146,5 +147,5 @@ private:
     const GPU_Vector<double>& velocity_per_atom, const GPU_Vector<double>& virial_per_atom);
 
   void setN(const std::vector<int>& cpu_type_size);
-  void set_eigmode(int, std::ifstream&, GPU_Vector<float>&);
+  void read_eigenvectors(std::ifstream& eigfile);
 };
