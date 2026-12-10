@@ -37,8 +37,10 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 #define NUM_OF_HEAT_COMPONENTS 5
 #define BLOCK_SIZE 128
@@ -434,13 +436,82 @@ void MODAL_ANALYSIS::setN(const std::vector<int>& cpu_type_size)
   num_participating = N2 - N1;
 }
 
-void MODAL_ANALYSIS::set_eigmode(int mode, std::ifstream& eigfile, GPU_Vector<float>& eig)
+// Transpose a block of mode-major file data into the column-major BLAS layout.
+static __global__ void gpu_store_eigenvectors(
+  const int num_participating,
+  const int num_modes,
+  const int mode_begin,
+  const int chunk_modes,
+  const float* modes,
+  float* eigx,
+  float* eigy,
+  float* eigz)
 {
-  std::vector<float> floatval(num_participating);
-  eigfile.read((char*)(&floatval[0]), num_participating * sizeof(float));
-  for (int i = 0; i < num_participating; i++) {
-    // column major ordering for cuBLAS
-    eig[mode + i * num_modes] = floatval[i];
+  __shared__ float tile[32][33];
+  const int atom = blockIdx.x * 32 + threadIdx.x;
+  const int mode = blockIdx.y * 32 + threadIdx.y;
+  const size_t row_size = static_cast<size_t>(num_participating) * 3;
+  const size_t component_offset = static_cast<size_t>(blockIdx.z) * num_participating;
+  for (int j = 0; j < 32; j += 8) {
+    if (atom < num_participating && mode + j < chunk_modes) {
+      tile[threadIdx.y + j][threadIdx.x] =
+        modes[static_cast<size_t>(mode + j) * row_size + component_offset + atom];
+    }
+  }
+  __syncthreads();
+
+  const int mode_out = blockIdx.y * 32 + threadIdx.x;
+  const int atom_out = blockIdx.x * 32 + threadIdx.y;
+  float* eig = blockIdx.z == 0 ? eigx : (blockIdx.z == 1 ? eigy : eigz);
+  for (int j = 0; j < 32; j += 8) {
+    if (mode_out < chunk_modes && atom_out + j < num_participating) {
+      eig[static_cast<size_t>(atom_out + j) * num_modes + mode_begin + mode_out] =
+        tile[threadIdx.x][threadIdx.y + j];
+    }
+  }
+}
+
+void MODAL_ANALYSIS::read_eigenvectors(std::ifstream& eigfile)
+{
+  const size_t values_per_mode = static_cast<size_t>(num_participating) * 3;
+  const size_t bytes_per_mode = values_per_mode * sizeof(float);
+  if (static_cast<size_t>(first_mode) >
+      static_cast<size_t>(std::numeric_limits<std::streamoff>::max()) / bytes_per_mode) {
+    PRINT_INPUT_ERROR("Eigenvector file offset is too large.");
+  }
+  eigfile.seekg(static_cast<std::streamoff>(bytes_per_mode * first_mode));
+  if (!eigfile) {
+    PRINT_INPUT_ERROR("Cannot seek to the requested mode in eigenvector.in.");
+  }
+
+  // Limit staging to 8 MiB, or one complete mode if it is larger.
+  const size_t staging_bytes = 8 * 1024 * 1024;
+  const int modes_per_chunk = static_cast<int>(std::min(
+    static_cast<size_t>(num_modes), std::max(size_t{1}, staging_bytes / bytes_per_mode)));
+  std::vector<float> cpu_modes(values_per_mode * modes_per_chunk);
+  GPU_Vector<float> gpu_modes(cpu_modes.size());
+  for (int begin = 0; begin < num_modes;) {
+    const int count = std::min(modes_per_chunk, num_modes - begin);
+    const size_t values = values_per_mode * count;
+    if (!eigfile.read(
+          reinterpret_cast<char*>(cpu_modes.data()),
+          static_cast<std::streamsize>(values * sizeof(float)))) {
+      PRINT_INPUT_ERROR("Cannot read requested eigenvectors from eigenvector.in.");
+    }
+    gpu_modes.copy_from_host(cpu_modes.data(), values);
+    const dim3 threads(32, 8);
+    const dim3 blocks((num_participating - 1) / 32 + 1, (count - 1) / 32 + 1, 3);
+    gpu_store_eigenvectors<<<blocks, threads>>>(
+      num_participating,
+      num_modes,
+      begin,
+      count,
+      gpu_modes.data(),
+      eigx.data(),
+      eigy.data(),
+      eigz.data());
+    GPU_CHECK_KERNEL
+    begin += count;
   }
 }
 
@@ -466,10 +537,13 @@ void MODAL_ANALYSIS::pre_run(
     force_sum_.resize(3);
   }
 
-  size_t eig_size = num_participating * num_modes;
-  eigx.resize(eig_size, Memory_Type::managed);
-  eigy.resize(eig_size, Memory_Type::managed);
-  eigz.resize(eig_size, Memory_Type::managed);
+  if (num_participating <= 0) {
+    PRINT_INPUT_ERROR("Modal analysis requires at least one participating atom.");
+  }
+  const size_t eig_size = static_cast<size_t>(num_participating) * num_modes;
+  eigx.resize(eig_size);
+  eigy.resize(eig_size);
+  eigz.resize(eig_size);
 
   // initialize eigenvector data structures
   strcpy(eig_file_position, "eigenvector.in");
@@ -480,12 +554,15 @@ void MODAL_ANALYSIS::pre_run(
   }
 
   // Setup binning
+  std::vector<int> cpu_bin_count;
   if (f_flag) {
-    GPU_Vector<double> f(num_modes, Memory_Type::managed);
+    std::vector<double> f(num_modes);
     eigfile.seekg((first_mode - 1) * sizeof(float));
     float om2;
     for (int i = 0; i < num_modes; i++) {
-      eigfile.read((char*)(&om2), sizeof(float));
+      if (!eigfile.read(reinterpret_cast<char*>(&om2), sizeof(float))) {
+        PRINT_INPUT_ERROR("Cannot read frequencies from eigenvector.in.");
+      }
       f[i] = copysign(sqrt(std::abs(om2)) / (2.0 * PI), om2);
     }
     double fmax, fmin; // freq are in ascending order in file
@@ -496,63 +573,61 @@ void MODAL_ANALYSIS::pre_run(
     shift = floor(std::abs(fmin) / f_bin_size + epsilon);
     num_bins = floor((fmax - fmin) / f_bin_size + epsilon);
 
-    bin_count.resize(num_bins, 0, Memory_Type::managed);
+    cpu_bin_count.resize(num_bins, 0);
     for (int i = 0; i < num_modes; i++)
-      bin_count[int(std::abs(f[i] / f_bin_size)) - shift]++;
+      cpu_bin_count[int(std::abs(f[i] / f_bin_size)) - shift]++;
 
   } else {
     num_bins = (int)ceil((double)num_modes / (double)bin_size);
-    bin_count.resize(num_bins, Memory_Type::managed);
+    cpu_bin_count.resize(num_bins);
     for (int i_ = 0; i_ < num_bins; i_++) {
-      bin_count[i_] = (int)bin_size;
+      cpu_bin_count[i_] = (int)bin_size;
     }
     if (num_modes % bin_size != 0) {
-      bin_count[num_bins - 1] = num_modes % bin_size;
+      cpu_bin_count[num_bins - 1] = num_modes % bin_size;
     }
   }
 
-  bin_sum.resize(num_bins, 0, Memory_Type::managed);
+  std::vector<int> cpu_bin_sum(num_bins, 0);
   for (int i = 1; i < num_bins; i++)
-    bin_sum[i] = bin_sum[i - 1] + bin_count[i - 1];
+    cpu_bin_sum[i] = cpu_bin_sum[i - 1] + cpu_bin_count[i - 1];
+  bin_count.resize(num_bins);
+  bin_sum.resize(num_bins);
+  bin_count.copy_from_host(cpu_bin_count.data());
+  bin_sum.copy_from_host(cpu_bin_sum.data());
 
-  // skips modes up to first_mode
-  eigfile.seekg((3 * num_participating * first_mode) * sizeof(float));
-  for (int j = 0; j < num_modes; j++) // modes
-  {
-    set_eigmode(j, eigfile, eigx);
-    set_eigmode(j, eigfile, eigy);
-    set_eigmode(j, eigfile, eigz);
-  }
+  read_eigenvectors(eigfile);
   eigfile.close();
 
   // Allocate intermediate vector
-  mvx.resize(num_participating, Memory_Type::managed);
-  mvy.resize(num_participating, Memory_Type::managed);
-  mvz.resize(num_participating, Memory_Type::managed);
+  mvx.resize(num_participating);
+  mvy.resize(num_participating);
+  mvz.resize(num_participating);
 
   // Allocate modal velocities
-  xdot.resize(num_modes, Memory_Type::managed);
+  xdot.resize(num_modes);
 
   // Allocate modal measured quantities
   size_t jmxyz_size = num_modes * 3;
-  jmx.resize(jmxyz_size, Memory_Type::managed);
-  jmy.resize(jmxyz_size, Memory_Type::managed);
-  jmz.resize(jmxyz_size, Memory_Type::managed);
+  jmx.resize(jmxyz_size);
+  jmy.resize(jmxyz_size);
+  jmz.resize(jmxyz_size);
 
   num_heat_stored = num_modes * NUM_OF_HEAT_COMPONENTS;
-  jm.resize(num_heat_stored, 0.0f, Memory_Type::managed);
+  jm.resize(num_heat_stored, 0.0f);
 
   size_t bin_out_size = num_bins * NUM_OF_HEAT_COMPONENTS;
-  bin_out.resize(bin_out_size, Memory_Type::managed);
+  bin_out.resize(bin_out_size);
+  cpu_bin_out.resize(bin_out_size);
 
   size_t sm_size = num_participating * 3;
-  smx.resize(sm_size, Memory_Type::managed);
-  smy.resize(sm_size, Memory_Type::managed);
-  smz.resize(sm_size, Memory_Type::managed);
+  smx.resize(sm_size);
+  smy.resize(sm_size);
+  smz.resize(sm_size);
 
   // prepare masses
-  sqrtmass.resize(num_participating, Memory_Type::managed);
-  rsqrtmass.resize(num_participating, Memory_Type::managed);
+  sqrtmass.resize(num_participating);
+  rsqrtmass.resize(num_participating);
   gpu_set_mass_terms<<<(num_participating - 1) / BLOCK_SIZE + 1, BLOCK_SIZE>>>(
     num_participating, N1, atom.mass.data(), sqrtmass.data(), rsqrtmass.data());
   GPU_CHECK_KERNEL
@@ -612,17 +687,17 @@ void MODAL_ANALYSIS::end_of_step(
   }
 
   // Compute thermal conductivity and output
-  gpuDeviceSynchronize(); // ensure GPU ready to move data to CPU
+  bin_out.copy_to_host(cpu_bin_out.data());
   FILE* fid = fopen(output_file_position, "a");
   for (int i = 0; i < num_bins; i++) {
     fprintf(
       fid,
       "%g %g %g %g %g\n",
-      bin_out[i],
-      bin_out[i + num_bins],
-      bin_out[i + 2 * num_bins],
-      bin_out[i + 3 * num_bins],
-      bin_out[i + 4 * num_bins]);
+      cpu_bin_out[i],
+      cpu_bin_out[i + num_bins],
+      cpu_bin_out[i + 2 * num_bins],
+      cpu_bin_out[i + 3 * num_bins],
+      cpu_bin_out[i + 4 * num_bins]);
   }
   fflush(fid);
   fclose(fid);

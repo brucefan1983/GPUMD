@@ -83,8 +83,11 @@ private:
   void copy_mass(const GPU_Vector<double>& mass);
   void copy_velocity(const int correlation_step, const GPU_Vector<double>& velocity_per_atom);
   void find_vac(const int correlation_step);
-  void normalize_vac();
-  void output_vac();
-  void find_dos();
+  void normalize_vac(
+    std::vector<double>& vacx, std::vector<double>& vacy, std::vector<double>& vacz);
+  void output_vac(
+    const std::vector<double>& vacx, const std::vector<double>& vacy, const std::vector<double>& vacz);
+  void find_dos(
+    std::vector<double>& vacx, std::vector<double>& vacy, std::vector<double>& vacz);
   void output_dos();
 };

@@ -24,7 +24,15 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <cstring>
+#include <limits>
 #include <vector>
+
+template <typename T>
+static void upload_fcp_data(const std::vector<T>& cpu_data, GPU_Vector<T>& gpu_data)
+{
+  gpu_data.resize(cpu_data.size());
+  gpu_data.copy_from_host(cpu_data.data());
+}
 
 FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box)
 {
@@ -52,16 +60,22 @@ FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box)
   PRINT_SCANF_ERROR(count, 1, "Reading error for force constant potential.");
   printf("    Use the force constant data in %s.\n", file_path);
 
-  fcp_data.u.resize(N * 3);
-  fcp_data.r0.resize(N * 3, Memory_Type::managed);
-  fcp_data.pfv.resize(N * 13);
+  if (N <= 0 || N > std::numeric_limits<int>::max() / 13) {
+    PRINT_INPUT_ERROR("Too many atoms for the FCP array indices.");
+  }
+  fcp_data.u.resize(static_cast<size_t>(N) * 3);
+  fcp_data.pfv.resize(static_cast<size_t>(N) * 13);
   total_force.resize(3);
 
   // read in the equilibrium positions and force constants
-  read_r0(N);
-  read_fc2(N, box);
-  if (order >= 3)
-    read_fc3(N, box);
+  {
+    std::vector<float> r0(static_cast<size_t>(N) * 3);
+    read_r0(N, r0);
+    upload_fcp_data(r0, fcp_data.r0);
+    read_fc2(N, box, r0);
+    if (order >= 3)
+      read_fc3(N, box, r0);
+  }
   if (order >= 4)
     read_fc4(N);
   if (order >= 5)
@@ -72,7 +86,7 @@ FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box)
 
 FCP::~FCP() = default;
 
-void FCP::read_r0(const int N)
+void FCP::read_r0(const int N, std::vector<float>& r0)
 {
   char file[200];
   strcpy(file, file_path);
@@ -81,14 +95,14 @@ void FCP::read_r0(const int N)
 
   for (int n = 0; n < N; n++) {
     int count =
-      fscanf(fid, "%f%f%f", &fcp_data.r0[n], &fcp_data.r0[n + N], &fcp_data.r0[n + N + N]);
+      fscanf(fid, "%f%f%f", &r0[n], &r0[n + N], &r0[n + N * 2]);
     PRINT_SCANF_ERROR(count, 3, "Reading error for r0.in.");
   }
   fclose(fid);
   printf("    Data in r0.in have been read in.\n");
 }
 
-void FCP::read_fc2(const int N, const Box& box)
+void FCP::read_fc2(const int N, const Box& box, const std::vector<float>& r0)
 {
   // reading fcs_order2.in
   char file_fc[200];
@@ -105,15 +119,21 @@ void FCP::read_fc2(const int N, const Box& box)
     PRINT_INPUT_ERROR("number of force constant matrix should > 0.");
   }
 
-  fcp_data.phi2.resize(num_fcs * 9, Memory_Type::managed);
-  for (int n = 0; n < num_fcs; ++n)
-    for (int a = 0; a < 3; ++a)
-      for (int b = 0; b < 3; ++b) {
-        int index = n * 9 + a * 3 + b;
-        int aa, bb; // not used
-        count = fscanf(fid_fc, "%d%d%f", &aa, &bb, &fcp_data.phi2[index]);
-        PRINT_SCANF_ERROR(count, 3, "Reading error for fcs_order2.in.");
-      }
+  if (num_fcs > std::numeric_limits<int>::max() / 9) {
+    PRINT_INPUT_ERROR("Too many force constant matrix elements for order 2.");
+  }
+  {
+    std::vector<float> phi(static_cast<size_t>(num_fcs) * 9);
+    for (int n = 0; n < num_fcs; ++n)
+      for (int a = 0; a < 3; ++a)
+        for (int b = 0; b < 3; ++b) {
+          int index = n * 9 + a * 3 + b;
+          int aa, bb; // not used
+          count = fscanf(fid_fc, "%d%d%f", &aa, &bb, &phi[index]);
+          PRINT_SCANF_ERROR(count, 3, "Reading error for fcs_order2.in.");
+        }
+    upload_fcp_data(phi, fcp_data.phi2);
+  }
 
   // reading clusters_order2.in
   char file_cluster[200];
@@ -129,12 +149,12 @@ void FCP::read_fc2(const int N, const Box& box)
     PRINT_INPUT_ERROR("number of clusters should > 0.");
   }
 
-  fcp_data.i2.resize(number2, Memory_Type::managed);
-  fcp_data.j2.resize(number2, Memory_Type::managed);
-  fcp_data.index2.resize(number2, Memory_Type::managed);
-  fcp_data.xij2.resize(number2, Memory_Type::managed);
-  fcp_data.yij2.resize(number2, Memory_Type::managed);
-  fcp_data.zij2.resize(number2, Memory_Type::managed);
+  std::vector<int> i2(number2);
+  std::vector<int> j2(number2);
+  std::vector<int> index2(number2);
+  std::vector<float> xij2(number2);
+  std::vector<float> yij2(number2);
+  std::vector<float> zij2(number2);
 
   for (int nc = 0; nc < number2; nc++) {
     int i, j, index;
@@ -151,24 +171,31 @@ void FCP::read_fc2(const int N, const Box& box)
       PRINT_INPUT_ERROR("idx_fcs < 0 or >= num_fcs");
     }
 
-    fcp_data.i2[nc] = i;
-    fcp_data.j2[nc] = j;
-    fcp_data.index2[nc] = index;
+    i2[nc] = i;
+    j2[nc] = j;
+    index2[nc] = index;
 
-    double xij2 = fcp_data.r0[j] - fcp_data.r0[i];
-    double yij2 = fcp_data.r0[j + N] - fcp_data.r0[i + N];
-    double zij2 = fcp_data.r0[j + N * 2] - fcp_data.r0[i + N * 2];
-    apply_mic(box, xij2, yij2, zij2);
-    fcp_data.xij2[nc] = xij2 * 0.5;
-    fcp_data.yij2[nc] = yij2 * 0.5;
-    fcp_data.zij2[nc] = zij2 * 0.5;
+    double dx = r0[j] - r0[i];
+    double dy = r0[j + N] - r0[i + N];
+    double dz = r0[j + N * 2] - r0[i + N * 2];
+    apply_mic(box, dx, dy, dz);
+    xij2[nc] = dx * 0.5;
+    yij2[nc] = dy * 0.5;
+    zij2[nc] = dz * 0.5;
   }
+
+  upload_fcp_data(i2, fcp_data.i2);
+  upload_fcp_data(j2, fcp_data.j2);
+  upload_fcp_data(index2, fcp_data.index2);
+  upload_fcp_data(xij2, fcp_data.xij2);
+  upload_fcp_data(yij2, fcp_data.yij2);
+  upload_fcp_data(zij2, fcp_data.zij2);
 
   fclose(fid_fc);
   fclose(fid_cluster);
 }
 
-void FCP::read_fc3(const int N, const Box& box)
+void FCP::read_fc3(const int N, const Box& box, const std::vector<float>& r0)
 {
   // reading fcs_order3.in
   char file_fc[200];
@@ -185,16 +212,22 @@ void FCP::read_fc3(const int N, const Box& box)
     PRINT_INPUT_ERROR("number of force constant matrix should > 0.");
   }
 
-  fcp_data.phi3.resize(num_fcs * 27, Memory_Type::managed);
-  for (int n = 0; n < num_fcs; ++n)
-    for (int a = 0; a < 3; ++a)
-      for (int b = 0; b < 3; ++b)
-        for (int c = 0; c < 3; ++c) {
-          int index = n * 27 + a * 9 + b * 3 + c;
-          int aa, bb, cc; // not used
-          count = fscanf(fid_fc, "%d%d%d%f", &aa, &bb, &cc, &fcp_data.phi3[index]);
-          PRINT_SCANF_ERROR(count, 4, "Reading error for fcs_order3.in.");
-        }
+  if (num_fcs > std::numeric_limits<int>::max() / 27) {
+    PRINT_INPUT_ERROR("Too many force constant matrix elements for order 3.");
+  }
+  {
+    std::vector<float> phi(static_cast<size_t>(num_fcs) * 27);
+    for (int n = 0; n < num_fcs; ++n)
+      for (int a = 0; a < 3; ++a)
+        for (int b = 0; b < 3; ++b)
+          for (int c = 0; c < 3; ++c) {
+            int index = n * 27 + a * 9 + b * 3 + c;
+            int aa, bb, cc; // not used
+            count = fscanf(fid_fc, "%d%d%d%f", &aa, &bb, &cc, &phi[index]);
+            PRINT_SCANF_ERROR(count, 4, "Reading error for fcs_order3.in.");
+          }
+    upload_fcp_data(phi, fcp_data.phi3);
+  }
 
   // reading clusters_order3.in
   char file_cluster[200];
@@ -210,13 +243,13 @@ void FCP::read_fc3(const int N, const Box& box)
     PRINT_INPUT_ERROR("number of clusters should > 0.");
   }
 
-  fcp_data.i3.resize(number3, Memory_Type::managed);
-  fcp_data.j3.resize(number3, Memory_Type::managed);
-  fcp_data.k3.resize(number3, Memory_Type::managed);
-  fcp_data.index3.resize(number3, Memory_Type::managed);
-  fcp_data.xij3.resize(number3, Memory_Type::managed);
-  fcp_data.yij3.resize(number3, Memory_Type::managed);
-  fcp_data.zij3.resize(number3, Memory_Type::managed);
+  std::vector<int> i3(number3);
+  std::vector<int> j3(number3);
+  std::vector<int> k3(number3);
+  std::vector<int> index3(number3);
+  std::vector<float> xij3(number3);
+  std::vector<float> yij3(number3);
+  std::vector<float> zij3(number3);
 
   for (int nc = 0; nc < number3; nc++) {
     int i, j, k, index;
@@ -236,19 +269,27 @@ void FCP::read_fc3(const int N, const Box& box)
       PRINT_INPUT_ERROR("idx_fcs < 0 or >= num_fcs");
     }
 
-    fcp_data.i3[nc] = i;
-    fcp_data.j3[nc] = j;
-    fcp_data.k3[nc] = k;
-    fcp_data.index3[nc] = index;
+    i3[nc] = i;
+    j3[nc] = j;
+    k3[nc] = k;
+    index3[nc] = index;
 
-    double xij3 = fcp_data.r0[j] - fcp_data.r0[i];
-    double yij3 = fcp_data.r0[j + N] - fcp_data.r0[i + N];
-    double zij3 = fcp_data.r0[j + N * 2] - fcp_data.r0[i + N * 2];
-    apply_mic(box, xij3, yij3, zij3);
-    fcp_data.xij3[nc] = xij3 / 3.0;
-    fcp_data.yij3[nc] = yij3 / 3.0;
-    fcp_data.zij3[nc] = zij3 / 3.0;
+    double dx = r0[j] - r0[i];
+    double dy = r0[j + N] - r0[i + N];
+    double dz = r0[j + N * 2] - r0[i + N * 2];
+    apply_mic(box, dx, dy, dz);
+    xij3[nc] = dx / 3.0;
+    yij3[nc] = dy / 3.0;
+    zij3[nc] = dz / 3.0;
   }
+
+  upload_fcp_data(i3, fcp_data.i3);
+  upload_fcp_data(j3, fcp_data.j3);
+  upload_fcp_data(k3, fcp_data.k3);
+  upload_fcp_data(index3, fcp_data.index3);
+  upload_fcp_data(xij3, fcp_data.xij3);
+  upload_fcp_data(yij3, fcp_data.yij3);
+  upload_fcp_data(zij3, fcp_data.zij3);
 
   fclose(fid_fc);
   fclose(fid_cluster);
@@ -271,17 +312,23 @@ void FCP::read_fc4(const int N)
     PRINT_INPUT_ERROR("number of force constant matrix should > 0.");
   }
 
-  fcp_data.phi4.resize(num_fcs * 81, Memory_Type::managed);
-  for (int n = 0; n < num_fcs; ++n)
-    for (int a = 0; a < 3; ++a)
-      for (int b = 0; b < 3; ++b)
-        for (int c = 0; c < 3; ++c)
-          for (int d = 0; d < 3; ++d) {
-            int index = n * 81 + a * 27 + b * 9 + c * 3 + d;
-            int aa, bb, cc, dd; // not used
-            count = fscanf(fid_fc, "%d%d%d%d%f", &aa, &bb, &cc, &dd, &fcp_data.phi4[index]);
-            PRINT_SCANF_ERROR(count, 5, "Reading error for fcs_order4.in.");
-          }
+  if (num_fcs > std::numeric_limits<int>::max() / 81) {
+    PRINT_INPUT_ERROR("Too many force constant matrix elements for order 4.");
+  }
+  {
+    std::vector<float> phi(static_cast<size_t>(num_fcs) * 81);
+    for (int n = 0; n < num_fcs; ++n)
+      for (int a = 0; a < 3; ++a)
+        for (int b = 0; b < 3; ++b)
+          for (int c = 0; c < 3; ++c)
+            for (int d = 0; d < 3; ++d) {
+              int index = n * 81 + a * 27 + b * 9 + c * 3 + d;
+              int aa, bb, cc, dd; // not used
+              count = fscanf(fid_fc, "%d%d%d%d%f", &aa, &bb, &cc, &dd, &phi[index]);
+              PRINT_SCANF_ERROR(count, 5, "Reading error for fcs_order4.in.");
+            }
+    upload_fcp_data(phi, fcp_data.phi4);
+  }
 
   // reading clusters_order4.in
   char file_cluster[200];
@@ -297,12 +344,12 @@ void FCP::read_fc4(const int N)
     PRINT_INPUT_ERROR("number of clusters should > 0.");
   }
 
-  fcp_data.i4.resize(number4, Memory_Type::managed);
-  fcp_data.j4.resize(number4, Memory_Type::managed);
-  fcp_data.k4.resize(number4, Memory_Type::managed);
-  fcp_data.l4.resize(number4, Memory_Type::managed);
-  fcp_data.index4.resize(number4, Memory_Type::managed);
-  fcp_data.weight4.resize(number4, 1.0f, Memory_Type::managed);
+  std::vector<int> i4(number4);
+  std::vector<int> j4(number4);
+  std::vector<int> k4(number4);
+  std::vector<int> l4(number4);
+  std::vector<int> index4(number4);
+  std::vector<float> weight4(number4, 1.0f);
 
   for (int nc = 0; nc < number4; nc++) {
     int i, j, k, l, index;
@@ -334,35 +381,42 @@ void FCP::read_fc4(const int N)
       PRINT_INPUT_ERROR("idx_fcs < 0 or >= num_fcs");
     }
 
-    fcp_data.i4[nc] = i;
-    fcp_data.j4[nc] = j;
-    fcp_data.k4[nc] = k;
-    fcp_data.l4[nc] = l;
-    fcp_data.index4[nc] = index;
+    i4[nc] = i;
+    j4[nc] = j;
+    k4[nc] = k;
+    l4[nc] = l;
+    index4[nc] = index;
 
     // 2^3-1 = 7 cases:
     if (i == j && j != k && k != l) {
-      fcp_data.weight4[nc] /= 2;
+      weight4[nc] /= 2;
     } // 1123
     if (i != j && j == k && k != l) {
-      fcp_data.weight4[nc] /= 2;
+      weight4[nc] /= 2;
     } // 1223
     if (i != j && j != k && k == l) {
-      fcp_data.weight4[nc] /= 2;
+      weight4[nc] /= 2;
     } // 1233
     if (i == j && j != k && k == l) {
-      fcp_data.weight4[nc] /= 4;
+      weight4[nc] /= 4;
     } // 1122
     if (i == j && j == k && k != l) {
-      fcp_data.weight4[nc] /= 6;
+      weight4[nc] /= 6;
     } // 1112
     if (i != j && j == k && k == l) {
-      fcp_data.weight4[nc] /= 6;
+      weight4[nc] /= 6;
     } // 1222
     if (i == j && j == k && k == l) {
-      fcp_data.weight4[nc] /= 24;
+      weight4[nc] /= 24;
     } // 1111
   }
+
+  upload_fcp_data(i4, fcp_data.i4);
+  upload_fcp_data(j4, fcp_data.j4);
+  upload_fcp_data(k4, fcp_data.k4);
+  upload_fcp_data(l4, fcp_data.l4);
+  upload_fcp_data(index4, fcp_data.index4);
+  upload_fcp_data(weight4, fcp_data.weight4);
 
   fclose(fid_fc);
   fclose(fid_cluster);
@@ -385,19 +439,25 @@ void FCP::read_fc5(const int N)
     PRINT_INPUT_ERROR("number of force constant matrix should > 0.");
   }
 
-  fcp_data.phi5.resize(num_fcs * 243, Memory_Type::managed);
-  for (int n = 0; n < num_fcs; ++n)
-    for (int a = 0; a < 3; ++a)
-      for (int b = 0; b < 3; ++b)
-        for (int c = 0; c < 3; ++c)
-          for (int d = 0; d < 3; ++d)
-            for (int e = 0; e < 3; ++e) {
-              int index = n * 243 + a * 81 + b * 27 + c * 9 + d * 3 + e;
-              int aa, bb, cc, dd, ee; // not used
-              count =
-                fscanf(fid_fc, "%d%d%d%d%d%f", &aa, &bb, &cc, &dd, &ee, &fcp_data.phi5[index]);
-              PRINT_SCANF_ERROR(count, 6, "Reading error for fcs_order5.in.");
-            }
+  if (num_fcs > std::numeric_limits<int>::max() / 243) {
+    PRINT_INPUT_ERROR("Too many force constant matrix elements for order 5.");
+  }
+  {
+    std::vector<float> phi(static_cast<size_t>(num_fcs) * 243);
+    for (int n = 0; n < num_fcs; ++n)
+      for (int a = 0; a < 3; ++a)
+        for (int b = 0; b < 3; ++b)
+          for (int c = 0; c < 3; ++c)
+            for (int d = 0; d < 3; ++d)
+              for (int e = 0; e < 3; ++e) {
+                int index = n * 243 + a * 81 + b * 27 + c * 9 + d * 3 + e;
+                int aa, bb, cc, dd, ee; // not used
+                count =
+                  fscanf(fid_fc, "%d%d%d%d%d%f", &aa, &bb, &cc, &dd, &ee, &phi[index]);
+                PRINT_SCANF_ERROR(count, 6, "Reading error for fcs_order5.in.");
+              }
+    upload_fcp_data(phi, fcp_data.phi5);
+  }
 
   // reading clusters_order5.in
   char file_cluster[200];
@@ -413,13 +473,13 @@ void FCP::read_fc5(const int N)
     PRINT_INPUT_ERROR("number of clusters should > 0.");
   }
 
-  fcp_data.i5.resize(number5, Memory_Type::managed);
-  fcp_data.j5.resize(number5, Memory_Type::managed);
-  fcp_data.k5.resize(number5, Memory_Type::managed);
-  fcp_data.l5.resize(number5, Memory_Type::managed);
-  fcp_data.m5.resize(number5, Memory_Type::managed);
-  fcp_data.index5.resize(number5, Memory_Type::managed);
-  fcp_data.weight5.resize(number5, 1.0f, Memory_Type::managed);
+  std::vector<int> i5(number5);
+  std::vector<int> j5(number5);
+  std::vector<int> k5(number5);
+  std::vector<int> l5(number5);
+  std::vector<int> m5(number5);
+  std::vector<int> index5(number5);
+  std::vector<float> weight5(number5, 1.0f);
 
   for (int nc = 0; nc < number5; nc++) {
     int i, j, k, l, m, index;
@@ -457,60 +517,68 @@ void FCP::read_fc5(const int N)
       PRINT_INPUT_ERROR("idx_fcs < 0 or >= num_fcs");
     }
 
-    fcp_data.i5[nc] = i;
-    fcp_data.j5[nc] = j;
-    fcp_data.k5[nc] = k;
-    fcp_data.l5[nc] = l;
-    fcp_data.m5[nc] = m;
-    fcp_data.index5[nc] = index;
+    i5[nc] = i;
+    j5[nc] = j;
+    k5[nc] = k;
+    l5[nc] = l;
+    m5[nc] = m;
+    index5[nc] = index;
 
     // 2^4-1 = 15 cases:
     if (i == j && j != k && k != l && l != m) {
-      fcp_data.weight5[nc] /= 2;
+      weight5[nc] /= 2;
     } // 11234
     if (i != j && j == k && k != l && l != m) {
-      fcp_data.weight5[nc] /= 2;
+      weight5[nc] /= 2;
     } // 12234
     if (i != j && j != k && k == l && l != m) {
-      fcp_data.weight5[nc] /= 2;
+      weight5[nc] /= 2;
     } // 12334
     if (i != j && j != k && k != l && l == m) {
-      fcp_data.weight5[nc] /= 2;
+      weight5[nc] /= 2;
     } // 12344
     if (i == j && j == k && k != l && l != m) {
-      fcp_data.weight5[nc] /= 6;
+      weight5[nc] /= 6;
     } // 11123
     if (i != j && j == k && k == l && l != m) {
-      fcp_data.weight5[nc] /= 6;
+      weight5[nc] /= 6;
     } // 12223
     if (i != j && j != k && k == l && l == m) {
-      fcp_data.weight5[nc] /= 6;
+      weight5[nc] /= 6;
     } // 12333
     if (i == j && j == k && k == l && l != m) {
-      fcp_data.weight5[nc] /= 24;
+      weight5[nc] /= 24;
     } // 11112
     if (i != j && j == k && k == l && l == m) {
-      fcp_data.weight5[nc] /= 24;
+      weight5[nc] /= 24;
     } // 12222
     if (i == j && j == k && k == l && l == m) {
-      fcp_data.weight5[nc] /= 120;
+      weight5[nc] /= 120;
     } // 11111
     if (i == j && j != k && k == l && l != m) {
-      fcp_data.weight5[nc] /= 4;
+      weight5[nc] /= 4;
     } // 11223
     if (i == j && j != k && k != l && l == m) {
-      fcp_data.weight5[nc] /= 4;
+      weight5[nc] /= 4;
     } // 11233
     if (i != j && j == k && k != l && l == m) {
-      fcp_data.weight5[nc] /= 4;
+      weight5[nc] /= 4;
     } // 12233
     if (i == j && j != k && k == l && l == m) {
-      fcp_data.weight5[nc] /= 12;
+      weight5[nc] /= 12;
     } // 11222
     if (i == j && j == k && k != l && l == m) {
-      fcp_data.weight5[nc] /= 12;
+      weight5[nc] /= 12;
     } // 11122
   }
+
+  upload_fcp_data(i5, fcp_data.i5);
+  upload_fcp_data(j5, fcp_data.j5);
+  upload_fcp_data(k5, fcp_data.k5);
+  upload_fcp_data(l5, fcp_data.l5);
+  upload_fcp_data(m5, fcp_data.m5);
+  upload_fcp_data(index5, fcp_data.index5);
+  upload_fcp_data(weight5, fcp_data.weight5);
 
   fclose(fid_fc);
   fclose(fid_cluster);
@@ -533,20 +601,26 @@ void FCP::read_fc6(const int N)
     PRINT_INPUT_ERROR("number of force constant matrix should > 0.");
   }
 
-  fcp_data.phi6.resize(num_fcs * 729, Memory_Type::managed);
-  for (int n = 0; n < num_fcs; ++n)
-    for (int a = 0; a < 3; ++a)
-      for (int b = 0; b < 3; ++b)
-        for (int c = 0; c < 3; ++c)
-          for (int d = 0; d < 3; ++d)
-            for (int e = 0; e < 3; ++e)
-              for (int f = 0; f < 3; ++f) {
-                int index = n * 729 + a * 243 + b * 81 + c * 27 + d * 9 + e * 3 + f;
-                int aa, bb, cc, dd, ee, ff; // not used
-                count = fscanf(
-                  fid_fc, "%d%d%d%d%d%d%f", &aa, &bb, &cc, &dd, &ee, &ff, &fcp_data.phi6[index]);
-                PRINT_SCANF_ERROR(count, 7, "Reading error for fcs_order6.in.");
-              }
+  if (num_fcs > std::numeric_limits<int>::max() / 729) {
+    PRINT_INPUT_ERROR("Too many force constant matrix elements for order 6.");
+  }
+  {
+    std::vector<float> phi(static_cast<size_t>(num_fcs) * 729);
+    for (int n = 0; n < num_fcs; ++n)
+      for (int a = 0; a < 3; ++a)
+        for (int b = 0; b < 3; ++b)
+          for (int c = 0; c < 3; ++c)
+            for (int d = 0; d < 3; ++d)
+              for (int e = 0; e < 3; ++e)
+                for (int f = 0; f < 3; ++f) {
+                  int index = n * 729 + a * 243 + b * 81 + c * 27 + d * 9 + e * 3 + f;
+                  int aa, bb, cc, dd, ee, ff; // not used
+                  count = fscanf(
+                    fid_fc, "%d%d%d%d%d%d%f", &aa, &bb, &cc, &dd, &ee, &ff, &phi[index]);
+                  PRINT_SCANF_ERROR(count, 7, "Reading error for fcs_order6.in.");
+                }
+    upload_fcp_data(phi, fcp_data.phi6);
+  }
 
   // reading clusters_order6.in
   char file_cluster[200];
@@ -562,14 +636,14 @@ void FCP::read_fc6(const int N)
     PRINT_INPUT_ERROR("number of clusters should > 0.");
   }
 
-  fcp_data.i6.resize(number6, Memory_Type::managed);
-  fcp_data.j6.resize(number6, Memory_Type::managed);
-  fcp_data.k6.resize(number6, Memory_Type::managed);
-  fcp_data.l6.resize(number6, Memory_Type::managed);
-  fcp_data.m6.resize(number6, Memory_Type::managed);
-  fcp_data.n6.resize(number6, Memory_Type::managed);
-  fcp_data.index6.resize(number6, Memory_Type::managed);
-  fcp_data.weight6.resize(number6, 1.0f, Memory_Type::managed);
+  std::vector<int> i6(number6);
+  std::vector<int> j6(number6);
+  std::vector<int> k6(number6);
+  std::vector<int> l6(number6);
+  std::vector<int> m6(number6);
+  std::vector<int> n6(number6);
+  std::vector<int> index6(number6);
+  std::vector<float> weight6(number6, 1.0f);
 
   for (int nc = 0; nc < number6; nc++) {
     int i, j, k, l, m, n, index;
@@ -613,109 +687,118 @@ void FCP::read_fc6(const int N)
       PRINT_INPUT_ERROR("idx_fcs < 0 or >= num_fcs");
     }
 
-    fcp_data.i6[nc] = i;
-    fcp_data.j6[nc] = j;
-    fcp_data.k6[nc] = k;
-    fcp_data.l6[nc] = l;
-    fcp_data.m6[nc] = m;
-    fcp_data.n6[nc] = n;
-    fcp_data.index6[nc] = index;
+    i6[nc] = i;
+    j6[nc] = j;
+    k6[nc] = k;
+    l6[nc] = l;
+    m6[nc] = m;
+    n6[nc] = n;
+    index6[nc] = index;
 
     // 2^5-1 = 31 cases:
     if (i == j && j != k && k != l && l != m && m != n) {
-      fcp_data.weight6[nc] /= 2;
+      weight6[nc] /= 2;
     } // 112345
     if (i != j && j == k && k != l && l != m && m != n) {
-      fcp_data.weight6[nc] /= 2;
+      weight6[nc] /= 2;
     } // 122345
     if (i != j && j != k && k == l && l != m && m != n) {
-      fcp_data.weight6[nc] /= 2;
+      weight6[nc] /= 2;
     } // 123345
     if (i != j && j != k && k != l && l == m && m != n) {
-      fcp_data.weight6[nc] /= 2;
+      weight6[nc] /= 2;
     } // 123445
     if (i != j && j != k && k != l && l != m && m == n) {
-      fcp_data.weight6[nc] /= 2;
+      weight6[nc] /= 2;
     } // 123455
     if (i == j && j == k && k != l && l != m && m != n) {
-      fcp_data.weight6[nc] /= 6;
+      weight6[nc] /= 6;
     } // 111234
     if (i != j && j == k && k == l && l != m && m != n) {
-      fcp_data.weight6[nc] /= 6;
+      weight6[nc] /= 6;
     } // 122234
     if (i != j && j != k && k == l && l == m && m != n) {
-      fcp_data.weight6[nc] /= 6;
+      weight6[nc] /= 6;
     } // 123334
     if (i != j && j != k && k != l && l == m && m == n) {
-      fcp_data.weight6[nc] /= 6;
+      weight6[nc] /= 6;
     } // 123444
     if (i == j && j == k && k == l && l != m && m != n) {
-      fcp_data.weight6[nc] /= 24;
+      weight6[nc] /= 24;
     } // 111123
     if (i != j && j == k && k == l && l == m && m != n) {
-      fcp_data.weight6[nc] /= 24;
+      weight6[nc] /= 24;
     } // 122223
     if (i != j && j != k && k == l && l == m && m == n) {
-      fcp_data.weight6[nc] /= 24;
+      weight6[nc] /= 24;
     } // 122223
     if (i == j && j == k && k == l && l == m && m != n) {
-      fcp_data.weight6[nc] /= 120;
+      weight6[nc] /= 120;
     } // 111112
     if (i != j && j == k && k == l && l == m && m == n) {
-      fcp_data.weight6[nc] /= 120;
+      weight6[nc] /= 120;
     } // 122222
     if (i == j && j == k && k == l && l == m && m == n) {
-      fcp_data.weight6[nc] /= 720;
+      weight6[nc] /= 720;
     } // 111111
     if (i == j && j != k && k == l && l != m && m != n) {
-      fcp_data.weight6[nc] /= 4;
+      weight6[nc] /= 4;
     } // 112234
     if (i == j && j != k && k != l && l == m && m != n) {
-      fcp_data.weight6[nc] /= 4;
+      weight6[nc] /= 4;
     } // 112334
     if (i == j && j != k && k != l && l != m && m == n) {
-      fcp_data.weight6[nc] /= 4;
+      weight6[nc] /= 4;
     } // 112344
     if (i != j && j == k && k != l && l == m && m != n) {
-      fcp_data.weight6[nc] /= 4;
+      weight6[nc] /= 4;
     } // 122334
     if (i != j && j == k && k != l && l != m && m == n) {
-      fcp_data.weight6[nc] /= 4;
+      weight6[nc] /= 4;
     } // 122344
     if (i != j && j != k && k == l && l != m && m == n) {
-      fcp_data.weight6[nc] /= 4;
+      weight6[nc] /= 4;
     } // 123344
     if (i == j && j != k && k == l && l == m && m != n) {
-      fcp_data.weight6[nc] /= 12;
+      weight6[nc] /= 12;
     } // 112223
     if (i == j && j != k && k != l && l == m && m == n) {
-      fcp_data.weight6[nc] /= 12;
+      weight6[nc] /= 12;
     } // 112333
     if (i != j && j == k && k != l && l == m && m == n) {
-      fcp_data.weight6[nc] /= 12;
+      weight6[nc] /= 12;
     } // 122333
     if (i == j && j == k && k != l && l == m && m != n) {
-      fcp_data.weight6[nc] /= 12;
+      weight6[nc] /= 12;
     } // 111223
     if (i == j && j == k && k != l && l != m && m == n) {
-      fcp_data.weight6[nc] /= 12;
+      weight6[nc] /= 12;
     } // 111233
     if (i != j && j == k && k == l && l != m && m == n) {
-      fcp_data.weight6[nc] /= 12;
+      weight6[nc] /= 12;
     } // 122233
     if (i == j && j != k && k == l && l == m && m == n) {
-      fcp_data.weight6[nc] /= 48;
+      weight6[nc] /= 48;
     } // 112222
     if (i == j && j == k && k == l && l != m && m == n) {
-      fcp_data.weight6[nc] /= 48;
+      weight6[nc] /= 48;
     } // 111122
     if (i == j && j == k && k != l && l == m && m == n) {
-      fcp_data.weight6[nc] /= 36;
+      weight6[nc] /= 36;
     } // 111222
     if (i == j && j != k && k == l && l != m && m == n) {
-      fcp_data.weight6[nc] /= 8;
+      weight6[nc] /= 8;
     } // 112233
   }
+
+  upload_fcp_data(i6, fcp_data.i6);
+  upload_fcp_data(j6, fcp_data.j6);
+  upload_fcp_data(k6, fcp_data.k6);
+  upload_fcp_data(l6, fcp_data.l6);
+  upload_fcp_data(m6, fcp_data.m6);
+  upload_fcp_data(n6, fcp_data.n6);
+  upload_fcp_data(index6, fcp_data.index6);
+  upload_fcp_data(weight6, fcp_data.weight6);
 
   fclose(fid_fc);
   fclose(fid_cluster);

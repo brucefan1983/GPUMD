@@ -20,6 +20,7 @@ Major contributors:
 
 #include "extrapolation.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <limits>
 
 #define PRINT_RUNTIME_ERROR(text)                                                                  \
   do {                                                                                             \
@@ -126,8 +127,13 @@ void Extrapolation::pre_run(
   nep_extrapolation.reset(new NEP_Extrapolation(nep_file_name.c_str(), atom));
   B_size_per_atom = nep_extrapolation->get_B_size_per_atom();
   printf("The length of B vector for each atom: %d\n", B_size_per_atom);
-  gamma_full.resize(B_size_per_atom * N);
-  gamma.resize(N, Memory_Type::managed);
+  if (N <= 0 || B_size_per_atom <= 0 ||
+      N > std::numeric_limits<int>::max() / B_size_per_atom) {
+    PRINT_INPUT_ERROR("Too many elements for the extrapolation array indices.");
+  }
+  gamma_full.resize(static_cast<size_t>(N) * B_size_per_atom);
+  gamma.resize(N);
+  cpu_gamma.resize(N);
   this->atom = &atom;
   this->box = &box;
   f = my_fopen("extrapolation_dump.xyz", "a");
@@ -135,13 +141,15 @@ void Extrapolation::pre_run(
   blas_A.resize(N);
   blas_x.resize(N);
   blas_y.resize(N);
-  cpu_blas_A.resize(N);
+  cpu_blas_A.assign(N, nullptr);
+  asi_list.clear();
   cpu_blas_x.resize(N);
   cpu_blas_y.resize(N);
   load_asi();
   for (int i = 0; i < N; i++) {
-    cpu_blas_x[i] = nep_extrapolation->get_B_projection() + i * B_size_per_atom;
-    cpu_blas_y[i] = gamma_full.data() + i * B_size_per_atom;
+    const size_t offset = static_cast<size_t>(i) * B_size_per_atom;
+    cpu_blas_x[i] = nep_extrapolation->get_B_projection() + offset;
+    cpu_blas_y[i] = gamma_full.data() + offset;
   }
   blas_A.copy_from_host(cpu_blas_A.data());
   blas_x.copy_from_host(cpu_blas_x.data());
@@ -172,29 +180,50 @@ void Extrapolation::load_asi()
     while (f >> token) {
       const std::string element = token;
       const int type_of_atom = atom->get_type(element);
-      f >> token;
-      int shape1 = std::stoi(token);
-      f >> token;
-      int shape2 = std::stoi(token);
-      int B_size = shape1 * shape2;
+      int shape1, shape2;
+      if (!(f >> shape1 >> shape2) || shape1 <= 0 || shape2 <= 0) {
+        PRINT_INPUT_ERROR("Invalid matrix dimensions in ASI file.");
+      }
+      if (type_of_atom >= 0 && (shape1 != B_size_per_atom || shape2 != B_size_per_atom)) {
+        PRINT_INPUT_ERROR("ASI matrix dimensions do not match the NEP projection size.");
+      }
+      const size_t B_size = static_cast<size_t>(shape1) * shape2;
+      if (B_size > std::vector<double>().max_size()) {
+        PRINT_INPUT_ERROR("ASI matrix is too large.");
+      }
       printf(
         "    Loading the ASI of %s (%d): shape %d x %d, ",
         element.c_str(),
         type_of_atom,
         shape1,
         shape2);
-      asi_list.emplace_back(
-        std::unique_ptr<GPU_Vector<double>>(new GPU_Vector<double>(B_size, Memory_Type::managed)));
-      auto& asi = asi_list.back();
-      for (int i = 0; i < B_size; ++i) {
-        f >> (*asi)[i];
+      std::vector<double> cpu_asi(B_size);
+      for (size_t i = 0; i < B_size; ++i) {
+        if (!(f >> cpu_asi[i]) || !std::isfinite(cpu_asi[i])) {
+          PRINT_INPUT_ERROR("Invalid or incomplete matrix data in ASI file.");
+        }
       }
-      printf("[%f %f ... %f]\n", (*asi)[0], (*asi)[1], (*asi)[B_size - 1]);
+      if (B_size == 1) {
+        printf("[%f]\n", cpu_asi[0]);
+      } else {
+        printf("[%f %f ... %f]\n", cpu_asi[0], cpu_asi[1], cpu_asi.back());
+      }
 
+      // ASI files may contain additional elements absent from the model.
+      if (type_of_atom < 0)
+        continue;
+      asi_list.emplace_back(std::make_unique<GPU_Vector<double>>(B_size));
+      auto& asi = asi_list.back();
+      asi->copy_from_host(cpu_asi.data());
       for (int j = 0; j < atom->number_of_atoms; j++) {
         if (atom->cpu_type[j] == type_of_atom) {
           cpu_blas_A[j] = asi->data();
         }
+      }
+    }
+    for (const auto* matrix : cpu_blas_A) {
+      if (matrix == nullptr) {
+        PRINT_INPUT_ERROR("ASI file is missing a matrix for an atom type in model.xyz.");
       }
     }
     printf("ASI successfully loaded!\n");
@@ -219,8 +248,8 @@ void Extrapolation::end_of_step(
     calculate_gamma();
     max_gamma = 0;
     for (int i = 0; i < atom.number_of_atoms; i++) {
-      if (gamma[i] > max_gamma)
-        max_gamma = gamma[i];
+      if (cpu_gamma[i] > max_gamma)
+        max_gamma = cpu_gamma[i];
     }
     if (max_gamma > gamma_high) {
       dump();
@@ -279,7 +308,8 @@ void Extrapolation::calculate_gamma()
 
   gpu_calculate_max_gamma<<<(N - 1) / 128 + 1, 128>>>(
     gamma_full.data(), gamma.data(), N, B_size_per_atom);
-  CHECK(gpuDeviceSynchronize());
+  GPU_CHECK_KERNEL
+  gamma.copy_to_host(cpu_gamma.data());
 }
 
 void Extrapolation::dump()
@@ -320,6 +350,6 @@ void Extrapolation::dump()
     for (int d = 0; d < 3; ++d) {
       fprintf(f, " %.8f", atom->cpu_position_per_atom[n + num_atoms_total * d]);
     }
-    fprintf(f, " %8f\n", gamma[n]);
+    fprintf(f, " %8f\n", cpu_gamma[n]);
   }
 }

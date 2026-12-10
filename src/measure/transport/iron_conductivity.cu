@@ -152,9 +152,9 @@ void IC::pre_run(
   x_.resize(num_atoms_ * num_correlation_steps_);
   y_.resize(num_atoms_ * num_correlation_steps_);
   z_.resize(num_atoms_ * num_correlation_steps_);
-  msdx_.resize(num_correlation_steps_, 0.0, Memory_Type::managed);
-  msdy_.resize(num_correlation_steps_, 0.0, Memory_Type::managed);
-  msdz_.resize(num_correlation_steps_, 0.0, Memory_Type::managed);
+  msdx_.resize(num_correlation_steps_, 0.0);
+  msdy_.resize(num_correlation_steps_, 0.0);
+  msdz_.resize(num_correlation_steps_, 0.0);
 
   volume_ = box.get_volume();
   num_time_origins_ = 0;
@@ -213,7 +213,12 @@ void IC::end_of_step(
 
 void IC::write(const char* filename, const double temperature)
 {
-  CHECK(gpuDeviceSynchronize());
+  std::vector<double> cpu_msdx(msdx_.size());
+  std::vector<double> cpu_msdy(msdy_.size());
+  std::vector<double> cpu_msdz(msdz_.size());
+  msdx_.copy_to_host(cpu_msdx.data());
+  msdy_.copy_to_host(cpu_msdy.data());
+  msdz_.copy_to_host(cpu_msdz.data());
 
   std::vector<double> ic_x(num_correlation_steps_, 0.0);
   std::vector<double> ic_y(num_correlation_steps_, 0.0);
@@ -227,9 +232,9 @@ void IC::write(const char* filename, const double temperature)
   }
 
   for (int nc = 1; nc < num_correlation_steps_; nc++) {
-    ic_x[nc] = (msdx_[nc] - msdx_[nc - 1]) * factor;
-    ic_y[nc] = (msdy_[nc] - msdy_[nc - 1]) * factor;
-    ic_z[nc] = (msdz_[nc] - msdz_[nc - 1]) * factor;
+    ic_x[nc] = (cpu_msdx[nc] - cpu_msdx[nc - 1]) * factor;
+    ic_y[nc] = (cpu_msdy[nc] - cpu_msdy[nc - 1]) * factor;
+    ic_z[nc] = (cpu_msdz[nc] - cpu_msdz[nc - 1]) * factor;
   }
 
   FILE* fid = fopen(filename, "a");

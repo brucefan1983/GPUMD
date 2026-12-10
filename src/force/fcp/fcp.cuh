@@ -17,6 +17,7 @@
 #include "force/potential.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
+#include <vector>
 
 struct FCP_Data {
   GPU_Vector<int> i2, j2, index2;
@@ -50,9 +51,9 @@ protected:
   char file_path[200];
   FCP_Data fcp_data;
   GPU_Vector<double> total_force;
-  void read_r0(const int N);
-  void read_fc2(const int N, const Box& box);
-  void read_fc3(const int N, const Box& box);
+  void read_r0(const int N, std::vector<float>& r0);
+  void read_fc2(const int N, const Box& box, const std::vector<float>& r0);
+  void read_fc3(const int N, const Box& box, const std::vector<float>& r0);
   void read_fc4(const int N);
   void read_fc5(const int N);
   void read_fc6(const int N);

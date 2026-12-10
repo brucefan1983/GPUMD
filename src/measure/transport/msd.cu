@@ -242,12 +242,12 @@ void MSD::pre_run(
   x_.resize(num_atoms_ * num_correlation_steps_);
   y_.resize(num_atoms_ * num_correlation_steps_);
   z_.resize(num_atoms_ * num_correlation_steps_);
-  msdx_.resize(num_correlation_steps_ * num_groups_, 0.0, Memory_Type::managed);
-  msdy_.resize(num_correlation_steps_ * num_groups_, 0.0, Memory_Type::managed);
-  msdz_.resize(num_correlation_steps_ * num_groups_, 0.0, Memory_Type::managed);
-  msdx_out_.resize(num_correlation_steps_ * num_groups_, 0.0, Memory_Type::managed);
-  msdy_out_.resize(num_correlation_steps_ * num_groups_, 0.0, Memory_Type::managed);
-  msdz_out_.resize(num_correlation_steps_ * num_groups_, 0.0, Memory_Type::managed);
+  msdx_.resize(num_correlation_steps_ * num_groups_, 0.0);
+  msdy_.resize(num_correlation_steps_ * num_groups_, 0.0);
+  msdz_.resize(num_correlation_steps_ * num_groups_, 0.0);
+  msdx_out_.resize(msdx_.size());
+  msdy_out_.resize(msdy_.size());
+  msdz_out_.resize(msdz_.size());
 
   num_time_origins_ = 0;
 }
@@ -346,7 +346,9 @@ void MSD::end_of_step(
 
 void MSD::write(const char* filename)
 {
-  CHECK(gpuDeviceSynchronize()); // needed for pre-Pascal GPU
+  msdx_.copy_to_host(msdx_out_.data());
+  msdy_.copy_to_host(msdy_out_.data());
+  msdz_.copy_to_host(msdz_out_.data());
 
   std::vector<double> sdc_x(num_correlation_steps_ * num_groups_, 0.0);
   std::vector<double> sdc_y(num_correlation_steps_ * num_groups_, 0.0);
@@ -365,9 +367,9 @@ void MSD::write(const char* filename)
 
     int group_index = group_id * num_correlation_steps_;
     for (int nc = group_index + 0; nc < group_index + num_correlation_steps_; nc++) {
-      msdx_out_[nc] = msdx_[nc] * msd_scaler;
-      msdy_out_[nc] = msdy_[nc] * msd_scaler;
-      msdz_out_[nc] = msdz_[nc] * msd_scaler;
+      msdx_out_[nc] *= msd_scaler;
+      msdy_out_[nc] *= msd_scaler;
+      msdz_out_[nc] *= msd_scaler;
     }
 
     const double dt2inv = 0.5 / dt_in_natural_units_;
