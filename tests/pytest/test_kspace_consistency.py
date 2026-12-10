@@ -6,7 +6,7 @@ evaluates the same structure with both methods directly and checks they agree wi
 enough to reflect PPPM being a genuine, expected approximation to Ewald (not floating-point
 noise, so this tolerance is not meant to be tightened toward TOLERANCES the way other comparisons
 in this suite are) -- a *relative* approximation-quality check, complementary to
-test_regression.py's golden-file regression for each method's own output against frozen
+test_potential_reference.py's golden-file regression for each method's own output against frozen
 reference data (which catches a regression in either implementation individually, not just their
 mutual disagreement).
 

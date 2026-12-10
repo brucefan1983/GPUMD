@@ -72,7 +72,7 @@ The regular pytest suite covers magnetic models together with other NEP models,
 ensemble algorithms, output/restart and minimization tests:
 
 ```sh
-python3 -m pytest -q tests/pytest/test_regression.py \
+python3 -m pytest -q tests/pytest/test_potential_reference.py \
   tests/pytest/test_nep_model_consistency.py tests/pytest/test_ensembles.py \
   tests/pytest/test_io_dump_commands.py tests/pytest/test_io_basic_setup.py \
   -k 'spin or tspin or sib or glsd or corrector_preserves_force_modifiers or lattice_fire'

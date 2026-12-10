@@ -56,14 +56,6 @@ def _check_dpdt_format(path):
     assert data.shape[1] == 7
 
 
-def _check_elastic_format(path):
-    # elastic.out has no dedicated doc/gpumd/output_files/ entry; format observed directly
-    # against the real binary: a '# Elastic Constants Matrix (GPa):' comment line followed by a
-    # 6x6 matrix (Voigt notation).
-    data = np.loadtxt(path, comments='#')
-    assert data.shape == (6, 6)
-
-
 COMPUTE_COMMAND_CASES = [
     CommandIOCase(
         # The sampling interval may not exceed the number of steps of the run, so it is tied to
@@ -131,11 +123,6 @@ COMPUTE_COMMAND_CASES = [
         expected_output_files=['cohesive.out'], parse_check=lambda p: _check_columns(p, ncols=2)),
 ]
 
-COMPUTE_ELASTIC_CASE = CommandIOCase(
-    name='compute_elastic', skip_base_block=True, run_in_lines=[('compute_elastic', 0.01)],
-    expected_output_files=['elastic.out'], parse_check=_check_elastic_format)
-
-
 _COMMANDS = {case.name: case for case in COMPUTE_COMMAND_CASES}
 
 
@@ -154,14 +141,12 @@ _COMPUTE_CASES = [
     _combined('transport', 'compute_msd', 'compute_sdc', 'compute_dos'),
     _combined('local', 'compute_orientorder', 'compute', 'compute_chunk'),
     _COMMANDS['compute_cohesive'],
-    COMPUTE_ELASTIC_CASE,
 ]
 _COMPUTE_MODELS = {
     'structure': (_C, _Q1, _WATER_Q2),
     'transport': (_C, _Q1, _WATER_Q2),
     'local': (_BTO, _WATER_Q2),
     'compute_cohesive': (_C,),
-    'compute_elastic': (_C,),
 }
 
 
@@ -266,3 +251,31 @@ def test_invalid_angular_rdf_options_are_rejected(
     assert result.returncode != 0, f'compute_angular_rdf {options} unexpectedly succeeded'
     assert expected_message in output, (
         f'compute_angular_rdf {options} did not report {expected_message!r}\n{output}')
+
+def test_elastic_cubic_symmetry(tmp_path, gpumd_command):
+    """A relaxed cubic SW silicon crystal has three independent elastic constants."""
+    from pathlib import Path
+    import shutil
+    import subprocess
+
+    root = Path(__file__).resolve().parents[2]
+    fixture = root / 'tests/regression/gpumd/fixtures/systems/t10_si_elastic.xyz'
+    shutil.copyfile(fixture, tmp_path / 'model.xyz')
+    shutil.copyfile(root / 'potentials/sw/Si_Stillinger_1985.txt', tmp_path / 'potential.txt')
+    (tmp_path / 'run.in').write_text('potential potential.txt\ncompute_elastic 0.01\n')
+    result = subprocess.run([gpumd_command], cwd=tmp_path, capture_output=True, text=True,
+                            timeout=300)
+    assert result.returncode == 0, result.stdout + result.stderr
+    C = np.loadtxt(tmp_path / 'elastic.out')
+    assert C.shape == (6, 6) and np.isfinite(C).all()
+    # Cubic symmetry and positive elastic energy. The finite deformation
+    # method has strain/truncation and force-minimization errors. These are
+    # symmetry checks, not a new tolerance for the differential comparison.
+    c11 = np.diag(C)[:3].mean()
+    c12 = np.array([C[i, j] for i in range(3) for j in range(3) if i != j]).mean()
+    c44 = np.diag(C)[3:].mean()
+    reference = np.zeros((6, 6))
+    reference[:3, :3] = c12
+    np.fill_diagonal(reference, [c11] * 3 + [c44] * 3)
+    np.testing.assert_allclose(C, reference, rtol=0.02, atol=1.0)
+    assert c11 > abs(c12) and c11 + 2 * c12 > 0 and c44 > 0

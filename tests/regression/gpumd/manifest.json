@@ -36,6 +36,162 @@
     "ti_liquid"
   ],
   "fixtures": {
+    "t10_eam_dai_cu": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_eam_dai_cu.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/eam/Cu_Dai_2006.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "t10_eam_alloy_cuni": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_eam_alloy_cuni.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/eam/CuNi.eam.alloy",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "t10_adp_ta": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_adp_ta.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/adp/Ta.adp.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "t10_meam_ge": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_meam_ge.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/meam/Ge/meam.txt",
+          "target": "potential.txt"
+        },
+        {
+          "source": "repo:potentials/meam/Ge/library.meam",
+          "target": "library.meam"
+        },
+        {
+          "source": "repo:potentials/meam/Ge/Ge.meam",
+          "target": "Ge.meam"
+        }
+      ]
+    },
+    "t10_sw_si": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_sw_si.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/sw/Si_Stillinger_1985.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "t10_tersoff_mini_si": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_tersoff_mini_si.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/tersoff/Si_Fan_2019.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "t10_tersoff_1988_c": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_tersoff_1988_c.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/t10_tersoff1988.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "t10_qnep3": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_long_range_ttt.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/t10_qnep3.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "t10_nep_vdw": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_long_range_ttt.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/t10_nep_vdw.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "t10_qnep3_vdw": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_long_range_ttt.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/t10_qnep3_vdw.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "t10_lj_modal": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_lj_modal.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/neighbor_alias_lj.txt",
+          "target": "potential.txt"
+        },
+        {
+          "source": "package:gpumd/fixtures/systems/t10_lj_eigenvector.in",
+          "target": "eigenvector.in"
+        }
+      ]
+    },
+    "t10_elastic_si": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_si_elastic.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/sw/Si_Stillinger_1985.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
     "cu": {
       "stage": [
         {
@@ -552,6 +708,307 @@
     "the ti_as manual example gives tswitch without the required matching tequil"
   ],
   "cases": [
+    {
+      "id": "t10_eam_dai_cu",
+      "description": "eam-dai-2006: perturbed crystal, NVE energy, forces, atomic virial and heat current",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_eam_dai_cu",
+      "input": "package:gpumd/cases/coverage/t10_classical_nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:eam-dai-2006"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_eam_alloy_cuni",
+      "description": "eam-alloy: perturbed crystal, NVE energy, forces, atomic virial and heat current",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_eam_alloy_cuni",
+      "input": "package:gpumd/cases/coverage/t10_classical_nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:eam-alloy"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_adp_ta",
+      "description": "adp: perturbed crystal, NVE energy, forces, atomic virial and heat current",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_adp_ta",
+      "input": "package:gpumd/cases/coverage/t10_classical_nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:adp"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_meam_ge",
+      "description": "meam: perturbed crystal, NVE energy, forces, atomic virial and heat current",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_meam_ge",
+      "input": "package:gpumd/cases/coverage/t10_classical_nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:meam"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical",
+      "comparisons": {
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0.0,
+          "atol": 1e-12,
+          "reason": "MEAM accumulates force and atomic virial contributions using unordered FP64 atomicAdd. Absolute bound for last-bit roundoff in this double-precision trajectory output."
+        }
+      }
+    },
+    {
+      "id": "t10_sw_si",
+      "description": "sw: perturbed crystal, NVE energy, forces, atomic virial and heat current",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_sw_si",
+      "input": "package:gpumd/cases/coverage/t10_classical_nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:sw"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_tersoff_mini_si",
+      "description": "tersoff-mini: perturbed crystal, NVE energy, forces, atomic virial and heat current",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_tersoff_mini_si",
+      "input": "package:gpumd/cases/coverage/t10_classical_nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:tersoff-mini"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_tersoff_1988_c",
+      "description": "tersoff-1988: perturbed crystal, NVE energy, forces, atomic virial and heat current",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_tersoff_1988_c",
+      "input": "package:gpumd/cases/coverage/t10_classical_nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:tersoff-1988"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_qnep3_ttt",
+      "description": "qnep3: ordinary 3D periodic MD with Ewald and heat-current consumers",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_qnep3",
+      "input": "package:gpumd/cases/coverage/t10_qnep3_ttt.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:qnep",
+        "command:kspace-ewald",
+        "command:compute_ic",
+        "potential:qnep3"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz",
+        "compute.out",
+        "ic.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_nep_vdw_ttt",
+      "description": "nep_vdw: ordinary 3D periodic MD with Ewald and heat-current consumers",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_nep_vdw",
+      "input": "package:gpumd/cases/coverage/t10_nep_vdw_ttt.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:nep_vdw",
+        "command:kspace-ewald"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_qnep3_vdw_ttt",
+      "description": "qnep3_vdw: ordinary 3D periodic MD with Ewald and heat-current consumers",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_qnep3_vdw",
+      "input": "package:gpumd/cases/coverage/t10_qnep3_vdw_ttt.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:qnep3_vdw",
+        "command:kspace-ewald"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_gkma",
+      "description": "GKMA of a perturbed LJ tetrahedron using analytic normal modes",
+      "suites": [
+        "transport",
+        "full"
+      ],
+      "fixture": "t10_lj_modal",
+      "input": "package:gpumd/cases/coverage/t10_gkma.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:lj",
+        "command:compute_gkma"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "heatmode.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_hnema",
+      "description": "HNEMA of a perturbed LJ tetrahedron using the same normal modes",
+      "suites": [
+        "transport",
+        "full"
+      ],
+      "fixture": "t10_lj_modal",
+      "input": "package:gpumd/cases/coverage/t10_hnema.in",
+      "covers": [
+        "ensemble:nvt_nhc",
+        "potential:lj",
+        "command:compute_hnema"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "kappamode.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_elastic_si",
+      "description": "Cubic equilibrium SW silicon elastic tensor",
+      "suites": [
+        "static",
+        "full"
+      ],
+      "fixture": "t10_elastic_si",
+      "input": "package:gpumd/cases/coverage/t10_elastic_si.in",
+      "covers": [
+        "potential:sw",
+        "command:compute_elastic"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "elastic.out"
+      ],
+      "input_style": "canonical"
+    },
     {
       "id": "neighbor_alias_aliased",
       "description": "Periodic cell aliases do not duplicate a neighbor candidate",

@@ -177,7 +177,7 @@ def make_bulk_water():
 
 
 def make_bulk_bazro3():
-    """40-atom cubic BaZrO3 cell, pre-rattled. Used by test_regression.py and
+    """40-atom cubic BaZrO3 cell, pre-rattled. Used by test_potential_reference.py and
     test_io_tnep_commands.py, not part of _STRUCTURE_BUILDERS/the structure x model_type matrix
     used elsewhere, since both consumers pair it with one specific model rather than sweeping
     it across every model_type. No embedded energy/forces/stress -- species and positions
@@ -238,7 +238,7 @@ def make_gpunep(model_path, gpumd_command, model_type):
     whatever invariance is actually being checked.
 
     GPUMD's own PPPM-vs-Ewald agreement is validated directly in test_kspace_consistency.py
-    (relative comparison) and test_regression.py (each method against its own golden data), not
+    (relative comparison) and test_potential_reference.py (each method against its own golden data), not
     routed around here -- this helper exists so that comparisons against a transformed copy of
     the same structure aren't also, incidentally, comparisons between two different
     reciprocal-space methods.

@@ -468,6 +468,7 @@ def test_numeric_exceptions_are_explicit_per_output():
         )
     }
     expected = {
+        "t10_meam_ge": {"state.xyz": (0.0, 1e-12)},
         "train_nep_pbte_ediff": {
             "force_test.out": (1e-5, 2e-7),
         },

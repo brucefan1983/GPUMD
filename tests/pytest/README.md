@@ -37,17 +37,17 @@ paths.
 ## IO coverage and parser tests
 
 `io_model_cases.py` defines valid model/structure pairs and explicit smaller
-matrices for model-independent IO and grammar checks. All option variants are
-retained. The representative IO matrix includes single- and multi-species
+matrices for model-independent IO and grammar checks. Representative option variants are
+retained; independent numerical checks cover distinct calculation paths. The representative IO matrix includes single- and multi-species
 structures, triclinic and orthogonal cells, a liquid, and both qNEP modes.
 The parser matrix includes an ordinary NEP and a qNEP; type-index boundary
-checks additionally retain all three distinct species counts. Invalid model
+checks use representative single- and multi-species structures. Invalid model
 combinations are not collected in the three IO modules. Charge-dependent
 numeric checks retain all available charge pairs, and physical checks retain
 full matrices where the model or geometry changes the numerical path.
-The four identical basic setup smoke cases are covered by `ensemble_nve`.
+The ordinary NVE path is covered by the differential and conservation suites.
 The separate CNA, SRO, cluster, chunk, observer and behavior-contract tests
-remain in place; their numerical tolerances and inputs are unchanged.
+retain independent checks using representative cases.
 The deferred NEP phonon smoke placeholder is not collected; this is not new
 NEP phonon coverage.
 
@@ -64,7 +64,7 @@ calorine's own test suite.
   `pytest`, `hypothesis`, and `scipy`. Install with:
 
   ```bash
-  pip install ase calorine numpy pytest hypothesis scipy
+  pip install ase calorine numpy pytest pytest-subtests hypothesis scipy
   ```
 
 ASE and calorine are used for structure preparation, calculator integration,
@@ -174,6 +174,17 @@ multi-GPU checks; some are also imported by pytest tests. They are
 maintained test tools and are not all run by `pytest` discovery. Their additional
 dependencies are documented in the scripts.
 
+## Numerical references and enhanced sampling
+
+`test_potential_reference.py` checks frozen energy, force, stress, BEC and
+Spin NEP reference data. `test_io_compute_commands.py` includes an independent
+cubic elastic symmetry check on equilibrium SW silicon.
+`test_enhanced_sampling.py` checks the distance CV, harmonic energy, force and
+virial using a periodic minimum-image example with no underlying LJ force.
+
+See the [coverage inventory](../README.md#coverage-inventory) for the
+differential and independent test roles.
+
 ## NEP training losses
 
 `test_nep_loss.py` checks the ordinary loss layout and weighted total, the optional
@@ -279,7 +290,7 @@ time step and `dump_xyz ... precision double mass velocity force potential viria
 
 Spin is a NEP model, not a separate test suite. Its representative frozen-reference,
 training/prediction, integration, restart and minimization cases are included in
-`test_regression.py`, `test_nep_model_consistency.py`, `test_ensembles.py`,
+`test_potential_reference.py`, `test_nep_model_consistency.py`, `test_ensembles.py`,
 `test_io_dump_commands.py` and `test_io_basic_setup.py`.
 
 `test_mc.py` covers canonical, SGC, VCSGC and GCMC through the same public MC interface.

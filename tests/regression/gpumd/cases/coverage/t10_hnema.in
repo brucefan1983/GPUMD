@@ -1,0 +1,7 @@
+potential potential.txt
+velocity 300 seed 20261210
+time_step 0.01
+ensemble nvt_nhc 300 300 100
+compute_hnema 1 2 0.001 0 0 1 12 bin_size 3
+dump_thermo 1
+run 4

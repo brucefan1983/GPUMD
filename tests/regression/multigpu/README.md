@@ -109,7 +109,7 @@ In `all` mode, correctness must pass before performance starts. Performance-only
 mode runs a small preflight pair and explicitly reports full correctness as
 `NOT_RUN`. These are single-device partition tests; they do not measure physical
 multi-GPU scaling, communication or efficiency. The package remains separate
-from the 258-case regression suite and is not required for every PR.
+from the ordinary GPUMD/NEP differential suite and is not required for every PR.
 
 ## Test the Python tools
 

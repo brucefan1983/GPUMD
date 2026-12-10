@@ -12,7 +12,7 @@ expected behavior rather than a baseline executable; they are in
 
 | Location | Contents |
 |---|---|
-| `gpumd/` | 132 simulation cases and their fixtures |
+| `gpumd/` | 145 simulation cases and their fixtures |
 | `nep/` | 24 training and prediction cases and their fixtures |
 | `nesk/` | 32 NeSK training cases and 4 fixed-model prediction cases with their own comparison runner |
 | `multigpu/` | Opt-in NEP89 single-GPU partition correctness and performance checks |
@@ -28,7 +28,7 @@ The usual entry point and suite options apply to both collections.
 
 The NeSK suite has its own runner and comparison rules. Run its 36 cases separately
 using the commands in [nesk/README.md](nesk/README.md). The shared `--suite full`
-command covers the 156 GPUMD/NEP differential cases.
+command covers the 169 GPUMD/NEP differential cases.
 
 The [multi-GPU package](multigpu/README.md) has a separate standard-library
 runner for CUDA and HIP. It compares ordinary NEP and `-DZHEYONG` (three
@@ -72,12 +72,12 @@ regression. Test input validation and unusual command ordering in pytest
 when they require independent coverage, rather than adding differential
 variants solely for parser corner cases.
 
-`full` is the differential acceptance suite. It contains all 156 cases. Every
+`full` is the differential acceptance suite. It contains all 169 cases. Every
 case runs for both the baseline and candidate using the same expectations.
 A successful run ends with:
 
 ```text
-Summary: 156 passed, 0 failed; report: reports/report-....json
+Summary: 169 passed, 0 failed; report: reports/report-....json
 ```
 
 All cases expect successful execution. Input rejection, the 25 cross-case
@@ -108,7 +108,7 @@ python3 tests/regression/run_regression.py \
   --suite full --keep-all
 ```
 
-The intended self-comparison result is 156 passing cases. A failure requires
+The intended self-comparison result is 169 passing cases. A failure requires
 inspecting the diagnostic or numerical delta;
 using the same executable does not bypass any check or guarantee bitwise
 GPU reproducibility. After self-comparison, use the accepted and candidate
@@ -201,7 +201,7 @@ suites exist only to isolate a failure:
 | `training` | NEP, qNEP, vdW, charge-vdW, and tensorial-NEP training paths |
 | `prediction` | NEP prediction from an existing model over multiple batches |
 | `pppm` | spacing, mesh sizing, resource lifecycle, and related existing qNEP cases |
-| `full` | all 156 differential cases |
+| `full` | all 169 differential cases |
 
 For example, a focused rerun may help diagnose a full-suite failure:
 

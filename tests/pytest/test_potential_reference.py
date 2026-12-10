@@ -1,4 +1,4 @@
-"""Golden-file regression tests for a small number of full-size, realistic systems.
+"""Frozen numerical references for interatomic potential calculations.
 
 Uses nep_BaZrO3.txt against the file-backed bulk_BaZrO3 structure (conftest.py's
 make_bulk_bazro3); a TNEP susceptibility counterpart for BaZrO3 does exist
@@ -9,8 +9,7 @@ on failure. Uses conftest.py's compare_or_update_golden, shared with test_io_tne
 
 Stress is included alongside energy/forces since GPUNEP already computes it as part of the same
 calculation (calorine's GPUNEP reads energy/forces/stress together from thermo.out in one pass,
-see calorine/calculators/gpunep.py) -- this is the only place in the suite TOLERANCES['virial']
-is exercised.
+see calorine/calculators/gpunep.py).
 
 test_bec_regression compares Born effective charges with separate frozen references
 for Ewald and PPPM. It selects each kspace method explicitly, bypassing

@@ -1,6 +1,6 @@
 # GPUMD simulation regression tests
 
-This directory contains the 132 differential `gpumd` cases and their fixtures.
+This directory contains the 145 differential `gpumd` cases and their fixtures.
 MD simulations using NEP potentials belong here; training and prediction with
 the `nep` executable belong in `../nep/`.
 
@@ -16,7 +16,7 @@ python3 tests/regression/run_regression.py \
 
 This selects the simulation part of the full suite. Acceptance of the complete
 regression package also requires the NEP cases; use the combined command in
-the [main README](../README.md) to run all 156 differential cases.
+the [main README](../README.md) to run all 169 differential cases.
 
 Paths beginning with `package:` in this directory's `manifest.json` are
 relative to `tests/regression/`. Public potentials and examples use `repo:`.
@@ -47,3 +47,8 @@ CUDA_VISIBLE_DEVICES=0 python3 tests/regression/run_regression.py \
 
 For comparisons after a source change, use an accepted `-DDEBUG` build that
 supports these molecular force-field terms as `--baseline`.
+
+## Representative potential and transport coverage
+
+The `t10_*` cases reuse tracked potentials or small deterministic generated fixtures. See the [test inventory](../../README.md#coverage-inventory) for their scope and provenance.
+Run self-comparison before accepting new cases; no numerical tolerance is added automatically.
