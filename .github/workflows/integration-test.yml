@@ -1,29 +1,24 @@
-name: Integration tests using calorine
+name: Host-side test checks
 
-on: [pull_request]
+on: [pull_request, workflow_dispatch]
 
 jobs:
-  Integration_Test:
+  Host_Checks:
     runs-on: ubuntu-latest
-    container: 
-      image: nvidia/cuda:12.2.0-devel-ubuntu22.04
-  
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.10.12'
-      - name: Install build dependencies
+          python-version: '3.11'
+      - name: Install host-side test dependencies
+        run: python3 -m pip install numpy pytest pytest-subtests
+      - name: Validate differential manifest
+        run: python3 tests/regression/run_regression.py --repo-root "$PWD" --check-manifest
+      - name: Run host-side framework and oracle tests
         run: |
-          apt-get update
-          apt-get -y upgrade
-          apt-get install -y build-essential
-           
-      - name: Install python dependencies
-        run: python3 -m pip install calorine pytest
-
-      - name: Build with Make, with DDEBUG
-        run: cd src && make CFLAGS="-std=c++14 -O3 -arch=sm_60 -DDEBUG"
-
-      - name: Run integration test
-        run: cd tests && pytest  # This requires a GPU runner
+          python3 -m pytest -q tests/regression/test_*.py \
+            tests/pytest/test_post_checks.py tests/pytest/test_pppm_checks.py \
+            tests/pytest/test_framework_helpers.py \
+            tests/pytest/test_behavior_contracts.py::test_contract_inventory
+      # GPU integration (including calorine) requires a suitable GPU runner.
+      # Full local acceptance commands are documented in both test READMEs.

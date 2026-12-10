@@ -1,0 +1,10 @@
+potential potential.txt
+kspace ewald
+velocity 300 seed 20261210
+time_step 0.1
+ensemble nve
+compute 0 1 1 jp jk
+dump_thermo 1
+dump_xyz 1 state.xyz precision double velocity potential force virial charge
+compute_ic 1 3 0 1
+run 6

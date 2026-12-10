@@ -36,6 +36,7 @@ __pycache__/
 */__pycache__/
 .pytest_cache/
 .hypothesis/
+/tests/pytest/.work/
 README.gnep.md
 push-to-both.sh
 

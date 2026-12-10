@@ -1,12 +1,14 @@
 # Tools
 
-Auxiliary scripts for structure preparation, format conversion, dataset processing, and analysis.
+Auxiliary tools for structure preparation, format conversion, dataset processing,
+analysis, and software development.
 See the category indexes for individual tools and contributor contacts.
 
 | Category | Contents |
 | --- | --- |
 | [Format conversion](Format_Conversion/README.md) | Convert simulation outputs, structures, and datasets. |
 | [Analysis and processing](Analysis_and_Processing/README.md) | Prepare structures and datasets, and analyze simulation results. |
+| [Development](Development/README.md) | Optional developer utilities and production header generators. |
 
 ## Related packages
 

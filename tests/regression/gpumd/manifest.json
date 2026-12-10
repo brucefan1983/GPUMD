@@ -1,0 +1,4440 @@
+{
+  "required_ensemble_keywords": [
+    "nve",
+    "nvt_ber",
+    "nvt_nhc",
+    "nvt_lan",
+    "nvt_bdp",
+    "nvt_bao",
+    "nvt_qtb",
+    "npt_ber",
+    "npt_scr",
+    "nvt_mttk",
+    "npt_mttk",
+    "nph_mttk",
+    "npt_qtb",
+    "heat_nhc",
+    "heat_lan",
+    "heat_bdp",
+    "heat_nhc_power",
+    "heat_hybrid",
+    "ttm",
+    "heat_ttm",
+    "rpmd",
+    "trpmd",
+    "pimd",
+    "pimd_scr",
+    "msst",
+    "nphug",
+    "wall_piston",
+    "wall_mirror",
+    "wall_harmonic",
+    "ti",
+    "ti_spring",
+    "ti_rs",
+    "ti_as",
+    "ti_liquid"
+  ],
+  "fixtures": {
+    "t10_eam_dai_cu": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_eam_dai_cu.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/eam/Cu_Dai_2006.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "t10_eam_alloy_cuni": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_eam_alloy_cuni.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/eam/CuNi.eam.alloy",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "t10_adp_ta": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_adp_ta.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/adp/Ta.adp.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "t10_meam_ge": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_meam_ge.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/meam/Ge/meam.txt",
+          "target": "potential.txt"
+        },
+        {
+          "source": "repo:potentials/meam/Ge/library.meam",
+          "target": "library.meam"
+        },
+        {
+          "source": "repo:potentials/meam/Ge/Ge.meam",
+          "target": "Ge.meam"
+        }
+      ]
+    },
+    "t10_sw_si": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_sw_si.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/sw/Si_Stillinger_1985.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "t10_tersoff_mini_si": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_tersoff_mini_si.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/tersoff/Si_Fan_2019.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "t10_tersoff_1988_c": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_tersoff_1988_c.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/t10_tersoff1988.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "t10_qnep3": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_long_range_ttt.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/t10_qnep3.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "t10_nep_vdw": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_long_range_ttt.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/t10_nep_vdw.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "t10_qnep3_vdw": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_long_range_ttt.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/t10_qnep3_vdw.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "t10_lj_modal": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_lj_modal.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/neighbor_alias_lj.txt",
+          "target": "potential.txt"
+        },
+        {
+          "source": "package:gpumd/fixtures/systems/t10_lj_eigenvector.in",
+          "target": "eigenvector.in"
+        }
+      ]
+    },
+    "t10_elastic_si": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/t10_si_elastic.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/sw/Si_Stillinger_1985.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "cu": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/cu_grouped.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/eam/Cu_Zhou_2004.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "unep_cu": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/cu_grouped.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/nep/Song-2024-UNEP-v1-AgAlAuCrCuMgMoNiPbPdPtTaTiVWZr.txt",
+          "target": "unep_first.txt"
+        },
+        {
+          "source": "repo:potentials/nep/Song-2024-UNEP-v1-AgAlAuCrCuMgMoNiPbPdPtTaTiVWZr.txt",
+          "target": "unep_last.txt"
+        }
+      ]
+    },
+    "deposition_lj_no_velocity": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/deposition_lj_no_velocity.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/neighbor_alias_lj.txt",
+          "target": "potential.txt"
+        },
+        {
+          "source": "package:gpumd/fixtures/deposition/add_atoms_ar.txt",
+          "target": "add_atoms.txt"
+        }
+      ]
+    },
+    "deposition_lj_with_velocity": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/deposition_lj_with_velocity.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/neighbor_alias_lj.txt",
+          "target": "potential.txt"
+        },
+        {
+          "source": "package:gpumd/fixtures/deposition/add_atoms_ar.txt",
+          "target": "add_atoms.txt"
+        }
+      ]
+    },
+    "si": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/phonon/si_primitive.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/nep/Si_2022_NEP4_3body.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "graphene_nemd": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/graphene_grouped_40400.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/tersoff/Graphene_Lindsay_2010_modified.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "temperature_f_nep": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/temperature_F_512.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/temperature_F_nep.txt",
+          "target": "temperature_F_nep.txt"
+        }
+      ]
+    },
+    "nep89_carbon": {
+      "stage": [
+        {
+          "source": "repo:tests/pytest/fixtures/structures/C-nat16-rattled.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/nep/nep89_20250409/nep89_20250409.txt",
+          "target": "nep89_20250409.txt"
+        }
+      ]
+    },
+    "dual_nep_carbon": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/observer_carbon_159.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/nep/C_2022_NEP4.txt",
+          "target": "C_2022_NEP4.txt"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/C_2022_NEP4_MODIFIED.txt",
+          "target": "C_2022_NEP4_MODIFIED.txt"
+        }
+      ]
+    },
+    "phonon_si_tersoff": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/phonon/si_primitive.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/phonon/si_kpoints.in",
+          "target": "kpoints.in"
+        },
+        {
+          "source": "repo:potentials/tersoff/Si_Tersoff_1989.txt",
+          "target": "Si_Tersoff_1989.txt"
+        }
+      ]
+    },
+    "phonon_cu_single_atom": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/phonon/cu_fcc_single_atom.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/phonon/si_kpoints.in",
+          "target": "kpoints.in"
+        },
+        {
+          "source": "repo:potentials/eam/Cu_Zhou_2004.txt",
+          "target": "Cu_Zhou_2004.txt"
+        }
+      ]
+    },
+    "qnep_batio3": {
+      "stage": [
+        {
+          "source": "repo:tests/pytest/fixtures/structures/BaTiO3-nat40-rattled.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:tests/pytest/fixtures/models/qnep_mode1_BaTiO3.txt",
+          "target": "qnep_mode1_BaTiO3.txt"
+        }
+      ]
+    },
+    "neighbor_alias_aliased": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/neighbor_alias_aliased.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/neighbor_alias_lj.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "replicate_lj_with_velocity": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/replicate_lj_with_velocity.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/neighbor_alias_lj.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "qnep_batio3_grouped": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/qnep_batio3_group0.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:tests/pytest/fixtures/models/qnep_mode1_BaTiO3.txt",
+          "target": "qnep_mode1_BaTiO3.txt"
+        }
+      ]
+    },
+    "dual_nep_carbon_grouped": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/carbon_grouped.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/nep/C_2022_NEP4.txt",
+          "target": "C_2022_NEP4.txt"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/C_2022_NEP4_MODIFIED.txt",
+          "target": "C_2022_NEP4_MODIFIED.txt"
+        }
+      ]
+    },
+    "ilp_nep_graphene": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/bilayer_graphene_primitive.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/graphene_nep_ilp.txt",
+          "target": "ilp_nep.txt"
+        },
+        {
+          "source": "repo:potentials/hybrid_nep_ilp/bilayer_graphene_map_nep.txt",
+          "target": "bilayer_graphene_map_nep.txt"
+        },
+        {
+          "source": "repo:potentials/nep/C_2024_NEP4.txt",
+          "target": "C_2024_NEP4.txt"
+        }
+      ]
+    },
+    "ilp_tersoff_graphene": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/bilayer_graphene_primitive.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/graphene_tersoff_ilp.txt",
+          "target": "ilp_tersoff.txt"
+        },
+        {
+          "source": "package:gpumd/fixtures/potentials/graphene_tersoff_1988_params.txt",
+          "target": "tersoff_params.txt"
+        }
+      ]
+    },
+    "ilp_tmd_sw_mos2": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/bilayer_mos2_primitive.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/hybrid_sw_ilp/sw_ilp_mos2_ILP_oywg_2018.txt",
+          "target": "sw_ilp.txt"
+        },
+        {
+          "source": "repo:potentials/hybrid_sw_ilp/sw_ilp_mos2_SW_jjw_2018.txt",
+          "target": "sw_params.txt"
+        }
+      ]
+    },
+    "graphene_hac": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/graphene_emd_8640.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/tersoff/Graphene_Lindsay_2010_modified.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "graphene_hnemd_shc": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/graphene_grouped_40400.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/tersoff/Graphene_Lindsay_2010_modified.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "silicon_liquid_transport": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/silicon_liquid_8000.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:potentials/nep/Si_2022_NEP4_3body.txt",
+          "target": "potential.txt"
+        }
+      ]
+    },
+    "active_six_nep": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/active_carbon_192.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/models/active_nep4_full.txt",
+          "target": "nep_full.txt"
+        },
+        {
+          "source": "package:gpumd/fixtures/models/active_nep4_split1.txt",
+          "target": "nep_split1.txt"
+        },
+        {
+          "source": "package:gpumd/fixtures/models/active_nep4_split2.txt",
+          "target": "nep_split2.txt"
+        },
+        {
+          "source": "package:gpumd/fixtures/models/active_nep4_split3.txt",
+          "target": "nep_split3.txt"
+        },
+        {
+          "source": "package:gpumd/fixtures/models/active_nep4_split4.txt",
+          "target": "nep_split4.txt"
+        },
+        {
+          "source": "package:gpumd/fixtures/models/active_nep4_split5.txt",
+          "target": "nep_split5.txt"
+        }
+      ]
+    },
+    "tnep_dipole": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/tnep_dipole_27.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/models/tnep_base_27.txt",
+          "target": "nep.txt"
+        },
+        {
+          "source": "package:gpumd/fixtures/models/tnep_dipole.txt",
+          "target": "dipole.txt"
+        }
+      ]
+    },
+    "tnep_polarizability": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/tnep_polarizability_320.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/models/tnep_polar_base_nep4.txt",
+          "target": "nep.txt"
+        },
+        {
+          "source": "package:gpumd/fixtures/models/tnep_polarizability_nep4.txt",
+          "target": "polar.txt"
+        }
+      ]
+    },
+    "msd_reference": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/msd_grouped_27.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/models/tnep_base_27.txt",
+          "target": "nep.txt"
+        }
+      ]
+    },
+    "pppm_exact_1": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/pppm_batio3_8.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:tests/pytest/fixtures/models/qnep_mode1_BaTiO3.txt",
+          "target": "nep.txt"
+        }
+      ]
+    },
+    "pppm_exact_2": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/pppm_batio3_8.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:tests/pytest/fixtures/models/qnep_mode2_BaTiO3.txt",
+          "target": "nep.txt"
+        }
+      ]
+    },
+    "pppm_above_1": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/pppm_batio3_above8.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:tests/pytest/fixtures/models/qnep_mode1_BaTiO3.txt",
+          "target": "nep.txt"
+        }
+      ]
+    },
+    "pppm_grow_1": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/pppm_batio3_15p9.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:tests/pytest/fixtures/models/qnep_mode1_BaTiO3.txt",
+          "target": "nep.txt"
+        }
+      ]
+    },
+    "pppm_tilt_1": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/pppm_batio3_tilt.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:tests/pytest/fixtures/models/qnep_mode1_BaTiO3.txt",
+          "target": "nep.txt"
+        }
+      ]
+    },
+    "pppm_shear45_1": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/systems/pppm_batio3_shear45.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "repo:tests/pytest/fixtures/models/qnep_mode1_BaTiO3.txt",
+          "target": "nep.txt"
+        }
+      ]
+    },
+    "molecular_four_site_chain": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/molecular/chain.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/molecular/chain.ff",
+          "target": "forcefield.in"
+        },
+        {
+          "source": "package:gpumd/fixtures/molecular/chain.top",
+          "target": "topology.in"
+        }
+      ]
+    },
+    "molecular_spcfw_pppm": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/molecular/spcfw.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/molecular/spcfw.ff",
+          "target": "forcefield.in"
+        },
+        {
+          "source": "package:gpumd/fixtures/molecular/spcfw.top",
+          "target": "topology.in"
+        }
+      ]
+    },
+    "molecular_improper": {
+      "stage": [
+        {
+          "source": "package:gpumd/fixtures/molecular/improper.xyz",
+          "target": "model.xyz"
+        },
+        {
+          "source": "package:gpumd/fixtures/molecular/improper.ff",
+          "target": "forcefield.in"
+        },
+        {
+          "source": "package:gpumd/fixtures/molecular/improper.top",
+          "target": "topology.in"
+        }
+      ]
+    }
+  },
+  "known_manual_gaps": [
+    "heat_nhc_power and heat_hybrid are implemented but absent from the manual",
+    "the fractional-region form of heat_lan is absent from the manual",
+    "MTTK couple xyz, xy, yz, and xz are absent from the manual",
+    "dump_beads argument syntax is absent from the manual",
+    "the TTM orthogonal fully-periodic box constraint is absent from the manual",
+    "heat_ttm requires the TTM metal group not to overlap either heat-bath group",
+    "ti_liquid implicitly requires the first potential to provide NEP radial neighbor data",
+    "the ti_as manual example gives tswitch without the required matching tequil"
+  ],
+  "cases": [
+    {
+      "id": "t10_eam_dai_cu",
+      "description": "eam-dai-2006: perturbed crystal, NVE energy, forces, atomic virial and heat current",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_eam_dai_cu",
+      "input": "package:gpumd/cases/coverage/t10_classical_nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:eam-dai-2006"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_eam_alloy_cuni",
+      "description": "eam-alloy: perturbed crystal, NVE energy, forces, atomic virial and heat current",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_eam_alloy_cuni",
+      "input": "package:gpumd/cases/coverage/t10_classical_nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:eam-alloy"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_adp_ta",
+      "description": "adp: perturbed crystal, NVE energy, forces, atomic virial and heat current",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_adp_ta",
+      "input": "package:gpumd/cases/coverage/t10_classical_nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:adp"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_meam_ge",
+      "description": "meam: perturbed crystal, NVE energy, forces, atomic virial and heat current",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_meam_ge",
+      "input": "package:gpumd/cases/coverage/t10_classical_nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:meam"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical",
+      "comparisons": {
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0.0,
+          "atol": 1e-12,
+          "reason": "MEAM accumulates force and atomic virial contributions using unordered FP64 atomicAdd. Absolute bound for last-bit roundoff in this double-precision trajectory output."
+        }
+      }
+    },
+    {
+      "id": "t10_sw_si",
+      "description": "sw: perturbed crystal, NVE energy, forces, atomic virial and heat current",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_sw_si",
+      "input": "package:gpumd/cases/coverage/t10_classical_nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:sw"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_tersoff_mini_si",
+      "description": "tersoff-mini: perturbed crystal, NVE energy, forces, atomic virial and heat current",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_tersoff_mini_si",
+      "input": "package:gpumd/cases/coverage/t10_classical_nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:tersoff-mini"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_tersoff_1988_c",
+      "description": "tersoff-1988: perturbed crystal, NVE energy, forces, atomic virial and heat current",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_tersoff_1988_c",
+      "input": "package:gpumd/cases/coverage/t10_classical_nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:tersoff-1988"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_qnep3_ttt",
+      "description": "qnep3: ordinary 3D periodic MD with Ewald and heat-current consumers",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_qnep3",
+      "input": "package:gpumd/cases/coverage/t10_qnep3_ttt.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:qnep",
+        "command:kspace-ewald",
+        "command:compute_ic",
+        "potential:qnep3"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz",
+        "compute.out",
+        "ic.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_nep_vdw_ttt",
+      "description": "nep_vdw: ordinary 3D periodic MD with Ewald and heat-current consumers",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_nep_vdw",
+      "input": "package:gpumd/cases/coverage/t10_nep_vdw_ttt.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:nep_vdw",
+        "command:kspace-ewald"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_qnep3_vdw_ttt",
+      "description": "qnep3_vdw: ordinary 3D periodic MD with Ewald and heat-current consumers",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "t10_qnep3_vdw",
+      "input": "package:gpumd/cases/coverage/t10_qnep3_vdw_ttt.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:qnep3_vdw",
+        "command:kspace-ewald"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_gkma",
+      "description": "GKMA of a perturbed LJ tetrahedron using analytic normal modes",
+      "suites": [
+        "transport",
+        "full"
+      ],
+      "fixture": "t10_lj_modal",
+      "input": "package:gpumd/cases/coverage/t10_gkma.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:lj",
+        "command:compute_gkma"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "heatmode.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_hnema",
+      "description": "HNEMA of a perturbed LJ tetrahedron using the same normal modes",
+      "suites": [
+        "transport",
+        "full"
+      ],
+      "fixture": "t10_lj_modal",
+      "input": "package:gpumd/cases/coverage/t10_hnema.in",
+      "covers": [
+        "ensemble:nvt_nhc",
+        "potential:lj",
+        "command:compute_hnema"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "kappamode.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "t10_elastic_si",
+      "description": "Cubic equilibrium SW silicon elastic tensor",
+      "suites": [
+        "static",
+        "full"
+      ],
+      "fixture": "t10_elastic_si",
+      "input": "package:gpumd/cases/coverage/t10_elastic_si.in",
+      "covers": [
+        "potential:sw",
+        "command:compute_elastic"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "elastic.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "neighbor_alias_aliased",
+      "description": "Periodic cell aliases do not duplicate a neighbor candidate",
+      "suites": [
+        "full"
+      ],
+      "fixture": "neighbor_alias_aliased",
+      "input": "package:gpumd/cases/bugfix/neighbor_alias_aliased.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:lj",
+        "contract:neighbor-cell-alias",
+        "contract:translation-invariance"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "nve",
+      "description": "NVE reference trajectory",
+      "suites": [
+        "quick",
+        "standard",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/standard/nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "nvt_ber",
+      "description": "Berendsen NVT with a temperature ramp",
+      "suites": [
+        "quick",
+        "standard",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/standard/nvt_ber.in",
+      "covers": [
+        "ensemble:nvt_ber",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "nvt_nhc",
+      "description": "Nose-Hoover-chain NVT with a temperature ramp",
+      "suites": [
+        "quick",
+        "standard",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/standard/nvt_nhc.in",
+      "covers": [
+        "ensemble:nvt_nhc",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "nvt_lan",
+      "description": "Langevin NVT with a temperature ramp",
+      "suites": [
+        "standard",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/standard/nvt_lan.in",
+      "covers": [
+        "ensemble:nvt_lan",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "nvt_bdp",
+      "description": "Bussi-Donadio-Parrinello NVT with a temperature ramp",
+      "suites": [
+        "standard",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/standard/nvt_bdp.in",
+      "covers": [
+        "ensemble:nvt_bdp",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "nvt_bao",
+      "description": "BAOAB Langevin NVT with a temperature ramp",
+      "suites": [
+        "standard",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/standard/nvt_bao.in",
+      "covers": [
+        "ensemble:nvt_bao",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "nvt_qtb",
+      "description": "Quantum thermal bath NVT",
+      "suites": [
+        "standard",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/standard/nvt_qtb.in",
+      "covers": [
+        "ensemble:nvt_qtb",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "npt_ber_iso",
+      "description": "Berendsen NPT with isotropic pressure control",
+      "suites": [
+        "quick",
+        "standard",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/standard/npt_ber_iso.in",
+      "covers": [
+        "ensemble:npt_ber",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "npt_ber_ortho",
+      "description": "Berendsen NPT with three orthogonal pressure components",
+      "suites": [
+        "standard",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/standard/npt_ber_ortho.in",
+      "covers": [
+        "ensemble:npt_ber",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "npt_ber_tri",
+      "description": "Berendsen NPH limit with all six triclinic pressure components",
+      "suites": [
+        "standard",
+        "full"
+      ],
+      "fixture": "si",
+      "input": "package:gpumd/cases/standard/npt_ber_tri.in",
+      "covers": [
+        "ensemble:npt_ber",
+        "potential:nep"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz",
+        "neighbor.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "npt_scr_iso",
+      "description": "Stochastic cell rescaling with isotropic pressure control",
+      "suites": [
+        "quick",
+        "standard",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/standard/npt_scr_iso.in",
+      "covers": [
+        "ensemble:npt_scr",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "nvt_mttk",
+      "description": "MTTK NVT with explicit thermostat period",
+      "suites": [
+        "quick",
+        "mttk",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/mttk/nvt_mttk.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:nvt_mttk",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "npt_mttk_iso",
+      "description": "MTTK NPT with isotropic pressure control",
+      "suites": [
+        "mttk",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/mttk/npt_mttk_iso.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:npt_mttk",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "npt_mttk_aniso",
+      "description": "MTTK NPT with anisotropic orthogonal pressure control",
+      "suites": [
+        "mttk",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/mttk/npt_mttk_aniso.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:npt_mttk",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "npt_mttk_tri",
+      "description": "MTTK NPT with triclinic pressure control",
+      "suites": [
+        "mttk",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "si",
+      "input": "package:gpumd/cases/mttk/npt_mttk_tri.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:npt_mttk",
+        "potential:nep"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz",
+        "neighbor.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "nph_mttk",
+      "description": "MTTK NPH with isotropic pressure control",
+      "suites": [
+        "mttk",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/mttk/nph_mttk.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:nph_mttk",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "mttk_couple_xyz",
+      "description": "MTTK NPT with xyz pressure coupling",
+      "suites": [
+        "quick",
+        "mttk",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/mttk/couple_xyz.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:npt_mttk",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "mttk_couple_xy",
+      "description": "MTTK NPT with xy pressure coupling",
+      "suites": [
+        "mttk",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/mttk/couple_xy.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:npt_mttk",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "mttk_couple_yz",
+      "description": "MTTK NPT with yz pressure coupling",
+      "suites": [
+        "mttk",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/mttk/couple_yz.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:npt_mttk",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "mttk_couple_xz",
+      "description": "MTTK NPT with xz pressure coupling",
+      "suites": [
+        "mttk",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/mttk/couple_xz.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:npt_mttk",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "npt_qtb",
+      "description": "Quantum thermal bath NPT",
+      "suites": [
+        "mttk",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/mttk/npt_qtb.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:npt_qtb",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "adaptive_npt_mttk",
+      "description": "MTTK NPT with displacement-limited adaptive time stepping",
+      "suites": [
+        "adaptive_time_step",
+        "mttk",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/adaptive_time_step/adaptive_npt_mttk.in",
+      "covers": [
+        "contract:adaptive-time-step",
+        "ensemble:npt_mttk",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "adaptive_npt_qtb",
+      "description": "Quantum thermal bath NPT with displacement-limited adaptive time stepping",
+      "suites": [
+        "adaptive_time_step",
+        "mttk",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/adaptive_time_step/adaptive_npt_qtb.in",
+      "covers": [
+        "contract:adaptive-time-step",
+        "ensemble:npt_qtb",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "adaptive_nphug",
+      "description": "NPHug with displacement-limited adaptive time stepping",
+      "suites": [
+        "adaptive_time_step",
+        "special",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/adaptive_time_step/adaptive_nphug.in",
+      "covers": [
+        "contract:adaptive-time-step",
+        "ensemble:nphug",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "adaptive_msst",
+      "description": "MSST with displacement-limited adaptive time stepping",
+      "suites": [
+        "adaptive_time_step",
+        "special",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/adaptive_time_step/adaptive_msst.in",
+      "covers": [
+        "contract:adaptive-time-step",
+        "ensemble:msst",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "heat_nhc",
+      "description": "Nose-Hoover-chain heat transport in the graphene NEMD system",
+      "suites": [
+        "quick",
+        "heat",
+        "full"
+      ],
+      "fixture": "graphene_nemd",
+      "input": "package:gpumd/cases/heat/heat_nhc.in",
+      "covers": [
+        "ensemble:heat_nhc",
+        "potential:tersoff"
+      ],
+      "expect": "success",
+      "outputs": [
+        "compute.out",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "heat_lan_group",
+      "description": "Langevin heat transport in the graphene NEMD system",
+      "suites": [
+        "heat",
+        "full"
+      ],
+      "fixture": "graphene_nemd",
+      "input": "package:gpumd/cases/heat/heat_lan_group.in",
+      "covers": [
+        "ensemble:heat_lan",
+        "potential:tersoff"
+      ],
+      "expect": "success",
+      "outputs": [
+        "compute.out",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "heat_lan_region",
+      "description": "Langevin source and sink selected by fractional regions",
+      "suites": [
+        "heat",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/heat/heat_lan_region.in",
+      "covers": [
+        "ensemble:heat_lan",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "compute.out",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "heat_bdp",
+      "description": "BDP heat transport in the graphene NEMD system",
+      "suites": [
+        "heat",
+        "full"
+      ],
+      "fixture": "graphene_nemd",
+      "input": "package:gpumd/cases/heat/heat_bdp.in",
+      "covers": [
+        "ensemble:heat_bdp",
+        "potential:tersoff"
+      ],
+      "expect": "success",
+      "outputs": [
+        "compute.out",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "heat_nhc_power",
+      "description": "Fixed-power source and sink velocity scaling",
+      "suites": [
+        "heat",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/heat/heat_nhc_power.in",
+      "covers": [
+        "ensemble:heat_nhc_power",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "compute.out",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "heat_hybrid",
+      "description": "Hybrid NHC and Langevin thermostats on three groups",
+      "suites": [
+        "quick",
+        "heat",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/heat/heat_hybrid.in",
+      "covers": [
+        "ensemble:heat_hybrid",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "compute.out",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "ttm_uniform",
+      "description": "Two-temperature model with a uniform initial electron temperature",
+      "suites": [
+        "quick",
+        "heat",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/heat/ttm_uniform.in",
+      "covers": [
+        "ensemble:ttm",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "ttm_electron_temperature.out",
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "ttm_profile",
+      "description": "TTM file input, active cells, source term, and per-cell properties",
+      "suites": [
+        "heat",
+        "full"
+      ],
+      "fixture": "cu",
+      "stage": [
+        {
+          "source": "package:gpumd/cases/heat/te_init.dat",
+          "target": "te_init.dat"
+        },
+        {
+          "source": "package:gpumd/cases/heat/properties.dat",
+          "target": "properties.dat"
+        }
+      ],
+      "input": "package:gpumd/cases/heat/ttm_profile.in",
+      "covers": [
+        "command:ttm-input-files",
+        "ensemble:ttm",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "ttm_electron_temperature.out",
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "heat_ttm",
+      "description": "Non-overlapping Langevin heat baths and two-temperature metal group",
+      "suites": [
+        "heat",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/heat/heat_ttm.in",
+      "covers": [
+        "ensemble:heat_ttm",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "compute.out",
+        "ttm_electron_temperature.out",
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "pimd_nvt",
+      "description": "Four-bead canonical PIMD",
+      "suites": [
+        "quick",
+        "pimd",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/pimd/pimd_nvt.in",
+      "covers": [
+        "ensemble:pimd",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "pimd_eco",
+      "description": "Four-bead canonical PIMD with economised internal-mode frequencies",
+      "suites": [
+        "pimd",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/pimd/pimd_eco.in",
+      "covers": [
+        "ensemble:pimd",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "pimd_npt",
+      "description": "Four-bead PIMD with pressure control",
+      "suites": [
+        "pimd",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/pimd/pimd_npt.in",
+      "covers": [
+        "ensemble:pimd",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "pimd_scr",
+      "description": "Four-bead PIMD with stochastic cell rescaling",
+      "suites": [
+        "pimd",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/pimd/pimd_scr.in",
+      "covers": [
+        "ensemble:pimd_scr",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "rpmd_after_pimd",
+      "description": "RPMD after initialization by PIMD with the same bead count",
+      "suites": [
+        "pimd",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/pimd/rpmd_after_pimd.in",
+      "covers": [
+        "ensemble:pimd",
+        "ensemble:rpmd",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "trpmd_after_pimd",
+      "description": "TRPMD after initialization by PIMD with the same bead count",
+      "suites": [
+        "pimd",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/pimd/trpmd_after_pimd.in",
+      "covers": [
+        "ensemble:pimd",
+        "ensemble:trpmd",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "pimd_bead_dump",
+      "description": "PIMD bead trajectory dump",
+      "suites": [
+        "pimd",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/pimd/pimd_bead_dump.in",
+      "covers": [
+        "command:dump_beads",
+        "ensemble:pimd",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "beads_dump_0.xyz",
+        "beads_dump_1.xyz",
+        "beads_dump_2.xyz",
+        "beads_dump_3.xyz",
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "msst_short",
+      "description": "Short-run MSST regression",
+      "suites": [
+        "quick",
+        "special",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/special/msst_short.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:msst",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "nphug_short",
+      "description": "Short-run NPHug regression",
+      "suites": [
+        "quick",
+        "special",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/special/nphug_short.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:nphug",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "wall_piston",
+      "description": "Moving piston wall with explicit velocity and thickness",
+      "suites": [
+        "special",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/special/wall_piston.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:wall_piston",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "wall_mirror",
+      "description": "Moving mirror wall with explicit velocity",
+      "suites": [
+        "special",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/special/wall_mirror.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:wall_mirror",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "wall_harmonic",
+      "description": "Moving harmonic wall with explicit velocity and spring constant",
+      "suites": [
+        "special",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/special/wall_harmonic.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:wall_harmonic",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "ti_fixed",
+      "description": "Fixed-lambda thermodynamic integration against Einstein springs",
+      "suites": [
+        "ti",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/ti/ti_fixed.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:ti",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "ti.csv",
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "ti_spring_explicit",
+      "description": "Einstein-spring TI followed by Berendsen NVT replacement",
+      "suites": [
+        "quick",
+        "ti",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/ti/ti_spring_explicit.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:nvt_ber",
+        "ensemble:ti_spring",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "ti_spring.csv",
+        "ti_spring.yaml",
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "ti_spring_auto_k",
+      "description": "Switching TI to Einstein springs with automatic spring constants",
+      "suites": [
+        "ti",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/ti/ti_spring_auto_k.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:ti_spring",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "ti_spring.csv",
+        "ti_spring.yaml",
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "ti_rs",
+      "description": "Reversible-scaling temperature integration",
+      "suites": [
+        "ti",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/ti/ti_rs.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:ti_rs",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "ti_rs.csv",
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "ti_as",
+      "description": "Adiabatic-switching pressure integration",
+      "suites": [
+        "ti",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/ti/ti_as.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:ti_as",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "ti_as.csv",
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "ti_liquid",
+      "description": "Liquid reference TI using NEP radial neighbor data",
+      "suites": [
+        "ti",
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "si",
+      "input": "package:gpumd/cases/ti/ti_liquid.in",
+      "covers": [
+        "contract:first-step-initialization",
+        "ensemble:ti_liquid",
+        "potential:nep"
+      ],
+      "expect": "success",
+      "outputs": [
+        "ti_liquid.csv",
+        "ti_liquid.yaml",
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz",
+        "neighbor.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "same_nvt_two_runs",
+      "description": "Create a fresh Berendsen NVT for each run and clear late fix/move settings",
+      "suites": [
+        "lifecycle",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/lifecycle/same_nvt_two_runs.in",
+      "covers": [
+        "command:fix",
+        "command:move",
+        "contract:actions-cleared-after-run",
+        "contract:multiple-runs",
+        "contract:run-lifecycle",
+        "ensemble:nvt_ber",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "first.xyz",
+        "second.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "nvt_ber_fix_move_before",
+      "description": "Apply fixed and moving groups specified before Berendsen NVT",
+      "suites": [
+        "quick",
+        "lifecycle",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/lifecycle/nvt_ber_fix_move_before.in",
+      "covers": [
+        "command:fix",
+        "command:move",
+        "contract:run-lifecycle",
+        "contract:settings-before-ensemble",
+        "ensemble:nvt_ber",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "compatibility"
+    },
+    {
+      "id": "switch_nvt_nve",
+      "description": "Destroy and replace NVT with NVE across run blocks",
+      "suites": [
+        "quick",
+        "lifecycle",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/lifecycle/switch_nvt_nve.in",
+      "covers": [
+        "contract:multiple-runs",
+        "contract:run-lifecycle",
+        "ensemble:nve",
+        "ensemble:nvt_nhc",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "nvt.xyz",
+        "nve.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "fix_move",
+      "description": "Integrator interaction with fixed and externally moved groups",
+      "suites": [
+        "lifecycle",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/lifecycle/fix_move.in",
+      "covers": [
+        "command:fix",
+        "command:move",
+        "contract:run-lifecycle",
+        "ensemble:nvt_nhc",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "deform_nve_shear",
+      "description": "NVE interaction with xy box deformation",
+      "suites": [
+        "lifecycle",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/lifecycle/deform_nve_shear.in",
+      "covers": [
+        "command:deform",
+        "contract:run-lifecycle",
+        "ensemble:nve",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "deform_npt_ortho",
+      "description": "Orthogonal NPT interaction with xx deformation",
+      "suites": [
+        "lifecycle",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/lifecycle/deform_npt_ortho.in",
+      "covers": [
+        "command:deform",
+        "contract:run-lifecycle",
+        "ensemble:npt_ber",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "npt_ber_deform_before",
+      "description": "Apply xx deformation specified before Berendsen NPT",
+      "suites": [
+        "quick",
+        "lifecycle",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/lifecycle/npt_ber_deform_before.in",
+      "covers": [
+        "command:deform",
+        "contract:run-lifecycle",
+        "contract:settings-before-ensemble",
+        "ensemble:npt_ber",
+        "potential:eam"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "compatibility"
+    },
+    {
+      "id": "deform_npt_tri",
+      "description": "Triclinic stochastic-cell-rescaling interaction with xy deformation",
+      "suites": [
+        "lifecycle",
+        "full"
+      ],
+      "fixture": "si",
+      "input": "package:gpumd/cases/lifecycle/deform_npt_tri.in",
+      "covers": [
+        "command:deform",
+        "contract:run-lifecycle",
+        "ensemble:npt_scr",
+        "potential:nep"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz",
+        "neighbor.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "parser_comments_whitespace",
+      "description": "Leading comments, blank lines, tabs, trailing comments, and base-zero integer parsing",
+      "suites": [
+        "quick",
+        "parser",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/core/parser_comments_whitespace.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:eam",
+        "contract:comments-whitespace",
+        "contract:integer-base-zero",
+        "contract:replicate-first-effective"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "nep89_two_runs",
+      "description": "NEP89 large-box trajectory across two run blocks",
+      "suites": [
+        "quick",
+        "potential",
+        "lifecycle",
+        "full"
+      ],
+      "fixture": "nep89_carbon",
+      "input": "package:gpumd/cases/core/nep89_two_runs.in",
+      "covers": [
+        "ensemble:nvt_ber",
+        "ensemble:nve",
+        "potential:nep89",
+        "contract:large-box",
+        "contract:multiple-runs"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "restart.xyz",
+        "neighbor.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "multi_nep_observer",
+      "description": "Two NEP potentials with average observer mode",
+      "suites": [
+        "quick",
+        "actions",
+        "potential",
+        "full"
+      ],
+      "fixture": "dual_nep_carbon",
+      "input": "package:gpumd/cases/actions/multi_nep_observer.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:multiple-nep",
+        "command:dump_observer",
+        "contract:action-order"
+      ],
+      "expect": "success",
+      "outputs": [
+        "observer.out",
+        "observer.xyz",
+        "neighbor.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "action_before_ensemble",
+      "description": "Actions appearing before ensemble are collected for the following run",
+      "suites": [
+        "quick",
+        "lifecycle",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/lifecycle/action_before_ensemble.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:eam",
+        "command:compute_chunk",
+        "command:dump_thermo",
+        "contract:action-before-ensemble"
+      ],
+      "expect": "success",
+      "outputs": [
+        "compute_chunk.out",
+        "thermo.out",
+        "restart.xyz"
+      ],
+      "input_style": "compatibility"
+    },
+    {
+      "id": "two_run_state_contract",
+      "description": "Actions clear after run while time step and global time propagate",
+      "suites": [
+        "quick",
+        "lifecycle",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/lifecycle/two_run_state_contract.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:eam",
+        "contract:actions-cleared-after-run",
+        "contract:time-step-propagates",
+        "contract:global-time-continuity",
+        "contract:settings-before-ensemble"
+      ],
+      "expect": "success",
+      "outputs": [
+        "first.xyz",
+        "second.xyz",
+        "thermo.out",
+        "restart.xyz"
+      ],
+      "input_style": "compatibility"
+    },
+    {
+      "id": "compute_chunk_multiple",
+      "description": "Two compute_chunk Actions execute in input order within one run",
+      "suites": [
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/actions/compute_chunk_multiple.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:eam",
+        "command:compute_chunk",
+        "contract:multiple-compute-chunk",
+        "contract:action-order"
+      ],
+      "expect": "success",
+      "outputs": [
+        "compute_chunk.out",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "dos_only",
+      "description": "Standalone DOS control for DOS and SDC coexistence",
+      "suites": [
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/actions/dos_only.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:eam",
+        "command:compute_dos"
+      ],
+      "expect": "success",
+      "outputs": [
+        "dos.out",
+        "mvac.out",
+        "thermo.out",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "sdc_only",
+      "description": "Standalone SDC control for DOS and SDC coexistence",
+      "suites": [
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/actions/sdc_only.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:eam",
+        "command:compute_sdc"
+      ],
+      "expect": "success",
+      "outputs": [
+        "sdc.out",
+        "thermo.out",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "dos_then_sdc",
+      "description": "DOS and SDC coexist with DOS first",
+      "suites": [
+        "quick",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/actions/dos_then_sdc.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:eam",
+        "command:compute_dos",
+        "command:compute_sdc",
+        "contract:dos-sdc-coexist"
+      ],
+      "expect": "success",
+      "outputs": [
+        "dos.out",
+        "mvac.out",
+        "sdc.out",
+        "thermo.out",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "temperature_nep_two_run_ramp",
+      "description": "Temperature-dependent NEP follows the temperature ramp and resets between two runs",
+      "suites": [
+        "state",
+        "full"
+      ],
+      "fixture": "temperature_f_nep",
+      "input": "package:gpumd/cases/state/temperature_nep_two_runs.in",
+      "covers": [
+        "ensemble:nvt_ber",
+        "potential:nep4-temperature",
+        "contract:force-temperature-ramp",
+        "contract:force-temperature-reset"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "neighbor.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "phonon_clean",
+      "description": "Canonical phonon control with replicate as the first effective command",
+      "suites": [
+        "static",
+        "full"
+      ],
+      "fixture": "phonon_si_tersoff",
+      "input": "package:gpumd/cases/static/phonon_clean.in",
+      "covers": [
+        "potential:tersoff",
+        "command:compute_phonon",
+        "contract:replicate-first-effective"
+      ],
+      "expect": "success",
+      "outputs": [
+        "D.out",
+        "omega2.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "phonon_single_atom_replicate",
+      "description": "Phonon calculation accepts a one-atom primitive cell when replicate expands it before GPU initialization",
+      "suites": [
+        "static",
+        "full"
+      ],
+      "fixture": "phonon_cu_single_atom",
+      "input": "package:gpumd/cases/bugfix/phonon_single_atom_replicate.in",
+      "covers": [
+        "potential:eam",
+        "command:replicate",
+        "command:compute_phonon",
+        "contract:single-atom-primitive"
+      ],
+      "expect": "success",
+      "outputs": [
+        "D.out",
+        "omega2.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "qnep_ewald_future_bec",
+      "description": "qNEP Ewald with BEC and virial consumers appearing only in a later run",
+      "suites": [
+        "snapshot",
+        "potential",
+        "full",
+        "pppm"
+      ],
+      "fixture": "qnep_batio3",
+      "input": "package:gpumd/cases/snapshots/qnep_ewald_future_bec.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:qnep",
+        "command:kspace-ewald",
+        "command:compute_dpdt",
+        "snapshot:future-bec",
+        "snapshot:future-virial"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "bec.xyz",
+        "dpdt.out",
+        "neighbor.out"
+      ],
+      "comparisons": {
+        "bec.xyz": {
+          "mode": "numeric",
+          "rtol": 0.0,
+          "atol": 3e-06,
+          "reason": "qNEP accumulates float BEC tensors with unordered GPU atomicAdd; same-binary calibration observed 1.91e-6 maximum absolute drift."
+        },
+        "dpdt.out": {
+          "mode": "numeric",
+          "rtol": 0.0,
+          "atol": 2e-07,
+          "reason": "DPDT consumes the nondeterministic float BEC tensor; same-binary calibration observed 1.0e-7 output drift."
+        }
+      },
+      "input_style": "canonical"
+    },
+    {
+      "id": "qnep_pppm_future_bec",
+      "description": "qNEP PPPM with BEC and virial consumers appearing only in a later run",
+      "suites": [
+        "snapshot",
+        "potential",
+        "full",
+        "pppm"
+      ],
+      "fixture": "qnep_batio3",
+      "input": "package:gpumd/cases/snapshots/qnep_pppm_future_bec.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:qnep",
+        "command:kspace-pppm",
+        "command:compute_dpdt",
+        "snapshot:future-bec",
+        "snapshot:future-virial"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "bec.xyz",
+        "dpdt.out",
+        "neighbor.out"
+      ],
+      "input_style": "canonical",
+      "comparisons": {
+        "bec.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-05,
+          "reason": "Same-mesh qNEP/PPPM BEC comparison: repeated regression observed 6.07e-6 absolute atomicAdd drift."
+        },
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh PPPM comparison: float mesh atomics caused up to 4.01e-8 same-binary thermodynamic drift."
+        },
+        "dpdt.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-06,
+          "reason": "Same-mesh DPDT comparison: full regression observed 1.0e-6 absolute drift from the float BEC tensor."
+        }
+      }
+    },
+    {
+      "id": "compact_mc_before_potential",
+      "description": "MC and electric-field Actions before a two-UNEP potential block honor the complete potential setup",
+      "suites": [
+        "snapshot",
+        "actions",
+        "potential",
+        "full"
+      ],
+      "fixture": "unep_cu",
+      "input": "package:gpumd/cases/snapshots/compact_mc_before_potential.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:multiple-nep",
+        "command:mc",
+        "command:add-efield",
+        "contract:action-before-potential",
+        "snapshot:compact-mc-species",
+        "snapshot:multiple-potential-files"
+      ],
+      "expect": "success",
+      "outputs": [
+        "mcmd.out",
+        "neighbor.out",
+        "thermo.out",
+        "restart.xyz"
+      ],
+      "input_style": "compatibility"
+    },
+    {
+      "id": "qnep_actions_before_potential",
+      "description": "qNEP BEC and virial Actions before potential use the first configured potential",
+      "suites": [
+        "snapshot",
+        "actions",
+        "potential",
+        "full"
+      ],
+      "fixture": "qnep_batio3",
+      "input": "package:gpumd/cases/snapshots/qnep_actions_before_potential.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:qnep",
+        "command:kspace-ewald",
+        "command:dump-xyz",
+        "command:compute_dpdt",
+        "contract:action-before-potential",
+        "snapshot:bec",
+        "snapshot:virial"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "bec.xyz",
+        "dpdt.out",
+        "neighbor.out"
+      ],
+      "comparisons": {
+        "bec.xyz": {
+          "mode": "numeric",
+          "rtol": 0.0,
+          "atol": 3e-06,
+          "reason": "This case uses the same qNEP Ewald BEC path and calibrated atomicAdd envelope as qnep_ewald_future_bec."
+        },
+        "dpdt.out": {
+          "mode": "numeric",
+          "rtol": 0.0,
+          "atol": 2e-07,
+          "reason": "This case uses the same DPDT path and calibrated BEC-derived output envelope as qnep_ewald_future_bec."
+        }
+      },
+      "input_style": "compatibility"
+    },
+    {
+      "id": "deposition_no_initial_velocity",
+      "description": "File deposition builds a pristine subrun before deposition when the initial model has no velocities",
+      "suites": [
+        "snapshot",
+        "lifecycle",
+        "full"
+      ],
+      "fixture": "deposition_lj_no_velocity",
+      "input": "package:gpumd/cases/snapshots/deposition_file_snapshot.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:lj",
+        "command:deposit",
+        "contract:mutable-inputs",
+        "contract:deposition-no-initial-velocity",
+        "snapshot:deposition-subruns"
+      ],
+      "expect": "success",
+      "stdout_contains": "Split run.in into 2 sub-runs.",
+      "outputs": [
+        "run.in.original",
+        "model.xyz.original",
+        "deposited_0.xyz",
+        "deposited_1.xyz"
+      ],
+      "mutable_inputs": [
+        "run.in",
+        "model.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "deposition_with_initial_velocity",
+      "description": "File deposition occurs before the only subrun when the initial model already has velocities",
+      "suites": [
+        "snapshot",
+        "lifecycle",
+        "full"
+      ],
+      "fixture": "deposition_lj_with_velocity",
+      "input": "package:gpumd/cases/snapshots/deposition_file_snapshot.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:lj",
+        "command:deposit",
+        "contract:mutable-inputs",
+        "contract:deposition-with-initial-velocity",
+        "snapshot:deposition-subruns"
+      ],
+      "expect": "success",
+      "stdout_contains": "Split run.in into 1 sub-runs.",
+      "outputs": [
+        "run.in.original",
+        "model.xyz.original",
+        "deposited_1.xyz"
+      ],
+      "mutable_inputs": [
+        "run.in",
+        "model.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "hnemdec_standard",
+      "description": "HNEMDEC configured after its NVT ensemble",
+      "suites": [
+        "transport",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/bugfix/hnemdec_standard.in",
+      "covers": [
+        "ensemble:nvt_ber",
+        "potential:eam",
+        "command:compute_hnemdec",
+        "contract:hnemdec-init"
+      ],
+      "expect": "success",
+      "outputs": [
+        "onsager.out",
+        "thermo.out",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "observer_average_two_runs",
+      "description": "Average observer mode does not leak into the following run",
+      "suites": [
+        "full"
+      ],
+      "fixture": "dual_nep_carbon",
+      "input": "package:gpumd/cases/bugfix/observer_average_two_runs.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:multiple-nep",
+        "command:dump_observer",
+        "contract:observer-mode-reset",
+        "contract:multiple-runs"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "observer.out",
+        "observer.xyz",
+        "second.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "observer_average_then_observe_control",
+      "description": "Explicit observe mode controls the second run after an average-observer run",
+      "suites": [
+        "actions",
+        "full"
+      ],
+      "fixture": "dual_nep_carbon",
+      "input": "package:gpumd/cases/bugfix/observer_average_then_observe_control.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:multiple-nep",
+        "command:dump_observer",
+        "contract:observer-mode-reset-control",
+        "contract:multiple-runs"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "observer.out",
+        "observer.xyz",
+        "observer0.out",
+        "observer0.xyz",
+        "observer1.out",
+        "observer1.xyz",
+        "second.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "replicate_first_after_comments",
+      "description": "Replicate is accepted as the first command after ignored blank and comment lines",
+      "suites": [
+        "parser",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/bugfix/replicate_first_comments.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:eam",
+        "command:replicate",
+        "contract:replicate-first-effective"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "replicate_default_velocity",
+      "description": "Replicate initializes the default 300 K velocity on the final replicated system",
+      "suites": [
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/bugfix/replicate_default_velocity.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:eam",
+        "command:replicate",
+        "contract:replicate-default-velocity-final-system",
+        "contract:first-step-initialization"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "replicate_velocity_unseeded",
+      "description": "Unseeded velocity reset follows default initialization of the final replicated system",
+      "suites": [
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/bugfix/replicate_velocity_unseeded.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:eam",
+        "command:replicate",
+        "command:velocity",
+        "contract:replicate-unseeded-velocity-final-system",
+        "contract:first-step-initialization"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "replicate_model_velocity",
+      "description": "Replicate preserves explicit model.xyz velocities before device initialization",
+      "suites": [
+        "first_step_init",
+        "full"
+      ],
+      "fixture": "replicate_lj_with_velocity",
+      "input": "package:gpumd/cases/bugfix/replicate_model_velocity.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:lj",
+        "command:replicate",
+        "contract:replicate-model-velocity",
+        "contract:first-step-initialization"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "final.xyz",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "kspace_single_late",
+      "description": "A kspace setting after a run applies to the configured qNEP potential",
+      "suites": [
+        "potential",
+        "parsing_validation",
+        "full",
+        "pppm"
+      ],
+      "fixture": "qnep_batio3",
+      "input": "package:gpumd/cases/bugfix/kspace_single_late.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:qnep",
+        "command:kspace-ewald",
+        "snapshot:future-kspace",
+        "contract:kspace-once",
+        "contract:consumer-validation"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "restart.xyz"
+      ],
+      "input_style": "compatibility"
+    },
+    {
+      "id": "dftd3_kspace_one_each",
+      "description": "One DFT-D3 setting and one kspace setting may coexist",
+      "suites": [
+        "potential",
+        "parsing_validation",
+        "full",
+        "pppm"
+      ],
+      "fixture": "qnep_batio3",
+      "input": "package:gpumd/cases/bugfix/dftd3_kspace_one_each.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:qnep",
+        "command:dftd3",
+        "command:kspace-pppm",
+        "contract:dftd3-once",
+        "contract:kspace-once",
+        "contract:consumer-validation"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "qnep_force_accessors",
+      "description": "qNEP charge and BEC data drive electric-field forces and XYZ output",
+      "suites": [
+        "actions",
+        "potential",
+        "full"
+      ],
+      "fixture": "qnep_batio3_grouped",
+      "input": "package:gpumd/cases/coverage/qnep_force_accessors.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:qnep",
+        "command:kspace-ewald",
+        "command:add-efield-charge",
+        "command:add-efield-bec",
+        "command:dump-xyz-charge",
+        "contract:force-potential-access"
+      ],
+      "expect": "success",
+      "outputs": [
+        "qnep_charge.xyz",
+        "qnep_force.xyz",
+        "neighbor.out"
+      ],
+      "comparisons": {
+        "qnep_force.xyz": {
+          "mode": "numeric",
+          "rtol": 0.0,
+          "atol": 2e-07,
+          "reason": "The BEC electric-field contribution consumes a float BEC tensor accumulated with unordered GPU atomicAdd; this bound scales the calibrated qNEP BEC envelope by the applied field and retains margin."
+        }
+      },
+      "input_style": "canonical"
+    },
+    {
+      "id": "rdf_angular_classical",
+      "description": "Classical RDF and angular RDF are produced during NVE dynamics",
+      "suites": [
+        "actions",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/coverage/rdf_angular_classical.in",
+      "covers": [
+        "ensemble:nve",
+        "command:compute_rdf",
+        "command:compute_angular_rdf",
+        "contract:integrate-type-access"
+      ],
+      "expect": "success",
+      "outputs": [
+        "rdf.out",
+        "angular_rdf.out",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "active_multi_nep",
+      "description": "Active learning evaluates every NEP potential in a multiple-potential calculation",
+      "suites": [
+        "actions",
+        "potential",
+        "full"
+      ],
+      "fixture": "dual_nep_carbon",
+      "input": "package:gpumd/cases/coverage/active_multi_nep.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:multiple-nep",
+        "command:active",
+        "contract:force-potential-access"
+      ],
+      "expect": "success",
+      "outputs": [
+        "active.out",
+        "active.xyz",
+        "restart.xyz",
+        "neighbor.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "observer_fix_move_grouping",
+      "description": "Observer thermodynamics excludes atoms in fixed and moving groups",
+      "suites": [
+        "actions",
+        "lifecycle",
+        "full"
+      ],
+      "fixture": "dual_nep_carbon_grouped",
+      "input": "package:gpumd/cases/coverage/observer_fix_move_grouping.in",
+      "covers": [
+        "ensemble:nvt_ber",
+        "potential:multiple-nep",
+        "command:fix",
+        "command:move",
+        "command:dump_observer",
+        "contract:integrate-grouping-access",
+        "contract:force-potential-access"
+      ],
+      "expect": "success",
+      "outputs": [
+        "observer0.out",
+        "observer0.xyz",
+        "observer1.out",
+        "observer1.xyz",
+        "restart.xyz",
+        "neighbor.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "minimize_fixed_group",
+      "description": "Minimization honors the fixed atom group",
+      "suites": [
+        "lifecycle",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/coverage/minimize_fixed_group.in",
+      "covers": [
+        "ensemble:nve",
+        "command:fix",
+        "command:minimize",
+        "contract:integrate-fixed-group-access"
+      ],
+      "expect": "success",
+      "outputs": [
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "ilp_nep_compute",
+      "description": "Hybrid NEP+ILP forces produce a one-step NVE trajectory",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "ilp_nep_graphene",
+      "input": "package:gpumd/cases/coverage/ilp_nep_compute.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:nep-ilp",
+        "contract:force-const-group"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "restart.xyz",
+        "neighbor.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "ilp_tersoff_compute",
+      "description": "Hybrid Tersoff+ILP forces produce a one-step NVE trajectory",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "ilp_tersoff_graphene",
+      "input": "package:gpumd/cases/coverage/ilp_tersoff_compute.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:tersoff-ilp",
+        "contract:force-const-group"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "ilp_tmd_sw_compute",
+      "description": "Hybrid SW+ILP forces produce a one-step NVE trajectory",
+      "suites": [
+        "potential",
+        "full"
+      ],
+      "fixture": "ilp_tmd_sw_mos2",
+      "input": "package:gpumd/cases/coverage/ilp_tmd_sw_compute.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:sw-ilp",
+        "contract:force-const-group"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "restart.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "msd_options_canonical",
+      "description": "MSD accepts all_groups followed by save_every",
+      "suites": [
+        "actions",
+        "parsing_validation",
+        "full"
+      ],
+      "fixture": "cu",
+      "input": "package:gpumd/cases/parsing/msd_options_canonical.in",
+      "covers": [
+        "ensemble:nve",
+        "command:compute-msd",
+        "contract:option-order"
+      ],
+      "expect": "success",
+      "outputs": [
+        "msd.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "graphene_hac",
+      "description": "HAC measurement on the established 8640-atom TTF graphene system",
+      "suites": [
+        "full"
+      ],
+      "fixture": "graphene_hac",
+      "input": "package:gpumd/cases/transport/graphene_hac.in",
+      "covers": [
+        "ensemble:npt_ber",
+        "ensemble:nve",
+        "potential:tersoff",
+        "command:compute_hac",
+        "boundary:ttf"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "hac.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "graphene_nemd_shc",
+      "description": "SHC measurement during Langevin NEMD on the established grouped TTF graphene system",
+      "suites": [
+        "full"
+      ],
+      "fixture": "graphene_nemd",
+      "input": "package:gpumd/cases/transport/graphene_nemd_shc.in",
+      "covers": [
+        "ensemble:nvt_ber",
+        "ensemble:heat_lan",
+        "potential:tersoff",
+        "command:fix",
+        "command:compute",
+        "command:compute_shc",
+        "boundary:ttf"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "compute.out",
+        "shc.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "graphene_hnemd_shc",
+      "description": "HNEMD and SHC on the established grouped TTF graphene system",
+      "suites": [
+        "full"
+      ],
+      "fixture": "graphene_hnemd_shc",
+      "input": "package:gpumd/cases/transport/graphene_hnemd_shc.in",
+      "covers": [
+        "ensemble:nvt_nhc",
+        "potential:tersoff",
+        "command:compute_hnemd",
+        "command:compute_shc",
+        "boundary:ttf"
+      ],
+      "expect": "success",
+      "outputs": [
+        "thermo.out",
+        "kappa.out",
+        "shc.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "silicon_liquid_transport",
+      "description": "SDC, MSD, viscosity, RDF, and ADF on the established 8000-atom liquid-Si system",
+      "suites": [
+        "full"
+      ],
+      "fixture": "silicon_liquid_transport",
+      "input": "package:gpumd/cases/transport/silicon_liquid_transport.in",
+      "covers": [
+        "ensemble:npt_scr",
+        "ensemble:nve",
+        "potential:nep",
+        "command:compute_sdc",
+        "command:compute_msd",
+        "command:compute_viscosity",
+        "command:compute_rdf",
+        "command:compute_adf"
+      ],
+      "expect": "success",
+      "outputs": [
+        "restart.xyz",
+        "rdf.out",
+        "adf.out",
+        "sdc.out",
+        "msd.out",
+        "viscosity.out",
+        "neighbor.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "active_no_threshold",
+      "description": "Active uncertainty matches six observer-force predictions and dumps every checked structure",
+      "suites": [
+        "actions",
+        "potential",
+        "full"
+      ],
+      "fixture": "active_six_nep",
+      "input": "package:gpumd/cases/active/active_no_threshold.in",
+      "covers": [
+        "ensemble:nvt_ber",
+        "potential:multiple-nep",
+        "command:active",
+        "contract:active-uncertainty"
+      ],
+      "expect": "success",
+      "outputs": [
+        "active.out",
+        "active.xyz",
+        "thermo.out",
+        "neighbor.out",
+        "observer0.out",
+        "observer0.xyz",
+        "observer1.out",
+        "observer1.xyz",
+        "observer2.out",
+        "observer2.xyz",
+        "observer3.out",
+        "observer3.xyz",
+        "observer4.out",
+        "observer4.xyz",
+        "observer5.out",
+        "observer5.xyz"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "dump_dipole",
+      "description": "Dipole response output",
+      "suites": [
+        "actions",
+        "potential",
+        "full"
+      ],
+      "fixture": "tnep_dipole",
+      "input": "package:gpumd/cases/observables/dump_dipole.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:nep",
+        "command:dump-dipole",
+        "contract:response-output"
+      ],
+      "expect": "success",
+      "outputs": [
+        "dipole.out",
+        "dump.xyz",
+        "thermo.out",
+        "neighbor.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "dump_dipole_replicated",
+      "description": "Dipole response remains valid on a replicated system",
+      "suites": [
+        "actions",
+        "potential",
+        "full"
+      ],
+      "fixture": "tnep_dipole",
+      "input": "package:gpumd/cases/observables/dump_dipole_replicated.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:nep",
+        "command:dump-dipole",
+        "command:replicate"
+      ],
+      "expect": "success",
+      "outputs": [
+        "dipole.out",
+        "dump.xyz",
+        "thermo.out",
+        "neighbor.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "dump_polarizability",
+      "description": "Polarizability response output",
+      "suites": [
+        "actions",
+        "potential",
+        "full"
+      ],
+      "fixture": "tnep_polarizability",
+      "input": "package:gpumd/cases/observables/dump_polarizability.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:nep",
+        "command:dump-polarizability",
+        "contract:response-output"
+      ],
+      "expect": "success",
+      "outputs": [
+        "polarizability.out",
+        "thermo.out",
+        "neighbor.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "dump_polarizability_replicated",
+      "description": "Polarizability reduction is exercised on a 2560-atom replicated system",
+      "suites": [
+        "actions",
+        "potential",
+        "full"
+      ],
+      "fixture": "tnep_polarizability",
+      "input": "package:gpumd/cases/observables/dump_polarizability_replicated.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:nep",
+        "command:dump-polarizability",
+        "command:replicate",
+        "contract:large-reduction"
+      ],
+      "expect": "success",
+      "outputs": [
+        "polarizability.out",
+        "thermo.out",
+        "neighbor.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "msd_all_groups_numpy",
+      "description": "All-groups MSD agrees with a NumPy calculation from dumped unwrapped positions",
+      "suites": [
+        "actions",
+        "full"
+      ],
+      "fixture": "msd_reference",
+      "input": "package:gpumd/cases/msd_reference/msd_all_groups.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:nep",
+        "command:compute-msd",
+        "contract:all-groups-numeric-reference"
+      ],
+      "expect": "success",
+      "outputs": [
+        "msd.out",
+        "msd_step10.out",
+        "msd_step20.out",
+        "msd_step30.out",
+        "group_0.xyz",
+        "group_1.xyz",
+        "group_2.xyz",
+        "neighbor.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "msd_group_0_numpy",
+      "description": "Single-group MSD agrees with a NumPy calculation",
+      "suites": [
+        "actions",
+        "full"
+      ],
+      "fixture": "msd_reference",
+      "input": "package:gpumd/cases/msd_reference/msd_group_0.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:nep",
+        "command:compute-msd",
+        "contract:group-numeric-reference"
+      ],
+      "expect": "success",
+      "outputs": [
+        "msd.out",
+        "group_0.xyz",
+        "neighbor.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "msd_all_atoms_numpy",
+      "description": "Whole-system MSD agrees with a NumPy calculation",
+      "suites": [
+        "actions",
+        "full"
+      ],
+      "fixture": "msd_reference",
+      "input": "package:gpumd/cases/msd_reference/msd_all_atoms.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:nep",
+        "command:compute-msd",
+        "contract:all-atoms-numeric-reference"
+      ],
+      "expect": "success",
+      "outputs": [
+        "msd.out",
+        "all_atoms.xyz",
+        "neighbor.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "pppm_default",
+      "description": "pppm default",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_exact_1",
+      "input": "package:gpumd/cases/pppm/pppm_default.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "command:kspace-pppm",
+        "contract:pppm-mesh"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz"
+      ],
+      "comparisons": {
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        },
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-05,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        }
+      }
+    },
+    {
+      "id": "pppm_spacing_late",
+      "description": "pppm spacing late",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_exact_1",
+      "input": "package:gpumd/cases/pppm/pppm_spacing_late.in",
+      "input_style": "compatibility",
+      "covers": [
+        "potential:qnep",
+        "command:kspace-pppm",
+        "contract:pppm-mesh"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz"
+      ],
+      "comparisons": {
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        },
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-05,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        }
+      }
+    },
+    {
+      "id": "pppm_spacing_fine",
+      "description": "pppm spacing fine",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_exact_1",
+      "input": "package:gpumd/cases/pppm/pppm_spacing_fine.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "command:kspace-pppm",
+        "contract:pppm-mesh"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz"
+      ],
+      "comparisons": {
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        },
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-05,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        }
+      }
+    },
+    {
+      "id": "pppm_spacing_coarse",
+      "description": "pppm spacing coarse",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_exact_1",
+      "input": "package:gpumd/cases/pppm/pppm_spacing_coarse.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "command:kspace-pppm",
+        "contract:pppm-mesh"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz"
+      ],
+      "comparisons": {
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        },
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-05,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        }
+      }
+    },
+    {
+      "id": "pppm_round_exact",
+      "description": "pppm round exact",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_exact_1",
+      "input": "package:gpumd/cases/pppm/pppm_round_exact.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "command:kspace-pppm",
+        "contract:pppm-mesh"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz"
+      ],
+      "comparisons": {
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        },
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-05,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        }
+      }
+    },
+    {
+      "id": "pppm_round_above",
+      "description": "pppm round above",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_above_1",
+      "input": "package:gpumd/cases/pppm/pppm_round_above.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "command:kspace-pppm",
+        "contract:pppm-mesh"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz"
+      ],
+      "comparisons": {
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        },
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-05,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        }
+      }
+    },
+    {
+      "id": "pppm_round_power2",
+      "description": "pppm round power2",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_exact_1",
+      "input": "package:gpumd/cases/pppm/pppm_round_power2.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "command:kspace-pppm",
+        "contract:pppm-mesh"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz"
+      ],
+      "comparisons": {
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        },
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-05,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        }
+      }
+    },
+    {
+      "id": "pppm_round_5_7",
+      "description": "pppm round 5 7",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_exact_1",
+      "input": "package:gpumd/cases/pppm/pppm_round_5_7.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "command:kspace-pppm",
+        "contract:pppm-mesh"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz"
+      ],
+      "comparisons": {
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        },
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-05,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        }
+      }
+    },
+    {
+      "id": "pppm_mode2",
+      "description": "pppm mode2",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_exact_2",
+      "input": "package:gpumd/cases/pppm/pppm_mode2.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "command:kspace-pppm",
+        "contract:pppm-mesh"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz"
+      ],
+      "comparisons": {
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        },
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-05,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        }
+      }
+    },
+    {
+      "id": "pppm_peratom",
+      "description": "pppm peratom",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_exact_1",
+      "input": "package:gpumd/cases/pppm/pppm_peratom.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "command:kspace-pppm",
+        "contract:pppm-mesh"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz"
+      ],
+      "comparisons": {
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        },
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-05,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        }
+      }
+    },
+    {
+      "id": "pppm_mode2_peratom",
+      "description": "pppm mode2 peratom",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_exact_2",
+      "input": "package:gpumd/cases/pppm/pppm_mode2_peratom.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "command:kspace-pppm",
+        "contract:pppm-mesh"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz"
+      ],
+      "comparisons": {
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        },
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-05,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        }
+      }
+    },
+    {
+      "id": "pppm_grow_shrink",
+      "description": "pppm grow shrink",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_grow_1",
+      "input": "package:gpumd/cases/pppm/pppm_grow_shrink.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "command:kspace-pppm",
+        "contract:pppm-mesh"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz"
+      ],
+      "comparisons": {
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        },
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-05,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        }
+      }
+    },
+    {
+      "id": "pppm_grow_shrink_peratom",
+      "description": "pppm grow shrink peratom",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_grow_1",
+      "input": "package:gpumd/cases/pppm/pppm_grow_shrink_peratom.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "command:kspace-pppm",
+        "contract:pppm-mesh"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz"
+      ],
+      "comparisons": {
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        },
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-05,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        }
+      }
+    },
+    {
+      "id": "pppm_deform_same_mesh",
+      "description": "pppm deform same mesh",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_exact_1",
+      "input": "package:gpumd/cases/pppm/pppm_deform_same_mesh.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "command:kspace-pppm",
+        "contract:pppm-mesh"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz"
+      ],
+      "comparisons": {
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        },
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-05,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        }
+      }
+    },
+    {
+      "id": "pppm_shear_same_mesh",
+      "description": "pppm shear same mesh",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_tilt_1",
+      "input": "package:gpumd/cases/pppm/pppm_shear_same_mesh.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "command:kspace-pppm",
+        "contract:pppm-mesh"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz"
+      ],
+      "comparisons": {
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        },
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-05,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        }
+      }
+    },
+    {
+      "id": "pppm_npt",
+      "description": "pppm npt",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_exact_1",
+      "input": "package:gpumd/cases/pppm/pppm_npt.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "command:kspace-pppm",
+        "contract:pppm-mesh"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz"
+      ],
+      "comparisons": {
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        },
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-05,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        }
+      }
+    },
+    {
+      "id": "pppm_two_runs",
+      "description": "pppm two runs",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_exact_1",
+      "input": "package:gpumd/cases/pppm/pppm_two_runs.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "command:kspace-pppm",
+        "contract:pppm-mesh"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz"
+      ],
+      "comparisons": {
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        },
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-05,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        }
+      }
+    },
+    {
+      "id": "pppm_no_force",
+      "description": "Destroy pppm potential before any force evaluation",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_exact_1",
+      "input": "package:gpumd/cases/pppm/pppm_no_force.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "contract:pppm-lifetime"
+      ],
+      "expect": "success",
+      "outputs": [],
+      "stdout_contains": "Finished executing the commands in run.in."
+    },
+    {
+      "id": "ewald_no_force",
+      "description": "Destroy ewald potential before any force evaluation",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_exact_1",
+      "input": "package:gpumd/cases/pppm/ewald_no_force.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "contract:pppm-lifetime"
+      ],
+      "expect": "success",
+      "outputs": [],
+      "stdout_contains": "Finished executing the commands in run.in."
+    },
+    {
+      "id": "pppm_triclinic_mesh",
+      "description": "Triclinic plane thickness gives 18 along x instead of the vector-length choice 24",
+      "suites": [
+        "pppm",
+        "full"
+      ],
+      "fixture": "pppm_shear45_1",
+      "input": "package:gpumd/cases/pppm/pppm_triclinic_mesh.in",
+      "input_style": "canonical",
+      "covers": [
+        "potential:qnep",
+        "command:kspace-pppm",
+        "contract:pppm-mesh"
+      ],
+      "expect": "success",
+      "outputs": [
+        "neighbor.out",
+        "thermo.out",
+        "state.xyz"
+      ],
+      "comparisons": {
+        "thermo.out": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 1e-07,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        },
+        "state.xyz": {
+          "mode": "numeric",
+          "rtol": 0,
+          "atol": 2e-05,
+          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+        }
+      }
+    },
+    {
+      "id": "molecular_four_site_chain",
+      "description": "Four-site carbon chain with a 90-degree torsion, direct Ewald and scaled 1-4 LJ and Coulomb interactions",
+      "suites": [
+        "full",
+        "molecular"
+      ],
+      "fixture": "molecular_four_site_chain",
+      "input": "package:gpumd/cases/molecular/nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:molecular",
+        "contract:proper-dihedral",
+        "contract:1-4-scaling",
+        "contract:fixed-charge-ewald"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "molecular_spcfw_pppm",
+      "description": "Two flexible SPC/Fw waters with intramolecular exclusions and fixed-charge PPPM",
+      "suites": [
+        "full",
+        "molecular"
+      ],
+      "fixture": "molecular_spcfw_pppm",
+      "input": "package:gpumd/cases/molecular/nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:molecular",
+        "contract:flexible-water",
+        "contract:coulomb-exclusions",
+        "contract:fixed-charge-pppm"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    },
+    {
+      "id": "molecular_improper",
+      "description": "A displaced signed harmonic improper with one neighbor across the periodic boundary",
+      "suites": [
+        "full",
+        "molecular"
+      ],
+      "fixture": "molecular_improper",
+      "input": "package:gpumd/cases/molecular/nve.in",
+      "covers": [
+        "ensemble:nve",
+        "potential:molecular",
+        "contract:harmonic-improper",
+        "contract:periodic-images"
+      ],
+      "expect": "success",
+      "stdout_contains": "DEBUG is on:",
+      "outputs": [
+        "thermo.out",
+        "state.xyz",
+        "compute.out"
+      ],
+      "input_style": "canonical"
+    }
+  ]
+}
