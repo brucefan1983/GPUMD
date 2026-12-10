@@ -28,7 +28,6 @@ Major contributors:
 
 // memory manipulation
 #define gpuMalloc hipMalloc
-#define gpuMallocManaged hipMallocManaged
 #define gpuHostAlloc hipHostMalloc
 #define gpuHostAllocDefault hipHostMallocDefault
 #define gpuFree hipFree
@@ -162,7 +161,6 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 
 // memory manipulation
 #define gpuMalloc cudaMalloc
-#define gpuMallocManaged cudaMallocManaged
 #define gpuHostAlloc cudaHostAlloc
 #define gpuHostAllocDefault cudaHostAllocDefault
 #define gpuFree cudaFree

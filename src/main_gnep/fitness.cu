@@ -122,7 +122,7 @@ Fitness::Fitness(Parameters& para, Adam* adam) : optimizer(adam)
     const int active_devices = std::min(deviceCount, batch_size);
     GNEPTrainingBatch& batch = train_set[batch_id];
     batch.num_configurations = batch_size;
-    batch.shards.resize(active_devices);
+    batch.shards = std::vector<Dataset>(active_devices);
     batch.configuration_indices.resize(active_devices);
     batch.output_structures.insert(
       batch.output_structures.end(),
@@ -228,7 +228,7 @@ Fitness::Fitness(Parameters& para, Adam* adam) : optimizer(adam)
   std::vector<Structure> structures_test;
   has_test_set = read_structures(false, para, structures_test);
   if (has_test_set) {
-    test_set.resize(1);
+    test_set = std::vector<Dataset>(1);
     print_line_1();
     printf("Constructing test_set on device 0.\n");
     CHECK(cudaSetDevice(0));
