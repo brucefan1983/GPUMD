@@ -695,7 +695,7 @@ void LSQT::pre_run(
   Box& box,
   Force& force)
 {
-  if (!compute) {
+  if (!compute_) {
     return;
   }
 
@@ -703,32 +703,32 @@ void LSQT::pre_run(
   const int number_of_neighbors_per_orbital =
     number_of_neighbors_per_atom * number_of_orbitals_per_atom;
 
-  number_of_atoms = atom.number_of_atoms;
-  number_of_orbitals = number_of_atoms * number_of_orbitals_per_atom;
-  this->number_of_steps = number_of_steps;
-  this->time_step = time_step * 15.46692; // from GPUMD unit to hbar/eV
+  number_of_atoms_ = atom.number_of_atoms;
+  number_of_orbitals_ = number_of_atoms_ * number_of_orbitals_per_atom;
+  this->number_of_steps_ = number_of_steps;
+  this->time_step_ = time_step * 15.46692; // from GPUMD unit to hbar/eV
 
-  cell_count.resize(number_of_atoms);
-  cell_count_sum.resize(number_of_atoms);
-  cell_contents.resize(number_of_atoms);
-  NN_atom.resize(number_of_atoms);
-  NL_atom.resize(number_of_atoms * number_of_neighbors_per_atom);
-  NN.resize(number_of_orbitals);
-  NL.resize(number_of_orbitals * number_of_neighbors_per_orbital);
+  cell_count_.resize(number_of_atoms_);
+  cell_count_sum_.resize(number_of_atoms_);
+  cell_contents_.resize(number_of_atoms_);
+  NN_atom_.resize(number_of_atoms_);
+  NL_atom_.resize(number_of_atoms_ * number_of_neighbors_per_atom);
+  NN_.resize(number_of_orbitals_);
+  NL_.resize(number_of_orbitals_ * number_of_neighbors_per_orbital);
 
-  xx.resize(number_of_orbitals * number_of_neighbors_per_orbital);
-  Hr.resize(number_of_orbitals * number_of_neighbors_per_orbital);
-  Hi.resize(number_of_orbitals * number_of_neighbors_per_orbital);
-  U.resize(number_of_orbitals);
+  xx_.resize(number_of_orbitals_ * number_of_neighbors_per_orbital);
+  Hr_.resize(number_of_orbitals_ * number_of_neighbors_per_orbital);
+  Hi_.resize(number_of_orbitals_ * number_of_neighbors_per_orbital);
+  U_.resize(number_of_orbitals_);
 
-  sigma.resize(number_of_energy_points);
+  sigma_.resize(number_of_energy_points_);
 
-  slr.resize(number_of_orbitals);
-  sli.resize(number_of_orbitals);
-  srr.resize(number_of_orbitals);
-  sri.resize(number_of_orbitals);
-  scr.resize(number_of_orbitals);
-  sci.resize(number_of_orbitals);
+  slr_.resize(number_of_orbitals_);
+  sli_.resize(number_of_orbitals_);
+  srr_.resize(number_of_orbitals_);
+  sri_.resize(number_of_orbitals_);
+  scr_.resize(number_of_orbitals_);
+  sci_.resize(number_of_orbitals_);
 }
 
 void LSQT::end_of_step(
@@ -742,40 +742,40 @@ void LSQT::end_of_step(
   GPU_Vector<double>& thermo,
   Force& force)
 {
-  if (!compute) {
+  if (!compute_) {
     return;
   }
 
   find_neighbor(
-    number_of_atoms,
+    number_of_atoms_,
     2.1,
     box,
     atom.position_per_atom,
     cell_scan_,
-    cell_count,
-    cell_count_sum,
-    cell_contents,
-    NN_atom,
-    NL_atom);
+    cell_count_,
+    cell_count_sum_,
+    cell_contents_,
+    NN_atom_,
+    NL_atom_);
 
-  gpu_initialize_model<<<(number_of_atoms - 1) / 64 + 1, 64>>>(
+  gpu_initialize_model<<<(number_of_atoms_ - 1) / 64 + 1, 64>>>(
     box,
 #ifndef USE_GRAPHENE_TB
-    tb,
+    tb_,
 #endif
-    number_of_atoms,
-    transport_direction,
+    number_of_atoms_,
+    transport_direction_,
     atom.position_per_atom.data(),
-    atom.position_per_atom.data() + number_of_atoms,
-    atom.position_per_atom.data() + number_of_atoms * 2,
-    NN_atom.data(),
-    NL_atom.data(),
-    NN.data(),
-    NL.data(),
-    U.data(),
-    Hr.data(),
-    Hi.data(),
-    xx.data());
+    atom.position_per_atom.data() + number_of_atoms_,
+    atom.position_per_atom.data() + number_of_atoms_ * 2,
+    NN_atom_.data(),
+    NL_atom_.data(),
+    NN_.data(),
+    NL_.data(),
+    U_.data(),
+    Hr_.data(),
+    Hi_.data(),
+    xx_.data());
   GPU_CHECK_KERNEL
 
   find_dos_and_velocity(atom, box);
@@ -784,28 +784,28 @@ void LSQT::end_of_step(
 
 void LSQT::find_dos_and_velocity(Atom& atom, Box& box)
 {
-  std::vector<double> dos(number_of_energy_points);
-  std::vector<double> velocity(number_of_energy_points);
+  std::vector<double> dos(number_of_energy_points_);
+  std::vector<double> velocity(number_of_energy_points_);
 
-  GPU_Vector<double> sr(number_of_orbitals);
-  GPU_Vector<double> si(number_of_orbitals);
-  GPU_Vector<double> sxr(number_of_orbitals);
-  GPU_Vector<double> sxi(number_of_orbitals);
+  GPU_Vector<double> sr(number_of_orbitals_);
+  GPU_Vector<double> si(number_of_orbitals_);
+  GPU_Vector<double> sxr(number_of_orbitals_);
+  GPU_Vector<double> sxi(number_of_orbitals_);
 
-  initialize_state(number_of_orbitals, sr, si);
+  initialize_state(number_of_orbitals_, sr, si);
 
   // dos
   find_dos_or_others(
-    number_of_orbitals,
-    number_of_moments,
-    number_of_energy_points,
-    maximum_energy,
-    E.data(),
-    NN.data(),
-    NL.data(),
-    U.data(),
-    Hr.data(),
-    Hi.data(),
+    number_of_orbitals_,
+    number_of_moments_,
+    number_of_energy_points_,
+    maximum_energy_,
+    E_.data(),
+    NN_.data(),
+    NL_.data(),
+    U_.data(),
+    Hr_.data(),
+    Hi_.data(),
     sr.data(),
     si.data(),
     sr.data(),
@@ -813,35 +813,35 @@ void LSQT::find_dos_and_velocity(Atom& atom, Box& box)
     dos.data());
 
   FILE* os_dos = my_fopen("lsqt_dos.out", "a");
-  for (int n = 0; n < number_of_energy_points; ++n)
-    fprintf(os_dos, "%25.15e", dos[n] / number_of_atoms); // state/eV/atom
+  for (int n = 0; n < number_of_energy_points_; ++n)
+    fprintf(os_dos, "%25.15e", dos[n] / number_of_atoms_); // state/eV/atom
   fprintf(os_dos, "\n");
   fclose(os_dos);
 
   // velocity
-  gpu_apply_current<<<(number_of_orbitals - 1) / 64 + 1, 64>>>(
-    number_of_orbitals,
-    NN.data(),
-    NL.data(),
-    Hr.data(),
-    Hi.data(),
-    xx.data(),
+  gpu_apply_current<<<(number_of_orbitals_ - 1) / 64 + 1, 64>>>(
+    number_of_orbitals_,
+    NN_.data(),
+    NL_.data(),
+    Hr_.data(),
+    Hi_.data(),
+    xx_.data(),
     sr.data(),
     si.data(),
     sxr.data(),
     sxi.data());
 
   find_dos_or_others(
-    number_of_orbitals,
-    number_of_moments,
-    number_of_energy_points,
-    maximum_energy,
-    E.data(),
-    NN.data(),
-    NL.data(),
-    U.data(),
-    Hr.data(),
-    Hi.data(),
+    number_of_orbitals_,
+    number_of_moments_,
+    number_of_energy_points_,
+    maximum_energy_,
+    E_.data(),
+    NN_.data(),
+    NL_.data(),
+    U_.data(),
+    Hr_.data(),
+    Hi_.data(),
     sxr.data(),
     sxi.data(),
     sxr.data(),
@@ -850,7 +850,7 @@ void LSQT::find_dos_and_velocity(Atom& atom, Box& box)
 
   FILE* os_vel = my_fopen("lsqt_velocity.out", "a");
   const double m_per_s_conversion = 1.60217663e5 / 1.054571817;
-  for (int n = 0; n < number_of_energy_points; ++n)
+  for (int n = 0; n < number_of_energy_points_; ++n)
     fprintf(os_vel, "%25.15e", sqrt(velocity[n] / dos[n]) * m_per_s_conversion);
   fprintf(os_vel, "\n");
   fclose(os_vel);
@@ -858,88 +858,88 @@ void LSQT::find_dos_and_velocity(Atom& atom, Box& box)
 
 void LSQT::find_sigma(Atom& atom, Box& box, const int step)
 {
-  double time_step_scaled = time_step * maximum_energy;
+  double time_step_scaled = time_step_ * maximum_energy_;
   double V = box.get_volume();
 
   if (step == 0) {
-    initialize_state(number_of_orbitals, slr, sli);
-    gpu_apply_current<<<(number_of_orbitals - 1) / 64 + 1, 64>>>(
-      number_of_orbitals,
-      NN.data(),
-      NL.data(),
-      Hr.data(),
-      Hi.data(),
-      xx.data(),
-      slr.data(),
-      sli.data(),
-      srr.data(),
-      sri.data());
+    initialize_state(number_of_orbitals_, slr_, sli_);
+    gpu_apply_current<<<(number_of_orbitals_ - 1) / 64 + 1, 64>>>(
+      number_of_orbitals_,
+      NN_.data(),
+      NL_.data(),
+      Hr_.data(),
+      Hi_.data(),
+      xx_.data(),
+      slr_.data(),
+      sli_.data(),
+      srr_.data(),
+      sri_.data());
     GPU_CHECK_KERNEL
   } else {
     evolve(
-      number_of_orbitals,
-      maximum_energy,
+      number_of_orbitals_,
+      maximum_energy_,
       -1,
       time_step_scaled,
-      NN.data(),
-      NL.data(),
-      U.data(),
-      Hr.data(),
-      Hi.data(),
-      slr.data(),
-      sli.data());
+      NN_.data(),
+      NL_.data(),
+      U_.data(),
+      Hr_.data(),
+      Hi_.data(),
+      slr_.data(),
+      sli_.data());
 
     evolve(
-      number_of_orbitals,
-      maximum_energy,
+      number_of_orbitals_,
+      maximum_energy_,
       -1,
       time_step_scaled,
-      NN.data(),
-      NL.data(),
-      U.data(),
-      Hr.data(),
-      Hi.data(),
-      srr.data(),
-      sri.data());
+      NN_.data(),
+      NL_.data(),
+      U_.data(),
+      Hr_.data(),
+      Hi_.data(),
+      srr_.data(),
+      sri_.data());
   }
 
-  gpu_apply_current<<<(number_of_orbitals - 1) / 64 + 1, 64>>>(
-    number_of_orbitals,
-    NN.data(),
-    NL.data(),
-    Hr.data(),
-    Hi.data(),
-    xx.data(),
-    slr.data(),
-    sli.data(),
-    scr.data(),
-    sci.data());
+  gpu_apply_current<<<(number_of_orbitals_ - 1) / 64 + 1, 64>>>(
+    number_of_orbitals_,
+    NN_.data(),
+    NL_.data(),
+    Hr_.data(),
+    Hi_.data(),
+    xx_.data(),
+    slr_.data(),
+    sli_.data(),
+    scr_.data(),
+    sci_.data());
   GPU_CHECK_KERNEL
 
-  std::vector<double> vac(number_of_energy_points);
+  std::vector<double> vac(number_of_energy_points_);
 
   find_dos_or_others(
-    number_of_orbitals,
-    number_of_moments,
-    number_of_energy_points,
-    maximum_energy,
-    E.data(),
-    NN.data(),
-    NL.data(),
-    U.data(),
-    Hr.data(),
-    Hi.data(),
-    scr.data(),
-    sci.data(),
-    srr.data(),
-    sri.data(),
+    number_of_orbitals_,
+    number_of_moments_,
+    number_of_energy_points_,
+    maximum_energy_,
+    E_.data(),
+    NN_.data(),
+    NL_.data(),
+    U_.data(),
+    Hr_.data(),
+    Hi_.data(),
+    scr_.data(),
+    sci_.data(),
+    srr_.data(),
+    sri_.data(),
     vac.data());
 
   FILE* os_sigma = my_fopen("lsqt_sigma.out", "a");
   const double S_per_m_conversion = 7.748091729e5 * PI;
-  for (int n = 0; n < number_of_energy_points; ++n) {
-    sigma[n] += vac[n] * time_step / V;
-    fprintf(os_sigma, "%25.15e", sigma[n] * S_per_m_conversion);
+  for (int n = 0; n < number_of_energy_points_; ++n) {
+    sigma_[n] += vac[n] * time_step_ / V;
+    fprintf(os_sigma, "%25.15e", sigma_[n] * S_per_m_conversion);
   }
   fprintf(os_sigma, "\n");
   fclose(os_sigma);
@@ -948,7 +948,7 @@ void LSQT::find_sigma(Atom& atom, Box& box, const int step)
 void LSQT::post_run(
   const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
-  compute = false;
+  compute_ = false;
 };
 
 LSQT::LSQT(const std::vector<std::string>& tokens)
@@ -961,7 +961,7 @@ void LSQT::parse(const std::vector<std::string>& tokens)
 {
   const int num_param = tokens.size();
   printf("Compute LSQT.\n");
-  compute = true;
+  compute_ = true;
 
   if (num_param < 7) {
     PRINT_INPUT_ERROR("compute_lsqt should have at least 6 parameters.\n");
@@ -969,35 +969,35 @@ void LSQT::parse(const std::vector<std::string>& tokens)
 
   // transport direction
   if (tokens[1] == "x") {
-    transport_direction = 1;
+    transport_direction_ = 1;
     printf("    transport direction is x.\n");
   } else if (tokens[1] == "y") {
-    transport_direction = 2;
+    transport_direction_ = 2;
     printf("    transport direction is y.\n");
   } else if (tokens[1] == "z") {
-    transport_direction = 3;
+    transport_direction_ = 3;
     printf("    transport direction is z.\n");
   } else {
     PRINT_INPUT_ERROR("transport direction should be x or y or z.\n");
   }
 
   // number of moments
-  if (!is_valid_int(tokens[2], &number_of_moments)) {
+  if (!is_valid_int(tokens[2], &number_of_moments_)) {
     PRINT_INPUT_ERROR("number of moments should be an integer.\n");
   }
-  if (number_of_moments < 100 || number_of_moments > 10000) {
+  if (number_of_moments_ < 100 || number_of_moments_ > 10000) {
     PRINT_INPUT_ERROR("number of moments should >= 100 and <= 10000.\n");
   }
-  printf("    number of moments is %d.\n", number_of_moments);
+  printf("    number of moments is %d.\n", number_of_moments_);
 
   // number of energy points
-  if (!is_valid_int(tokens[3], &number_of_energy_points)) {
+  if (!is_valid_int(tokens[3], &number_of_energy_points_)) {
     PRINT_INPUT_ERROR("number of energy points should be an integer.\n");
   }
-  if (number_of_energy_points < 100 || number_of_energy_points > 10001) {
+  if (number_of_energy_points_ < 100 || number_of_energy_points_ > 10001) {
     PRINT_INPUT_ERROR("number of energy points should >= 100 and <= 10001.\n");
   }
-  printf("    number of energy points is %d.\n", number_of_energy_points);
+  printf("    number of energy points is %d.\n", number_of_energy_points_);
 
   // starting energy
   double start_energy;
@@ -1018,17 +1018,17 @@ void LSQT::parse(const std::vector<std::string>& tokens)
   }
 
   // maximum energy
-  if (!is_valid_real(tokens[6], &maximum_energy)) {
+  if (!is_valid_real(tokens[6], &maximum_energy_)) {
     PRINT_INPUT_ERROR("maximum energy should be a number.\n");
   }
-  if (maximum_energy <= std::max(std::abs(start_energy), std::abs(end_energy))) {
+  if (maximum_energy_ <= std::max(std::abs(start_energy), std::abs(end_energy))) {
     PRINT_INPUT_ERROR("maximum energy should > max(abs(E_start), abs(E_end)).\n");
   }
-  printf("    maximum energy is %g eV.\n", maximum_energy);
+  printf("    maximum energy is %g eV.\n", maximum_energy_);
 
-  E.resize(number_of_energy_points);
-  double delta_energy = (end_energy - start_energy) / (number_of_energy_points - 1);
-  for (int n = 0; n < number_of_energy_points; ++n) {
-    E[n] = start_energy + n * delta_energy;
+  E_.resize(number_of_energy_points_);
+  double delta_energy = (end_energy - start_energy) / (number_of_energy_points_ - 1);
+  for (int n = 0; n < number_of_energy_points_; ++n) {
+    E_[n] = start_energy + n * delta_energy;
   }
 }

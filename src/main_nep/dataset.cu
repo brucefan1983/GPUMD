@@ -322,17 +322,17 @@ static __global__ void gpu_find_neighbor_list(
 void NEP_Neighbor::prepare(NEP_Parameters& para, Dataset& dataset, int device_id)
 {
   // Training datasets and their positions are immutable after construction.
-  if (neighbor_dataset == &dataset) {
+  if (neighbor_dataset_ == &dataset) {
     return;
   }
 
   CHECK(gpuSetDevice(device_id));
 
-  if (rc_radial.size() == 0) {
-    rc_radial.resize(para.rc_radial.size());
-    rc_radial.copy_from_host(para.rc_radial.data());
-    rc_angular.resize(para.rc_angular.size());
-    rc_angular.copy_from_host(para.rc_angular.data());
+  if (rc_radial_.size() == 0) {
+    rc_radial_.resize(para.rc_radial.size());
+    rc_radial_.copy_from_host(para.rc_radial.data());
+    rc_angular_.resize(para.rc_angular.size());
+    rc_angular_.copy_from_host(para.rc_angular.data());
   }
 
   if (dataset.total_NN_radial > static_cast<int>(NL_radial.size())) {
@@ -353,8 +353,8 @@ void NEP_Neighbor::prepare(NEP_Parameters& para, Dataset& dataset, int device_id
     dataset.Na.data(),
     dataset.Na_sum.data(),
     dataset.type.data(),
-    rc_radial.data(),
-    rc_angular.data(),
+    rc_radial_.data(),
+    rc_angular_.data(),
     dataset.box.data(),
     dataset.box_original.data(),
     dataset.num_cell.data(),
@@ -376,7 +376,7 @@ void NEP_Neighbor::prepare(NEP_Parameters& para, Dataset& dataset, int device_id
     z12_angular.data());
   GPU_CHECK_KERNEL
 
-  neighbor_dataset = &dataset;
+  neighbor_dataset_ = &dataset;
 }
 
 void Dataset::find_neighbor(NEP_Parameters& para)

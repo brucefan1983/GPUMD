@@ -190,7 +190,7 @@ void Spin_Parameters::initialize_spin_checkpoint()
 void NEP_Spin_Model::write_spin_model(
   FILE* fid_nep, const float* elite, int max_NN_radial, int max_NN_angular)
 {
-  auto& para = *model_parameters;
+  auto& para = *model_parameters_;
   CHECK(gpuSetDevice(0));
   para.q_scaler_gpu[0].copy_to_host(para.q_scaler_cpu.data());
   write_nep_header(fid_nep, para, max_NN_radial, max_NN_angular);

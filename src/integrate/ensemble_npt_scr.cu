@@ -35,9 +35,9 @@ Major contributors:
 void Ensemble_NPT_SCR::initialize_rng()
 {
 #ifdef DEBUG
-  rng = std::mt19937(12345678);
+  rng_ = std::mt19937(12345678);
 #else
-  rng = std::mt19937(std::chrono::system_clock::now().time_since_epoch().count());
+  rng_ = std::mt19937(std::chrono::system_clock::now().time_since_epoch().count());
 #endif
 };
 
@@ -449,14 +449,14 @@ void Ensemble_NPT_SCR::compute2(
   int ndeg = 3 * (number_of_atoms - N_fixed);
   ek *= ndeg * K_B * 0.5;
   double sigma = ndeg * K_B * temperature * 0.5;
-  double factor = resamplekin(ek, sigma, ndeg, temperature_coupling, rng);
+  double factor = resamplekin(ek, sigma, ndeg, temperature_coupling, rng_);
   factor = sqrt(factor / ek);
   scale_velocity_global(factor, atom.velocity_per_atom);
 
   if (num_target_pressure_components == 1) {
     double scale_factor;
     cpu_pressure_isotropic(
-      rng, box, temperature, target_pressure, pressure_coupling, cpu_thermo + 2, scale_factor);
+      rng_, box, temperature, target_pressure, pressure_coupling, cpu_thermo + 2, scale_factor);
     gpu_pressure_isotropic<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
       number_of_atoms,
       scale_factor,
@@ -466,7 +466,7 @@ void Ensemble_NPT_SCR::compute2(
   } else if (num_target_pressure_components == 3) {
     double scale_factor[3];
     cpu_pressure_orthogonal(
-      rng,
+      rng_,
       deform_x,
       deform_y,
       deform_z,
@@ -488,7 +488,7 @@ void Ensemble_NPT_SCR::compute2(
   } else {
     double mu[9];
     cpu_pressure_triclinic(
-      rng,
+      rng_,
       deform_x,
       deform_y,
       deform_z,

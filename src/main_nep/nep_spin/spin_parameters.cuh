@@ -44,7 +44,7 @@ private:
   bool parse_keyword(const char**, int) override;
   void report_model_inputs() const override;
   void read_zbl_in() override;
-  std::vector<std::string> spin_type_names;
+  std::vector<std::string> spin_type_names_;
   void initialize_spin_checkpoint();
   void configure_spin_walls(const std::vector<Spin_Walls>& checkpoint);
   void validate_spin_wall_order() const;
@@ -53,16 +53,16 @@ private:
   std::vector<Spin_Walls> auto_walls_; // threshold stores the margin until resolution
   void validate_spin_parameters();
   void calculate_spin_dimensions();
-  bool is_lambda_m_set = false;
-  bool is_lambda_m_parallel_set = false, is_lambda_m_perp_set = false;
-  bool is_lambda_spin_response_set = false;
-  bool is_lambda_tau_set = false;
-  bool is_spin_basis_size_set = false;
-  bool is_spin_n_max_set = false;
-  bool is_spin_cutoff_set = false;
-  bool is_spin_l_max_set = false;
-  bool is_spin_order_set = false;
-  bool is_spin_soc_set = false;
+  bool is_lambda_m_set_ = false;
+  bool is_lambda_m_parallel_set_ = false, is_lambda_m_perp_set_ = false;
+  bool is_lambda_spin_response_set_ = false;
+  bool is_lambda_tau_set_ = false;
+  bool is_spin_basis_size_set_ = false;
+  bool is_spin_n_max_set_ = false;
+  bool is_spin_cutoff_set_ = false;
+  bool is_spin_l_max_set_ = false;
+  bool is_spin_order_set_ = false;
+  bool is_spin_soc_set_ = false;
   void parse_lambda_m(const char** param, int num_param);
   void parse_lambda_m_component(const char** param, int num_param, float&, bool&);
   void parse_lambda_tau(const char** param, int num_param);

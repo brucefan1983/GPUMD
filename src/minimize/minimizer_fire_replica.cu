@@ -188,8 +188,8 @@ Minimizer_FIRE_Replica::Result Minimizer_FIRE_Replica::compute(
   GPU_Vector<double>& temp1 = position_per_atom_temp_;
   GPU_Vector<double>& temp2 = force_per_atom_temp_;
   Result result;
-  double dt = dt_0;
-  double alpha = alpha_start;
+  double dt = dt_0_;
+  double alpha = alpha_start_;
   int number_of_positive_steps = 0;
   const int output_interval = number_of_steps_ >= 10 ? number_of_steps_ / 10 : 1;
 
@@ -228,18 +228,18 @@ Minimizer_FIRE_Replica::Result Minimizer_FIRE_Replica::compute(
 
     const double power = dot(velocity_, atom.force_per_atom, stream);
     if (power > 0.0) {
-      if (number_of_positive_steps > N_min) {
-        const double next_dt = dt * f_inc;
-        if (next_dt < dt_max)
+      if (number_of_positive_steps > N_min_) {
+        const double next_dt = dt * f_inc_;
+        if (next_dt < dt_max_)
           dt = next_dt;
-        alpha *= f_alpha;
+        alpha *= f_alpha_;
       }
       ++number_of_positive_steps;
     } else {
-      const double next_dt = dt * f_dec;
-      if (next_dt > dt_min)
+      const double next_dt = dt * f_dec_;
+      if (next_dt > dt_min_)
         dt = next_dt;
-      alpha = alpha_start;
+      alpha = alpha_start_;
       scalar_multiply(-0.5 * dt, velocity_, temp1, stream);
       vector_sum(position_per_atom, temp1, position_per_atom, stream);
       velocity_.fill_async(0.0, stream);
@@ -255,7 +255,7 @@ Minimizer_FIRE_Replica::Result Minimizer_FIRE_Replica::compute(
     }
     const double force_modulus = std::sqrt(force_squared);
     const double velocity_modulus = std::sqrt(std::max(0.0, velocity_squared));
-    scalar_multiply(dt / m, atom.force_per_atom, temp2, stream);
+    scalar_multiply(dt / m_, atom.force_per_atom, temp2, stream);
     vector_sum(velocity_, temp2, velocity_, stream);
     scalar_multiply(1.0 - alpha, velocity_, temp1, stream);
     scalar_multiply(alpha * velocity_modulus / force_modulus, atom.force_per_atom, temp2, stream);

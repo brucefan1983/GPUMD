@@ -33,39 +33,39 @@ MC_Ensemble::MC_Ensemble(
   const std::string& column_description)
 {
   const int num_param = tokens.size();
-  mc_output.open("mcmd.out", std::ios::app);
-  mc_output << "# ";
+  mc_output_.open("mcmd.out", std::ios::app);
+  mc_output_ << "# ";
   for (int n = 0; n < num_param; ++n) {
-    mc_output << tokens[n] << " ";
+    mc_output_ << tokens[n] << " ";
   }
-  mc_output << "\n";
-  mc_output << "# " << column_description << std::endl;
+  mc_output_ << "\n";
+  mc_output_ << "# " << column_description << std::endl;
 
   const int n_max = 1000;
   const int m_max = 1000;
-  NN_radial.resize(n_max);
-  NN_angular.resize(n_max);
-  local_type_before.resize(n_max);
-  local_type_after.resize(n_max);
-  t2_radial_before.resize(n_max * m_max);
-  t2_radial_after.resize(n_max * m_max);
-  t2_angular_before.resize(n_max * m_max);
-  t2_angular_after.resize(n_max * m_max);
-  x12_radial.resize(n_max * m_max);
-  y12_radial.resize(n_max * m_max);
-  z12_radial.resize(n_max * m_max);
-  x12_angular.resize(n_max * m_max);
-  y12_angular.resize(n_max * m_max);
-  z12_angular.resize(n_max * m_max);
-  pe_before.resize(n_max);
-  pe_after.resize(n_max);
+  NN_radial_.resize(n_max);
+  NN_angular_.resize(n_max);
+  local_type_before_.resize(n_max);
+  local_type_after_.resize(n_max);
+  t2_radial_before_.resize(n_max * m_max);
+  t2_radial_after_.resize(n_max * m_max);
+  t2_angular_before_.resize(n_max * m_max);
+  t2_angular_after_.resize(n_max * m_max);
+  x12_radial_.resize(n_max * m_max);
+  y12_radial_.resize(n_max * m_max);
+  z12_radial_.resize(n_max * m_max);
+  x12_angular_.resize(n_max * m_max);
+  y12_angular_.resize(n_max * m_max);
+  z12_angular_.resize(n_max * m_max);
+  pe_before_.resize(n_max);
+  pe_after_.resize(n_max);
 
-  nep_energy.initialize(potential_file_name.c_str());
+  nep_energy_.initialize(potential_file_name.c_str());
 
 #ifdef DEBUG
-  rng = std::mt19937(13579);
+  rng_ = std::mt19937(13579);
 #else
-  rng = std::mt19937(std::chrono::system_clock::now().time_since_epoch().count());
+  rng_ = std::mt19937(std::chrono::system_clock::now().time_since_epoch().count());
 #endif
 }
 

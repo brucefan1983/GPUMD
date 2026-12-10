@@ -45,6 +45,6 @@ public:
     const float) override;
 
 protected:
-  LJ_Para lj_para;
-  NeighborManager neighbor_manager;
+  LJ_Para lj_para_;
+  NeighborManager neighbor_manager_;
 };

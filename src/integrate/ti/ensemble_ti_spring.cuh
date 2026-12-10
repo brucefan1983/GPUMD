@@ -66,24 +66,24 @@ public:
   double dswitch_func(double t);
 
 protected:
-  FILE* output_file = nullptr;
-  double lambda = 0, dlambda = 0;
-  int t_equil = -1, t_switch = -1;
-  double pe, espring;
+  FILE* output_file_ = nullptr;
+  double lambda_ = 0, dlambda_ = 0;
+  int t_equil_ = -1, t_switch_ = -1;
+  double pe_, espring_;
   // this is the actual pressure, which may cause problems due to its fluctuation
-  double pressure, avg_pressure = 0, V;
+  double pressure_, avg_pressure_ = 0, V_;
   // so I use the input pressure.
-  double target_pressure = 0;
-  double E_diff = 0, E_Ein = 0;
-  bool auto_k = true;
-  bool auto_switch = true;
+  double target_pressure_ = 0;
+  double E_diff_ = 0, E_Ein_ = 0;
+  bool auto_k_ = true;
+  bool auto_switch_ = true;
   // spring constants
-  std::map<std::string, double> spring_map;
-  GPU_Vector<double> gpu_k;
-  std::vector<double> cpu_k;
-  GPU_Vector<double> gpu_espring;
-  GPU_Vector<double> position_0;
-  std::vector<double> thermo_cpu;
+  std::map<std::string, double> spring_map_;
+  GPU_Vector<double> gpu_k_;
+  std::vector<double> cpu_k_;
+  GPU_Vector<double> gpu_espring_;
+  GPU_Vector<double> position_0_;
+  std::vector<double> thermo_cpu_;
 
 private:
   void close_output_file(const bool print_message);

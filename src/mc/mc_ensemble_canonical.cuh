@@ -35,6 +35,6 @@ public:
     int group_id);
 
 private:
-  GPU_Vector<int> NN_ij;
-  GPU_Vector<int> NL_ij;
+  GPU_Vector<int> NN_ij_;
+  GPU_Vector<int> NL_ij_;
 };

@@ -32,14 +32,14 @@ Ewald::~Ewald() = default;
 
 void Ewald::initialize(const float alpha_input)
 {
-  alpha = alpha_input;
-  alpha_factor = 0.25f / (alpha * alpha);
-  kx.resize(num_kpoints_max);
-  ky.resize(num_kpoints_max);
-  kz.resize(num_kpoints_max);
-  G.resize(num_kpoints_max);
-  S_real.resize(num_kpoints_max);
-  S_imag.resize(num_kpoints_max);
+  alpha_ = alpha_input;
+  alpha_factor_ = 0.25f / (alpha_ * alpha_);
+  kx_.resize(num_kpoints_max_);
+  ky_.resize(num_kpoints_max_);
+  kz_.resize(num_kpoints_max_);
+  G_.resize(num_kpoints_max_);
+  S_real_.resize(num_kpoints_max_);
+  S_imag_.resize(num_kpoints_max_);
 }
 
 static void cross_product(const float a[3], const float b[3], float c[3])
@@ -90,10 +90,10 @@ void Ewald::find_k_and_G(const double* box)
   }
 
   const float volume_k = two_pi * two_pi * two_pi / std::abs(det);
-  int n1_max = alpha * two_pi * get_area(b2, b3) / volume_k;
-  int n2_max = alpha * two_pi * get_area(b3, b1) / volume_k;
-  int n3_max = alpha * two_pi * get_area(b1, b2) / volume_k;
-  float ksq_max = two_pi * two_pi * alpha * alpha;
+  int n1_max = alpha_ * two_pi * get_area(b2, b3) / volume_k;
+  int n2_max = alpha_ * two_pi * get_area(b3, b1) / volume_k;
+  int n3_max = alpha_ * two_pi * get_area(b1, b2) / volume_k;
+  float ksq_max = two_pi * two_pi * alpha_ * alpha_;
 
   std::vector<float> cpu_kx;
   std::vector<float> cpu_ky;
@@ -114,29 +114,29 @@ void Ewald::find_k_and_G(const double* box)
           cpu_kx.emplace_back(kx);
           cpu_ky.emplace_back(ky);
           cpu_kz.emplace_back(kz);
-          const float G = std::abs(two_pi_over_det) / ksq * exp(-ksq * alpha_factor);
+          const float G = std::abs(two_pi_over_det) / ksq * exp(-ksq * alpha_factor_);
           cpu_G.emplace_back(2.0f * G);
         }
       }
     }
   }
 
-  num_kpoints = int(cpu_kx.size());
+  num_kpoints_ = int(cpu_kx.size());
 
-  if (num_kpoints > num_kpoints_max) {
-    num_kpoints_max = num_kpoints;
-    kx.resize(num_kpoints_max);
-    ky.resize(num_kpoints_max);
-    kz.resize(num_kpoints_max);
-    G.resize(num_kpoints_max);
-    S_real.resize(num_kpoints_max);
-    S_imag.resize(num_kpoints_max);
+  if (num_kpoints_ > num_kpoints_max_) {
+    num_kpoints_max_ = num_kpoints_;
+    kx_.resize(num_kpoints_max_);
+    ky_.resize(num_kpoints_max_);
+    kz_.resize(num_kpoints_max_);
+    G_.resize(num_kpoints_max_);
+    S_real_.resize(num_kpoints_max_);
+    S_imag_.resize(num_kpoints_max_);
   }
 
-  kx.copy_from_host(cpu_kx.data(), num_kpoints);
-  ky.copy_from_host(cpu_ky.data(), num_kpoints);
-  kz.copy_from_host(cpu_kz.data(), num_kpoints);
-  G.copy_from_host(cpu_G.data(), num_kpoints);
+  kx_.copy_from_host(cpu_kx.data(), num_kpoints_);
+  ky_.copy_from_host(cpu_ky.data(), num_kpoints_);
+  kz_.copy_from_host(cpu_kz.data(), num_kpoints_);
+  G_.copy_from_host(cpu_G.data(), num_kpoints_);
 }
 
 static __global__ void find_structure_factor(
@@ -252,34 +252,34 @@ void Ewald::find_force(
   GPU_Vector<double>& potential_per_atom)
 {
   find_k_and_G(box);
-  find_structure_factor<<<(num_kpoints - 1) / 64 + 1, 64>>>(
-    num_kpoints,
+  find_structure_factor<<<(num_kpoints_ - 1) / 64 + 1, 64>>>(
+    num_kpoints_,
     N,
     charge.data(),
     position_per_atom.data(),
     position_per_atom.data() + N,
     position_per_atom.data() + N * 2,
-    kx.data(),
-    ky.data(),
-    kz.data(),
-    S_real.data(),
-    S_imag.data());
+    kx_.data(),
+    ky_.data(),
+    kz_.data(),
+    S_real_.data(),
+    S_imag_.data());
   GPU_CHECK_KERNEL
 
   find_force_charge_reciprocal_space<<<(N - 1) / 64 + 1, 64>>>(
     N,
-    num_kpoints,
-    alpha_factor,
+    num_kpoints_,
+    alpha_factor_,
     charge.data(),
     position_per_atom.data(),
     position_per_atom.data() + N,
     position_per_atom.data() + N * 2,
-    kx.data(),
-    ky.data(),
-    kz.data(),
-    G.data(),
-    S_real.data(),
-    S_imag.data(),
+    kx_.data(),
+    ky_.data(),
+    kz_.data(),
+    G_.data(),
+    S_real_.data(),
+    S_imag_.data(),
     D_real.data(),
     force_per_atom.data(),
     force_per_atom.data() + N,

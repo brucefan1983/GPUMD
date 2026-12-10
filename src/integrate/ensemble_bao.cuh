@@ -55,11 +55,11 @@ public:
     Force& force) override;
 
 protected:
-  int N_source, N_sink, offset_source, offset_sink;
-  double c1, c2, c2_source, c2_sink;
-  GPU_Vector<gpurandState> curand_states;
-  GPU_Vector<gpurandState> curand_states_source;
-  GPU_Vector<gpurandState> curand_states_sink;
+  int N_source_, N_sink_, offset_source_, offset_sink_;
+  double c1_, c2_, c2_source_, c2_sink_;
+  GPU_Vector<gpurandState> curand_states_;
+  GPU_Vector<gpurandState> curand_states_source_;
+  GPU_Vector<gpurandState> curand_states_sink_;
 
   void operator_A(
     const double time_step,

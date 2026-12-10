@@ -1231,7 +1231,7 @@ void DFTD3::compute(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  if (dftd3_para.damping == 1 && !elements_checked) {
+  if (dftd3_para.damping == 1 && !elements_checked_) {
     check_elements(N, type);
   }
 
@@ -1269,7 +1269,7 @@ void DFTD3::check_elements(const int N, const GPU_Vector<int>& type)
     msg += ". D3(0) is limited to Z <= 86 (H-Rn); use bj damping or remove these elements.";
     PRINT_INPUT_ERROR(msg.c_str());
   }
-  elements_checked = true;
+  elements_checked_ = true;
 }
 
 void DFTD3::initialize(
@@ -1397,5 +1397,5 @@ void DFTD3::initialize(
   c6_ref.copy_from_host(c6_ref_cpu);
 
   find_atomic_number(potential_file_name, dftd3_para.atomic_number);
-  elements_checked = false;
+  elements_checked_ = false;
 }

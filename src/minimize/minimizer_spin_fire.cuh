@@ -30,28 +30,28 @@ public:
 
 private:
   // FIRE controls in fictitious optimization time, not physical MD time.
-  static constexpr double f_inc = 1.1;
-  static constexpr double f_dec = 0.5;
-  static constexpr double alpha_start = 0.1;
-  static constexpr double f_alpha = 0.99;
-  static constexpr double dt_0 = 0.1;
-  static constexpr double dt_max_spin = 1.0;
-  static constexpr double dt_max_joint = 0.2;
-  static constexpr double dt_min = 1.0e-12;
-  static constexpr int N_min = 5; // Grow dt after more than N_min positive-power steps.
+  static constexpr double f_inc_ = 1.1;
+  static constexpr double f_dec_ = 0.5;
+  static constexpr double alpha_start_ = 0.1;
+  static constexpr double f_alpha_ = 0.99;
+  static constexpr double dt_0_ = 0.1;
+  static constexpr double dt_max_spin_ = 1.0;
+  static constexpr double dt_max_joint_ = 0.2;
+  static constexpr double dt_min_ = 1.0e-12;
+  static constexpr int N_min_ = 5; // Grow dt after more than N_min_ positive-power steps.
 
   // Per-step limits and the zero-pressure convergence target.
-  static constexpr double max_spin_angle = 0.1;        // rad, fixed magnitude
-  static constexpr double max_spin_displacement = 0.1; // mu_B, variable magnitude
-  static constexpr double max_atom_displacement = 0.1; // angstrom, nonaffine
-  static constexpr double max_cell_strain = 0.01;      // Frobenius norm
-  static constexpr double stress_tolerance_gpa = 1.0e-4;
+  static constexpr double max_spin_angle_ = 0.1;        // rad, fixed magnitude
+  static constexpr double max_spin_displacement_ = 0.1; // mu_B, variable magnitude
+  static constexpr double max_atom_displacement_ = 0.1; // angstrom, nonaffine
+  static constexpr double max_cell_strain_ = 0.01;      // Frobenius norm
+  static constexpr double stress_tolerance_gpa_ = 1.0e-4;
 
   // Stagnation detection; these do not relax the requested force tolerance.
-  static constexpr double tiny_update_epsilon_factor = 8.0;
-  static constexpr int max_tiny_updates = 20;
-  static constexpr double residual_progress_ratio = 0.99;
-  static constexpr int max_steps_without_progress = 1000;
+  static constexpr double tiny_update_epsilon_factor_ = 8.0;
+  static constexpr int max_tiny_updates_ = 20;
+  static constexpr double residual_progress_ratio_ = 0.99;
+  static constexpr int max_steps_without_progress_ = 1000;
 
   bool fixed_magnitude_, relax_atoms_, box_change_, hydrostatic_strain_;
 };

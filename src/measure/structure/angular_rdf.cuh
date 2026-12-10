@@ -76,15 +76,15 @@ public:
 
 private:
   int num_atoms_;
-  int rdf_atom_count = 1;
+  int rdf_atom_count_ = 1;
   int rdf_N_;
   int num_repeat_ = 0;
 
-  std::vector<int> atom_id1_typesize;
-  std::vector<int> atom_id2_typesize;
+  std::vector<int> atom_id1_typesize_;
+  std::vector<int> atom_id2_typesize_;
 
-  std::vector<double> density1;
-  std::vector<double> density2;
+  std::vector<double> density1_;
+  std::vector<double> density2_;
 
   std::vector<double> rdf_;
 
@@ -92,9 +92,9 @@ private:
   GPU_Vector<double> radial_;
   GPU_Vector<double> theta_;
   GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count;
-  GPU_Vector<int> cell_count_sum;
-  GPU_Vector<int> cell_contents;
+  GPU_Vector<int> cell_count_;
+  GPU_Vector<int> cell_count_sum_;
+  GPU_Vector<int> cell_contents_;
 
   // Core function to calculate angular-dependent RDF
   void find_angular_rdf(

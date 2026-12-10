@@ -46,22 +46,22 @@ private:
     Box& new_box,
     GPU_Vector<double>& position_per_atom,
     const GPU_Vector<double>& old_box_inv);
-  std::vector<double> cpu_potential_total;
-  std::vector<double> cpu_potential_per_atom;
-  std::vector<D> cpu_D;
-  std::vector<std::vector<double>> M;
-  std::vector<std::vector<double>> MTM;
-  std::vector<double> MTE;
-  std::vector<double> C81;
-  GPU_Vector<double> new_position_per_atom;
-  GPU_Vector<double> old_box_inv;
-  GPU_Vector<double> new_box_h;
-  double C[6][6];
-  double strain;
-  double start_factor;
-  double end_factor;
-  double delta_factor;
-  int num_points;
-  int deform_d;
-  int deformation_type; // 0 = cohesive, 1 = elastic
+  std::vector<double> cpu_potential_total_;
+  std::vector<double> cpu_potential_per_atom_;
+  std::vector<D> cpu_D_;
+  std::vector<std::vector<double>> M_;
+  std::vector<std::vector<double>> MTM_;
+  std::vector<double> MTE_;
+  std::vector<double> C81_;
+  GPU_Vector<double> new_position_per_atom_;
+  GPU_Vector<double> old_box_inv_;
+  GPU_Vector<double> new_box_h_;
+  double C_[6][6];
+  double strain_;
+  double start_factor_;
+  double end_factor_;
+  double delta_factor_;
+  int num_points_;
+  int deform_d_;
+  int deformation_type_; // 0 = cohesive, 1 = elastic
 };

@@ -41,42 +41,42 @@ void Compute::pre_run(
   Box& box,
   Force& force)
 {
-  number_of_scalars = 0;
+  number_of_scalars_ = 0;
   if (compute_temperature)
-    number_of_scalars += 1;
+    number_of_scalars_ += 1;
   if (compute_potential)
-    number_of_scalars += 1;
+    number_of_scalars_ += 1;
   if (compute_force)
-    number_of_scalars += 3;
+    number_of_scalars_ += 3;
   if (compute_virial)
-    number_of_scalars += 9;
+    number_of_scalars_ += 9;
   if (compute_jp)
-    number_of_scalars += 3;
+    number_of_scalars_ += 3;
   if (compute_jk)
-    number_of_scalars += 3;
+    number_of_scalars_ += 3;
   if (compute_momentum)
-    number_of_scalars += 3;
-  if (number_of_scalars == 0)
+    number_of_scalars_ += 3;
+  if (number_of_scalars_ == 0)
     return;
 
-  int number_of_columns = group[grouping_method].number * number_of_scalars;
-  cpu_group_sum.resize(number_of_columns, 0.0);
-  cpu_group_sum_ave.resize(number_of_columns, 0.0);
+  int number_of_columns = group[grouping_method].number * number_of_scalars_;
+  cpu_group_sum_.resize(number_of_columns, 0.0);
+  cpu_group_sum_ave_.resize(number_of_columns, 0.0);
 
-  gpu_group_sum.resize(number_of_columns);
-  gpu_per_atom_x.resize(atom.number_of_atoms);
-  gpu_per_atom_y.resize(atom.number_of_atoms);
-  gpu_per_atom_z.resize(atom.number_of_atoms);
+  gpu_group_sum_.resize(number_of_columns);
+  gpu_per_atom_x_.resize(atom.number_of_atoms);
+  gpu_per_atom_y_.resize(atom.number_of_atoms);
+  gpu_per_atom_z_.resize(atom.number_of_atoms);
 
-  fid = my_fopen("compute.out", "a");
+  fid_ = my_fopen("compute.out", "a");
 }
 
 void Compute::post_run(
   const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
-  if (number_of_scalars == 0)
+  if (number_of_scalars_ == 0)
     return;
-  fclose(fid);
+  fclose(fid_);
 
   compute_temperature = 0;
   compute_potential = 0;
@@ -357,7 +357,7 @@ void Compute::end_of_step(
   GPU_Vector<double>& thermo,
   Force& force)
 {
-  if (number_of_scalars == 0)
+  if (number_of_scalars_ == 0)
     return;
   if ((step + 1) % sample_interval != 0)
     return;
@@ -375,14 +375,14 @@ void Compute::end_of_step(
       atom.velocity_per_atom.data(),
       atom.velocity_per_atom.data() + N,
       atom.velocity_per_atom.data() + 2 * N,
-      gpu_per_atom_x.data());
+      gpu_per_atom_x_.data());
     GPU_CHECK_KERNEL
     find_group_sum_1<<<Ng, 256>>>(
       group[grouping_method].size.data(),
       group[grouping_method].size_sum.data(),
       group[grouping_method].contents.data(),
-      gpu_per_atom_x.data(),
-      gpu_group_sum.data() + offset);
+      gpu_per_atom_x_.data(),
+      gpu_group_sum_.data() + offset);
     GPU_CHECK_KERNEL
     offset += Ng;
   }
@@ -392,7 +392,7 @@ void Compute::end_of_step(
       group[grouping_method].size_sum.data(),
       group[grouping_method].contents.data(),
       atom.potential_per_atom.data(),
-      gpu_group_sum.data() + offset);
+      gpu_group_sum_.data() + offset);
     GPU_CHECK_KERNEL
     offset += Ng;
   }
@@ -404,7 +404,7 @@ void Compute::end_of_step(
       atom.force_per_atom.data(),
       atom.force_per_atom.data() + N,
       atom.force_per_atom.data() + 2 * N,
-      gpu_group_sum.data() + offset);
+      gpu_group_sum_.data() + offset);
     GPU_CHECK_KERNEL
     offset += Ng * 3;
   }
@@ -426,7 +426,7 @@ void Compute::end_of_step(
       atom.virial_per_atom.data() + N * 7,
       atom.virial_per_atom.data() + N * 8,
       atom.virial_per_atom.data() + N * 2,
-      gpu_group_sum.data() + offset);
+      gpu_group_sum_.data() + offset);
     GPU_CHECK_KERNEL
     offset += Ng * 9;
   }
@@ -449,19 +449,19 @@ void Compute::end_of_step(
       atom.velocity_per_atom.data(),
       atom.velocity_per_atom.data() + N,
       atom.velocity_per_atom.data() + 2 * N,
-      gpu_per_atom_x.data(),
-      gpu_per_atom_y.data(),
-      gpu_per_atom_z.data());
+      gpu_per_atom_x_.data(),
+      gpu_per_atom_y_.data(),
+      gpu_per_atom_z_.data());
     GPU_CHECK_KERNEL
 
     find_group_sum_3<<<Ng, 256>>>(
       group[grouping_method].size.data(),
       group[grouping_method].size_sum.data(),
       group[grouping_method].contents.data(),
-      gpu_per_atom_x.data(),
-      gpu_per_atom_y.data(),
-      gpu_per_atom_z.data(),
-      gpu_group_sum.data() + offset);
+      gpu_per_atom_x_.data(),
+      gpu_per_atom_y_.data(),
+      gpu_per_atom_z_.data(),
+      gpu_group_sum_.data() + offset);
     GPU_CHECK_KERNEL
     offset += Ng * 3;
   }
@@ -473,19 +473,19 @@ void Compute::end_of_step(
       atom.velocity_per_atom.data(),
       atom.velocity_per_atom.data() + N,
       atom.velocity_per_atom.data() + 2 * N,
-      gpu_per_atom_x.data(),
-      gpu_per_atom_y.data(),
-      gpu_per_atom_z.data());
+      gpu_per_atom_x_.data(),
+      gpu_per_atom_y_.data(),
+      gpu_per_atom_z_.data());
     GPU_CHECK_KERNEL
 
     find_group_sum_3<<<Ng, 256>>>(
       group[grouping_method].size.data(),
       group[grouping_method].size_sum.data(),
       group[grouping_method].contents.data(),
-      gpu_per_atom_x.data(),
-      gpu_per_atom_y.data(),
-      gpu_per_atom_z.data(),
-      gpu_group_sum.data() + offset);
+      gpu_per_atom_x_.data(),
+      gpu_per_atom_y_.data(),
+      gpu_per_atom_z_.data(),
+      gpu_group_sum_.data() + offset);
     GPU_CHECK_KERNEL
     offset += Ng * 3;
   }
@@ -496,27 +496,27 @@ void Compute::end_of_step(
       atom.velocity_per_atom.data(),
       atom.velocity_per_atom.data() + N,
       atom.velocity_per_atom.data() + 2 * N,
-      gpu_per_atom_x.data(),
-      gpu_per_atom_y.data(),
-      gpu_per_atom_z.data());
+      gpu_per_atom_x_.data(),
+      gpu_per_atom_y_.data(),
+      gpu_per_atom_z_.data());
     GPU_CHECK_KERNEL
 
     find_group_sum_3<<<Ng, 256>>>(
       group[grouping_method].size.data(),
       group[grouping_method].size_sum.data(),
       group[grouping_method].contents.data(),
-      gpu_per_atom_x.data(),
-      gpu_per_atom_y.data(),
-      gpu_per_atom_z.data(),
-      gpu_group_sum.data() + offset);
+      gpu_per_atom_x_.data(),
+      gpu_per_atom_y_.data(),
+      gpu_per_atom_z_.data(),
+      gpu_group_sum_.data() + offset);
     GPU_CHECK_KERNEL
     offset += Ng * 3;
   }
 
-  gpu_group_sum.copy_to_host(cpu_group_sum.data());
+  gpu_group_sum_.copy_to_host(cpu_group_sum_.data());
 
-  for (int n = 0; n < Ng * number_of_scalars; ++n)
-    cpu_group_sum_ave[n] += cpu_group_sum[n];
+  for (int n = 0; n < Ng * number_of_scalars_; ++n)
+    cpu_group_sum_ave_[n] += cpu_group_sum_[n];
 
   if (output_flag) {
     if (integrate.get_type() == EnsembleType::HEAT_HYBRID) {
@@ -529,58 +529,58 @@ void Compute::end_of_step(
       output_results(integrate.get_energy_transferred(), group);
     }
 
-    for (int n = 0; n < Ng * number_of_scalars; ++n)
-      cpu_group_sum_ave[n] = 0.0;
+    for (int n = 0; n < Ng * number_of_scalars_; ++n)
+      cpu_group_sum_ave_[n] = 0.0;
   }
 }
 
 void Compute::output_results(const double energy_transferred[], const std::vector<Group>& group)
 {
   int Ng = group[grouping_method].number;
-  for (int n = 0; n < number_of_scalars; ++n) {
+  for (int n = 0; n < number_of_scalars_; ++n) {
     int offset = n * Ng;
     for (int k = 0; k < Ng; k++) {
-      double tmp = cpu_group_sum_ave[k + offset] / output_interval;
+      double tmp = cpu_group_sum_ave_[k + offset] / output_interval;
       if (compute_temperature && n == 0) {
         tmp /= group[grouping_method].cpu_size[k];
       }
-      fprintf(fid, "%15.6e", tmp);
+      fprintf(fid_, "%15.6e", tmp);
     }
   }
 
   if (compute_temperature) {
-    fprintf(fid, "%15.6e", energy_transferred[0]);
-    fprintf(fid, "%15.6e", energy_transferred[1]);
+    fprintf(fid_, "%15.6e", energy_transferred[0]);
+    fprintf(fid_, "%15.6e", energy_transferred[1]);
   }
 
-  fprintf(fid, "\n");
-  fflush(fid);
+  fprintf(fid_, "\n");
+  fflush(fid_);
 }
 
 void Compute::output_results_n(
   const double energy_transferred_n[], const std::vector<Group>& group, int num_thermostats)
 {
   int Ng = group[grouping_method].number;
-  for (int n = 0; n < number_of_scalars; ++n) {
+  for (int n = 0; n < number_of_scalars_; ++n) {
     int offset = n * Ng;
     for (int k = 0; k < Ng; k++) {
-      double tmp = cpu_group_sum_ave[k + offset] / output_interval;
+      double tmp = cpu_group_sum_ave_[k + offset] / output_interval;
       if (compute_temperature && n == 0) {
         tmp /= group[grouping_method].cpu_size[k];
       }
-      fprintf(fid, "%15.6e", tmp);
+      fprintf(fid_, "%15.6e", tmp);
     }
   }
 
   // Output energy transferred for ALL thermostats (dynamic number)
   if (compute_temperature) {
     for (int i = 0; i < num_thermostats; i++) {
-      fprintf(fid, "%15.6e", energy_transferred_n[i]);
+      fprintf(fid_, "%15.6e", energy_transferred_n[i]);
     }
   }
 
-  fprintf(fid, "\n");
-  fflush(fid);
+  fprintf(fid_, "\n");
+  fflush(fid_);
 }
 
 Compute::Compute(const std::vector<std::string>& tokens, const std::vector<Group>& group)

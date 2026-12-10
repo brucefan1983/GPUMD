@@ -48,8 +48,8 @@ public:
     const float) override;
 
 protected:
-  int num_types;
-  GPU_Vector<double> ters;
-  Tersoff1988_Data tersoff_data;
-  NeighborManager neighbor_manager;
+  int num_types_;
+  GPU_Vector<double> ters_;
+  Tersoff1988_Data tersoff_data_;
+  NeighborManager neighbor_manager_;
 };

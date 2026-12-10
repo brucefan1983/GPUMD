@@ -150,7 +150,7 @@ void NEP_Data_Reader::read_geometry(const XYZ_Record& record, Structure& structu
           xyz_filename.c_str(),
           line_number);
       }
-      change_box(para, record, structure);
+      change_box(para_, record, structure);
     }
   }
   if (!has_lattice_in_exyz) {
@@ -183,8 +183,8 @@ void NEP_Data_Reader::read_geometry(const XYZ_Record& record, Structure& structu
     structure.z[na] =
       get_double_from_token(tokens[2 + pos_offset], xyz_filename.c_str(), line_number);
     bool is_allowed_element = false;
-    for (int n = 0; n < para.elements.size(); ++n) {
-      if (atom_symbol == para.elements[n]) {
+    for (int n = 0; n < para_.elements.size(); ++n) {
+      if (atom_symbol == para_.elements[n]) {
         structure.type[na] = n;
         is_allowed_element = true;
       }
@@ -278,12 +278,12 @@ void NEP_Data_Reader::read_structure(const XYZ_Record& record, Structure& struct
     const float tol = 1e-3;
     for (int m = 0; m < 6; ++m) {
       if (std::abs(structure.virial[m] - virials_from_stress[m]) > tol) {
-        if (para.prediction == 0) {
+        if (para_.prediction == 0) {
           PRINT_INPUT_ERROR("Virials and stresses for structure are inconsistent!");
         }
       }
     }
-    if (para.prediction == 0) {
+    if (para_.prediction == 0) {
       std::cout
         << "Structure has both defined virials and stresses. Will use virial information.\n";
     }
@@ -428,7 +428,7 @@ bool NEP_Data_Reader::read_structures(bool is_train, std::vector<Structure>& str
       PRINT_INPUT_ERROR("train.xyz must contain at least one configuration.");
     }
     printf("Number of configurations = %d.\n", (int)structures.size());
-    const bool use_force_weights = is_train && para.prediction == 0;
+    const bool use_force_weights = is_train && para_.prediction == 0;
     print_force_weights(structures, use_force_weights);
     print_summary(structures);
     input.close();

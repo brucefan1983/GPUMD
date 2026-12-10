@@ -184,25 +184,25 @@ void Ensemble_NHC::initialize_run(
 {
   if (type == EnsembleType::NVT_NHC) {
     // position and momentum variables for one NHC
-    pos_nhc1[0] = pos_nhc1[1] = pos_nhc1[2] = pos_nhc1[3] = 0.0;
-    vel_nhc1[0] = vel_nhc1[2] = 1.0;
-    vel_nhc1[1] = vel_nhc1[3] = -1.0;
+    pos_nhc1_[0] = pos_nhc1_[1] = pos_nhc1_[2] = pos_nhc1_[3] = 0.0;
+    vel_nhc1_[0] = vel_nhc1_[2] = 1.0;
+    vel_nhc1_[1] = vel_nhc1_[3] = -1.0;
 
     double tau = time_step * temperature_coupling;
     double kT = K_B * temperature;
     double dN = DIM * atom.number_of_atoms;
     for (int i = 0; i < NOSE_HOOVER_CHAIN_LENGTH; i++) {
-      mas_nhc1[i] = kT * tau * tau;
+      mas_nhc1_[i] = kT * tau * tau;
     }
-    mas_nhc1[0] *= dN;
+    mas_nhc1_[0] *= dN;
     return;
   }
 
   // position and momentum variables for NHC
-  pos_nhc1[0] = pos_nhc1[1] = pos_nhc1[2] = pos_nhc1[3] = 0.0;
-  pos_nhc2[0] = pos_nhc2[1] = pos_nhc2[2] = pos_nhc2[3] = 0.0;
-  vel_nhc1[0] = vel_nhc1[2] = vel_nhc2[0] = vel_nhc2[2] = 1.0;
-  vel_nhc1[1] = vel_nhc1[3] = vel_nhc2[1] = vel_nhc2[3] = -1.0;
+  pos_nhc1_[0] = pos_nhc1_[1] = pos_nhc1_[2] = pos_nhc1_[3] = 0.0;
+  pos_nhc2_[0] = pos_nhc2_[1] = pos_nhc2_[2] = pos_nhc2_[3] = 0.0;
+  vel_nhc1_[0] = vel_nhc1_[2] = vel_nhc2_[0] = vel_nhc2_[2] = 1.0;
+  vel_nhc1_[1] = vel_nhc1_[3] = vel_nhc2_[1] = vel_nhc2_[3] = -1.0;
 
   double tau = time_step * temperature_coupling;
   double kT1 = K_B * (temperature + delta_temperature);
@@ -210,11 +210,11 @@ void Ensemble_NHC::initialize_run(
   double dN1 = DIM * group[0].cpu_size[source];
   double dN2 = DIM * group[0].cpu_size[sink];
   for (int i = 0; i < NOSE_HOOVER_CHAIN_LENGTH; i++) {
-    mas_nhc1[i] = kT1 * tau * tau;
-    mas_nhc2[i] = kT2 * tau * tau;
+    mas_nhc1_[i] = kT1 * tau * tau;
+    mas_nhc2_[i] = kT2 * tau * tau;
   }
-  mas_nhc1[0] *= dN1;
-  mas_nhc2[0] *= dN2;
+  mas_nhc1_[0] *= dN1;
+  mas_nhc2_[0] *= dN2;
 
   // initialize the energies transferred from the system to the baths
   energy_transferred[0] = 0.0;
@@ -325,7 +325,7 @@ void Ensemble_NHC::integrate_nvt_nhc_1(
   double ek2[1];
   thermo.copy_to_host(ek2, 1);
   ek2[0] *= DIM * number_of_atoms * K_B;
-  double factor = nhc(M, pos_nhc1, vel_nhc1, mas_nhc1, ek2[0], kT, dN, dt2);
+  double factor = nhc(M, pos_nhc1_, vel_nhc1_, mas_nhc1_, ek2[0], kT, dN, dt2);
   scale_velocity_global(factor, velocity_per_atom);
 
   velocity_verlet(
@@ -359,7 +359,7 @@ void Ensemble_NHC::integrate_nvt_nhc_2(
 
   thermo.copy_to_host(ek2, 1);
   ek2[0] *= DIM * number_of_atoms * K_B;
-  double factor = nhc(M, pos_nhc1, vel_nhc1, mas_nhc1, ek2[0], kT, dN, dt2);
+  double factor = nhc(M, pos_nhc1_, vel_nhc1_, mas_nhc1_, ek2[0], kT, dN, dt2);
   scale_velocity_global(factor, velocity_per_atom);
 }
 
@@ -394,9 +394,9 @@ void Ensemble_NHC::integrate_heat_nhc_1(
   ke.copy_to_host(ek2.data());
 
   double factor_1 =
-    nhc(NOSE_HOOVER_CHAIN_LENGTH, pos_nhc1, vel_nhc1, mas_nhc1, ek2[label_1], kT1, dN1, dt2);
+    nhc(NOSE_HOOVER_CHAIN_LENGTH, pos_nhc1_, vel_nhc1_, mas_nhc1_, ek2[label_1], kT1, dN1, dt2);
   double factor_2 =
-    nhc(NOSE_HOOVER_CHAIN_LENGTH, pos_nhc2, vel_nhc2, mas_nhc2, ek2[label_2], kT2, dN2, dt2);
+    nhc(NOSE_HOOVER_CHAIN_LENGTH, pos_nhc2_, vel_nhc2_, mas_nhc2_, ek2[label_2], kT2, dN2, dt2);
 
   // accumulate the energies transferred from the system to the baths
   energy_transferred[0] += ek2[label_1] * 0.5 * (1.0 - factor_1 * factor_1);
@@ -442,9 +442,9 @@ void Ensemble_NHC::integrate_heat_nhc_2(
 
   ke.copy_to_host(ek2.data());
   double factor_1 =
-    nhc(NOSE_HOOVER_CHAIN_LENGTH, pos_nhc1, vel_nhc1, mas_nhc1, ek2[label_1], kT1, dN1, dt2);
+    nhc(NOSE_HOOVER_CHAIN_LENGTH, pos_nhc1_, vel_nhc1_, mas_nhc1_, ek2[label_1], kT1, dN1, dt2);
   double factor_2 =
-    nhc(NOSE_HOOVER_CHAIN_LENGTH, pos_nhc2, vel_nhc2, mas_nhc2, ek2[label_2], kT2, dN2, dt2);
+    nhc(NOSE_HOOVER_CHAIN_LENGTH, pos_nhc2_, vel_nhc2_, mas_nhc2_, ek2[label_2], kT2, dN2, dt2);
 
   // accumulate the energies transferred from the system to the baths
   energy_transferred[0] += ek2[label_1] * 0.5 * (1.0 - factor_1 * factor_1);

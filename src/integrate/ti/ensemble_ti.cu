@@ -88,9 +88,9 @@ Ensemble_TI::Ensemble_TI(const std::vector<std::string>& tokens)
     if (tokens[i] == "lambda") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for lambda keyword.");
-      if (!is_valid_real(tokens[i + 1], &lambda))
+      if (!is_valid_real(tokens[i + 1], &lambda_))
         PRINT_INPUT_ERROR("Wrong inputs for lambda keyword.");
-      if (lambda < 0 || lambda > 1)
+      if (lambda_ < 0 || lambda_ > 1)
         PRINT_INPUT_ERROR("lambda value should be between 0 and 1.");
       i += 2;
     } else if (tokens[i] == "temp") {
@@ -115,51 +115,51 @@ Ensemble_TI::Ensemble_TI(const std::vector<std::string>& tokens)
           PRINT_INPUT_ERROR("Spring type requires a force constant.");
         if (!is_valid_real(tokens[i + 1], &_k))
           PRINT_INPUT_ERROR("Wrong inputs for k keyword.");
-        spring_map[tokens[i]] = _k;
+        spring_map_[tokens[i]] = _k;
         i += 2;
       }
     } else {
       PRINT_INPUT_ERROR("Unknown keyword.");
     }
   }
-  printf("lambda is %f.\n", lambda);
+  printf("lambda is %f.\n", lambda_);
   printf(
     "Thermostat: target temperature is %f k, t_period is %f timesteps.\n",
     temperature,
     temperature_coupling);
   type = EnsembleType::NVT_LAN;
-  c1 = exp(-0.5 / temperature_coupling);
-  c2 = sqrt((1 - c1 * c1) * K_B * temperature);
+  c1_ = exp(-0.5 / temperature_coupling);
+  c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
 }
 
 void Ensemble_TI::init(const Atom& atom, const GPU_Vector<double>& thermo)
 {
   printf("Opening TI output file...\n");
-  output_file = my_fopen("ti.csv", "w");
-  fprintf(output_file, "pe,espring\n");
+  output_file_ = my_fopen("ti.csv", "w");
+  fprintf(output_file_, "pe,espring\n");
   int N = atom.number_of_atoms;
 
-  curand_states.resize(N);
+  curand_states_.resize(N);
   int grid_size = (N - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size, 128>>>(curand_states.data(), N, rand());
+  initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), N, rand());
   GPU_CHECK_KERNEL
 
-  thermo_cpu.resize(thermo.size());
-  gpu_k.resize(N);
-  cpu_k.resize(N);
+  thermo_cpu_.resize(thermo.size());
+  gpu_k_.resize(N);
+  cpu_k_.resize(N);
   for (int i = 0; i < N; i++) {
     const auto& ele = atom.get_symbol(i);
-    if (spring_map.find(ele) == spring_map.end())
+    if (spring_map_.find(ele) == spring_map_.end())
       PRINT_INPUT_ERROR("You must specify the spring constants for all the elements.");
-    cpu_k[i] = spring_map[ele];
+    cpu_k_[i] = spring_map_[ele];
   }
-  gpu_k.copy_from_host(cpu_k.data());
-  gpu_espring.resize(N);
-  position_0.resize(3 * N);
+  gpu_k_.copy_from_host(cpu_k_.data());
+  gpu_espring_.resize(N);
+  position_0_.resize(3 * N);
   CHECK(gpuMemcpy(
-    position_0.data(),
+    position_0_.data(),
     atom.position_per_atom.data(),
-    sizeof(double) * position_0.size(),
+    sizeof(double) * position_0_.size(),
     gpuMemcpyDeviceToDevice));
 }
 
@@ -174,9 +174,9 @@ void Ensemble_TI::find_thermo(
     atom.velocity_per_atom,
     atom.virial_per_atom,
     thermo);
-  thermo.copy_to_host(thermo_cpu.data());
-  pe = thermo_cpu[1];
-  espring = get_espring_sum(atom.number_of_atoms);
+  thermo.copy_to_host(thermo_cpu_.data());
+  pe_ = thermo_cpu_[1];
+  espring_ = get_espring_sum(atom.number_of_atoms);
 }
 
 Ensemble_TI::~Ensemble_TI(void) { close_output_file(false); }
@@ -185,12 +185,12 @@ void Ensemble_TI::finalize_run(const Atom&, const Box&) { close_output_file(true
 
 void Ensemble_TI::close_output_file(const bool print_message)
 {
-  if (output_file != nullptr) {
+  if (output_file_ != nullptr) {
     if (print_message) {
       printf("Closing TI output file...\n");
     }
-    fclose(output_file);
-    output_file = nullptr;
+    fclose(output_file_);
+    output_file_ = nullptr;
   }
 }
 
@@ -200,15 +200,15 @@ void Ensemble_TI::add_spring_force(const Box& box, Atom& atom)
   gpu_add_spring_force<<<(N - 1) / 128 + 1, 128>>>(
     N,
     box,
-    lambda,
-    gpu_espring.data(),
-    gpu_k.data(),
+    lambda_,
+    gpu_espring_.data(),
+    gpu_k_.data(),
     atom.position_per_atom.data(),
     atom.position_per_atom.data() + N,
     atom.position_per_atom.data() + 2 * N,
-    position_0.data(),
-    position_0.data() + N,
-    position_0.data() + 2 * N,
+    position_0_.data(),
+    position_0_.data() + N,
+    position_0_.data() + 2 * N,
     atom.force_per_atom.data(),
     atom.force_per_atom.data() + N,
     atom.force_per_atom.data() + 2 * N);
@@ -217,8 +217,8 @@ void Ensemble_TI::add_spring_force(const Box& box, Atom& atom)
 double Ensemble_TI::get_espring_sum(const int number_of_atoms)
 {
   double temp;
-  gpu_get_espring_sum<<<1, 1024>>>(number_of_atoms, gpu_espring.data());
-  gpu_espring.copy_to_host(&temp, 1);
+  gpu_get_espring_sum<<<1, 1024>>>(number_of_atoms, gpu_espring_.data());
+  gpu_espring_.copy_to_host(&temp, 1);
   return temp;
 }
 
@@ -239,7 +239,7 @@ void Ensemble_TI::compute2(
   Force& force)
 {
   find_thermo(box, group, atoms, thermo);
-  fprintf(output_file, "%e,%e\n", pe / atoms.number_of_atoms, espring / atoms.number_of_atoms);
+  fprintf(output_file_, "%e,%e\n", pe_ / atoms.number_of_atoms, espring_ / atoms.number_of_atoms);
   add_spring_force(box, atoms);
 
   Ensemble_LAN::compute2(time_step, step, number_of_steps, group, box, atoms, thermo, force);

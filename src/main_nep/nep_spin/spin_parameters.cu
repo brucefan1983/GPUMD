@@ -32,9 +32,9 @@ Major contributors:
 Spin_Parameters::Spin_Parameters(const ParameterInput& input)
 {
   read(input);
-  if (!is_spin_basis_size_set)
+  if (!is_spin_basis_size_set_)
     spin_basis_size = basis_size_angular;
-  if (!is_spin_cutoff_set) {
+  if (!is_spin_cutoff_set_) {
     spin_cutoff = rc_radial_max;
     spin_cutoff_by_type.assign(num_types, spin_cutoff);
   }
@@ -102,9 +102,9 @@ bool Spin_Parameters::parse_keyword(const char** param, int num_param)
   if (strcmp(param[0], "lambda_m") == 0) {
     parse_lambda_m(param, num_param);
   } else if (strcmp(param[0], "lambda_m_parallel") == 0) {
-    parse_lambda_m_component(param, num_param, lambda_m_parallel, is_lambda_m_parallel_set);
+    parse_lambda_m_component(param, num_param, lambda_m_parallel, is_lambda_m_parallel_set_);
   } else if (strcmp(param[0], "lambda_m_perp") == 0) {
-    parse_lambda_m_component(param, num_param, lambda_m_perp, is_lambda_m_perp_set);
+    parse_lambda_m_component(param, num_param, lambda_m_perp, is_lambda_m_perp_set_);
   } else if (strcmp(param[0], "lambda_tau") == 0) {
     parse_lambda_tau(param, num_param);
   } else if (strcmp(param[0], "lambda_spin_response") == 0) {
@@ -204,11 +204,11 @@ void Spin_Parameters::validate_spin_wall_order() const
 
 void Spin_Parameters::validate_spin_parameters()
 {
-  split_mforce_loss = is_lambda_m_parallel_set || is_lambda_m_perp_set;
-  if (split_mforce_loss && is_lambda_m_set) {
+  split_mforce_loss = is_lambda_m_parallel_set_ || is_lambda_m_perp_set_;
+  if (split_mforce_loss && is_lambda_m_set_) {
     PRINT_INPUT_ERROR("Do not combine lambda_m with lambda_m_parallel or lambda_m_perp.\n");
   }
-  if (split_mforce_loss && !(is_lambda_m_parallel_set && is_lambda_m_perp_set)) {
+  if (split_mforce_loss && !(is_lambda_m_parallel_set_ && is_lambda_m_perp_set_)) {
     PRINT_INPUT_ERROR(
       "Specify both lambda_m_parallel and lambda_m_perp; use 0 to disable a component.\n");
   }
@@ -249,7 +249,7 @@ void Spin_Parameters::validate_spin_parameters()
         active[found - elements.begin()] = 1;
       }
     };
-  resolve_active_types(spin_type_names, is_spin_type_set, spin_type_active);
+  resolve_active_types(spin_type_names_, is_spin_type_set, spin_type_active);
 }
 
 void Spin_Parameters::calculate_spin_dimensions()
@@ -264,10 +264,10 @@ void Spin_Parameters::calculate_spin_dimensions()
 
 void Spin_Parameters::parse_lambda_m(const char** param, int num_param)
 {
-  if (is_lambda_m_set) {
+  if (is_lambda_m_set_) {
     PRINT_INPUT_ERROR("Duplicate lambda_m keyword.\n");
   }
-  is_lambda_m_set = true;
+  is_lambda_m_set_ = true;
   if (num_param != 2) {
     PRINT_INPUT_ERROR("lambda_m should have 1 parameter.\n");
   }
@@ -301,10 +301,10 @@ void Spin_Parameters::parse_lambda_m_component(
 
 void Spin_Parameters::parse_lambda_tau(const char** param, int num_param)
 {
-  if (is_lambda_tau_set) {
+  if (is_lambda_tau_set_) {
     PRINT_INPUT_ERROR("Duplicate lambda_tau keyword.\n");
   }
-  is_lambda_tau_set = true;
+  is_lambda_tau_set_ = true;
   if (num_param != 2) {
     PRINT_INPUT_ERROR("lambda_tau should have 1 parameter.\n");
   }
@@ -319,10 +319,10 @@ void Spin_Parameters::parse_lambda_tau(const char** param, int num_param)
 
 void Spin_Parameters::parse_lambda_spin_response(const char** param, int num_param)
 {
-  if (is_lambda_spin_response_set) {
+  if (is_lambda_spin_response_set_) {
     PRINT_INPUT_ERROR("Duplicate lambda_spin_response keyword.\n");
   }
-  is_lambda_spin_response_set = true;
+  is_lambda_spin_response_set_ = true;
   if (num_param != 2) {
     PRINT_INPUT_ERROR("lambda_spin_response should have 1 parameter.\n");
   }
@@ -337,10 +337,10 @@ void Spin_Parameters::parse_lambda_spin_response(const char** param, int num_par
 
 void Spin_Parameters::parse_spin_n_max(const char** param, int num_param)
 {
-  if (is_spin_n_max_set) {
+  if (is_spin_n_max_set_) {
     PRINT_INPUT_ERROR("Duplicate spin_n_max keyword.\n");
   }
-  is_spin_n_max_set = true;
+  is_spin_n_max_set_ = true;
   if (num_param != 2 || !is_valid_int(param[1], &spin_n_max) || spin_n_max < 0 || spin_n_max > 8) {
     PRINT_INPUT_ERROR("spin_n_max should be an integer from 0 to 8.\n");
   }
@@ -348,10 +348,10 @@ void Spin_Parameters::parse_spin_n_max(const char** param, int num_param)
 
 void Spin_Parameters::parse_spin_order(const char** param, int num_param)
 {
-  if (is_spin_order_set) {
+  if (is_spin_order_set_) {
     PRINT_INPUT_ERROR("Duplicate spin_order keyword.\n");
   }
-  is_spin_order_set = true;
+  is_spin_order_set_ = true;
   if (num_param != 2 || !is_valid_int(param[1], &spin_order) || spin_order < 1 || spin_order > 4) {
     PRINT_INPUT_ERROR("spin_order should be an integer from 1 to 4.\n");
   }
@@ -359,10 +359,10 @@ void Spin_Parameters::parse_spin_order(const char** param, int num_param)
 
 void Spin_Parameters::parse_spin_soc(const char** param, int num_param)
 {
-  if (is_spin_soc_set) {
+  if (is_spin_soc_set_) {
     PRINT_INPUT_ERROR("Duplicate spin_soc keyword.\n");
   }
-  is_spin_soc_set = true;
+  is_spin_soc_set_ = true;
   if (num_param != 2 || !is_valid_int(param[1], &spin_soc) || (spin_soc != 0 && spin_soc != 1)) {
     PRINT_INPUT_ERROR("spin_soc should be 0 or 1.\n");
   }
@@ -370,10 +370,10 @@ void Spin_Parameters::parse_spin_soc(const char** param, int num_param)
 
 void Spin_Parameters::parse_spin_basis_size(const char** param, int num_param)
 {
-  if (is_spin_basis_size_set) {
+  if (is_spin_basis_size_set_) {
     PRINT_INPUT_ERROR("Duplicate spin_basis_size keyword.\n");
   }
-  is_spin_basis_size_set = true;
+  is_spin_basis_size_set_ = true;
   if (num_param != 2 || !is_valid_int(param[1], &spin_basis_size) || spin_basis_size < 0) {
     PRINT_INPUT_ERROR("spin_basis_size requires one non-negative integer.\n");
   }
@@ -381,10 +381,10 @@ void Spin_Parameters::parse_spin_basis_size(const char** param, int num_param)
 
 void Spin_Parameters::parse_spin_l_max(const char** param, int num_param)
 {
-  if (is_spin_l_max_set) {
+  if (is_spin_l_max_set_) {
     PRINT_INPUT_ERROR("Duplicate spin_l_max keyword.\n");
   }
-  is_spin_l_max_set = true;
+  is_spin_l_max_set_ = true;
   if (num_param != 2 || !is_valid_int(param[1], &spin_l_max) || spin_l_max < 0 || spin_l_max > 4) {
     PRINT_INPUT_ERROR("spin_l_max requires one integer from 0 to 4.\n");
   }
@@ -392,10 +392,10 @@ void Spin_Parameters::parse_spin_l_max(const char** param, int num_param)
 
 void Spin_Parameters::parse_spin_cutoff(const char** param, int num_param)
 {
-  if (is_spin_cutoff_set) {
+  if (is_spin_cutoff_set_) {
     PRINT_INPUT_ERROR("Duplicate spin_cutoff keyword.\n");
   }
-  is_spin_cutoff_set = true;
+  is_spin_cutoff_set_ = true;
   if (!is_type_set) {
     PRINT_INPUT_ERROR("Please set type before setting spin_cutoff.\n");
   }
@@ -425,14 +425,14 @@ void Spin_Parameters::parse_spin_type(const char** param, int num_param)
   if (num_param < 2) {
     PRINT_INPUT_ERROR("spin_type must enable at least one type.\n");
   }
-  spin_type_names.clear();
+  spin_type_names_.clear();
   for (int n = 1; n < num_param; ++n) {
     if (
-      std::find(spin_type_names.begin(), spin_type_names.end(), param[n]) !=
-      spin_type_names.end()) {
+      std::find(spin_type_names_.begin(), spin_type_names_.end(), param[n]) !=
+      spin_type_names_.end()) {
       PRINT_INPUT_ERROR("Duplicate atom type in spin_type.\n");
     }
-    spin_type_names.emplace_back(param[n]);
+    spin_type_names_.emplace_back(param[n]);
   }
 }
 

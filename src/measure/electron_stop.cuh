@@ -61,15 +61,15 @@ public:
     Box& box) override;
 
 private:
-  int num_points = 0;
-  double energy_min;
-  double energy_max;
-  double energy_interval;
-  double stopping_power_loss = 0.0;
-  std::vector<double> stopping_power_cpu;
-  GPU_Vector<double> stopping_power_gpu;
-  GPU_Vector<double> stopping_force;
-  GPU_Vector<double> stopping_loss;
+  int num_points_ = 0;
+  double energy_min_;
+  double energy_max_;
+  double energy_interval_;
+  double stopping_power_loss_ = 0.0;
+  std::vector<double> stopping_power_cpu_;
+  GPU_Vector<double> stopping_power_gpu_;
+  GPU_Vector<double> stopping_force_;
+  GPU_Vector<double> stopping_loss_;
 
   void apply_stopping_force(const double time_step, Atom& atom);
   void accumulate_stopping_loss(Atom& atom);

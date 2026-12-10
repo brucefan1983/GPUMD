@@ -462,19 +462,19 @@ static __global__ void gpu_accumulate_ttm_power(
 
 void Ensemble_TTM::update_box_geometry(const Box& box)
 {
-  box_length[0] = box.cpu_h[0];
-  box_length[1] = box.cpu_h[4];
-  box_length[2] = box.cpu_h[8];
-  dx = box_length[0] / nx;
-  dy = box_length[1] / ny;
-  dz = box_length[2] / nz;
+  box_length_[0] = box.cpu_h[0];
+  box_length_[1] = box.cpu_h[4];
+  box_length_[2] = box.cpu_h[8];
+  dx_ = box_length_[0] / nx_;
+  dy_ = box_length_[1] / ny_;
+  dz_ = box_length_[2] / nz_;
 }
 
 void Ensemble_TTM::open_electron_temperature_file()
 {
-  electron_temperature_file = my_fopen("ttm_electron_temperature.out", "w");
+  electron_temperature_file_ = my_fopen("ttm_electron_temperature.out", "w");
   fprintf(
-    electron_temperature_file,
+    electron_temperature_file_,
     "# electron temperature snapshots for TTM\n"
     "# nx %d ny %d nz %d\n"
     "# active_x %d %d active_y %d %d active_z %d %d\n"
@@ -482,31 +482,31 @@ void Ensemble_TTM::open_electron_temperature_file()
     "# electron_source %.10e\n"
     "# output_interval %d step(s)\n"
     "# columns: ix iy iz T_e[K]\n",
-    nx,
-    ny,
-    nz,
-    active_x_min,
-    active_x_max,
-    active_y_min,
-    active_y_max,
-    active_z_min,
-    active_z_max,
-    use_electron_properties ? "yes" : "no",
-    electron_source,
-    electron_temperature_output_interval);
+    nx_,
+    ny_,
+    nz_,
+    active_x_min_,
+    active_x_max_,
+    active_y_min_,
+    active_y_max_,
+    active_z_min_,
+    active_z_max_,
+    use_electron_properties_ ? "yes" : "no",
+    electron_source_,
+    electron_temperature_output_interval_);
 }
 
 void Ensemble_TTM::initialize_active_cells()
 {
-  electron_cell_active.resize(ngrid_total, 0);
-  for (int iz = 0; iz < nz; ++iz) {
-    for (int iy = 0; iy < ny; ++iy) {
-      for (int ix = 0; ix < nx; ++ix) {
-        const bool active_x = ix + 1 >= active_x_min && ix + 1 <= active_x_max;
-        const bool active_y = iy + 1 >= active_y_min && iy + 1 <= active_y_max;
-        const bool active_z = iz + 1 >= active_z_min && iz + 1 <= active_z_max;
+  electron_cell_active_.resize(ngrid_total_, 0);
+  for (int iz = 0; iz < nz_; ++iz) {
+    for (int iy = 0; iy < ny_; ++iy) {
+      for (int ix = 0; ix < nx_; ++ix) {
+        const bool active_x = ix + 1 >= active_x_min_ && ix + 1 <= active_x_max_;
+        const bool active_y = iy + 1 >= active_y_min_ && iy + 1 <= active_y_max_;
+        const bool active_z = iz + 1 >= active_z_min_ && iz + 1 <= active_z_max_;
         if (active_x && active_y && active_z) {
-          electron_cell_active[iz * ny * nx + iy * nx + ix] = 1;
+          electron_cell_active_[iz * ny_ * nx_ + iy * nx_ + ix] = 1;
         }
       }
     }
@@ -515,15 +515,15 @@ void Ensemble_TTM::initialize_active_cells()
 
 void Ensemble_TTM::apply_active_cell_mask()
 {
-  for (int i = 0; i < ngrid_total; ++i) {
-    if (electron_cell_active[i] == 0) {
-      T_electron[i] = 0.0;
-      T_electron_old[i] = 0.0;
-      if (i < static_cast<int>(electron_heat_capacity.size())) {
-        electron_heat_capacity[i] = 0.0;
-        electron_thermal_conductivity[i] = 0.0;
-        electron_gamma_p_nat[i] = 0.0;
-        electron_eta[i] = 0.0;
+  for (int i = 0; i < ngrid_total_; ++i) {
+    if (electron_cell_active_[i] == 0) {
+      T_electron_[i] = 0.0;
+      T_electron_old_[i] = 0.0;
+      if (i < static_cast<int>(electron_heat_capacity_.size())) {
+        electron_heat_capacity_[i] = 0.0;
+        electron_thermal_conductivity_[i] = 0.0;
+        electron_gamma_p_nat_[i] = 0.0;
+        electron_eta_[i] = 0.0;
       }
     }
   }
@@ -542,7 +542,7 @@ void Ensemble_TTM::load_initial_electron_temperatures(const std::string& filenam
     PRINT_INPUT_ERROR(error.c_str());
   }
 
-  std::vector<int> is_set(ngrid_total, 0);
+  std::vector<int> is_set(ngrid_total_, 0);
   int num_set = 0;
   std::string line;
   while (std::getline(input, line)) {
@@ -563,11 +563,11 @@ void Ensemble_TTM::load_initial_electron_temperatures(const std::string& filenam
       std::string error = "Invalid line in ttm_infile.";
       PRINT_INPUT_ERROR(error.c_str());
     }
-    if (ix < 1 || ix > nx || iy < 1 || iy > ny || iz < 1 || iz > nz) {
+    if (ix < 1 || ix > nx_ || iy < 1 || iy > ny_ || iz < 1 || iz > nz_) {
       std::string error = "Grid index in ttm_infile is out of range.";
       PRINT_INPUT_ERROR(error.c_str());
     }
-    const int idx = (iz - 1) * ny * nx + (iy - 1) * nx + (ix - 1);
+    const int idx = (iz - 1) * ny_ * nx_ + (iy - 1) * nx_ + (ix - 1);
     if (is_set[idx]) {
       std::string error = "Duplicate grid point found in ttm_infile.";
       PRINT_INPUT_ERROR(error.c_str());
@@ -576,17 +576,17 @@ void Ensemble_TTM::load_initial_electron_temperatures(const std::string& filenam
       std::string error = "Electron temperatures in ttm_infile should >= 0.";
       PRINT_INPUT_ERROR(error.c_str());
     }
-    if (electron_cell_active[idx] == 0 && Te != 0.0) {
+    if (electron_cell_active_[idx] == 0 && Te != 0.0) {
       std::string error = "Electron temperatures in inactive ttm cells should be 0.";
       PRINT_INPUT_ERROR(error.c_str());
     }
-    T_electron[idx] = Te;
-    T_electron_old[idx] = Te;
+    T_electron_[idx] = Te;
+    T_electron_old_[idx] = Te;
     is_set[idx] = 1;
     ++num_set;
   }
 
-  if (num_set != ngrid_total) {
+  if (num_set != ngrid_total_) {
     std::string error = "ttm_infile did not set all electron grid temperatures.";
     PRINT_INPUT_ERROR(error.c_str());
   }
@@ -606,7 +606,7 @@ void Ensemble_TTM::load_electron_properties(const std::string& filename)
     PRINT_INPUT_ERROR(error.c_str());
   }
 
-  std::vector<int> is_set(ngrid_total, 0);
+  std::vector<int> is_set(ngrid_total_, 0);
   int num_set = 0;
   std::string line;
   while (std::getline(input, line)) {
@@ -630,7 +630,7 @@ void Ensemble_TTM::load_electron_properties(const std::string& filename)
       std::string error = "Invalid line in ttm_properties_file.";
       PRINT_INPUT_ERROR(error.c_str());
     }
-    if (ix < 1 || ix > nx || iy < 1 || iy > ny || iz < 1 || iz > nz) {
+    if (ix < 1 || ix > nx_ || iy < 1 || iy > ny_ || iz < 1 || iz > nz_) {
       std::string error = "Grid index in ttm_properties_file is out of range.";
       PRINT_INPUT_ERROR(error.c_str());
     }
@@ -643,20 +643,20 @@ void Ensemble_TTM::load_electron_properties(const std::string& filename)
       PRINT_INPUT_ERROR(error.c_str());
     }
 
-    const int idx = (iz - 1) * ny * nx + (iy - 1) * nx + (ix - 1);
+    const int idx = (iz - 1) * ny_ * nx_ + (iy - 1) * nx_ + (ix - 1);
     if (is_set[idx]) {
       std::string error = "Duplicate grid point found in ttm_properties_file.";
       PRINT_INPUT_ERROR(error.c_str());
     }
-    electron_heat_capacity[idx] = c_vol;
-    electron_thermal_conductivity[idx] = kappa / 1000.0;
-    electron_gamma_p_nat[idx] = gamma_p_local * TIME_UNIT_CONVERSION / 1000.0;
-    electron_eta[idx] = eta;
+    electron_heat_capacity_[idx] = c_vol;
+    electron_thermal_conductivity_[idx] = kappa / 1000.0;
+    electron_gamma_p_nat_[idx] = gamma_p_local * TIME_UNIT_CONVERSION / 1000.0;
+    electron_eta_[idx] = eta;
     is_set[idx] = 1;
     ++num_set;
   }
 
-  if (num_set != ngrid_total) {
+  if (num_set != ngrid_total_) {
     std::string error = "ttm_properties_file did not set all electron grid properties.";
     PRINT_INPUT_ERROR(error.c_str());
   }
@@ -672,32 +672,32 @@ static inline double safe_effective_kappa(const double a, const double b)
 
 void Ensemble_TTM::write_electron_temperature_snapshot(const int step)
 {
-  fprintf(electron_temperature_file, "# step %d\n", step);
-  for (int iz = 0; iz < nz; ++iz) {
-    for (int iy = 0; iy < ny; ++iy) {
-      for (int ix = 0; ix < nx; ++ix) {
-        const int idx = iz * ny * nx + iy * nx + ix;
+  fprintf(electron_temperature_file_, "# step %d\n", step);
+  for (int iz = 0; iz < nz_; ++iz) {
+    for (int iy = 0; iy < ny_; ++iy) {
+      for (int ix = 0; ix < nx_; ++ix) {
+        const int idx = iz * ny_ * nx_ + iy * nx_ + ix;
         fprintf(
-          electron_temperature_file, "%d %d %d %.10e\n", ix + 1, iy + 1, iz + 1, T_electron[idx]);
+          electron_temperature_file_, "%d %d %d %.10e\n", ix + 1, iy + 1, iz + 1, T_electron_[idx]);
       }
     }
   }
-  fflush(electron_temperature_file);
+  fflush(electron_temperature_file_);
 }
 
 void Ensemble_TTM::close_electron_temperature_file()
 {
-  if (electron_temperature_file != nullptr) {
-    fclose(electron_temperature_file);
-    electron_temperature_file = nullptr;
+  if (electron_temperature_file_ != nullptr) {
+    fclose(electron_temperature_file_);
+    electron_temperature_file_ = nullptr;
   }
 }
 
 void Ensemble_TTM::initialize_ttm_random_states()
 {
-  curand_states_metal.resize(N_metal);
-  int grid_size_metal = (N_metal - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size_metal, 128>>>(curand_states_metal.data(), N_metal, rand());
+  curand_states_metal_.resize(N_metal_);
+  int grid_size_metal = (N_metal_ - 1) / 128 + 1;
+  initialize_curand_states<<<grid_size_metal, 128>>>(curand_states_metal_.data(), N_metal_, rand());
   GPU_CHECK_KERNEL
 }
 
@@ -710,16 +710,16 @@ void Ensemble_TTM::initialize_electron_grid(
   update_box_geometry(box);
   initialize_active_cells();
 
-  T_electron.resize(ngrid_total, T_e_init);
-  T_electron_old.resize(ngrid_total, T_e_init);
-  electron_heat_capacity.resize(ngrid_total, Ce * rho_e);
-  electron_thermal_conductivity.resize(ngrid_total, kappa_e);
-  electron_gamma_p_nat.resize(ngrid_total, gamma_p_nat);
-  electron_eta.resize(ngrid_total, 0.0);
-  if (!use_electron_properties) {
-    for (int i = 0; i < ngrid_total; ++i) {
-      if (electron_cell_active[i]) {
-        electron_eta[i] = 1.0;
+  T_electron_.resize(ngrid_total_, T_e_init);
+  T_electron_old_.resize(ngrid_total_, T_e_init);
+  electron_heat_capacity_.resize(ngrid_total_, Ce_ * rho_e_);
+  electron_thermal_conductivity_.resize(ngrid_total_, kappa_e_);
+  electron_gamma_p_nat_.resize(ngrid_total_, gamma_p_nat_);
+  electron_eta_.resize(ngrid_total_, 0.0);
+  if (!use_electron_properties_) {
+    for (int i = 0; i < ngrid_total_; ++i) {
+      if (electron_cell_active_[i]) {
+        electron_eta_[i] = 1.0;
       }
     }
   }
@@ -729,22 +729,22 @@ void Ensemble_TTM::initialize_electron_grid(
 
 void Ensemble_TTM::initialize_ttm_gpu_data()
 {
-  gpu_T_electron.resize(ngrid_total);
-  gpu_T_electron.fill(0);
-  gpu_electron_cell_active.resize(ngrid_total);
-  gpu_electron_cell_active.fill(0);
-  gpu_electron_gamma_p_nat.resize(ngrid_total);
-  gpu_electron_gamma_p_nat.fill(0);
-  gpu_net_energy.resize(ngrid_total);
-  gpu_net_energy.fill(0);
-  gpu_atom_grid_index.resize(N_metal);
-  gpu_atom_grid_index.fill(0);
-  gpu_ttm_force.resize(N_metal * 3);
-  gpu_ttm_force.fill(0);
+  gpu_T_electron_.resize(ngrid_total_);
+  gpu_T_electron_.fill(0);
+  gpu_electron_cell_active_.resize(ngrid_total_);
+  gpu_electron_cell_active_.fill(0);
+  gpu_electron_gamma_p_nat_.resize(ngrid_total_);
+  gpu_electron_gamma_p_nat_.fill(0);
+  gpu_net_energy_.resize(ngrid_total_);
+  gpu_net_energy_.fill(0);
+  gpu_atom_grid_index_.resize(N_metal_);
+  gpu_atom_grid_index_.fill(0);
+  gpu_ttm_force_.resize(N_metal_ * 3);
+  gpu_ttm_force_.fill(0);
 
-  gpu_T_electron.copy_from_host(T_electron.data());
-  gpu_electron_cell_active.copy_from_host(electron_cell_active.data());
-  gpu_electron_gamma_p_nat.copy_from_host(electron_gamma_p_nat.data());
+  gpu_T_electron_.copy_from_host(T_electron_.data());
+  gpu_electron_cell_active_.copy_from_host(electron_cell_active_.data());
+  gpu_electron_gamma_p_nat_.copy_from_host(electron_gamma_p_nat_.data());
   open_electron_temperature_file();
   write_electron_temperature_snapshot(0);
 }
@@ -758,9 +758,9 @@ void Ensemble_TTM::initialize_ttm_common(
 {
   type = type_input;
 
-  ttm_grouping_method = ttm_parameters.grouping_method;
-  N_metal = ttm_group_size;
-  offset_metal = ttm_group_offset;
+  ttm_grouping_method_ = ttm_parameters.grouping_method;
+  N_metal_ = ttm_group_size;
+  offset_metal_ = ttm_group_offset;
   initialize_ttm_random_states();
 
   energy_transferred[0] = 0.0;
@@ -770,29 +770,29 @@ void Ensemble_TTM::initialize_ttm_common(
   //   kappa_e : eV / (ps * K * A)
   //   gamma_* : mass / ps
   //   v_0     : A / ps
-  Ce = ttm_parameters.Ce;
-  rho_e = ttm_parameters.rho_e;
-  kappa_e = ttm_parameters.kappa_e / 1000.0;
-  gamma_p = ttm_parameters.gamma_p;
-  gamma_s = ttm_parameters.gamma_s;
-  gamma_p_nat = gamma_p * TIME_UNIT_CONVERSION / 1000.0;
-  gamma_s_nat = gamma_s * TIME_UNIT_CONVERSION / 1000.0;
+  Ce_ = ttm_parameters.Ce;
+  rho_e_ = ttm_parameters.rho_e;
+  kappa_e_ = ttm_parameters.kappa_e / 1000.0;
+  gamma_p_ = ttm_parameters.gamma_p;
+  gamma_s_ = ttm_parameters.gamma_s;
+  gamma_p_nat_ = gamma_p_ * TIME_UNIT_CONVERSION / 1000.0;
+  gamma_s_nat_ = gamma_s_ * TIME_UNIT_CONVERSION / 1000.0;
   double v_0_nat = ttm_parameters.v_0 * TIME_UNIT_CONVERSION / 1000.0;
-  v_0_sq = v_0_nat * v_0_nat;
-  electron_source = ttm_parameters.source / 1000.0;
-  use_electron_properties = !ttm_parameters.properties_file.empty();
+  v_0_sq_ = v_0_nat * v_0_nat;
+  electron_source_ = ttm_parameters.source / 1000.0;
+  use_electron_properties_ = !ttm_parameters.properties_file.empty();
 
-  nx = ttm_parameters.nx;
-  ny = ttm_parameters.ny;
-  nz = ttm_parameters.nz;
-  ngrid_total = nx * ny * nz;
-  active_x_min = ttm_parameters.active_x_min;
-  active_x_max = ttm_parameters.active_x_max;
-  active_y_min = ttm_parameters.active_y_min;
-  active_y_max = ttm_parameters.active_y_max;
-  active_z_min = ttm_parameters.active_z_min;
-  active_z_max = ttm_parameters.active_z_max;
-  electron_temperature_output_interval = ttm_parameters.out_interval;
+  nx_ = ttm_parameters.nx;
+  ny_ = ttm_parameters.ny;
+  nz_ = ttm_parameters.nz;
+  ngrid_total_ = nx_ * ny_ * nz_;
+  active_x_min_ = ttm_parameters.active_x_min;
+  active_x_max_ = ttm_parameters.active_x_max;
+  active_y_min_ = ttm_parameters.active_y_min;
+  active_y_max_ = ttm_parameters.active_y_max;
+  active_z_min_ = ttm_parameters.active_z_min;
+  active_z_max_ = ttm_parameters.active_z_max;
+  electron_temperature_output_interval_ = ttm_parameters.out_interval;
 
   initialize_electron_grid(
     ttm_parameters.T_e_init, ttm_parameters.infile, ttm_parameters.properties_file, box);
@@ -808,7 +808,7 @@ Ensemble_TTM::Ensemble_TTM(
   const int num_param = tokens.size();
   if (tokens[1] == "heat_ttm") {
     type = EnsembleType::HEAT_TTM;
-    use_heat_lan = true;
+    use_heat_lan_ = true;
     if (num_param < 19 || (num_param - 19) % 2 != 0) {
       PRINT_INPUT_ERROR(
         "ensemble heat_ttm should have 17 required parameters plus optional key-value pairs.");
@@ -858,7 +858,7 @@ Ensemble_TTM::Ensemble_TTM(
     }
   } else if (tokens[1] == "ttm") {
     type = EnsembleType::TTM;
-    use_heat_lan = false;
+    use_heat_lan_ = false;
     if (num_param < 14 || (num_param - 14) % 2 != 0) {
       PRINT_INPUT_ERROR(
         "ensemble ttm should have 12 required parameters plus optional key-value pairs.");
@@ -874,7 +874,7 @@ Ensemble_TTM::Ensemble_TTM(
 
   parse_ttm_parameters(type, tokens, atom, box, group, source, sink, parameters_);
 
-  if (use_heat_lan) {
+  if (use_heat_lan_) {
     printf("Integrate with heating/cooling and TTM for this run.\n");
     printf("    choose the Two-Temperature Model (TTM) + Langevin method.\n");
     printf("    average temperature is %g K.\n", temperature);
@@ -892,33 +892,33 @@ Ensemble_TTM::Ensemble_TTM(
 
 void Ensemble_TTM::initialize_run(const double, Atom&, Box& box, const std::vector<Group>& group)
 {
-  if (use_heat_lan) {
-    N_source = group[0].cpu_size[source];
-    N_sink = group[0].cpu_size[sink];
-    offset_source = group[0].cpu_size_sum[source];
-    offset_sink = group[0].cpu_size_sum[sink];
+  if (use_heat_lan_) {
+    N_source_ = group[0].cpu_size[source];
+    N_sink_ = group[0].cpu_size[sink];
+    offset_source_ = group[0].cpu_size_sum[source];
+    offset_sink_ = group[0].cpu_size_sum[sink];
 
-    c1 = exp(-0.5 / temperature_coupling);
-    c2_source = sqrt((1 - c1 * c1) * K_B * (temperature + delta_temperature));
-    c2_sink = sqrt((1 - c1 * c1) * K_B * (temperature - delta_temperature));
+    c1_ = exp(-0.5 / temperature_coupling);
+    c2_source_ = sqrt((1 - c1_ * c1_) * K_B * (temperature + delta_temperature));
+    c2_sink_ = sqrt((1 - c1_ * c1_) * K_B * (temperature - delta_temperature));
 
-    curand_states_source.resize(N_source);
-    curand_states_sink.resize(N_sink);
-    int grid_size_source = (N_source - 1) / 128 + 1;
-    int grid_size_sink = (N_sink - 1) / 128 + 1;
+    curand_states_source_.resize(N_source_);
+    curand_states_sink_.resize(N_sink_);
+    int grid_size_source = (N_source_ - 1) / 128 + 1;
+    int grid_size_sink = (N_sink_ - 1) / 128 + 1;
     initialize_curand_states<<<grid_size_source, 128>>>(
-      curand_states_source.data(), N_source, rand());
+      curand_states_source_.data(), N_source_, rand());
     GPU_CHECK_KERNEL
-    initialize_curand_states<<<grid_size_sink, 128>>>(curand_states_sink.data(), N_sink, rand());
+    initialize_curand_states<<<grid_size_sink, 128>>>(curand_states_sink_.data(), N_sink_, rand());
     GPU_CHECK_KERNEL
     initialize_group_kinetic_energy_workspace(group[0].number);
   } else {
-    N_source = 0;
-    N_sink = 0;
-    offset_source = 0;
-    offset_sink = 0;
-    curand_states_source.resize(0);
-    curand_states_sink.resize(0);
+    N_source_ = 0;
+    N_sink_ = 0;
+    offset_source_ = 0;
+    offset_sink_ = 0;
+    curand_states_source_.resize(0);
+    curand_states_sink_.resize(0);
   }
 
   const int ttm_grouping_method = parameters_.grouping_method;
@@ -960,26 +960,26 @@ void Ensemble_TTM::integrate_heat_lan_half(
   energy_transferred[0] += ek2[source] * 0.5;
   energy_transferred[1] += ek2[sink] * 0.5;
 
-  gpu_langevin<<<(N_source - 1) / 128 + 1, 128>>>(
-    curand_states_source.data(),
-    N_source,
-    offset_source,
+  gpu_langevin<<<(N_source_ - 1) / 128 + 1, 128>>>(
+    curand_states_source_.data(),
+    N_source_,
+    offset_source_,
     group[0].contents.data(),
-    c1,
-    c2_source,
+    c1_,
+    c2_source_,
     mass.data(),
     velocity_per_atom.data(),
     velocity_per_atom.data() + number_of_atoms,
     velocity_per_atom.data() + 2 * number_of_atoms);
   GPU_CHECK_KERNEL
 
-  gpu_langevin<<<(N_sink - 1) / 128 + 1, 128>>>(
-    curand_states_sink.data(),
-    N_sink,
-    offset_sink,
+  gpu_langevin<<<(N_sink_ - 1) / 128 + 1, 128>>>(
+    curand_states_sink_.data(),
+    N_sink_,
+    offset_sink_,
     group[0].contents.data(),
-    c1,
-    c2_sink,
+    c1_,
+    c2_sink_,
     mass.data(),
     velocity_per_atom.data(),
     velocity_per_atom.data() + number_of_atoms,
@@ -1009,13 +1009,13 @@ void Ensemble_TTM::apply_ttm_force_half(
   GPU_Vector<double>& velocity_per_atom)
 {
   const int number_of_atoms = mass.size();
-  const int gm = ttm_grouping_method;
-  gpu_apply_ttm_force_half<<<(N_metal - 1) / 128 + 1, 128>>>(
-    N_metal,
-    offset_metal,
+  const int gm = ttm_grouping_method_;
+  gpu_apply_ttm_force_half<<<(N_metal_ - 1) / 128 + 1, 128>>>(
+    N_metal_,
+    offset_metal_,
     group[gm].contents.data(),
     mass.data(),
-    gpu_ttm_force.data(),
+    gpu_ttm_force_.data(),
     half_time_step,
     velocity_per_atom.data(),
     velocity_per_atom.data() + number_of_atoms,
@@ -1030,39 +1030,39 @@ void Ensemble_TTM::update_ttm_force(
   GPU_Vector<double>& velocity_per_atom)
 {
   const int number_of_atoms = position_per_atom.size() / 3;
-  const int gm = ttm_grouping_method;
+  const int gm = ttm_grouping_method_;
 
-  gpu_map_atoms_to_grid<<<(N_metal - 1) / 128 + 1, 128>>>(
-    N_metal,
-    offset_metal,
+  gpu_map_atoms_to_grid<<<(N_metal_ - 1) / 128 + 1, 128>>>(
+    N_metal_,
+    offset_metal_,
     group[gm].contents.data(),
     position_per_atom.data(),
     position_per_atom.data() + number_of_atoms,
     position_per_atom.data() + 2 * number_of_atoms,
-    nx / box_length[0],
-    ny / box_length[1],
-    nz / box_length[2],
-    nx,
-    ny,
-    nz,
-    gpu_atom_grid_index.data());
+    nx_ / box_length_[0],
+    ny_ / box_length_[1],
+    nz_ / box_length_[2],
+    nx_,
+    ny_,
+    nz_,
+    gpu_atom_grid_index_.data());
   GPU_CHECK_KERNEL
 
-  gpu_net_energy.fill(0);
+  gpu_net_energy_.fill(0);
 
-  gpu_update_ttm_force<<<(N_metal - 1) / 128 + 1, 128>>>(
-    curand_states_metal.data(),
-    N_metal,
-    offset_metal,
+  gpu_update_ttm_force<<<(N_metal_ - 1) / 128 + 1, 128>>>(
+    curand_states_metal_.data(),
+    N_metal_,
+    offset_metal_,
     group[gm].contents.data(),
-    gpu_T_electron.data(),
-    gpu_electron_cell_active.data(),
-    gpu_electron_gamma_p_nat.data(),
-    gpu_atom_grid_index.data(),
-    gamma_s_nat,
+    gpu_T_electron_.data(),
+    gpu_electron_cell_active_.data(),
+    gpu_electron_gamma_p_nat_.data(),
+    gpu_atom_grid_index_.data(),
+    gamma_s_nat_,
     time_step,
-    v_0_sq,
-    gpu_ttm_force.data(),
+    v_0_sq_,
+    gpu_ttm_force_.data(),
     velocity_per_atom.data(),
     velocity_per_atom.data() + number_of_atoms,
     velocity_per_atom.data() + 2 * number_of_atoms);
@@ -1073,39 +1073,39 @@ void Ensemble_TTM::accumulate_ttm_power(
   const std::vector<Group>& group, GPU_Vector<double>& velocity_per_atom)
 {
   const int number_of_atoms = velocity_per_atom.size() / 3;
-  const int gm = ttm_grouping_method;
-  gpu_accumulate_ttm_power<<<(N_metal - 1) / 128 + 1, 128>>>(
-    N_metal,
-    offset_metal,
+  const int gm = ttm_grouping_method_;
+  gpu_accumulate_ttm_power<<<(N_metal_ - 1) / 128 + 1, 128>>>(
+    N_metal_,
+    offset_metal_,
     group[gm].contents.data(),
-    gpu_electron_cell_active.data(),
-    gpu_atom_grid_index.data(),
-    gpu_ttm_force.data(),
+    gpu_electron_cell_active_.data(),
+    gpu_atom_grid_index_.data(),
+    gpu_ttm_force_.data(),
     velocity_per_atom.data(),
     velocity_per_atom.data() + number_of_atoms,
     velocity_per_atom.data() + 2 * number_of_atoms,
     TIME_UNIT_CONVERSION,
-    gpu_net_energy.data());
+    gpu_net_energy_.data());
   GPU_CHECK_KERNEL
 }
 
 void Ensemble_TTM::update_electron_temperature(const double time_step, const int step)
 {
   double dt_fs = time_step * TIME_UNIT_CONVERSION;
-  double del_vol = dx * dy * dz;
+  double del_vol = dx_ * dy_ * dz_;
 
-  std::vector<double> net_energy_cpu(ngrid_total);
-  gpu_net_energy.copy_to_host(net_energy_cpu.data());
+  std::vector<double> net_energy_cpu(ngrid_total_);
+  gpu_net_energy_.copy_to_host(net_energy_cpu.data());
 
   int num_inner_steps = 1;
   double inner_dt = dt_fs;
 
-  const double voxel_coeff = 1.0 / (dx * dx) + 1.0 / (dy * dy) + 1.0 / (dz * dz);
+  const double voxel_coeff = 1.0 / (dx_ * dx_) + 1.0 / (dy_ * dy_) + 1.0 / (dz_ * dz_);
   double fourier_max = 0.0;
-  for (int i = 0; i < ngrid_total; ++i) {
-    if (electron_heat_capacity[i] > 0.0 && electron_thermal_conductivity[i] > 0.0) {
+  for (int i = 0; i < ngrid_total_; ++i) {
+    if (electron_heat_capacity_[i] > 0.0 && electron_thermal_conductivity_[i] > 0.0) {
       const double fourier =
-        2.0 * electron_thermal_conductivity[i] * voxel_coeff / electron_heat_capacity[i];
+        2.0 * electron_thermal_conductivity_[i] * voxel_coeff / electron_heat_capacity_[i];
       if (fourier > fourier_max) {
         fourier_max = fourier;
       }
@@ -1126,92 +1126,92 @@ void Ensemble_TTM::update_electron_temperature(const double time_step, const int
   }
 
   for (int istep = 0; istep < num_inner_steps; istep++) {
-    for (int i = 0; i < ngrid_total; i++) {
-      T_electron_old[i] = T_electron[i];
+    for (int i = 0; i < ngrid_total_; i++) {
+      T_electron_old_[i] = T_electron_[i];
     }
 
-    for (int iz = 0; iz < nz; iz++) {
-      for (int iy = 0; iy < ny; iy++) {
-        for (int ix = 0; ix < nx; ix++) {
-          int idx = iz * ny * nx + iy * nx + ix;
-          const double T_center = T_electron_old[idx];
-          if (electron_cell_active[idx] == 0 || T_center <= 0.0) {
-            T_electron[idx] = 0.0;
+    for (int iz = 0; iz < nz_; iz++) {
+      for (int iy = 0; iy < ny_; iy++) {
+        for (int ix = 0; ix < nx_; ix++) {
+          int idx = iz * ny_ * nx_ + iy * nx_ + ix;
+          const double T_center = T_electron_old_[idx];
+          if (electron_cell_active_[idx] == 0 || T_center <= 0.0) {
+            T_electron_[idx] = 0.0;
             continue;
           }
 
-          int xr = (ix + 1 < nx) ? ix + 1 : 0;
-          int xl = (ix - 1 >= 0) ? ix - 1 : nx - 1;
-          int yr = (iy + 1 < ny) ? iy + 1 : 0;
-          int yl = (iy - 1 >= 0) ? iy - 1 : ny - 1;
-          int zr = (iz + 1 < nz) ? iz + 1 : 0;
-          int zl = (iz - 1 >= 0) ? iz - 1 : nz - 1;
+          int xr = (ix + 1 < nx_) ? ix + 1 : 0;
+          int xl = (ix - 1 >= 0) ? ix - 1 : nx_ - 1;
+          int yr = (iy + 1 < ny_) ? iy + 1 : 0;
+          int yl = (iy - 1 >= 0) ? iy - 1 : ny_ - 1;
+          int zr = (iz + 1 < nz_) ? iz + 1 : 0;
+          int zl = (iz - 1 >= 0) ? iz - 1 : nz_ - 1;
 
-          const int idx_xr = iz * ny * nx + iy * nx + xr;
-          const int idx_xl = iz * ny * nx + iy * nx + xl;
-          const int idx_yr = iz * ny * nx + yr * nx + ix;
-          const int idx_yl = iz * ny * nx + yl * nx + ix;
-          const int idx_zr = zr * ny * nx + iy * nx + ix;
-          const int idx_zl = zl * ny * nx + iy * nx + ix;
+          const int idx_xr = iz * ny_ * nx_ + iy * nx_ + xr;
+          const int idx_xl = iz * ny_ * nx_ + iy * nx_ + xl;
+          const int idx_yr = iz * ny_ * nx_ + yr * nx_ + ix;
+          const int idx_yl = iz * ny_ * nx_ + yl * nx_ + ix;
+          const int idx_zr = zr * ny_ * nx_ + iy * nx_ + ix;
+          const int idx_zl = zl * ny_ * nx_ + iy * nx_ + ix;
           int left = 1;
           int right = 1;
           int in = 1;
           int out = 1;
           int up = 1;
           int down = 1;
-          if (!(electron_cell_active[idx_xl] && T_electron_old[idx_xl] > 0.0))
+          if (!(electron_cell_active_[idx_xl] && T_electron_old_[idx_xl] > 0.0))
             left = 0;
-          if (!(electron_cell_active[idx_xr] && T_electron_old[idx_xr] > 0.0))
+          if (!(electron_cell_active_[idx_xr] && T_electron_old_[idx_xr] > 0.0))
             right = 0;
-          if (!(electron_cell_active[idx_yr] && T_electron_old[idx_yr] > 0.0))
+          if (!(electron_cell_active_[idx_yr] && T_electron_old_[idx_yr] > 0.0))
             in = 0;
-          if (!(electron_cell_active[idx_yl] && T_electron_old[idx_yl] > 0.0))
+          if (!(electron_cell_active_[idx_yl] && T_electron_old_[idx_yl] > 0.0))
             out = 0;
-          if (!(electron_cell_active[idx_zr] && T_electron_old[idx_zr] > 0.0))
+          if (!(electron_cell_active_[idx_zr] && T_electron_old_[idx_zr] > 0.0))
             up = 0;
-          if (!(electron_cell_active[idx_zl] && T_electron_old[idx_zl] > 0.0))
+          if (!(electron_cell_active_[idx_zl] && T_electron_old_[idx_zl] > 0.0))
             down = 0;
 
-          const double c_vol = electron_heat_capacity[idx];
+          const double c_vol = electron_heat_capacity_[idx];
           if (c_vol <= 0.0) {
-            T_electron[idx] = 0.0;
+            T_electron_[idx] = 0.0;
             continue;
           }
 
-          const double k_center = electron_thermal_conductivity[idx];
+          const double k_center = electron_thermal_conductivity_[idx];
           const double diffusion =
-            safe_effective_kappa(electron_thermal_conductivity[idx_xl], k_center) *
-              (T_electron_old[idx_xl] - T_center) / (dx * dx) * left +
-            safe_effective_kappa(electron_thermal_conductivity[idx_xr], k_center) *
-              (T_electron_old[idx_xr] - T_center) / (dx * dx) * right +
-            safe_effective_kappa(electron_thermal_conductivity[idx_yl], k_center) *
-              (T_electron_old[idx_yl] - T_center) / (dy * dy) * out +
-            safe_effective_kappa(electron_thermal_conductivity[idx_yr], k_center) *
-              (T_electron_old[idx_yr] - T_center) / (dy * dy) * in +
-            safe_effective_kappa(electron_thermal_conductivity[idx_zl], k_center) *
-              (T_electron_old[idx_zl] - T_center) / (dz * dz) * down +
-            safe_effective_kappa(electron_thermal_conductivity[idx_zr], k_center) *
-              (T_electron_old[idx_zr] - T_center) / (dz * dz) * up;
+            safe_effective_kappa(electron_thermal_conductivity_[idx_xl], k_center) *
+              (T_electron_old_[idx_xl] - T_center) / (dx_ * dx_) * left +
+            safe_effective_kappa(electron_thermal_conductivity_[idx_xr], k_center) *
+              (T_electron_old_[idx_xr] - T_center) / (dx_ * dx_) * right +
+            safe_effective_kappa(electron_thermal_conductivity_[idx_yl], k_center) *
+              (T_electron_old_[idx_yl] - T_center) / (dy_ * dy_) * out +
+            safe_effective_kappa(electron_thermal_conductivity_[idx_yr], k_center) *
+              (T_electron_old_[idx_yr] - T_center) / (dy_ * dy_) * in +
+            safe_effective_kappa(electron_thermal_conductivity_[idx_zl], k_center) *
+              (T_electron_old_[idx_zl] - T_center) / (dz_ * dz_) * down +
+            safe_effective_kappa(electron_thermal_conductivity_[idx_zr], k_center) *
+              (T_electron_old_[idx_zr] - T_center) / (dz_ * dz_) * up;
 
-          T_electron[idx] = T_center + inner_dt / c_vol *
-                                         (diffusion - net_energy_cpu[idx] / del_vol +
-                                          electron_source * electron_eta[idx]);
+          T_electron_[idx] = T_center + inner_dt / c_vol *
+                                          (diffusion - net_energy_cpu[idx] / del_vol +
+                                           electron_source_ * electron_eta_[idx]);
         }
       }
     }
   }
 
-  for (int i = 0; i < ngrid_total; ++i) {
-    if (electron_cell_active[i] == 0) {
-      T_electron[i] = 0.0;
-    } else if (T_electron[i] < 0.0) {
+  for (int i = 0; i < ngrid_total_; ++i) {
+    if (electron_cell_active_[i] == 0) {
+      T_electron_[i] = 0.0;
+    } else if (T_electron_[i] < 0.0) {
       PRINT_INPUT_ERROR("Electronic temperature dropped below zero.");
     }
   }
 
-  gpu_T_electron.copy_from_host(T_electron.data());
+  gpu_T_electron_.copy_from_host(T_electron_.data());
   const int output_step = step + 1;
-  if (output_step % electron_temperature_output_interval == 0) {
+  if (output_step % electron_temperature_output_interval_ == 0) {
     write_electron_temperature_snapshot(output_step);
   }
 }
@@ -1227,7 +1227,7 @@ void Ensemble_TTM::compute1(
 {
   update_box_geometry(box);
 
-  if (use_heat_lan) {
+  if (use_heat_lan_) {
     integrate_heat_lan_half(group, atom.mass, atom.velocity_per_atom);
   }
 
@@ -1266,7 +1266,7 @@ void Ensemble_TTM::compute2(
     atom.position_per_atom,
     atom.velocity_per_atom);
 
-  if (use_heat_lan) {
+  if (use_heat_lan_) {
     integrate_heat_lan_half(group, atom.mass, atom.velocity_per_atom);
   }
 

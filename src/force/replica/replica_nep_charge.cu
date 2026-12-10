@@ -34,9 +34,9 @@ NEP_Charge_Replica::NEP_Charge_Replica(
   if (stream == nullptr)
     PRINT_INPUT_ERROR("Replica qNEP evaluation requires an explicit GPU stream.\n");
   stream_ = stream;
-  ewald.set_stream(stream);
-  pppm.set_stream(stream);
-  neighbor_.initialize(rc, num_atoms, paramb.MN_radial);
+  ewald_.set_stream(stream);
+  pppm_.set_stream(stream);
+  neighbor_.initialize(rc, num_atoms, paramb_.MN_radial);
 }
 
 void NEP_Charge_Replica::update_candidate_neighbors(

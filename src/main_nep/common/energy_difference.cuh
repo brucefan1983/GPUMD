@@ -62,7 +62,7 @@ private:
     GPU_Vector<double> gpu;
     std::vector<double> cpu;
   };
-  NEP_Batch_Data<Total_Energy> total_energy;
+  NEP_Batch_Data<Total_Energy> total_energy_;
 
   // One term of a line of ediff.in, with the name in lowercase.
   struct Term {
@@ -86,11 +86,11 @@ private:
     float weight;
   };
 
-  std::vector<Entry> entries;
-  std::vector<bool> is_entry_in_train;
-  std::vector<bool> is_entry_in_test;
-  std::vector<Combination> combinations_train;
-  std::vector<Combination> combinations_test;
+  std::vector<Entry> entries_;
+  std::vector<bool> is_entry_in_train_;
+  std::vector<bool> is_entry_in_test_;
+  std::vector<Combination> combinations_train_;
+  std::vector<Combination> combinations_test_;
 
   static Entry parse_line(const std::vector<std::string>& tokens, const int line_number);
   static std::vector<Entry> read_entries(std::ifstream& input);

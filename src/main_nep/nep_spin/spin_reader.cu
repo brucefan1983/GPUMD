@@ -155,8 +155,8 @@ static std::string frame_key(const Structure& geometry, const Spin_Data::FrameIn
 
 void NEP_Spin_Model::Spin_Reader::read_structure(const XYZ_Record& record, Structure& structure)
 {
-  labels.emplace_back();
-  auto& label = labels.back();
+  labels_.emplace_back();
+  auto& label = labels_.back();
   read_spin_geometry(record, label.geometry);
   for (const auto& token : record.tokens) {
     if (token.compare(0, 7, "stress=") == 0)
@@ -218,7 +218,7 @@ void NEP_Spin_Model::Spin_Reader::read_structure(const XYZ_Record& record, Struc
     };
     // Excluded types supply geometry only. Keep their effective spins and
     // magnetic labels zero; the shared reader preserves energy/atomic forces.
-    if (!parameters.spin_type_active[structure.type[a]])
+    if (!parameters_.spin_type_active[structure.type[a]])
       continue;
     label.sx[a] = value(spin_offset);
     label.sy[a] = value(spin_offset + 1);
@@ -268,15 +268,15 @@ void NEP_Spin_Model::Spin_Reader::read_structure(const XYZ_Record& record, Struc
 void NEP_Spin_Model::Spin_Reader::prepare_train(
   std::vector<Structure>& structures, int batch_size, int& batches, std::vector<int>& sizes)
 {
-  if (parameters.needs_spin_wall_bounds()) {
+  if (parameters_.needs_spin_wall_bounds()) {
     const double infinity = std::numeric_limits<double>::infinity();
-    std::vector<double> minima(parameters.num_types, infinity);
-    std::vector<double> maxima(parameters.num_types, -infinity);
+    std::vector<double> minima(parameters_.num_types, infinity);
+    std::vector<double> maxima(parameters_.num_types, -infinity);
     for (const auto& structure : structures) {
-      const auto& label = labels.at(structure.index_in_file);
+      const auto& label = labels_.at(structure.index_in_file);
       for (int a = 0; a < structure.num_atom; ++a) {
         const int type = structure.type[a];
-        if (!parameters.spin_type_active[type])
+        if (!parameters_.spin_type_active[type])
           continue;
         const double norm = std::hypot(std::hypot(label.sx[a], label.sy[a]), label.sz[a]);
         if (!std::isfinite(norm))
@@ -285,12 +285,12 @@ void NEP_Spin_Model::Spin_Reader::prepare_train(
         maxima[type] = std::max(maxima[type], norm);
       }
     }
-    parameters.resolve_spin_wall_bounds(minima, maxima);
+    parameters_.resolve_spin_wall_bounds(minima, maxima);
   }
   for (const auto& structure : structures) {
-    const auto& label = labels.at(structure.index_in_file);
+    const auto& label = labels_.at(structure.index_in_file);
     if (label.has_spin_response_metadata)
-      train_groups.insert(label.spin_response_group);
+      train_groups_.insert(label.spin_response_group);
   }
   NEP_Energy_Reader::prepare_train(structures, batch_size, batches, sizes);
 }
@@ -298,28 +298,28 @@ void NEP_Spin_Model::Spin_Reader::prepare_test(
   const std::vector<Structure>& structures, bool has_test_set)
 {
   for (const auto& structure : structures) {
-    const auto& label = labels.at(structure.index_in_file);
+    const auto& label = labels_.at(structure.index_in_file);
     if (label.has_spin_response_metadata) {
-      test_groups.insert(label.spin_response_group);
-      if (parameters.lambda_spin_response > 0 && train_groups.count(label.spin_response_group))
+      test_groups_.insert(label.spin_response_group);
+      if (parameters_.lambda_spin_response > 0 && train_groups_.count(label.spin_response_group))
         PRINT_INPUT_ERROR("response_group leakage between train.xyz and test.xyz.");
     }
-    test_frames.insert(frame_key(structure, label));
+    test_frames_.insert(frame_key(structure, label));
   }
   NEP_Energy_Reader::prepare_test(structures, has_test_set);
 }
 void NEP_Spin_Model::Spin_Reader::prepare_dataset(Dataset& dataset)
 {
   NEP_Energy_Reader::prepare_dataset(dataset);
-  data.create(dataset).construct(parameters, dataset, labels);
+  data_.create(dataset).construct(parameters_, dataset, labels_);
 }
 const char* NEP_Spin_Model::Spin_Reader::energy_difference_conflict(
   const Structure& a, const Structure& b) const
 {
   if (a.num_atom != b.num_atom || a.type != b.type || a.pbc != b.pbc)
     return nullptr;
-  const auto& x = labels.at(a.index_in_file);
-  const auto& y = labels.at(b.index_in_file);
+  const auto& x = labels_.at(a.index_in_file);
+  const auto& y = labels_.at(b.index_in_file);
   for (int d = 0; a.pbc && d < 9; ++d)
     if (std::abs(x.geometry.cell[d] - y.geometry.cell[d]) > 1e-5f)
       return nullptr;
@@ -346,24 +346,24 @@ void NEP_Spin_Model::Spin_Reader::read_response(
   while (reader.read(record)) {
     structures.emplace_back();
     read_structure(record, structures.back());
-    const auto& label = labels.back();
+    const auto& label = labels_.back();
     if (!label.has_spin_response_metadata || label.spin_response_probe != "rotation")
       PRINT_INPUT_ERROR("Every response.xyz frame must have complete rotation response metadata.");
-    if (test_groups.count(label.spin_response_group))
+    if (test_groups_.count(label.spin_response_group))
       PRINT_INPUT_ERROR("response_group leakage between response.xyz and test.xyz.");
-    if (test_frames.count(frame_key(structures.back(), label)))
+    if (test_frames_.count(frame_key(structures.back(), label)))
       PRINT_INPUT_ERROR("Response frame leakage between response.xyz and test.xyz.");
   }
   std::vector<Frame> frames;
   for (int i = 0; i < structures.size(); ++i)
-    frames.push_back({structures[i], labels[i]});
+    frames.push_back({structures[i], labels_[i]});
   derive_spin_response_tangents(frames);
-  response_labels = std::move(labels);
+  response_labels = std::move(labels_);
 }
 
 void NEP_Spin_Model::Spin_Reader::derive_spin_response_tangents(std::vector<Frame>& structures)
 {
-  const auto& para = parameters;
+  const auto& para = parameters_;
   std::map<std::string, std::vector<Frame*>> groups;
   for (auto& structure : structures) {
     structure.label.has_spin_response = 0;

@@ -168,9 +168,9 @@ void NEP_Energy::initialize(const char* file_potential)
     paramb.num_types_sq * (paramb.n_max_radial + 1) * (paramb.basis_size_radial + 1);
 
   // Descriptor coefficients already use the type-pair-major layout required by MC.
-  nep_parameters.resize(annmb.num_para);
-  nep_parameters.copy_from_host(model.parameters.data());
-  update_potential(nep_parameters.data(), annmb);
+  nep_parameters_.resize(annmb.num_para);
+  nep_parameters_.copy_from_host(model.parameters.data());
+  update_potential(nep_parameters_.data(), annmb);
   for (int d = 0; d < annmb.dim; ++d) {
     paramb.q_scaler[d] = model.q_scaler[d];
   }

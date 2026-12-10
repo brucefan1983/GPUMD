@@ -52,16 +52,16 @@ public:
     const float) override;
 
 private:
-  ZBL zbl;
+  ZBL zbl_;
 
-  JNIEnv* mEnv = NULL;
-  jobject mCore = NULL;
-  Neighbor neighbor;
-  int nn_max = 200;
-  int num_types = 0;
+  JNIEnv* mEnv_ = NULL;
+  jobject mCore_ = NULL;
+  Neighbor neighbor_;
+  int nn_max_ = 200;
+  int num_types_ = 0;
 
-  GPU_Vector<float> nl_dx;
-  GPU_Vector<float> nl_dy;
-  GPU_Vector<float> nl_dz;
+  GPU_Vector<float> nl_dx_;
+  GPU_Vector<float> nl_dy_;
+  GPU_Vector<float> nl_dz_;
 };
 #endif

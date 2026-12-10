@@ -26,8 +26,8 @@ Major contributors:
 #include <map>
 void NEP_Spin_Model::finalize_q_scaler()
 {
-  auto& para = *model_parameters;
-  const int deviceCount = training->device_count;
+  auto& para = *model_parameters_;
+  const int deviceCount = training_->device_count;
   std::vector<float> global_max(para.dim, -1.0e10f);
   std::vector<float> global_min(para.dim, 1.0e10f);
   std::vector<float> device_max(para.dim);

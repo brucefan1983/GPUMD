@@ -54,37 +54,37 @@ public:
   void set_seed(unsigned seed);
 
 private:
-  GPU_Vector<int> NN_ij;
-  GPU_Vector<int> NL_ij;
-  GPU_Vector<unsigned int> candidate_min_d2;
-  GPU_Vector<int> NN_radial_after;
-  GPU_Vector<int> NN_angular_after;
-  GPU_Vector<float> x12_radial_after;
-  GPU_Vector<float> y12_radial_after;
-  GPU_Vector<float> z12_radial_after;
-  GPU_Vector<float> x12_angular_after;
-  GPU_Vector<float> y12_angular_after;
-  GPU_Vector<float> z12_angular_after;
+  GPU_Vector<int> NN_ij_;
+  GPU_Vector<int> NL_ij_;
+  GPU_Vector<unsigned int> candidate_min_d2_;
+  GPU_Vector<int> NN_radial_after_;
+  GPU_Vector<int> NN_angular_after_;
+  GPU_Vector<float> x12_radial_after_;
+  GPU_Vector<float> y12_radial_after_;
+  GPU_Vector<float> z12_radial_after_;
+  GPU_Vector<float> x12_angular_after_;
+  GPU_Vector<float> y12_angular_after_;
+  GPU_Vector<float> z12_angular_after_;
 
-  std::vector<std::string> gcmc_species;
-  std::vector<int> gcmc_types;
-  std::vector<double> gcmc_mu;
-  std::vector<double> gcmc_mass;
-  std::vector<double> gcmc_e0;
-  int num_gcmc_sweeps = 0;
-  double gcmc_insertion_probability = 0.5;
-  int domain_separation_factor = 3;
-  std::vector<float> overlap_cutoff2_by_type;
+  std::vector<std::string> gcmc_species_;
+  std::vector<int> gcmc_types_;
+  std::vector<double> gcmc_mu_;
+  std::vector<double> gcmc_mass_;
+  std::vector<double> gcmc_e0_;
+  int num_gcmc_sweeps_ = 0;
+  double gcmc_insertion_probability_ = 0.5;
+  int domain_separation_factor_ = 3;
+  std::vector<float> overlap_cutoff2_by_type_;
 
-  int candidate_capacity = 0;
-  int first_ghost_slot = 0;
-  bool gcmc_grid_logged = false;
-  bool gcmc_parallel = false;
+  int candidate_capacity_ = 0;
+  int first_ghost_slot_ = 0;
+  bool gcmc_grid_logged_ = false;
+  bool gcmc_parallel_ = false;
 
-  GPU_Exclusive_Scan cl_scan;
-  GPU_Vector<int> cl_cell_count;
-  GPU_Vector<int> cl_cell_count_sum;
-  GPU_Vector<int> cl_cell_contents;
+  GPU_Exclusive_Scan cl_scan_;
+  GPU_Vector<int> cl_cell_count_;
+  GPU_Vector<int> cl_cell_count_sum_;
+  GPU_Vector<int> cl_cell_contents_;
 
   double compute_isolated_atom_energy(int type);
   void gcmc_phase(

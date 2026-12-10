@@ -32,14 +32,14 @@ public:
   void save(
     const Box& box, const GPU_Vector<double>& position, const GPU_Vector<int>* species = nullptr);
   void resize(size_t positions, size_t species = 0);
-  size_t position_size() const { return reference_position.size(); }
-  void invalidate() { ready = false; }
+  size_t position_size() const { return reference_position_.size(); }
+  void invalidate() { ready_ = false; }
 
 private:
-  Box reference_box;
-  GPU_Vector<double> reference_position;
-  GPU_Vector<int> reference_species, rebuild;
-  bool ready = false;
+  Box reference_box_;
+  GPU_Vector<double> reference_position_;
+  GPU_Vector<int> reference_species_, rebuild_;
+  bool ready_ = false;
 };
 
 class MeamNeighborList
@@ -54,22 +54,22 @@ public:
     double screening_radius,
     double near_radius);
 
-  const int* atom_indices() const { return atoms.data(); }
-  const int* near_counts_data() const { return near_counts.data(); }
-  const size_t* row_offsets() const { return offsets.data(); }
-  const size_t* reverse_indices() const { return reverse.data(); }
-  size_t entry_count() const { return entries; }
-  size_t entry_capacity() const { return atoms.size(); }
+  const int* atom_indices() const { return atoms_.data(); }
+  const int* near_counts_data() const { return near_counts_.data(); }
+  const size_t* row_offsets() const { return offsets_.data(); }
+  const size_t* reverse_indices() const { return reverse_.data(); }
+  size_t entry_count() const { return entries_; }
+  size_t entry_capacity() const { return atoms_.size(); }
 
 private:
   int get_candidate_capacity(
     const int n, Box& box, const GPU_Vector<double>& position, double shared_radius);
 
-  GPU_Vector<int> atoms, near_counts;
-  GPU_Vector<size_t> offsets, reverse;
-  size_t entries = 0;
-  GPU_Vector<size_t> counts;
-  MeamNeighborReference reference;
-  GPU_Exclusive_Scan cell_scan;
-  GPU_Vector<int> cell_counts, cell_offsets, cell_atoms, max_candidates, error;
+  GPU_Vector<int> atoms_, near_counts_;
+  GPU_Vector<size_t> offsets_, reverse_;
+  size_t entries_ = 0;
+  GPU_Vector<size_t> counts_;
+  MeamNeighborReference reference_;
+  GPU_Exclusive_Scan cell_scan_;
+  GPU_Vector<int> cell_counts_, cell_offsets_, cell_atoms_, max_candidates_, error_;
 };

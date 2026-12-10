@@ -65,10 +65,10 @@ private:
   void read_file_atoms();
   void initialize_rng();
 
-  std::vector<int> deposited_groups;
-  std::mt19937 rng;
-  int deposition_count = 0;
-  bool has_group = false;
-  bool has_vel = false;
-  bool has_mass = false;
+  std::vector<int> deposited_groups_;
+  std::mt19937 rng_;
+  int deposition_count_ = 0;
+  bool has_group_ = false;
+  bool has_vel_ = false;
+  bool has_mass_ = false;
 };

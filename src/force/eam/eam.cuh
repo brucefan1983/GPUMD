@@ -76,9 +76,9 @@ public:
   void initialize_eam2006dai(FILE*);
 
 protected:
-  int potential_model;
-  EAM2004Zhou eam2004zhou;
-  EAM2006Dai eam2006dai;
-  EAM_Data eam_data;
-  NeighborManager neighbor_manager;
+  int potential_model_;
+  EAM2004Zhou eam2004zhou_;
+  EAM2006Dai eam2006dai_;
+  EAM_Data eam_data_;
+  NeighborManager neighbor_manager_;
 };

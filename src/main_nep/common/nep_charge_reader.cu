@@ -55,10 +55,10 @@ void NEP_Charge_Reader::read_structure(const XYZ_Record& record, Structure& stru
   read_nep_boundaries(record, structure, true);
   NEP_Energy_Reader::read_structure(record, structure);
   if (structure.pbc == 3) {
-    check_slab_geometry(structure, para.rc_radial_max);
+    check_slab_geometry(structure, para_.rc_radial_max);
   }
-  labels.emplace_back();
-  auto& label = labels.back();
+  labels_.emplace_back();
+  auto& label = labels_.back();
   const auto& tokens = record.tokens;
   const auto& xyz_filename = record.filename;
   int line_number = record.comment_line_number;
@@ -79,7 +79,7 @@ void NEP_Charge_Reader::read_structure(const XYZ_Record& record, Structure& stru
   label.has_bec = bec_offset >= 0;
   label.bec.resize(structure.num_atom * 9);
   if (label.has_bec) {
-    charge_parameters.has_bec = true;
+    charge_parameters_.has_bec = true;
     for (int na = 0; na < structure.num_atom; ++na) {
       for (int d = 0; d < 9; ++d) {
         label.bec[na * 9 + d] = get_double_from_token(
@@ -98,7 +98,7 @@ const char*
 NEP_Charge_Reader::energy_difference_conflict(const Structure& a, const Structure& b) const
 {
   const char* conflict = NEP_Energy_Reader::energy_difference_conflict(a, b);
-  if (conflict && labels[a.index_in_file].charge != labels[b.index_in_file].charge) {
+  if (conflict && labels_[a.index_in_file].charge != labels_[b.index_in_file].charge) {
     return "differ only in charge=, for which a qNEP model predicts no meaningful energy "
            "difference.";
   }
@@ -108,5 +108,5 @@ NEP_Charge_Reader::energy_difference_conflict(const Structure& a, const Structur
 void NEP_Charge_Reader::prepare_dataset(Dataset& dataset)
 {
   NEP_Energy_Reader::prepare_dataset(dataset);
-  charge_data.create(dataset).construct(dataset, labels);
+  charge_data_.create(dataset).construct(dataset, labels_);
 }

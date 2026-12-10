@@ -153,10 +153,10 @@ protected:
     Small_Box_Data& small_box,
     gpuStream_t stream);
 
-  ParaMB paramb;
-  ANN annmb;
-  ZBL zbl;
-  NEP_Replica_Data nep_data; // model parameters
+  ParaMB paramb_;
+  ANN annmb_;
+  ZBL zbl_;
+  NEP_Replica_Data nep_data_; // model parameters
 
   void update_potential(float* parameters, ANN& ann);
 };

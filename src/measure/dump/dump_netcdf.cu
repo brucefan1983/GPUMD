@@ -490,7 +490,7 @@ void DUMP_NETCDF::pre_run(
   std::ifstream existing_file(filename_.c_str());
   if (existing_file.good()) {
     existing_file.close();
-    const int open_status = nc_open(filename_.c_str(), NC_WRITE, &ncid);
+    const int open_status = nc_open(filename_.c_str(), NC_WRITE, &ncid_);
     if (open_status != NC_NOERR) {
       fprintf(
         stderr,
@@ -501,7 +501,7 @@ void DUMP_NETCDF::pre_run(
     }
     load_file_definition();
     validate_file_definition();
-    NC_CHECK(nc_inq_dimlen(ncid, frame_dim, &lenp));
+    NC_CHECK(nc_inq_dimlen(ncid_, frame_dim_, &lenp_));
   } else {
     create_file(group);
   }
@@ -512,11 +512,11 @@ void DUMP_NETCDF::pre_run(
 void DUMP_NETCDF::define_per_frame_variable(
   const char* name, const int rank, const int values_per_atom, const char* units, int& var)
 {
-  const int dimids[4] = {frame_dim, atom_dim, spatial_dim, spatial_dim};
+  const int dimids[4] = {frame_dim_, atom_dim_, spatial_dim_, spatial_dim_};
   const nc_type type = precision_ == 1 ? NC_FLOAT : NC_DOUBLE;
-  NC_CHECK(nc_def_var(ncid, name, type, rank, dimids, &var));
+  NC_CHECK(nc_def_var(ncid_, name, type, rank, dimids, &var));
   if (units != nullptr) {
-    NC_CHECK(nc_put_att_text(ncid, var, UNITS_STR, strlen(units), units));
+    NC_CHECK(nc_put_att_text(ncid_, var, UNITS_STR, strlen(units), units));
   }
   if (compression_level_ >= 0) {
 #if defined(NC_HAS_HDF5) && NC_HAS_HDF5
@@ -525,8 +525,8 @@ void DUMP_NETCDF::define_per_frame_variable(
     const size_t max_chunk_atoms =
       std::max<size_t>(1, target_chunk_bytes / (bytes_per_value * values_per_atom));
     size_t chunks[4] = {1, std::min<size_t>(number_of_atoms_to_dump_, max_chunk_atoms), 3, 3};
-    NC_CHECK(nc_def_var_chunking(ncid, var, NC_CHUNKED, chunks));
-    NC_CHECK(nc_def_var_deflate(ncid, var, 1, 1, compression_level_));
+    NC_CHECK(nc_def_var_chunking(ncid_, var, NC_CHUNKED, chunks));
+    NC_CHECK(nc_def_var_deflate(ncid_, var, 1, 1, compression_level_));
 #endif // NC_HAS_HDF5
 #if !(defined(NC_HAS_HDF5) && NC_HAS_HDF5)
     (void)values_per_atom;
@@ -537,7 +537,7 @@ void DUMP_NETCDF::define_per_frame_variable(
 void DUMP_NETCDF::create_file(const std::vector<Group>& groups)
 {
   const int creation_mode = compression_level_ >= 0 ? NC_NETCDF4 : NC_64BIT_OFFSET;
-  const int create_status = nc_create(filename_.c_str(), creation_mode, &ncid);
+  const int create_status = nc_create(filename_.c_str(), creation_mode, &ncid_);
   if (create_status != NC_NOERR) {
     if (compression_level_ >= 0 && (create_status == NC_ENOTBUILT || create_status == NC_ENOTNC4)) {
       fprintf(
@@ -549,126 +549,126 @@ void DUMP_NETCDF::create_file(const std::vector<Group>& groups)
   }
 
   // Global attributes
-  NC_CHECK(nc_put_att_text(ncid, NC_GLOBAL, "program", 5, "GPUMD"));
+  NC_CHECK(nc_put_att_text(ncid_, NC_GLOBAL, "program", 5, "GPUMD"));
   NC_CHECK(
-    nc_put_att_text(ncid, NC_GLOBAL, "programVersion", strlen(GPUMD_VERSION), GPUMD_VERSION));
-  NC_CHECK(nc_put_att_text(ncid, NC_GLOBAL, "Conventions", 5, "AMBER"));
-  NC_CHECK(nc_put_att_text(ncid, NC_GLOBAL, "ConventionVersion", 3, "1.0"));
+    nc_put_att_text(ncid_, NC_GLOBAL, "programVersion", strlen(GPUMD_VERSION), GPUMD_VERSION));
+  NC_CHECK(nc_put_att_text(ncid_, NC_GLOBAL, "Conventions", 5, "AMBER"));
+  NC_CHECK(nc_put_att_text(ncid_, NC_GLOBAL, "ConventionVersion", 3, "1.0"));
   if (use_unwrapped_position_) {
-    NC_CHECK(nc_put_att_text(ncid, NC_GLOBAL, "position_mode", 9, "unwrapped"));
+    NC_CHECK(nc_put_att_text(ncid_, NC_GLOBAL, "position_mode", 9, "unwrapped"));
   }
-  NC_CHECK(nc_put_att_int(ncid, NC_GLOBAL, "gpumd_grouping_method", NC_INT, 1, &grouping_method_));
-  NC_CHECK(nc_put_att_int(ncid, NC_GLOBAL, "gpumd_group_id", NC_INT, 1, &group_id_));
+  NC_CHECK(nc_put_att_int(ncid_, NC_GLOBAL, "gpumd_grouping_method", NC_INT, 1, &grouping_method_));
+  NC_CHECK(nc_put_att_int(ncid_, NC_GLOBAL, "gpumd_group_id", NC_INT, 1, &group_id_));
   NC_CHECK(nc_put_att_text(
-    ncid, NC_GLOBAL, "gpumd_quantities", quantity_list_.size(), quantity_list_.c_str()));
+    ncid_, NC_GLOBAL, "gpumd_quantities", quantity_list_.size(), quantity_list_.c_str()));
   NC_CHECK(
-    nc_put_att_int(ncid, NC_GLOBAL, "gpumd_compression_level", NC_INT, 1, &compression_level_));
+    nc_put_att_int(ncid_, NC_GLOBAL, "gpumd_compression_level", NC_INT, 1, &compression_level_));
 
   // dimensions
   NC_CHECK(nc_def_dim(
-    ncid, FRAME_STR, NC_UNLIMITED, &frame_dim)); // unlimited number of steps (can append)
-  NC_CHECK(nc_def_dim(ncid, SPATIAL_STR, 3, &spatial_dim)); // number of spatial dimensions
-  NC_CHECK(nc_def_dim(ncid, ATOM_STR, number_of_atoms_to_dump_, &atom_dim));
-  NC_CHECK(nc_def_dim(ncid, CELL_SPATIAL_STR, 3, &cell_spatial_dim)); // unitcell lengths
-  NC_CHECK(nc_def_dim(ncid, CELL_ANGULAR_STR, 3, &cell_angular_dim)); // unitcell angles
-  NC_CHECK(nc_def_dim(ncid, LABEL_STR, 10, &label_dim));              // needed for cell_angular
+    ncid_, FRAME_STR, NC_UNLIMITED, &frame_dim_)); // unlimited number of steps (can append)
+  NC_CHECK(nc_def_dim(ncid_, SPATIAL_STR, 3, &spatial_dim_)); // number of spatial dimensions
+  NC_CHECK(nc_def_dim(ncid_, ATOM_STR, number_of_atoms_to_dump_, &atom_dim_));
+  NC_CHECK(nc_def_dim(ncid_, CELL_SPATIAL_STR, 3, &cell_spatial_dim_)); // unitcell lengths
+  NC_CHECK(nc_def_dim(ncid_, CELL_ANGULAR_STR, 3, &cell_angular_dim_)); // unitcell angles
+  NC_CHECK(nc_def_dim(ncid_, LABEL_STR, 10, &label_dim_));              // needed for cell_angular
   if (quantities_.has_group_) {
     NC_CHECK(
-      nc_def_dim(ncid, GROUPING_METHOD_STR, number_of_grouping_methods_, &grouping_method_dim));
+      nc_def_dim(ncid_, GROUPING_METHOD_STR, number_of_grouping_methods_, &grouping_method_dim_));
   }
 
   // Label variables
   int dimids[3];
-  dimids[0] = spatial_dim;
-  NC_CHECK(nc_def_var(ncid, SPATIAL_STR, NC_CHAR, 1, dimids, &spatial_var));
-  dimids[0] = cell_spatial_dim;
-  NC_CHECK(nc_def_var(ncid, CELL_SPATIAL_STR, NC_CHAR, 1, dimids, &cell_spatial_var));
-  dimids[0] = cell_angular_dim;
-  dimids[1] = label_dim;
-  NC_CHECK(nc_def_var(ncid, CELL_ANGULAR_STR, NC_CHAR, 2, dimids, &cell_angular_var));
+  dimids[0] = spatial_dim_;
+  NC_CHECK(nc_def_var(ncid_, SPATIAL_STR, NC_CHAR, 1, dimids, &spatial_var_));
+  dimids[0] = cell_spatial_dim_;
+  NC_CHECK(nc_def_var(ncid_, CELL_SPATIAL_STR, NC_CHAR, 1, dimids, &cell_spatial_var_));
+  dimids[0] = cell_angular_dim_;
+  dimids[1] = label_dim_;
+  NC_CHECK(nc_def_var(ncid_, CELL_ANGULAR_STR, NC_CHAR, 2, dimids, &cell_angular_var_));
 
   // Data variables
-  dimids[0] = frame_dim;
-  NC_CHECK(nc_def_var(ncid, TIME_STR, NC_DOUBLE, 1, dimids, &time_var));
-  dimids[1] = cell_spatial_dim;
-  NC_CHECK(nc_def_var(ncid, CELL_LENGTHS_STR, NC_DOUBLE, 2, dimids, &cell_lengths_var));
-  dimids[1] = cell_angular_dim;
-  NC_CHECK(nc_def_var(ncid, CELL_ANGLES_STR, NC_DOUBLE, 2, dimids, &cell_angles_var));
+  dimids[0] = frame_dim_;
+  NC_CHECK(nc_def_var(ncid_, TIME_STR, NC_DOUBLE, 1, dimids, &time_var_));
+  dimids[1] = cell_spatial_dim_;
+  NC_CHECK(nc_def_var(ncid_, CELL_LENGTHS_STR, NC_DOUBLE, 2, dimids, &cell_lengths_var_));
+  dimids[1] = cell_angular_dim_;
+  NC_CHECK(nc_def_var(ncid_, CELL_ANGLES_STR, NC_DOUBLE, 2, dimids, &cell_angles_var_));
 
   // Units of the cell and time variables
-  NC_CHECK(nc_put_att_text(ncid, time_var, UNITS_STR, 10, "picosecond"));
-  NC_CHECK(nc_put_att_text(ncid, cell_lengths_var, UNITS_STR, 8, "angstrom"));
-  NC_CHECK(nc_put_att_text(ncid, cell_angles_var, UNITS_STR, 6, "degree"));
+  NC_CHECK(nc_put_att_text(ncid_, time_var_, UNITS_STR, 10, "picosecond"));
+  NC_CHECK(nc_put_att_text(ncid_, cell_lengths_var_, UNITS_STR, 8, "angstrom"));
+  NC_CHECK(nc_put_att_text(ncid_, cell_angles_var_, UNITS_STR, 6, "degree"));
 
   // Per-atom data variables. The type and the mass are written per frame, because a Monte
   // Carlo trial changes the species of a site and with it both of them. The group labels are
   // fixed by the simulation model file and are defined further down without a frame dimension,
   // so that they are stored once rather than repeated every frame.
-  dimids[0] = frame_dim;
-  dimids[1] = atom_dim;
-  NC_CHECK(nc_def_var(ncid, TYPE_STR, NC_INT, 2, dimids, &type_var));
+  dimids[0] = frame_dim_;
+  dimids[1] = atom_dim_;
+  NC_CHECK(nc_def_var(ncid_, TYPE_STR, NC_INT, 2, dimids, &type_var_));
   if (compression_level_ >= 0) {
 #if defined(NC_HAS_HDF5) && NC_HAS_HDF5
     size_t type_chunks[2] = {
       1, std::min<size_t>(number_of_atoms_to_dump_, (1024 * 1024) / sizeof(int))};
-    NC_CHECK(nc_def_var_chunking(ncid, type_var, NC_CHUNKED, type_chunks));
-    NC_CHECK(nc_def_var_deflate(ncid, type_var, 1, 1, compression_level_));
+    NC_CHECK(nc_def_var_chunking(ncid_, type_var_, NC_CHUNKED, type_chunks));
+    NC_CHECK(nc_def_var_deflate(ncid_, type_var_, 1, 1, compression_level_));
 #endif // NC_HAS_HDF5
   }
 
-  define_per_frame_variable(COORDINATES_STR, 3, 3, "angstrom", coordinates_var);
+  define_per_frame_variable(COORDINATES_STR, 3, 3, "angstrom", coordinates_var_);
   if (quantities_.has_velocity_) {
     // AMBER conventions
-    define_per_frame_variable(VELOCITIES_STR, 3, 3, "angstrom/picosecond", velocities_var);
+    define_per_frame_variable(VELOCITIES_STR, 3, 3, "angstrom/picosecond", velocities_var_);
   }
   if (quantities_.has_force_) {
-    define_per_frame_variable(FORCES_STR, 3, 3, "kilocalorie/mole/angstrom", forces_var);
+    define_per_frame_variable(FORCES_STR, 3, 3, "kilocalorie/mole/angstrom", forces_var_);
   }
   if (quantities_.has_unwrapped_position_) {
     define_per_frame_variable(
-      UNWRAPPED_COORDINATES_STR, 3, 3, "angstrom", unwrapped_coordinates_var);
+      UNWRAPPED_COORDINATES_STR, 3, 3, "angstrom", unwrapped_coordinates_var_);
   }
   if (quantities_.has_potential_) {
-    define_per_frame_variable(POTENTIAL_STR, 2, 1, "eV", potential_var);
+    define_per_frame_variable(POTENTIAL_STR, 2, 1, "eV", potential_var_);
   }
   if (quantities_.has_charge_) {
-    define_per_frame_variable(CHARGE_STR, 2, 1, "e", charge_var);
+    define_per_frame_variable(CHARGE_STR, 2, 1, "e", charge_var_);
   }
   if (quantities_.has_bec_) {
-    define_per_frame_variable(BEC_STR, 4, 9, "e", bec_var);
+    define_per_frame_variable(BEC_STR, 4, 9, "e", bec_var_);
   }
   if (quantities_.has_virial_) {
-    define_per_frame_variable(VIRIAL_STR, 4, 9, "eV", virial_var);
+    define_per_frame_variable(VIRIAL_STR, 4, 9, "eV", virial_var_);
   }
   if (quantities_.has_mass_) {
-    define_per_frame_variable(MASS_STR, 2, 1, "amu", mass_var);
+    define_per_frame_variable(MASS_STR, 2, 1, "amu", mass_var_);
   }
 
   // The group labels are constant over the run. They are written once and left uncompressed,
   // being one copy rather than one per frame.
   if (quantities_.has_group_) {
-    dimids[0] = atom_dim;
-    dimids[1] = grouping_method_dim;
-    NC_CHECK(nc_def_var(ncid, GROUP_LABELS_STR, NC_INT, 2, dimids, &group_labels_var));
+    dimids[0] = atom_dim_;
+    dimids[1] = grouping_method_dim_;
+    NC_CHECK(nc_def_var(ncid_, GROUP_LABELS_STR, NC_INT, 2, dimids, &group_labels_var_));
   }
 
   // Definitions are complete -> leave define mode
-  NC_CHECK(nc_enddef(ncid));
+  NC_CHECK(nc_enddef(ncid_));
 
   // Write the Label Variables
-  NC_CHECK(nc_put_var_text(ncid, spatial_var, "xyz"));
-  NC_CHECK(nc_put_var_text(ncid, cell_spatial_var, "abc"));
+  NC_CHECK(nc_put_var_text(ncid_, spatial_var_, "xyz"));
+  NC_CHECK(nc_put_var_text(ncid_, cell_spatial_var_, "abc"));
   // 2D data, startp defines index for data to start
   // countp determines the size of data in each dimension
   size_t startp[2] = {0, 0};
   size_t countp[2] = {1, 5};
-  NC_CHECK(nc_put_vara_text(ncid, cell_angular_var, startp, countp, "alpha"));
+  NC_CHECK(nc_put_vara_text(ncid_, cell_angular_var_, startp, countp, "alpha"));
   startp[0] = 1;
   countp[1] = 4;
-  NC_CHECK(nc_put_vara_text(ncid, cell_angular_var, startp, countp, "beta"));
+  NC_CHECK(nc_put_vara_text(ncid_, cell_angular_var_, startp, countp, "beta"));
   startp[0] = 2;
   countp[1] = 5;
-  NC_CHECK(nc_put_vara_text(ncid, cell_angular_var, startp, countp, "gamma"));
+  NC_CHECK(nc_put_vara_text(ncid_, cell_angular_var_, startp, countp, "gamma"));
 
   // The group labels, written once now rather than once per frame
   if (quantities_.has_group_) {
@@ -682,11 +682,11 @@ void DUMP_NETCDF::create_file(const std::vector<Group>& groups)
     const size_t label_start[2] = {0, 0};
     const size_t label_count[2] = {
       size_t(number_of_atoms_to_dump_), size_t(number_of_grouping_methods_)};
-    NC_CHECK(
-      nc_put_vara_int(ncid, group_labels_var, label_start, label_count, cpu_group_labels_.data()));
+    NC_CHECK(nc_put_vara_int(
+      ncid_, group_labels_var_, label_start, label_count, cpu_group_labels_.data()));
   }
 
-  lenp = 0;
+  lenp_ = 0;
 }
 
 // Brings one quantity to the host, holding only the atoms that are written. Without a group the
@@ -715,28 +715,28 @@ void DUMP_NETCDF::stage(
 void DUMP_NETCDF::put_packed(const int var, const size_t* start, const size_t* count)
 {
   if (precision_ == 1) {
-    NC_CHECK(nc_put_vara_float(ncid, var, start, count, pack_float_.data()));
+    NC_CHECK(nc_put_vara_float(ncid_, var, start, count, pack_float_.data()));
   } else {
-    NC_CHECK(nc_put_vara_double(ncid, var, start, count, pack_double_.data()));
+    NC_CHECK(nc_put_vara_double(ncid_, var, start, count, pack_double_.data()));
   }
 }
 
 void DUMP_NETCDF::load_file_definition()
 {
-  NC_CHECK(nc_inq_dimid(ncid, FRAME_STR, &frame_dim));
-  NC_CHECK(nc_inq_dimid(ncid, SPATIAL_STR, &spatial_dim));
-  NC_CHECK(nc_inq_dimid(ncid, ATOM_STR, &atom_dim));
-  NC_CHECK(nc_inq_dimid(ncid, CELL_SPATIAL_STR, &cell_spatial_dim));
-  NC_CHECK(nc_inq_dimid(ncid, CELL_ANGULAR_STR, &cell_angular_dim));
-  NC_CHECK(nc_inq_dimid(ncid, LABEL_STR, &label_dim));
-  NC_CHECK(nc_inq_varid(ncid, SPATIAL_STR, &spatial_var));
-  NC_CHECK(nc_inq_varid(ncid, CELL_SPATIAL_STR, &cell_spatial_var));
-  NC_CHECK(nc_inq_varid(ncid, CELL_ANGULAR_STR, &cell_angular_var));
-  NC_CHECK(nc_inq_varid(ncid, TIME_STR, &time_var));
-  NC_CHECK(nc_inq_varid(ncid, CELL_LENGTHS_STR, &cell_lengths_var));
-  NC_CHECK(nc_inq_varid(ncid, CELL_ANGLES_STR, &cell_angles_var));
-  NC_CHECK(nc_inq_varid(ncid, COORDINATES_STR, &coordinates_var));
-  NC_CHECK(nc_inq_varid(ncid, TYPE_STR, &type_var));
+  NC_CHECK(nc_inq_dimid(ncid_, FRAME_STR, &frame_dim_));
+  NC_CHECK(nc_inq_dimid(ncid_, SPATIAL_STR, &spatial_dim_));
+  NC_CHECK(nc_inq_dimid(ncid_, ATOM_STR, &atom_dim_));
+  NC_CHECK(nc_inq_dimid(ncid_, CELL_SPATIAL_STR, &cell_spatial_dim_));
+  NC_CHECK(nc_inq_dimid(ncid_, CELL_ANGULAR_STR, &cell_angular_dim_));
+  NC_CHECK(nc_inq_dimid(ncid_, LABEL_STR, &label_dim_));
+  NC_CHECK(nc_inq_varid(ncid_, SPATIAL_STR, &spatial_var_));
+  NC_CHECK(nc_inq_varid(ncid_, CELL_SPATIAL_STR, &cell_spatial_var_));
+  NC_CHECK(nc_inq_varid(ncid_, CELL_ANGULAR_STR, &cell_angular_var_));
+  NC_CHECK(nc_inq_varid(ncid_, TIME_STR, &time_var_));
+  NC_CHECK(nc_inq_varid(ncid_, CELL_LENGTHS_STR, &cell_lengths_var_));
+  NC_CHECK(nc_inq_varid(ncid_, CELL_ANGLES_STR, &cell_angles_var_));
+  NC_CHECK(nc_inq_varid(ncid_, COORDINATES_STR, &coordinates_var_));
+  NC_CHECK(nc_inq_varid(ncid_, TYPE_STR, &type_var_));
 }
 
 // The layout of a NetCDF file is fixed when it is created, so appending is only meaningful when
@@ -758,13 +758,13 @@ void DUMP_NETCDF::append_mismatch(const char* what)
 void DUMP_NETCDF::validate_file_definition()
 {
   size_t previous_number_of_atoms = 0;
-  NC_CHECK(nc_inq_dimlen(ncid, atom_dim, &previous_number_of_atoms));
+  NC_CHECK(nc_inq_dimlen(ncid_, atom_dim_, &previous_number_of_atoms));
   if (previous_number_of_atoms != size_t(number_of_atoms_to_dump_)) {
     append_mismatch("number of atoms");
   }
 
   nc_type coordinate_type;
-  NC_CHECK(nc_inq_vartype(ncid, coordinates_var, &coordinate_type));
+  NC_CHECK(nc_inq_vartype(ncid_, coordinates_var_, &coordinate_type));
   const nc_type expected_type = precision_ == 1 ? NC_FLOAT : NC_DOUBLE;
   if (coordinate_type != expected_type) {
     append_mismatch("precision");
@@ -773,12 +773,12 @@ void DUMP_NETCDF::validate_file_definition()
   // Files without this attribute store wrapped positions in coordinates.
   std::string previous_position_mode = "wrapped";
   size_t mode_length = 0;
-  const int mode_status = nc_inq_attlen(ncid, NC_GLOBAL, "position_mode", &mode_length);
+  const int mode_status = nc_inq_attlen(ncid_, NC_GLOBAL, "position_mode", &mode_length);
   if (mode_status != NC_ENOTATT) {
     NC_CHECK(mode_status);
     previous_position_mode.resize(mode_length);
     if (mode_length > 0) {
-      NC_CHECK(nc_get_att_text(ncid, NC_GLOBAL, "position_mode", &previous_position_mode[0]));
+      NC_CHECK(nc_get_att_text(ncid_, NC_GLOBAL, "position_mode", &previous_position_mode[0]));
     }
   }
   if (previous_position_mode != (use_unwrapped_position_ ? "unwrapped" : "wrapped")) {
@@ -788,9 +788,10 @@ void DUMP_NETCDF::validate_file_definition()
   int previous_grouping_method;
   int previous_group_id;
   int previous_compression_level;
-  NC_CHECK(nc_get_att_int(ncid, NC_GLOBAL, "gpumd_grouping_method", &previous_grouping_method));
-  NC_CHECK(nc_get_att_int(ncid, NC_GLOBAL, "gpumd_group_id", &previous_group_id));
-  NC_CHECK(nc_get_att_int(ncid, NC_GLOBAL, "gpumd_compression_level", &previous_compression_level));
+  NC_CHECK(nc_get_att_int(ncid_, NC_GLOBAL, "gpumd_grouping_method", &previous_grouping_method));
+  NC_CHECK(nc_get_att_int(ncid_, NC_GLOBAL, "gpumd_group_id", &previous_group_id));
+  NC_CHECK(
+    nc_get_att_int(ncid_, NC_GLOBAL, "gpumd_compression_level", &previous_compression_level));
   if (previous_grouping_method != grouping_method_ || previous_group_id != group_id_) {
     append_mismatch("group");
   }
@@ -804,7 +805,7 @@ void DUMP_NETCDF::validate_file_definition()
   // rather than where the file is opened leaves the checks above to speak first, so a file that
   // already differs in atom count or precision still gets that more specific message.
   int attribute_id;
-  if (nc_inq_attid(ncid, NC_GLOBAL, "gpumd_quantities", &attribute_id) != NC_NOERR) {
+  if (nc_inq_attid(ncid_, NC_GLOBAL, "gpumd_quantities", &attribute_id) != NC_NOERR) {
     char message[512];
     snprintf(
       message,
@@ -815,41 +816,41 @@ void DUMP_NETCDF::validate_file_definition()
     PRINT_INPUT_ERROR(message);
   }
   size_t previous_length = 0;
-  NC_CHECK(nc_inq_attlen(ncid, NC_GLOBAL, "gpumd_quantities", &previous_length));
+  NC_CHECK(nc_inq_attlen(ncid_, NC_GLOBAL, "gpumd_quantities", &previous_length));
   std::string previous_quantities(previous_length, '\0');
-  NC_CHECK(nc_get_att_text(ncid, NC_GLOBAL, "gpumd_quantities", &previous_quantities[0]));
+  NC_CHECK(nc_get_att_text(ncid_, NC_GLOBAL, "gpumd_quantities", &previous_quantities[0]));
   if (previous_quantities != quantity_list_) {
     append_mismatch("set of quantities");
   }
 
   // The quantities match, so every variable they call for is in the file.
   if (quantities_.has_velocity_) {
-    NC_CHECK(nc_inq_varid(ncid, VELOCITIES_STR, &velocities_var));
+    NC_CHECK(nc_inq_varid(ncid_, VELOCITIES_STR, &velocities_var_));
   }
   if (quantities_.has_force_) {
-    NC_CHECK(nc_inq_varid(ncid, FORCES_STR, &forces_var));
+    NC_CHECK(nc_inq_varid(ncid_, FORCES_STR, &forces_var_));
   }
   if (quantities_.has_unwrapped_position_) {
-    NC_CHECK(nc_inq_varid(ncid, UNWRAPPED_COORDINATES_STR, &unwrapped_coordinates_var));
+    NC_CHECK(nc_inq_varid(ncid_, UNWRAPPED_COORDINATES_STR, &unwrapped_coordinates_var_));
   }
   if (quantities_.has_potential_) {
-    NC_CHECK(nc_inq_varid(ncid, POTENTIAL_STR, &potential_var));
+    NC_CHECK(nc_inq_varid(ncid_, POTENTIAL_STR, &potential_var_));
   }
   if (quantities_.has_charge_) {
-    NC_CHECK(nc_inq_varid(ncid, CHARGE_STR, &charge_var));
+    NC_CHECK(nc_inq_varid(ncid_, CHARGE_STR, &charge_var_));
   }
   if (quantities_.has_bec_) {
-    NC_CHECK(nc_inq_varid(ncid, BEC_STR, &bec_var));
+    NC_CHECK(nc_inq_varid(ncid_, BEC_STR, &bec_var_));
   }
   if (quantities_.has_virial_) {
-    NC_CHECK(nc_inq_varid(ncid, VIRIAL_STR, &virial_var));
+    NC_CHECK(nc_inq_varid(ncid_, VIRIAL_STR, &virial_var_));
   }
   // The mass carries a frame dimension, so a file that stores it per atom alone has no room
   // for the frames this run writes.
   if (quantities_.has_mass_) {
-    NC_CHECK(nc_inq_varid(ncid, MASS_STR, &mass_var));
+    NC_CHECK(nc_inq_varid(ncid_, MASS_STR, &mass_var_));
     int number_of_mass_dimensions = 0;
-    NC_CHECK(nc_inq_varndims(ncid, mass_var, &number_of_mass_dimensions));
+    NC_CHECK(nc_inq_varndims(ncid_, mass_var_, &number_of_mass_dimensions));
     if (number_of_mass_dimensions != 2) {
       append_mismatch("mass layout");
     }
@@ -932,26 +933,26 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
   if (!box.pbc_z)
     cell_lengths[2] = 0;
 
-  size_t frame_start[1] = {lenp};
-  size_t cell_start[2] = {lenp, 0};
+  size_t frame_start[1] = {lenp_};
+  size_t cell_start[2] = {lenp_, 0};
   size_t cell_count[2] = {1, 3};
   double time = global_time / 1000.0 * TIME_UNIT_CONVERSION; // convert fs to ps
-  NC_CHECK(nc_put_var1_double(ncid, time_var, frame_start, &time));
-  NC_CHECK(nc_put_vara_double(ncid, cell_lengths_var, cell_start, cell_count, cell_lengths));
-  NC_CHECK(nc_put_vara_double(ncid, cell_angles_var, cell_start, cell_count, cell_angles));
+  NC_CHECK(nc_put_var1_double(ncid_, time_var_, frame_start, &time));
+  NC_CHECK(nc_put_vara_double(ncid_, cell_lengths_var_, cell_start, cell_count, cell_lengths));
+  NC_CHECK(nc_put_vara_double(ncid_, cell_angles_var_, cell_start, cell_count, cell_angles));
 
-  size_t atom_start[2] = {lenp, 0};
+  size_t atom_start[2] = {lenp_, 0};
   size_t atom_count[2] = {1, size_t(number_to_dump)};
-  size_t vector_start[3] = {lenp, 0, 0};
+  size_t vector_start[3] = {lenp_, 0, 0};
   size_t vector_count[3] = {1, size_t(number_to_dump), 3};
-  size_t tensor_start[4] = {lenp, 0, 0, 0};
+  size_t tensor_start[4] = {lenp_, 0, 0, 0};
   size_t tensor_count[4] = {1, size_t(number_to_dump), 3, 3};
 
   // The types live on the host already, so they are selected there.
   for (int n = 0; n < number_to_dump; ++n) {
     cpu_type_to_dump_[n] = atom.cpu_type[dump_indices_[n]];
   }
-  NC_CHECK(nc_put_vara_int(ncid, type_var, atom_start, atom_count, cpu_type_to_dump_.data()));
+  NC_CHECK(nc_put_vara_int(ncid_, type_var_, atom_start, atom_count, cpu_type_to_dump_.data()));
 
   // Each quantity is staged, packed and written before the next one starts, which is what lets a
   // single staging buffer per element type serve all of them.
@@ -966,7 +967,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
     host_double_,
     pack_float_,
     pack_double_);
-  put_packed(coordinates_var, vector_start, vector_count);
+  put_packed(coordinates_var_, vector_start, vector_count);
 
   if (quantities_.has_velocity_) {
     const double natural_to_A_per_ps =
@@ -981,7 +982,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
       host_double_,
       pack_float_,
       pack_double_);
-    put_packed(velocities_var, vector_start, vector_count);
+    put_packed(velocities_var_, vector_start, vector_count);
   }
   if (quantities_.has_force_) {
     stage(atom.force_per_atom, 3, gather_double_, host_double_);
@@ -994,7 +995,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
       host_double_,
       pack_float_,
       pack_double_);
-    put_packed(forces_var, vector_start, vector_count);
+    put_packed(forces_var_, vector_start, vector_count);
   }
   if (quantities_.has_unwrapped_position_) {
     stage(atom.unwrapped_position, 3, gather_double_, host_double_);
@@ -1007,12 +1008,12 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
       host_double_,
       pack_float_,
       pack_double_);
-    put_packed(unwrapped_coordinates_var, vector_start, vector_count);
+    put_packed(unwrapped_coordinates_var_, vector_start, vector_count);
   }
   if (quantities_.has_potential_) {
     stage(atom.potential_per_atom, 1, gather_double_, host_double_);
     pack_scalar_by_precision(precision_, number_to_dump, host_double_, pack_float_, pack_double_);
-    put_packed(potential_var, atom_start, atom_count);
+    put_packed(potential_var_, atom_start, atom_count);
   }
   if (quantities_.has_charge_) {
     GPU_Vector<float>& pot_charge = force.get_potential(0).get_charge_reference();
@@ -1020,7 +1021,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
       (static_cast<int>(pot_charge.size()) == atom.number_of_atoms) ? pot_charge : atom.charge;
     stage(charge, 1, gather_float_, host_float_);
     pack_scalar_by_precision(precision_, number_to_dump, host_float_, pack_float_, pack_double_);
-    put_packed(charge_var, atom_start, atom_count);
+    put_packed(charge_var_, atom_start, atom_count);
   }
   if (quantities_.has_bec_) {
     stage(force.get_potential(0).get_bec_reference(), 9, gather_float_, host_float_);
@@ -1033,7 +1034,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
       host_float_,
       pack_float_,
       pack_double_);
-    put_packed(bec_var, tensor_start, tensor_count);
+    put_packed(bec_var_, tensor_start, tensor_count);
   }
   if (quantities_.has_virial_) {
     stage(atom.virial_per_atom, 9, gather_double_, host_double_);
@@ -1046,23 +1047,23 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
       host_double_,
       pack_float_,
       pack_double_);
-    put_packed(virial_var, tensor_start, tensor_count);
+    put_packed(virial_var_, tensor_start, tensor_count);
   }
   if (quantities_.has_mass_) {
     stage(atom.mass, 1, gather_double_, host_double_);
     pack_scalar_by_precision(precision_, number_to_dump, host_double_, pack_float_, pack_double_);
-    put_packed(mass_var, atom_start, atom_count);
+    put_packed(mass_var_, atom_start, atom_count);
   }
 
-  ++lenp;
+  ++lenp_;
 }
 
 void DUMP_NETCDF::post_run(
   const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
   if (dump_) {
-    NC_CHECK(nc_close(ncid));
-    ncid = -1;
+    NC_CHECK(nc_close(ncid_));
+    ncid_ = -1;
     dump_ = false;
     const auto active_file = std::find(active_files_.begin(), active_files_.end(), filename_);
     if (active_file != active_files_.end()) {

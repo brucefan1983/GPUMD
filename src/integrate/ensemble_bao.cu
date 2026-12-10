@@ -81,12 +81,12 @@ void Ensemble_BAO::initialize_run(const double, Atom& atom, Box&, const std::vec
     return;
   }
 
-  c1 = exp(-1.0 / temperature_coupling);
-  c2 = sqrt((1 - c1 * c1) * K_B * temperature);
+  c1_ = exp(-1.0 / temperature_coupling);
+  c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
   const int number_of_atoms = atom.number_of_atoms;
-  curand_states.resize(number_of_atoms);
+  curand_states_.resize(number_of_atoms);
   int grid_size = (number_of_atoms - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size, 128>>>(curand_states.data(), number_of_atoms, rand());
+  initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), number_of_atoms, rand());
   GPU_CHECK_KERNEL
 }
 
@@ -108,21 +108,21 @@ Ensemble_BAO::Ensemble_BAO(
   delta_temperature = dT;
   source = source_input;
   sink = sink_input;
-  N_source = source_size;
-  N_sink = sink_size;
-  offset_source = source_offset;
-  offset_sink = sink_offset;
-  c1 = exp(-1.0 / temperature_coupling);
-  c2_source = sqrt((1 - c1 * c1) * K_B * (T + dT));
-  c2_sink = sqrt((1 - c1 * c1) * K_B * (T - dT));
-  curand_states_source.resize(N_source);
-  curand_states_sink.resize(N_sink);
-  int grid_size_source = (N_source - 1) / 128 + 1;
-  int grid_size_sink = (N_sink - 1) / 128 + 1;
+  N_source_ = source_size;
+  N_sink_ = sink_size;
+  offset_source_ = source_offset;
+  offset_sink_ = sink_offset;
+  c1_ = exp(-1.0 / temperature_coupling);
+  c2_source_ = sqrt((1 - c1_ * c1_) * K_B * (T + dT));
+  c2_sink_ = sqrt((1 - c1_ * c1_) * K_B * (T - dT));
+  curand_states_source_.resize(N_source_);
+  curand_states_sink_.resize(N_sink_);
+  int grid_size_source = (N_source_ - 1) / 128 + 1;
+  int grid_size_sink = (N_sink_ - 1) / 128 + 1;
   initialize_curand_states<<<grid_size_source, 128>>>(
-    curand_states_source.data(), N_source, rand());
+    curand_states_source_.data(), N_source_, rand());
   GPU_CHECK_KERNEL
-  initialize_curand_states<<<grid_size_sink, 128>>>(curand_states_sink.data(), N_sink, rand());
+  initialize_curand_states<<<grid_size_sink, 128>>>(curand_states_sink_.data(), N_sink_, rand());
   GPU_CHECK_KERNEL
   energy_transferred[0] = 0.0;
   energy_transferred[1] = 0.0;
@@ -135,10 +135,10 @@ void Ensemble_BAO::integrate_nvt_lan(
   const int number_of_atoms = mass.size();
 
   gpu_langevin<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    curand_states.data(),
+    curand_states_.data(),
     number_of_atoms,
-    c1,
-    c2,
+    c1_,
+    c2_,
     mass.data(),
     velocity_per_atom.data(),
     velocity_per_atom.data() + number_of_atoms,
@@ -189,26 +189,26 @@ void Ensemble_BAO::integrate_heat_lan(
   energy_transferred[0] += ek2[source] * 0.5;
   energy_transferred[1] += ek2[sink] * 0.5;
 
-  gpu_langevin<<<(N_source - 1) / 128 + 1, 128>>>(
-    curand_states_source.data(),
-    N_source,
-    offset_source,
+  gpu_langevin<<<(N_source_ - 1) / 128 + 1, 128>>>(
+    curand_states_source_.data(),
+    N_source_,
+    offset_source_,
     group[0].contents.data(),
-    c1,
-    c2_source,
+    c1_,
+    c2_source_,
     mass.data(),
     velocity_per_atom.data(),
     velocity_per_atom.data() + number_of_atoms,
     velocity_per_atom.data() + 2 * number_of_atoms);
   GPU_CHECK_KERNEL
 
-  gpu_langevin<<<(N_sink - 1) / 128 + 1, 128>>>(
-    curand_states_sink.data(),
-    N_sink,
-    offset_sink,
+  gpu_langevin<<<(N_sink_ - 1) / 128 + 1, 128>>>(
+    curand_states_sink_.data(),
+    N_sink_,
+    offset_sink_,
     group[0].contents.data(),
-    c1,
-    c2_sink,
+    c1_,
+    c2_sink_,
     mass.data(),
     velocity_per_atom.data(),
     velocity_per_atom.data() + number_of_atoms,

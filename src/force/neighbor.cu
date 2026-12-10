@@ -795,7 +795,7 @@ int Neighbor::check_atom_distance(
 {
   const bool deformed = !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h);
   BoxDeformation deformation{};
-  double displacement = 0.5 * skin;
+  double displacement = 0.5 * skin_;
   if (deformed) {
     double distortion_squared = 0.0;
     for (int row = 0; row < 3; ++row) {
@@ -813,7 +813,7 @@ int Neighbor::check_atom_distance(
     // (rc + skin) * (1 - ||H_current * inv(H_build) - I||).
     // The Frobenius norm bounds the operator norm. Reserve the rest of the
     // skin for the nonaffine motion of both atoms.
-    displacement = 0.5 * (skin - (rc + skin) * std::sqrt(distortion_squared));
+    displacement = 0.5 * (skin_ - (rc + skin_) * std::sqrt(distortion_squared));
     if (!(displacement > 0.0)) {
       return 1;
     }
@@ -825,10 +825,10 @@ int Neighbor::check_atom_distance(
   CHECK(gpuMemcpy(gpu_s2, cpu_s2, sizeof(int), gpuMemcpyHostToDevice));
   if (deformed) {
     gpu_check_atom_distance<true><<<(N - 1) / 128 + 1, 128>>>(
-      box, N, d2, deformation, x0.data(), y0.data(), z0.data(), x, y, z, gpu_s2);
+      box, N, d2, deformation, x0_.data(), y0_.data(), z0_.data(), x, y, z, gpu_s2);
   } else {
     gpu_check_atom_distance<false><<<(N - 1) / 128 + 1, 128>>>(
-      box, N, d2, deformation, x0.data(), y0.data(), z0.data(), x, y, z, gpu_s2);
+      box, N, d2, deformation, x0_.data(), y0_.data(), z0_.data(), x, y, z, gpu_s2);
   }
   GPU_CHECK_KERNEL
   CHECK(gpuMemcpy(cpu_s2, gpu_s2, sizeof(int), gpuMemcpyDeviceToHost));
@@ -843,11 +843,11 @@ void Neighbor::find_neighbor_global(
   const double* y = position_per_atom.data() + N;
   const double* z = position_per_atom.data() + N * 2;
 
-  if (x0.size() != N) {
+  if (x0_.size() != N) {
     invalidate();
-    x0.resize(N);
-    y0.resize(N);
-    z0.resize(N);
+    x0_.resize(N);
+    y0_.resize(N);
+    z0_.resize(N);
   }
 
   if (
@@ -856,17 +856,17 @@ void Neighbor::find_neighbor_global(
     check_atom_distance(N, rc, box, x, y, z)) {
     find_neighbor(
       N,
-      rc + skin,
+      rc + skin_,
       box,
       position_per_atom,
       cell_scan_,
-      cell_count,
-      cell_count_sum,
-      cell_contents,
+      cell_count_,
+      cell_count_sum_,
+      cell_contents_,
       NN,
       NL);
 
-    gpu_update_xyz0<<<(N - 1) / 128 + 1, 128>>>(N, x, y, z, x0.data(), y0.data(), z0.data());
+    gpu_update_xyz0<<<(N - 1) / 128 + 1, 128>>>(N, x, y, z, x0_.data(), y0_.data(), z0_.data());
     GPU_CHECK_KERNEL
     box_at_build_ = box;
     cutoff_at_build_ = rc;
@@ -902,37 +902,37 @@ void Neighbor::find_local_neighbor_from_global(
 void Neighbor::initialize(const double rc, const int num_atoms, const int num_neighbors)
 {
   invalidate();
-  const double rc_plus_skin = rc + skin;
+  const double rc_plus_skin = rc + skin_;
   const int MN = num_neighbors * rc_plus_skin * rc_plus_skin * rc_plus_skin / (rc * rc * rc);
   NN.resize(num_atoms);
   NL.resize(static_cast<size_t>(num_atoms) * MN);
-  cell_count.resize(num_atoms);
-  cell_count_sum.resize(num_atoms);
-  cell_contents.resize(num_atoms);
+  cell_count_.resize(num_atoms);
+  cell_count_sum_.resize(num_atoms);
+  cell_contents_.resize(num_atoms);
 }
 
-double Neighbor::get_skin() const { return skin; }
+double Neighbor::get_skin() const { return skin_; }
 
 void NeighborManager::initialize(const double rc, const int num_atoms, const int num_neighbors)
 {
-  neighbor.initialize(rc, num_atoms, num_neighbors);
+  neighbor_.initialize(rc, num_atoms, num_neighbors);
   rc_ = rc;
   initialized_ = true;
 }
 
 void NeighborManager::update(const int N, Box& box, const GPU_Vector<double>& position_per_atom)
 {
-  neighbor.find_neighbor_global(N, rc_, box, position_per_atom);
+  neighbor_.find_neighbor_global(N, rc_, box, position_per_atom);
 }
 
-const GPU_Vector<int>& NeighborManager::get_candidate_NN() const { return neighbor.NN; }
+const GPU_Vector<int>& NeighborManager::get_candidate_NN() const { return neighbor_.NN; }
 
-const GPU_Vector<int>& NeighborManager::get_candidate_NL() const { return neighbor.NL; }
+const GPU_Vector<int>& NeighborManager::get_candidate_NL() const { return neighbor_.NL; }
 
 void NeighborManager::set_candidate_capacity(const int capacity)
 {
-  neighbor.NL.resize(neighbor.NN.size() * capacity);
-  neighbor.invalidate();
+  neighbor_.NL.resize(neighbor_.NN.size() * capacity);
+  neighbor_.invalidate();
 }
 
 void NeighborManager::find_local_neighbor(
@@ -944,7 +944,7 @@ void NeighborManager::find_local_neighbor(
   GPU_Vector<int>& NL_local)
 {
   check_cutoff(rc);
-  neighbor.find_local_neighbor_from_global(N, rc, box, position_per_atom, NN_local, NL_local);
+  neighbor_.find_local_neighbor_from_global(N, rc, box, position_per_atom, NN_local, NL_local);
 }
 
 double NeighborManager::get_supported_cutoff() const { return rc_; }

@@ -35,9 +35,9 @@ Major contributors:
 
 Tersoff_mini::Tersoff_mini(FILE* fid, int num_of_types, const int num_atoms)
 {
-  num_types = num_of_types;
-  printf("Use Tersoff-mini (%d-element) potential with element(s):\n", num_types);
-  for (int n = 0; n < num_types; ++n) {
+  num_types_ = num_of_types;
+  printf("Use Tersoff-mini (%d-element) potential with element(s):\n", num_types_);
+  for (int n = 0; n < num_types_; ++n) {
     char atom_symbol[10];
     int count = fscanf(fid, "%s", atom_symbol);
     PRINT_SCANF_ERROR(count, 1, "Reading error for Tersoff-mini potential.");
@@ -45,7 +45,7 @@ Tersoff_mini::Tersoff_mini(FILE* fid, int num_of_types, const int num_atoms)
   }
   printf("\n");
 
-  int n_entries = 2 * num_types - 1; // 1 or 3 entries
+  int n_entries = 2 * num_types_ - 1; // 1 or 3 entries
 
   const char err[] = "Reading error for Tersoff-mini potential.\n";
   rc = 0.0;
@@ -73,29 +73,29 @@ Tersoff_mini::Tersoff_mini(FILE* fid, int num_of_types, const int num_atoms)
     if (r2 <= r1)
       PRINT_INPUT_ERROR(err);
 
-    para.a[i] = d0 / (s - 1.0) * exp(sqrt(2.0 * s) * a * r0);
-    para.b[i] = s * d0 / (s - 1.0) * exp(sqrt(2.0 / s) * a * r0);
-    para.lambda[i] = sqrt(2.0 * s) * a;
-    para.mu[i] = sqrt(2.0 / s) * a;
-    para.beta[i] = beta;
-    para.n[i] = n;
-    para.h[i] = h;
-    para.r1[i] = r1;
-    para.r2[i] = r2;
-    para.pi_factor[i] = PI / (r2 - r1);
-    para.minus_half_over_n[i] = -0.5 / n;
+    para_.a[i] = d0 / (s - 1.0) * exp(sqrt(2.0 * s) * a * r0);
+    para_.b[i] = s * d0 / (s - 1.0) * exp(sqrt(2.0 / s) * a * r0);
+    para_.lambda[i] = sqrt(2.0 * s) * a;
+    para_.mu[i] = sqrt(2.0 / s) * a;
+    para_.beta[i] = beta;
+    para_.n[i] = n;
+    para_.h[i] = h;
+    para_.r1[i] = r1;
+    para_.r2[i] = r2;
+    para_.pi_factor[i] = PI / (r2 - r1);
+    para_.minus_half_over_n[i] = -0.5 / n;
     rc = r2 > rc ? r2 : rc;
   }
 
   const int num_of_neighbors = 50 * num_atoms;
-  tersoff_mini_data.b.resize(num_of_neighbors);
-  tersoff_mini_data.bp.resize(num_of_neighbors);
-  tersoff_mini_data.f12x.resize(num_of_neighbors);
-  tersoff_mini_data.f12y.resize(num_of_neighbors);
-  tersoff_mini_data.f12z.resize(num_of_neighbors);
-  tersoff_mini_data.NN.resize(num_atoms);
-  tersoff_mini_data.NL.resize(num_of_neighbors);
-  neighbor_manager.initialize(rc, num_atoms, 50);
+  tersoff_mini_data_.b.resize(num_of_neighbors);
+  tersoff_mini_data_.bp.resize(num_of_neighbors);
+  tersoff_mini_data_.f12x.resize(num_of_neighbors);
+  tersoff_mini_data_.f12y.resize(num_of_neighbors);
+  tersoff_mini_data_.f12z.resize(num_of_neighbors);
+  tersoff_mini_data_.NN.resize(num_atoms);
+  tersoff_mini_data_.NL.resize(num_of_neighbors);
+  neighbor_manager_.initialize(rc, num_atoms, 50);
 }
 
 Tersoff_mini::~Tersoff_mini() = default;
@@ -332,56 +332,56 @@ void Tersoff_mini::compute(
   if (box.is_small_box(rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for Tersoff-mini.");
   }
-  neighbor_manager.update(number_of_atoms, box, position_per_atom);
+  neighbor_manager_.update(number_of_atoms, box, position_per_atom);
 
-  neighbor_manager.find_local_neighbor(
-    number_of_atoms, rc, box, position_per_atom, tersoff_mini_data.NN, tersoff_mini_data.NL);
+  neighbor_manager_.find_local_neighbor(
+    number_of_atoms, rc, box, position_per_atom, tersoff_mini_data_.NN, tersoff_mini_data_.NL);
 
   // pre-compute the bond order functions and their derivatives
   find_force_step1<<<grid_size, BLOCK_SIZE_FORCE>>>(
     number_of_atoms,
     box,
-    num_types,
-    tersoff_mini_data.NN.data(),
-    tersoff_mini_data.NL.data(),
+    num_types_,
+    tersoff_mini_data_.NN.data(),
+    tersoff_mini_data_.NL.data(),
     type.data(),
-    para,
+    para_,
     position_per_atom.data(),
     position_per_atom.data() + number_of_atoms,
     position_per_atom.data() + number_of_atoms * 2,
-    tersoff_mini_data.b.data(),
-    tersoff_mini_data.bp.data());
+    tersoff_mini_data_.b.data(),
+    tersoff_mini_data_.bp.data());
   GPU_CHECK_KERNEL
 
   // pre-compute the partial forces
   find_force_step2<<<grid_size, BLOCK_SIZE_FORCE>>>(
     number_of_atoms,
     box,
-    num_types,
-    tersoff_mini_data.NN.data(),
-    tersoff_mini_data.NL.data(),
+    num_types_,
+    tersoff_mini_data_.NN.data(),
+    tersoff_mini_data_.NL.data(),
     type.data(),
-    para,
-    tersoff_mini_data.b.data(),
-    tersoff_mini_data.bp.data(),
+    para_,
+    tersoff_mini_data_.b.data(),
+    tersoff_mini_data_.bp.data(),
     position_per_atom.data(),
     position_per_atom.data() + number_of_atoms,
     position_per_atom.data() + number_of_atoms * 2,
     potential_per_atom.data(),
-    tersoff_mini_data.f12x.data(),
-    tersoff_mini_data.f12y.data(),
-    tersoff_mini_data.f12z.data());
+    tersoff_mini_data_.f12x.data(),
+    tersoff_mini_data_.f12y.data(),
+    tersoff_mini_data_.f12z.data());
   GPU_CHECK_KERNEL
 
   // the final step: calculate force and related quantities
   find_properties_many_body(
     number_of_atoms,
     box,
-    tersoff_mini_data.NN.data(),
-    tersoff_mini_data.NL.data(),
-    tersoff_mini_data.f12x.data(),
-    tersoff_mini_data.f12y.data(),
-    tersoff_mini_data.f12z.data(),
+    tersoff_mini_data_.NN.data(),
+    tersoff_mini_data_.NL.data(),
+    tersoff_mini_data_.f12x.data(),
+    tersoff_mini_data_.f12y.data(),
+    tersoff_mini_data_.f12z.data(),
     position_per_atom,
     force_per_atom,
     virial_per_atom);

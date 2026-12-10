@@ -120,19 +120,19 @@ public:
     const std::vector<Group>&,
     const float temperature) override;
 
-  bool is_temperature_dependent() const override { return paramb.model_type == 3; }
+  bool is_temperature_dependent() const override { return paramb_.model_type == 3; }
 
   const GPU_Vector<int>& get_NN_radial_ptr();
 
   const GPU_Vector<int>& get_NL_radial_ptr();
 
 private:
-  ParaMB paramb;
-  ANN annmb;
-  ZBL zbl;
-  ExpandedBox ebox;
-  DFTD3 dftd3;
-  NeighborManager neighbor_manager;
+  ParaMB paramb_;
+  ANN annmb_;
+  ZBL zbl_;
+  ExpandedBox ebox_;
+  DFTD3 dftd3_;
+  NeighborManager neighbor_manager_;
 
   void update_potential(float* parameters, ANN& ann);
 
@@ -169,6 +169,6 @@ private:
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial);
 
-  bool has_dftd3 = false;
+  bool has_dftd3_ = false;
   void initialize_dftd3(const RunInput& run_input);
 };

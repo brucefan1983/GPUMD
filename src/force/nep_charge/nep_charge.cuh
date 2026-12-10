@@ -149,15 +149,15 @@ public:
   GPU_Vector<float>& get_bec_reference();
 
 private:
-  ParaMB paramb;
-  ANN annmb;
-  ZBL zbl;
-  ExpandedBox ebox;
-  DFTD3 dftd3;
-  Charge_Para charge_para;
-  Ewald ewald;
-  PPPM pppm;
-  NeighborManager neighbor_manager;
+  ParaMB paramb_;
+  ANN annmb_;
+  ZBL zbl_;
+  ExpandedBox ebox_;
+  DFTD3 dftd3_;
+  Charge_Para charge_para_;
+  Ewald ewald_;
+  PPPM pppm_;
+  NeighborManager neighbor_manager_;
   NEP_Slab slab_;
 
   void update_potential(float* parameters, ANN& ann);
@@ -182,11 +182,11 @@ private:
 
   void find_k_and_G(const double* box);
 
-  bool need_bec = false;
+  bool need_bec_ = false;
   void check_need_bec(const RunInput& run_input);
-  bool use_pppm = true; // use PPPM by default
-  double pppm_spacing;
+  bool use_pppm_ = true; // use PPPM by default
+  double pppm_spacing_;
   void check_ewald_pppm(const RunInput& run_input);
-  bool has_dftd3 = false;
+  bool has_dftd3_ = false;
   void initialize_dftd3(const RunInput& run_input);
 };

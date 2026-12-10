@@ -54,38 +54,38 @@ void SHC::pre_run(
       "The number of SHC correlation steps should not exceed the number of sampled frames.\n");
   }
 
-  num_time_origins = 0;
+  num_time_origins_ = 0;
   if (-1 == group_method) {
-    group_size = atom.number_of_atoms;
+    group_size_ = atom.number_of_atoms;
     group_num = 1;
   } else {
     if (group_id == -1) {
-      group_size = atom.number_of_atoms;
+      group_size_ = atom.number_of_atoms;
       group_num = group[group_method].number;
     } else {
-      group_size = group[group_method].cpu_size[group_id];
+      group_size_ = group[group_method].cpu_size[group_id];
       group_num = 1;
     }
   }
 
-  vx.resize(static_cast<size_t>(group_size) * Nc);
-  vy.resize(static_cast<size_t>(group_size) * Nc);
-  vz.resize(static_cast<size_t>(group_size) * Nc);
-  sx.resize(static_cast<size_t>(group_size) * Nc);
-  sy.resize(static_cast<size_t>(group_size) * Nc);
-  sz.resize(static_cast<size_t>(group_size) * Nc);
-  ki_negative.resize(Nc * group_num, 0.0);
-  ko_negative.resize(Nc * group_num, 0.0);
-  ki_positive.resize(Nc * group_num, 0.0);
-  ko_positive.resize(Nc * group_num, 0.0);
-  ki.resize((Nc * 2 - 1) * group_num);
-  ko.resize((Nc * 2 - 1) * group_num);
-  ki.assign((Nc * 2 - 1) * group_num, 0.0);
-  ko.assign((Nc * 2 - 1) * group_num, 0.0);
-  shc_i.resize(num_omega * group_num);
-  shc_o.resize(num_omega * group_num);
-  shc_i.assign(num_omega * group_num, 0.0);
-  shc_o.assign(num_omega * group_num, 0.0);
+  vx_.resize(static_cast<size_t>(group_size_) * Nc);
+  vy_.resize(static_cast<size_t>(group_size_) * Nc);
+  vz_.resize(static_cast<size_t>(group_size_) * Nc);
+  sx_.resize(static_cast<size_t>(group_size_) * Nc);
+  sy_.resize(static_cast<size_t>(group_size_) * Nc);
+  sz_.resize(static_cast<size_t>(group_size_) * Nc);
+  ki_negative_.resize(Nc * group_num, 0.0);
+  ko_negative_.resize(Nc * group_num, 0.0);
+  ki_positive_.resize(Nc * group_num, 0.0);
+  ko_positive_.resize(Nc * group_num, 0.0);
+  ki_.resize((Nc * 2 - 1) * group_num);
+  ko_.resize((Nc * 2 - 1) * group_num);
+  ki_.assign((Nc * 2 - 1) * group_num, 0.0);
+  ko_.assign((Nc * 2 - 1) * group_num, 0.0);
+  shc_i_.resize(num_omega * group_num);
+  shc_o_.resize(num_omega * group_num);
+  shc_i_.assign(num_omega * group_num, 0.0);
+  shc_o_.assign(num_omega * group_num, 0.0);
 }
 
 static __global__ void gpu_find_k(
@@ -188,7 +188,7 @@ void SHC::end_of_step(
   }
   int sample_step = step / sample_interval; // 0, 1, ..., Nc-1, Nc, Nc+1, ...
   int correlation_step = sample_step % Nc;  // 0, 1, ..., Nc-1, 0, 1, ...
-  const size_t offset = static_cast<size_t>(correlation_step) * group_size;
+  const size_t offset = static_cast<size_t>(correlation_step) * group_size_;
 
   const int N = atom.number_of_atoms;
 
@@ -201,12 +201,12 @@ void SHC::end_of_step(
   const double* vz_tmp = atom.velocity_per_atom.data() + N * 2;
 
   if (-1 == group_method) {
-    CHECK(gpuMemcpy(sx.data() + offset, sx_tmp, sizeof(double) * N, gpuMemcpyDeviceToDevice));
-    CHECK(gpuMemcpy(sy.data() + offset, sy_tmp, sizeof(double) * N, gpuMemcpyDeviceToDevice));
-    CHECK(gpuMemcpy(sz.data() + offset, sz_tmp, sizeof(double) * N, gpuMemcpyDeviceToDevice));
-    CHECK(gpuMemcpy(vx.data() + offset, vx_tmp, sizeof(double) * N, gpuMemcpyDeviceToDevice));
-    CHECK(gpuMemcpy(vy.data() + offset, vy_tmp, sizeof(double) * N, gpuMemcpyDeviceToDevice));
-    CHECK(gpuMemcpy(vz.data() + offset, vz_tmp, sizeof(double) * N, gpuMemcpyDeviceToDevice));
+    CHECK(gpuMemcpy(sx_.data() + offset, sx_tmp, sizeof(double) * N, gpuMemcpyDeviceToDevice));
+    CHECK(gpuMemcpy(sy_.data() + offset, sy_tmp, sizeof(double) * N, gpuMemcpyDeviceToDevice));
+    CHECK(gpuMemcpy(sz_.data() + offset, sz_tmp, sizeof(double) * N, gpuMemcpyDeviceToDevice));
+    CHECK(gpuMemcpy(vx_.data() + offset, vx_tmp, sizeof(double) * N, gpuMemcpyDeviceToDevice));
+    CHECK(gpuMemcpy(vy_.data() + offset, vy_tmp, sizeof(double) * N, gpuMemcpyDeviceToDevice));
+    CHECK(gpuMemcpy(vz_.data() + offset, vz_tmp, sizeof(double) * N, gpuMemcpyDeviceToDevice));
   } else {
     if (group_id == -1) {
       for (int n = 1; n < group_num; ++n) {
@@ -219,12 +219,12 @@ void SHC::end_of_step(
           group[group_method].cpu_size[n],
           group[group_method].cpu_size_sum[n],
           group[group_method].contents.data(),
-          sx.data() + offset_s,
-          sy.data() + offset_s,
-          sz.data() + offset_s,
-          vx.data() + offset_s,
-          vy.data() + offset_s,
-          vz.data() + offset_s,
+          sx_.data() + offset_s,
+          sy_.data() + offset_s,
+          sz_.data() + offset_s,
+          vx_.data() + offset_s,
+          vy_.data() + offset_s,
+          vz_.data() + offset_s,
           sx_tmp,
           sy_tmp,
           sz_tmp,
@@ -234,16 +234,16 @@ void SHC::end_of_step(
         GPU_CHECK_KERNEL
       }
     } else {
-      gpu_copy_data<<<(group_size - 1) / BLOCK_SIZE_SHC + 1, BLOCK_SIZE_SHC>>>(
-        group_size,
+      gpu_copy_data<<<(group_size_ - 1) / BLOCK_SIZE_SHC + 1, BLOCK_SIZE_SHC>>>(
+        group_size_,
         group[group_method].cpu_size_sum[group_id],
         group[group_method].contents.data(),
-        sx.data() + offset,
-        sy.data() + offset,
-        sz.data() + offset,
-        vx.data() + offset,
-        vy.data() + offset,
-        vz.data() + offset,
+        sx_.data() + offset,
+        sy_.data() + offset,
+        sz_.data() + offset,
+        vx_.data() + offset,
+        vy_.data() + offset,
+        vz_.data() + offset,
         sx_tmp,
         sy_tmp,
         sz_tmp,
@@ -255,7 +255,7 @@ void SHC::end_of_step(
   }
 
   if (sample_step >= Nc - 1) {
-    ++num_time_origins;
+    ++num_time_origins_;
 
     if (group_id == -1) {
       for (int n = 1; n < group_num; ++n) {
@@ -265,54 +265,54 @@ void SHC::end_of_step(
         gpu_find_k<<<Nc, BLOCK_SIZE_SHC>>>(
           group[group_method].cpu_size[n],
           correlation_step,
-          sx.data() + offset_e,
-          sy.data() + offset_e,
-          sz.data() + offset_e,
-          vx.data() + offset_s,
-          vy.data() + offset_s,
-          vz.data() + offset_s,
-          ki_negative.data() + Nc * n,
-          ko_negative.data() + Nc * n);
+          sx_.data() + offset_e,
+          sy_.data() + offset_e,
+          sz_.data() + offset_e,
+          vx_.data() + offset_s,
+          vy_.data() + offset_s,
+          vz_.data() + offset_s,
+          ki_negative_.data() + Nc * n,
+          ko_negative_.data() + Nc * n);
         GPU_CHECK_KERNEL
 
         gpu_find_k<<<Nc, BLOCK_SIZE_SHC>>>(
           group[group_method].cpu_size[n],
           correlation_step,
-          vx.data() + offset_e,
-          vy.data() + offset_e,
-          vz.data() + offset_e,
-          sx.data() + offset_s,
-          sy.data() + offset_s,
-          sz.data() + offset_s,
-          ki_positive.data() + Nc * n,
-          ko_positive.data() + Nc * n);
+          vx_.data() + offset_e,
+          vy_.data() + offset_e,
+          vz_.data() + offset_e,
+          sx_.data() + offset_s,
+          sy_.data() + offset_s,
+          sz_.data() + offset_s,
+          ki_positive_.data() + Nc * n,
+          ko_positive_.data() + Nc * n);
         GPU_CHECK_KERNEL
       }
     } else {
       gpu_find_k<<<Nc, BLOCK_SIZE_SHC>>>(
-        group_size,
+        group_size_,
         correlation_step,
-        sx.data() + offset,
-        sy.data() + offset,
-        sz.data() + offset,
-        vx.data(),
-        vy.data(),
-        vz.data(),
-        ki_negative.data(),
-        ko_negative.data());
+        sx_.data() + offset,
+        sy_.data() + offset,
+        sz_.data() + offset,
+        vx_.data(),
+        vy_.data(),
+        vz_.data(),
+        ki_negative_.data(),
+        ko_negative_.data());
       GPU_CHECK_KERNEL
 
       gpu_find_k<<<Nc, BLOCK_SIZE_SHC>>>(
-        group_size,
+        group_size_,
         correlation_step,
-        vx.data() + offset,
-        vy.data() + offset,
-        vz.data() + offset,
-        sx.data(),
-        sy.data(),
-        sz.data(),
-        ki_positive.data(),
-        ko_positive.data());
+        vx_.data() + offset,
+        vy_.data() + offset,
+        vz_.data() + offset,
+        sx_.data(),
+        sy_.data(),
+        sz_.data(),
+        ki_positive_.data(),
+        ko_positive_.data());
       GPU_CHECK_KERNEL
     }
   }
@@ -324,34 +324,34 @@ void SHC::average_k()
   std::vector<double> ko_negative_cpu(Nc * group_num);
   std::vector<double> ki_positive_cpu(Nc * group_num);
   std::vector<double> ko_positive_cpu(Nc * group_num);
-  ki_negative.copy_to_host(ki_negative_cpu.data());
-  ko_negative.copy_to_host(ko_negative_cpu.data());
-  ki_positive.copy_to_host(ki_positive_cpu.data());
-  ko_positive.copy_to_host(ko_positive_cpu.data());
+  ki_negative_.copy_to_host(ki_negative_cpu.data());
+  ko_negative_.copy_to_host(ko_negative_cpu.data());
+  ki_positive_.copy_to_host(ki_positive_cpu.data());
+  ko_positive_.copy_to_host(ko_positive_cpu.data());
 
-  const double scalar = 1000.0 / TIME_UNIT_CONVERSION / num_time_origins;
+  const double scalar = 1000.0 / TIME_UNIT_CONVERSION / num_time_origins_;
   if (group_id == -1) {
     for (int n = 1; n < group_num; ++n) {
       const int offset_k = (Nc * 2 - 1) * n;
       const int offset_n = Nc * n;
       for (int nc = 0; nc < Nc - 1; ++nc) {
-        ki[nc + offset_k] = ki_negative_cpu[Nc - nc - 1 + offset_n] * scalar;
-        ko[nc + offset_k] = ko_negative_cpu[Nc - nc - 1 + offset_n] * scalar;
+        ki_[nc + offset_k] = ki_negative_cpu[Nc - nc - 1 + offset_n] * scalar;
+        ko_[nc + offset_k] = ko_negative_cpu[Nc - nc - 1 + offset_n] * scalar;
       }
       for (int nc = 0; nc < Nc; ++nc) {
-        ki[nc + Nc - 1 + offset_k] = ki_positive_cpu[nc + offset_n] * scalar;
-        ko[nc + Nc - 1 + offset_k] = ko_positive_cpu[nc + offset_n] * scalar;
+        ki_[nc + Nc - 1 + offset_k] = ki_positive_cpu[nc + offset_n] * scalar;
+        ko_[nc + Nc - 1 + offset_k] = ko_positive_cpu[nc + offset_n] * scalar;
       }
     }
   } else {
     for (int nc = 0; nc < Nc - 1; ++nc) {
-      ki[nc] = ki_negative_cpu[Nc - nc - 1] * scalar;
-      ko[nc] = ko_negative_cpu[Nc - nc - 1] * scalar;
+      ki_[nc] = ki_negative_cpu[Nc - nc - 1] * scalar;
+      ko_[nc] = ko_negative_cpu[Nc - nc - 1] * scalar;
     }
 
     for (int nc = 0; nc < Nc; ++nc) {
-      ki[nc + Nc - 1] = ki_positive_cpu[nc] * scalar;
-      ko[nc + Nc - 1] = ko_positive_cpu[nc] * scalar;
+      ki_[nc + Nc - 1] = ki_positive_cpu[nc] * scalar;
+      ko_[nc + Nc - 1] = ko_positive_cpu[nc] * scalar;
     }
   }
 }
@@ -363,8 +363,8 @@ void SHC::find_shc(const double dt_in_ps, const double d_omega)
       const int offset_k = (Nc * 2 - 1) * n;
       for (int nc = 0; nc < Nc * 2 - 1; ++nc) {
         const double hann_window = (cos(PI * (nc + 1 - Nc) / Nc) + 1.0) * 0.5;
-        ki[nc + offset_k] *= hann_window;
-        ko[nc + offset_k] *= hann_window;
+        ki_[nc + offset_k] *= hann_window;
+        ko_[nc + offset_k] *= hann_window;
       }
     }
 
@@ -376,18 +376,18 @@ void SHC::find_shc(const double dt_in_ps, const double d_omega)
         for (int nc = 0; nc < Nc * 2 - 1; nc++) {
           const double t_in_ps = (nc + 1 - Nc) * dt_in_ps;
           const double cos_factor = cos(omega * t_in_ps);
-          shc_i[nw + offset_s] += ki[nc + offset_k] * cos_factor;
-          shc_o[nw + offset_s] += ko[nc + offset_k] * cos_factor;
+          shc_i_[nw + offset_s] += ki_[nc + offset_k] * cos_factor;
+          shc_o_[nw + offset_s] += ko_[nc + offset_k] * cos_factor;
         }
-        shc_i[nw + offset_s] *= 2.0 * dt_in_ps;
-        shc_o[nw + offset_s] *= 2.0 * dt_in_ps;
+        shc_i_[nw + offset_s] *= 2.0 * dt_in_ps;
+        shc_o_[nw + offset_s] *= 2.0 * dt_in_ps;
       }
     }
   } else {
     for (int nc = 0; nc < Nc * 2 - 1; ++nc) {
       const double hann_window = (cos(PI * (nc + 1 - Nc) / Nc) + 1.0) * 0.5;
-      ki[nc] *= hann_window;
-      ko[nc] *= hann_window;
+      ki_[nc] *= hann_window;
+      ko_[nc] *= hann_window;
     }
 
     for (int nw = 0; nw < num_omega; ++nw) {
@@ -395,11 +395,11 @@ void SHC::find_shc(const double dt_in_ps, const double d_omega)
       for (int nc = 0; nc < Nc * 2 - 1; nc++) {
         const double t_in_ps = (nc + 1 - Nc) * dt_in_ps;
         const double cos_factor = cos(omega * t_in_ps);
-        shc_i[nw] += ki[nc] * cos_factor;
-        shc_o[nw] += ko[nc] * cos_factor;
+        shc_i_[nw] += ki_[nc] * cos_factor;
+        shc_o_[nw] += ko_[nc] * cos_factor;
       }
-      shc_i[nw] *= 2.0 * dt_in_ps;
-      shc_o[nw] *= 2.0 * dt_in_ps;
+      shc_i_[nw] *= 2.0 * dt_in_ps;
+      shc_o_[nw] *= 2.0 * dt_in_ps;
     }
   }
 }
@@ -449,21 +449,23 @@ void SHC::post_run(
       const int offset_k = (Nc * 2 - 1) * n;
       // ki and ko are in units of A*eV/ps
       for (int nc = 0; nc < Nc * 2 - 1; ++nc) {
-        fprintf(fid, "%g %g %g\n", (nc + 1 - Nc) * dt_in_ps, ki[nc + offset_k], ko[nc + offset_k]);
+        fprintf(
+          fid, "%g %g %g\n", (nc + 1 - Nc) * dt_in_ps, ki_[nc + offset_k], ko_[nc + offset_k]);
       }
       const int offset_s = num_omega * n;
       // shc_i and shc_o are in units of A*eV = A*eV/ps/THz
       for (int nc = 0; nc < num_omega; ++nc) {
-        fprintf(fid, "%g %g %g\n", (nc + 1) * d_omega, shc_i[nc + offset_s], shc_o[nc + offset_s]);
+        fprintf(
+          fid, "%g %g %g\n", (nc + 1) * d_omega, shc_i_[nc + offset_s], shc_o_[nc + offset_s]);
       }
     }
   } else {
     for (int nc = 0; nc < Nc * 2 - 1; ++nc) {
-      fprintf(fid, "%g %g %g\n", (nc + 1 - Nc) * dt_in_ps, ki[nc], ko[nc]);
+      fprintf(fid, "%g %g %g\n", (nc + 1 - Nc) * dt_in_ps, ki_[nc], ko_[nc]);
     }
 
     for (int nc = 0; nc < num_omega; ++nc) {
-      fprintf(fid, "%g %g %g\n", (nc + 1) * d_omega, shc_i[nc], shc_o[nc]);
+      fprintf(fid, "%g %g %g\n", (nc + 1) * d_omega, shc_i_[nc], shc_o_[nc]);
     }
   }
 

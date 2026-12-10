@@ -57,14 +57,14 @@ public:
     Force& force) override;
 
 protected:
-  int N_source, N_sink, offset_source, offset_sink;
-  bool use_region = false;
-  double source_region[6];
-  double sink_region[6];
-  double c1, c2, c2_source, c2_sink;
-  GPU_Vector<gpurandState> curand_states;
-  GPU_Vector<gpurandState> curand_states_source;
-  GPU_Vector<gpurandState> curand_states_sink;
+  int N_source_, N_sink_, offset_source_, offset_sink_;
+  bool use_region_ = false;
+  double source_region_[6];
+  double sink_region_[6];
+  double c1_, c2_, c2_source_, c2_sink_;
+  GPU_Vector<gpurandState> curand_states_;
+  GPU_Vector<gpurandState> curand_states_source_;
+  GPU_Vector<gpurandState> curand_states_sink_;
 
   void
   integrate_nvt_lan_half(const GPU_Vector<double>& mass, GPU_Vector<double>& velocity_per_atom);

@@ -61,25 +61,25 @@ private:
   double f_max_input_ = 200.0;
   int n_f_input_ = 100;
 
-  int number_of_atoms;
-  int N_f;
-  int nfreq2;
-  int alpha;
-  int counter_mu;
+  int number_of_atoms_;
+  int N_f_;
+  int nfreq2_;
+  int alpha_;
+  int counter_mu_;
 
-  double dt;
-  double h_timestep;
-  double fric_coef;
-  double f_max_natural;
-  double last_filter_temperature;
+  double dt_;
+  double h_timestep_;
+  double fric_coef_;
+  double f_max_natural_;
+  double last_filter_temperature_;
 
-  std::vector<double> time_H_host;
-  GPU_Vector<double> time_H_device;
-  GPU_Vector<double> random_array_0;
-  GPU_Vector<double> random_array_1;
-  GPU_Vector<double> random_array_2;
-  GPU_Vector<double> fran;
-  GPU_Vector<gpurandState> curand_states;
+  std::vector<double> time_H_host_;
+  GPU_Vector<double> time_H_device_;
+  GPU_Vector<double> random_array_0_;
+  GPU_Vector<double> random_array_1_;
+  GPU_Vector<double> random_array_2_;
+  GPU_Vector<double> fran_;
+  GPU_Vector<gpurandState> curand_states_;
 
   void
   init_qtb_common(int N, double T, double Tc, double dt_input, double f_max_input, int N_f_input);

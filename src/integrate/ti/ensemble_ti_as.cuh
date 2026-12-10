@@ -51,11 +51,11 @@ public:
     GPU_Vector<double>& thermo) override;
 
 protected:
-  FILE* output_file = nullptr;
-  int t_switch = -1, t_equil = -1;
-  double p_min, p_max, pressure;
-  std::vector<double> thermo_cpu;
-  bool auto_switch = true;
+  FILE* output_file_ = nullptr;
+  int t_switch_ = -1, t_equil_ = -1;
+  double p_min_, p_max_, pressure_;
+  std::vector<double> thermo_cpu_;
+  bool auto_switch_ = true;
 
 private:
   void close_output_file(const bool print_message);

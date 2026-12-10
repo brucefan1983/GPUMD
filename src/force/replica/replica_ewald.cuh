@@ -37,20 +37,20 @@ public:
 
 private:
   gpuStream_t stream_ = nullptr;
-  int num_kpoints_max = 1;
-  int num_kpoints = 1;
-  float alpha = 0.5f;        // 1 / (2 Angstrom)
-  float alpha_factor = 1.0f; // 1 / (4 * alpha * alpha)
-  GPU_Vector<float> kx;
-  GPU_Vector<float> ky;
-  GPU_Vector<float> kz;
-  GPU_Vector<float> G;
-  GPU_Vector<float> S_real;
-  GPU_Vector<float> S_imag;
+  int num_kpoints_max_ = 1;
+  int num_kpoints_ = 1;
+  float alpha_ = 0.5f;        // 1 / (2 Angstrom)
+  float alpha_factor_ = 1.0f; // 1 / (4 * alpha * alpha)
+  GPU_Vector<float> kx_;
+  GPU_Vector<float> ky_;
+  GPU_Vector<float> kz_;
+  GPU_Vector<float> G_;
+  GPU_Vector<float> S_real_;
+  GPU_Vector<float> S_imag_;
   // Host copies of the k-vectors, kept until their upload to the device has completed.
-  std::vector<float> cpu_kx;
-  std::vector<float> cpu_ky;
-  std::vector<float> cpu_kz;
-  std::vector<float> cpu_G;
+  std::vector<float> cpu_kx_;
+  std::vector<float> cpu_ky_;
+  std::vector<float> cpu_kz_;
+  std::vector<float> cpu_G_;
   void find_k_and_G(const double* box);
 };

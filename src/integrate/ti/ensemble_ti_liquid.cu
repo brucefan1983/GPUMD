@@ -842,19 +842,19 @@ Ensemble_TI_Liquid::Ensemble_TI_Liquid(const std::vector<std::string>& tokens)
     if (tokens[i] == "tswitch") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for tswitch keyword.");
-      auto_switch = false;
-      if (!is_valid_int(tokens[i + 1], &t_switch))
+      auto_switch_ = false;
+      if (!is_valid_int(tokens[i + 1], &t_switch_))
         PRINT_INPUT_ERROR("Wrong inputs for t_switch keyword.");
-      if (t_switch < 1)
+      if (t_switch_ < 1)
         PRINT_INPUT_ERROR("tswitch must be at least 1.");
       i += 2;
     } else if (tokens[i] == "tequil") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for tequil keyword.");
-      auto_switch = false;
-      if (!is_valid_int(tokens[i + 1], &t_equil))
+      auto_switch_ = false;
+      if (!is_valid_int(tokens[i + 1], &t_equil_))
         PRINT_INPUT_ERROR("Wrong inputs for t_equil keyword.");
-      if (t_equil < 0)
+      if (t_equil_ < 0)
         PRINT_INPUT_ERROR("tequil must be non-negative.");
       i += 2;
     } else if (tokens[i] == "temp") {
@@ -863,13 +863,13 @@ Ensemble_TI_Liquid::Ensemble_TI_Liquid(const std::vector<std::string>& tokens)
       if (!is_valid_real(tokens[i + 1], &temperature))
         PRINT_INPUT_ERROR("Wrong inputs for temp keyword.");
       i += 2;
-      beta = 1 / (temperature * 8.6173 * 1e-5);
+      beta_ = 1 / (temperature * 8.6173 * 1e-5);
     } else if (tokens[i] == "press") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for press keyword.");
-      if (!is_valid_real(tokens[i + 1], &target_pressure))
+      if (!is_valid_real(tokens[i + 1], &target_pressure_))
         PRINT_INPUT_ERROR("Wrong inputs for press keyword.");
-      target_pressure /= PRESSURE_UNIT_CONVERSION;
+      target_pressure_ /= PRESSURE_UNIT_CONVERSION;
       i += 2;
     } else if (tokens[i] == "tperiod") {
       if (i + 1 >= num_params)
@@ -880,16 +880,16 @@ Ensemble_TI_Liquid::Ensemble_TI_Liquid(const std::vector<std::string>& tokens)
     } else if (tokens[i] == "sigmasqrd") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for sigmasqrd keyword.");
-      if (!is_valid_real(tokens[i + 1], &sigma_sqrd))
+      if (!is_valid_real(tokens[i + 1], &sigma_sqrd_))
         PRINT_INPUT_ERROR("Wrong inputs for sigmasqrd keyword.");
       i += 2;
     } else if (tokens[i] == "p") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for p keyword.");
-      if (!is_valid_real(tokens[i + 1], &p))
+      if (!is_valid_real(tokens[i + 1], &p_))
         PRINT_INPUT_ERROR("Wrong inputs for p keyword.");
 
-      if (p != 1 && p != 25 && p != 50 && p != 75 && p != 100)
+      if (p_ != 1 && p_ != 25 && p_ != 50 && p_ != 75 && p_ != 100)
         PRINT_INPUT_ERROR("Please pick p equal to 1, 25, 50, 75 or 100.");
 
       i += 2;
@@ -897,7 +897,7 @@ Ensemble_TI_Liquid::Ensemble_TI_Liquid(const std::vector<std::string>& tokens)
       PRINT_INPUT_ERROR("Unknown keyword.");
     }
   }
-  if (!auto_switch && (t_switch < 0 || t_equil < 0)) {
+  if (!auto_switch_ && (t_switch_ < 0 || t_equil_ < 0)) {
     PRINT_INPUT_ERROR("Specify both tswitch and tequil, or omit both.");
   }
   printf(
@@ -905,8 +905,8 @@ Ensemble_TI_Liquid::Ensemble_TI_Liquid(const std::vector<std::string>& tokens)
     temperature,
     temperature_coupling);
   type = EnsembleType::NVT_LAN;
-  c1 = exp(-0.5 / temperature_coupling);
-  c2 = sqrt((1 - c1 * c1) * K_B * temperature);
+  c1_ = exp(-0.5 / temperature_coupling);
+  c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
 }
 
 double
@@ -948,36 +948,36 @@ Ensemble_TI_Liquid::fe(double x, const double coef[4], const double sum_spline[1
 
 void Ensemble_TI_Liquid::init(const int number_of_steps, const Atom& atom)
 {
-  if (auto_switch) {
-    t_switch = (int)(number_of_steps * 0.4);
-    t_equil = (int)(number_of_steps * 0.1);
+  if (auto_switch_) {
+    t_switch_ = (int)(number_of_steps * 0.4);
+    t_equil_ = (int)(number_of_steps * 0.1);
   }
-  if (t_switch < 1) {
+  if (t_switch_ < 1) {
     PRINT_INPUT_ERROR("tswitch must be at least 1; increase the run length in automatic mode.");
   }
-  if (t_equil > number_of_steps / 2 || t_switch > number_of_steps / 2 - t_equil) {
+  if (t_equil_ > number_of_steps / 2 || t_switch_ > number_of_steps / 2 - t_equil_) {
     PRINT_INPUT_ERROR("run must be at least 2 * (tequil + tswitch) steps for TI.");
   }
-  if (!auto_switch)
-    printf("The number of steps should be set to %d!\n", 2 * (t_equil + t_switch));
+  if (!auto_switch_)
+    printf("The number of steps should be set to %d!\n", 2 * (t_equil_ + t_switch_));
   printf(
     "Nonequilibrium thermodynamic integration: t_switch is %d timestep, t_equil is %d timesteps.\n",
-    t_switch,
-    t_equil);
-  output_file = my_fopen("ti_liquid.csv", "w");
-  fprintf(output_file, "lambda,dlambda,pe,eUF\n");
+    t_switch_,
+    t_equil_);
+  output_file_ = my_fopen("ti_liquid.csv", "w");
+  fprintf(output_file_, "lambda,dlambda,pe,eUF\n");
   int N = atom.number_of_atoms;
 
-  curand_states.resize(N);
+  curand_states_.resize(N);
   int grid_size = (N - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size, 128>>>(curand_states.data(), N, rand());
+  initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), N, rand());
   GPU_CHECK_KERNEL
 
-  gpu_eUF.resize(N);
-  gpu_fx_UF.resize(N);
-  gpu_fy_UF.resize(N);
-  gpu_fz_UF.resize(N);
-  gpu_ti_values.resize(2);
+  gpu_eUF_.resize(N);
+  gpu_fx_UF_.resize(N);
+  gpu_fy_UF_.resize(N);
+  gpu_fz_UF_.resize(N);
+  gpu_ti_values_.resize(2);
 }
 
 Ensemble_TI_Liquid::~Ensemble_TI_Liquid(void) { close_output_file(false); }
@@ -991,9 +991,9 @@ void Ensemble_TI_Liquid::finalize_run(const Atom& atom, const Box& box)
   const std::vector<int>& types = atom.cpu_type;
   std::unordered_map<int, int> species_count;
 
-  V = box.get_volume() / N; // 1/V is the number density, rho
+  V_ = box.get_volume() / N; // 1/V is the number density, rho
 
-  double x_UF = pow(PI * sigma_sqrd, 1.5) / (2.0 * V);
+  double x_UF = pow(PI * sigma_sqrd_, 1.5) / (2.0 * V_);
 
   int index = 0;
   if (x_UF < 0.1) {
@@ -1008,28 +1008,28 @@ void Ensemble_TI_Liquid::finalize_run(const Atom& atom, const Box& box)
 
   double coef[4] = {0.0};
   for (int n = 0; n < 4; n++) {
-    if (p == 1) {
+    if (p_ == 1) {
       coef[n] = spline1[index][n];
-    } else if (p == 25) {
+    } else if (p_ == 25) {
       coef[n] = spline25[index][n];
-    } else if (p == 50) {
+    } else if (p_ == 50) {
       coef[n] = spline50[index][n];
-    } else if (p == 75) {
+    } else if (p_ == 75) {
       coef[n] = spline75[index][n];
-    } else if (p == 100) {
+    } else if (p_ == 100) {
       coef[n] = spline100[index][n];
     }
   }
 
   double sum_spline[106] = {0.0};
   for (int n = 0; n < 106; n++) {
-    if (p == 1) {
+    if (p_ == 1) {
       sum_spline[n] = sum_spline1[n];
-    } else if (p == 25) {
+    } else if (p_ == 25) {
       sum_spline[n] = sum_spline25[n];
-    } else if (p == 50) {
+    } else if (p_ == 50) {
       sum_spline[n] = sum_spline50[n];
-    } else if (p == 75) {
+    } else if (p_ == 75) {
       sum_spline[n] = sum_spline75[n];
     } else {
       sum_spline[n] = sum_spline100[n];
@@ -1056,44 +1056,46 @@ void Ensemble_TI_Liquid::finalize_run(const Atom& atom, const Box& box)
     }
   }
 
-  double F_IG = N * kT * (log(1 / V) - 1 + c_sum) + 3 * kT * de_broglie_sum;
-  E_ref = (F_UF + F_IG) / N;
+  double F_IG = N * kT * (log(1 / V_) - 1 + c_sum) + 3 * kT * de_broglie_sum;
+  E_ref_ = (F_UF + F_IG) / N;
 
   FILE* yaml_file = my_fopen("ti_liquid.yaml", "w");
-  fprintf(yaml_file, "E_UFmodel: %f\n", E_ref);
-  fprintf(yaml_file, "ES_diff: %f\n", E_diff);
-  fprintf(yaml_file, "F: %f\n", E_ref + E_diff);
+  fprintf(yaml_file, "E_UFmodel: %f\n", E_ref_);
+  fprintf(yaml_file, "ES_diff: %f\n", E_diff_);
+  fprintf(yaml_file, "F: %f\n", E_ref_ + E_diff_);
   fprintf(yaml_file, "T: %f\n", temperature);
-  fprintf(yaml_file, "V: %f\n", V);
-  fprintf(yaml_file, "P: %f\n", target_pressure);
-  fprintf(yaml_file, "G: %f\n", E_ref + E_diff + target_pressure * V);
+  fprintf(yaml_file, "V: %f\n", V_);
+  fprintf(yaml_file, "P: %f\n", target_pressure_);
+  fprintf(yaml_file, "G: %f\n", E_ref_ + E_diff_ + target_pressure_ * V_);
 
   close_output_file(true);
   fclose(yaml_file);
 
   printf("\n");
   printf("-----------------------------------------------------------------------\n");
-  printf("Free energy of reference system (UF model): %f eV/atom.\n", E_ref);
-  printf("Free energy difference: %f eV/atom.\n", E_diff);
+  printf("Free energy of reference system (UF model): %f eV/atom.\n", E_ref_);
+  printf("Free energy difference: %f eV/atom.\n", E_diff_);
   printf(
-    "Pressure: %f eV/A^3 = %f GPa.\n", target_pressure, target_pressure * PRESSURE_UNIT_CONVERSION);
-  printf("Volume: %f A^3.\n", V);
-  printf("Helmholtz free energy of the system of interest: %f eV/atom.\n", E_ref + E_diff);
+    "Pressure: %f eV/A^3 = %f GPa.\n",
+    target_pressure_,
+    target_pressure_ * PRESSURE_UNIT_CONVERSION);
+  printf("Volume: %f A^3.\n", V_);
+  printf("Helmholtz free energy of the system of interest: %f eV/atom.\n", E_ref_ + E_diff_);
   printf(
     "Gibbs free energy of the system of interest: %f eV/atom.\n",
-    E_ref + E_diff + target_pressure * V);
+    E_ref_ + E_diff_ + target_pressure_ * V_);
   printf("These values are stored in ti_liquid.yaml.\n");
   printf("-----------------------------------------------------------------------\n");
 }
 
 void Ensemble_TI_Liquid::close_output_file(const bool print_message)
 {
-  if (output_file != nullptr) {
+  if (output_file_ != nullptr) {
     if (print_message) {
       printf("Closing ti_liquid output file...\n");
     }
-    fclose(output_file);
-    output_file = nullptr;
+    fclose(output_file_);
+    output_file_ = nullptr;
   }
 }
 
@@ -1107,39 +1109,39 @@ void Ensemble_TI_Liquid::add_UF_force(const Box& box, Atom& atom, Force& force)
   const GPU_Vector<int>& NL = force.get_potential(0).get_NL_radial_ptr();
 
   init_UF_force<<<(N - 1) / 128 + 1, 128>>>(
-    N, gpu_fx_UF.data(), gpu_fy_UF.data(), gpu_fz_UF.data());
+    N, gpu_fx_UF_.data(), gpu_fy_UF_.data(), gpu_fz_UF_.data());
 
   calc_UF_force<<<(N - 1) / 128 + 1, 128>>>(
     N,
     box,
-    gpu_eUF.data(),
-    sigma_sqrd,
-    p,
-    beta,
+    gpu_eUF_.data(),
+    sigma_sqrd_,
+    p_,
+    beta_,
     NN.data(),
     NL.data(),
     atom.position_per_atom.data(),
     atom.position_per_atom.data() + N,
     atom.position_per_atom.data() + 2 * N,
-    gpu_fx_UF.data(),
-    gpu_fy_UF.data(),
-    gpu_fz_UF.data());
+    gpu_fx_UF_.data(),
+    gpu_fy_UF_.data(),
+    gpu_fz_UF_.data());
 
   gpu_add_UF_force<<<(N - 1) / 128 + 1, 128>>>(
     N,
-    lambda,
+    lambda_,
     atom.force_per_atom.data(),
     atom.force_per_atom.data() + N,
     atom.force_per_atom.data() + 2 * N,
-    gpu_fx_UF.data(),
-    gpu_fy_UF.data(),
-    gpu_fz_UF.data());
+    gpu_fx_UF_.data(),
+    gpu_fy_UF_.data(),
+    gpu_fz_UF_.data());
   GPU_CHECK_KERNEL
 }
 
 void Ensemble_TI_Liquid::get_UF_sum(const int number_of_atoms)
 {
-  gpu_get_UF_sum<<<1, 1024>>>(number_of_atoms, gpu_eUF.data(), gpu_ti_values.data());
+  gpu_get_UF_sum<<<1, 1024>>>(number_of_atoms, gpu_eUF_.data(), gpu_ti_values_.data());
   GPU_CHECK_KERNEL
 }
 
@@ -1158,16 +1160,16 @@ bool Ensemble_TI_Liquid::find_lambda(const int step, const int number_of_atoms)
 {
   bool need_output = false;
 
-  const int t = step - t_equil;
-  const double r_switch = 1.0 / t_switch;
+  const int t = step - t_equil_;
+  const double r_switch = 1.0 / t_switch_;
 
-  if ((t >= 0) && (t <= t_switch)) {
-    lambda = switch_func(t * r_switch);
-    dlambda = dswitch_func(t * r_switch);
+  if ((t >= 0) && (t <= t_switch_)) {
+    lambda_ = switch_func(t * r_switch);
+    dlambda_ = dswitch_func(t * r_switch);
     need_output = true;
-  } else if ((t >= t_equil + t_switch) && (t <= (t_equil + 2 * t_switch))) {
-    lambda = switch_func(1.0 - (t - t_switch - t_equil) * r_switch);
-    dlambda = -dswitch_func(1.0 - (t - t_switch - t_equil) * r_switch);
+  } else if ((t >= t_equil_ + t_switch_) && (t <= (t_equil_ + 2 * t_switch_))) {
+    lambda_ = switch_func(1.0 - (t - t_switch_ - t_equil_) * r_switch);
+    dlambda_ = -dswitch_func(1.0 - (t - t_switch_ - t_equil_) * r_switch);
     need_output = true;
   }
 
@@ -1195,14 +1197,14 @@ void Ensemble_TI_Liquid::compute2(
   Ensemble_LAN::compute2(time_step, step, number_of_steps, group, box, atoms, thermo, force_object);
 
   if (need_output) {
-    gpu_store_ti_pe<<<1, 1>>>(thermo.data(), gpu_ti_values.data());
+    gpu_store_ti_pe<<<1, 1>>>(thermo.data(), gpu_ti_values_.data());
     double ti_values[2];
-    gpu_ti_values.copy_to_host(ti_values, 2);
+    gpu_ti_values_.copy_to_host(ti_values, 2);
     const double eUF = ti_values[0];
     const double pe = ti_values[1];
     const int N = atoms.number_of_atoms;
-    fprintf(output_file, "%e,%e,%e,%e\n", lambda, dlambda, pe / N, eUF / N);
-    E_diff += 0.5 * (pe - eUF) * std::abs(dlambda) / N;
+    fprintf(output_file_, "%e,%e,%e,%e\n", lambda_, dlambda_, pe / N, eUF / N);
+    E_diff_ += 0.5 * (pe - eUF) * std::abs(dlambda_) / N;
   }
 }
 
@@ -1217,5 +1219,5 @@ double Ensemble_TI_Liquid::dswitch_func(double t)
 {
   double t2 = t * t;
   double t4 = t2 * t2;
-  return ((630 * t2 * t2 - 2520 * t2 * t + 3780 * t2 - 2520 * t + 630) * t4) / t_switch;
+  return ((630 * t2 * t2 - 2520 * t2 * t + 3780 * t2 - 2520 * t + 630) * t4) / t_switch_;
 }

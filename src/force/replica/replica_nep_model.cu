@@ -54,43 +54,43 @@ NEP_Replica_Model::NEP_Replica_Model(const char* file_potential, const bool verb
   if (model.name != "nep") {
     PRINT_INPUT_ERROR("Replica dynamics supports energy NEP and qNEP models only.");
   }
-  paramb.num_types = model.num_types;
+  paramb_.num_types = model.num_types;
 
-  if (paramb.num_types == 1) {
+  if (paramb_.num_types == 1) {
     if (verbose)
-      printf("Use the NEP4 potential with %d atom type.\n", paramb.num_types);
+      printf("Use the NEP4 potential with %d atom type.\n", paramb_.num_types);
   } else {
     if (verbose)
-      printf("Use the NEP4 potential with %d atom types.\n", paramb.num_types);
+      printf("Use the NEP4 potential with %d atom types.\n", paramb_.num_types);
   }
-  for (int n = 0; n < paramb.num_types; ++n) {
-    zbl.atomic_numbers[n] = atomic_number(model.elements[n]);
+  for (int n = 0; n < paramb_.num_types; ++n) {
+    zbl_.atomic_numbers[n] = atomic_number(model.elements[n]);
     if (verbose)
       printf(
-        "    type %d (%s with Z = %d).\n", n, model.elements[n].c_str(), zbl.atomic_numbers[n]);
+        "    type %d (%s with Z = %d).\n", n, model.elements[n].c_str(), zbl_.atomic_numbers[n]);
   }
 
-  zbl.enabled = model.enable_zbl;
-  zbl.flexible = model.flexible_zbl;
-  paramb.use_typewise_cutoff_zbl = model.use_typewise_cutoff_zbl;
-  paramb.typewise_cutoff_zbl_factor = model.typewise_cutoff_zbl_factor;
-  if (zbl.enabled) {
-    zbl.rc_inner = model.zbl_rc_inner;
-    zbl.rc_outer = model.zbl_rc_outer;
-    if (zbl.flexible) {
+  zbl_.enabled = model.enable_zbl;
+  zbl_.flexible = model.flexible_zbl;
+  paramb_.use_typewise_cutoff_zbl = model.use_typewise_cutoff_zbl;
+  paramb_.typewise_cutoff_zbl_factor = model.typewise_cutoff_zbl_factor;
+  if (zbl_.enabled) {
+    zbl_.rc_inner = model.zbl_rc_inner;
+    zbl_.rc_outer = model.zbl_rc_outer;
+    if (zbl_.flexible) {
       if (verbose)
         printf("    has the flexible ZBL potential\n");
-    } else if (paramb.use_typewise_cutoff_zbl) {
+    } else if (paramb_.use_typewise_cutoff_zbl) {
       if (verbose)
         printf(
           "    has the universal ZBL with typewise cutoff with a factor of %g.\n",
-          paramb.typewise_cutoff_zbl_factor);
+          paramb_.typewise_cutoff_zbl_factor);
     } else {
       if (verbose)
         printf(
           "    has the universal ZBL with inner cutoff %g A and outer cutoff %g A.\n",
-          zbl.rc_inner,
-          zbl.rc_outer);
+          zbl_.rc_inner,
+          zbl_.rc_outer);
     }
   }
 
@@ -98,115 +98,116 @@ NEP_Replica_Model::NEP_Replica_Model(const char* file_potential, const bool verb
     if (verbose)
       printf("    cutoff = \n");
   }
-  for (int n = 0; n < paramb.num_types; ++n) {
-    paramb.rc_radial[n] = model.rc_radial[n];
-    paramb.rc_angular[n] = model.rc_angular[n];
+  for (int n = 0; n < paramb_.num_types; ++n) {
+    paramb_.rc_radial[n] = model.rc_radial[n];
+    paramb_.rc_angular[n] = model.rc_angular[n];
     if (model.has_multiple_cutoffs) {
       if (verbose)
-        printf("    (%g A, %g A)\n", paramb.rc_radial[n], paramb.rc_angular[n]);
+        printf("    (%g A, %g A)\n", paramb_.rc_radial[n], paramb_.rc_angular[n]);
     }
-    if (paramb.rc_radial[n] > paramb.rc_radial_max) {
-      paramb.rc_radial_max = paramb.rc_radial[n];
+    if (paramb_.rc_radial[n] > paramb_.rc_radial_max) {
+      paramb_.rc_radial_max = paramb_.rc_radial[n];
     }
   }
   if (!model.has_multiple_cutoffs) {
     if (verbose)
-      printf("    radial cutoff = %g A.\n", paramb.rc_radial[0]);
+      printf("    radial cutoff = %g A.\n", paramb_.rc_radial[0]);
     if (verbose)
-      printf("    angular cutoff = %g A.\n", paramb.rc_angular[0]);
+      printf("    angular cutoff = %g A.\n", paramb_.rc_angular[0]);
   }
 
   if (verbose)
     printf("    MN_radial = %d.\n", model.max_radial);
   if (verbose)
     printf("    MN_angular = %d.\n", model.max_angular);
-  paramb.MN_radial = int(ceil(model.max_radial * 1.25));
-  paramb.MN_angular = int(ceil(model.max_angular * 1.25));
+  paramb_.MN_radial = int(ceil(model.max_radial * 1.25));
+  paramb_.MN_angular = int(ceil(model.max_angular * 1.25));
   if (verbose)
-    printf("    enlarged MN_radial = %d.\n", paramb.MN_radial);
+    printf("    enlarged MN_radial = %d.\n", paramb_.MN_radial);
   if (verbose)
-    printf("    enlarged MN_angular = %d.\n", paramb.MN_angular);
+    printf("    enlarged MN_angular = %d.\n", paramb_.MN_angular);
 
-  paramb.n_max_radial = model.n_max_radial;
-  paramb.n_max_angular = model.n_max_angular;
-  paramb.basis_size_radial = model.basis_size_radial;
-  paramb.basis_size_angular = model.basis_size_angular;
+  paramb_.n_max_radial = model.n_max_radial;
+  paramb_.n_max_angular = model.n_max_angular;
+  paramb_.basis_size_radial = model.basis_size_radial;
+  paramb_.basis_size_angular = model.basis_size_angular;
   if (verbose)
-    printf("    n_max_radial = %d.\n", paramb.n_max_radial);
+    printf("    n_max_radial = %d.\n", paramb_.n_max_radial);
   if (verbose)
-    printf("    n_max_angular = %d.\n", paramb.n_max_angular);
+    printf("    n_max_angular = %d.\n", paramb_.n_max_angular);
   if (verbose)
-    printf("    basis_size_radial = %d.\n", paramb.basis_size_radial);
+    printf("    basis_size_radial = %d.\n", paramb_.basis_size_radial);
   if (verbose)
-    printf("    basis_size_angular = %d.\n", paramb.basis_size_angular);
+    printf("    basis_size_angular = %d.\n", paramb_.basis_size_angular);
 
-  paramb.L_max = model.L_max;
-  paramb.has_q_222 = 2 * model.has_q_222;
-  paramb.has_q_1111 = model.has_q_1111;
-  paramb.has_q_112 = model.has_q_112;
-  paramb.has_q_123 = model.has_q_123;
-  paramb.has_q_233 = model.has_q_233;
-  paramb.has_q_134 = model.has_q_134;
-  paramb.num_L = paramb.L_max + model.has_q_222 + model.has_q_1111 + model.has_q_112 +
-                 model.has_q_123 + model.has_q_233 + model.has_q_134;
-  paramb.dim_angular = model.layout.dim_angular;
+  paramb_.L_max = model.L_max;
+  paramb_.has_q_222 = 2 * model.has_q_222;
+  paramb_.has_q_1111 = model.has_q_1111;
+  paramb_.has_q_112 = model.has_q_112;
+  paramb_.has_q_123 = model.has_q_123;
+  paramb_.has_q_233 = model.has_q_233;
+  paramb_.has_q_134 = model.has_q_134;
+  paramb_.num_L = paramb_.L_max + model.has_q_222 + model.has_q_1111 + model.has_q_112 +
+                  model.has_q_123 + model.has_q_233 + model.has_q_134;
+  paramb_.dim_angular = model.layout.dim_angular;
   if (verbose)
-    printf("    l_max_3body = %d.\n", paramb.L_max);
+    printf("    l_max_3body = %d.\n", paramb_.L_max);
   if (verbose)
-    printf("    has_q_222 = %d.\n", paramb.has_q_222);
+    printf("    has_q_222 = %d.\n", paramb_.has_q_222);
   if (verbose)
-    printf("    has_q_1111 = %d.\n", paramb.has_q_1111);
+    printf("    has_q_1111 = %d.\n", paramb_.has_q_1111);
   if (verbose)
-    printf("    has_q_112 = %d.\n", paramb.has_q_112);
+    printf("    has_q_112 = %d.\n", paramb_.has_q_112);
   if (verbose)
-    printf("    has_q_123 = %d.\n", paramb.has_q_123);
+    printf("    has_q_123 = %d.\n", paramb_.has_q_123);
   if (verbose)
-    printf("    has_q_233 = %d.\n", paramb.has_q_233);
+    printf("    has_q_233 = %d.\n", paramb_.has_q_233);
   if (verbose)
-    printf("    has_q_134 = %d.\n", paramb.has_q_134);
+    printf("    has_q_134 = %d.\n", paramb_.has_q_134);
 
-  annmb.num_neurons1 = model.num_neurons1;
-  annmb.dim = model.layout.dim;
+  annmb_.num_neurons1 = model.num_neurons1;
+  annmb_.dim = model.layout.dim;
   if (verbose)
-    printf("    ANN = %d-%d-1.\n", annmb.dim, annmb.num_neurons1);
+    printf("    ANN = %d-%d-1.\n", annmb_.dim, annmb_.num_neurons1);
 
-  rc = paramb.rc_radial_max;
-  paramb.num_types_sq = paramb.num_types * paramb.num_types;
-  paramb.num_c_radial =
-    paramb.num_types_sq * (paramb.n_max_radial + 1) * (paramb.basis_size_radial + 1);
-  annmb.num_para_ann = model.layout.number_of_variables_ann;
-  annmb.num_para = model.layout.number_of_variables;
+  rc = paramb_.rc_radial_max;
+  paramb_.num_types_sq = paramb_.num_types * paramb_.num_types;
+  paramb_.num_c_radial =
+    paramb_.num_types_sq * (paramb_.n_max_radial + 1) * (paramb_.basis_size_radial + 1);
+  annmb_.num_para_ann = model.layout.number_of_variables_ann;
+  annmb_.num_para = model.layout.number_of_variables;
   const int num_para_descriptor = model.layout.number_of_variables_descriptor;
   if (verbose)
-    printf("    number of neural network parameters = %d.\n", annmb.num_para_ann);
+    printf("    number of neural network parameters = %d.\n", annmb_.num_para_ann);
   if (verbose)
     printf("    number of descriptor parameters = %d.\n", num_para_descriptor);
   if (verbose)
-    printf("    total number of parameters = %d.\n", annmb.num_para);
+    printf("    total number of parameters = %d.\n", annmb_.num_para);
 
   // Store ANN parameters, type-pair-major descriptor coefficients and scalers in one buffer.
-  nep_data.parameters.resize(annmb.num_para + annmb.dim);
-  nep_data.parameters.copy_from_host(model.parameters.data(), model.parameters.size());
-  nep_data.parameters.copy_from_host(model.q_scaler.data(), model.q_scaler.size(), annmb.num_para);
-  update_potential(nep_data.parameters.data(), annmb);
-  annmb.q_scaler = nep_data.parameters.data() + annmb.num_para;
-  nep_data.energy_reference.resize(model.energy_reference.size());
-  nep_data.energy_reference.copy_from_host(model.energy_reference.data());
-  annmb.energy_reference = nep_data.energy_reference.data();
+  nep_data_.parameters.resize(annmb_.num_para + annmb_.dim);
+  nep_data_.parameters.copy_from_host(model.parameters.data(), model.parameters.size());
+  nep_data_.parameters.copy_from_host(
+    model.q_scaler.data(), model.q_scaler.size(), annmb_.num_para);
+  update_potential(nep_data_.parameters.data(), annmb_);
+  annmb_.q_scaler = nep_data_.parameters.data() + annmb_.num_para;
+  nep_data_.energy_reference.resize(model.energy_reference.size());
+  nep_data_.energy_reference.copy_from_host(model.energy_reference.data());
+  annmb_.energy_reference = nep_data_.energy_reference.data();
 
-  if (zbl.flexible) {
-    const int num_type_zbl = (paramb.num_types * (paramb.num_types + 1)) / 2;
+  if (zbl_.flexible) {
+    const int num_type_zbl = (paramb_.num_types * (paramb_.num_types + 1)) / 2;
     for (int d = 0; d < 10 * num_type_zbl; ++d) {
-      zbl.para[d] = model.zbl_parameters[d];
+      zbl_.para[d] = model.zbl_parameters[d];
     }
-    zbl.num_types = paramb.num_types;
+    zbl_.num_types = paramb_.num_types;
   }
 }
 
 void NEP_Replica_Model::update_potential(float* parameters, ANN& ann)
 {
   float* pointer = parameters;
-  for (int t = 0; t < paramb.num_types; ++t) {
+  for (int t = 0; t < paramb_.num_types; ++t) {
     ann.w0[t] = pointer;
     pointer += ann.num_neurons1 * ann.dim;
     ann.b0[t] = pointer;
@@ -235,7 +236,7 @@ void NEP_Replica_Model::find_neighbor_lists_small_box(
   const int size_x12 = N * REPLICA_SMALL_BOX_NEIGHBORS;
 
   find_neighbor_list_small_box<<<grid_size, BLOCK_SIZE, 0, stream>>>(
-    paramb,
+    paramb_,
     N,
     box,
     expanded_box,
@@ -273,8 +274,8 @@ void NEP_Replica_Model::compute_small_box_from_neighbor_lists(
   const int size_x12 = N * REPLICA_SMALL_BOX_NEIGHBORS;
 
   find_descriptor_small_box<<<grid_size, BLOCK_SIZE, 0, stream>>>(
-    paramb,
-    annmb,
+    paramb_,
+    annmb_,
     N,
     small_box.NN_radial.data(),
     small_box.NL_radial.data(),
@@ -294,8 +295,8 @@ void NEP_Replica_Model::compute_small_box_from_neighbor_lists(
   GPU_CHECK_KERNEL
 
   find_force_radial_small_box<<<grid_size, BLOCK_SIZE, 0, stream>>>(
-    paramb,
-    annmb,
+    paramb_,
+    annmb_,
     N,
     small_box.NN_radial.data(),
     small_box.NL_radial.data(),
@@ -311,8 +312,8 @@ void NEP_Replica_Model::compute_small_box_from_neighbor_lists(
   GPU_CHECK_KERNEL
 
   find_force_angular_small_box<<<grid_size, BLOCK_SIZE, 0, stream>>>(
-    paramb,
-    annmb,
+    paramb_,
+    annmb_,
     N,
     small_box.NN_angular.data(),
     small_box.NL_angular.data(),
@@ -328,11 +329,11 @@ void NEP_Replica_Model::compute_small_box_from_neighbor_lists(
     virial);
   GPU_CHECK_KERNEL
 
-  if (zbl.enabled) {
+  if (zbl_.enabled) {
     find_force_ZBL_small_box<<<grid_size, BLOCK_SIZE, 0, stream>>>(
-      paramb,
+      paramb_,
       N,
-      zbl,
+      zbl_,
       small_box.NN_angular.data(),
       small_box.NL_angular.data(),
       type,

@@ -98,13 +98,13 @@ private:
     const RunInput& run_input,
     bool& is_nep);
 
-  double temperature = 0;
-  double delta_T = 0;
-  std::vector<std::unique_ptr<Potential>> potentials;
+  double temperature_ = 0;
+  double delta_T_ = 0;
+  std::vector<std::unique_ptr<Potential>> potentials_;
   std::unique_ptr<Spin_Runtime> spin_runtime_;
   GPU_Vector<double> observer_positions_;
-  bool is_fcp = false;
-  bool has_non_nep = false;
+  bool is_fcp_ = false;
+  bool has_non_nep_ = false;
 #ifndef GPUMD_WPE_ENABLED
   bool is_short_range_nep_ = false;
 #endif
