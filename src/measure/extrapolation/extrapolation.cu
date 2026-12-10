@@ -127,8 +127,7 @@ void Extrapolation::pre_run(
   nep_extrapolation.reset(new NEP_Extrapolation(nep_file_name.c_str(), atom));
   B_size_per_atom = nep_extrapolation->get_B_size_per_atom();
   printf("The length of B vector for each atom: %d\n", B_size_per_atom);
-  if (N <= 0 || B_size_per_atom <= 0 ||
-      N > std::numeric_limits<int>::max() / B_size_per_atom) {
+  if (N <= 0 || B_size_per_atom <= 0 || N > std::numeric_limits<int>::max() / B_size_per_atom) {
     PRINT_INPUT_ERROR("Too many elements for the extrapolation array indices.");
   }
   gamma_full.resize(static_cast<size_t>(N) * B_size_per_atom);

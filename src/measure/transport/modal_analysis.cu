@@ -475,8 +475,9 @@ void MODAL_ANALYSIS::read_eigenvectors(std::ifstream& eigfile)
 {
   const size_t values_per_mode = static_cast<size_t>(num_participating) * 3;
   const size_t bytes_per_mode = values_per_mode * sizeof(float);
-  if (static_cast<size_t>(first_mode) >
-      static_cast<size_t>(std::numeric_limits<std::streamoff>::max()) / bytes_per_mode) {
+  if (
+    static_cast<size_t>(first_mode) >
+    static_cast<size_t>(std::numeric_limits<std::streamoff>::max()) / bytes_per_mode) {
     PRINT_INPUT_ERROR("Eigenvector file offset is too large.");
   }
   eigfile.seekg(static_cast<std::streamoff>(bytes_per_mode * first_mode));
@@ -486,8 +487,8 @@ void MODAL_ANALYSIS::read_eigenvectors(std::ifstream& eigfile)
 
   // Limit staging to 8 MiB, or one complete mode if it is larger.
   const size_t staging_bytes = 8 * 1024 * 1024;
-  const int modes_per_chunk = static_cast<int>(std::min(
-    static_cast<size_t>(num_modes), std::max(size_t{1}, staging_bytes / bytes_per_mode)));
+  const int modes_per_chunk = static_cast<int>(
+    std::min(static_cast<size_t>(num_modes), std::max(size_t{1}, staging_bytes / bytes_per_mode)));
   std::vector<float> cpu_modes(values_per_mode * modes_per_chunk);
   GPU_Vector<float> gpu_modes(cpu_modes.size());
   for (int begin = 0; begin < num_modes;) {

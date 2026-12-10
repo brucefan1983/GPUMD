@@ -454,8 +454,7 @@ void DOS::output_vac(
   fclose(fid);
 }
 
-void DOS::find_dos(
-  std::vector<double>& vacx, std::vector<double>& vacy, std::vector<double>& vacz)
+void DOS::find_dos(std::vector<double>& vacx, std::vector<double>& vacy, std::vector<double>& vacz)
 {
   const double d_omega = omega_max_ / num_dos_points_;
 

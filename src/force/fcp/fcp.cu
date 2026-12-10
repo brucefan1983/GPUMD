@@ -94,8 +94,7 @@ void FCP::read_r0(const int N, std::vector<float>& r0)
   FILE* fid = my_fopen(file, "r");
 
   for (int n = 0; n < N; n++) {
-    int count =
-      fscanf(fid, "%f%f%f", &r0[n], &r0[n + N], &r0[n + N * 2]);
+    int count = fscanf(fid, "%f%f%f", &r0[n], &r0[n + N], &r0[n + N * 2]);
     PRINT_SCANF_ERROR(count, 3, "Reading error for r0.in.");
   }
   fclose(fid);
@@ -452,8 +451,7 @@ void FCP::read_fc5(const int N)
               for (int e = 0; e < 3; ++e) {
                 int index = n * 243 + a * 81 + b * 27 + c * 9 + d * 3 + e;
                 int aa, bb, cc, dd, ee; // not used
-                count =
-                  fscanf(fid_fc, "%d%d%d%d%d%f", &aa, &bb, &cc, &dd, &ee, &phi[index]);
+                count = fscanf(fid_fc, "%d%d%d%d%d%f", &aa, &bb, &cc, &dd, &ee, &phi[index]);
                 PRINT_SCANF_ERROR(count, 6, "Reading error for fcs_order5.in.");
               }
     upload_fcp_data(phi, fcp_data.phi5);
@@ -615,8 +613,8 @@ void FCP::read_fc6(const int N)
                 for (int f = 0; f < 3; ++f) {
                   int index = n * 729 + a * 243 + b * 81 + c * 27 + d * 9 + e * 3 + f;
                   int aa, bb, cc, dd, ee, ff; // not used
-                  count = fscanf(
-                    fid_fc, "%d%d%d%d%d%d%f", &aa, &bb, &cc, &dd, &ee, &ff, &phi[index]);
+                  count =
+                    fscanf(fid_fc, "%d%d%d%d%d%d%f", &aa, &bb, &cc, &dd, &ee, &ff, &phi[index]);
                   PRINT_SCANF_ERROR(count, 7, "Reading error for fcs_order6.in.");
                 }
     upload_fcp_data(phi, fcp_data.phi6);
