@@ -257,11 +257,14 @@ class ReplicaRegression(unittest.TestCase):
             ("no_exit", [0.01, 0.01, 0.01], None, 0, 6),
         ]
         for interval in (1, 4):
+            options = self.prd_options(interval=interval)
+            initial = self.prepare(f"clock_initial_{interval}", free=True)
+            self.run_md(initial, "prd", 1, options, coupling=1e20)
+            self.assertEqual(events(initial), [])
             for name, speeds, winner, coincident, increment in cases:
                 with self.subTest(interval=interval, case=name):
-                    directory = self.prepare(f"{name}_{interval}", free=True)
-                    options = self.prd_options(interval=interval)
-                    self.run_md(directory, "prd", 1, options, coupling=1e20)
+                    directory = self.root / f"{name}_{interval}"
+                    shutil.copytree(initial, directory)
                     self.assertEqual(events(directory), [])
                     clock_before = int(metadata(directory, "prd")["clock"])
                     reference = (directory / "prd_basin_restart.xyz").read_text().splitlines()[2:]

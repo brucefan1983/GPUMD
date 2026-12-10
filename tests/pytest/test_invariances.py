@@ -7,11 +7,33 @@ agreement with an independent implementation.
 import numpy as np
 import pytest
 
-from conftest import GPU_TRANSFORM_ENERGY_TOLERANCE, GPU_TRANSFORM_FORCE_TOLERANCE, approx_tol
+from conftest import (
+    GPU_TRANSFORM_ENERGY_TOLERANCE, GPU_TRANSFORM_FORCE_TOLERANCE,
+    approx_tol, make_gpunep,
+)
 
 RNG_SEED = 7
 
 pytestmark = pytest.mark.fast
+
+
+@pytest.fixture(scope='module')
+def _reference_cache():
+    return {}
+
+
+@pytest.fixture
+def reference_state(structure, structure_name, model_path, model_type, gpumd_command,
+                    _reference_cache):
+    key = (structure_name, model_path, model_type, gpumd_command)
+    if key not in _reference_cache:
+        atoms = structure.copy()
+        atoms.calc = make_gpunep(model_path, gpumd_command, model_type)
+        energy = atoms.get_potential_energy()
+        forces = atoms.get_forces().copy()
+        forces.setflags(write=False)
+        _reference_cache[key] = (energy, forces)
+    return _reference_cache[key]
 
 
 def _rotation_matrix(angle_deg, axis):
@@ -28,10 +50,8 @@ def _rotation_matrix(angle_deg, axis):
     return np.eye(3) + np.sin(theta) * K + (1 - np.cos(theta)) * (K @ K)
 
 
-def test_translation_invariance(structure, calculator):
-    atoms = structure.copy()
-    atoms.calc = calculator
-    energy_before = atoms.get_potential_energy()
+def test_translation_invariance(structure, calculator, reference_state):
+    energy_before, _ = reference_state
 
     rng = np.random.default_rng(RNG_SEED)
     shifted = structure.copy()
@@ -44,11 +64,8 @@ def test_translation_invariance(structure, calculator):
     assert energy_after == approx_tol(energy_before, GPU_TRANSFORM_ENERGY_TOLERANCE)
 
 
-def test_rotation_invariance(structure, calculator):
-    atoms = structure.copy()
-    atoms.calc = calculator
-    energy_before = atoms.get_potential_energy()
-    forces_before = atoms.get_forces()
+def test_rotation_invariance(structure, calculator, reference_state):
+    energy_before, forces_before = reference_state
 
     angle = 37.0  # degrees; arbitrary, fixed for reproducibility
     axis = np.array([0.3, 0.5, 0.8113883008])  # arbitrary fixed axis, normalized in the helper
@@ -69,12 +86,10 @@ def test_rotation_invariance(structure, calculator):
     assert np.allclose(forces_after, expected_forces_after, **GPU_TRANSFORM_FORCE_TOLERANCE)
 
 
-def test_permutation_invariance(structure, calculator):
-    atoms = structure.copy()
-    atoms.calc = calculator
-    energy_before = atoms.get_potential_energy()
-    forces_before = atoms.get_forces()
+def test_permutation_invariance(structure, calculator, reference_state):
+    energy_before, forces_before = reference_state
 
+    atoms = structure
     symbols = np.array(atoms.get_chemical_symbols())
     # Cyclic shift within each species group rather than a random permutation: guarantees a
     # non-identity relabeling even for a 2-atom group (a random permutation of 2 elements has a
@@ -97,16 +112,11 @@ def test_permutation_invariance(structure, calculator):
         forces_after, forces_before[permutation], **GPU_TRANSFORM_FORCE_TOLERANCE)
 
 
-def test_lattice_vector_shift_invariance(structure, structure_name, calculator):
-    # Currently unreachable -- all of this suite's structure fixtures are fully periodic -- but
-    # kept as a guard against a future non-periodic fixture hitting a meaningless shift/wrap
-    # instead of skipping cleanly.
+def test_lattice_vector_shift_invariance(structure, structure_name, calculator, reference_state):
     if not any(structure.pbc):
         pytest.skip(f'{structure_name} is not periodic; lattice-vector shift is N/A.')
 
-    atoms = structure.copy()
-    atoms.calc = calculator
-    energy_before = atoms.get_potential_energy()
+    energy_before, _ = reference_state
 
     shifted = structure.copy()
     shifted.translate(shifted.get_cell()[0])  # shift by the 'a' lattice vector

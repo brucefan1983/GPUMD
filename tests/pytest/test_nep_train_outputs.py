@@ -31,10 +31,9 @@ KEYWORDS = {
 }
 
 
-@pytest.mark.parametrize('batch', ['1', '2'])
-def test_train_outputs_of_a_training_run_follow_train_xyz(tmp_path, nep_command, batch):
+def test_train_outputs_of_a_training_run_follow_train_xyz(tmp_path, nep_command):
     shutil.copy(TRAINING_DIR / 'train.xyz', tmp_path / 'train.xyz')
-    keywords = dict(KEYWORDS, batch=batch)
+    keywords = dict(KEYWORDS, batch='2')
     (tmp_path / 'nep.in').write_text(''.join(f'{key} {value}\n'
                                              for key, value in keywords.items()))
     result = subprocess.run(

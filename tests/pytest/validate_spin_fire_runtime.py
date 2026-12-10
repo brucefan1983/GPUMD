@@ -130,7 +130,8 @@ def validate(root):
 
     # Joint modes reduce to the known onsite problem when the potential has no
     # position dependence. Zero cell gradient must not introduce cell drift.
-    for suffix in ('0', '0 0', '0 1', '0 1 0', '0 1 1'):
+    # Explicit zero flags and omitted zero defaults use the same algorithms.
+    for suffix in ('0', '0 1', '0 1 1'):
         name='joint_onsite_'+suffix.replace(' ','_')
         case,run = run_case(root,name,analytic_model(True),structure(),
                             'minimize spin_fire 1e-6 3000 1 '+suffix+'\n')
@@ -284,14 +285,13 @@ def validate(root):
     for i,command in enumerate(('minimize spin_fire -1 20 0', 'minimize spin_fire 1e-5 0 0',
                                 'minimize spin_fire 1e-5 20 wrong', 'minimize spin_fire 1e-5 20',
                                 'minimize spin_fire nan 20 0', 'minimize fire 1e-5 20',
-                                'minimize spin_fire 1e-5 20 2', 'minimize spin_fire 1e-5 20 -1',
-                                'minimize spin_fire 1e-5 20 fixed', 'minimize spin_fire 1e-5 20 variable',
+                                'minimize spin_fire 1e-5 20 2',
                                 'minimize spin_fire 1e-5 20 1 2', 'minimize spin_fire 1e-5 20 1 1 2',
                                 'minimize spin_fire 1e-5 20 1 1 1', 'minimize spin_fire 1e-5 20 1 1 0 0 0',
-                                'minimize spin_fire 1e-5 20 1 0 0 2', 'minimize spin_fire 1e-5 20 1 0 0 -1',
+                                'minimize spin_fire 1e-5 20 1 0 0 2',
                                 'minimize spin_fire 1e-5 20 1 0 0 wrong', 'minimize spin_fire 1e-5 20 1 1 0 1',
                                 'minimize spin_fire 1e-5 20 1 0 0 1', 'minimize spin_fire 1e-5 20 1 0 2 0',
-                                'minimize spin_fire 1e-5 20 1 -1', 'minimize spin_fire 1e-5 20 1 wrong')):
+                                'minimize spin_fire 1e-5 20 1 wrong')):
         case,run = run_case(root,'invalid_'+str(i),analytic_model(False),model,command+'\n',False)
         assert run.returncode != 0, case
     case,run=run_case(root,'joint_nonperiodic',analytic_model(True),

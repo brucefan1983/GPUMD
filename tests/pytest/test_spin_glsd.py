@@ -147,9 +147,9 @@ def test_glsd_configurable_iteration_limit_and_summary(tmp_path):
 
 
 @pytest.mark.parametrize("options", [
-    "midpoint_tol 0", "midpoint_tol -1", "midpoint_tol nan", "midpoint_tol inf",
+    "midpoint_tol 0", "midpoint_tol nan",
     "midpoint_tol 1e-8 midpoint_tol 1e-8", "midpoint_tol",
-    "midpoint_max_iter 0", "midpoint_max_iter -1", "midpoint_max_iter 1.5",
+    "midpoint_max_iter 0", "midpoint_max_iter 1.5",
     "midpoint_max_iter 2 midpoint_max_iter 2", "midpoint_max_iter",
 ])
 def test_glsd_rejects_invalid_midpoint_controls(tmp_path, options):

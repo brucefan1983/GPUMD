@@ -53,10 +53,39 @@ class CommandIOCase:
     # model.xyz -- lets a case get a bigger/thicker box than the shared structure fixtures
     # provide (e.g. so a cutoff-based command can use a more representative cutoff than the
     # smallest fixture's box would otherwise allow) without a dedicated larger fixture file.
+    n_steps: int = BASE_N_STEPS
 
     def __post_init__(self):
         if self.expect_thermo is None:
             self.expect_thermo = not self.skip_base_block
+
+
+def combine_io_cases(name, cases):
+    """Compose compatible NVE measurement smoke tests, retaining every file check.
+
+    Callers explicitly choose compatible actions. Never merge standalone
+    commands, custom groupings, different repeats, or overlapping outputs.
+    """
+    cases = tuple(cases)
+    assert cases
+    repeat = cases[0].repeat
+    n_steps = cases[0].n_steps
+    assert all(not c.skip_base_block and not c.prelude_lines and c.ensemble == 'nve'
+               and not c.ensemble_params and c.groupings is None and c.repeat == repeat
+               and c.n_steps == n_steps for c in cases)
+    groups = {c.n_groups for c in cases if c.n_groups}
+    assert len(groups) <= 1
+    checks = {}
+    for case in cases:
+        for filename in case.expected_output_files:
+            assert filename not in checks, filename
+            checks[filename] = case.parse_check
+
+    return CommandIOCase(
+        name=name, repeat=repeat, n_steps=n_steps, n_groups=next(iter(groups), 0),
+        run_in_lines=[line for case in cases for line in case.run_in_lines],
+        expected_output_files=list(checks), parse_check=lambda path: checks[path.name](path),
+    )
 
 
 def run_command_io_case(tmp_path, atoms, model_path, model_type, gpumd_command, case):
@@ -87,7 +116,7 @@ def run_command_io_case(tmp_path, atoms, model_path, model_type, gpumd_command, 
             ('ensemble', ensemble_value),
             *base_dump_thermo,
             *case.run_in_lines,
-            ('run', BASE_N_STEPS),
+            ('run', case.n_steps),
         ]
 
     calc.run_custom_md(params, only_prepare=True)

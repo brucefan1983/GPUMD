@@ -8,9 +8,9 @@ require periodic box thicknesses greater than twice the search cutoff. The RDF-f
 cluster cases repeat each structure 2x2x2 for the common cutoff.
 compute_orientorder uses a smaller cutoff that fits the unrepeated structures.
 
-compute_elastic runs a few tens of seconds per case (single-GPU measurement) -- comfortably
-`fast`. Use only the crystalline model/structure pairs for compute_elastic;
-elastic constants presuppose a stable equilibrium lattice.
+Use crystalline systems for cohesive and elastic calculations. Group compatible
+measurements into the same short trajectory, keeping every output-format check.
+Numerical CNA, SRO, cluster and chunk checks have their own dedicated modules.
 
 compute_phonon is not included in this IO tier: its 6-7 Angstrom NEP cutoffs need
 a multi-thousand-atom supercell (doc/gpumd/input_parameters/compute_phonon.rst's box-size
@@ -21,11 +21,10 @@ import numpy as np
 import pytest
 from calorine.gpumd import read_msd
 
-from io_helpers import BASE_N_STEPS, CommandIOCase, run_and_check, run_command_io_case
-from io_model_cases import (
-    ALL_MODELS, CHARGE_MODELS, CRYSTAL_MODELS, PARSER_MODELS,
-    REPRESENTATIVE_MODELS, TYPE_COUNT_MODELS, io_command_cases, io_models,
+from io_helpers import (
+    BASE_N_STEPS, CommandIOCase, combine_io_cases, run_and_check, run_command_io_case,
 )
+from io_model_cases import CHARGE_MODELS, TYPE_COUNT_MODELS, io_command_cases, io_models
 from test_parsing import read_dpdt_out
 
 pytestmark = pytest.mark.fast
@@ -112,7 +111,7 @@ COMPUTE_COMMAND_CASES = [
         parse_check=lambda p: _check_columns(p, ncols=4)),
     CommandIOCase(
         name='compute_orientorder', n_groups=0,
-        run_in_lines=[('compute_orientorder', [10, 'cutoff', SAFE_CUTOFF, 1, 4, 0, 0, 0])],
+        run_in_lines=[('compute_orientorder', [BASE_N_STEPS, 'cutoff', SAFE_CUTOFF, 1, 4, 0, 0, 0])],
         expected_output_files=['orientorder.out']),
     CommandIOCase(
         name='compute_cluster', repeat=(2, 2, 2),
@@ -137,21 +136,36 @@ COMPUTE_ELASTIC_CASE = CommandIOCase(
     expected_output_files=['elastic.out'], parse_check=_check_elastic_format)
 
 
-_REPRESENTATIVE_COMMANDS = {
-    'compute_sro', 'compute_cna', 'compute_cluster', 'compute_chunk',
-    'compute_orientorder', 'compute', 'compute_msd',
+_COMMANDS = {case.name: case for case in COMPUTE_COMMAND_CASES}
+
+
+def _combined(name, *commands):
+    return combine_io_cases(name, [_COMMANDS[command] for command in commands])
+
+
+_C = ('bulk_C', 'nep')
+_BTO = ('bulk_perovskite', 'nep')
+_Q1 = ('bulk_perovskite', 'qnep_mode1')
+_Q2 = ('bulk_perovskite', 'qnep_mode2')
+_WATER_Q2 = ('bulk_water', 'qnep_mode2')
+_COMPUTE_CASES = [
+    _combined('structure', 'compute_rdf', 'compute_sro', 'compute_cna',
+              'compute_adf', 'compute_angular_rdf', 'compute_cluster'),
+    _combined('transport', 'compute_msd', 'compute_sdc', 'compute_dos'),
+    _combined('local', 'compute_orientorder', 'compute', 'compute_chunk'),
+    _COMMANDS['compute_cohesive'],
+    COMPUTE_ELASTIC_CASE,
+]
+_COMPUTE_MODELS = {
+    'structure': (_C, _Q1, _WATER_Q2),
+    'transport': (_C, _Q1, _WATER_Q2),
+    'local': (_BTO, _WATER_Q2),
+    'compute_cohesive': (_C, _Q1),
+    'compute_elastic': (_C, _Q2),
 }
 
 
-def _models_for_command(case):
-    if case.name == 'compute_elastic':
-        return CRYSTAL_MODELS
-    if case.name in _REPRESENTATIVE_COMMANDS:
-        return REPRESENTATIVE_MODELS
-    return ALL_MODELS
-
-
-@io_command_cases([*COMPUTE_COMMAND_CASES, COMPUTE_ELASTIC_CASE], _models_for_command)
+@io_command_cases(_COMPUTE_CASES, lambda case: _COMPUTE_MODELS[case.name])
 def test_command_io(tmp_path, structure, structure_name, model_path, model_type, gpumd_command,
                      case):
     run_and_check(tmp_path, structure, model_path, model_type, gpumd_command, case)
@@ -165,20 +179,19 @@ def test_compute_dpdt(tmp_path, structure, model_type, model_path, gpumd_command
     run_and_check(tmp_path, structure, model_path, model_type, gpumd_command, case)
 
 
+# Cluster's interval error is already checked by test_compute_cluster.py.
 TOO_LONG_SAMPLING_INTERVALS = [
     ('compute_rdf', [RDF_CUTOFF, 50, BASE_N_STEPS + 1],
      'RDF sampling interval should not exceed the number of MD steps'),
     ('compute_angular_rdf', [RDF_CUTOFF, 21, 21, BASE_N_STEPS + 1],
      'Angular RDF sampling interval should not exceed the number of MD steps'),
-    ('compute_cluster', [BASE_N_STEPS + 1, RDF_CUTOFF],
-     'Cluster sampling interval should not exceed the number of MD steps'),
 ]
 
 
 @pytest.mark.parametrize(
     'keyword, args, expected_message', TOO_LONG_SAMPLING_INTERVALS,
     ids=[case[0] for case in TOO_LONG_SAMPLING_INTERVALS])
-@io_models(PARSER_MODELS)
+@io_models((_C,))
 def test_sampling_interval_beyond_the_run_is_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command, keyword, args,
         expected_message):
@@ -202,7 +215,7 @@ def _number_of_types(structure):
     return len(set(structure.get_chemical_symbols()))
 
 
-@io_models(REPRESENTATIVE_MODELS)
+@io_models((_C, _Q1))
 def test_angular_rdf_accepts_an_atom_type_pair(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """The optional `atom type1 type2` triple adds a partial angular RDF as a fourth column, on

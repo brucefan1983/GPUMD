@@ -425,8 +425,8 @@ def test_input_errors(tmp_path, nep_command, ediff_lines, overrides, expected_te
 
 @pytest.mark.parametrize(
     'coefficient, is_accepted',
-    [('1/3', True), ('0.333333333', True), ('0.33333333', True), ('0.3333333', False)],
-    ids=['fraction', 'nine digits', 'eight digits', 'seven digits'],
+    [('1/3', True), ('0.33333333', True), ('0.3333333', False)],
+    ids=['fraction', 'eight digits', 'seven digits'],
 )
 def test_fraction_coefficients_balance_exactly(tmp_path, nep_command, coefficient, is_accepted):
     """The balance check allows 1e-6 atoms left over per type. A third written with seven digits

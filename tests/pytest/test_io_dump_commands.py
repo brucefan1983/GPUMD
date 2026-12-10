@@ -19,12 +19,19 @@ from ase.cell import Cell
 from ase.io import read
 from calorine.gpumd import read_xyz
 
-from conftest import MODELS_DIR, make_bulk_perovskite
-from io_helpers import BASE_N_STEPS, CommandIOCase, run_and_check, run_command_io_case
+from conftest import MODELS_DIR, make_bulk_C, make_bulk_perovskite
+from io_helpers import (
+    BASE_N_STEPS, CommandIOCase, combine_io_cases, run_and_check, run_command_io_case,
+)
 from io_model_cases import (
     ALL_MODELS, CHARGE_MODELS, NEUTRAL_MODELS, PARSER_MODELS,
     REPRESENTATIVE_MODELS, io_models,
 )
+
+# Output layout and syntax are independent of the potential. Keep neutral and
+# charged examples, plus explicit cell/species checks where relevant.
+_XYZ_NEUTRAL = (('bulk_C', 'nep'),)
+_XYZ_LAYOUT_MODELS = (*_XYZ_NEUTRAL, ('bulk_perovskite', 'qnep_mode2'))
 from test_parsing import read_thermo_out
 
 pytestmark = pytest.mark.fast
@@ -138,10 +145,10 @@ DUMP_COMMAND_CASE_NAMES = [
 ]
 
 
-@pytest.mark.parametrize('case_name', DUMP_COMMAND_CASE_NAMES)
-@io_models(REPRESENTATIVE_MODELS)
-def test_command_io(tmp_path, structure, model_path, model_type, gpumd_command, case_name):
-    case = _build_case(case_name, len(structure))
+@io_models(_XYZ_LAYOUT_MODELS)
+def test_command_io(tmp_path, structure, model_path, model_type, gpumd_command):
+    case = combine_io_cases(
+        'dump_outputs', [_build_case(name, len(structure)) for name in DUMP_COMMAND_CASE_NAMES])
     run_and_check(tmp_path, structure, model_path, model_type, gpumd_command, case)
 
 
@@ -210,7 +217,7 @@ def test_dump_xyz_position_crosses_boundaries(
 
 
 @pytest.mark.parametrize('precision', ['single', 'double'])
-@io_models(REPRESENTATIVE_MODELS)
+@io_models(_XYZ_LAYOUT_MODELS)
 def test_dump_xyz_both_matches_single_coordinate_modes(
         tmp_path, structure, model_path, model_type, gpumd_command, precision):
     """Both coordinate sets and velocities must retain the requested output precision."""
@@ -272,7 +279,7 @@ def test_dump_xyz_position_mode_preserves_velocity_reinitialization(tmp_path, gp
     np.testing.assert_array_equal(velocities['both'], velocities['wrapped'])
 
 
-@io_models(REPRESENTATIVE_MODELS)
+@io_models(_XYZ_NEUTRAL)
 def test_dump_xyz_split_matches_unsplit_across_runs(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """Splitting changes file boundaries, not frames, including after a second run command."""
@@ -304,7 +311,7 @@ def test_dump_xyz_split_matches_unsplit_across_runs(
         tmp_path / 'unsplit.xyz').read_bytes()
 
 
-@io_models(ALL_MODELS)
+@io_models(_XYZ_LAYOUT_MODELS)
 def test_dump_xyz_comment_line_is_well_formed(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """Lattice, virial, and stress go through Dump_XYZ::print_tensor, which loops over the nine
@@ -342,7 +349,7 @@ def test_dump_xyz_comment_line_is_well_formed(
     assert frame.get_stress().shape == (6,)
 
 
-@io_models(REPRESENTATIVE_MODELS)
+@io_models(_XYZ_LAYOUT_MODELS)
 def test_dump_xyz_precision_reaches_the_comment_line(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """`precision` must apply to the comment-line tensors too, not only the per-atom columns.
@@ -369,7 +376,7 @@ def test_dump_xyz_precision_reaches_the_comment_line(
             f'precision double did not widen {key}: {single_digits} vs {double_digits} digits')
 
 
-@io_models(REPRESENTATIVE_MODELS)
+@io_models(_XYZ_NEUTRAL)
 def test_dump_xyz_default_precision_is_single(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """The default is single precision, and asking for it explicitly changes nothing. Without this
@@ -496,7 +503,7 @@ def test_dump_xyz_per_atom_virial_agrees_between_pppm_and_ewald(
     np.testing.assert_allclose(pppm, ewald, rtol=1e-2, atol=5e-3)
 
 
-@io_models(REPRESENTATIVE_MODELS)
+@io_models(_XYZ_LAYOUT_MODELS)
 def test_dump_xyz_column_order_does_not_follow_argument_order(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """The per-atom columns are emitted in an order fixed by the code, not in the order the
@@ -521,7 +528,7 @@ def test_dump_xyz_column_order_does_not_follow_argument_order(
         'species:S:1:pos:R:3:mass:R:1:vel:R:3:forces:R:3:energy_atom:R:1:virial:R:9')
 
 
-@io_models(REPRESENTATIVE_MODELS)
+@io_models(_XYZ_NEUTRAL)
 def test_dump_xyz_group_labels_match_the_groupings(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """`group_labels` writes one integer column per grouping method."""
@@ -541,7 +548,7 @@ def test_dump_xyz_group_labels_match_the_groupings(
     np.testing.assert_array_equal(labels.reshape(-1), expected)
 
 
-@io_models(REPRESENTATIVE_MODELS)
+@io_models(_XYZ_NEUTRAL)
 def test_dump_xyz_writes_one_file_per_frame_for_a_starred_name(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """A file name ending in a star writes one file per frame, with the star replaced by the step
@@ -649,7 +656,7 @@ INVALID_DUMP_XYZ_ARGUMENTS = [
 
 
 @pytest.mark.parametrize('args, expected_message', INVALID_DUMP_XYZ_ARGUMENTS)
-@io_models(PARSER_MODELS)
+@io_models(_XYZ_NEUTRAL)
 def test_invalid_dump_xyz_arguments_are_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command, args, expected_message):
     """Invalid options must fail with a useful message. Check the message as well as the exit
@@ -664,7 +671,7 @@ def test_invalid_dump_xyz_arguments_are_rejected(
         f'dump_xyz {args} did not report {expected_message!r}\nstdout:\n{result.stdout}')
 
 
-@io_models(PARSER_MODELS)
+@io_models(_XYZ_NEUTRAL)
 def test_dump_xyz_group_labels_without_a_grouping_method_is_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """With no grouping method the Properties field would read group:I:0, which ase cannot parse
@@ -691,7 +698,7 @@ REMOVED_COMMANDS = [
 
 
 @pytest.mark.parametrize('keyword, args', REMOVED_COMMANDS)
-@io_models(PARSER_MODELS)
+@io_models(_XYZ_NEUTRAL)
 def test_removed_commands_are_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command, keyword, args):
     """The removed keywords, and the old dump_xyz argument order, must fail with a message naming
@@ -705,13 +712,44 @@ def test_removed_commands_are_rejected(
         f'{keyword}: error message does not point at dump_xyz\nstdout:\n{result.stdout}')
 
 
-def _skip_without_netcdf(output):
-    """Every dump_netcdf case has to tolerate a gpumd built without -DUSE_NETCDF, where the
-    keyword is refused in run.cu before DUMP_NETCDF::parse is ever reached. The rejection tests
-    need this as much as the passing ones, since without it they would pass for the wrong
-    reason -- a non-zero exit that says nothing about the arguments under test."""
-    if 'dump_netcdf is available only when USE_NETCDF flag is set' in output:
+_NETCDF_DISABLED = 'dump_netcdf is available only when USE_NETCDF flag is set'
+
+
+@pytest.fixture(scope='module')
+def _netcdf_support_cache():
+    return {}
+
+
+@pytest.fixture(autouse=True)
+def _check_netcdf_support(request, tmp_path_factory, _netcdf_support_cache):
+    # Only NetCDF tests need this probe. Check the actual binary, not a local
+    # makefile or the presence of the optional Python reader. Unsupported
+    # binaries must not be launched once for every invalid NetCDF input.
+    if 'netcdf' not in request.node.originalname:
+        return
+    command = request.getfixturevalue('gpumd_command')
+    if command not in _netcdf_support_cache:
+        directory = tmp_path_factory.mktemp('netcdf_probe')
+        case = CommandIOCase(
+            name='netcdf_probe', run_in_lines=[('dump_netcdf', [1, 'probe.nc', 'velocity'])],
+            expected_output_files=['probe.nc'])
+        result = run_command_io_case(directory, make_bulk_C(), MODELS_DIR / 'nep_C.txt',
+                                     'nep', command, case)
+        output = result.stdout + result.stderr
+        if _NETCDF_DISABLED in output:
+            _netcdf_support_cache[command] = False
+        else:
+            assert result.returncode == 0, output
+            assert (directory / 'probe.nc').is_file(), output
+            _netcdf_support_cache[command] = True
+    if not _netcdf_support_cache[command]:
         pytest.skip('gpumd binary was built without USE_NETCDF')
+
+
+def _skip_without_netcdf(output):
+    # The probe has already established support. An unexpected disabled
+    # diagnostic here is a failure, not another reason to skip.
+    assert _NETCDF_DISABLED not in output, output
 
 
 def _check_netcdf_result(result):
@@ -824,7 +862,7 @@ def test_dump_netcdf_appending_with_changed_quantities_is_rejected(
         assert 'forces' not in dataset.variables
 
 
-@io_models(PARSER_MODELS)
+@io_models(_XYZ_NEUTRAL)
 def test_dump_netcdf_existing_file_that_is_not_netcdf_is_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """Appending means opening whatever is already there, so a file of that name that is not a
@@ -1514,7 +1552,7 @@ def test_dump_netcdf_bec_without_a_charge_model_is_rejected(
     assert 'BEC' in output, output
 
 
-@io_models(PARSER_MODELS)
+@io_models(_XYZ_NEUTRAL)
 def test_dump_netcdf_group_labels_without_a_grouping_method_is_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """With no grouping method the grouping_method dimension would have length zero, which
@@ -1597,7 +1635,7 @@ INVALID_DUMP_NETCDF_ARGUMENTS = [
 
 
 @pytest.mark.parametrize('args, expected_message', INVALID_DUMP_NETCDF_ARGUMENTS)
-@io_models(PARSER_MODELS)
+@io_models(_XYZ_NEUTRAL)
 def test_invalid_dump_netcdf_arguments_are_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command, args, expected_message):
     """The dump_xyz rejection table applied to dump_netcdf. As there, the asserted substring
@@ -1615,7 +1653,7 @@ def test_invalid_dump_netcdf_arguments_are_rejected(
         f'dump_netcdf {args} did not report {expected_message!r}\nstdout:\n{result.stdout}')
 
 
-@io_models(PARSER_MODELS)
+@io_models(_XYZ_NEUTRAL)
 def test_dump_netcdf_old_positional_form_is_rejected(
         tmp_path, structure, model_path, model_type, gpumd_command):
     """An input file written for the old positional form must be told what to write instead.
@@ -1668,13 +1706,13 @@ def test_dump_netcdf_rejects_an_empty_group(
     assert not (tmp_path / 'empty.nc').exists(), 'a file was written for an empty group'
 
 
-@io_models(ALL_MODELS)
+@io_models((('bulk_perovskite', 'qnep_mode1'), ('bulk_water', 'qnep_mode2')))
 def test_dump_observer(tmp_path, structure, model_path, model_type, gpumd_command):
-    """dump_observer needs 2+ NEP potentials with identical species/order; reusing the same
-    model file for both is a valid, if physically redundant, way to satisfy that for a smoke
-    test. Uses 'average' mode (single observer.out/observer.xyz) rather than 'observe' mode
-    (per-potential observerN.out/xyz) since both exercise the same underlying output-writing
-    code path and 'average' needs fewer expected files."""
+    """Exercise the two charge-model observer paths.
+
+    Plain NEP observer behavior is covered in test_dump_observer.py and
+    test_behavior_contracts.py. Identical models suffice for this IO check.
+    """
     case = CommandIOCase(
         name='dump_observer',
         run_in_lines=[

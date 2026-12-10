@@ -393,14 +393,29 @@ class RemdNPTRegression(unittest.TestCase):
         self.run_npt(directory, 10)
         path = directory / 'remd_restart.meta'
         lines = [x for x in path.read_text().splitlines() if x]
-        for index, line in enumerate(lines):
-            for duplicate in (False, True):
-                with self.subTest(key=line.split()[:2], duplicate=duplicate):
-                    edited = lines + [line] if duplicate else lines[:index] + lines[index + 1:]
-                    path.write_text('\n'.join(edited) + '\n')
-                    before = path.read_bytes()
-                    self.run_npt(directory, 1, resume=True, error='REMD')
-                    self.assertEqual(path.read_bytes(), before)
+        # read_restart_key is shared by the ordered scalar, string and array
+        # records. Exercise each record kind, the header and the indexed state
+        # records. A repeated trailing record exercises the common EOF check.
+        keys = ('#', 'replicas', 'kspace', 'temperatures', 'scr_state', 'bdp_rng')
+        for key in keys:
+            index = next(i for i, line in enumerate(lines) if line.split()[0] == key)
+            with self.subTest(missing=key):
+                path.write_text('\n'.join(lines[:index] + lines[index + 1:]) + '\n')
+                before = path.read_bytes()
+                self.run_npt(directory, 1, resume=True, error='REMD')
+                self.assertEqual(path.read_bytes(), before)
+        for key in ('replicas', 'scr_state', 'bdp_rng'):
+            index = next(i for i, line in enumerate(lines) if line.split()[0] == key)
+            with self.subTest(duplicate=key):
+                edited = lines[:index + 1] + [lines[index]] + lines[index + 1:]
+                path.write_text('\n'.join(edited) + '\n')
+                before = path.read_bytes()
+                self.run_npt(directory, 1, resume=True, error='REMD')
+                self.assertEqual(path.read_bytes(), before)
+        path.write_text('\n'.join(lines + [lines[-1]]) + '\n')
+        before = path.read_bytes()
+        self.run_npt(directory, 1, resume=True, error='REMD')
+        self.assertEqual(path.read_bytes(), before)
 
     def test_restart_version_and_parameters(self):
         directory = self.prepare('restart_parameters', free=True)

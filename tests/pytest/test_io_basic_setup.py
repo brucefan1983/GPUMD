@@ -4,9 +4,9 @@ Confirms each keyword runs without error (exit code 0) and produces thermo.out (
 steps executed, not just a no-op parse). Does not validate physical correctness -- see
 io_helpers.py's module docstring.
 
-The base NVE run exercises potential, time_step, velocity and run together.
-Keep all available model/structure pairs for the main MD, cell and potential
-paths, and representative pairs for model-independent controls.
+Use representative model/geometry pairs for setup commands. Dedicated
+numerical tests and standard differential cases cover the full MD algorithms,
+replication and reciprocal-space methods.
 """
 from dataclasses import replace
 
@@ -15,11 +15,10 @@ import pytest
 
 from conftest import MODELS_DIR, make_bulk_C, make_bulk_perovskite
 from io_helpers import BASE_N_STEPS, CommandIOCase, run_and_check, run_command_io_case
-from io_model_cases import ALL_MODELS, REPRESENTATIVE_MODELS, io_command_cases
+from io_model_cases import io_command_cases
 
 pytestmark = pytest.mark.fast
 
-_POTENTIAL_SENTINEL = '__MODEL_PATH__'
 _NPT_BER_PARAMS_SENTINEL = '__NPT_BER_AUTO__'
 
 # add_spring writes one row every `output_stride_` steps (src/measure/add_spring.cuh), counting
@@ -64,18 +63,13 @@ def _npt_ber_params(cell):
 
 
 BASIC_SETUP_CASES = [
-    CommandIOCase(name='ensemble_nve', ensemble='nve'),
     CommandIOCase(name='ensemble_nvt_ber', ensemble='nvt_ber', ensemble_params=(300, 300, 100)),
     CommandIOCase(
         name='ensemble_npt_ber', ensemble='npt_ber', ensemble_params=_NPT_BER_PARAMS_SENTINEL),
-    CommandIOCase(name='correct_velocity', run_in_lines=[('correct_velocity', 10)]),
     CommandIOCase(
-        name='replicate',
-        prelude_lines=[('replicate', [1, 1, 1]), ('potential', _POTENTIAL_SENTINEL)]),
-    CommandIOCase(name='fix', n_groups=1, run_in_lines=[('fix', 0)]),
-    CommandIOCase(
-        name='add_force', n_groups=1,
-        run_in_lines=[('add_force', [0, 0, 0.01, 0, 0])]),
+        # GPUMD corrects velocities at step 0 and every 10 steps thereafter.
+        name='velocity_force', n_groups=1, n_steps=11,
+        run_in_lines=[('correct_velocity', 10), ('add_force', [0, 0, 0.01, 0, 0])]),
     CommandIOCase(
         name='add_spring', n_groups=1,
         run_in_lines=[('add_spring', ['ghost_com', 0, 0, 0, 0, 0, 'couple', 1.0, 0, 0, 0, 0])],
@@ -91,7 +85,6 @@ BASIC_SETUP_CASES = [
         name='deform', ensemble='npt_ber', ensemble_params=_NPT_BER_PARAMS_SENTINEL,
         run_in_lines=[('deform', ['xx', 1e-5])]),
     CommandIOCase(name='dftd3', run_in_lines=[('dftd3', ['pbe', 12, 6])]),
-    CommandIOCase(name='kspace', run_in_lines=[('kspace', 'ewald')]),
     CommandIOCase(
         name='move', ensemble='nvt_ber', ensemble_params=(300, 300, 100), n_groups=2,
         # GPUMD refuses a moving group with no fixed group ("It is not allowed to have moving
@@ -108,40 +101,38 @@ BASIC_SETUP_CASES = [
 ]
 
 
-def _resolve_case(case, structure, model_path):
-    """Resolves per-invocation sentinels: `replicate` needs `potential` to appear right after it
-    rather than being auto-prepended by GPUNEP (see CommandIOCase.prelude_lines' docstring in
-    io_helpers.py), and npt_ber's parameter form depends on the current structure's box shape."""
-    def resolve(value):
-        return str(model_path) if value == _POTENTIAL_SENTINEL else value
-
-    ensemble_params = case.ensemble_params
-    if ensemble_params == _NPT_BER_PARAMS_SENTINEL:
-        ensemble_params = _npt_ber_params(np.array(structure.cell))
-
-    return replace(
-        case,
-        prelude_lines=[(k, resolve(v)) for k, v in case.prelude_lines],
-        run_in_lines=[(k, resolve(v)) for k, v in case.run_in_lines],
-        ensemble_params=ensemble_params,
-    )
+def _resolve_case(case, structure):
+    if case.ensemble_params == _NPT_BER_PARAMS_SENTINEL:
+        return replace(case, ensemble_params=_npt_ber_params(np.array(structure.cell)))
+    return case
 
 
-_CONTROL_CASES = {
-    'correct_velocity', 'replicate', 'fix', 'add_force', 'add_spring', 'move',
+# Keep both cell shapes for cell operations, both charge models for
+# model-specific setup, and one representative input for generic controls.
+_C = ('bulk_C', 'nep')
+_BTO = ('bulk_perovskite', 'nep')
+_Q1 = ('bulk_perovskite', 'qnep_mode1')
+_Q2 = ('bulk_perovskite', 'qnep_mode2')
+_SETUP_MODELS = {
+    'ensemble_nvt_ber': (_C, ('bulk_water', 'qnep_mode1')),
+    'ensemble_npt_ber': (_C, _Q2),
+    'velocity_force': (_BTO,),
+    'add_spring': (_BTO,),
+    'change_box': (_C, _BTO),
+    'deform': (_C, _Q2),
+    'dftd3': (_C, _Q1, _Q2),
+    'move': (_BTO,),
+    'minimize': (_C, _Q1, _Q2),
 }
 
 
-@io_command_cases(
-    BASIC_SETUP_CASES,
-    lambda case: REPRESENTATIVE_MODELS if case.name in _CONTROL_CASES else ALL_MODELS,
-)
+@io_command_cases(BASIC_SETUP_CASES, lambda case: _SETUP_MODELS[case.name])
 def test_command_io(tmp_path, structure, structure_name, model_path, model_type, gpumd_command,
                      case):
     if case.name == 'change_box' and structure_name == 'bulk_C':
         # Its zero diagonal box components allow shear but not nonzero diagonal increments.
         case = replace(case, run_in_lines=[('change_box', [0, 0, 0, 0, 0, 0.01])])
-    case = _resolve_case(case, structure, model_path)
+    case = _resolve_case(case, structure)
     run_and_check(tmp_path, structure, model_path, model_type, gpumd_command, case)
 
 

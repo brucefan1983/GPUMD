@@ -15,9 +15,8 @@ from conftest import MODELS_DIR, STRUCTURES_DIR, TRAINING_DIR
 
 pytestmark = pytest.mark.fast
 
-# generation is kept tiny and output_interval is lowered to 1 so that nep.txt is written; nep.restart
-# is written on the same interval, so train_once below deletes the one it produces and every test
-# that wants a nep.restart writes its own
+# These tests validate model metadata and checkpoint compatibility, not
+# convergence of SNES. Use a minimal training and reuse generated inputs.
 COMMON_KEYWORDS = {
     'type': '3 Ba Ti O',
     'cutoff': '6 4',
@@ -27,8 +26,10 @@ COMMON_KEYWORDS = {
     'neuron': '40',
     'lambda_f': '1.0',
     'lambda_v': '0.1',
+    'population': '10',
     'generation': '2',
     'output_interval': '1',
+    'seed': '1',
 }
 
 BASE_MODELS = {
@@ -72,11 +73,8 @@ def run_nep(directory, nep_command, keywords=None):
     )
 
 
-def train_once(directory, nep_command, base_model, **overrides):
-    """Run a short training in an empty directory so that it leaves a nep.txt behind, and return the
-    number of parameters that nep.in implies, which is the number of rows a matching nep.restart
-    has. The nep.restart that the run itself writes is removed, so that a test only sees one if it
-    wrote it with write_nep_restart below."""
+def _train_model(directory, nep_command, base_model, **overrides):
+    """Generate a model and return its parameter count."""
     shutil.copy(TRAINING_DIR / 'train.xyz', directory / 'train.xyz')
     result = run_nep(directory, nep_command, keywords_for(base_model, **overrides))
     assert result.returncode == 0, result.stdout + result.stderr
@@ -87,6 +85,25 @@ def train_once(directory, nep_command, base_model, **overrides):
     return int(match.group(1))
 
 
+@pytest.fixture(scope='module')
+def train_once(tmp_path_factory):
+    """Prepare each unique training input once; never share mutable output files."""
+    cache = {}
+
+    def prepare(directory, nep_command, base_model, **overrides):
+        key = (nep_command, tuple(sorted(keywords_for(base_model, **overrides).items())))
+        if key not in cache:
+            source = tmp_path_factory.mktemp('nep_model')
+            count = _train_model(source, nep_command, base_model, **overrides)
+            cache[key] = (source, count)
+        source, count = cache[key]
+        for name in ('train.xyz', 'nep.txt'):
+            shutil.copyfile(source / name, directory / name)
+        return count
+
+    return prepare
+
+
 def write_nep_restart(directory, number_of_rows):
     text = f'nep_restart\nenergy_reference 3 0 0 0\nparameters {number_of_rows}\n'
     text += ''.join('%15.7e %15.7e\n' % (0.1, 0.1) for _ in range(number_of_rows))
@@ -94,7 +111,7 @@ def write_nep_restart(directory, number_of_rows):
 
 
 @pytest.mark.parametrize('base_model', list(BASE_MODELS))
-def test_matching_nep_in_is_accepted(tmp_path, nep_command, base_model):
+def test_matching_nep_in_is_accepted(tmp_path, nep_command, base_model, train_once):
     """A nep.in that agrees with both nep.txt and nep.restart resumes without any complaint."""
     number_of_variables = train_once(tmp_path, nep_command, base_model)
     write_nep_restart(tmp_path, number_of_variables)
@@ -105,7 +122,7 @@ def test_matching_nep_in_is_accepted(tmp_path, nep_command, base_model):
 
 
 @pytest.mark.parametrize('base_model', list(BASE_MODELS))
-def test_stale_nep_txt_without_restart_is_ignored(tmp_path, nep_command, base_model):
+def test_stale_nep_txt_without_restart_is_ignored(tmp_path, nep_command, base_model, train_once):
     """Fresh training ignores the nep.txt that it is about to overwrite."""
     train_once(tmp_path, nep_command, base_model, basis_size='6 6')
 
@@ -118,7 +135,9 @@ def test_stale_nep_txt_without_restart_is_ignored(tmp_path, nep_command, base_mo
 @pytest.mark.parametrize(
     'overrides, expected_text', list(MISMATCHES.values()), ids=list(MISMATCHES)
 )
-def test_import_q_scaler_with_mismatch_is_fatal(tmp_path, nep_command, overrides, expected_text):
+def test_import_q_scaler_with_mismatch_is_fatal(
+    tmp_path, nep_command, overrides, expected_text, train_once
+):
     """Importing scalers makes nep.txt an input, so metadata mismatches must be reported."""
     model_overrides = {}
     if 'basis_size' in overrides and overrides['basis_size'] is None:
@@ -132,7 +151,7 @@ def test_import_q_scaler_with_mismatch_is_fatal(tmp_path, nep_command, overrides
     assert 'nep.in is inconsistent with nep.txt.' in result.stderr
 
 
-def test_zbl_added_to_a_model_without_it_is_fatal(tmp_path, nep_command):
+def test_zbl_added_to_a_model_without_it_is_fatal(tmp_path, nep_command, train_once):
     """Importing scalers also rejects adding ZBL to a model that does not have it."""
     number_of_variables = train_once(tmp_path, nep_command, 'nep_without_zbl')
     write_nep_restart(tmp_path, number_of_variables)
@@ -154,7 +173,7 @@ def test_zbl_added_to_a_model_without_it_is_fatal(tmp_path, nep_command):
     ids=['mode 2 model read as mode 1', 'charge model read as plain', 'plain model read as qNEP'],
 )
 def test_model_mismatch_is_fatal(
-    tmp_path, nep_command, base_model, model, expected_text
+    tmp_path, nep_command, base_model, model, expected_text, train_once
 ):
     """Importing scalers requires the same model."""
     number_of_variables = train_once(tmp_path, nep_command, base_model)
@@ -180,7 +199,7 @@ def test_legacy_model_keywords_are_rejected(tmp_path, nep_command, keyword, valu
     assert f'{keyword} is not supported by this model.' in result.stderr
 
 
-def test_prediction_with_mismatched_nep_txt_is_fatal(tmp_path, nep_command):
+def test_prediction_with_mismatched_nep_txt_is_fatal(tmp_path, nep_command, train_once):
     """In prediction mode nep.txt is an input rather than an output, so a mismatch is an error even
     though there is no nep.restart."""
     train_once(tmp_path, nep_command, 'nep', basis_size='6 6')
@@ -193,7 +212,7 @@ def test_prediction_with_mismatched_nep_txt_is_fatal(tmp_path, nep_command):
     assert 'nep.in is inconsistent with nep.txt.' in result.stderr
 
 
-def test_prediction_ignores_a_stale_restart(tmp_path, nep_command):
+def test_prediction_ignores_a_stale_restart(tmp_path, nep_command, train_once):
     """nep.restart is read only when resuming a training run, so a leftover one of the wrong length
     must not stop a prediction run that agrees with nep.txt."""
     number_of_variables = train_once(tmp_path, nep_command, 'nep')
@@ -205,7 +224,7 @@ def test_prediction_ignores_a_stale_restart(tmp_path, nep_command):
 
 
 @pytest.mark.parametrize('row_offset', [-96, -1, 96], ids=['96 short', '1 short', '96 long'])
-def test_restart_row_count_mismatch_is_fatal(tmp_path, nep_command, row_offset):
+def test_restart_row_count_mismatch_is_fatal(tmp_path, nep_command, row_offset, train_once):
     """The parameter count declared in nep.restart must match the model implied by nep.in."""
     number_of_variables = train_once(tmp_path, nep_command, 'nep')
     write_nep_restart(tmp_path, number_of_variables + row_offset)
@@ -215,7 +234,7 @@ def test_restart_row_count_mismatch_is_fatal(tmp_path, nep_command, row_offset):
     assert 'nep.restart: invalid parameter count.' in result.stderr
 
 
-def test_restart_row_count_is_checked_without_a_nep_txt(tmp_path, nep_command):
+def test_restart_row_count_is_checked_without_a_nep_txt(tmp_path, nep_command, train_once):
     """The restart parameter count is checked even when nep.txt has been deleted."""
     number_of_variables = train_once(tmp_path, nep_command, 'nep')
     write_nep_restart(tmp_path, number_of_variables + 96)
@@ -277,19 +296,32 @@ def test_prediction_of_a_tensor_model_with_mismatched_nep_txt_is_fatal(tmp_path,
     assert 'nep.in is inconsistent with nep.txt.' in result.stderr
 
 
-def train_tensor_model(directory, nep_command, name):
-    """Train the tensor model briefly, remove the nep.txt the run writes so that only its
-    nep.restart remains, and return the nep.in keywords of the run."""
-    write_tensor_prediction_inputs(directory, name)
-    keywords = dict(TENSOR_MODELS[name][1], prediction='0', generation='2', output_interval='1')
-    result = run_nep(directory, nep_command, keywords)
-    assert result.returncode == 0, result.stdout + result.stderr
-    (directory / 'nep.txt').unlink()
-    return keywords
+@pytest.fixture(scope='module')
+def train_tensor_model(tmp_path_factory):
+    """Share the immutable checkpoint for each tensor architecture."""
+    cache = {}
+
+    def prepare(directory, nep_command, name):
+        keywords = dict(TENSOR_MODELS[name][1], prediction='0', generation='2',
+                        output_interval='1', population='10', seed='1')
+        key = (nep_command, name)
+        if key not in cache:
+            source = tmp_path_factory.mktemp('tensor_model')
+            write_tensor_prediction_inputs(source, name)
+            result = run_nep(source, nep_command, keywords)
+            assert result.returncode == 0, result.stdout + result.stderr
+            cache[key] = source
+        for filename in ('train.xyz', 'nep.restart'):
+            shutil.copyfile(cache[key] / filename, directory / filename)
+        return keywords
+
+    return prepare
 
 
 @pytest.mark.parametrize('name', list(TENSOR_MODELS))
-def test_resume_of_a_tensor_model_with_matching_nep_restart_runs(tmp_path, nep_command, name):
+def test_resume_of_a_tensor_model_with_matching_nep_restart_runs(
+    tmp_path, nep_command, name, train_tensor_model
+):
     keywords = train_tensor_model(tmp_path, nep_command, name)
 
     result = run_nep(tmp_path, nep_command, keywords)
@@ -298,7 +330,7 @@ def test_resume_of_a_tensor_model_with_matching_nep_restart_runs(tmp_path, nep_c
 
 @pytest.mark.parametrize('name', list(TENSOR_MODELS))
 def test_resume_of_a_tensor_model_with_mismatched_nep_restart_is_fatal(
-    tmp_path, nep_command, name
+    tmp_path, nep_command, name, train_tensor_model
 ):
     """The parameter count of nep.restart is checked for every model type, so a tensor model resumed
     with another basis size stops instead of reading the leading rows of a larger model."""

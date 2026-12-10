@@ -511,27 +511,25 @@ def test_gcmc_works_with_other_thermostats(tmp_path, gpumd_command):
 
 
 @pytest.mark.parametrize(
-    'ensemble, pattern, expected',
+    'ensemble, checks',
     [
         (
             'nvt_ber 300 600 100',
-            r'initial temperature is (\S+) K\.\n\s*final temperature is (\S+) K\.',
-            [(300, 400), (400, 500), (500, 600)],
+            [(r'initial temperature is (\S+) K\.\n\s*final temperature is (\S+) K\.',
+              [(300, 400), (400, 500), (500, 600)])],
         ),
         (
             'npt_mttk temp 300 600 iso 0 3 tperiod 100 pperiod 1000',
-            r't_start is (\S+), t_stop is (\S+),',
-            [(300, 400), (400, 500), (500, 600)],
-        ),
-        (
-            'npt_mttk temp 300 600 iso 0 3 tperiod 100 pperiod 1000',
-            r'xx : p_start is (\S+), p_stop is (\S+),',
-            [(0, 1), (1, 2), (2, 3)],
+            [(r't_start is (\S+), t_stop is (\S+),',
+              [(300, 400), (400, 500), (500, 600)]),
+             (r'xx : p_start is (\S+), p_stop is (\S+),',
+              [(0, 1), (1, 2), (2, 3)])],
         ),
     ],
+    ids=['nvt_ber', 'npt_mttk'],
 )
 def test_gcmc_splits_the_ensemble_schedule_over_the_whole_run(
-    tmp_path, gpumd_command, ensemble, pattern, expected
+    tmp_path, gpumd_command, ensemble, checks
 ):
     result = _run(
         tmp_path,
@@ -540,8 +538,9 @@ def test_gcmc_splits_the_ensemble_schedule_over_the_whole_run(
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
-    targets = [tuple(map(float, match)) for match in re.findall(pattern, result.stdout)]
-    np.testing.assert_allclose(targets, expected)
+    for pattern, expected in checks:
+        targets = [tuple(map(float, match)) for match in re.findall(pattern, result.stdout)]
+        np.testing.assert_allclose(targets, expected)
 
 
 def test_gcmc_uses_the_first_potential(tmp_path, gpumd_command):

@@ -131,19 +131,26 @@ def test_pppm_spacing(
 PPPM_FORCE_ERROR_ESTIMATE_TOLERANCE = 0.25
 
 
+@pytest.fixture(scope='module')
+def _ewald_force_cache():
+    return {}
+
+
 @pytest.mark.parametrize('spacing', [0.5, 0.7, 1.0])
-def test_pppm_force_error_estimate(tmp_path, gpumd_command, spacing):
+def test_pppm_force_error_estimate(tmp_path, gpumd_command, spacing, _ewald_force_cache):
     atoms = make_bulk_water().repeat(3)
     model_path = MODELS_DIR / 'qnep_mode1_water.txt'
     stdout = _run_gpumd(tmp_path, model_path, atoms, f'pppm {spacing}', None, gpumd_command)
     estimate = float(re.search(r'PPPM force error estimate: (\S+) eV/A', stdout).group(1))
 
-    forces = {}
-    for kspace in [f'pppm {spacing}', 'ewald']:
+    if gpumd_command not in _ewald_force_cache:
         calc = GPUNEP(str(model_path), command=gpumd_command)
-        calc.single_point_parameters = calc.single_point_parameters + [('kspace', kspace)]
+        calc.single_point_parameters = calc.single_point_parameters + [('kspace', 'ewald')]
         atoms.calc = calc
-        forces[kspace] = atoms.get_forces()
-    difference = forces[f'pppm {spacing}'] - forces['ewald']
+        _ewald_force_cache[gpumd_command] = atoms.get_forces().copy()
+    calc = GPUNEP(str(model_path), command=gpumd_command)
+    calc.single_point_parameters = calc.single_point_parameters + [('kspace', f'pppm {spacing}')]
+    atoms.calc = calc
+    difference = atoms.get_forces() - _ewald_force_cache[gpumd_command]
     rms_difference = np.sqrt(np.mean(np.sum(difference**2, axis=1)))
     assert estimate == pytest.approx(rms_difference, rel=PPPM_FORCE_ERROR_ESTIMATE_TOLERANCE)

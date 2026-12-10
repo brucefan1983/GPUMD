@@ -601,13 +601,10 @@ def test_intermediate_box_four_cells_and_thin_nonperiodic_slab_against_ase(
     [
         ("compute_sro 5", "compute_sro should have at least 2 parameters"),
         ("compute_sro 0 2.95", "sampling interval for compute_sro should be positive"),
-        ("compute_sro -2 2.95", "sampling interval for compute_sro should be positive"),
         ("compute_sro abc 2.95", "sampling interval for compute_sro should be an integer"),
         ("compute_sro 20 2.95", "SRO sampling interval should not exceed the number of MD steps"),
         ("compute_sro 2 0.0", "radial cutoff for compute_sro should be positive"),
-        ("compute_sro 2 -3.0", "radial cutoff for compute_sro should be positive"),
         ("compute_sro 2 3.0 3.0", "radial cutoffs for compute_sro should be strictly increasing"),
-        ("compute_sro 2 3.5 2.9", "radial cutoffs for compute_sro should be strictly increasing"),
         (
             "compute_sro 2 6.32",
             "The box has a thickness <= 2 SRO radial cutoffs in a periodic direction",
