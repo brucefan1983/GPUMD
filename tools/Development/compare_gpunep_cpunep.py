@@ -9,7 +9,7 @@ corresponding dE/dQ term wasn't shifted to match, breaking the force chain rule 
 charge_mode 1/2) -- fixed in calorine commit bf5cac1 by mirroring GPUMD's own zero_mean_D_real
 (src/force/nep_charge/nep_charge.cu:608-635).
 
-Run directly: python3 scripts/compare_gpunep_cpunep.py
+Run directly: python3 tools/Development/compare_gpunep_cpunep.py
 """
 import sys
 from pathlib import Path
@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 from calorine.calculators import CPUNEP
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / 'tests/pytest'))
 
 import conftest  # noqa: E402

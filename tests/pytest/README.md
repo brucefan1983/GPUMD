@@ -166,9 +166,10 @@ and ignored by Git. Python and pytest caches are also ignored. These generated
 files can be removed when their diagnostics are no longer needed; keep the
 tracked models, structures and golden reference files.
 
-The `generate_*.py` and `generate_*.cpp` tools reproduce fixtures or generated
-headers. The `validate_*.py` and `validate_*.cu` tools provide additional runtime,
-multi-GPU and kernel checks; some are also imported by pytest tests. They are
+The `generate_*.py` tools reproduce test fixtures and independent references.
+Production header generators are in [Development tools](../../tools/Development/README.md).
+The `validate_*.py` tools provide additional executable-level runtime and
+multi-GPU checks; some are also imported by pytest tests. They are
 maintained test tools and are not all run by `pytest` discovery. Their additional
 dependencies are documented in the scripts.
 
@@ -266,37 +267,9 @@ time step and `dump_xyz ... precision double mass velocity force potential viria
 
 ## Spin validation
 
-See [SPIN_VALIDATION.md](SPIN_VALIDATION.md) for CPU checks, single-GPU model
-evaluation and training, integration/restart checks, and four-GPU comparisons.
+See [SPIN_VALIDATION.md](SPIN_VALIDATION.md) for single-GPU model evaluation
+and training, integration/restart checks, and four-GPU comparisons.
 It also documents how to run the ordinary GPUMD/NEP regression alongside spin checks.
-
-## Spin training precision
-
-From the repository root, with CUDA `nvcc` on `PATH` and an appropriate GPU
-selected in `CUDA_VISIBLE_DEVICES`:
-
-```bash
-python tests/pytest/validate_spin_ann_precision.py --arch sm_89
-```
-
-Choose `--arch` for the target GPU. This check compares the spin-private ANN
-accumulator with an independent host long-double oracle, including small energy
-differences and finite-difference derivatives for its supported single hidden layer.
-For training/restart/prediction and native/JIT checks, follow
-[Spin validation](SPIN_VALIDATION.md#training-prediction-and-restart). ANN-only precision is not a
-bound on geometry or descriptor rounding in a full potential evaluation.
-
-## Spin generated headers
-
-Regenerate with NumPy, Torch, e3nn and clang-format 17 on `PATH`:
-
-```bash
-python tests/pytest/generate_spin_tables.py
-c++ -std=c++14 -Isrc tests/pytest/generate_spin_md_layouts.cpp -o /path/to/generator
-/path/to/generator | clang-format --style=file > src/utilities/nep_spin/spin_md_layouts.cuh
-```
-
-Both outputs use the project license header and repository formatting.
 
 ## PLUMED path-integral bias tests
 

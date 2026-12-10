@@ -7,3 +7,12 @@ Cases cover a large orthogonal cell, periodic triclinic multiple-image neighbors
 Run native checks with `python3 tests/pytest/validate_spin_model.py --workdir /path/to/new/results` after building `src/gpumd` and `src/nep`. Override `GPUMD_COMMAND`/`NEP_COMMAND` to select binaries. Runtime checks need only the Python standard library, CUDA and these frozen fixtures.
 
 `c3l2s2_fege.nep` is a two-element runtime-driver fixture selected from the Fe/Bi ANN and type-pair coefficients of `c3l2s2.nep`, with the second element named Ge. It is not a separate numerical oracle. `model_large_box.xyz` supplies its four-atom geometry.
+
+`capacity_layouts.txt` freezes the model dimensions and projection-parameter
+counts for the 360 supported Spin configurations at GPUMD commit
+`2b348d9b0d5626d47dadd85e0ebcab1a22d4485a`. The six columns are channel count,
+maximum angular rank, spin order, SOC flag, magnetic descriptor dimension,
+and projection-parameter count (nine radial weights per channel). The counts
+are derived from the layout specification at that revision. The standalone
+capacity validator uses this read-only table to construct inputs for the
+public `gpumd` and `nep` executables; it does not compile layout code.

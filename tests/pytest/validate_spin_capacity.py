@@ -24,7 +24,6 @@ import json
 import random
 from pathlib import Path
 import numpy as np
-from test_spin_capacity import layout_rows
 from spin_force_helpers import run_case, max_error
 from validate_spin_model import execute, training_xyz
 from spin_training_helpers import columns
@@ -97,7 +96,13 @@ def main():
     parser.add_argument('--workdir', required=True, type=Path)
     args = parser.parse_args()
     root = args.workdir.resolve(); root.mkdir(parents=True, exist_ok=False)
-    rows = layout_rows(root)
+    layout_file = Path(__file__).parent / 'fixtures/nep_spin/capacity_layouts.txt'
+    rows = [tuple(map(int, line.split())) for line in layout_file.read_text().splitlines()
+            if line and not line.startswith('#')]
+    assert len(rows) == 360
+    assert len({row[:4] for row in rows}) == 360
+    assert sum(row[4] > 96 for row in rows) == 55
+    assert max(103 + row[4] for row in rows) == 339
     case = dict(types=['Fe']*4, cell=[24.,0.,0.,.7,25.,0.,.2,.6,26.],
                 positions=[[.2,.3,.4],[2.1,.5,.7],[.8,2.4,.6],[1.8,1.9,2.2]],
                 spins=[[.8,-.4,1.1],[-.5,.9,.3],[.2,.8,-.4],[-.7,.1,.2]],

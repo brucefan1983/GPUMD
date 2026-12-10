@@ -99,7 +99,7 @@ Check each model's documentation, intended application range, and citation requi
 
 ## Tools
 
-The [tools directory](tools/readme.md) contains auxiliary scripts for format conversion, structure preparation, dataset processing, and analysis. Its README also lists separately maintained packages related to GPUMD and NEP. Consult each tool's or package's documentation for dependencies, compatibility, and usage instructions.
+The [tools directory](tools/readme.md) contains auxiliary tools for format conversion, structure preparation, dataset processing, analysis, and software development. Its README also lists separately maintained packages related to GPUMD and NEP. Consult each tool's or package's documentation for dependencies, compatibility, and usage instructions.
 
 ## CPU version of NEP
 

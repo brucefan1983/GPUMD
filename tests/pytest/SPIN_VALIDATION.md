@@ -1,10 +1,8 @@
 # Spin validation
 
-Run commands from the repository root. Use Python with NumPy and pytest, a
-C++ compiler for the CPU checks, and CUDA for the GPU checks below. The CPU
-commands use `--noconftest` to avoid loading the ordinary suite's ASE/Calorine
-fixtures. GPU checks run the public executables through their input and output
-files.
+Run commands from the repository root. Use Python with NumPy and pytest,
+and a suitable GPU and toolkit. The checks run the public `gpumd` and `nep`
+executables through their normal input and output files.
 
 ## Build and environment
 
@@ -20,16 +18,6 @@ export RESULTS="$(mktemp -d /tmp/gpumd-spin-validation.XXXXXX)"
 Use a fresh build after changing compiler flags. Keep source and binary hashes,
 toolchain details, GPU allocation, logs, and numerical reports with the results
 outside the source tree. Use a new results directory for each validation run.
-
-## CPU checks
-
-```sh
-python3 -m pytest --noconftest -q \
-  tests/pytest/test_spin_model_format.py tests/pytest/test_spin_validation.py
-```
-
-These check the public model codec and finite numerical comparisons without a
-GPU. The codec check compiles with strict C++14.
 
 ## Single-GPU checks
 
@@ -75,8 +63,7 @@ These checks cover input validation, training/prediction and restart,
 native/JIT agreement at fixed parameters, descriptor scaling, magnetic losses,
 and response supervision. They check software behavior rather than convergence
 or predictive accuracy on unseen data. Keep model, seed, training budget, and
-GPU settings fixed when comparing revisions. For the separate ANN precision
-check, see [the pytest README](README.md#spin-training-precision).
+GPU settings fixed when comparing revisions.
 
 ### Integration and minimization
 
