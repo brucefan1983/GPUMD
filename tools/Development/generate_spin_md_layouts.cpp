@@ -12,8 +12,7 @@
     You should have received a copy of the GNU Lesser General Public License
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
-// Build with: c++ -std=c++14 -Isrc tools/Development/generate_spin_md_layouts.cpp -o /path/to/generator
-// Pipe stdout through clang-format --style=file to src/utilities/nep_spin/spin_md_layouts.cuh.
+// See tools/Development/README.md for build and regeneration commands.
 #include "main_nep/nep_spin/spin_compile.cuh"
 #include <iostream>
 int main()
