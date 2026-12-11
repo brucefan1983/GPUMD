@@ -34,6 +34,9 @@ GPUMD reads the following fields; other header fields are ignored.
      \boldsymbol{b} = b_x \boldsymbol{e}_x + b_y \boldsymbol{e}_y + b_z \boldsymbol{e}_z\\
      \boldsymbol{c} = c_x \boldsymbol{e}_x + c_y \boldsymbol{e}_y + c_z \boldsymbol{e}_z
 
+  For a diagonal cell matrix, all three diagonal elements must be strictly positive.
+  This restriction does not apply to non-diagonal cell matrices.
+
 * ``properties=property_name:data_type:number_of_columns:...`` (required): the names, types, and column counts of the per-atom data.
   Join successive properties with colons, in the order used on each atom line.
   ``S``, ``R``, and ``I`` denote strings, real numbers, and integers.

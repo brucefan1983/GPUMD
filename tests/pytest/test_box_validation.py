@@ -1,0 +1,89 @@
+"""Cell geometry validation and independent Lennard-Jones MIC checks."""
+
+import itertools
+import os
+import shutil
+import subprocess
+
+import numpy as np
+import pytest
+
+from input_validation_helpers import POTENTIAL, assert_rejected_input
+from tests.common.runtime import resolve_device_environment
+
+
+BOX_ERROR = 'Orthogonal box lengths must be positive.'
+PAIR_DISTANCE = 1.25
+RUN_INPUT = (POTENTIAL + 'ensemble nve\ntime_step 0\n'
+             'dump_xyz 1 state.xyz force potential precision double\nrun 1\n')
+
+
+def _write_inputs(tmp_path, cell):
+    directory = tmp_path / 'inputs'
+    directory.mkdir()
+    cell = np.asarray(cell, dtype=float)
+    # The nearest image of atom 1 relative to atom 0 lies across the a boundary.
+    fractional = np.array([[0.01, 0.2, 0.3], [1.01 - PAIR_DISTANCE / 30, 0.2, 0.3]])
+    positions = fractional @ cell
+    lattice = ' '.join(f'{v:.17g}' for v in cell.ravel())
+    rows = ['Ar ' + ' '.join(f'{v:.17g}' for v in position) + ' 0 0 0'
+            for position in positions]
+    model = directory / 'model.xyz'
+    model.write_text(
+        f'2\nLattice="{lattice}" pbc="T T T" '
+        'Properties=species:S:1:pos:R:3:vel:R:3\n' + '\n'.join(rows) + '\n',
+        encoding='utf-8',
+    )
+    potential = directory / 'potential.txt'
+    potential.write_text('lj 1 Ar\n1.0 1.0 2.0\n', encoding='utf-8')
+    return {'model.xyz': model, 'potential.txt': potential}
+
+
+@pytest.mark.parametrize('signs', [signs for signs in itertools.product((1, -1), repeat=3)
+                                   if signs != (1, 1, 1)])
+def test_negative_diagonal_cell_rejected(tmp_path, gpumd_command, signs):
+    inputs = _write_inputs(tmp_path, np.diag(30 * np.asarray(signs)))
+    run_dir = tmp_path / 'run'
+    run_dir.mkdir()
+    assert_rejected_input(run_dir, gpumd_command, RUN_INPUT, BOX_ERROR, inputs)
+
+
+@pytest.mark.parametrize('increment', ['-60 0 0', '-60 -60 0'])
+def test_change_box_rejects_negative_lengths(tmp_path, gpumd_command, increment):
+    inputs = _write_inputs(tmp_path, np.diag([30, 30, 30]))
+    run_dir = tmp_path / 'run'
+    run_dir.mkdir()
+    run_input = POTENTIAL + f'change_box {increment}\n' + RUN_INPUT[len(POTENTIAL):]
+    assert_rejected_input(run_dir, gpumd_command, run_input, BOX_ERROR, inputs)
+
+
+@pytest.mark.parametrize('cell', [
+    pytest.param([[30, 0, 0], [0, 30, 0], [0, 0, 30]], id='positive-diagonal'),
+    pytest.param([[0, 30, 0], [0, 0, 30], [30, 4, 0]], id='zero-diagonal-skew'),
+    pytest.param([[-30, 0, 0], [4, -30, 0], [0, 0, 30]], id='negative-diagonal-skew'),
+    pytest.param([[0, 30, 0], [30, 0, 0], [0, 0, 30]], id='left-handed-nondiagonal'),
+])
+def test_valid_cell_lj_energy_and_forces(tmp_path, gpumd_command, cell):
+    inputs = _write_inputs(tmp_path, cell)
+    run_dir = tmp_path / 'run'
+    run_dir.mkdir()
+    for name, source in inputs.items():
+        shutil.copyfile(source, run_dir / name)
+    (run_dir / 'run.in').write_text(RUN_INPUT, encoding='utf-8')
+    result = subprocess.run(
+        [gpumd_command], cwd=run_dir, capture_output=True, text=True, timeout=120,
+        env={**os.environ, **resolve_device_environment(None)},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    output = run_dir / 'state.xyz'
+    lines = output.read_text().splitlines()
+    assert len(lines) == 4 and lines[0].strip() == '2'
+    assert 'Properties=species:S:1:pos:R:3:forces:R:3:energy_atom:R:1' in lines[1]
+    values = np.loadtxt(output, skiprows=2, usecols=(4, 5, 6, 7), ndmin=2)
+    assert np.isfinite(values).all()
+    r = PAIR_DISTANCE
+    energy = 4 * (r**-12 - r**-6)
+    # Force on atom 0: (dU/dr) times the unit vector to the nearest image of atom 1.
+    force0 = -24 * (r**-7 - 2 * r**-13) * np.asarray(cell[0]) / 30
+    np.testing.assert_allclose(values[:, :3], [force0, -force0], rtol=2e-4, atol=1e-5)
+    np.testing.assert_allclose(values[:, 3], energy / 2, rtol=2e-4, atol=1e-5)
