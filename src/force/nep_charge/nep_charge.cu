@@ -281,8 +281,6 @@ NEP_Charge::NEP_Charge(const char* file_potential, const int num_atoms, const Ru
 
   // calculated parameters:
   rc = paramb_.rc_radial; // largest cutoff
-  paramb_.rcinv_radial = 1.0f / paramb_.rc_radial;
-  paramb_.rcinv_angular = 1.0f / paramb_.rc_angular;
   paramb_.num_types_sq = paramb_.num_types * paramb_.num_types;
 
   annmb_.num_para_ann = model.layout.number_of_variables_ann;
@@ -316,9 +314,6 @@ NEP_Charge::NEP_Charge(const char* file_potential, const int num_atoms, const Ru
     ewald_.initialize(charge_para_.alpha);
   }
   charge_para_.two_alpha_over_sqrt_pi = 2.0f * charge_para_.alpha / sqrt(float(PI));
-  charge_para_.A = erfc(float(PI)) / (paramb_.rc_radial * paramb_.rc_radial);
-  charge_para_.A += charge_para_.two_alpha_over_sqrt_pi * exp(-float(PI * PI)) / paramb_.rc_radial;
-  charge_para_.B = -erfc(float(PI)) / paramb_.rc_radial - charge_para_.A * paramb_.rc_radial;
   nep_data.D_real.resize(num_atoms);
   nep_data.charge.resize(num_atoms);
   nep_data.charge_derivative.resize(static_cast<size_t>(num_atoms) * annmb_.dim);
