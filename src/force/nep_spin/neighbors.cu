@@ -132,7 +132,7 @@ void NEP_Spin::Neighbors::initialize(double rc, int atoms, int capacity)
   valid_ = false;
   const double buffered = rc + skin_;
   capacity_ = capacity * buffered * buffered * buffered / (rc * rc * rc);
-  if (NN.size() != atoms) {
+  if (NN.size() != static_cast<size_t>(atoms)) {
     NN.resize(atoms);
     cell_count_.resize(atoms);
     cell_sum_.resize(atoms);

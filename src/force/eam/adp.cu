@@ -135,13 +135,13 @@ void ADP::ensure_capacity(int number_of_atoms)
     return;
   }
 
-  auto ensure_int_capacity = [](GPU_Vector<int>& vec, int required) {
+  auto ensure_int_capacity = [](GPU_Vector<int>& vec, size_t required) {
     if (vec.size() < required) {
       vec.resize(required);
     }
   };
 
-  auto ensure_double_capacity = [](GPU_Vector<double>& vec, int required) {
+  auto ensure_double_capacity = [](GPU_Vector<double>& vec, size_t required) {
     if (vec.size() < required) {
       vec.resize(required);
     }
@@ -153,7 +153,7 @@ void ADP::ensure_capacity(int number_of_atoms)
   ensure_int_capacity(adp_data_.cell_contents, number_of_atoms);
 
   const int neighbor_capacity = number_of_atoms * ADP_MAX_NEIGHBORS;
-  if (adp_data_.NL.size() < neighbor_capacity) {
+  if (adp_data_.NL.size() < static_cast<size_t>(neighbor_capacity)) {
     adp_data_.NL.resize(neighbor_capacity);
   }
 

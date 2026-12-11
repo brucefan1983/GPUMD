@@ -90,7 +90,7 @@ void NEP_Charge_VDW::check_need_bec(const RunInput& run_input)
       }
 
       if (tokens[0] == "dump_xyz" || tokens[0] == "dump_netcdf") {
-        for (int n = 3; n < tokens.size(); ++n) {
+        for (size_t n = 3; n < tokens.size(); ++n) {
           if (tokens[n] == "bec") {
             need_bec_ = true;
             break;
@@ -2000,7 +2000,7 @@ void NEP_Charge_VDW::compute(
   if (is_small_box) {
     neighbor_manager_.invalidate();
     // update small_box_data
-    if (small_box_data.NN_radial.size() != N) {
+    if (small_box_data.NN_radial.size() != static_cast<size_t>(N)) {
       const int big_neighbor_size = 2000;
       const int size_x12 = N * big_neighbor_size;
 

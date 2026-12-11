@@ -464,7 +464,7 @@ static void find_cell_list(
   const int N_cells = num_bins[0] * num_bins[1] * num_bins[2];
 
   // number of cells is allowed to be larger than the number of atoms
-  if (N_cells > cell_count.size()) {
+  if (static_cast<size_t>(N_cells) > cell_count.size()) {
     cell_count.resize(N_cells);
     cell_count_sum.resize(N_cells);
   }
@@ -1301,9 +1301,9 @@ void NEP_MULTIGPU::compute_impl(
       partition_direction_ = 1;
     }
   }
+  const int N_cells = num_bins[0] * num_bins[1] * num_bins[2];
   int num_bins_longitudinal = num_bins[partition_direction_] / paramb_.num_gpus;
-  int num_bins_transverse =
-    (num_bins[0] * num_bins[1] * num_bins[2]) / num_bins[partition_direction_];
+  int num_bins_transverse = N_cells / num_bins[partition_direction_];
 
   if (num_bins_longitudinal < 10) {
     printf("The longest direction has less than 5 times of the NEP cutoff per GPU.\n");
@@ -1324,14 +1324,12 @@ void NEP_MULTIGPU::compute_impl(
     nep_temp_data_.cell_count_sum,
     nep_temp_data_.cell_contents);
 
-  if (num_bins[0] * num_bins[1] * num_bins[2] > nep_temp_data_.cell_count_sum_cpu.size()) {
-    nep_temp_data_.cell_count_sum_cpu.resize(num_bins[0] * num_bins[1] * num_bins[2]);
+  if (static_cast<size_t>(N_cells) > nep_temp_data_.cell_count_sum_cpu.size()) {
+    nep_temp_data_.cell_count_sum_cpu.resize(N_cells);
   }
 
   nep_temp_data_.cell_count_sum.copy_to_host_async(
-    nep_temp_data_.cell_count_sum_cpu.data(),
-    num_bins[0] * num_bins[1] * num_bins[2],
-    nep_data_[0].stream);
+    nep_temp_data_.cell_count_sum_cpu.data(), N_cells, nep_data_[0].stream);
   CHECK(gpuStreamSynchronize(nep_data_[0].stream));
 
   for (int gpu = 0; gpu < paramb_.num_gpus; ++gpu) {

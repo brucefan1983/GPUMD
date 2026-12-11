@@ -1405,15 +1405,15 @@ void NEP_Spin::resize_domain(int num_atoms)
   small_box_initialized_ = false;
   neighbor_.initialize(rc, num_atoms_, input_neighbor_capacity_);
   model_.neighbor_capacity = neighbor_.get_capacity();
-  const std::size_t slots =
-    static_cast<std::size_t>(num_atoms_) * static_cast<std::size_t>(model_.neighbor_capacity);
-  if (data_.NN_radial.size() != (num_atoms_)) {
+  const auto atom_count = static_cast<std::size_t>(num_atoms_);
+  const std::size_t slots = atom_count * static_cast<std::size_t>(model_.neighbor_capacity);
+  if (data_.NN_radial.size() != atom_count) {
     data_.NN_radial.resize(num_atoms_);
   }
-  if (data_.NN_angular.size() != (num_atoms_)) {
+  if (data_.NN_angular.size() != atom_count) {
     data_.NN_angular.resize(num_atoms_);
   }
-  if (data_.NN_spin.size() != (num_atoms_)) {
+  if (data_.NN_spin.size() != atom_count) {
     data_.NN_spin.resize(num_atoms_);
   }
   if (data_.NL_radial.size() != (slots)) {

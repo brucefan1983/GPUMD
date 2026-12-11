@@ -177,7 +177,7 @@ static void find_cell_list(
   const int N_cells = num_bins[0] * num_bins[1] * num_bins[2];
 
   // number of cells is allowed to be larger than the number of atoms
-  if (N_cells > cell_count.size()) {
+  if (static_cast<size_t>(N_cells) > cell_count.size()) {
     cell_count.resize(N_cells);
     cell_count_sum.resize(N_cells);
   }
@@ -319,7 +319,7 @@ void NEP_Spin_MultiGPU::Domain::resize(int count)
 {
   if (type.size() == size_t(count))
     return;
-  if (type.size() != (count)) {
+  if (type.size() != static_cast<size_t>(count)) {
     type.resize(count);
   }
   if (position.size() != (size_t(count) * 3)) {
@@ -328,7 +328,7 @@ void NEP_Spin_MultiGPU::Domain::resize(int count)
   if (spin.size() != (size_t(count) * 3)) {
     spin.resize(size_t(count) * 3);
   }
-  if (energy.size() != (count)) {
+  if (energy.size() != static_cast<size_t>(count)) {
     energy.resize(count);
   }
   if (force.size() != (size_t(count) * 3)) {
@@ -474,7 +474,7 @@ void NEP_Spin_MultiGPU::compute(
     CHECK(gpuSetDevice(gpu));
     dom.resize(dom.size);
     CHECK(gpuSetDevice(0));
-    if (packed_type_.size() != (dom.size)) {
+    if (packed_type_.size() != static_cast<size_t>(dom.size)) {
       packed_type_.resize(dom.size);
     }
     if (packed_position_.size() != (size_t(dom.size) * 3)) {

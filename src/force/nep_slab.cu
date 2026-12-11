@@ -202,8 +202,9 @@ void NEP_Slab::prepare(const int N, const Box& box, const GPU_Vector<double>& po
     PRINT_INPUT_ERROR("Slab orthogonal box lengths must be positive.");
   }
   const int blocks = reduction_blocks(N);
-  if (partial_.size() < 3 * blocks) {
-    partial_.resize(3 * blocks);
+  const size_t partial_size = 3 * static_cast<size_t>(blocks);
+  if (partial_.size() < partial_size) {
+    partial_.resize(partial_size);
   }
   if (totals_.size() == 0) {
     totals_.resize(3);

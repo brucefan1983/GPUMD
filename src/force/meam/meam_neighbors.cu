@@ -538,7 +538,7 @@ int MeamNeighborList::get_candidate_capacity(
     cells *= bins[axis];
   }
   const int blocks = (n - 1) / block_size + 1;
-  if (cells > cell_counts_.size()) {
+  if (static_cast<size_t>(cells) > cell_counts_.size()) {
     cell_counts_.resize(cells);
   }
   CHECK(gpuMemset(cell_counts_.data(), 0, sizeof(int) * cells));
@@ -561,10 +561,10 @@ int MeamNeighborList::get_candidate_capacity(
   }
   if (capacity > sort_limit) {
     // The shared builder grows its offset buffer only when its count buffer grows.
-    if (cells > cell_offsets_.size()) {
+    if (static_cast<size_t>(cells) > cell_offsets_.size()) {
       cell_offsets_.resize(cells);
     }
-    if (n > cell_atoms_.size()) {
+    if (static_cast<size_t>(n) > cell_atoms_.size()) {
       cell_atoms_.resize(n);
     }
     find_cell_list(
