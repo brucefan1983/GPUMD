@@ -383,10 +383,10 @@ double Ensemble_MTTK::get_delta(const int step, const int number_of_steps)
 void Ensemble_MTTK::get_target_temp(
   const int step,
   const int number_of_steps,
-  const std::vector<Group>& group,
-  const Box& box,
-  const Atom& atom,
-  GPU_Vector<double>& thermo)
+  const std::vector<Group>&,
+  const Box&,
+  const Atom&,
+  GPU_Vector<double>&)
 {
   t_target = t_start + (t_stop - t_start) * get_delta(step, number_of_steps);
 }
@@ -394,10 +394,10 @@ void Ensemble_MTTK::get_target_temp(
 void Ensemble_MTTK::get_target_pressure(
   const int step,
   const int number_of_steps,
-  const std::vector<Group>& group,
+  const std::vector<Group>&,
   const Box& box,
-  const Atom& atom,
-  GPU_Vector<double>& thermo)
+  const Atom&,
+  GPU_Vector<double>&)
 {
   double delta = get_delta(step, number_of_steps);
   for (int x = 0; x < 3; x++) {
@@ -908,7 +908,7 @@ void Ensemble_MTTK::initialize_before_first_step(
 }
 
 void Ensemble_MTTK::compute1(
-  const double time_step,
+  const double,
   const int step,
   const int number_of_steps,
   const std::vector<Group>& group,
@@ -943,14 +943,14 @@ void Ensemble_MTTK::compute1(
 }
 
 void Ensemble_MTTK::compute2(
-  const double time_step,
-  const int step,
-  const int number_of_steps,
+  const double,
+  const int,
+  const int,
   const std::vector<Group>& group,
   Box& box,
   Atom& atom,
   GPU_Vector<double>& thermo,
-  Force& force)
+  Force&)
 {
   velocity_verlet_v(dt_, group, atom);
 

@@ -199,7 +199,7 @@ double Ensemble_TI_Nep::get_pe_nep2(const int number_of_atoms)
 
 Ensemble_TI_Nep::~Ensemble_TI_Nep(void) { close_output_file(false); }
 
-void Ensemble_TI_Nep::finalize_run(const Atom& atom, const Box& box)
+void Ensemble_TI_Nep::finalize_run(const Atom&, const Box&)
 {
   FILE* yaml_file = my_fopen("ti_nep.yaml", "w");
   fprintf(yaml_file, "F_diff: %.16e\n", F_diff_);

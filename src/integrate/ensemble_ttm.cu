@@ -1218,12 +1218,12 @@ void Ensemble_TTM::update_electron_temperature(const double time_step, const int
 
 void Ensemble_TTM::compute1(
   const double time_step,
-  const int step,
-  const int number_of_steps,
+  const int,
+  const int,
   const std::vector<Group>& group,
   Box& box,
   Atom& atom,
-  GPU_Vector<double>& thermo)
+  GPU_Vector<double>&)
 {
   update_box_geometry(box);
 
@@ -1246,12 +1246,12 @@ void Ensemble_TTM::compute1(
 void Ensemble_TTM::compute2(
   const double time_step,
   const int step,
-  const int number_of_steps,
+  const int,
   const std::vector<Group>& group,
   Box& box,
   Atom& atom,
   GPU_Vector<double>& thermo,
-  Force& force)
+  Force&)
 {
   update_box_geometry(box);
 

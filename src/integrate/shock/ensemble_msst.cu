@@ -320,7 +320,7 @@ void Ensemble_MSST::initialize_before_first_step(
 }
 
 void Ensemble_MSST::compute1(
-  const double time_step,
+  const double,
   const int step,
   const int number_of_steps,
   const std::vector<Group>& group,
@@ -379,14 +379,14 @@ void Ensemble_MSST::compute1(
 }
 
 void Ensemble_MSST::compute2(
-  const double time_step,
-  const int step,
-  const int number_of_steps,
+  const double,
+  const int,
+  const int,
   const std::vector<Group>& group,
   Box& box,
   Atom& atom,
   GPU_Vector<double>& thermo,
-  Force& force)
+  Force&)
 {
   get_conserved(box, group, atom, thermo);
   msst_v(atom);

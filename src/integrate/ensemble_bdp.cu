@@ -249,12 +249,12 @@ void Ensemble_BDP::integrate_heat_bdp_2(
 
 void Ensemble_BDP::compute1(
   const double time_step,
-  const int step,
-  const int number_of_steps,
+  const int,
+  const int,
   const std::vector<Group>& group,
-  Box& box,
+  Box&,
   Atom& atom,
-  GPU_Vector<double>& thermo)
+  GPU_Vector<double>&)
 {
   velocity_verlet(
     true,
@@ -268,13 +268,13 @@ void Ensemble_BDP::compute1(
 
 void Ensemble_BDP::compute2(
   const double time_step,
-  const int step,
-  const int number_of_steps,
+  const int,
+  const int,
   const std::vector<Group>& group,
   Box& box,
   Atom& atom,
   GPU_Vector<double>& thermo,
-  Force& force)
+  Force&)
 {
   if (type == EnsembleType::NVT_BDP) {
     integrate_nvt_bdp_2(

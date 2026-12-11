@@ -208,7 +208,7 @@ void Ensemble_TI_AS::initialize_before_first_step(
 
 void Ensemble_TI_AS::get_target_pressure(
   const int step,
-  const int number_of_steps,
+  const int,
   const std::vector<Group>& group,
   const Box& box,
   const Atom& atom,

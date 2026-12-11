@@ -1237,12 +1237,12 @@ void Ensemble_PIMD::langevin(const double time_step, Atom& atom)
 
 void Ensemble_PIMD::compute1(
   const double time_step,
-  const int step,
-  const int number_of_steps,
-  const std::vector<Group>& group,
+  const int,
+  const int,
+  const std::vector<Group>&,
   Box& box,
   Atom& atom,
-  GPU_Vector<double>& thermo)
+  GPU_Vector<double>&)
 {
   omega_n_ = number_of_beads_ * K_B * temperature / HBAR;
   update_eco_modes();
@@ -1288,13 +1288,13 @@ void Ensemble_PIMD::compute1(
 
 void Ensemble_PIMD::compute2(
   const double time_step,
-  const int step,
-  const int number_of_steps,
-  const std::vector<Group>& group,
+  const int,
+  const int,
+  const std::vector<Group>&,
   Box& box,
   Atom& atom,
   GPU_Vector<double>& thermo,
-  Force& force)
+  Force&)
 {
   omega_n_ = number_of_beads_ * K_B * temperature / HBAR;
 

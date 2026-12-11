@@ -304,11 +304,11 @@ void Ensemble_TI_RS::find_lambda(
 
 void Ensemble_TI_RS::get_target_pressure(
   const int step,
-  const int number_of_steps,
-  const std::vector<Group>& group,
+  const int,
+  const std::vector<Group>&,
   const Box& box,
-  const Atom& atom,
-  GPU_Vector<double>& thermo)
+  const Atom&,
+  GPU_Vector<double>&)
 {
   for (int ii = 0; ii < 3; ii++) {
     p_target_[ii][ii] = p_start_[ii][ii] * lambda_;
