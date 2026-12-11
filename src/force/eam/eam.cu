@@ -127,24 +127,30 @@ void EAM::initialize_eam2006dai(FILE* fid)
 
 EAM::~EAM() = default;
 
+// Compute x^19 directly to avoid 0/0 in the derivatives at x = 0.
+static __device__ __forceinline__ void find_power_19_and_20(const float x, float& x19, float& x20)
+{
+  const float x2 = x * x;
+  const float x4 = x2 * x2;
+  const float x16 = x4 * x4 * x4 * x4;
+  x19 = x16 * x2 * x;
+  x20 = x4 * x16;
+}
+
 // pair function (phi and phip have been intentionally halved here)
 static __device__ void
 find_phi(const EAM2004Zhou& eam, const int type, const float d12, float& phi, float& phip)
 {
   float r_ratio = d12 * eam.re_inv[type];
-  float tmp1 = (r_ratio - eam.kappa[type]) * (r_ratio - eam.kappa[type]);   // 2
-  tmp1 *= tmp1;                                                             // 4
-  tmp1 *= tmp1 * tmp1 * tmp1 * tmp1;                                        // 20
-  float tmp2 = (r_ratio - eam.lambda[type]) * (r_ratio - eam.lambda[type]); // 2
-  tmp2 *= tmp2;                                                             // 4
-  tmp2 *= tmp2 * tmp2 * tmp2 * tmp2;                                        // 20
-  float phi1 = 0.5f * eam.A[type] * exp(-eam.alpha[type] * (r_ratio - 1.0f)) / (1.0f + tmp1);
-  float phi2 = 0.5f * eam.B[type] * exp(-eam.beta[type] * (r_ratio - 1.0f)) / (1.0f + tmp2);
+  float x19_kappa, x20_kappa;
+  float x19_lambda, x20_lambda;
+  find_power_19_and_20(r_ratio - eam.kappa[type], x19_kappa, x20_kappa);
+  find_power_19_and_20(r_ratio - eam.lambda[type], x19_lambda, x20_lambda);
+  float phi1 = 0.5f * eam.A[type] * exp(-eam.alpha[type] * (r_ratio - 1.0f)) / (1.0f + x20_kappa);
+  float phi2 = 0.5f * eam.B[type] * exp(-eam.beta[type] * (r_ratio - 1.0f)) / (1.0f + x20_lambda);
   phi = phi1 - phi2;
-  phip = (phi2 * eam.re_inv[type]) *
-           (eam.beta[type] + 20.0f * tmp2 / (r_ratio - eam.lambda[type]) / (1.0f + tmp2)) -
-         (phi1 * eam.re_inv[type]) *
-           (eam.alpha[type] + 20.0f * tmp1 / (r_ratio - eam.kappa[type]) / (1.0f + tmp1));
+  phip = (phi2 * eam.re_inv[type]) * (eam.beta[type] + 20.0f * x19_lambda / (1.0f + x20_lambda)) -
+         (phi1 * eam.re_inv[type]) * (eam.alpha[type] + 20.0f * x19_kappa / (1.0f + x20_kappa));
 }
 
 // density function f(r)
@@ -161,24 +167,20 @@ static __device__ void find_f(const EAM2004Zhou& eam, const int type, const floa
 static __device__ void find_fp(const EAM2004Zhou& eam, const int type, const float d12, float& fp)
 {
   float r_ratio = d12 * eam.re_inv[type];
-  float tmp = (r_ratio - eam.lambda[type]) * (r_ratio - eam.lambda[type]); // 2
-  tmp *= tmp;                                                              // 4
-  tmp *= tmp * tmp * tmp * tmp;                                            // 20
-  float f = eam.fe[type] * exp(-eam.beta[type] * (r_ratio - 1.0f)) / (1.0f + tmp);
-  fp = -(f * eam.re_inv[type]) *
-       (eam.beta[type] + 20.0f * tmp / (r_ratio - eam.lambda[type]) / (1.0f + tmp));
+  float x19, x20;
+  find_power_19_and_20(r_ratio - eam.lambda[type], x19, x20);
+  float f = eam.fe[type] * exp(-eam.beta[type] * (r_ratio - 1.0f)) / (1.0f + x20);
+  fp = -(f * eam.re_inv[type]) * (eam.beta[type] + 20.0f * x19 / (1.0f + x20));
 }
 
 static __device__ void
 find_f_and_fp(const EAM2004Zhou& eam, const int type, const float d12, float& f, float& fp)
 {
   float r_ratio = d12 * eam.re_inv[type];
-  float tmp = (r_ratio - eam.lambda[type]) * (r_ratio - eam.lambda[type]); // 2
-  tmp *= tmp;                                                              // 4
-  tmp *= tmp * tmp * tmp * tmp;                                            // 20
-  f = eam.fe[type] * exp(-eam.beta[type] * (r_ratio - 1.0f)) / (1.0f + tmp);
-  fp = -(f * eam.re_inv[type]) *
-       (eam.beta[type] + 20.0f * tmp / (r_ratio - eam.lambda[type]) / (1.0f + tmp));
+  float x19, x20;
+  find_power_19_and_20(r_ratio - eam.lambda[type], x19, x20);
+  f = eam.fe[type] * exp(-eam.beta[type] * (r_ratio - 1.0f)) / (1.0f + x20);
+  fp = -(f * eam.re_inv[type]) * (eam.beta[type] + 20.0f * x19 / (1.0f + x20));
 }
 
 // pair function for EAM2004Zhou
