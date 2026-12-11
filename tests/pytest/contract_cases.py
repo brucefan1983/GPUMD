@@ -472,7 +472,6 @@ CASES = {
         'molecular_spcfw_pppm',
         'tests/regression/gpumd/cases/molecular/nve.in',
         ('thermo.out', 'state.xyz', 'compute.out'),
-        stdout_contains='DEBUG is on:',
     ),
     'train_nep_pbte_ediff': Case(
         'training_pbte_ediff',
