@@ -269,7 +269,7 @@ Electron_Stop::Electron_Stop(
   stopping_power_cpu_.resize(num_points_ * num_types);
   for (int n = 0; n < num_points_; ++n) {
     std::vector<std::string> line_tokens = get_tokens(input);
-    if (line_tokens.size() != num_types) {
+    if (line_tokens.size() != static_cast<size_t>(num_types)) {
       PRINT_INPUT_ERROR("Number of values does not match with the number of elements.");
     }
     for (int t = 0; t < num_types; ++t) {

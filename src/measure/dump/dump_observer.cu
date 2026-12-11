@@ -355,10 +355,10 @@ void Dump_Observer::write_exyz(
 
 void Dump_Observer::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
-  for (int i = 0; i < exyz_files_.size(); i++) {
-    fclose(exyz_files_[i]);
+  for (auto* fid : exyz_files_) {
+    fclose(fid);
   }
-  for (int i = 0; i < thermo_files_.size(); i++) {
-    fclose(thermo_files_[i]);
+  for (auto* fid : thermo_files_) {
+    fclose(fid);
   }
 }

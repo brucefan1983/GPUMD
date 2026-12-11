@@ -67,7 +67,7 @@ int XYZ_Record::get_property_offset(
 {
   int offset = 0;
   int result = -1;
-  for (int k = 0; k < properties.size() / 3; ++k) {
+  for (size_t k = 0; k < properties.size() / 3; ++k) {
     const int count =
       get_int_from_token(properties[k * 3 + 2], filename.c_str(), comment_line_number);
     if (properties[k * 3] == name || (alternative && properties[k * 3] == alternative)) {
@@ -87,11 +87,11 @@ int XYZ_Record::get_property_offset(
   return result;
 }
 
-void XYZ_Record::validate_array(int first, int count) const
+void XYZ_Record::validate_array(size_t first, size_t count) const
 {
   const std::string prefix = tokens[first].substr(0, tokens[first].find('=') + 1);
   const std::string name = prefix.substr(0, prefix.size() - 1);
-  for (int n = 0; n < tokens.size(); ++n) {
+  for (size_t n = 0; n < tokens.size(); ++n) {
     if (n != first && tokens[n].compare(0, prefix.size(), prefix) == 0) {
       xyz_input_error(*this, "Duplicate " + name + " field.");
     }
@@ -103,7 +103,7 @@ void XYZ_Record::validate_array(int first, int count) const
     tokens[first + count - 1].back() != '"') {
     xyz_input_error(*this, message);
   }
-  for (int n = 0; n < count; ++n) {
+  for (size_t n = 0; n < count; ++n) {
     std::string value = tokens[first + n].substr(n == 0 ? prefix.size() + 1 : 0);
     if (n == count - 1) {
       value.pop_back();
@@ -151,7 +151,7 @@ bool XYZ_Reader::read(XYZ_Record& record)
   }
   int num_columns = 0;
   record.properties = get_properties(record);
-  for (int k = 0; k < record.properties.size() / 3; ++k) {
+  for (size_t k = 0; k < record.properties.size() / 3; ++k) {
     const int count = get_int_from_token(record.properties[k * 3 + 2], filename_.c_str(), line_);
     if (count <= 0 || count > INT_MAX - num_columns) {
       xyz_input_error(
@@ -163,7 +163,7 @@ bool XYZ_Reader::read(XYZ_Record& record)
   for (auto& atom : record.atoms) {
     atom = get_tokens(input_);
     ++line_;
-    if (atom.size() != num_columns) {
+    if (atom.size() != static_cast<size_t>(num_columns)) {
       PRINT_INPUT_ERROR("Number of items for an atom line mismatches properties.");
     }
   }

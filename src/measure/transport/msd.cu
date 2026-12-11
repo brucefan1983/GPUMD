@@ -516,7 +516,7 @@ void MSD::parse(const std::vector<std::string>& tokens, const std::vector<Group>
       if (grouping_method_ < 0) {
         PRINT_INPUT_ERROR("Grouping method should >= 0.");
       }
-      if (grouping_method_ >= groups.size()) {
+      if (static_cast<size_t>(grouping_method_) >= groups.size()) {
         PRINT_INPUT_ERROR("Grouping method should < number of grouping methods.");
       }
       printf("    will compute MSD for all groups in grouping %d.\n", grouping_method_);

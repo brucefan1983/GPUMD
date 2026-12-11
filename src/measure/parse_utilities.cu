@@ -46,7 +46,7 @@ void parse_group(
   if (grouping_method < 0) {
     PRINT_INPUT_ERROR("Grouping method should >= 0.");
   }
-  if (grouping_method >= groups.size()) {
+  if (static_cast<size_t>(grouping_method) >= groups.size()) {
     PRINT_INPUT_ERROR("Grouping method should < number of grouping methods.");
   }
 

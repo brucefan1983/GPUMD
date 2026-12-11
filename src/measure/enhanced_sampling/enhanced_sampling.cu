@@ -53,7 +53,7 @@ static bool enhanced_sampling_valid_name(const std::string& name)
   if (!(std::isalpha(first) || name[0] == '_')) {
     return false;
   }
-  for (int index = 1; index < name.size(); ++index) {
+  for (size_t index = 1; index < name.size(); ++index) {
     const unsigned char character = static_cast<unsigned char>(name[index]);
     if (!(std::isalnum(character) || name[index] == '_')) {
       return false;

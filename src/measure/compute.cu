@@ -597,7 +597,7 @@ void Compute::parse(const std::vector<std::string>& tokens, const std::vector<Gr
   if (grouping_method < 0) {
     PRINT_INPUT_ERROR("grouping method should >= 0.");
   }
-  if (grouping_method >= group.size()) {
+  if (static_cast<size_t>(grouping_method) >= group.size()) {
     PRINT_INPUT_ERROR("grouping method exceeds the bound.");
   }
 

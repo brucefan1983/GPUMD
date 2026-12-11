@@ -225,8 +225,7 @@ double _factorial(int n)
 void _init_clebsch_gordan(std::vector<double>& cglist, const std::vector<int>& llist)
 {
   int idxcg_count{0};
-  for (int il = 0; il < llist.size(); il++) {
-    const int l = llist[il];
+  for (const int l : llist) {
     for (int m1 = 0; m1 < 2 * l + 1; m1++) {
       int aa2 = m1 - l;
       for (int m2 = std::max(0, l - m1); m2 < std::min(2 * l + 1, 3 * l - m1 + 1); m2++) {
@@ -260,8 +259,7 @@ void _init_clebsch_gordan(std::vector<double>& cglist, const std::vector<int>& l
 int _get_idx(const std::vector<int>& llist)
 {
   int idxcg_count{0};
-  for (int il = 0; il < llist.size(); il++) {
-    const int l = llist[il];
+  for (const int l : llist) {
     for (int m1 = 0; m1 < 2 * l + 1; m1++) {
       for (int m2 = std::max(0, l - m1); m2 < std::min(2 * l + 1, 3 * l - m1 + 1); m2++) {
         idxcg_count++;

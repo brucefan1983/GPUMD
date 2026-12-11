@@ -86,7 +86,7 @@ void Dump_CG::parse(const std::vector<std::string>& tokens, std::vector<Group>& 
   if (grouping_method_ < 0) {
     PRINT_INPUT_ERROR("grouping method should >= 0.");
   }
-  if (grouping_method_ >= group.size()) {
+  if (static_cast<size_t>(grouping_method_) >= group.size()) {
     PRINT_INPUT_ERROR("grouping method should < number of grouping methods.");
   }
 

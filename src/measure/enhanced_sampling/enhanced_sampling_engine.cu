@@ -155,8 +155,8 @@ void EnhancedSamplingEngine::prepare(const int number_of_atoms)
   }
 
   number_of_atoms_ = number_of_atoms;
-  for (int cv_index = 0; cv_index < cvs_.size(); ++cv_index) {
-    cvs_[cv_index]->prepare(number_of_atoms_);
+  for (const auto& cv : cvs_) {
+    cv->prepare(number_of_atoms_);
   }
 
   cv_values_.resize(cvs_.size());
@@ -184,13 +184,13 @@ void EnhancedSamplingEngine::calculate(const Box& box, Atom& atom, const bool co
   cv_derivatives_.fill(0.0);
   total_bias_virial_.fill(0.0);
 
-  for (int cv_index = 0; cv_index < cvs_.size(); ++cv_index) {
+  for (size_t cv_index = 0; cv_index < cvs_.size(); ++cv_index) {
     cvs_[cv_index]->compute(box, atom.position_per_atom, cv_values_.data() + cv_index);
   }
 
   // These kernels are launched in the default stream. Their order is what
   // makes plain += safe when biases share a CV or CVs share atoms.
-  for (int bias_index = 0; bias_index < biases_.size(); ++bias_index) {
+  for (size_t bias_index = 0; bias_index < biases_.size(); ++bias_index) {
     biases_[bias_index]->evaluate(
       cv_values_.data(),
       cv_derivatives_.data(),
@@ -202,7 +202,7 @@ void EnhancedSamplingEngine::calculate(const Box& box, Atom& atom, const bool co
     static_cast<int>(biases_.size()), bias_energies_.data(), total_bias_energy_.data());
   GPU_CHECK_KERNEL
 
-  for (int cv_index = 0; cv_index < cvs_.size(); ++cv_index) {
+  for (size_t cv_index = 0; cv_index < cvs_.size(); ++cv_index) {
     cvs_[cv_index]->add_force_virial(
       cv_derivatives_.data() + cv_index,
       atom.force_per_atom,
@@ -225,8 +225,8 @@ void EnhancedSamplingEngine::calculate(const Box& box, Atom& atom, const bool co
 
 void EnhancedSamplingEngine::check()
 {
-  for (int cv_index = 0; cv_index < cvs_.size(); ++cv_index) {
-    cvs_[cv_index]->check();
+  for (const auto& cv : cvs_) {
+    cv->check();
   }
 }
 
@@ -236,21 +236,17 @@ void EnhancedSamplingEngine::write_header(FILE* fid) const
   fprintf(fid, "# format_version 1\n");
   fprintf(fid, "# units distance=A energy=eV derivative=eV/A virial=eV\n");
   fprintf(fid, "# columns step");
-  for (int cv_index = 0; cv_index < cvs_.size(); ++cv_index) {
-    fprintf(fid, " cv_%s", cvs_[cv_index]->get_name().c_str());
+  for (const auto& cv : cvs_) {
+    fprintf(fid, " cv_%s", cv->get_name().c_str());
   }
-  for (int bias_index = 0; bias_index < biases_.size(); ++bias_index) {
-    fprintf(fid, " bias_%s", biases_[bias_index]->get_name().c_str());
+  for (const auto& bias : biases_) {
+    fprintf(fid, " bias_%s", bias->get_name().c_str());
   }
-  for (int bias_index = 0; bias_index < biases_.size(); ++bias_index) {
-    fprintf(
-      fid,
-      " dbias_%s_d_%s",
-      biases_[bias_index]->get_name().c_str(),
-      biases_[bias_index]->get_argument_name().c_str());
+  for (const auto& bias : biases_) {
+    fprintf(fid, " dbias_%s_d_%s", bias->get_name().c_str(), bias->get_argument_name().c_str());
   }
-  for (int cv_index = 0; cv_index < cvs_.size(); ++cv_index) {
-    fprintf(fid, " derivative_%s", cvs_[cv_index]->get_name().c_str());
+  for (const auto& cv : cvs_) {
+    fprintf(fid, " derivative_%s", cv->get_name().c_str());
   }
   fprintf(fid, " bias_total potential_before potential_after");
   fprintf(fid, " virial_xx virial_xy virial_xz");
@@ -271,17 +267,17 @@ void EnhancedSamplingEngine::write_output(FILE* fid, const int step)
   potential_before_after_.copy_to_host(cpu_potential_before_after_);
 
   fprintf(fid, "%d", step);
-  for (int cv_index = 0; cv_index < cpu_cv_values_.size(); ++cv_index) {
-    fprintf(fid, " %.17g", cpu_cv_values_[cv_index]);
+  for (double value : cpu_cv_values_) {
+    fprintf(fid, " %.17g", value);
   }
-  for (int bias_index = 0; bias_index < cpu_bias_energies_.size(); ++bias_index) {
-    fprintf(fid, " %.17g", cpu_bias_energies_[bias_index]);
+  for (double value : cpu_bias_energies_) {
+    fprintf(fid, " %.17g", value);
   }
-  for (int bias_index = 0; bias_index < cpu_bias_derivatives_.size(); ++bias_index) {
-    fprintf(fid, " %.17g", cpu_bias_derivatives_[bias_index]);
+  for (double value : cpu_bias_derivatives_) {
+    fprintf(fid, " %.17g", value);
   }
-  for (int cv_index = 0; cv_index < cpu_cv_derivatives_.size(); ++cv_index) {
-    fprintf(fid, " %.17g", cpu_cv_derivatives_[cv_index]);
+  for (double value : cpu_cv_derivatives_) {
+    fprintf(fid, " %.17g", value);
   }
   fprintf(fid, " %.17g", cpu_total_bias_energy_);
   fprintf(fid, " %.17g %.17g", cpu_potential_before_after_[0], cpu_potential_before_after_[1]);

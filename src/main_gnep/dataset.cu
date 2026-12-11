@@ -302,7 +302,7 @@ void Dataset::find_neighbor(Parameters& para)
   std::vector<int> NN_angular_cpu(N);
 
   std::vector<int> atomic_numbers_from_zero(para.atomic_numbers.size());
-  for (int n = 0; n < para.atomic_numbers.size(); ++n) {
+  for (size_t n = 0; n < para.atomic_numbers.size(); ++n) {
     atomic_numbers_from_zero[n] = para.atomic_numbers[n] - 1;
   }
   GPU_Vector<int> atomic_numbers(para.atomic_numbers.size());

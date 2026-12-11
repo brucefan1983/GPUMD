@@ -983,7 +983,7 @@ void NEP_Response::compute_small_box(Box& box, const GPU_Vector<double>& positio
 const GPU_Vector<double>& NEP_Response::compute(Box& box, const GPU_Vector<double>& position)
 {
   const int N = type_.size();
-  if (position.size() != N * 3) {
+  if (position.size() != 3 * static_cast<size_t>(N)) {
     PRINT_INPUT_ERROR(
       "The number of atoms changed after initializing the dipole/polarizability NEP.");
   }
@@ -1001,7 +1001,7 @@ const GPU_Vector<double>& NEP_Response::compute(Box& box, const GPU_Vector<doubl
   if (is_small_box) {
     neighbor_.invalidate();
     const int current_num_atoms = type_.size();
-    if (small_box_data_.NN_radial.size() != current_num_atoms) {
+    if (small_box_data_.NN_radial.size() != static_cast<size_t>(current_num_atoms)) {
       const int big_neighbor_size = 2000;
       const int size_x12 = current_num_atoms * big_neighbor_size;
 

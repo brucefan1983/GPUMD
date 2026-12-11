@@ -115,7 +115,7 @@ Fitness::Fitness(Parameters& para, Adam* adam) : optimizer(adam)
   for (int batch_id = 0; batch_id < num_batches; ++batch_id) {
     const int batch_size_minimal = structures_train.size() / num_batches;
     const bool is_larger_batch =
-      batch_id + batch_size_minimal * num_batches < structures_train.size();
+      static_cast<size_t>(batch_id) < structures_train.size() % num_batches;
     const int batch_size = is_larger_batch ? batch_size_minimal + 1 : batch_size_minimal;
     count += batch_size;
     const int batch_begin = count - batch_size;
@@ -749,8 +749,8 @@ void Fitness::write_gnep_txt(FILE* fid_gnep, Parameters& para, float* parameters
   }
   CHECK(cudaSetDevice(0));
   para.q_scaler_gpu(0).copy_to_host(para.q_scaler_cpu.data());
-  for (int d = 0; d < para.q_scaler_cpu.size(); ++d) {
-    fprintf(fid_gnep, "%15.7e\n", para.q_scaler_cpu[d]);
+  for (const float q_scaler : para.q_scaler_cpu) {
+    fprintf(fid_gnep, "%15.7e\n", q_scaler);
   }
   if (para.flexible_zbl) {
     for (int d = 0; d < 10 * (para.num_types * (para.num_types + 1) / 2); ++d) {

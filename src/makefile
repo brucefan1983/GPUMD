@@ -16,7 +16,6 @@
 CC = nvcc
 CUDA_ARCH=-arch=sm_60
 WARN_FLAGS = -Wall -Wextra
-WARN_FLAGS += -Wno-sign-compare
 WARN_FLAGS += -Wnull-dereference -Wstringop-overflow -Wstringop-truncation -Wrestrict
 WARN_FLAGS += -Wduplicated-cond -Wduplicated-branches -Wlogical-op
 WARN_FLAGS += -Wsequence-point -Wswitch-default
@@ -27,7 +26,7 @@ CFLAGS = -O3 $(CUDA_ARCH)
 # nvcc supports -MMD only on Linux.
 DEPFLAGS = -MD
 else # For linux
-CFLAGS = -std=c++14 -O3 $(CUDA_ARCH) -Xcompiler="$(WARN_FLAGS)"
+CFLAGS = -std=c++14 -O3 $(CUDA_ARCH) -Xcompiler="$(WARN_FLAGS)" -DDEBUG
 DEPFLAGS = -MMD
 endif
 DEPFLAGS += -MP -MF $(basename $@).d -MT $@

@@ -99,7 +99,7 @@ Add_Force::Add_Force(const std::vector<std::string>& tokens, const std::vector<G
   if (grouping_method_ < 0) {
     PRINT_INPUT_ERROR("grouping method should >= 0.\n");
   }
-  if (grouping_method_ >= group.size()) {
+  if (static_cast<size_t>(grouping_method_) >= group.size()) {
     PRINT_INPUT_ERROR("grouping method should < maximum number of grouping methods.\n");
   }
 

@@ -148,7 +148,7 @@ ComputeChunk::ComputeChunk(const std::vector<std::string>& tokens, Box& box)
   } else {
     PRINT_INPUT_ERROR("bin style must be bin/1d, bin/2d, or bin/3d.\n");
   }
-  const int first_quantity = 4 + 3 * dim_;
+  const size_t first_quantity = 4 + 3 * dim_;
   if (tokens.size() <= first_quantity) {
     PRINT_INPUT_ERROR(
       "compute_chunk requires dim origin delta per axis and at least one property.\n");
@@ -195,7 +195,7 @@ ComputeChunk::ComputeChunk(const std::vector<std::string>& tokens, Box& box)
     quantities_.push_back(quantity);
     printf("    %s\n", tokens[i].c_str());
   }
-  if (nchunk_ > INT_MAX / quantities_.size()) {
+  if (nchunk_ > INT_MAX / static_cast<int>(quantities_.size())) {
     PRINT_INPUT_ERROR("Too many values for compute_chunk.\n");
   }
   printf("    with %dD binning, %d chunks.\n", dim_, nchunk_);

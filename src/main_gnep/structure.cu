@@ -112,7 +112,7 @@ static void read_force(
     std::vector<std::string> tokens = get_tokens(input);
     line_number++;
 
-    if (tokens.size() != num_columns) {
+    if (tokens.size() != static_cast<size_t>(num_columns)) {
       PRINT_INPUT_ERROR("Number of items for an atom line mismatches properties.");
     }
     std::string atom_symbol(tokens[0 + species_offset]);
@@ -132,7 +132,7 @@ static void read_force(
     }
 
     bool is_allowed_element = false;
-    for (int n = 0; n < para.elements.size(); ++n) {
+    for (int n = 0; n < static_cast<int>(para.elements.size()); ++n) {
       if (atom_symbol == para.elements[n]) {
         structure.type[na] = n;
         is_allowed_element = true;
@@ -189,7 +189,7 @@ static void read_one_structure(
   }
 
   bool has_lattice_in_exyz = false;
-  for (int n = 0; n < tokens.size(); ++n) {
+  for (size_t n = 0; n < tokens.size(); ++n) {
     const std::string lattice_string = "lattice=";
     if (tokens[n].substr(0, lattice_string.length()) == lattice_string) {
       has_lattice_in_exyz = true;
@@ -210,7 +210,7 @@ static void read_one_structure(
   }
 
   structure.has_virial = false;
-  for (int n = 0; n < tokens.size(); ++n) {
+  for (size_t n = 0; n < tokens.size(); ++n) {
     const std::string virial_string = "virial=";
     if (tokens[n].substr(0, virial_string.length()) == virial_string) {
       structure.has_virial = true;
@@ -228,7 +228,7 @@ static void read_one_structure(
   // if stresses are available, read them and convert them to per atom virials
   bool has_stress = false;
   std::vector<float> virials_from_stress(6);
-  for (int n = 0; n < tokens.size(); ++n) {
+  for (size_t n = 0; n < tokens.size(); ++n) {
     const std::string stress_string = "stress=";
     if (tokens[n].substr(0, stress_string.length()) == stress_string) {
       has_stress = true;
@@ -276,7 +276,7 @@ static void read_one_structure(
   int pos_offset = 0;
   int force_offset = 0;
   int num_columns = 0;
-  for (int n = 0; n < tokens.size(); ++n) {
+  for (size_t n = 0; n < tokens.size(); ++n) {
     const std::string properties_string = "properties=";
     if (tokens[n].substr(0, properties_string.length()) == properties_string) {
       std::string line = tokens[n].substr(properties_string.length(), tokens[n].length());
@@ -289,7 +289,7 @@ static void read_one_structure(
       int species_position = -1;
       int pos_position = -1;
       int force_position = -1;
-      for (int k = 0; k < sub_tokens.size() / 3; ++k) {
+      for (int k = 0; static_cast<size_t>(k) < sub_tokens.size() / 3; ++k) {
         if (sub_tokens[k * 3] == "species") {
           species_position = k;
         }
@@ -309,7 +309,7 @@ static void read_one_structure(
       if (force_position < 0) {
         PRINT_INPUT_ERROR("'force' or 'forces' is missing in properties.");
       }
-      for (int k = 0; k < sub_tokens.size() / 3; ++k) {
+      for (int k = 0; static_cast<size_t>(k) < sub_tokens.size() / 3; ++k) {
         if (k < species_position) {
           species_offset +=
             get_int_from_token(sub_tokens[k * 3 + 2], xyz_filename.c_str(), line_number);
@@ -374,7 +374,7 @@ static void find_permuted_indices(
   std::vector<int>& permuted_indices)
 {
   std::vector<float> energy(structures.size());
-  for (int nc = 0; nc < structures.size(); ++nc) {
+  for (size_t nc = 0; nc < structures.size(); ++nc) {
     energy[nc] = structures[nc].energy;
   }
 
@@ -387,7 +387,7 @@ static void find_permuted_indices(
   int count = 0;
   for (int b = 0; b < num_batches; ++b) {
     const int batch_size_minimal = structures.size() / num_batches;
-    const bool is_larger_batch = b + batch_size_minimal * num_batches < structures.size();
+    const bool is_larger_batch = static_cast<size_t>(b) < structures.size() % num_batches;
     const int batch_size = is_larger_batch ? batch_size_minimal + 1 : batch_size_minimal;
     for (int c = 0; c < batch_size; ++c) {
       permuted_indices[count + c] = energy_index[b + num_batches * c];
@@ -403,7 +403,7 @@ static void reorder(const int num_batches, std::vector<Structure>& structures)
 
   std::vector<Structure> structures_copy(structures.size());
 
-  for (int nc = 0; nc < structures.size(); ++nc) {
+  for (size_t nc = 0; nc < structures.size(); ++nc) {
     structures_copy[nc].num_atom = structures[nc].num_atom;
     structures_copy[nc].weight = structures[nc].weight;
     structures_copy[nc].has_virial = structures[nc].has_virial;
@@ -440,7 +440,7 @@ static void reorder(const int num_batches, std::vector<Structure>& structures)
     }
   }
 
-  for (int nc = 0; nc < structures.size(); ++nc) {
+  for (size_t nc = 0; nc < structures.size(); ++nc) {
     structures[nc].num_atom = structures_copy[configuration_id[nc]].num_atom;
     structures[nc].weight = structures_copy[configuration_id[nc]].weight;
     structures[nc].has_virial = structures_copy[configuration_id[nc]].has_virial;
@@ -497,7 +497,9 @@ bool read_structures(bool is_train, Parameters& para, std::vector<Structure>& st
     input.close();
   }
 
-  if ((para.prediction == 0) && is_train && (para.batch_size < structures.size())) {
+  if (
+    (para.prediction == 0) && is_train &&
+    (static_cast<size_t>(para.batch_size) < structures.size())) {
     int num_batches = (structures.size() - 1) / para.batch_size + 1;
     reorder(num_batches, structures);
   }

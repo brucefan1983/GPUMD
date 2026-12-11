@@ -247,7 +247,7 @@ GNEP::GNEP(Parameters& para, const std::vector<GNEPDeviceCapacity>& capacities)
   zbl.flexibled = para.flexible_zbl;
   zbl.rc_inner = para.zbl_rc_inner;
   zbl.rc_outer = para.zbl_rc_outer;
-  for (int n = 0; n < para.atomic_numbers.size(); ++n) {
+  for (size_t n = 0; n < para.atomic_numbers.size(); ++n) {
     zbl.atomic_numbers[n] = para.atomic_numbers[n]; // starting from 1
   }
   if (zbl.flexibled) {

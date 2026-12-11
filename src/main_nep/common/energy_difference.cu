@@ -446,7 +446,7 @@ void EnergyDifference::set_energy_reference(
       continue;
     }
     combination.ref_total_eV = 0.0;
-    for (int k = 0; k < combination.local.size(); ++k) {
+    for (size_t k = 0; k < combination.local.size(); ++k) {
       combination.ref_total_eV +=
         combination.coefficient[k] *
         get_nep_energy_residual(dataset.structures[combination.local[k]], reference);

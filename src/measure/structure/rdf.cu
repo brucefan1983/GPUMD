@@ -318,7 +318,8 @@ void RDF::parse(const std::vector<std::string>& tokens, const std::vector<int>& 
   printf("    RDF sample interval is %d step.\n", sampling_interval_);
 
   rdf_para_.num_types = 0;
-  for (int t = 0; t < cpu_type_size.size(); ++t) {
+  const int num_types = static_cast<int>(cpu_type_size.size());
+  for (int t = 0; t < num_types; ++t) {
     if (cpu_type_size[t] != 0) {
       if (rdf_para_.num_types >= NUM_ELEMENTS) {
         PRINT_INPUT_ERROR("compute_rdf exceeds the supported number of atom types.");

@@ -542,8 +542,8 @@ void Dump_XYZ::end_of_step(
       }
     }
     if (quantities_.has_group_) {
-      for (int d = 0; d < groups.size(); ++d) {
-        fprintf(fid_, " %d", groups[d].cpu_label[m]);
+      for (const auto& group : groups) {
+        fprintf(fid_, " %d", group.cpu_label[m]);
       }
     }
     fprintf(fid_, "\n");

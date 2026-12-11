@@ -152,8 +152,8 @@ void Dump_Restart::end_of_step(
       }
     }
 
-    for (int m = 0; m < group.size(); ++m) {
-      fprintf(fid, "%d ", group[m].cpu_label[n]);
+    for (const auto& g : group) {
+      fprintf(fid, "%d ", g.cpu_label[n]);
     }
 
     fprintf(fid, "\n");

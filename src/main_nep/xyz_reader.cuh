@@ -31,7 +31,7 @@ struct XYZ_Record {
 
   int get_property_offset(
     const char* name, char type, int columns, const char* alternative = nullptr) const;
-  void validate_array(int first, int count) const;
+  void validate_array(size_t first, size_t count) const;
 };
 
 class XYZ_Reader
