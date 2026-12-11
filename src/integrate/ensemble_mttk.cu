@@ -752,7 +752,7 @@ void Ensemble_MTTK::nhc_press_integrate(const Atom& atom)
   ke_omega_current = 0.0;
   for (int i = 0; i < 3; i++) {
     for (int j = 0; j < 3; j++) {
-      if (p_flag_[i][j])
+      if (i <= j && p_flag_[i][j])
         ke_omega_current += omega_mass_[i][j] * omega_dot_[i][j] * omega_dot_[i][j];
     }
   }
