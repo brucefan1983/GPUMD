@@ -65,34 +65,34 @@ public:
   void parse(const std::vector<std::string>& tokens, Box& box, const int number_of_types);
 
 private:
-  FILE* fid;
+  FILE* fid_;
   int num_atoms_;
   int num_triples_ = 0;
   double rc_min_ = 0.0;
   double rc_max_ = 3.0;
 
-  std::vector<unsigned long long> adf;
-  std::vector<double> angle;
-  std::vector<int> itype_cpu;
-  std::vector<int> jtype_cpu;
-  std::vector<int> ktype_cpu;
-  std::vector<double> rc_min_j_cpu;
-  std::vector<double> rc_max_j_cpu;
-  std::vector<double> rc_min_k_cpu;
-  std::vector<double> rc_max_k_cpu;
+  std::vector<unsigned long long> adf_;
+  std::vector<double> angle_;
+  std::vector<int> itype_cpu_;
+  std::vector<int> jtype_cpu_;
+  std::vector<int> ktype_cpu_;
+  std::vector<double> rc_min_j_cpu_;
+  std::vector<double> rc_max_j_cpu_;
+  std::vector<double> rc_min_k_cpu_;
+  std::vector<double> rc_max_k_cpu_;
 
-  GPU_Vector<unsigned long long> adf_gpu;
-  GPU_Vector<int> itype_gpu;
-  GPU_Vector<int> jtype_gpu;
-  GPU_Vector<int> ktype_gpu;
-  GPU_Vector<double> rc_min_j_gpu;
-  GPU_Vector<double> rc_max_j_gpu;
-  GPU_Vector<double> rc_min_k_gpu;
-  GPU_Vector<double> rc_max_k_gpu;
+  GPU_Vector<unsigned long long> adf_gpu_;
+  GPU_Vector<int> itype_gpu_;
+  GPU_Vector<int> jtype_gpu_;
+  GPU_Vector<int> ktype_gpu_;
+  GPU_Vector<double> rc_min_j_gpu_;
+  GPU_Vector<double> rc_max_j_gpu_;
+  GPU_Vector<double> rc_min_k_gpu_;
+  GPU_Vector<double> rc_max_k_gpu_;
   GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count;
-  GPU_Vector<int> cell_count_sum;
-  GPU_Vector<int> cell_contents;
-  GPU_Vector<int> NN;
-  GPU_Vector<int> NL;
+  GPU_Vector<int> cell_count_;
+  GPU_Vector<int> cell_count_sum_;
+  GPU_Vector<int> cell_contents_;
+  GPU_Vector<int> NN_;
+  GPU_Vector<int> NL_;
 };

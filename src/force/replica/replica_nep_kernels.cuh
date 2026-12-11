@@ -531,7 +531,7 @@ void NEP_Replica_Model::find_neighbor_lists_large_box(
   const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
   find_neighbor_list_large_box<<<grid_size, BLOCK_SIZE, 0, stream>>>(
-    paramb,
+    paramb_,
     N,
     box,
     type,
@@ -566,8 +566,8 @@ void NEP_Replica_Model::compute_large_box_from_neighbor_lists(
   const double* z = position + N * 2;
 
   find_descriptor<<<grid_size, BLOCK_SIZE, 0, stream>>>(
-    paramb,
-    annmb,
+    paramb_,
+    annmb_,
     N,
     box,
     data.NN_radial.data(),
@@ -585,8 +585,8 @@ void NEP_Replica_Model::compute_large_box_from_neighbor_lists(
   GPU_CHECK_KERNEL
 
   find_force_radial<<<grid_size, BLOCK_SIZE, 0, stream>>>(
-    paramb,
-    annmb,
+    paramb_,
+    annmb_,
     N,
     box,
     data.NN_radial.data(),
@@ -603,8 +603,8 @@ void NEP_Replica_Model::compute_large_box_from_neighbor_lists(
   GPU_CHECK_KERNEL
 
   find_partial_force_angular<<<grid_size, BLOCK_SIZE, 0, stream>>>(
-    paramb,
-    annmb,
+    paramb_,
+    annmb_,
     N,
     box,
     data.NN_angular.data(),
@@ -633,11 +633,11 @@ void NEP_Replica_Model::compute_large_box_from_neighbor_lists(
     virial,
     stream);
 
-  if (zbl.enabled) {
+  if (zbl_.enabled) {
     find_force_ZBL<<<grid_size, BLOCK_SIZE, 0, stream>>>(
-      paramb,
+      paramb_,
       N,
-      zbl,
+      zbl_,
       box,
       data.NN_angular.data(),
       data.NL_angular.data(),

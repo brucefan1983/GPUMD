@@ -34,29 +34,29 @@ public:
   void run(Parameters& para, Fitness* fitness_function);
 
 protected:
-  Potential& potential;
-  std::mt19937 rng;
-  int maximum_generation = 10000;
-  int number_of_variables = 10;
-  int population_size = 20;
-  float eta_sigma = 0.1f;
+  Potential& potential_;
+  std::mt19937 rng_;
+  int maximum_generation_ = 10000;
+  int number_of_variables_ = 10;
+  int population_size_ = 20;
+  float eta_sigma_ = 0.1f;
 
-  std::vector<int> index;
-  std::vector<float> fitness_total;
-  std::vector<float> population;
-  std::vector<float> mu;
-  std::vector<float> sigma;
-  std::vector<float> utility;
-  std::vector<int> type_of_variable;
+  std::vector<int> index_;
+  std::vector<float> fitness_total_;
+  std::vector<float> population_;
+  std::vector<float> mu_;
+  std::vector<float> sigma_;
+  std::vector<float> utility_;
+  std::vector<int> type_of_variable_;
 
-  GPU_Vector<gpurandState> curand_states;
-  GPU_Vector<int> gpu_type_of_variable;
-  GPU_Vector<int> gpu_index;
-  GPU_Vector<float> gpu_utility;
-  GPU_Vector<float> gpu_population;
-  GPU_Vector<float> gpu_s;
-  GPU_Vector<float> gpu_sigma;
-  GPU_Vector<float> gpu_mu;
+  GPU_Vector<gpurandState> curand_states_;
+  GPU_Vector<int> gpu_type_of_variable_;
+  GPU_Vector<int> gpu_index_;
+  GPU_Vector<float> gpu_utility_;
+  GPU_Vector<float> gpu_population_;
+  GPU_Vector<float> gpu_s_;
+  GPU_Vector<float> gpu_sigma_;
+  GPU_Vector<float> gpu_mu_;
 
   void initialize_rng(const int seed);
   void calculate_utility();

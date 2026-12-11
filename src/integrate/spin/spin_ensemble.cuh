@@ -33,8 +33,8 @@ public:
   Spin_Ensemble(
     const std::vector<std::string>&, const Atom&, const Box&, const std::vector<Group>&, Force&);
   ~Spin_Ensemble() override;
-  double get_temperature1() const { return temperature1; }
-  double get_temperature2() const { return temperature2; }
+  double get_temperature1() const { return temperature1_; }
+  double get_temperature2() const { return temperature2_; }
   void initialize_run(double, Atom&, Box&, const std::vector<Group>&) override;
   void initialize_before_first_step(
     double, int, const std::vector<Group>&, Box&, Atom&, GPU_Vector<double>&) override;
@@ -50,23 +50,23 @@ private:
   Spin_Potential* potential_ = nullptr;
   GPU_Vector<double> pressure_virial_;
   std::unique_ptr<Ensemble> lattice_;
-  std::unique_ptr<Spin_Integrator> spin_integrator;
-  double temperature1 = 0.0, temperature2 = 0.0;
+  std::unique_ptr<Spin_Integrator> spin_integrator_;
+  double temperature1_ = 0.0, temperature2_ = 0.0;
   bool uses_lattice_midpoint() const;
   void verlet_lattice(bool first, double dt, const std::vector<Group>& group, Atom& atom);
   void langevin_half(bool first, int step, const std::vector<Group>& group, Atom& atom);
   void set_step_temperature(int, int);
-  double temperature_coupling = 100.0;
-  std::vector<double> spin_mass_factor_by_type;
-  int spin_seed = 12345;
-  double spin_sib_alpha = 0.0, spin_dynamics_gamma = 0.0, spin_dynamics_temperature = 0.0;
-  int spin_dynamics_seed = 12345;
-  double spin_glsd_damping = 0.0;  // dimensionless hbar * gamma_s_prime
-  double spin_glsd_mobility = 0.0; // converted muB^2 / (eV ps), internal only
-  double spin_glsd_midpoint_tol = 1.0e-7;
-  int spin_glsd_midpoint_max_iter = 4;
-  bool use_spin_tspin = false, use_spin_sib = false, use_spin_glsd = false,
-       spin_lattice_enabled = true;
+  double temperature_coupling_ = 100.0;
+  std::vector<double> spin_mass_factor_by_type_;
+  int spin_seed_ = 12345;
+  double spin_sib_alpha_ = 0.0, spin_dynamics_gamma_ = 0.0, spin_dynamics_temperature_ = 0.0;
+  int spin_dynamics_seed_ = 12345;
+  double spin_glsd_damping_ = 0.0;  // dimensionless hbar * gamma_s_prime
+  double spin_glsd_mobility_ = 0.0; // converted muB^2 / (eV ps), internal only
+  double spin_glsd_midpoint_tol_ = 1.0e-7;
+  int spin_glsd_midpoint_max_iter_ = 4;
+  bool use_spin_tspin_ = false, use_spin_sib_ = false, use_spin_glsd_ = false,
+       spin_lattice_enabled_ = true;
   Spin_Force_Snapshot modifiers_;
   const GPU_Vector<double>& prepare_pressure_virial(const Atom& atom);
   Box start_box_;

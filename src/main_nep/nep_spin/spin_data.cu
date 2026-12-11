@@ -141,8 +141,8 @@ void Spin_Data::construct(
     for (int d = 0; d < 3; ++d)
       antisymmetric[d * Nc + n] = labels[n].antisymmetric_virial[d];
   }
-  antisymmetric_virial_ref_gpu.resize(antisymmetric.size());
-  antisymmetric_virial_ref_gpu.copy_from_host(antisymmetric.data());
+  antisymmetric_virial_ref_gpu_.resize(antisymmetric.size());
+  antisymmetric_virial_ref_gpu_.copy_from_host(antisymmetric.data());
   mforce.resize(3 * N);
   mforce.fill(0.0f);
   mforce_ref_gpu.resize(3 * N);
@@ -260,7 +260,7 @@ Spin_Data::get_rmse_virial(Spin_Parameters& para, Dataset& data, bool use_weight
     data.Na_sum.data(),
     data.virial.data(),
     data.virial_ref_gpu.data(),
-    antisymmetric_virial_ref_gpu.data(),
+    antisymmetric_virial_ref_gpu_.data(),
     data.error_gpu.data());
   GPU_CHECK_KERNEL
   data.error_gpu.copy_to_host(data.error_cpu.data());

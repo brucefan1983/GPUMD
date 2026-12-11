@@ -880,6 +880,7 @@
       "fixture": "t10_qnep3",
       "input": "package:gpumd/cases/coverage/t10_qnep3_ttt.in",
       "covers": [
+        "ensemble:nvt_ber",
         "ensemble:nve",
         "potential:qnep",
         "command:kspace-ewald",
@@ -1500,87 +1501,17 @@
       "input_style": "canonical"
     },
     {
-      "id": "adaptive_npt_mttk",
-      "description": "MTTK NPT with displacement-limited adaptive time stepping",
+      "id": "adaptive_nve",
+      "description": "NVE with displacement-limited adaptive time stepping",
       "suites": [
         "adaptive_time_step",
-        "mttk",
         "full"
       ],
       "fixture": "cu",
-      "input": "package:gpumd/cases/adaptive_time_step/adaptive_npt_mttk.in",
+      "input": "package:gpumd/cases/adaptive_time_step/adaptive_nve.in",
       "covers": [
         "contract:adaptive-time-step",
-        "ensemble:npt_mttk",
-        "potential:eam"
-      ],
-      "expect": "success",
-      "outputs": [
-        "thermo.out",
-        "final.xyz",
-        "restart.xyz"
-      ],
-      "input_style": "canonical"
-    },
-    {
-      "id": "adaptive_npt_qtb",
-      "description": "Quantum thermal bath NPT with displacement-limited adaptive time stepping",
-      "suites": [
-        "adaptive_time_step",
-        "mttk",
-        "full"
-      ],
-      "fixture": "cu",
-      "input": "package:gpumd/cases/adaptive_time_step/adaptive_npt_qtb.in",
-      "covers": [
-        "contract:adaptive-time-step",
-        "ensemble:npt_qtb",
-        "potential:eam"
-      ],
-      "expect": "success",
-      "outputs": [
-        "thermo.out",
-        "final.xyz",
-        "restart.xyz"
-      ],
-      "input_style": "canonical"
-    },
-    {
-      "id": "adaptive_nphug",
-      "description": "NPHug with displacement-limited adaptive time stepping",
-      "suites": [
-        "adaptive_time_step",
-        "special",
-        "full"
-      ],
-      "fixture": "cu",
-      "input": "package:gpumd/cases/adaptive_time_step/adaptive_nphug.in",
-      "covers": [
-        "contract:adaptive-time-step",
-        "ensemble:nphug",
-        "potential:eam"
-      ],
-      "expect": "success",
-      "outputs": [
-        "thermo.out",
-        "final.xyz",
-        "restart.xyz"
-      ],
-      "input_style": "canonical"
-    },
-    {
-      "id": "adaptive_msst",
-      "description": "MSST with displacement-limited adaptive time stepping",
-      "suites": [
-        "adaptive_time_step",
-        "special",
-        "full"
-      ],
-      "fixture": "cu",
-      "input": "package:gpumd/cases/adaptive_time_step/adaptive_msst.in",
-      "covers": [
-        "contract:adaptive-time-step",
-        "ensemble:msst",
+        "ensemble:nve",
         "potential:eam"
       ],
       "expect": "success",

@@ -57,5 +57,5 @@ public:
   void parse(const std::vector<std::string>& tokens);
 
 private:
-  GPU_Vector<double> heat_all;
+  GPU_Vector<double> heat_all_;
 };

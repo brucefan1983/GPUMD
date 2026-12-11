@@ -29,7 +29,7 @@ class Atom;
 class Hessian
 {
 private:
-  int cxyz[3] = {1, 1, 1};
+  int cxyz_[3] = {1, 1, 1};
 
 public:
   double displacement = 0.015;
@@ -43,19 +43,19 @@ public:
   void get_cutoff_from_potential(Force& force);
 
 protected:
-  size_t num_basis;
-  size_t num_kpoints;
+  size_t num_basis_;
+  size_t num_kpoints_;
 
-  std::vector<size_t> basis;
-  std::vector<size_t> label;
-  std::vector<double> mass;
-  std::vector<double> kpoints;
-  std::vector<double> kpath;
-  std::vector<double> kpath_sym;
-  std::vector<double> H;
-  std::vector<double> DR;
-  std::vector<double> DI;
-  std::vector<std::string> hsp_names;
+  std::vector<size_t> basis_;
+  std::vector<size_t> label_;
+  std::vector<double> mass_;
+  std::vector<double> kpoints_;
+  std::vector<double> kpath_;
+  std::vector<double> kpath_sym_;
+  std::vector<double> H_;
+  std::vector<double> DR_;
+  std::vector<double> DI_;
+  std::vector<std::string> hsp_names_;
 
   void create_basis(const std::vector<double>& cpu_mass, int N);
   void create_kpoints(const Box& box);

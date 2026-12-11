@@ -178,48 +178,48 @@ void NEP_Charge::initialize(NEP_Charge_Parameters& para, int N, int Nc, int devi
 
 void NEP_Charge::initialize_model(const NEP_Charge_Parameters& para)
 {
-  paramb.charge_mode = para.charge_mode;
-  paramb.rc_radial = para.rc_radial[0];
-  paramb.rc_angular = para.rc_angular[0];
-  paramb.num_types = para.num_types;
-  paramb.n_max_radial = para.n_max_radial;
-  paramb.n_max_angular = para.n_max_angular;
-  paramb.L_max = para.L_max;
-  paramb.has_q_222 = para.has_q_222;
-  paramb.has_q_1111 = para.has_q_1111;
-  paramb.has_q_112 = para.has_q_112;
-  paramb.has_q_123 = para.has_q_123;
-  paramb.has_q_233 = para.has_q_233;
-  paramb.has_q_134 = para.has_q_134;
-  paramb.num_L = para.dim_angular / (para.n_max_angular + 1);
-  paramb.dim_angular = para.dim_angular;
+  paramb_.charge_mode = para.charge_mode;
+  paramb_.rc_radial = para.rc_radial[0];
+  paramb_.rc_angular = para.rc_angular[0];
+  paramb_.num_types = para.num_types;
+  paramb_.n_max_radial = para.n_max_radial;
+  paramb_.n_max_angular = para.n_max_angular;
+  paramb_.L_max = para.L_max;
+  paramb_.has_q_222 = para.has_q_222;
+  paramb_.has_q_1111 = para.has_q_1111;
+  paramb_.has_q_112 = para.has_q_112;
+  paramb_.has_q_123 = para.has_q_123;
+  paramb_.has_q_233 = para.has_q_233;
+  paramb_.has_q_134 = para.has_q_134;
+  paramb_.num_L = para.dim_angular / (para.n_max_angular + 1);
+  paramb_.dim_angular = para.dim_angular;
 
-  paramb.basis_size_radial = para.basis_size_radial;
-  paramb.basis_size_angular = para.basis_size_angular;
-  paramb.num_c_radial =
+  paramb_.basis_size_radial = para.basis_size_radial;
+  paramb_.basis_size_angular = para.basis_size_angular;
+  paramb_.num_c_radial =
     para.num_types * para.num_types * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
 
-  initialize_nep_zbl(para, zbl);
+  initialize_nep_zbl(para, zbl_);
 
-  charge_para.alpha = float(PI) / paramb.rc_radial; // a good value
-  charge_para.two_alpha_over_sqrt_pi = 2.0f * charge_para.alpha / sqrt(float(PI));
-  charge_para.alpha_factor = 0.25f / (charge_para.alpha * charge_para.alpha);
+  charge_para_.alpha = float(PI) / paramb_.rc_radial; // a good value
+  charge_para_.two_alpha_over_sqrt_pi = 2.0f * charge_para_.alpha / sqrt(float(PI));
+  charge_para_.alpha_factor = 0.25f / (charge_para_.alpha * charge_para_.alpha);
 }
 
 void NEP_Charge::initialize_device(const NEP_Charge_Parameters& para, int N, int Nc, int device_id)
 {
   CHECK(gpuSetDevice(device_id));
-  annmb[device_id].dim = para.dim;
-  annmb[device_id].num_neurons1 = para.num_neurons1;
+  annmb_[device_id].dim = para.dim;
+  annmb_[device_id].num_neurons1 = para.num_neurons1;
 
-  nep_data[device_id].descriptors.resize(N * annmb[device_id].dim);
-  nep_data[device_id].charge_derivative.resize(N * annmb[device_id].dim);
-  nep_data[device_id].Fp.resize(N * annmb[device_id].dim);
-  nep_data[device_id].sum_fxyz.resize(
-    N * (paramb.n_max_angular + 1) * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1));
-  nep_data[device_id].parameters.resize(para.number_of_variables);
-  nep_data[device_id].D_real.resize(N);
-  nep_data[device_id].kpoint_offset.resize(Nc + 1);
+  nep_data_[device_id].descriptors.resize(N * annmb_[device_id].dim);
+  nep_data_[device_id].charge_derivative.resize(N * annmb_[device_id].dim);
+  nep_data_[device_id].Fp.resize(N * annmb_[device_id].dim);
+  nep_data_[device_id].sum_fxyz.resize(
+    N * (paramb_.n_max_angular + 1) * ((paramb_.L_max + 1) * (paramb_.L_max + 1) - 1));
+  nep_data_[device_id].parameters.resize(para.number_of_variables);
+  nep_data_[device_id].D_real.resize(N);
+  nep_data_[device_id].kpoint_offset.resize(Nc + 1);
 }
 
 namespace
@@ -358,7 +358,7 @@ void NEP_Charge::bind_parameters(const float* parameters, ANN& ann)
 {
   const int num_outputs = 2;
   const float* pointer = parameters;
-  for (int t = 0; t < paramb.num_types; ++t) {
+  for (int t = 0; t < paramb_.num_types; ++t) {
     ann.w0[t] = pointer;
     pointer += ann.num_neurons1 * ann.dim;
     ann.b0[t] = pointer;
@@ -1120,7 +1120,7 @@ static __global__ void find_k_and_G(
 
 void NEP_Charge::prepare_kpoints(Dataset& dataset, int device_id)
 {
-  NEP_Charge_Data& data = nep_data[device_id];
+  NEP_Charge_Data& data = nep_data_[device_id];
 
   // Training datasets and their boxes are immutable after construction.
   if (data.kpoint_dataset == &dataset) {
@@ -1130,8 +1130,8 @@ void NEP_Charge::prepare_kpoints(Dataset& dataset, int device_id)
   const int grid_size = (dataset.Nc - 1) / 64 + 1;
   find_k_and_G<<<grid_size, 64>>>(
     dataset.Nc,
-    charge_para.alpha,
-    charge_para.alpha_factor,
+    charge_para_.alpha,
+    charge_para_.alpha_factor,
     dataset.box_original.data(),
     dataset.pbc.data(),
     nullptr,
@@ -1156,8 +1156,8 @@ void NEP_Charge::prepare_kpoints(Dataset& dataset, int device_id)
 
   find_k_and_G<<<grid_size, 64>>>(
     dataset.Nc,
-    charge_para.alpha,
-    charge_para.alpha_factor,
+    charge_para_.alpha,
+    charge_para_.alpha_factor,
     dataset.box_original.data(),
     dataset.pbc.data(),
     data.kpoint_offset.data(),
@@ -1194,7 +1194,7 @@ void NEP_Charge::compute_descriptors(
       data.NN_radial_sum.data(),
       data.NN_radial.data(),
       neighbors.NL_radial.data(),
-      paramb,
+      paramb_,
       ann,
       data.type.data(),
       neighbors.x12_radial.data(),
@@ -1223,7 +1223,7 @@ void NEP_Charge::compute_descriptors(
       data.NN_angular_sum.data(),
       data.NN_angular.data(),
       neighbors.NL_angular.data(),
-      paramb,
+      paramb_,
       ann,
       data.type.data(),
       neighbors.x12_angular.data(),
@@ -1238,7 +1238,7 @@ void NEP_Charge::compute_descriptors(
 void NEP_Charge::evaluate_ann(
   const ANN& ann, Dataset& data, NEP_Charge_Data& storage, const float* q_scaler)
 {
-  auto& charge_dataset = charge_data.get(data);
+  auto& charge_dataset = charge_data_.get(data);
   const int block_size = 32;
   const int grid_size = (data.N - 1) / block_size + 1;
 
@@ -1271,7 +1271,7 @@ void NEP_Charge::evaluate_ann(
 void NEP_Charge::compute_bec(
   const ANN& ann, Dataset& data, const NEP_Neighbor& neighbors, NEP_Charge_Data& storage)
 {
-  auto& charge_dataset = charge_data.get(data);
+  auto& charge_dataset = charge_data_.get(data);
   const int block_size = 32;
   const int grid_size = (data.N - 1) / block_size + 1;
 
@@ -1298,7 +1298,7 @@ void NEP_Charge::compute_bec(
       data.NN_radial_sum.data(),
       data.NN_radial.data(),
       neighbors.NL_radial.data(),
-      paramb,
+      paramb_,
       ann,
       data.type.data(),
       neighbors.x12_radial.data(),
@@ -1330,7 +1330,7 @@ void NEP_Charge::compute_bec(
       data.NN_angular_sum.data(),
       data.NN_angular.data(),
       neighbors.NL_angular.data(),
-      paramb,
+      paramb_,
       ann,
       data.type.data(),
       neighbors.x12_angular.data(),
@@ -1348,12 +1348,12 @@ void NEP_Charge::compute_bec(
 
 void NEP_Charge::compute_charge_long_range(Dataset& data, NEP_Charge_Data& storage)
 {
-  auto& charge_dataset = charge_data.get(data);
+  auto& charge_dataset = charge_data_.get(data);
   find_force_charge_long_range<<<data.Nc, 1024>>>(
     data.N,
-    charge_para.alpha,
-    charge_para.alpha_factor,
-    charge_para.two_alpha_over_sqrt_pi,
+    charge_para_.alpha,
+    charge_para_.alpha_factor,
+    charge_para_.two_alpha_over_sqrt_pi,
     data.Na.data(),
     data.Na_sum.data(),
     data.pbc.data(),
@@ -1380,14 +1380,14 @@ void NEP_Charge::compute_charge_long_range(Dataset& data, NEP_Charge_Data& stora
 void NEP_Charge::compute_charge_real_space(
   Dataset& data, const NEP_Neighbor& neighbors, NEP_Charge_Data& storage)
 {
-  auto& charge_dataset = charge_data.get(data);
+  auto& charge_dataset = charge_data_.get(data);
   const int block_size = 32;
   const int grid_size = (data.N - 1) / block_size + 1;
 
   find_force_charge_real_space<<<grid_size, block_size>>>(
     data.N,
-    charge_para.alpha,
-    charge_para.two_alpha_over_sqrt_pi,
+    charge_para_.alpha,
+    charge_para_.two_alpha_over_sqrt_pi,
     data.NN_radial_sum.data(),
     data.NN_radial.data(),
     neighbors.NL_radial.data(),
@@ -1434,7 +1434,7 @@ void NEP_Charge::compute_forces(
       data.NN_radial_sum.data(),
       data.NN_radial.data(),
       neighbors.NL_radial.data(),
-      paramb,
+      paramb_,
       ann,
       data.type.data(),
       neighbors.x12_radial.data(),
@@ -1475,7 +1475,7 @@ void NEP_Charge::compute_forces(
       data.NN_angular_sum.data(),
       data.NN_angular.data(),
       neighbors.NL_angular.data(),
-      paramb,
+      paramb_,
       ann,
       data.type.data(),
       neighbors.x12_angular.data(),
@@ -1502,8 +1502,8 @@ void NEP_Charge::find_force(
 {
   for (int device_id = 0; device_id < device_in_this_iter; ++device_id) {
     CHECK(gpuSetDevice(device_id));
-    auto& storage = nep_data[device_id];
-    auto& ann = annmb[device_id];
+    auto& storage = nep_data_[device_id];
+    auto& ann = annmb_[device_id];
     storage.parameters.copy_from_host(parameters + device_id * para.number_of_variables);
     bind_parameters(storage.parameters.data(), ann);
   }
@@ -1514,10 +1514,10 @@ void NEP_Charge::find_force(
       compiled_kernel_->library.select_device(device_id);
     }
     auto& data = dataset[device_id];
-    auto& charge_dataset = charge_data.get(data);
-    auto& neighbors = neighbor[device_id];
-    auto& storage = nep_data[device_id];
-    const auto& ann = annmb[device_id];
+    auto& charge_dataset = charge_data_.get(data);
+    auto& neighbors = neighbor_[device_id];
+    auto& storage = nep_data_[device_id];
+    const auto& ann = annmb_[device_id];
     neighbors.prepare(para, data, device_id);
 
     compute_descriptors(ann, data, neighbors, storage);
@@ -1564,12 +1564,12 @@ void NEP_Charge::find_force(
     compute_charge_long_range(data, storage);
 
     // mode 1 has real space; mode 3 only adds the self-energy correction
-    if (paramb.charge_mode == 1) {
+    if (paramb_.charge_mode == 1) {
       compute_charge_real_space(data, neighbors, storage);
-    } else if (paramb.charge_mode == 3) {
+    } else if (paramb_.charge_mode == 3) {
       find_charge_self_energy<<<(data.N - 1) / 32 + 1, 32>>>(
         data.N,
-        charge_para.two_alpha_over_sqrt_pi,
+        charge_para_.two_alpha_over_sqrt_pi,
         charge_dataset.charge_shifted.data(),
         data.energy.data(),
         storage.D_real.data());
@@ -1583,8 +1583,8 @@ void NEP_Charge::find_force(
 
     compute_forces(ann, data, neighbors, storage);
 
-    if (zbl.enabled) {
-      add_nep_zbl(zbl, data, neighbors);
+    if (zbl_.enabled) {
+      add_nep_zbl(zbl_, data, neighbors);
     }
   }
 }
@@ -1604,7 +1604,7 @@ void NEP_Charge::configure(NEP_Charge_Parameters& para)
 void NEP_Charge::initialize_parameters(
   std::mt19937& rng, std::vector<float>& mu, std::vector<float>& sigma)
 {
-  NEP_Charge_Parameters& para = *model_parameters;
+  NEP_Charge_Parameters& para = *model_parameters_;
   NEP_Initialization initialization = initialize_nep_mu_and_sigma(para, rng, mu, sigma, 2);
   if (initialization == NEP_Initialization::RANDOM) {
     // make sure the initial charges are zero
@@ -1626,33 +1626,33 @@ void NEP_Charge::initialize_parameters(
     }
   }
   if (para.fine_tune) {
-    for (int batch = 0; batch < training->num_batches; ++batch) {
-      find_force(para, mu.data(), training->train_set[batch], false, 1);
+    for (int batch = 0; batch < training_->num_batches; ++batch) {
+      find_force(para, mu.data(), training_->train_set[batch], false, 1);
     }
-    training->align_energy_reference(para, energy_difference);
+    training_->align_energy_reference(para, energy_difference_);
   }
 }
 
 void NEP_Charge::parameter_groups(std::vector<int>& groups)
 {
-  NEP_Charge_Parameters& para = *model_parameters;
+  NEP_Charge_Parameters& para = *model_parameters_;
   find_nep_type_of_variable(para, groups, 2, 1);
 }
 
 void NEP_Charge::read_model(float* parameters)
 {
-  read_nep_model("nep.txt", *model_parameters, parameters);
+  read_nep_model("nep.txt", *model_parameters_, parameters);
 }
 
 void NEP_Charge::write_restart(
   const char* filename, const std::vector<float>& mu, const std::vector<float>& sigma)
 {
-  write_nep_restart(filename, *model_parameters, mu, sigma);
+  write_nep_restart(filename, *model_parameters_, mu, sigma);
 }
 
-NEP_Charge::NEP_Charge(const ParameterInput& input) : model_parameters(new NEP_Charge_Parameters)
+NEP_Charge::NEP_Charge(const ParameterInput& input) : model_parameters_(new NEP_Charge_Parameters)
 {
-  auto& para = *model_parameters;
+  auto& para = *model_parameters_;
   para.charge_mode = input.charge_mode;
   para.flip_charge = input.flip_charge;
   para.read(input);
@@ -1671,33 +1671,33 @@ NEP_Charge::NEP_Charge(const ParameterInput& input) : model_parameters(new NEP_C
 
 int NEP_Charge::prepare_data()
 {
-  NEP_Charge_Parameters& para = *model_parameters;
-  NEP_Charge_Reader reader(para, energy_difference, charge_data);
-  training.reset(new NEP_Training(para, reader));
-  initialize(para, training->N, training->Nc, training->device_count);
+  NEP_Charge_Parameters& para = *model_parameters_;
+  NEP_Charge_Reader reader(para, energy_difference_, charge_data_);
+  training_.reset(new NEP_Training(para, reader));
+  initialize(para, training_->N, training_->Nc, training_->device_count);
   if (para.prediction == 0) {
-    energy_loss.initialize(para);
-    fitness_charge.resize(para.population_size * (para.num_types + 1));
-    fitness_bec.resize(para.population_size * (para.num_types + 1));
-    training->open_loss_file(
+    energy_loss_.initialize(para);
+    fitness_charge_.resize(para.population_size * (para.num_types + 1));
+    fitness_bec_.resize(para.population_size * (para.num_types + 1));
+    training_->open_loss_file(
       para,
       " rmse_energy_train rmse_force_train rmse_virial_train rmse_charge_train rmse_bec_train"
       " rmse_energy_test rmse_force_test rmse_virial_test rmse_charge_test rmse_bec_test",
       para.has_ediff_combinations);
   }
-  return training->num_batches;
+  return training_->num_batches;
 }
 
 void NEP_Charge::prepare_training()
 {
-  NEP_Charge_Parameters& para = *model_parameters;
-  int devices = training->device_count;
+  NEP_Charge_Parameters& para = *model_parameters_;
+  int devices = training_->device_count;
   std::vector<float> dummy_solution(para.number_of_variables * devices, 1.0f);
-  for (int batch = 0; batch < training->num_batches; ++batch) {
+  for (int batch = 0; batch < training_->num_batches; ++batch) {
     find_force(
       para,
       dummy_solution.data(),
-      training->train_set[batch],
+      training_->train_set[batch],
       (para.fine_tune || para.import_q_scaler) ? false : true,
       devices);
   }
@@ -1705,25 +1705,25 @@ void NEP_Charge::prepare_training()
 
 void NEP_Charge::evaluate(int batch, const float* population)
 {
-  NEP_Charge_Parameters& para = *model_parameters;
-  int devices = training->device_count;
+  NEP_Charge_Parameters& para = *model_parameters_;
+  int devices = training_->device_count;
   for (int first = 0; first < para.population_size; first += devices) {
     int count = std::min(devices, para.population_size - first);
     find_force(
       para,
       population + first * para.number_of_variables,
-      training->train_set[batch],
+      training_->train_set[batch],
       false,
       count);
     for (int device = 0; device < count; ++device) {
-      Dataset& data = training->train_set[batch][device];
-      energy_loss.evaluate(para, data, energy_difference, batch, first + device, device);
-      auto rmse_charge_array = charge_data.get(data).get_rmse_charge(para, data, device);
-      auto rmse_bec_array = charge_data.get(data).get_rmse_bec(para, data, device);
+      Dataset& data = training_->train_set[batch][device];
+      energy_loss_.evaluate(para, data, energy_difference_, batch, first + device, device);
+      auto rmse_charge_array = charge_data_.get(data).get_rmse_charge(para, data, device);
+      auto rmse_bec_array = charge_data_.get(data).get_rmse_bec(para, data, device);
       for (int t = 0; t <= para.num_types; ++t) {
         int index = first + device + t * para.population_size;
-        fitness_charge[index] = para.lambda_q * rmse_charge_array[t];
-        fitness_bec[index] = para.lambda_z * rmse_bec_array[t];
+        fitness_charge_[index] = para.lambda_q * rmse_charge_array[t];
+        fitness_bec_[index] = para.lambda_z * rmse_bec_array[t];
       }
     }
   }
@@ -1731,41 +1731,41 @@ void NEP_Charge::evaluate(int batch, const float* population)
 
 void NEP_Charge::accumulate_fitness(float* fitness_total)
 {
-  NEP_Charge_Parameters& para = *model_parameters;
-  energy_loss.accumulate_fitness(para, fitness_total);
+  NEP_Charge_Parameters& para = *model_parameters_;
+  energy_loss_.accumulate_fitness(para, fitness_total);
   for (int i = 0; i < para.population_size * (para.num_types + 1); ++i) {
-    fitness_total[i] = fitness_total[i] + fitness_charge[i] + fitness_bec[i];
+    fitness_total[i] = fitness_total[i] + fitness_charge_[i] + fitness_bec_[i];
   }
-  energy_loss.accumulate_energy_difference(para, fitness_total);
+  energy_loss_.accumulate_energy_difference(para, fitness_total);
 }
 
 void NEP_Charge::print_training_header()
 {
-  print_nep_charge_header(model_parameters->has_ediff_combinations);
+  print_nep_charge_header(model_parameters_->has_ediff_combinations);
 }
 
 void NEP_Charge::report_error(const TrainingReport& report)
 {
-  NEP_Charge_Parameters& para = *model_parameters;
-  find_force(para, report.parameters, training->train_set[report.batch], false, 1);
-  Dataset& train_data = training->train_set[report.batch][0];
+  NEP_Charge_Parameters& para = *model_parameters_;
+  find_force(para, report.parameters, training_->train_set[report.batch], false, 1);
+  Dataset& train_data = training_->train_set[report.batch][0];
   NEP_Energy_Error train =
-    energy_loss.get_error(para, train_data, energy_difference, true, report.batch);
-  float charge_train = charge_data.get(train_data).get_rmse_charge(para, train_data, 0).back();
-  float bec_train = charge_data.get(train_data).get_rmse_bec(para, train_data, 0).back();
+    energy_loss_.get_error(para, train_data, energy_difference_, true, report.batch);
+  float charge_train = charge_data_.get(train_data).get_rmse_charge(para, train_data, 0).back();
+  float bec_train = charge_data_.get(train_data).get_rmse_bec(para, train_data, 0).back();
   float charge_test = 0.0f;
   float bec_test = 0.0f;
   // Correct the last bias parameter in the energy network before evaluating the test set.
   report.parameters[para.number_of_variables_ann - 1] += train.energy_shift;
   NEP_Energy_Error test;
-  if (training->has_test_set) {
-    find_force(para, report.parameters, training->test_set, false, 1);
-    Dataset& test_data = training->test_set[0];
-    test = energy_loss.get_error(para, test_data, energy_difference, false, 0);
-    charge_test = charge_data.get(test_data).get_rmse_charge(para, test_data, 0).back();
-    bec_test = charge_data.get(test_data).get_rmse_bec(para, test_data, 0).back();
+  if (training_->has_test_set) {
+    find_force(para, report.parameters, training_->test_set, false, 1);
+    Dataset& test_data = training_->test_set[0];
+    test = energy_loss_.get_error(para, test_data, energy_difference_, false, 0);
+    charge_test = charge_data_.get(test_data).get_rmse_charge(para, test_data, 0).back();
+    bec_test = charge_data_.get(test_data).get_rmse_bec(para, test_data, 0).back();
   }
-  training->write_model(para, report);
+  training_->write_model(para, report);
   write_nep_charge_error(
     stdout,
     report,
@@ -1777,7 +1777,7 @@ void NEP_Charge::report_error(const TrainingReport& report)
     bec_test,
     para.has_ediff_combinations);
   write_nep_charge_error(
-    training->fid_loss_out,
+    training_->fid_loss_out,
     report,
     train,
     test,
@@ -1786,30 +1786,30 @@ void NEP_Charge::report_error(const TrainingReport& report)
     charge_test,
     bec_test,
     para.has_ediff_combinations);
-  if (training->has_test_set) {
-    Dataset& data = training->test_set[0];
+  if (training_->has_test_set) {
+    Dataset& data = training_->test_set[0];
     copy_nep_energy_predictions(data, para.energy_reference);
-    copy_nep_charge_predictions(charge_data.get(data), para.has_bec);
+    copy_nep_charge_predictions(charge_data_.get(data), para.has_bec);
     std::vector<std::pair<Dataset*, int>> structures;
     for (int nc = 0; nc < data.Nc; ++nc) {
       structures.emplace_back(&data, nc);
     }
     write_nep_energy_predictions("test", structures);
-    write_nep_charge_predictions("test", structures, charge_data, para.has_bec);
+    write_nep_charge_predictions("test", structures, charge_data_, para.has_bec);
   }
 }
 
 void NEP_Charge::predict(float* parameters)
 {
-  NEP_Charge_Parameters& para = *model_parameters;
-  for (int batch = 0; batch < training->num_batches; ++batch) {
-    find_force(para, parameters, training->train_set[batch], false, 1);
-    Dataset& data = training->train_set[batch][0];
+  NEP_Charge_Parameters& para = *model_parameters_;
+  for (int batch = 0; batch < training_->num_batches; ++batch) {
+    find_force(para, parameters, training_->train_set[batch], false, 1);
+    Dataset& data = training_->train_set[batch][0];
     copy_nep_energy_predictions(data, para.energy_reference);
-    copy_nep_charge_predictions(charge_data.get(data), para.has_bec);
+    copy_nep_charge_predictions(charge_data_.get(data), para.has_bec);
   }
   std::vector<std::pair<Dataset*, int>> structures;
-  training->get_prediction_order(structures);
+  training_->get_prediction_order(structures);
   write_nep_energy_predictions("train", structures);
-  write_nep_charge_predictions("train", structures, charge_data, para.has_bec);
+  write_nep_charge_predictions("train", structures, charge_data_, para.has_bec);
 }

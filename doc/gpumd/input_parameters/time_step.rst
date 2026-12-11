@@ -44,3 +44,9 @@ Notes
 * The current time-step value is retained from one run to the next unless a new ``time_step`` command is given.
 * The displacement limit applies only to the current run.
   Repeat the full two-parameter command before each run that needs adaptive time stepping.
+* A one-parameter ``time_step`` command disables the displacement limit.
+* Adaptive stepping is not supported by MTTK, NPT-QTB, NPHug, or MSST.
+* The transport and time-correlation commands ``compute_msd``, ``compute_sdc``,
+  ``compute_dos``, ``compute_ic``, ``compute_hac``, ``compute_viscosity``,
+  ``compute_shc``, ``compute_gkma``, ``compute_hnema``, ``compute_hnemd``, and
+  ``compute_hnemdec`` require a fixed time step.

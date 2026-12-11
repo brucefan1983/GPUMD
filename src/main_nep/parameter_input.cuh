@@ -32,7 +32,7 @@ public:
   std::vector<std::vector<std::string>> keywords;
 
 private:
-  bool is_flip_charge_set = false;
+  bool is_flip_charge_set_ = false;
   void parse_model(const char** param, int num_param);
   void parse_flip_charge(const char** param, int num_param);
 };

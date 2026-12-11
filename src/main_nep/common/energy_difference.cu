@@ -440,7 +440,7 @@ std::vector<EnergyDifference::Combination> EnergyDifference::resolve(
 void EnergyDifference::set_energy_reference(
   const Dataset& dataset, const std::vector<double>& reference)
 {
-  auto& combinations = dataset.batch_index < 0 ? combinations_test : combinations_train;
+  auto& combinations = dataset.batch_index < 0 ? combinations_test_ : combinations_train_;
   for (auto& combination : combinations) {
     if (dataset.batch_index >= 0 && combination.batch != dataset.batch_index) {
       continue;
@@ -499,7 +499,7 @@ double EnergyDifference::get_rmse(
     return 0.0;
   }
   CHECK(gpuSetDevice(device_id));
-  auto& total = total_energy.get(dataset);
+  auto& total = total_energy_.get(dataset);
   const int block_size = 256;
   gpu_sum_total_energy<<<dataset.Nc, block_size, sizeof(double) * block_size>>>(
     dataset.Na.data(), dataset.Na_sum.data(), dataset.energy.data(), total.gpu.data());
@@ -622,14 +622,14 @@ void EnergyDifference::read_train(
       if (!ediff_file.is_open()) {
         PRINT_INPUT_ERROR("lambda_d requires the file ediff.in.");
       }
-      entries = read_entries(ediff_file);
-      is_entry_in_train.assign(entries.size(), false);
-      is_entry_in_test.assign(entries.size(), false);
+      entries_ = read_entries(ediff_file);
+      is_entry_in_train_.assign(entries_.size(), false);
+      is_entry_in_test_.assign(entries_.size(), false);
       // read_structures leaves train.xyz in file order for this grouping
       if (num_batches > 1) {
         auto name_to_index = get_name_to_index(structures_train, "train.xyz");
         std::vector<std::vector<int>> linked_indices;
-        for (const auto& entry : entries) {
+        for (const auto& entry : entries_) {
           std::vector<int> indices;
           for (const auto& term : entry.terms) {
             if (name_to_index.count(term.name) > 0) {
@@ -643,9 +643,9 @@ void EnergyDifference::read_train(
         const auto groups = find_groups(linked_indices, structures_train.size());
         batch_sizes = place_groups_in_batches(groups, structures_train, batch_size, num_batches);
       }
-      combinations_train = resolve(
-        entries, structures_train, para, batch_sizes, "train.xyz", is_entry_in_train, reader);
-      if (combinations_train.empty()) {
+      combinations_train_ = resolve(
+        entries_, structures_train, para, batch_sizes, "train.xyz", is_entry_in_train_, reader);
+      if (combinations_train_.empty()) {
         PRINT_INPUT_ERROR("No combination in ediff.in has all its structures in train.xyz.");
       }
       para.has_ediff_combinations = true;
@@ -665,22 +665,22 @@ void EnergyDifference::read_test(
     return;
   }
   if (has_test_set) {
-    combinations_test = resolve(
-      entries,
+    combinations_test_ = resolve(
+      entries_,
       structures_test,
       para,
       {(int)structures_test.size()},
       "test.xyz",
-      is_entry_in_test,
+      is_entry_in_test_,
       reader);
   }
   int num_in_both = 0;
   int num_skipped = 0;
   int first_skipped = -1;
-  for (int k = 0; k < (int)entries.size(); ++k) {
-    if (is_entry_in_train[k] && is_entry_in_test[k]) {
+  for (int k = 0; k < (int)entries_.size(); ++k) {
+    if (is_entry_in_train_[k] && is_entry_in_test_[k]) {
       ++num_in_both;
-    } else if (!is_entry_in_train[k] && !is_entry_in_test[k]) {
+    } else if (!is_entry_in_train_[k] && !is_entry_in_test_[k]) {
       if (num_skipped++ == 0) {
         first_skipped = k;
       }
@@ -688,9 +688,9 @@ void EnergyDifference::read_test(
   }
   printf(
     "ediff.in: %d combinations, %d in train.xyz, %d in test.xyz (%d in both), %d skipped.\n",
-    (int)entries.size(),
-    (int)combinations_train.size(),
-    (int)combinations_test.size(),
+    (int)entries_.size(),
+    (int)combinations_train_.size(),
+    (int)combinations_test_.size(),
     num_in_both,
     num_skipped);
   if (num_skipped > 0) {
@@ -698,26 +698,26 @@ void EnergyDifference::read_test(
       "Warning: %d combination(s) of ediff.in skipped, whose structures are neither all in "
       "train.xyz nor all in test.xyz, e.g. line %d.\n",
       num_skipped,
-      entries[first_skipped].line_number);
+      entries_[first_skipped].line_number);
   }
-  if (has_test_set && combinations_test.empty()) {
+  if (has_test_set && combinations_test_.empty()) {
     printf("Warning: no combination of ediff.in lies in test.xyz, so rmse_ediff_test is 0.\n");
   }
 }
 
 double EnergyDifference::get_rmse_train(Dataset& dataset, const int batch_id, const int device_id)
 {
-  return get_rmse(combinations_train, dataset, batch_id, device_id);
+  return get_rmse(combinations_train_, dataset, batch_id, device_id);
 }
 
 double EnergyDifference::get_rmse_test(Dataset& dataset, const int device_id)
 {
-  return get_rmse(combinations_test, dataset, 0, device_id);
+  return get_rmse(combinations_test_, dataset, 0, device_id);
 }
 
 void EnergyDifference::prepare_dataset(Dataset& dataset)
 {
-  auto& total = total_energy.create(dataset);
+  auto& total = total_energy_.create(dataset);
   total.gpu.resize(dataset.Nc);
   total.cpu.resize(dataset.Nc);
 }

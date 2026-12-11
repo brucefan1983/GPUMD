@@ -51,5 +51,5 @@ struct Spin_Data {
   std::vector<float> get_rmse_virial(Spin_Parameters&, Dataset&, bool, int);
 
 private:
-  GPU_Vector<float> antisymmetric_virial_ref_gpu;
+  GPU_Vector<float> antisymmetric_virial_ref_gpu_;
 };

@@ -428,17 +428,17 @@ Replica_PPPM::~Replica_PPPM() { destroy_plans(); }
 
 void Replica_PPPM::destroy_plans()
 {
-  if (plan_initialized) {
-    gpufftDestroy(plan);
-    plan_initialized = false;
+  if (plan_initialized_) {
+    gpufftDestroy(plan_);
+    plan_initialized_ = false;
   }
 }
 
 void Replica_PPPM::set_stream(gpuStream_t stream)
 {
   stream_ = stream;
-  if (plan_initialized) {
-    gpufftSetStream(plan, stream_);
+  if (plan_initialized_) {
+    gpufftSetStream(plan_, stream_);
   }
 }
 
@@ -449,64 +449,64 @@ void Replica_PPPM::allocate_memory()
     CHECK(gpuStreamSynchronize(stream_));
   }
   destroy_plans();
-  kx.resize(para.K0K1K2);
-  ky.resize(para.K0K1K2);
-  kz.resize(para.K0K1K2);
-  G.resize(para.K0K1K2);
-  mesh.resize(para.K0K1K2);
-  mesh_G.resize(para.K0K1K2);
-  mesh_x.resize(para.K0K1K2);
-  mesh_y.resize(para.K0K1K2);
-  mesh_z.resize(para.K0K1K2);
-  // para.K[2] is the slowest changing dimension; para.K[0] is the fastest changing dimension
-  if (gpufftPlan3d(&plan, para.K[2], para.K[1], para.K[0], GPUFFT_C2C) != GPUFFT_SUCCESS) {
+  kx_.resize(para_.K0K1K2);
+  ky_.resize(para_.K0K1K2);
+  kz_.resize(para_.K0K1K2);
+  G_.resize(para_.K0K1K2);
+  mesh_.resize(para_.K0K1K2);
+  mesh_G_.resize(para_.K0K1K2);
+  mesh_x_.resize(para_.K0K1K2);
+  mesh_y_.resize(para_.K0K1K2);
+  mesh_z_.resize(para_.K0K1K2);
+  // para_.K[2] is the slowest changing dimension; para_.K[0] is the fastest changing dimension
+  if (gpufftPlan3d(&plan_, para_.K[2], para_.K[1], para_.K[0], GPUFFT_C2C) != GPUFFT_SUCCESS) {
     std::cout << "GPUFFT error: Plan creation failed" << std::endl;
     exit(1);
   }
-  plan_initialized = true;
+  plan_initialized_ = true;
   if (stream_ != nullptr) {
-    gpufftSetStream(plan, stream_);
+    gpufftSetStream(plan_, stream_);
   }
 }
 
 void Replica_PPPM::initialize(const float alpha_input, const double mesh_spacing_input)
 {
   destroy_plans();
-  para = {};
-  mesh_spacing = mesh_spacing_input;
-  para.alpha = alpha_input;
-  para.alpha_factor = 0.25f / (para.alpha * para.alpha);
+  para_ = {};
+  mesh_spacing_ = mesh_spacing_input;
+  para_.alpha = alpha_input;
+  para_.alpha_factor = 0.25f / (para_.alpha * para_.alpha);
 }
 
 void Replica_PPPM::find_para(const int N, const Box& box)
 {
   const float two_pi = 6.2831853f;
   const double volume = box.get_volume();
-  para.two_pi_over_V = two_pi / volume;
+  para_.two_pi_over_V = two_pi / volume;
   for (int d = 0; d < 3; ++d) {
     // The reciprocal vectors inside the cutoff sphere reach |m_d| = k_max |a_d| / (2 pi) along
     // b_d, so the number of mesh points follows the length of cell vector d.
-    const double required = box.get_cell_vector_length(d) / mesh_spacing;
-    if (required > para.K[d]) {
-      para.K[d] = get_best_K(required);
+    const double required = box.get_cell_vector_length(d) / mesh_spacing_;
+    if (required > para_.K[d]) {
+      para_.K[d] = get_best_K(required);
     }
-    para.K_half[d] = para.K[d] / 2;
-    para.two_pi_over_K[d] = two_pi / para.K[d];
+    para_.K_half[d] = para_.K[d] / 2;
+    para_.two_pi_over_K[d] = two_pi / para_.K[d];
   }
-  const double number_of_points = double(para.K[0]) * para.K[1] * para.K[2];
+  const double number_of_points = double(para_.K[0]) * para_.K[1] * para_.K[2];
   if (number_of_points > max_mesh_points) {
     PRINT_INPUT_ERROR("PPPM mesh is too large; increase spacing or reduce the box size.");
   }
-  if (number_of_points != para.K0K1K2) {
-    para.K0K1 = para.K[0] * para.K[1];
-    para.K0K1K2 = static_cast<int>(number_of_points);
+  if (number_of_points != para_.K0K1K2) {
+    para_.K0K1 = para_.K[0] * para_.K[1];
+    para_.K0K1K2 = static_cast<int>(number_of_points);
     allocate_memory();
   }
-  para.potential_factor = K_C_SP / N;
+  para_.potential_factor = K_C_SP / N;
   for (int d = 0; d < 3; ++d) {
-    para.b[0][d] = two_pi * (float)box.cpu_h[9 + d];
-    para.b[1][d] = two_pi * (float)box.cpu_h[12 + d];
-    para.b[2][d] = two_pi * (float)box.cpu_h[15 + d];
+    para_.b[0][d] = two_pi * (float)box.cpu_h[9 + d];
+    para_.b[1][d] = two_pi * (float)box.cpu_h[12 + d];
+    para_.b[2][d] = two_pi * (float)box.cpu_h[15 + d];
   }
 }
 
@@ -516,13 +516,13 @@ void Replica_PPPM::print_mesh(
   const double volume = box.get_volume();
   printf(
     "PPPM mesh: %d x %d x %d (target spacing %.17g A; actual spacing %.17g %.17g %.17g A).\n",
-    para.K[0],
-    para.K[1],
-    para.K[2],
-    mesh_spacing,
-    box.get_cell_vector_length(0) / para.K[0],
-    box.get_cell_vector_length(1) / para.K[1],
-    box.get_cell_vector_length(2) / para.K[2]);
+    para_.K[0],
+    para_.K[1],
+    para_.K[2],
+    mesh_spacing_,
+    box.get_cell_vector_length(0) / para_.K[0],
+    box.get_cell_vector_length(1) / para_.K[1],
+    box.get_cell_vector_length(2) / para_.K[2]);
 
   // Root-mean-square force error for ik differentiation and five-point charge assignment
   // with the optimal influence function, Eq. (38) of M. Deserno and C. Holm, JCP 109, 7694 (1998).
@@ -546,11 +546,11 @@ void Replica_PPPM::print_mesh(
   for (const float q_i : q) {
     sum_of_squared_charges += double(q_i) * q_i;
   }
-  const double alpha = para.alpha;
+  const double alpha = para_.alpha;
   double squared_error = 0.0;
   for (int d = 0; d < 3; ++d) {
     const double thickness = volume / box.get_area(d);
-    const double h_alpha = box.get_cell_vector_length(d) / para.K[d] * alpha;
+    const double h_alpha = box.get_cell_vector_length(d) / para_.K[d] * alpha;
     double sum = 0.0;
     for (int m = 0; m < 5; ++m) {
       sum += coefficients[m] * std::pow(h_alpha, 2 * m);
@@ -574,67 +574,67 @@ void Replica_PPPM::find_force(
   GPU_Vector<double>& virial_per_atom,
   GPU_Vector<double>& potential_per_atom)
 {
-  const bool first_mesh = !plan_initialized;
+  const bool first_mesh = !plan_initialized_;
   find_para(N, box);
   if (first_mesh && verbose_) {
     print_mesh(N, box, charge);
   }
 
-  find_k_and_G_opt<<<(para.K0K1K2 - 1) / 64 + 1, 64, 0, stream_>>>(
-    para, kx.data(), ky.data(), kz.data(), G.data());
+  find_k_and_G_opt<<<(para_.K0K1K2 - 1) / 64 + 1, 64, 0, stream_>>>(
+    para_, kx_.data(), ky_.data(), kz_.data(), G_.data());
   GPU_CHECK_KERNEL
 
-  set_mesh_to_zero<<<(para.K0K1K2 - 1) / 64 + 1, 64, 0, stream_>>>(para, mesh.data());
+  set_mesh_to_zero<<<(para_.K0K1K2 - 1) / 64 + 1, 64, 0, stream_>>>(para_, mesh_.data());
   GPU_CHECK_KERNEL
 
   find_mesh<<<(N - 1) / 64 + 1, 64, 0, stream_>>>(
     N,
-    para,
+    para_,
     box,
     charge.data(),
     position_per_atom.data(),
     position_per_atom.data() + N,
     position_per_atom.data() + N * 2,
-    mesh.data());
+    mesh_.data());
   GPU_CHECK_KERNEL
 
-  if (gpufftExecC2C(plan, mesh.data(), mesh.data(), GPUFFT_FORWARD) != GPUFFT_SUCCESS) {
+  if (gpufftExecC2C(plan_, mesh_.data(), mesh_.data(), GPUFFT_FORWARD) != GPUFFT_SUCCESS) {
     std::cout << "GPUFFT error: ExecC2C Forward failed" << std::endl;
     exit(1);
   }
 
-  ik_times_mesh_times_G<<<(para.K0K1K2 - 1) / 64 + 1, 64, 0, stream_>>>(
-    para,
-    kx.data(),
-    ky.data(),
-    kz.data(),
-    G.data(),
-    mesh.data(),
-    mesh_x.data(),
-    mesh_y.data(),
-    mesh_z.data());
+  ik_times_mesh_times_G<<<(para_.K0K1K2 - 1) / 64 + 1, 64, 0, stream_>>>(
+    para_,
+    kx_.data(),
+    ky_.data(),
+    kz_.data(),
+    G_.data(),
+    mesh_.data(),
+    mesh_x_.data(),
+    mesh_y_.data(),
+    mesh_z_.data());
   GPU_CHECK_KERNEL
 
-  find_mesh_G<<<(para.K0K1K2 - 1) / 64 + 1, 64, 0, stream_>>>(
-    para, G.data(), mesh.data(), mesh_G.data());
+  find_mesh_G<<<(para_.K0K1K2 - 1) / 64 + 1, 64, 0, stream_>>>(
+    para_, G_.data(), mesh_.data(), mesh_G_.data());
   GPU_CHECK_KERNEL
 
-  if (gpufftExecC2C(plan, mesh_G.data(), mesh_G.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS) {
+  if (gpufftExecC2C(plan_, mesh_G_.data(), mesh_G_.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS) {
     std::cout << "GPUFFT error: ExecC2C Inverse failed" << std::endl;
     exit(1);
   }
 
-  if (gpufftExecC2C(plan, mesh_x.data(), mesh_x.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS) {
+  if (gpufftExecC2C(plan_, mesh_x_.data(), mesh_x_.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS) {
     std::cout << "GPUFFT error: ExecC2C Inverse failed" << std::endl;
     exit(1);
   }
 
-  if (gpufftExecC2C(plan, mesh_y.data(), mesh_y.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS) {
+  if (gpufftExecC2C(plan_, mesh_y_.data(), mesh_y_.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS) {
     std::cout << "GPUFFT error: ExecC2C Inverse failed" << std::endl;
     exit(1);
   }
 
-  if (gpufftExecC2C(plan, mesh_z.data(), mesh_z.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS) {
+  if (gpufftExecC2C(plan_, mesh_z_.data(), mesh_z_.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS) {
     std::cout << "GPUFFT error: ExecC2C Inverse failed" << std::endl;
     exit(1);
   }
@@ -642,16 +642,16 @@ void Replica_PPPM::find_force(
   // get force only
   find_force_from_field<<<(N - 1) / 64 + 1, 64, 0, stream_>>>(
     N,
-    para,
+    para_,
     box,
     charge.data(),
     position_per_atom.data(),
     position_per_atom.data() + N,
     position_per_atom.data() + N * 2,
-    mesh_G.data(),
-    mesh_x.data(),
-    mesh_y.data(),
-    mesh_z.data(),
+    mesh_G_.data(),
+    mesh_x_.data(),
+    mesh_y_.data(),
+    mesh_z_.data(),
     D_real.data(),
     force_per_atom.data(),
     force_per_atom.data() + N,
@@ -661,12 +661,12 @@ void Replica_PPPM::find_force(
   // then get average potential and virial
   find_potential_and_virial<<<7, 1024, 0, stream_>>>(
     N,
-    para,
-    mesh.data(),
-    kx.data(),
-    ky.data(),
-    kz.data(),
-    G.data(),
+    para_,
+    mesh_.data(),
+    kx_.data(),
+    ky_.data(),
+    kz_.data(),
+    G_.data(),
     virial_per_atom.data(),
     potential_per_atom.data());
   GPU_CHECK_KERNEL

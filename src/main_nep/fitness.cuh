@@ -46,14 +46,14 @@ public:
   void get_save_potential_label(Parameters& para, const int generation, std::string& filename);
 
 private:
-  Potential& potential;
-  int num_batches = 0;
-  std::vector<float> fitness_L1;
-  std::vector<float> fitness_L2;
-  std::vector<float> cost_L1reg;
-  std::vector<float> cost_L2reg;
-  GPU_Vector<float> gpu_cost_L1reg;
-  GPU_Vector<float> gpu_cost_L2reg;
+  Potential& potential_;
+  int num_batches_ = 0;
+  std::vector<float> fitness_L1_;
+  std::vector<float> fitness_L2_;
+  std::vector<float> cost_L1reg_;
+  std::vector<float> cost_L2reg_;
+  GPU_Vector<float> gpu_cost_L1reg_;
+  GPU_Vector<float> gpu_cost_L2reg_;
   void regularize(
     Parameters& para,
     const float* gpu_population,

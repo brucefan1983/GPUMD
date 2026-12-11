@@ -21,6 +21,10 @@ The first parameter is the sampling interval for the heat current data.
 The second parameter is the maximum number of correlation steps.
 The third parameter is the output interval of the :term:`HAC` and :term:`RTC` data.
 
+Use a fixed time step and establish a positive reference temperature with a thermostatted ensemble.
+For NVE production, first run a thermostatted ensemble in the same GPUMD execution.
+The final target temperature is retained for subsequent NVE runs.
+
 Output
 ------
 

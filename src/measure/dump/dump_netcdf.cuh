@@ -102,40 +102,40 @@ private:
   std::vector<float> pack_float_;
   std::vector<double> pack_double_;
 
-  int ncid = -1; // NetCDF ID
+  int ncid_ = -1; // NetCDF ID
   static std::vector<std::string> active_files_;
 
   // dimensions
-  int frame_dim;
-  int spatial_dim;
-  int atom_dim;
-  int cell_spatial_dim;
-  int cell_angular_dim;
-  int label_dim;
-  int grouping_method_dim;
+  int frame_dim_;
+  int spatial_dim_;
+  int atom_dim_;
+  int cell_spatial_dim_;
+  int cell_angular_dim_;
+  int label_dim_;
+  int grouping_method_dim_;
 
   // label variables
-  int spatial_var;
-  int cell_spatial_var;
-  int cell_angular_var;
+  int spatial_var_;
+  int cell_spatial_var_;
+  int cell_angular_var_;
 
   // data variables
-  int time_var;
-  int cell_lengths_var;
-  int cell_angles_var;
-  int coordinates_var;
-  int type_var;
-  int velocities_var;
-  int forces_var;
-  int unwrapped_coordinates_var;
-  int potential_var;
-  int charge_var;
-  int bec_var;
-  int virial_var;
-  int mass_var;
-  int group_labels_var;
+  int time_var_;
+  int cell_lengths_var_;
+  int cell_angles_var_;
+  int coordinates_var_;
+  int type_var_;
+  int velocities_var_;
+  int forces_var_;
+  int unwrapped_coordinates_var_;
+  int potential_var_;
+  int charge_var_;
+  int bec_var_;
+  int virial_var_;
+  int mass_var_;
+  int group_labels_var_;
 
-  size_t lenp; // frame number
+  size_t lenp_; // frame number
 
   void create_file(const std::vector<Group>& groups);
   void define_per_frame_variable(

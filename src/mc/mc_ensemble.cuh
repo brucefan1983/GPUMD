@@ -45,32 +45,32 @@ public:
     int group_id) = 0;
 
 protected:
-  int num_steps_mc = 0;
-  double temperature = 0.0;
-  std::mt19937 rng;
+  int num_steps_mc_ = 0;
+  double temperature_ = 0.0;
+  std::mt19937 rng_;
 
-  std::ofstream mc_output;
+  std::ofstream mc_output_;
 
-  GPU_Vector<int> NN_radial;
-  GPU_Vector<int> NN_angular;
-  GPU_Vector<int> type_before;
-  GPU_Vector<int> type_after;
-  GPU_Vector<int> local_type_before;
-  GPU_Vector<int> local_type_after;
-  GPU_Vector<int> t2_radial_before;
-  GPU_Vector<int> t2_radial_after;
-  GPU_Vector<int> t2_angular_before;
-  GPU_Vector<int> t2_angular_after;
-  GPU_Vector<float> x12_radial;
-  GPU_Vector<float> y12_radial;
-  GPU_Vector<float> z12_radial;
-  GPU_Vector<float> x12_angular;
-  GPU_Vector<float> y12_angular;
-  GPU_Vector<float> z12_angular;
-  GPU_Vector<float> pe_before;
-  GPU_Vector<float> pe_after;
+  GPU_Vector<int> NN_radial_;
+  GPU_Vector<int> NN_angular_;
+  GPU_Vector<int> type_before_;
+  GPU_Vector<int> type_after_;
+  GPU_Vector<int> local_type_before_;
+  GPU_Vector<int> local_type_after_;
+  GPU_Vector<int> t2_radial_before_;
+  GPU_Vector<int> t2_radial_after_;
+  GPU_Vector<int> t2_angular_before_;
+  GPU_Vector<int> t2_angular_after_;
+  GPU_Vector<float> x12_radial_;
+  GPU_Vector<float> y12_radial_;
+  GPU_Vector<float> z12_radial_;
+  GPU_Vector<float> x12_angular_;
+  GPU_Vector<float> y12_angular_;
+  GPU_Vector<float> z12_angular_;
+  GPU_Vector<float> pe_before_;
+  GPU_Vector<float> pe_after_;
 
-  NEP_Energy nep_energy;
+  NEP_Energy nep_energy_;
 
   bool check_if_small_box(const double rc, const Box& box);
 };

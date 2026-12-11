@@ -69,34 +69,34 @@ void Ensemble_LAN::parse_heat_groups(
 void Ensemble_LAN::parse_heat_regions(const std::vector<std::string>& tokens)
 {
   for (int i = 0; i < 6; ++i) {
-    if (!is_valid_real(tokens[5 + i], &source_region[i])) {
+    if (!is_valid_real(tokens[5 + i], &source_region_[i])) {
       PRINT_INPUT_ERROR("Heat source region bounds should be numbers.");
     }
-    if (!is_valid_real(tokens[11 + i], &sink_region[i])) {
+    if (!is_valid_real(tokens[11 + i], &sink_region_[i])) {
       PRINT_INPUT_ERROR("Heat sink region bounds should be numbers.");
     }
   }
   for (int d = 0; d < 3; ++d) {
     int i = 2 * d;
-    if (!(source_region[i] >= 0.0 && source_region[i] <= 1.0 && source_region[i + 1] >= 0.0 &&
-          source_region[i + 1] <= 1.0)) {
+    if (!(source_region_[i] >= 0.0 && source_region_[i] <= 1.0 && source_region_[i + 1] >= 0.0 &&
+          source_region_[i + 1] <= 1.0)) {
       PRINT_INPUT_ERROR("Heat source region bounds should be in [0, 1].");
     }
-    if (!(sink_region[i] >= 0.0 && sink_region[i] <= 1.0 && sink_region[i + 1] >= 0.0 &&
-          sink_region[i + 1] <= 1.0)) {
+    if (!(sink_region_[i] >= 0.0 && sink_region_[i] <= 1.0 && sink_region_[i + 1] >= 0.0 &&
+          sink_region_[i + 1] <= 1.0)) {
       PRINT_INPUT_ERROR("Heat sink region bounds should be in [0, 1].");
     }
-    if (source_region[i] >= source_region[i + 1]) {
+    if (source_region_[i] >= source_region_[i + 1]) {
       PRINT_INPUT_ERROR("Heat source region minimum should be smaller than maximum.");
     }
-    if (sink_region[i] >= sink_region[i + 1]) {
+    if (sink_region_[i] >= sink_region_[i + 1]) {
       PRINT_INPUT_ERROR("Heat sink region minimum should be smaller than maximum.");
     }
   }
   if (
-    source_region[0] < sink_region[1] && sink_region[0] < source_region[1] &&
-    source_region[2] < sink_region[3] && sink_region[2] < source_region[3] &&
-    source_region[4] < sink_region[5] && sink_region[4] < source_region[5]) {
+    source_region_[0] < sink_region_[1] && sink_region_[0] < source_region_[1] &&
+    source_region_[2] < sink_region_[3] && sink_region_[2] < source_region_[3] &&
+    source_region_[4] < sink_region_[5] && sink_region_[4] < source_region_[5]) {
     PRINT_INPUT_ERROR("Heat source and sink regions cannot overlap.");
   }
 }
@@ -146,8 +146,8 @@ void Ensemble_LAN::parse(const std::vector<std::string>& tokens, const std::vect
   if (num_param != 7 && num_param != 17) {
     PRINT_INPUT_ERROR("ensemble heat_lan should have 5 or 15 parameters.");
   }
-  use_region = num_param == 17;
-  run_mode_ = use_region ? RunMode::HEAT_REGION : RunMode::HEAT_GROUP;
+  use_region_ = num_param == 17;
+  run_mode_ = use_region_ ? RunMode::HEAT_REGION : RunMode::HEAT_GROUP;
 
   if (!is_valid_real(tokens[2], &temperature)) {
     PRINT_INPUT_ERROR("Temperature should be a number.");
@@ -168,7 +168,7 @@ void Ensemble_LAN::parse(const std::vector<std::string>& tokens, const std::vect
     PRINT_INPUT_ERROR("|Temperature difference| is too large.");
   }
 
-  if (use_region) {
+  if (use_region_) {
     parse_heat_regions(tokens);
   } else {
     parse_heat_groups(tokens, group);
@@ -181,23 +181,23 @@ void Ensemble_LAN::parse(const std::vector<std::string>& tokens, const std::vect
   printf("    delta_T is %g K.\n", delta_temperature);
   printf("    T_hot is %g K.\n", temperature + delta_temperature);
   printf("    T_cold is %g K.\n", temperature - delta_temperature);
-  if (use_region) {
+  if (use_region_) {
     printf(
       "    heat source fractional region is [%g, %g) [%g, %g) [%g, %g).\n",
-      source_region[0],
-      source_region[1],
-      source_region[2],
-      source_region[3],
-      source_region[4],
-      source_region[5]);
+      source_region_[0],
+      source_region_[1],
+      source_region_[2],
+      source_region_[3],
+      source_region_[4],
+      source_region_[5]);
     printf(
       "    heat sink fractional region is [%g, %g) [%g, %g) [%g, %g).\n",
-      sink_region[0],
-      sink_region[1],
-      sink_region[2],
-      sink_region[3],
-      sink_region[4],
-      sink_region[5]);
+      sink_region_[0],
+      sink_region_[1],
+      sink_region_[2],
+      sink_region_[3],
+      sink_region_[4],
+      sink_region_[5]);
   } else {
     printf("    heat source is group %d in grouping method 0.\n", source);
     printf("    heat sink is group %d in grouping method 0.\n", sink);
@@ -214,25 +214,25 @@ void Ensemble_LAN::initialize_run(const double, Atom& atom, Box&, const std::vec
     return;
   }
 
-  c1 = exp(-0.5 / temperature_coupling);
+  c1_ = exp(-0.5 / temperature_coupling);
   if (run_mode_ == RunMode::NVT) {
-    c2 = sqrt((1 - c1 * c1) * K_B * temperature);
+    c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
     const int number_of_atoms = atom.number_of_atoms;
-    curand_states.resize(number_of_atoms);
+    curand_states_.resize(number_of_atoms);
     int grid_size = (number_of_atoms - 1) / 128 + 1;
-    initialize_curand_states<<<grid_size, 128>>>(curand_states.data(), number_of_atoms, rand());
+    initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), number_of_atoms, rand());
     GPU_CHECK_KERNEL
     return;
   }
 
-  c2_source = sqrt((1 - c1 * c1) * K_B * (temperature + delta_temperature));
-  c2_sink = sqrt((1 - c1 * c1) * K_B * (temperature - delta_temperature));
+  c2_source_ = sqrt((1 - c1_ * c1_) * K_B * (temperature + delta_temperature));
+  c2_sink_ = sqrt((1 - c1_ * c1_) * K_B * (temperature - delta_temperature));
 
   if (run_mode_ == RunMode::HEAT_REGION) {
     const int number_of_atoms = atom.number_of_atoms;
-    curand_states.resize(number_of_atoms);
+    curand_states_.resize(number_of_atoms);
     int grid_size = (number_of_atoms - 1) / 128 + 1;
-    initialize_curand_states<<<grid_size, 128>>>(curand_states.data(), number_of_atoms, rand());
+    initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), number_of_atoms, rand());
     GPU_CHECK_KERNEL
     energy_transferred[0] = 0.0;
     energy_transferred[1] = 0.0;
@@ -242,18 +242,18 @@ void Ensemble_LAN::initialize_run(const double, Atom& atom, Box&, const std::vec
     return;
   }
 
-  N_source = group[0].cpu_size[source];
-  N_sink = group[0].cpu_size[sink];
-  offset_source = group[0].cpu_size_sum[source];
-  offset_sink = group[0].cpu_size_sum[sink];
-  curand_states_source.resize(N_source);
-  curand_states_sink.resize(N_sink);
-  int grid_size_source = (N_source - 1) / 128 + 1;
-  int grid_size_sink = (N_sink - 1) / 128 + 1;
+  N_source_ = group[0].cpu_size[source];
+  N_sink_ = group[0].cpu_size[sink];
+  offset_source_ = group[0].cpu_size_sum[source];
+  offset_sink_ = group[0].cpu_size_sum[sink];
+  curand_states_source_.resize(N_source_);
+  curand_states_sink_.resize(N_sink_);
+  int grid_size_source = (N_source_ - 1) / 128 + 1;
+  int grid_size_sink = (N_sink_ - 1) / 128 + 1;
   initialize_curand_states<<<grid_size_source, 128>>>(
-    curand_states_source.data(), N_source, rand());
+    curand_states_source_.data(), N_source_, rand());
   GPU_CHECK_KERNEL
-  initialize_curand_states<<<grid_size_sink, 128>>>(curand_states_sink.data(), N_sink, rand());
+  initialize_curand_states<<<grid_size_sink, 128>>>(curand_states_sink_.data(), N_sink_, rand());
   GPU_CHECK_KERNEL
   energy_transferred[0] = 0.0;
   energy_transferred[1] = 0.0;
@@ -266,13 +266,13 @@ void Ensemble_LAN::integrate_nvt_lan_half(
 {
   const int number_of_atoms = mass.size();
 
-  c2 = sqrt((1 - c1 * c1) * K_B * temperature); // target temperature might change linearly
+  c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature); // target temperature might change linearly
 
   gpu_langevin<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    curand_states.data(),
+    curand_states_.data(),
     number_of_atoms,
-    c1,
-    c2,
+    c1_,
+    c2_,
     mass.data(),
     velocity_per_atom.data(),
     velocity_per_atom.data() + number_of_atoms,
@@ -325,26 +325,26 @@ void Ensemble_LAN::integrate_heat_lan_half(
     ke.data());
   GPU_CHECK_KERNEL
 
-  gpu_langevin<<<(N_source - 1) / 128 + 1, 128>>>(
-    curand_states_source.data(),
-    N_source,
-    offset_source,
+  gpu_langevin<<<(N_source_ - 1) / 128 + 1, 128>>>(
+    curand_states_source_.data(),
+    N_source_,
+    offset_source_,
     group[0].contents.data(),
-    c1,
-    c2_source,
+    c1_,
+    c2_source_,
     mass.data(),
     velocity_per_atom.data(),
     velocity_per_atom.data() + number_of_atoms,
     velocity_per_atom.data() + 2 * number_of_atoms);
   GPU_CHECK_KERNEL
 
-  gpu_langevin<<<(N_sink - 1) / 128 + 1, 128>>>(
-    curand_states_sink.data(),
-    N_sink,
-    offset_sink,
+  gpu_langevin<<<(N_sink_ - 1) / 128 + 1, 128>>>(
+    curand_states_sink_.data(),
+    N_sink_,
+    offset_sink_,
     group[0].contents.data(),
-    c1,
-    c2_sink,
+    c1_,
+    c2_sink_,
     mass.data(),
     velocity_per_atom.data(),
     velocity_per_atom.data() + number_of_atoms,
@@ -384,18 +384,18 @@ void Ensemble_LAN::integrate_heat_lan_region_half(
   find_ke_region<<<grid_size, 512>>>(
     number_of_atoms,
     box,
-    source_region[0],
-    source_region[1],
-    source_region[2],
-    source_region[3],
-    source_region[4],
-    source_region[5],
-    sink_region[0],
-    sink_region[1],
-    sink_region[2],
-    sink_region[3],
-    sink_region[4],
-    sink_region[5],
+    source_region_[0],
+    source_region_[1],
+    source_region_[2],
+    source_region_[3],
+    source_region_[4],
+    source_region_[5],
+    sink_region_[0],
+    sink_region_[1],
+    sink_region_[2],
+    sink_region_[3],
+    sink_region_[4],
+    sink_region_[5],
     position_per_atom.data(),
     position_per_atom.data() + number_of_atoms,
     position_per_atom.data() + 2 * number_of_atoms,
@@ -407,24 +407,24 @@ void Ensemble_LAN::integrate_heat_lan_region_half(
   GPU_CHECK_KERNEL
 
   gpu_langevin_region<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    curand_states.data(),
+    curand_states_.data(),
     number_of_atoms,
     box,
-    source_region[0],
-    source_region[1],
-    source_region[2],
-    source_region[3],
-    source_region[4],
-    source_region[5],
-    sink_region[0],
-    sink_region[1],
-    sink_region[2],
-    sink_region[3],
-    sink_region[4],
-    sink_region[5],
-    c1,
-    c2_source,
-    c2_sink,
+    source_region_[0],
+    source_region_[1],
+    source_region_[2],
+    source_region_[3],
+    source_region_[4],
+    source_region_[5],
+    sink_region_[0],
+    sink_region_[1],
+    sink_region_[2],
+    sink_region_[3],
+    sink_region_[4],
+    sink_region_[5],
+    c1_,
+    c2_source_,
+    c2_sink_,
     position_per_atom.data(),
     position_per_atom.data() + number_of_atoms,
     position_per_atom.data() + 2 * number_of_atoms,
@@ -437,18 +437,18 @@ void Ensemble_LAN::integrate_heat_lan_region_half(
   find_ke_region<<<grid_size, 512>>>(
     number_of_atoms,
     box,
-    source_region[0],
-    source_region[1],
-    source_region[2],
-    source_region[3],
-    source_region[4],
-    source_region[5],
-    sink_region[0],
-    sink_region[1],
-    sink_region[2],
-    sink_region[3],
-    sink_region[4],
-    sink_region[5],
+    source_region_[0],
+    source_region_[1],
+    source_region_[2],
+    source_region_[3],
+    source_region_[4],
+    source_region_[5],
+    sink_region_[0],
+    sink_region_[1],
+    sink_region_[2],
+    sink_region_[3],
+    sink_region_[4],
+    sink_region_[5],
     position_per_atom.data(),
     position_per_atom.data() + number_of_atoms,
     position_per_atom.data() + 2 * number_of_atoms,
@@ -490,7 +490,7 @@ void Ensemble_LAN::compute1(
       atom.position_per_atom,
       atom.velocity_per_atom);
   } else {
-    if (use_region) {
+    if (use_region_) {
       integrate_heat_lan_region_half(
         box, atom.position_per_atom, atom.mass, atom.velocity_per_atom);
     } else {
@@ -548,7 +548,7 @@ void Ensemble_LAN::compute2(
       atom.position_per_atom,
       atom.velocity_per_atom);
 
-    if (use_region) {
+    if (use_region_) {
       integrate_heat_lan_region_half(
         box, atom.position_per_atom, atom.mass, atom.velocity_per_atom);
     } else {

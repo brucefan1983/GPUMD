@@ -58,16 +58,16 @@ public:
   void init(const Atom& atom, const GPU_Vector<double>& thermo);
 
 protected:
-  FILE* output_file = nullptr;
-  double lambda = 0;
-  double pe, espring;
+  FILE* output_file_ = nullptr;
+  double lambda_ = 0;
+  double pe_, espring_;
   // spring constants
-  std::map<std::string, double> spring_map;
-  GPU_Vector<double> gpu_k;
-  std::vector<double> cpu_k;
-  GPU_Vector<double> gpu_espring;
-  GPU_Vector<double> position_0;
-  std::vector<double> thermo_cpu;
+  std::map<std::string, double> spring_map_;
+  GPU_Vector<double> gpu_k_;
+  std::vector<double> cpu_k_;
+  GPU_Vector<double> gpu_espring_;
+  GPU_Vector<double> position_0_;
+  std::vector<double> thermo_cpu_;
 
 private:
   void close_output_file(const bool print_message);

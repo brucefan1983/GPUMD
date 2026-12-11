@@ -75,5 +75,5 @@ public:
     const float) override;
 
 private:
-  MEAM_Data meam_data;
+  MEAM_Data meam_data_;
 };

@@ -33,9 +33,9 @@ Major contributors:
 void Ensemble_BDP::initialize_rng()
 {
 #ifdef DEBUG
-  rng = std::mt19937(12345678);
+  rng_ = std::mt19937(12345678);
 #else
-  rng = std::mt19937(std::chrono::system_clock::now().time_since_epoch().count());
+  rng_ = std::mt19937(std::chrono::system_clock::now().time_since_epoch().count());
 #endif
 };
 
@@ -194,7 +194,7 @@ void Ensemble_BDP::integrate_nvt_bdp_2(
   int ndeg = 3 * (number_of_atoms - N_fixed);
   ek[0] *= ndeg * K_B * 0.5; // from temperature to kinetic energy
   double sigma = ndeg * K_B * temperature * 0.5;
-  double factor = resamplekin(ek[0], sigma, ndeg, temperature_coupling, rng);
+  double factor = resamplekin(ek[0], sigma, ndeg, temperature_coupling, rng_);
   factor = sqrt(factor / ek[0]);
   scale_velocity_global(factor, velocity_per_atom);
 }
@@ -234,8 +234,8 @@ void Ensemble_BDP::integrate_heat_bdp_2(
   ek[label_2] *= 0.5;
 
   // get the re-scaling factors
-  double factor_1 = resamplekin(ek[label_1], sigma_1, dN1, temperature_coupling, rng);
-  double factor_2 = resamplekin(ek[label_2], sigma_2, dN2, temperature_coupling, rng);
+  double factor_1 = resamplekin(ek[label_1], sigma_1, dN1, temperature_coupling, rng_);
+  double factor_2 = resamplekin(ek[label_2], sigma_2, dN2, temperature_coupling, rng_);
   factor_1 = sqrt(factor_1 / ek[label_1]);
   factor_2 = sqrt(factor_2 / ek[label_2]);
 

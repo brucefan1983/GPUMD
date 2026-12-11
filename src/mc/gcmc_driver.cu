@@ -319,34 +319,34 @@ private:
   void build_subruns(const RunInput& run_input);
   void create_ensemble(const RunInput& run_input, const Atom& atom);
 
-  std::vector<std::string> input_raw_lines;
-  std::vector<std::vector<std::string>> subrun_lines;
-  std::vector<std::string> atom_symbols_in_nep;
-  std::vector<std::string> type_symbols;
-  std::unique_ptr<MC_Ensemble_GCMC> gcmc;
+  std::vector<std::string> input_raw_lines_;
+  std::vector<std::vector<std::string>> subrun_lines_;
+  std::vector<std::string> atom_symbols_in_nep_;
+  std::vector<std::string> type_symbols_;
+  std::unique_ptr<MC_Ensemble_GCMC> gcmc_;
 
-  int gcmc_line = -1;
-  int run_line = -1;
-  int num_steps_md = 0;
-  int num_steps_total = 0;
-  double temperature_initial = 0.0;
-  double temperature_final = 0.0;
-  int num_grouping_methods = 0;
-  int grouping_method = -1;
-  int group_id = -1;
+  int gcmc_line_ = -1;
+  int run_line_ = -1;
+  int num_steps_md_ = 0;
+  int num_steps_total_ = 0;
+  double temperature_initial_ = 0.0;
+  double temperature_final_ = 0.0;
+  int num_grouping_methods_ = 0;
+  int grouping_method_ = -1;
+  int group_id_ = -1;
 
-  std::vector<std::string> gcmc_species;
-  std::vector<double> gcmc_mu;
-  std::vector<double> gcmc_mass;
-  std::vector<double> gcmc_e0;
-  std::vector<int> gcmc_e0_auto;
-  std::vector<std::pair<std::string, double>> overlap_cutoffs;
-  int num_gcmc_sweeps = 0;
-  int n_sep = 3;
-  double a_plus = 0.5;
-  bool gcmc_parallel = false;
-  bool has_seed = false;
-  int seed = 0;
+  std::vector<std::string> gcmc_species_;
+  std::vector<double> gcmc_mu_;
+  std::vector<double> gcmc_mass_;
+  std::vector<double> gcmc_e0_;
+  std::vector<int> gcmc_e0_auto_;
+  std::vector<std::pair<std::string, double>> overlap_cutoffs_;
+  int num_gcmc_sweeps_ = 0;
+  int n_sep_ = 3;
+  double a_plus_ = 0.5;
+  bool gcmc_parallel_ = false;
+  bool has_seed_ = false;
+  int seed_ = 0;
 };
 
 void GCMC_Driver::parse_gcmc(const std::vector<std::string>& tokens)
@@ -360,30 +360,30 @@ void GCMC_Driver::parse_gcmc(const std::vector<std::string>& tokens)
   }
 
   int idx = 2;
-  if (!is_valid_int(tokens[idx++], &num_steps_md) || num_steps_md <= 0) {
+  if (!is_valid_int(tokens[idx++], &num_steps_md_) || num_steps_md_ <= 0) {
     PRINT_INPUT_ERROR("number of MD steps for GCMC should be a positive integer.\n");
   }
-  if (!is_valid_int(tokens[idx++], &num_gcmc_sweeps) || num_gcmc_sweeps < 1) {
+  if (!is_valid_int(tokens[idx++], &num_gcmc_sweeps_) || num_gcmc_sweeps_ < 1) {
     PRINT_INPUT_ERROR("gcmc number of sweeps should be a positive integer.\n");
   }
-  if (!is_valid_real(tokens[idx++], &temperature_initial) || temperature_initial <= 0) {
+  if (!is_valid_real(tokens[idx++], &temperature_initial_) || temperature_initial_ <= 0) {
     PRINT_INPUT_ERROR("initial temperature for GCMC should be a positive number.\n");
   }
-  if (!is_valid_real(tokens[idx++], &temperature_final) || temperature_final <= 0) {
+  if (!is_valid_real(tokens[idx++], &temperature_final_) || temperature_final_ <= 0) {
     PRINT_INPUT_ERROR("final temperature for GCMC should be a positive number.\n");
   }
   printf(
     "    %d sweeps after every %d MD steps, T from %g to %g K.\n",
-    num_gcmc_sweeps,
-    num_steps_md,
-    temperature_initial,
-    temperature_final);
+    num_gcmc_sweeps_,
+    num_steps_md_,
+    temperature_initial_,
+    temperature_final_);
 
   int num_species = 0;
-  if (!is_valid_real(tokens[idx++], &a_plus) || a_plus <= 0 || a_plus >= 1) {
+  if (!is_valid_real(tokens[idx++], &a_plus_) || a_plus_ <= 0 || a_plus_ >= 1) {
     PRINT_INPUT_ERROR("gcmc insertion probability a_plus should be in (0, 1).\n");
   }
-  if (!is_valid_int(tokens[idx++], &n_sep) || n_sep < 1) {
+  if (!is_valid_int(tokens[idx++], &n_sep_) || n_sep_ < 1) {
     PRINT_INPUT_ERROR("gcmc domain separation factor should be a positive integer.\n");
   }
   if (!is_valid_int(tokens[idx++], &num_species) || num_species < 1) {
@@ -393,62 +393,62 @@ void GCMC_Driver::parse_gcmc(const std::vector<std::string>& tokens)
     PRINT_INPUT_ERROR("not enough (species mu mass e0) quadruples for gcmc.\n");
   }
 
-  gcmc_species.resize(num_species);
-  gcmc_mu.resize(num_species);
-  gcmc_mass.resize(num_species);
-  gcmc_e0.assign(num_species, 0.0);
-  gcmc_e0_auto.assign(num_species, 0);
+  gcmc_species_.resize(num_species);
+  gcmc_mu_.resize(num_species);
+  gcmc_mass_.resize(num_species);
+  gcmc_e0_.assign(num_species, 0.0);
+  gcmc_e0_auto_.assign(num_species, 0);
   for (int s = 0; s < num_species; ++s) {
-    gcmc_species[s] = tokens[idx++];
-    if (!is_valid_real(tokens[idx++], &gcmc_mu[s])) {
+    gcmc_species_[s] = tokens[idx++];
+    if (!is_valid_real(tokens[idx++], &gcmc_mu_[s])) {
       PRINT_INPUT_ERROR("gcmc chemical potential should be a number.\n");
     }
-    if (!is_valid_real(tokens[idx++], &gcmc_mass[s]) || gcmc_mass[s] <= 0) {
+    if (!is_valid_real(tokens[idx++], &gcmc_mass_[s]) || gcmc_mass_[s] <= 0) {
       PRINT_INPUT_ERROR("gcmc mass should be a positive number.\n");
     }
     if (tokens[idx] == "auto") {
-      gcmc_e0_auto[s] = 1;
+      gcmc_e0_auto_[s] = 1;
       ++idx;
-    } else if (!is_valid_real(tokens[idx++], &gcmc_e0[s])) {
+    } else if (!is_valid_real(tokens[idx++], &gcmc_e0_[s])) {
       PRINT_INPUT_ERROR("gcmc isolated-atom energy e0 should be a number or 'auto'.\n");
     }
-    if (find_nep_type(atom_symbols_in_nep, gcmc_species[s]) < 0) {
+    if (find_nep_type(atom_symbols_in_nep_, gcmc_species_[s]) < 0) {
       PRINT_INPUT_ERROR("a gcmc species is not allowed in the NEP model.\n");
     }
-    const double lambda = 17.45842 / sqrt(gcmc_mass[s] * temperature_initial);
-    if (gcmc_e0_auto[s]) {
+    const double lambda = 17.45842 / sqrt(gcmc_mass_[s] * temperature_initial_);
+    if (gcmc_e0_auto_[s]) {
       printf(
         "        species %s: mu = %g eV, mass = %g, e0 = auto, Lambda = %g A at %g K.\n",
-        gcmc_species[s].c_str(),
-        gcmc_mu[s],
-        gcmc_mass[s],
+        gcmc_species_[s].c_str(),
+        gcmc_mu_[s],
+        gcmc_mass_[s],
         lambda,
-        temperature_initial);
+        temperature_initial_);
     } else {
       printf(
         "        species %s: mu = %g eV, mass = %g, e0 = %g eV, Lambda = %g A at %g K.\n",
-        gcmc_species[s].c_str(),
-        gcmc_mu[s],
-        gcmc_mass[s],
-        gcmc_e0[s],
+        gcmc_species_[s].c_str(),
+        gcmc_mu_[s],
+        gcmc_mass_[s],
+        gcmc_e0_[s],
         lambda,
-        temperature_initial);
+        temperature_initial_);
     }
   }
-  printf("    a_plus = %g, n_sep = %d.\n", a_plus, n_sep);
+  printf("    a_plus = %g, n_sep = %d.\n", a_plus_, n_sep_);
 
   while (idx < num_param) {
     if (tokens[idx] == "parallel") {
-      gcmc_parallel = true;
+      gcmc_parallel_ = true;
       ++idx;
       printf("    use the GPU-parallel path.\n");
     } else if (tokens[idx] == "seed") {
       ++idx;
-      if (idx >= num_param || !is_valid_int(tokens[idx++], &seed) || seed < 0) {
+      if (idx >= num_param || !is_valid_int(tokens[idx++], &seed_) || seed_ < 0) {
         PRINT_INPUT_ERROR("mc gcmc 'seed' needs a non-negative integer.\n");
       }
-      has_seed = true;
-      printf("    random seed = %d.\n", seed);
+      has_seed_ = true;
+      printf("    random seed = %d.\n", seed_);
     } else if (tokens[idx] == "overlap_cutoff") {
       ++idx;
       int num_cutoffs = 0;
@@ -464,37 +464,37 @@ void GCMC_Driver::parse_gcmc(const std::vector<std::string>& tokens)
         if (!is_valid_real(tokens[idx++], &d) || d < 0.0) {
           PRINT_INPUT_ERROR("overlap_cutoff distance should be a non-negative number.\n");
         }
-        if (find_nep_type(atom_symbols_in_nep, symbol) < 0) {
+        if (find_nep_type(atom_symbols_in_nep_, symbol) < 0) {
           PRINT_INPUT_ERROR("an overlap_cutoff species is not allowed in the NEP model.\n");
         }
-        overlap_cutoffs.emplace_back(symbol, d);
+        overlap_cutoffs_.emplace_back(symbol, d);
         printf("    overlap_cutoff: species %s -> %g A.\n", symbol.c_str(), d);
       }
     } else if (tokens[idx] == "group") {
       ++idx;
       if (
-        idx + 1 >= num_param || !is_valid_int(tokens[idx++], &grouping_method) ||
-        grouping_method < 0) {
+        idx + 1 >= num_param || !is_valid_int(tokens[idx++], &grouping_method_) ||
+        grouping_method_ < 0) {
         PRINT_INPUT_ERROR("grouping method of mc gcmc should be a non-negative integer.\n");
       }
-      if (!is_valid_int(tokens[idx++], &group_id) || group_id < 0) {
+      if (!is_valid_int(tokens[idx++], &group_id_) || group_id_ < 0) {
         PRINT_INPUT_ERROR("group ID of mc gcmc should be a non-negative integer.\n");
       }
       printf(
         "    inserted atoms join group %d of grouping method %d, and only this group is deleted "
         "from.\n",
-        group_id,
-        grouping_method);
+        group_id_,
+        grouping_method_);
     } else {
       PRINT_INPUT_ERROR(
         "unknown option for mc gcmc (expected parallel, seed, overlap_cutoff or group).\n");
     }
   }
-  if (gcmc_parallel && n_sep < 2) {
+  if (gcmc_parallel_ && n_sep_ < 2) {
     PRINT_INPUT_ERROR("n_sep of mc gcmc should be at least 2 with parallel.\n");
   }
 
-  for (const auto& symbol : gcmc_species) {
+  for (const auto& symbol : gcmc_species_) {
     register_compact_nep_required_species(symbol);
   }
 }
@@ -511,10 +511,10 @@ void GCMC_Driver::analyze_run(const RunInput& run_input)
       PRINT_INPUT_ERROR("gcmc_subrun.xyz is reserved for mc gcmc and cannot be used in run.in.\n");
     }
     if (tokens[0] == "mc") {
-      if (gcmc_line >= 0 || tokens.size() < 2 || tokens[1] != "gcmc") {
+      if (gcmc_line_ >= 0 || tokens.size() < 2 || tokens[1] != "gcmc") {
         PRINT_INPUT_ERROR("mc gcmc should be the only mc keyword in run.in.\n");
       }
-      gcmc_line = n;
+      gcmc_line_ = n;
     } else if (tokens[0] == "deposit") {
       PRINT_INPUT_ERROR("mc gcmc cannot be used together with deposit.\n");
     } else if (tokens[0] == "add_indenter") {
@@ -529,31 +529,31 @@ void GCMC_Driver::analyze_run(const RunInput& run_input)
     } else if (tokens[0] == "dump_observer" && tokens.size() >= 2 && tokens[1] == "average") {
       PRINT_INPUT_ERROR("mc gcmc cannot be used together with dump_observer average.\n");
     } else if (tokens[0] == "run") {
-      if (run_line >= 0) {
+      if (run_line_ >= 0) {
         PRINT_INPUT_ERROR("run should appear only once in run.in when mc gcmc is used.\n");
       }
-      if (tokens.size() < 2 || !is_valid_int(tokens[1], &num_steps_total)) {
+      if (tokens.size() < 2 || !is_valid_int(tokens[1], &num_steps_total_)) {
         PRINT_INPUT_ERROR("number of steps should be an integer.\n");
       }
-      run_line = n;
-    } else if (is_one_shot_keyword(tokens[0]) && run_line >= 0) {
+      run_line_ = n;
+    } else if (is_one_shot_keyword(tokens[0]) && run_line_ >= 0) {
       const std::string error = tokens[0] + " should appear before run when mc gcmc is used.\n";
       PRINT_INPUT_ERROR(error.c_str());
     }
   }
-  if (run_line < 0) {
+  if (run_line_ < 0) {
     PRINT_INPUT_ERROR("run.in should contain a run keyword when mc gcmc is used.\n");
   }
 
-  parse_gcmc(input_lines[gcmc_line].tokens);
+  parse_gcmc(input_lines[gcmc_line_].tokens);
 
-  if (num_steps_total < num_steps_md || num_steps_total % num_steps_md != 0) {
+  if (num_steps_total_ < num_steps_md_ || num_steps_total_ % num_steps_md_ != 0) {
     PRINT_INPUT_ERROR("number of steps in run should be a multiple of N_md of mc gcmc.\n");
   }
-  num_subruns = num_steps_total / num_steps_md;
+  num_subruns = num_steps_total_ / num_steps_md_;
   for (const auto& line : input_lines) {
     if (!line.tokens.empty()) {
-      check_output_intervals(line.tokens, num_steps_md);
+      check_output_intervals(line.tokens, num_steps_md_);
     }
   }
 }
@@ -562,30 +562,30 @@ void GCMC_Driver::build_subruns(const RunInput& run_input)
 {
   const std::vector<RunInputLine>& input_lines = run_input.lines();
   std::string dump_line =
-    "dump_xyz " + std::to_string(num_steps_md) + " " + SUBRUN_XYZ + " mass velocity";
-  if (num_grouping_methods > 0) {
+    "dump_xyz " + std::to_string(num_steps_md_) + " " + SUBRUN_XYZ + " mass velocity";
+  if (num_grouping_methods_ > 0) {
     dump_line += " group_labels";
   }
   dump_line += " precision double";
 
-  subrun_lines.assign(num_subruns, std::vector<std::string>());
+  subrun_lines_.assign(num_subruns, std::vector<std::string>());
   for (int k = 0; k < num_subruns; ++k) {
-    std::vector<std::string>& lines = subrun_lines[k];
+    std::vector<std::string>& lines = subrun_lines_[k];
     for (int n = 0; n < (int)input_lines.size(); ++n) {
       const std::vector<std::string>& tokens = input_lines[n].tokens;
-      if (n == gcmc_line) {
+      if (n == gcmc_line_) {
         continue;
       }
-      if (n == run_line) {
+      if (n == run_line_) {
         lines.emplace_back(dump_line);
-        lines.emplace_back("run " + std::to_string(num_steps_md));
+        lines.emplace_back("run " + std::to_string(num_steps_md_));
       } else if (tokens.empty()) {
         lines.emplace_back(input_lines[n].raw_line);
       } else if (tokens[0] == "ensemble") {
         lines.emplace_back(get_subrun_ensemble_line(input_lines[n], k, num_subruns));
       } else if (is_periodic_output_keyword(tokens[0])) {
         std::string subrun_line;
-        if (get_subrun_output_line(input_lines[n], num_steps_md, k, subrun_line)) {
+        if (get_subrun_output_line(input_lines[n], num_steps_md_, k, subrun_line)) {
           lines.emplace_back(subrun_line);
         }
       } else if (k == 0 || !is_one_shot_keyword(tokens[0])) {
@@ -601,38 +601,38 @@ void GCMC_Driver::create_ensemble(const RunInput& run_input, const Atom& atom)
   if (get_atom_symbols(potential_file_name) != atom.type_symbols) {
     PRINT_INPUT_ERROR("The MC potential type mapping does not match the atom type mapping.");
   }
-  type_symbols = atom.type_symbols;
+  type_symbols_ = atom.type_symbols;
 
-  std::vector<int> gcmc_types(gcmc_species.size());
-  for (int s = 0; s < (int)gcmc_species.size(); ++s) {
-    gcmc_types[s] = atom.get_type(gcmc_species[s]);
+  std::vector<int> gcmc_types(gcmc_species_.size());
+  for (int s = 0; s < (int)gcmc_species_.size(); ++s) {
+    gcmc_types[s] = atom.get_type(gcmc_species_[s]);
   }
 
-  gcmc.reset(new MC_Ensemble_GCMC(run_input.lines()[gcmc_line].tokens, 0, potential_file_name));
-  if (has_seed) {
-    gcmc->set_seed((unsigned)seed);
+  gcmc_.reset(new MC_Ensemble_GCMC(run_input.lines()[gcmc_line_].tokens, 0, potential_file_name));
+  if (has_seed_) {
+    gcmc_->set_seed((unsigned)seed_);
   }
-  if (!overlap_cutoffs.empty()) {
-    std::vector<float> overlap_cutoff2_by_type(type_symbols.size(), 0.0f);
-    for (const auto& cutoff : overlap_cutoffs) {
+  if (!overlap_cutoffs_.empty()) {
+    std::vector<float> overlap_cutoff2_by_type(type_symbols_.size(), 0.0f);
+    for (const auto& cutoff : overlap_cutoffs_) {
       const int t = atom.get_type(cutoff.first);
       if (t >= 0) {
         overlap_cutoff2_by_type[t] = (float)(cutoff.second * cutoff.second);
       }
     }
-    gcmc->set_overlap_cutoffs(overlap_cutoff2_by_type);
+    gcmc_->set_overlap_cutoffs(overlap_cutoff2_by_type);
   }
-  gcmc->set_gcmc_parameters(
-    gcmc_species,
+  gcmc_->set_gcmc_parameters(
+    gcmc_species_,
     gcmc_types,
-    gcmc_mu,
-    gcmc_mass,
-    gcmc_e0,
-    gcmc_e0_auto,
-    num_gcmc_sweeps,
-    a_plus,
-    n_sep,
-    gcmc_parallel);
+    gcmc_mu_,
+    gcmc_mass_,
+    gcmc_e0_,
+    gcmc_e0_auto_,
+    num_gcmc_sweeps_,
+    a_plus_,
+    n_sep_,
+    gcmc_parallel_);
 }
 
 void GCMC_Driver::initialize(const RunInput& run_input)
@@ -647,7 +647,7 @@ void GCMC_Driver::initialize(const RunInput& run_input)
   }
 
   for (const auto& line : run_input.lines()) {
-    input_raw_lines.emplace_back(line.raw_line);
+    input_raw_lines_.emplace_back(line.raw_line);
   }
   const std::string potential_file_name = get_first_potential_filename(run_input);
   if (potential_file_name.empty()) {
@@ -656,7 +656,7 @@ void GCMC_Driver::initialize(const RunInput& run_input)
   if (!NEP_File::is_nep_header(get_potential_header(potential_file_name).front())) {
     PRINT_INPUT_ERROR("mc gcmc only supports NEP models.\n");
   }
-  atom_symbols_in_nep = get_atom_symbols(potential_file_name);
+  atom_symbols_in_nep_ = get_atom_symbols(potential_file_name);
 
   analyze_run(run_input);
 
@@ -671,8 +671,8 @@ void GCMC_Driver::initialize(const RunInput& run_input)
   if (atom.has_spin) {
     PRINT_INPUT_ERROR("mc gcmc does not support spin models.\n");
   }
-  num_grouping_methods = groups.size();
-  if (grouping_method >= num_grouping_methods) {
+  num_grouping_methods_ = groups.size();
+  if (grouping_method_ >= num_grouping_methods_) {
     PRINT_INPUT_ERROR("grouping method of mc gcmc should be less than the number of grouping "
                       "methods in model.xyz.\n");
   }
@@ -680,7 +680,7 @@ void GCMC_Driver::initialize(const RunInput& run_input)
   build_subruns(run_input);
   create_ensemble(run_input, atom);
   copy_file("model.xyz", "model.xyz.original");
-  printf("Split run.in into %d sub-runs of %d steps for mc gcmc.\n", num_subruns, num_steps_md);
+  printf("Split run.in into %d sub-runs of %d steps for mc gcmc.\n", num_subruns, num_steps_md_);
 }
 
 RunInput GCMC_Driver::prepare_subrun(int run_idx)
@@ -688,7 +688,7 @@ RunInput GCMC_Driver::prepare_subrun(int run_idx)
   printf("Running sub-run %d / %d.\n", run_idx + 1, num_subruns);
   fflush(stdout);
 
-  return RunInput(subrun_lines[run_idx]);
+  return RunInput(subrun_lines_[run_idx]);
 }
 
 void GCMC_Driver::mc_step(int run_idx)
@@ -698,28 +698,28 @@ void GCMC_Driver::mc_step(int run_idx)
     PRINT_INPUT_ERROR("Failed to move gcmc_subrun.xyz to model.xyz.");
   }
 
-  RunInput run_input(input_raw_lines);
+  RunInput run_input(input_raw_lines_);
   Atom atom;
   Box box;
   std::vector<Group> groups;
   GPU_Vector<double> thermo;
   int has_velocity_in_xyz = 0;
   initialize_position(run_input, has_velocity_in_xyz, box, groups, atom);
-  if (atom.type_symbols != type_symbols) {
+  if (atom.type_symbols != type_symbols_) {
     PRINT_INPUT_ERROR("The MC potential type mapping does not match the atom type mapping.");
   }
   allocate_memory_gpu(groups, atom, thermo);
 
   const int num_original_atoms = atom.number_of_atoms;
-  gcmc->add_ghost_slots(atom, box, gcmc->get_max_insertions(box));
+  gcmc_->add_ghost_slots(atom, box, gcmc_->get_max_insertions(box));
 
-  const int md_step = (run_idx + 1) * num_steps_md;
-  const double temperature = temperature_initial + (md_step - 1) *
-                                                     (temperature_final - temperature_initial) /
-                                                     num_steps_total;
-  gcmc->compute(md_step, temperature, atom, box, groups, grouping_method, group_id);
+  const int md_step = (run_idx + 1) * num_steps_md_;
+  const double temperature = temperature_initial_ + (md_step - 1) *
+                                                      (temperature_final_ - temperature_initial_) /
+                                                      num_steps_total_;
+  gcmc_->compute(md_step, temperature, atom, box, groups, grouping_method_, group_id_);
 
-  write_model("model.xyz", num_original_atoms, atom, box, groups, grouping_method, group_id);
+  write_model("model.xyz", num_original_atoms, atom, box, groups, grouping_method_, group_id_);
 }
 
 } // namespace

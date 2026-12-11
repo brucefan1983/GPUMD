@@ -76,21 +76,21 @@ ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms
         &rcut_global);
       PRINT_SCANF_ERROR(count, 12, "Reading error for ILP_TMD_SW potential.");
 
-      ilp_para.C[n][m] = C;
-      ilp_para.C_6[n][m] = C6;
-      ilp_para.d[n][m] = d;
-      ilp_para.d_Seff[n][m] = d / sR / reff;
-      ilp_para.epsilon[n][m] = epsilon;
-      ilp_para.z0[n][m] = beta;
-      ilp_para.lambda[n][m] = alpha / beta;
-      ilp_para.delta2inv[n][m] = 1.0 / (delta * delta);
-      ilp_para.S[n][m] = S;
-      ilp_para.rcutsq_ilp[n][m] = rcut_ilp * rcut_ilp;
-      ilp_para.rcut_global[n][m] = rcut_global;
+      ilp_para_.C[n][m] = C;
+      ilp_para_.C_6[n][m] = C6;
+      ilp_para_.d[n][m] = d;
+      ilp_para_.d_Seff[n][m] = d / sR / reff;
+      ilp_para_.epsilon[n][m] = epsilon;
+      ilp_para_.z0[n][m] = beta;
+      ilp_para_.lambda[n][m] = alpha / beta;
+      ilp_para_.delta2inv[n][m] = 1.0 / (delta * delta);
+      ilp_para_.S[n][m] = S;
+      ilp_para_.rcutsq_ilp[n][m] = rcut_ilp * rcut_ilp;
+      ilp_para_.rcut_global[n][m] = rcut_global;
       float meV = 1e-3 * S;
-      ilp_para.C[n][m] *= meV;
-      ilp_para.C_6[n][m] *= meV;
-      ilp_para.epsilon[n][m] *= meV;
+      ilp_para_.C[n][m] *= meV;
+      ilp_para_.C_6[n][m] *= meV;
+      ilp_para_.epsilon[n][m] *= meV;
 
       if (rc < rcut_global)
         rc = rcut_global;
@@ -110,39 +110,39 @@ ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms
 
   // initialize neighbor lists and some temp vectors
   int max_neighbor_number = std::min(num_atoms, CUDA_MAX_NL_TMD);
-  ilp_data.NN.resize(num_atoms);
-  ilp_data.NL.resize(num_atoms * max_neighbor_number);
-  ilp_data.cell_count.resize(num_atoms);
-  ilp_data.cell_count_sum.resize(num_atoms);
-  ilp_data.cell_contents.resize(num_atoms);
+  ilp_data_.NN.resize(num_atoms);
+  ilp_data_.NL.resize(num_atoms * max_neighbor_number);
+  ilp_data_.cell_count.resize(num_atoms);
+  ilp_data_.cell_count_sum.resize(num_atoms);
+  ilp_data_.cell_contents.resize(num_atoms);
 
   // init ilp neighbor list
-  ilp_data.ilp_NN.resize(num_atoms);
-  ilp_data.ilp_NL.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
-  ilp_data.reduce_NL.resize(num_atoms * max_neighbor_number);
-  ilp_data.big_ilp_NN.resize(num_atoms);
-  ilp_data.big_ilp_NL.resize(num_atoms * MAX_BIG_ILP_NEIGHBOR_TMD);
+  ilp_data_.ilp_NN.resize(num_atoms);
+  ilp_data_.ilp_NL.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
+  ilp_data_.reduce_NL.resize(num_atoms * max_neighbor_number);
+  ilp_data_.big_ilp_NN.resize(num_atoms);
+  ilp_data_.big_ilp_NL.resize(num_atoms * MAX_BIG_ILP_NEIGHBOR_TMD);
 
-  ilp_data.f12x.resize(num_atoms * max_neighbor_number);
-  ilp_data.f12y.resize(num_atoms * max_neighbor_number);
-  ilp_data.f12z.resize(num_atoms * max_neighbor_number);
+  ilp_data_.f12x.resize(num_atoms * max_neighbor_number);
+  ilp_data_.f12y.resize(num_atoms * max_neighbor_number);
+  ilp_data_.f12z.resize(num_atoms * max_neighbor_number);
 
-  ilp_data.f12x_ilp_neigh.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
-  ilp_data.f12y_ilp_neigh.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
-  ilp_data.f12z_ilp_neigh.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
+  ilp_data_.f12x_ilp_neigh.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
+  ilp_data_.f12y_ilp_neigh.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
+  ilp_data_.f12z_ilp_neigh.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
 
   // initialize SW neighbor list
-  sw2_data.NN.resize(num_atoms);
-  sw2_data.NL.resize(num_atoms * 1024); // the largest supported by CUDA
-  sw2_data.cell_count.resize(num_atoms);
-  sw2_data.cell_count_sum.resize(num_atoms);
-  sw2_data.cell_contents.resize(num_atoms);
+  sw2_data_.NN.resize(num_atoms);
+  sw2_data_.NL.resize(num_atoms * 1024); // the largest supported by CUDA
+  sw2_data_.cell_count.resize(num_atoms);
+  sw2_data_.cell_count_sum.resize(num_atoms);
+  sw2_data_.cell_contents.resize(num_atoms);
 
   // memory for the partial forces dU_i/dr_ij
   const int num_of_neighbors = MAX_SW_NEIGHBOR_NUM * num_atoms;
-  sw2_data.f12x.resize(num_of_neighbors);
-  sw2_data.f12y.resize(num_of_neighbors);
-  sw2_data.f12z.resize(num_of_neighbors);
+  sw2_data_.f12x.resize(num_of_neighbors);
+  sw2_data_.f12y.resize(num_of_neighbors);
+  sw2_data_.f12z.resize(num_of_neighbors);
 
   // init constant cutoff coeff
   float h_tap_coeff[8] = {1.0f, 0.0f, 0.0f, 0.0f, -35.0f, 84.0f, -70.0f, 20.0f};
@@ -160,15 +160,15 @@ void ILP_TMD_SW::initialize_sw_1985_1(FILE* fid)
     fscanf(fid, "%lf%lf%lf%lf%lf%lf%lf%lf", &epsilon, &lambda, &A, &B, &a, &gamma, &sigma, &cos0);
   PRINT_SCANF_ERROR(count, 8, "Reading error for SW potential.");
 
-  sw2_para.A[0][0] = epsilon * A;
-  sw2_para.B[0][0] = B;
-  sw2_para.a[0][0] = a;
-  sw2_para.sigma[0][0] = sigma;
-  sw2_para.gamma[0][0] = gamma;
-  sw2_para.rc[0][0] = sigma * a;
-  rc_sw = sw2_para.rc[0][0];
-  sw2_para.lambda[0][0][0] = epsilon * lambda;
-  sw2_para.cos0[0][0][0] = cos0;
+  sw2_para_.A[0][0] = epsilon * A;
+  sw2_para_.B[0][0] = B;
+  sw2_para_.a[0][0] = a;
+  sw2_para_.sigma[0][0] = sigma;
+  sw2_para_.gamma[0][0] = gamma;
+  sw2_para_.rc[0][0] = sigma * a;
+  rc_sw_ = sw2_para_.rc[0][0];
+  sw2_para_.lambda[0][0][0] = epsilon * lambda;
+  sw2_para_.cos0[0][0][0] = cos0;
 }
 
 void ILP_TMD_SW::initialize_sw_1985_2(FILE* fid)
@@ -178,21 +178,21 @@ void ILP_TMD_SW::initialize_sw_1985_2(FILE* fid)
 
   // 2-body parameters and the force cutoff
   double A[3], B[3], a[3], sigma[3], gamma[3];
-  rc_sw = 0.0;
+  rc_sw_ = 0.0;
   for (int n = 0; n < 3; n++) {
     count = fscanf(fid, "%lf%lf%lf%lf%lf", &A[n], &B[n], &a[n], &sigma[n], &gamma[n]);
     PRINT_SCANF_ERROR(count, 5, "Reading error for SW potential.");
   }
   for (int n1 = 0; n1 < 2; n1++)
     for (int n2 = 0; n2 < 2; n2++) {
-      sw2_para.A[n1][n2] = A[n1 + n2];
-      sw2_para.B[n1][n2] = B[n1 + n2];
-      sw2_para.a[n1][n2] = a[n1 + n2];
-      sw2_para.sigma[n1][n2] = sigma[n1 + n2];
-      sw2_para.gamma[n1][n2] = gamma[n1 + n2];
-      sw2_para.rc[n1][n2] = sigma[n1 + n2] * a[n1 + n2];
-      if (rc_sw < sw2_para.rc[n1][n2])
-        rc_sw = sw2_para.rc[n1][n2];
+      sw2_para_.A[n1][n2] = A[n1 + n2];
+      sw2_para_.B[n1][n2] = B[n1 + n2];
+      sw2_para_.a[n1][n2] = a[n1 + n2];
+      sw2_para_.sigma[n1][n2] = sigma[n1 + n2];
+      sw2_para_.gamma[n1][n2] = gamma[n1 + n2];
+      sw2_para_.rc[n1][n2] = sigma[n1 + n2] * a[n1 + n2];
+      if (rc_sw_ < sw2_para_.rc[n1][n2])
+        rc_sw_ = sw2_para_.rc[n1][n2];
     }
 
   // 3-body parameters
@@ -202,8 +202,8 @@ void ILP_TMD_SW::initialize_sw_1985_2(FILE* fid)
       for (int n3 = 0; n3 < 2; n3++) {
         count = fscanf(fid, "%lf%lf", &lambda, &cos0);
         PRINT_SCANF_ERROR(count, 2, "Reading error for SW potential.");
-        sw2_para.lambda[n1][n2][n3] = lambda;
-        sw2_para.cos0[n1][n2][n3] = cos0;
+        sw2_para_.lambda[n1][n2][n3] = lambda;
+        sw2_para_.cos0[n1][n2][n3] = cos0;
       }
 }
 
@@ -214,19 +214,19 @@ void ILP_TMD_SW::initialize_sw_1985_3(FILE* fid)
 
   // 2-body parameters and the force cutoff
   double A, B, a, sigma, gamma;
-  rc_sw = 0.0;
+  rc_sw_ = 0.0;
   for (int n1 = 0; n1 < 3; n1++)
     for (int n2 = 0; n2 < 3; n2++) {
       count = fscanf(fid, "%lf%lf%lf%lf%lf", &A, &B, &a, &sigma, &gamma);
       PRINT_SCANF_ERROR(count, 5, "Reading error for SW potential.");
-      sw2_para.A[n1][n2] = A;
-      sw2_para.B[n1][n2] = B;
-      sw2_para.a[n1][n2] = a;
-      sw2_para.sigma[n1][n2] = sigma;
-      sw2_para.gamma[n1][n2] = gamma;
-      sw2_para.rc[n1][n2] = sigma * a;
-      if (rc_sw < sw2_para.rc[n1][n2])
-        rc_sw = sw2_para.rc[n1][n2];
+      sw2_para_.A[n1][n2] = A;
+      sw2_para_.B[n1][n2] = B;
+      sw2_para_.a[n1][n2] = a;
+      sw2_para_.sigma[n1][n2] = sigma;
+      sw2_para_.gamma[n1][n2] = gamma;
+      sw2_para_.rc[n1][n2] = sigma * a;
+      if (rc_sw_ < sw2_para_.rc[n1][n2])
+        rc_sw_ = sw2_para_.rc[n1][n2];
     }
 
   // 3-body parameters
@@ -236,8 +236,8 @@ void ILP_TMD_SW::initialize_sw_1985_3(FILE* fid)
       for (int n3 = 0; n3 < 3; n3++) {
         count = fscanf(fid, "%lf%lf", &lambda, &cos0);
         PRINT_SCANF_ERROR(count, 2, "Reading error for SW potential.");
-        sw2_para.lambda[n1][n2][n3] = lambda;
-        sw2_para.cos0[n1][n2][n3] = cos0;
+        sw2_para_.lambda[n1][n2][n3] = lambda;
+        sw2_para_.cos0[n1][n2][n3] = cos0;
       }
     }
   }
@@ -1110,29 +1110,29 @@ void ILP_TMD_SW::compute(
       group_label,
       position_per_atom,
       cell_scan_,
-      ilp_data.cell_count,
-      ilp_data.cell_count_sum,
-      ilp_data.cell_contents,
-      ilp_data.NN,
-      ilp_data.NL,
-      ilp_data.big_ilp_NN,
-      ilp_data.big_ilp_NL);
+      ilp_data_.cell_count,
+      ilp_data_.cell_count_sum,
+      ilp_data_.cell_contents,
+      ilp_data_.NN,
+      ilp_data_.NL,
+      ilp_data_.big_ilp_NN,
+      ilp_data_.big_ilp_NL);
 
     find_neighbor_SW(
       number_of_atoms,
-      rc_sw,
+      rc_sw_,
       box,
       group_label,
       position_per_atom,
       cell_scan_,
-      sw2_data.cell_count,
-      sw2_data.cell_count_sum,
-      sw2_data.cell_contents,
-      sw2_data.NN,
-      sw2_data.NL);
+      sw2_data_.cell_count,
+      sw2_data_.cell_count_sum,
+      sw2_data_.cell_contents,
+      sw2_data_.NN,
+      sw2_data_.NL);
 
     build_reduce_neighbor_list<<<grid_size, BLOCK_SIZE_FORCE>>>(
-      number_of_atoms, ilp_data.NN.data(), ilp_data.NL.data(), ilp_data.reduce_NL.data());
+      number_of_atoms, ilp_data_.NN.data(), ilp_data_.NL.data(), ilp_data_.reduce_NL.data());
 #ifdef USE_FIXED_NEIGHBOR
   }
   num_calls %= UPDATE_TEMP;
@@ -1141,19 +1141,19 @@ void ILP_TMD_SW::compute(
   const double* x = position_per_atom.data();
   const double* y = position_per_atom.data() + number_of_atoms;
   const double* z = position_per_atom.data() + number_of_atoms * 2;
-  const int* NN = ilp_data.NN.data();
-  const int* NL = ilp_data.NL.data();
-  const int* big_ilp_NN = ilp_data.big_ilp_NN.data();
-  const int* big_ilp_NL = ilp_data.big_ilp_NL.data();
-  int* reduce_NL = ilp_data.reduce_NL.data();
-  int* ilp_NL = ilp_data.ilp_NL.data();
-  int* ilp_NN = ilp_data.ilp_NN.data();
+  const int* NN = ilp_data_.NN.data();
+  const int* NL = ilp_data_.NL.data();
+  const int* big_ilp_NN = ilp_data_.big_ilp_NN.data();
+  const int* big_ilp_NL = ilp_data_.big_ilp_NL.data();
+  int* reduce_NL = ilp_data_.reduce_NL.data();
+  int* ilp_NL = ilp_data_.ilp_NL.data();
+  int* ilp_NN = ilp_data_.ilp_NN.data();
 
-  const int* NN_sw = sw2_data.NN.data();
-  const int* NL_sw = sw2_data.NL.data();
+  const int* NN_sw = sw2_data_.NN.data();
+  const int* NL_sw = sw2_data_.NL.data();
 
-  ilp_data.ilp_NL.fill(0);
-  ilp_data.ilp_NN.fill(0);
+  ilp_data_.ilp_NL.fill(0);
+  ilp_data_.ilp_NN.fill(0);
 
   // find ILP neighbor list
   ILP_neighbor<<<grid_size, BLOCK_SIZE_FORCE>>>(
@@ -1162,7 +1162,7 @@ void ILP_TMD_SW::compute(
     big_ilp_NN,
     big_ilp_NL,
     type.data(),
-    ilp_para,
+    ilp_para_,
     x,
     y,
     z,
@@ -1172,31 +1172,31 @@ void ILP_TMD_SW::compute(
   GPU_CHECK_KERNEL
 
   // initialize force of ilp neighbor temporary vector
-  ilp_data.f12x_ilp_neigh.fill(0);
-  ilp_data.f12y_ilp_neigh.fill(0);
-  ilp_data.f12z_ilp_neigh.fill(0);
-  ilp_data.f12x.fill(0);
-  ilp_data.f12y.fill(0);
-  ilp_data.f12z.fill(0);
+  ilp_data_.f12x_ilp_neigh.fill(0);
+  ilp_data_.f12y_ilp_neigh.fill(0);
+  ilp_data_.f12z_ilp_neigh.fill(0);
+  ilp_data_.f12x.fill(0);
+  ilp_data_.f12y.fill(0);
+  ilp_data_.f12z.fill(0);
 
-  sw2_data.f12x.fill(0);
-  sw2_data.f12y.fill(0);
-  sw2_data.f12z.fill(0);
+  sw2_data_.f12x.fill(0);
+  sw2_data_.f12y.fill(0);
+  sw2_data_.f12z.fill(0);
 
   double* g_fx = force_per_atom.data();
   double* g_fy = force_per_atom.data() + number_of_atoms;
   double* g_fz = force_per_atom.data() + number_of_atoms * 2;
   double* g_virial = virial_per_atom.data();
   double* g_potential = potential_per_atom.data();
-  float* g_f12x = ilp_data.f12x.data();
-  float* g_f12y = ilp_data.f12y.data();
-  float* g_f12z = ilp_data.f12z.data();
-  float* g_f12x_ilp_neigh = ilp_data.f12x_ilp_neigh.data();
-  float* g_f12y_ilp_neigh = ilp_data.f12y_ilp_neigh.data();
-  float* g_f12z_ilp_neigh = ilp_data.f12z_ilp_neigh.data();
+  float* g_f12x = ilp_data_.f12x.data();
+  float* g_f12y = ilp_data_.f12y.data();
+  float* g_f12z = ilp_data_.f12z.data();
+  float* g_f12x_ilp_neigh = ilp_data_.f12x_ilp_neigh.data();
+  float* g_f12y_ilp_neigh = ilp_data_.f12y_ilp_neigh.data();
+  float* g_f12z_ilp_neigh = ilp_data_.f12z_ilp_neigh.data();
 
   gpu_find_force<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    ilp_para,
+    ilp_para_,
     number_of_atoms,
     box,
     NN,
@@ -1248,28 +1248,28 @@ void ILP_TMD_SW::compute(
   gpu_find_force_sw3_partial<<<grid_size, BLOCK_SIZE_FORCE>>>(
     number_of_atoms,
     box,
-    sw2_para,
-    sw2_data.NN.data(),
-    sw2_data.NL.data(),
+    sw2_para_,
+    sw2_data_.NN.data(),
+    sw2_data_.NL.data(),
     type.data(),
     position_per_atom.data(),
     position_per_atom.data() + number_of_atoms,
     position_per_atom.data() + number_of_atoms * 2,
     potential_per_atom.data(),
-    sw2_data.f12x.data(),
-    sw2_data.f12y.data(),
-    sw2_data.f12z.data());
+    sw2_data_.f12x.data(),
+    sw2_data_.f12y.data(),
+    sw2_data_.f12z.data());
   GPU_CHECK_KERNEL
 
   // step 2: calculate force and related quantities
   find_properties_many_body(
     number_of_atoms,
     box,
-    sw2_data.NN.data(),
-    sw2_data.NL.data(),
-    sw2_data.f12x.data(),
-    sw2_data.f12y.data(),
-    sw2_data.f12z.data(),
+    sw2_data_.NN.data(),
+    sw2_data_.NL.data(),
+    sw2_data_.f12x.data(),
+    sw2_data_.f12y.data(),
+    sw2_data_.f12z.data(),
     position_per_atom,
     force_per_atom,
     virial_per_atom);

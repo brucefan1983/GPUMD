@@ -569,7 +569,7 @@ void Minimizer_Spin_FIRE::compute(
     if (relax_atoms_)
       result = std::max(result, max_force / force_tolerance_);
     if (box_change_)
-      result = std::max(result, max_stress / stress_tolerance_gpa);
+      result = std::max(result, max_stress / stress_tolerance_gpa_);
     return result;
   };
   auto reset_velocity = [&]() {
@@ -579,8 +579,8 @@ void Minimizer_Spin_FIRE::compute(
     for (double& v : cell_velocity)
       v = 0;
   };
-  double dt = dt_0, alpha = alpha_start;
-  const double dt_max = relax_atoms_ ? dt_max_joint : dt_max_spin;
+  double dt = dt_0_, alpha = alpha_start_;
+  const double dt_max = relax_atoms_ ? dt_max_joint_ : dt_max_spin_;
   int positive = 0, nonfinite_retries = 0, power_resets = 0, steps = 0, tiny_updates = 0;
   const int interval = std::max(1, number_of_steps_ / 20);
   atom.spin_per_atom.copy_to_device(saved.data());
@@ -598,7 +598,7 @@ void Minimizer_Spin_FIRE::compute(
     printf(
       "Atomic force tolerance %.9e eV/A; cell stress tolerance %.9e GPa; hydrostatic_strain %d.\n",
       force_tolerance_,
-      stress_tolerance_gpa,
+      stress_tolerance_gpa_,
       int(hydrostatic_strain_));
   report(0, dt);
   double progress_residual = residual();
@@ -610,7 +610,7 @@ void Minimizer_Spin_FIRE::compute(
       reason = "converged";
       break;
     }
-    if (dt < dt_min) {
+    if (dt < dt_min_) {
       reason = "stalled";
       stagnation = "time_step_floor";
       break;
@@ -636,8 +636,8 @@ void Minimizer_Spin_FIRE::compute(
       PRINT_INPUT_ERROR("Spin FIRE encountered non-finite fictitious velocities.");
     if (stats[3] <= 0) {
       reset_velocity();
-      dt *= f_dec;
-      alpha = alpha_start;
+      dt *= f_dec_;
+      alpha = alpha_start_;
       positive = 0;
       ++power_resets;
     } else {
@@ -651,7 +651,7 @@ void Minimizer_Spin_FIRE::compute(
             strain[k] = dt * cell_velocity[k] / cell_scale;
             strain2 += strain[k] * strain[k];
           }
-          const double scale = strain2 > 0 ? std::min(1.0, max_cell_strain / sqrt(strain2)) : 1.0;
+          const double scale = strain2 > 0 ? std::min(1.0, max_cell_strain_ / sqrt(strain2)) : 1.0;
           for (int k = 0; k < 9; ++k) {
             strain[k] *= scale;
             cell_velocity[k] *= scale;
@@ -670,7 +670,7 @@ void Minimizer_Spin_FIRE::compute(
           dt,
           alpha,
           ratio,
-          max_atom_displacement,
+          max_atom_displacement_,
           atom.force_per_atom.data(),
           strain_gpu.data(),
           lattice_velocity.data(),
@@ -684,8 +684,8 @@ void Minimizer_Spin_FIRE::compute(
         alpha,
         spin_stats[0] > 0 ? sqrt(spin_stats[1] / spin_stats[0]) : 0.0,
         stats[7] > 0 ? sqrt(stats[8] / stats[7]) : 0.0,
-        max_spin_angle,
-        max_spin_displacement,
+        max_spin_angle_,
+        max_spin_displacement_,
         radius.data(),
         gradient.data(),
         velocity.data(),
@@ -699,8 +699,8 @@ void Minimizer_Spin_FIRE::compute(
           saved_position.copy_to_device(lattice_position.data());
         working_box = saved_box;
         reset_velocity();
-        dt *= f_dec;
-        alpha = alpha_start;
+        dt *= f_dec_;
+        alpha = alpha_start_;
         positive = 0;
         ++nonfinite_retries;
         tiny_updates = 0;
@@ -711,12 +711,12 @@ void Minimizer_Spin_FIRE::compute(
           PRINT_INPUT_ERROR("Spin FIRE could not restore a finite state.");
       } else {
         tiny_updates =
-          stats[6] <= tiny_update_epsilon_factor * std::numeric_limits<double>::epsilon()
+          stats[6] <= tiny_update_epsilon_factor_ * std::numeric_limits<double>::epsilon()
             ? tiny_updates + 1
             : 0;
-        if (++positive > N_min) {
-          dt = std::min(dt * f_inc, dt_max);
-          alpha *= f_alpha;
+        if (++positive > N_min_) {
+          dt = std::min(dt * f_inc_, dt_max);
+          alpha *= f_alpha_;
         }
       }
     }
@@ -724,7 +724,7 @@ void Minimizer_Spin_FIRE::compute(
     // Accumulated improvement counts, rather than requiring a 1% improvement
     // on each step. This conservative limit also catches cycling at a model's
     // force precision floor; it never relaxes the requested force tolerance.
-    if (current_residual < residual_progress_ratio * progress_residual) {
+    if (current_residual < residual_progress_ratio_ * progress_residual) {
       progress_residual = current_residual;
       last_progress = steps;
     }
@@ -734,9 +734,9 @@ void Minimizer_Spin_FIRE::compute(
       reason = "converged";
       break;
     }
-    if (tiny_updates >= max_tiny_updates || steps - last_progress >= max_steps_without_progress) {
+    if (tiny_updates >= max_tiny_updates_ || steps - last_progress >= max_steps_without_progress_) {
       reason = "stalled";
-      stagnation = tiny_updates >= max_tiny_updates
+      stagnation = tiny_updates >= max_tiny_updates_
                      ? (relax_atoms_ ? "unresolved_updates" : "unresolved_spin_updates")
                      : "no_residual_progress";
       break;

@@ -133,26 +133,26 @@ Run::Run(const RunInput& run_input)
 
   has_replicate_ = parse_initial_replicate(run_input, replicate_size_);
 
-  initialize_position(run_input, has_velocity_in_xyz, box, group, atom);
+  initialize_position(run_input, has_velocity_in_xyz_, box_, group_, atom_);
   first_potential_filename_ = get_first_potential_filename(run_input);
 
   if (has_replicate_) {
-    Replicate(replicate_size_, box, atom, group);
+    Replicate(replicate_size_, box_, atom_, group_);
   }
 
-  if (atom.number_of_atoms < 2) {
+  if (atom_.number_of_atoms < 2) {
     PRINT_INPUT_ERROR("Number of atoms should >= 2.");
   }
 
-  velocity.initialize_cpu(has_velocity_in_xyz, 300, atom, false, 123);
+  velocity_.initialize_cpu(has_velocity_in_xyz_, 300, atom_, false, 123);
 
-  if (has_velocity_in_xyz) {
+  if (has_velocity_in_xyz_) {
     printf("Initialized velocities with data in model.xyz.\n");
   } else {
     printf("Initialized velocities with default T = 300 K.\n");
   }
 
-  allocate_memory_gpu(group, atom, thermo);
+  allocate_memory_gpu(group_, atom_, thermo_);
 
   print_line_1();
   printf("Finished initializing positions and related parameters.\n");
@@ -185,7 +185,7 @@ void Run::execute_run_in(const RunInput& run_input)
     }
   }
 
-  if (integrate.has_ensemble()) {
+  if (integrate_.has_ensemble()) {
     PRINT_INPUT_ERROR("The last ensemble is not followed by a run.");
   }
 
@@ -197,62 +197,70 @@ void Run::execute_run_in(const RunInput& run_input)
 
 void Run::compute_force()
 {
-  if (is_pimd(integrate.get_type())) {
-    for (int k = 0; k < integrate.get_number_of_beads(); ++k) {
-      force.compute(
-        atom.number_of_atoms,
-        box,
-        atom.position_beads[k],
-        atom.type,
-        group,
-        atom.potential_beads[k],
-        atom.force_beads[k],
-        atom.virial_beads[k]);
+  if (is_pimd(integrate_.get_type())) {
+    for (int k = 0; k < integrate_.get_number_of_beads(); ++k) {
+      force_.compute(
+        atom_.number_of_atoms,
+        box_,
+        atom_.position_beads[k],
+        atom_.type,
+        group_,
+        atom_.potential_beads[k],
+        atom_.force_beads[k],
+        atom_.virial_beads[k]);
     }
   } else {
-    force.compute(box, atom, group);
+    force_.compute(box_, atom_, group_);
   }
 }
 
 void Run::perform_a_run(const int number_of_steps)
 {
-  integrate.initialize(time_step, atom, box, group);
-  measure.pre_run(number_of_steps, time_step, integrate, group, atom, box, force);
+  const bool adaptive_time_step = max_distance_per_step_ > 0.0;
+  const auto type = integrate_.get_type();
+  if (
+    adaptive_time_step && (type == EnsembleType::MTTK || type == EnsembleType::NPT_QTB ||
+                           type == EnsembleType::NPHUG || type == EnsembleType::MSST)) {
+    PRINT_INPUT_ERROR("Adaptive time stepping is not supported by MTTK, NPT-QTB, NPHug, or MSST.");
+  }
+  integrate_.initialize(time_step_, atom_, box_, group_);
+  measure_.pre_run(
+    number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);
 
   // setup force for the first integrate step
   compute_force();
-  atom.update_unwrapped_position(box);
-  measure.setup_force(time_step, integrate, group, atom, box, force);
+  atom_.update_unwrapped_position(box_);
+  measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
 
-  double initial_time_step = time_step;
+  double initial_time_step = time_step_;
 
   const auto time_begin = std::chrono::high_resolution_clock::now();
 
   for (int step = 0; step < number_of_steps; ++step) {
 
-    velocity.correct_velocity(step, group, atom);
+    velocity_.correct_velocity(step, group_, atom_);
 
     calculate_time_step(
-      max_distance_per_step, atom.velocity_per_atom, initial_time_step, time_step);
-    global_time += time_step;
+      max_distance_per_step_, atom_.velocity_per_atom, initial_time_step, time_step_);
+    global_time_ += time_step_;
 
-    integrate.compute1(time_step, step, number_of_steps, group, box, atom, thermo);
+    integrate_.compute1(time_step_, step, number_of_steps, group_, box_, atom_, thermo_);
 
-    measure.post_integrate1(step, time_step, integrate, group, atom, box, force);
+    measure_.post_integrate1(step, time_step_, integrate_, group_, atom_, box_, force_);
 
-    force.advance_temperature();
+    force_.advance_temperature();
 
-    measure.pre_force(number_of_steps, step, time_step, integrate, group, atom, box, force);
+    measure_.pre_force(number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
     compute_force();
 
-    atom.update_unwrapped_position(box);
-    measure.post_force(step, time_step, integrate, group, atom, box, force);
+    atom_.update_unwrapped_position(box_);
+    measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
-    integrate.compute2(time_step, step, number_of_steps, group, box, atom, thermo, force);
-    atom.update_unwrapped_position(box);
+    integrate_.compute2(time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_);
+    atom_.update_unwrapped_position(box_);
 
-    measure.end_of_step(
-      number_of_steps, step, global_time, integrate, group, atom, box, thermo, force);
+    measure_.end_of_step(
+      number_of_steps, step, global_time_, integrate_, group_, atom_, box_, thermo_, force_);
 
     int base = (10 <= number_of_steps) ? (number_of_steps / 10) : 1;
     if (0 == (step + 1) % base) {
@@ -266,16 +274,16 @@ void Run::perform_a_run(const int number_of_steps)
   const std::chrono::duration<double> time_used = time_finish - time_begin;
 
   printf("Time used for this run = %g second.\n", time_used.count());
-  double run_speed = atom.number_of_atoms * (number_of_steps * 1.0 / time_used.count());
+  double run_speed = atom_.number_of_atoms * (number_of_steps * 1.0 / time_used.count());
   printf("Speed of this run = %g atom*step/second.\n", run_speed);
   print_line_2();
 
-  measure.post_run(number_of_steps, time_step, integrate, atom, box);
+  measure_.post_run(number_of_steps, time_step_, integrate_, atom_, box_);
 
-  integrate.finalize(atom, box);
-  velocity.finalize();
-  force.finalize();
-  max_distance_per_step = 0.0;
+  integrate_.finalize(atom_, box_);
+  velocity_.finalize();
+  force_.finalize();
+  max_distance_per_step_ = 0.0;
 }
 
 void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInput& run_input)
@@ -290,40 +298,40 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
     PRINT_INPUT_ERROR("The number of parameters should be less than 32.\n");
 
 #ifdef GPUMD_WPE_ENABLED
-  force.wpe_process_command(tokens, atom.number_of_atoms);
+  force_.wpe_process_command(tokens, atom_.number_of_atoms);
 #endif
 
   if (tokens[0] == "potential") {
-    force.parse_potential(tokens, box, atom, run_input);
+    force_.parse_potential(tokens, box_, atom_, run_input);
   } else if (tokens[0] == "minimize") {
     Minimize minimize;
     minimize.parse_minimize(
       tokens,
-      integrate.get_fixed_group(),
-      integrate.get_fixed_grouping_method(),
-      force,
-      box,
-      atom,
-      group);
+      integrate_.get_fixed_group(),
+      integrate_.get_fixed_grouping_method(),
+      force_,
+      box_,
+      atom_,
+      group_);
   } else if (tokens[0] == "compute_phonon") {
     Hessian hessian;
     hessian.parse(tokens);
     if (!has_replicate_) {
       PRINT_INPUT_ERROR("replicate keyword not found in run.in file.");
     }
-    hessian.compute(force, box, atom, group, replicate_size_);
+    hessian.compute(force_, box_, atom_, group_, replicate_size_);
   } else if (tokens[0] == "compute_hessian") {
     NEP_Hessian_Command hessian;
     hessian.parse(tokens);
-    hessian.compute(force, box, atom, first_potential_filename_, run_input);
+    hessian.compute(force_, box_, atom_, first_potential_filename_, run_input);
   } else if (tokens[0] == "compute_cohesive") {
     Cohesive cohesive;
     cohesive.parse(tokens, 0);
-    cohesive.compute(box, atom, group, force);
+    cohesive.compute(box_, atom_, group_, force_);
   } else if (tokens[0] == "compute_elastic") {
     Cohesive cohesive;
     cohesive.parse(tokens, 1);
-    cohesive.compute(box, atom, group, force);
+    cohesive.compute(box_, atom_, group_, force_);
   } else if (tokens[0] == "change_box") {
     parse_change_box(tokens);
   } else if (tokens[0] == "velocity") {
@@ -331,29 +339,29 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
   } else if (tokens[0] == "velocity_ramp") {
     parse_velocity_ramp(tokens);
   } else if (tokens[0] == "ensemble") {
-    integrate.parse_ensemble(tokens, atom, box, group, force);
+    integrate_.parse_ensemble(tokens, atom_, box_, group_, force_);
   } else if (tokens[0] == "time_step") {
     parse_time_step(tokens);
   } else if (tokens[0] == "correct_velocity") {
-    parse_correct_velocity(tokens, group);
+    parse_correct_velocity(tokens, group_);
   } else if (tokens[0] == "fix") {
-    integrate.parse_fix(tokens, group);
+    integrate_.parse_fix(tokens, group_);
   } else if (tokens[0] == "move") {
-    integrate.parse_move(tokens, group);
+    integrate_.parse_move(tokens, group_);
   } else if (tokens[0] == "kspace") {
-    if (has_seen_kspace_command) {
+    if (has_seen_kspace_command_) {
       PRINT_INPUT_ERROR("kspace can only appear once.");
     }
-    has_seen_kspace_command = true;
+    has_seen_kspace_command_ = true;
   } else if (tokens[0] == "dftd3") {
-    if (has_seen_dftd3_command) {
+    if (has_seen_dftd3_command_) {
       PRINT_INPUT_ERROR("dftd3 can only appear once.");
     }
-    has_seen_dftd3_command = true;
+    has_seen_dftd3_command_ = true;
   } else if (tokens[0] == "run") {
     parse_run(tokens);
-  } else if (!measure.parse_action(
-               tokens, integrate, group, atom, box, force, first_potential_filename_)) {
+  } else if (!measure_.parse_action(
+               tokens, integrate_, group_, atom_, box_, force_, first_potential_filename_)) {
     PRINT_KEYWORD_ERROR(tokens[0].c_str());
   }
 }
@@ -385,9 +393,9 @@ void Run::parse_velocity(const std::vector<std::string>& tokens)
     }
   }
 
-  velocity.initialize_cpu(has_velocity_in_xyz, initial_temperature, atom, use_seed, seed);
-  atom.velocity_per_atom.copy_from_host(atom.cpu_velocity_per_atom.data());
-  if (!has_velocity_in_xyz) {
+  velocity_.initialize_cpu(has_velocity_in_xyz_, initial_temperature, atom_, use_seed, seed);
+  atom_.velocity_per_atom.copy_from_host(atom_.cpu_velocity_per_atom.data());
+  if (!has_velocity_in_xyz_) {
     printf("Initialized velocities with input T = %g K.\n", initial_temperature);
   }
 }
@@ -429,10 +437,10 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
     }
     if (
       !is_valid_int(tokens[8], &grouping_method) || grouping_method < 0 ||
-      grouping_method >= static_cast<int>(group.size())) {
+      grouping_method >= static_cast<int>(group_.size())) {
       PRINT_INPUT_ERROR("velocity_ramp grouping method is out of range.");
     }
-    selected_group = &group[grouping_method];
+    selected_group = &group_[grouping_method];
     if (
       !is_valid_int(tokens[9], &group_label) || group_label < 0 ||
       group_label >= selected_group->number) {
@@ -449,7 +457,7 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
     printf("    for the whole system.\n");
   }
 
-  velocity.apply_ramp(
+  velocity_.apply_ramp(
     vdim,
     vlo * TIME_UNIT_CONVERSION,
     vhi * TIME_UNIT_CONVERSION,
@@ -458,7 +466,7 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
     chi,
     selected_group,
     group_label,
-    atom);
+    atom_);
 }
 
 void Run::parse_correct_velocity(
@@ -470,35 +478,36 @@ void Run::parse_correct_velocity(
   if (num_param != 2 && num_param != 3) {
     PRINT_INPUT_ERROR("correct_velocity should have 1 or 2 parameters.\n");
   }
-  if (!is_valid_int(tokens[1], &velocity.velocity_correction_interval)) {
+  if (!is_valid_int(tokens[1], &velocity_.velocity_correction_interval)) {
     PRINT_INPUT_ERROR("velocity correction interval should be an integer.\n");
   }
-  if (velocity.velocity_correction_interval < 10) {
+  if (velocity_.velocity_correction_interval < 10) {
     PRINT_INPUT_ERROR("velocity correction interval should >= 10.\n");
   }
 
-  printf("    every %d steps.\n", velocity.velocity_correction_interval);
+  printf("    every %d steps.\n", velocity_.velocity_correction_interval);
 
   if (num_param == 3) {
-    if (!is_valid_int(tokens[2], &velocity.velocity_correction_group_method)) {
+    if (!is_valid_int(tokens[2], &velocity_.velocity_correction_group_method)) {
       PRINT_INPUT_ERROR("velocity correction group method should be an integer.\n");
     }
-    if (velocity.velocity_correction_group_method < 0) {
+    if (velocity_.velocity_correction_group_method < 0) {
       PRINT_INPUT_ERROR("grouping method should >= 0.\n");
     }
-    if (velocity.velocity_correction_group_method >= group.size()) {
+    if (velocity_.velocity_correction_group_method >= group.size()) {
       PRINT_INPUT_ERROR("grouping method should < maximum number of grouping methods.\n");
     }
   }
 
-  if (velocity.velocity_correction_group_method < 0) {
+  if (velocity_.velocity_correction_group_method < 0) {
     printf("    for the whole system.\n");
   } else {
     printf(
-      "    for individual groups in group method %d.\n", velocity.velocity_correction_group_method);
+      "    for individual groups in group method %d.\n",
+      velocity_.velocity_correction_group_method);
   }
 
-  velocity.do_velocity_correction = true;
+  velocity_.do_velocity_correction = true;
 }
 
 void Run::parse_time_step(const std::vector<std::string>& tokens)
@@ -507,19 +516,20 @@ void Run::parse_time_step(const std::vector<std::string>& tokens)
   if (num_param != 2 && num_param != 3) {
     PRINT_INPUT_ERROR("time_step should have 1 or 2 parameters.\n");
   }
-  if (!is_valid_real(tokens[1], &time_step)) {
+  if (!is_valid_real(tokens[1], &time_step_)) {
     PRINT_INPUT_ERROR("time_step should be a real number.\n");
   }
-  printf("Time step for this run is %g fs.\n", time_step);
-  time_step /= TIME_UNIT_CONVERSION;
+  printf("Time step for this run is %g fs.\n", time_step_);
+  time_step_ /= TIME_UNIT_CONVERSION;
+  max_distance_per_step_ = 0.0;
   if (num_param == 3) {
-    if (!is_valid_real(tokens[2], &max_distance_per_step)) {
+    if (!is_valid_real(tokens[2], &max_distance_per_step_)) {
       PRINT_INPUT_ERROR("max distance per step should be a real number.\n");
     }
-    if (max_distance_per_step <= 0.0) {
+    if (max_distance_per_step_ <= 0.0) {
       PRINT_INPUT_ERROR("max distance per step should > 0.\n");
     }
-    printf("    max distance per step = %g A.\n", max_distance_per_step);
+    printf("    max distance per step = %g A.\n", max_distance_per_step_);
   }
 }
 
@@ -536,14 +546,14 @@ void Run::parse_run(const std::vector<std::string>& tokens)
   if (number_of_steps <= 0) {
     PRINT_INPUT_ERROR("number of steps should be positive.\n");
   }
-  if (!integrate.has_ensemble()) {
+  if (!integrate_.has_ensemble()) {
     PRINT_INPUT_ERROR("An ensemble must be specified before each run.");
   }
   printf("Run %d steps.\n", number_of_steps);
 
   // set target temperature for temperature-dependent NEP
-  force.set_temperature_range(
-    integrate.get_temperature1(), integrate.get_temperature2(), number_of_steps);
+  force_.set_temperature_range(
+    integrate_.get_temperature1(), integrate_.get_temperature2(), number_of_steps);
 
   perform_a_run(number_of_steps);
 }
@@ -579,6 +589,10 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
   const int num_param = tokens.size();
   if (num_param != 2 && num_param != 4 && num_param != 7) {
     PRINT_INPUT_ERROR("change_box can only have 1 or 3 or 6 parameters\n.");
+  }
+
+  if (atom_.number_of_beads > 0) {
+    PRINT_INPUT_ERROR("change_box is not supported while PIMD bead coordinates exist.");
   }
 
   double deformation_matrix[3][3] = {0.0};
@@ -622,7 +636,7 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
 
   for (int d = 0; d < 3; ++d) {
     const double delta = deformation_matrix[d][d];
-    const double diagonal = box.cpu_h[d * 3 + d];
+    const double diagonal = box_.cpu_h[d * 3 + d];
     if (delta == 0.0) {
       deformation_matrix[d][d] = 1.0;
     } else {
@@ -650,17 +664,17 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
   for (int d1 = 0; d1 < 3; ++d1) {
     printf("        ");
     for (int d2 = 0; d2 < 3; ++d2) {
-      printf("%g ", box.cpu_h[d1 * 3 + d2]);
+      printf("%g ", box_.cpu_h[d1 * 3 + d2]);
     }
     printf("\n");
   }
 
-  Box new_box = box;
+  Box new_box = box_;
   for (int r = 0; r < 3; ++r) {
     for (int c = 0; c < 3; ++c) {
       double tmp = 0.0;
       for (int k = 0; k < 3; ++k) {
-        tmp += deformation_matrix[r][k] * box.cpu_h[k * 3 + c];
+        tmp += deformation_matrix[r][k] * box_.cpu_h[k * 3 + c];
       }
       new_box.cpu_h[r * 3 + c] = tmp;
     }
@@ -675,9 +689,9 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
       PRINT_INPUT_ERROR("change_box inverse cell matrix must be finite.");
     }
   }
-  box = new_box;
+  box_ = new_box;
 
-  const int number_of_atoms = atom.number_of_atoms;
+  const int number_of_atoms = atom_.number_of_atoms;
   gpu_deform_atom<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
     number_of_atoms,
     deformation_matrix[0][0],
@@ -689,16 +703,16 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
     deformation_matrix[2][0],
     deformation_matrix[2][1],
     deformation_matrix[2][2],
-    atom.position_per_atom.data(),
-    atom.position_per_atom.data() + number_of_atoms,
-    atom.position_per_atom.data() + number_of_atoms * 2);
+    atom_.position_per_atom.data(),
+    atom_.position_per_atom.data() + number_of_atoms,
+    atom_.position_per_atom.data() + number_of_atoms * 2);
   GPU_CHECK_KERNEL
 
   printf("    Changed box h = [a, b, c] is\n");
   for (int d1 = 0; d1 < 3; ++d1) {
     printf("        ");
     for (int d2 = 0; d2 < 3; ++d2) {
-      printf("%g ", box.cpu_h[d1 * 3 + d2]);
+      printf("%g ", box_.cpu_h[d1 * 3 + d2]);
     }
     printf("\n");
   }

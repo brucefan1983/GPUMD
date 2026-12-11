@@ -25,30 +25,30 @@ Major contributors:
 Ensemble_TI_AS::Ensemble_TI_AS(const std::vector<std::string>& tokens)
 {
   const int num_params = tokens.size();
-  ensemble_type = NPT;
+  ensemble_type_ = NPT;
   int i = 2;
   while (i < num_params) {
     if (tokens[i] == "tperiod") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for tperiod keyword.");
-      if (!is_valid_real(tokens[i + 1], &t_period))
+      if (!is_valid_real(tokens[i + 1], &t_period_))
         PRINT_INPUT_ERROR("Wrong inputs for p_period keyword.");
       i += 2;
     } else if (tokens[i] == "pperiod") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for pperiod keyword.");
-      if (!is_valid_real(tokens[i + 1], &p_period[0][0]))
+      if (!is_valid_real(tokens[i + 1], &p_period_[0][0]))
         PRINT_INPUT_ERROR("Wrong inputs for t_period keyword.");
       i += 2;
       for (int i = 0; i < 3; i++) {
         for (int j = 0; j < 3; j++) {
-          p_period[i][j] = p_period[0][0];
+          p_period_[i][j] = p_period_[0][0];
         }
       }
     } else if (tokens[i] == "temp") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for temp keyword.");
-      use_thermostat = true;
+      use_thermostat_ = true;
       if (!is_valid_real(tokens[i + 1], &t_start))
         PRINT_INPUT_ERROR("Wrong inputs for temp keyword.");
       t_stop = t_start;
@@ -57,27 +57,27 @@ Ensemble_TI_AS::Ensemble_TI_AS(const std::vector<std::string>& tokens)
     } else if (tokens[i] == "iso" || tokens[i] == "aniso" || tokens[i] == "tri") {
       if (i + 2 >= num_params)
         PRINT_INPUT_ERROR("Pressure keyword requires two values.");
-      use_barostat = true;
-      if (!is_valid_real(tokens[i + 1], &p_min))
+      use_barostat_ = true;
+      if (!is_valid_real(tokens[i + 1], &p_min_))
         PRINT_INPUT_ERROR("Wrong inputs for pressure keyword.");
-      if (!is_valid_real(tokens[i + 2], &p_max))
+      if (!is_valid_real(tokens[i + 2], &p_max_))
         PRINT_INPUT_ERROR("Wrong inputs for pressure keyword.");
-      p_stop[1][1] = p_stop[2][2] = p_stop[0][0] = p_start[1][1] = p_start[2][2] = p_start[0][0] =
-        p_min;
-      p_flag[0][0] = p_flag[1][1] = p_flag[2][2] = true;
+      p_stop_[1][1] = p_stop_[2][2] = p_stop_[0][0] = p_start_[1][1] = p_start_[2][2] =
+        p_start_[0][0] = p_min_;
+      p_flag_[0][0] = p_flag_[1][1] = p_flag_[2][2] = true;
 
       if (tokens[i] == "iso")
-        couple_type = XYZ;
+        couple_type_ = XYZ;
 
       // when tri, enable pstat on three off-diagonal elements, and set target stress to zero.
       if (tokens[i] == "tri") {
         for (int i = 0; i < 3; i++) {
           for (int j = 0; j < 3; j++) {
             if (i != j) {
-              p_start[i][j] = 0;
-              p_stop[i][j] = 0;
-              p_flag[i][j] = true;
-              need_scale[i][j] = false;
+              p_start_[i][j] = 0;
+              p_stop_[i][j] = 0;
+              p_flag_[i][j] = true;
+              need_scale_[i][j] = false;
             }
           }
         }
@@ -86,30 +86,30 @@ Ensemble_TI_AS::Ensemble_TI_AS(const std::vector<std::string>& tokens)
     } else if (tokens[i] == "tswitch") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for tswitch keyword.");
-      auto_switch = false;
-      if (!is_valid_int(tokens[i + 1], &t_switch))
+      auto_switch_ = false;
+      if (!is_valid_int(tokens[i + 1], &t_switch_))
         PRINT_INPUT_ERROR("Wrong inputs for t_switch keyword.");
-      if (t_switch < 2)
+      if (t_switch_ < 2)
         PRINT_INPUT_ERROR("tswitch must be at least 2.");
       i += 2;
     } else if (tokens[i] == "tequil") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for tequil keyword.");
-      auto_switch = false;
-      if (!is_valid_int(tokens[i + 1], &t_equil))
+      auto_switch_ = false;
+      if (!is_valid_int(tokens[i + 1], &t_equil_))
         PRINT_INPUT_ERROR("Wrong inputs for t_equil keyword.");
-      if (t_equil < 0)
+      if (t_equil_ < 0)
         PRINT_INPUT_ERROR("tequil must be non-negative.");
       i += 2;
     } else {
       PRINT_INPUT_ERROR("Wrong input parameters.");
     }
   }
-  if (!auto_switch && (t_switch < 0 || t_equil < 0)) {
+  if (!auto_switch_ && (t_switch_ < 0 || t_equil_ < 0)) {
     PRINT_INPUT_ERROR("Specify both tswitch and tequil, or omit both.");
   }
   // print summary
-  if (!(use_barostat && use_thermostat))
+  if (!(use_barostat_ && use_thermostat_))
     PRINT_INPUT_ERROR("For NPT ensemble, you need to specify thermostat and barostat parameters");
   printf("Use Nose-Hoover thermostat and Parrinello-Rahman barostat.\n");
   printf("Use NPT ensemble for this run.\n");
@@ -117,51 +117,51 @@ Ensemble_TI_AS::Ensemble_TI_AS(const std::vector<std::string>& tokens)
     "Thermostat: t_start is %f, t_stop is %f, t_period is %f timesteps\n",
     t_start,
     t_stop,
-    t_period);
+    t_period_);
 
   const char* stress_components[3][3] = {
     {"xx", "xy", "xz"}, {"yx", "yy", "yz"}, {"zx", "zy", "zz"}};
   for (int i = 0; i < 3; i++) {
     for (int j = 0; j < 3; j++) {
-      if (p_flag[i][j] == 1)
+      if (p_flag_[i][j] == 1)
         printf(
           "%s : p_start is %f, p_stop is %f, p_period is %f timesteps\n",
           stress_components[i][j],
-          p_start[i][j],
-          p_stop[i][j],
-          p_period[i][j]);
+          p_start_[i][j],
+          p_stop_[i][j],
+          p_period_[i][j]);
       else
         printf("%s will not be changed.\n", stress_components[i][j]);
     }
   }
   printf("Nonequilibrium thermodynamic integration:\n");
-  printf("    p_min is %f GPa.\n", p_min);
-  printf("    p_max is %f GPa.\n", p_max);
-  p_min /= PRESSURE_UNIT_CONVERSION;
-  p_max /= PRESSURE_UNIT_CONVERSION;
+  printf("    p_min is %f GPa.\n", p_min_);
+  printf("    p_max is %f GPa.\n", p_max_);
+  p_min_ /= PRESSURE_UNIT_CONVERSION;
+  p_max_ /= PRESSURE_UNIT_CONVERSION;
 }
 
 void Ensemble_TI_AS::init(const int number_of_steps, const GPU_Vector<double>& thermo)
 {
-  if (auto_switch) {
-    t_switch = (int)(number_of_steps * 0.4);
-    t_equil = (int)(number_of_steps * 0.1);
+  if (auto_switch_) {
+    t_switch_ = (int)(number_of_steps * 0.4);
+    t_equil_ = (int)(number_of_steps * 0.1);
   }
-  if (t_switch < 2) {
+  if (t_switch_ < 2) {
     PRINT_INPUT_ERROR("tswitch must be at least 2; increase the run length in automatic mode.");
   }
-  if (t_equil > number_of_steps / 2 || t_switch > number_of_steps / 2 - t_equil) {
+  if (t_equil_ > number_of_steps / 2 || t_switch_ > number_of_steps / 2 - t_equil_) {
     PRINT_INPUT_ERROR("run must be at least 2 * (tequil + tswitch) steps for TI.");
   }
-  if (!auto_switch)
-    printf("    The number of steps should be set to %d!\n", 2 * (t_equil + t_switch));
+  if (!auto_switch_)
+    printf("    The number of steps should be set to %d!\n", 2 * (t_equil_ + t_switch_));
   printf(
     "Nonequilibrium thermodynamic integration: t_switch is %d timestep, t_equil is %d timesteps.\n",
-    t_switch,
-    t_equil);
-  thermo_cpu.resize(thermo.size());
-  output_file = my_fopen("ti_as.csv", "w");
-  fprintf(output_file, "p,V\n");
+    t_switch_,
+    t_equil_);
+  thermo_cpu_.resize(thermo.size());
+  output_file_ = my_fopen("ti_as.csv", "w");
+  fprintf(output_file_, "p,V\n");
 }
 
 void Ensemble_TI_AS::find_ti_thermo(
@@ -175,8 +175,8 @@ void Ensemble_TI_AS::find_ti_thermo(
     atom.velocity_per_atom,
     atom.virial_per_atom,
     thermo);
-  thermo.copy_to_host(thermo_cpu.data());
-  pressure = (thermo_cpu[2] + thermo_cpu[3] + thermo_cpu[4]) / 3;
+  thermo.copy_to_host(thermo_cpu_.data());
+  pressure_ = (thermo_cpu_[2] + thermo_cpu_[3] + thermo_cpu_[4]) / 3;
 }
 
 Ensemble_TI_AS::~Ensemble_TI_AS(void) { close_output_file(false); }
@@ -185,12 +185,12 @@ void Ensemble_TI_AS::finalize_run(const Atom&, const Box&) { close_output_file(t
 
 void Ensemble_TI_AS::close_output_file(const bool print_message)
 {
-  if (output_file != nullptr) {
+  if (output_file_ != nullptr) {
     if (print_message) {
       printf("Closing ti_as output file...\n");
     }
-    fclose(output_file);
-    output_file = nullptr;
+    fclose(output_file_);
+    output_file_ = nullptr;
   }
 }
 
@@ -215,30 +215,30 @@ void Ensemble_TI_AS::get_target_pressure(
   GPU_Vector<double>& thermo)
 {
   bool need_output = false;
-  const int t = step - t_equil;
-  const double r_switch = 1.0 / (t_switch - 1);
-  double pp = p_min;
-  double delta_p = p_max - p_min;
+  const int t = step - t_equil_;
+  const double r_switch = 1.0 / (t_switch_ - 1);
+  double pp = p_min_;
+  double delta_p = p_max_ - p_min_;
 
-  if ((t >= 0) && (t < t_switch)) {
-    pp = (t * r_switch) * delta_p + p_min;
+  if ((t >= 0) && (t < t_switch_)) {
+    pp = (t * r_switch) * delta_p + p_min_;
     need_output = true;
-  } else if ((t >= t_switch) && (t < t_equil + t_switch)) {
-    pp = p_max;
-  } else if ((t >= t_equil + t_switch) && (t < (t_equil + 2 * t_switch))) {
-    pp = p_max - (t - t_switch - t_equil) * r_switch * delta_p;
+  } else if ((t >= t_switch_) && (t < t_equil_ + t_switch_)) {
+    pp = p_max_;
+  } else if ((t >= t_equil_ + t_switch_) && (t < (t_equil_ + 2 * t_switch_))) {
+    pp = p_max_ - (t - t_switch_ - t_equil_) * r_switch * delta_p;
     need_output = true;
   }
 
   for (int ii = 0; ii < 3; ii++)
-    p_target[ii][ii] = pp;
+    p_target_[ii][ii] = pp;
 
   get_p_hydro();
-  if (non_hydrostatic)
+  if (non_hydrostatic_)
     get_sigma(step, box);
 
   if (need_output) {
     find_ti_thermo(box, group, atom, thermo);
-    fprintf(output_file, "%e,%e\n", pp, box.get_volume() / atom.number_of_atoms);
+    fprintf(output_file_, "%e,%e\n", pp, box.get_volume() / atom.number_of_atoms);
   }
 }

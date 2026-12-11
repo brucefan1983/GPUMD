@@ -303,7 +303,7 @@ void Minimizer_FIRE_Box_Change::compute(
 
     double pressure = (stress_GPa[0] + stress_GPa[4] + stress_GPa[8]) / 3.0;
 
-    if (hydrostatic_strain == 1) {
+    if (hydrostatic_strain_ == 1) {
       max_stress_component = std::abs(pressure);
       double trace_virial = virial_cpu[0] + virial_cpu[4] + virial_cpu[8];
       for (int i = 0; i < 9; i++)
@@ -353,25 +353,25 @@ void Minimizer_FIRE_Box_Change::compute(
       }
     }
 
-    P = dot(v, force_temp, temp1, dot_result);
+    P_ = dot(v, force_temp, temp1, dot_result);
 
-    if (P > 0) {
-      if (N_pos > N_min) {
-        next_dt = dt * f_inc;
-        if (next_dt > dt_max)
-          next_dt = dt_max;
-        dt = next_dt;
-        alpha *= f_alpha;
+    if (P_ > 0) {
+      if (N_pos_ > N_min_) {
+        next_dt = dt_ * f_inc_;
+        if (next_dt > dt_max_)
+          next_dt = dt_max_;
+        dt_ = next_dt;
+        alpha_ *= f_alpha_;
       }
-      N_pos++;
+      N_pos_++;
     } else {
-      next_dt = dt * f_dec;
-      if (next_dt < dt_min)
-        next_dt = dt_min;
-      dt = next_dt;
-      alpha = alpha_start;
+      next_dt = dt_ * f_dec_;
+      if (next_dt < dt_min_)
+        next_dt = dt_min_;
+      dt_ = next_dt;
+      alpha_ = alpha_start_;
       v.fill(0);
-      N_pos = 0;
+      N_pos_ = 0;
     }
 
     // MD Step - Implicit Euler Integration for Generalized Vector
@@ -379,12 +379,12 @@ void Minimizer_FIRE_Box_Change::compute(
     double v_modulus = sqrt(dot(v, v, temp1, dot_result));
 
     // dv = F/m*dt
-    scalar_multiply(dt / m, force_temp, temp2);
+    scalar_multiply(dt_ / m_, force_temp, temp2);
     vector_sum(v, temp2, v);
-    scalar_multiply(1 - alpha, v, temp1);
+    scalar_multiply(1 - alpha_, v, temp1);
 
     if (F_modulus > 1e-12) {
-      scalar_multiply(alpha * v_modulus / F_modulus, force_temp, temp2);
+      scalar_multiply(alpha_ * v_modulus / F_modulus, force_temp, temp2);
     } else {
       temp2.fill(0.0);
     }
@@ -396,7 +396,7 @@ void Minimizer_FIRE_Box_Change::compute(
     // dEps = v_box * dt / L_scale
     double dEps[9];
     for (int i = 0; i < 9; i++)
-      dEps[i] = v_box_cpu[i] * dt / L_scale;
+      dEps[i] = v_box_cpu[i] * dt_ / L_scale;
 
     // 1. H_new = H + dEps * H
     double dH[9];
@@ -411,7 +411,7 @@ void Minimizer_FIRE_Box_Change::compute(
     int threadsPerBlock = 128;
     int blocksPerGrid = (number_of_atoms_ - 1) / threadsPerBlock + 1;
     update_pos_with_strain_kernel<<<blocksPerGrid, threadsPerBlock>>>(
-      number_of_atoms_, position_per_atom.data(), v.data(), strain_increment.data(), dt);
+      number_of_atoms_, position_per_atom.data(), v.data(), strain_increment.data(), dt_);
   }
 
   printf("Energy minimization finished.\n\n");

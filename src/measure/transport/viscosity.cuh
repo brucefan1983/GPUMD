@@ -55,5 +55,5 @@ public:
   void parse(const std::vector<std::string>& tokens);
 
 private:
-  GPU_Vector<double> stress_all;
+  GPU_Vector<double> stress_all_;
 };

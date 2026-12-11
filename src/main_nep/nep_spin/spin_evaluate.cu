@@ -94,7 +94,7 @@ void NEP_Spin_Model::find_additional_descriptors(
   auto& data = spin_data_[device_id];
   auto& magnetic_data = magnetic(dataset);
   const int plane_size = dataset.N * magnetic_data.max_NN_spin;
-  const float* projection = annmb[device_id].c + spin_projection_offset_;
+  const float* projection = annmb_[device_id].c + spin_projection_offset_;
   const int count = num_types_ * num_types_ * spin_channels * (para.spin_basis_size + 1);
   const size_t edge_count = spin_descriptor_jit_ && para.spin_l_max == 2 && para.spin_order == 2
                               ? size_t(2) * spin_channels * plane_size
@@ -133,7 +133,7 @@ void NEP_Spin_Model::find_additional_descriptors(
         data.spin_moments.data(),
         output);
     };
-    float* q = nep_data[device_id].descriptors.data();
+    float* q = nep_data_[device_id].descriptors.data();
     if (data.wide_spin_descriptors.size())
       launch(
         nep_spin::WideLayout(data.spin_layout.view),
@@ -174,7 +174,7 @@ void NEP_Spin_Model::find_additional_descriptors(
     data.radial_coefficients.size() ? data.radial_coefficients.data() : nullptr,
     projection,
     data.spin_moments.data(),
-    nep_data[device_id].descriptors.data(),
+    nep_data_[device_id].descriptors.data(),
     data.wide_spin_descriptors.size() ? data.wide_spin_descriptors.data() : nullptr,
     data.wide_radial.size() ? data.wide_radial.data() : nullptr,
     data.spin_layout.forward.paths.size() ? data.spin_layout.forward.view()
@@ -199,7 +199,7 @@ void NEP_Spin_Model::find_additional_force(Spin_Parameters& para, Dataset& datas
   const int block_size = 128;
   const int grid_size = (dataset.N + block_size - 1) / block_size;
   const int plane_size = dataset.N * magnetic_data.max_NN_spin;
-  const float* projection = annmb[device_id].c + spin_projection_offset_;
+  const float* projection = annmb_[device_id].c + spin_projection_offset_;
   if (!spin_force_jit_) {
     auto launch = [&](auto layout, auto* radial) {
       nep_spin::forces<<<(dataset.N * spin_channels + 63) / 64, 64>>>(
@@ -221,7 +221,7 @@ void NEP_Spin_Model::find_additional_force(Spin_Parameters& para, Dataset& datas
         radial,
         projection,
         data.spin_moments.data(),
-        nep_data[device_id].Fp.data(),
+        nep_data_[device_id].Fp.data(),
         data.force.data(),
         data.mforce.data(),
         data.virial.data(),
@@ -257,7 +257,7 @@ void NEP_Spin_Model::find_additional_force(Spin_Parameters& para, Dataset& datas
     magnetic_data.NL_spin.data(),
     magnetic_data.r12_spin.data(),
     plane_size,
-    nep_data[device_id].Fp.data(),
+    nep_data_[device_id].Fp.data(),
     data.radial_coefficients.size() ? data.radial_coefficients.data() : nullptr,
     projection,
     data.spin_moments.data(),

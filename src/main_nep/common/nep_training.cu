@@ -289,10 +289,10 @@ void NEP_Training::get_prediction_order(std::vector<std::pair<Dataset*, int>>& s
 
 void NEP_Energy_Loss::initialize(const NEP_Energy_Parameters& para)
 {
-  fitness_energy.resize(para.population_size * (para.num_types + 1));
-  fitness_force.resize(para.population_size * (para.num_types + 1));
-  fitness_virial.resize(para.population_size * (para.num_types + 1));
-  fitness_ediff.resize(para.population_size, 0.0f);
+  fitness_energy_.resize(para.population_size * (para.num_types + 1));
+  fitness_force_.resize(para.population_size * (para.num_types + 1));
+  fitness_virial_.resize(para.population_size * (para.num_types + 1));
+  fitness_ediff_.resize(para.population_size, 0.0f);
 }
 
 void NEP_Energy_Loss::evaluate(
@@ -310,11 +310,11 @@ void NEP_Energy_Loss::evaluate(
   auto rmse_virial_array = data.get_rmse_virial(para, true, device_id);
   for (int t = 0; t <= para.num_types; ++t) {
     int index = candidate + t * para.population_size;
-    fitness_energy[index] = para.lambda_e * rmse_energy_array[t];
-    fitness_force[index] = para.lambda_f * rmse_force_array[t];
-    fitness_virial[index] = para.lambda_v * rmse_virial_array[t];
+    fitness_energy_[index] = para.lambda_e * rmse_energy_array[t];
+    fitness_force_[index] = para.lambda_f * rmse_force_array[t];
+    fitness_virial_[index] = para.lambda_v * rmse_virial_array[t];
   }
-  fitness_ediff[candidate] =
+  fitness_ediff_[candidate] =
     para.lambda_d * energy_difference.get_rmse_train(data, batch, device_id);
 }
 
@@ -323,8 +323,8 @@ void NEP_Energy_Loss::accumulate_fitness(const NEP_Energy_Parameters& para, floa
   for (int t = 0; t <= para.num_types; ++t) {
     for (int p = 0; p < para.population_size; ++p) {
       int index = p + t * para.population_size;
-      fitness_total[index] =
-        fitness_total[index] + fitness_energy[index] + fitness_force[index] + fitness_virial[index];
+      fitness_total[index] = fitness_total[index] + fitness_energy_[index] + fitness_force_[index] +
+                             fitness_virial_[index];
     }
   }
 }
@@ -334,7 +334,7 @@ void NEP_Energy_Loss::accumulate_energy_difference(
 {
   for (int t = 0; t <= para.num_types; ++t) {
     for (int p = 0; p < para.population_size; ++p) {
-      fitness_total[p + t * para.population_size] += fitness_ediff[p];
+      fitness_total[p + t * para.population_size] += fitness_ediff_[p];
     }
   }
 }

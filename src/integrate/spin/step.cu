@@ -193,14 +193,14 @@ void Spin_Ensemble::refresh_endpoint(
     atom.position_image.fill(0);
     evaluate();
   }
-  if (use_spin_sib)
-    spin_integrator->compute2(dt, atom);
-  if (use_spin_glsd) {
+  if (use_spin_sib_)
+    spin_integrator_->compute2(dt, atom);
+  if (use_spin_glsd_) {
     // With fixed geometry the predictor field already belongs to the midpoint.
     for (int iteration = 0;; ++iteration) {
-      auto& glsd = static_cast<Spin_GLSD&>(*spin_integrator);
+      auto& glsd = static_cast<Spin_GLSD&>(*spin_integrator_);
       glsd.compute2(dt, atom);
-      if (glsd.converged() || iteration + 1 >= spin_glsd_midpoint_max_iter) {
+      if (glsd.converged() || iteration + 1 >= spin_glsd_midpoint_max_iter_) {
         glsd.finish_step(atom);
         break;
       }

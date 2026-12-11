@@ -45,68 +45,68 @@ static __global__ void initialize_curand_states(gpurandState* state, int N, int 
   }
 }
 
-SNES::SNES(Parameters& para, Potential& potential) : potential(potential)
+SNES::SNES(Parameters& para, Potential& potential) : potential_(potential)
 {
-  maximum_generation = para.maximum_generation;
-  number_of_variables = para.number_of_variables;
-  population_size = para.population_size;
-  const int N = population_size * number_of_variables;
-  int num = number_of_variables / para.num_types;
-  eta_sigma = (3.0f + std::log(num * 1.0f)) / (5.0f * sqrt(num * 1.0f)) / 2.0f;
-  fitness_total.resize(population_size * (para.num_types + 1));
-  index.resize(population_size * (para.num_types + 1));
-  population.resize(N);
-  mu.resize(number_of_variables);
-  sigma.resize(number_of_variables);
-  utility.resize(population_size);
+  maximum_generation_ = para.maximum_generation;
+  number_of_variables_ = para.number_of_variables;
+  population_size_ = para.population_size;
+  const int N = population_size_ * number_of_variables_;
+  int num = number_of_variables_ / para.num_types;
+  eta_sigma_ = (3.0f + std::log(num * 1.0f)) / (5.0f * sqrt(num * 1.0f)) / 2.0f;
+  fitness_total_.resize(population_size_ * (para.num_types + 1));
+  index_.resize(population_size_ * (para.num_types + 1));
+  population_.resize(N);
+  mu_.resize(number_of_variables_);
+  sigma_.resize(number_of_variables_);
+  utility_.resize(population_size_);
   initialize_rng(para.seed);
 
   gpuSetDevice(0); // normally use GPU-0
-  gpu_type_of_variable.resize(number_of_variables);
-  gpu_index.resize(population_size * (para.num_types + 1));
-  gpu_utility.resize(population_size);
-  gpu_sigma.resize(number_of_variables);
-  gpu_mu.resize(number_of_variables);
-  gpu_s.resize(N);
-  gpu_population.resize(N);
-  curand_states.resize(N);
+  gpu_type_of_variable_.resize(number_of_variables_);
+  gpu_index_.resize(population_size_ * (para.num_types + 1));
+  gpu_utility_.resize(population_size_);
+  gpu_sigma_.resize(number_of_variables_);
+  gpu_mu_.resize(number_of_variables_);
+  gpu_s_.resize(N);
+  gpu_population_.resize(N);
+  curand_states_.resize(N);
   initialize_curand_states<<<(N - 1) / 128 + 1, 128>>>(
-    curand_states.data(), N, para.seed >= 0 ? para.seed : 1234567);
+    curand_states_.data(), N, para.seed >= 0 ? para.seed : 1234567);
   GPU_CHECK_KERNEL
 
-  potential.initialize_parameters(rng, mu, sigma);
+  potential.initialize_parameters(rng_, mu_, sigma_);
   gpuSetDevice(0); // normally use GPU-0
-  gpu_mu.copy_from_host(mu.data());
-  gpu_sigma.copy_from_host(sigma.data());
+  gpu_mu_.copy_from_host(mu_.data());
+  gpu_sigma_.copy_from_host(sigma_.data());
 
   calculate_utility();
-  gpu_utility.copy_from_host(utility.data());
-  potential.parameter_groups(type_of_variable);
-  gpu_type_of_variable.copy_from_host(type_of_variable.data());
+  gpu_utility_.copy_from_host(utility_.data());
+  potential.parameter_groups(type_of_variable_);
+  gpu_type_of_variable_.copy_from_host(type_of_variable_.data());
 }
 
 void SNES::initialize_rng(const int seed)
 {
   if (seed >= 0) {
-    rng = std::mt19937(seed);
+    rng_ = std::mt19937(seed);
     return;
   }
 #ifdef DEBUG
-  rng = std::mt19937(12345678);
+  rng_ = std::mt19937(12345678);
 #else
-  rng = std::mt19937(std::chrono::system_clock::now().time_since_epoch().count());
+  rng_ = std::mt19937(std::chrono::system_clock::now().time_since_epoch().count());
 #endif
 };
 
 void SNES::calculate_utility()
 {
   float utility_sum = 0.0f;
-  for (int n = 0; n < population_size; ++n) {
-    utility[n] = std::max(0.0f, std::log(population_size * 0.5f + 1.0f) - std::log(n + 1.0f));
-    utility_sum += utility[n];
+  for (int n = 0; n < population_size_; ++n) {
+    utility_[n] = std::max(0.0f, std::log(population_size_ * 0.5f + 1.0f) - std::log(n + 1.0f));
+    utility_sum += utility_[n];
   }
-  for (int n = 0; n < population_size; ++n) {
-    utility[n] = utility[n] / utility_sum - 1.0f / population_size;
+  for (int n = 0; n < population_size_; ++n) {
+    utility_[n] = utility_[n] / utility_sum - 1.0f / population_size_;
   }
 }
 
@@ -118,15 +118,15 @@ void SNES::run(Parameters& para, Fitness* fitness_function)
 
   fitness_function->print_training_header();
 
-  for (int n = 0; n < maximum_generation; ++n) {
+  for (int n = 0; n < maximum_generation_; ++n) {
     create_population();
     fitness_function->compute(
       n,
       para,
-      population.data(),
-      gpu_population.data(),
-      gpu_type_of_variable.data(),
-      fitness_total.data());
+      population_.data(),
+      gpu_population_.data(),
+      gpu_type_of_variable_.data(),
+      fitness_total_.data());
 
     sort_population(para);
 
@@ -135,13 +135,13 @@ void SNES::run(Parameters& para, Fitness* fitness_function)
       fitness_function->get_save_potential_label(para, n, checkpoint_base);
     }
 
-    int best_index = index[para.num_types * population_size];
+    int best_index = index_[para.num_types * population_size_];
     fitness_function->report_error(
       para,
       n,
-      fitness_total[para.num_types * population_size + 0], // already sorted, hence 0
+      fitness_total_[para.num_types * population_size_ + 0], // already sorted, hence 0
       best_index,
-      population.data() + number_of_variables * best_index,
+      population_.data() + number_of_variables_ * best_index,
       checkpoint_base);
 
     update_mu_and_sigma();
@@ -180,17 +180,17 @@ static __global__ void gpu_create_population(
 void SNES::create_population()
 {
   gpuSetDevice(0); // normally use GPU-0
-  const int N = population_size * number_of_variables;
+  const int N = population_size_ * number_of_variables_;
   gpu_create_population<<<(N - 1) / 128 + 1, 128>>>(
     N,
-    number_of_variables,
-    gpu_mu.data(),
-    gpu_sigma.data(),
-    curand_states.data(),
-    gpu_s.data(),
-    gpu_population.data());
+    number_of_variables_,
+    gpu_mu_.data(),
+    gpu_sigma_.data(),
+    curand_states_.data(),
+    gpu_s_.data(),
+    gpu_population_.data());
   GPU_CHECK_KERNEL
-  gpu_population.copy_to_host(population.data());
+  gpu_population_.copy_to_host(population_.data());
 }
 
 static void insertion_sort(float array[], int index[], int n)
@@ -211,14 +211,14 @@ static void insertion_sort(float array[], int index[], int n)
 void SNES::sort_population(Parameters& para)
 {
   for (int t = 0; t < para.num_types + 1; ++t) {
-    for (int n = 0; n < population_size; ++n) {
-      index[t * population_size + n] = n;
+    for (int n = 0; n < population_size_; ++n) {
+      index_[t * population_size_ + n] = n;
     }
 
     insertion_sort(
-      fitness_total.data() + t * population_size,
-      index.data() + t * population_size,
-      population_size);
+      fitness_total_.data() + t * population_size_,
+      index_.data() + t * population_size_,
+      population_size_);
   }
 }
 
@@ -253,24 +253,24 @@ static __global__ void gpu_update_mu_and_sigma(
 void SNES::update_mu_and_sigma()
 {
   gpuSetDevice(0); // normally use GPU-0
-  gpu_index.copy_from_host(index.data());
-  gpu_update_mu_and_sigma<<<(number_of_variables - 1) / 128 + 1, 128>>>(
-    population_size,
-    number_of_variables,
-    eta_sigma,
-    gpu_type_of_variable.data(),
-    gpu_index.data(),
-    gpu_utility.data(),
-    gpu_s.data(),
-    gpu_mu.data(),
-    gpu_sigma.data());
+  gpu_index_.copy_from_host(index_.data());
+  gpu_update_mu_and_sigma<<<(number_of_variables_ - 1) / 128 + 1, 128>>>(
+    population_size_,
+    number_of_variables_,
+    eta_sigma_,
+    gpu_type_of_variable_.data(),
+    gpu_index_.data(),
+    gpu_utility_.data(),
+    gpu_s_.data(),
+    gpu_mu_.data(),
+    gpu_sigma_.data());
   GPU_CHECK_KERNEL;
 }
 
 void SNES::output_mu_and_sigma(const char* filename)
 {
   gpuSetDevice(0); // normally use GPU-0
-  gpu_mu.copy_to_host(mu.data());
-  gpu_sigma.copy_to_host(sigma.data());
-  potential.write_restart(filename, mu, sigma);
+  gpu_mu_.copy_to_host(mu_.data());
+  gpu_sigma_.copy_to_host(sigma_.data());
+  potential_.write_restart(filename, mu_, sigma_);
 }

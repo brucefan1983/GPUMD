@@ -47,10 +47,10 @@ public:
     const float) override;
 
 protected:
-  int order, heat_order, number2, number3, number4, number5, number6;
-  char file_path[200];
-  FCP_Data fcp_data;
-  GPU_Vector<double> total_force;
+  int order_, heat_order_, number2_, number3_, number4_, number5_, number6_;
+  char file_path_[200];
+  FCP_Data fcp_data_;
+  GPU_Vector<double> total_force_;
   void read_r0(const int N, std::vector<float>& r0);
   void read_fc2(const int N, const Box& box, const std::vector<float>& r0);
   void read_fc3(const int N, const Box& box, const std::vector<float>& r0);

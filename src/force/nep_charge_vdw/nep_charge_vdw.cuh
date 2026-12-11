@@ -149,14 +149,14 @@ public:
   GPU_Vector<float>& get_bec_reference();
 
 private:
-  ParaMB paramb;
-  ANN annmb;
-  ZBL zbl;
-  ExpandedBox ebox;
-  Charge_Para charge_para;
-  Ewald ewald;
-  PPPM_VDW pppm;
-  NeighborManager neighbor_manager;
+  ParaMB paramb_;
+  ANN annmb_;
+  ZBL zbl_;
+  ExpandedBox ebox_;
+  Charge_Para charge_para_;
+  Ewald ewald_;
+  PPPM_VDW pppm_;
+  NeighborManager neighbor_manager_;
   NEP_Slab slab_;
 
   void update_potential(float* parameters, ANN& ann);
@@ -179,8 +179,8 @@ private:
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial);
 
-  int num_kpoints = 0;
-  double kpoint_box[9] = {0.0};
+  int num_kpoints_ = 0;
+  double kpoint_box_[9] = {0.0};
   void find_k_and_G(const double* box);
 
   void find_force_vdw(
@@ -198,9 +198,9 @@ private:
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom);
 
-  bool need_bec = false;
+  bool need_bec_ = false;
   void check_need_bec(const RunInput& run_input);
-  bool use_pppm = true; // use PPPM by default
-  double pppm_spacing;
+  bool use_pppm_ = true; // use PPPM by default
+  double pppm_spacing_;
   void check_ewald_pppm(const RunInput& run_input);
 };

@@ -151,26 +151,26 @@ void Minimizer_FIRE::compute(
         break;
     }
 
-    P = dot(v, atom.force_per_atom, temp1, dot_result);
+    P_ = dot(v, atom.force_per_atom, temp1, dot_result);
 
-    if (P > 0) {
-      if (N_neg > N_min) {
-        next_dt = dt * f_inc;
-        if (next_dt < dt_max)
-          dt = next_dt;
-        alpha *= f_alpha;
+    if (P_ > 0) {
+      if (N_neg_ > N_min_) {
+        next_dt = dt_ * f_inc_;
+        if (next_dt < dt_max_)
+          dt_ = next_dt;
+        alpha_ *= f_alpha_;
       }
-      N_neg++;
+      N_neg_++;
     } else {
-      next_dt = dt * f_dec;
-      if (next_dt > dt_min)
-        dt = next_dt;
-      alpha = alpha_start;
+      next_dt = dt_ * f_dec_;
+      if (next_dt > dt_min_)
+        dt_ = next_dt;
+      alpha_ = alpha_start_;
       // move position back
-      scalar_multiply(-0.5 * dt, v, temp1);
+      scalar_multiply(-0.5 * dt_, v, temp1);
       vector_sum(position_per_atom, temp1, position_per_atom);
       v.fill(0);
-      N_neg = 0;
+      N_neg_ = 0;
     }
 
     // md step
@@ -178,13 +178,13 @@ void Minimizer_FIRE::compute(
     double F_modulus = sqrt(dot(atom.force_per_atom, atom.force_per_atom, temp1, dot_result));
     double v_modulus = sqrt(dot(v, v, temp1, dot_result));
     // dv = F/m*dt
-    scalar_multiply(dt / m, atom.force_per_atom, temp2);
+    scalar_multiply(dt_ / m_, atom.force_per_atom, temp2);
     vector_sum(v, temp2, v);
-    scalar_multiply(1 - alpha, v, temp1);
-    scalar_multiply(alpha * v_modulus / F_modulus, atom.force_per_atom, temp2);
+    scalar_multiply(1 - alpha_, v, temp1);
+    scalar_multiply(alpha_ * v_modulus / F_modulus, atom.force_per_atom, temp2);
     vector_sum(temp1, temp2, v);
     // dx = v*dt
-    scalar_multiply(dt, v, temp1);
+    scalar_multiply(dt_, v, temp1);
     vector_sum(position_per_atom, temp1, position_per_atom);
   }
 

@@ -22,7 +22,7 @@ class NEP_Energy_Reader : public NEP_Data_Reader
 {
 public:
   NEP_Energy_Reader(NEP_Energy_Parameters& para, EnergyDifference& energy_difference)
-    : NEP_Data_Reader(para), energy_parameters(para), energy_difference(energy_difference)
+    : NEP_Data_Reader(para), energy_parameters_(para), energy_difference_(energy_difference)
   {
   }
   bool uses_grouped_batches() const override;
@@ -40,6 +40,6 @@ protected:
   void read_structure(const XYZ_Record& record, Structure& structure) override;
 
 private:
-  NEP_Energy_Parameters& energy_parameters;
-  EnergyDifference& energy_difference;
+  NEP_Energy_Parameters& energy_parameters_;
+  EnergyDifference& energy_difference_;
 };

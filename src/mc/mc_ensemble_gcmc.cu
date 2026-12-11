@@ -84,48 +84,48 @@ MC_Ensemble_GCMC::MC_Ensemble_GCMC(
   const std::string& potential_file_name)
   : MC_Ensemble(tokens, potential_file_name, get_gcmc_column_description(tokens))
 {
-  num_steps_mc = num_steps_mc_input;
-  const NEP_Energy::ParaMB& paramb = nep_energy.paramb;
+  num_steps_mc_ = num_steps_mc_input;
+  const NEP_Energy::ParaMB& paramb = nep_energy_.paramb;
   float rc_radial_min = paramb.rc_radial[0];
   for (int t = 1; t < paramb.num_types; ++t) {
     rc_radial_min = std::min(rc_radial_min, paramb.rc_radial[t]);
   }
   const double rc_ratio = paramb.rc_radial_max / rc_radial_min;
-  candidate_capacity = (int)ceil(paramb.MN_radial * rc_ratio * rc_ratio * rc_ratio);
-  const int num_centers = candidate_capacity + 1;
+  candidate_capacity_ = (int)ceil(paramb.MN_radial * rc_ratio * rc_ratio * rc_ratio);
+  const int num_centers = candidate_capacity_ + 1;
   const int radial_size = num_centers * paramb.MN_radial;
   const int angular_size = num_centers * paramb.MN_angular;
-  NN_ij.resize(1);
-  NL_ij.resize(num_centers);
-  candidate_min_d2.resize(1);
-  NN_radial.resize(num_centers);
-  NN_angular.resize(num_centers);
-  NN_radial_after.resize(num_centers);
-  NN_angular_after.resize(num_centers);
-  local_type_before.resize(num_centers);
-  pe_before.resize(num_centers);
-  pe_after.resize(num_centers);
-  t2_radial_before.resize(radial_size);
-  t2_radial_after.resize(radial_size);
-  x12_radial.resize(radial_size);
-  y12_radial.resize(radial_size);
-  z12_radial.resize(radial_size);
-  x12_radial_after.resize(radial_size);
-  y12_radial_after.resize(radial_size);
-  z12_radial_after.resize(radial_size);
-  t2_angular_before.resize(angular_size);
-  t2_angular_after.resize(angular_size);
-  x12_angular.resize(angular_size);
-  y12_angular.resize(angular_size);
-  z12_angular.resize(angular_size);
-  x12_angular_after.resize(angular_size);
-  y12_angular_after.resize(angular_size);
-  z12_angular_after.resize(angular_size);
+  NN_ij_.resize(1);
+  NL_ij_.resize(num_centers);
+  candidate_min_d2_.resize(1);
+  NN_radial_.resize(num_centers);
+  NN_angular_.resize(num_centers);
+  NN_radial_after_.resize(num_centers);
+  NN_angular_after_.resize(num_centers);
+  local_type_before_.resize(num_centers);
+  pe_before_.resize(num_centers);
+  pe_after_.resize(num_centers);
+  t2_radial_before_.resize(radial_size);
+  t2_radial_after_.resize(radial_size);
+  x12_radial_.resize(radial_size);
+  y12_radial_.resize(radial_size);
+  z12_radial_.resize(radial_size);
+  x12_radial_after_.resize(radial_size);
+  y12_radial_after_.resize(radial_size);
+  z12_radial_after_.resize(radial_size);
+  t2_angular_before_.resize(angular_size);
+  t2_angular_after_.resize(angular_size);
+  x12_angular_.resize(angular_size);
+  y12_angular_.resize(angular_size);
+  z12_angular_.resize(angular_size);
+  x12_angular_after_.resize(angular_size);
+  y12_angular_after_.resize(angular_size);
+  z12_angular_after_.resize(angular_size);
 }
 
-MC_Ensemble_GCMC::~MC_Ensemble_GCMC(void) { mc_output.close(); }
+MC_Ensemble_GCMC::~MC_Ensemble_GCMC(void) { mc_output_.close(); }
 
-void MC_Ensemble_GCMC::set_seed(unsigned seed) { rng = std::mt19937(seed); }
+void MC_Ensemble_GCMC::set_seed(unsigned seed) { rng_ = std::mt19937(seed); }
 
 static __global__ void
 find_local_types(const int N_local, const int* atom_local, const int* g_type, int* g_local_type)
@@ -145,7 +145,7 @@ void MC_Ensemble_GCMC::compute(
   int grouping_method,
   int group_id)
 {
-  if (check_if_small_box(nep_energy.paramb.rc_radial_max, box)) {
+  if (check_if_small_box(nep_energy_.paramb.rc_radial_max, box)) {
     printf("Cannot use small box for MCMD.\n");
     exit(1);
   }
@@ -323,37 +323,37 @@ void MC_Ensemble_GCMC::set_gcmc_parameters(
   int domain_separation_factor_input,
   bool gcmc_parallel_input)
 {
-  gcmc_species = gcmc_species_input;
-  gcmc_types = gcmc_types_input;
-  gcmc_mu = gcmc_mu_input;
-  gcmc_mass = gcmc_mass_input;
-  gcmc_e0 = gcmc_e0_input;
-  num_gcmc_sweeps = num_gcmc_sweeps_input;
-  gcmc_insertion_probability = gcmc_insertion_probability_input;
-  domain_separation_factor = domain_separation_factor_input;
-  gcmc_parallel = gcmc_parallel_input;
+  gcmc_species_ = gcmc_species_input;
+  gcmc_types_ = gcmc_types_input;
+  gcmc_mu_ = gcmc_mu_input;
+  gcmc_mass_ = gcmc_mass_input;
+  gcmc_e0_ = gcmc_e0_input;
+  num_gcmc_sweeps_ = num_gcmc_sweeps_input;
+  gcmc_insertion_probability_ = gcmc_insertion_probability_input;
+  domain_separation_factor_ = domain_separation_factor_input;
+  gcmc_parallel_ = gcmc_parallel_input;
 
-  for (int s = 0; s < (int)gcmc_species.size(); ++s) {
+  for (int s = 0; s < (int)gcmc_species_.size(); ++s) {
     if (s < (int)gcmc_e0_auto_input.size() && gcmc_e0_auto_input[s]) {
-      gcmc_e0[s] = compute_isolated_atom_energy(gcmc_types[s]);
+      gcmc_e0_[s] = compute_isolated_atom_energy(gcmc_types_[s]);
       printf(
         "        GCMC species %s: auto isolated-atom energy e0 = %g eV.\n",
-        gcmc_species[s].c_str(),
-        gcmc_e0[s]);
+        gcmc_species_[s].c_str(),
+        gcmc_e0_[s]);
     }
   }
 }
 
 void MC_Ensemble_GCMC::set_overlap_cutoffs(const std::vector<float>& overlap_cutoff2_by_type_input)
 {
-  const float rc = nep_energy.paramb.rc_radial_max;
+  const float rc = nep_energy_.paramb.rc_radial_max;
   const float rc2 = rc * rc;
   for (size_t t = 0; t < overlap_cutoff2_by_type_input.size(); ++t) {
     if (overlap_cutoff2_by_type_input[t] > rc2) {
       PRINT_INPUT_ERROR("overlap_cutoff for mc gcmc should not exceed the NEP radial cutoff.\n");
     }
   }
-  overlap_cutoff2_by_type = overlap_cutoff2_by_type_input;
+  overlap_cutoff2_by_type_ = overlap_cutoff2_by_type_input;
 }
 
 double MC_Ensemble_GCMC::compute_isolated_atom_energy(int type)
@@ -366,7 +366,7 @@ double MC_Ensemble_GCMC::compute_isolated_atom_energy(int type)
   NN_radial_one.copy_from_host(&zero);
   NN_angular_one.copy_from_host(&zero);
   tp.copy_from_host(&type);
-  nep_energy.find_energy(
+  nep_energy_.find_energy(
     1,
     NN_radial_one.data(),
     NN_angular_one.data(),
@@ -382,7 +382,7 @@ double MC_Ensemble_GCMC::compute_isolated_atom_energy(int type)
     pe.data());
   float e = 0.0f;
   pe.copy_to_host(&e);
-  return (double)e + nep_energy.energy_reference[type];
+  return (double)e + nep_energy_.energy_reference[type];
 }
 
 int MC_Ensemble_GCMC::get_max_insertions(Box& box)
@@ -392,8 +392,8 @@ int MC_Ensemble_GCMC::get_max_insertions(Box& box)
     volume / box.get_area(0), volume / box.get_area(1), volume / box.get_area(2)};
   int n_cell[3], period[3], s_vec[3];
   compute_gcmc_domain_grid(
-    thickness, nep_energy.paramb.rc_radial_max, domain_separation_factor, n_cell, period, s_vec);
-  return num_gcmc_sweeps * s_vec[0] * s_vec[1] * s_vec[2];
+    thickness, nep_energy_.paramb.rc_radial_max, domain_separation_factor_, n_cell, period, s_vec);
+  return num_gcmc_sweeps_ * s_vec[0] * s_vec[1] * s_vec[2];
 }
 
 void MC_Ensemble_GCMC::add_ghost_slots(Atom& atom, Box& box, int num_slots)
@@ -417,7 +417,7 @@ void MC_Ensemble_GCMC::add_ghost_slots(Atom& atom, Box& box, int num_slots)
   std::uniform_real_distribution<double> uf(0.0, 1.0);
   std::vector<double> gx(num_slots), gy(num_slots), gz(num_slots);
   for (int k = 0; k < num_slots; ++k) {
-    double f0 = uf(rng), f1 = uf(rng), f2 = uf(rng);
+    double f0 = uf(rng_), f1 = uf(rng_), f2 = uf(rng_);
     gx[k] = h[0] * f0 + h[1] * f1 + h[2] * f2;
     gy[k] = h[3] * f0 + h[4] * f1 + h[5] * f2;
     gz[k] = h[6] * f0 + h[7] * f1 + h[8] * f2;
@@ -427,7 +427,7 @@ void MC_Ensemble_GCMC::add_ghost_slots(Atom& atom, Box& box, int num_slots)
   atom.position_per_atom.copy_from_host(gz.data(), num_slots, 2 * cap + N0);
 
   atom.number_of_atoms = cap;
-  first_ghost_slot = N0;
+  first_ghost_slot_ = N0;
 }
 
 void MC_Ensemble_GCMC::write_statistics(
@@ -439,46 +439,46 @@ void MC_Ensemble_GCMC::write_statistics(
   const std::vector<int>& num_del_accept,
   const std::vector<int>& num_overlap)
 {
-  std::vector<int> count(gcmc_types.size(), 0);
+  std::vector<int> count(gcmc_types_.size(), 0);
   for (int n = 0; n < (int)htype.size(); ++n) {
-    for (int s = 0; s < (int)gcmc_types.size(); ++s) {
-      if (htype[n] == gcmc_types[s]) {
+    for (int s = 0; s < (int)gcmc_types_.size(); ++s) {
+      if (htype[n] == gcmc_types_[s]) {
         ++count[s];
       }
     }
   }
   int num_trials = 0;
   int num_accepted = 0;
-  for (int s = 0; s < (int)gcmc_types.size(); ++s) {
+  for (int s = 0; s < (int)gcmc_types_.size(); ++s) {
     num_trials += num_ins_attempt[s] + num_del_attempt[s];
     num_accepted += num_ins_accept[s] + num_del_accept[s];
   }
   auto ratio = [](int accepted, int attempted) {
     return attempted > 0 ? accepted / double(attempted) : 0.0;
   };
-  mc_output << md_step << "  " << ratio(num_accepted, num_trials) << " " << num_trials;
-  for (int s = 0; s < (int)gcmc_types.size(); ++s) {
-    mc_output << " " << count[s] << " " << ratio(num_ins_accept[s], num_ins_attempt[s]) << " "
-              << ratio(num_del_accept[s], num_del_attempt[s]);
-    if (!overlap_cutoff2_by_type.empty()) {
-      mc_output << " " << num_overlap[s];
+  mc_output_ << md_step << "  " << ratio(num_accepted, num_trials) << " " << num_trials;
+  for (int s = 0; s < (int)gcmc_types_.size(); ++s) {
+    mc_output_ << " " << count[s] << " " << ratio(num_ins_accept[s], num_ins_attempt[s]) << " "
+               << ratio(num_del_accept[s], num_del_attempt[s]);
+    if (!overlap_cutoff2_by_type_.empty()) {
+      mc_output_ << " " << num_overlap[s];
     }
   }
-  mc_output << std::endl;
+  mc_output_ << std::endl;
 }
 
 void MC_Ensemble_GCMC::gcmc_phase(
   int md_step, double temperature, Atom& atom, Box& box, const std::vector<char>& deletable)
 {
-  if (gcmc_species.empty() || num_gcmc_sweeps <= 0) {
+  if (gcmc_species_.empty() || num_gcmc_sweeps_ <= 0) {
     return;
   }
   const int cap = atom.number_of_atoms;
 
-  if (gcmc_parallel) {
+  if (gcmc_parallel_) {
     int num_bins_probe[3];
     bool too_small_for_cell_list =
-      box.get_num_bins(0.5 * nep_energy.paramb.rc_radial_max, num_bins_probe);
+      box.get_num_bins(0.5 * nep_energy_.paramb.rc_radial_max, num_bins_probe);
     if (!too_small_for_cell_list) {
       gcmc_phase_parallel(md_step, temperature, atom, box, deletable);
       return;
@@ -491,16 +491,16 @@ void MC_Ensemble_GCMC::gcmc_phase(
   double volume = box.get_volume();
   double thickness[3] = {
     volume / box.get_area(0), volume / box.get_area(1), volume / box.get_area(2)};
-  double rc = nep_energy.paramb.rc_radial_max;
+  double rc = nep_energy_.paramb.rc_radial_max;
   const float rc_radial_square = rc * rc;
 
   int n_cell[3], period[3], s_vec[3];
-  compute_gcmc_domain_grid(thickness, rc, domain_separation_factor, n_cell, period, s_vec);
+  compute_gcmc_domain_grid(thickness, rc, domain_separation_factor_, n_cell, period, s_vec);
   int n_total = n_cell[0] * n_cell[1] * n_cell[2];
   double V_cell = volume / n_total;
   double beta = 1.0 / (K_B * temperature);
-  const double ratio_ins = (1.0 - gcmc_insertion_probability) / gcmc_insertion_probability;
-  const double ratio_del = gcmc_insertion_probability / (1.0 - gcmc_insertion_probability);
+  const double ratio_ins = (1.0 - gcmc_insertion_probability_) / gcmc_insertion_probability_;
+  const double ratio_del = gcmc_insertion_probability_ / (1.0 - gcmc_insertion_probability_);
 
   double* g_x = atom.position_per_atom.data();
   double* g_y = g_x + cap;
@@ -508,7 +508,7 @@ void MC_Ensemble_GCMC::gcmc_phase(
   const int blocks = (cap - 1) / 64 + 1;
 
   auto present_absent = [&](int site, double& E_present, double& E_absent) {
-    CHECK(gpuMemset(NN_ij.data(), 0, sizeof(int)));
+    CHECK(gpuMemset(NN_ij_.data(), 0, sizeof(int)));
     get_neighbors_of_point<<<blocks, 64>>>(
       cap,
       box,
@@ -519,104 +519,104 @@ void MC_Ensemble_GCMC::gcmc_phase(
       g_y,
       g_z,
       atom.type.data(),
-      NN_ij.data(),
-      NL_ij.data(),
-      candidate_capacity);
+      NN_ij_.data(),
+      NL_ij_.data(),
+      candidate_capacity_);
     GPU_CHECK_KERNEL
     int NN0;
-    NN_ij.copy_to_host(&NN0);
+    NN_ij_.copy_to_host(&NN0);
 
     find_local_types<<<(NN0 == 0 ? 1 : (NN0 - 1) / 64 + 1), 64>>>(
-      NN0, NL_ij.data(), atom.type.data(), local_type_before.data());
+      NN0, NL_ij_.data(), atom.type.data(), local_type_before_.data());
     GPU_CHECK_KERNEL
-    CHECK(gpuMemset(NN_radial.data(), 0, sizeof(int) * NN_radial.size()));
-    CHECK(gpuMemset(NN_angular.data(), 0, sizeof(int) * NN_angular.size()));
+    CHECK(gpuMemset(NN_radial_.data(), 0, sizeof(int) * NN_radial_.size()));
+    CHECK(gpuMemset(NN_angular_.data(), 0, sizeof(int) * NN_angular_.size()));
     create_inputs_gcmc<<<blocks, 64>>>(
-      nep_energy.paramb,
+      nep_energy_.paramb,
       cap,
       NN0,
-      NL_ij.data(),
+      NL_ij_.data(),
       box,
       site,
       g_x,
       g_y,
       g_z,
       atom.type.data(),
-      NN_radial.data(),
-      NN_angular.data(),
-      t2_radial_before.data(),
-      t2_angular_before.data(),
-      x12_radial.data(),
-      y12_radial.data(),
-      z12_radial.data(),
-      x12_angular.data(),
-      y12_angular.data(),
-      z12_angular.data());
+      NN_radial_.data(),
+      NN_angular_.data(),
+      t2_radial_before_.data(),
+      t2_angular_before_.data(),
+      x12_radial_.data(),
+      y12_radial_.data(),
+      z12_radial_.data(),
+      x12_angular_.data(),
+      y12_angular_.data(),
+      z12_angular_.data());
     GPU_CHECK_KERNEL
-    nep_energy.find_energy(
+    nep_energy_.find_energy(
       NN0,
-      NN_radial.data(),
-      NN_angular.data(),
-      local_type_before.data(),
-      t2_radial_before.data(),
-      t2_angular_before.data(),
-      x12_radial.data(),
-      y12_radial.data(),
-      z12_radial.data(),
-      x12_angular.data(),
-      y12_angular.data(),
-      z12_angular.data(),
-      pe_before.data());
+      NN_radial_.data(),
+      NN_angular_.data(),
+      local_type_before_.data(),
+      t2_radial_before_.data(),
+      t2_angular_before_.data(),
+      x12_radial_.data(),
+      y12_radial_.data(),
+      z12_radial_.data(),
+      x12_angular_.data(),
+      y12_angular_.data(),
+      z12_angular_.data(),
+      pe_before_.data());
 
-    NL_ij.copy_from_host(&site, 1, NN0);
+    NL_ij_.copy_from_host(&site, 1, NN0);
     int NN1 = NN0 + 1;
     find_local_types<<<(NN1 - 1) / 64 + 1, 64>>>(
-      NN1, NL_ij.data(), atom.type.data(), local_type_before.data());
+      NN1, NL_ij_.data(), atom.type.data(), local_type_before_.data());
     GPU_CHECK_KERNEL
-    CHECK(gpuMemset(NN_radial_after.data(), 0, sizeof(int) * NN_radial_after.size()));
-    CHECK(gpuMemset(NN_angular_after.data(), 0, sizeof(int) * NN_angular_after.size()));
+    CHECK(gpuMemset(NN_radial_after_.data(), 0, sizeof(int) * NN_radial_after_.size()));
+    CHECK(gpuMemset(NN_angular_after_.data(), 0, sizeof(int) * NN_angular_after_.size()));
     create_inputs_gcmc<<<blocks, 64>>>(
-      nep_energy.paramb,
+      nep_energy_.paramb,
       cap,
       NN1,
-      NL_ij.data(),
+      NL_ij_.data(),
       box,
       -1,
       g_x,
       g_y,
       g_z,
       atom.type.data(),
-      NN_radial_after.data(),
-      NN_angular_after.data(),
-      t2_radial_after.data(),
-      t2_angular_after.data(),
-      x12_radial_after.data(),
-      y12_radial_after.data(),
-      z12_radial_after.data(),
-      x12_angular_after.data(),
-      y12_angular_after.data(),
-      z12_angular_after.data());
+      NN_radial_after_.data(),
+      NN_angular_after_.data(),
+      t2_radial_after_.data(),
+      t2_angular_after_.data(),
+      x12_radial_after_.data(),
+      y12_radial_after_.data(),
+      z12_radial_after_.data(),
+      x12_angular_after_.data(),
+      y12_angular_after_.data(),
+      z12_angular_after_.data());
     GPU_CHECK_KERNEL
-    nep_energy.find_energy(
+    nep_energy_.find_energy(
       NN1,
-      NN_radial_after.data(),
-      NN_angular_after.data(),
-      local_type_before.data(),
-      t2_radial_after.data(),
-      t2_angular_after.data(),
-      x12_radial_after.data(),
-      y12_radial_after.data(),
-      z12_radial_after.data(),
-      x12_angular_after.data(),
-      y12_angular_after.data(),
-      z12_angular_after.data(),
-      pe_after.data());
+      NN_radial_after_.data(),
+      NN_angular_after_.data(),
+      local_type_before_.data(),
+      t2_radial_after_.data(),
+      t2_angular_after_.data(),
+      x12_radial_after_.data(),
+      y12_radial_after_.data(),
+      z12_radial_after_.data(),
+      x12_angular_after_.data(),
+      y12_angular_after_.data(),
+      z12_angular_after_.data(),
+      pe_after_.data());
 
     std::vector<float> pe_abs(NN0), pe_pre(NN1);
     if (NN0 > 0) {
-      pe_before.copy_to_host(pe_abs.data(), NN0);
+      pe_before_.copy_to_host(pe_abs.data(), NN0);
     }
-    pe_after.copy_to_host(pe_pre.data(), NN1);
+    pe_after_.copy_to_host(pe_pre.data(), NN1);
     E_absent = 0.0;
     for (int n = 0; n < NN0; ++n) {
       E_absent += pe_abs[n];
@@ -649,43 +649,43 @@ void MC_Ensemble_GCMC::gcmc_phase(
   atom.position_per_atom.copy_to_host(hpos.data());
 
   std::uniform_real_distribution<double> uni(0.0, 1.0);
-  std::vector<int> num_ins_attempt(gcmc_species.size(), 0);
-  std::vector<int> num_ins_accept(gcmc_species.size(), 0);
-  std::vector<int> num_del_attempt(gcmc_species.size(), 0);
-  std::vector<int> num_del_accept(gcmc_species.size(), 0);
-  std::vector<int> num_overlap(gcmc_species.size(), 0);
-  const bool overlap_cutoff_active = !overlap_cutoff2_by_type.empty();
+  std::vector<int> num_ins_attempt(gcmc_species_.size(), 0);
+  std::vector<int> num_ins_accept(gcmc_species_.size(), 0);
+  std::vector<int> num_del_attempt(gcmc_species_.size(), 0);
+  std::vector<int> num_del_accept(gcmc_species_.size(), 0);
+  std::vector<int> num_overlap(gcmc_species_.size(), 0);
+  const bool overlap_cutoff_active = !overlap_cutoff2_by_type_.empty();
 
   auto has_overlap = [&](int site, double x, double y, double z, int type) -> bool {
     if (
-      !overlap_cutoff_active || type >= (int)overlap_cutoff2_by_type.size() ||
-      overlap_cutoff2_by_type[type] <= 0.0f) {
+      !overlap_cutoff_active || type >= (int)overlap_cutoff2_by_type_.size() ||
+      overlap_cutoff2_by_type_[type] <= 0.0f) {
       return false;
     }
-    CHECK(gpuMemset(candidate_min_d2.data(), 0x7f, sizeof(unsigned int)));
+    CHECK(gpuMemset(candidate_min_d2_.data(), 0x7f, sizeof(unsigned int)));
     min_dist2_to_active<<<blocks, 64>>>(
-      cap, box, site, x, y, z, g_x, g_y, g_z, atom.type.data(), candidate_min_d2.data());
+      cap, box, site, x, y, z, g_x, g_y, g_z, atom.type.data(), candidate_min_d2_.data());
     GPU_CHECK_KERNEL
     unsigned int md2_bits;
-    candidate_min_d2.copy_to_host(&md2_bits, 1);
+    candidate_min_d2_.copy_to_host(&md2_bits, 1);
     float md2;
     std::memcpy(&md2, &md2_bits, sizeof(float));
-    return md2 < overlap_cutoff2_by_type[type];
+    return md2 < overlap_cutoff2_by_type_[type];
   };
 
-  for (int sweep = 0; sweep < num_gcmc_sweeps; ++sweep) {
+  for (int sweep = 0; sweep < num_gcmc_sweeps_; ++sweep) {
     std::vector<std::vector<int>> cell_atoms(n_total);
     std::vector<int> free_slots;
     for (int n = 0; n < cap; ++n) {
       int t = htype[n];
       if (t < 0) {
-        if (n >= first_ghost_slot) {
+        if (n >= first_ghost_slot_) {
           free_slots.push_back(n);
         }
       } else {
         bool is_impurity = false;
-        for (int s = 0; s < (int)gcmc_types.size(); ++s) {
-          if (t == gcmc_types[s]) {
+        for (int s = 0; s < (int)gcmc_types_.size(); ++s) {
+          if (t == gcmc_types_[s]) {
             is_impurity = true;
             break;
           }
@@ -697,7 +697,7 @@ void MC_Ensemble_GCMC::gcmc_phase(
     }
 
     int o[3] = {
-      (int)(uni(rng) * n_cell[0]), (int)(uni(rng) * n_cell[1]), (int)(uni(rng) * n_cell[2])};
+      (int)(uni(rng_) * n_cell[0]), (int)(uni(rng_) * n_cell[1]), (int)(uni(rng_) * n_cell[2])};
     for (int p0 = 0; p0 < n_cell[0]; ++p0) {
       for (int p1 = 0; p1 < n_cell[1]; ++p1) {
         for (int p2 = 0; p2 < n_cell[2]; ++p2) {
@@ -715,15 +715,15 @@ void MC_Ensemble_GCMC::gcmc_phase(
           }
           int cell_id = (p0 * n_cell[1] + p1) * n_cell[2] + p2;
 
-          int s_idx = (int)(uni(rng) * gcmc_species.size());
-          if (s_idx >= (int)gcmc_species.size()) {
-            s_idx = (int)gcmc_species.size() - 1;
+          int s_idx = (int)(uni(rng_) * gcmc_species_.size());
+          if (s_idx >= (int)gcmc_species_.size()) {
+            s_idx = (int)gcmc_species_.size() - 1;
           }
-          int t_ins = gcmc_types[s_idx];
-          double mu = gcmc_mu[s_idx];
-          double e0 = gcmc_e0[s_idx];
-          const double e_ref = nep_energy.energy_reference[t_ins];
-          double lambda = LAMBDA_PREFACTOR / sqrt(gcmc_mass[s_idx] * temperature);
+          int t_ins = gcmc_types_[s_idx];
+          double mu = gcmc_mu_[s_idx];
+          double e0 = gcmc_e0_[s_idx];
+          const double e_ref = nep_energy_.energy_reference[t_ins];
+          double lambda = LAMBDA_PREFACTOR / sqrt(gcmc_mass_[s_idx] * temperature);
           double lambda3 = lambda * lambda * lambda;
 
           int N_s = 0;
@@ -733,16 +733,16 @@ void MC_Ensemble_GCMC::gcmc_phase(
             }
           }
 
-          if (uni(rng) < gcmc_insertion_probability) {
+          if (uni(rng_) < gcmc_insertion_probability_) {
             ++num_ins_attempt[s_idx];
             if (free_slots.empty()) {
               continue;
             }
             int g = free_slots.back();
             double fc[3] = {
-              (p0 + uni(rng)) / n_cell[0],
-              (p1 + uni(rng)) / n_cell[1],
-              (p2 + uni(rng)) / n_cell[2]};
+              (p0 + uni(rng_)) / n_cell[0],
+              (p1 + uni(rng_)) / n_cell[1],
+              (p2 + uni(rng_)) / n_cell[2]};
             double Bx = h[0] * fc[0] + h[1] * fc[1] + h[2] * fc[2];
             double By = h[3] * fc[0] + h[4] * fc[1] + h[5] * fc[2];
             double Bz = h[6] * fc[0] + h[7] * fc[1] + h[8] * fc[2];
@@ -764,15 +764,15 @@ void MC_Ensemble_GCMC::gcmc_phase(
             double prefactor = ratio_ins * V_cell / (lambda3 * (N_s + 1));
             double boltzmann = exp(beta * (mu - (dU - e0)));
             double acc = prefactor * boltzmann;
-            bool accepted = (uni(rng) < acc);
+            bool accepted = (uni(rng_) < acc);
             if (accepted) {
               ++num_ins_accept[s_idx];
-              double mass = gcmc_mass[s_idx];
+              double mass = gcmc_mass_[s_idx];
               double sigma = sqrt(K_B * temperature / mass);
               std::normal_distribution<double> maxwell(0.0, sigma);
-              double vx_ins = maxwell(rng);
-              double vy_ins = maxwell(rng);
-              double vz_ins = maxwell(rng);
+              double vx_ins = maxwell(rng_);
+              double vy_ins = maxwell(rng_);
+              double vz_ins = maxwell(rng_);
               atom.mass.copy_from_host(&mass, 1, g);
               atom.velocity_per_atom.copy_from_host(&vx_ins, 1, g);
               atom.velocity_per_atom.copy_from_host(&vy_ins, 1, cap + g);
@@ -800,7 +800,7 @@ void MC_Ensemble_GCMC::gcmc_phase(
                 candidates.push_back(idx);
               }
             }
-            int j = candidates[(int)(uni(rng) * candidates.size()) % candidates.size()];
+            int j = candidates[(int)(uni(rng_) * candidates.size()) % candidates.size()];
             if (has_overlap(j, hpos[j], hpos[cap + j], hpos[2 * cap + j], t_ins)) {
               ++num_overlap[s_idx];
               continue;
@@ -812,7 +812,7 @@ void MC_Ensemble_GCMC::gcmc_phase(
             double prefactor = ratio_del * lambda3 * (double)N_s / V_cell;
             double boltzmann = exp(-beta * (mu + (dU + e0)));
             double acc = prefactor * boltzmann;
-            bool accepted = (uni(rng) < acc);
+            bool accepted = (uni(rng_) < acc);
             if (accepted) {
               ++num_del_accept[s_idx];
               int ghost = GHOST_TYPE;
@@ -823,7 +823,7 @@ void MC_Ensemble_GCMC::gcmc_phase(
               atom.velocity_per_atom.copy_from_host(&zero, 1, j);
               atom.velocity_per_atom.copy_from_host(&zero, 1, cap + j);
               atom.velocity_per_atom.copy_from_host(&zero, 1, 2 * cap + j);
-              if (j >= first_ghost_slot) {
+              if (j >= first_ghost_slot_) {
                 free_slots.push_back(j);
               }
               auto& lst = cell_atoms[cell_id];
@@ -1033,16 +1033,16 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
   double volume = box.get_volume();
   double thickness[3] = {
     volume / box.get_area(0), volume / box.get_area(1), volume / box.get_area(2)};
-  double rc = nep_energy.paramb.rc_radial_max;
+  double rc = nep_energy_.paramb.rc_radial_max;
   const float rc_radial_square = rc * rc;
-  const int MN_r = nep_energy.paramb.MN_radial;
-  const int MN_a = nep_energy.paramb.MN_angular;
-  const int max_nb = candidate_capacity;
+  const int MN_r = nep_energy_.paramb.MN_radial;
+  const int MN_a = nep_energy_.paramb.MN_angular;
+  const int max_nb = candidate_capacity_;
 
   int n_cell[3], period[3], s_vec[3];
-  compute_gcmc_domain_grid(thickness, rc, domain_separation_factor, n_cell, period, s_vec);
-  if (!gcmc_grid_logged) {
-    gcmc_grid_logged = true;
+  compute_gcmc_domain_grid(thickness, rc, domain_separation_factor_, n_cell, period, s_vec);
+  if (!gcmc_grid_logged_) {
+    gcmc_grid_logged_ = true;
     printf(
       "    GCMC parallel grid: n_cell = %d x %d x %d, period = %d x %d x %d, "
       "active cells = %d.\n",
@@ -1057,15 +1057,15 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
   int n_total = n_cell[0] * n_cell[1] * n_cell[2];
   double V_cell = volume / n_total;
   double beta = 1.0 / (K_B * temperature);
-  const double ratio_ins = (1.0 - gcmc_insertion_probability) / gcmc_insertion_probability;
-  const double ratio_del = gcmc_insertion_probability / (1.0 - gcmc_insertion_probability);
+  const double ratio_ins = (1.0 - gcmc_insertion_probability_) / gcmc_insertion_probability_;
+  const double ratio_del = gcmc_insertion_probability_ / (1.0 - gcmc_insertion_probability_);
 
   const double rc_cl = 0.5 * rc;
   const double rc_cl_inv = 1.0 / rc_cl;
   int num_bins[3];
   box.get_num_bins(rc_cl, num_bins);
-  if ((int)cl_cell_contents.size() < cap) {
-    cl_cell_contents.resize(cap);
+  if ((int)cl_cell_contents_.size() < cap) {
+    cl_cell_contents_.resize(cap);
   }
 
   double* g_x = atom.position_per_atom.data();
@@ -1076,12 +1076,12 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
   atom.position_per_atom.copy_to_host(hpos.data());
 
   std::uniform_real_distribution<double> uni(0.0, 1.0);
-  std::vector<int> num_ins_attempt(gcmc_species.size(), 0);
-  std::vector<int> num_ins_accept(gcmc_species.size(), 0);
-  std::vector<int> num_del_attempt(gcmc_species.size(), 0);
-  std::vector<int> num_del_accept(gcmc_species.size(), 0);
-  std::vector<int> num_overlap(gcmc_species.size(), 0);
-  const bool overlap_cutoff_active = !overlap_cutoff2_by_type.empty();
+  std::vector<int> num_ins_attempt(gcmc_species_.size(), 0);
+  std::vector<int> num_ins_accept(gcmc_species_.size(), 0);
+  std::vector<int> num_del_attempt(gcmc_species_.size(), 0);
+  std::vector<int> num_del_accept(gcmc_species_.size(), 0);
+  std::vector<int> num_overlap(gcmc_species_.size(), 0);
+  const bool overlap_cutoff_active = !overlap_cutoff2_by_type_.empty();
 
   auto min_image_d2 =
     [&](double ax, double ay, double az, double bx, double by, double bz) -> double {
@@ -1155,7 +1155,7 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
       d_excl.copy_from_host(excl.data(), N_c);
       int blk = (N_c - 1) / 64 + 1;
       gcmc_par_build_inputs<<<blk, 64>>>(
-        nep_energy.paramb,
+        nep_energy_.paramb,
         box,
         N_c,
         d_slot.data(),
@@ -1164,9 +1164,9 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
         g_x + cap,
         g_x + 2 * cap,
         atom.type.data(),
-        cl_cell_count.data(),
-        cl_cell_count_sum.data(),
-        cl_cell_contents.data(),
+        cl_cell_count_.data(),
+        cl_cell_count_sum_.data(),
+        cl_cell_contents_.data(),
         num_bins[0],
         num_bins[1],
         num_bins[2],
@@ -1183,7 +1183,7 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
         d_y12a.data(),
         d_z12a.data());
       GPU_CHECK_KERNEL
-      nep_energy.find_energy(
+      nep_energy_.find_energy(
         N_c,
         d_NN_r.data(),
         d_NN_a.data(),
@@ -1208,18 +1208,18 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
     int N_s;
   };
 
-  for (int sweep = 0; sweep < num_gcmc_sweeps; ++sweep) {
+  for (int sweep = 0; sweep < num_gcmc_sweeps_; ++sweep) {
     std::vector<std::vector<int>> cell_atoms(n_total);
     std::vector<int> free_slots;
     for (int n = 0; n < cap; ++n) {
       int t = htype[n];
       if (t < 0) {
-        if (n >= first_ghost_slot) {
+        if (n >= first_ghost_slot_) {
           free_slots.push_back(n);
         }
       } else {
-        for (int s = 0; s < (int)gcmc_types.size(); ++s) {
-          if (t == gcmc_types[s]) {
+        for (int s = 0; s < (int)gcmc_types_.size(); ++s) {
+          if (t == gcmc_types_[s]) {
             if (deletable[n]) {
               cell_atoms[cell_of(hpos[n], hpos[cap + n], hpos[2 * cap + n])].push_back(n);
             }
@@ -1230,7 +1230,7 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
     }
 
     int o[3] = {
-      (int)(uni(rng) * n_cell[0]), (int)(uni(rng) * n_cell[1]), (int)(uni(rng) * n_cell[2])};
+      (int)(uni(rng_) * n_cell[0]), (int)(uni(rng_) * n_cell[1]), (int)(uni(rng_) * n_cell[2])};
     std::vector<Trial> trials;
     for (int p0 = 0; p0 < n_cell[0]; ++p0) {
       for (int p1 = 0; p1 < n_cell[1]; ++p1) {
@@ -1248,18 +1248,18 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
             continue;
           }
           int cell_id = (p0 * n_cell[1] + p1) * n_cell[2] + p2;
-          int s_idx = (int)(uni(rng) * gcmc_species.size());
-          if (s_idx >= (int)gcmc_species.size()) {
-            s_idx = (int)gcmc_species.size() - 1;
+          int s_idx = (int)(uni(rng_) * gcmc_species_.size());
+          if (s_idx >= (int)gcmc_species_.size()) {
+            s_idx = (int)gcmc_species_.size() - 1;
           }
-          int t_ins = gcmc_types[s_idx];
+          int t_ins = gcmc_types_[s_idx];
           int N_s = 0;
           for (int idx : cell_atoms[cell_id]) {
             if (htype[idx] == t_ins) {
               ++N_s;
             }
           }
-          if (uni(rng) < gcmc_insertion_probability) {
+          if (uni(rng_) < gcmc_insertion_probability_) {
             ++num_ins_attempt[s_idx];
             if (free_slots.empty()) {
               continue;
@@ -1267,9 +1267,9 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
             int g = free_slots.back();
             free_slots.pop_back();
             double fc[3] = {
-              (p0 + uni(rng)) / n_cell[0],
-              (p1 + uni(rng)) / n_cell[1],
-              (p2 + uni(rng)) / n_cell[2]};
+              (p0 + uni(rng_)) / n_cell[0],
+              (p1 + uni(rng_)) / n_cell[1],
+              (p2 + uni(rng_)) / n_cell[2]};
             double Bx = h[0] * fc[0] + h[1] * fc[1] + h[2] * fc[2];
             double By = h[3] * fc[0] + h[4] * fc[1] + h[5] * fc[2];
             double Bz = h[6] * fc[0] + h[7] * fc[1] + h[8] * fc[2];
@@ -1293,7 +1293,7 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
                 cand.push_back(idx);
               }
             }
-            int j = cand[(int)(uni(rng) * cand.size()) % cand.size()];
+            int j = cand[(int)(uni(rng_) * cand.size()) % cand.size()];
             trials.push_back({DELETE, j, s_idx, N_s});
           }
         }
@@ -1311,10 +1311,10 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
       num_bins,
       box,
       atom.position_per_atom,
-      cl_scan,
-      cl_cell_count,
-      cl_cell_count_sum,
-      cl_cell_contents);
+      cl_scan_,
+      cl_cell_count_,
+      cl_cell_count_sum_,
+      cl_cell_contents_);
 
     if (d_sites.size() < (size_t)M) {
       d_sites.resize(M);
@@ -1337,9 +1337,9 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
       g_x + cap,
       g_x + 2 * cap,
       atom.type.data(),
-      cl_cell_count.data(),
-      cl_cell_count_sum.data(),
-      cl_cell_contents.data(),
+      cl_cell_count_.data(),
+      cl_cell_count_sum_.data(),
+      cl_cell_contents_.data(),
       num_bins[0],
       num_bins[1],
       num_bins[2],
@@ -1359,8 +1359,9 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
     for (int m = 0; m < M; ++m) {
       int NN = site_NN[m];
       if (overlap_cutoff_active) {
-        int t_ins = gcmc_types[trials[m].s_idx];
-        if (t_ins < (int)overlap_cutoff2_by_type.size() && overlap_cutoff2_by_type[t_ins] > 0.0f) {
+        int t_ins = gcmc_types_[trials[m].s_idx];
+        if (
+          t_ins < (int)overlap_cutoff2_by_type_.size() && overlap_cutoff2_by_type_[t_ins] > 0.0f) {
           const int s = trials[m].site;
           bool overlap = false;
           for (int i = 0; i < NN; ++i) {
@@ -1375,7 +1376,7 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
               hpos[nb],
               hpos[cap + nb],
               hpos[2 * cap + nb]);
-            if (d2 < (double)overlap_cutoff2_by_type[t_ins]) {
+            if (d2 < (double)overlap_cutoff2_by_type_[t_ins]) {
               overlap = true;
               break;
             }
@@ -1425,10 +1426,10 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
       for (int i = 0; i < a_cnt[m]; ++i) {
         E_absent += pe_absent[a_off[m] + i];
       }
-      double mu = gcmc_mu[s_idx];
-      double e0 = gcmc_e0[s_idx];
-      const double e_ref = nep_energy.energy_reference[gcmc_types[s_idx]];
-      double lambda = LAMBDA_PREFACTOR / sqrt(gcmc_mass[s_idx] * temperature);
+      double mu = gcmc_mu_[s_idx];
+      double e0 = gcmc_e0_[s_idx];
+      const double e_ref = nep_energy_.energy_reference[gcmc_types_[s_idx]];
+      double lambda = LAMBDA_PREFACTOR / sqrt(gcmc_mass_[s_idx] * temperature);
       double lambda3 = lambda * lambda * lambda;
       int N_s = trials[m].N_s;
 
@@ -1437,18 +1438,18 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
         double prefactor = ratio_ins * V_cell / (lambda3 * (N_s + 1));
         double boltzmann = exp(beta * (mu - (dU - e0)));
         double acc = prefactor * boltzmann;
-        bool accepted = (uni(rng) < acc);
+        bool accepted = (uni(rng_) < acc);
         if (accepted) {
           ++num_ins_accept[s_idx];
-          double mass = gcmc_mass[s_idx];
+          double mass = gcmc_mass_[s_idx];
           double sigma = sqrt(K_B * temperature / mass);
           std::normal_distribution<double> maxwell(0.0, sigma);
-          double vx = maxwell(rng), vy = maxwell(rng), vz = maxwell(rng);
+          double vx = maxwell(rng_), vy = maxwell(rng_), vz = maxwell(rng_);
           atom.mass.copy_from_host(&mass, 1, g);
           atom.velocity_per_atom.copy_from_host(&vx, 1, g);
           atom.velocity_per_atom.copy_from_host(&vy, 1, cap + g);
           atom.velocity_per_atom.copy_from_host(&vz, 1, 2 * cap + g);
-          atom.cpu_type[g] = gcmc_types[s_idx];
+          atom.cpu_type[g] = gcmc_types_[s_idx];
           atom.cpu_mass[g] = mass;
         } else {
           int ghost = GHOST_TYPE;
@@ -1461,7 +1462,7 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
         double prefactor = ratio_del * lambda3 * (double)N_s / V_cell;
         double boltzmann = exp(-beta * (mu + (dU + e0)));
         double acc = prefactor * boltzmann;
-        bool accepted = (uni(rng) < acc);
+        bool accepted = (uni(rng_) < acc);
         if (accepted) {
           ++num_del_accept[s_idx];
           int ghost = GHOST_TYPE;

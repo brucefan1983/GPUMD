@@ -36,7 +36,9 @@ public:
 
   std::unique_ptr<MC_Ensemble> mc_ensemble;
 
-  bool changes_composition() const { return num_types_mc > 0; }
+  bool changes_composition() const { return num_types_mc_ > 0; }
+  int get_grouping_method() const { return grouping_method_; }
+  int get_group_id() const { return group_id_; }
 
   void parse_mc(
     const std::vector<std::string>& tokens,
@@ -55,18 +57,18 @@ public:
     Force& force) override;
 
 private:
-  int num_steps_md = 0;
-  int num_steps_mc = 0;
-  int num_types_mc = 0;
-  int grouping_method = -1;
-  int group_id = -1;
-  double temperature_initial = 0.0;
-  double temperature_final = 0.0;
-  double kappa = 0.0;
-  std::vector<std::string> species;
-  std::vector<int> types;
-  std::vector<int> num_atoms_species;
-  std::vector<double> mu_or_phi;
+  int num_steps_md_ = 0;
+  int num_steps_mc_ = 0;
+  int num_types_mc_ = 0;
+  int grouping_method_ = -1;
+  int group_id_ = -1;
+  double temperature_initial_ = 0.0;
+  double temperature_final_ = 0.0;
+  double kappa_ = 0.0;
+  std::vector<std::string> species_;
+  std::vector<int> types_;
+  std::vector<int> num_atoms_species_;
+  std::vector<double> mu_or_phi_;
 
   void parse_group(
     const std::vector<std::string>& tokens, std::vector<Group>& groups, int num_param_before_group);

@@ -6,7 +6,7 @@ check, not by the history of a particular feature's development.
 | Directory | Purpose |
 | --- | --- |
 | [pytest/](pytest/README.md) | Single-version correctness: independent numerical references, physical relations, output and input validation, restart behavior. |
-| [regression/gpumd/](regression/gpumd/README.md) | 145 differential simulation cases. |
+| [regression/gpumd/](regression/gpumd/README.md) | 142 differential simulation cases. |
 | [regression/nep/](regression/nep/README.md) | 24 differential training and prediction cases. |
 | [regression/nesk/](regression/nesk/README.md) | 36 independent differential training/prediction cases. |
 | [regression/multigpu/](regression/multigpu/README.md) | Opt-in one-device NEP partition comparison and performance (not physical multi-GPU scaling). |
@@ -99,7 +99,7 @@ python3 tests/regression/run_regression.py --repo-root "$PWD" \
     --suite full --program gpumd --case 't10_*' --device 0 --keep-all
 ```
 
-Then use the full 169-case GPUMD/NEP differential acceptance command:
+Then use the full 166-case GPUMD/NEP differential acceptance command:
 
 ```sh
 python3 tests/regression/run_regression.py --repo-root "$PWD" \

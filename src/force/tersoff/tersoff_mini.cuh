@@ -59,8 +59,8 @@ public:
     const float) override;
 
 protected:
-  int num_types; // number of atom types
-  Tersoff_mini_Data tersoff_mini_data;
-  Tersoff_mini_Para para;
-  NeighborManager neighbor_manager;
+  int num_types_; // number of atom types
+  Tersoff_mini_Data tersoff_mini_data_;
+  Tersoff_mini_Para para_;
+  NeighborManager neighbor_manager_;
 };

@@ -92,7 +92,7 @@ public:
   void print_training_header() override;
   void report_error(const TrainingReport& report) override;
   void predict(float* parameters) override;
-  Parameters& get_parameters() override { return *model_parameters; }
+  Parameters& get_parameters() override { return *model_parameters_; }
 
   void initialize_parameters(
     std::mt19937& rng, std::vector<float>& mu, std::vector<float>& sigma) override;
@@ -111,19 +111,19 @@ private:
     std::vector<Dataset>& dataset,
     bool calculate_q_scaler,
     int deviceCount);
-  std::unique_ptr<NEP_Charge_Parameters> model_parameters;
-  std::unique_ptr<NEP_Training> training;
-  NEP_Energy_Loss energy_loss;
-  NEP_Batch_Data<NEP_Charge_Dataset> charge_data;
-  EnergyDifference energy_difference;
-  std::vector<float> fitness_charge;
-  std::vector<float> fitness_bec;
-  NEP_Neighbor neighbor[16];
-  ParaMB paramb;
-  ANN annmb[16];
-  NEP_Charge_Data nep_data[16];
-  NEP_ZBL zbl;
-  Charge_Para charge_para;
+  std::unique_ptr<NEP_Charge_Parameters> model_parameters_;
+  std::unique_ptr<NEP_Training> training_;
+  NEP_Energy_Loss energy_loss_;
+  NEP_Batch_Data<NEP_Charge_Dataset> charge_data_;
+  EnergyDifference energy_difference_;
+  std::vector<float> fitness_charge_;
+  std::vector<float> fitness_bec_;
+  NEP_Neighbor neighbor_[16];
+  ParaMB paramb_;
+  ANN annmb_[16];
+  NEP_Charge_Data nep_data_[16];
+  NEP_ZBL zbl_;
+  Charge_Para charge_para_;
 
   struct Compiled_Kernel {
     NEP_Compile library;

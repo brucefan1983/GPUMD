@@ -70,14 +70,14 @@ public:
     GPU_Vector<double>& thermo) override;
 
 protected:
-  FILE* output_file = nullptr;
-  double lambda_f;
-  double lambda = 1, dlambda = 0;
-  int t_switch = -1, t_equil = -1;
-  double t_max;
-  double pe;
-  std::vector<double> thermo_cpu;
-  bool auto_switch = true;
+  FILE* output_file_ = nullptr;
+  double lambda_f_;
+  double lambda_ = 1, dlambda_ = 0;
+  int t_switch_ = -1, t_equil_ = -1;
+  double t_max_;
+  double pe_;
+  std::vector<double> thermo_cpu_;
+  bool auto_switch_ = true;
 
 private:
   void close_output_file(const bool print_message);

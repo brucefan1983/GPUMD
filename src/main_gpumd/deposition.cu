@@ -279,10 +279,10 @@ void Deposition::analyze_run(const RunInput& run_input)
     PRINT_INPUT_ERROR("total steps should be at least the deposition interval.\n");
   }
 
-  num_subruns = has_vel ? deposit_runs : deposit_runs + 1;
+  num_subruns = has_vel_ ? deposit_runs : deposit_runs + 1;
   for (int i = 0; i < num_subruns; ++i) {
     std::vector<std::string> lines;
-    const int dump_index = has_vel ? (i + 1) : i;
+    const int dump_index = has_vel_ ? (i + 1) : i;
 
     for (size_t n = 0; n < input_lines.size(); ++n) {
       if (int(n) == deposition_line) {
@@ -292,7 +292,7 @@ void Deposition::analyze_run(const RunInput& run_input)
       if (int(n) == run_line) {
         lines.emplace_back(
           "dump_xyz " + std::to_string(interval) + " deposited_" + std::to_string(dump_index) +
-          ".xyz" + (has_mass ? " mass" : "") + " velocity" + (has_group ? " group_labels" : ""));
+          ".xyz" + (has_mass_ ? " mass" : "") + " velocity" + (has_group_ ? " group_labels" : ""));
         lines.emplace_back("run " + std::to_string(interval));
       } else {
         lines.emplace_back(input_lines[n].raw_line);
@@ -422,9 +422,9 @@ void Deposition::deposit(const std::string& input_xyz, const std::string& output
   }
 
 #ifdef DEBUG
-  rng.seed(12345678 + deposition_count);
+  rng_.seed(12345678 + deposition_count_);
 #endif
-  ++deposition_count;
+  ++deposition_count_;
 
   std::uniform_real_distribution<double> dist01(0.0, 1.0);
 
@@ -451,15 +451,15 @@ void Deposition::deposit(const std::string& input_xyz, const std::string& output
   }
   input.close();
 
-  if (has_group && deposited_groups.empty()) {
-    deposited_groups.resize(num_group_methods);
+  if (has_group && deposited_groups_.empty()) {
+    deposited_groups_.resize(num_group_methods);
     for (int g = 0; g < num_group_methods; ++g) {
-      deposited_groups[g] = max_group[g] + 1;
+      deposited_groups_[g] = max_group[g] + 1;
     }
   }
 
   auto sample_height = [&]() {
-    return has_height_range ? height_min + dist01(rng) * (height_max - height_min) : height_min;
+    return has_height_range ? height_min + dist01(rng_) * (height_max - height_min) : height_min;
   };
 
   auto add_atom_line =
@@ -491,7 +491,7 @@ void Deposition::deposit(const std::string& input_xyz, const std::string& output
           }
         } else if (name == "group") {
           for (int g = 0; g < length; ++g) {
-            atom_line << ((p == 0 && g == 0) ? "" : " ") << deposited_groups[g];
+            atom_line << ((p == 0 && g == 0) ? "" : " ") << deposited_groups_[g];
           }
         } else {
           const std::string error =
@@ -520,7 +520,7 @@ void Deposition::deposit(const std::string& input_xyz, const std::string& output
     for (size_t s = 0; s < atom_types.size(); ++s) {
       const double velocity = velocities[s];
       for (int n = 0; n < num_atoms[s]; ++n) {
-        double pos[3] = {dist01(rng) * l[0], dist01(rng) * l[1], dist01(rng) * l[2]};
+        double pos[3] = {dist01(rng_) * l[0], dist01(rng_) * l[1], dist01(rng_) * l[2]};
         pos[direction] = sample_height();
 
         double vel[3] = {0.0, 0.0, 0.0};
@@ -535,7 +535,7 @@ void Deposition::deposit(const std::string& input_xyz, const std::string& output
 void Deposition::initialize_rng()
 {
 #ifndef DEBUG
-  rng = std::mt19937(std::chrono::system_clock::now().time_since_epoch().count());
+  rng_ = std::mt19937(std::chrono::system_clock::now().time_since_epoch().count());
 #endif
 }
 
@@ -555,9 +555,9 @@ void Deposition::initialize(const RunInput& run_input)
     std::getline(model_input, line);
     std::getline(model_input, line);
     const std::vector<std::pair<std::string, int>> properties = get_property_list(line);
-    has_group = find_property(properties, "group") > 0;
-    has_vel = find_property(properties, "vel") > 0;
-    has_mass = find_property(properties, "mass") > 0;
+    has_group_ = find_property(properties, "group") > 0;
+    has_vel_ = find_property(properties, "vel") > 0;
+    has_mass_ = find_property(properties, "mass") > 0;
     model_input.close();
   }
 
@@ -580,12 +580,12 @@ RunInput Deposition::prepare_subrun(int run_idx)
   }
   out.close();
 
-  if (has_vel && run_idx == 0) {
+  if (has_vel_ && run_idx == 0) {
     deposit("model.xyz.original", "model.xyz");
   }
 
   if (run_idx > 0) {
-    const int previous_index = has_vel ? run_idx : (run_idx - 1);
+    const int previous_index = has_vel_ ? run_idx : (run_idx - 1);
     std::string previous_xyz = "deposited_" + std::to_string(previous_index) + ".xyz";
     deposit(previous_xyz, "model.xyz");
   }

@@ -95,19 +95,19 @@ Ensemble_TI_Nep::Ensemble_TI_Nep(const std::vector<std::string>& tokens)
     if (tokens[i] == "tswitch") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for tswitch keyword.");
-      auto_switch = false;
-      if (!is_valid_int(tokens[i + 1], &t_switch))
+      auto_switch_ = false;
+      if (!is_valid_int(tokens[i + 1], &t_switch_))
         PRINT_INPUT_ERROR("Wrong inputs for t_switch keyword.");
-      if (t_switch < 1)
+      if (t_switch_ < 1)
         PRINT_INPUT_ERROR("tswitch must be at least 1.");
       i += 2;
     } else if (tokens[i] == "tequil") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for tequil keyword.");
-      auto_switch = false;
-      if (!is_valid_int(tokens[i + 1], &t_equil))
+      auto_switch_ = false;
+      if (!is_valid_int(tokens[i + 1], &t_equil_))
         PRINT_INPUT_ERROR("Wrong inputs for t_equil keyword.");
-      if (t_equil < 0)
+      if (t_equil_ < 0)
         PRINT_INPUT_ERROR("tequil must be non-negative.");
       i += 2;
     } else if (tokens[i] == "temp") {
@@ -126,7 +126,7 @@ Ensemble_TI_Nep::Ensemble_TI_Nep(const std::vector<std::string>& tokens)
       PRINT_INPUT_ERROR("Unknown keyword.");
     }
   }
-  if (!auto_switch && (t_switch < 0 || t_equil < 0)) {
+  if (!auto_switch_ && (t_switch_ < 0 || t_equil_ < 0)) {
     PRINT_INPUT_ERROR("Specify both tswitch and tequil, or omit both.");
   }
   printf(
@@ -134,42 +134,42 @@ Ensemble_TI_Nep::Ensemble_TI_Nep(const std::vector<std::string>& tokens)
     temperature,
     temperature_coupling);
   type = EnsembleType::NVT_LAN;
-  c1 = exp(-0.5 / temperature_coupling);
-  c2 = sqrt((1 - c1 * c1) * K_B * temperature);
+  c1_ = exp(-0.5 / temperature_coupling);
+  c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
 }
 
 void Ensemble_TI_Nep::init(
   const int number_of_steps, const Atom& atom, const GPU_Vector<double>& thermo)
 {
-  if (auto_switch) {
-    t_switch = (int)(number_of_steps * 0.4);
-    t_equil = (int)(number_of_steps * 0.1);
+  if (auto_switch_) {
+    t_switch_ = (int)(number_of_steps * 0.4);
+    t_equil_ = (int)(number_of_steps * 0.1);
   }
-  if (t_switch < 1) {
+  if (t_switch_ < 1) {
     PRINT_INPUT_ERROR("tswitch must be at least 1; increase the run length in automatic mode.");
   }
-  if (t_equil > number_of_steps / 2 || t_switch > number_of_steps / 2 - t_equil) {
+  if (t_equil_ > number_of_steps / 2 || t_switch_ > number_of_steps / 2 - t_equil_) {
     PRINT_INPUT_ERROR("run must be at least 2 * (tequil + tswitch) steps for TI.");
   }
-  if (!auto_switch)
-    printf("The number of steps should be set to %d!\n", 2 * (t_equil + t_switch));
+  if (!auto_switch_)
+    printf("The number of steps should be set to %d!\n", 2 * (t_equil_ + t_switch_));
   printf(
     "Nonequilibrium thermodynamic integration: t_switch is %d timestep, t_equil is %d timesteps.\n",
-    t_switch,
-    t_equil);
-  output_file = my_fopen("ti_nep.csv", "w");
-  fprintf(output_file, "lambda,dlambda,pe,pe_nep2\n");
+    t_switch_,
+    t_equil_);
+  output_file_ = my_fopen("ti_nep.csv", "w");
+  fprintf(output_file_, "lambda,dlambda,pe,pe_nep2\n");
   int N = atom.number_of_atoms;
 
-  curand_states.resize(N);
+  curand_states_.resize(N);
   int grid_size = (N - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size, 128>>>(curand_states.data(), N, rand());
+  initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), N, rand());
   GPU_CHECK_KERNEL
 
-  thermo_cpu.resize(thermo.size());
-  potential_nep2.resize(N);
-  force_nep2.resize(3 * N);
-  virial_nep2.resize(9 * N);
+  thermo_cpu_.resize(thermo.size());
+  potential_nep2_.resize(N);
+  force_nep2_.resize(3 * N);
+  virial_nep2_.resize(9 * N);
 }
 
 void Ensemble_TI_Nep::find_thermo(
@@ -183,17 +183,17 @@ void Ensemble_TI_Nep::find_thermo(
     atom.velocity_per_atom,
     atom.virial_per_atom,
     thermo);
-  thermo.copy_to_host(thermo_cpu.data());
-  pe = thermo_cpu[1];
+  thermo.copy_to_host(thermo_cpu_.data());
+  pe_ = thermo_cpu_[1];
 }
 
 double Ensemble_TI_Nep::get_pe_nep2(const int number_of_atoms)
 {
-  // reduces in place; potential_nep2 is re-initialized every step
+  // reduces in place; potential_nep2_ is re-initialized every step
   double temp;
-  gpu_get_pe_sum<<<1, 1024>>>(number_of_atoms, potential_nep2.data());
+  gpu_get_pe_sum<<<1, 1024>>>(number_of_atoms, potential_nep2_.data());
   GPU_CHECK_KERNEL
-  potential_nep2.copy_to_host(&temp, 1);
+  potential_nep2_.copy_to_host(&temp, 1);
   return temp;
 }
 
@@ -202,7 +202,7 @@ Ensemble_TI_Nep::~Ensemble_TI_Nep(void) { close_output_file(false); }
 void Ensemble_TI_Nep::finalize_run(const Atom& atom, const Box& box)
 {
   FILE* yaml_file = my_fopen("ti_nep.yaml", "w");
-  fprintf(yaml_file, "F_diff: %.16e\n", F_diff);
+  fprintf(yaml_file, "F_diff: %.16e\n", F_diff_);
   fprintf(yaml_file, "T: %f\n", temperature);
 
   close_output_file(true);
@@ -210,19 +210,19 @@ void Ensemble_TI_Nep::finalize_run(const Atom& atom, const Box& box)
 
   printf("\n");
   printf("-----------------------------------------------------------------------\n");
-  printf("Helmholtz free energy difference (NEP1 - NEP2): %.16e eV/atom.\n", F_diff);
+  printf("Helmholtz free energy difference (NEP1 - NEP2): %.16e eV/atom.\n", F_diff_);
   printf("This value is stored in ti_nep.yaml.\n");
   printf("-----------------------------------------------------------------------\n");
 }
 
 void Ensemble_TI_Nep::close_output_file(const bool print_message)
 {
-  if (output_file != nullptr) {
+  if (output_file_ != nullptr) {
     if (print_message) {
       printf("Closing ti_nep output file...\n");
     }
-    fclose(output_file);
-    output_file = nullptr;
+    fclose(output_file_);
+    output_file_ = nullptr;
   }
 }
 
@@ -231,13 +231,13 @@ void Ensemble_TI_Nep::add_nep2_force(Atom& atom)
   int N = atom.number_of_atoms;
   gpu_add_nep2_force<<<(N - 1) / 128 + 1, 128>>>(
     N,
-    lambda,
+    lambda_,
     atom.force_per_atom.data(),
     atom.force_per_atom.data() + N,
     atom.force_per_atom.data() + 2 * N,
-    force_nep2.data(),
-    force_nep2.data() + N,
-    force_nep2.data() + 2 * N);
+    force_nep2_.data(),
+    force_nep2_.data() + N,
+    force_nep2_.data() + 2 * N);
   GPU_CHECK_KERNEL
 }
 
@@ -262,30 +262,30 @@ void Ensemble_TI_Nep::find_lambda(
   find_thermo(box, group, atom, thermo);
   bool need_output = false;
 
-  const int t = step - t_equil;
-  pe_nep2 = get_pe_nep2(atom.number_of_atoms);
+  const int t = step - t_equil_;
+  pe_nep2_ = get_pe_nep2(atom.number_of_atoms);
 
-  const double r_switch = 1.0 / t_switch;
+  const double r_switch = 1.0 / t_switch_;
 
-  if ((t >= 0) && (t <= t_switch)) {
-    lambda = switch_func(t * r_switch);
-    dlambda = dswitch_func(t * r_switch);
+  if ((t >= 0) && (t <= t_switch_)) {
+    lambda_ = switch_func(t * r_switch);
+    dlambda_ = dswitch_func(t * r_switch);
     need_output = true;
-  } else if ((t >= t_equil + t_switch) && (t <= (t_equil + 2 * t_switch))) {
-    lambda = switch_func(1.0 - (t - t_switch - t_equil) * r_switch);
-    dlambda = -dswitch_func(1.0 - (t - t_switch - t_equil) * r_switch);
+  } else if ((t >= t_equil_ + t_switch_) && (t <= (t_equil_ + 2 * t_switch_))) {
+    lambda_ = switch_func(1.0 - (t - t_switch_ - t_equil_) * r_switch);
+    dlambda_ = -dswitch_func(1.0 - (t - t_switch_ - t_equil_) * r_switch);
     need_output = true;
   }
 
   if (need_output) {
     fprintf(
-      output_file,
+      output_file_,
       "%.16e,%.16e,%.16e,%.16e\n",
-      lambda,
-      dlambda,
-      pe / atom.number_of_atoms,
-      pe_nep2 / atom.number_of_atoms);
-    F_diff += 0.5 * (pe - pe_nep2) * fabs(dlambda) / atom.number_of_atoms;
+      lambda_,
+      dlambda_,
+      pe_ / atom.number_of_atoms,
+      pe_nep2_ / atom.number_of_atoms);
+    F_diff_ += 0.5 * (pe_ - pe_nep2_) * fabs(dlambda_) / atom.number_of_atoms;
   }
 }
 
@@ -299,24 +299,24 @@ void Ensemble_TI_Nep::compute2(
   GPU_Vector<double>& thermo,
   Force& force)
 {
-  if (!potentials_checked) {
+  if (!potentials_checked_) {
     if (force.get_number_of_potentials() != 2) {
       PRINT_INPUT_ERROR("ensemble ti_nep requires exactly two NEP potentials in run.in.");
     }
     if (force.get_potential(1).is_temperature_dependent()) {
       PRINT_INPUT_ERROR("ensemble ti_nep does not support a temperature-dependent second NEP.");
     }
-    potentials_checked = true;
+    potentials_checked_ = true;
   }
 
   const int N = atoms.number_of_atoms;
   initialize_properties<<<(N - 1) / 128 + 1, 128>>>(
     N,
-    force_nep2.data(),
-    force_nep2.data() + N,
-    force_nep2.data() + N * 2,
-    potential_nep2.data(),
-    virial_nep2.data());
+    force_nep2_.data(),
+    force_nep2_.data() + N,
+    force_nep2_.data() + N * 2,
+    potential_nep2_.data(),
+    virial_nep2_.data());
   GPU_CHECK_KERNEL
 
   force.get_potential(1).compute(
@@ -324,9 +324,9 @@ void Ensemble_TI_Nep::compute2(
     box,
     atoms.type,
     atoms.position_per_atom,
-    potential_nep2,
-    force_nep2,
-    virial_nep2,
+    potential_nep2_,
+    force_nep2_,
+    virial_nep2_,
     group,
     0.0f);
 
@@ -347,5 +347,5 @@ double Ensemble_TI_Nep::dswitch_func(double t)
 {
   double t2 = t * t;
   double t4 = t2 * t2;
-  return ((630 * t2 * t2 - 2520 * t2 * t + 3780 * t2 - 2520 * t + 630) * t4) / t_switch;
+  return ((630 * t2 * t2 - 2520 * t2 * t + 3780 * t2 - 2520 * t + 630) * t4) / t_switch_;
 }
