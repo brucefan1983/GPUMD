@@ -37,7 +37,7 @@ public:
     double* g_bias_energy,
     double* g_bias_derivative) = 0;
 
-  virtual void update(const int step, const double time) {}
+  virtual void update(const int /* step */, const double /* time */) {}
 
 private:
   std::string name_;
