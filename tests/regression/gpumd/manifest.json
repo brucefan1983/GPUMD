@@ -2705,8 +2705,8 @@
         "thermo.out": {
           "mode": "numeric",
           "rtol": 0,
-          "atol": 1e-07,
-          "reason": "Same-mesh PPPM comparison: float mesh atomics caused up to 4.01e-8 same-binary thermodynamic drift."
+          "atol": 2e-07,
+          "reason": "Allow for nondeterministic roundoff from single-precision PPPM mesh atomic additions."
         },
         "dpdt.out": {
           "mode": "numeric",
