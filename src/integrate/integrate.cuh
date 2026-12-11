@@ -36,9 +36,10 @@ private:
   int move_grouping_method_ = 0;
   double move_velocity_[3];
 
-  double temperature1_; // target initial temperature for a run
-  double temperature2_; // target final temperature for a run
-  double temperature_;  // initial target temperature that parse_ensemble records
+  double temperature1_ = 0.0; // target initial temperature for a run
+  double temperature2_ = 0.0; // target final temperature for a run
+  double temperature_ = 0.0;  // initial target temperature that parse_ensemble records
+  bool has_reference_temperature_ = false;
   int num_target_pressure_components_;
   int deform_x_ = 0;
   int deform_y_ = 0;
@@ -59,6 +60,7 @@ public:
   int get_move_grouping_method() const;
   double get_temperature1() const;
   double get_temperature2() const;
+  bool has_reference_temperature() const;
   // The initial target temperature that parse_ensemble records from the ensemble.
   // It stays fixed during the run, and ensembles without a target temperature leave it unchanged.
   double get_temperature() const;

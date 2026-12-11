@@ -2,6 +2,8 @@ potential potential.txt
 kspace ewald
 velocity 300 seed 20261210
 time_step 0.1
+ensemble nvt_ber 300 300 100
+run 2
 ensemble nve
 compute 0 1 1 jp jk
 dump_thermo 1

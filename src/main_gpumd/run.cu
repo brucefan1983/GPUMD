@@ -216,8 +216,16 @@ void Run::compute_force()
 
 void Run::perform_a_run(const int number_of_steps)
 {
+  const bool adaptive_time_step = max_distance_per_step_ > 0.0;
+  const auto type = integrate_.get_type();
+  if (
+    adaptive_time_step && (type == EnsembleType::MTTK || type == EnsembleType::NPT_QTB ||
+                           type == EnsembleType::NPHUG || type == EnsembleType::MSST)) {
+    PRINT_INPUT_ERROR("Adaptive time stepping is not supported by MTTK, NPT-QTB, NPHug, or MSST.");
+  }
   integrate_.initialize(time_step_, atom_, box_, group_);
-  measure_.pre_run(number_of_steps, time_step_, integrate_, group_, atom_, box_, force_);
+  measure_.pre_run(
+    number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);
 
   // setup force for the first integrate step
   compute_force();
@@ -513,6 +521,7 @@ void Run::parse_time_step(const std::vector<std::string>& tokens)
   }
   printf("Time step for this run is %g fs.\n", time_step_);
   time_step_ /= TIME_UNIT_CONVERSION;
+  max_distance_per_step_ = 0.0;
   if (num_param == 3) {
     if (!is_valid_real(tokens[2], &max_distance_per_step_)) {
       PRINT_INPUT_ERROR("max distance per step should be a real number.\n");
@@ -580,6 +589,10 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
   const int num_param = tokens.size();
   if (num_param != 2 && num_param != 4 && num_param != 7) {
     PRINT_INPUT_ERROR("change_box can only have 1 or 3 or 6 parameters\n.");
+  }
+
+  if (atom_.number_of_beads > 0) {
+    PRINT_INPUT_ERROR("change_box is not supported while PIMD bead coordinates exist.");
   }
 
   double deformation_matrix[3][3] = {0.0};

@@ -11,7 +11,8 @@ from test_qnep_slab import MODELS, POSITIONS, SPECIES, write_model
 pytestmark = pytest.mark.fast
 
 
-def md(directory, command, model, fixed, cell, pos, pbc, kspace, extra='', error=None):
+def md(directory, command, model, fixed, cell, pos, pbc, kspace, extra='', error=None,
+       ensemble='nve'):
     directory.mkdir()
     write_model(directory, model, fixed)
     lattice = ' '.join(f'{v:.17g}' for v in cell.ravel())
@@ -20,7 +21,7 @@ def md(directory, command, model, fixed, cell, pos, pbc, kspace, extra='', error
     (directory / 'model.xyz').write_text(
         f'{len(pos)}\nLattice="{lattice}" Properties=species:S:1:pos:R:3 pbc="{pbc}"\n' + atoms)
     (directory / 'run.in').write_text(
-        f'potential nep.txt\nkspace {kspace}\nvelocity 1\nensemble nve\ntime_step 0\n'
+        f'potential nep.txt\nkspace {kspace}\nvelocity 1\nensemble {ensemble}\ntime_step 0\n'
         'dump_xyz 1 result.xyz force potential charge virial precision double\n' + extra + 'run 1\n')
     run = subprocess.run([command], cwd=directory, capture_output=True, text=True, timeout=300)
     if error is not None:
@@ -122,4 +123,6 @@ def test_md_invalid_slab(tmp_path, gpumd_command, case, error):
         pbc = 'T F T'
     elif case == 'heat':
         extra = 'compute_hac 1 1 1\n'
-    md(tmp_path/'invalid', gpumd_command, 'qnep3', False, cell, pos, pbc, 'pppm 0.4', extra, error)
+    ensemble = 'nvt_ber 1 1 100' if case == 'heat' else 'nve'
+    md(tmp_path/'invalid', gpumd_command, 'qnep3', False, cell, pos, pbc, 'pppm 0.4', extra, error,
+       ensemble=ensemble)
