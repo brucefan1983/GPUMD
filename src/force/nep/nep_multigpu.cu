@@ -143,7 +143,6 @@ NEP_MULTIGPU::NEP_MULTIGPU(
     printf("    radial cutoff = %g A.\n", paramb_.rc_radial[0]);
     printf("    angular cutoff = %g A.\n", paramb_.rc_angular[0]);
   }
-  paramb_.rc_radial_max_inv = 1.0f / paramb_.rc_radial_max;
 
   printf("    MN_radial = %d.\n", model.max_radial);
   printf("    MN_angular = %d.\n", model.max_angular);
