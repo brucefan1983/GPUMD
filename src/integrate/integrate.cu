@@ -52,6 +52,7 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
+#include <cmath>
 #include <cstring>
 #include <utility>
 
@@ -70,6 +71,8 @@ int Integrate::get_move_grouping_method() const { return move_grouping_method_; 
 double Integrate::get_temperature1() const { return temperature1_; }
 
 double Integrate::get_temperature2() const { return temperature2_; }
+
+bool Integrate::has_reference_temperature() const { return has_reference_temperature_; }
 
 double Integrate::get_temperature() const { return temperature_; }
 
@@ -126,6 +129,9 @@ void Integrate::set_deform(
 
 void Integrate::initialize(double time_step, Atom& atom, Box& box, const std::vector<Group>& group)
 {
+  if (is_pimd(type_) && fixed_group_ >= 0) {
+    PRINT_INPUT_ERROR("fix is incompatible with PIMD, RPMD, and TRPMD within a run.");
+  }
   if (move_group_ >= 0) {
     if (fixed_group_ < 0) {
       PRINT_INPUT_ERROR("It is not allowed to have moving group but no fixed group.");
@@ -390,6 +396,15 @@ void Integrate::parse_ensemble(
     ensemble_ = std::make_unique<Ensemble_TI_Nep>(tokens);
   } else {
     PRINT_INPUT_ERROR("Invalid ensemble type.");
+  }
+
+  // NVE and ring-polymer dynamics retain the last established reference temperature.
+  if (type_ != EnsembleType::NVE && type_ != EnsembleType::RPMD && type_ != EnsembleType::TRPMD) {
+    has_reference_temperature_ =
+      (is_standard_nvt(type_) || is_standard_npt(type_) || type_ == EnsembleType::NPT_QTB ||
+       type_ == EnsembleType::PIMD || tokens[1] == "nvt_mttk" || tokens[1] == "npt_mttk" ||
+       Spin_Ensemble::supports(tokens[1])) &&
+      std::isfinite(temperature2_) && temperature2_ > 0.0;
   }
 }
 

@@ -24,6 +24,10 @@ with parameters defined as
 * ``type_iex``: Type index of the atoms to be calculated. For a compacted multi-element NEP potential, this refers to the active atom types printed at initialization; otherwise, it refers to the type index in the potential file.
 * ``charge``: Charge :math:`z_s` of each selected ion in units of the elementary charge :math:`e`.
 
+Use a fixed time step and establish a positive reference temperature with a thermostatted ensemble.
+For NVE production, first run a thermostatted ensemble in the same GPUMD execution.
+The final target temperature is retained for subsequent NVE runs.
+
 Output
 ------
 

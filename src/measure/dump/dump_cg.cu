@@ -90,6 +90,11 @@ void Dump_CG::parse(const std::vector<std::string>& tokens, std::vector<Group>& 
     PRINT_INPUT_ERROR("grouping method should < number of grouping methods.");
   }
 
+  for (int count : group[grouping_method_].cpu_size) {
+    if (count == 0) {
+      PRINT_INPUT_ERROR("dump_cg requires consecutive bead labels starting from zero.");
+    }
+  }
   printf("    using grouping method %d to define beads.\n", grouping_method_);
 }
 

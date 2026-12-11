@@ -322,18 +322,16 @@ bool Measure::parse_action(
   return true;
 }
 
-void Measure::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+PotentialMode Measure::check_compatibility(
+  const bool adaptive_time_step,
+  const Integrate& integrate,
+  const std::vector<Group>& group,
+  const Force& force) const
 {
   std::vector<std::string> action_names;
   int number_of_hnemd_methods = 0;
   int number_of_modal_methods = 0;
+  bool has_hnemd_force = false;
   bool has_deform = false;
   bool has_enhanced_sampling = false;
   bool has_indenter = false;
@@ -341,7 +339,7 @@ void Measure::pre_run(
   bool has_variable_composition = false;
   bool has_rdf = false;
   PotentialMode potential_mode = PotentialMode::Observe;
-  for (auto& action : actions_) {
+  for (const auto& action : actions_) {
     if (action->action_name == "") {
       printf("Dear developer:\n");
       printf("    Please set the action name you developed.\n");
@@ -366,6 +364,9 @@ void Measure::pre_run(
       action->action_name == "compute_hnema") {
       ++number_of_hnemd_methods;
     }
+    if (action->action_name == "compute_hnemd" || action->action_name == "compute_hnema") {
+      has_hnemd_force = true;
+    }
     if (action->action_name == "compute_gkma" || action->action_name == "compute_hnema") {
       ++number_of_modal_methods;
     }
@@ -380,7 +381,28 @@ void Measure::pre_run(
     }
     if (action->action_name == "mc") {
       has_mc = true;
-      has_variable_composition = static_cast<const MC&>(*action).changes_composition();
+      const auto& mc = static_cast<const MC&>(*action);
+      has_variable_composition = mc.changes_composition();
+      if (!has_variable_composition && integrate.get_fixed_group() >= 0) {
+        const auto& fixed = group[integrate.get_fixed_grouping_method()];
+        bool has_fixed = false;
+        bool has_mobile = false;
+        for (size_t n = 0; n < fixed.cpu_label.size(); ++n) {
+          if (
+            mc.get_grouping_method() >= 0 &&
+            group[mc.get_grouping_method()].cpu_label[n] != mc.get_group_id()) {
+            continue;
+          }
+          if (fixed.cpu_label[n] == integrate.get_fixed_group()) {
+            has_fixed = true;
+          } else {
+            has_mobile = true;
+          }
+          if (has_fixed && has_mobile) {
+            PRINT_INPUT_ERROR("mc canonical cannot exchange fixed and mobile atoms within a run.");
+          }
+        }
+      }
     }
     if (action->action_name == "dump_observer") {
       potential_mode = static_cast<const Dump_Observer&>(*action).get_mode();
@@ -469,7 +491,48 @@ void Measure::pre_run(
     PRINT_INPUT_ERROR("Cannot have more than one HNEMD method within one run.");
   }
 
-  force.set_multiple_potentials_mode(potential_mode);
+  for (const auto& action_name : action_names) {
+    if (
+      adaptive_time_step &&
+      (action_name == "compute_msd" || action_name == "compute_sdc" ||
+       action_name == "compute_dos" || action_name == "compute_ic" ||
+       action_name == "compute_hac" || action_name == "compute_viscosity" ||
+       action_name == "compute_shc" || action_name == "compute_gkma" ||
+       action_name == "compute_hnema" || action_name == "compute_hnemd" ||
+       action_name == "compute_hnemdec")) {
+      PRINT_INPUT_ERROR((action_name + " requires a fixed time step.").c_str());
+    }
+    if (
+      (action_name == "compute_hac" || action_name == "compute_viscosity" ||
+       action_name == "compute_ic" || action_name == "compute_hnemd" ||
+       action_name == "compute_hnema" || action_name == "compute_hnemdec") &&
+      !integrate.has_reference_temperature()) {
+      PRINT_INPUT_ERROR(
+        (action_name + " requires a valid reference temperature from a thermostatted ensemble.")
+          .c_str());
+    }
+    if (
+      has_hnemd_force &&
+      (action_name == "add_force" || action_name == "add_efield" || action_name == "add_spring" ||
+       action_name == "add_random_force" || action_name == "electron_stop" ||
+       action_name == "plumed" || action_name == "enhanced_sampling")) {
+      PRINT_INPUT_ERROR((action_name + " is incompatible with HNEMD/HNEMA within a run.").c_str());
+    }
+  }
+  return potential_mode;
+}
+
+void Measure::pre_run(
+  const int number_of_steps,
+  const double time_step,
+  const bool adaptive_time_step,
+  Integrate& integrate,
+  std::vector<Group>& group,
+  Atom& atom,
+  Box& box,
+  Force& force)
+{
+  force.set_multiple_potentials_mode(check_compatibility(adaptive_time_step, integrate, group, force));
   for (auto& action : actions_) {
     action->pre_run(number_of_steps, time_step, integrate, group, atom, box, force);
   }

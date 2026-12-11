@@ -182,7 +182,7 @@ suites exist only to isolate a failure:
 | `quick` | small representative subset |
 | `standard` | conventional NVE, NVT, and NPT ensembles |
 | `mttk` | MTTK and pressure-coupling variants |
-| `adaptive_time_step` | displacement-limited adaptive stepping |
+| `adaptive_time_step` | displacement-limited adaptive stepping for supported ensembles |
 | `heat` | heat transport and two-temperature workflows |
 | `pimd` | PIMD, RPMD, TRPMD, bead state, and bead output |
 | `special` | MSST, NPHug, and moving-wall ensembles |
@@ -201,7 +201,7 @@ suites exist only to isolate a failure:
 | `training` | NEP, qNEP, vdW, charge-vdW, and tensorial-NEP training paths |
 | `prediction` | NEP prediction from an existing model over multiple batches |
 | `pppm` | spacing, mesh sizing, resource lifecycle, and related existing qNEP cases |
-| `full` | all 169 differential cases |
+| `full` | all differential cases |
 
 For example, a focused rerun may help diagnose a full-suite failure:
 

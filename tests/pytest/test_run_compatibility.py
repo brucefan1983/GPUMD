@@ -1,0 +1,165 @@
+"""Run-level compatibility contracts through the GPUMD executable."""
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from input_validation_helpers import CU_INPUTS, POTENTIAL, assert_rejected_input
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CU_SETUP = 'replicate 3 3 3\n' + POTENTIAL + 'velocity 300 seed 20260916\ntime_step 0.1\n'
+NVT = 'ensemble nvt_ber 300 300 100\n'
+NVE = 'ensemble nve\n'
+PIMD = 'ensemble pimd 2 300 300 100\n'
+ADAPTIVE_CASES = REPO_ROOT / 'tests/regression/gpumd/cases/adaptive_time_step'
+
+REFERENCE_ACTIONS = [
+    ('compute_hac 1 3 1', 'hac.out'),
+    ('compute_viscosity 1 3', 'viscosity.out'),
+    ('compute_ic 1 3 0 1', 'ic.out'),
+]
+HNEMD_ACTIONS = [
+    'compute_hnemd 1 0.00001 0 0',
+    'compute_hnema 1 1 0.00001 0 0 1 1 bin_size 1',
+    'compute_hnemdec 0 1 0.00001 0 0',
+]
+
+
+def _execute(tmp_path, gpumd_command, run_input, inputs=CU_INPUTS):
+    for name, source in inputs.items():
+        shutil.copyfile(source, tmp_path / name)
+    (tmp_path / 'run.in').write_text(run_input)
+    result = subprocess.run(
+        [gpumd_command], cwd=tmp_path, capture_output=True, text=True, timeout=120,
+    )
+    return result
+
+
+def _assert_success(result):
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def _assert_error(result, message):
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert message in result.stderr, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize('action', [a for a, _ in REFERENCE_ACTIONS] + HNEMD_ACTIONS)
+def test_transport_without_reference_temperature(tmp_path, gpumd_command, action):
+    assert_rejected_input(
+        tmp_path, gpumd_command, CU_SETUP + NVE + action + '\nrun 6\n',
+        action.split()[0] + ' requires a valid reference temperature', CU_INPUTS,
+    )
+
+
+@pytest.mark.parametrize('action,output', REFERENCE_ACTIONS)
+def test_reference_temperature_retained_across_nve_runs(tmp_path, gpumd_command, action, output):
+    # The target temperature is established by NVT; a second NVE must not clear it.
+    run = CU_SETUP + NVT + 'run 4\n' + (NVE + action + '\nrun 6\n') * 2
+    _assert_success(_execute(tmp_path, gpumd_command, run))
+    values = np.loadtxt(tmp_path / output, ndmin=2)
+    assert values.shape[0] == 6
+    assert np.isfinite(values).all()
+
+
+@pytest.mark.parametrize('action', [a for a, _ in REFERENCE_ACTIONS] + HNEMD_ACTIONS + [
+    'compute_msd 1 3', 'compute_sdc 1 3', 'compute_dos 1 3 400',
+    'compute_shc 1 100 0 10 100', 'compute_gkma 1 1 1 bin_size 1',
+])
+def test_adaptive_time_step_incompatible_measurement(tmp_path, gpumd_command, action):
+    # Put the time-step command after the Action to exercise order-independent validation.
+    run = CU_SETUP + NVT + action + '\ntime_step 0.1 0.00001\nrun 100\n'
+    assert_rejected_input(
+        tmp_path, gpumd_command, run,
+        action.split()[0] + ' requires a fixed time step.', CU_INPUTS,
+    )
+
+
+@pytest.mark.parametrize('case', ['adaptive_npt_mttk', 'adaptive_npt_qtb',
+                                  'adaptive_nphug', 'adaptive_msst'])
+def test_adaptive_time_step_incompatible_ensemble(tmp_path, gpumd_command, case):
+    # These inputs previously ran with stale integration step sizes. Keep the
+    # original inputs as rejection tests rather than comparing incorrect trajectories.
+    assert_rejected_input(
+        tmp_path, gpumd_command, (ADAPTIVE_CASES / (case + '.in')).read_text(),
+        'Adaptive time stepping is not supported by MTTK, NPT-QTB, NPHug, or MSST.',
+        CU_INPUTS,
+    )
+
+
+@pytest.mark.parametrize('time_step', ['', 'time_step 0.1 0.00001\ntime_step 0.1\n'])
+def test_plain_nve_and_fixed_step_msd(tmp_path, gpumd_command, time_step):
+    # A reference temperature is not required for ordinary NVE or MSD.
+    run = CU_SETUP + time_step + NVE + 'compute_msd 1 3\nrun 6\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run))
+    values = np.loadtxt(tmp_path / 'msd.out', ndmin=2)
+    assert np.isfinite(values).all()
+    np.testing.assert_allclose(values[:, 0], np.arange(3) * 0.0001, atol=1e-10)
+
+
+@pytest.mark.parametrize('ensemble', [PIMD, 'ensemble rpmd 2\n', 'ensemble trpmd 2\n'])
+def test_pimd_fixed_group(tmp_path, gpumd_command, ensemble):
+    # RPMD and TRPMD require a previously initialized ring polymer.
+    setup = '' if ensemble == PIMD else PIMD + 'run 2\n'
+    run = CU_SETUP + setup + ensemble + 'fix 0 0\nrun 1\n'
+    _assert_error(_execute(tmp_path, gpumd_command, run),
+                  'fix is incompatible with PIMD, RPMD, and TRPMD within a run.')
+
+
+def test_change_box_with_retained_beads(tmp_path, gpumd_command):
+    run = CU_SETUP + PIMD + 'run 2\nchange_box 0.1\n' + PIMD + 'run 1\n'
+    _assert_error(_execute(tmp_path, gpumd_command, run),
+                  'change_box is not supported while PIMD bead coordinates exist.')
+
+
+@pytest.mark.parametrize('hnemd', HNEMD_ACTIONS[:2])
+@pytest.mark.parametrize('force_first', [False, True])
+def test_hnemd_and_other_force(tmp_path, gpumd_command, hnemd, force_first):
+    actions = ['add_force 0 0 0.1 0 0', hnemd]
+    if not force_first:
+        actions.reverse()
+    run = CU_SETUP + NVT + '\n'.join(actions) + '\nrun 1\n'
+    assert_rejected_input(tmp_path, gpumd_command, run,
+                          'add_force is incompatible with HNEMD/HNEMA within a run.', CU_INPUTS)
+
+
+def _write_grouped_atoms(path, rows, grouping_count):
+    path.write_text(
+        f'{len(rows)}\nLattice="30 0 0 0 30 0 0 0 30" pbc="T T T" '
+        f'Properties=species:S:1:pos:R:3:group:I:{grouping_count}\n'
+        + '\n'.join(rows) + '\n'
+    )
+
+
+@pytest.mark.parametrize('selection,allowed', [('', False), (' group 1 0', False),
+                                               (' group 0 1', True), (' group 0 0', True)])
+def test_canonical_mc_respects_fixed_group(tmp_path, gpumd_command, selection, allowed):
+    # Two distinct grouping methods: group (1, 0) intersects both the fixed and
+    # mobile groups, even though its grouping method differs from that of fix.
+    _write_grouped_atoms(tmp_path / 'model.xyz', [
+        'Cu 5 5 5 0 0', 'Ni 7.5 5 5 0 1',
+        'Cu 15 15 15 1 0', 'Ni 17.5 15 15 1 0',
+    ], 2)
+    potential = REPO_ROOT / 'potentials/nep/Song-2024-UNEP-v1-AgAlAuCrCuMgMoNiPbPdPtTaTiVWZr.txt'
+    run = POTENTIAL + 'velocity 300 seed 20260916\ntime_step 0.1\n' + NVT
+    run += f'fix 0 0\nmc canonical 1 1 300 300{selection}\nrun 2\n'
+    result = _execute(tmp_path, gpumd_command, run, {'potential.txt': potential})
+    if allowed:
+        _assert_success(result)
+    else:
+        _assert_error(result, 'mc canonical cannot exchange fixed and mobile atoms within a run.')
+
+
+def test_dump_cg_requires_nonempty_beads(tmp_path, gpumd_command):
+    _write_grouped_atoms(tmp_path / 'model.xyz', [
+        'Cu 5 5 5 0', 'Cu 7.5 5 5 2', 'Cu 10 5 5 2',
+    ], 1)
+    (tmp_path / 'bead_name.txt').write_text('Cu\nCu\nCu\n')
+    run = POTENTIAL + 'velocity 300 seed 20260916\n' + NVE + 'dump_cg 1 0\nrun 1\n'
+    result = _execute(tmp_path, gpumd_command, run, {'potential.txt': CU_INPUTS['potential.txt']})
+    _assert_error(result, 'dump_cg requires consecutive bead labels starting from zero.')
+    assert not (tmp_path / 'train.xyz').exists()

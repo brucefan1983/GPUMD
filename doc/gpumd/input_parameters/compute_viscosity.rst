@@ -20,6 +20,10 @@ Parameters
 The first parameter is the sampling interval for the stress data.
 The second parameter is the total number of correlation steps.
 
+Use a fixed time step and establish a positive reference temperature with a thermostatted ensemble.
+For NVE production, first run a thermostatted ensemble in the same GPUMD execution.
+The final target temperature is retained for subsequent NVE runs.
+
 Output
 ------
 

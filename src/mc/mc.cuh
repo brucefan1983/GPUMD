@@ -37,6 +37,8 @@ public:
   std::unique_ptr<MC_Ensemble> mc_ensemble;
 
   bool changes_composition() const { return num_types_mc_ > 0; }
+  int get_grouping_method() const { return grouping_method_; }
+  int get_group_id() const { return group_id_; }
 
   void parse_mc(
     const std::vector<std::string>& tokens,
