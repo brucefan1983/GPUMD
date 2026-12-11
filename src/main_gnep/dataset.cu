@@ -100,7 +100,7 @@ void Dataset::find_has_type(Parameters& para)
   has_virial_gpu.copy_from_host(has_virial.data());
 }
 
-void Dataset::find_Na(Parameters& para)
+void Dataset::find_Na()
 {
   Na_cpu.resize(Nc);
   Na_sum_cpu.resize(Nc);
@@ -382,7 +382,7 @@ void Dataset::construct(
   error_gpu.resize(Nc);
   diff_gpu_v.resize(Nc * 6);
   diff_gpu_e.resize(Nc);
-  find_Na(para);
+  find_Na();
   initialize_gpu_data(para);
   find_neighbor(para);
   if (require_grad) {

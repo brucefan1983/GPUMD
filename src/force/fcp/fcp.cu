@@ -1164,8 +1164,8 @@ gpu_correct_force(int N, double one_over_N, double* g_fx, double* g_fy, double* 
 // Wrapper of the above kernels
 void FCP::compute(
   const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
+  Box&,
+  const GPU_Vector<int>&,
   const GPU_Vector<double>& position_per_atom,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,

@@ -36,7 +36,6 @@ public:
     std::vector<Group>& group,
     Atom& atom,
     Box& box,
-    Force& force,
     const std::string& first_potential_filename);
 
   void pre_run(

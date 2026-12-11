@@ -69,10 +69,9 @@ public:
     Atom& atom,
     Box& box) override;
 
-  void
-  parse(const std::vector<std::string>& tokens, Box& box, const std::vector<int>& cpu_type_size);
+  void parse(const std::vector<std::string>& tokens, const std::vector<int>& cpu_type_size);
 
-  RDF(const std::vector<std::string>& tokens, Box& box, const std::vector<int>& cpu_type_size);
+  RDF(const std::vector<std::string>& tokens, const std::vector<int>& cpu_type_size);
 
 private:
   int sampling_interval_ = 100;

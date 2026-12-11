@@ -16,7 +16,7 @@
 CC = nvcc
 CUDA_ARCH=-arch=sm_60
 WARN_FLAGS = -Wall -Wextra
-WARN_FLAGS += -Wno-sign-compare -Wno-unused-parameter
+WARN_FLAGS += -Wno-sign-compare
 WARN_FLAGS += -Wnull-dereference -Wstringop-overflow -Wstringop-truncation -Wrestrict
 WARN_FLAGS += -Wduplicated-cond -Wduplicated-branches -Wlogical-op
 WARN_FLAGS += -Wsequence-point -Wswitch-default

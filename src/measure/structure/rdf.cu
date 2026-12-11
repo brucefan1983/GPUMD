@@ -273,14 +273,13 @@ void RDF::post_run(const int number_of_steps, const double, Integrate&, Atom& at
   fclose(fid);
 }
 
-RDF::RDF(const std::vector<std::string>& tokens, Box& box, const std::vector<int>& cpu_type_size)
+RDF::RDF(const std::vector<std::string>& tokens, const std::vector<int>& cpu_type_size)
 {
-  parse(tokens, box, cpu_type_size);
+  parse(tokens, cpu_type_size);
   action_name = "compute_rdf";
 }
 
-void RDF::parse(
-  const std::vector<std::string>& tokens, Box& box, const std::vector<int>& cpu_type_size)
+void RDF::parse(const std::vector<std::string>& tokens, const std::vector<int>& cpu_type_size)
 {
   printf("Compute radial distribution function (RDF).\n");
   const int num_param = tokens.size();

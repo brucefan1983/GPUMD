@@ -361,7 +361,7 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
   } else if (tokens[0] == "run") {
     parse_run(tokens);
   } else if (!measure_.parse_action(
-               tokens, integrate_, group_, atom_, box_, force_, first_potential_filename_)) {
+               tokens, integrate_, group_, atom_, box_, first_potential_filename_)) {
     PRINT_KEYWORD_ERROR(tokens[0].c_str());
   }
 }

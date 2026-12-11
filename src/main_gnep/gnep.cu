@@ -309,7 +309,7 @@ GNEP::GNEP(Parameters& para, const std::vector<GNEPDeviceCapacity>& capacities)
 
 GNEP::DeviceContext::~DeviceContext() { cudaSetDevice(device_id); }
 
-void GNEP::update_potential(Parameters& para, const float* parameters, ANN& ann)
+void GNEP::update_potential(const float* parameters, ANN& ann)
 {
   const float* pointer = parameters;
   for (int t = 0; t < paramb.num_types; ++t) {
@@ -1781,7 +1781,7 @@ void GNEP::find_force(
     contexts[device_id]->data.sum_s2xyz.fill(0.0f);
     contexts[device_id]->data.sum_s2xyz123.fill(0.0f);
     contexts[device_id]->data.parameters.copy_from_host(parameters);
-    update_potential(para, contexts[device_id]->data.parameters.data(), contexts[device_id]->ann);
+    update_potential(contexts[device_id]->data.parameters.data(), contexts[device_id]->ann);
     if (require_grad) {
       contexts[device_id]->gradients.clear();
     }

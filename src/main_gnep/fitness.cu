@@ -413,7 +413,7 @@ void Fitness::compute(Parameters& para)
       if (para.lr_restart_enable) {
         update_learning_rate_cos_restart(lr, step, num_batches, para);
       } else {
-        update_learning_rate_cos(lr, step, num_batches, para);
+        update_learning_rate_cos(lr, step, num_batches);
       }
       const auto step_begin = std::chrono::steady_clock::now();
       std::vector<std::thread> workers;
@@ -568,7 +568,7 @@ void Fitness::compute(Parameters& para)
           rmse_virial_train,
           lr,
           parameters);
-        optimizer->output_parameters(para);
+        optimizer->output_parameters();
         epoch++;
       }
     } // end of step loop
@@ -606,7 +606,7 @@ void Fitness::compute(Parameters& para)
   }
 }
 
-void Fitness::update_learning_rate_cos(float& lr, int step, int num_batches, Parameters& para)
+void Fitness::update_learning_rate_cos(float& lr, int step, int num_batches)
 {
   const int warmup_epochs = 1;
   const int warmup_steps = warmup_epochs * num_batches;

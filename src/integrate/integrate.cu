@@ -258,7 +258,7 @@ void Integrate::parse_ensemble(
     ensemble_ = std::make_unique<Ensemble_NVE>(tokens);
     type_ = EnsembleType::NVE;
   } else if (Spin_Ensemble::supports(tokens[1])) {
-    auto ensemble_spin = std::make_unique<Spin_Ensemble>(tokens, atom, box, group, force);
+    auto ensemble_spin = std::make_unique<Spin_Ensemble>(tokens, atom, group, force);
     type_ = ensemble_spin->type;
     temperature1_ = ensemble_spin->get_temperature1();
     temperature2_ = ensemble_spin->get_temperature2();

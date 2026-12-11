@@ -778,11 +778,11 @@ void LSQT::end_of_step(
     xx_.data());
   GPU_CHECK_KERNEL
 
-  find_dos_and_velocity(atom, box);
-  find_sigma(atom, box, step);
+  find_dos_and_velocity();
+  find_sigma(box, step);
 }
 
-void LSQT::find_dos_and_velocity(Atom& atom, Box& box)
+void LSQT::find_dos_and_velocity()
 {
   std::vector<double> dos(number_of_energy_points_);
   std::vector<double> velocity(number_of_energy_points_);
@@ -856,7 +856,7 @@ void LSQT::find_dos_and_velocity(Atom& atom, Box& box)
   fclose(os_vel);
 }
 
-void LSQT::find_sigma(Atom& atom, Box& box, const int step)
+void LSQT::find_sigma(Box& box, const int step)
 {
   double time_step_scaled = time_step_ * maximum_energy_;
   double V = box.get_volume();

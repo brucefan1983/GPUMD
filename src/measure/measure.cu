@@ -87,7 +87,6 @@ bool Measure::parse_action(
   std::vector<Group>& group,
   Atom& atom,
   Box& box,
-  Force& force,
   const std::string& first_potential_filename)
 {
   const int number_of_types = static_cast<int>(atom.type_symbols.size());
@@ -189,7 +188,7 @@ bool Measure::parse_action(
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "compute_rdf") {
     std::unique_ptr<Action> action;
-    action.reset(new RDF(tokens, box, atom.cpu_type_size));
+    action.reset(new RDF(tokens, atom.cpu_type_size));
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "compute_sro") {
     std::unique_ptr<Action> action;
