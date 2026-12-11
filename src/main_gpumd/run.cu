@@ -494,7 +494,7 @@ void Run::parse_correct_velocity(
     if (velocity_.velocity_correction_group_method < 0) {
       PRINT_INPUT_ERROR("grouping method should >= 0.\n");
     }
-    if (velocity_.velocity_correction_group_method >= group.size()) {
+    if (static_cast<size_t>(velocity_.velocity_correction_group_method) >= group.size()) {
       PRINT_INPUT_ERROR("grouping method should < maximum number of grouping methods.\n");
     }
   }

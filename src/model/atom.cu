@@ -221,10 +221,11 @@ static __global__ void gpu_update_unwrapped_position(
 
 void Atom::enable_unwrapped_position()
 {
-  if (unwrapped_position.size() < number_of_atoms * 3) {
-    unwrapped_position.resize(number_of_atoms * 3);
+  const size_t required_size = 3 * static_cast<size_t>(number_of_atoms);
+  if (unwrapped_position.size() < required_size) {
+    unwrapped_position.resize(required_size);
     unwrapped_position.copy_from_device(position_per_atom.data());
-    position_image.resize(number_of_atoms * 3, 0);
+    position_image.resize(required_size, 0);
   }
 }
 

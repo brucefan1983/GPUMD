@@ -46,7 +46,8 @@ void Replicate(const int r[3], Box& box, Atom& atoms, std::vector<Group>& groups
 
   std::vector<Group> new_groups;
   new_groups.resize(groups.size());
-  for (int m = 0; m < groups.size(); m++) {
+  const int num_grouping_methods = static_cast<int>(groups.size());
+  for (int m = 0; m < num_grouping_methods; m++) {
     new_groups[m].number = groups[m].number;
     new_groups[m].cpu_label.resize(N);
   }
@@ -71,7 +72,7 @@ void Replicate(const int r[3], Box& box, Atom& atoms, std::vector<Group>& groups
           new_atoms.cpu_type[cur] = atoms.cpu_type[nn];
           new_atoms.cpu_mass[cur] = atoms.cpu_mass[nn];
           new_atoms.cpu_charge[cur] = atoms.cpu_charge[nn];
-          for (int m = 0; m < groups.size(); m++)
+          for (int m = 0; m < num_grouping_methods; m++)
             new_groups[m].cpu_label[cur] = groups[m].cpu_label[nn];
           for (int d = 0; d < 3; d++) {
             new_atoms.cpu_position_per_atom[cur + d * N] = atoms.cpu_position_per_atom[nn + d * n];
@@ -97,7 +98,7 @@ void Replicate(const int r[3], Box& box, Atom& atoms, std::vector<Group>& groups
   }
   box.get_inverse();
   // copy to old
-  for (int m = 0; m < groups.size(); m++) {
+  for (int m = 0; m < num_grouping_methods; m++) {
     groups[m].number = new_groups[m].number;
     groups[m].cpu_label.assign(new_groups[m].cpu_label.begin(), new_groups[m].cpu_label.end());
     groups[m].find_size(N, m);
