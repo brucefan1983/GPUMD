@@ -724,6 +724,6 @@ PPPM_CHECKS = {
     'pppm_npt': {'spacing': 1.0, 'initial_mesh': [16, 16, 16], 'frames': 3},
     'pppm_two_runs': {'spacing': 1.0, 'initial_mesh': [16, 16, 16], 'frames': 2},
     'pppm_no_force': {'spacing': 1.0, 'initial_mesh': None},
-    'pppm_triclinic_mesh': {'spacing': 1.0, 'initial_mesh': [18, 16, 16], 'frames': 1},
+    'pppm_triclinic_mesh': {'spacing': 1.0, 'initial_mesh': [24, 16, 16], 'frames': 1},
     'molecular_spcfw_pppm': {'spacing': 0.2, 'initial_mesh': [80, 80, 80], 'frames': 4},
 }

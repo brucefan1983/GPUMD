@@ -484,7 +484,9 @@ void Replica_PPPM::find_para(const int N, const Box& box)
   const double volume = box.get_volume();
   para_.two_pi_over_V = two_pi / volume;
   for (int d = 0; d < 3; ++d) {
-    const double required = volume / box.get_area(d) / mesh_spacing_;
+    // The reciprocal vectors inside the cutoff sphere reach |m_d| = k_max |a_d| / (2 pi) along
+    // b_d, so the number of mesh points follows the length of cell vector d.
+    const double required = box.get_cell_vector_length(d) / mesh_spacing_;
     if (required > para_.K[d]) {
       para_.K[d] = get_best_K(required);
     }
@@ -518,15 +520,16 @@ void Replica_PPPM::print_mesh(
     para_.K[1],
     para_.K[2],
     mesh_spacing_,
-    volume / box.get_area(0) / para_.K[0],
-    volume / box.get_area(1) / para_.K[1],
-    volume / box.get_area(2) / para_.K[2]);
+    box.get_cell_vector_length(0) / para_.K[0],
+    box.get_cell_vector_length(1) / para_.K[1],
+    box.get_cell_vector_length(2) / para_.K[2]);
 
   // Root-mean-square force error for ik differentiation and five-point charge assignment
   // with the optimal influence function, Eq. (38) of M. Deserno and C. Holm, JCP 109, 7694 (1998).
   // The coefficients are a_m^(5) of Table II therein.
   // Eq. (38) holds for a cubic box. Here it is evaluated per direction with the thickness of the
-  // cell as L, and the root mean square of the three values is reported.
+  // cell as L and the mesh spacing along the cell vector as h, and the root mean square of the
+  // three values is reported.
   const double coefficients[5] = {
     1.0 / 23232.0,
     7601.0 / 13628160.0,
@@ -547,7 +550,7 @@ void Replica_PPPM::print_mesh(
   double squared_error = 0.0;
   for (int d = 0; d < 3; ++d) {
     const double thickness = volume / box.get_area(d);
-    const double h_alpha = thickness / para_.K[d] * alpha;
+    const double h_alpha = box.get_cell_vector_length(d) / para_.K[d] * alpha;
     double sum = 0.0;
     for (int m = 0; m < 5; ++m) {
       sum += coefficients[m] * std::pow(h_alpha, 2 * m);

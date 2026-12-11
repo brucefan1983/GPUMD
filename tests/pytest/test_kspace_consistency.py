@@ -126,6 +126,49 @@ def test_pppm_spacing(
     assert spacing == pytest.approx(expected_spacing, rel=1e-12)
 
 
+def _sheared(atoms):
+    """The same lattice with a2 + a1 and a3 + a1 as its second and third cell vectors."""
+    cell = np.array(atoms.cell)
+    atoms = atoms.copy()
+    atoms.set_cell([cell[0], cell[1] + cell[0], cell[2] + cell[0]], scale_atoms=False)
+    atoms.wrap()
+    return atoms
+
+
+def _pppm_force_error(atoms, model_path, gpumd_command):
+    """The root mean square of the difference between the PPPM and the Ewald forces."""
+    forces = {}
+    for kspace in ('ewald', 'pppm'):
+        calc = GPUNEP(str(model_path), command=gpumd_command)
+        calc.single_point_parameters = calc.single_point_parameters + [('kspace', kspace)]
+        evaluated = atoms.copy()
+        evaluated.calc = calc
+        forces[kspace] = evaluated.get_forces()
+    difference = forces['pppm'] - forces['ewald']
+    return np.sqrt(np.mean(np.sum(difference**2, axis=1)))
+
+
+def test_pppm_mesh_follows_the_cell_vectors(tmp_path, gpumd_command):
+    """The mesh spacing along every cell vector stays within the target, so a sheared cell of the
+    same lattice keeps the force error of the orthogonal one."""
+    orthogonal = make_bulk_perovskite().repeat(3)
+    sheared = _sheared(orthogonal)
+    model_path = MODELS_DIR / 'qnep_mode1_BaTiO3.txt'
+    stdout = _run_gpumd(tmp_path, model_path, sheared, 'pppm', None, gpumd_command)
+    match = re.search(
+        r'PPPM mesh: (\d+) x (\d+) x (\d+) \(target spacing (\S+) A; '
+        r'actual spacing (\S+) (\S+) (\S+) A\)', stdout)
+    mesh = np.array([int(match.group(i)) for i in (1, 2, 3)])
+    target = float(match.group(4))
+    actual = np.array([float(match.group(i)) for i in (5, 6, 7)])
+    lengths = np.linalg.norm(np.array(sheared.cell), axis=1)
+
+    assert actual == pytest.approx(lengths / mesh)
+    assert np.all(actual <= target)
+    assert _pppm_force_error(sheared, model_path, gpumd_command) < 4 * _pppm_force_error(
+        orthogonal, model_path, gpumd_command)
+
+
 # The ratio of the estimate to the root-mean-square force difference is 0.97, 1.13 and 1.20
 # at spacings of 0.5, 0.7 and 1.0 A for this water box of 1701 atoms.
 PPPM_FORCE_ERROR_ESTIMATE_TOLERANCE = 0.25
