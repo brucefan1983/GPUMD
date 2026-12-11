@@ -70,6 +70,12 @@ bool Box::is_small_box(const double cutoff) const
 
 void Box::get_inverse(void)
 {
+  is_orthogonal = cpu_h[1] == 0 && cpu_h[2] == 0 && cpu_h[3] == 0 && cpu_h[5] == 0 &&
+                  cpu_h[6] == 0 && cpu_h[7] == 0;
+  if (is_orthogonal && (cpu_h[0] <= 0.0 || cpu_h[4] <= 0.0 || cpu_h[8] <= 0.0)) {
+    PRINT_INPUT_ERROR("Orthogonal box lengths must be positive.");
+  }
+
   double det;
   cpu_h[9] = cpu_h[4] * cpu_h[8] - cpu_h[5] * cpu_h[7];
   cpu_h[10] = cpu_h[2] * cpu_h[7] - cpu_h[1] * cpu_h[8];
@@ -87,8 +93,6 @@ void Box::get_inverse(void)
     cpu_h[n] /= det;
   }
 
-  is_orthogonal = cpu_h[1] == 0 && cpu_h[2] == 0 && cpu_h[3] == 0 && cpu_h[5] == 0 &&
-                  cpu_h[6] == 0 && cpu_h[7] == 0;
   for (int d = 0; d < 18; ++d) {
     float_h[d] = cpu_h[d];
   }
