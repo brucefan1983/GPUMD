@@ -46,7 +46,6 @@ public:
 
 protected:
   int num_steps_mc_ = 0;
-  double temperature_ = 0.0;
   std::mt19937 rng_;
 
   std::ofstream mc_output_;
@@ -72,5 +71,6 @@ protected:
 
   NEP_Energy nep_energy_;
 
+  void allocate_swap_workspace();
   bool check_if_small_box(const double rc, const Box& box);
 };

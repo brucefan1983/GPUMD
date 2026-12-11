@@ -60,7 +60,6 @@ protected:
   void create_basis(const std::vector<double>& cpu_mass, int N);
   void create_kpoints(const Box& box);
   void initialize(const std::vector<double>& cpu_mass, Box& box, Force& force, int N);
-  void finalize(void);
 
   void find_H(Force& force, Box& box, Atom& atom, std::vector<Group>& group);
 

@@ -197,7 +197,6 @@ public:
     const GPU_Vector<double>& position_per_atom,
     GPU_Vector<int>& NN_local,
     GPU_Vector<int>& NL_local);
-  double get_supported_cutoff() const;
   void check_cutoff(const double requested_cutoff) const;
 
 private:

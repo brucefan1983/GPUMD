@@ -41,6 +41,19 @@ MC_Ensemble::MC_Ensemble(
   mc_output_ << "\n";
   mc_output_ << "# " << column_description << std::endl;
 
+  nep_energy_.initialize(potential_file_name.c_str());
+
+#ifdef DEBUG
+  rng_ = std::mt19937(13579);
+#else
+  rng_ = std::mt19937(std::chrono::system_clock::now().time_since_epoch().count());
+#endif
+}
+
+MC_Ensemble::~MC_Ensemble(void) {}
+
+void MC_Ensemble::allocate_swap_workspace()
+{
   const int n_max = 1000;
   const int m_max = 1000;
   NN_radial_.resize(n_max);
@@ -59,17 +72,7 @@ MC_Ensemble::MC_Ensemble(
   z12_angular_.resize(n_max * m_max);
   pe_before_.resize(n_max);
   pe_after_.resize(n_max);
-
-  nep_energy_.initialize(potential_file_name.c_str());
-
-#ifdef DEBUG
-  rng_ = std::mt19937(13579);
-#else
-  rng_ = std::mt19937(std::chrono::system_clock::now().time_since_epoch().count());
-#endif
 }
-
-MC_Ensemble::~MC_Ensemble(void) {}
 
 bool MC_Ensemble::check_if_small_box(const double rc, const Box& box)
 {

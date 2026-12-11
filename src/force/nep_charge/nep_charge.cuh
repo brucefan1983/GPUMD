@@ -39,12 +39,6 @@ struct NEP_Charge_Data {
   GPU_Vector<float> parameters; // parameters to be optimized
   std::vector<int> cpu_NN_radial;
   std::vector<int> cpu_NN_angular;
-  GPU_Vector<float> kx;
-  GPU_Vector<float> ky;
-  GPU_Vector<float> kz;
-  GPU_Vector<float> G;
-  GPU_Vector<float> S_real;
-  GPU_Vector<float> S_imag;
   GPU_Vector<float> D_real;
   GPU_Vector<float> charge;
   GPU_Vector<float> charge_derivative;
@@ -60,10 +54,8 @@ public:
     int charge_mode = 0;
     bool use_typewise_cutoff_zbl = false;
     float typewise_cutoff_zbl_factor = 0.0f;
-    float rc_radial = 0.0f;     // radial cutoff
-    float rc_angular = 0.0f;    // angular cutoff
-    float rcinv_radial = 0.0f;  // inverse of the radial cutoff
-    float rcinv_angular = 0.0f; // inverse of the angular cutoff
+    float rc_radial = 0.0f;  // radial cutoff
+    float rc_angular = 0.0f; // angular cutoff
     int MN_radial = 200;
     int MN_angular = 100;
     int n_max_radial = 0;  // n_radial = 0, 1, 2, ..., n_max_radial
@@ -120,11 +112,8 @@ public:
   } small_box_data;
 
   struct Charge_Para {
-    int num_kpoints_max = 1;
     float alpha = 0.5f; // 1 / (2 Angstrom)
     float two_alpha_over_sqrt_pi = 0.564189583547756f;
-    float A;
-    float B;
   };
 
   NEP_Charge(const char* file_potential, const int num_atoms, const RunInput& run_input);
@@ -179,8 +168,6 @@ private:
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial);
-
-  void find_k_and_G(const double* box);
 
   bool need_bec_ = false;
   void check_need_bec(const RunInput& run_input);

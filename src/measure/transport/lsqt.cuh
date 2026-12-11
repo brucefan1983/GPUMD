@@ -84,7 +84,6 @@ private:
   int transport_direction_;
   int number_of_moments_;
   int number_of_energy_points_;
-  int number_of_steps_;
   double maximum_energy_;
   double time_step_;
 

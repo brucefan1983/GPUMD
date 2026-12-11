@@ -32,6 +32,7 @@ MC_Ensemble_Canonical::MC_Ensemble_Canonical(
   const std::string& potential_file_name)
   : MC_Ensemble(tokens, potential_file_name)
 {
+  allocate_swap_workspace();
   num_steps_mc_ = num_steps_mc_input;
   NN_ij_.resize(1);
   NL_ij_.resize(1000);
@@ -363,8 +364,6 @@ void MC_Ensemble_Canonical::compute(
       pe_before_total += pe_before_cpu[n];
       pe_after_total += pe_after_cpu[n];
     }
-    // printf("        per-atom energy before swapping = %g eV.\n", pe_before_total / NN_ij_cpu);
-    // printf("        per-atom energy after swapping = %g eV.\n", pe_after_total / NN_ij_cpu);
     float energy_difference = pe_after_total - pe_before_total;
     std::uniform_real_distribution<float> r2(0, 1);
     float random_number = r2(rng_);
