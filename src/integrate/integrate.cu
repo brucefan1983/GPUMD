@@ -132,6 +132,9 @@ void Integrate::initialize(double time_step, Atom& atom, Box& box, const std::ve
   if (is_pimd(type_) && fixed_group_ >= 0) {
     PRINT_INPUT_ERROR("fix is incompatible with PIMD, RPMD, and TRPMD within a run.");
   }
+  if (fixed_group_ >= 0 && (type_ == EnsembleType::NVT_LAN || type_ == EnsembleType::NVT_BAO)) {
+    PRINT_INPUT_ERROR("fix is incompatible with nvt_lan and nvt_bao within a run.");
+  }
   if (move_group_ >= 0) {
     if (fixed_group_ < 0) {
       PRINT_INPUT_ERROR("It is not allowed to have moving group but no fixed group.");

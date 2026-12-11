@@ -563,6 +563,10 @@ static __global__ void find_force_adp_step1(
   double F = 0.0;
   double Fp = 0.0;
   interpolate(F_rho_a, F_rho_b, F_rho_c, F_rho_d, F_base + irho, frac, drho, F, Fp);
+  const double rho_max = (nrho - 1) * drho;
+  if (rho > rho_max) {
+    F += Fp * (rho - rho_max);
+  }
 
   const double mu_squared = mu_x * mu_x + mu_y * mu_y + mu_z * mu_z;
   const double lambda_diagonal =

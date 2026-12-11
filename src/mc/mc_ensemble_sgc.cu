@@ -403,7 +403,7 @@ void MC_Ensemble_SGC::compute(
 
   mc_output_ << md_step << "  " << num_accepted / double(num_steps_mc_) << " ";
   for (int t = 0; t < types_.size(); ++t) {
-    mc_output_ << num_atoms_species_[t] / double(atom.number_of_atoms) << " ";
+    mc_output_ << num_atoms_species_[t] / double(group_size) << " ";
   }
   mc_output_ << std::endl;
 }

@@ -127,6 +127,25 @@ def test_pimd_fixed_group(tmp_path, gpumd_command, ensemble):
                   'fix is incompatible with PIMD, RPMD, and TRPMD within a run.')
 
 
+@pytest.mark.parametrize('ensemble', ['nvt_lan', 'nvt_bao'])
+@pytest.mark.parametrize('with_fix', [False, True])
+def test_global_langevin_fixed_group(tmp_path, gpumd_command, ensemble, with_fix):
+    run = CU_SETUP + f'ensemble {ensemble} 300 300 100\n'
+    if with_fix:
+        assert_rejected_input(
+            tmp_path, gpumd_command, run + 'fix 0 0\nrun 1\n',
+            'fix is incompatible with nvt_lan and nvt_bao within a run.', CU_INPUTS,
+        )
+    else:
+        _assert_success(_execute(tmp_path, gpumd_command, run + 'run 1\n'))
+
+
+def test_local_langevin_fixed_group(tmp_path, gpumd_command):
+    # Group 0 is fixed; groups 1 and 2 are the heat source and sink.
+    run = CU_SETUP + 'ensemble heat_lan 300 100 10 1 2\nfix 0 0\nrun 2\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run))
+
+
 def test_change_box_with_retained_beads(tmp_path, gpumd_command):
     run = CU_SETUP + PIMD + 'run 2\nchange_box 0.1\n' + PIMD + 'run 1\n'
     _assert_error(_execute(tmp_path, gpumd_command, run),

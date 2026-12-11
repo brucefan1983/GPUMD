@@ -89,8 +89,6 @@ private:
   std::vector<double> rdf_;
 
   GPU_Vector<double> rdf_g_;
-  GPU_Vector<double> radial_;
-  GPU_Vector<double> theta_;
   GPU_Exclusive_Scan cell_scan_;
   GPU_Vector<int> cell_count_;
   GPU_Vector<int> cell_count_sum_;
@@ -118,8 +116,6 @@ private:
     int num_bins_1,
     int num_bins_2,
     const double rc_inv_cell_list, // Inverse of cell list cutoff
-    GPU_Vector<double>& radial_,   // Radial distance array
-    GPU_Vector<double>& theta_,    // Angular distance array
     GPU_Vector<double>& rdf_g_,    // RDF results
     const int rdf_r_bins_,         // Number of radial bins
     const int rdf_theta_bins_,     // Number of angular bins

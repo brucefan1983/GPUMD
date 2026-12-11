@@ -18,6 +18,11 @@ The data in this file are organized as follows:
 * column 2: acceptance ratio of the :term:`MC` trials
 * column 3 and more: species concentrations in the specified order
 
+For ``mc sgc`` and ``mc vcsgc``, each concentration is the number of atoms of the corresponding species in the MC sampling region divided by the total number of atoms in that region.
+The MC sampling region is the specified group if the ``group`` option is used, or the entire system otherwise.
+Atoms of species not participating in MC trials are included in the denominator.
+Therefore, the sum of the reported concentrations can be less than one.
+
 For ``mc gcmc``, the columns are:
 
 * column 1: number of :term:`MD` steps
