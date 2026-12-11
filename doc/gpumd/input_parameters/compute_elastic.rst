@@ -17,7 +17,8 @@ Syntax
 Parameters
 ----------
 
-``strain_value`` is the dimensionless amount of strain to be applied in the calculations and must lie in the interval :math:`(0, 0.1]`.
+``strain_value`` is the dimensionless amount of strain to be applied in the calculations and must lie in the interval :math:`[0.005, 0.1]`.
+The lower bound limits the effect of numerical regularization in the energy fit.
 
 Output
 ------

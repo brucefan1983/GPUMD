@@ -163,8 +163,8 @@ void Cohesive::parse_elastic(const std::vector<std::string>& tokens)
   if (!is_valid_real(tokens[1], &strain_)) {
     PRINT_INPUT_ERROR("strain should be a number.\n");
   }
-  if (strain_ <= 0) {
-    PRINT_INPUT_ERROR("strain should > 0.\n");
+  if (strain_ < 0.005) {
+    PRINT_INPUT_ERROR("strain should >= 0.005.\n");
   } else if (strain_ > 0.1) {
     PRINT_INPUT_ERROR("strain should <= 0.1.\n");
   }
