@@ -50,6 +50,11 @@ double Box::get_area(const int d) const
   return area;
 }
 
+double Box::get_cell_vector_length(const int d) const
+{
+  return sqrt(cpu_h[d] * cpu_h[d] + cpu_h[3 + d] * cpu_h[3 + d] + cpu_h[6 + d] * cpu_h[6 + d]);
+}
+
 double Box::get_volume(void) const
 {
   double volume;

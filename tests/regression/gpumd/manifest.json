@@ -4328,7 +4328,7 @@
     },
     {
       "id": "pppm_triclinic_mesh",
-      "description": "Triclinic plane thickness gives 18 along x instead of the vector-length choice 24",
+      "description": "Triclinic mesh follows the cell vector length, 24 along x where the plane thickness gives 18",
       "suites": [
         "pppm",
         "full"

@@ -20,7 +20,7 @@ Parameters
 
 The default method is ``pppm`` (particle-particle particle-mesh).
 Its optional ``spacing`` parameter sets the maximum mesh spacing in Angstrom
-(allowed range: 0.2 to 2.0, inclusive).
+along each cell vector (allowed range: 0.2 to 2.0, inclusive).
 Smaller values give finer meshes at a higher computational cost.
 
 The default spacing is :math:`\min(1, r_c^R/6)` Angstrom,

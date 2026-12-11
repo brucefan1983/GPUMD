@@ -28,6 +28,8 @@ public:
   double thickness_z = 0.0;           // thickness perpendicular to (a x b)
   double get_area(const int d) const; // get the area of one face
   double get_volume(void) const;      // get the volume of the box
+  // Get the length of cell vector d.
+  double get_cell_vector_length(const int d) const;
   // Update the inverse matrix, float copy, and orthogonality flag.
   void get_inverse(void);
   bool get_num_bins(const double rc, int num_bins[]); // get the number of bins in each direction
