@@ -37,14 +37,14 @@ struct XYZ_Record {
 class XYZ_Reader
 {
 public:
-  XYZ_Reader(std::ifstream& input, const std::string& filename) : input(input), filename(filename)
+  XYZ_Reader(std::ifstream& input, const std::string& filename) : input_(input), filename_(filename)
   {
   }
   bool read(XYZ_Record& record);
 
 private:
-  std::ifstream& input;
-  std::string filename;
-  int line = 0;
-  int index = 0;
+  std::ifstream& input_;
+  std::string filename_;
+  int line_ = 0;
+  int index_ = 0;
 };

@@ -163,12 +163,12 @@ public:
     GPU_Vector<int>& NL_local);
 
 private:
-  double skin = 1.0; // skin distance
+  double skin_ = 1.0; // skin distance
   GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count;     // for cell list
-  GPU_Vector<int> cell_count_sum; // for cell list
-  GPU_Vector<int> cell_contents;  // for cell list
-  GPU_Vector<double> x0, y0, z0;  // for checking atom distance
+  GPU_Vector<int> cell_count_;      // for cell list
+  GPU_Vector<int> cell_count_sum_;  // for cell list
+  GPU_Vector<int> cell_contents_;   // for cell list
+  GPU_Vector<double> x0_, y0_, z0_; // for checking atom distance
   Box box_at_build_{};
   double cutoff_at_build_ = 0.0;
   bool valid_ = false;
@@ -186,7 +186,7 @@ class NeighborManager
 public:
   void initialize(const double rc, const int num_atoms, const int num_neighbors);
   void update(const int N, Box& box, const GPU_Vector<double>& position_per_atom);
-  void invalidate() { neighbor.invalidate(); }
+  void invalidate() { neighbor_.invalidate(); }
   const GPU_Vector<int>& get_candidate_NN() const;
   const GPU_Vector<int>& get_candidate_NL() const;
   void set_candidate_capacity(const int capacity);
@@ -201,7 +201,7 @@ public:
   void check_cutoff(const double requested_cutoff) const;
 
 private:
-  Neighbor neighbor;
+  Neighbor neighbor_;
   double rc_ = 0.0;
   bool initialized_ = false;
 };

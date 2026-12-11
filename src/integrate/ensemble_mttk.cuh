@@ -103,50 +103,50 @@ protected:
   void couple();
 
   enum { NVT, NPT, NPH };
-  int ensemble_type = -1;
-  bool use_thermostat = false, use_barostat = false;
-  bool t_current_from_thermo = false;
+  int ensemble_type_ = -1;
+  bool use_thermostat_ = false, use_barostat_ = false;
+  bool t_current_from_thermo_ = false;
 
   enum { NONE, XYZ, XY, YZ, XZ };
-  int couple_type = NONE;
+  int couple_type_ = NONE;
 
   // reset the reference cell for non-hydrostatic barostat
-  int h0_reset_interval = 1000;
+  int h0_reset_interval_ = 1000;
   // When nph, there is no target temperature. So we use the temperature of kinetic energy.
-  double t_for_barostat = 0;
+  double t_for_barostat_ = 0;
   // the 3x3 matrix of cell parameters
-  double h[3][3], h_inv[3][3], h_old[3][3];
+  double h_[3][3], h_inv_[3][3], h_old_[3][3];
 
   // for computing sigma
-  double h_old_inv[3][3], h_ref_inv[3][3];
-  double vol_ref = 0;
+  double h_old_inv_[3][3], h_ref_inv_[3][3];
+  double vol_ref_ = 0;
 
-  double tmp1[3][3], tmp2[3][3];
-  double sigma[3][3], f_deviatoric[3][3];
-  double p_start[3][3], p_stop[3][3], p_current[3][3], p_target[3][3], p_hydro[3][3];
-  double p_period[3][3], p_freq[3][3];
-  double p_freq_max = 0;
-  double omega_dot[3][3], omega_mass[3][3];
+  double tmp1_[3][3], tmp2_[3][3];
+  double sigma_[3][3], f_deviatoric_[3][3];
+  double p_start_[3][3], p_stop_[3][3], p_current_[3][3], p_target_[3][3], p_hydro_[3][3];
+  double p_period_[3][3], p_freq_[3][3];
+  double p_freq_max_ = 0;
+  double omega_dot_[3][3], omega_mass_[3][3];
 
   // when applying hydrostatic pressure (iso, aniso, tri),
   // we don't need to compute deviatoric force, since S-p = 0.
-  bool non_hydrostatic = false;
+  bool non_hydrostatic_ = false;
 
-  bool p_flag[3][3]; // 1 if control P on this dim, 0 if not
-  bool need_scale[3][3];
-  double dt, dt2, dt4, dt8, dt16;
+  bool p_flag_[3][3]; // 1 if control P on this dim, 0 if not
+  bool need_scale_[3][3];
+  double dt_, dt2_, dt4_, dt8_, dt16_;
 
   // degrees of freedom when computing temperature
-  int temperature_dof = 0;
-  double t_freq = 0, t_period = 100;
-  std::unique_ptr<double[]> Q;
-  std::unique_ptr<double[]> eta_dot;
-  std::unique_ptr<double[]> eta_dotdot;
-  std::unique_ptr<double[]> Q_p;
-  std::unique_ptr<double[]> eta_p_dot;
-  std::unique_ptr<double[]> eta_p_dotdot;
-  double factor_eta = 0;
-  const double kB = 8.617333262e-5;
+  int temperature_dof_ = 0;
+  double t_freq_ = 0, t_period_ = 100;
+  std::unique_ptr<double[]> Q_;
+  std::unique_ptr<double[]> eta_dot_;
+  std::unique_ptr<double[]> eta_dotdot_;
+  std::unique_ptr<double[]> Q_p_;
+  std::unique_ptr<double[]> eta_p_dot_;
+  std::unique_ptr<double[]> eta_p_dotdot_;
+  double factor_eta_ = 0;
+  const double kB_ = 8.617333262e-5;
   // length of Nose-Hoover chain
-  int tchain = 4, pchain = 4;
+  int tchain_ = 4, pchain_ = 4;
 };

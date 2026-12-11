@@ -102,35 +102,35 @@ Ensemble_wall_piston::Ensemble_wall_piston(const std::vector<std::string>& token
     if (tokens[i] == "vp") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for vp keyword.");
-      if (!is_valid_real(tokens[i + 1], &vp))
+      if (!is_valid_real(tokens[i + 1], &vp_))
         PRINT_INPUT_ERROR("Wrong inputs for vp keyword.");
       i += 2;
     } else if (tokens[i] == "thickness") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for thickness keyword.");
-      if (!is_valid_real(tokens[i + 1], &thickness))
+      if (!is_valid_real(tokens[i + 1], &thickness_))
         PRINT_INPUT_ERROR("Wrong inputs for thickness keyword.");
       i += 2;
     } else {
       PRINT_INPUT_ERROR("Unknown keyword.");
     }
   }
-  vp = vp / 100 * TIME_UNIT_CONVERSION;
-  printf("Piston velocity: %f km/s.\n", vp);
-  printf("The thickness of fixed wall: %f Ang.\n", thickness);
+  vp_ = vp_ / 100 * TIME_UNIT_CONVERSION;
+  printf("Piston velocity: %f km/s.\n", vp_);
+  printf("The thickness of fixed wall: %f Ang.\n", thickness_);
 }
 
 void Ensemble_wall_piston::init(Box& box, Atom& atom)
 {
   int N = atom.number_of_atoms;
-  gpu_left_wall_list.resize(N, false);
-  gpu_right_wall_list.resize(N, false);
+  gpu_left_wall_list_.resize(N, false);
+  gpu_right_wall_list_.resize(N, false);
   gpu_find_wall<<<(N - 1) / 128 + 1, 128>>>(
     N,
-    thickness,
-    box.cpu_h[0] - thickness,
-    gpu_left_wall_list.data(),
-    gpu_right_wall_list.data(),
+    thickness_,
+    box.cpu_h[0] - thickness_,
+    gpu_left_wall_list_.data(),
+    gpu_right_wall_list_.data(),
     atom.position_per_atom.data());
 }
 
@@ -161,9 +161,9 @@ void Ensemble_wall_piston::compute1(
   gpu_velocity_verlet<<<(n - 1) / 128 + 1, 128>>>(
     true,
     n,
-    vp,
-    gpu_left_wall_list.data(),
-    gpu_right_wall_list.data(),
+    vp_,
+    gpu_left_wall_list_.data(),
+    gpu_right_wall_list_.data(),
     time_step,
     atoms.mass.data(),
     atoms.position_per_atom.data(),
@@ -191,9 +191,9 @@ void Ensemble_wall_piston::compute2(
   gpu_velocity_verlet<<<(n - 1) / 128 + 1, 128>>>(
     false,
     n,
-    vp,
-    gpu_left_wall_list.data(),
-    gpu_right_wall_list.data(),
+    vp_,
+    gpu_left_wall_list_.data(),
+    gpu_right_wall_list_.data(),
     time_step,
     atoms.mass.data(),
     atoms.position_per_atom.data(),

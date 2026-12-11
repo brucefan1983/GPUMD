@@ -171,38 +171,38 @@ public:
     const float) override;
 
 protected:
-  ILP_Para ilp_para;
-  ILP_Data ilp_data;
+  ILP_Para ilp_para_;
+  ILP_Data ilp_data_;
 
 private:
   GPU_Exclusive_Scan cell_scan_;
-  int num_nep = 0;           // number of NEP file
-  int max_MN_angular = 0;    // max of parambs[i].MN_angular
-  int max_MN_radial = 0;     // max of parambs[i].MN_radial
-  int max_n_max_angular = 0; // max of parambs[i].n_max_angular
-  int max_dim = 0;           // max of annmbs[i].dim
-  std::vector<ParaMB> parambs;
-  std::vector<ANN> annmbs;
-  GPU_Vector<double> energy_reference;
-  char* h_parambs;               // pointer to the head of parambs in gpu
-  char* h_annmbs;                // pointer to the head of annmbs in gpu
-  std::vector<int> nep_map_cpu;  // map nep group to nep parameters (cpu)
-  GPU_Vector<int> nep_map;       // map nep group to nep parameters (gpu)
-  std::vector<int> type_map_cpu; // map ilp type to nep type (cpu)
-  GPU_Vector<int> type_map;      // map ilp type to nep type (gpu)
-  NEP_Data_ nep_data;
+  int num_nep_ = 0;           // number of NEP file
+  int max_MN_angular_ = 0;    // max of parambs_[i].MN_angular
+  int max_MN_radial_ = 0;     // max of parambs_[i].MN_radial
+  int max_n_max_angular_ = 0; // max of parambs_[i].n_max_angular
+  int max_dim_ = 0;           // max of annmbs_[i].dim
+  std::vector<ParaMB> parambs_;
+  std::vector<ANN> annmbs_;
+  GPU_Vector<double> energy_reference_;
+  char* h_parambs_;               // pointer to the head of parambs_ in gpu
+  char* h_annmbs_;                // pointer to the head of annmbs_ in gpu
+  std::vector<int> nep_map_cpu_;  // map nep group to nep parameters (cpu)
+  GPU_Vector<int> nep_map_;       // map nep group to nep parameters (gpu)
+  std::vector<int> type_map_cpu_; // map ilp type to nep type (cpu)
+  GPU_Vector<int> type_map_;      // map ilp type to nep type (gpu)
+  NEP_Data_ nep_data_;
 
   // two group methods for ilp and nep
-  int ilp_group_method = 0;
-  int ilp_sub_group_method = 0;
-  int nep_group_method = 0;
+  int ilp_group_method_ = 0;
+  int ilp_sub_group_method_ = 0;
+  int nep_group_method_ = 0;
 
   // true if element type is in the sublayer
-  bool sublayer_flag_cpu[MAX_TYPE_ILP_NEP] = {false};
-  GPU_Vector<bool> sublayer_flag_gpu;
+  bool sublayer_flag_cpu_[MAX_TYPE_ILP_NEP] = {false};
+  GPU_Vector<bool> sublayer_flag_gpu_;
 
   // save max nep rcut to make sure pbc
-  float max_nep_rc = 0.0f;
+  float max_nep_rc_ = 0.0f;
 };
 
 static __constant__ float Tap_coeff[8];

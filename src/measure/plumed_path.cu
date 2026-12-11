@@ -210,7 +210,7 @@ void PLUMED::prepare_path(Integrate& integrate, Atom& atom, Box& box)
   if (!is_pimd(integrate.get_type()) || interval != 1) {
     PRINT_INPUT_ERROR("Path bias requires a PIMD-family ensemble and interval 1.");
   }
-  if (restart != 0 && restart != 1) {
+  if (restart_ != 0 && restart_ != 1) {
     PRINT_INPUT_ERROR("plumed restart parameter should be 0 or 1.");
   }
   if (integrate.get_fixed_group() >= 0 || integrate.get_move_group() >= 0) {
@@ -219,114 +219,114 @@ void PLUMED::prepare_path(Integrate& integrate, Atom& atom, Box& box)
   if (box.pbc_x != box.pbc_y || box.pbc_y != box.pbc_z) {
     PRINT_INPUT_ERROR("Path bias requires a fully periodic or nonperiodic box.");
   }
-  variable_cell = integrate.get_type() == EnsembleType::PIMD &&
-                  integrate.get_num_target_pressure_components() > 0;
-  if (variable_cell && !box.pbc_x) {
+  variable_cell_ = integrate.get_type() == EnsembleType::PIMD &&
+                   integrate.get_num_target_pressure_components() > 0;
+  if (variable_cell_ && !box.pbc_x) {
     PRINT_INPUT_ERROR("Path pressure control requires a fully periodic box.");
   }
 
-  beads = integrate.get_number_of_beads();
-  physical_atoms = atom.number_of_atoms;
+  beads_ = integrate.get_number_of_beads();
+  physical_atoms_ = atom.number_of_atoms;
   if (
-    beads < 2 || physical_atoms <= 0 ||
-    physical_atoms > std::numeric_limits<int>::max() / (3 * beads)) {
+    beads_ < 2 || physical_atoms_ <= 0 ||
+    physical_atoms_ > std::numeric_limits<int>::max() / (3 * beads_)) {
     PRINT_INPUT_ERROR("Invalid logical atom count in PLUMED path bias.");
   }
   if (
-    atom.position_beads.size() != static_cast<size_t>(beads) ||
-    atom.force_beads.size() != static_cast<size_t>(beads) ||
-    atom.virial_beads.size() != static_cast<size_t>(beads)) {
+    atom.position_beads.size() != static_cast<size_t>(beads_) ||
+    atom.force_beads.size() != static_cast<size_t>(beads_) ||
+    atom.virial_beads.size() != static_cast<size_t>(beads_)) {
     PRINT_INPUT_ERROR("PIMD bead arrays are not initialized for PLUMED path bias.");
   }
 
-  n_atom = physical_atoms * (path_mode == PathMode::coordinate_mean ? 1 : beads);
-  path_work.resize(3 * n_atom);
+  n_atom_ = physical_atoms_ * (path_mode_ == PathMode::coordinate_mean ? 1 : beads_);
+  path_work_.resize(3 * n_atom_);
 
-  std::vector<double*> pos_ptrs(beads);
-  std::vector<double*> force_ptrs(beads);
-  std::vector<double*> virial_ptrs(beads);
-  for (int b = 0; b < beads; ++b) {
+  std::vector<double*> pos_ptrs(beads_);
+  std::vector<double*> force_ptrs(beads_);
+  std::vector<double*> virial_ptrs(beads_);
+  for (int b = 0; b < beads_; ++b) {
     pos_ptrs[b] = atom.position_beads[b].data();
     force_ptrs[b] = atom.force_beads[b].data();
     virial_ptrs[b] = atom.virial_beads[b].data();
   }
-  bead_positions.resize(beads);
-  bead_forces.resize(beads);
-  bead_virials.resize(beads);
-  bead_positions.copy_from_host(pos_ptrs.data());
-  bead_forces.copy_from_host(force_ptrs.data());
-  bead_virials.copy_from_host(virial_ptrs.data());
+  bead_positions_.resize(beads_);
+  bead_forces_.resize(beads_);
+  bead_virials_.resize(beads_);
+  bead_positions_.copy_from_host(pos_ptrs.data());
+  bead_forces_.copy_from_host(force_ptrs.data());
+  bead_virials_.copy_from_host(virial_ptrs.data());
 }
 
 void PLUMED::calculate_path(int plumed_step, Box& box)
 {
-  const dim3 grid((physical_atoms + 127) / 128, 3);
-  const bool centroid_only = path_mode == PathMode::coordinate_mean;
+  const dim3 grid((physical_atoms_ + 127) / 128, 3);
+  const bool centroid_only = path_mode_ == PathMode::coordinate_mean;
   if (box.is_orthogonal || !box.pbc_x) {
     gpu_pack_path<<<grid, 128>>>(
       box,
-      physical_atoms,
-      beads,
+      physical_atoms_,
+      beads_,
       centroid_only,
-      contraction,
-      bead_positions.data(),
-      path_work.data());
+      contraction_,
+      bead_positions_.data(),
+      path_work_.data());
   } else {
     gpu_pack_triclinic_path<<<grid.x, 128>>>(
       box,
-      physical_atoms,
-      beads,
+      physical_atoms_,
+      beads_,
       centroid_only,
-      contraction,
-      bead_positions.data(),
-      path_work.data());
+      contraction_,
+      bead_positions_.data(),
+      path_work_.data());
   }
   GPU_CHECK_KERNEL
-  path_work.copy_to_host(cpu_q_vector.data());
+  path_work_.copy_to_host(cpu_q_vector_.data());
 
-  for (const double x : cpu_q_vector) {
+  for (const double x : cpu_q_vector_) {
     if (!std::isfinite(x)) {
       PRINT_INPUT_ERROR("Nonfinite or image-ambiguous PIMD bias coordinates.");
     }
   }
 
-  std::fill(cpu_f_vector.begin(), cpu_f_vector.end(), 0.0);
-  std::fill(cpu_v_vector.begin(), cpu_v_vector.end(), 0.0);
+  std::fill(cpu_f_vector_.begin(), cpu_f_vector_.end(), 0.0);
+  std::fill(cpu_v_vector_.begin(), cpu_v_vector_.end(), 0.0);
   for (int i = 0; i < 3; ++i) {
     for (int j = 0; j < 3; ++j) {
-      cpu_b_vector[3 * i + j] = box.pbc_x ? box.cpu_h[3 * j + i] : 0.0;
+      cpu_b_vector_[3 * i + j] = box.pbc_x ? box.cpu_h[3 * j + i] : 0.0;
     }
   }
-  stop_flag = 0;
+  stop_flag_ = 0;
 
-  plumed_cmd(plumed_main, "setStep", &plumed_step);
-  plumed_cmd(plumed_main, "setMasses", cpu_m_vector.data());
-  plumed_cmd(plumed_main, "setBox", cpu_b_vector.data());
-  plumed_cmd(plumed_main, "setVirial", cpu_v_vector.data());
-  plumed_cmd(plumed_main, "setPositionsX", cpu_q_vector.data());
-  plumed_cmd(plumed_main, "setPositionsY", cpu_q_vector.data() + n_atom);
-  plumed_cmd(plumed_main, "setPositionsZ", cpu_q_vector.data() + 2 * n_atom);
-  plumed_cmd(plumed_main, "setForcesX", cpu_f_vector.data());
-  plumed_cmd(plumed_main, "setForcesY", cpu_f_vector.data() + n_atom);
-  plumed_cmd(plumed_main, "setForcesZ", cpu_f_vector.data() + 2 * n_atom);
-  plumed_cmd(plumed_main, "setStopFlag", &stop_flag);
-  plumed_cmd(plumed_main, "prepareCalc", nullptr);
+  plumed_cmd(plumed_main_, "setStep", &plumed_step);
+  plumed_cmd(plumed_main_, "setMasses", cpu_m_vector_.data());
+  plumed_cmd(plumed_main_, "setBox", cpu_b_vector_.data());
+  plumed_cmd(plumed_main_, "setVirial", cpu_v_vector_.data());
+  plumed_cmd(plumed_main_, "setPositionsX", cpu_q_vector_.data());
+  plumed_cmd(plumed_main_, "setPositionsY", cpu_q_vector_.data() + n_atom_);
+  plumed_cmd(plumed_main_, "setPositionsZ", cpu_q_vector_.data() + 2 * n_atom_);
+  plumed_cmd(plumed_main_, "setForcesX", cpu_f_vector_.data());
+  plumed_cmd(plumed_main_, "setForcesY", cpu_f_vector_.data() + n_atom_);
+  plumed_cmd(plumed_main_, "setForcesZ", cpu_f_vector_.data() + 2 * n_atom_);
+  plumed_cmd(plumed_main_, "setStopFlag", &stop_flag_);
+  plumed_cmd(plumed_main_, "prepareCalc", nullptr);
   int needs_energy = 0;
-  plumed_cmd(plumed_main, "isEnergyNeeded", &needs_energy);
+  plumed_cmd(plumed_main_, "isEnergyNeeded", &needs_energy);
   if (needs_energy) {
     PRINT_INPUT_ERROR("Path bias does not support energy-dependent PLUMED actions.");
   }
-  plumed_cmd(plumed_main, "performCalc", nullptr);
-  plumed_cmd(plumed_main, "getBias", &bias_energy);
-  if (stop_flag) {
+  plumed_cmd(plumed_main_, "performCalc", nullptr);
+  plumed_cmd(plumed_main_, "getBias", &bias_energy_);
+  if (stop_flag_) {
     PRINT_INPUT_ERROR("PLUMED requested that the path simulation stop.");
   }
-  if (!std::isfinite(bias_energy)) {
+  if (!std::isfinite(bias_energy_)) {
     PRINT_INPUT_ERROR("Nonfinite whole-path bias energy.");
   }
 
   bool nonzero_force = false;
-  for (const double f : cpu_f_vector) {
+  for (const double f : cpu_f_vector_) {
     if (!std::isfinite(f)) {
       PRINT_INPUT_ERROR("Nonfinite PLUMED force in path bias.");
     }
@@ -334,16 +334,16 @@ void PLUMED::calculate_path(int plumed_step, Box& box)
       nonzero_force = true;
     }
   }
-  for (const double v : cpu_v_vector) {
+  for (const double v : cpu_v_vector_) {
     if (!std::isfinite(v)) {
       PRINT_INPUT_ERROR("Nonfinite path bias virial.");
     }
   }
 
   if (nonzero_force) {
-    path_work.copy_from_host(cpu_f_vector.data());
+    path_work_.copy_from_host(cpu_f_vector_.data());
     gpu_add_path_bias_forces<<<grid, 128>>>(
-      physical_atoms, beads, centroid_only, contraction, path_work.data(), bead_forces.data());
+      physical_atoms_, beads_, centroid_only, contraction_, path_work_.data(), bead_forces_.data());
     GPU_CHECK_KERNEL
   }
 
@@ -356,29 +356,29 @@ void PLUMED::calculate_path(int plumed_step, Box& box)
   double asym_xy = 0.0;
   double asym_xz = 0.0;
   double asym_yz = 0.0;
-  if (!centroid_only && contraction != 0.0 && nonzero_force) {
-    const double inv_p = 1.0 / beads;
-    for (int i = 0; i < physical_atoms; ++i) {
+  if (!centroid_only && contraction_ != 0.0 && nonzero_force) {
+    const double inv_p = 1.0 / beads_;
+    for (int i = 0; i < physical_atoms_; ++i) {
       double c[3] = {0.0, 0.0, 0.0};
       for (int d = 0; d < 3; ++d) {
-        const int base = d * n_atom + i;
-        const double ref = cpu_q_vector[base];
+        const int base = d * n_atom_ + i;
+        const double ref = cpu_q_vector_[base];
         double sum_dq = 0.0;
-        for (int b = 1; b < beads; ++b) {
-          sum_dq += cpu_q_vector[base + b * physical_atoms] - ref;
+        for (int b = 1; b < beads_; ++b) {
+          sum_dq += cpu_q_vector_[base + b * physical_atoms_] - ref;
         }
         c[d] = ref + sum_dq * inv_p;
       }
-      for (int b = 0; b < beads; ++b) {
-        const int idx_x = b * physical_atoms + i;
-        const int idx_y = n_atom + idx_x;
-        const int idx_z = 2 * n_atom + idx_x;
-        const double ux = cpu_q_vector[idx_x] - c[0];
-        const double uy = cpu_q_vector[idx_y] - c[1];
-        const double uz = cpu_q_vector[idx_z] - c[2];
-        const double fx = cpu_f_vector[idx_x];
-        const double fy = cpu_f_vector[idx_y];
-        const double fz = cpu_f_vector[idx_z];
+      for (int b = 0; b < beads_; ++b) {
+        const int idx_x = b * physical_atoms_ + i;
+        const int idx_y = n_atom_ + idx_x;
+        const int idx_z = 2 * n_atom_ + idx_x;
+        const double ux = cpu_q_vector_[idx_x] - c[0];
+        const double uy = cpu_q_vector_[idx_y] - c[1];
+        const double uz = cpu_q_vector_[idx_z] - c[2];
+        const double fx = cpu_f_vector_[idx_x];
+        const double fy = cpu_f_vector_[idx_y];
+        const double fz = cpu_f_vector_[idx_z];
         asym_xy += 0.5 * (ux * fy - uy * fx);
         asym_xz += 0.5 * (ux * fz - uz * fx);
         asym_yz += 0.5 * (uy * fz - uz * fy);
@@ -386,13 +386,13 @@ void PLUMED::calculate_path(int plumed_step, Box& box)
     }
   }
 
-  const double w_xy = -0.5 * (cpu_v_vector[1] + cpu_v_vector[3]);
-  const double w_xz = -0.5 * (cpu_v_vector[2] + cpu_v_vector[6]);
-  const double w_yz = -0.5 * (cpu_v_vector[5] + cpu_v_vector[7]);
+  const double w_xy = -0.5 * (cpu_v_vector_[1] + cpu_v_vector_[3]);
+  const double w_xz = -0.5 * (cpu_v_vector_[2] + cpu_v_vector_[6]);
+  const double w_yz = -0.5 * (cpu_v_vector_[5] + cpu_v_vector_[7]);
   const double virial[9] = {
-    -cpu_v_vector[0],
-    -cpu_v_vector[4],
-    -cpu_v_vector[8],
+    -cpu_v_vector_[0],
+    -cpu_v_vector_[4],
+    -cpu_v_vector_[8],
     w_xy + asym_xy,
     w_xz + asym_xz,
     w_yz + asym_yz,
@@ -410,10 +410,10 @@ void PLUMED::calculate_path(int plumed_step, Box& box)
     }
   }
   if (nonzero_virial) {
-    const dim3 virial_grid((physical_atoms + 127) / 128, beads);
+    const dim3 virial_grid((physical_atoms_ + 127) / 128, beads_);
     gpu_add_path_bias_virial<<<virial_grid, 128>>>(
-      physical_atoms,
-      beads,
+      physical_atoms_,
+      beads_,
       virial[0],
       virial[1],
       virial[2],
@@ -423,7 +423,7 @@ void PLUMED::calculate_path(int plumed_step, Box& box)
       virial[6],
       virial[7],
       virial[8],
-      bead_virials.data());
+      bead_virials_.data());
     GPU_CHECK_KERNEL
   }
 }

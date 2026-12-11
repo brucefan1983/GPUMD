@@ -94,12 +94,12 @@ void Compute_dpdt::pre_run(
   Box& box,
   Force& force)
 {
-  fid = fopen("dpdt.out", "a");
-  fprintf(fid, "# compute_dpdt %d\n", sample_interval);
-  fprintf(fid, "# format_version 1\n");
-  fprintf(fid, "# num_atoms %d\n", atom.number_of_atoms);
+  fid_ = fopen("dpdt.out", "a");
+  fprintf(fid_, "# compute_dpdt %d\n", sample_interval);
+  fprintf(fid_, "# format_version 1\n");
+  fprintf(fid_, "# num_atoms %d\n", atom.number_of_atoms);
   fprintf(
-    fid,
+    fid_,
     "# cell %.10e %.10e %.10e %.10e %.10e %.10e %.10e %.10e %.10e\n",
     box.cpu_h[0],
     box.cpu_h[3],
@@ -110,16 +110,16 @@ void Compute_dpdt::pre_run(
     box.cpu_h[2],
     box.cpu_h[5],
     box.cpu_h[8]);
-  fprintf(fid, "# dt_output %.10e fs\n", time_step * sample_interval * TIME_UNIT_CONVERSION);
-  fprintf(fid, "# columns time_fs dpdt_x dpdt_y dpdt_z P_x P_y P_z\n");
-  gpu_dpdt_per_atom.resize(3 * atom.number_of_atoms);
-  gpu_dpdt_total.resize(3);
-  cpu_dpdt_total.resize(3);
-  p_integral[0] = 0.0;
-  p_integral[1] = 0.0;
-  p_integral[2] = 0.0;
-  p_integral_time = 0.0;
-  p_integral_dt = time_step * sample_interval;
+  fprintf(fid_, "# dt_output %.10e fs\n", time_step * sample_interval * TIME_UNIT_CONVERSION);
+  fprintf(fid_, "# columns time_fs dpdt_x dpdt_y dpdt_z P_x P_y P_z\n");
+  gpu_dpdt_per_atom_.resize(3 * atom.number_of_atoms);
+  gpu_dpdt_total_.resize(3);
+  cpu_dpdt_total_.resize(3);
+  p_integral_[0] = 0.0;
+  p_integral_[1] = 0.0;
+  p_integral_[2] = 0.0;
+  p_integral_time_ = 0.0;
+  p_integral_dt_ = time_step * sample_interval;
 }
 
 void Compute_dpdt::end_of_step(
@@ -144,37 +144,37 @@ void Compute_dpdt::end_of_step(
     atom.velocity_per_atom.data(),
     atom.velocity_per_atom.data() + N,
     atom.velocity_per_atom.data() + N * 2,
-    gpu_dpdt_per_atom.data(),
-    gpu_dpdt_per_atom.data() + N,
-    gpu_dpdt_per_atom.data() + N * 2);
+    gpu_dpdt_per_atom_.data(),
+    gpu_dpdt_per_atom_.data() + N,
+    gpu_dpdt_per_atom_.data() + N * 2);
   GPU_CHECK_KERNEL
 
-  gpu_sum_dpdt<<<3, 1024>>>(N, gpu_dpdt_per_atom.data(), gpu_dpdt_total.data());
+  gpu_sum_dpdt<<<3, 1024>>>(N, gpu_dpdt_per_atom_.data(), gpu_dpdt_total_.data());
   GPU_CHECK_KERNEL
 
-  p_integral_time += p_integral_dt * TIME_UNIT_CONVERSION;
-  gpu_dpdt_total.copy_to_host(cpu_dpdt_total.data());
+  p_integral_time_ += p_integral_dt_ * TIME_UNIT_CONVERSION;
+  gpu_dpdt_total_.copy_to_host(cpu_dpdt_total_.data());
   for (int d = 0; d < 3; ++d) {
-    p_integral[d] += cpu_dpdt_total[d] * p_integral_dt; //  e A
-    cpu_dpdt_total[d] /= TIME_UNIT_CONVERSION;          // e A / fs
+    p_integral_[d] += cpu_dpdt_total_[d] * p_integral_dt_; //  e A
+    cpu_dpdt_total_[d] /= TIME_UNIT_CONVERSION;            // e A / fs
   }
   fprintf(
-    fid,
+    fid_,
     "%15.8e %g %g %g %g %g %g\n",
-    p_integral_time,
-    cpu_dpdt_total[0],
-    cpu_dpdt_total[1],
-    cpu_dpdt_total[2],
-    p_integral[0],
-    p_integral[1],
-    p_integral[2]);
-  fflush(fid);
+    p_integral_time_,
+    cpu_dpdt_total_[0],
+    cpu_dpdt_total_[1],
+    cpu_dpdt_total_[2],
+    p_integral_[0],
+    p_integral_[1],
+    p_integral_[2]);
+  fflush(fid_);
 }
 
 void Compute_dpdt::post_run(
   const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
-  fclose(fid);
+  fclose(fid_);
 }
 
 void Compute_dpdt::parse(const std::vector<std::string>& tokens, bool is_nep_charge)

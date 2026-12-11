@@ -119,28 +119,28 @@ bool XYZ_Reader::read(XYZ_Record& record)
   std::vector<std::string> tokens;
   while (tokens.empty()) {
     std::string frame_line;
-    if (!std::getline(input, frame_line)) {
-      if (input.eof() && !input.bad()) {
+    if (!std::getline(input_, frame_line)) {
+      if (input_.eof() && !input_.bad()) {
         return false;
       }
       const std::string message =
-        "Failed to read " + filename + " at line " + std::to_string(line + 1) + ".";
+        "Failed to read " + filename_ + " at line " + std::to_string(line_ + 1) + ".";
       PRINT_INPUT_ERROR(message.c_str());
     }
-    ++line;
+    ++line_;
     tokens = get_tokens(frame_line);
   }
   if (tokens.size() != 1) {
     PRINT_INPUT_ERROR("The first line for each frame should have one value.");
   }
-  record.num_atoms = get_int_from_token(tokens[0], filename.c_str(), line);
+  record.num_atoms = get_int_from_token(tokens[0], filename_.c_str(), line_);
   if (record.num_atoms < 1) {
     PRINT_INPUT_ERROR("Number of atoms for each frame should >= 1.");
   }
-  record.index = index++;
-  record.filename = filename;
-  std::getline(input, record.comment);
-  record.comment_line_number = ++line;
+  record.index = index_++;
+  record.filename = filename_;
+  std::getline(input_, record.comment);
+  record.comment_line_number = ++line_;
   record.tokens = get_tokens_without_unwanted_spaces(record.comment);
   for (auto& token : record.tokens) {
     std::transform(
@@ -152,7 +152,7 @@ bool XYZ_Reader::read(XYZ_Record& record)
   int num_columns = 0;
   record.properties = get_properties(record);
   for (int k = 0; k < record.properties.size() / 3; ++k) {
-    const int count = get_int_from_token(record.properties[k * 3 + 2], filename.c_str(), line);
+    const int count = get_int_from_token(record.properties[k * 3 + 2], filename_.c_str(), line_);
     if (count <= 0 || count > INT_MAX - num_columns) {
       xyz_input_error(
         record, "Properties must have positive column counts with a total <= INT_MAX.");
@@ -161,8 +161,8 @@ bool XYZ_Reader::read(XYZ_Record& record)
   }
   record.atoms.resize(record.num_atoms);
   for (auto& atom : record.atoms) {
-    atom = get_tokens(input);
-    ++line;
+    atom = get_tokens(input_);
+    ++line_;
     if (atom.size() != num_columns) {
       PRINT_INPUT_ERROR("Number of items for an atom line mismatches properties.");
     }

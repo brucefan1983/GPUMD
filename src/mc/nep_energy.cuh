@@ -93,6 +93,6 @@ public:
     float* g_pe);
 
 private:
-  GPU_Vector<float> nep_parameters; // parameters to be optimized
+  GPU_Vector<float> nep_parameters_; // parameters to be optimized
   void update_potential(float* parameters, ANN& ann);
 };

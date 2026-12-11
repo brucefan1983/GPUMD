@@ -28,22 +28,22 @@ Major contributors:
 #include <cmath>
 #include <ctime>
 
-Fitness::Fitness(Potential& potential) : potential(potential)
+Fitness::Fitness(Potential& potential) : potential_(potential)
 {
   Parameters& para = potential.get_parameters();
-  num_batches = potential.prepare_data();
+  num_batches_ = potential.prepare_data();
   if (para.prediction == 0) {
-    fitness_L1.resize(para.population_size * (para.num_types + 1));
-    fitness_L2.resize(para.population_size * (para.num_types + 1));
-    cost_L1reg.resize(para.population_size);
-    cost_L2reg.resize(para.population_size);
+    fitness_L1_.resize(para.population_size * (para.num_types + 1));
+    fitness_L2_.resize(para.population_size * (para.num_types + 1));
+    cost_L1reg_.resize(para.population_size);
+    cost_L2reg_.resize(para.population_size);
     gpuSetDevice(0);
-    gpu_cost_L1reg.resize(para.population_size);
-    gpu_cost_L2reg.resize(para.population_size);
+    gpu_cost_L1reg_.resize(para.population_size);
+    gpu_cost_L2reg_.resize(para.population_size);
   }
 }
 
-void Fitness::print_training_header() { potential.print_training_header(); }
+void Fitness::print_training_header() { potential_.print_training_header(); }
 
 void Fitness::compute(
   const int generation,
@@ -54,12 +54,12 @@ void Fitness::compute(
   float* fitness_total)
 {
   if (generation == 0) {
-    potential.prepare_training();
+    potential_.prepare_training();
   } else {
-    potential.evaluate(generation % num_batches, population);
+    potential_.evaluate(generation % num_batches_, population);
   }
   regularize(para, gpu_population, gpu_type_of_variable, fitness_total);
-  potential.accumulate_fitness(fitness_total);
+  potential_.accumulate_fitness(fitness_total);
 }
 
 static __global__ void gpu_find_L1_L2(
@@ -124,19 +124,19 @@ void Fitness::regularize(
       t,
       gpu_type_of_variable,
       gpu_population,
-      gpu_cost_L1reg.data(),
-      gpu_cost_L2reg.data());
+      gpu_cost_L1reg_.data(),
+      gpu_cost_L2reg_.data());
     GPU_CHECK_KERNEL
 
-    gpu_cost_L1reg.copy_to_host(cost_L1reg.data());
-    gpu_cost_L2reg.copy_to_host(cost_L2reg.data());
+    gpu_cost_L1reg_.copy_to_host(cost_L1reg_.data());
+    gpu_cost_L2reg_.copy_to_host(cost_L2reg_.data());
 
     for (int p = 0; p < population_size; ++p) {
-      float cost_L1 = para.lambda_1 * cost_L1reg[p] / num_variables;
-      float cost_L2 = para.lambda_2 * sqrt(cost_L2reg[p] / num_variables);
+      float cost_L1 = para.lambda_1 * cost_L1reg_[p] / num_variables;
+      float cost_L2 = para.lambda_2 * sqrt(cost_L2reg_[p] / num_variables);
       fitness_total[p + t * population_size] = cost_L1 + cost_L2;
-      fitness_L1[p + t * population_size] = cost_L1;
-      fitness_L2[p + t * population_size] = cost_L2;
+      fitness_L1_[p + t * population_size] = cost_L1;
+      fitness_L2_[p + t * population_size] = cost_L2;
     }
   }
 }
@@ -167,20 +167,20 @@ void Fitness::report_error(
     int index = para.num_types * para.population_size + best_index;
     TrainingReport report = {
       generation,
-      generation % num_batches,
+      generation % num_batches_,
       loss_total,
-      fitness_L1[index],
-      fitness_L2[index],
+      fitness_L1_[index],
+      fitness_L2_[index],
       elite,
       ""};
     if (!checkpoint_base.empty()) {
       report.checkpoint = checkpoint_base + ".txt";
     }
-    potential.report_error(report);
+    potential_.report_error(report);
   }
   if ((generation + 1) % 1000 == 0) {
     predict(elite);
   }
 }
 
-void Fitness::predict(float* elite) { potential.predict(elite); }
+void Fitness::predict(float* elite) { potential_.predict(elite); }

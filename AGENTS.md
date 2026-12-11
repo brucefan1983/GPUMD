@@ -139,6 +139,9 @@ unsupported keywords.
   read successfully. For malformed or truncated input, identify the input file
   and the affected field or record in the diagnostic.
 - Keep mutable state in the owning object and make members private by default.
+  Give private and protected data members a trailing underscore, as in
+  `GPU_Vector::size_`. Use ordinary names for public fields, parameters, and
+  local variables.
   Keep helper types and functions used only by one class private to that class
   where practical. Keep file-local kernels and helpers `static` or in an
   anonymous namespace. Do not wrap internal implementation in a named namespace.

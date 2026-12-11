@@ -78,10 +78,10 @@ private:
   int sampling_interval_ = 100;
   GPU_Vector<double> rdf_g_;
   GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count;
-  GPU_Vector<int> cell_count_sum;
-  GPU_Vector<int> cell_contents;
-  RDF_Para rdf_para;
+  GPU_Vector<int> cell_count_;
+  GPU_Vector<int> cell_count_sum_;
+  GPU_Vector<int> cell_contents_;
+  RDF_Para rdf_para_;
 
   void find_rdf(Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position);
 };

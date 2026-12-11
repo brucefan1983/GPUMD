@@ -64,7 +64,7 @@ public:
 
 private:
   int num_atoms_;
-  FILE* fid;
+  FILE* fid_;
   std::string mode_ = "cutoff";
   double rc_ = 6.0; // default cutoff for nnn mode.
   int nnn_ = 0;
@@ -75,23 +75,23 @@ private:
   int lmax_;
   int ncol_;
 
-  std::vector<int> llist;
-  std::vector<double> qnarray;
-  std::vector<double> cglist;
+  std::vector<int> llist_;
+  std::vector<double> qnarray_;
+  std::vector<double> cglist_;
 
-  GPU_Vector<int> llist_gpu;
-  GPU_Vector<double> qlm_r_gpu;
-  GPU_Vector<double> qlm_i_gpu;
-  GPU_Vector<double> aqlm_r_gpu;
-  GPU_Vector<double> aqlm_i_gpu;
-  GPU_Vector<double> cglist_gpu;
-  GPU_Vector<double> qnarray_gpu;
+  GPU_Vector<int> llist_gpu_;
+  GPU_Vector<double> qlm_r_gpu_;
+  GPU_Vector<double> qlm_i_gpu_;
+  GPU_Vector<double> aqlm_r_gpu_;
+  GPU_Vector<double> aqlm_i_gpu_;
+  GPU_Vector<double> cglist_gpu_;
+  GPU_Vector<double> qnarray_gpu_;
 
   GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count;
-  GPU_Vector<int> cell_count_sum;
-  GPU_Vector<int> cell_contents;
-  GPU_Vector<int> NN;
-  GPU_Vector<int> NL;
-  GPU_Vector<double> NLD; // Neighbor distance
+  GPU_Vector<int> cell_count_;
+  GPU_Vector<int> cell_count_sum_;
+  GPU_Vector<int> cell_contents_;
+  GPU_Vector<int> NN_;
+  GPU_Vector<int> NL_;
+  GPU_Vector<double> NLD_; // Neighbor distance
 };

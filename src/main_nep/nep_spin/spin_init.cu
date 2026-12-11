@@ -24,7 +24,7 @@ Major contributors:
 void NEP_Spin_Model::initialize_search(
   std::mt19937& rng, std::vector<float>& mu, std::vector<float>& sigma) const
 {
-  const auto& para = *model_parameters;
+  const auto& para = *model_parameters_;
   std::normal_distribution<float> normal(0.0f, 1.0f);
   const float input_scale = 1.0f / std::sqrt(float(para.dim + para.num_neurons1));
   const float output_scale = 1.0f / std::sqrt(float(para.num_neurons1 + 1));

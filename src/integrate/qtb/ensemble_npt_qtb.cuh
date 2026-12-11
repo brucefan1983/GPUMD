@@ -50,26 +50,26 @@ public:
     Force& force) override;
 
 private:
-  int qtb_number_of_atoms;
-  int qtb_N_f;
-  int qtb_nfreq2;
-  int qtb_alpha;
-  int qtb_counter_mu;
+  int qtb_number_of_atoms_;
+  int qtb_N_f_;
+  int qtb_nfreq2_;
+  int qtb_alpha_;
+  int qtb_counter_mu_;
 
-  double qtb_dt;
-  double qtb_h_timestep;
-  double qtb_fric_coef;
-  double qtb_f_max_natural;
-  double qtb_last_filter_temperature;
-  double qtb_f_max = 200.0;
+  double qtb_dt_;
+  double qtb_h_timestep_;
+  double qtb_fric_coef_;
+  double qtb_f_max_natural_;
+  double qtb_last_filter_temperature_;
+  double qtb_f_max_ = 200.0;
 
-  std::vector<double> qtb_time_H_host;
-  GPU_Vector<double> qtb_time_H_device;
-  GPU_Vector<double> qtb_random_array_0;
-  GPU_Vector<double> qtb_random_array_1;
-  GPU_Vector<double> qtb_random_array_2;
-  GPU_Vector<double> qtb_fran;
-  GPU_Vector<gpurandState> qtb_curand_states;
+  std::vector<double> qtb_time_H_host_;
+  GPU_Vector<double> qtb_time_H_device_;
+  GPU_Vector<double> qtb_random_array_0_;
+  GPU_Vector<double> qtb_random_array_1_;
+  GPU_Vector<double> qtb_random_array_2_;
+  GPU_Vector<double> qtb_fran_;
+  GPU_Vector<gpurandState> qtb_curand_states_;
 
   void init_qtb(const Atom& atom);
   void qtb_update_time_filter(const double target_temperature);

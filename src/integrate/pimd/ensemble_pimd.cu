@@ -46,9 +46,9 @@ Major contributors:
 void Ensemble_PIMD::initialize_rng()
 {
 #ifdef DEBUG
-  rng = std::mt19937(12345678);
+  rng_ = std::mt19937(12345678);
 #else
-  rng = std::mt19937(std::chrono::system_clock::now().time_since_epoch().count());
+  rng_ = std::mt19937(std::chrono::system_clock::now().time_since_epoch().count());
 #endif
 };
 
@@ -59,34 +59,34 @@ Ensemble_PIMD::Ensemble_PIMD(const std::vector<std::string>& tokens, const Box& 
 
   if (tokens[1] == "rpmd") {
     type = EnsembleType::RPMD;
-    thermostat_internal = false;
-    thermostat_centroid = false;
+    thermostat_internal_ = false;
+    thermostat_centroid_ = false;
     if (num_param != 3) {
       PRINT_INPUT_ERROR("ensemble rpmd should have 1 parameter.");
     }
   } else if (tokens[1] == "trpmd") {
     type = EnsembleType::TRPMD;
-    thermostat_internal = true;
-    thermostat_centroid = false;
+    thermostat_internal_ = true;
+    thermostat_centroid_ = false;
     if (num_param != 3) {
       PRINT_INPUT_ERROR("ensemble trpmd should have 1 parameter.");
     }
   } else {
     type = EnsembleType::PIMD;
-    thermostat_internal = true;
-    thermostat_centroid = true;
-    use_scr_barostat = tokens[1] == "pimd_scr";
+    thermostat_internal_ = true;
+    thermostat_centroid_ = true;
+    use_scr_barostat_ = tokens[1] == "pimd_scr";
 
     // Optional Eco frequencies are selected by appending
     // "eco omega_max_cm1" to an existing PIMD command.
     if (num_param >= 8 && tokens[num_param - 2] == "eco") {
-      use_eco_pimd = true;
+      use_eco_pimd_ = true;
       pimd_num_param = num_param - 2;
-      if (!is_valid_real(tokens[num_param - 1], &eco_omega_max_cm1)) {
+      if (!is_valid_real(tokens[num_param - 1], &eco_omega_max_cm1_)) {
         PRINT_INPUT_ERROR("Eco-PIMD omega_max should be a number in cm^-1.");
       }
     }
-    if (use_scr_barostat) {
+    if (use_scr_barostat_) {
       if (pimd_num_param != 9 && pimd_num_param != 13 && pimd_num_param != 19) {
         PRINT_INPUT_ERROR(
           "ensemble pimd_scr should have 7, 11, or 17 parameters, optionally followed by "
@@ -101,21 +101,21 @@ Ensemble_PIMD::Ensemble_PIMD(const std::vector<std::string>& tokens, const Box& 
           "eco omega_max_cm1.");
       }
     }
-    if (use_eco_pimd && eco_omega_max_cm1 <= 0.0) {
+    if (use_eco_pimd_ && eco_omega_max_cm1_ <= 0.0) {
       PRINT_INPUT_ERROR("Eco-PIMD omega_max should > 0.");
     }
   }
 
-  if (!is_valid_int(tokens[2], &number_of_beads)) {
+  if (!is_valid_int(tokens[2], &number_of_beads_)) {
     PRINT_INPUT_ERROR("number of beads should be an integer.");
   }
-  if (number_of_beads < 2) {
+  if (number_of_beads_ < 2) {
     PRINT_INPUT_ERROR("number of beads should >= 2.");
   }
-  if (number_of_beads > MAX_NUM_BEADS) {
+  if (number_of_beads_ > MAX_NUM_BEADS) {
     PRINT_INPUT_ERROR("number of beads should <= 128.");
   }
-  if (number_of_beads % 2 != 0) {
+  if (number_of_beads_ % 2 != 0) {
     PRINT_INPUT_ERROR("number of beads should be an even number.");
   }
 
@@ -223,13 +223,13 @@ Ensemble_PIMD::Ensemble_PIMD(const std::vector<std::string>& tokens, const Box& 
 
   if (type == EnsembleType::RPMD) {
     printf("Use ring-polymer MD (RPMD) for this run.\n");
-    printf("    number of beads is %d.\n", number_of_beads);
+    printf("    number of beads is %d.\n", number_of_beads_);
   } else if (type == EnsembleType::TRPMD) {
     printf("Use thermostatted ring-polyer MD (TRPMD) for this run.\n");
-    printf("    number of beads is %d.\n", number_of_beads);
+    printf("    number of beads is %d.\n", number_of_beads_);
   } else {
     if (pimd_num_param >= 9) {
-      if (use_scr_barostat) {
+      if (use_scr_barostat_) {
         printf("Use NPT-PIMD with stochastic cell rescaling for this run.\n");
       } else {
         printf("Use NPT-PIMD for this run.\n");
@@ -237,7 +237,7 @@ Ensemble_PIMD::Ensemble_PIMD(const std::vector<std::string>& tokens, const Box& 
     } else {
       printf("Use NVT-PIMD for this run.\n");
     }
-    printf("    number of beads is %d.\n", number_of_beads);
+    printf("    number of beads is %d.\n", number_of_beads_);
     printf("    initial temperature is %g K.\n", temperature1_);
     printf("    final temperature is %g K.\n", temperature2_);
     printf("    tau_T is %g time_step.\n", temperature_coupling);
@@ -274,16 +274,16 @@ Ensemble_PIMD::Ensemble_PIMD(const std::vector<std::string>& tokens, const Box& 
       }
     }
 
-    if (use_eco_pimd) {
+    if (use_eco_pimd_) {
       printf("    use Eco-PIMD internal-mode frequencies.\n");
-      printf("    Eco-PIMD omega_max is %g cm^-1.\n", eco_omega_max_cm1);
+      printf("    Eco-PIMD omega_max is %g cm^-1.\n", eco_omega_max_cm1_);
     }
   }
 }
 
 void Ensemble_PIMD::initialize_run(const double, Atom& atom, Box&, const std::vector<Group>&)
 {
-  number_of_atoms = atom.number_of_atoms;
+  number_of_atoms_ = atom.number_of_atoms;
   initialize(atom);
   if (num_target_pressure_components > 0) {
     initialize_rng();
@@ -292,43 +292,43 @@ void Ensemble_PIMD::initialize_run(const double, Atom& atom, Box&, const std::ve
 
 void Ensemble_PIMD::initialize(Atom& atom)
 {
-  kinetic_energy_virial_part.resize(number_of_atoms);
-  sum_1024.resize(8 * 1024); // potential, kinetic, and 6 virial components, each with 1024 data
+  kinetic_energy_virial_part_.resize(number_of_atoms_);
+  sum_1024_.resize(8 * 1024); // potential, kinetic, and 6 virial components, each with 1024 data
 
-  position_beads.resize(number_of_beads);
-  velocity_beads.resize(number_of_beads);
-  potential_beads.resize(number_of_beads);
-  force_beads.resize(number_of_beads);
-  virial_beads.resize(number_of_beads);
+  position_beads_.resize(number_of_beads_);
+  velocity_beads_.resize(number_of_beads_);
+  potential_beads_.resize(number_of_beads_);
+  force_beads_.resize(number_of_beads_);
+  virial_beads_.resize(number_of_beads_);
 
-  std::vector<double*> position_beads_cpu(number_of_beads);
-  std::vector<double*> velocity_beads_cpu(number_of_beads);
-  std::vector<double*> potential_beads_cpu(number_of_beads);
-  std::vector<double*> force_beads_cpu(number_of_beads);
-  std::vector<double*> virial_beads_cpu(number_of_beads);
+  std::vector<double*> position_beads_cpu(number_of_beads_);
+  std::vector<double*> velocity_beads_cpu(number_of_beads_);
+  std::vector<double*> potential_beads_cpu(number_of_beads_);
+  std::vector<double*> force_beads_cpu(number_of_beads_);
+  std::vector<double*> virial_beads_cpu(number_of_beads_);
 
   if (atom.number_of_beads == 0) {
-    if (!thermostat_centroid) {
+    if (!thermostat_centroid_) {
       PRINT_INPUT_ERROR("Cannot use RPMD or TRPMD before PIMD\n.");
     }
-    atom.position_beads.resize(number_of_beads);
-    atom.velocity_beads.resize(number_of_beads);
-    atom.potential_beads.resize(number_of_beads);
-    atom.force_beads.resize(number_of_beads);
-    atom.virial_beads.resize(number_of_beads);
+    atom.position_beads.resize(number_of_beads_);
+    atom.velocity_beads.resize(number_of_beads_);
+    atom.potential_beads.resize(number_of_beads_);
+    atom.force_beads.resize(number_of_beads_);
+    atom.virial_beads.resize(number_of_beads_);
   } else {
-    if (atom.number_of_beads != number_of_beads) {
+    if (atom.number_of_beads != number_of_beads_) {
       PRINT_INPUT_ERROR("Cannot change the number of beads for PIMD runs\n.");
     }
   }
 
-  for (int k = 0; k < number_of_beads; ++k) {
+  for (int k = 0; k < number_of_beads_; ++k) {
     if (atom.number_of_beads == 0) {
-      atom.position_beads[k].resize(number_of_atoms * 3);
-      atom.velocity_beads[k].resize(number_of_atoms * 3);
-      atom.potential_beads[k].resize(number_of_atoms);
-      atom.force_beads[k].resize(number_of_atoms * 3);
-      atom.virial_beads[k].resize(number_of_atoms * 9);
+      atom.position_beads[k].resize(number_of_atoms_ * 3);
+      atom.velocity_beads[k].resize(number_of_atoms_ * 3);
+      atom.potential_beads[k].resize(number_of_atoms_);
+      atom.force_beads[k].resize(number_of_atoms_ * 3);
+      atom.virial_beads[k].resize(number_of_atoms_ * 9);
 
       atom.position_beads[k].copy_from_device(atom.position_per_atom.data());
       atom.velocity_beads[k].copy_from_device(atom.velocity_per_atom.data());
@@ -342,52 +342,52 @@ void Ensemble_PIMD::initialize(Atom& atom)
     virial_beads_cpu[k] = atom.virial_beads[k].data();
   }
 
-  atom.number_of_beads = number_of_beads;
+  atom.number_of_beads = number_of_beads_;
 
-  position_beads.copy_from_host(position_beads_cpu.data());
-  velocity_beads.copy_from_host(velocity_beads_cpu.data());
-  potential_beads.copy_from_host(potential_beads_cpu.data());
-  force_beads.copy_from_host(force_beads_cpu.data());
-  virial_beads.copy_from_host(virial_beads_cpu.data());
+  position_beads_.copy_from_host(position_beads_cpu.data());
+  velocity_beads_.copy_from_host(velocity_beads_cpu.data());
+  potential_beads_.copy_from_host(potential_beads_cpu.data());
+  force_beads_.copy_from_host(force_beads_cpu.data());
+  virial_beads_.copy_from_host(virial_beads_cpu.data());
 
-  transformation_matrix.resize(number_of_beads * number_of_beads);
-  std::vector<double> transformation_matrix_cpu(number_of_beads * number_of_beads);
-  double sqrt_factor_1 = sqrt(1.0 / number_of_beads);
-  double sqrt_factor_2 = sqrt(2.0 / number_of_beads);
-  for (int j = 1; j <= number_of_beads; ++j) {
+  transformation_matrix_.resize(number_of_beads_ * number_of_beads_);
+  std::vector<double> transformation_matrix_cpu(number_of_beads_ * number_of_beads_);
+  double sqrt_factor_1 = sqrt(1.0 / number_of_beads_);
+  double sqrt_factor_2 = sqrt(2.0 / number_of_beads_);
+  for (int j = 1; j <= number_of_beads_; ++j) {
     double sign_factor = (j % 2 == 0) ? 1.0 : -1.0;
-    for (int k = 0; k < number_of_beads; ++k) {
-      int jk = (j - 1) * number_of_beads + k;
-      double pi_factor = 2.0 * PI * j * k / number_of_beads;
+    for (int k = 0; k < number_of_beads_; ++k) {
+      int jk = (j - 1) * number_of_beads_ + k;
+      double pi_factor = 2.0 * PI * j * k / number_of_beads_;
       if (k == 0) {
         transformation_matrix_cpu[jk] = sqrt_factor_1;
-      } else if (k < number_of_beads / 2) {
+      } else if (k < number_of_beads_ / 2) {
         transformation_matrix_cpu[jk] = sqrt_factor_2 * cos(pi_factor);
-      } else if (k == number_of_beads / 2) {
+      } else if (k == number_of_beads_ / 2) {
         transformation_matrix_cpu[jk] = sqrt_factor_1 * sign_factor;
       } else {
         transformation_matrix_cpu[jk] = sqrt_factor_2 * sin(pi_factor);
       }
     }
   }
-  transformation_matrix.copy_from_host(transformation_matrix_cpu.data());
+  transformation_matrix_.copy_from_host(transformation_matrix_cpu.data());
 
-  if (use_eco_pimd) {
-    eco_mode_factors.resize(number_of_beads);
+  if (use_eco_pimd_) {
+    eco_mode_factors_.resize(number_of_beads_);
   }
 
-  position_normal.resize(number_of_atoms * number_of_beads * 3);
-  velocity_normal.resize(number_of_atoms * number_of_beads * 3);
+  position_normal_.resize(number_of_atoms_ * number_of_beads_ * 3);
+  velocity_normal_.resize(number_of_atoms_ * number_of_beads_ * 3);
 
-  curand_states.resize(number_of_atoms);
-  int grid_size = (number_of_atoms - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size, 128>>>(curand_states.data(), number_of_atoms, rand());
+  curand_states_.resize(number_of_atoms_);
+  int grid_size = (number_of_atoms_ - 1) / 128 + 1;
+  initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), number_of_atoms_, rand());
   GPU_CHECK_KERNEL
 }
 
 void Ensemble_PIMD::update_eco_modes()
 {
-  if (!use_eco_pimd) {
+  if (!use_eco_pimd_) {
     return;
   }
   if (!(temperature > 0.0) || !std::isfinite(temperature)) {
@@ -395,21 +395,21 @@ void Ensemble_PIMD::update_eco_modes()
   }
 
   const double temperature_tolerance = 1.0e-12 * std::max(1.0, std::fabs(temperature));
-  if (std::fabs(temperature - eco_last_temperature) <= temperature_tolerance) {
+  if (std::fabs(temperature - eco_last_temperature_) <= temperature_tolerance) {
     return;
   }
 
   // h*c/k_B in K cm; omega_max is supplied as a wavenumber in cm^-1.
   const double cm_to_kelvin = 1.4387768775039338;
-  const double x_max = cm_to_kelvin * eco_omega_max_cm1 / temperature;
+  const double x_max = cm_to_kelvin * eco_omega_max_cm1_ / temperature;
   Eco_PIMD_Result result =
-    find_eco_pimd_frequencies(number_of_beads, x_max, eco_independent_frequencies);
+    find_eco_pimd_frequencies(number_of_beads_, x_max, eco_independent_frequencies_);
 
-  eco_mode_factors.copy_from_host(result.mode_factors.data());
-  eco_independent_frequencies = std::move(result.independent_frequencies);
-  eco_last_temperature = temperature;
+  eco_mode_factors_.copy_from_host(result.mode_factors.data());
+  eco_independent_frequencies_ = std::move(result.independent_frequencies);
+  eco_last_temperature_ = temperature;
 
-  if (!eco_frequencies_reported) {
+  if (!eco_frequencies_reported_) {
     printf(
       "    Eco-PIMD frequencies: T=%g K, x_max=%g, RMSE(Trotter)=%g, "
       "RMSE(Eco)=%g, Newton iterations=%d.\n",
@@ -418,7 +418,7 @@ void Ensemble_PIMD::update_eco_modes()
       result.rmse_trotter,
       result.rmse_eco,
       result.number_of_iterations);
-    eco_frequencies_reported = true;
+    eco_frequencies_reported_ = true;
   }
 }
 
@@ -1182,55 +1182,55 @@ static __global__ void gpu_pressure_triclinic(
 
 void Ensemble_PIMD::langevin(const double time_step, Atom& atom)
 {
-  if (thermostat_internal) {
-    const dim3 grid((number_of_atoms - 1) / 64 + 1, number_of_beads);
+  if (thermostat_internal_) {
+    const dim3 grid((number_of_atoms_ - 1) / 64 + 1, number_of_beads_);
     gpu_langevin_forward<<<grid, 64>>>(
-      number_of_atoms,
-      number_of_beads,
-      transformation_matrix.data(),
-      velocity_beads.data(),
-      velocity_normal.data());
+      number_of_atoms_,
+      number_of_beads_,
+      transformation_matrix_.data(),
+      velocity_beads_.data(),
+      velocity_normal_.data());
     GPU_CHECK_KERNEL
 
-    // Reuse position_normal as random-number workspace.
-    gpu_langevin_generate_random<<<(number_of_atoms - 1) / 64 + 1, 64>>>(
-      thermostat_centroid,
-      number_of_atoms,
-      number_of_beads,
-      curand_states.data(),
-      position_normal.data());
+    // Reuse position_normal_ as random-number workspace.
+    gpu_langevin_generate_random<<<(number_of_atoms_ - 1) / 64 + 1, 64>>>(
+      thermostat_centroid_,
+      number_of_atoms_,
+      number_of_beads_,
+      curand_states_.data(),
+      position_normal_.data());
     GPU_CHECK_KERNEL
 
     gpu_langevin_thermostat<<<grid, 64>>>(
-      thermostat_centroid,
-      number_of_atoms,
-      number_of_beads,
+      thermostat_centroid_,
+      number_of_atoms_,
+      number_of_beads_,
       temperature,
       temperature_coupling,
-      omega_n,
-      use_eco_pimd,
-      use_eco_pimd ? eco_mode_factors.data() : nullptr,
+      omega_n_,
+      use_eco_pimd_,
+      use_eco_pimd_ ? eco_mode_factors_.data() : nullptr,
       time_step,
       atom.mass.data(),
-      position_normal.data(),
-      velocity_normal.data());
+      position_normal_.data(),
+      velocity_normal_.data());
     GPU_CHECK_KERNEL
 
     gpu_langevin_inverse<<<grid, 64>>>(
-      number_of_atoms,
-      number_of_beads,
-      transformation_matrix.data(),
-      velocity_normal.data(),
-      velocity_beads.data());
+      number_of_atoms_,
+      number_of_beads_,
+      transformation_matrix_.data(),
+      velocity_normal_.data(),
+      velocity_beads_.data());
     GPU_CHECK_KERNEL
 
-    gpu_find_momentum_beads<<<number_of_beads, 1024>>>(
-      number_of_atoms, atom.mass.data(), velocity_beads.data());
+    gpu_find_momentum_beads<<<number_of_beads_, 1024>>>(
+      number_of_atoms_, atom.mass.data(), velocity_beads_.data());
     GPU_CHECK_KERNEL
 
-    const dim3 momentum_grid((number_of_atoms - 1) / 64 + 1, number_of_beads);
+    const dim3 momentum_grid((number_of_atoms_ - 1) / 64 + 1, number_of_beads_);
     gpu_correct_momentum_beads<<<momentum_grid, 64>>>(
-      number_of_atoms, number_of_beads, velocity_beads.data());
+      number_of_atoms_, number_of_beads_, velocity_beads_.data());
     GPU_CHECK_KERNEL
   }
 }
@@ -1244,45 +1244,45 @@ void Ensemble_PIMD::compute1(
   Atom& atom,
   GPU_Vector<double>& thermo)
 {
-  omega_n = number_of_beads * K_B * temperature / HBAR;
+  omega_n_ = number_of_beads_ * K_B * temperature / HBAR;
   update_eco_modes();
 
   langevin(time_step, atom);
 
-  apply_pbc(box, number_of_atoms, number_of_beads, position_beads.data());
+  apply_pbc(box, number_of_atoms_, number_of_beads_, position_beads_.data());
 
-  const dim3 grid((number_of_atoms - 1) / 64 + 1, number_of_beads);
+  const dim3 grid((number_of_atoms_ - 1) / 64 + 1, number_of_beads_);
   gpu_half_kick<<<grid, 64>>>(
-    number_of_atoms,
-    number_of_beads,
+    number_of_atoms_,
+    number_of_beads_,
     time_step,
     atom.mass.data(),
-    force_beads.data(),
-    velocity_beads.data());
+    force_beads_.data(),
+    velocity_beads_.data());
   GPU_CHECK_KERNEL
 
   gpu_nve_forward<<<grid, 64>>>(
-    number_of_atoms,
-    number_of_beads,
-    omega_n,
-    use_eco_pimd,
-    use_eco_pimd ? eco_mode_factors.data() : nullptr,
+    number_of_atoms_,
+    number_of_beads_,
+    omega_n_,
+    use_eco_pimd_,
+    use_eco_pimd_ ? eco_mode_factors_.data() : nullptr,
     time_step,
-    transformation_matrix.data(),
-    position_beads.data(),
-    velocity_beads.data(),
-    position_normal.data(),
-    velocity_normal.data());
+    transformation_matrix_.data(),
+    position_beads_.data(),
+    velocity_beads_.data(),
+    position_normal_.data(),
+    velocity_normal_.data());
   GPU_CHECK_KERNEL
 
   gpu_nve_inverse<<<grid, 64>>>(
-    number_of_atoms,
-    number_of_beads,
-    transformation_matrix.data(),
-    position_normal.data(),
-    velocity_normal.data(),
-    position_beads.data(),
-    velocity_beads.data());
+    number_of_atoms_,
+    number_of_beads_,
+    transformation_matrix_.data(),
+    position_normal_.data(),
+    velocity_normal_.data(),
+    position_beads_.data(),
+    velocity_beads_.data());
   GPU_CHECK_KERNEL
 }
 
@@ -1296,32 +1296,32 @@ void Ensemble_PIMD::compute2(
   GPU_Vector<double>& thermo,
   Force& force)
 {
-  omega_n = number_of_beads * K_B * temperature / HBAR;
+  omega_n_ = number_of_beads_ * K_B * temperature / HBAR;
 
-  const dim3 grid((number_of_atoms - 1) / 64 + 1, number_of_beads);
+  const dim3 grid((number_of_atoms_ - 1) / 64 + 1, number_of_beads_);
   gpu_half_kick<<<grid, 64>>>(
-    number_of_atoms,
-    number_of_beads,
+    number_of_atoms_,
+    number_of_beads_,
     time_step,
     atom.mass.data(),
-    force_beads.data(),
-    velocity_beads.data());
+    force_beads_.data(),
+    velocity_beads_.data());
   GPU_CHECK_KERNEL
 
   langevin(time_step, atom);
 
-  apply_pbc(box, number_of_atoms, number_of_beads, position_beads.data());
+  apply_pbc(box, number_of_atoms_, number_of_beads_, position_beads_.data());
 
-  const dim3 average_block(PIMD_ATOM_TILE, number_of_beads);
-  const dim3 average_grid((number_of_atoms - 1) / PIMD_ATOM_TILE + 1);
+  const dim3 average_block(PIMD_ATOM_TILE, number_of_beads_);
+  const dim3 average_grid((number_of_atoms_ - 1) / PIMD_ATOM_TILE + 1);
   gpu_average<<<average_grid, average_block>>>(
-    number_of_atoms,
-    number_of_beads,
-    position_beads.data(),
-    velocity_beads.data(),
-    potential_beads.data(),
-    force_beads.data(),
-    virial_beads.data(),
+    number_of_atoms_,
+    number_of_beads_,
+    position_beads_.data(),
+    velocity_beads_.data(),
+    potential_beads_.data(),
+    force_beads_.data(),
+    virial_beads_.data(),
     atom.position_per_atom.data(),
     atom.velocity_per_atom.data(),
     atom.potential_per_atom.data(),
@@ -1329,81 +1329,81 @@ void Ensemble_PIMD::compute2(
     atom.virial_per_atom.data());
   GPU_CHECK_KERNEL
 
-  const dim3 virial_block(PIMD_VIRIAL_ATOM_TILE, number_of_beads);
-  const dim3 virial_grid((number_of_atoms - 1) / PIMD_VIRIAL_ATOM_TILE + 1);
+  const dim3 virial_block(PIMD_VIRIAL_ATOM_TILE, number_of_beads_);
+  const dim3 virial_grid((number_of_atoms_ - 1) / PIMD_VIRIAL_ATOM_TILE + 1);
   gpu_find_kinetic_energy_virial_part<<<virial_grid, virial_block>>>(
-    number_of_atoms,
-    number_of_beads,
-    position_beads.data(),
-    force_beads.data(),
+    number_of_atoms_,
+    number_of_beads_,
+    position_beads_.data(),
+    force_beads_.data(),
     atom.position_per_atom.data(),
-    kinetic_energy_virial_part.data(),
+    kinetic_energy_virial_part_.data(),
     atom.virial_per_atom.data());
   GPU_CHECK_KERNEL
 
   gpu_find_sum_1024<<<1024, 128>>>(
-    number_of_atoms,
-    kinetic_energy_virial_part.data(),
+    number_of_atoms_,
+    kinetic_energy_virial_part_.data(),
     atom.potential_per_atom.data(),
     atom.virial_per_atom.data(),
-    sum_1024.data());
+    sum_1024_.data());
   GPU_CHECK_KERNEL
 
   gpu_find_thermo<<<8, 1024>>>(
-    box.get_volume(), number_of_atoms * K_B * temperature, sum_1024.data(), thermo.data());
+    box.get_volume(), number_of_atoms_ * K_B * temperature, sum_1024_.data(), thermo.data());
   GPU_CHECK_KERNEL
 
   if (num_target_pressure_components == 1) {
     double scale_factor;
     cpu_pressure_isotropic(
-      rng,
-      use_scr_barostat,
+      rng_,
+      use_scr_barostat_,
       box,
       temperature,
       target_pressure,
       pressure_coupling,
       thermo.data(),
       scale_factor);
-    gpu_pressure_isotropic<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-      number_of_atoms,
-      number_of_beads,
+    gpu_pressure_isotropic<<<(number_of_atoms_ - 1) / 128 + 1, 128>>>(
+      number_of_atoms_,
+      number_of_beads_,
       scale_factor,
-      position_beads.data(),
+      position_beads_.data(),
       atom.position_per_atom.data());
   } else if (num_target_pressure_components == 3) {
     double scale_factor[3];
     cpu_pressure_orthogonal(
-      rng,
-      use_scr_barostat,
+      rng_,
+      use_scr_barostat_,
       box,
       temperature,
       target_pressure,
       pressure_coupling,
       thermo.data(),
       scale_factor);
-    gpu_pressure_orthogonal<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-      number_of_atoms,
-      number_of_beads,
+    gpu_pressure_orthogonal<<<(number_of_atoms_ - 1) / 128 + 1, 128>>>(
+      number_of_atoms_,
+      number_of_beads_,
       scale_factor[0],
       scale_factor[1],
       scale_factor[2],
-      position_beads.data(),
+      position_beads_.data(),
       atom.position_per_atom.data());
     GPU_CHECK_KERNEL
   } else if (num_target_pressure_components == 6) {
     double mu[9];
     cpu_pressure_triclinic(
-      rng,
-      use_scr_barostat,
+      rng_,
+      use_scr_barostat_,
       box,
       temperature,
       target_pressure,
       pressure_coupling,
       thermo.data(),
       mu);
-    gpu_pressure_triclinic<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-      number_of_atoms,
-      number_of_beads,
+    gpu_pressure_triclinic<<<(number_of_atoms_ - 1) / 128 + 1, 128>>>(
+      number_of_atoms_,
+      number_of_beads_,
       mu[0],
       mu[1],
       mu[2],
@@ -1413,7 +1413,7 @@ void Ensemble_PIMD::compute2(
       mu[6],
       mu[7],
       mu[8],
-      position_beads.data(),
+      position_beads_.data(),
       atom.position_per_atom.data());
   }
 }

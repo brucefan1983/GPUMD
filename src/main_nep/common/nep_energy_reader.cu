@@ -38,7 +38,7 @@ void NEP_Energy_Reader::read_structure(const XYZ_Record& record, Structure& stru
 
 bool NEP_Energy_Reader::uses_grouped_batches() const
 {
-  return para.prediction == 0 && energy_parameters.lambda_d > 0.0f;
+  return para_.prediction == 0 && energy_parameters_.lambda_d > 0.0f;
 }
 
 void NEP_Energy_Reader::prepare_train(
@@ -47,32 +47,32 @@ void NEP_Energy_Reader::prepare_train(
   int& num_batches,
   std::vector<int>& batch_sizes)
 {
-  if (para.prediction == 0) {
-    if (para.energy_reference.empty()) {
+  if (para_.prediction == 0) {
+    if (para_.energy_reference.empty()) {
       int rank;
       std::string error;
       if (!fit_nep_energy_reference(
-            structures, para.num_types, para.energy_reference, rank, error)) {
+            structures, para_.num_types, para_.energy_reference, rank, error)) {
         PRINT_INPUT_ERROR(error.c_str());
       }
-      printf("Energy reference fit rank = %d of %d.\n", rank, para.num_types);
+      printf("Energy reference fit rank = %d of %d.\n", rank, para_.num_types);
     } else {
       printf("Inherited fixed energy references from nep.restart.\n");
     }
-    for (int t = 0; t < para.num_types; ++t) {
+    for (int t = 0; t < para_.num_types; ++t) {
       printf(
         "Energy reference for %s = %.17g eV.\n",
-        para.elements[t].c_str(),
-        para.energy_reference[t]);
+        para_.elements[t].c_str(),
+        para_.energy_reference[t]);
     }
   }
-  energy_difference.read_train(
-    energy_parameters, structures, batch_size, num_batches, batch_sizes, *this);
+  energy_difference_.read_train(
+    energy_parameters_, structures, batch_size, num_batches, batch_sizes, *this);
 }
 
 void NEP_Energy_Reader::prepare_test(const std::vector<Structure>& structures, bool has_test_set)
 {
-  energy_difference.read_test(energy_parameters, structures, has_test_set, *this);
+  energy_difference_.read_test(energy_parameters_, structures, has_test_set, *this);
 }
 
 void NEP_Energy_Reader::prepare_dataset(Dataset& dataset)
@@ -82,8 +82,8 @@ void NEP_Energy_Reader::prepare_dataset(Dataset& dataset)
     num_virial_configurations += structure.has_virial;
   }
   printf("Number of configurations having virial = %d.\n", num_virial_configurations);
-  if (energy_parameters.has_ediff_combinations) {
-    energy_difference.prepare_dataset(dataset);
+  if (energy_parameters_.has_ediff_combinations) {
+    energy_difference_.prepare_dataset(dataset);
   }
 }
 

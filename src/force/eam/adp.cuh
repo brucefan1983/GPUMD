@@ -88,7 +88,7 @@ public:
   void ensure_capacity(int number_of_atoms);
 
 protected:
-  ADP_Data adp_data;
+  ADP_Data adp_data_;
 
   // File reading and initialization
   void read_adp_file(const char* file_potential);

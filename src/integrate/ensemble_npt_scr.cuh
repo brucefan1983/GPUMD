@@ -50,7 +50,7 @@ public:
     Force& force) override;
 
 protected:
-  std::mt19937 rng;
+  std::mt19937 rng_;
   void initialize_rng();
 
 private:

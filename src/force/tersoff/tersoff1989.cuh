@@ -50,9 +50,9 @@ public:
     const float) override;
 
 protected:
-  Tersoff1989_Parameters ters0;
-  Tersoff1989_Parameters ters1;
-  Tersoff1989_Parameters ters2;
-  Tersoff1989_Data tersoff_data;
-  NeighborManager neighbor_manager;
+  Tersoff1989_Parameters ters0_;
+  Tersoff1989_Parameters ters1_;
+  Tersoff1989_Parameters ters2_;
+  Tersoff1989_Data tersoff_data_;
+  NeighborManager neighbor_manager_;
 };

@@ -76,39 +76,39 @@ public:
 
 private:
 #ifndef USE_GRAPHENE_TB
-  TB tb;
+  TB tb_;
 #endif
-  bool compute = false;
-  int number_of_atoms;
-  int number_of_orbitals;
-  int transport_direction;
-  int number_of_moments;
-  int number_of_energy_points;
-  int number_of_steps;
-  double maximum_energy;
-  double time_step;
+  bool compute_ = false;
+  int number_of_atoms_;
+  int number_of_orbitals_;
+  int transport_direction_;
+  int number_of_moments_;
+  int number_of_energy_points_;
+  int number_of_steps_;
+  double maximum_energy_;
+  double time_step_;
 
   GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count;
-  GPU_Vector<int> cell_count_sum;
-  GPU_Vector<int> cell_contents;
-  GPU_Vector<int> NN_atom;
-  GPU_Vector<int> NL_atom;
-  GPU_Vector<int> NN;
-  GPU_Vector<int> NL;
+  GPU_Vector<int> cell_count_;
+  GPU_Vector<int> cell_count_sum_;
+  GPU_Vector<int> cell_contents_;
+  GPU_Vector<int> NN_atom_;
+  GPU_Vector<int> NL_atom_;
+  GPU_Vector<int> NN_;
+  GPU_Vector<int> NL_;
 
-  GPU_Vector<double> xx;
-  GPU_Vector<double> Hr;
-  GPU_Vector<double> Hi;
-  GPU_Vector<double> U;
+  GPU_Vector<double> xx_;
+  GPU_Vector<double> Hr_;
+  GPU_Vector<double> Hi_;
+  GPU_Vector<double> U_;
 
-  GPU_Vector<double> slr;
-  GPU_Vector<double> sli;
-  GPU_Vector<double> srr;
-  GPU_Vector<double> sri;
-  GPU_Vector<double> scr;
-  GPU_Vector<double> sci;
+  GPU_Vector<double> slr_;
+  GPU_Vector<double> sli_;
+  GPU_Vector<double> srr_;
+  GPU_Vector<double> sri_;
+  GPU_Vector<double> scr_;
+  GPU_Vector<double> sci_;
 
-  std::vector<double> E;
-  std::vector<double> sigma;
+  std::vector<double> E_;
+  std::vector<double> sigma_;
 };

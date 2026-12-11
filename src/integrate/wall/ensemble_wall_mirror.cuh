@@ -58,9 +58,9 @@ public:
   void init(Box& box, Atom& atom);
 
 protected:
-  double mirror_pos_left;
-  double vp;
-  std::vector<double> thermo_cpu;
-  GPU_Vector<bool> gpu_right_wall_list;
-  double thickness = 20;
+  double mirror_pos_left_;
+  double vp_;
+  std::vector<double> thermo_cpu_;
+  GPU_Vector<bool> gpu_right_wall_list_;
+  double thickness_ = 20;
 };

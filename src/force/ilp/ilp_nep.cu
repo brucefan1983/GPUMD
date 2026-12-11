@@ -71,23 +71,23 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
     PRINT_SCANF_ERROR(count, 1, "Reading error for ILP potential.");
     printf(" %s", atom_symbol);
     ilp_elements[n] = atom_symbol;
-    sublayer_flag_cpu[n] = check_sublayer(atom_symbol);
-    if (sublayer_flag_cpu[n]) {
+    sublayer_flag_cpu_[n] = check_sublayer(atom_symbol);
+    if (sublayer_flag_cpu_[n]) {
       printf("(sublayer)");
     }
   }
   printf("\n");
   // cp sublayer flags to gpu
-  sublayer_flag_gpu.resize(MAX_TYPE_ILP_NEP);
-  sublayer_flag_gpu.copy_from_host(sublayer_flag_cpu);
+  sublayer_flag_gpu_.resize(MAX_TYPE_ILP_NEP);
+  sublayer_flag_gpu_.copy_from_host(sublayer_flag_cpu_);
 
   // read ILP group method
   PRINT_SCANF_ERROR(
-    fscanf(fid_ilp, "%d", &ilp_group_method), 1, "Reading error for ILP group method.");
-  printf("Use group method %d to identify molecule for ILP.\n", ilp_group_method);
+    fscanf(fid_ilp, "%d", &ilp_group_method_), 1, "Reading error for ILP group method.");
+  printf("Use group method %d to identify molecule for ILP.\n", ilp_group_method_);
   PRINT_SCANF_ERROR(
-    fscanf(fid_ilp, "%d", &ilp_sub_group_method), 1, "Reading error for ILP group method.");
-  printf("Use group method %d to identify molecule(sublayer) for ILP.\n", ilp_sub_group_method);
+    fscanf(fid_ilp, "%d", &ilp_sub_group_method_), 1, "Reading error for ILP group method.");
+  printf("Use group method %d to identify molecule(sublayer) for ILP.\n", ilp_sub_group_method_);
 
   // read ILP parameters
   float beta, alpha, delta, epsilon, C, d, sR;
@@ -112,21 +112,21 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
         &rcut_global);
       PRINT_SCANF_ERROR(count, 12, "Reading error for ILP potential.");
 
-      ilp_para.C[n][m] = C;
-      ilp_para.C_6[n][m] = C6;
-      ilp_para.d[n][m] = d;
-      ilp_para.d_Seff[n][m] = d / sR / reff;
-      ilp_para.epsilon[n][m] = epsilon;
-      ilp_para.z0[n][m] = beta;
-      ilp_para.lambda[n][m] = alpha / beta;
-      ilp_para.delta2inv[n][m] = 1.0 / (delta * delta);
-      ilp_para.S[n][m] = S;
-      ilp_para.rcutsq_ilp[n][m] = rcut_ilp * rcut_ilp;
-      ilp_para.rcut_global[n][m] = rcut_global;
+      ilp_para_.C[n][m] = C;
+      ilp_para_.C_6[n][m] = C6;
+      ilp_para_.d[n][m] = d;
+      ilp_para_.d_Seff[n][m] = d / sR / reff;
+      ilp_para_.epsilon[n][m] = epsilon;
+      ilp_para_.z0[n][m] = beta;
+      ilp_para_.lambda[n][m] = alpha / beta;
+      ilp_para_.delta2inv[n][m] = 1.0 / (delta * delta);
+      ilp_para_.S[n][m] = S;
+      ilp_para_.rcutsq_ilp[n][m] = rcut_ilp * rcut_ilp;
+      ilp_para_.rcut_global[n][m] = rcut_global;
       float meV = 1e-3 * S;
-      ilp_para.C[n][m] *= meV;
-      ilp_para.C_6[n][m] *= meV;
-      ilp_para.epsilon[n][m] *= meV;
+      ilp_para_.C[n][m] *= meV;
+      ilp_para_.C_6[n][m] *= meV;
+      ilp_para_.epsilon[n][m] *= meV;
 
       if (rc < rcut_global)
         rc = rcut_global;
@@ -135,26 +135,26 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
 
   // read NEP group method from nep map file
   PRINT_SCANF_ERROR(
-    fscanf(fid_nep_map, "%d", &nep_group_method), 1, "Reading error for NEP group method.");
-  printf("Use group method %d to identify molecule for NEP.\n", nep_group_method);
+    fscanf(fid_nep_map, "%d", &nep_group_method_), 1, "Reading error for NEP group method.");
+  printf("Use group method %d to identify molecule for NEP.\n", nep_group_method_);
 
   // read the number of NEP file
   PRINT_SCANF_ERROR(
-    fscanf(fid_nep_map, "%d", &num_nep), 1, "Reading error for the number of NEP file.");
-  printf("NEP file number: %d\n", num_nep);
+    fscanf(fid_nep_map, "%d", &num_nep_), 1, "Reading error for the number of NEP file.");
+  printf("NEP file number: %d\n", num_nep_);
 
   // init parameter vectors
-  parambs.resize(num_nep);
-  annmbs.resize(num_nep);
-  max_nep_rc = 0.0;
-  std::vector<double> reference(num_nep * num_types, 0.0);
+  parambs_.resize(num_nep_);
+  annmbs_.resize(num_nep_);
+  max_nep_rc_ = 0.0;
+  std::vector<double> reference(num_nep_ * num_types, 0.0);
 
   // init type map cpu
-  type_map_cpu.resize(num_types * num_nep, -1);
+  type_map_cpu_.resize(num_types * num_nep_, -1);
 
   // read NEP parameter from each NEP file
   std::vector<std::vector<float>> all_ann_para({}); // save paras
-  for (int i = 0; i < num_nep; ++i) {
+  for (int i = 0; i < num_nep_; ++i) {
     printf("\nReading NEP %d.\n", i);
     char nep_file[100];
     int count = fscanf(fid_nep_map, "%s", nep_file);
@@ -176,17 +176,19 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
     if (model.has_multiple_cutoffs) {
       PRINT_INPUT_ERROR("ILP_NEP supports only uniform NEP cutoffs.");
     }
-    parambs[i].num_types = model.num_types;
+    parambs_[i].num_types = model.num_types;
 
-    if (parambs[i].num_types == 1) {
+    if (parambs_[i].num_types == 1) {
       printf(
-        "Use the NEP%d potential with %d atom type.\n", parambs[i].version, parambs[i].num_types);
+        "Use the NEP%d potential with %d atom type.\n", parambs_[i].version, parambs_[i].num_types);
     } else {
       printf(
-        "Use the NEP%d potential with %d atom types.\n", parambs[i].version, parambs[i].num_types);
+        "Use the NEP%d potential with %d atom types.\n",
+        parambs_[i].version,
+        parambs_[i].num_types);
     }
 
-    for (int n = 0; n < parambs[i].num_types; ++n) {
+    for (int n = 0; n < parambs_[i].num_types; ++n) {
       int atomic_number = 0;
       for (int m = 0; m < NUM_ELEMENTS; ++m) {
         if (model.elements[n] == ELEMENTS[m]) {
@@ -204,83 +206,83 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
       //   nep 1 element                          null  N(1)  B(0)
       for (int m = 0; m < num_types; ++m) {
         if (model.elements[n] == ilp_elements[m]) {
-          type_map_cpu[m + i * num_types] = n;
+          type_map_cpu_[m + i * num_types] = n;
           reference[m + i * num_types] = model.energy_reference[n];
         }
       }
     }
 
-    parambs[i].rc_radial = model.rc_radial[0];
-    parambs[i].rc_angular = model.rc_angular[0];
-    printf("    radial cutoff = %g A.\n", parambs[i].rc_radial);
-    printf("    angular cutoff = %g A.\n", parambs[i].rc_angular);
-    max_nep_rc = std::max(max_nep_rc, parambs[i].rc_radial);
+    parambs_[i].rc_radial = model.rc_radial[0];
+    parambs_[i].rc_angular = model.rc_angular[0];
+    printf("    radial cutoff = %g A.\n", parambs_[i].rc_radial);
+    printf("    angular cutoff = %g A.\n", parambs_[i].rc_angular);
+    max_nep_rc_ = std::max(max_nep_rc_, parambs_[i].rc_radial);
 
     printf("    MN_radial = %d.\n", model.max_radial);
-    parambs[i].MN_radial = int(ceil(model.max_radial * 1.25));
-    parambs[i].MN_angular = int(ceil(model.max_angular * 1.25));
-    max_MN_radial = std::max(max_MN_radial, parambs[i].MN_radial);
-    max_MN_angular = std::max(max_MN_angular, parambs[i].MN_angular);
-    printf("    enlarged MN_radial = %d.\n", parambs[i].MN_radial);
-    printf("    enlarged MN_angular = %d.\n", parambs[i].MN_angular);
+    parambs_[i].MN_radial = int(ceil(model.max_radial * 1.25));
+    parambs_[i].MN_angular = int(ceil(model.max_angular * 1.25));
+    max_MN_radial_ = std::max(max_MN_radial_, parambs_[i].MN_radial);
+    max_MN_angular_ = std::max(max_MN_angular_, parambs_[i].MN_angular);
+    printf("    enlarged MN_radial = %d.\n", parambs_[i].MN_radial);
+    printf("    enlarged MN_angular = %d.\n", parambs_[i].MN_angular);
 
-    parambs[i].n_max_radial = model.n_max_radial;
-    parambs[i].n_max_angular = model.n_max_angular;
-    max_n_max_angular = std::max(max_n_max_angular, parambs[i].n_max_angular);
-    printf("    n_max_radial = %d.\n", parambs[i].n_max_radial);
-    printf("    n_max_angular = %d.\n", parambs[i].n_max_angular);
+    parambs_[i].n_max_radial = model.n_max_radial;
+    parambs_[i].n_max_angular = model.n_max_angular;
+    max_n_max_angular_ = std::max(max_n_max_angular_, parambs_[i].n_max_angular);
+    printf("    n_max_radial = %d.\n", parambs_[i].n_max_radial);
+    printf("    n_max_angular = %d.\n", parambs_[i].n_max_angular);
 
-    parambs[i].basis_size_radial = model.basis_size_radial;
-    parambs[i].basis_size_angular = model.basis_size_angular;
-    printf("    basis_size_radial = %d.\n", parambs[i].basis_size_radial);
-    printf("    basis_size_angular = %d.\n", parambs[i].basis_size_angular);
+    parambs_[i].basis_size_radial = model.basis_size_radial;
+    parambs_[i].basis_size_angular = model.basis_size_angular;
+    printf("    basis_size_radial = %d.\n", parambs_[i].basis_size_radial);
+    printf("    basis_size_angular = %d.\n", parambs_[i].basis_size_angular);
 
-    parambs[i].L_max = model.L_max;
-    parambs[i].has_q_222 = model.has_q_222;
-    parambs[i].has_q_1111 = model.has_q_1111;
-    parambs[i].has_q_112 = model.has_q_112;
-    parambs[i].has_q_123 = model.has_q_123;
-    parambs[i].has_q_233 = model.has_q_233;
-    parambs[i].has_q_134 = model.has_q_134;
-    parambs[i].num_L = parambs[i].L_max + model.has_q_222 + model.has_q_1111 + model.has_q_112 +
-                       model.has_q_123 + model.has_q_233 + model.has_q_134;
-    parambs[i].dim_angular = model.layout.dim_angular;
-    printf("    l_max_3body = %d.\n", parambs[i].L_max);
-    printf("    has_q_222 = %d.\n", parambs[i].has_q_222);
-    printf("    has_q_1111 = %d.\n", parambs[i].has_q_1111);
-    printf("    has_q_112 = %d.\n", parambs[i].has_q_112);
-    printf("    has_q_123 = %d.\n", parambs[i].has_q_123);
-    printf("    has_q_233 = %d.\n", parambs[i].has_q_233);
-    printf("    has_q_134 = %d.\n", parambs[i].has_q_134);
+    parambs_[i].L_max = model.L_max;
+    parambs_[i].has_q_222 = model.has_q_222;
+    parambs_[i].has_q_1111 = model.has_q_1111;
+    parambs_[i].has_q_112 = model.has_q_112;
+    parambs_[i].has_q_123 = model.has_q_123;
+    parambs_[i].has_q_233 = model.has_q_233;
+    parambs_[i].has_q_134 = model.has_q_134;
+    parambs_[i].num_L = parambs_[i].L_max + model.has_q_222 + model.has_q_1111 + model.has_q_112 +
+                        model.has_q_123 + model.has_q_233 + model.has_q_134;
+    parambs_[i].dim_angular = model.layout.dim_angular;
+    printf("    l_max_3body = %d.\n", parambs_[i].L_max);
+    printf("    has_q_222 = %d.\n", parambs_[i].has_q_222);
+    printf("    has_q_1111 = %d.\n", parambs_[i].has_q_1111);
+    printf("    has_q_112 = %d.\n", parambs_[i].has_q_112);
+    printf("    has_q_123 = %d.\n", parambs_[i].has_q_123);
+    printf("    has_q_233 = %d.\n", parambs_[i].has_q_233);
+    printf("    has_q_134 = %d.\n", parambs_[i].has_q_134);
 
-    annmbs[i].num_neurons1 = model.num_neurons1;
-    annmbs[i].dim = model.layout.dim;
-    max_dim = std::max(max_dim, annmbs[i].dim);
-    printf("    ANN = %d-%d-1.\n", annmbs[i].dim, annmbs[i].num_neurons1);
+    annmbs_[i].num_neurons1 = model.num_neurons1;
+    annmbs_[i].dim = model.layout.dim;
+    max_dim_ = std::max(max_dim_, annmbs_[i].dim);
+    printf("    ANN = %d-%d-1.\n", annmbs_[i].dim, annmbs_[i].num_neurons1);
 
-    parambs[i].rcinv_radial = 1.0f / parambs[i].rc_radial;
-    parambs[i].rcinv_angular = 1.0f / parambs[i].rc_angular;
-    parambs[i].num_types_sq = parambs[i].num_types * parambs[i].num_types;
+    parambs_[i].rcinv_radial = 1.0f / parambs_[i].rc_radial;
+    parambs_[i].rcinv_angular = 1.0f / parambs_[i].rc_angular;
+    parambs_[i].num_types_sq = parambs_[i].num_types * parambs_[i].num_types;
 
-    annmbs[i].num_para_ann = model.layout.number_of_variables_ann;
-    annmbs[i].num_para = model.layout.number_of_variables;
+    annmbs_[i].num_para_ann = model.layout.number_of_variables_ann;
+    annmbs_[i].num_para = model.layout.number_of_variables;
     const int num_para_descriptor = model.layout.number_of_variables_descriptor;
-    printf("    number of neural network parameters = %d.\n", annmbs[i].num_para_ann);
+    printf("    number of neural network parameters = %d.\n", annmbs_[i].num_para_ann);
     printf("    number of descriptor parameters = %d.\n", num_para_descriptor);
-    printf("    total number of parameters = %d.\n", annmbs[i].num_para);
+    printf("    total number of parameters = %d.\n", annmbs_[i].num_para);
 
-    parambs[i].num_c_radial =
-      parambs[i].num_types_sq * (parambs[i].n_max_radial + 1) * (parambs[i].basis_size_radial + 1);
+    parambs_[i].num_c_radial = parambs_[i].num_types_sq * (parambs_[i].n_max_radial + 1) *
+                               (parambs_[i].basis_size_radial + 1);
 
     // Descriptor coefficients already use the type-pair-major layout required by ILP_NEP.
     all_ann_para.push_back(model.parameters);
-    for (int d = 0; d < annmbs[i].dim; ++d) {
-      parambs[i].q_scaler[d] = model.q_scaler[d];
+    for (int d = 0; d < annmbs_[i].dim; ++d) {
+      parambs_[i].q_scaler[d] = model.q_scaler[d];
     }
   }
 
   // check ilp rc and nep rc, make sure ilp's larger than nep's
-  if (max_nep_rc > rc) {
+  if (max_nep_rc_ > rc) {
     printf("ERROR: Please make sure cutoff of ILP is larger than it of NEP.\n");
     exit(1);
   }
@@ -289,217 +291,217 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
   int num_nep_group = 0;
   PRINT_SCANF_ERROR(
     fscanf(fid_nep_map, "%d", &num_nep_group), 1, "Reading error for the number of nep group.");
-  nep_map_cpu.resize(num_nep_group);
+  nep_map_cpu_.resize(num_nep_group);
   for (int i = 0; i < num_nep_group; ++i) {
     int nep_i = 0; // which nep this group use
     int count = fscanf(fid_nep_map, "%d", &nep_i);
     PRINT_SCANF_ERROR(count, 1, "reading error for nep number of group.");
-    if (nep_i >= num_nep) {
-      if (num_nep == 1) {
+    if (nep_i >= num_nep_) {
+      if (num_nep_ == 1) {
         printf(
           "There is only 1 nep file, but you set group %d of group method %d \
         to nep %d",
           i,
-          nep_group_method,
+          nep_group_method_,
           nep_i);
       } else {
         printf(
           "There are %d nep files, but you set group %d of group method %d \
         to nep %d",
-          num_nep,
+          num_nep_,
           i,
-          nep_group_method,
+          nep_group_method_,
           nep_i);
       }
       exit(1);
     }
-    nep_map_cpu[i] = nep_i;
-    printf("group %d of group method %d uses NEP %d.\n", i, nep_group_method, nep_i);
+    nep_map_cpu_[i] = nep_i;
+    printf("group %d of group method %d uses NEP %d.\n", i, nep_group_method_, nep_i);
   }
   // cp two maps to gpu
-  nep_map.resize(num_nep_group);
-  type_map.resize(num_types * num_nep);
-  nep_map.copy_from_host(nep_map_cpu.data());
-  type_map.copy_from_host(type_map_cpu.data());
+  nep_map_.resize(num_nep_group);
+  type_map_.resize(num_types * num_nep_);
+  nep_map_.copy_from_host(nep_map_cpu_.data());
+  type_map_.copy_from_host(type_map_cpu_.data());
 
   // initialize ilp neighbor lists and some temp vectors
   int max_neighbor_number = std::min(num_atoms, CUDA_MAX_NL_ILP_NEP_TMD);
-  ilp_data.NN.resize(num_atoms);
-  ilp_data.NL.resize(num_atoms * max_neighbor_number);
-  ilp_data.cell_count.resize(num_atoms);
-  ilp_data.cell_count_sum.resize(num_atoms);
-  ilp_data.cell_contents.resize(num_atoms);
+  ilp_data_.NN.resize(num_atoms);
+  ilp_data_.NL.resize(num_atoms * max_neighbor_number);
+  ilp_data_.cell_count.resize(num_atoms);
+  ilp_data_.cell_count_sum.resize(num_atoms);
+  ilp_data_.cell_contents.resize(num_atoms);
 
   // init ilp neighbor list
-  ilp_data.ilp_NN.resize(num_atoms);
-  ilp_data.ilp_NL.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
-  ilp_data.reduce_NL.resize(num_atoms * max_neighbor_number);
+  ilp_data_.ilp_NN.resize(num_atoms);
+  ilp_data_.ilp_NL.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
+  ilp_data_.reduce_NL.resize(num_atoms * max_neighbor_number);
 
-  ilp_data.f12x.resize(num_atoms * max_neighbor_number);
-  ilp_data.f12y.resize(num_atoms * max_neighbor_number);
-  ilp_data.f12z.resize(num_atoms * max_neighbor_number);
+  ilp_data_.f12x.resize(num_atoms * max_neighbor_number);
+  ilp_data_.f12y.resize(num_atoms * max_neighbor_number);
+  ilp_data_.f12z.resize(num_atoms * max_neighbor_number);
 
-  ilp_data.f12x_ilp_neigh.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
-  ilp_data.f12y_ilp_neigh.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
-  ilp_data.f12z_ilp_neigh.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
+  ilp_data_.f12x_ilp_neigh.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
+  ilp_data_.f12y_ilp_neigh.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
+  ilp_data_.f12z_ilp_neigh.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
 
   // init constant cutoff coeff
   float h_tap_coeff[8] = {1.0f, 0.0f, 0.0f, 0.0f, -35.0f, 84.0f, -70.0f, 20.0f};
   CHECK(gpuMemcpyToSymbol(Tap_coeff, h_tap_coeff, 8 * sizeof(float)));
 
   // initialize nep neighbor lists
-  nep_data.f12x.resize(num_atoms * max_MN_angular);
-  nep_data.f12y.resize(num_atoms * max_MN_angular);
-  nep_data.f12z.resize(num_atoms * max_MN_angular);
-  nep_data.NN_radial.resize(num_atoms);
-  nep_data.NL_radial.resize(num_atoms * max_MN_radial);
-  nep_data.NN_angular.resize(num_atoms);
-  nep_data.NL_angular.resize(num_atoms * max_MN_angular);
-  nep_data.Fp.resize(num_atoms * max_dim);
-  nep_data.sum_fxyz.resize(num_atoms * (max_n_max_angular + 1) * NUM_OF_ABC);
-  nep_data.cpu_NN_radial.resize(num_atoms);
-  nep_data.cpu_NN_angular.resize(num_atoms);
+  nep_data_.f12x.resize(num_atoms * max_MN_angular_);
+  nep_data_.f12y.resize(num_atoms * max_MN_angular_);
+  nep_data_.f12z.resize(num_atoms * max_MN_angular_);
+  nep_data_.NN_radial.resize(num_atoms);
+  nep_data_.NL_radial.resize(num_atoms * max_MN_radial_);
+  nep_data_.NN_angular.resize(num_atoms);
+  nep_data_.NL_angular.resize(num_atoms * max_MN_angular_);
+  nep_data_.Fp.resize(num_atoms * max_dim_);
+  nep_data_.sum_fxyz.resize(num_atoms * (max_n_max_angular_ + 1) * NUM_OF_ABC);
+  nep_data_.cpu_NN_radial.resize(num_atoms);
+  nep_data_.cpu_NN_angular.resize(num_atoms);
 
-  energy_reference.resize(reference.size());
-  energy_reference.copy_from_host(reference.data());
+  energy_reference_.resize(reference.size());
+  energy_reference_.copy_from_host(reference.data());
 
   // updata nep parameters and ann parameters
   // calc buffer size
-  int parambs_size = num_nep * (H_PAR_OFFSET)*SIZEOF_INT;
-  int annmbs_size = num_nep * (H_ANN_OFFSET)*SIZEOF_INT;
-  for (int i = 0; i < num_nep; ++i) {
+  int parambs_size = num_nep_ * (H_PAR_OFFSET)*SIZEOF_INT;
+  int annmbs_size = num_nep_ * (H_ANN_OFFSET)*SIZEOF_INT;
+  for (int i = 0; i < num_nep_; ++i) {
     // add q_scaler buffer
-    parambs_size += annmbs[i].dim * SIZEOF_INT;
+    parambs_size += annmbs_[i].dim * SIZEOF_INT;
     // add w0, b0, w1, c buffer
-    annmbs_size += (annmbs[i].num_para - 1) * SIZEOF_INT; // rm b1
+    annmbs_size += (annmbs_[i].num_para - 1) * SIZEOF_INT; // rm b1
   }
   int all_para_size = parambs_size + annmbs_size;
 
   // init buffers in cpu and gpu
   char* para_buffer_cpu = (char*)malloc(all_para_size);
-  nep_data.para_buffer_gpu.resize(all_para_size);
-  char* para_buffer_gpu = nep_data.para_buffer_gpu.data();
+  nep_data_.para_buffer_gpu.resize(all_para_size);
+  char* para_buffer_gpu = nep_data_.para_buffer_gpu.data();
 
   // save head pointers
-  h_parambs = para_buffer_gpu;
-  h_annmbs = h_parambs + num_nep * H_PAR_OFFSET * SIZEOF_INT;
+  h_parambs_ = para_buffer_gpu;
+  h_annmbs_ = h_parambs_ + num_nep_ * H_PAR_OFFSET * SIZEOF_INT;
 
   // set parameters data in cpu buffer
   int* para_buf_w = (int*)para_buffer_cpu; // a write ptr to cpu buffer
   int* para_buf_ptrw = para_buf_w;         // a write ptr to write the ptrs of para
 
-  // parambs head
-  for (int i = 0; i < num_nep; ++i) {
-    memcpy(para_buf_w + VERSION, &(parambs[i].version), SIZEOF_INT);
-    memcpy(para_buf_w + RCR, &(parambs[i].rc_radial), SIZEOF_INT);
-    memcpy(para_buf_w + RCA, &(parambs[i].rc_angular), SIZEOF_INT);
-    memcpy(para_buf_w + RCIR, &(parambs[i].rcinv_radial), SIZEOF_INT);
-    memcpy(para_buf_w + RCIA, &(parambs[i].rcinv_angular), SIZEOF_INT);
-    memcpy(para_buf_w + MNR, &(parambs[i].MN_radial), SIZEOF_INT);
-    memcpy(para_buf_w + MNA, &(parambs[i].MN_angular), SIZEOF_INT);
-    memcpy(para_buf_w + NMAXR, &(parambs[i].n_max_radial), SIZEOF_INT);
-    memcpy(para_buf_w + NMAXA, &(parambs[i].n_max_angular), SIZEOF_INT);
-    memcpy(para_buf_w + LMAX, &(parambs[i].L_max), SIZEOF_INT);
-    memcpy(para_buf_w + DIMA, &(parambs[i].dim_angular), SIZEOF_INT);
-    memcpy(para_buf_w + NUML, &(parambs[i].num_L), SIZEOF_INT);
-    memcpy(para_buf_w + BSR, &(parambs[i].basis_size_radial), SIZEOF_INT);
-    memcpy(para_buf_w + BSA, &(parambs[i].basis_size_angular), SIZEOF_INT);
-    memcpy(para_buf_w + NTS, &(parambs[i].num_types_sq), SIZEOF_INT);
-    memcpy(para_buf_w + NCR, &(parambs[i].num_c_radial), SIZEOF_INT);
-    memcpy(para_buf_w + NT, &(parambs[i].num_types), SIZEOF_INT);
-    memcpy(para_buf_w + HAS_Q_222, &(parambs[i].has_q_222), SIZEOF_INT);
-    memcpy(para_buf_w + HAS_Q_1111, &(parambs[i].has_q_1111), SIZEOF_INT);
-    memcpy(para_buf_w + HAS_Q_112, &(parambs[i].has_q_112), SIZEOF_INT);
-    memcpy(para_buf_w + HAS_Q_123, &(parambs[i].has_q_123), SIZEOF_INT);
-    memcpy(para_buf_w + HAS_Q_233, &(parambs[i].has_q_233), SIZEOF_INT);
-    memcpy(para_buf_w + HAS_Q_134, &(parambs[i].has_q_134), SIZEOF_INT);
+  // parambs_ head
+  for (int i = 0; i < num_nep_; ++i) {
+    memcpy(para_buf_w + VERSION, &(parambs_[i].version), SIZEOF_INT);
+    memcpy(para_buf_w + RCR, &(parambs_[i].rc_radial), SIZEOF_INT);
+    memcpy(para_buf_w + RCA, &(parambs_[i].rc_angular), SIZEOF_INT);
+    memcpy(para_buf_w + RCIR, &(parambs_[i].rcinv_radial), SIZEOF_INT);
+    memcpy(para_buf_w + RCIA, &(parambs_[i].rcinv_angular), SIZEOF_INT);
+    memcpy(para_buf_w + MNR, &(parambs_[i].MN_radial), SIZEOF_INT);
+    memcpy(para_buf_w + MNA, &(parambs_[i].MN_angular), SIZEOF_INT);
+    memcpy(para_buf_w + NMAXR, &(parambs_[i].n_max_radial), SIZEOF_INT);
+    memcpy(para_buf_w + NMAXA, &(parambs_[i].n_max_angular), SIZEOF_INT);
+    memcpy(para_buf_w + LMAX, &(parambs_[i].L_max), SIZEOF_INT);
+    memcpy(para_buf_w + DIMA, &(parambs_[i].dim_angular), SIZEOF_INT);
+    memcpy(para_buf_w + NUML, &(parambs_[i].num_L), SIZEOF_INT);
+    memcpy(para_buf_w + BSR, &(parambs_[i].basis_size_radial), SIZEOF_INT);
+    memcpy(para_buf_w + BSA, &(parambs_[i].basis_size_angular), SIZEOF_INT);
+    memcpy(para_buf_w + NTS, &(parambs_[i].num_types_sq), SIZEOF_INT);
+    memcpy(para_buf_w + NCR, &(parambs_[i].num_c_radial), SIZEOF_INT);
+    memcpy(para_buf_w + NT, &(parambs_[i].num_types), SIZEOF_INT);
+    memcpy(para_buf_w + HAS_Q_222, &(parambs_[i].has_q_222), SIZEOF_INT);
+    memcpy(para_buf_w + HAS_Q_1111, &(parambs_[i].has_q_1111), SIZEOF_INT);
+    memcpy(para_buf_w + HAS_Q_112, &(parambs_[i].has_q_112), SIZEOF_INT);
+    memcpy(para_buf_w + HAS_Q_123, &(parambs_[i].has_q_123), SIZEOF_INT);
+    memcpy(para_buf_w + HAS_Q_233, &(parambs_[i].has_q_233), SIZEOF_INT);
+    memcpy(para_buf_w + HAS_Q_134, &(parambs_[i].has_q_134), SIZEOF_INT);
     para_buf_w += H_PAR_OFFSET;
   }
 
-  // annmbs head
-  for (int i = 0; i < num_nep; ++i) {
-    memcpy(para_buf_w + ANNDIM, &(annmbs[i].dim), SIZEOF_INT);
-    memcpy(para_buf_w + NNEUR, &(annmbs[i].num_neurons1), SIZEOF_INT);
-    int b1_pos = (annmbs[i].dim + 2) * annmbs[i].num_neurons1 * parambs[i].num_types;
+  // annmbs_ head
+  for (int i = 0; i < num_nep_; ++i) {
+    memcpy(para_buf_w + ANNDIM, &(annmbs_[i].dim), SIZEOF_INT);
+    memcpy(para_buf_w + NNEUR, &(annmbs_[i].num_neurons1), SIZEOF_INT);
+    int b1_pos = (annmbs_[i].dim + 2) * annmbs_[i].num_neurons1 * parambs_[i].num_types;
     memcpy(para_buf_w + OUTB1, &(all_ann_para[i][b1_pos]), SIZEOF_INT);
     para_buf_w += H_ANN_OFFSET; // skip 4 pointers: PTRC PTRW0 PTRB0 PTRW1 and an empty
   }
 
   // move gpu buffer pointer
-  para_buffer_gpu += num_nep * (H_PAR_OFFSET + H_ANN_OFFSET) * SIZEOF_INT;
+  para_buffer_gpu += num_nep_ * (H_PAR_OFFSET + H_ANN_OFFSET) * SIZEOF_INT;
 
   // q_scaler
-  for (int i = 0; i < num_nep; ++i) {
+  for (int i = 0; i < num_nep_; ++i) {
     // update pointer q_scaler
     memcpy(para_buf_ptrw + i * H_PAR_OFFSET + PTRQS, &para_buffer_gpu, SIZEOF_POINTER);
 
-    int qs_offset = annmbs[i].dim;
-    memcpy(para_buf_w, parambs[i].q_scaler, qs_offset * SIZEOF_INT);
+    int qs_offset = annmbs_[i].dim;
+    memcpy(para_buf_w, parambs_[i].q_scaler, qs_offset * SIZEOF_INT);
     para_buf_w += qs_offset;
     para_buffer_gpu += qs_offset * SIZEOF_INT;
   }
 
   // move cpu para buffer ptr w to the annmb head
-  para_buf_ptrw += num_nep * H_PAR_OFFSET;
+  para_buf_ptrw += num_nep_ * H_PAR_OFFSET;
 
   // w0
-  for (int i = 0; i < num_nep; ++i) {
+  for (int i = 0; i < num_nep_; ++i) {
     // update pointer w0
     memcpy(para_buf_ptrw + i * H_ANN_OFFSET + PTRW0, &para_buffer_gpu, SIZEOF_POINTER);
 
-    int w0_offset = annmbs[i].num_neurons1 * annmbs[i].dim;
-    int t_offset = (annmbs[i].dim + 2) * annmbs[i].num_neurons1;
-    for (int t = 0; t < parambs[i].num_types; ++t) {
+    int w0_offset = annmbs_[i].num_neurons1 * annmbs_[i].dim;
+    int t_offset = (annmbs_[i].dim + 2) * annmbs_[i].num_neurons1;
+    for (int t = 0; t < parambs_[i].num_types; ++t) {
       memcpy(para_buf_w, &(all_ann_para[i][t * t_offset]), w0_offset * SIZEOF_INT);
       para_buf_w += w0_offset;
     }
-    para_buffer_gpu += parambs[i].num_types * w0_offset * SIZEOF_INT;
+    para_buffer_gpu += parambs_[i].num_types * w0_offset * SIZEOF_INT;
   }
 
   // b0
-  for (int i = 0; i < num_nep; ++i) {
+  for (int i = 0; i < num_nep_; ++i) {
     // update pointer b0
     memcpy(para_buf_ptrw + i * H_ANN_OFFSET + PTRB0, &para_buffer_gpu, SIZEOF_POINTER);
 
-    int b0_offset = annmbs[i].num_neurons1;
-    int b0_base = annmbs[i].num_neurons1 * annmbs[i].dim;
-    int t_offset = (annmbs[i].dim + 2) * annmbs[i].num_neurons1;
-    for (int t = 0; t < parambs[i].num_types; ++t) {
+    int b0_offset = annmbs_[i].num_neurons1;
+    int b0_base = annmbs_[i].num_neurons1 * annmbs_[i].dim;
+    int t_offset = (annmbs_[i].dim + 2) * annmbs_[i].num_neurons1;
+    for (int t = 0; t < parambs_[i].num_types; ++t) {
       memcpy(para_buf_w, &(all_ann_para[i][b0_base + t * t_offset]), b0_offset * SIZEOF_INT);
       para_buf_w += b0_offset;
     }
-    para_buffer_gpu += parambs[i].num_types * b0_offset * SIZEOF_INT;
+    para_buffer_gpu += parambs_[i].num_types * b0_offset * SIZEOF_INT;
   }
 
   // w1
-  for (int i = 0; i < num_nep; ++i) {
+  for (int i = 0; i < num_nep_; ++i) {
     // update pointer w1
     memcpy(para_buf_ptrw + i * H_ANN_OFFSET + PTRW1, &para_buffer_gpu, SIZEOF_POINTER);
 
-    int w1_offset = annmbs[i].num_neurons1;
-    int w1_base = annmbs[i].num_neurons1 * (annmbs[i].dim + 1);
-    int t_offset = (annmbs[i].dim + 2) * annmbs[i].num_neurons1;
-    for (int t = 0; t < parambs[i].num_types; ++t) {
+    int w1_offset = annmbs_[i].num_neurons1;
+    int w1_base = annmbs_[i].num_neurons1 * (annmbs_[i].dim + 1);
+    int t_offset = (annmbs_[i].dim + 2) * annmbs_[i].num_neurons1;
+    for (int t = 0; t < parambs_[i].num_types; ++t) {
       memcpy(para_buf_w, &(all_ann_para[i][w1_base + t * t_offset]), w1_offset * SIZEOF_INT);
       para_buf_w += w1_offset;
     }
-    para_buffer_gpu += parambs[i].num_types * w1_offset * SIZEOF_INT;
+    para_buffer_gpu += parambs_[i].num_types * w1_offset * SIZEOF_INT;
   }
 
   // c
-  for (int i = 0; i < num_nep; ++i) {
+  for (int i = 0; i < num_nep_; ++i) {
     // update pointer c
     memcpy(para_buf_ptrw + i * H_ANN_OFFSET + PTRC, &para_buffer_gpu, SIZEOF_POINTER);
 
-    int c_offset = annmbs[i].num_para - annmbs[i].num_para_ann;
-    int c_base = annmbs[i].num_para_ann;
+    int c_offset = annmbs_[i].num_para - annmbs_[i].num_para_ann;
+    int c_base = annmbs_[i].num_para_ann;
     memcpy(para_buf_w, &(all_ann_para[i][c_base]), c_offset * SIZEOF_INT);
     para_buf_w += c_offset;
     para_buffer_gpu += c_offset * SIZEOF_INT;
   }
 
   // cp parameters from cpu to gpu
-  nep_data.para_buffer_gpu.copy_from_host(para_buffer_cpu, all_para_size);
+  nep_data_.para_buffer_gpu.copy_from_host(para_buffer_cpu, all_para_size);
 
   // free cpu buffer and set ptrs to null
   free(para_buffer_cpu);
@@ -2269,12 +2271,12 @@ void ILP_NEP::compute(
   int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_ILP + 1;
 
   // get labels of ILP and nep
-  const int* group_label_ilp = group[ilp_group_method].label.data();
-  const int* group_sublabel_ilp = group[ilp_sub_group_method].label.data();
-  const int* group_label_nep = group[nep_group_method].label.data();
-  int* g_nep_map = nep_map.data();
-  int* g_type_map = type_map.data();
-  const int total_types = type_map_cpu.size() / num_nep;
+  const int* group_label_ilp = group[ilp_group_method_].label.data();
+  const int* group_sublabel_ilp = group[ilp_sub_group_method_].label.data();
+  const int* group_label_nep = group[nep_group_method_].label.data();
+  int* g_nep_map = nep_map_.data();
+  int* g_type_map = type_map_.data();
+  const int total_types = type_map_cpu_.size() / num_nep_;
 
 #ifdef USE_FIXED_NEIGHBOR
   static int num_calls = 0;
@@ -2287,39 +2289,39 @@ void ILP_NEP::compute(
       g_nep_map,
       g_type_map,
       group_label_nep,
-      h_parambs,
+      h_parambs_,
       rc,
       box,
       group_label_ilp,
       type,
       position_per_atom,
       cell_scan_,
-      ilp_data.cell_count,
-      ilp_data.cell_count_sum,
-      ilp_data.cell_contents,
-      ilp_data.NN,
-      ilp_data.NL,
-      nep_data.NN_radial,
-      nep_data.NL_radial,
-      nep_data.NN_angular,
-      nep_data.NL_angular);
+      ilp_data_.cell_count,
+      ilp_data_.cell_count_sum,
+      ilp_data_.cell_contents,
+      ilp_data_.NN,
+      ilp_data_.NL,
+      nep_data_.NN_radial,
+      nep_data_.NL_radial,
+      nep_data_.NN_angular,
+      nep_data_.NL_angular);
 
     gpu_sort_neighbor_list<<<
       number_of_atoms,
-      std::min(1024, max_MN_radial),
-      max_MN_radial * sizeof(int)>>>(
-      number_of_atoms, nep_data.NN_radial.data(), nep_data.NL_radial.data());
+      std::min(1024, max_MN_radial_),
+      max_MN_radial_ * sizeof(int)>>>(
+      number_of_atoms, nep_data_.NN_radial.data(), nep_data_.NL_radial.data());
     GPU_CHECK_KERNEL
 
     gpu_sort_neighbor_list<<<
       number_of_atoms,
-      std::min(1024, max_MN_angular),
-      max_MN_angular * sizeof(int)>>>(
-      number_of_atoms, nep_data.NN_angular.data(), nep_data.NL_angular.data());
+      std::min(1024, max_MN_angular_),
+      max_MN_angular_ * sizeof(int)>>>(
+      number_of_atoms, nep_data_.NN_angular.data(), nep_data_.NL_angular.data());
     GPU_CHECK_KERNEL
 
     build_reduce_neighbor_list<<<grid_size, BLOCK_SIZE_ILP>>>(
-      number_of_atoms, ilp_data.NN.data(), ilp_data.NL.data(), ilp_data.reduce_NL.data());
+      number_of_atoms, ilp_data_.NN.data(), ilp_data_.NL.data(), ilp_data_.reduce_NL.data());
     GPU_CHECK_KERNEL
 #ifdef USE_FIXED_NEIGHBOR
   }
@@ -2329,27 +2331,27 @@ void ILP_NEP::compute(
   const double* x = position_per_atom.data();
   const double* y = position_per_atom.data() + number_of_atoms;
   const double* z = position_per_atom.data() + number_of_atoms * 2;
-  const int* NN = ilp_data.NN.data();
-  const int* NL = ilp_data.NL.data();
-  int* reduce_NL = ilp_data.reduce_NL.data();
-  int* ilp_NL = ilp_data.ilp_NL.data();
-  int* ilp_NN = ilp_data.ilp_NN.data();
+  const int* NN = ilp_data_.NN.data();
+  const int* NL = ilp_data_.NL.data();
+  int* reduce_NL = ilp_data_.reduce_NL.data();
+  int* ilp_NL = ilp_data_.ilp_NL.data();
+  int* ilp_NN = ilp_data_.ilp_NN.data();
 
   // find ILP neighbor list
   ILP_neighbor<<<grid_size, BLOCK_SIZE_ILP>>>(
     number_of_atoms,
     box,
-    nep_data.NN_radial.data(),
-    nep_data.NL_radial.data(),
+    nep_data_.NN_radial.data(),
+    nep_data_.NL_radial.data(),
     type.data(),
-    ilp_para,
+    ilp_para_,
     x,
     y,
     z,
     ilp_NN,
     ilp_NL,
     group_sublabel_ilp,
-    sublayer_flag_gpu.data());
+    sublayer_flag_gpu_.data());
   GPU_CHECK_KERNEL
 
   double* g_fx = force_per_atom.data();
@@ -2357,12 +2359,12 @@ void ILP_NEP::compute(
   double* g_fz = force_per_atom.data() + number_of_atoms * 2;
   double* g_virial = virial_per_atom.data();
   double* g_potential = potential_per_atom.data();
-  float* g_f12x = ilp_data.f12x.data();
-  float* g_f12y = ilp_data.f12y.data();
-  float* g_f12z = ilp_data.f12z.data();
-  float* g_f12x_ilp_neigh = ilp_data.f12x_ilp_neigh.data();
-  float* g_f12y_ilp_neigh = ilp_data.f12y_ilp_neigh.data();
-  float* g_f12z_ilp_neigh = ilp_data.f12z_ilp_neigh.data();
+  float* g_f12x = ilp_data_.f12x.data();
+  float* g_f12y = ilp_data_.f12y.data();
+  float* g_f12z = ilp_data_.f12z.data();
+  float* g_f12x_ilp_neigh = ilp_data_.f12x_ilp_neigh.data();
+  float* g_f12y_ilp_neigh = ilp_data_.f12y_ilp_neigh.data();
+  float* g_f12z_ilp_neigh = ilp_data_.f12z_ilp_neigh.data();
 
   // initialize partial force
   init_f12<<<grid_size, BLOCK_SIZE_ILP>>>(
@@ -2377,7 +2379,7 @@ void ILP_NEP::compute(
   GPU_CHECK_KERNEL
 
   gpu_find_force<<<grid_size, BLOCK_SIZE_ILP>>>(
-    ilp_para,
+    ilp_para_,
     number_of_atoms,
     box,
     NN,
@@ -2400,7 +2402,7 @@ void ILP_NEP::compute(
     g_f12x_ilp_neigh,
     g_f12y_ilp_neigh,
     g_f12z_ilp_neigh,
-    sublayer_flag_gpu.data());
+    sublayer_flag_gpu_.data());
   GPU_CHECK_KERNEL
 
   reduce_force_many_body<<<grid_size, BLOCK_SIZE_ILP>>>(
@@ -2432,22 +2434,22 @@ void ILP_NEP::compute(
 
   static int num_calls_n = 0;
   if (num_calls_n++ % 1000 == 0) {
-    nep_data.NN_radial.copy_to_host(nep_data.cpu_NN_radial.data());
-    nep_data.NN_angular.copy_to_host(nep_data.cpu_NN_angular.data());
+    nep_data_.NN_radial.copy_to_host(nep_data_.cpu_NN_radial.data());
+    nep_data_.NN_angular.copy_to_host(nep_data_.cpu_NN_angular.data());
     int radial_actual = 0;
     int angular_actual = 0;
     for (int n = 0; n < number_of_atoms; ++n) {
-      if (radial_actual < nep_data.cpu_NN_radial[n]) {
-        radial_actual = nep_data.cpu_NN_radial[n];
+      if (radial_actual < nep_data_.cpu_NN_radial[n]) {
+        radial_actual = nep_data_.cpu_NN_radial[n];
       }
-      if (angular_actual < nep_data.cpu_NN_angular[n]) {
-        angular_actual = nep_data.cpu_NN_angular[n];
+      if (angular_actual < nep_data_.cpu_NN_angular[n]) {
+        angular_actual = nep_data_.cpu_NN_angular[n];
       }
     }
     std::ofstream output_file("neighbor.out", std::ios_base::app);
     output_file << "Neighbor info at step " << num_calls_n - 1 << ": "
-                << "radial(max=" << max_MN_radial << ",actual=" << radial_actual
-                << "), angular(max=" << max_MN_angular << ",actual=" << angular_actual << ")."
+                << "radial(max=" << max_MN_radial_ << ",actual=" << radial_actual
+                << "), angular(max=" << max_MN_angular_ << ",actual=" << angular_actual << ")."
                 << std::endl;
     output_file.close();
   }
@@ -2456,42 +2458,42 @@ void ILP_NEP::compute(
     g_nep_map,
     g_type_map,
     group_label_nep,
-    h_parambs,
-    h_annmbs,
+    h_parambs_,
+    h_annmbs_,
     total_types,
     number_of_atoms,
     box,
-    nep_data.NN_radial.data(),
-    nep_data.NL_radial.data(),
-    nep_data.NN_angular.data(),
-    nep_data.NL_angular.data(),
+    nep_data_.NN_radial.data(),
+    nep_data_.NL_radial.data(),
+    nep_data_.NN_angular.data(),
+    nep_data_.NL_angular.data(),
     type.data(),
     position_per_atom.data(),
     position_per_atom.data() + number_of_atoms,
     position_per_atom.data() + number_of_atoms * 2,
     potential_per_atom.data(),
-    energy_reference.data(),
-    nep_data.Fp.data(),
+    energy_reference_.data(),
+    nep_data_.Fp.data(),
     virial_per_atom.data(),
-    nep_data.sum_fxyz.data());
+    nep_data_.sum_fxyz.data());
   GPU_CHECK_KERNEL
 
   find_force_radial<<<grid_size_nep, BLOCK_SIZE_NEP>>>(
     g_nep_map,
     g_type_map,
     group_label_nep,
-    h_parambs,
-    h_annmbs,
+    h_parambs_,
+    h_annmbs_,
     total_types,
     number_of_atoms,
     box,
-    nep_data.NN_radial.data(),
-    nep_data.NL_radial.data(),
+    nep_data_.NN_radial.data(),
+    nep_data_.NL_radial.data(),
     type.data(),
     position_per_atom.data(),
     position_per_atom.data() + number_of_atoms,
     position_per_atom.data() + number_of_atoms * 2,
-    nep_data.Fp.data(),
+    nep_data_.Fp.data(),
     force_per_atom.data(),
     force_per_atom.data() + number_of_atoms,
     force_per_atom.data() + number_of_atoms * 2,
@@ -2502,32 +2504,32 @@ void ILP_NEP::compute(
     g_nep_map,
     g_type_map,
     group_label_nep,
-    h_parambs,
-    h_annmbs,
+    h_parambs_,
+    h_annmbs_,
     total_types,
     number_of_atoms,
     box,
-    nep_data.NN_angular.data(),
-    nep_data.NL_angular.data(),
+    nep_data_.NN_angular.data(),
+    nep_data_.NL_angular.data(),
     type.data(),
     position_per_atom.data(),
     position_per_atom.data() + number_of_atoms,
     position_per_atom.data() + number_of_atoms * 2,
-    nep_data.Fp.data(),
-    nep_data.sum_fxyz.data(),
-    nep_data.f12x.data(),
-    nep_data.f12y.data(),
-    nep_data.f12z.data());
+    nep_data_.Fp.data(),
+    nep_data_.sum_fxyz.data(),
+    nep_data_.f12x.data(),
+    nep_data_.f12y.data(),
+    nep_data_.f12z.data());
   GPU_CHECK_KERNEL
 
   find_properties_many_body_nep(
     number_of_atoms,
     box,
-    nep_data.NN_angular.data(),
-    nep_data.NL_angular.data(),
-    nep_data.f12x.data(),
-    nep_data.f12y.data(),
-    nep_data.f12z.data(),
+    nep_data_.NN_angular.data(),
+    nep_data_.NL_angular.data(),
+    nep_data_.f12x.data(),
+    nep_data_.f12y.data(),
+    nep_data_.f12z.data(),
     position_per_atom,
     force_per_atom,
     virial_per_atom);

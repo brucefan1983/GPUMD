@@ -48,17 +48,17 @@ NEP_Replica::Workspace& NEP_Replica::get_workspace(const gpuStream_t stream)
   std::unique_ptr<Workspace> workspace(new Workspace);
   NEP_Replica_Data& data = workspace->data;
   const size_t N = atom_capacity_;
-  data.f12x.resize(N * paramb.MN_angular);
-  data.f12y.resize(N * paramb.MN_angular);
-  data.f12z.resize(N * paramb.MN_angular);
+  data.f12x.resize(N * paramb_.MN_angular);
+  data.f12y.resize(N * paramb_.MN_angular);
+  data.f12z.resize(N * paramb_.MN_angular);
   data.NN_radial.resize(N);
-  data.NL_radial.resize(N * paramb.MN_radial);
+  data.NL_radial.resize(N * paramb_.MN_radial);
   data.NN_angular.resize(N);
-  data.NL_angular.resize(N * paramb.MN_angular);
-  data.Fp.resize(N * annmb.dim);
+  data.NL_angular.resize(N * paramb_.MN_angular);
+  data.Fp.resize(N * annmb_.dim);
   data.sum_fxyz.resize(
-    N * (paramb.n_max_angular + 1) * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1));
-  workspace->neighbor.initialize(rc, atom_capacity_, paramb.MN_radial);
+    N * (paramb_.n_max_angular + 1) * ((paramb_.L_max + 1) * (paramb_.L_max + 1) - 1));
+  workspace->neighbor.initialize(rc, atom_capacity_, paramb_.MN_radial);
   workspace->cpu_NN_radial.resize(N);
   workspace->cpu_NN_angular.resize(N);
   return *workspaces_.emplace(stream, std::move(workspace)).first->second;
@@ -76,7 +76,7 @@ void NEP_Replica::invalidate_neighbor_list(const gpuStream_t stream)
 bool NEP_Replica::uses_small_box(const Box& box) const
 {
   ExpandedBox unused;
-  return get_expanded_box(paramb.rc_radial_max, box, unused);
+  return get_expanded_box(paramb_.rc_radial_max, box, unused);
 }
 
 // Appends the largest neighbor counts to neighbor.out every 1000 calls of a workspace.
@@ -97,8 +97,8 @@ void NEP_Replica::report_neighbors(
   write_neighbor_info(
     call_index,
     number_of_replicas,
-    paramb.MN_radial,
-    paramb.MN_angular,
+    paramb_.MN_radial,
+    paramb_.MN_angular,
     workspace.cpu_NN_radial.data(),
     workspace.cpu_NN_angular.data(),
     number_of_atoms);
@@ -120,7 +120,7 @@ void NEP_Replica::compute(
   std::lock_guard<std::mutex> lock(workspace.mutex);
   Box stream_box = box;
 
-  if (get_expanded_box(paramb.rc_radial_max, stream_box, workspace.expanded_box)) {
+  if (get_expanded_box(paramb_.rc_radial_max, stream_box, workspace.expanded_box)) {
     Small_Box_Data& small_box = workspace.small_box;
     small_box.resize(N);
     find_neighbor_lists_small_box(

@@ -118,7 +118,7 @@ public:
   void prepare(NEP_Parameters& para, Dataset& dataset, int device_id);
 
 private:
-  GPU_Vector<float> rc_radial;
-  GPU_Vector<float> rc_angular;
-  const Dataset* neighbor_dataset = nullptr;
+  GPU_Vector<float> rc_radial_;
+  GPU_Vector<float> rc_angular_;
+  const Dataset* neighbor_dataset_ = nullptr;
 };

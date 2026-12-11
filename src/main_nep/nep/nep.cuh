@@ -47,7 +47,7 @@ public:
   void print_training_header() override;
   void report_error(const TrainingReport& report) override;
   void predict(float* parameters) override;
-  Parameters& get_parameters() override { return *model_parameters; }
+  Parameters& get_parameters() override { return *model_parameters_; }
 
   void initialize_parameters(
     std::mt19937& rng, std::vector<float>& mu, std::vector<float>& sigma) override;
@@ -66,16 +66,16 @@ private:
     std::vector<Dataset>& dataset,
     bool calculate_q_scaler,
     int deviceCount);
-  std::unique_ptr<NEP_Potential_Parameters> model_parameters;
-  std::unique_ptr<NEP_Training> training;
-  NEP_Energy_Loss energy_loss;
-  NEP_Batch_Data<NEP_Temperature_Data> temperature_data;
-  EnergyDifference energy_difference;
-  NEP_Neighbor neighbor[16];
-  NEP_Descriptor_Parameters paramb;
-  NEP_ANN annmb[16];
-  NEP_Data nep_data[16];
-  NEP_ZBL zbl;
+  std::unique_ptr<NEP_Potential_Parameters> model_parameters_;
+  std::unique_ptr<NEP_Training> training_;
+  NEP_Energy_Loss energy_loss_;
+  NEP_Batch_Data<NEP_Temperature_Data> temperature_data_;
+  EnergyDifference energy_difference_;
+  NEP_Neighbor neighbor_[16];
+  NEP_Descriptor_Parameters paramb_;
+  NEP_ANN annmb_[16];
+  NEP_Data nep_data_[16];
+  NEP_ZBL zbl_;
   std::unique_ptr<NEP_Compiled_Evaluation> compiled_kernel_;
   void initialize_model(const NEP_Potential_Parameters& para);
   void initialize_device(const NEP_Potential_Parameters& para, int N, int device_id);

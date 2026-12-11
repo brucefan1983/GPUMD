@@ -547,27 +547,27 @@ void AngularRDF::pre_run(
   theta_.copy_from_host(theta_cpu.data());
 
   rdf_N_ = atom.number_of_atoms;
-  num_atoms_ = atom.number_of_atoms * rdf_atom_count;
+  num_atoms_ = atom.number_of_atoms * rdf_atom_count_;
 
-  density1.resize(rdf_atom_count);
-  density2.resize(rdf_atom_count);
+  density1_.resize(rdf_atom_count_);
+  density2_.resize(rdf_atom_count_);
 
-  atom_id1_typesize.resize(
-    rdf_atom_count -
+  atom_id1_typesize_.resize(
+    rdf_atom_count_ -
     1); // we always consider the calculation of all atom pairs, here only store Partial AngularRDF
-  atom_id2_typesize.resize(rdf_atom_count - 1);
+  atom_id2_typesize_.resize(rdf_atom_count_ - 1);
 
   // initialize atom type size array
-  for (int a = 0; a < rdf_atom_count - 1; a++) {
-    atom_id1_typesize[a] = atom.cpu_type_size[atom_id1_[a]];
-    atom_id2_typesize[a] = atom.cpu_type_size[atom_id2_[a]];
+  for (int a = 0; a < rdf_atom_count_ - 1; a++) {
+    atom_id1_typesize_[a] = atom.cpu_type_size[atom_id1_[a]];
+    atom_id2_typesize_[a] = atom.cpu_type_size[atom_id2_[a]];
   }
 
   rdf_g_.resize(num_atoms_ * rdf_r_bins_ * rdf_theta_bins_, 0);
   rdf_.resize(num_atoms_ * rdf_r_bins_ * rdf_theta_bins_, 0);
-  cell_count.resize(atom.number_of_atoms);
-  cell_count_sum.resize(atom.number_of_atoms);
-  cell_contents.resize(atom.number_of_atoms);
+  cell_count_.resize(atom.number_of_atoms);
+  cell_count_sum_.resize(atom.number_of_atoms);
+  cell_contents_.resize(atom.number_of_atoms);
 }
 
 void AngularRDF::end_of_step(
@@ -605,11 +605,11 @@ void AngularRDF::end_of_step(
   num_repeat_++;
 
   // calculate number density
-  density1[0] = rdf_N_ / box.get_volume();
-  density2[0] = rdf_N_ / box.get_volume();
-  for (int a = 0; a < rdf_atom_count - 1; a++) {
-    density1[a + 1] = atom_id1_typesize[a] / box.get_volume();
-    density2[a + 1] = atom_id2_typesize[a] / box.get_volume();
+  density1_[0] = rdf_N_ / box.get_volume();
+  density2_[0] = rdf_N_ / box.get_volume();
+  for (int a = 0; a < rdf_atom_count_ - 1; a++) {
+    density1_[a + 1] = atom_id1_typesize_[a] / box.get_volume();
+    density2_[a + 1] = atom_id2_typesize_[a] / box.get_volume();
   }
 
   int classical = 0;
@@ -624,28 +624,28 @@ void AngularRDF::end_of_step(
     box,
     atom.position_per_atom,
     cell_scan_,
-    cell_count,
-    cell_count_sum,
-    cell_contents);
+    cell_count_,
+    cell_count_sum_,
+    cell_contents_);
 
-  for (int a = 0; a < rdf_atom_count; a++) {
+  for (int a = 0; a < rdf_atom_count_; a++) {
     find_angular_rdf(
       classical,
-      rdf_atom_count,
+      rdf_atom_count_,
       a,
       atom_id1_,
       atom_id2_,
-      atom_id1_typesize,
-      atom_id2_typesize,
-      density1,
-      density2,
+      atom_id1_typesize_,
+      atom_id2_typesize_,
+      density1_,
+      density2_,
       r_cut_,
       box,
       atom.type,
       atom.position_per_atom,
-      cell_count,
-      cell_count_sum,
-      cell_contents,
+      cell_count_,
+      cell_count_sum_,
+      cell_contents_,
       num_bins[0],
       num_bins[1],
       num_bins[2],
@@ -675,8 +675,8 @@ void AngularRDF::post_run(
     gpuMemcpyDeviceToHost));
   CHECK(gpuDeviceSynchronize()); // needed for pre-Pascal GPU
 
-  std::vector<double> rdf_average(rdf_atom_count * rdf_r_bins_ * rdf_theta_bins_, 0.0);
-  for (int a = 0; a < rdf_atom_count; a++) {
+  std::vector<double> rdf_average(rdf_atom_count_ * rdf_r_bins_ * rdf_theta_bins_, 0.0);
+  for (int a = 0; a < rdf_atom_count_; a++) {
     for (int m = 0; m < rdf_N_; m++) {
       for (int x = 0; x < rdf_r_bins_; x++) {
         for (int t = 0; t < rdf_theta_bins_; t++) {
@@ -692,7 +692,7 @@ void AngularRDF::post_run(
   FILE* fid = fopen("angular_rdf.out", "a");
   fprintf(fid, "#radius theta");
   // print the header
-  for (int a = 0; a < rdf_atom_count; a++) {
+  for (int a = 0; a < rdf_atom_count_; a++) {
     if (a == 0) {
       fprintf(fid, " total");
     } else {
@@ -705,7 +705,7 @@ void AngularRDF::post_run(
     for (int tc = 0; tc < rdf_theta_bins_; tc++) {
       fprintf(
         fid, "%.5f %.5f", nc * r_step_ + r_step_ / 2, -PI + tc * theta_step_ + theta_step_ / 2);
-      for (int a = 0; a < rdf_atom_count; a++) {
+      for (int a = 0; a < rdf_atom_count_; a++) {
         if (a == 0) {
           fprintf(fid, " %.5f", rdf_average[nc * rdf_theta_bins_ + tc]);
         } else {
@@ -728,7 +728,7 @@ void AngularRDF::post_run(
     atom_id1_[s] = -1;
     atom_id2_[s] = -1;
   }
-  rdf_atom_count = 1;
+  rdf_atom_count_ = 1;
   num_repeat_ = 0;
 }
 
@@ -799,7 +799,7 @@ void AngularRDF::parse(const std::vector<std::string>& tokens, Box& box, const i
   for (int k = 5; k < num_param; k += 3) {
     if (tokens[k] == "atom") {
       int k_a = (k - 5) / 3;
-      rdf_atom_count++;
+      rdf_atom_count_++;
       if (!is_valid_int(tokens[k + 1], &atom_id1_[k_a])) {
         PRINT_INPUT_ERROR("atom type index1 should be an integer.\n");
       }

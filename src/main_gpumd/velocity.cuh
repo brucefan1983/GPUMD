@@ -51,8 +51,8 @@ public:
   void finalize();
 
 private:
-  GPU_Vector<double> correction_sums;
-  GPU_Vector<double> correction_parameters;
+  GPU_Vector<double> correction_sums_;
+  GPU_Vector<double> correction_parameters_;
 
   void correct_velocity(
     const int N,

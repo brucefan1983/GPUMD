@@ -116,12 +116,12 @@ Ensemble_NPT_QTB::Ensemble_NPT_QTB(const std::vector<std::string>& tokens)
 {
   const int num_params = tokens.size();
   // NPT-QTB: barostat on, NHC thermostat off (QTB replaces it)
-  ensemble_type = NPH;
-  use_barostat = false; // will be set true only when a pressure direction is parsed
-  use_thermostat = false;
+  ensemble_type_ = NPH;
+  use_barostat_ = false; // will be set true only when a pressure direction is parsed
+  use_thermostat_ = false;
 
   // QTB defaults
-  qtb_f_max = 200.0;
+  qtb_f_max_ = 200.0;
   int qtb_n_f_input = 100;
 
   // Parse parameters: npt_qtb <pressure_args> temp <T1> <T2> tperiod <tp> [f_max ...] [N_f ...]
@@ -131,70 +131,70 @@ Ensemble_NPT_QTB::Ensemble_NPT_QTB(const std::vector<std::string>& tokens)
     if (tokens[i] == "iso" || tokens[i] == "aniso" || tokens[i] == "tri") {
       if (i + 2 >= num_params)
         PRINT_INPUT_ERROR("iso/aniso/tri requires <p_start> <p_stop>.");
-      if (!is_valid_real(tokens[i + 1], &p_start[0][0]))
+      if (!is_valid_real(tokens[i + 1], &p_start_[0][0]))
         PRINT_INPUT_ERROR("Wrong inputs for p_start.");
-      p_start[1][1] = p_start[2][2] = p_start[0][0];
-      if (!is_valid_real(tokens[i + 2], &p_stop[0][0]))
+      p_start_[1][1] = p_start_[2][2] = p_start_[0][0];
+      if (!is_valid_real(tokens[i + 2], &p_stop_[0][0]))
         PRINT_INPUT_ERROR("Wrong inputs for p_stop.");
-      p_stop[1][1] = p_stop[2][2] = p_stop[0][0];
-      p_flag[0][0] = p_flag[1][1] = p_flag[2][2] = true;
-      use_barostat = true;
+      p_stop_[1][1] = p_stop_[2][2] = p_stop_[0][0];
+      p_flag_[0][0] = p_flag_[1][1] = p_flag_[2][2] = true;
+      use_barostat_ = true;
       if (tokens[i] == "iso")
-        couple_type = XYZ;
+        couple_type_ = XYZ;
       if (tokens[i] == "tri") {
         for (int a = 0; a < 3; a++)
           for (int b = 0; b < 3; b++)
             if (a != b) {
-              p_start[a][b] = 0;
-              p_stop[a][b] = 0;
-              p_flag[a][b] = true;
-              need_scale[a][b] = false;
+              p_start_[a][b] = 0;
+              p_stop_[a][b] = 0;
+              p_flag_[a][b] = true;
+              need_scale_[a][b] = false;
             }
       }
       i += 3;
     } else if (tokens[i] == "x") {
       if (i + 2 >= num_params)
         PRINT_INPUT_ERROR("x requires <p_start> <p_stop>.");
-      if (!is_valid_real(tokens[i + 1], &p_start[0][0]))
+      if (!is_valid_real(tokens[i + 1], &p_start_[0][0]))
         PRINT_INPUT_ERROR("Wrong p_start for x.");
-      if (!is_valid_real(tokens[i + 2], &p_stop[0][0]))
+      if (!is_valid_real(tokens[i + 2], &p_stop_[0][0]))
         PRINT_INPUT_ERROR("Wrong p_stop for x.");
-      p_flag[0][0] = 1;
-      non_hydrostatic = 1;
-      use_barostat = true;
+      p_flag_[0][0] = 1;
+      non_hydrostatic_ = 1;
+      use_barostat_ = true;
       i += 3;
     } else if (tokens[i] == "y") {
       if (i + 2 >= num_params)
         PRINT_INPUT_ERROR("y requires <p_start> <p_stop>.");
-      if (!is_valid_real(tokens[i + 1], &p_start[1][1]))
+      if (!is_valid_real(tokens[i + 1], &p_start_[1][1]))
         PRINT_INPUT_ERROR("Wrong p_start for y.");
-      if (!is_valid_real(tokens[i + 2], &p_stop[1][1]))
+      if (!is_valid_real(tokens[i + 2], &p_stop_[1][1]))
         PRINT_INPUT_ERROR("Wrong p_stop for y.");
-      p_flag[1][1] = 1;
-      non_hydrostatic = 1;
-      use_barostat = true;
+      p_flag_[1][1] = 1;
+      non_hydrostatic_ = 1;
+      use_barostat_ = true;
       i += 3;
     } else if (tokens[i] == "z") {
       if (i + 2 >= num_params)
         PRINT_INPUT_ERROR("z requires <p_start> <p_stop>.");
-      if (!is_valid_real(tokens[i + 1], &p_start[2][2]))
+      if (!is_valid_real(tokens[i + 1], &p_start_[2][2]))
         PRINT_INPUT_ERROR("Wrong p_start for z.");
-      if (!is_valid_real(tokens[i + 2], &p_stop[2][2]))
+      if (!is_valid_real(tokens[i + 2], &p_stop_[2][2]))
         PRINT_INPUT_ERROR("Wrong p_stop for z.");
-      p_flag[2][2] = 1;
-      non_hydrostatic = 1;
-      use_barostat = true;
+      p_flag_[2][2] = 1;
+      non_hydrostatic_ = 1;
+      use_barostat_ = true;
       i += 3;
     } else if (tokens[i] == "pperiod") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("pperiod requires a value.");
-      if (!is_valid_real(tokens[i + 1], &p_period[0][0]))
+      if (!is_valid_real(tokens[i + 1], &p_period_[0][0]))
         PRINT_INPUT_ERROR("Wrong inputs for pperiod.");
-      if (p_period[0][0] < 200)
+      if (p_period_[0][0] < 200)
         PRINT_INPUT_ERROR("pperiod should >= 200 timestep.");
       for (int a = 0; a < 3; a++)
         for (int b = 0; b < 3; b++)
-          p_period[a][b] = p_period[0][0];
+          p_period_[a][b] = p_period_[0][0];
       i += 2;
     } else if (tokens[i] == "temp") {
       if (i + 2 >= num_params)
@@ -212,17 +212,17 @@ Ensemble_NPT_QTB::Ensemble_NPT_QTB(const std::vector<std::string>& tokens)
     } else if (tokens[i] == "tperiod") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("tperiod requires a value.");
-      if (!is_valid_real(tokens[i + 1], &t_period))
+      if (!is_valid_real(tokens[i + 1], &t_period_))
         PRINT_INPUT_ERROR("Wrong tperiod.");
-      if (t_period <= 0)
+      if (t_period_ <= 0)
         PRINT_INPUT_ERROR("tperiod should > 0.");
       i += 2;
     } else if (tokens[i] == "f_max") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("f_max requires a value.");
-      if (!is_valid_real(tokens[i + 1], &qtb_f_max))
+      if (!is_valid_real(tokens[i + 1], &qtb_f_max_))
         PRINT_INPUT_ERROR("f_max should be a number.");
-      if (qtb_f_max <= 0)
+      if (qtb_f_max_ <= 0)
         PRINT_INPUT_ERROR("f_max should > 0.");
       i += 2;
     } else if (tokens[i] == "N_f") {
@@ -240,28 +240,28 @@ Ensemble_NPT_QTB::Ensemble_NPT_QTB(const std::vector<std::string>& tokens)
 
   if (t_start <= 0 || t_stop <= 0)
     PRINT_INPUT_ERROR("npt_qtb requires temp <T_start> <T_stop>.");
-  if (!use_barostat)
+  if (!use_barostat_)
     PRINT_INPUT_ERROR("npt_qtb requires pressure specification (iso/aniso/tri/x/y/z).");
 
-  qtb_N_f = qtb_n_f_input;
+  qtb_N_f_ = qtb_n_f_input;
 
   // Print summary
   printf("Use NPT-QTB ensemble for this run.\n");
   printf("    Parrinello-Rahman barostat + quantum thermal bath thermostat.\n");
   printf("    QTB temperature: t_start=%g K, t_stop=%g K\n", t_start, t_stop);
-  printf("    QTB tperiod=%g timesteps\n", t_period);
-  printf("    QTB f_max=%g ps^-1, N_f=%d\n", qtb_f_max, qtb_N_f);
+  printf("    QTB tperiod=%g timesteps\n", t_period_);
+  printf("    QTB f_max=%g ps^-1, N_f=%d\n", qtb_f_max_, qtb_N_f_);
 
   const char* sc[3][3] = {{"xx", "xy", "xz"}, {"yx", "yy", "yz"}, {"zx", "zy", "zz"}};
   for (int a = 0; a < 3; a++)
     for (int b = 0; b < 3; b++)
-      if (p_flag[a][b])
+      if (p_flag_[a][b])
         printf(
           "    %s: p_start=%g, p_stop=%g, pperiod=%g\n",
           sc[a][b],
-          p_start[a][b],
-          p_stop[a][b],
-          p_period[a][b]);
+          p_start_[a][b],
+          p_stop_[a][b],
+          p_period_[a][b]);
 }
 
 void Ensemble_NPT_QTB::init_mttk(
@@ -275,40 +275,40 @@ void Ensemble_NPT_QTB::init_mttk(
 
 void Ensemble_NPT_QTB::init_qtb(const Atom& atom)
 {
-  qtb_number_of_atoms = atom.number_of_atoms;
-  qtb_dt = dt;
-  qtb_nfreq2 = 2 * qtb_N_f;
+  qtb_number_of_atoms_ = atom.number_of_atoms;
+  qtb_dt_ = dt_;
+  qtb_nfreq2_ = 2 * qtb_N_f_;
 
-  qtb_f_max_natural = qtb_f_max * TIME_UNIT_CONVERSION / 1000.0;
-  int alpha_est = int(1.0 / (2.0 * qtb_f_max_natural * qtb_dt));
-  qtb_alpha = (alpha_est < 1) ? 1 : alpha_est;
+  qtb_f_max_natural_ = qtb_f_max_ * TIME_UNIT_CONVERSION / 1000.0;
+  int alpha_est = int(1.0 / (2.0 * qtb_f_max_natural_ * qtb_dt_));
+  qtb_alpha_ = (alpha_est < 1) ? 1 : alpha_est;
 
-  qtb_h_timestep = qtb_alpha * qtb_dt;
-  qtb_fric_coef = 1.0 / (t_period * qtb_dt);
-  qtb_counter_mu = 0;
-  qtb_last_filter_temperature = -1.0;
+  qtb_h_timestep_ = qtb_alpha_ * qtb_dt_;
+  qtb_fric_coef_ = 1.0 / (t_period_ * qtb_dt_);
+  qtb_counter_mu_ = 0;
+  qtb_last_filter_temperature_ = -1.0;
 
-  qtb_time_H_host.resize(qtb_nfreq2, 0.0);
-  qtb_time_H_device.resize(qtb_nfreq2);
+  qtb_time_H_host_.resize(qtb_nfreq2_, 0.0);
+  qtb_time_H_device_.resize(qtb_nfreq2_);
 
-  size_t sz = size_t(qtb_number_of_atoms) * size_t(qtb_nfreq2);
-  qtb_random_array_0.resize(sz);
-  qtb_random_array_1.resize(sz);
-  qtb_random_array_2.resize(sz);
-  qtb_fran.resize(size_t(qtb_number_of_atoms) * 3);
+  size_t sz = size_t(qtb_number_of_atoms_) * size_t(qtb_nfreq2_);
+  qtb_random_array_0_.resize(sz);
+  qtb_random_array_1_.resize(sz);
+  qtb_random_array_2_.resize(sz);
+  qtb_fran_.resize(size_t(qtb_number_of_atoms_) * 3);
 
-  qtb_curand_states.resize(qtb_number_of_atoms);
-  initialize_curand_states<<<(qtb_number_of_atoms - 1) / 128 + 1, 128>>>(
-    qtb_curand_states.data(), qtb_number_of_atoms, rand());
+  qtb_curand_states_.resize(qtb_number_of_atoms_);
+  initialize_curand_states<<<(qtb_number_of_atoms_ - 1) / 128 + 1, 128>>>(
+    qtb_curand_states_.data(), qtb_number_of_atoms_, rand());
   GPU_CHECK_KERNEL
 
-  gpu_initialize_qtb_history<<<(qtb_number_of_atoms - 1) / 128 + 1, 128>>>(
-    qtb_curand_states.data(),
-    qtb_number_of_atoms,
-    qtb_nfreq2,
-    qtb_random_array_0.data(),
-    qtb_random_array_1.data(),
-    qtb_random_array_2.data());
+  gpu_initialize_qtb_history<<<(qtb_number_of_atoms_ - 1) / 128 + 1, 128>>>(
+    qtb_curand_states_.data(),
+    qtb_number_of_atoms_,
+    qtb_nfreq2_,
+    qtb_random_array_0_.data(),
+    qtb_random_array_1_.data(),
+    qtb_random_array_2_.data());
   GPU_CHECK_KERNEL
 }
 
@@ -325,14 +325,14 @@ void Ensemble_NPT_QTB::get_target_temp(
 
 void Ensemble_NPT_QTB::qtb_update_time_filter(const double target_temperature)
 {
-  if (fabs(target_temperature - qtb_last_filter_temperature) < 1.0e-12)
+  if (fabs(target_temperature - qtb_last_filter_temperature_) < 1.0e-12)
     return;
 
-  std::vector<double> omega_H(qtb_nfreq2, 0.0);
-  for (int k = 0; k < qtb_nfreq2; ++k) {
-    const double k_shift = k - qtb_N_f;
-    const double f_k = k_shift / (qtb_nfreq2 * qtb_h_timestep);
-    if (k == qtb_N_f) {
+  std::vector<double> omega_H(qtb_nfreq2_, 0.0);
+  for (int k = 0; k < qtb_nfreq2_; ++k) {
+    const double k_shift = k - qtb_N_f_;
+    const double f_k = k_shift / (qtb_nfreq2_ * qtb_h_timestep_);
+    if (k == qtb_N_f_) {
       omega_H[k] = sqrt(K_B * target_temperature);
       continue;
     }
@@ -342,56 +342,56 @@ void Ensemble_NPT_QTB::qtb_update_time_filter(const double target_temperature)
     if (x < 200.0)
       qfactor += 1.0 / (exp(x) - 1.0);
     omega_H[k] = sqrt(energy_k * qfactor);
-    const double num = sin(k_shift * PI / (2.0 * qtb_alpha * qtb_N_f));
-    const double den = sin(k_shift * PI / (2.0 * qtb_N_f));
-    omega_H[k] *= qtb_alpha * num / den;
+    const double num = sin(k_shift * PI / (2.0 * qtb_alpha_ * qtb_N_f_));
+    const double den = sin(k_shift * PI / (2.0 * qtb_N_f_));
+    omega_H[k] *= qtb_alpha_ * num / den;
   }
 
-  for (int n = 0; n < qtb_nfreq2; ++n) {
+  for (int n = 0; n < qtb_nfreq2_; ++n) {
     double value = 0.0;
-    const double t_n = n - qtb_N_f;
-    for (int k = 0; k < qtb_nfreq2; ++k) {
-      const double omega_k = (k - qtb_N_f) * PI / qtb_N_f;
+    const double t_n = n - qtb_N_f_;
+    for (int k = 0; k < qtb_nfreq2_; ++k) {
+      const double omega_k = (k - qtb_N_f_) * PI / qtb_N_f_;
       value += omega_H[k] * cos(omega_k * t_n);
     }
-    qtb_time_H_host[n] = value / qtb_nfreq2;
+    qtb_time_H_host_[n] = value / qtb_nfreq2_;
   }
-  qtb_time_H_device.copy_from_host(qtb_time_H_host.data());
-  qtb_last_filter_temperature = target_temperature;
+  qtb_time_H_device_.copy_from_host(qtb_time_H_host_.data());
+  qtb_last_filter_temperature_ = target_temperature;
 }
 
 void Ensemble_NPT_QTB::qtb_refresh_colored_random_force(const Atom& atom)
 {
-  const double g3p = sqrt(2.0 * qtb_fric_coef * 12.0 / qtb_h_timestep);
-  gpu_refresh_qtb_random_force<<<(qtb_number_of_atoms - 1) / 128 + 1, 128>>>(
-    qtb_curand_states.data(),
-    qtb_number_of_atoms,
-    qtb_nfreq2,
-    qtb_time_H_device.data(),
+  const double g3p = sqrt(2.0 * qtb_fric_coef_ * 12.0 / qtb_h_timestep_);
+  gpu_refresh_qtb_random_force<<<(qtb_number_of_atoms_ - 1) / 128 + 1, 128>>>(
+    qtb_curand_states_.data(),
+    qtb_number_of_atoms_,
+    qtb_nfreq2_,
+    qtb_time_H_device_.data(),
     g3p,
     atom.mass.data(),
-    qtb_random_array_0.data(),
-    qtb_random_array_1.data(),
-    qtb_random_array_2.data(),
-    qtb_fran.data(),
-    qtb_fran.data() + qtb_number_of_atoms,
-    qtb_fran.data() + qtb_number_of_atoms * 2);
+    qtb_random_array_0_.data(),
+    qtb_random_array_1_.data(),
+    qtb_random_array_2_.data(),
+    qtb_fran_.data(),
+    qtb_fran_.data() + qtb_number_of_atoms_,
+    qtb_fran_.data() + qtb_number_of_atoms_ * 2);
   GPU_CHECK_KERNEL
 }
 
 void Ensemble_NPT_QTB::qtb_apply_half_step(Atom& atom)
 {
-  const int N = qtb_number_of_atoms;
-  const double dt_half = 0.5 * qtb_dt;
+  const int N = qtb_number_of_atoms_;
+  const double dt_half = 0.5 * qtb_dt_;
 
   gpu_apply_qtb_half_step<<<(N - 1) / 128 + 1, 128>>>(
     N,
     dt_half,
-    qtb_fric_coef,
+    qtb_fric_coef_,
     atom.mass.data(),
-    qtb_fran.data(),
-    qtb_fran.data() + N,
-    qtb_fran.data() + 2 * N,
+    qtb_fran_.data(),
+    qtb_fran_.data() + N,
+    qtb_fran_.data() + 2 * N,
     atom.velocity_per_atom.data(),
     atom.velocity_per_atom.data() + N,
     atom.velocity_per_atom.data() + 2 * N);
@@ -431,7 +431,7 @@ void Ensemble_NPT_QTB::compute1(
 
   // 2. QTB thermostat half-kick (replaces nhc_temp_integrate)
   get_target_temp(step, number_of_steps, group, box, atom, thermo);
-  if (qtb_counter_mu == 0) {
+  if (qtb_counter_mu_ == 0) {
     qtb_update_time_filter(t_target);
     qtb_refresh_colored_random_force(atom);
   }
@@ -444,13 +444,13 @@ void Ensemble_NPT_QTB::compute1(
   nh_v_press(atom);
 
   // 4. Velocity Verlet half-step (velocity)
-  velocity_verlet_v(dt, group, atom);
+  velocity_verlet_v(dt_, group, atom);
 
   // 5. Propagate box
   propagate_box(box, atom);
 
   // 6. Velocity Verlet (position)
-  velocity_verlet_x(dt, group, atom);
+  velocity_verlet_x(dt_, group, atom);
 
   // 7. Propagate box again
   propagate_box(box, atom);
@@ -467,7 +467,7 @@ void Ensemble_NPT_QTB::compute2(
   Force& force)
 {
   // 1. Velocity Verlet half-step (velocity)
-  velocity_verlet_v(dt, group, atom);
+  velocity_verlet_v(dt_, group, atom);
 
   // 2. Barostat: scale velocities and update omega_dot
   get_h_matrix_from_box(box);
@@ -484,5 +484,5 @@ void Ensemble_NPT_QTB::compute2(
   find_thermo(group, box, atom, thermo);
 
   // 6. Update QTB counter
-  qtb_counter_mu = (qtb_counter_mu + 1) % qtb_alpha;
+  qtb_counter_mu_ = (qtb_counter_mu_ + 1) % qtb_alpha_;
 }

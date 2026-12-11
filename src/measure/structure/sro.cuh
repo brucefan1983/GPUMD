@@ -60,13 +60,13 @@ public:
     Box& box) override;
 
 private:
-  static constexpr int MAX_SHELLS = 16;
+  static constexpr int MAX_SHELLS_ = 16;
 
   struct SRO_Para {
     int num_types = 0;
     int num_shells = 0;
     double rc_max = 0.0;
-    double rc_square[MAX_SHELLS];
+    double rc_square[MAX_SHELLS_];
   };
 
   int sampling_interval_ = 100;

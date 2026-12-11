@@ -205,44 +205,44 @@ void ADF::pre_run(
   }
   num_atoms_ = atom.number_of_atoms;
   if (global_) {
-    adf.resize(adf_bins_, 0);
-    adf_gpu.resize(adf_bins_, 0);
+    adf_.resize(adf_bins_, 0);
+    adf_gpu_.resize(adf_bins_, 0);
   } else {
-    adf.resize(adf_bins_ * num_triples_, 0);
-    adf_gpu.resize(adf_bins_ * num_triples_, 0);
-    itype_gpu.resize(num_triples_);
-    itype_gpu.copy_from_host(itype_cpu.data());
-    jtype_gpu.resize(num_triples_);
-    jtype_gpu.copy_from_host(jtype_cpu.data());
-    ktype_gpu.resize(num_triples_);
-    ktype_gpu.copy_from_host(ktype_cpu.data());
-    rc_min_j_gpu.resize(num_triples_);
-    rc_min_j_gpu.copy_from_host(rc_min_j_cpu.data());
-    rc_max_j_gpu.resize(num_triples_);
-    rc_max_j_gpu.copy_from_host(rc_max_j_cpu.data());
-    rc_min_k_gpu.resize(num_triples_);
-    rc_min_k_gpu.copy_from_host(rc_min_k_cpu.data());
-    rc_max_k_gpu.resize(num_triples_);
-    rc_max_k_gpu.copy_from_host(rc_max_k_cpu.data());
+    adf_.resize(adf_bins_ * num_triples_, 0);
+    adf_gpu_.resize(adf_bins_ * num_triples_, 0);
+    itype_gpu_.resize(num_triples_);
+    itype_gpu_.copy_from_host(itype_cpu_.data());
+    jtype_gpu_.resize(num_triples_);
+    jtype_gpu_.copy_from_host(jtype_cpu_.data());
+    ktype_gpu_.resize(num_triples_);
+    ktype_gpu_.copy_from_host(ktype_cpu_.data());
+    rc_min_j_gpu_.resize(num_triples_);
+    rc_min_j_gpu_.copy_from_host(rc_min_j_cpu_.data());
+    rc_max_j_gpu_.resize(num_triples_);
+    rc_max_j_gpu_.copy_from_host(rc_max_j_cpu_.data());
+    rc_min_k_gpu_.resize(num_triples_);
+    rc_min_k_gpu_.copy_from_host(rc_min_k_cpu_.data());
+    rc_max_k_gpu_.resize(num_triples_);
+    rc_max_k_gpu_.copy_from_host(rc_max_k_cpu_.data());
   }
 
-  angle.resize(adf_bins_);
+  angle_.resize(adf_bins_);
   double delta_theta = 180.0 / adf_bins_;
   std::vector<double> r(adf_bins_ + 1);
   for (int i = 0; i < adf_bins_ + 1; i++) {
     r[i] = i * delta_theta;
   }
   for (int i = 1; i < adf_bins_ + 1; i++) {
-    angle[i - 1] = (r[i] + r[i - 1]) / 2;
+    angle_[i - 1] = (r[i] + r[i - 1]) / 2;
   }
 
-  cell_count.resize(num_atoms_);
-  cell_count_sum.resize(num_atoms_);
-  cell_contents.resize(num_atoms_);
-  NN.resize(num_atoms_);
-  NL.resize(num_atoms_ * 200); // 200 is the maximum number of neighbors with bond
+  cell_count_.resize(num_atoms_);
+  cell_count_sum_.resize(num_atoms_);
+  cell_contents_.resize(num_atoms_);
+  NN_.resize(num_atoms_);
+  NL_.resize(num_atoms_ * 200); // 200 is the maximum number of neighbors with bond
 
-  fid = fopen("adf.out", "a");
+  fid_ = fopen("adf.out", "a");
 };
 
 void ADF::end_of_step(
@@ -278,22 +278,22 @@ void ADF::end_of_step(
     box,
     atom.position_per_atom,
     cell_scan_,
-    cell_count,
-    cell_count_sum,
-    cell_contents,
-    NN,
-    NL);
+    cell_count_,
+    cell_count_sum_,
+    cell_contents_,
+    NN_,
+    NL_);
 
   if (global_) {
     gpu_find_adf_global<<<grid_size, BLOCK_SIZE>>>(
       num_atoms_,
       box,
-      NN.data(),
-      NL.data(),
+      NN_.data(),
+      NL_.data(),
       atom.position_per_atom.data(),
       atom.position_per_atom.data() + num_atoms_,
       atom.position_per_atom.data() + 2 * num_atoms_,
-      adf_gpu.data(),
+      adf_gpu_.data(),
       adf_bins_,
       rc_min_,
       rc_max_);
@@ -302,64 +302,64 @@ void ADF::end_of_step(
     gpu_find_adf_local<<<grid_size, BLOCK_SIZE>>>(
       num_atoms_,
       box,
-      NN.data(),
-      NL.data(),
+      NN_.data(),
+      NL_.data(),
       atom.position_per_atom.data(),
       atom.position_per_atom.data() + num_atoms_,
       atom.position_per_atom.data() + 2 * num_atoms_,
-      adf_gpu.data(),
+      adf_gpu_.data(),
       num_triples_,
       adf_bins_,
       atom.type.data(),
-      itype_gpu.data(),
-      jtype_gpu.data(),
-      ktype_gpu.data(),
-      rc_min_j_gpu.data(),
-      rc_max_j_gpu.data(),
-      rc_min_k_gpu.data(),
-      rc_max_k_gpu.data());
+      itype_gpu_.data(),
+      jtype_gpu_.data(),
+      ktype_gpu_.data(),
+      rc_min_j_gpu_.data(),
+      rc_max_j_gpu_.data(),
+      rc_min_k_gpu_.data(),
+      rc_max_k_gpu_.data());
     GPU_CHECK_KERNEL
   }
 
-  adf_gpu.copy_to_host(adf.data());
+  adf_gpu_.copy_to_host(adf_.data());
   CHECK(gpuDeviceSynchronize()); // needed for pre-Pascal GPU
 
   const double delta = 180.0 / adf_bins_;
-  fprintf(fid, "#angles ");
+  fprintf(fid_, "#angles ");
   if (global_) {
-    fprintf(fid, "total step = %d\n", step);
+    fprintf(fid_, "total step = %d\n", step);
   } else {
     for (int m = 0; m < num_triples_; m++) {
-      fprintf(fid, "triples_%d-%d-%d ", itype_cpu[m], jtype_cpu[m], ktype_cpu[m]);
+      fprintf(fid_, "triples_%d-%d-%d ", itype_cpu_[m], jtype_cpu_[m], ktype_cpu_[m]);
     }
-    fprintf(fid, "step = %d\n", step);
+    fprintf(fid_, "step = %d\n", step);
   }
 
   for (int i = 0; i < adf_bins_; i++) {
-    fprintf(fid, "%g ", angle[i]);
+    fprintf(fid_, "%g ", angle_[i]);
     if (global_) {
-      const unsigned long long total = std::accumulate(adf.begin(), adf.end(), 0ULL);
+      const unsigned long long total = std::accumulate(adf_.begin(), adf_.end(), 0ULL);
       if (total > 0) {
-        fprintf(fid, "%g\n", adf[i] / (total * delta * 1.0));
+        fprintf(fid_, "%g\n", adf_[i] / (total * delta * 1.0));
       } else {
-        fprintf(fid, "%g\n", adf[i] / (delta * 1.0));
+        fprintf(fid_, "%g\n", adf_[i] / (delta * 1.0));
       }
     } else {
-      auto start = adf.begin();
+      auto start = adf_.begin();
       for (int m = 0; m < num_triples_; m++) {
         const unsigned long long total = std::accumulate(start, start + adf_bins_, 0ULL);
         if (total > 0) {
-          fprintf(fid, "%g ", adf[adf_bins_ * m + i] / (total * delta * 1.0));
+          fprintf(fid_, "%g ", adf_[adf_bins_ * m + i] / (total * delta * 1.0));
         } else {
-          fprintf(fid, "%g ", adf[adf_bins_ * m + i] / (delta * 1.0));
+          fprintf(fid_, "%g ", adf_[adf_bins_ * m + i] / (delta * 1.0));
         }
         start += adf_bins_;
       }
-      fprintf(fid, "\n");
+      fprintf(fid_, "\n");
     }
   }
 
-  fflush(fid);
+  fflush(fid_);
 };
 
 void ADF::post_run(
@@ -368,7 +368,7 @@ void ADF::post_run(
   if (!compute_)
     return;
 
-  fclose(fid);
+  fclose(fid_);
   compute_ = false;
 };
 
@@ -426,97 +426,97 @@ void ADF::parse(const std::vector<std::string>& tokens, Box& box, const int numb
       PRINT_INPUT_ERROR("compute_adf should have 4 parameters or 2 + 7 * Ntriples parameters.\n");
     }
     num_triples_ = (num_param - 3) / 7;
-    itype_cpu.resize(num_triples_);
-    jtype_cpu.resize(num_triples_);
-    ktype_cpu.resize(num_triples_);
-    rc_min_j_cpu.resize(num_triples_);
-    rc_max_j_cpu.resize(num_triples_);
-    rc_min_k_cpu.resize(num_triples_);
-    rc_max_k_cpu.resize(num_triples_);
+    itype_cpu_.resize(num_triples_);
+    jtype_cpu_.resize(num_triples_);
+    ktype_cpu_.resize(num_triples_);
+    rc_min_j_cpu_.resize(num_triples_);
+    rc_max_j_cpu_.resize(num_triples_);
+    rc_min_k_cpu_.resize(num_triples_);
+    rc_max_k_cpu_.resize(num_triples_);
     for (int i = 0; i < num_triples_; i++) {
-      if (!is_valid_int(tokens[3 + i * 7], &itype_cpu[i])) {
+      if (!is_valid_int(tokens[3 + i * 7], &itype_cpu_[i])) {
         std::string message = "itype in triples " + std::to_string(i) + " should be an integer.\n";
         PRINT_INPUT_ERROR(message.c_str());
       }
-      if (itype_cpu[i] < 0) {
+      if (itype_cpu_[i] < 0) {
         std::string message =
           "itype in triples " + std::to_string(i) + " should be non-negative.\n";
         PRINT_INPUT_ERROR(message.c_str());
       }
-      if (itype_cpu[i] > number_of_types - 1) {
+      if (itype_cpu_[i] > number_of_types - 1) {
         std::string message = "itype in triples " + std::to_string(i) +
                               " should be less than number of atomic types " +
                               std::to_string(number_of_types) + ".\n";
         PRINT_INPUT_ERROR(message.c_str());
       }
-      if (!is_valid_int(tokens[4 + i * 7], &jtype_cpu[i])) {
+      if (!is_valid_int(tokens[4 + i * 7], &jtype_cpu_[i])) {
         std::string message = "jtype in triples " + std::to_string(i) + " should be an integer.\n";
         PRINT_INPUT_ERROR(message.c_str());
       }
-      if (jtype_cpu[i] < 0) {
+      if (jtype_cpu_[i] < 0) {
         std::string message =
           "jtype in triples " + std::to_string(i) + " should be non-negative.\n";
         PRINT_INPUT_ERROR(message.c_str());
       }
-      if (jtype_cpu[i] > number_of_types - 1) {
+      if (jtype_cpu_[i] > number_of_types - 1) {
         std::string message = "jtype in triples " + std::to_string(i) +
                               " should be less than number of atomic types " +
                               std::to_string(number_of_types) + ".\n";
         PRINT_INPUT_ERROR(message.c_str());
       }
-      if (!is_valid_int(tokens[5 + i * 7], &ktype_cpu[i])) {
+      if (!is_valid_int(tokens[5 + i * 7], &ktype_cpu_[i])) {
         std::string message = "ktype in triples " + std::to_string(i) + " should be an integer.\n";
         PRINT_INPUT_ERROR(message.c_str());
       }
-      if (ktype_cpu[i] < 0) {
+      if (ktype_cpu_[i] < 0) {
         std::string message =
           "ktype in triples " + std::to_string(i) + " should be non-negative.\n";
         PRINT_INPUT_ERROR(message.c_str());
       }
-      if (ktype_cpu[i] > number_of_types - 1) {
+      if (ktype_cpu_[i] > number_of_types - 1) {
         std::string message = "ktype in triples " + std::to_string(i) +
                               " should be less than number of atomic types " +
                               std::to_string(number_of_types) + ".\n";
         PRINT_INPUT_ERROR(message.c_str());
       }
-      if (!is_valid_real(tokens[6 + i * 7], &rc_min_j_cpu[i])) {
+      if (!is_valid_real(tokens[6 + i * 7], &rc_min_j_cpu_[i])) {
         std::string message =
           "minimum radial cutoff in triples " + std::to_string(i) + " should be a number.\n";
         PRINT_INPUT_ERROR(message.c_str());
       }
-      if (!is_valid_real(tokens[7 + i * 7], &rc_max_j_cpu[i])) {
+      if (!is_valid_real(tokens[7 + i * 7], &rc_max_j_cpu_[i])) {
         std::string message =
           "maximum radial cutoff in triples " + std::to_string(i) + " should be a number.\n";
         PRINT_INPUT_ERROR(message.c_str());
       }
-      if (rc_min_j_cpu[i] >= rc_max_j_cpu[i]) {
+      if (rc_min_j_cpu_[i] >= rc_max_j_cpu_[i]) {
         std::string message =
           "minimum radial cutoff should be less than maximum radial cutoff for triples " +
           std::to_string(i) + ".\n";
         PRINT_INPUT_ERROR(message.c_str());
       }
-      if (rc_min_j_cpu[i] < 0) {
+      if (rc_min_j_cpu_[i] < 0) {
         std::string message =
           "minimum radial cutoff in triples " + std::to_string(i) + " should be positive.\n";
         PRINT_INPUT_ERROR(message.c_str());
       }
-      if (!is_valid_real(tokens[8 + i * 7], &rc_min_k_cpu[i])) {
+      if (!is_valid_real(tokens[8 + i * 7], &rc_min_k_cpu_[i])) {
         std::string message =
           "minimum radial cutoff in triples " + std::to_string(i) + " should be a number.\n";
         PRINT_INPUT_ERROR(message.c_str());
       }
-      if (!is_valid_real(tokens[9 + i * 7], &rc_max_k_cpu[i])) {
+      if (!is_valid_real(tokens[9 + i * 7], &rc_max_k_cpu_[i])) {
         std::string message =
           "maximum radial cutoff in triples " + std::to_string(i) + " should be a number.\n";
         PRINT_INPUT_ERROR(message.c_str());
       }
-      if (rc_min_k_cpu[i] >= rc_max_k_cpu[i]) {
+      if (rc_min_k_cpu_[i] >= rc_max_k_cpu_[i]) {
         std::string message =
           "minimum radial cutoff should be less than maximum radial cutoff for triples " +
           std::to_string(i) + ".\n";
         PRINT_INPUT_ERROR(message.c_str());
       }
-      if (rc_min_k_cpu[i] < 0) {
+      if (rc_min_k_cpu_[i] < 0) {
         std::string message =
           "minimum radial cutoff in triples " + std::to_string(i) + " should be positive.\n";
         PRINT_INPUT_ERROR(message.c_str());
@@ -526,11 +526,11 @@ void ADF::parse(const std::vector<std::string>& tokens, Box& box, const int numb
     global_ = false;
     rc_max_ = 0.0;
     for (int i = 0; i < num_triples_; i++) {
-      if (rc_max_ < rc_max_j_cpu[i]) {
-        rc_max_ = rc_max_j_cpu[i];
+      if (rc_max_ < rc_max_j_cpu_[i]) {
+        rc_max_ = rc_max_j_cpu_[i];
       }
-      if (rc_max_ < rc_max_k_cpu[i]) {
-        rc_max_ = rc_max_k_cpu[i];
+      if (rc_max_ < rc_max_k_cpu_[i]) {
+        rc_max_ = rc_max_k_cpu_[i];
       }
     }
     if (box.is_small_box(rc_max_)) {
@@ -543,13 +543,13 @@ void ADF::parse(const std::vector<std::string>& tokens, Box& box, const int numb
     for (int i = 0; i < num_triples_; i++) {
       printf(
         "    Triple %d-%d-%d: %g %g %g %g.\n",
-        itype_cpu[i],
-        jtype_cpu[i],
-        ktype_cpu[i],
-        rc_min_j_cpu[i],
-        rc_max_j_cpu[i],
-        rc_min_k_cpu[i],
-        rc_max_k_cpu[i]);
+        itype_cpu_[i],
+        jtype_cpu_[i],
+        ktype_cpu_[i],
+        rc_min_j_cpu_[i],
+        rc_max_j_cpu_[i],
+        rc_min_k_cpu_[i],
+        rc_max_k_cpu_[i]);
     }
   }
 }

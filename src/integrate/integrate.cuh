@@ -29,26 +29,26 @@ class Integrate
 private:
   std::unique_ptr<Ensemble> ensemble_;
 
-  EnsembleType type = EnsembleType::UNKNOWN;
-  int fixed_group = -1; // ID of the group in which the atoms will be fixed
-  int move_group = -1;  // ID of the group in which the atoms will move with a constant velocity
-  int fixed_grouping_method = 0;
-  int move_grouping_method = 0;
-  double move_velocity[3];
+  EnsembleType type_ = EnsembleType::UNKNOWN;
+  int fixed_group_ = -1; // ID of the group in which the atoms will be fixed
+  int move_group_ = -1;  // ID of the group in which the atoms will move with a constant velocity
+  int fixed_grouping_method_ = 0;
+  int move_grouping_method_ = 0;
+  double move_velocity_[3];
 
-  double temperature1; // target initial temperature for a run
-  double temperature2; // target final temperature for a run
-  double temperature;  // initial target temperature that parse_ensemble records
-  int num_target_pressure_components;
-  int deform_x = 0;
-  int deform_y = 0;
-  int deform_z = 0;
-  int deform_xy = 0;
-  int deform_xz = 0;
-  int deform_yz = 0;
+  double temperature1_; // target initial temperature for a run
+  double temperature2_; // target final temperature for a run
+  double temperature_;  // initial target temperature that parse_ensemble records
+  int num_target_pressure_components_;
+  int deform_x_ = 0;
+  int deform_y_ = 0;
+  int deform_z_ = 0;
+  int deform_xy_ = 0;
+  int deform_xz_ = 0;
+  int deform_yz_ = 0;
 
   // PIMD
-  int number_of_beads;
+  int number_of_beads_;
 
 public:
   bool has_ensemble() const;
@@ -63,7 +63,7 @@ public:
   // It stays fixed during the run, and ensembles without a target temperature leave it unchanged.
   double get_temperature() const;
   // The target temperature that the ensemble applies in the current step, ramped from
-  // temperature1 to temperature2 over the run.
+  // temperature1_ to temperature2_ over the run.
   double get_target_temperature_of_step() const;
   // The atoms that the temperature counts: all atoms except those of the fixed and move groups.
   int get_number_of_atoms_for_temperature(

@@ -66,18 +66,18 @@ public:
   double dswitch_func(double t);
 
 protected:
-  FILE* output_file = nullptr;
-  double lambda = 0, dlambda = 0;
-  int t_equil = -1, t_switch = -1;
-  double pe, pe_nep2;
-  double F_diff = 0; // Helmholtz free energy difference F(NEP1) - F(NEP2) (eV/atom)
-  bool auto_switch = true;
-  bool potentials_checked = false;
+  FILE* output_file_ = nullptr;
+  double lambda_ = 0, dlambda_ = 0;
+  int t_equil_ = -1, t_switch_ = -1;
+  double pe_, pe_nep2_;
+  double F_diff_ = 0; // Helmholtz free energy difference F(NEP1) - F(NEP2) (eV/atom)
+  bool auto_switch_ = true;
+  bool potentials_checked_ = false;
   // per-atom properties computed with the second potential
-  GPU_Vector<double> potential_nep2;
-  GPU_Vector<double> force_nep2;
-  GPU_Vector<double> virial_nep2;
-  std::vector<double> thermo_cpu;
+  GPU_Vector<double> potential_nep2_;
+  GPU_Vector<double> force_nep2_;
+  GPU_Vector<double> virial_nep2_;
+  std::vector<double> thermo_cpu_;
 
 private:
   void close_output_file(const bool print_message);

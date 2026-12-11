@@ -201,28 +201,28 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
     exit(1);
   }
   if (tokens[0] == "nnap") {
-    zbl.enabled = false;
+    zbl_.enabled = false;
   } else if (tokens[0] == "nnap_zbl") {
-    zbl.enabled = true;
+    zbl_.enabled = true;
   } else {
     std::cout << tokens[0] << " is an unsupported NNAP model. Expected: nnap, nnap_zbl"
               << std::endl;
     exit(1);
   }
-  num_types = get_int_from_token(tokens[1], __FILE__, __LINE__);
-  if (num_types == 1) {
-    printf("Use the NNAP potential with %d atom type.\n", num_types);
+  num_types_ = get_int_from_token(tokens[1], __FILE__, __LINE__);
+  if (num_types_ == 1) {
+    printf("Use the NNAP potential with %d atom type.\n", num_types_);
   } else {
-    printf("Use the NNAP potential with %d atom types.\n", num_types);
+    printf("Use the NNAP potential with %d atom types.\n", num_types_);
   }
   // zbl
-  if (zbl.enabled) {
-    if (tokens.size() != 2 + num_types) {
-      std::cout << "The first line of nnap.txt should have " << num_types << " atom symbols."
+  if (zbl_.enabled) {
+    if (tokens.size() != 2 + num_types_) {
+      std::cout << "The first line of nnap.txt should have " << num_types_ << " atom symbols."
                 << std::endl;
       exit(1);
     }
-    for (int n = 0; n < num_types; ++n) {
+    for (int n = 0; n < num_types_; ++n) {
       int atomic_number = 0;
       for (int m = 0; m < NUM_ELEMENTS; ++m) {
         if (tokens[2 + n] == ELEMENTS[m]) {
@@ -230,8 +230,8 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
           break;
         }
       }
-      zbl.atomic_numbers[n] = atomic_number;
-      printf("    type %d (%s with Z = %d).\n", n, tokens[2 + n].c_str(), zbl.atomic_numbers[n]);
+      zbl_.atomic_numbers[n] = atomic_number;
+      printf("    type %d (%s with Z = %d).\n", n, tokens[2 + n].c_str(), zbl_.atomic_numbers[n]);
     }
     // zbl params
     tokens = get_tokens(input);
@@ -239,23 +239,23 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
       std::cout << "This line should be zbl <rc_inner> <rc_outer> [zbl_factor]." << std::endl;
       exit(1);
     }
-    zbl.rc_inner = get_double_from_token(tokens[1], __FILE__, __LINE__);
-    zbl.rc_outer = get_double_from_token(tokens[2], __FILE__, __LINE__);
-    if (zbl.rc_inner == 0 && zbl.rc_outer == 0) {
+    zbl_.rc_inner = get_double_from_token(tokens[1], __FILE__, __LINE__);
+    zbl_.rc_outer = get_double_from_token(tokens[2], __FILE__, __LINE__);
+    if (zbl_.rc_inner == 0 && zbl_.rc_outer == 0) {
       std::cout << "Flexible ZBL is invalid for nnap_zbl" << std::endl;
       exit(1);
     }
     if (tokens.size() == 4) {
-      zbl.typewise_cutoff_factor = get_double_from_token(tokens[3], __FILE__, __LINE__);
-      zbl.use_typewise_cutoff = true;
+      zbl_.typewise_cutoff_factor = get_double_from_token(tokens[3], __FILE__, __LINE__);
+      zbl_.use_typewise_cutoff = true;
       printf(
         "    has the universal ZBL with typewise cutoff with a factor of %g.\n",
-        zbl.typewise_cutoff_factor);
+        zbl_.typewise_cutoff_factor);
     } else {
       printf(
         "    has the universal ZBL with inner cutoff %g A and outer cutoff %g A.\n",
-        zbl.rc_inner,
-        zbl.rc_outer);
+        zbl_.rc_inner,
+        zbl_.rc_outer);
     }
   }
   // nn_max
@@ -265,64 +265,64 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
       std::cout << "This line should be nn_max <nn_max>." << std::endl;
       exit(1);
     }
-    int nn_max_ = get_int_from_token(tokens[1], __FILE__, __LINE__);
-    printf("    nn_max = %d.\n", nn_max_);
-    if (nn_max_ > 819) {
+    int nn_max = get_int_from_token(tokens[1], __FILE__, __LINE__);
+    printf("    nn_max = %d.\n", nn_max);
+    if (nn_max > 819) {
       std::cout << "The maximum number of neighbors exceeds 819. Please reduce this value."
                 << std::endl;
       exit(1);
     }
-    nn_max = int(ceil(nn_max_ * 1.25));
-    printf("    enlarged nn_max = %d.\n", nn_max);
+    nn_max_ = int(ceil(nn_max * 1.25));
+    printf("    enlarged nn_max = %d.\n", nn_max_);
   }
   input.close();
 
   // init jni env
-  if (mEnv == NULL) {
-    jboolean tSuc = initJVM_(&mEnv);
+  if (mEnv_ == NULL) {
+    jboolean tSuc = initJVM_(&mEnv_);
     if (!tSuc)
       PRINT_INPUT_ERROR("Fail to init jvm");
-    if (mEnv == NULL)
+    if (mEnv_ == NULL)
       PRINT_INPUT_ERROR("Fail to get jni env");
   }
   // init java NNAP object
-  jboolean tSuc = cacheJClass_(mEnv);
-  if (exceptionCheck_(mEnv) || !tSuc)
+  jboolean tSuc = cacheJClass_(mEnv_);
+  if (exceptionCheck_(mEnv_) || !tSuc)
     PRINT_INPUT_ERROR("Fail to cache class of java NNAP");
-  jobject tObj = newJObject_(mEnv, nnap_file);
-  if (exceptionCheck_(mEnv) || tObj == NULL)
+  jobject tObj = newJObject_(mEnv_, nnap_file);
+  if (exceptionCheck_(mEnv_) || tObj == NULL)
     PRINT_INPUT_ERROR("Fail to create java NNAP object");
-  if (mCore != NULL)
-    mEnv->DeleteGlobalRef(mCore);
-  mCore = mEnv->NewGlobalRef(tObj);
-  mEnv->DeleteLocalRef(tObj);
+  if (mCore_ != NULL)
+    mEnv_->DeleteGlobalRef(mCore_);
+  mCore_ = mEnv_->NewGlobalRef(tObj);
+  mEnv_->DeleteLocalRef(tObj);
 
   // get rcut
-  rc = rcutMax_(mEnv, mCore);
-  if (exceptionCheck_(mEnv))
+  rc = rcutMax_(mEnv_, mCore_);
+  if (exceptionCheck_(mEnv_))
     PRINT_INPUT_ERROR("Fail to get rcutMax");
-  neighbor.initialize(rc, num_atoms, nn_max);
+  neighbor_.initialize(rc, num_atoms, nn_max_);
   if (!(std::isfinite(rc) && rc > 0.0)) {
     PRINT_INPUT_ERROR("Invalid NNAP cutoff returned by rcutMax()");
   }
   printf("    max cutoff = %g A.\n", rc);
 
   // init nl cache
-  nl_dx.resize(num_atoms * nn_max);
-  nl_dy.resize(num_atoms * nn_max);
-  nl_dz.resize(num_atoms * nn_max);
+  nl_dx_.resize(num_atoms * nn_max_);
+  nl_dy_.resize(num_atoms * nn_max_);
+  nl_dz_.resize(num_atoms * nn_max_);
 }
 
 NNAP::~NNAP(void)
 {
-  if (mCore != NULL && mEnv != NULL) {
-    close_(mEnv, mCore);
+  if (mCore_ != NULL && mEnv_ != NULL) {
+    close_(mEnv_, mCore_);
     // only check, no error on destructor
-    exceptionCheck_(mEnv);
+    exceptionCheck_(mEnv_);
 
-    mEnv->DeleteGlobalRef(mCore);
-    mCore = NULL;
-    uncacheJClass_(mEnv);
+    mEnv_->DeleteGlobalRef(mCore_);
+    mCore_ = NULL;
+    uncacheJClass_(mEnv_);
   }
 }
 
@@ -455,59 +455,59 @@ void NNAP::compute(
   const std::vector<Group>&,
   const float)
 {
-  if (box.is_small_box(rc + neighbor.get_skin())) {
+  if (box.is_small_box(rc + neighbor_.get_skin())) {
     printf("Cannot use small box for NNAP.\n");
     exit(1);
   }
 
   // build neighbor list here
-  neighbor.find_neighbor_global(number_of_atoms, rc, box, position);
+  neighbor_.find_neighbor_global(number_of_atoms, rc, box, position);
   int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_NNAP + 1;
   valid_nl_<<<grid_size, BLOCK_SIZE_NNAP>>>(
     number_of_atoms,
     box,
-    neighbor.NN.data(),
-    neighbor.NL.data(),
+    neighbor_.NN.data(),
+    neighbor_.NL.data(),
     position.data(),
     position.data() + number_of_atoms,
     position.data() + number_of_atoms * 2,
-    nl_dx.data(),
-    nl_dy.data(),
-    nl_dz.data(),
-    nn_max);
+    nl_dx_.data(),
+    nl_dy_.data(),
+    nl_dz_.data(),
+    nn_max_);
   GPU_CHECK_KERNEL
 
   // invoke NNAP_cuda.computeGPUMD(...)
   computeGPUMD_(
-    mEnv,
-    mCore,
+    mEnv_,
+    mCore_,
     number_of_atoms,
-    nn_max,
-    neighbor.NN.data(),
-    neighbor.NL.data(),
-    nl_dx.data(),
-    nl_dy.data(),
-    nl_dz.data(),
+    nn_max_,
+    neighbor_.NN.data(),
+    neighbor_.NL.data(),
+    nl_dx_.data(),
+    nl_dy_.data(),
+    nl_dz_.data(),
     type.data(),
     force.data(),
     force.data() + number_of_atoms,
     force.data() + 2 * number_of_atoms,
     virial.data(),
     potential.data());
-  if (exceptionCheck_(mEnv))
+  if (exceptionCheck_(mEnv_))
     PRINT_INPUT_ERROR("Fail when call computeGPUMD");
 
   // zbl support
-  if (zbl.enabled) {
+  if (zbl_.enabled) {
     find_force_ZBL<<<grid_size, BLOCK_SIZE_NNAP>>>(
       number_of_atoms,
-      zbl,
+      zbl_,
       box,
-      neighbor.NN.data(),
-      neighbor.NL.data(),
-      nl_dx.data(),
-      nl_dy.data(),
-      nl_dz.data(),
+      neighbor_.NN.data(),
+      neighbor_.NL.data(),
+      nl_dx_.data(),
+      nl_dy_.data(),
+      nl_dz_.data(),
       type.data(),
       force.data(),
       force.data() + number_of_atoms,

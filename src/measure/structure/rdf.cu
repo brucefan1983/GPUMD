@@ -152,14 +152,14 @@ __global__ void gpu_find_rdf_ON1(
 
 void RDF::find_rdf(Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position)
 {
-  if (box.is_small_box(rdf_para.rc)) {
+  if (box.is_small_box(rdf_para_.rc)) {
     PRINT_INPUT_ERROR("The box has a thickness <= 2 RDF radial cutoffs in a periodic direction.\n"
                       "Please increase the box size or reduce the RDF cutoff.");
   }
 
   const int N = type.size();
-  const double rc_cell_list = 0.5 * rdf_para.rc;
-  const double rc_inv_cell_list = 2.0 / rdf_para.rc;
+  const double rc_cell_list = 0.5 * rdf_para_.rc;
+  const double rc_inv_cell_list = 2.0 / rdf_para_.rc;
   int num_bins[3];
   box.get_num_bins(rc_cell_list, num_bins);
   find_cell_list(
@@ -169,17 +169,17 @@ void RDF::find_rdf(Box& box, const GPU_Vector<int>& type, const GPU_Vector<doubl
     box,
     position,
     cell_scan_,
-    cell_count,
-    cell_count_sum,
-    cell_contents);
+    cell_count_,
+    cell_count_sum_,
+    cell_contents_);
 
   gpu_find_rdf_ON1<<<(N - 1) / 256 + 1, 256>>>(
     N,
-    rdf_para,
+    rdf_para_,
     box,
-    cell_count.data(),
-    cell_count_sum.data(),
-    cell_contents.data(),
+    cell_count_.data(),
+    cell_count_sum_.data(),
+    cell_contents_.data(),
     num_bins[0],
     num_bins[1],
     num_bins[2],
@@ -205,10 +205,10 @@ void RDF::pre_run(
     PRINT_INPUT_ERROR("RDF sampling interval should not exceed the number of MD steps.\n");
   }
 
-  rdf_g_.resize(rdf_para.num_RDFs * rdf_para.num_bins, 0);
-  cell_count.resize(atom.number_of_atoms);
-  cell_count_sum.resize(atom.number_of_atoms);
-  cell_contents.resize(atom.number_of_atoms);
+  rdf_g_.resize(rdf_para_.num_RDFs * rdf_para_.num_bins, 0);
+  cell_count_.resize(atom.number_of_atoms);
+  cell_count_sum_.resize(atom.number_of_atoms);
+  cell_contents_.resize(atom.number_of_atoms);
 }
 
 void RDF::end_of_step(
@@ -226,10 +226,10 @@ void RDF::end_of_step(
     return;
   }
 
-  rdf_para.volume = box.get_volume();
-  rdf_para.density_global = atom.number_of_atoms / rdf_para.volume;
-  for (int t = 0; t < rdf_para.num_types; ++t) {
-    rdf_para.density_type[t] = rdf_para.num_atoms[t] / rdf_para.volume;
+  rdf_para_.volume = box.get_volume();
+  rdf_para_.density_global = atom.number_of_atoms / rdf_para_.volume;
+  for (int t = 0; t < rdf_para_.num_types; ++t) {
+    rdf_para_.density_type[t] = rdf_para_.num_atoms[t] / rdf_para_.volume;
   }
   find_rdf(
     box,
@@ -240,31 +240,31 @@ void RDF::end_of_step(
 void RDF::post_run(
   const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
-  std::vector<double> rdf_(rdf_para.num_RDFs * rdf_para.num_bins, 0);
+  std::vector<double> rdf_(rdf_para_.num_RDFs * rdf_para_.num_bins, 0);
   rdf_g_.copy_to_host(rdf_.data());
 
   FILE* fid = fopen("rdf.out", "a");
 
   fprintf(fid, "#radius total");
-  for (int a = 0; a < rdf_para.num_types; a++) {
-    for (int b = a; b < rdf_para.num_types; b++) {
+  for (int a = 0; a < rdf_para_.num_types; a++) {
+    for (int b = a; b < rdf_para_.num_types; b++) {
       fprintf(
         fid,
         " %s-%s",
-        atom.type_symbols[rdf_para.type_index[a]].c_str(),
-        atom.type_symbols[rdf_para.type_index[b]].c_str());
+        atom.type_symbols[rdf_para_.type_index[a]].c_str(),
+        atom.type_symbols[rdf_para_.type_index[b]].c_str());
     }
   }
   fprintf(fid, "\n");
 
   const int num_repeats = number_of_steps / sampling_interval_;
-  for (int bin = 0; bin < rdf_para.num_bins; bin++) {
-    fprintf(fid, "%.5f", bin * rdf_para.dr + rdf_para.dr / 2);
-    fprintf(fid, " %.5f", rdf_[bin * rdf_para.num_RDFs + 0] / num_repeats);
+  for (int bin = 0; bin < rdf_para_.num_bins; bin++) {
+    fprintf(fid, "%.5f", bin * rdf_para_.dr + rdf_para_.dr / 2);
+    fprintf(fid, " %.5f", rdf_[bin * rdf_para_.num_RDFs + 0] / num_repeats);
     int count = 1;
-    for (int a = 0; a < rdf_para.num_types; a++) {
-      for (int b = a; b < rdf_para.num_types; b++) {
-        fprintf(fid, " %.5f", rdf_[bin * rdf_para.num_RDFs + count++] / num_repeats);
+    for (int a = 0; a < rdf_para_.num_types; a++) {
+      for (int b = a; b < rdf_para_.num_types; b++) {
+        fprintf(fid, " %.5f", rdf_[bin * rdf_para_.num_RDFs + count++] / num_repeats);
       }
     }
     fprintf(fid, "\n");
@@ -290,26 +290,26 @@ void RDF::parse(
     PRINT_INPUT_ERROR("compute_rdf should have 3 parameters.\n");
   }
 
-  if (!is_valid_real(tokens[1], &rdf_para.rc)) {
+  if (!is_valid_real(tokens[1], &rdf_para_.rc)) {
     PRINT_INPUT_ERROR("radial cutoff should be a number.\n");
   }
-  if (rdf_para.rc <= 0) {
+  if (rdf_para_.rc <= 0) {
     PRINT_INPUT_ERROR("radial cutoff should be positive.\n");
   }
-  printf("    radial cutoff %g.\n", rdf_para.rc);
+  printf("    radial cutoff %g.\n", rdf_para_.rc);
 
-  if (!is_valid_int(tokens[2], &rdf_para.num_bins)) {
+  if (!is_valid_int(tokens[2], &rdf_para_.num_bins)) {
     PRINT_INPUT_ERROR("number of bins should be an integer.\n");
   }
-  if (rdf_para.num_bins <= 20) {
+  if (rdf_para_.num_bins <= 20) {
     PRINT_INPUT_ERROR("A larger nbins is recommended.\n");
   }
 
-  if (rdf_para.num_bins > 500) {
+  if (rdf_para_.num_bins > 500) {
     PRINT_INPUT_ERROR("A smaller nbins is recommended.\n");
   }
 
-  printf("    radial cutoff will be divided into %d bins.\n", rdf_para.num_bins);
+  printf("    radial cutoff will be divided into %d bins.\n", rdf_para_.num_bins);
 
   if (!is_valid_int(tokens[3], &sampling_interval_)) {
     PRINT_INPUT_ERROR("interval step per sample should be an integer.\n");
@@ -319,24 +319,24 @@ void RDF::parse(
   }
   printf("    RDF sample interval is %d step.\n", sampling_interval_);
 
-  rdf_para.num_types = 0;
+  rdf_para_.num_types = 0;
   for (int t = 0; t < cpu_type_size.size(); ++t) {
     if (cpu_type_size[t] != 0) {
-      if (rdf_para.num_types >= NUM_ELEMENTS) {
+      if (rdf_para_.num_types >= NUM_ELEMENTS) {
         PRINT_INPUT_ERROR("compute_rdf exceeds the supported number of atom types.");
       }
-      rdf_para.type_index[rdf_para.num_types] = t;
-      rdf_para.num_atoms[rdf_para.num_types] = cpu_type_size[t];
-      rdf_para.num_types++;
+      rdf_para_.type_index[rdf_para_.num_types] = t;
+      rdf_para_.num_atoms[rdf_para_.num_types] = cpu_type_size[t];
+      rdf_para_.num_types++;
     }
   }
-  rdf_para.num_RDFs = 1 + (rdf_para.num_types * (rdf_para.num_types + 1)) / 2;
-  rdf_para.rc_square = rdf_para.rc * rdf_para.rc;
-  rdf_para.dr = rdf_para.rc / rdf_para.num_bins;
+  rdf_para_.num_RDFs = 1 + (rdf_para_.num_types * (rdf_para_.num_types + 1)) / 2;
+  rdf_para_.rc_square = rdf_para_.rc * rdf_para_.rc;
+  rdf_para_.dr = rdf_para_.rc / rdf_para_.num_bins;
 
-  printf("    There are %d atom types in model.xyz.\n", rdf_para.num_types);
-  for (int a = 0; a < rdf_para.num_types; ++a) {
-    printf("        Type %d has %d atoms.\n", rdf_para.type_index[a], rdf_para.num_atoms[a]);
+  printf("    There are %d atom types in model.xyz.\n", rdf_para_.num_types);
+  for (int a = 0; a < rdf_para_.num_types; ++a) {
+    printf("        Type %d has %d atoms.\n", rdf_para_.type_index[a], rdf_para_.num_atoms[a]);
   }
-  printf("    Will calculate one total RDF and %d partial RDFs.\n", rdf_para.num_RDFs - 1);
+  printf("    Will calculate one total RDF and %d partial RDFs.\n", rdf_para_.num_RDFs - 1);
 }

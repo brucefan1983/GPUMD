@@ -140,13 +140,13 @@ protected:
     const int*& NN,
     const int*& NL) = 0;
 
-  ParaMB paramb;
-  ANN annmb;
-  ZBL zbl;
-  ExpandedBox ebox;
-  Charge_Para charge_para;
-  Replica_Ewald ewald;
-  Replica_PPPM pppm;
+  ParaMB paramb_;
+  ANN annmb_;
+  ZBL zbl_;
+  ExpandedBox ebox_;
+  Charge_Para charge_para_;
+  Replica_Ewald ewald_;
+  Replica_PPPM pppm_;
 
   void update_potential(float* parameters, ANN& ann);
 
@@ -168,11 +168,11 @@ protected:
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial);
 
-  bool use_pppm = true; // use PPPM by default
-  double pppm_spacing;
+  bool use_pppm_ = true; // use PPPM by default
+  double pppm_spacing_;
   void check_ewald_pppm(const RunInput& run_input);
 
 private:
-  NEP_Charge_Replica_Data nep_data;
-  Small_Box_Data small_box_data;
+  NEP_Charge_Replica_Data nep_data_;
+  Small_Box_Data small_box_data_;
 };

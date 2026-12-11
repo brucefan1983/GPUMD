@@ -147,14 +147,14 @@ void Ensemble_BDP_Replica::find_thermo(
 
 void Ensemble_BDP_Replica::draw_svr_noise(const int ndeg, double& gaussian, double& sum_of_squares)
 {
-  const SVR_Noise noise = draw_resamplekin_noise(ndeg, rng, gaussian_cache_);
+  const SVR_Noise noise = draw_resamplekin_noise(ndeg, rng_, gaussian_cache_);
   gaussian = noise.gaussian;
   sum_of_squares = noise.sum_of_squares;
 }
 
 void Ensemble_BDP_Replica::seed_rng(const unsigned int seed)
 {
-  rng.seed(seed);
+  rng_.seed(seed);
   gaussian_cache_ = SVR_Gaussian_Cache();
 }
 
@@ -162,7 +162,7 @@ std::string Ensemble_BDP_Replica::export_rng_state() const
 {
   std::ostringstream output;
   output << 1 << ' ' << gaussian_cache_.iset << ' ' << std::setprecision(17) << gaussian_cache_.gset
-         << ' ' << rng;
+         << ' ' << rng_;
   return output.str();
 }
 
@@ -182,6 +182,6 @@ bool Ensemble_BDP_Replica::import_rng_state(const std::string& state)
     return false;
   }
   gaussian_cache_ = cache;
-  rng = restored_rng;
+  rng_ = restored_rng;
   return true;
 }

@@ -32,14 +32,14 @@ Replica_Ewald::~Replica_Ewald() = default;
 
 void Replica_Ewald::initialize(const float alpha_input)
 {
-  alpha = alpha_input;
-  alpha_factor = 0.25f / (alpha * alpha);
-  kx.resize(num_kpoints_max);
-  ky.resize(num_kpoints_max);
-  kz.resize(num_kpoints_max);
-  G.resize(num_kpoints_max);
-  S_real.resize(num_kpoints_max);
-  S_imag.resize(num_kpoints_max);
+  alpha_ = alpha_input;
+  alpha_factor_ = 0.25f / (alpha_ * alpha_);
+  kx_.resize(num_kpoints_max_);
+  ky_.resize(num_kpoints_max_);
+  kz_.resize(num_kpoints_max_);
+  G_.resize(num_kpoints_max_);
+  S_real_.resize(num_kpoints_max_);
+  S_imag_.resize(num_kpoints_max_);
 }
 
 static void cross_product(const float a[3], const float b[3], float c[3])
@@ -90,18 +90,18 @@ void Replica_Ewald::find_k_and_G(const double* box)
   }
 
   const float volume_k = two_pi * two_pi * two_pi / std::abs(det);
-  int n1_max = alpha * two_pi * get_area(b2, b3) / volume_k;
-  int n2_max = alpha * two_pi * get_area(b3, b1) / volume_k;
-  int n3_max = alpha * two_pi * get_area(b1, b2) / volume_k;
-  float ksq_max = two_pi * two_pi * alpha * alpha;
+  int n1_max = alpha_ * two_pi * get_area(b2, b3) / volume_k;
+  int n2_max = alpha_ * two_pi * get_area(b3, b1) / volume_k;
+  int n3_max = alpha_ * two_pi * get_area(b1, b2) / volume_k;
+  float ksq_max = two_pi * two_pi * alpha_ * alpha_;
 
   // The host k-vectors and the device arrays may still be used by earlier work on stream_
   // (the kernels of the previous step and the asynchronous upload below).
   CHECK(gpuStreamSynchronize(stream_));
-  cpu_kx.clear();
-  cpu_ky.clear();
-  cpu_kz.clear();
-  cpu_G.clear();
+  cpu_kx_.clear();
+  cpu_ky_.clear();
+  cpu_kz_.clear();
+  cpu_G_.clear();
 
   for (int n1 = 0; n1 <= n1_max; ++n1) {
     for (int n2 = -n2_max; n2 <= n2_max; ++n2) {
@@ -114,34 +114,34 @@ void Replica_Ewald::find_k_and_G(const double* box)
         const float kz = n1 * b1[2] + n2 * b2[2] + n3 * b3[2];
         const float ksq = kx * kx + ky * ky + kz * kz;
         if (ksq < ksq_max) {
-          cpu_kx.emplace_back(kx);
-          cpu_ky.emplace_back(ky);
-          cpu_kz.emplace_back(kz);
-          const float G = std::abs(two_pi_over_det) / ksq * exp(-ksq * alpha_factor);
-          cpu_G.emplace_back(2.0f * G);
+          cpu_kx_.emplace_back(kx);
+          cpu_ky_.emplace_back(ky);
+          cpu_kz_.emplace_back(kz);
+          const float G = std::abs(two_pi_over_det) / ksq * exp(-ksq * alpha_factor_);
+          cpu_G_.emplace_back(2.0f * G);
         }
       }
     }
   }
 
-  num_kpoints = int(cpu_kx.size());
+  num_kpoints_ = int(cpu_kx_.size());
 
-  if (num_kpoints > num_kpoints_max) {
-    num_kpoints_max = num_kpoints;
-    kx.resize(num_kpoints_max);
-    ky.resize(num_kpoints_max);
-    kz.resize(num_kpoints_max);
-    G.resize(num_kpoints_max);
-    S_real.resize(num_kpoints_max);
-    S_imag.resize(num_kpoints_max);
+  if (num_kpoints_ > num_kpoints_max_) {
+    num_kpoints_max_ = num_kpoints_;
+    kx_.resize(num_kpoints_max_);
+    ky_.resize(num_kpoints_max_);
+    kz_.resize(num_kpoints_max_);
+    G_.resize(num_kpoints_max_);
+    S_real_.resize(num_kpoints_max_);
+    S_imag_.resize(num_kpoints_max_);
   }
 
   // Uploaded on stream_, ahead of the kernels that use them; the host vectors are members, so
   // they outlive the copies.
-  kx.copy_from_host_async(cpu_kx.data(), num_kpoints, stream_);
-  ky.copy_from_host_async(cpu_ky.data(), num_kpoints, stream_);
-  kz.copy_from_host_async(cpu_kz.data(), num_kpoints, stream_);
-  G.copy_from_host_async(cpu_G.data(), num_kpoints, stream_);
+  kx_.copy_from_host_async(cpu_kx_.data(), num_kpoints_, stream_);
+  ky_.copy_from_host_async(cpu_ky_.data(), num_kpoints_, stream_);
+  kz_.copy_from_host_async(cpu_kz_.data(), num_kpoints_, stream_);
+  G_.copy_from_host_async(cpu_G_.data(), num_kpoints_, stream_);
 }
 
 static __global__ void find_structure_factor(
@@ -257,34 +257,34 @@ void Replica_Ewald::find_force(
   GPU_Vector<double>& potential_per_atom)
 {
   find_k_and_G(box);
-  find_structure_factor<<<(num_kpoints - 1) / 64 + 1, 64, 0, stream_>>>(
-    num_kpoints,
+  find_structure_factor<<<(num_kpoints_ - 1) / 64 + 1, 64, 0, stream_>>>(
+    num_kpoints_,
     N,
     charge.data(),
     position_per_atom.data(),
     position_per_atom.data() + N,
     position_per_atom.data() + N * 2,
-    kx.data(),
-    ky.data(),
-    kz.data(),
-    S_real.data(),
-    S_imag.data());
+    kx_.data(),
+    ky_.data(),
+    kz_.data(),
+    S_real_.data(),
+    S_imag_.data());
   GPU_CHECK_KERNEL
 
   find_force_charge_reciprocal_space<<<(N - 1) / 64 + 1, 64, 0, stream_>>>(
     N,
-    num_kpoints,
-    alpha_factor,
+    num_kpoints_,
+    alpha_factor_,
     charge.data(),
     position_per_atom.data(),
     position_per_atom.data() + N,
     position_per_atom.data() + N * 2,
-    kx.data(),
-    ky.data(),
-    kz.data(),
-    G.data(),
-    S_real.data(),
-    S_imag.data(),
+    kx_.data(),
+    ky_.data(),
+    kz_.data(),
+    G_.data(),
+    S_real_.data(),
+    S_imag_.data(),
     D_real.data(),
     force_per_atom.data(),
     force_per_atom.data() + N,

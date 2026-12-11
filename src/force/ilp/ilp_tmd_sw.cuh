@@ -99,12 +99,12 @@ public:
   void initialize_sw_1985_3(FILE*); // called by the constructor
 
 protected:
-  ILP_TMD_Para ilp_para;
-  ILP_TMD_Data ilp_data;
-  SW2_Para sw2_para;
-  SW2_Data sw2_data;
+  ILP_TMD_Para ilp_para_;
+  ILP_TMD_Data ilp_data_;
+  SW2_Para sw2_para_;
+  SW2_Data sw2_data_;
   // rcut for SW
-  double rc_sw;
+  double rc_sw_;
 
 private:
   GPU_Exclusive_Scan cell_scan_;

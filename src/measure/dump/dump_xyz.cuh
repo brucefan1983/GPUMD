@@ -61,13 +61,13 @@ public:
     Box& box) override;
 
 private:
-  bool is_nep_charge = false;
+  bool is_nep_charge_ = false;
   int grouping_method_ = -1;
   int group_id_ = -1;
   int dump_interval_ = 1;
   int precision_ = 1;                   // 1 = single precision, 2 = double
   bool use_unwrapped_position_ = false; // coordinates written in the pos columns
-  DumpQuantities quantities;
+  DumpQuantities quantities_;
   bool has_spin_ = false;
   bool has_mforce_ = false;
   bool has_spin_velocity_ = false;

@@ -505,11 +505,11 @@ void Velocity::correct_velocity(const int step, const std::vector<Group>& group,
   const int num_groups = selected_group == nullptr ? 1 : selected_group->number;
   const int* contents = selected_group == nullptr ? nullptr : selected_group->contents.data();
   const int max_blocks = std::min((N - 1) / CORRECTION_BLOCK_SIZE + 1, 1024);
-  if (correction_sums.size() < 9 * max_blocks) {
-    correction_sums.resize(9 * max_blocks);
+  if (correction_sums_.size() < 9 * max_blocks) {
+    correction_sums_.resize(9 * max_blocks);
   }
-  if (correction_parameters.size() == 0) {
-    correction_parameters.resize(9);
+  if (correction_parameters_.size() == 0) {
+    correction_parameters_.resize(9);
   }
 
   for (int g = 0; g < num_groups; ++g) {
@@ -527,10 +527,10 @@ void Velocity::correct_velocity(const int step, const std::vector<Group>& group,
       atom.mass.data(),
       atom.position_per_atom.data(),
       atom.velocity_per_atom.data(),
-      correction_sums.data());
+      correction_sums_.data());
     GPU_CHECK_KERNEL
     find_correction_center<<<1, CORRECTION_BLOCK_SIZE>>>(
-      num_blocks, correction_sums.data(), correction_parameters.data());
+      num_blocks, correction_sums_.data(), correction_parameters_.data());
     GPU_CHECK_KERNEL
     find_rotation_sums<<<num_blocks, CORRECTION_BLOCK_SIZE>>>(
       N,
@@ -540,11 +540,11 @@ void Velocity::correct_velocity(const int step, const std::vector<Group>& group,
       atom.mass.data(),
       atom.position_per_atom.data(),
       atom.velocity_per_atom.data(),
-      correction_parameters.data(),
-      correction_sums.data());
+      correction_parameters_.data(),
+      correction_sums_.data());
     GPU_CHECK_KERNEL
     find_correction_rotation<<<1, CORRECTION_BLOCK_SIZE>>>(
-      num_blocks, correction_sums.data(), correction_parameters.data());
+      num_blocks, correction_sums_.data(), correction_parameters_.data());
     GPU_CHECK_KERNEL
     apply_velocity_correction<<<num_blocks, CORRECTION_BLOCK_SIZE>>>(
       N,
@@ -552,7 +552,7 @@ void Velocity::correct_velocity(const int step, const std::vector<Group>& group,
       group_offset,
       contents,
       atom.position_per_atom.data(),
-      correction_parameters.data(),
+      correction_parameters_.data(),
       atom.velocity_per_atom.data());
     GPU_CHECK_KERNEL
   }

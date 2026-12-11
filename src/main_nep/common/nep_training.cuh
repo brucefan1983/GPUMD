@@ -86,8 +86,8 @@ public:
     int batch);
 
 private:
-  std::vector<float> fitness_energy;
-  std::vector<float> fitness_force;
-  std::vector<float> fitness_virial;
-  std::vector<float> fitness_ediff;
+  std::vector<float> fitness_energy_;
+  std::vector<float> fitness_force_;
+  std::vector<float> fitness_virial_;
+  std::vector<float> fitness_ediff_;
 };

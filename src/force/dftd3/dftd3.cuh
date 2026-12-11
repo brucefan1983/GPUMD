@@ -100,7 +100,7 @@ public:
     const std::string& damping = "bj");
 
 private:
-  bool elements_checked = false;
+  bool elements_checked_ = false;
   void check_elements(const int N, const GPU_Vector<int>& type);
   GPU_Exclusive_Scan cell_scan_;
 };

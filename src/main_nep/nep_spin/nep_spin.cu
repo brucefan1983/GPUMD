@@ -42,35 +42,35 @@ void NEP_Spin_Model::initialize(Spin_Parameters& para, int N, int deviceCount)
 
 void NEP_Spin_Model::initialize_model(const Spin_Parameters& para)
 {
-  paramb.num_types = para.num_types;
-  for (int t = 0; t < paramb.num_types; ++t) {
-    paramb.rc_radial[t] = para.rc_radial[t];
-    paramb.rc_angular[t] = para.rc_angular[t];
+  paramb_.num_types = para.num_types;
+  for (int t = 0; t < paramb_.num_types; ++t) {
+    paramb_.rc_radial[t] = para.rc_radial[t];
+    paramb_.rc_angular[t] = para.rc_angular[t];
   }
-  paramb.n_max_radial = para.n_max_radial;
-  paramb.n_max_angular = para.n_max_angular;
-  paramb.L_max = para.L_max;
-  paramb.has_q_222 = para.has_q_222;
-  paramb.has_q_1111 = para.has_q_1111;
-  paramb.has_q_112 = para.has_q_112;
-  paramb.has_q_123 = para.has_q_123;
-  paramb.has_q_233 = para.has_q_233;
-  paramb.has_q_134 = para.has_q_134;
-  paramb.num_L = para.dim_angular / (para.n_max_angular + 1);
-  paramb.dim_angular = para.dim_angular;
+  paramb_.n_max_radial = para.n_max_radial;
+  paramb_.n_max_angular = para.n_max_angular;
+  paramb_.L_max = para.L_max;
+  paramb_.has_q_222 = para.has_q_222;
+  paramb_.has_q_1111 = para.has_q_1111;
+  paramb_.has_q_112 = para.has_q_112;
+  paramb_.has_q_123 = para.has_q_123;
+  paramb_.has_q_233 = para.has_q_233;
+  paramb_.has_q_134 = para.has_q_134;
+  paramb_.num_L = para.dim_angular / (para.n_max_angular + 1);
+  paramb_.dim_angular = para.dim_angular;
 
-  paramb.basis_size_radial = para.basis_size_radial;
-  paramb.basis_size_angular = para.basis_size_angular;
-  paramb.num_c_radial =
+  paramb_.basis_size_radial = para.basis_size_radial;
+  paramb_.basis_size_angular = para.basis_size_angular;
+  paramb_.num_c_radial =
     para.num_types * para.num_types * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
 
-  initialize_nep_zbl(para, zbl);
+  initialize_nep_zbl(para, zbl_);
 }
 
 void NEP_Spin_Model::initialize_device(const Spin_Parameters& para, int N, int device_id)
 {
-  NEP_ANN& ann = annmb[device_id];
-  NEP_Data& data = nep_data[device_id];
+  NEP_ANN& ann = annmb_[device_id];
+  NEP_Data& data = nep_data_[device_id];
   ann.dim = para.dim;
   ann.num_neurons1 = para.num_neurons1;
   ann.one_ann_no_bias = para.number_of_variables_ann_1;
@@ -78,7 +78,7 @@ void NEP_Spin_Model::initialize_device(const Spin_Parameters& para, int N, int d
   data.descriptors.resize(N * ann.dim);
   data.Fp.resize(N * ann.dim);
   data.sum_fxyz.resize(
-    N * (paramb.n_max_angular + 1) * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1));
+    N * (paramb_.n_max_angular + 1) * ((paramb_.L_max + 1) * (paramb_.L_max + 1) - 1));
   data.parameters.resize(para.number_of_variables);
 }
 
@@ -235,9 +235,9 @@ static __global__ void copy_spin_descriptors(int count, const double* spin, floa
 
 Spin_Data& NEP_Spin_Model::magnetic(Dataset& dataset)
 {
-  if (!response_set.empty() && &dataset == &response_set[dataset.device_id])
-    return *response_data[dataset.device_id];
-  return magnetic_data.get(dataset);
+  if (!response_set_.empty() && &dataset == &response_set_[dataset.device_id])
+    return *response_data_[dataset.device_id];
+  return magnetic_data_.get(dataset);
 }
 void NEP_Spin_Model::find_force(
   Spin_Parameters& para,
@@ -248,9 +248,10 @@ void NEP_Spin_Model::find_force(
 {
   for (int device_id = 0; device_id < device_in_this_iter; ++device_id) {
     CHECK(gpuSetDevice(device_id));
-    nep_data[device_id].parameters.copy_from_host(
+    nep_data_[device_id].parameters.copy_from_host(
       parameters + device_id * para.number_of_variables);
-    bind_nep_parameters(paramb.num_types, nep_data[device_id].parameters.data(), annmb[device_id]);
+    bind_nep_parameters(
+      paramb_.num_types, nep_data_[device_id].parameters.data(), annmb_[device_id]);
   }
 
   for (int device_id = 0; device_id < device_in_this_iter; ++device_id) {
@@ -261,14 +262,14 @@ void NEP_Spin_Model::find_force(
     if (compiled_spin_) {
       compiled_spin_->select_device(device_id);
     }
-    neighbor[device_id].prepare(para, dataset[device_id], device_id);
+    neighbor_[device_id].prepare(para, dataset[device_id], device_id);
 
     compute_nep_descriptors(
-      paramb,
-      annmb[device_id].c,
+      paramb_,
+      annmb_[device_id].c,
       dataset[device_id],
-      neighbor[device_id],
-      nep_data[device_id],
+      neighbor_[device_id],
+      nep_data_[device_id],
       compiled_kernel_.get());
 
     find_additional_descriptors(para, dataset[device_id], device_id);
@@ -280,22 +281,22 @@ void NEP_Spin_Model::find_force(
       copy_spin_descriptors<<<(count + 127) / 128, 128>>>(
         count,
         wide.data(),
-        nep_data[device_id].descriptors.data() + size_t(struct_dim_) * dataset[device_id].N);
+        nep_data_[device_id].descriptors.data() + size_t(struct_dim_) * dataset[device_id].N);
       GPU_CHECK_KERNEL
     }
     if (para.prediction == 1 && para.output_descriptor >= 1) {
       output_nep_descriptors(
         dataset[device_id],
-        annmb[device_id].dim,
+        annmb_[device_id].dim,
         para.output_descriptor,
         para.q_scaler_cpu,
-        nep_data[device_id].descriptors);
+        nep_data_[device_id].descriptors);
     }
 
     if (calculate_q_scaler) {
-      find_max_min<<<annmb[device_id].dim, 1024>>>(
+      find_max_min<<<annmb_[device_id].dim, 1024>>>(
         dataset[device_id].N,
-        nep_data[device_id].descriptors.data(),
+        nep_data_[device_id].descriptors.data(),
         para.q_scaler_gpu[device_id].data(),
         para.q_scaler_max[device_id].data(),
         para.q_scaler_min[device_id].data(),
@@ -308,7 +309,7 @@ void NEP_Spin_Model::find_force(
 
     initialize_additional_outputs(dataset[device_id], device_id);
     auto& data = dataset[device_id];
-    auto& work = nep_data[device_id];
+    auto& work = nep_data_[device_id];
     if (compiled_kernel_ && !wide.size()) {
       compiled_kernel_->launch_ann(
         data.N,
@@ -324,7 +325,7 @@ void NEP_Spin_Model::find_force(
           apply_ann_one_layer_warp<decltype(capacity)::value, decltype(wide_input)::value>
             <<<(data.N + 3) / 4, 128>>>(
               data.N,
-              annmb[device_id],
+              annmb_[device_id],
               data.type.data(),
               work.descriptors.data(),
               para.q_scaler_gpu[device_id].data(),
@@ -333,7 +334,7 @@ void NEP_Spin_Model::find_force(
               struct_dim_,
               wide.size() ? wide.data() : nullptr);
         };
-        if (annmb[device_id].dim <= NEP_Spin_Model_File::COMPACT_ANN_DIM)
+        if (annmb_[device_id].dim <= NEP_Spin_Model_File::COMPACT_ANN_DIM)
           launch_dim(std::integral_constant<int, NEP_Spin_Model_File::COMPACT_ANN_DIM>{});
         else
           launch_dim(std::integral_constant<int, NEP_Spin_Model_File::MAX_DIM_SPIN>{});
@@ -345,15 +346,15 @@ void NEP_Spin_Model::find_force(
       GPU_CHECK_KERNEL
     }
     compute_nep_forces(
-      paramb,
-      annmb[device_id].c,
+      paramb_,
+      annmb_[device_id].c,
       dataset[device_id],
-      neighbor[device_id],
-      nep_data[device_id],
+      neighbor_[device_id],
+      nep_data_[device_id],
       compiled_kernel_.get());
 
-    if (zbl.enabled) {
-      add_nep_zbl(zbl, dataset[device_id], neighbor[device_id]);
+    if (zbl_.enabled) {
+      add_nep_zbl(zbl_, dataset[device_id], neighbor_[device_id]);
     }
     find_additional_force(para, dataset[device_id], device_id);
     const auto& walls = spin_data_[device_id].spin_walls;
@@ -372,56 +373,56 @@ void NEP_Spin_Model::find_force(
 }
 
 NEP_Spin_Model::NEP_Spin_Model(const ParameterInput& input)
-  : model_parameters(new Spin_Parameters(input))
+  : model_parameters_(new Spin_Parameters(input))
 {
 }
 
 int NEP_Spin_Model::prepare_data()
 {
-  auto& para = *model_parameters;
-  Spin_Reader reader(para, energy_difference, magnetic_data);
-  training.reset(new NEP_Training(para, reader));
-  int capacity = training->N;
+  auto& para = *model_parameters_;
+  Spin_Reader reader(para, energy_difference_, magnetic_data_);
+  training_.reset(new NEP_Training(para, reader));
+  int capacity = training_->N;
   if (para.lambda_spin_response > 0 && !para.prediction) {
     std::vector<Structure> frames;
     std::vector<Spin_Data::FrameInput> labels;
     reader.read_response(frames, labels);
     if (frames.empty())
       PRINT_INPUT_ERROR("response.xyz must not be empty.");
-    response_set.resize(training->device_count);
-    response_data.resize(training->device_count);
-    for (int device = 0; device < training->device_count; ++device) {
+    response_set_.resize(training_->device_count);
+    response_data_.resize(training_->device_count);
+    for (int device = 0; device < training_->device_count; ++device) {
       CHECK(gpuSetDevice(device));
-      response_set[device].construct(para, frames, 0, frames.size(), device, -1);
-      response_data[device].reset(new Spin_Data);
-      response_data[device]->construct(para, response_set[device], labels);
-      capacity = std::max(capacity, response_set[device].N);
+      response_set_[device].construct(para, frames, 0, frames.size(), device, -1);
+      response_data_[device].reset(new Spin_Data);
+      response_data_[device]->construct(para, response_set_[device], labels);
+      capacity = std::max(capacity, response_set_[device].N);
     }
   }
-  initialize(para, capacity, training->device_count);
+  initialize(para, capacity, training_->device_count);
   if (!para.prediction) {
     const int size = (para.num_types + 1) * para.population_size;
-    fitness_energy.resize(size);
-    fitness_force.resize(size);
-    fitness_virial.resize(size);
-    fitness_ediff.resize(para.population_size);
-    fitness_mforce.assign(size, 0.0f);
-    fitness_tau.assign(size, 0.0f);
-    fitness_response.assign(size, 0.0f);
+    fitness_energy_.resize(size);
+    fitness_force_.resize(size);
+    fitness_virial_.resize(size);
+    fitness_ediff_.resize(para.population_size);
+    fitness_mforce_.assign(size, 0.0f);
+    fitness_tau_.assign(size, 0.0f);
+    fitness_response_.assign(size, 0.0f);
     std::string columns =
       " rmse_energy_train rmse_force_train rmse_virial_train rmse_mforce_train rmse_tau_train"
       " rmse_energy_test rmse_force_test rmse_virial_test rmse_mforce_test rmse_tau_test";
     if (para.split_mforce_loss) {
       columns += " rmse_m_parallel_train rmse_m_perp_train rmse_m_parallel_test rmse_m_perp_test";
     }
-    training->open_loss_file(para, columns.c_str(), para.has_ediff_combinations);
+    training_->open_loss_file(para, columns.c_str(), para.has_ediff_combinations);
   }
-  return training->num_batches;
+  return training_->num_batches;
 }
 
 void NEP_Spin_Model::prepare_training()
 {
-  auto& para = *model_parameters;
+  auto& para = *model_parameters_;
   if (para.prediction || para.spin_restart || para.import_q_scaler)
     return;
   // A fixed reference descriptor model makes scaling independent of population and seed.
@@ -429,60 +430,60 @@ void NEP_Spin_Model::prepare_training()
   std::vector<float> mu(para.number_of_variables), sigma(para.number_of_variables);
   initialize_search(reference_rng, mu, sigma);
   std::vector<float> parameters;
-  for (int device = 0; device < training->device_count; ++device)
+  for (int device = 0; device < training_->device_count; ++device)
     parameters.insert(parameters.end(), mu.begin(), mu.end());
-  for (int batch = 0; batch < training->num_batches; ++batch)
-    find_force(para, parameters.data(), training->train_set[batch], true, training->device_count);
+  for (int batch = 0; batch < training_->num_batches; ++batch)
+    find_force(para, parameters.data(), training_->train_set[batch], true, training_->device_count);
   finalize_q_scaler();
 }
 
 void NEP_Spin_Model::initialize_parameters(
   std::mt19937& rng, std::vector<float>& mu, std::vector<float>& sigma)
 {
-  auto& para = *model_parameters;
+  auto& para = *model_parameters_;
   if (!read_nep_restart("nep.restart", para, mu, sigma, &para.energy_reference))
     initialize_search(rng, mu, sigma);
 }
 void NEP_Spin_Model::parameter_groups(std::vector<int>& groups)
 {
-  auto& para = *model_parameters;
+  auto& para = *model_parameters_;
   find_nep_type_of_variable(para, groups, 1, 1);
 }
 
 void NEP_Spin_Model::read_model(float* parameters)
 {
-  read_spin_model(*model_parameters, parameters);
+  read_spin_model(*model_parameters_, parameters);
 }
 void NEP_Spin_Model::write_restart(
   const char* filename, const std::vector<float>& mu, const std::vector<float>& sigma)
 {
-  write_nep_restart(filename, *model_parameters, mu, sigma);
+  write_nep_restart(filename, *model_parameters_, mu, sigma);
 }
 float NEP_Spin_Model::response_loss(int device)
 {
-  if (response_set.empty())
+  if (response_set_.empty())
     return 0.0f;
   ResponseLoss response;
-  response.append(device, response_set[device], *response_data[device]);
+  response.append(device, response_set_[device], *response_data_[device]);
   return response.value();
 }
 void NEP_Spin_Model::evaluate(int batch, const float* population)
 {
-  auto& para = *model_parameters;
-  const int devices = training->device_count;
+  auto& para = *model_parameters_;
+  const int devices = training_->device_count;
   for (int first = 0; first < para.population_size; first += devices) {
     const int count = std::min(devices, para.population_size - first);
     const float* parameters = population + first * para.number_of_variables;
-    find_force(para, parameters, training->train_set[batch], false, count);
+    find_force(para, parameters, training_->train_set[batch], false, count);
     for (int device = 0; device < count; ++device) {
       const int candidate = first + device;
-      Dataset& data = training->train_set[batch][device];
+      Dataset& data = training_->train_set[batch][device];
       double energy_shift;
       const auto energy_rmse = data.get_rmse_energy(para, energy_shift, true, true, device);
       const auto force_rmse = data.get_rmse_force(para, true, device);
       const auto virial_rmse = magnetic(data).get_rmse_virial(para, data, true, device);
-      fitness_ediff[candidate] =
-        para.lambda_d * energy_difference.get_rmse_train(data, batch, device);
+      fitness_ediff_[candidate] =
+        para.lambda_d * energy_difference_.get_rmse_train(data, batch, device);
       auto m = para.split_mforce_loss
                  ? magnetic(data).get_rmse_mforce_parallel(para, data, true, device)
                  : magnetic(data).get_rmse_mforce(para, data, true, device);
@@ -492,35 +493,35 @@ void NEP_Spin_Model::evaluate(int batch, const float* population)
       auto t = magnetic(data).get_rmse_tau(para, data, true, device);
       for (int type = 0; type <= para.num_types; ++type) {
         const int index = candidate + type * para.population_size;
-        fitness_energy[index] = para.lambda_e * energy_rmse[type];
-        fitness_force[index] = para.lambda_f * force_rmse[type];
-        fitness_virial[index] = para.lambda_v * virial_rmse[type];
-        fitness_mforce[index] = para.split_mforce_loss ? para.lambda_m_parallel * m[type] +
-                                                           para.lambda_m_perp * perpendicular[type]
-                                                       : para.lambda_m * m[type];
-        fitness_tau[index] = para.lambda_tau * t[type];
+        fitness_energy_[index] = para.lambda_e * energy_rmse[type];
+        fitness_force_[index] = para.lambda_f * force_rmse[type];
+        fitness_virial_[index] = para.lambda_v * virial_rmse[type];
+        fitness_mforce_[index] = para.split_mforce_loss ? para.lambda_m_parallel * m[type] +
+                                                            para.lambda_m_perp * perpendicular[type]
+                                                        : para.lambda_m * m[type];
+        fitness_tau_[index] = para.lambda_tau * t[type];
       }
     }
-    if (!response_set.empty()) {
-      find_force(para, parameters, response_set, false, count);
+    if (!response_set_.empty()) {
+      find_force(para, parameters, response_set_, false, count);
       for (int device = 0; device < count; ++device) {
         const float loss = para.lambda_spin_response * response_loss(device);
         for (int type = 0; type <= para.num_types; ++type)
-          fitness_response[first + device + type * para.population_size] = loss;
+          fitness_response_[first + device + type * para.population_size] = loss;
       }
     }
   }
 }
 void NEP_Spin_Model::accumulate_fitness(float* total)
 {
-  auto& para = *model_parameters;
+  auto& para = *model_parameters_;
   for (int type = 0; type <= para.num_types; ++type) {
     for (int candidate = 0; candidate < para.population_size; ++candidate) {
       const int index = candidate + type * para.population_size;
       // Keep the existing accumulation order for SNES candidate ranking.
-      total[index] = total[index] + fitness_energy[index] + fitness_force[index] +
-                     fitness_virial[index] + fitness_mforce[index] + fitness_tau[index] +
-                     fitness_response[index] + fitness_ediff[candidate];
+      total[index] = total[index] + fitness_energy_[index] + fitness_force_[index] +
+                     fitness_virial_[index] + fitness_mforce_[index] + fitness_tau_[index] +
+                     fitness_response_[index] + fitness_ediff_[candidate];
     }
   }
 }
@@ -542,7 +543,7 @@ void NEP_Spin_Model::print_training_header()
     "V-Test",
     "M-Test",
     "T-Test");
-  if (model_parameters->split_mforce_loss)
+  if (model_parameters_->split_mforce_loss)
     printf(" M-parallel-Train M-perp-Train M-parallel-Test M-perp-Test");
   printf("\n");
 }
@@ -590,7 +591,7 @@ void NEP_Spin_Model::write_magnetic_predictions(
     Dataset& data = *entry.first;
     auto& spin = magnetic(data);
     const int nc = entry.second;
-    if (!model_parameters->prediction && !spin.labels[nc].has_mforce)
+    if (!model_parameters_->prediction && !spin.labels[nc].has_mforce)
       continue;
     for (int a = 0; a < data.Na_cpu[nc]; ++a) {
       const int atom = data.Na_sum_cpu[nc] + a;
@@ -638,23 +639,23 @@ void NEP_Spin_Model::write_predictions(
 
 NEP_Energy_Error NEP_Spin_Model::get_energy_error(Dataset& data, bool is_train, int batch)
 {
-  auto& para = *model_parameters;
+  auto& para = *model_parameters_;
   NEP_Energy_Error error;
   error.energy = data.get_rmse_energy(para, error.energy_shift, false, is_train, 0).back();
   error.force = data.get_rmse_force(para, false, 0).back();
   error.virial = magnetic(data).get_rmse_virial(para, data, false, 0).back();
   if (para.has_ediff_combinations) {
-    error.ediff = is_train ? energy_difference.get_rmse_train(data, batch, 0)
-                           : energy_difference.get_rmse_test(data, 0);
+    error.ediff = is_train ? energy_difference_.get_rmse_train(data, batch, 0)
+                           : energy_difference_.get_rmse_test(data, 0);
   }
   return error;
 }
 
 void NEP_Spin_Model::report_error(const TrainingReport& report)
 {
-  auto& para = *model_parameters;
-  find_force(para, report.parameters, training->train_set[report.batch], false, 1);
-  Dataset& data = training->train_set[report.batch][0];
+  auto& para = *model_parameters_;
+  find_force(para, report.parameters, training_->train_set[report.batch], false, 1);
+  Dataset& data = training_->train_set[report.batch][0];
   auto train = get_energy_error(data, true, report.batch);
   const float mt = magnetic(data).get_rmse_mforce(para, data, false, 0).back();
   const float tt = magnetic(data).get_rmse_tau(para, data, false, 0).back();
@@ -666,9 +667,9 @@ void NEP_Spin_Model::report_error(const TrainingReport& report)
   report.parameters[para.number_of_variables_ann - 1] += train.energy_shift;
   NEP_Energy_Error test;
   float mv = 0, tv = 0;
-  if (training->has_test_set) {
-    find_force(para, report.parameters, training->test_set, false, 1);
-    Dataset& data = training->test_set[0];
+  if (training_->has_test_set) {
+    find_force(para, report.parameters, training_->test_set, false, 1);
+    Dataset& data = training_->test_set[0];
     test = get_energy_error(data, false, 0);
     mv = magnetic(data).get_rmse_mforce(para, data, false, 0).back();
     tv = magnetic(data).get_rmse_tau(para, data, false, 0).back();
@@ -677,16 +678,16 @@ void NEP_Spin_Model::report_error(const TrainingReport& report)
       mt_test = magnetic(data).get_rmse_mforce_perp(para, data, false, 0).back();
     }
   }
-  int max_radial = training->max_NN_radial;
-  for (auto& batch : training->train_set)
+  int max_radial = training_->max_NN_radial;
+  for (auto& batch : training_->train_set)
     max_radial = std::max(max_radial, magnetic(batch[0]).max_NN_spin);
-  if (training->has_test_set)
-    max_radial = std::max(max_radial, magnetic(training->test_set[0]).max_NN_spin);
-  int max_angular = training->max_NN_angular;
-  if (!response_set.empty()) {
-    max_radial =
-      std::max(max_radial, std::max(response_set[0].max_NN_radial, response_data[0]->max_NN_spin));
-    max_angular = std::max(max_angular, response_set[0].max_NN_angular);
+  if (training_->has_test_set)
+    max_radial = std::max(max_radial, magnetic(training_->test_set[0]).max_NN_spin);
+  int max_angular = training_->max_NN_angular;
+  if (!response_set_.empty()) {
+    max_radial = std::max(
+      max_radial, std::max(response_set_[0].max_NN_radial, response_data_[0]->max_NN_spin));
+    max_angular = std::max(max_angular, response_set_[0].max_NN_angular);
   }
   for (const auto& filename : {std::string("nep.txt"), report.checkpoint}) {
     if (filename.empty())
@@ -695,7 +696,7 @@ void NEP_Spin_Model::report_error(const TrainingReport& report)
     write_spin_model(file, report.parameters, max_radial, max_angular);
     fclose(file);
   }
-  for (FILE* file : {stdout, training->fid_loss_out}) {
+  for (FILE* file : {stdout, training_->fid_loss_out}) {
     fprintf(
       file,
       "%d %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f",
@@ -720,8 +721,8 @@ void NEP_Spin_Model::report_error(const TrainingReport& report)
     fprintf(file, "\n");
     fflush(file);
   }
-  if (training->has_test_set) {
-    Dataset& data = training->test_set[0];
+  if (training_->has_test_set) {
+    Dataset& data = training_->test_set[0];
     copy_nep_energy_predictions(data, para.energy_reference);
     magnetic(data).mforce.copy_to_host(magnetic(data).mforce_cpu.data());
     std::vector<std::pair<Dataset*, int>> structures;
@@ -732,14 +733,14 @@ void NEP_Spin_Model::report_error(const TrainingReport& report)
 }
 void NEP_Spin_Model::predict(float* parameters)
 {
-  auto& para = *model_parameters;
-  for (int batch = 0; batch < training->num_batches; ++batch) {
-    find_force(para, parameters, training->train_set[batch], false, 1);
-    Dataset& data = training->train_set[batch][0];
+  auto& para = *model_parameters_;
+  for (int batch = 0; batch < training_->num_batches; ++batch) {
+    find_force(para, parameters, training_->train_set[batch], false, 1);
+    Dataset& data = training_->train_set[batch][0];
     copy_nep_energy_predictions(data, para.energy_reference);
     magnetic(data).mforce.copy_to_host(magnetic(data).mforce_cpu.data());
   }
   std::vector<std::pair<Dataset*, int>> structures;
-  training->get_prediction_order(structures);
+  training_->get_prediction_order(structures);
   write_predictions("train", structures);
 }

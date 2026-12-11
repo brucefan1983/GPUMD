@@ -334,7 +334,7 @@ void SRO::parse(const std::vector<std::string>& tokens, const Atom& atom)
   printf("    SRO sample interval is %d steps.\n", sampling_interval_);
 
   para_.num_shells = num_param - 2;
-  if (para_.num_shells > MAX_SHELLS) {
+  if (para_.num_shells > MAX_SHELLS_) {
     PRINT_INPUT_ERROR("compute_sro supports at most 16 neighbor shells.\n");
   }
 

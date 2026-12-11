@@ -146,16 +146,16 @@ public:
     const std::vector<Group>&,
     const float temperature) override;
 
-  bool is_temperature_dependent() const override { return paramb.model_type == 3; }
+  bool is_temperature_dependent() const override { return paramb_.model_type == 3; }
 
 private:
-  ParaMB paramb;
-  ANN annmb[16];
-  ZBL zbl;
-  NEP_MULTIGPU_Data nep_data[16];
-  NEP_TEMP_Data nep_temp_data;
+  ParaMB paramb_;
+  ANN annmb_[16];
+  ZBL zbl_;
+  NEP_MULTIGPU_Data nep_data_[16];
+  NEP_TEMP_Data nep_temp_data_;
 
-  int partition_direction = -1;
+  int partition_direction_ = -1;
 
   template <bool use_temperature>
   void compute_impl(

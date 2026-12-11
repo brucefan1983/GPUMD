@@ -77,14 +77,14 @@ public:
   void initialize_tersoff_1988(FILE*, int num_atoms);
 
 protected:
-  ILP_CBN_Para ilp_para;
-  ILP_CBN_Data ilp_data;
-  Tersoff1988_Data tersoff_data;
-  GPU_Vector<double> ters;
-  int ilp_group_method = 0;
+  ILP_CBN_Para ilp_para_;
+  ILP_CBN_Data ilp_data_;
+  Tersoff1988_Data tersoff_data_;
+  GPU_Vector<double> ters_;
+  int ilp_group_method_ = 0;
   // rcut for Tersoff potential
-  double rc_tersoff;
-  int num_types;
+  double rc_tersoff_;
+  int num_types_;
 
 private:
   GPU_Exclusive_Scan cell_scan_;

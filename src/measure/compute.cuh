@@ -66,16 +66,16 @@ public:
   void parse(const std::vector<std::string>& tokens, const std::vector<Group>& group);
 
 private:
-  FILE* fid;
+  FILE* fid_;
 
-  std::vector<double> cpu_group_sum;
-  std::vector<double> cpu_group_sum_ave;
-  GPU_Vector<double> gpu_group_sum;
-  GPU_Vector<double> gpu_per_atom_x;
-  GPU_Vector<double> gpu_per_atom_y;
-  GPU_Vector<double> gpu_per_atom_z;
+  std::vector<double> cpu_group_sum_;
+  std::vector<double> cpu_group_sum_ave_;
+  GPU_Vector<double> gpu_group_sum_;
+  GPU_Vector<double> gpu_per_atom_x_;
+  GPU_Vector<double> gpu_per_atom_y_;
+  GPU_Vector<double> gpu_per_atom_z_;
 
-  int number_of_scalars = 0;
+  int number_of_scalars_ = 0;
 
   void output_results(const double energy_transferred[], const std::vector<Group>& group);
 

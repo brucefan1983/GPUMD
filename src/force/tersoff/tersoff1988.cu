@@ -58,9 +58,9 @@ Major contributors:
 
 Tersoff1988::Tersoff1988(FILE* fid, int num_of_types, const int num_atoms)
 {
-  num_types = num_of_types;
-  printf("Use Tersoff-1988 (%d-element) potential with element(s):", num_types);
-  for (int n = 0; n < num_types; ++n) {
+  num_types_ = num_of_types;
+  printf("Use Tersoff-1988 (%d-element) potential with element(s):", num_types_);
+  for (int n = 0; n < num_types_; ++n) {
     char atom_symbol[10];
     int count = fscanf(fid, "%s", atom_symbol);
     PRINT_SCANF_ERROR(count, 1, "Reading error for Tersoff-1988 potential.");
@@ -68,7 +68,7 @@ Tersoff1988::Tersoff1988(FILE* fid, int num_of_types, const int num_atoms)
   }
   printf("\n");
 
-  int n_entries = num_types * num_types * num_types;
+  int n_entries = num_types_ * num_types_ * num_types_;
   // 14 parameters per entry of tersoff1988 + 5 pre-calculated values
   std::vector<double> cpu_ters(n_entries * NUM_PARAMS);
 
@@ -182,16 +182,16 @@ Tersoff1988::Tersoff1988(FILE* fid, int num_of_types, const int num_atoms)
   }
 
   int num_of_neighbors = 50 * num_atoms;
-  tersoff_data.b.resize(num_of_neighbors);
-  tersoff_data.bp.resize(num_of_neighbors);
-  tersoff_data.f12x.resize(num_of_neighbors);
-  tersoff_data.f12y.resize(num_of_neighbors);
-  tersoff_data.f12z.resize(num_of_neighbors);
-  tersoff_data.NN.resize(num_atoms);
-  tersoff_data.NL.resize(num_of_neighbors);
-  neighbor_manager.initialize(rc, num_atoms, 50);
-  ters.resize(n_entries * NUM_PARAMS);
-  ters.copy_from_host(cpu_ters.data());
+  tersoff_data_.b.resize(num_of_neighbors);
+  tersoff_data_.bp.resize(num_of_neighbors);
+  tersoff_data_.f12x.resize(num_of_neighbors);
+  tersoff_data_.f12y.resize(num_of_neighbors);
+  tersoff_data_.f12z.resize(num_of_neighbors);
+  tersoff_data_.NN.resize(num_atoms);
+  tersoff_data_.NL.resize(num_of_neighbors);
+  neighbor_manager_.initialize(rc, num_atoms, 50);
+  ters_.resize(n_entries * NUM_PARAMS);
+  ters_.copy_from_host(cpu_ters.data());
 }
 
 Tersoff1988::~Tersoff1988() = default;
@@ -499,56 +499,56 @@ void Tersoff1988::compute(
   if (box.is_small_box(rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for Tersoff1988.");
   }
-  neighbor_manager.update(number_of_atoms, box, position_per_atom);
+  neighbor_manager_.update(number_of_atoms, box, position_per_atom);
 
-  neighbor_manager.find_local_neighbor(
-    number_of_atoms, rc, box, position_per_atom, tersoff_data.NN, tersoff_data.NL);
+  neighbor_manager_.find_local_neighbor(
+    number_of_atoms, rc, box, position_per_atom, tersoff_data_.NN, tersoff_data_.NL);
 
   // pre-compute the bond order functions and their derivatives
   find_force_tersoff_step1<<<grid_size, BLOCK_SIZE_FORCE>>>(
     number_of_atoms,
     box,
-    num_types,
-    tersoff_data.NN.data(),
-    tersoff_data.NL.data(),
+    num_types_,
+    tersoff_data_.NN.data(),
+    tersoff_data_.NL.data(),
     type.data(),
-    ters.data(),
+    ters_.data(),
     position_per_atom.data(),
     position_per_atom.data() + number_of_atoms,
     position_per_atom.data() + number_of_atoms * 2,
-    tersoff_data.b.data(),
-    tersoff_data.bp.data());
+    tersoff_data_.b.data(),
+    tersoff_data_.bp.data());
   GPU_CHECK_KERNEL
 
   // pre-compute the partial forces
   find_force_tersoff_step2<<<grid_size, BLOCK_SIZE_FORCE>>>(
     number_of_atoms,
     box,
-    num_types,
-    tersoff_data.NN.data(),
-    tersoff_data.NL.data(),
+    num_types_,
+    tersoff_data_.NN.data(),
+    tersoff_data_.NL.data(),
     type.data(),
-    ters.data(),
-    tersoff_data.b.data(),
-    tersoff_data.bp.data(),
+    ters_.data(),
+    tersoff_data_.b.data(),
+    tersoff_data_.bp.data(),
     position_per_atom.data(),
     position_per_atom.data() + number_of_atoms,
     position_per_atom.data() + number_of_atoms * 2,
     potential_per_atom.data(),
-    tersoff_data.f12x.data(),
-    tersoff_data.f12y.data(),
-    tersoff_data.f12z.data());
+    tersoff_data_.f12x.data(),
+    tersoff_data_.f12y.data(),
+    tersoff_data_.f12z.data());
   GPU_CHECK_KERNEL
 
   // the final step: calculate force and related quantities
   find_properties_many_body(
     number_of_atoms,
     box,
-    tersoff_data.NN.data(),
-    tersoff_data.NL.data(),
-    tersoff_data.f12x.data(),
-    tersoff_data.f12y.data(),
-    tersoff_data.f12z.data(),
+    tersoff_data_.NN.data(),
+    tersoff_data_.NL.data(),
+    tersoff_data_.f12x.data(),
+    tersoff_data_.f12y.data(),
+    tersoff_data_.f12z.data(),
     position_per_atom,
     force_per_atom,
     virial_per_atom);

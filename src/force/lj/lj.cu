@@ -49,15 +49,15 @@ LJ::LJ(FILE* fid, int num_types, int num_atoms)
       int count = fscanf(fid, "%lf%lf%lf", &epsilon, &sigma, &cutoff);
       PRINT_SCANF_ERROR(count, 3, "Reading error for LJ potential.");
 
-      lj_para.s6e4[n][m] = pow(sigma, 6.0) * epsilon * 4.0;
-      lj_para.s12e4[n][m] = pow(sigma, 12.0) * epsilon * 4.0;
-      lj_para.cutoff_square[n][m] = cutoff * cutoff;
+      lj_para_.s6e4[n][m] = pow(sigma, 6.0) * epsilon * 4.0;
+      lj_para_.s12e4[n][m] = pow(sigma, 12.0) * epsilon * 4.0;
+      lj_para_.cutoff_square[n][m] = cutoff * cutoff;
       if (rc < cutoff)
         rc = cutoff;
     }
   }
 
-  neighbor_manager.initialize(rc, num_atoms, 700); // TODO
+  neighbor_manager_.initialize(rc, num_atoms, 700); // TODO
 }
 
 LJ::~LJ() = default;
@@ -190,13 +190,13 @@ void LJ::compute(
   if (box.is_small_box(rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for LJ.");
   }
-  neighbor_manager.update(number_of_atoms, box, position_per_atom);
+  neighbor_manager_.update(number_of_atoms, box, position_per_atom);
 
-  const GPU_Vector<int>& NN = neighbor_manager.get_candidate_NN();
-  const GPU_Vector<int>& NL = neighbor_manager.get_candidate_NL();
+  const GPU_Vector<int>& NN = neighbor_manager_.get_candidate_NN();
+  const GPU_Vector<int>& NL = neighbor_manager_.get_candidate_NL();
 
   gpu_find_force<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    lj_para,
+    lj_para_,
     number_of_atoms,
     box,
     NN.data(),

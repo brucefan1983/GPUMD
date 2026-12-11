@@ -53,6 +53,6 @@ public:
   void initialize_eamalloy(const char*, const int);
 
 protected:
-  EAMAlloy_Data eam_data;
-  NeighborManager neighbor_manager;
+  EAMAlloy_Data eam_data_;
+  NeighborManager neighbor_manager_;
 };

@@ -99,54 +99,54 @@ public:
     Force& force) override;
 
 private:
-  bool use_heat_lan;
+  bool use_heat_lan_;
   TTM_Parameters parameters_;
 
-  int N_source, N_sink, offset_source, offset_sink;
-  double c1, c2_source, c2_sink;
-  GPU_Vector<gpurandState> curand_states_source;
-  GPU_Vector<gpurandState> curand_states_sink;
+  int N_source_, N_sink_, offset_source_, offset_sink_;
+  double c1_, c2_source_, c2_sink_;
+  GPU_Vector<gpurandState> curand_states_source_;
+  GPU_Vector<gpurandState> curand_states_sink_;
 
-  int ttm_grouping_method;
-  int N_metal;
-  int offset_metal;
-  GPU_Vector<gpurandState> curand_states_metal;
+  int ttm_grouping_method_;
+  int N_metal_;
+  int offset_metal_;
+  GPU_Vector<gpurandState> curand_states_metal_;
 
-  double Ce;
-  double rho_e;
-  double kappa_e; // internal conductivity [eV/(fs*K*A)]
-  double gamma_p;
-  double gamma_s;
-  double gamma_p_nat;
-  double gamma_s_nat;
-  double v_0_sq;
-  double electron_source;
-  bool use_electron_properties;
+  double Ce_;
+  double rho_e_;
+  double kappa_e_; // internal conductivity [eV/(fs*K*A)]
+  double gamma_p_;
+  double gamma_s_;
+  double gamma_p_nat_;
+  double gamma_s_nat_;
+  double v_0_sq_;
+  double electron_source_;
+  bool use_electron_properties_;
 
-  int nx, ny, nz;
-  int ngrid_total;
-  int active_x_min, active_x_max;
-  int active_y_min, active_y_max;
-  int active_z_min, active_z_max;
-  double dx, dy, dz;
-  std::vector<double> T_electron;
-  std::vector<double> T_electron_old;
-  std::vector<int> electron_cell_active;
-  std::vector<double> electron_heat_capacity;
-  std::vector<double> electron_thermal_conductivity;
-  std::vector<double> electron_gamma_p_nat;
-  std::vector<double> electron_eta;
-  FILE* electron_temperature_file = nullptr;
-  int electron_temperature_output_interval;
+  int nx_, ny_, nz_;
+  int ngrid_total_;
+  int active_x_min_, active_x_max_;
+  int active_y_min_, active_y_max_;
+  int active_z_min_, active_z_max_;
+  double dx_, dy_, dz_;
+  std::vector<double> T_electron_;
+  std::vector<double> T_electron_old_;
+  std::vector<int> electron_cell_active_;
+  std::vector<double> electron_heat_capacity_;
+  std::vector<double> electron_thermal_conductivity_;
+  std::vector<double> electron_gamma_p_nat_;
+  std::vector<double> electron_eta_;
+  FILE* electron_temperature_file_ = nullptr;
+  int electron_temperature_output_interval_;
 
-  GPU_Vector<double> gpu_T_electron;
-  GPU_Vector<int> gpu_electron_cell_active;
-  GPU_Vector<double> gpu_electron_gamma_p_nat;
-  GPU_Vector<double> gpu_net_energy;
-  GPU_Vector<int> gpu_atom_grid_index;
-  GPU_Vector<double> gpu_ttm_force;
+  GPU_Vector<double> gpu_T_electron_;
+  GPU_Vector<int> gpu_electron_cell_active_;
+  GPU_Vector<double> gpu_electron_gamma_p_nat_;
+  GPU_Vector<double> gpu_net_energy_;
+  GPU_Vector<int> gpu_atom_grid_index_;
+  GPU_Vector<double> gpu_ttm_force_;
 
-  double box_length[3];
+  double box_length_[3];
 
   void initialize_ttm_common(
     EnsembleType type_input,

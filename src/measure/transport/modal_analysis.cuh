@@ -117,31 +117,31 @@ public:
   void parse_compute_hnema(const std::vector<std::string>& tokens, const int number_of_types);
 
 private:
-  int samples_per_output; // samples to be averaged for output
-  int num_bins;           // number of bins to output
-  int N1;                 // Atom starting index
-  int N2;                 // Atom ending index
-  int num_participating;  // Number of particles participating
-  int num_heat_stored;    // Number of stored heat current elements
+  int samples_per_output_; // samples to be averaged for output
+  int num_bins_;           // number of bins to output
+  int N1_;                 // Atom starting index
+  int N2_;                 // Atom ending index
+  int num_participating_;  // Number of particles participating
+  int num_heat_stored_;    // Number of stored heat current elements
 
-  double fe_x = 0.0;
-  double fe_y = 0.0;
-  double fe_z = 0.0;
-  double fe;
+  double fe_x_ = 0.0;
+  double fe_y_ = 0.0;
+  double fe_z_ = 0.0;
+  double fe_;
   GPU_Vector<double> force_sum_;
-  std::vector<float> cpu_bin_out;
+  std::vector<float> cpu_bin_out_;
 
-  gpublasHandle_t ma_handle;
+  gpublasHandle_t ma_handle_;
 
   // stress by square root mass (intermediate term)
-  GPU_Vector<float> smx;
-  GPU_Vector<float> smy;
-  GPU_Vector<float> smz;
+  GPU_Vector<float> smx_;
+  GPU_Vector<float> smy_;
+  GPU_Vector<float> smz_;
 
   // sqrt(mass)*velocity (intermediate term)
-  GPU_Vector<float> mvx;
-  GPU_Vector<float> mvy;
-  GPU_Vector<float> mvz;
+  GPU_Vector<float> mvx_;
+  GPU_Vector<float> mvy_;
+  GPU_Vector<float> mvz_;
 
   void compute_heat(
     const GPU_Vector<double>& velocity_per_atom, const GPU_Vector<double>& virial_per_atom);
