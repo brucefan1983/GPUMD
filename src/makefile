@@ -45,7 +45,6 @@ NEP_LIBS =
 GNEP_LIBS =
 ifndef OS
 LIBS += -lpthread
-# Use Bash builtins for this probe without changing the shell used by build recipes.
 NEP_NVRTC_SUPPORTED := $(shell bash -c ' \
     if [[ "$$1" =~ release[[:space:]]+([0-9]+)\.([0-9]+) ]] && \
         (( BASH_REMATCH[1] > 11 || (BASH_REMATCH[1] == 11 && BASH_REMATCH[2] >= 5) )); then \
