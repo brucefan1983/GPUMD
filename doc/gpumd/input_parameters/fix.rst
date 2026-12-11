@@ -42,3 +42,5 @@ Notes
 
 * This command applies to the current run. Repeat it before each run in which the group should remain fixed.
 * When used with :ref:`move <kw_move>`, the fixed and moving groups must be different and must use the same grouping method.
+* This command is incompatible with the global Langevin thermostats ``nvt_lan`` and ``nvt_bao`` within the same run.
+  For local Langevin heat baths (``heat_lan``), keep the fixed atoms outside the heat source and sink.
