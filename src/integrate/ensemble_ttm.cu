@@ -108,7 +108,9 @@ static void parse_ttm_parameters(
   if (!is_valid_int(tokens[ttm_offset], &ttm_parameters.grouping_method)) {
     PRINT_INPUT_ERROR("TTM grouping method should be an integer.");
   }
-  if (ttm_parameters.grouping_method < 0 || ttm_parameters.grouping_method >= group.size()) {
+  if (
+    ttm_parameters.grouping_method < 0 ||
+    static_cast<size_t>(ttm_parameters.grouping_method) >= group.size()) {
     PRINT_INPUT_ERROR("TTM grouping method out of range.");
   }
 

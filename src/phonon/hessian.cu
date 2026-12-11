@@ -98,7 +98,7 @@ void Hessian::create_basis(const std::vector<double>& cpu_mass, int N)
 
   basis_.resize(num_basis_);
   mass_.resize(num_basis_);
-  for (int i = 0; i < num_basis_; ++i) {
+  for (size_t i = 0; i < num_basis_; ++i) {
     basis_[i] = i;
     mass_[i] = cpu_mass[i];
   }
@@ -173,7 +173,7 @@ void Hessian::create_kpoints(const Box& box)
 
   int k_idx = 1;
   for (const auto& hsp : hsps) {
-    for (int i = 1; i < hsp.size(); ++i) {
+    for (size_t i = 1; i < hsp.size(); ++i) {
       const auto& start = matvec(rec_lat, hsp[i - 1]);
       const auto& end = matvec(rec_lat, hsp[i]);
       auto last = start;
@@ -259,7 +259,7 @@ void Hessian::find_H(Force& force, Box& box, Atom& atom, std::vector<Group>& gro
 
   for (size_t nb = 0; nb < num_basis_; ++nb) {
     size_t n1 = basis_[nb];
-    for (size_t n2 = 0; n2 < number_of_atoms; ++n2) {
+    for (size_t n2 = 0; n2 < static_cast<size_t>(number_of_atoms); ++n2) {
       if (is_too_far(box, atom.cpu_position_per_atom, n1, n2)) {
         continue;
       }
@@ -358,11 +358,11 @@ void Hessian::find_dispersion(const Box& box, Atom& atom)
 {
   FILE* fid_omega2 = fopen("omega2.out", "w");
   fprintf(fid_omega2, "#");
-  for (int i = 0; i < kpath_sym_.size(); ++i) {
-    fprintf(fid_omega2, " %.6f", kpath_sym_[i]);
+  for (const double kpath : kpath_sym_) {
+    fprintf(fid_omega2, " %.6f", kpath);
   }
   fprintf(fid_omega2, " ");
-  for (int i = 0; i < hsp_names_.size(); ++i) {
+  for (size_t i = 0; i < hsp_names_.size(); ++i) {
     if (i > 0)
       fprintf(fid_omega2, "|");
     fprintf(fid_omega2, "%s", hsp_names_[i].c_str());
@@ -375,7 +375,7 @@ void Hessian::find_dispersion(const Box& box, Atom& atom)
       size_t n1 = basis_[nb];
       size_t label_1 = label_[n1];
       double mass_1 = mass_[label_1];
-      for (size_t n2 = 0; n2 < atom.number_of_atoms; ++n2) {
+      for (size_t n2 = 0; n2 < static_cast<size_t>(atom.number_of_atoms); ++n2) {
         if (is_too_far(box, atom.cpu_position_per_atom, n1, n2))
           continue;
         double cos_kr, sin_kr;
@@ -416,7 +416,7 @@ void Hessian::find_D(const Box& box, Atom& atom)
     size_t n1 = basis_[nb];
     size_t label_1 = label_[n1];
     double mass_1 = mass_[label_1];
-    for (size_t n2 = 0; n2 < atom.number_of_atoms; ++n2) {
+    for (size_t n2 = 0; n2 < static_cast<size_t>(atom.number_of_atoms); ++n2) {
       if (is_too_far(box, atom.cpu_position_per_atom, n1, n2)) {
         continue;
       }

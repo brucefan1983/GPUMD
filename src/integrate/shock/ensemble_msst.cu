@@ -220,8 +220,8 @@ void Ensemble_MSST::init(
   printf("    MSST V0: %g A^3, E0: %g eV, P0: %g GPa\n", v0, e0, p0 * PRESSURE_UNIT_CONVERSION);
 
   // compute total mass
-  for (int i = 0; i < atom.cpu_mass.size(); i++)
-    total_mass += atom.cpu_mass[i];
+  for (const double mass : atom.cpu_mass)
+    total_mass += mass;
 
   omega = -sqrt(tscale * total_mass / qmass * ke);
 

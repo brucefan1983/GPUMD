@@ -430,7 +430,7 @@ void Integrate::parse_fix(const std::vector<std::string>& tokens, const std::vec
     if (fixed_grouping_method_ < 0) {
       PRINT_INPUT_ERROR("Grouping method for 'fix' should >= 0.");
     }
-    if (fixed_grouping_method_ >= group.size()) {
+    if (static_cast<size_t>(fixed_grouping_method_) >= group.size()) {
       PRINT_INPUT_ERROR("Grouping method for 'fix' should < number of grouping methods.");
     }
     if (!is_valid_int(tokens[2], &fixed_group_)) {
@@ -475,7 +475,7 @@ void Integrate::parse_move(const std::vector<std::string>& tokens, const std::ve
     if (move_grouping_method_ < 0) {
       PRINT_INPUT_ERROR("Grouping method for 'move' should >= 0.");
     }
-    if (move_grouping_method_ >= group.size()) {
+    if (static_cast<size_t>(move_grouping_method_) >= group.size()) {
       PRINT_INPUT_ERROR("Grouping method for 'move' should < number of grouping methods.");
     }
     if (!is_valid_int(tokens[2], &move_group_)) {

@@ -229,7 +229,7 @@ void MC_Ensemble_Canonical::compute(
     exit(1);
   }
 
-  if (type_before_.size() < atom.number_of_atoms) {
+  if (type_before_.size() < static_cast<size_t>(atom.number_of_atoms)) {
     type_before_.resize(atom.number_of_atoms);
     type_after_.resize(atom.number_of_atoms);
   }

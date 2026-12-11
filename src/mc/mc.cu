@@ -70,7 +70,7 @@ void MC::parse_group(
   if (grouping_method_ < 0) {
     PRINT_INPUT_ERROR("grouping method of MCMD should >= 0.\n");
   }
-  if (grouping_method_ >= groups.size()) {
+  if (static_cast<size_t>(grouping_method_) >= groups.size()) {
     PRINT_INPUT_ERROR("Grouping method should < number of grouping methods.");
   }
   if (!is_valid_int(tokens[num_param_before_group + 2], &group_id_)) {
@@ -122,7 +122,7 @@ void MC::check_species_canonical(std::vector<Group>& groups, Atom& atom)
 
 void MC::check_species_sgc(std::vector<Group>& groups, Atom& atom)
 {
-  for (int s = 0; s < species_.size(); ++s) {
+  for (size_t s = 0; s < species_.size(); ++s) {
     types_[s] = atom.get_type(species_[s]);
     if (types_[s] < 0) {
       PRINT_INPUT_ERROR("There are listed species not allowed in the NEP model.");
@@ -133,11 +133,11 @@ void MC::check_species_sgc(std::vector<Group>& groups, Atom& atom)
   }
 
   if (grouping_method_ < 0) {
-    for (int s = 0; s < species_.size(); ++s) {
+    for (size_t s = 0; s < species_.size(); ++s) {
       num_atoms_species_[s] = atom.cpu_type_size[types_[s]];
     }
   } else {
-    for (int s = 0; s < species_.size(); ++s) {
+    for (size_t s = 0; s < species_.size(); ++s) {
       for (int k = 0; k < groups[grouping_method_].cpu_size[group_id_]; ++k) {
         int n = groups[grouping_method_]
                   .cpu_contents[groups[grouping_method_].cpu_size_sum[group_id_] + k];
@@ -150,7 +150,7 @@ void MC::check_species_sgc(std::vector<Group>& groups, Atom& atom)
 
   printf("    the initial system or specified group has:\n");
   bool has_at_least_one_species = false;
-  for (int s = 0; s < species_.size(); ++s) {
+  for (size_t s = 0; s < species_.size(); ++s) {
     printf("        %d %s atoms.\n", num_atoms_species_[s], species_[s].c_str());
     if (num_atoms_species_[s] > 0) {
       has_at_least_one_species = true;
