@@ -194,12 +194,12 @@ void RDF::find_rdf(Box& box, const GPU_Vector<int>& type, const GPU_Vector<doubl
 
 void RDF::pre_run(
   const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
-  Box& box,
-  Force& force)
+  Box&,
+  Force&)
 {
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("RDF sampling interval should not exceed the number of MD steps.\n");
@@ -212,15 +212,15 @@ void RDF::pre_run(
 }
 
 void RDF::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
+  const double,
   Integrate& integrate,
-  std::vector<Group>& group,
+  std::vector<Group>&,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  GPU_Vector<double>&,
+  Force&)
 {
   if ((step + 1) % sampling_interval_ != 0) {
     return;
@@ -237,8 +237,7 @@ void RDF::end_of_step(
     is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom);
 }
 
-void RDF::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void RDF::post_run(const int number_of_steps, const double, Integrate&, Atom& atom, Box&)
 {
   std::vector<double> rdf_(rdf_para_.num_RDFs * rdf_para_.num_bins, 0);
   rdf_g_.copy_to_host(rdf_.data());

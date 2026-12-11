@@ -74,13 +74,7 @@ void Dump_Beads::parse(const std::vector<std::string>& tokens)
 }
 
 void Dump_Beads::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   if (dump_) {
     if (atom.number_of_beads == 0) {
@@ -140,15 +134,15 @@ void Dump_Beads::output_line2(FILE* fid, const double time, const Box& box)
 }
 
 void Dump_Beads::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
   const double global_time,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  GPU_Vector<double>&,
+  Force&)
 {
   if (!dump_)
     return;
@@ -197,8 +191,7 @@ void Dump_Beads::end_of_step(
   }
 }
 
-void Dump_Beads::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void Dump_Beads::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   if (dump_) {
     for (int k = 0; k < number_of_beads_; ++k) {

@@ -204,13 +204,7 @@ ComputeChunk::ComputeChunk(const std::vector<std::string>& tokens, Box& box)
 }
 
 void ComputeChunk::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   const size_t nvalues = nchunk_ * quantities_.size();
   ichunk_.resize(atom.number_of_atoms);
@@ -238,15 +232,15 @@ void ComputeChunk::pre_run(
 }
 
 void ComputeChunk::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  GPU_Vector<double>&,
+  Force&)
 {
   if ((step + 1) % sample_interval_ != 0)
     return;
@@ -260,11 +254,7 @@ void ComputeChunk::end_of_step(
   }
 }
 
-void ComputeChunk::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
-{
-  fclose(fid_);
-}
+void ComputeChunk::post_run(const int, const double, Integrate&, Atom&, Box&) { fclose(fid_); }
 
 void ComputeChunk::sample(const Atom& atom, const Box& box)
 {

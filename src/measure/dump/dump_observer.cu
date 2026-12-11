@@ -127,13 +127,7 @@ void Dump_Observer::parse(const std::vector<std::string>& tokens)
 }
 
 void Dump_Observer::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force& force)
 {
   const int number_of_files =
     mode_ == PotentialMode::Observe ? force.get_number_of_potentials() : 1;
@@ -159,7 +153,7 @@ void Dump_Observer::pre_run(
 }
 
 void Dump_Observer::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
   const double global_time,
   Integrate& integrate,
@@ -359,8 +353,7 @@ void Dump_Observer::write_exyz(
   fflush(fid_);
 }
 
-void Dump_Observer::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void Dump_Observer::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   for (int i = 0; i < exyz_files_.size(); i++) {
     fclose(exyz_files_[i]);

@@ -201,13 +201,7 @@ void Dump_XYZ::parse(const std::vector<std::string>& tokens, const std::vector<G
 }
 
 void Dump_XYZ::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   if (split_frames_ > 0) {
     splitter_.reset(filename_, split_frames_);
@@ -396,10 +390,10 @@ void Dump_XYZ::output_line2(
 }
 
 void Dump_XYZ::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
   const double global_time,
-  Integrate& integrate,
+  Integrate&,
   std::vector<Group>& groups,
   Atom& atom,
   Box& box,
@@ -564,8 +558,7 @@ void Dump_XYZ::end_of_step(
   }
 }
 
-void Dump_XYZ::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void Dump_XYZ::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   if (separated_ == 0 && fid_ != nullptr) {
     fclose(fid_);

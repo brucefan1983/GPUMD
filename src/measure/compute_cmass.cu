@@ -82,13 +82,7 @@ ComputeCmass::ComputeCmass(
 }
 
 void ComputeCmass::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& groups,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate& integrate, std::vector<Group>&, Atom&, Box&, Force&)
 {
   if (is_pimd(integrate.get_type())) {
     PRINT_INPUT_ERROR(
@@ -104,15 +98,15 @@ void ComputeCmass::pre_run(
 }
 
 void ComputeCmass::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
   const double global_time,
-  Integrate& integrate,
+  Integrate&,
   std::vector<Group>& groups,
   Atom& atom,
-  Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  Box&,
+  GPU_Vector<double>&,
+  Force&)
 {
   if ((step + 1) % sample_interval_ != 0) {
     return;
@@ -146,8 +140,4 @@ void ComputeCmass::end_of_step(
   fflush(file_);
 }
 
-void ComputeCmass::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
-{
-  fclose(file_);
-}
+void ComputeCmass::post_run(const int, const double, Integrate&, Atom&, Box&) { fclose(file_); }

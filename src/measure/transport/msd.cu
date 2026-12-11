@@ -191,11 +191,11 @@ __global__ void gpu_find_msd_per_group(
 void MSD::pre_run(
   const int number_of_steps,
   const double time_step,
-  Integrate& integrate,
+  Integrate&,
   std::vector<Group>& groups,
   Atom& atom,
   Box& box,
-  Force& force)
+  Force&)
 {
   if (!compute_)
     return;
@@ -253,15 +253,15 @@ void MSD::pre_run(
 }
 
 void MSD::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
-  Integrate& integrate,
+  const double,
+  Integrate&,
   std::vector<Group>& groups,
   Atom& atom,
-  Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  Box&,
+  GPU_Vector<double>&,
+  Force&)
 {
   if (!compute_)
     return;
@@ -439,8 +439,7 @@ void MSD::write(const char* filename)
   fclose(fid);
 }
 
-void MSD::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void MSD::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   if (!compute_)
     return;

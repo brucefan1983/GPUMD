@@ -192,13 +192,7 @@ ADF::ADF(const std::vector<std::string>& tokens, Box& box, const int number_of_t
 }
 
 void ADF::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   if (!compute_) {
     return;
@@ -246,15 +240,15 @@ void ADF::pre_run(
 };
 
 void ADF::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  GPU_Vector<double>&,
+  Force&)
 {
 
   if (!compute_) {
@@ -362,8 +356,7 @@ void ADF::end_of_step(
   fflush(fid_);
 };
 
-void ADF::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void ADF::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   if (!compute_)
     return;

@@ -188,13 +188,7 @@ void Dump_Shock_NEMD::parse(const std::vector<std::string>& tokens)
 }
 
 void Dump_Shock_NEMD::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
   if (!dump_)
     return;
@@ -217,15 +211,15 @@ void Dump_Shock_NEMD::pre_run(
 }
 
 void Dump_Shock_NEMD::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
-  Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  Box&,
+  GPU_Vector<double>&,
+  Force&)
 {
   if (!dump_ || (step + 1) % dump_interval_ != 0)
     return;
@@ -313,8 +307,7 @@ void Dump_Shock_NEMD::end_of_step(
   write_to_file(com_vx_file_, cpu_com_vx_.data(), bins_);
 }
 
-void Dump_Shock_NEMD::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void Dump_Shock_NEMD::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   if (!dump_)
     return;

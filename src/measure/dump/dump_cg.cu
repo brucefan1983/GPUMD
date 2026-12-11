@@ -99,13 +99,7 @@ void Dump_CG::parse(const std::vector<std::string>& tokens, std::vector<Group>& 
 }
 
 void Dump_CG::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
 {
   fid_ = my_fopen("train.xyz", "a");
 
@@ -295,13 +289,13 @@ void Dump_CG::output_line2(FILE* fid, const Box& box, double relative_step, doub
 void Dump_CG::end_of_step(
   const int number_of_steps,
   const int step,
-  const double global_time,
+  const double,
   Integrate& integrate,
   std::vector<Group>& group,
   Atom& atom,
   Box& box,
   GPU_Vector<double>& thermo,
-  Force& force)
+  Force&)
 {
   if ((step + 1) % dump_interval_ != 0)
     return;
@@ -377,8 +371,4 @@ void Dump_CG::end_of_step(
 #endif
 }
 
-void Dump_CG::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
-{
-  fclose(fid_);
-}
+void Dump_CG::post_run(const int, const double, Integrate&, Atom&, Box&) { fclose(fid_); }

@@ -572,13 +572,7 @@ OrientOrder::OrientOrder(const std::vector<std::string>& tokens)
 }
 
 void OrientOrder::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   if (!compute_) {
     return;
@@ -634,15 +628,15 @@ void OrientOrder::pre_run(
 };
 
 void OrientOrder::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  GPU_Vector<double>&,
+  Force&)
 {
 
   if (!compute_) {
@@ -776,8 +770,7 @@ void OrientOrder::end_of_step(
   fflush(fid_);
 };
 
-void OrientOrder::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void OrientOrder::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   if (!compute_)
     return;

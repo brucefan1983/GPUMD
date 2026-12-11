@@ -93,13 +93,7 @@ void Dump_Dipole::parse(const std::vector<std::string>& tokens)
 }
 
 void Dump_Dipole::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double time_step, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
   if (dump_) {
     std::string filename_ = "dipole.out";
@@ -132,15 +126,15 @@ void Dump_Dipole::pre_run(
 }
 
 void Dump_Dipole::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  GPU_Vector<double>&,
+  Force&)
 {
   // Only evaluate the response at requested output steps.
   if (!dump_)
@@ -172,8 +166,7 @@ void Dump_Dipole::write_dipole(const int step)
   fflush(file_);
 }
 
-void Dump_Dipole::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void Dump_Dipole::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   if (dump_) {
     fclose(file_);

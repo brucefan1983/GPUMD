@@ -36,13 +36,7 @@ Major contributors:
 #define NUM_OF_HEAT_COMPONENTS 3
 
 void HNEMDEC::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate& integrate, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   if (compute == -1)
     return;
@@ -313,13 +307,7 @@ static __global__ void gpu_sum_heat_and_diffusion(
 }
 
 void HNEMDEC::post_force(
-  const int step,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   if (compute == -1)
     return;
@@ -385,15 +373,15 @@ void HNEMDEC::post_force(
 }
 
 void HNEMDEC::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
+  const double,
   Integrate& integrate,
-  std::vector<Group>& group,
+  std::vector<Group>&,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  GPU_Vector<double>&,
+  Force&)
 {
   if (compute == -1)
     return;
@@ -474,11 +462,7 @@ void HNEMDEC::end_of_step(
   }
 }
 
-void HNEMDEC::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
-{
-  compute = -1;
-}
+void HNEMDEC::post_run(const int, const double, Integrate&, Atom&, Box&) { compute = -1; }
 
 HNEMDEC::HNEMDEC(const std::vector<std::string>& tokens)
 {

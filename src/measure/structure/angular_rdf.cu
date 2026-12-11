@@ -486,12 +486,12 @@ AngularRDF::AngularRDF(const std::vector<std::string>& tokens, Box& box, const i
 
 void AngularRDF::pre_run(
   const int number_of_steps,
-  const double time_step,
+  const double,
   Integrate& integrate,
-  std::vector<Group>& group,
+  std::vector<Group>&,
   Atom& atom,
-  Box& box,
-  Force& force)
+  Box&,
+  Force&)
 {
   // if not compute RDF, return directly
   if (!compute_)
@@ -537,15 +537,15 @@ void AngularRDF::pre_run(
 }
 
 void AngularRDF::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
+  const double,
   Integrate& integrate,
-  std::vector<Group>& group,
+  std::vector<Group>&,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  GPU_Vector<double>&,
+  Force&)
 {
   // if PIMD, return directly, currently not support PIMD
   if (is_pimd(integrate.get_type())) {
@@ -624,8 +624,7 @@ void AngularRDF::end_of_step(
   }
 }
 
-void AngularRDF::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void AngularRDF::post_run(const int, const double, Integrate& integrate, Atom&, Box&)
 {
   if (!compute_)
     return;

@@ -113,13 +113,7 @@ Extrapolation::Extrapolation(const std::vector<std::string>& tokens)
 }
 
 void Extrapolation::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
   int N = atom.number_of_atoms;
   printf("~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n");
@@ -162,8 +156,7 @@ void Extrapolation::pre_run(
   printf("~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n");
 }
 
-void Extrapolation::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void Extrapolation::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   printf("Closing extrapolation dump file...\n");
   fclose(f);
@@ -233,15 +226,15 @@ void Extrapolation::load_asi()
 }
 
 void Extrapolation::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
-  Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  Box&,
+  GPU_Vector<double>&,
+  Force&)
 {
   if (step % check_interval == 0) {
     calculate_gamma();

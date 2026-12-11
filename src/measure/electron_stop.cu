@@ -196,24 +196,13 @@ void Electron_Stop::accumulate_stopping_loss(Atom& atom)
 }
 
 void Electron_Stop::setup_force(
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const double time_step, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   apply_stopping_force(time_step, atom);
 }
 
 void Electron_Stop::post_force(
-  const int step,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double time_step, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   apply_stopping_force(time_step, atom);
 }
@@ -295,8 +284,7 @@ Electron_Stop::Electron_Stop(
   stopping_loss_.resize(num_atoms);
 }
 
-void Electron_Stop::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void Electron_Stop::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   printf("Total electron stopping power loss = %g eV.\n", stopping_power_loss_);
 }

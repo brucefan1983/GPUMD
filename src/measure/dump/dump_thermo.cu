@@ -100,13 +100,13 @@ void write_thermo_row(
 }
 
 void Dump_Thermo::pre_run(
-  const int number_of_steps,
+  const int,
   const double time_step,
   Integrate& integrate,
-  std::vector<Group>& group,
+  std::vector<Group>&,
   Atom& atom,
-  Box& box,
-  Force& force)
+  Box&,
+  Force&)
 {
   fid_ = my_fopen("thermo.out", "a");
   fprintf(fid_, "# dump_thermo %d\n", dump_interval_);
@@ -123,15 +123,15 @@ void Dump_Thermo::pre_run(
 }
 
 void Dump_Thermo::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
+  const double,
   Integrate& integrate,
   std::vector<Group>& group,
   Atom& atom,
   Box& box,
   GPU_Vector<double>& gpu_thermo,
-  Force& force)
+  Force&)
 {
   if ((step + 1) % dump_interval_ != 0)
     return;
@@ -145,8 +145,4 @@ void Dump_Thermo::end_of_step(
     box);
 }
 
-void Dump_Thermo::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
-{
-  fclose(fid_);
-}
+void Dump_Thermo::post_run(const int, const double, Integrate&, Atom&, Box&) { fclose(fid_); }

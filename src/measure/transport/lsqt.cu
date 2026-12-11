@@ -689,11 +689,11 @@ void initialize_state(int N, GPU_Vector<double>& sr, GPU_Vector<double>& si)
 void LSQT::pre_run(
   const int number_of_steps,
   const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
-  Box& box,
-  Force& force)
+  Box&,
+  Force&)
 {
   if (!compute_) {
     return;
@@ -732,15 +732,15 @@ void LSQT::pre_run(
 }
 
 void LSQT::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  GPU_Vector<double>&,
+  Force&)
 {
   if (!compute_) {
     return;
@@ -945,11 +945,7 @@ void LSQT::find_sigma(Atom& atom, Box& box, const int step)
   fclose(os_sigma);
 }
 
-void LSQT::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
-{
-  compute_ = false;
-};
+void LSQT::post_run(const int, const double, Integrate&, Atom&, Box&) { compute_ = false; };
 
 LSQT::LSQT(const std::vector<std::string>& tokens)
 {

@@ -30,13 +30,7 @@ Major contributors:
 #define NUM_OF_COMPONENTS 9
 
 void Viscosity::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int number_of_steps, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
 {
   if (compute) {
     int number_of_frames = number_of_steps / sample_interval;
@@ -93,13 +87,13 @@ static __global__ void gpu_sum_stress(
 void Viscosity::end_of_step(
   const int number_of_steps,
   const int step,
-  const double global_time,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
-  Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  Box&,
+  GPU_Vector<double>&,
+  Force&)
 {
   if (!compute)
     return;

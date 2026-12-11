@@ -98,13 +98,7 @@ void Dump_Polarizability::parse(const std::vector<std::string>& tokens)
 }
 
 void Dump_Polarizability::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double time_step, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
   if (dump_) {
     std::string filename_ = "polarizability.out";
@@ -137,15 +131,15 @@ void Dump_Polarizability::pre_run(
 }
 
 void Dump_Polarizability::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  GPU_Vector<double>&,
+  Force&)
 {
   // Only evaluate the response at requested output steps.
   if (!dump_)
@@ -187,8 +181,7 @@ void Dump_Polarizability::write_polarizability(const int step)
   fflush(file_);
 }
 
-void Dump_Polarizability::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void Dump_Polarizability::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   if (dump_) {
     fclose(file_);

@@ -33,13 +33,7 @@ Major contributors:
 #define DIM 3
 
 void Compute::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
 {
   number_of_scalars_ = 0;
   if (compute_temperature)
@@ -71,8 +65,7 @@ void Compute::pre_run(
   fid_ = my_fopen("compute.out", "a");
 }
 
-void Compute::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void Compute::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   if (number_of_scalars_ == 0)
     return;
@@ -347,15 +340,15 @@ static __global__ void find_group_sum_9(
 }
 
 void Compute::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
+  const double,
   Integrate& integrate,
   std::vector<Group>& group,
   Atom& atom,
-  Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  Box&,
+  GPU_Vector<double>&,
+  Force&)
 {
   if (number_of_scalars_ == 0)
     return;

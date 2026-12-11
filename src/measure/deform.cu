@@ -170,13 +170,7 @@ int Deform::get_deform_xz() const { return deform_component_[4]; }
 int Deform::get_deform_yz() const { return deform_component_[5]; }
 
 void Deform::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate& integrate, std::vector<Group>&, Atom&, Box& box, Force&)
 {
   if (
     integrate.get_type() != EnsembleType::NVE && !is_standard_nvt(integrate.get_type()) &&
@@ -227,13 +221,7 @@ void Deform::pre_run(
 }
 
 void Deform::post_integrate1(
-  const int step,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
   const bool has_shear = deform_component_[3] || deform_component_[4] || deform_component_[5];
 
