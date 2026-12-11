@@ -45,12 +45,12 @@ NEP_LIBS =
 GNEP_LIBS =
 ifndef OS
 LIBS += -lpthread
-# Use POSIX shell arithmetic tests so minimal build environments do not need awk.
-NEP_NVRTC_SUPPORTED := $(shell $(CC) --version 2>/dev/null | \
-    sed -n 's/.*release \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p' | \
-    while read -r major minor; do \
-        if [ "$$major" -gt 11 ] || { [ "$$major" -eq 11 ] && [ "$$minor" -ge 5 ]; }; then echo yes; fi; \
-    done)
+# Use Bash builtins for this probe without changing the shell used by build recipes.
+NEP_NVRTC_SUPPORTED := $(shell bash -c ' \
+    if [[ "$$1" =~ release[[:space:]]+([0-9]+)\.([0-9]+) ]] && \
+        (( BASH_REMATCH[1] > 11 || (BASH_REMATCH[1] == 11 && BASH_REMATCH[2] >= 5) )); then \
+        echo yes; \
+    fi' -- "$$($(CC) --version 2>/dev/null)")
 ifeq ($(NEP_NVRTC_SUPPORTED),yes)
 NEP_CUDA_BIN := $(shell dirname "$$(readlink -f "$$(command -v $(firstword $(CC)))")")
 NEP_LIBS += -L"$(NEP_CUDA_BIN)/../lib64" -L"$(NEP_CUDA_BIN)/../lib64/stubs" \
