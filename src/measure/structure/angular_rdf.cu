@@ -37,22 +37,49 @@ Major contributors:
 
 namespace
 {
-// Bin edges reconstructed from host-generated centers can have ULP-sized gaps or overlaps.
-// Check nearby bins explicitly instead of assuming that every value belongs to exactly one bin.
-__device__ __forceinline__ void find_candidate_bin_range(
-  const double scaled_value, const int number_of_bins, int& first_bin, int& last_bin)
+constexpr double rdf_PI = 3.14159265358979323846;
+
+// The distance is already within the cutoff. Use shared edges and (lower, upper] bins.
+__device__ __forceinline__ int
+find_radial_bin(const double distance_square, const double radial_step, const int number_of_bins)
 {
-  int bin;
-  if (!(scaled_value > 0.0)) {
-    bin = 0;
-  } else if (scaled_value >= number_of_bins) {
+  int bin = static_cast<int>(sqrt(distance_square) / radial_step);
+  if (bin >= number_of_bins) {
     bin = number_of_bins - 1;
-  } else {
-    bin = static_cast<int>(scaled_value);
   }
 
-  first_bin = bin > 2 ? bin - 2 : 0;
-  last_bin = bin < number_of_bins - 2 ? bin + 2 : number_of_bins - 1;
+  const double r_low = bin * radial_step;
+  const double r_up = (bin + 1) * radial_step;
+  if (bin > 0 && distance_square <= r_low * r_low) {
+    --bin;
+  } else if (bin < number_of_bins - 1 && distance_square > r_up * r_up) {
+    ++bin;
+  }
+  return bin;
+}
+
+__device__ __forceinline__ int
+find_theta_bin(const double theta, const double theta_step, const int number_of_bins)
+{
+  // Both representations of the periodic boundary belong to the last bin.
+  if (theta <= -rdf_PI || theta >= rdf_PI) {
+    return number_of_bins - 1;
+  }
+
+  int bin = static_cast<int>((theta + rdf_PI) / theta_step);
+  if (bin >= number_of_bins) {
+    bin = number_of_bins - 1;
+  }
+
+  // Compute shared edges symmetrically about zero to keep the axis boundaries exact.
+  const double theta_low = (2.0 * bin - number_of_bins) / number_of_bins * rdf_PI;
+  const double theta_up = (2.0 * (bin + 1) - number_of_bins) / number_of_bins * rdf_PI;
+  if (bin > 0 && theta <= theta_low) {
+    --bin;
+  } else if (bin < number_of_bins - 1 && theta > theta_up) {
+    ++bin;
+  }
+  return bin;
 }
 
 __device__ __forceinline__ void accumulate_angular_rdf(
@@ -61,59 +88,26 @@ __device__ __forceinline__ void accumulate_angular_rdf(
   const double y12,
   const double number_of_center_atoms,
   const double neighbor_density,
-  const double* __restrict__ radial,
-  const double* __restrict__ theta_bins,
+  const double rc_square,
   double* angular_rdf,
   const int number_of_radial_bins,
   const int number_of_theta_bins,
   const double radial_step,
   const double theta_step)
 {
-  const double radial_half_step = radial_step / 2;
-  const double radial_lower = radial[0] - radial_half_step;
-  const double radial_upper = radial[number_of_radial_bins - 1] + radial_half_step;
-  if (!(distance_square > radial_lower * radial_lower &&
-        distance_square <= radial_upper * radial_upper)) {
+  if (!(distance_square > 0.0 && distance_square <= rc_square)) {
     return;
   }
 
-  int first_radial_bin;
-  int last_radial_bin;
-  find_candidate_bin_range(
-    sqrt(distance_square) / radial_step, number_of_radial_bins, first_radial_bin, last_radial_bin);
-
-  const double theta = atan2(y12, x12);
-  const double theta_half_step = theta_step / 2;
-  const double theta_lower = theta_bins[0] - theta_half_step;
-  const double theta_upper = theta_bins[number_of_theta_bins - 1] + theta_half_step;
-  if (!(theta > theta_lower && theta <= theta_upper)) {
-    return;
-  }
-
-  int first_theta_bin;
-  int last_theta_bin;
-  find_candidate_bin_range(
-    (theta - theta_lower) / theta_step, number_of_theta_bins, first_theta_bin, last_theta_bin);
-
-  const double rdf_PI = 3.14159265358979323846;
-  for (int w = first_radial_bin; w <= last_radial_bin; ++w) {
-    const double r_low = radial[w] - radial_half_step;
-    const double r_up = radial[w] + radial_half_step;
-    if (distance_square > r_low * r_low && distance_square <= r_up * r_up) {
-      for (int t = first_theta_bin; t <= last_theta_bin; ++t) {
-        const double theta_low = theta_bins[t] - theta_half_step;
-        const double theta_up = theta_bins[t] + theta_half_step;
-        if (theta > theta_low && theta <= theta_up) {
-          const double shell_volume =
-            4.0 / 3.0 * rdf_PI * (r_up * r_up * r_up - r_low * r_low * r_low);
-          const double theta_area = (theta_up - theta_low) / (2 * rdf_PI);
-          const double bin_volume = theta_area * shell_volume;
-          angular_rdf[w * number_of_theta_bins + t] +=
-            1 / (number_of_center_atoms * neighbor_density * bin_volume);
-        }
-      }
-    }
-  }
+  const int w = find_radial_bin(distance_square, radial_step, number_of_radial_bins);
+  const int t = find_theta_bin(atan2(y12, x12), theta_step, number_of_theta_bins);
+  const double r_low = w * radial_step;
+  const double r_up = (w + 1) * radial_step;
+  const double shell_volume = 4.0 / 3.0 * rdf_PI * (r_up * r_up * r_up - r_low * r_low * r_low);
+  const double theta_area = theta_step / (2 * rdf_PI);
+  const double bin_volume = theta_area * shell_volume;
+  angular_rdf[w * number_of_theta_bins + t] +=
+    1 / (number_of_center_atoms * neighbor_density * bin_volume);
 }
 
 static __global__ void gpu_find_rdf_ON1(
@@ -126,17 +120,16 @@ static __global__ void gpu_find_rdf_ON1(
   const int nx,
   const int ny,
   const int nz,
-  const double rc_inv,                // cutoff radius inverse
-  const double* __restrict__ x,       // atom x coordinates
-  const double* __restrict__ y,       // atom y coordinates
-  const double* __restrict__ z,       // atom z coordinates
-  const double* __restrict__ radial_, // radial distance array
-  const double* __restrict__ theta_,  // angular distance array
-  double* rdf_,                       // RDF results array
-  const int rdf_bins_,                // number of bins
-  const int rdf_theta_bins_,          // number of bins
-  const double r_step_,               // radial step size
-  const double theta_step_)           // theta step size
+  const double rc_inv,          // cutoff radius inverse
+  const double* __restrict__ x, // atom x coordinates
+  const double* __restrict__ y, // atom y coordinates
+  const double* __restrict__ z, // atom z coordinates
+  const double rc_square,       // squared radial cutoff
+  double* rdf_,                 // RDF results array
+  const int rdf_bins_,          // number of bins
+  const int rdf_theta_bins_,    // number of bins
+  const double r_step_,         // radial step size
+  const double theta_step_)     // theta step size
 {
   // get current atom index
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
@@ -199,8 +192,7 @@ static __global__ void gpu_find_rdf_ON1(
                 y12,
                 N,
                 density,
-                radial_,
-                theta_,
+                rc_square,
                 rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
                 rdf_bins_,
                 rdf_theta_bins_,
@@ -234,8 +226,7 @@ static __global__ void gpu_find_rdf_ON1(
   const double* __restrict__ y,
   const double* __restrict__ z,
   const int* __restrict__ type,
-  const double* __restrict__ radial_,
-  const double* __restrict__ theta_,
+  const double rc_square,
   double* rdf_,
   const int rdf_bins_,
   const int rdf_theta_bins_,
@@ -295,8 +286,7 @@ static __global__ void gpu_find_rdf_ON1(
                 y12,
                 num_atom1_,
                 density2,
-                radial_,
-                theta_,
+                rc_square,
                 rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
                 rdf_bins_,
                 rdf_theta_bins_,
@@ -359,8 +349,7 @@ static __global__ void gpu_find_rdf_ON1(
                 y12,
                 num_atom2_,
                 density1,
-                radial_,
-                theta_,
+                rc_square,
                 rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
                 rdf_bins_,
                 rdf_theta_bins_,
@@ -395,7 +384,6 @@ static __global__ void gpu_find_rdf_ON1(
 // cell_contents - atom indices in each cell
 // num_bins_0,1,2 - number of cells in x,y,z directions
 // rc_inv_cell_list - inverse of cell list cutoff
-// radial_ - radial distance array
 // rdf_g_ - RDF array
 // rdf_r_bins_ - number of RDF histogram bins
 // r_step_ - RDF bin width
@@ -420,8 +408,6 @@ void AngularRDF::find_angular_rdf(
   int num_bins_1,
   int num_bins_2,
   const double rc_inv_cell_list,
-  GPU_Vector<double>& radial_, // Size: num_atoms_ * rdf_r_bins_ * rdf_theta_bins_
-  GPU_Vector<double>& theta_,
   GPU_Vector<double>& rdf_g_,
   const int rdf_r_bins_,
   const int rdf_theta_bins_,
@@ -452,8 +438,7 @@ void AngularRDF::find_angular_rdf(
       x,
       y,
       z,
-      radial_.data(),
-      theta_.data(),
+      rc * rc,
       rdf_g_ind,
       rdf_r_bins_,
       rdf_theta_bins_,
@@ -483,8 +468,7 @@ void AngularRDF::find_angular_rdf(
       y,
       z,
       type.data(),
-      radial_.data(),
-      theta_.data(),
+      rc * rc,
       rdf_g_ind,
       rdf_r_bins_,
       rdf_theta_bins_,
@@ -526,25 +510,7 @@ void AngularRDF::pre_run(
   r_step_ = r_cut_ / rdf_r_bins_;
 
   // calculate theta step size
-  theta_step_ = 2 * PI / rdf_theta_bins_; // total angle is 360 degrees, theta step size is 360
-                                          // degrees divided by theta bin number
-
-  // initialize radial distance array
-  std::vector<double> radial_cpu(rdf_r_bins_);
-  for (int i = 0; i < rdf_r_bins_; i++) {
-    radial_cpu[i] = i * r_step_ + r_step_ / 2; // center of each bin
-  }
-  radial_.resize(rdf_r_bins_);
-  radial_.copy_from_host(radial_cpu.data()); // copy data to GPU
-
-  // initialize theta distance array
-  std::vector<double> theta_cpu(rdf_theta_bins_);
-  for (int i = 0; i < rdf_theta_bins_; i++) {
-    theta_cpu[i] = -PI + i * theta_step_ +
-                   theta_step_ / 2; // center of each bin, atan2 returns value range is -pi to pi
-  }
-  theta_.resize(rdf_theta_bins_);
-  theta_.copy_from_host(theta_cpu.data());
+  theta_step_ = 2 * rdf_PI / rdf_theta_bins_;
 
   rdf_N_ = atom.number_of_atoms;
   num_atoms_ = atom.number_of_atoms * rdf_atom_count_;
@@ -650,8 +616,6 @@ void AngularRDF::end_of_step(
       num_bins[1],
       num_bins[2],
       rc_inv_cell_list,
-      radial_,
-      theta_,
       rdf_g_,
       rdf_r_bins_,
       rdf_theta_bins_,
@@ -704,7 +668,7 @@ void AngularRDF::post_run(
   for (int nc = 0; nc < rdf_r_bins_; nc++) {
     for (int tc = 0; tc < rdf_theta_bins_; tc++) {
       fprintf(
-        fid, "%.5f %.5f", nc * r_step_ + r_step_ / 2, -PI + tc * theta_step_ + theta_step_ / 2);
+        fid, "%.5f %.5f", nc * r_step_ + r_step_ / 2, -rdf_PI + tc * theta_step_ + theta_step_ / 2);
       for (int a = 0; a < rdf_atom_count_; a++) {
         if (a == 0) {
           fprintf(fid, " %.5f", rdf_average[nc * rdf_theta_bins_ + tc]);

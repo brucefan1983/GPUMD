@@ -67,6 +67,7 @@ For radial bin edges :math:`r_-,r_+` and angular bin width :math:`\Delta\theta`,
 
 For narrow radial bins this approaches :math:`2r^2\Delta r\Delta\theta`.
 Both radial and angular bins exclude their lower edge and include their upper edge.
+The periodic azimuth :math:`-\pi` is identified with :math:`\pi`, so both values belong to the last angular bin.
 The output coordinates are the bin centers.
 
 For a requested pair of types :math:`a,b`, the partial ARDF is
