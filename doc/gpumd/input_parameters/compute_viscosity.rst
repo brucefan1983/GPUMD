@@ -24,6 +24,8 @@ Use a fixed time step and establish a positive reference temperature with a ther
 For NVE production, first run a thermostatted ensemble in the same GPUMD execution.
 The final target temperature is retained for subsequent NVE runs.
 
+NEP-spin potentials are currently unsupported.
+
 Output
 ------
 

@@ -66,6 +66,23 @@ def test_reference_temperature_retained_across_nve_runs(tmp_path, gpumd_command,
     assert np.isfinite(values).all()
 
 
+@pytest.mark.parametrize('action', ['compute_viscosity 1 3', 'compute_ic 1 3 0 1'])
+def test_nep_spin_rejects_unsupported_transport(tmp_path, gpumd_command, action):
+    from spin_fixtures import FIXTURE
+
+    inputs = {
+        'model.xyz': FIXTURE / 'model_large_box.xyz',
+        'potential.txt': FIXTURE / 'c3l2s2_fege.nep',
+    }
+    run = POTENTIAL + 'velocity 300 seed 20260916\ntime_step 0.01\n'
+    run += 'ensemble nvt_sib 300 300 100 lattice on alpha 0\nrun 4\n'
+    run += 'ensemble nve_sib lattice on alpha 0\n' + action + '\nrun 6\n'
+    assert_rejected_input(
+        tmp_path, gpumd_command, run,
+        'NEP-spin does not support command ' + action.split()[0] + '.', inputs,
+    )
+
+
 @pytest.mark.parametrize('action', [a for a, _ in REFERENCE_ACTIONS] + HNEMD_ACTIONS + [
     'compute_msd 1 3', 'compute_sdc 1 3', 'compute_dos 1 3 400',
     'compute_shc 1 100 0 10 100', 'compute_gkma 1 1 1 bin_size 1',

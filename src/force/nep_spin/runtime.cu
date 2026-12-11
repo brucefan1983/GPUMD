@@ -43,6 +43,8 @@ void Spin_Runtime::check_command(const std::vector<std::string>& tokens) const
   for (const char* name :
        {"dump_observer",
         "compute_hac",
+        "compute_viscosity",
+        "compute_ic",
         "compute_hnemd",
         "compute_hnemdec",
         "compute_shc",
