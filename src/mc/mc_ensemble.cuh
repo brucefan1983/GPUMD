@@ -46,7 +46,6 @@ public:
 
 protected:
   int num_steps_mc_ = 0;
-  double temperature_ = 0.0;
   std::mt19937 rng_;
 
   std::ofstream mc_output_;
