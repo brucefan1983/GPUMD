@@ -1,6 +1,6 @@
 # GPUMD simulation regression tests
 
-This directory contains the 145 differential `gpumd` cases and their fixtures.
+This directory contains the 142 differential `gpumd` cases and their fixtures.
 MD simulations using NEP potentials belong here; training and prediction with
 the `nep` executable belong in `../nep/`.
 
@@ -16,7 +16,7 @@ python3 tests/regression/run_regression.py \
 
 This selects the simulation part of the full suite. Acceptance of the complete
 regression package also requires the NEP cases; use the combined command in
-the [main README](../README.md) to run all 169 differential cases.
+the [main README](../README.md) to run all 166 differential cases.
 
 Paths beginning with `package:` in this directory's `manifest.json` are
 relative to `tests/regression/`. Public potentials and examples use `repo:`.
