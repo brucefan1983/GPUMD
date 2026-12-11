@@ -57,7 +57,6 @@ public:
   int get_fixed_group() const;
   int get_move_group() const;
   int get_fixed_grouping_method() const;
-  int get_move_grouping_method() const;
   double get_temperature1() const;
   double get_temperature2() const;
   bool has_reference_temperature() const;

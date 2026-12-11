@@ -947,8 +947,6 @@ void NeighborManager::find_local_neighbor(
   neighbor_.find_local_neighbor_from_global(N, rc, box, position_per_atom, NN_local, NL_local);
 }
 
-double NeighborManager::get_supported_cutoff() const { return rc_; }
-
 void NeighborManager::check_cutoff(const double requested_cutoff) const
 {
   if (!initialized_) {

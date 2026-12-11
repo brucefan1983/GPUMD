@@ -66,8 +66,6 @@ int Integrate::get_move_group() const { return move_group_; }
 
 int Integrate::get_fixed_grouping_method() const { return fixed_grouping_method_; }
 
-int Integrate::get_move_grouping_method() const { return move_grouping_method_; }
-
 double Integrate::get_temperature1() const { return temperature1_; }
 
 double Integrate::get_temperature2() const { return temperature2_; }
