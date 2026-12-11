@@ -15,7 +15,7 @@ CU_SETUP = 'replicate 3 3 3\n' + POTENTIAL + 'velocity 300 seed 20260916\ntime_s
 NVT = 'ensemble nvt_ber 300 300 100\n'
 NVE = 'ensemble nve\n'
 PIMD = 'ensemble pimd 2 300 300 100\n'
-ADAPTIVE_CASES = REPO_ROOT / 'tests/regression/gpumd/cases/adaptive_time_step'
+ADAPTIVE_CASES = REPO_ROOT / 'tests/pytest/fixtures/rejections/adaptive_time_step'
 
 REFERENCE_ACTIONS = [
     ('compute_hac 1 3 1', 'hac.out'),
