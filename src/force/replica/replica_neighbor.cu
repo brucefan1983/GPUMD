@@ -351,7 +351,7 @@ void Replica_Neighbor::update_list(
   const int total_cells = N_cells * number_of_replicas;
 
   // The cell count of the last build is reused when no rebuild is needed.
-  if (total_cells > cell_count_.size()) {
+  if (static_cast<size_t>(total_cells) > cell_count_.size()) {
     CHECK(gpuStreamSynchronize(stream));
     cell_count_.resize(total_cells);
     cell_count_sum_.resize(total_cells);

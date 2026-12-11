@@ -46,7 +46,7 @@ static void find_permuted_indices(
   std::vector<int>& permuted_indices)
 {
   std::vector<double> energy(structures.size());
-  for (int nc = 0; nc < structures.size(); ++nc) {
+  for (size_t nc = 0; nc < structures.size(); ++nc) {
     energy[nc] = structures[nc].energy;
   }
 
@@ -73,8 +73,8 @@ static void reorder(const int num_batches, std::vector<Structure>& structures)
 
   std::vector<Structure> structures_reordered;
   structures_reordered.reserve(structures.size());
-  for (int nc = 0; nc < structures.size(); ++nc) {
-    structures_reordered.push_back(structures[configuration_id[nc]]);
+  for (const int index : configuration_id) {
+    structures_reordered.push_back(structures[index]);
   }
   structures.swap(structures_reordered);
 }
@@ -94,7 +94,7 @@ void NEP_Training::prepare_datasets(
   num_batches = (structures_train.size() - 1) / para.batch_size + 1;
   const bool uses_grouped_batches = reader.uses_grouped_batches();
   if (
-    (para.prediction == 0) && (para.batch_size < structures_train.size()) &&
+    (para.prediction == 0) && (static_cast<size_t>(para.batch_size) < structures_train.size()) &&
     !uses_grouped_batches) {
     reorder(num_batches, structures_train);
   }

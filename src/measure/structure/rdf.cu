@@ -194,12 +194,12 @@ void RDF::find_rdf(Box& box, const GPU_Vector<int>& type, const GPU_Vector<doubl
 
 void RDF::pre_run(
   const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
-  Box& box,
-  Force& force)
+  Box&,
+  Force&)
 {
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("RDF sampling interval should not exceed the number of MD steps.\n");
@@ -212,15 +212,15 @@ void RDF::pre_run(
 }
 
 void RDF::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
+  const double,
   Integrate& integrate,
-  std::vector<Group>& group,
+  std::vector<Group>&,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  GPU_Vector<double>&,
+  Force&)
 {
   if ((step + 1) % sampling_interval_ != 0) {
     return;
@@ -237,8 +237,7 @@ void RDF::end_of_step(
     is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom);
 }
 
-void RDF::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void RDF::post_run(const int number_of_steps, const double, Integrate&, Atom& atom, Box&)
 {
   std::vector<double> rdf_(rdf_para_.num_RDFs * rdf_para_.num_bins, 0);
   rdf_g_.copy_to_host(rdf_.data());
@@ -274,14 +273,13 @@ void RDF::post_run(
   fclose(fid);
 }
 
-RDF::RDF(const std::vector<std::string>& tokens, Box& box, const std::vector<int>& cpu_type_size)
+RDF::RDF(const std::vector<std::string>& tokens, const std::vector<int>& cpu_type_size)
 {
-  parse(tokens, box, cpu_type_size);
+  parse(tokens, cpu_type_size);
   action_name = "compute_rdf";
 }
 
-void RDF::parse(
-  const std::vector<std::string>& tokens, Box& box, const std::vector<int>& cpu_type_size)
+void RDF::parse(const std::vector<std::string>& tokens, const std::vector<int>& cpu_type_size)
 {
   printf("Compute radial distribution function (RDF).\n");
   const int num_param = tokens.size();
@@ -320,7 +318,8 @@ void RDF::parse(
   printf("    RDF sample interval is %d step.\n", sampling_interval_);
 
   rdf_para_.num_types = 0;
-  for (int t = 0; t < cpu_type_size.size(); ++t) {
+  const int num_types = static_cast<int>(cpu_type_size.size());
+  for (int t = 0; t < num_types; ++t) {
     if (cpu_type_size[t] != 0) {
       if (rdf_para_.num_types >= NUM_ELEMENTS) {
         PRINT_INPUT_ERROR("compute_rdf exceeds the supported number of atom types.");

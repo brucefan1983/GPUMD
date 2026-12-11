@@ -136,8 +136,8 @@ void Ensemble_wall_harmonic::initialize_before_first_step(
 
 void Ensemble_wall_harmonic::compute1(
   const double time_step,
-  const int step,
-  const int number_of_steps,
+  const int,
+  const int,
   const std::vector<Group>& group,
   Box& box,
   Atom& atoms,
@@ -173,13 +173,13 @@ void Ensemble_wall_harmonic::compute1(
 
 void Ensemble_wall_harmonic::compute2(
   const double time_step,
-  const int step,
-  const int number_of_steps,
-  const std::vector<Group>& group,
-  Box& box,
+  const int,
+  const int,
+  const std::vector<Group>&,
+  Box&,
   Atom& atoms,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  GPU_Vector<double>&,
+  Force&)
 {
   int n = atoms.number_of_atoms;
   wall_pos_left_ += time_step * vp_;

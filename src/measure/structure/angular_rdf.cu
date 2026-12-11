@@ -366,8 +366,6 @@ static __global__ void gpu_find_rdf_ON1(
 
 // Function to calculate angular radial distribution function (RDF)
 // Parameters:
-// bead - current bead index
-// rdf_atom_count - total number of atom types for RDF calculation
 // rdf_atom_ - current atom type index
 // atom_id1_ - array of first atom type IDs
 // atom_id2_ - array of second atom type IDs
@@ -388,8 +386,6 @@ static __global__ void gpu_find_rdf_ON1(
 // rdf_r_bins_ - number of RDF histogram bins
 // r_step_ - RDF bin width
 void AngularRDF::find_angular_rdf(
-  const int bead,
-  const int rdf_atom_count,
   const int rdf_atom_, // Current atom pair index
   int* atom_id1_,
   int* atom_id2_,
@@ -486,12 +482,12 @@ AngularRDF::AngularRDF(const std::vector<std::string>& tokens, Box& box, const i
 
 void AngularRDF::pre_run(
   const int number_of_steps,
-  const double time_step,
+  const double,
   Integrate& integrate,
-  std::vector<Group>& group,
+  std::vector<Group>&,
   Atom& atom,
-  Box& box,
-  Force& force)
+  Box&,
+  Force&)
 {
   // if not compute RDF, return directly
   if (!compute_)
@@ -537,15 +533,15 @@ void AngularRDF::pre_run(
 }
 
 void AngularRDF::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
+  const double,
   Integrate& integrate,
-  std::vector<Group>& group,
+  std::vector<Group>&,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  GPU_Vector<double>&,
+  Force&)
 {
   // if PIMD, return directly, currently not support PIMD
   if (is_pimd(integrate.get_type())) {
@@ -578,7 +574,6 @@ void AngularRDF::end_of_step(
     density2_[a + 1] = atom_id2_typesize_[a] / box.get_volume();
   }
 
-  int classical = 0;
   const double rc_cell_list = 0.5 * r_cut_;
   const double rc_inv_cell_list = 2.0 / r_cut_;
   int num_bins[3];
@@ -596,8 +591,6 @@ void AngularRDF::end_of_step(
 
   for (int a = 0; a < rdf_atom_count_; a++) {
     find_angular_rdf(
-      classical,
-      rdf_atom_count_,
       a,
       atom_id1_,
       atom_id2_,
@@ -624,8 +617,7 @@ void AngularRDF::end_of_step(
   }
 }
 
-void AngularRDF::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void AngularRDF::post_run(const int, const double, Integrate& integrate, Atom&, Box&)
 {
   if (!compute_)
     return;

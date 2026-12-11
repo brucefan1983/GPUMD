@@ -120,14 +120,14 @@ __device__ inline void pair_value_and_deriv(
 
 EAMAlloy::EAMAlloy(const char* filename, const int number_of_atoms, const int max_neighbor)
 {
-  initialize_eamalloy(filename, number_of_atoms);
+  initialize_eamalloy(filename);
 
   neighbor_manager_.initialize(eam_data_.rc, number_of_atoms, 1);
   neighbor_manager_.set_candidate_capacity(max_neighbor);
   eam_data_.d_F_rho_i_g.resize(number_of_atoms);
 }
 
-void EAMAlloy::initialize_eamalloy(const char* filename, const int number_of_atoms)
+void EAMAlloy::initialize_eamalloy(const char* filename)
 {
   std::ifstream file(filename);
   if (!file.is_open()) {

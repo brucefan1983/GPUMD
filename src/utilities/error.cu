@@ -57,16 +57,16 @@ FILE* my_fopen(const char* filename, const char* mode)
 static std::string remove_spaces_step1(const std::string& line)
 {
   std::vector<int> indices_for_spaces(line.size(), 0);
-  for (int n = 0; n < line.size(); ++n) {
+  for (size_t n = 0; n < line.size(); ++n) {
     if (line[n] == '=') {
-      for (int k = 1; n - k >= 0; ++k) {
+      for (size_t k = 1; k <= n; ++k) {
         if (line[n - k] == ' ' || line[n - k] == '\t') {
           indices_for_spaces[n - k] = 1;
         } else {
           break;
         }
       }
-      for (int k = 1; n + k < line.size(); ++k) {
+      for (size_t k = 1; k < line.size() - n; ++k) {
         if (line[n + k] == ' ' || line[n + k] == '\t') {
           indices_for_spaces[n + k] = 1;
         } else {
@@ -77,7 +77,7 @@ static std::string remove_spaces_step1(const std::string& line)
   }
 
   std::string new_line;
-  for (int n = 0; n < line.size(); ++n) {
+  for (size_t n = 0; n < line.size(); ++n) {
     if (!indices_for_spaces[n]) {
       new_line += line[n];
     }
@@ -91,13 +91,13 @@ static std::string remove_spaces(const std::string& line_input)
   auto line = remove_spaces_step1(line_input);
 
   std::vector<int> indices_for_spaces(line.size(), 0);
-  for (int n = 0; n < line.size(); ++n) {
+  for (size_t n = 0; n < line.size(); ++n) {
     if (line[n] == '\"') {
       if (n == 0) {
         PRINT_INPUT_ERROR("The second line of the .xyz file should not begin with \".\n");
       } else {
         if (line[n - 1] == '=') {
-          for (int k = 1; n + k < line.size(); ++k) {
+          for (size_t k = 1; k < line.size() - n; ++k) {
             if (line[n + k] == ' ' || line[n + k] == '\t') {
               indices_for_spaces[n + k] = 1;
             } else {
@@ -105,7 +105,7 @@ static std::string remove_spaces(const std::string& line_input)
             }
           }
         } else {
-          for (int k = 1; n - k >= 0; ++k) {
+          for (size_t k = 1; k <= n; ++k) {
             if (line[n - k] == ' ' || line[n - k] == '\t') {
               indices_for_spaces[n - k] = 1;
             } else {
@@ -118,7 +118,7 @@ static std::string remove_spaces(const std::string& line_input)
   }
 
   std::string new_line;
-  for (int n = 0; n < line.size(); ++n) {
+  for (size_t n = 0; n < line.size(); ++n) {
     if (!indices_for_spaces[n]) {
       new_line += line[n];
     }
@@ -164,7 +164,7 @@ std::vector<std::string> get_tokens(std::istream& input)
 std::vector<std::string> get_tokens_without_comments(const std::string& line)
 {
   std::vector<std::string> tokens = get_tokens(line);
-  for (int n = 0; n < tokens.size(); ++n) {
+  for (size_t n = 0; n < tokens.size(); ++n) {
     // A token beginning with '#' starts a comment.
     if (tokens[n][0] == '#') {
       tokens.resize(n);

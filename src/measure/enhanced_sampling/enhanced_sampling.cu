@@ -53,7 +53,7 @@ static bool enhanced_sampling_valid_name(const std::string& name)
   if (!(std::isalpha(first) || name[0] == '_')) {
     return false;
   }
-  for (int index = 1; index < name.size(); ++index) {
+  for (size_t index = 1; index < name.size(); ++index) {
     const unsigned char character = static_cast<unsigned char>(name[index]);
     if (!(std::isalnum(character) || name[index] == '_')) {
       return false;
@@ -281,13 +281,7 @@ bool EnhancedSamplingAction::should_output(const int step) const
 }
 
 void EnhancedSamplingAction::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate& integrate, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
   const EnsembleType type = integrate.get_type();
   if (type != EnsembleType::NVE && type != EnsembleType::NVT_NHC && type != EnsembleType::NVT_BDP) {
@@ -310,40 +304,29 @@ void EnhancedSamplingAction::pre_run(
 }
 
 void EnhancedSamplingAction::setup_force(
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const double, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
   engine_.calculate(box, atom, true);
   engine_.write_output(output_, 0);
 }
 
 void EnhancedSamplingAction::post_force(
-  const int step,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int step, const double, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
   const int md_step = step + 1;
   engine_.calculate(box, atom, should_output(md_step));
 }
 
 void EnhancedSamplingAction::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  const double,
+  Integrate&,
+  std::vector<Group>&,
+  Atom&,
+  Box&,
+  GPU_Vector<double>&,
+  Force&)
 {
   const int md_step = step + 1;
   if (should_output(md_step)) {
@@ -351,8 +334,7 @@ void EnhancedSamplingAction::end_of_step(
   }
 }
 
-void EnhancedSamplingAction::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void EnhancedSamplingAction::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   engine_.check();
   close_output();

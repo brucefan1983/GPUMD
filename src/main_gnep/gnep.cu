@@ -247,7 +247,7 @@ GNEP::GNEP(Parameters& para, const std::vector<GNEPDeviceCapacity>& capacities)
   zbl.flexibled = para.flexible_zbl;
   zbl.rc_inner = para.zbl_rc_inner;
   zbl.rc_outer = para.zbl_rc_outer;
-  for (int n = 0; n < para.atomic_numbers.size(); ++n) {
+  for (size_t n = 0; n < para.atomic_numbers.size(); ++n) {
     zbl.atomic_numbers[n] = para.atomic_numbers[n]; // starting from 1
   }
   if (zbl.flexibled) {
@@ -309,7 +309,7 @@ GNEP::GNEP(Parameters& para, const std::vector<GNEPDeviceCapacity>& capacities)
 
 GNEP::DeviceContext::~DeviceContext() { cudaSetDevice(device_id); }
 
-void GNEP::update_potential(Parameters& para, const float* parameters, ANN& ann)
+void GNEP::update_potential(const float* parameters, ANN& ann)
 {
   const float* pointer = parameters;
   for (int t = 0; t < paramb.num_types; ++t) {
@@ -1781,7 +1781,7 @@ void GNEP::find_force(
     contexts[device_id]->data.sum_s2xyz.fill(0.0f);
     contexts[device_id]->data.sum_s2xyz123.fill(0.0f);
     contexts[device_id]->data.parameters.copy_from_host(parameters);
-    update_potential(para, contexts[device_id]->data.parameters.data(), contexts[device_id]->ann);
+    update_potential(contexts[device_id]->data.parameters.data(), contexts[device_id]->ann);
     if (require_grad) {
       contexts[device_id]->gradients.clear();
     }

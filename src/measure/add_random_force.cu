@@ -143,24 +143,13 @@ void Add_Random_Force::apply_random_force(Atom& atom)
 }
 
 void Add_Random_Force::setup_force(
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   apply_random_force(atom);
 }
 
 void Add_Random_Force::post_force(
-  const int step,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   apply_random_force(atom);
 }

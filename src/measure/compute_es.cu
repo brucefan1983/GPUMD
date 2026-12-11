@@ -395,15 +395,15 @@ void Compute_es::find_force(
 }
 
 void Compute_es::end_of_step(
-  const int number_of_steps,
-  const int step,
-  const double global_time,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  const int,
+  const int,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  GPU_Vector<double>&,
+  Force&)
 {
   const int N = atom.number_of_atoms;
 

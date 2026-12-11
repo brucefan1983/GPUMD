@@ -361,7 +361,7 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
   } else if (tokens[0] == "run") {
     parse_run(tokens);
   } else if (!measure_.parse_action(
-               tokens, integrate_, group_, atom_, box_, force_, first_potential_filename_)) {
+               tokens, integrate_, group_, atom_, box_, first_potential_filename_)) {
     PRINT_KEYWORD_ERROR(tokens[0].c_str());
   }
 }
@@ -494,7 +494,7 @@ void Run::parse_correct_velocity(
     if (velocity_.velocity_correction_group_method < 0) {
       PRINT_INPUT_ERROR("grouping method should >= 0.\n");
     }
-    if (velocity_.velocity_correction_group_method >= group.size()) {
+    if (static_cast<size_t>(velocity_.velocity_correction_group_method) >= group.size()) {
       PRINT_INPUT_ERROR("grouping method should < maximum number of grouping methods.\n");
     }
   }

@@ -534,7 +534,7 @@ void find_atomic_number(const std::string& potential_file_name, int* atomic_numb
 
   int num_types = get_int_from_token(tokens[1], __FILE__, __LINE__);
 
-  if (tokens.size() != 2 + num_types) {
+  if (tokens.size() != static_cast<size_t>(2 + num_types)) {
     std::cout << "The first line of the NEP model file should have " << num_types
               << " atom symbols." << std::endl;
     exit(1);

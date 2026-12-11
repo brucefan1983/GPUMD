@@ -288,7 +288,7 @@ void Adam::update(float lr, const std::vector<float>& gradients)
   step++;
 }
 
-void Adam::output_parameters(Parameters& para)
+void Adam::output_parameters()
 {
   DeviceGuard guard(0);
   gpu_parameters.copy_to_host(parameters.data());

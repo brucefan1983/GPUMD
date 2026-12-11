@@ -505,8 +505,9 @@ void Velocity::correct_velocity(const int step, const std::vector<Group>& group,
   const int num_groups = selected_group == nullptr ? 1 : selected_group->number;
   const int* contents = selected_group == nullptr ? nullptr : selected_group->contents.data();
   const int max_blocks = std::min((N - 1) / CORRECTION_BLOCK_SIZE + 1, 1024);
-  if (correction_sums_.size() < 9 * max_blocks) {
-    correction_sums_.resize(9 * max_blocks);
+  const size_t required_size = 9 * static_cast<size_t>(max_blocks);
+  if (correction_sums_.size() < required_size) {
+    correction_sums_.resize(required_size);
   }
   if (correction_parameters_.size() == 0) {
     correction_parameters_.resize(9);

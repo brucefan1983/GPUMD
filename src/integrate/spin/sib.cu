@@ -173,9 +173,10 @@ Spin_SIB::Spin_SIB(double alpha, double gamma, double spin_temperature, int seed
     seed_(static_cast<std::uint64_t>(seed))
 {
   const int number_of_atoms = atom.number_of_atoms;
+  const size_t spin_size = 3 * static_cast<size_t>(number_of_atoms);
   if (
-    !atom.has_spin || atom.spin_per_atom.size() != 3 * number_of_atoms ||
-    atom.mforce_per_atom.size() != 3 * number_of_atoms) {
+    !atom.has_spin || atom.spin_per_atom.size() != spin_size ||
+    atom.mforce_per_atom.size() != spin_size) {
     PRINT_INPUT_ERROR("SIB requires complete spin and mforce arrays.");
   }
   if (

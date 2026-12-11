@@ -54,13 +54,7 @@ void Dump_Restart::parse(const std::vector<std::string>& tokens)
 }
 
 void Dump_Restart::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
 {
   if (dump_) {
     // nothing
@@ -68,15 +62,15 @@ void Dump_Restart::pre_run(
 }
 
 void Dump_Restart::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
-  Integrate& integrate,
+  const double,
+  Integrate&,
   std::vector<Group>& group,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  GPU_Vector<double>&,
+  Force&)
 {
   if (!dump_)
     return;
@@ -158,8 +152,8 @@ void Dump_Restart::end_of_step(
       }
     }
 
-    for (int m = 0; m < group.size(); ++m) {
-      fprintf(fid, "%d ", group[m].cpu_label[n]);
+    for (const auto& g : group) {
+      fprintf(fid, "%d ", g.cpu_label[n]);
     }
 
     fprintf(fid, "\n");
@@ -169,8 +163,7 @@ void Dump_Restart::end_of_step(
   fclose(fid);
 }
 
-void Dump_Restart::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void Dump_Restart::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   if (dump_) {
     dump_ = false;

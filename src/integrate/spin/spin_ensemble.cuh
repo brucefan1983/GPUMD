@@ -30,8 +30,7 @@ class Spin_Ensemble final : public Ensemble
 {
 public:
   static bool supports(const std::string& name);
-  Spin_Ensemble(
-    const std::vector<std::string>&, const Atom&, const Box&, const std::vector<Group>&, Force&);
+  Spin_Ensemble(const std::vector<std::string>&, const Atom&, const std::vector<Group>&, Force&);
   ~Spin_Ensemble() override;
   double get_temperature1() const { return temperature1_; }
   double get_temperature2() const { return temperature2_; }

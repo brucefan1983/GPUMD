@@ -196,24 +196,13 @@ void Electron_Stop::accumulate_stopping_loss(Atom& atom)
 }
 
 void Electron_Stop::setup_force(
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const double time_step, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   apply_stopping_force(time_step, atom);
 }
 
 void Electron_Stop::post_force(
-  const int step,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double time_step, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   apply_stopping_force(time_step, atom);
 }
@@ -280,7 +269,7 @@ Electron_Stop::Electron_Stop(
   stopping_power_cpu_.resize(num_points_ * num_types);
   for (int n = 0; n < num_points_; ++n) {
     std::vector<std::string> line_tokens = get_tokens(input);
-    if (line_tokens.size() != num_types) {
+    if (line_tokens.size() != static_cast<size_t>(num_types)) {
       PRINT_INPUT_ERROR("Number of values does not match with the number of elements.");
     }
     for (int t = 0; t < num_types; ++t) {
@@ -295,8 +284,7 @@ Electron_Stop::Electron_Stop(
   stopping_loss_.resize(num_atoms);
 }
 
-void Electron_Stop::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void Electron_Stop::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   printf("Total electron stopping power loss = %g eV.\n", stopping_power_loss_);
 }

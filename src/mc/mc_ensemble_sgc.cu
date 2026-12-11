@@ -224,7 +224,7 @@ void MC_Ensemble_SGC::compute(
     exit(1);
   }
 
-  if (type_before_.size() < atom.number_of_atoms) {
+  if (type_before_.size() < static_cast<size_t>(atom.number_of_atoms)) {
     type_before_.resize(atom.number_of_atoms);
     type_after_.resize(atom.number_of_atoms);
   }
@@ -245,7 +245,7 @@ void MC_Ensemble_SGC::compute(
             : r1(rng_);
       type_i = atom.cpu_type[i];
       index_old_species = std::find(types_.begin(), types_.end(), type_i) - types_.begin();
-    } while (index_old_species == types_.size());
+    } while (index_old_species == static_cast<int>(types_.size()));
 
     int type_j;
     int index_new_species;
@@ -402,7 +402,7 @@ void MC_Ensemble_SGC::compute(
   }
 
   mc_output_ << md_step << "  " << num_accepted / double(num_steps_mc_) << " ";
-  for (int t = 0; t < types_.size(); ++t) {
+  for (size_t t = 0; t < types_.size(); ++t) {
     mc_output_ << num_atoms_species_[t] / double(group_size) << " ";
   }
   mc_output_ << std::endl;

@@ -114,8 +114,10 @@ Spin_GLSD::Spin_GLSD(
     step_(0)
 {
   const int n = atom.number_of_atoms;
+  const size_t spin_size = 3 * static_cast<size_t>(n);
   if (
-    !atom.has_spin || atom.spin_per_atom.size() != 3 * n || atom.mforce_per_atom.size() != 3 * n) {
+    !atom.has_spin || atom.spin_per_atom.size() != spin_size ||
+    atom.mforce_per_atom.size() != spin_size) {
     PRINT_INPUT_ERROR("GLSD requires complete spin and mforce arrays.");
   }
   if (

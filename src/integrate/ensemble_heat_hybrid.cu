@@ -476,12 +476,12 @@ void Ensemble_Heat_Hybrid::integrate_heat_hybrid_half(
 
 void Ensemble_Heat_Hybrid::compute1(
   const double time_step,
-  const int step,
-  const int number_of_steps,
+  const int,
+  const int,
   const std::vector<Group>& group,
-  Box& box,
+  Box&,
   Atom& atom,
-  GPU_Vector<double>& thermo)
+  GPU_Vector<double>&)
 {
   integrate_heat_hybrid_half(time_step, group, atom.mass, atom.velocity_per_atom);
   velocity_verlet(
@@ -496,13 +496,13 @@ void Ensemble_Heat_Hybrid::compute1(
 
 void Ensemble_Heat_Hybrid::compute2(
   const double time_step,
-  const int step,
-  const int number_of_steps,
+  const int,
+  const int,
   const std::vector<Group>& group,
-  Box& box,
+  Box&,
   Atom& atom,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  GPU_Vector<double>&,
+  Force&)
 {
   velocity_verlet(
     false,

@@ -184,7 +184,7 @@ void NEP_Spin_Model::Spin_Reader::read_structure(const XYZ_Record& record, Struc
     std::copy_n(virial + 6, 3, label.antisymmetric_virial.begin());
   }
   int spin_offset = -1, mforce_offset = -1, offset = 0;
-  for (int k = 0; k < record.properties.size() / 3; ++k) {
+  for (size_t k = 0; k < record.properties.size() / 3; ++k) {
     const auto& name = record.properties[3 * k];
     const int count = get_int_from_token(
       record.properties[3 * k + 2], record.filename.c_str(), record.comment_line_number);
@@ -355,7 +355,7 @@ void NEP_Spin_Model::Spin_Reader::read_response(
       PRINT_INPUT_ERROR("Response frame leakage between response.xyz and test.xyz.");
   }
   std::vector<Frame> frames;
-  for (int i = 0; i < structures.size(); ++i)
+  for (size_t i = 0; i < structures.size(); ++i)
     frames.push_back({structures[i], labels_[i]});
   derive_spin_response_tangents(frames);
   response_labels = std::move(labels_);

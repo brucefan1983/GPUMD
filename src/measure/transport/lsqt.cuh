@@ -71,8 +71,8 @@ public:
     Integrate& integrate,
     Atom& atom,
     Box& box) override;
-  void find_dos_and_velocity(Atom& atom, Box& box);
-  void find_sigma(Atom& atom, Box& box, const int step);
+  void find_dos_and_velocity();
+  void find_sigma(Box& box, const int step);
 
 private:
 #ifndef USE_GRAPHENE_TB

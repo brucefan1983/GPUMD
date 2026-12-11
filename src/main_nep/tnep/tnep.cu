@@ -1016,7 +1016,7 @@ private:
     // use the virial variable to keep the dipole data
     if (model_parameters_.model_type == 1) {
       structure.has_virial = false;
-      for (int n = 0; n < tokens.size(); ++n) {
+      for (size_t n = 0; n < tokens.size(); ++n) {
         const std::string dipole_string = "dipole=";
         if (tokens[n].substr(0, dipole_string.length()) == dipole_string) {
           record.validate_array(n, 3);
@@ -1048,7 +1048,7 @@ private:
     // use the virial variable to keep the polarizability data
     if (model_parameters_.model_type == 2) {
       structure.has_virial = false;
-      for (int n = 0; n < tokens.size(); ++n) {
+      for (size_t n = 0; n < tokens.size(); ++n) {
         const std::string pol_string = "pol=";
         if (tokens[n].substr(0, pol_string.length()) == pol_string) {
           record.validate_array(n, 9);

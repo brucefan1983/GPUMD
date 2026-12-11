@@ -517,13 +517,7 @@ void MODAL_ANALYSIS::read_eigenvectors(std::ifstream& eigfile)
 }
 
 void MODAL_ANALYSIS::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   if (!compute)
     return;
@@ -634,13 +628,7 @@ void MODAL_ANALYSIS::pre_run(
 }
 
 void MODAL_ANALYSIS::post_force(
-  const int step,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   if (!compute || method != HNEMA_METHOD)
     return;
@@ -656,15 +644,15 @@ void MODAL_ANALYSIS::post_force(
 }
 
 void MODAL_ANALYSIS::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
+  const double,
   Integrate& integrate,
-  std::vector<Group>& group,
+  std::vector<Group>&,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  GPU_Vector<double>&,
+  Force&)
 {
   if (!compute)
     return;
@@ -713,8 +701,7 @@ void MODAL_ANALYSIS::end_of_step(
   }
 }
 
-void MODAL_ANALYSIS::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void MODAL_ANALYSIS::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   if (!compute)
     return;

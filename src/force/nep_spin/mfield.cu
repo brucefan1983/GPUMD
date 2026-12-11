@@ -125,7 +125,7 @@ void Spin_Magnetic_Field::parse(const char** param, int num_param, const std::ve
   } else {
     if (
       !is_valid_int(param[1], &mfield_group_method_) || mfield_group_method_ < 0 ||
-      mfield_group_method_ >= group.size()) {
+      static_cast<size_t>(mfield_group_method_) >= group.size()) {
       PRINT_INPUT_ERROR("add_mfield grouping method is invalid.");
     }
     if (

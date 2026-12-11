@@ -108,7 +108,9 @@ static void parse_ttm_parameters(
   if (!is_valid_int(tokens[ttm_offset], &ttm_parameters.grouping_method)) {
     PRINT_INPUT_ERROR("TTM grouping method should be an integer.");
   }
-  if (ttm_parameters.grouping_method < 0 || ttm_parameters.grouping_method >= group.size()) {
+  if (
+    ttm_parameters.grouping_method < 0 ||
+    static_cast<size_t>(ttm_parameters.grouping_method) >= group.size()) {
     PRINT_INPUT_ERROR("TTM grouping method out of range.");
   }
 
@@ -1218,12 +1220,12 @@ void Ensemble_TTM::update_electron_temperature(const double time_step, const int
 
 void Ensemble_TTM::compute1(
   const double time_step,
-  const int step,
-  const int number_of_steps,
+  const int,
+  const int,
   const std::vector<Group>& group,
   Box& box,
   Atom& atom,
-  GPU_Vector<double>& thermo)
+  GPU_Vector<double>&)
 {
   update_box_geometry(box);
 
@@ -1246,12 +1248,12 @@ void Ensemble_TTM::compute1(
 void Ensemble_TTM::compute2(
   const double time_step,
   const int step,
-  const int number_of_steps,
+  const int,
   const std::vector<Group>& group,
   Box& box,
   Atom& atom,
   GPU_Vector<double>& thermo,
-  Force& force)
+  Force&)
 {
   update_box_geometry(box);
 

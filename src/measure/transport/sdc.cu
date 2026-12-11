@@ -134,11 +134,11 @@ __global__ void gpu_find_vac(
 void SDC::pre_run(
   const int number_of_steps,
   const double time_step,
-  Integrate& integrate,
+  Integrate&,
   std::vector<Group>& groups,
   Atom& atom,
-  Box& box,
-  Force& force)
+  Box&,
+  Force&)
 {
   if (!compute_)
     return;
@@ -163,15 +163,15 @@ void SDC::pre_run(
 }
 
 void SDC::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
-  Integrate& integrate,
+  const double,
+  Integrate&,
   std::vector<Group>& groups,
   Atom& atom,
-  Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  Box&,
+  GPU_Vector<double>&,
+  Force&)
 {
   if (!compute_)
     return;
@@ -228,8 +228,7 @@ void SDC::end_of_step(
   }
 }
 
-void SDC::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void SDC::post_run(const int, const double, Integrate&, Atom&, Box& box)
 {
   if (!compute_)
     return;

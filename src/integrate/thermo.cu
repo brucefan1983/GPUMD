@@ -347,7 +347,7 @@ void Thermo::compute(
     number_of_partial_blocks = max_partial_blocks;
   }
 
-  const int partial_size = 8 * number_of_partial_blocks;
+  const size_t partial_size = 8 * static_cast<size_t>(number_of_partial_blocks);
   if (partial_.size() < partial_size) {
     partial_.resize(partial_size);
   }

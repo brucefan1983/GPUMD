@@ -543,12 +543,12 @@ void CNA::find_cna(
 
 void CNA::pre_run(
   const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
   Box& box,
-  Force& force)
+  Force&)
 {
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("CNA sampling interval should not exceed the number of MD steps.\n");
@@ -588,14 +588,14 @@ void CNA::pre_run(
 }
 
 void CNA::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
+  const double,
   Integrate& integrate,
   std::vector<Group>& group,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
+  GPU_Vector<double>&,
   Force&)
 {
   if ((step + 1) % sampling_interval_ != 0) {
@@ -626,8 +626,7 @@ void CNA::end_of_step(
   fflush(fid_);
 }
 
-void CNA::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void CNA::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   if (fid_ != nullptr) {
     fclose(fid_);

@@ -35,12 +35,12 @@ Major contributors:
 // Allocate memory for recording heat current data
 void HAC::pre_run(
   const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
-  Box& box,
-  Force& force)
+  Box&,
+  Force&)
 {
   if (compute) {
     int number_of_frames = number_of_steps / sample_interval;
@@ -88,13 +88,13 @@ gpu_sum_heat(const int N, const int Nd, const int nd, const double* g_heat, doub
 void HAC::end_of_step(
   const int number_of_steps,
   const int step,
-  const double global_time,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
-  Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  Box&,
+  GPU_Vector<double>&,
+  Force&)
 {
   if (!compute)
     return;
@@ -184,7 +184,7 @@ static void find_rtc(const int Nc, const double factor, const double* hac, doubl
 // Calculate HAC (heat current auto-correlation function)
 // and RTC (running thermal conductivity)
 void HAC::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+  const int number_of_steps, const double time_step, Integrate& integrate, Atom&, Box& box)
 {
   if (!compute)
     return;

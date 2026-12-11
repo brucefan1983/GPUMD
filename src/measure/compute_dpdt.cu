@@ -86,13 +86,7 @@ void __global__ gpu_sum_dpdt(const int N, const float* g_dpdt_per_atom, float* g
 } // namespace
 
 void Compute_dpdt::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double time_step, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
   fid_ = fopen("dpdt.out", "a");
   fprintf(fid_, "# compute_dpdt %d\n", sample_interval);
@@ -123,14 +117,14 @@ void Compute_dpdt::pre_run(
 }
 
 void Compute_dpdt::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
-  Box& box,
-  GPU_Vector<double>& thermo,
+  Box&,
+  GPU_Vector<double>&,
   Force& force)
 {
   if ((step + 1) % sample_interval != 0)
@@ -171,11 +165,7 @@ void Compute_dpdt::end_of_step(
   fflush(fid_);
 }
 
-void Compute_dpdt::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
-{
-  fclose(fid_);
-}
+void Compute_dpdt::post_run(const int, const double, Integrate&, Atom&, Box&) { fclose(fid_); }
 
 void Compute_dpdt::parse(const std::vector<std::string>& tokens, bool is_nep_charge)
 {

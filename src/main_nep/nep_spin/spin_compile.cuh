@@ -64,13 +64,13 @@ inline std::string compile_layout(const Layout& v, int soc, const char* table = 
   };
   auto end = [&]() { out << "default: return {}; } }\n"; };
   start("Primitive", "primitive");
-  for (int i = 0; i < v.primitives.size(); ++i) {
+  for (size_t i = 0; i < v.primitives.size(); ++i) {
     const auto& p = v.primitives[i];
     out << "case " << i << ": return {" << p.degree << ',' << p.l << ',' << p.offset << "};\n";
   }
   end();
   start("Sector", "sector");
-  for (int i = 0; i < v.sectors.size(); ++i) {
+  for (size_t i = 0; i < v.sectors.size(); ++i) {
     const auto& p = v.sectors[i];
     out << "case " << i << ": return {" << p.l << ',' << p.parity << ',' << p.time << ','
         << p.offset << ',' << p.norm_column << ',' << p.scalar_column << ',' << p.size << "};\n";
@@ -78,7 +78,7 @@ inline std::string compile_layout(const Layout& v, int soc, const char* table = 
   end();
   out << "__device__ Term term(int i) const { return " << table << "[i]; }\n";
   start("Center", "center");
-  for (int i = 0; i < v.centers.size(); ++i) {
+  for (size_t i = 0; i < v.centers.size(); ++i) {
     const auto& p = v.centers[i];
     out << "case " << i << ": return {" << p.primitive << ',' << p.output << ',' << p.weight
         << "};\n";

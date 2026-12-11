@@ -42,7 +42,7 @@ std::mutex neighbor_info_mutex;
 
 void Replica_Small_Box_Data::resize(const int N)
 {
-  if (NN_radial.size() == N)
+  if (NN_radial.size() == static_cast<size_t>(N))
     return;
   const size_t size_x12 = static_cast<size_t>(N) * REPLICA_SMALL_BOX_NEIGHBORS;
   NN_radial.resize(N);

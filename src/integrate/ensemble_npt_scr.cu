@@ -392,12 +392,12 @@ static void cpu_pressure_triclinic(
 
 void Ensemble_NPT_SCR::compute1(
   const double time_step,
-  const int step,
-  const int number_of_steps,
+  const int,
+  const int,
   const std::vector<Group>& group,
-  Box& box,
+  Box&,
   Atom& atom,
-  GPU_Vector<double>& thermo)
+  GPU_Vector<double>&)
 {
   velocity_verlet(
     true,
@@ -411,13 +411,13 @@ void Ensemble_NPT_SCR::compute1(
 
 void Ensemble_NPT_SCR::compute2(
   const double time_step,
-  const int step,
-  const int number_of_steps,
+  const int,
+  const int,
   const std::vector<Group>& group,
   Box& box,
   Atom& atom,
   GPU_Vector<double>& thermo,
-  Force& force)
+  Force&)
 {
   const int number_of_atoms = atom.number_of_atoms;
 

@@ -34,7 +34,7 @@ Major contributors:
 
 void print_welcome_information();
 
-int main(int argc, char* argv[])
+int main()
 {
   print_welcome_information();
   print_compile_information();

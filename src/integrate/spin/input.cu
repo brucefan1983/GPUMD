@@ -114,7 +114,6 @@ bool Spin_Ensemble::supports(const std::string& name)
 Spin_Ensemble::Spin_Ensemble(
   const std::vector<std::string>& tokens,
   const Atom& atom,
-  const Box& box,
   const std::vector<Group>& group,
   Force& force)
   : force_(force)

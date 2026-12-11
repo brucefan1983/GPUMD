@@ -400,7 +400,8 @@ void Minimizer_Spin_FIRE::compute(
 {
   CHECK(gpuSetDevice(0));
   const int n = number_of_atoms_, blocks = (n + BLOCK - 1) / BLOCK;
-  if (n <= 0 || atom.spin_per_atom.size() != 3 * n || atom.mforce_per_atom.size() != 3 * n)
+  const size_t spin_size = 3 * static_cast<size_t>(n);
+  if (n <= 0 || atom.spin_per_atom.size() != spin_size || atom.mforce_per_atom.size() != spin_size)
     PRINT_INPUT_ERROR("Spin FIRE requires complete spin and magnetic-force arrays.");
   int stats_blocks = 1;
   // Small systems retain the original reduction order and avoid a second launch.

@@ -96,11 +96,9 @@ private:
 
   // Core function to calculate angular-dependent RDF
   void find_angular_rdf(
-    const int bead,           // PIMD bead index
-    const int rdf_atom_count, // Number of atom pairs
-    const int rdf_atom_,      // Current atom pair index
-    int* atom_id1_,           // Array of first atom type IDs
-    int* atom_id2_,           // Array of second atom type IDs
+    const int rdf_atom_, // Current atom pair index
+    int* atom_id1_,      // Array of first atom type IDs
+    int* atom_id2_,      // Array of second atom type IDs
     std::vector<int>& atom_id1_typesize,
     std::vector<int>& atom_id2_typesize,
     std::vector<double>& density1,

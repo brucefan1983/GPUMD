@@ -33,75 +33,79 @@ public:
   std::string action_name = "";
 
   virtual void pre_run(
-    const int number_of_steps,
-    const double time_step,
-    Integrate& integrate,
-    std::vector<Group>& group,
-    Atom& atom,
-    Box& box,
-    Force& force)
+    const int /* number_of_steps */,
+    const double /* time_step */,
+    Integrate& /* integrate */,
+    std::vector<Group>& /* group */,
+    Atom& /* atom */,
+    Box& /* box */,
+    Force& /* force */)
   {
   }
 
   virtual void setup_force(
-    const double time_step,
-    Integrate& integrate,
-    std::vector<Group>& group,
-    Atom& atom,
-    Box& box,
-    Force& force)
+    const double /* time_step */,
+    Integrate& /* integrate */,
+    std::vector<Group>& /* group */,
+    Atom& /* atom */,
+    Box& /* box */,
+    Force& /* force */)
   {
   }
 
   virtual void end_of_step(
-    const int number_of_steps,
-    const int step,
-    const double global_time,
-    Integrate& integrate,
-    std::vector<Group>& group,
-    Atom& atom,
-    Box& box,
-    GPU_Vector<double>& thermo,
-    Force& force)
+    const int /* number_of_steps */,
+    const int /* step */,
+    const double /* global_time */,
+    Integrate& /* integrate */,
+    std::vector<Group>& /* group */,
+    Atom& /* atom */,
+    Box& /* box */,
+    GPU_Vector<double>& /* thermo */,
+    Force& /* force */)
   {
   }
 
   virtual void post_integrate1(
-    const int step,
-    const double time_step,
-    Integrate& integrate,
-    std::vector<Group>& group,
-    Atom& atom,
-    Box& box,
-    Force& force)
+    const int /* step */,
+    const double /* time_step */,
+    Integrate& /* integrate */,
+    std::vector<Group>& /* group */,
+    Atom& /* atom */,
+    Box& /* box */,
+    Force& /* force */)
   {
   }
 
   virtual void pre_force(
-    const int number_of_steps,
-    const int step,
-    const double time_step,
-    Integrate& integrate,
-    std::vector<Group>& group,
-    Atom& atom,
-    Box& box,
-    Force& force)
+    const int /* number_of_steps */,
+    const int /* step */,
+    const double /* time_step */,
+    Integrate& /* integrate */,
+    std::vector<Group>& /* group */,
+    Atom& /* atom */,
+    Box& /* box */,
+    Force& /* force */)
   {
   }
 
   virtual void post_force(
-    const int step,
-    const double time_step,
-    Integrate& integrate,
-    std::vector<Group>& group,
-    Atom& atom,
-    Box& box,
-    Force& force)
+    const int /* step */,
+    const double /* time_step */,
+    Integrate& /* integrate */,
+    std::vector<Group>& /* group */,
+    Atom& /* atom */,
+    Box& /* box */,
+    Force& /* force */)
   {
   }
 
   virtual void post_run(
-    const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+    const int /* number_of_steps */,
+    const double /* time_step */,
+    Integrate& /* integrate */,
+    Atom& /* atom */,
+    Box& /* box */)
   {
   }
 };

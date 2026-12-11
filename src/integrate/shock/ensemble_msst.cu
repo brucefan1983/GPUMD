@@ -220,8 +220,8 @@ void Ensemble_MSST::init(
   printf("    MSST V0: %g A^3, E0: %g eV, P0: %g GPa\n", v0, e0, p0 * PRESSURE_UNIT_CONVERSION);
 
   // compute total mass
-  for (int i = 0; i < atom.cpu_mass.size(); i++)
-    total_mass += atom.cpu_mass[i];
+  for (const double mass : atom.cpu_mass)
+    total_mass += mass;
 
   omega = -sqrt(tscale * total_mass / qmass * ke);
 
@@ -320,7 +320,7 @@ void Ensemble_MSST::initialize_before_first_step(
 }
 
 void Ensemble_MSST::compute1(
-  const double time_step,
+  const double,
   const int step,
   const int number_of_steps,
   const std::vector<Group>& group,
@@ -379,14 +379,14 @@ void Ensemble_MSST::compute1(
 }
 
 void Ensemble_MSST::compute2(
-  const double time_step,
-  const int step,
-  const int number_of_steps,
+  const double,
+  const int,
+  const int,
   const std::vector<Group>& group,
   Box& box,
   Atom& atom,
   GPU_Vector<double>& thermo,
-  Force& force)
+  Force&)
 {
   get_conserved(box, group, atom, thermo);
   msst_v(atom);

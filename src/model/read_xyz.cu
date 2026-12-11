@@ -77,7 +77,7 @@ static void read_xyz_line_2(
 
   box.pbc_x = box.pbc_y = box.pbc_z = 1; // default is periodic
   bool has_pbc = false;
-  for (int n = 0; n < tokens.size(); ++n) {
+  for (size_t n = 0; n < tokens.size(); ++n) {
     const std::string tmp_string = "pbc=";
     if (tokens[n].substr(0, tmp_string.length()) == tmp_string) {
       if (has_pbc) {
@@ -102,7 +102,7 @@ static void read_xyz_line_2(
 
   // box matrix
   bool has_lattice_in_exyz = false;
-  for (int n = 0; n < tokens.size(); ++n) {
+  for (size_t n = 0; n < tokens.size(); ++n) {
     const std::string lattice_string = "lattice=";
     if (tokens[n].substr(0, lattice_string.length()) == lattice_string) {
       if (has_lattice_in_exyz) {
@@ -170,7 +170,7 @@ static void read_xyz_line_2(
   const int property_size[num_properties] = {1, 3, 1, 1, 3, 0, 3, 3};
   int property_position[num_properties] = {-1, -1, -1, -1, -1, -1, -1, -1};
   bool has_properties = false;
-  for (int n = 0; n < tokens.size(); ++n) {
+  for (size_t n = 0; n < tokens.size(); ++n) {
     const std::string properties_string = "properties=";
     if (tokens[n].substr(0, properties_string.length()) == properties_string) {
       if (has_properties) {
@@ -195,7 +195,7 @@ static void read_xyz_line_2(
                           "name:type:columns triples.");
       }
       std::vector<int> property_lengths(sub_tokens.size() / 3);
-      for (int k = 0; k < sub_tokens.size() / 3; ++k) {
+      for (size_t k = 0; k < sub_tokens.size() / 3; ++k) {
         const int length = get_int_from_token(sub_tokens[k * 3 + 2], __FILE__, __LINE__);
         if (length <= 0 || length > INT_MAX - num_columns) {
           PRINT_INPUT_ERROR("properties in model.xyz must have positive column "
@@ -216,7 +216,7 @@ static void read_xyz_line_2(
                 ("Invalid type or column count for " + property_name[prop] + " in model.xyz.")
                   .c_str());
             }
-            property_position[prop] = k;
+            property_position[prop] = static_cast<int>(k);
           }
         }
       }
@@ -238,10 +238,10 @@ static void read_xyz_line_2(
         printf("Have %d grouping method(s).\n", num_of_grouping_methods);
       }
 
-      for (int k = 0; k < sub_tokens.size() / 3; ++k) {
+      for (size_t k = 0; k < sub_tokens.size() / 3; ++k) {
         const int tmp_length = property_lengths[k];
         for (int prop = 0; prop < num_properties; ++prop) {
-          if (k < property_position[prop]) {
+          if (property_position[prop] >= 0 && k < static_cast<size_t>(property_position[prop])) {
             property_offset[prop] += tmp_length;
           }
         }
@@ -291,14 +291,14 @@ static void read_xyz_in_line_3(
   atom.cpu_spin_per_atom.resize(atom.has_spin ? N * 3 : 0);
   atom.cpu_spin_velocity_per_atom.resize(atom.has_spin ? N * 3 : 0, 0.0);
 
-  for (int m = 0; m < group.size(); ++m) {
+  for (size_t m = 0; m < group.size(); ++m) {
     group[m].cpu_label.resize(N);
     group[m].number = 0;
   }
 
   for (int n = 0; n < N; n++) {
     std::vector<std::string> tokens = get_tokens(input);
-    if (tokens.size() != num_columns) {
+    if (tokens.size() != static_cast<size_t>(num_columns)) {
       PRINT_INPUT_ERROR("number of columns does not match properties.\n");
     }
 
@@ -352,7 +352,7 @@ static void read_xyz_in_line_3(
       }
     }
 
-    for (int m = 0; m < group.size(); ++m) {
+    for (size_t m = 0; m < group.size(); ++m) {
       group[m].cpu_label[n] =
         get_int_from_token(tokens[property_offset[5] + m], __FILE__, __LINE__);
       if (group[m].cpu_label[n] < 0 || group[m].cpu_label[n] >= N) {
@@ -413,7 +413,8 @@ void initialize_position(
     run_input,
     NEP_File::is_nep_header(header.front()) && !spin_model);
 
-  for (int m = 0; m < group.size(); ++m) {
+  const int num_grouping_methods = static_cast<int>(group.size());
+  for (int m = 0; m < num_grouping_methods; ++m) {
     group[m].find_size(atom.number_of_atoms, m);
     group[m].find_contents(atom.number_of_atoms);
   }
@@ -427,7 +428,7 @@ void allocate_memory_gpu(std::vector<Group>& group, Atom& atom, GPU_Vector<doubl
   const int N = atom.number_of_atoms;
   atom.type.resize(N);
   atom.type.copy_from_host(atom.cpu_type.data());
-  for (int m = 0; m < group.size(); ++m) {
+  for (size_t m = 0; m < group.size(); ++m) {
     group[m].label.resize(N);
     group[m].size.resize(group[m].number);
     group[m].size_sum.resize(group[m].number);

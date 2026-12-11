@@ -50,7 +50,7 @@ public:
     GPU_Vector<double>& virial,
     const std::vector<Group>&,
     const float) override;
-  void initialize_eamalloy(const char*, const int);
+  void initialize_eamalloy(const char*);
 
 protected:
   EAMAlloy_Data eam_data_;

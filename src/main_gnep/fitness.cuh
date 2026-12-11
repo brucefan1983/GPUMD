@@ -80,11 +80,8 @@ protected:
     float* prediction,
     float* reference,
     Dataset& dataset);
-  void update_learning_rate_cos(
-    float& lr,
-    int step,
-    int num_batches,
-    Parameters& para); // Update learning rate with Cosine Annealing
+  // Update learning rate with Cosine Annealing
+  void update_learning_rate_cos(float& lr, int step, int num_batches);
   void update_learning_rate_cos_restart(
     float& lr,
     int step,

@@ -218,11 +218,12 @@ Spin_TSPIN::Spin_TSPIN(
   : use_nhc_(use_nhc)
 {
   const int number_of_atoms = atom.number_of_atoms;
+  const auto atom_count = static_cast<size_t>(number_of_atoms);
+  const size_t spin_size = 3 * atom_count;
   if (
-    !atom.has_spin || atom.spin_per_atom.size() != 3 * number_of_atoms ||
-    atom.mforce_per_atom.size() != 3 * number_of_atoms ||
-    atom.spin_velocity_per_atom.size() != 3 * number_of_atoms ||
-    atom.cpu_mass.size() != number_of_atoms || atom.cpu_type.size() != number_of_atoms) {
+    !atom.has_spin || atom.spin_per_atom.size() != spin_size ||
+    atom.mforce_per_atom.size() != spin_size || atom.spin_velocity_per_atom.size() != spin_size ||
+    atom.cpu_mass.size() != atom_count || atom.cpu_type.size() != atom_count) {
     PRINT_INPUT_ERROR("TSPIN requires complete spin, mforce, mass, and type arrays.");
   }
   if (
@@ -231,9 +232,7 @@ Spin_TSPIN::Spin_TSPIN(
     !std::isfinite(temperature_coupling) || !(time_step > 0.0) || !std::isfinite(time_step)) {
     PRINT_INPUT_ERROR("TSPIN requires finite positive integration parameters.");
   }
-  if (
-    atom.spin_velocity_initialized &&
-    atom.cpu_spin_velocity_per_atom.size() != 3 * number_of_atoms) {
+  if (atom.spin_velocity_initialized && atom.cpu_spin_velocity_per_atom.size() != spin_size) {
     PRINT_INPUT_ERROR("Initialized TSPIN velocities have an invalid size.");
   }
   if (mass_factor_by_type.size() != atom.type_symbols.size()) {

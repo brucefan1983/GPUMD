@@ -154,13 +154,7 @@ void Active::parse(const std::vector<std::string>& tokens)
 }
 
 void Active::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force& force)
 {
   // Force accepts several potentials only when every one of them is a NEP potential.
   if (force.get_number_of_potentials() < 2) {
@@ -181,14 +175,14 @@ void Active::pre_run(
 }
 
 void Active::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
   const double global_time,
   Integrate& integrate,
   std::vector<Group>& group,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
+  GPU_Vector<double>&,
   Force& force)
 {
   if ((step + 1) % check_interval_ != 0)
@@ -353,8 +347,7 @@ void Active::write_frame(
   fflush(exyz_file_);
 }
 
-void Active::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void Active::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   fclose(exyz_file_);
   fclose(out_file_);

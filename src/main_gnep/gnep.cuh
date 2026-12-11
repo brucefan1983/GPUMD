@@ -125,5 +125,5 @@ private:
   ParaMB paramb;
   std::vector<std::unique_ptr<DeviceContext>> contexts;
   ZBL zbl;
-  void update_potential(Parameters& para, const float* parameters, ANN& ann);
+  void update_potential(const float* parameters, ANN& ann);
 };

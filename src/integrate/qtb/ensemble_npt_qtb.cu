@@ -315,10 +315,10 @@ void Ensemble_NPT_QTB::init_qtb(const Atom& atom)
 void Ensemble_NPT_QTB::get_target_temp(
   const int step,
   const int number_of_steps,
-  const std::vector<Group>& group,
-  const Box& box,
-  const Atom& atom,
-  GPU_Vector<double>& thermo)
+  const std::vector<Group>&,
+  const Box&,
+  const Atom&,
+  GPU_Vector<double>&)
 {
   t_target = t_start + (t_stop - t_start) * get_delta(step, number_of_steps);
 }
@@ -418,7 +418,7 @@ void Ensemble_NPT_QTB::qtb_apply_half_step(Atom& atom)
 // compute2: verlet_v -> barostat_v -> omega_dot -> QTB_half_kick -> press_chain -> thermo
 
 void Ensemble_NPT_QTB::compute1(
-  const double time_step,
+  const double,
   const int step,
   const int number_of_steps,
   const std::vector<Group>& group,
@@ -457,14 +457,14 @@ void Ensemble_NPT_QTB::compute1(
 }
 
 void Ensemble_NPT_QTB::compute2(
-  const double time_step,
-  const int step,
-  const int number_of_steps,
+  const double,
+  const int,
+  const int,
   const std::vector<Group>& group,
   Box& box,
   Atom& atom,
   GPU_Vector<double>& thermo,
-  Force& force)
+  Force&)
 {
   // 1. Velocity Verlet half-step (velocity)
   velocity_verlet_v(dt_, group, atom);

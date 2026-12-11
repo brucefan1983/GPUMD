@@ -26,12 +26,12 @@ class NEP_Batch_Data
 public:
   T& create(const Dataset& dataset)
   {
-    if (dataset.batch_index >= 0 && train_.size() <= dataset.batch_index) {
-      train_.resize(dataset.batch_index + 1);
+    if (dataset.batch_index >= 0 && train_.size() <= static_cast<size_t>(dataset.batch_index)) {
+      train_.resize(static_cast<size_t>(dataset.batch_index) + 1);
     }
     auto& devices = dataset.batch_index < 0 ? test_ : train_[dataset.batch_index];
-    if (devices.size() <= dataset.device_id) {
-      devices.resize(dataset.device_id + 1);
+    if (devices.size() <= static_cast<size_t>(dataset.device_id)) {
+      devices.resize(static_cast<size_t>(dataset.device_id) + 1);
     }
     devices[dataset.device_id].reset(new T);
     return *devices[dataset.device_id];

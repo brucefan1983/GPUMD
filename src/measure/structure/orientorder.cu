@@ -225,8 +225,7 @@ double _factorial(int n)
 void _init_clebsch_gordan(std::vector<double>& cglist, const std::vector<int>& llist)
 {
   int idxcg_count{0};
-  for (int il = 0; il < llist.size(); il++) {
-    const int l = llist[il];
+  for (const int l : llist) {
     for (int m1 = 0; m1 < 2 * l + 1; m1++) {
       int aa2 = m1 - l;
       for (int m2 = std::max(0, l - m1); m2 < std::min(2 * l + 1, 3 * l - m1 + 1); m2++) {
@@ -260,8 +259,7 @@ void _init_clebsch_gordan(std::vector<double>& cglist, const std::vector<int>& l
 int _get_idx(const std::vector<int>& llist)
 {
   int idxcg_count{0};
-  for (int il = 0; il < llist.size(); il++) {
-    const int l = llist[il];
+  for (const int l : llist) {
     for (int m1 = 0; m1 < 2 * l + 1; m1++) {
       for (int m2 = std::max(0, l - m1); m2 < std::min(2 * l + 1, 3 * l - m1 + 1); m2++) {
         idxcg_count++;
@@ -572,13 +570,7 @@ OrientOrder::OrientOrder(const std::vector<std::string>& tokens)
 }
 
 void OrientOrder::pre_run(
-  const int number_of_steps,
-  const double time_step,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   if (!compute_) {
     return;
@@ -634,15 +626,15 @@ void OrientOrder::pre_run(
 };
 
 void OrientOrder::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  GPU_Vector<double>&,
+  Force&)
 {
 
   if (!compute_) {
@@ -776,8 +768,7 @@ void OrientOrder::end_of_step(
   fflush(fid_);
 };
 
-void OrientOrder::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void OrientOrder::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   if (!compute_)
     return;

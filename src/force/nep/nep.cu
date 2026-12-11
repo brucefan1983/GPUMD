@@ -1124,7 +1124,7 @@ void NEP::compute_impl(
   if (is_small_box) {
     neighbor_manager_.invalidate();
     // update small_box_data
-    if (small_box_data.NN_radial.size() != N) {
+    if (small_box_data.NN_radial.size() != static_cast<size_t>(N)) {
       const int big_neighbor_size = 2000;
       const int size_x12 = N * big_neighbor_size;
 

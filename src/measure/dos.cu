@@ -208,11 +208,11 @@ void DOS::parse(const std::vector<std::string>& tokens, const std::vector<Group>
 void DOS::pre_run(
   const int number_of_steps,
   const double time_step,
-  Integrate& integrate,
+  Integrate&,
   std::vector<Group>& group,
   Atom& atom,
-  Box& box,
-  Force& force)
+  Box&,
+  Force&)
 {
   if (!compute_)
     return;
@@ -226,15 +226,15 @@ void DOS::pre_run(
 }
 
 void DOS::end_of_step(
-  const int number_of_steps,
+  const int,
   const int step,
-  const double global_time,
-  Integrate& integrate,
-  std::vector<Group>& group,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
   Atom& atom,
-  Box& box,
-  GPU_Vector<double>& thermo,
-  Force& force)
+  Box&,
+  GPU_Vector<double>&,
+  Force&)
 {
   if (!compute_)
     return;
@@ -249,8 +249,7 @@ void DOS::end_of_step(
   }
 }
 
-void DOS::post_run(
-  const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
+void DOS::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   if (!compute_)
     return;

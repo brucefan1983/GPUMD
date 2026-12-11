@@ -341,12 +341,12 @@ void Ensemble_QTB::apply_qtb_half_step(Atom& atom)
 
 void Ensemble_QTB::compute1(
   const double time_step,
-  const int step,
-  const int number_of_steps,
+  const int,
+  const int,
   const std::vector<Group>& group,
-  Box& box,
+  Box&,
   Atom& atom,
-  GPU_Vector<double>& thermo)
+  GPU_Vector<double>&)
 {
   if (counter_mu_ == 0) {
     update_time_filter(temperature);
@@ -378,13 +378,13 @@ void Ensemble_QTB::compute1(
 
 void Ensemble_QTB::compute2(
   const double time_step,
-  const int step,
-  const int number_of_steps,
+  const int,
+  const int,
   const std::vector<Group>& group,
   Box& box,
   Atom& atom,
   GPU_Vector<double>& thermo,
-  Force& force)
+  Force&)
 {
 #ifdef USE_NEPCG
   velocity_verlet_cg(

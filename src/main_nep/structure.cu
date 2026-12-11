@@ -136,7 +136,7 @@ void NEP_Data_Reader::read_geometry(const XYZ_Record& record, Structure& structu
   }
 
   bool has_lattice_in_exyz = false;
-  for (int n = 0; n < tokens.size(); ++n) {
+  for (size_t n = 0; n < tokens.size(); ++n) {
     const std::string lattice_string = "lattice=";
     if (tokens[n].substr(0, lattice_string.length()) == lattice_string) {
       record.validate_array(n, 9);
@@ -183,7 +183,7 @@ void NEP_Data_Reader::read_geometry(const XYZ_Record& record, Structure& structu
     structure.z[na] =
       get_double_from_token(tokens[2 + pos_offset], xyz_filename.c_str(), line_number);
     bool is_allowed_element = false;
-    for (int n = 0; n < para_.elements.size(); ++n) {
+    for (int n = 0; n < static_cast<int>(para_.elements.size()); ++n) {
       if (atom_symbol == para_.elements[n]) {
         structure.type[na] = n;
         is_allowed_element = true;
@@ -235,7 +235,7 @@ void NEP_Data_Reader::read_structure(const XYZ_Record& record, Structure& struct
   const auto& xyz_filename = record.filename;
   int line_number = record.comment_line_number;
   structure.has_virial = false;
-  for (int n = 0; n < tokens.size(); ++n) {
+  for (size_t n = 0; n < tokens.size(); ++n) {
     const std::string virial_string = "virial=";
     if (tokens[n].substr(0, virial_string.length()) == virial_string) {
       record.validate_array(n, 9);
@@ -255,7 +255,7 @@ void NEP_Data_Reader::read_structure(const XYZ_Record& record, Structure& struct
   // if stresses are available, read them and convert them to per atom virials
   bool has_stress = false;
   std::vector<float> virials_from_stress(6);
-  for (int n = 0; n < tokens.size(); ++n) {
+  for (size_t n = 0; n < tokens.size(); ++n) {
     const std::string stress_string = "stress=";
     if (tokens[n].substr(0, stress_string.length()) == stress_string) {
       record.validate_array(n, 9);
@@ -338,7 +338,7 @@ void read_nep_boundaries(const XYZ_Record& record, Structure& structure, bool al
   const auto& tokens = record.tokens;
   // Read boundaries for long-range models. Keep PPP as the default for
   // existing training data.
-  for (int n = 0; n < tokens.size(); ++n) {
+  for (size_t n = 0; n < tokens.size(); ++n) {
     const std::string pbc_string = "pbc=";
     if (tokens[n].substr(0, pbc_string.length()) == pbc_string) {
       record.validate_array(n, 3);

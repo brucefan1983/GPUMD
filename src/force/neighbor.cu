@@ -202,7 +202,7 @@ void find_cell_list(
   const int N_cells = num_bins[0] * num_bins[1] * num_bins[2];
 
   // number of cells is allowed to be larger than the number of atoms
-  if (N_cells > cell_count.size()) {
+  if (static_cast<size_t>(N_cells) > cell_count.size()) {
     cell_count.resize(N_cells);
     cell_count_sum.resize(N_cells);
   }
@@ -265,7 +265,7 @@ void find_cell_list(
   const int N_cells = num_bins[0] * num_bins[1] * num_bins[2];
 
   // number of cells is allowed to be larger than the number of atoms
-  if (N_cells > cell_count.size()) {
+  if (static_cast<size_t>(N_cells) > cell_count.size()) {
     cell_count.resize(N_cells);
     cell_count_sum.resize(N_cells);
   }
@@ -843,7 +843,7 @@ void Neighbor::find_neighbor_global(
   const double* y = position_per_atom.data() + N;
   const double* z = position_per_atom.data() + N * 2;
 
-  if (x0_.size() != N) {
+  if (x0_.size() != static_cast<size_t>(N)) {
     invalidate();
     x0_.resize(N);
     y0_.resize(N);

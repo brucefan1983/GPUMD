@@ -91,7 +91,7 @@ void NEP_Parameters::read(const ParameterInput& input)
 {
   for (const auto& tokens : input.keywords) {
     std::vector<const char*> param(tokens.size());
-    for (int n = 0; n < tokens.size(); ++n) {
+    for (size_t n = 0; n < tokens.size(); ++n) {
       param[n] = tokens[n].c_str();
     }
     if (!parse_keyword(param.data(), param.size())) {
