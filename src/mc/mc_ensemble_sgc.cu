@@ -355,8 +355,6 @@ void MC_Ensemble_SGC::compute(
       pe_before_total += pe_before_cpu[n];
       pe_after_total += pe_after_cpu[n];
     }
-    // printf("        per-atom energy before swapping = %g eV.\n", pe_before_total / NN_ij_cpu);
-    // printf("        per-atom energy after swapping = %g eV.\n", pe_after_total / NN_ij_cpu);
     double energy_difference = pe_after_total - pe_before_total;
 
     if (!is_vcsgc_) {
