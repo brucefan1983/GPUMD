@@ -493,13 +493,12 @@ PotentialMode Measure::check_compatibility(
 
   for (const auto& action_name : action_names) {
     if (
-      adaptive_time_step &&
-      (action_name == "compute_msd" || action_name == "compute_sdc" ||
-       action_name == "compute_dos" || action_name == "compute_ic" ||
-       action_name == "compute_hac" || action_name == "compute_viscosity" ||
-       action_name == "compute_shc" || action_name == "compute_gkma" ||
-       action_name == "compute_hnema" || action_name == "compute_hnemd" ||
-       action_name == "compute_hnemdec")) {
+      adaptive_time_step && (action_name == "compute_msd" || action_name == "compute_sdc" ||
+                             action_name == "compute_dos" || action_name == "compute_ic" ||
+                             action_name == "compute_hac" || action_name == "compute_viscosity" ||
+                             action_name == "compute_shc" || action_name == "compute_gkma" ||
+                             action_name == "compute_hnema" || action_name == "compute_hnemd" ||
+                             action_name == "compute_hnemdec")) {
       PRINT_INPUT_ERROR((action_name + " requires a fixed time step.").c_str());
     }
     if (
@@ -532,7 +531,8 @@ void Measure::pre_run(
   Box& box,
   Force& force)
 {
-  force.set_multiple_potentials_mode(check_compatibility(adaptive_time_step, integrate, group, force));
+  force.set_multiple_potentials_mode(
+    check_compatibility(adaptive_time_step, integrate, group, force));
   for (auto& action : actions_) {
     action->pre_run(number_of_steps, time_step, integrate, group, atom, box, force);
   }

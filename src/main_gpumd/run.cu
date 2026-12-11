@@ -219,9 +219,8 @@ void Run::perform_a_run(const int number_of_steps)
   const bool adaptive_time_step = max_distance_per_step_ > 0.0;
   const auto type = integrate_.get_type();
   if (
-    adaptive_time_step &&
-    (type == EnsembleType::MTTK || type == EnsembleType::NPT_QTB || type == EnsembleType::NPHUG ||
-     type == EnsembleType::MSST)) {
+    adaptive_time_step && (type == EnsembleType::MTTK || type == EnsembleType::NPT_QTB ||
+                           type == EnsembleType::NPHUG || type == EnsembleType::MSST)) {
     PRINT_INPUT_ERROR("Adaptive time stepping is not supported by MTTK, NPT-QTB, NPHug, or MSST.");
   }
   integrate_.initialize(time_step_, atom_, box_, group_);
