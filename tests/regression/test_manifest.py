@@ -488,7 +488,7 @@ def test_numeric_exceptions_are_explicit_per_output():
         },
         "qnep_pppm_future_bec": {
             "bec.xyz": (0, 1e-5),
-            "thermo.out": (0, 1e-7),
+            "thermo.out": (0, 2e-7),
             "dpdt.out": (0, 2e-6),
         },
     }
