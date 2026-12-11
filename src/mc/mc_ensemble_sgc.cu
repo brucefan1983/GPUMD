@@ -46,6 +46,7 @@ MC_Ensemble_SGC::MC_Ensemble_SGC(
   const std::string& potential_file_name)
   : MC_Ensemble(tokens, potential_file_name)
 {
+  allocate_swap_workspace();
   num_steps_mc_ = num_steps_mc_input;
   is_vcsgc_ = is_vcsgc_input;
   types_ = types_input;

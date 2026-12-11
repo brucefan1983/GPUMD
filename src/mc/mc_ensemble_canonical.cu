@@ -32,6 +32,7 @@ MC_Ensemble_Canonical::MC_Ensemble_Canonical(
   const std::string& potential_file_name)
   : MC_Ensemble(tokens, potential_file_name)
 {
+  allocate_swap_workspace();
   num_steps_mc_ = num_steps_mc_input;
   NN_ij_.resize(1);
   NL_ij_.resize(1000);

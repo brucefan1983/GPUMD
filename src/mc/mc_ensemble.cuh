@@ -71,5 +71,6 @@ protected:
 
   NEP_Energy nep_energy_;
 
+  void allocate_swap_workspace();
   bool check_if_small_box(const double rc, const Box& box);
 };
