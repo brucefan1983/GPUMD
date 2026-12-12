@@ -18,12 +18,10 @@ Major contributors:
   Xi Wang: Analytic NEP force constants.
 ------------------------------------------------------------------------------*/
 
-#include "force/force.cuh"
-#include "force/nep/nep.cuh"
 #include "model/atom.cuh"
-#include "model/group.cuh"
 #include "nep_analytic_hessian.cuh"
 #include "nep_hessian_descriptor.cuh"
+#include "nep_hessian_force.cuh"
 #include "nep_hessian_model.cuh"
 #include "sparse_hessian.cuh"
 #include "utilities/error.cuh"
@@ -35,7 +33,7 @@ Major contributors:
 #include <vector>
 
 #define BLOCK_SIZE 64
-#define MAX_DIM 256
+#define MAX_DIM nep_hessian::max_descriptor_dim
 #define MAX_NUM_N 17
 #define MAX_ANGULAR_DESCRIPTORS 14
 #define MAX_ANGULAR_MONOMIAL_DEGREE 4
@@ -162,8 +160,8 @@ static __device__ __forceinline__ void find_zbl_cutoff_derivatives(
 }
 
 static __device__ __forceinline__ void find_zbl_energy_derivatives(
-  const NEP::ParaMB paramb,
-  const NEP::ZBL zbl,
+  const NEP_Hessian_Model::ParaMB paramb,
+  const NEP_Hessian_Model::ZBL zbl,
   const int type1,
   const int type2,
   const float distance,
@@ -308,8 +306,8 @@ static __device__ __forceinline__ void emit_q_monomial(
 }
 
 template <typename Accumulator>
-static __device__ __forceinline__ void
-visit_q_monomials(const NEP::ParaMB paramb, const int descriptor, Accumulator& accumulator)
+static __device__ __forceinline__ void visit_q_monomials(
+  const NEP_Hessian_Model::ParaMB paramb, const int descriptor, Accumulator& accumulator)
 {
   if (descriptor < paramb.L_max) {
     const int L = descriptor + 1;
@@ -532,7 +530,7 @@ struct CrossQChainAccumulator {
 };
 
 static __device__ __forceinline__ float contract_q_s_hessian(
-  const NEP::ParaMB paramb,
+  const NEP_Hessian_Model::ParaMB paramb,
   const int descriptor,
   const float* s,
   const int s_stride,
@@ -678,8 +676,8 @@ angular_s_index(const int L, const int m, const bool imaginary)
 }
 
 static __device__ __forceinline__ void compute_angular_s_derivatives_for_n(
-  const NEP::ParaMB paramb,
-  const NEP::ANN annmb,
+  const NEP_Hessian_Model::ParaMB paramb,
+  const NEP_Hessian_Model::ANN annmb,
   const int center,
   const int neighbor,
   const int angular_n,
@@ -792,7 +790,7 @@ static __device__ __forceinline__ void compute_angular_s_derivatives_for_n(
 }
 
 static __device__ __forceinline__ void compute_angular_q_derivatives_for_n(
-  const NEP::ParaMB paramb,
+  const NEP_Hessian_Model::ParaMB paramb,
   const int descriptor,
   const float* sum_fxyz,
   const float (*s_gradient)[3],
@@ -812,8 +810,8 @@ static __device__ __forceinline__ void compute_angular_q_derivatives_for_n(
 }
 
 static __device__ __forceinline__ void compute_radial_neighbor_derivatives(
-  const NEP::ParaMB paramb,
-  const NEP::ANN annmb,
+  const NEP_Hessian_Model::ParaMB paramb,
+  const NEP_Hessian_Model::ANN annmb,
   const int center_type,
   const int neighbor_type,
   const float* r12,
@@ -917,8 +915,8 @@ static __global__ void validate_hessian_neighbors(
 //   d2qn/dx1a dx1b = gnpp[n]*r12a*r12b*d12inv^2 + gnp[n]*(delta_ab/d12 - r12a*r12b/d12^3)
 // ============================================================================
 static __global__ void find_radial_hessian_kernel(
-  const NEP::ParaMB paramb,
-  const NEP::ANN annmb,
+  const NEP_Hessian_Model::ParaMB paramb,
+  const NEP_Hessian_Model::ANN annmb,
   const int N,
   const int N1,
   const int N2,
@@ -1196,8 +1194,8 @@ static __global__ void find_radial_hessian_kernel(
 }
 
 static __global__ void find_zbl_hessian_kernel(
-  const NEP::ParaMB paramb,
-  const NEP::ZBL zbl,
+  const NEP_Hessian_Model::ParaMB paramb,
+  const NEP_Hessian_Model::ZBL zbl,
   const int N,
   const Box box,
   const int* g_NN,
@@ -1286,8 +1284,8 @@ static __global__ void find_zbl_hessian_kernel(
 // Hqq[n1, i, j] = sum_n w1[type1, n] * (-2*tanh(z)*sech^2(z)) * w0[type1, n, i] * w0[type1, n, j]
 // ============================================================================
 static __global__ void compute_ann_hessian_kernel(
-  const NEP::ParaMB paramb,
-  const NEP::ANN annmb,
+  const NEP_Hessian_Model::ParaMB paramb,
+  const NEP_Hessian_Model::ANN annmb,
   const int N,
   const int* g_type,
   const float* g_q_desc, // stored descriptors [d*N + n1]
@@ -1367,8 +1365,8 @@ static __device__ __forceinline__ size_t angular_s_gradient_cache_index(
 // and radial-angular contractions.
 template <int S_CAPACITY>
 static __global__ void prepare_angular_neighbor_derivatives_kernel(
-  const NEP::ParaMB paramb,
-  const NEP::ANN annmb,
+  const NEP_Hessian_Model::ParaMB paramb,
+  const NEP_Hessian_Model::ANN annmb,
   const int N,
   const int center_begin,
   const int center_count,
@@ -1454,8 +1452,8 @@ static __global__ void prepare_angular_neighbor_derivatives_kernel(
 }
 
 static __global__ void assemble_angular_neighbor_pairs_kernel(
-  const NEP::ParaMB paramb,
-  const NEP::ANN annmb,
+  const NEP_Hessian_Model::ParaMB paramb,
+  const NEP_Hessian_Model::ANN annmb,
   const int N,
   const int center_begin,
   const int center_count,
@@ -1597,8 +1595,8 @@ static __global__ void assemble_angular_neighbor_pairs_kernel(
 }
 
 static __global__ void assemble_angular_radial_cross_kernel(
-  const NEP::ParaMB paramb,
-  const NEP::ANN annmb,
+  const NEP_Hessian_Model::ParaMB paramb,
+  const NEP_Hessian_Model::ANN annmb,
   const int N,
   const int center_begin,
   const int center_count,
@@ -1783,91 +1781,13 @@ static __global__ void assemble_angular_radial_cross_kernel(
   }
 }
 
-namespace
-{
-
-class AtomStateBackup
-{
-public:
-  explicit AtomStateBackup(Atom& atom)
-    : position_(atom.position_per_atom.data(), atom.position_per_atom.size()),
-      force_(atom.force_per_atom.data(), atom.force_per_atom.size()),
-      potential_(atom.potential_per_atom.data(), atom.potential_per_atom.size()),
-      virial_(atom.virial_per_atom.data(), atom.virial_per_atom.size())
-  {
-  }
-
-  bool save()
-  {
-    position_host_.resize(position_.second);
-    force_host_.resize(force_.second);
-    potential_host_.resize(potential_.second);
-    virial_host_.resize(virial_.second);
-    return copy_to_host(position_.first, position_host_.data(), position_.second) &&
-           copy_to_host(force_.first, force_host_.data(), force_.second) &&
-           copy_to_host(potential_.first, potential_host_.data(), potential_.second) &&
-           copy_to_host(virial_.first, virial_host_.data(), virial_.second);
-  }
-
-  bool restore()
-  {
-    return copy_to_device(force_host_.data(), force_.first, force_.second) &&
-           copy_to_device(potential_host_.data(), potential_.first, potential_.second) &&
-           copy_to_device(virial_host_.data(), virial_.first, virial_.second) &&
-           copy_to_device(position_host_.data(), position_.first, position_.second);
-  }
-
-  const std::vector<double>& positions() const { return position_host_; }
-
-private:
-  using DeviceArray = std::pair<double*, size_t>;
-
-  static bool copy_to_host(const void* source, void* destination, const size_t count)
-  {
-    if (count == 0)
-      return true;
-    const gpuError_t error =
-      gpuMemcpy(destination, source, count * sizeof(double), gpuMemcpyDeviceToHost);
-    if (error != gpuSuccess) {
-      fprintf(stderr, "Failed to restore Atom state: %s.\n", gpuGetErrorString(error));
-      return false;
-    }
-    return true;
-  }
-
-  static bool copy_to_device(const void* source, void* destination, const size_t count)
-  {
-    if (count == 0)
-      return true;
-    const gpuError_t error =
-      gpuMemcpy(destination, source, count * sizeof(double), gpuMemcpyHostToDevice);
-    if (error != gpuSuccess) {
-      fprintf(stderr, "Failed to restore Atom state: %s.\n", gpuGetErrorString(error));
-      return false;
-    }
-    return true;
-  }
-
-  DeviceArray position_;
-  DeviceArray force_;
-  DeviceArray potential_;
-  DeviceArray virial_;
-  std::vector<double> position_host_;
-  std::vector<double> force_host_;
-  std::vector<double> potential_host_;
-  std::vector<double> virial_host_;
-};
-
-} // namespace
-
 // ============================================================================
 // Main entry: NEP analytic Hessian for explicitly supported model classes
 // ============================================================================
 bool compute_nep_analytic_hessian(
-  Force& force,
-  NEP_Hessian_Model& model,
-  Box& box,
-  Atom& atom,
+  const NEP_Hessian_Model& model,
+  const Box& box,
+  const Atom& atom,
   std::vector<double>& hessian_out,
   std::vector<double>& force_out,
   double& pe_out,
@@ -1887,11 +1807,6 @@ bool compute_nep_analytic_hessian(
   if (N <= 0 || N > std::numeric_limits<int>::max() / 3)
     return fail("Analytic Hessian: atom count exceeds supported index range.");
   const int N3 = 3 * N;
-  if (force.get_number_of_potentials() != 1)
-    return fail("Analytic Hessian requires exactly one potential.");
-  auto* nep = dynamic_cast<NEP*>(&force.get_potential(0));
-  if (nep == nullptr || nep->is_temperature_dependent())
-    return fail("Analytic Hessian requires ordinary single-GPU NEP without ILP.");
   const bool use_expanded_box = model_requires_expanded_box(model, box);
   if (
     model.paramb.L_max < 0 || model.paramb.L_max > 8 ||
@@ -1920,8 +1835,8 @@ bool compute_nep_analytic_hessian(
   }
   const int expected_descriptor_count = radial_descriptor_count + angular_descriptor_count;
   if (
-    model.annmb.dim <= 0 || model.annmb.dim > MAX_DIM ||
-    model.annmb.dim != expected_descriptor_count ||
+    angular_descriptor_count > MAX_DIM_ANGULAR || model.annmb.dim <= 0 ||
+    model.annmb.dim > MAX_DIM || model.annmb.dim != expected_descriptor_count ||
     expected_descriptor_count > std::numeric_limits<int>::max() / N ||
     N > std::numeric_limits<int>::max() / expected_descriptor_count ||
     N * expected_descriptor_count > std::numeric_limits<int>::max() / expected_descriptor_count) {
@@ -1938,82 +1853,30 @@ bool compute_nep_analytic_hessian(
     printf("NEP analytic Hessian: dense matrix exceeds supported index range.\n");
     return fail("Analytic Hessian dense matrix exceeds supported index range.");
   }
-  const size_t expected_position_size = static_cast<size_t>(N3);
-  const size_t expected_atom_size = static_cast<size_t>(N);
   if (
-    atom.position_per_atom.size() != expected_position_size ||
-    atom.force_per_atom.size() != expected_position_size ||
-    atom.potential_per_atom.size() != expected_atom_size ||
-    atom.virial_per_atom.size() != 9 * expected_atom_size ||
-    atom.type.size() != expected_atom_size) {
-    printf("NEP analytic Hessian: Atom array dimensions are inconsistent.\n");
-    return fail("Analytic Hessian Atom array dimensions are inconsistent.");
+    atom.position_per_atom.size() != static_cast<size_t>(N3) ||
+    atom.type.size() != static_cast<size_t>(N) ||
+    atom.type_symbols.size() != static_cast<size_t>(model.paramb.num_types))
+    return fail("Analytic Hessian: inconsistent coordinates or atom types.");
+  {
+    std::vector<double> coordinates(N3);
+    CHECK(gpuMemcpy(
+      coordinates.data(),
+      atom.position_per_atom.data(),
+      coordinates.size() * sizeof(double),
+      gpuMemcpyDeviceToHost));
+    for (const double coordinate : coordinates)
+      if (!std::isfinite(coordinate))
+        return fail("Analytic Hessian found a non-finite coordinate.");
   }
-
-  AtomStateBackup atom_backup(atom);
-  if (!atom_backup.save()) {
-    printf("NEP analytic Hessian: failed to save Atom state.\n");
-    return fail("Analytic Hessian failed to save Atom state.");
-  }
-
-  auto finish = [&](bool success) {
-    // Restore the caller geometry and rebuild force-owned caches.
-    bool state_restored = atom_backup.restore();
-    if (state_restored) {
-      // Refresh caches at the original geometry, then restore the saved outputs.
-      std::vector<Group> empty_groups;
-      force.compute(
-        atom.number_of_atoms,
-        box,
-        atom.position_per_atom,
-        atom.type,
-        empty_groups,
-        atom.potential_per_atom,
-        atom.force_per_atom,
-        atom.virial_per_atom);
-      const gpuError_t error = gpuDeviceSynchronize();
-      if (error != gpuSuccess) {
-        fprintf(stderr, "Failed to refresh NEP state: %s.\n", gpuGetErrorString(error));
-        state_restored = false;
-      }
-    }
-    state_restored = atom_backup.restore() && state_restored;
-    if (!state_restored) {
-      hessian_out.clear();
-      force_out.clear();
-      pe_out = 0.0;
-      return fail("Analytic Hessian failed to restore Atom state or refresh force caches.");
-    }
-    return success;
-  };
-
-  // The only supported geometry is Atom's current state. No upload is needed.
-  for (const double coordinate : atom_backup.positions())
-    if (!std::isfinite(coordinate)) {
-      return fail("Analytic Hessian found a non-finite coordinate.");
-    }
-
-  // 1. Run normal NEP force computation to get Fp, sum_fxyz, forces
-  std::vector<Group> empty_groups;
-  force.compute(
-    atom.number_of_atoms,
-    box,
-    atom.position_per_atom,
-    atom.type,
-    empty_groups,
-    atom.potential_per_atom,
-    atom.force_per_atom,
-    atom.virial_per_atom);
-  CHECK(gpuDeviceSynchronize());
-
-  GPU_Vector<int>& radial_neighbor_counts_gpu =
-    use_expanded_box ? nep->small_box_data.NN_radial : nep->nep_data.NN_radial;
-  GPU_Vector<int>& radial_neighbor_list_gpu =
-    use_expanded_box ? nep->small_box_data.NL_radial : nep->nep_data.NL_radial;
-  GPU_Vector<int>& angular_neighbor_counts_gpu =
-    use_expanded_box ? nep->small_box_data.NN_angular : nep->nep_data.NN_angular;
-  GPU_Vector<int>& angular_neighbor_list_gpu =
-    use_expanded_box ? nep->small_box_data.NL_angular : nep->nep_data.NL_angular;
+  nep_hessian::Neighbors neighbors;
+  if (!neighbors.build(N, box, atom.type, atom.position_per_atom, model, error))
+    return false;
+  const double* position = neighbors.position.data();
+  auto& radial_neighbor_counts_gpu = neighbors.NN_radial;
+  auto& radial_neighbor_list_gpu = neighbors.NL_radial;
+  auto& angular_neighbor_counts_gpu = neighbors.NN_angular;
+  auto& angular_neighbor_list_gpu = neighbors.NL_angular;
 
   // Hessian kernels use int offsets into the neighbor lists, including in
   // sparse mode where the dense matrix size no longer bounds N.
@@ -2023,7 +1886,7 @@ bool compute_nep_analytic_hessian(
     angular_neighbor_list_gpu.size() > max_neighbor_entries) {
     printf("NEP analytic Hessian: neighbor lists exceed supported index range.\n");
     error = "Analytic Hessian neighbor lists exceed supported index range.";
-    return finish(false);
+    return false;
   }
 
   const float* radial_r12_x = nullptr;
@@ -2039,23 +1902,23 @@ bool compute_nep_analytic_hessian(
     angular_neighbor_list_gpu.size() % static_cast<size_t>(N) != 0) {
     printf("NEP analytic Hessian: neighbor-list dimensions are invalid.\n");
     error = "Analytic Hessian neighbor-list dimensions are invalid.";
-    return finish(false);
+    return false;
   }
   if (use_expanded_box) {
-    if (nep->small_box_data.r12.size() % 6 != 0) {
+    if (neighbors.r12.size() % 6 != 0) {
       printf("NEP analytic Hessian: expanded-box displacement cache is invalid.\n");
       error = "Analytic Hessian expanded-box displacement cache is invalid.";
-      return finish(false);
+      return false;
     }
-    const size_t r12_plane_size = nep->small_box_data.r12.size() / 6;
+    const size_t r12_plane_size = neighbors.r12.size() / 6;
     if (
       r12_plane_size < radial_neighbor_list_gpu.size() ||
       r12_plane_size < angular_neighbor_list_gpu.size()) {
       printf("NEP analytic Hessian: expanded-box displacement cache is too small.\n");
       error = "Analytic Hessian expanded-box displacement cache is too small.";
-      return finish(false);
+      return false;
     }
-    radial_r12_x = nep->small_box_data.r12.data();
+    radial_r12_x = neighbors.r12.data();
     radial_r12_y = radial_r12_x + r12_plane_size;
     radial_r12_z = radial_r12_y + r12_plane_size;
     angular_r12_x = radial_r12_z + r12_plane_size;
@@ -2081,7 +1944,7 @@ bool compute_nep_analytic_hessian(
         atom_index,
         radial_neighbor_capacity);
       error = "Analytic Hessian radial neighbor count exceeds capacity.";
-      return finish(false);
+      return false;
     }
     const int count = angular_neighbor_counts[atom_index];
     if (count < 0 || static_cast<size_t>(count) > angular_neighbor_capacity) {
@@ -2092,7 +1955,7 @@ bool compute_nep_analytic_hessian(
         atom_index,
         angular_neighbor_capacity);
       error = "Analytic Hessian angular neighbor count exceeds capacity.";
-      return finish(false);
+      return false;
     }
     max_angular_neighbors = std::max(max_angular_neighbors, count);
   }
@@ -2106,9 +1969,9 @@ bool compute_nep_analytic_hessian(
     box,
     radial_neighbor_counts_gpu.data(),
     radial_neighbor_list_gpu.data(),
-    atom.position_per_atom.data(),
-    atom.position_per_atom.data() + N,
-    atom.position_per_atom.data() + 2 * N,
+    position,
+    position + N,
+    position + 2 * N,
     radial_r12_x,
     radial_r12_y,
     radial_r12_z,
@@ -2119,9 +1982,9 @@ bool compute_nep_analytic_hessian(
     box,
     angular_neighbor_counts_gpu.data(),
     angular_neighbor_list_gpu.data(),
-    atom.position_per_atom.data(),
-    atom.position_per_atom.data() + N,
-    atom.position_per_atom.data() + 2 * N,
+    position,
+    position + N,
+    position + 2 * N,
     angular_r12_x,
     angular_r12_y,
     angular_r12_z,
@@ -2136,61 +1999,37 @@ bool compute_nep_analytic_hessian(
     else
       error = "Analytic Hessian requires neighbor distances of at least 1e-6 Angstrom, "
               "including periodic images.";
-    return finish(false);
+    return false;
   }
-  // Reconstruct the normalized ANN input in command-owned storage.
-  GPU_Vector<float> q_cache(static_cast<size_t>(model.annmb.dim) * N);
-  const int descriptor_grid = (N - 1) / 64 + 1;
-  if (use_expanded_box) {
-    const size_t r12_plane_size = nep->small_box_data.r12.size() / 6;
-    nep_hessian::find_descriptor_only_small_box<<<descriptor_grid, 64>>>(
+  const size_t q_size = static_cast<size_t>(model.annmb.dim) * N;
+  const int num_s_terms = (model.paramb.L_max + 1) * (model.paramb.L_max + 1) - 1;
+  GPU_Vector<float> q_cache(q_size);
+  GPU_Vector<float> Fp(q_size);
+  GPU_Vector<float> sum_fxyz(static_cast<size_t>(N) * angular_descriptor_stride * num_s_terms);
+  {
+    GPU_Vector<double> energy(N);
+    GPU_Vector<double> force(N3, 0.0);
+    nep_hessian::find_descriptors<<<(N - 1) / 64 + 1, 64>>>(
       model.paramb,
       model.annmb,
-      N,
-      0,
-      N,
-      radial_neighbor_counts_gpu.data(),
-      radial_neighbor_list_gpu.data(),
-      angular_neighbor_counts_gpu.data(),
-      angular_neighbor_list_gpu.data(),
-      atom.type.data(),
-      nep->small_box_data.r12.data(),
-      nep->small_box_data.r12.data() + r12_plane_size,
-      nep->small_box_data.r12.data() + 2 * r12_plane_size,
-      nep->small_box_data.r12.data() + 3 * r12_plane_size,
-      nep->small_box_data.r12.data() + 4 * r12_plane_size,
-      nep->small_box_data.r12.data() + 5 * r12_plane_size,
-      q_cache.data());
-  } else {
-    nep_hessian::find_descriptor_only<<<descriptor_grid, 64>>>(
-      model.paramb,
-      model.annmb,
-      N,
-      0,
       N,
       box,
-      radial_neighbor_counts_gpu.data(),
-      radial_neighbor_list_gpu.data(),
-      angular_neighbor_counts_gpu.data(),
-      angular_neighbor_list_gpu.data(),
+      neighbors.radial(),
+      neighbors.angular(),
       atom.type.data(),
-      atom.position_per_atom.data(),
-      atom.position_per_atom.data() + N,
-      atom.position_per_atom.data() + 2 * N,
-      q_cache.data());
+      q_cache.data(),
+      Fp.data(),
+      sum_fxyz.data(),
+      energy.data());
+    GPU_CHECK_KERNEL
+    nep_hessian::compute_forces(N, box, atom.type, model, neighbors, Fp, sum_fxyz, energy, force);
+    force_out.resize(N3);
+    force.copy_to_host(force_out.data());
+    std::vector<double> pe_host(N);
+    energy.copy_to_host(pe_host.data());
+    for (const double value : pe_host)
+      pe_out += value;
   }
-  GPU_CHECK_KERNEL
-
-  // Extract force and PE
-  std::vector<double> force_soa(N3);
-  atom.force_per_atom.copy_to_host(force_soa.data());
-  std::vector<double> pe_host(N);
-  atom.potential_per_atom.copy_to_host(pe_host.data());
-  pe_out = 0.0;
-  for (int i = 0; i < N; ++i)
-    pe_out += pe_host[i];
-
-  force_out = std::move(force_soa);
 
   const int dim = model.annmb.dim;
   const int N_total = N;
@@ -2222,23 +2061,23 @@ bool compute_nep_analytic_hessian(
     sparse_columns = sparse_columns_gpu.data();
   }
 
-  // 3. Zero by byte count: sparse values can exceed the int index range
+  // Zero by byte count: sparse values can exceed the int index range
   // used by GPU_Vector's fill kernel even when block indices fit in int.
   const size_t hessian_value_count =
     sparse_pattern != nullptr ? sparse_pattern->value_count() : static_cast<size_t>(N3) * N3;
   if (hessian_value_count > std::numeric_limits<size_t>::max() / sizeof(double)) {
     error = "Analytic Hessian buffer size exceeds the supported byte range.";
-    return finish(false);
+    return false;
   }
   GPU_Vector<double> hessian_gpu(hessian_value_count);
   CHECK(gpuMemset(hessian_gpu.data(), 0, hessian_value_count * sizeof(double)));
 
-  // 4. Compute per-atom ANN Hessian from the current descriptor cache
+  // Compute per-atom ANN Hessian from the current descriptor cache
   GPU_Vector<float> hqq_gpu(N_total * dim * dim, 0.0f);
   compute_ann_hessian_kernel<<<(N_total - 1) / 64 + 1, 64>>>(
     model.paramb, model.annmb, N_total, atom.type.data(), q_cache.data(), hqq_gpu.data());
   GPU_CHECK_KERNEL
-  // 5. Compute radial Hessian
+  // Compute radial Hessian
   int grid = (N_total - 1) / BLOCK_SIZE + 1;
   {
     find_radial_hessian_kernel<<<grid, BLOCK_SIZE>>>(
@@ -2251,13 +2090,13 @@ bool compute_nep_analytic_hessian(
       radial_neighbor_counts_gpu.data(),
       radial_neighbor_list_gpu.data(),
       atom.type.data(),
-      atom.position_per_atom.data(),
-      atom.position_per_atom.data() + N_total,
-      atom.position_per_atom.data() + 2 * N_total,
+      position,
+      position + N_total,
+      position + 2 * N_total,
       radial_r12_x,
       radial_r12_y,
       radial_r12_z,
-      nep->nep_data.Fp.data(),
+      Fp.data(),
       hqq_gpu.data(),
       sparse_row_offsets,
       sparse_columns,
@@ -2278,7 +2117,6 @@ bool compute_nep_analytic_hessian(
     }
 
     if (max_angular_neighbors > 0) {
-      const int num_s_terms = (model.paramb.L_max + 1) * (model.paramb.L_max + 1) - 1;
       const int cached_angular_descriptors = model.paramb.num_L * (model.paramb.n_max_angular + 1);
       const size_t floats_per_edge =
         static_cast<size_t>(cached_angular_descriptors) * (3 + 9) +
@@ -2317,13 +2155,13 @@ bool compute_nep_analytic_hessian(
             angular_neighbor_counts_gpu.data(),
             angular_neighbor_list_gpu.data(),
             atom.type.data(),
-            atom.position_per_atom.data(),
-            atom.position_per_atom.data() + N_total,
-            atom.position_per_atom.data() + 2 * N_total,
+            position,
+            position + N_total,
+            position + 2 * N_total,
             angular_r12_x,
             angular_r12_y,
             angular_r12_z,
-            nep->nep_data.sum_fxyz.data(),
+            sum_fxyz.data(),
             neighbor_gradient_cache.data(),
             neighbor_s_gradient_cache.data(),
             local_hessian_cache.data(),
@@ -2342,13 +2180,13 @@ bool compute_nep_analytic_hessian(
             angular_neighbor_counts_gpu.data(),
             angular_neighbor_list_gpu.data(),
             atom.type.data(),
-            atom.position_per_atom.data(),
-            atom.position_per_atom.data() + N_total,
-            atom.position_per_atom.data() + 2 * N_total,
+            position,
+            position + N_total,
+            position + 2 * N_total,
             angular_r12_x,
             angular_r12_y,
             angular_r12_z,
-            nep->nep_data.sum_fxyz.data(),
+            sum_fxyz.data(),
             neighbor_gradient_cache.data(),
             neighbor_s_gradient_cache.data(),
             local_hessian_cache.data(),
@@ -2368,8 +2206,8 @@ bool compute_nep_analytic_hessian(
           max_angular_neighbors,
           angular_neighbor_counts_gpu.data(),
           angular_neighbor_list_gpu.data(),
-          nep->nep_data.Fp.data(),
-          nep->nep_data.sum_fxyz.data(),
+          Fp.data(),
+          sum_fxyz.data(),
           hqq_gpu.data(),
           neighbor_gradient_cache.data(),
           neighbor_s_gradient_cache.data(),
@@ -2395,9 +2233,9 @@ bool compute_nep_analytic_hessian(
           radial_neighbor_counts_gpu.data(),
           radial_neighbor_list_gpu.data(),
           atom.type.data(),
-          atom.position_per_atom.data(),
-          atom.position_per_atom.data() + N_total,
-          atom.position_per_atom.data() + 2 * N_total,
+          position,
+          position + N_total,
+          position + 2 * N_total,
           radial_r12_x,
           radial_r12_y,
           radial_r12_z,
@@ -2413,7 +2251,7 @@ bool compute_nep_analytic_hessian(
     }
   }
   // The ZBL parameters come from the model that NEP_Hessian_Model loaded.
-  const NEP::ZBL& zbl_state = model.zbl;
+  const NEP_Hessian_Model::ZBL& zbl_state = model.zbl;
   if (zbl_state.enabled) {
     find_zbl_hessian_kernel<<<grid, BLOCK_SIZE>>>(
       model.paramb,
@@ -2423,9 +2261,9 @@ bool compute_nep_analytic_hessian(
       angular_neighbor_counts_gpu.data(),
       angular_neighbor_list_gpu.data(),
       atom.type.data(),
-      atom.position_per_atom.data(),
-      atom.position_per_atom.data() + N_total,
-      atom.position_per_atom.data() + 2 * N_total,
+      position,
+      position + N_total,
+      position + 2 * N_total,
       angular_r12_x,
       angular_r12_y,
       angular_r12_z,
@@ -2438,7 +2276,7 @@ bool compute_nep_analytic_hessian(
   if (restore_stack_limit)
     CHECK(gpuDeviceSetLimit(gpuLimitStackSize, original_stack_limit));
 
-  // 6. Copy Hessian to host
+  // Copy Hessian to host
   hessian_out.resize(
     sparse_pattern != nullptr ? sparse_pattern->value_count() : static_cast<size_t>(N3) * N3);
   hessian_gpu.copy_to_host(hessian_out.data());
@@ -2462,7 +2300,7 @@ bool compute_nep_analytic_hessian(
       error += " symmetry tolerance exceeded;";
     if (diagnostics.translation_relative > 1.0e-5)
       error += " translation tolerance exceeded;";
-    return finish(false);
+    return false;
   }
-  return finish(true);
+  return true;
 }

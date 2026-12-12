@@ -881,7 +881,9 @@ Ensemble_TI_Liquid::Ensemble_TI_Liquid(const std::vector<std::string>& tokens)
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for tperiod keyword.");
       if (!is_valid_real(tokens[i + 1], &temperature_coupling))
-        PRINT_INPUT_ERROR("Wrong inputs for t_period keyword.");
+        PRINT_INPUT_ERROR("Wrong inputs for tperiod keyword.");
+      if (temperature_coupling <= 0.0)
+        PRINT_INPUT_ERROR("tperiod must be positive.");
       i += 2;
     } else if (tokens[i] == "sigmasqrd") {
       if (i + 1 >= num_params)
@@ -1114,8 +1116,7 @@ void Ensemble_TI_Liquid::add_UF_force(Box box, Atom& atom)
   const int N = atom.number_of_atoms;
   const double cutoff = sqrt(cutoff_sq_);
   if (box.is_small_box(cutoff)) {
-    PRINT_INPUT_ERROR(
-      "ti_liquid requires a periodic box thickness greater than twice the UF cutoff.");
+    PRINT_INPUT_ERROR("ti_liquid requires each periodic box thickness to be greater than 8 sigma.");
   }
 
   const double cell_width = 0.5 * cutoff;
