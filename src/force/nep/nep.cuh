@@ -121,10 +121,6 @@ public:
 
   bool is_temperature_dependent() const override { return paramb_.model_type == 3; }
 
-  const GPU_Vector<int>& get_NN_radial_ptr();
-
-  const GPU_Vector<int>& get_NL_radial_ptr();
-
 private:
   ParaMB paramb_;
   ANN annmb_;

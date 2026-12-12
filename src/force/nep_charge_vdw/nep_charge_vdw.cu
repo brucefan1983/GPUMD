@@ -2018,10 +2018,6 @@ void NEP_Charge_VDW::compute(
   }
 }
 
-const GPU_Vector<int>& NEP_Charge_VDW::get_NN_radial_ptr() { return nep_data.NN_radial; }
-
-const GPU_Vector<int>& NEP_Charge_VDW::get_NL_radial_ptr() { return nep_data.NL_radial; }
-
 GPU_Vector<float>& NEP_Charge_VDW::get_charge_reference() { return nep_data.charge; }
 
 GPU_Vector<float>& NEP_Charge_VDW::get_bec_reference() { return nep_data.bec; }
