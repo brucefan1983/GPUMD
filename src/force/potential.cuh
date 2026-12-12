@@ -38,18 +38,6 @@ public:
 
   virtual bool is_temperature_dependent() const { return false; }
 
-  virtual const GPU_Vector<int>& get_NN_radial_ptr()
-  {
-    static GPU_Vector<int> dummy_NN;
-    return dummy_NN;
-  }
-
-  virtual const GPU_Vector<int>& get_NL_radial_ptr()
-  {
-    static GPU_Vector<int> dummy_NL;
-    return dummy_NL;
-  }
-
   virtual GPU_Vector<float>& get_charge_reference()
   {
     static GPU_Vector<float> dummy_charge;
