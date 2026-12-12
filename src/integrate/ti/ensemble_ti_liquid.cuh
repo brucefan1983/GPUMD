@@ -49,7 +49,7 @@ public:
   void get_UF_sum(const int number_of_atoms);
   void add_UF_force(const Box& box, Atom& atom, Force& force);
   void init(const int number_of_steps, const Atom& atom);
-  bool find_lambda(const int step, const int number_of_atoms);
+  bool find_lambda(const int step);
   double switch_func(double t);
   double dswitch_func(double t);
 

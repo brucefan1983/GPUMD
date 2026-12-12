@@ -1156,7 +1156,7 @@ void Ensemble_TI_Liquid::initialize_before_first_step(
   init(number_of_steps, atom);
 }
 
-bool Ensemble_TI_Liquid::find_lambda(const int step, const int number_of_atoms)
+bool Ensemble_TI_Liquid::find_lambda(const int step)
 {
   bool need_output = false;
 
@@ -1173,9 +1173,6 @@ bool Ensemble_TI_Liquid::find_lambda(const int step, const int number_of_atoms)
     need_output = true;
   }
 
-  if (need_output)
-    get_UF_sum(number_of_atoms);
-
   return need_output;
 }
 
@@ -1190,13 +1187,14 @@ void Ensemble_TI_Liquid::compute2(
   Force& force_object)
 {
 
-  const bool need_output = find_lambda(step, atoms.number_of_atoms);
+  const bool need_output = find_lambda(step);
 
   add_UF_force(box, atoms, force_object);
 
   Ensemble_LAN::compute2(time_step, step, number_of_steps, group, box, atoms, thermo, force_object);
 
   if (need_output) {
+    get_UF_sum(atoms.number_of_atoms);
     gpu_store_ti_pe<<<1, 1>>>(thermo.data(), gpu_ti_values_.data());
     double ti_values[2];
     gpu_ti_values_.copy_to_host(ti_values, 2);
