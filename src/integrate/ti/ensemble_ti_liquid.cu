@@ -20,7 +20,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_ti_liquid.cuh"
-#include "force/force.cuh"
+#include "force/neighbor.cuh"
 #include "integrate/langevin_utilities.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
@@ -28,11 +28,14 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
 #include <cmath>
+#include <limits>
 #include <unordered_map>
 #include <vector>
 
 namespace
 {
+
+constexpr double UF_CUTOFF_IN_SIGMA = 5.0;
 
 const double sum_spline1[] = {
   0.00254749763692896, 0.00502343076464539, 0.007503155352045, 0.009991644266977, 0.012499194237399,
@@ -714,91 +717,94 @@ const double spline100[][4] = {
   {0.313392159433000, 130.578037878597000, -18.813490995166400, -16.780165757696200},
   {-0.141130719794000, 135.895955565553000, -39.553369974307900, 10.181676915205200}};
 
-static __global__ void
-init_UF_force(int number_of_atoms, double* fx_UF, double* fy_UF, double* fz_UF)
+__device__ __forceinline__ int wrap_cell_index(int index, int n)
 {
-
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-
-  if (i < number_of_atoms) {
-    fx_UF[i] = 0;
-    fy_UF[i] = 0;
-    fz_UF[i] = 0;
-  }
+  if (index < 0)
+    return index + n;
+  if (index >= n)
+    return index - n;
+  return index;
 }
 
 static __global__ void calc_UF_force(
-  int number_of_atoms,
-  Box box,
-  double* eUF,
-  double sigma_sqrd,
-  double p,
-  double beta,
-  const int* g_NN,
-  const int* g_NL,
-  double* g_x,
-  double* g_y,
-  double* g_z,
-  double* fx_UF,
-  double* fy_UF,
-  double* fz_UF)
-{
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-
-  if (i < number_of_atoms) {
-
-    double tmp_fx_UF = 0;
-    double tmp_fy_UF = 0;
-    double tmp_fz_UF = 0;
-    double x1 = g_x[i];
-    double y1 = g_y[i];
-    double z1 = g_z[i];
-    double eUF_i = 0;
-
-    for (int i1 = 0; i1 < g_NN[i]; ++i1) {
-
-      int n2 = g_NL[i + number_of_atoms * i1];
-
-      double x12double = g_x[n2] - x1;
-      double y12double = g_y[n2] - y1;
-      double z12double = g_z[n2] - z1;
-      apply_mic(box, x12double, y12double, z12double);
-      double x12 = double(x12double);
-      double y12 = double(y12double);
-      double z12 = double(z12double);
-      double d12_sqrd = x12 * x12 + y12 * y12 + z12 * z12;
-      double factor = -2 * p / (beta * sigma_sqrd * (exp((d12_sqrd / sigma_sqrd)) - 1));
-
-      tmp_fx_UF = x12 * factor;
-      tmp_fy_UF = y12 * factor;
-      tmp_fz_UF = z12 * factor;
-      eUF_i -= p / beta * logf(1 - exp(-d12_sqrd / sigma_sqrd));
-
-      fx_UF[i] += tmp_fx_UF;
-      fy_UF[i] += tmp_fy_UF;
-      fz_UF[i] += tmp_fz_UF;
-    }
-
-    eUF[i] = eUF_i / 2;
-  }
-}
-
-static __global__ void gpu_add_UF_force(
-  int number_of_atoms,
-  double lambda,
+  const int N,
+  const Box box,
+  const double cutoff_sq,
+  const double sigma_sqrd,
+  const double scale,
+  const double lambda,
+  const int nx,
+  const int ny,
+  const int nz,
+  const double inv_cell_width,
+  const int* cell_count,
+  const int* cell_count_sum,
+  const int* cell_contents,
+  const double* x,
+  const double* y,
+  const double* z,
   double* fx,
   double* fy,
   double* fz,
-  double* fx_UF,
-  double* fy_UF,
-  double* fz_UF)
+  double* eUF,
+  double* overlap)
 {
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < number_of_atoms) {
-    fy[i] = (1 - lambda) * fy[i] + lambda * fy_UF[i];
-    fz[i] = (1 - lambda) * fz[i] + lambda * fz_UF[i];
-    fx[i] = (1 - lambda) * fx[i] + lambda * fx_UF[i];
+  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 >= N)
+    return;
+
+  const double x1 = x[n1];
+  const double y1 = y[n1];
+  const double z1 = z[n1];
+  int cx, cy, cz, cell_id;
+  find_cell_id(box, x1, y1, z1, inv_cell_width, nx, ny, nz, cx, cy, cz, cell_id);
+  int x_begin, x_end, y_begin, y_end, z_begin, z_end;
+  get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
+  get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
+  get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
+
+  double energy = 0.0;
+  double fx_UF = 0.0, fy_UF = 0.0, fz_UF = 0.0;
+  for (int k = z_begin; k < z_end; ++k) {
+    const int iz = wrap_cell_index(cz + k, nz);
+    for (int j = y_begin; j < y_end; ++j) {
+      const int iy = wrap_cell_index(cy + j, ny);
+      for (int i = x_begin; i < x_end; ++i) {
+        const int ix = wrap_cell_index(cx + i, nx);
+        const int cell = ix + nx * (iy + ny * iz);
+        const int begin = cell_count_sum[cell];
+        const int end = begin + cell_count[cell];
+        for (int m = begin; m < end; ++m) {
+          const int n2 = cell_contents[m];
+          if (n2 == n1)
+            continue;
+          double dx = x[n2] - x1;
+          double dy = y[n2] - y1;
+          double dz = z[n2] - z1;
+          apply_mic(box, dx, dy, dz);
+          const double r2 = dx * dx + dy * dy + dz * dz;
+          if (r2 >= cutoff_sq)
+            continue;
+          if (r2 == 0.0) {
+            atomicAdd(overlap, 1.0);
+            continue;
+          }
+
+          const double q = 1.0 / expm1(r2 / sigma_sqrd);
+          const double factor = -2.0 * scale * q / sigma_sqrd;
+          energy += log1p(q);
+          fx_UF += dx * factor;
+          fy_UF += dy * factor;
+          fz_UF += dz * factor;
+        }
+      }
+    }
   }
+
+  eUF[n1] = 0.5 * scale * energy;
+  fx[n1] = (1.0 - lambda) * fx[n1] + lambda * fx_UF;
+  fy[n1] = (1.0 - lambda) * fy[n1] + lambda * fy_UF;
+  fz[n1] = (1.0 - lambda) * fz[n1] + lambda * fz_UF;
 }
 
 static __global__ void gpu_get_UF_sum(const int N, const double* eUF, double* ti_values)
@@ -836,6 +842,7 @@ static __global__ void gpu_store_ti_pe(const double* thermo, double* ti_values)
 Ensemble_TI_Liquid::Ensemble_TI_Liquid(const std::vector<std::string>& tokens)
 {
   const int num_params = tokens.size();
+  temperature = 0.0;
   temperature_coupling = 100;
   int i = 2;
   while (i < num_params) {
@@ -863,7 +870,6 @@ Ensemble_TI_Liquid::Ensemble_TI_Liquid(const std::vector<std::string>& tokens)
       if (!is_valid_real(tokens[i + 1], &temperature))
         PRINT_INPUT_ERROR("Wrong inputs for temp keyword.");
       i += 2;
-      beta_ = 1 / (temperature * 8.6173 * 1e-5);
     } else if (tokens[i] == "press") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for press keyword.");
@@ -897,6 +903,12 @@ Ensemble_TI_Liquid::Ensemble_TI_Liquid(const std::vector<std::string>& tokens)
       PRINT_INPUT_ERROR("Unknown keyword.");
     }
   }
+  if (temperature <= 0.0)
+    PRINT_INPUT_ERROR("ti_liquid requires a positive temperature.");
+  beta_ = 1 / (temperature * 8.6173 * 1e-5);
+  cutoff_sq_ = UF_CUTOFF_IN_SIGMA * UF_CUTOFF_IN_SIGMA * sigma_sqrd_;
+  if (sigma_sqrd_ <= 0.0 || !std::isfinite(cutoff_sq_))
+    PRINT_INPUT_ERROR("Invalid sigmasqrd for the ti_liquid UF cutoff.");
   if (!auto_switch_ && (t_switch_ < 0 || t_equil_ < 0)) {
     PRINT_INPUT_ERROR("Specify both tswitch and tequil, or omit both.");
   }
@@ -974,10 +986,8 @@ void Ensemble_TI_Liquid::init(const int number_of_steps, const Atom& atom)
   GPU_CHECK_KERNEL
 
   gpu_eUF_.resize(N);
-  gpu_fx_UF_.resize(N);
-  gpu_fy_UF_.resize(N);
-  gpu_fz_UF_.resize(N);
-  gpu_ti_values_.resize(2);
+  cell_contents_.resize(N);
+  gpu_ti_values_.resize(3, 0.0);
 }
 
 Ensemble_TI_Liquid::~Ensemble_TI_Liquid(void) { close_output_file(false); }
@@ -1099,43 +1109,70 @@ void Ensemble_TI_Liquid::close_output_file(const bool print_message)
   }
 }
 
-void Ensemble_TI_Liquid::add_UF_force(const Box& box, Atom& atom, Force& force)
+void Ensemble_TI_Liquid::add_UF_force(Box box, Atom& atom)
 {
+  const int N = atom.number_of_atoms;
+  const double cutoff = sqrt(cutoff_sq_);
+  if (box.is_small_box(cutoff)) {
+    PRINT_INPUT_ERROR(
+      "ti_liquid requires a periodic box thickness greater than twice the UF cutoff.");
+  }
 
-  int N = atom.number_of_atoms;
+  const double cell_width = 0.5 * cutoff;
+  const int periodic[3] = {box.pbc_x, box.pbc_y, box.pbc_z};
+  const double volume = box.get_volume();
+  constexpr int max_bins = std::numeric_limits<int>::max() - 2;
+  int num_cells = 1;
+  for (int d = 0; d < 3; ++d) {
+    if (periodic[d]) {
+      const double bins = floor((volume / box.get_area(d)) / cell_width);
+      if (!(bins >= 1.0 && bins <= max_bins / num_cells))
+        PRINT_INPUT_ERROR("The ti_liquid UF cell grid exceeds the supported number of bins.");
+      num_cells *= static_cast<int>(bins);
+    }
+  }
 
-  const GPU_Vector<int>& NN = force.get_potential(0).get_NN_radial_ptr();
-
-  const GPU_Vector<int>& NL = force.get_potential(0).get_NL_radial_ptr();
-
-  init_UF_force<<<(N - 1) / 128 + 1, 128>>>(
-    N, gpu_fx_UF_.data(), gpu_fy_UF_.data(), gpu_fz_UF_.data());
+  int num_bins[3];
+  box.get_num_bins(cell_width, num_bins);
+  if (!box.pbc_x)
+    box.thickness_x = 0.0;
+  if (!box.pbc_y)
+    box.thickness_y = 0.0;
+  if (!box.pbc_z)
+    box.thickness_z = 0.0;
+  find_cell_list(
+    N,
+    cell_width,
+    num_bins,
+    box,
+    atom.position_per_atom,
+    cell_scan_,
+    cell_count_,
+    cell_count_sum_,
+    cell_contents_);
 
   calc_UF_force<<<(N - 1) / 128 + 1, 128>>>(
     N,
     box,
-    gpu_eUF_.data(),
+    cutoff_sq_,
     sigma_sqrd_,
-    p_,
-    beta_,
-    NN.data(),
-    NL.data(),
+    p_ / beta_,
+    lambda_,
+    num_bins[0],
+    num_bins[1],
+    num_bins[2],
+    1.0 / cell_width,
+    cell_count_.data(),
+    cell_count_sum_.data(),
+    cell_contents_.data(),
     atom.position_per_atom.data(),
     atom.position_per_atom.data() + N,
     atom.position_per_atom.data() + 2 * N,
-    gpu_fx_UF_.data(),
-    gpu_fy_UF_.data(),
-    gpu_fz_UF_.data());
-
-  gpu_add_UF_force<<<(N - 1) / 128 + 1, 128>>>(
-    N,
-    lambda_,
     atom.force_per_atom.data(),
     atom.force_per_atom.data() + N,
     atom.force_per_atom.data() + 2 * N,
-    gpu_fx_UF_.data(),
-    gpu_fy_UF_.data(),
-    gpu_fz_UF_.data());
+    gpu_eUF_.data(),
+    gpu_ti_values_.data() + 2);
   GPU_CHECK_KERNEL
 }
 
@@ -1189,15 +1226,23 @@ void Ensemble_TI_Liquid::compute2(
 
   const bool need_output = find_lambda(step);
 
-  add_UF_force(box, atoms, force_object);
+  add_UF_force(box, atoms);
 
   Ensemble_LAN::compute2(time_step, step, number_of_steps, group, box, atoms, thermo, force_object);
 
   if (need_output) {
     get_UF_sum(atoms.number_of_atoms);
     gpu_store_ti_pe<<<1, 1>>>(thermo.data(), gpu_ti_values_.data());
-    double ti_values[2];
-    gpu_ti_values_.copy_to_host(ti_values, 2);
+  } else if (step + 1 != number_of_steps) {
+    return;
+  }
+
+  double ti_values[3];
+  gpu_ti_values_.copy_to_host(ti_values, 3);
+  if (ti_values[2] != 0.0)
+    PRINT_INPUT_ERROR("ti_liquid encountered overlapping atoms.");
+
+  if (need_output) {
     const double eUF = ti_values[0];
     const double pe = ti_values[1];
     const int N = atoms.number_of_atoms;
