@@ -704,7 +704,7 @@
     "dump_beads argument syntax is absent from the manual",
     "the TTM orthogonal fully-periodic box constraint is absent from the manual",
     "heat_ttm requires the TTM metal group not to overlap either heat-bath group",
-    "ti_liquid implicitly requires the first potential to provide NEP radial neighbor data",
+    "ti_liquid uses a UF cutoff of 4 sigma and requires each periodic box thickness to exceed 8 sigma",
     "the ti_as manual example gives tswitch without the required matching tequil"
   ],
   "cases": [
@@ -2121,7 +2121,7 @@
     },
     {
       "id": "ti_liquid",
-      "description": "Liquid reference TI using NEP radial neighbor data",
+      "description": "Liquid reference TI using an independent Uhlenbeck-Ford cell list",
       "suites": [
         "ti",
         "first_step_init",
@@ -2143,7 +2143,21 @@
         "restart.xyz",
         "neighbor.out"
       ],
-      "input_style": "canonical"
+      "input_style": "canonical",
+      "comparisons": {
+        "final.xyz": {
+          "mode": "numeric",
+          "rtol": 0.0,
+          "atol": 1e-15,
+          "reason": "Cell insertion order can vary between runs, changing the last bits of FP64 UF force sums and velocities."
+        },
+        "restart.xyz": {
+          "mode": "numeric",
+          "rtol": 0.0,
+          "atol": 1e-16,
+          "reason": "Roundoff in FP64 UF force sums propagates to the restart velocities."
+        }
+      }
     },
     {
       "id": "same_nvt_two_runs",

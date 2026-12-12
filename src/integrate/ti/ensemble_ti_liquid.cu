@@ -35,7 +35,7 @@ Major contributors:
 namespace
 {
 
-constexpr double UF_CUTOFF_IN_SIGMA = 5.0;
+constexpr double UF_CUTOFF_IN_SIGMA = 4.0;
 
 const double sum_spline1[] = {
   0.00254749763692896, 0.00502343076464539, 0.007503155352045, 0.009991644266977, 0.012499194237399,
