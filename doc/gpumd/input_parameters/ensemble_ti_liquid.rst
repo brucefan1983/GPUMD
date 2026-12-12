@@ -31,7 +31,6 @@ Output
 ------
 
 This command will produce a csv file. The columns are lambda, dlambda, potential energy and UF energy (eV/atom).
-Each row reports the potential energy and the Uhlenbeck-Ford (UF) reference energy for the same atomic configuration.
 
 This command will also produce a yaml file, which contains Gibbs free energy and other information.
 
