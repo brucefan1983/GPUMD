@@ -16,8 +16,6 @@
 /*----------------------------------------------------------------------------80
 Major contributors:
   Zheyong Fan: Initial implementation.
-  Jiahui Liu: Short-range ZBL repulsion.
-  Hekai Bu: Binary search for reverse neighbors in the single-precision force kernel.
 ------------------------------------------------------------------------------*/
 
 #pragma once

@@ -16,7 +16,6 @@
 /*----------------------------------------------------------------------------80
 Major contributors:
   Zheyong Fan: Initial implementation.
-  Yixin Deng: Fixed integer overflow in large-system array indexing.
 ------------------------------------------------------------------------------*/
 
 #pragma once
