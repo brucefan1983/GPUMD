@@ -27,11 +27,11 @@ void warning_nep_compile(const std::string& message)
   std::cerr << "Warning: NEP training specialization disabled: " << message << std::endl;
 }
 
-#if !defined(USE_HIP) && !defined(_WIN32)
+#ifdef USE_NEP_JIT
 #include <cuda_runtime.h>
+#if defined(USE_HIP) || defined(_WIN32) || !defined(CUDART_VERSION) || CUDART_VERSION < 11050
+#error "NEP JIT requires CUDA 11.5 or later on Linux."
 #endif
-
-#if !defined(USE_HIP) && !defined(_WIN32) && defined(CUDART_VERSION) && CUDART_VERSION >= 11050
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -379,7 +379,7 @@ NEP_Compile::NEP_Compile(const NEP_Compile_Config& config)
   warning_nep_compile("nep_compile on is supported on Linux only.");
 #else
   if (validate_nep_compile_config(config)) {
-    warning_nep_compile("NVRTC specialization requires CUDA 11.5 or later on Linux.");
+    warning_nep_compile("NVRTC specialization was unavailable when NEP was built.");
   }
 #endif
 }
