@@ -75,6 +75,11 @@ public:
 
   void set_multiple_potentials_mode(PotentialMode mode);
   bool supports_sum() const;
+  bool supports_analytic_hessian() const
+  {
+    return potentials_.size() == 1 && single_gpu_nep_ &&
+           !potentials_.front()->is_temperature_dependent();
+  }
   void set_temperature_range(
     const double temperature1, const double temperature2, const int number_of_steps);
   void advance_temperature();
@@ -105,6 +110,7 @@ private:
   GPU_Vector<double> observer_positions_;
   bool is_fcp_ = false;
   bool has_non_nep_ = false;
+  bool single_gpu_nep_ = false;
 #ifndef GPUMD_WPE_ENABLED
   bool is_short_range_nep_ = false;
 #endif

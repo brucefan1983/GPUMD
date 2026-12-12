@@ -133,6 +133,7 @@ std::unique_ptr<Potential> Force::create_potential(
 #endif
     if (num_gpus == 1) {
       potential.reset(new NEP(tokens[1].c_str(), number_of_atoms, run_input));
+      single_gpu_nep_ = true;
     } else {
       int partition_direction = -1;
       if (num_param == 3) {

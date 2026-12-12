@@ -42,16 +42,14 @@ The Hessian command rejects configurations with DFT-D3 enabled.
 #include <string>
 #include <vector>
 
-class Force;
 class Box;
 class Atom;
 class NEP_Hessian_Model;
 
 bool compute_nep_analytic_hessian(
-  Force& force,
-  NEP_Hessian_Model& model,
-  Box& box,
-  Atom& atom,
+  const NEP_Hessian_Model& model,
+  const Box& box,
+  const Atom& atom,
   std::vector<double>& hessian_soa, // 3N x 3N, row-major SoA
   std::vector<double>& force_soa,   // 3N, component * N + atom
   double& pe_out,

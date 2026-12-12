@@ -41,9 +41,9 @@ const std::string ELEMENTS[NUM_ELEMENTS] = {
 
 void NEP_Hessian_Model::initialize(const char* file_potential)
 {
-  paramb = NEP::ParaMB{};
-  annmb = NEP::ANN{};
-  zbl = NEP::ZBL{};
+  paramb = ParaMB{};
+  annmb = ANN{};
+  zbl = ZBL{};
   std::ifstream input(file_potential);
   if (!input.is_open()) {
     PRINT_INPUT_ERROR((std::string("Cannot open potential file ") + file_potential).c_str());
@@ -65,9 +65,7 @@ void NEP_Hessian_Model::initialize(const char* file_potential)
   if (model.has_q_134 && model.L_max < 4) {
     PRINT_INPUT_ERROR("Analytic Hessian: q_134 requires L_max >= 4.");
   }
-  paramb.model_type = 0;
   paramb.num_types = model.num_types;
-  paramb.num_types_sq = model.num_types * model.num_types;
   paramb.rc_radial_max = 0.0f;
   for (int t = 0; t < model.num_types; ++t) {
     paramb.rc_radial[t] = model.rc_radial[t];
@@ -96,7 +94,7 @@ void NEP_Hessian_Model::initialize(const char* file_potential)
                  model.has_q_123 + model.has_q_233 + model.has_q_134;
   paramb.dim_angular = model.layout.dim_angular;
   paramb.num_c_radial =
-    paramb.num_types_sq * (model.n_max_radial + 1) * (model.basis_size_radial + 1);
+    paramb.num_types * paramb.num_types * (model.n_max_radial + 1) * (model.basis_size_radial + 1);
 
   zbl.enabled = model.enable_zbl;
   zbl.flexible = model.flexible_zbl;
@@ -109,11 +107,9 @@ void NEP_Hessian_Model::initialize(const char* file_potential)
 
   annmb.dim = model.layout.dim;
   annmb.num_neurons1 = model.num_neurons1;
-  annmb.num_para_ann = model.layout.number_of_variables_ann;
-  annmb.num_para = model.layout.number_of_variables;
   parameters_.resize(model.parameters.size() + model.q_scaler.size());
   parameters_.copy_from_host(model.parameters.data(), model.parameters.size());
-  parameters_.copy_from_host(model.q_scaler.data(), model.q_scaler.size(), annmb.num_para);
+  parameters_.copy_from_host(model.q_scaler.data(), model.q_scaler.size(), model.parameters.size());
   float* pointer = parameters_.data();
   for (int t = 0; t < model.num_types; ++t) {
     annmb.w0[t] = pointer;
@@ -125,7 +121,8 @@ void NEP_Hessian_Model::initialize(const char* file_potential)
   }
   annmb.b1 = pointer++;
   annmb.c_type_pair = pointer;
-  annmb.q_scaler = parameters_.data() + annmb.num_para;
-  // Element energy references are constants in the coordinates. Energy and
-  // forces are obtained from Force; only ANN derivatives are evaluated here.
+  annmb.q_scaler = parameters_.data() + model.parameters.size();
+  energy_reference_.resize(model.energy_reference.size());
+  energy_reference_.copy_from_host(model.energy_reference.data());
+  annmb.energy_reference = energy_reference_.data();
 }

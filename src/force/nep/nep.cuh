@@ -40,8 +40,16 @@ struct NEP_Data {
 
 class NEP : public Potential
 {
-public:
   NEP_Data nep_data;
+  struct Small_Box_Data {
+    GPU_Vector<int> NN_radial;
+    GPU_Vector<int> NL_radial;
+    GPU_Vector<int> NN_angular;
+    GPU_Vector<int> NL_angular;
+    GPU_Vector<float> r12;
+  } small_box_data;
+
+public:
   struct ParaMB {
     bool use_typewise_cutoff_zbl = false;
     float typewise_cutoff_zbl_factor = 0.0f;
@@ -97,14 +105,6 @@ public:
     int num_cells[3];
     float h[18];
   };
-
-  struct Small_Box_Data {
-    GPU_Vector<int> NN_radial;
-    GPU_Vector<int> NL_radial;
-    GPU_Vector<int> NN_angular;
-    GPU_Vector<int> NL_angular;
-    GPU_Vector<float> r12;
-  } small_box_data;
 
   NEP(const char* file_potential, const int num_atoms, const RunInput& run_input);
   virtual ~NEP(void);
