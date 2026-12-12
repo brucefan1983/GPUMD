@@ -16,7 +16,7 @@
 /*----------------------------------------------------------------------------80
 Major contributors:
   Tobias Hainer: Initial implementation.
-  Zheyong Fan: Fixed force-kernel bounds and TI energy sampling. Reduced GPU memory use.
+  Zheyong Fan: Corrected force-kernel bounds and optimized GPU memory usage.
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_ti_liquid.cuh"
@@ -1194,7 +1194,6 @@ void Ensemble_TI_Liquid::compute2(
   Ensemble_LAN::compute2(time_step, step, number_of_steps, group, box, atoms, thermo, force_object);
 
   if (need_output) {
-    // Sample both energies after add_UF_force has populated gpu_eUF_ for this step.
     get_UF_sum(atoms.number_of_atoms);
     gpu_store_ti_pe<<<1, 1>>>(thermo.data(), gpu_ti_values_.data());
     double ti_values[2];
