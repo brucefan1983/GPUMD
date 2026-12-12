@@ -150,6 +150,7 @@ For work using GPUMD, please cite **[Xu2025](https://doi.org/10.1002/mgea.70028)
 | [Fan2026a](https://doi.org/10.1021/acs.jctc.6c00146) | qNEP: NEP with dynamic charges. |
 | [Li2025](https://doi.org/10.1038/s41524-025-01849-2) | [CGNEP](https://github.com/lmqnuaa/CGNEP) for mesoscale multilayered graphene. |
 | [Fan2026b](https://doi.org/10.1016/j.commt.2026.100055) | NEP-CG and NEP-AACG coarse-grained and multiscale models. |
+| [Xu2026](https://doi.org/10.1002/mgea.70083) | An NEP-CG model for water. |
 | [Bu2026](https://doi.org/10.1016/j.jmps.2026.106540) | Hybrid NEP and anisotropic interlayer potential (NEP + ILP). |
 
 ## References
