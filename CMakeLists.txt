@@ -44,22 +44,47 @@ file(GLOB NEP_SOURCES
 add_executable(nep ${NEP_SOURCES})
 target_include_directories(nep PRIVATE src)
 target_link_libraries(nep PRIVATE CUDA::cublas CUDA::cusolver CUDA::cufft)
+# Keep the NVRTC dependencies optional. Probe by linking an executable, never by running it.
+function(nep_check_jit result)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+    # The probe contains host code only and does not need a GPU architecture.
+    set(CMAKE_CUDA_ARCHITECTURES OFF)
+    set(probe "${CMAKE_CURRENT_SOURCE_DIR}/src/main_nep/common/probe/nep_jit_probe.cu")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${probe}")
+    try_compile(NEP_JIT_PROBE_OK "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/nep_jit_probe" "${probe}"
+        CMAKE_FLAGS "-DCMAKE_CUDA_ARCHITECTURES=OFF"
+        LINK_LIBRARIES ${ARGN}
+        OUTPUT_VARIABLE probe_log)
+    set(${result} "${NEP_JIT_PROBE_OK}" PARENT_SCOPE)
+    unset(NEP_JIT_PROBE_OK CACHE)
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/nep_jit_probe.log" "${probe_log}")
+endfunction()
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(NEP_NVRTC_SUPPORTED FALSE)
     if(CUDAToolkit_VERSION VERSION_GREATER_EQUAL "11.5")
         # CMake 3.24 does not provide the NVRTC static imported targets.
         # Find archives in the selected toolkit, not another CUDA installation.
         find_library(NEP_NVRTC_STATIC NAMES nvrtc_static
             HINTS "${CUDAToolkit_LIBRARY_DIR}" "${CUDAToolkit_TARGET_DIR}/lib"
-            NO_DEFAULT_PATH REQUIRED NO_CACHE)
+            NO_DEFAULT_PATH NO_CACHE)
         find_library(NEP_NVRTC_BUILTINS_STATIC NAMES nvrtc-builtins_static
             HINTS "${CUDAToolkit_LIBRARY_DIR}" "${CUDAToolkit_TARGET_DIR}/lib"
-            NO_DEFAULT_PATH REQUIRED NO_CACHE)
+            NO_DEFAULT_PATH NO_CACHE)
         find_library(NEP_NVPTXCOMPILER_STATIC NAMES nvptxcompiler_static
             HINTS "${CUDAToolkit_LIBRARY_DIR}" "${CUDAToolkit_TARGET_DIR}/lib"
-            NO_DEFAULT_PATH REQUIRED NO_CACHE)
-        target_link_libraries(nep PRIVATE
-            "${NEP_NVRTC_STATIC}" "${NEP_NVRTC_BUILTINS_STATIC}" "${NEP_NVPTXCOMPILER_STATIC}"
-            CUDA::cuda_driver Threads::Threads ${CMAKE_DL_LIBS} rt)
+            NO_DEFAULT_PATH NO_CACHE)
+        if(NEP_NVRTC_STATIC AND NEP_NVRTC_BUILTINS_STATIC AND NEP_NVPTXCOMPILER_STATIC
+                AND TARGET CUDA::cuda_driver)
+            set(NEP_JIT_LIBS
+                "${NEP_NVRTC_STATIC}" "${NEP_NVRTC_BUILTINS_STATIC}" "${NEP_NVPTXCOMPILER_STATIC}"
+                CUDA::cuda_driver Threads::Threads ${CMAKE_DL_LIBS} rt)
+            nep_check_jit(NEP_NVRTC_SUPPORTED ${NEP_JIT_LIBS})
+        endif()
+    endif()
+    if(NEP_NVRTC_SUPPORTED)
+        target_link_libraries(nep PRIVATE ${NEP_JIT_LIBS})
+        set_property(SOURCE src/main_nep/common/nep_compile.cu APPEND PROPERTY COMPILE_DEFINITIONS USE_NEP_JIT)
 
         add_executable(nep_jit_embed EXCLUDE_FROM_ALL src/main_nep/common/embed_nep_jit.cpp)
         set(NEP_JIT_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/src/main_nep/common/nep_jit_sources.txt")
@@ -74,6 +99,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             VERBATIM)
         target_sources(nep PRIVATE "${NEP_JIT_HEADER}")
         target_include_directories(nep BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+        message(STATUS "NEP JIT support enabled")
+    else()
+        message(STATUS "NEP JIT unavailable; building with generic training kernels")
     endif()
 endif()
 
