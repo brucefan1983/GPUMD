@@ -526,6 +526,8 @@ void GCMC_Driver::analyze_run(const RunInput& run_input)
       (tokens[1] == "pimd" || tokens[1] == "pimd_scr" || tokens[1] == "rpmd" ||
        tokens[1] == "trpmd")) {
       PRINT_INPUT_ERROR("mc gcmc cannot be used together with path-integral ensembles.\n");
+    } else if (tokens[0] == "ensemble" && tokens.size() >= 2 && tokens[1] == "ti_nep") {
+      PRINT_INPUT_ERROR("mc gcmc cannot be used together with ensemble ti_nep.\n");
     } else if (tokens[0] == "dump_observer" && tokens.size() >= 2 && tokens[1] == "average") {
       PRINT_INPUT_ERROR("mc gcmc cannot be used together with dump_observer average.\n");
     } else if (tokens[0] == "run") {
