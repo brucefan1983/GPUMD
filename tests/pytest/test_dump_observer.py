@@ -1,12 +1,9 @@
-"""Tests of dump_observer.
+"""Tests of dump_observer and averaged NEP dynamics.
 
-In observe mode, each observer file holds the energy, virial and forces of its potential alone,
+Each observer file holds the energy, virial and forces of its potential alone,
 evaluated at the written positions in the box of the step.
 The stress adds the kinetic tensor to the virial.
 Writing the observers leaves the molecular dynamics run unchanged.
-In average mode, the observer files hold the thermo vector and the per-atom arrays of the run.
-A thermo row counts the atoms of the temperature in the kinetic energy and, under PIMD, holds the
-target temperature of the step.
 """
 import shutil
 import subprocess
@@ -53,11 +50,10 @@ def test_observer_forces_match_single_point(tmp_path, gpumd_command, repeat, ens
     _write_diamond_cell(tmp_path, repeat)
     (tmp_path / 'run.in').write_text(
         f'potential {MODEL_PATH}\n'
-        f'potential {MODEL_PATH}\n'
         'velocity 1500 seed 7\n'
         f'ensemble {ensemble}\n'
         'time_step 1\n'
-        'dump_observer observe 5 5 0 1\n'
+        f'dump_observer 5 5 0 1 {MODEL_PATH}\n'
         'run 5\n'
     )
     result = subprocess.run(
@@ -106,9 +102,9 @@ def _run(directory, gpumd_command, case, number_of_potentials, with_observer):
     shutil.copy(MODEL_PATH, model_paths[0])
     write_scaled_nep_model(MODEL_PATH, model_paths[1])
     model_paths = model_paths[:number_of_potentials]
-    run_in = [f'potential {path.name}' for path in model_paths] + CASES[case]
+    run_in = [f'potential {model_paths[0].name}'] + CASES[case]
     if with_observer:
-        run_in.append('dump_observer observe 1 1 1 1')
+        run_in.append(' '.join(['dump_observer 1 1 1 1', *(p.name for p in model_paths[1:])]))
     # dump_thermo follows dump_observer and writes the thermo vector after the observers have run.
     run_in += ['dump_thermo 1', 'run 20']
     (directory / 'run.in').write_text('\n'.join(run_in) + '\n')
@@ -162,7 +158,7 @@ def test_observer_of_temperature_nep(tmp_path, gpumd_command):
         'velocity 300 seed 1\n'
         'ensemble nvt_ber 300 300 100\n'
         'time_step 1\n'
-        'dump_observer observe 1 1 0 0\n'
+        'dump_observer 1 1 0 0\n'
         'dump_thermo 1\n'
         'run 3\n'
     )
@@ -183,32 +179,35 @@ ROW_CASES = {
 }
 
 
-def _run_rows(directory, gpumd_command, case, observer):
-    """Runs nep_C.txt twice as the potentials and returns the last rows of thermo.out and of the
-    observer file of the main potential."""
+def _run_rows(directory, gpumd_command, case, potential_commands, output):
     groups, keywords = ROW_CASES[case]
     _write_diamond_cell(directory, 2, groupings=[groups])
-    run_in = [f'potential {MODEL_PATH}', f'potential {MODEL_PATH}', 'velocity 300 seed 1']
-    run_in += keywords + ['dump_thermo 5', observer, 'run 10']
+    run_in = [f'potential {MODEL_PATH}', *potential_commands, 'velocity 300 seed 1']
+    run_in += keywords + ['dump_thermo 5', output, 'run 10']
     (directory / 'run.in').write_text('\n'.join(run_in) + '\n')
     subprocess.run([gpumd_command], cwd=directory, check=True, stdout=subprocess.DEVNULL)
-    name = 'observer.out' if 'average' in observer else 'observer0.out'
-    return np.loadtxt(directory / 'thermo.out')[-1], np.loadtxt(directory / name)[-1]
+    return np.loadtxt(directory / 'thermo.out')[-1]
 
 
 @pytest.mark.parametrize('case', list(ROW_CASES))
-def test_average_observer_row_equals_thermo_row(tmp_path, gpumd_command, case):
-    """In average mode, a row of observer.out equals the row of thermo.out of the same step."""
-    thermo, observer = _run_rows(tmp_path, gpumd_command, case, 'dump_observer average 5 5 0 0')
-    assert np.array_equal(observer, thermo)
+def test_average_trajectory_matches_thermo(tmp_path, gpumd_command, case):
+    """Standard trajectory and thermodynamic output describe the same averaged system."""
+    thermo = _run_rows(tmp_path, gpumd_command, case,
+                       [f'potential {MODEL_PATH}', 'potential_mode average'],
+                       'dump_xyz 5 average.xyz precision double')
+    frame = read(tmp_path / 'average.xyz', index=-1)
+    assert frame.get_potential_energy() == approx_tol(thermo[2], TOLERANCES['energy'])
+    assert frame.get_stress() == approx_tol(thermo[3:9] * units.GPa, TOLERANCES['virial'])
+    assert np.asarray(frame.cell).ravel() == pytest.approx(thermo[9:])
 
 
 def test_kinetic_energy_counts_the_atoms_of_the_temperature(tmp_path, gpumd_command):
     """With fixed and moving atoms, the temperature counts neither, and the kinetic energy column
     of thermo.out and of observer0.out is 1.5 * k_B * T times the atoms that the temperature
     counts."""
-    thermo, observer = _run_rows(
-        tmp_path, gpumd_command, 'move_group', 'dump_observer observe 5 5 1 0')
+    thermo = _run_rows(tmp_path, gpumd_command, 'move_group', [],
+                       f'dump_observer 5 5 1 0 {MODEL_PATH}')
+    observer = np.loadtxt(tmp_path / 'observer0.out')[-1]
     number_of_atoms_for_temperature = 64 - 8 - 8
     # columns 0 and 1 are the temperature and the kinetic energy
     for row in (thermo, observer):
@@ -222,41 +221,40 @@ def test_kinetic_energy_counts_the_atoms_of_the_temperature(tmp_path, gpumd_comm
 
 
 def test_pimd_rows_hold_target_temperature_of_the_step(tmp_path, gpumd_command):
-    """Under PIMD with a temperature ramp, the temperature column of thermo.out and of the
-    average-mode observer.out holds the target temperature of the step."""
+    """Averaged PIMD reports the target temperature of the step in thermo.out."""
     _write_diamond_cell(tmp_path, 2, groupings=[ALTERNATING])
-    run_in = [f'potential {MODEL_PATH}', f'potential {MODEL_PATH}', 'velocity 300 seed 1',
-              'ensemble pimd 4 300 400 100', 'time_step 0.5', 'dump_thermo 5',
-              'dump_observer average 5 5 0 0', 'run 10']
+    run_in = [f'potential {MODEL_PATH}', f'potential {MODEL_PATH}', 'potential_mode average',
+              'velocity 300 seed 1', 'ensemble pimd 4 300 400 100', 'time_step 0.5',
+              'dump_thermo 5', 'run 10']
     (tmp_path / 'run.in').write_text('\n'.join(run_in) + '\n')
     subprocess.run([gpumd_command], cwd=tmp_path, check=True, stdout=subprocess.DEVNULL)
     # The target of step k of n is T1 + (T2 - T1) * k / n, with the rows written at k = 4 and 9.
     expected = [340.0, 390.0]
-    for name in ('thermo.out', 'observer.out'):
-        assert np.loadtxt(tmp_path / name)[:, 0] == approx_tol(expected, TOLERANCES['energy'])
+    assert np.loadtxt(tmp_path / 'thermo.out')[:, 0] == approx_tol(expected, TOLERANCES['energy'])
 
 
-def test_average_observer_holds_run_arrays(tmp_path, gpumd_command):
-    """In average mode, observer.xyz holds the energy of the row of observer.out and thermo.out of
-    the same step, and forces that include those of add_force."""
+def test_average_trajectory_includes_added_forces(tmp_path, gpumd_command):
+    """The trajectory contains the average potential energy and forces including add_force."""
     _write_diamond_cell(tmp_path, 2, groupings=[ALTERNATING])
     scaled_model = tmp_path / 'nep_C_scaled.txt'
     write_scaled_nep_model(MODEL_PATH, scaled_model)
-    run_in = [f'potential {MODEL_PATH}', f'potential {scaled_model}'] + CASES['add_force']
-    run_in += ['dump_thermo 5', 'dump_observer average 5 5 0 1', 'run 10']
+    run_in = [f'potential {MODEL_PATH}', f'potential {scaled_model}', 'potential_mode average']
+    run_in += CASES['add_force'] + ['dump_thermo 5', 'dump_xyz 5 average.xyz precision double force',
+                                   'run 10']
     (tmp_path / 'run.in').write_text('\n'.join(run_in) + '\n')
     subprocess.run([gpumd_command], cwd=tmp_path, check=True, stdout=subprocess.DEVNULL)
-    frame = read(tmp_path / 'observer.xyz', index=-1)
+    frame = read(tmp_path / 'average.xyz', index=-1)
     energy = frame.get_potential_energy()
     forces = frame.get_forces()
-    # column 2 is the potential energy
-    for name in ('observer.out', 'thermo.out'):
-        assert np.loadtxt(tmp_path / name)[-1, 2] == approx_tol(energy, TOLERANCES['energy'])
+    assert np.loadtxt(tmp_path / 'thermo.out')[-1, 2] == approx_tol(energy, TOLERANCES['energy'])
+    single_point_energies = []
     single_point_forces = []
     for model in (MODEL_PATH, scaled_model):
         atoms = frame.copy()
         atoms.calc = GPUNEP(str(model), command=gpumd_command)
         single_point_forces.append(atoms.get_forces())
+        single_point_energies.append(atoms.get_potential_energy())
+    assert energy == approx_tol(np.mean(single_point_energies), TOLERANCES['energy'])
     added_forces = forces - np.mean(single_point_forces, axis=0)
     # add_force adds 0.5 eV/Angstrom along x to group 0 and -0.5 eV/Angstrom to group 1.
     expected = np.zeros_like(forces)

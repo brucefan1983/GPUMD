@@ -95,7 +95,8 @@ bool Measure::parse_action(
   std::vector<Group>& group,
   Atom& atom,
   Box& box,
-  const std::string& first_potential_filename)
+  const std::string& first_potential_filename,
+  const RunInput& run_input)
 {
   const int number_of_types = static_cast<int>(atom.type_symbols.size());
   if (tokens[0] == "dump_thermo") {
@@ -154,7 +155,7 @@ bool Measure::parse_action(
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "dump_observer") {
     std::unique_ptr<Action> action;
-    action.reset(new Dump_Observer(tokens, get_potential_evaluator()));
+    action.reset(new Dump_Observer(tokens, atom, run_input, get_potential_evaluator()));
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "dump_shock_nemd") {
     std::unique_ptr<Action> action;
@@ -170,7 +171,7 @@ bool Measure::parse_action(
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "active") {
     std::unique_ptr<Action> action;
-    action.reset(new Active(tokens, get_potential_evaluator()));
+    action.reset(new Active(tokens, atom, run_input, get_potential_evaluator()));
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "compute_extrapolation") {
     std::unique_ptr<Action> action;
@@ -329,7 +330,7 @@ bool Measure::parse_action(
   return true;
 }
 
-PotentialMode Measure::check_compatibility(
+void Measure::check_compatibility(
   const bool adaptive_time_step,
   const Integrate& integrate,
   const std::vector<Group>& group,
@@ -345,7 +346,6 @@ PotentialMode Measure::check_compatibility(
   bool has_mc = false;
   bool has_variable_composition = false;
   bool has_rdf = false;
-  PotentialMode potential_mode = PotentialMode::Observe;
   for (const auto& action : actions_) {
     if (action->action_name == "") {
       printf("Dear developer:\n");
@@ -411,19 +411,20 @@ PotentialMode Measure::check_compatibility(
         }
       }
     }
-    if (action->action_name == "dump_observer") {
+    if (action->action_name == "active" || action->action_name == "dump_observer") {
       if (integrate.get_type() == EnsembleType::TI_NEP) {
-        PRINT_INPUT_ERROR("ensemble ti_nep is incompatible with dump_observer.");
+        PRINT_INPUT_ERROR(
+          ("ensemble ti_nep is incompatible with " + action->action_name + ".").c_str());
       }
-      potential_mode = static_cast<const Dump_Observer&>(*action).get_mode();
+      if (force.get_number_of_potentials() != 1) {
+        PRINT_INPUT_ERROR(
+          (action->action_name + " requires exactly one potential command.").c_str());
+      }
     }
     if (action->action_name == "compute_rdf" || action->action_name == "compute_angular_rdf") {
       has_rdf = true;
     }
     action_names.emplace_back(action->action_name);
-  }
-  if (potential_mode == PotentialMode::Sum && !force.supports_sum()) {
-    PRINT_INPUT_ERROR("dump_observer sum requires short-range energy NEP models without dftd3.");
   }
   if (integrate.get_type() == EnsembleType::TI_NEP && force.get_number_of_potentials() != 1) {
     PRINT_INPUT_ERROR("ensemble ti_nep requires exactly one potential command.");
@@ -452,14 +453,8 @@ PotentialMode Measure::check_compatibility(
       PRINT_INPUT_ERROR(
         "mc is incompatible with thermodynamic integration ensembles within a run.");
     }
-    if (force.get_number_of_potentials() > 1) {
-      if (potential_mode == PotentialMode::Average) {
-        PRINT_INPUT_ERROR(
-          "mc is incompatible with dump_observer average with multiple potentials.");
-      }
-      if (potential_mode == PotentialMode::Sum) {
-        PRINT_INPUT_ERROR("mc is incompatible with dump_observer sum with multiple potentials.");
-      }
+    if (force.get_number_of_potentials() != 1) {
+      PRINT_INPUT_ERROR("mc requires exactly one potential command.");
     }
     for (const auto& action : actions_) {
       const auto& action_name = action->action_name;
@@ -526,7 +521,6 @@ PotentialMode Measure::check_compatibility(
       PRINT_INPUT_ERROR((action_name + " is incompatible with HNEMD/HNEMA within a run.").c_str());
     }
   }
-  return potential_mode;
 }
 
 void Measure::pre_run(
@@ -539,8 +533,7 @@ void Measure::pre_run(
   Box& box,
   Force& force)
 {
-  force.set_multiple_potentials_mode(
-    check_compatibility(adaptive_time_step, integrate, group, force));
+  check_compatibility(adaptive_time_step, integrate, group, force);
   for (auto& action : actions_) {
     action->pre_run(number_of_steps, time_step, integrate, group, atom, box, force);
   }

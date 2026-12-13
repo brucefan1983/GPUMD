@@ -17,7 +17,7 @@ QNEP_INPUTS = {
     'model.xyz': PYTEST_FIXTURES / 'structures/BaTiO3-nat40-rattled.xyz',
     'qnep_mode1_BaTiO3.txt': PYTEST_FIXTURES / 'models/qnep_mode1_BaTiO3.txt',
 }
-OBSERVER_INPUTS = {
+MULTIPLE_NEP_INPUTS = {
     'model.xyz': PYTEST_FIXTURES / 'structures/observer_pbte_250.xyz',
     'PbTe.txt': PYTEST_FIXTURES / 'models/observer_PbTe.txt',
     'PbTe_modified.txt': PYTEST_FIXTURES / 'models/observer_PbTe_modified.txt',
@@ -58,17 +58,17 @@ RESPONSE_ERROR = 'NEP_Response requires model nep_dipole or nep_polarizability.'
             id='kspace_duplicate',
         ),
         pytest.param(
-            OBSERVER_INPUTS,
+            MULTIPLE_NEP_INPUTS,
             'potential PbTe.txt\n'
             'potential PbTe_modified.txt\n'
+            'potential_mode average\n'
             'velocity 1\n'
             'time_step 1\n'
             'ensemble nve\n'
-            'dump_observer observe 1 1 1 1\n'
             'run 2\n',
             'The atomic species and/or the order of the species are not consistent '
             'between the multiple potential',
-            id='dump_observer_species_mismatch',
+            id='multiple_nep_species_mismatch',
         ),
     ],
 )

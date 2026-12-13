@@ -371,7 +371,7 @@ conditions are exercised.
 Potential coverage includes EAM, Tersoff, NEP89, multiple NEPs,
 temperature-dependent NEP, qNEP Ewald/PPPM with charge and BEC consumers, and
 three hybrid ILP paths. Additional cases exercise RDF/angular RDF, active
-learning, observer observe/average modes, dipole and polarizability response
+learning, auxiliary observers, averaged NEP dynamics, dipole and polarizability response
 dumps, fixed/moving atoms, and electric-field consumers. Representative
 outputs are compared between baseline and candidate; interval, threshold,
 output-field, side-effect and independent numerical oracles are checked in

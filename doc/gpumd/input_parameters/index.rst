@@ -15,6 +15,7 @@ See :ref:`run.in <run_in>` for command order and how settings apply to successiv
 
    replicate
    potential
+   potential_mode
    dftd3
    kspace
    velocity

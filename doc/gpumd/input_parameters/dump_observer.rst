@@ -5,83 +5,59 @@
 ``dump_observer``
 =====================
 
-Writes atomistic properties such as positions, velocities and forces for each of the supplied NEP potentials, or for their average or sum, in the `extended XYZ format <https://github.com/libAtoms/extxyz>`_.
+Evaluate one or more NEP models on the same trajectory and write separate thermodynamic and extended XYZ files for each model.
+The model specified by :ref:`potential <kw_potential>` drives the dynamics and is included automatically.
+List any auxiliary models on the ``dump_observer`` line.
 
 Syntax
 ------
 
 .. code::
 
-   dump_observer <mode> <interval_thermo> <interval_exyz> <has_velocity> <has_force>
+   dump_observer <interval_thermo> <interval_exyz> <has_velocity> <has_force> [<nep2> ...]
 
 Parameters
 ----------
 
-``mode`` can be `observe`, `average`, or `sum`.
-``interval_thermo`` parameter is the output interval (number of steps) for writing thermo files.
-``interval_exyz`` parameter is the output interval (number of steps) of writing exyz files.
-``has_velocity`` can be 1 or 0, which means the velocities will or will not be included in the exyz output.
-``has_force`` can be 1 or 0, which means the forces will or will not be included in the exyz output.
+* ``interval_thermo`` and ``interval_exyz`` are the output intervals in MD steps for the thermodynamic and extended XYZ files, respectively.
+* Set ``has_velocity`` and ``has_force`` to 1 to include velocities and forces, respectively, in the extended XYZ files. Set a flag to 0 to omit that quantity.
+* ``nep2``, ``nep3``, ... are the optional filenames of up to 27 auxiliary NEP energy models.
+  Each must cover the active species. GPUMD matches elements by symbol.
 
 Output
 ------
 
-If set to `observe`, the first of the supplied NEP potentials, the main potential, propagates the molecular dynamics run.
-Every potential, the main potential included, is evaluated every `interval_thermo` and `interval_exyz` time steps at the positions written to the files.
-Every `interval_thermo` time steps files in the style of :ref:`thermo.out <thermo_out>` will be written, and every `interval_exyz` time steps extended XYZ-files will be written. The files are named according to the following convention:
+Whenever either output is due, GPUMD evaluates every model at the current positions and cell.
+With just the main model, it writes :ref:`observer.out <observer_out>` and :ref:`observer.xyz <observer_xyz>`.
+With auxiliary models, GPUMD writes the results of the main model to ``observer0.out`` and ``observer0.xyz``.
+The auxiliary models are numbered from 1 in the order listed on the ``dump_observer`` line.
 
-* **.out**: `observer0.out`, `observer1.out`, ..., `observer(N-1).out` for `N` supplied potentials.
-* **.xyz**: `observer0.xyz`, `observer1.xyz`, ..., `observer(N-1).xyz` for `N` supplied potentials.
-* With a single potential, the files are named `observer.out` and `observer.xyz`.
-
-The index of these `observer(index)` files correspond to the index of each potential in the `run.in` file. Thus, `observer0` corresponds to the first potential, `observer1` to the second and so on. In this mode, `observer0` corresponds to the main potential.
 The energy, virial and forces in each file are those of the respective potential alone.
 The `stress` field in the extended XYZ files holds the pressure tensor in eV/Å³, which adds the kinetic contribution of the velocities to the virial of the respective potential.
 The forces exclude those that other keywords add to the atoms, such as `add_force` and `add_efield`.
 Evaluating the potentials leaves the molecular dynamics run unchanged.
 
-In `average` and `sum` modes, all supplied potentials are evaluated at every step and their average or sum propagates the dynamics.
-The `sum` mode requires short-range energy NEP models without DFT-D3.
-In these modes, two files will be written: `observer.out` every `interval_thermo` time steps, and `observer.xyz` every `interval_exyz` time steps.
-`observer.out` holds the thermo vector of the run.
-`observer.xyz` holds the per-atom arrays of the run, and takes its energy and `stress` from the same thermo vector.
-A row of `observer.out` equals the row of :ref:`thermo.out <thermo_out>` of the same step.
-The forces in `observer.xyz` include those that other keywords add to the atoms, such as `add_force` and `add_efield`.
-Under PIMD, the energy and forces in `observer.xyz` are the averages over the beads.
-The virial adds the term of the centroid virial estimator to the average over the beads.
-The `stress` field holds the pressure tensor of the thermo vector, whose kinetic contribution uses the target temperature.
-
 Examples
 --------
 
-Example 1
-^^^^^^^^^
-To use one NEP potential to propagate the MD (`nep0`), and another (`nep1`) to observe thermo properties every 100 steps and write exyz files every 1000 steps, write::
+Use ``A.txt`` to drive the simulation and evaluate both ``A.txt`` and ``B.txt`` every 100 steps.
+Write one extended XYZ frame per model every 1000 steps::
 
-  potential nep0
-  potential nep1
-  ...
-  dump_observer observe 100 1000 1 1
+   potential A.txt
+   velocity 300
+   time_step 1
+   ensemble nve
+   dump_observer 100 1000 1 1 B.txt
+   run 10000
 
-before the :ref:`run keyword <kw_run>`. This will generate four output files, `observer0.xyz`, `observer0.out`, `observer1.xyz` and `observer1.out`, containing thermo properties and positions, velocities and forces as calculated with  `nep0` and `nep1` respectively.
+To evaluate only the main model, omit the auxiliary filenames::
 
-Example 2
-^^^^^^^^^
-To run MD with an average of two NEP potentials, `nep0` and `nep1`, and dump the positions, velocities and forces every 1000 steps, write::
-
-  potential nep0
-  potential nep1
-  ...
-  dump_observer average 100 1000 1 1
-
-before the :ref:`run keyword <kw_run>`. This will generate two output files, `observer.out` containing thermo properties  and `observer.xyz`, containing positions, velocities and forces as calculated with the average of `nep0` and `nep1`. `observer.out` will be written every 100 time steps, and `observer.xyz` every 1000 time steps.
+   dump_observer 100 1000 1 1
 
 Notes
 -----
 
-* Repeat this command before each run that needs it.
-* Every run appends to the output files, named as described above.
-  In `observe` mode, the runs share one `.out` and one `.xyz` file for each potential.
-  In `average` and `sum` modes, they share `observer.out` and `observer.xyz`.
-
-All potentials must have identical runtime type tables after NEP compaction.
+* Repeat this command before each run that needs it. Each run appends to the output files.
+* This command requires one visible GPU and a single NEP energy model as the main potential.
+  Spin models, WPE and :ref:`ti_nep <kw_ensemble_ti_nep>` are not supported.
+* To drive the dynamics with a sum or average of NEP models, use :ref:`potential_mode <kw_potential_mode>`.

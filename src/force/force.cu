@@ -41,7 +41,6 @@ Major contributors:
 #include "force/lj/lj.cuh"
 #include "force/meam/meam.cuh"
 #include "force/molecular/molecular.cuh"
-#include "force/nep/nep.cuh"
 #include "force/nep/nep_multigpu.cuh"
 #include "force/reaxff/reaxff.cuh"
 #include "force/sw/sw.cuh"
@@ -227,6 +226,9 @@ void Force::parse_potential(
     PRINT_INPUT_ERROR("potential should have 1 or 2 parameters.\n");
   }
 
+  if (potential_mode_ != PotentialMode::Unspecified) {
+    PRINT_INPUT_ERROR("All potential commands must precede potential_mode.");
+  }
   const auto model = read_nep_model_if_present(tokens[1], atom);
   const bool is_nep = !model.empty();
   std::unique_ptr<Potential> potential;
@@ -245,10 +247,8 @@ void Force::parse_potential(
     fclose(fid_potential);
   }
 
-  if (potentials_.empty()) {
-    is_short_range_nep_ = model == "nep" && !run_input.contains("dftd3");
-  }
-
+  is_short_range_nep_ =
+    (potentials_.empty() || is_short_range_nep_) && model == "nep" && !run_input.contains("dftd3");
   potentials_.push_back(std::move(potential));
   if (spin_runtime_ && potentials_.size() != 1) {
     PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
@@ -281,7 +281,29 @@ int Force::get_number_of_types(FILE* fid_potential)
   return num_of_types;
 }
 
-void Force::finalize() { multiple_potentials_mode_ = PotentialMode::Observe; }
+void Force::parse_potential_mode(const std::vector<std::string>& tokens)
+{
+  if (tokens.size() != 2 || (tokens[1] != "sum" && tokens[1] != "average")) {
+    PRINT_INPUT_ERROR("potential_mode expects sum or average.");
+  }
+  if (potential_mode_ != PotentialMode::Unspecified) {
+    PRINT_INPUT_ERROR("potential_mode can only appear once.");
+  }
+  if (potentials_.size() < 2) {
+    PRINT_INPUT_ERROR("potential_mode requires at least two potential commands.");
+  }
+  if (tokens[1] == "sum" && !is_short_range_nep_) {
+    PRINT_INPUT_ERROR("potential_mode sum requires short-range energy NEP models without dftd3.");
+  }
+  potential_mode_ = tokens[1] == "sum" ? PotentialMode::Sum : PotentialMode::Average;
+}
+
+void Force::check_potential_mode() const
+{
+  if (potentials_.size() > 1 && potential_mode_ == PotentialMode::Unspecified) {
+    PRINT_INPUT_ERROR("Multiple potentials require potential_mode sum or average.");
+  }
+}
 
 static __device__ bool wrap_fractional(double& s, int periodic, int* image, int index)
 {
@@ -351,28 +373,6 @@ static __global__ void gpu_average_properties(
   }
 }
 
-void Force::set_multiple_potentials_mode(PotentialMode mode) { multiple_potentials_mode_ = mode; }
-
-bool Force::supports_sum() const
-{
-#ifdef GPUMD_WPE_ENABLED
-  return false;
-#else
-  if (!is_short_range_nep_) {
-    return false;
-  }
-  for (const auto& potential : potentials_) {
-    if (
-      potential->is_temperature_dependent() ||
-      (dynamic_cast<const NEP*>(potential.get()) == nullptr &&
-       dynamic_cast<const NEP_MULTIGPU*>(potential.get()) == nullptr)) {
-      return false;
-    }
-  }
-  return true;
-#endif
-}
-
 void Force::set_temperature_range(
   const double temperature1, const double temperature2, const int number_of_steps)
 {
@@ -438,9 +438,8 @@ void Force::compute_potentials(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  const int count = multiple_potentials_mode_ == PotentialMode::Observe ? 1 : potentials_.size();
-  for (int i = 0; i < count; ++i) {
-    potentials_[i]->compute(
+  for (auto& potential : potentials_) {
+    potential->compute(
       number_of_atoms,
       box,
       type,
@@ -451,7 +450,7 @@ void Force::compute_potentials(
       group,
       temperature_);
   }
-  if (multiple_potentials_mode_ == PotentialMode::Average) {
+  if (potential_mode_ == PotentialMode::Average) {
     gpu_average_properties<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
       number_of_atoms,
       potential_per_atom.data(),

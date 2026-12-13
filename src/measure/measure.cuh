@@ -27,7 +27,7 @@ class Force;
 class Group;
 class Integrate;
 class Ensemble;
-enum class PotentialMode;
+class RunInput;
 class Measure
 {
 public:
@@ -37,7 +37,8 @@ public:
     std::vector<Group>& group,
     Atom& atom,
     Box& box,
-    const std::string& first_potential_filename);
+    const std::string& first_potential_filename,
+    const RunInput& run_input);
 
   void pre_run(
     const int number_of_steps,
@@ -100,7 +101,7 @@ public:
     Force& force);
 
 private:
-  PotentialMode check_compatibility(
+  void check_compatibility(
     const bool adaptive_time_step,
     const Integrate& integrate,
     const std::vector<Group>& group,

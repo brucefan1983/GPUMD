@@ -14,23 +14,23 @@
 */
 
 #pragma once
-#include "force/force.cuh"
-#include "integrate/integrate.cuh"
+#include "force/potential.cuh"
 #include "measure/action.cuh"
-#include "model/atom.cuh"
-#include "model/group.cuh"
 #include "utilities/gpu_vector.cuh"
+#include <memory>
 #include <string>
 #include <vector>
-class Box;
 class Potential_Evaluator;
+class RunInput;
 
 class Dump_Observer : public Action
 {
 public:
-  Dump_Observer(const std::vector<std::string>& tokens, Potential_Evaluator& evaluator);
-  void parse(const std::vector<std::string>& tokens);
-  PotentialMode get_mode() const { return mode_; }
+  Dump_Observer(
+    const std::vector<std::string>& tokens,
+    const Atom& atom,
+    const RunInput& run_input,
+    Potential_Evaluator& evaluator);
   void pre_run(
     const int number_of_steps,
     const double time_step,
@@ -59,6 +59,7 @@ public:
     Box& box) override;
 
 private:
+  void parse(const std::vector<std::string>& tokens);
   int dump_interval_thermo_ = 1;
   int dump_interval_exyz_ = 1;
   int has_velocity_ = 0;
@@ -69,7 +70,7 @@ private:
   GPU_Vector<double> gpu_total_virial_;
   std::vector<double> cpu_total_virial_;
   Potential_Evaluator& evaluator_;
-  PotentialMode mode_ = PotentialMode::Observe;
+  std::vector<std::unique_ptr<Potential>> auxiliary_potentials_;
   void output_line2(
     const double time,
     const Box& box,

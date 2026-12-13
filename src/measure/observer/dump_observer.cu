@@ -18,10 +18,12 @@ Dump energy/force/virial with all loaded potentials at a given interval.
 Major contributors:
   Eric Lindgren: Initial implementation.
   Paul Erhart: Potential comparisons without changing the MD state.
-  Zheyong Fan: Shared potential evaluation.
+  Zheyong Fan: Independent auxiliary models and shared potential evaluation.
 --------------------------------------------------------------------------------------------------*/
 
 #include "dump_observer.cuh"
+#include "force/force.cuh"
+#include "integrate/integrate.cuh"
 #include "measure/dump/dump_thermo.cuh"
 #include "measure/parse_utilities.cuh"
 #include "model/box.cuh"
@@ -56,10 +58,15 @@ static __global__ void gpu_sum(const int N, const double* g_data, double* g_data
   }
 }
 
-Dump_Observer::Dump_Observer(const std::vector<std::string>& tokens, Potential_Evaluator& evaluator)
+Dump_Observer::Dump_Observer(
+  const std::vector<std::string>& tokens,
+  const Atom& atom,
+  const RunInput& run_input,
+  Potential_Evaluator& evaluator)
   : evaluator_(evaluator)
 {
   parse(tokens);
+  auxiliary_potentials_ = load_observer_potentials(tokens, 5, atom, run_input);
   action_name = "dump_observer";
 }
 
@@ -68,25 +75,16 @@ void Dump_Observer::parse(const std::vector<std::string>& tokens)
   const int num_param = tokens.size();
   printf("Dump observer.\n");
 
-  if (num_param != 6) {
-    PRINT_INPUT_ERROR("dump_observer should have 5 parameters.");
+  if (num_param < 5) {
+    PRINT_INPUT_ERROR("dump_observer requires two intervals and two output flags.");
   }
-  if (tokens[1] == "observe") {
-    mode_ = PotentialMode::Observe;
-  } else if (tokens[1] == "average") {
-    mode_ = PotentialMode::Average;
-  } else if (tokens[1] == "sum") {
-    mode_ = PotentialMode::Sum;
-  } else {
-    PRINT_INPUT_ERROR("observer mode should be 'observe', 'average', or 'sum'");
-  }
-  if (!is_valid_int(tokens[2], &dump_interval_thermo_)) {
+  if (!is_valid_int(tokens[1], &dump_interval_thermo_)) {
     PRINT_INPUT_ERROR("dump interval thermo should be an integer.");
   }
   if (dump_interval_thermo_ <= 0) {
     PRINT_INPUT_ERROR("dump interval thermo should > 0.");
   }
-  if (!is_valid_int(tokens[3], &dump_interval_exyz_)) {
+  if (!is_valid_int(tokens[2], &dump_interval_exyz_)) {
     PRINT_INPUT_ERROR("dump interval exyz should be an integer.");
   }
   if (dump_interval_exyz_ <= 0) {
@@ -96,7 +94,7 @@ void Dump_Observer::parse(const std::vector<std::string>& tokens)
   printf("    .out every %d steps.\n", dump_interval_thermo_);
   printf("    .exyz every %d steps.\n", dump_interval_exyz_);
 
-  if (!is_valid_int(tokens[4], &has_velocity_)) {
+  if (!is_valid_int(tokens[3], &has_velocity_)) {
     PRINT_INPUT_ERROR("has_velocity should be an integer.");
   }
   if (has_velocity_ == 0) {
@@ -105,7 +103,7 @@ void Dump_Observer::parse(const std::vector<std::string>& tokens)
     printf("    with velocity data.\n");
   }
 
-  if (!is_valid_int(tokens[5], &has_force_)) {
+  if (!is_valid_int(tokens[4], &has_force_)) {
     PRINT_INPUT_ERROR("has_force should be an integer.");
   }
   if (has_force_ == 0) {
@@ -113,27 +111,12 @@ void Dump_Observer::parse(const std::vector<std::string>& tokens)
   } else {
     printf("    with force data.\n");
   }
-
-  if (mode_ == PotentialMode::Observe) {
-    printf(
-      "    evaluate all potentials, dumping .out every %d and .exyz every %d steps.\n",
-      dump_interval_thermo_,
-      dump_interval_exyz_);
-  } else {
-    printf(
-      "    use the %s in the molecular dynamics run, and dump .out every %d and "
-      ".exyz every %d steps.\n",
-      mode_ == PotentialMode::Average ? "average potential" : "sum of the potentials",
-      dump_interval_thermo_,
-      dump_interval_exyz_);
-  }
 }
 
 void Dump_Observer::pre_run(
-  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
-  const int number_of_files =
-    mode_ == PotentialMode::Observe ? force.get_number_of_potentials() : 1;
+  const int number_of_files = 1 + auxiliary_potentials_.size();
   for (int i = 0; i < number_of_files; i++) {
     const std::string file_number = (number_of_files == 1) ? "" : std::to_string(i);
     std::string exyz_filename = "observer" + file_number + ".xyz";
@@ -146,9 +129,7 @@ void Dump_Observer::pre_run(
   if (has_force_) {
     cpu_force_per_atom_.resize(atom.number_of_atoms * 3);
   }
-  if (mode_ == PotentialMode::Observe) {
-    evaluator_.resize(atom.number_of_atoms);
-  }
+  evaluator_.resize(atom.number_of_atoms);
 }
 
 void Dump_Observer::end_of_step(
@@ -159,7 +140,7 @@ void Dump_Observer::end_of_step(
   std::vector<Group>& group,
   Atom& atom,
   Box& box,
-  GPU_Vector<double>& thermo,
+  GPU_Vector<double>&,
   Force& force)
 {
   const bool write_thermo_now = (step + 1) % dump_interval_thermo_ == 0;
@@ -171,43 +152,29 @@ void Dump_Observer::end_of_step(
     integrate.get_number_of_atoms_for_temperature(atom.number_of_atoms, group);
   const double temperature_target = integrate.get_target_temperature_of_step();
 
-  if (mode_ == PotentialMode::Observe) {
-    const int number_of_potentials = force.get_number_of_potentials();
-    const auto& positions = evaluator_.prepare_positions(force, box, atom);
-    for (int potential_index = 0; potential_index < number_of_potentials; potential_index++) {
-      evaluator_.compute(
-        force.get_potential(potential_index), box, positions, atom, group, force.get_temperature());
-      evaluator_.find_thermo(integrate, box, atom, group);
-      if (write_exyz_now) {
-        write_exyz(
-          global_time,
-          box,
-          atom,
-          evaluator_.get_force_per_atom(),
-          evaluator_.get_virial_per_atom(),
-          evaluator_.get_thermo(),
-          potential_index);
-      }
-      if (write_thermo_now) {
-        // Ensemble::find_thermo stores the temperature, also under PIMD.
-        write_thermo_row(
-          thermo_files_[potential_index],
-          evaluator_.get_thermo(),
-          false,
-          temperature_target,
-          number_of_atoms_for_temperature,
-          box);
-      }
-    }
-  } else {
+  const int number_of_potentials = 1 + auxiliary_potentials_.size();
+  const auto& positions = evaluator_.prepare_positions(force, box, atom);
+  for (int potential_index = 0; potential_index < number_of_potentials; potential_index++) {
+    Potential& potential =
+      potential_index == 0 ? force.get_potential(0) : *auxiliary_potentials_[potential_index - 1];
+    evaluator_.compute(potential, box, positions, atom, group, force.get_temperature());
+    evaluator_.find_thermo(integrate, box, atom, group);
     if (write_exyz_now) {
-      write_exyz(global_time, box, atom, atom.force_per_atom, atom.virial_per_atom, thermo, 0);
+      write_exyz(
+        global_time,
+        box,
+        atom,
+        evaluator_.get_force_per_atom(),
+        evaluator_.get_virial_per_atom(),
+        evaluator_.get_thermo(),
+        potential_index);
     }
     if (write_thermo_now) {
+      // Ensemble::find_thermo stores the temperature, also under PIMD.
       write_thermo_row(
-        thermo_files_[0],
-        thermo,
-        is_pimd(integrate.get_type()),
+        thermo_files_[potential_index],
+        evaluator_.get_thermo(),
+        false,
         temperature_target,
         number_of_atoms_for_temperature,
         box);

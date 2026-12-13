@@ -5,28 +5,25 @@
 ``active``
 =====================
 
-Run on-the-fly active learning, based on committee uncertainty estimates over a group of supplied NEP potentials.
-It requires at least two potentials, and every potential must be a NEP potential.
-GPUMD stops with an input error otherwise.
-The first potential specified in :ref:`run.in <run_in>` is the main potential.
-The main potential propagates the molecular dynamics simulation.
-With `dump_observer` in `average` or `sum` mode, the average or sum of the potentials propagates it instead.
+Select structures for active learning using the force uncertainty of a committee of NEP models.
+The model specified by :ref:`potential <kw_potential>` drives the dynamics and is automatically included in the committee.
+The auxiliary models listed on the ``active`` line contribute only to the uncertainty estimate.
 
 Syntax
 ------
 
 .. code::
 
-   active <interval> <has_velocity> <has_force> <has_uncertainty> <threshold>
+   active <interval> <has_velocity> <has_force> <has_uncertainty> <threshold> <nep2> [<nep3> ...]
 
 Parameters
 ----------
 
-``interval`` is the interval (number of steps) between checking the uncertainty. If set to 1, the uncertainty will be computed for every step of the MD simulation.
-``has_velocity`` can be 1 or 0, which means the velocities will or will not be included in the exyz output.
-``has_force`` can be 1 or 0, which means the forces will or will not be included in the exyz output.
-``has_uncertainty`` can be 1 or 0, which means the per atom uncertainties will or will not be included in the exyz output.
-``threshold`` is a non-negative float, and corresponds to the threshold :math:`\delta` in units of eV/Å.
+* ``interval`` is the number of MD steps between uncertainty checks.
+* Set ``has_velocity``, ``has_force`` and ``has_uncertainty`` to 1 to include velocities, forces and per-atom uncertainties, respectively, in ``active.xyz``. Set a flag to 0 to omit that quantity.
+* ``threshold`` is the non-negative force uncertainty threshold :math:`\delta` in eV/Å.
+* ``nep2``, ``nep3``, ... are the filenames of 1 to 26 auxiliary NEP energy models.
+  Each must cover the active species. GPUMD matches elements by symbol.
 
 Output
 ------
@@ -43,24 +40,21 @@ Checking the uncertainty leaves the trajectory of the molecular dynamics run unc
 Examples
 --------
 
-Example 1
-^^^^^^^^^
-To run on-the-fly active learning using a committee of 5 NEP potentials, checking if the uncertainty exceeds 0.01 eV/Å every tenth MD step, write::
+Check a committee of five models every ten steps and save structures with a force uncertainty above 0.01 eV/Å::
 
-  potential nep0
-  potential nep1
-  potential nep2
-  potential nep3
-  potential nep4
-  ...
-  active 10 1 1 1 0.01
-
-before the :ref:`run keyword <kw_run>`. This will generate two output files, `active.xyz` and `active.out`.
+   potential nep0
+   velocity 300
+   time_step 1
+   ensemble nve
+   active 10 1 1 1 0.01 nep1 nep2 nep3 nep4
+   run 10000
 
 Notes
 -----
 
-* Repeat this command before each run that needs it.
+* Repeat this command before each run that needs it. You can use a different set of auxiliary models for :ref:`dump_observer <kw_dump_observer>` in the same run.
+* This command requires one visible GPU and a single NEP energy model as the main potential.
+  Spin models, WPE and :ref:`ti_nep <kw_ensemble_ti_nep>` are not supported.
 * If the system has exploded, unphysical structures may be saved since no upper bound is set on the uncertainty :math:`\sigma_f`.
   Ensure that the resulting structures in `active.xyz` are physical.
 

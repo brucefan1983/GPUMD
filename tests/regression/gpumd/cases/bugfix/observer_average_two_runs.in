@@ -1,11 +1,13 @@
 replicate 2 2 2
 potential C_2022_NEP4.txt
 potential C_2022_NEP4_MODIFIED.txt
+potential_mode average
 velocity 300 seed 20260920
 time_step 0.1
 
 ensemble nve
-dump_observer average 1 1 0 1
+dump_thermo 1
+dump_xyz 1 average.xyz precision double force
 run 1
 
 ensemble nve
