@@ -14,22 +14,20 @@
 */
 
 #pragma once
-#include "force/force.cuh"
-#include "integrate/integrate.cuh"
 #include "measure/action.cuh"
-#include "model/atom.cuh"
-#include "model/group.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
 class Box;
+class Atom;
+class Group;
+class Force;
+class Potential_Evaluator;
 
-class Dump_Observer : public Action
+class Active : public Action
 {
 public:
-  Dump_Observer(const std::vector<std::string>& tokens);
-  void parse(const std::vector<std::string>& tokens);
-  PotentialMode get_mode() const { return mode_; }
+  Active(const std::vector<std::string>& tokens, Potential_Evaluator& evaluator);
   void pre_run(
     const int number_of_steps,
     const double time_step,
@@ -58,32 +56,19 @@ public:
     Box& box) override;
 
 private:
-  int dump_interval_thermo_ = 1;
-  int dump_interval_exyz_ = 1;
+  int check_interval_ = 1;
   int has_velocity_ = 0;
   int has_force_ = 0;
-  std::vector<FILE*> exyz_files_;
-  std::vector<FILE*> thermo_files_;
-  std::vector<double> cpu_force_per_atom_;
+  int has_uncertainty_ = 0;
+  double threshold_ = 0.0;
+  FILE* exyz_file_ = nullptr;
+  FILE* out_file_ = nullptr;
+  std::vector<double> cpu_uncertainty_;
   GPU_Vector<double> gpu_total_virial_;
-  std::vector<double> cpu_total_virial_;
-  GPU_Vector<double> observer_potential_per_atom_;
-  GPU_Vector<double> observer_force_per_atom_;
-  GPU_Vector<double> observer_virial_per_atom_;
-  GPU_Vector<double> observer_thermo_;
-  PotentialMode mode_ = PotentialMode::Observe;
-  void output_line2(
-    const double time,
-    const Box& box,
-    GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& gpu_thermo,
-    FILE* fid_);
-  void write_exyz(
-    const double global_time,
-    const Box& box,
-    Atom& atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& gpu_thermo,
-    const int file_index);
+  GPU_Vector<double> mean_force_;
+  GPU_Vector<double> squared_force_deviation_sum_;
+  GPU_Vector<double> gpu_uncertainty_;
+  Potential_Evaluator& evaluator_;
+  void parse(const std::vector<std::string>& tokens);
+  void write_frame(const double global_time, const Box& box, Atom& atom, const double uncertainty);
 };

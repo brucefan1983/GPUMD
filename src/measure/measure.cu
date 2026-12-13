@@ -20,7 +20,6 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "active.cuh"
 #include "add_efield.cuh"
 #include "add_force.cuh"
 #include "add_indenter.cuh"
@@ -44,7 +43,6 @@ Major contributors:
 #include "measure/dump/dump_cg.cuh"
 #include "measure/dump/dump_dipole.cuh"
 #include "measure/dump/dump_netcdf.cuh"
-#include "measure/dump/dump_observer.cuh"
 #include "measure/dump/dump_polarizability.cuh"
 #include "measure/dump/dump_restart.cuh"
 #include "measure/dump/dump_shock_nemd.cuh"
@@ -52,6 +50,8 @@ Major contributors:
 #include "measure/dump/dump_xyz.cuh"
 #include "measure/enhanced_sampling/enhanced_sampling.cuh"
 #include "measure/extrapolation/extrapolation.cuh"
+#include "measure/observer/active.cuh"
+#include "measure/observer/dump_observer.cuh"
 #include "measure/structure/adf.cuh"
 #include "measure/structure/angular_rdf.cuh"
 #include "measure/structure/cluster.cuh"
@@ -80,6 +80,14 @@ Major contributors:
 #include <string>
 #include <utility>
 #include <vector>
+
+Potential_Evaluator& Measure::get_potential_evaluator()
+{
+  if (!potential_evaluator_) {
+    potential_evaluator_ = std::make_unique<Potential_Evaluator>();
+  }
+  return *potential_evaluator_;
+}
 
 bool Measure::parse_action(
   const std::vector<std::string>& tokens,
@@ -146,7 +154,7 @@ bool Measure::parse_action(
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "dump_observer") {
     std::unique_ptr<Action> action;
-    action.reset(new Dump_Observer(tokens));
+    action.reset(new Dump_Observer(tokens, get_potential_evaluator()));
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "dump_shock_nemd") {
     std::unique_ptr<Action> action;
@@ -162,7 +170,7 @@ bool Measure::parse_action(
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "active") {
     std::unique_ptr<Action> action;
-    action.reset(new Active(tokens));
+    action.reset(new Active(tokens, get_potential_evaluator()));
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "compute_extrapolation") {
     std::unique_ptr<Action> action;
@@ -558,6 +566,7 @@ void Measure::post_run(
     action->post_run(number_of_steps, time_step, integrate, atom, box);
   }
   actions_.clear();
+  potential_evaluator_.reset();
 }
 
 void Measure::end_of_step(

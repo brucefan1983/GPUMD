@@ -19,13 +19,14 @@ Major contributors:
   Eric Lindgren: Initial implementation.
   Daniel Hedman: Per-atom force-uncertainty output.
   Paul Erhart: Stable force uncertainty without changing the MD state.
+  Zheyong Fan: Shared potential evaluation.
 --------------------------------------------------------------------------------------------------*/
 
 #include "active.cuh"
 #include "force/force.cuh"
-#include "integrate/integrate.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
+#include "potential_evaluator.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -94,7 +95,8 @@ static __global__ void compute_uncertainty(
   }
 }
 
-Active::Active(const std::vector<std::string>& tokens)
+Active::Active(const std::vector<std::string>& tokens, Potential_Evaluator& evaluator)
+  : evaluator_(evaluator)
 {
   parse(tokens);
   action_name = "active";
@@ -167,11 +169,7 @@ void Active::pre_run(
   squared_force_deviation_sum_.resize(atom.number_of_atoms * 3);
   gpu_uncertainty_.resize(atom.number_of_atoms);
   cpu_uncertainty_.resize(atom.number_of_atoms);
-  active_potential_per_atom_.resize(atom.number_of_atoms);
-  active_force_per_atom_.resize(atom.number_of_atoms * 3);
-  active_virial_per_atom_.resize(atom.number_of_atoms * 9);
-  // Ensemble::find_thermo writes T, U and the six components of the stress.
-  active_thermo_.resize(8);
+  evaluator_.resize(atom.number_of_atoms);
 }
 
 void Active::end_of_step(
@@ -189,28 +187,19 @@ void Active::end_of_step(
     return;
 
   const int number_of_potentials = force.get_number_of_potentials();
-  const auto& positions = force.prepare_observer_positions(box, atom);
+  const auto& positions = evaluator_.prepare_positions(force, box, atom);
   const int number_of_atoms = atom.number_of_atoms;
   mean_force_.fill(0.0);
   squared_force_deviation_sum_.fill(0.0);
 
-  // Every potential is evaluated into scratch arrays, which leaves the per-atom arrays and the
-  // thermo vector of the run unchanged.
   // Potential 0 is evaluated last and leaves its properties in the scratch arrays for active.xyz.
   for (int potential_index = number_of_potentials - 1; potential_index >= 0; potential_index--) {
-    force.compute_potential(
-      potential_index,
-      box,
-      positions,
-      atom,
-      group,
-      active_potential_per_atom_,
-      active_force_per_atom_,
-      active_virial_per_atom_);
+    evaluator_.compute(
+      force.get_potential(potential_index), box, positions, atom, group, force.get_temperature());
     accumulate_force_statistics<<<(3 * number_of_atoms - 1) / 128 + 1, 128>>>(
       3 * number_of_atoms,
       number_of_potentials - potential_index,
-      active_force_per_atom_.data(),
+      evaluator_.get_force_per_atom().data(),
       mean_force_.data(),
       squared_force_deviation_sum_.data());
     GPU_CHECK_KERNEL
@@ -230,14 +219,7 @@ void Active::end_of_step(
   fprintf(out_file_, "%20.10e%20.10e\n", global_time * TIME_UNIT_CONVERSION, uncertainty);
   fflush(out_file_);
   if (std::isnan(uncertainty) || uncertainty > threshold_) {
-    integrate.find_thermo(
-      box.get_volume(),
-      group,
-      atom.mass,
-      active_potential_per_atom_,
-      atom.velocity_per_atom,
-      active_virial_per_atom_,
-      active_thermo_);
+    evaluator_.find_thermo(integrate, box, atom, group);
     write_frame(global_time, box, atom, uncertainty);
   }
 }
@@ -255,11 +237,12 @@ void Active::write_frame(
   }
   std::vector<double> cpu_force(has_force_ ? number_of_atoms * 3 : 0);
   if (has_force_) {
-    active_force_per_atom_.copy_to_host(cpu_force.data());
+    evaluator_.get_force_per_atom().copy_to_host(cpu_force.data());
   }
   double cpu_thermo[8];
-  active_thermo_.copy_to_host(cpu_thermo);
-  gpu_sum<<<6, 1024>>>(number_of_atoms, active_virial_per_atom_.data(), gpu_total_virial_.data());
+  evaluator_.get_thermo().copy_to_host(cpu_thermo);
+  gpu_sum<<<6, 1024>>>(
+    number_of_atoms, evaluator_.get_virial_per_atom().data(), gpu_total_virial_.data());
   GPU_CHECK_KERNEL
   double cpu_total_virial[6];
   gpu_total_virial_.copy_to_host(cpu_total_virial);
