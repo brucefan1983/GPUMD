@@ -45,21 +45,6 @@ static __global__ void gpu_add_nep2_force(
   }
 }
 
-static __global__ void initialize_properties(
-  int N, double* g_fx, double* g_fy, double* g_fz, double* g_pe, double* g_virial)
-{
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 < N) {
-    g_fx[n1] = 0.0;
-    g_fy[n1] = 0.0;
-    g_fz[n1] = 0.0;
-    g_pe[n1] = 0.0;
-    for (int d = 0; d < 9; ++d) {
-      g_virial[n1 + d * N] = 0.0;
-    }
-  }
-}
-
 static __global__ void gpu_get_pe_sum(const int N, double* pe)
 {
   //<<<1, 1024>>>
@@ -309,26 +294,15 @@ void Ensemble_TI_Nep::compute2(
     potentials_checked_ = true;
   }
 
-  const int N = atoms.number_of_atoms;
-  initialize_properties<<<(N - 1) / 128 + 1, 128>>>(
-    N,
-    force_nep2_.data(),
-    force_nep2_.data() + N,
-    force_nep2_.data() + N * 2,
-    potential_nep2_.data(),
-    virial_nep2_.data());
-  GPU_CHECK_KERNEL
-
-  force.get_potential(1).compute(
-    atoms.number_of_atoms,
+  force.compute_potential(
+    1,
     box,
-    atoms.type,
     atoms.position_per_atom,
+    atoms,
+    group,
     potential_nep2_,
     force_nep2_,
-    virial_nep2_,
-    group,
-    0.0f);
+    virial_nep2_);
 
   find_lambda(step, box, group, atoms, thermo);
   add_nep2_force(atoms);
