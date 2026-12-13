@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "force/force.cuh"
+#include "force/potential.cuh"
 #include "integrate/ensemble_lan.cuh"
 #include "integrate/langevin_utilities.cuh"
 #include "model/box.cuh"
@@ -22,13 +22,17 @@
 #include "utilities/error.cuh"
 #include "utilities/read_file.cuh"
 #include <math.h>
+#include <memory>
 #include <string>
 #include <vector>
+
+class RunInput;
 
 class Ensemble_TI_Nep : public Ensemble_LAN
 {
 public:
-  Ensemble_TI_Nep(const std::vector<std::string>& tokens);
+  Ensemble_TI_Nep(
+    const std::vector<std::string>& tokens, const Atom& atom, const RunInput& run_input);
   ~Ensemble_TI_Nep(void) override;
 
   void finalize_run(const Atom& atom, const Box& box) override;
@@ -72,7 +76,7 @@ protected:
   double pe_, pe_nep2_;
   double F_diff_ = 0; // Helmholtz free energy difference F(NEP1) - F(NEP2) (eV/atom)
   bool auto_switch_ = true;
-  bool potentials_checked_ = false;
+  std::unique_ptr<Potential> nep2_;
   // per-atom properties computed with the second potential
   GPU_Vector<double> potential_nep2_;
   GPU_Vector<double> force_nep2_;

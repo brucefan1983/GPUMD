@@ -339,7 +339,7 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
   } else if (tokens[0] == "velocity_ramp") {
     parse_velocity_ramp(tokens);
   } else if (tokens[0] == "ensemble") {
-    integrate_.parse_ensemble(tokens, atom_, box_, group_, force_);
+    integrate_.parse_ensemble(tokens, atom_, box_, group_, force_, run_input);
   } else if (tokens[0] == "time_step") {
     parse_time_step(tokens);
   } else if (tokens[0] == "correct_velocity") {

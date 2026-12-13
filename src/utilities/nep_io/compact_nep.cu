@@ -125,11 +125,8 @@ static std::string get_compact_filename(const int file_index)
   return compact_filename;
 }
 
-static bool make_compact_model_file(
-  const std::string& filename,
-  const std::vector<std::string>& active_species,
-  const int file_index,
-  CompactPotentialFile& file)
+static bool
+make_compact_model_file(const std::string& filename, const std::vector<std::string>& active_species)
 {
   std::ifstream input(filename);
   NEP_File document;
@@ -145,7 +142,7 @@ static bool make_compact_model_file(
   if (!model.compact(active_species, document, error)) {
     PRINT_INPUT_ERROR(error.c_str());
   }
-  const std::string compact_filename = get_compact_filename(file_index);
+  const std::string compact_filename = get_compact_filename(compact_files.size());
   std::ofstream output(compact_filename);
   if (!document.write(output, error)) {
     output.close();
@@ -157,9 +154,10 @@ static bool make_compact_model_file(
     std::remove(compact_filename.c_str());
     PRINT_INPUT_ERROR("Cannot write the compact NEP potential file.");
   }
-  file.original = filename;
-  file.compact = compact_filename;
-  file.rc_radial = *std::max_element(model.rc_radial.begin(), model.rc_radial.end());
+  compact_files.push_back(
+    {filename,
+     compact_filename,
+     *std::max_element(model.rc_radial.begin(), model.rc_radial.end())});
   return true;
 }
 
@@ -206,12 +204,10 @@ void prepare_compact_nep_files(
       !NEP_File::is_nep_header(get_potential_header(potential_files[n]).front())) {
       continue;
     }
-    CompactPotentialFile file;
-    if (!make_compact_model_file(potential_files[n], compact_species, n, file)) {
+    if (!make_compact_model_file(potential_files[n], compact_species)) {
       remove_compact_nep_files();
       return;
     }
-    compact_files.push_back(file);
   }
 
   for (int& type : types) {
@@ -233,6 +229,25 @@ std::string get_compact_nep_filename(const std::string& filename)
     }
   }
   return filename;
+}
+
+std::string prepare_auxiliary_nep_file(
+  const std::string& filename, const std::vector<std::string>& active_species)
+{
+  const auto existing = get_compact_nep_filename(filename);
+  if (existing != filename) {
+    return existing;
+  }
+  const auto header = get_potential_header(filename);
+  if (
+    !NEP_File::is_nep_header(header.front()) ||
+    std::equal(header.begin() + 2, header.end(), active_species.begin(), active_species.end())) {
+    return filename;
+  }
+  if (!make_compact_model_file(filename, active_species)) {
+    PRINT_INPUT_ERROR("Cannot prepare the auxiliary NEP model.");
+  }
+  return compact_files.back().compact;
 }
 
 // Long-range parameters must retain the cutoff of the full, uncompressed model.

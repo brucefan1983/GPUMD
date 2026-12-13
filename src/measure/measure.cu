@@ -404,6 +404,9 @@ PotentialMode Measure::check_compatibility(
       }
     }
     if (action->action_name == "dump_observer") {
+      if (integrate.get_type() == EnsembleType::TI_NEP) {
+        PRINT_INPUT_ERROR("ensemble ti_nep is incompatible with dump_observer.");
+      }
       potential_mode = static_cast<const Dump_Observer&>(*action).get_mode();
     }
     if (action->action_name == "compute_rdf" || action->action_name == "compute_angular_rdf") {
@@ -414,10 +417,8 @@ PotentialMode Measure::check_compatibility(
   if (potential_mode == PotentialMode::Sum && !force.supports_sum()) {
     PRINT_INPUT_ERROR("dump_observer sum requires short-range energy NEP models without dftd3.");
   }
-  if (
-    potential_mode != PotentialMode::Observe && force.get_number_of_potentials() > 1 &&
-    integrate.get_type() == EnsembleType::TI_NEP) {
-    PRINT_INPUT_ERROR("ensemble ti_nep is incompatible with dump_observer average or sum.");
+  if (integrate.get_type() == EnsembleType::TI_NEP && force.get_number_of_potentials() != 1) {
+    PRINT_INPUT_ERROR("ensemble ti_nep requires exactly one potential command.");
   }
   if (has_variable_composition && has_rdf) {
     PRINT_INPUT_ERROR("compute_rdf and compute_angular_rdf require fixed species populations "

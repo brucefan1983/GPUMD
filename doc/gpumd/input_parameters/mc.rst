@@ -104,11 +104,11 @@ The final structure of each sub-run is passed to the trials through the file ``g
 The original ``model.xyz`` is kept as ``model.xyz.original``, and ``model.xyz`` holds the structure after the last trials when the run finishes.
 The run stops with an error if ``model.xyz.original`` or ``gcmc_subrun.xyz`` already exists, so that existing files are not overwritten.
 
-* The ``mc gcmc`` line can appear anywhere in :ref:`run.in <run_in>`, and any ensemble except the path-integral ensembles can be used for the :term:`MD` part.
+* The ``mc gcmc`` line can appear anywhere in :ref:`run.in <run_in>`.
 * :ref:`run.in <run_in>` must contain exactly one ``run`` keyword, and its number of steps must be a multiple of ``md_steps``.
 * The commands that act when they are read, i.e., :ref:`replicate <kw_replicate>`, :ref:`change_box <kw_change_box>`, :ref:`minimize <kw_minimize>`, :ref:`compute_phonon <kw_compute_phonon>`, :ref:`compute_hessian <kw_compute_hessian>`, :ref:`compute_cohesive <kw_compute_cohesive>`, :ref:`compute_elastic <kw_compute_elastic>`, and :ref:`velocity_ramp <kw_velocity_ramp>`, are executed only in the first sub-run and must appear before ``run``.
 * If the target temperature or pressure of the :ref:`standard <kw_ensemble_standard>`, :ref:`QTB <kw_ensemble_qtb>`, or :ref:`MTTK <kw_ensemble_mttk>` ensemble changes during the run (``T_1`` to ``T_2``, or ``p_1`` to ``p_2``), the targets of each sub-run are set so that they change linearly over the whole run.
-* ``mc gcmc`` cannot be combined with other ``mc`` lines, with :ref:`deposit <kw_deposit>`, with :ref:`add_indenter <kw_add_indenter>`, with :ref:`dump_netcdf <kw_dump_netcdf>`, with the :ref:`path-integral ensembles <kw_ensemble_pimd>` (``pimd``, ``pimd_scr``, ``rpmd``, and ``trpmd``), with the ``average`` mode of :ref:`dump_observer <kw_dump_observer>`, or with spin models.
+* ``mc gcmc`` cannot be combined with other ``mc`` lines, with :ref:`deposit <kw_deposit>`, with :ref:`add_indenter <kw_add_indenter>`, with :ref:`dump_netcdf <kw_dump_netcdf>`, with :ref:`ti_nep <kw_ensemble_ti_nep>`, with the :ref:`path-integral ensembles <kw_ensemble_pimd>` (``pimd``, ``pimd_scr``, ``rpmd``, and ``trpmd``), with the ``average`` mode of :ref:`dump_observer <kw_dump_observer>`, or with spin models.
 * The box must be periodic in all directions.
 * The trials use the first :ref:`potential <kw_potential>` in :ref:`run.in <run_in>`, which is also the potential that propagates the :term:`MD`.
 * Without ``group``, inserted atoms belong to group 0 of every grouping method, so keywords that act on group 0, such as :ref:`fix <kw_fix>` and :ref:`move <kw_move>`, also act on them.
