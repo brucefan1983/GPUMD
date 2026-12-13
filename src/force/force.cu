@@ -500,7 +500,7 @@ const GPU_Vector<double>& Force::prepare_observer_positions(Box& box, const Atom
   return observer_positions_;
 }
 
-void Force::compute_observer_potential(
+void Force::compute_potential(
   const int potential_index,
   Box& box,
   const GPU_Vector<double>& position_per_atom,
@@ -529,7 +529,7 @@ void Force::compute_observer_potential(
     force_per_atom,
     virial_per_atom,
     group,
-    temperature_);
+    potential.is_temperature_dependent() ? temperature_ : 0.0f);
 }
 
 void Force::compute_potentials(

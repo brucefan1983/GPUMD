@@ -57,7 +57,7 @@ public:
 
   const GPU_Vector<double>& prepare_observer_positions(Box& box, const Atom& atom);
 
-  void compute_observer_potential(
+  void compute_potential(
     const int potential_index,
     Box& box,
     const GPU_Vector<double>& position_per_atom,
