@@ -23,6 +23,7 @@ Parameters
 
 * ``sum`` adds the contributions of all models. It requires short-range, temperature-independent NEP energy models without DFT-D3.
 * ``average`` takes the arithmetic mean of the contributions. It also supports qNEP models.
+  When the first potential is a qNEP model, GPUMD uses its atomic charges and Born effective charges without averaging them.
 
 All models must have the same elements in the same order after NEP compaction.
 External forces such as those from :ref:`add_force <kw_add_force>` are added once to the combined force.

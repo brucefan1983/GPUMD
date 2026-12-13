@@ -173,16 +173,20 @@ def test_nan_uncertainty_writes_frame(tmp_path, gpumd_command):
     assert np.all(np.isnan(np.loadtxt(tmp_path / 'active.out', ndmin=2)[:, 1]))
 
 
-@pytest.mark.parametrize('potential', ['lj', 'nep'])
-def test_active_requires_two_potentials(tmp_path, gpumd_command, potential):
-    """A committee of one potential, NEP or not, stops with an input error."""
+def test_active_requires_nep_primary(tmp_path, gpumd_command):
     lj = tmp_path / 'lj_C.txt'
     lj.write_text('lj 1 C\n0.002 3.4 8.0\n')
-    result = _run(tmp_path, gpumd_command, _rattled_diamond(),
-                  lj if potential == 'lj' else MODEL_PATH,
+    result = _run(tmp_path, gpumd_command, _rattled_diamond(), lj,
+                  NVE + [f'active 1 0 0 0 0 {MODEL_PATH}', 'run 1'], check=False)
+    assert result.returncode != 0
+    assert 'active requires a NEP energy model as the primary potential.' in result.stderr
+
+
+def test_active_requires_auxiliary_nep(tmp_path, gpumd_command):
+    result = _run(tmp_path, gpumd_command, _rattled_diamond(), MODEL_PATH,
                   NVE + ['active 1 0 0 0 0', 'run 1'], check=False)
     assert result.returncode != 0
-    assert 'active requires at least one auxiliary NEP.' in result.stdout + result.stderr
+    assert 'active requires at least one auxiliary NEP.' in result.stderr
 
 
 def test_active_with_temperature_nep(tmp_path, gpumd_command):
