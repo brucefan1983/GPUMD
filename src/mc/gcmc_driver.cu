@@ -194,7 +194,7 @@ void check_output_intervals(const std::vector<std::string>& tokens, const int nu
       PRINT_INPUT_ERROR("dump_xyz with a filename ending in * cannot be used with mc gcmc.\n");
     }
   } else if (tokens[0] == "dump_observer") {
-    for (int i = 2; i <= 3 && i < (int)tokens.size(); ++i) {
+    for (int i = 1; i <= 2 && i < (int)tokens.size(); ++i) {
       if (is_valid_int(tokens[i], &interval) && interval > 0 && num_steps_md % interval != 0) {
         PRINT_INPUT_ERROR("dump_observer intervals should divide N_md of mc gcmc.\n");
       }
@@ -501,6 +501,7 @@ void GCMC_Driver::parse_gcmc(const std::vector<std::string>& tokens)
 
 void GCMC_Driver::analyze_run(const RunInput& run_input)
 {
+  int number_of_potentials = 0;
   const std::vector<RunInputLine>& input_lines = run_input.lines();
   for (int n = 0; n < (int)input_lines.size(); ++n) {
     const std::vector<std::string>& tokens = input_lines[n].tokens;
@@ -528,8 +529,12 @@ void GCMC_Driver::analyze_run(const RunInput& run_input)
       PRINT_INPUT_ERROR("mc gcmc cannot be used together with path-integral ensembles.\n");
     } else if (tokens[0] == "ensemble" && tokens.size() >= 2 && tokens[1] == "ti_nep") {
       PRINT_INPUT_ERROR("mc gcmc cannot be used together with ensemble ti_nep.\n");
-    } else if (tokens[0] == "dump_observer" && tokens.size() >= 2 && tokens[1] == "average") {
-      PRINT_INPUT_ERROR("mc gcmc cannot be used together with dump_observer average.\n");
+    } else if (tokens[0] == "potential") {
+      if (++number_of_potentials > 1) {
+        PRINT_INPUT_ERROR("mc gcmc requires exactly one potential command.");
+      }
+    } else if (tokens[0] == "potential_mode") {
+      PRINT_INPUT_ERROR("mc gcmc cannot be used together with potential_mode.");
     } else if (tokens[0] == "run") {
       if (run_line_ >= 0) {
         PRINT_INPUT_ERROR("run should appear only once in run.in when mc gcmc is used.\n");

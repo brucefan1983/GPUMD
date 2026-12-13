@@ -15,6 +15,8 @@
 
 #pragma once
 #include "utilities/gpu_vector.cuh"
+#include <memory>
+#include <string>
 #include <vector>
 
 class Atom;
@@ -23,6 +25,13 @@ class Force;
 class Group;
 class Integrate;
 class Potential;
+class RunInput;
+
+std::vector<std::unique_ptr<Potential>> load_observer_potentials(
+  const std::vector<std::string>& tokens,
+  const int first_model,
+  const Atom& atom,
+  const RunInput& run_input);
 
 class Potential_Evaluator
 {

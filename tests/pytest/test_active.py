@@ -42,7 +42,7 @@ def _rattled_diamond():
     return atoms
 
 
-def _run(directory, gpumd_command, atoms, potentials, keywords, check=True):
+def _run(directory, gpumd_command, atoms, potential, keywords, check=True):
     """Runs gpumd in directory and returns the completed process.
     model.xyz is written from atoms, alternating between groups 0 and 1 of grouping method 0,
     unless atoms is None."""
@@ -50,7 +50,7 @@ def _run(directory, gpumd_command, atoms, potentials, keywords, check=True):
     if atoms is not None:
         groups = [list(range(0, len(atoms), 2)), list(range(1, len(atoms), 2))]
         write_xyz(str(directory / 'model.xyz'), atoms, groupings=[groups])
-    run_in = [f'potential {path}' for path in potentials] + keywords
+    run_in = [f'potential {potential}'] + keywords
     (directory / 'run.in').write_text('\n'.join(run_in) + '\n')
     return subprocess.run(
         [gpumd_command], cwd=directory, capture_output=True, text=True, check=check)
@@ -83,8 +83,8 @@ def _assert_main_potential(frame, gpumd_command):
 
 
 def test_active_leaves_run_unchanged(tmp_path, gpumd_command, models):
-    for name, active in [('reference', []), ('checked', ['active 1 1 1 0 0'])]:
-        _run(tmp_path / name, gpumd_command, _rattled_diamond(), models,
+    for name, active in [('reference', []), ('checked', [f'active 1 1 1 0 0 {models[1]}'])]:
+        _run(tmp_path / name, gpumd_command, _rattled_diamond(), models[0],
              NVE + ADD_FORCE + active + RUN)
     reference = np.loadtxt(tmp_path / 'reference' / 'thermo.out')
     assert np.array_equal(np.loadtxt(tmp_path / 'checked' / 'thermo.out'), reference)
@@ -101,33 +101,35 @@ def test_active_leaves_later_run_unchanged(tmp_path, gpumd_command, models):
     cluster.set_cell([30, 30, 30])
     cluster.set_pbc(False)
     second_run = ['velocity 300 seed 2', 'ensemble nve', 'dump_thermo 1', 'run 5']
-    for name, active in [('reference', []), ('checked', ['active 1 1 0 0 0'])]:
-        _run(tmp_path / name, gpumd_command, cluster, models,
+    for name, active in [('reference', []), ('checked', [f'active 1 1 0 0 0 {models[1]}'])]:
+        _run(tmp_path / name, gpumd_command, cluster, models[0],
              NVE + active + ['run 20'] + second_run)
     assert np.array_equal(
         np.loadtxt(tmp_path / 'checked' / 'thermo.out'),
         np.loadtxt(tmp_path / 'reference' / 'thermo.out'))
 
 
-def test_active_keeps_average_mode(tmp_path, gpumd_command, models):
-    """The average of the potentials propagates the run under dump_observer average, whichever of
-    the two keywords comes first, and active.xyz holds the main potential alone."""
-    observer = 'dump_observer average 1 1 0 0'
-    active = 'active 1 1 1 0 0'
-    runs = {'reference': [observer], 'active_first': [active, observer],
-            'active_last': [observer, active]}
+def test_active_and_observer_leave_trajectory_unchanged(tmp_path, gpumd_command, models):
+    """Both actions use the main potential and their own auxiliary models in either order."""
+    observer = f'dump_observer 1 1 0 0 {models[0]}'
+    active = f'active 1 1 1 0 0 {models[1]}'
+    runs = {'reference': [], 'active_first': [active, observer], 'active_last': [observer, active]}
     for name, keywords in runs.items():
-        _run(tmp_path / name, gpumd_command, _rattled_diamond(), models, NVE + keywords + RUN)
+        _run(tmp_path / name, gpumd_command, _rattled_diamond(), models[0], NVE + keywords + RUN)
     reference = np.loadtxt(tmp_path / 'reference' / 'thermo.out')
     for name in ('active_first', 'active_last'):
         assert np.array_equal(np.loadtxt(tmp_path / name / 'thermo.out'), reference)
         _assert_main_potential(read(tmp_path / name / 'active.xyz', index=-1), gpumd_command)
+        assert np.all(np.loadtxt(tmp_path / name / 'active.out')[:, 1] > 0)
+        assert np.array_equal(np.loadtxt(tmp_path / name / 'observer0.out'),
+                              np.loadtxt(tmp_path / name / 'observer1.out'))
 
 
 def test_uncertainty_is_population_standard_deviation(tmp_path, gpumd_command, models):
     """The uncertainty of an atom is the norm of the standard deviations of its force components
     over the M models, with the factor 1/M, at every check."""
-    _run(tmp_path, gpumd_command, _rattled_diamond(), models, NVE + ['active 10 0 0 1 0'] + RUN)
+    _run(tmp_path, gpumd_command, _rattled_diamond(), models[0],
+         NVE + [f'active 10 0 0 1 0 {models[1]}'] + RUN)
     frames = read(tmp_path / 'active.xyz', index=':')
     uncertainty = np.loadtxt(tmp_path / 'active.out', ndmin=2)[:, 1]
     assert len(frames) == len(uncertainty) == 2
@@ -145,8 +147,8 @@ def test_uncertainty_is_population_standard_deviation(tmp_path, gpumd_command, m
 
 def test_uncertainty_of_identical_models(tmp_path, gpumd_command):
     """Two identical models give an uncertainty of zero up to rounding."""
-    _run(tmp_path, gpumd_command, _rattled_diamond(), [MODEL_PATH, MODEL_PATH],
-         NVE + ['active 1 0 0 1 0'] + RUN)
+    _run(tmp_path, gpumd_command, _rattled_diamond(), MODEL_PATH,
+         NVE + [f'active 1 0 0 1 0 {MODEL_PATH}'] + RUN)
     uncertainty = np.loadtxt(tmp_path / 'active.out', ndmin=2)[:, 1]
     assert len(uncertainty) == 20
     # A NaN fails both comparisons.
@@ -161,8 +163,8 @@ def test_nan_uncertainty_writes_frame(tmp_path, gpumd_command):
     atoms = Atoms('C', positions=[[18, 18, 18]], cell=[30, 30, 30], pbc=True) + _rattled_diamond()
     # The second model gives forces that are not finite for every atom with neighbors.
     overflow = write_scaled_nep_model(MODEL_PATH, tmp_path / 'nep_C_overflow.txt', factor=1e30)
-    _run(tmp_path, gpumd_command, atoms, [MODEL_PATH, overflow],
-         NVE + ['active 1 0 0 1 1000', 'run 5'])
+    _run(tmp_path, gpumd_command, atoms, MODEL_PATH,
+         NVE + [f'active 1 0 0 1 1000 {overflow}', 'run 5'])
     frames = read(tmp_path / 'active.xyz', index=':')
     assert len(frames) == 5
     for frame in frames:
@@ -171,16 +173,20 @@ def test_nan_uncertainty_writes_frame(tmp_path, gpumd_command):
     assert np.all(np.isnan(np.loadtxt(tmp_path / 'active.out', ndmin=2)[:, 1]))
 
 
-@pytest.mark.parametrize('potential', ['lj', 'nep'])
-def test_active_requires_two_potentials(tmp_path, gpumd_command, potential):
-    """A committee of one potential, NEP or not, stops with an input error."""
+def test_active_requires_nep_primary(tmp_path, gpumd_command):
     lj = tmp_path / 'lj_C.txt'
     lj.write_text('lj 1 C\n0.002 3.4 8.0\n')
-    result = _run(tmp_path, gpumd_command, _rattled_diamond(),
-                  [lj if potential == 'lj' else MODEL_PATH],
+    result = _run(tmp_path, gpumd_command, _rattled_diamond(), lj,
+                  NVE + [f'active 1 0 0 0 0 {MODEL_PATH}', 'run 1'], check=False)
+    assert result.returncode != 0
+    assert 'active requires a NEP energy model as the primary potential.' in result.stderr
+
+
+def test_active_requires_auxiliary_nep(tmp_path, gpumd_command):
+    result = _run(tmp_path, gpumd_command, _rattled_diamond(), MODEL_PATH,
                   NVE + ['active 1 0 0 0 0', 'run 1'], check=False)
     assert result.returncode != 0
-    assert 'active requires at least two potentials' in result.stdout + result.stderr
+    assert 'active requires at least one auxiliary NEP.' in result.stderr
 
 
 def test_active_with_temperature_nep(tmp_path, gpumd_command):
@@ -188,12 +194,12 @@ def test_active_with_temperature_nep(tmp_path, gpumd_command):
     100 K per step."""
     fixtures = REPO_ROOT / 'tests/regression' / 'gpumd' / 'fixtures'
     model = fixtures / 'potentials' / 'temperature_F_nep.txt'
-    potentials = [model, write_scaled_nep_model(model, tmp_path / 'temperature_F_nep_scaled.txt')]
+    scaled = write_scaled_nep_model(model, tmp_path / 'temperature_F_nep_scaled.txt')
     keywords = ['velocity 300 seed 1', 'ensemble nvt_ber 300 600 100', 'time_step 1']
-    for name, active in [('reference', []), ('checked', ['active 1 0 0 0 0'])]:
+    for name, active in [('reference', []), ('checked', [f'active 1 0 0 0 0 {scaled}'])]:
         (tmp_path / name).mkdir()
         shutil.copy(fixtures / 'systems' / 'temperature_F_512.xyz', tmp_path / name / 'model.xyz')
-        _run(tmp_path / name, gpumd_command, None, potentials,
+        _run(tmp_path / name, gpumd_command, None, model,
              keywords + active + ['dump_thermo 1', 'run 3'])
     reference = np.loadtxt(tmp_path / 'reference' / 'thermo.out')
     assert np.array_equal(np.loadtxt(tmp_path / 'checked' / 'thermo.out'), reference)

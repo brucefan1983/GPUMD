@@ -14,20 +14,23 @@
 */
 
 #pragma once
+#include "force/potential.cuh"
 #include "measure/action.cuh"
 #include "utilities/gpu_vector.cuh"
+#include <memory>
 #include <string>
 #include <vector>
-class Box;
-class Atom;
-class Group;
-class Force;
 class Potential_Evaluator;
+class RunInput;
 
 class Active : public Action
 {
 public:
-  Active(const std::vector<std::string>& tokens, Potential_Evaluator& evaluator);
+  Active(
+    const std::vector<std::string>& tokens,
+    const Atom& atom,
+    const RunInput& run_input,
+    Potential_Evaluator& evaluator);
   void pre_run(
     const int number_of_steps,
     const double time_step,
@@ -56,6 +59,7 @@ public:
     Box& box) override;
 
 private:
+  void parse(const std::vector<std::string>& tokens);
   int check_interval_ = 1;
   int has_velocity_ = 0;
   int has_force_ = 0;
@@ -69,6 +73,6 @@ private:
   GPU_Vector<double> squared_force_deviation_sum_;
   GPU_Vector<double> gpu_uncertainty_;
   Potential_Evaluator& evaluator_;
-  void parse(const std::vector<std::string>& tokens);
+  std::vector<std::unique_ptr<Potential>> auxiliary_potentials_;
   void write_frame(const double global_time, const Box& box, Atom& atom, const double uncertainty);
 };

@@ -108,9 +108,9 @@ The run stops with an error if ``model.xyz.original`` or ``gcmc_subrun.xyz`` alr
 * :ref:`run.in <run_in>` must contain exactly one ``run`` keyword, and its number of steps must be a multiple of ``md_steps``.
 * The commands that act when they are read, i.e., :ref:`replicate <kw_replicate>`, :ref:`change_box <kw_change_box>`, :ref:`minimize <kw_minimize>`, :ref:`compute_phonon <kw_compute_phonon>`, :ref:`compute_hessian <kw_compute_hessian>`, :ref:`compute_cohesive <kw_compute_cohesive>`, :ref:`compute_elastic <kw_compute_elastic>`, and :ref:`velocity_ramp <kw_velocity_ramp>`, are executed only in the first sub-run and must appear before ``run``.
 * If the target temperature or pressure of the :ref:`standard <kw_ensemble_standard>`, :ref:`QTB <kw_ensemble_qtb>`, or :ref:`MTTK <kw_ensemble_mttk>` ensemble changes during the run (``T_1`` to ``T_2``, or ``p_1`` to ``p_2``), the targets of each sub-run are set so that they change linearly over the whole run.
-* ``mc gcmc`` cannot be combined with other ``mc`` lines, with :ref:`deposit <kw_deposit>`, with :ref:`add_indenter <kw_add_indenter>`, with :ref:`dump_netcdf <kw_dump_netcdf>`, with :ref:`ti_nep <kw_ensemble_ti_nep>`, with the :ref:`path-integral ensembles <kw_ensemble_pimd>` (``pimd``, ``pimd_scr``, ``rpmd``, and ``trpmd``), with the ``average`` mode of :ref:`dump_observer <kw_dump_observer>`, or with spin models.
+* ``mc gcmc`` cannot be combined with other ``mc`` lines, with :ref:`deposit <kw_deposit>`, with :ref:`add_indenter <kw_add_indenter>`, with :ref:`dump_netcdf <kw_dump_netcdf>`, with :ref:`ti_nep <kw_ensemble_ti_nep>`, with the :ref:`path-integral ensembles <kw_ensemble_pimd>` (``pimd``, ``pimd_scr``, ``rpmd``, and ``trpmd``), with :ref:`potential_mode <kw_potential_mode>`, or with spin models.
 * The box must be periodic in all directions.
-* The trials use the first :ref:`potential <kw_potential>` in :ref:`run.in <run_in>`, which is also the potential that propagates the :term:`MD`.
+* The trials use the same :ref:`potential <kw_potential>` as the :term:`MD` simulation.
 * Without ``group``, inserted atoms belong to group 0 of every grouping method, so keywords that act on group 0, such as :ref:`fix <kw_fix>` and :ref:`move <kw_move>`, also act on them.
 * The run stops with an error if the trials leave fewer than two atoms.
 * Each sub-run starts from step 0 and appends to the output files. The state of the thermostat and barostat and the averaging windows of the outputs restart in every sub-run.
@@ -186,7 +186,7 @@ This means
 Notes
 -----
 
-MC evaluates trial energy changes using only the first NEP potential.
+MC requires a single NEP potential for both MD and trial energy changes.
 In native GPUMD, MC is incompatible with ``dftd3`` anywhere in ``run.in``.
 
 Within the same :ref:`run <kw_run>`:
@@ -194,4 +194,4 @@ Within the same :ref:`run <kw_run>`:
 * SGC and VCSGC are incompatible with :ref:`compute_rdf <kw_compute_rdf>`, :ref:`compute_angular_rdf <kw_compute_angular_rdf>`, and :ref:`MSST <kw_ensemble_msst>`.
 * MC is incompatible with path-integral and thermodynamic integration ensembles.
 * MC is incompatible with ``dump_dipole``, ``dump_polarizability``, ``compute_extrapolation``, ``add_spring``, ``plumed``, ``compute_dos``, ``compute_msd``, ``compute_sdc``, ``compute_ic``, ``compute_hac``, ``compute_viscosity``, ``compute_shc``, ``compute_hnemd``, ``compute_hnemdec``, ``compute_gkma``, ``compute_hnema``, and ``compute_lsqt``.
-* :ref:`dump_observer <kw_dump_observer>` in ``average`` or ``sum`` mode is incompatible with MC when multiple potentials are supplied.
+* MC is incompatible with :ref:`potential_mode <kw_potential_mode>`.

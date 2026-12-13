@@ -6,6 +6,8 @@
 =================
 
 This keyword is used to specify the interatomic potential model for the system.
+To combine several NEP models, specify one ``potential`` command per model followed by :ref:`potential_mode <kw_potential_mode>`.
+Supply auxiliary models for :ref:`active <kw_active>` or :ref:`dump_observer <kw_dump_observer>` directly on the corresponding command line.
 
 The :ref:`interatomic potentials chapter <potentials>` describes model forms and parameter files.
 External integrations are described under :ref:`Deep Potential <use_dp_in_gpumd>` and :ref:`NNAP <use_nnap_in_gpumd>`.

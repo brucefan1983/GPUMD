@@ -1716,22 +1716,27 @@ def test_dump_netcdf_rejects_an_empty_group(
 
 @io_models((('bulk_perovskite', 'qnep_mode1'), ('bulk_water', 'qnep_mode2')))
 def test_dump_observer(tmp_path, structure, model_path, model_type, gpumd_command):
-    """Exercise the two charge-model observer paths.
-
-    Plain NEP observer behavior is covered in test_dump_observer.py and
-    test_behavior_contracts.py. Identical models suffice for this IO check.
-    """
-    case = CommandIOCase(
-        name='dump_observer',
-        run_in_lines=[
+    """Exercise averaged dynamics and per-model observer output with charge models."""
+    average = CommandIOCase(
+        name='average',
+        prelude_lines=[
             ('potential', str(model_path)),
             ('potential', str(model_path)),
-            ('dump_observer', ['average', 1, 1, 1, 1]),
+            ('potential_mode', 'average'),
         ],
-        expected_output_files=['observer.out'],
+        expected_output_files=['thermo.out'],
         parse_check=_check_thermo_format,
     )
-    run_and_check(tmp_path, structure, model_path, model_type, gpumd_command, case)
+    observer = CommandIOCase(
+        name='dump_observer',
+        run_in_lines=[('dump_observer', [1, 1, 1, 1, str(model_path)])],
+        expected_output_files=['observer0.out', 'observer1.out'],
+        parse_check=_check_thermo_format,
+    )
+    for case in (average, observer):
+        directory = tmp_path / case.name
+        directory.mkdir()
+        run_and_check(directory, structure, model_path, model_type, gpumd_command, case)
 
 
 _SPIN_GPUMD = Path(os.environ.get('GPUMD_COMMAND', Path(__file__).parents[2] / 'src/gpumd')).resolve()

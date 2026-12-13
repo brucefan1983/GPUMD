@@ -267,11 +267,21 @@ void check_output_paths(
 {
   std::vector<std::string> inputs = {"model.xyz", "run.in", actual_potential};
   for (const auto& line : run_input.lines()) {
-    if (line.tokens.empty() || line.tokens[0] != "potential")
+    const auto& tokens = line.tokens;
+    if (tokens.empty())
       continue;
-    for (size_t i = 1; i < line.tokens.size(); ++i)
-      if (regular_file(line.tokens[i]))
-        inputs.push_back(line.tokens[i]);
+    size_t first_file;
+    if (tokens[0] == "potential")
+      first_file = 1;
+    else if (tokens[0] == "active")
+      first_file = 6;
+    else if (tokens[0] == "dump_observer")
+      first_file = 5;
+    else
+      continue;
+    for (size_t i = first_file; i < tokens.size(); ++i)
+      if (regular_file(tokens[i]))
+        inputs.push_back(tokens[i]);
   }
   std::vector<std::string> outputs;
   for (const auto& path : requested_outputs)

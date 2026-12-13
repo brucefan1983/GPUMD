@@ -26,6 +26,41 @@ Major contributors:
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "potential_evaluator.cuh"
+#include "utilities/error.cuh"
+#include "utilities/gpu_macro.cuh"
+#include "utilities/nep_io/compact_nep.cuh"
+
+std::vector<std::unique_ptr<Potential>> load_observer_potentials(
+  const std::vector<std::string>& tokens,
+  const int first_model,
+  const Atom& atom,
+  const RunInput& run_input)
+{
+#ifdef GPUMD_WPE_ENABLED
+  PRINT_INPUT_ERROR((tokens[0] + " is not supported with WPE.").c_str());
+#endif
+  int num_gpus;
+  CHECK(gpuGetDeviceCount(&num_gpus));
+  if (num_gpus != 1) {
+    PRINT_INPUT_ERROR((tokens[0] + " requires a single GPU.").c_str());
+  }
+  const auto primary = read_nep_model_if_present(get_first_potential_filename(run_input), atom);
+  if (primary.empty() || primary == "nep_spin") {
+    PRINT_INPUT_ERROR(
+      (tokens[0] + " requires a NEP energy model as the primary potential.").c_str());
+  }
+
+  std::vector<std::unique_ptr<Potential>> potentials;
+  for (size_t i = first_model; i < tokens.size(); ++i) {
+    const auto filename = prepare_auxiliary_nep_file(tokens[i], atom.type_symbols);
+    const auto model = read_nep_model_if_present(filename, atom);
+    if (model.empty() || model == "nep_spin") {
+      PRINT_INPUT_ERROR((tokens[0] + " requires a NEP energy model: " + tokens[i]).c_str());
+    }
+    potentials.push_back(create_single_gpu_nep(model, filename, atom.number_of_atoms, run_input));
+  }
+  return potentials;
+}
 
 void Potential_Evaluator::resize(const int number_of_atoms)
 {

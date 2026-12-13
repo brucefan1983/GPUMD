@@ -60,10 +60,10 @@ The representative numerical paths are retained for baseline/candidate compariso
 | `hnemdec_onsager_placement_equality` | HNEMDEC placement before or after its ensemble gives identical Onsager output |
 | `hnemdec_thermo_placement_equality` | HNEMDEC placement does not change thermodynamics |
 | `hnemdec_restart_placement_equality` | HNEMDEC placement does not change restart state |
-| `observer_first_run_output_equality` | implicit and explicit observer controls agree in the first run |
-| `observer_first_run_xyz_equality` | implicit and explicit observer controls emit the same first-run trajectory |
-| `observer_reset_second_run_equality` | average-observer state resets before the second run |
-| `observer_reset_restart_equality` | observer reset leaves the expected restart state |
+| `average_first_run_output_equality` | reversing the model order preserves the first thermodynamic row |
+| `average_first_run_xyz_equality` | reversing the model order preserves the first trajectory frame |
+| `average_second_run_equality` | the second run still averages both models in either order |
+| `average_restart_equality` | the second run leaves identical restart states in either order |
 | `msd_option_order_equality` | supported MSD option orders produce identical output |
 | `active_observer_independence_out` | enabling `dump_observer` does not change active-learning uncertainty output |
 | `active_observer_independence_xyz` | enabling `dump_observer` does not change selected active structures |

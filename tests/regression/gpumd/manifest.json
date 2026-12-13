@@ -213,10 +213,6 @@
         {
           "source": "repo:potentials/nep/Song-2024-UNEP-v1-AgAlAuCrCuMgMoNiPbPdPtTaTiVWZr.txt",
           "target": "unep_first.txt"
-        },
-        {
-          "source": "repo:potentials/nep/Song-2024-UNEP-v1-AgAlAuCrCuMgMoNiPbPdPtTaTiVWZr.txt",
-          "target": "unep_last.txt"
         }
       ]
     },
@@ -2409,7 +2405,7 @@
     },
     {
       "id": "multi_nep_observer",
-      "description": "Two NEP potentials with average observer mode",
+      "description": "Standard thermodynamic and trajectory output for two averaged NEP potentials",
       "suites": [
         "quick",
         "actions",
@@ -2421,13 +2417,15 @@
       "covers": [
         "ensemble:nve",
         "potential:multiple-nep",
-        "command:dump_observer",
-        "contract:action-order"
+        "command:potential_mode",
+        "command:dump_thermo",
+        "command:dump_xyz",
+        "contract:average-potential"
       ],
       "expect": "success",
       "outputs": [
-        "observer.out",
-        "observer.xyz",
+        "thermo.out",
+        "average.xyz",
         "neighbor.out"
       ],
       "input_style": "canonical"
@@ -2732,7 +2730,7 @@
     },
     {
       "id": "compact_mc_before_potential",
-      "description": "MC and electric-field Actions before a two-UNEP potential block honor the complete potential setup",
+      "description": "MC and electric-field Actions before a UNEP potential use the compact model",
       "suites": [
         "snapshot",
         "actions",
@@ -2743,12 +2741,11 @@
       "input": "package:gpumd/cases/snapshots/compact_mc_before_potential.in",
       "covers": [
         "ensemble:nve",
-        "potential:multiple-nep",
+        "potential:nep",
         "command:mc",
         "command:add-efield",
         "contract:action-before-potential",
-        "snapshot:compact-mc-species",
-        "snapshot:multiple-potential-files"
+        "snapshot:compact-mc-species"
       ],
       "expect": "success",
       "outputs": [
@@ -2891,7 +2888,7 @@
     },
     {
       "id": "observer_average_two_runs",
-      "description": "Average observer mode does not leak into the following run",
+      "description": "The average of two NEP potentials drives consecutive NVE runs",
       "suites": [
         "full"
       ],
@@ -2900,15 +2897,17 @@
       "covers": [
         "ensemble:nve",
         "potential:multiple-nep",
-        "command:dump_observer",
-        "contract:observer-mode-reset",
+        "command:potential_mode",
+        "command:dump_thermo",
+        "command:dump_xyz",
+        "contract:average-persistence",
         "contract:multiple-runs"
       ],
       "expect": "success",
       "outputs": [
         "neighbor.out",
-        "observer.out",
-        "observer.xyz",
+        "thermo.out",
+        "average.xyz",
         "second.xyz",
         "restart.xyz"
       ],
@@ -2916,7 +2915,7 @@
     },
     {
       "id": "observer_average_then_observe_control",
-      "description": "Explicit observe mode controls the second run after an average-observer run",
+      "description": "Reversing the model order preserves both runs of averaged NEP dynamics",
       "suites": [
         "actions",
         "full"
@@ -2926,19 +2925,17 @@
       "covers": [
         "ensemble:nve",
         "potential:multiple-nep",
-        "command:dump_observer",
-        "contract:observer-mode-reset-control",
+        "command:potential_mode",
+        "command:dump_thermo",
+        "command:dump_xyz",
+        "contract:average-order-control",
         "contract:multiple-runs"
       ],
       "expect": "success",
       "outputs": [
         "neighbor.out",
-        "observer.out",
-        "observer.xyz",
-        "observer0.out",
-        "observer0.xyz",
-        "observer1.out",
-        "observer1.xyz",
+        "thermo.out",
+        "average.xyz",
         "second.xyz",
         "restart.xyz"
       ],
@@ -3154,7 +3151,7 @@
     },
     {
       "id": "active_multi_nep",
-      "description": "Active learning evaluates every NEP potential in a multiple-potential calculation",
+      "description": "Active learning evaluates the driving NEP and an auxiliary model",
       "suites": [
         "actions",
         "potential",
@@ -3164,7 +3161,7 @@
       "input": "package:gpumd/cases/coverage/active_multi_nep.in",
       "covers": [
         "ensemble:nve",
-        "potential:multiple-nep",
+        "potential:nep",
         "command:active",
         "contract:force-potential-access"
       ],
@@ -3189,7 +3186,7 @@
       "input": "package:gpumd/cases/coverage/observer_fix_move_grouping.in",
       "covers": [
         "ensemble:nvt_ber",
-        "potential:multiple-nep",
+        "potential:nep",
         "command:fix",
         "command:move",
         "command:dump_observer",
@@ -3425,8 +3422,9 @@
       "input": "package:gpumd/cases/active/active_no_threshold.in",
       "covers": [
         "ensemble:nvt_ber",
-        "potential:multiple-nep",
+        "potential:nep",
         "command:active",
+        "command:dump_observer",
         "contract:active-uncertainty"
       ],
       "expect": "success",

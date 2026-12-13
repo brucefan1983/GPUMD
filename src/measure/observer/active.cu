@@ -19,7 +19,7 @@ Major contributors:
   Eric Lindgren: Initial implementation.
   Daniel Hedman: Per-atom force-uncertainty output.
   Paul Erhart: Stable force uncertainty without changing the MD state.
-  Zheyong Fan: Shared potential evaluation.
+  Zheyong Fan: Independent auxiliary models and shared potential evaluation.
 --------------------------------------------------------------------------------------------------*/
 
 #include "active.cuh"
@@ -95,10 +95,15 @@ static __global__ void compute_uncertainty(
   }
 }
 
-Active::Active(const std::vector<std::string>& tokens, Potential_Evaluator& evaluator)
+Active::Active(
+  const std::vector<std::string>& tokens,
+  const Atom& atom,
+  const RunInput& run_input,
+  Potential_Evaluator& evaluator)
   : evaluator_(evaluator)
 {
   parse(tokens);
+  auxiliary_potentials_ = load_observer_potentials(tokens, 6, atom, run_input);
   action_name = "active";
 }
 
@@ -107,8 +112,8 @@ void Active::parse(const std::vector<std::string>& tokens)
   const int num_param = tokens.size();
   printf("Active learning.\n");
 
-  if (num_param != 6) {
-    PRINT_INPUT_ERROR("active should have 5 parameters.");
+  if (num_param < 7) {
+    PRINT_INPUT_ERROR("active requires at least one auxiliary NEP.");
   }
   if (!is_valid_int(tokens[1], &check_interval_)) {
     PRINT_INPUT_ERROR("check interval should be an integer.");
@@ -156,12 +161,8 @@ void Active::parse(const std::vector<std::string>& tokens)
 }
 
 void Active::pre_run(
-  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
-  // Force accepts several potentials only when every one of them is a NEP potential.
-  if (force.get_number_of_potentials() < 2) {
-    PRINT_INPUT_ERROR("active requires at least two potentials.\n");
-  }
   exyz_file_ = my_fopen("active.xyz", "a");
   out_file_ = my_fopen("active.out", "a");
   gpu_total_virial_.resize(6);
@@ -186,7 +187,7 @@ void Active::end_of_step(
   if ((step + 1) % check_interval_ != 0)
     return;
 
-  const int number_of_potentials = force.get_number_of_potentials();
+  const int number_of_potentials = 1 + auxiliary_potentials_.size();
   const auto& positions = evaluator_.prepare_positions(force, box, atom);
   const int number_of_atoms = atom.number_of_atoms;
   mean_force_.fill(0.0);
@@ -194,8 +195,9 @@ void Active::end_of_step(
 
   // Potential 0 is evaluated last and leaves its properties in the scratch arrays for active.xyz.
   for (int potential_index = number_of_potentials - 1; potential_index >= 0; potential_index--) {
-    evaluator_.compute(
-      force.get_potential(potential_index), box, positions, atom, group, force.get_temperature());
+    Potential& potential =
+      potential_index == 0 ? force.get_potential(0) : *auxiliary_potentials_[potential_index - 1];
+    evaluator_.compute(potential, box, positions, atom, group, force.get_temperature());
     accumulate_force_statistics<<<(3 * number_of_atoms - 1) / 128 + 1, 128>>>(
       3 * number_of_atoms,
       number_of_potentials - potential_index,

@@ -185,6 +185,7 @@ void Run::execute_run_in(const RunInput& run_input)
     }
   }
 
+  force_.check_potential_mode();
   if (integrate_.has_ensemble()) {
     PRINT_INPUT_ERROR("The last ensemble is not followed by a run.");
   }
@@ -282,7 +283,6 @@ void Run::perform_a_run(const int number_of_steps)
 
   integrate_.finalize(atom_, box_);
   velocity_.finalize();
-  force_.finalize();
   max_distance_per_step_ = 0.0;
 }
 
@@ -303,7 +303,10 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
 
   if (tokens[0] == "potential") {
     force_.parse_potential(tokens, box_, atom_, run_input);
+  } else if (tokens[0] == "potential_mode") {
+    force_.parse_potential_mode(tokens);
   } else if (tokens[0] == "minimize") {
+    force_.check_potential_mode();
     Minimize minimize;
     minimize.parse_minimize(
       tokens,
@@ -314,6 +317,7 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
       atom_,
       group_);
   } else if (tokens[0] == "compute_phonon") {
+    force_.check_potential_mode();
     Hessian hessian;
     hessian.parse(tokens);
     if (!has_replicate_) {
@@ -321,14 +325,17 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
     }
     hessian.compute(force_, box_, atom_, group_, replicate_size_);
   } else if (tokens[0] == "compute_hessian") {
+    force_.check_potential_mode();
     NEP_Hessian_Command hessian;
     hessian.parse(tokens);
     hessian.compute(force_, box_, atom_, first_potential_filename_, run_input);
   } else if (tokens[0] == "compute_cohesive") {
+    force_.check_potential_mode();
     Cohesive cohesive;
     cohesive.parse(tokens, 0);
     cohesive.compute(box_, atom_, group_, force_);
   } else if (tokens[0] == "compute_elastic") {
+    force_.check_potential_mode();
     Cohesive cohesive;
     cohesive.parse(tokens, 1);
     cohesive.compute(box_, atom_, group_, force_);
@@ -359,9 +366,10 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
     }
     has_seen_dftd3_command_ = true;
   } else if (tokens[0] == "run") {
+    force_.check_potential_mode();
     parse_run(tokens);
   } else if (!measure_.parse_action(
-               tokens, integrate_, group_, atom_, box_, first_potential_filename_)) {
+               tokens, integrate_, group_, atom_, box_, first_potential_filename_, run_input)) {
     PRINT_KEYWORD_ERROR(tokens[0].c_str());
   }
 }

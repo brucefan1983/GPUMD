@@ -31,8 +31,6 @@ class RunInput;
 class Spin_Runtime;
 class Atom;
 
-enum class PotentialMode { Observe, Average, Sum };
-
 class Force
 {
 public:
@@ -41,6 +39,9 @@ public:
 
   void parse_potential(
     const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input);
+
+  void parse_potential_mode(const std::vector<std::string>& tokens);
+  void check_potential_mode() const;
 
   void compute(
     const int number_of_atoms,
@@ -65,10 +66,6 @@ public:
   void wpe_process_command(const std::vector<std::string>& tokens, int current_number_of_atoms);
 #endif
 
-  void finalize();
-
-  void set_multiple_potentials_mode(PotentialMode mode);
-  bool supports_sum() const;
   bool supports_analytic_hessian() const
   {
     return potentials_.size() == 1 && single_gpu_nep_ &&
@@ -85,6 +82,9 @@ public:
   Potential& get_potential(const int index);
 
 private:
+  enum class PotentialMode { Unspecified, Sum, Average };
+  PotentialMode potential_mode_ = PotentialMode::Unspecified;
+
 #ifdef GPUMD_WPE_ENABLED
   WpeGpumdStageState wpe_stage_state_;
 #endif
@@ -109,10 +109,7 @@ private:
   bool is_fcp_ = false;
   bool has_non_nep_ = false;
   bool single_gpu_nep_ = false;
-#ifndef GPUMD_WPE_ENABLED
   bool is_short_range_nep_ = false;
-#endif
-  PotentialMode multiple_potentials_mode_ = PotentialMode::Observe;
 
   int get_number_of_types(FILE* fid_potential);
   void prepare_compute(
