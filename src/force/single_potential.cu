@@ -44,9 +44,6 @@ std::string read_nep_model_if_present(const std::string& filename, const Atom& a
   if (!NEP_File::read_model_name(input, model, error)) {
     PRINT_INPUT_ERROR(error.c_str());
   }
-  if (model.size() >= 100) {
-    PRINT_INPUT_ERROR("NEP model name is too long.");
-  }
   return model;
 }
 
