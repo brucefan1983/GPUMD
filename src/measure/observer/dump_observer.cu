@@ -18,12 +18,14 @@ Dump energy/force/virial with all loaded potentials at a given interval.
 Major contributors:
   Eric Lindgren: Initial implementation.
   Paul Erhart: Potential comparisons without changing the MD state.
+  Zheyong Fan: Shared potential evaluation.
 --------------------------------------------------------------------------------------------------*/
 
 #include "dump_observer.cuh"
-#include "dump_thermo.cuh"
+#include "measure/dump/dump_thermo.cuh"
 #include "measure/parse_utilities.cuh"
 #include "model/box.cuh"
+#include "potential_evaluator.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -54,7 +56,8 @@ static __global__ void gpu_sum(const int N, const double* g_data, double* g_data
   }
 }
 
-Dump_Observer::Dump_Observer(const std::vector<std::string>& tokens)
+Dump_Observer::Dump_Observer(const std::vector<std::string>& tokens, Potential_Evaluator& evaluator)
+  : evaluator_(evaluator)
 {
   parse(tokens);
   action_name = "dump_observer";
@@ -144,11 +147,7 @@ void Dump_Observer::pre_run(
     cpu_force_per_atom_.resize(atom.number_of_atoms * 3);
   }
   if (mode_ == PotentialMode::Observe) {
-    observer_potential_per_atom_.resize(atom.number_of_atoms);
-    observer_force_per_atom_.resize(atom.number_of_atoms * 3);
-    observer_virial_per_atom_.resize(atom.number_of_atoms * 9);
-    // Ensemble::find_thermo writes T, U and the six components of the stress.
-    observer_thermo_.resize(8);
+    evaluator_.resize(atom.number_of_atoms);
   }
 }
 
@@ -174,40 +173,26 @@ void Dump_Observer::end_of_step(
 
   if (mode_ == PotentialMode::Observe) {
     const int number_of_potentials = force.get_number_of_potentials();
-    const auto& positions = force.prepare_observer_positions(box, atom);
+    const auto& positions = evaluator_.prepare_positions(force, box, atom);
     for (int potential_index = 0; potential_index < number_of_potentials; potential_index++) {
-      force.compute_potential(
-        potential_index,
-        box,
-        positions,
-        atom,
-        group,
-        observer_potential_per_atom_,
-        observer_force_per_atom_,
-        observer_virial_per_atom_);
-      integrate.find_thermo(
-        box.get_volume(),
-        group,
-        atom.mass,
-        observer_potential_per_atom_,
-        atom.velocity_per_atom,
-        observer_virial_per_atom_,
-        observer_thermo_);
+      evaluator_.compute(
+        force.get_potential(potential_index), box, positions, atom, group, force.get_temperature());
+      evaluator_.find_thermo(integrate, box, atom, group);
       if (write_exyz_now) {
         write_exyz(
           global_time,
           box,
           atom,
-          observer_force_per_atom_,
-          observer_virial_per_atom_,
-          observer_thermo_,
+          evaluator_.get_force_per_atom(),
+          evaluator_.get_virial_per_atom(),
+          evaluator_.get_thermo(),
           potential_index);
       }
       if (write_thermo_now) {
         // Ensemble::find_thermo stores the temperature, also under PIMD.
         write_thermo_row(
           thermo_files_[potential_index],
-          observer_thermo_,
+          evaluator_.get_thermo(),
           false,
           temperature_target,
           number_of_atoms_for_temperature,

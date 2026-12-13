@@ -404,50 +404,28 @@ void Force::prepare_compute(
   if (potentials_.empty()) {
     PRINT_INPUT_ERROR("A potential must be initialized before force evaluation.");
   }
-  if (!is_fcp_) {
-    double* position = position_per_atom.data();
-    gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-      number_of_atoms, box, position, position, position_image);
-  }
+  apply_pbc(box, position_per_atom, position_per_atom, position_image);
   clear_force_properties(number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
 }
 
-const GPU_Vector<double>& Force::prepare_observer_positions(Box& box, const Atom& atom)
+const GPU_Vector<double>& Force::apply_pbc(
+  const Box& box,
+  const GPU_Vector<double>& position,
+  GPU_Vector<double>& wrapped_position,
+  int* position_image) const
 {
   if (is_fcp_) {
-    return atom.position_per_atom;
+    return position;
   }
 
-  if (observer_positions_.size() != atom.position_per_atom.size()) {
-    observer_positions_.resize(atom.position_per_atom.size());
+  if (wrapped_position.size() != position.size()) {
+    wrapped_position.resize(position.size());
   }
-  const int number_of_atoms = atom.number_of_atoms;
+  const int number_of_atoms = position.size() / 3;
   gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    number_of_atoms, box, atom.position_per_atom.data(), observer_positions_.data(), nullptr);
+    number_of_atoms, box, position.data(), wrapped_position.data(), position_image);
   GPU_CHECK_KERNEL
-  return observer_positions_;
-}
-
-void Force::compute_potential(
-  const int potential_index,
-  Box& box,
-  const GPU_Vector<double>& position_per_atom,
-  const Atom& atom,
-  const std::vector<Group>& group,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
-{
-  compute_single_potential(
-    get_potential(potential_index),
-    box,
-    position_per_atom,
-    atom,
-    group,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom,
-    temperature_);
+  return wrapped_position;
 }
 
 void Force::compute_potentials(

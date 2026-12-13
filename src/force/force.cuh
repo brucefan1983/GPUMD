@@ -55,17 +55,11 @@ public:
 
   void compute(Box& box, Atom& atom, const std::vector<Group>& group);
 
-  const GPU_Vector<double>& prepare_observer_positions(Box& box, const Atom& atom);
-
-  void compute_potential(
-    const int potential_index,
-    Box& box,
-    const GPU_Vector<double>& position_per_atom,
-    const Atom& atom,
-    const std::vector<Group>& group,
-    GPU_Vector<double>& potential_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom);
+  const GPU_Vector<double>& apply_pbc(
+    const Box& box,
+    const GPU_Vector<double>& position,
+    GPU_Vector<double>& wrapped_position,
+    int* position_image = nullptr) const;
 
 #ifdef GPUMD_WPE_ENABLED
   void wpe_process_command(const std::vector<std::string>& tokens, int current_number_of_atoms);
@@ -83,6 +77,7 @@ public:
   void set_temperature_range(
     const double temperature1, const double temperature2, const int number_of_steps);
   void advance_temperature();
+  double get_temperature() const { return temperature_; }
   int get_number_of_potentials() const;
 #ifndef GPUMD_WPE_ENABLED
   bool is_short_range_nep() const { return is_short_range_nep_; }
@@ -111,7 +106,6 @@ private:
   double delta_T_ = 0;
   std::vector<std::unique_ptr<Potential>> potentials_;
   std::unique_ptr<Spin_Runtime> spin_runtime_;
-  GPU_Vector<double> observer_positions_;
   bool is_fcp_ = false;
   bool has_non_nep_ = false;
   bool single_gpu_nep_ = false;
