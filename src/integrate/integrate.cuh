@@ -23,6 +23,7 @@
 #include <vector>
 
 class Atom;
+class RunInput;
 
 class Integrate
 {
@@ -112,7 +113,8 @@ public:
     const Atom& atom,
     const Box& box,
     const std::vector<Group>& group,
-    Force& force);
+    Force& force,
+    const RunInput& run_input);
   void parse_fix(const std::vector<std::string>& tokens, const std::vector<Group>& group);
   void parse_move(const std::vector<std::string>& tokens, const std::vector<Group>& group);
 };

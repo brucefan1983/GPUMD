@@ -241,7 +241,8 @@ void Integrate::parse_ensemble(
   const Atom& atom,
   const Box& box,
   const std::vector<Group>& group,
-  Force& force)
+  Force& force,
+  const RunInput& run_input)
 {
   if (tokens.size() < 2) {
     PRINT_INPUT_ERROR("Keyword 'ensemble' requires an ensemble type.");
@@ -394,7 +395,10 @@ void Integrate::parse_ensemble(
     ensemble_ = std::make_unique<Ensemble_TI_Liquid>(tokens);
   } else if (tokens[1] == "ti_nep") {
     type_ = EnsembleType::TI_NEP;
-    ensemble_ = std::make_unique<Ensemble_TI_Nep>(tokens);
+    ensemble_ = std::make_unique<Ensemble_TI_Nep>(tokens, atom, run_input);
+    temperature_ = ensemble_->temperature;
+    temperature1_ = temperature_;
+    temperature2_ = temperature_;
   } else {
     PRINT_INPUT_ERROR("Invalid ensemble type.");
   }

@@ -24,6 +24,8 @@ void prepare_compact_nep_files(
   std::vector<int>& types,
   const RunInput& run_input,
   const bool compactable);
+std::string prepare_auxiliary_nep_file(
+  const std::string& filename, const std::vector<std::string>& active_species);
 std::string get_compact_nep_filename(const std::string& filename);
 float get_original_nep_radial_cutoff(const std::string& filename, float fallback);
 std::string get_first_potential_filename(const RunInput& run_input);

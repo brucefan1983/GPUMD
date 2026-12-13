@@ -10,24 +10,29 @@ Syntax
 
 ::
 
-    ensemble ti_nep temp <temperature> tperiod <tau_temperature> tequil <equilibrium_time> tswitch <switch_time>
+    ensemble ti_nep nep2 <filename> temp <temperature> [tperiod <tau_temperature>] [tequil <equilibrium_time> tswitch <switch_time>]
 
 Parameters
 ----------
 
-- ``<temperature>``: The temperature of the simulation.
-- ``<tau_temperature>``: Thermostat coupling period in time steps; optional, with a default of ``100``.
-- ``<equilibrium_time>``: The number of time steps to equilibrate the system at :math:`\lambda=0` and at :math:`\lambda=1`.
-- ``<switch_time>``: The number of time steps to vary lambda from 0 to 1 (and from 1 to 0).
+- ``nep2 <filename>`` specifies the second NEP model for this run.
+- ``temp <temperature>`` sets the non-negative target temperature in K.
+- ``tperiod <tau_temperature>`` sets the thermostat coupling period in time steps to a positive value (default ``100``).
+- ``tequil <equilibrium_time>`` sets the number of equilibration steps at each endpoint.
+- ``tswitch <switch_time>`` sets the number of switching steps in each direction.
 
+The keyword-value pairs can appear in any order.
 Specify both ``tequil`` and ``tswitch``, or omit both.
 ``tequil`` must be a non-negative integer and ``tswitch`` a positive integer.
 When omitted, they are set to ``floor(0.1 * N)`` and ``floor(0.4 * N)``, respectively, where ``N`` is the number of run steps; the resulting ``tswitch`` must still be positive.
 The run must contain at least ``2 * (tequil + tswitch)`` steps.
 
-Exactly two NEP potentials are needed in the ``run.in`` file.
-The first one is NEP1 (:math:`\lambda=0`) and the second one is NEP2 (:math:`\lambda=1`).
-The ``average`` and ``sum`` modes of :ref:`dump_observer <kw_dump_observer>` are incompatible with this ensemble.
+Use one :ref:`potential <kw_potential>` command for NEP1 (:math:`\lambda=0`).
+The ``nep2`` parameter supplies NEP2 (:math:`\lambda=1`) for this run only.
+Both models must cover the active species. GPUMD matches the elements in NEP2 to those in NEP1 by symbol.
+A temperature-dependent NEP1 uses the specified target temperature. NEP2 must be independent of temperature.
+Spin models and WPE are not supported.
+This ensemble requires a single visible GPU and is incompatible with ``active``, :ref:`dump_observer <kw_dump_observer>`, and ``mc``.
 The potential energy and pressure written by :ref:`dump_thermo <kw_dump_thermo>` are those of NEP1 throughout the run; use ``ti_nep.csv`` for the energies of both models.
 
 Output
@@ -45,9 +50,8 @@ Examples
 .. code-block:: text
 
     potential nep1.txt
-    potential nep2.txt
     velocity 300
-    ensemble ti_nep temp 300 tequil 10000 tswitch 40000
+    ensemble ti_nep nep2 nep2.txt temp 300 tequil 10000 tswitch 40000
     run 100000
 
 This command equilibrates for 10000 time steps with NEP1, switches lambda from 0 to 1 in 40000 time steps, equilibrates for 10000 time steps with NEP2, and switches lambda back from 1 to 0 in 40000 time steps.
@@ -71,6 +75,6 @@ The system is driven by the Hamiltonian
 
    H(\lambda) = (1-\lambda) U_1 + \lambda U_2,
 
-where :math:`U_1` and :math:`U_2` are the potential energies from the first (NEP1) and the second (NEP2) :ref:`potential <kw_potential>` specified in the ``run.in`` file.
+where :math:`U_1` and :math:`U_2` are the potential energies of the models specified by ``potential`` and ``nep2``, respectively.
 Lambda is switched from 0 to 1 (forward) and back from 1 to 0 (backward), and the Helmholtz free energy difference :math:`F_{\rm NEP1} - F_{\rm NEP2}` is obtained from the average of the forward and backward work.
 This is an NVT ensemble with a Langevin thermostat, so the free energy difference is evaluated at the volume of the simulation box.

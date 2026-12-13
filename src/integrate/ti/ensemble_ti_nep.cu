@@ -15,15 +15,15 @@
 
 /*----------------------------------------------------------------------------80
 Nonequilibrium thermodynamic integration between two NEP potentials.
-The first potential in run.in (lambda = 0) drives the regular force
-calculation and the second potential (lambda = 1) is evaluated here.
 
 Major contributors:
   Tobias Hainer: Initial implementation.
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_ti_nep.cuh"
+#include "force/single_potential.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/nep_io/compact_nep.cuh"
 
 namespace
 {
@@ -71,13 +71,21 @@ static __global__ void gpu_get_pe_sum(const int N, double* pe)
 
 } // namespace
 
-Ensemble_TI_Nep::Ensemble_TI_Nep(const std::vector<std::string>& tokens)
+Ensemble_TI_Nep::Ensemble_TI_Nep(
+  const std::vector<std::string>& tokens, const Atom& atom, const RunInput& run_input)
 {
   const int num_params = tokens.size();
+  std::string filename;
+  bool has_temperature = false;
   temperature_coupling = 100;
-  int i = 2;
-  while (i < num_params) {
-    if (tokens[i] == "tswitch") {
+  for (int i = 2; i < num_params; i += 2) {
+    if (tokens[i] == "nep2") {
+      if (i + 1 >= num_params)
+        PRINT_INPUT_ERROR("Missing value for nep2 keyword.");
+      if (!filename.empty())
+        PRINT_INPUT_ERROR("nep2 can only be specified once.");
+      filename = tokens[i + 1];
+    } else if (tokens[i] == "tswitch") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for tswitch keyword.");
       auto_switch_ = false;
@@ -85,7 +93,6 @@ Ensemble_TI_Nep::Ensemble_TI_Nep(const std::vector<std::string>& tokens)
         PRINT_INPUT_ERROR("Wrong inputs for t_switch keyword.");
       if (t_switch_ < 1)
         PRINT_INPUT_ERROR("tswitch must be at least 1.");
-      i += 2;
     } else if (tokens[i] == "tequil") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for tequil keyword.");
@@ -94,26 +101,58 @@ Ensemble_TI_Nep::Ensemble_TI_Nep(const std::vector<std::string>& tokens)
         PRINT_INPUT_ERROR("Wrong inputs for t_equil keyword.");
       if (t_equil_ < 0)
         PRINT_INPUT_ERROR("tequil must be non-negative.");
-      i += 2;
     } else if (tokens[i] == "temp") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for temp keyword.");
       if (!is_valid_real(tokens[i + 1], &temperature))
         PRINT_INPUT_ERROR("Wrong inputs for temp keyword.");
-      i += 2;
+      has_temperature = true;
     } else if (tokens[i] == "tperiod") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for tperiod keyword.");
       if (!is_valid_real(tokens[i + 1], &temperature_coupling))
         PRINT_INPUT_ERROR("Wrong inputs for t_period keyword.");
-      i += 2;
     } else {
       PRINT_INPUT_ERROR("Unknown keyword.");
     }
   }
+  if (filename.empty()) {
+    PRINT_INPUT_ERROR("ensemble ti_nep requires nep2.");
+  }
+  if (!has_temperature) {
+    PRINT_INPUT_ERROR("ensemble ti_nep requires temp.");
+  }
+  if (temperature < 0.0) {
+    PRINT_INPUT_ERROR("temp must be non-negative.");
+  }
+  if (temperature_coupling <= 0.0) {
+    PRINT_INPUT_ERROR("tperiod must be positive.");
+  }
   if (!auto_switch_ && (t_switch_ < 0 || t_equil_ < 0)) {
     PRINT_INPUT_ERROR("Specify both tswitch and tequil, or omit both.");
   }
+#ifdef GPUMD_WPE_ENABLED
+  PRINT_INPUT_ERROR("ensemble ti_nep is not supported with WPE.");
+#endif
+  int num_gpus;
+  CHECK(gpuGetDeviceCount(&num_gpus));
+  if (num_gpus != 1) {
+    PRINT_INPUT_ERROR("ensemble ti_nep requires a single GPU.");
+  }
+  const auto primary = read_nep_model_if_present(get_first_potential_filename(run_input), atom);
+  if (primary.empty() || primary == "nep_spin") {
+    PRINT_INPUT_ERROR("ensemble ti_nep requires a NEP as the primary potential.");
+  }
+  filename = prepare_auxiliary_nep_file(filename, atom.type_symbols);
+  const auto model = read_nep_model_if_present(filename, atom);
+  if (model.empty() || model == "nep_spin") {
+    PRINT_INPUT_ERROR("nep2 requires a NEP energy model.");
+  }
+  if (model == "nep_temperature") {
+    PRINT_INPUT_ERROR("ensemble ti_nep does not support a temperature-dependent second NEP.");
+  }
+  nep2_ = create_single_gpu_nep(model, filename, atom.number_of_atoms, run_input);
+
   printf(
     "Thermostat: target temperature is %f k, t_period is %f timesteps.\n",
     temperature,
@@ -284,18 +323,16 @@ void Ensemble_TI_Nep::compute2(
   GPU_Vector<double>& thermo,
   Force& force)
 {
-  if (!potentials_checked_) {
-    if (force.get_number_of_potentials() != 2) {
-      PRINT_INPUT_ERROR("ensemble ti_nep requires exactly two NEP potentials in run.in.");
-    }
-    if (force.get_potential(1).is_temperature_dependent()) {
-      PRINT_INPUT_ERROR("ensemble ti_nep does not support a temperature-dependent second NEP.");
-    }
-    potentials_checked_ = true;
-  }
-
-  force.compute_potential(
-    1, box, atoms.position_per_atom, atoms, group, potential_nep2_, force_nep2_, virial_nep2_);
+  compute_single_potential(
+    *nep2_,
+    box,
+    atoms.position_per_atom,
+    atoms,
+    group,
+    potential_nep2_,
+    force_nep2_,
+    virial_nep2_,
+    0.0f);
 
   find_lambda(step, box, group, atoms, thermo);
   add_nep2_force(atoms);
