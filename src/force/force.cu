@@ -43,38 +43,74 @@ Major contributors:
 #include "force/molecular/molecular.cuh"
 #include "force/nep/nep.cuh"
 #include "force/nep/nep_multigpu.cuh"
-#include "force/nep_charge/nep_charge.cuh"
 #include "force/reaxff/reaxff.cuh"
 #include "force/sw/sw.cuh"
 #include "force/tersoff/tersoff1988.cuh"
 #include "force/tersoff/tersoff1989.cuh"
 #include "force/tersoff/tersoff_mini.cuh"
-#include "nep_charge_vdw/nep_charge_vdw.cuh"
 #include "nep_spin/runtime.cuh"
 #include "potential.cuh"
+#include "single_potential.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include "utilities/nep_io/nep_file.cuh"
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
 #include <cstring>
-#include <fstream>
 #include <vector>
 
 Force::Force() = default;
 
 Force::~Force() = default;
 
-std::unique_ptr<Potential> Force::create_potential(
+std::unique_ptr<Potential> Force::create_nep_potential(
+  const std::vector<std::string>& tokens,
+  const std::string& model,
+  const int number_of_atoms,
+  const RunInput& run_input)
+{
+  if (model == "nep_spin") {
+    if (!potentials_.empty()) {
+      PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
+    }
+    spin_runtime_.reset(new Spin_Runtime(run_input));
+    return spin_runtime_->create_potential(tokens, number_of_atoms);
+  }
+  if (model == "nep" || model == "nep_temperature") {
+    int num_gpus;
+    CHECK(gpuGetDeviceCount(&num_gpus));
+#ifdef ZHEYONG
+    num_gpus = 3;
+#endif
+    if (num_gpus != 1) {
+      int partition_direction = -1;
+      if (tokens.size() == 3) {
+        if (tokens[2] == "x") {
+          partition_direction = 0;
+        } else if (tokens[2] == "y") {
+          partition_direction = 1;
+        } else if (tokens[2] == "z") {
+          partition_direction = 2;
+        } else {
+          PRINT_INPUT_ERROR("partition direction for multi-GPU NEP can only be x or y or z.\n");
+        }
+      }
+      return std::make_unique<NEP_MULTIGPU>(
+        num_gpus, tokens[1].c_str(), number_of_atoms, partition_direction, run_input);
+    }
+    single_gpu_nep_ = true;
+  }
+  return create_single_gpu_nep(model, tokens[1], number_of_atoms, run_input);
+}
+
+std::unique_ptr<Potential> Force::create_non_nep_potential(
   const std::vector<std::string>& tokens,
   FILE* fid_potential,
   char* potential_name,
   const int num_types,
   const Box& box,
   Atom& atom,
-  const RunInput& run_input,
-  bool& is_nep)
+  const RunInput& run_input)
 {
   const int num_param = tokens.size();
   const int number_of_atoms = atom.number_of_atoms;
@@ -110,47 +146,6 @@ std::unique_ptr<Potential> Force::create_potential(
   } else if (strcmp(potential_name, "fcp") == 0) {
     potential.reset(new FCP(fid_potential, num_types, number_of_atoms, box));
     is_fcp_ = true;
-  } else if (strcmp(potential_name, "nep_vdw") == 0 || strcmp(potential_name, "qnep3_vdw") == 0) {
-    potential.reset(new NEP_Charge_VDW(tokens[1].c_str(), number_of_atoms, run_input));
-    is_nep = true;
-  } else if (strcmp(potential_name, "nep_spin") == 0) {
-    if (!potentials_.empty()) {
-      PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
-    }
-    spin_runtime_.reset(new Spin_Runtime(run_input));
-    potential = spin_runtime_->create_potential(tokens, number_of_atoms);
-    is_nep = true;
-  } else if (
-    strcmp(potential_name, "qnep1") == 0 || strcmp(potential_name, "qnep2") == 0 ||
-    strcmp(potential_name, "qnep3") == 0) {
-    potential.reset(new NEP_Charge(tokens[1].c_str(), number_of_atoms, run_input));
-    is_nep = true;
-  } else if (strcmp(potential_name, "nep") == 0 || strcmp(potential_name, "nep_temperature") == 0) {
-    int num_gpus;
-    CHECK(gpuGetDeviceCount(&num_gpus));
-#ifdef ZHEYONG
-    num_gpus = 3;
-#endif
-    if (num_gpus == 1) {
-      potential.reset(new NEP(tokens[1].c_str(), number_of_atoms, run_input));
-      single_gpu_nep_ = true;
-    } else {
-      int partition_direction = -1;
-      if (num_param == 3) {
-        if (tokens[2] == "x") {
-          partition_direction = 0;
-        } else if (tokens[2] == "y") {
-          partition_direction = 1;
-        } else if (tokens[2] == "z") {
-          partition_direction = 2;
-        } else {
-          PRINT_INPUT_ERROR("partition direction for multi-GPU NEP can only be x or y or z.\n");
-        }
-      }
-      potential.reset(new NEP_MULTIGPU(
-        num_gpus, tokens[1].c_str(), number_of_atoms, partition_direction, run_input));
-    }
-    is_nep = true;
 #ifdef USE_DEEPMD
   } else if (strcmp(potential_name, "dp") == 0) {
     if (num_param != 3) {
@@ -232,40 +227,26 @@ void Force::parse_potential(
     PRINT_INPUT_ERROR("potential should have 1 or 2 parameters.\n");
   }
 
-  if (get_atom_symbols(tokens[1]) != atom.type_symbols) {
-    PRINT_INPUT_ERROR(("The atomic species and/or the order of the species are not consistent "
-                       "between the multiple potentials: " +
-                       tokens[1])
-                        .c_str());
-  }
-
-  FILE* fid_potential = my_fopen(tokens[1].c_str(), "r");
-  char potential_name[100];
-  int count = fscanf(fid_potential, "%99s", potential_name);
-  if (count != 1) {
-    PRINT_INPUT_ERROR("reading error for potential file.");
-  }
-  int num_types = get_number_of_types(fid_potential);
-  if (NEP_File::is_nep_header(potential_name)) {
-    std::ifstream input(tokens[1]);
-    std::string model;
-    std::string error;
-    if (!NEP_File::read_model_name(input, model, error)) {
-      PRINT_INPUT_ERROR(error.c_str());
+  const auto model = read_nep_model_if_present(tokens[1], atom);
+  const bool is_nep = !model.empty();
+  std::unique_ptr<Potential> potential;
+  if (is_nep) {
+    potential = create_nep_potential(tokens, model, atom.number_of_atoms, run_input);
+  } else {
+    FILE* fid_potential = my_fopen(tokens[1].c_str(), "r");
+    char potential_name[100];
+    int count = fscanf(fid_potential, "%99s", potential_name);
+    if (count != 1) {
+      PRINT_INPUT_ERROR("reading error for potential file.");
     }
-    if (model.size() >= sizeof(potential_name)) {
-      PRINT_INPUT_ERROR("NEP model name is too long.");
-    }
-    std::strcpy(potential_name, model.c_str());
+    const int num_types = get_number_of_types(fid_potential);
+    potential = create_non_nep_potential(
+      tokens, fid_potential, potential_name, num_types, box, atom, run_input);
+    fclose(fid_potential);
   }
-  bool is_nep = false;
-  std::unique_ptr<Potential> potential = create_potential(
-    tokens, fid_potential, potential_name, num_types, box, atom, run_input, is_nep);
-
-  fclose(fid_potential);
 
   if (potentials_.empty()) {
-    is_short_range_nep_ = strcmp(potential_name, "nep") == 0 && !run_input.contains("dftd3");
+    is_short_range_nep_ = model == "nep" && !run_input.contains("dftd3");
   }
 
   potentials_.push_back(std::move(potential));
@@ -298,27 +279,6 @@ int Force::get_number_of_types(FILE* fid_potential)
   int count = fscanf(fid_potential, "%d", &num_of_types);
   PRINT_SCANF_ERROR(count, 1, "Reading error for number of types.");
   return num_of_types;
-}
-
-static __global__ void initialize_properties(
-  int N, double* g_fx, double* g_fy, double* g_fz, double* g_pe, double* g_virial)
-{
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 < N) {
-    g_fx[n1] = 0.0;
-    g_fy[n1] = 0.0;
-    g_fz[n1] = 0.0;
-    g_pe[n1] = 0.0;
-    g_virial[n1 + 0 * N] = 0.0;
-    g_virial[n1 + 1 * N] = 0.0;
-    g_virial[n1 + 2 * N] = 0.0;
-    g_virial[n1 + 3 * N] = 0.0;
-    g_virial[n1 + 4 * N] = 0.0;
-    g_virial[n1 + 5 * N] = 0.0;
-    g_virial[n1 + 6 * N] = 0.0;
-    g_virial[n1 + 7 * N] = 0.0;
-    g_virial[n1 + 8 * N] = 0.0;
-  }
 }
 
 void Force::finalize() { multiple_potentials_mode_ = PotentialMode::Observe; }
@@ -432,38 +392,6 @@ Potential& Force::get_potential(const int index)
   return *potentials_[index];
 }
 
-static void clear_properties(
-  const int number_of_atoms,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
-{
-  initialize_properties<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    number_of_atoms,
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + number_of_atoms * 2,
-    potential_per_atom.data(),
-    virial_per_atom.data());
-  GPU_CHECK_KERNEL
-}
-
-static void check_force_array_sizes(
-  const int number_of_atoms,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  const GPU_Vector<double>& potential,
-  const GPU_Vector<double>& force,
-  const GPU_Vector<double>& virial)
-{
-  const auto N = static_cast<size_t>(number_of_atoms);
-  if (
-    number_of_atoms <= 0 || type.size() != N || position.size() != 3 * N || potential.size() != N ||
-    force.size() != 3 * N || virial.size() != 9 * N) {
-    PRINT_INPUT_ERROR("Force input and output arrays must match the current atom count.");
-  }
-}
-
 void Force::prepare_compute(
   const int number_of_atoms,
   Box& box,
@@ -481,7 +409,7 @@ void Force::prepare_compute(
     gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
       number_of_atoms, box, position, position, position_image);
   }
-  clear_properties(number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
+  clear_force_properties(number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
 }
 
 const GPU_Vector<double>& Force::prepare_observer_positions(Box& box, const Atom& atom)
@@ -510,26 +438,16 @@ void Force::compute_potential(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  Potential& potential = get_potential(potential_index);
-  const int number_of_atoms = atom.number_of_atoms;
-  check_force_array_sizes(
-    number_of_atoms,
-    atom.type,
-    position_per_atom,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom);
-  clear_properties(number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
-  potential.compute(
-    number_of_atoms,
+  compute_single_potential(
+    get_potential(potential_index),
     box,
-    atom.type,
     position_per_atom,
+    atom,
+    group,
     potential_per_atom,
     force_per_atom,
     virial_per_atom,
-    group,
-    potential.is_temperature_dependent() ? temperature_ : 0.0f);
+    temperature_);
 }
 
 void Force::compute_potentials(
