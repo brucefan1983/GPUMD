@@ -26,7 +26,7 @@ and self-comparison before acceptance.
 
 | Function | Primary checks |
 | --- | --- |
-| Classical potentials | Differential LJ, EAM Zhou, EAM Dai, EAM/alloy, ADP, MEAM (Ge 2NN), independent SW, Tersoff-1989, Tersoff-1988, Tersoff-mini. The new perturbed crystal cases compare potential energy, atomic forces, virials and heat currents. |
+| Classical potentials | Differential LJ, EAM Zhou, EAM Dai, EAM/alloy, ADP, MEAM (Ge 2NN), independent SW, Tersoff-1989 and Tersoff-1988. The new perturbed crystal cases compare potential energy, atomic forces, virials and heat currents. |
 | NEP models | Differential NEP, NEP89, temperature-dependent NEP, qNEP, charge/vdW training; frozen numerical references, invariances and NVE conservation. TTT qNEP3, NEP-vdW and qNEP3-vdW with Ewald now exercise ordinary MD and heat-current consumers. |
 | Long-range electrostatics | Ewald/PPPM, BEC, electric-field consumers, mesh and lifecycle checks; qNEP slab independent analytic correction and MD/training comparisons. |
 | Spin NEP | Frozen independent model references, prediction, wall, spin/lattice integration and restart, minimization; opt-in diagnostics in [SPIN_VALIDATION.md](pytest/SPIN_VALIDATION.md). |
@@ -41,7 +41,7 @@ and self-comparison before acceptance.
 
 ### New representative differential cases
 
-`t10_eam_dai_cu`, `t10_eam_alloy_cuni`, `t10_adp_ta`, `t10_meam_ge`, `t10_sw_si`, `t10_tersoff_mini_si`, `t10_tersoff_1988_c`, `t10_qnep3_ttt`, `t10_nep_vdw_ttt`, `t10_qnep3_vdw_ttt`, `t10_gkma`, `t10_hnema`, `t10_elastic_si`.
+`t10_eam_dai_cu`, `t10_eam_alloy_cuni`, `t10_adp_ta`, `t10_meam_ge`, `t10_sw_si`, `t10_tersoff_1989_si`, `t10_tersoff_1988_c`, `t10_qnep3_ttt`, `t10_nep_vdw_ttt`, `t10_qnep3_vdw_ttt`, `t10_gkma`, `t10_hnema`, `t10_elastic_si`.
 
 The T10 structures are deterministic test fixtures, not production-equilibrated
 trajectories or fitted materials models. The cubic crystals use conventional

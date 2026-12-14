@@ -118,12 +118,6 @@ Bibliography
    | Phys. Rev. B **99**, 064308 (2019)
    | DOI: `10.1103/PhysRevB.99.064308 <https://doi.org/10.1103/PhysRevB.99.064308>`_
 
-.. [Fan2020]
-   | Zheyong Fan, Yanzhou Wang, Xiaokun Gu, Ping Qian, Yanjing Su, and Tapio Ala-Nissila
-   | *A minimal Tersoff potential for diamond silicon with improved descriptions of elastic and phonon transport properties*
-   | J. Phys.: Condens. Matter **32**, 135901 (2020)
-   | DOI: `10.1088/1361-648X/ab5c5f <https://doi.org/10.1088/1361-648X/ab5c5f>`_
-
 .. [Fan2021]
    | Zheyong Fan, Zezhu Zeng, Cunzhi Zhang, Yanzhou Wang, Keke Song, Haikuan Dong, Yue Chen, and Tapio Ala-Nissila
    | *Neuroevolution machine learning potentials: Combining high accuracy and low cost in atomistic simulations and application to heat transport*

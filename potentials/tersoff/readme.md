@@ -1,7 +1,7 @@
 # Tersoff potential files
 
-For the potential forms and file formats, see the [Tersoff](../../doc/potentials/tersoff_1989.rst)
-and [Tersoff-mini](../../doc/potentials/tersoff_mini.rst) documentation.
+For the potential forms and file formats, see the [Tersoff (1988)](../../doc/potentials/tersoff_1988.rst)
+and [Tersoff (1989)](../../doc/potentials/tersoff_1989.rst) documentation.
 
 | Files | Reference |
 | --- | --- |
@@ -14,8 +14,6 @@ and [Tersoff-mini](../../doc/potentials/tersoff_mini.rst) documentation.
 | [BNC_Kinaci_2012.txt](BNC_Kinaci_2012.txt) | Kinaci et al., [Phys. Rev. B **86**, 115410 (2012)](https://doi.org/10.1103/PhysRevB.86.115410). |
 | [Sn_Cherukara_2016.txt](Sn_Cherukara_2016.txt) | M. J. Cherukara et al., [J. Phys. Chem. Lett. **7**, 3752 (2016)](https://doi.org/10.1021/acs.jpclett.6b01562). |
 | [Si_Erhart_2005_1.txt](Si_Erhart_2005_1.txt), [Si_Erhart_2005_2.txt](Si_Erhart_2005_2.txt) | P. Erhart and K. Albe, [Phys. Rev. B **71**, 035211 (2005)](https://doi.org/10.1103/PhysRevB.71.035211). |
-| [Si_Fan_2019.txt](Si_Fan_2019.txt) | Z. Fan et al., [J. Phys.: Condens. Matter **32**, 135901 (2020)](https://doi.org/10.1088/1361-648X/ab5c5f). |
-| [Ge_Dong_2021.txt](Ge_Dong_2021.txt) | Ge parameter set using the Tersoff-mini form. |
 
 The original Lindsay–Broido graphene parameters give an equilibrium bond length
 of about 1.44 Å. In `Graphene_Lindsay_2010_modified.txt`, the two radial decay
