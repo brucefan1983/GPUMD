@@ -15,7 +15,6 @@
 
 #pragma once
 #include "force/potential.cuh"
-#include "force/tersoff/tersoff1988.cuh"
 #include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
@@ -58,6 +57,18 @@ struct ILP_CBN_Data {
   GPU_Vector<float> f12z_ilp_neigh;
 };
 
+struct ILP_Tersoff_Data {
+  GPU_Vector<double> b;
+  GPU_Vector<double> bp;
+  GPU_Vector<double> f12x;
+  GPU_Vector<double> f12y;
+  GPU_Vector<double> f12z;
+  GPU_Vector<int> NN, NL;
+  GPU_Vector<int> cell_count;
+  GPU_Vector<int> cell_count_sum;
+  GPU_Vector<int> cell_contents;
+};
+
 class ILP_TERSOFF : public Potential
 {
 public:
@@ -79,7 +90,7 @@ public:
 protected:
   ILP_CBN_Para ilp_para_;
   ILP_CBN_Data ilp_data_;
-  Tersoff1988_Data tersoff_data_;
+  ILP_Tersoff_Data tersoff_data_;
   GPU_Vector<double> ters_;
   int ilp_group_method_ = 0;
   // rcut for Tersoff potential
