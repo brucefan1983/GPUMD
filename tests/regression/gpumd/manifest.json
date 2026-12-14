@@ -95,7 +95,7 @@
     "t10_sw_si": {
       "stage": [
         {
-          "source": "package:gpumd/fixtures/systems/t10_sw_si.xyz",
+          "source": "package:gpumd/fixtures/systems/t10_diamond_si.xyz",
           "target": "model.xyz"
         },
         {
@@ -104,14 +104,14 @@
         }
       ]
     },
-    "t10_tersoff_mini_si": {
+    "t10_tersoff_1989_si": {
       "stage": [
         {
-          "source": "package:gpumd/fixtures/systems/t10_tersoff_mini_si.xyz",
+          "source": "package:gpumd/fixtures/systems/t10_diamond_si.xyz",
           "target": "model.xyz"
         },
         {
-          "source": "repo:potentials/tersoff/Si_Fan_2019.txt",
+          "source": "repo:potentials/tersoff/Si_Tersoff_1989.txt",
           "target": "potential.txt"
         }
       ]
@@ -823,17 +823,17 @@
       "input_style": "canonical"
     },
     {
-      "id": "t10_tersoff_mini_si",
-      "description": "tersoff-mini: perturbed crystal, NVE energy, forces, atomic virial and heat current",
+      "id": "t10_tersoff_1989_si",
+      "description": "tersoff-1989: perturbed crystal, NVE energy, forces, atomic virial and heat current",
       "suites": [
         "potential",
         "full"
       ],
-      "fixture": "t10_tersoff_mini_si",
+      "fixture": "t10_tersoff_1989_si",
       "input": "package:gpumd/cases/coverage/t10_classical_nve.in",
       "covers": [
         "ensemble:nve",
-        "potential:tersoff-mini"
+        "potential:tersoff-1989"
       ],
       "expect": "success",
       "stdout_contains": "DEBUG is on:",

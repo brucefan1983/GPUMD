@@ -46,7 +46,6 @@ Major contributors:
 #include "force/sw/sw.cuh"
 #include "force/tersoff/tersoff1988.cuh"
 #include "force/tersoff/tersoff1989.cuh"
-#include "force/tersoff/tersoff_mini.cuh"
 #include "nep_spin/runtime.cuh"
 #include "potential.cuh"
 #include "single_potential.cuh"
@@ -119,8 +118,6 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
     potential.reset(new Tersoff1989(fid_potential, num_types, number_of_atoms));
   } else if (strcmp(potential_name, "tersoff_1988") == 0) {
     potential.reset(new Tersoff1988(fid_potential, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "tersoff_mini") == 0) {
-    potential.reset(new Tersoff_mini(fid_potential, num_types, number_of_atoms));
   } else if (strcmp(potential_name, "sw") == 0) {
     potential.reset(new SW(fid_potential, num_types, number_of_atoms));
   } else if (strcmp(potential_name, "eam_zhou_2004") == 0) {
