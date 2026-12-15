@@ -126,7 +126,8 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
     potential.reset(new EAM(fid_potential, potential_name, num_types, number_of_atoms));
   } else if (strcmp(potential_name, "eam/alloy") == 0) {
     if (num_param != 2) {
-      PRINT_INPUT_ERROR("EAM/alloy expects only the potential filename. Remove the neighbor limit.");
+      PRINT_INPUT_ERROR(
+        "EAM/alloy expects only the potential filename. Remove the neighbor limit.");
     }
     potential = std::make_unique<EAMAlloy>(tokens[1].c_str(), number_of_atoms);
   } else if (strcmp(potential_name, "adp") == 0) {
