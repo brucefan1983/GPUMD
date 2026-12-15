@@ -116,7 +116,7 @@ int Box::get_num_cells(const int num_bins[])
   return cells;
 }
 
-bool Box::get_num_bins(const double rc, int num_bins[])
+void Box::get_num_bins(const double rc, int num_bins[])
 {
   if (!(rc > 0.0) || !std::isfinite(rc)) {
     PRINT_INPUT_ERROR("Cell width must be finite and positive.");
@@ -128,7 +128,6 @@ bool Box::get_num_bins(const double rc, int num_bins[])
   thickness_z = volume / get_area(2);
   const int periodic[] = {pbc_x, pbc_y, pbc_z};
   const double thickness[] = {thickness_x, thickness_y, thickness_z};
-  bool use_ON2 = false;
   for (int d = 0; d < 3; ++d) {
     num_bins[d] = 1;
     if (periodic[d]) {
@@ -138,10 +137,7 @@ bool Box::get_num_bins(const double rc, int num_bins[])
         PRINT_INPUT_ERROR("Periodic box thickness and cell width must give a valid cell count.");
       }
       num_bins[d] = count < 1.0 ? 1 : static_cast<int>(count);
-      if (num_bins[d] < 3) {
-        use_ON2 = true;
-      }
     }
   }
-  return get_num_cells(num_bins) < 50 || use_ON2;
+  get_num_cells(num_bins);
 }

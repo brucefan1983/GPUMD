@@ -476,13 +476,8 @@ void MC_Ensemble_GCMC::gcmc_phase(
   const int cap = atom.number_of_atoms;
 
   if (gcmc_parallel_) {
-    int num_bins_probe[3];
-    bool too_small_for_cell_list =
-      box.get_num_bins(0.5 * nep_energy_.paramb.rc_radial_max, num_bins_probe);
-    if (!too_small_for_cell_list) {
-      gcmc_phase_parallel(md_step, temperature, atom, box, deletable);
-      return;
-    }
+    gcmc_phase_parallel(md_step, temperature, atom, box, deletable);
+    return;
   }
 
   box.get_inverse();
@@ -1031,9 +1026,12 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
   const double* h = box.cpu_h;
   const double* hinv = box.cpu_h + 9;
   double volume = box.get_volume();
-  double thickness[3] = {
-    volume / box.get_area(0), volume / box.get_area(1), volume / box.get_area(2)};
   double rc = nep_energy_.paramb.rc_radial_max;
+  const double rc_cl = 0.5 * rc;
+  int num_bins[3];
+  box.get_num_bins(rc_cl, num_bins);
+  const double rc_cl_inv = 1.0 / rc_cl;
+  const double thickness[3] = {box.thickness_x, box.thickness_y, box.thickness_z};
   const float rc_radial_square = rc * rc;
   const int MN_r = nep_energy_.paramb.MN_radial;
   const int MN_a = nep_energy_.paramb.MN_angular;
@@ -1060,10 +1058,6 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
   const double ratio_ins = (1.0 - gcmc_insertion_probability_) / gcmc_insertion_probability_;
   const double ratio_del = gcmc_insertion_probability_ / (1.0 - gcmc_insertion_probability_);
 
-  const double rc_cl = 0.5 * rc;
-  const double rc_cl_inv = 1.0 / rc_cl;
-  int num_bins[3];
-  box.get_num_bins(rc_cl, num_bins);
   if ((int)cl_cell_contents_.size() < cap) {
     cl_cell_contents_.resize(cap);
   }
