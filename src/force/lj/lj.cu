@@ -57,7 +57,7 @@ LJ::LJ(FILE* fid, int num_types, int num_atoms)
     }
   }
 
-  neighbor_manager_.initialize(rc, num_atoms, 700); // TODO
+  neighbor_manager_.initialize_auto(rc, num_atoms);
 }
 
 LJ::~LJ() = default;
