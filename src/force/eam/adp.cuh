@@ -14,8 +14,8 @@
 */
 
 #pragma once
+#include "force/neighbor.cuh"
 #include "force/potential.cuh"
-#include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
 
@@ -24,9 +24,6 @@
 
 struct ADP_Data {
   GPU_Vector<int> NN, NL;
-  GPU_Vector<int> cell_count;
-  GPU_Vector<int> cell_count_sum;
-  GPU_Vector<int> cell_contents;
   GPU_Vector<double> Fp; // derivative of embedding function F'(rho)
   GPU_Vector<double> mu; // dipole distortion terms (3 components per atom)
   GPU_Vector<double>
@@ -104,5 +101,5 @@ protected:
     int n_points);
 
 private:
-  GPU_Exclusive_Scan cell_scan_;
+  NeighborManager neighbor_manager_;
 };

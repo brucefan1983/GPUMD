@@ -26,7 +26,6 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "adp.cuh"
-#include "force/neighbor.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
@@ -38,7 +37,6 @@ Major contributors:
 #include <vector>
 
 #define BLOCK_SIZE_FORCE 128
-constexpr int ADP_MAX_NEIGHBORS = 400;
 
 __host__ __device__ __forceinline__ static int get_pair_index(int type1, int type2);
 
@@ -135,31 +133,14 @@ void ADP::ensure_capacity(int number_of_atoms)
     return;
   }
 
-  auto ensure_int_capacity = [](GPU_Vector<int>& vec, size_t required) {
-    if (vec.size() < required) {
-      vec.resize(required);
-    }
-  };
-
-  auto ensure_double_capacity = [](GPU_Vector<double>& vec, size_t required) {
-    if (vec.size() < required) {
-      vec.resize(required);
-    }
-  };
-
-  ensure_int_capacity(adp_data_.NN, number_of_atoms);
-  ensure_int_capacity(adp_data_.cell_count, number_of_atoms);
-  ensure_int_capacity(adp_data_.cell_count_sum, number_of_atoms);
-  ensure_int_capacity(adp_data_.cell_contents, number_of_atoms);
-
-  const int neighbor_capacity = number_of_atoms * ADP_MAX_NEIGHBORS;
-  if (adp_data_.NL.size() < static_cast<size_t>(neighbor_capacity)) {
-    adp_data_.NL.resize(neighbor_capacity);
+  neighbor_manager_.initialize_auto(adp_data_.rc, number_of_atoms);
+  const size_t n = number_of_atoms;
+  if (adp_data_.NN.size() < n) {
+    adp_data_.NN.resize(n);
+    adp_data_.Fp.resize(n);
+    adp_data_.mu.resize(3 * n);
+    adp_data_.lambda.resize(6 * n);
   }
-
-  ensure_double_capacity(adp_data_.Fp, number_of_atoms);
-  ensure_double_capacity(adp_data_.mu, number_of_atoms * 3);
-  ensure_double_capacity(adp_data_.lambda, number_of_atoms * 6);
 }
 
 void ADP::read_adp_file(const char* file_potential)
@@ -451,6 +432,9 @@ static __global__ void find_force_adp_step1(
   const Box box,
   const int* __restrict__ g_NN,
   const int* __restrict__ g_NL,
+  int* __restrict__ g_NN_local,
+  int* __restrict__ g_NL_local,
+  const int capacity,
   const int* __restrict__ g_type,
   const int* __restrict__ pair_index_map,
   const double* __restrict__ g_x,
@@ -482,7 +466,13 @@ static __global__ void find_force_adp_step1(
     return;
   }
 
+  const size_t stride = N;
   const int NN = g_NN[n1];
+  if (NN < 0 || NN > capacity) {
+    printf("Invalid ADP neighbor count %d for atom %d (capacity %d).\n", NN, n1, capacity);
+    gpuTrap();
+    return;
+  }
   const int type1 = g_type[n1];
 
   const double x1 = g_x[n1];
@@ -492,6 +482,7 @@ static __global__ void find_force_adp_step1(
   const double rc2 = rc * rc;
   const int* pair_row = pair_index_map + type1 * Nelements;
 
+  int count = 0;
   double rho = 0.0;
   double mu_x = 0.0;
   double mu_y = 0.0;
@@ -504,8 +495,7 @@ static __global__ void find_force_adp_step1(
   double lambda_yz = 0.0;
 
   for (int i1 = 0; i1 < NN; ++i1) {
-    const int idx = i1 * N + n1;
-    const int n2 = g_NL[idx];
+    const int n2 = g_NL[i1 * stride + n1];
     const int type2 = g_type[n2];
     const double x2 = g_x[n2];
     const double y2 = g_y[n2];
@@ -521,6 +511,8 @@ static __global__ void find_force_adp_step1(
     if (d2 >= rc2 || d2 <= 1.0e-24) {
       continue;
     }
+
+    g_NL_local[count++ * stride + n1] = n2;
 
     const double inv_r = rsqrt(d2);
     const double d12 = d2 * inv_r;
@@ -553,6 +545,7 @@ static __global__ void find_force_adp_step1(
     lambda_yz += w_val * dely * delz;
   }
 
+  g_NN_local[n1] = count;
   const int F_base = type1 * nrho;
   const double pp = rho * inv_drho + 1.0;
   int m = static_cast<int>(pp);
@@ -581,15 +574,15 @@ static __global__ void find_force_adp_step1(
   g_Fp[n1] = Fp;
 
   g_mu[n1] = mu_x;
-  g_mu[n1 + N] = mu_y;
-  g_mu[n1 + 2 * N] = mu_z;
+  g_mu[n1 + stride] = mu_y;
+  g_mu[n1 + 2 * stride] = mu_z;
 
   g_lambda[n1] = lambda_xx;
-  g_lambda[n1 + N] = lambda_yy;
-  g_lambda[n1 + 2 * N] = lambda_zz;
-  g_lambda[n1 + 3 * N] = lambda_yz;
-  g_lambda[n1 + 4 * N] = lambda_xz;
-  g_lambda[n1 + 5 * N] = lambda_xy;
+  g_lambda[n1 + stride] = lambda_yy;
+  g_lambda[n1 + 2 * stride] = lambda_zz;
+  g_lambda[n1 + 3 * stride] = lambda_yz;
+  g_lambda[n1 + 4 * stride] = lambda_xz;
+  g_lambda[n1 + 5 * stride] = lambda_xy;
 }
 
 // Calculate forces
@@ -599,7 +592,6 @@ static __global__ void find_force_adp_step2(
   const int nr,
   const double dr,
   const double inv_dr,
-  const double rc,
   const Box box,
   const int* __restrict__ g_NN,
   const int* __restrict__ g_NL,
@@ -638,6 +630,7 @@ static __global__ void find_force_adp_step2(
     return;
   }
 
+  const size_t stride = N;
   const int NN = g_NN[n1];
   const int type1 = g_type[n1];
 
@@ -645,18 +638,17 @@ static __global__ void find_force_adp_step2(
   const double y1 = g_y[n1];
   const double z1 = g_z[n1];
 
-  const double rc2 = rc * rc;
   const int* pair_row = pair_index_map + type1 * Nelements;
 
   const double* mu_x = g_mu;
-  const double* mu_y = g_mu + N;
-  const double* mu_z = g_mu + 2 * N;
+  const double* mu_y = g_mu + stride;
+  const double* mu_z = g_mu + 2 * stride;
   const double* lambda_xx = g_lambda;
-  const double* lambda_yy = g_lambda + N;
-  const double* lambda_zz = g_lambda + 2 * N;
-  const double* lambda_yz = g_lambda + 3 * N;
-  const double* lambda_xz = g_lambda + 4 * N;
-  const double* lambda_xy = g_lambda + 5 * N;
+  const double* lambda_yy = g_lambda + stride;
+  const double* lambda_zz = g_lambda + 2 * stride;
+  const double* lambda_yz = g_lambda + 3 * stride;
+  const double* lambda_xz = g_lambda + 4 * stride;
+  const double* lambda_xy = g_lambda + 5 * stride;
 
   const double mu1_x = mu_x[n1];
   const double mu1_y = mu_y[n1];
@@ -687,8 +679,7 @@ static __global__ void find_force_adp_step2(
   const int rho1_base = type1 * nr;
 
   for (int i1 = 0; i1 < NN; ++i1) {
-    const int idx = i1 * N + n1;
-    const int n2 = g_NL[idx];
+    const int n2 = g_NL[i1 * stride + n1];
     const int type2 = g_type[n2];
     const double x2 = g_x[n2];
     const double y2 = g_y[n2];
@@ -701,10 +692,6 @@ static __global__ void find_force_adp_step2(
     apply_mic(box, delx, dely, delz);
 
     const double d2 = delx * delx + dely * dely + delz * delz;
-    if (d2 >= rc2 || d2 <= 1.0e-24) {
-      continue;
-    }
-
     const double inv_r = rsqrt(d2);
     const double d12 = d2 * inv_r;
     const double pp = d12 * inv_dr + 1.0;
@@ -821,15 +808,15 @@ static __global__ void find_force_adp_step2(
   g_fy[n1] += fy;
   g_fz[n1] += fz;
 
-  g_virial[n1 + 0 * N] += s_sxx;
-  g_virial[n1 + 1 * N] += s_syy;
-  g_virial[n1 + 2 * N] += s_szz;
-  g_virial[n1 + 3 * N] += s_sxy;
-  g_virial[n1 + 4 * N] += s_sxz;
-  g_virial[n1 + 5 * N] += s_syz;
-  g_virial[n1 + 6 * N] += s_syx;
-  g_virial[n1 + 7 * N] += s_szx;
-  g_virial[n1 + 8 * N] += s_szy;
+  g_virial[n1 + 0 * stride] += s_sxx;
+  g_virial[n1 + 1 * stride] += s_syy;
+  g_virial[n1 + 2 * stride] += s_szz;
+  g_virial[n1 + 3 * stride] += s_sxy;
+  g_virial[n1 + 4 * stride] += s_sxz;
+  g_virial[n1 + 5 * stride] += s_syz;
+  g_virial[n1 + 6 * stride] += s_syx;
+  g_virial[n1 + 7 * stride] += s_szx;
+  g_virial[n1 + 8 * stride] += s_szy;
   g_pe[n1] += pe;
 }
 
@@ -844,31 +831,23 @@ void ADP::compute(
   const std::vector<Group>&,
   const float)
 {
-  if (box.is_small_box(adp_data_.rc)) {
+  if (box.is_small_box(adp_data_.rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for ADP.");
   }
 
-  ensure_capacity(number_of_atoms);
-  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
+  const size_t stride = number_of_atoms;
+  if (neighbor_manager_.get_candidate_NN().size() != stride) {
+    ensure_capacity(number_of_atoms);
+  }
+  neighbor_manager_.update(number_of_atoms, box, position_per_atom);
+  const GPU_Vector<int>& NN = neighbor_manager_.get_candidate_NN();
+  const GPU_Vector<int>& NL = neighbor_manager_.get_candidate_NL();
+  if (adp_data_.NL.size() < NL.size()) {
+    adp_data_.NL.resize(NL.size());
+  }
+
+  const int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
   const int* type_ptr = type.data();
-
-  find_neighbor(
-    number_of_atoms,
-    adp_data_.rc,
-    box,
-    position_per_atom,
-    cell_scan_,
-    adp_data_.cell_count,
-    adp_data_.cell_count_sum,
-    adp_data_.cell_contents,
-    adp_data_.NN,
-    adp_data_.NL);
-
-  // Zero only internal accumulators needed for this step; top-level framework already zeroed
-  // force/potential/virial.
-  adp_data_.mu.fill(0.0);     // size 3N
-  adp_data_.lambda.fill(0.0); // size 6N
-  adp_data_.Fp.fill(0.0);     // size N
 
   // Step 1: Calculate density, embedding energy, and angular terms
   find_force_adp_step1<<<grid_size, BLOCK_SIZE_FORCE>>>(
@@ -882,13 +861,16 @@ void ADP::compute(
     adp_data_.inv_dr,
     adp_data_.rc,
     box,
+    NN.data(),
+    NL.data(),
     adp_data_.NN.data(),
     adp_data_.NL.data(),
+    static_cast<int>(NL.size() / stride),
     type_ptr,
     adp_data_.pair_index_map_g.data(),
     position_per_atom.data(),
-    position_per_atom.data() + number_of_atoms,
-    position_per_atom.data() + number_of_atoms * 2,
+    position_per_atom.data() + stride,
+    position_per_atom.data() + 2 * stride,
     adp_data_.F_rho_a_g.data(),
     adp_data_.F_rho_b_g.data(),
     adp_data_.F_rho_c_g.data(),
@@ -918,7 +900,6 @@ void ADP::compute(
     adp_data_.nr,
     adp_data_.dr,
     adp_data_.inv_dr,
-    adp_data_.rc,
     box,
     adp_data_.NN.data(),
     adp_data_.NL.data(),
@@ -928,8 +909,8 @@ void ADP::compute(
     adp_data_.mu.data(),
     adp_data_.lambda.data(),
     position_per_atom.data(),
-    position_per_atom.data() + number_of_atoms,
-    position_per_atom.data() + number_of_atoms * 2,
+    position_per_atom.data() + stride,
+    position_per_atom.data() + 2 * stride,
     adp_data_.rho_r_a_g.data(),
     adp_data_.rho_r_b_g.data(),
     adp_data_.rho_r_c_g.data(),
@@ -947,8 +928,8 @@ void ADP::compute(
     adp_data_.w_r_c_g.data(),
     adp_data_.w_r_d_g.data(),
     force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + 2 * number_of_atoms,
+    force_per_atom.data() + stride,
+    force_per_atom.data() + 2 * stride,
     virial_per_atom.data(),
     potential_per_atom.data());
   GPU_CHECK_KERNEL
