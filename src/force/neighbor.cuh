@@ -41,7 +41,8 @@ void find_neighbor(
   GPU_Vector<int>& cell_contents,
   GPU_Vector<int>& NN,
   GPU_Vector<int>& NL,
-  int* required_capacity = nullptr);
+  int* required_capacity = nullptr,
+  bool include_cutoff = false);
 
 void find_neighbor_ilp(
   const int N,
@@ -85,6 +86,34 @@ get_neighbor_cell_offset_range(const int pbc, const int num_bins, int& begin, in
   }
 }
 
+static __device__ int get_cell_index(double coordinate, int bins)
+{
+  if (bins == 1) {
+    return 0;
+  }
+  double index = floor(coordinate);
+  if (!(index >= -bins && index < 2.0 * bins)) {
+    if (!isfinite(index)) {
+      gpuTrap();
+    }
+    index = fmod(index, static_cast<double>(bins));
+  }
+  if (index >= bins) {
+    index -= bins;
+  }
+  const int cell = static_cast<int>(index);
+  return cell < 0 ? cell + bins : cell;
+}
+
+static __device__ int get_neighbor_cell_index(int cell, int offset, int bins)
+{
+  if (offset > 0 && cell >= bins - offset) {
+    return cell - (bins - offset);
+  }
+  const int index = cell + offset;
+  return index < 0 ? index + bins : index;
+}
+
 static __device__ void find_cell_id(
   const Box& box,
   const double x,
@@ -102,22 +131,9 @@ static __device__ void find_cell_id(
   const double sx = box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z;
   const double sy = box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z;
   const double sz = box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z;
-  cell_id_x = floor(sx * box.thickness_x * rc_inv);
-  cell_id_y = floor(sy * box.thickness_y * rc_inv);
-  cell_id_z = floor(sz * box.thickness_z * rc_inv);
-
-  while (cell_id_x < 0)
-    cell_id_x += nx;
-  while (cell_id_x >= nx)
-    cell_id_x -= nx;
-  while (cell_id_y < 0)
-    cell_id_y += ny;
-  while (cell_id_y >= ny)
-    cell_id_y -= ny;
-  while (cell_id_z < 0)
-    cell_id_z += nz;
-  while (cell_id_z >= nz)
-    cell_id_z -= nz;
+  cell_id_x = get_cell_index(sx * box.thickness_x * rc_inv, nx);
+  cell_id_y = get_cell_index(sy * box.thickness_y * rc_inv, ny);
+  cell_id_z = get_cell_index(sz * box.thickness_z * rc_inv, nz);
   cell_id = cell_id_x + nx * cell_id_y + nx * ny * cell_id_z;
 }
 
@@ -195,7 +211,6 @@ public:
   void invalidate() { neighbor_.invalidate(); }
   const GPU_Vector<int>& get_candidate_NN() const;
   const GPU_Vector<int>& get_candidate_NL() const;
-  void set_candidate_capacity(const int capacity);
   void find_local_neighbor(
     const int N,
     const double rc,

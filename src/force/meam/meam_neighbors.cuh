@@ -16,7 +16,6 @@
 #pragma once
 
 #include "model/box.cuh"
-#include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
 
 class MeamNeighborReference
@@ -62,14 +61,19 @@ public:
   size_t entry_capacity() const { return atoms_.size(); }
 
 private:
-  int get_candidate_capacity(
-    const int n, Box& box, const GPU_Vector<double>& position, double shared_radius);
+  void build_compact(
+    int n,
+    const Box& box,
+    const double* position,
+    const int* nn,
+    const int* nl,
+    size_t candidate_stride,
+    double radius,
+    double near_radius);
 
-  GPU_Vector<int> atoms_, near_counts_;
+  GPU_Vector<int> atoms_, near_counts_, error_;
   GPU_Vector<size_t> offsets_, reverse_;
   size_t entries_ = 0;
   GPU_Vector<size_t> counts_;
   MeamNeighborReference reference_;
-  GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_counts_, cell_offsets_, cell_atoms_, max_candidates_, error_;
 };

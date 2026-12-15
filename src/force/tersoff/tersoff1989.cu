@@ -140,15 +140,8 @@ Tersoff1989::Tersoff1989(FILE* fid, int num_of_types, const int num_atoms)
     rc = (ters0_.r2 > ters1_.r2) ? ters0_.r2 : ters1_.r2;
   }
 
-  const int num_of_neighbors = 50 * num_atoms;
-  tersoff_data_.b.resize(num_of_neighbors);
-  tersoff_data_.bp.resize(num_of_neighbors);
-  tersoff_data_.f12x.resize(num_of_neighbors);
-  tersoff_data_.f12y.resize(num_of_neighbors);
-  tersoff_data_.f12z.resize(num_of_neighbors);
+  neighbor_manager_.initialize_auto(rc, num_atoms);
   tersoff_data_.NN.resize(num_atoms);
-  tersoff_data_.NL.resize(num_of_neighbors);
-  neighbor_manager_.initialize(rc, num_atoms, 50);
 }
 
 Tersoff1989::~Tersoff1989() = default;
@@ -334,7 +327,7 @@ static __device__ void find_g(
 
 // step 1: pre-compute all the bond-order functions and their derivatives
 static __global__ void find_force_tersoff_step1(
-  const int number_of_particles,
+  const size_t number_of_particles,
   const Box box,
   const Tersoff1989_Parameters ters0,
   const Tersoff1989_Parameters ters1,
@@ -403,7 +396,7 @@ static __global__ void find_force_tersoff_step1(
 
 // step 2: calculate all the partial forces dU_i/dr_ij
 static __global__ void find_force_tersoff_step2(
-  const int number_of_particles,
+  const size_t number_of_particles,
   const Box box,
   const Tersoff1989_Parameters ters0,
   const Tersoff1989_Parameters ters1,
@@ -431,7 +424,7 @@ static __global__ void find_force_tersoff_step2(
     double potential_energy = 0.0;
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      int index = i1 * number_of_particles + n1;
+      const size_t index = i1 * number_of_particles + n1;
       int n2 = g_neighbor_list[index];
       int type2 = g_type[n2];
 
@@ -459,7 +452,7 @@ static __global__ void find_force_tersoff_step2(
       // (i,j,k) part
       double bp12 = g_bp[index];
       for (int i2 = 0; i2 < neighbor_number; ++i2) {
-        int index_2 = n1 + number_of_particles * i2;
+        const size_t index_2 = n1 + number_of_particles * i2;
         int n3 = g_neighbor_list[index_2];
         if (n3 == n2) {
           continue;
@@ -510,19 +503,32 @@ void Tersoff1989::compute(
   const std::vector<Group>&,
   const float)
 {
-  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
-
   if (box.is_small_box(rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for Tersoff1989.");
   }
+  const size_t stride = number_of_atoms;
+  if (tersoff_data_.NN.size() != stride) {
+    neighbor_manager_.initialize_auto(rc, number_of_atoms);
+    tersoff_data_.NN.resize(stride);
+  }
   neighbor_manager_.update(number_of_atoms, box, position_per_atom);
 
+  const size_t slots = neighbor_manager_.get_candidate_NL().size();
+  if (tersoff_data_.NL.size() != slots) {
+    tersoff_data_.NL.resize(slots);
+    tersoff_data_.b.resize(slots);
+    tersoff_data_.bp.resize(slots);
+    tersoff_data_.f12x.resize(slots);
+    tersoff_data_.f12y.resize(slots);
+    tersoff_data_.f12z.resize(slots);
+  }
   neighbor_manager_.find_local_neighbor(
     number_of_atoms, rc, box, position_per_atom, tersoff_data_.NN, tersoff_data_.NL);
 
   // pre-compute the bond order functions and their derivatives
+  const int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
   find_force_tersoff_step1<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    number_of_atoms,
+    stride,
     box,
     ters0_,
     ters1_,
@@ -531,15 +537,15 @@ void Tersoff1989::compute(
     tersoff_data_.NL.data(),
     type.data(),
     position_per_atom.data(),
-    position_per_atom.data() + number_of_atoms,
-    position_per_atom.data() + number_of_atoms * 2,
+    position_per_atom.data() + stride,
+    position_per_atom.data() + 2 * stride,
     tersoff_data_.b.data(),
     tersoff_data_.bp.data());
   GPU_CHECK_KERNEL
 
   // pre-compute the partial forces
   find_force_tersoff_step2<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    number_of_atoms,
+    stride,
     box,
     ters0_,
     ters1_,
@@ -550,8 +556,8 @@ void Tersoff1989::compute(
     tersoff_data_.b.data(),
     tersoff_data_.bp.data(),
     position_per_atom.data(),
-    position_per_atom.data() + number_of_atoms,
-    position_per_atom.data() + number_of_atoms * 2,
+    position_per_atom.data() + stride,
+    position_per_atom.data() + 2 * stride,
     potential_per_atom.data(),
     tersoff_data_.f12x.data(),
     tersoff_data_.f12y.data(),

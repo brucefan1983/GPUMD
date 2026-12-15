@@ -43,8 +43,7 @@ EAM::EAM(FILE* fid, char* name, int num_types, const int number_of_atoms)
 
   eam_data_.Fp.resize(number_of_atoms);
   eam_data_.NN.resize(number_of_atoms);
-  eam_data_.NL.resize(static_cast<size_t>(number_of_atoms) * 400); // very safe for EAM
-  neighbor_manager_.initialize(rc, number_of_atoms, 400);
+  neighbor_manager_.initialize_auto(rc, number_of_atoms);
 }
 
 void EAM::initialize_eam2004zhou(FILE* fid, int num_types)
@@ -493,6 +492,9 @@ void EAM::compute(
 
   const GPU_Vector<int>& NN = neighbor_manager_.get_candidate_NN();
   const GPU_Vector<int>& NL = neighbor_manager_.get_candidate_NL();
+  if (eam_data_.NL.size() < NL.size()) {
+    eam_data_.NL.resize(NL.size());
+  }
 
   if (potential_model_ == 0) {
     find_force_eam_step1<0><<<grid_size, BLOCK_SIZE_FORCE>>>(

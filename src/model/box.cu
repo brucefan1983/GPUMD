@@ -25,6 +25,7 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 static double get_area_one_direction(const double* a, const double* b)
 {
@@ -103,33 +104,30 @@ void Box::get_inverse(void)
   }
 }
 
-void static get_num_bins_one_direction(
-  const int pbc, const double rc, const double box_length, int& num_bins, bool& use_ON2)
+void Box::get_num_bins(const double rc, int num_bins[])
 {
-  if (pbc) {
-    num_bins = floor(box_length / rc);
-    if (num_bins < 3) {
-      use_ON2 = true;
-    }
-  } else {
-    num_bins = 1;
+  if (!(rc > 0.0) || !std::isfinite(rc)) {
+    PRINT_INPUT_ERROR("Cell width must be finite and positive.");
   }
-}
 
-bool Box::get_num_bins(const double rc, int num_bins[])
-{
-  bool use_ON2 = false;
-
-  double volume = get_volume();
+  const double volume = get_volume();
   thickness_x = volume / get_area(0);
   thickness_y = volume / get_area(1);
   thickness_z = volume / get_area(2);
-  get_num_bins_one_direction(pbc_x, rc, thickness_x, num_bins[0], use_ON2);
-  get_num_bins_one_direction(pbc_y, rc, thickness_y, num_bins[1], use_ON2);
-  get_num_bins_one_direction(pbc_z, rc, thickness_z, num_bins[2], use_ON2);
-
-  if (num_bins[0] * num_bins[1] * num_bins[2] < 50) {
-    use_ON2 = true;
+  const int periodic[] = {pbc_x, pbc_y, pbc_z};
+  const double thickness[] = {thickness_x, thickness_y, thickness_z};
+  int cells = 1;
+  for (int d = 0; d < 3; ++d) {
+    num_bins[d] = 1;
+    if (periodic[d]) {
+      const double count = floor(thickness[d] / rc);
+      if (
+        !(thickness[d] > 0.0) || !std::isfinite(count) ||
+        count > std::numeric_limits<int>::max() / cells) {
+        PRINT_INPUT_ERROR("Periodic box thickness and cell width must give a valid cell count.");
+      }
+      num_bins[d] = count < 1.0 ? 1 : static_cast<int>(count);
+      cells *= num_bins[d];
+    }
   }
-  return use_ON2;
 }

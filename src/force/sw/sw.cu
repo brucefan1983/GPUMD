@@ -274,13 +274,8 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
     PRINT_INPUT_ERROR("Cutoff radius for SW potential must be > 0.");
   }
 
-  const int num_of_neighbors = 50 * num_atoms;
-  f12x_.resize(num_of_neighbors);
-  f12y_.resize(num_of_neighbors);
-  f12z_.resize(num_of_neighbors);
+  neighbor_manager_.initialize_auto(rc, num_atoms);
   NN_.resize(num_atoms);
-  NL_.resize(num_of_neighbors);
-  neighbor_manager_.initialize(rc, num_atoms, 50);
 
   pair_params_.resize(num_types2 * NUM_PAIR_PARAMS);
   pair_params_.copy_from_host(cpu_pair_params.data());
@@ -335,7 +330,7 @@ static __device__ void find_p2_and_f2(
 
 // find the partial forces dU_i/dr_ij
 static __global__ void gpu_find_force_sw_partial(
-  const int number_of_particles,
+  const size_t number_of_particles,
   const Box box,
   const int num_types,
   const double* __restrict__ pair_params,
@@ -362,7 +357,7 @@ static __global__ void gpu_find_force_sw_partial(
     double potential_energy = 0.0;
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      const int index = i1 * number_of_particles + n1;
+      const size_t index = i1 * number_of_particles + n1;
       const int n2 = g_neighbor_list[index];
       const int type2 = g_type[n2];
       double x12 = g_x[n2] - x1;
@@ -476,18 +471,29 @@ void SW::compute(
   const std::vector<Group>&,
   const float)
 {
-  const int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
-
   if (box.is_small_box(rc + 1.0)) {
     PRINT_INPUT_ERROR("Cannot use small box for SW.");
   }
+  const size_t stride = number_of_atoms;
+  if (NN_.size() != stride) {
+    neighbor_manager_.initialize_auto(rc, number_of_atoms);
+    NN_.resize(stride);
+  }
   neighbor_manager_.update(number_of_atoms, box, position_per_atom);
 
+  const size_t slots = neighbor_manager_.get_candidate_NL().size();
+  if (NL_.size() != slots) {
+    NL_.resize(slots);
+    f12x_.resize(slots);
+    f12y_.resize(slots);
+    f12z_.resize(slots);
+  }
   neighbor_manager_.find_local_neighbor(number_of_atoms, rc, box, position_per_atom, NN_, NL_);
 
   // step 1: calculate the partial forces
+  const int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
   gpu_find_force_sw_partial<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    number_of_atoms,
+    stride,
     box,
     num_types_,
     pair_params_.data(),
@@ -496,8 +502,8 @@ void SW::compute(
     NL_.data(),
     type.data(),
     position_per_atom.data(),
-    position_per_atom.data() + number_of_atoms,
-    position_per_atom.data() + number_of_atoms * 2,
+    position_per_atom.data() + stride,
+    position_per_atom.data() + 2 * stride,
     potential_per_atom.data(),
     f12x_.data(),
     f12y_.data(),

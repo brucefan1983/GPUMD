@@ -34,7 +34,7 @@ Potential::Potential(void) { rc = 0.0; }
 Potential::~Potential() = default;
 
 static __global__ void gpu_find_force_many_body(
-  const int number_of_particles,
+  const size_t number_of_particles,
   const Box box,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
@@ -70,7 +70,7 @@ static __global__ void gpu_find_force_many_body(
     double z1 = g_z[n1];
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      int index = i1 * number_of_particles + n1;
+      size_t index = i1 * number_of_particles + n1;
       int n2 = g_neighbor_list[index];
       int neighbor_number_2 = g_neighbor_number[n2];
 
@@ -142,10 +142,11 @@ void Potential::find_properties_many_body(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
+  const size_t stride = number_of_atoms;
   int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 
   gpu_find_force_many_body<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    number_of_atoms,
+    stride,
     box,
     NN,
     NL,
@@ -153,17 +154,17 @@ void Potential::find_properties_many_body(
     f12y,
     f12z,
     position_per_atom.data(),
-    position_per_atom.data() + number_of_atoms,
-    position_per_atom.data() + number_of_atoms * 2,
+    position_per_atom.data() + stride,
+    position_per_atom.data() + 2 * stride,
     force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + 2 * number_of_atoms,
+    force_per_atom.data() + stride,
+    force_per_atom.data() + 2 * stride,
     virial_per_atom.data());
   GPU_CHECK_KERNEL
 }
 
 static __global__ void gpu_find_force_many_body(
-  const int number_of_particles,
+  const size_t number_of_particles,
   const Box box,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
@@ -199,7 +200,7 @@ static __global__ void gpu_find_force_many_body(
     double z1 = g_z[n1];
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      size_t index = i1 * static_cast<size_t>(number_of_particles) + n1;
+      size_t index = i1 * number_of_particles + n1;
       int n2 = g_neighbor_list[index];
 
       double x12double = g_x[n2] - x1;
@@ -220,7 +221,7 @@ static __global__ void gpu_find_force_many_body(
       int tmp_value = 0;
       while (l < r) {
         m = (l + r) >> 1;
-        tmp_value = g_neighbor_list[n2 + static_cast<size_t>(number_of_particles) * m];
+        tmp_value = g_neighbor_list[n2 + number_of_particles * m];
         if (tmp_value < n1) {
           l = m + 1;
         } else if (tmp_value > n1) {
@@ -229,7 +230,7 @@ static __global__ void gpu_find_force_many_body(
           break;
         }
       }
-      index = ((l + r) >> 1) * static_cast<size_t>(number_of_particles) + n2;
+      index = ((l + r) >> 1) * number_of_particles + n2;
       float f21x = g_f12x[index];
       float f21y = g_f12y[index];
       float f21z = g_f12z[index];
@@ -282,10 +283,11 @@ void Potential::find_properties_many_body(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
+  const size_t stride = number_of_atoms;
   int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 
   gpu_find_force_many_body<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    number_of_atoms,
+    stride,
     box,
     NN,
     NL,
@@ -293,11 +295,11 @@ void Potential::find_properties_many_body(
     f12y,
     f12z,
     position_per_atom.data(),
-    position_per_atom.data() + number_of_atoms,
-    position_per_atom.data() + number_of_atoms * 2,
+    position_per_atom.data() + stride,
+    position_per_atom.data() + 2 * stride,
     force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + 2 * number_of_atoms,
+    force_per_atom.data() + stride,
+    force_per_atom.data() + 2 * stride,
     virial_per_atom.data());
   GPU_CHECK_KERNEL
 }

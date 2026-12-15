@@ -1155,7 +1155,6 @@ MEAM::MEAM(const char* filename, int number_of_types)
   rc = meam_data_.settings.cutoff;
   meam_data_.candidate_radius =
     rc * sqrt(*std::max_element(input.screening_bounds.begin(), input.screening_bounds.end()));
-  // The shared neighbor initializer divides by the screening radius cubed.
   const double radius = meam_data_.candidate_radius;
   const double radius_cubed = radius * radius * radius;
   if (!(radius_cubed > 0.0) || !std::isfinite(radius_cubed)) {

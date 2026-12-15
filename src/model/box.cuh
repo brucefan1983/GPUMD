@@ -32,7 +32,7 @@ public:
   double get_cell_vector_length(const int d) const;
   // Update the inverse matrix, float copy, and orthogonality flag.
   void get_inverse(void);
-  bool get_num_bins(const double rc, int num_bins[]); // get the number of bins in each direction
+  void get_num_bins(const double rc, int num_bins[]);
   bool is_small_box(const double cutoff) const;
   bool is_orthogonal = false;
 };

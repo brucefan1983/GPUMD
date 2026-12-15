@@ -28,6 +28,7 @@ Major contributors:
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 static void check_neighbor_array_sizes(
   const int N,
@@ -38,9 +39,34 @@ static void check_neighbor_array_sizes(
   const auto number_of_atoms = static_cast<size_t>(N);
   if (
     N <= 0 || position_per_atom.size() != 3 * number_of_atoms || NN.size() != number_of_atoms ||
-    NL.size() < number_of_atoms || NL.size() % number_of_atoms != 0) {
+    NL.size() < number_of_atoms || NL.size() % number_of_atoms != 0 ||
+    NL.size() / number_of_atoms > std::numeric_limits<int>::max()) {
     PRINT_INPUT_ERROR("Neighbor position and list arrays must match the current atom count.");
   }
+}
+
+static int get_neighbor_sort_limit()
+{
+  int device;
+  gpuDeviceProp properties;
+  CHECK(gpuGetDevice(&device));
+  CHECK(gpuGetDeviceProperties(&properties, device));
+  return properties.sharedMemPerBlock / sizeof(int);
+}
+
+static int
+get_sort_capacity(int N, const GPU_Vector<int>& NN, const GPU_Vector<int>& NL, int sort_limit)
+{
+  if (
+    N <= 0 || NN.size() < static_cast<size_t>(N) || NL.size() < NN.size() ||
+    NL.size() % NN.size() != 0) {
+    PRINT_INPUT_ERROR("Neighbor arrays must provide the same positive capacity for each atom.");
+  }
+  const size_t capacity = NL.size() / NN.size();
+  if (capacity > static_cast<size_t>(sort_limit)) {
+    PRINT_INPUT_ERROR("Neighbor sorting exceeds the shared memory limit.");
+  }
+  return static_cast<int>(capacity);
 }
 
 static __device__ void find_cell_id(
@@ -141,22 +167,12 @@ static __global__ void gpu_find_neighbor_ON1(
 
     // get radial descriptors
     for (int k = z_begin; k < z_end; ++k) {
+      const int cz = get_neighbor_cell_index(cell_id_z, k, nz);
       for (int j = y_begin; j < y_end; ++j) {
+        const int cy = get_neighbor_cell_index(cell_id_y, j, ny);
         for (int i = x_begin; i < x_end; ++i) {
-          int neighbor_cell = cell_id + k * nx * ny + j * nx + i;
-          if (cell_id_x + i < 0)
-            neighbor_cell += nx;
-          else if (cell_id_x + i >= nx)
-            neighbor_cell -= nx;
-          if (cell_id_y + j < 0)
-            neighbor_cell += ny * nx;
-          else if (cell_id_y + j >= ny)
-            neighbor_cell -= ny * nx;
-          if (cell_id_z + k < 0)
-            neighbor_cell += nz * ny * nx;
-          else if (cell_id_z + k >= nz)
-            neighbor_cell -= nz * ny * nx;
-
+          const int cx = get_neighbor_cell_index(cell_id_x, i, nx);
+          const int neighbor_cell = (cz * ny + cy) * nx + cx;
           const int num_atoms_neighbor_cell = cell_counts[neighbor_cell];
           const int num_atoms_previous_cells = cell_count_sum[neighbor_cell];
 
@@ -190,6 +206,42 @@ static __global__ void gpu_find_neighbor_ON1(
   }
 }
 
+static int prepare_cell_list(
+  int N,
+  double rc,
+  const int* num_bins,
+  const GPU_Vector<double>& position_per_atom,
+  GPU_Vector<int>& cell_count,
+  GPU_Vector<int>& cell_count_sum,
+  GPU_Vector<int>& cell_contents)
+{
+  if (
+    N <= 0 || position_per_atom.size() < 3 * static_cast<size_t>(N) ||
+    position_per_atom.size() % 3 != 0) {
+    PRINT_INPUT_ERROR("Cell lists require three coordinates per atom.");
+  }
+  if (!(rc > 0.0) || !std::isfinite(rc) || !std::isfinite(1.0 / rc)) {
+    PRINT_INPUT_ERROR("Cell width and its inverse must be finite and positive.");
+  }
+  int cells = 1;
+  for (int d = 0; d < 3; ++d) {
+    if (num_bins[d] <= 0 || num_bins[d] > std::numeric_limits<int>::max() / cells) {
+      PRINT_INPUT_ERROR("The number of cells must be positive and fit in an int.");
+    }
+    cells *= num_bins[d];
+  }
+  if (cell_count.size() < static_cast<size_t>(cells)) {
+    cell_count.resize(cells);
+  }
+  if (cell_count_sum.size() < static_cast<size_t>(cells)) {
+    cell_count_sum.resize(cells);
+  }
+  if (cell_contents.size() < static_cast<size_t>(N)) {
+    cell_contents.resize(N);
+  }
+  return cells;
+}
+
 void find_cell_list(
   const int N,
   const double rc,
@@ -201,20 +253,14 @@ void find_cell_list(
   GPU_Vector<int>& cell_count_sum,
   GPU_Vector<int>& cell_contents)
 {
+  const int N_cells = prepare_cell_list(
+    N, rc, num_bins, position_per_atom, cell_count, cell_count_sum, cell_contents);
   const int block_size = 256;
   const int grid_size = (N - 1) / block_size + 1;
   const double rc_inv = 1.0 / rc;
   const double* x = position_per_atom.data();
   const double* y = position_per_atom.data() + N;
-  const double* z = position_per_atom.data() + N * 2;
-  const int N_cells = num_bins[0] * num_bins[1] * num_bins[2];
-
-  // number of cells is allowed to be larger than the number of atoms
-  if (static_cast<size_t>(N_cells) > cell_count.size()) {
-    cell_count.resize(N_cells);
-    cell_count_sum.resize(N_cells);
-  }
-
+  const double* z = y + N;
   CHECK(gpuMemset(cell_count.data(), 0, sizeof(int) * N_cells));
   CHECK(gpuMemset(cell_count_sum.data(), 0, sizeof(int) * N_cells));
   CHECK(gpuMemset(cell_contents.data(), 0, sizeof(int) * N));
@@ -243,14 +289,6 @@ void find_cell_list(
   GPU_CHECK_KERNEL
 }
 
-static void __global__ set_to_zero(int size, int* data)
-{
-  int n = threadIdx.x + blockIdx.x * blockDim.x;
-  if (n < size) {
-    data[n] = 0;
-  }
-}
-
 void find_cell_list(
   gpuStream_t& stream,
   const double rc,
@@ -263,43 +301,25 @@ void find_cell_list(
   GPU_Vector<int>& cell_count_sum,
   GPU_Vector<int>& cell_contents)
 {
-  const int offset = position_per_atom.size() / 3;
+  const int N_cells = prepare_cell_list(
+    N, rc, num_bins, position_per_atom, cell_count, cell_count_sum, cell_contents);
+  const size_t offset = position_per_atom.size() / 3;
   const int block_size = 256;
   const int grid_size = (N - 1) / block_size + 1;
   const double rc_inv = 1.0 / rc;
   const double* x = position_per_atom.data();
   const double* y = position_per_atom.data() + offset;
-  const double* z = position_per_atom.data() + offset * 2;
-  const int N_cells = num_bins[0] * num_bins[1] * num_bins[2];
-
-  // number of cells is allowed to be larger than the number of atoms
-  if (static_cast<size_t>(N_cells) > cell_count.size()) {
-    cell_count.resize(N_cells);
-    cell_count_sum.resize(N_cells);
-  }
-
-  set_to_zero<<<(cell_count.size() - 1) / 64 + 1, 64, 0, stream>>>(
-    cell_count.size(), cell_count.data());
-  GPU_CHECK_KERNEL
-
-  set_to_zero<<<(cell_count_sum.size() - 1) / 64 + 1, 64, 0, stream>>>(
-    cell_count_sum.size(), cell_count_sum.data());
-  GPU_CHECK_KERNEL
-
-  set_to_zero<<<(cell_contents.size() - 1) / 64 + 1, 64, 0, stream>>>(
-    cell_contents.size(), cell_contents.data());
-  GPU_CHECK_KERNEL
-
+  const double* z = y + offset;
+  cell_count.fill_async(0, stream);
+  cell_count_sum.fill_async(0, stream);
+  cell_contents.fill_async(0, stream);
   find_cell_counts<<<grid_size, block_size, 0, stream>>>(
     box, N, cell_count.data(), x, y, z, num_bins[0], num_bins[1], num_bins[2], rc_inv);
   GPU_CHECK_KERNEL
 
   scan.run(cell_count.data(), cell_count_sum.data(), N_cells, stream);
 
-  set_to_zero<<<(cell_count.size() - 1) / 64 + 1, 64, 0, stream>>>(
-    cell_count.size(), cell_count.data());
-  GPU_CHECK_KERNEL
-
+  cell_count.fill_async(0, stream);
   find_cell_contents<<<grid_size, block_size, 0, stream>>>(
     box,
     N,
@@ -316,6 +336,13 @@ void find_cell_list(
   GPU_CHECK_KERNEL
 }
 
+static void
+get_buffered_neighbor_bounds(double rc, double& cell_width, float& exclusive_cutoff_square)
+{
+  cell_width = 0.5 * std::nextafter(static_cast<float>(rc), INFINITY);
+  exclusive_cutoff_square = std::nextafter(static_cast<float>(rc * rc), INFINITY);
+}
+
 void find_neighbor(
   const int N,
   double rc,
@@ -327,15 +354,19 @@ void find_neighbor(
   GPU_Vector<int>& cell_contents,
   GPU_Vector<int>& NN,
   GPU_Vector<int>& NL,
-  int* required_capacity)
+  int* required_capacity,
+  bool include_cutoff)
 {
+  const int max_slots = get_neighbor_sort_limit();
+  int MN = get_sort_capacity(N, NN, NL, max_slots);
   const int block_size = 256;
   const int grid_size = (N - 1) / block_size + 1;
-  const double* x = position_per_atom.data();
-  const double* y = position_per_atom.data() + N;
-  const double* z = position_per_atom.data() + N * 2;
-  const double rc_cell_list = 0.5 * rc;
-  const double rc_inv_cell_list = 2.0 / rc;
+  float exclusive_cutoff_square = rc * rc;
+  double rc_cell_list = 0.5 * rc;
+  if (include_cutoff) {
+    get_buffered_neighbor_bounds(rc, rc_cell_list, exclusive_cutoff_square);
+  }
+  const double rc_inv_cell_list = 1.0 / rc_cell_list;
 
   int num_bins[3];
   box.get_num_bins(rc_cell_list, num_bins);
@@ -351,8 +382,17 @@ void find_neighbor(
     cell_count_sum,
     cell_contents);
 
-  int MN = NL.size() / NN.size();
-  auto fill = [&](int* required) {
+  const double* x = position_per_atom.data();
+  const double* y = position_per_atom.data() + N;
+  const double* z = y + N;
+
+  for (int pass = 0; pass < 2; ++pass) {
+    int* required = pass == 0 ? required_capacity : nullptr;
+
+    if (required) {
+      CHECK(gpuMemset(required, 0, sizeof(int)));
+    }
+
     gpu_find_neighbor_ON1<<<grid_size, block_size>>>(
       box,
       N,
@@ -368,28 +408,28 @@ void find_neighbor(
       num_bins[1],
       num_bins[2],
       rc_inv_cell_list,
-      rc * rc,
+      exclusive_cutoff_square,
       MN,
       required);
     GPU_CHECK_KERNEL
-  };
 
-  if (required_capacity) {
-    CHECK(gpuMemset(required_capacity, 0, sizeof(int)));
-  }
-  fill(required_capacity);
-  if (required_capacity) {
-    int required;
-    CHECK(gpuMemcpy(&required, required_capacity, sizeof(int), gpuMemcpyDeviceToHost));
-    if (required > MN) {
-      constexpr int max_slots = 48 * 1024 / sizeof(int);
-      if (required > max_slots) {
-        PRINT_INPUT_ERROR("Neighbor sorting exceeds the shared memory limit.");
-      }
-      MN = std::min(max_slots, required + required / 10);
-      NL.resize(NN.size() * MN);
-      fill(nullptr);
+    if (!required) {
+      break;
     }
+
+    int max_neighbors;
+    CHECK(gpuMemcpy(&max_neighbors, required, sizeof(int), gpuMemcpyDeviceToHost));
+
+    if (max_neighbors <= MN) {
+      break;
+    }
+
+    if (max_neighbors > max_slots) {
+      PRINT_INPUT_ERROR("Neighbor sorting exceeds the shared memory limit.");
+    }
+
+    MN = std::min(max_slots, max_neighbors + max_neighbors / 10);
+    NL.resize(NN.size() * MN);
   }
 
   gpu_sort_neighbor_list<<<N, std::min(1024, MN), MN * sizeof(int)>>>(N, NN.data(), NL.data());
@@ -442,22 +482,12 @@ static __global__ void gpu_find_neighbor_ON1_ilp(
 
     // get radial descriptors
     for (int k = z_begin; k < z_end; ++k) {
+      const int cz = get_neighbor_cell_index(cell_id_z, k, nz);
       for (int j = y_begin; j < y_end; ++j) {
+        const int cy = get_neighbor_cell_index(cell_id_y, j, ny);
         for (int i = x_begin; i < x_end; ++i) {
-          int neighbor_cell = cell_id + k * nx * ny + j * nx + i;
-          if (cell_id_x + i < 0)
-            neighbor_cell += nx;
-          if (cell_id_x + i >= nx)
-            neighbor_cell -= nx;
-          if (cell_id_y + j < 0)
-            neighbor_cell += ny * nx;
-          if (cell_id_y + j >= ny)
-            neighbor_cell -= ny * nx;
-          if (cell_id_z + k < 0)
-            neighbor_cell += nz * ny * nx;
-          if (cell_id_z + k >= nz)
-            neighbor_cell -= nz * ny * nx;
-
+          const int cx = get_neighbor_cell_index(cell_id_x, i, nx);
+          const int neighbor_cell = (cz * ny + cy) * nx + cx;
           const int num_atoms_neighbor_cell = cell_counts[neighbor_cell];
           const int num_atoms_previous_cells = cell_count_sum[neighbor_cell];
 
@@ -475,10 +505,10 @@ static __global__ void gpu_find_neighbor_ON1_ilp(
               bool different_layer = group_label[n1] != group_label[n2];
               if (different_layer && d2 < cutoff_square) {
                 GPU_CHECK_NEIGHBOR(count, capacity);
-                NL[count++ * N + n1] = n2;
+                NL[static_cast<size_t>(N) * count++ + n1] = n2;
               } else if (!different_layer && d2 < big_ilp_cutoff_square) {
                 GPU_CHECK_NEIGHBOR(ilp_count, big_ilp_capacity);
-                big_ilp_NL[ilp_count++ * N + n1] = n2;
+                big_ilp_NL[static_cast<size_t>(N) * ilp_count++ + n1] = n2;
               }
             }
           }
@@ -506,11 +536,11 @@ void find_neighbor_ilp(
   GPU_Vector<int>& big_ilp_NN,
   GPU_Vector<int>& big_ilp_NL)
 {
+  const int max_slots = get_neighbor_sort_limit();
+  const int MN = get_sort_capacity(N, NN, NL, max_slots);
+  const int big_ilp_MN = get_sort_capacity(N, big_ilp_NN, big_ilp_NL, max_slots);
   const int block_size = 256;
   const int grid_size = (N - 1) / block_size + 1;
-  const double* x = position_per_atom.data();
-  const double* y = position_per_atom.data() + N;
-  const double* z = position_per_atom.data() + N * 2;
   const double rc_cell_list = 0.5 * rc;
   const double rc_inv_cell_list = 2.0 / rc;
 
@@ -528,8 +558,10 @@ void find_neighbor_ilp(
     cell_count_sum,
     cell_contents);
 
-  const int MN = NL.size() / NN.size();
-  const int big_ilp_MN = big_ilp_NL.size() / big_ilp_NN.size();
+  const double* x = position_per_atom.data();
+  const double* y = position_per_atom.data() + N;
+  const double* z = y + N;
+
   gpu_find_neighbor_ON1_ilp<<<grid_size, block_size>>>(
     box,
     N,
@@ -602,22 +634,12 @@ static __global__ void gpu_find_neighbor_ON1_SW(
 
     // get radial descriptors
     for (int k = z_begin; k < z_end; ++k) {
+      const int cz = get_neighbor_cell_index(cell_id_z, k, nz);
       for (int j = y_begin; j < y_end; ++j) {
+        const int cy = get_neighbor_cell_index(cell_id_y, j, ny);
         for (int i = x_begin; i < x_end; ++i) {
-          int neighbor_cell = cell_id + k * nx * ny + j * nx + i;
-          if (cell_id_x + i < 0)
-            neighbor_cell += nx;
-          if (cell_id_x + i >= nx)
-            neighbor_cell -= nx;
-          if (cell_id_y + j < 0)
-            neighbor_cell += ny * nx;
-          if (cell_id_y + j >= ny)
-            neighbor_cell -= ny * nx;
-          if (cell_id_z + k < 0)
-            neighbor_cell += nz * ny * nx;
-          if (cell_id_z + k >= nz)
-            neighbor_cell -= nz * ny * nx;
-
+          const int cx = get_neighbor_cell_index(cell_id_x, i, nx);
+          const int neighbor_cell = (cz * ny + cy) * nx + cx;
           const int num_atoms_neighbor_cell = cell_counts[neighbor_cell];
           const int num_atoms_previous_cells = cell_count_sum[neighbor_cell];
 
@@ -657,11 +679,9 @@ void find_neighbor_SW(
   GPU_Vector<int>& NN,
   GPU_Vector<int>& NL)
 {
+  const int MN = get_sort_capacity(N, NN, NL, get_neighbor_sort_limit());
   const int block_size = 256;
   const int grid_size = (N - 1) / block_size + 1;
-  const double* x = position_per_atom.data();
-  const double* y = position_per_atom.data() + N;
-  const double* z = position_per_atom.data() + N * 2;
   const double rc_cell_list = 0.5 * rc;
   const double rc_inv_cell_list = 2.0 / rc;
 
@@ -679,7 +699,10 @@ void find_neighbor_SW(
     cell_count_sum,
     cell_contents);
 
-  const int MN = NL.size() / NN.size();
+  const double* x = position_per_atom.data();
+  const double* y = position_per_atom.data() + N;
+  const double* z = y + N;
+
   gpu_find_neighbor_ON1_SW<<<grid_size, block_size>>>(
     box,
     N,
@@ -740,13 +763,13 @@ __global__ void gpu_check_atom_distance(
       double dy = (y_new[n] - y) - (a[3] * x + a[4] * y + a[5] * z);
       double dz = (z_new[n] - z) - (a[6] * x + a[7] * y + a[8] * z);
       apply_mic(box, dx, dy, dz);
-      s_sum[tid] = dx * dx + dy * dy + dz * dz > d2;
+      s_sum[tid] = dx * dx + dy * dy + dz * dz >= d2;
     } else {
       float dx = x_new[n] - x_old[n];
       float dy = y_new[n] - y_old[n];
       float dz = z_new[n] - z_old[n];
       apply_mic(box, dx, dy, dz);
-      s_sum[tid] = dx * dx + dy * dy + dz * dz > d2;
+      s_sum[tid] = dx * dx + dy * dy + dz * dz >= d2;
     }
   }
   __syncthreads();
@@ -875,7 +898,7 @@ void Neighbor::find_neighbor_global(
   check_neighbor_array_sizes(N, position_per_atom, NN, NL);
   const double* x = position_per_atom.data();
   const double* y = position_per_atom.data() + N;
-  const double* z = position_per_atom.data() + N * 2;
+  const double* z = y + N;
 
   if (x0_.size() != static_cast<size_t>(N)) {
     invalidate();
@@ -899,7 +922,8 @@ void Neighbor::find_neighbor_global(
       cell_contents_,
       NN,
       NL,
-      required_capacity);
+      required_capacity,
+      true);
 
     gpu_update_xyz0<<<(N - 1) / 128 + 1, 128>>>(N, x, y, z, x0_.data(), y0_.data(), z0_.data());
     GPU_CHECK_KERNEL
@@ -925,7 +949,7 @@ void Neighbor::find_local_neighbor_from_global(
     rc * rc,
     position_per_atom.data(),
     position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
+    position_per_atom.data() + 2 * static_cast<size_t>(N),
     NN.data(),
     NL.data(),
     NN_local.data(),
@@ -937,8 +961,20 @@ void Neighbor::find_local_neighbor_from_global(
 void Neighbor::initialize(const double rc, const int num_atoms, const int num_neighbors)
 {
   invalidate();
-  const double rc_plus_skin = rc + skin_;
-  const int MN = num_neighbors * rc_plus_skin * rc_plus_skin * rc_plus_skin / (rc * rc * rc);
+  if (!(rc > 0.0) || !std::isfinite(rc) || num_atoms <= 0 || num_neighbors < 0) {
+    PRINT_INPUT_ERROR(
+      "Neighbor lists require a positive cutoff and atom count and a nonnegative capacity.");
+  }
+  int MN = 0;
+  if (num_neighbors > 0) {
+    const double rc_plus_skin = rc + skin_;
+    const double capacity =
+      floor(num_neighbors * rc_plus_skin * rc_plus_skin * rc_plus_skin / (rc * rc * rc));
+    if (!std::isfinite(capacity) || capacity < 1.0 || capacity > get_neighbor_sort_limit()) {
+      PRINT_INPUT_ERROR("Neighbor sorting exceeds the shared memory limit.");
+    }
+    MN = static_cast<int>(capacity);
+  }
   NN.resize(num_atoms);
   NL.resize(static_cast<size_t>(num_atoms) * MN);
   cell_count_.resize(num_atoms);
@@ -971,13 +1007,6 @@ void NeighborManager::update(const int N, Box& box, const GPU_Vector<double>& po
 const GPU_Vector<int>& NeighborManager::get_candidate_NN() const { return neighbor_.NN; }
 
 const GPU_Vector<int>& NeighborManager::get_candidate_NL() const { return neighbor_.NL; }
-
-void NeighborManager::set_candidate_capacity(const int capacity)
-{
-  required_capacity_.resize(0);
-  neighbor_.NL.resize(neighbor_.NN.size() * capacity);
-  neighbor_.invalidate();
-}
 
 void NeighborManager::find_local_neighbor(
   const int N,
