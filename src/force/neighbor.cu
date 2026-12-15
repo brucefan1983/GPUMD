@@ -316,6 +316,12 @@ void find_cell_list(
   GPU_CHECK_KERNEL
 }
 
+void get_buffered_neighbor_bounds(double rc, double& cell_width, float& exclusive_cutoff_square)
+{
+  cell_width = 0.5 * std::nextafter(static_cast<float>(rc), INFINITY);
+  exclusive_cutoff_square = std::nextafter(static_cast<float>(rc * rc), INFINITY);
+}
+
 void find_neighbor(
   const int N,
   double rc,
@@ -338,8 +344,7 @@ void find_neighbor(
   float exclusive_cutoff_square = rc * rc;
   double rc_cell_list = 0.5 * rc;
   if (include_cutoff) {
-    exclusive_cutoff_square = std::nextafter(exclusive_cutoff_square, INFINITY);
-    rc_cell_list = 0.5 * std::nextafter(static_cast<float>(rc), INFINITY);
+    get_buffered_neighbor_bounds(rc, rc_cell_list, exclusive_cutoff_square);
   }
   const double rc_inv_cell_list = 1.0 / rc_cell_list;
 

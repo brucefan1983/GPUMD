@@ -30,6 +30,8 @@ void find_cell_list(
   GPU_Vector<int>& cell_count_sum,
   GPU_Vector<int>& cell_contents);
 
+void get_buffered_neighbor_bounds(double rc, double& cell_width, float& exclusive_cutoff_square);
+
 void find_neighbor(
   const int N,
   double rc,

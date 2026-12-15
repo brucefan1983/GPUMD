@@ -524,7 +524,9 @@ int MeamNeighborList::get_candidate_capacity(
 {
   // The shared search writes before returning its counts. Reserve space for every
   // atom in its cell stencil, including candidates the distance test may discard.
-  const double cell_width = 0.5 * shared_radius;
+  double cell_width;
+  float exclusive_cutoff_square;
+  get_buffered_neighbor_bounds(shared_radius, cell_width, exclusive_cutoff_square);
   const int periodic[] = {box.pbc_x, box.pbc_y, box.pbc_z};
   const double thickness[] = {box.thickness_x, box.thickness_y, box.thickness_z};
   int bins[3];
@@ -577,8 +579,8 @@ int MeamNeighborList::get_candidate_capacity(
       bins[0],
       bins[1],
       bins[2],
-      2.0 / shared_radius,
-      shared_radius * shared_radius,
+      1.0 / cell_width,
+      exclusive_cutoff_square,
       cell_counts_.data(),
       cell_offsets_.data(),
       cell_atoms_.data(),
