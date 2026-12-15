@@ -327,15 +327,21 @@ void find_neighbor(
   GPU_Vector<int>& cell_contents,
   GPU_Vector<int>& NN,
   GPU_Vector<int>& NL,
-  int* required_capacity)
+  int* required_capacity,
+  bool include_cutoff)
 {
   const int block_size = 256;
   const int grid_size = (N - 1) / block_size + 1;
   const double* x = position_per_atom.data();
   const double* y = position_per_atom.data() + N;
   const double* z = position_per_atom.data() + N * 2;
-  const double rc_cell_list = 0.5 * rc;
-  const double rc_inv_cell_list = 2.0 / rc;
+  float exclusive_cutoff_square = rc * rc;
+  double rc_cell_list = 0.5 * rc;
+  if (include_cutoff) {
+    exclusive_cutoff_square = std::nextafter(exclusive_cutoff_square, INFINITY);
+    rc_cell_list = 0.5 * std::nextafter(static_cast<float>(rc), INFINITY);
+  }
+  const double rc_inv_cell_list = 1.0 / rc_cell_list;
 
   int num_bins[3];
   box.get_num_bins(rc_cell_list, num_bins);
@@ -368,7 +374,7 @@ void find_neighbor(
       num_bins[1],
       num_bins[2],
       rc_inv_cell_list,
-      rc * rc,
+      exclusive_cutoff_square,
       MN,
       required);
     GPU_CHECK_KERNEL
@@ -740,13 +746,13 @@ __global__ void gpu_check_atom_distance(
       double dy = (y_new[n] - y) - (a[3] * x + a[4] * y + a[5] * z);
       double dz = (z_new[n] - z) - (a[6] * x + a[7] * y + a[8] * z);
       apply_mic(box, dx, dy, dz);
-      s_sum[tid] = dx * dx + dy * dy + dz * dz > d2;
+      s_sum[tid] = dx * dx + dy * dy + dz * dz >= d2;
     } else {
       float dx = x_new[n] - x_old[n];
       float dy = y_new[n] - y_old[n];
       float dz = z_new[n] - z_old[n];
       apply_mic(box, dx, dy, dz);
-      s_sum[tid] = dx * dx + dy * dy + dz * dz > d2;
+      s_sum[tid] = dx * dx + dy * dy + dz * dz >= d2;
     }
   }
   __syncthreads();
@@ -899,7 +905,8 @@ void Neighbor::find_neighbor_global(
       cell_contents_,
       NN,
       NL,
-      required_capacity);
+      required_capacity,
+      true);
 
     gpu_update_xyz0<<<(N - 1) / 128 + 1, 128>>>(N, x, y, z, x0_.data(), y0_.data(), z0_.data());
     GPU_CHECK_KERNEL

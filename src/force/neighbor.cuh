@@ -41,7 +41,8 @@ void find_neighbor(
   GPU_Vector<int>& cell_contents,
   GPU_Vector<int>& NN,
   GPU_Vector<int>& NL,
-  int* required_capacity = nullptr);
+  int* required_capacity = nullptr,
+  bool include_cutoff = false);
 
 void find_neighbor_ilp(
   const int N,
