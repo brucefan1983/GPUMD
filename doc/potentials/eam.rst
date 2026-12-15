@@ -140,7 +140,7 @@ Since the first three lines are comments, this modification does not affect usag
 Notes
 -----
 
-For ``eam/alloy``, the optional second argument to :ref:`potential <kw_potential>` sets the maximum number of neighbors per atom.
-The default is 400. A smaller value saves GPU memory but must accommodate every atom's neighbors::
+For ``eam/alloy``, GPUMD adjusts the neighbor-list capacity automatically.
+If an older input specifies a neighbor limit, remove it and supply only the potential filename::
 
-   potential alloy.eam 150
+   potential alloy.eam

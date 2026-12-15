@@ -118,12 +118,11 @@ __device__ inline void pair_value_and_deriv(
   der = c.y + (2.0f * c.z + 3.0f * c.w * dx) * dx;
 }
 
-EAMAlloy::EAMAlloy(const char* filename, const int number_of_atoms, const int max_neighbor)
+EAMAlloy::EAMAlloy(const char* filename, const int number_of_atoms)
 {
   initialize_eamalloy(filename);
 
-  neighbor_manager_.initialize(eam_data_.rc, number_of_atoms, 1);
-  neighbor_manager_.set_candidate_capacity(max_neighbor);
+  neighbor_manager_.initialize_auto(eam_data_.rc, number_of_atoms);
   eam_data_.d_F_rho_i_g.resize(number_of_atoms);
 }
 

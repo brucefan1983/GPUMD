@@ -38,7 +38,7 @@ struct EAMAlloy_Data {
 class EAMAlloy : public Potential
 {
 public:
-  EAMAlloy(const char*, const int number_of_atoms, const int max_neighbor = 400);
+  EAMAlloy(const char*, const int number_of_atoms);
   virtual ~EAMAlloy(void);
   void compute(
     const int number_of_atoms,

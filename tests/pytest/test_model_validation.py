@@ -40,6 +40,15 @@ RESPONSE_ERROR = 'NEP_Response requires model nep_dipole or nep_polarizability.'
     'inputs, run_input, expected_stderr',
     [
         pytest.param(
+            {
+                'model.xyz': REGRESSION_FIXTURES / 'systems/t10_eam_alloy_cuni.xyz',
+                'potential.txt': REPO_ROOT / 'potentials/eam/CuNi.eam.alloy',
+            },
+            'potential potential.txt 150\nunreachable_after_eam_alloy_limit\n',
+            'EAM/alloy expects only the potential filename.',
+            id='eam_alloy_neighbor_limit',
+        ),
+        pytest.param(
             CARBON_INPUTS,
             'potential C_2022_NEP4.txt\n'
             'dftd3 pbe 4 3\n'

@@ -40,7 +40,8 @@ void find_neighbor(
   GPU_Vector<int>& cell_count_sum,
   GPU_Vector<int>& cell_contents,
   GPU_Vector<int>& NN,
-  GPU_Vector<int>& NL);
+  GPU_Vector<int>& NL,
+  int* required_capacity = nullptr);
 
 void find_neighbor_ilp(
   const int N,
@@ -153,7 +154,11 @@ public:
   void invalidate() { valid_ = false; }
   double get_skin() const;
   void find_neighbor_global(
-    const int N, const double rc, Box& box, const GPU_Vector<double>& position_per_atom);
+    const int N,
+    const double rc,
+    Box& box,
+    const GPU_Vector<double>& position_per_atom,
+    int* required_capacity = nullptr);
   void find_local_neighbor_from_global(
     const int N,
     const double rc,
@@ -185,6 +190,7 @@ class NeighborManager
 {
 public:
   void initialize(const double rc, const int num_atoms, const int num_neighbors);
+  void initialize_auto(const double rc, const int num_atoms);
   void update(const int N, Box& box, const GPU_Vector<double>& position_per_atom);
   void invalidate() { neighbor_.invalidate(); }
   const GPU_Vector<int>& get_candidate_NN() const;
@@ -201,6 +207,7 @@ public:
 
 private:
   Neighbor neighbor_;
+  GPU_Vector<int> required_capacity_;
   double rc_ = 0.0;
   bool initialized_ = false;
 };

@@ -125,13 +125,10 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
   } else if (strcmp(potential_name, "eam_dai_2006") == 0) {
     potential.reset(new EAM(fid_potential, potential_name, num_types, number_of_atoms));
   } else if (strcmp(potential_name, "eam/alloy") == 0) {
-    int max_neigh = 400;
-    if (num_param == 3) {
-      if (!is_valid_int(tokens[2], &max_neigh) || max_neigh <= 0 || max_neigh > 1024) {
-        PRINT_INPUT_ERROR("max_neighbor for eam/alloy must be a positive integer in (0, 1024].");
-      }
+    if (num_param != 2) {
+      PRINT_INPUT_ERROR("EAM/alloy expects only the potential filename. Remove the neighbor limit.");
     }
-    potential.reset(new EAMAlloy(tokens[1].c_str(), number_of_atoms, max_neigh));
+    potential = std::make_unique<EAMAlloy>(tokens[1].c_str(), number_of_atoms);
   } else if (strcmp(potential_name, "adp") == 0) {
     potential.reset(new ADP(tokens[1].c_str(), number_of_atoms));
   } else if (strcmp(potential_name, "meam") == 0) {
