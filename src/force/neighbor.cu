@@ -45,7 +45,7 @@ static void check_neighbor_array_sizes(
   }
 }
 
-int get_neighbor_sort_limit()
+static int get_neighbor_sort_limit()
 {
   int device;
   gpuDeviceProp properties;
@@ -330,7 +330,8 @@ void find_cell_list(
   GPU_CHECK_KERNEL
 }
 
-void get_buffered_neighbor_bounds(double rc, double& cell_width, float& exclusive_cutoff_square)
+static void
+get_buffered_neighbor_bounds(double rc, double& cell_width, float& exclusive_cutoff_square)
 {
   cell_width = 0.5 * std::nextafter(static_cast<float>(rc), INFINITY);
   exclusive_cutoff_square = std::nextafter(static_cast<float>(rc * rc), INFINITY);
@@ -1000,22 +1001,6 @@ void NeighborManager::update(const int N, Box& box, const GPU_Vector<double>& po
 const GPU_Vector<int>& NeighborManager::get_candidate_NN() const { return neighbor_.NN; }
 
 const GPU_Vector<int>& NeighborManager::get_candidate_NL() const { return neighbor_.NL; }
-
-void NeighborManager::set_candidate_capacity(const int capacity)
-{
-  if (!initialized_) {
-    PRINT_INPUT_ERROR("Neighbor manager has not been initialized.");
-  }
-  if (capacity <= 0) {
-    PRINT_INPUT_ERROR("Candidate capacity must be positive.");
-  }
-  if (capacity > get_neighbor_sort_limit()) {
-    PRINT_INPUT_ERROR("Neighbor sorting exceeds the shared memory limit.");
-  }
-  required_capacity_.resize(0);
-  neighbor_.NL.resize(neighbor_.NN.size() * capacity);
-  neighbor_.invalidate();
-}
 
 void NeighborManager::find_local_neighbor(
   const int N,
