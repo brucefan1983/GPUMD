@@ -358,7 +358,14 @@ void find_neighbor(
     cell_contents);
 
   int MN = NL.size() / NN.size();
-  auto fill = [&](int* required) {
+
+  for (int pass = 0; pass < 2; ++pass) {
+    int* required = pass == 0 ? required_capacity : nullptr;
+
+    if (required) {
+      CHECK(gpuMemset(required, 0, sizeof(int)));
+    }
+
     gpu_find_neighbor_ON1<<<grid_size, block_size>>>(
       box,
       N,
@@ -378,24 +385,25 @@ void find_neighbor(
       MN,
       required);
     GPU_CHECK_KERNEL
-  };
 
-  if (required_capacity) {
-    CHECK(gpuMemset(required_capacity, 0, sizeof(int)));
-  }
-  fill(required_capacity);
-  if (required_capacity) {
-    int required;
-    CHECK(gpuMemcpy(&required, required_capacity, sizeof(int), gpuMemcpyDeviceToHost));
-    if (required > MN) {
-      constexpr int max_slots = 48 * 1024 / sizeof(int);
-      if (required > max_slots) {
-        PRINT_INPUT_ERROR("Neighbor sorting exceeds the shared memory limit.");
-      }
-      MN = std::min(max_slots, required + required / 10);
-      NL.resize(NN.size() * MN);
-      fill(nullptr);
+    if (!required) {
+      break;
     }
+
+    int max_neighbors;
+    CHECK(gpuMemcpy(&max_neighbors, required, sizeof(int), gpuMemcpyDeviceToHost));
+
+    if (max_neighbors <= MN) {
+      break;
+    }
+
+    constexpr int max_slots = 48 * 1024 / sizeof(int);
+    if (max_neighbors > max_slots) {
+      PRINT_INPUT_ERROR("Neighbor sorting exceeds the shared memory limit.");
+    }
+
+    MN = std::min(max_slots, max_neighbors + max_neighbors / 10);
+    NL.resize(NN.size() * MN);
   }
 
   gpu_sort_neighbor_list<<<N, std::min(1024, MN), MN * sizeof(int)>>>(N, NN.data(), NL.data());
