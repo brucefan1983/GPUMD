@@ -104,18 +104,6 @@ void Box::get_inverse(void)
   }
 }
 
-int Box::get_num_cells(const int num_bins[])
-{
-  int cells = 1;
-  for (int d = 0; d < 3; ++d) {
-    if (num_bins[d] <= 0 || num_bins[d] > std::numeric_limits<int>::max() / cells) {
-      PRINT_INPUT_ERROR("The number of cells must be positive and fit in an int.");
-    }
-    cells *= num_bins[d];
-  }
-  return cells;
-}
-
 void Box::get_num_bins(const double rc, int num_bins[])
 {
   if (!(rc > 0.0) || !std::isfinite(rc)) {
@@ -128,16 +116,18 @@ void Box::get_num_bins(const double rc, int num_bins[])
   thickness_z = volume / get_area(2);
   const int periodic[] = {pbc_x, pbc_y, pbc_z};
   const double thickness[] = {thickness_x, thickness_y, thickness_z};
+  int cells = 1;
   for (int d = 0; d < 3; ++d) {
     num_bins[d] = 1;
     if (periodic[d]) {
       const double count = floor(thickness[d] / rc);
       if (
-        !(thickness[d] > 0.0) || !std::isfinite(count) || count > std::numeric_limits<int>::max()) {
+        !(thickness[d] > 0.0) || !std::isfinite(count) ||
+        count > std::numeric_limits<int>::max() / cells) {
         PRINT_INPUT_ERROR("Periodic box thickness and cell width must give a valid cell count.");
       }
       num_bins[d] = count < 1.0 ? 1 : static_cast<int>(count);
+      cells *= num_bins[d];
     }
   }
-  get_num_cells(num_bins);
 }

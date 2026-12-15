@@ -223,7 +223,13 @@ static int prepare_cell_list(
   if (!(rc > 0.0) || !std::isfinite(rc) || !std::isfinite(1.0 / rc)) {
     PRINT_INPUT_ERROR("Cell width and its inverse must be finite and positive.");
   }
-  const int cells = Box::get_num_cells(num_bins);
+  int cells = 1;
+  for (int d = 0; d < 3; ++d) {
+    if (num_bins[d] <= 0 || num_bins[d] > std::numeric_limits<int>::max() / cells) {
+      PRINT_INPUT_ERROR("The number of cells must be positive and fit in an int.");
+    }
+    cells *= num_bins[d];
+  }
   if (cell_count.size() < static_cast<size_t>(cells)) {
     cell_count.resize(cells);
   }
