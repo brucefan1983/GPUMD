@@ -61,13 +61,14 @@ __global__ void check_reference_motion(
         return;
       }
     }
+    const size_t stride = atoms;
     const double x = reference[atom];
-    const double y = reference[atom + atoms];
-    const double z = reference[atom + 2 * atoms];
+    const double y = reference[atom + stride];
+    const double z = reference[atom + 2 * stride];
     const auto a = check.affine;
     double dx = positions[atom] - (a[0] * x + a[1] * y + a[2] * z);
-    double dy = positions[atom + atoms] - (a[3] * x + a[4] * y + a[5] * z);
-    double dz = positions[atom + 2 * atoms] - (a[6] * x + a[7] * y + a[8] * z);
+    double dy = positions[atom + stride] - (a[3] * x + a[4] * y + a[5] * z);
+    double dz = positions[atom + 2 * stride] - (a[6] * x + a[7] * y + a[8] * z);
     apply_mic(box, dx, dy, dz);
     if (dx * dx + dy * dy + dz * dz > check.tolerance_squared) {
       atomicExch(rebuild, 1);
@@ -130,12 +131,13 @@ __global__ void count_atoms_per_cell(
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < number_of_atoms) {
+    const size_t stride = number_of_atoms;
     int cx, cy, cz, cell_id;
     find_cell_id(
       box,
       position[i],
-      position[i + number_of_atoms],
-      position[i + 2 * number_of_atoms],
+      position[i + stride],
+      position[i + 2 * stride],
       inverse_cell_width,
       nx,
       ny,
@@ -164,11 +166,11 @@ __global__ void bound_candidate_capacity(
   get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
   int count = 0;
   for (int iz = z_begin; iz < z_end; ++iz) {
-    const int z = (cz + iz + nz) % nz;
+    const int z = get_neighbor_cell_index(cz, iz, nz);
     for (int iy = y_begin; iy < y_end; ++iy) {
-      const int y = (cy + iy + ny) % ny;
+      const int y = get_neighbor_cell_index(cy, iy, ny);
       for (int ix = x_begin; ix < x_end; ++ix) {
-        const int x = (cx + ix + nx) % nx;
+        const int x = get_neighbor_cell_index(cx, ix, nx);
         count += cell_counts[(z * ny + y) * nx + x];
       }
     }
@@ -197,7 +199,7 @@ __global__ void count_candidate_capacity(
   }
   const double* x = position;
   const double* y = position + number_of_atoms;
-  const double* z = position + 2 * number_of_atoms;
+  const double* z = y + number_of_atoms;
   const double xi = x[i];
   const double yi = y[i];
   const double zi = z[i];
@@ -209,11 +211,11 @@ __global__ void count_candidate_capacity(
   get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
   int count = 0;
   for (int iz = z_begin; iz < z_end; ++iz) {
-    const int cell_z = (cz + iz + nz) % nz;
+    const int cell_z = get_neighbor_cell_index(cz, iz, nz);
     for (int iy = y_begin; iy < y_end; ++iy) {
-      const int cell_y = (cy + iy + ny) % ny;
+      const int cell_y = get_neighbor_cell_index(cy, iy, ny);
       for (int ix = x_begin; ix < x_end; ++ix) {
-        const int cell_x = (cx + ix + nx) % nx;
+        const int cell_x = get_neighbor_cell_index(cx, ix, nx);
         const int cell = (cell_z * ny + cell_y) * nx + cell_x;
         const int end = cell_offsets[cell] + cell_counts[cell];
         for (int entry = cell_offsets[cell]; entry < end; ++entry) {
@@ -279,11 +281,12 @@ __global__ void pack_candidate_neighbors(
   int near_index = 0;
   int far_index = atoms ? near_counts[i] : 0;
   size_t count = 0;
+  const size_t stride = number_of_atoms;
   for (int k = 0; k < candidate_counts[i]; ++k) {
-    const int j = candidate_atoms[static_cast<size_t>(k) * number_of_atoms + i];
+    const int j = candidate_atoms[k * stride + i];
     double dx = positions[j] - positions[i];
-    double dy = positions[j + number_of_atoms] - positions[i + number_of_atoms];
-    double dz = positions[j + 2 * number_of_atoms] - positions[i + 2 * number_of_atoms];
+    double dy = positions[j + stride] - positions[i + stride];
+    double dz = positions[j + 2 * stride] - positions[i + 2 * stride];
     apply_mic(box, dx, dy, dz);
     const double r2 = dx * dx + dy * dy + dz * dz;
     if (r2 < cutoff_squared) {
@@ -527,18 +530,9 @@ int MeamNeighborList::get_candidate_capacity(
   double cell_width;
   float exclusive_cutoff_square;
   get_buffered_neighbor_bounds(shared_radius, cell_width, exclusive_cutoff_square);
-  const int periodic[] = {box.pbc_x, box.pbc_y, box.pbc_z};
-  const double thickness[] = {box.thickness_x, box.thickness_y, box.thickness_z};
   int bins[3];
-  int cells = 1;
-  for (int axis = 0; axis < 3; ++axis) {
-    const double count = periodic[axis] ? floor(thickness[axis] / cell_width) : 1.0;
-    if (count > std::numeric_limits<int>::max() / cells) {
-      PRINT_INPUT_ERROR("MEAM shared neighbor cell grid exceeds the supported size.");
-    }
-    bins[axis] = static_cast<int>(count);
-    cells *= bins[axis];
-  }
+  box.get_num_bins(cell_width, bins);
+  const int cells = Box::get_num_cells(bins);
   const int blocks = (n - 1) / block_size + 1;
   if (static_cast<size_t>(cells) > cell_counts_.size()) {
     cell_counts_.resize(cells);
@@ -553,22 +547,11 @@ int MeamNeighborList::get_candidate_capacity(
   GPU_CHECK_KERNEL
   int capacity = 0;
   max_candidates_.copy_to_host(&capacity);
-  int device;
-  gpuDeviceProp properties;
-  CHECK(gpuGetDevice(&device));
-  CHECK(gpuGetDeviceProperties(&properties, device));
-  const int sort_limit = properties.sharedMemPerBlock / sizeof(int);
+  const int sort_limit = get_neighbor_sort_limit();
   if (capacity > sort_limit && !(box.pbc_x && box.pbc_y && box.pbc_z)) {
     capacity = sparse_capacity_bound(n, box, position, shared_radius, capacity);
   }
   if (capacity > sort_limit) {
-    // The shared builder grows its offset buffer only when its count buffer grows.
-    if (static_cast<size_t>(cells) > cell_offsets_.size()) {
-      cell_offsets_.resize(cells);
-    }
-    if (static_cast<size_t>(n) > cell_atoms_.size()) {
-      cell_atoms_.resize(n);
-    }
     find_cell_list(
       n, cell_width, bins, box, position, cell_scan_, cell_counts_, cell_offsets_, cell_atoms_);
     max_candidates_.fill(1);
@@ -619,8 +602,8 @@ bool MeamNeighborList::update(
 
   if (near_counts_.size() != static_cast<size_t>(n)) {
     near_counts_.resize(n);
-    counts_.resize(n + 1);
-    offsets_.resize(n + 1);
+    counts_.resize(static_cast<size_t>(n) + 1);
+    offsets_.resize(static_cast<size_t>(n) + 1);
   }
   if (max_candidates_.size() == 0) {
     max_candidates_.resize(1);
