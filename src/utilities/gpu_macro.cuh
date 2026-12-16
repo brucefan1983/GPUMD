@@ -35,6 +35,7 @@ Major contributors:
 #define gpuMemcpy hipMemcpy
 #define gpuMemcpyAsync hipMemcpyAsync
 #define gpuMemcpyPeer hipMemcpyPeer
+#define gpuMemcpyPeerAsync hipMemcpyPeerAsync
 #define gpuMemcpy2DAsync hipMemcpy2DAsync
 #define gpuMemcpyFromSymbol hipMemcpyFromSymbol
 #define gpuMemcpyToSymbol hipMemcpyToSymbol
@@ -43,6 +44,7 @@ Major contributors:
 #define gpuMemcpyDeviceToHost hipMemcpyDeviceToHost
 #define gpuMemcpyDeviceToDevice hipMemcpyDeviceToDevice
 #define gpuMemset hipMemset
+#define gpuMemsetAsync hipMemsetAsync
 #define gpuMemGetInfo hipMemGetInfo
 
 // error handling
@@ -164,6 +166,7 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define gpuMemcpy cudaMemcpy
 #define gpuMemcpyAsync cudaMemcpyAsync
 #define gpuMemcpyPeer cudaMemcpyPeer
+#define gpuMemcpyPeerAsync cudaMemcpyPeerAsync
 #define gpuMemcpy2DAsync cudaMemcpy2DAsync
 #define gpuMemcpyFromSymbol cudaMemcpyFromSymbol
 #define gpuMemcpyToSymbol cudaMemcpyToSymbol
@@ -172,6 +175,7 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define gpuMemcpyDeviceToHost cudaMemcpyDeviceToHost
 #define gpuMemcpyDeviceToDevice cudaMemcpyDeviceToDevice
 #define gpuMemset cudaMemset
+#define gpuMemsetAsync cudaMemsetAsync
 #define gpuMemGetInfo cudaMemGetInfo
 
 // error handling
