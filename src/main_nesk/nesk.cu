@@ -133,10 +133,9 @@ HoppingMeta hopping_meta(const Parameters& para)
 static __device__ __forceinline__ void
 find_radial_basis(const float rc, const int basis_size, const float r, float* fn)
 {
-  const float rcinv = 1.0f / rc;
   float fc = 0.0f;
-  find_fc(rc, rcinv, r, fc);
-  find_fn(basis_size, rcinv, r, fc, fn);
+  find_fc(rc, r, fc);
+  find_fn(basis_size, rc, r, fc, fn);
 }
 
 static __global__ void find_descriptors_radial(

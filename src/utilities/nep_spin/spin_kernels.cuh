@@ -276,8 +276,8 @@ NEP_SPIN_KERNEL void cache_radial_edges(
   displacement(n, i, nl[slot], slot, box, positions, edges, plane, r);
   const float distance = sqrtf(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]), cutoff = cutoffs[pair];
   float fc, fcp, fn[Basis + 1], fnp[Basis + 1];
-  find_fc_and_fcp(cutoff, 1 / cutoff, distance, fc, fcp);
-  find_fn_and_fnp(Basis, 1 / cutoff, distance, fc, fcp, fn, fnp);
+  find_fc_and_fcp(cutoff, distance, fc, fcp);
+  find_fn_and_fnp(Basis, cutoff, distance, fc, fcp, fn, fnp);
 #pragma unroll
   for (int c = 0; c < Layout::channels; ++c) {
     float value = 0, derivative = 0;
@@ -312,8 +312,8 @@ __device__ inline void radial(
     return;
   }
   Real fc, fcp;
-  const Real inv = Real(1) / cutoff;
-  find_fc_and_fcp(Real(cutoff), inv, distance, fc, fcp);
+  const Real rc = Real(cutoff);
+  find_fc_and_fcp(rc, distance, fc, fcp);
   weight = derivative = 0;
   const Real* mix = coefficients + (pair * channels + c) * (basis + 1);
   auto accumulate = [&](int k, Real f, Real df) {
@@ -322,11 +322,11 @@ __device__ inline void radial(
   };
   if (StageBasis) {
     Real fn[17], fnp[17];
-    find_fn_and_fnp(basis, inv, distance, fc, fcp, fn, fnp);
+    find_fn_and_fnp(basis, rc, distance, fc, fcp, fn, fnp);
     for (int k = 0; k <= basis; ++k)
       accumulate(k, fn[k], fnp[k]);
   } else {
-    for_each_radial_basis(basis, inv, distance, fc, fcp, accumulate);
+    for_each_radial_basis(basis, rc, distance, fc, fcp, accumulate);
   }
 }
 
@@ -878,9 +878,9 @@ NEP_SPIN_KERNEL void forces(
         }
       } else {
         Real fc, fcp;
-        const Real inv = Real(1) / cutoffs[pair];
-        find_fc_and_fcp(Real(cutoffs[pair]), inv, distance, fc, fcp);
-        for_each_radial_basis(basis, inv, distance, fc, fcp, [&](int k, Real f, Real df) {
+        const Real rc = Real(cutoffs[pair]);
+        find_fc_and_fcp(rc, distance, fc, fcp);
+        for_each_radial_basis(basis, rc, distance, fc, fcp, [&](int k, Real f, Real df) {
           for (int c = 0; c < channel_count; ++c) {
             const Real mix =
               coefficients[(pair * v.channels + first_channel + c) * (basis + 1) + k];

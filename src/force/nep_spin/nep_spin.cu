@@ -279,11 +279,10 @@ __global__ void find_structural_descriptor(
       const float d12 = sqrtf(x12 * x12 + y12 * y12 + z12 * z12);
       const int t2 = type[n2];
       const float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
-      const float rcinv = 1.0f / rc;
       float fc12;
-      find_fc(rc, rcinv, d12, fc12);
+      find_fc(rc, d12, fc12);
       float fn12[MAX_NUM_N];
-      find_fn(paramb.basis_size_radial, rcinv, d12, fc12, fn12);
+      find_fn(paramb.basis_size_radial, rc, d12, fc12, fn12);
       const int basis_count = (paramb.n_max_radial + 1) * (paramb.basis_size_radial + 1);
       float gn12 = 0.0f;
       for (int k = 0; k <= paramb.basis_size_radial; ++k) {
@@ -314,11 +313,10 @@ __global__ void find_structural_descriptor(
       const float d12 = sqrtf(x12 * x12 + y12 * y12 + z12 * z12);
       const int t2 = type[n2];
       const float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
-      const float rcinv = 1.0f / rc;
       float fc12;
-      find_fc(rc, rcinv, d12, fc12);
+      find_fc(rc, d12, fc12);
       float fn12[DefaultAngular ? 9 : MAX_NUM_N];
-      find_fn(basis, rcinv, d12, fc12, fn12);
+      find_fn(basis, rc, d12, fc12, fn12);
       float gn12 = 0.0f;
       for (int k = 0; k <= basis; ++k) {
         int c_index = paramb.num_c_radial;
@@ -547,12 +545,11 @@ __global__ void find_force_angular_warp(
     float fcp12;
     const int t2 = type[n2];
     const float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
-    const float rcinv = 1.0f / rc;
-    nep_spin::find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+    nep_spin::find_fc_and_fcp(rc, d12, fc12, fcp12);
 
     float fn12[MAX_NUM_N];
     float fnp12[MAX_NUM_N];
-    nep_spin::find_fn_and_fnp(paramb.basis_size_angular, rcinv, d12, fc12, fcp12, fn12, fnp12);
+    nep_spin::find_fn_and_fnp(paramb.basis_size_angular, rc, d12, fc12, fcp12, fn12, fnp12);
     for (int n = 0; n <= paramb.n_max_angular; ++n) {
       float gn12 = 0.0f;
       float gnp12 = 0.0f;
@@ -679,11 +676,10 @@ static __global__ void find_force_radial(
       float f21[3] = {0.0f};
       float fc12, fcp12;
       float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
-      float rcinv = 1.0f / rc;
-      nep_spin::find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      nep_spin::find_fc_and_fcp(rc, d12, fc12, fcp12);
       float fn12[MAX_NUM_N];
       float fnp12[MAX_NUM_N];
-      nep_spin::find_fn_and_fnp(paramb.basis_size_radial, rcinv, d12, fc12, fcp12, fn12, fnp12);
+      nep_spin::find_fn_and_fnp(paramb.basis_size_radial, rc, d12, fc12, fcp12, fn12, fnp12);
       for (int n = 0; n <= paramb.n_max_radial; ++n) {
         float gnp12 = 0.0f;
         float gnp21 = 0.0f;
@@ -782,12 +778,11 @@ static __global__ void find_partial_force_angular(
       float fc12, fcp12;
       int t2 = g_type[n2];
       float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
-      float rcinv = 1.0f / rc;
-      nep_spin::find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      nep_spin::find_fc_and_fcp(rc, d12, fc12, fcp12);
 
       float fn12[MAX_NUM_N];
       float fnp12[MAX_NUM_N];
-      nep_spin::find_fn_and_fnp(paramb.basis_size_angular, rcinv, d12, fc12, fcp12, fn12, fnp12);
+      nep_spin::find_fn_and_fnp(paramb.basis_size_angular, rc, d12, fc12, fcp12, fn12, fnp12);
       for (int n = 0; n <= paramb.n_max_angular; ++n) {
         float gn12 = 0.0f;
         float gnp12 = 0.0f;

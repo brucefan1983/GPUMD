@@ -33,13 +33,18 @@ namespace nep_spin
 using ::find_fc_and_fcp;
 
 static __device__ __host__ __forceinline__ void
-find_fc_and_fcp(double rc, double rcinv, double d12, double& fc, double& fcp)
+find_fc_and_fcp(double rc, double d12, double& fc, double& fcp)
 {
   if (d12 < rc) {
-    const double pi = 3.14159265358979323846;
-    const double phase = pi * d12 * rcinv;
-    fc = 0.5 * (1.0 + cos(phase));
-    fcp = -0.5 * pi * rcinv * sin(phase);
+    const double r_scaled = d12 / rc;
+    if (r_scaled >= 1.0) {
+      fc = fcp = 0.0;
+    } else {
+      const double pi = 3.14159265358979323846;
+      const double phase = pi * r_scaled;
+      fc = 0.5 * (1.0 + cos(phase));
+      fcp = -0.5 * pi * sin(phase) / rc;
+    }
   } else {
     fc = fcp = 0.0;
   }
@@ -48,52 +53,49 @@ find_fc_and_fcp(double rc, double rcinv, double d12, double& fc, double& fcp)
 template <typename Real, class Consume>
 static __device__ __host__ __forceinline__ void for_each_radial_basis(
   const int n_max,
-  const Real rcinv,
+  const Real rc,
   const Real d12,
   const Real fc12,
   const Real fcp12,
   Consume consume)
 {
-  Real d12_mul_rcinv = d12 * rcinv;
-  Real x = 2.0f * (d12_mul_rcinv - 1.0f) * (d12_mul_rcinv - 1.0f) - 1.0f;
   consume(0, fc12, fcp12);
   if (n_max == 0)
     return;
-  consume(
-    1,
-    (x + 1.0f) * 0.5f * fc12,
-    2.0f * (d12_mul_rcinv - 1.0f) * rcinv * fc12 + (x + 1.0f) * 0.5f * fcp12);
-  Real u0 = 1.0f;
-  Real u1 = 2.0f * x;
+  const Real u = d12 / rc - Real(1);
+  const Real x = Real(2) * u * u - Real(1);
+  const Real du_fc_div_rc = (Real(2) * u * fc12) / rc;
+  consume(1, (x + Real(1)) * Real(0.5) * fc12, du_fc_div_rc + (x + Real(1)) * Real(0.5) * fcp12);
+  Real u0 = Real(1);
+  Real u1 = Real(2) * x;
   Real u2;
-  Real fn_m_minus_2 = 1.0f;
+  Real fn_m_minus_2 = Real(1);
   Real fn_m_minus_1 = x;
   for (int m = 2; m <= n_max; ++m) {
-    Real fn_tmp1 = 2.0f * x * fn_m_minus_1 - fn_m_minus_2;
+    Real fn_tmp1 = Real(2) * x * fn_m_minus_1 - fn_m_minus_2;
     fn_m_minus_2 = fn_m_minus_1;
     fn_m_minus_1 = fn_tmp1;
-    Real fnp_tmp = m * u1;
-    u2 = 2.0f * x * u1 - u0;
+    Real fnp_tmp = Real(m) * u1;
+    u2 = Real(2) * x * u1 - u0;
     u0 = u1;
     u1 = u2;
 
-    Real fn_tmp2 = (fn_tmp1 + 1.0f) * 0.5f;
-    consume(
-      m, fn_tmp2 * fc12, (fnp_tmp * 2.0f * (d12 * rcinv - 1.0f) * rcinv) * fc12 + fn_tmp2 * fcp12);
+    Real fn_tmp2 = (fn_tmp1 + Real(1)) * Real(0.5);
+    consume(m, fn_tmp2 * fc12, fnp_tmp * du_fc_div_rc + fn_tmp2 * fcp12);
   }
 }
 
 template <typename Real>
 static __device__ __host__ __forceinline__ void find_fn_and_fnp(
   const int n_max,
-  const Real rcinv,
+  const Real rc,
   const Real d12,
   const Real fc12,
   const Real fcp12,
   Real* fn,
   Real* fnp)
 {
-  for_each_radial_basis(n_max, rcinv, d12, fc12, fcp12, [&](int k, Real f, Real df) {
+  for_each_radial_basis(n_max, rc, d12, fc12, fcp12, [&](int k, Real f, Real df) {
     fn[k] = f;
     fnp[k] = df;
   });

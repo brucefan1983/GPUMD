@@ -150,10 +150,9 @@ static __global__ void find_descriptor_small_box(
       float fc12;
       int t2 = g_type[n2];
       float rc = paramb.rc_radial;
-      float rcinv = 1.0f / rc;
-      find_fc(rc, rcinv, d12, fc12);
+      find_fc(rc, d12, fc12);
       float fn12[MAX_NUM_N];
-      find_fn(paramb.basis_size_radial, rcinv, d12, fc12, fn12);
+      find_fn(paramb.basis_size_radial, rc, d12, fc12, fn12);
       for (int n = 0; n <= paramb.n_max_radial; ++n) {
         float gn12 = 0.0f;
         for (int k = 0; k <= paramb.basis_size_radial; ++k) {
@@ -176,10 +175,9 @@ static __global__ void find_descriptor_small_box(
         float fc12;
         int t2 = g_type[n2];
         float rc = paramb.rc_angular;
-        float rcinv = 1.0f / rc;
-        find_fc(rc, rcinv, d12, fc12);
+        find_fc(rc, d12, fc12);
         float fn12[MAX_NUM_N];
-        find_fn(paramb.basis_size_angular, rcinv, d12, fc12, fn12);
+        find_fn(paramb.basis_size_angular, rc, d12, fc12, fn12);
         float gn12 = 0.0f;
         for (int k = 0; k <= paramb.basis_size_angular; ++k) {
           int c_index = get_c_index(
@@ -356,11 +354,10 @@ static __global__ void find_force_radial_small_box(
       float f12[3] = {0.0f};
       float fc12, fcp12;
       float rc = paramb.rc_radial;
-      float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, d12, fc12, fcp12);
       float fn12[MAX_NUM_N];
       float fnp12[MAX_NUM_N];
-      find_fn_and_fnp(paramb.basis_size_radial, rcinv, d12, fc12, fcp12, fn12, fnp12);
+      find_fn_and_fnp(paramb.basis_size_radial, rc, d12, fc12, fcp12, fn12, fnp12);
       for (int n = 0; n <= paramb.n_max_radial; ++n) {
         float gnp12 = 0.0f;
         for (int k = 0; k <= paramb.basis_size_radial; ++k) {
@@ -462,11 +459,10 @@ static __global__ void find_force_angular_small_box(
       float fc12, fcp12;
       int t2 = g_type[n2];
       float rc = paramb.rc_angular;
-      float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, d12, fc12, fcp12);
       float fn12[MAX_NUM_N];
       float fnp12[MAX_NUM_N];
-      find_fn_and_fnp(paramb.basis_size_angular, rcinv, d12, fc12, fcp12, fn12, fnp12);
+      find_fn_and_fnp(paramb.basis_size_angular, rc, d12, fc12, fcp12, fn12, fnp12);
       for (int n = 0; n <= paramb.n_max_angular; ++n) {
         float gn12 = 0.0f;
         float gnp12 = 0.0f;
@@ -566,13 +562,12 @@ static __global__ void find_bec_radial_small_box(
       float d12inv = 1.0f / d12;
       float fc12, fcp12;
       float rc = paramb.rc_radial;
-      float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, d12, fc12, fcp12);
       float fn12[MAX_NUM_N];
       float fnp12[MAX_NUM_N];
       float f12[3] = {0.0f};
 
-      find_fn_and_fnp(paramb.basis_size_radial, rcinv, d12, fc12, fcp12, fn12, fnp12);
+      find_fn_and_fnp(paramb.basis_size_radial, rc, d12, fc12, fcp12, fn12, fnp12);
       for (int n = 0; n <= paramb.n_max_radial; ++n) {
         float gnp12 = 0.0f;
         for (int k = 0; k <= paramb.basis_size_radial; ++k) {
@@ -657,12 +652,11 @@ static __global__ void find_bec_angular_small_box(
       float fc12, fcp12;
       int t2 = g_type[n2];
       float rc = paramb.rc_angular;
-      float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, d12, fc12, fcp12);
 
       float fn12[MAX_NUM_N];
       float fnp12[MAX_NUM_N];
-      find_fn_and_fnp(paramb.basis_size_angular, rcinv, d12, fc12, fcp12, fn12, fnp12);
+      find_fn_and_fnp(paramb.basis_size_angular, rc, d12, fc12, fcp12, fn12, fnp12);
       for (int n = 0; n <= paramb.n_max_angular; ++n) {
         float gn12 = 0.0f;
         float gnp12 = 0.0f;

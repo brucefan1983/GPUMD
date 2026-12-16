@@ -1767,11 +1767,10 @@ static __global__ void find_descriptor(
       float fc12;
       int t2 = type_map[g_type[n2] + type_offset];
       float rc = paramb[RCR];
-      float rcinv = 1.0f / rc;
-      find_fc(rc, rcinv, d12, fc12);
+      find_fc(rc, d12, fc12);
       float fn12[MAX_NUM_N];
 
-      find_fn(paramb_int[BSR], rcinv, d12, fc12, fn12);
+      find_fn(paramb_int[BSR], rc, d12, fc12, fn12);
       for (int n = 0; n <= paramb_int[NMAXR]; ++n) {
         float gn12 = 0.0f;
         for (int k = 0; k <= paramb_int[BSR]; ++k) {
@@ -1797,10 +1796,9 @@ static __global__ void find_descriptor(
         float fc12;
         int t2 = type_map[g_type[n2] + type_offset];
         float rc = paramb[RCA];
-        float rcinv = 1.0f / rc;
-        find_fc(rc, rcinv, d12, fc12);
+        find_fc(rc, d12, fc12);
         float fn12[MAX_NUM_N];
-        find_fn(paramb_int[BSA], rcinv, d12, fc12, fn12);
+        find_fn(paramb_int[BSA], rc, d12, fc12, fn12);
         float gn12 = 0.0f;
         for (int k = 0; k <= paramb_int[BSA]; ++k) {
           int c_index = get_c_index(
@@ -1922,11 +1920,10 @@ static __global__ void find_force_radial(
       float fc12, fcp12;
 
       float rc = paramb[RCR];
-      float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, d12, fc12, fcp12);
       float fn12[MAX_NUM_N];
       float fnp12[MAX_NUM_N];
-      find_fn_and_fnp(paramb_int[BSR], rcinv, d12, fc12, fcp12, fn12, fnp12);
+      find_fn_and_fnp(paramb_int[BSR], rc, d12, fc12, fcp12, fn12, fnp12);
       for (int n = 0; n <= paramb_int[NMAXR]; ++n) {
         float gnp12 = 0.0f;
         float gnp21 = 0.0f;
@@ -2039,12 +2036,11 @@ static __global__ void find_partial_force_angular(
       float fc12, fcp12;
       int t2 = type_map[g_type[n2] + type_offset];
       float rc = paramb[RCA];
-      float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, d12, fc12, fcp12);
 
       float fn12[MAX_NUM_N];
       float fnp12[MAX_NUM_N];
-      find_fn_and_fnp(paramb_int[BSA], rcinv, d12, fc12, fcp12, fn12, fnp12);
+      find_fn_and_fnp(paramb_int[BSA], rc, d12, fc12, fcp12, fn12, fnp12);
       for (int n = 0; n <= paramb_int[NMAXA]; ++n) {
         float gn12 = 0.0f;
         float gnp12 = 0.0f;

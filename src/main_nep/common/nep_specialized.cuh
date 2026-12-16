@@ -79,11 +79,10 @@ extern "C" __global__ void descriptor_radial_jit(
     const float z12 = z12_all[index];
     const float d12 = sqrt(x12 * x12 + y12 * y12 + z12 * z12);
     const float rc = get_rc_radial_jit(t1, t2);
-    const float rcinv = 1.0f / rc;
     float fc12;
-    find_fc(rc, rcinv, d12, fc12);
+    find_fc(rc, d12, fc12);
     float fn12[BASIS_SIZE_RADIAL_JIT + 1];
-    find_fn(BASIS_SIZE_RADIAL_JIT, rcinv, d12, fc12, fn12);
+    find_fn(BASIS_SIZE_RADIAL_JIT, rc, d12, fc12, fn12);
 
     const int type_index = descriptor_type_index_jit(t1, t2);
 #pragma unroll
@@ -138,11 +137,10 @@ extern "C" __global__ void descriptor_angular_jit(
       const float z12 = z12_all[index];
       const float d12 = sqrt(x12 * x12 + y12 * y12 + z12 * z12);
       const float rc = get_rc_angular_jit(t1, t2);
-      const float rcinv = 1.0f / rc;
       float fc12;
-      find_fc(rc, rcinv, d12, fc12);
+      find_fc(rc, d12, fc12);
       float fn12[BASIS_SIZE_ANGULAR_JIT + 1];
-      find_fn(BASIS_SIZE_ANGULAR_JIT, rcinv, d12, fc12, fn12);
+      find_fn(BASIS_SIZE_ANGULAR_JIT, rc, d12, fc12, fn12);
 
       const int type_index = descriptor_type_index_jit(t1, t2);
       float gn12 = 0.0f;
@@ -257,13 +255,12 @@ extern "C" __global__ void force_radial_jit(
     const float d12inv = 1.0f / d12;
 
     const float rc = get_rc_radial_jit(t1, t2);
-    const float rcinv = 1.0f / rc;
     float fc12, fcp12;
-    find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+    find_fc_and_fcp(rc, d12, fc12, fcp12);
 
     float fn12[BASIS_SIZE_RADIAL_JIT + 1];
     float fnp12[BASIS_SIZE_RADIAL_JIT + 1];
-    find_fn_and_fnp(BASIS_SIZE_RADIAL_JIT, rcinv, d12, fc12, fcp12, fn12, fnp12);
+    find_fn_and_fnp(BASIS_SIZE_RADIAL_JIT, rc, d12, fc12, fcp12, fn12, fnp12);
 
     const int type_index = descriptor_type_index_jit(t1, t2);
     float f12[3] = {0.0f};
@@ -396,13 +393,12 @@ extern "C" __global__ void force_angular_jit(
     const float d12 = sqrt(r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2]);
 
     const float rc = get_rc_angular_jit(t1, t2);
-    const float rcinv = 1.0f / rc;
     float fc12, fcp12;
-    find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+    find_fc_and_fcp(rc, d12, fc12, fcp12);
 
     float fn12[BASIS_SIZE_ANGULAR_JIT + 1];
     float fnp12[BASIS_SIZE_ANGULAR_JIT + 1];
-    find_fn_and_fnp(BASIS_SIZE_ANGULAR_JIT, rcinv, d12, fc12, fcp12, fn12, fnp12);
+    find_fn_and_fnp(BASIS_SIZE_ANGULAR_JIT, rc, d12, fc12, fcp12, fn12, fnp12);
 
     const int type_index = descriptor_type_index_jit(t1, t2);
     float f12[3] = {0.0f};

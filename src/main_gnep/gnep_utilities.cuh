@@ -292,24 +292,47 @@ static __device__ void apply_ann_one_layer(
   energy -= b1[0];
 }
 
-static __device__ __forceinline__ void find_fc(float rc, float rcinv, float d12, float& fc)
+static __device__ __forceinline__ void find_fc(float rc, float d12, float& fc)
 {
   if (d12 < rc) {
-    float x = d12 * rcinv;
-    fc = 0.5f * cos(PI * x) + 0.5f;
+    const float r_scaled = d12 / rc;
+    if (r_scaled >= 1.0f) {
+      fc = 0.0f;
+    } else {
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+      fc = 0.5f * cospif(r_scaled) + 0.5f;
+#else
+      const double angle = 3.14159265358979323846 * static_cast<double>(r_scaled);
+      fc = static_cast<float>(0.5 * cos(angle) + 0.5);
+#endif
+    }
   } else {
     fc = 0.0f;
   }
 }
 
 static __device__ __host__ __forceinline__ void
-find_fc_and_fcp(float rc, float rcinv, float d12, float& fc, float& fcp)
+find_fc_and_fcp(float rc, float d12, float& fc, float& fcp)
 {
   if (d12 < rc) {
-    float x = d12 * rcinv;
-    fc = 0.5f * cos(PI * x) + 0.5f;
-    fcp = -1.5707963f * sin(PI * x);
-    fcp *= rcinv;
+    const float r_scaled = d12 / rc;
+    if (r_scaled >= 1.0f) {
+      fc = 0.0f;
+      fcp = 0.0f;
+    } else {
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+      constexpr float half_pi_hi = 1.5707963705062866f;
+      constexpr float half_pi_lo = -4.3711388286737929e-8f;
+      float s, c;
+      sincospif(r_scaled, &s, &c);
+      fc = 0.5f * c + 0.5f;
+      fcp = fmaf(-half_pi_hi, s, -half_pi_lo * s) / rc;
+#else
+      const double angle = 3.14159265358979323846 * static_cast<double>(r_scaled);
+      fc = static_cast<float>(0.5 * cos(angle) + 0.5);
+      fcp = static_cast<float>(-1.57079632679489661923 * sin(angle) / static_cast<double>(rc));
+#endif
+    }
   } else {
     fc = 0.0f;
     fcp = 0.0f;
@@ -323,9 +346,25 @@ find_fc_and_fcp_zbl(float r1, float r2, float d12, float& fc, float& fcp)
     fc = 1.0f;
     fcp = 0.0f;
   } else if (d12 < r2) {
-    float pi_factor = PI / (r2 - r1);
-    fc = cos(pi_factor * (d12 - r1)) * 0.5f + 0.5f;
-    fcp = -sin(pi_factor * (d12 - r1)) * pi_factor * 0.5f;
+    const float width = r2 - r1;
+    const float r_scaled = (d12 - r1) / width;
+    if (r_scaled >= 1.0f) {
+      fc = 0.0f;
+      fcp = 0.0f;
+    } else {
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+      constexpr float half_pi_hi = 1.5707963705062866f;
+      constexpr float half_pi_lo = -4.3711388286737929e-8f;
+      float s, c;
+      sincospif(r_scaled, &s, &c);
+      fc = 0.5f * c + 0.5f;
+      fcp = fmaf(-half_pi_hi, s, -half_pi_lo * s) / width;
+#else
+      const double angle = 3.14159265358979323846 * static_cast<double>(r_scaled);
+      fc = static_cast<float>(0.5 * cos(angle) + 0.5);
+      fcp = static_cast<float>(-1.57079632679489661923 * sin(angle) / static_cast<double>(width));
+#endif
+    }
   } else {
     fc = 0.0f;
     fcp = 0.0f;
@@ -394,30 +433,32 @@ static __device__ __forceinline__ void find_f_and_fp_zbl(
 }
 
 static __device__ __forceinline__ void
-find_fn(const int n, const float rcinv, const float d12, const float fc12, float& fn)
+find_fn(const int n, const float rc, const float d12, const float fc12, float& fn)
 {
   if (n == 0) {
     fn = fc12;
-  } else if (n == 1) {
-    float x = 2.0f * (d12 * rcinv - 1.0f) * (d12 * rcinv - 1.0f) - 1.0f;
-    fn = (x + 1.0f) * 0.5f * fc12;
   } else {
-    float x = 2.0f * (d12 * rcinv - 1.0f) * (d12 * rcinv - 1.0f) - 1.0f;
-    float t0 = 1.0f;
-    float t1 = x;
-    float t2;
-    for (int m = 2; m <= n; ++m) {
-      t2 = 2.0f * x * t1 - t0;
-      t0 = t1;
-      t1 = t2;
+    const float u = d12 / rc - 1.0f;
+    const float x = 2.0f * u * u - 1.0f;
+    if (n == 1) {
+      fn = (x + 1.0f) * 0.5f * fc12;
+    } else {
+      float t0 = 1.0f;
+      float t1 = x;
+      float t2 = x;
+      for (int m = 2; m <= n; ++m) {
+        t2 = 2.0f * x * t1 - t0;
+        t0 = t1;
+        t1 = t2;
+      }
+      fn = (t2 + 1.0f) * 0.5f * fc12;
     }
-    fn = (t2 + 1.0f) * 0.5f * fc12;
   }
 }
 
 static __device__ __forceinline__ void find_fn_and_fnp(
   const int n,
-  const float rcinv,
+  const float rc,
   const float d12,
   const float fc12,
   const float fcp12,
@@ -427,40 +468,46 @@ static __device__ __forceinline__ void find_fn_and_fnp(
   if (n == 0) {
     fn = fc12;
     fnp = fcp12;
-  } else if (n == 1) {
-    float x = 2.0f * (d12 * rcinv - 1.0f) * (d12 * rcinv - 1.0f) - 1.0f;
-    fn = (x + 1.0f) * 0.5;
-    fnp = 2.0f * (d12 * rcinv - 1.0f) * rcinv * fc12 + fn * fcp12;
-    fn *= fc12;
   } else {
-    float x = 2.0f * (d12 * rcinv - 1.0f) * (d12 * rcinv - 1.0f) - 1.0f;
-    float t0 = 1.0f;
-    float t1 = x;
-    float t2;
-    float u0 = 1.0f;
-    float u1 = 2.0f * x;
-    float u2;
-    for (int m = 2; m <= n; ++m) {
-      t2 = 2.0f * x * t1 - t0;
-      t0 = t1;
-      t1 = t2;
-      u2 = 2.0f * x * u1 - u0;
-      u0 = u1;
-      u1 = u2;
+    const float u = d12 / rc - 1.0f;
+    const float x = 2.0f * u * u - 1.0f;
+    const float du_fc_div_rc = (2.0f * u * fc12) / rc;
+    if (n == 1) {
+      fn = (x + 1.0f) * 0.5f;
+      fnp = du_fc_div_rc + fn * fcp12;
+      fn *= fc12;
+    } else {
+      float t0 = 1.0f;
+      float t1 = x;
+      float t2 = x;
+      float u0 = 1.0f;
+      float u1 = 2.0f * x;
+      float u2 = u1;
+      for (int m = 2; m <= n; ++m) {
+        t2 = 2.0f * x * t1 - t0;
+        t0 = t1;
+        t1 = t2;
+        u2 = 2.0f * x * u1 - u0;
+        u0 = u1;
+        u1 = u2;
+      }
+      fn = (t2 + 1.0f) * 0.5f;
+      fnp = (n * u0) * du_fc_div_rc + fn * fcp12;
+      fn *= fc12;
     }
-    fn = (t2 + 1.0f) * 0.5f;
-    fnp = n * u0 * 2.0f * (d12 * rcinv - 1.0f) * rcinv;
-    fnp = fnp * fc12 + fn * fcp12;
-    fn *= fc12;
   }
 }
 
 static __device__ __forceinline__ void
-find_fn(const int n_max, const float rcinv, const float d12, const float fc12, float* fn)
+find_fn(const int n_max, const float rc, const float d12, const float fc12, float* fn)
 {
-  float x = 2.0f * (d12 * rcinv - 1.0f) * (d12 * rcinv - 1.0f) - 1.0f;
-  float half_fc12 = 0.5f * fc12;
   fn[0] = fc12;
+  if (n_max == 0) {
+    return;
+  }
+  const float u = d12 / rc - 1.0f;
+  const float x = 2.0f * u * u - 1.0f;
+  const float half_fc12 = 0.5f * fc12;
   fn[1] = (x + 1.0f) * half_fc12;
   float fn_m_minus_2 = 1.0f;
   float fn_m_minus_1 = x;
@@ -475,19 +522,23 @@ find_fn(const int n_max, const float rcinv, const float d12, const float fc12, f
 
 static __device__ __host__ __forceinline__ void find_fn_and_fnp(
   const int n_max,
-  const float rcinv,
+  const float rc,
   const float d12,
   const float fc12,
   const float fcp12,
   float* fn,
   float* fnp)
 {
-  float d12_mul_rcinv = d12 * rcinv;
-  float x = 2.0f * (d12_mul_rcinv - 1.0f) * (d12_mul_rcinv - 1.0f) - 1.0f;
   fn[0] = fc12;
   fnp[0] = fcp12;
+  if (n_max == 0) {
+    return;
+  }
+  const float u = d12 / rc - 1.0f;
+  const float x = 2.0f * u * u - 1.0f;
+  const float du_fc_div_rc = (2.0f * u * fc12) / rc;
   fn[1] = (x + 1.0f) * 0.5f * fc12;
-  fnp[1] = 2.0f * (d12_mul_rcinv - 1.0f) * rcinv * fc12 + (x + 1.0f) * 0.5f * fcp12;
+  fnp[1] = du_fc_div_rc + (x + 1.0f) * 0.5f * fcp12;
   float u0 = 1.0f;
   float u1 = 2.0f * x;
   float u2;
@@ -503,7 +554,7 @@ static __device__ __host__ __forceinline__ void find_fn_and_fnp(
     u1 = u2;
 
     float fn_tmp2 = (fn_tmp1 + 1.0f) * 0.5f;
-    fnp[m] = (fnp_tmp * 2.0f * (d12 * rcinv - 1.0f) * rcinv) * fc12 + fn_tmp2 * fcp12;
+    fnp[m] = fnp_tmp * du_fc_div_rc + fn_tmp2 * fcp12;
     fn[m] = fn_tmp2 * fc12;
   }
 }

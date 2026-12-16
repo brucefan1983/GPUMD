@@ -58,10 +58,9 @@ static __global__ void radial_force(
     const float d12 = neighbors.displacement(box, N, i, j, edge, r12);
     const float d12inv = 1.0f / d12;
     const float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
-    const float rcinv = 1.0f / rc;
     float fc, fcp, fn[MAX_NUM_N], fnp[MAX_NUM_N];
-    find_fc_and_fcp(rc, rcinv, d12, fc, fcp);
-    find_fn_and_fnp(paramb.basis_size_radial, rcinv, d12, fc, fcp, fn, fnp);
+    find_fc_and_fcp(rc, d12, fc, fcp);
+    find_fn_and_fnp(paramb.basis_size_radial, rc, d12, fc, fcp, fn, fnp);
     float f12[3] = {}, f21[3] = {};
     for (int n = 0; n <= paramb.n_max_radial; ++n) {
       float gnp12 = 0.0f;
@@ -131,10 +130,9 @@ static __global__ void angular_force(
     float r12[3];
     const float d12 = neighbors.displacement(box, N, i, j, edge, r12);
     const float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
-    const float rcinv = 1.0f / rc;
     float fc, fcp, fn[MAX_NUM_N], fnp[MAX_NUM_N];
-    find_fc_and_fcp(rc, rcinv, d12, fc, fcp);
-    find_fn_and_fnp(paramb.basis_size_angular, rcinv, d12, fc, fcp, fn, fnp);
+    find_fc_and_fcp(rc, d12, fc, fcp);
+    find_fn_and_fnp(paramb.basis_size_angular, rc, d12, fc, fcp, fn, fnp);
     float f12[3] = {};
     for (int n = 0; n <= paramb.n_max_angular; ++n) {
       float gn12 = 0.0f;

@@ -49,14 +49,34 @@ Major contributors:
 
 // Cutoff function: fc, fcp (1st deriv), fcpp (2nd deriv)
 static __device__ __forceinline__ void
-find_fc_fcp_fcpp(float rc, float rcinv, float d12, float& fc, float& fcp, float& fcpp)
+find_fc_fcp_fcpp(float rc, float d12, float& fc, float& fcp, float& fcpp)
 {
   if (d12 < rc) {
-    float x = d12 * rcinv;
-    float pix = 3.1415927f * x;
-    fc = 0.5f * cosf(pix) + 0.5f;
-    fcp = -1.5707963f * sinf(pix) * rcinv;
-    fcpp = -4.9348022f * cosf(pix) * rcinv * rcinv;
+    const float r_scaled = d12 / rc;
+    if (r_scaled >= 1.0f) {
+      fc = 0.0f;
+      fcp = 0.0f;
+      fcpp = 0.0f;
+    } else {
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+      constexpr float half_pi_hi = 1.5707963705062866f;
+      constexpr float half_pi_lo = -4.3711388286737929e-8f;
+      constexpr float half_pi2_hi = 4.9348020553588867f;
+      constexpr float half_pi2_lo = 1.4518579405375931e-7f;
+      float s, c;
+      sincospif(r_scaled, &s, &c);
+      fc = 0.5f * c + 0.5f;
+      fcp = fmaf(-half_pi_hi, s, -half_pi_lo * s) / rc;
+      fcpp = fmaf(-half_pi2_hi, c, -half_pi2_lo * c) / (rc * rc);
+#else
+      const double angle = 3.14159265358979323846 * static_cast<double>(r_scaled);
+      const double c = cos(angle);
+      const double rc_d = static_cast<double>(rc);
+      fc = static_cast<float>(0.5 * c + 0.5);
+      fcp = static_cast<float>(-1.57079632679489661923 * sin(angle) / rc_d);
+      fcpp = static_cast<float>(-4.9348022005446793094 * c / (rc_d * rc_d));
+#endif
+    }
   } else {
     fc = 0.0f;
     fcp = 0.0f;
@@ -65,12 +85,12 @@ find_fc_fcp_fcpp(float rc, float rcinv, float d12, float& fc, float& fcp, float&
 }
 
 // Chebyshev basis: fn, fnp (1st deriv), fnpp (2nd deriv) w.r.t. d12
-// x(d) = 2*(d*rcinv-1)^2 - 1, fn = 0.5*(T_n(x)+1)*fc
+// x(d) = 2*(d/rc-1)^2 - 1, fn = 0.5*(T_n(x)+1)*fc
 // Recurrences: T_{m+1}=2x*T_m-T_{m-1}, T'_{m+1}=2x*T'_m+2*T_m-T'_{m-1},
 //             T''_{m+1}=2x*T''_m+4*T'_m-T''_{m-1}
 static __device__ __forceinline__ void find_fn_fnp_fnpp(
   const int n,
-  const float rcinv,
+  const float rc,
   const float d12,
   const float fc12,
   const float fcp12,
@@ -79,10 +99,10 @@ static __device__ __forceinline__ void find_fn_fnp_fnpp(
   float& fnp,
   float& fnpp)
 {
-  float t = d12 * rcinv - 1.0f;
-  float x = 2.0f * t * t - 1.0f;
-  float dx_dd = 4.0f * t * rcinv;
-  float d2x_dd2 = 4.0f * rcinv * rcinv;
+  const float t = d12 / rc - 1.0f;
+  const float x = 2.0f * t * t - 1.0f;
+  const float dx_dd = (4.0f * t) / rc;
+  const float d2x_dd2 = 4.0f / (rc * rc);
 
   if (n == 0) {
     fn = fc12;
@@ -151,11 +171,28 @@ static __device__ __forceinline__ void find_zbl_cutoff_derivatives(
   if (distance < rc_inner) {
     cutoff = 1.0f;
   } else if (distance < rc_outer) {
-    const float factor = 3.1415927f / (rc_outer - rc_inner);
-    const float phase = factor * (distance - rc_inner);
-    cutoff = 0.5f * cosf(phase) + 0.5f;
-    cutoff_first = -0.5f * factor * sinf(phase);
-    cutoff_second = -0.5f * factor * factor * cosf(phase);
+    const float width = rc_outer - rc_inner;
+    const float r_scaled = (distance - rc_inner) / width;
+    if (r_scaled < 1.0f) {
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+      constexpr float half_pi_hi = 1.5707963705062866f;
+      constexpr float half_pi_lo = -4.3711388286737929e-8f;
+      constexpr float half_pi2_hi = 4.9348020553588867f;
+      constexpr float half_pi2_lo = 1.4518579405375931e-7f;
+      float s, c;
+      sincospif(r_scaled, &s, &c);
+      cutoff = 0.5f * c + 0.5f;
+      cutoff_first = fmaf(-half_pi_hi, s, -half_pi_lo * s) / width;
+      cutoff_second = fmaf(-half_pi2_hi, c, -half_pi2_lo * c) / (width * width);
+#else
+      const double angle = 3.14159265358979323846 * static_cast<double>(r_scaled);
+      const double c = cos(angle);
+      const double width_d = static_cast<double>(width);
+      cutoff = static_cast<float>(0.5 * c + 0.5);
+      cutoff_first = static_cast<float>(-1.57079632679489661923 * sin(angle) / width_d);
+      cutoff_second = static_cast<float>(-4.9348022005446793094 * c / (width_d * width_d));
+#endif
+    }
   }
 }
 
@@ -692,16 +729,15 @@ static __device__ __forceinline__ void compute_angular_s_derivatives_for_n(
   const float d12inv = 1.0f / distance;
   const float d12inv3 = d12inv * d12inv * d12inv;
   const float rc = (paramb.rc_angular[center_type] + paramb.rc_angular[neighbor_type]) * 0.5f;
-  const float rcinv = 1.0f / rc;
   float fc, fcp, fcpp;
-  find_fc_fcp_fcpp(rc, rcinv, distance, fc, fcp, fcpp);
+  find_fc_fcp_fcpp(rc, distance, fc, fcp, fcpp);
 
   float g = 0.0f;
   float g_gradient[3] = {0.0f, 0.0f, 0.0f};
   float g_hessian[3][3] = {{0.0f}};
   for (int basis = 0; basis <= paramb.basis_size_angular; ++basis) {
     float fn, fnp, fnpp;
-    find_fn_fnp_fnpp(basis, rcinv, distance, fc, fcp, fcpp, fn, fnp, fnpp);
+    find_fn_fnp_fnpp(basis, rc, distance, fc, fcp, fcpp, fn, fnp, fnpp);
     const int c_index = get_c_index(
       center_type * paramb.num_types + neighbor_type,
       angular_n,
@@ -819,9 +855,8 @@ static __device__ __forceinline__ void compute_radial_neighbor_derivatives(
   float* radial_derivative)
 {
   const float rc = (paramb.rc_radial[center_type] + paramb.rc_radial[neighbor_type]) * 0.5f;
-  const float rcinv = 1.0f / rc;
   float fc, fcp, fcpp;
-  find_fc_fcp_fcpp(rc, rcinv, distance, fc, fcp, fcpp);
+  find_fc_fcp_fcpp(rc, distance, fc, fcp, fcpp);
 
   for (int n = 0; n <= paramb.n_max_radial; ++n) {
     radial_derivative[n] = 0.0f;
@@ -833,7 +868,7 @@ static __device__ __forceinline__ void compute_radial_neighbor_derivatives(
         paramb.n_max_radial,
         paramb.basis_size_radial);
       float fn, fnp, fnpp;
-      find_fn_fnp_fnpp(basis, rcinv, distance, fc, fcp, fcpp, fn, fnp, fnpp);
+      find_fn_fnp_fnpp(basis, rc, distance, fc, fcp, fcpp, fn, fnp, fnpp);
       radial_derivative[n] += annmb.c_type_pair[c_index] * fnp;
     }
   }
@@ -959,9 +994,8 @@ static __global__ void find_radial_hessian_kernel(
     const float d12inv = 1.0f / d12;
     const float d12inv3 = d12inv * d12inv * d12inv;
     const float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
-    const float rcinv = 1.0f / rc;
     float fc, fcp, fcpp;
-    find_fc_fcp_fcpp(rc, rcinv, d12, fc, fcp, fcpp);
+    find_fc_fcp_fcpp(rc, d12, fc, fcp, fcpp);
 
     for (int n = 0; n <= n_max_r; ++n) {
       float gp = 0.0f, gpp = 0.0f;
@@ -969,7 +1003,7 @@ static __global__ void find_radial_hessian_kernel(
         const int c_index = get_c_index(
           t1 * paramb.num_types + t2, n, basis, paramb.n_max_radial, paramb.basis_size_radial);
         float fn, fnp, fnpp;
-        find_fn_fnp_fnpp(basis, rcinv, d12, fc, fcp, fcpp, fn, fnp, fnpp);
+        find_fn_fnp_fnpp(basis, rc, d12, fc, fcp, fcpp, fn, fnp, fnpp);
         gp += annmb.c_type_pair[c_index] * fnp;
         gpp += annmb.c_type_pair[c_index] * fnpp;
       }
@@ -1026,9 +1060,8 @@ static __global__ void find_radial_hessian_kernel(
     const float d12inv = 1.0f / d12;
     const float d12inv3 = d12inv * d12inv * d12inv;
     const float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
-    const float rcinv = 1.0f / rc;
     float fc, fcp, fcpp;
-    find_fc_fcp_fcpp(rc, rcinv, d12, fc, fcp, fcpp);
+    find_fc_fcp_fcpp(rc, d12, fc, fcp, fcpp);
 
     for (int n = 0; n <= n_max_r; ++n) {
       float gp = 0.0f, gpp = 0.0f;
@@ -1036,7 +1069,7 @@ static __global__ void find_radial_hessian_kernel(
         const int c_index = get_c_index(
           t1 * paramb.num_types + t2, n, basis, paramb.n_max_radial, paramb.basis_size_radial);
         float fn, fnp, fnpp;
-        find_fn_fnp_fnpp(basis, rcinv, d12, fc, fcp, fcpp, fn, fnp, fnpp);
+        find_fn_fnp_fnpp(basis, rc, d12, fc, fcp, fcpp, fn, fnp, fnpp);
         gp += annmb.c_type_pair[c_index] * fnp;
         gpp += annmb.c_type_pair[c_index] * fnpp;
       }
@@ -1114,16 +1147,15 @@ static __global__ void find_radial_hessian_kernel(
     const float d12 = sqrtf(r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2]);
     const float d12inv = 1.0f / d12;
     const float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
-    const float rcinv = 1.0f / rc;
     float fc, fcp, fcpp;
-    find_fc_fcp_fcpp(rc, rcinv, d12, fc, fcp, fcpp);
+    find_fc_fcp_fcpp(rc, d12, fc, fcp, fcpp);
     for (int n = 0; n <= n_max_r; ++n) {
       gnp[n] = 0.0f;
       for (int basis = 0; basis <= paramb.basis_size_radial; ++basis) {
         const int c_index = get_c_index(
           t1 * paramb.num_types + t2, n, basis, paramb.n_max_radial, paramb.basis_size_radial);
         float fn, fnp, fnpp;
-        find_fn_fnp_fnpp(basis, rcinv, d12, fc, fcp, fcpp, fn, fnp, fnpp);
+        find_fn_fnp_fnpp(basis, rc, d12, fc, fcp, fcpp, fn, fnp, fnpp);
         gnp[n] += annmb.c_type_pair[c_index] * fnp;
       }
     }
@@ -1136,15 +1168,14 @@ static __global__ void find_radial_hessian_kernel(
       const float d13 = sqrtf(r13[0] * r13[0] + r13[1] * r13[1] + r13[2] * r13[2]);
       const float d13inv = 1.0f / d13;
       const float rc13 = (paramb.rc_radial[t1] + paramb.rc_radial[t3]) * 0.5f;
-      const float rc13inv = 1.0f / rc13;
-      find_fc_fcp_fcpp(rc13, rc13inv, d13, fc, fcp, fcpp);
+      find_fc_fcp_fcpp(rc13, d13, fc, fcp, fcpp);
       for (int n = 0; n <= n_max_r; ++n) {
         other_radial_derivative[n] = 0.0f;
         for (int basis = 0; basis <= paramb.basis_size_radial; ++basis) {
           const int c_index = get_c_index(
             t1 * paramb.num_types + t3, n, basis, paramb.n_max_radial, paramb.basis_size_radial);
           float fn, fnp, fnpp;
-          find_fn_fnp_fnpp(basis, rc13inv, d13, fc, fcp, fcpp, fn, fnp, fnpp);
+          find_fn_fnp_fnpp(basis, rc13, d13, fc, fcp, fcpp, fn, fnp, fnpp);
           other_radial_derivative[n] += annmb.c_type_pair[c_index] * fnp;
         }
       }
