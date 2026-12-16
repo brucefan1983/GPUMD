@@ -46,10 +46,12 @@ public:
   GPU_Vector(const GPU_Vector&) = delete;
   GPU_Vector& operator=(const GPU_Vector&) = delete;
 
-  GPU_Vector(GPU_Vector&& other) noexcept : size_(other.size_), data_(other.data_)
+  GPU_Vector(GPU_Vector&& other) noexcept
+    : size_(other.size_), data_(other.data_), device_id_(other.device_id_)
   {
     other.size_ = 0;
     other.data_ = nullptr;
+    other.device_id_ = -1;
   }
 
   GPU_Vector& operator=(GPU_Vector&& other) noexcept
@@ -58,8 +60,10 @@ public:
       clear();
       size_ = other.size_;
       data_ = other.data_;
+      device_id_ = other.device_id_;
       other.size_ = 0;
       other.data_ = nullptr;
+      other.device_id_ = -1;
     }
     return *this;
   }
@@ -71,6 +75,7 @@ public:
     }
     clear();
     if (size > 0) {
+      CHECK(gpuGetDevice(&device_id_));
       CHECK(gpuMalloc((void**)&data_, size * sizeof(T)));
       size_ = size;
     }
@@ -171,20 +176,29 @@ public:
   }
 
   size_t size() const { return size_; }
+  int device_id() const { return device_id_; }
   T const* data() const { return data_; }
   T* data() { return data_; }
 
 private:
   size_t size_ = 0;
   T* data_ = nullptr;
+  int device_id_ = -1;
 
   void clear()
   {
     if (data_ != nullptr) {
+      int current_device;
+      CHECK(gpuGetDevice(&current_device));
+      if (current_device != device_id_)
+        CHECK(gpuSetDevice(device_id_));
       CHECK(gpuFree(data_));
+      if (current_device != device_id_)
+        CHECK(gpuSetDevice(current_device));
       data_ = nullptr;
     }
     size_ = 0;
+    device_id_ = -1;
   }
 
   // Only the range within this vector is known. The caller owns the external
