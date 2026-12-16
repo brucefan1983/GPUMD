@@ -24,7 +24,6 @@ Major contributors:
 #include "mfield.cuh"
 #include "model/box.cuh"
 #include "nep_spin.cuh"
-#include "nep_spin_multigpu.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
@@ -45,20 +44,16 @@ Spin_Magnetic_Field::Spin_Magnetic_Field(
 void Spin_Magnetic_Field::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force& force)
 {
-  const std::vector<int>* types = nullptr;
+  const Spin_Potential* spin = nullptr;
   if (force.get_number_of_potentials() == 1) {
-    auto& potential = force.get_potential(0);
-    if (const auto* spin = dynamic_cast<const NEP_Spin*>(&potential)) {
-      types = &spin->spin_types();
-    } else if (const auto* spin = dynamic_cast<const NEP_Spin_MultiGPU*>(&potential)) {
-      types = &spin->spin_types();
-    }
+    spin = dynamic_cast<const Spin_Potential*>(&force.get_potential(0));
   }
-  if (!types || !atom.has_spin) {
+  if (!spin || !atom.has_spin) {
     PRINT_INPUT_ERROR("add_mfield requires a Spin potential and spin:R:3.");
   }
-  active_types_.resize(types->size());
-  active_types_.copy_from_host(types->data());
+  const auto& types = spin->spin_types();
+  active_types_.resize(types.size());
+  active_types_.copy_from_host(types.data());
 }
 
 void Spin_Magnetic_Field::setup_force(

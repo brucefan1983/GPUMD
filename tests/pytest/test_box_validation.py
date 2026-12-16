@@ -65,11 +65,22 @@ def test_change_box_rejects_negative_lengths(tmp_path, gpumd_command, increment)
 ])
 def test_valid_cell_lj_energy_and_forces(tmp_path, gpumd_command, cell):
     inputs = _write_inputs(tmp_path, cell)
+    _check_lj_pair(tmp_path, gpumd_command, inputs, RUN_INPUT, cell)
+
+
+def test_change_box_rebuilds_neighbors(tmp_path, gpumd_command):
+    inputs = _write_inputs(tmp_path, np.diag([90, 30, 30]))
+    run_input = (POTENTIAL + 'ensemble nve\ntime_step 0\nrun 1\nchange_box -60 0 0\n'
+                 + RUN_INPUT[len(POTENTIAL):])
+    _check_lj_pair(tmp_path, gpumd_command, inputs, run_input, np.diag([30, 30, 30]))
+
+
+def _check_lj_pair(tmp_path, gpumd_command, inputs, run_input, cell):
     run_dir = tmp_path / 'run'
     run_dir.mkdir()
     for name, source in inputs.items():
         shutil.copyfile(source, run_dir / name)
-    (run_dir / 'run.in').write_text(RUN_INPUT, encoding='utf-8')
+    (run_dir / 'run.in').write_text(run_input, encoding='utf-8')
     result = subprocess.run(
         [gpumd_command], cwd=run_dir, capture_output=True, text=True, timeout=120,
         env={**os.environ, **resolve_device_environment(None)},

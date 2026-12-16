@@ -731,7 +731,31 @@ namespace
 {
 
 struct BoxDeformation {
-  double matrix[9]; // H_current * inv(H_build) - I
+  double matrix[9];
+
+  double displacement_limit(const Box& box, const Box& reference, double radius, double skin)
+  {
+    double distortion_squared = 0.0;
+    for (int row = 0; row < 3; ++row) {
+      for (int col = 0; col < 3; ++col) {
+        double value = 0.0;
+        for (int k = 0; k < 3; ++k) {
+          value += (box.cpu_h[row * 3 + k] - reference.cpu_h[row * 3 + k]) *
+                   reference.cpu_h[9 + k * 3 + col];
+        }
+        matrix[row * 3 + col] = value;
+        distortion_squared += value * value;
+      }
+    }
+    return 0.5 * (skin - radius * std::sqrt(distortion_squared));
+  }
+
+  __device__ void subtract(double x, double y, double z, double& dx, double& dy, double& dz) const
+  {
+    dx -= matrix[0] * x + matrix[1] * y + matrix[2] * z;
+    dy -= matrix[3] * x + matrix[4] * y + matrix[5] * z;
+    dz -= matrix[6] * x + matrix[7] * y + matrix[8] * z;
+  }
 };
 
 template <bool deformed>
@@ -755,13 +779,10 @@ __global__ void gpu_check_atom_distance(
   s_sum[tid] = 0;
   if (n < N) {
     if (deformed) {
-      const auto a = deformation.matrix;
-      const double x = x_old[n];
-      const double y = y_old[n];
-      const double z = z_old[n];
-      double dx = (x_new[n] - x) - (a[0] * x + a[1] * y + a[2] * z);
-      double dy = (y_new[n] - y) - (a[3] * x + a[4] * y + a[5] * z);
-      double dz = (z_new[n] - z) - (a[6] * x + a[7] * y + a[8] * z);
+      double dx = x_new[n] - x_old[n];
+      double dy = y_new[n] - y_old[n];
+      double dz = z_new[n] - z_old[n];
+      deformation.subtract(x_old[n], y_old[n], z_old[n], dx, dy, dz);
       apply_mic(box, dx, dy, dz);
       s_sum[tid] = dx * dx + dy * dy + dz * dz >= d2;
     } else {
@@ -850,23 +871,7 @@ int Neighbor::check_atom_distance(
   BoxDeformation deformation{};
   double displacement = 0.5 * skin_;
   if (deformed) {
-    double distortion_squared = 0.0;
-    for (int row = 0; row < 3; ++row) {
-      for (int col = 0; col < 3; ++col) {
-        double value = 0.0;
-        for (int k = 0; k < 3; ++k) {
-          value += (box.cpu_h[row * 3 + k] - box_at_build_.cpu_h[row * 3 + k]) *
-                   box_at_build_.cpu_h[9 + k * 3 + col];
-        }
-        deformation.matrix[row * 3 + col] = value;
-        distortion_squared += value * value;
-      }
-    }
-    // At the buffered cutoff, the lower bound on the deformed pair length is
-    // (rc + skin) * (1 - ||H_current * inv(H_build) - I||).
-    // The Frobenius norm bounds the operator norm. Reserve the rest of the
-    // skin for the nonaffine motion of both atoms.
-    displacement = 0.5 * (skin_ - (rc + skin_) * std::sqrt(distortion_squared));
+    displacement = deformation.displacement_limit(box, box_at_build_, rc + skin_, skin_);
     if (!(displacement > 0.0)) {
       return 1;
     }
