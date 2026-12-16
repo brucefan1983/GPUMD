@@ -18,6 +18,8 @@ Parameters
 ----------
 
 ``<nep_model_file>`` is the potential file for the foundation model and ``<nep_restart_file>`` is the restart file for the foundation model.
+The foundation model must contain the same 89 elements in the same order as NEP89.
+All elements specified by ``type`` must be present in the foundation model.
 
 Output
 ------
