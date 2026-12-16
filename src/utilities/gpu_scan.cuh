@@ -26,9 +26,11 @@ public:
   GPU_Exclusive_Scan(const GPU_Exclusive_Scan&) = delete;
   GPU_Exclusive_Scan& operator=(const GPU_Exclusive_Scan&) = delete;
 
-  void run(const int* input, int* output, const int number_of_items, const gpuStream_t stream);
+  template <typename T>
+  void run(const T* input, T* output, const int number_of_items, const gpuStream_t stream);
 
 private:
   int capacity_ = 0;
+  size_t width_ = 0;
   GPU_Vector<unsigned char> temporary_storage_;
 };
