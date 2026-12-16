@@ -98,8 +98,7 @@ Use :ref:`potential <kw_potential>` with exactly one filename::
 
   potential <filename>
 
-Energy NEP models and charge NEP (qNEP) models are supported.
-Temperature-dependent NEP models are not supported.
+The supported models are ``nep``, ``qnep1``, ``qnep2``, and ``qnep3``.
 Charge NEP models require periodic boundaries in all three directions.
 GPUs are assigned whole replicas rather than spatial partitions of one system.
 

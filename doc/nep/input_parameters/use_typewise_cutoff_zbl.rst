@@ -19,7 +19,7 @@ Syntax
 Parameters
 ----------
 
-The optional dimensionless parameter ``<factor>`` defaults to 0.7.
+The optional dimensionless parameter ``<factor>`` must be at least 0.5 and defaults to 0.7.
 
 If this keyword is present, the outer ZBL cutoff between two elements is the minimum between the global outer ZBL cutoff :math:`r_\mathrm{outer}^\mathrm{ZBL}` and ``<factor>`` times of the sum of the covalent radii of the two elements, and the inner ZBL cutoff is always set to 0.
 

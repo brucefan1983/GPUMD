@@ -165,7 +165,7 @@ Examples
 
 **Single-element system (pure Ta)**::
 
-    potential Ta.adp
+    potential Ta.adp.txt
 
 **Multi-element system (Cu-Ta alloy)**::
 
@@ -173,7 +173,7 @@ Examples
 
 **Multi-element system (U-Mo alloy)**::
 
-    potential U_Mo.adp
+    potential U_Mo.alloy.adp_cor.txt
 
 .. note::
 

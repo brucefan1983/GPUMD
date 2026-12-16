@@ -137,8 +137,8 @@ The last three columns define:
 Notes
 -----
 
-For non-NEP potentials, the cell thickness in each periodic direction must exceed twice the potential cutoff.
-NEP potentials include the periodic images needed for smaller cells.
+For standalone LJ, Tersoff, SW, EAM, and ADP potentials, the cell thickness in each periodic direction must exceed :math:`2(r_c + s)`, where :math:`r_c` is the largest cutoff and :math:`s = 1` Å is the neighbor-list skin.
+Standard NEP models can use explicit periodic images for smaller cells.
 
 Magnetic force is the negative energy derivative with respect to spin, in eV/muB.
 The spin torque, spin crossed with magnetic force, is in eV.
