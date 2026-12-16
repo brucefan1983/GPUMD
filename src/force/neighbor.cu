@@ -23,6 +23,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "neighbor.cuh"
+#include "neighbor_skin.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
@@ -45,15 +46,6 @@ static void check_neighbor_array_sizes(
   }
 }
 
-static int get_neighbor_sort_limit()
-{
-  int device;
-  gpuDeviceProp properties;
-  CHECK(gpuGetDevice(&device));
-  CHECK(gpuGetDeviceProperties(&properties, device));
-  return properties.sharedMemPerBlock / sizeof(int);
-}
-
 static int
 get_sort_capacity(int N, const GPU_Vector<int>& NN, const GPU_Vector<int>& NL, int sort_limit)
 {
@@ -62,11 +54,7 @@ get_sort_capacity(int N, const GPU_Vector<int>& NN, const GPU_Vector<int>& NL, i
     NL.size() % NN.size() != 0) {
     PRINT_INPUT_ERROR("Neighbor arrays must provide the same positive capacity for each atom.");
   }
-  const size_t capacity = NL.size() / NN.size();
-  if (capacity > static_cast<size_t>(sort_limit)) {
-    PRINT_INPUT_ERROR("Neighbor sorting exceeds the shared memory limit.");
-  }
-  return static_cast<int>(capacity);
+  return check_neighbor_capacity(NL.size() / NN.size(), sort_limit);
 }
 
 static __device__ void find_cell_id(
@@ -336,13 +324,6 @@ void find_cell_list(
   GPU_CHECK_KERNEL
 }
 
-static void
-get_buffered_neighbor_bounds(double rc, double& cell_width, float& exclusive_cutoff_square)
-{
-  cell_width = 0.5 * std::nextafter(static_cast<float>(rc), INFINITY);
-  exclusive_cutoff_square = std::nextafter(static_cast<float>(rc * rc), INFINITY);
-}
-
 void find_neighbor(
   const int N,
   double rc,
@@ -364,7 +345,8 @@ void find_neighbor(
   float exclusive_cutoff_square = rc * rc;
   double rc_cell_list = 0.5 * rc;
   if (include_cutoff) {
-    get_buffered_neighbor_bounds(rc, rc_cell_list, exclusive_cutoff_square);
+    rc_cell_list = get_buffered_cell_size(rc);
+    exclusive_cutoff_square = get_buffered_cutoff_square(rc);
   }
   const double rc_inv_cell_list = 1.0 / rc_cell_list;
 
@@ -424,11 +406,7 @@ void find_neighbor(
       break;
     }
 
-    if (max_neighbors > max_slots) {
-      PRINT_INPUT_ERROR("Neighbor sorting exceeds the shared memory limit.");
-    }
-
-    MN = std::min(max_slots, max_neighbors + max_neighbors / 10);
+    MN = grow_neighbor_capacity(max_neighbors, max_slots);
     NL.resize(NN.size() * MN);
   }
 
@@ -730,10 +708,6 @@ void find_neighbor_SW(
 namespace
 {
 
-struct BoxDeformation {
-  double matrix[9]; // H_current * inv(H_build) - I
-};
-
 template <bool deformed>
 __global__ void gpu_check_atom_distance(
   const Box box,
@@ -755,13 +729,10 @@ __global__ void gpu_check_atom_distance(
   s_sum[tid] = 0;
   if (n < N) {
     if (deformed) {
-      const auto a = deformation.matrix;
-      const double x = x_old[n];
-      const double y = y_old[n];
-      const double z = z_old[n];
-      double dx = (x_new[n] - x) - (a[0] * x + a[1] * y + a[2] * z);
-      double dy = (y_new[n] - y) - (a[3] * x + a[4] * y + a[5] * z);
-      double dz = (z_new[n] - z) - (a[6] * x + a[7] * y + a[8] * z);
+      double dx = x_new[n] - x_old[n];
+      double dy = y_new[n] - y_old[n];
+      double dz = z_new[n] - z_old[n];
+      deformation.subtract(x_old[n], y_old[n], z_old[n], dx, dy, dz);
       apply_mic(box, dx, dy, dz);
       s_sum[tid] = dx * dx + dy * dy + dz * dz >= d2;
     } else {
@@ -850,23 +821,7 @@ int Neighbor::check_atom_distance(
   BoxDeformation deformation{};
   double displacement = 0.5 * skin_;
   if (deformed) {
-    double distortion_squared = 0.0;
-    for (int row = 0; row < 3; ++row) {
-      for (int col = 0; col < 3; ++col) {
-        double value = 0.0;
-        for (int k = 0; k < 3; ++k) {
-          value += (box.cpu_h[row * 3 + k] - box_at_build_.cpu_h[row * 3 + k]) *
-                   box_at_build_.cpu_h[9 + k * 3 + col];
-        }
-        deformation.matrix[row * 3 + col] = value;
-        distortion_squared += value * value;
-      }
-    }
-    // At the buffered cutoff, the lower bound on the deformed pair length is
-    // (rc + skin) * (1 - ||H_current * inv(H_build) - I||).
-    // The Frobenius norm bounds the operator norm. Reserve the rest of the
-    // skin for the nonaffine motion of both atoms.
-    displacement = 0.5 * (skin_ - (rc + skin_) * std::sqrt(distortion_squared));
+    displacement = deformation.displacement_limit(box, box_at_build_, rc + skin_, skin_);
     if (!(displacement > 0.0)) {
       return 1;
     }
