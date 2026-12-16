@@ -23,6 +23,15 @@ def frame(path):
     assert all(math.isfinite(x) for row in values for x in row)
     return values
 
+def check_response(baseline, applied, selected):
+    assert len(baseline) == len(applied) == 4
+    for i, (before, after) in enumerate(zip(baseline, applied)):
+        h = [CB*b if i in selected else 0.0 for b in FIELD]
+        for k in range(3):
+            assert abs((after[7+k]-before[7+k])-h[k]) < 2e-12, (i, k)
+        expected = -sum(before[4+k]*h[k] for k in range(3))
+        assert abs(after[10]-before[10]-expected) < 2e-12, i
+
 def main():
     original_run = runtime.run_case
     with tempfile.TemporaryDirectory(prefix='gpumd-mfield-') as tmp:
@@ -36,12 +45,7 @@ def main():
             return frame(case/'state.xyz')
         baseline = static('baseline', '')
         applied = static('field', 'add_mfield 1 1 12 -7 31')
-        for i, (before, after) in enumerate(zip(baseline, applied)):
-            h = [CB*b if i%2 else 0.0 for b in FIELD]
-            for k in range(3):
-                assert abs((after[7+k]-before[7+k])-h[k]) < 2e-12
-            expected = -sum(before[4+k]*h[k] for k in range(3))
-            assert abs(after[10]-before[10]-expected) < 2e-12
+        check_response(baseline, applied, {1, 3})
         excluded = model.splitlines()
         fields = excluded[3].split()
         fields[0] = "Ge"
@@ -50,7 +54,20 @@ def main():
         masked = static("excluded-off", "", excluded)
         masked_field = static("excluded-on", "add_mfield 1 1 12 -7 31", excluded)
         assert masked_field[1][4:10] == [0.0] * 6
-        assert abs(masked_field[1][10] - masked[1][10]) < 2e-12
+        check_response(masked, masked_field, {3})
+        (root / 'lj.txt').write_text('lj 1 Fe\n1.0 1.0 2.0\n')
+        _, result = original_run(root, 'nonspin',
+            'potential ../lj.txt\nadd_mfield 1 1 12 -7 31\nensemble nve\ntime_step 0\nrun 1\n', model)
+        assert result.returncode != 0
+        assert 'add_mfield requires a Spin potential and spin:R:3.' in result.stderr, result.stderr
+        lines = runtime.base_model().splitlines()
+        lines[1] = lines[1].replace(':spin:R:3', '')
+        lines[2:] = [line.rsplit(maxsplit=3)[0] for line in lines[2:]]
+        _, result = original_run(root, 'missing-spin',
+            'potential nep.txt\nadd_mfield region 0 1 0 1 0 1 12 -7 31\nensemble nve\nrun 1\n',
+            '\n'.join(lines) + '\n')
+        assert result.returncode != 0
+        assert 'NEP-spin requires spin:R:3 in model.xyz.' in result.stderr, result.stderr
         zero = static('zero', 'add_mfield 1 1 0 0 0')
         assert zero == baseline
         with_zero = static('with-zero', 'add_mfield 1 1 12 -7 31\nadd_mfield 0 0 0 0 0')
@@ -124,6 +141,7 @@ def main():
                 'potential nep.txt\nadd_mfield region '+bounds+' 0 0 10\n', runtime.base_model())
             assert result.returncode != 0
         print(json.dumps({'group_energy_force': 'passed', 'zero_field': 'passed',
+                          'spin_type_mask': 'passed', 'model_rejections': 2,
                           'parser_negatives': len(negative)+4, 'region_boundary_skew_wrap': 'passed',
                           'region_enter_exit': 'passed', 'additive_fields': 'passed',
                           'per_run_lifecycle': 'passed'}))
