@@ -62,7 +62,7 @@ void print_gpu_information(void)
   }
 
   for (int i = 0; i < num_gpus; i++) {
-    gpuSetDevice(i);
+    CHECK(gpuSetDevice(i));
     for (int j = 0; j < num_gpus; j++) {
       int can_access;
       if (i != j) {
@@ -77,5 +77,5 @@ void print_gpu_information(void)
     }
   }
 
-  gpuSetDevice(0); // normally use GPU-0
+  CHECK(gpuSetDevice(0));
 }
