@@ -23,7 +23,6 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "neighbor.cuh"
-#include "neighbor_skin.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
@@ -46,6 +45,15 @@ static void check_neighbor_array_sizes(
   }
 }
 
+static int get_neighbor_sort_limit()
+{
+  int device;
+  gpuDeviceProp properties;
+  CHECK(gpuGetDevice(&device));
+  CHECK(gpuGetDeviceProperties(&properties, device));
+  return properties.sharedMemPerBlock / sizeof(int);
+}
+
 static int
 get_sort_capacity(int N, const GPU_Vector<int>& NN, const GPU_Vector<int>& NL, int sort_limit)
 {
@@ -54,7 +62,11 @@ get_sort_capacity(int N, const GPU_Vector<int>& NN, const GPU_Vector<int>& NL, i
     NL.size() % NN.size() != 0) {
     PRINT_INPUT_ERROR("Neighbor arrays must provide the same positive capacity for each atom.");
   }
-  return check_neighbor_capacity(NL.size() / NN.size(), sort_limit);
+  const size_t capacity = NL.size() / NN.size();
+  if (capacity > static_cast<size_t>(sort_limit)) {
+    PRINT_INPUT_ERROR("Neighbor sorting exceeds the shared memory limit.");
+  }
+  return static_cast<int>(capacity);
 }
 
 static __device__ void find_cell_id(
@@ -324,6 +336,13 @@ void find_cell_list(
   GPU_CHECK_KERNEL
 }
 
+static void
+get_buffered_neighbor_bounds(double rc, double& cell_width, float& exclusive_cutoff_square)
+{
+  cell_width = 0.5 * std::nextafter(static_cast<float>(rc), INFINITY);
+  exclusive_cutoff_square = std::nextafter(static_cast<float>(rc * rc), INFINITY);
+}
+
 void find_neighbor(
   const int N,
   double rc,
@@ -345,8 +364,7 @@ void find_neighbor(
   float exclusive_cutoff_square = rc * rc;
   double rc_cell_list = 0.5 * rc;
   if (include_cutoff) {
-    rc_cell_list = get_buffered_cell_size(rc);
-    exclusive_cutoff_square = get_buffered_cutoff_square(rc);
+    get_buffered_neighbor_bounds(rc, rc_cell_list, exclusive_cutoff_square);
   }
   const double rc_inv_cell_list = 1.0 / rc_cell_list;
 
@@ -406,7 +424,11 @@ void find_neighbor(
       break;
     }
 
-    MN = grow_neighbor_capacity(max_neighbors, max_slots);
+    if (max_neighbors > max_slots) {
+      PRINT_INPUT_ERROR("Neighbor sorting exceeds the shared memory limit.");
+    }
+
+    MN = std::min(max_slots, max_neighbors + max_neighbors / 10);
     NL.resize(NN.size() * MN);
   }
 
@@ -707,6 +729,34 @@ void find_neighbor_SW(
 
 namespace
 {
+
+struct BoxDeformation {
+  double matrix[9];
+
+  double displacement_limit(const Box& box, const Box& reference, double radius, double skin)
+  {
+    double distortion_squared = 0.0;
+    for (int row = 0; row < 3; ++row) {
+      for (int col = 0; col < 3; ++col) {
+        double value = 0.0;
+        for (int k = 0; k < 3; ++k) {
+          value += (box.cpu_h[row * 3 + k] - reference.cpu_h[row * 3 + k]) *
+                   reference.cpu_h[9 + k * 3 + col];
+        }
+        matrix[row * 3 + col] = value;
+        distortion_squared += value * value;
+      }
+    }
+    return 0.5 * (skin - radius * std::sqrt(distortion_squared));
+  }
+
+  __device__ void subtract(double x, double y, double z, double& dx, double& dy, double& dz) const
+  {
+    dx -= matrix[0] * x + matrix[1] * y + matrix[2] * z;
+    dy -= matrix[3] * x + matrix[4] * y + matrix[5] * z;
+    dz -= matrix[6] * x + matrix[7] * y + matrix[8] * z;
+  }
+};
 
 template <bool deformed>
 __global__ void gpu_check_atom_distance(

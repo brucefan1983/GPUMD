@@ -19,29 +19,6 @@
 #include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
 
-inline int get_neighbor_sort_limit()
-{
-  int device;
-  gpuDeviceProp properties;
-  CHECK(gpuGetDevice(&device));
-  CHECK(gpuGetDeviceProperties(&properties, device));
-  return properties.sharedMemPerBlock / sizeof(int);
-}
-
-inline int check_neighbor_capacity(size_t capacity, int limit)
-{
-  if (capacity > static_cast<size_t>(limit)) {
-    PRINT_INPUT_ERROR("Neighbor sorting exceeds the shared memory limit.");
-  }
-  return static_cast<int>(capacity);
-}
-
-inline int grow_neighbor_capacity(int required, int limit)
-{
-  check_neighbor_capacity(required, limit);
-  return std::min(limit, required + required / 10);
-}
-
 void find_cell_list(
   const int N,
   const double rc,
