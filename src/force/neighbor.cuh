@@ -49,35 +49,6 @@ void find_neighbor(
   int* required_capacity = nullptr,
   bool include_cutoff = false);
 
-void find_neighbor_ilp(
-  const int N,
-  double rc,
-  double big_ilp_cutoff_square,
-  Box& box,
-  const int* group_label,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Exclusive_Scan& scan,
-  GPU_Vector<int>& cell_count,
-  GPU_Vector<int>& cell_count_sum,
-  GPU_Vector<int>& cell_contents,
-  GPU_Vector<int>& NN,
-  GPU_Vector<int>& NL,
-  GPU_Vector<int>& big_ilp_NN,
-  GPU_Vector<int>& big_ilp_NL);
-
-void find_neighbor_SW(
-  const int N,
-  double rc,
-  Box& box,
-  const int* group_label,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Exclusive_Scan& scan,
-  GPU_Vector<int>& cell_count,
-  GPU_Vector<int>& cell_count_sum,
-  GPU_Vector<int>& cell_contents,
-  GPU_Vector<int>& NN,
-  GPU_Vector<int>& NL);
-
 static __device__ void
 get_neighbor_cell_offset_range(const int pbc, const int num_bins, int& begin, int& end)
 {

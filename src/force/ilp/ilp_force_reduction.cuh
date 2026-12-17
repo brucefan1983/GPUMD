@@ -21,39 +21,6 @@ Major contributors:
 #pragma once
 #include "model/box.cuh"
 
-// Find the reverse slot of each neighbor pair in the sorted neighbor list.
-static __global__ void build_reduce_neighbor_list(
-  const int number_of_particles,
-  const int* g_neighbor_number,
-  const int* g_neighbor_list,
-  int* g_reduce_neighbor_list)
-{
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 < number_of_particles) {
-    int neighbor_number = g_neighbor_number[n1];
-    int l, r, m, tmp_value;
-    for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      int index = n1 + i1 * number_of_particles;
-      int n2 = g_neighbor_list[index];
-
-      l = 0;
-      r = g_neighbor_number[n2];
-      while (l < r) {
-        m = (l + r) >> 1;
-        tmp_value = g_neighbor_list[n2 + number_of_particles * m];
-        if (tmp_value < n1) {
-          l = m + 1;
-        } else if (tmp_value > n1) {
-          r = m - 1;
-        } else {
-          break;
-        }
-      }
-      g_reduce_neighbor_list[index] = (l + r) >> 1;
-    }
-  }
-}
-
 // Accumulate the repulsive force and virial contributions for each atom.
 static __global__ void reduce_force_many_body(
   const int number_of_particles,
@@ -63,6 +30,7 @@ static __global__ void reduce_force_many_body(
   int* g_reduce_neighbor_list,
   int* g_ilp_neighbor_number,
   int* g_ilp_neighbor_list,
+  const int* normal_reverse,
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
@@ -138,7 +106,6 @@ static __global__ void reduce_force_many_body(
     for (int i1 = 0; i1 < ilp_neighbor_number_1; ++i1) {
       int index = n1 + number_of_particles * i1;
       int n2 = g_ilp_neighbor_list[index];
-      int ilp_neighbor_number_2 = g_ilp_neighbor_number[n2];
 
       x12d = g_x[n2] - x1;
       y12d = g_y[n2] - y1;
@@ -148,14 +115,7 @@ static __global__ void reduce_force_many_body(
       y12f = float(y12d);
       z12f = float(z12d);
 
-      int offset = 0;
-      for (int k = 0; k < ilp_neighbor_number_2; ++k) {
-        if (n1 == g_ilp_neighbor_list[n2 + number_of_particles * k]) {
-          offset = k;
-          break;
-        }
-      }
-      index = n2 + number_of_particles * offset;
+      index = n2 + number_of_particles * normal_reverse[index];
       float f21x = g_f12x_ilp_neigh[index];
       float f21y = g_f12y_ilp_neigh[index];
       float f21z = g_f12z_ilp_neigh[index];

@@ -16,8 +16,8 @@
 #pragma once
 #include "force/nep/nep_neighbor.cuh"
 #include "force/potential.cuh"
+#include "ilp_neighbor.cuh"
 #include "utilities/common.cuh"
-#include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
 #include "utilities/nep_utilities.cuh"
 #include <cstdint>
@@ -25,11 +25,11 @@
 #include <vector>
 
 // C, h-BN, TMD
-#define MAX_TYPE_ILP_NEP 7
-#define CUDA_MAX_NL_ILP_NEP_TMD 2048 // neighs in different layer
-#define MAX_ILP_NEIGHBOR_CBN 3       // neighs to calc normal
-#define MAX_ILP_NEIGHBOR_TMD 6       // neighs to calc normal
-#define MAX_BIG_ILP_NEIGHBOR_CBN 128
+struct ILP_NEP_Status {
+  NEP_Neighbor_Error nep;
+  ILP_Neighbor_Status ilp;
+  int invalid_type;
+};
 
 // this nep data struct is just for ILP+NEP potential
 struct NEP_Data_ {
@@ -48,7 +48,6 @@ struct NEP_Data_ {
 };
 
 struct ILP_Para {
-  float rcutsq_ilp[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
   float d[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
   float d_Seff[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP]; // d / S_R / r_eff
   float C_6[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
@@ -59,21 +58,6 @@ struct ILP_Para {
   float delta2inv[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];   // 1 / delta ^ 2
   float S[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];           // scale
   float rcut_global[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP]; // scale
-};
-
-struct ILP_Data {
-  GPU_Vector<int> NN, NL;
-  GPU_Vector<int> reduce_NL;
-  GPU_Vector<int> ilp_NN, ilp_NL;
-  GPU_Vector<int> cell_count;
-  GPU_Vector<int> cell_count_sum;
-  GPU_Vector<int> cell_contents;
-  GPU_Vector<float> f12x;
-  GPU_Vector<float> f12y;
-  GPU_Vector<float> f12z;
-  GPU_Vector<float> f12x_ilp_neigh;
-  GPU_Vector<float> f12y_ilp_neigh;
-  GPU_Vector<float> f12z_ilp_neigh;
 };
 
 // define paramb memory location
@@ -174,8 +158,7 @@ protected:
   ILP_Data ilp_data_;
 
 private:
-  GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
+  GPU_Vector<ILP_NEP_Status> neighbor_error_;
   int num_nep_ = 0;           // number of NEP file
   int max_MN_angular_ = 0;    // max of parambs_[i].MN_angular
   int max_MN_radial_ = 0;     // max of parambs_[i].MN_radial
@@ -198,7 +181,6 @@ private:
   int nep_group_method_ = 0;
 
   // true if element type is in the sublayer
-  bool sublayer_flag_cpu_[MAX_TYPE_ILP_NEP] = {false};
   GPU_Vector<bool> sublayer_flag_gpu_;
 
   // save max nep rcut to make sure pbc

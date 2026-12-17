@@ -33,10 +33,9 @@ Major contributors:
 #include <algorithm>
 
 #define BLOCK_SIZE_FORCE 128
-#define BIG_ILP_CUTOFF_SQUARE 50.0
 
 // there are most 6 intra-layer neighbors for TMD
-#define NNEI 6
+#define NNEI MAX_ILP_NEIGHBOR_TMD
 
 ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms)
 {
@@ -46,6 +45,7 @@ ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms
     PRINT_INPUT_ERROR("Incorrect type number of ILP_TMD_SW parameters.\n");
   }
   for (int n = 0; n < num_types; ++n) {
+    ilp_data_.normal.tmd[n] = true;
     char atom_symbol[10];
     int count = fscanf(fid_ilp, "%s", atom_symbol);
     PRINT_SCANF_ERROR(count, 1, "Reading error for ILP_TMD_SW potential.");
@@ -85,7 +85,7 @@ ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms
       ilp_para_.lambda[n][m] = alpha / beta;
       ilp_para_.delta2inv[n][m] = 1.0 / (delta * delta);
       ilp_para_.S[n][m] = S;
-      ilp_para_.rcutsq_ilp[n][m] = rcut_ilp * rcut_ilp;
+      ilp_data_.normal.cutoff_sq[n][m] = rcut_ilp * rcut_ilp;
       ilp_para_.rcut_global[n][m] = rcut_global;
       float meV = 1e-3 * S;
       ilp_para_.C[n][m] *= meV;
@@ -108,41 +108,7 @@ ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms
     initialize_sw_1985_3(fid_sw);
   }
 
-  // initialize neighbor lists and some temp vectors
-  int max_neighbor_number = std::min(num_atoms, CUDA_MAX_NL_TMD);
-  ilp_data_.NN.resize(num_atoms);
-  ilp_data_.NL.resize(num_atoms * max_neighbor_number);
-  ilp_data_.cell_count.resize(num_atoms);
-  ilp_data_.cell_count_sum.resize(num_atoms);
-  ilp_data_.cell_contents.resize(num_atoms);
-
-  // init ilp neighbor list
-  ilp_data_.ilp_NN.resize(num_atoms);
-  ilp_data_.ilp_NL.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
-  ilp_data_.reduce_NL.resize(num_atoms * max_neighbor_number);
-  ilp_data_.big_ilp_NN.resize(num_atoms);
-  ilp_data_.big_ilp_NL.resize(num_atoms * MAX_BIG_ILP_NEIGHBOR_TMD);
-
-  ilp_data_.f12x.resize(num_atoms * max_neighbor_number);
-  ilp_data_.f12y.resize(num_atoms * max_neighbor_number);
-  ilp_data_.f12z.resize(num_atoms * max_neighbor_number);
-
-  ilp_data_.f12x_ilp_neigh.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
-  ilp_data_.f12y_ilp_neigh.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
-  ilp_data_.f12z_ilp_neigh.resize(num_atoms * MAX_ILP_NEIGHBOR_TMD);
-
-  // initialize SW neighbor list
-  sw2_data_.NN.resize(num_atoms);
-  sw2_data_.NL.resize(num_atoms * 1024); // the largest supported by CUDA
-  sw2_data_.cell_count.resize(num_atoms);
-  sw2_data_.cell_count_sum.resize(num_atoms);
-  sw2_data_.cell_contents.resize(num_atoms);
-
-  // memory for the partial forces dU_i/dr_ij
-  const int num_of_neighbors = MAX_SW_NEIGHBOR_NUM * num_atoms;
-  sw2_data_.f12x.resize(num_of_neighbors);
-  sw2_data_.f12y.resize(num_of_neighbors);
-  sw2_data_.f12z.resize(num_of_neighbors);
+  sw2_data_.initialize(ilp_data_, num_atoms, NNEI, rc, rc_sw_);
 
   // init constant cutoff coeff
   float h_tap_coeff[8] = {1.0f, 0.0f, 0.0f, 0.0f, -35.0f, 84.0f, -70.0f, 20.0f};
@@ -280,127 +246,6 @@ calc_dTap(const float r_ij, const float Rcut, const float Rcutinv)
   return dTap;
 }
 
-// create ILP neighbor list from main neighbor list to calculate normals
-static __global__ void ILP_neighbor(
-  const int number_of_particles,
-  const Box box,
-  const int* g_neighbor_number,
-  const int* g_neighbor_list,
-  const int* g_type,
-  ILP_TMD_Para ilp_para,
-  const double* __restrict__ g_x,
-  const double* __restrict__ g_y,
-  const double* __restrict__ g_z,
-  int* ilp_neighbor_number,
-  int* ilp_neighbor_list,
-  const int* group_label)
-{
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
-
-  if (n1 < number_of_particles) {
-    // TMD
-    int neighptr[10], check[10], neighsort[10];
-    for (int ll = 0; ll < 10; ++ll) {
-      neighptr[ll] = -1;
-      neighsort[ll] = -1;
-      check[ll] = -1;
-    }
-
-    int count = 0;
-    int neighbor_number = g_neighbor_number[n1];
-    int type1 = g_type[n1];
-    double x1 = g_x[n1];
-    double y1 = g_y[n1];
-    double z1 = g_z[n1];
-
-    for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      int n2 = g_neighbor_list[n1 + number_of_particles * i1];
-      int type2 = g_type[n2];
-
-      double x12 = g_x[n2] - x1;
-      double y12 = g_y[n2] - y1;
-      double z12 = g_z[n2] - z1;
-      apply_mic(box, x12, y12, z12);
-      double d12sq = x12 * x12 + y12 * y12 + z12 * z12;
-      double rcutsq = ilp_para.rcutsq_ilp[type1][type2];
-
-      if (group_label[n1] == group_label[n2] && d12sq < rcutsq && type1 == type2 && d12sq != 0) {
-        GPU_CHECK_NEIGHBOR(count, NNEI);
-        neighptr[count++] = n2;
-      }
-    }
-
-    // TMD
-    for (int ll = 0; ll < count; ++ll) {
-      neighsort[ll] = neighptr[ll];
-      check[ll] = neighptr[ll];
-    }
-
-    // TMD
-    if (count == NNEI) {
-      neighsort[0] = neighptr[0];
-      check[0] = -1;
-    } else if (count < NNEI && count > 0) {
-      for (int jj = 0; jj < count; ++jj) {
-        int j = neighptr[jj];
-        int jtype = g_type[j];
-        int count_temp = 0;
-        for (int ll = 0; ll < count; ++ll) {
-          int l = neighptr[ll];
-          int ltype = g_type[l];
-          if (l == j)
-            continue;
-          double deljx = g_x[l] - g_x[j];
-          double deljy = g_y[l] - g_y[j];
-          double deljz = g_z[l] - g_z[j];
-          apply_mic(box, deljx, deljy, deljz);
-          double rsqlj = deljx * deljx + deljy * deljy + deljz * deljz;
-          if (rsqlj != 0 && rsqlj < ilp_para.rcutsq_ilp[ltype][jtype]) {
-            ++count_temp;
-          }
-        }
-        if (count_temp == 1) {
-          neighsort[0] = neighptr[jj];
-          check[jj] = -1;
-          break;
-        }
-      }
-    }
-
-    // TMD
-    // sort the order of neighbors of atom n1
-    for (int jj = 0; jj < count; ++jj) {
-      int j = neighsort[jj];
-      int jtype = g_type[j];
-      int ll = 0;
-      while (ll < count) {
-        int l = neighptr[ll];
-        if (check[ll] == -1) {
-          ++ll;
-          continue;
-        }
-        int ltype = g_type[l];
-        double deljx = g_x[l] - g_x[j];
-        double deljy = g_y[l] - g_y[j];
-        double deljz = g_z[l] - g_z[j];
-        apply_mic(box, deljx, deljy, deljz);
-        double rsqlj = deljx * deljx + deljy * deljy + deljz * deljz;
-
-        if (abs(rsqlj) >= 1e-6 && rsqlj < ilp_para.rcutsq_ilp[ltype][jtype]) {
-          neighsort[jj + 1] = l;
-          check[ll] = -1;
-          break;
-        }
-        ++ll;
-      }
-    }
-    ilp_neighbor_number[n1] = count;
-    for (int jj = 0; jj < count; ++jj) {
-      ilp_neighbor_list[jj * number_of_particles + n1] = neighsort[jj];
-    }
-  }
-}
-
 // modulo func to change atom index
 static __device__ __forceinline__ int modulo(int k, int range) { return (k + range) % range; }
 
@@ -414,7 +259,7 @@ static __device__ void calc_normal(
 {
   int id, ip, m;
   float dni[3];
-  float dnn[3][3], dpvdri[3][3];
+  float dnn[NNEI][3], dpvdri[3][3];
   float Nave[3], pvet[NNEI][3], dpvet1[NNEI][3][3], dpvet2[NNEI][3][3], dNave[3][NNEI][3];
 
   float nninv;
@@ -1074,8 +919,6 @@ static __global__ void gpu_find_force_sw3_partial(
   }
 }
 
-#define USE_FIXED_NEIGHBOR 1
-#define UPDATE_TEMP 10
 void ILP_TMD_SW::compute(
   const int number_of_atoms,
   Box& box,
@@ -1087,89 +930,29 @@ void ILP_TMD_SW::compute(
   const std::vector<Group>& group,
   const float)
 {
+  if (static_cast<size_t>(number_of_atoms) != ilp_data_.NN.size()) {
+    PRINT_INPUT_ERROR("ILP atom count changed after initialization.");
+  }
   if (box.is_small_box(rc)) {
     PRINT_INPUT_ERROR("Cannot use small box for ILP-TMD-SW.");
   }
 
   int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 
-  // assume the first group column is for ILP
-  const int* group_label = group[0].label.data();
-
-#ifdef USE_FIXED_NEIGHBOR
-  static int num_calls = 0;
-#endif
-#ifdef USE_FIXED_NEIGHBOR
-  if (num_calls++ == 0) {
-#endif
-    find_neighbor_ilp(
-      number_of_atoms,
-      rc,
-      BIG_ILP_CUTOFF_SQUARE,
-      box,
-      group_label,
-      position_per_atom,
-      cell_scan_,
-      ilp_data_.cell_count,
-      ilp_data_.cell_count_sum,
-      ilp_data_.cell_contents,
-      ilp_data_.NN,
-      ilp_data_.NL,
-      ilp_data_.big_ilp_NN,
-      ilp_data_.big_ilp_NL);
-
-    find_neighbor_SW(
-      number_of_atoms,
-      rc_sw_,
-      box,
-      group_label,
-      position_per_atom,
-      cell_scan_,
-      sw2_data_.cell_count,
-      sw2_data_.cell_count_sum,
-      sw2_data_.cell_contents,
-      sw2_data_.NN,
-      sw2_data_.NL);
-
-    build_reduce_neighbor_list<<<grid_size, BLOCK_SIZE_FORCE>>>(
-      number_of_atoms, ilp_data_.NN.data(), ilp_data_.NL.data(), ilp_data_.reduce_NL.data());
-#ifdef USE_FIXED_NEIGHBOR
+  if (group.size() < 2) {
+    PRINT_INPUT_ERROR("ILP-TMD-SW requires layer and sublayer group methods.");
   }
-  num_calls %= UPDATE_TEMP;
-#endif
+  const int* group_label = group[0].label.data();
+  sw2_data_.update(ilp_data_, box, type, position_per_atom, group_label, group[1].label.data());
 
   const double* x = position_per_atom.data();
   const double* y = position_per_atom.data() + number_of_atoms;
   const double* z = position_per_atom.data() + number_of_atoms * 2;
   const int* NN = ilp_data_.NN.data();
   const int* NL = ilp_data_.NL.data();
-  const int* big_ilp_NN = ilp_data_.big_ilp_NN.data();
-  const int* big_ilp_NL = ilp_data_.big_ilp_NL.data();
   int* reduce_NL = ilp_data_.reduce_NL.data();
   int* ilp_NL = ilp_data_.ilp_NL.data();
   int* ilp_NN = ilp_data_.ilp_NN.data();
-
-  const int* NN_sw = sw2_data_.NN.data();
-  const int* NL_sw = sw2_data_.NL.data();
-
-  ilp_data_.ilp_NL.fill(0);
-  ilp_data_.ilp_NN.fill(0);
-
-  // find ILP neighbor list
-  ILP_neighbor<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    number_of_atoms,
-    box,
-    big_ilp_NN,
-    big_ilp_NL,
-    type.data(),
-    ilp_para_,
-    x,
-    y,
-    z,
-    ilp_NN,
-    ilp_NL,
-    group[1].label.data());
-  GPU_CHECK_KERNEL
 
   // initialize force of ilp neighbor temporary vector
   ilp_data_.f12x_ilp_neigh.fill(0);
@@ -1229,6 +1012,7 @@ void ILP_TMD_SW::compute(
     reduce_NL,
     ilp_NN,
     ilp_NL,
+    ilp_data_.ilp_reverse.data(),
     x,
     y,
     z,
