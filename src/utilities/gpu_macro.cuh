@@ -53,7 +53,6 @@ Major contributors:
 #define gpuErrorMemoryAllocation hipErrorOutOfMemory
 #define gpuGetErrorString hipGetErrorString
 #define gpuGetLastError hipGetLastError
-#define gpuTrap __builtin_trap
 
 // device manipulation
 #define gpuSetDevice hipSetDevice
@@ -184,7 +183,6 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define gpuErrorMemoryAllocation cudaErrorMemoryAllocation
 #define gpuGetErrorString cudaGetErrorString
 #define gpuGetLastError cudaGetLastError
-#define gpuTrap __trap
 
 // device manipulation
 #define gpuSetDevice cudaSetDevice
