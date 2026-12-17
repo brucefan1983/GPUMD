@@ -66,7 +66,7 @@ __global__ void check_reference_motion(
     double dy = positions[atom + stride] - (a[3] * x + a[4] * y + a[5] * z);
     double dz = positions[atom + 2 * stride] - (a[6] * x + a[7] * y + a[8] * z);
     apply_mic(box, dx, dy, dz);
-    if (dx * dx + dy * dy + dz * dz >= check.tolerance_squared) {
+    if (!(dx * dx + dy * dy + dz * dz < check.tolerance_squared)) {
       atomicExch(rebuild, 1);
     }
   }

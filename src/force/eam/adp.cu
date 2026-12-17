@@ -434,7 +434,6 @@ static __global__ void find_force_adp_step1(
   const int* __restrict__ g_NL,
   int* __restrict__ g_NN_local,
   int* __restrict__ g_NL_local,
-  const int capacity,
   const int* __restrict__ g_type,
   const int* __restrict__ pair_index_map,
   const double* __restrict__ g_x,
@@ -468,11 +467,6 @@ static __global__ void find_force_adp_step1(
 
   const size_t stride = N;
   const int NN = g_NN[n1];
-  if (NN < 0 || NN > capacity) {
-    printf("Invalid ADP neighbor count %d for atom %d (capacity %d).\n", NN, n1, capacity);
-    gpuTrap();
-    return;
-  }
   const int type1 = g_type[n1];
 
   const double x1 = g_x[n1];
@@ -865,7 +859,6 @@ void ADP::compute(
     NL.data(),
     adp_data_.NN.data(),
     adp_data_.NL.data(),
-    static_cast<int>(NL.size() / stride),
     type_ptr,
     adp_data_.pair_index_map_g.data(),
     position_per_atom.data(),
