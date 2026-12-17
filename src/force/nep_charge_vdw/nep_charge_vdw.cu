@@ -1636,8 +1636,7 @@ void NEP_Charge_VDW::solve_partitioned(
     const auto& para = pppm_.update_parameters(num_atoms, box);
     const int fields = pppm_.field_count();
     if (paramb_.has_charge)
-      partitioned_pppm_->find_force(
-        step, box, axis, para, fields, local_charge_, local_D_real_);
+      partitioned_pppm_->find_force(step, box, axis, para, fields, local_charge_, local_D_real_);
     partitioned_pppm_->find_force(
       step, box, axis, para, fields, local_C6_, local_D_C6_, false, PPPMChannel::Dispersion);
     if (paramb_.has_charge) {

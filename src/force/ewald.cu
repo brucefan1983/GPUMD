@@ -108,7 +108,7 @@ void make_charge_table(const double* box, float alpha_, float alpha_factor_, KPo
     }
   }
 }
-}
+} // namespace
 
 void Ewald::find_k_and_G(const double* box)
 {
@@ -353,7 +353,7 @@ __global__ void collect_ewald(
     dc[i] = static_cast<float>(result[i + (derivative ? 11 : 10) * n]) + a6 * c[i] / 6.0f;
   }
 }
-}
+} // namespace
 
 struct EwaldPartition::Worker {
   int device = 0;
@@ -561,7 +561,8 @@ void EwaldPartition::find_force(
   for (int p = 1; p < count_; ++p) {
     Worker& w = workers_[p];
     CHECK(gpuStreamWaitEvent(w.send, ready_, 0));
-    transfer(w.position.data(), w.device, position_per_atom.data(), 0, 3 * n * sizeof(double), w.send);
+    transfer(
+      w.position.data(), w.device, position_per_atom.data(), 0, 3 * n * sizeof(double), w.send);
     if (charged)
       transfer(w.q.data(), w.device, charge.data(), 0, n * sizeof(float), w.send);
     if (dispersion)

@@ -103,4 +103,4 @@ pppm_mode(const PPPM::Para& para, int x, int y, int z, DispersionMode* dispersio
   }
   return {kx, ky, kz, ksq, G_opt};
 }
-}
+} // namespace

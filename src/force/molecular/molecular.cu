@@ -383,7 +383,8 @@ struct Workspace {
   void plan(Topology& global, const PartitionLayout& layout, const int* order, int p, Row* rows)
   {
     index.fill(-1);
-    index_atoms<<<blocks(layout.num_local()), 128>>>(layout.num_local(), layout, order, index.data());
+    index_atoms<<<blocks(layout.num_local()), 128>>>(
+      layout.num_local(), layout, order, index.data());
     GPU_CHECK_KERNEL
     const Mapping map{layout.num_local(), index.data(), extra.data(), counts.data() + p};
     plan_topology<<<blocks(layout.num_owned()), 128>>>(

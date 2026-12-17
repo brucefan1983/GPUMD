@@ -236,4 +236,4 @@ static __global__ void find_force_vdw_reciprocal_space(
   }
 }
 
-}
+} // namespace

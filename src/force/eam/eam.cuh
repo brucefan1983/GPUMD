@@ -14,8 +14,8 @@
 */
 
 #pragma once
-#include "force/potential.cuh"
 #include "force/partition/partition.cuh"
+#include "force/potential.cuh"
 #include <stdio.h>
 
 #define MAX_NUM_ELEMENTS_EAM 18

@@ -18,7 +18,8 @@
 #include <memory>
 #include <vector>
 
-template <typename T> class PartitionExchange;
+template <typename T>
+class PartitionExchange;
 
 class DistributedFFT;
 class FFTLayout;

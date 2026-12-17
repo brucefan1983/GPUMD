@@ -15,10 +15,10 @@
 
 #pragma once
 
+#include "force/partition/partition.cuh"
 #include "force/potential.cuh"
 #include "meam_neighbors.cuh"
 #include "meam_parameters.cuh"
-#include "force/partition/partition.cuh"
 
 struct MeamScreeningLimits {
   MeamScreen precise;

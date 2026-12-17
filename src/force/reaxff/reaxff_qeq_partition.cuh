@@ -60,4 +60,4 @@ public:
   const GPU_Vector<real>& charge(int p) const { return local_[p].charge; }
   const GPU_Vector<float>& operator()(int p) const { return local_[p].exported; }
 };
-}
+} // namespace reaxff

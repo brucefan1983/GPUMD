@@ -14,8 +14,8 @@
 */
 
 // Zheyong Fan: single-device checks for global and local partition cell lists.
-#include "model/box.cuh"
 #include "force/partition/cell_list.cuh"
+#include "model/box.cuh"
 #include "utilities/gpu_scan.cuh"
 #include <cassert>
 #include <cstdio>

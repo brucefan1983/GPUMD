@@ -1148,8 +1148,9 @@ bool prepare_screening_certificates(
     const Positions positions{position.data(), n};
     build_screen_certificates<<<
       (neighbors.centers - 1) / screening_atoms_per_block + 1,
-      screening_atoms_per_block * screening_threads_per_atom, 0, stream>>>(
-      box, positions, neighbors, type.data(), model, data.certificates.data());
+      screening_atoms_per_block * screening_threads_per_atom,
+      0,
+      stream>>>(box, positions, neighbors, type.data(), model, data.certificates.data());
     GPU_CHECK_KERNEL
     data.screen_reference.save(box, position, &type, stream);
   }
@@ -1352,8 +1353,13 @@ void MEAM::compute(
       auto& d = data_[p];
       if (d.status->rebuild) {
         d.neighbors.build(
-          step.local(p), local_box, d.local_position, radius, 0.75 * rc,
-          d.status->entries, &d.status->error);
+          step.local(p),
+          local_box,
+          d.local_position,
+          radius,
+          0.75 * rc,
+          d.status->entries,
+          &d.status->error);
       }
     }
     step.wait();
@@ -1419,16 +1425,27 @@ void MEAM::prepare_local(MEAM_Data& data, const LocalPartition& local, const Box
     data.local_force.data(),
     data.local_virial.data());
   GPU_CHECK_KERNEL
-  data.neighbors.check(local, box, data.local_position, data.candidate_radius,
-                       &data.status->rebuild);
-  const double range = 2.0 * (data.candidate_radius + MeamNeighborList::compact_skin +
-                              screen_certificate_skin);
-  data.screen_reference.check(local.stream, &data.status->refresh, n, box, data.local_position,
-                              screen_certificate_skin, range, &data.local_type);
+  data.neighbors.check(
+    local, box, data.local_position, data.candidate_radius, &data.status->rebuild);
+  const double range =
+    2.0 * (data.candidate_radius + MeamNeighborList::compact_skin + screen_certificate_skin);
+  data.screen_reference.check(
+    local.stream,
+    &data.status->refresh,
+    n,
+    box,
+    data.local_position,
+    screen_certificate_skin,
+    range,
+    &data.local_type);
 }
 
 void MEAM::compute_impl(
-  MEAM_Data& meam_data_, const LocalPartition& local, Box& box, const AtomArrays& atoms, bool finish)
+  MEAM_Data& meam_data_,
+  const LocalPartition& local,
+  Box& box,
+  const AtomArrays& atoms,
+  bool finish)
 {
   const auto stream = local.stream;
   const int n = local.layout.num_local();
@@ -1443,9 +1460,10 @@ void MEAM::compute_impl(
   }
   auto& list = meam_data_.neighbors;
   const double near_radius = 0.75 * rc;
-  const bool rebuilt = local.single_partition
-                         ? list.update(local, box, position, meam_data_.candidate_radius, near_radius)
-                         : meam_data_.status->rebuild;
+  const bool rebuilt =
+    local.single_partition
+      ? list.update(local, box, position, meam_data_.candidate_radius, near_radius)
+      : meam_data_.status->rebuild;
   if (!finish && rebuilt) {
     reset_screening_data(meam_data_, list, stream);
   }
@@ -1483,7 +1501,9 @@ void MEAM::compute_impl(
     meam_data_.screening_result.fill_async(MeamScreeningResult{}, stream);
     screen_bonds<<<
       (centers - 1) / screening_atoms_per_block + 1,
-      screening_atoms_per_block * screening_threads_per_atom, 0, stream>>>(
+      screening_atoms_per_block * screening_threads_per_atom,
+      0,
+      stream>>>(
       box,
       positions,
       neighbors,

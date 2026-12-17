@@ -57,7 +57,7 @@ __global__ void add_reciprocal(
       virial[i + (index[d] + 3) * stride] += value;
   }
 }
-}
+} // namespace
 
 void PPPMPartition::solve(
   Partition::Step& step,

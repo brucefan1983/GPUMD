@@ -108,7 +108,7 @@ void transpose(
     input + block.input_offset, output + block.output_offset, block, tiles_x, tiles_y, tiles);
   GPU_CHECK_KERNEL
 }
-}
+} // namespace
 
 FFTLayout::FFTLayout(const int mesh[3], int direction, int partitions, int batch)
   : direction_(direction), partitions_(partitions), batch_(batch)

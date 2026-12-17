@@ -14,9 +14,9 @@
 */
 
 #pragma once
+#include "force/partition/partition.cuh"
 #include "force/potential.cuh"
 #include "nep_common.cuh"
-#include "force/partition/partition.cuh"
 
 class RunInput;
 

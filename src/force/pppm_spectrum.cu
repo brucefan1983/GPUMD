@@ -148,7 +148,7 @@ __global__ void solve(
   if (fields == 4)
     reduce_block(sums, partial);
 }
-}
+} // namespace
 
 struct PPPMSpectrum::Workspace {
   int device;

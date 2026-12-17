@@ -299,7 +299,7 @@ double partition_cutoff(const ForceFieldHost& ff, double rc)
   }
   return rc;
 }
-}
+} // namespace
 
 template <typename real>
 class PartitionReaxFF

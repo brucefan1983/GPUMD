@@ -674,7 +674,7 @@ remap_history(int n, int atoms, int offset, const int* order, real* packed, real
       packed[h * n + i] = all[h * atoms + id];
   }
 }
-}
+} // namespace
 
 template <typename real>
 PartitionQEq<real>::PartitionQEq(const ForceFieldHost& ff) : f_(convert_force_field<real>(ff))

@@ -153,7 +153,8 @@ void PartitionTransfer::distribute(
       d.wait_local();
       d.send(d.type.data(), d.types.data(), count * sizeof(int));
       for (size_t k = 0; k < 3; ++k)
-        d.send(d.position.data() + k * stride, d.buffer.data() + k * stride, count * sizeof(double));
+        d.send(
+          d.position.data() + k * stride, d.buffer.data() + k * stride, count * sizeof(double));
     }
   }
 }

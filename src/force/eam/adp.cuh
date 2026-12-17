@@ -14,8 +14,8 @@
 */
 
 #pragma once
-#include "force/potential.cuh"
 #include "force/partition/partition.cuh"
+#include "force/potential.cuh"
 
 struct ADP_Data {
   GPU_Vector<double4> F_rho, rho_r, phi_r, u_r, w_r;

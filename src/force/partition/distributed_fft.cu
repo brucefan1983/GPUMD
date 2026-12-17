@@ -47,7 +47,7 @@ void make_plan(gpufftHandle& plan, gpuStream_t stream, int rank, int* dimensions
   if (gpufftSetStream(plan, stream) != GPUFFT_SUCCESS)
     PRINT_INPUT_ERROR("Failed to bind a distributed FFT plan to its partition stream.");
 }
-}
+} // namespace
 
 DistributedFFT::~DistributedFFT() { clear_plans(); }
 

@@ -377,8 +377,7 @@ void NEP_Charge::initialize_single_workspace(int num_atoms)
 
 NEP_Charge::~NEP_Charge() = default;
 
-void NEP_Charge::load_parameters(
-  const NEP_Model_File& model, NEP_Charge_Data& data, ANN& ann)
+void NEP_Charge::load_parameters(const NEP_Model_File& model, NEP_Charge_Data& data, ANN& ann)
 {
   data.parameters.resize(ann.num_para + ann.dim);
   data.parameters.copy_from_host(model.parameters.data(), model.parameters.size());
@@ -1568,8 +1567,7 @@ void NEP_Charge::solve_partitioned_pppm(
 {
   const auto& para = pppm_.update_parameters(num_atoms, box);
   const int fields = pppm_.field_count();
-  partitioned_pppm_->find_force(
-    step, box, axis, para, fields, local_charge_, local_D_real_);
+  partitioned_pppm_->find_force(step, box, axis, para, fields, local_charge_, local_D_real_);
   step.gather_owned(local_charge_, nep_data.charge);
   pppm_.report_mesh_once(num_atoms, box, nep_data.charge);
   if (last_mesh_size_ != para.K0K1K2) {

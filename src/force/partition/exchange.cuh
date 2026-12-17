@@ -77,7 +77,7 @@ static __global__ void reduce_fields(int devices, int count, const double* parti
     sum[i] = s;
   }
 }
-}
+} // namespace partition_detail
 
 template <typename T>
 class PartitionExchange

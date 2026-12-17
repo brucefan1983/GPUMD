@@ -54,12 +54,27 @@ public:
   static constexpr double compact_skin = 0.35;
 
   static void check_box(Box& box, double screening_radius);
-  void check(const LocalPartition& local, const Box& box, const GPU_Vector<double>& position,
-             double radius, int* result);
-  void count(const LocalPartition& local, const Box& box, const GPU_Vector<double>& position,
-             double radius, double near_radius, size_t* entries);
-  void build(const LocalPartition& local, const Box& box, const GPU_Vector<double>& position,
-             double radius, double near_radius, size_t entries, int* error);
+  void check(
+    const LocalPartition& local,
+    const Box& box,
+    const GPU_Vector<double>& position,
+    double radius,
+    int* result);
+  void count(
+    const LocalPartition& local,
+    const Box& box,
+    const GPU_Vector<double>& position,
+    double radius,
+    double near_radius,
+    size_t* entries);
+  void build(
+    const LocalPartition& local,
+    const Box& box,
+    const GPU_Vector<double>& position,
+    double radius,
+    double near_radius,
+    size_t entries,
+    int* error);
   static void validate(int error);
 
   bool update(

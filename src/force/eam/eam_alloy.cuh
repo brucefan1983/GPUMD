@@ -14,8 +14,8 @@
 */
 
 #pragma once
-#include "force/potential.cuh"
 #include "force/partition/partition.cuh"
+#include "force/potential.cuh"
 
 struct EAMAlloy_Data {
   GPU_Vector<float4> F_rho, rho_r, phi_r;

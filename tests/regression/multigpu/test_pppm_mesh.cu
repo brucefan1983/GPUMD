@@ -15,8 +15,8 @@
 
 // Zheyong Fan: PPPM deposition, field interpolation and adjoint check.
 
-#include "force/pppm_mesh.cuh"
 #include "force/partition/distributed_fft.cuh"
+#include "force/pppm_mesh.cuh"
 #include <algorithm>
 #include <cassert>
 #include <cmath>

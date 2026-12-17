@@ -299,7 +299,7 @@ void reserve(GPU_Vector<T>& buffer, size_t size)
   if (size > buffer.size())
     buffer.resize(size + size / 10);
 }
-}
+} // namespace
 
 struct PPPMMesh::Workspace {
   int device;

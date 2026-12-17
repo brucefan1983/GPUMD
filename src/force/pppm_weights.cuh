@@ -40,4 +40,4 @@ __device__ inline void pppm_weights(float dx, float dy, float dz, float* Wx, flo
       W_coeff[d][0];
   }
 }
-}
+} // namespace
