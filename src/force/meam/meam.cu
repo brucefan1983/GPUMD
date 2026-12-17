@@ -106,6 +106,7 @@ struct Model {
 };
 
 struct Neighbors {
+  int centers;
   const size_t* offset;
   const int* atom;
   const size_t* reverse;
@@ -182,8 +183,12 @@ relative_geometry(const Box& box, Positions positions, Vec center, int atom, con
     static_cast<float>(squared)};
 }
 
-__device__ bool owns_bond(Vec v)
+__device__ bool owns_bond(const Geometry& bond, int centers)
 {
+  if (bond.atom >= centers) {
+    return true;
+  }
+  const Vec v = bond.displacement;
   if (v.z != 0.0) {
     return v.z > 0.0;
   }
@@ -381,7 +386,7 @@ __global__ void build_screen_certificates(
   const int group = tile.meta_group_rank();
   const int lane = tile.thread_rank();
   const int i = blockIdx.x * atoms_per_block + group;
-  if (i >= positions.size) {
+  if (i >= neighbors.centers) {
     return;
   }
   const auto start = neighbors.offset[i];
@@ -480,8 +485,7 @@ __global__ void screen_bonds(
   const int group = tile.meta_group_rank();
   const int lane = tile.thread_rank();
   const int i = blockIdx.x * atoms_per_block + group;
-  const int atoms = positions.size;
-  if (i >= atoms) {
+  if (i >= neighbors.centers) {
     return;
   }
   const int n = model.settings.type_count;
@@ -509,7 +513,7 @@ __global__ void screen_bonds(
             atomicMax(&result->error, overlapping_atoms);
           }
         } else {
-          selected = owns_bond(geometry.displacement);
+          selected = owns_bond(geometry, neighbors.centers);
         }
       }
       const unsigned int selected_mask = tile.ballot(selected);
@@ -532,7 +536,7 @@ __global__ void screen_bonds(
         }
         continue;
       }
-      if (!owns_bond(bond.displacement)) {
+      if (!owns_bond(bond, neighbors.centers)) {
         continue;
       }
     }
@@ -546,7 +550,7 @@ __global__ void screen_bonds(
       partial[edge] = 0;
       screening[edge] = value;
       screening[neighbors.reverse[edge]] = value;
-      if (!blocked) {
+      if (!blocked && bond.atom < neighbors.centers) {
         append_active_bond(i, edge, capacity, screened_atoms, screened_edges, result);
       }
       continue;
@@ -620,7 +624,7 @@ __global__ void screen_bonds(
     partial[edge] = active;
     screening[edge] = product;
     screening[neighbors.reverse[edge]] = product;
-    if (product != 0.0) {
+    if (product != 0.0 && bond.atom < neighbors.centers) {
       append_active_bond(i, edge, capacity, screened_atoms, screened_edges, result);
     }
   }
@@ -807,7 +811,7 @@ __global__ void site_energies(
   double* energy)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= positions.size) {
+  if (i >= neighbors.centers) {
     return;
   }
   const auto center = positions.at(i);
@@ -997,13 +1001,13 @@ __global__ void forces_screen(
   const int* active_edges,
   const double* bond_ci,
   const double* bond_cj,
-  int k_count,
+  const int* k_count,
   const int* k_bonds,
   double* force,
   double* virial)
 {
   const int slot = blockIdx.x * blockDim.x + threadIdx.x;
-  if (slot >= k_count) {
+  if (slot >= *k_count) {
     return;
   }
   const int index = k_bonds[slot];
@@ -1062,7 +1066,7 @@ __global__ void forces_screen(
     add_virial(third.atom, third.displacement * total - v * sj, dw, atoms, virial);
   }
 }
-void reset_screening_data(MEAM_Data& data, const MeamNeighborList& list)
+void reset_screening_data(MEAM_Data& data, const MeamNeighborList& list, gpuStream_t stream)
 {
   // Both caches use local neighbor indices, which can change whenever the list is rebuilt.
   data.screen_reference.invalidate();
@@ -1083,7 +1087,7 @@ void reset_screening_data(MEAM_Data& data, const MeamNeighborList& list)
     data.bond_cj.resize(list_capacity);
   }
   if (entries) {
-    CHECK(gpuMemset(data.previous_blocker.data(), 0, entries * sizeof(unsigned char)));
+    CHECK(gpuMemsetAsync(data.previous_blocker.data(), 0, entries * sizeof(unsigned char), stream));
   }
 }
 
@@ -1096,7 +1100,8 @@ bool prepare_screening_certificates(
   Neighbors neighbors,
   Model model,
   const MeamNeighborList& list,
-  bool rebuilt)
+  bool rebuilt,
+  gpuStream_t stream)
 {
   const size_t entries = list.entry_count();
   const double list_radius = data.candidate_radius + MeamNeighborList::compact_skin;
@@ -1133,26 +1138,95 @@ bool prepare_screening_certificates(
 
   // A triangle can have two sides affected by deformation relative to the reference box.
   const double deformation_range = 2.0 * (list_radius + screen_certificate_skin);
-  if (data.screen_reference.expired(
-        n, box, position, screen_certificate_skin, deformation_range, &type)) {
+  int refresh;
+  if (data.status)
+    refresh = rebuilt || data.status->refresh;
+  else
+    data.screen_reference.check(
+      0, &refresh, n, box, position, screen_certificate_skin, deformation_range, &type);
+  if (refresh) {
     const Positions positions{position.data(), n};
     build_screen_certificates<<<
-      (positions.size - 1) / screening_atoms_per_block + 1,
-      screening_atoms_per_block * screening_threads_per_atom>>>(
+      (neighbors.centers - 1) / screening_atoms_per_block + 1,
+      screening_atoms_per_block * screening_threads_per_atom, 0, stream>>>(
       box, positions, neighbors, type.data(), model, data.certificates.data());
     GPU_CHECK_KERNEL
-    data.screen_reference.save(box, position, &type);
+    data.screen_reference.save(box, position, &type, stream);
   }
   return true;
 }
 
+static __global__ void pack_local_atoms(
+  int n,
+  size_t stride,
+  const int* type,
+  const double* position,
+  int* local_type,
+  double* local_position,
+  double* energy,
+  double* force,
+  double* virial)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n) {
+    local_type[i] = type[i];
+    energy[i] = 0.0;
+    for (size_t d = 0; d < 3; ++d) {
+      local_position[i + d * n] = position[i + d * stride];
+      force[i + d * n] = 0.0;
+    }
+    for (size_t d = 0; d < 9; ++d) {
+      virial[i + d * n] = 0.0;
+    }
+  }
+}
+
+static __global__ void add_owned_properties(
+  int owned,
+  size_t local_stride,
+  size_t result_stride,
+  const double* local_energy,
+  const double* local_force,
+  const double* local_virial,
+  double* energy,
+  double* force,
+  double* virial)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < owned) {
+    energy[i] += local_energy[i];
+    for (size_t d = 0; d < 3; ++d) {
+      force[i + d * result_stride] += local_force[i + d * local_stride];
+    }
+    for (size_t d = 0; d < 9; ++d) {
+      virial[i + d * result_stride] += local_virial[i + d * local_stride];
+    }
+  }
+}
+
 } // namespace
 
-MEAM::MEAM(const char* filename, int number_of_types)
+MEAM::MEAM(Partition& partition, int direction, const char* filename, int number_of_types)
+  : partition_(partition), direction_(direction)
 {
+  const int count = partition.num_partitions();
   const auto input = read_meam_parameters(filename, number_of_types);
+  rc = input.settings.cutoff;
+  for (int p = 0; p < count; ++p) {
+    partition.set_device(p);
+    initialize_data(data_[p], input);
+    if (count > 1)
+      CHECK(gpuHostAlloc(
+        reinterpret_cast<void**>(&data_[p].status), sizeof(MeamStatus), gpuHostAllocDefault));
+  }
+  partition.set_device(0);
+  printf("Use MEAM potential with %d element(s) and cutoff %.6g Angstrom.\n", number_of_types, rc);
+  partition.print_info("MEAM");
+}
+
+void MEAM::initialize_data(MEAM_Data& meam_data_, const MeamParameters& input)
+{
   meam_data_.settings = input.settings;
-  rc = meam_data_.settings.cutoff;
   meam_data_.candidate_radius =
     rc * sqrt(*std::max_element(input.screening_bounds.begin(), input.screening_bounds.end()));
   const double radius = meam_data_.candidate_radius;
@@ -1229,31 +1303,151 @@ MEAM::MEAM(const char* filename, int number_of_types)
   meam_data_.tabulate_density.copy_from_host(tabulate_density.data());
   meam_data_.screening_result.resize(1);
   meam_data_.k_count.resize(1);
-  printf("Use MEAM potential with %d element(s) and cutoff %.6g Angstrom.\n", number_of_types, rc);
+}
+
+MEAM::~MEAM()
+{
+  for (auto& data : data_)
+    if (data.status)
+      CHECK(gpuFreeHost(data.status));
 }
 
 void MEAM::compute(
-  const int n,
+  int n,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
-  GPU_Vector<double>& energy,
+  GPU_Vector<double>& potential,
   GPU_Vector<double>& force,
   GPU_Vector<double>& virial,
   const std::vector<Group>&,
-  const float)
+  float)
 {
+  const AtomArrays atoms{type, position, potential, force, virial};
+  Box local_box = box;
+  const double radius = data_[0].candidate_radius;
+  MeamNeighborList::check_box(local_box, radius);
+  if (partition_.num_partitions() == 1) {
+    Partition::Step step(partition_, n, box, atoms, direction_, PartitionRequirements::direct());
+    compute_impl(data_[0], step.local(0), local_box, atoms, false);
+    return;
+  }
+  Partition::Step step(partition_, n, box, atoms, direction_, {radius, 2});
+  for (int p = step.first_local(); p >= 0; p = step.next_local(p)) {
+    prepare_local(data_[p], step.local(p), local_box);
+  }
+  step.wait();
+  bool rebuild = false;
+  for (int p = step.first_local(); p >= 0; p = step.next_local(p)) {
+    auto& d = data_[p];
+    if (d.status->rebuild) {
+      rebuild = true;
+      d.neighbors.count(
+        step.local(p), local_box, d.local_position, radius, 0.75 * rc, &d.status->entries);
+    }
+  }
+  if (rebuild) {
+    step.wait();
+    for (int p = step.first_local(); p >= 0; p = step.next_local(p)) {
+      auto& d = data_[p];
+      if (d.status->rebuild) {
+        d.neighbors.build(
+          step.local(p), local_box, d.local_position, radius, 0.75 * rc,
+          d.status->entries, &d.status->error);
+      }
+    }
+    step.wait();
+  }
+  for (int p = step.first_local(); p >= 0; p = step.next_local(p)) {
+    auto& d = data_[p];
+    if (d.status->rebuild) {
+      MeamNeighborList::validate(d.status->error);
+    }
+    compute_impl(d, step.local(p), local_box, d.packed(), false);
+  }
+  step.wait();
+  for (int p = step.first_local(); p >= 0; p = step.next_local(p)) {
+    auto& d = data_[p];
+    if (!d.neighbors.entry_count())
+      continue;
+    const auto local = step.local(p);
+    compute_impl(d, local, local_box, d.packed(), true);
+    const auto& a = local.atoms;
+    const int owned = local.layout.num_owned();
+    add_owned_properties<<<(owned - 1) / block_size + 1, block_size, 0, local.stream>>>(
+      owned,
+      local.layout.num_local(),
+      a.result_stride(),
+      d.local_energy.data(),
+      d.local_force.data(),
+      d.local_virial.data(),
+      a.potential.data(),
+      a.force.data(),
+      a.virial.data());
+    GPU_CHECK_KERNEL
+  }
+  step.collect();
+}
+
+void MEAM::prepare_local(MEAM_Data& data, const LocalPartition& local, const Box& box)
+{
+  const auto& atoms = local.atoms;
+  const int n = local.layout.num_local();
+  const size_t count = n;
+  if (data.local_type.size() != count) {
+    data.local_type.resize(count);
+    data.local_position.resize(3 * count);
+    data.local_energy.resize(count);
+    data.local_force.resize(3 * count);
+    data.local_virial.resize(9 * count);
+    data.neighbors.invalidate();
+    data.screen_reference.invalidate();
+  }
+  if (data.generation != local.generation) {
+    data.neighbors.invalidate();
+    data.screen_reference.invalidate();
+    data.generation = local.generation;
+  }
+  pack_local_atoms<<<(n - 1) / block_size + 1, block_size, 0, local.stream>>>(
+    n,
+    atoms.position_stride(),
+    atoms.type.data(),
+    atoms.position.data(),
+    data.local_type.data(),
+    data.local_position.data(),
+    data.local_energy.data(),
+    data.local_force.data(),
+    data.local_virial.data());
+  GPU_CHECK_KERNEL
+  data.neighbors.check(local, box, data.local_position, data.candidate_radius,
+                       &data.status->rebuild);
+  const double range = 2.0 * (data.candidate_radius + MeamNeighborList::compact_skin +
+                              screen_certificate_skin);
+  data.screen_reference.check(local.stream, &data.status->refresh, n, box, data.local_position,
+                              screen_certificate_skin, range, &data.local_type);
+}
+
+void MEAM::compute_impl(
+  MEAM_Data& meam_data_, const LocalPartition& local, Box& box, const AtomArrays& atoms, bool finish)
+{
+  const auto stream = local.stream;
+  const int n = local.layout.num_local();
+  const int centers = local.layout.num_centers();
+  const auto& type = atoms.type;
+  const auto& position = atoms.position;
   if (n == 0) {
     return;
   }
-  if (meam_data_.gradients.size() != static_cast<size_t>(n)) {
-    meam_data_.gradients.resize(n);
+  if (meam_data_.gradients.size() != static_cast<size_t>(centers)) {
+    meam_data_.gradients.resize(centers);
   }
   auto& list = meam_data_.neighbors;
   const double near_radius = 0.75 * rc;
-  const bool rebuilt = list.update(n, box, position, meam_data_.candidate_radius, near_radius);
-  if (rebuilt) {
-    reset_screening_data(meam_data_, list);
+  const bool rebuilt = local.single_partition
+                         ? list.update(local, box, position, meam_data_.candidate_radius, near_radius)
+                         : meam_data_.status->rebuild;
+  if (!finish && rebuilt) {
+    reset_screening_data(meam_data_, list, stream);
   }
   if (list.entry_count() == 0) {
     // An empty list contributes no energy, force, or virial.
@@ -1263,13 +1457,14 @@ void MEAM::compute(
   // Reused neighbors can move inward from their build-time near/far boundary by at most the skin.
   const double far_bound = std::max(0.0, near_radius - MeamNeighborList::compact_skin);
   const Neighbors neighbors{
+    centers,
     list.row_offsets(),
     list.atom_indices(),
     list.reverse_indices(),
     list.near_counts_data(),
     far_bound * far_bound};
   const Positions positions{position.data(), n};
-  const int blocks = (n - 1) / block_size + 1;
+  const int blocks = (centers - 1) / block_size + 1;
   const Model model{
     meam_data_.settings,
     meam_data_.elements.data(),
@@ -1281,28 +1476,36 @@ void MEAM::compute(
     meam_data_.inverse_re.data(),
     meam_data_.tabulate_density.data(),
     1.0 / meam_data_.settings.smoothing_width};
-  const bool certify = prepare_screening_certificates(
-    n, meam_data_, box, type, position, neighbors, model, list, rebuilt);
-  CHECK(gpuMemset(meam_data_.screening_result.data(), 0, sizeof(MeamScreeningResult)));
-  screen_bonds<<<
-    (n - 1) / screening_atoms_per_block + 1,
-    screening_atoms_per_block * screening_threads_per_atom>>>(
-    box,
-    positions,
-    neighbors,
-    type.data(),
-    model,
-    meam_data_.screening.data(),
-    meam_data_.partial_screeners.data(),
-    meam_data_.previous_blocker.data(),
-    certify ? meam_data_.certificates.data() : nullptr,
-    static_cast<int>(meam_data_.list_capacity),
-    meam_data_.active_atoms.data(),
-    meam_data_.active_edges.data(),
-    meam_data_.screening_result.data());
-  GPU_CHECK_KERNEL
   MeamScreeningResult screening_result;
-  meam_data_.screening_result.copy_to_host(&screening_result);
+  if (!finish) {
+    const bool certify = prepare_screening_certificates(
+      n, meam_data_, box, type, position, neighbors, model, list, rebuilt, stream);
+    meam_data_.screening_result.fill_async(MeamScreeningResult{}, stream);
+    screen_bonds<<<
+      (centers - 1) / screening_atoms_per_block + 1,
+      screening_atoms_per_block * screening_threads_per_atom, 0, stream>>>(
+      box,
+      positions,
+      neighbors,
+      type.data(),
+      model,
+      meam_data_.screening.data(),
+      meam_data_.partial_screeners.data(),
+      meam_data_.previous_blocker.data(),
+      certify ? meam_data_.certificates.data() : nullptr,
+      static_cast<int>(meam_data_.list_capacity),
+      meam_data_.active_atoms.data(),
+      meam_data_.active_edges.data(),
+      meam_data_.screening_result.data());
+    GPU_CHECK_KERNEL
+    if (!local.single_partition) {
+      meam_data_.screening_result.copy_to_host_async(&meam_data_.status->screening, stream);
+      return;
+    }
+    meam_data_.screening_result.copy_to_host(&screening_result);
+  } else {
+    screening_result = meam_data_.status->screening;
+  }
   if (screening_result.error == active_list_overflow) {
     PRINT_INPUT_ERROR("MEAM active-bond list overflow.");
   }
@@ -1310,9 +1513,9 @@ void MEAM::compute(
     PRINT_INPUT_ERROR("MEAM encountered overlapping atoms.");
   }
   const int active_count = screening_result.active_count;
-  CHECK(gpuMemset(meam_data_.k_count.data(), 0, sizeof(int)));
+  meam_data_.k_count.fill_async(0, stream);
   if (meam_data_.settings.alloy_rule == 2) {
-    site_energies<true><<<blocks, block_size>>>(
+    site_energies<true><<<blocks, block_size, 0, stream>>>(
       box,
       positions,
       neighbors,
@@ -1320,9 +1523,9 @@ void MEAM::compute(
       model,
       meam_data_.screening.data(),
       meam_data_.gradients.data(),
-      energy.data());
+      atoms.potential.data());
     GPU_CHECK_KERNEL
-    forces_base<true><<<(active_count - 1) / block_size + 1, block_size>>>(
+    forces_base<true><<<(active_count - 1) / block_size + 1, block_size, 0, stream>>>(
       box,
       positions,
       neighbors,
@@ -1337,11 +1540,11 @@ void MEAM::compute(
       meam_data_.bond_cj.data(),
       meam_data_.k_bonds.data(),
       meam_data_.k_count.data(),
-      force.data(),
-      virial.data());
+      atoms.force.data(),
+      atoms.virial.data());
     GPU_CHECK_KERNEL
   } else {
-    site_energies<false><<<blocks, block_size>>>(
+    site_energies<false><<<blocks, block_size, 0, stream>>>(
       box,
       positions,
       neighbors,
@@ -1349,9 +1552,9 @@ void MEAM::compute(
       model,
       meam_data_.screening.data(),
       meam_data_.gradients.data(),
-      energy.data());
+      atoms.potential.data());
     GPU_CHECK_KERNEL
-    forces_base<false><<<(active_count - 1) / block_size + 1, block_size>>>(
+    forces_base<false><<<(active_count - 1) / block_size + 1, block_size, 0, stream>>>(
       box,
       positions,
       neighbors,
@@ -1366,13 +1569,14 @@ void MEAM::compute(
       meam_data_.bond_cj.data(),
       meam_data_.k_bonds.data(),
       meam_data_.k_count.data(),
-      force.data(),
-      virial.data());
+      atoms.force.data(),
+      atoms.virial.data());
     GPU_CHECK_KERNEL
   }
-  int k_count = 0;
-  meam_data_.k_count.copy_to_host(&k_count);
-  forces_screen<<<(k_count - 1) / block_size + 1, block_size>>>(
+  int k_count = active_count;
+  if (local.single_partition)
+    meam_data_.k_count.copy_to_host(&k_count);
+  forces_screen<<<(k_count - 1) / block_size + 1, block_size, 0, stream>>>(
     box,
     positions,
     neighbors,
@@ -1384,9 +1588,9 @@ void MEAM::compute(
     meam_data_.active_edges.data(),
     meam_data_.bond_ci.data(),
     meam_data_.bond_cj.data(),
-    k_count,
+    meam_data_.k_count.data(),
     meam_data_.k_bonds.data(),
-    force.data(),
-    virial.data());
+    atoms.force.data(),
+    atoms.virial.data());
   GPU_CHECK_KERNEL
 }

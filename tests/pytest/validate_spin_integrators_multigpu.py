@@ -22,7 +22,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     devices = os.environ.get('CUDA_VISIBLE_DEVICES', '0,1,2,3').split(',')
     assert len(devices) >= 4, 'four allocated GPUs required'
-    positions, spins, cell, velocity = structure((24, 4, 4))
+    positions, spins, cell, velocity = structure((48, 8, 8))
     source = args.output / 'input.xyz'
     write_xyz(source, positions, spins, cell, velocity)
     report = {'binary_sha256': sha(args.binary), 'cases': {}}

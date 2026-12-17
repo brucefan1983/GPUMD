@@ -38,7 +38,6 @@ def _write_diamond_cell(directory, repeat, groupings=None):
     write_xyz(str(directory / 'model.xyz'), atoms, groupings=groupings)
 
 
-# The radial cutoff of 7 Å puts the threshold of the small-box path at a thickness of 20 Å.
 # The 2x2x2 cell takes the small-box path with two images per direction.
 # The 6x6x6 cell takes the large-box path.
 @pytest.mark.parametrize(

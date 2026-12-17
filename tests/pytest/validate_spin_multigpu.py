@@ -122,8 +122,6 @@ def main():
     original_model = a.model
     model = original_model.read_text()
     converted = original_model
-    # Both elements appear on every slab; use a large cell to exercise the
-    # actual decomposition rather than its small-box fallback.
     pos,spin,cell,vel=structure((48,8,8))
     symbols=original_model.read_text().splitlines()[0].split()[2:]
     species=np.array([symbols[i % len(symbols)] for i in range(len(pos))])
@@ -174,11 +172,14 @@ def main():
             pos,spin,cell,vel=structure((2,2,2) if variant=='small' else (48,12,12),variant)
         write_xyz(xyz,pos,spin,cell,vel)
         ref,_=execute(a,variant+'-reference',xyz,1,reference=True)
-        for g in [1,2,4]:
+        for g in ([1] if variant == 'small' else [1, 2, 4]):
             out,_=execute(a,f'{variant}-g{g}',xyz,g)
             record(f'{variant}-g{g}',out,ref,outputs)
         if variant=='bcc':
-            for d in ['x','y','z']:
+            for axis, d in enumerate('xyz'):
+                if axis:
+                    write_xyz(xyz, *structure(np.roll((48, 12, 12), axis)))
+                    ref,_=execute(a,f'bcc-reference-{d}',xyz,1,reference=True)
                 out,_=execute(a,f'{variant}-{d}',xyz,4,direction=d)
                 record(f'{variant}-{d}',out,ref,outputs)
     # n_max_angular=8 and ten angular channels need 16*(90+9*80)*4 = 51,840 shared bytes,

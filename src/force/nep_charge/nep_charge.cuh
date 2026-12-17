@@ -18,14 +18,21 @@
 #include "force/ewald.cuh"
 #include "force/nep/nep_neighbor.cuh"
 #include "force/nep_slab.cuh"
+#include "force/partition/partition.cuh"
 #include "force/potential.cuh"
 #include "force/pppm.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
+#include <memory>
+#include <string>
 
+class EwaldPartition;
+class NEP_Model_File;
+class PPPMPartition;
 class RunInput;
 
 struct NEP_Charge_Data {
+  GPU_Vector<NEP_Neighbor_Error> neighbor_error;
   GPU_Vector<float> f12x; // 3-body or manybody partial forces
   GPU_Vector<float> f12y; // 3-body or manybody partial forces
   GPU_Vector<float> f12z; // 3-body or manybody partial forces
@@ -128,20 +135,62 @@ public:
 
   GPU_Vector<float>& get_bec_reference();
 
+protected:
+  NEP_Charge(
+    const char* file_potential,
+    const int num_atoms,
+    const RunInput& run_input,
+    const Partition* partition);
+  void compute_partitioned(
+    Partition& partition, int& axis, int num_atoms, Box& box, const AtomArrays& atoms);
+
 private:
+  bool ewald_reported_ = false;
+  int last_mesh_size_ = 0;
+  void solve_partitioned_pppm(Partition::Step& step, int axis, int num_atoms, const Box& box);
+  void update_partitioned_charges(Partition::Step& step, const Box& box);
+  void finish_partitioned_charge(
+    Partition::Step& step, int num_atoms, const Box& box, const AtomArrays& atoms);
+  void solve_partitioned_ewald(
+    Partition::Step& step, int num_atoms, const Box& box, const AtomArrays& atoms);
+  void compute_local_descriptors(int p, const LocalPartition& part, const Box& box, int num_atoms);
+  void compute_local_real_space(int p, const LocalPartition& part, const Box& box);
+
+  struct Workspace {
+    ANN ann{};
+    NEP_Charge_Data data;
+  };
+  struct View;
+  std::vector<Workspace> local_;
+  Partition::Field local_charge_, local_D_real_, local_bec_;
+  View local_view(int p, const LocalPartition& part);
+  void resize_workspace(NEP_Charge_Data& data, size_t capacity);
+  void initialize_single_workspace(int num_atoms);
+  void compute_descriptors(
+    const View& view,
+    const Box& box,
+    size_t candidate_stride,
+    const int* NN,
+    const int* NL,
+    int partition);
+  void compute_bec(const View& view, const Box& box);
+  void compute_real_space(const View& view, const Box& box);
+  void compute_forces(const View& view, const Box& box);
+
   ParaMB paramb_;
-  ANN annmb_;
+  ANN annmb_{};
   ZBL zbl_;
   NEP_Expanded_Box ebox_;
   DFTD3 dftd3_;
   Charge_Para charge_para_;
   Ewald ewald_;
   PPPM pppm_;
+  std::unique_ptr<PPPMPartition> partitioned_pppm_;
+  std::unique_ptr<EwaldPartition> partitioned_ewald_;
   NeighborManager neighbor_manager_;
-  GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
   NEP_Slab slab_;
 
-  void update_potential(float* parameters, ANN& ann);
+  void load_parameters(const NEP_Model_File& model, NEP_Charge_Data& data, ANN& ann);
 
   void compute_small_box(
     const int N,

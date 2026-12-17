@@ -35,6 +35,24 @@ namespace
 constexpr int BO_BLOCK_SIZE = 128;
 
 template <typename real>
+static __device__ __forceinline__ void
+copy_raw_bond(BondDataT<real>& dst, const BondDataT<real>& src)
+{
+  dst.nbr = src.nbr;
+  dst.d = src.d;
+  dst.dx = src.dx;
+  dst.dy = src.dy;
+  dst.dz = src.dz;
+  dst.BO = src.BO;
+  dst.BO_s = src.BO_s;
+  dst.BO_pi = src.BO_pi;
+  dst.BO_pi2 = src.BO_pi2;
+  dst.dBOp_s_dr = src.dBOp_s_dr;
+  dst.dBOp_pi_dr = src.dBOp_pi_dr;
+  dst.dBOp_pi2_dr = src.dBOp_pi2_dr;
+}
+
+template <typename real>
 static __device__ __forceinline__ void try_record_bond(
   const int i,
   const int j,
@@ -45,6 +63,8 @@ static __device__ __forceinline__ void try_record_bond(
   const TwoBodyParamsT<real>& twbp,
   const real bo_cut,
   const int max_bonds,
+  const int* global_id,
+  const real max_bo_distance,
   int& nb,
   real& total_bo_p,
   BondDataT<real>* g_bond_list)
@@ -56,10 +76,23 @@ static __device__ __forceinline__ void try_record_bond(
   if (BOp <= real(0.0))
     return;
 
+  if (max_bo_distance > real(0) && r > max_bo_distance) {
+    printf("ReaxFF bond exceeds the partition range.\n");
+    return;
+  }
   if (nb < max_bonds) {
-    BondDataT<real>& b = g_bond_list[static_cast<size_t>(i) * max_bonds + nb];
+    BondDataT<real>* row = g_bond_list + static_cast<size_t>(i) * max_bonds;
+    int slot = nb;
+    if (global_id) {
+      while (slot > 0 && global_id[row[slot - 1].nbr] > global_id[j]) {
+        copy_raw_bond(row[slot], row[slot - 1]);
+        --slot;
+      }
+    } else {
+      total_bo_p += BOp;
+    }
+    BondDataT<real>& b = row[slot];
     b.nbr = j;
-    b.sym_index = -1;
     b.d = r;
     b.dx = xij;
     b.dy = yij;
@@ -71,10 +104,9 @@ static __device__ __forceinline__ void try_record_bond(
     b.dBOp_s_dr = dBOp_s;
     b.dBOp_pi_dr = dBOp_pi;
     b.dBOp_pi2_dr = dBOp_pi2;
-    b.Cdbo = real(0.0);
-    b.Cdbopi = real(0.0);
-    b.Cdbopi2 = real(0.0);
-    total_bo_p += BOp;
+    row[nb].Cdbo = real(0.0);
+    row[nb].Cdbopi = real(0.0);
+    row[nb].Cdbopi2 = real(0.0);
     ++nb;
   }
 }
@@ -83,6 +115,9 @@ template <typename real, bool use_row_major>
 __global__ void gpu_build_bond_list_and_uncorrected_bo(
   const DeviceParamsT<real> params,
   const int N,
+  const size_t stride,
+  const int* __restrict__ global_id,
+  const real max_bo_distance,
   const Box box,
   const int* __restrict__ g_NN,
   const int* __restrict__ g_NL,
@@ -117,7 +152,7 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
   const int nn = g_NN[i];
   const size_t row = static_cast<size_t>(i) * params.ctrl.max_nbrs;
   for (int m = 0; m < nn; ++m) {
-    const int j = use_row_major ? g_NL[row + m] : g_NL[static_cast<size_t>(N) * m + i];
+    const int j = use_row_major ? g_NL[row + m] : g_NL[stride * m + i];
     real xij = static_cast<real>(r_ldg(&g_x[j]) - xi);
     real yij = static_cast<real>(r_ldg(&g_y[j]) - yi);
     real zij = static_cast<real>(r_ldg(&g_z[j]) - zi);
@@ -128,7 +163,7 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
 
     const int tj = params.map_type(g_type[j]);
     if (
-      g_hbond_list != nullptr && sbp_i.p_hbond == 1 && params.sbp[tj].p_hbond == 2 &&
+      j < N && g_hbond_list != nullptr && sbp_i.p_hbond == 1 && params.sbp[tj].p_hbond == 2 &&
       r2 < hbond_cut2) {
       if (nhb < max_hbonds) {
         g_hbond_list[static_cast<size_t>(i) * max_hbonds + nhb++] = j;
@@ -145,12 +180,27 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
         params.tbp[params.idx2(ti, tj)],
         params.ctrl.bo_cut,
         max_bonds,
+        use_row_major ? nullptr : global_id,
+        max_bo_distance,
         nb,
         total_bo_p,
         g_bond_list);
     }
   }
 
+  if (!use_row_major && global_id) {
+    BondDataT<real>* bonds = g_bond_list + static_cast<size_t>(i) * max_bonds;
+    int kept = 0;
+    for (int k = 0; k < nb; ++k) {
+      total_bo_p += bonds[k].BO;
+      if (bonds[k].nbr < N) {
+        if (kept != k)
+          copy_raw_bond(bonds[kept], bonds[k]);
+        ++kept;
+      }
+    }
+    nb = kept;
+  }
   g_bond_num[i] = nb;
   if (g_hbond_num != nullptr) {
     g_hbond_num[i] = nhb;
@@ -246,6 +296,7 @@ template <typename real>
 __global__ void gpu_bo_forces_pass1(
   const int N,
   const int max_bonds,
+  const int* __restrict__ global_id,
   const int* __restrict__ g_bond_num,
   const BondDataT<real>* __restrict__ g_bond_list,
   AtomBondStateT<real>* g_state,
@@ -264,7 +315,9 @@ __global__ void gpu_bo_forces_pass1(
     const size_t idx_ij = static_cast<size_t>(i) * max_bonds + m;
     const BondDataT<real>& b = g_bond_list[idx_ij];
     const int j = b.nbr;
-    if (i > j || b.sym_index < 0 || (i == j && m >= b.sym_index))
+    if (
+      (global_id ? global_id[i] > global_id[j] : i > j) || b.sym_index < 0 ||
+      (i == j && m >= b.sym_index))
       continue;
 
     const size_t idx_ji = static_cast<size_t>(j) * max_bonds + b.sym_index;
@@ -289,6 +342,7 @@ template <typename real>
 __global__ void gpu_bo_forces_pass2(
   const int N,
   const int max_bonds,
+  const int* __restrict__ global_id,
   const int* __restrict__ g_bond_num,
   const BondDataT<real>* __restrict__ g_bond_list,
   const AtomBondStateT<real>* __restrict__ g_state,
@@ -312,7 +366,9 @@ __global__ void gpu_bo_forces_pass2(
     const size_t idx_ij = static_cast<size_t>(i) * max_bonds + m;
     const BondDataT<real>& b = g_bond_list[idx_ij];
     const int j = b.nbr;
-    if (i > j || b.sym_index < 0 || (i == j && m >= b.sym_index))
+    if (
+      (global_id ? global_id[i] > global_id[j] : i > j) || b.sym_index < 0 ||
+      (i == j && m >= b.sym_index))
       continue;
     if (b.d <= real(1.0e-10))
       continue;
@@ -338,6 +394,16 @@ __global__ void gpu_bo_forces_pass2(
   }
 }
 
+template <typename real, typename... Args>
+void launch_bond_list(bool row_major, int grid, gpuStream_t stream, Args... args)
+{
+  if (row_major)
+    gpu_build_bond_list_and_uncorrected_bo<real, true><<<grid, BO_BLOCK_SIZE, 0, stream>>>(args...);
+  else
+    gpu_build_bond_list_and_uncorrected_bo<real, false>
+      <<<grid, BO_BLOCK_SIZE, 0, stream>>>(args...);
+}
+
 } // namespace
 
 template <typename real>
@@ -353,45 +419,36 @@ void ReaxFFEngine<real>::compute_bond_orders(
 
   int* hb_num_ptr = has_hbonds_ ? hbond_num_.data() : nullptr;
   int* hb_list_ptr = has_hbonds_ ? hbond_list_.data() : nullptr;
-  const bool use_qeq_nbr = (d_params_.ctrl.qeq_flag != 0) &&
-                           (d_params_.ctrl.nonb_cut >= d_params_.ctrl.bond_cut) &&
+  const bool use_qeq_nbr = !global_id_.size() && (d_params_.ctrl.qeq_flag != 0) &&
+                           (d_params_.ctrl.nonb_cut > d_params_.ctrl.bond_cut) &&
                            (!has_hbonds_ || d_params_.ctrl.nonb_cut >= d_params_.ctrl.hbond_cut);
-  if (use_qeq_nbr) {
-    gpu_build_bond_list_and_uncorrected_bo<real, true><<<grid, BO_BLOCK_SIZE>>>(
-      d_params_,
-      N,
-      box,
-      qeq_H_nn_.data(),
-      qeq_H_nbr_.data(),
-      type.data(),
-      position.data(),
-      position.data() + N,
-      position.data() + 2 * N,
-      bond_num_.data(),
-      bond_list_.data(),
-      atom_state_.data(),
-      hb_num_ptr,
-      hb_list_ptr);
-  } else {
-    gpu_build_bond_list_and_uncorrected_bo<real, false><<<grid, BO_BLOCK_SIZE>>>(
-      d_params_,
-      N,
-      box,
-      NN.data(),
-      NL.data(),
-      type.data(),
-      position.data(),
-      position.data() + N,
-      position.data() + 2 * N,
-      bond_num_.data(),
-      bond_list_.data(),
-      atom_state_.data(),
-      hb_num_ptr,
-      hb_list_ptr);
-  }
+  const size_t stride = position.size() / 3;
+  const int* counts = use_qeq_nbr ? qeq_H_nn_.data() : NN.data();
+  const int* indices = use_qeq_nbr ? qeq_H_nbr_.data() : NL.data();
+  launch_bond_list<real>(
+    use_qeq_nbr,
+    grid,
+    stream_,
+    d_params_,
+    N,
+    NN.size(),
+    global_id_.data(),
+    max_bo_distance_,
+    box,
+    counts,
+    indices,
+    type.data(),
+    position.data(),
+    position.data() + stride,
+    position.data() + 2 * stride,
+    bond_num_.data(),
+    bond_list_.data(),
+    atom_state_.data(),
+    hb_num_ptr,
+    hb_list_ptr);
   GPU_CHECK_KERNEL
 
-  gpu_compute_corrected_bo_and_lp<real><<<grid, BO_BLOCK_SIZE>>>(
+  gpu_compute_corrected_bo_and_lp<real><<<grid, BO_BLOCK_SIZE, 0, stream_>>>(
     d_params_, N, type.data(), bond_num_.data(), bond_list_.data(), atom_state_.data());
   GPU_CHECK_KERNEL
 }
@@ -402,9 +459,10 @@ void ReaxFFEngine<real>::compute_bond_order_forces()
   const int N = num_atoms_;
   const int grid = (N + BO_BLOCK_SIZE - 1) / BO_BLOCK_SIZE;
 
-  gpu_bo_forces_pass1<real><<<grid, BO_BLOCK_SIZE>>>(
+  gpu_bo_forces_pass1<real><<<grid, BO_BLOCK_SIZE, 0, stream_>>>(
     N,
     d_params_.ctrl.max_bonds,
+    global_id_.data(),
     bond_num_.data(),
     bond_list_.data(),
     atom_state_.data(),
@@ -413,9 +471,10 @@ void ReaxFFEngine<real>::compute_bond_order_forces()
     dE_dBOp_pi2_arr_.data());
   GPU_CHECK_KERNEL
 
-  gpu_bo_forces_pass2<real><<<grid, BO_BLOCK_SIZE>>>(
+  gpu_bo_forces_pass2<real><<<grid, BO_BLOCK_SIZE, 0, stream_>>>(
     N,
     d_params_.ctrl.max_bonds,
+    global_id_.data(),
     bond_num_.data(),
     bond_list_.data(),
     atom_state_.data(),

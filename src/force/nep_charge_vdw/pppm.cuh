@@ -14,13 +14,7 @@
 */
 
 #pragma once
-#include "model/box.cuh"
-#include "utilities/gpu_vector.cuh"
-#ifdef USE_HIP
-#include <hipfft/hipfft.h>
-#else
-#include <cufft.h>
-#endif
+#include "force/pppm.cuh"
 
 class PPPM_VDW
 {
@@ -47,18 +41,12 @@ public:
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom,
     GPU_Vector<double>& potential_per_atom);
-  struct Para {
+  struct Para : PPPM::Para {
     bool has_charge;
-    int K0K1K2;             // total number of mesh points
-    int K0K1;               // K[0] * K[1]
-    int K[3];               // number of mesh points in the box vector directions
-    int K_half[3];          // K/2
-    float alpha;            // The Ewald parameter
-    float alpha_factor;     // 1 / (4 * alpha * alpha)
-    float two_pi_over_V;    // 4pi/(2V)
-    float b[3][3];          // b-vectors in reciprocal space
-    float two_pi_over_K[3]; // 2 * pi ./ K
   };
+  const PPPM::Para& update_parameters(int N, const Box& box);
+  int field_count() const { return need_peratom_virial_ ? 10 : 4; }
+  void report_mesh_once(int N, const Box& box, const GPU_Vector<float>& charge);
 
 private:
   Para para_ = {};
@@ -83,8 +71,7 @@ private:
   bool plan_virial_initialized_ = false;
   void destroy_plans();
   void allocate_memory();
-  void find_para(const Box& box);
-  void print_mesh(const int number_of_charges, const Box& box, const GPU_Vector<float>& charge);
+  bool mesh_reported_ = false;
   void find_force_channel(
     const bool is_vdw,
     const int N,

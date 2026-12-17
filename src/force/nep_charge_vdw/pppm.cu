@@ -20,6 +20,7 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "force/pppm_influence.cuh"
 #include "pppm.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -61,31 +62,12 @@ int get_best_K(const double required)
   return n;
 }
 
-__constant__ float sinc_coeff[6] = {
-  1.0f, -1.6666667e-1f, 8.3333333e-3f, -1.9841270e-4f, 2.7557319e-6f, -2.5052108e-8f};
-__constant__ float G_coeff[5] = {
-  1.0000000e+00f, -1.6666667e+00f, 7.7777778e-01f, -8.9947090e-02f, 7.0546737e-04f};
 __constant__ float W_coeff[5][5] = {
   {2.6041667e-03f, -2.0833333e-02f, 6.2500000e-02f, -8.3333333e-02f, 4.1666667e-02f},
   {1.9791667e-01f, -4.5833333e-01f, 2.5000000e-01f, 1.6666667e-01f, -1.6666667e-01f},
   {5.9895833e-01f, 0.0000000e+00f, -6.2500000e-01f, 0.0000000e+00f, 2.5000000e-01f},
   {1.9791667e-01f, 4.5833333e-01f, 2.5000000e-01f, -1.6666667e-01f, -1.6666667e-01f},
   {2.6041667e-03f, 2.0833333e-02f, 6.2500000e-02f, 8.3333333e-02f, 4.1666667e-02f}};
-
-__device__ inline float sinc(const float x)
-{
-  float y = 0.0f;
-  if (x * x <= 1.0f) {
-    float term = 1.0f;
-    for (int i = 0; i < 6; ++i) {
-      y += sinc_coeff[i] * term;
-      term *= x * x;
-    }
-  } else {
-    y = sin(x) / x;
-  }
-  return y;
-}
 
 void __global__ find_k_and_G_opt(
   const PPPM_VDW::Para para,
@@ -98,64 +80,17 @@ void __global__ find_k_and_G_opt(
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < para.K0K1K2) {
-    int nk[3];
-    nk[2] = n / para.K0K1;
-    nk[1] = (n - nk[2] * para.K0K1) / para.K[0];
-    nk[0] = n % para.K[0];
-
-    // Eqs. (2.25) and (2.26) in V. Ballenegger, J. J. Cerda, and C. Holm, JCTC 8, 936 (2012)
-    float denominator[3] = {0.0f};
-    for (int d = 0; d < 3; ++d) {
-      if (nk[d] >= para.K_half[d]) {
-        nk[d] -= para.K[d];
-      }
-      float t = sin(0.5f * para.two_pi_over_K[d] * nk[d]);
-      t *= t;
-      t = (((G_coeff[4] * t + G_coeff[3]) * t + G_coeff[2]) * t + G_coeff[1]) * t + G_coeff[0];
-      denominator[d] = t * t;
-    }
-    const float kx = nk[0] * para.b[0][0] + nk[1] * para.b[1][0] + nk[2] * para.b[2][0];
-    const float ky = nk[0] * para.b[0][1] + nk[1] * para.b[1][1] + nk[2] * para.b[2][1];
-    const float kz = nk[0] * para.b[0][2] + nk[1] * para.b[1][2] + nk[2] * para.b[2][2];
-    g_kx[n] = kx;
-    g_ky[n] = ky;
-    g_kz[n] = kz;
-    const float ksq = kx * kx + ky * ky + kz * kz;
-
-    // Eqs. (2.21) and (2.25) in V. Ballenegger, J. J. Cerda, and C. Holm, JCTC 8, 936 (2012)
-    float numerator = sinc(0.5f * para.two_pi_over_K[0] * nk[0]);
-    numerator *= sinc(0.5f * para.two_pi_over_K[1] * nk[1]);
-    numerator *= sinc(0.5f * para.two_pi_over_K[2] * nk[2]);
-    numerator = numerator * numerator * numerator * numerator * numerator;
-    numerator *= numerator;
-
-    // Eqs. (2.25) in V. Ballenegger, J. J. Cerda, and C. Holm, JCTC 8, 936 (2012)
-    if (para.has_charge) {
-      if (ksq == 0.0f) {
-        g_G_charge[n] = 0.0f;
-      } else {
-        float G_opt = numerator * para.two_pi_over_V / ksq * exp(-ksq * para.alpha_factor);
-        G_opt /= denominator[0] * denominator[1] * denominator[2];
-        g_G_charge[n] = G_opt;
-      }
-    }
-
-    // Isele-Holder et al., JCP 137, 174107 (2012), Eqs. (3) and (7).
-    // Retain only m=0 in the numerator alias sum, as in the charge channel.
-    // G includes the attractive sign and 1/(2V) for a full FFT grid.
-    // H = -2 dG/d(k^2), with the mesh factor held fixed under cell strain.
-    // Use double here to reduce cancellation in the exponentially small tails.
-    const double sqrt_pi = 1.772453850905516;
-    const double alpha = para.alpha;
-    const double mesh_factor = numerator / double(denominator[0] * denominator[1] * denominator[2]);
-    const double prefactor = para.two_pi_over_V * sqrt_pi * mesh_factor;
-    const double b2 = double(ksq) * para.alpha_factor;
-    const double b = sqrt(b2);
-    const double exp_b2 = exp(-b2);
-    const double E = exp_b2 - sqrt_pi * b * erfc(b);
-    const double B = exp_b2 - 2.0 * b2 * E;
-    g_G_vdw[n] = -prefactor * alpha * alpha * alpha * B / 12.0;
-    g_G_vdw_virial[n] = ksq == 0.0f ? 0.0f : -prefactor * alpha * E / 8.0;
+    const int z = n / para.K0K1;
+    const int y = (n - z * para.K0K1) / para.K[0];
+    DispersionMode dispersion;
+    const auto charge = pppm_mode(para, n % para.K[0], y, z, &dispersion);
+    g_kx[n] = dispersion.kx;
+    g_ky[n] = dispersion.ky;
+    g_kz[n] = dispersion.kz;
+    if (para.has_charge)
+      g_G_charge[n] = charge.G;
+    g_G_vdw[n] = dispersion.G;
+    g_G_vdw_virial[n] = dispersion.H;
   }
 }
 
@@ -685,6 +620,7 @@ void PPPM_VDW::initialize(
 {
   destroy_plans();
   para_ = {};
+  mesh_reported_ = false;
   kernels_initialized_ = false;
   para_.has_charge = has_charge_input;
   mesh_spacing_ = mesh_spacing_input;
@@ -693,7 +629,7 @@ void PPPM_VDW::initialize(
   para_.alpha_factor = 0.25f / (para_.alpha * para_.alpha);
 }
 
-void PPPM_VDW::find_para(const Box& box)
+const PPPM::Para& PPPM_VDW::update_parameters(int N, const Box& box)
 {
   const float two_pi = 6.2831853f;
   const double volume = box.get_volume();
@@ -715,18 +651,22 @@ void PPPM_VDW::find_para(const Box& box)
   if (number_of_points != para_.K0K1K2) {
     para_.K0K1 = para_.K[0] * para_.K[1];
     para_.K0K1K2 = static_cast<int>(number_of_points);
-    allocate_memory();
   }
+  para_.potential_factor = K_C_SP / N;
   for (int d = 0; d < 3; ++d) {
     para_.b[0][d] = two_pi * (float)box.cpu_h[9 + d];
     para_.b[1][d] = two_pi * (float)box.cpu_h[12 + d];
     para_.b[2][d] = two_pi * (float)box.cpu_h[15 + d];
   }
+  return para_;
 }
 
-void PPPM_VDW::print_mesh(
+void PPPM_VDW::report_mesh_once(
   const int number_of_charges, const Box& box, const GPU_Vector<float>& charge)
 {
+  if (mesh_reported_)
+    return;
+  mesh_reported_ = true;
   const double volume = box.get_volume();
   printf(
     "PPPM %s mesh: %d x %d x %d (target spacing %.17g A; actual spacing %.17g %.17g %.17g A).\n",
@@ -793,11 +733,10 @@ void PPPM_VDW::find_force(
   GPU_Vector<double>& virial_per_atom,
   GPU_Vector<double>& potential_per_atom)
 {
-  const bool first_mesh = !plan_initialized_;
-  find_para(box);
-  if (first_mesh) {
-    print_mesh(N, box, charge);
-  }
+  update_parameters(N, box);
+  if (!plan_initialized_ || mesh_vdw_.size() != static_cast<size_t>(para_.K0K1K2))
+    allocate_memory();
+  report_mesh_once(N, box, charge);
 
   // The influence functions depend on the box, grid and fixed alpha, not on the sources.
   if (!kernels_initialized_ || !std::equal(box.cpu_h, box.cpu_h + 9, kernel_box_)) {

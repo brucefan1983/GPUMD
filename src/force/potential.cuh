@@ -74,4 +74,31 @@ protected:
     const GPU_Vector<double>& position_per_atom,
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom);
+
+  struct ManyBodyLayout {
+    int owned;
+    int centers;
+    size_t center_stride;
+    size_t position_stride;
+    size_t result_stride;
+    gpuStream_t stream;
+
+    static ManyBodyLayout full(int n)
+    {
+      const size_t stride = n;
+      return {n, n, stride, stride, stride, 0};
+    }
+  };
+
+  void find_properties_many_body(
+    const ManyBodyLayout& layout,
+    const Box& box,
+    const int* NN,
+    const int* NL,
+    const float* f12x,
+    const float* f12y,
+    const float* f12z,
+    const GPU_Vector<double>& position_per_atom,
+    GPU_Vector<double>& force_per_atom,
+    GPU_Vector<double>& virial_per_atom);
 };

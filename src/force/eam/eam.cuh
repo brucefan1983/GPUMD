@@ -14,9 +14,8 @@
 */
 
 #pragma once
-#include "force/neighbor.cuh"
 #include "force/potential.cuh"
-#include "utilities/gpu_vector.cuh"
+#include "force/partition/partition.cuh"
 #include <stdio.h>
 
 #define MAX_NUM_ELEMENTS_EAM 18
@@ -59,26 +58,20 @@ struct EAM_Data {
 
 class EAM : public Potential
 {
-public:
-  EAM(FILE*, char*, int num_types, const int number_of_atoms);
-  virtual ~EAM(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
+protected:
+  EAM(const Partition& partition, FILE* fid, const char* name, int num_types);
+  PartitionRequirements partition_requirements(const Box& box) const;
+  void compute_local(
+    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature);
+
+private:
   void initialize_eam2004zhou(FILE*, int num_types);
   void initialize_eam2006dai(FILE*);
+  template <int model>
+  void compute_forces(EAM_Data& data, const LocalPartition& local, const Box& box) const;
 
-protected:
   int potential_model_;
-  EAM2004Zhou eam2004zhou_;
-  EAM2006Dai eam2006dai_;
-  EAM_Data eam_data_;
-  NeighborManager neighbor_manager_;
+  EAM2004Zhou eam2004zhou_{};
+  EAM2006Dai eam2006dai_{};
+  EAM_Data data_[Partition::max_partitions];
 };

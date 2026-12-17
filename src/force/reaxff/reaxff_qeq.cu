@@ -22,6 +22,7 @@ Major contributors:
 
 #include "reaxff_engine.cuh"
 #include "reaxff_math.cuh"
+#include "reaxff_qeq_partition.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <cmath>
@@ -95,6 +96,7 @@ __global__ void gpu_qeq_build_H_and_init(
   const int N,
   const Box box,
   const int hist_count,
+  const size_t stride,
   const int* __restrict__ g_NN,
   const int* __restrict__ g_NL,
   const int* __restrict__ g_type,
@@ -138,7 +140,7 @@ __global__ void gpu_qeq_build_H_and_init(
 
     const int nn = g_NN[i];
     for (int m = 0; m < nn; ++m) {
-      const int j = g_NL[static_cast<size_t>(N) * m + i];
+      const int j = g_NL[stride * m + i];
       real xij = static_cast<real>(r_ldg(&g_x[j]) - xi);
       real yij = static_cast<real>(r_ldg(&g_y[j]) - yi);
       real zij = static_cast<real>(r_ldg(&g_z[j]) - zi);
@@ -455,7 +457,24 @@ __global__ void gpu_qeq_combine_charges(
 } // namespace
 
 template <typename real>
-void ReaxFFEngine<real>::solve_qeq(
+QEqResult ReaxFFEngine<real>::compute_charges(
+  Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position)
+{
+  if (
+    !d_params_.ctrl.qeq_flag || type.size() != size_t(num_atoms_) ||
+    position.size() != size_t(num_atoms_) * 3)
+    PRINT_INPUT_ERROR("Invalid ReaxFF QEq input.");
+  neighbor_manager_.update(num_atoms_, box, position);
+  return solve_qeq(
+    box,
+    type,
+    position,
+    neighbor_manager_.get_candidate_NN(),
+    neighbor_manager_.get_candidate_NL());
+}
+
+template <typename real>
+QEqResult ReaxFFEngine<real>::solve_qeq(
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
@@ -474,6 +493,7 @@ void ReaxFFEngine<real>::solve_qeq(
     N,
     box,
     qeq_hist_count_,
+    N,
     NN.data(),
     NL.data(),
     type.data(),
@@ -518,7 +538,7 @@ void ReaxFFEngine<real>::solve_qeq(
   const double tol2 = double(d_params_.ctrl.qeq_tol) * double(d_params_.ctrl.qeq_tol);
   const int check_freq = d_params_.ctrl.qeq_check_freq;
   double h_sc[20] = {0.0};
-  bool converged = false;
+  QEqResult result{};
   int final_next_p = 0;
 
   for (int iter = 0; iter < d_params_.ctrl.qeq_maxiter; ++iter) {
@@ -584,13 +604,15 @@ void ReaxFFEngine<real>::solve_qeq(
       const bool conv_s = (bns2 < 1.0e-30) || (rns2 <= tol2 * bns2);
       const bool conv_t = (bnt2 < 1.0e-30) || (rnt2 <= tol2 * bnt2);
       if (conv_s && conv_t) {
-        converged = true;
+        result.iterations = iter + 1;
+        result.residual_s = bns2 < 1.e-30 ? 0.0 : std::sqrt(rns2 / bns2);
+        result.residual_t = std::sqrt(rnt2 / bnt2);
         break;
       }
     }
   }
 
-  if (!converged) {
+  if (!result.iterations) {
     const double rel_s = (h_sc[SC_BN_S2] > 1.0e-30)
                            ? std::sqrt(h_sc[sc_idx(final_next_p, SC_OFF_RN_S2)] / h_sc[SC_BN_S2])
                            : 0.0;
@@ -631,15 +653,390 @@ void ReaxFFEngine<real>::solve_qeq(
   gpu_qeq_combine_charges<real><<<grid, QEQ_BLOCK_SIZE>>>(
     N, u, qeq_s_.data(), qeq_t_.data(), charge_.data(), charge_float_.data());
   GPU_CHECK_KERNEL
+  result.sum_t = h_sum_st[1];
+  return result;
 }
 
-template void ReaxFFEngine<float>::solve_qeq(
+namespace
+{
+template <typename real, bool save>
+__global__ void
+remap_history(int n, int atoms, int offset, const int* order, real* packed, real* all)
+{
+  const int i = blockDim.x * blockIdx.x + threadIdx.x;
+  if (i >= n)
+    return;
+  const int id = order ? order[offset + i] : i;
+  for (size_t h = 0; h < 2 * QEQ_HIST_LEN; h++) {
+    if (save)
+      all[h * atoms + id] = packed[h * n + i];
+    else
+      packed[h * n + i] = all[h * atoms + id];
+  }
+}
+}
+
+template <typename real>
+PartitionQEq<real>::PartitionQEq(const ForceFieldHost& ff) : f_(convert_force_field<real>(ff))
+{
+  if (!f_.ctrl.qeq_flag)
+    PRINT_INPUT_ERROR("Partition QEq requires qeq 1.");
+}
+
+template <typename real>
+int PartitionQEq<real>::Local::grid() const
+{
+  return (owned - 1) / QEQ_BLOCK_SIZE + 1;
+}
+template <typename real>
+int PartitionQEq<real>::Local::spmv_grid() const
+{
+  return (owned - 1) / (QEQ_BLOCK_SIZE / QEQ_SPMV_LANES) + 1;
+}
+
+template <typename real>
+void PartitionQEq<real>::Local::reserve(const ForceFieldTyped<real>& f, int n)
+{
+  if (!scalars.size()) {
+    scalars.resize(24);
+    sbp.resize(f.sbp.size());
+    sbp.copy_from_host(f.sbp.data());
+    tbp.resize(f.tbp.size());
+    tbp.copy_from_host(f.tbp.data());
+    if (!f.lr_table.empty()) {
+      table.resize(f.lr_table.size());
+      table.copy_from_host(f.lr_table.data());
+    }
+    params.sbp = sbp.data();
+    params.tbp = tbp.data();
+    params.lr_table = table.data();
+    params.ctrl = f.ctrl;
+    params.num_ff_types = f.num_ff_types;
+    params.num_gpumd_types = f.num_gpumd_types;
+    std::copy_n(f.type_map, MAX_GPUMD_TYPES, params.type_map);
+  }
+  if (nn.size() < size_t(owned)) {
+    const size_t rows = owned;
+    nn.resize(rows);
+    nbr.resize(rows * f.ctrl.max_nbrs);
+    val.resize(rows * f.ctrl.max_nbrs);
+    diag.resize(rows);
+    inv.resize(rows);
+    r_s.resize(rows);
+    r_t.resize(rows);
+    z_s.resize(rows);
+    z_t.resize(rows);
+    q_s.resize(rows);
+    q_t.resize(rows);
+    history.resize(rows * 2 * QEQ_HIST_LEN);
+  }
+  if (s.size() < size_t(n)) {
+    s.resize(n);
+    t.resize(n);
+    d_s.resize(n);
+    d_t.resize(n);
+    charge.resize(n);
+    exported.resize(n);
+  }
+}
+
+template <typename real>
+void PartitionQEq<real>::migrate(Partition::Step& step, bool save, const int* order)
+{
+  CHECK(gpuSetDevice(0));
+  const size_t fields = 2 * QEQ_HIST_LEN;
+  if (saved_.size() < atoms_ * fields)
+    saved_.resize(atoms_ * fields);
+  auto transfer = step.transfer(save);
+  for (int p = transfer.first(); p >= 0; p = transfer.next(p)) {
+    auto& d = transfer.data(p);
+    auto& a = local_[p];
+    if (!a.owned)
+      continue;
+    const size_t bytes = a.owned * fields * sizeof(real);
+    if (d.device && d.buffer.size() * sizeof(double) < bytes)
+      PRINT_INPUT_ERROR("Insufficient partition buffer for QEq history.");
+    real* packed = d.device ? reinterpret_cast<real*>(d.buffer.data()) : a.history.data();
+    if (save && d.device) {
+      CHECK(gpuSetDevice(d.device));
+      d.receive(packed, a.history.data(), bytes);
+      d.wait_local();
+    }
+    if (save) {
+      remap_history<real, true><<<a.grid(), QEQ_BLOCK_SIZE, 0, d.transfer>>>(
+        a.owned, atoms_, a.offset, order, packed, saved_.data());
+      GPU_CHECK_KERNEL
+    } else {
+      remap_history<real, false><<<a.grid(), QEQ_BLOCK_SIZE, 0, d.transfer>>>(
+        a.owned, atoms_, a.offset, order, packed, saved_.data());
+      GPU_CHECK_KERNEL
+      if (d.device) {
+        d.wait_local();
+        d.send(a.history.data(), packed, bytes);
+      }
+    }
+  }
+}
+
+template <typename real>
+void PartitionQEq<real>::prepare(Partition::Step& step)
+{
+  if (parts_ && parts_ != step.num_partitions())
+    PRINT_INPUT_ERROR("QEq partition count changed.");
+  if (parts_ && step.stream(0) != local_[0].stream)
+    PRINT_INPUT_ERROR("QEq partition instance changed.");
+  if (generation_ == step.generation() && parts_)
+    return;
+  if (atoms_ != step.num_atoms())
+    history_ = 0;
+  if (history_)
+    migrate(step, true, order_.data());
+  atoms_ = step.num_atoms();
+  parts_ = step.num_partitions();
+  generation_ = step.generation();
+  comm_.prepare(step);
+  for (int p = 0; p < parts_; p++) {
+    const auto& layout = step.layout(p);
+    auto& a = local_[p];
+    a.owned = layout.num_owned();
+    a.offset = layout.owned.global_offset;
+    a.stream = step.stream(p);
+    if (!a.owned)
+      continue;
+    CHECK(gpuSetDevice(step.device(p)));
+    a.reserve(f_, layout.num_local());
+    if (!history_)
+      a.history.fill_async(real(0), a.stream);
+  }
+  CHECK(gpuSetDevice(0));
+  if (history_)
+    migrate(step, false, step.order());
+  if (step.order()) {
+    if (order_.size() != size_t(atoms_))
+      order_.resize(atoms_);
+    order_.copy_from_device(step.order());
+  }
+}
+
+template <typename real>
+void PartitionQEq<real>::read(double* result, int start, int count)
+{
+  auto& r = local_[comm_.root()];
+  r.select();
+  CHECK(gpuMemcpyAsync(
+    result, r.scalars.data() + start, sizeof(double) * count, gpuMemcpyDeviceToHost, r.stream));
+  CHECK(gpuStreamSynchronize(r.stream));
+}
+
+template <typename real>
+QEqResult PartitionQEq<real>::solve(Partition::Step& step, const Box& box)
+{
+  prepare(step);
+  real *s[limit]{}, *t[limit]{}, *ds[limit]{}, *dt[limit]{};
+  double* fields[limit]{};
+  for (int p = 0; p < parts_; ++p) {
+    auto& a = local_[p];
+    if (!a.owned)
+      continue;
+    const auto view = step.local(p);
+    const auto& nb = view.neighbors;
+    const size_t stride = view.atoms.position.size() / 3;
+    const double* x = view.atoms.position.data();
+    s[p] = a.s.data();
+    t[p] = a.t.data();
+    ds[p] = a.d_s.data();
+    dt[p] = a.d_t.data();
+    fields[p] = a.scalars.data();
+    a.scalars.fill_async(0.0, a.stream);
+    gpu_qeq_build_H_and_init<real><<<a.grid(), QEQ_BLOCK_SIZE, 0, a.stream>>>(
+      a.params,
+      a.owned,
+      box,
+      history_,
+      nb.stride(),
+      nb.NN.data(),
+      nb.NL.data(),
+      view.atoms.type.data(),
+      x,
+      x + stride,
+      x + 2 * stride,
+      a.history.data(),
+      a.t_history(),
+      a.nn.data(),
+      a.nbr.data(),
+      a.val.data(),
+      a.diag.data(),
+      a.inv.data(),
+      s[p],
+      t[p],
+      fields[p]);
+    GPU_CHECK_KERNEL
+  }
+  const auto& ctrl = f_.ctrl;
+  comm_.exchange(s, t);
+  for (int p = 0; p < parts_; ++p) {
+    auto& a = local_[p];
+    if (!a.owned)
+      continue;
+    const auto view = step.local(p);
+    gpu_qeq_dual_init_res<real><<<a.spmv_grid(), QEQ_BLOCK_SIZE, 0, a.stream>>>(
+      a.params,
+      a.owned,
+      ctrl.max_nbrs,
+      view.atoms.type.data(),
+      a.nn.data(),
+      a.nbr.data(),
+      a.val.data(),
+      a.diag.data(),
+      a.inv.data(),
+      s[p],
+      t[p],
+      a.r_s.data(),
+      a.r_t.data(),
+      a.z_s.data(),
+      a.z_t.data(),
+      ds[p],
+      dt[p],
+      fields[p]);
+    GPU_CHECK_KERNEL
+  }
+  comm_.sum(fields, 0, SC_BANK_BASE + 2);
+  QEqResult result{};
+  const double tol2 = double(ctrl.qeq_tol) * double(ctrl.qeq_tol);
+  for (int iter = 0; iter < ctrl.qeq_maxiter; iter++) {
+    const int bank = iter & 1, next = bank ^ 1;
+    comm_.exchange(ds, dt);
+    for (int p = 0; p < parts_; ++p) {
+      auto& a = local_[p];
+      if (!a.owned)
+        continue;
+      a.select();
+      gpu_qeq_dual_matvec_dot<real><<<a.spmv_grid(), QEQ_BLOCK_SIZE, 0, a.stream>>>(
+        a.owned,
+        ctrl.max_nbrs,
+        bank,
+        next,
+        a.nn.data(),
+        a.nbr.data(),
+        a.val.data(),
+        a.diag.data(),
+        ds[p],
+        dt[p],
+        a.q_s.data(),
+        a.q_t.data(),
+        fields[p]);
+      GPU_CHECK_KERNEL
+    }
+    comm_.sum(fields, sc_idx(bank, SC_OFF_DQ_S), 2);
+    for (int p = 0; p < parts_; ++p) {
+      auto& a = local_[p];
+      if (!a.owned)
+        continue;
+      a.select();
+      gpu_qeq_dual_update_xr_dot<real><<<a.grid(), QEQ_BLOCK_SIZE, 0, a.stream>>>(
+        a.owned,
+        bank,
+        next,
+        a.inv.data(),
+        ds[p],
+        dt[p],
+        a.q_s.data(),
+        a.q_t.data(),
+        s[p],
+        t[p],
+        a.r_s.data(),
+        a.r_t.data(),
+        a.z_s.data(),
+        a.z_t.data(),
+        fields[p]);
+      GPU_CHECK_KERNEL
+    }
+    const bool check = (iter + 1) % ctrl.qeq_check_freq == 0 || iter + 1 == ctrl.qeq_maxiter;
+    comm_.sum(fields, sc_idx(next, SC_OFF_SIG_S), check ? 6 : 2);
+    if (check) {
+      double h[20];
+      read(h, 0, 20);
+      const double rs = h[sc_idx(next, SC_OFF_RN_S2)], rt = h[sc_idx(next, SC_OFF_RN_T2)];
+      const double bs = h[SC_BN_S2], bt = h[SC_BN_T2];
+      if (
+        !std::isfinite(rs) || !std::isfinite(rt) || !std::isfinite(bs) || !std::isfinite(bt) ||
+        bt != atoms_)
+        PRINT_INPUT_ERROR("Partition QEq invalid global residual or atom count.");
+      result.residual_s = bs < 1.e-30 ? 0.0 : std::sqrt(rs / bs);
+      result.residual_t = std::sqrt(rt / bt);
+      if ((bs < 1.e-30 || rs <= tol2 * bs) && rt <= tol2 * bt) {
+        result.iterations = iter + 1;
+        break;
+      }
+    }
+    for (int p = 0; p < parts_; ++p) {
+      auto& a = local_[p];
+      if (!a.owned)
+        continue;
+      a.select();
+      gpu_qeq_dual_update_d<real><<<a.grid(), QEQ_BLOCK_SIZE, 0, a.stream>>>(
+        a.owned, bank, next, a.z_s.data(), a.z_t.data(), ds[p], dt[p], fields[p]);
+      GPU_CHECK_KERNEL
+    }
+  }
+  if (!result.iterations) {
+    char msg[256];
+    std::snprintf(
+      msg,
+      sizeof(msg),
+      "Partition QEq failed after %d iterations (s=%.3e, t=%.3e, tol=%.3e).",
+      ctrl.qeq_maxiter,
+      result.residual_s,
+      result.residual_t,
+      double(ctrl.qeq_tol));
+    PRINT_INPUT_ERROR(msg);
+  }
+  for (int p = 0; p < parts_; ++p) {
+    auto& a = local_[p];
+    if (!a.owned)
+      continue;
+    a.select();
+    gpu_qeq_push_hist_and_sum<real><<<a.grid(), QEQ_BLOCK_SIZE, 0, a.stream>>>(
+      a.owned, s[p], t[p], a.history.data(), a.t_history(), fields[p]);
+    GPU_CHECK_KERNEL
+  }
+  comm_.sum(fields, SC_SUM_S, 2);
+  double sums[2];
+  read(sums, SC_SUM_S, 2);
+  if (!std::isfinite(sums[0]) || !std::isfinite(sums[1]) || std::fabs(sums[1]) <= 1.e-30)
+    PRINT_INPUT_ERROR("Partition QEq cannot enforce neutrality.");
+  result.sum_t = sums[1];
+  history_ = std::min(history_ + 1, QEQ_HIST_LEN);
+  const real u = real(sums[0] / sums[1]);
+  comm_.exchange(s, t);
+  for (int p = 0; p < parts_; p++) {
+    auto& a = local_[p];
+    if (!a.owned)
+      continue;
+    a.select();
+    const int n = comm_.field_count(p);
+    gpu_qeq_combine_charges<real><<<(n - 1) / QEQ_BLOCK_SIZE + 1, QEQ_BLOCK_SIZE, 0, a.stream>>>(
+      n, u, s[p], t[p], a.charge.data(), a.exported.data());
+    GPU_CHECK_KERNEL
+  }
+  CHECK(gpuSetDevice(0));
+  return result;
+}
+
+template class PartitionQEq<float>;
+template class PartitionQEq<double>;
+
+template QEqResult
+ReaxFFEngine<float>::compute_charges(Box&, const GPU_Vector<int>&, const GPU_Vector<double>&);
+template QEqResult
+ReaxFFEngine<double>::compute_charges(Box&, const GPU_Vector<int>&, const GPU_Vector<double>&);
+template QEqResult ReaxFFEngine<float>::solve_qeq(
   Box&,
   const GPU_Vector<int>&,
   const GPU_Vector<double>&,
   const GPU_Vector<int>&,
   const GPU_Vector<int>&);
-template void ReaxFFEngine<double>::solve_qeq(
+template QEqResult ReaxFFEngine<double>::solve_qeq(
   Box&,
   const GPU_Vector<int>&,
   const GPU_Vector<double>&,

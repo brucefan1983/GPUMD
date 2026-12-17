@@ -26,7 +26,6 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "force/neighbor.cuh"
 #include "sw.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -61,11 +60,13 @@ static bool are_params_consistent(const double a, const double b, const double t
   return std::fabs(a - b) <= tol * scale;
 }
 
-SW::SW(FILE* fid, int num_of_types, const int num_atoms)
+SW::SW(const Partition& partition, FILE* fid, int num_of_types)
 {
   if (num_of_types < 1) {
     PRINT_INPUT_ERROR("Number of types for SW potential must be >= 1.");
   }
+
+  partition.print_info("SW");
 
   num_types_ = num_of_types;
   printf("Use SW (%d-element) potential with element(s):", num_types_);
@@ -274,16 +275,15 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
     PRINT_INPUT_ERROR("Cutoff radius for SW potential must be > 0.");
   }
 
-  neighbor_manager_.initialize_auto(rc, num_atoms);
-  NN_.resize(num_atoms);
-
-  pair_params_.resize(num_types2 * NUM_PAIR_PARAMS);
-  pair_params_.copy_from_host(cpu_pair_params.data());
-  triplet_params_.resize(num_types3 * NUM_TRIPLET_PARAMS);
-  triplet_params_.copy_from_host(cpu_triplet_params.data());
+  for (int p = 0; p < partition.num_partitions(); ++p) {
+    partition.set_device(p);
+    pair_params_[p].resize(cpu_pair_params.size());
+    pair_params_[p].copy_from_host(cpu_pair_params.data());
+    triplet_params_[p].resize(cpu_triplet_params.size());
+    triplet_params_[p].copy_from_host(cpu_triplet_params.data());
+  }
+  partition.set_device(0);
 }
-
-SW::~SW() = default;
 
 // two-body part of the SW potential: returns p2 = phi_2(d12) and f2 = (1/d12) * d(phi_2)/d(d12)
 static __device__ void find_p2_and_f2(
@@ -330,7 +330,8 @@ static __device__ void find_p2_and_f2(
 
 // find the partial forces dU_i/dr_ij
 static __global__ void gpu_find_force_sw_partial(
-  const size_t number_of_particles,
+  const int num_centers,
+  const size_t stride,
   const Box box,
   const int num_types,
   const double* __restrict__ pair_params,
@@ -348,7 +349,7 @@ static __global__ void gpu_find_force_sw_partial(
 {
   const int num_types2 = num_types * num_types;
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
-  if (n1 < number_of_particles) {
+  if (n1 < num_centers) {
     const int neighbor_number = g_neighbor_number[n1];
     const int type1 = g_type[n1];
     const double x1 = LDG(g_x, n1);
@@ -357,7 +358,7 @@ static __global__ void gpu_find_force_sw_partial(
     double potential_energy = 0.0;
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      const size_t index = i1 * number_of_particles + n1;
+      const size_t index = i1 * stride + n1;
       const int n2 = g_neighbor_list[index];
       const int type2 = g_type[n2];
       double x12 = g_x[n2] - x1;
@@ -404,7 +405,7 @@ static __global__ void gpu_find_force_sw_partial(
 
       // three-body part
       for (int i2 = 0; i2 < neighbor_number; ++i2) {
-        const int n3 = g_neighbor_list[n1 + number_of_particles * i2];
+        const int n3 = g_neighbor_list[n1 + stride * i2];
         if (n3 == n2) {
           continue;
         }
@@ -459,67 +460,39 @@ static __global__ void gpu_find_force_sw_partial(
   }
 }
 
-// Find force and related quantities for the SW potential (A wrapper)
-void SW::compute(
-  const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>&,
-  const float)
+PartitionRequirements SW::partition_requirements(const Box& box) const
 {
-  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
-    PRINT_INPUT_ERROR("Cannot use small box for SW.");
-  }
-  const size_t stride = number_of_atoms;
-  if (NN_.size() != stride) {
-    neighbor_manager_.initialize_auto(rc, number_of_atoms);
-    NN_.resize(stride);
-  }
-  neighbor_manager_.update(number_of_atoms, box, position_per_atom);
+  return PartitionRequirements::large_box(box, rc, 2, "SW");
+}
 
-  const size_t slots = neighbor_manager_.get_candidate_NL().size();
-  if (NL_.size() != slots) {
-    NL_.resize(slots);
-    f12x_.resize(slots);
-    f12y_.resize(slots);
-    f12z_.resize(slots);
-  }
-  neighbor_manager_.find_local_neighbor(number_of_atoms, rc, box, position_per_atom, NN_, NL_);
+void SW::compute_local(int p, const LocalPartition& local, const Box& box, int, float)
+{
+  auto& data = data_[p];
+  data.find_neighbors(local, box, rc);
+  const auto& atoms = local.atoms;
+  const int num_centers = local.layout.num_centers();
+  const int grid_size = (num_centers - 1) / BLOCK_SIZE_FORCE + 1;
+  const size_t local_stride = atoms.position_stride();
+  const double* position = atoms.position.data();
 
-  // step 1: calculate the partial forces
-  const int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
-  gpu_find_force_sw_partial<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    stride,
+  gpu_find_force_sw_partial<<<grid_size, BLOCK_SIZE_FORCE, 0, local.stream>>>(
+    num_centers,
+    local.neighbors.stride(),
     box,
     num_types_,
-    pair_params_.data(),
-    triplet_params_.data(),
-    NN_.data(),
-    NL_.data(),
-    type.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + stride,
-    position_per_atom.data() + 2 * stride,
-    potential_per_atom.data(),
-    f12x_.data(),
-    f12y_.data(),
-    f12z_.data());
+    pair_params_[p].data(),
+    triplet_params_[p].data(),
+    data.NN.data(),
+    data.NL.data(),
+    atoms.type.data(),
+    position,
+    position + local_stride,
+    position + 2 * local_stride,
+    atoms.potential.data(),
+    data.f12x.data(),
+    data.f12y.data(),
+    data.f12z.data());
   GPU_CHECK_KERNEL
 
-  // step 2: calculate force and related quantities
-  find_properties_many_body(
-    number_of_atoms,
-    box,
-    NN_.data(),
-    NL_.data(),
-    f12x_.data(),
-    f12y_.data(),
-    f12z_.data(),
-    position_per_atom,
-    force_per_atom,
-    virial_per_atom);
+  data.find_properties(local, box);
 }

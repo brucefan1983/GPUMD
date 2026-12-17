@@ -20,7 +20,6 @@ Major contributors:
   Zheyong Fan: Original Lennard-Jones implementation.
 ------------------------------------------------------------------------------*/
 
-#include "force/neighbor.cuh"
 #include "lj.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -28,15 +27,17 @@ Major contributors:
 // best block size here: 128
 #define BLOCK_SIZE_FORCE 128
 
-LJ::LJ(FILE* fid, int num_types, int num_atoms)
+LJ::LJ(const Partition& partition, FILE* fid, int num_types)
 {
+  partition.print_info("LJ");
+
   printf("Use %d-element LJ potential with elements:\n", num_types);
-  if (!(num_types >= 1 && num_types <= MAX_TYPE)) {
+  if (!(num_types >= 1 && num_types <= LJ_Para::max_types)) {
     PRINT_INPUT_ERROR("Incorrect number of LJ parameters.\n");
   }
   for (int n = 0; n < num_types; ++n) {
     char atom_symbol[10];
-    int count = fscanf(fid, "%s", atom_symbol);
+    int count = fscanf(fid, "%9s", atom_symbol);
     PRINT_SCANF_ERROR(count, 1, "Reading error for LJ potential.");
     printf(" %s", atom_symbol);
   }
@@ -56,11 +57,7 @@ LJ::LJ(FILE* fid, int num_types, int num_atoms)
         rc = cutoff;
     }
   }
-
-  neighbor_manager_.initialize_auto(rc, num_atoms);
 }
-
-LJ::~LJ() = default;
 
 // get U_ij and (d U_ij / d r_ij) / r_ij (the LJ potential)
 static __device__ void find_p2_and_f2(float s6e4, float s12e4, float d12sq, float& p2, float& f2)
@@ -74,7 +71,9 @@ static __device__ void find_p2_and_f2(float s6e4, float s12e4, float d12sq, floa
 // force evaluation kernel
 static __global__ void gpu_find_force(
   LJ_Para lj,
-  const int number_of_particles,
+  const int num_owned,
+  const size_t neighbor_stride,
+  const size_t result_stride,
   const Box box,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
@@ -103,7 +102,7 @@ static __global__ void gpu_find_force(
   float s_szy = 0.0f;                             // virial_stress_zy
   float s_szz = 0.0f;                             // virial_stress_zz
 
-  if (n1 < number_of_particles) {
+  if (n1 < num_owned) {
     int neighbor_number = g_neighbor_number[n1];
     int type1 = g_type[n1];
     double x1 = g_x[n1];
@@ -111,7 +110,7 @@ static __global__ void gpu_find_force(
     double z1 = g_z[n1];
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      int n2 = g_neighbor_list[n1 + static_cast<size_t>(number_of_particles) * i1];
+      int n2 = g_neighbor_list[n1 + neighbor_stride * i1];
       int type2 = g_type[n2];
 
       float x12 = g_x[n2] - x1;
@@ -159,56 +158,48 @@ static __global__ void gpu_find_force(
     // xx xy xz    0 3 4
     // yx yy yz    6 1 5
     // zx zy zz    7 8 2
-    g_virial[n1 + 0 * number_of_particles] += s_sxx;
-    g_virial[n1 + 1 * number_of_particles] += s_syy;
-    g_virial[n1 + 2 * number_of_particles] += s_szz;
-    g_virial[n1 + 3 * number_of_particles] += s_sxy;
-    g_virial[n1 + 4 * number_of_particles] += s_sxz;
-    g_virial[n1 + 5 * number_of_particles] += s_syz;
-    g_virial[n1 + 6 * number_of_particles] += s_syx;
-    g_virial[n1 + 7 * number_of_particles] += s_szx;
-    g_virial[n1 + 8 * number_of_particles] += s_szy;
+    g_virial[n1 + 0 * result_stride] += s_sxx;
+    g_virial[n1 + 1 * result_stride] += s_syy;
+    g_virial[n1 + 2 * result_stride] += s_szz;
+    g_virial[n1 + 3 * result_stride] += s_sxy;
+    g_virial[n1 + 4 * result_stride] += s_sxz;
+    g_virial[n1 + 5 * result_stride] += s_syz;
+    g_virial[n1 + 6 * result_stride] += s_syx;
+    g_virial[n1 + 7 * result_stride] += s_szx;
+    g_virial[n1 + 8 * result_stride] += s_szy;
 
     g_potential[n1] += s_pe;
   }
 }
 
-// Find force and related quantities for pair potentials (A wrapper)
-void LJ::compute(
-  const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>&,
-  const float)
+PartitionRequirements LJ::partition_requirements(const Box& box) const
 {
-  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
+  return PartitionRequirements::large_box(box, rc, 1, "LJ");
+}
 
-  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
-    PRINT_INPUT_ERROR("Cannot use small box for LJ.");
-  }
-  neighbor_manager_.update(number_of_atoms, box, position_per_atom);
-
-  const GPU_Vector<int>& NN = neighbor_manager_.get_candidate_NN();
-  const GPU_Vector<int>& NL = neighbor_manager_.get_candidate_NL();
-
-  gpu_find_force<<<grid_size, BLOCK_SIZE_FORCE>>>(
+void LJ::compute_local(int, const LocalPartition& local, const Box& box, int, float)
+{
+  const AtomArrays& atoms = local.atoms;
+  const int num_owned = local.layout.num_owned();
+  const size_t local_stride = atoms.position_stride();
+  const size_t result_stride = atoms.result_stride();
+  const int grid_size = (num_owned - 1) / BLOCK_SIZE_FORCE + 1;
+  gpu_find_force<<<grid_size, BLOCK_SIZE_FORCE, 0, local.stream>>>(
     lj_para_,
-    number_of_atoms,
+    num_owned,
+    local.neighbors.stride(),
+    result_stride,
     box,
-    NN.data(),
-    NL.data(),
-    type.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + number_of_atoms,
-    position_per_atom.data() + number_of_atoms * 2,
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + 2 * number_of_atoms,
-    virial_per_atom.data(),
-    potential_per_atom.data());
+    local.neighbors.NN.data(),
+    local.neighbors.NL.data(),
+    atoms.type.data(),
+    atoms.position.data(),
+    atoms.position.data() + local_stride,
+    atoms.position.data() + 2 * local_stride,
+    atoms.force.data(),
+    atoms.force.data() + result_stride,
+    atoms.force.data() + 2 * result_stride,
+    atoms.virial.data(),
+    atoms.potential.data());
   GPU_CHECK_KERNEL
 }

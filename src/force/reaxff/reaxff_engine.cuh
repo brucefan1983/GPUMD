@@ -31,6 +31,9 @@ namespace reaxff
 {
 
 template <typename real>
+class PartitionReaxFF;
+
+template <typename real>
 class ReaxFFEngine
 {
 public:
@@ -52,7 +55,18 @@ public:
 
   GPU_Vector<float>& get_charge_reference() { return charge_float_; }
 
+  const GPU_Vector<real>& charge() const { return charge_; }
+
+  QEqResult
+  compute_charges(Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position);
+
 private:
+  friend class PartitionReaxFF<real>;
+  explicit ReaxFFEngine(const ForceFieldHost& ff_host);
+  gpuStream_t stream_ = 0;
+  GPU_Vector<int> global_id_;
+  real max_bo_distance_ = real(0);
+  void allocate_force_buffers(int num_atoms);
   double rc_ = 10.0;
   int num_atoms_ = 0;
   bool has_torsions_ = true;
@@ -109,7 +123,7 @@ private:
   void upload_parameters();
   void allocate_buffers(int num_atoms);
 
-  void solve_qeq(
+  QEqResult solve_qeq(
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
@@ -136,7 +150,9 @@ private:
     const GPU_Vector<int>& NL,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
+    GPU_Vector<double>& virial,
+    int owned,
+    const real* charge);
 };
 
 } // namespace reaxff

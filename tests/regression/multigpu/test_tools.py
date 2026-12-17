@@ -41,15 +41,18 @@ if os.environ.get('NEP_TEST_EMULATOR_FAIL'):
     raise SystemExit(127)
 gpus = len(os.environ.get('HIP_VISIBLE_DEVICES', os.environ.get('CUDA_VISIBLE_DEVICES', '0')).split(','))
 print('number of GPUs =', gpus)
-partitions = 3 if Path(__file__).name.endswith('_zheyong') else gpus
-if partitions > 1:
-    print('Try to use %d GPUs for the NEP part.' % partitions)
+partitioned = Path(__file__).name.endswith('_zheyong')
+if partitioned:
+    partitions = int(os.environ.get('GPUMD_ZHEYONG_PARTITIONS', '3'))
+    print('Using %d logical NEP partition%s on GPU 0.' % (partitions, '' if partitions == 1 else 's'))
+elif 'GPUMD_ZHEYONG_PARTITIONS' in os.environ:
+    raise SystemExit(2)
 lines = Path('model.xyz').read_text().splitlines()
 box = re.search(r'Lattice="([^"]+)"', lines[1]).group(1)
 atoms = [line.split() for line in lines[2:]]
 if 'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3:group:I:1' in lines[1]:
     atoms = [a[:4] + a[5:8] + [a[4], a[8]] for a in atoms]
-dt, t = .05, 0.
+dt, t = 0., 0.
 dumps, thermo, restart = [], 0, 0
 
 def xyz(path, chosen, time, is_restart=False, positions_only=False):
@@ -104,17 +107,18 @@ for line in Path('run.in').read_text().splitlines():
             if restart and step % restart == 0:
                 xyz('restart.xyz', atoms, t, is_restart=True)
         print('Run %d steps.' % steps)
-        elapsed = .02 if partitions == 3 else .01
+        elapsed = .02 if partitioned else .01
         print('Time used for this run = %g second.' % elapsed)
         print('Speed of this run = %g atom*step/second.' % (len(atoms) * steps / elapsed))
         dumps, thermo, restart = [], 0, 0
 '''
 
 
-def timing(build='single', rates=(100, 2000), steps=(10, 100), atoms=10):
+def timing(build='single', rates=(100, 2000), steps=(10, 100), atoms=10, partitions=3):
     text = 'number of GPUs = 1\n'
     if build == 'zheyong':
-        text += 'Try to use 3 GPUs for the NEP part.\n'
+        noun = 'partition' if partitions == 1 else 'partitions'
+        text += 'Using {} logical NEP {} on GPU 0.\n'.format(partitions, noun)
     for steps_i, rate in zip(steps, rates):
         text += ('Run {} steps.\nTime used for this run = {} second.\n'
                  'Speed of this run = {} atom*step/second.\n').format(steps_i, atoms * steps_i / rate, rate)
@@ -180,6 +184,133 @@ class ToolTests(unittest.TestCase):
             self.assertNotIn('dump_xyz', text)
             self.assertTrue(text.endswith('dump_thermo 100\nrun 100\n'))
 
+    def test_daily_and_stage(self):
+        self.assertEqual(cases.DT, 0.5)
+        self.assertEqual(len(cases.DAILY), 16)
+        self.assertEqual(len({name for name, _, _ in cases.DAILY}), len(cases.DAILY))
+        self.assertEqual({p for _, p, _ in cases.DAILY}, {1, 2, 3, 4, 8})
+        self.assertEqual([n for _, _, n in cases.STAGE], [1000, 1000, 10000, 1])
+        self.assertEqual(sum(n == 100 for _, _, n in cases.DAILY), 5)
+        for name, p, steps in cases.DAILY + cases.STAGE:
+            if name == 'models':
+                continue
+            text, spec = cases.correctness(name, p, steps)
+            dt = 0 if name == 'fixed_water' else .5
+            self.assertEqual(float(text.splitlines()[1].split()[1]), dt)
+            self.assertEqual(sum(spec['steps']), steps)
+            self.assertEqual(list(map(int, re.findall(r'^run (\d+)$', text, re.M))), spec['steps'])
+            if spec['times']:
+                self.assertEqual(spec['times'][-1], steps * dt)
+            if name == 'multi_run':
+                self.assertEqual(spec['times'], [2.5, 7.5, 10.])
+            if name == 'water':
+                self.assertTrue(spec['recheck'])
+            if name == 'water_migration':
+                self.assertEqual(spec['samples'], 1000)
+                self.assertEqual(len(spec['times']), 10)
+        for phase in cases.PERFORMANCE:
+            self.assertIn('time_step 0.5\n', cases.performance(phase))
+
+    def test_no_accidental_sweep(self):
+        flags = ['--single', sys.executable, '--zheyong', sys.executable]
+        self.assertEqual(runner.arguments(flags).mode, 'daily')
+        for mode in ('daily', 'stage'):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                runner.arguments(flags + ['--mode', mode, '--partitions', '1', '2'])
+            with patch.object(runner.Runner, 'planned_case', return_value=True) as perform, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(runner.main(flags + ['--mode', mode]), 0)
+                plan = cases.DAILY if mode == 'daily' else cases.STAGE
+                self.assertEqual([c.args for c in perform.call_args_list],
+                                 [(name, steps) for name, _, steps in plan])
+        with patch.object(runner.Runner, 'planned_case', side_effect=[True, False]) as perform, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runner.main(flags), 1)
+            self.assertEqual(perform.call_count, 2)
+
+    def test_boundary_cases_trigger_at_sampled_steps(self):
+        for name, p, steps in cases.DAILY:
+            if name not in ('slab_x', 'slab_z', 'activation'):
+                continue
+            _, spec = cases.correctness(name, p, steps)
+            state = cases.activation(p) if name == 'activation' else cases.slab(spec['axis'], p)
+            model = self.root / (name + '.xyz')
+            cases.write_state(model, state)
+            initial = cases.only_frame(model)
+            data = initial['data']
+            frames = []
+            for t in spec['times']:
+                pos = [x + t * v for x, v in zip(data['pos'], data['vel'])]
+                frames.append({'data': {'unwrapped_position': pos}})
+            checks.check_boundaries(initial, frames, spec)
+            with self.assertRaises(checks.CheckError):
+                checks.check_boundaries(initial, [frames[0], frames[0]], spec)
+
+    def test_long_water_requires_actual_migration(self):
+        _, spec = cases.correctness('water_migration', 3, 10000)
+        self.tiny['box'][0][0] = 90
+        self.tiny['atoms'][0][1][0] = 27.
+        self.tiny['atoms'][1][1][0] = 89.
+        model = self.root / 'migration.xyz'
+        cases.write_state(model, self.tiny)
+        initial = cases.only_frame(model)
+        frames = [{'data': {'unwrapped_position': [29 + i, 0, 0, 91 + i, 0, 0]}}
+                  for i in (0, 90)]
+        with contextlib.redirect_stdout(io.StringIO()):
+            checks.check_boundaries(initial, frames, spec)
+        with self.assertRaises(checks.CheckError):
+            checks.check_boundaries(initial, [frames[0], frames[0]], spec)
+        counts = checks.check_migration(90, 3, [-63, 89], [-61, 91])
+        self.assertEqual(counts['crossing_atoms']['count'], 1)
+        self.assertEqual(counts['pbc_crossing_atoms']['count'], 1)
+
+    def test_snapshot_is_sensitive_to_coordinates_and_all_force_outputs(self):
+        sample, _, _ = self.sample()
+        reference = self.root / 'reference'
+        reference.mkdir()
+        dst = reference / 'state.xyz'
+        for field in ('pos', 'force', 'potential', 'virial'):
+            dst.write_text((sample / 'state.xyz').read_text())
+            self.rewrite_xyz(dst, lambda frames: frames.pop(0))
+            self.assertEqual(runner.assess(checks.compare_snapshot, sample, reference)[0], 'PASS')
+            self.rewrite_xyz(dst, lambda frames: frames[0]['data'][field].__setitem__(0, 99.))
+            self.assertEqual(runner.assess(checks.compare_snapshot, sample, reference)[0], 'FAIL')
+
+    def test_stage_reuses_one_reference(self):
+        binaries = [self.executable(n) for n in ('emulator', 'emulator_zheyong')]
+        args = runner.arguments(['--single', str(binaries[0]), '--zheyong', str(binaries[1])])
+        with patch.object(cases, 'water', return_value=self.tiny), contextlib.redirect_stdout(io.StringIO()):
+            r = runner.Runner(self.root, args, None)
+            self.assertTrue(r.fixed_water())
+        self.assertEqual(len(list(self.root.glob('*/single/run.log'))), 1)
+        self.assertEqual(len(list(self.root.glob('*/zheyong/run.log'))), 5)
+        for path in self.root.glob('*/*/run.in'):
+            self.assertIn('time_step 0\n', path.read_text())
+
+    def test_unwrapped_water_and_box_checks(self):
+        box = [30, 0, 0, 0, 30, 0, 0, 0, 30]
+        data = {'pos': [1, 2, 3], 'unwrapped_position': [31, 2, -27]}
+        checks.check_water_images(data, box)
+        data['unwrapped_position'][0] += .1
+        with self.assertRaises(checks.CheckError):
+            checks.check_water_images(data, box)
+        model = self.root / 'box.xyz'
+        cases.write_state(model, self.tiny)
+        initial = cases.only_frame(model)
+        _, spec = cases.correctness('npt', 8, 100)
+        frame = {'meta': dict(initial['meta']), 'data': data}
+        with self.assertRaises(checks.CheckError):
+            checks.check_boundaries(initial, [frame], spec)
+        frame['meta']['lattice'] = '31 0 0 0 30 0 0 0 30'
+        checks.check_boundaries(initial, [frame], spec)
+
+    def test_multi_model_log_count(self):
+        record = timing('zheyong', partitions=2)
+        with self.assertRaises(checks.CheckError):
+            runner.log_rates(record, 'zheyong', [10, 100], 2, 2)
+        runner.log_rates(record + 'Using 2 logical NEP partitions on GPU 0.\n',
+                         'zheyong', [10, 100], 2, 2)
+
     def test_numerical_bounds_are_preserved(self):
         self.assertEqual(checks.TOLERANCES, {
             'pos': (2e-5, 0), 'unwrapped_position': (2e-5, 0), 'vel': (2e-5, 0),
@@ -199,6 +330,46 @@ class ToolTests(unittest.TestCase):
             crystal = cases.crystal(axis=axis)
             self.assertEqual(len(crystal['atoms']), 9216)
             self.assertGreaterEqual(int(crystal['box'][axis][axis] / 3) // 3, 10)
+
+    def test_partition_geometry_and_migration(self):
+        base = cases.water(runner.REPO, (1, 1, 1))
+        for count in (1, 2, 3, 4, 8):
+            with self.subTest(partitions=count):
+                for axis in range(3):
+                    solid = cases.crystal(axis=axis, partitions=count)
+                    self.assertGreaterEqual(int(solid['box'][axis][axis] / 3) // count, 10)
+                water = cases.water(runner.REPO, partitions=count)
+                self.assertGreaterEqual(int(water['box'][0][0] / 3) // count, 10)
+                tile = list(map(int, cases.performance('water', count).splitlines()[0].split()[1:]))
+                self.assertEqual(63 * math.prod(tile), 1102248)
+                self.assertGreaterEqual(int(base['box'][0][0] * tile[0] / 3) // count, 10)
+                migration = cases.crystal('migration', partitions=count)
+                _, spec = cases.correctness('migration', count)
+                self.assertEqual(spec['partitions'], count)
+                before = [a[1][0] for a in migration['atoms']]
+                after = [a[1][0] + a[2][0] * spec['times'][-1] for a in migration['atoms']]
+                checks.check_migration(migration['box'][0][0], count, before, after)
+        for before, after in (([.2], [-.2]), ([42.2], [41.8]), ([.2, 43.1], [-.2, 42.9])):
+            with self.assertRaises(checks.CheckError):
+                checks.check_migration(130, 3, before, after)
+
+    def test_one_partition_has_only_periodic_crossings(self):
+        # A complete domain can be shorter than eight bins along the chosen axis.
+        text, spec = cases.correctness('partial_pbc', 1)
+        self.assertIn('potential potential.txt y\n', text)
+        self.assertFalse(cases.crystal('partial_pbc', spec['axis'], 1)['pbc'][spec['axis']])
+        metrics = checks.check_migration(24, 1, [.1, 12.1], [-.1, 11.9])
+        self.assertEqual(metrics['crossing_atoms']['count'], 0)
+        self.assertEqual(metrics['pbc_crossing_atoms']['count'], 1)
+        with self.assertRaisesRegex(checks.CheckError, 'periodic boundary'):
+            checks.check_migration(24, 1, [12.1], [11.9])
+        with self.assertRaisesRegex(checks.CheckError, 'too small'):
+            checks.check_migration(24, 2, [.1, 12.1], [-.1, 11.9])
+
+    def test_migration_with_remainder_bins(self):
+        checks.check_migration(261, 8, [129.25, 260.75], [129.75, 261.25])
+        with self.assertRaisesRegex(checks.CheckError, 'internal slab boundary'):
+            checks.check_migration(261, 8, [128.75, 260.75], [129.25, 261.25])
 
     def test_xyz_aliases_and_malformed_records(self):
         frame = cases.only_frame(self.xyz('1\nProperties=forces:R:3:energy_atom:R:1:group:I:1\n1 2 3 4 0\n'))
@@ -244,11 +415,22 @@ class ToolTests(unittest.TestCase):
                    text.replace('= 2000 atom*step', '= nan atom*step'),
                    text.replace('= 2000 atom*step', '= 0 atom*step')]
             bad.append(timing('zheyong' if build == 'single' else 'single'))
-            bad.append(text.replace('Try to use 3 GPUs', 'Try to use 2 GPUs') if build == 'zheyong'
-                       else text + 'Try to use 2 GPUs for the NEP part.\n')
+            bad.append(text + 'Try to use 2 GPUs for the NEP part.\n')
             for log in bad:
                 with self.subTest(build=build, log=log), self.assertRaises(checks.CheckError):
                     runner.log_rates(log, build, [10, 100])
+
+    def test_log_partition_count_matches_request(self):
+        for count in (1, 2, 3, 4, 8):
+            text = timing('zheyong', partitions=count)
+            self.assertEqual(runner.log_rates(text, 'zheyong', [10, 100], count)[0], [100, 2000])
+            for bad in (timing('single'), timing('zheyong', partitions=count + 1),
+                        text.replace('GPU 0.', 'GPU 1.'),
+                        text + 'Using 3 logical NEP partitions on GPU 0.\n'):
+                with self.assertRaises(checks.CheckError):
+                    runner.log_rates(bad, 'zheyong', [10, 100], count)
+            with self.assertRaises(checks.CheckError):
+                runner.log_rates(text, 'single', [10, 100], count)
 
     def test_device_aliases_inherited_selection_and_invalid_masks(self):
         with patch.dict(os.environ, {'CUDA_VISIBLE_DEVICES': '4,5', 'HIP_VISIBLE_DEVICES': '2,3',
@@ -346,7 +528,7 @@ class ToolTests(unittest.TestCase):
             with self.assertRaises(checks.CheckError):
                 runner.rate_stats(rates)
 
-    def controller(self, mode, fail=False):
+    def controller(self, mode, fail=False, partitions=None):
         single, zheyong = self.executable('emulator'), self.executable('emulator_zheyong')
         potential = self.root / cases.POTENTIAL
         potential.parent.mkdir(parents=True, exist_ok=True)
@@ -365,7 +547,10 @@ class ToolTests(unittest.TestCase):
                 patch.object(cases, 'PERFORMANCE', {'solid': (2, 1, 1), 'water': (1, 2, 1)}), \
                 patch.dict(os.environ, {'NEP_TEST_EMULATOR_FAIL': '1' if fail else ''}), \
                 contextlib.redirect_stdout(output):
-            code = runner.main(['--single', str(single), '--zheyong', str(zheyong), '--mode', mode])
+            args = ['--single', str(single), '--zheyong', str(zheyong), '--mode', mode]
+            if partitions:
+                args += ['--partitions', *map(str, partitions)]
+            code = runner.main(args)
         self.assertTrue(created)
         self.assertTrue(all(not path.exists() for path in created))
         self.assertFalse((self.root / 'reports').exists())
@@ -379,6 +564,30 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(output.count('0.500x'), 2)
         self.assertNotIn('FAIL', output)
         self.assertNotIn('ERROR', output)
+
+    def test_controller_partition_selection(self):
+        with patch.dict(os.environ, {'GPUMD_ZHEYONG_PARTITIONS': '13'}):
+            code, output = self.controller('correctness', partitions=[1, 2, 3, 4, 8])
+        self.assertEqual(code, 0, output)
+        self.assertEqual(output.count('Correctness: PASS (8/8)'), 5)
+        self.assertIn('1 ZHEYONG partition on one physical GPU', output)
+        for count in (2, 3, 4, 8):
+            self.assertIn('{} ZHEYONG partitions'.format(count), output)
+        code, output = self.controller('performance', partitions=[8])
+        self.assertEqual(code, 0, output)
+        self.assertIn('Performance: COMPLETE', output)
+        self.assertEqual(output.count('0.500x'), 2)
+        for values in (['0'], ['2', '2'], ['4', '9'], ['2x'], []):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                runner.arguments(['--single', sys.executable, '--zheyong', sys.executable,
+                                  '--partitions', *values])
+
+    def test_controller_retains_earlier_failure(self):
+        with patch.object(runner.Runner, 'correctness', side_effect=[(False, 7, 8), (True, 8, 8)]):
+            code, output = self.controller('correctness', partitions=[2, 8])
+        self.assertEqual(code, 1)
+        self.assertIn('Correctness: FAIL (7/8)', output)
+        self.assertIn('Correctness: PASS (8/8)', output)
 
     def test_completed_performance_survives_later_system_failure(self):
         execute = runner.Runner.execute

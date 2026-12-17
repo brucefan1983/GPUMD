@@ -14,17 +14,16 @@
 */
 
 #include "model/box.cuh"
-#include "nep.cuh"
+#include "nep_common.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_utilities.cuh"
 
-template <bool use_temperature>
 static __global__ void find_descriptor_small_box(
   const float temperature,
-  NEP::ParaMB paramb,
-  NEP::ANN annmb,
+  NEP_Parameters::ParaMB paramb,
+  NEP_Parameters::ANN annmb,
   const int N,
   const int* g_NN_radial,
   const int* g_NL_radial,
@@ -49,7 +48,7 @@ static __global__ void find_descriptor_small_box(
 
     // get radial descriptors
     for (int i1 = 0; i1 < g_NN_radial[n1]; ++i1) {
-      int index = i1 * N + n1;
+      const size_t index = static_cast<size_t>(i1) * N + n1;
       int n2 = g_NL_radial[index];
       float r12[3] = {g_x12_radial[index], g_y12_radial[index], g_z12_radial[index]};
       float d12 = sqrt(r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2]);
@@ -75,7 +74,7 @@ static __global__ void find_descriptor_small_box(
     for (int n = 0; n <= paramb.n_max_angular; ++n) {
       float s[NUM_OF_ABC] = {0.0f};
       for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
-        int index = i1 * N + n1;
+        const size_t index = static_cast<size_t>(i1) * N + n1;
         int n2 = g_NL_angular[index];
         float r12[3] = {g_x12_angular[index], g_y12_angular[index], g_z12_angular[index]};
         float d12 = sqrt(r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2]);
@@ -116,7 +115,7 @@ static __global__ void find_descriptor_small_box(
       }
     }
 
-    if (use_temperature) {
+    if (paramb.model_type == 3) {
       q[annmb.dim - 1] = temperature;
     }
 
@@ -139,8 +138,8 @@ static __global__ void find_descriptor_small_box(
 }
 
 static __global__ void find_force_radial_small_box(
-  NEP::ParaMB paramb,
-  NEP::ANN annmb,
+  NEP_Parameters::ParaMB paramb,
+  NEP_Parameters::ANN annmb,
   const int N,
   const int* g_NN,
   const int* g_NL,
@@ -158,7 +157,7 @@ static __global__ void find_force_radial_small_box(
   if (n1 < N) {
     int t1 = g_type[n1];
     for (int i1 = 0; i1 < g_NN[n1]; ++i1) {
-      int index = i1 * N + n1;
+      const size_t index = static_cast<size_t>(i1) * N + n1;
       int n2 = g_NL[index];
       int t2 = g_type[n2];
       float r12[3] = {g_x12[index], g_y12[index], g_z12[index]};
@@ -226,8 +225,8 @@ static __global__ void find_force_radial_small_box(
 }
 
 static __global__ void find_force_angular_small_box(
-  NEP::ParaMB paramb,
-  NEP::ANN annmb,
+  NEP_Parameters::ParaMB paramb,
+  NEP_Parameters::ANN annmb,
   const int N,
   const int* g_NN_angular,
   const int* g_NL_angular,
@@ -260,8 +259,8 @@ static __global__ void find_force_angular_small_box(
     int t1 = g_type[n1];
 
     for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
-      int index = i1 * N + n1;
-      int n2 = g_NL_angular[n1 + N * i1];
+      const size_t index = static_cast<size_t>(i1) * N + n1;
+      int n2 = g_NL_angular[index];
       float r12[3] = {g_x12[index], g_y12[index], g_z12[index]};
       float d12 = sqrt(r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2]);
       float f12[3] = {0.0f};
@@ -348,9 +347,9 @@ static __global__ void find_force_angular_small_box(
 }
 
 static __global__ void find_force_ZBL_small_box(
-  NEP::ParaMB paramb,
+  NEP_Parameters::ParaMB paramb,
   const int N,
-  const NEP::ZBL zbl,
+  const NEP_Parameters::ZBL zbl,
   const int* g_NN,
   const int* g_NL,
   const int* __restrict__ g_type,
@@ -370,7 +369,7 @@ static __global__ void find_force_ZBL_small_box(
     int zi = zbl.atomic_numbers[type1];
     float pow_zi = pow(float(zi), 0.23f);
     for (int i1 = 0; i1 < g_NN[n1]; ++i1) {
-      int index = i1 * N + n1;
+      const size_t index = static_cast<size_t>(i1) * N + n1;
       int n2 = g_NL[index];
       float r12[3] = {g_x12[index], g_y12[index], g_z12[index]};
       float d12 = sqrt(r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2]);

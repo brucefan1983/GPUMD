@@ -59,7 +59,7 @@ int get_neighbor_sort_limit()
   return properties.sharedMemPerBlock / sizeof(int);
 }
 
-static int check_neighbor_capacity(size_t capacity, int limit)
+int check_neighbor_capacity(size_t capacity, int limit)
 {
   if (capacity > static_cast<size_t>(limit)) {
     report_neighbor_error("Neighbor sorting exceeds the shared memory limit.");

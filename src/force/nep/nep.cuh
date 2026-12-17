@@ -14,152 +14,37 @@
 */
 
 #pragma once
-#include "force/dftd3/dftd3.cuh"
-#include "force/nep/nep_neighbor.cuh"
 #include "force/potential.cuh"
-#include "utilities/common.cuh"
-#include "utilities/gpu_vector.cuh"
+#include "nep_common.cuh"
+#include "force/partition/partition.cuh"
 
 class RunInput;
 
-struct NEP_Data {
-  GPU_Vector<float> f12x; // 3-body or manybody partial forces
-  GPU_Vector<float> f12y; // 3-body or manybody partial forces
-  GPU_Vector<float> f12z; // 3-body or manybody partial forces
-  GPU_Vector<float> Fp;
-  GPU_Vector<float> sum_fxyz;
-  GPU_Vector<double> energy_reference;
-  GPU_Vector<int> NN_radial;    // radial neighbor list
-  GPU_Vector<int> NL_radial;    // radial neighbor list
-  GPU_Vector<int> NN_angular;   // angular neighbor list
-  GPU_Vector<int> NL_angular;   // angular neighbor list
-  GPU_Vector<float> parameters; // parameters to be optimized
-  std::vector<int> cpu_NN_radial;
-  std::vector<int> cpu_NN_angular;
-};
-
 class NEP : public Potential
 {
-  NEP_Data nep_data;
-  struct Small_Box_Data {
-    GPU_Vector<int> NN_radial;
-    GPU_Vector<int> NL_radial;
-    GPU_Vector<int> NN_angular;
-    GPU_Vector<int> NL_angular;
-    GPU_Vector<float> r12;
-  } small_box_data;
-
 public:
-  struct ParaMB {
-    bool use_typewise_cutoff_zbl = false;
-    float typewise_cutoff_zbl_factor = 0.0f;
-    int model_type = 0; // 0=potential, 3=temperature-dependent free energy
-    float rc_radial_max = 0.0f;
-    float rc_radial[NUM_ELEMENTS];  // radial cutoff
-    float rc_angular[NUM_ELEMENTS]; // angular cutoff
-    int MN_radial = 200;
-    int MN_angular = 100;
-    int n_max_radial = 0;  // n_radial = 0, 1, 2, ..., n_max_radial
-    int n_max_angular = 0; // n_angular = 0, 1, 2, ..., n_max_angular
-    int L_max = 0;         // l = 0, 1, 2, ..., L_max
-    int dim_angular;
-    int has_q_222 = 0;
-    int has_q_1111 = 0;
-    int has_q_112 = 0;
-    int has_q_123 = 0;
-    int has_q_233 = 0;
-    int has_q_134 = 0;
-    int num_L;
-    int basis_size_radial = 8;
-    int basis_size_angular = 8;
-    int num_types_sq = 0;
-    int num_c_radial = 0;
-    int num_types = 0;
-  };
-
-  struct ANN {
-    int dim = 0;                   // dimension of the descriptor
-    int num_neurons1 = 0;          // number of neurons in the 1st hidden layer
-    int num_para = 0;              // number of parameters
-    int num_para_ann = 0;          // number of parameters for the ANN part
-    const float* w0[NUM_ELEMENTS]; // weight from the input layer to the hidden layer
-    const float* b0[NUM_ELEMENTS]; // bias for the hidden layer
-    const float* w1[NUM_ELEMENTS]; // weight from the hidden layer to the output layer
-    const float* b1;               // bias for the output layer
-    const float* c_type_pair;
-    const float* q_scaler;
-    const double* energy_reference = nullptr;
-  };
-
-  struct ZBL {
-    bool enabled = false;
-    bool flexible = false;
-    float rc_inner = 1.0f;
-    float rc_outer = 2.0f;
-    float para[550];
-    int atomic_numbers[NUM_ELEMENTS];
-    int num_types;
-  };
-
-  NEP(const char* file_potential, const int num_atoms, const RunInput& run_input);
-  virtual ~NEP(void);
-  void compute(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float temperature) override;
+  using ParaMB = NEP_Parameters::ParaMB;
+  using ANN = NEP_Parameters::ANN;
+  using ZBL = NEP_Parameters::ZBL;
 
   bool is_temperature_dependent() const override { return paramb_.model_type == 3; }
 
+protected:
+  NEP(const Partition& partition, const char* file_potential, const RunInput& run_input);
+  PartitionRequirements partition_requirements(const Box& box) const;
+  void compute_local(
+    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature);
+
 private:
   ParaMB paramb_;
-  ANN annmb_;
+  ANN annmb_[Partition::max_partitions];
   ZBL zbl_;
-  NEP_Expanded_Box ebox_;
-  DFTD3 dftd3_;
-  NeighborManager neighbor_manager_;
-  GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
+  NEP_Data nep_data_[Partition::max_partitions];
+  NEP_Small_Box small_box_;
+  std::unique_ptr<DFTD3> dftd3_;
 
+  template <bool use_temperature>
+  void compute_partition(int p, const LocalPartition& part, const Box& box, float temperature);
+  void resize_center_workspace(int p, size_t center);
   void update_potential(float* parameters, ANN& ann);
-
-  template <bool use_temperature>
-  void compute_impl(
-    const int N,
-    const float temperature,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
-
-  template <bool use_temperature>
-  void compute_small_box(
-    const int N,
-    const float temperature,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
-
-  template <bool use_temperature>
-  void compute_large_box(
-    const int N,
-    const float temperature,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
-
-  bool has_dftd3_ = false;
-  void initialize_dftd3(const RunInput& run_input);
 };

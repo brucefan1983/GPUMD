@@ -62,6 +62,7 @@ struct BoxDeformation {
 };
 
 int get_neighbor_sort_limit();
+int check_neighbor_capacity(size_t capacity, int limit);
 int grow_neighbor_capacity(int required, int limit);
 void report_neighbor_error(const char* message);
 

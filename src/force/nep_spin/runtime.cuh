@@ -23,13 +23,15 @@ Runtime interface for initializing and evaluating NEP-spin potentials.
 #include <memory>
 #include <string>
 
+class Partition;
 class RunInput;
 
 class Spin_Runtime
 {
 public:
   explicit Spin_Runtime(const RunInput& input);
-  std::unique_ptr<Potential> create_potential(const std::vector<std::string>& tokens, int atoms);
+  std::unique_ptr<Potential>
+  create_potential(Partition& partition, const std::string& filename, int direction);
   void initialize(Atom& atom) const;
   void compute(Potential& potential, Box& box, Atom& atom) const;
 

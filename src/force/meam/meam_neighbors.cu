@@ -19,14 +19,13 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
+#include "force/partition/partition.cuh"
 #include "meam_neighbors.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <cmath>
 #include <cstdio>
 #include <limits>
-#include <thrust/execution_policy.h>
-#include <thrust/scan.h>
 
 namespace
 {
@@ -90,38 +89,17 @@ double box_deformation(const Box& current, const Box& old, MotionCheck& check)
   return sqrt(distortion_squared);
 }
 
-void check_periodic_box(Box& box, double screening_radius)
-{
-  const double volume = box.get_volume();
-  box.thickness_x = volume / box.get_area(0);
-  box.thickness_y = volume / box.get_area(1);
-  box.thickness_z = volume / box.get_area(2);
-  const double minimum = 2.5 * (screening_radius + NEIGHBOR_SKIN);
-  const int periodic[] = {box.pbc_x, box.pbc_y, box.pbc_z};
-  const double thickness[] = {box.thickness_x, box.thickness_y, box.thickness_z};
-  for (int axis = 0; axis < 3; ++axis) {
-    if (periodic[axis] && (!(thickness[axis] > minimum) || !std::isfinite(thickness[axis]))) {
-      char message[256];
-      snprintf(
-        message,
-        sizeof(message),
-        "MEAM periodic %c thickness %.9g angstrom must exceed %.9g angstrom "
-        "(2.5 times the sum of the screening radius and shared skin).",
-        "xyz"[axis],
-        thickness[axis],
-        minimum);
-      PRINT_INPUT_ERROR(message);
-    }
-  }
-}
-
 __global__ void reverse_neighbors(
-  int atoms, const size_t* offset, const int* neighbors, size_t* reverse, int* error)
+  int centers, const size_t* offset, const int* neighbors, size_t* reverse, int* error)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < atoms) {
+  if (i < centers) {
     for (size_t e = offset[i]; e < offset[i + 1]; ++e) {
       const int j = neighbors[e];
+      if (j >= centers) {
+        reverse[e] = e;
+        continue;
+      }
       size_t r = offset[j];
       while (r < offset[j + 1] && neighbors[r] != i) {
         ++r;
@@ -137,8 +115,9 @@ __global__ void reverse_neighbors(
 
 __global__ void pack_candidate_neighbors(
   Box box,
-  int number_of_atoms,
+  int centers,
   const double* positions,
+  size_t stride,
   const int* candidate_counts,
   const int* candidate_atoms,
   size_t candidate_stride,
@@ -151,13 +130,12 @@ __global__ void pack_candidate_neighbors(
   int* overlap)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= number_of_atoms) {
+  if (i >= centers) {
     return;
   }
   int near_index = 0;
   int far_index = atoms ? near_counts[i] : 0;
   size_t count = 0;
-  const size_t stride = number_of_atoms;
   for (int k = 0; k < candidate_counts[i]; ++k) {
     const int j = candidate_atoms[k * candidate_stride + i];
     double dx = positions[j] - positions[i];
@@ -188,7 +166,34 @@ __global__ void pack_candidate_neighbors(
 
 constexpr double MeamNeighborList::compact_skin;
 
-bool MeamNeighborReference::expired(
+void MeamNeighborList::check_box(Box& box, double screening_radius)
+{
+  const double volume = box.get_volume();
+  box.thickness_x = volume / box.get_area(0);
+  box.thickness_y = volume / box.get_area(1);
+  box.thickness_z = volume / box.get_area(2);
+  const double minimum = 2.5 * (screening_radius + NEIGHBOR_SKIN);
+  const int periodic[] = {box.pbc_x, box.pbc_y, box.pbc_z};
+  const double thickness[] = {box.thickness_x, box.thickness_y, box.thickness_z};
+  for (int axis = 0; axis < 3; ++axis) {
+    if (periodic[axis] && (!(thickness[axis] > minimum) || !std::isfinite(thickness[axis]))) {
+      char message[256];
+      snprintf(
+        message,
+        sizeof(message),
+        "MEAM periodic %c thickness %.9g angstrom must exceed %.9g angstrom "
+        "(2.5 times the sum of the screening radius and shared skin).",
+        "xyz"[axis],
+        thickness[axis],
+        minimum);
+      PRINT_INPUT_ERROR(message);
+    }
+  }
+}
+
+void MeamNeighborReference::check(
+  gpuStream_t stream,
+  int* result,
   const int atoms,
   const Box& box,
   const GPU_Vector<double>& position,
@@ -196,12 +201,13 @@ bool MeamNeighborReference::expired(
   double deformation_range,
   const GPU_Vector<int>* species)
 {
+  *result = 1;
   if (
     !ready_ || position.size() != reference_position_.size() ||
     (species && species->size() != reference_species_.size()) ||
     box.pbc_x != reference_box_.pbc_x || box.pbc_y != reference_box_.pbc_y ||
     box.pbc_z != reference_box_.pbc_z) {
-    return true;
+    return;
   }
 
   MotionCheck check{};
@@ -209,13 +215,13 @@ bool MeamNeighborReference::expired(
   // Reserve part of the skin for box deformation before allowing atomic motion.
   const double displacement = 0.5 * (skin - deformation_range * deformation);
   if (!(displacement > 0.0)) {
-    return true;
+    return;
   }
   check.tolerance_squared = displacement * displacement;
-  rebuild_.fill(0);
+  rebuild_.fill_async(0, stream);
   const int blocks = (atoms - 1) / block_size + 1;
   if (species) {
-    check_reference_motion<true><<<blocks, block_size>>>(
+    check_reference_motion<true><<<blocks, block_size, 0, stream>>>(
       box,
       atoms,
       position.data(),
@@ -225,7 +231,7 @@ bool MeamNeighborReference::expired(
       species->data(),
       reference_species_.data());
   } else {
-    check_reference_motion<false><<<blocks, block_size>>>(
+    check_reference_motion<false><<<blocks, block_size, 0, stream>>>(
       box,
       atoms,
       position.data(),
@@ -236,9 +242,10 @@ bool MeamNeighborReference::expired(
       nullptr);
   }
   GPU_CHECK_KERNEL
-  int result = 0;
-  rebuild_.copy_to_host(&result);
-  return result != 0;
+  if (stream)
+    rebuild_.copy_to_host_async(result, stream);
+  else
+    rebuild_.copy_to_host(result);
 }
 
 void MeamNeighborReference::resize(size_t positions, size_t species)
@@ -257,126 +264,177 @@ void MeamNeighborReference::resize(size_t positions, size_t species)
 }
 
 void MeamNeighborReference::save(
-  const Box& box, const GPU_Vector<double>& position, const GPU_Vector<int>* species)
+  const Box& box,
+  const GPU_Vector<double>& position,
+  const GPU_Vector<int>* species,
+  gpuStream_t stream)
 {
   resize(position.size(), species ? species->size() : 0);
-  CHECK(gpuMemcpy(
-    reference_position_.data(),
-    position.data(),
-    position.size() * sizeof(double),
-    gpuMemcpyDeviceToDevice));
-  if (species) {
-    CHECK(gpuMemcpy(
-      reference_species_.data(),
-      species->data(),
-      species->size() * sizeof(int),
-      gpuMemcpyDeviceToDevice));
-  }
+  reference_position_.copy_from_device_async(position.data(), stream);
+  if (species)
+    reference_species_.copy_from_device_async(species->data(), stream);
   reference_box_ = box;
   ready_ = true;
 }
 
 bool MeamNeighborList::update(
-  const int n,
+  const LocalPartition& local,
   Box& box,
   const GPU_Vector<double>& position,
   double screening_radius,
   double near_radius)
 {
-  check_periodic_box(box, screening_radius);
-  const double radius = screening_radius + compact_skin;
-  if (!reference_.expired(n, box, position, compact_skin, radius)) {
+  const int n = local.layout.num_local();
+  int rebuild;
+  check(local, box, position, screening_radius, &rebuild);
+  if (!rebuild)
     return false;
-  }
-
   NeighborManager manager;
   manager.initialize_auto(screening_radius, n);
   manager.update(n, box, position);
   const auto& nn = manager.get_candidate_NN();
-  build_compact(
-    n,
-    box,
-    position.data(),
-    nn.data(),
-    manager.get_candidate_NL().data(),
-    nn.size(),
-    radius,
-    near_radius);
+  const auto& nl = manager.get_candidate_NL();
+  const double radius = screening_radius + compact_skin;
+  pack(0, false, n, box, position, nn, nl, radius, near_radius);
+  offsets_.copy_to_host(&entries_, 1, n);
+  pack(0, true, n, box, position, nn, nl, radius, near_radius);
+  int error;
+  error_.copy_to_host(&error);
+  validate(error);
   reference_.save(box, position);
   return true;
 }
 
-void MeamNeighborList::build_compact(
-  int n,
+void MeamNeighborList::check(
+  const LocalPartition& local,
   const Box& box,
-  const double* position,
-  const int* nn,
-  const int* nl,
-  size_t candidate_stride,
+  const GPU_Vector<double>& position,
+  double radius,
+  int* result)
+{
+  reference_.check(
+    local.stream,
+    result,
+    local.layout.num_local(),
+    box,
+    position,
+    compact_skin,
+    radius + compact_skin);
+}
+
+void MeamNeighborList::count(
+  const LocalPartition& local,
+  const Box& box,
+  const GPU_Vector<double>& position,
+  double radius,
+  double near_radius,
+  size_t* entries)
+{
+  const auto& candidates = local.neighbors;
+  const int centers = local.layout.num_centers();
+  pack(
+    local.stream,
+    false,
+    centers,
+    box,
+    position,
+    candidates.NN,
+    candidates.NL,
+    radius + compact_skin,
+    near_radius);
+  CHECK(gpuMemcpyAsync(
+    entries, offsets_.data() + centers, sizeof(size_t), gpuMemcpyDeviceToHost, local.stream));
+}
+
+void MeamNeighborList::build(
+  const LocalPartition& local,
+  const Box& box,
+  const GPU_Vector<double>& position,
+  double radius,
+  double near_radius,
+  size_t entries,
+  int* error)
+{
+  entries_ = entries;
+  const auto& candidates = local.neighbors;
+  pack(
+    local.stream,
+    true,
+    local.layout.num_centers(),
+    box,
+    position,
+    candidates.NN,
+    candidates.NL,
+    radius + compact_skin,
+    near_radius);
+  error_.copy_to_host_async(error, local.stream);
+  reference_.save(box, position, nullptr, local.stream);
+}
+
+void MeamNeighborList::pack(
+  gpuStream_t stream,
+  bool fill,
+  int centers,
+  const Box& box,
+  const GPU_Vector<double>& position,
+  const GPU_Vector<int>& nn,
+  const GPU_Vector<int>& nl,
   double radius,
   double near_radius)
 {
-  if (near_counts_.size() != static_cast<size_t>(n)) {
-    near_counts_.resize(n);
-    counts_.resize(static_cast<size_t>(n) + 1);
-    offsets_.resize(static_cast<size_t>(n) + 1);
-  }
-  if (error_.size() == 0) {
-    error_.resize(1);
-  }
-  error_.fill(0);
-  const int blocks = (n - 1) / block_size + 1;
+  const int blocks = (centers - 1) / block_size + 1;
   const double cutoff_squared = radius * radius;
   const double near_squared = near_radius * near_radius;
-  CHECK(gpuMemset(counts_.data() + n, 0, sizeof(size_t)));
-  pack_candidate_neighbors<<<blocks, block_size>>>(
+  if (!fill) {
+    if (near_counts_.size() != static_cast<size_t>(centers)) {
+      near_counts_.resize(centers);
+      counts_.resize(static_cast<size_t>(centers) + 1);
+      offsets_.resize(static_cast<size_t>(centers) + 1);
+    }
+    if (error_.size() == 0) {
+      error_.resize(1);
+    }
+    error_.fill_async(0, stream);
+    CHECK(gpuMemsetAsync(counts_.data() + centers, 0, sizeof(size_t), stream));
+  } else {
+    if (entries_ > static_cast<size_t>(std::numeric_limits<int>::max())) {
+      PRINT_INPUT_ERROR("MEAM compact neighbor list exceeds the supported bond index range.");
+    }
+    if (entries_ > atoms_.size()) {
+      const size_t capacity = entries_ + entries_ / 8;
+      atoms_.resize(capacity);
+      reverse_.resize(capacity);
+    }
+    if (!entries_)
+      return;
+  }
+  pack_candidate_neighbors<<<blocks, block_size, 0, stream>>>(
     box,
-    n,
-    position,
-    nn,
-    nl,
-    candidate_stride,
+    centers,
+    position.data(),
+    position.size() / 3,
+    nn.data(),
+    nl.data(),
+    nn.size(),
     cutoff_squared,
     near_squared,
     near_counts_.data(),
-    counts_.data(),
-    nullptr,
-    nullptr,
-    error_.data());
+    fill ? nullptr : counts_.data(),
+    fill ? offsets_.data() : nullptr,
+    fill ? atoms_.data() : nullptr,
+    fill ? nullptr : error_.data());
   GPU_CHECK_KERNEL
-  // Keep the prefix sum wide until the total has been checked.
-  thrust::exclusive_scan(thrust::device, counts_.data(), counts_.data() + n + 1, offsets_.data());
-  offsets_.copy_to_host(&entries_, 1, n);
-  if (entries_ > static_cast<size_t>(std::numeric_limits<int>::max())) {
-    PRINT_INPUT_ERROR("MEAM compact neighbor list exceeds the supported bond index range.");
-  }
-  if (entries_ > atoms_.size()) {
-    const size_t capacity = entries_ + entries_ / 8;
-    atoms_.resize(capacity);
-    reverse_.resize(capacity);
-  }
-  if (entries_) {
-    pack_candidate_neighbors<<<blocks, block_size>>>(
-      box,
-      n,
-      position,
-      nn,
-      nl,
-      candidate_stride,
-      cutoff_squared,
-      near_squared,
-      near_counts_.data(),
-      nullptr,
-      offsets_.data(),
-      atoms_.data(),
-      nullptr);
+  if (fill) {
+    reverse_neighbors<<<blocks, block_size, 0, stream>>>(
+      centers, offsets_.data(), atoms_.data(), reverse_.data(), error_.data());
     GPU_CHECK_KERNEL
-    reverse_neighbors<<<blocks, block_size>>>(
-      n, offsets_.data(), atoms_.data(), reverse_.data(), error_.data());
-    GPU_CHECK_KERNEL
+  } else {
+    scan_.run(counts_.data(), offsets_.data(), centers + 1, stream);
   }
-  int neighbor_error = 0;
-  error_.copy_to_host(&neighbor_error);
+}
+
+void MeamNeighborList::validate(int neighbor_error)
+{
   if (neighbor_error == 2) {
     PRINT_INPUT_ERROR("MEAM neighbor list is missing a reverse bond.");
   }

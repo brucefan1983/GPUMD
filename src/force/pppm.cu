@@ -23,6 +23,8 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "pppm.cuh"
+#include "pppm_influence.cuh"
+#include "pppm_weights.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -62,76 +64,18 @@ int get_best_K(const double required)
   return n;
 }
 
-__constant__ float sinc_coeff[6] = {
-  1.0f, -1.6666667e-1f, 8.3333333e-3f, -1.9841270e-4f, 2.7557319e-6f, -2.5052108e-8f};
-__constant__ float G_coeff[5] = {
-  1.0000000e+00f, -1.6666667e+00f, 7.7777778e-01f, -8.9947090e-02f, 7.0546737e-04f};
-__constant__ float W_coeff[5][5] = {
-  {2.6041667e-03f, -2.0833333e-02f, 6.2500000e-02f, -8.3333333e-02f, 4.1666667e-02f},
-  {1.9791667e-01f, -4.5833333e-01f, 2.5000000e-01f, 1.6666667e-01f, -1.6666667e-01f},
-  {5.9895833e-01f, 0.0000000e+00f, -6.2500000e-01f, 0.0000000e+00f, 2.5000000e-01f},
-  {1.9791667e-01f, 4.5833333e-01f, 2.5000000e-01f, -1.6666667e-01f, -1.6666667e-01f},
-  {2.6041667e-03f, 2.0833333e-02f, 6.2500000e-02f, 8.3333333e-02f, 4.1666667e-02f}};
-
-__device__ inline float sinc(const float x)
-{
-  float y = 0.0f;
-  if (x * x <= 1.0f) {
-    float term = 1.0f;
-    for (int i = 0; i < 6; ++i) {
-      y += sinc_coeff[i] * term;
-      term *= x * x;
-    }
-  } else {
-    y = sin(x) / x;
-  }
-  return y;
-}
-
 void __global__
 find_k_and_G_opt(const PPPM::Para para, float* g_kx, float* g_ky, float* g_kz, float* g_G)
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < para.K0K1K2) {
-    int nk[3];
-    nk[2] = n / para.K0K1;
-    nk[1] = (n - nk[2] * para.K0K1) / para.K[0];
-    nk[0] = n % para.K[0];
-
-    // Eqs. (2.25) and (2.26) in V. Ballenegger, J. J. Cerda, and C. Holm, JCTC 8, 936 (2012)
-    float denominator[3] = {0.0f};
-    for (int d = 0; d < 3; ++d) {
-      if (nk[d] >= para.K_half[d]) {
-        nk[d] -= para.K[d];
-      }
-      float t = sin(0.5f * para.two_pi_over_K[d] * nk[d]);
-      t *= t;
-      t = (((G_coeff[4] * t + G_coeff[3]) * t + G_coeff[2]) * t + G_coeff[1]) * t + G_coeff[0];
-      denominator[d] = t * t;
-    }
-    const float kx = nk[0] * para.b[0][0] + nk[1] * para.b[1][0] + nk[2] * para.b[2][0];
-    const float ky = nk[0] * para.b[0][1] + nk[1] * para.b[1][1] + nk[2] * para.b[2][1];
-    const float kz = nk[0] * para.b[0][2] + nk[1] * para.b[1][2] + nk[2] * para.b[2][2];
-    g_kx[n] = kx;
-    g_ky[n] = ky;
-    g_kz[n] = kz;
-    const float ksq = kx * kx + ky * ky + kz * kz;
-
-    // Eqs. (2.21) and (2.25) in V. Ballenegger, J. J. Cerda, and C. Holm, JCTC 8, 936 (2012)
-    float numerator = sinc(0.5f * para.two_pi_over_K[0] * nk[0]);
-    numerator *= sinc(0.5f * para.two_pi_over_K[1] * nk[1]);
-    numerator *= sinc(0.5f * para.two_pi_over_K[2] * nk[2]);
-    numerator = numerator * numerator * numerator * numerator * numerator;
-    numerator *= numerator;
-
-    // Eqs. (2.25) in V. Ballenegger, J. J. Cerda, and C. Holm, JCTC 8, 936 (2012)
-    if (ksq == 0.0f) {
-      g_G[n] = 0.0f;
-    } else {
-      float G_opt = numerator * para.two_pi_over_V / ksq * exp(-ksq * para.alpha_factor);
-      G_opt /= denominator[0] * denominator[1] * denominator[2];
-      g_G[n] = G_opt;
-    }
+    const int z = n / para.K0K1;
+    const int y = (n - z * para.K0K1) / para.K[0];
+    const auto mode = pppm_mode(para, n % para.K[0], y, z);
+    g_kx[n] = mode.kx;
+    g_ky[n] = mode.ky;
+    g_kz[n] = mode.kz;
+    g_G[n] = mode.G;
   }
 }
 
@@ -180,21 +124,10 @@ __global__ void find_mesh(
     const float dx = sx - ix;      // (-0.5, 0.5)
     const float dy = sy - iy;      // (-0.5, 0.5)
     const float dz = sz - iz;      // (-0.5, 0.5)
-    // Appendix E in M. Deserno and C. Holm, JCP 109, 7678 (1998)
     float Wx[5] = {0.0f};
     float Wy[5] = {0.0f};
     float Wz[5] = {0.0f};
-    for (int d = 0; d < 5; ++d) {
-      Wx[d] =
-        (((W_coeff[d][4] * dx + W_coeff[d][3]) * dx + W_coeff[d][2]) * dx + W_coeff[d][1]) * dx +
-        W_coeff[d][0];
-      Wy[d] =
-        (((W_coeff[d][4] * dy + W_coeff[d][3]) * dy + W_coeff[d][2]) * dy + W_coeff[d][1]) * dy +
-        W_coeff[d][0];
-      Wz[d] =
-        (((W_coeff[d][4] * dz + W_coeff[d][3]) * dz + W_coeff[d][2]) * dz + W_coeff[d][1]) * dz +
-        W_coeff[d][0];
-    }
+    pppm_weights(dx, dy, dz, Wx, Wy, Wz);
     for (int n0 = -2; n0 <= 2; ++n0) {
       const int neighbor0 = get_index_within_mesh(para.K[0], ix + n0); // can be 0, ..., K[0]-1
       for (int n1 = -2; n1 <= 2; ++n1) {
@@ -328,21 +261,10 @@ __global__ void find_force_from_field(
     const float dx = sx - ix;      // (-0.5, 0.5)
     const float dy = sy - iy;      // (-0.5, 0.5)
     const float dz = sz - iz;      // (-0.5, 0.5)
-    // Appendix E in M. Deserno and C. Holm, JCP 109, 7678 (1998)
     float Wx[5] = {0.0f};
     float Wy[5] = {0.0f};
     float Wz[5] = {0.0f};
-    for (int d = 0; d < 5; ++d) {
-      Wx[d] =
-        (((W_coeff[d][4] * dx + W_coeff[d][3]) * dx + W_coeff[d][2]) * dx + W_coeff[d][1]) * dx +
-        W_coeff[d][0];
-      Wy[d] =
-        (((W_coeff[d][4] * dy + W_coeff[d][3]) * dy + W_coeff[d][2]) * dy + W_coeff[d][1]) * dy +
-        W_coeff[d][0];
-      Wz[d] =
-        (((W_coeff[d][4] * dz + W_coeff[d][3]) * dz + W_coeff[d][2]) * dz + W_coeff[d][1]) * dz +
-        W_coeff[d][0];
-    }
+    pppm_weights(dx, dy, dz, Wx, Wy, Wz);
     float D_real = 0.0f;
     float E[3] = {0.0f, 0.0f, 0.0f};
     for (int n0 = -2; n0 <= 2; ++n0) {
@@ -407,21 +329,10 @@ __global__ void find_force_virial_potential_from_field(
     const float dx = sx - ix;      // (-0.5, 0.5)
     const float dy = sy - iy;      // (-0.5, 0.5)
     const float dz = sz - iz;      // (-0.5, 0.5)
-    // Appendix E in M. Deserno and C. Holm, JCP 109, 7678 (1998)
     float Wx[5] = {0.0f};
     float Wy[5] = {0.0f};
     float Wz[5] = {0.0f};
-    for (int d = 0; d < 5; ++d) {
-      Wx[d] =
-        (((W_coeff[d][4] * dx + W_coeff[d][3]) * dx + W_coeff[d][2]) * dx + W_coeff[d][1]) * dx +
-        W_coeff[d][0];
-      Wy[d] =
-        (((W_coeff[d][4] * dy + W_coeff[d][3]) * dy + W_coeff[d][2]) * dy + W_coeff[d][1]) * dy +
-        W_coeff[d][0];
-      Wz[d] =
-        (((W_coeff[d][4] * dz + W_coeff[d][3]) * dz + W_coeff[d][2]) * dz + W_coeff[d][1]) * dz +
-        W_coeff[d][0];
-    }
+    pppm_weights(dx, dy, dz, Wx, Wy, Wz);
     float D_real = 0.0f;
     float E[3] = {0.0f, 0.0f, 0.0f};
     float V[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
@@ -624,14 +535,17 @@ void PPPM::initialize(
 {
   destroy_plans();
   para_ = {};
+  mesh_reported_ = false;
   mesh_spacing_ = mesh_spacing_input;
   need_peratom_virial_ = need_peratom_virial_input;
   para_.alpha = alpha_input;
   para_.alpha_factor = 0.25f / (para_.alpha * para_.alpha);
 }
 
-void PPPM::find_para(const int N, const Box& box)
+const PPPM::Para& PPPM::update_parameters(const int N, const Box& box)
 {
+  if (N < 1)
+    PRINT_INPUT_ERROR("PPPM requires a positive atom count.");
   const float two_pi = 6.2831853f;
   const double volume = box.get_volume();
   para_.two_pi_over_V = two_pi / volume;
@@ -649,21 +563,23 @@ void PPPM::find_para(const int N, const Box& box)
   if (number_of_points > max_mesh_points) {
     PRINT_INPUT_ERROR("PPPM mesh is too large; increase spacing or reduce the box size.");
   }
-  if (number_of_points != para_.K0K1K2) {
-    para_.K0K1 = para_.K[0] * para_.K[1];
-    para_.K0K1K2 = static_cast<int>(number_of_points);
-    allocate_memory();
-  }
+  para_.K0K1 = para_.K[0] * para_.K[1];
+  para_.K0K1K2 = static_cast<int>(number_of_points);
   para_.potential_factor = K_C_SP / N;
   for (int d = 0; d < 3; ++d) {
     para_.b[0][d] = two_pi * (float)box.cpu_h[9 + d];
     para_.b[1][d] = two_pi * (float)box.cpu_h[12 + d];
     para_.b[2][d] = two_pi * (float)box.cpu_h[15 + d];
   }
+  return para_;
 }
 
-void PPPM::print_mesh(const int number_of_charges, const Box& box, const GPU_Vector<float>& charge)
+void PPPM::report_mesh_once(
+  const int number_of_charges, const Box& box, const GPU_Vector<float>& charge)
 {
+  if (mesh_reported_)
+    return;
+  mesh_reported_ = true;
   const double volume = box.get_volume();
   printf(
     "PPPM mesh: %d x %d x %d (target spacing %.17g A; actual spacing %.17g %.17g %.17g A).\n",
@@ -722,11 +638,10 @@ void PPPM::find_force(
   GPU_Vector<double>& virial_per_atom,
   GPU_Vector<double>& potential_per_atom)
 {
-  const bool first_mesh = !plan_initialized_;
-  find_para(N, box);
-  if (first_mesh) {
-    print_mesh(N, box, charge);
-  }
+  update_parameters(N, box);
+  if (!plan_initialized_ || mesh_.size() != static_cast<size_t>(para_.K0K1K2))
+    allocate_memory();
+  report_mesh_once(N, box, charge);
 
   find_k_and_G_opt<<<(para_.K0K1K2 - 1) / 64 + 1, 64>>>(
     para_, kx_.data(), ky_.data(), kz_.data(), G_.data());
