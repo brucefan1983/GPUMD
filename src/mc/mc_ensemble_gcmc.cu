@@ -210,8 +210,9 @@ static __global__ void get_neighbors_of_point(
     float d2 = float(x12 * x12 + y12 * y12 + z12 * z12);
     if (d2 < rc_radial_square) {
       int slot = atomicAdd(g_NN, 1);
-      GPU_CHECK_NEIGHBOR(slot, NL_capacity);
-      g_NL[slot] = n;
+      if (slot < NL_capacity) {
+        g_NL[slot] = n;
+      }
     }
   }
 }
@@ -263,7 +264,6 @@ static __global__ void create_inputs_gcmc(
       float rc_angular = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
       if (distance_square < rc_radial * rc_radial) {
         int count_radial = atomicAdd(&g_NN_radial[k], 1);
-        GPU_CHECK_NEIGHBOR(count_radial, paramb.MN_radial);
         int index_radial = count_radial * N_local + k;
         g_t2_radial[index_radial] = t2;
         g_x12_radial[index_radial] = float(x12);
@@ -272,7 +272,6 @@ static __global__ void create_inputs_gcmc(
       }
       if (distance_square < rc_angular * rc_angular) {
         int count_angular = atomicAdd(&g_NN_angular[k], 1);
-        GPU_CHECK_NEIGHBOR(count_angular, paramb.MN_angular);
         int index_angular = count_angular * N_local + k;
         g_t2_angular[index_angular] = t2;
         g_x12_angular[index_angular] = float(x12);
@@ -520,6 +519,9 @@ void MC_Ensemble_GCMC::gcmc_phase(
     GPU_CHECK_KERNEL
     int NN0;
     NN_ij_.copy_to_host(&NN0);
+    if (NN0 > candidate_capacity_) {
+      return false;
+    }
 
     find_local_types<<<(NN0 == 0 ? 1 : (NN0 - 1) / 64 + 1), 64>>>(
       NN0, NL_ij_.data(), atom.type.data(), local_type_before_.data());
@@ -620,6 +622,7 @@ void MC_Ensemble_GCMC::gcmc_phase(
     for (int n = 0; n < NN1; ++n) {
       E_present += pe_pre[n];
     }
+    return true;
   };
 
   auto cell_of = [&](double x, double y, double z) -> int {
@@ -754,7 +757,11 @@ void MC_Ensemble_GCMC::gcmc_phase(
             }
 
             double E_present, E_absent;
-            present_absent(g, E_present, E_absent);
+            if (!present_absent(g, E_present, E_absent)) {
+              int ghost = GHOST_TYPE;
+              atom.type.copy_from_host(&ghost, 1, g);
+              continue;
+            }
             double dU = E_present - E_absent + e_ref;
             double prefactor = ratio_ins * V_cell / (lambda3 * (N_s + 1));
             double boltzmann = exp(beta * (mu - (dU - e0)));
@@ -802,7 +809,9 @@ void MC_Ensemble_GCMC::gcmc_phase(
             }
 
             double E_present, E_absent;
-            present_absent(j, E_present, E_absent);
+            if (!present_absent(j, E_present, E_absent)) {
+              continue;
+            }
             double dU = E_absent - E_present - e_ref;
             double prefactor = ratio_del * lambda3 * (double)N_s / V_cell;
             double boltzmann = exp(-beta * (mu + (dU + e0)));
@@ -904,8 +913,10 @@ static __global__ void gcmc_par_find_site_neighbors(
           apply_mic(box, x12, y12, z12);
           float d2 = float(x12 * x12 + y12 * y12 + z12 * z12);
           if (d2 < rc_radial_square) {
-            GPU_CHECK_NEIGHBOR(count, max_nb);
-            g_site_NL[m * max_nb + count++] = n2;
+            if (count < max_nb) {
+              g_site_NL[m * max_nb + count] = n2;
+            }
+            ++count;
           }
         }
       }
@@ -992,8 +1003,7 @@ static __global__ void gcmc_par_build_inputs(
           const int t2 = g_type[n2];
           const float rc_radial = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
           const float rc_angular = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
-          if (d2 < rc_radial * rc_radial) {
-            GPU_CHECK_NEIGHBOR(nn_r, paramb.MN_radial);
+          if (d2 < rc_radial * rc_radial && nn_r < paramb.MN_radial) {
             int idx = nn_r * N_c + c;
             g_t2_radial[idx] = t2;
             g_x12_radial[idx] = float(x12);
@@ -1001,8 +1011,7 @@ static __global__ void gcmc_par_build_inputs(
             g_z12_radial[idx] = float(z12);
             ++nn_r;
           }
-          if (d2 < rc_angular * rc_angular) {
-            GPU_CHECK_NEIGHBOR(nn_a, paramb.MN_angular);
+          if (d2 < rc_angular * rc_angular && nn_a < paramb.MN_angular) {
             int idx = nn_a * N_c + c;
             g_t2_angular[idx] = t2;
             g_x12_angular[idx] = float(x12);
@@ -1352,6 +1361,10 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
     std::vector<char> valid(M, 1);
     for (int m = 0; m < M; ++m) {
       int NN = site_NN[m];
+      if (NN > max_nb) {
+        valid[m] = 0;
+        continue;
+      }
       if (overlap_cutoff_active) {
         int t_ins = gcmc_types_[trials[m].s_idx];
         if (

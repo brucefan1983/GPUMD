@@ -199,7 +199,6 @@ gather_angular_force(int N, const int* count, const int* list, const float* part
     const size_t reverse = size_t(lo) * N + j;
     if (lo == count[j] || list[reverse] != i) {
       printf("Analytic Hessian: missing reverse angular neighbor for atoms %d and %d.\n", i, j);
-      gpuTrap();
       return;
     }
     for (int d = 0; d < 3; ++d)

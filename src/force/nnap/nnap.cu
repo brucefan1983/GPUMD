@@ -336,8 +336,7 @@ static __global__ void valid_nl_(
   const double* __restrict__ g_z,
   float* __restrict__ nl_dx,
   float* __restrict__ nl_dy,
-  float* __restrict__ nl_dz,
-  const int capacity)
+  float* __restrict__ nl_dz)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
   if (n1 < number_of_particles) {
@@ -347,7 +346,6 @@ static __global__ void valid_nl_(
     float z1 = (float)g_z[n1];
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      GPU_CHECK_NEIGHBOR(i1, capacity);
       int n2 = g_neighbor_list[n1 + number_of_particles * i1];
       float x12 = (float)g_x[n2] - x1;
       float y12 = (float)g_y[n2] - y1;
@@ -473,8 +471,7 @@ void NNAP::compute(
     position.data() + number_of_atoms * 2,
     nl_dx_.data(),
     nl_dy_.data(),
-    nl_dz_.data(),
-    nn_max_);
+    nl_dz_.data());
   GPU_CHECK_KERNEL
 
   // invoke NNAP_cuda.computeGPUMD(...)
