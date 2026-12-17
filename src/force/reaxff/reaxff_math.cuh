@@ -235,8 +235,7 @@ REAXFF_HD void eval_nonbonded_table(
   const DeviceParamsT<real>& params,
   real& e_vdw_ev,
   real& e_coul_ev,
-  real& dE_dr_ev,
-  real& dEcoul_unit_dr_ev)
+  real& dE_dr_ev)
 {
   const int ntab = params.ctrl.tab_size;
   if (ntab > 0 && params.lr_table != nullptr && r >= params.ctrl.tab_rmin) {
@@ -261,14 +260,15 @@ REAXFF_HD void eval_nonbonded_table(
     const real c3 = e0.m_coul + e1.m_coul - real(2.0) * dc;
     const real qiqj = qi * qj;
     e_coul_ev = qiqj * (e0.e_coul + u * (e0.m_coul + u * (c2 + u * c3)));
-    dEcoul_unit_dr_ev = (e0.m_coul + u * (real(2.0) * c2 + u * real(3.0) * c3)) * inv_dr;
+    const real dEcoul_unit_dr_ev = (e0.m_coul + u * (real(2.0) * c2 + u * real(3.0) * c3)) * inv_dr;
     dE_dr_ev = dEvdw_dr + qiqj * dEcoul_unit_dr_ev;
     return;
   }
 
-  real dEvdw_dr_ev, e_coul_unit_ev;
-  eval_nonbonded_components<real>(
+  eval_nonbonded_pair<real>(
     r,
+    qi,
+    qj,
     params.tbp[params.idx2(ti, tj)],
     params.gp[28],
     params.ctrl.vdw_type,
@@ -276,12 +276,8 @@ REAXFF_HD void eval_nonbonded_table(
     params.ctrl.nonb_low,
     params.ctrl.nonb_cut,
     e_vdw_ev,
-    dEvdw_dr_ev,
-    e_coul_unit_ev,
-    dEcoul_unit_dr_ev);
-  const real qiqj = qi * qj;
-  e_coul_ev = qiqj * e_coul_unit_ev;
-  dE_dr_ev = dEvdw_dr_ev + qiqj * dEcoul_unit_dr_ev;
+    e_coul_ev,
+    dE_dr_ev);
 }
 
 template <typename real>
