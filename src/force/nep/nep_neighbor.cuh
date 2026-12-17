@@ -162,3 +162,230 @@ inline __device__ void apply_nep_mic_small_box(
   y12 = ebox.h[3] * sx12 + ebox.h[4] * sy12 + ebox.h[5] * sz12;
   z12 = ebox.h[6] * sx12 + ebox.h[7] * sy12 + ebox.h[8] * sz12;
 }
+
+struct NEP_Cutoffs {
+  float radial, angular;
+};
+
+template <typename ParaMB>
+inline __device__ NEP_Cutoffs get_nep_cutoffs(const ParaMB& paramb, int t1, int t2)
+{
+  return {
+    (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f,
+    (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f};
+}
+
+template <typename ParaMB>
+static __global__ void gpu_find_nep_neighbors_large_box(
+  ParaMB paramb,
+  const int num_centers,
+  const size_t candidate_stride,
+  const size_t center_stride,
+  const Box box,
+  const int* g_type,
+  const double* __restrict__ g_x,
+  const double* __restrict__ g_y,
+  const double* __restrict__ g_z,
+  const int* __restrict__ g_NN_global,
+  const int* __restrict__ g_NL_global,
+  int* g_NN_radial,
+  int* g_NL_radial,
+  int* g_NN_angular,
+  int* g_NL_angular,
+  NEP_Neighbor_Error* error)
+{
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 >= num_centers) {
+    return;
+  }
+
+  double x1 = g_x[n1];
+  double y1 = g_y[n1];
+  double z1 = g_z[n1];
+  const int t1 = g_type[n1];
+  int count_radial = 0;
+  int count_angular = 0;
+
+  for (int i1 = 0; i1 < g_NN_global[n1]; ++i1) {
+    int n2 = g_NL_global[candidate_stride * i1 + n1];
+    float x12 = g_x[n2] - x1;
+    float y12 = g_y[n2] - y1;
+    float z12 = g_z[n2] - z1;
+    apply_mic(box, x12, y12, z12);
+    float d12_square = x12 * x12 + y12 * y12 + z12 * z12;
+    const auto cutoff = get_nep_cutoffs(paramb, t1, g_type[n2]);
+    if (d12_square >= cutoff.radial * cutoff.radial) {
+      continue;
+    }
+    if (count_radial < paramb.MN_radial) {
+      g_NL_radial[center_stride * count_radial + n1] = n2;
+    }
+    ++count_radial;
+    if (d12_square < cutoff.angular * cutoff.angular) {
+      if (count_angular < paramb.MN_angular) {
+        g_NL_angular[center_stride * count_angular + n1] = n2;
+      }
+      ++count_angular;
+    }
+  }
+
+  error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
+  g_NN_radial[n1] = count_radial;
+  g_NN_angular[n1] = count_angular;
+}
+
+template <typename ParaMB>
+static __global__ void gpu_find_nep_neighbors_small_box(
+  ParaMB paramb,
+  const int N,
+  const Box box,
+  const NEP_Expanded_Box ebox,
+  const int* g_type,
+  const double* __restrict__ g_x,
+  const double* __restrict__ g_y,
+  const double* __restrict__ g_z,
+  int* g_NN_radial,
+  int* g_NL_radial,
+  int* g_NN_angular,
+  int* g_NL_angular,
+  float* g_x12_radial,
+  float* g_y12_radial,
+  float* g_z12_radial,
+  float* g_x12_angular,
+  float* g_y12_angular,
+  float* g_z12_angular,
+  NEP_Neighbor_Error* error)
+{
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
+    float x1 = g_x[n1];
+    float y1 = g_y[n1];
+    float z1 = g_z[n1];
+    const int t1 = g_type[n1];
+    if (!isfinite(x1) || !isfinite(y1) || !isfinite(z1)) {
+      error->record(NEP_Neighbor_Error::Position, n1, 0, 0);
+      return;
+    }
+    int count_radial = 0;
+    int count_angular = 0;
+    for (int n2 = 0; n2 < N; ++n2) {
+      const auto cutoff = get_nep_cutoffs(paramb, t1, g_type[n2]);
+      for (int ia = 0; ia < ebox.num_cells[0]; ++ia) {
+        for (int ib = 0; ib < ebox.num_cells[1]; ++ib) {
+          for (int ic = 0; ic < ebox.num_cells[2]; ++ic) {
+            if (ia == 0 && ib == 0 && ic == 0 && n1 == n2) {
+              continue;
+            }
+
+            float delta[3];
+            delta[0] = box.float_h[0] * ia + box.float_h[1] * ib + box.float_h[2] * ic;
+            delta[1] = box.float_h[3] * ia + box.float_h[4] * ib + box.float_h[5] * ic;
+            delta[2] = box.float_h[6] * ia + box.float_h[7] * ib + box.float_h[8] * ic;
+
+            float x12 = g_x[n2] + delta[0] - x1;
+            float y12 = g_y[n2] + delta[1] - y1;
+            float z12 = g_z[n2] + delta[2] - z1;
+
+            apply_nep_mic_small_box(box, ebox, x12, y12, z12);
+
+            float distance_square = float(x12 * x12 + y12 * y12 + z12 * z12);
+
+            if (distance_square < cutoff.radial * cutoff.radial) {
+              if (count_radial < paramb.MN_radial) {
+                const int index = count_radial * N + n1;
+                g_NL_radial[index] = n2;
+                g_x12_radial[index] = x12;
+                g_y12_radial[index] = y12;
+                g_z12_radial[index] = z12;
+              }
+              ++count_radial;
+            }
+            if (distance_square < cutoff.angular * cutoff.angular) {
+              if (count_angular < paramb.MN_angular) {
+                const int index = count_angular * N + n1;
+                g_NL_angular[index] = n2;
+                g_x12_angular[index] = x12;
+                g_y12_angular[index] = y12;
+                g_z12_angular[index] = z12;
+              }
+              ++count_angular;
+            }
+          }
+        }
+      }
+    }
+    error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
+    g_NN_radial[n1] = count_radial;
+    g_NN_angular[n1] = count_angular;
+  }
+}
+
+template <typename ParaMB, typename Data>
+inline void find_nep_neighbors_large_box(
+  const ParaMB& paramb,
+  const int N,
+  Box& box,
+  const GPU_Vector<int>& type,
+  const GPU_Vector<double>& position,
+  NeighborManager& neighbor,
+  Data& data,
+  GPU_Vector<NEP_Neighbor_Error>& error)
+{
+  neighbor.update(N, box, position);
+  gpu_find_nep_neighbors_large_box<<<(N - 1) / 64 + 1, 64>>>(
+    paramb,
+    N,
+    N,
+    N,
+    box,
+    type.data(),
+    position.data(),
+    position.data() + N,
+    position.data() + 2 * static_cast<size_t>(N),
+    neighbor.get_candidate_NN().data(),
+    neighbor.get_candidate_NL().data(),
+    data.NN_radial.data(),
+    data.NL_radial.data(),
+    data.NN_angular.data(),
+    data.NL_angular.data(),
+    error.data());
+  GPU_CHECK_KERNEL
+  check_nep_neighbors(error);
+}
+
+template <typename ParaMB, typename Data>
+inline void find_nep_neighbors_small_box(
+  const ParaMB& paramb,
+  const int N,
+  const Box& box,
+  const NEP_Expanded_Box& ebox,
+  const GPU_Vector<int>& type,
+  const GPU_Vector<double>& position,
+  Data& data,
+  GPU_Vector<NEP_Neighbor_Error>& error)
+{
+  const size_t plane = data.r12.size() / 6;
+  float* r12 = data.r12.data();
+  gpu_find_nep_neighbors_small_box<<<(N - 1) / 64 + 1, 64>>>(
+    paramb,
+    N,
+    box,
+    ebox,
+    type.data(),
+    position.data(),
+    position.data() + N,
+    position.data() + 2 * static_cast<size_t>(N),
+    data.NN_radial.data(),
+    data.NL_radial.data(),
+    data.NN_angular.data(),
+    data.NL_angular.data(),
+    r12,
+    r12 + plane,
+    r12 + plane * 2,
+    r12 + plane * 3,
+    r12 + plane * 4,
+    r12 + plane * 5,
+    error.data());
+  GPU_CHECK_KERNEL
+  check_nep_neighbors(error);
+}

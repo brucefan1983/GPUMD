@@ -255,64 +255,6 @@ void NEP::update_potential(float* parameters, ANN& ann)
   ann.c_type_pair = pointer;
 }
 
-static __global__ void find_neighbor_list_large_box(
-  NEP::ParaMB paramb,
-  const int N,
-  const Box box,
-  const int* g_type,
-  const double* __restrict__ g_x,
-  const double* __restrict__ g_y,
-  const double* __restrict__ g_z,
-  const int* __restrict__ g_NN_global,
-  const int* __restrict__ g_NL_global,
-  int* g_NN_radial,
-  int* g_NL_radial,
-  int* g_NN_angular,
-  int* g_NL_angular,
-  NEP_Neighbor_Error* error)
-{
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 >= N) {
-    return;
-  }
-
-  double x1 = g_x[n1];
-  double y1 = g_y[n1];
-  double z1 = g_z[n1];
-  int t1 = g_type[n1];
-  int count_radial = 0;
-  int count_angular = 0;
-
-  for (int i1 = 0; i1 < g_NN_global[n1]; ++i1) {
-    int n2 = g_NL_global[static_cast<size_t>(N) * i1 + n1];
-    float x12 = g_x[n2] - x1;
-    float y12 = g_y[n2] - y1;
-    float z12 = g_z[n2] - z1;
-    apply_mic(box, x12, y12, z12);
-    float d12_square = x12 * x12 + y12 * y12 + z12 * z12;
-    int t2 = g_type[n2];
-    float rc_radial = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
-    float rc_angular = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
-    if (d12_square >= rc_radial * rc_radial) {
-      continue;
-    }
-    if (count_radial < paramb.MN_radial) {
-      g_NL_radial[static_cast<size_t>(N) * count_radial + n1] = n2;
-    }
-    ++count_radial;
-    if (d12_square < rc_angular * rc_angular) {
-      if (count_angular < paramb.MN_angular) {
-        g_NL_angular[static_cast<size_t>(N) * count_angular + n1] = n2;
-      }
-      ++count_angular;
-    }
-  }
-
-  error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
-  g_NN_radial[n1] = count_radial;
-  g_NN_angular[n1] = count_angular;
-}
-
 template <bool use_temperature>
 static __global__ void find_descriptor(
   const float temperature,
@@ -764,25 +706,8 @@ void NEP::compute_large_box(
   const int BLOCK_SIZE = 64;
   const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
-  neighbor_manager_.update(N, box, position_per_atom);
-
-  find_neighbor_list_large_box<<<grid_size, BLOCK_SIZE>>>(
-    paramb_,
-    N,
-    box,
-    type.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    neighbor_manager_.get_candidate_NN().data(),
-    neighbor_manager_.get_candidate_NL().data(),
-    nep_data.NN_radial.data(),
-    nep_data.NL_radial.data(),
-    nep_data.NN_angular.data(),
-    nep_data.NL_angular.data(),
-    neighbor_error_.data());
-  GPU_CHECK_KERNEL
-  check_nep_neighbors(neighbor_error_);
+  find_nep_neighbors_large_box(
+    paramb_, N, box, type, position_per_atom, neighbor_manager_, nep_data, neighbor_error_);
 
   static int num_calls = 0;
   if (num_calls++ % 1000 == 0) {
@@ -913,28 +838,8 @@ void NEP::compute_small_box(
 
   const size_t size_x12 = small_box_data.r12.size() / 6;
 
-  find_neighbor_list_small_box<<<grid_size, BLOCK_SIZE>>>(
-    paramb_,
-    N,
-    box,
-    ebox_,
-    type.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    small_box_data.NN_radial.data(),
-    small_box_data.NL_radial.data(),
-    small_box_data.NN_angular.data(),
-    small_box_data.NL_angular.data(),
-    small_box_data.r12.data(),
-    small_box_data.r12.data() + size_x12,
-    small_box_data.r12.data() + size_x12 * 2,
-    small_box_data.r12.data() + size_x12 * 3,
-    small_box_data.r12.data() + size_x12 * 4,
-    small_box_data.r12.data() + size_x12 * 5,
-    neighbor_error_.data());
-  GPU_CHECK_KERNEL
-  check_nep_neighbors(neighbor_error_);
+  find_nep_neighbors_small_box(
+    paramb_, N, box, ebox_, type, position_per_atom, small_box_data, neighbor_error_);
 
   static int num_calls = 0;
   if (num_calls++ % 1000 == 0) {
