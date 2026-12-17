@@ -229,6 +229,7 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
     max_MN_angular_ = std::max(max_MN_angular_, parambs_[i].MN_angular);
 
     parambs_[i].n_max_radial = model.n_max_radial;
+    parambs_[i].smooth_cutoff = model.smooth_cutoff;
     parambs_[i].n_max_angular = model.n_max_angular;
     max_n_max_angular_ = std::max(max_n_max_angular_, parambs_[i].n_max_angular);
     printf("    n_max_radial = %d.\n", parambs_[i].n_max_radial);
@@ -408,6 +409,7 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
     memcpy(para_buf_w + HAS_Q_123, &(parambs_[i].has_q_123), SIZEOF_INT);
     memcpy(para_buf_w + HAS_Q_233, &(parambs_[i].has_q_233), SIZEOF_INT);
     memcpy(para_buf_w + HAS_Q_134, &(parambs_[i].has_q_134), SIZEOF_INT);
+    memcpy(para_buf_w + SMOOTH_CUTOFF, &(parambs_[i].smooth_cutoff), SIZEOF_INT);
     para_buf_w += H_PAR_OFFSET;
   }
 
@@ -1518,7 +1520,7 @@ static __global__ void find_descriptor(
       int t2 = type_map[g_type[n2] + type_offset];
       float rc = paramb[RCR];
       float rcinv = 1.0f / rc;
-      find_fc(rc, rcinv, d12, fc12);
+      find_fc(rc, rcinv, d12, fc12, paramb_int[SMOOTH_CUTOFF]);
       float fn12[MAX_NUM_N];
 
       find_fn(paramb_int[BSR], rcinv, d12, fc12, fn12);
@@ -1548,7 +1550,7 @@ static __global__ void find_descriptor(
         int t2 = type_map[g_type[n2] + type_offset];
         float rc = paramb[RCA];
         float rcinv = 1.0f / rc;
-        find_fc(rc, rcinv, d12, fc12);
+        find_fc(rc, rcinv, d12, fc12, paramb_int[SMOOTH_CUTOFF]);
         float fn12[MAX_NUM_N];
         find_fn(paramb_int[BSA], rcinv, d12, fc12, fn12);
         float gn12 = 0.0f;
@@ -1673,7 +1675,7 @@ static __global__ void find_force_radial(
 
       float rc = paramb[RCR];
       float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, paramb_int[SMOOTH_CUTOFF]);
       float fn12[MAX_NUM_N];
       float fnp12[MAX_NUM_N];
       find_fn_and_fnp(paramb_int[BSR], rcinv, d12, fc12, fcp12, fn12, fnp12);
@@ -1790,7 +1792,7 @@ static __global__ void find_partial_force_angular(
       int t2 = type_map[g_type[n2] + type_offset];
       float rc = paramb[RCA];
       float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, paramb_int[SMOOTH_CUTOFF]);
 
       float fn12[MAX_NUM_N];
       float fnp12[MAX_NUM_N];

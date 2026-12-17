@@ -54,6 +54,7 @@ public:
   std::vector<float> rc_angular;
   int max_radial = 0;
   int max_angular = 0;
+  int smooth_cutoff = 1;
   bool enable_zbl = false;
   bool flexible_zbl = false;
   bool use_typewise_cutoff_zbl = false;

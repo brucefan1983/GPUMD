@@ -80,6 +80,7 @@ void NEP_Hessian_Model::initialize(const char* file_potential)
   paramb.MN_radial = model.max_radial;
   paramb.MN_angular = model.max_angular;
   paramb.n_max_radial = model.n_max_radial;
+  paramb.smooth_cutoff = model.smooth_cutoff;
   paramb.n_max_angular = model.n_max_angular;
   paramb.basis_size_radial = model.basis_size_radial;
   paramb.basis_size_angular = model.basis_size_angular;

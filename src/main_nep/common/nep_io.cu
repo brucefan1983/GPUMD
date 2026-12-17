@@ -227,6 +227,9 @@ void write_nep_header(FILE* file, const NEP_Parameters& para, int max_radial, in
     fprintf(file, " %.9g %.9g", para.rc_radial[t], para.rc_angular[t]);
   }
   fprintf(file, " %d %d\n", max_radial, max_angular);
+  if (para.smooth_cutoff > 1) {
+    fprintf(file, "smooth_cutoff %d\n", para.smooth_cutoff);
+  }
   fprintf(file, "n_max %d %d\n", para.n_max_radial, para.n_max_angular);
   fprintf(file, "basis_size %d %d\n", para.basis_size_radial, para.basis_size_angular);
   fprintf(
@@ -440,6 +443,14 @@ static void compare_with_nep_txt_fine_tune(
   }
 
   compare_int(
+    "smooth_cutoff",
+    para.smooth_cutoff,
+    para.is_smooth_cutoff_set,
+    header.smooth_cutoff,
+    filename,
+    mismatches);
+
+  compare_int(
     "n_max_radial",
     para.n_max_radial,
     para.is_n_max_set,
@@ -574,6 +585,14 @@ static void compare_with_nep_txt(
       filename,
       mismatches);
   }
+
+  compare_int(
+    "smooth_cutoff",
+    para.smooth_cutoff,
+    para.is_smooth_cutoff_set,
+    header.smooth_cutoff,
+    filename,
+    mismatches);
 
   compare_int(
     "n_max_radial",

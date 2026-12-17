@@ -215,6 +215,9 @@ void Spin_Parameters::validate_spin_parameters()
   if (has_multiple_cutoffs) {
     PRINT_INPUT_ERROR("NEP-spin does not support type-dependent structural cutoffs.\n");
   }
+  if (smooth_cutoff != 1) {
+    PRINT_INPUT_ERROR("NEP-spin does not support smooth_cutoff > 1.\n");
+  }
   if (spin_cutoff > rc_radial_max) {
     PRINT_INPUT_ERROR("spin_cutoff must not exceed the NEP radial cutoff.\n");
   }

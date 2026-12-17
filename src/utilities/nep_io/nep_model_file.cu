@@ -157,6 +157,15 @@ bool NEP_Model_File::read_descriptor(
     !read_integer(*field, 2 * count + 1, 0, max_count, max_angular, error)) {
     return false;
   }
+  if (const NEP_File::Field* smooth_field = document.find_field("smooth_cutoff")) {
+    if (smooth_field->values.size() != 1) {
+      return fail(error, "'smooth_cutoff' requires 1 integer value.", smooth_field->line);
+    }
+    if (!read_integer(*smooth_field, 0, 1, 4, smooth_cutoff, error)) {
+      return false;
+    }
+    handled.push_back("smooth_cutoff");
+  }
   field = require_field(document, "n_max", 2, 2, handled, error);
   if (
     field == nullptr || !read_integer(*field, 0, 0, 15, n_max_radial, error) ||

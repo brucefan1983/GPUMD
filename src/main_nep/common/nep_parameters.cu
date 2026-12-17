@@ -39,6 +39,7 @@ NEP_Parameters::NEP_Parameters()
   is_version_set = false;
   is_type_set = false;
   is_cutoff_set = false;
+  is_smooth_cutoff_set = false;
   is_n_max_set = false;
   is_basis_size_set = false;
   is_l_max_set = false;
@@ -52,6 +53,7 @@ NEP_Parameters::NEP_Parameters()
   is_use_typewise_cutoff_zbl_set = false;
 
   version = 4;            // NEP4 is the best
+  smooth_cutoff = 1;      // default C1 cosine cutoff
   basis_size_radial = 8;  // large enough in most cases
   basis_size_angular = 8; // large enough in most cases
   n_max_radial = 6;       // large enough in most cases
@@ -134,6 +136,8 @@ bool NEP_Parameters::parse_keyword(const char** param, int num_param)
     parse_force_delta(param, num_param);
   } else if (strcmp(param[0], "cutoff") == 0) {
     parse_cutoff(param, num_param);
+  } else if (strcmp(param[0], "smooth_cutoff") == 0) {
+    parse_smooth_cutoff(param, num_param);
   } else if (strcmp(param[0], "n_max") == 0) {
     parse_n_max(param, num_param);
   } else if (strcmp(param[0], "basis_size") == 0) {
@@ -230,6 +234,21 @@ void NEP_Parameters::parse_version(const char** param, int num_param)
   }
   if (version != 4) {
     PRINT_INPUT_ERROR("version should = 4.");
+  }
+}
+
+void NEP_Parameters::parse_smooth_cutoff(const char** param, int num_param)
+{
+  is_smooth_cutoff_set = true;
+
+  if (num_param != 2) {
+    PRINT_INPUT_ERROR("smooth_cutoff should have 1 parameter.\n");
+  }
+  if (!is_valid_int(param[1], &smooth_cutoff)) {
+    PRINT_INPUT_ERROR("smooth_cutoff should be an integer.\n");
+  }
+  if (smooth_cutoff < 1 || smooth_cutoff > 4) {
+    PRINT_INPUT_ERROR("smooth_cutoff should be 1, 2, 3, or 4.\n");
   }
 }
 
@@ -692,6 +711,10 @@ void NEP_Parameters::report_inputs(const ParameterInput& input, const char* mode
       atomic_numbers[n],
       rc_radial[n],
       rc_angular[n]);
+  }
+
+  if (is_smooth_cutoff_set) {
+    printf("    (input)   smooth_cutoff = %d.\n", smooth_cutoff);
   }
 
   if (is_zbl_set) {
