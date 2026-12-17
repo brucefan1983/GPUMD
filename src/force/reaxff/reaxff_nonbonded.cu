@@ -47,10 +47,6 @@ static __device__ __forceinline__ void accum_nonbonded_pair(
   const int gtj,
   const int ti,
   const int tj,
-  const real* __restrict__ g_lam,
-  const int i,
-  const int j,
-  const int N,
   real& s_pe,
   real& s_fx,
   real& s_fy,
@@ -58,9 +54,8 @@ static __device__ __forceinline__ void accum_nonbonded_pair(
   real (&s_vir)[9])
 {
   const real r = r_sqrt(r2);
-  real e_vdw, e_coul, dE_dr, dEcoul_unit_dr;
-  eval_nonbonded_table<real>(
-    r, qi, qj, gti, gtj, ti, tj, params, e_vdw, e_coul, dE_dr, dEcoul_unit_dr);
+  real e_vdw, e_coul, dE_dr;
+  eval_nonbonded_table<real>(r, qi, qj, gti, gtj, ti, tj, params, e_vdw, e_coul, dE_dr);
 
   s_pe += real(0.5) * (e_vdw + e_coul);
   const real inv_r = real(1.0) / r;
@@ -82,22 +77,6 @@ static __device__ __forceinline__ void accum_nonbonded_pair(
   s_vir[6] -= real(0.5) * yij * fx;
   s_vir[7] -= real(0.5) * zij * fx;
   s_vir[8] -= real(0.5) * zij * fy;
-
-  if (g_lam != nullptr) {
-    const real dH_dr_over_r = dEcoul_unit_dr * inv_r;
-    const real lx = (r_ldg(&g_lam[i]) * qj + r_ldg(&g_lam[j]) * qi) * dH_dr_over_r;
-    const real ly = (r_ldg(&g_lam[N + i]) * qj + r_ldg(&g_lam[N + j]) * qi) * dH_dr_over_r;
-    const real lz = (r_ldg(&g_lam[2 * N + i]) * qj + r_ldg(&g_lam[2 * N + j]) * qi) * dH_dr_over_r;
-    s_vir[0] += lx * xij;
-    s_vir[1] += ly * yij;
-    s_vir[2] += lz * zij;
-    s_vir[3] += lx * yij;
-    s_vir[4] += lx * zij;
-    s_vir[5] += ly * zij;
-    s_vir[6] += ly * xij;
-    s_vir[7] += lz * xij;
-    s_vir[8] += lz * yij;
-  }
 }
 
 template <typename real, bool use_row_major>
@@ -113,7 +92,6 @@ __global__ void gpu_reaxff_nonbonded_and_flush_large(
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
   const real* __restrict__ g_q,
-  const real* __restrict__ g_lam,
   const real* __restrict__ g_pe_tmp,
   const real* __restrict__ g_fx_tmp,
   const real* __restrict__ g_fy_tmp,
@@ -174,10 +152,6 @@ __global__ void gpu_reaxff_nonbonded_and_flush_large(
           gtj,
           ti,
           tj,
-          g_lam,
-          i,
-          j,
-          N,
           s_pe,
           s_fx,
           s_fy,
@@ -223,9 +197,6 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
   GPU_Vector<double>& virial)
 {
   const int N = num_atoms_;
-  const real* lam_ptr =
-    (need_peratom_virial_ && d_params_.ctrl.qeq_flag) ? qeq_adj_lam_.data() : nullptr;
-
   const int atoms_per_block = NB_BLOCK_SIZE / NB_LANES;
   const int grid = (N + atoms_per_block - 1) / atoms_per_block;
   const bool use_qeq_nbr = (d_params_.ctrl.qeq_flag != 0);
@@ -242,7 +213,6 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
       position.data() + N,
       position.data() + 2 * N,
       charge_.data(),
-      lam_ptr,
       pe_tmp_.data(),
       f_tmp_.data(),
       f_tmp_.data() + N,
@@ -266,7 +236,6 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
       position.data() + N,
       position.data() + 2 * N,
       charge_.data(),
-      lam_ptr,
       pe_tmp_.data(),
       f_tmp_.data(),
       f_tmp_.data() + N,

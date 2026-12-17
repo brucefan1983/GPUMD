@@ -289,9 +289,6 @@ struct BondDataT {
   real Cdbo;
   real Cdbopi;
   real Cdbopi2;
-  real Cdbo_r[3];
-  real Cdbopi_r[3];
-  real Cdbopi2_r[3];
 };
 
 template <typename real>
@@ -310,8 +307,6 @@ struct AtomBondStateT {
   real dDelta_lp;
   real CdDelta;
   real CdDelta_p;
-  real CdDelta_r[3];
-  real CdDelta_p_r[3];
 };
 
 } // namespace reaxff

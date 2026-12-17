@@ -32,14 +32,8 @@ namespace reaxff
 
 template <typename real>
 ReaxFFEngine<real>::ReaxFFEngine(
-  const ForceFieldHost& ff_host,
-  int num_atoms,
-  double rc,
-  bool need_peratom_virial,
-  const std::vector<float>& init_charges)
-  : rc_(rc),
-    need_peratom_virial_(need_peratom_virial),
-    ff_typed_(convert_force_field<real>(ff_host))
+  const ForceFieldHost& ff_host, int num_atoms, double rc, const std::vector<float>& init_charges)
+  : rc_(rc), ff_typed_(convert_force_field<real>(ff_host))
 {
   upload_parameters();
   allocate_buffers(num_atoms);
@@ -152,11 +146,6 @@ void ReaxFFEngine<real>::allocate_buffers(int num_atoms)
   dE_dBOp_arr_.resize(N * max_b, real(0.0));
   dE_dBOp_pi_arr_.resize(N * max_b, real(0.0));
   dE_dBOp_pi2_arr_.resize(N * max_b, real(0.0));
-  if (need_peratom_virial_) {
-    dE_dBOp_r_arr_.resize(N * max_b * 3, real(0.0));
-    dE_dBOp_pi_r_arr_.resize(N * max_b * 3, real(0.0));
-    dE_dBOp_pi2_r_arr_.resize(N * max_b * 3, real(0.0));
-  }
 
   if (has_hbonds_) {
     hbond_num_.resize(N, 0);
@@ -188,10 +177,6 @@ void ReaxFFEngine<real>::allocate_buffers(int num_atoms)
     qeq_q_t_.resize(N, real(0.0));
     qeq_z_s_.resize(N, real(0.0));
     qeq_z_t_.resize(N, real(0.0));
-    if (need_peratom_virial_) {
-      qeq_adj_b_.resize(N * 3, real(0.0));
-      qeq_adj_lam_.resize(N * 3, real(0.0));
-    }
     qeq_scalars_.resize(24, 0.0);
   }
 }
@@ -243,9 +228,6 @@ void ReaxFFEngine<real>::compute(
 
   if (d_params_.ctrl.qeq_flag) {
     solve_qeq(box, type, position, NN, NL);
-    if (need_peratom_virial_) {
-      solve_qeq_virial_adjoint(box, type, position);
-    }
   }
 
   compute_bond_orders(box, type, position, NN, NL);
@@ -271,37 +253,6 @@ std::string get_parent_dir(const std::string& path)
   return path.substr(0, pos);
 }
 
-bool check_need_peratom_virial(const RunInput& run_input)
-{
-  for (const auto& line : run_input.lines()) {
-    const std::vector<std::string>& tokens = line.tokens;
-    if (tokens.empty()) {
-      continue;
-    }
-    if (
-      tokens[0] == "compute_hac" || tokens[0] == "compute_hnemd" ||
-      tokens[0] == "compute_hnemdec" || tokens[0] == "compute_shc" || tokens[0] == "compute_gkma" ||
-      tokens[0] == "compute_hnema" || tokens[0] == "dump_shock_nemd") {
-      return true;
-    }
-    if (tokens[0] == "compute") {
-      for (const auto& token : tokens) {
-        if (token == "virial" || token == "jp") {
-          return true;
-        }
-      }
-    }
-    if (tokens[0] == "dump_xyz" || tokens[0] == "dump_netcdf") {
-      for (const auto& token : tokens) {
-        if (token == "virial") {
-          return true;
-        }
-      }
-    }
-  }
-  return false;
-}
-
 } // namespace
 
 ReaxFF::ReaxFF(
@@ -318,12 +269,9 @@ ReaxFF::ReaxFF(
     PRINT_INPUT_ERROR(err.c_str());
   }
 
-  for (const auto& line : run_input.lines()) {
-    if (!line.tokens.empty() && line.tokens[0] == "add_efield") {
-      PRINT_INPUT_ERROR("ReaxFF not support add_efield keyword.\n");
-    }
+  if (run_input.contains("add_efield")) {
+    PRINT_INPUT_ERROR("ReaxFF does not support add_efield.");
   }
-  const bool need_peratom_virial = check_need_peratom_virial(run_input);
 
   printf(
     "Use %d-element ReaxFF potential (%s precision):\n",
@@ -348,12 +296,12 @@ ReaxFF::ReaxFF(
     ff_host.ctrl.bo_cut,
     ff_host.ctrl.tab_size);
   printf(
-    "  QEq             = %s (tol = %.1e, maxiter = %d, check_freq = %d, per-atom virial = %s)\n",
+    "  QEq             = %s (tol = %.1e, maxiter = %d, check_freq = %d)\n",
     ff_host.ctrl.qeq_flag ? "enabled" : "fixed charges from model.xyz",
     ff_host.ctrl.qeq_tol,
     ff_host.ctrl.qeq_maxiter,
-    ff_host.ctrl.qeq_check_freq,
-    need_peratom_virial ? "exact adjoint" : "total/fast");
+    ff_host.ctrl.qeq_check_freq);
+  printf("  virial          = total/fast (per-atom values are not exact for heat current)\n");
 
   rc = ff_host.ctrl.nonb_cut;
   if (ff_host.ctrl.hbond_cut > rc) {
@@ -364,11 +312,11 @@ ReaxFF::ReaxFF(
   }
 
   if (ff_host.use_double) {
-    engine_fp64_.reset(new reaxff::ReaxFFEngine<double>(
-      ff_host, atom.number_of_atoms, rc, need_peratom_virial, atom.cpu_charge));
+    engine_fp64_.reset(
+      new reaxff::ReaxFFEngine<double>(ff_host, atom.number_of_atoms, rc, atom.cpu_charge));
   } else {
-    engine_fp32_.reset(new reaxff::ReaxFFEngine<float>(
-      ff_host, atom.number_of_atoms, rc, need_peratom_virial, atom.cpu_charge));
+    engine_fp32_.reset(
+      new reaxff::ReaxFFEngine<float>(ff_host, atom.number_of_atoms, rc, atom.cpu_charge));
   }
 }
 
