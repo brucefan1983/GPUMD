@@ -1684,45 +1684,6 @@ void NEP_Spin::initialize_small_box(const Box& box)
   if (!small_box_initialized_ || slots > small_box_capacity_) {
     resize_small_box_storage(slots);
   }
-
-  expanded_box_.h[0] = box.cpu_h[0] * expanded_box_.num_cells[0];
-  expanded_box_.h[3] = box.cpu_h[3] * expanded_box_.num_cells[0];
-  expanded_box_.h[6] = box.cpu_h[6] * expanded_box_.num_cells[0];
-  expanded_box_.h[1] = box.cpu_h[1] * expanded_box_.num_cells[1];
-  expanded_box_.h[4] = box.cpu_h[4] * expanded_box_.num_cells[1];
-  expanded_box_.h[7] = box.cpu_h[7] * expanded_box_.num_cells[1];
-  expanded_box_.h[2] = box.cpu_h[2] * expanded_box_.num_cells[2];
-  expanded_box_.h[5] = box.cpu_h[5] * expanded_box_.num_cells[2];
-  expanded_box_.h[8] = box.cpu_h[8] * expanded_box_.num_cells[2];
-  expanded_box_.h[9] =
-    expanded_box_.h[4] * expanded_box_.h[8] - expanded_box_.h[5] * expanded_box_.h[7];
-  expanded_box_.h[10] =
-    expanded_box_.h[2] * expanded_box_.h[7] - expanded_box_.h[1] * expanded_box_.h[8];
-  expanded_box_.h[11] =
-    expanded_box_.h[1] * expanded_box_.h[5] - expanded_box_.h[2] * expanded_box_.h[4];
-  expanded_box_.h[12] =
-    expanded_box_.h[5] * expanded_box_.h[6] - expanded_box_.h[3] * expanded_box_.h[8];
-  expanded_box_.h[13] =
-    expanded_box_.h[0] * expanded_box_.h[8] - expanded_box_.h[2] * expanded_box_.h[6];
-  expanded_box_.h[14] =
-    expanded_box_.h[2] * expanded_box_.h[3] - expanded_box_.h[0] * expanded_box_.h[5];
-  expanded_box_.h[15] =
-    expanded_box_.h[3] * expanded_box_.h[7] - expanded_box_.h[4] * expanded_box_.h[6];
-  expanded_box_.h[16] =
-    expanded_box_.h[1] * expanded_box_.h[6] - expanded_box_.h[0] * expanded_box_.h[7];
-  expanded_box_.h[17] =
-    expanded_box_.h[0] * expanded_box_.h[4] - expanded_box_.h[1] * expanded_box_.h[3];
-  const double determinant =
-    expanded_box_.h[0] *
-      (expanded_box_.h[4] * expanded_box_.h[8] - expanded_box_.h[5] * expanded_box_.h[7]) +
-    expanded_box_.h[1] *
-      (expanded_box_.h[5] * expanded_box_.h[6] - expanded_box_.h[3] * expanded_box_.h[8]) +
-    expanded_box_.h[2] *
-      (expanded_box_.h[3] * expanded_box_.h[7] - expanded_box_.h[4] * expanded_box_.h[6]);
-  for (int index = 9; index < 18; ++index) {
-    expanded_box_.h[index] /= determinant;
-  }
-
   small_box_initialized_ = true;
 }
 
@@ -1767,7 +1728,7 @@ void NEP_Spin::compute(
     spin.size() != static_cast<std::size_t>(3 * N)) {
     PRINT_INPUT_ERROR("NEP_Spin input sizes do not match the initialized atom count.");
   }
-  const bool is_small_box = box.is_small_box(rc + neighbor_.get_skin());
+  const bool is_small_box = box.is_small_box(rc + NEIGHBOR_SKIN);
 
   constexpr int block_size = 64;
   const int grid_size = (N - 1) / block_size + 1;

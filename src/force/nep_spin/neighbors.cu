@@ -115,7 +115,8 @@ check_displacement(int n, Box box, const double* position, const double* referen
   double y = position[n + i] - reference[n + i];
   double z = position[2 * n + i] - reference[2 * n + i];
   apply_mic(box, x, y, z);
-  if (x * x + y * y + z * z > 0.25)
+  constexpr double half_skin = 0.5 * NEIGHBOR_SKIN;
+  if (x * x + y * y + z * z > half_skin * half_skin)
     atomicExch(changed, 1);
 }
 } // namespace
@@ -123,7 +124,7 @@ check_displacement(int n, Box box, const double* position, const double* referen
 void NEP_Spin::Neighbors::initialize(double rc, int atoms, int capacity)
 {
   valid_ = false;
-  const double buffered = rc + skin_;
+  const double buffered = rc + NEIGHBOR_SKIN;
   capacity_ = std::min<double>(
     get_neighbor_sort_limit(), capacity * buffered * buffered * buffered / (rc * rc * rc));
   if (NN.size() != static_cast<size_t>(atoms)) {
@@ -152,7 +153,7 @@ void NEP_Spin::Neighbors::find_neighbor_global(
   }
   if (!changed)
     return;
-  const double cutoff = rc + skin_;
+  const double cutoff = rc + NEIGHBOR_SKIN;
   int bins[3];
   box.get_num_bins(0.5 * cutoff, bins);
   flag_.fill(0);

@@ -7,7 +7,7 @@ import subprocess
 import numpy as np
 import pytest
 
-from input_validation_helpers import POTENTIAL, REPO_ROOT
+from input_validation_helpers import POTENTIAL, REPO_ROOT, assert_rejected_input
 from tests.common.runtime import resolve_device_environment
 
 
@@ -69,3 +69,29 @@ def test_nep_neighbor_overflow_with_reused_candidates(
     _run(tmp_path, gpumd_command, xyz, commands, radial, 1, kind)
     counts = (tmp_path / 'neighbor.out').read_text()
     assert f'radial(max={radial},actual={radial}), angular(max=1,actual={angular_count})' in counts
+
+
+@pytest.mark.parametrize('lattice, error', [
+    ('5 5 0 5 5.0000001 0 0 0 5', 'Invalid NEP expanded box.'),
+    ('1e-39 0 0 0 5 0 0 0 5', 'Non-finite NEP expanded box inverse.'),
+])
+def test_nep_invalid_expanded_box(tmp_path, gpumd_command, lattice, error):
+    (tmp_path / 'model.xyz').write_text(
+        f'2\nLattice="{lattice}" pbc="F F T" Properties=species:S:1:pos:R:3:vel:R:3\n'
+        'C 0 0 1 0 0 0\nC 0 0 2 0 0 0\n')
+    assert_rejected_input(tmp_path, gpumd_command, POTENTIAL + 'time_step 0\nensemble nve\nrun 1\n',
+                          error, {'potential.txt': CARBON})
+
+
+@pytest.mark.parametrize('length, x, vx, error', [
+    (8, 1e39, 0, 'Non-finite position for atom 0.'),
+    (8, 5, 1e307, 'Non-finite position for atom 0.'),
+    (20, 5, 1e307, 'Non-finite position in cell list.'),
+], ids=['first-small', 'runaway-small', 'runaway-large'])
+def test_nep_nonfinite_position(tmp_path, gpumd_command, length, x, vx, error):
+    (tmp_path / 'model.xyz').write_text(
+        f'2\nLattice="{length} 0 0 0 {length} 0 0 0 {length}" pbc="F T T" '
+        f'Properties=species:S:1:pos:R:3:vel:R:3\nC {x} 5 5 {vx} 0 0\nC 6.42 5 5 0 0 0\n')
+    assert_rejected_input(tmp_path, gpumd_command, POTENTIAL + 'time_step 20\nensemble nve\nrun 1\n',
+                          error, {'potential.txt': CARBON},
+                          expected_outputs=('neighbor.out',) if vx else ())

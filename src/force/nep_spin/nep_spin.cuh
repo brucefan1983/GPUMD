@@ -124,7 +124,6 @@ public:
 
   struct ExpandedBox {
     int num_cells[3];
-    float h[18];
   };
 
 private:
@@ -249,11 +248,9 @@ private:
     void invalidate() { valid_ = false; }
     // The local spin list is a subset of this buffered list until its next rebuild.
     int occupied_slots() const { return max_neighbors_; }
-    double get_skin() const { return skin_; }
     void find_neighbor_global(const int n, double rc, Box& box, const GPU_Vector<double>& position);
 
   private:
-    static constexpr double skin_ = 1.0;
     int capacity_ = 0;
     int max_neighbors_ = 0;
     bool valid_ = false;

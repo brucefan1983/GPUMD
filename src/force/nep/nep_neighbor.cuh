@@ -45,9 +45,6 @@ struct NEP_Neighbor_Error {
     if (!kind) {
       return;
     }
-    if (kind == INT_MAX) {
-      report_neighbor_error("Non-finite position in cell list.");
-    }
     if (gpu >= 0) {
       fprintf(stderr, "NEP partition %d (local atom index):\n", gpu);
     }
@@ -138,8 +135,14 @@ inline bool get_nep_expanded_box(int N, const double rc, const Box& box, NEP_Exp
     double det = ebox.h[0] * (ebox.h[4] * ebox.h[8] - ebox.h[5] * ebox.h[7]) +
                  ebox.h[1] * (ebox.h[5] * ebox.h[6] - ebox.h[3] * ebox.h[8]) +
                  ebox.h[2] * (ebox.h[3] * ebox.h[7] - ebox.h[4] * ebox.h[6]);
+    if (!std::isfinite(det) || det == 0.0) {
+      report_neighbor_error("Invalid NEP expanded box.");
+    }
     for (int n = 9; n < 18; n++) {
       ebox.h[n] /= det;
+      if (!std::isfinite(ebox.h[n])) {
+        report_neighbor_error("Non-finite NEP expanded box inverse.");
+      }
     }
   }
 
