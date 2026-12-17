@@ -42,11 +42,27 @@ NEP_LIBS =
 GNEP_LIBS =
 ifndef OS
 LIBS += -lpthread
-NEP_NVRTC_SUPPORTED := $(shell $(CC) --version 2>/dev/null | awk '/release/ {split($$5,v,"."); if (v[1]>11 || (v[1]==11 && v[2]+0>=5)) print "yes"}')
+# Probe the actual toolchain, not the output of nvcc --version. The executable is never run.
+NEP_JIT_PROBE := main_nep/common/probe/nep_jit_probe.cu
+NEP_JIT_LIBS := -lnvrtc_static -lnvrtc-builtins_static -lnvptxcompiler_static -lcuda -lpthread -ldl -lrt
+ifneq ($(filter all nep main_nep/common/nep_compile.o nep_jit_sources_generated.cuh nep_jit_embed,$(or $(MAKECMDGOALS),all)),)
+# Preserve toolkit library and link-only driver stub paths for GPU-less build nodes.
+NEP_CUDA_BIN := $(dir $(realpath $(shell command -v $(firstword $(CC)) 2>/dev/null)))
+ifneq ($(NEP_CUDA_BIN),)
+NEP_CUDA_LIBDIR := $(realpath $(NEP_CUDA_BIN)../lib64)
+ifneq ($(NEP_CUDA_LIBDIR),)
+NEP_JIT_LIBS := -L"$(NEP_CUDA_LIBDIR)" -L"$(NEP_CUDA_LIBDIR)/stubs" $(NEP_JIT_LIBS)
+endif
+endif
+NEP_NVRTC_SUPPORTED := $(shell tmp=$$(mktemp -d) || exit 1; \
+    trap 'rm -rf "$$tmp"' 0; \
+    if $(CC) $(CFLAGS) $(INC) $(LDFLAGS) $(NEP_JIT_PROBE) -o "$$tmp/probe" \
+        $(LIBS) $(NEP_JIT_LIBS) >/dev/null 2>&1; then printf yes; fi)
+endif
+NEP_JIT_STATE := nep_jit_disabled
 ifeq ($(NEP_NVRTC_SUPPORTED),yes)
-NEP_CUDA_BIN := $(shell dirname "$$(readlink -f "$$(command -v $(firstword $(CC)))")")
-NEP_LIBS += -L"$(NEP_CUDA_BIN)/../lib64" -L"$(NEP_CUDA_BIN)/../lib64/stubs" \
-            -lnvrtc_static -lnvrtc-builtins_static -lnvptxcompiler_static -lcuda -lpthread -ldl -lrt
+NEP_JIT_STATE := nep_jit_enabled
+NEP_LIBS += $(NEP_JIT_LIBS)
 NEP_JIT_MANIFEST := main_nep/common/nep_jit_sources.txt
 NEP_JIT_GENERATOR := nep_jit_embed
 NEP_JIT_FILES := $(shell cat $(NEP_JIT_MANIFEST))
@@ -148,12 +164,18 @@ $(OBJECTS): %.obj: %.cu
 	$(CC) $(CFLAGS) $(INC) $(DEPFLAGS) -c $< -o $@
 else # for Linux
 $(OBJECTS): %.o: %.cu
-	$(CC) $(CFLAGS) $(INC) $(DEPFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) $(NEP_JIT_FLAGS) $(INC) $(DEPFLAGS) -c $< -o $@
 endif
 
 # Generate the embedded source header before compiling the NVRTC translation unit.
 ifndef OS
+# A change in capability must rebuild the NVRTC object even in an incremental build.
+main_nep/common/nep_compile.o: $(NEP_JIT_STATE)
+$(NEP_JIT_STATE):
+	@rm -f nep_jit_enabled nep_jit_disabled
+	@touch $@
 ifeq ($(NEP_NVRTC_SUPPORTED),yes)
+main_nep/common/nep_compile.o: private NEP_JIT_FLAGS = -DUSE_NEP_JIT
 main_nep/common/nep_compile.o: $(NEP_JIT_HEADER)
 $(NEP_JIT_GENERATOR): main_nep/common/embed_nep_jit.cpp
 	$(CXX) $(CXXFLAGS) -std=c++14 -O2 $< -o $@
@@ -179,5 +201,5 @@ clean:
 ifdef OS
 	del /s *.obj *.d *.exp *.lib *.exe
 else
-	rm -f */*.o */*/*.o */*.d */*/*.d gpumd nep gnep nesk nep_jit_embed nep_jit_sources_generated.cuh
+	rm -f */*.o */*/*.o */*.d */*/*.d gpumd nep gnep nesk nep_jit_embed nep_jit_sources_generated.cuh nep_jit_enabled nep_jit_disabled
 endif
