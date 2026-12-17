@@ -197,11 +197,7 @@ void NEP_Spin::Neighbors::find_neighbor_global(
     if (pass != 0) {
       report_neighbor_error("The number of neighbors exceeds the list capacity.");
     }
-    const int limit = get_neighbor_sort_limit();
-    if (max_neighbors_ > limit) {
-      report_neighbor_error("Neighbor sorting exceeds the shared memory limit.");
-    }
-    capacity_ = std::min(limit, max_neighbors_ + max_neighbors_ / 10);
+    capacity_ = grow_neighbor_capacity(max_neighbors_, get_neighbor_sort_limit());
     NL.resize(size_t(n) * capacity_);
     flag_.fill(0);
   }

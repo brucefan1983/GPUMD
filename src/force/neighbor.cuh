@@ -14,13 +14,14 @@
 */
 
 #pragma once
-#include "model/box.cuh"
 #include "model/group.cuh"
+#include "neighbor_skin.cuh"
 #include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <climits>
 
 int get_neighbor_sort_limit();
+int grow_neighbor_capacity(int required, int limit);
 void report_neighbor_error(const char* message);
 
 void find_cell_list(
@@ -148,7 +149,6 @@ public:
   GPU_Vector<int> NN, NL; // global neighbor list
   void initialize(const double rc, const int num_atoms, const int num_neighbors);
   void invalidate() { valid_ = false; }
-  double get_skin() const;
   void find_neighbor_global(
     const int N,
     const double rc,
@@ -164,7 +164,7 @@ public:
     GPU_Vector<int>& NL_local);
 
 private:
-  double skin_ = 1.0; // skin distance
+  GPU_Vector<int> changed_;
   GPU_Exclusive_Scan cell_scan_;
   GPU_Vector<int> cell_count_;      // for cell list
   GPU_Vector<int> cell_count_sum_;  // for cell list
@@ -198,9 +198,9 @@ public:
     const GPU_Vector<double>& position_per_atom,
     GPU_Vector<int>& NN_local,
     GPU_Vector<int>& NL_local);
-  void check_cutoff(const double requested_cutoff) const;
 
 private:
+  void check_cutoff(const double requested_cutoff) const;
   Neighbor neighbor_;
   GPU_Vector<int> required_capacity_;
   double rc_ = 0.0;

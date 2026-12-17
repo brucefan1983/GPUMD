@@ -331,7 +331,7 @@ struct Neighbors {
     } else {
       const int periodic[3] = {box.pbc_x, box.pbc_y, box.pbc_z};
       const double volume = box.get_volume();
-      const double width = 0.5 * (rc + 1.0);
+      const double width = 0.5 * (rc + NEIGHBOR_SKIN);
       int grid_size = 1;
       for (int d = 0; d < 3; ++d) {
         if (periodic[d]) {

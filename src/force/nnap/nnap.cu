@@ -455,7 +455,7 @@ void NNAP::compute(
   const std::vector<Group>&,
   const float)
 {
-  if (box.is_small_box(rc + neighbor_.get_skin())) {
+  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
     printf("Cannot use small box for NNAP.\n");
     exit(1);
   }

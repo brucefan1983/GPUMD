@@ -116,7 +116,7 @@ struct NEP_Expanded_Box {
 
 inline bool get_nep_expanded_box(int N, const double rc, const Box& box, NEP_Expanded_Box& ebox)
 {
-  const bool is_small_box = box.is_small_box(rc + 1.0);
+  const bool is_small_box = box.is_small_box(rc + NEIGHBOR_SKIN);
   if (is_small_box) {
     get_nep_image_count(N, rc, box, ebox.num_cells);
 

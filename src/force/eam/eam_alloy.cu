@@ -473,7 +473,7 @@ void EAMAlloy::compute(
 {
   int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 
-  if (box.is_small_box(eam_data_.rc + 1.0)) {
+  if (box.is_small_box(eam_data_.rc + NEIGHBOR_SKIN)) {
     PRINT_INPUT_ERROR("Cannot use small box for EAM-alloy.");
   }
   neighbor_manager_.update(number_of_atoms, box, position_per_atom);

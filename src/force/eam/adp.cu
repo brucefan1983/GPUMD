@@ -825,7 +825,7 @@ void ADP::compute(
   const std::vector<Group>&,
   const float)
 {
-  if (box.is_small_box(adp_data_.rc + 1.0)) {
+  if (box.is_small_box(adp_data_.rc + NEIGHBOR_SKIN)) {
     PRINT_INPUT_ERROR("Cannot use small box for ADP.");
   }
 

@@ -201,7 +201,7 @@ void ReaxFFEngine<real>::compute(
   const double tx = volume / box.get_area(0);
   const double ty = volume / box.get_area(1);
   const double tz = volume / box.get_area(2);
-  const double min_thickness = 2.0 * (rc_ + 1.0);
+  const double min_thickness = 2.0 * (rc_ + NEIGHBOR_SKIN);
   if (
     (box.pbc_x && tx < min_thickness) || (box.pbc_y && ty < min_thickness) ||
     (box.pbc_z && tz < min_thickness)) {
