@@ -146,10 +146,8 @@ NEP_MULTIGPU::NEP_MULTIGPU(
 
   printf("    MN_radial = %d.\n", model.max_radial);
   printf("    MN_angular = %d.\n", model.max_angular);
-  paramb_.MN_radial = int(ceil(model.max_radial * 1.25));
-  paramb_.MN_angular = int(ceil(model.max_angular * 1.25));
-  printf("    enlarged MN_radial = %d.\n", paramb_.MN_radial);
-  printf("    enlarged MN_angular = %d.\n", paramb_.MN_angular);
+  paramb_.MN_radial = model.max_radial;
+  paramb_.MN_angular = model.max_angular;
 
   paramb_.n_max_radial = model.n_max_radial;
   paramb_.n_max_angular = model.n_max_angular;
@@ -202,6 +200,7 @@ NEP_MULTIGPU::NEP_MULTIGPU(
   }
 
   paramb_.num_gpus = num_gpus;
+  neighbor_errors_.resize(num_gpus);
   nep_temp_data_.num_atoms_per_gpu = num_atoms;
   if (num_gpus > 1) {
     nep_temp_data_.num_atoms_per_gpu = (num_atoms * 1.25) / num_gpus;
@@ -228,6 +227,7 @@ NEP_MULTIGPU::NEP_MULTIGPU(
     nep_data_[gpu].energy_reference.copy_from_host(model.energy_reference.data());
     annmb_[gpu].energy_reference = nep_data_[gpu].energy_reference.data();
 
+    nep_data_[gpu].neighbor_error.resize(1, {});
     nep_data_[gpu].cell_count.resize(num_atoms);
     nep_data_[gpu].cell_count_sum.resize(num_atoms);
     nep_data_[gpu].cell_contents.resize(num_atoms);
@@ -330,22 +330,9 @@ static __device__ void find_cell_id(
   const double sx = box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z;
   const double sy = box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z;
   const double sz = box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z;
-  cell_id_x = floor(sx * box.thickness_x * rc_inv);
-  cell_id_y = floor(sy * box.thickness_y * rc_inv);
-  cell_id_z = floor(sz * box.thickness_z * rc_inv);
-
-  while (cell_id_x < 0)
-    cell_id_x += nx;
-  while (cell_id_x >= nx)
-    cell_id_x -= nx;
-  while (cell_id_y < 0)
-    cell_id_y += ny;
-  while (cell_id_y >= ny)
-    cell_id_y -= ny;
-  while (cell_id_z < 0)
-    cell_id_z += nz;
-  while (cell_id_z >= nz)
-    cell_id_z -= nz;
+  cell_id_x = get_cell_index(sx * box.thickness_x * rc_inv, nx);
+  cell_id_y = get_cell_index(sy * box.thickness_y * rc_inv, ny);
+  cell_id_z = get_cell_index(sz * box.thickness_z * rc_inv, nz);
   if (partition_direction == 0) {
     cell_id = cell_id_y + ny * (cell_id_z + nz * cell_id_x);
   } else if (partition_direction == 1) {
@@ -538,7 +525,8 @@ static __global__ void find_neighbor_list_large_box(
   int* g_NN_radial,
   int* g_NL_radial,
   int* g_NN_angular,
-  int* g_NL_angular)
+  int* g_NL_angular,
+  NEP_Neighbor_Error* error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n1 >= N2) {
@@ -548,6 +536,10 @@ static __global__ void find_neighbor_list_large_box(
   float x1 = g_x[n1];
   float y1 = g_y[n1];
   float z1 = g_z[n1];
+  if (!isfinite(x1) || !isfinite(y1) || !isfinite(z1)) {
+    error->record(NEP_Neighbor_Error::Position, n1, 0, 0);
+    return;
+  }
   int t1 = g_type[n1];
   int count_radial = 0;
   int count_angular = 0;
@@ -630,18 +622,23 @@ static __global__ void find_neighbor_list_large_box(
             continue;
           }
 
-          GPU_CHECK_NEIGHBOR(count_radial, paramb.MN_radial);
-          g_NL_radial[static_cast<size_t>(N) * count_radial++ + n1] = n2;
+          if (count_radial < paramb.MN_radial) {
+            g_NL_radial[static_cast<size_t>(N) * count_radial + n1] = n2;
+          }
+          ++count_radial;
 
           if (d12_square < rc_angular * rc_angular) {
-            GPU_CHECK_NEIGHBOR(count_angular, paramb.MN_angular);
-            g_NL_angular[count_angular++ * static_cast<size_t>(N) + n1] = n2;
+            if (count_angular < paramb.MN_angular) {
+              g_NL_angular[static_cast<size_t>(N) * count_angular + n1] = n2;
+            }
+            ++count_angular;
           }
         }
       }
     }
   }
 
+  error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
   g_NN_radial[n1] = count_radial;
   g_NN_angular[n1] = count_angular;
 }
@@ -1486,8 +1483,27 @@ void NEP_MULTIGPU::compute_impl(
       nep_data_[gpu].NN_radial.data(),
       nep_data_[gpu].NL_radial.data(),
       nep_data_[gpu].NN_angular.data(),
-      nep_data_[gpu].NL_angular.data());
+      nep_data_[gpu].NL_angular.data(),
+      nep_data_[gpu].neighbor_error.data());
     GPU_CHECK_KERNEL
+    nep_data_[gpu].neighbor_error.copy_to_host_async(
+      neighbor_errors_.data() + gpu, nep_data_[gpu].stream);
+  }
+
+  for (int gpu = 0; gpu < paramb_.num_gpus; ++gpu) {
+#ifndef ZHEYONG
+    CHECK(gpuSetDevice(gpu));
+#endif
+    CHECK(gpuStreamSynchronize(nep_data_[gpu].stream));
+    if (neighbor_errors_[gpu].kind) {
+#ifndef ZHEYONG
+      for (int other = 0; other < paramb_.num_gpus; ++other) {
+        CHECK(gpuSetDevice(other));
+        CHECK(gpuDeviceSynchronize());
+      }
+#endif
+      neighbor_errors_[gpu].check(gpu);
+    }
 
     find_descriptor<use_temperature>
       <<<(nep_data_[gpu].N5 - nep_data_[gpu].N4 - 1) / 64 + 1, 64, 0, nep_data_[gpu].stream>>>(

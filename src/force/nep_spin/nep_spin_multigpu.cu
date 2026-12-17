@@ -47,22 +47,9 @@ static __device__ void find_cell_id(
   const double sx = box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z;
   const double sy = box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z;
   const double sz = box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z;
-  cell_id_x = floor(sx * box.thickness_x * rc_inv);
-  cell_id_y = floor(sy * box.thickness_y * rc_inv);
-  cell_id_z = floor(sz * box.thickness_z * rc_inv);
-
-  while (cell_id_x < 0)
-    cell_id_x += nx;
-  while (cell_id_x >= nx)
-    cell_id_x -= nx;
-  while (cell_id_y < 0)
-    cell_id_y += ny;
-  while (cell_id_y >= ny)
-    cell_id_y -= ny;
-  while (cell_id_z < 0)
-    cell_id_z += nz;
-  while (cell_id_z >= nz)
-    cell_id_z -= nz;
+  cell_id_x = get_cell_index(sx * box.thickness_x * rc_inv, nx);
+  cell_id_y = get_cell_index(sy * box.thickness_y * rc_inv, ny);
+  cell_id_z = get_cell_index(sz * box.thickness_z * rc_inv, nz);
   if (partition_direction == 0) {
     cell_id = cell_id_y + ny * (cell_id_z + nz * cell_id_x);
   } else if (partition_direction == 1) {

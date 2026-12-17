@@ -16,7 +16,6 @@
 // Independent parameter storage for the analytic Hessian. The shared model
 // reader validates the file; NEP's private parameters are never accessed.
 #pragma once
-#include "model/box.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
 
@@ -85,9 +84,3 @@ private:
   GPU_Vector<float> parameters_;
   GPU_Vector<double> energy_reference_;
 };
-
-// Match NEP's choice of expanded-box neighbors for periodic small boxes.
-inline bool model_requires_expanded_box(const NEP_Hessian_Model& model, const Box& box)
-{
-  return box.is_small_box(model.paramb.rc_radial_max + 1.0);
-}

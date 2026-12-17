@@ -75,60 +75,6 @@ static __device__ void apply_ann_one_layer(
 
 #include "nep_extrapolation_small_box.cuh"
 
-static __global__ void find_neighbor_list_large_box(
-  NEP_Extrapolation::ParaMB paramb,
-  const int N,
-  const int N1,
-  const int N2,
-  const Box box,
-  const int* g_type,
-  const double* __restrict__ g_x,
-  const double* __restrict__ g_y,
-  const double* __restrict__ g_z,
-  const int* __restrict__ g_NN_global,
-  const int* __restrict__ g_NL_global,
-  int* g_NN_radial,
-  int* g_NL_radial,
-  int* g_NN_angular,
-  int* g_NL_angular)
-{
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  if (n1 >= N2) {
-    return;
-  }
-
-  double x1 = g_x[n1];
-  double y1 = g_y[n1];
-  double z1 = g_z[n1];
-  int t1 = g_type[n1];
-  int count_radial = 0;
-  int count_angular = 0;
-
-  for (int i1 = 0; i1 < g_NN_global[n1]; ++i1) {
-    int n2 = g_NL_global[static_cast<size_t>(N) * i1 + n1];
-    float x12 = g_x[n2] - x1;
-    float y12 = g_y[n2] - y1;
-    float z12 = g_z[n2] - z1;
-    apply_mic(box, x12, y12, z12);
-    float d12_square = x12 * x12 + y12 * y12 + z12 * z12;
-    int t2 = g_type[n2];
-    float rc_radial = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
-    float rc_angular = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
-    if (d12_square >= rc_radial * rc_radial) {
-      continue;
-    }
-    GPU_CHECK_NEIGHBOR(count_radial, paramb.MN_radial);
-    g_NL_radial[static_cast<size_t>(N) * count_radial++ + n1] = n2;
-    if (d12_square < rc_angular * rc_angular) {
-      GPU_CHECK_NEIGHBOR(count_angular, paramb.MN_angular);
-      g_NL_angular[count_angular++ * N + n1] = n2;
-    }
-  }
-
-  g_NN_radial[n1] = count_radial;
-  g_NN_angular[n1] = count_angular;
-}
-
 static __global__ void find_descriptor(
   NEP_Extrapolation::ParaMB paramb,
   NEP_Extrapolation::ANN annmb,
@@ -274,57 +220,6 @@ static __global__ void find_descriptor(
   }
 }
 
-static bool get_expanded_box(const double rc, const Box& box, NEP_Extrapolation::ExpandedBox& ebox)
-{
-  const bool is_small_box = box.is_small_box(rc + 1.0);
-  if (is_small_box) {
-    const double volume = box.get_volume();
-    const double thickness_x = volume / box.get_area(0);
-    const double thickness_y = volume / box.get_area(1);
-    const double thickness_z = volume / box.get_area(2);
-    ebox.num_cells[0] = box.pbc_x ? int(ceil(2.0 * rc / thickness_x)) : 1;
-    ebox.num_cells[1] = box.pbc_y ? int(ceil(2.0 * rc / thickness_y)) : 1;
-    ebox.num_cells[2] = box.pbc_z ? int(ceil(2.0 * rc / thickness_z)) : 1;
-
-    if (thickness_x > 10 * rc || thickness_y > 10 * rc || thickness_z > 10 * rc) {
-      std::cout << "Error:\n"
-                << "    The box has\n"
-                << "        a thickness <= 2 * (radial cutoff + skin) in a periodic direction.\n"
-                << "        and a thickness > 10 radial cutoffs in another direction.\n"
-                << "    Please increase the periodic direction(s).\n";
-      exit(1);
-    }
-
-    ebox.h[0] = box.cpu_h[0] * ebox.num_cells[0];
-    ebox.h[3] = box.cpu_h[3] * ebox.num_cells[0];
-    ebox.h[6] = box.cpu_h[6] * ebox.num_cells[0];
-    ebox.h[1] = box.cpu_h[1] * ebox.num_cells[1];
-    ebox.h[4] = box.cpu_h[4] * ebox.num_cells[1];
-    ebox.h[7] = box.cpu_h[7] * ebox.num_cells[1];
-    ebox.h[2] = box.cpu_h[2] * ebox.num_cells[2];
-    ebox.h[5] = box.cpu_h[5] * ebox.num_cells[2];
-    ebox.h[8] = box.cpu_h[8] * ebox.num_cells[2];
-
-    ebox.h[9] = ebox.h[4] * ebox.h[8] - ebox.h[5] * ebox.h[7];
-    ebox.h[10] = ebox.h[2] * ebox.h[7] - ebox.h[1] * ebox.h[8];
-    ebox.h[11] = ebox.h[1] * ebox.h[5] - ebox.h[2] * ebox.h[4];
-    ebox.h[12] = ebox.h[5] * ebox.h[6] - ebox.h[3] * ebox.h[8];
-    ebox.h[13] = ebox.h[0] * ebox.h[8] - ebox.h[2] * ebox.h[6];
-    ebox.h[14] = ebox.h[2] * ebox.h[3] - ebox.h[0] * ebox.h[5];
-    ebox.h[15] = ebox.h[3] * ebox.h[7] - ebox.h[4] * ebox.h[6];
-    ebox.h[16] = ebox.h[1] * ebox.h[6] - ebox.h[0] * ebox.h[7];
-    ebox.h[17] = ebox.h[0] * ebox.h[4] - ebox.h[1] * ebox.h[3];
-    double det = ebox.h[0] * (ebox.h[4] * ebox.h[8] - ebox.h[5] * ebox.h[7]) +
-                 ebox.h[1] * (ebox.h[5] * ebox.h[6] - ebox.h[3] * ebox.h[8]) +
-                 ebox.h[2] * (ebox.h[3] * ebox.h[7] - ebox.h[4] * ebox.h[6]);
-    for (int n = 9; n < 18; n++) {
-      ebox.h[n] /= det;
-    }
-  }
-
-  return is_small_box;
-}
-
 NEP_Extrapolation::NEP_Extrapolation(const char* file_potential, const Atom& atom)
   : num_atoms_(atom.number_of_atoms)
 {
@@ -360,8 +255,8 @@ NEP_Extrapolation::NEP_Extrapolation(const char* file_potential, const Atom& ato
       paramb_.rc_radial_max = paramb_.rc_radial[n];
     }
   }
-  paramb_.MN_radial = int(ceil(model.max_radial * 1.25));
-  paramb_.MN_angular = int(ceil(model.max_angular * 1.25));
+  paramb_.MN_radial = model.max_radial;
+  paramb_.MN_angular = model.max_angular;
 
   paramb_.n_max_radial = model.n_max_radial;
   paramb_.n_max_angular = model.n_max_angular;
@@ -391,6 +286,7 @@ NEP_Extrapolation::NEP_Extrapolation(const char* file_potential, const Atom& ato
   update_potential(data_.parameters.data());
   annmb_.q_scaler = data_.parameters.data() + annmb_.num_para;
 
+  neighbor_error_.resize(1, {});
   neighbor_.initialize(paramb_.rc_radial_max, num_atoms_, paramb_.MN_radial);
   data_.NN_radial.resize(num_atoms_);
   data_.NL_radial.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_radial);
@@ -427,25 +323,7 @@ void NEP_Extrapolation::compute_large_box(Box& box, const GPU_Vector<double>& po
   const int N = num_atoms_;
   const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
-  neighbor_.find_neighbor_global(N, paramb_.rc_radial_max, box, position);
-
-  find_neighbor_list_large_box<<<grid_size, BLOCK_SIZE>>>(
-    paramb_,
-    N,
-    0,
-    N,
-    box,
-    type_.data(),
-    position.data(),
-    position.data() + N,
-    position.data() + N * 2,
-    neighbor_.NN.data(),
-    neighbor_.NL.data(),
-    data_.NN_radial.data(),
-    data_.NL_radial.data(),
-    data_.NN_angular.data(),
-    data_.NL_angular.data());
-  GPU_CHECK_KERNEL
+  find_nep_neighbors_large_box(paramb_, N, box, type_, position, neighbor_, data_, neighbor_error_);
 
   find_descriptor<<<grid_size, BLOCK_SIZE>>>(
     paramb_,
@@ -476,32 +354,10 @@ void NEP_Extrapolation::compute_small_box(Box& box, const GPU_Vector<double>& po
   const int BLOCK_SIZE = 64;
   const int N = num_atoms_;
   const int grid_size = (N - 1) / BLOCK_SIZE + 1;
-  const int big_neighbor_size = 2000;
-  const int size_x12 = N * big_neighbor_size;
+  const size_t size_x12 = small_box_data_.r12.size() / 6;
 
-  find_neighbor_list_small_box<<<grid_size, BLOCK_SIZE>>>(
-    paramb_,
-    N,
-    0,
-    N,
-    box,
-    ebox_,
-    type_.data(),
-    position.data(),
-    position.data() + N,
-    position.data() + N * 2,
-    small_box_data_.NN_radial.data(),
-    small_box_data_.NL_radial.data(),
-    small_box_data_.NN_angular.data(),
-    small_box_data_.NL_angular.data(),
-    small_box_data_.r12.data(),
-    small_box_data_.r12.data() + size_x12,
-    small_box_data_.r12.data() + size_x12 * 2,
-    small_box_data_.r12.data() + size_x12 * 3,
-    small_box_data_.r12.data() + size_x12 * 4,
-    small_box_data_.r12.data() + size_x12 * 5,
-    big_neighbor_size);
-  GPU_CHECK_KERNEL
+  find_nep_neighbors_small_box(
+    paramb_, N, box, ebox_, type_, position, small_box_data_, neighbor_error_);
 
   find_descriptor_small_box<<<grid_size, BLOCK_SIZE>>>(
     paramb_,
@@ -533,17 +389,16 @@ void NEP_Extrapolation::compute(Box& box, const GPU_Vector<double>& position)
 {
   potential_per_atom_.fill(0.0);
 
-  const bool is_small_box = get_expanded_box(paramb_.rc_radial_max, box, ebox_);
+  const bool is_small_box = get_nep_expanded_box(num_atoms_, paramb_.rc_radial_max, box, ebox_);
   if (is_small_box) {
     neighbor_.invalidate();
     if (small_box_data_.NN_radial.size() != static_cast<size_t>(num_atoms_)) {
-      const int big_neighbor_size = 2000;
-      const int size_x12 = num_atoms_ * big_neighbor_size;
+      const size_t size_x12 = get_nep_plane_size(num_atoms_, paramb_.MN_radial, paramb_.MN_angular);
       small_box_data_.NN_radial.resize(num_atoms_);
       small_box_data_.NL_radial.resize(size_x12);
       small_box_data_.NN_angular.resize(num_atoms_);
       small_box_data_.NL_angular.resize(size_x12);
-      small_box_data_.r12.resize(static_cast<size_t>(size_x12) * 6);
+      small_box_data_.r12.resize(size_x12 * 6);
     }
     compute_small_box(box, position);
   } else {

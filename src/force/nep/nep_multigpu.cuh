@@ -14,8 +14,10 @@
 */
 
 #pragma once
+#include "force/nep/nep_neighbor.cuh"
 #include "force/potential.cuh"
 #include "utilities/common.cuh"
+#include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
 
@@ -37,6 +39,7 @@ struct NEP_MULTIGPU_Data {
   GPU_Vector<int> cell_count_sum;
   GPU_Vector<int> cell_contents;
 
+  GPU_Vector<NEP_Neighbor_Error> neighbor_error;
   GPU_Vector<int> type;
   GPU_Vector<float> position;
   GPU_Vector<double> force;
@@ -153,6 +156,7 @@ private:
   ZBL zbl_;
   NEP_MULTIGPU_Data nep_data_[16];
   NEP_TEMP_Data nep_temp_data_;
+  GPU_Pinned_Vector<NEP_Neighbor_Error> neighbor_errors_;
 
   int partition_direction_ = -1;
 

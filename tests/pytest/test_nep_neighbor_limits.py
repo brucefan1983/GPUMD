@@ -1,0 +1,97 @@
+"""Model-file neighbor limits in both NEP box paths and between candidate-list rebuilds."""
+
+import os
+import re
+import subprocess
+
+import numpy as np
+import pytest
+
+from input_validation_helpers import POTENTIAL, REPO_ROOT, assert_rejected_input
+from tests.common.runtime import resolve_device_environment
+
+
+pytestmark = pytest.mark.fast
+CARBON = REPO_ROOT / 'potentials/nep/C_2022_NEP4.txt'
+
+
+def _run(tmp_path, gpumd_command, xyz, commands, radial, angular, overflow):
+    model = CARBON.read_text()
+    assert 'cutoff 4.2 3.7 80 47' in model
+    (tmp_path / 'potential.txt').write_text(
+        model.replace('cutoff 4.2 3.7 80 47', f'cutoff 4.2 3.7 {radial} {angular}'))
+    (tmp_path / 'model.xyz').write_text(xyz)
+    (tmp_path / 'run.in').write_text(commands)
+    result = subprocess.run(
+        [gpumd_command], cwd=tmp_path, capture_output=True, text=True, timeout=120,
+        env={**os.environ, **resolve_device_environment(None)},
+    )
+    log = result.stdout + result.stderr
+    assert not re.search(r'CUDA Error:|HIP Error:|Neighbor List Error:', log), log
+    if overflow is None:
+        assert result.returncode == 0, log
+        thermo = np.loadtxt(tmp_path / 'thermo.out')
+        assert thermo.size and np.isfinite(thermo).all()
+        return
+    limit = radial if overflow == 'radial' else angular
+    assert result.returncode == 1 and 'Input Error:' in result.stderr, log
+    assert re.search(rf'NEP {overflow} neighbor count for atom \d+ is {limit + 1}, '
+                     rf'exceeding the model limit of {limit}\.', result.stderr), log
+
+
+@pytest.mark.parametrize('replicate', ['', 'replicate 4 4 4\n'], ids=['small', 'large'])
+@pytest.mark.parametrize('radial, angular, overflow', [
+    (46, 34, None), (45, 34, 'radial'), (46, 33, 'angular'),
+])
+def test_nep_neighbor_limits(tmp_path, gpumd_command, replicate, radial, angular, overflow):
+    a = 3.567
+    xyz = f'8\nLattice="{a} 0 0 0 {a} 0 0 0 {a}" Properties=species:S:1:pos:R:3 pbc="T T T"\n'
+    for site in ((0, 0, 0), (0, 2, 2), (2, 0, 2), (2, 2, 0)):
+        for offset in (0, 1):
+            xyz += 'C ' + ' '.join(str(a * (x + offset) / 4) for x in site) + '\n'
+    commands = (replicate + POTENTIAL + 'velocity 300 seed 42\ntime_step 0\n'
+                'ensemble nve\ndump_thermo 1\nrun 1\n')
+    _run(tmp_path, gpumd_command, xyz, commands, radial, angular, overflow)
+    if overflow is None:
+        counts = (tmp_path / 'neighbor.out').read_text()
+        assert 'radial(max=46,actual=46), angular(max=34,actual=34)' in counts
+
+
+@pytest.mark.parametrize('kind, left, right, radial, angular_count', [
+    ('radial', 6, 14.25, 1, 0),
+    ('angular', 6.5, 13.75, 2, 1),
+])
+def test_nep_neighbor_overflow_with_reused_candidates(
+        tmp_path, gpumd_command, kind, left, right, radial, angular_count):
+    xyz = ('3\nLattice="20 0 0 0 20 0 0 0 20" Properties=species:S:1:pos:R:3:vel:R:3 pbc="T T T"\n'
+           f'C {left} 10 10 0 0 0\nC 10 10 10 0 0 0\nC {right} 10 10 -0.1 0 0\n')
+    commands = POTENTIAL + 'time_step 1\nensemble nve\nrun 1\n'
+    _run(tmp_path, gpumd_command, xyz, commands, radial, 1, kind)
+    counts = (tmp_path / 'neighbor.out').read_text()
+    assert f'radial(max={radial},actual={radial}), angular(max=1,actual={angular_count})' in counts
+
+
+@pytest.mark.parametrize('lattice, error', [
+    ('5 5 0 5 5.0000001 0 0 0 5', 'Invalid NEP expanded box.'),
+    ('1e-39 0 0 0 5 0 0 0 5', 'Non-finite NEP expanded box inverse.'),
+])
+def test_nep_invalid_expanded_box(tmp_path, gpumd_command, lattice, error):
+    (tmp_path / 'model.xyz').write_text(
+        f'2\nLattice="{lattice}" pbc="F F T" Properties=species:S:1:pos:R:3:vel:R:3\n'
+        'C 0 0 1 0 0 0\nC 0 0 2 0 0 0\n')
+    assert_rejected_input(tmp_path, gpumd_command, POTENTIAL + 'time_step 0\nensemble nve\nrun 1\n',
+                          error, {'potential.txt': CARBON})
+
+
+@pytest.mark.parametrize('length, x, vx, error', [
+    (8, 1e39, 0, 'Non-finite position for atom 0.'),
+    (8, 5, 1e307, 'Non-finite position for atom 0.'),
+    (20, 5, 1e307, 'Non-finite position in cell list.'),
+], ids=['first-small', 'runaway-small', 'runaway-large'])
+def test_nep_nonfinite_position(tmp_path, gpumd_command, length, x, vx, error):
+    (tmp_path / 'model.xyz').write_text(
+        f'2\nLattice="{length} 0 0 0 {length} 0 0 0 {length}" pbc="F T T" '
+        f'Properties=species:S:1:pos:R:3:vel:R:3\nC {x} 5 5 {vx} 0 0\nC 6.42 5 5 0 0 0\n')
+    assert_rejected_input(tmp_path, gpumd_command, POTENTIAL + 'time_step 20\nensemble nve\nrun 1\n',
+                          error, {'potential.txt': CARBON},
+                          expected_outputs=('neighbor.out',) if vx else ())

@@ -16,7 +16,7 @@
 #pragma once
 #include "force/dftd3/dftd3.cuh"
 #include "force/ewald.cuh"
-#include "force/neighbor.cuh"
+#include "force/nep/nep_neighbor.cuh"
 #include "force/nep_slab.cuh"
 #include "force/potential.cuh"
 #include "force/pppm.cuh"
@@ -98,11 +98,6 @@ public:
     int atomic_numbers[NUM_ELEMENTS];
   };
 
-  struct ExpandedBox {
-    int num_cells[3];
-    float h[18];
-  };
-
   struct Small_Box_Data {
     GPU_Vector<int> NN_radial;
     GPU_Vector<int> NL_radial;
@@ -137,12 +132,13 @@ private:
   ParaMB paramb_;
   ANN annmb_;
   ZBL zbl_;
-  ExpandedBox ebox_;
+  NEP_Expanded_Box ebox_;
   DFTD3 dftd3_;
   Charge_Para charge_para_;
   Ewald ewald_;
   PPPM pppm_;
   NeighborManager neighbor_manager_;
+  GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
   NEP_Slab slab_;
 
   void update_potential(float* parameters, ANN& ann);

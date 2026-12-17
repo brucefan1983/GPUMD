@@ -25,7 +25,7 @@ heat transport, Phys. Rev. B. 104, 104309 (2021).
 #pragma once
 #include "utilities/nep_spin/spin_wall.cuh"
 
-#include "force/neighbor.cuh"
+#include "force/nep/nep_neighbor.cuh"
 #include "force/potential.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_scan.cuh"
@@ -124,7 +124,6 @@ public:
 
   struct ExpandedBox {
     int num_cells[3];
-    float h[18];
   };
 
 private:
@@ -163,7 +162,6 @@ private:
     GPU_Vector<double> r12_radial;
     GPU_Vector<double> r12_angular;
     GPU_Vector<double> r12_spin;
-    GPU_Vector<int> required_small_box_capacity;
   };
 
   struct Body_Channels {
@@ -185,8 +183,6 @@ private:
     int basis_size_radial = 0;
     int basis_size_angular = 0;
     int hidden_neurons = 0;
-    int max_neighbors_global = 0;
-    int neighbor_capacity = 0;
     int spin_basis_size = 0;
     int spin_n_max = 0;
     int spin_order = 0;
@@ -250,14 +246,11 @@ private:
     GPU_Vector<int> NN, NL;
     void initialize(double rc, int atoms, int capacity);
     void invalidate() { valid_ = false; }
-    int get_capacity() const { return capacity_; }
     // The local spin list is a subset of this buffered list until its next rebuild.
     int occupied_slots() const { return max_neighbors_; }
-    double get_skin() const { return skin_; }
     void find_neighbor_global(const int n, double rc, Box& box, const GPU_Vector<double>& position);
 
   private:
-    static constexpr double skin_ = 1.0;
     int capacity_ = 0;
     int max_neighbors_ = 0;
     bool valid_ = false;
@@ -271,7 +264,7 @@ private:
   NEP_Spin::ANN ann_;
   NEP_Spin::ZBL zbl_;
   int num_atoms_ = 0;
-  int input_neighbor_capacity_ = 0;
+  GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
   gpuStream_t structural_descriptor_stream_ = nullptr;
   gpuStream_t spin_descriptor_stream_ = nullptr;
   bool small_box_initialized_ = false;

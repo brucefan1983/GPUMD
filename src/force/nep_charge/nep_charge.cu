@@ -243,10 +243,9 @@ NEP_Charge::NEP_Charge(const char* file_potential, const int num_atoms, const Ru
   printf("    angular cutoff = %g A.\n", paramb_.rc_angular);
 
   printf("    MN_radial = %d.\n", model.max_radial);
-  paramb_.MN_radial = int(ceil(model.max_radial * 1.25));
-  paramb_.MN_angular = int(ceil(model.max_angular * 1.25));
-  printf("    enlarged MN_radial = %d.\n", paramb_.MN_radial);
-  printf("    enlarged MN_angular = %d.\n", paramb_.MN_angular);
+  printf("    MN_angular = %d.\n", model.max_angular);
+  paramb_.MN_radial = model.max_radial;
+  paramb_.MN_angular = model.max_angular;
 
   paramb_.n_max_radial = model.n_max_radial;
   paramb_.n_max_angular = model.n_max_angular;
@@ -334,6 +333,7 @@ NEP_Charge::NEP_Charge(const char* file_potential, const int num_atoms, const Ru
     ((paramb_.L_max + 1) * (paramb_.L_max + 1) - 1));
   nep_data.cpu_NN_radial.resize(num_atoms);
   nep_data.cpu_NN_angular.resize(num_atoms);
+  neighbor_error_.resize(1, {});
   neighbor_manager_.initialize(rc, num_atoms, paramb_.MN_radial);
 
   initialize_dftd3(run_input);
@@ -361,54 +361,10 @@ void NEP_Charge::update_potential(float* parameters, ANN& ann)
   ann.c_type_pair = pointer;
 }
 
-static __global__ void find_neighbor_list_large_box(
-  NEP_Charge::ParaMB paramb,
-  const int N,
-  const Box box,
-  const int* g_type,
-  const double* __restrict__ g_x,
-  const double* __restrict__ g_y,
-  const double* __restrict__ g_z,
-  const int* __restrict__ g_NN_global,
-  const int* __restrict__ g_NL_global,
-  int* g_NN_radial,
-  int* g_NL_radial,
-  int* g_NN_angular,
-  int* g_NL_angular)
+template <>
+inline __device__ NEP_Cutoffs get_nep_cutoffs(const NEP_Charge::ParaMB& paramb, int, int)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 >= N) {
-    return;
-  }
-
-  double x1 = g_x[n1];
-  double y1 = g_y[n1];
-  double z1 = g_z[n1];
-  int count_radial = 0;
-  int count_angular = 0;
-
-  for (int i1 = 0; i1 < g_NN_global[n1]; ++i1) {
-    int n2 = g_NL_global[n1 + static_cast<size_t>(N) * i1];
-    float x12 = g_x[n2] - x1;
-    float y12 = g_y[n2] - y1;
-    float z12 = g_z[n2] - z1;
-    apply_mic(box, x12, y12, z12);
-    float d12_square = x12 * x12 + y12 * y12 + z12 * z12;
-    float rc_radial = paramb.rc_radial;
-    float rc_angular = paramb.rc_angular;
-    if (d12_square >= rc_radial * rc_radial) {
-      continue;
-    }
-    GPU_CHECK_NEIGHBOR(count_radial, paramb.MN_radial);
-    g_NL_radial[count_radial++ * static_cast<size_t>(N) + n1] = n2;
-    if (d12_square < rc_angular * rc_angular) {
-      GPU_CHECK_NEIGHBOR(count_angular, paramb.MN_angular);
-      g_NL_angular[count_angular++ * static_cast<size_t>(N) + n1] = n2;
-    }
-  }
-
-  g_NN_radial[n1] = count_radial;
-  g_NN_angular[n1] = count_angular;
+  return {paramb.rc_radial, paramb.rc_angular};
 }
 
 static __global__ void find_descriptor(
@@ -1262,23 +1218,8 @@ void NEP_Charge::compute_large_box(
   const int BLOCK_SIZE = 64;
   const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
-  neighbor_manager_.update(N, box, position_per_atom);
-
-  find_neighbor_list_large_box<<<grid_size, BLOCK_SIZE>>>(
-    paramb_,
-    N,
-    box,
-    type.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    neighbor_manager_.get_candidate_NN().data(),
-    neighbor_manager_.get_candidate_NL().data(),
-    nep_data.NN_radial.data(),
-    nep_data.NL_radial.data(),
-    nep_data.NN_angular.data(),
-    nep_data.NL_angular.data());
-  GPU_CHECK_KERNEL
+  find_nep_neighbors_large_box(
+    paramb_, N, box, type, position_per_atom, neighbor_manager_, nep_data, neighbor_error_);
 
   static int num_calls = 0;
   if (num_calls++ % 1000 == 0) {
@@ -1519,30 +1460,10 @@ void NEP_Charge::compute_small_box(
   const int BLOCK_SIZE = 64;
   const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
-  const int big_neighbor_size = 2000;
-  const int size_x12 = N * big_neighbor_size;
+  const size_t size_x12 = small_box_data.r12.size() / 6;
 
-  find_neighbor_list_small_box<<<grid_size, BLOCK_SIZE>>>(
-    paramb_,
-    N,
-    box,
-    ebox_,
-    type.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    small_box_data.NN_radial.data(),
-    small_box_data.NL_radial.data(),
-    small_box_data.NN_angular.data(),
-    small_box_data.NL_angular.data(),
-    small_box_data.r12.data(),
-    small_box_data.r12.data() + size_x12,
-    small_box_data.r12.data() + size_x12 * 2,
-    small_box_data.r12.data() + size_x12 * 3,
-    small_box_data.r12.data() + size_x12 * 4,
-    small_box_data.r12.data() + size_x12 * 5,
-    big_neighbor_size);
-  GPU_CHECK_KERNEL
+  find_nep_neighbors_small_box(
+    paramb_, N, box, ebox_, type, position_per_atom, small_box_data, neighbor_error_);
 
   static int num_calls = 0;
   if (num_calls++ % 1000 == 0) {
@@ -1757,57 +1678,6 @@ void NEP_Charge::compute_small_box(
   }
 }
 
-static bool get_expanded_box(const double rc, const Box& box, NEP_Charge::ExpandedBox& ebox)
-{
-  const bool is_small_box = box.is_small_box(rc + 1.0);
-  if (is_small_box) {
-    const double volume = box.get_volume();
-    const double thickness_x = volume / box.get_area(0);
-    const double thickness_y = volume / box.get_area(1);
-    const double thickness_z = volume / box.get_area(2);
-    ebox.num_cells[0] = box.pbc_x ? int(ceil(2.0 * rc / thickness_x)) : 1;
-    ebox.num_cells[1] = box.pbc_y ? int(ceil(2.0 * rc / thickness_y)) : 1;
-    ebox.num_cells[2] = box.pbc_z ? int(ceil(2.0 * rc / thickness_z)) : 1;
-
-    if (thickness_x > 10 * rc || thickness_y > 10 * rc || thickness_z > 10 * rc) {
-      std::cout << "Error:\n"
-                << "    The box has\n"
-                << "        a thickness <= 2 * (radial cutoff + skin) in a periodic direction.\n"
-                << "        and a thickness > 10 radial cutoffs in another direction.\n"
-                << "    Please increase the periodic direction(s).\n";
-      exit(1);
-    }
-
-    ebox.h[0] = box.cpu_h[0] * ebox.num_cells[0];
-    ebox.h[3] = box.cpu_h[3] * ebox.num_cells[0];
-    ebox.h[6] = box.cpu_h[6] * ebox.num_cells[0];
-    ebox.h[1] = box.cpu_h[1] * ebox.num_cells[1];
-    ebox.h[4] = box.cpu_h[4] * ebox.num_cells[1];
-    ebox.h[7] = box.cpu_h[7] * ebox.num_cells[1];
-    ebox.h[2] = box.cpu_h[2] * ebox.num_cells[2];
-    ebox.h[5] = box.cpu_h[5] * ebox.num_cells[2];
-    ebox.h[8] = box.cpu_h[8] * ebox.num_cells[2];
-
-    ebox.h[9] = ebox.h[4] * ebox.h[8] - ebox.h[5] * ebox.h[7];
-    ebox.h[10] = ebox.h[2] * ebox.h[7] - ebox.h[1] * ebox.h[8];
-    ebox.h[11] = ebox.h[1] * ebox.h[5] - ebox.h[2] * ebox.h[4];
-    ebox.h[12] = ebox.h[5] * ebox.h[6] - ebox.h[3] * ebox.h[8];
-    ebox.h[13] = ebox.h[0] * ebox.h[8] - ebox.h[2] * ebox.h[6];
-    ebox.h[14] = ebox.h[2] * ebox.h[3] - ebox.h[0] * ebox.h[5];
-    ebox.h[15] = ebox.h[3] * ebox.h[7] - ebox.h[4] * ebox.h[6];
-    ebox.h[16] = ebox.h[1] * ebox.h[6] - ebox.h[0] * ebox.h[7];
-    ebox.h[17] = ebox.h[0] * ebox.h[4] - ebox.h[1] * ebox.h[3];
-    double det = ebox.h[0] * (ebox.h[4] * ebox.h[8] - ebox.h[5] * ebox.h[7]) +
-                 ebox.h[1] * (ebox.h[5] * ebox.h[6] - ebox.h[3] * ebox.h[8]) +
-                 ebox.h[2] * (ebox.h[3] * ebox.h[7] - ebox.h[4] * ebox.h[6]);
-    for (int n = 9; n < 18; n++) {
-      ebox.h[n] /= det;
-    }
-  }
-
-  return is_small_box;
-}
-
 void NEP_Charge::compute(
   const int N,
   Box& box,
@@ -1826,13 +1696,12 @@ void NEP_Charge::compute(
     slab_.prepare(N, box, position_per_atom);
   }
 
-  const bool is_small_box = get_expanded_box(paramb_.rc_radial, box, ebox_);
+  const bool is_small_box = get_nep_expanded_box(N, paramb_.rc_radial, box, ebox_);
   if (is_small_box) {
     neighbor_manager_.invalidate();
     // update small_box_data
     if (small_box_data.NN_radial.size() != static_cast<size_t>(N)) {
-      const int big_neighbor_size = 2000;
-      const int size_x12 = N * big_neighbor_size;
+      const size_t size_x12 = get_nep_plane_size(N, paramb_.MN_radial, paramb_.MN_angular);
 
       small_box_data.NN_radial.resize(N);
       small_box_data.NL_radial.resize(size_x12);

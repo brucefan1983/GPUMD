@@ -408,9 +408,9 @@ void DP::compute_gpu_edges(
   // find_neighbor_global uses cells of width (rc + skin) / 2 and a five-cell
   // stencil.  Wrapped cells can alias only when a periodic direction has
   // fewer than five cells; avoid the quadratic compaction cost for the common
-  // non-aliasing case.  The 1.0 A skin must match Neighbor::skin_.
+  // non-aliasing case.
   int num_bins[3];
-  box.get_num_bins(0.5 * (rc + 1.0), num_bins);
+  box.get_num_bins(0.5 * (rc + NEIGHBOR_SKIN), num_bins);
   const bool wrapped_cells_alias = (box.pbc_x && num_bins[0] < 5) ||
                                    (box.pbc_y && num_bins[1] < 5) || (box.pbc_z && num_bins[2] < 5);
   if (wrapped_cells_alias) {
@@ -664,8 +664,7 @@ void DP::compute(
 
   // The GPU-edge path uses a buffered minimum-image neighbor list.
   // Smaller periodic cells use DeePMD's internal neighbor construction below.
-  if (
-    !box.is_small_box(rc + dp_neighbor_.get_skin()) && deep_pot_.supports_device_edge_inference()) {
+  if (!box.is_small_box(rc + NEIGHBOR_SKIN) && deep_pot_.supports_device_edge_inference()) {
     compute_gpu_edges(
       number_of_atoms,
       box,

@@ -66,7 +66,7 @@ __global__ void check_reference_motion(
     double dy = positions[atom + stride] - (a[3] * x + a[4] * y + a[5] * z);
     double dz = positions[atom + 2 * stride] - (a[6] * x + a[7] * y + a[8] * z);
     apply_mic(box, dx, dy, dz);
-    if (dx * dx + dy * dy + dz * dz >= check.tolerance_squared) {
+    if (!(dx * dx + dy * dy + dz * dz < check.tolerance_squared)) {
       atomicExch(rebuild, 1);
     }
   }
@@ -90,13 +90,13 @@ double box_deformation(const Box& current, const Box& old, MotionCheck& check)
   return sqrt(distortion_squared);
 }
 
-void check_periodic_box(Box& box, double screening_radius, double shared_skin)
+void check_periodic_box(Box& box, double screening_radius)
 {
   const double volume = box.get_volume();
   box.thickness_x = volume / box.get_area(0);
   box.thickness_y = volume / box.get_area(1);
   box.thickness_z = volume / box.get_area(2);
-  const double minimum = 2.5 * (screening_radius + shared_skin);
+  const double minimum = 2.5 * (screening_radius + NEIGHBOR_SKIN);
   const int periodic[] = {box.pbc_x, box.pbc_y, box.pbc_z};
   const double thickness[] = {box.thickness_x, box.thickness_y, box.thickness_z};
   for (int axis = 0; axis < 3; ++axis) {
@@ -283,8 +283,7 @@ bool MeamNeighborList::update(
   double screening_radius,
   double near_radius)
 {
-  static const double shared_skin = Neighbor{}.get_skin();
-  check_periodic_box(box, screening_radius, shared_skin);
+  check_periodic_box(box, screening_radius);
   const double radius = screening_radius + compact_skin;
   if (!reference_.expired(n, box, position, compact_skin, radius)) {
     return false;

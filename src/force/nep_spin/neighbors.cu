@@ -52,6 +52,9 @@ static __global__ void find_spin_neighbors(
     const double x1 = x[n1];
     const double y1 = y[n1];
     const double z1 = z[n1];
+    if (!isfinite(x1) || !isfinite(y1) || !isfinite(z1)) {
+      return;
+    }
     int cell_id;
     int cell_id_x;
     int cell_id_y;
@@ -67,22 +70,12 @@ static __global__ void find_spin_neighbors(
 
     // get radial descriptors
     for (int k = z_begin; k < z_end; ++k) {
+      const int cz = get_neighbor_cell_index(cell_id_z, k, nz);
       for (int j = y_begin; j < y_end; ++j) {
+        const int cy = get_neighbor_cell_index(cell_id_y, j, ny);
         for (int i = x_begin; i < x_end; ++i) {
-          int neighbor_cell = cell_id + k * nx * ny + j * nx + i;
-          if (cell_id_x + i < 0)
-            neighbor_cell += nx;
-          else if (cell_id_x + i >= nx)
-            neighbor_cell -= nx;
-          if (cell_id_y + j < 0)
-            neighbor_cell += ny * nx;
-          else if (cell_id_y + j >= ny)
-            neighbor_cell -= ny * nx;
-          if (cell_id_z + k < 0)
-            neighbor_cell += nz * ny * nx;
-          else if (cell_id_z + k >= nz)
-            neighbor_cell -= nz * ny * nx;
-
+          const int cx = get_neighbor_cell_index(cell_id_x, i, nx);
+          const int neighbor_cell = (cz * ny + cy) * nx + cx;
           const int num_atoms_neighbor_cell = cell_counts[neighbor_cell];
           const int num_atoms_previous_cells = cell_count_sum[neighbor_cell];
 
@@ -96,7 +89,7 @@ static __global__ void find_spin_neighbors(
               apply_mic(box, x12, y12, z12);
               const float d2 = x12 * x12 + y12 * y12 + z12 * z12;
 
-              if (d2 < cutoff_square) {
+              if (d2 <= cutoff_square) {
                 if (count < neighbor_capacity) {
                   NL[static_cast<size_t>(N) * count + n1] = n2;
                 }
@@ -122,7 +115,8 @@ check_displacement(int n, Box box, const double* position, const double* referen
   double y = position[n + i] - reference[n + i];
   double z = position[2 * n + i] - reference[2 * n + i];
   apply_mic(box, x, y, z);
-  if (x * x + y * y + z * z > 0.25)
+  constexpr double half_skin = 0.5 * NEIGHBOR_SKIN;
+  if (x * x + y * y + z * z > half_skin * half_skin)
     atomicExch(changed, 1);
 }
 } // namespace
@@ -130,8 +124,9 @@ check_displacement(int n, Box box, const double* position, const double* referen
 void NEP_Spin::Neighbors::initialize(double rc, int atoms, int capacity)
 {
   valid_ = false;
-  const double buffered = rc + skin_;
-  capacity_ = capacity * buffered * buffered * buffered / (rc * rc * rc);
+  const double buffered = rc + NEIGHBOR_SKIN;
+  capacity_ = std::min<double>(
+    get_neighbor_sort_limit(), capacity * buffered * buffered * buffered / (rc * rc * rc));
   if (NN.size() != static_cast<size_t>(atoms)) {
     NN.resize(atoms);
     cell_count_.resize(atoms);
@@ -158,35 +153,54 @@ void NEP_Spin::Neighbors::find_neighbor_global(
   }
   if (!changed)
     return;
-  const double cutoff = rc + skin_;
+  const double cutoff = rc + NEIGHBOR_SKIN;
   int bins[3];
   box.get_num_bins(0.5 * cutoff, bins);
-  find_cell_list(
-    n, 0.5 * cutoff, bins, box, position, cell_scan_, cell_count_, cell_sum_, cell_contents_);
   flag_.fill(0);
-  find_spin_neighbors<<<grid, 256>>>(
-    box,
+  find_cell_list(
     n,
-    cell_count_.data(),
-    cell_sum_.data(),
-    cell_contents_.data(),
-    NN.data(),
-    NL.data(),
-    position.data(),
-    position.data() + n,
-    position.data() + 2 * n,
-    bins[0],
-    bins[1],
-    bins[2],
-    2.0 / cutoff,
-    cutoff * cutoff,
-    capacity_,
+    0.5 * cutoff,
+    bins,
+    box,
+    position,
+    cell_scan_,
+    cell_count_,
+    cell_sum_,
+    cell_contents_,
     flag_.data());
-  GPU_CHECK_KERNEL
-  flag_.copy_to_host(&max_neighbors_);
-  if (max_neighbors_ > capacity_) {
-    PRINT_INPUT_ERROR(
-      "NEP-spin neighbor capacity is insufficient; increase the model neighbor capacity.");
+  for (int pass = 0; pass < 2; ++pass) {
+    find_spin_neighbors<<<grid, 256>>>(
+      box,
+      n,
+      cell_count_.data(),
+      cell_sum_.data(),
+      cell_contents_.data(),
+      NN.data(),
+      NL.data(),
+      position.data(),
+      position.data() + n,
+      position.data() + 2 * n,
+      bins[0],
+      bins[1],
+      bins[2],
+      2.0 / cutoff,
+      cutoff * cutoff,
+      capacity_,
+      flag_.data());
+    GPU_CHECK_KERNEL
+    flag_.copy_to_host(&max_neighbors_);
+    if (max_neighbors_ <= capacity_) {
+      break;
+    }
+    if (max_neighbors_ == INT_MAX) {
+      report_neighbor_error("Non-finite position in cell list.");
+    }
+    if (pass != 0) {
+      report_neighbor_error("The number of neighbors exceeds the list capacity.");
+    }
+    capacity_ = grow_neighbor_capacity(max_neighbors_, get_neighbor_sort_limit());
+    NL.resize(size_t(n) * capacity_);
+    flag_.fill(0);
   }
   gpu_sort_neighbor_list<<<n, std::min(1024, capacity_), capacity_ * sizeof(int)>>>(
     n, NN.data(), NL.data());

@@ -15,20 +15,15 @@
 
 #pragma once
 #include "force/potential.cuh"
-#include "utilities/gpu_scan.cuh"
+#include "ilp_neighbor.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
 #include <vector>
 
 // C B N
 #define MAX_TYPE_ILP_TERSOFF 3
-#define CUDA_MAX_NL_CBN 2048
-#define MAX_ILP_NEIGHBOR_CBN 3
-#define MAX_BIG_ILP_NEIGHBOR_CBN 128
-#define MAX_TERSOFF_NEIGHBOR_NUM 50
 
 struct ILP_CBN_Para {
-  float rcutsq_ilp[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];
   float d[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];
   float d_Seff[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF]; // d / S_R / r_eff
   float C_6[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];
@@ -39,34 +34,6 @@ struct ILP_CBN_Para {
   float delta2inv[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];   // 1 / delta ^ 2
   float S[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];           // scale
   float rcut_global[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF]; // scale
-};
-
-struct ILP_CBN_Data {
-  GPU_Vector<int> NN, NL;
-  GPU_Vector<int> reduce_NL;
-  GPU_Vector<int> big_ilp_NN, big_ilp_NL;
-  GPU_Vector<int> ilp_NN, ilp_NL;
-  GPU_Vector<int> cell_count;
-  GPU_Vector<int> cell_count_sum;
-  GPU_Vector<int> cell_contents;
-  GPU_Vector<float> f12x;
-  GPU_Vector<float> f12y;
-  GPU_Vector<float> f12z;
-  GPU_Vector<float> f12x_ilp_neigh;
-  GPU_Vector<float> f12y_ilp_neigh;
-  GPU_Vector<float> f12z_ilp_neigh;
-};
-
-struct ILP_Tersoff_Data {
-  GPU_Vector<double> b;
-  GPU_Vector<double> bp;
-  GPU_Vector<double> f12x;
-  GPU_Vector<double> f12y;
-  GPU_Vector<double> f12z;
-  GPU_Vector<int> NN, NL;
-  GPU_Vector<int> cell_count;
-  GPU_Vector<int> cell_count_sum;
-  GPU_Vector<int> cell_contents;
 };
 
 class ILP_TERSOFF : public Potential
@@ -85,12 +52,12 @@ public:
     const std::vector<Group>& group,
     const float) override;
 
-  void initialize_tersoff_1988(FILE*, int num_atoms);
+  void initialize_tersoff_1988(FILE*);
 
 protected:
   ILP_CBN_Para ilp_para_;
-  ILP_CBN_Data ilp_data_;
-  ILP_Tersoff_Data tersoff_data_;
+  ILP_Data ilp_data_;
+  ILP_Intra_Data tersoff_data_;
   GPU_Vector<double> ters_;
   int ilp_group_method_ = 0;
   // rcut for Tersoff potential
@@ -98,7 +65,7 @@ protected:
   int num_types_;
 
 private:
-  GPU_Exclusive_Scan cell_scan_;
+  GPU_Vector<double> b_, bp_;
 };
 
 static __constant__ float Tap_coeff_CBN[8];

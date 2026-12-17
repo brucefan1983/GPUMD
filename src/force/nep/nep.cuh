@@ -15,7 +15,7 @@
 
 #pragma once
 #include "force/dftd3/dftd3.cuh"
-#include "force/neighbor.cuh"
+#include "force/nep/nep_neighbor.cuh"
 #include "force/potential.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
@@ -101,11 +101,6 @@ public:
     int num_types;
   };
 
-  struct ExpandedBox {
-    int num_cells[3];
-    float h[18];
-  };
-
   NEP(const char* file_potential, const int num_atoms, const RunInput& run_input);
   virtual ~NEP(void);
   void compute(
@@ -125,9 +120,10 @@ private:
   ParaMB paramb_;
   ANN annmb_;
   ZBL zbl_;
-  ExpandedBox ebox_;
+  NEP_Expanded_Box ebox_;
   DFTD3 dftd3_;
   NeighborManager neighbor_manager_;
+  GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
 
   void update_potential(float* parameters, ANN& ann);
 

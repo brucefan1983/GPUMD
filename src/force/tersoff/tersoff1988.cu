@@ -487,7 +487,7 @@ void Tersoff1988::compute(
   const std::vector<Group>&,
   const float)
 {
-  if (box.is_small_box(rc + 1.0)) {
+  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
     PRINT_INPUT_ERROR("Cannot use small box for Tersoff1988.");
   }
   const size_t stride = number_of_atoms;

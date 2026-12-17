@@ -187,7 +187,7 @@ void LJ::compute(
 {
   int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 
-  if (box.is_small_box(rc + 1.0)) {
+  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
     PRINT_INPUT_ERROR("Cannot use small box for LJ.");
   }
   neighbor_manager_.update(number_of_atoms, box, position_per_atom);
