@@ -27,6 +27,12 @@ Major contributors:
 #include <limits>
 #include <string>
 
+// Match NEP's choice of expanded-box neighbors for periodic small boxes.
+inline bool model_requires_expanded_box(const NEP_Hessian_Model& model, const Box& box)
+{
+  return box.is_small_box(model.paramb.rc_radial_max + NEIGHBOR_SKIN);
+}
+
 namespace nep_hessian
 {
 

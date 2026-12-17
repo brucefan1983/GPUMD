@@ -14,11 +14,52 @@
 */
 
 #pragma once
+#include "model/box.cuh"
 #include "model/group.cuh"
-#include "neighbor_skin.cuh"
 #include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <climits>
+#include <cmath>
+
+constexpr double NEIGHBOR_SKIN = 1.0;
+
+inline double get_buffered_cell_size(double radius)
+{
+  return 0.5 * std::nextafter(static_cast<float>(radius), INFINITY);
+}
+
+inline float get_buffered_cutoff_square(double radius)
+{
+  return std::nextafter(static_cast<float>(radius * radius), INFINITY);
+}
+
+struct BoxDeformation {
+  double matrix[9];
+
+  double displacement_limit(const Box& box, const Box& reference, double radius, double skin)
+  {
+    double distortion_squared = 0.0;
+    for (int row = 0; row < 3; ++row) {
+      for (int col = 0; col < 3; ++col) {
+        double value = 0.0;
+        for (int k = 0; k < 3; ++k) {
+          value += (box.cpu_h[row * 3 + k] - reference.cpu_h[row * 3 + k]) *
+                   reference.cpu_h[9 + k * 3 + col];
+        }
+        matrix[row * 3 + col] = value;
+        distortion_squared += value * value;
+      }
+    }
+    return 0.5 * (skin - radius * std::sqrt(distortion_squared));
+  }
+
+  __device__ void subtract(double x, double y, double z, double& dx, double& dy, double& dz) const
+  {
+    dx -= matrix[0] * x + matrix[1] * y + matrix[2] * z;
+    dy -= matrix[3] * x + matrix[4] * y + matrix[5] * z;
+    dz -= matrix[6] * x + matrix[7] * y + matrix[8] * z;
+  }
+};
 
 int get_neighbor_sort_limit();
 int grow_neighbor_capacity(int required, int limit);
