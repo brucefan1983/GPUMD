@@ -77,8 +77,8 @@ void NEP_Hessian_Model::initialize(const char* file_potential)
     }
     zbl.atomic_numbers[t] = static_cast<int>(element - ELEMENTS) + 1;
   }
-  paramb.MN_radial = static_cast<int>(std::ceil(model.max_radial * 1.25));
-  paramb.MN_angular = static_cast<int>(std::ceil(model.max_angular * 1.25));
+  paramb.MN_radial = model.max_radial;
+  paramb.MN_angular = model.max_angular;
   paramb.n_max_radial = model.n_max_radial;
   paramb.n_max_angular = model.n_max_angular;
   paramb.basis_size_radial = model.basis_size_radial;

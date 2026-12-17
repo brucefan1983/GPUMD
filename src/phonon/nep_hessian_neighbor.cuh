@@ -19,7 +19,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #pragma once
-#include "force/neighbor.cuh"
+#include "force/nep/nep_neighbor.cuh"
 #include "nep_hessian_model.cuh"
 #include "utilities/error.cuh"
 #include <algorithm>
@@ -73,7 +73,8 @@ static __global__ void find_neighbor_list_large_box(
   int* g_NN_radial,
   int* g_NL_radial,
   int* g_NN_angular,
-  int* g_NL_angular)
+  int* g_NL_angular,
+  NEP_Neighbor_Error* error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 >= N) {
@@ -100,14 +101,19 @@ static __global__ void find_neighbor_list_large_box(
     if (d12_square >= rc_radial * rc_radial) {
       continue;
     }
-    GPU_CHECK_NEIGHBOR(count_radial, paramb.MN_radial);
-    g_NL_radial[static_cast<size_t>(N) * count_radial++ + n1] = n2;
+    if (count_radial < paramb.MN_radial) {
+      g_NL_radial[static_cast<size_t>(N) * count_radial + n1] = n2;
+    }
+    ++count_radial;
     if (d12_square < rc_angular * rc_angular) {
-      GPU_CHECK_NEIGHBOR(count_angular, paramb.MN_angular);
-      g_NL_angular[count_angular++ * static_cast<size_t>(N) + n1] = n2;
+      if (count_angular < paramb.MN_angular) {
+        g_NL_angular[static_cast<size_t>(N) * count_angular + n1] = n2;
+      }
+      ++count_angular;
     }
   }
 
+  error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
   g_NN_radial[n1] = count_radial;
   g_NN_angular[n1] = count_angular;
 }
@@ -185,7 +191,8 @@ static __global__ void find_neighbor_list_small_box(
   int* g_NN_angular,
   int* g_NL_angular,
   float* r12,
-  const int capacity)
+  const int capacity,
+  NEP_Neighbor_Error* error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < N) {
@@ -194,6 +201,10 @@ static __global__ void find_neighbor_list_small_box(
     float y1 = g_y[n1];
     float z1 = g_z[n1];
     int t1 = g_type[n1];
+    if (!isfinite(x1) || !isfinite(y1) || !isfinite(z1)) {
+      error->record(NEP_Neighbor_Error::Position, n1, 0, 0);
+      return;
+    }
     int count_radial = 0;
     int count_angular = 0;
     for (int n2 = 0; n2 < N; ++n2) {
@@ -222,25 +233,28 @@ static __global__ void find_neighbor_list_small_box(
             float rc_angular = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
 
             if (distance_square < rc_radial * rc_radial) {
-              GPU_CHECK_NEIGHBOR(count_radial, capacity);
-              g_NL_radial[count_radial * N + n1] = n2;
-              r12[count_radial * N + n1] = x12;
-              r12[plane + count_radial * N + n1] = y12;
-              r12[2 * plane + count_radial * N + n1] = z12;
-              count_radial++;
+              if (count_radial < paramb.MN_radial) {
+                g_NL_radial[count_radial * N + n1] = n2;
+                r12[count_radial * N + n1] = x12;
+                r12[plane + count_radial * N + n1] = y12;
+                r12[2 * plane + count_radial * N + n1] = z12;
+              }
+              ++count_radial;
             }
             if (distance_square < rc_angular * rc_angular) {
-              GPU_CHECK_NEIGHBOR(count_angular, capacity);
-              g_NL_angular[count_angular * N + n1] = n2;
-              r12[3 * plane + count_angular * N + n1] = x12;
-              r12[4 * plane + count_angular * N + n1] = y12;
-              r12[5 * plane + count_angular * N + n1] = z12;
-              count_angular++;
+              if (count_angular < paramb.MN_angular) {
+                g_NL_angular[count_angular * N + n1] = n2;
+                r12[3 * plane + count_angular * N + n1] = x12;
+                r12[4 * plane + count_angular * N + n1] = y12;
+                r12[5 * plane + count_angular * N + n1] = z12;
+              }
+              ++count_angular;
             }
           }
         }
       }
     }
+    error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
     g_NN_radial[n1] = count_radial;
     g_NN_angular[n1] = count_angular;
   }
@@ -305,11 +319,15 @@ struct Neighbors {
     if (small) {
       if (!expand_box(rc, box, ebox, error))
         return false;
-      constexpr int max_neighbors = 2000;
-      int capacity = std::min(N, max_neighbors);
-      for (const int cells : ebox.num_cells)
-        capacity = capacity > max_neighbors / cells ? max_neighbors : capacity * cells;
-      radial = angular = capacity;
+      int images = N;
+      for (int cells : ebox.num_cells) {
+        if (cells > INT_MAX / images) {
+          error = "Analytic Hessian: periodic image count exceeds supported index range.";
+          return false;
+        }
+        images *= cells;
+      }
+      radial = angular = std::min(images, std::max(radial, angular));
     } else {
       const int periodic[3] = {box.pbc_x, box.pbc_y, box.pbc_z};
       const double volume = box.get_volume();
@@ -331,6 +349,7 @@ struct Neighbors {
       return false;
     }
 
+    GPU_Vector<NEP_Neighbor_Error> neighbor_error(1, {});
     NN_radial.resize(N);
     NN_angular.resize(N);
     NL_radial.resize(static_cast<size_t>(N) * radial);
@@ -359,7 +378,8 @@ struct Neighbors {
         NN_angular.data(),
         NL_angular.data(),
         r12.data(),
-        radial);
+        radial,
+        neighbor_error.data());
       GPU_CHECK_KERNEL
     } else {
       NeighborManager candidates;
@@ -379,9 +399,11 @@ struct Neighbors {
         NN_radial.data(),
         NL_radial.data(),
         NN_angular.data(),
-        NL_angular.data());
+        NL_angular.data(),
+        neighbor_error.data());
       GPU_CHECK_KERNEL
     }
+    check_nep_neighbors(neighbor_error);
     return true;
   }
 };

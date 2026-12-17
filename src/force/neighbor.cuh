@@ -18,6 +18,10 @@
 #include "model/group.cuh"
 #include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
+#include <climits>
+
+int get_neighbor_sort_limit();
+void report_neighbor_error(const char* message);
 
 void find_cell_list(
   const int N,
@@ -28,7 +32,8 @@ void find_cell_list(
   GPU_Exclusive_Scan& scan,
   GPU_Vector<int>& cell_count,
   GPU_Vector<int>& cell_count_sum,
-  GPU_Vector<int>& cell_contents);
+  GPU_Vector<int>& cell_contents,
+  int* status = nullptr);
 
 void find_neighbor(
   const int N,
@@ -86,16 +91,19 @@ get_neighbor_cell_offset_range(const int pbc, const int num_bins, int& begin, in
   }
 }
 
-static __device__ int get_cell_index(double coordinate, int bins)
+static __device__ int get_cell_index(double coordinate, int bins, int* status = nullptr)
 {
+  if (!isfinite(coordinate)) {
+    if (status) {
+      atomicExch(status, INT_MAX);
+    }
+    return 0;
+  }
   if (bins == 1) {
     return 0;
   }
   double index = floor(coordinate);
   if (!(index >= -bins && index < 2.0 * bins)) {
-    if (!isfinite(index)) {
-      gpuTrap();
-    }
     index = fmod(index, static_cast<double>(bins));
   }
   if (index >= bins) {
@@ -126,14 +134,15 @@ static __device__ void find_cell_id(
   int& cell_id_x,
   int& cell_id_y,
   int& cell_id_z,
-  int& cell_id)
+  int& cell_id,
+  int* status = nullptr)
 {
   const double sx = box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z;
   const double sy = box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z;
   const double sz = box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z;
-  cell_id_x = get_cell_index(sx * box.thickness_x * rc_inv, nx);
-  cell_id_y = get_cell_index(sy * box.thickness_y * rc_inv, ny);
-  cell_id_z = get_cell_index(sz * box.thickness_z * rc_inv, nz);
+  cell_id_x = get_cell_index(sx * box.thickness_x * rc_inv, nx, status);
+  cell_id_y = get_cell_index(sy * box.thickness_y * rc_inv, ny, status);
+  cell_id_z = get_cell_index(sz * box.thickness_z * rc_inv, nz, status);
   cell_id = cell_id_x + nx * cell_id_y + nx * ny * cell_id_z;
 }
 

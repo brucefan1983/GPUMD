@@ -301,7 +301,7 @@ void Force::check_potential_mode() const
 
 static __device__ bool wrap_fractional(double& s, int periodic, int* image, int index)
 {
-  if (!periodic) {
+  if (!periodic || !isfinite(s)) {
     return false;
   }
   double shift;

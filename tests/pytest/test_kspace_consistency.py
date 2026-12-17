@@ -95,7 +95,9 @@ def _run_gpumd(directory, model_path, atoms, kspace_before_run, kspace_after_run
 def _pppm_target_spacing(directory, rc_radial, kspace_before_run, kspace_after_run, gpumd_command):
     model_text = (MODELS_DIR / 'qnep_mode1_water.txt').read_text()
     model_path = directory / 'nep.txt'
-    model_path.write_text(model_text.replace('cutoff 4 4 ', f'cutoff {rc_radial} 4 ', 1))
+    max_radial = int(np.ceil(39 * (rc_radial / 4) ** 3))
+    model_path.write_text(model_text.replace(
+        'cutoff 4 4 39 39', f'cutoff {rc_radial} 4 {max_radial} 39', 1))
     stdout = _run_gpumd(
         directory, model_path, make_bulk_water(), kspace_before_run, kspace_after_run,
         gpumd_command

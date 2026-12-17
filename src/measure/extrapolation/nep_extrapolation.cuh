@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "force/neighbor.cuh"
+#include "force/nep/nep_neighbor.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
@@ -59,11 +59,6 @@ public:
     const float* q_scaler;
   };
 
-  struct ExpandedBox {
-    int num_cells[3];
-    float h[18];
-  };
-
   NEP_Extrapolation(const char* file_potential, const Atom& atom);
 
   int get_B_size_per_atom() const { return B_size_per_atom_; }
@@ -92,8 +87,9 @@ private:
 
   ParaMB paramb_;
   ANN annmb_;
-  ExpandedBox ebox_;
-  Neighbor neighbor_;
+  NEP_Expanded_Box ebox_;
+  NeighborManager neighbor_;
+  GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
   GPU_Vector<int> type_;
   GPU_Vector<double> potential_per_atom_;
   GPU_Vector<double> B_projection_;

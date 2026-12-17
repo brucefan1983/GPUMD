@@ -27,7 +27,6 @@ Major contributors:
   Zheyong Fan: Extended NEP descriptor support.
 ------------------------------------------------------------------------------*/
 
-#include "force/neighbor.cuh"
 #include "ilp_force_reduction.cuh"
 #include "ilp_nep.cuh"
 #include "utilities/common.cuh"
@@ -39,6 +38,7 @@ Major contributors:
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <string>
 // TODO
 // #include <iomanip>
@@ -219,12 +219,11 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
     max_nep_rc_ = std::max(max_nep_rc_, parambs_[i].rc_radial);
 
     printf("    MN_radial = %d.\n", model.max_radial);
-    parambs_[i].MN_radial = int(ceil(model.max_radial * 1.25));
-    parambs_[i].MN_angular = int(ceil(model.max_angular * 1.25));
+    printf("    MN_angular = %d.\n", model.max_angular);
+    parambs_[i].MN_radial = model.max_radial;
+    parambs_[i].MN_angular = model.max_angular;
     max_MN_radial_ = std::max(max_MN_radial_, parambs_[i].MN_radial);
     max_MN_angular_ = std::max(max_MN_angular_, parambs_[i].MN_angular);
-    printf("    enlarged MN_radial = %d.\n", parambs_[i].MN_radial);
-    printf("    enlarged MN_angular = %d.\n", parambs_[i].MN_angular);
 
     parambs_[i].n_max_radial = model.n_max_radial;
     parambs_[i].n_max_angular = model.n_max_angular;
@@ -326,6 +325,13 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
 
   // initialize ilp neighbor lists and some temp vectors
   int max_neighbor_number = std::min(num_atoms, CUDA_MAX_NL_ILP_NEP_TMD);
+  const int capacity = std::max({max_neighbor_number, max_MN_radial_, max_MN_angular_});
+  if (capacity > get_neighbor_sort_limit()) {
+    PRINT_INPUT_ERROR("ILP-NEP neighbor sorting exceeds the shared memory limit.");
+  }
+  if (static_cast<size_t>(num_atoms) * capacity > std::numeric_limits<int>::max()) {
+    PRINT_INPUT_ERROR("ILP-NEP neighbor arrays exceed the integer index range.");
+  }
   ilp_data_.NN.resize(num_atoms);
   ilp_data_.NL.resize(num_atoms * max_neighbor_number);
   ilp_data_.cell_count.resize(num_atoms);
@@ -350,6 +356,7 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
   CHECK(gpuMemcpyToSymbol(Tap_coeff, h_tap_coeff, 8 * sizeof(float)));
 
   // initialize nep neighbor lists
+  neighbor_error_.resize(1, {});
   nep_data_.f12x.resize(num_atoms * max_MN_angular_);
   nep_data_.f12y.resize(num_atoms * max_MN_angular_);
   nep_data_.f12z.resize(num_atoms * max_MN_angular_);
@@ -577,13 +584,15 @@ static __global__ void gpu_find_neighbor_ON1_ilp_nep(
   const double rc_inv,
   const float ilp_cutoff_square,
   const int ilp_capacity,
-  const int radial_capacity,
-  const int angular_capacity)
+  NEP_Neighbor_Error* error)
 {
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < N) {
     int nep_id = nep_map[group_label_nep[n1]];
     float* paramb = (float*)h_parambs + nep_id * H_PAR_OFFSET;
+    const int* paramb_int = (const int*)paramb;
+    const int radial_capacity = paramb_int[MNR];
+    const int angular_capacity = paramb_int[MNA];
     float rc_radial = paramb[RCR];
     float rc_angular = paramb[RCA];
     float rc_radial_sq = rc_radial * rc_radial;
@@ -640,7 +649,7 @@ static __global__ void gpu_find_neighbor_ON1_ilp_nep(
               float d2 =
                 (float)x12 * (float)x12 + (float)y12 * (float)y12 + (float)z12 * (float)z12;
 
-              if (d2 > ilp_cutoff_square) {
+              if (!(d2 <= ilp_cutoff_square)) {
                 continue;
               }
 
@@ -649,12 +658,16 @@ static __global__ void gpu_find_neighbor_ON1_ilp_nep(
                 GPU_CHECK_NEIGHBOR(ilp_count_diff, ilp_capacity);
                 NL[ilp_count_diff++ * N + n1] = n2;
               } else if (d2 < rc_radial_sq) {
-                GPU_CHECK_NEIGHBOR(nep_count_radial, radial_capacity);
-                NL_nep_radial[nep_count_radial++ * N + n1] = n2;
+                if (nep_count_radial < radial_capacity) {
+                  NL_nep_radial[nep_count_radial * N + n1] = n2;
+                }
+                ++nep_count_radial;
 
                 if (d2 < rc_angular_sq) {
-                  GPU_CHECK_NEIGHBOR(nep_count_angular, angular_capacity);
-                  NL_nep_angular[nep_count_angular++ * N + n1] = n2;
+                  if (nep_count_angular < angular_capacity) {
+                    NL_nep_angular[nep_count_angular * N + n1] = n2;
+                  }
+                  ++nep_count_angular;
                 }
               }
             }
@@ -662,6 +675,7 @@ static __global__ void gpu_find_neighbor_ON1_ilp_nep(
         }
       }
     }
+    error->check_counts(n1, nep_count_radial, nep_count_angular, radial_capacity, angular_capacity);
     NN[n1] = ilp_count_diff;
     NN_nep_radial[n1] = nep_count_radial;
     NN_nep_angular[n1] = nep_count_angular;
@@ -688,7 +702,8 @@ void find_neighbor_ilp_nep(
   GPU_Vector<int>& NN_nep_radial,
   GPU_Vector<int>& NL_nep_radial,
   GPU_Vector<int>& NN_nep_angular,
-  GPU_Vector<int>& NL_nep_angular)
+  GPU_Vector<int>& NL_nep_angular,
+  GPU_Vector<NEP_Neighbor_Error>& error)
 {
   const int block_size = 256;
   const int grid_size = (N - 1) / block_size + 1;
@@ -710,7 +725,8 @@ void find_neighbor_ilp_nep(
     scan,
     cell_count,
     cell_count_sum,
-    cell_contents);
+    cell_contents,
+    &error.data()->kind);
 
   const int MN = NL.size() / NN.size();
   gpu_find_neighbor_ON1_ilp_nep<<<grid_size, block_size>>>(
@@ -740,9 +756,9 @@ void find_neighbor_ilp_nep(
     rc_inv_cell_list,
     rc * rc,
     MN,
-    static_cast<int>(NL_nep_radial.size() / NN_nep_radial.size()),
-    static_cast<int>(NL_nep_angular.size() / NN_nep_angular.size()));
+    error.data());
   GPU_CHECK_KERNEL
+  check_nep_neighbors(error);
 
   gpu_sort_neighbor_list<<<N, std::min(1024, MN), MN * sizeof(int)>>>(N, NN.data(), NL.data());
   GPU_CHECK_KERNEL
@@ -2304,7 +2320,8 @@ void ILP_NEP::compute(
       nep_data_.NN_radial,
       nep_data_.NL_radial,
       nep_data_.NN_angular,
-      nep_data_.NL_angular);
+      nep_data_.NL_angular,
+      neighbor_error_);
 
     gpu_sort_neighbor_list<<<
       number_of_atoms,

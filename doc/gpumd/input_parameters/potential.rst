@@ -32,6 +32,8 @@ The descriptor identifies the MEAM library and parameter file.
 
 NEP models must use the :ref:`nep.txt format <nep_txt>` with
 ``format_version 1`` and one hidden layer.
+In ordinary :term:`MD`, the last two values on the ``cutoff`` line set the radial and angular neighbor limits per atom.
+If either count exceeds its limit, GPUMD stops before evaluating the NEP descriptors and reports the atom index, count, and limit.
 
 For standard NEP, temperature-dependent NEP, and ``nep_spin`` models, a multi-GPU run can
 optionally specify the spatial partition direction::

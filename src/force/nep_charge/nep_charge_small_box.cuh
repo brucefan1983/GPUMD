@@ -20,28 +20,11 @@
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_utilities.cuh"
 
-static __device__ void apply_mic_small_box(
-  const Box& box, const NEP_Charge::ExpandedBox& ebox, float& x12, float& y12, float& z12)
-{
-  float sx12 = ebox.h[9] * x12 + ebox.h[10] * y12 + ebox.h[11] * z12;
-  float sy12 = ebox.h[12] * x12 + ebox.h[13] * y12 + ebox.h[14] * z12;
-  float sz12 = ebox.h[15] * x12 + ebox.h[16] * y12 + ebox.h[17] * z12;
-  if (box.pbc_x == 1)
-    sx12 -= nearbyint(sx12);
-  if (box.pbc_y == 1)
-    sy12 -= nearbyint(sy12);
-  if (box.pbc_z == 1)
-    sz12 -= nearbyint(sz12);
-  x12 = ebox.h[0] * sx12 + ebox.h[1] * sy12 + ebox.h[2] * sz12;
-  y12 = ebox.h[3] * sx12 + ebox.h[4] * sy12 + ebox.h[5] * sz12;
-  z12 = ebox.h[6] * sx12 + ebox.h[7] * sy12 + ebox.h[8] * sz12;
-}
-
 static __global__ void find_neighbor_list_small_box(
   NEP_Charge::ParaMB paramb,
   const int N,
   const Box box,
-  const NEP_Charge::ExpandedBox ebox,
+  const NEP_Expanded_Box ebox,
   const int* g_type,
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
@@ -56,13 +39,17 @@ static __global__ void find_neighbor_list_small_box(
   float* g_x12_angular,
   float* g_y12_angular,
   float* g_z12_angular,
-  const int capacity)
+  NEP_Neighbor_Error* error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < N) {
     float x1 = g_x[n1];
     float y1 = g_y[n1];
     float z1 = g_z[n1];
+    if (!isfinite(x1) || !isfinite(y1) || !isfinite(z1)) {
+      error->record(NEP_Neighbor_Error::Position, n1, 0, 0);
+      return;
+    }
     int count_radial = 0;
     int count_angular = 0;
     for (int n2 = 0; n2 < N; ++n2) {
@@ -82,7 +69,7 @@ static __global__ void find_neighbor_list_small_box(
             float y12 = g_y[n2] + delta[1] - y1;
             float z12 = g_z[n2] + delta[2] - z1;
 
-            apply_mic_small_box(box, ebox, x12, y12, z12);
+            apply_nep_mic_small_box(box, ebox, x12, y12, z12);
 
             float distance_square = float(x12 * x12 + y12 * y12 + z12 * z12);
 
@@ -90,25 +77,28 @@ static __global__ void find_neighbor_list_small_box(
             float rc_angular = paramb.rc_angular;
 
             if (distance_square < rc_radial * rc_radial) {
-              GPU_CHECK_NEIGHBOR(count_radial, capacity);
-              g_NL_radial[count_radial * N + n1] = n2;
-              g_x12_radial[count_radial * N + n1] = x12;
-              g_y12_radial[count_radial * N + n1] = y12;
-              g_z12_radial[count_radial * N + n1] = z12;
-              count_radial++;
+              if (count_radial < paramb.MN_radial) {
+                g_NL_radial[count_radial * N + n1] = n2;
+                g_x12_radial[count_radial * N + n1] = x12;
+                g_y12_radial[count_radial * N + n1] = y12;
+                g_z12_radial[count_radial * N + n1] = z12;
+              }
+              ++count_radial;
             }
             if (distance_square < rc_angular * rc_angular) {
-              GPU_CHECK_NEIGHBOR(count_angular, capacity);
-              g_NL_angular[count_angular * N + n1] = n2;
-              g_x12_angular[count_angular * N + n1] = x12;
-              g_y12_angular[count_angular * N + n1] = y12;
-              g_z12_angular[count_angular * N + n1] = z12;
-              count_angular++;
+              if (count_angular < paramb.MN_angular) {
+                g_NL_angular[count_angular * N + n1] = n2;
+                g_x12_angular[count_angular * N + n1] = x12;
+                g_y12_angular[count_angular * N + n1] = y12;
+                g_z12_angular[count_angular * N + n1] = z12;
+              }
+              ++count_angular;
             }
           }
         }
       }
     }
+    error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
     g_NN_radial[n1] = count_radial;
     g_NN_angular[n1] = count_angular;
   }

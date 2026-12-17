@@ -14,6 +14,7 @@
 */
 
 #pragma once
+#include "force/nep/nep_neighbor.cuh"
 #include "force/potential.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_scan.cuh"
@@ -174,6 +175,7 @@ protected:
 
 private:
   GPU_Exclusive_Scan cell_scan_;
+  GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
   int num_nep_ = 0;           // number of NEP file
   int max_MN_angular_ = 0;    // max of parambs_[i].MN_angular
   int max_MN_radial_ = 0;     // max of parambs_[i].MN_radial
