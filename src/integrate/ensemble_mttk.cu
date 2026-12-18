@@ -634,14 +634,7 @@ void Ensemble_MTTK::propagate_box_diagonal()
 void Ensemble_MTTK::find_thermo(
   const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(
-    box.get_volume(),
-    group,
-    atom.mass,
-    atom.potential_per_atom,
-    atom.velocity_per_atom,
-    atom.virial_per_atom,
-    thermo);
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
 }
 
 double Ensemble_MTTK::find_current_temperature(

@@ -451,6 +451,22 @@ int Ensemble::get_number_of_atoms_for_temperature(
 void Ensemble::find_thermo(
   const double volume,
   const std::vector<Group>& group,
+  const Atom& atom,
+  GPU_Vector<double>& thermo)
+{
+  find_thermo(
+    volume,
+    group,
+    atom.mass,
+    atom.potential_per_atom,
+    atom.velocity_per_atom,
+    atom.virial_per_atom,
+    thermo);
+}
+
+void Ensemble::find_thermo(
+  const double volume,
+  const std::vector<Group>& group,
   const GPU_Vector<double>& mass,
   const GPU_Vector<double>& potential_per_atom,
   const GPU_Vector<double>& velocity_per_atom,

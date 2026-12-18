@@ -504,14 +504,7 @@ void Ensemble_LAN::compute2(
   if (type == EnsembleType::NVT_LAN) {
     integrate_nvt_lan_half(atom.mass, atom.velocity_per_atom);
 
-    find_thermo(
-      box.get_volume(),
-      group,
-      atom.mass,
-      atom.potential_per_atom,
-      atom.velocity_per_atom,
-      atom.virial_per_atom,
-      thermo);
+    find_thermo(box.get_volume(), group, atom, thermo);
   } else if (use_region_) {
     integrate_heat_lan_region_half(box, atom.position_per_atom, atom.mass, atom.velocity_per_atom);
   } else {

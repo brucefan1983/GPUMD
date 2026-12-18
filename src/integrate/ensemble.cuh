@@ -128,6 +128,12 @@ public:
   void find_thermo(
     const double volume,
     const std::vector<Group>& group,
+    const Atom& atom,
+    GPU_Vector<double>& thermo);
+
+  void find_thermo(
+    const double volume,
+    const std::vector<Group>& group,
     const GPU_Vector<double>& mass,
     const GPU_Vector<double>& potential_per_atom,
     const GPU_Vector<double>& velocity_per_atom,

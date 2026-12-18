@@ -231,14 +231,7 @@ void Ensemble_TI_Spring::init(
 void Ensemble_TI_Spring::find_thermo(
   const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(
-    box.get_volume(),
-    group,
-    atom.mass,
-    atom.potential_per_atom,
-    atom.velocity_per_atom,
-    atom.virial_per_atom,
-    thermo);
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
   thermo.copy_to_host(thermo_cpu_.data());
   pe_ = thermo_cpu_[1];
   pressure_ = (thermo_cpu_[2] + thermo_cpu_[3] + thermo_cpu_[4]) / 3;

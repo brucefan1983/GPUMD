@@ -149,14 +149,7 @@ void Ensemble_wall_piston::compute1(
   Atom& atoms,
   GPU_Vector<double>& thermo)
 {
-  find_thermo(
-    box.get_volume(),
-    group,
-    atoms.mass,
-    atoms.potential_per_atom,
-    atoms.velocity_per_atom,
-    atoms.virial_per_atom,
-    thermo);
+  find_thermo(box.get_volume(), group, atoms, thermo);
   int n = atoms.number_of_atoms;
   gpu_velocity_verlet<<<(n - 1) / 128 + 1, 128>>>(
     true,

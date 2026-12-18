@@ -1264,12 +1264,5 @@ void Ensemble_TTM::compute2(
 
   update_electron_temperature(time_step, step);
 
-  find_thermo(
-    box.get_volume(),
-    group,
-    atom.mass,
-    atom.potential_per_atom,
-    atom.velocity_per_atom,
-    atom.virial_per_atom,
-    thermo);
+  find_thermo(box.get_volume(), group, atom, thermo);
 }

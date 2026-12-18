@@ -267,14 +267,7 @@ void Spin_Ensemble::compute2(
       if (type == EnsembleType::NVT_LAN)
         langevin_half(false, step, group, atom);
     }
-    find_thermo(
-      box.get_volume(),
-      group,
-      atom.mass,
-      atom.potential_per_atom,
-      atom.velocity_per_atom,
-      atom.virial_per_atom,
-      thermo);
+    find_thermo(box.get_volume(), group, atom, thermo);
   }
   if (!use_spin_tspin_ && !midpoint) {
     atom.update_unwrapped_position(box);

@@ -380,14 +380,7 @@ void Ensemble_QTB::compute2(
 
   apply_qtb_half_step(atom);
 
-  find_thermo(
-    box.get_volume(),
-    group,
-    atom.mass,
-    atom.potential_per_atom,
-    atom.velocity_per_atom,
-    atom.virial_per_atom,
-    thermo);
+  find_thermo(box.get_volume(), group, atom, thermo);
 
   counter_mu_ = (counter_mu_ + 1) % alpha_;
 }

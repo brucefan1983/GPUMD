@@ -71,12 +71,5 @@ void Ensemble_NVE::compute2(
   velocity_verlet(false, time_step, group, atom);
 #endif
 
-  find_thermo(
-    box.get_volume(),
-    group,
-    atom.mass,
-    atom.potential_per_atom,
-    atom.velocity_per_atom,
-    atom.virial_per_atom,
-    thermo);
+  find_thermo(box.get_volume(), group, atom, thermo);
 }

@@ -421,14 +421,7 @@ void Ensemble_BER::compute2(
 
   velocity_verlet(false, time_step, group, atom);
 
-  find_thermo(
-    box.get_volume(),
-    group,
-    atom.mass,
-    atom.potential_per_atom,
-    atom.velocity_per_atom,
-    atom.virial_per_atom,
-    thermo);
+  find_thermo(box.get_volume(), group, atom, thermo);
 
   if (temperature_coupling > 1.0e-5) {
     gpu_berendsen_temperature<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
