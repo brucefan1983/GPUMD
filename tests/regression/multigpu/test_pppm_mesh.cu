@@ -265,16 +265,17 @@ void check_grid(
 
 void check(int count, int axis, int fields, bool emulate)
 {
-  const bool crossing = axis == 0;
-  const double length = crossing ? 116.4 : (axis == 1 ? 99.0 : 125.0);
+  const bool wide = count == 8;
+  const bool crossing = axis == 0 && !wide;
+  const double length = wide ? 258.9 : (crossing ? 116.4 : (axis == 1 ? 99.0 : 125.0));
   Box box{};
   box.cpu_h[0] = box.cpu_h[4] = box.cpu_h[8] = 24.0;
   box.cpu_h[4 * axis] = length;
-  if (!crossing)
+  if (axis != 0)
     box.cpu_h[1] = 7.0;
   box.get_inverse();
   int mesh[3] = {24, 20, 28};
-  mesh[axis] = crossing ? 120 : (axis == 1 ? 100 : 5);
+  mesh[axis] = wide ? 270 : (crossing ? 120 : (axis == 1 ? 100 : 5));
   const FFTLayout layout(mesh, axis, count, 1);
 
   GPU_Vector<int> type(n);
@@ -293,22 +294,25 @@ void check(int count, int axis, int fields, bool emulate)
   Error error;
   std::vector<GPU_Vector<float>> charge(count), output(count);
   int direction = axis;
-  const int frames = crossing ? 4 : 1;
+  const int frames = wide ? 2 : (crossing ? 4 : 1);
   for (int frame = 0; frame < frames; ++frame) {
     const bool sparse = frame == 2;
     const bool neutralize = frame != 3;
     std::vector<double> xyz(3 * n);
     std::vector<float> scaled(3 * n);
-    std::vector<int> target(n), expected(count, 0);
+    std::vector<int> target(n);
     for (int i = 0; i < n; ++i) {
       double f[3] = {(i % 13 + 0.25) / 13.0, (i % 17 + 0.25) / 17.0, (i % 19 + 0.25) / 19.0};
       double x = (i % 113 + 0.25) / 113.0 * length;
-      if (sparse) {
+      if (wide) {
+        if (i == 0)
+          x = frame ? 220.02 : 220.51;
+      } else if (sparse) {
         x = i == 0 ? 115.6 : 1.0 + (i % 49);
       } else if (crossing) {
         const double special[] = {
-          56.01,
-          frame == 1 ? 57.73 : 57.70,
+          frame == 3 ? 114.64 : 56.01,
+          frame == 3 ? 56.85 : (frame == 1 ? 57.73 : 57.70),
           frame == 1 ? 0.01 : 116.39,
           115.6,
           frame == 1 ? 56.02 : 55.99};
@@ -332,7 +336,8 @@ void check(int count, int axis, int fields, bool emulate)
       while (p + 1 < count && k >= (p + 1) * mesh[axis] / count)
         ++p;
       target[i] = p;
-      ++expected[p];
+      if (frame == 3 && i < 2)
+        xyz[i] += i == 0 ? length : -length;
     }
     position.copy_from_host(xyz.data());
     partition.evaluate_staged(n, box, atoms, direction, {6.0, 2}, [&](Partition::Step& step) {
@@ -368,18 +373,8 @@ void check(int count, int axis, int fields, bool emulate)
       const bool roundtrip = crossing && frame == 3;
       Reference ref;
       check_grid(fft, mesh, axis, count, scaled, neutralize, fields, roundtrip, ref, error);
-      int imports = 0;
-      for (int p = 0; p < count; ++p) {
-        partition.set_device(p);
-        const auto tasks = map.tasks(p);
-        assert(tasks.local + tasks.imported == expected[p]);
-        if (sparse && p == 1) {
-          assert(partition.num_owned(p) == 0);
-          assert(tasks.imported == 1);
-        }
-        imports += tasks.imported;
-      }
-      assert(imports > 0);
+      if (sparse)
+        assert(partition.num_owned(1) == 0 && target[0] == 1);
       make_fields(fft, inverse, layout, mesh, fields, roundtrip);
       map.interpolate(step, inverse, [&](int p) -> GPU_Vector<float>& { return output[p]; });
 
@@ -398,7 +393,11 @@ void check(int count, int axis, int fields, bool emulate)
         for (int i = 0; i < owned; ++i) {
           const int j = ids[i];
           assert(j >= 0 && j < n && ++seen[j] == 1);
-          if (frame == 1 && j == 4)
+          if (frame == 3 && j < 2)
+            assert(p == 0);
+          if (wide && j == 0)
+            assert(p == 7 && target[j] == 6);
+          if (crossing && frame == 1 && j == 4)
             assert(p == 0);
           if (crossing && frame < 2 && j == 1)
             assert(p == 1 && target[j] == frame);
@@ -421,7 +420,7 @@ void check(int count, int axis, int fields, bool emulate)
       });
       for (int v : seen)
         assert(v == 1);
-      assert(remote == imports);
+      assert(remote > 0);
       for (int d = 0; d < fields; ++d) {
         const double residual = std::abs(ref.grid_dot[d] - ref.atom_dot[d]);
         error.adjoint = std::max(error.adjoint, residual / std::max(1.0, ref.scale[d]));
@@ -457,6 +456,7 @@ int main()
   check(2, 0, 4, true);
   check(3, 1, 10, true);
   check(4, 2, 4, true);
+  check(8, 0, 10, true);
   if (devices >= 2)
     check(2, 0, 4, false);
   std::puts("PPPM interpolation, adjoint identity and FFT round trip: PASS");

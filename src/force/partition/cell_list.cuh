@@ -38,7 +38,8 @@ struct PartitionCellList {
     const Box& box,
     int num_atoms,
     const GPU_Vector<double>& position,
-    int* status = nullptr);
+    int* status = nullptr,
+    int* images = nullptr);
 };
 
 inline __device__ int

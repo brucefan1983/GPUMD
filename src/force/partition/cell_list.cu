@@ -64,7 +64,8 @@ static __global__ void find_cell_counts(
   const int ny,
   const int nz,
   const double rc_inv,
-  int* status)
+  int* status,
+  int* images)
 {
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < N) {
@@ -83,6 +84,20 @@ static __global__ void find_cell_counts(
       cell_id,
       status);
     atomicAdd(&cell_count[cell_id], 1);
+    if (images) {
+      const auto* h = box.cpu_h + 9 + partition_direction * 3;
+      const double f = h[0] * x[n1] + h[1] * y[n1] + h[2] * z[n1];
+      if (f < 0.0 || f >= 1.0) {
+        const double thickness[] = {box.thickness_x, box.thickness_y, box.thickness_z};
+        const int bins[] = {nx, ny, nz};
+        const double image =
+          floor(f * thickness[partition_direction] * rc_inv / bins[partition_direction]);
+        if (image < 0)
+          atomicMin(images, static_cast<int>(fmax(image, -static_cast<double>(INT_MAX))));
+        else
+          atomicMax(images + 1, static_cast<int>(fmin(image, static_cast<double>(INT_MAX))));
+      }
+    }
   }
 }
 
@@ -144,7 +159,8 @@ void PartitionCellList::build(
   const Box& box,
   int num_atoms,
   const GPU_Vector<double>& position,
-  int* status)
+  int* status,
+  int* images)
 {
   if (
     num_cells <= 0 || num_atoms < 0 || position.size() % 3 != 0 ||
@@ -183,7 +199,8 @@ void PartitionCellList::build(
     num_bins[1],
     num_bins[2],
     rc_inv,
-    status);
+    status,
+    images);
   GPU_CHECK_KERNEL
 
   scan.run(count.data(), prefix.data(), num_cells, stream);

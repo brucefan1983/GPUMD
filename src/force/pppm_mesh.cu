@@ -14,6 +14,7 @@
 */
 
 #include "force/partition/distributed_fft.cuh"
+#include "force/partition/exchange.cuh"
 #include "pppm_mesh.cuh"
 #include "pppm_weights.cuh"
 #include <algorithm>
@@ -24,60 +25,37 @@ namespace
 {
 constexpr int threads = 128;
 
-__host__ __device__ int plane_owner(int center, int size, int partitions)
+int plane_owner(int center, int size, int partitions)
 {
   return ((static_cast<long long>(center) + 1) * partitions - 1) / size;
 }
 
+struct Position {
+  float s[3];
+};
+
+struct Halo {
+  int left, right;
+  int size() const { return left + right; }
+};
+
 struct Mesh {
   int k[3];
-  int axis;
-  int partitions;
-
-  __device__ int owner(const float* s) const
-  {
-    const int size = k[axis];
-    const int j = static_cast<int>(s[axis] + 0.5f);
-    const int center = j >= size ? 0 : j;
-    return plane_owner(center, size, partitions);
-  }
 };
 
-struct Route {
-  float s[3];
-  int slot;
-};
-
-struct Counts {
-  int count[Partition::max_partitions];
-  int invalid;
-  double sum;
-};
-
-struct Offsets {
-  int begin[Partition::max_partitions];
-};
-
-__global__ void classify(
+__global__ void prepare_positions(
   int owned,
   size_t stride,
   const double* position,
   const float* charge,
   Box box,
   Mesh mesh,
-  Route* routes,
-  Counts* counts)
+  Position* scaled,
+  double* total)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   const int t = threadIdx.x;
-  __shared__ double sum[threads];
-  __shared__ int slots[Partition::max_partitions];
-  if (t < mesh.partitions)
-    slots[t] = 0;
-  __syncthreads();
-  sum[t] = 0.0;
-  Route route{};
-  int target = 0;
+  float q = 0.0f;
   if (i < owned) {
     const double x = position[i];
     const double y = position[i + stride];
@@ -87,60 +65,25 @@ __global__ void classify(
       double f = h[0] * x + h[1] * y + h[2] * z;
       if (f < 0.0 || f >= 1.0)
         f -= floor(f);
-      if (!(f >= 0.0 && f <= 1.0)) {
-        atomicExch(&counts->invalid, 1);
-        f = 0.0;
-      }
-      route.s[d] = static_cast<float>(f * mesh.k[d]);
+      if (!isfinite(f))
+        gpuTrap();
+      scaled[i].s[d] = static_cast<float>(f * mesh.k[d]);
     }
-    target = mesh.owner(route.s);
-    route.slot = atomicAdd(slots + target, 1);
-    sum[t] = charge[i];
+    q = charge[i];
+    if (!isfinite(q))
+      gpuTrap();
   }
-  __syncthreads();
-  if (t < mesh.partitions && slots[t])
-    slots[t] = atomicAdd(counts->count + t, slots[t]);
-  for (int offset = threads / 2; offset; offset /= 2) {
-    if (t < offset)
-      sum[t] += sum[t + offset];
+  if (total) {
+    __shared__ double sum[threads];
+    sum[t] = q;
     __syncthreads();
-  }
-  if (t == 0)
-    atomicAdd(&counts->sum, sum[0]);
-  if (i < owned) {
-    route.slot += slots[target];
-    routes[i] = route;
-  }
-}
-
-__global__ void pack(
-  int owned,
-  int p,
-  int local,
-  Mesh mesh,
-  Offsets offsets,
-  const Route* routes,
-  float mean,
-  float* charge,
-  PPPMMesh::Particle* particles,
-  PPPMMesh::Particle* outgoing,
-  int* index)
-{
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= owned)
-    return;
-  const auto route = routes[i];
-  const int target = mesh.owner(route.s);
-  const int slot = offsets.begin[target] + route.slot;
-  const float q = charge[i] - mean;
-  charge[i] = q;
-  const PPPMMesh::Particle record{{route.s[0], route.s[1], route.s[2]}, q};
-  if (target == p) {
-    particles[slot] = record;
-    index[slot] = i;
-  } else {
-    outgoing[slot] = record;
-    index[local + slot] = i;
+    for (int offset = threads / 2; offset; offset /= 2) {
+      if (t < offset)
+        sum[t] += sum[t + offset];
+      __syncthreads();
+    }
+    if (t == 0)
+      atomicAdd(total, sum[0]);
   }
 }
 
@@ -168,18 +111,20 @@ struct Stencil {
       x[i] = wrap_index((ix == nx ? 0 : ix) + i - 2, nx);
       y[i] = wrap_index((iy == ny ? 0 : iy) + i - 2, ny);
     }
-    z = (iz == nz ? 0 : iz) - begin;
+    z = wrap_index(iz - begin, nz);
   }
 
-  __device__ int layer(int k, int nz, int count, bool& local) const
+  __device__ int layer(int k, int nz, int count, Halo halo, bool& local) const
   {
-    int index = z + k - 2;
-    if (count == nz)
-      index = wrap_index(index, nz);
-    local = index >= 0 && index < count;
+    const int index = wrap_index(z + k - 2, nz);
+    local = index < count;
     if (local)
       return index;
-    return index < 0 ? index + 2 : index - count + 2;
+    if (index >= nz - halo.left)
+      return index - (nz - halo.left);
+    if (index >= count + halo.right)
+      gpuTrap();
+    return halo.left + index - count;
   }
 };
 
@@ -194,7 +139,11 @@ __global__ void clear_charge_grid(size_t n, gpufftComplex* grid, size_t extra, f
 
 __global__ void deposit_charge(
   int n,
-  const PPPMMesh::Particle* particles,
+  const Position* scaled,
+  float* charge,
+  const double* total,
+  int num_atoms,
+  Halo layers,
   int axis,
   int nx,
   int ny,
@@ -206,19 +155,23 @@ __global__ void deposit_charge(
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= n)
     return;
-  const auto particle = particles[i];
-  const Stencil stencil(particle.s, axis, nx, ny, nz, slab.begin);
+  float q = charge[i];
+  if (total) {
+    q -= static_cast<float>(*total / num_atoms);
+    charge[i] = q;
+  }
+  const Stencil stencil(scaled[i].s, axis, nx, ny, nz, slab.begin);
   const size_t plane = static_cast<size_t>(nx) * ny;
   for (int k = 0; k < 5; ++k) {
     bool local;
-    const size_t base = stencil.layer(k, nz, slab.count, local) * plane;
+    const size_t base = stencil.layer(k, nz, slab.count, layers, local) * plane;
     for (int j = 0; j < 5; ++j) {
       const size_t row = base + static_cast<size_t>(stencil.y[j]) * nx;
       for (int m = 0; m < 5; ++m) {
         const size_t index = row + stencil.x[m];
         const float weight = stencil.wx[m] * stencil.wy[j] * stencil.wz[k];
         float* dest = local ? &grid[index].x : halo + index;
-        atomicAdd(dest, particle.q * weight);
+        atomicAdd(dest, q * weight);
       }
     }
   }
@@ -231,19 +184,22 @@ __global__ void add_plane(size_t size, const float* values, gpufftComplex* grid)
     grid[i].x += values[i];
 }
 
-__global__ void
-pack_plane(size_t plane, size_t stride, int fields, const gpufftComplex* grid, float* buffer)
+__global__ void pack_planes(
+  size_t size, size_t plane, size_t stride, int fields, const gpufftComplex* grid, float* buffer)
 {
   const size_t i = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-  if (i < plane) {
+  if (i < size) {
+    const size_t offset = i + (i / plane) * (fields - 1) * plane;
     for (int f = 0; f < fields; ++f)
-      buffer[f * plane + i] = grid[f * stride + i].x;
+      buffer[offset + f * plane] = grid[f * stride + i].x;
   }
 }
 
 template <int fields>
 __global__ void interpolate_fields(
-  PPPMMesh::Tasks tasks,
+  int n,
+  const Position* scaled,
+  Halo layers,
   int axis,
   int nx,
   int ny,
@@ -254,14 +210,14 @@ __global__ void interpolate_fields(
   float* result)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= tasks.local + tasks.imported)
+  if (i >= n)
     return;
-  const Stencil stencil(tasks.particles[i].s, axis, nx, ny, nz, slab.begin);
+  const Stencil stencil(scaled[i].s, axis, nx, ny, nz, slab.begin);
   const size_t plane = static_cast<size_t>(nx) * ny;
   float values[fields] = {};
   for (int k = 0; k < 5; ++k) {
     bool local;
-    const int layer = stencil.layer(k, nz, slab.count, local);
+    const int layer = stencil.layer(k, nz, slab.count, layers, local);
     const size_t base = layer * plane * (local ? 1 : fields);
     for (int j = 0; j < 5; ++j) {
       const size_t row = base + static_cast<size_t>(stencil.y[j]) * nx;
@@ -276,21 +232,25 @@ __global__ void interpolate_fields(
       }
     }
   }
-  float* out = i < tasks.local ? result + static_cast<size_t>(tasks.local_index[i]) * fields
-                               : tasks.replies + static_cast<size_t>(i - tasks.local) * fields;
   for (int f = 0; f < fields; ++f)
-    out[f] = values[f];
+    result[static_cast<size_t>(i) * fields + f] = values[f];
 }
 
-__global__ void
-scatter_fields(int count, int fields, const int* index, const float* values, float* result)
+Halo required_halo(const Partition::Step& step, const FFTLayout& layout, int p)
 {
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < count) {
-    for (int d = 0; d < fields; ++d)
-      result[static_cast<size_t>(index[i]) * fields + d] =
-        values[static_cast<size_t>(i) * fields + d];
-  }
+  if (!step.layout(p).num_owned())
+    return {};
+  const auto slab = layout.input(p);
+  const int nz = layout.extent(2);
+  double lo, hi;
+  step.fractional_bounds(p, layout.axis(2), lo, hi);
+  const double eps = 2.0 * std::numeric_limits<float>::epsilon();
+  const int first = static_cast<int>(std::floor((std::max(-1.0, lo) - eps) * nz + 0.5)) - 2;
+  const int end = static_cast<int>(std::floor((std::min(2.0, hi) + eps) * nz + 0.5)) + 3;
+  const int remote = nz - slab.count;
+  const int left = std::min(remote, std::max(0, slab.begin - first));
+  const int right = std::min(remote - left, std::max(0, end - slab.begin - slab.count));
+  return {left, right};
 }
 
 template <typename T>
@@ -304,13 +264,11 @@ void reserve(GPU_Vector<T>& buffer, size_t size)
 struct PPPMMesh::Workspace {
   int device;
   gpuEvent_t copied;
-  Counts* host;
-  int local, sent, imported;
-  GPU_Vector<Counts> counts;
-  GPU_Vector<Route> routes;
-  GPU_Vector<Particle> outgoing, particles;
-  GPU_Vector<int> index;
-  GPU_Vector<float> replies, returned;
+  Halo layers{};
+  int owned = 0;
+  float* charge = nullptr;
+  GPU_Vector<Position> scaled;
+  GPU_Vector<double> total;
   GPU_Vector<float> halo, inbox;
 };
 
@@ -326,15 +284,15 @@ void PPPMMesh::clear()
   for (auto& w : work_) {
     CHECK(gpuSetDevice(w.device));
     CHECK(gpuEventDestroy(w.copied));
-    CHECK(gpuFreeHost(w.host));
   }
   work_.clear();
+  reduction_.reset();
   layout_.reset();
   faces_.clear();
   CHECK(gpuSetDevice(previous));
 }
 
-void PPPMMesh::route(
+void PPPMMesh::prepare(
   Partition::Step& step,
   const FFTLayout& layout,
   const Box& box,
@@ -343,7 +301,9 @@ void PPPMMesh::route(
   bool neutralize)
 {
   const int count = step.num_partitions();
-  if (pending_ || count != layout.partitions() || fields < 1)
+  if (
+    pending_ || count != layout.partitions() || layout.batch() != 1 ||
+    (fields != 4 && fields != 10))
     PRINT_INPUT_ERROR("Invalid PPPM mesh layout, field count or unfinished exchange.");
   if (static_cast<int>(work_.size()) != count || work_.back().device != step.device(count - 1)) {
     clear();
@@ -353,124 +313,85 @@ void PPPMMesh::route(
       w.device = step.device(p);
       CHECK(gpuSetDevice(w.device));
       CHECK(gpuEventCreateWithFlags(&w.copied, gpuEventDisableTiming));
-      CHECK(gpuHostAlloc(reinterpret_cast<void**>(&w.host), sizeof(Counts), gpuHostAllocDefault));
-      w.counts.resize(1);
     }
   }
-  Mesh mesh{{}, layout.axis(2), count};
-  for (int d = 0; d < 3; ++d)
-    mesh.k[layout.axis(d)] = layout.extent(d);
-
-  for (int p = 0; p < count; ++p) {
-    auto& w = work_[p];
-    const auto& src = input[p];
-    if (!src.owned) {
-      *w.host = {};
-      continue;
-    }
-    CHECK(gpuSetDevice(w.device));
-    const auto stream = step.stream(p);
-    reserve(w.routes, src.owned);
-    w.counts.fill_async(Counts{}, stream);
-    classify<<<(src.owned - 1) / threads + 1, threads, 0, stream>>>(
-      src.owned, src.stride, src.position, src.charge, box, mesh, w.routes.data(), w.counts.data());
-    GPU_CHECK_KERNEL
-    w.counts.copy_to_host_async(w.host, stream);
-  }
-
-  step.wait();
-  double sum = 0.0;
-  long long total = 0;
-  for (int p = 0; p < count; ++p) {
-    auto& w = work_[p];
-    if (w.host->invalid)
-      PRINT_INPUT_ERROR("Non-finite position in PPPM mesh.");
-    sum += w.host->sum;
-    total += input[p].owned;
-    w.local = w.host->count[p];
-    w.sent = w.imported = 0;
-  }
-  if (!std::isfinite(sum))
-    PRINT_INPUT_ERROR("Nonfinite PPPM charge sum.");
-  if (total < 1 || total > std::numeric_limits<int>::max())
-    PRINT_INPUT_ERROR("Invalid number of owned PPPM atoms.");
-  const float mean = neutralize ? static_cast<float>(sum / total) : 0.0f;
-
-  prepare_faces(layout, fields);
+  prepare_faces(step, layout, fields);
   fields_ = fields;
   deposited_ = false;
-  transfers_.clear();
-  Offsets offsets[Partition::max_partitions] = {};
+  neutralize_ = neutralize;
+  Mesh mesh{};
+  for (int d = 0; d < 3; ++d)
+    mesh.k[layout.axis(d)] = layout.extent(d);
+  double* totals[Partition::max_partitions]{};
   for (int p = 0; p < count; ++p) {
     auto& w = work_[p];
-    for (int q = 0; q < count; ++q) {
-      const int n = w.host->count[q];
-      if (p == q || !n)
-        continue;
-      offsets[p].begin[q] = w.sent;
-      transfers_.push_back({p, q, w.sent, work_[q].imported, n});
-      w.sent += n;
-      work_[q].imported += n;
-    }
-  }
-
-  for (int p = 0; p < count; ++p) {
-    auto& w = work_[p];
-    CHECK(gpuSetDevice(w.device));
     const auto& src = input[p];
-    reserve(w.particles, w.local + w.imported);
-    reserve(w.outgoing, w.sent);
-    reserve(w.index, src.owned);
-    reserve(w.replies, static_cast<size_t>(w.imported) * fields);
-    reserve(w.returned, static_cast<size_t>(w.sent) * fields);
+    w.owned = src.owned;
+    w.charge = src.charge;
+    CHECK(gpuSetDevice(w.device));
+    const auto stream = step.stream(p);
+    if (neutralize) {
+      reserve(w.total, 1);
+      w.total.fill_async(0.0, stream);
+      totals[p] = w.total.data();
+    }
     if (!src.owned)
       continue;
-    pack<<<(src.owned - 1) / threads + 1, threads, 0, step.stream(p)>>>(
-      src.owned,
-      p,
-      w.local,
-      mesh,
-      offsets[p],
-      w.routes.data(),
-      mean,
-      src.charge,
-      w.particles.data(),
-      w.outgoing.data(),
-      w.index.data());
+    reserve(w.scaled, src.owned);
+    prepare_positions<<<(src.owned - 1) / threads + 1, threads, 0, stream>>>(
+      src.owned, src.stride, src.position, src.charge, box, mesh, w.scaled.data(), totals[p]);
     GPU_CHECK_KERNEL
   }
+  if (neutralize) {
+    if (!reduction_)
+      reduction_ = std::make_unique<PartitionExchange<double>>();
+    reduction_->prepare_sum(count, step);
+    reduction_->sum(totals, 0, 1);
+  }
   pending_ = &step;
-  exchange(step, false);
+  CHECK(gpuSetDevice(0));
 }
 
-void PPPMMesh::prepare_faces(const FFTLayout& layout, int fields)
+void PPPMMesh::prepare_faces(const Partition::Step& step, const FFTLayout& layout, int fields)
 {
-  if (layout_ && *layout_ == layout && fields == fields_)
+  bool changed = !layout_ || !(*layout_ == layout) || fields_ != fields;
+  for (int p = 0; p < layout.partitions(); ++p) {
+    const Halo h = required_halo(step, layout, p);
+    auto& previous = work_[p].layers;
+    if (previous.left != h.left || previous.right != h.right)
+      changed = true;
+    previous = h;
+  }
+  if (!changed)
     return;
   layout_.reset(new FFTLayout(layout));
   faces_.clear();
-  int inbox[Partition::max_partitions] = {};
   const int nz = layout.extent(2);
+  const size_t plane = static_cast<size_t>(layout.extent(0)) * layout.extent(1);
+  int inbox[Partition::max_partitions]{};
+  int send[Partition::max_partitions]{};
   for (int p = 0; p < layout.partitions(); ++p) {
     const auto slab = layout.input(p);
-    if (!slab.count || slab.count == nz)
-      continue;
-    for (int slot = 0; slot < 4; ++slot) {
-      const long long z =
-        static_cast<long long>(slab.begin) + (slot < 2 ? 0 : slab.count) + slot - 2;
-      const int global = (z + nz) % nz;
+    const auto h = work_[p].layers;
+    for (int slot = 0; slot < h.size();) {
+      const bool left = slot < h.left;
+      const int remaining = (left ? h.left : h.size()) - slot;
+      const int global = (slab.begin + (left ? 0 : slab.count) + slot - h.left + nz) % nz;
       const int owner = plane_owner(global, nz, layout.partitions());
-      faces_.push_back({p, slot, owner, global - layout.input(owner).begin, inbox[owner]++});
+      const auto target = layout.input(owner);
+      const int first = global - target.begin;
+      const int count = std::min(remaining, target.count - first);
+      faces_.push_back({p, slot, owner, first, count, inbox[owner]});
+      inbox[owner] += count;
+      send[owner] = std::max(send[owner], count);
+      slot += count;
     }
   }
-  const size_t plane = static_cast<size_t>(layout.extent(0)) * layout.extent(1);
   for (int p = 0; p < layout.partitions(); ++p) {
     auto& w = work_[p];
     CHECK(gpuSetDevice(w.device));
-    if (layout.input(p).count && !faces_.empty())
-      reserve(w.halo, 4 * plane * fields);
-    if (inbox[p])
-      reserve(w.inbox, std::max(inbox[p], fields) * plane);
+    reserve(w.halo, w.layers.size() * plane * fields);
+    reserve(w.inbox, std::max(inbox[p], send[p] * fields) * plane);
   }
 }
 
@@ -482,24 +403,37 @@ void PPPMMesh::deposit(Partition::Step& step, DistributedFFT& fft)
   fft.prepare(layout, step.is_emulated());
   const int nx = layout.extent(0), ny = layout.extent(1), nz = layout.extent(2);
   const size_t plane = static_cast<size_t>(nx) * ny;
-  const size_t extra = faces_.empty() ? 0 : 4 * plane;
   for (int p = 0; p < layout.partitions(); ++p) {
     const auto slab = layout.input(p);
-    if (!slab.count)
-      continue;
     auto& w = work_[p];
+    const size_t extra = w.layers.size() * plane;
+    if (!slab.count && !extra)
+      continue;
     CHECK(gpuSetDevice(w.device));
     const auto stream = step.stream(p);
     CHECK(gpuEventRecord(w.copied, fft.stream(p)));
     CHECK(gpuStreamWaitEvent(stream, w.copied, 0));
+    CHECK(gpuEventRecord(w.copied, stream));
     const size_t size = std::max(slab.elements, extra);
     clear_charge_grid<<<(size - 1) / threads + 1, threads, 0, stream>>>(
       slab.elements, fft.grid(p), extra, w.halo.data());
     GPU_CHECK_KERNEL
-    const int n = w.local + w.imported;
+    const int n = w.owned;
     if (n) {
       deposit_charge<<<(n - 1) / threads + 1, threads, 0, stream>>>(
-        n, w.particles.data(), layout.axis(2), nx, ny, nz, slab, fft.grid(p), w.halo.data());
+        n,
+        w.scaled.data(),
+        w.charge,
+        neutralize_ ? w.total.data() : nullptr,
+        step.num_atoms(),
+        w.layers,
+        layout.axis(2),
+        nx,
+        ny,
+        nz,
+        slab,
+        fft.grid(p),
+        w.halo.data());
       GPU_CHECK_KERNEL
     }
   }
@@ -519,6 +453,8 @@ void PPPMMesh::exchange_faces(Partition::Step& step, DistributedFFT& fft, bool r
   const auto& layout = *layout_;
   const size_t plane = static_cast<size_t>(layout.extent(0)) * layout.extent(1);
   const size_t length = reverse ? fields_ * plane : plane;
+  if (faces_.empty())
+    return;
   for (const auto& face : faces_) {
     auto& owner = work_[face.owner];
     auto& source = work_[face.source];
@@ -531,15 +467,22 @@ void PPPMMesh::exchange_faces(Partition::Step& step, DistributedFFT& fft, bool r
     float* boundary = source.halo.data() + face.slot * length;
     float* buffer = owner.inbox.data();
     if (reverse) {
-      pack_plane<<<(plane - 1) / threads + 1, threads, 0, stream>>>(
-        plane, layout.input(from).elements, fields_, fft.grid(from) + face.plane * plane, buffer);
+      const size_t size = face.count * plane;
+      pack_planes<<<(size - 1) / threads + 1, threads, 0, stream>>>(
+        size,
+        plane,
+        layout.input(from).elements,
+        fields_,
+        fft.grid(from) + face.plane * plane,
+        buffer);
       GPU_CHECK_KERNEL
     } else {
+      CHECK(gpuStreamWaitEvent(stream, owner.copied, 0));
       buffer += face.inbox * plane;
     }
     const float* send = reverse ? buffer : boundary;
     float* receive = reverse ? boundary : buffer;
-    const size_t bytes = length * sizeof(float);
+    const size_t bytes = face.count * length * sizeof(float);
     if (src == dst)
       CHECK(gpuMemcpyAsync(receive, send, bytes, gpuMemcpyDeviceToDevice, stream));
     else
@@ -556,8 +499,9 @@ void PPPMMesh::exchange_faces(Partition::Step& step, DistributedFFT& fft, bool r
     const auto stream = step.stream(to);
     CHECK(gpuStreamWaitEvent(stream, work_[from].copied, 0));
     if (!reverse) {
-      add_plane<<<(plane - 1) / threads + 1, threads, 0, stream>>>(
-        plane, work_[to].inbox.data() + face.inbox * plane, fft.grid(to) + face.plane * plane);
+      const size_t size = face.count * plane;
+      add_plane<<<(size - 1) / threads + 1, threads, 0, stream>>>(
+        size, work_[to].inbox.data() + face.inbox * plane, fft.grid(to) + face.plane * plane);
       GPU_CHECK_KERNEL
     }
   }
@@ -586,87 +530,39 @@ void PPPMMesh::read_fields(Partition::Step& step, DistributedFFT& fft, GPU_Vecto
     CHECK(gpuSetDevice(step.device(p)));
     auto& w = work_[p];
     const auto stream = step.stream(p);
-    const int n = w.local + w.imported;
+    const int n = w.owned;
     if (n) {
       const int blocks = (n - 1) / threads + 1;
-      float* out = result[p] ? result[p]->data() : nullptr;
       if (fields_ == 4)
         interpolate_fields<4><<<blocks, threads, 0, stream>>>(
-          tasks(p), axis, nx, ny, nz, layout.input(p), fft.grid(p), w.halo.data(), out);
+          n,
+          w.scaled.data(),
+          w.layers,
+          axis,
+          nx,
+          ny,
+          nz,
+          layout.input(p),
+          fft.grid(p),
+          w.halo.data(),
+          result[p]->data());
       else
         interpolate_fields<10><<<blocks, threads, 0, stream>>>(
-          tasks(p), axis, nx, ny, nz, layout.input(p), fft.grid(p), w.halo.data(), out);
+          n,
+          w.scaled.data(),
+          w.layers,
+          axis,
+          nx,
+          ny,
+          nz,
+          layout.input(p),
+          fft.grid(p),
+          w.halo.data(),
+          result[p]->data());
       GPU_CHECK_KERNEL
     }
     CHECK(gpuEventRecord(w.copied, stream));
     CHECK(gpuStreamWaitEvent(fft.stream(p), w.copied, 0));
   }
   CHECK(gpuSetDevice(0));
-}
-
-PPPMMesh::Tasks PPPMMesh::tasks(int p)
-{
-  if (!pending_ || p < 0 || p >= static_cast<int>(work_.size()))
-    PRINT_INPUT_ERROR("No active PPPM tasks for this partition.");
-  auto& w = work_[p];
-  return {w.local, w.imported, w.particles.data(), w.index.data(), w.replies.data()};
-}
-
-void PPPMMesh::exchange(Partition::Step& step, bool reverse)
-{
-  if (pending_ != &step)
-    PRINT_INPUT_ERROR("No matching PPPM mesh assignment.");
-  for (const auto& t : transfers_) {
-    auto& a = work_[t.source];
-    auto& b = work_[t.target];
-    const int from = reverse ? t.target : t.source;
-    const int to = reverse ? t.source : t.target;
-    const auto stream = step.stream(from);
-    const int src = step.device(from);
-    const int dst = step.device(to);
-    CHECK(gpuSetDevice(src));
-    const void* input;
-    void* output;
-    size_t bytes;
-    if (reverse) {
-      input = b.replies.data() + static_cast<size_t>(t.receive_offset) * fields_;
-      output = a.returned.data() + static_cast<size_t>(t.send_offset) * fields_;
-      bytes = static_cast<size_t>(t.count) * fields_ * sizeof(float);
-    } else {
-      input = a.outgoing.data() + t.send_offset;
-      output = b.particles.data() + b.local + t.receive_offset;
-      bytes = static_cast<size_t>(t.count) * sizeof(Particle);
-    }
-    if (src == dst)
-      CHECK(gpuMemcpyAsync(output, input, bytes, gpuMemcpyDeviceToDevice, stream));
-    else
-      CHECK(gpuMemcpyPeerAsync(output, dst, input, src, bytes, stream));
-  }
-  for (int p = 0; p < step.num_partitions(); ++p) {
-    auto& w = work_[p];
-    if (reverse ? w.imported : w.sent) {
-      CHECK(gpuSetDevice(w.device));
-      CHECK(gpuEventRecord(w.copied, step.stream(p)));
-    }
-  }
-  for (const auto& t : transfers_) {
-    const int from = reverse ? t.target : t.source;
-    const int to = reverse ? t.source : t.target;
-    CHECK(gpuSetDevice(step.device(to)));
-    CHECK(gpuStreamWaitEvent(step.stream(to), work_[from].copied, 0));
-  }
-  CHECK(gpuSetDevice(0));
-}
-
-void PPPMMesh::scatter(int p, gpuStream_t stream, GPU_Vector<float>& field)
-{
-  const auto& w = work_[p];
-  if (!w.sent)
-    return;
-  if (
-    field.device_id() != w.device || field.size() / fields_ < static_cast<size_t>(w.local + w.sent))
-    PRINT_INPUT_ERROR("Invalid PPPM return buffer.");
-  scatter_fields<<<(w.sent - 1) / threads + 1, threads, 0, stream>>>(
-    w.sent, fields_, w.index.data() + w.local, w.returned.data(), field.data());
-  GPU_CHECK_KERNEL
 }

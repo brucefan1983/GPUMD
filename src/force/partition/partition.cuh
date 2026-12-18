@@ -88,11 +88,14 @@ public:
     const GPU_Vector<double>& position,
     PartitionData* data);
   const GPU_Vector<int>& order() const { return cells_.contents; }
+  int first_image() const { return first_image_; }
+  int last_image() const { return last_image_; }
 
 private:
   PartitionCellList cells_;
   GPU_Vector<PartitionLayout> layouts_;
-  GPU_Vector<int> invalid_;
+  GPU_Vector<int> status_;
+  int first_image_ = 0, last_image_ = 0;
 };
 
 enum class GatherMode { Assign, Add };
@@ -189,6 +192,7 @@ public:
     void wait() const { partition_.wait(); }
     size_t generation() const { return partition_.generation_; }
     int depth() const { return partition_.depth_; }
+    void fractional_bounds(int p, int axis, double& lower, double& upper) const;
     const PartitionLayout& layout(int p) const { return partition_.data_[p].layout; }
     LocalPartition local(int p)
     {
@@ -261,6 +265,7 @@ public:
     int num_atoms_;
     AtomArrays global_;
     const int* order_;
+    double margin_ = 0.0;
   };
 
   template <typename Compute>

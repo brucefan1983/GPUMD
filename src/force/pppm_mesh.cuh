@@ -19,22 +19,12 @@
 
 class DistributedFFT;
 
+template <typename T>
+class PartitionExchange;
+
 class PPPMMesh
 {
 public:
-  struct Particle {
-    float s[3];
-    float q;
-  };
-
-  struct Tasks {
-    int local;
-    int imported;
-    const Particle* particles;
-    const int* local_index;
-    float* replies;
-  };
-
   PPPMMesh();
   ~PPPMMesh();
   PPPMMesh(const PPPMMesh&) = delete;
@@ -58,7 +48,7 @@ public:
         PRINT_INPUT_ERROR("Invalid PPPM owned charge buffer.");
       input[p] = {owned, part.atoms.type.size(), part.atoms.position.data(), q.data()};
     }
-    route(step, layout, box, fields, input, neutralize);
+    prepare(step, layout, box, fields, input, neutralize);
   }
 
   void deposit(Partition::Step& step, DistributedFFT& fft);
@@ -77,19 +67,6 @@ public:
       result[p] = &output;
     }
     read_fields(step, fft, result);
-    return_values(step, field);
-  }
-
-  Tasks tasks(int p);
-
-  template <typename Field>
-  void return_values(Partition::Step& step, Field&& field)
-  {
-    exchange(step, true);
-    for (int p = step.first_local(); p >= 0; p = step.next_local(p)) {
-      const auto part = step.local(p);
-      scatter(p, part.stream, field(p));
-    }
     pending_ = nullptr;
   }
 
@@ -102,20 +79,14 @@ private:
   };
 
   struct Workspace;
-  struct Transfer {
-    int source, target, send_offset, receive_offset, count;
-  };
-
   struct Face {
-    int source, slot, owner, plane, inbox;
+    int source, slot, owner, plane, count, inbox;
   };
 
-  void prepare_faces(const FFTLayout& layout, int fields);
+  void prepare_faces(const Partition::Step& step, const FFTLayout& layout, int fields);
   void exchange_faces(Partition::Step& step, DistributedFFT& fft, bool reverse);
   void read_fields(Partition::Step& step, DistributedFFT& fft, GPU_Vector<float>** result);
-  void route(Partition::Step&, const FFTLayout&, const Box&, int, const Input*, bool);
-  void exchange(Partition::Step& step, bool reverse);
-  void scatter(int p, gpuStream_t stream, GPU_Vector<float>& field);
+  void prepare(Partition::Step&, const FFTLayout&, const Box&, int, const Input*, bool);
   void clear();
 
   std::unique_ptr<FFTLayout> layout_;
@@ -124,5 +95,6 @@ private:
   int fields_ = 0;
   const Partition::Step* pending_ = nullptr;
   std::vector<Workspace> work_;
-  std::vector<Transfer> transfers_;
+  std::unique_ptr<PartitionExchange<double>> reduction_;
+  bool neutralize_ = false;
 };

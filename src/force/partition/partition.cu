@@ -110,9 +110,9 @@ void PartitionMap::build(
   const gpuStream_t stream = data[0].stream;
   if (layouts_.size() < static_cast<size_t>(count))
     layouts_.resize(count);
-  if (!invalid_.size())
-    invalid_.resize(1);
-  invalid_.fill_async(0, stream);
+  if (!status_.size())
+    status_.resize(3);
+  status_.fill_async(0, stream);
   cells_.build(
     stream,
     data[0].scan,
@@ -124,17 +124,20 @@ void PartitionMap::build(
     box,
     num_atoms,
     position,
-    invalid_.data());
+    status_.data(),
+    status_.data() + 1);
   find_layouts<<<1, count, 0, stream>>>(
     grid, num_atoms, cells_.prefix.data(), inner, halo, layouts_.data());
   GPU_CHECK_KERNEL
   PartitionLayout layouts[Partition::max_partitions];
-  int invalid;
-  invalid_.copy_to_host_async(&invalid, stream);
+  int status[3];
+  status_.copy_to_host_async(status, stream);
   layouts_.copy_to_host_async(layouts, count, stream);
   CHECK(gpuStreamSynchronize(stream));
-  if (invalid)
+  if (status[0])
     report_neighbor_error("Non-finite position in cell list.");
+  first_image_ = status[1];
+  last_image_ = status[2];
   for (int p = 0; p < count; ++p)
     data[p].layout = layouts[p];
 }
@@ -304,8 +307,28 @@ Partition::Step::Step(
   : partition_(partition), num_atoms_(num_atoms), global_(global), order_(nullptr)
 {
   partition_.prepare(num_atoms, box, global, direction, requirements);
-  if (num_partitions() > 1)
+  if (num_partitions() > 1) {
     order_ = partition_.map_.order().data();
+    const double thickness[] = {box.thickness_x, box.thickness_y, box.thickness_z};
+    margin_ = 0.5 * (partition_.radius_at_build_ - requirements.cutoff) / thickness[direction];
+  }
+}
+
+void Partition::Step::fractional_bounds(int p, int axis, double& lower, double& upper) const
+{
+  const auto& grid = partition_.grid_;
+  if (num_partitions() == 1 || axis != grid.direction()) {
+    lower = 0.0;
+    upper = 1.0;
+    return;
+  }
+  const auto& box = partition_.box_at_build_;
+  const double thickness[] = {box.thickness_x, box.thickness_y, box.thickness_z};
+  const double width = grid.cell_size() / thickness[axis];
+  const double remainder = std::max(0.0, 1.0 - grid.num_bins()[axis] * width);
+  const int last = std::max(partition_.map_.last_image(), p == 0 ? 1 : 0);
+  lower = grid.boundary(p) * width - last * remainder - margin_;
+  upper = grid.boundary(p + 1) * width - partition_.map_.first_image() * remainder + margin_;
 }
 
 template <bool deformed>
