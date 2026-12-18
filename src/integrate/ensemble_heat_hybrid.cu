@@ -484,14 +484,7 @@ void Ensemble_Heat_Hybrid::compute1(
   GPU_Vector<double>&)
 {
   integrate_heat_hybrid_half(time_step, group, atom.mass, atom.velocity_per_atom);
-  velocity_verlet(
-    true,
-    time_step,
-    group,
-    atom.mass,
-    atom.force_per_atom,
-    atom.position_per_atom,
-    atom.velocity_per_atom);
+  velocity_verlet(true, time_step, group, atom);
 }
 
 void Ensemble_Heat_Hybrid::compute2(
@@ -504,13 +497,6 @@ void Ensemble_Heat_Hybrid::compute2(
   GPU_Vector<double>&,
   Force&)
 {
-  velocity_verlet(
-    false,
-    time_step,
-    group,
-    atom.mass,
-    atom.force_per_atom,
-    atom.position_per_atom,
-    atom.velocity_per_atom);
+  velocity_verlet(false, time_step, group, atom);
   integrate_heat_hybrid_half(time_step, group, atom.mass, atom.velocity_per_atom);
 }

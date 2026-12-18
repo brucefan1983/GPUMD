@@ -356,23 +356,9 @@ void Ensemble_QTB::compute1(
   apply_qtb_half_step(atom);
 
 #ifdef USE_NEPCG
-  velocity_verlet_cg(
-    true,
-    time_step,
-    group,
-    atom.mass,
-    atom.force_per_atom,
-    atom.position_per_atom,
-    atom.velocity_per_atom);
+  velocity_verlet_cg(true, time_step, group, atom);
 #else
-  velocity_verlet(
-    true,
-    time_step,
-    group,
-    atom.mass,
-    atom.force_per_atom,
-    atom.position_per_atom,
-    atom.velocity_per_atom);
+  velocity_verlet(true, time_step, group, atom);
 #endif
 }
 
@@ -387,23 +373,9 @@ void Ensemble_QTB::compute2(
   Force&)
 {
 #ifdef USE_NEPCG
-  velocity_verlet_cg(
-    false,
-    time_step,
-    group,
-    atom.mass,
-    atom.force_per_atom,
-    atom.position_per_atom,
-    atom.velocity_per_atom);
+  velocity_verlet_cg(false, time_step, group, atom);
 #else
-  velocity_verlet(
-    false,
-    time_step,
-    group,
-    atom.mass,
-    atom.force_per_atom,
-    atom.position_per_atom,
-    atom.velocity_per_atom);
+  velocity_verlet(false, time_step, group, atom);
 #endif
 
   apply_qtb_half_step(atom);
