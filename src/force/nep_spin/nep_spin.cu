@@ -89,7 +89,8 @@ __global__ void find_local_neighbors_spin(
   int* NL_spin,
   const int radial_capacity,
   const int angular_capacity,
-  NEP_Neighbor_Error* error)
+  NEP_Neighbor_Error* error,
+  bool trap_on_error)
 {
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 >= centers) {
@@ -100,7 +101,7 @@ __global__ void find_local_neighbors_spin(
   const double y1 = y[n1];
   const double z1 = z[n1];
   if (!isfinite(x1) || !isfinite(y1) || !isfinite(z1)) {
-    error->record(NEP_Neighbor_Error::Position, n1, 0, 0);
+    error->record(NEP_Neighbor_Error::Position, n1, 0, 0, trap_on_error);
     return;
   }
   int count_radial = 0;
@@ -135,10 +136,11 @@ __global__ void find_local_neighbors_spin(
     }
   }
 
+  error->check_counts(
+    n1, count_radial, count_angular, radial_capacity, angular_capacity, trap_on_error);
   NN_radial[n1] = count_radial;
   NN_angular[n1] = count_angular;
   NN_spin[n1] = count_spin;
-  error->check_counts(n1, count_radial, count_angular, radial_capacity, angular_capacity);
 }
 
 __device__ __forceinline__ void apply_mic_spin_small_box(
@@ -1944,9 +1946,12 @@ void NEP_Spin::compute_local(
     data.NL_spin.data(),
     paramb_.MN_radial,
     paramb_.MN_angular,
-    data.neighbor_error.data());
+    data.neighbor_error.data(),
+    !local.single_partition);
   GPU_CHECK_KERNEL
-  check_nep_neighbors(data.neighbor_error, stream, local.single_partition ? -1 : p);
+  if (local.single_partition) {
+    check_nep_neighbors(data.neighbor_error, stream);
+  }
 
   CHECK(gpuEventRecord(data.ready, stream));
   CHECK(gpuStreamWaitEvent(data.spin_stream, data.ready, 0));

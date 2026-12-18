@@ -710,11 +710,12 @@ void NEP::compute_partition(int p, const LocalPartition& part, const Box& box, f
     data.NL_radial.data(),
     data.NN_angular.data(),
     data.NL_angular.data(),
-    data.neighbor_error.data());
+    data.neighbor_error.data(),
+    !part.single_partition);
   GPU_CHECK_KERNEL
-  check_nep_neighbors(data.neighbor_error, part.stream, part.single_partition ? -1 : p);
 
   if (part.single_partition) {
+    check_nep_neighbors(data.neighbor_error, part.stream);
     write_nep_neighbor_info(paramb_, num_centers, data.NN_radial, data.NN_angular, false);
   }
 
