@@ -15,7 +15,6 @@
 
 #pragma once
 
-#include "force/partition/partition.cuh"
 #include "force/potential.cuh"
 #include "meam_neighbors.cuh"
 #include "meam_parameters.cuh"
@@ -38,14 +37,7 @@ struct MeamScreeningResult {
   int error;
 };
 
-struct MeamStatus {
-  int rebuild, refresh, error;
-  size_t entries;
-  MeamScreeningResult screening;
-};
-
 struct MEAM_Data {
-  MeamStatus* status = nullptr;
   MeamSettings settings;
   double candidate_radius;
   MeamNeighborList neighbors;
@@ -64,38 +56,24 @@ struct MEAM_Data {
   GPU_Vector<unsigned char> previous_blocker;
   MeamNeighborReference screen_reference;
   GPU_Vector<MeamEmbeddingGradient> gradients;
-  GPU_Vector<int> local_type;
-  GPU_Vector<double> local_position, local_energy, local_force, local_virial;
-  size_t generation = 0;
-
-  AtomArrays packed()
-  {
-    return {local_type, local_position, local_energy, local_force, local_virial};
-  }
 };
 
 class MEAM : public Potential
 {
 public:
-  MEAM(Partition& partition, int direction, const char* filename, int number_of_types);
-  ~MEAM() override;
+  MEAM(const char* filename, int number_of_types);
+
   void compute(
-    int n,
+    const int n,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
+    GPU_Vector<double>& energy,
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial,
     const std::vector<Group>&,
-    float) override;
+    const float) override;
 
 private:
-  Partition& partition_;
-  int direction_;
-  void initialize_data(MEAM_Data& data, const MeamParameters& input);
-  void prepare_local(MEAM_Data& data, const LocalPartition& local, const Box& box);
-  void compute_impl(
-    MEAM_Data& data, const LocalPartition& local, Box& box, const AtomArrays& atoms, bool finish);
-  MEAM_Data data_[Partition::max_partitions];
+  MEAM_Data meam_data_;
 };

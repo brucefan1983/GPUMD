@@ -20,8 +20,7 @@
 #include <memory>
 #include <vector>
 
-template <typename T>
-class PartitionExchange;
+class PPPMReduction;
 
 class PPPMMesh
 {
@@ -58,7 +57,7 @@ private:
   int fields_ = 0;
   const Partition::Step* pending_ = nullptr;
   std::vector<Workspace> work_;
-  std::unique_ptr<PartitionExchange<double>> reduction_;
+  std::unique_ptr<PPPMReduction> reduction_;
   bool neutralize_ = false;
 };
 
@@ -87,7 +86,7 @@ private:
   std::vector<Workspace> work_;
   PPPM::Para cached_{};
   int cached_axis_ = -1;
-  std::unique_ptr<PartitionExchange<double>> reduction_;
+  std::unique_ptr<PPPMReduction> reduction_;
   void clear();
 };
 

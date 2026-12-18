@@ -26,13 +26,6 @@ Major contributors:
 #include <memory>
 #include <string>
 
-namespace reaxff
-{
-template <typename real>
-class PartitionReaxFF;
-}
-
-class Partition;
 class Atom;
 class RunInput;
 
@@ -44,9 +37,7 @@ public:
     int num_types,
     const Atom& atom,
     const std::string& potential_file,
-    const RunInput& run_input,
-    Partition& partition,
-    int direction);
+    const RunInput& run_input);
   virtual ~ReaxFF(void);
 
   void compute(
@@ -63,8 +54,6 @@ public:
   GPU_Vector<float>& get_charge_reference() override;
 
 private:
-  std::unique_ptr<reaxff::PartitionReaxFF<float>> split_fp32_;
-  std::unique_ptr<reaxff::PartitionReaxFF<double>> split_fp64_;
   std::unique_ptr<reaxff::ReaxFFEngine<float>> engine_fp32_;
   std::unique_ptr<reaxff::ReaxFFEngine<double>> engine_fp64_;
 };

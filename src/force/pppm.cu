@@ -22,7 +22,6 @@ Major contributors:
   Paul Erhart: Electrostatic force-error estimates.
 ------------------------------------------------------------------------------*/
 
-#include "force/partition/exchange.cuh"
 #include "pppm.cuh"
 #include "pppm_kernels.cuh"
 #include "pppm_partition.cuh"
@@ -1030,6 +1029,99 @@ void reserve(GPU_Vector<T>& buffer, size_t size)
 }
 } // namespace
 
+static __global__ void reduce_fields(int devices, int count, const double* partial, double* sum)
+{
+  const int i = threadIdx.x;
+  if (i < count) {
+    double s = sum[i];
+    for (int p = 0; p < devices; p++)
+      s += partial[p * count + i];
+    sum[i] = s;
+  }
+}
+
+class PPPMReduction
+{
+  struct Channel {
+    int device = -1;
+    gpuStream_t stream = 0;
+    gpuEvent_t ready = nullptr, sent = nullptr;
+    void select() const { CHECK(gpuSetDevice(device)); }
+
+    void copy(const Channel& dest, void* target, const void* source, size_t bytes) const
+    {
+      if (device == dest.device)
+        CHECK(gpuMemcpyAsync(target, source, bytes, gpuMemcpyDeviceToDevice, stream));
+      else
+        CHECK(gpuMemcpyPeerAsync(target, dest.device, source, device, bytes, stream));
+    }
+  };
+  Channel channels_[Partition::max_partitions];
+  GPU_Vector<double> partial_;
+
+public:
+  ~PPPMReduction()
+  {
+    int current;
+    CHECK(gpuGetDevice(&current));
+    for (auto& c : channels_)
+      if (c.ready) {
+        c.select();
+        CHECK(gpuEventDestroy(c.ready));
+        CHECK(gpuEventDestroy(c.sent));
+      }
+    CHECK(gpuSetDevice(current));
+  }
+
+  template <typename Grid>
+  void sum(int parts, const Grid& grid, double* const* field, int count)
+  {
+    if (parts < 1 || parts > Partition::max_partitions)
+      PRINT_INPUT_ERROR("Invalid partition reduction group size.");
+    if (parts == 1)
+      return;
+    if (count < 1 || count > 8)
+      PRINT_INPUT_ERROR("Invalid partition reduction size.");
+    for (int p = 0; p < parts; ++p) {
+      auto& c = channels_[p];
+      const int device = grid.device(p);
+      if (c.device >= 0 && c.device != device)
+        PRINT_INPUT_ERROR("Partition device changed.");
+      c.device = device;
+      c.stream = grid.stream(p);
+      c.select();
+      if (!c.ready) {
+        CHECK(gpuEventCreateWithFlags(&c.ready, gpuEventDisableTiming));
+        CHECK(gpuEventCreateWithFlags(&c.sent, gpuEventDisableTiming));
+      }
+    }
+    auto& r = channels_[0];
+    r.select();
+    if (partial_.device_id() != r.device || partial_.size() < size_t(parts) * 8)
+      partial_.resize(parts * 8);
+    double* result = field[0];
+    for (int p = 1; p < parts; ++p) {
+      auto& c = channels_[p];
+      c.select();
+      c.copy(r, partial_.data() + (p - 1) * count, field[p], sizeof(double) * count);
+      CHECK(gpuEventRecord(c.sent, c.stream));
+    }
+    r.select();
+    for (int p = 1; p < parts; ++p)
+      CHECK(gpuStreamWaitEvent(r.stream, channels_[p].sent, 0));
+    reduce_fields<<<1, 32, 0, r.stream>>>(parts - 1, count, partial_.data(), result);
+    GPU_CHECK_KERNEL
+    for (int p = 1; p < parts; ++p)
+      r.copy(channels_[p], field[p], result, sizeof(double) * count);
+    CHECK(gpuEventRecord(r.ready, r.stream));
+    for (int p = 1; p < parts; ++p) {
+      auto& c = channels_[p];
+      c.select();
+      CHECK(gpuStreamWaitEvent(c.stream, r.ready, 0));
+    }
+  }
+};
+
 struct PPPMMesh::Workspace {
   int device;
   gpuEvent_t copied;
@@ -1124,9 +1216,8 @@ void PPPMMesh::assign(
   }
   if (neutralize) {
     if (!reduction_)
-      reduction_ = std::make_unique<PartitionExchange<double>>();
-    reduction_->prepare_sum(count, step);
-    reduction_->sum(totals, 0, 1);
+      reduction_ = std::make_unique<PPPMReduction>();
+    reduction_->sum(count, step, totals, 1);
   }
   pending_ = &step;
   CHECK(gpuSetDevice(0));
@@ -1595,12 +1686,11 @@ void PPPMSpectrum::compute(
   }
   if (batch == 4) {
     if (!reduction_)
-      reduction_ = std::make_unique<PartitionExchange<double>>();
-    reduction_->prepare_sum(count, fields);
+      reduction_ = std::make_unique<PPPMReduction>();
     double* results[Partition::max_partitions];
     for (int p = 0; p < count; ++p)
       results[p] = work_[p].result.data();
-    reduction_->sum(results, 0, components);
+    reduction_->sum(count, fields, results, components);
   }
   for (int p = 0; p < count; ++p) {
     auto& w = work_[p];

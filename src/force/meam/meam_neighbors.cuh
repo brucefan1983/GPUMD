@@ -16,16 +16,12 @@
 #pragma once
 
 #include "model/box.cuh"
-#include "utilities/gpu_scan.cuh"
-
-struct LocalPartition;
+#include "utilities/gpu_vector.cuh"
 
 class MeamNeighborReference
 {
 public:
-  void check(
-    gpuStream_t stream,
-    int* result,
+  bool expired(
     const int atoms,
     const Box& box,
     const GPU_Vector<double>& position,
@@ -33,10 +29,7 @@ public:
     double deformation_range,
     const GPU_Vector<int>* species = nullptr);
   void save(
-    const Box& box,
-    const GPU_Vector<double>& position,
-    const GPU_Vector<int>* species = nullptr,
-    gpuStream_t stream = 0);
+    const Box& box, const GPU_Vector<double>& position, const GPU_Vector<int>* species = nullptr);
   void resize(size_t positions, size_t species = 0);
   size_t position_size() const { return reference_position_.size(); }
   void invalidate() { ready_ = false; }
@@ -53,38 +46,13 @@ class MeamNeighborList
 public:
   static constexpr double compact_skin = 0.35;
 
-  static void check_box(Box& box, double screening_radius);
-  void check(
-    const LocalPartition& local,
-    const Box& box,
-    const GPU_Vector<double>& position,
-    double radius,
-    int* result);
-  void count(
-    const LocalPartition& local,
-    const Box& box,
-    const GPU_Vector<double>& position,
-    double radius,
-    double near_radius,
-    size_t* entries);
-  void build(
-    const LocalPartition& local,
-    const Box& box,
-    const GPU_Vector<double>& position,
-    double radius,
-    double near_radius,
-    size_t entries,
-    int* error);
-  static void validate(int error);
-
   bool update(
-    const LocalPartition& local,
+    const int n,
     Box& box,
     const GPU_Vector<double>& position,
     double screening_radius,
     double near_radius);
 
-  void invalidate() { reference_.invalidate(); }
   const int* atom_indices() const { return atoms_.data(); }
   const int* near_counts_data() const { return near_counts_.data(); }
   const size_t* row_offsets() const { return offsets_.data(); }
@@ -93,18 +61,16 @@ public:
   size_t entry_capacity() const { return atoms_.size(); }
 
 private:
-  void pack(
-    gpuStream_t stream,
-    bool fill,
-    int centers,
+  void build_compact(
+    int n,
     const Box& box,
-    const GPU_Vector<double>& position,
-    const GPU_Vector<int>& nn,
-    const GPU_Vector<int>& nl,
+    const double* position,
+    const int* nn,
+    const int* nl,
+    size_t candidate_stride,
     double radius,
     double near_radius);
 
-  GPU_Exclusive_Scan scan_;
   GPU_Vector<int> atoms_, near_counts_, error_;
   GPU_Vector<size_t> offsets_, reverse_;
   size_t entries_ = 0;

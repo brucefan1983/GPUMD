@@ -90,11 +90,6 @@ constexpr int MAX_GLOBAL_PARAMS = 45;
 constexpr int MAX_GPUMD_TYPES = 32;
 constexpr int QEQ_HIST_LEN = 5;
 
-struct QEqResult {
-  int iterations;
-  double residual_s, residual_t, sum_t;
-};
-
 // 1D cubic Hermite lookup table entry for long-range nonbonded (vdW + Coulomb/QEq)
 template <typename real>
 struct LRTableEntryT {

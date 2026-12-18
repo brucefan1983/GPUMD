@@ -389,8 +389,7 @@ The first command compares LJ, Tersoff 1988 and 1989, SW, EAM Zhou and
 Dai, EAM/alloy and ADP on identical perturbed structures. Each has two
 occupied x partitions with interacting atoms across their common boundary.
 It checks energies, forces and all nine virial components in original atom
-order. Omit `--baseline` for a same-revision partition check. MEAM has a
-separate driver in `meam.py`.
+order. Omit `--baseline` for a same-revision partition check.
 
 The second command reuses the ordinary CUDA object files from `src/` and
 builds the 11 independent GPU tests. It recompiles the serial reference

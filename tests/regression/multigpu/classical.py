@@ -53,8 +53,7 @@ MODELS = {
                        'EAM/Alloy', FCC, 3.575, 5.715751993501819),
     'adp': Model('potentials/adp/Ta.adp.txt', 'adp 1 Ta', 'ADP', BCC, 3.31, 6.15095897),
 }
-# The LJ and EAM kernels sum in FP32, in local neighbor order. For FP64
-# kernels use the same fixed-frame bounds as the targeted MEAM tests.
+# The LJ and EAM kernels sum in FP32, in local neighbor order.
 FP32 = {'potential': (5e-5, 0), 'force': (5e-5, 2e-5), 'virial': (5e-5, 2e-5)}
 FP64 = {'potential': (2e-8, 1e-8), 'force': (2e-8, 1e-8), 'virial': (5e-8, 1e-8)}
 

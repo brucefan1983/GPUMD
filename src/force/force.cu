@@ -153,19 +153,18 @@ std::unique_ptr<Potential> Force::create_auxiliary_nep(
   return std::make_unique<AuxiliaryNEP>(filename, number_of_atoms, run_input);
 }
 
-static int parse_partition_direction(
-  const std::vector<std::string>& tokens, const char* model, size_t index = 2)
+static int parse_partition_direction(const std::vector<std::string>& tokens, const char* model)
 {
-  if (tokens.size() == index) {
+  if (tokens.size() == 2) {
     return -1;
   }
-  if (tokens[index] == "x") {
+  if (tokens[2] == "x") {
     return 0;
   }
-  if (tokens[index] == "y") {
+  if (tokens[2] == "y") {
     return 1;
   }
-  if (tokens[index] == "z") {
+  if (tokens[2] == "z") {
     return 2;
   }
   const std::string message =
@@ -257,9 +256,10 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
     potential =
       std::make_unique<Partitioned<ADP>>(partition, direction, tokens[1].c_str(), num_types);
   } else if (strcmp(potential_name, "meam") == 0) {
-    partition.initialize(number_of_atoms);
-    const int direction = parse_partition_direction(tokens, "MEAM");
-    potential = std::make_unique<MEAM>(partition, direction, tokens[1].c_str(), num_types);
+    if (num_param != 2) {
+      PRINT_INPUT_ERROR("MEAM expects only the potential descriptor filename.");
+    }
+    potential = std::make_unique<MEAM>(tokens[1].c_str(), num_types);
   } else if (strcmp(potential_name, "fcp") == 0) {
     potential.reset(new FCP(fid_potential, num_types, number_of_atoms, box));
     is_fcp_ = true;
@@ -280,21 +280,19 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
     potential.reset(new NNAP(tokens[1].c_str(), tokens[2].c_str(), number_of_atoms));
 #endif
   } else if (strcmp(potential_name, "molecular") == 0) {
-    if (num_param < 3) {
+    if (num_param != 3) {
       PRINT_INPUT_ERROR("The molecular potential requires a force-field file and a topology file.");
     }
-    const int direction = parse_partition_direction(tokens, "molecular", 3);
-    potential.reset(
-      new Molecular(tokens[1].c_str(), tokens[2].c_str(), atom, partition, direction));
+    potential.reset(new Molecular(tokens[1].c_str(), tokens[2].c_str(), atom));
   } else if (strcmp(potential_name, "lj") == 0) {
     partition.initialize(number_of_atoms);
     const int direction = parse_partition_direction(tokens, "LJ");
     potential = std::make_unique<Partitioned<LJ>>(partition, direction, fid_potential, num_types);
   } else if (strcmp(potential_name, "reaxff") == 0) {
-    partition.initialize(number_of_atoms);
-    const int direction = parse_partition_direction(tokens, "ReaxFF");
-    potential.reset(
-      new ReaxFF(fid_potential, num_types, atom, tokens[1], run_input, partition, direction));
+    if (num_param != 2) {
+      PRINT_INPUT_ERROR("ReaxFF requires exactly one potential file.\n");
+    }
+    potential.reset(new ReaxFF(fid_potential, num_types, atom, tokens[1], run_input));
   } else if (strcmp(potential_name, "nep_ilp") == 0) {
     if (num_param != 3) {
       PRINT_INPUT_ERROR("potential should contain an ILP potential file and a NEP map file.\n");
@@ -344,9 +342,7 @@ void Force::parse_potential(
   return;
 #else
   const int num_param = tokens.size();
-  if (
-    num_param != 2 && num_param != 3 &&
-    (num_param != 4 || get_potential_header(tokens[1]).front() != "molecular")) {
+  if (num_param != 2 && num_param != 3) {
     PRINT_INPUT_ERROR("potential should have 1 or 2 parameters.\n");
   }
 

@@ -87,7 +87,7 @@ void PartitionData::receive(void* dst, const void* src, size_t bytes) const
 int PartitionTransfer::Batch::active(int start) const
 {
   for (int p = start; p < count_; ++p)
-    if (include_empty_ || data_[p].layout.num_owned())
+    if (data_[p].layout.num_owned())
       return p;
   return -1;
 }

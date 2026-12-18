@@ -87,8 +87,7 @@ __global__ void gpu_bond_energy(
         e_bond_sum += real(0.5) * e_trip;
         b.Cdbo += real(0.5) * dt_dBO;
         atomicAdd(&g_state[i].CdDelta, real(0.5) * dt_dDi);
-        const real half_dj = real(0.5) * dt_dDj;
-        atomicAdd(&g_state[j].CdDelta, half_dj);
+        atomicAdd(&g_state[j].CdDelta, real(0.5) * dt_dDj);
       }
     }
   }
@@ -325,12 +324,10 @@ __global__ void gpu_valence_angles(
           atomicAdd(&g_bond_list[idx_ji].Cdbo, dE_dBOij);
         if (dE_dBOjk != real(0.0))
           atomicAdd(&g_bond_list[idx_jk].Cdbo, dE_dBOjk);
-        if (dE_dDi != real(0.0)) {
+        if (dE_dDi != real(0.0))
           atomicAdd(&g_state[i].CdDelta, dE_dDi);
-        }
-        if (dE_dDk != real(0.0)) {
+        if (dE_dDk != real(0.0))
           atomicAdd(&g_state[k].CdDelta, dE_dDk);
-        }
 
         if (r_fabs(dE_dth) > real(0.0)) {
           const real dE_dcos_ev = (-dE_dth / sin_th) * kcal_to_ev<real>();
@@ -394,7 +391,6 @@ template <typename real>
 __global__ void gpu_torsion_angles(
   const DeviceParamsT<real> params,
   const int N,
-  const int* __restrict__ global_id,
   const int* __restrict__ g_type,
   const int* __restrict__ g_bond_num,
   BondDataT<real>* g_bond_list,
@@ -419,9 +415,7 @@ __global__ void gpu_torsion_angles(
     const size_t idx_jk = static_cast<size_t>(j) * max_bonds + m_jk;
     const BondDataT<real>& b_jk = g_bond_list[idx_jk];
     const int k = b_jk.nbr;
-    if (
-      (global_id ? global_id[j] > global_id[k] : j > k) || (j == k && m_jk >= b_jk.sym_index) ||
-      b_jk.BO <= thb_cut)
+    if (j > k || (j == k && m_jk >= b_jk.sym_index) || b_jk.BO <= thb_cut)
       continue;
 
     const int tk = params.map_type(g_type[k]);
@@ -499,9 +493,8 @@ __global__ void gpu_torsion_angles(
           atomicAdd(&g_bond_list[idx_ji].Cdbo, dE_dBOij);
         if (dE_dBOjk != real(0.0))
           atomicAdd(&g_bond_list[idx_jk].Cdbo, dE_dBOjk);
-        if (dE_dBOkl != real(0.0)) {
+        if (dE_dBOkl != real(0.0))
           atomicAdd(&g_bond_list[idx_kl].Cdbo, dE_dBOkl);
-        }
         if (dE_dBOjk_pi != real(0.0))
           atomicAdd(&g_bond_list[idx_jk].Cdbopi, dE_dBOjk_pi);
         if (dE_dDjk != real(0.0)) {
@@ -719,7 +712,7 @@ void ReaxFFEngine<real>::compute_bonded_terms(
   const int N = num_atoms_;
   const int grid = (N + BONDED_BLOCK_SIZE - 1) / BONDED_BLOCK_SIZE;
 
-  gpu_bond_energy<real><<<grid, BONDED_BLOCK_SIZE, 0, stream_>>>(
+  gpu_bond_energy<real><<<grid, BONDED_BLOCK_SIZE>>>(
     d_params_,
     N,
     type.data(),
@@ -729,7 +722,7 @@ void ReaxFFEngine<real>::compute_bonded_terms(
     pe_tmp_.data());
   GPU_CHECK_KERNEL
 
-  gpu_lp_over_under<real><<<grid, BONDED_BLOCK_SIZE, 0, stream_>>>(
+  gpu_lp_over_under<real><<<grid, BONDED_BLOCK_SIZE>>>(
     d_params_,
     N,
     type.data(),
@@ -739,7 +732,7 @@ void ReaxFFEngine<real>::compute_bonded_terms(
     pe_tmp_.data());
   GPU_CHECK_KERNEL
 
-  gpu_valence_angles<real><<<grid, BONDED_BLOCK_SIZE, 0, stream_>>>(
+  gpu_valence_angles<real><<<grid, BONDED_BLOCK_SIZE>>>(
     d_params_,
     N,
     type.data(),
@@ -754,10 +747,9 @@ void ReaxFFEngine<real>::compute_bonded_terms(
   GPU_CHECK_KERNEL
 
   if (has_torsions_) {
-    gpu_torsion_angles<real><<<grid, BONDED_BLOCK_SIZE, 0, stream_>>>(
+    gpu_torsion_angles<real><<<grid, BONDED_BLOCK_SIZE>>>(
       d_params_,
       N,
-      global_id_.data(),
       type.data(),
       bond_num_.data(),
       bond_list_.data(),
@@ -771,15 +763,14 @@ void ReaxFFEngine<real>::compute_bonded_terms(
   }
 
   if (has_hbonds_) {
-    const size_t stride = position.size() / 3;
-    gpu_hydrogen_bonds<real><<<grid, BONDED_BLOCK_SIZE, 0, stream_>>>(
+    gpu_hydrogen_bonds<real><<<grid, BONDED_BLOCK_SIZE>>>(
       d_params_,
       N,
       box,
       type.data(),
       position.data(),
-      position.data() + stride,
-      position.data() + 2 * stride,
+      position.data() + N,
+      position.data() + 2 * N,
       bond_num_.data(),
       bond_list_.data(),
       hbond_num_.data(),

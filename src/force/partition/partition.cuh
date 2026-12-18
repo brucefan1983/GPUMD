@@ -106,10 +106,7 @@ public:
   class Batch
   {
   public:
-    Batch(int count, PartitionData* data, bool include_empty = false)
-      : count_(count), data_(data), include_empty_(include_empty)
-    {
-    }
+    Batch(int count, PartitionData* data) : count_(count), data_(data) {}
 
     int first() const;
     int next(int p) const;
@@ -118,7 +115,6 @@ public:
   private:
     int count_;
     PartitionData* data_;
-    bool include_empty_;
     int active(int start) const;
   };
 
@@ -189,9 +185,6 @@ public:
     Step(const Step&) = delete;
     Step& operator=(const Step&) = delete;
 
-    void wait() const { partition_.wait(); }
-    size_t generation() const { return partition_.generation_; }
-    int depth() const { return partition_.depth_; }
     void fractional_bounds(int p, int axis, double& lower, double& upper) const;
     const PartitionLayout& layout(int p) const { return partition_.data_[p].layout; }
     LocalPartition local(int p)
@@ -227,10 +220,7 @@ public:
         partition_.collect(num_atoms_, global_);
     }
 
-    PartitionTransfer::Batch transfer(bool include_empty = false) const
-    {
-      return {num_partitions(), partition_.data_, include_empty};
-    }
+    PartitionTransfer::Batch transfer() const { return {num_partitions(), partition_.data_}; }
 
     template <typename Source>
     void gather_owned(

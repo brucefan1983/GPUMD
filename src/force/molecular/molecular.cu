@@ -20,9 +20,8 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "force/ewald.cuh"
-#include "force/ewald_partition.cuh"
-#include "force/pppm_partition.cuh"
+#include "force/neighbor.cuh"
+#include "force/pppm.cuh"
 #include "input.cuh"
 #include "model/atom.cuh"
 #include "molecular.cuh"
@@ -32,445 +31,82 @@ Major contributors:
 #include <cfloat>
 #include <cmath>
 
-namespace
-{
 template <typename T>
-void upload(const std::vector<T>& source, GPU_Vector<T>& target)
+static void copy_to_gpu(const std::vector<T>& source, GPU_Vector<T>& target)
 {
   target.resize(source.size());
   target.copy_from_host(source.data());
 }
 
-template <typename T>
-void reserve(GPU_Vector<T>& buffer, size_t count)
+Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom)
 {
-  if (count > buffer.size())
-    buffer.resize(count + count / 10);
-}
-
-struct Special {
-  int partner;
-  float lj, coulomb;
-};
-
-struct Bond {
-  int partner, type;
-};
-
-struct Range {
-  int begin, end;
-};
-
-struct Row {
-  Range special, bonds, angles, proper, improper;
-};
-
-struct Counts {
-  int special, bonds, angles, proper, improper, extra;
-};
-
-struct Tables {
-  Row* rows;
-  Special* special;
-  Bond* bonds;
-  MolecularAngle* angles;
-  MolecularDihedral *proper, *improper;
-  int* types;
-  float* charges;
-};
-
-struct Topology {
-  GPU_Vector<Row> rows;
-  GPU_Vector<Special> special;
-  GPU_Vector<Bond> bonds;
-  GPU_Vector<MolecularAngle> angles;
-  GPU_Vector<MolecularDihedral> proper, improper;
-  GPU_Vector<int> types;
-  GPU_Vector<float> charges;
-  Counts count{};
-
-  Tables view()
-  {
-    return {
-      rows.data(),
-      special.data(),
-      bonds.data(),
-      angles.data(),
-      proper.data(),
-      improper.data(),
-      types.data(),
-      charges.data()};
-  }
-
-  void allocate(int owned, int total, Counts sizes, bool charged)
-  {
-    count = sizes;
-    reserve(rows, owned);
-    reserve(special, sizes.special);
-    reserve(bonds, sizes.bonds);
-    reserve(angles, sizes.angles);
-    reserve(proper, sizes.proper);
-    reserve(improper, sizes.improper);
-    reserve(types, total);
-    if (charged)
-      reserve(charges, total);
-  }
-};
-
-struct Parameters {
-  GPU_Vector<float> c6, c12, bond_k, bond_r0, angle_k, theta0, pi_minus_theta0;
-  GPU_Vector<MolecularDihedralType> proper;
-  GPU_Vector<MolecularImproperType> improper;
-
-  void initialize(const MolecularInput& input)
-  {
-    upload(input.c6_, c6);
-    upload(input.c12_, c12);
-    upload(input.bond_k_, bond_k);
-    upload(input.bond_r0_, bond_r0);
-    upload(input.angle_k_, angle_k);
-    upload(input.angle_theta0_, theta0);
-    upload(input.angle_pi_minus_theta0_, pi_minus_theta0);
-    upload(input.dihedral_types_, proper);
-    upload(input.improper_types_, improper);
-  }
-};
-
-Range range(const std::vector<int>& offsets, size_t i)
-{
-  return offsets.empty() ? Range{} : Range{offsets[i], offsets[i + 1]};
-}
-
-template <typename T>
-void expand(
-  const std::vector<T>& terms, const std::vector<int>& indices, int divisor, GPU_Vector<T>& out)
-{
-  std::vector<T> entries;
-  entries.reserve(indices.size());
-  for (int index : indices)
-    entries.push_back(terms[index / divisor]);
-  upload(entries, out);
-}
-
-void initialize_topology(const MolecularInput& input, Topology& t, bool charged)
-{
-  upload(input.types_, t.types);
-  if (charged)
-    upload(input.charges_, t.charges);
-  std::vector<Row> rows(input.types_.size());
-  for (size_t i = 0; i < rows.size(); ++i)
-    rows[i] = {
-      range(input.offsets_, i),
-      range(input.bond_offsets_, i),
-      range(input.angle_offsets_, i),
-      range(input.dihedral_offsets_, i),
-      range(input.improper_offsets_, i)};
-  upload(rows, t.rows);
-  std::vector<Special> special(input.partners_.size());
-  for (size_t i = 0; i < special.size(); ++i)
-    special[i] = {input.partners_[i], input.lj_weights_[i], input.coulomb_weights_[i]};
-  upload(special, t.special);
-  std::vector<Bond> bonds(input.bond_partners_.size());
-  for (size_t i = 0; i < bonds.size(); ++i)
-    bonds[i] = {input.bond_partners_[i], input.bond_types_[i]};
-  upload(bonds, t.bonds);
-  expand(input.angles_, input.angle_indices_, 1, t.angles);
-  expand(input.dihedrals_, input.dihedral_indices_, 4, t.proper);
-  expand(input.impropers_, input.improper_indices_, 4, t.improper);
-  t.count = {
-    int(t.special.size()),
-    int(t.bonds.size()),
-    int(t.angles.size()),
-    int(t.proper.size()),
-    int(t.improper.size()),
-    0};
-}
-
-__global__ void index_atoms(int local, PartitionLayout layout, const int* order, int* index)
-{
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < local)
-    index[order[layout.source_index(i)]] = i;
-}
-
-struct Mapping {
-  int local;
-  int* index;
-  int* extra;
-  Counts* count;
-
-  __device__ void require(int id) const
-  {
-    if (atomicCAS(index + id, -1, -2) == -1) {
-      const int slot = atomicAdd(&count->extra, 1);
-      extra[slot] = id;
-      atomicExch(index + id, local + slot);
+  const MolecularInput input = read_molecular_input(forcefield, topology, atom);
+  rc = input.cutoff_;
+  for (int i = 0; i < atom.number_of_atoms; ++i) {
+    if (atom.cpu_charge[i] != 0.0f && atom.cpu_charge[i] != input.charges_[i]) {
+      PRINT_INPUT_ERROR("The model.xyz charge conflicts with the molecular topology.");
     }
   }
-};
-
-__device__ Range allocate_range(Range source, int* total)
-{
-  const int n = source.end - source.begin;
-  const int start = n ? atomicAdd(total, n) : 0;
-  return {start, start + n};
-}
-
-__device__ void require_dihedrals(Mapping map, Range r, const MolecularDihedral* terms)
-{
-  for (int j = r.begin; j < r.end; ++j)
-    for (int k = 0; k < 4; ++k)
-      map.require(terms[j].atoms_[k]);
-}
-
-__global__ void plan_topology(int owned, const int* ids, Tables src, Mapping map, Row* rows)
-{
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= owned)
-    return;
-
-  const Row r = src.rows[ids[i]];
-  rows[i] = {
-    allocate_range(r.special, &map.count->special),
-    allocate_range(r.bonds, &map.count->bonds),
-    allocate_range(r.angles, &map.count->angles),
-    allocate_range(r.proper, &map.count->proper),
-    allocate_range(r.improper, &map.count->improper)};
-  for (int j = r.special.begin; j < r.special.end; ++j)
-    map.require(src.special[j].partner);
-  for (int j = r.bonds.begin; j < r.bonds.end; ++j)
-    map.require(src.bonds[j].partner);
-  for (int j = r.angles.begin; j < r.angles.end; ++j) {
-    const auto a = src.angles[j];
-    map.require(a.first_);
-    map.require(a.center_);
-    map.require(a.last_);
-  }
-  require_dihedrals(map, r.proper, src.proper);
-  require_dihedrals(map, r.improper, src.improper);
-}
-
-__device__ void map_dihedrals(
-  const int* index, Range from, const MolecularDihedral* src, Range to, MolecularDihedral* dst)
-{
-  for (int j = from.begin; j < from.end; ++j) {
-    MolecularDihedral term = src[j];
-    for (int k = 0; k < 4; ++k)
-      term.atoms_[k] = index[term.atoms_[k]];
-    dst[to.begin + (j - from.begin)] = term;
-  }
-}
-
-__global__ void map_topology(
-  int owned,
-  int local,
-  int total,
-  PartitionLayout layout,
-  const int* order,
-  const int* extra,
-  const int* index,
-  Tables src,
-  Tables dst)
-{
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= total)
-    return;
-  const int id = i < local ? order[layout.source_index(i)] : extra[i - local];
-  dst.types[i] = src.types[id];
-  if (src.charges)
-    dst.charges[i] = src.charges[id];
-  if (i >= owned)
-    return;
-  const Row r = src.rows[id], s = dst.rows[i];
-  for (int j = r.special.begin; j < r.special.end; ++j) {
-    const auto p = src.special[j];
-    dst.special[s.special.begin + (j - r.special.begin)] = {index[p.partner], p.lj, p.coulomb};
-  }
-  for (int j = r.bonds.begin; j < r.bonds.end; ++j) {
-    const auto b = src.bonds[j];
-    dst.bonds[s.bonds.begin + (j - r.bonds.begin)] = {index[b.partner], b.type};
-  }
-  for (int j = r.angles.begin; j < r.angles.end; ++j) {
-    const auto a = src.angles[j];
-    dst.angles[s.angles.begin + (j - r.angles.begin)] = {
-      index[a.first_], index[a.center_], index[a.last_], a.type_};
-  }
-  map_dihedrals(index, r.proper, src.proper, s.proper, dst.proper);
-  map_dihedrals(index, r.improper, src.improper, s.improper, dst.improper);
-}
-
-template <typename T>
-void send(int device, GPU_Vector<T>& target, const GPU_Vector<T>& source, int n)
-{
-  if (n)
-    CHECK(gpuMemcpyPeerAsync(target.data(), device, source.data(), 0, sizeof(T) * n, 0));
-}
-
-__global__ void
-gather_extra(size_t n, size_t count, const int* ids, const double* position, double* packed)
-{
-  const size_t i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < count)
-    for (size_t d = 0; d < 3; ++d)
-      packed[i + count * d] = position[ids[i] + n * d];
-}
-
-__global__ void extend_positions(
-  size_t local,
-  size_t total,
-  size_t stride,
-  const double* position,
-  const double* packed,
-  double* extended)
-{
-  const size_t i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < total)
-    for (size_t d = 0; d < 3; ++d)
-      extended[i + total * d] =
-        i < local ? position[i + stride * d] : packed[i - local + (total - local) * d];
-}
-
-int blocks(int n) { return (n - 1) / 128 + 1; }
-
-struct LocalData {
-  Topology topology;
-  GPU_Vector<float> derivative;
-  GPU_Vector<int> extra_ids;
-  GPU_Vector<double> packed, received, extended;
-
-  void gather(PartitionData& d, const AtomArrays& global)
-  {
-    const int count = topology.count.extra;
-    if (!count)
-      return;
-    gather_extra<<<blocks(count), 128, 0, d.transfer>>>(
-      global.type.size(), count, extra_ids.data(), global.position.data(), packed.data());
-    GPU_CHECK_KERNEL
-    if (d.device) {
-      d.wait_local();
-      d.send(received.data(), packed.data(), 3 * sizeof(double) * count);
-    }
-  }
-
-  const double* positions(const LocalPartition& part, int device, size_t& stride)
-  {
-    const int count = topology.count.extra;
-    const auto* position = part.atoms.position.data();
-    if (!count)
-      return position;
-    const int local = part.layout.num_local();
-    extend_positions<<<blocks(local + count), 128, 0, part.stream>>>(
-      local,
-      local + count,
-      stride,
-      position,
-      device ? received.data() : packed.data(),
-      extended.data());
-    GPU_CHECK_KERNEL
-    stride = local + count;
-    return extended.data();
-  }
-};
-
-struct Workspace {
-  Topology staging;
-  GPU_Vector<int> index, extra;
-  GPU_Vector<Counts> counts;
-  GPU_Vector<Row> planned;
-  size_t generation = 0;
-  bool extras = false;
-
-  void plan(Topology& global, const PartitionLayout& layout, const int* order, int p, Row* rows)
-  {
-    index.fill(-1);
-    index_atoms<<<blocks(layout.num_local()), 128>>>(
-      layout.num_local(), layout, order, index.data());
-    GPU_CHECK_KERNEL
-    const Mapping map{layout.num_local(), index.data(), extra.data(), counts.data() + p};
-    plan_topology<<<blocks(layout.num_owned()), 128>>>(
-      layout.num_owned(), order + layout.owned.global_offset, global.view(), map, rows);
-    GPU_CHECK_KERNEL
-  }
-
-  void rebuild(Topology& global, LocalData* data, Partition::Step& step)
-  {
-    CHECK(gpuSetDevice(0));
-    const int n = global.types.size();
-    if (!counts.size()) {
-      index.resize(n);
-      extra.resize(n);
-      planned.resize(n);
-      counts.resize(step.num_partitions());
-    }
-    counts.fill(Counts{});
-    for (int p = 0; p < step.num_partitions(); ++p) {
-      const auto& layout = step.layout(p);
-      if (layout.num_owned())
-        plan(global, layout, step.order(), p, planned.data() + layout.owned.global_offset);
-    }
-    Counts sizes[Partition::max_partitions];
-    counts.copy_to_host(sizes);
-    counts.fill(Counts{});
-    extras = false;
-    for (int p = step.first_local(); p >= 0; p = step.next_local(p)) {
-      extras |= sizes[p].extra > 0;
-      build(global, data[p], step.local(p), step.device(p), step.order(), p, sizes[p]);
-    }
-    generation = step.generation();
-  }
-
-  void build(
-    Topology& global,
-    LocalData& data,
-    const LocalPartition& part,
-    int device,
-    const int* order,
-    int p,
-    Counts c)
-  {
-    CHECK(gpuSetDevice(0));
-    const int owned = part.layout.num_owned(), local = part.layout.num_local();
-    const bool charged = global.charges.size() > 0;
-    Topology& t = device ? staging : data.topology;
-    const int total = local + c.extra;
-    t.allocate(owned, total, c, charged);
-    if (c.extra) {
-      plan(global, part.layout, order, p, t.rows.data());
-      reserve(data.extra_ids, c.extra);
-      data.extra_ids.copy_from_device(extra.data(), c.extra);
-      reserve(data.packed, size_t(c.extra) * 3);
+  if (std::any_of(
+        input.charges_.begin(), input.charges_.end(), [](float q) { return q != 0.0f; })) {
+    alpha_ = 3.5 / rc;
+    if (input.pppm_spacing_ > 0.0) {
+      pppm_ = std::make_unique<PPPM>();
+      pppm_->initialize(alpha_, true, input.pppm_spacing_);
     } else {
-      index_atoms<<<blocks(local), 128>>>(local, part.layout, order, index.data());
-      GPU_CHECK_KERNEL
-      t.rows.copy_from_device(planned.data() + part.layout.owned.global_offset, owned);
+      ewald_.initialize(alpha_);
     }
-    map_topology<<<blocks(total), 128>>>(
-      owned, local, total, part.layout, order, extra.data(), index.data(), global.view(), t.view());
-    GPU_CHECK_KERNEL
-    if (device) {
-      CHECK(gpuSetDevice(device));
-      auto& dst = data.topology;
-      dst.allocate(owned, total, c, charged);
-      CHECK(gpuSetDevice(0));
-      send(device, dst.rows, t.rows, owned);
-      send(device, dst.special, t.special, c.special);
-      send(device, dst.bonds, t.bonds, c.bonds);
-      send(device, dst.angles, t.angles, c.angles);
-      send(device, dst.proper, t.proper, c.proper);
-      send(device, dst.improper, t.improper, c.improper);
-      send(device, dst.types, t.types, total);
-      if (charged)
-        send(device, dst.charges, t.charges, total);
-      CHECK(gpuSetDevice(device));
-      reserve(data.received, size_t(c.extra) * 3);
+    copy_to_gpu(input.charges_, charges_);
+    charge_derivative_.resize(atom.number_of_atoms);
+    atom.cpu_charge = input.charges_;
+    atom.charge.copy_from_host(atom.cpu_charge.data());
+    if (!input.partners_.empty()) {
+      copy_to_gpu(input.coulomb_weights_, coulomb_weights_);
     }
-    if (c.extra)
-      reserve(data.extended, size_t(total) * 3);
-    if (charged)
-      reserve(data.derivative, owned);
   }
-};
+  cell_contents_.resize(atom.number_of_atoms);
+  num_types_ = input.num_types_;
+  copy_to_gpu(input.types_, types_);
+  copy_to_gpu(input.c6_, c6_);
+  copy_to_gpu(input.c12_, c12_);
+  if (!input.partners_.empty()) {
+    copy_to_gpu(input.offsets_, offsets_);
+    copy_to_gpu(input.partners_, partners_);
+    copy_to_gpu(input.lj_weights_, lj_weights_);
+  }
+  if (!input.bond_partners_.empty()) {
+    copy_to_gpu(input.bond_offsets_, bond_offsets_);
+    copy_to_gpu(input.bond_partners_, bond_partners_);
+    copy_to_gpu(input.bond_types_, bond_types_);
+    copy_to_gpu(input.bond_k_, bond_k_);
+    copy_to_gpu(input.bond_r0_, bond_r0_);
+  }
+  if (!input.dihedrals_.empty()) {
+    copy_to_gpu(input.dihedrals_, dihedrals_);
+    copy_to_gpu(input.dihedral_types_, dihedral_types_);
+    copy_to_gpu(input.dihedral_offsets_, dihedral_offsets_);
+    copy_to_gpu(input.dihedral_indices_, dihedral_indices_);
+  }
+  if (!input.impropers_.empty()) {
+    copy_to_gpu(input.impropers_, impropers_);
+    copy_to_gpu(input.improper_types_, improper_types_);
+    copy_to_gpu(input.improper_offsets_, improper_offsets_);
+    copy_to_gpu(input.improper_indices_, improper_indices_);
+  }
+  if (!input.angles_.empty()) {
+    copy_to_gpu(input.angles_, angles_);
+    copy_to_gpu(input.angle_offsets_, angle_offsets_);
+    copy_to_gpu(input.angle_indices_, angle_indices_);
+    copy_to_gpu(input.angle_k_, angle_k_);
+    copy_to_gpu(input.angle_theta0_, angle_theta0_);
+    copy_to_gpu(input.angle_pi_minus_theta0_, angle_pi_minus_theta0_);
+  }
+}
 
+Molecular::~Molecular() = default;
+
+namespace
+{
 struct PairSum {
   float energy_, fx_, fy_, fz_;
   float xx_, yy_, zz_, xy_, xz_, yz_;
@@ -610,12 +246,23 @@ inside_pair_cutoff(const Box& box, double dx, double dy, double dz, const double
   return dx * dx + dy * dy + dz * dz < cutoff2;
 }
 
-__device__ bool is_special(int partner, const Special* special, Range r)
+__device__ int wrap_bin(int index, const int count)
 {
-  for (int j = r.begin; j < r.end; ++j)
-    if (special[j].partner == partner)
-      return true;
-  return false;
+  if (index < 0) {
+    return index + count;
+  }
+  if (index >= count) {
+    return index - count;
+  }
+  return index;
+}
+
+__device__ bool is_special(const int partner, const int* partners, int begin, const int end)
+{
+  while (begin < end && partners[begin] < partner) {
+    ++begin;
+  }
+  return begin < end && partners[begin] == partner;
 }
 
 __device__ void add_coulomb(
@@ -643,36 +290,47 @@ __device__ void add_coulomb(
   }
 }
 
-struct LocalAtoms {
-  int owned;
-  size_t stride, result_stride;
-  const double* position;
-  double *potential, *force, *virial;
-};
-
 __global__ void find_force(
   const Box box,
-  LocalAtoms atoms,
-  const int* NN,
-  const int* NL,
-  size_t neighbor_stride,
-  double cutoff2,
-  int num_types,
+  const size_t N,
+  const int nx,
+  const int ny,
+  const int nz,
+  const int stencil_size,
+  const double cutoff2,
+  const int* cell_count,
+  const int* cell_sum,
+  const int* cell_contents,
+  const int num_types,
+  const int* types,
   const float* c6,
   const float* c12,
-  Tables t,
-  float alpha)
+  const int* offsets,
+  const int* partners,
+  const float* lj_weights,
+  const float* charges,
+  const float* coulomb_weights,
+  float alpha,
+  const double* position,
+  double* potential,
+  double* force,
+  double* virial)
 {
-  const double* position = atoms.position;
-  const size_t N = atoms.stride;
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= atoms.owned)
+  if (i >= N) {
     return;
-  const int* types = t.types;
-  const float* charges = t.charges;
-  const Range special = t.rows[i].special;
+  }
+
   const double xi = position[i], yi = position[i + N], zi = position[i + 2 * N];
   const size_t row = static_cast<size_t>(types[i]) * num_types;
+  const int begin = offsets ? offsets[i] : 0;
+  const int end = offsets ? offsets[i + 1] : 0;
+  int ix, iy, iz, cell;
+  find_cell_id(box, xi, yi, zi, 1.0, nx, ny, nz, ix, iy, iz, cell);
+  int x0, x1, y0, y1, z0, z1;
+  get_neighbor_cell_offset_range(box.pbc_x, nx < stencil_size ? nx : stencil_size, x0, x1);
+  get_neighbor_cell_offset_range(box.pbc_y, ny < stencil_size ? ny : stencil_size, y0, y1);
+  get_neighbor_cell_offset_range(box.pbc_z, nz < stencil_size ? nz : stencil_size, z0, z1);
   const float cutoff2_float = cutoff2;
   const float inner_cutoff2 = cutoff2_float * (1.0f - 64.0f * FLT_EPSILON);
   const float outer_cutoff2 = cutoff2_float * (1.0f + 64.0f * FLT_EPSILON);
@@ -681,67 +339,80 @@ __global__ void find_force(
   if (charges) {
     sum.energy_ -= qi * charges[i] * alpha * 0.56418958355f;
   }
-  for (int k = 0; k < NN[i]; ++k) {
-    const int j = NL[k * neighbor_stride + i];
-    const double raw_x = position[j] - xi, raw_y = position[j + N] - yi,
-                 raw_z = position[j + 2 * N] - zi;
-    float dx, dy, dz;
-    get_pair_displacement(box, raw_x, raw_y, raw_z, dx, dy, dz);
-    const float r2 = dx * dx + dy * dy + dz * dz;
-    if (
-      r2 <= outer_cutoff2 && !is_special(j, t.special, special) &&
-      (r2 < inner_cutoff2 || inside_pair_cutoff(box, raw_x, raw_y, raw_z, cutoff2))) {
-      if (charges) {
-        add_coulomb(qi * charges[j], alpha, dx, dy, dz, r2, 1.0f, sum);
+  for (int oz = z0; oz < z1; ++oz) {
+    const int plane = wrap_bin(iz + oz, nz) * ny;
+    for (int oy = y0; oy < y1; ++oy) {
+      const int line = (plane + wrap_bin(iy + oy, ny)) * nx;
+      for (int ox = x0; ox < x1; ++ox) {
+        const int bin = line + wrap_bin(ix + ox, nx);
+        const int first = cell_sum[bin];
+        const int last = first + cell_count[bin];
+        for (int p = first; p < last; ++p) {
+          const int j = cell_contents[p];
+          if (j == i) {
+            continue;
+          }
+          const double raw_x = position[j] - xi, raw_y = position[j + N] - yi,
+                       raw_z = position[j + 2 * N] - zi;
+          float dx, dy, dz;
+          get_pair_displacement(box, raw_x, raw_y, raw_z, dx, dy, dz);
+          const float r2 = dx * dx + dy * dy + dz * dz;
+          if (
+            r2 <= outer_cutoff2 && !is_special(j, partners, begin, end) &&
+            (r2 < inner_cutoff2 || inside_pair_cutoff(box, raw_x, raw_y, raw_z, cutoff2))) {
+            if (charges) {
+              add_coulomb(qi * charges[j], alpha, dx, dy, dz, r2, 1.0f, sum);
+            }
+            const size_t pair = row + types[j];
+            add_pair(c6[pair], c12[pair], dx, dy, dz, r2, 1.0f, sum);
+          }
+        }
       }
-      const size_t pair = row + types[j];
-      add_pair(c6[pair], c12[pair], dx, dy, dz, r2, 1.0f, sum);
     }
   }
-  for (int p = special.begin; p < special.end; ++p) {
-    const Special pair_data = t.special[p];
-    if (!charges && pair_data.lj == 0.0f) {
+  for (int p = begin; p < end; ++p) {
+    if (!charges && lj_weights[p] == 0.0f) {
       continue;
     }
-    const int j = pair_data.partner;
+    const int j = partners[p];
     float dx, dy, dz;
     get_pair_displacement(
       box, position[j] - xi, position[j + N] - yi, position[j + 2 * N] - zi, dx, dy, dz);
     const size_t pair = row + types[j];
     const float r2 = dx * dx + dy * dy + dz * dz;
     if (charges) {
-      add_coulomb(qi * charges[j], alpha, dx, dy, dz, r2, pair_data.coulomb, sum);
+      add_coulomb(qi * charges[j], alpha, dx, dy, dz, r2, coulomb_weights[p], sum);
     }
-    if (pair_data.lj != 0.0f) {
-      add_pair(c6[pair], c12[pair], dx, dy, dz, r2, pair_data.lj, sum);
+    if (lj_weights[p] != 0.0f) {
+      add_pair(c6[pair], c12[pair], dx, dy, dz, r2, lj_weights[p], sum);
     }
   }
 
-  sum.write(i, atoms.result_stride, atoms.potential, atoms.force, atoms.virial);
+  sum.write(i, N, potential, force, virial);
 }
 
 __global__ void find_bond_force(
   const Box box,
-  LocalAtoms atoms,
-  const Row* rows,
-  const Bond* bonds,
+  const size_t N,
+  const int* offsets,
+  const int* partners,
+  const int* types,
   const float* spring_constants,
-  const float* equilibrium_lengths)
+  const float* equilibrium_lengths,
+  const double* position,
+  double* potential,
+  double* force,
+  double* virial)
 {
-  const double* position = atoms.position;
-  const size_t N = atoms.stride;
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= atoms.owned) {
+  if (i >= N || offsets[i] == offsets[i + 1]) {
     return;
   }
-  const Range entries = rows[i].bonds;
-  if (entries.begin == entries.end)
-    return;
   const double xi = position[i], yi = position[i + N], zi = position[i + 2 * N];
   PairSum sum = {};
-  for (int p = entries.begin; p < entries.end; ++p) {
-    const int j = bonds[p].partner;
-    const int type = bonds[p].type;
+  for (int p = offsets[i]; p < offsets[i + 1]; ++p) {
+    const int j = partners[p];
+    const int type = types[p];
     float dx, dy, dz;
     get_pair_displacement(
       box, position[j] - xi, position[j + N] - yi, position[j + 2 * N] - zi, dx, dy, dz);
@@ -753,7 +424,7 @@ __global__ void find_bond_force(
       sum.add_force(dx, dy, dz, derivative / r);
     }
   }
-  sum.write(i, atoms.result_stride, atoms.potential, atoms.force, atoms.virial);
+  sum.write(i, N, potential, force, virial);
 }
 
 template <typename T>
@@ -849,25 +520,25 @@ __device__ void write_many_body(
 
 __global__ void find_angle_force(
   const Box box,
-  LocalAtoms atoms,
-  const Row* rows,
+  const size_t N,
   const MolecularAngle* angles,
+  const int* offsets,
+  const int* indices,
   const float* spring_constants,
   const float* equilibrium_angles,
-  const float* pi_minus_equilibrium_angles)
+  const float* pi_minus_equilibrium_angles,
+  const double* position,
+  double* potential,
+  double* force,
+  double* virial)
 {
-  const double* position = atoms.position;
-  const size_t N = atoms.stride;
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= atoms.owned) {
+  if (i >= N || offsets[i] == offsets[i + 1]) {
     return;
   }
-  const Range entries = rows[i].angles;
-  if (entries.begin == entries.end)
-    return;
   float energy = 0.0f, force_sum[3] = {}, w[3][3] = {};
-  for (int p = entries.begin; p < entries.end; ++p) {
-    const MolecularAngle angle = angles[p];
+  for (int p = offsets[i]; p < offsets[i + 1]; ++p) {
+    const MolecularAngle angle = angles[indices[p]];
     const float k = spring_constants[angle.type_];
     if (k == 0.0f) {
       continue;
@@ -921,8 +592,7 @@ __global__ void find_angle_force(
       }
     }
   }
-  write_many_body(
-    i, atoms.result_stride, energy, force_sum, w, atoms.potential, atoms.force, atoms.virial);
+  write_many_body(i, N, energy, force_sum, w, potential, force, virial);
 }
 
 __device__ void half_phase_sincos(float arg, float& sine, float& cosine)
@@ -1108,30 +778,27 @@ __device__ bool add_dihedral(
   return true;
 }
 
-template <bool improper, typename Parameter>
+template <typename Parameter>
 __global__ void find_dihedral_force(
   const Box box,
-  LocalAtoms atoms,
-  const Row* rows,
+  const size_t N,
   const MolecularDihedral* terms,
-  const Parameter* types)
+  const Parameter* types,
+  const int* offsets,
+  const int* indices,
+  const double* position,
+  double* potential,
+  double* force,
+  double* virial)
 {
-  const double* position = atoms.position;
-  const size_t N = atoms.stride;
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= atoms.owned) {
+  if (i >= N || offsets[i] == offsets[i + 1]) {
     return;
   }
-  const Range entries = improper ? rows[i].improper : rows[i].proper;
-  if (entries.begin == entries.end)
-    return;
   float energy = 0.0f, force_sum[3] = {}, w[3][3] = {};
-  for (int p = entries.begin; p < entries.end; ++p) {
-    const MolecularDihedral& term = terms[p];
-    const int role = i == term.atoms_[0]   ? 0
-                     : i == term.atoms_[1] ? 1
-                     : i == term.atoms_[2] ? 2
-                                           : 3;
+  for (int p = offsets[i]; p < offsets[i + 1]; ++p) {
+    const int entry = indices[p], role = entry % 4;
+    const MolecularDihedral& term = terms[entry / 4];
     const Parameter& type = types[term.type_];
     if (type.k_ == 0.0f) {
       continue;
@@ -1141,11 +808,10 @@ __global__ void find_dihedral_force(
       add_dihedral(box, N, position, term, type, role, 0.0, energy, force_sum, w);
     }
   }
-  write_many_body(
-    i, atoms.result_stride, energy, force_sum, w, atoms.potential, atoms.force, atoms.virial);
+  write_many_body(i, N, energy, force_sum, w, potential, force, virial);
 }
 
-void check_box(const Box& box, double cutoff)
+int get_cell_stencil(const Box& box, const double cutoff, const int num_atoms, int bins[3])
 {
   const double volume = box.get_volume();
   const double heights[] = {
@@ -1159,142 +825,24 @@ void check_box(const Box& box, double cutoff)
         "The molecular potential requires box face heights greater than twice the cutoff.");
     }
   }
-}
 
-void compute_local(
-  const LocalPartition& part,
-  const Box& box,
-  double cutoff,
-  int num_types,
-  float alpha,
-  Topology& topology,
-  const Parameters& par,
-  const double* position,
-  size_t stride)
-{
-  const auto& atoms = part.atoms;
-  const auto& list = part.neighbors;
-  const int grid = blocks(part.layout.num_owned());
-  const LocalAtoms local{
-    part.layout.num_owned(),
-    stride,
-    atoms.potential.size(),
-    position,
-    atoms.potential.data(),
-    atoms.force.data(),
-    atoms.virial.data()};
-  const Tables t = topology.view();
-  const Counts c = topology.count;
-  find_force<<<grid, 128, 0, part.stream>>>(
-    box,
-    local,
-    list.NN.data(),
-    list.NL.data(),
-    list.stride(),
-    cutoff * cutoff,
-    num_types,
-    par.c6.data(),
-    par.c12.data(),
-    t,
-    alpha);
-  GPU_CHECK_KERNEL
-  if (c.bonds) {
-    find_bond_force<<<grid, 128, 0, part.stream>>>(
-      box, local, t.rows, t.bonds, par.bond_k.data(), par.bond_r0.data());
-    GPU_CHECK_KERNEL
-  }
-  if (c.angles) {
-    find_angle_force<<<grid, 128, 0, part.stream>>>(
-      box,
-      local,
-      t.rows,
-      t.angles,
-      par.angle_k.data(),
-      par.theta0.data(),
-      par.pi_minus_theta0.data());
-    GPU_CHECK_KERNEL
-  }
-  if (c.proper) {
-    find_dihedral_force<false>
-      <<<grid, 128, 0, part.stream>>>(box, local, t.rows, t.proper, par.proper.data());
-    GPU_CHECK_KERNEL
-  }
-  if (c.improper) {
-    find_dihedral_force<true>
-      <<<grid, 128, 0, part.stream>>>(box, local, t.rows, t.improper, par.improper.data());
-    GPU_CHECK_KERNEL
+  double width = 0.5 * cutoff;
+  const int max_cells = std::max(num_atoms, 64);
+  for (;;) {
+    double counts[3];
+    for (int d = 0; d < 3; ++d) {
+      counts[d] = std::max(1.0, std::floor(heights[d] / width));
+    }
+    if (counts[0] * counts[1] * counts[2] <= max_cells) {
+      for (int d = 0; d < 3; ++d) {
+        bins[d] = static_cast<int>(counts[d]);
+      }
+      return width >= cutoff ? 3 : 5;
+    }
+    width *= 2.0;
   }
 }
 } // namespace
-
-struct Molecular::Data {
-  Topology global;
-  Workspace workspace;
-  std::unique_ptr<LocalData[]> local;
-  Partition::Field local_charge, local_derivative;
-  std::unique_ptr<Parameters[]> parameters;
-  Ewald ewald;
-  std::unique_ptr<PPPM> pppm;
-  std::unique_ptr<PPPMPartition> pppm_partition;
-  std::unique_ptr<EwaldPartition> ewald_partition;
-  GPU_Vector<float> derivative;
-  int num_types;
-  float alpha = 0.0f;
-};
-
-Molecular::Molecular(
-  const char* forcefield, const char* topology, Atom& atom, Partition& partition, int axis)
-  : partition_(partition), axis_(axis), data_(std::make_unique<Data>())
-{
-  const MolecularInput input = read_molecular_input(forcefield, topology, atom);
-  rc = input.cutoff_;
-  const int n = atom.number_of_atoms;
-  partition_.initialize(n);
-  const int count = partition_.num_partitions();
-  auto& data = *data_;
-  data.num_types = input.num_types_;
-  bool charged = false;
-  for (int i = 0; i < n; ++i) {
-    if (atom.cpu_charge[i] != 0.0f && atom.cpu_charge[i] != input.charges_[i]) {
-      PRINT_INPUT_ERROR("The model.xyz charge conflicts with the molecular topology.");
-    }
-    charged = charged || input.charges_[i] != 0.0f;
-  }
-  initialize_topology(input, data.global, charged);
-  if (charged) {
-    data.alpha = 3.5 / rc;
-    data.derivative.resize(n);
-    atom.cpu_charge = input.charges_;
-    atom.charge.copy_from_host(atom.cpu_charge.data());
-    if (input.pppm_spacing_ > 0.0) {
-      data.pppm = std::make_unique<PPPM>();
-      data.pppm->initialize(data.alpha, true, input.pppm_spacing_);
-      if (count > 1)
-        data.pppm_partition = std::make_unique<PPPMPartition>();
-    } else {
-      data.ewald.initialize(data.alpha);
-      if (count > 1)
-        data.ewald_partition =
-          std::make_unique<EwaldPartition>(data.alpha, count, partition_.is_emulated());
-    }
-  }
-  data.local = std::make_unique<LocalData[]>(count);
-  if (data.pppm_partition) {
-    for (int p = 0; p < count; ++p) {
-      data.local_charge.bind(p, data.local[p].topology.charges);
-      data.local_derivative.bind(p, data.local[p].derivative);
-    }
-  }
-  const int devices = partition_.is_emulated() ? 1 : count;
-  data.parameters = std::make_unique<Parameters[]>(devices);
-  for (int p = 0; p < devices; ++p) {
-    partition_.set_device(p);
-    data.parameters[p].initialize(input);
-  }
-  partition_.set_device(0);
-}
-
-Molecular::~Molecular() = default;
 
 void Molecular::compute(
   const int N,
@@ -1307,61 +855,109 @@ void Molecular::compute(
   const std::vector<Group>&,
   const float)
 {
-  auto& data = *data_;
   if (
-    static_cast<size_t>(N) != data.global.types.size() || type.size() != data.global.types.size() ||
-    position.size() != 3 * type.size())
+    static_cast<size_t>(N) != cell_contents_.size() || type.size() != cell_contents_.size() ||
+    position.size() != 3 * cell_contents_.size()) {
     PRINT_INPUT_ERROR("The atom count must match the fixed molecular topology.");
-  check_box(box, rc);
-  const AtomArrays atoms{type, position, potential, force, virial};
-  const PartitionRequirements requirements{rc, 1};
-  const bool multi = partition_.num_partitions() > 1;
-  Partition::Step step(partition_, N, box, atoms, axis_, requirements);
-  if (multi) {
-    const bool rebuild = data.workspace.generation != step.generation();
-    if (rebuild)
-      data.workspace.rebuild(data.global, data.local.get(), step);
-    if (rebuild || data.workspace.extras) {
-      auto transfer = step.transfer();
-      for (int p = transfer.first(); p >= 0; p = transfer.next(p))
-        data.local[p].gather(transfer.data(p), atoms);
-    }
   }
-  for (int p = step.first_local(); p >= 0; p = step.next_local(p)) {
-    const auto part = step.local(p);
-    auto& local = data.local[p];
-    size_t stride = part.atoms.type.size();
-    const auto* xyz = multi ? local.positions(part, step.device(p), stride) : position.data();
-    compute_local(
-      part,
+  int bins[3];
+  const int stencil = get_cell_stencil(box, rc, N, bins);
+  Box grid = box;
+  grid.thickness_x = bins[0];
+  grid.thickness_y = bins[1];
+  grid.thickness_z = bins[2];
+  find_cell_list(N, 1.0, bins, grid, position, cell_scan_, cell_count_, cell_sum_, cell_contents_);
+  const int block_size = 128;
+  const int grid_size = (N - 1) / block_size + 1;
+  find_force<<<grid_size, block_size>>>(
+    grid,
+    N,
+    bins[0],
+    bins[1],
+    bins[2],
+    stencil,
+    rc * rc,
+    cell_count_.data(),
+    cell_sum_.data(),
+    cell_contents_.data(),
+    num_types_,
+    types_.data(),
+    c6_.data(),
+    c12_.data(),
+    offsets_.size() ? offsets_.data() : nullptr,
+    partners_.size() ? partners_.data() : nullptr,
+    lj_weights_.size() ? lj_weights_.data() : nullptr,
+    charges_.size() ? charges_.data() : nullptr,
+    coulomb_weights_.size() ? coulomb_weights_.data() : nullptr,
+    alpha_,
+    position.data(),
+    potential.data(),
+    force.data(),
+    virial.data());
+  GPU_CHECK_KERNEL
+  if (pppm_) {
+    pppm_->find_force(N, box, charges_, position, charge_derivative_, force, virial, potential);
+  } else if (charges_.size()) {
+    ewald_.find_force(
+      N, box.cpu_h, charges_, position, charge_derivative_, force, virial, potential);
+  }
+  if (bond_partners_.size() > 0) {
+    find_bond_force<<<grid_size, block_size>>>(
       box,
-      rc,
-      data.num_types,
-      data.alpha,
-      multi ? local.topology : data.global,
-      data.parameters[step.device(p)],
-      xyz,
-      stride);
+      N,
+      bond_offsets_.data(),
+      bond_partners_.data(),
+      bond_types_.data(),
+      bond_k_.data(),
+      bond_r0_.data(),
+      position.data(),
+      potential.data(),
+      force.data(),
+      virial.data());
+    GPU_CHECK_KERNEL
   }
-  if (data.pppm_partition) {
-    const auto& para = data.pppm->update_parameters(N, box);
-    const int fields = data.pppm->field_count();
-    data.pppm_partition->find_force(
-      step, box, axis_, para, fields, data.local_charge, data.local_derivative, false);
-    data.pppm->report_mesh_once(N, box, data.global.charges);
+  if (angles_.size() > 0) {
+    find_angle_force<<<grid_size, block_size>>>(
+      box,
+      N,
+      angles_.data(),
+      angle_offsets_.data(),
+      angle_indices_.data(),
+      angle_k_.data(),
+      angle_theta0_.data(),
+      angle_pi_minus_theta0_.data(),
+      position.data(),
+      potential.data(),
+      force.data(),
+      virial.data());
+    GPU_CHECK_KERNEL
   }
-  step.collect();
-
-  auto& charges = data.global.charges;
-  if (data.pppm) {
-    if (!multi)
-      data.pppm->find_force(N, box, charges, position, data.derivative, force, virial, potential);
-  } else if (charges.size()) {
-    if (multi)
-      data.ewald_partition->find_force(
-        N, box.cpu_h, charges, position, data.derivative, force, virial, potential);
-    else
-      data.ewald.find_force(
-        N, box.cpu_h, charges, position, data.derivative, force, virial, potential);
+  if (dihedrals_.size() > 0) {
+    find_dihedral_force<<<grid_size, block_size>>>(
+      box,
+      N,
+      dihedrals_.data(),
+      dihedral_types_.data(),
+      dihedral_offsets_.data(),
+      dihedral_indices_.data(),
+      position.data(),
+      potential.data(),
+      force.data(),
+      virial.data());
+    GPU_CHECK_KERNEL
+  }
+  if (impropers_.size() > 0) {
+    find_dihedral_force<<<grid_size, block_size>>>(
+      box,
+      N,
+      impropers_.data(),
+      improper_types_.data(),
+      improper_offsets_.data(),
+      improper_indices_.data(),
+      position.data(),
+      potential.data(),
+      force.data(),
+      virial.data());
+    GPU_CHECK_KERNEL
   }
 }
