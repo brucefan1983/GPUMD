@@ -337,10 +337,9 @@ void Thermo::compute(
     return;
   }
 
-  int device;
-  CHECK(gpuGetDevice(&device));
-  const bool device_changed = partial_.device_id() != device;
-  if (device_changed) {
+  if (number_of_sms_ == 0) {
+    int device;
+    CHECK(gpuGetDevice(&device));
     gpuDeviceProp device_prop;
     CHECK(gpuGetDeviceProperties(&device_prop, device));
     number_of_sms_ = device_prop.multiProcessorCount;
@@ -352,7 +351,7 @@ void Thermo::compute(
   }
 
   const size_t partial_size = 8 * static_cast<size_t>(number_of_partial_blocks);
-  if (device_changed || partial_.size() < partial_size) {
+  if (partial_.size() < partial_size) {
     partial_.resize(partial_size);
   }
 
