@@ -244,10 +244,14 @@ public:
       if (!c.ghosts)
         continue;
       c.select();
-      if (channels[prev(p)].owned && channels[prev(p)].right.count)
-        CHECK(gpuStreamWaitEvent(c.stream, channels[prev(p)].sent, 0));
-      if (channels[next(p)].owned && channels[next(p)].left.count)
+      if (parts == 2) {
         CHECK(gpuStreamWaitEvent(c.stream, channels[next(p)].sent, 0));
+      } else {
+        if (channels[prev(p)].owned && channels[prev(p)].right.count)
+          CHECK(gpuStreamWaitEvent(c.stream, channels[prev(p)].sent, 0));
+        if (channels[next(p)].owned && channels[next(p)].left.count)
+          CHECK(gpuStreamWaitEvent(c.stream, channels[next(p)].sent, 0));
+      }
       partition_detail::unpack_pair<<<(c.ghosts + 127) / 128, 128, 0, c.stream>>>(
         c.owned, c.ghosts, c.recv.data(), x[p], y[p]);
       GPU_CHECK_KERNEL

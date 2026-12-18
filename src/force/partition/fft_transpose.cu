@@ -246,6 +246,7 @@ void FFTTranspose::execute(const Fields& input, Fields& output, bool inverse)
       const int q = (p + round) % count;
       const auto block = block_for(*layout_, p, q, inverse);
       CHECK(gpuSetDevice(device(p)));
+      CHECK(gpuEventRecord(work_[p].ready, stream(p)));
       if (block.rows && block.columns) {
         const size_t width = block.columns * sizeof(gpufftComplex);
         CHECK(gpuMemcpy2DAsync(
@@ -258,7 +259,6 @@ void FFTTranspose::execute(const Fields& input, Fields& output, bool inverse)
           gpuMemcpyDeviceToDevice,
           stream(p)));
       }
-      CHECK(gpuEventRecord(work_[p].ready, stream(p)));
     }
 
     for (int p = 0; p < count; ++p) {

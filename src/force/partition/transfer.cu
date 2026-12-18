@@ -95,14 +95,19 @@ int PartitionTransfer::Batch::active(int start) const
 int PartitionTransfer::Batch::first() const
 {
   CHECK(gpuSetDevice(0));
-  for (int p = active(0); p >= 0; p = active(p + 1)) {
-    auto& d = data_[p];
-    if (d.done) {
-      CHECK(gpuEventRecord(d.done, 0));
-      CHECK(gpuStreamWaitEvent(d.transfer, d.done, 0));
+  const int start = active(0);
+  gpuEvent_t ready = nullptr;
+  for (int p = start; p >= 0; p = active(p + 1)) {
+    const auto& d = data_[p];
+    if (!d.done)
+      continue;
+    if (!ready) {
+      ready = d.done;
+      CHECK(gpuEventRecord(ready, 0));
     }
+    CHECK(gpuStreamWaitEvent(d.transfer, ready, 0));
   }
-  return active(0);
+  return start;
 }
 
 int PartitionTransfer::Batch::next(int p) const
