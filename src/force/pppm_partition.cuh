@@ -15,68 +15,97 @@
 
 #pragma once
 #include "force/partition/distributed_fft.cuh"
-#include "pppm_mesh.cuh"
-#include "pppm_spectrum.cuh"
+#include "force/partition/partition.cuh"
+#include "pppm.cuh"
+#include <memory>
 #include <vector>
+
+template <typename T>
+class PartitionExchange;
+
+class PPPMMesh
+{
+public:
+  PPPMMesh();
+  ~PPPMMesh();
+  PPPMMesh(const PPPMMesh&) = delete;
+  PPPMMesh& operator=(const PPPMMesh&) = delete;
+
+  void assign(
+    Partition::Step& step,
+    const FFTLayout& layout,
+    const Box& box,
+    int fields,
+    const Partition::Field& charge,
+    bool neutralize = true);
+
+  void deposit(Partition::Step& step, DistributedFFT& fft);
+  void interpolate(Partition::Step& step, DistributedFFT& fft, const Partition::Field& field);
+
+private:
+  struct Workspace;
+  struct Face {
+    int source, slot, owner, plane, count, inbox;
+  };
+
+  void prepare_faces(const Partition::Step& step, const FFTLayout& layout, int fields);
+  void exchange_faces(Partition::Step& step, DistributedFFT& fft, bool reverse);
+  void clear();
+
+  std::unique_ptr<FFTLayout> layout_;
+  std::vector<Face> faces_;
+  bool deposited_ = false;
+  int fields_ = 0;
+  const Partition::Step* pending_ = nullptr;
+  std::vector<Workspace> work_;
+  std::unique_ptr<PartitionExchange<double>> reduction_;
+  bool neutralize_ = false;
+};
+
+enum class PPPMChannel { Charge, Dispersion };
+
+class PPPMSpectrum
+{
+public:
+  PPPMSpectrum();
+  ~PPPMSpectrum();
+  PPPMSpectrum(const PPPMSpectrum&) = delete;
+  PPPMSpectrum& operator=(const PPPMSpectrum&) = delete;
+
+  void compute(
+    const PPPM::Para& para,
+    const FFTLayout& field_layout,
+    bool emulate,
+    DistributedFFT& charge,
+    DistributedFFT& fields,
+    PPPMChannel channel = PPPMChannel::Charge);
+
+  const double* totals(int p) const;
+
+private:
+  struct Workspace;
+  std::vector<Workspace> work_;
+  PPPM::Para cached_{};
+  int cached_axis_ = -1;
+  std::unique_ptr<PartitionExchange<double>> reduction_;
+  void clear();
+};
 
 class PPPMPartition
 {
 public:
-  template <typename Charge, typename Derivative>
   void find_force(
     Partition::Step& step,
     const Box& box,
     int axis,
     const PPPM::Para& para,
     int fields,
-    Charge&& charge,
-    Derivative&& derivative,
+    const Partition::Field& charge,
+    const Partition::Field& derivative,
     bool neutralize = true,
-    PPPMChannel channel = PPPMChannel::Charge)
-  {
-    if (fields != 4 && fields != 10)
-      PRINT_INPUT_ERROR("Partitioned PPPM requires four or ten fields.");
-    interpolated_.resize(step.num_partitions());
-    Buffers buffers;
-    for (int p = step.first_local(); p >= 0; p = step.next_local(p)) {
-      const auto part = step.local(p);
-      auto& q = charge(p);
-      auto& d = derivative(p);
-      if (
-        d.device_id() != step.device(p) ||
-        d.size() < static_cast<size_t>(part.layout.num_owned()) || d.data() == q.data())
-        PRINT_INPUT_ERROR("Invalid PPPM owned charge derivative buffer.");
-      buffers.charge.bind(p, q);
-      buffers.derivative.bind(p, d);
-      auto& values = interpolated_[p];
-      const size_t required = static_cast<size_t>(part.layout.num_owned()) * fields;
-      if (values.device_id() != step.device(p) || values.size() < required) {
-        const size_t current = values.device_id() == step.device(p) ? values.size() : 0;
-        values.resize(
-          Partition::grow_capacity(current, required, part.atoms.potential.size() * fields));
-      }
-      buffers.values.bind(p, values);
-    }
-    solve(step, box, axis, para, fields, buffers, neutralize, channel);
-  }
+    PPPMChannel channel = PPPMChannel::Charge);
 
 private:
-  struct Buffers {
-    Partition::Field charge;
-    Partition::Field derivative;
-    Partition::Field values;
-  };
-
-  void solve(
-    Partition::Step& step,
-    const Box& box,
-    int axis,
-    const PPPM::Para& para,
-    int fields,
-    const Buffers& buffers,
-    bool neutralize,
-    PPPMChannel channel);
-
   PPPMMesh mesh_;
   DistributedFFT charge_fft_;
   DistributedFFT field_fft_;

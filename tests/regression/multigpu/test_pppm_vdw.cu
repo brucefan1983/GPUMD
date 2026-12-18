@@ -62,8 +62,6 @@ int main()
   const double derivative = 2 * energy / c;
   PPPMPartition solver;
   GPU_Vector<float> source[2], gradient[2];
-  auto amplitude = [&](int p) -> GPU_Vector<float>& { return source[p]; };
-  auto dc = [&](int p) -> GPU_Vector<float>& { return gradient[p]; };
   for (int fields : {4, 10}) {
     auto solve = [&](float value) {
       GPU_Vector<double> e(n, 0.), f(3 * n, 0.), w(9 * n, 0.);
@@ -71,12 +69,15 @@ int main()
       const AtomArrays atoms{type, position, e, f, w};
       int axis = 0;
       partition.evaluate_staged(n, box, atoms, axis, {3.0, 2}, [&](Partition::Step& step) {
+        Partition::Field amplitude, dc;
         step.for_each_local([&](int p, const LocalPartition& part) {
           const int owned = part.layout.num_owned();
           if (!source[p].size()) {
             source[p].resize(owned);
             gradient[p].resize(owned);
           }
+          amplitude.bind(p, source[p]);
+          dc.bind(p, gradient[p]);
           source[p].fill_async(value, part.stream);
         });
         solver.find_force(

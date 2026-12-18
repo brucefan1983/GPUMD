@@ -174,8 +174,6 @@ void check_case(PPPMPartition& solver, int count, int axis)
   Partition partition;
   partition.initialize(count, true, n);
   std::vector<GPU_Vector<float>> q(count), derivative(count);
-  auto local_q = [&](int p) -> GPU_Vector<float>& { return q[p]; };
-  auto local_d = [&](int p) -> GPU_Vector<float>& { return derivative[p]; };
   Result four{};
   for (int fields : {4, 10}) {
     OriginalPPPM original;
@@ -197,12 +195,15 @@ void check_case(PPPMPartition& solver, int count, int axis)
         assert(direction == axis && step.is_emulated() && step.num_partitions() == count);
         if (sparse)
           assert(partition.num_owned(count - 1) == 0);
+        Partition::Field local_q, local_d;
         step.for_each_local([&](int p, const LocalPartition& part) {
           const int owned = part.layout.num_owned();
           if (!q[p].size()) {
             q[p].resize(n + 1);
             derivative[p].resize(n + 1);
           }
+          local_q.bind(p, q[p]);
+          local_d.bind(p, derivative[p]);
           q[p].fill_async(sentinel, part.stream);
           derivative[p].fill_async(sentinel, part.stream);
           part.atoms.potential.fill_async(2.0, part.stream);

@@ -20,7 +20,7 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "force/pppm_influence.cuh"
+#include "force/pppm_kernels.cuh"
 #include "pppm.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -61,13 +61,6 @@ int get_best_K(const double required)
   }
   return n;
 }
-
-__constant__ float W_coeff[5][5] = {
-  {2.6041667e-03f, -2.0833333e-02f, 6.2500000e-02f, -8.3333333e-02f, 4.1666667e-02f},
-  {1.9791667e-01f, -4.5833333e-01f, 2.5000000e-01f, 1.6666667e-01f, -1.6666667e-01f},
-  {5.9895833e-01f, 0.0000000e+00f, -6.2500000e-01f, 0.0000000e+00f, 2.5000000e-01f},
-  {1.9791667e-01f, 4.5833333e-01f, 2.5000000e-01f, -1.6666667e-01f, -1.6666667e-01f},
-  {2.6041667e-03f, 2.0833333e-02f, 6.2500000e-02f, 8.3333333e-02f, 4.1666667e-02f}};
 
 void __global__ find_k_and_G_opt(
   const PPPM_VDW::Para para,

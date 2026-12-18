@@ -33,8 +33,7 @@ CELLS = ('force/partition/cell_list', 'utilities/gpu_scan')
 ATOMS = CELLS + ('force/partition/partition', 'force/partition/neighbors',
                  'force/partition/transfer', 'model/box', 'force/neighbor')
 FFT = ('force/partition/fft_transpose', 'force/partition/distributed_fft')
-MESH = ATOMS + FFT + ('force/pppm_mesh',)
-SOLVER = MESH + ('force/pppm_spectrum', 'force/pppm', 'force/pppm_partition')
+SOLVER = ATOMS + FFT + ('force/pppm',)
 UNITS = {
     'partition_transfer': (('force/partition/transfer',), 'Partition transfer: PASS'),
     'partition_cell_list': (CELLS, 'Partition cell lists: PASS'),
@@ -42,8 +41,8 @@ UNITS = {
     'partition_executor': (ATOMS, 'Partition: PASS'),
     'fft_transpose': (('force/partition/fft_transpose',), 'FFT slab layout and exact transpose: PASS'),
     'distributed_fft': (FFT, 'Distributed 3D FFT: PASS'),
-    'pppm_mesh': (MESH, 'PPPM interpolation, adjoint identity and FFT round trip: PASS'),
-    'pppm_spectrum': (FFT + ('force/pppm', 'force/pppm_spectrum', 'model/box'),
+    'pppm_mesh': (SOLVER, 'PPPM interpolation, adjoint identity and FFT round trip: PASS'),
+    'pppm_spectrum': (SOLVER,
                       'PPPM spectra, seven totals and single-device plan reuse: PASS'),
     'pppm_partition': (SOLVER, 'PPPM reciprocal solver, 4/10 fields, neutralization '
                        'and charge derivative: PASS'),

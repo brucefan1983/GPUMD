@@ -15,8 +15,7 @@
 
 // Zheyong Fan: PPPM deposition, field interpolation and adjoint check.
 
-#include "force/partition/distributed_fft.cuh"
-#include "force/pppm_mesh.cuh"
+#include "force/pppm_partition.cuh"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -341,25 +340,22 @@ void check(int count, int axis, int fields, bool emulate)
     }
     position.copy_from_host(xyz.data());
     partition.evaluate_staged(n, box, atoms, direction, {6.0, 2}, [&](Partition::Step& step) {
+      Partition::Field local_charge, local_output;
       step.for_each_local([&](int p, const LocalPartition& part) {
         const int owned = part.layout.num_owned();
         if (!charge[p].size()) {
           charge[p].resize(n + 1);
           output[p].resize((n + 1) * fields);
         }
+        local_charge.bind(p, charge[p]);
+        local_output.bind(p, output[p]);
         charge[p].fill_async(sentinel, part.stream);
         output[p].fill_async(sentinel, part.stream);
         set_charges<<<(owned + 63) / 64, 64, 0, part.stream>>>(
           owned, part.atoms.type.data(), charge[p].data());
         GPU_CHECK_KERNEL
       });
-      map.assign(
-        step,
-        layout,
-        box,
-        fields,
-        [&](int p) -> GPU_Vector<float>& { return charge[p]; },
-        neutralize);
+      map.assign(step, layout, box, fields, local_charge, neutralize);
       fft.prepare(layout, emulate);
       for (int p = 0; p < count; ++p) {
         CHECK(gpuSetDevice(fft.device(p)));
@@ -376,7 +372,7 @@ void check(int count, int axis, int fields, bool emulate)
       if (sparse)
         assert(partition.num_owned(1) == 0 && target[0] == 1);
       make_fields(fft, inverse, layout, mesh, fields, roundtrip);
-      map.interpolate(step, inverse, [&](int p) -> GPU_Vector<float>& { return output[p]; });
+      map.interpolate(step, inverse, local_output);
 
       int remote = 0;
       double sum = 0;

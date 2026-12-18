@@ -15,8 +15,7 @@
 
 // Zheyong Fan: PPPM spectrum and single-device plan checks.
 
-#include "force/partition/distributed_fft.cuh"
-#include "force/pppm_spectrum.cuh"
+#include "force/pppm_partition.cuh"
 #include "utilities/common.cuh"
 #include <algorithm>
 #include <cassert>
