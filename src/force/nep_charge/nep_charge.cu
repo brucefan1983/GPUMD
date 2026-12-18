@@ -1300,9 +1300,12 @@ void NEP_Charge::compute_descriptors(
     data.NL_radial.data(),
     data.NN_angular.data(),
     data.NL_angular.data(),
-    data.neighbor_error.data());
+    data.neighbor_error.data(),
+    partition >= 0);
   GPU_CHECK_KERNEL
-  check_nep_neighbors(data.neighbor_error, layout.stream, partition);
+  if (partition < 0) {
+    check_nep_neighbors(data.neighbor_error, layout.stream);
+  }
 
   static int num_calls = 0;
   if (partition < 0 && num_calls++ % 1000 == 0) {
