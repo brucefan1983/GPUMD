@@ -1346,12 +1346,7 @@ NEP_Charge_VDW::View NEP_Charge_VDW::local_view(int p, const LocalPartition& par
     local_[p].data,
     local_[p].ann,
     part.atoms,
-    {part.layout.num_owned(),
-     part.layout.num_centers(),
-     local_[p].data.NN_radial.size(),
-     part.atoms.type.size(),
-     part.atoms.potential.size(),
-     part.stream}};
+    ManyBodyLayout::local(part, local_[p].data.NN_radial.size())};
 }
 
 void NEP_Charge_VDW::compute_local_descriptors(
@@ -1376,7 +1371,7 @@ void NEP_Charge_VDW::compute_local_descriptors(
     part.neighbors.stride(),
     part.neighbors.NN.data(),
     part.neighbors.NL.data(),
-    p);
+    true);
 }
 
 void NEP_Charge_VDW::compute_descriptors(
@@ -1385,7 +1380,7 @@ void NEP_Charge_VDW::compute_descriptors(
   size_t candidate_stride,
   const int* NN,
   const int* NL,
-  int partition)
+  bool partitioned)
 {
   const auto& atoms = view.atoms;
   auto& data = view.data;
@@ -1408,14 +1403,14 @@ void NEP_Charge_VDW::compute_descriptors(
     data.NN_angular.data(),
     data.NL_angular.data(),
     data.neighbor_error.data(),
-    partition >= 0);
+    partitioned);
   GPU_CHECK_KERNEL
-  if (partition < 0) {
+  if (!partitioned) {
     check_nep_neighbors(data.neighbor_error, layout.stream);
   }
 
   static int num_calls = 0;
-  if (partition < 0 && num_calls++ % 1000 == 0) {
+  if (!partitioned && num_calls++ % 1000 == 0) {
     data.NN_radial.copy_to_host(data.cpu_NN_radial.data());
     data.NN_angular.copy_to_host(data.cpu_NN_angular.data());
     int radial_actual = 0;
@@ -1731,7 +1726,7 @@ void NEP_Charge_VDW::compute_large_box(
     N,
     neighbor_manager_.get_candidate_NN().data(),
     neighbor_manager_.get_candidate_NL().data(),
-    -1);
+    false);
   if (paramb_.has_charge) {
     zero_total_charge<<<1, 1024>>>(N, nep_data.charge.data());
     GPU_CHECK_KERNEL

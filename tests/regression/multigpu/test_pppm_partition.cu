@@ -191,12 +191,14 @@ void check_case(PPPMPartition& solver, int count, int axis)
       Output out(1.0);
       const AtomArrays atoms{type, position, out.e, out.f, out.w};
       int direction = axis;
-      partition.evaluate_staged(n, box, atoms, direction, {6.0, 2}, [&](Partition::Step& step) {
+      {
+        Partition::Step step(partition, n, box, atoms, direction, {6.0, 2});
         assert(direction == axis && step.is_emulated() && step.num_partitions() == count);
         if (sparse)
           assert(partition.num_owned(count - 1) == 0);
         Partition::Field local_q, local_d;
-        step.for_each_local([&](int p, const LocalPartition& part) {
+        for (int p = step.first_local(); p >= 0; p = step.next_local(p)) {
+          const auto part = step.local(p);
           const int owned = part.layout.num_owned();
           if (!q[p].size()) {
             q[p].resize(n + 1);
@@ -212,11 +214,12 @@ void check_case(PPPMPartition& solver, int count, int axis)
           set_charge<<<(owned - 1) / 64 + 1, 64, 0, part.stream>>>(
             owned, part.atoms.type.data(), neutralize ? 0.125f : 0.0f, delta, q[p].data());
           GPU_CHECK_KERNEL
-        });
+        }
         solver.find_force(step, box, direction, para, fields, local_q, local_d, neutralize);
         step.gather_owned(local_q, out.q);
         step.gather_owned(local_d, out.d);
-        step.for_each_local([&](int p, const LocalPartition& part) {
+        for (int p = step.first_local(); p >= 0; p = step.next_local(p)) {
+          const auto part = step.local(p);
           const int owned = part.layout.num_owned();
           float tail[n + 1];
           for (auto* values : {&q[p], &derivative[p]}) {
@@ -232,8 +235,10 @@ void check_case(PPPMPartition& solver, int count, int axis)
               if (local_ids[i] < 2)
                 assert(local_ids[i] == p);
           }
-        });
-      });
+        }
+        partition.set_device(0);
+        step.collect();
+      }
       return out.read(delta);
     };
 

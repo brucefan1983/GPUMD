@@ -18,6 +18,8 @@
 #include "model/group.cuh"
 #include "utilities/gpu_vector.cuh"
 
+struct LocalPartition;
+
 class Potential
 {
 public:
@@ -88,6 +90,8 @@ protected:
       const size_t stride = n;
       return {n, n, stride, stride, stride, 0};
     }
+
+    static ManyBodyLayout local(const LocalPartition& part, size_t center_stride);
   };
 
   void find_properties_many_body(

@@ -232,13 +232,6 @@ public:
       return {num_partitions(), partition_.data_, include_empty};
     }
 
-    template <typename Compute>
-    void for_each_local(Compute&& compute)
-    {
-      for (int p = first_local(); p >= 0; p = next_local(p))
-        compute(p, local(p));
-    }
-
     template <typename Source>
     void gather_owned(
       Source&& field,
@@ -267,49 +260,6 @@ public:
     const int* order_;
     double margin_ = 0.0;
   };
-
-  template <typename Compute>
-  void evaluate(
-    int num_atoms,
-    Box& box,
-    const AtomArrays& global,
-    int& direction,
-    const PartitionRequirements& requirements,
-    Compute&& compute)
-  {
-    Step step(*this, num_atoms, box, global, direction, requirements);
-    step.for_each_local(compute);
-    step.collect();
-  }
-
-  template <typename Compute>
-  void evaluate_staged(
-    int num_atoms,
-    Box& box,
-    const AtomArrays& global,
-    int& direction,
-    const PartitionRequirements& requirements,
-    Compute&& compute)
-  {
-    Step step(*this, num_atoms, box, global, direction, requirements);
-    compute(step);
-    set_device(0);
-    step.collect();
-  }
-
-  template <typename Compute>
-  void evaluate_fields(
-    int num_atoms,
-    Box& box,
-    const AtomArrays& global,
-    int& direction,
-    const PartitionRequirements& requirements,
-    Compute&& compute)
-  {
-    Step step(*this, num_atoms, box, global, direction, requirements);
-    compute(step);
-    set_device(0);
-  }
 
 private:
   SlabGrid grid_{-1, 0};

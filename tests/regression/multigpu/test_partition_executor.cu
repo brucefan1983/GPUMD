@@ -98,52 +98,54 @@ static void check(int count, int depth)
     position.copy_from_host(xyz);
     int active = 0;
     const PartitionRequirements requirements{1., depth};
-    partition.evaluate(
-      n, box, global, direction, requirements, [&](int p, const LocalPartition& part) {
-        const AtomArrays& atoms = part.atoms;
-        const int num_owned = part.layout.num_owned();
-        const int num_centers = part.layout.num_centers();
-        const int num_local = part.layout.num_local();
-        const size_t size = atoms.potential.size();
-        if (size > capacity[p]) {
-          ++resizes[p];
-          capacity[p] = size;
-        }
-        assert(!(active & (1 << p)));
-        active |= 1 << p;
-        assert(part.single_partition == (count == 1) && !part.direct);
-        assert(part.neighbors.stride() >= static_cast<size_t>(num_centers));
-        assert((part.stream == 0) == (count == 1));
-        assert((&atoms.position == &position) == (count == 1));
-        assert((&atoms.potential == &energy) == (count == 1));
-        assert((&atoms.type == &type) == (count == 1));
-        assert((&atoms.force == &force) == (count == 1));
-        assert((&atoms.virial == &virial) == (count == 1));
-        assert(num_owned <= num_centers && num_centers <= num_local);
-        assert(atoms.type.size() >= static_cast<size_t>(num_local));
-        assert(atoms.potential.size() >= static_cast<size_t>(num_centers));
-        assert(atoms.potential.size() == capacity[p]);
-        if (p == 1 && depth == 2) {
-          assert(num_owned == 2);
-          assert(num_centers == 3 + (x == 20.75));
-          assert(num_local == 3 + (x == 23.25 || x == 20.75));
-        }
-        sum_labels<<<1, n, 0, part.stream>>>(
-          box.cpu_h[0],
-          num_owned,
-          num_centers,
-          depth == 2,
-          part.neighbors.stride(),
-          atoms.potential.size(),
-          atoms.type.data(),
-          atoms.position.data(),
-          part.neighbors.NN.data(),
-          part.neighbors.NL.data(),
-          atoms.potential.data(),
-          atoms.force.data(),
-          atoms.virial.data());
-        GPU_CHECK_KERNEL
-      });
+    Partition::Step step(partition, n, box, global, direction, requirements);
+    for (int p = step.first_local(); p >= 0; p = step.next_local(p)) {
+      const auto part = step.local(p);
+      const AtomArrays& atoms = part.atoms;
+      const int num_owned = part.layout.num_owned();
+      const int num_centers = part.layout.num_centers();
+      const int num_local = part.layout.num_local();
+      const size_t size = atoms.potential.size();
+      if (size > capacity[p]) {
+        ++resizes[p];
+        capacity[p] = size;
+      }
+      assert(!(active & (1 << p)));
+      active |= 1 << p;
+      assert(part.single_partition == (count == 1) && !part.direct);
+      assert(part.neighbors.stride() >= static_cast<size_t>(num_centers));
+      assert((part.stream == 0) == (count == 1));
+      assert((&atoms.position == &position) == (count == 1));
+      assert((&atoms.potential == &energy) == (count == 1));
+      assert((&atoms.type == &type) == (count == 1));
+      assert((&atoms.force == &force) == (count == 1));
+      assert((&atoms.virial == &virial) == (count == 1));
+      assert(num_owned <= num_centers && num_centers <= num_local);
+      assert(atoms.type.size() >= static_cast<size_t>(num_local));
+      assert(atoms.potential.size() >= static_cast<size_t>(num_centers));
+      assert(atoms.potential.size() == capacity[p]);
+      if (p == 1 && depth == 2) {
+        assert(num_owned == 2);
+        assert(num_centers == 3 + (x == 20.75));
+        assert(num_local == 3 + (x == 23.25 || x == 20.75));
+      }
+      sum_labels<<<1, n, 0, part.stream>>>(
+        box.cpu_h[0],
+        num_owned,
+        num_centers,
+        depth == 2,
+        part.neighbors.stride(),
+        atoms.potential.size(),
+        atoms.type.data(),
+        atoms.position.data(),
+        part.neighbors.NN.data(),
+        part.neighbors.NL.data(),
+        atoms.potential.data(),
+        atoms.force.data(),
+        atoms.virial.data());
+      GPU_CHECK_KERNEL
+    }
+    step.collect();
     assert(direction == (count == 1 ? -1 : 0));
     assert(active == (count == 1 ? 1 : (x == 0.25 ? 7 : 6)));
 
@@ -292,8 +294,11 @@ static void check_depth_changes()
   const size_t generations[] = {1, 2, 3, 3, 4, 5, 6};
   for (int step = 0; step < 7; ++step) {
     const int depth = depths[step];
-    partition.evaluate(
-      n, box, atoms, direction, {1., depth}, CheckDepth{n, depth, generations[step]});
+    Partition::Step evaluation(partition, n, box, atoms, direction, {1., depth});
+    CheckDepth check{n, depth, generations[step]};
+    for (int p = evaluation.first_local(); p >= 0; p = evaluation.next_local(p))
+      check(p, evaluation.local(p));
+    evaluation.collect();
     double result[n];
     energy.copy_to_host(result);
     for (int i = 0; i < n; ++i)
@@ -347,7 +352,10 @@ static void check_buffered_pair(int count)
       xyz[1] += 4.e-7;
     position.copy_from_host(xyz);
     CheckPair check{generations[step], step > 0 && step < 4};
-    partition.evaluate(2, box, atoms, direction, {6., 2}, check);
+    Partition::Step evaluation(partition, 2, box, atoms, direction, {6., 2});
+    for (int p = evaluation.first_local(); p >= 0; p = evaluation.next_local(p))
+      check(p, evaluation.local(p));
+    evaluation.collect();
     assert(check.owned == 2);
   }
 }
@@ -400,7 +408,11 @@ static void check_invalid_size(int path, int field)
   Partition partition;
   partition.initialize(path == 2 ? 2 : 1, true, n);
   int direction = 0;
-  partition.evaluate(n, box, atoms, direction, {1., path ? 1 : 0}, CheckSingle{n, 1., 1});
+  Partition::Step step(partition, n, box, atoms, direction, {1., path ? 1 : 0});
+  CheckSingle check{n, 1., 1};
+  for (int p = step.first_local(); p >= 0; p = step.next_local(p))
+    check(p, step.local(p));
+  step.collect();
 }
 
 static void check_single()
@@ -423,7 +435,10 @@ static void check_single()
     position.copy_from_host(xyz.data());
     const AtomArrays atoms{type, position, energy, force, virial};
     const PartitionRequirements requirements{check.cutoff, check.cutoff > 0. ? 2 : 0};
-    partition.evaluate(n, box, atoms, direction, requirements, check);
+    Partition::Step step(partition, n, box, atoms, direction, requirements);
+    for (int p = step.first_local(); p >= 0; p = step.next_local(p))
+      check(p, step.local(p));
+    step.collect();
     assert(check.seen && direction == -1);
   }
 }
@@ -456,24 +471,26 @@ static void check_models()
     }
     bool seen = false;
     const PartitionRequirements requirements{model == 0 ? 4.0 : 6.0, 2};
-    partition.evaluate(
-      n, box, global, direction[model], requirements, [&](int p, const LocalPartition& part) {
-        if (p != 1)
-          return;
-        seen = true;
-        assert(part.layout.num_owned() == (model == 0 ? 3 : 4));
-        assert(part.layout.num_centers() == (model == 0 ? 5 : 6));
-        assert(part.layout.num_local() == (model == 0 ? 6 : 8));
-        if (step == 0)
-          stream = part.stream;
-        assert(stream && stream == part.stream);
-        if (step == 1)
-          results = part.atoms.potential.data();
-        if (step == 2) {
-          assert(results == part.atoms.potential.data());
-          assert(part.atoms.type.size() == 8 && part.atoms.potential.size() == 6);
-        }
-      });
+    Partition::Step evaluation(partition, n, box, global, direction[model], requirements);
+    for (int p = evaluation.first_local(); p >= 0; p = evaluation.next_local(p)) {
+      const auto part = evaluation.local(p);
+      if (p != 1)
+        continue;
+      seen = true;
+      assert(part.layout.num_owned() == (model == 0 ? 3 : 4));
+      assert(part.layout.num_centers() == (model == 0 ? 5 : 6));
+      assert(part.layout.num_local() == (model == 0 ? 6 : 8));
+      if (step == 0)
+        stream = part.stream;
+      assert(stream && stream == part.stream);
+      if (step == 1)
+        results = part.atoms.potential.data();
+      if (step == 2) {
+        assert(results == part.atoms.potential.data());
+        assert(part.atoms.type.size() == 8 && part.atoms.potential.size() == 6);
+      }
+    }
+    evaluation.collect();
     assert(seen && direction[model] == 2 * model);
   }
 }
@@ -553,12 +570,14 @@ static void check_staged(int count, bool emulate, int start_device, const char* 
     shift += 10;
     int active = 0;
     gpuStream_t streams[Partition::max_partitions] = {};
-    partition.evaluate_staged(n, box, atoms, direction, {1., 2}, [&](Partition::Step& step) {
+    {
+      Partition::Step step(partition, n, box, atoms, direction, {1., 2});
       assert(direction == (count == 1 ? -1 : 0));
       assert((step.order() == nullptr) == (count == 1));
       if (probe)
         step.local(std::atoi(probe));
-      step.for_each_local([&](int p, const LocalPartition& part) {
+      for (int p = step.first_local(); p >= 0; p = step.next_local(p)) {
+        const auto part = step.local(p);
         active |= 1 << p;
         streams[p] = part.stream;
         if (!field(p).size()) {
@@ -576,7 +595,7 @@ static void check_staged(int count, bool emulate, int start_device, const char* 
           bec(p).data(),
           part.atoms.potential.data());
         GPU_CHECK_KERNEL
-      });
+      }
       int device;
       CHECK(gpuSetDevice(start_device));
       step.gather_owned(field, global);
@@ -590,7 +609,8 @@ static void check_staged(int count, bool emulate, int start_device, const char* 
         step.scatter_centers(global, field);
         CHECK(gpuGetDevice(&device));
         assert(device == 0);
-        step.for_each_local([&](int p, const LocalPartition& part) {
+        for (int p = step.first_local(); p >= 0; p = step.next_local(p)) {
+          const auto part = step.local(p);
           assert(part.stream == streams[p]);
           check_stage<<<1, n + 1, 0, part.stream>>>(
             part.layout.num_owned(),
@@ -601,11 +621,13 @@ static void check_staged(int count, bool emulate, int start_device, const char* 
             part.atoms.potential.data(),
             final);
           GPU_CHECK_KERNEL
-        });
+        }
         if (!final)
           step.gather_owned(field, global, GatherMode::Add);
       }
-    });
+      partition.set_device(0);
+      step.collect();
+    }
     const int mask = count < 3 ? (1 << count) - 1 : (x > 20 ? 6 : 7) | (1 << (count - 1));
     assert(active == mask);
     int device;

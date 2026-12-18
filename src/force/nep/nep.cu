@@ -31,9 +31,11 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "nep.cuh"
+#include "nep_small_box.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/nep_io/compact_nep.cuh"
 #include "utilities/nep_io/nep_model_file.cuh"
 #include "utilities/nep_utilities.cuh"
 #include "utilities/run_input.cuh"
@@ -50,6 +52,53 @@ const std::string ELEMENTS[NUM_ELEMENTS] = {
   "In", "Sn", "Sb", "Te", "I",  "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd",
   "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg",
   "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu"};
+
+static std::unique_ptr<DFTD3> create_nep_dftd3(const RunInput& run_input)
+{
+  const auto* line = run_input.find_first("dftd3");
+  if (!line) {
+    return nullptr;
+  }
+  const auto& tokens = line->tokens;
+  if (tokens.size() != 4 && tokens.size() != 5) {
+    PRINT_INPUT_ERROR("dftd3 must have 3 parameters and an optional damping (bj or zero).");
+  }
+  std::string functional = tokens[1];
+  const float rc_potential = get_double_from_token(tokens[2], __FILE__, __LINE__);
+  const float rc_coordination_number = get_double_from_token(tokens[3], __FILE__, __LINE__);
+  auto dftd3 = std::make_unique<DFTD3>();
+  dftd3->initialize(
+    functional,
+    rc_potential,
+    rc_coordination_number,
+    get_first_potential_filename(run_input),
+    tokens.size() == 5 ? tokens[4] : "bj");
+  return dftd3;
+}
+
+static void write_nep_neighbor_info(
+  const NEP_Parameters::ParaMB& paramb,
+  int N,
+  GPU_Vector<int>& NN_radial,
+  GPU_Vector<int>& NN_angular,
+  bool small_box)
+{
+  static int num_calls[2][2] = {};
+  const int step = num_calls[small_box][paramb.model_type == 3]++;
+  if (step % 1000 != 0 || N <= 0) {
+    return;
+  }
+  std::vector<int> counts(N);
+  NN_radial.copy_to_host(counts.data(), N);
+  const int radial = *std::max_element(counts.begin(), counts.end());
+  NN_angular.copy_to_host(counts.data(), N);
+  const int angular = *std::max_element(counts.begin(), counts.end());
+  std::ofstream output_file("neighbor.out", std::ios_base::app);
+  output_file << "Neighbor info at step " << step << ": "
+              << "radial(max=" << paramb.MN_radial << ",actual=" << radial
+              << "), angular(max=" << paramb.MN_angular << ",actual=" << angular << ")."
+              << std::endl;
+}
 
 NEP::NEP(const Partition& partition, const char* file_potential, const RunInput& run_input)
 {
@@ -686,24 +735,20 @@ void NEP::compute_partition(int p, const LocalPartition& part, const Box& box, f
   NEP_Data& data = nep_data_[p];
   const AtomArrays& atoms = part.atoms;
   const PartitionNeighbors& neighbors = part.neighbors;
-  const int num_owned = part.layout.num_owned();
-  const int num_centers = part.layout.num_centers();
-  const size_t local_stride = atoms.position_stride();
-  const size_t result_stride = atoms.result_stride();
-  const size_t center_stride = data.NN_radial.size();
-  const int center_blocks = (num_centers - 1) / 64 + 1;
-  const int owned_blocks = (num_owned - 1) / 64 + 1;
+  const auto layout = ManyBodyLayout::local(part, data.NN_radial.size());
+  const int center_blocks = (layout.centers - 1) / 64 + 1;
+  const int owned_blocks = (layout.owned - 1) / 64 + 1;
 
-  gpu_find_nep_neighbors_large_box<<<center_blocks, 64, 0, part.stream>>>(
+  gpu_find_nep_neighbors_large_box<<<center_blocks, 64, 0, layout.stream>>>(
     paramb_,
-    num_centers,
+    layout.centers,
     neighbors.stride(),
-    center_stride,
+    layout.center_stride,
     box,
     atoms.type.data(),
     atoms.position.data(),
-    atoms.position.data() + local_stride,
-    atoms.position.data() + local_stride * 2,
+    atoms.position.data() + layout.position_stride,
+    atoms.position.data() + layout.position_stride * 2,
     neighbors.NN.data(),
     neighbors.NL.data(),
     data.NN_radial.data(),
@@ -715,16 +760,16 @@ void NEP::compute_partition(int p, const LocalPartition& part, const Box& box, f
   GPU_CHECK_KERNEL
 
   if (part.single_partition) {
-    check_nep_neighbors(data.neighbor_error, part.stream);
-    write_nep_neighbor_info(paramb_, num_centers, data.NN_radial, data.NN_angular, false);
+    check_nep_neighbors(data.neighbor_error, layout.stream);
+    write_nep_neighbor_info(paramb_, layout.centers, data.NN_radial, data.NN_angular, false);
   }
 
-  find_descriptor<use_temperature><<<center_blocks, 64, 0, part.stream>>>(
+  find_descriptor<use_temperature><<<center_blocks, 64, 0, layout.stream>>>(
     temperature,
     paramb_,
     annmb_[p],
-    center_stride,
-    num_centers,
+    layout.center_stride,
+    layout.centers,
     box,
     data.NN_radial.data(),
     data.NL_radial.data(),
@@ -732,45 +777,45 @@ void NEP::compute_partition(int p, const LocalPartition& part, const Box& box, f
     data.NL_angular.data(),
     atoms.type.data(),
     atoms.position.data(),
-    atoms.position.data() + local_stride,
-    atoms.position.data() + local_stride * 2,
+    atoms.position.data() + layout.position_stride,
+    atoms.position.data() + layout.position_stride * 2,
     atoms.potential.data(),
     data.Fp.data(),
     data.sum_fxyz.data());
   GPU_CHECK_KERNEL
 
-  find_force_radial<<<owned_blocks, 64, 0, part.stream>>>(
+  find_force_radial<<<owned_blocks, 64, 0, layout.stream>>>(
     paramb_,
     annmb_[p],
-    center_stride,
-    result_stride,
-    num_owned,
+    layout.center_stride,
+    layout.result_stride,
+    layout.owned,
     box,
     data.NN_radial.data(),
     data.NL_radial.data(),
     atoms.type.data(),
     atoms.position.data(),
-    atoms.position.data() + local_stride,
-    atoms.position.data() + local_stride * 2,
+    atoms.position.data() + layout.position_stride,
+    atoms.position.data() + layout.position_stride * 2,
     data.Fp.data(),
     atoms.force.data(),
-    atoms.force.data() + result_stride,
-    atoms.force.data() + result_stride * 2,
+    atoms.force.data() + layout.result_stride,
+    atoms.force.data() + layout.result_stride * 2,
     atoms.virial.data());
   GPU_CHECK_KERNEL
 
-  find_partial_force_angular<<<center_blocks, 64, 0, part.stream>>>(
+  find_partial_force_angular<<<center_blocks, 64, 0, layout.stream>>>(
     paramb_,
     annmb_[p],
-    center_stride,
-    num_centers,
+    layout.center_stride,
+    layout.centers,
     box,
     data.NN_angular.data(),
     data.NL_angular.data(),
     atoms.type.data(),
     atoms.position.data(),
-    atoms.position.data() + local_stride,
-    atoms.position.data() + local_stride * 2,
+    atoms.position.data() + layout.position_stride,
+    atoms.position.data() + layout.position_stride * 2,
     data.Fp.data(),
     data.sum_fxyz.data(),
     data.f12x.data(),
@@ -779,7 +824,7 @@ void NEP::compute_partition(int p, const LocalPartition& part, const Box& box, f
   GPU_CHECK_KERNEL
 
   find_properties_many_body(
-    {num_owned, num_centers, center_stride, local_stride, result_stride, part.stream},
+    layout,
     box,
     data.NN_angular.data(),
     data.NL_angular.data(),
@@ -791,22 +836,146 @@ void NEP::compute_partition(int p, const LocalPartition& part, const Box& box, f
     atoms.virial);
 
   if (zbl_.enabled) {
-    find_force_ZBL<<<owned_blocks, 64, 0, part.stream>>>(
+    find_force_ZBL<<<owned_blocks, 64, 0, layout.stream>>>(
       paramb_,
-      center_stride,
-      result_stride,
+      layout.center_stride,
+      layout.result_stride,
       zbl_,
-      num_owned,
+      layout.owned,
       box,
       data.NN_angular.data(),
       data.NL_angular.data(),
       atoms.type.data(),
       atoms.position.data(),
-      atoms.position.data() + local_stride,
-      atoms.position.data() + local_stride * 2,
+      atoms.position.data() + layout.position_stride,
+      atoms.position.data() + layout.position_stride * 2,
       atoms.force.data(),
-      atoms.force.data() + result_stride,
-      atoms.force.data() + result_stride * 2,
+      atoms.force.data() + layout.result_stride,
+      atoms.force.data() + layout.result_stride * 2,
+      atoms.virial.data(),
+      atoms.potential.data());
+    GPU_CHECK_KERNEL
+  }
+}
+
+void NEP::compute_small_box(
+  int p, const AtomArrays& atoms, const Box& box, int N, float temperature)
+{
+  auto& small = small_box_;
+  auto& data = nep_data_[p];
+  const auto& annmb = annmb_[p];
+  NEP_Expanded_Box ebox;
+  get_nep_expanded_box(N, paramb_.rc_radial_max, box, ebox);
+
+  const int BLOCK_SIZE = 64;
+  const int grid_size = (N - 1) / BLOCK_SIZE + 1;
+
+  const size_t size_x12 = get_nep_plane_size(N, paramb_.MN_radial, paramb_.MN_angular);
+  if (small.NN_radial.size() != static_cast<size_t>(N)) {
+    small.NN_radial.resize(N);
+    small.NL_radial.resize(size_x12);
+    small.NN_angular.resize(N);
+    small.NL_angular.resize(size_x12);
+    small.r12.resize(size_x12 * 6);
+  }
+  data.reserve_descriptors(N, paramb_, annmb.dim);
+
+  gpu_find_nep_neighbors_small_box<<<grid_size, BLOCK_SIZE>>>(
+    paramb_,
+    N,
+    box,
+    ebox,
+    atoms.type.data(),
+    atoms.position.data(),
+    atoms.position.data() + N,
+    atoms.position.data() + N * 2,
+    small.NN_radial.data(),
+    small.NL_radial.data(),
+    small.NN_angular.data(),
+    small.NL_angular.data(),
+    small.r12.data(),
+    small.r12.data() + size_x12,
+    small.r12.data() + size_x12 * 2,
+    small.r12.data() + size_x12 * 3,
+    small.r12.data() + size_x12 * 4,
+    small.r12.data() + size_x12 * 5,
+    data.neighbor_error.data());
+  GPU_CHECK_KERNEL
+  check_nep_neighbors(data.neighbor_error);
+
+  write_nep_neighbor_info(paramb_, N, small.NN_radial, small.NN_angular, true);
+
+  find_descriptor_small_box<<<grid_size, BLOCK_SIZE>>>(
+    temperature,
+    paramb_,
+    annmb,
+    N,
+    small.NN_radial.data(),
+    small.NL_radial.data(),
+    small.NN_angular.data(),
+    small.NL_angular.data(),
+    atoms.type.data(),
+    small.r12.data(),
+    small.r12.data() + size_x12,
+    small.r12.data() + size_x12 * 2,
+    small.r12.data() + size_x12 * 3,
+    small.r12.data() + size_x12 * 4,
+    small.r12.data() + size_x12 * 5,
+    atoms.potential.data(),
+    data.Fp.data(),
+    atoms.virial.data(),
+    data.sum_fxyz.data());
+  GPU_CHECK_KERNEL
+
+  find_force_radial_small_box<<<grid_size, BLOCK_SIZE>>>(
+    paramb_,
+    annmb,
+    N,
+    small.NN_radial.data(),
+    small.NL_radial.data(),
+    atoms.type.data(),
+    small.r12.data(),
+    small.r12.data() + size_x12,
+    small.r12.data() + size_x12 * 2,
+    data.Fp.data(),
+    atoms.force.data(),
+    atoms.force.data() + N,
+    atoms.force.data() + N * 2,
+    atoms.virial.data());
+  GPU_CHECK_KERNEL
+
+  find_force_angular_small_box<<<grid_size, BLOCK_SIZE>>>(
+    paramb_,
+    annmb,
+    N,
+    small.NN_angular.data(),
+    small.NL_angular.data(),
+    atoms.type.data(),
+    small.r12.data() + size_x12 * 3,
+    small.r12.data() + size_x12 * 4,
+    small.r12.data() + size_x12 * 5,
+    data.Fp.data(),
+    data.sum_fxyz.data(),
+    atoms.force.data(),
+    atoms.force.data() + N,
+    atoms.force.data() + N * 2,
+    atoms.virial.data());
+  GPU_CHECK_KERNEL
+
+  if (zbl_.enabled) {
+    find_force_ZBL_small_box<<<grid_size, BLOCK_SIZE>>>(
+      paramb_,
+      N,
+      zbl_,
+      small.NN_angular.data(),
+      small.NL_angular.data(),
+      atoms.type.data(),
+      small.r12.data() + size_x12 * 3,
+      small.r12.data() + size_x12 * 4,
+      small.r12.data() + size_x12 * 5,
+      atoms.force.data(),
+      atoms.force.data() + N,
+      atoms.force.data() + N * 2,
       atoms.virial.data(),
       atoms.potential.data());
     GPU_CHECK_KERNEL
@@ -827,19 +996,7 @@ void NEP::compute_local(
 {
   const AtomArrays& atoms = local.atoms;
   if (local.direct) {
-    small_box_.compute(
-      paramb_,
-      annmb_[p],
-      zbl_,
-      nep_data_[p],
-      num_atoms,
-      temperature,
-      box,
-      atoms.type,
-      atoms.position,
-      atoms.potential,
-      atoms.force,
-      atoms.virial);
+    compute_small_box(p, atoms, box, num_atoms, temperature);
   } else {
     const size_t capacity = nep_data_[p].NN_radial.size();
     const size_t centers = local.layout.num_centers();

@@ -172,7 +172,7 @@ private:
     size_t candidate_stride,
     const int* NN,
     const int* NL,
-    int partition);
+    bool partitioned);
   void compute_bec(const View& view, const Box& box);
   void compute_real_space(const View& view, const Box& box);
   void compute_forces(const View& view, const Box& box);

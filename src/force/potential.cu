@@ -21,6 +21,7 @@ Major contributors:
   Hekai Bu: Binary search for reverse neighbors in the single-precision force kernel.
 ------------------------------------------------------------------------------*/
 
+#include "force/partition/partition.cuh"
 #include "potential.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -290,6 +291,18 @@ void Potential::find_properties_many_body(
     position_per_atom,
     force_per_atom,
     virial_per_atom);
+}
+
+Potential::ManyBodyLayout
+Potential::ManyBodyLayout::local(const LocalPartition& part, size_t center_stride)
+{
+  return {
+    part.layout.num_owned(),
+    part.layout.num_centers(),
+    center_stride,
+    part.atoms.position_stride(),
+    part.atoms.result_stride(),
+    part.stream};
 }
 
 void Potential::find_properties_many_body(

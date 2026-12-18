@@ -68,9 +68,11 @@ int main()
       GPU_Vector<float> d(n);
       const AtomArrays atoms{type, position, e, f, w};
       int axis = 0;
-      partition.evaluate_staged(n, box, atoms, axis, {3.0, 2}, [&](Partition::Step& step) {
+      {
+        Partition::Step step(partition, n, box, atoms, axis, {3.0, 2});
         Partition::Field amplitude, dc;
-        step.for_each_local([&](int p, const LocalPartition& part) {
+        for (int p = step.first_local(); p >= 0; p = step.next_local(p)) {
+          const auto part = step.local(p);
           const int owned = part.layout.num_owned();
           if (!source[p].size()) {
             source[p].resize(owned);
@@ -79,11 +81,13 @@ int main()
           amplitude.bind(p, source[p]);
           dc.bind(p, gradient[p]);
           source[p].fill_async(value, part.stream);
-        });
+        }
         solver.find_force(
           step, box, axis, para, fields, amplitude, dc, false, PPPMChannel::Dispersion);
         step.gather_owned(dc, d);
-      });
+        partition.set_device(0);
+        step.collect();
+      }
       std::vector<double> pe(n), force(3 * n), tensor(9 * n);
       std::vector<float> grad(n);
       e.copy_to_host(pe.data());

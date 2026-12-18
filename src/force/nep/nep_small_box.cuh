@@ -14,7 +14,7 @@
 */
 
 #include "model/box.cuh"
-#include "nep_common.cuh"
+#include "nep.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"

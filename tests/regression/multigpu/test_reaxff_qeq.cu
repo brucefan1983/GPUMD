@@ -59,7 +59,9 @@ static void check_sparse_exchange()
       xyz[1 - outer] += 2 * depth - 1;
       g.x.copy_from_host(xyz);
       test.outer = outer;
-      partition.evaluate_fields(2, a.box, g.arrays(), direction, {1., depth}, test);
+      Partition::Step step(partition, 2, a.box, g.arrays(), direction, {1., depth});
+      test(step);
+      partition.set_device(0);
     }
   puts("Sparse QEq exchange: PASS");
 }
@@ -192,7 +194,9 @@ static void run(const std::string& name, int parts, bool emulate, int warm, int 
               gpuMemcpyDeviceToHost));
         } else {
           auto t = Clock::now();
-          partition.evaluate_fields(n, sample.box, g.arrays(), direction, {rc, 1}, split);
+          Partition::Step step(partition, n, sample.box, g.arrays(), direction, {rc, 1});
+          split(step);
+          partition.set_device(0);
           if (k >= warm)
             usp += elapsed(t);
         }

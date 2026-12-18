@@ -14,7 +14,7 @@
 */
 // Zheyong Fan: distributed FFT transpose checks.
 
-#include "force/partition/fft_transpose.cuh"
+#include "force/partition/distributed_fft.cuh"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>

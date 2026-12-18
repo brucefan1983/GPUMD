@@ -19,5 +19,13 @@
 struct Tersoff_Data : ManyBodyData {
   GPU_Vector<double> b, bp;
 
-  void find_neighbors(const LocalPartition& local, const Box& box, double rc);
+  void find_neighbors(const LocalPartition& local, const Box& box, double rc)
+  {
+    const size_t slots = local.neighbors.NL.size();
+    if (b.size() < slots) {
+      b.resize(slots);
+      bp.resize(slots);
+    }
+    ManyBodyData::find_neighbors(local, box, rc);
+  }
 };

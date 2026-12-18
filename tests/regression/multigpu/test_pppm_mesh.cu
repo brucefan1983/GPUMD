@@ -339,9 +339,11 @@ void check(int count, int axis, int fields, bool emulate)
         xyz[i] += i == 0 ? length : -length;
     }
     position.copy_from_host(xyz.data());
-    partition.evaluate_staged(n, box, atoms, direction, {6.0, 2}, [&](Partition::Step& step) {
+    {
+      Partition::Step step(partition, n, box, atoms, direction, {6.0, 2});
       Partition::Field local_charge, local_output;
-      step.for_each_local([&](int p, const LocalPartition& part) {
+      for (int p = step.first_local(); p >= 0; p = step.next_local(p)) {
+        const auto part = step.local(p);
         const int owned = part.layout.num_owned();
         if (!charge[p].size()) {
           charge[p].resize(n + 1);
@@ -354,7 +356,7 @@ void check(int count, int axis, int fields, bool emulate)
         set_charges<<<(owned + 63) / 64, 64, 0, part.stream>>>(
           owned, part.atoms.type.data(), charge[p].data());
         GPU_CHECK_KERNEL
-      });
+      }
       map.assign(step, layout, box, fields, local_charge, neutralize);
       fft.prepare(layout, emulate);
       for (int p = 0; p < count; ++p) {
@@ -377,7 +379,8 @@ void check(int count, int axis, int fields, bool emulate)
       int remote = 0;
       double sum = 0;
       std::vector<int> seen(n, 0);
-      step.for_each_local([&](int p, const LocalPartition& part) {
+      for (int p = step.first_local(); p >= 0; p = step.next_local(p)) {
+        const auto part = step.local(p);
         CHECK(gpuStreamSynchronize(part.stream));
         const int owned = part.layout.num_owned();
         std::vector<int> ids(owned);
@@ -413,7 +416,7 @@ void check(int count, int axis, int fields, bool emulate)
           for (int d = 0; d < fields; ++d)
             assert(result[i * fields + d] == sentinel);
         }
-      });
+      }
       for (int v : seen)
         assert(v == 1);
       assert(remote > 0);
@@ -422,7 +425,9 @@ void check(int count, int axis, int fields, bool emulate)
         error.adjoint = std::max(error.adjoint, residual / std::max(1.0, ref.scale[d]));
       }
       assert(sum == (neutralize ? 0.0 : n * (n + 1) / 2.0));
-    });
+      partition.set_device(0);
+      step.collect();
+    }
   }
   const bool ok =
     error.point < 1.e-5 && error.charge < 5.e-7 && error.field < 1.e-5 && error.adjoint < 1.e-6;

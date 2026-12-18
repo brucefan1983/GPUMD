@@ -32,14 +32,14 @@ SRC = Path(__file__).resolve().parents[3] / 'src'
 CELLS = ('force/partition/cell_list', 'utilities/gpu_scan')
 ATOMS = CELLS + ('force/partition/partition', 'force/partition/neighbors',
                  'force/partition/transfer', 'model/box', 'force/neighbor')
-FFT = ('force/partition/fft_transpose', 'force/partition/distributed_fft')
+FFT = ('force/partition/distributed_fft',)
 SOLVER = ATOMS + FFT + ('force/pppm',)
 UNITS = {
     'partition_transfer': (('force/partition/transfer',), 'Partition transfer: PASS'),
     'partition_cell_list': (CELLS, 'Partition cell lists: PASS'),
     'atom_partitioner': (ATOMS, 'Atom partitioner: PASS'),
     'partition_executor': (ATOMS, 'Partition: PASS'),
-    'fft_transpose': (('force/partition/fft_transpose',), 'FFT slab layout and exact transpose: PASS'),
+    'fft_transpose': (FFT, 'FFT slab layout and exact transpose: PASS'),
     'distributed_fft': (FFT, 'Distributed 3D FFT: PASS'),
     'pppm_mesh': (SOLVER, 'PPPM interpolation, adjoint identity and FFT round trip: PASS'),
     'pppm_spectrum': (SOLVER,
