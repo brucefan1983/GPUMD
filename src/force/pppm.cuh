@@ -49,6 +49,14 @@ public:
     float potential_factor; // K_C_SP / N
     float b[3][3];          // b-vectors in reciprocal space
     float two_pi_over_K[3]; // 2 * pi ./ K
+
+    bool update_mesh(const Box& box, double mesh_spacing);
+    void print_mesh(const Box& box, double mesh_spacing, const char* label) const;
+    void print_force_error(
+      int number_of_charges,
+      const Box& box,
+      const GPU_Vector<float>& charge,
+      const char* label) const;
   };
 
 private:
@@ -68,8 +76,6 @@ private:
   bool plan_virial_initialized_ = false;
   void destroy_plans();
   void allocate_memory();
-  void find_para(const int N, const Box& box);
-  void print_mesh(const int number_of_charges, const Box& box, const GPU_Vector<float>& charge);
 
   bool need_peratom_virial_ = false;
   GPU_Vector<gpufftComplex> mesh_virial_;
