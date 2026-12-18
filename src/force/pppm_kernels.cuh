@@ -13,6 +13,11 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+/*----------------------------------------------------------------------------80
+Major contributors:
+  Zheyong Fan: Initial implementation.
+------------------------------------------------------------------------------*/
+
 #pragma once
 #include "pppm.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -41,15 +46,20 @@ __device__ inline float sinc(const float x)
 }
 
 struct PPPMMode {
-  float kx, ky, kz, ksq, G;
+  float kx, ky, kz, G;
 };
 
 struct DispersionMode {
-  float kx, ky, kz, G, H;
+  float G, H;
 };
 
-__device__ inline PPPMMode
-pppm_mode(const PPPM::Para& para, int x, int y, int z, DispersionMode* dispersion = nullptr)
+__device__ inline PPPMMode pppm_mode(
+  const PPPM::Para& para,
+  int x,
+  int y,
+  int z,
+  DispersionMode* dispersion = nullptr,
+  bool has_charge = true)
 {
   int nk[3] = {x, y, z};
   // Eqs. (2.25) and (2.26) in V. Ballenegger, J. J. Cerda, and C. Holm, JCTC 8, 936 (2012)
@@ -77,7 +87,7 @@ pppm_mode(const PPPM::Para& para, int x, int y, int z, DispersionMode* dispersio
 
   // Eqs. (2.25) in V. Ballenegger, J. J. Cerda, and C. Holm, JCTC 8, 936 (2012)
   float G_opt = 0.0f;
-  if (ksq != 0.0f) {
+  if (has_charge && ksq != 0.0f) {
     G_opt = numerator * para.two_pi_over_V / ksq * exp(-ksq * para.alpha_factor);
     G_opt /= denominator[0] * denominator[1] * denominator[2];
   }
@@ -96,13 +106,10 @@ pppm_mode(const PPPM::Para& para, int x, int y, int z, DispersionMode* dispersio
     const double exp_b2 = exp(-b2);
     const double E = exp_b2 - sqrt_pi * b * erfc(b);
     const double B = exp_b2 - 2.0 * b2 * E;
-    dispersion->kx = kx;
-    dispersion->ky = ky;
-    dispersion->kz = kz;
     dispersion->G = -prefactor * alpha * alpha * alpha * B / 12.0;
     dispersion->H = ksq == 0.0f ? 0.0f : -prefactor * alpha * E / 8.0;
   }
-  return {kx, ky, kz, ksq, G_opt};
+  return {kx, ky, kz, G_opt};
 }
 
 // Appendix E in M. Deserno and C. Holm, JCP 109, 7678 (1998)
@@ -127,4 +134,51 @@ __device__ inline void pppm_weights(float dx, float dy, float dz, float* Wx, flo
       W_coeff[d][0];
   }
 }
+
+__device__ inline int get_index_within_mesh(const int K, const int n)
+{
+  int y = n;
+  if (n >= K) {
+    y = n - K;
+  } else if (n < 0) {
+    y = n + K;
+  }
+  return y;
+}
+
+void __global__ ik_times_mesh_times_G(
+  const PPPM::Para para,
+  const float* g_kx,
+  const float* g_ky,
+  const float* g_kz,
+  const float* g_G,
+  const gpufftComplex* g_mesh_fft,
+  gpufftComplex* g_mesh_fft_x,
+  gpufftComplex* g_mesh_fft_y,
+  gpufftComplex* g_mesh_fft_z)
+{
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n < para.K0K1K2) {
+    const float kx = g_kx[n];
+    const float ky = g_ky[n];
+    const float kz = g_kz[n];
+    const float G = g_G[n];
+    gpufftComplex mesh_fft = g_mesh_fft[n];
+    g_mesh_fft_x[n] = {mesh_fft.y * kx * G, -mesh_fft.x * kx * G};
+    g_mesh_fft_y[n] = {mesh_fft.y * ky * G, -mesh_fft.x * ky * G};
+    g_mesh_fft_z[n] = {mesh_fft.y * kz * G, -mesh_fft.x * kz * G};
+  }
+}
+
+void __global__ find_mesh_G(
+  const PPPM::Para para, const float* g_G, const gpufftComplex* g_mesh, gpufftComplex* g_mesh_G)
+{
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n < para.K0K1K2) {
+    const float G = g_G[n];
+    gpufftComplex mesh = g_mesh[n];
+    g_mesh_G[n] = {mesh.x * G, mesh.y * G};
+  }
+}
+
 } // namespace

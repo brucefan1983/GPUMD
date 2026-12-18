@@ -28,6 +28,8 @@ Major contributors:
 #include "adp.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <climits>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <string>
@@ -35,15 +37,20 @@ Major contributors:
 
 #define BLOCK_SIZE_FORCE 128
 
-static void read_spline(std::istream& input, int n, double dx, std::vector<double4>& table)
+static void read_spline(
+  std::istream& input, const char* filename, int n, double dx, std::vector<double4>& table)
 {
-  std::vector<double> y(n), s(n);
-  for (double& value : y) {
-    if (!(input >> value)) {
-      PRINT_INPUT_ERROR("Reading error for ADP potential table.");
+  std::vector<double> y;
+  for (int i = 0; i < n; ++i) {
+    double value;
+    if (!(input >> value) || !std::isfinite(value)) {
+      PRINT_INPUT_ERROR(
+        ("Invalid ADP spline value at point " + std::to_string(i + 1) + " in " + filename).c_str());
     }
+    y.push_back(value);
   }
 
+  std::vector<double> s(n);
   s[0] = y[1] - y[0];
   if (n >= 3)
     s[1] = 0.5 * (y[2] - y[0]);
@@ -76,42 +83,48 @@ ADP::ADP(Partition& partition, int direction, const char* filename, int num_type
 
   std::ifstream input(filename);
   if (!input) {
-    PRINT_INPUT_ERROR("Cannot open ADP potential file.");
+    PRINT_INPUT_ERROR((std::string("Cannot open ADP potential file ") + filename).c_str());
   }
+
   std::string line;
   for (int i = 0; i < 3; ++i)
     std::getline(input, line);
 
   int elements;
   if (!(input >> elements) || elements < 1 || elements != num_types) {
-    PRINT_INPUT_ERROR("Incorrect number of elements for ADP.");
+    PRINT_INPUT_ERROR((std::string("Incorrect number of ADP elements in ") + filename).c_str());
   }
   printf("Use %d-element ADP potential with element(s): ", elements);
   for (int i = 0; i < elements; ++i) {
     std::string symbol;
-    input >> symbol;
+    if (!(input >> symbol)) {
+      PRINT_INPUT_ERROR((std::string("Missing ADP element in ") + filename).c_str());
+    }
     printf("%s ", symbol.c_str());
   }
   printf("\n");
 
+  const long long num_pairs = elements * (elements + 1LL) / 2;
   if (
     !(input >> nrho_ >> drho_ >> nr_ >> dr_ >> rc) || nrho_ < 2 || nr_ < 2 || drho_ <= 0.0 ||
-    dr_ <= 0.0 || rc <= 0.0) {
-    PRINT_INPUT_ERROR("Invalid ADP potential grid.");
+    dr_ <= 0.0 || rc <= 0.0 || elements > INT_MAX / nrho_ || num_pairs > INT_MAX / nr_) {
+    PRINT_INPUT_ERROR((std::string("Invalid ADP potential grid in ") + filename).c_str());
   }
 
   std::vector<double4> F_rho, rho_r, phi_r, u_r, w_r;
   for (int i = 0; i < elements; ++i) {
     std::string field;
-    for (int j = 0; j < 4; ++j)
-      input >> field;
-    read_spline(input, nrho_, drho_, F_rho);
-    read_spline(input, nr_, dr_, rho_r);
+    for (int j = 0; j < 4; ++j) {
+      if (!(input >> field)) {
+        PRINT_INPUT_ERROR((std::string("Missing ADP element data in ") + filename).c_str());
+      }
+    }
+    read_spline(input, filename, nrho_, drho_, F_rho);
+    read_spline(input, filename, nr_, dr_, rho_r);
   }
-  const int num_pairs = elements * (elements + 1) / 2;
   for (auto* table : {&phi_r, &u_r, &w_r}) {
     for (int i = 0; i < num_pairs; ++i)
-      read_spline(input, nr_, dr_, *table);
+      read_spline(input, filename, nr_, dr_, *table);
   }
 
   for (int p = 0; p < partition.num_partitions(); ++p) {
@@ -472,7 +485,7 @@ static __global__ void find_force_adp_step2(
                           2.0 * lambda2_xz * delx * delz + 2.0 * lambda2_yz * dely * delz;
     const double nu2 = lambda2_xx + lambda2_yy + lambda2_zz;
     const double incoming_radial =
-      (-(0.5 * phi_deriv + Fp2 * rho2_deriv) + trmu2 * u_deriv - w_deriv * trlam2) * inv_r +
+      (-fma(0.5, phi_deriv, Fp2 * rho2_deriv) + trmu2 * u_deriv - w_deriv * trlam2) * inv_r +
       (nu2 / 3.0) * w_scale;
     const double incoming_fx =
       incoming_radial * delx + u_val * mu2_x -

@@ -81,7 +81,10 @@ def run_suite(baseline, output, work, arch, jobs):
         obj = work / (algorithm + '.o')
         with (output / (algorithm + '.build.log')).open('w') as log:
             if from_master:
-                for path in (source, source.with_suffix('.cuh')):
+                paths = [source, source.with_suffix('.cuh')]
+                if source.name == 'pppm.cu':
+                    paths.append(source.with_name('pppm_kernels.cuh'))
+                for path in paths:
                     target = original / path.name
                     shutil.copyfile(path, target)
                     log.write(f'{hashlib.sha256(target.read_bytes()).hexdigest()}  {path}\n')

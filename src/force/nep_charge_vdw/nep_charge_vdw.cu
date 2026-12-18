@@ -23,7 +23,6 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "force/ewald_kernels.cuh"
 #include "force/ewald_partition.cuh"
 #include "force/neighbor.cuh"
 #include "force/pppm_partition.cuh"
@@ -292,8 +291,11 @@ NEP_Charge_VDW::NEP_Charge_VDW(
   if (use_pppm_) {
     pppm_.initialize(
       charge_para_.alpha, paramb_.has_charge, check_need_peratom_virial(run_input), pppm_spacing_);
-  } else if (paramb_.has_charge) {
-    ewald_.initialize(charge_para_.alpha);
+  } else {
+    if (paramb_.has_charge) {
+      ewald_.initialize(charge_para_.alpha);
+    }
+    ewald_vdw_.initialize(charge_para_.alpha);
   }
   if (paramb_.has_charge) {
     check_need_bec(run_input);
@@ -397,33 +399,6 @@ void NEP_Charge_VDW::load_parameters(
   data.energy_reference.resize(model.energy_reference.size());
   data.energy_reference.copy_from_host(model.energy_reference.data());
   ann.energy_reference = data.energy_reference.data();
-}
-
-void NEP_Charge_VDW::find_k_and_G(const double* box)
-{
-  // Alpha is fixed by the model; only a change in the physical box requires an update.
-  if (num_kpoints_ > 0 && std::equal(box, box + 9, kpoint_box_)) {
-    return;
-  }
-
-  KPoints table;
-  make_dispersion_table(box, charge_para_.alpha, table);
-  num_kpoints_ = static_cast<int>(table.x.size());
-  if (num_kpoints_ > static_cast<int>(nep_data.kx.size())) {
-    nep_data.kx.resize(num_kpoints_);
-    nep_data.ky.resize(num_kpoints_);
-    nep_data.kz.resize(num_kpoints_);
-    nep_data.G_vdw.resize(num_kpoints_);
-    nep_data.G_vdw_virial.resize(num_kpoints_);
-    nep_data.S_real.resize(num_kpoints_);
-    nep_data.S_imag.resize(num_kpoints_);
-  }
-  nep_data.kx.copy_from_host(table.x.data(), num_kpoints_);
-  nep_data.ky.copy_from_host(table.y.data(), num_kpoints_);
-  nep_data.kz.copy_from_host(table.z.data(), num_kpoints_);
-  nep_data.G_vdw.copy_from_host(table.g.data(), num_kpoints_);
-  nep_data.G_vdw_virial.copy_from_host(table.h.data(), num_kpoints_);
-  std::copy(box, box + 9, kpoint_box_);
 }
 
 template <>
@@ -1200,52 +1175,6 @@ static __global__ void find_charge_self_energy(
   }
 }
 
-void NEP_Charge_VDW::find_force_vdw(
-  const int N,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
-{
-  find_structure_factor<<<(num_kpoints_ - 1) / 64 + 1, 64>>>(
-    num_kpoints_,
-    N,
-    nep_data.C6.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    nep_data.kx.data(),
-    nep_data.ky.data(),
-    nep_data.kz.data(),
-    nep_data.S_real.data(),
-    nep_data.S_imag.data());
-  GPU_CHECK_KERNEL
-
-  find_force_vdw_reciprocal_space<false><<<(N - 1) / 64 + 1, 64>>>(
-    N,
-    num_kpoints_,
-    charge_para_.alpha,
-    nep_data.C6.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    nep_data.kx.data(),
-    nep_data.ky.data(),
-    nep_data.kz.data(),
-    nep_data.G_vdw.data(),
-    nep_data.G_vdw_virial.data(),
-    nep_data.S_real.data(),
-    nep_data.S_imag.data(),
-    EwaldOutput{
-      nep_data.D_C6.data(),
-      force_per_atom.data(),
-      virial_per_atom.data(),
-      potential_per_atom.data()},
-    nullptr,
-    false);
-  GPU_CHECK_KERNEL
-}
-
 void NEP_Charge_VDW::find_force_kspace(
   const int N,
   const Box& box,
@@ -1292,8 +1221,15 @@ void NEP_Charge_VDW::find_force_kspace(
         virial_per_atom,
         potential_per_atom);
     }
-    find_k_and_G(box.cpu_h);
-    find_force_vdw(N, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+    ewald_vdw_.find_force(
+      N,
+      box.cpu_h,
+      nep_data.C6,
+      position_per_atom,
+      nep_data.D_C6,
+      force_per_atom,
+      virial_per_atom,
+      potential_per_atom);
   }
 
   if (paramb_.has_charge) {

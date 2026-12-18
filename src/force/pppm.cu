@@ -90,17 +90,6 @@ void __global__ set_mesh_to_zero(const PPPM::Para para, gpufftComplex* g_mesh)
   }
 }
 
-__device__ inline int get_index_within_mesh(const int K, const int n)
-{
-  int y = n;
-  if (n >= K) {
-    y = n - K;
-  } else if (n < 0) {
-    y = n + K;
-  }
-  return y;
-}
-
 __global__ void find_mesh(
   const int N,
   const PPPM::Para para,
@@ -123,13 +112,8 @@ __global__ void find_mesh(
     const int ix = int(sx + 0.5f); // can be 0, ..., K[0]
     const int iy = int(sy + 0.5f); // can be 0, ..., K[1]
     const int iz = int(sz + 0.5f); // can be 0, ..., K[2]
-    const float dx = sx - ix;      // (-0.5, 0.5)
-    const float dy = sy - iy;      // (-0.5, 0.5)
-    const float dz = sz - iz;      // (-0.5, 0.5)
-    float Wx[5] = {0.0f};
-    float Wy[5] = {0.0f};
-    float Wz[5] = {0.0f};
-    pppm_weights(dx, dy, dz, Wx, Wy, Wz);
+    float Wx[5], Wy[5], Wz[5];
+    pppm_weights(sx - ix, sy - iy, sz - iz, Wx, Wy, Wz);
     for (int n0 = -2; n0 <= 2; ++n0) {
       const int neighbor0 = get_index_within_mesh(para.K[0], ix + n0); // can be 0, ..., K[0]-1
       for (int n1 = -2; n1 <= 2; ++n1) {
@@ -142,41 +126,6 @@ __global__ void find_mesh(
         }
       }
     }
-  }
-}
-
-void __global__ ik_times_mesh_times_G(
-  const PPPM::Para para,
-  const float* g_kx,
-  const float* g_ky,
-  const float* g_kz,
-  const float* g_G,
-  const gpufftComplex* g_mesh_fft,
-  gpufftComplex* g_mesh_fft_x,
-  gpufftComplex* g_mesh_fft_y,
-  gpufftComplex* g_mesh_fft_z)
-{
-  const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < para.K0K1K2) {
-    const float kx = g_kx[n];
-    const float ky = g_ky[n];
-    const float kz = g_kz[n];
-    const float G = g_G[n];
-    gpufftComplex mesh_fft = g_mesh_fft[n];
-    g_mesh_fft_x[n] = {mesh_fft.y * kx * G, -mesh_fft.x * kx * G};
-    g_mesh_fft_y[n] = {mesh_fft.y * ky * G, -mesh_fft.x * ky * G};
-    g_mesh_fft_z[n] = {mesh_fft.y * kz * G, -mesh_fft.x * kz * G};
-  }
-}
-
-void __global__ find_mesh_G(
-  const PPPM::Para para, const float* g_G, const gpufftComplex* g_mesh, gpufftComplex* g_mesh_G)
-{
-  const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < para.K0K1K2) {
-    const float G = g_G[n];
-    gpufftComplex mesh = g_mesh[n];
-    g_mesh_G[n] = {mesh.x * G, mesh.y * G};
   }
 }
 
@@ -260,13 +209,8 @@ __global__ void find_force_from_field(
     const int ix = int(sx + 0.5f); // can be 0, ..., K[0]
     const int iy = int(sy + 0.5f); // can be 0, ..., K[1]
     const int iz = int(sz + 0.5f); // can be 0, ..., K[2]
-    const float dx = sx - ix;      // (-0.5, 0.5)
-    const float dy = sy - iy;      // (-0.5, 0.5)
-    const float dz = sz - iz;      // (-0.5, 0.5)
-    float Wx[5] = {0.0f};
-    float Wy[5] = {0.0f};
-    float Wz[5] = {0.0f};
-    pppm_weights(dx, dy, dz, Wx, Wy, Wz);
+    float Wx[5], Wy[5], Wz[5];
+    pppm_weights(sx - ix, sy - iy, sz - iz, Wx, Wy, Wz);
     float D_real = 0.0f;
     float E[3] = {0.0f, 0.0f, 0.0f};
     for (int n0 = -2; n0 <= 2; ++n0) {
@@ -328,13 +272,8 @@ __global__ void find_force_virial_potential_from_field(
     const int ix = int(sx + 0.5f); // can be 0, ..., K[0]
     const int iy = int(sy + 0.5f); // can be 0, ..., K[1]
     const int iz = int(sz + 0.5f); // can be 0, ..., K[2]
-    const float dx = sx - ix;      // (-0.5, 0.5)
-    const float dy = sy - iy;      // (-0.5, 0.5)
-    const float dz = sz - iz;      // (-0.5, 0.5)
-    float Wx[5] = {0.0f};
-    float Wy[5] = {0.0f};
-    float Wz[5] = {0.0f};
-    pppm_weights(dx, dy, dz, Wx, Wy, Wz);
+    float Wx[5], Wy[5], Wz[5];
+    pppm_weights(sx - ix, sy - iy, sz - iz, Wx, Wy, Wz);
     float D_real = 0.0f;
     float E[3] = {0.0f, 0.0f, 0.0f};
     float V[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
@@ -544,55 +483,54 @@ void PPPM::initialize(
   para_.alpha_factor = 0.25f / (para_.alpha * para_.alpha);
 }
 
-const PPPM::Para& PPPM::update_parameters(const int N, const Box& box)
+bool PPPM::Para::update_mesh(const Box& box, double mesh_spacing)
 {
-  if (N < 1)
-    PRINT_INPUT_ERROR("PPPM requires a positive atom count.");
   const float two_pi = 6.2831853f;
   const double volume = box.get_volume();
-  para_.two_pi_over_V = two_pi / volume;
+  two_pi_over_V = two_pi / volume;
   for (int d = 0; d < 3; ++d) {
     // The reciprocal vectors inside the cutoff sphere reach |m_d| = k_max |a_d| / (2 pi) along
     // b_d, so the number of mesh points follows the length of cell vector d.
-    const double required = box.get_cell_vector_length(d) / mesh_spacing_;
-    if (required > para_.K[d]) {
-      para_.K[d] = get_best_K(required);
+    const double required = box.get_cell_vector_length(d) / mesh_spacing;
+    if (required > K[d]) {
+      K[d] = get_best_K(required);
     }
-    para_.K_half[d] = para_.K[d] / 2;
-    para_.two_pi_over_K[d] = two_pi / para_.K[d];
+    K_half[d] = K[d] / 2;
+    two_pi_over_K[d] = two_pi / K[d];
   }
-  const double number_of_points = double(para_.K[0]) * para_.K[1] * para_.K[2];
+  const double number_of_points = double(K[0]) * K[1] * K[2];
   if (number_of_points > max_mesh_points) {
     PRINT_INPUT_ERROR("PPPM mesh is too large; increase spacing or reduce the box size.");
   }
-  para_.K0K1 = para_.K[0] * para_.K[1];
-  para_.K0K1K2 = static_cast<int>(number_of_points);
-  para_.potential_factor = K_C_SP / N;
+  const bool resized = number_of_points != K0K1K2;
+  K0K1 = K[0] * K[1];
+  K0K1K2 = static_cast<int>(number_of_points);
   for (int d = 0; d < 3; ++d) {
-    para_.b[0][d] = two_pi * (float)box.cpu_h[9 + d];
-    para_.b[1][d] = two_pi * (float)box.cpu_h[12 + d];
-    para_.b[2][d] = two_pi * (float)box.cpu_h[15 + d];
+    b[0][d] = two_pi * (float)box.cpu_h[9 + d];
+    b[1][d] = two_pi * (float)box.cpu_h[12 + d];
+    b[2][d] = two_pi * (float)box.cpu_h[15 + d];
   }
-  return para_;
+  return resized;
 }
 
-void PPPM::report_mesh_once(
-  const int number_of_charges, const Box& box, const GPU_Vector<float>& charge)
+void PPPM::Para::print_mesh(const Box& box, double mesh_spacing, const char* label) const
 {
-  if (mesh_reported_)
-    return;
-  mesh_reported_ = true;
-  const double volume = box.get_volume();
   printf(
-    "PPPM mesh: %d x %d x %d (target spacing %.17g A; actual spacing %.17g %.17g %.17g A).\n",
-    para_.K[0],
-    para_.K[1],
-    para_.K[2],
-    mesh_spacing_,
-    box.get_cell_vector_length(0) / para_.K[0],
-    box.get_cell_vector_length(1) / para_.K[1],
-    box.get_cell_vector_length(2) / para_.K[2]);
+    "%s mesh: %d x %d x %d (target spacing %.17g A; actual spacing %.17g %.17g %.17g A).\n",
+    label,
+    K[0],
+    K[1],
+    K[2],
+    mesh_spacing,
+    box.get_cell_vector_length(0) / K[0],
+    box.get_cell_vector_length(1) / K[1],
+    box.get_cell_vector_length(2) / K[2]);
+}
 
+void PPPM::Para::print_force_error(
+  int number_of_charges, const Box& box, const GPU_Vector<float>& charge, const char* label) const
+{
+  const double volume = box.get_volume();
   // Root-mean-square force error for ik differentiation and five-point charge assignment
   // with the optimal influence function, Eq. (38) of M. Deserno and C. Holm, JCP 109, 7694 (1998).
   // The coefficients are a_m^(5) of Table II therein.
@@ -612,11 +550,10 @@ void PPPM::report_mesh_once(
   for (const float q_i : q) {
     sum_of_squared_charges += double(q_i) * q_i;
   }
-  const double alpha = para_.alpha;
   double squared_error = 0.0;
   for (int d = 0; d < 3; ++d) {
     const double thickness = volume / box.get_area(d);
-    const double h_alpha = box.get_cell_vector_length(d) / para_.K[d] * alpha;
+    const double h_alpha = box.get_cell_vector_length(d) / K[d] * alpha;
     double sum = 0.0;
     for (int m = 0; m < 5; ++m) {
       sum += coefficients[m] * std::pow(h_alpha, 2 * m);
@@ -627,7 +564,26 @@ void PPPM::report_mesh_once(
       (thickness * thickness);
     squared_error += error * error;
   }
-  printf("PPPM force error estimate: %.3e eV/A.\n", std::sqrt(squared_error / 3.0));
+  printf("%s force error estimate: %.3e eV/A.\n", label, std::sqrt(squared_error / 3.0));
+}
+
+const PPPM::Para& PPPM::update_parameters(const int N, const Box& box)
+{
+  if (N < 1)
+    PRINT_INPUT_ERROR("PPPM requires a positive atom count.");
+  para_.update_mesh(box, mesh_spacing_);
+  para_.potential_factor = K_C_SP / N;
+  return para_;
+}
+
+void PPPM::report_mesh_once(
+  const int number_of_charges, const Box& box, const GPU_Vector<float>& charge)
+{
+  if (mesh_reported_)
+    return;
+  mesh_reported_ = true;
+  para_.print_mesh(box, mesh_spacing_, "PPPM");
+  para_.print_force_error(number_of_charges, box, charge, "PPPM");
 }
 
 void PPPM::find_force(
@@ -1484,17 +1440,25 @@ slab_mode(const PPPM::Para& para, int i, int axis, int na, int nc, int begin, Di
   const int c = i % nc;
   const int a = (i / nc) % na;
   const int b = begin + i / (nc * na);
-  return axis == 0 ? pppm_mode(para, c, a, b, mode)
-                   : (axis == 1 ? pppm_mode(para, b, c, a, mode) : pppm_mode(para, a, b, c, mode));
+  const bool charge = mode == nullptr;
+  return axis == 0 ? pppm_mode(para, c, a, b, mode, charge)
+                   : (axis == 1 ? pppm_mode(para, b, c, a, mode, charge)
+                                : pppm_mode(para, a, b, c, mode, charge));
 }
 
+struct CachedDispersion {
+  PPPMMode mode;
+  float H;
+};
+
 __global__ void cache_dispersion(
-  PPPM::Para para, int axis, int na, int nc, int begin, int count, DispersionMode* modes)
+  PPPM::Para para, int axis, int na, int nc, int begin, int count, CachedDispersion* modes)
 {
   for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < count; i += gridDim.x * blockDim.x) {
-    DispersionMode m;
-    slab_mode(para, i, axis, na, nc, begin, &m);
-    modes[i] = m;
+    DispersionMode dispersion;
+    auto mode = slab_mode(para, i, axis, na, nc, begin, &dispersion);
+    mode.G = dispersion.G;
+    modes[i] = {mode, dispersion.H};
   }
 }
 
@@ -1516,7 +1480,7 @@ __global__ void solve(
   int nc,
   int begin,
   int count,
-  const DispersionMode* modes,
+  const CachedDispersion* modes,
   const gpufftComplex* charge,
   gpufftComplex* output,
   double* partial)
@@ -1526,17 +1490,17 @@ __global__ void solve(
     PPPMMode m;
     float h;
     if (modes) {
-      const auto v = modes[i];
-      m = {v.kx, v.ky, v.kz, 0.0f, v.G};
-      h = v.H;
+      m = modes[i].mode;
+      h = modes[i].H;
     } else {
       m = slab_mode(para, i, axis, na, nc, begin, nullptr);
-      if (m.ksq == 0.0f) {
+      const float ksq = m.kx * m.kx + m.ky * m.ky + m.kz * m.kz;
+      if (ksq == 0.0f) {
         for (int f = 0; f < fields; ++f)
           output[f * count + i] = {0.0f, 0.0f};
         continue;
       }
-      h = 2.0f * para.alpha_factor + 2.0f / m.ksq;
+      h = 2.0f * para.alpha_factor + 2.0f / ksq;
     }
     const auto s = charge[i];
     const gpufftComplex phi = {m.G * s.x, m.G * s.y};
@@ -1575,7 +1539,7 @@ __global__ void solve(
 struct PPPMSpectrum::Workspace {
   int device;
   gpuEvent_t ready, done;
-  GPU_Vector<DispersionMode> modes;
+  GPU_Vector<CachedDispersion> modes;
   GPU_Vector<double> partial, result;
 };
 
