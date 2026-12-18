@@ -17,53 +17,11 @@
 #include "force/neighbor.cuh"
 #include "force/potential.cuh"
 #include "utilities/gpu_vector.cuh"
-#include <stdio.h>
-
-// ADP (Angular Dependent Potential) implementation
-// Reference: Y. Mishin et al., Acta Mater. 53, 4029 (2005)
 
 struct ADP_Data {
+  GPU_Vector<double4> F_rho, rho_r, phi_r, u_r, w_r;
+  GPU_Vector<double> Fp, mu, lambda;
   GPU_Vector<int> NN, NL;
-  GPU_Vector<double> Fp; // derivative of embedding function F'(rho)
-  GPU_Vector<double> mu; // dipole distortion terms (3 components per atom)
-  GPU_Vector<double>
-    lambda; // quadruple distortion terms (6 components per atom: xx,yy,zz,yz,xz,xy)
-
-  GPU_Vector<int> pair_index_map_g; // Lookup table for pair indices (size Nelements*Nelements)
-
-  // Tabulated functions from ADP file
-  int Nelements;
-  std::vector<std::string> elements_list;
-  int nrho;
-  double drho;
-  int nr;
-  double dr;
-  double rc;
-  double inv_drho = 0.0;
-  double inv_dr = 0.0;
-
-  // EAM-like functions
-  std::vector<double> F_rho; // embedding function F(rho)
-  std::vector<double> rho_r; // electron density function rho(r)
-  std::vector<double> phi_r; // pair potential r*phi(r)
-
-  // ADP-specific functions
-  std::vector<double> u_r; // u(r) function for dipole term
-  std::vector<double> w_r; // w(r) function for quadruple term
-
-  // Spline coefficients for interpolation
-  std::vector<double> F_rho_a, F_rho_b, F_rho_c, F_rho_d;
-  std::vector<double> rho_r_a, rho_r_b, rho_r_c, rho_r_d;
-  std::vector<double> phi_r_a, phi_r_b, phi_r_c, phi_r_d;
-  std::vector<double> u_r_a, u_r_b, u_r_c, u_r_d;
-  std::vector<double> w_r_a, w_r_b, w_r_c, w_r_d;
-
-  // GPU versions of spline coefficients
-  GPU_Vector<double> F_rho_a_g, F_rho_b_g, F_rho_c_g, F_rho_d_g;
-  GPU_Vector<double> rho_r_a_g, rho_r_b_g, rho_r_c_g, rho_r_d_g;
-  GPU_Vector<double> phi_r_a_g, phi_r_b_g, phi_r_c_g, phi_r_d_g;
-  GPU_Vector<double> u_r_a_g, u_r_b_g, u_r_c_g, u_r_d_g;
-  GPU_Vector<double> w_r_a_g, w_r_b_g, w_r_c_g, w_r_d_g;
 };
 
 class ADP : public Potential
@@ -84,22 +42,9 @@ public:
   void initialize(const char* file_potential, const int number_of_atoms);
   void ensure_capacity(int number_of_atoms);
 
-protected:
-  ADP_Data adp_data_;
-
-  // File reading and initialization
-  void read_adp_file(const char* file_potential);
-  void setup_spline();
-  void calculate_spline(
-    const double* y,
-    double dx,
-    double* a,
-    double* b,
-    double* c,
-    double* d,
-    int n_functions,
-    int n_points);
-
 private:
+  int nrho_, nr_;
+  double drho_, dr_;
+  ADP_Data data_;
   NeighborManager neighbor_manager_;
 };
