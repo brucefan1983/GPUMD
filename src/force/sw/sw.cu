@@ -60,7 +60,8 @@ static bool are_params_consistent(const double a, const double b, const double t
   return std::fabs(a - b) <= tol * scale;
 }
 
-SW::SW(const Partition& partition, FILE* fid, int num_of_types)
+SW::SW(Partition& partition, int direction, FILE* fid, int num_of_types)
+  : LocalPotential(partition, direction)
 {
   if (num_of_types < 1) {
     PRINT_INPUT_ERROR("Number of types for SW potential must be >= 1.");

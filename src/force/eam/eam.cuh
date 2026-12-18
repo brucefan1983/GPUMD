@@ -56,15 +56,16 @@ struct EAM_Data {
   GPU_Vector<int> NN, NL;
 };
 
-class EAM : public Potential
+class EAM : public LocalPotential
 {
-protected:
-  EAM(const Partition& partition, FILE* fid, const char* name, int num_types);
-  PartitionRequirements partition_requirements(const Box& box) const;
-  void compute_local(
-    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature);
+public:
+  EAM(Partition& partition, int direction, FILE* fid, const char* name, int num_types);
 
 private:
+  PartitionRequirements partition_requirements(const Box& box) const override;
+  void compute_local(
+    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature) override;
+
   void initialize_eam2004zhou(FILE*, int num_types);
   void initialize_eam2006dai(FILE*);
   template <int model>

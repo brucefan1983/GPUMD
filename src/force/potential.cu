@@ -338,3 +338,27 @@ void Potential::find_properties_many_body(
     virial_per_atom.data());
   GPU_CHECK_KERNEL
 }
+
+LocalPotential::LocalPotential(Partition& partition, int direction)
+  : partition_(partition), direction_(direction)
+{
+}
+
+void LocalPotential::compute(
+  int num_atoms,
+  Box& box,
+  const GPU_Vector<int>& type,
+  const GPU_Vector<double>& position,
+  GPU_Vector<double>& potential,
+  GPU_Vector<double>& force,
+  GPU_Vector<double>& virial,
+  const std::vector<Group>&,
+  float temperature)
+{
+  const AtomArrays atoms{type, position, potential, force, virial};
+  const auto requirements = partition_requirements(box);
+  Partition::Step step(partition_, num_atoms, box, atoms, direction_, requirements);
+  for (int p = step.first_local(); p >= 0; p = step.next_local(p))
+    compute_local(p, step.local(p), box, num_atoms, temperature);
+  step.collect();
+}

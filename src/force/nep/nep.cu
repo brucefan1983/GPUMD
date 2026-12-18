@@ -100,7 +100,8 @@ static void write_nep_neighbor_info(
               << std::endl;
 }
 
-NEP::NEP(const Partition& partition, const char* file_potential, const RunInput& run_input)
+NEP::NEP(Partition& partition, int direction, const char* file_potential, const RunInput& run_input)
+  : LocalPotential(partition, direction)
 {
   partition.print_info("NEP");
 

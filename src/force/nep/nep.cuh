@@ -101,7 +101,7 @@ struct NEP_Data {
   }
 };
 
-class NEP : public Potential
+class NEP : public LocalPotential
 {
 public:
   using ParaMB = NEP_Parameters::ParaMB;
@@ -110,13 +110,13 @@ public:
 
   bool is_temperature_dependent() const override { return paramb_.model_type == 3; }
 
-protected:
-  NEP(const Partition& partition, const char* file_potential, const RunInput& run_input);
-  PartitionRequirements partition_requirements(const Box& box) const;
-  void compute_local(
-    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature);
+  NEP(Partition& partition, int direction, const char* file_potential, const RunInput& run_input);
 
 private:
+  PartitionRequirements partition_requirements(const Box& box) const override;
+  void compute_local(
+    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature) override;
+
   struct SmallBoxData {
     GPU_Vector<int> NN_radial, NL_radial, NN_angular, NL_angular;
     GPU_Vector<float> r12;

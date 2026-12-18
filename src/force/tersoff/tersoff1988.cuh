@@ -18,15 +18,16 @@
 #include "tersoff_common.cuh"
 #include <stdio.h>
 
-class Tersoff1988 : public Potential
+class Tersoff1988 : public LocalPotential
 {
-protected:
-  Tersoff1988(const Partition& partition, FILE* fid, int num_of_types);
-  PartitionRequirements partition_requirements(const Box& box) const;
-  void compute_local(
-    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature);
+public:
+  Tersoff1988(Partition& partition, int direction, FILE* fid, int num_of_types);
 
 private:
+  PartitionRequirements partition_requirements(const Box& box) const override;
+  void compute_local(
+    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature) override;
+
   int num_types_;
   GPU_Vector<double> ters_[Partition::max_partitions];
   Tersoff_Data data_[Partition::max_partitions];

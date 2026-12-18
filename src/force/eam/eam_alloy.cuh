@@ -22,15 +22,16 @@ struct EAMAlloy_Data {
   GPU_Vector<float> Fp;
 };
 
-class EAMAlloy : public Potential
+class EAMAlloy : public LocalPotential
 {
-protected:
-  EAMAlloy(const Partition& partition, const char* filename);
-  PartitionRequirements partition_requirements(const Box& box) const;
-  void compute_local(
-    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature);
+public:
+  EAMAlloy(Partition& partition, int direction, const char* filename);
 
 private:
+  PartitionRequirements partition_requirements(const Box& box) const override;
+  void compute_local(
+    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature) override;
+
   int num_elements_, nrho_, nr_;
   float drho_, dr_;
   EAMAlloy_Data data_[Partition::max_partitions];

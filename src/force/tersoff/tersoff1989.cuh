@@ -23,15 +23,16 @@ struct Tersoff1989_Parameters {
   double pi_factor, one_plus_c2overd2, minus_half_over_n;
 };
 
-class Tersoff1989 : public Potential
+class Tersoff1989 : public LocalPotential
 {
-protected:
-  Tersoff1989(const Partition& partition, FILE* fid, int num_of_types);
-  PartitionRequirements partition_requirements(const Box& box) const;
-  void compute_local(
-    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature);
+public:
+  Tersoff1989(Partition& partition, int direction, FILE* fid, int num_of_types);
 
 private:
+  PartitionRequirements partition_requirements(const Box& box) const override;
+  void compute_local(
+    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature) override;
+
   Tersoff1989_Parameters ters0_{};
   Tersoff1989_Parameters ters1_{};
   Tersoff1989_Parameters ters2_{};

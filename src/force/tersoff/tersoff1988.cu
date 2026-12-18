@@ -55,7 +55,8 @@ Major contributors:
 
 #define NUM_PARAMS 19
 
-Tersoff1988::Tersoff1988(const Partition& partition, FILE* fid, int num_of_types)
+Tersoff1988::Tersoff1988(Partition& partition, int direction, FILE* fid, int num_of_types)
+  : LocalPotential(partition, direction)
 {
   partition.print_info("Tersoff");
   num_types_ = num_of_types;

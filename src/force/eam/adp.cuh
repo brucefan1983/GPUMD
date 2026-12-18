@@ -23,15 +23,16 @@ struct ADP_Data {
   GPU_Vector<int> NN, NL;
 };
 
-class ADP : public Potential
+class ADP : public LocalPotential
 {
-protected:
-  ADP(const Partition& partition, const char* filename, int num_types);
-  PartitionRequirements partition_requirements(const Box& box) const;
-  void compute_local(
-    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature);
+public:
+  ADP(Partition& partition, int direction, const char* filename, int num_types);
 
 private:
+  PartitionRequirements partition_requirements(const Box& box) const override;
+  void compute_local(
+    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature) override;
+
   int nrho_, nr_;
   double drho_, dr_;
   ADP_Data data_[Partition::max_partitions];

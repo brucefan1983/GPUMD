@@ -28,7 +28,8 @@ Major contributors:
 #include <cstring>
 #define BLOCK_SIZE_FORCE 64
 
-EAM::EAM(const Partition& partition, FILE* fid, const char* name, int num_types)
+EAM::EAM(Partition& partition, int direction, FILE* fid, const char* name, int num_types)
+  : LocalPotential(partition, direction)
 {
   partition.print_info("EAM");
 

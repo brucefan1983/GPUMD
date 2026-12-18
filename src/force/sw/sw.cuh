@@ -18,15 +18,16 @@
 #include "force/potential.cuh"
 #include <stdio.h>
 
-class SW : public Potential
+class SW : public LocalPotential
 {
-protected:
-  SW(const Partition& partition, FILE* fid, int num_of_types);
-  PartitionRequirements partition_requirements(const Box& box) const;
-  void compute_local(
-    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature);
+public:
+  SW(Partition& partition, int direction, FILE* fid, int num_of_types);
 
 private:
+  PartitionRequirements partition_requirements(const Box& box) const override;
+  void compute_local(
+    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature) override;
+
   int num_types_;
   GPU_Vector<double> pair_params_[Partition::max_partitions];
   GPU_Vector<double> triplet_params_[Partition::max_partitions];

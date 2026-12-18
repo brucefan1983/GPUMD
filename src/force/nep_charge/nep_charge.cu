@@ -174,16 +174,13 @@ void NEP_Charge::initialize_dftd3(const RunInput& run_input)
   }
 }
 
-NEP_Charge::NEP_Charge(const char* file_potential, const int num_atoms, const RunInput& run_input)
-  : NEP_Charge(file_potential, num_atoms, run_input, nullptr)
-{
-}
-
 NEP_Charge::NEP_Charge(
   const char* file_potential,
   const int num_atoms,
   const RunInput& run_input,
-  const Partition* partition)
+  Partition* partition,
+  int direction)
+  : partition_(partition), direction_(direction)
 {
   std::ifstream input(file_potential);
   if (!input.is_open()) {
@@ -322,11 +319,12 @@ NEP_Charge::NEP_Charge(
   if (need_bec_) {
     nep_data.bec.resize(static_cast<size_t>(num_atoms) * 9);
   }
-  if (!partition)
-    initialize_single_workspace(num_atoms);
   initialize_dftd3(run_input);
-
-  if (partition && !has_dftd3_) {
+  if (has_dftd3_)
+    partition_ = nullptr;
+  if (!partition_) {
+    initialize_single_workspace(num_atoms);
+  } else {
     if (partition->num_partitions() < 1)
       PRINT_INPUT_ERROR("qNEP requires an initialized partition.");
     if (use_pppm_)
@@ -1513,32 +1511,31 @@ void NEP_Charge::compute_forces(const View& view, const Box& box)
   }
 }
 
-void NEP_Charge::compute_partitioned(
-  Partition& partition, int& axis, int num_atoms, Box& box, const AtomArrays& atoms)
+void NEP_Charge::compute_partitioned(int num_atoms, Box& box, const AtomArrays& atoms)
 {
   if (!box.pbc_x || !box.pbc_y)
     PRINT_INPUT_ERROR("qNEP MD supports only pbc=\"T T T\" or pbc=\"T T F\".");
   if (!box.pbc_z) {
-    if (axis == 2)
+    if (direction_ == 2)
       PRINT_INPUT_ERROR("qNEP slab partition direction must be x or y.");
     slab_.prepare(num_atoms, box, atoms.position);
   }
 
-  Partition::Step step(partition, num_atoms, box, atoms, axis, {rc, 2});
+  Partition::Step step(*partition_, num_atoms, box, atoms, direction_, {rc, 2});
   if (!use_pppm_ && !ewald_reported_) {
     printf(
       "qNEP%d: path=staged P=%d devices=%s axis=%c kspace=ewald split=k\n",
       paramb_.charge_mode,
-      partition.num_partitions(),
-      partition.is_emulated() ? "logical" : "physical",
-      "xyz"[axis]);
+      step.num_partitions(),
+      step.is_emulated() ? "logical" : "physical",
+      "xyz"[direction_]);
     ewald_reported_ = true;
   }
   for (int p = step.first_local(); p >= 0; p = step.next_local(p))
     compute_local_descriptors(p, step.local(p), box, num_atoms);
 
   if (use_pppm_)
-    solve_partitioned_pppm(step, axis, num_atoms, box);
+    solve_partitioned_pppm(step, direction_, num_atoms, box);
   else
     solve_partitioned_ewald(step, num_atoms, box, atoms);
   finish_partitioned_charge(step, num_atoms, box, atoms);
@@ -1979,6 +1976,13 @@ void NEP_Charge::compute(
   const std::vector<Group>&,
   const float)
 {
+  if (partition_) {
+    const AtomArrays atoms{
+      type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom};
+    compute_partitioned(N, box, atoms);
+    return;
+  }
+
   if (!box.pbc_x || !box.pbc_y) {
     PRINT_INPUT_ERROR("qNEP MD supports only pbc=\"T T T\" or pbc=\"T T F\".");
   }

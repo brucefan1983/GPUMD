@@ -18,6 +18,8 @@
 #include "model/group.cuh"
 #include "utilities/gpu_vector.cuh"
 
+class Partition;
+struct PartitionRequirements;
 struct LocalPartition;
 
 class Potential
@@ -105,4 +107,30 @@ protected:
     const GPU_Vector<double>& position_per_atom,
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom);
+};
+
+class LocalPotential : public Potential
+{
+public:
+  LocalPotential(Partition& partition, int direction);
+
+  void compute(
+    int num_atoms,
+    Box& box,
+    const GPU_Vector<int>& type,
+    const GPU_Vector<double>& position,
+    GPU_Vector<double>& potential,
+    GPU_Vector<double>& force,
+    GPU_Vector<double>& virial,
+    const std::vector<Group>& group,
+    float temperature) final;
+
+protected:
+  virtual PartitionRequirements partition_requirements(const Box& box) const = 0;
+  virtual void compute_local(
+    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature) = 0;
+
+private:
+  Partition& partition_;
+  int direction_;
 };

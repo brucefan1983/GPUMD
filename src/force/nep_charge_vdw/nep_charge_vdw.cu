@@ -148,16 +148,12 @@ static bool check_need_peratom_virial(const RunInput& run_input)
 }
 
 NEP_Charge_VDW::NEP_Charge_VDW(
-  const char* file_potential, const int num_atoms, const RunInput& run_input)
-  : NEP_Charge_VDW(file_potential, num_atoms, run_input, nullptr)
-{
-}
-
-NEP_Charge_VDW::NEP_Charge_VDW(
   const char* file_potential,
   const int num_atoms,
   const RunInput& run_input,
-  const Partition* partition)
+  Partition* partition,
+  int direction)
+  : partition_(partition), direction_(direction)
 {
   for (const auto& line : run_input.lines()) {
     if (!line.tokens.empty() && line.tokens[0] == "dftd3") {
@@ -1600,24 +1596,23 @@ void NEP_Charge_VDW::compute_forces(const View& view, const Box& box)
   }
 }
 
-void NEP_Charge_VDW::compute_partitioned(
-  Partition& partition, int& axis, int num_atoms, Box& box, const AtomArrays& atoms)
+void NEP_Charge_VDW::compute_partitioned(int num_atoms, Box& box, const AtomArrays& atoms)
 {
   if (!paramb_.has_charge && (!box.pbc_x || !box.pbc_y || !box.pbc_z))
     PRINT_INPUT_ERROR("Cannot use non-periodic boundaries for vdW NEP models.");
   if (!box.pbc_x || !box.pbc_y)
     PRINT_INPUT_ERROR("qNEP MD supports only pbc=\"T T T\" or pbc=\"T T F\".");
   if (!box.pbc_z) {
-    if (axis == 2)
+    if (direction_ == 2)
       PRINT_INPUT_ERROR("qNEP slab partition direction must be x or y.");
     slab_.prepare(num_atoms, box, atoms.position);
   }
 
-  Partition::Step step(partition, num_atoms, box, atoms, axis, {rc, 2});
+  Partition::Step step(*partition_, num_atoms, box, atoms, direction_, {rc, 2});
   for (int p = step.first_local(); p >= 0; p = step.next_local(p))
     compute_local_descriptors(p, step.local(p), box, num_atoms);
 
-  solve_partitioned(step, axis, box, atoms);
+  solve_partitioned(step, direction_, box, atoms);
 
   for (int p = step.first_local(); p >= 0; p = step.next_local(p))
     compute_forces(local_view(p, step.local(p)), box);
@@ -1924,6 +1919,13 @@ void NEP_Charge_VDW::compute(
   const std::vector<Group>&,
   const float)
 {
+  if (partition_) {
+    const AtomArrays atoms{
+      type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom};
+    compute_partitioned(N, box, atoms);
+    return;
+  }
+
   if (paramb_.has_charge) {
     if (!box.pbc_x || !box.pbc_y) {
       PRINT_INPUT_ERROR("qNEP MD supports only pbc=\"T T T\" or pbc=\"T T F\".");

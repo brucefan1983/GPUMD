@@ -27,7 +27,8 @@ Major contributors:
 // best block size here: 128
 #define BLOCK_SIZE_FORCE 128
 
-LJ::LJ(const Partition& partition, FILE* fid, int num_types)
+LJ::LJ(Partition& partition, int direction, FILE* fid, int num_types)
+  : LocalPotential(partition, direction)
 {
   partition.print_info("LJ");
 

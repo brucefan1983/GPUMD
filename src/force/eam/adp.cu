@@ -69,7 +69,8 @@ static void upload_spline(GPU_Vector<double4>& device, const std::vector<double4
   device.copy_from_host(host.data());
 }
 
-ADP::ADP(const Partition& partition, const char* filename, int num_types)
+ADP::ADP(Partition& partition, int direction, const char* filename, int num_types)
+  : LocalPotential(partition, direction)
 {
   partition.print_info("ADP");
 

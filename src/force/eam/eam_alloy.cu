@@ -121,7 +121,8 @@ __device__ inline void pair_value_and_deriv(
   der = c.y + (2.0f * c.z + 3.0f * c.w * dx) * dx;
 }
 
-EAMAlloy::EAMAlloy(const Partition& partition, const char* filename)
+EAMAlloy::EAMAlloy(Partition& partition, int direction, const char* filename)
+  : LocalPotential(partition, direction)
 {
   partition.print_info("EAM/Alloy");
 

@@ -86,11 +86,6 @@ public:
   Potential& get_potential(const int index);
 
 private:
-  template <typename Model>
-  class Partitioned;
-  template <typename Model>
-  class PartitionedCharge;
-
   enum class PotentialMode { Unspecified, Sum, Average };
   PotentialMode potential_mode_ = PotentialMode::Unspecified;
 

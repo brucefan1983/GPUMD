@@ -29,7 +29,8 @@ Major contributors:
 
 #define BLOCK_SIZE_FORCE 64 // 128 is also good
 
-Tersoff1989::Tersoff1989(const Partition& partition, FILE* fid, int num_of_types)
+Tersoff1989::Tersoff1989(Partition& partition, int direction, FILE* fid, int num_of_types)
+  : LocalPotential(partition, direction)
 {
   partition.print_info("Tersoff");
   printf("Use Tersoff-1989 (%d-element) potential with element(s):", num_of_types);

@@ -129,7 +129,12 @@ public:
     float two_alpha_over_sqrt_pi = 0.564189583547756f;
   };
 
-  NEP_Charge_VDW(const char* file_potential, const int num_atoms, const RunInput& run_input);
+  NEP_Charge_VDW(
+    const char* file_potential,
+    int num_atoms,
+    const RunInput& run_input,
+    Partition* partition = nullptr,
+    int direction = -1);
   virtual ~NEP_Charge_VDW(void);
   void compute(
     const int N,
@@ -146,16 +151,10 @@ public:
 
   GPU_Vector<float>& get_bec_reference();
 
-protected:
-  NEP_Charge_VDW(
-    const char* file_potential,
-    const int num_atoms,
-    const RunInput& run_input,
-    const Partition* partition);
-  void compute_partitioned(
-    Partition& partition, int& axis, int num_atoms, Box& box, const AtomArrays& atoms);
-
 private:
+  Partition* partition_;
+  int direction_;
+  void compute_partitioned(int num_atoms, Box& box, const AtomArrays& atoms);
   bool ewald_reported_ = false;
   int last_mesh_size_ = 0;
   void solve_partitioned(Partition::Step& step, int axis, const Box& box, const AtomArrays& atoms);
