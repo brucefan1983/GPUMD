@@ -404,14 +404,7 @@ void Ensemble_BER::compute1(
   Atom& atom,
   GPU_Vector<double>&)
 {
-  velocity_verlet(
-    true,
-    time_step,
-    group,
-    atom.mass,
-    atom.force_per_atom,
-    atom.position_per_atom,
-    atom.velocity_per_atom);
+  velocity_verlet(true, time_step, group, atom);
 }
 
 void Ensemble_BER::compute2(
@@ -426,23 +419,9 @@ void Ensemble_BER::compute2(
 {
   const int number_of_atoms = atom.number_of_atoms;
 
-  velocity_verlet(
-    false,
-    time_step,
-    group,
-    atom.mass,
-    atom.force_per_atom,
-    atom.position_per_atom,
-    atom.velocity_per_atom);
+  velocity_verlet(false, time_step, group, atom);
 
-  find_thermo(
-    box.get_volume(),
-    group,
-    atom.mass,
-    atom.potential_per_atom,
-    atom.velocity_per_atom,
-    atom.virial_per_atom,
-    thermo);
+  find_thermo(box.get_volume(), group, atom, thermo);
 
   if (temperature_coupling > 1.0e-5) {
     gpu_berendsen_temperature<<<(number_of_atoms - 1) / 128 + 1, 128>>>(

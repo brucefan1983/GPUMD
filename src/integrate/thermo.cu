@@ -302,7 +302,8 @@ void Thermo::compute(
   const GPU_Vector<double>& potential_per_atom,
   const GPU_Vector<double>& velocity_per_atom,
   const GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& thermo)
+  GPU_Vector<double>& thermo,
+  const gpuStream_t stream)
 {
   const int number_of_atoms = mass.size();
 
@@ -316,7 +317,7 @@ void Thermo::compute(
   // available. Smaller systems avoid the extra kernel launch.
   int number_of_partial_blocks = (number_of_atoms + 255) / 256;
   if (number_of_partial_blocks < 16) {
-    gpu_find_thermo_single<<<8, block_size>>>(
+    gpu_find_thermo_single<<<8, block_size, 0, stream>>>(
       number_of_atoms,
       number_of_atoms_for_temperature,
       volume,
@@ -337,8 +338,10 @@ void Thermo::compute(
   }
 
   if (number_of_sms_ == 0) {
+    int device;
+    CHECK(gpuGetDevice(&device));
     gpuDeviceProp device_prop;
-    CHECK(gpuGetDeviceProperties(&device_prop, 0));
+    CHECK(gpuGetDeviceProperties(&device_prop, device));
     number_of_sms_ = device_prop.multiProcessorCount;
   }
 
@@ -353,7 +356,7 @@ void Thermo::compute(
   }
 
   const dim3 grid(number_of_partial_blocks, 8);
-  gpu_find_thermo_partial<<<grid, 256>>>(
+  gpu_find_thermo_partial<<<grid, 256, 0, stream>>>(
     number_of_atoms,
     mass.data(),
     potential_per_atom.data(),
@@ -373,7 +376,7 @@ void Thermo::compute(
   while (reduction_block_size < number_of_partial_blocks && reduction_block_size < 1024) {
     reduction_block_size <<= 1;
   }
-  gpu_reduce_thermo_partial<<<8, reduction_block_size>>>(
+  gpu_reduce_thermo_partial<<<8, reduction_block_size, 0, stream>>>(
     number_of_partial_blocks,
     number_of_atoms_for_temperature,
     volume,

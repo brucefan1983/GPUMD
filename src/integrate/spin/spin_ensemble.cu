@@ -95,19 +95,6 @@ void Spin_Ensemble::langevin_half(bool first, int step, const std::vector<Group>
   }
 }
 
-void Spin_Ensemble::verlet_lattice(
-  bool first, double dt, const std::vector<Group>& group, Atom& atom)
-{
-  velocity_verlet(
-    first,
-    dt,
-    group,
-    atom.mass,
-    atom.force_per_atom,
-    atom.position_per_atom,
-    atom.velocity_per_atom);
-}
-
 bool Spin_Ensemble::uses_lattice_midpoint() const
 {
   return spin_lattice_enabled_ && (use_spin_glsd_ || (use_spin_sib_ && !lattice_));
@@ -241,7 +228,7 @@ void Spin_Ensemble::compute1(
   else if (spin_lattice_enabled_) {
     if (type == EnsembleType::NVT_LAN)
       langevin_half(true, step, group, atom);
-    verlet_lattice(true, dt, group, atom);
+    velocity_verlet(true, dt, group, atom);
   }
   spin_integrator_->compute1(dt, atom);
   // Capture the next potential evaluation before Actions add their increments.
@@ -276,18 +263,11 @@ void Spin_Ensemble::compute2(
     energy_transferred_n = lattice_->energy_transferred_n;
   } else {
     if (spin_lattice_enabled_) {
-      verlet_lattice(false, dt, group, atom);
+      velocity_verlet(false, dt, group, atom);
       if (type == EnsembleType::NVT_LAN)
         langevin_half(false, step, group, atom);
     }
-    find_thermo(
-      box.get_volume(),
-      group,
-      atom.mass,
-      atom.potential_per_atom,
-      atom.velocity_per_atom,
-      atom.virial_per_atom,
-      thermo);
+    find_thermo(box.get_volume(), group, atom, thermo);
   }
   if (!use_spin_tspin_ && !midpoint) {
     atom.update_unwrapped_position(box);

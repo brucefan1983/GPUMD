@@ -80,15 +80,7 @@ int Ensemble_BDP_Replica::get_degrees_of_freedom(const int number_of_atoms) cons
 void Ensemble_BDP_Replica::compute1(const double time_step, Atom& atom, const gpuStream_t stream)
 {
   const std::vector<Group> no_group;
-  velocity_verlet(
-    true,
-    time_step,
-    no_group,
-    atom.mass,
-    atom.force_per_atom,
-    atom.position_per_atom,
-    atom.velocity_per_atom,
-    stream);
+  velocity_verlet(true, time_step, no_group, atom, stream);
 }
 
 void Ensemble_BDP_Replica::compute2(
@@ -100,15 +92,7 @@ void Ensemble_BDP_Replica::compute2(
 {
   const std::vector<Group> no_group;
   const int number_of_atoms = atom.number_of_atoms;
-  velocity_verlet(
-    false,
-    time_step,
-    no_group,
-    atom.mass,
-    atom.force_per_atom,
-    atom.position_per_atom,
-    atom.velocity_per_atom,
-    stream);
+  velocity_verlet(false, time_step, no_group, atom, stream);
   find_thermo(volume, atom, thermo, stream);
   const int ndeg = get_degrees_of_freedom(number_of_atoms);
   double gaussian = 0.0;

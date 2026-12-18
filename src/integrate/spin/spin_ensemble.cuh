@@ -52,7 +52,6 @@ private:
   std::unique_ptr<Spin_Integrator> spin_integrator_;
   double temperature1_ = 0.0, temperature2_ = 0.0;
   bool uses_lattice_midpoint() const;
-  void verlet_lattice(bool first, double dt, const std::vector<Group>& group, Atom& atom);
   void langevin_half(bool first, int step, const std::vector<Group>& group, Atom& atom);
   void set_step_temperature(int, int);
   double temperature_coupling_ = 100.0;
