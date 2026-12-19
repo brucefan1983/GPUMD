@@ -5,9 +5,9 @@ from functools import lru_cache
 
 @lru_cache(maxsize=24)
 def silicon(axis="x", nx=36, length=None, sparse=False, pbc="T T T", skew=0, seeded=False, crossing=False,
-            charge=False, uniform=False, crossing_planes=(0.0, 0.5)):
+            charge=False, uniform=False, crossing_planes=(0.0, 0.5), width=3):
     axis_id = "xyz".index(axis)
-    size = [3, 3, 3]
+    size = [width, width, width]
     size[axis_id] = nx
     box = [5.44 * n for n in size]
     if length is not None:

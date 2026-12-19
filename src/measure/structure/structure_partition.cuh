@@ -30,8 +30,7 @@ struct Structure_Partition {
         owned.push_back(id.size());
       } else {
         double d = sample.fraction[i] - center;
-        if (sample.periodic)
-          d -= std::nearbyint(d);
+        d -= std::nearbyint(d);
         if (std::abs(d) > width)
           continue;
       }

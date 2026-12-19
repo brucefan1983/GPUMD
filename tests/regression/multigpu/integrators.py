@@ -75,6 +75,13 @@ def verify_md(path, p, name, time):
         exact(state['data'][key] == restart['data'][key], f'{path} restart {key}')
     if name in ('fixed_moving', 'group_method', 'wall_piston'):
         verify_motion(initial, state['data'], name, time)
+    if name in ('wall_mirror', 'wall_harmonic'):
+        edge = lattice(initial)[0] - 20
+        x = initial['data']['pos'][::3]
+        vx = state['data']['vel'][::3]
+        exact(any(v and r < edge for r, v in zip(x, vx)), f'{name} no mobile atoms')
+        exact(any(r > edge for r in x) and all(v == 0 for r, v in zip(x, vx) if r > edge),
+              f'{name} missing or moving fixed wall')
     if name == 'box':
         exact(lattice(initial) != lattice(state), f'{path} unchanged box')
     if name.startswith('migration_') or name == 'heat_lan_crossing':
@@ -110,12 +117,12 @@ def verify_ttm(path, p):
 def integrators(potential):
     bulk = silicon()
     skew = silicon(skew=.25)
-    slab = silicon(pbc='F T T')
+    slab = silicon(axis='y', pbc='F T T', width=6)
     moving = silicon(nx=54, length=289.5, crossing=True,
                      crossing_planes=(0, 32 / 96, 48 / 96, 68 / 96, 76 / 96))
 
     def md(name, ensemble='nve', actions=(), outputs=(), model=bulk, steps=4, dt='.05',
-           prefix=(), partitions=(3,), quick=False):
+           prefix=(), partitions=(3,), quick=False, axis='x'):
         commands = ['potential nep.txt', 'time_step ' + dt, *prefix, 'ensemble ' + ensemble,
                     *actions, f'dump_thermo {steps}', f'dump_restart {steps}',
                     f'dump_xyz {steps} {STATE} {PROPERTIES}', f'run {steps}']
@@ -127,7 +134,7 @@ def integrators(potential):
         limits = {'compute.out': (.002, 2e-5), 'compute_chunk.out': (.002, 2e-5),
                   'msd.out': (1e-10, 5e-5), 'cmass.out': (2e-6, 2e-5)}
         return Case(name, 'integrators', files, (STATE, 'restart.xyz', 'thermo.out') + outputs,
-                    partitions, minimum=1, quick=quick, verify=verify, spec=spec, repeat=name == 'nvt_lan',
+                    partitions, axis, minimum=1, quick=quick, verify=verify, spec=spec, repeat=name == 'nvt_lan',
                     limits={k: limits[k] for k in outputs})
 
     for e in ('nvt_ber', 'nvt_nhc', 'nvt_bdp', 'nvt_lan', 'nvt_bao'):
@@ -142,7 +149,7 @@ def integrators(potential):
               'nphug x 0 0 pperiod 1000'):
         yield md(e.split()[0], e)
     for e in ('wall_mirror vp .01', 'wall_harmonic vp .01 k 1', 'wall_piston vp .01 thickness 2'):
-        yield md(e.split()[0], e, model=slab)
+        yield md(e.split()[0], e, model=slab, axis='y')
     for e in ('heat_bdp 300 100 10 0 1', 'heat_nhc 300 100 10 0 1', 'heat_lan 300 100 10 0 1',
               'heat_nhc_power 300 100 .0001 0 1', 'heat_hybrid nhc lan 300 100 100 10 0 1'):
         yield md(e.split()[0], e, (GROUPS,), ('compute.out',))

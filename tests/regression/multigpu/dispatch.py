@@ -65,6 +65,10 @@ def cases(repo, p):
                     outputs=outputs, partitions=(2,), kind='fallback', reason=reason,
                     verify=verify, quick=name in ('mc', 'active'))
 
+    yield fallback('nonperiodic', 'no periodic direction.', silicon(nx=10, pbc='F F F'),
+                   [pot, 'time_step .01', nve, 'dump_thermo 1', 'dump_restart 1',
+                    'dump_xyz 1 state.xyz ' + PROPERTIES, 'run 2'],
+                   ('thermo.out', 'restart.xyz', 'state.xyz'))
     copper = (systems / 'cu_grouped.xyz').read_text().replace('Cu ', 'Ni ', 8)
     unep = potentials / 'Song-2024-UNEP-v1-AgAlAuCrCuMgMoNiPbPdPtTaTiVWZr.txt'
     yield fallback('mc', 'mc.', copper, ['replicate 3 3 3'] + setup + md +

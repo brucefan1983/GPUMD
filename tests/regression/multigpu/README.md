@@ -71,13 +71,13 @@ The long check runs 1000 NVE steps with a silicon potential.
 |---|---|
 | `partition` | Automatic and explicit x, y and z directions, shuffled atom order, selected groups, P=1 through 8 |
 | `nep89` | Original solid, alloy and liquid inputs, skewed and partially periodic boxes, empty partitions, migration, multiple runs, append, restart and NVE drift |
-| `geometry` | Eight-cell limit, box resize, exchanges in both directions, open faces, periodic images, empty partitions receiving atoms and indirect NEP forces |
+| `geometry` | Periodic axis selection, rejection of open axes, eight-cell limit, box resize, migration, atoms outside open faces, periodic images, empty partitions receiving atoms and indirect NEP forces |
 | `potentials` | NEP variants, sums and averages, D3, LJ, EAM, ADP, MEAM, SW, Tersoff and ILP |
 | `auxiliary` | Active learning, observers, dipoles, polarizability, extrapolation and auxiliary cutoffs |
 | `integrators` | Thermostats and barostats, walls, shocks, heat baths, moving groups, minimization, time steps, QTB and TTM |
 | `ti` | Thermodynamic integration, spring constants, switching, multiple models and analytic dimer checks |
 | `measurements` | Transport, structure, profiles, external actions, enhanced sampling, coarse graining and modal projections |
-| `dispatch` | Single-device fallback reasons and outputs, consistent axes and independent replica allocation |
+| `dispatch` | Single-device fallback reasons and outputs including fully nonperiodic boxes, consistent axes and independent replica allocation |
 | `errors` | Invalid commands and partition counts, conflicting axes and radial/angular neighbor overflow |
 
 Positive comparisons use the same generated input and checks on each target.

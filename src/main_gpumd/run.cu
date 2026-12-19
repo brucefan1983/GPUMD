@@ -212,7 +212,7 @@ static bool parse_initial_replicate(const RunInput& run_input, int replicate_siz
   return false;
 }
 
-static std::string single_gpu_reason(const RunInput& run_input, const Atom& atom)
+static std::string single_gpu_reason(const RunInput& run_input, const Atom& atom, const Box& box)
 {
 #ifdef GPUMD_WPE_ENABLED
   return "WPE";
@@ -249,6 +249,8 @@ static std::string single_gpu_reason(const RunInput& run_input, const Atom& atom
       }
     }
   }
+  if (!box.pbc_x && !box.pbc_y && !box.pbc_z)
+    return "no periodic direction";
   return {};
 #endif
 }
@@ -282,7 +284,7 @@ Run::Run(const RunInput& run_input, int partitions)
   }
 
   if (partitions > 1) {
-    const auto reason = single_gpu_reason(run_input, atom_);
+    const auto reason = single_gpu_reason(run_input, atom_, box_);
     if (!reason.empty()) {
       printf("Using GPU 0 only: %s.\n", reason.c_str());
       partitions = 1;

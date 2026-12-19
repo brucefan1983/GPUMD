@@ -409,6 +409,12 @@ class ToolTests(unittest.TestCase):
             if case.kind == 'distributed':
                 self.assertTrue(case.outputs)
                 self.assertTrue(set(checks.sample_counts(case)) <= set(case.outputs))
+                model = case.files['model.xyz']
+                text = model.read_text() if isinstance(model, Path) else model
+                header = text.split('\n', 2)[1]
+                pbc = re.search(r'pbc="([^"]+)"', header, re.I)
+                if pbc:
+                    self.assertEqual(pbc[1].upper().split()['xyz'.index(case.axis)], 'T', key)
         a = cli.arguments(['--mode', 'full', '--execution', 'both', '--devices', '7,3'])
         skip = []
         tasks = cli.plan(a, base, cli.execution_modes(a, skip), skip)

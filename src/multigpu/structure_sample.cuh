@@ -14,8 +14,6 @@ public:
     gpu.gather(&Atom::position_per_atom, position);
     const int n = gpu.number_of_atoms();
     const int direction = gpu.partition_direction();
-    const int pbc[] = {box.pbc_x, box.pbc_y, box.pbc_z};
-    periodic = pbc[direction];
     const double* h = box.cpu_h + 9 + 3 * direction;
     radius = cutoff * box.get_area(direction) / box.get_volume() +
              16.0 * std::numeric_limits<float>::epsilon();
@@ -29,8 +27,7 @@ public:
         owner[id] = p;
         double f = h[0] * position[id] + h[1] * position[id + size_t(n)] +
                    h[2] * position[id + 2 * size_t(n)];
-        if (periodic)
-          f -= std::nearbyint(f - center);
+        f -= std::nearbyint(f - center);
         fraction[id] = f;
         lower[p] = std::min(lower[p], f);
         upper[p] = std::max(upper[p], f);
@@ -41,6 +38,5 @@ public:
   std::vector<double> position, fraction;
   std::vector<int> owner;
   double lower[MultiGPU::max_partitions], upper[MultiGPU::max_partitions];
-  bool periodic;
   double radius;
 };

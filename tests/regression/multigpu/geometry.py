@@ -37,7 +37,7 @@ def refill(p):
     atoms = [(4, edge - .006, 8, 0, 0, 0), (6.6, edge - .006, 8, 0, .016, 0),
              (13, edge - .010, 8, 0, .016, 0), (15.6, edge - .010, 8, 0, 0, 0),
              (9, 10.4, 8, 0, 0, 0)]
-    return model((length + 18, length, 20), atoms, 'T F T')
+    return model((length + 18, length, 20), atoms, 'T T F')
 
 
 def check_cmass(path, states):
@@ -87,17 +87,20 @@ def verify_migration(axis, path, p):
     check_cmass(path, states)
 
 
-def halo(p, periodic):
+def halo(p, periodic_x):
     length = CELL * 8 * p + .25
+    x = 5 if periodic_x else -1.25
     atoms = []
     for edge, start in ((length / p, 4), (0, 20)):
         for y, outer in ((start, 6.2), (start + 8, 9)):
-            for x, dz in ((5, -.2), (5.5, 2.8), (5, outer)):
-                atoms.append((x, y, (edge + dz) % length, .0002, 0, 0))
-    return model((20, 36, length), atoms, 'T T T' if periodic else 'T T F')
+            for dx, dz in ((0, -.2), (.5, 2.8), (0, outer)):
+                atoms.append((x + dx, y, (edge + dz) % length, .0002, 0, 0))
+    if not periodic_x:
+        atoms.append((21.25, 4, length / p + .2, .0002, 0, 0))
+    return model((20, 36, length), atoms, 'T T T' if periodic_x else 'F T T')
 
 
-def verify_halo(periodic, path, p):
+def verify_halo(periodic_x, path, p):
     frame = next(frames(path / 'state.xyz'))
     length = lattice(frame)[8]
     data = frame['data']
@@ -113,13 +116,13 @@ def verify_halo(periodic, path, p):
             exact(dz[2] - dz[0] > 5 and (separation < 4 if j == i else separation > 5),
                   'Unexpected indirect neighbor geometry')
         exact(abs(energy[i] - energy[i + 3]) < 5e-5, 'Outer atom changed direct site energy')
-        if i == 0 or periodic:
-            exact(abs(force[i] - force[i + 3]) > .01, 'Missing indirect NEP force across interface')
-        else:
-            exact(max(abs(force[i]), abs(force[i + 3])) < 1e-8, 'Force leaked across open faces')
-    if periodic:
-        for i in range(6):
-            exact(abs(force[i] - force[i + 6]) < 5e-4, 'Internal and periodic halo forces differ')
+        exact(abs(force[i] - force[i + 3]) > .01, 'Missing indirect NEP force across interface')
+    for i in range(6):
+        exact(abs(force[i] - force[i + 6]) < 5e-4, 'Internal and periodic halo forces differ')
+    if not periodic_x:
+        x = data['pos'][::3]
+        exact(max(x[:-1]) < 0 and x[-1] > lattice(frame)[0], 'Wrapped atoms along open x')
+        exact(max(map(abs, data['force'][-3:])) < 1e-8, 'Force leaked across open faces')
 
 
 def verify_resize(path, p):
@@ -169,6 +172,29 @@ def cases(repo, p):
     spec = dict(kind='short', name='geometry_resize', changing_box=True, selected=False,
                 times=[.001, .002])
     yield Case('geometry_resize', 'geometry', files, partitions=ALL, spec=spec, verify=verify_resize)
+
+    auto = 'potential nep.txt\ntime_step .001\n' + step
+    for axis, excluded, pbc, box in (
+            ('x', 'z', 'T T F', (length, 20, length + 18)),
+            ('y', 'x', 'F T T', (length + 18, length, 20)),
+            ('z', 'y', 'F F T', (length + 9, length + 18, length))):
+        pair = []
+        for offset in (-1.2, 1.2):
+            pos = [5, 6, 7]
+            pos['xyz'.index(axis)] = length / p + offset
+            pair.append((*pos, .0002, 0, 0))
+        files = {'model.xyz': model(box, pair, pbc), 'nep.txt': potential, 'run.in': auto}
+        name = 'geometry_auto_' + axis
+        spec = dict(kind='short', name=name, changing_box=False, selected=False, times=[.001])
+        yield Case(name, 'geometry', files, partitions=(2, 3, 8), axis=axis, quick=axis == 'z', spec=spec)
+        explicit = f'potential nep.txt {excluded}\nensemble nve\nrun 1\n'
+        yield Case('geometry_reject_' + excluded, 'geometry', {**files, 'run.in': explicit},
+                   outputs=(), partitions=(2,), kind='reject', reason='partition direction must be periodic',
+                   quick=excluded == 'x')
+
+    files = {'model.xyz': model((length - .5, 20, length + 18), atoms, 'T T F'),
+             'nep.txt': potential, 'run.in': auto}
+    yield Case('geometry_short_periodic', 'geometry', files, (), ALL, kind='reject', reason=MIN_CELLS)
 
     run = 'potential nep.txt x\ntime_step .25\nensemble nve\nrun 1\n'
     shrink = run + 'change_box -.5 0 0\nensemble nve\nrun 1\n'

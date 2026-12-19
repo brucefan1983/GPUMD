@@ -43,22 +43,18 @@ void MultiGPU::synchronize()
 
 static int find_partition_direction(const Box& box)
 {
-  const double area_x = box.get_area(0);
-  const double area_y = box.get_area(1);
-  const double area_z = box.get_area(2);
+  const double area_x = box.pbc_x ? box.get_area(0) : INFINITY;
+  const double area_y = box.pbc_y ? box.get_area(1) : INFINITY;
+  const double area_z = box.pbc_z ? box.get_area(2) : INFINITY;
   if (area_y <= area_x && area_y <= area_z) {
     return 1;
   }
   return area_x <= area_z ? 0 : 2;
 }
 
-static __host__ __device__ int get_bin(double s, int periodic, int bins)
+static __host__ __device__ int get_bin(double s, int bins)
 {
-  if (periodic) {
-    s -= floor(s);
-  } else if (s <= 0.0) {
-    return 0;
-  }
+  s -= floor(s);
   return s >= 1.0 ? bins - 1 : static_cast<int>(s * bins);
 }
 
@@ -68,38 +64,31 @@ static __host__ __device__ int get_owner(int bin, int bins, int partitions)
 }
 
 static int find_partition(
-  const double* h,
-  const double* r,
-  const size_t N,
-  const int periodic,
-  const int bins,
-  const int number_of_partitions)
+  const double* h, const double* r, const size_t N, const int bins, const int number_of_partitions)
 {
   const double s = h[0] * r[0] + h[1] * r[N] + h[2] * r[2 * N];
   if (!std::isfinite(s)) {
     PRINT_INPUT_ERROR("Invalid fractional coordinate in multi-GPU initialization.");
   }
-  return get_owner(get_bin(s, periodic, bins), bins, number_of_partitions);
+  return get_owner(get_bin(s, bins), bins, number_of_partitions);
 }
 
 void MultiGPU::partition_atoms(const Box& box, const Atom& atom)
 {
   const size_t N = atom.number_of_atoms;
-  const int pbc[] = {box.pbc_x, box.pbc_y, box.pbc_z};
-  const int periodic = pbc[partition_direction_];
   const double* h = box.cpu_h + 9 + 3 * partition_direction_;
   const double* r = atom.cpu_position_per_atom.data();
   size_t count[max_partitions] = {};
 
   for (size_t n = 0; n < N; ++n) {
-    const int p = find_partition(h, r + n, N, periodic, number_of_bins_, number_of_partitions_);
+    const int p = find_partition(h, r + n, N, number_of_bins_, number_of_partitions_);
     ++count[p];
   }
   for (int p = 0; p < number_of_partitions_; ++p) {
     partitions_[p].cpu_global_id.reserve(count[p]);
   }
   for (size_t n = 0; n < N; ++n) {
-    const int p = find_partition(h, r + n, N, periodic, number_of_bins_, number_of_partitions_);
+    const int p = find_partition(h, r + n, N, number_of_bins_, number_of_partitions_);
     partitions_[p].cpu_global_id.push_back(static_cast<int>(n));
   }
 }
@@ -211,6 +200,9 @@ void MultiGPU::check_box(const Box& box)
 {
   if (!distributed())
     return;
+  const int pbc[] = {box.pbc_x, box.pbc_y, box.pbc_z};
+  if (partition_direction_ < 0 || !pbc[partition_direction_])
+    PRINT_INPUT_ERROR("The multi-GPU partition direction must be periodic.");
   const double radius = rc_ + NEIGHBOR_SKIN;
   if (!(rc_ > 0.0) || !std::isfinite(radius) || box.is_small_box(radius)) {
     PRINT_INPUT_ERROR("MultiGPU requires a large box.");
@@ -310,7 +302,6 @@ static __global__ void classify_atoms(
   const double* position,
   Box box,
   int direction,
-  int periodic,
   int bins,
   int partitions,
   int p,
@@ -325,14 +316,14 @@ static __global__ void classify_atoms(
     if (!isfinite(s)) {
       gpuTrap();
     }
-    const int bin = get_bin(s, periodic, bins);
+    const int bin = get_bin(s, bins);
     int k = -1;
     if (ghosts) {
       const int left = bin - static_cast<long long>(p) * bins / partitions;
       const int right = static_cast<long long>(p + 1) * bins / partitions - 1 - bin;
-      if (left < 4 && (periodic || p > 0)) {
+      if (left < 4) {
         k = left < 2 ? 0 : 2;
-      } else if (right < 4 && (periodic || p + 1 < partitions)) {
+      } else if (right < 4) {
         k = right < 2 ? 1 : 3;
       }
     } else {
@@ -377,7 +368,6 @@ static void select_atoms(MultiGPU::Exchange& data, int n, int k, int start, gpuS
 
 void MultiGPU::classify(const Box& box, bool ghosts)
 {
-  const int pbc[] = {box.pbc_x, box.pbc_y, box.pbc_z};
   const int buckets = ghosts ? 4 : number_of_partitions_;
   for (int p = 0; p < number_of_partitions_; ++p) {
     auto& part = partitions_[p];
@@ -397,7 +387,6 @@ void MultiGPU::classify(const Box& box, bool ghosts)
       part.atom.position_per_atom.data(),
       box,
       partition_direction_,
-      pbc[partition_direction_],
       number_of_bins_,
       number_of_partitions_,
       p,
@@ -834,12 +823,11 @@ void MultiGPU::prepare_auxiliary(Box& box, double cutoff, double radius)
       if (q == p)
         continue;
       const int separation = std::abs(q - p);
-      if (separation != 1 && !(sample.periodic && separation == count - 1))
+      if (separation != 1 && separation != count - 1)
         continue;
       for (int id : partition(q).cpu_global_id) {
         double d = sample.fraction[id] - center;
-        if (sample.periodic)
-          d -= std::nearbyint(d);
+        d -= std::nearbyint(d);
         const double distance = std::abs(d) - half;
         if (distance <= sample.radius)
           ids.push_back(id);
