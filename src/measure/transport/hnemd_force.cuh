@@ -17,6 +17,8 @@
 
 #include "utilities/gpu_vector.cuh"
 
+double get_hnemd_field_magnitude(const double fe_x, const double fe_y, const double fe_z);
+
 void apply_hnemd_force(
   const int number_of_atoms,
   const double fe_x,

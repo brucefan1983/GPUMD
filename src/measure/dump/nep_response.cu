@@ -239,7 +239,7 @@ static __global__ void find_descriptor(
     for (int n = 0; n <= paramb.n_max_angular; ++n) {
       float s[NUM_OF_ABC] = {0.0f};
       for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
-        int n2 = g_NL_angular[n1 + N * i1];
+        int n2 = g_NL_angular[static_cast<size_t>(N) * i1 + n1];
         float x12 = g_x[n2] - x1;
         float y12 = g_y[n2] - y1;
         float z12 = g_z[n2] - z1;
@@ -481,8 +481,8 @@ static __global__ void find_partial_force_angular(
     double y1 = g_y[n1];
     double z1 = g_z[n1];
     for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
-      int index = i1 * N + n1;
-      int n2 = g_NL_angular[n1 + N * i1];
+      const size_t index = static_cast<size_t>(N) * i1 + n1;
+      int n2 = g_NL_angular[index];
       float x12 = g_x[n2] - x1;
       float y12 = g_y[n2] - y1;
       float z12 = g_z[n2] - z1;
@@ -579,7 +579,7 @@ static __global__ void find_properties_many_body_response(
     double z1 = g_z[n1];
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      int index = i1 * number_of_particles + n1;
+      size_t index = static_cast<size_t>(number_of_particles) * i1 + n1;
       int n2 = g_neighbor_list[index];
 
       double x12double = g_x[n2] - x1;
@@ -600,7 +600,7 @@ static __global__ void find_properties_many_body_response(
       int tmp_value = 0;
       while (l < r) {
         m = (l + r) >> 1;
-        tmp_value = g_neighbor_list[n2 + number_of_particles * m];
+        tmp_value = g_neighbor_list[static_cast<size_t>(number_of_particles) * m + n2];
         if (tmp_value < n1) {
           l = m + 1;
         } else if (tmp_value > n1) {
@@ -609,7 +609,7 @@ static __global__ void find_properties_many_body_response(
           break;
         }
       }
-      index = ((l + r) >> 1) * number_of_particles + n2;
+      index = static_cast<size_t>(number_of_particles) * ((l + r) >> 1) + n2;
       float f21x = g_f12x[index];
       float f21y = g_f12y[index];
       float f21z = g_f12z[index];

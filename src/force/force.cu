@@ -229,6 +229,9 @@ void Force::parse_potential(
   if (is_nep) {
     potential = create_nep_potential(tokens, model, atom.number_of_atoms, run_input);
   } else {
+    if (run_input.contains("dftd3")) {
+      PRINT_INPUT_ERROR("The dftd3 command requires a supported NEP potential.");
+    }
     FILE* fid_potential = my_fopen(tokens[1].c_str(), "r");
     char potential_name[100];
     int count = fscanf(fid_potential, "%99s", potential_name);

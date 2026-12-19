@@ -19,7 +19,18 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "hnemd_force.cuh"
+#include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <cmath>
+
+double get_hnemd_field_magnitude(const double fe_x, const double fe_y, const double fe_z)
+{
+  const double fe = sqrt(fe_x * fe_x + fe_y * fe_y + fe_z * fe_z);
+  if (!std::isfinite(fe) || fe <= 0.0) {
+    PRINT_INPUT_ERROR("The driving field magnitude must be finite and positive.");
+  }
+  return fe;
+}
 
 static __global__ void gpu_add_hnemd_force(
   int N,

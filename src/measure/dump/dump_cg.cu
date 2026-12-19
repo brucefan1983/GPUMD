@@ -99,8 +99,17 @@ void Dump_CG::parse(const std::vector<std::string>& tokens, std::vector<Group>& 
 }
 
 void Dump_CG::pre_run(
-  const int, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
+  const int number_of_steps,
+  const double,
+  Integrate&,
+  std::vector<Group>& group,
+  Atom& atom,
+  Box&,
+  Force&)
 {
+  if (number_of_steps < dump_interval_) {
+    PRINT_INPUT_ERROR("dump_cg interval cannot exceed the number of steps.");
+  }
   fid_ = my_fopen("train.xyz", "a");
 
   gpu_total_virial_.resize(6);
@@ -330,14 +339,15 @@ void Dump_CG::end_of_step(
   find_rdf(num_beads, box);
 #endif
 
-  double relative_step = double(dump_interval_) / number_of_steps;
+  const int number_of_samples = number_of_steps / dump_interval_;
+  const double relative_step = 1.0 / number_of_samples;
 
   accumulate_force(num_beads, num_atoms_total, g);
 
   find_energy_and_virial(atom.virial_per_atom, thermo);
 
   // output data
-  if ((step + 1) == number_of_steps) {
+  if (step + 1 == number_of_samples * dump_interval_) {
     // line 1
     fprintf(fid_, "%d\n", num_beads);
 
@@ -361,7 +371,7 @@ void Dump_CG::end_of_step(
   }
 
 #ifdef CG_RDF
-  if ((step + 1) == number_of_steps) {
+  if (step + 1 == number_of_samples * dump_interval_) {
     FILE* fid_rdf = my_fopen("rdf_cg.out", "a");
     for (int n = 0; n < Ng_; ++n) {
       fprintf(fid_rdf, "%.8f %.8f\n", (n + 1) * rc_ / Ng_, rdf_[n] * relative_step);

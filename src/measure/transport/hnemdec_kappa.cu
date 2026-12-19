@@ -25,12 +25,14 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "compute_heat.cuh"
+#include "hnemd_force.cuh"
 #include "hnemdec_kappa.cuh"
 #include "integrate/integrate.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
+#include <cmath>
 #include <vector>
 
 #define NUM_OF_HEAT_COMPONENTS 3
@@ -85,15 +87,22 @@ void HNEMDEC::pre_run(
     FACTOR = 1.0;
   } else {
     const int element_index = compute - 1;
-    std::vector<double> cpu_coefficient(number_of_types, 0.0);
-    cpu_coefficient[element_index] = double(N) / atom.cpu_type_size[element_index];
-
+    const double element_mass = atom.cpu_type_size[element_index] * cpu_mass_type[element_index];
     double partial_mass = 0.0;
     for (int i = 0; i < number_of_types; i++) {
       if (i != element_index) {
         partial_mass += cpu_mass_type[i] * atom.cpu_type_size[i];
       }
     }
+    if (
+      !std::isfinite(element_mass) || element_mass <= 0.0 || !std::isfinite(partial_mass) ||
+      partial_mass <= 0.0) {
+      PRINT_INPUT_ERROR("HNEMDEC mass flow requires positive finite masses for the selected type "
+                        "and the remaining types.");
+    }
+
+    std::vector<double> cpu_coefficient(number_of_types, 0.0);
+    cpu_coefficient[element_index] = double(N) / atom.cpu_type_size[element_index];
     for (int i = 0; i < number_of_types; i++) {
       if (i != element_index) {
         cpu_coefficient[i] = -1.0 * N * cpu_mass_type[i] / partial_mass;
@@ -103,8 +112,7 @@ void HNEMDEC::pre_run(
     coefficient_.resize(number_of_types);
     coefficient_.copy_from_host(cpu_coefficient.data());
 
-    FACTOR = N * (1.0 / partial_mass +
-                  1.0 / (atom.cpu_type_size[element_index] * cpu_mass_type[element_index]));
+    FACTOR = N * (1.0 / partial_mass + 1.0 / element_mass);
     FACTOR = 1.0 / FACTOR;
   }
 }
@@ -522,8 +530,5 @@ void HNEMDEC::parse(const std::vector<std::string>& tokens)
   }
 
   // magnitude of the vector
-  fe = fe_x * fe_x;
-  fe += fe_y * fe_y;
-  fe += fe_z * fe_z;
-  fe = sqrt(fe);
+  fe = get_hnemd_field_magnitude(fe_x, fe_y, fe_z);
 }

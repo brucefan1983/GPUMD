@@ -179,42 +179,56 @@ double Ensemble_NHC::get_temperature1() const { return temperature1_; }
 
 double Ensemble_NHC::get_temperature2() const { return temperature2_; }
 
+void initialize_nhc(
+  int M, double* pos_eta, double* vel_eta, double* mas_eta, double kT, double dN, double tau)
+{
+  const double mass = kT * tau * tau;
+  if (!(tau > 0.0) || !(mass > 0.0) || !(dN * mass > 0.0) || !std::isfinite(dN * mass)) {
+    PRINT_INPUT_ERROR("Nose-Hoover chain masses should be finite and positive.");
+  }
+  for (int i = 0; i < M; ++i) {
+    pos_eta[i] = 0.0;
+    vel_eta[i] = 0.0;
+    mas_eta[i] = mass;
+  }
+  mas_eta[0] *= dN;
+}
+
 void Ensemble_NHC::initialize_run(
   const double time_step, Atom& atom, Box&, const std::vector<Group>& group)
 {
+  const int M = NOSE_HOOVER_CHAIN_LENGTH;
+  const double tau = time_step * temperature_coupling;
   if (type == EnsembleType::NVT_NHC) {
-    // position and momentum variables for one NHC
-    pos_nhc1_[0] = pos_nhc1_[1] = pos_nhc1_[2] = pos_nhc1_[3] = 0.0;
-    vel_nhc1_[0] = vel_nhc1_[2] = 1.0;
-    vel_nhc1_[1] = vel_nhc1_[3] = -1.0;
-
-    double tau = time_step * temperature_coupling;
-    double kT = K_B * temperature;
-    double dN = DIM * atom.number_of_atoms;
-    for (int i = 0; i < NOSE_HOOVER_CHAIN_LENGTH; i++) {
-      mas_nhc1_[i] = kT * tau * tau;
-    }
-    mas_nhc1_[0] *= dN;
+    initialize_nhc(
+      M,
+      pos_nhc1_,
+      vel_nhc1_,
+      mas_nhc1_,
+      K_B * temperature,
+      (double)DIM * atom.number_of_atoms,
+      tau);
     return;
   }
 
-  // position and momentum variables for NHC
-  pos_nhc1_[0] = pos_nhc1_[1] = pos_nhc1_[2] = pos_nhc1_[3] = 0.0;
-  pos_nhc2_[0] = pos_nhc2_[1] = pos_nhc2_[2] = pos_nhc2_[3] = 0.0;
-  vel_nhc1_[0] = vel_nhc1_[2] = vel_nhc2_[0] = vel_nhc2_[2] = 1.0;
-  vel_nhc1_[1] = vel_nhc1_[3] = vel_nhc2_[1] = vel_nhc2_[3] = -1.0;
-
-  double tau = time_step * temperature_coupling;
-  double kT1 = K_B * (temperature + delta_temperature);
-  double kT2 = K_B * (temperature - delta_temperature);
-  double dN1 = DIM * group[0].cpu_size[source];
-  double dN2 = DIM * group[0].cpu_size[sink];
-  for (int i = 0; i < NOSE_HOOVER_CHAIN_LENGTH; i++) {
-    mas_nhc1_[i] = kT1 * tau * tau;
-    mas_nhc2_[i] = kT2 * tau * tau;
+  if (type == EnsembleType::HEAT_NHC) {
+    initialize_nhc(
+      M,
+      pos_nhc1_,
+      vel_nhc1_,
+      mas_nhc1_,
+      K_B * (temperature + delta_temperature),
+      (double)DIM * group[0].cpu_size[source],
+      tau);
+    initialize_nhc(
+      M,
+      pos_nhc2_,
+      vel_nhc2_,
+      mas_nhc2_,
+      K_B * (temperature - delta_temperature),
+      (double)DIM * group[0].cpu_size[sink],
+      tau);
   }
-  mas_nhc1_[0] *= dN1;
-  mas_nhc2_[0] *= dN2;
 
   // initialize the energies transferred from the system to the baths
   energy_transferred[0] = 0.0;
@@ -227,7 +241,7 @@ void Ensemble_NHC::initialize_run(
 // The Nose-Hover thermostat integrator
 // Run it on the CPU, which requires copying the kinetic energy
 // from the GPU to the CPU
-static double nhc(
+double nhc(
   int M,
   double* pos_eta,
   double* vel_eta,
@@ -296,6 +310,14 @@ static double nhc(
       // update velocity of the last (M - 1) thermostat:
       G = vel_eta[M - 2] * vel_eta[M - 2] / mas_eta[M - 2] - kT;
       vel_eta[M - 1] += dt4 * G;
+    }
+  }
+  if (!(factor > 0.0) || !std::isfinite(factor)) {
+    PRINT_INPUT_ERROR("Nose-Hoover chain produced an invalid scale factor.");
+  }
+  for (int m = 0; m < M; ++m) {
+    if (!std::isfinite(pos_eta[m]) || !std::isfinite(vel_eta[m])) {
+      PRINT_INPUT_ERROR("Nose-Hoover chain produced a non-finite state.");
     }
   }
   return factor;

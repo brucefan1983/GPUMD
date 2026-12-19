@@ -852,8 +852,8 @@ Ensemble_TI_Liquid::Ensemble_TI_Liquid(const std::vector<std::string>& tokens)
       auto_switch_ = false;
       if (!is_valid_int(tokens[i + 1], &t_switch_))
         PRINT_INPUT_ERROR("Wrong inputs for t_switch keyword.");
-      if (t_switch_ < 1)
-        PRINT_INPUT_ERROR("tswitch must be at least 1.");
+      if (t_switch_ < 2)
+        PRINT_INPUT_ERROR("tswitch must be at least 2.");
       i += 2;
     } else if (tokens[i] == "tequil") {
       if (i + 1 >= num_params)
@@ -966,8 +966,8 @@ void Ensemble_TI_Liquid::init(const int number_of_steps, const Atom& atom)
     t_switch_ = (int)(number_of_steps * 0.4);
     t_equil_ = (int)(number_of_steps * 0.1);
   }
-  if (t_switch_ < 1) {
-    PRINT_INPUT_ERROR("tswitch must be at least 1; increase the run length in automatic mode.");
+  if (t_switch_ < 2) {
+    PRINT_INPUT_ERROR("tswitch must be at least 2; increase the run length in automatic mode.");
   }
   if (t_equil_ > number_of_steps / 2 || t_switch_ > number_of_steps / 2 - t_equil_) {
     PRINT_INPUT_ERROR("run must be at least 2 * (tequil + tswitch) steps for TI.");

@@ -134,7 +134,7 @@ void Minimizer_SD::compute(
 
     ++number_of_force_evaluations;
 
-    calculate_total_potential(atom.potential_per_atom);
+    calculate_total_potential(atom.potential_per_atom, true);
 
     if (cpu_total_potential_[1] > cpu_total_potential_[0]) {
       position_step *= decreasing_factor;
