@@ -71,8 +71,7 @@ void Run::parse_multigpu_potential(const std::vector<std::string>& tokens)
     PRINT_INPUT_ERROR("MultiGPU requires a short-range NEP potential.");
   }
   if (tokens.size() == 3) {
-    partition_direction_ =
-      tokens[2] == "x" ? 0 : tokens[2] == "y" ? 1 : tokens[2] == "z" ? 2 : -1;
+    partition_direction_ = tokens[2] == "x" ? 0 : tokens[2] == "y" ? 1 : tokens[2] == "z" ? 2 : -1;
     if (partition_direction_ < 0) {
       PRINT_INPUT_ERROR("partition direction for multi-GPU NEP can only be x or y or z.\n");
     }
@@ -366,8 +365,7 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
     }
   } else if (tokens[0] == "velocity") {
     if (integrate_.has_ensemble() || multigpu_.number_of_partitions() != 0) {
-      PRINT_INPUT_ERROR(
-        "In multi-GPU mode, velocity can only appear before the first ensemble.");
+      PRINT_INPUT_ERROR("In multi-GPU mode, velocity can only appear before the first ensemble.");
     }
   } else if (tokens[0] != "time_step" && tokens[0] != "run") {
     PRINT_INPUT_ERROR(("MultiGPU does not support " + tokens[0] + ".").c_str());
