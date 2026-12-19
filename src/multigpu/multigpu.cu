@@ -103,8 +103,7 @@ initialize_partition(MultiGPU::Partition& part, const Atom& atom, const std::vec
     for (int i = 0; i < n; ++i) {
       g.cpu_label[i] = group[m].cpu_label[part.cpu_global_id[i]];
     }
-    g.find_size(n, m);
-    g.find_contents(n);
+    g.update();
   }
 
   gpu_detail::Device_Guard guard(part.device_id);

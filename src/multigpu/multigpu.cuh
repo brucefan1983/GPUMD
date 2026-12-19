@@ -2,10 +2,10 @@
 
 #ifdef USE_MULTIGPU
 
-#include "integrate/replica/gpu_stream.cuh"
 #include "integrate/thermo.cuh"
 #include "model/atom.cuh"
 #include "model/group.cuh"
+#include "utilities/gpu_stream.cuh"
 #include <vector>
 
 class Box;

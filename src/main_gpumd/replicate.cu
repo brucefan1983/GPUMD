@@ -95,8 +95,8 @@ void Replicate(const int r[3], Box& box, Atom& atoms, std::vector<Group>& groups
   // transfer replicated data
   for (int m = 0; m < num_grouping_methods; m++) {
     groups[m].cpu_label = std::move(new_labels[m]);
-    groups[m].find_size(N, m);
-    groups[m].find_contents(N);
+    groups[m].update();
+    groups[m].print_size(m);
   }
   atoms.number_of_atoms = N;
   atoms.cpu_type = std::move(new_atoms.cpu_type);
