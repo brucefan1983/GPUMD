@@ -260,6 +260,18 @@ static int prepare_cell_list(
   return cells;
 }
 
+static int read_neighbor_status(const int* status, gpuStream_t stream)
+{
+  int value;
+  if (stream) {
+    CHECK(gpuMemcpyAsync(&value, status, sizeof(int), gpuMemcpyDeviceToHost, stream));
+    CHECK(gpuStreamSynchronize(stream));
+  } else {
+    CHECK(gpuMemcpy(&value, status, sizeof(int), gpuMemcpyDeviceToHost));
+  }
+  return value;
+}
+
 void find_cell_list(
   const int N,
   const double rc,
@@ -270,7 +282,8 @@ void find_cell_list(
   GPU_Vector<int>& cell_count,
   GPU_Vector<int>& cell_count_sum,
   GPU_Vector<int>& cell_contents,
-  int* status)
+  int* status,
+  gpuStream_t stream)
 {
   const int N_cells = prepare_cell_list(
     N, rc, num_bins, position_per_atom, cell_count, cell_count_sum, cell_contents);
@@ -280,11 +293,11 @@ void find_cell_list(
   const double* x = position_per_atom.data();
   const double* y = position_per_atom.data() + N;
   const double* z = y + N;
-  CHECK(gpuMemset(cell_count.data(), 0, sizeof(int) * N_cells));
-  CHECK(gpuMemset(cell_count_sum.data(), 0, sizeof(int) * N_cells));
-  CHECK(gpuMemset(cell_contents.data(), 0, sizeof(int) * N));
+  CHECK(gpuMemsetAsync(cell_count.data(), 0, sizeof(int) * N_cells, stream));
+  CHECK(gpuMemsetAsync(cell_count_sum.data(), 0, sizeof(int) * N_cells, stream));
+  CHECK(gpuMemsetAsync(cell_contents.data(), 0, sizeof(int) * N, stream));
 
-  find_cell_counts<<<grid_size, block_size>>>(
+  find_cell_counts<<<grid_size, block_size, 0, stream>>>(
     box,
     N,
     cell_count.data(),
@@ -297,19 +310,15 @@ void find_cell_list(
     rc_inv,
     status ? status : cell_contents.data());
   GPU_CHECK_KERNEL
-  if (!status) {
-    int invalid;
-    cell_contents.copy_to_host(&invalid, 1);
-    if (invalid) {
-      report_neighbor_error("Non-finite position in cell list.");
-    }
+  if (!status && read_neighbor_status(cell_contents.data(), stream)) {
+    report_neighbor_error("Non-finite position in cell list.");
   }
 
-  scan.run(cell_count.data(), cell_count_sum.data(), N_cells, nullptr);
+  scan.run(cell_count.data(), cell_count_sum.data(), N_cells, stream);
 
-  CHECK(gpuMemset(cell_count.data(), 0, sizeof(int) * N_cells));
+  CHECK(gpuMemsetAsync(cell_count.data(), 0, sizeof(int) * N_cells, stream));
 
-  find_cell_contents<<<grid_size, block_size>>>(
+  find_cell_contents<<<grid_size, block_size, 0, stream>>>(
     box,
     N,
     cell_count.data(),
@@ -337,7 +346,8 @@ void find_neighbor(
   GPU_Vector<int>& NN,
   GPU_Vector<int>& NL,
   int* required_capacity,
-  bool include_cutoff)
+  bool include_cutoff,
+  gpuStream_t stream)
 {
   const int max_slots = get_neighbor_sort_limit();
   int MN = get_sort_capacity(N, NN, NL, max_slots);
@@ -359,7 +369,7 @@ void find_neighbor(
     fixed_status.resize(1);
   }
   int* required = required_capacity ? required_capacity : fixed_status.data();
-  CHECK(gpuMemset(required, 0, sizeof(int)));
+  CHECK(gpuMemsetAsync(required, 0, sizeof(int), stream));
   find_cell_list(
     N,
     rc_cell_list,
@@ -370,14 +380,15 @@ void find_neighbor(
     cell_count,
     cell_count_sum,
     cell_contents,
-    required);
+    required,
+    stream);
 
   const double* x = position_per_atom.data();
   const double* y = position_per_atom.data() + N;
   const double* z = y + N;
 
   for (int pass = 0; pass < 2; ++pass) {
-    gpu_find_neighbor_ON1<<<grid_size, block_size>>>(
+    gpu_find_neighbor_ON1<<<grid_size, block_size, 0, stream>>>(
       box,
       N,
       cell_count.data(),
@@ -397,8 +408,7 @@ void find_neighbor(
       required);
     GPU_CHECK_KERNEL
 
-    int max_neighbors;
-    CHECK(gpuMemcpy(&max_neighbors, required, sizeof(int), gpuMemcpyDeviceToHost));
+    const int max_neighbors = read_neighbor_status(required, stream);
 
     if (max_neighbors <= MN) {
       break;
@@ -412,10 +422,11 @@ void find_neighbor(
     }
     MN = grow_neighbor_capacity(max_neighbors, max_slots);
     NL.resize(NN.size() * MN);
-    CHECK(gpuMemset(required, 0, sizeof(int)));
+    CHECK(gpuMemsetAsync(required, 0, sizeof(int), stream));
   }
 
-  gpu_sort_neighbor_list<<<N, std::min(1024, MN), MN * sizeof(int)>>>(N, NN.data(), NL.data());
+  gpu_sort_neighbor_list<<<N, std::min(1024, MN), MN * sizeof(int), stream>>>(
+    N, NN.data(), NL.data());
   GPU_CHECK_KERNEL
 }
 
@@ -524,7 +535,13 @@ __global__ void gpu_find_local_neighbor_from_global(
 } // namespace
 
 int Neighbor::check_atom_distance(
-  const int N, const double rc, const Box& box, const double* x, const double* y, const double* z)
+  const int N,
+  const double rc,
+  const Box& box,
+  const double* x,
+  const double* y,
+  const double* z,
+  gpuStream_t stream)
 {
   const bool deformed = !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h);
   BoxDeformation deformation{};
@@ -538,16 +555,14 @@ int Neighbor::check_atom_distance(
   }
   const double d2 = displacement * displacement;
   if (deformed) {
-    gpu_check_atom_distance<true><<<(N - 1) / 128 + 1, 128>>>(
+    gpu_check_atom_distance<true><<<(N - 1) / 128 + 1, 128, 0, stream>>>(
       box, N, d2, deformation, x0_.data(), y0_.data(), z0_.data(), x, y, z, changed_.data());
   } else {
-    gpu_check_atom_distance<false><<<(N - 1) / 128 + 1, 128>>>(
+    gpu_check_atom_distance<false><<<(N - 1) / 128 + 1, 128, 0, stream>>>(
       box, N, d2, deformation, x0_.data(), y0_.data(), z0_.data(), x, y, z, changed_.data());
   }
   GPU_CHECK_KERNEL
-  int changed;
-  changed_.copy_to_host(&changed);
-  return changed;
+  return read_neighbor_status(changed_.data(), stream);
 }
 
 void Neighbor::find_neighbor_global(
@@ -555,7 +570,8 @@ void Neighbor::find_neighbor_global(
   const double rc,
   Box& box,
   const GPU_Vector<double>& position_per_atom,
-  int* required_capacity)
+  int* required_capacity,
+  gpuStream_t stream)
 {
   check_neighbor_array_sizes(N, position_per_atom, NN, NL);
   const double* x = position_per_atom.data();
@@ -573,7 +589,7 @@ void Neighbor::find_neighbor_global(
   if (
     !valid_ || rc != cutoff_at_build_ || box.pbc_x != box_at_build_.pbc_x ||
     box.pbc_y != box_at_build_.pbc_y || box.pbc_z != box_at_build_.pbc_z ||
-    check_atom_distance(N, rc, box, x, y, z)) {
+    check_atom_distance(N, rc, box, x, y, z, stream)) {
     find_neighbor(
       N,
       rc + NEIGHBOR_SKIN,
@@ -586,9 +602,10 @@ void Neighbor::find_neighbor_global(
       NN,
       NL,
       required_capacity,
-      true);
+      true,
+      stream);
 
-    gpu_update_xyz0<<<(N - 1) / 128 + 1, 128>>>(
+    gpu_update_xyz0<<<(N - 1) / 128 + 1, 128, 0, stream>>>(
       N, x, y, z, x0_.data(), y0_.data(), z0_.data(), changed_.data());
     GPU_CHECK_KERNEL
     box_at_build_ = box;
@@ -603,14 +620,15 @@ void Neighbor::find_local_neighbor_from_global(
   Box& box,
   const GPU_Vector<double>& position_per_atom,
   GPU_Vector<int>& NN_local,
-  GPU_Vector<int>& NL_local)
+  GPU_Vector<int>& NL_local,
+  gpuStream_t stream)
 {
   check_neighbor_array_sizes(N, position_per_atom, NN, NL);
   check_neighbor_array_sizes(N, position_per_atom, NN_local, NL_local);
   if (NL_local.size() < NL.size()) {
     report_neighbor_error("Local neighbor storage is smaller than the candidate list.");
   }
-  gpu_find_local_neighbor_from_global<<<(N - 1) / 128 + 1, 128>>>(
+  gpu_find_local_neighbor_from_global<<<(N - 1) / 128 + 1, 128, 0, stream>>>(
     N,
     box,
     rc * rc,
@@ -661,9 +679,10 @@ void NeighborManager::initialize_auto(const double rc, const int num_atoms)
   initialize(rc, num_atoms, 0);
 }
 
-void NeighborManager::update(const int N, Box& box, const GPU_Vector<double>& position_per_atom)
+void NeighborManager::update(
+  const int N, Box& box, const GPU_Vector<double>& position_per_atom, gpuStream_t stream)
 {
-  neighbor_.find_neighbor_global(N, rc_, box, position_per_atom, required_capacity_.data());
+  neighbor_.find_neighbor_global(N, rc_, box, position_per_atom, required_capacity_.data(), stream);
 }
 
 const GPU_Vector<int>& NeighborManager::get_candidate_NN() const { return neighbor_.NN; }
@@ -676,10 +695,12 @@ void NeighborManager::find_local_neighbor(
   Box& box,
   const GPU_Vector<double>& position_per_atom,
   GPU_Vector<int>& NN_local,
-  GPU_Vector<int>& NL_local)
+  GPU_Vector<int>& NL_local,
+  gpuStream_t stream)
 {
   check_cutoff(rc);
-  neighbor_.find_local_neighbor_from_global(N, rc, box, position_per_atom, NN_local, NL_local);
+  neighbor_.find_local_neighbor_from_global(
+    N, rc, box, position_per_atom, NN_local, NL_local, stream);
 }
 
 void NeighborManager::check_cutoff(const double requested_cutoff) const
