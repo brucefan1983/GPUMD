@@ -56,7 +56,7 @@ static __global__ void find_descriptor_small_box(
       int t2 = g_type[n2];
       float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
       float rcinv = 1.0f / rc;
-      find_fc(rc, rcinv, d12, fc12);
+      find_fc(rc, rcinv, d12, fc12, paramb.smooth_cutoff);
       float fn12[MAX_NUM_N];
       find_fn(paramb.basis_size_radial, rcinv, d12, fc12, fn12);
       for (int n = 0; n <= paramb.n_max_radial; ++n) {
@@ -83,7 +83,7 @@ static __global__ void find_descriptor_small_box(
         int t2 = g_type[n2];
         float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
         float rcinv = 1.0f / rc;
-        find_fc(rc, rcinv, d12, fc12);
+        find_fc(rc, rcinv, d12, fc12, paramb.smooth_cutoff);
         float fn12[MAX_NUM_N];
         find_fn(paramb.basis_size_angular, rcinv, d12, fc12, fn12);
         float gn12 = 0.0f;

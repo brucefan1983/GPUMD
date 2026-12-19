@@ -33,6 +33,7 @@ public:
     float rc_radial[NUM_ELEMENTS];  // radial cutoff for each atom type
     float rc_angular[NUM_ELEMENTS]; // angular cutoff for each atom type
     float c6_ref_sqrt[NUM_ELEMENTS];
+    int smooth_cutoff = 1;
     int basis_size_radial = 0;
     int basis_size_angular = 0;
     int n_max_radial = 0;  // n_radial = 0, 1, 2, ..., n_max_radial

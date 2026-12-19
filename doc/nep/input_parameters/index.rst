@@ -17,6 +17,7 @@ See :ref:`nep.in <nep_in>` for the input format and an example training setup.
    model
    version
    cutoff
+   smooth_cutoff
    n_max
    basis_size
    l_max

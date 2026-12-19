@@ -58,6 +58,7 @@ void NEP::initialize_model(const NEP_Potential_Parameters& para)
   }
   paramb_.n_max_radial = para.n_max_radial;
   paramb_.n_max_angular = para.n_max_angular;
+  paramb_.smooth_cutoff = para.smooth_cutoff;
   paramb_.L_max = para.L_max;
   paramb_.has_q_222 = para.has_q_222;
   paramb_.has_q_1111 = para.has_q_1111;

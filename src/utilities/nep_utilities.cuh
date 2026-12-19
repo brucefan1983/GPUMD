@@ -13,6 +13,11 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+/*----------------------------------------------------------------------------80
+Major contributors:
+  Giuseppe Barbalinardo: Optional C2/C3/C4 polynomial smoothstep cutoff.
+------------------------------------------------------------------------------*/
+
 #pragma once
 #ifndef __CUDACC_RTC__
 #include "gpu_macro.cuh"
@@ -304,24 +309,67 @@ static __device__ void apply_ann_one_layer_charge_vdw(
   energy -= b1[0];
 }
 
-static __device__ __forceinline__ void find_fc(float rc, float rcinv, float d12, float& fc)
+static __device__ __host__ __forceinline__ void
+smooth_step_fc(const float x, const float t, const int smooth_cutoff, float& fc)
+{
+  if (smooth_cutoff == 2) {
+    const float t2 = t * t;
+    fc = (t2 * t) * (1.0f + x * (3.0f + 6.0f * x));
+  } else if (smooth_cutoff == 3) {
+    const float t2 = t * t;
+    fc = (t2 * t2) * (1.0f + x * (4.0f + x * (10.0f + 20.0f * x)));
+  } else if (smooth_cutoff == 4) {
+    const float t2 = t * t;
+    fc = (t2 * t2 * t) * (1.0f + x * (5.0f + x * (15.0f + x * (35.0f + 70.0f * x))));
+  } else {
+    fc = 0.5f * cos(3.1415927f * x) + 0.5f;
+  }
+}
+
+static __device__ __host__ __forceinline__ void smooth_step_fc_and_fcp(
+  const float x, const float t, const float inv_len, const int smooth_cutoff, float& fc, float& fcp)
+{
+  if (smooth_cutoff == 2) {
+    const float t2 = t * t;
+    const float x2 = x * x;
+    fc = (t2 * t) * (1.0f + x * (3.0f + 6.0f * x));
+    fcp = -30.0f * (x2 * t2) * inv_len;
+  } else if (smooth_cutoff == 3) {
+    const float t2 = t * t;
+    const float xt = x * t;
+    fc = (t2 * t2) * (1.0f + x * (4.0f + x * (10.0f + 20.0f * x)));
+    fcp = -140.0f * (xt * xt * xt) * inv_len;
+  } else if (smooth_cutoff == 4) {
+    const float t2 = t * t;
+    const float xt = x * t;
+    const float xt2 = xt * xt;
+    fc = (t2 * t2 * t) * (1.0f + x * (5.0f + x * (15.0f + x * (35.0f + 70.0f * x))));
+    fcp = -630.0f * (xt2 * xt2) * inv_len;
+  } else {
+    fc = 0.5f * cos(3.1415927f * x) + 0.5f;
+    fcp = -1.5707963f * sin(3.1415927f * x) * inv_len;
+  }
+}
+
+static __device__ __forceinline__ void
+find_fc(float rc, float rcinv, float d12, float& fc, int smooth_cutoff = 1)
 {
   if (d12 < rc) {
     float x = d12 * rcinv;
-    fc = 0.5f * cos(3.1415927f * x) + 0.5f;
+    float t = (rc - d12) * rcinv;
+    smooth_step_fc(x, t, smooth_cutoff, fc);
   } else {
     fc = 0.0f;
   }
 }
 
 static __device__ __host__ __forceinline__ void
-find_fc_and_fcp(float rc, float rcinv, float d12, float& fc, float& fcp)
+find_fc_and_fcp(float rc, float rcinv, float d12, float& fc, float& fcp, int smooth_cutoff = 1)
 {
   if (d12 < rc) {
     float x = d12 * rcinv;
-    fc = 0.5f * cos(3.1415927f * x) + 0.5f;
-    fcp = -1.5707963f * sin(3.1415927f * x);
-    fcp *= rcinv;
+    float t = (rc - d12) * rcinv;
+    smooth_step_fc_and_fcp(x, t, rcinv, smooth_cutoff, fc, fcp);
   } else {
     fc = 0.0f;
     fcp = 0.0f;
@@ -329,15 +377,22 @@ find_fc_and_fcp(float rc, float rcinv, float d12, float& fc, float& fcp)
 }
 
 static __device__ __forceinline__ void
-find_fc_and_fcp_zbl(float r1, float r2, float d12, float& fc, float& fcp)
+find_fc_and_fcp_zbl(float r1, float r2, float d12, float& fc, float& fcp, int smooth_cutoff = 1)
 {
   if (d12 < r1) {
     fc = 1.0f;
     fcp = 0.0f;
   } else if (d12 < r2) {
-    float pi_factor = 3.1415927f / (r2 - r1);
-    fc = cos(pi_factor * (d12 - r1)) * 0.5f + 0.5f;
-    fcp = -sin(pi_factor * (d12 - r1)) * pi_factor * 0.5f;
+    if (smooth_cutoff == 1) {
+      float pi_factor = 3.1415927f / (r2 - r1);
+      fc = cos(pi_factor * (d12 - r1)) * 0.5f + 0.5f;
+      fcp = -sin(pi_factor * (d12 - r1)) * pi_factor * 0.5f;
+    } else {
+      float inv_dr = 1.0f / (r2 - r1);
+      float x = (d12 - r1) * inv_dr;
+      float t = (r2 - d12) * inv_dr;
+      smooth_step_fc_and_fcp(x, t, inv_dr, smooth_cutoff, fc, fcp);
+    }
   } else {
     fc = 0.0f;
     fcp = 0.0f;
@@ -360,7 +415,8 @@ static __device__ __forceinline__ void find_f_and_fp_zbl(
   const float d12,
   const float d12inv,
   float& f,
-  float& fp)
+  float& fp,
+  int smooth_cutoff = 1)
 {
   const float x = d12 * a_inv;
   f = fp = 0.0f;
@@ -375,7 +431,7 @@ static __device__ __forceinline__ void find_f_and_fp_zbl(
   fp = fp * d12inv - f * d12inv * d12inv;
   f *= d12inv;
   float fc, fcp;
-  find_fc_and_fcp_zbl(rc_inner, rc_outer, d12, fc, fcp);
+  find_fc_and_fcp_zbl(rc_inner, rc_outer, d12, fc, fcp, smooth_cutoff);
   fp = fp * fc + f * fcp;
   f *= fc;
 }
@@ -387,7 +443,8 @@ static __device__ __forceinline__ void find_f_and_fp_zbl(
   const float d12,
   const float d12inv,
   float& f,
-  float& fp)
+  float& fp,
+  int smooth_cutoff = 1)
 {
   const float x = d12 * a_inv;
   f = fp = 0.0f;
@@ -400,7 +457,7 @@ static __device__ __forceinline__ void find_f_and_fp_zbl(
   fp = fp * d12inv - f * d12inv * d12inv;
   f *= d12inv;
   float fc, fcp;
-  find_fc_and_fcp_zbl(zbl_para[0], zbl_para[1], d12, fc, fcp);
+  find_fc_and_fcp_zbl(zbl_para[0], zbl_para[1], d12, fc, fcp, smooth_cutoff);
   fp = fp * fc + f * fcp;
   f *= fc;
 }

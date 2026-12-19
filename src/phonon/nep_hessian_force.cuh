@@ -60,7 +60,7 @@ static __global__ void radial_force(
     const float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
     const float rcinv = 1.0f / rc;
     float fc, fcp, fn[MAX_NUM_N], fnp[MAX_NUM_N];
-    find_fc_and_fcp(rc, rcinv, d12, fc, fcp);
+    find_fc_and_fcp(rc, rcinv, d12, fc, fcp, paramb.smooth_cutoff);
     find_fn_and_fnp(paramb.basis_size_radial, rcinv, d12, fc, fcp, fn, fnp);
     float f12[3] = {}, f21[3] = {};
     for (int n = 0; n <= paramb.n_max_radial; ++n) {
@@ -133,7 +133,7 @@ static __global__ void angular_force(
     const float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
     const float rcinv = 1.0f / rc;
     float fc, fcp, fn[MAX_NUM_N], fnp[MAX_NUM_N];
-    find_fc_and_fcp(rc, rcinv, d12, fc, fcp);
+    find_fc_and_fcp(rc, rcinv, d12, fc, fcp, paramb.smooth_cutoff);
     find_fn_and_fnp(paramb.basis_size_angular, rcinv, d12, fc, fcp, fn, fnp);
     float f12[3] = {};
     for (int n = 0; n <= paramb.n_max_angular; ++n) {
@@ -241,7 +241,8 @@ static __global__ void zbl_force(
       const int lo = min(t1, t2);
       const int hi = max(t1, t2);
       const int index = lo * zbl.num_types - lo * (lo - 1) / 2 + hi - lo;
-      find_f_and_fp_zbl(zbl.para + 10 * index, zizj, a_inv, d12, d12inv, f, fp);
+      find_f_and_fp_zbl(
+        zbl.para + 10 * index, zizj, a_inv, d12, d12inv, f, fp, paramb.smooth_cutoff);
     } else {
       float rc_inner = zbl.rc_inner;
       float rc_outer = zbl.rc_outer;
@@ -251,7 +252,7 @@ static __global__ void zbl_force(
           rc_outer);
         rc_inner = 0.0f;
       }
-      find_f_and_fp_zbl(zizj, a_inv, rc_inner, rc_outer, d12, d12inv, f, fp);
+      find_f_and_fp_zbl(zizj, a_inv, rc_inner, rc_outer, d12, d12inv, f, fp, paramb.smooth_cutoff);
     }
     const float f2 = fp * d12inv * 0.5f;
     const float f12[3] = {r12[0] * f2, r12[1] * f2, r12[2] * f2};
