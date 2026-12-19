@@ -292,13 +292,7 @@ Add_Indenter::~Add_Indenter()
 }
 
 void Add_Indenter::pre_run(
-  const int,
-  const double,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force&)
+  const int, const double, Integrate& integrate, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
   const auto type = integrate.get_type();
   if (
@@ -328,11 +322,7 @@ void Add_Indenter::pre_run(
                         "box length.");
     }
   }
-  const int group_size =
-    grouping_method_ < 0 ? atom.number_of_atoms : group[grouping_method_].cpu_size[group_id_];
-  const int blocks = (group_size - 1) / block_size + 1;
-  partial_sum_.resize(4 * blocks);
-  total_.resize(4);
+  work_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
   output_ = my_fopen(filename_.c_str(), "a");
   fprintf(
     output_,
@@ -364,6 +354,59 @@ void Add_Indenter::post_force(
   apply_force(step + 1, group, atom, box);
 }
 
+void Add_Indenter::apply_local(
+  const std::vector<Group>& group,
+  Atom& atom,
+  const Box& box,
+  const double center[3],
+  bool sample,
+  Workspace& work,
+  gpuStream_t stream)
+{
+  const int group_size =
+    grouping_method_ < 0 ? atom.number_of_atoms : group[grouping_method_].cpu_size[group_id_];
+  const int group_offset =
+    grouping_method_ < 0 ? 0 : group[grouping_method_].cpu_size_sum[group_id_];
+  const int* contents = grouping_method_ < 0 ? nullptr : group[grouping_method_].contents.data();
+  const int blocks = (group_size + block_size - 1) / block_size;
+  const int N = atom.number_of_atoms;
+  if (!work.total.size()) {
+    work.total.resize(4);
+  }
+  if (blocks) {
+    if (work.partial.size() < 4 * static_cast<size_t>(blocks)) {
+      work.partial.resize(4 * blocks);
+    }
+    gpu_add_indenter<<<blocks, block_size, 0, stream>>>(
+      group_size,
+      group_offset,
+      contents,
+      box,
+      axis_,
+      side_,
+      stiffness_,
+      radius_,
+      center[0],
+      center[1],
+      center[2],
+      atom.position_per_atom.data(),
+      atom.position_per_atom.data() + N,
+      atom.position_per_atom.data() + 2 * N,
+      atom.force_per_atom.data(),
+      atom.force_per_atom.data() + N,
+      atom.force_per_atom.data() + 2 * N,
+      sample,
+      work.partial.data());
+    GPU_CHECK_KERNEL
+  }
+  if (!sample) {
+    return;
+  }
+  gpu_sum_indenter<<<4, block_size, 0, stream>>>(
+    blocks, work.partial.data(), num_samples_ == 0, work.total.data());
+  GPU_CHECK_KERNEL
+}
+
 void Add_Indenter::apply_force(
   const int step, const std::vector<Group>& group, Atom& atom, const Box& box)
 {
@@ -374,45 +417,36 @@ void Add_Indenter::apply_force(
       PRINT_INPUT_ERROR("add_indenter position is not finite.");
     }
   }
-  const int group_size =
-    grouping_method_ < 0 ? atom.number_of_atoms : group[grouping_method_].cpu_size[group_id_];
-  const int group_offset =
-    grouping_method_ < 0 ? 0 : group[grouping_method_].cpu_size_sum[group_id_];
-  const int* contents = grouping_method_ < 0 ? nullptr : group[grouping_method_].contents.data();
-  const int blocks = (group_size - 1) / block_size + 1;
-  const int N = atom.number_of_atoms;
   const bool sample = step > 0 && step % sample_interval_ == 0;
-  gpu_add_indenter<<<blocks, block_size>>>(
-    group_size,
-    group_offset,
-    contents,
-    box,
-    axis_,
-    side_,
-    stiffness_,
-    radius_,
-    center[0],
-    center[1],
-    center[2],
-    atom.position_per_atom.data(),
-    atom.position_per_atom.data() + N,
-    atom.position_per_atom.data() + 2 * N,
-    atom.force_per_atom.data(),
-    atom.force_per_atom.data() + N,
-    atom.force_per_atom.data() + 2 * N,
-    sample,
-    partial_sum_.data());
-  GPU_CHECK_KERNEL
+  if (multigpu_) {
+    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
+      auto& part = multigpu_->partition(p);
+      gpu_detail::Device_Guard guard(part.device_id);
+      apply_local(part.group, part.atom, box, center, sample, work_[p], part.stream.get());
+    }
+  } else {
+    apply_local(group, atom, box, center, sample, work_[0], nullptr);
+  }
   if (!sample) {
     return;
   }
-  gpu_sum_indenter<<<4, block_size>>>(
-    blocks, partial_sum_.data(), num_samples_ == 0, total_.data());
-  GPU_CHECK_KERNEL
   time_sum_ += elapsed_time_;
   if (++num_samples_ == output_interval_) {
-    double total[4];
-    total_.copy_to_host(total);
+    double total[4] = {};
+    if (multigpu_) {
+      for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
+        auto& part = multigpu_->partition(p);
+        gpu_detail::Device_Guard guard(part.device_id);
+        part.stream.synchronize();
+        double local[4];
+        work_[p].total.copy_to_host(local);
+        for (int k = 0; k < 4; ++k) {
+          total[k] += local[k];
+        }
+      }
+    } else {
+      work_[0].total.copy_to_host(total);
+    }
     const double mean_time = time_sum_ / num_samples_;
     for (int k = 0; k < 3; ++k) {
       center[k] = origin_[k] + velocity_[k] * mean_time;

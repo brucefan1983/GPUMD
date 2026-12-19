@@ -14,14 +14,8 @@
 */
 
 #pragma once
-#include "ensemble.cuh"
-#include "utilities/gpu_macro.cuh"
+#include "ensemble_lan.cuh"
 #include <string>
-#ifdef USE_HIP
-#include <hiprand/hiprand_kernel.h>
-#else
-#include <curand_kernel.h>
-#endif
 
 class Ensemble_BAO : public Ensemble
 {
@@ -57,25 +51,10 @@ public:
 protected:
   int N_source_, N_sink_, offset_source_, offset_sink_;
   double c1_, c2_, c2_source_, c2_sink_;
+  Langevin_State local_states_;
   GPU_Vector<gpurandState> curand_states_;
   GPU_Vector<gpurandState> curand_states_source_;
   GPU_Vector<gpurandState> curand_states_sink_;
-
-  void operator_A(
-    const double time_step,
-    const std::vector<Group>& group,
-    const GPU_Vector<double>& mass,
-    const GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& velocity_per_atom);
-
-  void operator_B(
-    const double time_step,
-    const std::vector<Group>& group,
-    const GPU_Vector<double>& mass,
-    const GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& velocity_per_atom);
 
   void integrate_nvt_lan(const GPU_Vector<double>& mass, GPU_Vector<double>& velocity_per_atom);
 

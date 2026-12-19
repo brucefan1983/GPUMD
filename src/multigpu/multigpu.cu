@@ -20,20 +20,23 @@ Major contributors:
 
 #include "multigpu.cuh"
 
-#ifdef USE_MULTIGPU
-
 #include "model/box.cuh"
 #include "model/read_xyz.cuh"
+#include "utilities/read_file.cuh"
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <cstdlib>
 
 MultiGPU::~MultiGPU() { synchronize(); }
 
 void MultiGPU::synchronize()
 {
   for (int p = 0; p < number_of_partitions_; ++p) {
-    partitions_[p].stream.synchronize();
+    if (partitions_[p].stream.valid()) {
+      gpu_detail::Device_Guard guard(device_id(p));
+      CHECK(gpuDeviceSynchronize());
+    }
   }
 }
 
@@ -153,44 +156,63 @@ initialize_partition(MultiGPU::Partition& part, const Atom& atom, const std::vec
   std::vector<double>().swap(local.cpu_velocity_per_atom);
 }
 
-void MultiGPU::initialize(
-  const Box& box,
-  const Atom& atom,
-  const std::vector<Group>& group,
-  int number_of_partitions,
-  int partition_direction,
-  double rc)
+int MultiGPU::requested_partitions()
 {
-  if (number_of_partitions_ != 0) {
-    PRINT_INPUT_ERROR("MultiGPU is already initialized.");
-  }
-  if (number_of_partitions < 1 || number_of_partitions > max_partitions) {
+  int count = 1;
+#ifdef USE_MULTIGPU
+#ifdef ZHEYONG
+  count = 3;
+  const char* value = std::getenv("GPUMD_ZHEYONG_PARTITIONS");
+  if (value != nullptr && !is_valid_int(value, &count))
+    PRINT_INPUT_ERROR("GPUMD_ZHEYONG_PARTITIONS should be an integer.");
+#else
+  CHECK(gpuGetDeviceCount(&count));
+#endif
+#endif
+  if (count < 1 || count > max_partitions)
     PRINT_INPUT_ERROR("The number of GPU partitions must be between 1 and 8.");
-  }
-  if (partition_direction < -1 || partition_direction > 2) {
-    PRINT_INPUT_ERROR("Invalid GPU partition direction.");
-  }
-  if (atom.has_spin || atom.number_of_beads != 0) {
-    PRINT_INPUT_ERROR("MultiGPU does not support spins or beads.");
-  }
+#ifdef USE_NEPCG
+  if (count > 1)
+    PRINT_INPUT_ERROR("MultiGPU does not support USE_NEPCG.");
+#endif
+  return count;
+}
 
-  int number_of_devices;
-  CHECK(gpuGetDeviceCount(&number_of_devices));
-  for (int p = 0; p < number_of_partitions; ++p) {
+void MultiGPU::configure(Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo)
+{
+  atom_ = &atom;
+  group_ = &group;
+  thermo_ = &thermo;
+  number_of_partitions_ = requested_partitions();
+  for (int p = 0; p < number_of_partitions_; ++p) {
 #ifdef ZHEYONG
     partitions_[p].device_id = 0;
 #else
     partitions_[p].device_id = p;
 #endif
-    if (partitions_[p].device_id >= number_of_devices) {
-      PRINT_INPUT_ERROR("Not enough visible GPUs for the requested partitions.");
-    }
   }
+  if (distributed()) {
+    thermo.resize(12, 0.0);
+    CHECK(gpuStreamSynchronize(nullptr));
+  } else {
+    allocate_memory_gpu(group, atom, thermo);
+  }
+}
 
-  number_of_partitions_ = number_of_partitions;
-  partition_direction_ =
-    partition_direction < 0 ? find_partition_direction(box) : partition_direction;
-  rc_ = rc;
+void MultiGPU::set_direction(const std::string& direction)
+{
+  const int d = direction == "x" ? 0 : direction == "y" ? 1 : direction == "z" ? 2 : -1;
+  if (d < 0)
+    PRINT_INPUT_ERROR("partition direction for multi-GPU NEP can only be x or y or z.");
+  if (partition_direction_ >= 0 && partition_direction_ != d)
+    PRINT_INPUT_ERROR("All potentials must use the same partition direction.");
+  partition_direction_ = d;
+}
+
+void MultiGPU::check_box(const Box& box)
+{
+  if (!distributed())
+    return;
   const double radius = rc_ + NEIGHBOR_SKIN;
   if (!(rc_ > 0.0) || !std::isfinite(radius) || box.is_small_box(radius)) {
     PRINT_INPUT_ERROR("MultiGPU requires a large box for NEP.");
@@ -204,6 +226,21 @@ void MultiGPU::initialize(
     PRINT_INPUT_ERROR("Each GPU partition must have at least 8 cells.");
   }
   number_of_bins_ = static_cast<int>(bins);
+}
+
+void MultiGPU::initialize(const Box& box, double rc)
+{
+  if (!distributed() || initialized())
+    return;
+  if (atom_->has_spin || atom_->number_of_beads != 0)
+    PRINT_INPUT_ERROR("MultiGPU does not support spins or beads.");
+  if (partition_direction_ < 0)
+    partition_direction_ = find_partition_direction(box);
+  rc_ = rc;
+  check_box(box);
+  const auto& atom = *atom_;
+  const auto& group = *group_;
+  printf("GPU partitions along %c = %d.\n", "xyz"[partition_direction_], number_of_partitions_);
   partition_atoms(box, atom);
   for (int p = 0; p < number_of_partitions_; ++p) {
     initialize_partition(partitions_[p], atom, group);
@@ -740,4 +777,78 @@ void MultiGPU::update_ghosts(Box& box)
   }
 }
 
-#endif
+void MultiGPU::find_thermo(int effective_atoms, double volume, GPU_Vector<double>& thermo)
+{
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    auto& part = partitions_[p];
+    auto& atom = local_atom(p);
+    if (!atom.number_of_atoms)
+      continue;
+    gpu_detail::Device_Guard guard(device_id(p), distributed());
+    part.thermo_calculator.compute(
+      effective_atoms,
+      volume,
+      atom.mass,
+      atom.potential_per_atom,
+      atom.velocity_per_atom,
+      atom.virial_per_atom,
+      local_thermo(p),
+      stream(p));
+  }
+  if (!distributed())
+    return;
+  double total[8] = {};
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    auto& part = partitions_[p];
+    if (!part.atom.number_of_atoms)
+      continue;
+    gpu_detail::Device_Guard guard(device_id(p));
+    part.stream.synchronize();
+    double local[8];
+    part.thermo.copy_to_host(local, 8);
+    for (int i = 0; i < 8; ++i)
+      total[i] += local[i];
+  }
+  gpu_detail::Device_Guard guard(0);
+  thermo.copy_from_host(total, 8);
+  CHECK(gpuStreamSynchronize(nullptr));
+}
+
+void MultiGPU::prepare_images()
+{
+  if (!distributed() || !atom_->unwrapped_requested || unwrapped_enabled_)
+    return;
+  synchronize();
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    auto& atom = local_atom(p);
+    gpu_detail::Device_Guard guard(device_id(p));
+    if (atom.number_of_atoms) {
+      atom.position_image.fill(0);
+      atom.unwrapped_position.resize(atom.position_per_atom.size());
+      atom.unwrapped_position.copy_from_device(atom.position_per_atom.data());
+    }
+  }
+  synchronize();
+  unwrapped_enabled_ = true;
+}
+
+void MultiGPU::update_unwrapped_position(const Box& box)
+{
+  if (!distributed()) {
+    atom_->update_unwrapped_position(box);
+    return;
+  }
+  if (!atom_->unwrapped_requested)
+    return;
+  synchronize();
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    auto& atom = local_atom(p);
+    gpu_detail::Device_Guard guard(device_id(p));
+    const size_t size = atom.position_per_atom.size();
+    if (atom.unwrapped_position.size() != size)
+      atom.unwrapped_position.resize(size);
+    if (size)
+      atom.update_unwrapped_position(box);
+  }
+  synchronize();
+}

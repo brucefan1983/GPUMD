@@ -332,6 +332,8 @@ static __global__ void compute_ql_step1(
     const double y1 = y[i];
     const double z1 = z[i];
 
+    if (NN[i] < nnn)
+      return;
     const int i_neigh = nnn > 0 ? nnn : NN[i];
 
     for (int jj = 0; jj < i_neigh; jj++) {
@@ -483,6 +485,8 @@ static __global__ void compute_ql_average(
 
   if (i < N) {
 
+    if (NN[i] < nnn)
+      return;
     const int i_neigh = nnn > 0 ? nnn : NN[i];
     const double i_neigh_inv = 1.0 / (i_neigh + 1);
 
@@ -578,20 +582,6 @@ void OrientOrder::pre_run(
 
   num_atoms_ = atom.number_of_atoms;
   lmax_ = *std::max_element(llist_.begin(), llist_.end());
-  llist_gpu_.resize(ndegrees_, 0);
-
-  CHECK(gpuMemcpy(
-    llist_gpu_.data(), llist_.data(), sizeof(int) * llist_.size(), gpuMemcpyHostToDevice));
-  CHECK(gpuDeviceSynchronize()); // needed for pre-Pascal GPU
-
-  qlm_r_gpu_.resize(num_atoms_ * ndegrees_ * (2 * lmax_ + 1), 0.0);
-  qlm_i_gpu_.resize(num_atoms_ * ndegrees_ * (2 * lmax_ + 1), 0.0);
-
-  if (average_) {
-    aqlm_r_gpu_.resize(num_atoms_ * ndegrees_ * (2 * lmax_ + 1));
-    aqlm_i_gpu_.resize(num_atoms_ * ndegrees_ * (2 * lmax_ + 1));
-  }
-
   ncol_ = ndegrees_;
   if (wl_) {
     ncol_ += ndegrees_;
@@ -601,29 +591,132 @@ void OrientOrder::pre_run(
   }
 
   if (wl_ | wlhat_) {
-    int idxcg_count = _get_idx(llist_);
-    cglist_.resize(idxcg_count, 0.0);
-    cglist_gpu_.resize(idxcg_count, 0.0);
+    cglist_.resize(_get_idx(llist_), 0.0);
     _init_clebsch_gordan(cglist_, llist_);
-    CHECK(gpuMemcpy(
-      cglist_gpu_.data(), cglist_.data(), sizeof(double) * cglist_.size(), gpuMemcpyHostToDevice));
-    CHECK(gpuDeviceSynchronize()); // needed for pre-Pascal GPU
   }
-
-  qnarray_gpu_.resize(num_atoms_ * ncol_, 0.0);
-  qnarray_.resize(num_atoms_ * ncol_, 0.0);
-
-  cell_count_.resize(num_atoms_);
-  cell_count_sum_.resize(num_atoms_);
-  cell_contents_.resize(num_atoms_);
-  NN_.resize(num_atoms_);
-  NL_.resize(num_atoms_ * 200); // 200 is the maximum number of neighbors
-  if (mode_ == "nnn") {
-    NLD_.resize(num_atoms_ * 200);
+  qnarray_.resize(static_cast<size_t>(num_atoms_) * ncol_, 0.0);
+  if (!multigpu_) {
+    initialize_buffers(num_atoms_);
+    cells_.resize(num_atoms_);
   }
 
   fid_ = fopen("orientorder.out", "a");
 };
+
+void OrientOrder::initialize_buffers(size_t n)
+{
+  llist_gpu_.resize(ndegrees_, 0);
+
+  CHECK(gpuMemcpy(
+    llist_gpu_.data(), llist_.data(), sizeof(int) * llist_.size(), gpuMemcpyHostToDevice));
+  CHECK(gpuDeviceSynchronize());
+
+  qlm_r_gpu_.resize(n * ndegrees_ * (2 * lmax_ + 1), 0.0);
+  qlm_i_gpu_.resize(n * ndegrees_ * (2 * lmax_ + 1), 0.0);
+
+  if (average_) {
+    aqlm_r_gpu_.resize(n * ndegrees_ * (2 * lmax_ + 1));
+    aqlm_i_gpu_.resize(n * ndegrees_ * (2 * lmax_ + 1));
+  }
+
+  if (wl_ || wlhat_) {
+    cglist_gpu_.resize(cglist_.size());
+    cglist_gpu_.copy_from_host(cglist_.data());
+  }
+  qnarray_gpu_.resize(n * ncol_, 0.0);
+  NN_.resize(n);
+  NL_.resize(n * 200);
+  if (mode_ == "nnn") {
+    NLD_.resize(n * 200);
+  }
+}
+
+void OrientOrder::compute_order(
+  Box& box, Structure_Cells& cells, const GPU_Vector<double>& position, double* values)
+{
+  const int n = position.size() / 3;
+  const int BLOCK_SIZE = 64;
+  int grid_size = (n - 1) / BLOCK_SIZE + 1;
+  find_neighbor(
+    n, rc_, box, position, cells.scan, cells.counts, cells.offsets, cells.contents, NN_, NL_);
+
+  if (mode_ == "nnn") {
+    sort_neighbors<<<grid_size, BLOCK_SIZE>>>(
+      n,
+      box,
+      NN_.data(),
+      NL_.data(),
+      position.data(),
+      position.data() + n,
+      position.data() + 2 * n,
+      NLD_.data(),
+      nnn_);
+    GPU_CHECK_KERNEL
+  }
+
+  compute_ql_step1<<<grid_size, BLOCK_SIZE>>>(
+    n,
+    box,
+    nnn_,
+    NN_.data(),
+    NL_.data(),
+    position.data(),
+    position.data() + n,
+    position.data() + 2 * n,
+    llist_gpu_.data(),
+    ndegrees_,
+    lmax_,
+    qlm_r_gpu_.data(),
+    qlm_i_gpu_.data());
+  GPU_CHECK_KERNEL
+
+  if (average_) {
+    aqlm_r_gpu_.copy_from_device(qlm_r_gpu_.data());
+    CHECK(gpuDeviceSynchronize());
+    aqlm_i_gpu_.copy_from_device(qlm_i_gpu_.data());
+    CHECK(gpuDeviceSynchronize());
+    compute_ql_average<<<grid_size, BLOCK_SIZE>>>(
+      n,
+      NN_.data(),
+      NL_.data(),
+      llist_gpu_.data(),
+      ndegrees_,
+      lmax_,
+      qlm_r_gpu_.data(),
+      qlm_i_gpu_.data(),
+      aqlm_r_gpu_.data(),
+      aqlm_i_gpu_.data(),
+      nnn_);
+    GPU_CHECK_KERNEL
+  }
+
+  compute_ql_step2<<<grid_size, BLOCK_SIZE>>>(
+    n,
+    NN_.data(),
+    llist_gpu_.data(),
+    ndegrees_,
+    lmax_,
+    ncol_,
+    qnarray_gpu_.data(),
+    qlm_r_gpu_.data(),
+    qlm_i_gpu_.data(),
+    cglist_gpu_.data(),
+    wl_,
+    wlhat_,
+    nnn_);
+  GPU_CHECK_KERNEL
+
+  CHECK(gpuMemcpy(
+    values, qnarray_gpu_.data(), sizeof(double) * qnarray_gpu_.size(), gpuMemcpyDeviceToHost));
+  CHECK(gpuDeviceSynchronize());
+
+  qlm_r_gpu_.fill(0.0);
+  qlm_i_gpu_.fill(0.0);
+  qnarray_gpu_.fill(0.0);
+  if (mode_ == "nnn") {
+    NLD_.fill(0.0);
+  }
+}
 
 void OrientOrder::end_of_step(
   const int,
@@ -649,95 +742,23 @@ void OrientOrder::end_of_step(
     PRINT_INPUT_ERROR("Cannot use small box for compute_orientorder.");
   }
 
-  const int BLOCK_SIZE = 64;
-  int grid_size = (num_atoms_ - 1) / BLOCK_SIZE + 1;
-  find_neighbor(
-    num_atoms_,
-    rc_,
-    box,
-    atom.position_per_atom,
-    cell_scan_,
-    cell_count_,
-    cell_count_sum_,
-    cell_contents_,
-    NN_,
-    NL_);
-
-  if (mode_ == "nnn") {
-    sort_neighbors<<<grid_size, BLOCK_SIZE>>>(
-      num_atoms_,
-      box,
-      NN_.data(),
-      NL_.data(),
-      atom.position_per_atom.data(),
-      atom.position_per_atom.data() + num_atoms_,
-      atom.position_per_atom.data() + 2 * num_atoms_,
-      NLD_.data(),
-      nnn_);
-    GPU_CHECK_KERNEL
-  }
-
-  compute_ql_step1<<<grid_size, BLOCK_SIZE>>>(
-    num_atoms_,
-    box,
-    nnn_,
-    NN_.data(),
-    NL_.data(),
-    atom.position_per_atom.data(),
-    atom.position_per_atom.data() + num_atoms_,
-    atom.position_per_atom.data() + 2 * num_atoms_,
-    llist_gpu_.data(),
-    ndegrees_,
-    lmax_,
-    qlm_r_gpu_.data(),
-    qlm_i_gpu_.data());
-  GPU_CHECK_KERNEL
-
-  if (average_) {
-    aqlm_r_gpu_.copy_from_device(qlm_r_gpu_.data());
-    CHECK(gpuDeviceSynchronize());
-    aqlm_i_gpu_.copy_from_device(qlm_i_gpu_.data());
-    CHECK(gpuDeviceSynchronize());
-    compute_ql_average<<<grid_size, BLOCK_SIZE>>>(
-      num_atoms_,
-      NN_.data(),
-      NL_.data(),
-      llist_gpu_.data(),
-      ndegrees_,
-      lmax_,
-      qlm_r_gpu_.data(),
-      qlm_i_gpu_.data(),
-      aqlm_r_gpu_.data(),
-      aqlm_i_gpu_.data(),
-      nnn_);
-    GPU_CHECK_KERNEL
-  }
-
-  compute_ql_step2<<<grid_size, BLOCK_SIZE>>>(
-    num_atoms_,
-    NN_.data(),
-    llist_gpu_.data(),
-    ndegrees_,
-    lmax_,
-    ncol_,
-    qnarray_gpu_.data(),
-    qlm_r_gpu_.data(),
-    qlm_i_gpu_.data(),
-    cglist_gpu_.data(),
-    wl_,
-    wlhat_,
-    nnn_);
-  GPU_CHECK_KERNEL
-
-  CHECK(gpuMemcpy(
-    qnarray_.data(), qnarray_gpu_.data(), sizeof(double) * qnarray_.size(), gpuMemcpyDeviceToHost));
-  CHECK(gpuDeviceSynchronize()); // needed for pre-Pascal GPU
-
-  qlm_r_gpu_.fill(0.0);
-  qlm_i_gpu_.fill(0.0);
-  qnarray_gpu_.fill(0.0);
-  if (mode_ == "nnn") {
-    NLD_.fill(0.0);
+  if (multigpu_) {
+    Structure_Sample sample(*multigpu_, box, average_ ? 2 * rc_ : rc_);
+    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
+      if (!multigpu_->local_atom(p).number_of_atoms)
+        continue;
+      gpu_detail::Device_Guard guard(multigpu_->device_id(p));
+      Structure_Partition part(sample, atom, p);
+      initialize_buffers(part.id.size());
+      std::vector<double> local(part.id.size() * ncol_);
+      compute_order(box, part.cells, part.position, local.data());
+      for (size_t i : part.owned) {
+        const size_t id = part.id[i];
+        std::copy_n(local.data() + i * ncol_, ncol_, qnarray_.data() + id * ncol_);
+      }
+    }
+  } else {
+    compute_order(box, cells_, atom.position_per_atom, qnarray_.data());
   }
 
   fprintf(fid_, "step = %d\n", step + 1);

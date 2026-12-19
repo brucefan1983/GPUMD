@@ -15,7 +15,7 @@
 
 #pragma once
 #include "measure/action.cuh"
-#include "utilities/gpu_scan.cuh"
+#include "structure_partition.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <cstdio>
 #include <string>
@@ -79,10 +79,7 @@ private:
   GPU_Vector<int> out_ints_;
   GPU_Vector<unsigned long long> out_ulls_;
   GPU_Vector<int> histo_counts_;
-  GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count_;
-  GPU_Vector<int> cell_count_sum_;
-  GPU_Vector<int> cell_contents_;
+  Structure_Cells cells_;
 
   void
   parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups, const Atom& atom);
@@ -91,5 +88,6 @@ private:
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
-    const int* group_label);
+    const int* group_label,
+    Structure_Cells& cells);
 };

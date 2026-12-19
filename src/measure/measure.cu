@@ -523,6 +523,13 @@ void Measure::check_compatibility(
   }
 }
 
+void Measure::bind(MultiGPU& multigpu)
+{
+  multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
+  for (auto& action : actions_)
+    action->bind(multigpu);
+}
+
 void Measure::pre_run(
   const int number_of_steps,
   const double time_step,
@@ -536,6 +543,8 @@ void Measure::pre_run(
   check_compatibility(adaptive_time_step, integrate, group, force);
   for (auto& action : actions_) {
     action->pre_run(number_of_steps, time_step, integrate, group, atom, box, force);
+    if (multigpu_)
+      multigpu_->synchronize();
   }
 }
 
@@ -549,6 +558,8 @@ void Measure::setup_force(
 {
   for (auto& action : actions_) {
     action->setup_force(time_step, integrate, group, atom, box, force);
+    if (multigpu_)
+      multigpu_->synchronize();
   }
 }
 
@@ -557,24 +568,12 @@ void Measure::post_run(
 {
   for (auto& action : actions_) {
     action->post_run(number_of_steps, time_step, integrate, atom, box);
+    if (multigpu_)
+      multigpu_->synchronize();
   }
   actions_.clear();
   potential_evaluator_.reset();
 }
-
-#ifdef USE_MULTIGPU
-void Measure::end_of_step(
-  int step, MultiGPU& multigpu, Atom& atom, const Box& box, const std::vector<Group>& group)
-{
-  for (auto& action : actions_) {
-    if (action->action_name == "dump_thermo") {
-      static_cast<Dump_Thermo&>(*action).end_of_step(step, multigpu, atom, box);
-    } else if (action->action_name == "dump_restart") {
-      static_cast<Dump_Restart&>(*action).end_of_step(step, multigpu, atom, box, group);
-    }
-  }
-}
-#endif
 
 void Measure::end_of_step(
   const int number_of_steps,
@@ -590,6 +589,8 @@ void Measure::end_of_step(
   for (auto& action : actions_) {
     action->end_of_step(
       number_of_steps, step, global_time, integrate, group, atom, box, thermo, force);
+    if (multigpu_)
+      multigpu_->synchronize();
   }
 }
 
@@ -604,6 +605,8 @@ void Measure::post_integrate1(
 {
   for (auto& action : actions_) {
     action->post_integrate1(step, time_step, integrate, group, atom, box, force);
+    if (multigpu_)
+      multigpu_->synchronize();
   }
 }
 
@@ -619,6 +622,8 @@ void Measure::pre_force(
 {
   for (auto& action : actions_) {
     action->pre_force(number_of_steps, step, time_step, integrate, group, atom, box, force);
+    if (multigpu_)
+      multigpu_->synchronize();
   }
 }
 
@@ -633,5 +638,7 @@ void Measure::post_force(
 {
   for (auto& action : actions_) {
     action->post_force(step, time_step, integrate, group, atom, box, force);
+    if (multigpu_)
+      multigpu_->synchronize();
   }
 }

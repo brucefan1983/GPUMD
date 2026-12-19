@@ -17,9 +17,7 @@
 #include "force/dftd3/dftd3.cuh"
 #include "force/nep/nep_neighbor.cuh"
 #include "force/potential.cuh"
-#ifdef USE_MULTIGPU
 #include "multigpu/multigpu.cuh"
-#endif
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
 
@@ -106,10 +104,8 @@ public:
   };
 
   NEP(const char* file_potential, const int num_atoms, const RunInput& run_input);
-#ifdef USE_MULTIGPU
-  NEP(const char* file_potential, int number_of_partitions);
-  void compute_partition(int p, MultiGPU::Partition& part, Box& box);
-#endif
+  NEP(const char* file_potential, const MultiGPU& multigpu);
+  void compute_partition(int p, MultiGPU::Partition& part, Box& box, float temperature);
   virtual ~NEP(void);
   void compute(
     const int N,
@@ -133,13 +129,11 @@ private:
   NeighborManager neighbor_manager_;
   GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
 
-#ifdef USE_MULTIGPU
   struct Partition_Data {
     ANN ann;
     NEP_Data data;
   };
   std::vector<Partition_Data> partitions_;
-#endif
 
   void read_model(const char* file_potential, NEP_Model_File& model);
   void upload_parameters(const NEP_Model_File& model, ANN& ann, NEP_Data& data);

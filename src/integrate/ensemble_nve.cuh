@@ -22,10 +22,6 @@ class Ensemble_NVE : public Ensemble
 public:
   explicit Ensemble_NVE(const std::vector<std::string>& tokens);
 
-#ifdef USE_MULTIGPU
-  using Ensemble::velocity_verlet;
-#endif
-
   void compute1(
     const double time_step,
     const int step,

@@ -59,6 +59,8 @@ find_rdf_bin(const double distance_square, const double bin_width, const int num
 
 __global__ void gpu_find_rdf_ON1(
   const int N,
+  const int num_centers,
+  const int* centers,
   const RDF::RDF_Para para,
   const Box box,
   const int* __restrict__ cell_counts,
@@ -74,9 +76,10 @@ __global__ void gpu_find_rdf_ON1(
   const int* __restrict__ type,
   double* rdf_)
 {
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  const int i1 = blockIdx.x * blockDim.x + threadIdx.x;
   double rdf_PI = 3.14159265358979323846;
-  if (n1 < N) {
+  if (i1 < num_centers) {
+    const int n1 = centers ? centers[i1] : i1;
     const double x1 = x[n1];
     const double y1 = y[n1];
     const double z1 = z[n1];
@@ -150,7 +153,15 @@ __global__ void gpu_find_rdf_ON1(
 }
 } // namespace
 
-void RDF::find_rdf(Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position)
+void RDF::find_rdf(
+  Box& box,
+  const GPU_Vector<int>& type,
+  const GPU_Vector<double>& position,
+  Structure_Cells& cells,
+  int num_centers,
+  const int* centers,
+  int total,
+  GPU_Vector<double>& histogram)
 {
   if (box.is_small_box(rdf_para_.rc)) {
     PRINT_INPUT_ERROR("The box has a thickness <= 2 RDF radial cutoffs in a periodic direction.\n"
@@ -168,18 +179,20 @@ void RDF::find_rdf(Box& box, const GPU_Vector<int>& type, const GPU_Vector<doubl
     num_bins,
     box,
     position,
-    cell_scan_,
-    cell_count_,
-    cell_count_sum_,
-    cell_contents_);
+    cells.scan,
+    cells.counts,
+    cells.offsets,
+    cells.contents);
 
-  gpu_find_rdf_ON1<<<(N - 1) / 256 + 1, 256>>>(
-    N,
+  gpu_find_rdf_ON1<<<(num_centers - 1) / 256 + 1, 256>>>(
+    total,
+    num_centers,
+    centers,
     rdf_para_,
     box,
-    cell_count_.data(),
-    cell_count_sum_.data(),
-    cell_contents_.data(),
+    cells.counts.data(),
+    cells.offsets.data(),
+    cells.contents.data(),
     num_bins[0],
     num_bins[1],
     num_bins[2],
@@ -188,7 +201,7 @@ void RDF::find_rdf(Box& box, const GPU_Vector<int>& type, const GPU_Vector<doubl
     position.data() + N,
     position.data() + N * 2,
     type.data(),
-    rdf_g_.data());
+    histogram.data());
   GPU_CHECK_KERNEL
 }
 
@@ -205,10 +218,12 @@ void RDF::pre_run(
     PRINT_INPUT_ERROR("RDF sampling interval should not exceed the number of MD steps.\n");
   }
 
+  if (multigpu_) {
+    counts_.assign(rdf_para_.num_RDFs * rdf_para_.num_bins, 0.0);
+    return;
+  }
   rdf_g_.resize(rdf_para_.num_RDFs * rdf_para_.num_bins, 0);
-  cell_count_.resize(atom.number_of_atoms);
-  cell_count_sum_.resize(atom.number_of_atoms);
-  cell_contents_.resize(atom.number_of_atoms);
+  cells_.resize(atom.number_of_atoms);
 }
 
 void RDF::end_of_step(
@@ -231,16 +246,46 @@ void RDF::end_of_step(
   for (int t = 0; t < rdf_para_.num_types; ++t) {
     rdf_para_.density_type[t] = rdf_para_.num_atoms[t] / rdf_para_.volume;
   }
-  find_rdf(
-    box,
-    atom.type,
-    is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom);
+  if (multigpu_) {
+    Structure_Sample sample(*multigpu_, box, rdf_para_.rc);
+    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
+      if (!multigpu_->local_atom(p).number_of_atoms)
+        continue;
+      gpu_detail::Device_Guard guard(multigpu_->device_id(p));
+      Structure_Partition part(sample, atom, p);
+      GPU_Vector<double> histogram(counts_.size(), 0.0);
+      find_rdf(
+        box,
+        part.type,
+        part.position,
+        part.cells,
+        part.owned.size(),
+        part.centers.data(),
+        atom.number_of_atoms,
+        histogram);
+      add_structure_counts(histogram, counts_);
+    }
+  } else {
+    find_rdf(
+      box,
+      atom.type,
+      is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom,
+      cells_,
+      atom.number_of_atoms,
+      nullptr,
+      atom.number_of_atoms,
+      rdf_g_);
+  }
 }
 
 void RDF::post_run(const int number_of_steps, const double, Integrate&, Atom& atom, Box&)
 {
   std::vector<double> rdf_(rdf_para_.num_RDFs * rdf_para_.num_bins, 0);
-  rdf_g_.copy_to_host(rdf_.data());
+  if (multigpu_) {
+    rdf_.swap(counts_);
+  } else {
+    rdf_g_.copy_to_host(rdf_.data());
+  }
 
   FILE* fid = fopen("rdf.out", "a");
 

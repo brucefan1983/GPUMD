@@ -93,7 +93,8 @@ __device__ __forceinline__ void accumulate_angular_rdf(
   const int number_of_radial_bins,
   const int number_of_theta_bins,
   const double radial_step,
-  const double theta_step)
+  const double theta_step,
+  bool compact)
 {
   if (!(distance_square > 0.0 && distance_square <= rc_square)) {
     return;
@@ -106,12 +107,19 @@ __device__ __forceinline__ void accumulate_angular_rdf(
   const double shell_volume = 4.0 / 3.0 * rdf_PI * (r_up * r_up * r_up - r_low * r_low * r_low);
   const double theta_area = theta_step / (2 * rdf_PI);
   const double bin_volume = theta_area * shell_volume;
-  angular_rdf[w * number_of_theta_bins + t] +=
-    1 / (number_of_center_atoms * neighbor_density * bin_volume);
+  const double contribution = 1 / (number_of_center_atoms * neighbor_density * bin_volume);
+  const int bin = w * number_of_theta_bins + t;
+  if (compact)
+    atomicAdd(angular_rdf + bin, contribution);
+  else
+    angular_rdf[bin] += contribution;
 }
 
 static __global__ void gpu_find_rdf_ON1(
-  const int N,                            // total number of atoms
+  int num_centers,
+  const int* centers,
+  int total,
+  const int N,
   const double density,                   // system density
   const Box box,                          // simulation box
   const int* __restrict__ cell_counts,    // number of atoms in each cell
@@ -132,7 +140,10 @@ static __global__ void gpu_find_rdf_ON1(
   const double theta_step_)     // theta step size
 {
   // get current atom index
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  const int index = blockIdx.x * blockDim.x + threadIdx.x;
+  if (index >= num_centers)
+    return;
+  const int n1 = centers ? centers[index] : index;
 
   if (n1 < N) {
     // get current atom coordinates
@@ -190,14 +201,15 @@ static __global__ void gpu_find_rdf_ON1(
                 d2,
                 x12,
                 y12,
-                N,
+                total,
                 density,
                 rc_square,
-                rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
+                centers ? rdf_ : rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
                 rdf_bins_,
                 rdf_theta_bins_,
                 r_step_,
-                theta_step_);
+                theta_step_,
+                centers != nullptr);
             }
           }
         }
@@ -207,6 +219,8 @@ static __global__ void gpu_find_rdf_ON1(
 }
 
 static __global__ void gpu_find_rdf_ON1(
+  int num_centers,
+  const int* centers,
   const int N,
   const double density1,
   const double density2,
@@ -233,7 +247,10 @@ static __global__ void gpu_find_rdf_ON1(
   const double r_step_,
   const double theta_step_)
 {
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  const int index = blockIdx.x * blockDim.x + threadIdx.x;
+  if (index >= num_centers)
+    return;
+  const int n1 = centers ? centers[index] : index;
   if (n1 < N && type[n1] == atom_id1_) {
     const double x1 = x[n1];
     const double y1 = y[n1];
@@ -287,11 +304,12 @@ static __global__ void gpu_find_rdf_ON1(
                 num_atom1_,
                 density2,
                 rc_square,
-                rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
+                centers ? rdf_ : rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
                 rdf_bins_,
                 rdf_theta_bins_,
                 r_step_,
-                theta_step_);
+                theta_step_,
+                centers != nullptr);
             }
           }
         }
@@ -350,11 +368,12 @@ static __global__ void gpu_find_rdf_ON1(
                 num_atom2_,
                 density1,
                 rc_square,
-                rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
+                centers ? rdf_ : rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
                 rdf_bins_,
                 rdf_theta_bins_,
                 r_step_,
-                theta_step_);
+                theta_step_,
+                centers != nullptr);
             }
           }
         }
@@ -386,6 +405,8 @@ static __global__ void gpu_find_rdf_ON1(
 // rdf_r_bins_ - number of RDF histogram bins
 // r_step_ - RDF bin width
 void AngularRDF::find_angular_rdf(
+  int num_centers,
+  const int* centers,
   const int rdf_atom_, // Current atom pair index
   int* atom_id1_,
   int* atom_id2_,
@@ -412,15 +433,19 @@ void AngularRDF::find_angular_rdf(
 {
   const int N = position_per_atom.size() / 3;
   const int block_size = 256;
-  const int grid_size = (N - 1) / block_size + 1;
+  const int grid_size = (num_centers - 1) / block_size + 1;
   const double* x = position_per_atom.data();
   const double* y = position_per_atom.data() + N;
   const double* z = position_per_atom.data() + N * 2;
 
-  double* rdf_g_ind = rdf_g_.data() + rdf_atom_ * N * rdf_r_bins_ * rdf_theta_bins_;
+  double* rdf_g_ind =
+    rdf_g_.data() + size_t(rdf_atom_) * (centers ? 1 : N) * rdf_r_bins_ * rdf_theta_bins_;
 
   if (rdf_atom_ == 0) {
     gpu_find_rdf_ON1<<<grid_size, block_size>>>(
+      num_centers,
+      centers,
+      rdf_N_,
       N,
       density1[rdf_atom_],
       box,
@@ -445,6 +470,8 @@ void AngularRDF::find_angular_rdf(
 
   } else {
     gpu_find_rdf_ON1<<<grid_size, block_size>>>(
+      num_centers,
+      centers,
       N,
       density1[rdf_atom_],
       density2[rdf_atom_],
@@ -509,7 +536,7 @@ void AngularRDF::pre_run(
   theta_step_ = 2 * rdf_PI / rdf_theta_bins_;
 
   rdf_N_ = atom.number_of_atoms;
-  num_atoms_ = atom.number_of_atoms * rdf_atom_count_;
+  num_atoms_ = (multigpu_ ? 1 : atom.number_of_atoms) * rdf_atom_count_;
 
   density1_.resize(rdf_atom_count_);
   density2_.resize(rdf_atom_count_);
@@ -525,11 +552,11 @@ void AngularRDF::pre_run(
     atom_id2_typesize_[a] = atom.cpu_type_size[atom_id2_[a]];
   }
 
-  rdf_g_.resize(num_atoms_ * rdf_r_bins_ * rdf_theta_bins_, 0);
-  rdf_.resize(num_atoms_ * rdf_r_bins_ * rdf_theta_bins_, 0);
-  cell_count_.resize(atom.number_of_atoms);
-  cell_count_sum_.resize(atom.number_of_atoms);
-  cell_contents_.resize(atom.number_of_atoms);
+  rdf_.assign(size_t(num_atoms_) * rdf_r_bins_ * rdf_theta_bins_, 0);
+  if (!multigpu_) {
+    rdf_g_.resize(rdf_.size(), 0);
+    cells_.resize(atom.number_of_atoms);
+  }
 }
 
 void AngularRDF::end_of_step(
@@ -574,23 +601,58 @@ void AngularRDF::end_of_step(
     density2_[a + 1] = atom_id2_typesize_[a] / box.get_volume();
   }
 
+  if (multigpu_) {
+    Structure_Sample sample(*multigpu_, box, r_cut_);
+    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
+      if (!multigpu_->local_atom(p).number_of_atoms)
+        continue;
+      gpu_detail::Device_Guard guard(multigpu_->device_id(p));
+      Structure_Partition part(sample, atom, p);
+      GPU_Vector<double> histogram(rdf_.size(), 0.0);
+      accumulate(
+        box,
+        part.cells,
+        part.position,
+        part.type,
+        part.owned.size(),
+        part.centers.data(),
+        histogram);
+      add_structure_counts(histogram, rdf_);
+    }
+  } else {
+    accumulate(
+      box, cells_, atom.position_per_atom, atom.type, atom.number_of_atoms, nullptr, rdf_g_);
+  }
+}
+
+void AngularRDF::accumulate(
+  Box& box,
+  Structure_Cells& cells,
+  const GPU_Vector<double>& position,
+  const GPU_Vector<int>& type,
+  int num_centers,
+  const int* centers,
+  GPU_Vector<double>& histogram)
+{
   const double rc_cell_list = 0.5 * r_cut_;
   const double rc_inv_cell_list = 2.0 / r_cut_;
   int num_bins[3];
   box.get_num_bins(rc_cell_list, num_bins);
   find_cell_list(
-    atom.number_of_atoms,
+    type.size(),
     rc_cell_list,
     num_bins,
     box,
-    atom.position_per_atom,
-    cell_scan_,
-    cell_count_,
-    cell_count_sum_,
-    cell_contents_);
+    position,
+    cells.scan,
+    cells.counts,
+    cells.offsets,
+    cells.contents);
 
   for (int a = 0; a < rdf_atom_count_; a++) {
     find_angular_rdf(
+      num_centers,
+      centers,
       a,
       atom_id1_,
       atom_id2_,
@@ -600,16 +662,16 @@ void AngularRDF::end_of_step(
       density2_,
       r_cut_,
       box,
-      atom.type,
-      atom.position_per_atom,
-      cell_count_,
-      cell_count_sum_,
-      cell_contents_,
+      type,
+      position,
+      cells.counts,
+      cells.offsets,
+      cells.contents,
       num_bins[0],
       num_bins[1],
       num_bins[2],
       rc_inv_cell_list,
-      rdf_g_,
+      histogram,
       rdf_r_bins_,
       rdf_theta_bins_,
       r_step_,
@@ -624,21 +686,19 @@ void AngularRDF::post_run(const int, const double, Integrate& integrate, Atom&, 
   if (is_pimd(integrate.get_type()))
     return;
 
-  CHECK(gpuMemcpy(
-    rdf_.data(),
-    rdf_g_.data(),
-    sizeof(double) * num_atoms_ * rdf_r_bins_ * rdf_theta_bins_,
-    gpuMemcpyDeviceToHost));
-  CHECK(gpuDeviceSynchronize()); // needed for pre-Pascal GPU
-
+  if (!multigpu_) {
+    rdf_g_.copy_to_host(rdf_.data());
+    CHECK(gpuDeviceSynchronize());
+  }
+  const int rows = multigpu_ ? 1 : rdf_N_;
   std::vector<double> rdf_average(rdf_atom_count_ * rdf_r_bins_ * rdf_theta_bins_, 0.0);
   for (int a = 0; a < rdf_atom_count_; a++) {
-    for (int m = 0; m < rdf_N_; m++) {
+    for (int m = 0; m < rows; m++) {
       for (int x = 0; x < rdf_r_bins_; x++) {
         for (int t = 0; t < rdf_theta_bins_; t++) {
           rdf_average[a * rdf_r_bins_ * rdf_theta_bins_ + x * rdf_theta_bins_ + t] +=
             rdf_
-              [a * rdf_N_ * rdf_r_bins_ * rdf_theta_bins_ + m * rdf_r_bins_ * rdf_theta_bins_ +
+              [a * rows * rdf_r_bins_ * rdf_theta_bins_ + m * rdf_r_bins_ * rdf_theta_bins_ +
                x * rdf_theta_bins_ + t] /
             num_repeat_;
         }

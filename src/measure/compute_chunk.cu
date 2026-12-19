@@ -204,12 +204,10 @@ ComputeChunk::ComputeChunk(const std::vector<std::string>& tokens, Box& box)
 }
 
 void ComputeChunk::pre_run(
-  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
+  const int, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
 {
   const size_t nvalues = nchunk_ * quantities_.size();
-  ichunk_.resize(atom.number_of_atoms);
-  gpu_count_.resize(nchunk_);
-  gpu_values_.resize(nvalues);
+  work_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
   cpu_count_.resize(nchunk_);
   cpu_values_.resize(nvalues);
   count_sum_.assign(nchunk_, 0);
@@ -244,7 +242,20 @@ void ComputeChunk::end_of_step(
 {
   if ((step + 1) % sample_interval_ != 0)
     return;
-  sample(atom, box);
+  for (int d = 0; d < dim_; ++d) {
+    thickness_sum_[d] += box.get_volume() / box.get_area(axis_[d]);
+  }
+  if (multigpu_) {
+    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
+      auto& part = multigpu_->partition(p);
+      if (part.atom.number_of_atoms) {
+        gpu_detail::Device_Guard guard(part.device_id);
+        sample(part.atom, box, work_[p], part.stream.get());
+      }
+    }
+  } else {
+    sample(atom, box, work_[0], nullptr);
+  }
   if (++num_samples_ == output_interval_) {
     output_results();
     std::fill(count_sum_.begin(), count_sum_.end(), 0);
@@ -256,8 +267,15 @@ void ComputeChunk::end_of_step(
 
 void ComputeChunk::post_run(const int, const double, Integrate&, Atom&, Box&) { fclose(fid_); }
 
-void ComputeChunk::sample(const Atom& atom, const Box& box)
+void ComputeChunk::sample(const Atom& atom, const Box& box, Workspace& work, gpuStream_t stream)
 {
+  if (work.count.size() == 0) {
+    work.count.resize(nchunk_);
+    work.values.resize(cpu_values_.size());
+  }
+  if (work.chunk.size() < static_cast<size_t>(atom.number_of_atoms)) {
+    work.chunk.resize(atom.number_of_atoms);
+  }
   const int N = atom.number_of_atoms;
   const int block_size = 128;
   const int grid_size = (N - 1) / block_size + 1;
@@ -270,14 +288,14 @@ void ComputeChunk::sample(const Atom& atom, const Box& box)
     grid.axes[d].periodic = periodic[axis];
     grid.axes[d].bins_per_fraction = bins_per_fraction_[d];
     grid.axes[d].num_bins = nlayers_[d];
-    thickness_sum_[d] += volume / box.get_area(axis);
   }
-  gpu_assign_bins<<<grid_size, block_size>>>(
-    N, atom.position_per_atom.data(), dim_, grid, ichunk_.data());
+  gpu_assign_bins<<<grid_size, block_size, 0, stream>>>(
+    N, atom.position_per_atom.data(), dim_, grid, work.chunk.data());
   GPU_CHECK_KERNEL
-  gpu_count_.fill(0);
-  gpu_values_.fill(0.0);
-  gpu_count_per_chunk<<<grid_size, block_size>>>(N, ichunk_.data(), nchunk_, gpu_count_.data());
+  work.count.fill_async(0, stream);
+  work.values.fill_async(0.0, stream);
+  gpu_count_per_chunk<<<grid_size, block_size, 0, stream>>>(
+    N, work.chunk.data(), nchunk_, work.count.data());
   GPU_CHECK_KERNEL
 
   const int nvalues = quantities_.size();
@@ -288,9 +306,9 @@ void ComputeChunk::sample(const Atom& atom, const Box& box)
     if (quantity == NumberDensity)
       continue;
     if (quantity == Temperature) {
-      gpu_sum_ke_per_chunk<<<grid_size, block_size>>>(
+      gpu_sum_ke_per_chunk<<<grid_size, block_size, 0, stream>>>(
         N,
-        ichunk_.data(),
+        work.chunk.data(),
         mass,
         velocity,
         velocity + N,
@@ -298,7 +316,7 @@ void ComputeChunk::sample(const Atom& atom, const Box& box)
         nchunk_,
         q,
         nvalues,
-        gpu_values_.data());
+        work.values.data());
     } else {
       const double* prop = mass;
       if (quantity >= Fx) {
@@ -306,13 +324,16 @@ void ComputeChunk::sample(const Atom& atom, const Box& box)
       } else if (quantity >= Vx) {
         prop = velocity + (quantity - Vx) * N;
       }
-      gpu_sum_scalar_per_chunk<<<grid_size, block_size>>>(
-        N, ichunk_.data(), prop, nchunk_, q, nvalues, gpu_values_.data());
+      gpu_sum_scalar_per_chunk<<<grid_size, block_size, 0, stream>>>(
+        N, work.chunk.data(), prop, nchunk_, q, nvalues, work.values.data());
     }
     GPU_CHECK_KERNEL
   }
-  gpu_count_.copy_to_host(cpu_count_.data());
-  gpu_values_.copy_to_host(cpu_values_.data());
+  if (stream) {
+    CHECK(gpuStreamSynchronize(stream));
+  }
+  work.count.copy_to_host(cpu_count_.data());
+  work.values.copy_to_host(cpu_values_.data());
   for (int c = 0; c < nchunk_; ++c) {
     count_sum_[c] += cpu_count_[c];
     const double bin_volume = volume * volume_fraction_[c];

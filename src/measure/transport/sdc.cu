@@ -152,12 +152,16 @@ void SDC::pre_run(
     (grouping_method_ < 0) ? atom.number_of_atoms : groups[grouping_method_].cpu_size[group_id_];
   dt_in_natural_units_ = time_step * sample_interval_;
   dt_in_ps_ = dt_in_natural_units_ * TIME_UNIT_CONVERSION / 1000.0;
-  vx_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
-  vy_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
-  vz_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
-  vacx_.resize(num_correlation_steps_, 0.0);
-  vacy_.resize(num_correlation_steps_, 0.0);
-  vacz_.resize(num_correlation_steps_, 0.0);
+  if (multigpu_) {
+    history_.initialize(*multigpu_, num_correlation_steps_, groups, grouping_method_, group_id_);
+  } else {
+    vx_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+    vy_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+    vz_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+    vacx_.resize(num_correlation_steps_, 0.0);
+    vacy_.resize(num_correlation_steps_, 0.0);
+    vacz_.resize(num_correlation_steps_, 0.0);
+  }
 
   num_time_origins_ = 0;
 }
@@ -180,6 +184,13 @@ void SDC::end_of_step(
 
   const int sample_step = step / sample_interval_;
   const int correlation_step = sample_step % num_correlation_steps_;
+  if (multigpu_) {
+    history_.sample_velocity(*multigpu_, sample_step);
+    if (sample_step >= num_correlation_steps_ - 1) {
+      ++num_time_origins_;
+    }
+    return;
+  }
   const size_t step_offset = static_cast<size_t>(correlation_step) * num_atoms_;
   const int number_of_atoms_total = atom.number_of_atoms;
 
@@ -236,9 +247,9 @@ void SDC::post_run(const int, const double, Integrate&, Atom&, Box& box)
   std::vector<double> cpu_vacx(vacx_.size());
   std::vector<double> cpu_vacy(vacy_.size());
   std::vector<double> cpu_vacz(vacz_.size());
-  vacx_.copy_to_host(cpu_vacx.data());
-  vacy_.copy_to_host(cpu_vacy.data());
-  vacz_.copy_to_host(cpu_vacz.data());
+  history_.read(0, vacx_, cpu_vacx);
+  history_.read(1, vacy_, cpu_vacy);
+  history_.read(2, vacz_, cpu_vacz);
 
   // normalize by the number of atoms and number of time origins
   const double vac_scaler = 1.0 / ((double)num_atoms_ * (double)num_time_origins_);
@@ -346,4 +357,22 @@ void SDC::parse(const std::vector<std::string>& tokens, const std::vector<Group>
       PRINT_INPUT_ERROR("Unrecognized argument in compute_sdc.\n");
     }
   }
+}
+
+void CorrelationHistory::Block::find_vac(int steps, int step)
+{
+  const size_t offset = ids.size() * step;
+  gpu_find_vac<<<steps, 128>>>(
+    ids.size(),
+    step,
+    frame[0].data() + offset,
+    frame[1].data() + offset,
+    frame[2].data() + offset,
+    frame[0].data(),
+    frame[1].data(),
+    frame[2].data(),
+    sum[0].data(),
+    sum[1].data(),
+    sum[2].data());
+  GPU_CHECK_KERNEL
 }

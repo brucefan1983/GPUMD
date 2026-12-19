@@ -27,6 +27,7 @@ Major contributors:
 
 #include "model/atom.cuh"
 #include "model/group.cuh"
+#include "multigpu/multigpu.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/gpu_vector.cuh"
@@ -493,7 +494,8 @@ void Velocity::apply_ramp(
   GPU_CHECK_KERNEL
 }
 
-void Velocity::correct_velocity(const int step, const std::vector<Group>& group, Atom& atom)
+void Velocity::correct_velocity(
+  const int step, const std::vector<Group>& group, Atom& atom, MultiGPU& multigpu)
 {
   const int N = atom.number_of_atoms;
   if (!do_velocity_correction || step % velocity_correction_interval != 0 || N == 0) {
@@ -503,6 +505,36 @@ void Velocity::correct_velocity(const int step, const std::vector<Group>& group,
   const Group* selected_group =
     velocity_correction_group_method < 0 ? nullptr : &group[velocity_correction_group_method];
   const int num_groups = selected_group == nullptr ? 1 : selected_group->number;
+  if (multigpu.distributed()) {
+    auto& x = atom.cpu_position_per_atom;
+    auto& v = atom.cpu_velocity_per_atom;
+    multigpu.gather(&Atom::position_per_atom, x);
+    multigpu.gather(&Atom::velocity_per_atom, v);
+    if (!selected_group) {
+      correct_velocity(N, atom.cpu_mass, x, v);
+    } else {
+      for (int g = 0; g < num_groups; ++g) {
+        const int n = selected_group->cpu_size[g];
+        if (!n)
+          continue;
+        const int* ids = selected_group->cpu_contents.data() + selected_group->cpu_size_sum[g];
+        std::vector<double> mass(n), position(3 * n), velocity(3 * n);
+        for (int i = 0; i < n; ++i) {
+          mass[i] = atom.cpu_mass[ids[i]];
+          for (int d = 0; d < 3; ++d) {
+            position[i + d * n] = x[ids[i] + d * N];
+            velocity[i + d * n] = v[ids[i] + d * N];
+          }
+        }
+        correct_velocity(n, mass, position, velocity);
+        for (int d = 0; d < 3; ++d)
+          for (int i = 0; i < n; ++i)
+            v[ids[i] + d * N] = velocity[i + d * n];
+      }
+    }
+    multigpu.scatter(&Atom::velocity_per_atom, v);
+    return;
+  }
   const int* contents = selected_group == nullptr ? nullptr : selected_group->contents.data();
   const int max_blocks = std::min((N - 1) / CORRECTION_BLOCK_SIZE + 1, 1024);
   const size_t required_size = 9 * static_cast<size_t>(max_blocks);

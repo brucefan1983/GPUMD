@@ -67,9 +67,13 @@ private:
   double energy_interval_;
   double stopping_power_loss_ = 0.0;
   std::vector<double> stopping_power_cpu_;
-  GPU_Vector<double> stopping_power_gpu_;
-  GPU_Vector<double> stopping_force_;
-  GPU_Vector<double> stopping_loss_;
+  struct Workspace {
+    GPU_Vector<double> power, force, loss, sum;
+  };
+  std::vector<Workspace> work_;
+
+  void
+  compute_stopping_force(const double time_step, Atom& atom, Workspace& work, gpuStream_t stream);
 
   void apply_stopping_force(const double time_step, Atom& atom);
   void accumulate_stopping_loss(Atom& atom);

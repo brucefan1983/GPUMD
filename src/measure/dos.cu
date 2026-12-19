@@ -220,9 +220,14 @@ void DOS::pre_run(
     PRINT_INPUT_ERROR(
       "The number of DOS correlation steps should not exceed the number of sampled frames.\n");
   }
-  initialize_parameters(time_step, group, atom.mass);
+  initialize_parameters(time_step, group, atom.number_of_atoms);
   allocate_memory();
-  copy_mass(atom.mass);
+  if (multigpu_) {
+    history_.initialize(
+      *multigpu_, num_correlation_steps_, group, grouping_method_, group_id_, &atom.cpu_mass);
+  } else {
+    copy_mass(atom.mass);
+  }
 }
 
 void DOS::end_of_step(
@@ -243,6 +248,10 @@ void DOS::end_of_step(
 
   const int sample_step = step / sample_interval_;
   const int correlation_step = sample_step % num_correlation_steps_;
+  if (multigpu_) {
+    history_.sample_velocity(*multigpu_, sample_step);
+    return;
+  }
   copy_velocity(correlation_step, atom.velocity_per_atom);
   if (sample_step >= num_correlation_steps_ - 1) {
     find_vac(correlation_step);
@@ -257,9 +266,9 @@ void DOS::post_run(const int, const double, Integrate&, Atom&, Box&)
   std::vector<double> cpu_vacx(vacx_.size());
   std::vector<double> cpu_vacy(vacy_.size());
   std::vector<double> cpu_vacz(vacz_.size());
-  vacx_.copy_to_host(cpu_vacx.data());
-  vacy_.copy_to_host(cpu_vacy.data());
-  vacz_.copy_to_host(cpu_vacz.data());
+  history_.read(0, vacx_, cpu_vacx);
+  history_.read(1, vacy_, cpu_vacy);
+  history_.read(2, vacz_, cpu_vacz);
 
   normalize_vac(cpu_vacx, cpu_vacy, cpu_vacz);
   output_vac(cpu_vacx, cpu_vacy, cpu_vacz);
@@ -282,8 +291,7 @@ void DOS::parse_num_dos_points(const std::vector<std::string>& tokens, int& k)
   k += 1;
 }
 
-void DOS::initialize_parameters(
-  const double time_step, const std::vector<Group>& groups, const GPU_Vector<double>& mass)
+void DOS::initialize_parameters(const double time_step, const std::vector<Group>& groups, int n)
 {
   dt_in_natural_units_ = time_step * sample_interval_;
   dt_in_ps_ = dt_in_natural_units_ * TIME_UNIT_CONVERSION / 1000.0;
@@ -292,12 +300,12 @@ void DOS::initialize_parameters(
   }
 
   if (grouping_method_ < 0) {
-    num_atoms_ = mass.size();
+    num_atoms_ = n;
     num_groups_ = 1;
   } else {
     group_ = &groups[grouping_method_];
     if (group_id_ < 0) {
-      num_atoms_ = mass.size();
+      num_atoms_ = n;
       num_groups_ = group_->number;
     } else {
       num_atoms_ = group_->cpu_size[group_id_];
@@ -312,15 +320,17 @@ void DOS::initialize_parameters(
 
 void DOS::allocate_memory()
 {
+  dosx_.assign(num_groups_ * num_dos_points_, 0.0);
+  dosy_.assign(num_groups_ * num_dos_points_, 0.0);
+  dosz_.assign(num_groups_ * num_dos_points_, 0.0);
+  if (multigpu_)
+    return;
   vx_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
   vy_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
   vz_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
   vacx_.resize(num_groups_ * num_correlation_steps_, 0.0);
   vacy_.resize(num_groups_ * num_correlation_steps_, 0.0);
   vacz_.resize(num_groups_ * num_correlation_steps_, 0.0);
-  dosx_.assign(num_groups_ * num_dos_points_, 0.0);
-  dosy_.assign(num_groups_ * num_dos_points_, 0.0);
-  dosz_.assign(num_groups_ * num_dos_points_, 0.0);
   mass_.resize(num_atoms_);
 }
 
@@ -507,4 +517,23 @@ void DOS::output_dos()
 
   fflush(fid_dos);
   fclose(fid_dos);
+}
+
+void CorrelationHistory::Block::find_mass_vac(int steps, int step)
+{
+  const size_t offset = ids.size() * step;
+  gpu_find_vac<<<steps, 128>>>(
+    ids.size(),
+    step,
+    mass.data(),
+    frame[0].data() + offset,
+    frame[1].data() + offset,
+    frame[2].data() + offset,
+    frame[0].data(),
+    frame[1].data(),
+    frame[2].data(),
+    sum[0].data(),
+    sum[1].data(),
+    sum[2].data());
+  GPU_CHECK_KERNEL
 }

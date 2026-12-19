@@ -40,6 +40,7 @@ Major contributors:
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
+#include "multigpu/multigpu.cuh"
 #include "netcdf.h"
 #include "netcdf_meta.h"
 #include "utilities/common.cuh"
@@ -474,7 +475,7 @@ void DUMP_NETCDF::pre_run(
   const size_t staged_floats = size_t(number_of_atoms_to_dump_) * float_components;
   host_double_.resize(staged_doubles);
   host_float_.resize(staged_floats);
-  if (grouping_method_ >= 0) {
+  if (grouping_method_ >= 0 && !multigpu_) {
     gather_double_.resize(staged_doubles);
     if (staged_floats > 0) {
       gather_float_.resize(staged_floats);
@@ -710,6 +711,24 @@ void DUMP_NETCDF::stage(
     scratch.data());
   GPU_CHECK_KERNEL
   scratch.copy_to_host(host.data(), values);
+}
+
+void DUMP_NETCDF::stage(Atom& atom, GPU_Vector<double> Atom::*quantity, int components)
+{
+  if (!multigpu_) {
+    stage(atom.*quantity, components, gather_double_, host_double_);
+  } else if (grouping_method_ < 0) {
+    multigpu_->gather(quantity, host_double_);
+  } else {
+    std::vector<double> data;
+    multigpu_->gather(quantity, data);
+    for (int d = 0; d < components; ++d) {
+      for (int n = 0; n < number_of_atoms_to_dump_; ++n) {
+        host_double_[n + size_t(d) * number_of_atoms_to_dump_] =
+          data[dump_indices_[n] + size_t(d) * number_of_atoms_];
+      }
+    }
+  }
 }
 
 void DUMP_NETCDF::put_packed(const int var, const size_t* start, const size_t* count)
@@ -956,8 +975,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
 
   // Each quantity is staged, packed and written before the next one starts, which is what lets a
   // single staging buffer per element type serve all of them.
-  auto& positions = use_unwrapped_position_ ? atom.unwrapped_position : atom.position_per_atom;
-  stage(positions, 3, gather_double_, host_double_);
+  stage(atom, use_unwrapped_position_ ? &Atom::unwrapped_position : &Atom::position_per_atom, 3);
   pack_vector_by_precision(
     precision_,
     number_to_dump,
@@ -972,7 +990,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
   if (quantities_.has_velocity_) {
     const double natural_to_A_per_ps =
       1.0 / TIME_UNIT_CONVERSION * 1000.0; // * 1000 from A/fs to A/ps
-    stage(atom.velocity_per_atom, 3, gather_double_, host_double_);
+    stage(atom, &Atom::velocity_per_atom, 3);
     pack_vector_by_precision(
       precision_,
       number_to_dump,
@@ -985,7 +1003,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
     put_packed(velocities_var_, vector_start, vector_count);
   }
   if (quantities_.has_force_) {
-    stage(atom.force_per_atom, 3, gather_double_, host_double_);
+    stage(atom, &Atom::force_per_atom, 3);
     pack_vector_by_precision(
       precision_,
       number_to_dump,
@@ -998,7 +1016,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
     put_packed(forces_var_, vector_start, vector_count);
   }
   if (quantities_.has_unwrapped_position_) {
-    stage(atom.unwrapped_position, 3, gather_double_, host_double_);
+    stage(atom, &Atom::unwrapped_position, 3);
     pack_vector_by_precision(
       precision_,
       number_to_dump,
@@ -1011,15 +1029,21 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
     put_packed(unwrapped_coordinates_var_, vector_start, vector_count);
   }
   if (quantities_.has_potential_) {
-    stage(atom.potential_per_atom, 1, gather_double_, host_double_);
+    stage(atom, &Atom::potential_per_atom, 1);
     pack_scalar_by_precision(precision_, number_to_dump, host_double_, pack_float_, pack_double_);
     put_packed(potential_var_, atom_start, atom_count);
   }
   if (quantities_.has_charge_) {
-    GPU_Vector<float>& pot_charge = force.get_potential(0).get_charge_reference();
-    GPU_Vector<float>& charge =
-      (static_cast<int>(pot_charge.size()) == atom.number_of_atoms) ? pot_charge : atom.charge;
-    stage(charge, 1, gather_float_, host_float_);
+    if (multigpu_) {
+      for (int n = 0; n < number_to_dump; ++n) {
+        host_float_[n] = atom.cpu_charge[dump_indices_[n]];
+      }
+    } else {
+      GPU_Vector<float>& pot_charge = force.get_potential(0).get_charge_reference();
+      GPU_Vector<float>& charge =
+        (static_cast<int>(pot_charge.size()) == atom.number_of_atoms) ? pot_charge : atom.charge;
+      stage(charge, 1, gather_float_, host_float_);
+    }
     pack_scalar_by_precision(precision_, number_to_dump, host_float_, pack_float_, pack_double_);
     put_packed(charge_var_, atom_start, atom_count);
   }
@@ -1037,7 +1061,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
     put_packed(bec_var_, tensor_start, tensor_count);
   }
   if (quantities_.has_virial_) {
-    stage(atom.virial_per_atom, 9, gather_double_, host_double_);
+    stage(atom, &Atom::virial_per_atom, 9);
     pack_tensor_by_precision(
       precision_,
       number_to_dump,
@@ -1050,7 +1074,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
     put_packed(virial_var_, tensor_start, tensor_count);
   }
   if (quantities_.has_mass_) {
-    stage(atom.mass, 1, gather_double_, host_double_);
+    stage(atom, &Atom::mass, 1);
     pack_scalar_by_precision(precision_, number_to_dump, host_double_, pack_float_, pack_double_);
     put_packed(mass_var_, atom_start, atom_count);
   }

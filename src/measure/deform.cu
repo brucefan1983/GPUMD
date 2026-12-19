@@ -53,6 +53,41 @@ static __global__ void gpu_deform_atom(
   }
 }
 
+static void deform_atoms(Atom& atom, const double deformation_matrix[3][3], gpuStream_t stream)
+{
+  const int number_of_atoms = atom.number_of_atoms;
+  gpu_deform_atom<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
+    number_of_atoms,
+    deformation_matrix[0][0],
+    deformation_matrix[0][1],
+    deformation_matrix[0][2],
+    deformation_matrix[1][0],
+    deformation_matrix[1][1],
+    deformation_matrix[1][2],
+    deformation_matrix[2][0],
+    deformation_matrix[2][1],
+    deformation_matrix[2][2],
+    atom.position_per_atom.data(),
+    atom.position_per_atom.data() + number_of_atoms,
+    atom.position_per_atom.data() + number_of_atoms * 2);
+  GPU_CHECK_KERNEL
+}
+
+static void deform_atoms(MultiGPU* multigpu, Atom& atom, const double deformation_matrix[3][3])
+{
+  if (!multigpu) {
+    deform_atoms(atom, deformation_matrix, nullptr);
+    return;
+  }
+  for (int p = 0; p < multigpu->number_of_partitions(); ++p) {
+    auto& part = multigpu->partition(p);
+    if (part.atom.number_of_atoms) {
+      gpu_detail::Device_Guard guard(part.device_id);
+      deform_atoms(part.atom, deformation_matrix, part.stream.get());
+    }
+  }
+}
+
 Deform::Deform(const std::vector<std::string>& tokens)
 {
   parse(tokens);
@@ -257,22 +292,7 @@ void Deform::post_integrate1(
     }
     box.get_inverse();
 
-    const int number_of_atoms = atom.number_of_atoms;
-    gpu_deform_atom<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-      number_of_atoms,
-      deformation_matrix[0][0],
-      deformation_matrix[0][1],
-      deformation_matrix[0][2],
-      deformation_matrix[1][0],
-      deformation_matrix[1][1],
-      deformation_matrix[1][2],
-      deformation_matrix[2][0],
-      deformation_matrix[2][1],
-      deformation_matrix[2][2],
-      atom.position_per_atom.data(),
-      atom.position_per_atom.data() + number_of_atoms,
-      atom.position_per_atom.data() + number_of_atoms * 2);
-    GPU_CHECK_KERNEL
+    deform_atoms(multigpu_, atom, deformation_matrix);
     return;
   }
 
@@ -306,20 +326,5 @@ void Deform::post_integrate1(
   }
   box.get_inverse();
 
-  const int number_of_atoms = atom.number_of_atoms;
-  gpu_deform_atom<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    number_of_atoms,
-    deformation_matrix[0][0],
-    deformation_matrix[0][1],
-    deformation_matrix[0][2],
-    deformation_matrix[1][0],
-    deformation_matrix[1][1],
-    deformation_matrix[1][2],
-    deformation_matrix[2][0],
-    deformation_matrix[2][1],
-    deformation_matrix[2][2],
-    atom.position_per_atom.data(),
-    atom.position_per_atom.data() + number_of_atoms,
-    atom.position_per_atom.data() + number_of_atoms * 2);
-  GPU_CHECK_KERNEL
+  deform_atoms(multigpu_, atom, deformation_matrix);
 }

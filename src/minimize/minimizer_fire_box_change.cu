@@ -24,6 +24,7 @@ Major contributors:
 
 #include "minimizer_fire_box_change.cuh"
 #include "model/atom.cuh"
+#include "multigpu/multigpu.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
 #include <cmath>
@@ -160,6 +161,33 @@ static __global__ void gpu_sum_virial(
     g_s[bid] = s_s[0];
 }
 
+void sum_virial(Atom& atom, GPU_Vector<double>& virialtot, double* virial)
+{
+  const int n = atom.number_of_atoms;
+  if (n == 0)
+    return;
+  if (virialtot.size() == 0)
+    virialtot.resize(9);
+  gpu_sum_virial<<<9, 1024>>>(
+    n,
+    atom.virial_per_atom.data() + 0 * n,
+    atom.virial_per_atom.data() + 3 * n,
+    atom.virial_per_atom.data() + 4 * n,
+    atom.virial_per_atom.data() + 6 * n,
+    atom.virial_per_atom.data() + 1 * n,
+    atom.virial_per_atom.data() + 5 * n,
+    atom.virial_per_atom.data() + 7 * n,
+    atom.virial_per_atom.data() + 8 * n,
+    atom.virial_per_atom.data() + 2 * n,
+    virialtot.data());
+  GPU_CHECK_KERNEL
+
+  double local[9];
+  virialtot.copy_to_host(local);
+  for (int i = 0; i < 9; ++i)
+    virial[i] += local[i];
+}
+
 __global__ void gpu_multiply(const int size, double a, double* b, double* c)
 {
   int n = blockDim.x * blockIdx.x + threadIdx.x;
@@ -251,11 +279,15 @@ void Minimizer_FIRE_Box_Change::compute(
   const int size = number_of_atoms_ * 3;
   int base = (number_of_steps_ >= 10) ? (number_of_steps_ / 10) : 1;
 
-  GPU_Vector<double> v(size + 9, 0.0);
-  GPU_Vector<double> temp1(size + 9);
-  GPU_Vector<double> temp2(size + 9);
-  GPU_Vector<double> force_temp(size + 9, 0.0);
-  GPU_Vector<double> virialtot(9);
+  auto* multigpu = force.multigpu();
+  const int workspace_size = multigpu ? 0 : size + 9;
+  if (multigpu)
+    cpu_velocity_.assign(size + 9, 0.0);
+  GPU_Vector<double> v(workspace_size, 0.0);
+  GPU_Vector<double> temp1(workspace_size);
+  GPU_Vector<double> temp2(workspace_size);
+  GPU_Vector<double> force_temp(workspace_size, 0.0);
+  std::vector<GPU_Vector<double>> virialtot(multigpu ? multigpu->number_of_partitions() : 1);
   GPU_Vector<double> dot_result(1);
   GPU_Vector<double> strain_increment(9);
 
@@ -266,32 +298,18 @@ void Minimizer_FIRE_Box_Change::compute(
 
   for (int step = 0; step < number_of_steps_; ++step) {
 
-    force.compute(
-      atom.number_of_atoms,
-      box,
-      position_per_atom,
-      atom.type,
-      group,
-      atom.potential_per_atom,
-      atom.force_per_atom,
-      atom.virial_per_atom);
+    evaluate(force, box, atom, position_per_atom, group);
 
-    gpu_sum_virial<<<9, 1024>>>(
-      number_of_atoms_,
-      atom.virial_per_atom.data() + 0 * number_of_atoms_, // xx
-      atom.virial_per_atom.data() + 3 * number_of_atoms_, // xy
-      atom.virial_per_atom.data() + 4 * number_of_atoms_, // xz
-      atom.virial_per_atom.data() + 6 * number_of_atoms_, // yx
-      atom.virial_per_atom.data() + 1 * number_of_atoms_, // yy
-      atom.virial_per_atom.data() + 5 * number_of_atoms_, // yz
-      atom.virial_per_atom.data() + 7 * number_of_atoms_, // zx
-      atom.virial_per_atom.data() + 8 * number_of_atoms_, // zy
-      atom.virial_per_atom.data() + 2 * number_of_atoms_, // zz
-      virialtot.data());
-    GPU_CHECK_KERNEL
-
-    double virial_cpu[9];
-    virialtot.copy_to_host(virial_cpu);
+    double virial_cpu[9] = {};
+    if (multigpu) {
+      for (int p = 0; p < multigpu->number_of_partitions(); ++p) {
+        auto& part = multigpu->partition(p);
+        gpu_detail::Device_Guard guard(part.device_id);
+        sum_virial(part.atom, virialtot[p], virial_cpu);
+      }
+    } else {
+      sum_virial(atom, virialtot[0], virial_cpu);
+    }
 
     double current_volume = box.get_volume();
     double stress_GPa[9];
@@ -321,16 +339,19 @@ void Minimizer_FIRE_Box_Change::compute(
       virial_cpu[i] = virial_cpu[i] / L_scale;
     }
 
-    gpuMemcpy(
-      force_temp.data(),
-      atom.force_per_atom.data(),
-      size * sizeof(double),
-      gpuMemcpyDeviceToDevice);
-    gpuMemcpy(force_temp.data() + size, virial_cpu, 9 * sizeof(double), gpuMemcpyHostToDevice);
+    if (multigpu) {
+      cpu_force_.insert(cpu_force_.end(), virial_cpu, virial_cpu + 9);
+    } else {
+      CHECK(gpuMemcpy(
+        force_temp.data(),
+        atom.force_per_atom.data(),
+        size * sizeof(double),
+        gpuMemcpyDeviceToDevice));
+      CHECK(
+        gpuMemcpy(force_temp.data() + size, virial_cpu, 9 * sizeof(double), gpuMemcpyHostToDevice));
+    }
 
-    calculate_force_square_max(atom.force_per_atom);
     const double force_max_atom = sqrt(cpu_force_square_max_[0]);
-    calculate_total_potential(atom.potential_per_atom);
 
     if (
       step == 0 || (step + 1) % base == 0 ||
@@ -353,7 +374,7 @@ void Minimizer_FIRE_Box_Change::compute(
       }
     }
 
-    P_ = dot(v, force_temp, temp1, dot_result);
+    P_ = multigpu ? power() : dot(v, force_temp, temp1, dot_result);
 
     if (P_ > 0) {
       if (N_pos_ > N_min_) {
@@ -370,28 +391,34 @@ void Minimizer_FIRE_Box_Change::compute(
         next_dt = dt_min_;
       dt_ = next_dt;
       alpha_ = alpha_start_;
-      v.fill(0);
+      if (multigpu)
+        std::fill(cpu_velocity_.begin(), cpu_velocity_.end(), 0.0);
+      else
+        v.fill(0);
       N_pos_ = 0;
     }
 
-    // MD Step - Implicit Euler Integration for Generalized Vector
-    double F_modulus = sqrt(dot(force_temp, force_temp, temp1, dot_result));
-    double v_modulus = sqrt(dot(v, v, temp1, dot_result));
-
-    // dv = F/m*dt
-    scalar_multiply(dt_ / m_, force_temp, temp2);
-    vector_sum(v, temp2, v);
-    scalar_multiply(1 - alpha_, v, temp1);
-
-    if (F_modulus > 1e-12) {
-      scalar_multiply(alpha_ * v_modulus / F_modulus, force_temp, temp2);
-    } else {
-      temp2.fill(0.0);
-    }
-    vector_sum(temp1, temp2, v);
-
     double v_box_cpu[9];
-    gpuMemcpy(v_box_cpu, v.data() + size, 9 * sizeof(double), gpuMemcpyDeviceToHost);
+    if (multigpu) {
+      update_velocity(dt_, m_, alpha_, 1e-12);
+      std::copy(cpu_velocity_.begin() + size, cpu_velocity_.end(), v_box_cpu);
+    } else {
+      double F_modulus = sqrt(dot(force_temp, force_temp, temp1, dot_result));
+      double v_modulus = sqrt(dot(v, v, temp1, dot_result));
+
+      scalar_multiply(dt_ / m_, force_temp, temp2);
+      vector_sum(v, temp2, v);
+      scalar_multiply(1 - alpha_, v, temp1);
+
+      if (F_modulus > 1e-12) {
+        scalar_multiply(alpha_ * v_modulus / F_modulus, force_temp, temp2);
+      } else {
+        temp2.fill(0.0);
+      }
+      vector_sum(temp1, temp2, v);
+
+      CHECK(gpuMemcpy(v_box_cpu, v.data() + size, 9 * sizeof(double), gpuMemcpyDeviceToHost));
+    }
 
     // dEps = v_box * dt / L_scale
     double dEps[9];
@@ -406,6 +433,22 @@ void Minimizer_FIRE_Box_Change::compute(
     box.get_inverse();
 
     // 2. dr = v*dt + dEps*r
+    if (multigpu) {
+      multigpu->check_box(box);
+      const int n = number_of_atoms_;
+      for (int i = 0; i < n; ++i) {
+        const double x = cpu_position_[i];
+        const double y = cpu_position_[n + i];
+        const double z = cpu_position_[2 * n + i];
+        for (int d = 0; d < 3; ++d) {
+          const double strain = dEps[3 * d] * x + dEps[3 * d + 1] * y + dEps[3 * d + 2] * z;
+          const int k = d * n + i;
+          cpu_position_[k] = cpu_position_[k] + dt_ * cpu_velocity_[k] + strain;
+        }
+      }
+      multigpu->scatter(&Atom::position_per_atom, cpu_position_);
+      continue;
+    }
     strain_increment.copy_from_host(dEps);
 
     int threadsPerBlock = 128;

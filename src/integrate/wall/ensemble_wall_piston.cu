@@ -27,8 +27,8 @@ static __global__ void gpu_find_wall(
   int number_of_atoms,
   double wall_pos_left,
   double wall_pos_right,
-  bool* wall_list_left,
-  bool* wall_list_right,
+  unsigned char* wall_list_left,
+  unsigned char* wall_list_right,
   double* position)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -42,8 +42,8 @@ static __global__ void gpu_velocity_verlet(
   const bool is_step1,
   const int number_of_particles,
   const double vp,
-  bool* left_wall_list,
-  bool* right_wall_list,
+  unsigned char* left_wall_list,
+  unsigned char* right_wall_list,
   const double g_time_step,
   const double* g_mass,
   double* g_x,
@@ -122,16 +122,22 @@ Ensemble_wall_piston::Ensemble_wall_piston(const std::vector<std::string>& token
 
 void Ensemble_wall_piston::init(Box& box, Atom& atom)
 {
-  int N = atom.number_of_atoms;
-  gpu_left_wall_list_.resize(N, false);
-  gpu_right_wall_list_.resize(N, false);
-  gpu_find_wall<<<(N - 1) / 128 + 1, 128>>>(
-    N,
-    thickness_,
-    box.cpu_h[0] - thickness_,
-    gpu_left_wall_list_.data(),
-    gpu_right_wall_list_.data(),
-    atom.position_per_atom.data());
+  gpu_right_wall_list_.initialize(multigpu_, atom.number_of_atoms);
+  gpu_left_wall_list_.initialize(multigpu_, atom.number_of_atoms);
+  for (int p = 0; p < partition_count(); ++p) {
+    Local local(multigpu_, p, atom);
+    const int N = local.atom.number_of_atoms;
+    if (!N)
+      continue;
+    gpu_find_wall<<<(N - 1) / 128 + 1, 128, 0, local.stream>>>(
+      N,
+      thickness_,
+      box.cpu_h[0] - thickness_,
+      gpu_left_wall_list_.data(p),
+      gpu_right_wall_list_.data(p),
+      local.atom.position_per_atom.data());
+    GPU_CHECK_KERNEL
+  }
 }
 
 void Ensemble_wall_piston::initialize_before_first_step(
@@ -150,24 +156,7 @@ void Ensemble_wall_piston::compute1(
   GPU_Vector<double>& thermo)
 {
   find_thermo(box.get_volume(), group, atoms, thermo);
-  int n = atoms.number_of_atoms;
-  gpu_velocity_verlet<<<(n - 1) / 128 + 1, 128>>>(
-    true,
-    n,
-    vp_,
-    gpu_left_wall_list_.data(),
-    gpu_right_wall_list_.data(),
-    time_step,
-    atoms.mass.data(),
-    atoms.position_per_atom.data(),
-    atoms.position_per_atom.data() + n,
-    atoms.position_per_atom.data() + 2 * n,
-    atoms.velocity_per_atom.data(),
-    atoms.velocity_per_atom.data() + n,
-    atoms.velocity_per_atom.data() + 2 * n,
-    atoms.force_per_atom.data(),
-    atoms.force_per_atom.data() + n,
-    atoms.force_per_atom.data() + 2 * n);
+  propagate(true, time_step, atoms);
 }
 
 void Ensemble_wall_piston::compute2(
@@ -180,22 +169,36 @@ void Ensemble_wall_piston::compute2(
   GPU_Vector<double>&,
   Force&)
 {
-  int n = atoms.number_of_atoms;
-  gpu_velocity_verlet<<<(n - 1) / 128 + 1, 128>>>(
-    false,
-    n,
-    vp_,
-    gpu_left_wall_list_.data(),
-    gpu_right_wall_list_.data(),
-    time_step,
-    atoms.mass.data(),
-    atoms.position_per_atom.data(),
-    atoms.position_per_atom.data() + n,
-    atoms.position_per_atom.data() + 2 * n,
-    atoms.velocity_per_atom.data(),
-    atoms.velocity_per_atom.data() + n,
-    atoms.velocity_per_atom.data() + 2 * n,
-    atoms.force_per_atom.data(),
-    atoms.force_per_atom.data() + n,
-    atoms.force_per_atom.data() + 2 * n);
+  propagate(false, time_step, atoms);
+}
+
+void Ensemble_wall_piston::propagate(bool first_step, double time_step, Atom& atom)
+{
+  gpu_right_wall_list_.update(multigpu_);
+  gpu_left_wall_list_.update(multigpu_);
+  for (int p = 0; p < partition_count(); ++p) {
+    Local local(multigpu_, p, atom);
+    auto& atoms = local.atom;
+    const int n = atoms.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_velocity_verlet<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
+      first_step,
+      n,
+      vp_,
+      gpu_left_wall_list_.data(p),
+      gpu_right_wall_list_.data(p),
+      time_step,
+      atoms.mass.data(),
+      atoms.position_per_atom.data(),
+      atoms.position_per_atom.data() + n,
+      atoms.position_per_atom.data() + 2 * n,
+      atoms.velocity_per_atom.data(),
+      atoms.velocity_per_atom.data() + n,
+      atoms.velocity_per_atom.data() + 2 * n,
+      atoms.force_per_atom.data(),
+      atoms.force_per_atom.data() + n,
+      atoms.force_per_atom.data() + 2 * n);
+    GPU_CHECK_KERNEL
+  }
 }

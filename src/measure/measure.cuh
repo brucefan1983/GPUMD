@@ -28,12 +28,10 @@ class Group;
 class Integrate;
 class Ensemble;
 class RunInput;
-#ifdef USE_MULTIGPU
-class MultiGPU;
-#endif
 class Measure
 {
 public:
+  void bind(MultiGPU& multigpu);
   bool parse_action(
     const std::vector<std::string>& tokens,
     Integrate& integrate,
@@ -63,11 +61,6 @@ public:
 
   void post_run(
     const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box);
-
-#ifdef USE_MULTIGPU
-  void end_of_step(
-    int step, MultiGPU& multigpu, Atom& atom, const Box& box, const std::vector<Group>& group);
-#endif
 
   void end_of_step(
     const int number_of_steps,
@@ -109,6 +102,7 @@ public:
     Force& force);
 
 private:
+  MultiGPU* multigpu_ = nullptr;
   void check_compatibility(
     const bool adaptive_time_step,
     const Integrate& integrate,

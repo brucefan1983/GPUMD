@@ -92,27 +92,19 @@ NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_in
   initialize_dftd3(run_input);
 }
 
-#ifdef USE_MULTIGPU
-NEP::NEP(const char* file_potential, int number_of_partitions)
+NEP::NEP(const char* file_potential, const MultiGPU& multigpu)
 {
   NEP_Model_File model;
   read_model(file_potential, model);
-  if (is_temperature_dependent()) {
-    PRINT_INPUT_ERROR("MultiGPU requires a short-range NEP potential.");
-  }
-  partitions_.resize(number_of_partitions);
-  for (int p = 0; p < number_of_partitions; ++p) {
-#ifdef ZHEYONG
-    gpu_detail::Device_Guard guard(0);
-#else
-    gpu_detail::Device_Guard guard(p);
-#endif
+  const int count = multigpu.number_of_partitions();
+  partitions_.resize(count);
+  for (int p = 0; p < count; ++p) {
+    gpu_detail::Device_Guard guard(multigpu.device_id(p));
     partitions_[p].ann = annmb_;
     upload_parameters(model, partitions_[p].ann, partitions_[p].data);
     CHECK(gpuStreamSynchronize(nullptr));
   }
 }
-#endif
 
 NEP::~NEP() = default;
 
@@ -777,8 +769,7 @@ void NEP::compute_large_box(
     nullptr);
 }
 
-#ifdef USE_MULTIGPU
-void NEP::compute_partition(int p, MultiGPU::Partition& part, Box& box)
+void NEP::compute_partition(int p, MultiGPU::Partition& part, Box& box, float temperature)
 {
   Atom& atom = part.atom;
   if (atom.number_of_atoms == 0) {
@@ -814,22 +805,38 @@ void NEP::compute_partition(int p, MultiGPU::Partition& part, Box& box)
     nullptr);
   GPU_CHECK_KERNEL
 
-  compute_large_box_forces<false>(
-    atom.number_of_atoms,
-    part.num_centers,
-    stride,
-    0.0f,
-    box,
-    part.local_type,
-    part.local_position,
-    atom.potential_per_atom,
-    atom.force_per_atom,
-    atom.virial_per_atom,
-    partitions_[p].ann,
-    data,
-    stream);
+  if (is_temperature_dependent()) {
+    compute_large_box_forces<true>(
+      atom.number_of_atoms,
+      part.num_centers,
+      stride,
+      temperature,
+      box,
+      part.local_type,
+      part.local_position,
+      atom.potential_per_atom,
+      atom.force_per_atom,
+      atom.virial_per_atom,
+      partitions_[p].ann,
+      data,
+      stream);
+  } else {
+    compute_large_box_forces<false>(
+      atom.number_of_atoms,
+      part.num_centers,
+      stride,
+      temperature,
+      box,
+      part.local_type,
+      part.local_position,
+      atom.potential_per_atom,
+      atom.force_per_atom,
+      atom.virial_per_atom,
+      partitions_[p].ann,
+      data,
+      stream);
+  }
 }
-#endif
 
 template <bool use_temperature>
 void NEP::compute_large_box_forces(

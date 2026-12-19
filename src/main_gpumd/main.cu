@@ -48,10 +48,12 @@ int main()
   const auto time_begin = std::chrono::high_resolution_clock::now();
 
   RunInput run_input("run.in");
-#ifdef USE_MULTIGPU
-  Run run(run_input);
-#else
   Deposition deposition;
+  if (
+    MultiGPU::requested_partitions() > 1 &&
+    (has_multi_replica(run_input) || has_gcmc(run_input) || deposition.has_deposition(run_input))) {
+    PRINT_INPUT_ERROR("MultiGPU does not support replica, GCMC or deposition.");
+  }
   if (has_multi_replica(run_input)) {
     run_replica(run_input);
   } else if (has_gcmc(run_input)) {
@@ -68,7 +70,6 @@ int main()
       Run run(subrun_input);
     }
   }
-#endif
 
   CHECK(gpuDeviceSynchronize());
   const auto time_finish = std::chrono::high_resolution_clock::now();

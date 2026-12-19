@@ -308,7 +308,7 @@ void Ensemble_NHC::integrate_nvt_nhc_1(
   Atom& atom,
   GPU_Vector<double>& thermo)
 {
-  const int number_of_atoms = atom.mass.size();
+  const int number_of_atoms = atom.number_of_atoms;
 
   double kT = K_B * temperature;
   double dN = (double)DIM * number_of_atoms;
@@ -333,7 +333,7 @@ void Ensemble_NHC::integrate_nvt_nhc_2(
   Atom& atom,
   GPU_Vector<double>& thermo)
 {
-  const int number_of_atoms = atom.mass.size();
+  const int number_of_atoms = atom.number_of_atoms;
 
   double kT = K_B * temperature;
   double dN = (double)DIM * number_of_atoms;

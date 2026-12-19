@@ -24,9 +24,6 @@
 
 class Atom;
 class RunInput;
-#ifdef USE_MULTIGPU
-class MultiGPU;
-#endif
 
 class Integrate
 {
@@ -88,13 +85,10 @@ public:
   void
   set_deform(int deform_x, int deform_y, int deform_z, int deform_xy, int deform_xz, int deform_yz);
 
+  void bind(MultiGPU& multigpu) { ensemble_->bind(multigpu); }
   void initialize(double time_step, Atom& atom, Box& box, const std::vector<Group>& group);
 
   void finalize(const Atom& atom, const Box& box);
-
-#ifdef USE_MULTIGPU
-  void compute_nve(bool is_step1, double time_step, MultiGPU& multigpu);
-#endif
 
   void compute1(
     const double time_step,

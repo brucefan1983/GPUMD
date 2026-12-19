@@ -48,9 +48,6 @@ Major contributors:
 #include "integrate/wall/ensemble_wall_mirror.cuh"
 #include "integrate/wall/ensemble_wall_piston.cuh"
 #include "model/atom.cuh"
-#ifdef USE_MULTIGPU
-#include "multigpu/multigpu.cuh"
-#endif
 #include "spin/spin_ensemble.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -192,20 +189,6 @@ void Integrate::finalize(const Atom& atom, const Box& box)
   deform_yz_ = 0;
 }
 
-#ifdef USE_MULTIGPU
-void Integrate::compute_nve(bool is_step1, double time_step, MultiGPU& multigpu)
-{
-  auto& nve = static_cast<Ensemble_NVE&>(*ensemble_);
-  for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
-    auto& part = multigpu.partition(p);
-    if (part.atom.number_of_atoms != 0) {
-      gpu_detail::Device_Guard guard(part.device_id);
-      nve.velocity_verlet(is_step1, time_step, part.group, part.atom, part.stream.get());
-    }
-  }
-}
-#endif
-
 void Integrate::compute1(
   const double time_step,
   const int step,
@@ -251,6 +234,12 @@ void Integrate::compute2(
   }
 
   ensemble.compute2(time_step, step, number_of_steps, group, box, atom, thermo, force);
+  if (
+    type_ == EnsembleType::HEAT_LAN || type_ == EnsembleType::HEAT_BDP ||
+    type_ == EnsembleType::HEAT_NHC || type_ == EnsembleType::HEAT_NHC_POWER ||
+    type_ == EnsembleType::HEAT_HYBRID) {
+    ensemble.find_thermo(box.get_volume(), group, atom, thermo);
+  }
 }
 
 void Integrate::parse_ensemble(

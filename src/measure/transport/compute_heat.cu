@@ -71,6 +71,9 @@ void compute_heat(
   GPU_Vector<double>& heat_per_atom)
 {
   const int N = velocity_per_atom.size() / 3;
+  if (heat_per_atom.size() < static_cast<size_t>(N) * 5) {
+    heat_per_atom.resize(static_cast<size_t>(N) * 5);
+  }
 
   // the virial tensor:
   // xx xy xz    0 3 4
@@ -141,6 +144,9 @@ void compute_heat(
   GPU_Vector<double>& heat_per_atom)
 {
   const int N = velocity_per_atom.size() / 3;
+  if (heat_per_atom.size() < static_cast<size_t>(N) * 5) {
+    heat_per_atom.resize(static_cast<size_t>(N) * 5);
+  }
 
   // the virial tensor:
   // xx xy xz    0 3 4

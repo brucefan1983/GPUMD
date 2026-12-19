@@ -68,15 +68,17 @@ private:
   std::vector<double> center_fraction_;
   double thickness_sum_[3] = {};
 
-  GPU_Vector<int> ichunk_;
-  GPU_Vector<int> gpu_count_;
-  GPU_Vector<double> gpu_values_;
+  struct Workspace {
+    GPU_Vector<int> chunk, count;
+    GPU_Vector<double> values;
+  };
+  std::vector<Workspace> work_;
   std::vector<int> cpu_count_;
   std::vector<double> cpu_values_;
   std::vector<long long> count_sum_;
   std::vector<double> values_sum_;
   FILE* fid_ = nullptr;
 
-  void sample(const Atom& atom, const Box& box);
+  void sample(const Atom& atom, const Box& box, Workspace& work, gpuStream_t stream);
   void output_results();
 };

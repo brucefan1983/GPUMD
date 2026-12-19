@@ -15,7 +15,7 @@
 
 #pragma once
 #include "measure/action.cuh"
-#include "utilities/gpu_scan.cuh"
+#include "structure_partition.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <cstdio>
 #include <string>
@@ -70,10 +70,7 @@ private:
 
   GPU_Vector<int> phase_counts_;
   GPU_Vector<int> nn4_idx_;
-  GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count_;
-  GPU_Vector<int> cell_count_sum_;
-  GPU_Vector<int> cell_contents_;
+  Structure_Cells cells_;
 
   void parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups);
   void find_cna(
@@ -81,5 +78,6 @@ private:
     const Box& box,
     const GPU_Vector<double>& position,
     const int num_selected,
-    const int* selected_atoms);
+    const int* selected_atoms,
+    Structure_Cells& grid);
 };

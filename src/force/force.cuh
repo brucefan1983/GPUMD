@@ -30,9 +30,7 @@
 class RunInput;
 class Spin_Runtime;
 class Atom;
-#ifdef USE_MULTIGPU
 class MultiGPU;
-#endif
 
 class Force
 {
@@ -40,10 +38,9 @@ public:
   Force(void);
   ~Force();
 
-#ifdef USE_MULTIGPU
-  double initialize_multigpu(const std::string& filename, int number_of_partitions);
-  void compute(Box& box, MultiGPU& multigpu);
-#endif
+  void bind(MultiGPU& multigpu);
+  void initialize_partitions(const Box& box);
+  MultiGPU* multigpu() const { return multigpu_; }
 
   void parse_potential(
     const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input);
@@ -90,6 +87,8 @@ public:
   Potential& get_potential(const int index);
 
 private:
+  MultiGPU* multigpu_ = nullptr;
+  void compute_partitions(Box& box);
   enum class PotentialMode { Unspecified, Sum, Average };
   PotentialMode potential_mode_ = PotentialMode::Unspecified;
 

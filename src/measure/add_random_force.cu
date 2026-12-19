@@ -27,11 +27,11 @@ Major contributors:
 #include <cstdlib>
 #include <vector>
 
-static __global__ void initialize_curand_states(gpurandState* state, int N, int seed)
+static __global__ void initialize_curand_states(gpurandState* state, int N, int seed, const int* id)
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
-    gpurand_init(seed, n, 0, &state[n]);
+    gpurand_init(seed, id ? id[n] : n, 0, &state[n]);
   }
 }
 
@@ -53,10 +53,9 @@ static __global__ void add_random_force(
   }
 }
 
-__device__ double device_total_force[3];
-
 // get the total force
-static __global__ void gpu_sum_force(int N, double* g_fx, double* g_fy, double* g_fz)
+static __global__ void
+gpu_sum_force(int N, double* g_fx, double* g_fy, double* g_fz, double* total_force)
 {
   //<<<3, 1024>>>
   int tid = threadIdx.x;
@@ -99,52 +98,87 @@ static __global__ void gpu_sum_force(int N, double* g_fx, double* g_fy, double* 
   }
 
   if (tid == 0) {
-    device_total_force[bid] = s_f[0];
+    total_force[bid] = s_f[0];
   }
 }
 
 // correct the total force
-static __global__ void
-gpu_correct_force(int N, double one_over_N, double* g_fx, double* g_fy, double* g_fz)
+static __global__ void gpu_correct_force(
+  int N, double one_over_N, double* g_fx, double* g_fy, double* g_fz, const double* total_force)
 {
   int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < N) {
-    g_fx[i] -= device_total_force[0] * one_over_N;
-    g_fy[i] -= device_total_force[1] * one_over_N;
-    g_fz[i] -= device_total_force[2] * one_over_N;
+    g_fx[i] -= total_force[0] * one_over_N;
+    g_fy[i] -= total_force[1] * one_over_N;
+    g_fz[i] -= total_force[2] * one_over_N;
   }
 }
 
 void Add_Random_Force::apply_random_force(Atom& atom)
 {
-  add_random_force<<<(atom.number_of_atoms - 1) / 64 + 1, 64>>>(
-    atom.number_of_atoms,
-    force_variance_,
-    curand_states_.data(),
-    atom.force_per_atom.data(),
-    atom.force_per_atom.data() + atom.number_of_atoms,
-    atom.force_per_atom.data() + atom.number_of_atoms * 2);
-  GPU_CHECK_KERNEL
-
-  gpu_sum_force<<<3, 1024>>>(
-    atom.number_of_atoms,
-    atom.force_per_atom.data(),
-    atom.force_per_atom.data() + atom.number_of_atoms,
-    atom.force_per_atom.data() + 2 * atom.number_of_atoms);
-  GPU_CHECK_KERNEL
-
-  gpu_correct_force<<<(atom.number_of_atoms - 1) / 64 + 1, 64>>>(
-    atom.number_of_atoms,
-    1.0 / atom.number_of_atoms,
-    atom.force_per_atom.data(),
-    atom.force_per_atom.data() + atom.number_of_atoms,
-    atom.force_per_atom.data() + 2 * atom.number_of_atoms);
-  GPU_CHECK_KERNEL
+  curand_states_.update(multigpu_);
+  const int count = multigpu_ ? multigpu_->number_of_partitions() : 1;
+  double total[3] = {};
+  for (int p = 0; p < count; ++p) {
+    Atom& local = multigpu_ ? multigpu_->local_atom(p) : atom;
+    const int n = local.number_of_atoms;
+    if (!n) {
+      continue;
+    }
+    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
+    const auto stream = multigpu_ ? multigpu_->stream(p) : nullptr;
+    auto* f = local.force_per_atom.data();
+    add_random_force<<<(n - 1) / 64 + 1, 64, 0, stream>>>(
+      n, force_variance_, curand_states_.data(p), f, f + n, f + 2 * n);
+    GPU_CHECK_KERNEL
+    gpu_sum_force<<<3, 1024, 0, stream>>>(n, f, f + n, f + 2 * n, sums_[p].data());
+    GPU_CHECK_KERNEL
+    if (multigpu_) {
+      double partial[3];
+      sums_[p].copy_to_host_async(partial, stream);
+      CHECK(gpuStreamSynchronize(stream));
+      for (int d = 0; d < 3; ++d) {
+        total[d] += partial[d];
+      }
+    }
+  }
+  for (int p = 0; p < count; ++p) {
+    Atom& local = multigpu_ ? multigpu_->local_atom(p) : atom;
+    const int n = local.number_of_atoms;
+    if (!n) {
+      continue;
+    }
+    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
+    const auto stream = multigpu_ ? multigpu_->stream(p) : nullptr;
+    if (multigpu_) {
+      sums_[p].copy_from_host_async(total, stream);
+      CHECK(gpuStreamSynchronize(stream));
+    }
+    auto* f = local.force_per_atom.data();
+    gpu_correct_force<<<(n - 1) / 64 + 1, 64, 0, stream>>>(
+      n, 1.0 / atom.number_of_atoms, f, f + n, f + 2 * n, sums_[p].data());
+    GPU_CHECK_KERNEL
+  }
 }
 
 void Add_Random_Force::setup_force(
   const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  curand_states_.initialize(multigpu_, atom.number_of_atoms);
+  const int count = multigpu_ ? multigpu_->number_of_partitions() : 1;
+  sums_.resize(count);
+  for (int p = 0; p < count; ++p) {
+    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
+    sums_[p].resize(3);
+    const int n = multigpu_ ? multigpu_->local_atom(p).number_of_atoms : atom.number_of_atoms;
+    if (n) {
+      const auto stream = multigpu_ ? multigpu_->stream(p) : nullptr;
+      const int* id = multigpu_ ? multigpu_->partition(p).global_id.data() : nullptr;
+      initialize_curand_states<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+        curand_states_.data(p), n, seed_, id);
+      GPU_CHECK_KERNEL
+    }
+  }
   apply_random_force(atom);
 }
 
@@ -154,7 +188,7 @@ void Add_Random_Force::post_force(
   apply_random_force(atom);
 }
 
-Add_Random_Force::Add_Random_Force(const std::vector<std::string>& tokens, int number_of_atoms)
+Add_Random_Force::Add_Random_Force(const std::vector<std::string>& tokens, int)
 {
   const int num_param = tokens.size();
   action_name = "add_random_force";
@@ -173,8 +207,5 @@ Add_Random_Force::Add_Random_Force(const std::vector<std::string>& tokens, int n
     PRINT_INPUT_ERROR("force variance should >= 0.\n");
   }
 
-  curand_states_.resize(number_of_atoms);
-  int grid_size = (number_of_atoms - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), number_of_atoms, rand());
-  GPU_CHECK_KERNEL
+  seed_ = rand();
 }

@@ -17,6 +17,7 @@
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
+#include "multigpu/multigpu.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
@@ -26,7 +27,11 @@ class Force;
 
 class Action
 {
+protected:
+  MultiGPU* multigpu_ = nullptr;
+
 public:
+  void bind(MultiGPU& multigpu) { multigpu_ = multigpu.distributed() ? &multigpu : nullptr; }
   Action(void);
   virtual ~Action(void);
 

@@ -36,10 +36,6 @@ public:
       number_of_steps_(number_of_steps),
       force_tolerance_(force_tolerance)
   {
-    position_per_atom_temp_.resize(number_of_atoms * 3);
-    potential_per_atom_temp_.resize(number_of_atoms);
-    force_per_atom_temp_.resize(number_of_atoms * 3);
-
     force_square_max_.resize(1);
     total_potential_.resize(2);
 
@@ -57,6 +53,21 @@ public:
     std::vector<Group>& group) = 0;
 
 protected:
+  void evaluate(
+    Force& force,
+    Box& box,
+    Atom& atom,
+    GPU_Vector<double>& position_per_atom,
+    std::vector<Group>& group);
+
+  double power() const;
+  void update_velocity(double dt, double mass, double alpha, double threshold);
+
+  std::vector<double> cpu_position_;
+  std::vector<double> cpu_force_;
+  std::vector<double> cpu_velocity_;
+  std::vector<double> cpu_energy_;
+
   void calculate_total_potential(const GPU_Vector<double>& potential_per_atom);
 
   void calculate_force_square_max(const GPU_Vector<double>& force_per_atom);

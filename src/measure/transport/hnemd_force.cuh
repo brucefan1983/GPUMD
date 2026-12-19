@@ -25,3 +25,9 @@ void apply_hnemd_force(
   GPU_Vector<double>& virial_per_atom,
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& force_sum);
+
+class MultiGPU;
+class TransportBuffer;
+
+void apply_hnemd_force(
+  MultiGPU& devices, double fe_x, double fe_y, double fe_z, TransportBuffer& force_sum);

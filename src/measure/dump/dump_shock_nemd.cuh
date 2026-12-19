@@ -64,7 +64,7 @@ private:
   double slice_vol_ = 1;
   double bin_size_ = 10.0;
   FILE *temp_file_, *pxx_file_, *pyy_file_, *pzz_file_, *density_file_, *com_vx_file_;
-  GPU_Vector<double> gpu_temp_, gpu_pxx_, gpu_pyy_, gpu_pzz_, gpu_density_, gpu_com_vx_,
-    gpu_com_vy_, gpu_com_vz_, gpu_number_;
+  std::vector<GPU_Vector<double>> momentum_, properties_;
+  void reduce_profile(std::vector<GPU_Vector<double>>& profile, bool broadcast);
   std::vector<double> cpu_temp_, cpu_pxx_, cpu_pyy_, cpu_pzz_, cpu_density_, cpu_com_vx_;
 };

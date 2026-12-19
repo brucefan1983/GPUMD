@@ -490,11 +490,12 @@ void CNA::find_cna(
   const Box& box,
   const GPU_Vector<double>& position,
   const int num_selected,
-  const int* selected_atoms)
+  const int* selected_atoms,
+  Structure_Cells& grid)
 {
   Box cell_box = box;
   int num_bins[3];
-  prepare_cna_cell_grid(cell_box, rc_, N, num_bins);
+  prepare_cna_cell_grid(cell_box, rc_, multigpu_ ? multigpu_->number_of_atoms() : N, num_bins);
 
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
   CHECK(gpuMemset(phase_counts_.data(), 0, sizeof(int) * num_phases));
@@ -509,16 +510,16 @@ void CNA::find_cna(
     num_bins,
     cell_box,
     position,
-    cell_scan_,
-    cell_count_,
-    cell_count_sum_,
-    cell_contents_);
+    grid.scan,
+    grid.counts,
+    grid.offsets,
+    grid.contents);
   const Positions pos{
     position.data(), position.data() + N, position.data() + 2 * static_cast<size_t>(N)};
   const CellList cells{
-    cell_count_.data(),
-    cell_count_sum_.data(),
-    cell_contents_.data(),
+    grid.counts.data(),
+    grid.offsets.data(),
+    grid.contents.data(),
     num_bins[0],
     num_bins[1],
     num_bins[2],
@@ -558,13 +559,13 @@ void CNA::pre_run(
   prepare_cna_cell_grid(cell_box, rc_, atom.number_of_atoms, num_bins);
 
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
-  phase_counts_.resize(num_phases, 0);
-  cell_count_.resize(atom.number_of_atoms);
-  cell_count_sum_.resize(atom.number_of_atoms);
-  cell_contents_.resize(atom.number_of_atoms);
+  if (!multigpu_) {
+    phase_counts_.resize(num_phases, 0);
+    cells_.resize(atom.number_of_atoms);
 
-  if (diamond_) {
-    nn4_idx_.resize(static_cast<size_t>(atom.number_of_atoms) * 4);
+    if (diamond_) {
+      nn4_idx_.resize(static_cast<size_t>(atom.number_of_atoms) * 4);
+    }
   }
 
   fid_ = my_fopen("cna.out", "a");
@@ -602,21 +603,48 @@ void CNA::end_of_step(
     return;
   }
 
-  int num_selected = atom.number_of_atoms;
-  const int* selected_atoms = nullptr;
-  if (grouping_method_ >= 0) {
-    num_selected = group[grouping_method_].cpu_size[group_id_];
-    selected_atoms =
-      group[grouping_method_].contents.data() + group[grouping_method_].cpu_size_sum[group_id_];
-  }
-
-  const auto& position =
-    is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom;
-  find_cna(atom.number_of_atoms, box, position, num_selected, selected_atoms);
-
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
-  int h_counts[NUM_DIAMOND_PHASES];
-  phase_counts_.copy_to_host(h_counts);
+  std::vector<int> h_counts(num_phases);
+  if (multigpu_) {
+    Structure_Sample sample(*multigpu_, box, diamond_ ? 2 * rc_ : rc_);
+    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
+      if (!multigpu_->local_atom(p).number_of_atoms)
+        continue;
+      gpu_detail::Device_Guard guard(multigpu_->device_id(p));
+      Structure_Partition part(sample, atom, p);
+      if (grouping_method_ >= 0) {
+        std::vector<int> selected;
+        for (int i : part.owned) {
+          if (group[grouping_method_].cpu_label[part.id[i]] == group_id_)
+            selected.push_back(i);
+        }
+        part.centers.resize(selected.size());
+        part.centers.copy_from_host(selected.data());
+      }
+      if (!part.centers.size())
+        continue;
+      phase_counts_.resize(num_phases);
+      if (diamond_)
+        nn4_idx_.resize(part.id.size() * 4);
+      find_cna(
+        part.id.size(), box, part.position, part.centers.size(), part.centers.data(), part.cells);
+      add_structure_counts(phase_counts_, h_counts);
+    }
+  } else {
+    int num_selected = atom.number_of_atoms;
+    const int* selected_atoms = nullptr;
+    if (grouping_method_ >= 0) {
+      num_selected = group[grouping_method_].cpu_size[group_id_];
+      selected_atoms =
+        group[grouping_method_].contents.data() + group[grouping_method_].cpu_size_sum[group_id_];
+    }
+
+    const auto& position =
+      is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom;
+    find_cna(atom.number_of_atoms, box, position, num_selected, selected_atoms, cells_);
+
+    phase_counts_.copy_to_host(h_counts.data());
+  }
 
   fprintf(fid_, "%d", step + 1);
   for (int p = 0; p < num_phases; ++p) {

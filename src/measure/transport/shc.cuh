@@ -15,6 +15,7 @@
 
 #pragma once
 #include "measure/action.cuh"
+#include "measure/transport/correlation.cuh"
 #include "utilities/gpu_vector.cuh"
 class Group;
 
@@ -65,6 +66,7 @@ public:
   void average_k();
 
 private:
+  CorrelationHistory history_;
   int num_time_origins_;                         // number of time origins for ensemble average
   int group_size_;                               // number of atoms in group_id
   GPU_Vector<double> vx_, vy_, vz_;              // Nc frames of velocity data

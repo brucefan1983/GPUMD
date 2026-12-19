@@ -159,6 +159,11 @@ void Ensemble_Heat_Hybrid::scale_velocity_groups(
   const std::vector<Group>& group,
   GPU_Vector<double>& velocity_per_atom)
 {
+  if (multigpu_) {
+    for (size_t i = 0; i < nhc_labels_.size(); ++i)
+      scale_group(nhc_labels_[i], nhc_factors_[i]);
+    return;
+  }
   const int number_of_atoms = velocity_per_atom.size() / 3;
   const int num_groups = factors.size();
 
@@ -298,7 +303,10 @@ void Ensemble_Heat_Hybrid::initialize_run(
   // Resize vectors
   c1_.resize(num_thermostats_);
   c2_.resize(num_thermostats_);
-  curand_states_.resize(num_thermostats_);
+  if (multigpu_)
+    local_states_.resize(num_thermostats_);
+  else
+    curand_states_.resize(num_thermostats_);
   energy_transferred_n.resize(num_thermostats_, 0.0);
 
   // Resize NHC arrays
@@ -325,6 +333,10 @@ void Ensemble_Heat_Hybrid::initialize_run(
       has_lan_ = true;
       c1_[i] = exp(-0.5 / coupling_[i]);
       c2_[i] = sqrt((1.0 - c1_[i] * c1_[i]) * K_B * target);
+      if (multigpu_) {
+        local_states_[i].initialize(*multigpu_, rand(), &group[0], label_[i]);
+        continue;
+      }
       curand_states_[i].resize(size_[i]);
       initialize_curand_states<<<(size_[i] - 1) / 128 + 1, 128>>>(
         curand_states_[i].data(), size_[i], rand());
@@ -416,6 +428,14 @@ void Ensemble_Heat_Hybrid::integrate_heat_hybrid_half(
   }
 
   if (has_lan_) {
+    if (multigpu_) {
+      for (int i = 0; i < num_thermostats_; ++i) {
+        if (thermostat_type_[i] == 1)
+          energy_transferred_n[i] +=
+            local_states_[i].apply_group(*multigpu_, label_[i], c1_[i], c2_[i]);
+      }
+      return;
+    }
     std::vector<double>& ek2 = group_kinetic_energy_cpu_;
     GPU_Vector<double>& ke = group_kinetic_energy_;
 

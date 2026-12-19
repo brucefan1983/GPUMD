@@ -24,11 +24,12 @@ Some CUDA kernels for Langevin thermostats.
 #define CURAND_NORMAL(a) gpurand_normal_double(a)
 
 // initialize curand states
-static __global__ void initialize_curand_states(gpurandState* state, int N, int seed)
+static __global__ void
+initialize_curand_states(gpurandState* state, int N, int seed, const int* sequence = nullptr)
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
-    gpurand_init(seed, n, 0, &state[n]);
+    gpurand_init(seed, sequence ? sequence[n] : n, 0, &state[n]);
   }
 }
 
@@ -59,7 +60,12 @@ __device__ double device_momentum[4];
 
 // get the total momentum in each direction
 static __global__ void gpu_find_momentum(
-  const int N, const double* g_mass, const double* g_vx, const double* g_vy, const double* g_vz)
+  const int N,
+  const double* g_mass,
+  const double* g_vx,
+  const double* g_vy,
+  const double* g_vz,
+  double* totals = nullptr)
 {
   int tid = threadIdx.x;
   int bid = blockIdx.x;
@@ -108,19 +114,22 @@ static __global__ void gpu_find_momentum(
   }
 
   if (tid == 0) {
-    device_momentum[bid] = s_momentum[0];
+    double* result = totals ? totals : device_momentum;
+    result[bid] = s_momentum[0];
   }
 }
 
 // correct the momentum
-static __global__ void gpu_correct_momentum(const int N, double* g_vx, double* g_vy, double* g_vz)
+static __global__ void gpu_correct_momentum(
+  const int N, double* g_vx, double* g_vy, double* g_vz, const double* totals = nullptr)
 {
   int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < N) {
-    double inverse_of_total_mass = 1.0 / device_momentum[3];
-    g_vx[i] -= device_momentum[0] * inverse_of_total_mass;
-    g_vy[i] -= device_momentum[1] * inverse_of_total_mass;
-    g_vz[i] -= device_momentum[2] * inverse_of_total_mass;
+    const double* momentum = totals ? totals : device_momentum;
+    double inverse_of_total_mass = 1.0 / momentum[3];
+    g_vx[i] -= momentum[0] * inverse_of_total_mass;
+    g_vy[i] -= momentum[1] * inverse_of_total_mass;
+    g_vz[i] -= momentum[2] * inverse_of_total_mass;
   }
 }
 

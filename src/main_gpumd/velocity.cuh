@@ -18,6 +18,7 @@
 #include "utilities/gpu_vector.cuh"
 #include <vector>
 
+class MultiGPU;
 class Atom;
 class Group;
 
@@ -35,7 +36,8 @@ public:
     bool use_seed,
     int seed);
 
-  void correct_velocity(const int step, const std::vector<Group>& group, Atom& atom);
+  void
+  correct_velocity(const int step, const std::vector<Group>& group, Atom& atom, MultiGPU& multigpu);
 
   void apply_ramp(
     const int vdim,

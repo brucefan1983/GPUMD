@@ -20,8 +20,6 @@ Major contributors:
 
 #pragma once
 
-#ifdef USE_MULTIGPU
-
 #include "force/neighbor.cuh"
 #include "integrate/thermo.cuh"
 #include "model/atom.cuh"
@@ -52,13 +50,102 @@ public:
   };
 
   ~MultiGPU();
-  void initialize(
-    const Box& box,
-    const Atom& atom,
-    const std::vector<Group>& group,
-    int number_of_partitions,
-    int partition_direction,
-    double rc);
+  static int requested_partitions();
+  void configure(Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo);
+  void initialize(const Box& box, double rc);
+  void set_direction(const std::string& direction);
+  void check_box(const Box& box);
+  bool initialized() const { return number_of_bins_ > 0; }
+  bool distributed() const { return number_of_partitions_ > 1; }
+  int number_of_atoms() const { return atom_->number_of_atoms; }
+  int device_id(int p) const { return partitions_[p].device_id; }
+  gpuStream_t stream(int p) const { return partitions_[p].stream.get(); }
+  Atom& local_atom(int p) { return distributed() ? partitions_[p].atom : *atom_; }
+  std::vector<Group>& local_group(int p) { return distributed() ? partitions_[p].group : *group_; }
+  GPU_Vector<double>& local_thermo(int p)
+  {
+    return distributed() ? partitions_[p].thermo : *thermo_;
+  }
+  void find_thermo(int effective_atoms, double volume, GPU_Vector<double>& thermo);
+  void prepare_images();
+  void update_unwrapped_position(const Box& box);
+  template <typename T>
+  void gather(GPU_Vector<T> Atom::*field, std::vector<T>& values)
+  {
+    if (!distributed()) {
+      auto& data = (*atom_).*field;
+      values.resize(data.size());
+      data.copy_to_host(values.data());
+      return;
+    }
+    synchronize();
+    size_t width = 0;
+    const size_t total = number_of_atoms();
+    std::vector<T> local;
+    std::vector<unsigned char> seen(total, 0);
+    size_t count = 0;
+    for (int p = 0; p < number_of_partitions_; ++p) {
+      auto& part = partitions_[p];
+      const size_t n = part.atom.number_of_atoms;
+      if (!n)
+        continue;
+      auto& data = part.atom.*field;
+      if (!width) {
+        width = data.size() / n;
+        values.resize(width * total);
+      }
+      if (!width || data.size() != width * n || part.cpu_global_id.size() != n)
+        PRINT_INPUT_ERROR("Invalid partition data size.");
+      gpu_detail::Device_Guard guard(part.device_id);
+      local.resize(data.size());
+      data.copy_to_host(local.data());
+      for (size_t i = 0; i < n; ++i) {
+        const size_t id = part.cpu_global_id[i];
+        if (id >= total || seen[id])
+          PRINT_INPUT_ERROR("Invalid global atom index.");
+        seen[id] = 1;
+        for (size_t d = 0; d < width; ++d)
+          values[id + d * total] = local[i + d * n];
+      }
+      count += n;
+    }
+    if (count != total)
+      PRINT_INPUT_ERROR("Missing atoms in partition data.");
+  }
+  template <typename T>
+  void scatter(GPU_Vector<T> Atom::*field, const std::vector<T>& values)
+  {
+    if (!distributed()) {
+      ((*atom_).*field).copy_from_host(values.data(), values.size());
+      return;
+    }
+    synchronize();
+    const size_t total = number_of_atoms();
+    const size_t width = values.size() / total;
+    std::vector<T> local;
+    for (int p = 0; p < number_of_partitions_; ++p) {
+      auto& part = partitions_[p];
+      const size_t n = part.atom.number_of_atoms;
+      if (!n)
+        continue;
+      auto& data = part.atom.*field;
+      if (
+        !width || values.size() != width * total || data.size() != width * n ||
+        part.cpu_global_id.size() != n)
+        PRINT_INPUT_ERROR("Invalid distributed atom field.");
+      gpu_detail::Device_Guard guard(part.device_id);
+      local.resize(data.size());
+      for (size_t i = 0; i < n; ++i) {
+        const size_t id = part.cpu_global_id[i];
+        if (id >= total)
+          PRINT_INPUT_ERROR("Invalid global atom index.");
+        for (size_t d = 0; d < width; ++d)
+          local[i + d * n] = values[id + d * total];
+      }
+      data.copy_from_host(local.data());
+      CHECK(gpuStreamSynchronize(nullptr));
+    }
+  }
   void migrate(Box& box);
   void update_ghosts(Box& box);
   void synchronize();
@@ -100,9 +187,13 @@ public:
   };
 
 private:
-  int number_of_partitions_ = 0;
+  Atom* atom_ = nullptr;
+  std::vector<Group>* group_ = nullptr;
+  GPU_Vector<double>* thermo_ = nullptr;
+  bool unwrapped_enabled_ = false;
+  int number_of_partitions_ = 1;
   int partition_direction_ = -1;
-  int number_of_bins_ = 1;
+  int number_of_bins_ = 0;
   double rc_ = 0.0;
   Partition partitions_[max_partitions];
   Exchange exchanges_[max_partitions];
@@ -115,5 +206,3 @@ private:
 
   void partition_atoms(const Box& box, const Atom& atom);
 };
-
-#endif

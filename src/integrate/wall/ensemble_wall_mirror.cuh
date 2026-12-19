@@ -56,11 +56,12 @@ public:
     Force& force) override;
 
   void init(Box& box, Atom& atom);
+  void propagate(bool first_step, double time_step, Atom& atom);
 
 protected:
   double mirror_pos_left_;
   double vp_;
   std::vector<double> thermo_cpu_;
-  GPU_Vector<bool> gpu_right_wall_list_;
+  Ensemble_Atom_State<unsigned char> gpu_right_wall_list_;
   double thickness_ = 20;
 };

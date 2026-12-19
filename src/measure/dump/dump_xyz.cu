@@ -29,6 +29,7 @@ Major contributors:
 #include "measure/parse_utilities.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
+#include "multigpu/multigpu.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -215,7 +216,15 @@ void Dump_XYZ::pre_run(
   fmt_ = (precision_ == 1) ? " %.9g" : " %.17g";
 
   const int num_components = atom.has_spin ? 9 : 6;
-  gpu_total_virial_.resize(num_components);
+  gpu_total_virial_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
+  if (multigpu_) {
+    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
+      gpu_detail::Device_Guard guard(multigpu_->partition(p).device_id);
+      gpu_total_virial_[p].resize(num_components);
+    }
+  } else {
+    gpu_total_virial_[0].resize(num_components);
+  }
   cpu_total_virial_.resize(num_components);
   if (quantities_.has_force_) {
     cpu_force_per_atom_.resize(atom.number_of_atoms * 3);
@@ -249,6 +258,16 @@ void Dump_XYZ::pre_run(
   }
   if (quantities_.has_bec_) {
     cpu_bec_.resize(atom.number_of_atoms * 9);
+  }
+}
+
+void Dump_XYZ::read_quantity(
+  Atom& atom, GPU_Vector<double> Atom::*quantity, std::vector<double>& data)
+{
+  if (multigpu_) {
+    multigpu_->gather(quantity, data);
+  } else {
+    (atom.*quantity).copy_to_host(data.data());
   }
 }
 
@@ -294,9 +313,32 @@ void Dump_XYZ::output_line2(
   // Energy and virials in eV, and symmetric stress in eV/A^3.
   double cpu_thermo[8];
   gpu_thermo.copy_to_host(cpu_thermo, 8);
-  const int N = virial_per_atom.size() / 9;
-  gpu_sum<<<gpu_total_virial_.size(), 1024>>>(N, virial_per_atom.data(), gpu_total_virial_.data());
-  gpu_total_virial_.copy_to_host(cpu_total_virial_.data());
+  const int components = cpu_total_virial_.size();
+  if (multigpu_) {
+    cpu_total_virial_.assign(components, 0.0);
+    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
+      auto& part = multigpu_->partition(p);
+      const int n = part.atom.number_of_atoms;
+      if (n == 0) {
+        continue;
+      }
+      gpu_detail::Device_Guard guard(part.device_id);
+      gpu_sum<<<components, 1024, 0, part.stream.get()>>>(
+        n, part.atom.virial_per_atom.data(), gpu_total_virial_[p].data());
+      GPU_CHECK_KERNEL
+      double local[9];
+      part.stream.synchronize();
+      gpu_total_virial_[p].copy_to_host(local);
+      for (int d = 0; d < components; ++d) {
+        cpu_total_virial_[d] += local[d];
+      }
+    }
+  } else {
+    const int N = virial_per_atom.size() / 9;
+    gpu_sum<<<components, 1024>>>(N, virial_per_atom.data(), gpu_total_virial_[0].data());
+    GPU_CHECK_KERNEL
+    gpu_total_virial_[0].copy_to_host(cpu_total_virial_.data());
+  }
 
   fprintf(fid_, " energy=");
   fprintf(fid_, fmt_.c_str() + 1, cpu_thermo[1]);
@@ -408,11 +450,11 @@ void Dump_XYZ::end_of_step(
     number_of_atoms_to_dump = groups[grouping_method_].cpu_size[group_id_];
   }
 
-  atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
-  if (quantities_.has_mass_) {
+  read_quantity(atom, &Atom::position_per_atom, atom.cpu_position_per_atom);
+  if (!multigpu_ && quantities_.has_mass_) {
     atom.mass.copy_to_host(atom.cpu_mass.data());
   }
-  if (quantities_.has_charge_) {
+  if (!multigpu_ && quantities_.has_charge_) {
     GPU_Vector<float>& pot_charge = force.get_potential(0).get_charge_reference();
     if (static_cast<int>(pot_charge.size()) == atom.number_of_atoms) {
       pot_charge.copy_to_host(atom.cpu_charge.data());
@@ -425,10 +467,10 @@ void Dump_XYZ::end_of_step(
     gpu_bec.copy_to_host(cpu_bec_.data());
   }
   if (quantities_.has_velocity_) {
-    atom.velocity_per_atom.copy_to_host(atom.cpu_velocity_per_atom.data());
+    read_quantity(atom, &Atom::velocity_per_atom, atom.cpu_velocity_per_atom);
   }
   if (quantities_.has_force_) {
-    atom.force_per_atom.copy_to_host(cpu_force_per_atom_.data());
+    read_quantity(atom, &Atom::force_per_atom, cpu_force_per_atom_);
   }
   if (has_spin_) {
     atom.spin_per_atom.copy_to_host(cpu_spin_per_atom_.data());
@@ -441,13 +483,13 @@ void Dump_XYZ::end_of_step(
   }
 
   if (quantities_.has_potential_) {
-    atom.potential_per_atom.copy_to_host(cpu_potential_per_atom_.data());
+    read_quantity(atom, &Atom::potential_per_atom, cpu_potential_per_atom_);
   }
   if (use_unwrapped_position_ || quantities_.has_unwrapped_position_) {
-    atom.unwrapped_position.copy_to_host(cpu_unwrapped_position_.data());
+    read_quantity(atom, &Atom::unwrapped_position, cpu_unwrapped_position_);
   }
   if (quantities_.has_virial_) {
-    atom.virial_per_atom.copy_to_host(cpu_virial_per_atom_.data());
+    read_quantity(atom, &Atom::virial_per_atom, cpu_virial_per_atom_);
   }
 
   if (separated_) {

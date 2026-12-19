@@ -41,15 +41,12 @@ Major contributors:
 #include "force/lj/lj.cuh"
 #include "force/meam/meam.cuh"
 #include "force/molecular/molecular.cuh"
-#ifdef USE_MULTIGPU
 #include "force/nep/nep.cuh"
-#include "multigpu/multigpu.cuh"
-#endif
-#include "force/nep/nep_multigpu.cuh"
 #include "force/reaxff/reaxff.cuh"
 #include "force/sw/sw.cuh"
 #include "force/tersoff/tersoff1988.cuh"
 #include "force/tersoff/tersoff1989.cuh"
+#include "multigpu/multigpu.cuh"
 #include "nep_spin/runtime.cuh"
 #include "potential.cuh"
 #include "single_potential.cuh"
@@ -79,27 +76,6 @@ std::unique_ptr<Potential> Force::create_nep_potential(
     return spin_runtime_->create_potential(tokens, number_of_atoms);
   }
   if (model == "nep" || model == "nep_temperature") {
-    int num_gpus;
-    CHECK(gpuGetDeviceCount(&num_gpus));
-#ifdef ZHEYONG
-    num_gpus = 3;
-#endif
-    if (num_gpus != 1) {
-      int partition_direction = -1;
-      if (tokens.size() == 3) {
-        if (tokens[2] == "x") {
-          partition_direction = 0;
-        } else if (tokens[2] == "y") {
-          partition_direction = 1;
-        } else if (tokens[2] == "z") {
-          partition_direction = 2;
-        } else {
-          PRINT_INPUT_ERROR("partition direction for multi-GPU NEP can only be x or y or z.\n");
-        }
-      }
-      return std::make_unique<NEP_MULTIGPU>(
-        num_gpus, tokens[1].c_str(), number_of_atoms, partition_direction, run_input);
-    }
     single_gpu_nep_ = true;
   }
   return create_single_gpu_nep(model, tokens[1], number_of_atoms, run_input);
@@ -230,7 +206,17 @@ void Force::parse_potential(
   const auto model = read_nep_model_if_present(tokens[1], atom);
   const bool is_nep = !model.empty();
   std::unique_ptr<Potential> potential;
-  if (is_nep) {
+  if (multigpu_) {
+    if (multigpu_->initialized())
+      PRINT_INPUT_ERROR("All potentials must be specified before multi-GPU initialization.");
+    if (model != "nep" && model != "nep_temperature")
+      PRINT_INPUT_ERROR("MultiGPU requires a short-range NEP potential.");
+    if (run_input.contains("dftd3"))
+      PRINT_INPUT_ERROR("MultiGPU does not support dftd3.");
+    if (tokens.size() == 3)
+      multigpu_->set_direction(tokens[2]);
+    potential = std::make_unique<NEP>(tokens[1].c_str(), *multigpu_);
+  } else if (is_nep) {
     potential = create_nep_potential(tokens, model, atom.number_of_atoms, run_input);
   } else {
     FILE* fid_potential = my_fopen(tokens[1].c_str(), "r");
@@ -350,20 +336,53 @@ gpu_apply_pbc(int N, Box box, const double* position, double* wrapped_position, 
   }
 }
 
-#ifdef USE_MULTIGPU
-double Force::initialize_multigpu(const std::string& filename, int number_of_partitions)
+static __global__ void gpu_average_properties(
+  int N, double* g_potential, double* g_force, double* g_virial, double denominator)
 {
-  if (number_of_partitions < 1 || number_of_partitions > MultiGPU::max_partitions) {
-    PRINT_INPUT_ERROR("The number of GPU partitions must be between 1 and 8.");
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
+    g_potential[n1] /= denominator;
+    g_force[n1 + 0 * N] /= denominator;
+    g_force[n1 + 1 * N] /= denominator;
+    g_force[n1 + 2 * N] /= denominator;
+    g_virial[n1 + 0 * N] /= denominator;
+    g_virial[n1 + 1 * N] /= denominator;
+    g_virial[n1 + 2 * N] /= denominator;
+    g_virial[n1 + 3 * N] /= denominator;
+    g_virial[n1 + 4 * N] /= denominator;
+    g_virial[n1 + 5 * N] /= denominator;
+    g_virial[n1 + 6 * N] /= denominator;
+    g_virial[n1 + 7 * N] /= denominator;
+    g_virial[n1 + 8 * N] /= denominator;
   }
-  potentials_.push_back(std::make_unique<NEP>(filename.c_str(), number_of_partitions));
-  is_short_range_nep_ = true;
-  return potentials_.front()->rc;
 }
 
-void Force::compute(Box& box, MultiGPU& multigpu)
+void Force::bind(MultiGPU& multigpu)
 {
-  auto& nep = static_cast<NEP&>(*potentials_.front());
+  multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
+#ifdef GPUMD_WPE_ENABLED
+  if (multigpu_)
+    PRINT_INPUT_ERROR("MultiGPU does not support WPE.");
+#endif
+}
+
+void Force::initialize_partitions(const Box& box)
+{
+  if (!multigpu_ || multigpu_->initialized())
+    return;
+  if (potentials_.empty())
+    PRINT_INPUT_ERROR("A potential must be specified before the first run.");
+  double rc = 0.0;
+  for (const auto& potential : potentials_)
+    rc = std::max(rc, potential->rc);
+  multigpu_->initialize(box, rc);
+}
+
+void Force::compute_partitions(Box& box)
+{
+  auto& multigpu = *multigpu_;
+  multigpu.check_box(box);
+  multigpu.synchronize();
   for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
     auto& part = multigpu.partition(p);
     auto& atom = part.atom;
@@ -392,30 +411,21 @@ void Force::compute(Box& box, MultiGPU& multigpu)
       atom.force_per_atom,
       atom.virial_per_atom,
       part.stream.get());
-    nep.compute_partition(p, part, box);
+    for (auto& potential : potentials_) {
+      auto& nep = static_cast<NEP&>(*potential);
+      nep.compute_partition(p, part, box, temperature_);
+    }
+    if (potential_mode_ == PotentialMode::Average) {
+      gpu_average_properties<<<(atom.number_of_atoms - 1) / 128 + 1, 128, 0, part.stream.get()>>>(
+        atom.number_of_atoms,
+        atom.potential_per_atom.data(),
+        atom.force_per_atom.data(),
+        atom.virial_per_atom.data(),
+        static_cast<double>(potentials_.size()));
+      GPU_CHECK_KERNEL
+    }
   }
-}
-#endif
-
-static __global__ void gpu_average_properties(
-  int N, double* g_potential, double* g_force, double* g_virial, double denominator)
-{
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 < N) {
-    g_potential[n1] /= denominator;
-    g_force[n1 + 0 * N] /= denominator;
-    g_force[n1 + 1 * N] /= denominator;
-    g_force[n1 + 2 * N] /= denominator;
-    g_virial[n1 + 0 * N] /= denominator;
-    g_virial[n1 + 1 * N] /= denominator;
-    g_virial[n1 + 2 * N] /= denominator;
-    g_virial[n1 + 3 * N] /= denominator;
-    g_virial[n1 + 4 * N] /= denominator;
-    g_virial[n1 + 5 * N] /= denominator;
-    g_virial[n1 + 6 * N] /= denominator;
-    g_virial[n1 + 7 * N] /= denominator;
-    g_virial[n1 + 8 * N] /= denominator;
-  }
+  multigpu.synchronize();
 }
 
 void Force::set_temperature_range(
@@ -540,6 +550,10 @@ void Force::compute(
 
 void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)
 {
+  if (multigpu_) {
+    compute_partitions(box);
+    return;
+  }
   const int number_of_atoms = atom.number_of_atoms;
   if (
     atom.position_image.size() != 0 &&

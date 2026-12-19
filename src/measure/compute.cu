@@ -33,7 +33,7 @@ Major contributors:
 #define DIM 3
 
 void Compute::pre_run(
-  const int, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
+  const int, const double, Integrate&, std::vector<Group>& group, Atom&, Box&, Force&)
 {
   number_of_scalars_ = 0;
   if (compute_temperature)
@@ -57,10 +57,7 @@ void Compute::pre_run(
   cpu_group_sum_.resize(number_of_columns, 0.0);
   cpu_group_sum_ave_.resize(number_of_columns, 0.0);
 
-  gpu_group_sum_.resize(number_of_columns);
-  gpu_per_atom_x_.resize(atom.number_of_atoms);
-  gpu_per_atom_y_.resize(atom.number_of_atoms);
-  gpu_per_atom_z_.resize(atom.number_of_atoms);
+  work_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
 
   fid_ = my_fopen("compute.out", "a");
 }
@@ -339,6 +336,176 @@ static __global__ void find_group_sum_9(
   }
 }
 
+void Compute::sample(
+  Atom& atom, const std::vector<Group>& group, Workspace& work, gpuStream_t stream)
+{
+  const int Ng = group[grouping_method].number;
+  const int N = atom.number_of_atoms;
+
+  if (work.sum.size() == 0) {
+    work.sum.resize(cpu_group_sum_.size());
+  }
+  if (work.x.size() < static_cast<size_t>(N)) {
+    work.x.resize(N);
+    work.y.resize(N);
+    work.z.resize(N);
+  }
+
+  int offset = 0;
+  if (compute_temperature) {
+    find_per_atom_temperature<<<(N - 1) / 256 + 1, 256, 0, stream>>>(
+      N,
+      atom.mass.data(),
+      atom.velocity_per_atom.data(),
+      atom.velocity_per_atom.data() + N,
+      atom.velocity_per_atom.data() + 2 * N,
+      work.x.data());
+    GPU_CHECK_KERNEL
+    find_group_sum_1<<<Ng, 256, 0, stream>>>(
+      group[grouping_method].size.data(),
+      group[grouping_method].size_sum.data(),
+      group[grouping_method].contents.data(),
+      work.x.data(),
+      work.sum.data() + offset);
+    GPU_CHECK_KERNEL
+    offset += Ng;
+  }
+  if (compute_potential) {
+    find_group_sum_1<<<Ng, 256, 0, stream>>>(
+      group[grouping_method].size.data(),
+      group[grouping_method].size_sum.data(),
+      group[grouping_method].contents.data(),
+      atom.potential_per_atom.data(),
+      work.sum.data() + offset);
+    GPU_CHECK_KERNEL
+    offset += Ng;
+  }
+  if (compute_force) {
+    find_group_sum_3<<<Ng, 256, 0, stream>>>(
+      group[grouping_method].size.data(),
+      group[grouping_method].size_sum.data(),
+      group[grouping_method].contents.data(),
+      atom.force_per_atom.data(),
+      atom.force_per_atom.data() + N,
+      atom.force_per_atom.data() + 2 * N,
+      work.sum.data() + offset);
+    GPU_CHECK_KERNEL
+    offset += Ng * 3;
+  }
+  if (compute_virial) {
+    // the virial tensor:
+    // xx xy xz    0 3 4
+    // yx yy yz    6 1 5
+    // zx zy zz    7 8 2
+    find_group_sum_9<<<Ng, 128, 0, stream>>>(
+      group[grouping_method].size.data(),
+      group[grouping_method].size_sum.data(),
+      group[grouping_method].contents.data(),
+      atom.virial_per_atom.data() + N * 0,
+      atom.virial_per_atom.data() + N * 3,
+      atom.virial_per_atom.data() + N * 4,
+      atom.virial_per_atom.data() + N * 6,
+      atom.virial_per_atom.data() + N * 1,
+      atom.virial_per_atom.data() + N * 5,
+      atom.virial_per_atom.data() + N * 7,
+      atom.virial_per_atom.data() + N * 8,
+      atom.virial_per_atom.data() + N * 2,
+      work.sum.data() + offset);
+    GPU_CHECK_KERNEL
+    offset += Ng * 9;
+  }
+  if (compute_jp) {
+    // the virial tensor:
+    // xx xy xz    0 3 4
+    // yx yy yz    6 1 5
+    // zx zy zz    7 8 2
+    find_per_atom_jp<<<(N - 1) / 128 + 1, 128, 0, stream>>>(
+      N,
+      atom.virial_per_atom.data(),
+      atom.virial_per_atom.data() + N * 3,
+      atom.virial_per_atom.data() + N * 4,
+      atom.virial_per_atom.data() + N * 6,
+      atom.virial_per_atom.data() + N * 1,
+      atom.virial_per_atom.data() + N * 5,
+      atom.virial_per_atom.data() + N * 7,
+      atom.virial_per_atom.data() + N * 8,
+      atom.virial_per_atom.data() + N * 2,
+      atom.velocity_per_atom.data(),
+      atom.velocity_per_atom.data() + N,
+      atom.velocity_per_atom.data() + 2 * N,
+      work.x.data(),
+      work.y.data(),
+      work.z.data());
+    GPU_CHECK_KERNEL
+
+    find_group_sum_3<<<Ng, 256, 0, stream>>>(
+      group[grouping_method].size.data(),
+      group[grouping_method].size_sum.data(),
+      group[grouping_method].contents.data(),
+      work.x.data(),
+      work.y.data(),
+      work.z.data(),
+      work.sum.data() + offset);
+    GPU_CHECK_KERNEL
+    offset += Ng * 3;
+  }
+  if (compute_jk) {
+    find_per_atom_jk<<<(N - 1) / 256 + 1, 256, 0, stream>>>(
+      N,
+      atom.potential_per_atom.data(),
+      atom.mass.data(),
+      atom.velocity_per_atom.data(),
+      atom.velocity_per_atom.data() + N,
+      atom.velocity_per_atom.data() + 2 * N,
+      work.x.data(),
+      work.y.data(),
+      work.z.data());
+    GPU_CHECK_KERNEL
+
+    find_group_sum_3<<<Ng, 256, 0, stream>>>(
+      group[grouping_method].size.data(),
+      group[grouping_method].size_sum.data(),
+      group[grouping_method].contents.data(),
+      work.x.data(),
+      work.y.data(),
+      work.z.data(),
+      work.sum.data() + offset);
+    GPU_CHECK_KERNEL
+    offset += Ng * 3;
+  }
+  if (compute_momentum) {
+    find_per_atom_momentum<<<(N - 1) / 256 + 1, 256, 0, stream>>>(
+      N,
+      atom.mass.data(),
+      atom.velocity_per_atom.data(),
+      atom.velocity_per_atom.data() + N,
+      atom.velocity_per_atom.data() + 2 * N,
+      work.x.data(),
+      work.y.data(),
+      work.z.data());
+    GPU_CHECK_KERNEL
+
+    find_group_sum_3<<<Ng, 256, 0, stream>>>(
+      group[grouping_method].size.data(),
+      group[grouping_method].size_sum.data(),
+      group[grouping_method].contents.data(),
+      work.x.data(),
+      work.y.data(),
+      work.z.data(),
+      work.sum.data() + offset);
+    GPU_CHECK_KERNEL
+    offset += Ng * 3;
+  }
+
+  if (stream) {
+    CHECK(gpuStreamSynchronize(stream));
+  }
+  work.sum.copy_to_host(cpu_group_sum_.data());
+
+  for (int n = 0; n < Ng * number_of_scalars_; ++n)
+    cpu_group_sum_ave_[n] += cpu_group_sum_[n];
+}
+
 void Compute::end_of_step(
   const int,
   const int step,
@@ -358,158 +525,17 @@ void Compute::end_of_step(
   int output_flag = (((step + 1) / sample_interval) % output_interval == 0);
 
   const int Ng = group[grouping_method].number;
-  const int N = atom.number_of_atoms;
-
-  int offset = 0;
-  if (compute_temperature) {
-    find_per_atom_temperature<<<(N - 1) / 256 + 1, 256>>>(
-      N,
-      atom.mass.data(),
-      atom.velocity_per_atom.data(),
-      atom.velocity_per_atom.data() + N,
-      atom.velocity_per_atom.data() + 2 * N,
-      gpu_per_atom_x_.data());
-    GPU_CHECK_KERNEL
-    find_group_sum_1<<<Ng, 256>>>(
-      group[grouping_method].size.data(),
-      group[grouping_method].size_sum.data(),
-      group[grouping_method].contents.data(),
-      gpu_per_atom_x_.data(),
-      gpu_group_sum_.data() + offset);
-    GPU_CHECK_KERNEL
-    offset += Ng;
+  if (multigpu_) {
+    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
+      auto& part = multigpu_->partition(p);
+      if (part.atom.number_of_atoms) {
+        gpu_detail::Device_Guard guard(part.device_id);
+        sample(part.atom, part.group, work_[p], part.stream.get());
+      }
+    }
+  } else {
+    sample(atom, group, work_[0], nullptr);
   }
-  if (compute_potential) {
-    find_group_sum_1<<<Ng, 256>>>(
-      group[grouping_method].size.data(),
-      group[grouping_method].size_sum.data(),
-      group[grouping_method].contents.data(),
-      atom.potential_per_atom.data(),
-      gpu_group_sum_.data() + offset);
-    GPU_CHECK_KERNEL
-    offset += Ng;
-  }
-  if (compute_force) {
-    find_group_sum_3<<<Ng, 256>>>(
-      group[grouping_method].size.data(),
-      group[grouping_method].size_sum.data(),
-      group[grouping_method].contents.data(),
-      atom.force_per_atom.data(),
-      atom.force_per_atom.data() + N,
-      atom.force_per_atom.data() + 2 * N,
-      gpu_group_sum_.data() + offset);
-    GPU_CHECK_KERNEL
-    offset += Ng * 3;
-  }
-  if (compute_virial) {
-    // the virial tensor:
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
-    find_group_sum_9<<<Ng, 128>>>(
-      group[grouping_method].size.data(),
-      group[grouping_method].size_sum.data(),
-      group[grouping_method].contents.data(),
-      atom.virial_per_atom.data() + N * 0,
-      atom.virial_per_atom.data() + N * 3,
-      atom.virial_per_atom.data() + N * 4,
-      atom.virial_per_atom.data() + N * 6,
-      atom.virial_per_atom.data() + N * 1,
-      atom.virial_per_atom.data() + N * 5,
-      atom.virial_per_atom.data() + N * 7,
-      atom.virial_per_atom.data() + N * 8,
-      atom.virial_per_atom.data() + N * 2,
-      gpu_group_sum_.data() + offset);
-    GPU_CHECK_KERNEL
-    offset += Ng * 9;
-  }
-  if (compute_jp) {
-    // the virial tensor:
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
-    find_per_atom_jp<<<(N - 1) / 128 + 1, 128>>>(
-      N,
-      atom.virial_per_atom.data(),
-      atom.virial_per_atom.data() + N * 3,
-      atom.virial_per_atom.data() + N * 4,
-      atom.virial_per_atom.data() + N * 6,
-      atom.virial_per_atom.data() + N * 1,
-      atom.virial_per_atom.data() + N * 5,
-      atom.virial_per_atom.data() + N * 7,
-      atom.virial_per_atom.data() + N * 8,
-      atom.virial_per_atom.data() + N * 2,
-      atom.velocity_per_atom.data(),
-      atom.velocity_per_atom.data() + N,
-      atom.velocity_per_atom.data() + 2 * N,
-      gpu_per_atom_x_.data(),
-      gpu_per_atom_y_.data(),
-      gpu_per_atom_z_.data());
-    GPU_CHECK_KERNEL
-
-    find_group_sum_3<<<Ng, 256>>>(
-      group[grouping_method].size.data(),
-      group[grouping_method].size_sum.data(),
-      group[grouping_method].contents.data(),
-      gpu_per_atom_x_.data(),
-      gpu_per_atom_y_.data(),
-      gpu_per_atom_z_.data(),
-      gpu_group_sum_.data() + offset);
-    GPU_CHECK_KERNEL
-    offset += Ng * 3;
-  }
-  if (compute_jk) {
-    find_per_atom_jk<<<(N - 1) / 256 + 1, 256>>>(
-      N,
-      atom.potential_per_atom.data(),
-      atom.mass.data(),
-      atom.velocity_per_atom.data(),
-      atom.velocity_per_atom.data() + N,
-      atom.velocity_per_atom.data() + 2 * N,
-      gpu_per_atom_x_.data(),
-      gpu_per_atom_y_.data(),
-      gpu_per_atom_z_.data());
-    GPU_CHECK_KERNEL
-
-    find_group_sum_3<<<Ng, 256>>>(
-      group[grouping_method].size.data(),
-      group[grouping_method].size_sum.data(),
-      group[grouping_method].contents.data(),
-      gpu_per_atom_x_.data(),
-      gpu_per_atom_y_.data(),
-      gpu_per_atom_z_.data(),
-      gpu_group_sum_.data() + offset);
-    GPU_CHECK_KERNEL
-    offset += Ng * 3;
-  }
-  if (compute_momentum) {
-    find_per_atom_momentum<<<(N - 1) / 256 + 1, 256>>>(
-      N,
-      atom.mass.data(),
-      atom.velocity_per_atom.data(),
-      atom.velocity_per_atom.data() + N,
-      atom.velocity_per_atom.data() + 2 * N,
-      gpu_per_atom_x_.data(),
-      gpu_per_atom_y_.data(),
-      gpu_per_atom_z_.data());
-    GPU_CHECK_KERNEL
-
-    find_group_sum_3<<<Ng, 256>>>(
-      group[grouping_method].size.data(),
-      group[grouping_method].size_sum.data(),
-      group[grouping_method].contents.data(),
-      gpu_per_atom_x_.data(),
-      gpu_per_atom_y_.data(),
-      gpu_per_atom_z_.data(),
-      gpu_group_sum_.data() + offset);
-    GPU_CHECK_KERNEL
-    offset += Ng * 3;
-  }
-
-  gpu_group_sum_.copy_to_host(cpu_group_sum_.data());
-
-  for (int n = 0; n < Ng * number_of_scalars_; ++n)
-    cpu_group_sum_ave_[n] += cpu_group_sum_[n];
 
   if (output_flag) {
     if (integrate.get_type() == EnsembleType::HEAT_HYBRID) {

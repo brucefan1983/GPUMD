@@ -14,10 +14,15 @@
 */
 #pragma once
 #include "action.cuh"
+#include "integrate/ensemble.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <cstdio>
 #include <string>
 #include <vector>
+
+struct Spring_Ghost {
+  double position[3];
+};
 
 class Add_Spring : public Action
 {
@@ -57,6 +62,10 @@ private:
   void save_restart();
   void load_restart();
   void advance_ghost();
+  void transfer_ghosts(std::vector<double>& positions, bool store);
+  void apply_ghost_atom(Atom& atom, const Group& group);
+  void find_center_of_mass(
+    Atom& atom, const Group& group, int label, double center[3], double& inverse_mass);
   void apply_force(std::vector<Group>& groups, Atom& atom);
   void write_output(const int step);
 
@@ -78,12 +87,11 @@ private:
   double offset_[3] = {0.0, 0.0, 0.0};
   bool init_origin_ = false;
 
-  GPU_Vector<double> ghost_atom_pos_;
+  Ensemble_Atom_State<Spring_Ghost> ghost_atom_pos_;
   int ghost_atom_group_size_ = 0;
-
-  GPU_Vector<double> d_tmp_vec3_;
-  GPU_Vector<double> d_tmp_scalar_;
-  GPU_Vector<double> d_tmp_force3_;
+  std::vector<int> ghost_index_;
+  std::vector<double> restart_state_;
+  std::vector<GPU_Vector<double>> sums_;
 
   double energy_ = 0.0;
   double force_[3] = {0.0, 0.0, 0.0};
