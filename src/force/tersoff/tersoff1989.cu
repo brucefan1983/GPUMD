@@ -22,7 +22,6 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "force/neighbor.cuh"
 #include "tersoff1989.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -30,8 +29,10 @@ Major contributors:
 
 #define BLOCK_SIZE_FORCE 64 // 128 is also good
 
-Tersoff1989::Tersoff1989(FILE* fid, int num_of_types, const int num_atoms)
+Tersoff1989::Tersoff1989(Partition& partition, int direction, FILE* fid, int num_of_types)
+  : LocalPotential(partition, direction)
 {
+  partition.print_info("Tersoff");
   printf("Use Tersoff-1989 (%d-element) potential with element(s):", num_of_types);
 
   for (int n = 0; n < num_of_types; ++n) {
@@ -139,12 +140,7 @@ Tersoff1989::Tersoff1989(FILE* fid, int num_of_types, const int num_atoms)
     // force cutoff
     rc = (ters0_.r2 > ters1_.r2) ? ters0_.r2 : ters1_.r2;
   }
-
-  neighbor_manager_.initialize_auto(rc, num_atoms);
-  tersoff_data_.NN.resize(num_atoms);
 }
-
-Tersoff1989::~Tersoff1989() = default;
 
 static __device__ void find_fr_and_frp(
   int type1,
@@ -327,7 +323,8 @@ static __device__ void find_g(
 
 // step 1: pre-compute all the bond-order functions and their derivatives
 static __global__ void find_force_tersoff_step1(
-  const size_t number_of_particles,
+  const int num_centers,
+  const size_t stride,
   const Box box,
   const Tersoff1989_Parameters ters0,
   const Tersoff1989_Parameters ters1,
@@ -342,7 +339,7 @@ static __global__ void find_force_tersoff_step1(
   double* g_bp)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 < number_of_particles) {
+  if (n1 < num_centers) {
     int neighbor_number = g_neighbor_number[n1];
     int type1 = g_type[n1];
     double x1 = g_x[n1];
@@ -350,7 +347,7 @@ static __global__ void find_force_tersoff_step1(
     double z1 = g_z[n1];
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      int n2 = g_neighbor_list[n1 + number_of_particles * i1];
+      int n2 = g_neighbor_list[n1 + stride * i1];
       double x12 = g_x[n2] - x1;
       double y12 = g_y[n2] - y1;
       double z12 = g_z[n2] - z1;
@@ -358,7 +355,7 @@ static __global__ void find_force_tersoff_step1(
       double d12 = sqrt(x12 * x12 + y12 * y12 + z12 * z12);
       double zeta = 0.0;
       for (int i2 = 0; i2 < neighbor_number; ++i2) {
-        int n3 = g_neighbor_list[n1 + number_of_particles * i2];
+        int n3 = g_neighbor_list[n1 + stride * i2];
         if (n3 == n2) {
           continue;
         } // ensure that n3 != n2
@@ -384,11 +381,11 @@ static __global__ void find_force_tersoff_step1(
       }
       if (zeta < 1.0e-16) // avoid division by 0
       {
-        g_b[i1 * number_of_particles + n1] = 1.0;
-        g_bp[i1 * number_of_particles + n1] = 0.0;
+        g_b[i1 * stride + n1] = 1.0;
+        g_bp[i1 * stride + n1] = 0.0;
       } else {
-        g_b[i1 * number_of_particles + n1] = b12;
-        g_bp[i1 * number_of_particles + n1] = -b12 * bzn * 0.5 / ((1.0 + bzn) * zeta);
+        g_b[i1 * stride + n1] = b12;
+        g_bp[i1 * stride + n1] = -b12 * bzn * 0.5 / ((1.0 + bzn) * zeta);
       }
     }
   }
@@ -396,7 +393,8 @@ static __global__ void find_force_tersoff_step1(
 
 // step 2: calculate all the partial forces dU_i/dr_ij
 static __global__ void find_force_tersoff_step2(
-  const size_t number_of_particles,
+  const int num_centers,
+  const size_t stride,
   const Box box,
   const Tersoff1989_Parameters ters0,
   const Tersoff1989_Parameters ters1,
@@ -415,7 +413,7 @@ static __global__ void find_force_tersoff_step2(
   double* g_f12z)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 < number_of_particles) {
+  if (n1 < num_centers) {
     int neighbor_number = g_neighbor_number[n1];
     int type1 = g_type[n1];
     double x1 = g_x[n1];
@@ -424,7 +422,7 @@ static __global__ void find_force_tersoff_step2(
     double potential_energy = 0.0;
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      const size_t index = i1 * number_of_particles + n1;
+      const size_t index = i1 * stride + n1;
       int n2 = g_neighbor_list[index];
       int type2 = g_type[n2];
 
@@ -452,7 +450,7 @@ static __global__ void find_force_tersoff_step2(
       // (i,j,k) part
       double bp12 = g_bp[index];
       for (int i2 = 0; i2 < neighbor_number; ++i2) {
-        const size_t index_2 = n1 + number_of_particles * i2;
+        const size_t index_2 = n1 + stride * i2;
         int n3 = g_neighbor_list[index_2];
         if (n3 == n2) {
           continue;
@@ -491,89 +489,59 @@ static __global__ void find_force_tersoff_step2(
   }
 }
 
-// Wrapper of force evaluation for the Tersoff potential
-void Tersoff1989::compute(
-  const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>&,
-  const float)
+PartitionRequirements Tersoff1989::partition_requirements(const Box& box) const
 {
-  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
-    PRINT_INPUT_ERROR("Cannot use small box for Tersoff1989.");
-  }
-  const size_t stride = number_of_atoms;
-  if (tersoff_data_.NN.size() != stride) {
-    neighbor_manager_.initialize_auto(rc, number_of_atoms);
-    tersoff_data_.NN.resize(stride);
-  }
-  neighbor_manager_.update(number_of_atoms, box, position_per_atom);
+  return PartitionRequirements::large_box(box, rc, 2, "Tersoff1989");
+}
 
-  const size_t slots = neighbor_manager_.get_candidate_NL().size();
-  if (tersoff_data_.NL.size() != slots) {
-    tersoff_data_.NL.resize(slots);
-    tersoff_data_.b.resize(slots);
-    tersoff_data_.bp.resize(slots);
-    tersoff_data_.f12x.resize(slots);
-    tersoff_data_.f12y.resize(slots);
-    tersoff_data_.f12z.resize(slots);
-  }
-  neighbor_manager_.find_local_neighbor(
-    number_of_atoms, rc, box, position_per_atom, tersoff_data_.NN, tersoff_data_.NL);
+void Tersoff1989::compute_local(int p, const LocalPartition& local, const Box& box, int, float)
+{
+  auto& data = data_[p];
+  data.find_neighbors(local, box, rc);
+  const auto& atoms = local.atoms;
+  const int num_centers = local.layout.num_centers();
+  const int grid_size = (num_centers - 1) / BLOCK_SIZE_FORCE + 1;
+  const size_t stride = local.neighbors.stride();
+  const size_t local_stride = atoms.position_stride();
+  const double* position = atoms.position.data();
 
-  // pre-compute the bond order functions and their derivatives
-  const int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
-  find_force_tersoff_step1<<<grid_size, BLOCK_SIZE_FORCE>>>(
+  find_force_tersoff_step1<<<grid_size, BLOCK_SIZE_FORCE, 0, local.stream>>>(
+    num_centers,
     stride,
     box,
     ters0_,
     ters1_,
     ters2_,
-    tersoff_data_.NN.data(),
-    tersoff_data_.NL.data(),
-    type.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + stride,
-    position_per_atom.data() + 2 * stride,
-    tersoff_data_.b.data(),
-    tersoff_data_.bp.data());
+    data.NN.data(),
+    data.NL.data(),
+    atoms.type.data(),
+    position,
+    position + local_stride,
+    position + 2 * local_stride,
+    data.b.data(),
+    data.bp.data());
   GPU_CHECK_KERNEL
 
-  // pre-compute the partial forces
-  find_force_tersoff_step2<<<grid_size, BLOCK_SIZE_FORCE>>>(
+  find_force_tersoff_step2<<<grid_size, BLOCK_SIZE_FORCE, 0, local.stream>>>(
+    num_centers,
     stride,
     box,
     ters0_,
     ters1_,
     ters2_,
-    tersoff_data_.NN.data(),
-    tersoff_data_.NL.data(),
-    type.data(),
-    tersoff_data_.b.data(),
-    tersoff_data_.bp.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + stride,
-    position_per_atom.data() + 2 * stride,
-    potential_per_atom.data(),
-    tersoff_data_.f12x.data(),
-    tersoff_data_.f12y.data(),
-    tersoff_data_.f12z.data());
+    data.NN.data(),
+    data.NL.data(),
+    atoms.type.data(),
+    data.b.data(),
+    data.bp.data(),
+    position,
+    position + local_stride,
+    position + 2 * local_stride,
+    atoms.potential.data(),
+    data.f12x.data(),
+    data.f12y.data(),
+    data.f12z.data());
   GPU_CHECK_KERNEL
 
-  // the final step: calculate force and related quantities
-  find_properties_many_body(
-    number_of_atoms,
-    box,
-    tersoff_data_.NN.data(),
-    tersoff_data_.NL.data(),
-    tersoff_data_.f12x.data(),
-    tersoff_data_.f12y.data(),
-    tersoff_data_.f12z.data(),
-    position_per_atom,
-    force_per_atom,
-    virial_per_atom);
+  data.find_properties(local, box);
 }

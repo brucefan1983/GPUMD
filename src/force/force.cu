@@ -41,7 +41,10 @@ Major contributors:
 #include "force/lj/lj.cuh"
 #include "force/meam/meam.cuh"
 #include "force/molecular/molecular.cuh"
-#include "force/nep/nep_multigpu.cuh"
+#include "force/nep/nep.cuh"
+#include "force/nep_charge/nep_charge.cuh"
+#include "force/nep_charge_vdw/nep_charge_vdw.cuh"
+#include "force/partition/partition.cuh"
 #include "force/reaxff/reaxff.cuh"
 #include "force/sw/sw.cuh"
 #include "force/tersoff/tersoff1988.cuh"
@@ -55,11 +58,49 @@ Major contributors:
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
 #include <cstring>
+#include <utility>
 #include <vector>
 
 Force::Force() = default;
 
 Force::~Force() = default;
+
+std::unique_ptr<Potential> Force::create_auxiliary_nep(
+  const std::string& filename, int number_of_atoms, const RunInput& run_input)
+{
+  struct SingleGPU {
+    Partition partition;
+    explicit SingleGPU(int n) { partition.initialize(1, false, n); }
+  };
+
+  struct AuxiliaryNEP final : private SingleGPU, NEP {
+    AuxiliaryNEP(const std::string& filename, int n, const RunInput& run_input)
+      : SingleGPU(n), NEP(partition, -1, filename.c_str(), run_input)
+    {
+    }
+  };
+
+  return std::make_unique<AuxiliaryNEP>(filename, number_of_atoms, run_input);
+}
+
+static int parse_partition_direction(const std::vector<std::string>& tokens, const char* model)
+{
+  if (tokens.size() == 2) {
+    return -1;
+  }
+  if (tokens[2] == "x") {
+    return 0;
+  }
+  if (tokens[2] == "y") {
+    return 1;
+  }
+  if (tokens[2] == "z") {
+    return 2;
+  }
+  const std::string message =
+    std::string("partition direction for multi-GPU ") + model + " can only be x or y or z.\n";
+  PRINT_INPUT_ERROR(message.c_str());
+}
 
 std::unique_ptr<Potential> Force::create_nep_potential(
   const std::vector<std::string>& tokens,
@@ -67,36 +108,36 @@ std::unique_ptr<Potential> Force::create_nep_potential(
   const int number_of_atoms,
   const RunInput& run_input)
 {
+  Partition& partition = *partition_;
   if (model == "nep_spin") {
     if (!potentials_.empty()) {
       PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
     }
     spin_runtime_.reset(new Spin_Runtime(run_input));
-    return spin_runtime_->create_potential(tokens, number_of_atoms);
+    const int direction = parse_partition_direction(tokens, "NEP");
+    partition.initialize(number_of_atoms);
+    return spin_runtime_->create_potential(partition, tokens[1], direction);
+  }
+  if (run_input.contains("dftd3")) {
+    partition.initialize(1, false, number_of_atoms);
+  } else {
+    partition.initialize(number_of_atoms);
   }
   if (model == "nep" || model == "nep_temperature") {
-    int num_gpus;
-    CHECK(gpuGetDeviceCount(&num_gpus));
-#ifdef ZHEYONG
-    num_gpus = 3;
-#endif
-    if (num_gpus != 1) {
-      int partition_direction = -1;
-      if (tokens.size() == 3) {
-        if (tokens[2] == "x") {
-          partition_direction = 0;
-        } else if (tokens[2] == "y") {
-          partition_direction = 1;
-        } else if (tokens[2] == "z") {
-          partition_direction = 2;
-        } else {
-          PRINT_INPUT_ERROR("partition direction for multi-GPU NEP can only be x or y or z.\n");
-        }
-      }
-      return std::make_unique<NEP_MULTIGPU>(
-        num_gpus, tokens[1].c_str(), number_of_atoms, partition_direction, run_input);
+    single_partition_nep_ = partition.num_partitions() == 1;
+    const int direction = parse_partition_direction(tokens, "NEP");
+    return std::make_unique<NEP>(partition, direction, tokens[1].c_str(), run_input);
+  }
+  const bool vdw = model == "nep_vdw" || model == "qnep3_vdw";
+  if (vdw || model == "qnep1" || model == "qnep2" || model == "qnep3") {
+    const int direction = parse_partition_direction(tokens, vdw ? "vdW NEP" : "qNEP");
+    if (partition.num_partitions() > 1) {
+      if (vdw)
+        return std::make_unique<NEP_Charge_VDW>(
+          tokens[1].c_str(), number_of_atoms, run_input, &partition, direction);
+      return std::make_unique<NEP_Charge>(
+        tokens[1].c_str(), number_of_atoms, run_input, &partition, direction);
     }
-    single_gpu_nep_ = true;
   }
   return create_single_gpu_nep(model, tokens[1], number_of_atoms, run_input);
 }
@@ -110,27 +151,37 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
   Atom& atom,
   const RunInput& run_input)
 {
+  Partition& partition = *partition_;
   const int num_param = tokens.size();
   const int number_of_atoms = atom.number_of_atoms;
   std::unique_ptr<Potential> potential;
 
   if (strcmp(potential_name, "tersoff_1989") == 0) {
-    potential.reset(new Tersoff1989(fid_potential, num_types, number_of_atoms));
+    partition.initialize(number_of_atoms);
+    const int direction = parse_partition_direction(tokens, "Tersoff");
+    potential = std::make_unique<Tersoff1989>(partition, direction, fid_potential, num_types);
   } else if (strcmp(potential_name, "tersoff_1988") == 0) {
-    potential.reset(new Tersoff1988(fid_potential, num_types, number_of_atoms));
+    partition.initialize(number_of_atoms);
+    const int direction = parse_partition_direction(tokens, "Tersoff");
+    potential = std::make_unique<Tersoff1988>(partition, direction, fid_potential, num_types);
   } else if (strcmp(potential_name, "sw") == 0) {
-    potential.reset(new SW(fid_potential, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "eam_zhou_2004") == 0) {
-    potential.reset(new EAM(fid_potential, potential_name, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "eam_dai_2006") == 0) {
-    potential.reset(new EAM(fid_potential, potential_name, num_types, number_of_atoms));
+    partition.initialize(number_of_atoms);
+    const int direction = parse_partition_direction(tokens, "SW");
+    potential = std::make_unique<SW>(partition, direction, fid_potential, num_types);
+  } else if (
+    strcmp(potential_name, "eam_zhou_2004") == 0 || strcmp(potential_name, "eam_dai_2006") == 0) {
+    partition.initialize(number_of_atoms);
+    const int direction = parse_partition_direction(tokens, "EAM");
+    potential =
+      std::make_unique<EAM>(partition, direction, fid_potential, potential_name, num_types);
   } else if (strcmp(potential_name, "eam/alloy") == 0) {
-    if (num_param != 2) {
-      PRINT_INPUT_ERROR("EAM/alloy expects only the potential filename.");
-    }
-    potential = std::make_unique<EAMAlloy>(tokens[1].c_str(), number_of_atoms);
+    partition.initialize(number_of_atoms);
+    const int direction = parse_partition_direction(tokens, "EAM/Alloy");
+    potential = std::make_unique<EAMAlloy>(partition, direction, tokens[1].c_str());
   } else if (strcmp(potential_name, "adp") == 0) {
-    potential.reset(new ADP(tokens[1].c_str(), number_of_atoms));
+    partition.initialize(number_of_atoms);
+    const int direction = parse_partition_direction(tokens, "ADP");
+    potential = std::make_unique<ADP>(partition, direction, tokens[1].c_str(), num_types);
   } else if (strcmp(potential_name, "meam") == 0) {
     if (num_param != 2) {
       PRINT_INPUT_ERROR("MEAM expects only the potential descriptor filename.");
@@ -161,7 +212,9 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
     }
     potential.reset(new Molecular(tokens[1].c_str(), tokens[2].c_str(), atom));
   } else if (strcmp(potential_name, "lj") == 0) {
-    potential.reset(new LJ(fid_potential, num_types, number_of_atoms));
+    partition.initialize(number_of_atoms);
+    const int direction = parse_partition_direction(tokens, "LJ");
+    potential = std::make_unique<LJ>(partition, direction, fid_potential, num_types);
   } else if (strcmp(potential_name, "reaxff") == 0) {
     if (num_param != 2) {
       PRINT_INPUT_ERROR("ReaxFF requires exactly one potential file.\n");
@@ -224,6 +277,9 @@ void Force::parse_potential(
     PRINT_INPUT_ERROR("All potential commands must precede potential_mode.");
   }
   const auto model = read_nep_model_if_present(tokens[1], atom);
+  if (!partition_) {
+    partition_ = std::make_unique<Partition>();
+  }
   const bool is_nep = !model.empty();
   std::unique_ptr<Potential> potential;
   if (is_nep) {

@@ -24,12 +24,12 @@ Major contributors:
   Jiahui Liu: Short-range ZBL repulsion.
   Jiuyang Shi: Temperature-dependent NEP models.
   Denan Li: Reuse of GPU buffers for small-cell NEP evaluation.
+  Bohan Zhang: Multi-GPU synchronization fix on AMD GPUs.
   Zaixu Duan: Additional four-body NEP descriptors.
   Yixin Deng: Fixed integer overflow in large-system array indexing.
   Erik Fransson: Increased NEP descriptor limits.
 ------------------------------------------------------------------------------*/
 
-#include "force/neighbor.cuh"
 #include "nep.cuh"
 #include "nep_small_box.cuh"
 #include "utilities/common.cuh"
@@ -39,9 +39,9 @@ Major contributors:
 #include "utilities/nep_io/nep_model_file.cuh"
 #include "utilities/nep_utilities.cuh"
 #include "utilities/run_input.cuh"
+#include <algorithm>
 #include <cstddef>
 #include <fstream>
-#include <iostream>
 #include <string>
 #include <vector>
 
@@ -53,33 +53,58 @@ const std::string ELEMENTS[NUM_ELEMENTS] = {
   "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg",
   "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu"};
 
-void NEP::initialize_dftd3(const RunInput& run_input)
+static std::unique_ptr<DFTD3> create_nep_dftd3(const RunInput& run_input)
 {
-  has_dftd3_ = false;
-  for (const auto& line : run_input.lines()) {
-    const std::vector<std::string>& tokens = line.tokens;
-    if (!tokens.empty() && tokens[0] == "dftd3") {
-      has_dftd3_ = true;
-      if (tokens.size() != 4 && tokens.size() != 5) {
-        PRINT_INPUT_ERROR("dftd3 must have 3 parameters and an optional damping (bj or zero).");
-      }
-      std::string damping = tokens.size() == 5 ? tokens[4] : "bj";
-      std::string xc_functional = tokens[1];
-      float rc_potential = get_double_from_token(tokens[2], __FILE__, __LINE__);
-      float rc_coordination_number = get_double_from_token(tokens[3], __FILE__, __LINE__);
-      dftd3_.initialize(
-        xc_functional,
-        rc_potential,
-        rc_coordination_number,
-        get_first_potential_filename(run_input),
-        damping);
-      break;
-    }
+  const auto* line = run_input.find_first("dftd3");
+  if (!line) {
+    return nullptr;
   }
+  const auto& tokens = line->tokens;
+  if (tokens.size() != 4 && tokens.size() != 5) {
+    PRINT_INPUT_ERROR("dftd3 must have 3 parameters and an optional damping (bj or zero).");
+  }
+  std::string functional = tokens[1];
+  const float rc_potential = get_double_from_token(tokens[2], __FILE__, __LINE__);
+  const float rc_coordination_number = get_double_from_token(tokens[3], __FILE__, __LINE__);
+  auto dftd3 = std::make_unique<DFTD3>();
+  dftd3->initialize(
+    functional,
+    rc_potential,
+    rc_coordination_number,
+    get_first_potential_filename(run_input),
+    tokens.size() == 5 ? tokens[4] : "bj");
+  return dftd3;
 }
 
-NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_input)
+static void write_nep_neighbor_info(
+  const NEP_Parameters::ParaMB& paramb,
+  int N,
+  GPU_Vector<int>& NN_radial,
+  GPU_Vector<int>& NN_angular,
+  bool small_box)
 {
+  static int num_calls[2][2] = {};
+  const int step = num_calls[small_box][paramb.model_type == 3]++;
+  if (step % 1000 != 0 || N <= 0) {
+    return;
+  }
+  std::vector<int> counts(N);
+  NN_radial.copy_to_host(counts.data(), N);
+  const int radial = *std::max_element(counts.begin(), counts.end());
+  NN_angular.copy_to_host(counts.data(), N);
+  const int angular = *std::max_element(counts.begin(), counts.end());
+  std::ofstream output_file("neighbor.out", std::ios_base::app);
+  output_file << "Neighbor info at step " << step << ": "
+              << "radial(max=" << paramb.MN_radial << ",actual=" << radial
+              << "), angular(max=" << paramb.MN_angular << ",actual=" << angular << ")."
+              << std::endl;
+}
+
+NEP::NEP(Partition& partition, int direction, const char* file_potential, const RunInput& run_input)
+  : LocalPotential(partition, direction)
+{
+  partition.print_info("NEP");
+
   std::ifstream input(file_potential);
   if (!input.is_open()) {
     const std::string error = "Cannot open potential file " + std::string(file_potential) + ".";
@@ -184,30 +209,20 @@ NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_in
   printf("    has_q_233 = %d.\n", paramb_.has_q_233);
   printf("    has_q_134 = %d.\n", paramb_.has_q_134);
 
-  annmb_.num_neurons1 = model.num_neurons1;
-  annmb_.dim = model.layout.dim;
-  printf("    ANN = %d-%d-1.\n", annmb_.dim, annmb_.num_neurons1);
+  annmb_[0].num_neurons1 = model.num_neurons1;
+  annmb_[0].dim = model.layout.dim;
+  printf("    ANN = %d-%d-1.\n", annmb_[0].dim, annmb_[0].num_neurons1);
 
   rc = paramb_.rc_radial_max;
   paramb_.num_types_sq = paramb_.num_types * paramb_.num_types;
   paramb_.num_c_radial =
     paramb_.num_types_sq * (paramb_.n_max_radial + 1) * (paramb_.basis_size_radial + 1);
-  annmb_.num_para_ann = model.layout.number_of_variables_ann;
-  annmb_.num_para = model.layout.number_of_variables;
+  annmb_[0].num_para_ann = model.layout.number_of_variables_ann;
+  annmb_[0].num_para = model.layout.number_of_variables;
   const int num_para_descriptor = model.layout.number_of_variables_descriptor;
-  printf("    number of neural network parameters = %d.\n", annmb_.num_para_ann);
+  printf("    number of neural network parameters = %d.\n", annmb_[0].num_para_ann);
   printf("    number of descriptor parameters = %d.\n", num_para_descriptor);
-  printf("    total number of parameters = %d.\n", annmb_.num_para);
-
-  // Store ANN parameters, type-pair-major descriptor coefficients and scalers in one buffer.
-  nep_data.parameters.resize(annmb_.num_para + annmb_.dim);
-  nep_data.parameters.copy_from_host(model.parameters.data(), model.parameters.size());
-  nep_data.parameters.copy_from_host(model.q_scaler.data(), model.q_scaler.size(), annmb_.num_para);
-  update_potential(nep_data.parameters.data(), annmb_);
-  annmb_.q_scaler = nep_data.parameters.data() + annmb_.num_para;
-  nep_data.energy_reference.resize(model.energy_reference.size());
-  nep_data.energy_reference.copy_from_host(model.energy_reference.data());
-  annmb_.energy_reference = nep_data.energy_reference.data();
+  printf("    total number of parameters = %d.\n", annmb_[0].num_para);
 
   if (zbl_.flexible) {
     const int num_type_zbl = (paramb_.num_types * (paramb_.num_types + 1)) / 2;
@@ -217,26 +232,46 @@ NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_in
     zbl_.num_types = paramb_.num_types;
   }
 
-  nep_data.f12x.resize(static_cast<size_t>(num_atoms) * paramb_.MN_angular);
-  nep_data.f12y.resize(static_cast<size_t>(num_atoms) * paramb_.MN_angular);
-  nep_data.f12z.resize(static_cast<size_t>(num_atoms) * paramb_.MN_angular);
-  neighbor_error_.resize(1, {});
-  neighbor_manager_.initialize(rc, num_atoms, paramb_.MN_radial);
-  nep_data.NN_radial.resize(num_atoms);
-  nep_data.NL_radial.resize(static_cast<size_t>(num_atoms) * paramb_.MN_radial);
-  nep_data.NN_angular.resize(num_atoms);
-  nep_data.NL_angular.resize(static_cast<size_t>(num_atoms) * paramb_.MN_angular);
-  nep_data.Fp.resize(static_cast<size_t>(num_atoms) * annmb_.dim);
-  nep_data.sum_fxyz.resize(
-    static_cast<size_t>(num_atoms) * (paramb_.n_max_angular + 1) *
-    ((paramb_.L_max + 1) * (paramb_.L_max + 1) - 1));
-  nep_data.cpu_NN_radial.resize(num_atoms);
-  nep_data.cpu_NN_angular.resize(num_atoms);
+  for (int p = 0; p < partition.num_partitions(); ++p) {
+    partition.set_device(p);
+    annmb_[p].num_para_ann = annmb_[0].num_para_ann;
+    annmb_[p].num_para = annmb_[0].num_para;
+    annmb_[p].dim = annmb_[0].dim;
+    annmb_[p].num_neurons1 = annmb_[0].num_neurons1;
 
-  initialize_dftd3(run_input);
+    // Store ANN parameters, type-pair-major descriptor coefficients and scalers in one buffer.
+    nep_data_[p].neighbor_error.resize(1, {});
+    nep_data_[p].parameters.resize(annmb_[p].num_para + annmb_[p].dim);
+    nep_data_[p].parameters.copy_from_host(model.parameters.data(), model.parameters.size());
+    nep_data_[p].parameters.copy_from_host(
+      model.q_scaler.data(), model.q_scaler.size(), annmb_[p].num_para);
+
+    update_potential(nep_data_[p].parameters.data(), annmb_[p]);
+    annmb_[p].q_scaler = nep_data_[p].parameters.data() + annmb_[p].num_para;
+    nep_data_[p].energy_reference.resize(model.energy_reference.size());
+    nep_data_[p].energy_reference.copy_from_host(model.energy_reference.data());
+    annmb_[p].energy_reference = nep_data_[p].energy_reference.data();
+  }
+  partition.set_device(0);
+  if (partition.num_partitions() == 1) {
+    dftd3_ = create_nep_dftd3(run_input);
+  } else if (run_input.contains("dftd3")) {
+    PRINT_INPUT_ERROR("dftd3 has not been implemented for multi-GPU version.");
+  }
 }
 
-NEP::~NEP() = default;
+void NEP::resize_center_workspace(int p, size_t center)
+{
+  auto& data = nep_data_[p];
+  data.f12x.resize(center * paramb_.MN_angular);
+  data.f12y.resize(center * paramb_.MN_angular);
+  data.f12z.resize(center * paramb_.MN_angular);
+  data.NN_radial.resize(center);
+  data.NL_radial.resize(center * paramb_.MN_radial);
+  data.NN_angular.resize(center);
+  data.NL_angular.resize(center * paramb_.MN_angular);
+  data.reserve_descriptors(center, paramb_, annmb_[p].dim);
+}
 
 void NEP::update_potential(float* parameters, ANN& ann)
 {
@@ -260,7 +295,8 @@ static __global__ void find_descriptor(
   const float temperature,
   NEP::ParaMB paramb,
   NEP::ANN annmb,
-  const int N,
+  const size_t center_stride,
+  const int num_centers,
   const Box box,
   const int* g_NN,
   const int* g_NL,
@@ -272,11 +308,10 @@ static __global__ void find_descriptor(
   const double* __restrict__ g_z,
   double* g_pe,
   float* g_Fp,
-  double* g_virial,
   float* g_sum_fxyz)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 < N) {
+  if (n1 < num_centers) {
     int t1 = g_type[n1];
     double x1 = g_x[n1];
     double y1 = g_y[n1];
@@ -285,7 +320,7 @@ static __global__ void find_descriptor(
 
     // get radial descriptors
     for (int i1 = 0; i1 < g_NN[n1]; ++i1) {
-      int n2 = g_NL[static_cast<size_t>(N) * i1 + n1];
+      int n2 = g_NL[center_stride * i1 + n1];
       float x12 = g_x[n2] - x1;
       float y12 = g_y[n2] - y1;
       float z12 = g_z[n2] - z1;
@@ -297,7 +332,6 @@ static __global__ void find_descriptor(
       float rcinv = 1.0f / rc;
       find_fc(rc, rcinv, d12, fc12);
       float fn12[MAX_NUM_N];
-
       find_fn(paramb.basis_size_radial, rcinv, d12, fc12, fn12);
       for (int n = 0; n <= paramb.n_max_radial; ++n) {
         float gn12 = 0.0f;
@@ -314,7 +348,7 @@ static __global__ void find_descriptor(
     for (int n = 0; n <= paramb.n_max_angular; ++n) {
       float s[NUM_OF_ABC] = {0.0f};
       for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
-        int n2 = g_NL_angular[n1 + static_cast<size_t>(N) * i1];
+        int n2 = g_NL_angular[n1 + center_stride * i1];
         float x12 = g_x[n2] - x1;
         float y12 = g_y[n2] - y1;
         float z12 = g_z[n2] - z1;
@@ -353,9 +387,8 @@ static __global__ void find_descriptor(
         s,
         q + (paramb.n_max_radial + 1));
       for (int abc = 0; abc < (paramb.L_max + 1) * (paramb.L_max + 1) - 1; ++abc) {
-        g_sum_fxyz
-          [static_cast<size_t>(N) * (n * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1) + abc) +
-           n1] = s[abc];
+        g_sum_fxyz[center_stride * (n * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1) + abc) + n1] =
+          s[abc];
       }
     }
 
@@ -373,10 +406,11 @@ static __global__ void find_descriptor(
 
     apply_ann_one_layer(
       annmb.dim, annmb.num_neurons1, annmb.w0[t1], annmb.b0[t1], annmb.w1[t1], annmb.b1, q, F, Fp);
+
     g_pe[n1] += double(F) + annmb.energy_reference[t1];
 
     for (int d = 0; d < annmb.dim; ++d) {
-      g_Fp[static_cast<size_t>(N) * d + n1] = Fp[d] * annmb.q_scaler[d];
+      g_Fp[center_stride * d + n1] = Fp[d] * annmb.q_scaler[d];
     }
   }
 }
@@ -384,7 +418,9 @@ static __global__ void find_descriptor(
 static __global__ void find_force_radial(
   NEP::ParaMB paramb,
   NEP::ANN annmb,
-  const int N,
+  const size_t center_stride,
+  const size_t result_stride,
+  const int num_owned,
   const Box box,
   const int* g_NN,
   const int* g_NL,
@@ -399,7 +435,7 @@ static __global__ void find_force_radial(
   double* g_virial)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 < N) {
+  if (n1 < num_owned) {
     int t1 = g_type[n1];
     float s_fx = 0.0f;
     float s_fy = 0.0f;
@@ -417,7 +453,7 @@ static __global__ void find_force_radial(
     double y1 = g_y[n1];
     double z1 = g_z[n1];
     for (int i1 = 0; i1 < g_NN[n1]; ++i1) {
-      int n2 = g_NL[static_cast<size_t>(N) * i1 + n1];
+      int n2 = g_NL[center_stride * i1 + n1];
       int t2 = g_type[n2];
       float x12 = g_x[n2] - x1;
       float y12 = g_y[n2] - y1;
@@ -446,8 +482,8 @@ static __global__ void find_force_radial(
           gnp12 += fnp12[k] * annmb.c_type_pair[c_index_12];
           gnp21 += fnp12[k] * annmb.c_type_pair[c_index_21];
         }
-        float tmp12 = g_Fp[static_cast<size_t>(N) * n + n1] * gnp12 * d12inv;
-        float tmp21 = g_Fp[static_cast<size_t>(N) * n + n2] * gnp21 * d12inv;
+        float tmp12 = g_Fp[center_stride * n + n1] * gnp12 * d12inv;
+        float tmp21 = g_Fp[center_stride * n + n2] * gnp21 * d12inv;
         for (int d = 0; d < 3; ++d) {
           f12[d] += tmp12 * r12[d];
           f21[d] -= tmp21 * r12[d];
@@ -472,22 +508,23 @@ static __global__ void find_force_radial(
     // xx xy xz    0 3 4
     // yx yy yz    6 1 5
     // zx zy zz    7 8 2
-    g_virial[n1 + 0 * N] += s_sxx;
-    g_virial[n1 + 1 * N] += s_syy;
-    g_virial[n1 + 2 * N] += s_szz;
-    g_virial[n1 + 3 * N] += s_sxy;
-    g_virial[n1 + 4 * N] += s_sxz;
-    g_virial[n1 + 5 * N] += s_syz;
-    g_virial[n1 + 6 * N] += s_syx;
-    g_virial[n1 + 7 * N] += s_szx;
-    g_virial[n1 + 8 * N] += s_szy;
+    g_virial[n1 + 0 * result_stride] += s_sxx;
+    g_virial[n1 + 1 * result_stride] += s_syy;
+    g_virial[n1 + 2 * result_stride] += s_szz;
+    g_virial[n1 + 3 * result_stride] += s_sxy;
+    g_virial[n1 + 4 * result_stride] += s_sxz;
+    g_virial[n1 + 5 * result_stride] += s_syz;
+    g_virial[n1 + 6 * result_stride] += s_syx;
+    g_virial[n1 + 7 * result_stride] += s_szx;
+    g_virial[n1 + 8 * result_stride] += s_szy;
   }
 }
 
 static __global__ void find_partial_force_angular(
   NEP::ParaMB paramb,
   NEP::ANN annmb,
-  const int N,
+  const size_t center_stride,
+  const int num_centers,
   const Box box,
   const int* g_NN_angular,
   const int* g_NL_angular,
@@ -502,17 +539,17 @@ static __global__ void find_partial_force_angular(
   float* g_f12z)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 < N) {
+  if (n1 < num_centers) {
 
     float Fp[MAX_DIM_ANGULAR] = {0.0f};
     float sum_fxyz[NUM_OF_ABC * MAX_NUM_N];
     for (int d = 0; d < paramb.dim_angular; ++d) {
-      Fp[d] = g_Fp[static_cast<size_t>(N) * (paramb.n_max_radial + 1 + d) + n1];
+      Fp[d] = g_Fp[center_stride * (paramb.n_max_radial + 1 + d) + n1];
     }
     for (int n = 0; n < paramb.n_max_angular + 1; ++n) {
       for (int abc = 0; abc < (paramb.L_max + 1) * (paramb.L_max + 1) - 1; ++abc) {
         sum_fxyz[n * NUM_OF_ABC + abc] = g_sum_fxyz
-          [static_cast<size_t>(N) * (n * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1) + abc) + n1];
+          [center_stride * (n * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1) + abc) + n1];
       }
     }
 
@@ -521,8 +558,8 @@ static __global__ void find_partial_force_angular(
     double y1 = g_y[n1];
     double z1 = g_z[n1];
     for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
-      size_t index = i1 * static_cast<size_t>(N) + n1;
-      int n2 = g_NL_angular[n1 + static_cast<size_t>(N) * i1];
+      size_t index = i1 * center_stride + n1;
+      int n2 = g_NL_angular[n1 + center_stride * i1];
       float x12 = g_x[n2] - x1;
       float y12 = g_y[n2] - y1;
       float z12 = g_z[n2] - z1;
@@ -581,8 +618,10 @@ static __global__ void find_partial_force_angular(
 
 static __global__ void find_force_ZBL(
   NEP::ParaMB paramb,
-  const int N,
+  const size_t center_stride,
+  const size_t result_stride,
   const NEP::ZBL zbl,
+  const int num_owned,
   const Box box,
   const int* g_NN,
   const int* g_NL,
@@ -597,7 +636,7 @@ static __global__ void find_force_ZBL(
   double* g_pe)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 < N) {
+  if (n1 < num_owned) {
     float s_pe = 0.0f;
     float s_fx = 0.0f;
     float s_fy = 0.0f;
@@ -618,7 +657,7 @@ static __global__ void find_force_ZBL(
     int zi = zbl.atomic_numbers[type1];
     float pow_zi = pow(float(zi), 0.23f);
     for (int i1 = 0; i1 < g_NN[n1]; ++i1) {
-      int n2 = g_NL[n1 + static_cast<size_t>(N) * i1];
+      int n2 = g_NL[n1 + center_stride * i1];
       float x12 = g_x[n2] - x1;
       float y12 = g_y[n2] - y1;
       float z12 = g_z[n2] - z1;
@@ -678,248 +717,250 @@ static __global__ void find_force_ZBL(
     g_fx[n1] += s_fx;
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
-    g_virial[n1 + 0 * N] += s_sxx;
-    g_virial[n1 + 1 * N] += s_syy;
-    g_virial[n1 + 2 * N] += s_szz;
-    g_virial[n1 + 3 * N] += s_sxy;
-    g_virial[n1 + 4 * N] += s_sxz;
-    g_virial[n1 + 5 * N] += s_syz;
-    g_virial[n1 + 6 * N] += s_syx;
-    g_virial[n1 + 7 * N] += s_szx;
-    g_virial[n1 + 8 * N] += s_szy;
+    g_virial[n1 + 0 * result_stride] += s_sxx;
+    g_virial[n1 + 1 * result_stride] += s_syy;
+    g_virial[n1 + 2 * result_stride] += s_szz;
+    g_virial[n1 + 3 * result_stride] += s_sxy;
+    g_virial[n1 + 4 * result_stride] += s_sxz;
+    g_virial[n1 + 5 * result_stride] += s_syz;
+    g_virial[n1 + 6 * result_stride] += s_syx;
+    g_virial[n1 + 7 * result_stride] += s_szx;
+    g_virial[n1 + 8 * result_stride] += s_szy;
     g_pe[n1] += s_pe;
   }
 }
 
-// large box for MD applications
 template <bool use_temperature>
-void NEP::compute_large_box(
-  const int N,
-  const float temperature,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+void NEP::compute_partition(int p, const LocalPartition& part, const Box& box, float temperature)
 {
-  const int BLOCK_SIZE = 64;
-  const int grid_size = (N - 1) / BLOCK_SIZE + 1;
+  NEP_Data& data = nep_data_[p];
+  const AtomArrays& atoms = part.atoms;
+  const PartitionNeighbors& neighbors = part.neighbors;
+  const auto layout = ManyBodyLayout::local(part, data.NN_radial.size());
+  const int center_blocks = (layout.centers - 1) / 64 + 1;
+  const int owned_blocks = (layout.owned - 1) / 64 + 1;
 
-  find_nep_neighbors_large_box(
-    paramb_, N, box, type, position_per_atom, neighbor_manager_, nep_data, neighbor_error_);
+  gpu_find_nep_neighbors_large_box<<<center_blocks, 64, 0, layout.stream>>>(
+    paramb_,
+    layout.centers,
+    neighbors.stride(),
+    layout.center_stride,
+    box,
+    atoms.type.data(),
+    atoms.position.data(),
+    atoms.position.data() + layout.position_stride,
+    atoms.position.data() + layout.position_stride * 2,
+    neighbors.NN.data(),
+    neighbors.NL.data(),
+    data.NN_radial.data(),
+    data.NL_radial.data(),
+    data.NN_angular.data(),
+    data.NL_angular.data(),
+    data.neighbor_error.data(),
+    !part.single_partition);
+  GPU_CHECK_KERNEL
 
-  static int num_calls = 0;
-  if (num_calls++ % 1000 == 0) {
-    nep_data.NN_radial.copy_to_host(nep_data.cpu_NN_radial.data());
-    nep_data.NN_angular.copy_to_host(nep_data.cpu_NN_angular.data());
-    int radial_actual = 0;
-    int angular_actual = 0;
-    for (int n = 0; n < N; ++n) {
-      if (radial_actual < nep_data.cpu_NN_radial[n]) {
-        radial_actual = nep_data.cpu_NN_radial[n];
-      }
-      if (angular_actual < nep_data.cpu_NN_angular[n]) {
-        angular_actual = nep_data.cpu_NN_angular[n];
-      }
-    }
-    std::ofstream output_file("neighbor.out", std::ios_base::app);
-    output_file << "Neighbor info at step " << num_calls - 1 << ": "
-                << "radial(max=" << paramb_.MN_radial << ",actual=" << radial_actual
-                << "), angular(max=" << paramb_.MN_angular << ",actual=" << angular_actual << ")."
-                << std::endl;
-    output_file.close();
+  if (part.single_partition) {
+    check_nep_neighbors(data.neighbor_error, layout.stream);
+    write_nep_neighbor_info(paramb_, layout.centers, data.NN_radial, data.NN_angular, false);
   }
 
-  find_descriptor<use_temperature><<<grid_size, BLOCK_SIZE>>>(
+  find_descriptor<use_temperature><<<center_blocks, 64, 0, layout.stream>>>(
     temperature,
     paramb_,
-    annmb_,
-    N,
+    annmb_[p],
+    layout.center_stride,
+    layout.centers,
     box,
-    nep_data.NN_radial.data(),
-    nep_data.NL_radial.data(),
-    nep_data.NN_angular.data(),
-    nep_data.NL_angular.data(),
-    type.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    potential_per_atom.data(),
-    nep_data.Fp.data(),
-    virial_per_atom.data(),
-    nep_data.sum_fxyz.data());
+    data.NN_radial.data(),
+    data.NL_radial.data(),
+    data.NN_angular.data(),
+    data.NL_angular.data(),
+    atoms.type.data(),
+    atoms.position.data(),
+    atoms.position.data() + layout.position_stride,
+    atoms.position.data() + layout.position_stride * 2,
+    atoms.potential.data(),
+    data.Fp.data(),
+    data.sum_fxyz.data());
   GPU_CHECK_KERNEL
 
-  find_force_radial<<<grid_size, BLOCK_SIZE>>>(
+  find_force_radial<<<owned_blocks, 64, 0, layout.stream>>>(
     paramb_,
-    annmb_,
-    N,
+    annmb_[p],
+    layout.center_stride,
+    layout.result_stride,
+    layout.owned,
     box,
-    nep_data.NN_radial.data(),
-    nep_data.NL_radial.data(),
-    type.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    nep_data.Fp.data(),
-    force_per_atom.data(),
-    force_per_atom.data() + N,
-    force_per_atom.data() + N * 2,
-    virial_per_atom.data());
+    data.NN_radial.data(),
+    data.NL_radial.data(),
+    atoms.type.data(),
+    atoms.position.data(),
+    atoms.position.data() + layout.position_stride,
+    atoms.position.data() + layout.position_stride * 2,
+    data.Fp.data(),
+    atoms.force.data(),
+    atoms.force.data() + layout.result_stride,
+    atoms.force.data() + layout.result_stride * 2,
+    atoms.virial.data());
   GPU_CHECK_KERNEL
 
-  find_partial_force_angular<<<grid_size, BLOCK_SIZE>>>(
+  find_partial_force_angular<<<center_blocks, 64, 0, layout.stream>>>(
     paramb_,
-    annmb_,
-    N,
+    annmb_[p],
+    layout.center_stride,
+    layout.centers,
     box,
-    nep_data.NN_angular.data(),
-    nep_data.NL_angular.data(),
-    type.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    nep_data.Fp.data(),
-    nep_data.sum_fxyz.data(),
-    nep_data.f12x.data(),
-    nep_data.f12y.data(),
-    nep_data.f12z.data());
+    data.NN_angular.data(),
+    data.NL_angular.data(),
+    atoms.type.data(),
+    atoms.position.data(),
+    atoms.position.data() + layout.position_stride,
+    atoms.position.data() + layout.position_stride * 2,
+    data.Fp.data(),
+    data.sum_fxyz.data(),
+    data.f12x.data(),
+    data.f12y.data(),
+    data.f12z.data());
   GPU_CHECK_KERNEL
 
   find_properties_many_body(
-    N,
+    layout,
     box,
-    nep_data.NN_angular.data(),
-    nep_data.NL_angular.data(),
-    nep_data.f12x.data(),
-    nep_data.f12y.data(),
-    nep_data.f12z.data(),
-    position_per_atom,
-    force_per_atom,
-    virial_per_atom);
-  GPU_CHECK_KERNEL
+    data.NN_angular.data(),
+    data.NL_angular.data(),
+    data.f12x.data(),
+    data.f12y.data(),
+    data.f12z.data(),
+    atoms.position,
+    atoms.force,
+    atoms.virial);
 
   if (zbl_.enabled) {
-    find_force_ZBL<<<grid_size, BLOCK_SIZE>>>(
+    find_force_ZBL<<<owned_blocks, 64, 0, layout.stream>>>(
       paramb_,
-      N,
+      layout.center_stride,
+      layout.result_stride,
       zbl_,
+      layout.owned,
       box,
-      nep_data.NN_angular.data(),
-      nep_data.NL_angular.data(),
-      type.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + N,
-      position_per_atom.data() + N * 2,
-      force_per_atom.data(),
-      force_per_atom.data() + N,
-      force_per_atom.data() + N * 2,
-      virial_per_atom.data(),
-      potential_per_atom.data());
+      data.NN_angular.data(),
+      data.NL_angular.data(),
+      atoms.type.data(),
+      atoms.position.data(),
+      atoms.position.data() + layout.position_stride,
+      atoms.position.data() + layout.position_stride * 2,
+      atoms.force.data(),
+      atoms.force.data() + layout.result_stride,
+      atoms.force.data() + layout.result_stride * 2,
+      atoms.virial.data(),
+      atoms.potential.data());
     GPU_CHECK_KERNEL
   }
 }
 
-// small box possibly used for active learning:
-template <bool use_temperature>
 void NEP::compute_small_box(
-  const int N,
-  const float temperature,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+  int p, const AtomArrays& atoms, const Box& box, int N, float temperature)
 {
+  auto& small = small_box_;
+  auto& data = nep_data_[p];
+  const auto& annmb = annmb_[p];
+  NEP_Expanded_Box ebox;
+  get_nep_expanded_box(N, paramb_.rc_radial_max, box, ebox);
+
   const int BLOCK_SIZE = 64;
   const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
-  const size_t size_x12 = small_box_data.r12.size() / 6;
-
-  find_nep_neighbors_small_box(
-    paramb_, N, box, ebox_, type, position_per_atom, small_box_data, neighbor_error_);
-
-  static int num_calls = 0;
-  if (num_calls++ % 1000 == 0) {
-    std::vector<int> cpu_NN_radial(N);
-    std::vector<int> cpu_NN_angular(N);
-    small_box_data.NN_radial.copy_to_host(cpu_NN_radial.data());
-    small_box_data.NN_angular.copy_to_host(cpu_NN_angular.data());
-    int radial_actual = 0;
-    int angular_actual = 0;
-    for (int n = 0; n < N; ++n) {
-      if (radial_actual < cpu_NN_radial[n]) {
-        radial_actual = cpu_NN_radial[n];
-      }
-      if (angular_actual < cpu_NN_angular[n]) {
-        angular_actual = cpu_NN_angular[n];
-      }
-    }
-    std::ofstream output_file("neighbor.out", std::ios_base::app);
-    output_file << "Neighbor info at step " << num_calls - 1 << ": "
-                << "radial(max=" << paramb_.MN_radial << ",actual=" << radial_actual
-                << "), angular(max=" << paramb_.MN_angular << ",actual=" << angular_actual << ")."
-                << std::endl;
-    output_file.close();
+  const size_t size_x12 = get_nep_plane_size(N, paramb_.MN_radial, paramb_.MN_angular);
+  if (small.NN_radial.size() != static_cast<size_t>(N)) {
+    small.NN_radial.resize(N);
+    small.NL_radial.resize(size_x12);
+    small.NN_angular.resize(N);
+    small.NL_angular.resize(size_x12);
+    small.r12.resize(size_x12 * 6);
   }
+  data.reserve_descriptors(N, paramb_, annmb.dim);
 
-  find_descriptor_small_box<use_temperature><<<grid_size, BLOCK_SIZE>>>(
+  gpu_find_nep_neighbors_small_box<<<grid_size, BLOCK_SIZE>>>(
+    paramb_,
+    N,
+    box,
+    ebox,
+    atoms.type.data(),
+    atoms.position.data(),
+    atoms.position.data() + N,
+    atoms.position.data() + N * 2,
+    small.NN_radial.data(),
+    small.NL_radial.data(),
+    small.NN_angular.data(),
+    small.NL_angular.data(),
+    small.r12.data(),
+    small.r12.data() + size_x12,
+    small.r12.data() + size_x12 * 2,
+    small.r12.data() + size_x12 * 3,
+    small.r12.data() + size_x12 * 4,
+    small.r12.data() + size_x12 * 5,
+    data.neighbor_error.data());
+  GPU_CHECK_KERNEL
+  check_nep_neighbors(data.neighbor_error);
+
+  write_nep_neighbor_info(paramb_, N, small.NN_radial, small.NN_angular, true);
+
+  find_descriptor_small_box<<<grid_size, BLOCK_SIZE>>>(
     temperature,
     paramb_,
-    annmb_,
+    annmb,
     N,
-    small_box_data.NN_radial.data(),
-    small_box_data.NL_radial.data(),
-    small_box_data.NN_angular.data(),
-    small_box_data.NL_angular.data(),
-    type.data(),
-    small_box_data.r12.data(),
-    small_box_data.r12.data() + size_x12,
-    small_box_data.r12.data() + size_x12 * 2,
-    small_box_data.r12.data() + size_x12 * 3,
-    small_box_data.r12.data() + size_x12 * 4,
-    small_box_data.r12.data() + size_x12 * 5,
-    potential_per_atom.data(),
-    nep_data.Fp.data(),
-    virial_per_atom.data(),
-    nep_data.sum_fxyz.data());
+    small.NN_radial.data(),
+    small.NL_radial.data(),
+    small.NN_angular.data(),
+    small.NL_angular.data(),
+    atoms.type.data(),
+    small.r12.data(),
+    small.r12.data() + size_x12,
+    small.r12.data() + size_x12 * 2,
+    small.r12.data() + size_x12 * 3,
+    small.r12.data() + size_x12 * 4,
+    small.r12.data() + size_x12 * 5,
+    atoms.potential.data(),
+    data.Fp.data(),
+    atoms.virial.data(),
+    data.sum_fxyz.data());
   GPU_CHECK_KERNEL
 
   find_force_radial_small_box<<<grid_size, BLOCK_SIZE>>>(
     paramb_,
-    annmb_,
+    annmb,
     N,
-    small_box_data.NN_radial.data(),
-    small_box_data.NL_radial.data(),
-    type.data(),
-    small_box_data.r12.data(),
-    small_box_data.r12.data() + size_x12,
-    small_box_data.r12.data() + size_x12 * 2,
-    nep_data.Fp.data(),
-    force_per_atom.data(),
-    force_per_atom.data() + N,
-    force_per_atom.data() + N * 2,
-    virial_per_atom.data());
+    small.NN_radial.data(),
+    small.NL_radial.data(),
+    atoms.type.data(),
+    small.r12.data(),
+    small.r12.data() + size_x12,
+    small.r12.data() + size_x12 * 2,
+    data.Fp.data(),
+    atoms.force.data(),
+    atoms.force.data() + N,
+    atoms.force.data() + N * 2,
+    atoms.virial.data());
   GPU_CHECK_KERNEL
 
   find_force_angular_small_box<<<grid_size, BLOCK_SIZE>>>(
     paramb_,
-    annmb_,
+    annmb,
     N,
-    small_box_data.NN_angular.data(),
-    small_box_data.NL_angular.data(),
-    type.data(),
-    small_box_data.r12.data() + size_x12 * 3,
-    small_box_data.r12.data() + size_x12 * 4,
-    small_box_data.r12.data() + size_x12 * 5,
-    nep_data.Fp.data(),
-    nep_data.sum_fxyz.data(),
-    force_per_atom.data(),
-    force_per_atom.data() + N,
-    force_per_atom.data() + N * 2,
-    virial_per_atom.data());
+    small.NN_angular.data(),
+    small.NL_angular.data(),
+    atoms.type.data(),
+    small.r12.data() + size_x12 * 3,
+    small.r12.data() + size_x12 * 4,
+    small.r12.data() + size_x12 * 5,
+    data.Fp.data(),
+    data.sum_fxyz.data(),
+    atoms.force.data(),
+    atoms.force.data() + N,
+    atoms.force.data() + N * 2,
+    atoms.virial.data());
   GPU_CHECK_KERNEL
 
   if (zbl_.enabled) {
@@ -927,95 +968,53 @@ void NEP::compute_small_box(
       paramb_,
       N,
       zbl_,
-      small_box_data.NN_angular.data(),
-      small_box_data.NL_angular.data(),
-      type.data(),
-      small_box_data.r12.data() + size_x12 * 3,
-      small_box_data.r12.data() + size_x12 * 4,
-      small_box_data.r12.data() + size_x12 * 5,
-      force_per_atom.data(),
-      force_per_atom.data() + N,
-      force_per_atom.data() + N * 2,
-      virial_per_atom.data(),
-      potential_per_atom.data());
+      small.NN_angular.data(),
+      small.NL_angular.data(),
+      atoms.type.data(),
+      small.r12.data() + size_x12 * 3,
+      small.r12.data() + size_x12 * 4,
+      small.r12.data() + size_x12 * 5,
+      atoms.force.data(),
+      atoms.force.data() + N,
+      atoms.force.data() + N * 2,
+      atoms.virial.data(),
+      atoms.potential.data());
     GPU_CHECK_KERNEL
   }
 }
 
-void NEP::compute(
-  const int N,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>&,
-  const float temperature)
+PartitionRequirements NEP::partition_requirements(const Box& box) const
 {
-  if (is_temperature_dependent()) {
-    compute_impl<true>(
-      N,
-      temperature,
-      box,
-      type,
-      position_per_atom,
-      potential_per_atom,
-      force_per_atom,
-      virial_per_atom);
-  } else {
-    compute_impl<false>(
-      N, 0.0f, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+  const PartitionRequirements requirements{rc, 2};
+  if (box.is_small_box(requirements.neighbor_radius())) {
+    return PartitionRequirements::direct();
   }
+  return requirements;
 }
 
-template <bool use_temperature>
-void NEP::compute_impl(
-  const int N,
-  const float temperature,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+void NEP::compute_local(
+  int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature)
 {
-  const bool is_small_box = get_nep_expanded_box(N, paramb_.rc_radial_max, box, ebox_);
-  if (is_small_box) {
-    neighbor_manager_.invalidate();
-    // update small_box_data
-    if (small_box_data.NN_radial.size() != static_cast<size_t>(N)) {
-      const size_t size_x12 = get_nep_plane_size(N, paramb_.MN_radial, paramb_.MN_angular);
-
-      small_box_data.NN_radial.resize(N);
-      small_box_data.NL_radial.resize(size_x12);
-      small_box_data.NN_angular.resize(N);
-      small_box_data.NL_angular.resize(size_x12);
-      small_box_data.r12.resize(size_x12 * 6);
+  const AtomArrays& atoms = local.atoms;
+  if (local.direct) {
+    compute_small_box(p, atoms, box, num_atoms, temperature);
+  } else {
+    const size_t capacity = nep_data_[p].NN_radial.size();
+    const size_t centers = local.layout.num_centers();
+    if (centers > capacity) {
+      resize_center_workspace(p, Partition::grow_capacity(capacity, centers, num_atoms));
     }
 
-    compute_small_box<use_temperature>(
-      N,
-      temperature,
-      box,
-      type,
-      position_per_atom,
-      potential_per_atom,
-      force_per_atom,
-      virial_per_atom);
-  } else {
-    compute_large_box<use_temperature>(
-      N,
-      temperature,
-      box,
-      type,
-      position_per_atom,
-      potential_per_atom,
-      force_per_atom,
-      virial_per_atom);
+    if (is_temperature_dependent()) {
+      compute_partition<true>(p, local, box, temperature);
+    } else {
+      compute_partition<false>(p, local, box, 0.0f);
+    }
   }
-  if (has_dftd3_) {
-    dftd3_.compute(
-      N, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+
+  if (dftd3_) {
+    Box d3_box = box;
+    dftd3_->compute(
+      num_atoms, d3_box, atoms.type, atoms.position, atoms.potential, atoms.force, atoms.virial);
   }
 }

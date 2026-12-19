@@ -44,6 +44,9 @@ public:
   struct Para : PPPM::Para {
     bool has_charge;
   };
+  const PPPM::Para& update_parameters(int N, const Box& box);
+  int field_count() const { return need_peratom_virial_ ? 10 : 4; }
+  void report_mesh_once(int N, const Box& box, const GPU_Vector<float>& charge);
 
 private:
   Para para_ = {};
@@ -68,6 +71,7 @@ private:
   bool plan_virial_initialized_ = false;
   void destroy_plans();
   void allocate_memory();
+  bool mesh_reported_ = false;
   void find_force_channel(
     const bool is_vdw,
     const int N,

@@ -30,6 +30,7 @@
 class RunInput;
 class Spin_Runtime;
 class Atom;
+class Partition;
 
 class Force
 {
@@ -39,6 +40,9 @@ public:
 
   void parse_potential(
     const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input);
+
+  static std::unique_ptr<Potential>
+  create_auxiliary_nep(const std::string& filename, int number_of_atoms, const RunInput& run_input);
 
   void parse_potential_mode(const std::vector<std::string>& tokens);
   void check_potential_mode() const;
@@ -68,7 +72,7 @@ public:
 
   bool supports_analytic_hessian() const
   {
-    return potentials_.size() == 1 && single_gpu_nep_ &&
+    return potentials_.size() == 1 && single_partition_nep_ &&
            !potentials_.front()->is_temperature_dependent();
   }
   void set_temperature_range(
@@ -104,11 +108,12 @@ private:
 
   double temperature_ = 0;
   double delta_T_ = 0;
+  std::unique_ptr<Partition> partition_;
   std::vector<std::unique_ptr<Potential>> potentials_;
   std::unique_ptr<Spin_Runtime> spin_runtime_;
   bool is_fcp_ = false;
   bool has_non_nep_ = false;
-  bool single_gpu_nep_ = false;
+  bool single_partition_nep_ = false;
   bool is_short_range_nep_ = false;
 
   int get_number_of_types(FILE* fid_potential);

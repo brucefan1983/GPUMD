@@ -81,11 +81,15 @@ static __global__ void add_spin_wall(
   const double* spin,
   const Spin_Walls* walls,
   Energy* energy,
-  MagneticForce* mforce)
+  MagneticForce* mforce,
+  int owned = -1,
+  size_t result_stride = 0)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= n)
+  if (i >= (owned < 0 ? n : owned))
     return;
+  if (!result_stride)
+    result_stride = n;
   const auto& wall = walls[type[i]];
   if (wall.side[Spin_Walls::high].stiffness == 0 && wall.side[Spin_Walls::low].stiffness == 0)
     return;
@@ -93,6 +97,6 @@ static __global__ void add_spin_wall(
   double field[3];
   energy[i] += evaluate_spin_wall(wall, moment, field);
   for (int d = 0; d < 3; ++d)
-    mforce[d * n + i] += field[d];
+    mforce[d * result_stride + i] += field[d];
 }
 #endif

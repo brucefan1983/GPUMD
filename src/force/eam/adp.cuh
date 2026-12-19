@@ -14,9 +14,8 @@
 */
 
 #pragma once
-#include "force/neighbor.cuh"
+#include "force/partition/partition.cuh"
 #include "force/potential.cuh"
-#include "utilities/gpu_vector.cuh"
 
 struct ADP_Data {
   GPU_Vector<double4> F_rho, rho_r, phi_r, u_r, w_r;
@@ -24,27 +23,17 @@ struct ADP_Data {
   GPU_Vector<int> NN, NL;
 };
 
-class ADP : public Potential
+class ADP : public LocalPotential
 {
 public:
-  ADP(const char* file_potential, const int number_of_atoms);
-  virtual ~ADP(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
-  void initialize(const char* file_potential, const int number_of_atoms);
-  void ensure_capacity(int number_of_atoms);
+  ADP(Partition& partition, int direction, const char* filename, int num_types);
 
 private:
+  PartitionRequirements partition_requirements(const Box& box) const override;
+  void compute_local(
+    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature) override;
+
   int nrho_, nr_;
   double drho_, dr_;
-  ADP_Data data_;
-  NeighborManager neighbor_manager_;
+  ADP_Data data_[Partition::max_partitions];
 };

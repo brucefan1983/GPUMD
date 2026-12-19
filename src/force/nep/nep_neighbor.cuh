@@ -27,21 +27,24 @@ struct NEP_Neighbor_Error {
   enum Kind { Radial = 1, Angular, Position };
   int kind, atom, count, capacity;
 
-  __device__ void record(Kind type, int n, int actual, int limit)
+  __device__ void record(Kind type, int n, int actual, int limit, bool trap_on_error = false)
   {
-    if (atomicCAS(&kind, 0, static_cast<int>(type)) == 0) {
+    if (trap_on_error) {
+      gpuTrap();
+    } else if (atomicCAS(&kind, 0, static_cast<int>(type)) == 0) {
       atom = n;
       count = actual;
       capacity = limit;
     }
   }
 
-  __device__ void check_counts(int n, int radial, int angular, int max_radial, int max_angular)
+  __device__ void check_counts(
+    int n, int radial, int angular, int max_radial, int max_angular, bool trap_on_error = false)
   {
     if (radial > max_radial) {
-      record(Radial, n, radial, max_radial);
+      record(Radial, n, radial, max_radial, trap_on_error);
     } else if (angular > max_angular) {
-      record(Angular, n, angular, max_angular);
+      record(Angular, n, angular, max_angular, trap_on_error);
     }
   }
 
@@ -70,11 +73,27 @@ struct NEP_Neighbor_Error {
   }
 };
 
-inline void check_nep_neighbors(GPU_Vector<NEP_Neighbor_Error>& error)
+inline void check_nep_neighbors(
+  GPU_Vector<NEP_Neighbor_Error>& error, gpuStream_t stream = 0, int partition = -1)
 {
   NEP_Neighbor_Error result;
-  error.copy_to_host(&result);
-  result.check();
+  if (stream) {
+    error.copy_to_host_async(&result, stream);
+    CHECK(gpuStreamSynchronize(stream));
+  } else {
+    error.copy_to_host(&result);
+  }
+#ifndef ZHEYONG
+  if (result.kind && partition >= 0) {
+    int count;
+    CHECK(gpuGetDeviceCount(&count));
+    for (int p = 0; p < count; ++p) {
+      CHECK(gpuSetDevice(p));
+      CHECK(gpuDeviceSynchronize());
+    }
+  }
+#endif
+  result.check(partition);
 }
 
 inline int get_nep_image_count(
@@ -200,7 +219,8 @@ static __global__ void gpu_find_nep_neighbors_large_box(
   int* g_NL_radial,
   int* g_NN_angular,
   int* g_NL_angular,
-  NEP_Neighbor_Error* error)
+  NEP_Neighbor_Error* error,
+  bool trap_on_error = false)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 >= num_centers) {
@@ -237,7 +257,8 @@ static __global__ void gpu_find_nep_neighbors_large_box(
     }
   }
 
-  error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
+  error->check_counts(
+    n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular, trap_on_error);
   g_NN_radial[n1] = count_radial;
   g_NN_angular[n1] = count_angular;
 }

@@ -489,12 +489,32 @@ void PPPM_VDW::initialize(
 {
   destroy_plans();
   para_ = {};
+  mesh_reported_ = false;
   kernels_initialized_ = false;
   para_.has_charge = has_charge_input;
   mesh_spacing_ = mesh_spacing_input;
   need_peratom_virial_ = need_peratom_virial_input;
   para_.alpha = alpha_input;
   para_.alpha_factor = 0.25f / (para_.alpha * para_.alpha);
+}
+
+const PPPM::Para& PPPM_VDW::update_parameters(int N, const Box& box)
+{
+  para_.update_mesh(box, mesh_spacing_);
+  para_.potential_factor = K_C_SP / N;
+  return para_;
+}
+
+void PPPM_VDW::report_mesh_once(
+  const int number_of_charges, const Box& box, const GPU_Vector<float>& charge)
+{
+  if (mesh_reported_)
+    return;
+  mesh_reported_ = true;
+  para_.print_mesh(box, mesh_spacing_, para_.has_charge ? "PPPM charge-vdW" : "PPPM vdW");
+  if (para_.has_charge) {
+    para_.print_force_error(number_of_charges, box, charge, "PPPM charge");
+  }
 }
 
 void PPPM_VDW::find_force(
@@ -509,16 +529,10 @@ void PPPM_VDW::find_force(
   GPU_Vector<double>& virial_per_atom,
   GPU_Vector<double>& potential_per_atom)
 {
-  const bool first_mesh = !plan_initialized_;
-  if (para_.update_mesh(box, mesh_spacing_)) {
+  update_parameters(N, box);
+  if (!plan_initialized_ || mesh_vdw_.size() != static_cast<size_t>(para_.K0K1K2))
     allocate_memory();
-  }
-  if (first_mesh) {
-    para_.print_mesh(box, mesh_spacing_, para_.has_charge ? "PPPM charge-vdW" : "PPPM vdW");
-    if (para_.has_charge) {
-      para_.print_force_error(N, box, charge, "PPPM charge");
-    }
-  }
+  report_mesh_once(N, box, charge);
 
   // The influence functions depend on the box, grid and fixed alpha, not on the sources.
   if (!kernels_initialized_ || !std::equal(box.cpu_h, box.cpu_h + 9, kernel_box_)) {

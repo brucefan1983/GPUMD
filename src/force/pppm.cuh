@@ -59,6 +59,10 @@ public:
       const char* label) const;
   };
 
+  const Para& update_parameters(int N, const Box& box);
+  int field_count() const { return need_peratom_virial_ ? 10 : 4; }
+  void report_mesh_once(int number_of_charges, const Box& box, const GPU_Vector<float>& charge);
+
 private:
   Para para_ = {};
   double mesh_spacing_ = 1.0;
@@ -76,6 +80,7 @@ private:
   bool plan_virial_initialized_ = false;
   void destroy_plans();
   void allocate_memory();
+  bool mesh_reported_ = false;
 
   bool need_peratom_virial_ = false;
   GPU_Vector<gpufftComplex> mesh_virial_;

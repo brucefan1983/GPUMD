@@ -28,13 +28,16 @@ heat transport, Phys. Rev. B. 104, 104309 (2021).
 #include "force/nep/nep_neighbor.cuh"
 #include "force/potential.cuh"
 #include "utilities/common.cuh"
-#include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
 #include "utilities/nep_spin/spin_storage.cuh"
 #include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
+
+class Partition;
+struct LocalPartition;
+struct NEP_Spin_Model_File;
 
 struct Spin_Force_Snapshot {
   GPU_Vector<double> force, mforce, energy, virial;
@@ -137,6 +140,13 @@ private:
   };
 
   struct Data {
+    ANN ann{};
+    GPU_Vector<double> spin, mforce;
+    gpuStream_t spin_stream = nullptr;
+    gpuEvent_t ready = nullptr;
+    int centers = 0;
+    int owned = 0;
+    int capacity = 0;
     nep_spin::Storage spin_layout;
     GPU_Vector<float> parameters;
     GPU_Vector<float> descriptor;
@@ -162,6 +172,7 @@ private:
     GPU_Vector<double> r12_radial;
     GPU_Vector<double> r12_angular;
     GPU_Vector<double> r12_spin;
+    GPU_Vector<NEP_Neighbor_Error> neighbor_error;
   };
 
   struct Body_Channels {
@@ -207,8 +218,8 @@ private:
   };
 
 public:
-  NEP_Spin(const char* file_potential, const int num_atoms);
-  virtual ~NEP_Spin(void);
+  NEP_Spin(Partition& partition, const char* file_potential, int direction);
+  ~NEP_Spin() override;
 
   void compute(
     const int N,
@@ -232,42 +243,15 @@ public:
     GPU_Vector<double>& virial,
     GPU_Vector<double>& mforce);
 
-  void resize_domain(int num_atoms);
-  void invalidate_neighbors() { neighbor_.invalidate(); }
-
   const std::vector<int>& spin_types() const override { return model_.spin_type_active; }
 
 private:
+  Partition& partition_;
+  int direction_;
+  std::vector<std::unique_ptr<Data>> data_;
   Model model_;
-  Data data_;
-  class Neighbors
-  {
-  public:
-    GPU_Vector<int> NN, NL;
-    void initialize(double rc, int atoms, int capacity);
-    void invalidate() { valid_ = false; }
-    // The local spin list is a subset of this buffered list until its next rebuild.
-    int occupied_slots() const { return max_neighbors_; }
-    void find_neighbor_global(const int n, double rc, Box& box, const GPU_Vector<double>& position);
-
-  private:
-    int capacity_ = 0;
-    int max_neighbors_ = 0;
-    bool valid_ = false;
-    double box_[9] = {};
-    GPU_Exclusive_Scan cell_scan_;
-    GPU_Vector<int> cell_count_, cell_sum_, cell_contents_, flag_;
-    GPU_Vector<double> reference_;
-  };
-  Neighbors neighbor_;
-  NEP_Spin::ParaMB paramb_;
-  NEP_Spin::ANN ann_;
-  NEP_Spin::ZBL zbl_;
-  int num_atoms_ = 0;
-  GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
-  gpuStream_t structural_descriptor_stream_ = nullptr;
-  gpuStream_t spin_descriptor_stream_ = nullptr;
-  bool small_box_initialized_ = false;
+  ParaMB paramb_;
+  ZBL zbl_;
   int small_box_capacity_ = 0;
   NEP_Spin::ExpandedBox expanded_box_;
 
@@ -284,7 +268,8 @@ private:
     GPU_Vector<double>& virial,
     const int grid_size,
     const int block_size,
-    const std::size_t shared_size);
+    const std::size_t shared_size,
+    gpuStream_t stream);
 
   void launch_structural_descriptors(
     const int n,
@@ -321,9 +306,19 @@ private:
     GPU_Vector<double>& mforce,
     GPU_Vector<double>& virial,
     const double* slot_r12 = nullptr,
-    int r12_plane_size = 0);
+    int r12_plane_size = 0,
+    gpuStream_t stream = nullptr);
 
   void read_model(const char* file_potential);
+  void initialize_data(
+    Data& data, const NEP_Spin_Model_File& file, const std::vector<float>& spin_cutoff_pair);
+  void resize_workspace(Data& data, const LocalPartition& local);
+  void compute_local(
+    int p,
+    const LocalPartition& local,
+    const Box& box,
+    const GPU_Vector<double>& spin,
+    GPU_Vector<double>& mforce);
   void initialize_small_box(const Box& box);
   void resize_small_box_storage(int capacity);
 };

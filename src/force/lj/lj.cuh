@@ -14,37 +14,26 @@
 */
 
 #pragma once
-#include "force/neighbor.cuh"
+#include "force/partition/partition.cuh"
 #include "force/potential.cuh"
 #include <stdio.h>
-#include <vector>
-
-// TODO allow a much larger MAX_TYPE -> need to allocate GPU memory
-#define MAX_TYPE 10 // == max number of potentials
 
 struct LJ_Para {
-  float s6e4[MAX_TYPE][MAX_TYPE];
-  float s12e4[MAX_TYPE][MAX_TYPE];
-  float cutoff_square[MAX_TYPE][MAX_TYPE];
+  static constexpr int max_types = 10;
+  float s6e4[max_types][max_types];
+  float s12e4[max_types][max_types];
+  float cutoff_square[max_types][max_types];
 };
 
-class LJ : public Potential
+class LJ : public LocalPotential
 {
 public:
-  LJ(FILE*, int, int);
-  virtual ~LJ(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
+  LJ(Partition& partition, int direction, FILE* fid, int num_types);
 
-protected:
+private:
+  PartitionRequirements partition_requirements(const Box& box) const override;
+  void compute_local(
+    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature) override;
+
   LJ_Para lj_para_;
-  NeighborManager neighbor_manager_;
 };

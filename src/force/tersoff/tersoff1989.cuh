@@ -14,9 +14,8 @@
 */
 
 #pragma once
-#include "force/neighbor.cuh"
 #include "force/potential.cuh"
-#include "utilities/gpu_vector.cuh"
+#include "tersoff_common.cuh"
 #include <stdio.h>
 
 struct Tersoff1989_Parameters {
@@ -24,35 +23,18 @@ struct Tersoff1989_Parameters {
   double pi_factor, one_plus_c2overd2, minus_half_over_n;
 };
 
-struct Tersoff1989_Data {
-  GPU_Vector<double> b;    // bond orders
-  GPU_Vector<double> bp;   // derivative of bond orders
-  GPU_Vector<double> f12x; // partial forces
-  GPU_Vector<double> f12y;
-  GPU_Vector<double> f12z;
-  GPU_Vector<int> NN, NL; // neighbor list for angular-dependent potentials
-};
-
-class Tersoff1989 : public Potential
+class Tersoff1989 : public LocalPotential
 {
 public:
-  Tersoff1989(FILE*, int sum_of_types, const int num_atoms);
-  virtual ~Tersoff1989(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
+  Tersoff1989(Partition& partition, int direction, FILE* fid, int num_of_types);
 
-protected:
-  Tersoff1989_Parameters ters0_;
-  Tersoff1989_Parameters ters1_;
-  Tersoff1989_Parameters ters2_;
-  Tersoff1989_Data tersoff_data_;
-  NeighborManager neighbor_manager_;
+private:
+  PartitionRequirements partition_requirements(const Box& box) const override;
+  void compute_local(
+    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature) override;
+
+  Tersoff1989_Parameters ters0_{};
+  Tersoff1989_Parameters ters1_{};
+  Tersoff1989_Parameters ters2_{};
+  Tersoff_Data data_[Partition::max_partitions];
 };

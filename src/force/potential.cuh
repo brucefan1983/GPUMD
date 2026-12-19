@@ -18,6 +18,10 @@
 #include "model/group.cuh"
 #include "utilities/gpu_vector.cuh"
 
+class Partition;
+struct PartitionRequirements;
+struct LocalPartition;
+
 class Potential
 {
 public:
@@ -74,4 +78,59 @@ protected:
     const GPU_Vector<double>& position_per_atom,
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom);
+
+  struct ManyBodyLayout {
+    int owned;
+    int centers;
+    size_t center_stride;
+    size_t position_stride;
+    size_t result_stride;
+    gpuStream_t stream;
+
+    static ManyBodyLayout full(int n)
+    {
+      const size_t stride = n;
+      return {n, n, stride, stride, stride, 0};
+    }
+
+    static ManyBodyLayout local(const LocalPartition& part, size_t center_stride);
+  };
+
+  void find_properties_many_body(
+    const ManyBodyLayout& layout,
+    const Box& box,
+    const int* NN,
+    const int* NL,
+    const float* f12x,
+    const float* f12y,
+    const float* f12z,
+    const GPU_Vector<double>& position_per_atom,
+    GPU_Vector<double>& force_per_atom,
+    GPU_Vector<double>& virial_per_atom);
+};
+
+class LocalPotential : public Potential
+{
+public:
+  LocalPotential(Partition& partition, int direction);
+
+  void compute(
+    int num_atoms,
+    Box& box,
+    const GPU_Vector<int>& type,
+    const GPU_Vector<double>& position,
+    GPU_Vector<double>& potential,
+    GPU_Vector<double>& force,
+    GPU_Vector<double>& virial,
+    const std::vector<Group>& group,
+    float temperature) final;
+
+protected:
+  virtual PartitionRequirements partition_requirements(const Box& box) const = 0;
+  virtual void compute_local(
+    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature) = 0;
+
+private:
+  Partition& partition_;
+  int direction_;
 };

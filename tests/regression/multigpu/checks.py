@@ -16,12 +16,21 @@
 """Strict standard-library readers and independent MD output checks."""
 
 from array import array
+from bisect import bisect_right
 import hashlib
 import math
 from pathlib import Path
 import re
+import struct
 
 
+def buffered_cell_size(radius):
+    bits, = struct.unpack('<I', struct.pack('<f', radius))
+    return 0.5 * struct.unpack('<f', struct.pack('<I', bits + 1))[0]
+
+
+NEIGHBOR_RADIUS = 6.0 + 1.0
+BIN_WIDTH = buffered_cell_size(NEIGHBOR_RADIUS)
 TOLERANCES = {
     'pos': (0.00002, 0),
     'unwrapped_position': (0.00002, 0),
@@ -188,6 +197,82 @@ def header(frame, key, width):
     return values
 
 
+def check_migration(length, partitions, before, after):
+    bins = int(length / BIN_WIDTH)
+    exact(partitions == 1 or length >= 4 * partitions * NEIGHBOR_RADIUS,
+          'Migration box is too small for {} NEP partitions'.format(partitions))
+    cuts = [(i * bins // partitions) * BIN_WIDTH for i in range(1, partitions)]
+    def region(x):
+        return math.floor(x / length) * len(cuts) + bisect_right(cuts, x % length)
+
+    exact(len(before) == len(after), 'Mismatch in number of positions')
+    crossing = sum(region(a) != region(b) for a, b in zip(before, after))
+    pbc = sum(math.floor(a / length) != math.floor(b / length) for a, b in zip(before, after))
+    if partitions > 1:
+        exact(crossing > 0, 'Migration fixture did not cross an internal slab boundary')
+    exact(pbc > 0, 'Migration fixture did not cross a periodic boundary')
+    return {'crossing_atoms': {'count': crossing, 'exceedances': 0},
+            'pbc_crossing_atoms': {'count': pbc, 'exceedances': 0}}
+
+
+def check_boundaries(initial, full, spec):
+    name = spec['name']
+    axis = spec['axis']
+    p = spec['partitions']
+    length = lattice(initial)[4 * axis]
+    bins = int(length / BIN_WIDTH)
+    before = initial['data']['pos'][axis::3]
+    coords = [f['data']['unwrapped_position'][axis::3] for f in full]
+    if name == 'npt':
+        exact(any(lattice(f) != lattice(initial) for f in full), 'NPT box never changed')
+    if name == 'activation':
+        cut = BIN_WIDTH * (bins // p)
+        halo = 4 * BIN_WIDTH
+        mid, end = coords
+        exact(min(before) > halo and max(before) < cut, 'Second partition must start empty')
+        exact(max(mid) > cut and max(end) < 2 * cut, 'No activation of second partition')
+        first, last = [sum(x >= cut - halo for x in row) for row in coords]
+        exact(last > first + first // 50, 'Expected local population growth')
+    if name.startswith('slab_'):
+        mid, end = coords
+        counts = check_migration(length, p, mid, end)
+        exact(all(m['count'] == 1 for m in counts.values()), 'Expected two slab crossings')
+        edges = [i + int(axis == 2) for i, (a, b) in enumerate(zip(mid, end))
+                 if a // BIN_WIDTH != b // BIN_WIDTH]
+        expected = [26, 35] if axis == 2 else [0, 43]
+        exact(edges == expected, 'Unexpected bin crossings: ' + str(edges))
+    if spec.get('resize'):
+        exact([int(lattice(f)[0] / BIN_WIDTH) for f in full] == [bins, bins + 1, bins],
+              'Expected the box to grow and shrink by one buffered bin')
+        heights = [lattice(f)[4] for f in full]
+        for a, b in zip(heights, heights[1:]):
+            exact(NEIGHBOR_RADIUS * abs(b / a - 1) > 1, 'Expected strain to exhaust the skin')
+    if name == 'migration' or spec.get('recheck'):
+        return check_migration(length, p, before, coords[-1])
+    if spec['kind'] == 'migration':
+        counts = {}
+        for after in coords:
+            for key, result in check_migration(length, p, before, after).items():
+                counts[key] = counts.get(key, 0) + result['count']
+            before = after
+        print('  Sampled water crossings: internal={}, periodic={}'.format(
+            counts['crossing_atoms'], counts['pbc_crossing_atoms']), flush=True)
+    return {}
+
+
+def check_water_images(data, box):
+    for i, (x, xu) in enumerate(zip(data['pos'], data['unwrapped_position'])):
+        length = box[4 * (i % 3)]
+        image = round((xu - x) / length)
+        exact(0 <= x <= length and abs(xu - x - image * length) < 1e-10,
+              'Inconsistent water coordinates or periodic images')
+
+
+def energy_drift(rows, n, name):
+    energy = [(r[1] + r[2]) / n for r in rows]
+    return metric([x - energy[0] for x in energy], [0.0] * len(energy), *TOLERANCES[name])
+
+
 def check_run(directory, initial, spec):
     """Check each executable independently before any baseline comparison."""
     directory = Path(directory)
@@ -196,15 +281,19 @@ def check_run(directory, initial, spec):
     if spec['kind'] == 'energy':
         rows = thermo_rows(directory / 'thermo.out', spec['samples'])
         exact(all(r[0] >= 0 and r[1] >= 0 for r in rows), 'Negative temperature or kinetic energy')
-        energy = [(r[1] + r[2]) / n for r in rows]
-        drift = [x - energy[0] for x in energy]
-        metrics['NVE_drift_eV_per_atom'] = metric(drift, [0.0] * len(drift),
-                                                  *TOLERANCES[spec['name']])
+        metrics['NVE_drift_eV_per_atom'] = energy_drift(rows, n, spec['name'])
         exact(not (directory / 'state.xyz').exists(), 'Unexpected trajectory in energy run')
         return metrics
 
     times = spec['times']
-    rows = thermo_rows(directory / 'thermo.out', len(times))
+    rows = thermo_rows(directory / 'thermo.out', spec.get('samples', len(times)))
+    if spec.get('recheck') or spec['kind'] == 'migration':
+        exact(all(r[0] > 0 and r[1] > 0 for r in rows),
+              'Invalid water temperature or kinetic energy')
+        metrics['NVE_drift_eV_per_atom'] = energy_drift(rows, n, 'energy_water')
+        stride = len(rows) // len(times)
+        rows = rows[stride - 1::stride]
+        exact(len(rows) == len(times), 'Bad thermo interval')
     full = list(frames(directory / 'state.xyz'))
     exact(len(full) == len(times), 'Wrong number of full-system frames')
     indices = list(range(n))
@@ -217,6 +306,8 @@ def check_run(directory, initial, spec):
             metrics[prefix + 'fixed_box'] = metric(box, lattice(initial), 1e-10)
         metrics[prefix + 'thermo_box'] = metric(box, row[9:], 1e-9, 5e-11)
         data = frame['data']
+        if spec.get('recheck') or spec['kind'] == 'migration':
+            check_water_images(data, box)
         pe = math.fsum(data['potential'])
         ke = .5 * math.fsum(data['mass'][j] * (data['vel'][3 * j + d] * 10.18051) ** 2
                              for j in range(n) for d in range(3))
@@ -260,28 +351,17 @@ def check_run(directory, initial, spec):
         metrics['restart:' + key] = metric(restart[0]['data'][key], full[-1]['data'][key], 1e-10)
     metrics['restart:box'] = metric(lattice(restart[0]), lattice(full[-1]), 1e-10)
 
-    if spec['name'] == 'migration':
-        # Partition bins follow the same geometric rule as the documented slab
-        # method. Require observable crossings; a stationary fixture is inadequate.
-        length = lattice(initial)[0]
-        bins = int(length / 3)
-        exact(bins >= 30, 'Migration box is too small for three NEP partitions')
-        width = (bins // 3) * length / bins
-        before = initial['data']['pos'][::3]
-        after = full[-1]['data']['unwrapped_position'][::3]
-        crossing = sum(math.floor(a / width) != math.floor(b / width)
-                       for a, b in zip(before, after))
-        exact(crossing > 0, 'Migration fixture did not cross any slab/PBC boundary')
-        metrics['crossing_atoms'] = {'count': crossing, 'exceedances': 0}
+    if spec['name'] == 'fixed_water':
+        metrics['fixed_coordinates'] = metric(full[0]['data']['pos'], initial['data']['pos'], 1e-12)
+    metrics.update(check_boundaries(initial, full, spec))
     return metrics
 
 
 def compare_runs(candidate, reference, spec, n):
-    if spec['kind'] == 'energy':
-        # Each path checks its short NVE drift independently. Compare the first
-        # sampled total energy as well; this is not a long-time stability test.
-        a = thermo_rows(Path(candidate) / 'thermo.out', spec['samples'])[0]
-        b = thermo_rows(Path(reference) / 'thermo.out', spec['samples'])[0]
+    if spec['kind'] in ('energy', 'migration'):
+        samples = spec['samples']
+        a = thermo_rows(Path(candidate) / 'thermo.out', samples)[0]
+        b = thermo_rows(Path(reference) / 'thermo.out', samples)[0]
         return {'initial_total_energy_per_atom': metric([(a[1] + a[2]) / n],
                                                        [(b[1] + b[2]) / n],
                                                        *TOLERANCES['potential'])}
@@ -295,6 +375,8 @@ def compare_runs(candidate, reference, spec, n):
             prefix = '{}:{}:'.format(filename, i)
             exact(left['n'] == right['n'] and left['schema'] == right['schema'], prefix + 'schema differs')
             for key in left['data']:
+                if spec.get('recheck') and i > 0 and key in ('force', 'potential', 'virial'):
+                    continue
                 if key in ('species', 'group', 'mass'):
                     exact(left['data'][key] == right['data'][key], prefix + key + ' differs')
                 else:
@@ -308,3 +390,16 @@ def compare_runs(candidate, reference, spec, n):
         checks['thermo:{}'.format(d)] = metric([r[d] / factor for r in a],
                                               [r[d] / factor for r in b], *TOLERANCES[key])
     return checks
+
+
+def compare_snapshot(trajectory, reference):
+    final = list(frames(trajectory / 'state.xyz'))[-1]
+    result = list(frames(reference / 'state.xyz'))
+    exact(len(result) == 1, 'Expected one fixed snapshot')
+    left, right = final['data'], result[0]['data']
+    for key in ('species', 'mass', 'group'):
+        exact(left[key] == right[key], 'Snapshot identity mismatch: ' + key)
+    metrics = {'fixed_coordinates': metric(left['pos'], right['pos'], 1e-12)}
+    for key in ('force', 'potential', 'virial'):
+        metrics[key] = metric(left[key], right[key], *TOLERANCES[key])
+    return metrics

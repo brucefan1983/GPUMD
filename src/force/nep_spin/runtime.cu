@@ -22,7 +22,6 @@ Major contributors:
 
 #include "integrate/spin/spin_ensemble.cuh"
 #include "nep_spin.cuh"
-#include "nep_spin_multigpu.cuh"
 #include "runtime.cuh"
 #include "utilities/error.cuh"
 #include "utilities/run_input.cuh"
@@ -97,51 +96,26 @@ void Spin_Runtime::initialize(Atom& atom) const
 }
 
 std::unique_ptr<Potential>
-Spin_Runtime::create_potential(const std::vector<std::string>& tokens, int atoms)
+Spin_Runtime::create_potential(Partition& partition, const std::string& filename, int direction)
 {
-  int direction = -1;
-  if (tokens.size() == 3) {
-    if (tokens[2] == "x")
-      direction = 0;
-    else if (tokens[2] == "y")
-      direction = 1;
-    else if (tokens[2] == "z")
-      direction = 2;
-    else
-      PRINT_INPUT_ERROR("partition direction for multi-GPU NEP can only be x or y or z.");
-  }
-  int devices;
-  CHECK(gpuGetDeviceCount(&devices));
-  if (devices == 1) {
-    std::unique_ptr<NEP_Spin> potential(new NEP_Spin(tokens[1].c_str(), atoms));
-    types_ = potential->spin_types();
-    return std::unique_ptr<Potential>(std::move(potential));
-  }
-  std::unique_ptr<NEP_Spin_MultiGPU> potential(
-    new NEP_Spin_MultiGPU(devices, tokens[1].c_str(), atoms, direction));
+  auto potential = std::make_unique<NEP_Spin>(partition, filename.c_str(), direction);
   types_ = potential->spin_types();
-  return std::unique_ptr<Potential>(std::move(potential));
+  return potential;
 }
 
 void Spin_Runtime::compute(Potential& potential, Box& box, Atom& atom) const
 {
-  auto evaluate = [&](auto& model) {
-    model.compute(
-      atom.number_of_atoms,
-      box,
-      atom.type,
-      atom.position_per_atom,
-      atom.spin_per_atom,
-      atom.potential_per_atom,
-      atom.force_per_atom,
-      atom.virial_per_atom,
-      atom.mforce_per_atom);
-  };
-  if (auto* model = dynamic_cast<NEP_Spin*>(&potential)) {
-    evaluate(*model);
-  } else if (auto* model = dynamic_cast<NEP_Spin_MultiGPU*>(&potential)) {
-    evaluate(*model);
-  } else {
+  auto* model = dynamic_cast<NEP_Spin*>(&potential);
+  if (!model)
     PRINT_INPUT_ERROR("Spin runtime requires a NEP_Spin potential.");
-  }
+  model->compute(
+    atom.number_of_atoms,
+    box,
+    atom.type,
+    atom.position_per_atom,
+    atom.spin_per_atom,
+    atom.potential_per_atom,
+    atom.force_per_atom,
+    atom.virial_per_atom,
+    atom.mforce_per_atom);
 }

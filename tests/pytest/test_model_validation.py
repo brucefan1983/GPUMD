@@ -45,7 +45,7 @@ RESPONSE_ERROR = 'NEP_Response requires model nep_dipole or nep_polarizability.'
                 'potential.txt': REPO_ROOT / 'potentials/eam/CuNi.eam.alloy',
             },
             'potential potential.txt 150\nunreachable_after_eam_alloy_limit\n',
-            'EAM/alloy expects only the potential filename.',
+            'partition direction for multi-GPU EAM/Alloy can only be x or y or z.',
             id='eam_alloy_neighbor_limit',
         ),
         pytest.param(

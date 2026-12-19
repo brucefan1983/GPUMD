@@ -370,16 +370,18 @@ NEP_SPIN_KERNEL void descriptors(
   Output* q,
   ProjectionView projection = {},
   float* geometry_moments = nullptr,
-  RadialEdge<Real>* radial_edges = nullptr)
+  RadialEdge<Real>* radial_edges = nullptr,
+  int centers = -1)
 {
   constexpr int lanes = WarpDensity ? int(SpinProjection::width) : int(Layout::tile);
   const int work = (blockIdx.x * blockDim.x + threadIdx.x) / lanes;
   const int lane = threadIdx.x % lanes;
   const int i = work / v.channels, c = work % v.channels;
+  const bool valid = i < (centers < 0 ? n : centers);
   // Capture participation before divergent neighbor loops. An activemask taken
   // at a reduction can omit lanes still processing their last neighbor.
-  const WarpMask mask = WarpDensity ? tile_mask(lanes) : (lanes > 1 ? warp_ballot(i < n) : 0);
-  if (i >= n)
+  const WarpMask mask = WarpDensity ? tile_mask(lanes) : (lanes > 1 ? warp_ballot(valid) : 0);
+  if (!valid)
     return;
   constexpr int geometry = Layout::harmonic_capacity, spin = Layout::spin_capacity;
   constexpr int elements = geometry * spin;
@@ -611,7 +613,10 @@ NEP_SPIN_KERNEL void forces(
   bool neighbor_virial,
   const int* adjoint_order = nullptr,
   ProjectionView transpose = {},
-  const RadialEdge<Real>* radial_edges = nullptr)
+  const RadialEdge<Real>* radial_edges = nullptr,
+  int centers = -1,
+  int owned = -1,
+  size_t result_stride = 0)
 {
   static_assert(
     !Quadratic || (Layout::spin_capacity == 10 && Layout::tile > 1),
@@ -631,12 +636,17 @@ NEP_SPIN_KERNEL void forces(
   const int first_channel = (work % batches) * channels;
   const int channel_count =
     FuseChannels && first_channel + channels > v.channels ? v.channels - first_channel : channels;
+  const bool valid = i < (centers < 0 ? n : centers);
   // Capture participation before divergent neighbor loops. An activemask taken
   // at a reduction can omit lanes still processing their last neighbor.
   const WarpMask mask =
-    direct_pull ? tile_mask(Layout::tile) : (Layout::tile > 1 ? warp_ballot(i < n) : 0);
-  if (i >= n)
+    direct_pull ? tile_mask(Layout::tile) : (Layout::tile > 1 ? warp_ballot(valid) : 0);
+  if (!valid)
     return;
+  if (owned < 0)
+    owned = n;
+  if (!result_stride)
+    result_stride = n;
   Real s[3], center_pull[3] = {};
   double center_force[3] = {};
   SpinValue<Real> phi_i[Layout::spin_capacity];
@@ -1030,17 +1040,20 @@ NEP_SPIN_KERNEL void forces(
     for (int d = 0; d < 3; ++d) {
       if (CenterVirial || Layout::tile > 1)
         center_force[d] += edge_force[d];
-      else
-        atomicAdd(force + d * n + i, edge_force[d]);
-      atomicAdd(force + d * n + j, -edge_force[d]);
-      if (active[type[j]])
-        atomicAdd(mforce + d * n + j, -edge_mforce[d]);
+      else if (i < owned)
+        atomicAdd(force + d * result_stride + i, edge_force[d]);
+      if (j < owned) {
+        atomicAdd(force + d * result_stride + j, -edge_force[d]);
+        if (active[type[j]])
+          atomicAdd(mforce + d * result_stride + j, -edge_mforce[d]);
+      }
     }
-    // The energy derivative of site i contributes to the virial of neighbor j.
-    // Keep CenterVirial's force-path optimizations without center-owned virials.
+    const int target = (CenterVirial || neighbor_virial) ? j : i;
+    if (target < owned) {
 #pragma unroll
-    for (int k = 0; k < 9; ++k)
-      atomicAdd(virial + k * n + ((CenterVirial || neighbor_virial) ? j : i), edge_virial[k]);
+      for (int k = 0; k < 9; ++k)
+        atomicAdd(virial + k * result_stride + target, edge_virial[k]);
+    }
   }
   for (int channel = 0; channel < (direct_pull || use_geometry ? 0 : channel_count); ++channel) {
     const Real* density = group_density;
@@ -1061,14 +1074,14 @@ NEP_SPIN_KERNEL void forces(
       center_force[d] += __shfl_down_sync(mask, center_force[d], offset, Layout::tile);
     }
   }
-  if (lane != 0)
+  if (lane != 0 || i >= owned)
     return;
   if (CenterVirial || Layout::tile > 1)
     for (int d = 0; d < 3; ++d)
-      atomicAdd(force + d * n + i, center_force[d]);
+      atomicAdd(force + d * result_stride + i, center_force[d]);
   if (active[type[i]])
     for (int d = 0; d < 3; ++d)
-      atomicAdd(mforce + d * n + i, -static_cast<double>(center_pull[d]));
+      atomicAdd(mforce + d * result_stride + i, -static_cast<double>(center_pull[d]));
 }
 } // namespace nep_spin
 

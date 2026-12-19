@@ -14,45 +14,25 @@
 */
 
 #pragma once
-#include "force/neighbor.cuh"
+#include "force/partition/partition.cuh"
 #include "force/potential.cuh"
-#include "utilities/gpu_vector.cuh"
-#include <cstdio>
 
 struct EAMAlloy_Data {
-
-  GPU_Vector<float4> F_rho_g;    // size = Nelements * nrho
-  GPU_Vector<float4> rho_r_g;    // size = Nelements * nr
-  GPU_Vector<float4> phi_r_g;    // size = Nelements * Nelements * nr   (r*phi)
-  GPU_Vector<float> d_F_rho_i_g; // dF/drho per atom
-
-  int Nelements;
-  std::vector<std::string> elements_list;
-  int nrho;
-  float drho;
-  int nr;
-  float dr;
-  float rc;
+  GPU_Vector<float4> F_rho, rho_r, phi_r;
+  GPU_Vector<float> Fp;
 };
 
-class EAMAlloy : public Potential
+class EAMAlloy : public LocalPotential
 {
 public:
-  EAMAlloy(const char*, const int number_of_atoms);
-  virtual ~EAMAlloy(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
-  void initialize_eamalloy(const char*);
+  EAMAlloy(Partition& partition, int direction, const char* filename);
 
-protected:
-  EAMAlloy_Data eam_data_;
-  NeighborManager neighbor_manager_;
+private:
+  PartitionRequirements partition_requirements(const Box& box) const override;
+  void compute_local(
+    int p, const LocalPartition& local, const Box& box, int num_atoms, float temperature) override;
+
+  int num_elements_, nrho_, nr_;
+  float drho_, dr_;
+  EAMAlloy_Data data_[Partition::max_partitions];
 };

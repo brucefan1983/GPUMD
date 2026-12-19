@@ -14,9 +14,10 @@
 # Major contributors: Zheyong Fan (NEP multi-GPU release tests).
 
 
-"""Compare ordinary NEP with three ZHEYONG partitions on one physical GPU."""
+"""Compare ordinary NEP with logical ZHEYONG partitions on one physical GPU."""
 
 import argparse
+from contextlib import nullcontext
 import math
 import os
 from pathlib import Path
@@ -30,10 +31,18 @@ from tempfile import TemporaryDirectory
 
 sys.dont_write_bytecode = True
 import cases
-from checks import CheckError, check_run, compare_runs, exact, sha256, thermo_rows
+import qnep
+import qnep_md
+import qnep_pppm
+import special
+import vdw
+from checks import CheckError, check_run, compare_runs, compare_snapshot, exact, sha256, thermo_rows
 
 REPO = Path(__file__).resolve().parents[3]
 BUILDS = ('single', 'zheyong')
+QNEP_FIXED_MODES = ('qnep', 'qnep-pppm')
+QNEP_MD_MODES = ('qnep-md', 'qnep-bec', 'qnep-slab', 'qnep-pppm-md', 'vdw')
+PARTITION_ENV = 'GPUMD_ZHEYONG_PARTITIONS'
 ERRORS = (OSError, ValueError, OverflowError, CheckError)
 
 
@@ -48,17 +57,21 @@ def device_environment(backend, device):
     # HIP accepts the CUDA alias too; avoid conflicting masks. Retain a scheduler's ROCR mask.
     env.pop('CUDA_VISIBLE_DEVICES', None)
     env.pop('HIP_VISIBLE_DEVICES', None)
+    env.pop(PARTITION_ENV, None)
     env[key] = device
     env['OMP_NUM_THREADS'] = '1'
     return env
 
 
-def log_rates(log, build, steps):
+def log_rates(log, build, steps, partitions=cases.PARTITIONS, models=1):
     exact(re.findall(r'number of GPUs = (\d+)', log) == ['1'],
           'Log must confirm exactly one visible physical GPU')
-    partitions = re.findall(r'Try to use (\d+) GPUs for the NEP part\.', log)
-    exact(partitions == (['3'] if build == 'zheyong' else []),
-          build + ': unexpected NEP partition count; check the executable and -DZHEYONG')
+    reported = re.findall(r'Using (\d+) logical NEP (partitions?) on GPU (\d+)\.', log)
+    noun = 'partition' if partitions == 1 else 'partitions'
+    expected = [(str(partitions), noun, '0')] * models if build == 'zheyong' else []
+    exact(reported == expected and not re.search(r'Try to use \d+ GPUs for the NEP part\.', log),
+          '{}: expected NEP partitions/device {}, got {}. Check -DZHEYONG.'.format(
+              build, expected, reported))
     actual = [int(x) for x in re.findall(r'^Run (\d+) steps\.', log, re.M)]
     exact(actual == steps, 'Run sequence differs: ' + str(actual))
     rates = [float(x) for x in re.findall(r'Speed of this run = (\S+) atom\*step/second\.', log)]
@@ -95,20 +108,28 @@ def show_row(name, results):
 
 
 class Runner:
-    def __init__(self, root, args):
+    def __init__(self, root, args, partitions):
         self.root = Path(root)
+        self.partitions = partitions
         self.binaries = {'single': args.single, 'zheyong': args.zheyong}
         self.hashes = {build: sha256(path) for build, path in self.binaries.items()}
         self.env = device_environment(args.backend, args.device)
         self.timeout = args.timeout
         self.potential = REPO / cases.POTENTIAL
-        with self.potential.open() as stream:
-            exact(stream.readline().split()[:2] == ['nep', '89'], 'Expected the repository NEP89 model')
-            lines = [stream.readline() for _ in range(4)]
-            exact(lines[-1].split()[:3] == ['cutoff', '6', '5'], 'NEP89 cutoff differs from test geometry')
-        print('NEP89: ordinary NEP vs three ZHEYONG partitions; one physical GPU')
+        if args.mode not in (*QNEP_FIXED_MODES, *QNEP_MD_MODES):
+            with self.potential.open() as stream:
+                exact(stream.readline().split()[:2] == ['nep', '89'], 'Expected the repository NEP89 model')
+                lines = [stream.readline() for _ in range(4)]
+                exact(lines[-1].split()[:3] == ['cutoff', '6', '5'], 'NEP89 cutoff differs from test geometry')
+        if partitions is not None:
+            noun = 'partition' if partitions == 1 else 'partitions'
+            print('NEP89: ordinary NEP vs {} ZHEYONG {} on one physical GPU'.format(partitions, noun))
         key = 'HIP_VISIBLE_DEVICES' if args.backend == 'hip' else 'CUDA_VISIBLE_DEVICES'
-        print('{}={}\nAll run files are temporary and automatically removed.'.format(key, self.env[key]))
+        print(f'{key}={self.env[key]}')
+        if args.workdir:
+            print(f'Run files: {self.root}')
+        else:
+            print('All run files are temporary and automatically removed.')
         for build, path in self.binaries.items():
             print('{}: {}\n  SHA256 {}'.format(build, path, self.hashes[build]), flush=True)
 
@@ -116,14 +137,23 @@ class Runner:
         directory = self.root / label / build
         directory.mkdir(parents=True)
         shutil.copyfile(model, directory / 'model.xyz')
-        (directory / 'potential.txt').symlink_to(self.potential)
+        models = spec.get('potentials')
+        if models:
+            for name, contents in models.items():
+                (directory / name).write_text(contents, encoding='utf-8')
+        else:
+            (directory / 'potential.txt').symlink_to(self.potential)
         (directory / 'run.in').write_text(text, encoding='utf-8')
+        env = self.env.copy()
+        partitions = spec.get('partitions', self.partitions)
+        if build == 'zheyong' and partitions != cases.PARTITIONS:
+            env[PARTITION_ENV] = str(partitions)
         log = ''
         try:
             exact(sha256(self.binaries[build]) == self.hashes[build], 'Executable changed during tests')
             for execution in range(spec.get('executions', 1)):
                 with (directory / 'run.log').open('w', encoding='utf-8') as output:
-                    process = subprocess.Popen([str(self.binaries[build])], cwd=directory, env=self.env,
+                    process = subprocess.Popen([str(self.binaries[build])], cwd=directory, env=env,
                                                stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
                     try:
                         code = process.wait(timeout=self.timeout)
@@ -135,8 +165,23 @@ class Runner:
                         process.wait()
                         raise
                 log = (directory / 'run.log').read_text(encoding='utf-8', errors='replace')
+                if 'expected_error' in spec:
+                    message = spec['expected_error']
+                    exact(code == 1 and message in log, f'Expected input error: {message}')
+                    timing = None
+                    continue
                 exact(code == 0, 'Execution {} exited with code {}'.format(execution + 1, code))
-                timing = log_rates(log, build, spec['steps'])
+                if 'qnep' in spec:
+                    qnep.check_log(log, build, spec)
+                    timing = None
+                elif 'vdw' in spec:
+                    vdw.check_log(log, build, spec)
+                    timing = None
+                elif 'qnep_md' in spec:
+                    qnep_md.check_log(log, build, spec)
+                    timing = None
+                else:
+                    timing = log_rates(log, build, spec['steps'], partitions, len(models) if models else 1)
             exact(sha256(self.binaries[build]) == self.hashes[build], 'Executable changed during tests')
         except (subprocess.TimeoutExpired, *ERRORS) as error:
             if (directory / 'run.log').exists():
@@ -158,7 +203,80 @@ class Runner:
         comparison = (assess(compare_runs, self.root / name / 'zheyong', self.root / name / 'single',
                              spec, initial['n']) if all(r[0] == 'PASS' for r in results)
                       else ('SKIP', ['Both executions must pass before comparison']))
+        if comparison[0] == 'PASS' and spec.get('recheck'):
+            trajectory = self.root / name / 'zheyong'
+            restart = trajectory / 'restart.xyz'
+            text, fixed = cases.correctness('fixed_water', self.partitions, 1)
+            label = name + '_snapshot'
+            comparison = self.run_checked(label, 'single', restart, text, fixed, cases.only_frame(restart))
+            if comparison[0] == 'PASS':
+                comparison = assess(compare_snapshot, trajectory, self.root / label / 'single')
         return show_row(name, results + [comparison]), results
+
+    def fixed_water(self):
+        model = self.root / 'fixed_water.xyz'
+        cases.write_state(model, cases.water(REPO, partitions=8))
+        initial = cases.only_frame(model)
+        text, spec = cases.correctness('fixed_water', 1, 1)
+        result = self.run_checked('fixed', 'single', model, text, spec, initial)
+        if result[0] != 'PASS':
+            return show_row('fixed_water', [result, ('SKIP', []), ('SKIP', [])])
+        for count in (1, 2, 3, 4, 8):
+            self.partitions = count
+            name = 'fixed_water_P' + str(count)
+            text, spec = cases.correctness('fixed_water', count, 1)
+            other = self.run_checked(name, 'zheyong', model, text, spec, initial)
+            comparison = (assess(compare_runs, self.root / name / 'zheyong',
+                                 self.root / 'fixed' / 'single', spec, initial['n'])
+                          if other[0] == 'PASS' else ('SKIP', []))
+            if not show_row(name, [result, other, comparison]):
+                return False
+        return True
+
+    def planned_case(self, name, steps):
+        p = self.partitions
+        if name == 'models':
+            return special.models(self, steps)
+        if name in ('grow_centers', 'grow_local', 'cross_zbl', 'nep_temperature'):
+            return special.partition_case(self, name, steps)
+        if name == 'fixed_water':
+            return self.fixed_water()
+        text, spec = cases.correctness(name, p, steps)
+        model = self.root / (name + '.xyz')
+        if name == 'restart':
+            cases.snapshot_to_input(self.root / 'multi_run' / 'single' / 'restart.xyz', model)
+        else:
+            if name == 'activation':
+                state = cases.activation(p)
+            elif name.startswith('slab_'):
+                state = cases.slab(spec['axis'], p)
+            elif 'water' in name:
+                state = cases.water(REPO, partitions=p)
+            else:
+                state = cases.crystal(name, spec['axis'], p, width=5)
+            cases.write_state(model, state)
+        return self.pair(name, model, text, spec)[0]
+
+    def suite(self, mode):
+        plan = cases.DAILY if mode == 'daily' else cases.STAGE
+        exact(len(plan) > 0, 'No cases selected')
+        print(f'{mode}: {len(plan)} cases, {cases.DT} fs for MD, one physical GPU', flush=True)
+        print('{:<24} {:>10} {:>10} {:>12}'.format('Case', 'Single', 'ZHEYONG', 'Comparison'))
+        for i, (name, p, steps) in enumerate(plan, 1):
+            self.partitions = p
+            label = f'P={p}, {steps} steps'
+            if name == 'fixed_water':
+                label = 'one snapshot, P=1,2,3,4,8'
+            if name == 'models':
+                label = f'P=1 direct sum, P={p} sum, average and {steps}-step sum'
+            print(f'[{i}/{len(plan)}] {name} ({label})', flush=True)
+            if not self.planned_case(name, steps):
+                print(f'{mode}: FAIL at {name}. Remaining cases NOT_RUN.')
+                return False
+            if name == 'models':
+                print(f'  P=1 A+B, P={p} A+B, B+A, average, moving sum: PASS')
+        print(f'{mode}: PASS ({len(plan)}/{len(plan)}). Performance: NOT_RUN.')
+        return True
 
     def correctness(self):
         print('\nCORRECTNESS (18 cases + 2 repeatability checks; at most 100 steps per case/build)')
@@ -167,7 +285,7 @@ class Runner:
         total = len(cases.NAMES) + 2
         axis_results = []
         for name in cases.NAMES:
-            text, spec = cases.correctness(name)
+            text, spec = cases.correctness(name, self.partitions)
             model = self.root / (name + '.xyz')
             try:
                 if name == 'restart':
@@ -177,7 +295,8 @@ class Runner:
                         continue
                     cases.snapshot_to_input(self.root / 'axis_x' / 'single' / 'restart.xyz', model)
                 else:
-                    state = cases.water(REPO) if 'water' in name else cases.crystal(name, spec['axis'])
+                    state = (cases.water(REPO, partitions=self.partitions) if 'water' in name
+                             else cases.crystal(name, spec['axis'], self.partitions))
                     cases.write_state(model, state)
                 ok, results = self.pair(name, model, text, spec)
             except ERRORS as error:
@@ -210,8 +329,8 @@ class Runner:
         print('\nPREFLIGHT (full correctness suite NOT_RUN)')
         print('{:<24} {:>10} {:>10} {:>12}'.format('Case', 'Single', 'ZHEYONG', 'Comparison'))
         model = self.root / 'preflight.xyz'
-        cases.write_state(model, cases.crystal())
-        text, spec = cases.correctness('axis_x')
+        cases.write_state(model, cases.crystal(partitions=self.partitions))
+        text, spec = cases.correctness('axis_x', self.partitions)
         return self.pair('preflight', model, text, spec)[0]
 
     def performance(self):
@@ -231,7 +350,7 @@ class Runner:
                         print('  {} {:,} atoms, repeat {}/{}, {}'.format(
                             phase, atoms, repeat + 1, cases.REPEATS, build), flush=True)
                         directory, timing = self.execute('performance/{}/{}'.format(phase, repeat), build,
-                                                         model, cases.performance(phase), spec)
+                                                         model, cases.performance(phase, self.partitions), spec)
                         samples[build].append(performance_rate(directory, timing, atoms))
                 a, acv = rate_stats(samples['single'])
                 b, bcv = rate_stats(samples['zheyong'])
@@ -269,11 +388,33 @@ def arguments(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--single', type=Path, default=REPO / 'src/gpumd', help='ordinary NEP executable')
     parser.add_argument('--zheyong', type=Path, default=REPO / 'src_multigpu/gpumd', help='-DZHEYONG executable')
-    parser.add_argument('--mode', choices=('all', 'correctness', 'performance'), default='all')
+    parser.add_argument('--mode', choices=('daily', 'stage', 'all', 'correctness', 'performance',
+                                           *QNEP_FIXED_MODES, *QNEP_MD_MODES),
+                        default='daily', help='default: daily. Long MD checks: stage. '
+                        'qNEP: Ewald (qnep), PPPM (qnep-pppm), PPPM integration '
+                        '(qnep-pppm-md), MD (qnep-md), BEC (qnep-bec) or slab (qnep-slab). '
+                        'NEP-vdW and qNEP3-vdW: vdw.')
+    parser.add_argument('--partitions', type=int, nargs='+', choices=(1, 2, 3, 4, 8),
+                        help='partition counts for correctness, performance or all (default: 3)')
+    parser.add_argument('--workdir', type=Path, help='retain qNEP inputs and outputs in a new directory')
     parser.add_argument('--backend', choices=('cuda', 'hip'), default='cuda')
     parser.add_argument('--device', help='one visible device; default: first inherited device, or 0')
     parser.add_argument('--timeout', type=float, default=900, help='timeout per process in seconds (default: 900)')
     args = parser.parse_args(argv)
+    if args.workdir and args.mode not in (*QNEP_FIXED_MODES, *QNEP_MD_MODES):
+        parser.error('--workdir is supported only for qNEP tests.')
+    if args.mode in ('daily', 'stage', *QNEP_MD_MODES) and args.partitions is not None:
+        parser.error('This mode has fixed partition counts. Use --mode correctness for a sweep.')
+    if args.mode in QNEP_MD_MODES:
+        args.partitions = [2]
+    if args.mode == 'qnep-pppm' and args.partitions is None:
+        args.partitions = [2]
+    if args.partitions is None:
+        args.partitions = [2, 3, 4] if args.mode == 'qnep' else [cases.PARTITIONS]
+    if args.mode in QNEP_FIXED_MODES and not set(args.partitions) <= {2, 3, 4}:
+        parser.error(f'{args.mode} supports 2, 3 or 4 partitions.')
+    if len(set(args.partitions)) != len(args.partitions):
+        parser.error('specify each partition count only once')
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error('--timeout must be finite and positive')
     for build in BUILDS:
@@ -284,13 +425,12 @@ def arguments(argv):
     return args
 
 
-def main(argv=None):
-    args = arguments(argv)
+def run_partition_count(args, partitions):
     correctness = performance = 'NOT_RUN'
     failed = False
     try:
         with TemporaryDirectory(prefix='gpumd-nep-partitions-') as temporary:
-            runner = Runner(temporary, args)
+            runner = Runner(temporary, args, partitions)
             ready = True
             if args.mode != 'performance':
                 correctness = 'ERROR'
@@ -305,12 +445,47 @@ def main(argv=None):
                 performance = 'COMPLETE'
             elif args.mode != 'correctness':
                 print('Performance blocked because correctness/preflight did not pass.')
-    except (KeyboardInterrupt, *ERRORS) as error:
+    except ERRORS as error:
         failed = True
-        print('ERROR: ' + (str(error) or 'Interrupted by user'), flush=True)
+        print('ERROR: ' + str(error), flush=True)
     print('\nCorrectness: {}. Performance: {}.'.format(correctness, performance))
     print('Temporary run files removed.')
     return int(failed)
+
+
+def main(argv=None):
+    args = arguments(argv)
+    status = 0
+    try:
+        if args.mode in (*QNEP_FIXED_MODES, *QNEP_MD_MODES):
+            if args.workdir:
+                args.workdir = args.workdir.resolve()
+                args.workdir.mkdir(parents=True)
+            with (nullcontext(args.workdir) if args.workdir else
+                  TemporaryDirectory(prefix='gpumd-qnep-')) as directory:
+                runner = Runner(directory, args, None)
+                if args.mode == 'vdw':
+                    vdw.run(runner, REPO)
+                elif args.mode == 'qnep-pppm-md':
+                    qnep_pppm.run(runner, REPO)
+                elif args.mode in QNEP_MD_MODES:
+                    qnep_md.run(runner, REPO, suite=args.mode)
+                else:
+                    run = qnep.run_pppm if args.mode == 'qnep-pppm' else qnep.run
+                    run(runner, REPO, args.partitions)
+            return 0
+        if args.mode in ('daily', 'stage'):
+            with TemporaryDirectory(prefix='gpumd-nep-') as temporary:
+                return int(not Runner(temporary, args, None).suite(args.mode))
+        for partitions in args.partitions:
+            status |= run_partition_count(args, partitions)
+    except ERRORS as error:
+        print(f'{args.mode}: ERROR: {error}', flush=True)
+        return 1
+    except KeyboardInterrupt:
+        print('ERROR: Interrupted by user', flush=True)
+        return 1
+    return status
 
 
 if __name__ == '__main__':

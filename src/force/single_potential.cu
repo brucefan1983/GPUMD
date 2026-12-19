@@ -13,7 +13,7 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-#include "force/nep/nep.cuh"
+#include "force/force.cuh"
 #include "force/nep_charge/nep_charge.cuh"
 #include "force/nep_charge_vdw/nep_charge_vdw.cuh"
 #include "model/atom.cuh"
@@ -54,7 +54,7 @@ std::unique_ptr<Potential> create_single_gpu_nep(
   const RunInput& run_input)
 {
   if (model == "nep" || model == "nep_temperature") {
-    return std::make_unique<NEP>(filename.c_str(), number_of_atoms, run_input);
+    return Force::create_auxiliary_nep(filename, number_of_atoms, run_input);
   }
   if (model == "qnep1" || model == "qnep2" || model == "qnep3") {
     return std::make_unique<NEP_Charge>(filename.c_str(), number_of_atoms, run_input);
