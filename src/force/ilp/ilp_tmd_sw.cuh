@@ -51,6 +51,7 @@ class ILP_TMD_SW : public Potential
 public:
   ILP_TMD_SW(FILE*, FILE*, int, int);
   virtual ~ILP_TMD_SW(void);
+  double partition_cutoff() const override { return sw2_data_.candidate_radius; }
   void compute(
     const int number_of_atoms,
     Box& box,

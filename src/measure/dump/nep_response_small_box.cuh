@@ -127,10 +127,10 @@ static __global__ void find_descriptor_small_box(
       apply_ann_one_layer(
         annmb.dim,
         annmb.num_neurons1,
-        annmb.w0_pol[t1],
-        annmb.b0_pol[t1],
-        annmb.w1_pol[t1],
-        annmb.b1_pol,
+        annmb.w0[t1] + annmb.pol_offset,
+        annmb.b0[t1] + annmb.pol_offset,
+        annmb.w1[t1] + annmb.pol_offset,
+        annmb.b1 + annmb.pol_offset,
         q,
         F,
         Fp);

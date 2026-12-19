@@ -126,7 +126,8 @@ EAMAlloy::EAMAlloy(const char* filename, const int number_of_atoms)
 {
   initialize_eamalloy(filename);
 
-  neighbor_manager_.initialize_auto(eam_data_.rc, number_of_atoms);
+  rc = eam_data_.rc;
+  neighbor_manager_.initialize_auto(rc, number_of_atoms);
   eam_data_.d_F_rho_i_g.resize(number_of_atoms);
 }
 
@@ -475,6 +476,10 @@ void EAMAlloy::compute(
 
   if (box.is_small_box(eam_data_.rc + NEIGHBOR_SKIN)) {
     PRINT_INPUT_ERROR("Cannot use small box for EAM-alloy.");
+  }
+  if (eam_data_.d_F_rho_i_g.size() != static_cast<size_t>(number_of_atoms)) {
+    neighbor_manager_.initialize_auto(rc, number_of_atoms);
+    eam_data_.d_F_rho_i_g.resize(number_of_atoms);
   }
   neighbor_manager_.update(number_of_atoms, box, position_per_atom);
 

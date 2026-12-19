@@ -64,7 +64,7 @@ struct ILP_Intra_Data {
   GPU_Vector<double> f12x, f12y, f12z;
   GPU_Vector<ILP_Neighbor_Status> status;
 
-  double inter_cutoff_sq, intra_cutoff_sq;
+  double inter_cutoff_sq, intra_cutoff_sq, candidate_radius;
   void initialize(ILP_Data& ilp, int n, int normal_capacity, double rc, double intra_rc);
   void update(
     ILP_Data& ilp,

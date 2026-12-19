@@ -49,10 +49,12 @@ static void check_distributed_command(const std::vector<std::string>& tokens)
   const auto& key = tokens[0];
   if (key == "ensemble" && tokens.size() >= 2) {
     for (const char* name :
-         {"nve",         "nvt_ber",       "nvt_bdp",        "nvt_nhc",     "nvt_lan",  "nvt_bao",
-          "npt_ber",     "npt_scr",       "nvt_mttk",       "npt_mttk",    "nph_mttk", "heat_lan",
-          "heat_bdp",    "heat_nhc",      "heat_nhc_power", "heat_hybrid", "msst",     "nphug",
-          "wall_piston", "wall_harmonic", "wall_mirror"}) {
+         {"nve",         "nvt_ber",       "nvt_bdp",        "nvt_nhc",     "nvt_lan",   "nvt_bao",
+          "npt_ber",     "npt_scr",       "nvt_mttk",       "npt_mttk",    "nph_mttk",  "heat_lan",
+          "heat_bdp",    "heat_nhc",      "heat_nhc_power", "heat_hybrid", "msst",      "nphug",
+          "wall_piston", "wall_harmonic", "wall_mirror",    "ti",          "ti_spring", "ti_as",
+          "ti_rs",       "ti_liquid",     "ti_nep",         "nvt_qtb",     "npt_qtb",   "ttm",
+          "heat_ttm"}) {
       if (tokens[1] == name)
         return;
     }
@@ -61,6 +63,18 @@ static void check_distributed_command(const std::vector<std::string>& tokens)
   for (const char* name :
        {"potential",
         "potential_mode",
+        "dftd3",
+        "dump_cg",
+        "compute_react_count",
+        "enhanced_sampling",
+        "plumed",
+        "active",
+        "dump_observer",
+        "compute_extrapolation",
+        "dump_dipole",
+        "dump_polarizability",
+        "compute_gkma",
+        "compute_hnema",
         "velocity",
         "velocity_ramp",
         "correct_velocity",
@@ -475,7 +489,14 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
     force_.check_potential_mode();
     parse_run(tokens);
   } else if (!measure_.parse_action(
-               tokens, integrate_, group_, atom_, box_, first_potential_filename_, run_input)) {
+               tokens,
+               integrate_,
+               group_,
+               atom_,
+               box_,
+               first_potential_filename_,
+               run_input,
+               force_)) {
     PRINT_KEYWORD_ERROR(tokens[0].c_str());
   }
 }

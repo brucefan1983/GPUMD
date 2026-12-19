@@ -432,9 +432,78 @@ void Ensemble::velocity_verlet(
 }
 
 #ifdef USE_NEPCG
+static __global__ void gpu_remove_group_velocity(
+  int n,
+  int groups,
+  const int* label,
+  const double* com_velocity,
+  double dt,
+  bool is_step1,
+  double* velocity,
+  double* position)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n) {
+    for (int d = 0; d < 3; ++d) {
+      const int j = i + d * n;
+      velocity[j] -= com_velocity[label[i] + d * groups];
+      if (is_step1)
+        position[j] += velocity[j] * dt;
+    }
+  }
+}
+
 void Ensemble::velocity_verlet_cg(
   const bool is_step1, const double time_step, const std::vector<Group>& group, Atom& atom)
 {
+  if (group.empty())
+    PRINT_INPUT_ERROR("USE_NEPCG requires a grouping method.");
+  if (multigpu_) {
+    for (int p = 0; p < partition_count(); ++p) {
+      Local local(multigpu_, p, atom);
+      const int n = local.atom.number_of_atoms;
+      if (!n)
+        continue;
+      auto* v = local.atom.velocity_per_atom.data();
+      const auto* f = local.atom.force_per_atom.data();
+      gpu_velocity_verlet_v<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
+        n,
+        false,
+        nullptr,
+        -1,
+        -1,
+        time_step,
+        local.atom.mass.data(),
+        v,
+        v + n,
+        v + 2 * n,
+        f,
+        f + n,
+        f + 2 * n);
+      GPU_CHECK_KERNEL
+    }
+    find_vc_and_ke(group, atom.mass, atom.velocity_per_atom, nullptr, nullptr, nullptr, nullptr);
+    const int ng = group[0].number;
+    for (int p = 0; p < partition_count(); ++p) {
+      Local local(multigpu_, p, atom);
+      const int n = local.atom.number_of_atoms;
+      if (!n)
+        continue;
+      local_moments_[p].copy_from_host(group_moments_.data(), 3 * ng);
+      CHECK(gpuStreamSynchronize(nullptr));
+      gpu_remove_group_velocity<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
+        n,
+        ng,
+        multigpu_->local_group(p)[0].label.data(),
+        local_moments_[p].data(),
+        time_step,
+        is_step1,
+        local.atom.velocity_per_atom.data(),
+        local.atom.position_per_atom.data());
+      GPU_CHECK_KERNEL
+    }
+    return;
+  }
   const int number_of_atoms = atom.mass.size();
 
   gpu_velocity_verlet_cg<<<(group[0].number - 1) / 128 + 1, 128>>>(
@@ -700,7 +769,8 @@ void Ensemble::find_vc_and_ke(
     double vz = totals[2 * ng + i] /= m;
     totals[3 * ng + i] -= m * (vx * vx + vy * vy + vz * vz);
   }
-  CHECK(gpuMemcpy(ke, totals.data() + 3 * ng, ng * sizeof(double), gpuMemcpyHostToDevice));
+  if (ke)
+    CHECK(gpuMemcpy(ke, totals.data() + 3 * ng, ng * sizeof(double), gpuMemcpyHostToDevice));
 }
 
 static __global__ void gpu_scale_velocity(

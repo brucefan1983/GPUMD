@@ -39,7 +39,8 @@ public:
     Atom& atom,
     Box& box,
     const std::string& first_potential_filename,
-    const RunInput& run_input);
+    const RunInput& run_input,
+    Force& force);
 
   void pre_run(
     const int number_of_steps,

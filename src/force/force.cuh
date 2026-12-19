@@ -42,6 +42,12 @@ public:
   void initialize_partitions(const Box& box);
   MultiGPU* multigpu() const { return multigpu_; }
 
+  std::unique_ptr<Potential> create_auxiliary_nep(
+    const std::string& model,
+    const std::string& filename,
+    int number_of_atoms,
+    const RunInput& run_input);
+
   void parse_potential(
     const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input);
 
@@ -89,6 +95,10 @@ public:
 private:
   MultiGPU* multigpu_ = nullptr;
   void compute_partitions(Box& box);
+  void compute_classical(int p, Box& box);
+  std::vector<std::unique_ptr<Potential>> classical_;
+  bool use_labels_ = false;
+  double neighbor_cutoff_ = 0.0;
   enum class PotentialMode { Unspecified, Sum, Average };
   PotentialMode potential_mode_ = PotentialMode::Unspecified;
 
@@ -136,4 +146,19 @@ private:
     GPU_Vector<double>& potential_per_atom,
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom);
+};
+
+class Partition_Evaluation
+{
+public:
+  Partition_Evaluation(Force& force, Potential& potential, Box& box, float temperature);
+  ~Partition_Evaluation();
+  Partition_Evaluation(const Partition_Evaluation&) = delete;
+  Partition_Evaluation& operator=(const Partition_Evaluation&) = delete;
+  Atom& original(int p);
+
+private:
+  MultiGPU& devices_;
+  std::unique_ptr<Atom[]> original_;
+  void exchange(int p);
 };

@@ -22,6 +22,7 @@ Major contributors:
 
 #include "model/box.cuh"
 #include "model/read_xyz.cuh"
+#include "structure_sample.cuh"
 #include "utilities/read_file.cuh"
 #include <algorithm>
 #include <climits>
@@ -171,10 +172,6 @@ int MultiGPU::requested_partitions()
 #endif
   if (count < 1 || count > max_partitions)
     PRINT_INPUT_ERROR("The number of GPU partitions must be between 1 and 8.");
-#ifdef USE_NEPCG
-  if (count > 1)
-    PRINT_INPUT_ERROR("MultiGPU does not support USE_NEPCG.");
-#endif
   return count;
 }
 
@@ -203,7 +200,7 @@ void MultiGPU::set_direction(const std::string& direction)
 {
   const int d = direction == "x" ? 0 : direction == "y" ? 1 : direction == "z" ? 2 : -1;
   if (d < 0)
-    PRINT_INPUT_ERROR("partition direction for multi-GPU NEP can only be x or y or z.");
+    PRINT_INPUT_ERROR("partition direction for multi-GPU runs can only be x or y or z.");
   if (partition_direction_ >= 0 && partition_direction_ != d)
     PRINT_INPUT_ERROR("All potentials must use the same partition direction.");
   partition_direction_ = d;
@@ -215,7 +212,7 @@ void MultiGPU::check_box(const Box& box)
     return;
   const double radius = rc_ + NEIGHBOR_SKIN;
   if (!(rc_ > 0.0) || !std::isfinite(radius) || box.is_small_box(radius)) {
-    PRINT_INPUT_ERROR("MultiGPU requires a large box for NEP.");
+    PRINT_INPUT_ERROR("MultiGPU requires a large box.");
   }
   const double thickness = box.get_volume() / box.get_area(partition_direction_);
   const double bins = floor(thickness / (0.5 * radius));
@@ -656,6 +653,7 @@ static __global__ void pack_ghosts(
   int size,
   int n,
   const int* order,
+  const int* id,
   const int* type,
   const double* position,
   MultiGPU::Ghost* ghosts)
@@ -663,6 +661,7 @@ static __global__ void pack_ghosts(
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < size) {
     const int j = order[i];
+    ghosts[i].id = id[j];
     ghosts[i].type = type[j];
     for (int d = 0; d < 3; ++d) {
       ghosts[i].position[d] = position[j + d * n];
@@ -673,24 +672,40 @@ static __global__ void pack_ghosts(
 static __global__ void assemble_atoms(
   int owned,
   int local,
-  int stride,
+  const int* id,
   const int* type,
   const double* position,
   const MultiGPU::Ghost* ghosts,
+  int* local_id,
   int* local_type,
   double* local_position)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < local) {
+    if (local_id)
+      local_id[i] = i < owned ? id[i] : ghosts[i - owned].id;
     local_type[i] = i < owned ? type[i] : ghosts[i - owned].type;
     for (int d = 0; d < 3; ++d) {
-      local_position[i + d * stride] =
+      local_position[i + d * local] =
         i < owned ? position[i + d * owned] : ghosts[i - owned].position[d];
     }
   }
 }
 
-void MultiGPU::update_ghosts(Box& box)
+static void resize_local(MultiGPU::Partition& part, bool need_ids)
+{
+  const size_t n = part.num_local;
+  if (n > INT_MAX / 3)
+    PRINT_INPUT_ERROR("Too many local and ghost atoms.");
+  if (part.local_type.size() != n) {
+    part.local_type.resize(n);
+    part.local_position.resize(3 * n);
+  }
+  if (need_ids && part.local_id.size() != n)
+    part.local_id.resize(n);
+}
+
+void MultiGPU::update_ghosts(Box& box, double cutoff, bool need_ids)
 {
   const int count = number_of_partitions_;
   if (count > 1) {
@@ -711,6 +726,7 @@ void MultiGPU::update_ghosts(Box& box)
         outgoing,
         n,
         data.order.data(),
+        part.global_id.data(),
         part.atom.type.data(),
         part.atom.position_per_atom.data(),
         data.send_ghost.data());
@@ -753,28 +769,80 @@ void MultiGPU::update_ghosts(Box& box)
     if (part.num_local == 0) {
       continue;
     }
-    if (part.local_type.size() < static_cast<size_t>(part.num_local)) {
-      const size_t old = part.local_type.size();
-      const size_t capacity = std::min(
-        static_cast<size_t>(INT_MAX / 3),
-        std::max(static_cast<size_t>(part.num_local), old + old / 8));
-      part.local_type.resize(capacity);
-      part.local_position.resize(3 * capacity);
-    }
+    resize_local(part, need_ids);
     const auto stream = part.stream.get();
     assemble_atoms<<<(part.num_local - 1) / 128 + 1, 128, 0, stream>>>(
       n,
       part.num_local,
-      static_cast<int>(part.local_type.size()),
+      part.global_id.data(),
       part.atom.type.data(),
       part.atom.position_per_atom.data(),
       data.receive_ghost.data(),
+      need_ids ? part.local_id.data() : nullptr,
       part.local_type.data(),
       part.local_position.data());
     GPU_CHECK_KERNEL
-    part.neighbor_manager.build(
-      part.num_local, part.num_centers, rc_, box, part.local_position, stream);
+    if (cutoff > 0.0)
+      part.neighbor_manager.build(
+        part.num_local, part.num_centers, cutoff, box, part.local_position, stream);
   }
+}
+
+void MultiGPU::prepare_auxiliary(Box& box, double cutoff, double radius)
+{
+  const int count = number_of_partitions_;
+  radius = std::max(radius, cutoff);
+  const double thickness = box.get_volume() / box.get_area(partition_direction_);
+  if (!(cutoff > 0.0) || !std::isfinite(radius) || box.is_small_box(radius + NEIGHBOR_SKIN))
+    PRINT_INPUT_ERROR("MultiGPU requires a large box for the auxiliary potential.");
+  if (thickness < 4.0 * count * (radius + NEIGHBOR_SKIN))
+    PRINT_INPUT_ERROR("Each GPU partition must have at least 8 cells for the auxiliary potential.");
+
+  Structure_Sample sample(*this, box, radius + NEIGHBOR_SKIN);
+  const size_t n = number_of_atoms();
+  for (int p = 0; p < count; ++p) {
+    auto& part = partition(p);
+    part.num_local = part.num_centers = part.atom.number_of_atoms;
+    if (!part.num_local)
+      continue;
+    std::vector<int> ids = part.cpu_global_id;
+    std::vector<int> outer;
+    const double center = 0.5 * (sample.lower[p] + sample.upper[p]);
+    const double half = 0.5 * (sample.upper[p] - sample.lower[p]);
+    for (int q = 0; q < count; ++q) {
+      if (q == p)
+        continue;
+      const int separation = std::abs(q - p);
+      if (separation != 1 && !(sample.periodic && separation == count - 1))
+        continue;
+      for (int id : partition(q).cpu_global_id) {
+        double d = sample.fraction[id] - center;
+        if (sample.periodic)
+          d -= std::nearbyint(d);
+        const double distance = std::abs(d) - half;
+        if (distance <= sample.radius)
+          ids.push_back(id);
+        else if (distance <= 2 * sample.radius)
+          outer.push_back(id);
+      }
+    }
+    part.num_centers = ids.size();
+    ids.insert(ids.end(), outer.begin(), outer.end());
+    part.num_local = ids.size();
+    gpu_detail::Device_Guard guard(part.device_id);
+    resize_local(part, false);
+    std::vector<int> types(ids.size());
+    std::vector<double> position(3 * ids.size());
+    for (size_t i = 0; i < ids.size(); ++i) {
+      types[i] = atom_->cpu_type[ids[i]];
+      for (int d = 0; d < 3; ++d)
+        position[i + d * ids.size()] = sample.position[ids[i] + d * n];
+    }
+    part.local_type.copy_from_host(types.data());
+    part.local_position.copy_from_host(position.data());
+    part.neighbor_manager.build(part.num_local, part.num_centers, cutoff, box, part.local_position);
+  }
+  synchronize();
 }
 
 void MultiGPU::find_thermo(int effective_atoms, double volume, GPU_Vector<double>& thermo)

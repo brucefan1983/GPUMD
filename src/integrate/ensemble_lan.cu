@@ -30,9 +30,10 @@ Major contributors:
 #include "utilities/read_file.cuh"
 #include <cstdlib>
 
-void Langevin_State::initialize(MultiGPU& multi, int seed, const Group* group, int label)
+void Langevin_State::initialize(
+  MultiGPU& multi, int seed, const Group* group, int label, int grouping_method)
 {
-  Ensemble_Atom_State<gpurandState>::initialize(multi, label);
+  Ensemble_Atom_State<gpurandState>::initialize(multi, label, grouping_method);
   workspace_.resize(multi.number_of_partitions());
   std::vector<int> rank;
   if (group) {
@@ -74,6 +75,24 @@ GPU_Vector<double>& Langevin_State::workspace(int p, int size)
 void Langevin_State::apply(MultiGPU& multi, double c1, double c2)
 {
   update(multi);
+  for (int p = 0; p < multi.number_of_partitions(); ++p) {
+    auto& part = multi.partition(p);
+    const int n = part.atom.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_detail::Device_Guard guard(part.device_id);
+    auto* v = part.atom.velocity_per_atom.data();
+    const auto* mass = part.atom.mass.data();
+    const auto stream = part.stream.get();
+    gpu_langevin<<<(n + 127) / 128, 128, 0, stream>>>(
+      data(p), n, c1, c2, mass, v, v + n, v + 2 * n);
+    GPU_CHECK_KERNEL
+  }
+  remove_momentum(multi);
+}
+
+void Langevin_State::remove_momentum(MultiGPU& multi)
+{
   double totals[4] = {};
   for (int p = 0; p < multi.number_of_partitions(); ++p) {
     auto& part = multi.partition(p);
@@ -85,9 +104,6 @@ void Langevin_State::apply(MultiGPU& multi, double c1, double c2)
     auto* v = part.atom.velocity_per_atom.data();
     const auto* mass = part.atom.mass.data();
     const auto stream = part.stream.get();
-    gpu_langevin<<<(n + 127) / 128, 128, 0, stream>>>(
-      data(p), n, c1, c2, mass, v, v + n, v + 2 * n);
-    GPU_CHECK_KERNEL
     gpu_find_momentum<<<4, 1024, 0, stream>>>(n, mass, v, v + n, v + 2 * n, buffer.data());
     GPU_CHECK_KERNEL
     part.stream.synchronize();
@@ -367,6 +383,11 @@ void Ensemble_LAN::initialize_run(const double, Atom& atom, Box&, const std::vec
     return;
   }
 
+  initialize_heat_groups(group);
+}
+
+void Ensemble_LAN::initialize_heat_groups(const std::vector<Group>& group)
+{
   if (multigpu_) {
     local_source_.initialize(*multigpu_, rand(), &group[0], source);
     local_sink_.initialize(*multigpu_, rand(), &group[0], sink);

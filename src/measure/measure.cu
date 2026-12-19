@@ -96,7 +96,8 @@ bool Measure::parse_action(
   Atom& atom,
   Box& box,
   const std::string& first_potential_filename,
-  const RunInput& run_input)
+  const RunInput& run_input,
+  Force& force)
 {
   const int number_of_types = static_cast<int>(atom.type_symbols.size());
   if (tokens[0] == "dump_thermo") {
@@ -155,7 +156,7 @@ bool Measure::parse_action(
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "dump_observer") {
     std::unique_ptr<Action> action;
-    action.reset(new Dump_Observer(tokens, atom, run_input, get_potential_evaluator()));
+    action.reset(new Dump_Observer(tokens, atom, run_input, get_potential_evaluator(), force));
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "dump_shock_nemd") {
     std::unique_ptr<Action> action;
@@ -171,7 +172,7 @@ bool Measure::parse_action(
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "active") {
     std::unique_ptr<Action> action;
-    action.reset(new Active(tokens, atom, run_input, get_potential_evaluator()));
+    action.reset(new Active(tokens, atom, run_input, get_potential_evaluator(), force));
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "compute_extrapolation") {
     std::unique_ptr<Action> action;

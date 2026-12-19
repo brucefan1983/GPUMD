@@ -23,15 +23,9 @@ References:
 ------------------------------------------------------------------------------*/
 
 #pragma once
-#include "ensemble.cuh"
+#include "ensemble_lan.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
-#include "utilities/gpu_macro.cuh"
-#ifdef USE_HIP
-#include <hiprand/hiprand_kernel.h>
-#else
-#include <curand_kernel.h>
-#endif
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -63,7 +57,7 @@ struct TTM_Parameters {
   double source = 0.0;
 };
 
-class Ensemble_TTM : public Ensemble
+class Ensemble_TTM : public Ensemble_LAN
 {
 public:
   Ensemble_TTM(
@@ -102,16 +96,6 @@ private:
   bool use_heat_lan_;
   TTM_Parameters parameters_;
 
-  int N_source_, N_sink_, offset_source_, offset_sink_;
-  double c1_, c2_source_, c2_sink_;
-  GPU_Vector<gpurandState> curand_states_source_;
-  GPU_Vector<gpurandState> curand_states_sink_;
-
-  int ttm_grouping_method_;
-  int N_metal_;
-  int offset_metal_;
-  GPU_Vector<gpurandState> curand_states_metal_;
-
   double Ce_;
   double rho_e_;
   double kappa_e_; // internal conductivity [eV/(fs*K*A)]
@@ -139,22 +123,22 @@ private:
   FILE* electron_temperature_file_ = nullptr;
   int electron_temperature_output_interval_;
 
-  GPU_Vector<double> gpu_T_electron_;
-  GPU_Vector<int> gpu_electron_cell_active_;
-  GPU_Vector<double> gpu_electron_gamma_p_nat_;
-  GPU_Vector<double> gpu_net_energy_;
-  GPU_Vector<int> gpu_atom_grid_index_;
-  GPU_Vector<double> gpu_ttm_force_;
+  struct Workspace {
+    GPU_Vector<double> temperature;
+    GPU_Vector<int> active;
+    GPU_Vector<double> gamma_p;
+    GPU_Vector<double> power;
+    GPU_Vector<int> grid_index;
+    GPU_Vector<double> force;
+
+    void ensure_capacity(size_t count, gpuStream_t stream);
+  };
+  std::vector<Workspace> work_;
 
   double box_length_[3];
 
   void initialize_ttm_common(
-    EnsembleType type_input,
-    int ttm_group_size,
-    int ttm_group_offset,
-    const TTM_Parameters& ttm_parameters,
-    const Box& box);
-  void initialize_ttm_random_states();
+    EnsembleType type_input, const TTM_Parameters& ttm_parameters, const Box& box);
   void initialize_electron_grid(
     double T_e_init,
     const std::string& electron_temperature_init_file_input,
@@ -170,24 +154,9 @@ private:
   void initialize_active_cells();
   void apply_active_cell_mask();
 
-  void integrate_heat_lan_half(
-    const std::vector<Group>& group,
-    const GPU_Vector<double>& mass,
-    GPU_Vector<double>& velocity_per_atom);
-
-  void apply_ttm_force_half(
-    const double half_time_step,
-    const std::vector<Group>& group,
-    const GPU_Vector<double>& mass,
-    GPU_Vector<double>& velocity_per_atom);
-
-  void update_ttm_force(
-    const double time_step,
-    const std::vector<Group>& group,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& velocity_per_atom);
-
-  void accumulate_ttm_power(const std::vector<Group>& group, GPU_Vector<double>& velocity_per_atom);
+  void apply_ttm_force_half(double half_time_step, const std::vector<Group>& group, Atom& atom);
+  void update_ttm_force(double time_step, const std::vector<Group>& group, Atom& atom);
+  void accumulate_ttm_power(const std::vector<Group>& group, Atom& atom);
 
   void update_electron_temperature(const double time_step, const int step);
 };

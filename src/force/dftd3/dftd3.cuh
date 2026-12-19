@@ -74,13 +74,16 @@ public:
     GPU_Vector<double>& virial_per_atom);
 
   void compute_large_box(
-    const int N,
+    int num_local,
+    int num_centers,
+    int num_owned,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position_per_atom,
     GPU_Vector<double>& potential_per_atom,
     GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom);
+    GPU_Vector<double>& virial_per_atom,
+    gpuStream_t stream);
 
   void compute(
     const int N,
@@ -96,7 +99,9 @@ public:
     const float rc_radial,
     const float rc_angular,
     const std::string& potential_file_name,
-    const std::string& damping = "bj");
+    const std::string& damping = "bj",
+    bool distributed = false);
+  void initialize_partition(const DFTD3& source);
 
 private:
   bool elements_checked_ = false;

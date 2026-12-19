@@ -26,7 +26,13 @@
 class Langevin_State : public Ensemble_Atom_State<gpurandState>
 {
 public:
-  void initialize(MultiGPU& multi, int seed, const Group* group = nullptr, int label = -1);
+  void initialize(
+    MultiGPU& multi,
+    int seed,
+    const Group* group = nullptr,
+    int label = -1,
+    int grouping_method = 0);
+  void remove_momentum(MultiGPU& multi);
   void apply(MultiGPU& multi, double c1, double c2);
   double apply_group(MultiGPU& multi, int label, double c1, double c2);
   GPU_Vector<double>& workspace(int p, int size);
@@ -81,6 +87,8 @@ protected:
 
   void
   integrate_nvt_lan_half(const GPU_Vector<double>& mass, GPU_Vector<double>& velocity_per_atom);
+
+  void initialize_heat_groups(const std::vector<Group>& group);
 
   void integrate_heat_lan_half(
     const std::vector<Group>& group,

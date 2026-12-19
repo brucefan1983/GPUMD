@@ -24,6 +24,7 @@ public:
   double rc;
   Potential(void);
   virtual ~Potential(void);
+  virtual double partition_cutoff() const { return rc; }
 
   virtual void compute(
     const int N,

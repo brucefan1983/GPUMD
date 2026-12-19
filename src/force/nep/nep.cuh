@@ -20,6 +20,7 @@
 #include "multigpu/multigpu.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
+#include <memory>
 
 class NEP_Model_File;
 class RunInput;
@@ -104,7 +105,8 @@ public:
   };
 
   NEP(const char* file_potential, const int num_atoms, const RunInput& run_input);
-  NEP(const char* file_potential, const MultiGPU& multigpu);
+  NEP(const char* file_potential, const MultiGPU& multigpu, const RunInput& run_input);
+  double partition_cutoff() const override;
   void compute_partition(int p, MultiGPU::Partition& part, Box& box, float temperature);
   virtual ~NEP(void);
   void compute(
@@ -125,7 +127,7 @@ private:
   ANN annmb_{};
   ZBL zbl_;
   NEP_Expanded_Box ebox_;
-  DFTD3 dftd3_;
+  std::unique_ptr<DFTD3[]> dftd3_;
   NeighborManager neighbor_manager_;
   GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
 
@@ -188,6 +190,5 @@ private:
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial);
 
-  bool has_dftd3_ = false;
-  void initialize_dftd3(const RunInput& run_input);
+  void initialize_dftd3(const RunInput& run_input, int num_partitions);
 };

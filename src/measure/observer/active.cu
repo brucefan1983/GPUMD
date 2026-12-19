@@ -35,29 +35,6 @@ Major contributors:
 #include <cmath>
 #include <vector>
 
-static __global__ void gpu_sum(const int N, const double* g_data, double* g_data_sum)
-{
-  int number_of_rounds = (N - 1) / 1024 + 1;
-  __shared__ double s_data[1024];
-  s_data[threadIdx.x] = 0.0;
-  for (int round = 0; round < number_of_rounds; ++round) {
-    int n = threadIdx.x + round * 1024;
-    if (n < N) {
-      s_data[threadIdx.x] += g_data[n + blockIdx.x * N];
-    }
-  }
-  __syncthreads();
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (threadIdx.x < offset) {
-      s_data[threadIdx.x] += s_data[threadIdx.x + offset];
-    }
-    __syncthreads();
-  }
-  if (threadIdx.x == 0) {
-    g_data_sum[blockIdx.x] = s_data[0];
-  }
-}
-
 // Welford's update with the forces of the k-th potential.
 // Each term added to the sum of squared deviations is the product of two numbers that cannot
 // have opposite signs.
@@ -99,11 +76,12 @@ Active::Active(
   const std::vector<std::string>& tokens,
   const Atom& atom,
   const RunInput& run_input,
-  Potential_Evaluator& evaluator)
+  Potential_Evaluator& evaluator,
+  Force& force)
   : evaluator_(evaluator)
 {
   parse(tokens);
-  auxiliary_potentials_ = load_observer_potentials(tokens, 6, atom, run_input);
+  auxiliary_potentials_ = load_observer_potentials(tokens, 6, atom, run_input, force);
   action_name = "active";
 }
 
@@ -165,12 +143,9 @@ void Active::pre_run(
 {
   exyz_file_ = my_fopen("active.xyz", "a");
   out_file_ = my_fopen("active.out", "a");
-  gpu_total_virial_.resize(6);
-  mean_force_.resize(atom.number_of_atoms * 3);
-  squared_force_deviation_sum_.resize(atom.number_of_atoms * 3);
-  gpu_uncertainty_.resize(atom.number_of_atoms);
+  statistics_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
   cpu_uncertainty_.resize(atom.number_of_atoms);
-  evaluator_.resize(atom.number_of_atoms);
+  evaluator_.resize(atom.number_of_atoms, multigpu_);
 }
 
 void Active::end_of_step(
@@ -188,36 +163,60 @@ void Active::end_of_step(
     return;
 
   const int number_of_potentials = 1 + auxiliary_potentials_.size();
-  const auto& positions = evaluator_.prepare_positions(force, box, atom);
-  const int number_of_atoms = atom.number_of_atoms;
-  mean_force_.fill(0.0);
-  squared_force_deviation_sum_.fill(0.0);
+  evaluator_.prepare_positions(force, box, atom);
+  std::unique_ptr<Partition_Evaluation> evaluation;
 
   // Potential 0 is evaluated last and leaves its properties in the scratch arrays for active.xyz.
   for (int potential_index = number_of_potentials - 1; potential_index >= 0; potential_index--) {
     Potential& potential =
       potential_index == 0 ? force.get_potential(0) : *auxiliary_potentials_[potential_index - 1];
-    evaluator_.compute(potential, box, positions, atom, group, force.get_temperature());
-    accumulate_force_statistics<<<(3 * number_of_atoms - 1) / 128 + 1, 128>>>(
-      3 * number_of_atoms,
-      number_of_potentials - potential_index,
-      evaluator_.get_force_per_atom().data(),
-      mean_force_.data(),
-      squared_force_deviation_sum_.data());
-    GPU_CHECK_KERNEL
+    evaluation.reset();
+    evaluation = evaluator_.compute(force, potential, box, atom, group);
+    for (size_t p = 0; p < statistics_.size(); ++p) {
+      auto* part = multigpu_ ? &multigpu_->partition(p) : nullptr;
+      const int n = part ? part->atom.number_of_atoms : atom.number_of_atoms;
+      if (!n)
+        continue;
+      gpu_detail::Device_Guard guard(part ? part->device_id : 0, part != nullptr);
+      auto& stats = statistics_[p];
+      if (potential_index == number_of_potentials - 1) {
+        if (stats.uncertainty.size() != static_cast<size_t>(n)) {
+          stats.mean.resize(3 * n);
+          stats.deviation.resize(3 * n);
+          stats.uncertainty.resize(n);
+        }
+        stats.mean.fill(0.0);
+        stats.deviation.fill(0.0);
+      }
+      const auto& forces = part ? part->atom.force_per_atom : evaluator_.get_force_per_atom();
+      accumulate_force_statistics<<<(3 * n - 1) / 128 + 1, 128>>>(
+        3 * n,
+        number_of_potentials - potential_index,
+        forces.data(),
+        stats.mean.data(),
+        stats.deviation.data());
+      GPU_CHECK_KERNEL
+      if (potential_index == 0) {
+        compute_uncertainty<<<(n - 1) / 128 + 1, 128>>>(
+          n, number_of_potentials, stats.deviation.data(), stats.uncertainty.data());
+        GPU_CHECK_KERNEL
+        if (part) {
+          std::vector<double> local(n);
+          stats.uncertainty.copy_to_host(local.data());
+          for (int i = 0; i < n; ++i)
+            cpu_uncertainty_[part->cpu_global_id[i]] = local[i];
+        } else {
+          stats.uncertainty.copy_to_host(cpu_uncertainty_.data());
+        }
+      }
+    }
   }
-  compute_uncertainty<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    number_of_atoms,
-    number_of_potentials,
-    squared_force_deviation_sum_.data(),
-    gpu_uncertainty_.data());
-  GPU_CHECK_KERNEL
-  gpu_uncertainty_.copy_to_host(cpu_uncertainty_.data());
   // A NaN, from a model with forces that are not finite, ranks above every number.
-  const double uncertainty = *std::max_element(
-    cpu_uncertainty_.begin(), cpu_uncertainty_.end(), [](const double a, const double b) {
-      return std::isnan(b) ? !std::isnan(a) : a < b;
-    });
+  double uncertainty = 0.0;
+  for (double value : cpu_uncertainty_) {
+    if (std::isnan(value) || value > uncertainty)
+      uncertainty = value;
+  }
   fprintf(out_file_, "%20.10e%20.10e\n", global_time * TIME_UNIT_CONVERSION, uncertainty);
   fflush(out_file_);
   if (std::isnan(uncertainty) || uncertainty > threshold_) {
@@ -232,22 +231,23 @@ void Active::write_frame(
   const int number_of_atoms = atom.number_of_atoms;
   // The velocity keyword of a later run reads the host copies in Atom, which active leaves alone.
   std::vector<double> cpu_position(number_of_atoms * 3);
-  atom.position_per_atom.copy_to_host(cpu_position.data());
   std::vector<double> cpu_velocity(has_velocity_ ? number_of_atoms * 3 : 0);
-  if (has_velocity_) {
-    atom.velocity_per_atom.copy_to_host(cpu_velocity.data());
+  if (multigpu_) {
+    multigpu_->gather(&Atom::position_per_atom, cpu_position);
+    if (has_velocity_)
+      multigpu_->gather(&Atom::velocity_per_atom, cpu_velocity);
+  } else {
+    atom.position_per_atom.copy_to_host(cpu_position.data());
+    if (has_velocity_)
+      atom.velocity_per_atom.copy_to_host(cpu_velocity.data());
   }
   std::vector<double> cpu_force(has_force_ ? number_of_atoms * 3 : 0);
-  if (has_force_) {
-    evaluator_.get_force_per_atom().copy_to_host(cpu_force.data());
-  }
+  if (has_force_)
+    evaluator_.copy_force(cpu_force);
   double cpu_thermo[8];
   evaluator_.get_thermo().copy_to_host(cpu_thermo);
-  gpu_sum<<<6, 1024>>>(
-    number_of_atoms, evaluator_.get_virial_per_atom().data(), gpu_total_virial_.data());
-  GPU_CHECK_KERNEL
   double cpu_total_virial[6];
-  gpu_total_virial_.copy_to_host(cpu_total_virial);
+  evaluator_.sum_virial(cpu_total_virial);
 
   // The time is in fs, the energy and the virial in eV, and the stress in eV/A^3.
   fprintf(exyz_file_, "%d\n", number_of_atoms);

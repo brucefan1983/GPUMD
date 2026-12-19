@@ -15,11 +15,11 @@
 
 #pragma once
 #include "force/nep/nep_neighbor.cuh"
+#include "measure/observer/nep_measurement.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
-
-class Atom;
+#include <vector>
 
 class NEP_Extrapolation
 {
@@ -59,12 +59,18 @@ public:
     const float* q_scaler;
   };
 
-  NEP_Extrapolation(const char* file_potential, const Atom& atom);
+  explicit NEP_Extrapolation(const NEP_Model_File& model);
+  static const char* type_error()
+  {
+    return "There is atom in model.xyz that is not allowed in the extrapolation NEP.";
+  }
+  void set_types(const std::vector<int>& type, bool distributed);
+  double cutoff() const { return paramb_.rc_radial_max; }
 
   int get_B_size_per_atom() const { return B_size_per_atom_; }
   double* get_B_projection() { return B_projection_.data(); }
 
-  void compute(Box& box, const GPU_Vector<double>& position);
+  void compute(Box& box, const GPU_Vector<double>& position, MultiGPU::Partition* part);
 
 private:
   struct Data {
@@ -97,6 +103,6 @@ private:
   int B_size_per_atom_ = 0;
 
   void update_potential(float* parameters);
-  void compute_large_box(Box& box, const GPU_Vector<double>& position);
+  void compute_large_box(Box& box, const GPU_Vector<double>& position, MultiGPU::Partition* part);
   void compute_small_box(Box& box, const GPU_Vector<double>& position);
 };

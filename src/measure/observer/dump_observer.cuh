@@ -30,7 +30,8 @@ public:
     const std::vector<std::string>& tokens,
     const Atom& atom,
     const RunInput& run_input,
-    Potential_Evaluator& evaluator);
+    Potential_Evaluator& evaluator,
+    Force& force);
   void pre_run(
     const int number_of_steps,
     const double time_step,
@@ -67,22 +68,9 @@ private:
   std::vector<FILE*> exyz_files_;
   std::vector<FILE*> thermo_files_;
   std::vector<double> cpu_force_per_atom_;
-  GPU_Vector<double> gpu_total_virial_;
   std::vector<double> cpu_total_virial_;
   Potential_Evaluator& evaluator_;
   std::vector<std::unique_ptr<Potential>> auxiliary_potentials_;
-  void output_line2(
-    const double time,
-    const Box& box,
-    GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& gpu_thermo,
-    FILE* fid_);
-  void write_exyz(
-    const double global_time,
-    const Box& box,
-    Atom& atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& gpu_thermo,
-    const int file_index);
+  void output_line2(const double time, const Box& box, FILE* fid_);
+  void write_exyz(const double global_time, const Box& box, Atom& atom, const int file_index);
 };

@@ -21,6 +21,7 @@
 #include "multigpu/multigpu.cuh"
 #include "thermo.cuh"
 #include "utilities/gpu_vector.cuh"
+#include <algorithm>
 #include <vector>
 
 #define NOSE_HOOVER_CHAIN_LENGTH 4
@@ -82,13 +83,13 @@ template <typename T>
 class Ensemble_Atom_State
 {
 public:
-  void initialize(MultiGPU* multi, int n)
+  void initialize(MultiGPU* multi, int n, size_t width = 1)
   {
     if (multi)
-      initialize(*multi);
+      initialize(*multi, -1, 0, width);
     else {
       fields_.resize(1);
-      fields_[0].resize(n);
+      fields_[0].resize(width * n);
     }
   }
   void update(MultiGPU* multi)
@@ -97,8 +98,9 @@ public:
       update(*multi);
   }
 
-  void initialize(MultiGPU& multi, int group = -1, int grouping_method = 0)
+  void initialize(MultiGPU& multi, int group = -1, int grouping_method = 0, size_t width = 1)
   {
+    width_ = width;
     label_ = group;
     grouping_method_ = grouping_method;
     ids_.resize(multi.number_of_partitions());
@@ -110,8 +112,8 @@ public:
       ids.resize(size(part));
       for (size_t i = 0; i < ids.size(); ++i)
         ids[i] = global_id(part, i);
-      if (fields_[p].size() != ids.size())
-        fields_[p].resize(ids.size());
+      if (fields_[p].size() != width_ * ids.size())
+        fields_[p].resize(width_ * ids.size());
     }
   }
 
@@ -128,20 +130,20 @@ public:
     if (!changed)
       return;
     multi.synchronize();
-    std::vector<T> global(multi.number_of_atoms()), local;
+    std::vector<T> global(width_ * multi.number_of_atoms()), local;
     for (int p = 0; p < multi.number_of_partitions(); ++p) {
       gpu_detail::Device_Guard guard(multi.device_id(p));
-      local.resize(ids_[p].size());
+      local.resize(width_ * ids_[p].size());
       fields_[p].copy_to_host(local.data());
-      for (size_t i = 0; i < local.size(); ++i)
-        global[ids_[p][i]] = local[i];
+      for (size_t i = 0; i < ids_[p].size(); ++i)
+        std::copy_n(local.data() + width_ * i, width_, global.data() + width_ * ids_[p][i]);
     }
-    initialize(multi, label_, grouping_method_);
+    initialize(multi, label_, grouping_method_, width_);
     for (int p = 0; p < multi.number_of_partitions(); ++p) {
       gpu_detail::Device_Guard guard(multi.device_id(p));
-      local.resize(ids_[p].size());
-      for (size_t i = 0; i < local.size(); ++i)
-        local[i] = global[ids_[p][i]];
+      local.resize(width_ * ids_[p].size());
+      for (size_t i = 0; i < ids_[p].size(); ++i)
+        std::copy_n(global.data() + width_ * ids_[p][i], width_, local.data() + width_ * i);
       fields_[p].copy_from_host(local.data());
       CHECK(gpuStreamSynchronize(nullptr));
     }
@@ -164,6 +166,7 @@ private:
     return part.cpu_global_id[g.cpu_contents[g.cpu_size_sum[label_] + i]];
   }
 
+  size_t width_ = 1;
   int label_ = -1;
   int grouping_method_ = 0;
   std::vector<std::vector<int>> ids_;

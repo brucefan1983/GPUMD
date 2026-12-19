@@ -137,30 +137,82 @@ void Ensemble_TI::init(const Atom& atom, const GPU_Vector<double>& thermo)
   printf("Opening TI output file...\n");
   output_file_ = my_fopen("ti.csv", "w");
   fprintf(output_file_, "pe,espring\n");
-  int N = atom.number_of_atoms;
+  initialize_springs(atom, thermo, false);
+}
 
-  curand_states_.resize(N);
-  int grid_size = (N - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), N, rand());
-  GPU_CHECK_KERNEL
+void Ensemble_TI_Base::initialize_springs(
+  const Atom& atom, const GPU_Vector<double>& thermo, bool automatic)
+{
+  const int N = atom.number_of_atoms;
+  if (multigpu_) {
+    local_states_.initialize(*multigpu_, rand());
+  } else {
+    curand_states_.resize(N);
+    int grid_size = (N - 1) / 128 + 1;
+    initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), N, rand());
+    GPU_CHECK_KERNEL
+  }
 
   thermo_cpu_.resize(thermo.size());
-  gpu_k_.resize(N);
-  cpu_k_.resize(N);
-  for (int i = 0; i < N; i++) {
-    const auto& ele = atom.get_symbol(i);
-    if (spring_map_.find(ele) == spring_map_.end())
-      PRINT_INPUT_ERROR("You must specify the spring constants for all the elements.");
-    cpu_k_[i] = spring_map_[ele];
+  k_.initialize(multigpu_, N);
+  cpu_k_.resize(N, 0.0);
+  if (!automatic) {
+    for (int i = 0; i < N; i++) {
+      const auto& ele = atom.get_symbol(i);
+      if (spring_map_.find(ele) == spring_map_.end())
+        PRINT_INPUT_ERROR("You must specify the spring constants for all the elements.");
+      cpu_k_[i] = spring_map_[ele];
+    }
   }
-  gpu_k_.copy_from_host(cpu_k_.data());
-  gpu_espring_.resize(N);
-  position_0_.resize(3 * N);
-  CHECK(gpuMemcpy(
-    position_0_.data(),
-    atom.position_per_atom.data(),
-    sizeof(double) * position_0_.size(),
-    gpuMemcpyDeviceToDevice));
+  set_spring_constants();
+  energy_.resize(partition_count());
+  if (!multigpu_)
+    energy_[0].resize(N, 0.0);
+  for (auto& component : position_0_)
+    component.initialize(multigpu_, N);
+  for (int p = 0; p < partition_count(); ++p) {
+    const Atom& local = multigpu_ ? multigpu_->local_atom(p) : atom;
+    const int n = local.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
+    for (int d = 0; d < 3; ++d)
+      CHECK(gpuMemcpyAsync(
+        position_0_[d].data(p),
+        local.position_per_atom.data() + d * n,
+        sizeof(double) * n,
+        gpuMemcpyDeviceToDevice,
+        multigpu_ ? multigpu_->stream(p) : nullptr));
+  }
+}
+
+void Ensemble_TI_Base::set_spring_constants()
+{
+  if (!multigpu_) {
+    CHECK(
+      gpuMemcpy(k_.data(0), cpu_k_.data(), sizeof(double) * cpu_k_.size(), gpuMemcpyHostToDevice));
+    return;
+  }
+  std::vector<double> local;
+  for (int p = 0; p < partition_count(); ++p) {
+    const auto& ids = k_.ids(p);
+    if (ids.empty())
+      continue;
+    gpu_detail::Device_Guard guard(multigpu_->device_id(p));
+    local.resize(ids.size());
+    for (size_t i = 0; i < ids.size(); ++i)
+      local[i] = cpu_k_[ids[i]];
+    CHECK(
+      gpuMemcpy(k_.data(p), local.data(), sizeof(double) * local.size(), gpuMemcpyHostToDevice));
+    CHECK(gpuStreamSynchronize(nullptr));
+  }
+}
+
+void Ensemble_TI_Base::update_springs()
+{
+  k_.update(multigpu_);
+  for (auto& component : position_0_)
+    component.update(multigpu_);
 }
 
 void Ensemble_TI::find_thermo(
@@ -169,7 +221,7 @@ void Ensemble_TI::find_thermo(
   Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
   thermo.copy_to_host(thermo_cpu_.data());
   pe_ = thermo_cpu_[1];
-  espring_ = get_espring_sum(atom.number_of_atoms);
+  espring_ = get_espring_sum();
 }
 
 Ensemble_TI::~Ensemble_TI(void) { close_output_file(false); }
@@ -187,32 +239,52 @@ void Ensemble_TI::close_output_file(const bool print_message)
   }
 }
 
-void Ensemble_TI::add_spring_force(const Box& box, Atom& atom)
+void Ensemble_TI_Base::add_spring_force(const Box& box, Atom& atom)
 {
-  int N = atom.number_of_atoms;
-  gpu_add_spring_force<<<(N - 1) / 128 + 1, 128>>>(
-    N,
-    box,
-    lambda_,
-    gpu_espring_.data(),
-    gpu_k_.data(),
-    atom.position_per_atom.data(),
-    atom.position_per_atom.data() + N,
-    atom.position_per_atom.data() + 2 * N,
-    position_0_.data(),
-    position_0_.data() + N,
-    position_0_.data() + 2 * N,
-    atom.force_per_atom.data(),
-    atom.force_per_atom.data() + N,
-    atom.force_per_atom.data() + 2 * N);
+  update_springs();
+  for (int p = 0; p < partition_count(); ++p) {
+    Local local(multigpu_, p, atom);
+    const int n = local.atom.number_of_atoms;
+    if (energy_[p].size() != static_cast<size_t>(n))
+      energy_[p].resize(n);
+    if (!n)
+      continue;
+    double* x = local.atom.position_per_atom.data();
+    double* f = local.atom.force_per_atom.data();
+    gpu_add_spring_force<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
+      n,
+      box,
+      lambda_,
+      energy_[p].data(),
+      k_.data(p),
+      x,
+      x + n,
+      x + 2 * n,
+      position_0_[0].data(p),
+      position_0_[1].data(p),
+      position_0_[2].data(p),
+      f,
+      f + n,
+      f + 2 * n);
+    GPU_CHECK_KERNEL
+  }
 }
 
-double Ensemble_TI::get_espring_sum(const int number_of_atoms)
+double Ensemble_TI_Base::get_espring_sum()
 {
-  double temp;
-  gpu_get_espring_sum<<<1, 1024>>>(number_of_atoms, gpu_espring_.data());
-  gpu_espring_.copy_to_host(&temp, 1);
-  return temp;
+  double sum = 0.0;
+  for (int p = 0; p < partition_count(); ++p) {
+    auto& energy = energy_[p];
+    if (!energy.size())
+      continue;
+    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
+    gpu_get_espring_sum<<<1, 1024>>>(energy.size(), energy.data());
+    GPU_CHECK_KERNEL
+    double value;
+    energy.copy_to_host(&value, 1);
+    sum += value;
+  }
+  return sum;
 }
 
 void Ensemble_TI::initialize_before_first_step(

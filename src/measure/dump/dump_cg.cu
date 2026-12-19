@@ -103,7 +103,7 @@ void Dump_CG::pre_run(
 {
   fid_ = my_fopen("train.xyz", "a");
 
-  gpu_total_virial_.resize(6);
+  gpu_total_virial_.initialize(multigpu_, 6);
   cpu_total_virial_.resize(6);
   cpu_force_per_atom_.resize(atom.number_of_atoms * 3);
   bead_name_.resize(atom.number_of_atoms);
@@ -232,9 +232,14 @@ void Dump_CG::find_energy_and_virial(
   // energy and virial (symmetric tensor) in eV
   double cpu_thermo[8];
   gpu_thermo.copy_to_host(cpu_thermo, 8);
-  const int N = virial_per_atom.size() / 9;
-  gpu_sum<<<6, 1024>>>(N, virial_per_atom.data(), gpu_total_virial_.data());
-  gpu_total_virial_.copy_to_host(cpu_total_virial_.data());
+  for (int p = 0; p < gpu_total_virial_.count(); ++p) {
+    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
+    auto& virial = multigpu_ ? multigpu_->local_atom(p).virial_per_atom : virial_per_atom;
+    const int n = multigpu_ ? multigpu_->local_atom(p).number_of_atoms : virial.size() / 9;
+    gpu_sum<<<6, 1024>>>(n, virial.data(), gpu_total_virial_[p].data());
+    GPU_CHECK_KERNEL
+  }
+  gpu_total_virial_.sum(cpu_total_virial_);
 
   cpu_energy_bead_ += cpu_thermo[1];
   cpu_virial_bead_[0] += cpu_total_virial_[0];
@@ -303,8 +308,13 @@ void Dump_CG::end_of_step(
   Group& g = group[grouping_method_];
   const int num_atoms_total = atom.number_of_atoms;
   const int num_beads = g.number;
-  atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
-  atom.force_per_atom.copy_to_host(cpu_force_per_atom_.data());
+  if (multigpu_) {
+    multigpu_->gather(&Atom::position_per_atom, atom.cpu_position_per_atom);
+    multigpu_->gather(&Atom::force_per_atom, cpu_force_per_atom_);
+  } else {
+    atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
+    atom.force_per_atom.copy_to_host(cpu_force_per_atom_.data());
+  }
 
   int max_bead_size = 0;
   for (int b = 0; b < num_beads; ++b) {

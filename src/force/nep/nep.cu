@@ -54,13 +54,11 @@ const std::string ELEMENTS[NUM_ELEMENTS] = {
   "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg",
   "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu"};
 
-void NEP::initialize_dftd3(const RunInput& run_input)
+void NEP::initialize_dftd3(const RunInput& run_input, int num_partitions)
 {
-  has_dftd3_ = false;
   for (const auto& line : run_input.lines()) {
     const std::vector<std::string>& tokens = line.tokens;
     if (!tokens.empty() && tokens[0] == "dftd3") {
-      has_dftd3_ = true;
       if (tokens.size() != 4 && tokens.size() != 5) {
         PRINT_INPUT_ERROR("dftd3 must have 3 parameters and an optional damping (bj or zero).");
       }
@@ -68,12 +66,14 @@ void NEP::initialize_dftd3(const RunInput& run_input)
       std::string xc_functional = tokens[1];
       float rc_potential = get_double_from_token(tokens[2], __FILE__, __LINE__);
       float rc_coordination_number = get_double_from_token(tokens[3], __FILE__, __LINE__);
-      dftd3_.initialize(
+      dftd3_ = std::make_unique<DFTD3[]>(num_partitions);
+      dftd3_[0].initialize(
         xc_functional,
         rc_potential,
         rc_coordination_number,
         get_first_potential_filename(run_input),
-        damping);
+        damping,
+        num_partitions > 1);
       break;
     }
   }
@@ -89,10 +89,10 @@ NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_in
   neighbor_manager_.initialize(rc, num_atoms, paramb_.MN_radial);
   nep_data.cpu_NN_radial.resize(num_atoms);
   nep_data.cpu_NN_angular.resize(num_atoms);
-  initialize_dftd3(run_input);
+  initialize_dftd3(run_input, 1);
 }
 
-NEP::NEP(const char* file_potential, const MultiGPU& multigpu)
+NEP::NEP(const char* file_potential, const MultiGPU& multigpu, const RunInput& run_input)
 {
   NEP_Model_File model;
   read_model(file_potential, model);
@@ -102,11 +102,26 @@ NEP::NEP(const char* file_potential, const MultiGPU& multigpu)
     gpu_detail::Device_Guard guard(multigpu.device_id(p));
     partitions_[p].ann = annmb_;
     upload_parameters(model, partitions_[p].ann, partitions_[p].data);
+    if (p == 0) {
+      initialize_dftd3(run_input, count);
+    } else if (dftd3_) {
+      dftd3_[p].initialize_partition(dftd3_[0]);
+    }
     CHECK(gpuStreamSynchronize(nullptr));
   }
 }
 
 NEP::~NEP() = default;
+
+double NEP::partition_cutoff() const
+{
+  if (!dftd3_) {
+    return rc;
+  }
+  const double radial = dftd3_[0].rc_radial;
+  const double coordination = dftd3_[0].rc_angular;
+  return std::max(rc, std::max(radial, 0.5 * radial + coordination));
+}
 
 void NEP::read_model(const char* file_potential, NEP_Model_File& model)
 {
@@ -836,6 +851,19 @@ void NEP::compute_partition(int p, MultiGPU::Partition& part, Box& box, float te
       data,
       stream);
   }
+  if (dftd3_) {
+    dftd3_[p].compute_large_box(
+      part.num_local,
+      part.num_centers,
+      atom.number_of_atoms,
+      box,
+      part.local_type,
+      part.local_position,
+      atom.potential_per_atom,
+      atom.force_per_atom,
+      atom.virial_per_atom,
+      stream);
+  }
 }
 
 template <bool use_temperature>
@@ -1145,8 +1173,8 @@ void NEP::compute_impl(
       force_per_atom,
       virial_per_atom);
   }
-  if (has_dftd3_) {
-    dftd3_.compute(
+  if (dftd3_) {
+    dftd3_[0].compute(
       N, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
   }
 }

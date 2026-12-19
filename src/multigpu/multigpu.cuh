@@ -46,6 +46,7 @@ public:
     int num_local = 0;
     GPU_Vector<double> local_position;
     GPU_Vector<int> local_type;
+    GPU_Vector<int> local_id;
     NeighborManager neighbor_manager;
   };
 
@@ -70,7 +71,7 @@ public:
   void prepare_images();
   void update_unwrapped_position(const Box& box);
   template <typename T>
-  void gather(GPU_Vector<T> Atom::*field, std::vector<T>& values)
+  void gather(GPU_Vector<T> Atom::* field, std::vector<T>& values)
   {
     if (!distributed()) {
       auto& data = (*atom_).*field;
@@ -113,7 +114,7 @@ public:
       PRINT_INPUT_ERROR("Missing atoms in partition data.");
   }
   template <typename T>
-  void scatter(GPU_Vector<T> Atom::*field, const std::vector<T>& values)
+  void scatter(GPU_Vector<T> Atom::* field, const std::vector<T>& values)
   {
     if (!distributed()) {
       ((*atom_).*field).copy_from_host(values.data(), values.size());
@@ -147,7 +148,9 @@ public:
     }
   }
   void migrate(Box& box);
-  void update_ghosts(Box& box);
+  void update_ghosts(Box& box, double cutoff, bool need_ids);
+  void prepare_auxiliary(Box& box, double cutoff, double radius = 0.0);
+  const std::vector<Group>& groups() const { return *group_; }
   void synchronize();
 
   int number_of_partitions() const { return number_of_partitions_; }
@@ -166,6 +169,7 @@ public:
   };
 
   struct Ghost {
+    int id;
     double position[3];
     int type;
   };

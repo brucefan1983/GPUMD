@@ -1181,7 +1181,7 @@ void ILP_TERSOFF::compute(
   const float)
 {
   if (static_cast<size_t>(number_of_atoms) != ilp_data_.NN.size()) {
-    PRINT_INPUT_ERROR("ILP atom count changed after initialization.");
+    tersoff_data_.initialize(ilp_data_, number_of_atoms, NNEI, rc, rc_tersoff_);
   }
   if (box.is_small_box(rc)) {
     PRINT_INPUT_ERROR("Cannot use small box for ILP-Tersoff.");

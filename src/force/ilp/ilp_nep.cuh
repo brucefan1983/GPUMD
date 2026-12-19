@@ -140,7 +140,7 @@ public:
     int num_para_ann = 0; // number of parameters for the ANN part
   };
 
-  ILP_NEP(FILE*, FILE*, int, int);
+  ILP_NEP(FILE*, FILE*, int, int, bool distributed = false);
   virtual ~ILP_NEP(void);
   void compute(
     const int number_of_atoms,
@@ -158,6 +158,8 @@ protected:
   ILP_Data ilp_data_;
 
 private:
+  void resize_workspace(int num_atoms);
+  bool distributed_;
   GPU_Vector<ILP_NEP_Status> neighbor_error_;
   int num_nep_ = 0;           // number of NEP file
   int max_MN_angular_ = 0;    // max of parambs_[i].MN_angular
