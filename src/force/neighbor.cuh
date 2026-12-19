@@ -192,6 +192,14 @@ public:
   GPU_Vector<int> NN, NL; // global neighbor list
   void initialize(const double rc, const int num_atoms, const int num_neighbors);
   void invalidate() { valid_ = false; }
+  void build(
+    int num_local,
+    int num_centers,
+    double rc,
+    Box& box,
+    const GPU_Vector<double>& position_per_atom,
+    int* required_capacity,
+    gpuStream_t stream);
   void find_neighbor_global(
     const int N,
     const double rc,
@@ -218,6 +226,9 @@ private:
   Box box_at_build_{};
   double cutoff_at_build_ = 0.0;
   bool valid_ = false;
+  bool explicit_build_ = false;
+  int num_local_ = 0;
+  int num_centers_ = 0;
   int check_atom_distance(
     const int N,
     const double rc,
@@ -233,6 +244,13 @@ class NeighborManager
 public:
   void initialize(const double rc, const int num_atoms, const int num_neighbors);
   void initialize_auto(const double rc, const int num_atoms);
+  void build(
+    int num_local,
+    int num_centers,
+    double rc,
+    Box& box,
+    const GPU_Vector<double>& position_per_atom,
+    gpuStream_t stream = nullptr);
   void update(
     const int N,
     Box& box,
@@ -241,8 +259,9 @@ public:
   void invalidate() { neighbor_.invalidate(); }
   const GPU_Vector<int>& get_candidate_NN() const;
   const GPU_Vector<int>& get_candidate_NL() const;
+  size_t get_candidate_stride() const { return neighbor_.NN.size(); }
   void find_local_neighbor(
-    const int N,
+    const int num_centers,
     const double rc,
     Box& box,
     const GPU_Vector<double>& position_per_atom,
