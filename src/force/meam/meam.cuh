@@ -63,6 +63,8 @@ class MEAM : public Potential
 public:
   MEAM(const char* filename, int number_of_types);
 
+  double partition_cutoff() const override { return meam_data_.candidate_radius; }
+
   void compute(
     const int n,
     Box& box,

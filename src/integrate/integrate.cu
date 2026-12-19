@@ -234,6 +234,12 @@ void Integrate::compute2(
   }
 
   ensemble.compute2(time_step, step, number_of_steps, group, box, atom, thermo, force);
+  if (
+    type_ == EnsembleType::HEAT_LAN || type_ == EnsembleType::HEAT_BDP ||
+    type_ == EnsembleType::HEAT_NHC || type_ == EnsembleType::HEAT_NHC_POWER ||
+    type_ == EnsembleType::HEAT_HYBRID) {
+    ensemble.find_thermo(box.get_volume(), group, atom, thermo);
+  }
 }
 
 void Integrate::parse_ensemble(
@@ -395,7 +401,7 @@ void Integrate::parse_ensemble(
     ensemble_ = std::make_unique<Ensemble_TI_Liquid>(tokens);
   } else if (tokens[1] == "ti_nep") {
     type_ = EnsembleType::TI_NEP;
-    ensemble_ = std::make_unique<Ensemble_TI_Nep>(tokens, atom, run_input);
+    ensemble_ = std::make_unique<Ensemble_TI_Nep>(tokens, atom, run_input, force);
     temperature_ = ensemble_->temperature;
     temperature1_ = temperature_;
     temperature2_ = temperature_;

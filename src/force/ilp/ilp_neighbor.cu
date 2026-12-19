@@ -64,7 +64,8 @@ void ILP_Intra_Data::initialize(
   if (!(rc > 0) || !std::isfinite(rc) || !(intra_rc > 0) || !std::isfinite(intra_rc)) {
     PRINT_INPUT_ERROR("ILP cutoffs must be finite and positive.");
   }
-  ilp.initialize(n, normal_capacity, std::max({rc, intra_rc, std::sqrt(ILP_NORMAL_CUTOFF_SQ)}));
+  candidate_radius = std::max({rc, intra_rc, std::sqrt(ILP_NORMAL_CUTOFF_SQ)});
+  ilp.initialize(n, normal_capacity, candidate_radius);
   inter_cutoff_sq = rc * rc;
   intra_cutoff_sq = intra_rc * intra_rc;
   NN.resize(n);

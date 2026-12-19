@@ -212,21 +212,11 @@ void MSD::pre_run(
   } else if (msd_over_all_groups_) {
     num_atoms_ = atom.number_of_atoms;
     num_groups_ = groups[grouping_method_].number;
-    num_atoms_per_group_.resize(num_groups_);
-    group_per_atom_cpu_.resize(num_atoms_);
-    group_per_atom_gpu_.resize(num_atoms_);
-
-    for (int i = 0; i < num_groups_; i++) {
-      int atoms_in_group = groups[grouping_method_].cpu_size[i];
-      int group_offset = groups[grouping_method_].cpu_size_sum[i];
-      num_atoms_per_group_[i] = atoms_in_group;
-
-      for (int j = 0; j < atoms_in_group; j++) {
-        int atom_id = groups[grouping_method_].cpu_contents[group_offset + j];
-        group_per_atom_cpu_[atom_id] = i;
-      }
+    num_atoms_per_group_ = groups[grouping_method_].cpu_size;
+    if (!multigpu_) {
+      group_per_atom_gpu_.resize(num_atoms_);
+      group_per_atom_gpu_.copy_from_host(groups[grouping_method_].cpu_label.data());
     }
-    group_per_atom_gpu_.copy_from_host(group_per_atom_cpu_.data());
 
   } else {
     num_atoms_per_group_.resize(1);
@@ -239,15 +229,19 @@ void MSD::pre_run(
   dt_in_ps_ = dt_in_natural_units_ * TIME_UNIT_CONVERSION / 1000.0;
   for (int i = 0; i < 9; ++i)
     cpu_h_[i] = box.cpu_h[i];
-  x_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
-  y_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
-  z_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
-  msdx_.resize(num_correlation_steps_ * num_groups_, 0.0);
-  msdy_.resize(num_correlation_steps_ * num_groups_, 0.0);
-  msdz_.resize(num_correlation_steps_ * num_groups_, 0.0);
-  msdx_out_.resize(msdx_.size());
-  msdy_out_.resize(msdy_.size());
-  msdz_out_.resize(msdz_.size());
+  if (multigpu_) {
+    history_.initialize(*multigpu_, num_correlation_steps_, groups, grouping_method_, group_id_);
+  } else {
+    x_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+    y_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+    z_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+    msdx_.resize(num_correlation_steps_ * num_groups_, 0.0);
+    msdy_.resize(num_correlation_steps_ * num_groups_, 0.0);
+    msdz_.resize(num_correlation_steps_ * num_groups_, 0.0);
+    msdx_out_.resize(msdx_.size());
+    msdy_out_.resize(msdy_.size());
+    msdz_out_.resize(msdz_.size());
+  }
 
   num_time_origins_ = 0;
 }
@@ -273,8 +267,9 @@ void MSD::end_of_step(
   const size_t step_offset = static_cast<size_t>(correlation_step) * num_atoms_;
   const int number_of_atoms_total = atom.number_of_atoms;
 
-  // copy the position data at the current step to appropriate place
-  if (grouping_method_ < 0 || msd_over_all_groups_) {
+  if (multigpu_) {
+    history_.sample_position(*multigpu_, sample_step);
+  } else if (grouping_method_ < 0 || msd_over_all_groups_) {
     gpu_copy_position<<<(num_atoms_ - 1) / 128 + 1, 128>>>(
       num_atoms_,
       atom.unwrapped_position.data(),
@@ -302,7 +297,7 @@ void MSD::end_of_step(
   if (sample_step >= num_correlation_steps_ - 1) {
     ++num_time_origins_;
 
-    if (msd_over_all_groups_) {
+    if (!multigpu_ && msd_over_all_groups_) {
       gpu_find_msd_per_group<<<num_correlation_steps_, 128>>>(
         num_atoms_,
         num_groups_,
@@ -320,7 +315,7 @@ void MSD::end_of_step(
         msdz_.data());
       GPU_CHECK_KERNEL
 
-    } else {
+    } else if (!multigpu_) {
       gpu_find_msd<<<num_correlation_steps_, 128>>>(
         num_atoms_,
         correlation_step,
@@ -346,9 +341,9 @@ void MSD::end_of_step(
 
 void MSD::write(const char* filename)
 {
-  msdx_.copy_to_host(msdx_out_.data());
-  msdy_.copy_to_host(msdy_out_.data());
-  msdz_.copy_to_host(msdz_out_.data());
+  history_.read(0, msdx_, msdx_out_);
+  history_.read(1, msdy_, msdy_out_);
+  history_.read(2, msdz_, msdz_out_);
 
   std::vector<double> sdc_x(num_correlation_steps_ * num_groups_, 0.0);
   std::vector<double> sdc_y(num_correlation_steps_ * num_groups_, 0.0);
@@ -541,4 +536,22 @@ void MSD::parse(const std::vector<std::string>& tokens, const std::vector<Group>
       PRINT_INPUT_ERROR("Unrecognized argument in compute_msd.\n");
     }
   }
+}
+
+void CorrelationHistory::Block::find_msd(int steps, int step)
+{
+  const size_t offset = ids.size() * step;
+  gpu_find_msd<<<steps, 128>>>(
+    ids.size(),
+    step,
+    frame[0].data() + offset,
+    frame[1].data() + offset,
+    frame[2].data() + offset,
+    frame[0].data(),
+    frame[1].data(),
+    frame[2].data(),
+    sum[0].data(),
+    sum[1].data(),
+    sum[2].data());
+  GPU_CHECK_KERNEL
 }

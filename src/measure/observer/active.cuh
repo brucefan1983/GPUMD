@@ -30,7 +30,8 @@ public:
     const std::vector<std::string>& tokens,
     const Atom& atom,
     const RunInput& run_input,
-    Potential_Evaluator& evaluator);
+    Potential_Evaluator& evaluator,
+    Force& force);
   void pre_run(
     const int number_of_steps,
     const double time_step,
@@ -68,10 +69,10 @@ private:
   FILE* exyz_file_ = nullptr;
   FILE* out_file_ = nullptr;
   std::vector<double> cpu_uncertainty_;
-  GPU_Vector<double> gpu_total_virial_;
-  GPU_Vector<double> mean_force_;
-  GPU_Vector<double> squared_force_deviation_sum_;
-  GPU_Vector<double> gpu_uncertainty_;
+  struct Statistics {
+    GPU_Vector<double> mean, deviation, uncertainty;
+  };
+  std::vector<Statistics> statistics_;
   Potential_Evaluator& evaluator_;
   std::vector<std::unique_ptr<Potential>> auxiliary_potentials_;
   void write_frame(const double global_time, const Box& box, Atom& atom, const double uncertainty);

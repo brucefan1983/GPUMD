@@ -116,6 +116,8 @@ Minimizer_FIRE_Replica::Minimizer_FIRE_Replica(
     scalar_result_(1),
     host_scalar_(1, 0.0)
 {
+  position_per_atom_temp_.resize(number_of_atoms * 3);
+  force_per_atom_temp_.resize(number_of_atoms * 3);
 }
 
 void Minimizer_FIRE_Replica::compute(Force&, Box&, Atom&, GPU_Vector<double>&, std::vector<Group>&)

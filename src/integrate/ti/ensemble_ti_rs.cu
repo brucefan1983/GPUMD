@@ -220,19 +220,17 @@ void Ensemble_TI_RS::close_output_file(const bool print_message)
 
 void Ensemble_TI_RS::scale_force(Atom& atom)
 {
-  int N = atom.number_of_atoms;
-  gpu_scale_force<<<(N - 1) / 128 + 1, 128>>>(
-    N,
-    lambda_,
-    atom.force_per_atom.data(),
-    atom.force_per_atom.data() + N,
-    atom.force_per_atom.data() + 2 * N,
-    atom.virial_per_atom.data(),
-    atom.virial_per_atom.data() + N,
-    atom.virial_per_atom.data() + N * 2,
-    atom.virial_per_atom.data() + N * 3,
-    atom.virial_per_atom.data() + N * 4,
-    atom.virial_per_atom.data() + N * 5);
+  for (int p = 0; p < partition_count(); ++p) {
+    Local local(multigpu_, p, atom);
+    const int N = local.atom.number_of_atoms;
+    if (!N)
+      continue;
+    double* f = local.atom.force_per_atom.data();
+    double* v = local.atom.virial_per_atom.data();
+    gpu_scale_force<<<(N - 1) / 128 + 1, 128, 0, local.stream>>>(
+      N, lambda_, f, f + N, f + 2 * N, v, v + N, v + 2 * N, v + 3 * N, v + 4 * N, v + 5 * N);
+    GPU_CHECK_KERNEL
+  }
 }
 
 void Ensemble_TI_RS::initialize_before_first_step(

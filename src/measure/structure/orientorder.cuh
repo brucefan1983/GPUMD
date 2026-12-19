@@ -16,7 +16,7 @@
 #pragma once
 #include "measure/action.cuh"
 #include "model/box.cuh"
-#include "utilities/gpu_scan.cuh"
+#include "structure_partition.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
@@ -63,6 +63,9 @@ public:
   void parse(const std::vector<std::string>& tokens);
 
 private:
+  void initialize_buffers(size_t n);
+  void compute_order(
+    Box& box, Structure_Cells& cells, const GPU_Vector<double>& position, double* values);
   int num_atoms_;
   FILE* fid_;
   std::string mode_ = "cutoff";
@@ -87,10 +90,7 @@ private:
   GPU_Vector<double> cglist_gpu_;
   GPU_Vector<double> qnarray_gpu_;
 
-  GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count_;
-  GPU_Vector<int> cell_count_sum_;
-  GPU_Vector<int> cell_contents_;
+  Structure_Cells cells_;
   GPU_Vector<int> NN_;
   GPU_Vector<int> NL_;
   GPU_Vector<double> NLD_; // Neighbor distance

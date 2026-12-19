@@ -91,6 +91,7 @@ public:
   double vol;
   const double kB = 8.617333262e-5;
   std::vector<double> thermo_cpu;
-  GPU_Vector<double> gpu_vsum;
-  GPU_Vector<double> gpu_v_backup;
+  void save_velocity(Atom& atom, bool restore);
+  std::vector<GPU_Vector<double>> gpu_vsum;
+  std::vector<GPU_Vector<double>> gpu_v_backup;
 };

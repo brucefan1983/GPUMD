@@ -144,18 +144,22 @@ void IC::pre_run(
     PRINT_INPUT_ERROR("No atoms found for the specified type.\n");
   }
 
-  type_atom_list_.resize(num_atoms_);
-  type_atom_list_.copy_from_host(temp_list.data());
-
+  if (multigpu_) {
+    history_.initialize(*multigpu_, num_correlation_steps_, temp_list);
+  } else {
+    type_atom_list_.resize(num_atoms_);
+    type_atom_list_.copy_from_host(temp_list.data());
+  }
   dt_in_natural_units_ = time_step * sample_interval_;
   dt_in_ps_ = dt_in_natural_units_ * TIME_UNIT_CONVERSION / 1000.0;
-  x_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
-  y_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
-  z_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
-  msdx_.resize(num_correlation_steps_, 0.0);
-  msdy_.resize(num_correlation_steps_, 0.0);
-  msdz_.resize(num_correlation_steps_, 0.0);
-
+  if (!multigpu_) {
+    x_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+    y_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+    z_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
+    msdx_.resize(num_correlation_steps_, 0.0);
+    msdy_.resize(num_correlation_steps_, 0.0);
+    msdz_.resize(num_correlation_steps_, 0.0);
+  }
   volume_ = box.get_volume();
   num_time_origins_ = 0;
 }
@@ -178,6 +182,13 @@ void IC::end_of_step(
 
   const int sample_step = step / sample_interval_;
   const int correlation_step = sample_step % num_correlation_steps_;
+  if (multigpu_) {
+    history_.sample_position(*multigpu_, sample_step);
+    if (sample_step >= num_correlation_steps_ - 1) {
+      ++num_time_origins_;
+    }
+    return;
+  }
   const size_t step_offset = static_cast<size_t>(correlation_step) * num_atoms_;
   const int number_of_atoms_total = atom.number_of_atoms;
 
@@ -216,9 +227,9 @@ void IC::write(const char* filename, const double temperature)
   std::vector<double> cpu_msdx(msdx_.size());
   std::vector<double> cpu_msdy(msdy_.size());
   std::vector<double> cpu_msdz(msdz_.size());
-  msdx_.copy_to_host(cpu_msdx.data());
-  msdy_.copy_to_host(cpu_msdy.data());
-  msdz_.copy_to_host(cpu_msdz.data());
+  history_.read(0, msdx_, cpu_msdx);
+  history_.read(1, msdy_, cpu_msdy);
+  history_.read(2, msdz_, cpu_msdz);
 
   std::vector<double> ic_x(num_correlation_steps_, 0.0);
   std::vector<double> ic_y(num_correlation_steps_, 0.0);

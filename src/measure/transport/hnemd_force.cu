@@ -19,6 +19,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "hnemd_force.cuh"
+#include "transport_buffer.cuh"
 #include "utilities/gpu_macro.cuh"
 
 static __global__ void gpu_add_hnemd_force(
@@ -104,7 +105,7 @@ gpu_correct_force(int N, double one_over_N, double* g_fx, double* g_fy, double* 
   }
 }
 
-void apply_hnemd_force(
+static void add_hnemd_force(
   const int number_of_atoms,
   const double fe_x,
   const double fe_y,
@@ -142,13 +143,62 @@ void apply_hnemd_force(
     force_per_atom.data() + 2 * number_of_atoms,
     force_sum.data());
   GPU_CHECK_KERNEL
+}
 
+static void correct_hnemd_force(
+  int number_of_atoms, int total, GPU_Vector<double>& force_per_atom, GPU_Vector<double>& force_sum)
+{
   gpu_correct_force<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
     number_of_atoms,
-    1.0 / number_of_atoms,
+    1.0 / total,
     force_per_atom.data(),
     force_per_atom.data() + number_of_atoms,
     force_per_atom.data() + 2 * number_of_atoms,
     force_sum.data());
   GPU_CHECK_KERNEL
+}
+
+void apply_hnemd_force(
+  const int number_of_atoms,
+  const double fe_x,
+  const double fe_y,
+  const double fe_z,
+  GPU_Vector<double>& virial_per_atom,
+  GPU_Vector<double>& force_per_atom,
+  GPU_Vector<double>& force_sum)
+{
+  add_hnemd_force(number_of_atoms, fe_x, fe_y, fe_z, virial_per_atom, force_per_atom, force_sum);
+  correct_hnemd_force(number_of_atoms, number_of_atoms, force_per_atom, force_sum);
+}
+
+void apply_hnemd_force(
+  MultiGPU& devices, double fe_x, double fe_y, double fe_z, TransportBuffer& force_sum)
+{
+  for (int p = 0; p < devices.number_of_partitions(); ++p) {
+    gpu_detail::Device_Guard guard(devices.device_id(p));
+    auto& local = devices.local_atom(p);
+    if (!local.number_of_atoms) {
+      force_sum[p].fill(0.0);
+      continue;
+    }
+    add_hnemd_force(
+      local.number_of_atoms,
+      fe_x,
+      fe_y,
+      fe_z,
+      local.virial_per_atom,
+      local.force_per_atom,
+      force_sum[p]);
+  }
+  std::vector<double> total;
+  force_sum.sum(total);
+  for (int p = 0; p < devices.number_of_partitions(); ++p) {
+    gpu_detail::Device_Guard guard(devices.device_id(p));
+    auto& local = devices.local_atom(p);
+    if (!local.number_of_atoms)
+      continue;
+    force_sum[p].copy_from_host(total.data());
+    correct_hnemd_force(
+      local.number_of_atoms, devices.number_of_atoms(), local.force_per_atom, force_sum[p]);
+  }
 }

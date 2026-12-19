@@ -24,6 +24,7 @@ Major contributors:
 
 #include "minimizer_fire.cuh"
 #include "model/atom.cuh"
+#include "multigpu/multigpu.cuh"
 #include "utilities/gpu_macro.cuh"
 
 namespace
@@ -119,27 +120,20 @@ void Minimizer_FIRE::compute(
   double next_dt;
   const int size = number_of_atoms_ * 3;
   int base = (number_of_steps_ >= 10) ? (number_of_steps_ / 10) : 1;
-  // create a velocity vector in GPU
-  GPU_Vector<double> v(size, 0);
-  GPU_Vector<double> temp1(size);
-  GPU_Vector<double> temp2(size);
+  auto* multigpu = force.multigpu();
+  const int workspace_size = multigpu ? 0 : size;
+  if (multigpu)
+    cpu_velocity_.assign(size, 0.0);
+  GPU_Vector<double> v(workspace_size, 0);
+  GPU_Vector<double> temp1(workspace_size);
+  GPU_Vector<double> temp2(workspace_size);
   GPU_Vector<double> dot_result(1);
 
   printf("\nEnergy minimization started.\n");
 
   for (int step = 0; step < number_of_steps_; ++step) {
-    force.compute(
-      atom.number_of_atoms,
-      box,
-      position_per_atom,
-      atom.type,
-      group,
-      atom.potential_per_atom,
-      atom.force_per_atom,
-      atom.virial_per_atom);
-    calculate_force_square_max(atom.force_per_atom);
+    evaluate(force, box, atom, position_per_atom, group);
     const double force_max = sqrt(cpu_force_square_max_[0]);
-    calculate_total_potential(atom.potential_per_atom);
 
     if (step == 0 || (step + 1) % base == 0 || force_max < force_tolerance_) {
       printf(
@@ -151,7 +145,7 @@ void Minimizer_FIRE::compute(
         break;
     }
 
-    P_ = dot(v, atom.force_per_atom, temp1, dot_result);
+    P_ = multigpu ? power() : dot(v, atom.force_per_atom, temp1, dot_result);
 
     if (P_ > 0) {
       if (N_neg_ > N_min_) {
@@ -166,11 +160,25 @@ void Minimizer_FIRE::compute(
       if (next_dt > dt_min_)
         dt_ = next_dt;
       alpha_ = alpha_start_;
-      // move position back
-      scalar_multiply(-0.5 * dt_, v, temp1);
-      vector_sum(position_per_atom, temp1, position_per_atom);
-      v.fill(0);
+      if (multigpu) {
+        for (int i = 0; i < size; ++i) {
+          cpu_position_[i] += -0.5 * dt_ * cpu_velocity_[i];
+          cpu_velocity_[i] = 0.0;
+        }
+      } else {
+        scalar_multiply(-0.5 * dt_, v, temp1);
+        vector_sum(position_per_atom, temp1, position_per_atom);
+        v.fill(0);
+      }
       N_neg_ = 0;
+    }
+
+    if (multigpu) {
+      update_velocity(dt_, m_, alpha_, 0.0);
+      for (int i = 0; i < size; ++i)
+        cpu_position_[i] += dt_ * cpu_velocity_[i];
+      multigpu->scatter(&Atom::position_per_atom, cpu_position_);
+      continue;
     }
 
     // md step

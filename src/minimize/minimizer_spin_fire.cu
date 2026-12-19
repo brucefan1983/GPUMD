@@ -442,6 +442,7 @@ void Minimizer_Spin_FIRE::compute(
   }
   // Force dispatch wraps its position buffer. Use a private copy to preserve the
   // caller's positions, periodic images and lattice velocities exactly.
+  position_per_atom_temp_.resize(3 * number_of_atoms_);
   position.copy_to_device(position_per_atom_temp_.data());
   initialize_radius<<<blocks, BLOCK>>>(n, atom.spin_per_atom.data(), radius.data());
   GPU_CHECK_KERNEL

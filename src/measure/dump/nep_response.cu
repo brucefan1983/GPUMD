@@ -21,7 +21,6 @@ Major contributors:
   Eric Lindgren: Dipole and polarizability prediction.
 ------------------------------------------------------------------------------*/
 
-#include "model/atom.cuh"
 #include "nep_response.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -35,19 +34,8 @@ Major contributors:
 
 #include "nep_response_small_box.cuh"
 
-NEP_Response::NEP_Response(const char* file_potential, const Atom& atom)
-  : num_atoms_(atom.number_of_atoms)
+NEP_Response::NEP_Response(const NEP_Model_File& model)
 {
-  std::ifstream input(file_potential);
-  if (!input.is_open()) {
-    const std::string error = "Cannot open potential file " + std::string(file_potential) + ".";
-    PRINT_INPUT_ERROR(error.c_str());
-  }
-  NEP_Model_File model;
-  std::string error;
-  if (!model.read(input, error) || !model.validate_md(error)) {
-    PRINT_INPUT_ERROR(error.c_str());
-  }
   if (model.name == "nep_dipole") {
     model_type_ = 1;
   } else if (model.name == "nep_polarizability") {
@@ -56,15 +44,6 @@ NEP_Response::NEP_Response(const char* file_potential, const Atom& atom)
     PRINT_INPUT_ERROR("NEP_Response requires model nep_dipole or nep_polarizability.");
   }
   paramb_.num_types = model.num_types;
-
-  const auto mapped_type = atom.map_types(model.elements);
-  for (const int t : mapped_type) {
-    if (t < 0) {
-      PRINT_INPUT_ERROR("There is atom in model.xyz that is not allowed in the response NEP.");
-    }
-  }
-  type_.resize(num_atoms_);
-  type_.copy_from_host(mapped_type.data());
 
   for (int n = 0; n < paramb_.num_types; ++n) {
     paramb_.rc_radial[n] = model.rc_radial[n];
@@ -95,6 +74,8 @@ NEP_Response::NEP_Response(const char* file_potential, const Atom& atom)
   annmb_.dim = model.layout.dim;
   paramb_.num_types_sq = paramb_.num_types * paramb_.num_types;
   annmb_.num_para = model.layout.number_of_variables;
+  if (is_polarizability())
+    annmb_.pol_offset = model.layout.number_of_variables_ann;
   paramb_.num_c_radial =
     paramb_.num_types_sq * (paramb_.n_max_radial + 1) * (paramb_.basis_size_radial + 1);
 
@@ -104,12 +85,25 @@ NEP_Response::NEP_Response(const char* file_potential, const Atom& atom)
   data_.parameters.copy_from_host(model.q_scaler.data(), model.q_scaler.size(), annmb_.num_para);
   update_potential(data_.parameters.data());
   annmb_.q_scaler = data_.parameters.data() + annmb_.num_para;
+}
+
+void NEP_Response::set_types(const std::vector<int>& type, bool distributed)
+{
+  if (type_.size() == type.size()) {
+    type_.copy_from_host(type.data());
+    return;
+  }
+  num_atoms_ = type.size();
+  type_.resize(num_atoms_);
+  type_.copy_from_host(type.data());
 
   data_.f12x.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_angular);
   data_.f12y.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_angular);
   data_.f12z.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_angular);
-  neighbor_error_.resize(1, {});
-  neighbor_.initialize(paramb_.rc_radial_max, num_atoms_, paramb_.MN_radial);
+  if (!distributed) {
+    neighbor_error_.resize(1, {});
+    neighbor_.initialize(paramb_.rc_radial_max, num_atoms_, paramb_.MN_radial);
+  }
   data_.NN_radial.resize(num_atoms_);
   data_.NL_radial.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_radial);
   data_.NN_angular.resize(num_atoms_);
@@ -140,22 +134,7 @@ void NEP_Response::update_potential(float* parameters)
     pointer += annmb_.num_neurons1;
   }
   annmb_.b1 = pointer;
-  pointer += 1;
-
-  if (is_polarizability()) {
-    for (int t = 0; t < paramb_.num_types; ++t) {
-      annmb_.w0_pol[t] = pointer;
-      pointer += annmb_.num_neurons1 * annmb_.dim;
-      annmb_.b0_pol[t] = pointer;
-      pointer += annmb_.num_neurons1;
-      annmb_.w1_pol[t] = pointer;
-      pointer += annmb_.num_neurons1;
-    }
-    annmb_.b1_pol = pointer;
-    pointer += 1;
-  }
-
-  annmb_.c_type_pair = pointer;
+  annmb_.c_type_pair = pointer + 1 + annmb_.pol_offset;
 }
 
 static __global__ void initialize_properties(
@@ -296,10 +275,10 @@ static __global__ void find_descriptor(
       apply_ann_one_layer(
         annmb.dim,
         annmb.num_neurons1,
-        annmb.w0_pol[t1],
-        annmb.b0_pol[t1],
-        annmb.w1_pol[t1],
-        annmb.b1_pol,
+        annmb.w0[t1] + annmb.pol_offset,
+        annmb.b0[t1] + annmb.pol_offset,
+        annmb.w1[t1] + annmb.pol_offset,
+        annmb.b1 + annmb.pol_offset,
         q,
         F,
         Fp);
@@ -659,15 +638,18 @@ static __global__ void find_properties_many_body_response(
   }
 }
 
-void NEP_Response::compute_large_box(Box& box, const GPU_Vector<double>& position)
+void NEP_Response::compute_large_box(
+  Box& box, const GPU_Vector<double>& position, MultiGPU::Partition* part)
 {
   const int N = type_.size();
   const int BLOCK_SIZE = 64;
   const int N1 = 0;
-  const int N2 = N;
+  const int N2 = part ? part->num_centers : N;
+  const int owned = part ? part->atom.number_of_atoms : N;
   const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
 
-  find_nep_neighbors_large_box(paramb_, N, box, type_, position, neighbor_, data_, neighbor_error_);
+  find_nep_measurement_neighbors(
+    paramb_, N, box, type_, position, neighbor_, data_, neighbor_error_, part, N2);
 
   const bool is_polarizability_model = is_polarizability();
   find_descriptor<<<grid_size, BLOCK_SIZE>>>(
@@ -698,7 +680,7 @@ void NEP_Response::compute_large_box(Box& box, const GPU_Vector<double>& positio
     annmb_,
     N,
     N1,
-    N2,
+    owned,
     box,
     data_.NN_radial.data(),
     data_.NL_radial.data(),
@@ -738,7 +720,7 @@ void NEP_Response::compute_large_box(Box& box, const GPU_Vector<double>& positio
     is_dipole_model,
     N,
     N1,
-    N2,
+    owned,
     box,
     data_.NN_angular.data(),
     data_.NL_angular.data(),
@@ -836,7 +818,8 @@ void NEP_Response::compute_small_box(Box& box, const GPU_Vector<double>& positio
   GPU_CHECK_KERNEL
 }
 
-const GPU_Vector<double>& NEP_Response::compute(Box& box, const GPU_Vector<double>& position)
+const GPU_Vector<double>&
+NEP_Response::compute(Box& box, const GPU_Vector<double>& position, MultiGPU::Partition* part)
 {
   const int N = type_.size();
   if (position.size() != 3 * static_cast<size_t>(N)) {
@@ -853,7 +836,7 @@ const GPU_Vector<double>& NEP_Response::compute(Box& box, const GPU_Vector<doubl
     virial_per_atom_.data());
   GPU_CHECK_KERNEL
 
-  const bool is_small_box = get_nep_expanded_box(N, paramb_.rc_radial_max, box, ebox_);
+  const bool is_small_box = !part && get_nep_expanded_box(N, paramb_.rc_radial_max, box, ebox_);
   if (is_small_box) {
     neighbor_.invalidate();
     const int current_num_atoms = type_.size();
@@ -870,8 +853,58 @@ const GPU_Vector<double>& NEP_Response::compute(Box& box, const GPU_Vector<doubl
 
     compute_small_box(box, position);
   } else {
-    compute_large_box(box, position);
+    compute_large_box(box, position, part);
   }
 
   return virial_per_atom_;
+}
+
+static __global__ void sum_response(int n, int stride, const double* response, double* sum)
+{
+  const int components[6] = {0, 1, 2, 3, 5, 7};
+  const int tid = threadIdx.x;
+  const size_t offset = static_cast<size_t>(components[blockIdx.x]) * stride;
+  double value = 0.0;
+  for (int i = tid; i < n; i += blockDim.x)
+    value += response[offset + i];
+
+  __shared__ double partial[1024];
+  partial[tid] = value;
+  __syncthreads();
+  for (int k = blockDim.x >> 1; k > 0; k >>= 1) {
+    if (tid < k)
+      partial[tid] += partial[tid + k];
+    __syncthreads();
+  }
+  if (tid == 0)
+    sum[blockIdx.x] = partial[0];
+}
+
+void Response_Measurement::sum(MultiGPU* gpu, Atom& atom, Box& box, std::vector<double>& total)
+{
+  if (gpu)
+    gpu->prepare_auxiliary(box, (*this)[0].cutoff());
+  const int count = gpu ? gpu->number_of_partitions() : 1;
+  sums_.resize(count);
+  std::fill(total.begin(), total.end(), 0.0);
+  for (int p = 0; p < count; ++p) {
+    auto* part = gpu ? &gpu->partition(p) : nullptr;
+    const int owned = part ? part->atom.number_of_atoms : atom.number_of_atoms;
+    if (!owned)
+      continue;
+    gpu_detail::Device_Guard guard(part ? part->device_id : 0, part != nullptr);
+    if (part)
+      prepare(p, *part);
+    const auto& position = part ? part->local_position : atom.position_per_atom;
+    const auto& response = (*this)[p].compute(box, position, part);
+    if (sums_[p].size() != total.size())
+      sums_[p].resize(total.size());
+    sum_response<<<total.size(), 1024>>>(
+      owned, part ? part->num_local : owned, response.data(), sums_[p].data());
+    GPU_CHECK_KERNEL
+    double local[6];
+    sums_[p].copy_to_host(local);
+    for (size_t d = 0; d < total.size(); ++d)
+      total[d] += local[d];
+  }
 }

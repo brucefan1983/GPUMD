@@ -32,7 +32,10 @@ class Ensemble_TI_Nep : public Ensemble_LAN
 {
 public:
   Ensemble_TI_Nep(
-    const std::vector<std::string>& tokens, const Atom& atom, const RunInput& run_input);
+    const std::vector<std::string>& tokens,
+    const Atom& atom,
+    const RunInput& run_input,
+    Force& force);
   ~Ensemble_TI_Nep(void) override;
 
   void finalize_run(const Atom& atom, const Box& box) override;
@@ -57,15 +60,8 @@ public:
 
   void find_thermo(
     const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo);
-  double get_pe_nep2(const int number_of_atoms);
-  void add_nep2_force(Atom& atom);
   void init(const int number_of_steps, const Atom& atom, const GPU_Vector<double>& thermo);
-  void find_lambda(
-    const int step,
-    const Box& box,
-    const std::vector<Group>& group,
-    Atom& atom,
-    GPU_Vector<double>& thermo);
+  void find_lambda(const int step, const int number_of_atoms);
   double switch_func(double t);
   double dswitch_func(double t);
 

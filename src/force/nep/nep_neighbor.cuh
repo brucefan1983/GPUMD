@@ -237,7 +237,11 @@ static __global__ void gpu_find_nep_neighbors_large_box(
     }
   }
 
-  error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
+  if (error != nullptr) {
+    error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
+  } else if (count_radial > paramb.MN_radial || count_angular > paramb.MN_angular) {
+    gpuTrap();
+  }
   g_NN_radial[n1] = count_radial;
   g_NN_angular[n1] = count_angular;
 }

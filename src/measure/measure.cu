@@ -96,7 +96,8 @@ bool Measure::parse_action(
   Atom& atom,
   Box& box,
   const std::string& first_potential_filename,
-  const RunInput& run_input)
+  const RunInput& run_input,
+  Force& force)
 {
   const int number_of_types = static_cast<int>(atom.type_symbols.size());
   if (tokens[0] == "dump_thermo") {
@@ -155,7 +156,7 @@ bool Measure::parse_action(
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "dump_observer") {
     std::unique_ptr<Action> action;
-    action.reset(new Dump_Observer(tokens, atom, run_input, get_potential_evaluator()));
+    action.reset(new Dump_Observer(tokens, atom, run_input, get_potential_evaluator(), force));
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "dump_shock_nemd") {
     std::unique_ptr<Action> action;
@@ -171,7 +172,7 @@ bool Measure::parse_action(
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "active") {
     std::unique_ptr<Action> action;
-    action.reset(new Active(tokens, atom, run_input, get_potential_evaluator()));
+    action.reset(new Active(tokens, atom, run_input, get_potential_evaluator(), force));
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "compute_extrapolation") {
     std::unique_ptr<Action> action;
@@ -523,6 +524,13 @@ void Measure::check_compatibility(
   }
 }
 
+void Measure::bind(MultiGPU& multigpu)
+{
+  multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
+  for (auto& action : actions_)
+    action->bind(multigpu);
+}
+
 void Measure::pre_run(
   const int number_of_steps,
   const double time_step,
@@ -536,6 +544,8 @@ void Measure::pre_run(
   check_compatibility(adaptive_time_step, integrate, group, force);
   for (auto& action : actions_) {
     action->pre_run(number_of_steps, time_step, integrate, group, atom, box, force);
+    if (multigpu_)
+      multigpu_->synchronize();
   }
 }
 
@@ -549,6 +559,8 @@ void Measure::setup_force(
 {
   for (auto& action : actions_) {
     action->setup_force(time_step, integrate, group, atom, box, force);
+    if (multigpu_)
+      multigpu_->synchronize();
   }
 }
 
@@ -557,6 +569,8 @@ void Measure::post_run(
 {
   for (auto& action : actions_) {
     action->post_run(number_of_steps, time_step, integrate, atom, box);
+    if (multigpu_)
+      multigpu_->synchronize();
   }
   actions_.clear();
   potential_evaluator_.reset();
@@ -576,6 +590,8 @@ void Measure::end_of_step(
   for (auto& action : actions_) {
     action->end_of_step(
       number_of_steps, step, global_time, integrate, group, atom, box, thermo, force);
+    if (multigpu_)
+      multigpu_->synchronize();
   }
 }
 
@@ -590,6 +606,8 @@ void Measure::post_integrate1(
 {
   for (auto& action : actions_) {
     action->post_integrate1(step, time_step, integrate, group, atom, box, force);
+    if (multigpu_)
+      multigpu_->synchronize();
   }
 }
 
@@ -605,6 +623,8 @@ void Measure::pre_force(
 {
   for (auto& action : actions_) {
     action->pre_force(number_of_steps, step, time_step, integrate, group, atom, box, force);
+    if (multigpu_)
+      multigpu_->synchronize();
   }
 }
 
@@ -619,5 +639,7 @@ void Measure::post_force(
 {
   for (auto& action : actions_) {
     action->post_force(step, time_step, integrate, group, atom, box, force);
+    if (multigpu_)
+      multigpu_->synchronize();
   }
 }

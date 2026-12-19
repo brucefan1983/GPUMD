@@ -34,7 +34,8 @@ void clear_force_properties(
   const int number_of_atoms,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom);
+  GPU_Vector<double>& virial_per_atom,
+  gpuStream_t stream = nullptr);
 
 void check_force_array_sizes(
   const int number_of_atoms,

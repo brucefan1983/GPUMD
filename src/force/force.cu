@@ -41,11 +41,12 @@ Major contributors:
 #include "force/lj/lj.cuh"
 #include "force/meam/meam.cuh"
 #include "force/molecular/molecular.cuh"
-#include "force/nep/nep_multigpu.cuh"
+#include "force/nep/nep.cuh"
 #include "force/reaxff/reaxff.cuh"
 #include "force/sw/sw.cuh"
 #include "force/tersoff/tersoff1988.cuh"
 #include "force/tersoff/tersoff1989.cuh"
+#include "multigpu/multigpu.cuh"
 #include "nep_spin/runtime.cuh"
 #include "potential.cuh"
 #include "single_potential.cuh"
@@ -54,6 +55,7 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
+#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -75,27 +77,6 @@ std::unique_ptr<Potential> Force::create_nep_potential(
     return spin_runtime_->create_potential(tokens, number_of_atoms);
   }
   if (model == "nep" || model == "nep_temperature") {
-    int num_gpus;
-    CHECK(gpuGetDeviceCount(&num_gpus));
-#ifdef ZHEYONG
-    num_gpus = 3;
-#endif
-    if (num_gpus != 1) {
-      int partition_direction = -1;
-      if (tokens.size() == 3) {
-        if (tokens[2] == "x") {
-          partition_direction = 0;
-        } else if (tokens[2] == "y") {
-          partition_direction = 1;
-        } else if (tokens[2] == "z") {
-          partition_direction = 2;
-        } else {
-          PRINT_INPUT_ERROR("partition direction for multi-GPU NEP can only be x or y or z.\n");
-        }
-      }
-      return std::make_unique<NEP_MULTIGPU>(
-        num_gpus, tokens[1].c_str(), number_of_atoms, partition_direction, run_input);
-    }
     single_gpu_nep_ = true;
   }
   return create_single_gpu_nep(model, tokens[1], number_of_atoms, run_input);
@@ -111,7 +92,7 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
   const RunInput& run_input)
 {
   const int num_param = tokens.size();
-  const int number_of_atoms = atom.number_of_atoms;
+  const int number_of_atoms = multigpu_ ? 1 : atom.number_of_atoms;
   std::unique_ptr<Potential> potential;
 
   if (strcmp(potential_name, "tersoff_1989") == 0) {
@@ -172,7 +153,8 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
       PRINT_INPUT_ERROR("potential should contain an ILP potential file and a NEP map file.\n");
     }
     FILE* fid_nep_map = my_fopen(tokens[2].c_str(), "r");
-    potential.reset(new ILP_NEP(fid_potential, fid_nep_map, num_types, number_of_atoms));
+    potential.reset(
+      new ILP_NEP(fid_potential, fid_nep_map, num_types, number_of_atoms, multigpu_ != nullptr));
     fclose(fid_nep_map);
   } else if (strcmp(potential_name, "tersoff_ilp") == 0) {
     if (num_param != 3) {
@@ -194,6 +176,19 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
   }
 
   return potential;
+}
+
+std::unique_ptr<Potential> Force::create_auxiliary_nep(
+  const std::string& model,
+  const std::string& filename,
+  int number_of_atoms,
+  const RunInput& run_input)
+{
+  if (!multigpu_)
+    return create_single_gpu_nep(model, filename, number_of_atoms, run_input);
+  if (model != "nep" && model != "nep_temperature")
+    PRINT_INPUT_ERROR("MultiGPU requires a short-range NEP energy model.");
+  return std::make_unique<NEP>(filename.c_str(), *multigpu_, run_input);
 }
 
 void Force::parse_potential(
@@ -226,7 +221,13 @@ void Force::parse_potential(
   const auto model = read_nep_model_if_present(tokens[1], atom);
   const bool is_nep = !model.empty();
   std::unique_ptr<Potential> potential;
-  if (is_nep) {
+  if (multigpu_ && multigpu_->initialized())
+    PRINT_INPUT_ERROR("All potentials must be specified before multi-GPU initialization.");
+  if (multigpu_ && is_nep) {
+    if (tokens.size() == 3)
+      multigpu_->set_direction(tokens[2]);
+    potential = create_auxiliary_nep(model, tokens[1], atom.number_of_atoms, run_input);
+  } else if (is_nep) {
     potential = create_nep_potential(tokens, model, atom.number_of_atoms, run_input);
   } else {
     FILE* fid_potential = my_fopen(tokens[1].c_str(), "r");
@@ -236,8 +237,41 @@ void Force::parse_potential(
       PRINT_INPUT_ERROR("reading error for potential file.");
     }
     const int num_types = get_number_of_types(fid_potential);
-    potential = create_non_nep_potential(
-      tokens, fid_potential, potential_name, num_types, box, atom, run_input);
+    if (multigpu_) {
+      const std::string name(potential_name);
+      use_labels_ = name == "nep_ilp" || name == "sw_ilp" || name == "tersoff_ilp";
+      if (
+        !use_labels_ && name != "lj" && name != "sw" && name != "tersoff_1988" &&
+        name != "tersoff_1989" && name != "eam_zhou_2004" && name != "eam_dai_2006" &&
+        name != "eam/alloy" && name != "adp" && name != "meam")
+        PRINT_INPUT_ERROR(("MultiGPU does not support potential " + name + ".").c_str());
+      if (run_input.contains("dftd3"))
+        PRINT_INPUT_ERROR("DFT-D3 requires a NEP potential.");
+      if (!use_labels_ && tokens.size() == 3)
+        multigpu_->set_direction(tokens[2]);
+    }
+    if (!multigpu_) {
+      potential = create_non_nep_potential(
+        tokens, fid_potential, potential_name, num_types, box, atom, run_input);
+    } else {
+      auto parameters = tokens;
+      if (!use_labels_)
+        parameters.resize(2);
+      fpos_t position;
+      if (fgetpos(fid_potential, &position))
+        PRINT_INPUT_ERROR("Cannot read potential file position.");
+      for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
+        gpu_detail::Device_Guard guard(multigpu_->device_id(p));
+        if (p && fsetpos(fid_potential, &position))
+          PRINT_INPUT_ERROR("Cannot restore potential file position.");
+        auto local = create_non_nep_potential(
+          parameters, fid_potential, potential_name, num_types, box, atom, run_input);
+        if (p == 0)
+          potential = std::move(local);
+        else
+          classical_.push_back(std::move(local));
+      }
+    }
     fclose(fid_potential);
   }
 
@@ -367,6 +401,84 @@ static __global__ void gpu_average_properties(
   }
 }
 
+void Force::bind(MultiGPU& multigpu)
+{
+  multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
+#ifdef GPUMD_WPE_ENABLED
+  if (multigpu_)
+    PRINT_INPUT_ERROR("MultiGPU does not support WPE.");
+#endif
+}
+
+void Force::initialize_partitions(const Box& box)
+{
+  if (!multigpu_ || multigpu_->initialized())
+    return;
+  if (potentials_.empty())
+    PRINT_INPUT_ERROR("A potential must be specified before the first run.");
+  double rc = 0.0;
+  for (const auto& potential : potentials_) {
+    rc = std::max(rc, potential->partition_cutoff());
+    if (!has_non_nep_)
+      neighbor_cutoff_ = std::max(neighbor_cutoff_, potential->rc);
+  }
+  multigpu_->initialize(box, rc);
+}
+
+void Force::compute_partitions(Box& box)
+{
+  auto& multigpu = *multigpu_;
+  multigpu.check_box(box);
+  multigpu.synchronize();
+  for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
+    auto& part = multigpu.partition(p);
+    auto& atom = part.atom;
+    const int n = atom.number_of_atoms;
+    if (n == 0) {
+      continue;
+    }
+    gpu_detail::Device_Guard guard(part.device_id);
+    double* position = atom.position_per_atom.data();
+    gpu_apply_pbc<<<(n - 1) / 128 + 1, 128, 0, part.stream.get()>>>(
+      n, box, position, position, atom.position_image.data());
+    GPU_CHECK_KERNEL
+  }
+  multigpu.migrate(box);
+  multigpu.update_ghosts(box, neighbor_cutoff_, has_non_nep_);
+  for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
+    auto& part = multigpu.partition(p);
+    auto& atom = part.atom;
+    if (atom.number_of_atoms == 0) {
+      continue;
+    }
+    gpu_detail::Device_Guard guard(part.device_id);
+    if (has_non_nep_) {
+      compute_classical(p, box);
+      continue;
+    }
+    clear_force_properties(
+      atom.number_of_atoms,
+      atom.potential_per_atom,
+      atom.force_per_atom,
+      atom.virial_per_atom,
+      part.stream.get());
+    for (auto& potential : potentials_) {
+      auto& nep = static_cast<NEP&>(*potential);
+      nep.compute_partition(p, part, box, temperature_);
+    }
+    if (potential_mode_ == PotentialMode::Average) {
+      gpu_average_properties<<<(atom.number_of_atoms - 1) / 128 + 1, 128, 0, part.stream.get()>>>(
+        atom.number_of_atoms,
+        atom.potential_per_atom.data(),
+        atom.force_per_atom.data(),
+        atom.virial_per_atom.data(),
+        static_cast<double>(potentials_.size()));
+      GPU_CHECK_KERNEL
+    }
+  }
+  multigpu.synchronize();
+}
+
 void Force::set_temperature_range(
   const double temperature1, const double temperature2, const int number_of_steps)
 {
@@ -489,6 +601,10 @@ void Force::compute(
 
 void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)
 {
+  if (multigpu_) {
+    compute_partitions(box);
+    return;
+  }
   const int number_of_atoms = atom.number_of_atoms;
   if (
     atom.position_image.size() != 0 &&

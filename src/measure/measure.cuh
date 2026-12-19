@@ -31,6 +31,7 @@ class RunInput;
 class Measure
 {
 public:
+  void bind(MultiGPU& multigpu);
   bool parse_action(
     const std::vector<std::string>& tokens,
     Integrate& integrate,
@@ -38,7 +39,8 @@ public:
     Atom& atom,
     Box& box,
     const std::string& first_potential_filename,
-    const RunInput& run_input);
+    const RunInput& run_input,
+    Force& force);
 
   void pre_run(
     const int number_of_steps,
@@ -101,6 +103,7 @@ public:
     Force& force);
 
 private:
+  MultiGPU* multigpu_ = nullptr;
   void check_compatibility(
     const bool adaptive_time_step,
     const Integrate& integrate,

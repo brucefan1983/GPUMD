@@ -931,7 +931,7 @@ void ILP_TMD_SW::compute(
   const float)
 {
   if (static_cast<size_t>(number_of_atoms) != ilp_data_.NN.size()) {
-    PRINT_INPUT_ERROR("ILP atom count changed after initialization.");
+    sw2_data_.initialize(ilp_data_, number_of_atoms, NNEI, rc, rc_sw_);
   }
   if (box.is_small_box(rc)) {
     PRINT_INPUT_ERROR("Cannot use small box for ILP-TMD-SW.");

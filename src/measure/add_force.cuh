@@ -43,6 +43,7 @@ public:
 
 private:
   void apply_force(const int md_step, std::vector<Group>& group, Atom& atom);
+  void apply_force(const int md_step, std::vector<Group>& group, Atom& atom, gpuStream_t stream);
 
   int table_length_ = 0;
   std::vector<double> force_table_;

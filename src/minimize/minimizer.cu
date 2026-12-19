@@ -20,11 +20,27 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "force/force.cuh"
 #include "minimizer.cuh"
+#include "multigpu/multigpu.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <algorithm>
+#include <cmath>
 
 namespace
 {
+
+double reduce(const std::vector<double>& values, const double* weights = nullptr)
+{
+  double partial[1024] = {};
+  for (size_t i = 0; i < values.size(); ++i)
+    partial[i % 1024] += weights ? values[i] * weights[i] : values[i];
+  for (int offset = 512; offset > 0; offset >>= 1) {
+    for (int i = 0; i < offset; ++i)
+      partial[i] += partial[i + offset];
+  }
+  return partial[0];
+}
 
 __global__ void gpu_calculate_total_potential(
   const int size,
@@ -111,13 +127,11 @@ __global__ void gpu_calculate_force_square_max(
 void Minimizer::calculate_total_potential(const GPU_Vector<double>& potential_per_atom)
 {
   const int size = potential_per_atom.size();
+  const auto& trial =
+    potential_per_atom_temp_.size() ? potential_per_atom_temp_ : potential_per_atom;
   const int number_of_rounds = (size - 1) / 1024 + 1;
   gpu_calculate_total_potential<<<1, 1024>>>(
-    size,
-    number_of_rounds,
-    potential_per_atom.data(),
-    potential_per_atom_temp_.data(),
-    total_potential_.data());
+    size, number_of_rounds, potential_per_atom.data(), trial.data(), total_potential_.data());
 
   total_potential_.copy_to_host(cpu_total_potential_.data());
 }
@@ -130,4 +144,48 @@ void Minimizer::calculate_force_square_max(const GPU_Vector<double>& force_per_a
     size, number_of_rounds, force_per_atom.data(), force_square_max_.data());
 
   force_square_max_.copy_to_host(cpu_force_square_max_.data());
+}
+
+void Minimizer::evaluate(
+  Force& force,
+  Box& box,
+  Atom& atom,
+  GPU_Vector<double>& position_per_atom,
+  std::vector<Group>& group)
+{
+  auto* multigpu = force.multigpu();
+  if (multigpu) {
+    force.compute(box, atom, group);
+    multigpu->gather(&Atom::position_per_atom, cpu_position_);
+    multigpu->gather(&Atom::force_per_atom, cpu_force_);
+    multigpu->gather(&Atom::potential_per_atom, cpu_energy_);
+    cpu_force_square_max_[0] = 0.0;
+    for (double f : cpu_force_)
+      cpu_force_square_max_[0] = std::max(cpu_force_square_max_[0], f * f);
+    cpu_total_potential_[0] = reduce(cpu_energy_);
+  } else {
+    force.compute(
+      atom.number_of_atoms,
+      box,
+      position_per_atom,
+      atom.type,
+      group,
+      atom.potential_per_atom,
+      atom.force_per_atom,
+      atom.virial_per_atom);
+    calculate_force_square_max(atom.force_per_atom);
+    calculate_total_potential(atom.potential_per_atom);
+  }
+}
+
+double Minimizer::power() const { return reduce(cpu_velocity_, cpu_force_.data()); }
+
+void Minimizer::update_velocity(double dt, double mass, double alpha, double threshold)
+{
+  const double f = sqrt(reduce(cpu_force_, cpu_force_.data()));
+  const double v = sqrt(reduce(cpu_velocity_, cpu_velocity_.data()));
+  double scale = f > threshold ? alpha * v / f : 0.0;
+  for (size_t i = 0; i < cpu_velocity_.size(); ++i)
+    cpu_velocity_[i] =
+      (1 - alpha) * (cpu_velocity_[i] + dt / mass * cpu_force_[i]) + scale * cpu_force_[i];
 }

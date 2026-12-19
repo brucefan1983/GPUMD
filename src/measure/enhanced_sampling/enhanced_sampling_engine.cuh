@@ -16,6 +16,7 @@
 #pragma once
 #include "enhanced_sampling_bias.cuh"
 #include "enhanced_sampling_cv.cuh"
+#include "measure/transport/transport_buffer.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <cstdio>
 #include <map>
@@ -46,7 +47,7 @@ public:
   int get_number_of_cvs() const;
   int get_number_of_biases() const;
 
-  void prepare(const int number_of_atoms);
+  void prepare(const int number_of_atoms, MultiGPU* multigpu = nullptr);
   void calculate(const Box& box, Atom& atom, const bool collect_output_energy);
   void check();
 
@@ -54,6 +55,13 @@ public:
   void write_output(FILE* fid, const int step);
 
 private:
+  MultiGPU* multigpu_ = nullptr;
+  std::vector<int> ids_;
+  GPU_Vector<double> position_, force_, virial_;
+  TransportBuffer energies_;
+  void collect_positions();
+  void apply_changes(GPU_Vector<double> Atom::* field, GPU_Vector<double>& changes);
+  void distribute_bias(bool collect_output_energy);
   int number_of_atoms_;
   std::vector<std::unique_ptr<EnhancedSamplingCV>> cvs_;
   std::vector<std::unique_ptr<EnhancedSamplingBias>> biases_;

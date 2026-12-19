@@ -70,10 +70,11 @@ private:
 
   std::vector<double> cpu_group_sum_;
   std::vector<double> cpu_group_sum_ave_;
-  GPU_Vector<double> gpu_group_sum_;
-  GPU_Vector<double> gpu_per_atom_x_;
-  GPU_Vector<double> gpu_per_atom_y_;
-  GPU_Vector<double> gpu_per_atom_z_;
+  struct Workspace {
+    GPU_Vector<double> sum, x, y, z;
+  };
+  std::vector<Workspace> work_;
+  void sample(Atom& atom, const std::vector<Group>& group, Workspace& work, gpuStream_t stream);
 
   int number_of_scalars_ = 0;
 

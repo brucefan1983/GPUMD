@@ -23,7 +23,6 @@ Major contributors:
   Shuning Pan: NEP extrapolation grades.
 ------------------------------------------------------------------------------*/
 
-#include "model/atom.cuh"
 #include "nep_extrapolation.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -220,33 +219,13 @@ static __global__ void find_descriptor(
   }
 }
 
-NEP_Extrapolation::NEP_Extrapolation(const char* file_potential, const Atom& atom)
-  : num_atoms_(atom.number_of_atoms)
+NEP_Extrapolation::NEP_Extrapolation(const NEP_Model_File& model)
 {
-  std::ifstream input(file_potential);
-  if (!input.is_open()) {
-    const std::string error = "Cannot open potential file " + std::string(file_potential) + ".";
-    PRINT_INPUT_ERROR(error.c_str());
-  }
-  NEP_Model_File model;
-  std::string error;
-  if (!model.read(input, error) || !model.validate_md(error)) {
-    PRINT_INPUT_ERROR(error.c_str());
-  }
   if (model.name != "nep" && model.name != "nep_dipole" && model.name != "nep_polarizability") {
     PRINT_INPUT_ERROR(
       "compute_extrapolation supports model nep, nep_dipole or nep_polarizability.");
   }
   paramb_.num_types = model.num_types;
-
-  const auto mapped_type = atom.map_types(model.elements);
-  for (const int t : mapped_type) {
-    if (t < 0) {
-      PRINT_INPUT_ERROR("There is atom in model.xyz that is not allowed in the extrapolation NEP.");
-    }
-  }
-  type_.resize(num_atoms_);
-  type_.copy_from_host(mapped_type.data());
 
   for (int n = 0; n < paramb_.num_types; ++n) {
     paramb_.rc_radial[n] = model.rc_radial[n];
@@ -285,9 +264,23 @@ NEP_Extrapolation::NEP_Extrapolation(const char* file_potential, const Atom& ato
   data_.parameters.copy_from_host(model.q_scaler.data(), model.q_scaler.size(), annmb_.num_para);
   update_potential(data_.parameters.data());
   annmb_.q_scaler = data_.parameters.data() + annmb_.num_para;
+  B_size_per_atom_ = annmb_.num_neurons1 * (annmb_.dim + 2);
+}
 
-  neighbor_error_.resize(1, {});
-  neighbor_.initialize(paramb_.rc_radial_max, num_atoms_, paramb_.MN_radial);
+void NEP_Extrapolation::set_types(const std::vector<int>& type, bool distributed)
+{
+  if (type_.size() == type.size()) {
+    type_.copy_from_host(type.data());
+    return;
+  }
+  num_atoms_ = type.size();
+  type_.resize(num_atoms_);
+  type_.copy_from_host(type.data());
+
+  if (!distributed) {
+    neighbor_error_.resize(1, {});
+    neighbor_.initialize(paramb_.rc_radial_max, num_atoms_, paramb_.MN_radial);
+  }
   data_.NN_radial.resize(num_atoms_);
   data_.NL_radial.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_radial);
   data_.NN_angular.resize(num_atoms_);
@@ -298,7 +291,6 @@ NEP_Extrapolation::NEP_Extrapolation(const char* file_potential, const Atom& ato
     ((paramb_.L_max + 1) * (paramb_.L_max + 1) - 1));
 
   potential_per_atom_.resize(num_atoms_);
-  B_size_per_atom_ = annmb_.num_neurons1 * (annmb_.dim + 2);
   B_projection_.resize(static_cast<size_t>(num_atoms_) * B_size_per_atom_);
 }
 
@@ -317,20 +309,23 @@ void NEP_Extrapolation::update_potential(float* parameters)
   annmb_.c_type_pair = parameters + annmb_.num_para_ann;
 }
 
-void NEP_Extrapolation::compute_large_box(Box& box, const GPU_Vector<double>& position)
+void NEP_Extrapolation::compute_large_box(
+  Box& box, const GPU_Vector<double>& position, MultiGPU::Partition* part)
 {
   const int BLOCK_SIZE = 64;
   const int N = num_atoms_;
-  const int grid_size = (N - 1) / BLOCK_SIZE + 1;
+  const int N2 = part ? part->atom.number_of_atoms : N;
+  const int grid_size = (N2 - 1) / BLOCK_SIZE + 1;
 
-  find_nep_neighbors_large_box(paramb_, N, box, type_, position, neighbor_, data_, neighbor_error_);
+  find_nep_measurement_neighbors(
+    paramb_, N, box, type_, position, neighbor_, data_, neighbor_error_, part, N2);
 
   find_descriptor<<<grid_size, BLOCK_SIZE>>>(
     paramb_,
     annmb_,
     N,
     0,
-    N,
+    N2,
     box,
     data_.NN_radial.data(),
     data_.NL_radial.data(),
@@ -385,11 +380,13 @@ void NEP_Extrapolation::compute_small_box(Box& box, const GPU_Vector<double>& po
   GPU_CHECK_KERNEL
 }
 
-void NEP_Extrapolation::compute(Box& box, const GPU_Vector<double>& position)
+void NEP_Extrapolation::compute(
+  Box& box, const GPU_Vector<double>& position, MultiGPU::Partition* part)
 {
   potential_per_atom_.fill(0.0);
 
-  const bool is_small_box = get_nep_expanded_box(num_atoms_, paramb_.rc_radial_max, box, ebox_);
+  const bool is_small_box =
+    !part && get_nep_expanded_box(num_atoms_, paramb_.rc_radial_max, box, ebox_);
   if (is_small_box) {
     neighbor_.invalidate();
     if (small_box_data_.NN_radial.size() != static_cast<size_t>(num_atoms_)) {
@@ -402,6 +399,6 @@ void NEP_Extrapolation::compute(Box& box, const GPU_Vector<double>& position)
     }
     compute_small_box(box, position);
   } else {
-    compute_large_box(box, position);
+    compute_large_box(box, position, part);
   }
 }

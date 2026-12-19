@@ -24,6 +24,7 @@ Major contributors:
 #include "dump_restart.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
+#include "multigpu/multigpu.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -61,35 +62,11 @@ void Dump_Restart::pre_run(
   }
 }
 
-void Dump_Restart::end_of_step(
-  const int,
-  const int step,
-  const double,
-  Integrate&,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  GPU_Vector<double>&,
-  Force&)
+static void write_restart(const Atom& atom, const Box& box, const std::vector<Group>& group)
 {
-  if (!dump_)
-    return;
-  if ((step + 1) % dump_interval_ != 0)
-    return;
-
   FILE* fid = my_fopen("restart.xyz", "w");
 
   const int number_of_atoms = atom.number_of_atoms;
-
-  atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
-  atom.velocity_per_atom.copy_to_host(atom.cpu_velocity_per_atom.data());
-  if (atom.has_spin) {
-    atom.spin_per_atom.copy_to_host(atom.cpu_spin_per_atom.data());
-    if (atom.spin_velocity_initialized) {
-      atom.spin_velocity_per_atom.copy_to_host(atom.cpu_spin_velocity_per_atom.data());
-    }
-  }
-
   fprintf(fid, "%d\n", number_of_atoms);
 
   fprintf(
@@ -161,6 +138,38 @@ void Dump_Restart::end_of_step(
 
   fflush(fid);
   fclose(fid);
+}
+
+void Dump_Restart::end_of_step(
+  const int,
+  const int step,
+  const double,
+  Integrate&,
+  std::vector<Group>& group,
+  Atom& atom,
+  Box& box,
+  GPU_Vector<double>&,
+  Force&)
+{
+  if (!dump_)
+    return;
+  if ((step + 1) % dump_interval_ != 0)
+    return;
+
+  if (multigpu_) {
+    multigpu_->gather(&Atom::position_per_atom, atom.cpu_position_per_atom);
+    multigpu_->gather(&Atom::velocity_per_atom, atom.cpu_velocity_per_atom);
+  } else {
+    atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
+    atom.velocity_per_atom.copy_to_host(atom.cpu_velocity_per_atom.data());
+  }
+  if (atom.has_spin) {
+    atom.spin_per_atom.copy_to_host(atom.cpu_spin_per_atom.data());
+    if (atom.spin_velocity_initialized) {
+      atom.spin_velocity_per_atom.copy_to_host(atom.cpu_spin_velocity_per_atom.data());
+    }
+  }
+  write_restart(atom, box, group);
 }
 
 void Dump_Restart::post_run(const int, const double, Integrate&, Atom&, Box&)

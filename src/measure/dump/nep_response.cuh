@@ -15,11 +15,11 @@
 
 #pragma once
 #include "force/nep/nep_neighbor.cuh"
+#include "measure/observer/nep_measurement.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
-
-class Atom;
+#include <vector>
 
 class NEP_Response
 {
@@ -57,18 +57,22 @@ public:
     const float* w1[NUM_ELEMENTS];
     const float* b1;
     const float* c_type_pair;
-    const float* w0_pol[10];
-    const float* b0_pol[10];
-    const float* w1_pol[10];
-    const float* b1_pol;
+    int pol_offset = 0;
     const float* q_scaler;
   };
 
-  NEP_Response(const char* file_potential, const Atom& atom);
+  explicit NEP_Response(const NEP_Model_File& model);
+  static const char* type_error()
+  {
+    return "There is atom in model.xyz that is not allowed in the response NEP.";
+  }
+  void set_types(const std::vector<int>& type, bool distributed);
+  double cutoff() const { return paramb_.rc_radial_max; }
   bool is_dipole() const;
   bool is_polarizability() const;
 
-  const GPU_Vector<double>& compute(Box& box, const GPU_Vector<double>& position);
+  const GPU_Vector<double>&
+  compute(Box& box, const GPU_Vector<double>& position, MultiGPU::Partition* part);
 
 private:
   struct Data {
@@ -105,6 +109,15 @@ private:
   int num_atoms_ = 0;
 
   void update_potential(float* parameters);
-  void compute_large_box(Box& box, const GPU_Vector<double>& position);
+  void compute_large_box(Box& box, const GPU_Vector<double>& position, MultiGPU::Partition* part);
   void compute_small_box(Box& box, const GPU_Vector<double>& position);
+};
+
+class Response_Measurement : public NEP_Measurement<NEP_Response>
+{
+public:
+  void sum(MultiGPU* gpu, Atom& atom, Box& box, std::vector<double>& total);
+
+private:
+  std::vector<GPU_Vector<double>> sums_;
 };

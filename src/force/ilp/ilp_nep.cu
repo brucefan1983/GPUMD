@@ -57,7 +57,8 @@ static inline bool check_sublayer(const char* element)
          strcmp(element, "W") == 0 || strcmp(element, "Te") == 0;
 }
 
-ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
+ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms, bool distributed)
+  : distributed_(distributed)
 {
   // read ILP elements
   printf("Use %d-element ILP potential with elements:\n", num_types);
@@ -330,30 +331,12 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
   type_map_.copy_from_host(type_map_cpu_.data());
 
   // initialize ilp neighbor lists and some temp vectors
-  const int capacity =
-    std::max({max_MN_radial_, max_MN_angular_, max_dim_, (max_n_max_angular_ + 1) * NUM_OF_ABC});
-  if (static_cast<size_t>(num_atoms) * capacity > std::numeric_limits<int>::max()) {
-    PRINT_INPUT_ERROR("ILP-NEP neighbor arrays exceed the integer index range.");
-  }
-  ilp_data_.initialize(num_atoms, MAX_ILP_NEIGHBOR_TMD, rc);
+  resize_workspace(num_atoms);
+  neighbor_error_.resize(1, {});
 
   // init constant cutoff coeff
   float h_tap_coeff[8] = {1.0f, 0.0f, 0.0f, 0.0f, -35.0f, 84.0f, -70.0f, 20.0f};
   CHECK(gpuMemcpyToSymbol(Tap_coeff, h_tap_coeff, 8 * sizeof(float)));
-
-  // initialize nep neighbor lists
-  neighbor_error_.resize(1, {});
-  nep_data_.f12x.resize(num_atoms * max_MN_angular_);
-  nep_data_.f12y.resize(num_atoms * max_MN_angular_);
-  nep_data_.f12z.resize(num_atoms * max_MN_angular_);
-  nep_data_.NN_radial.resize(num_atoms);
-  nep_data_.NL_radial.resize(num_atoms * max_MN_radial_);
-  nep_data_.NN_angular.resize(num_atoms);
-  nep_data_.NL_angular.resize(num_atoms * max_MN_angular_);
-  nep_data_.Fp.resize(num_atoms * max_dim_);
-  nep_data_.sum_fxyz.resize(num_atoms * (max_n_max_angular_ + 1) * NUM_OF_ABC);
-  nep_data_.cpu_NN_radial.resize(num_atoms);
-  nep_data_.cpu_NN_angular.resize(num_atoms);
 
   energy_reference_.resize(reference.size());
   energy_reference_.copy_from_host(reference.data());
@@ -506,6 +489,30 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
 
 ILP_NEP::~ILP_NEP() = default;
 
+void ILP_NEP::resize_workspace(int num_atoms)
+{
+  const int capacity =
+    std::max({max_MN_radial_, max_MN_angular_, max_dim_, (max_n_max_angular_ + 1) * NUM_OF_ABC});
+  if (static_cast<size_t>(num_atoms) * capacity > std::numeric_limits<int>::max()) {
+    PRINT_INPUT_ERROR("ILP-NEP neighbor arrays exceed the integer index range.");
+  }
+  ilp_data_.initialize(num_atoms, MAX_ILP_NEIGHBOR_TMD, rc);
+
+  nep_data_.f12x.resize(num_atoms * max_MN_angular_);
+  nep_data_.f12y.resize(num_atoms * max_MN_angular_);
+  nep_data_.f12z.resize(num_atoms * max_MN_angular_);
+  nep_data_.NN_radial.resize(num_atoms);
+  nep_data_.NL_radial.resize(num_atoms * max_MN_radial_);
+  nep_data_.NN_angular.resize(num_atoms);
+  nep_data_.NL_angular.resize(num_atoms * max_MN_angular_);
+  nep_data_.Fp.resize(num_atoms * max_dim_);
+  nep_data_.sum_fxyz.resize(num_atoms * (max_n_max_angular_ + 1) * NUM_OF_ABC);
+  if (!distributed_) {
+    nep_data_.cpu_NN_radial.resize(num_atoms);
+    nep_data_.cpu_NN_angular.resize(num_atoms);
+  }
+}
+
 static __device__ __forceinline__ float calc_Tap(const float r_ij, const float Rcutinv)
 {
   float Tap, r;
@@ -565,6 +572,7 @@ static __global__ void filter_ilp_nep_neighbors(
   const float ilp_cutoff_square,
   const int ilp_capacity,
   int total_types,
+  bool distributed,
   ILP_NEP_Status* status)
 {
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
@@ -619,8 +627,14 @@ static __global__ void filter_ilp_nep_neighbors(
         }
       }
     }
-    status->nep.check_counts(
-      n1, nep_count_radial, nep_count_angular, radial_capacity, angular_capacity);
+    if (distributed) {
+      if (nep_count_radial > radial_capacity || nep_count_angular > angular_capacity) {
+        gpuTrap();
+      }
+    } else {
+      status->nep.check_counts(
+        n1, nep_count_radial, nep_count_angular, radial_capacity, angular_capacity);
+    }
     if (ilp_count_diff > ilp_capacity) {
       atomicMax(&status->ilp.inter, ilp_count_diff);
     }
@@ -2012,7 +2026,7 @@ void ILP_NEP::compute(
   const float)
 {
   if (static_cast<size_t>(number_of_atoms) != ilp_data_.NN.size()) {
-    PRINT_INPUT_ERROR("ILP atom count changed after initialization.");
+    resize_workspace(number_of_atoms);
   }
   if (box.is_small_box(rc)) {
     PRINT_INPUT_ERROR("Cannot use small box for ILP-NEP.");
@@ -2064,6 +2078,7 @@ void ILP_NEP::compute(
       float(rc) * float(rc),
       ilp_data_.NL.size() / number_of_atoms,
       total_types,
+      distributed_,
       status);
     GPU_CHECK_KERNEL
     ilp_data_.find_normal_neighbors(
@@ -2179,7 +2194,7 @@ void ILP_NEP::compute(
   const int grid_size_nep = (number_of_atoms - 1) / BLOCK_SIZE_NEP + 1;
 
   static int num_calls_n = 0;
-  if (num_calls_n++ % 1000 == 0) {
+  if (!distributed_ && num_calls_n++ % 1000 == 0) {
     nep_data_.NN_radial.copy_to_host(nep_data_.cpu_NN_radial.data());
     nep_data_.NN_angular.copy_to_host(nep_data_.cpu_NN_angular.data());
     int radial_actual = 0;

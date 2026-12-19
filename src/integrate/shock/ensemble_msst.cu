@@ -175,7 +175,6 @@ Ensemble_MSST::Ensemble_MSST(const std::vector<std::string>& tokens)
     mu);
   vs *= 0.01;
   vs *= TIME_UNIT_CONVERSION;
-  gpu_vsum.resize(1);
 }
 
 void Ensemble_MSST::find_thermo(
@@ -202,7 +201,12 @@ void Ensemble_MSST::init(
   N = atom.number_of_atoms;
   dthalf = initial_time_step / 2;
   thermo_cpu.resize(thermo.size());
-  gpu_v_backup.resize(atom.cpu_velocity_per_atom.size());
+  gpu_vsum.resize(partition_count());
+  gpu_v_backup.resize(partition_count());
+  for (int p = 0; p < partition_count(); ++p) {
+    Local local(multigpu_, p, atom);
+    gpu_vsum[p].resize(1);
+  }
   find_thermo(box, group, atom, thermo);
   if (!v0_given)
     v0 = vol;
@@ -225,7 +229,31 @@ void Ensemble_MSST::init(
 
 void Ensemble_MSST::get_vsum(const Atom& atom)
 {
-  gpu_get_vsum<<<1, 1024>>>(N, atom.velocity_per_atom.data(), gpu_vsum.data());
+  if (!multigpu_) {
+    gpu_get_vsum<<<1, 1024>>>(N, atom.velocity_per_atom.data(), gpu_vsum[0].data());
+    GPU_CHECK_KERNEL
+    return;
+  }
+  auto& multi = *multigpu_;
+  double total = 0;
+  for (int p = 0; p < multi.number_of_partitions(); ++p) {
+    auto& part = multi.partition(p);
+    if (!part.atom.number_of_atoms)
+      continue;
+    gpu_detail::Device_Guard guard(part.device_id);
+    gpu_get_vsum<<<1, 1024, 0, part.stream.get()>>>(
+      part.atom.number_of_atoms, part.atom.velocity_per_atom.data(), gpu_vsum[p].data());
+    GPU_CHECK_KERNEL
+    part.stream.synchronize();
+    double local;
+    gpu_vsum[p].copy_to_host(&local);
+    total += local;
+  }
+  for (int p = 0; p < multi.number_of_partitions(); ++p) {
+    gpu_detail::Device_Guard guard(multi.device_id(p));
+    gpu_vsum[p].copy_from_host(&total);
+    CHECK(gpuStreamSynchronize(nullptr));
+  }
 }
 
 void Ensemble_MSST::remap(const double dilation, Box& box, Atom& atom)
@@ -233,12 +261,18 @@ void Ensemble_MSST::remap(const double dilation, Box& box, Atom& atom)
   box.cpu_h[shock_direction * 4] *= dilation;
   box.get_inverse();
 
-  gpu_remap<<<(N - 1) / 128 + 1, 128>>>(
-    N,
-    dilation,
-    atom.position_per_atom.data() + shock_direction * N,
-    atom.velocity_per_atom.data() + shock_direction * N);
-  GPU_CHECK_KERNEL
+  for (int p = 0; p < partition_count(); ++p) {
+    Local local(multigpu_, p, atom);
+    const int n = local.atom.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_remap<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
+      n,
+      dilation,
+      local.atom.position_per_atom.data() + shock_direction * n,
+      local.atom.velocity_per_atom.data() + shock_direction * n);
+    GPU_CHECK_KERNEL
+  }
 }
 
 void Ensemble_MSST::get_conserved(
@@ -283,17 +317,24 @@ void Ensemble_MSST::get_omega()
 void Ensemble_MSST::msst_v(Atom& atom)
 {
   // propagate particle velocities 1/2 step
-  gpu_msst_v<<<(N - 1) / 128 + 1, 128>>>(
-    N,
-    atom.force_per_atom.data(),
-    atom.velocity_per_atom.data(),
-    atom.mass.data(),
-    mu,
-    shock_direction,
-    omega,
-    gpu_vsum.data(),
-    vol,
-    dthalf);
+  for (int p = 0; p < partition_count(); ++p) {
+    Local local(multigpu_, p, atom);
+    const int n = local.atom.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_msst_v<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
+      n,
+      local.atom.force_per_atom.data(),
+      local.atom.velocity_per_atom.data(),
+      local.atom.mass.data(),
+      mu,
+      shock_direction,
+      omega,
+      gpu_vsum[p].data(),
+      vol,
+      dthalf);
+    GPU_CHECK_KERNEL
+  }
 }
 
 void Ensemble_MSST::initialize_run(const double time_step, Atom&, Box&, const std::vector<Group>&)
@@ -312,6 +353,24 @@ void Ensemble_MSST::initialize_before_first_step(
   init(box, group, atom, thermo);
 }
 
+void Ensemble_MSST::save_velocity(Atom& atom, bool restore)
+{
+  for (int p = 0; p < partition_count(); ++p) {
+    Local local(multigpu_, p, atom);
+    auto& v = local.atom.velocity_per_atom;
+    if (!v.size())
+      continue;
+    auto& backup = gpu_v_backup[p];
+    if (backup.size() != v.size())
+      backup.resize(v.size());
+    if (restore) {
+      v.copy_from_device_async(backup.data(), local.stream);
+    } else {
+      backup.copy_from_device_async(v.data(), local.stream);
+    }
+  }
+}
+
 void Ensemble_MSST::compute1(
   const double,
   const int step,
@@ -325,22 +384,14 @@ void Ensemble_MSST::compute1(
   get_omega();
 
   get_vsum(atom);
-  CHECK(gpuMemcpy(
-    gpu_v_backup.data(),
-    atom.velocity_per_atom.data(),
-    sizeof(double) * gpu_v_backup.size(),
-    gpuMemcpyDeviceToDevice));
+  save_velocity(atom, false);
 
   // propagate velocity sum 1/2 step by temporarily propagating the velocities
   msst_v(atom);
   get_vsum(atom);
 
   // reset the velocities
-  CHECK(gpuMemcpy(
-    atom.velocity_per_atom.data(),
-    gpu_v_backup.data(),
-    sizeof(double) * gpu_v_backup.size(),
-    gpuMemcpyDeviceToDevice));
+  save_velocity(atom, true);
 
   // propagate velocities 1/2 step using the new velocity sum
   msst_v(atom);

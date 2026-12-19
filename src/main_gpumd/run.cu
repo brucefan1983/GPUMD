@@ -22,6 +22,7 @@ Major contributors:
 
 #include "cohesive.cuh"
 #include "force/force.cuh"
+#include "force/single_potential.cuh"
 #include "integrate/ensemble.cuh"
 #include "integrate/integrate.cuh"
 #include "measure/measure.cuh"
@@ -38,8 +39,89 @@ Major contributors:
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
 #include "velocity.cuh"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
+
+static void check_distributed_command(const std::vector<std::string>& tokens)
+{
+  const auto& key = tokens[0];
+  if (key == "ensemble" && tokens.size() >= 2) {
+    for (const char* name :
+         {"nve",         "nvt_ber",       "nvt_bdp",        "nvt_nhc",     "nvt_lan",   "nvt_bao",
+          "npt_ber",     "npt_scr",       "nvt_mttk",       "npt_mttk",    "nph_mttk",  "heat_lan",
+          "heat_bdp",    "heat_nhc",      "heat_nhc_power", "heat_hybrid", "msst",      "nphug",
+          "wall_piston", "wall_harmonic", "wall_mirror",    "ti",          "ti_spring", "ti_as",
+          "ti_rs",       "ti_liquid",     "ti_nep",         "nvt_qtb",     "npt_qtb",   "ttm",
+          "heat_ttm"}) {
+      if (tokens[1] == name)
+        return;
+    }
+    PRINT_INPUT_ERROR(("MultiGPU does not support ensemble " + tokens[1] + ".").c_str());
+  }
+  for (const char* name :
+       {"potential",
+        "potential_mode",
+        "dftd3",
+        "dump_cg",
+        "compute_react_count",
+        "enhanced_sampling",
+        "plumed",
+        "active",
+        "dump_observer",
+        "compute_extrapolation",
+        "dump_dipole",
+        "dump_polarizability",
+        "compute_gkma",
+        "compute_hnema",
+        "velocity",
+        "velocity_ramp",
+        "correct_velocity",
+        "ensemble",
+        "fix",
+        "move",
+        "minimize",
+        "run",
+        "time_step",
+        "change_box",
+        "deform",
+        "dump_thermo",
+        "dump_restart",
+        "dump_xyz",
+        "dump_netcdf",
+        "dump_shock_nemd",
+        "compute",
+        "compute_chunk",
+        "compute_cmass",
+        "compute_ic",
+        "compute_dos",
+        "compute_sdc",
+        "compute_msd",
+        "compute_hac",
+        "compute_hnemd",
+        "compute_hnemdec",
+        "compute_shc",
+        "compute_viscosity",
+        "compute_rdf",
+        "compute_adf",
+        "compute_angular_rdf",
+        "compute_sro",
+        "compute_cna",
+        "compute_orientorder",
+        "compute_cluster",
+        "compute_xrd",
+        "add_force",
+        "add_random_force",
+        "add_spring",
+        "add_indenter",
+        "add_efield",
+        "electron_stop"}) {
+    if (key == name)
+      return;
+  }
+  PRINT_INPUT_ERROR(("MultiGPU does not support " + key + ".").c_str());
+}
 
 static __global__ void gpu_find_largest_v2(
   int N, int number_of_rounds, double* g_vx, double* g_vy, double* g_vz, double* g_v2_max)
@@ -81,7 +163,8 @@ static void calculate_time_step(
   double max_distance_per_step,
   GPU_Vector<double>& velocity_per_atom,
   double initial_time_step,
-  double& time_step)
+  double& time_step,
+  gpuStream_t stream = nullptr)
 {
   if (max_distance_per_step <= 0.0) {
     return;
@@ -89,7 +172,7 @@ static void calculate_time_step(
   const int N = velocity_per_atom.size() / 3;
   double* gpu_v2_max;
   CHECK(gpuGetSymbolAddress((void**)&gpu_v2_max, device_v2_max));
-  gpu_find_largest_v2<<<1, 1024>>>(
+  gpu_find_largest_v2<<<1, 1024, 0, stream>>>(
     N,
     (N - 1) / 1024 + 1,
     velocity_per_atom.data(),
@@ -97,6 +180,9 @@ static void calculate_time_step(
     velocity_per_atom.data() + N * 2,
     gpu_v2_max);
   GPU_CHECK_KERNEL
+  if (stream != nullptr) {
+    CHECK(gpuStreamSynchronize(stream));
+  }
   double cpu_v2_max[1] = {0.0};
   CHECK(gpuMemcpy(cpu_v2_max, gpu_v2_max, sizeof(double), gpuMemcpyDeviceToHost));
   double cpu_v_max = sqrt(cpu_v2_max[0]);
@@ -152,7 +238,8 @@ Run::Run(const RunInput& run_input)
     printf("Initialized velocities with default T = 300 K.\n");
   }
 
-  allocate_memory_gpu(group_, atom_, thermo_);
+  multigpu_.configure(atom_, group_, thermo_);
+  force_.bind(multigpu_);
 
   print_line_1();
   printf("Finished initializing positions and related parameters.\n");
@@ -224,14 +311,21 @@ void Run::perform_a_run(const int number_of_steps)
                            type == EnsembleType::NPHUG || type == EnsembleType::MSST)) {
     PRINT_INPUT_ERROR("Adaptive time stepping is not supported by MTTK, NPT-QTB, NPHug, or MSST.");
   }
+  force_.initialize_partitions(box_);
+  multigpu_.prepare_images();
+  integrate_.bind(multigpu_);
+  measure_.bind(multigpu_);
+  has_run_ = true;
+  std::vector<double>().swap(initial_position_);
+  std::vector<double>().swap(initial_velocity_);
   integrate_.initialize(time_step_, atom_, box_, group_);
   measure_.pre_run(
     number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);
 
-  // setup force for the first integrate step
   compute_force();
-  atom_.update_unwrapped_position(box_);
+  multigpu_.update_unwrapped_position(box_);
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
+  multigpu_.synchronize();
 
   double initial_time_step = time_step_;
 
@@ -239,14 +333,29 @@ void Run::perform_a_run(const int number_of_steps)
 
   for (int step = 0; step < number_of_steps; ++step) {
 
-    velocity_.correct_velocity(step, group_, atom_);
-
-    calculate_time_step(
-      max_distance_per_step_, atom_.velocity_per_atom, initial_time_step, time_step_);
+    velocity_.correct_velocity(step, group_, atom_, multigpu_);
+    if (adaptive_time_step) {
+      time_step_ = initial_time_step;
+      for (int p = 0; p < multigpu_.number_of_partitions(); ++p) {
+        auto& local = multigpu_.local_atom(p);
+        if (!local.number_of_atoms)
+          continue;
+        gpu_detail::Device_Guard guard(multigpu_.device_id(p), multigpu_.distributed());
+        double dt = initial_time_step;
+        calculate_time_step(
+          max_distance_per_step_,
+          local.velocity_per_atom,
+          initial_time_step,
+          dt,
+          multigpu_.stream(p));
+        time_step_ = std::min(time_step_, dt);
+      }
+    }
     global_time_ += time_step_;
 
     integrate_.compute1(time_step_, step, number_of_steps, group_, box_, atom_, thermo_);
 
+    multigpu_.synchronize();
     measure_.post_integrate1(step, time_step_, integrate_, group_, atom_, box_, force_);
 
     force_.advance_temperature();
@@ -254,11 +363,13 @@ void Run::perform_a_run(const int number_of_steps)
     measure_.pre_force(number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
     compute_force();
 
-    atom_.update_unwrapped_position(box_);
+    multigpu_.update_unwrapped_position(box_);
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
     integrate_.compute2(time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_);
-    atom_.update_unwrapped_position(box_);
+    multigpu_.synchronize();
+    multigpu_.check_box(box_);
+    multigpu_.update_unwrapped_position(box_);
 
     measure_.end_of_step(
       number_of_steps, step, global_time_, integrate_, group_, atom_, box_, thermo_, force_);
@@ -270,6 +381,7 @@ void Run::perform_a_run(const int number_of_steps)
     }
   }
 
+  multigpu_.synchronize();
   print_line_1();
   const auto time_finish = std::chrono::high_resolution_clock::now();
   const std::chrono::duration<double> time_used = time_finish - time_begin;
@@ -297,6 +409,13 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
   if (num_param > max_num_param)
     PRINT_INPUT_ERROR("The number of parameters should be less than 32.\n");
 
+  if (multigpu_.distributed()) {
+    check_distributed_command(tokens);
+    if (tokens[0] == "velocity" && (integrate_.has_ensemble() || has_run_))
+      PRINT_INPUT_ERROR("In multi-GPU mode, velocity can only appear before the first ensemble.");
+    if (tokens[0] == "minimize" && tokens.size() > 1 && tokens[1] != "sd" && tokens[1] != "fire")
+      PRINT_INPUT_ERROR("MultiGPU supports minimize sd and fire.");
+  }
 #ifdef GPUMD_WPE_ENABLED
   force_.wpe_process_command(tokens, atom_.number_of_atoms);
 #endif
@@ -307,6 +426,7 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
     force_.parse_potential_mode(tokens);
   } else if (tokens[0] == "minimize") {
     force_.check_potential_mode();
+    force_.initialize_partitions(box_);
     Minimize minimize;
     minimize.parse_minimize(
       tokens,
@@ -369,7 +489,14 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
     force_.check_potential_mode();
     parse_run(tokens);
   } else if (!measure_.parse_action(
-               tokens, integrate_, group_, atom_, box_, first_potential_filename_, run_input)) {
+               tokens,
+               integrate_,
+               group_,
+               atom_,
+               box_,
+               first_potential_filename_,
+               run_input,
+               force_)) {
     PRINT_KEYWORD_ERROR(tokens[0].c_str());
   }
 }
@@ -401,8 +528,15 @@ void Run::parse_velocity(const std::vector<std::string>& tokens)
     }
   }
 
+  if (!initial_position_.empty())
+    initial_position_.swap(atom_.cpu_position_per_atom);
+  if (!initial_velocity_.empty())
+    atom_.cpu_velocity_per_atom = initial_velocity_;
   velocity_.initialize_cpu(has_velocity_in_xyz_, initial_temperature, atom_, use_seed, seed);
-  atom_.velocity_per_atom.copy_from_host(atom_.cpu_velocity_per_atom.data());
+  if (!initial_position_.empty())
+    initial_position_.swap(atom_.cpu_position_per_atom);
+  if (!multigpu_.distributed() || multigpu_.initialized())
+    multigpu_.scatter(&Atom::velocity_per_atom, atom_.cpu_velocity_per_atom);
   if (!has_velocity_in_xyz_) {
     printf("Initialized velocities with input T = %g K.\n", initial_temperature);
   }
@@ -465,16 +599,34 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
     printf("    for the whole system.\n");
   }
 
-  velocity_.apply_ramp(
-    vdim,
-    vlo * TIME_UNIT_CONVERSION,
-    vhi * TIME_UNIT_CONVERSION,
-    dim,
-    clo,
-    chi,
-    selected_group,
-    group_label,
-    atom_);
+  if (multigpu_.distributed() && !multigpu_.initialized()) {
+    if (has_velocity_in_xyz_ && initial_velocity_.empty())
+      initial_velocity_ = atom_.cpu_velocity_per_atom;
+    const int n = atom_.number_of_atoms;
+    for (int i = 0; i < n; ++i) {
+      if (selected_group && selected_group->cpu_label[i] != group_label)
+        continue;
+      const double r = atom_.cpu_position_per_atom[i + dim * n];
+      const double fraction = std::min(1.0, std::max(0.0, (r - clo) / (chi - clo)));
+      atom_.cpu_velocity_per_atom[i + vdim * n] +=
+        ((1.0 - fraction) * vlo + fraction * vhi) * TIME_UNIT_CONVERSION;
+    }
+    return;
+  }
+  for (int p = 0; p < multigpu_.number_of_partitions(); ++p) {
+    gpu_detail::Device_Guard guard(multigpu_.device_id(p), multigpu_.distributed());
+    velocity_.apply_ramp(
+      vdim,
+      vlo * TIME_UNIT_CONVERSION,
+      vhi * TIME_UNIT_CONVERSION,
+      dim,
+      clo,
+      chi,
+      selected_group ? &multigpu_.local_group(p)[grouping_method] : nullptr,
+      group_label,
+      multigpu_.local_atom(p));
+  }
+  multigpu_.synchronize();
 }
 
 void Run::parse_correct_velocity(
@@ -558,7 +710,6 @@ void Run::parse_run(const std::vector<std::string>& tokens)
     PRINT_INPUT_ERROR("An ensemble must be specified before each run.");
   }
   printf("Run %d steps.\n", number_of_steps);
-
   // set target temperature for temperature-dependent NEP
   force_.set_temperature_range(
     integrate_.get_temperature1(), integrate_.get_temperature2(), number_of_steps);
@@ -699,22 +850,43 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
   }
   box_ = new_box;
 
-  const int number_of_atoms = atom_.number_of_atoms;
-  gpu_deform_atom<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    number_of_atoms,
-    deformation_matrix[0][0],
-    deformation_matrix[0][1],
-    deformation_matrix[0][2],
-    deformation_matrix[1][0],
-    deformation_matrix[1][1],
-    deformation_matrix[1][2],
-    deformation_matrix[2][0],
-    deformation_matrix[2][1],
-    deformation_matrix[2][2],
-    atom_.position_per_atom.data(),
-    atom_.position_per_atom.data() + number_of_atoms,
-    atom_.position_per_atom.data() + number_of_atoms * 2);
-  GPU_CHECK_KERNEL
+  if (multigpu_.distributed() && !multigpu_.initialized()) {
+    auto& x = atom_.cpu_position_per_atom;
+    if (!has_velocity_in_xyz_ && initial_position_.empty())
+      initial_position_ = x;
+    const int n = atom_.number_of_atoms;
+    for (int i = 0; i < n; ++i) {
+      double old[3] = {x[i], x[i + n], x[i + 2 * n]};
+      for (int d = 0; d < 3; ++d)
+        x[i + d * n] = deformation_matrix[d][0] * old[0] + deformation_matrix[d][1] * old[1] +
+                       deformation_matrix[d][2] * old[2];
+    }
+  } else {
+    multigpu_.check_box(box_);
+    for (int p = 0; p < multigpu_.number_of_partitions(); ++p) {
+      auto& local = multigpu_.local_atom(p);
+      if (!local.number_of_atoms)
+        continue;
+      gpu_detail::Device_Guard guard(multigpu_.device_id(p), multigpu_.distributed());
+      const int number_of_atoms = local.number_of_atoms;
+      gpu_deform_atom<<<(number_of_atoms - 1) / 128 + 1, 128, 0, multigpu_.stream(p)>>>(
+        number_of_atoms,
+        deformation_matrix[0][0],
+        deformation_matrix[0][1],
+        deformation_matrix[0][2],
+        deformation_matrix[1][0],
+        deformation_matrix[1][1],
+        deformation_matrix[1][2],
+        deformation_matrix[2][0],
+        deformation_matrix[2][1],
+        deformation_matrix[2][2],
+        local.position_per_atom.data(),
+        local.position_per_atom.data() + number_of_atoms,
+        local.position_per_atom.data() + number_of_atoms * 2);
+      GPU_CHECK_KERNEL
+    }
+    multigpu_.synchronize();
+  }
 
   printf("    Changed box h = [a, b, c] is\n");
   for (int d1 = 0; d1 < 3; ++d1) {

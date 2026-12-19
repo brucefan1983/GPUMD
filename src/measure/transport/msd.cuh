@@ -15,6 +15,7 @@
 
 #pragma once
 #include "measure/action.cuh"
+#include "measure/transport/correlation.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
@@ -64,10 +65,10 @@ public:
   void parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups);
 
 private:
+  CorrelationHistory history_;
   int num_atoms_;
   int num_groups_;
   std::vector<int> num_atoms_per_group_;
-  std::vector<int> group_per_atom_cpu_;
   int num_time_origins_;
   int save_output_every_ = -1;
   double dt_in_natural_units_;

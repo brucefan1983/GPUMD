@@ -20,12 +20,14 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "dump_shock_nemd.cuh"
+#include "multigpu/multigpu.cuh"
 #include "utilities/gpu_macro.cuh"
 
 namespace
 {
 static __global__ void gpu_com(
   int N,
+  int bins,
   double bin_size,
   double* g_mass,
   double* g_x,
@@ -41,6 +43,8 @@ static __global__ void gpu_com(
   double mass, vx, vy, vz;
   if (i < N) {
     const int bin = static_cast<int>(g_x[i] / bin_size);
+    if (bin < 0 || bin >= bins)
+      return;
     mass = g_mass[i];
     vx = g_vx[i];
     vy = g_vy[i];
@@ -65,6 +69,7 @@ static __global__ void gpu_calc1(
 
 static __global__ void gpu_thermo(
   int N,
+  int bins,
   double bin_size,
   double* g_x,
   double* g_mass,
@@ -87,6 +92,8 @@ static __global__ void gpu_thermo(
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < N) {
     const int bin = static_cast<int>(g_x[i] / bin_size);
+    if (bin < 0 || bin >= bins)
+      return;
     mass = g_mass[i];
     vx = g_vx[i] - com_vx_data[bin];
     vy = g_vy[i] - com_vy_data[bin];
@@ -202,12 +209,49 @@ void Dump_Shock_NEMD::pre_run(
       slice_vol_ *= box.cpu_h[i * 4]; // create vectors to store hist
   slice_vol_ *= bin_size_;
 
+  const int count = multigpu_ ? multigpu_->number_of_partitions() : 1;
+  momentum_.resize(count);
+  properties_.resize(count);
+  for (int p = 0; p < count; ++p) {
+    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : atom.mass.device_id());
+    momentum_[p].resize(size_t(bins_) * 4);
+    properties_[p].resize(size_t(bins_) * 5);
+  }
+  cpu_temp_.resize(bins_);
+  cpu_pxx_.resize(bins_);
+  cpu_pyy_.resize(bins_);
+  cpu_pzz_.resize(bins_);
+  cpu_density_.resize(bins_);
+  cpu_com_vx_.resize(bins_);
+
   temp_file_ = my_fopen("temperature_hist.txt", "w");
   pxx_file_ = my_fopen("pxx_hist.txt", "w");
   pyy_file_ = my_fopen("pyy_hist.txt", "w");
   pzz_file_ = my_fopen("pzz_hist.txt", "w");
   density_file_ = my_fopen("density_hist.txt", "w");
   com_vx_file_ = my_fopen("vp_hist.txt", "w");
+}
+
+void Dump_Shock_NEMD::reduce_profile(std::vector<GPU_Vector<double>>& profile, bool broadcast)
+{
+  if (!multigpu_)
+    return;
+
+  std::vector<double> sum(profile[0].size(), 0.0);
+  std::vector<double> local(sum.size());
+  for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
+    gpu_detail::Device_Guard guard(multigpu_->device_id(p));
+    CHECK(gpuStreamSynchronize(multigpu_->stream(p)));
+    profile[p].copy_to_host(local.data());
+    for (size_t i = 0; i < sum.size(); ++i)
+      sum[i] += local[i];
+  }
+  const int count = broadcast ? multigpu_->number_of_partitions() : 1;
+  for (int p = 0; p < count; ++p) {
+    gpu_detail::Device_Guard guard(multigpu_->device_id(p));
+    profile[p].copy_from_host(sum.data());
+    CHECK(gpuStreamSynchronize(nullptr));
+  }
 }
 
 void Dump_Shock_NEMD::end_of_step(
@@ -224,76 +268,87 @@ void Dump_Shock_NEMD::end_of_step(
   if (!dump_ || (step + 1) % dump_interval_ != 0)
     return;
 
-  gpu_temp_.resize(bins_, 0);
-  gpu_pxx_.resize(bins_, 0);
-  gpu_pyy_.resize(bins_, 0);
-  gpu_pzz_.resize(bins_, 0);
-  gpu_density_.resize(bins_, 0);
-  gpu_number_.resize(bins_, 0);
-  gpu_com_vx_.resize(bins_, 0);
-  gpu_com_vy_.resize(bins_, 0);
-  gpu_com_vz_.resize(bins_, 0);
-  cpu_temp_.resize(bins_, 0);
-  cpu_pxx_.resize(bins_, 0);
-  cpu_pyy_.resize(bins_, 0);
-  cpu_pzz_.resize(bins_, 0);
-  cpu_density_.resize(bins_, 0);
-  cpu_com_vx_.resize(bins_, 0);
-  // calculate COM velocity first
-  gpu_com<<<(n_ - 1) / 128 + 1, 128>>>(
-    n_,
-    bin_size_,
-    atom.mass.data(),
-    atom.position_per_atom.data() + direction_ * n_,
-    atom.velocity_per_atom.data(),
-    atom.velocity_per_atom.data() + n_,
-    atom.velocity_per_atom.data() + 2 * n_,
-    gpu_com_vx_.data(),
-    gpu_com_vy_.data(),
-    gpu_com_vz_.data(),
-    gpu_density_.data());
-  GPU_CHECK_KERNEL
-  gpu_calc1<<<(bins_ - 1) / 128 + 1, 128>>>(
-    bins_, gpu_com_vx_.data(), gpu_com_vy_.data(), gpu_com_vz_.data(), gpu_density_.data());
-  GPU_CHECK_KERNEL
-  // get spatial thermo info
-  gpu_thermo<<<(n_ - 1) / 128 + 1, 128>>>(
-    n_,
-    bin_size_,
-    atom.position_per_atom.data() + direction_ * n_,
-    atom.mass.data(),
-    atom.velocity_per_atom.data(),
-    atom.velocity_per_atom.data() + n_,
-    atom.velocity_per_atom.data() + 2 * n_,
-    atom.virial_per_atom.data(),
-    atom.virial_per_atom.data() + 1 * n_,
-    atom.virial_per_atom.data() + 2 * n_,
-    gpu_temp_.data(),
-    gpu_com_vx_.data(),
-    gpu_com_vy_.data(),
-    gpu_com_vz_.data(),
-    gpu_pxx_.data(),
-    gpu_pyy_.data(),
-    gpu_pzz_.data(),
-    gpu_number_.data());
-  GPU_CHECK_KERNEL
+  const int count = momentum_.size();
+  const size_t bins = bins_;
+  for (int p = 0; p < count; ++p) {
+    Atom& local = multigpu_ ? multigpu_->local_atom(p) : atom;
+    gpu_detail::Device_Guard guard(momentum_[p].device_id());
+    gpuStream_t stream = multigpu_ ? multigpu_->stream(p) : nullptr;
+    momentum_[p].fill_async(0.0, stream);
+    const int n = local.number_of_atoms;
+    if (n == 0)
+      continue;
+    double* data = momentum_[p].data();
+    gpu_com<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+      n,
+      bins_,
+      bin_size_,
+      local.mass.data(),
+      local.position_per_atom.data() + direction_ * n,
+      local.velocity_per_atom.data(),
+      local.velocity_per_atom.data() + n,
+      local.velocity_per_atom.data() + 2 * n,
+      data,
+      data + bins,
+      data + 2 * bins,
+      data + 3 * bins);
+    GPU_CHECK_KERNEL
+  }
+  reduce_profile(momentum_, true);
+  for (int p = 0; p < count; ++p) {
+    Atom& local = multigpu_ ? multigpu_->local_atom(p) : atom;
+    gpu_detail::Device_Guard guard(properties_[p].device_id());
+    gpuStream_t stream = multigpu_ ? multigpu_->stream(p) : nullptr;
+    double* com = momentum_[p].data();
+    gpu_calc1<<<(bins_ - 1) / 128 + 1, 128, 0, stream>>>(
+      bins_, com, com + bins, com + 2 * bins, com + 3 * bins);
+    GPU_CHECK_KERNEL
+    properties_[p].fill_async(0.0, stream);
+    const int n = local.number_of_atoms;
+    if (n == 0)
+      continue;
+    double* data = properties_[p].data();
+    gpu_thermo<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+      n,
+      bins_,
+      bin_size_,
+      local.position_per_atom.data() + direction_ * n,
+      local.mass.data(),
+      local.velocity_per_atom.data(),
+      local.velocity_per_atom.data() + n,
+      local.velocity_per_atom.data() + 2 * n,
+      local.virial_per_atom.data(),
+      local.virial_per_atom.data() + n,
+      local.virial_per_atom.data() + 2 * n,
+      data,
+      com,
+      com + bins,
+      com + 2 * bins,
+      data + bins,
+      data + 2 * bins,
+      data + 3 * bins,
+      data + 4 * bins);
+    GPU_CHECK_KERNEL
+  }
+  reduce_profile(properties_, false);
+  gpu_detail::Device_Guard guard(properties_[0].device_id());
+  double* data = properties_[0].data();
   gpu_calc2<<<(bins_ - 1) / 128 + 1, 128>>>(
     bins_,
     slice_vol_,
-    gpu_temp_.data(),
-    gpu_pxx_.data(),
-    gpu_pyy_.data(),
-    gpu_pzz_.data(),
-    gpu_density_.data(),
-    gpu_number_.data());
+    data,
+    data + bins,
+    data + 2 * bins,
+    data + 3 * bins,
+    momentum_[0].data() + 3 * bins,
+    data + 4 * bins);
   GPU_CHECK_KERNEL
-  // copy from gpu to cpu
-  gpu_temp_.copy_to_host(cpu_temp_.data());
-  gpu_pxx_.copy_to_host(cpu_pxx_.data());
-  gpu_pyy_.copy_to_host(cpu_pyy_.data());
-  gpu_pzz_.copy_to_host(cpu_pzz_.data());
-  gpu_density_.copy_to_host(cpu_density_.data());
-  gpu_com_vx_.copy_to_host(cpu_com_vx_.data());
+  properties_[0].copy_to_host(cpu_temp_.data(), bins);
+  properties_[0].copy_to_host(cpu_pxx_.data(), bins, bins);
+  properties_[0].copy_to_host(cpu_pyy_.data(), bins, 2 * bins);
+  properties_[0].copy_to_host(cpu_pzz_.data(), bins, 3 * bins);
+  momentum_[0].copy_to_host(cpu_density_.data(), bins, 3 * bins);
+  momentum_[0].copy_to_host(cpu_com_vx_.data(), bins);
   // write to file
   for (int i = 0; i < bins_; i++) {
     cpu_com_vx_[i] /= 0.01 * TIME_UNIT_CONVERSION; // to km/s

@@ -14,14 +14,8 @@
 */
 
 #pragma once
-#include "ensemble.cuh"
-#include "utilities/gpu_macro.cuh"
+#include "ensemble_lan.cuh"
 #include <string>
-#ifdef USE_HIP
-#include <hiprand/hiprand_kernel.h>
-#else
-#include <curand_kernel.h>
-#endif
 
 class Ensemble_Heat_Hybrid : public Ensemble
 {
@@ -59,6 +53,7 @@ protected:
   std::vector<double> coupling_;
   std::vector<double> c1_;
   std::vector<double> c2_;
+  std::vector<Langevin_State> local_states_;
   std::vector<GPU_Vector<gpurandState>> curand_states_;
   bool has_nhc_ = false;
   bool has_lan_ = false;

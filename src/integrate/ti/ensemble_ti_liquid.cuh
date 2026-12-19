@@ -49,6 +49,7 @@ public:
   double fe(double x, const double coef[4], const double sum_spline[106], int index);
   void get_UF_sum(const int number_of_atoms);
   void add_UF_force(Box box, Atom& atom);
+  double add_UF_partition_forces(Box& box, bool need_output);
   void init(const int number_of_steps, const Atom& atom);
   bool find_lambda(const int step);
   double switch_func(double t);
@@ -67,6 +68,7 @@ protected:
   double target_pressure_ = 0;
   double E_diff_ = 0, E_ref_ = 0;
   bool auto_switch_ = true;
+  std::vector<GPU_Vector<double>> local_UF_;
   GPU_Vector<double> gpu_eUF_;
   GPU_Exclusive_Scan cell_scan_;
   GPU_Vector<int> cell_count_;

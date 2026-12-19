@@ -20,6 +20,7 @@ Major contributors:
 
 #include "integrate/integrate.cuh"
 #include "measure/parse_utilities.cuh"
+#include "structure_partition.cuh"
 #include "utilities/error.cuh"
 #include "utilities/read_file.cuh"
 #include "xrd.cuh"
@@ -471,7 +472,8 @@ __global__ void xrd_intensities(
   const int* types,
   const FormFactor* factors,
   const double* positions,
-  double* intensities)
+  double* intensities,
+  const bool amplitudes)
 {
   extern __shared__ double weights[];
   __shared__ double real_parts[block_size];
@@ -512,7 +514,10 @@ __global__ void xrd_intensities(
     }
     __syncthreads();
   }
-  if (lane == 0) {
+  if (lane == 0 && amplitudes) {
+    intensities[blockIdx.x] = real_parts[0];
+    intensities[blockIdx.x + gridDim.x] = imag_parts[0];
+  } else if (lane == 0) {
     intensities[blockIdx.x] =
       node.lp * (real_parts[0] * real_parts[0] + imag_parts[0] * imag_parts[0]) / number_selected;
   }
@@ -624,7 +629,8 @@ void XRD::pre_run(
 
   storage_->cpu_factors.resize(atom.type_symbols.size());
   storage_->factor_initialized.assign(storage_->cpu_factors.size(), false);
-  storage_->factors.resize(storage_->cpu_factors.size());
+  if (!multigpu_)
+    storage_->factors.resize(storage_->cpu_factors.size());
   update_factors(atom, groups);
 
   update_mesh(box);
@@ -660,7 +666,7 @@ void XRD::update_factors(const Atom& atom, const std::vector<Group>& groups)
       changed = true;
     }
   }
-  if (changed) {
+  if (changed && !multigpu_) {
     storage_->factors.copy_from_host(storage_->cpu_factors.data());
   }
 }
@@ -761,11 +767,59 @@ void XRD::update_mesh(const Box& box)
   const size_t buffer_size = std::min(storage_->nodes.size(), static_cast<size_t>(batch_size));
   if (storage_->intensities.size() < buffer_size) {
     storage_->intensities.resize(buffer_size);
-    storage_->gpu_nodes.resize(buffer_size);
-    storage_->gpu_intensities.resize(buffer_size);
+    if (!multigpu_) {
+      storage_->gpu_nodes.resize(buffer_size);
+      storage_->gpu_intensities.resize(buffer_size);
+    }
   }
-  if (storage_->nodes.size() <= batch_size) {
+  if (!multigpu_ && storage_->nodes.size() <= batch_size) {
     storage_->gpu_nodes.copy_from_host(storage_->nodes.data(), storage_->nodes.size());
+  }
+}
+
+void XRD::sum_amplitudes(size_t start, int count)
+{
+  std::vector<double> amplitudes(2 * count, 0.0);
+  for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
+    auto& local = multigpu_->local_atom(p);
+    int number_selected = local.number_of_atoms;
+    if (!number_selected) {
+      continue;
+    }
+    const int* selected = nullptr;
+    if (grouping_method_ >= 0) {
+      const auto& group = multigpu_->local_group(p)[grouping_method_];
+      number_selected = group.cpu_size[group_id_];
+      if (!number_selected) {
+        continue;
+      }
+      selected = group.contents.data() + group.cpu_size_sum[group_id_];
+    }
+    gpu_detail::Device_Guard guard(multigpu_->device_id(p));
+    GPU_Vector<Node> nodes(count);
+    nodes.copy_from_host(storage_->nodes.data() + start);
+    GPU_Vector<FormFactor> factors(storage_->cpu_factors.size());
+    factors.copy_from_host(storage_->cpu_factors.data());
+    GPU_Vector<double> sums(2 * count);
+    xrd_intensities<<<count, block_size, storage_->cpu_factors.size() * sizeof(double)>>>(
+      nodes.data(),
+      local.number_of_atoms,
+      number_selected,
+      storage_->cpu_factors.size(),
+      selected,
+      local.type.data(),
+      factors.data(),
+      local.position_per_atom.data(),
+      sums.data(),
+      true);
+    GPU_CHECK_KERNEL
+    add_structure_counts(sums, amplitudes);
+  }
+  for (int i = 0; i < count; ++i) {
+    const double real = amplitudes[i];
+    const double imag = amplitudes[i + count];
+    storage_->intensities[i] =
+      storage_->nodes[start + i].lp * (real * real + imag * imag) / number_selected_;
   }
 }
 
@@ -792,27 +846,32 @@ void XRD::end_of_step(
   const auto& positions =
     is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom;
   const int* selected = nullptr;
-  if (grouping_method_ >= 0) {
+  if (!multigpu_ && grouping_method_ >= 0) {
     const auto& group = groups[grouping_method_];
     selected = group.contents.data() + group.cpu_size_sum[group_id_];
   }
   for (size_t start = 0; start < storage_->nodes.size(); start += batch_size) {
     const int count = std::min(storage_->nodes.size() - start, static_cast<size_t>(batch_size));
-    if (storage_->nodes.size() > batch_size) {
-      storage_->gpu_nodes.copy_from_host(storage_->nodes.data() + start, count);
+    if (multigpu_) {
+      sum_amplitudes(start, count);
+    } else {
+      if (storage_->nodes.size() > batch_size) {
+        storage_->gpu_nodes.copy_from_host(storage_->nodes.data() + start, count);
+      }
+      xrd_intensities<<<count, block_size, storage_->cpu_factors.size() * sizeof(double)>>>(
+        storage_->gpu_nodes.data(),
+        atom.number_of_atoms,
+        number_selected_,
+        storage_->cpu_factors.size(),
+        selected,
+        atom.type.data(),
+        storage_->factors.data(),
+        positions.data(),
+        storage_->gpu_intensities.data(),
+        false);
+      GPU_CHECK_KERNEL
+      storage_->gpu_intensities.copy_to_host(storage_->intensities.data(), count);
     }
-    xrd_intensities<<<count, block_size, storage_->cpu_factors.size() * sizeof(double)>>>(
-      storage_->gpu_nodes.data(),
-      atom.number_of_atoms,
-      number_selected_,
-      storage_->cpu_factors.size(),
-      selected,
-      atom.type.data(),
-      storage_->factors.data(),
-      positions.data(),
-      storage_->gpu_intensities.data());
-    GPU_CHECK_KERNEL
-    storage_->gpu_intensities.copy_to_host(storage_->intensities.data(), count);
     for (int i = 0; i < count; ++i) {
       const auto& node = storage_->nodes[start + i];
       if (!std::isfinite(storage_->intensities[i])) {

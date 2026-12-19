@@ -70,8 +70,18 @@ private:
   double velocity_[3] = {0.0, 0.0, 0.0}; // A/fs
   double elapsed_time_ = 0.0;            // fs since the beginning of this run
   double time_sum_ = 0.0;
-  GPU_Vector<double> partial_sum_;
-  GPU_Vector<double> total_;
+  struct Workspace {
+    GPU_Vector<double> partial, total;
+  };
+  std::vector<Workspace> work_;
+  void apply_local(
+    const std::vector<Group>& group,
+    Atom& atom,
+    const Box& box,
+    const double center[3],
+    bool sample,
+    Workspace& work,
+    gpuStream_t stream);
   std::string filename_;
   FILE* output_ = nullptr;
 };

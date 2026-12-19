@@ -41,9 +41,11 @@ void HNEMD::pre_run(
 {
   if (!compute)
     return;
-  heat_all.resize(NUM_OF_HEAT_COMPONENTS * output_interval);
-  atom.heat_per_atom.resize(atom.number_of_atoms * 5);
-  force_sum_.resize(3);
+  heat_all.initialize(multigpu_, NUM_OF_HEAT_COMPONENTS * output_interval);
+  if (!multigpu_) {
+    atom.heat_per_atom.resize(atom.number_of_atoms * 5);
+  }
+  force_sum_.initialize(multigpu_, 3);
 }
 
 void HNEMD::post_force(
@@ -52,8 +54,18 @@ void HNEMD::post_force(
   if (!compute)
     return;
 
-  apply_hnemd_force(
-    atom.number_of_atoms, fe_x, fe_y, fe_z, atom.virial_per_atom, atom.force_per_atom, force_sum_);
+  if (multigpu_) {
+    apply_hnemd_force(*multigpu_, fe_x, fe_y, fe_z, force_sum_);
+  } else {
+    apply_hnemd_force(
+      atom.number_of_atoms,
+      fe_x,
+      fe_y,
+      fe_z,
+      atom.virial_per_atom,
+      atom.force_per_atom,
+      force_sum_[0]);
+  }
 }
 
 static __global__ void
@@ -101,18 +113,21 @@ void HNEMD::end_of_step(
   const int output_flag = ((step + 1) % output_interval == 0);
   const int sample_step = step % output_interval;
 
-  const int N = atom.number_of_atoms;
-
-  compute_heat(atom.virial_per_atom, atom.velocity_per_atom, atom.heat_per_atom);
-
-  gpu_sum_heat<<<NUM_OF_HEAT_COMPONENTS, 1024>>>(
-    N, sample_step, atom.heat_per_atom.data(), heat_all.data());
-  GPU_CHECK_KERNEL
+  for (int p = 0; p < heat_all.count(); ++p) {
+    gpu_detail::Device_Guard guard(heat_all[p].device_id(), multigpu_ != nullptr);
+    Atom& local = multigpu_ ? multigpu_->local_atom(p) : atom;
+    if (local.number_of_atoms > 0) {
+      compute_heat(local.virial_per_atom, local.velocity_per_atom, local.heat_per_atom);
+    }
+    gpu_sum_heat<<<NUM_OF_HEAT_COMPONENTS, 1024>>>(
+      local.number_of_atoms, sample_step, local.heat_per_atom.data(), heat_all[p].data());
+    GPU_CHECK_KERNEL
+  }
 
   if (output_flag) {
     const int num = NUM_OF_HEAT_COMPONENTS * output_interval;
     std::vector<double> heat_cpu(num);
-    heat_all.copy_to_host(heat_cpu.data());
+    heat_all.sum(heat_cpu);
     double kappa[NUM_OF_HEAT_COMPONENTS];
     for (int n = 0; n < NUM_OF_HEAT_COMPONENTS; n++) {
       kappa[n] = 0.0;

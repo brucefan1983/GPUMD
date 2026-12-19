@@ -805,30 +805,36 @@ static __global__ void gpu_scale_positions(
 
 void Ensemble_MTTK::scale_positions(Atom& atom)
 {
-  int n = atom.number_of_atoms;
-  gpu_scale_positions<<<(n - 1) / 128 + 1, 128>>>(
-    atom.number_of_atoms,
-    h_[0][0],
-    h_[0][1],
-    h_[0][2],
-    h_[1][0],
-    h_[1][1],
-    h_[1][2],
-    h_[2][0],
-    h_[2][1],
-    h_[2][2],
-    h_old_inv_[0][0],
-    h_old_inv_[0][1],
-    h_old_inv_[0][2],
-    h_old_inv_[1][0],
-    h_old_inv_[1][1],
-    h_old_inv_[1][2],
-    h_old_inv_[2][0],
-    h_old_inv_[2][1],
-    h_old_inv_[2][2],
-    atom.position_per_atom.data(),
-    atom.position_per_atom.data() + n,
-    atom.position_per_atom.data() + 2 * n);
+  for (int p = 0; p < partition_count(); ++p) {
+    Local local(multigpu_, p, atom);
+    if (!local.atom.number_of_atoms)
+      continue;
+    int n = local.atom.number_of_atoms;
+    gpu_scale_positions<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
+      local.atom.number_of_atoms,
+      h_[0][0],
+      h_[0][1],
+      h_[0][2],
+      h_[1][0],
+      h_[1][1],
+      h_[1][2],
+      h_[2][0],
+      h_[2][1],
+      h_[2][2],
+      h_old_inv_[0][0],
+      h_old_inv_[0][1],
+      h_old_inv_[0][2],
+      h_old_inv_[1][0],
+      h_old_inv_[1][1],
+      h_old_inv_[1][2],
+      h_old_inv_[2][0],
+      h_old_inv_[2][1],
+      h_old_inv_[2][2],
+      local.atom.position_per_atom.data(),
+      local.atom.position_per_atom.data() + n,
+      local.atom.position_per_atom.data() + 2 * n);
+    GPU_CHECK_KERNEL
+  }
 }
 
 static __global__ void gpu_nh_v_press(
@@ -871,22 +877,28 @@ static __global__ void gpu_nh_v_press(
 
 void Ensemble_MTTK::nh_v_press(Atom& atom)
 {
-  int n = atom.number_of_atoms;
-  gpu_nh_v_press<<<(n - 1) / 128 + 1, 128>>>(
-    n,
-    dt_,
-    atom.velocity_per_atom.data(),
-    atom.velocity_per_atom.data() + n,
-    atom.velocity_per_atom.data() + 2 * n,
-    omega_dot_[0][0],
-    omega_dot_[0][1],
-    omega_dot_[0][2],
-    omega_dot_[1][0],
-    omega_dot_[1][1],
-    omega_dot_[1][2],
-    omega_dot_[2][0],
-    omega_dot_[2][1],
-    omega_dot_[2][2]);
+  for (int p = 0; p < partition_count(); ++p) {
+    Local local(multigpu_, p, atom);
+    if (!local.atom.number_of_atoms)
+      continue;
+    int n = local.atom.number_of_atoms;
+    gpu_nh_v_press<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
+      n,
+      dt_,
+      local.atom.velocity_per_atom.data(),
+      local.atom.velocity_per_atom.data() + n,
+      local.atom.velocity_per_atom.data() + 2 * n,
+      omega_dot_[0][0],
+      omega_dot_[0][1],
+      omega_dot_[0][2],
+      omega_dot_[1][0],
+      omega_dot_[1][1],
+      omega_dot_[1][2],
+      omega_dot_[2][0],
+      omega_dot_[2][1],
+      omega_dot_[2][2]);
+    GPU_CHECK_KERNEL
+  }
 }
 
 void Ensemble_MTTK::initialize_before_first_step(

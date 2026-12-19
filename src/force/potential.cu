@@ -165,6 +165,7 @@ void Potential::find_properties_many_body(
 
 static __global__ void gpu_find_force_many_body(
   const size_t number_of_particles,
+  const size_t center_stride,
   const Box box,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
@@ -200,7 +201,7 @@ static __global__ void gpu_find_force_many_body(
     double z1 = g_z[n1];
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      size_t index = i1 * number_of_particles + n1;
+      size_t index = i1 * center_stride + n1;
       int n2 = g_neighbor_list[index];
 
       double x12double = g_x[n2] - x1;
@@ -221,7 +222,7 @@ static __global__ void gpu_find_force_many_body(
       int tmp_value = 0;
       while (l < r) {
         m = (l + r) >> 1;
-        tmp_value = g_neighbor_list[n2 + number_of_particles * m];
+        tmp_value = g_neighbor_list[n2 + center_stride * m];
         if (tmp_value < n1) {
           l = m + 1;
         } else if (tmp_value > n1) {
@@ -230,7 +231,7 @@ static __global__ void gpu_find_force_many_body(
           break;
         }
       }
-      index = ((l + r) >> 1) * number_of_particles + n2;
+      index = ((l + r) >> 1) * center_stride + n2;
       float f21x = g_f12x[index];
       float f21y = g_f12y[index];
       float f21z = g_f12z[index];
@@ -281,13 +282,20 @@ void Potential::find_properties_many_body(
   const float* f12z,
   const GPU_Vector<double>& position_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+  GPU_Vector<double>& virial_per_atom,
+  size_t center_stride,
+  size_t position_stride,
+  gpuStream_t stream)
 {
   const size_t stride = number_of_atoms;
+  if (position_stride == 0) {
+    position_stride = stride;
+  }
   int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 
-  gpu_find_force_many_body<<<grid_size, BLOCK_SIZE_FORCE>>>(
+  gpu_find_force_many_body<<<grid_size, BLOCK_SIZE_FORCE, 0, stream>>>(
     stride,
+    center_stride == 0 ? stride : center_stride,
     box,
     NN,
     NL,
@@ -295,8 +303,8 @@ void Potential::find_properties_many_body(
     f12y,
     f12z,
     position_per_atom.data(),
-    position_per_atom.data() + stride,
-    position_per_atom.data() + 2 * stride,
+    position_per_atom.data() + position_stride,
+    position_per_atom.data() + 2 * position_stride,
     force_per_atom.data(),
     force_per_atom.data() + stride,
     force_per_atom.data() + 2 * stride,

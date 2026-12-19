@@ -22,8 +22,10 @@ namespace gpu_detail
 class Device_Guard
 {
 public:
-  explicit Device_Guard(const int device_id) : restore_(false)
+  explicit Device_Guard(const int device_id, bool active = true) : restore_(false)
   {
+    if (!active)
+      return;
     CHECK(gpuGetDevice(&previous_device_));
     if (previous_device_ != device_id) {
       CHECK(gpuSetDevice(device_id));

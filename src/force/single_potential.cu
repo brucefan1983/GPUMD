@@ -90,9 +90,10 @@ void clear_force_properties(
   const int number_of_atoms,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+  GPU_Vector<double>& virial_per_atom,
+  gpuStream_t stream)
 {
-  initialize_properties<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
+  initialize_properties<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
     number_of_atoms,
     force_per_atom.data(),
     force_per_atom.data() + number_of_atoms,

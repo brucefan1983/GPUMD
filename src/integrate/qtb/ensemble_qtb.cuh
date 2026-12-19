@@ -15,15 +15,43 @@
 
 #pragma once
 
-#include "integrate/ensemble.cuh"
+#include "integrate/ensemble_lan.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <string>
 #include <vector>
-#ifdef USE_HIP
-#include <hiprand/hiprand_kernel.h>
-#else
-#include <curand_kernel.h>
-#endif
+
+class QTB_Bath
+{
+public:
+  void
+  initialize(MultiGPU* multi, int N, double Tc, double dt_input, double f_max_input, int N_f_input);
+  void compute1(Atom& atom, double temperature);
+  void compute2(Atom& atom);
+
+private:
+  MultiGPU* multigpu_ = nullptr;
+  int N_f_;
+  int nfreq2_;
+  int alpha_;
+  int counter_mu_;
+
+  double dt_;
+  double h_timestep_;
+  double fric_coef_;
+  double f_max_natural_;
+  double last_filter_temperature_;
+
+  std::vector<double> time_H_host_;
+  std::vector<GPU_Vector<double>> time_H_device_;
+  Ensemble_Atom_State<double> history_[3];
+  Ensemble_Atom_State<double> fran_[3];
+  Langevin_State local_states_;
+  GPU_Vector<gpurandState> curand_states_;
+
+  void update_time_filter(double target_temperature);
+  void refresh_colored_random_force(const Atom& atom);
+  void apply_half_step(Atom& atom);
+};
 
 class Ensemble_QTB : public Ensemble
 {
@@ -61,29 +89,5 @@ private:
   double f_max_input_ = 200.0;
   int n_f_input_ = 100;
 
-  int number_of_atoms_;
-  int N_f_;
-  int nfreq2_;
-  int alpha_;
-  int counter_mu_;
-
-  double dt_;
-  double h_timestep_;
-  double fric_coef_;
-  double f_max_natural_;
-  double last_filter_temperature_;
-
-  std::vector<double> time_H_host_;
-  GPU_Vector<double> time_H_device_;
-  GPU_Vector<double> random_array_0_;
-  GPU_Vector<double> random_array_1_;
-  GPU_Vector<double> random_array_2_;
-  GPU_Vector<double> fran_;
-  GPU_Vector<gpurandState> curand_states_;
-
-  void
-  init_qtb_common(int N, double T, double Tc, double dt_input, double f_max_input, int N_f_input);
-  void update_time_filter(const double target_temperature);
-  void refresh_colored_random_force(const Atom& atom);
-  void apply_qtb_half_step(Atom& atom);
+  QTB_Bath bath_;
 };

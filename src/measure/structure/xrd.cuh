@@ -50,6 +50,7 @@ private:
   struct Storage;
   void update_factors(const Atom& atom, const std::vector<Group>& groups);
   void update_mesh(const Box& box);
+  void sum_amplitudes(size_t start, int count);
 
   int interval_;
   double wavelength_;

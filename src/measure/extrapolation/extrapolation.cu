@@ -118,37 +118,29 @@ void Extrapolation::pre_run(
   int N = atom.number_of_atoms;
   printf("~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n");
   printf("Initializing extrapolation grade calculation...\n");
-  nep_extrapolation.reset(new NEP_Extrapolation(nep_file_name.c_str(), atom));
-  B_size_per_atom = nep_extrapolation->get_B_size_per_atom();
+  models_.initialize(nep_file_name, atom, multigpu_);
+  B_size_per_atom = models_[0].get_B_size_per_atom();
   printf("The length of B vector for each atom: %d\n", B_size_per_atom);
   if (N <= 0 || B_size_per_atom <= 0 || N > std::numeric_limits<int>::max() / B_size_per_atom) {
     PRINT_INPUT_ERROR("Too many elements for the extrapolation array indices.");
   }
-  gamma_full.resize(static_cast<size_t>(N) * B_size_per_atom);
-  gamma.resize(N);
   cpu_gamma.resize(N);
   this->atom = &atom;
   this->box = &box;
   f = my_fopen("extrapolation_dump.xyz", "a");
 
-  blas_A.resize(N);
-  blas_x.resize(N);
-  blas_y.resize(N);
-  cpu_blas_A.assign(N, nullptr);
-  asi_list.clear();
-  cpu_blas_x.resize(N);
-  cpu_blas_y.resize(N);
-  load_asi();
-  for (int i = 0; i < N; i++) {
-    const size_t offset = static_cast<size_t>(i) * B_size_per_atom;
-    cpu_blas_x[i] = nep_extrapolation->get_B_projection() + offset;
-    cpu_blas_y[i] = gamma_full.data() + offset;
+  const int count = multigpu_ ? multigpu_->number_of_partitions() : 1;
+  workspaces_.resize(count);
+  for (int p = 0; p < count; ++p) {
+    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
+    auto& local = workspaces_[p];
+    local.asi.resize(atom.type_symbols.size());
+    if (gpublasCreate(&local.handle) != 0)
+      PRINT_RUNTIME_ERROR("Cannot create BLAS handle for extrapolation.");
   }
-  blas_A.copy_from_host(cpu_blas_A.data());
-  blas_x.copy_from_host(cpu_blas_x.data());
-  blas_y.copy_from_host(cpu_blas_y.data());
-
-  gpublasCreate(&handle);
+  load_asi();
+  if (!multigpu_)
+    prepare_projection(0, N, nullptr);
   printf("gamma_low:      %f\n", gamma_low);
   printf("gamma_high:     %f\n", gamma_high);
   printf("check_interval: %d\n", check_interval);
@@ -160,7 +152,10 @@ void Extrapolation::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   printf("Closing extrapolation dump file...\n");
   fclose(f);
-  gpublasDestroy(handle);
+  for (size_t p = 0; p < workspaces_.size(); ++p) {
+    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
+    gpublasDestroy(workspaces_[p].handle);
+  }
 };
 
 void Extrapolation::load_asi()
@@ -204,17 +199,16 @@ void Extrapolation::load_asi()
       // ASI files may contain additional elements absent from the model.
       if (type_of_atom < 0)
         continue;
-      asi_list.emplace_back(B_size);
-      auto& asi = asi_list.back();
-      asi.copy_from_host(cpu_asi.data());
-      for (int j = 0; j < atom->number_of_atoms; j++) {
-        if (atom->cpu_type[j] == type_of_atom) {
-          cpu_blas_A[j] = asi.data();
-        }
+      for (size_t p = 0; p < workspaces_.size(); ++p) {
+        gpu_detail::Device_Guard guard(
+          multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
+        auto& asi = workspaces_[p].asi[type_of_atom];
+        asi.resize(B_size);
+        asi.copy_from_host(cpu_asi.data());
       }
     }
-    for (const auto* matrix : cpu_blas_A) {
-      if (matrix == nullptr) {
+    for (int type : atom->cpu_type) {
+      if (!workspaces_[0].asi[type].size()) {
         PRINT_INPUT_ERROR("ASI file is missing a matrix for an atom type in model.xyz.");
       }
     }
@@ -258,56 +252,111 @@ void Extrapolation::end_of_step(
   }
 }
 
+void Extrapolation::prepare_projection(int p, int n, const int* ids)
+{
+  auto& local = workspaces_[p];
+  if (local.gamma.size() != static_cast<size_t>(n)) {
+    local.gamma_full.resize(static_cast<size_t>(n) * B_size_per_atom);
+    local.gamma.resize(n);
+    local.blas_A.resize(n);
+    local.blas_x.resize(n);
+    local.blas_y.resize(n);
+    local.cpu_blas_A.resize(n);
+    local.cpu_blas_x.resize(n);
+    local.cpu_blas_y.resize(n);
+  }
+  for (int i = 0; i < n; ++i) {
+    const size_t offset = static_cast<size_t>(i) * B_size_per_atom;
+    local.cpu_blas_A[i] = local.asi[atom->cpu_type[ids ? ids[i] : i]].data();
+    local.cpu_blas_x[i] = models_[p].get_B_projection() + offset;
+    local.cpu_blas_y[i] = local.gamma_full.data() + offset;
+  }
+  local.blas_A.copy_from_host(local.cpu_blas_A.data());
+  local.blas_x.copy_from_host(local.cpu_blas_x.data());
+  local.blas_y.copy_from_host(local.cpu_blas_y.data());
+}
+
 void Extrapolation::calculate_gamma()
 {
-  int N = atom->number_of_atoms;
-  nep_extrapolation->compute(*box, atom->position_per_atom);
+  if (multigpu_)
+    multigpu_->prepare_auxiliary(*box, models_[0].cutoff());
+  for (size_t p = 0; p < workspaces_.size(); ++p) {
+    auto* part = multigpu_ ? &multigpu_->partition(p) : nullptr;
+    const int n = part ? part->atom.number_of_atoms : atom->number_of_atoms;
+    if (!n)
+      continue;
+    gpu_detail::Device_Guard guard(part ? part->device_id : 0, part != nullptr);
+    if (part) {
+      models_.prepare(p, *part);
+      prepare_projection(p, n, part->cpu_global_id.data());
+    }
+    models_[p].compute(*box, part ? part->local_position : atom->position_per_atom, part);
+    auto& local = workspaces_[p];
+    project(local, n);
+    if (!part) {
+      local.gamma.copy_to_host(cpu_gamma.data());
+    } else {
+      std::vector<double> values(n);
+      local.gamma.copy_to_host(values.data());
+      for (int i = 0; i < n; ++i)
+        cpu_gamma[part->cpu_global_id[i]] = values[i];
+    }
+  }
+}
 
+void Extrapolation::project(Workspace& local, int N)
+{
   double alpha = 1.0, beta = 0.0;
 
 #if defined(__CUDACC__) && (CUDA_VERSION < 12000)
   for (int i = 0; i < N; i++) {
-    gpublasDgemv(
-      handle,
+    if (
+      gpublasDgemv(
+        local.handle,
+        GPUBLAS_OP_N,
+        B_size_per_atom,
+        B_size_per_atom,
+        &alpha,
+        local.cpu_blas_A[i],
+        B_size_per_atom,
+        local.cpu_blas_x[i],
+        1,
+        &beta,
+        local.cpu_blas_y[i],
+        1) != 0)
+      PRINT_RUNTIME_ERROR("Failed to project extrapolation vector.");
+  }
+#else
+  if (
+    gpublasDgemvBatched(
+      local.handle,
       GPUBLAS_OP_N,
       B_size_per_atom,
       B_size_per_atom,
       &alpha,
-      cpu_blas_A[i],
+      local.blas_A.data(),
       B_size_per_atom,
-      cpu_blas_x[i],
+      local.blas_x.data(),
       1,
       &beta,
-      cpu_blas_y[i],
-      1);
-  }
-#else
-  gpublasDgemvBatched(
-    handle,
-    GPUBLAS_OP_N,
-    B_size_per_atom,
-    B_size_per_atom,
-    &alpha,
-    blas_A.data(),
-    B_size_per_atom,
-    blas_x.data(),
-    1,
-    &beta,
-    blas_y.data(),
-    1,
-    N);
+      local.blas_y.data(),
+      1,
+      N) != 0)
+    PRINT_RUNTIME_ERROR("Failed to project extrapolation vectors.");
 #endif
 
   gpu_calculate_max_gamma<<<(N - 1) / 128 + 1, 128>>>(
-    gamma_full.data(), gamma.data(), N, B_size_per_atom);
+    local.gamma_full.data(), local.gamma.data(), N, B_size_per_atom);
   GPU_CHECK_KERNEL
-  gamma.copy_to_host(cpu_gamma.data());
 }
 
 void Extrapolation::dump()
 {
   const int num_atoms_total = atom->number_of_atoms;
-  atom->position_per_atom.copy_to_host(atom->cpu_position_per_atom.data());
+  if (multigpu_)
+    multigpu_->gather(&Atom::position_per_atom, atom->cpu_position_per_atom);
+  else
+    atom->position_per_atom.copy_to_host(atom->cpu_position_per_atom.data());
 
   // line 1
   fprintf(f, "%d\n", num_atoms_total);

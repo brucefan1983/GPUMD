@@ -173,7 +173,7 @@ void Ensemble_BDP::integrate_nvt_bdp_2(
   Atom& atom,
   GPU_Vector<double>& thermo)
 {
-  const int number_of_atoms = atom.mass.size();
+  const int number_of_atoms = atom.number_of_atoms;
 
   velocity_verlet(false, time_step, group, atom);
 

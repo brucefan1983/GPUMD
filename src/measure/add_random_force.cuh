@@ -15,6 +15,7 @@
 
 #pragma once
 #include "action.cuh"
+#include "integrate/ensemble.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
@@ -48,7 +49,9 @@ public:
     Force& force) override;
 
 private:
-  GPU_Vector<gpurandState> curand_states_;
+  Ensemble_Atom_State<gpurandState> curand_states_;
+  std::vector<GPU_Vector<double>> sums_;
+  int seed_;
   double force_variance_ = 0.0;
 
   void apply_random_force(Atom& atom);

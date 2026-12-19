@@ -104,6 +104,23 @@ void Add_Efield::post_force(
 
 void Add_Efield::apply_field(const int md_step, std::vector<Group>& group, Atom& atom, Force& force)
 {
+  if (!multigpu_) {
+    apply_field(md_step, group, atom, force, nullptr);
+    return;
+  }
+  for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
+    auto& part = multigpu_->partition(p);
+    if (part.group[grouping_method_].cpu_size[group_id_] == 0) {
+      continue;
+    }
+    gpu_detail::Device_Guard guard(part.device_id);
+    apply_field(md_step, part.group, part.atom, force, part.stream.get());
+  }
+}
+
+void Add_Efield::apply_field(
+  const int md_step, std::vector<Group>& group, Atom& atom, Force& force, gpuStream_t stream)
+{
   const int table_index = md_step % table_length_;
   const double Ex = efield_table_[0 * table_length_ + table_index];
   const double Ey = efield_table_[1 * table_length_ + table_index];
@@ -114,7 +131,7 @@ void Add_Efield::apply_field(const int md_step, std::vector<Group>& group, Atom&
 
   if (use_bec_) {
     GPU_Vector<float>& bec = force.get_potential(0).get_bec_reference();
-    add_efield_bec<<<(group_size - 1) / 64 + 1, 64>>>(
+    add_efield_bec<<<(group_size - 1) / 64 + 1, 64, 0, stream>>>(
       num_atoms_total,
       group_size,
       group_size_sum,
@@ -128,7 +145,7 @@ void Add_Efield::apply_field(const int md_step, std::vector<Group>& group, Atom&
       atom.force_per_atom.data() + num_atoms_total * 2);
   } else if (is_nep_charge_) {
     GPU_Vector<float>& nep_charge = force.get_potential(0).get_charge_reference();
-    add_efield<<<(group_size - 1) / 64 + 1, 64>>>(
+    add_efield<<<(group_size - 1) / 64 + 1, 64, 0, stream>>>(
       group_size,
       group_size_sum,
       group[grouping_method_].contents.data(),
@@ -140,7 +157,7 @@ void Add_Efield::apply_field(const int md_step, std::vector<Group>& group, Atom&
       atom.force_per_atom.data() + num_atoms_total,
       atom.force_per_atom.data() + num_atoms_total * 2);
   } else {
-    add_efield<<<(group_size - 1) / 64 + 1, 64>>>(
+    add_efield<<<(group_size - 1) / 64 + 1, 64, 0, stream>>>(
       group_size,
       group_size_sum,
       group[grouping_method_].contents.data(),

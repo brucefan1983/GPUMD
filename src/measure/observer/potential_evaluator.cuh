@@ -24,6 +24,8 @@ class Box;
 class Force;
 class Group;
 class Integrate;
+class MultiGPU;
+class Partition_Evaluation;
 class Potential;
 class RunInput;
 
@@ -31,28 +33,31 @@ std::vector<std::unique_ptr<Potential>> load_observer_potentials(
   const std::vector<std::string>& tokens,
   const int first_model,
   const Atom& atom,
-  const RunInput& run_input);
+  const RunInput& run_input,
+  Force& force);
 
 class Potential_Evaluator
 {
 public:
-  void resize(const int number_of_atoms);
-  const GPU_Vector<double>& prepare_positions(const Force& force, const Box& box, const Atom& atom);
-  void compute(
+  void resize(int number_of_atoms, MultiGPU* multigpu);
+  void prepare_positions(const Force& force, const Box& box, const Atom& atom);
+  std::unique_ptr<Partition_Evaluation> compute(
+    Force& force,
     Potential& potential,
     Box& box,
-    const GPU_Vector<double>& positions,
     const Atom& atom,
-    const std::vector<Group>& group,
-    const float temperature);
+    const std::vector<Group>& group);
+  void sum_virial(double* total);
+  void copy_force(std::vector<double>& force);
   void find_thermo(
     Integrate& integrate, const Box& box, const Atom& atom, const std::vector<Group>& group);
 
   GPU_Vector<double>& get_force_per_atom() { return force_per_atom_; }
-  GPU_Vector<double>& get_virial_per_atom() { return virial_per_atom_; }
   GPU_Vector<double>& get_thermo() { return thermo_; }
 
 private:
+  MultiGPU* multigpu_ = nullptr;
+  std::vector<GPU_Vector<double>> virial_sums_;
   GPU_Vector<double> position_per_atom_;
   GPU_Vector<double> potential_per_atom_;
   GPU_Vector<double> force_per_atom_;

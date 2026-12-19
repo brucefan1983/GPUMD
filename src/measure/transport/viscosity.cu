@@ -38,7 +38,7 @@ void Viscosity::pre_run(
       PRINT_INPUT_ERROR("The number of viscosity correlation steps should not exceed the number of "
                         "sampled frames.\n");
     }
-    stress_all_.resize(NUM_OF_COMPONENTS * number_of_frames);
+    stress_all_.initialize(multigpu_, NUM_OF_COMPONENTS * number_of_frames);
   }
 }
 
@@ -100,19 +100,21 @@ void Viscosity::end_of_step(
   if ((step + 1) % sample_interval != 0)
     return;
 
-  const int N = atom.number_of_atoms;
-
   int nd = (step + 1) / sample_interval - 1;
   int Nd = number_of_steps / sample_interval;
-  gpu_sum_stress<<<NUM_OF_COMPONENTS, 1024>>>(
-    N,
-    Nd,
-    nd,
-    atom.mass.data(),
-    atom.velocity_per_atom.data(),
-    atom.virial_per_atom.data(),
-    stress_all_.data());
-  GPU_CHECK_KERNEL
+  for (int p = 0; p < stress_all_.count(); ++p) {
+    gpu_detail::Device_Guard guard(stress_all_[p].device_id(), multigpu_ != nullptr);
+    Atom& local = multigpu_ ? multigpu_->local_atom(p) : atom;
+    gpu_sum_stress<<<NUM_OF_COMPONENTS, 1024>>>(
+      local.number_of_atoms,
+      Nd,
+      nd,
+      local.mass.data(),
+      local.velocity_per_atom.data(),
+      local.virial_per_atom.data(),
+      stress_all_[p].data());
+    GPU_CHECK_KERNEL
+  }
 }
 
 static __global__ void gpu_correct_stress(const int Nd, double* g_stress_all)
@@ -215,9 +217,10 @@ void Viscosity::post_run(
   GPU_Vector<double> correlation_gpu(Nc * NUM_OF_COMPONENTS);
   std::vector<double> correlation_cpu(Nc * NUM_OF_COMPONENTS);
 
-  gpu_correct_stress<<<NUM_OF_COMPONENTS, 1024>>>(Nd, stress_all_.data());
+  double* stress = stress_all_.merge();
+  gpu_correct_stress<<<NUM_OF_COMPONENTS, 1024>>>(Nd, stress);
   GPU_CHECK_KERNEL
-  gpu_find_correlation<<<Nc, 128>>>(Nc, Nd, stress_all_.data(), correlation_gpu.data());
+  gpu_find_correlation<<<Nc, 128>>>(Nc, Nd, stress, correlation_gpu.data());
   GPU_CHECK_KERNEL
 
   correlation_gpu.copy_to_host(correlation_cpu.data());

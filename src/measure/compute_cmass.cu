@@ -88,13 +88,52 @@ void ComputeCmass::pre_run(
     PRINT_INPUT_ERROR(
       "compute_cmass supports classical MD only. PIMD, RPMD, and TRPMD are unsupported.\n");
   }
-  sums_.resize(4);
+  sums_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
   file_ = my_fopen("cmass.out", "a");
   fprintf(file_, "# compute_cmass %d", sample_interval_);
   if (grouping_method_ >= 0) {
     fprintf(file_, " group %d %d", grouping_method_, group_id_);
   }
   fprintf(file_, "\n# columns time(ps) x(A) y(A) z(A)\n");
+}
+
+void ComputeCmass::accumulate(
+  const Atom& atom,
+  const std::vector<Group>& groups,
+  GPU_Vector<double>& work,
+  gpuStream_t stream,
+  double sums[4])
+{
+  int selected_count = atom.number_of_atoms;
+  const int* selected_atoms = nullptr;
+  if (grouping_method_ >= 0) {
+    const Group& group = groups[grouping_method_];
+    selected_count = group.cpu_size[group_id_];
+    selected_atoms = group.contents.data() + group.cpu_size_sum[group_id_];
+  }
+  if (selected_count == 0) {
+    return;
+  }
+  if (!work.size()) {
+    work.resize(4);
+  }
+  sum_mass_and_moments<<<4, block_size, 0, stream>>>(
+    atom.number_of_atoms,
+    selected_count,
+    selected_atoms,
+    atom.mass.data(),
+    atom.unwrapped_position.data(),
+    work.data());
+  GPU_CHECK_KERNEL
+
+  if (stream) {
+    CHECK(gpuStreamSynchronize(stream));
+  }
+  double local[4];
+  work.copy_to_host(local);
+  for (int d = 0; d < 4; ++d) {
+    sums[d] += local[d];
+  }
 }
 
 void ComputeCmass::end_of_step(
@@ -112,24 +151,18 @@ void ComputeCmass::end_of_step(
     return;
   }
 
-  int selected_count = atom.number_of_atoms;
-  const int* selected_atoms = nullptr;
-  if (grouping_method_ >= 0) {
-    const Group& group = groups[grouping_method_];
-    selected_count = group.cpu_size[group_id_];
-    selected_atoms = group.contents.data() + group.cpu_size_sum[group_id_];
+  double sums[4] = {};
+  if (multigpu_) {
+    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
+      auto& part = multigpu_->partition(p);
+      if (part.atom.number_of_atoms) {
+        gpu_detail::Device_Guard guard(part.device_id);
+        accumulate(part.atom, part.group, sums_[p], part.stream.get(), sums);
+      }
+    }
+  } else {
+    accumulate(atom, groups, sums_[0], nullptr, sums);
   }
-  sum_mass_and_moments<<<4, block_size>>>(
-    atom.number_of_atoms,
-    selected_count,
-    selected_atoms,
-    atom.mass.data(),
-    atom.unwrapped_position.data(),
-    sums_.data());
-  GPU_CHECK_KERNEL
-
-  double sums[4];
-  sums_.copy_to_host(sums);
   fprintf(
     file_,
     "%20.10e%20.10e%20.10e%20.10e\n",

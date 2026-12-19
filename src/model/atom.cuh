@@ -47,6 +47,7 @@ public:
   GPU_Vector<double> heat_per_atom;          // per-atom heat current (5 components)
   GPU_Vector<double> virial_per_atom;        // per-atom virial (9 components)
   GPU_Vector<double> potential_per_atom;     // per-atom potential energy (1 component)
+  bool unwrapped_requested = false;
   bool has_spin = false;
   bool spin_velocity_initialized = false;
   // for beads in PIMD

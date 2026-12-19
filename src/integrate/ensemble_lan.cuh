@@ -23,6 +23,24 @@
 #include <curand_kernel.h>
 #endif
 
+class Langevin_State : public Ensemble_Atom_State<gpurandState>
+{
+public:
+  void initialize(
+    MultiGPU& multi,
+    int seed,
+    const Group* group = nullptr,
+    int label = -1,
+    int grouping_method = 0);
+  void remove_momentum(MultiGPU& multi);
+  void apply(MultiGPU& multi, double c1, double c2);
+  double apply_group(MultiGPU& multi, int label, double c1, double c2);
+  GPU_Vector<double>& workspace(int p, int size);
+
+private:
+  std::vector<GPU_Vector<double>> workspace_;
+};
+
 class Ensemble_LAN : public Ensemble
 {
 public:
@@ -62,6 +80,7 @@ protected:
   double source_region_[6];
   double sink_region_[6];
   double c1_, c2_, c2_source_, c2_sink_;
+  Langevin_State local_states_, local_source_, local_sink_;
   GPU_Vector<gpurandState> curand_states_;
   GPU_Vector<gpurandState> curand_states_source_;
   GPU_Vector<gpurandState> curand_states_sink_;
@@ -69,16 +88,14 @@ protected:
   void
   integrate_nvt_lan_half(const GPU_Vector<double>& mass, GPU_Vector<double>& velocity_per_atom);
 
+  void initialize_heat_groups(const std::vector<Group>& group);
+
   void integrate_heat_lan_half(
     const std::vector<Group>& group,
     const GPU_Vector<double>& mass,
     GPU_Vector<double>& velocity_per_atom);
 
-  void integrate_heat_lan_region_half(
-    const Box& box,
-    const GPU_Vector<double>& position_per_atom,
-    const GPU_Vector<double>& mass,
-    GPU_Vector<double>& velocity_per_atom);
+  void integrate_heat_lan_region_half(const Box& box, Atom& atom);
 
 private:
   enum class RunMode { NONE, NVT, HEAT_GROUP, HEAT_REGION };

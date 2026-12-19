@@ -18,7 +18,7 @@
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
-#include "utilities/gpu_scan.cuh"
+#include "structure_partition.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
@@ -75,6 +75,14 @@ public:
   void parse(const std::vector<std::string>& tokens, Box& box, const int number_of_types);
 
 private:
+  void accumulate(
+    Box& box,
+    Structure_Cells& cells,
+    const GPU_Vector<double>& position,
+    const GPU_Vector<int>& type,
+    int num_centers,
+    const int* centers,
+    GPU_Vector<double>& histogram);
   int num_atoms_;
   int rdf_atom_count_ = 1;
   int rdf_N_;
@@ -89,13 +97,12 @@ private:
   std::vector<double> rdf_;
 
   GPU_Vector<double> rdf_g_;
-  GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count_;
-  GPU_Vector<int> cell_count_sum_;
-  GPU_Vector<int> cell_contents_;
+  Structure_Cells cells_;
 
   // Core function to calculate angular-dependent RDF
   void find_angular_rdf(
+    int num_centers,
+    const int* centers,
     const int rdf_atom_, // Current atom pair index
     int* atom_id1_,      // Array of first atom type IDs
     int* atom_id2_,      // Array of second atom type IDs
