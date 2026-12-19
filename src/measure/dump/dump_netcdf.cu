@@ -713,7 +713,7 @@ void DUMP_NETCDF::stage(
   scratch.copy_to_host(host.data(), values);
 }
 
-void DUMP_NETCDF::stage(Atom& atom, GPU_Vector<double> Atom::*quantity, int components)
+void DUMP_NETCDF::stage(Atom& atom, GPU_Vector<double> Atom::* quantity, int components)
 {
   if (!multigpu_) {
     stage(atom.*quantity, components, gather_double_, host_double_);

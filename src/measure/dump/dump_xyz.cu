@@ -262,7 +262,7 @@ void Dump_XYZ::pre_run(
 }
 
 void Dump_XYZ::read_quantity(
-  Atom& atom, GPU_Vector<double> Atom::*quantity, std::vector<double>& data)
+  Atom& atom, GPU_Vector<double> Atom::* quantity, std::vector<double>& data)
 {
   if (multigpu_) {
     multigpu_->gather(quantity, data);

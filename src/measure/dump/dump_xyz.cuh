@@ -89,7 +89,7 @@ private:
   std::vector<double> cpu_total_virial_;
   std::vector<float> cpu_bec_;
 
-  void read_quantity(Atom& atom, GPU_Vector<double> Atom::*quantity, std::vector<double>& data);
+  void read_quantity(Atom& atom, GPU_Vector<double> Atom::* quantity, std::vector<double>& data);
   void print_tensor(const char* name, const double* tensor);
 
   void output_line2(
