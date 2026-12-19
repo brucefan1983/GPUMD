@@ -48,6 +48,9 @@ int main()
   const auto time_begin = std::chrono::high_resolution_clock::now();
 
   RunInput run_input("run.in");
+#ifdef USE_MULTIGPU
+  Run run(run_input);
+#else
   Deposition deposition;
   if (has_multi_replica(run_input)) {
     run_replica(run_input);
@@ -65,6 +68,7 @@ int main()
       Run run(subrun_input);
     }
   }
+#endif
 
   CHECK(gpuDeviceSynchronize());
   const auto time_finish = std::chrono::high_resolution_clock::now();
@@ -74,11 +78,16 @@ int main()
   printf("Time used = %f s.\n", time_used.count());
   print_line_2();
 
+#ifdef USE_MULTIGPU
+  fprintf(stderr, "Multi-GPU initialization only. No MD steps were performed.\n");
+  return EXIT_FAILURE;
+#else
   print_line_1();
   printf("Finished running GPUMD.\n");
   print_line_2();
 
   return EXIT_SUCCESS;
+#endif
 }
 
 void print_welcome_information()

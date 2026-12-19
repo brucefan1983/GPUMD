@@ -23,6 +23,7 @@ class RunInput;
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
+#include "multigpu/multigpu.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
 #include "velocity.cuh"
@@ -39,6 +40,9 @@ private:
   void perform_a_run(const int number_of_steps);
   void compute_force();
   void parse_one_keyword(const std::vector<std::string>& tokens, const RunInput& run_input);
+#ifdef USE_MULTIGPU
+  void parse_multigpu_potential(const std::vector<std::string>& tokens);
+#endif
 
   void parse_velocity(const std::vector<std::string>& tokens);
   void parse_velocity_ramp(const std::vector<std::string>& tokens);
@@ -54,7 +58,12 @@ private:
   bool has_replicate_ = false;
   int replicate_size_[3] = {1, 1, 1};
   std::string first_potential_filename_;
+#ifdef USE_MULTIGPU
+  MultiGPU multigpu_;
+  int partition_direction_ = -1;
+#else
   double global_time_ = 0.0; // run time of entire simulation (fs)
+#endif
   double time_step_ = 1.0 / TIME_UNIT_CONVERSION;
   double max_distance_per_step_ = -1.0;
   Atom atom_;

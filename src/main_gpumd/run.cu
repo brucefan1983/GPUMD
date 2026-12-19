@@ -22,6 +22,7 @@ Major contributors:
 
 #include "cohesive.cuh"
 #include "force/force.cuh"
+#include "force/single_potential.cuh"
 #include "integrate/ensemble.cuh"
 #include "integrate/integrate.cuh"
 #include "measure/measure.cuh"
@@ -40,7 +41,45 @@ Major contributors:
 #include "velocity.cuh"
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 
+#ifdef USE_MULTIGPU
+static int get_number_of_gpu_partitions()
+{
+#ifdef ZHEYONG
+  int number_of_partitions = 3;
+  const char* value = std::getenv("GPUMD_ZHEYONG_PARTITIONS");
+  if (value != nullptr && !is_valid_int(value, &number_of_partitions)) {
+    PRINT_INPUT_ERROR("GPUMD_ZHEYONG_PARTITIONS should be an integer.");
+  }
+#else
+  int number_of_partitions;
+  CHECK(gpuGetDeviceCount(&number_of_partitions));
+#endif
+  return number_of_partitions;
+}
+
+void Run::parse_multigpu_potential(const std::vector<std::string>& tokens)
+{
+  if (tokens.size() != 2 && tokens.size() != 3) {
+    PRINT_INPUT_ERROR("potential should have 1 or 2 parameters.\n");
+  }
+  if (!first_potential_filename_.empty()) {
+    PRINT_INPUT_ERROR("MultiGPU supports only one potential.");
+  }
+  if (read_nep_model_if_present(tokens[1], atom_) != "nep") {
+    PRINT_INPUT_ERROR("MultiGPU requires a short-range NEP potential.");
+  }
+  if (tokens.size() == 3) {
+    partition_direction_ =
+      tokens[2] == "x" ? 0 : tokens[2] == "y" ? 1 : tokens[2] == "z" ? 2 : -1;
+    if (partition_direction_ < 0) {
+      PRINT_INPUT_ERROR("partition direction for multi-GPU NEP can only be x or y or z.\n");
+    }
+  }
+  first_potential_filename_ = tokens[1];
+}
+#else
 static __global__ void gpu_find_largest_v2(
   int N, int number_of_rounds, double* g_vx, double* g_vy, double* g_vz, double* g_v2_max)
 {
@@ -108,6 +147,7 @@ static void calculate_time_step(
     time_step = initial_time_step;
   }
 }
+#endif
 
 static bool parse_initial_replicate(const RunInput& run_input, int replicate_size[3])
 {
@@ -134,7 +174,9 @@ Run::Run(const RunInput& run_input)
   has_replicate_ = parse_initial_replicate(run_input, replicate_size_);
 
   initialize_position(run_input, has_velocity_in_xyz_, box_, group_, atom_);
+#ifndef USE_MULTIGPU
   first_potential_filename_ = get_first_potential_filename(run_input);
+#endif
 
   if (has_replicate_) {
     Replicate(replicate_size_, box_, atom_, group_);
@@ -152,7 +194,9 @@ Run::Run(const RunInput& run_input)
     printf("Initialized velocities with default T = 300 K.\n");
   }
 
+#ifndef USE_MULTIGPU
   allocate_memory_gpu(group_, atom_, thermo_);
+#endif
 
   print_line_1();
   printf("Finished initializing positions and related parameters.\n");
@@ -224,6 +268,19 @@ void Run::perform_a_run(const int number_of_steps)
                            type == EnsembleType::NPHUG || type == EnsembleType::MSST)) {
     PRINT_INPUT_ERROR("Adaptive time stepping is not supported by MTTK, NPT-QTB, NPHug, or MSST.");
   }
+#ifdef USE_MULTIGPU
+  if (multigpu_.number_of_partitions() == 0) {
+    if (first_potential_filename_.empty()) {
+      PRINT_INPUT_ERROR("A potential must be specified before the first run.");
+    }
+    multigpu_.initialize(box_, atom_, group_, get_number_of_gpu_partitions(), partition_direction_);
+    printf(
+      "GPU partitions along %c = %d.\n",
+      "xyz"[multigpu_.partition_direction()],
+      multigpu_.number_of_partitions());
+  }
+  printf("Checked multi-GPU setup for 'run %d'.\n", number_of_steps);
+#else
   integrate_.initialize(time_step_, atom_, box_, group_);
   measure_.pre_run(
     number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);
@@ -280,6 +337,7 @@ void Run::perform_a_run(const int number_of_steps)
   print_line_2();
 
   measure_.post_run(number_of_steps, time_step_, integrate_, atom_, box_);
+#endif
 
   integrate_.finalize(atom_, box_);
   velocity_.finalize();
@@ -297,7 +355,24 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
   if (num_param > max_num_param)
     PRINT_INPUT_ERROR("The number of parameters should be less than 32.\n");
 
-#ifdef GPUMD_WPE_ENABLED
+#ifdef USE_MULTIGPU
+  if (tokens[0] == "potential") {
+    parse_multigpu_potential(tokens);
+    return;
+  }
+  if (tokens[0] == "ensemble") {
+    if (tokens.size() < 2 || tokens[1] != "nve") {
+      PRINT_INPUT_ERROR("MultiGPU supports only the NVE ensemble.");
+    }
+  } else if (tokens[0] == "velocity") {
+    if (integrate_.has_ensemble() || multigpu_.number_of_partitions() != 0) {
+      PRINT_INPUT_ERROR(
+        "In multi-GPU mode, velocity can only appear before the first ensemble.");
+    }
+  } else if (tokens[0] != "time_step" && tokens[0] != "run") {
+    PRINT_INPUT_ERROR(("MultiGPU does not support " + tokens[0] + ".").c_str());
+  }
+#elif defined(GPUMD_WPE_ENABLED)
   force_.wpe_process_command(tokens, atom_.number_of_atoms);
 #endif
 
@@ -402,7 +477,9 @@ void Run::parse_velocity(const std::vector<std::string>& tokens)
   }
 
   velocity_.initialize_cpu(has_velocity_in_xyz_, initial_temperature, atom_, use_seed, seed);
+#ifndef USE_MULTIGPU
   atom_.velocity_per_atom.copy_from_host(atom_.cpu_velocity_per_atom.data());
+#endif
   if (!has_velocity_in_xyz_) {
     printf("Initialized velocities with input T = %g K.\n", initial_temperature);
   }
@@ -557,11 +634,13 @@ void Run::parse_run(const std::vector<std::string>& tokens)
   if (!integrate_.has_ensemble()) {
     PRINT_INPUT_ERROR("An ensemble must be specified before each run.");
   }
+#ifndef USE_MULTIGPU
   printf("Run %d steps.\n", number_of_steps);
 
   // set target temperature for temperature-dependent NEP
   force_.set_temperature_range(
     integrate_.get_temperature1(), integrate_.get_temperature2(), number_of_steps);
+#endif
 
   perform_a_run(number_of_steps);
 }
