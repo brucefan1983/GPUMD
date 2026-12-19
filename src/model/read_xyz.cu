@@ -415,8 +415,8 @@ void initialize_position(
 
   const int num_grouping_methods = static_cast<int>(group.size());
   for (int m = 0; m < num_grouping_methods; ++m) {
-    group[m].find_size(atom.number_of_atoms, m);
-    group[m].find_contents(atom.number_of_atoms);
+    group[m].update();
+    group[m].print_size(m);
   }
 
   atom.update_type_size();
