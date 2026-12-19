@@ -41,11 +41,6 @@ std::vector<std::unique_ptr<Potential>> load_observer_potentials(
 #ifdef GPUMD_WPE_ENABLED
   PRINT_INPUT_ERROR((tokens[0] + " is not supported with WPE.").c_str());
 #endif
-  int num_gpus;
-  CHECK(gpuGetDeviceCount(&num_gpus));
-  if (!force.multigpu() && num_gpus != 1) {
-    PRINT_INPUT_ERROR((tokens[0] + " requires a single GPU.").c_str());
-  }
   const auto primary = read_nep_model_if_present(get_first_potential_filename(run_input), atom);
   if (primary.empty() || primary == "nep_spin") {
     PRINT_INPUT_ERROR(

@@ -63,6 +63,23 @@ Force::Force() = default;
 
 Force::~Force() = default;
 
+static bool is_ilp(const std::string& model)
+{
+  return model == "nep_ilp" || model == "sw_ilp" || model == "tersoff_ilp";
+}
+
+bool Force::supports_partitions(const std::string& model)
+{
+  return is_ilp(model) || supports_partition_direction(model);
+}
+
+bool Force::supports_partition_direction(const std::string& model)
+{
+  return model == "nep" || model == "nep_temperature" || model == "lj" || model == "sw" ||
+         model == "tersoff_1988" || model == "tersoff_1989" || model == "eam_zhou_2004" ||
+         model == "eam_dai_2006" || model == "eam/alloy" || model == "adp" || model == "meam";
+}
+
 std::unique_ptr<Potential> Force::create_nep_potential(
   const std::vector<std::string>& tokens,
   const std::string& model,
@@ -224,8 +241,6 @@ void Force::parse_potential(
   if (multigpu_ && multigpu_->initialized())
     PRINT_INPUT_ERROR("All potentials must be specified before multi-GPU initialization.");
   if (multigpu_ && is_nep) {
-    if (tokens.size() == 3)
-      multigpu_->set_direction(tokens[2]);
     potential = create_auxiliary_nep(model, tokens[1], atom.number_of_atoms, run_input);
   } else if (is_nep) {
     potential = create_nep_potential(tokens, model, atom.number_of_atoms, run_input);
@@ -240,24 +255,14 @@ void Force::parse_potential(
       PRINT_INPUT_ERROR("reading error for potential file.");
     }
     const int num_types = get_number_of_types(fid_potential);
-    if (multigpu_) {
-      const std::string name(potential_name);
-      use_labels_ = name == "nep_ilp" || name == "sw_ilp" || name == "tersoff_ilp";
-      if (
-        !use_labels_ && name != "lj" && name != "sw" && name != "tersoff_1988" &&
-        name != "tersoff_1989" && name != "eam_zhou_2004" && name != "eam_dai_2006" &&
-        name != "eam/alloy" && name != "adp" && name != "meam")
-        PRINT_INPUT_ERROR(("MultiGPU does not support potential " + name + ".").c_str());
-      if (!use_labels_ && tokens.size() == 3)
-        multigpu_->set_direction(tokens[2]);
-    }
     if (!multigpu_) {
       potential = create_non_nep_potential(
         tokens, fid_potential, potential_name, num_types, box, atom, run_input);
     } else {
-      auto parameters = tokens;
-      if (!use_labels_)
-        parameters.resize(2);
+      const std::string name(potential_name);
+      if (!supports_partitions(name))
+        PRINT_INPUT_ERROR(("MultiGPU does not support potential " + name + ".").c_str());
+      use_labels_ = is_ilp(name);
       fpos_t position;
       if (fgetpos(fid_potential, &position))
         PRINT_INPUT_ERROR("Cannot read potential file position.");
@@ -266,7 +271,7 @@ void Force::parse_potential(
         if (p && fsetpos(fid_potential, &position))
           PRINT_INPUT_ERROR("Cannot restore potential file position.");
         auto local = create_non_nep_potential(
-          parameters, fid_potential, potential_name, num_types, box, atom, run_input);
+          tokens, fid_potential, potential_name, num_types, box, atom, run_input);
         if (p == 0)
           potential = std::move(local);
         else

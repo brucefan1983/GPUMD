@@ -44,7 +44,7 @@ Major contributors:
 #include <cmath>
 #include <cstdlib>
 
-static void check_distributed_command(const std::vector<std::string>& tokens)
+static bool supports_distributed_command(const std::vector<std::string>& tokens)
 {
   const auto& key = tokens[0];
   if (key == "ensemble" && tokens.size() >= 2) {
@@ -56,10 +56,12 @@ static void check_distributed_command(const std::vector<std::string>& tokens)
           "ti_rs",       "ti_liquid",     "ti_nep",         "nvt_qtb",     "npt_qtb",   "ttm",
           "heat_ttm"}) {
       if (tokens[1] == name)
-        return;
+        return true;
     }
-    PRINT_INPUT_ERROR(("MultiGPU does not support ensemble " + tokens[1] + ".").c_str());
+    return false;
   }
+  if (key == "minimize" && tokens.size() >= 2)
+    return tokens[1] == "sd" || tokens[1] == "fire";
   for (const char* name :
        {"potential",
         "potential_mode",
@@ -118,9 +120,9 @@ static void check_distributed_command(const std::vector<std::string>& tokens)
         "add_efield",
         "electron_stop"}) {
     if (key == name)
-      return;
+      return true;
   }
-  PRINT_INPUT_ERROR(("MultiGPU does not support " + key + ".").c_str());
+  return false;
 }
 
 static __global__ void gpu_find_largest_v2(
@@ -210,7 +212,48 @@ static bool parse_initial_replicate(const RunInput& run_input, int replicate_siz
   return false;
 }
 
-Run::Run(const RunInput& run_input)
+static std::string single_gpu_reason(const RunInput& run_input, const Atom& atom)
+{
+#ifdef GPUMD_WPE_ENABLED
+  return "WPE";
+#else
+  if (atom.has_spin)
+    return "spin";
+  for (const auto& line : run_input.lines()) {
+    const auto& tokens = line.tokens;
+    if (tokens.empty() || tokens[0] == "replicate")
+      continue;
+    const auto& key = tokens[0];
+    if (!supports_distributed_command(tokens)) {
+      if ((key == "ensemble" || key == "minimize") && tokens.size() > 1)
+        return key + " " + tokens[1];
+      return key;
+    }
+    if (key == "potential" && tokens.size() >= 2) {
+      const auto model = get_potential_model(get_compact_nep_filename(tokens[1]));
+      if (!Force::supports_partitions(model))
+        return "potential " + model;
+    } else if (key == "active" || key == "dump_observer") {
+      for (size_t i = key == "active" ? 6 : 5; i < tokens.size(); ++i) {
+        const auto model = get_potential_model(tokens[i]);
+        if (!Force::supports_partitions(model))
+          return key + " model " + model;
+      }
+    } else if (key == "ensemble" && tokens.size() >= 2 && tokens[1] == "ti_nep") {
+      for (size_t i = 2; i + 1 < tokens.size(); i += 2) {
+        if (tokens[i] == "nep2") {
+          const auto model = get_potential_model(tokens[i + 1]);
+          if (!Force::supports_partitions(model))
+            return "ti_nep model " + model;
+        }
+      }
+    }
+  }
+  return {};
+#endif
+}
+
+Run::Run(const RunInput& run_input, int partitions)
 {
   print_line_1();
   printf("Started initializing positions and related parameters.\n");
@@ -238,7 +281,14 @@ Run::Run(const RunInput& run_input)
     printf("Initialized velocities with default T = 300 K.\n");
   }
 
-  multigpu_.configure(atom_, group_, thermo_);
+  if (partitions > 1) {
+    const auto reason = single_gpu_reason(run_input, atom_);
+    if (!reason.empty()) {
+      printf("Using GPU 0 only: %s.\n", reason.c_str());
+      partitions = 1;
+    }
+  }
+  multigpu_.configure(partitions, atom_, group_, thermo_);
   force_.bind(multigpu_);
 
   print_line_1();
@@ -262,6 +312,14 @@ void Run::execute_run_in(const RunInput& run_input)
       std::vector<std::string> tokens = line.tokens;
       if (tokens.size() >= 2 && tokens[0] == "potential") {
         tokens[1] = get_compact_nep_filename(tokens[1]);
+#ifndef GPUMD_WPE_ENABLED
+        if (
+          tokens.size() == 3 &&
+          Force::supports_partition_direction(get_potential_model(tokens[1]))) {
+          multigpu_.set_direction(tokens[2]);
+          tokens.resize(2);
+        }
+#endif
       }
       if (has_replicate_ && first_effective_command && tokens[0] == "replicate") {
         first_effective_command = false;
@@ -414,13 +472,8 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
   if (num_param > max_num_param)
     PRINT_INPUT_ERROR("The number of parameters should be less than 32.\n");
 
-  if (multigpu_.distributed()) {
-    check_distributed_command(tokens);
-    if (tokens[0] == "velocity" && (integrate_.has_ensemble() || has_run_))
-      PRINT_INPUT_ERROR("In multi-GPU mode, velocity can only appear before the first ensemble.");
-    if (tokens[0] == "minimize" && tokens.size() > 1 && tokens[1] != "sd" && tokens[1] != "fire")
-      PRINT_INPUT_ERROR("MultiGPU supports minimize sd and fire.");
-  }
+  if (multigpu_.distributed() && tokens[0] == "velocity" && (integrate_.has_ensemble() || has_run_))
+    PRINT_INPUT_ERROR("In multi-GPU mode, velocity can only appear before the first ensemble.");
 #ifdef GPUMD_WPE_ENABLED
   force_.wpe_process_command(tokens, atom_.number_of_atoms);
 #endif

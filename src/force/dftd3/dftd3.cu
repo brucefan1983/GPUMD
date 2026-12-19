@@ -1286,14 +1286,8 @@ void DFTD3::initialize(
   const float rc_coordination_number,
   const int num_types,
   const int* atomic_numbers,
-  const std::string& damping,
-  bool distributed)
+  const std::string& damping)
 {
-  int num_gpus;
-  CHECK(gpuGetDeviceCount(&num_gpus));
-  if (!distributed && num_gpus != 1) {
-    PRINT_INPUT_ERROR("DFT-D3 requires a single visible GPU.");
-  }
   if (!(rc_coordination_number > 0.0f && rc_potential >= rc_coordination_number)) {
     PRINT_INPUT_ERROR("dftd3 requires 0 < coordination number cutoff <= potential cutoff.");
   }

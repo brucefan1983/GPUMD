@@ -135,13 +135,6 @@ Ensemble_TI_Nep::Ensemble_TI_Nep(
 #ifdef GPUMD_WPE_ENABLED
   PRINT_INPUT_ERROR("ensemble ti_nep is not supported with WPE.");
 #endif
-  if (!force.multigpu()) {
-    int num_gpus;
-    CHECK(gpuGetDeviceCount(&num_gpus));
-    if (num_gpus != 1) {
-      PRINT_INPUT_ERROR("ensemble ti_nep requires a single GPU.");
-    }
-  }
   const auto primary = read_nep_model_if_present(get_first_potential_filename(run_input), atom);
   if (primary.empty() || primary == "nep_spin") {
     PRINT_INPUT_ERROR("ensemble ti_nep requires a NEP as the primary potential.");

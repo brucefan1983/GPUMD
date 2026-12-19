@@ -100,8 +100,7 @@ public:
     const float rc_angular,
     const int num_types,
     const int* atomic_numbers,
-    const std::string& damping = "bj",
-    bool distributed = false);
+    const std::string& damping = "bj");
   void initialize_partition(const DFTD3& source);
 
 private:

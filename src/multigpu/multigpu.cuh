@@ -52,7 +52,7 @@ public:
 
   ~MultiGPU();
   static int requested_partitions();
-  void configure(Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo);
+  void configure(int partitions, Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo);
   void initialize(const Box& box, double rc);
   void set_direction(const std::string& direction);
   void check_box(const Box& box);

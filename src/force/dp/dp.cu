@@ -62,9 +62,7 @@ DP::DP(const char* filename_dp, int num_atoms)
 
 void DP::initialize_dp(const char* filename_dp)
 {
-  int num_gpus;
-  CHECK(gpuGetDeviceCount(&num_gpus));
-  printf("\nInitialize deep potential by the file: %s and %d gpu(s).\n\n", filename_dp, num_gpus);
+  printf("\nInitialize deep potential by the file: %s and 1 gpu(s).\n\n", filename_dp);
   deep_pot_.init(filename_dp, 0);
   rc = deep_pot_.cutoff();
   int numb_types = deep_pot_.numb_types();

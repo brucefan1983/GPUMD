@@ -72,8 +72,7 @@ void NEP::initialize_dftd3(const RunInput& run_input, int num_partitions)
         rc_coordination_number,
         paramb_.num_types,
         zbl_.atomic_numbers,
-        damping,
-        num_partitions > 1);
+        damping);
       break;
     }
   }

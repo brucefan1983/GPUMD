@@ -38,6 +38,8 @@ public:
   Force(void);
   ~Force();
 
+  static bool supports_partitions(const std::string& model);
+  static bool supports_partition_direction(const std::string& model);
   void bind(MultiGPU& multigpu);
   void initialize_partitions(const Box& box);
   MultiGPU* multigpu() const { return multigpu_; }

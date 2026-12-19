@@ -38,7 +38,7 @@ int main()
 {
   print_welcome_information();
   print_compile_information();
-  print_gpu_information();
+  print_gpu_information(false);
 
   print_line_1();
   printf("Started running GPUMD.\n");
@@ -49,25 +49,24 @@ int main()
 
   RunInput run_input("run.in");
   Deposition deposition;
-  if (
-    MultiGPU::requested_partitions() > 1 &&
-    (has_multi_replica(run_input) || has_gcmc(run_input) || deposition.has_deposition(run_input))) {
-    PRINT_INPUT_ERROR("MultiGPU does not support replica, GCMC or deposition.");
-  }
   if (has_multi_replica(run_input)) {
     run_replica(run_input);
   } else if (has_gcmc(run_input)) {
+    if (MultiGPU::requested_partitions() > 1)
+      printf("Using GPU 0 only: mc gcmc.\n");
     run_gcmc(run_input);
   } else if (!deposition.has_deposition(run_input)) {
-    Run run(run_input);
+    Run run(run_input, MultiGPU::requested_partitions());
   } else {
     if (run_input.contains("add_indenter")) {
       PRINT_INPUT_ERROR("add_indenter is not supported with deposit.");
     }
+    if (MultiGPU::requested_partitions() > 1)
+      printf("Using GPU 0 only: deposit.\n");
     deposition.initialize(run_input);
     for (int i = 0; i < deposition.num_subruns; ++i) {
       RunInput subrun_input = deposition.prepare_subrun(i);
-      Run run(subrun_input);
+      Run run(subrun_input, 1);
     }
   }
 

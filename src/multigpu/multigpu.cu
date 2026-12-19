@@ -159,28 +159,29 @@ initialize_partition(MultiGPU::Partition& part, const Atom& atom, const std::vec
 
 int MultiGPU::requested_partitions()
 {
-  int count = 1;
-#ifdef USE_MULTIGPU
 #ifdef ZHEYONG
-  count = 3;
+  int count = 3;
   const char* value = std::getenv("GPUMD_ZHEYONG_PARTITIONS");
   if (value != nullptr && !is_valid_int(value, &count))
     PRINT_INPUT_ERROR("GPUMD_ZHEYONG_PARTITIONS should be an integer.");
-#else
-  CHECK(gpuGetDeviceCount(&count));
-#endif
-#endif
   if (count < 1 || count > max_partitions)
     PRINT_INPUT_ERROR("The number of GPU partitions must be between 1 and 8.");
+#else
+  int count;
+  CHECK(gpuGetDeviceCount(&count));
+#endif
   return count;
 }
 
-void MultiGPU::configure(Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo)
+void MultiGPU::configure(
+  int partitions, Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo)
 {
   atom_ = &atom;
   group_ = &group;
   thermo_ = &thermo;
-  number_of_partitions_ = requested_partitions();
+  if (partitions < 1 || partitions > max_partitions)
+    PRINT_INPUT_ERROR("The number of GPU partitions must be between 1 and 8.");
+  number_of_partitions_ = partitions;
   for (int p = 0; p < number_of_partitions_; ++p) {
 #ifdef ZHEYONG
     partitions_[p].device_id = 0;
@@ -220,9 +221,29 @@ void MultiGPU::check_box(const Box& box)
     PRINT_INPUT_ERROR("Invalid number of cells in multi-GPU partition.");
   }
   if (bins < 8 * number_of_partitions_) {
-    PRINT_INPUT_ERROR("Each GPU partition must have at least 8 cells.");
+    PRINT_INPUT_ERROR("Each GPU partition must have at least 8 cells. Reduce the number of visible "
+                      "GPUs or increase the box size.");
   }
   number_of_bins_ = static_cast<int>(bins);
+}
+
+static bool enable_peer_access(int device, int other)
+{
+  int access = 0;
+  CHECK(gpuDeviceCanAccessPeer(&access, device, other));
+  if (!access)
+    return false;
+  const auto status = gpuDeviceEnablePeerAccess(other, 0);
+  if (status == gpuSuccess)
+    return true;
+  if (
+    status != gpuErrorPeerAccessAlreadyEnabled && !gpu_peer_access_unavailable(status) &&
+    status != gpuErrorMemoryAllocation)
+    CHECK(status);
+  const auto pending = gpuGetLastError();
+  if (pending != status)
+    CHECK(pending);
+  return status == gpuErrorPeerAccessAlreadyEnabled;
 }
 
 void MultiGPU::initialize(const Box& box, double rc)
@@ -242,12 +263,12 @@ void MultiGPU::initialize(const Box& box, double rc)
   for (int p = 0; p < number_of_partitions_; ++p) {
     initialize_partition(partitions_[p], atom, group);
     const int device = partitions_[p].device_id;
+    gpu_detail::Device_Guard guard(device);
     for (int q = 0; q < number_of_partitions_; ++q) {
       const int other = partitions_[q].device_id;
       if (device != other) {
-        int access = 0;
-        CHECK(gpuDeviceCanAccessPeer(&access, device, other));
-        peer_access_[p][q] = access != 0;
+        peer_access_[p][q] = enable_peer_access(device, other);
+        printf("GPU-%d %s access GPU-%d.\n", device, peer_access_[p][q] ? "can" : "cannot", other);
       }
     }
   }

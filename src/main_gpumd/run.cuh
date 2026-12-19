@@ -33,7 +33,7 @@ class RunInput;
 class Run
 {
 public:
-  Run(const RunInput& run_input);
+  Run(const RunInput& run_input, int partitions);
 
 private:
   void execute_run_in(const RunInput& run_input);

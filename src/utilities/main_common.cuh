@@ -16,4 +16,4 @@
 #pragma once
 
 void print_compile_information(void);
-void print_gpu_information(void);
+void print_gpu_information(bool enable_peer_access = true);
