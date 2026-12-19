@@ -22,9 +22,11 @@ Major contributors:
 
 #ifdef USE_MULTIGPU
 
+#include "force/neighbor.cuh"
 #include "integrate/thermo.cuh"
 #include "model/atom.cuh"
 #include "model/group.cuh"
+#include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_stream.cuh"
 #include <vector>
 
@@ -42,6 +44,11 @@ public:
     Thermo thermo_calculator;
     std::vector<int> cpu_global_id;
     GPU_Vector<int> global_id;
+    int num_centers = 0;
+    int num_local = 0;
+    GPU_Vector<double> local_position;
+    GPU_Vector<int> local_type;
+    NeighborManager neighbor_manager;
   };
 
   ~MultiGPU();
@@ -50,17 +57,61 @@ public:
     const Atom& atom,
     const std::vector<Group>& group,
     int number_of_partitions,
-    int partition_direction = -1);
+    int partition_direction,
+    double rc);
+  void migrate(Box& box);
+  void update_ghosts(Box& box);
+  void synchronize();
 
   int number_of_partitions() const { return number_of_partitions_; }
   int partition_direction() const { return partition_direction_; }
   Partition& partition(int p) { return partitions_[p]; }
 
-private:
   static constexpr int max_partitions = 8;
+  struct MigratingAtom {
+    double position[3];
+    double velocity[3];
+    double mass;
+    int image[3];
+    int type;
+    int id;
+    float charge;
+  };
+
+  struct Ghost {
+    double position[3];
+    int type;
+  };
+
+  struct Exchange {
+    GPU_Exclusive_Scan scan;
+    GPU_Vector<int> count;
+    GPU_Vector<int> bucket;
+    GPU_Vector<int> index;
+    GPU_Vector<int> offset;
+    GPU_Vector<int> order;
+    GPU_Vector<MigratingAtom> send;
+    GPU_Vector<MigratingAtom> receive;
+    GPU_Vector<Ghost> send_ghost;
+    GPU_Vector<Ghost> receive_ghost;
+    int starts[max_partitions + 1] = {};
+    int size(int k) const { return starts[k + 1] - starts[k]; }
+    std::vector<int> moved;
+  };
+
+private:
   int number_of_partitions_ = 0;
   int partition_direction_ = -1;
+  int number_of_bins_ = 1;
+  double rc_ = 0.0;
   Partition partitions_[max_partitions];
+  Exchange exchanges_[max_partitions];
+  bool peer_access_[max_partitions][max_partitions] = {};
+  GPU_Pinned_Vector<unsigned char> staging_;
+
+  void transfer(int from, int to, const void* src, void* dst, size_t bytes);
+  void classify(const Box& box, bool ghosts);
+  void update_metadata(const bool* changed);
 
   void partition_atoms(const Box& box, const Atom& atom);
 };

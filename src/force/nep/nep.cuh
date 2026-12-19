@@ -17,9 +17,13 @@
 #include "force/dftd3/dftd3.cuh"
 #include "force/nep/nep_neighbor.cuh"
 #include "force/potential.cuh"
+#ifdef USE_MULTIGPU
+#include "multigpu/multigpu.cuh"
+#endif
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
 
+class NEP_Model_File;
 class RunInput;
 
 struct NEP_Data {
@@ -102,6 +106,10 @@ public:
   };
 
   NEP(const char* file_potential, const int num_atoms, const RunInput& run_input);
+#ifdef USE_MULTIGPU
+  NEP(const char* file_potential, int number_of_partitions);
+  void compute_partition(int p, MultiGPU::Partition& part, Box& box);
+#endif
   virtual ~NEP(void);
   void compute(
     const int N,
@@ -118,14 +126,40 @@ public:
 
 private:
   ParaMB paramb_;
-  ANN annmb_;
+  ANN annmb_{};
   ZBL zbl_;
   NEP_Expanded_Box ebox_;
   DFTD3 dftd3_;
   NeighborManager neighbor_manager_;
   GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
 
-  void update_potential(float* parameters, ANN& ann);
+#ifdef USE_MULTIGPU
+  struct Partition_Data {
+    ANN ann;
+    NEP_Data data;
+  };
+  std::vector<Partition_Data> partitions_;
+#endif
+
+  void read_model(const char* file_potential, NEP_Model_File& model);
+  void upload_parameters(const NEP_Model_File& model, ANN& ann, NEP_Data& data);
+  void resize_workspace(NEP_Data& data, size_t num_centers);
+
+  template <bool use_temperature>
+  void compute_large_box_forces(
+    int num_owned,
+    int num_centers,
+    size_t position_stride,
+    float temperature,
+    Box& box,
+    const GPU_Vector<int>& type,
+    const GPU_Vector<double>& position,
+    GPU_Vector<double>& potential,
+    GPU_Vector<double>& force,
+    GPU_Vector<double>& virial,
+    const ANN& ann,
+    NEP_Data& data,
+    gpuStream_t stream);
 
   template <bool use_temperature>
   void compute_impl(

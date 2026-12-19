@@ -30,12 +30,20 @@
 class RunInput;
 class Spin_Runtime;
 class Atom;
+#ifdef USE_MULTIGPU
+class MultiGPU;
+#endif
 
 class Force
 {
 public:
   Force(void);
   ~Force();
+
+#ifdef USE_MULTIGPU
+  double initialize_multigpu(const std::string& filename, int number_of_partitions);
+  void compute(Box& box, MultiGPU& multigpu);
+#endif
 
   void parse_potential(
     const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input);

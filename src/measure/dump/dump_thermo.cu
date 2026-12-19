@@ -24,6 +24,7 @@ Major contributors:
 #include "dump_thermo.cuh"
 #include "integrate/integrate.cuh"
 #include "model/box.cuh"
+#include "multigpu/multigpu.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -51,16 +52,14 @@ void Dump_Thermo::parse(const std::vector<std::string>& tokens)
   printf("Dump thermo every %d steps.\n", dump_interval_);
 }
 
-void write_thermo_row(
+static void write_thermo_row(
   FILE* fid,
-  GPU_Vector<double>& gpu_thermo,
+  const double* thermo,
   const bool thermo_holds_kinetic_energy,
   const double temperature_target,
   const int number_of_atoms_for_temperature,
   const Box& box)
 {
-  double thermo[8];
-  gpu_thermo.copy_to_host(thermo, 8);
   double energy_kin, temperature;
   if (thermo_holds_kinetic_energy) {
     energy_kin = thermo[0];
@@ -97,6 +96,25 @@ void write_thermo_row(
     box.cpu_h[5],
     box.cpu_h[8]);
   fflush(fid);
+}
+
+void write_thermo_row(
+  FILE* fid,
+  GPU_Vector<double>& gpu_thermo,
+  const bool thermo_holds_kinetic_energy,
+  const double temperature_target,
+  const int number_of_atoms_for_temperature,
+  const Box& box)
+{
+  double thermo[8];
+  gpu_thermo.copy_to_host(thermo, 8);
+  write_thermo_row(
+    fid,
+    thermo,
+    thermo_holds_kinetic_energy,
+    temperature_target,
+    number_of_atoms_for_temperature,
+    box);
 }
 
 void Dump_Thermo::pre_run(
@@ -144,5 +162,46 @@ void Dump_Thermo::end_of_step(
     integrate.get_number_of_atoms_for_temperature(atom.number_of_atoms, group),
     box);
 }
+
+#ifdef USE_MULTIGPU
+void Dump_Thermo::end_of_step(const int step, MultiGPU& multigpu, const Atom& atom, const Box& box)
+{
+  if ((step + 1) % dump_interval_ != 0)
+    return;
+
+  const double volume = box.get_volume();
+  for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
+    auto& part = multigpu.partition(p);
+    const Atom& local = part.atom;
+    if (local.number_of_atoms == 0)
+      continue;
+    gpu_detail::Device_Guard guard(part.device_id);
+    part.thermo_calculator.compute(
+      atom.number_of_atoms,
+      volume,
+      local.mass,
+      local.potential_per_atom,
+      local.velocity_per_atom,
+      local.virial_per_atom,
+      part.thermo,
+      part.stream.get());
+  }
+
+  double thermo[8] = {};
+  for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
+    auto& part = multigpu.partition(p);
+    if (part.atom.number_of_atoms == 0)
+      continue;
+    gpu_detail::Device_Guard guard(part.device_id);
+    double local[8];
+    part.stream.synchronize();
+    part.thermo.copy_to_host(local, 8);
+    for (int d = 0; d < 8; ++d) {
+      thermo[d] += local[d];
+    }
+  }
+  write_thermo_row(fid_, thermo, false, 0.0, atom.number_of_atoms, box);
+}
+#endif
 
 void Dump_Thermo::post_run(const int, const double, Integrate&, Atom&, Box&) { fclose(fid_); }

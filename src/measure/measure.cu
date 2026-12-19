@@ -562,6 +562,20 @@ void Measure::post_run(
   potential_evaluator_.reset();
 }
 
+#ifdef USE_MULTIGPU
+void Measure::end_of_step(
+  int step, MultiGPU& multigpu, Atom& atom, const Box& box, const std::vector<Group>& group)
+{
+  for (auto& action : actions_) {
+    if (action->action_name == "dump_thermo") {
+      static_cast<Dump_Thermo&>(*action).end_of_step(step, multigpu, atom, box);
+    } else if (action->action_name == "dump_restart") {
+      static_cast<Dump_Restart&>(*action).end_of_step(step, multigpu, atom, box, group);
+    }
+  }
+}
+#endif
+
 void Measure::end_of_step(
   const int number_of_steps,
   const int step,

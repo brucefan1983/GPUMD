@@ -73,5 +73,8 @@ protected:
     const float* f12z,
     const GPU_Vector<double>& position_per_atom,
     GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom);
+    GPU_Vector<double>& virial_per_atom,
+    size_t center_stride = 0,
+    size_t position_stride = 0,
+    gpuStream_t stream = nullptr);
 };

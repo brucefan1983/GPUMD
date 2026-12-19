@@ -41,6 +41,10 @@ Major contributors:
 #include "force/lj/lj.cuh"
 #include "force/meam/meam.cuh"
 #include "force/molecular/molecular.cuh"
+#ifdef USE_MULTIGPU
+#include "force/nep/nep.cuh"
+#include "multigpu/multigpu.cuh"
+#endif
 #include "force/nep/nep_multigpu.cuh"
 #include "force/reaxff/reaxff.cuh"
 #include "force/sw/sw.cuh"
@@ -345,6 +349,53 @@ gpu_apply_pbc(int N, Box box, const double* position, double* wrapped_position, 
     wrapped_position[n + 2 * N] = z;
   }
 }
+
+#ifdef USE_MULTIGPU
+double Force::initialize_multigpu(const std::string& filename, int number_of_partitions)
+{
+  if (number_of_partitions < 1 || number_of_partitions > MultiGPU::max_partitions) {
+    PRINT_INPUT_ERROR("The number of GPU partitions must be between 1 and 8.");
+  }
+  potentials_.push_back(std::make_unique<NEP>(filename.c_str(), number_of_partitions));
+  is_short_range_nep_ = true;
+  return potentials_.front()->rc;
+}
+
+void Force::compute(Box& box, MultiGPU& multigpu)
+{
+  auto& nep = static_cast<NEP&>(*potentials_.front());
+  for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
+    auto& part = multigpu.partition(p);
+    auto& atom = part.atom;
+    const int n = atom.number_of_atoms;
+    if (n == 0) {
+      continue;
+    }
+    gpu_detail::Device_Guard guard(part.device_id);
+    double* position = atom.position_per_atom.data();
+    gpu_apply_pbc<<<(n - 1) / 128 + 1, 128, 0, part.stream.get()>>>(
+      n, box, position, position, atom.position_image.data());
+    GPU_CHECK_KERNEL
+  }
+  multigpu.migrate(box);
+  multigpu.update_ghosts(box);
+  for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
+    auto& part = multigpu.partition(p);
+    auto& atom = part.atom;
+    if (atom.number_of_atoms == 0) {
+      continue;
+    }
+    gpu_detail::Device_Guard guard(part.device_id);
+    clear_force_properties(
+      atom.number_of_atoms,
+      atom.potential_per_atom,
+      atom.force_per_atom,
+      atom.virial_per_atom,
+      part.stream.get());
+    nep.compute_partition(p, part, box);
+  }
+}
+#endif
 
 static __global__ void gpu_average_properties(
   int N, double* g_potential, double* g_force, double* g_virial, double denominator)

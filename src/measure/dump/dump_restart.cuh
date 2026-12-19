@@ -20,6 +20,9 @@
 #include <vector>
 class Box;
 class Group;
+#ifdef USE_MULTIGPU
+class MultiGPU;
+#endif
 
 class Dump_Restart : public Action
 {
@@ -45,6 +48,15 @@ public:
     Box& box,
     GPU_Vector<double>& thermo,
     Force& force) override;
+
+#ifdef USE_MULTIGPU
+  void end_of_step(
+    const int step,
+    MultiGPU& multigpu,
+    Atom& atom,
+    const Box& box,
+    const std::vector<Group>& group);
+#endif
 
   void post_run(
     const int number_of_steps,

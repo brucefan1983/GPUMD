@@ -78,16 +78,11 @@ int main()
   printf("Time used = %f s.\n", time_used.count());
   print_line_2();
 
-#ifdef USE_MULTIGPU
-  fprintf(stderr, "Multi-GPU initialization only. No MD steps were performed.\n");
-  return EXIT_FAILURE;
-#else
   print_line_1();
   printf("Finished running GPUMD.\n");
   print_line_2();
 
   return EXIT_SUCCESS;
-#endif
 }
 
 void print_welcome_information()

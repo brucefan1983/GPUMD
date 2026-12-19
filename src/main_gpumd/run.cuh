@@ -61,9 +61,8 @@ private:
 #ifdef USE_MULTIGPU
   MultiGPU multigpu_;
   int partition_direction_ = -1;
-#else
-  double global_time_ = 0.0; // run time of entire simulation (fs)
 #endif
+  double global_time_ = 0.0;
   double time_step_ = 1.0 / TIME_UNIT_CONVERSION;
   double max_distance_per_step_ = -1.0;
   Atom atom_;

@@ -39,6 +39,7 @@ Major contributors:
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
 #include "velocity.cuh"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -78,7 +79,8 @@ void Run::parse_multigpu_potential(const std::vector<std::string>& tokens)
   }
   first_potential_filename_ = tokens[1];
 }
-#else
+#endif
+
 static __global__ void gpu_find_largest_v2(
   int N, int number_of_rounds, double* g_vx, double* g_vy, double* g_vz, double* g_v2_max)
 {
@@ -119,7 +121,8 @@ static void calculate_time_step(
   double max_distance_per_step,
   GPU_Vector<double>& velocity_per_atom,
   double initial_time_step,
-  double& time_step)
+  double& time_step,
+  gpuStream_t stream = nullptr)
 {
   if (max_distance_per_step <= 0.0) {
     return;
@@ -127,7 +130,7 @@ static void calculate_time_step(
   const int N = velocity_per_atom.size() / 3;
   double* gpu_v2_max;
   CHECK(gpuGetSymbolAddress((void**)&gpu_v2_max, device_v2_max));
-  gpu_find_largest_v2<<<1, 1024>>>(
+  gpu_find_largest_v2<<<1, 1024, 0, stream>>>(
     N,
     (N - 1) / 1024 + 1,
     velocity_per_atom.data(),
@@ -135,6 +138,9 @@ static void calculate_time_step(
     velocity_per_atom.data() + N * 2,
     gpu_v2_max);
   GPU_CHECK_KERNEL
+  if (stream != nullptr) {
+    CHECK(gpuStreamSynchronize(stream));
+  }
   double cpu_v2_max[1] = {0.0};
   CHECK(gpuMemcpy(cpu_v2_max, gpu_v2_max, sizeof(double), gpuMemcpyDeviceToHost));
   double cpu_v_max = sqrt(cpu_v2_max[0]);
@@ -146,7 +152,6 @@ static void calculate_time_step(
     time_step = initial_time_step;
   }
 }
-#endif
 
 static bool parse_initial_replicate(const RunInput& run_input, int replicate_size[3])
 {
@@ -272,22 +277,27 @@ void Run::perform_a_run(const int number_of_steps)
     if (first_potential_filename_.empty()) {
       PRINT_INPUT_ERROR("A potential must be specified before the first run.");
     }
-    multigpu_.initialize(box_, atom_, group_, get_number_of_gpu_partitions(), partition_direction_);
+    const int count = get_number_of_gpu_partitions();
+    const double rc = force_.initialize_multigpu(first_potential_filename_, count);
+    multigpu_.initialize(box_, atom_, group_, count, partition_direction_, rc);
     printf(
       "GPU partitions along %c = %d.\n",
       "xyz"[multigpu_.partition_direction()],
       multigpu_.number_of_partitions());
   }
-  printf("Checked multi-GPU setup for 'run %d'.\n", number_of_steps);
-#else
+#endif
   integrate_.initialize(time_step_, atom_, box_, group_);
   measure_.pre_run(
     number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);
 
-  // setup force for the first integrate step
+#ifdef USE_MULTIGPU
+  force_.compute(box_, multigpu_);
+  multigpu_.synchronize();
+#else
   compute_force();
   atom_.update_unwrapped_position(box_);
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
+#endif
 
   double initial_time_step = time_step_;
 
@@ -295,6 +305,30 @@ void Run::perform_a_run(const int number_of_steps)
 
   for (int step = 0; step < number_of_steps; ++step) {
 
+#ifdef USE_MULTIGPU
+    if (adaptive_time_step) {
+      time_step_ = initial_time_step;
+      for (int p = 0; p < multigpu_.number_of_partitions(); ++p) {
+        auto& part = multigpu_.partition(p);
+        if (part.atom.number_of_atoms != 0) {
+          gpu_detail::Device_Guard guard(part.device_id);
+          double local_time_step = initial_time_step;
+          calculate_time_step(
+            max_distance_per_step_,
+            part.atom.velocity_per_atom,
+            initial_time_step,
+            local_time_step,
+            part.stream.get());
+          time_step_ = std::min(time_step_, local_time_step);
+        }
+      }
+    }
+    global_time_ += time_step_;
+    integrate_.compute_nve(true, time_step_, multigpu_);
+    force_.compute(box_, multigpu_);
+    integrate_.compute_nve(false, time_step_, multigpu_);
+    measure_.end_of_step(step, multigpu_, atom_, box_, group_);
+#else
     velocity_.correct_velocity(step, group_, atom_);
 
     calculate_time_step(
@@ -318,6 +352,7 @@ void Run::perform_a_run(const int number_of_steps)
 
     measure_.end_of_step(
       number_of_steps, step, global_time_, integrate_, group_, atom_, box_, thermo_, force_);
+#endif
 
     int base = (10 <= number_of_steps) ? (number_of_steps / 10) : 1;
     if (0 == (step + 1) % base) {
@@ -326,6 +361,9 @@ void Run::perform_a_run(const int number_of_steps)
     }
   }
 
+#ifdef USE_MULTIGPU
+  multigpu_.synchronize();
+#endif
   print_line_1();
   const auto time_finish = std::chrono::high_resolution_clock::now();
   const std::chrono::duration<double> time_used = time_finish - time_begin;
@@ -336,7 +374,6 @@ void Run::perform_a_run(const int number_of_steps)
   print_line_2();
 
   measure_.post_run(number_of_steps, time_step_, integrate_, atom_, box_);
-#endif
 
   integrate_.finalize(atom_, box_);
   velocity_.finalize();
@@ -367,7 +404,9 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
     if (integrate_.has_ensemble() || multigpu_.number_of_partitions() != 0) {
       PRINT_INPUT_ERROR("In multi-GPU mode, velocity can only appear before the first ensemble.");
     }
-  } else if (tokens[0] != "time_step" && tokens[0] != "run") {
+  } else if (
+    tokens[0] != "time_step" && tokens[0] != "run" && tokens[0] != "dump_thermo" &&
+    tokens[0] != "dump_restart") {
     PRINT_INPUT_ERROR(("MultiGPU does not support " + tokens[0] + ".").c_str());
   }
 #elif defined(GPUMD_WPE_ENABLED)
@@ -632,8 +671,8 @@ void Run::parse_run(const std::vector<std::string>& tokens)
   if (!integrate_.has_ensemble()) {
     PRINT_INPUT_ERROR("An ensemble must be specified before each run.");
   }
-#ifndef USE_MULTIGPU
   printf("Run %d steps.\n", number_of_steps);
+#ifndef USE_MULTIGPU
 
   // set target temperature for temperature-dependent NEP
   force_.set_temperature_range(

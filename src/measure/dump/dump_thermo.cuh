@@ -19,6 +19,9 @@
 #include <string>
 #include <vector>
 class Box;
+#ifdef USE_MULTIGPU
+class MultiGPU;
+#endif
 
 // Writes a row of thermo.out from the thermo vector T, U and the six components of the stress.
 // A PIMD ensemble stores the kinetic energy instead of the temperature in that vector, and the
@@ -58,6 +61,10 @@ public:
     Box& box,
     GPU_Vector<double>& thermo,
     Force& force) override;
+
+#ifdef USE_MULTIGPU
+  void end_of_step(const int step, MultiGPU& multigpu, const Atom& atom, const Box& box);
+#endif
 
   void post_run(
     const int number_of_steps,

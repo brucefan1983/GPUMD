@@ -24,6 +24,7 @@ Major contributors:
 #include "dump_restart.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
+#include "multigpu/multigpu.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -61,35 +62,11 @@ void Dump_Restart::pre_run(
   }
 }
 
-void Dump_Restart::end_of_step(
-  const int,
-  const int step,
-  const double,
-  Integrate&,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  GPU_Vector<double>&,
-  Force&)
+static void write_restart(const Atom& atom, const Box& box, const std::vector<Group>& group)
 {
-  if (!dump_)
-    return;
-  if ((step + 1) % dump_interval_ != 0)
-    return;
-
   FILE* fid = my_fopen("restart.xyz", "w");
 
   const int number_of_atoms = atom.number_of_atoms;
-
-  atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
-  atom.velocity_per_atom.copy_to_host(atom.cpu_velocity_per_atom.data());
-  if (atom.has_spin) {
-    atom.spin_per_atom.copy_to_host(atom.cpu_spin_per_atom.data());
-    if (atom.spin_velocity_initialized) {
-      atom.spin_velocity_per_atom.copy_to_host(atom.cpu_spin_velocity_per_atom.data());
-    }
-  }
-
   fprintf(fid, "%d\n", number_of_atoms);
 
   fprintf(
@@ -162,6 +139,78 @@ void Dump_Restart::end_of_step(
   fflush(fid);
   fclose(fid);
 }
+
+void Dump_Restart::end_of_step(
+  const int,
+  const int step,
+  const double,
+  Integrate&,
+  std::vector<Group>& group,
+  Atom& atom,
+  Box& box,
+  GPU_Vector<double>&,
+  Force&)
+{
+  if (!dump_)
+    return;
+  if ((step + 1) % dump_interval_ != 0)
+    return;
+
+  atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
+  atom.velocity_per_atom.copy_to_host(atom.cpu_velocity_per_atom.data());
+  if (atom.has_spin) {
+    atom.spin_per_atom.copy_to_host(atom.cpu_spin_per_atom.data());
+    if (atom.spin_velocity_initialized) {
+      atom.spin_velocity_per_atom.copy_to_host(atom.cpu_spin_velocity_per_atom.data());
+    }
+  }
+  write_restart(atom, box, group);
+}
+
+#ifdef USE_MULTIGPU
+void Dump_Restart::end_of_step(
+  const int step, MultiGPU& multigpu, Atom& atom, const Box& box, const std::vector<Group>& group)
+{
+  if (!dump_ || (step + 1) % dump_interval_ != 0)
+    return;
+
+  const size_t N = atom.number_of_atoms;
+  std::vector<unsigned char> seen(N);
+  size_t count = 0;
+  std::vector<int> global_id;
+  std::vector<double> position, velocity;
+  for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
+    auto& part = multigpu.partition(p);
+    const size_t n = part.atom.number_of_atoms;
+    if (n == 0)
+      continue;
+    count += n;
+    gpu_detail::Device_Guard guard(part.device_id);
+    global_id.resize(n);
+    position.resize(3 * n);
+    velocity.resize(3 * n);
+    part.stream.synchronize();
+    part.global_id.copy_to_host(global_id.data(), n);
+    part.atom.position_per_atom.copy_to_host(position.data(), 3 * n);
+    part.atom.velocity_per_atom.copy_to_host(velocity.data(), 3 * n);
+    for (size_t i = 0; i < n; ++i) {
+      const size_t id = global_id[i];
+      if (id >= N || seen[id]) {
+        PRINT_INPUT_ERROR("Invalid global atom index in dump_restart.");
+      }
+      seen[id] = 1;
+      for (int d = 0; d < 3; ++d) {
+        atom.cpu_position_per_atom[id + d * N] = position[i + d * n];
+        atom.cpu_velocity_per_atom[id + d * N] = velocity[i + d * n];
+      }
+    }
+  }
+  if (count != N) {
+    PRINT_INPUT_ERROR("Missing atoms in dump_restart.");
+  }
+  write_restart(atom, box, group);
+}
+#endif
 
 void Dump_Restart::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
