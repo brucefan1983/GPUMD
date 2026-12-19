@@ -22,9 +22,12 @@ Major contributors:
 
 #include "add_force.cuh"
 #include "model/atom.cuh"
+#include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
+#include <algorithm>
 #include <fstream>
+#include <limits>
 #include <vector>
 
 static void __global__ add_force(
@@ -47,6 +50,94 @@ static void __global__ add_force(
   }
 }
 
+static __global__ void add_group_force(
+  const int num_atoms,
+  const int* labels,
+  const int num_components,
+  const double* left,
+  const double* right,
+  const double weight,
+  double* force)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < num_atoms) {
+    for (int c = 0; c < num_components; ++c) {
+      const size_t k = size_t(labels[i]) * num_components + c;
+      force[i + size_t(c) * num_atoms] += (1.0 - weight) * left[k] + weight * right[k];
+    }
+  }
+}
+
+void Add_Force::pre_run(
+  const int number_of_steps,
+  const double time_step,
+  Integrate&,
+  std::vector<Group>& group,
+  Atom&,
+  Box&,
+  Force&)
+{
+  if (!uses_group_table()) {
+    return;
+  }
+  std::ifstream input(table_file_);
+  if (!input) {
+    PRINT_INPUT_ERROR(("Cannot open " + table_file_).c_str());
+  }
+  const auto header = get_tokens(input);
+  int num_groups;
+  if (
+    header.size() != 4 || !is_valid_int(header[0], &table_length_) || table_length_ < 2 ||
+    !is_valid_int(header[1], &num_groups) || num_groups != group[grouping_method_].number ||
+    !is_valid_real(header[2], &interval_fs_) || interval_fs_ <= 0.0) {
+    PRINT_INPUT_ERROR(("Invalid frame count, group count or interval in " + table_file_).c_str());
+  }
+  if (header[3] == "xyz") {
+    num_components_ = 3;
+  } else if (header[3] == "x" || header[3] == "y" || header[3] == "z") {
+    first_component_ = header[3][0] - 'x';
+  } else {
+    PRINT_INPUT_ERROR(("Expected x, y, z or xyz in " + table_file_).c_str());
+  }
+
+  time_step_fs_ = time_step * TIME_UNIT_CONVERSION;
+  const double last_frame = (offset_fs_ + number_of_steps * time_step_fs_) / interval_fs_;
+  const double tolerance = 8 * std::numeric_limits<double>::epsilon() * table_length_;
+  if (time_step_fs_ <= 0.0) {
+    PRINT_INPUT_ERROR("add_force all requires a positive time step.");
+  }
+  if (last_frame > table_length_ - 1 + tolerance) {
+    PRINT_INPUT_ERROR((table_file_ + " must cover the run including the final force.").c_str());
+  }
+
+  const size_t width = size_t(num_groups) * num_components_;
+  std::vector<double> values;
+  if (width > values.max_size() / table_length_) {
+    PRINT_INPUT_ERROR(("Force table too large in " + table_file_).c_str());
+  }
+  for (int n = 0; n < table_length_; ++n) {
+    const auto row = get_tokens(input);
+    if (row.size() != width) {
+      PRINT_INPUT_ERROR(
+        ("Wrong number of forces in " + table_file_ + " at frame " + std::to_string(n)).c_str());
+    }
+    for (const auto& token : row) {
+      double value;
+      if (!is_valid_real(token, &value)) {
+        PRINT_INPUT_ERROR(
+          ("Invalid force in " + table_file_ + " at frame " + std::to_string(n)).c_str());
+      }
+      values.push_back(value);
+    }
+  }
+  std::string extra;
+  if (input >> extra) {
+    PRINT_INPUT_ERROR(("Extra data in " + table_file_).c_str());
+  }
+  group_table_.resize(values.size());
+  group_table_.copy_from_host(values.data());
+}
+
 void Add_Force::setup_force(
   const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
 {
@@ -61,6 +152,25 @@ void Add_Force::post_force(
 
 void Add_Force::apply_force(const int md_step, std::vector<Group>& group, Atom& atom)
 {
+  if (uses_group_table()) {
+    const Group& groups = group[grouping_method_];
+    const int num_atoms = atom.number_of_atoms;
+    const double frame = (offset_fs_ + md_step * time_step_fs_) / interval_fs_;
+    // Use the last interval with weight one at the final sample.
+    const int left = std::min(int(frame), table_length_ - 2);
+    const size_t width = size_t(groups.number) * num_components_;
+    const double* row = group_table_.data() + left * width;
+    add_group_force<<<(num_atoms - 1) / 128 + 1, 128>>>(
+      num_atoms,
+      groups.label.data(),
+      num_components_,
+      row,
+      row + width,
+      std::min(frame - left, 1.0),
+      atom.force_per_atom.data() + size_t(first_component_) * num_atoms);
+    GPU_CHECK_KERNEL
+    return;
+  }
   const int table_index = md_step % table_length_;
   const double added_fx = force_table_[0 * table_length_ + table_index];
   const double added_fy = force_table_[1 * table_length_ + table_index];
@@ -88,7 +198,8 @@ Add_Force::Add_Force(const std::vector<std::string>& tokens, const std::vector<G
   printf("Add force.\n");
 
   // check the number of parameters
-  if (num_param != 6 && num_param != 4) {
+  const bool all_groups = num_param >= 3 && tokens[2] == "all";
+  if (!all_groups && num_param != 6 && num_param != 4) {
     PRINT_INPUT_ERROR("add_force should have 5 or 3 parameters.\n");
   }
 
@@ -101,6 +212,21 @@ Add_Force::Add_Force(const std::vector<std::string>& tokens, const std::vector<G
   }
   if (static_cast<size_t>(grouping_method_) >= group.size()) {
     PRINT_INPUT_ERROR("grouping method should < maximum number of grouping methods.\n");
+  }
+
+  if (all_groups) {
+    if ((num_param != 5 && num_param != 7) || tokens[3] != "table") {
+      PRINT_INPUT_ERROR("Expected add_force <group_method> all table <file> [offset <fs>].");
+    }
+    table_file_ = tokens[4];
+    if (
+      num_param == 7 &&
+      (tokens[5] != "offset" || !is_valid_real(tokens[6], &offset_fs_) || offset_fs_ < 0.0)) {
+      PRINT_INPUT_ERROR("Expected offset followed by a nonnegative time in fs.");
+    }
+    printf(
+      "    for all groups of grouping method %d from %s.\n", grouping_method_, table_file_.c_str());
+    return;
   }
 
   // parse group id

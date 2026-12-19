@@ -386,6 +386,11 @@ void Measure::check_compatibility(
     if (action->action_name == "add_indenter") {
       has_indenter = true;
     }
+    if (
+      action->action_name == "add_force" && (adaptive_time_step || is_pimd(integrate.get_type())) &&
+      static_cast<const Add_Force&>(*action).uses_group_table()) {
+      PRINT_INPUT_ERROR("add_force all requires classical MD with a fixed time step.");
+    }
     if (action->action_name == "mc") {
       has_mc = true;
       const auto& mc = static_cast<const MC&>(*action);
