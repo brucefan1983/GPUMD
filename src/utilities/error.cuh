@@ -33,6 +33,19 @@
     }                                                                                              \
   } while (0)
 
+#define CHECK_BLAS(call)                                                                           \
+  do {                                                                                             \
+    const gpublasStatus_t error_code = call;                                                       \
+    if (error_code != GPUBLAS_STATUS_SUCCESS) {                                                    \
+      fprintf(stderr, "GPU BLAS Error:\n");                                                        \
+      fprintf(stderr, "    File:       %s\n", __FILE__);                                           \
+      fprintf(stderr, "    Line:       %d\n", __LINE__);                                           \
+      fprintf(stderr, "    Error code: %d\n", error_code);                                         \
+      fprintf(stderr, "    Call:       %s\n", #call);                                              \
+      exit(1);                                                                                     \
+    }                                                                                              \
+  } while (0)
+
 #define PRINT_SCANF_ERROR(count, n, text)                                                          \
   do {                                                                                             \
     if (count != n) {                                                                              \

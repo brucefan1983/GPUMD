@@ -17,6 +17,19 @@
 #include "ensemble.cuh"
 #include <string>
 
+void initialize_nhc(
+  int M, double* pos_eta, double* vel_eta, double* mas_eta, double kT, double dN, double tau);
+
+double nhc(
+  int M,
+  double* pos_eta,
+  double* vel_eta,
+  double* mas_eta,
+  double Ek2,
+  double kT,
+  double dN,
+  double dt2_particle);
+
 class Ensemble_NHC : public Ensemble
 {
 public:

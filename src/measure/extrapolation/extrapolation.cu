@@ -135,8 +135,7 @@ void Extrapolation::pre_run(
     gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
     auto& local = workspaces_[p];
     local.asi.resize(atom.type_symbols.size());
-    if (gpublasCreate(&local.handle) != 0)
-      PRINT_RUNTIME_ERROR("Cannot create BLAS handle for extrapolation.");
+    CHECK_BLAS(gpublasCreate(&local.handle));
   }
   load_asi();
   if (!multigpu_)
@@ -154,7 +153,7 @@ void Extrapolation::post_run(const int, const double, Integrate&, Atom&, Box&)
   fclose(f);
   for (size_t p = 0; p < workspaces_.size(); ++p) {
     gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
-    gpublasDestroy(workspaces_[p].handle);
+    CHECK_BLAS(gpublasDestroy(workspaces_[p].handle));
   }
 };
 
@@ -310,39 +309,35 @@ void Extrapolation::project(Workspace& local, int N)
 
 #if defined(__CUDACC__) && (CUDA_VERSION < 12000)
   for (int i = 0; i < N; i++) {
-    if (
-      gpublasDgemv(
-        local.handle,
-        GPUBLAS_OP_N,
-        B_size_per_atom,
-        B_size_per_atom,
-        &alpha,
-        local.cpu_blas_A[i],
-        B_size_per_atom,
-        local.cpu_blas_x[i],
-        1,
-        &beta,
-        local.cpu_blas_y[i],
-        1) != 0)
-      PRINT_RUNTIME_ERROR("Failed to project extrapolation vector.");
-  }
-#else
-  if (
-    gpublasDgemvBatched(
+    CHECK_BLAS(gpublasDgemv(
       local.handle,
       GPUBLAS_OP_N,
       B_size_per_atom,
       B_size_per_atom,
       &alpha,
-      local.blas_A.data(),
+      local.cpu_blas_A[i],
       B_size_per_atom,
-      local.blas_x.data(),
+      local.cpu_blas_x[i],
       1,
       &beta,
-      local.blas_y.data(),
-      1,
-      N) != 0)
-    PRINT_RUNTIME_ERROR("Failed to project extrapolation vectors.");
+      local.cpu_blas_y[i],
+      1));
+  }
+#else
+  CHECK_BLAS(gpublasDgemvBatched(
+    local.handle,
+    GPUBLAS_OP_N,
+    B_size_per_atom,
+    B_size_per_atom,
+    &alpha,
+    local.blas_A.data(),
+    B_size_per_atom,
+    local.blas_x.data(),
+    1,
+    &beta,
+    local.blas_y.data(),
+    1,
+    N));
 #endif
 
   gpu_calculate_max_gamma<<<(N - 1) / 128 + 1, 128>>>(

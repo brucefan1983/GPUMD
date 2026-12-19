@@ -39,7 +39,6 @@ private:
 
   double temperature1_ = 0.0; // target initial temperature for a run
   double temperature2_ = 0.0; // target final temperature for a run
-  double temperature_ = 0.0;  // initial target temperature that parse_ensemble records
   bool has_reference_temperature_ = false;
   int num_target_pressure_components_;
   int deform_x_ = 0;
@@ -62,7 +61,6 @@ public:
   double get_temperature2() const;
   bool has_reference_temperature() const;
   // The initial target temperature that parse_ensemble records from the ensemble.
-  // It stays fixed during the run, and ensembles without a target temperature leave it unchanged.
   double get_temperature() const;
   // The target temperature that the ensemble applies in the current step, ramped from
   // temperature1_ to temperature2_ over the run.

@@ -98,7 +98,8 @@ public:
     std::string& ex_functional,
     const float rc_radial,
     const float rc_angular,
-    const std::string& potential_file_name,
+    const int num_types,
+    const int* atomic_numbers,
     const std::string& damping = "bj",
     bool distributed = false);
   void initialize_partition(const DFTD3& source);
@@ -106,5 +107,6 @@ public:
 private:
   bool elements_checked_ = false;
   void check_elements(const int N, const GPU_Vector<int>& type);
+  GPU_Vector<int> overflow_atom_;
   GPU_Exclusive_Scan cell_scan_;
 };

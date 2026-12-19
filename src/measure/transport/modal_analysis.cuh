@@ -104,8 +104,6 @@ public:
 private:
   int samples_per_output_; // samples to be averaged for output
   int num_bins_;           // number of bins to output
-  int N1_;                 // Atom starting index
-  int N2_;                 // Atom ending index
   int num_participating_;  // Number of particles participating
   int num_heat_stored_;    // Number of stored heat current elements
 
@@ -114,6 +112,8 @@ private:
   double fe_z_ = 0.0;
   double fe_;
   TransportBuffer force_sum_;
+  GPU_Vector<int> participating_atoms_;
+  std::vector<int> cpu_participating_atoms_;
   std::vector<float> cpu_bin_out_;
 
   struct Projection {
@@ -131,7 +131,7 @@ private:
 
     void project(
       int num_modes,
-      int offset,
+      const int* participating_atoms,
       const GPU_Vector<double>& velocity_per_atom,
       const GPU_Vector<double>& virial_per_atom);
   };
@@ -140,6 +140,11 @@ private:
   void merge_projection(GPU_Vector<float> Projection::* field);
   void compute_heat(Atom& atom);
 
-  void setN(const std::vector<int>& cpu_type_size);
+  void set_participating_atoms(const Atom& atom);
+  void copy_atom_data(
+    const Projection& block,
+    int components,
+    const std::vector<double>& source,
+    GPU_Vector<double>& target) const;
   void read_eigenvectors(std::ifstream& eigfile);
 };

@@ -27,6 +27,7 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
+#include <climits>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -168,8 +169,8 @@ Ensemble_QTB::Ensemble_QTB(const std::vector<std::string>& tokens)
       if (!is_valid_int(tokens[i + 1], &n_f_input_)) {
         PRINT_INPUT_ERROR("N_f should be an integer.");
       }
-      if (n_f_input_ <= 0) {
-        PRINT_INPUT_ERROR("N_f should > 0.");
+      if (n_f_input_ <= 0 || n_f_input_ > INT_MAX / 2) {
+        PRINT_INPUT_ERROR("N_f must be positive and 2 * N_f must fit in an integer.");
       }
     } else {
       PRINT_INPUT_ERROR("Unknown nvt_qtb optional keyword.");

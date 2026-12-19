@@ -25,6 +25,7 @@ Major contributors:
 
 #include "ensemble_npt_qtb.cuh"
 #include "utilities/read_file.cuh"
+#include <climits>
 
 Ensemble_NPT_QTB::Ensemble_NPT_QTB(const std::vector<std::string>& tokens)
 {
@@ -144,8 +145,8 @@ Ensemble_NPT_QTB::Ensemble_NPT_QTB(const std::vector<std::string>& tokens)
         PRINT_INPUT_ERROR("N_f requires a value.");
       if (!is_valid_int(tokens[i + 1], &qtb_n_f_input))
         PRINT_INPUT_ERROR("N_f should be an integer.");
-      if (qtb_n_f_input <= 0)
-        PRINT_INPUT_ERROR("N_f should > 0.");
+      if (qtb_n_f_input <= 0 || qtb_n_f_input > INT_MAX / 2)
+        PRINT_INPUT_ERROR("N_f must be positive and 2 * N_f must fit in an integer.");
       i += 2;
     } else {
       PRINT_INPUT_ERROR("Unknown npt_qtb keyword.");

@@ -68,7 +68,8 @@ protected:
   std::vector<double> cpu_velocity_;
   std::vector<double> cpu_energy_;
 
-  void calculate_total_potential(const GPU_Vector<double>& potential_per_atom);
+  void calculate_total_potential(
+    const GPU_Vector<double>& potential_per_atom, bool include_trial = false);
 
   void calculate_force_square_max(const GPU_Vector<double>& force_per_atom);
 

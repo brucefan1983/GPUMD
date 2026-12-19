@@ -45,7 +45,7 @@ public:
   void find_thermo(
     const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo);
   void init(const int number_of_steps, const Atom& atom, const GPU_Vector<double>& thermo);
-  void find_lambda(
+  bool find_lambda(
     const int step,
     const Box& box,
     const std::vector<Group>& group,
