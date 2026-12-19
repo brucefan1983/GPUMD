@@ -1,121 +1,129 @@
-# NEP partition tests on one GPU
+# GPUMD partition tests
 
-Opt-in release checks for ordinary NEP versus the existing `-DZHEYONG` path:
-one physical GPU, one versus three NEP partitions. Python 3.9+ standard library
-only; Linux with CUDA or HIP. No pytest or NumPy is needed.
+This opt-in suite uses Python 3.9+ and the standard library on Linux. It uses
+models and fixtures already in the repository. It runs separately from
+the differential regression suite and pytest. Run commands from the repository root.
+
+## Builds and device selection
+
+Build from the same sources with the same backend, architecture and optimization
+flags. Use clean, separate build directories when changing flags.
+
+| Role | Default executable | Required flags | Visible devices |
+|---|---|---|---|
+| Reference | `src/gpumd` | `-DDEBUG` | First selected device |
+| Logical partitions | `src_multigpu/gpumd` | `-DDEBUG -DZHEYONG` | First selected device |
+| Physical partitions | Reference executable | `-DDEBUG` | First P selected devices |
+
+Use `--single` and `--zheyong` for alternative paths. The ordinary executable
+also follows the common `GPUMD_COMMAND` and `GPUMD` settings. Physical runs
+need only the ordinary executable. The runner sets `GPUMD_ZHEYONG_PARTITIONS`
+only for logical processes. It takes the ordered device list from
+`CUDA_VISIBLE_DEVICES`, or `HIP_VISIBLE_DEVICES` with `--backend hip`, and falls
+back to device 0. Use `--devices 3,1` to override the list.
 
 ## Run
 
-Build both executables from the same sources with matching backend,
-architecture and optimization options, differing only in `-DZHEYONG`:
-
-| Executable | Compile options |
-|---|---|
-| `src/gpumd` | `-DDEBUG` |
-| `src_multigpu/gpumd` | `-DDEBUG -DZHEYONG` |
-
-`src_multigpu` can be a copy of `src`. Keep its sources in sync when applying
-patches, and clean/rebuild after changing compile flags. The runner prints
-both executable paths and SHA256 hashes, then verifies the expected NEP path
-from each process log. It does not build or modify either executable.
-
-From the repository root, run correctness followed by performance:
+List the catalogue and test the Python tools without any GPUs or executables.
 
 ```sh
-python3 tests/regression/multigpu/run_tests.py
+suite=tests/regression/multigpu
+python3 -B "$suite/run_tests.py" --list
+python3 -B "$suite/test_tools.py"
 ```
 
-Run either part separately:
+The Python entry point defaults to a quick logical run. A full run uses the
+partition counts listed for each case. With fewer physical devices it caps
+the default physical counts at the visible count and removes duplicates.
+P=1 runs the ordinary reference and checks selected logical paths.
+Distributed physical checks require P=2 through 8. In `both` mode with
+one selected device and no explicit counts, the physical suite is reported
+as skipped. Explicit requests for unavailable physical GPUs fail.
 
 ```sh
-python3 tests/regression/multigpu/run_tests.py --mode correctness
-python3 tests/regression/multigpu/run_tests.py --mode performance
+CUDA_VISIBLE_DEVICES=0 python3 -B "$suite/run_tests.py" --mode quick
+CUDA_VISIBLE_DEVICES=0 python3 -B "$suite/run_tests.py" --mode full
+CUDA_VISIBLE_DEVICES=0,1 python3 -B "$suite/run_tests.py" --mode full --execution physical
+CUDA_VISIBLE_DEVICES=3,1,2 python3 -B "$suite/run_tests.py" --mode full --execution both
 ```
 
-For AMD, add `--backend hip`. Use `--device 0` to explicitly select one device;
-the default is the first inherited CUDA/HIP visible device, or device 0.
-Optional `--single` and `--zheyong` override the executable paths.
-`--timeout` sets the per-process limit in seconds (default 900).
+Select individual cases or groups with comma-separated names. Filters replace
+the quick subset. Required control runs are selected automatically.
+An explicit partition list overrides the default counts within each case's
+supported range. For example, some exchanges require exactly two partitions.
 
-All inputs, outputs and logs live in a temporary directory, removed on success,
-failure or interruption. Nothing is written to the repository. Results appear
-only on screen: per-case correctness, numerical failure details or the last
-25 process-log lines on execution failure, and the performance table.
+```sh
+python3 -B "$suite/run_tests.py" --group geometry --partitions 2,3,8
+python3 -B "$suite/run_tests.py" --case migration_nvt,geometry_exchange --partitions 4 --keep
+python3 -B "$suite/run_tests.py" --features long --case nve_1000
+```
 
-## Correctness
+Add optional checks with `--features long,netcdf,plumed,nepcg`. Select only the
+features available in the builds. NetCDF requires `-DUSE_NETCDF` and `ncdump`.
+PLUMED requires `-DUSE_PLUMED` and a configured PLUMED installation.
+NEP-CG changes NVE and QTB integration. Provide additional `-DUSE_NEPCG`
+builds with `--cg-single` and, for logical runs, `--cg-zheyong`.
+The long check runs 1000 NVE steps with a silicon potential.
 
-Each row shows independent checks of the ordinary and partitioned paths,
-followed by their numerical comparison. A complete pass is **20/20**: 18 cases
-and one repeatability check for each path. Missing output, non-finite values,
-wrong partition counts, errors or skipped comparisons cannot pass.
+## Coverage
 
-| Cases | Coverage |
+| Group | Checks |
 |---|---|
-| `axis_x`, `axis_y`, `axis_z`, `auto` | Explicit/automatic partition direction; shuffled atom order |
-| `triclinic`, `partial_pbc` | Skewed box and nonperiodic y |
-| `alloy` | Cu/Ni/Al element mapping |
-| `nonuniform`, `empty`, `migration` | Uneven/empty partitions and observed slab/PBC crossings |
-| `nvt`, `npt` | Berendsen temperature/pressure coupling |
-| `multi_run`, `append`, `restart` | Output lifecycle, valid orthogonal box change, shared real restart |
-| `water` | Short liquid-water trajectory |
-| `energy_solid`, `energy_water` | 100-step NVE drift checks |
+| `partition` | Automatic and explicit x, y and z directions, shuffled atom order, selected groups, P=1 through 8 |
+| `nep89` | Original solid, alloy and liquid inputs, skewed and partially periodic boxes, empty partitions, migration, multiple runs, append, restart and NVE drift |
+| `geometry` | Eight-cell limit, box resize, exchanges in both directions, open faces, periodic images, empty partitions receiving atoms and indirect NEP forces |
+| `potentials` | NEP variants, sums and averages, D3, LJ, EAM, ADP, MEAM, SW, Tersoff and ILP |
+| `auxiliary` | Active learning, observers, dipoles, polarizability, extrapolation and auxiliary cutoffs |
+| `integrators` | Thermostats and barostats, walls, shocks, heat baths, moving groups, minimization, time steps, QTB and TTM |
+| `ti` | Thermodynamic integration, spring constants, switching, multiple models and analytic dimer checks |
+| `measurements` | Transport, structure, profiles, external actions, enhanced sampling, coarse graining and modal projections |
+| `dispatch` | Single-device fallback reasons and outputs, consistent axes and independent replica allocation |
+| `errors` | Invalid commands and partition counts, conflicting axes and radial/angular neighbor overflow |
 
-Ordinary cases run 10 steps; multiple-run, append and repeatability controls
-use at most 20 steps per path. Energy checks run 100 steps (25 fs for solid,
-10 fs for water); they do not establish long-time energy conservation.
+Positive comparisons use the same generated input and checks on each target.
+The runner reuses the ordinary result within a case for identical input hashes.
+When both targets run at the same P it also compares their outputs directly.
+The replica case checks scheduling and the temperature ladder independently.
+Failure cases require the expected diagnostic. A GPU trap must occur in a
+partitioned run and report a supported error code.
 
-Checks include atom identity/order, XYZ metadata, frame counts and times,
-selected groups, restart contents, energy/virial sums and kinetic energy.
-Positions, velocities, forces, per-atom energies, virials and thermodynamics
-are compared with fixed bounds in `checks.py` (`TOLERANCES`):
-per-atom potential `atol=5e-5` eV, force
-`atol=5e-4` eV/angstrom with `rtol=2e-5`, for example. Failures show maximum
-and RMS error, tolerances and the number of values outside the bounds.
+Checks include numerical finiteness, output shape, atom identity, thermo and
+frame consistency, and comparisons against controls. The restart check uses
+each target's own restart and compares the final state with a continuous run.
+The NVE tests check each path's drift and compare the first sampled total
+energy per atom. Field tolerances are in `checks.py`. Cases can set additional
+output tolerances. `--repeats` controls marked repeatability checks (default 2).
 
-The FCC Cu input has 9,216 atoms, except intentionally sparse cases. Water
-has 6,048 atoms, replicated from the existing
-[63-atom liquid-water MD snapshot](../../pytest/fixtures/structures/water-nat63-from-md.xyz).
-Fixed velocities, shuffled IDs and tiny unique mass offsets make these
-numerical test fixtures. No melting/equilibration stage is run; the water
-snapshot is not claimed to be equilibrated under NEP89.
+Each distributed physical run must report the requested partition count,
+direction and every directed peer-access pair. The report records whether
+access was enabled. Hardware and runtime determine which links are available.
+A logical run cannot exercise inter-device copies. Peer capability alone
+does not identify the path taken by every transfer.
 
-The potential is referenced directly from
-[NEP89](../../../potentials/nep/nep89_20250409/nep89_20250409.txt).
-No duplicate potential or water data is included.
+## Results
+
+Use `--work-dir` to choose a parent for isolated runs and `--report` for a JSON
+file. By default the report is next to the temporary run directory. It records
+the revision, executable and input hashes, selected devices, skipped checks,
+timings, comparison metrics and failures. A failure returns a nonzero exit
+status and preserves the run directory. Successful runs remove it unless
+`--keep` is set. Use `--fail-fast` to stop at the first failed comparison.
+The default per-process timeout is 900 seconds, adjustable with `--timeout`.
 
 ## Performance
 
-Only two large workloads are measured:
-
-| System | Atoms | NVE time step |
-|---|---:|---:|
-| Cu solid | 1,105,920 | 0.5 fs |
-| Liquid water | 1,102,248 | 0.25 fs |
-
-Each path runs three fresh processes per workload, alternating execution order.
-Each process has 10 warmup steps and **100 measured steps**. The last measured
-step writes one thermo row, synchronizing GPU work before GPUMD stops its
-timer; this small output cost is included in both rates. No trajectory is
-written. Throughput comes from the measured run and is checked against
-`atoms * 100 / elapsed`.
-
-The screen table shows both arithmetic mean throughputs in **atom-step/s**,
-the ratio **ZHEYONG / single**, and both sample CVs in percent. There is no
-speedup pass/fail threshold. `Performance: COMPLETE` requires every sample
-to finish and pass the timing/finite-output checks. If a later workload fails,
-the table still shows any fully completed workload; partial groups have no mean.
-
-In `all` mode, correctness must pass before performance starts. Performance-only
-mode runs a small preflight pair and explicitly reports full correctness as
-`NOT_RUN`. These are single-device partition tests; they do not measure physical
-multi-GPU scaling, communication or efficiency. The package remains separate
-from the ordinary GPUMD/NEP differential suite and is not required for every PR.
-
-## Test the Python tools
-
 ```sh
-python3 -B tests/regression/multigpu/test_tools.py
+CUDA_VISIBLE_DEVICES=0,1,2,3 python3 -B "$suite/run_tests.py" --mode performance --execution physical --partitions 2,4
 ```
 
-These CPU checks cover parsing, independent numerical checks, controller
-failures/cleanup and performance arithmetic. They do not validate GPU physics.
+Performance mode first checks a short silicon trajectory on each requested
+target. Use `--mode all` for full correctness before benchmarking. Select
+`--phase solid`, `--phase water` or both (default). The fixed systems are
+1,105,920 Cu atoms at 0.5 fs and 1,102,248 water atoms at 0.25 fs.
+
+Each sample uses a fresh process, 10 warmup steps and 100 measured NVE steps
+with a final thermo sample. Three samples alternate execution order. The
+runner checks the reported rate against atom count and elapsed time, then
+reports the arithmetic mean, sample coefficient of variation and ratio to
+the single-device mean. Only physical runs report parallel efficiency.
+There is no speedup threshold.

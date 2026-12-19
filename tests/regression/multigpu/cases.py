@@ -15,19 +15,22 @@
 
 """Deterministic NEP89 inputs; all coordinates and velocities use XYZ units."""
 
+from functools import lru_cache
+from io import StringIO
 import math
 from pathlib import Path
 import random
 
-from checks import CheckError, frames, header
+from checks import CheckError, exact, frames, header
+from specs import Case, PROPERTIES
+from systems import silicon
 
 POTENTIAL = 'potentials/nep/nep89_20250409/nep89_20250409.txt'
 WATER = 'tests/pytest/fixtures/structures/water-nat63-from-md.xyz'
-PROPERTIES = 'precision double mass velocity force potential virial group_labels unwrapped_position'
 NAMES = ('axis_x', 'axis_y', 'axis_z', 'auto', 'triclinic', 'alloy',
          'nonuniform', 'empty', 'partial_pbc', 'migration', 'nvt', 'npt',
          'multi_run', 'append', 'restart', 'water', 'energy_solid', 'energy_water')
-PARTITIONS = 3
+ALL = tuple(range(2, 9))
 PERFORMANCE = {'solid': (4, 5, 6), 'water': (27, 18, 36)}
 WARMUP = 10
 STEPS = 100
@@ -45,12 +48,10 @@ def prepare_atoms(atoms, rng):
             atom[2][j] -= mean[j]
 
 
-def crystal(variant='solid', axis=0):
-    # For rc=6 A, each of three partitions needs >=10 bins of width rc/2.
-    # The 130 A cutting direction leaves room for skew and NPT changes.
-    a = 3.615
+def crystal(variant='solid', axis=0, partitions=3):
+    a = 3.53 if variant == 'migration' else 3.615
     dims = [8, 8, 8]
-    dims[axis] = 12 * PARTITIONS
+    dims[axis] = 10 * partitions if variant == 'migration' else 12 * max(3, partitions)
     box = [[a * dims[i] if i == j else 0.0 for j in range(3)] for i in range(3)]
     if variant == 'triclinic':
         box[1][0], box[2][1] = 1.2, 0.8
@@ -63,7 +64,7 @@ def crystal(variant='solid', axis=0):
                 for b in basis:
                     frac = [(i + s + .015 + rng.uniform(-.002, .002)) / d
                             for i, s, d in zip((ix, iy, iz), b, dims)]
-                    if variant == 'empty' and not (.18 / PARTITIONS < frac[0] < .78 / PARTITIONS):
+                    if variant == 'empty' and not (.18 / partitions < frac[0] < .78 / partitions):
                         continue
                     if variant == 'nonuniform' and frac[0] > .4 and rng.random() < .6:
                         continue
@@ -107,8 +108,8 @@ def water(repo, repeats=(12, 2, 4)):
             'pbc': (True, True, True), 'atoms': atoms}
 
 
-def write_state(path, state):
-    with Path(path).open('w', encoding='utf-8') as out:
+def state_text(state):
+    with StringIO() as out:
         out.write('{}\nLattice="{}" pbc="{}" '.format(
             len(state['atoms']), ' '.join(format(x, '.17g') for row in state['box'] for x in row),
             ' '.join('T' if p else 'F' for p in state['pbc'])))
@@ -116,6 +117,11 @@ def write_state(path, state):
         for i, (element, pos, vel, mass) in enumerate(state['atoms']):
             out.write(element + ' ' + ' '.join(format(x, '.17g') for x in pos + vel + [mass]) +
                       ' {}\n'.format(i % 3))
+        return out.getvalue()
+
+
+def write_state(path, state):
+    Path(path).write_text(state_text(state), encoding='utf-8')
 
 
 def only_frame(path):
@@ -124,16 +130,6 @@ def only_frame(path):
     if first is None or next(iterator, None) is not None:
         raise CheckError('{}: expected exactly one XYZ frame'.format(path))
     return first
-
-
-def snapshot_to_input(source, destination):
-    # Retain species, mass, velocities and group/ID order from a real restart.
-    frame = only_frame(source)
-    required = {'species': ('S', 1), 'pos': ('R', 3), 'vel': ('R', 3),
-                'mass': ('R', 1), 'group': ('I', 1)}
-    if frame['schema'] != required:
-        raise CheckError('{}: unexpected restart schema'.format(source))
-    Path(destination).write_bytes(Path(source).read_bytes())
 
 
 def segment(steps=10, interval=5, ensemble='nve', selected=True, restart=True):
@@ -182,3 +178,59 @@ def performance(phase):
     # One final thermo sample synchronizes GPU work before GPUMD stops its timer.
     text += 'ensemble nve\ndump_thermo {}\nrun {}\n'.format(STEPS, STEPS)
     return text
+
+
+@lru_cache(maxsize=12)
+def model_text(repo, variant, axis, p):
+    if variant == 'water':
+        return state_text(water(repo, (4 * max(3, p), 2, 4)))
+    return state_text(crystal(variant, axis, p))
+
+
+def cases(repo, p, names=None):
+    potential = repo / POTENTIAL
+    with potential.open() as stream:
+        exact(stream.readline().split()[:2] == ['nep', '89'], 'Expected the repository NEP89 model')
+        lines = [stream.readline() for _ in range(4)]
+        exact(lines[-1].split()[:3] == ['cutoff', '6', '5'], 'NEP89 cutoff differs from test geometry')
+    for name in NAMES:
+        if names is not None and name not in names:
+            continue
+        text, spec = correctness(name)
+        axis = spec['axis']
+        variant = name if name in ('triclinic', 'alloy', 'partial_pbc', 'nonuniform', 'empty') else 'solid'
+        if 'water' in name:
+            variant = 'water'
+        if name in ('restart', 'migration'):
+            variant = 'migration'
+        model = model_text(repo, variant, axis, max(p, 2))
+        outputs = ('thermo.out',)
+        if spec['kind'] == 'short':
+            outputs += ('state.xyz', 'selected.xyz', 'restart.xyz')
+        if name == 'restart':
+            spec['split'] = text.split('ensemble')[0] + segment(5, 5)
+        spec['partitions'] = p
+        counts = (2, 3, 4, 8) if name in ('empty', 'nonuniform', 'restart') else (3,)
+        files = {'model.xyz': model, 'potential.txt': potential, 'run.in': text}
+        yield Case(name, 'nep89', files, outputs, counts, 'xyz'[axis],
+                   quick=name in ('axis_x', 'water', 'restart'), spec=spec,
+                   repeat=name in ('axis_x', 'empty'))
+
+    for axis in ('auto', 'x', 'y', 'z'):
+        direction = '' if axis == 'auto' else ' ' + axis
+        cut = 'x' if axis == 'auto' else axis
+        text = 'potential nep.txt' + direction + '\ntime_step 1e-12\n' + segment(1, 1)
+        text += 'time_step .25\n' + segment(3, 3)
+        files = {'model.xyz': silicon(cut), 'run.in': text,
+                 'nep.txt': repo / 'potentials/nep/Si_2022_NEP4_3body.txt'}
+        spec = dict(kind='short', name='si_' + axis, times=[1e-12, .75], selected=True,
+                    changing_box=False)
+        yield Case('si_' + axis, 'partition', files,
+                   ('state.xyz', 'restart.xyz', 'selected.xyz', 'thermo.out'),
+                   (1,) + ALL, cut, quick=True, minimum=1, spec=spec)
+
+    files = {'model.xyz': silicon(nx=36, seeded=True), 'nep.txt': repo / 'potentials/nep/Si_2022_NEP4_3body.txt',
+             'run.in': 'potential nep.txt x\nvelocity 300 seed 987\ntime_step .25\n'
+                       'ensemble nve\ndump_thermo 10\nrun 1000\n'}
+    yield Case('nve_1000', 'nep89', files, ('thermo.out',), feature='long',
+               spec=dict(name='energy_solid', kind='energy', samples=100))

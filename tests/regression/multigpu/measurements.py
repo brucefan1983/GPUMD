@@ -1,0 +1,255 @@
+import math
+import re
+import subprocess
+from array import array
+from functools import lru_cache, partial
+
+from checks import RESTART_SCHEMA, SCHEMA, check_identity, exact, frames, header, metric, numbers
+from specs import Case, PROPERTIES
+from systems import silicon
+
+
+NVT = 'nvt_ber 300 300 100'
+STATE = ('state.xyz', 'restart.xyz', 'thermo.out')
+
+
+def table(path, count, width):
+    rows = [numbers(line.split(), str(path)) for line in path.read_text().splitlines()
+            if line.strip() and not line.lstrip().startswith('#')]
+    exact(len(rows) == count and all(len(row) == width for row in rows),
+          f'{path}: expected {count} rows of {width} fields')
+    return rows
+
+
+def check_shape(filename, rows, columns, path, p):
+    data = table(path / filename, rows, columns)
+    exact(any(any(row) for row in data), f'{path / filename}: no signal')
+
+
+def check_shc(path, p):
+    rows = table(path / 'shc.out', 207, 3)
+    for data in (rows[:199], rows[199:]):
+        exact(any(any(row[1:]) for row in data), f'{path}: zero spectral heat current')
+    exact(rows[99][0] == 0 and rows[-1][0] == 100, f'{path}: SHC time or frequency grid')
+
+
+def check_cg(path, p):
+    train, = frames(path / 'train.xyz')
+    exact(train['schema'] == {'species': ('S', 1), 'pos': ('R', 3), 'force': ('R', 3)}
+          and train['data']['species'] == ['Si'] * 3, f'{path}: unexpected coarse-grained beads')
+    header(train, 'energy', 1)
+    header(train, 'virial', 9)
+    count = int((path / 'model.xyz').read_text().splitlines()[0])
+    totals = [0] * 4
+    for line in (path / 'rc.coord.out').read_text().splitlines():
+        if line.strip() and not line.startswith('#'):
+            step, symbol, coordination, atoms = line.split()
+            exact(1 <= int(step) <= 4 and symbol == 'Si' and 0 <= int(coordination) <= 4,
+                  f'{path}: unexpected coordination entry {line}')
+            totals[int(step) - 1] += int(atoms)
+    exact(totals == [count] * 4, f'{path}: incomplete coordination totals {totals}')
+
+
+def check_cna(selected, path, p):
+    initial, = frames(path / 'model.xyz')
+    count = initial['data']['group'].count(1) if selected else initial['n']
+    rows = table(path / 'cna.out', 2, 8 if selected else 6)
+    for step, row in enumerate(rows, 1):
+        exact(row[0] == step and sum(row[1:]) == count and all(v >= 0 and v.is_integer() for v in row),
+              f'{path}: CNA counts do not account for the selected atoms at step {step}')
+
+
+def check_cmass(path, p):
+    frame, = frames(path / 'state.xyz')
+    data = frame['data']
+    ids = [i for i, g in enumerate(data['group']) if g == 1]
+    mass = math.fsum(data['mass'][i] for i in ids)
+    center = [math.fsum(data['mass'][i] * data['unwrapped_position'][3 * i + d] for i in ids) / mass
+              for d in range(3)]
+    rows = table(path / 'cmass.out', 4, 4)
+    exact(all(abs(row[0] - i * .00005) < 1e-12 for i, row in enumerate(rows, 1)),
+          f'{path}: unexpected center-of-mass sample times')
+    result = metric(rows[-1][1:], center, 1e-8, 1e-10)
+    exact(not result['exceedances'], f'{path}: group center of mass differs from XYZ: {result}')
+
+
+def check_bias(path, p):
+    for step, row in zip((0, 2, 4, 6), table(path / 'bias.out', 4, 23)):
+        exact(row[0] == step, f'{path}: unexpected bias step {row[0]}')
+        x, y = row[1:3]
+        energy = .04 * (x - 2.4)**2 + .0001 * (y - 80)**2 + .01 * (x - 2.1)**2
+        for value in (sum(row[3:6]), row[11], row[13] - row[12]):
+            exact(math.isclose(value, energy, rel_tol=2e-8, abs_tol=1e-9),
+                  f'{path}: bias energy at step {step} is {value}, expected {energy}')
+
+
+def check_modal(filename, samples, path, p):
+    rows = table(path / filename, samples * 4, 5)
+    exact(all(not any(row) for row in rows[2::4]), f'{path}: nonzero value in empty frequency bin')
+    for index in (0, 1, 3):
+        exact(any(any(row) for row in rows[index::4]), f'{path}: missing modes in bin {index}')
+
+
+@lru_cache(maxsize=3)
+def eigenvectors(n, project=False):
+    frequencies = (-.8, -3.2, 1.4, .1, -3.6, 1.8, .3, -1.2, 3.3, .7, .4, -1.5)
+    stride = 2 if project else 1
+    data = array('f', [0.0]) * (3 * n * stride)
+    for mode, frequency in enumerate(frequencies):
+        data[mode] = math.copysign((2 * math.pi * frequency)**2, frequency)
+        angle = math.pi * (mode + 1) / (3 * n)
+        scale = math.sqrt(2.0 / (3 * n))
+        for i in range(3 * n):
+            data.append(scale * math.cos(angle * (i + .5)))
+            if project:
+                data.append(0)
+    return data.tobytes()
+
+
+def modal_cases():
+    centers = (110.398125, 110.401875, 13, 57, 139, 203)
+    rows = [str(2 * len(centers)), 'pbc="T T T" Lattice="220.8 0 0 0 30 0 0 0 30" '
+            'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3']
+    for i, x in enumerate(centers):
+        y = 20 if i == 1 else 7
+        dx = 2.45 + .035 * i
+        a, b = (x + dx, x) if i == 1 else (x, x - dx)
+        rows.append(f'Si {a} {y} 8 {26 + i} {.01 if i == 0 else .001} .002 -.001')
+        rows.append(f'C {b} {y + .72 + .03 * i} 8.8 12.011 {-.01 if i == 1 else -.002} -.001 .002')
+    model = '\n'.join(rows) + '\n'
+    for name, ensemble, action, output, samples in (
+            ('gkma_signed', 'nve', 'compute_gkma 1 1 12', 'heatmode.out', 4),
+            ('hnema', NVT, 'compute_hnema 1 2 .001 0 0 1 12', 'kappamode.out', 2)):
+        for suffix, selection in (('', ''), ('_range', ' atom_range 0 0')):
+            commands = ['potential lj.txt', 'time_step .125', 'ensemble ' + ensemble,
+                        action + ' f_bin_size 1' + selection,
+                        'dump_xyz 4 state.xyz precision double mass velocity force potential virial', 'run 4']
+            files = {'model.xyz': model, 'run.in': '\n'.join(commands) + '\n',
+                     'lj.txt': 'lj 2 Si C\n' + '.1 2.1 4.5\n' * 4,
+                     'eigenvector.in': eigenvectors(len(centers), project=not selection)}
+            yield Case(name + suffix, 'measurements', files, ('state.xyz', output), (2, 3),
+                       verify=partial(check_modal, output, samples), limits={output: (1e-7, 5e-4)},
+                       spec={'control': name} if selection else {})
+
+
+def netcdf(path):
+    text = subprocess.check_output(['ncdump', '-p', '9,17', str(path)], text=True, timeout=60)
+    header, data = text.split('data:', 1)
+    records = {}
+    for key, block in re.findall(r'^\s*(\w+)\s*=\s*(.*?);', data, re.S | re.M):
+        records[key] = block if '"' in block else numbers(block.split(','), f'{path}: {key}')
+    required = {'coordinates', 'time', 'velocities', 'forces', 'potential_energy', 'mass',
+                'type', 'virial', 'group_labels', 'unwrapped_coordinates'}
+    exact(required <= records.keys() and len(records['time']) == 2, f'{path}: NetCDF schema or frame count')
+    return header, records
+
+
+def compare_netcdf(path, reference):
+    head, actual = netcdf(path / 'traj.nc')
+    baseline, expected = netcdf(reference / 'traj.nc')
+    exact(head == baseline and actual.keys() == expected.keys(), 'NetCDF metadata differs')
+    limits = {'virial': .002, 'velocities': .02, 'forces': .0005 * 96.48533212331 / 4.184,
+              'potential_energy': .00005, 'coordinates': .00002, 'unwrapped_coordinates': .00002}
+    metrics = {}
+    for key, values in actual.items():
+        target = expected[key]
+        if isinstance(target, str) or key in ('type', 'mass', 'group_labels'):
+            exact(values == target, f'NetCDF {key} mismatch')
+        else:
+            rtol = 2e-5 if key in ('virial', 'forces') else 0
+            result = metric(values, target, limits.get(key, 1e-6), rtol)
+            exact(not result['exceedances'], f'NetCDF {key}: {result}')
+            metrics['traj.nc:' + key] = result
+    return metrics
+
+
+def check_measurement(verify, path, p):
+    initial, = frames(path / 'model.xyz')
+    for filename, schema in (('state.xyz', SCHEMA), ('restart.xyz', RESTART_SCHEMA)):
+        frame, = frames(path / filename)
+        check_identity(frame, initial, range(initial['n']), schema)
+    if verify:
+        verify(path, p)
+
+
+def cases(repo, p):
+    potential = repo / 'potentials/nep/Si_2022_NEP4_3body.txt'
+    bulk = silicon()
+    moving = silicon(nx=44, crossing=True)
+
+    def case(name, actions, outputs, model=bulk, steps=4, dt='.05', ensemble='nve', prefix=(),
+             extra=None, verify=None, **options):
+        commands = ['potential nep.txt', *prefix, 'time_step ' + dt, 'ensemble ' + ensemble, *actions,
+                    f'dump_thermo {steps}', f'dump_restart {steps}',
+                    f'dump_xyz {steps} state.xyz {PROPERTIES}', f'run {steps}']
+        files = {'model.xyz': model, 'run.in': '\n'.join(commands) + '\n', 'nep.txt': potential}
+        files.update(extra or {})
+        return Case(name, 'measurements', files, STATE + tuple(outputs),
+                    verify=partial(check_measurement, verify), **options)
+
+    transport = ['compute_msd 1 4 all_groups 0', 'compute_sdc 1 4', 'compute_dos 1 4 100',
+                 'compute_hac 1 4 1', 'compute_viscosity 1 4', 'compute_ic 1 4 0 1']
+    correlations = ('msd.out', 'sdc.out', 'mvac.out', 'dos.out', 'hac.out', 'viscosity.out', 'ic.out')
+    yield case('correlations', transport, correlations, model=moving, steps=8, quick=True,
+               prefix=('time_step 1e-12', 'ensemble ' + NVT, 'run 1'), partitions=(2, 3, 8))
+    yield case('hnemd', ['compute_hnemd 2 .0001 0 0'], ['kappa.out'], ensemble=NVT, repeat=True,
+               verify=partial(check_shape, 'kappa.out', 2, 5))
+    yield case('hnemdec', ['compute_hnemdec 0 2 .0001 0 0'], ['onsager.out'], ensemble=NVT,
+               model=silicon(uniform=True), verify=partial(check_shape, 'onsager.out', 2, 6))
+    yield case('shc', ['compute_shc 1 100 0 8 100'], ['shc.out'], ensemble=NVT, steps=104,
+               dt='.02', verify=check_shc)
+
+    structure = ['compute_rdf 5.1 80 1', 'compute_adf 1 40 .1 3', 'compute_angular_rdf 5 64 48 1',
+                 'compute_cna 1 cutoff 3', 'compute_sro 1 3 4.1', 'compute_cluster 1 3 histo 6',
+                 'compute_xrd 1 1.54 spacing .3 .3 .3', 'compute_orientorder 1 cutoff 3 2 4 6']
+    selected = ['compute_cna 1 adaptive rc_max 5 diamond group 0 1',
+                'compute_orientorder 1 nnn 4 2 4 6 1 1 1',
+                'compute_cluster 1 3 min_size 2 histo 6 group 0 1 types Si',
+                'compute_xrd 1 1.54 spacing .3 .3 .3 group 0 1',
+                'compute_angular_rdf 5 64 48 1 atom 0 0', 'compute_adf 1 40 0 0 0 .1 3 .1 3']
+    for name, actions in (('structure', structure), ('selected_structure', selected)):
+        outputs = [action.split()[0].removeprefix('compute_') + '.out' for action in actions]
+        yield case(name, actions, outputs, dt='1e-10', steps=2, verify=partial(check_cna, actions is selected))
+
+    bins = ['compute_chunk 1 2 bin/1d x lower 10 temperature density/number density/mass vx fx',
+            'compute_cmass 1 group 0 1', 'dump_shock_nemd interval 2 bin_size 11']
+    profiles = ['compute_chunk.out', 'cmass.out', 'temperature_hist.txt', 'pxx_hist.txt',
+                'pyy_hist.txt', 'pzz_hist.txt', 'density_hist.txt', 'vp_hist.txt']
+    yield case('bins', bins, profiles, verify=check_cmass, quick=True)
+    yield case('bins_npt', bins[:2], profiles[:2], ensemble='npt_ber 300 300 100 0 100 1000',
+               model=moving, verify=check_cmass)
+    external = ['add_force 0 0 .1 0 0', 'add_efield 0 1 .001 0 0 charge', 'electron_stop stop.txt',
+                'add_random_force .0001', 'add_spring ghost_com 0 1 .001 0 0 couple .2 0 .1 0 0']
+    yield case('external', external, ['spring_gm0_g1_s0.out'], model=silicon(crossing=True, charge=True),
+               partitions=(2,), extra={'stop.txt': '3 0.000001 1\n0.0001\n0.0002\n0.0003\n'})
+    yield case('spring_atom', ['add_spring ghost_atom 0 1 .001 0 0 couple .2 0 .1 0 0'],
+               ['spring_gm0_g1_s0.out'], model=moving, partitions=(2,))
+    yield case('indenter', ['add_indenter .1 sphere 40 8 8 3 1 2 indent.out'], ['indent.out'])
+    yield case('netcdf', [f'dump_netcdf 2 traj.nc {PROPERTIES}'], ['traj.nc'], feature='netcdf')
+
+    x = [float(line.split()[1]) for line in moving.splitlines()[2:]]
+    a, b = x.index(max(x)), x.index(min(x))
+    dist = [abs(value - .42 * x[a]) for value in x]
+    c = dist.index(min(dist))
+    sampling = ['start fresh', 'output bias.out 2', f'cv across distance atoms {a} {b} pbc on',
+                f'cv other distance atoms {a} {c} pbc off',
+                'bias first harmonic arg across center 2.4 kappa 0.08',
+                'bias second harmonic arg other center 80 kappa 0.0002',
+                'bias third harmonic arg across center 2.1 kappa 0.02']
+    yield case('enhanced_sampling', ['enhanced_sampling bias.in'], ['bias.out'], steps=6, model=moving,
+               extra={'bias.in': '\n'.join(sampling) + '\n'}, verify=check_bias,
+               limits={'bias.out': (3e-5, 3e-4)})
+    plumed = [f'd: DISTANCE ATOMS={a + 1},{b + 1}', 'b: RESTRAINT ARG=d AT=0.25 KAPPA=60',
+              'PRINT ARG=d,b.bias STRIDE=1 FILE=colvar.out']
+    yield case('plumed_classical', ['plumed bias.dat 1 0'], ['colvar.out'], model=moving,
+               ensemble=NVT, extra={'bias.dat': '\n'.join(plumed) + '\n'}, feature='plumed')
+    react = ['dump_cg 2 0', 'compute_react_count 1 rc radius Si:2.2 valence Si:4 perception mutual']
+    outputs = ['train.xyz', 'rc.species.out', 'rc.bond.out', 'rc.coord.out']
+    yield case('cg_react_count', react, outputs, model=silicon(nx=44), ensemble=NVT, verify=check_cg,
+               extra={'bead_name.txt': 'Si\n' * len(x)}, limits={'train.xyz': (3e-5, 3e-4)})
+
+    modes = {'eigenvector.in': eigenvectors(len(x))}
+    yield case('gkma', ['compute_gkma 1 2 11 bin_size 3 atom_range 0 0'], ['heatmode.out'],
+               model=moving, extra=modes, verify=partial(check_shape, 'heatmode.out', 16, 5),
+               limits={'heatmode.out': (3e-5, 3e-4)})
+    yield from modal_cases()

@@ -18,6 +18,7 @@
 import contextlib
 import io
 import math
+import json
 import os
 from pathlib import Path
 import re
@@ -30,7 +31,10 @@ from unittest.mock import patch
 sys.dont_write_bytecode = True
 import cases
 import checks
-import run_tests as runner
+import run_tests as cli
+import performance
+import runner
+from specs import Case
 
 # A zero-force temporary executable exercises controller behavior, not NEP physics.
 EMULATOR = r'''
@@ -40,10 +44,15 @@ if os.environ.get('NEP_TEST_EMULATOR_FAIL'):
     print('synthetic loader failure')
     raise SystemExit(127)
 gpus = len(os.environ.get('HIP_VISIBLE_DEVICES', os.environ.get('CUDA_VISIBLE_DEVICES', '0')).split(','))
+print('DEBUG is on: fixed seed')
 print('number of GPUs =', gpus)
-partitions = 3 if Path(__file__).name.endswith('_zheyong') else gpus
+partitions = int(os.environ.get('GPUMD_ZHEYONG_PARTITIONS', gpus))
 if partitions > 1:
-    print('Try to use %d GPUs for the NEP part.' % partitions)
+    print('GPU partitions along x = %d.' % partitions)
+for i in range(gpus):
+    for j in range(gpus):
+        if i != j:
+            print(f'GPU-{i} cannot access GPU-{j}.')
 lines = Path('model.xyz').read_text().splitlines()
 box = re.search(r'Lattice="([^"]+)"', lines[1]).group(1)
 atoms = [line.split() for line in lines[2:]]
@@ -108,17 +117,18 @@ for line in Path('run.in').read_text().splitlines():
         print('Time used for this run = %g second.' % elapsed)
         print('Speed of this run = %g atom*step/second.' % (len(atoms) * steps / elapsed))
         dumps, thermo, restart = [], 0, 0
+print('Finished running GPUMD.')
 '''
 
 
-def timing(build='single', rates=(100, 2000), steps=(10, 100), atoms=10):
-    text = 'number of GPUs = 1\n'
-    if build == 'zheyong':
-        text += 'Try to use 3 GPUs for the NEP part.\n'
-    for steps_i, rate in zip(steps, rates):
-        text += ('Run {} steps.\nTime used for this run = {} second.\n'
-                 'Speed of this run = {} atom*step/second.\n').format(steps_i, atoms * steps_i / rate, rate)
-    return text
+def assess(function, *args):
+    try:
+        checks.require_metrics(function(*args))
+        return 'PASS', ''
+    except checks.CheckError as error:
+        return 'FAIL', str(error)
+    except OSError as error:
+        return 'ERROR', str(error)
 
 
 class ToolTests(unittest.TestCase):
@@ -137,7 +147,7 @@ class ToolTests(unittest.TestCase):
 
     def executable(self, name):
         path = self.root / name
-        path.write_text('#!' + sys.executable + '\n' + EMULATOR)
+        path.write_text('#!' + sys.executable + '\n' + EMULATOR + '\n' * len(name))
         path.chmod(0o755)
         return path
 
@@ -148,7 +158,7 @@ class ToolTests(unittest.TestCase):
         text, spec = cases.correctness('axis_x')
         (directory / 'run.in').write_text(text)
         subprocess.run([str(self.executable('emulator'))], cwd=directory, check=True,
-                       stdout=subprocess.DEVNULL, env=runner.device_environment('cuda', '0'))
+                       stdout=subprocess.DEVNULL, env=runner.environment('cuda', ['0'], 'single', 1))
         return directory, cases.only_frame(directory / 'model.xyz'), spec
 
     def rewrite_xyz(self, path, change):
@@ -192,13 +202,13 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(len(water['atoms']), 6048)
         self.assertEqual(sum(a[0] == 'H' for a in water['atoms']), 4032)
         self.assertEqual(len(set(a[3] for a in water['atoms'])), 6048)
-        self.assertGreaterEqual(int(water['box'][0][0] / 3) // 3, 10)
+        self.assertGreaterEqual(int(water['box'][0][0] / 3.5) // 3, 8)
         for d in range(3):
             self.assertAlmostEqual(math.fsum(a[3] * a[2][d] for a in water['atoms']), 0, places=10)
         for axis in range(3):
             crystal = cases.crystal(axis=axis)
             self.assertEqual(len(crystal['atoms']), 9216)
-            self.assertGreaterEqual(int(crystal['box'][axis][axis] / 3) // 3, 10)
+            self.assertGreaterEqual(int(crystal['box'][axis][axis] / 3.5) // 3, 8)
 
     def test_xyz_aliases_and_malformed_records(self):
         frame = cases.only_frame(self.xyz('1\nProperties=forces:R:3:energy_atom:R:1:group:I:1\n1 2 3 4 0\n'))
@@ -234,73 +244,38 @@ class ToolTests(unittest.TestCase):
             with self.assertRaises(checks.CheckError):
                 checks.metric(left, right, 1)
 
-    def test_logs_require_one_gpu_correct_partition_and_complete_runs(self):
-        for build in ('single', 'zheyong'):
-            text = timing(build)
-            self.assertEqual(runner.log_rates(text, build, [10, 100])[0], [100, 2000])
-            bad = [text.replace('number of GPUs = 1', 'number of GPUs = 3'),
-                   text.replace('Run 100 steps.', 'Run 99 steps.'), text + 'Run 1 steps.\n',
-                   text.replace('Time used for this run = 0.5 second.\n', ''),
-                   text.replace('= 2000 atom*step', '= nan atom*step'),
-                   text.replace('= 2000 atom*step', '= 0 atom*step')]
-            bad.append(timing('zheyong' if build == 'single' else 'single'))
-            bad.append(text.replace('Try to use 3 GPUs', 'Try to use 2 GPUs') if build == 'zheyong'
-                       else text + 'Try to use 2 GPUs for the NEP part.\n')
-            for log in bad:
-                with self.subTest(build=build, log=log), self.assertRaises(checks.CheckError):
-                    runner.log_rates(log, build, [10, 100])
-
-    def test_device_aliases_inherited_selection_and_invalid_masks(self):
-        with patch.dict(os.environ, {'CUDA_VISIBLE_DEVICES': '4,5', 'HIP_VISIBLE_DEVICES': '2,3',
-                                     'ROCR_VISIBLE_DEVICES': '6,7'}):
-            cuda = runner.device_environment('cuda', None)
-            hip = runner.device_environment('hip', None)
-            self.assertEqual(cuda['CUDA_VISIBLE_DEVICES'], '4')
-            self.assertEqual(hip['HIP_VISIBLE_DEVICES'], '2')
-            self.assertNotIn('HIP_VISIBLE_DEVICES', cuda)
-            self.assertNotIn('CUDA_VISIBLE_DEVICES', hip)
-            self.assertEqual(hip['ROCR_VISIBLE_DEVICES'], '6,7')
-        for device in ('', '-1', '0,1'):
-            with self.assertRaises(checks.CheckError):
-                runner.device_environment('cuda', device)
-
     def test_independent_output_checks_and_missing_files(self):
         directory, initial, spec = self.sample()
-        self.assertEqual(runner.assess(checks.check_run, directory, initial, spec)[0], 'PASS')
+        self.assertEqual(assess(checks.check_run, directory, initial, spec)[0], 'PASS')
         for name in ('state.xyz', 'selected.xyz', 'restart.xyz', 'thermo.out'):
             path = directory / name
             data = path.read_bytes()
             path.unlink()
-            self.assertEqual(runner.assess(checks.check_run, directory, initial, spec)[0], 'ERROR')
+            self.assertEqual(assess(checks.check_run, directory, initial, spec)[0], 'ERROR')
             path.write_bytes(data)
 
     def test_wrong_identity_group_time_and_frame_count_fail(self):
         directory, initial, spec = self.sample()
         path = directory / 'state.xyz'
         original = path.read_bytes()
-        changes = [lambda f: f[0]['data']['mass'].reverse(),
-                   lambda f: f[0]['data']['group'].__setitem__(0, 1),
-                   lambda f: f[0]['meta'].__setitem__('time', '9'), lambda f: f.pop()]
-        for change in changes:
-            path.write_bytes(original)
-            self.rewrite_xyz(path, change)
-            self.assertEqual(runner.assess(checks.check_run, directory, initial, spec)[0], 'FAIL')
-        path.write_bytes(original)
-        self.rewrite_xyz(directory / 'selected.xyz', lambda f: f[0]['data']['pos'].__setitem__(0, 99))
-        self.assertEqual(runner.assess(checks.check_run, directory, initial, spec)[0], 'FAIL')
+        def corrupt(frames):
+            if key == 'mass':
+                frames[0]['data'][key].reverse()
+            elif key in ('time', 'energy'):
+                frames[0]['meta'][key] = '9'
+            elif key == 'missing':
+                frames.pop()
+            else:
+                frames[0]['data'][key][0] = 1
 
-    def test_wrong_energy_and_virial_sums_fail_independently(self):
-        directory, initial, spec = self.sample()
-        path = directory / 'state.xyz'
-        original = path.read_bytes()
-        for key in ('potential', 'virial'):
+        for key in ('mass', 'group', 'time', 'missing', 'potential', 'virial', 'energy'):
             path.write_bytes(original)
-            self.rewrite_xyz(path, lambda f: f[0]['data'][key].__setitem__(0, 1))
-            status, details = runner.assess(checks.check_run, directory, initial, spec)
-            self.assertEqual(status, 'FAIL')
+            self.rewrite_xyz(path, corrupt)
+            self.assertEqual(assess(checks.check_run, directory, initial, spec)[0], 'FAIL')
         path.write_bytes(original)
-        self.rewrite_xyz(path, lambda f: f[0]['meta'].__setitem__('energy', '1'))
-        self.assertEqual(runner.assess(checks.check_run, directory, initial, spec)[0], 'FAIL')
+        key = 'pos'
+        self.rewrite_xyz(directory / 'selected.xyz', corrupt)
+        self.assertEqual(assess(checks.check_run, directory, initial, spec)[0], 'FAIL')
 
     def test_berendsen_kinetic_energy_is_sampled_before_rescaling(self):
         directory, initial, _ = self.sample()
@@ -313,9 +288,9 @@ class ToolTests(unittest.TestCase):
         row = [200, 3 * 8.617343e-5 * 200] + [0] * 7 + [x for r in self.tiny['box'] for x in r]
         (directory / 'thermo.out').write_text((' '.join(map(str, row)) + '\n') * 2)
         _, spec = cases.correctness('nvt')
-        self.assertEqual(runner.assess(checks.check_run, directory, initial, spec)[0], 'PASS')
+        self.assertEqual(assess(checks.check_run, directory, initial, spec)[0], 'PASS')
         spec.pop('berendsen')
-        self.assertEqual(runner.assess(checks.check_run, directory, initial, spec)[0], 'FAIL')
+        self.assertEqual(assess(checks.check_run, directory, initial, spec)[0], 'FAIL')
 
     def test_nve_drift_is_normalized_per_atom(self):
         initial = {'n': 2}
@@ -325,122 +300,199 @@ class ToolTests(unittest.TestCase):
             rows = [[0, 0, total_drift * i / 9] + [0] * 15 for i in range(10)]
             path.write_text('\n'.join(' '.join(map(str, row)) for row in rows) + '\n')
         write_energy(.0008)
-        self.assertEqual(runner.assess(checks.check_run, self.root, initial, spec)[0], 'PASS')
+        self.assertEqual(assess(checks.check_run, self.root, initial, spec)[0], 'PASS')
         write_energy(.0012)
-        self.assertEqual(runner.assess(checks.check_run, self.root, initial, spec)[0], 'FAIL')
+        self.assertEqual(assess(checks.check_run, self.root, initial, spec)[0], 'FAIL')
 
     def test_performance_uses_measured_run_and_atom_normalization(self):
         path = self.root / 'thermo.out'
         path.write_text(' '.join(['0'] * 18) + '\n')
         sample = ([999, 2000], [.1, .5])
-        self.assertEqual(runner.performance_rate(self.root, sample, 10), 2000)
+        self.assertEqual(performance.performance_rate(self.root, sample, 10), 2000)
         with self.assertRaises(checks.CheckError):
-            runner.performance_rate(self.root, sample, 11)
+            performance.performance_rate(self.root, sample, 11)
         path.unlink()
         with self.assertRaises(OSError):
-            runner.performance_rate(self.root, sample, 10)
-        a, acv = runner.rate_stats([80, 100, 120])
-        b, bcv = runner.rate_stats([30, 50, 70])
+            performance.performance_rate(self.root, sample, 10)
+        a, acv = performance.rate_stats([80, 100, 120])
+        b, bcv = performance.rate_stats([30, 50, 70])
         self.assertEqual((a, b, acv, bcv, b / a), (100, 50, 20, 40, .5))
         for rates in ([1, 2], [1, 2, float('nan')], [1, 2, 0]):
             with self.assertRaises(checks.CheckError):
-                runner.rate_stats(rates)
+                performance.rate_stats(rates)
 
-    def controller(self, mode, fail=False):
-        single, zheyong = self.executable('emulator'), self.executable('emulator_zheyong')
-        potential = self.root / cases.POTENTIAL
-        potential.parent.mkdir(parents=True, exist_ok=True)
-        potential.write_text('nep 89 Cu\nformat_version 1\nmodel nep\nzbl 1 2\ncutoff 6 5 274 158\n')
-        created = []
-        def temporary(**kwargs):
-            temporary = tempfile.TemporaryDirectory(dir=self.root, **kwargs)
-            created.append(Path(temporary.name))
-            return temporary
-        output = io.StringIO()
-        # Fixture sizing and the fixed production inventory are tested separately.
-        names = ('axis_x', 'append', 'restart', 'water', 'energy_solid', 'energy_water')
-        with patch.object(runner, 'REPO', self.root), patch.object(runner, 'TemporaryDirectory', temporary), \
-                patch.object(cases, 'NAMES', names), patch.object(cases, 'crystal', return_value=self.tiny), \
-                patch.object(cases, 'water', return_value=self.tiny), \
-                patch.object(cases, 'PERFORMANCE', {'solid': (2, 1, 1), 'water': (1, 2, 1)}), \
-                patch.dict(os.environ, {'NEP_TEST_EMULATOR_FAIL': '1' if fail else ''}), \
-                contextlib.redirect_stdout(output):
-            code = runner.main(['--single', str(single), '--zheyong', str(zheyong), '--mode', mode])
-        self.assertTrue(created)
-        self.assertTrue(all(not path.exists() for path in created))
-        self.assertFalse((self.root / 'reports').exists())
-        return code, output.getvalue()
+    def test_list_without_hardware(self):
+        with patch.dict(os.environ, {'CUDA_VISIBLE_DEVICES': '', 'GPUMD': 'a', 'GPUMD_COMMAND': 'b'}):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(cli.main(['--list']), 0)
+            self.assertIn('geometry_exchange', output.getvalue())
 
-    def test_controller_all_mode_and_temporary_cleanup(self):
-        code, output = self.controller('all')
-        self.assertEqual(code, 0, output)
-        self.assertIn('Correctness: PASS (8/8)', output)
-        self.assertIn('Performance: COMPLETE', output)
-        self.assertEqual(output.count('0.500x'), 2)
-        self.assertNotIn('FAIL', output)
-        self.assertNotIn('ERROR', output)
+    def test_geometry_exchange(self):
+        for p in range(2, 9):
+            initial = cases.only_frame(self.xyz(cli.geometry.exchange(p)))
+            length = checks.lattice(initial)[0]
+            states = []
+            data = initial['data']
+            for step in range(1, 5):
+                u = [x + step * .25 * v for x, v in zip(data['pos'], data['vel'])]
+                pos = [x if i % 3 else x % length for i, x in enumerate(u)]
+                states.append({'data': {'pos': pos, 'unwrapped_position': u}})
+            streams = [iter([initial]), iter(states), iter([initial]), iter(states)]
+            with patch.object(cli.geometry, 'frames', side_effect=streams), \
+                    patch.object(cli.geometry, 'check_cmass'):
+                cli.geometry.verify_migration(0, self.root, p)
+                states[1]['data']['unwrapped_position'][0] -= length
+                with self.assertRaises(checks.CheckError):
+                    cli.geometry.verify_migration(0, self.root, p)
 
-    def test_completed_performance_survives_later_system_failure(self):
-        execute = runner.Runner.execute
-        completed = []
-        def fail_water(instance, label, build, *args):
-            if label.startswith('performance/water/'):
-                raise checks.CheckError('synthetic water failure')
-            result = execute(instance, label, build, *args)
-            if label.startswith('performance/solid/'):
-                completed.append(build)
-            return result
-        with patch.object(runner.Runner, 'execute', autospec=True, side_effect=fail_water):
-            code, output = self.controller('performance')
-        self.assertEqual(completed.count('single'), 3)
-        self.assertEqual(completed.count('zheyong'), 3)
-        self.assertEqual(code, 1)
-        self.assertRegex(output, r'(?m)^solid\s+4\s+4\.000000e\+04\s+2\.000000e\+04\s+0\.500x')
-        self.assertNotRegex(output, r'(?m)^water\s')
-        self.assertIn('ERROR: synthetic water failure', output)
-        self.assertIn('Correctness: NOT_RUN. Performance: ERROR', output)
+    def test_device_isolation(self):
+        with patch.dict(os.environ, {'GPUMD_ZHEYONG_PARTITIONS': '8', 'CUDA_VISIBLE_DEVICES': '3,1,7',
+                                     'HIP_VISIBLE_DEVICES': 'GPU-a,GPU-b', 'ROCR_VISIBLE_DEVICES': '2,5'}):
+            selected = runner.devices('cuda', None)
+            logical = runner.environment('cuda', selected, 'logical', 4)
+            self.assertEqual(logical['CUDA_VISIBLE_DEVICES'], '3')
+            self.assertEqual(logical['GPUMD_ZHEYONG_PARTITIONS'], '4')
+            self.assertNotIn('HIP_VISIBLE_DEVICES', logical)
+            physical = runner.environment('cuda', selected, 'physical', 2)
+            self.assertEqual(physical['CUDA_VISIBLE_DEVICES'], '3,1')
+            self.assertNotIn('GPUMD_ZHEYONG_PARTITIONS', physical)
+            hip = runner.environment('hip', runner.devices('hip', None), 'physical', 2)
+            self.assertEqual(hip['ROCR_VISIBLE_DEVICES'], '2,5')
+            self.assertEqual(hip['HIP_VISIBLE_DEVICES'], 'GPU-a,GPU-b')
+            self.assertNotIn('CUDA_VISIBLE_DEVICES', hip)
+            for device in ('', ' ', '0,,2', '1,1', '-1', 'foo', '0,1,2,3,4,5,6,7,8'):
+                with self.assertRaises(checks.CheckError):
+                    runner.devices('cuda', device)
 
-    def test_process_failure_is_nonzero_and_blocks_performance(self):
-        code, output = self.controller('performance', fail=True)
-        self.assertEqual(code, 1)
-        self.assertIn('exited with code 127', output)
-        self.assertIn('synthetic loader failure', output)
-        self.assertIn('Performance blocked', output)
-        self.assertIn('Correctness: NOT_RUN. Performance: NOT_RUN', output)
+    def test_dispatch_and_peer_logs(self):
+        case = Case('positive', 'partition', {'run.in': 'run 5\n'})
+        end = ('Run 5 steps.\nTime used for this run = .01 second.\n'
+               'Speed of this run = 5000 atom*step/second.\nFinished running GPUMD.\n')
+        single = 'DEBUG is on:\nnumber of GPUs = 1\n'
+        two = 'DEBUG is on:\nnumber of GPUs = 2\n'
+        axis = 'GPU partitions along x = 2.\n'
+        peers = 'GPU-0 can access GPU-1.\nGPU-1 cannot access GPU-0.\n'
+        fallback = 'Using GPU 0 only: mc.\n'
+        normal = two + axis + peers + end
+        info = runner.validate_log(case, 'physical', 2, 0, normal, 'cuda')
+        self.assertEqual(len(info['peers']), 2)
+        runner.validate_log(case, 'logical', 2, 0, single + axis + end, 'cuda')
+        for bad in (normal.replace('is on:', 'is off:'), normal.replace('x =', 'z ='), normal.replace('x = 2', 'x = 3'), normal + peers,
+                    two + axis + end, two + fallback + end, normal + fallback, single + axis + peers + end,
+                    normal.replace('5 steps', '2 steps'), normal.replace('5000', 'nan'),
+                    normal.replace('Finished running GPUMD.', ''), normal + 'CUDA Error'):
+            with self.assertRaises(checks.CheckError):
+                runner.validate_log(case, 'physical', 2, 0, bad, 'cuda')
+        case.kind, case.reason = 'fallback', 'mc.'
+        runner.validate_log(case, 'physical', 2, 0, two + fallback + end, 'cuda')
+        runner.validate_log(case, 'single', 1, 0, single + end, 'cuda')
+        for bad in (two + end, normal, two + fallback * 2 + end, two + fallback.replace('mc', 'spin') + end):
+            with self.assertRaises(checks.CheckError):
+                runner.validate_log(case, 'physical', 2, 0, bad, 'cuda')
+        case.kind, case.reason = 'reject', 'partition direction'
+        runner.validate_log(case, 'logical', 2, 1, single + 'Input Error: partition direction', 'cuda')
+        case.kind = 'trap'
+        runner.validate_log(case, 'logical', 2, 1, single + axis + 'CUDA Error:\nError code: 715', 'cuda')
+        with self.assertRaises(checks.CheckError):
+            runner.validate_log(case, 'logical', 2, 1, single + axis + 'CUDA Error:\nError code: 700', 'cuda')
 
-    def test_first_case_execution_error_stops_remaining_correctness(self):
-        code, output = self.controller('all', fail=True)
-        self.assertEqual(code, 1)
-        self.assertIn('Correctness: FAIL (0/8)', output)
-        self.assertIn('remaining checks NOT_RUN', output)
-        self.assertNotIn('repeat_single', output)
-        self.assertNotIn('energy_water', output)
-        self.assertIn('Performance blocked', output)
+    def test_catalogue_and_selection(self):
+        base = cli.catalogue()
+        self.assertTrue(set(cases.NAMES) <= base.keys())
+        self.assertTrue(len(base) >= 150)
+        for key, case in base.items():
+            self.assertTrue({'model.xyz', 'run.in'} <= case.files.keys(), key)
+            for value in case.files.values():
+                if isinstance(value, Path):
+                    self.assertTrue(value.is_file(), str(value))
+            if case.kind == 'distributed':
+                self.assertTrue(case.outputs)
+                self.assertTrue(set(checks.sample_counts(case)) <= set(case.outputs))
+        a = cli.arguments(['--mode', 'full', '--execution', 'both', '--devices', '7,3'])
+        skip = []
+        tasks = cli.plan(a, base, cli.execution_modes(a, skip), skip)
+        self.assertEqual(set(tasks), set(range(1, 9)))
+        self.assertEqual(tasks[2]['nvt_nhc'], ['physical'])
+        self.assertEqual(tasks[3]['nvt_nhc'], ['logical'])
+        self.assertEqual(tasks[2]['geometry_exchange'], ['logical', 'physical'])
+        self.assertEqual(tasks[2]['non_integer'], ['logical'])
+        self.assertTrue(all('physical' not in modes for p, table in tasks.items() if p != 2
+                            for modes in table.values()))
+        a.case, a.partitions = 'average', [2]
+        self.assertEqual(set(cli.plan(a, base, ['physical'], [])[2]), {'sum', 'average'})
+        a.partitions = [4]
+        with self.assertRaises(checks.CheckError):
+            cli.execution_modes(a, [])
+        a.partitions = []
+        a.devices = ['7']
+        self.assertEqual(cli.execution_modes(a, []), ['logical'])
+        a.execution = 'physical'
+        with self.assertRaises(checks.CheckError):
+            cli.execution_modes(a, [])
 
-    def test_invalid_original_skips_its_repeat_and_restart(self):
-        check_run = runner.check_run
-        def invalid_single(directory, *args):
-            if directory.parent.name == 'axis_x' and directory.name == 'single':
-                raise checks.CheckError('synthetic invalid original')
-            return check_run(directory, *args)
-        with patch.object(runner, 'check_run', side_effect=invalid_single):
-            code, output = self.controller('correctness')
-        self.assertEqual(code, 1)
-        self.assertRegex(output, r'repeat_single\s+SKIP\s+-\s+SKIP')
-        self.assertRegex(output, r'repeat_zheyong\s+-\s+PASS\s+PASS')
-        self.assertRegex(output, r'restart\s+SKIP\s+SKIP\s+SKIP')
-        self.assertRegex(output, r'energy_water\s+PASS\s+PASS\s+PASS')
-        self.assertIn('Correctness: FAIL (5/8)', output)
+    def test_wrong_stress_and_bad_numeric_output(self):
+        directory, initial, spec = self.sample()
+        for name in ('state.xyz', 'selected.xyz'):
+            path = directory / name
+            path.write_text(path.read_text().replace('stress="0 ', 'stress="1 '))
+        self.assertEqual(assess(checks.check_run, directory, initial, spec)[0], 'FAIL')
+        left, right = self.root / 'a', self.root / 'b'
+        right.write_text('a 1.0\n')
+        for value in ('a nan', 'a +inf', 'a 1.1', 'b 1', 'a 1 1'):
+            left.write_text(value + '\n')
+            with self.assertRaises(checks.CheckError):
+                checks.require_metrics(checks.compare_text(left, right, (1e-5, 0)))
 
-    def test_numerical_failure_blocks_performance_and_cleans_up(self):
-        verdict = {'force': checks.metric([1], [0], 0)}
-        with patch.object(runner, 'compare_runs', return_value=verdict):
-            code, output = self.controller('all')
-        self.assertEqual(code, 1)
-        self.assertIn('Correctness: FAIL', output)
-        self.assertIn('Performance blocked', output)
-        self.assertNotIn('PERFORMANCE: 10', output)
-        self.assertIn('max_abs=', output)
+    def test_split_restart(self):
+        text, spec = cases.correctness('restart')
+        spec['split'] = text.split('ensemble')[0] + cases.segment(5, 5)
+        case = Case('restart', 'nep89', {'model.xyz': cases.state_text(self.tiny), 'run.in': text},
+                    spec=spec)
+        args = cli.arguments(['--single', str(self.executable('single')), '--devices', '0,1'])
+        with contextlib.redirect_stdout(io.StringIO()):
+            run = runner.Runner(self.root, args, ['physical'], {'executables': {}})
+            run.compare(case, 'physical', 2, {})
+        path = self.root / 'restart/physical-2'
+        self.assertEqual((path / 'prefix/restart.xyz').read_bytes(),
+                         (path / 'continuation/model.xyz').read_bytes())
+
+    def test_performance_physical_and_logical(self):
+        args = cli.arguments(['--single', str(self.executable('single')), '--devices', '0,1,2',
+                              '--zheyong', str(self.executable('logical'))])
+        report = {'executables': {}, 'performance': []}
+        case = Case('solid', 'performance',
+                    {'model.xyz': cases.state_text(self.tiny), 'run.in': cases.performance('solid')})
+        atoms = 2 * math.prod(cases.PERFORMANCE['solid'])
+        with contextlib.redirect_stdout(io.StringIO()), \
+                patch.object(performance, 'benchmark', return_value=(case, atoms)):
+            run = runner.Runner(self.root, args, ['logical', 'physical'], report)
+            performance.run(run, [('logical', 3), ('physical', 3)], ['solid'])
+        single, logical, physical = report['performance'][0]['results']
+        self.assertEqual(single['ratio'], 1)
+        self.assertNotIn('efficiency', logical)
+        self.assertEqual(physical['efficiency'], 1 / 6)
+        self.assertEqual(logical['samples'], physical['samples'])
+
+    def test_runner_reference_reuse_report_and_cleanup(self):
+        text, spec = cases.correctness('axis_x')
+        files = {'model.xyz': cases.state_text(self.tiny), 'run.in': text}
+        case = Case('axis_x', 'nep89', files, ('state.xyz', 'restart.xyz', 'thermo.out', 'selected.xyz'),
+                    (2, 3), spec=spec, repeat=True)
+        args = ['--mode', 'full', '--execution', 'both', '--devices', '2,3,4',
+                '--single', str(self.executable('single')), '--zheyong', str(self.executable('zheyong')),
+                '--work-dir', str(self.root), '--report', str(self.root / 'report.json')]
+        with patch.object(cli, 'catalogue', return_value={'axis_x': case}), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(args), 0)
+            report = json.loads((self.root / 'report.json').read_text())
+            self.assertEqual(report['summary']['PASS'], 4)
+            self.assertEqual(len({row['reference'] for row in report['checks']}), 1)
+            self.assertEqual(list(self.root.glob('gpumd-partitions-*')), [])
+            with patch.dict(os.environ, {'NEP_TEST_EMULATOR_FAIL': '1'}):
+                self.assertNotEqual(cli.main(args + ['--fail-fast']), 0)
+            report = json.loads((self.root / 'report.json').read_text())
+            self.assertEqual(report['summary']['NOT_RUN'], 3)
+            self.assertTrue(list(self.root.glob('gpumd-partitions-*/axis_x/*/run.log')))
 
 
 if __name__ == '__main__':

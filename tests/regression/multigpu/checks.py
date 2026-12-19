@@ -16,7 +16,7 @@
 """Strict standard-library readers and independent MD output checks."""
 
 from array import array
-import hashlib
+from itertools import zip_longest
 import math
 from pathlib import Path
 import re
@@ -40,12 +40,6 @@ TOLERANCES = {
 class CheckError(Exception):
     pass
 
-def sha256(path):
-    h = hashlib.sha256()
-    with Path(path).open('rb') as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b''):
-            h.update(block)
-    return h.hexdigest()
 
 def numbers(values, label):
     try:
@@ -55,6 +49,7 @@ def numbers(values, label):
     if not all(math.isfinite(x) for x in result):
         raise CheckError('{}: non-finite value'.format(label))
     return result
+
 
 def metric(left, right, atol, rtol=0):
     if len(left) != len(right):
@@ -79,6 +74,7 @@ def metric(left, right, atol, rtol=0):
                 first.append({'index': i, 'new': a, 'reference': b, 'abs_error': error})
     return {'values': len(left), 'max_abs': maximum, 'rms': maximum * math.sqrt(scaled_squared / len(left)),
             'exceedances': exceedances, 'atol': atol, 'rtol': rtol, 'first_mismatches': first}
+
 
 def frames(path):
     aliases = {'forces': 'force', 'energy_atom': 'potential'}
@@ -130,6 +126,7 @@ def frames(path):
                     offset += width
             yield {'n': count, 'schema': schema, 'data': data, 'meta': meta}
 
+
 def thermo_rows(path, expected=None):
     rows = []
     with Path(path).open() as stream:
@@ -178,7 +175,7 @@ def check_identity(frame, initial, indices, schema):
     lattice(frame)
     exact(frame['meta'].get('pbc') == initial['meta'].get('pbc'), 'PBC changed')
     for key in ('species', 'mass', 'group'):
-        expected = select(initial['data'][key], indices, 1)
+        expected = select(initial['data'][key], indices, schema[key][1])
         exact(list(frame['data'][key]) == expected, key + ': atom identity/order changed')
 
 
@@ -239,7 +236,12 @@ def check_run(directory, initial, spec):
         for d in (0, 1, 2, 4, 5, 8):
             metrics[prefix + 'virial_sum:{}'.format(d)] = metric(
                 [math.fsum(data['virial'][d::9]) / n], [total_virial[d] / n], 1e-8)
-        header(frame, 'stress', 9)  # Reject absent/non-finite metadata, too.
+        stress = header(frame, 'stress', 9)
+        for tensor in (stress, total_virial):
+            exact(all(tensor[a] == tensor[b] for a, b in ((1, 3), (2, 6), (5, 7))),
+                  prefix + 'asymmetric header tensor')
+        metrics[prefix + 'stress_GPa'] = metric([160.2177 * stress[k] for k in (0, 4, 8, 5, 2, 1)],
+                                                row[3:9], 1e-8, 1e-9)
         metrics[prefix + 'net_force_per_atom'] = metric(
             [math.fsum(data['force'][d::3]) / n for d in range(3)], [0.0] * 3, 1e-5)
 
@@ -261,50 +263,175 @@ def check_run(directory, initial, spec):
     metrics['restart:box'] = metric(lattice(restart[0]), lattice(full[-1]), 1e-10)
 
     if spec['name'] == 'migration':
-        # Partition bins follow the same geometric rule as the documented slab
-        # method. Require observable crossings; a stationary fixture is inadequate.
+        p = spec['partitions']
         length = lattice(initial)[0]
-        bins = int(length / 3)
-        exact(bins >= 30, 'Migration box is too small for three NEP partitions')
-        width = (bins // 3) * length / bins
+        bins = int(length / 3.5)
+        exact(bins >= 8 * p, 'Migration box is too small')
+        edges = [length * (k * bins // p) / bins for k in range(1, p)]
         before = initial['data']['pos'][::3]
         after = full[-1]['data']['unwrapped_position'][::3]
-        crossing = sum(math.floor(a / width) != math.floor(b / width)
-                       for a, b in zip(before, after))
-        exact(crossing > 0, 'Migration fixture did not cross any slab/PBC boundary')
-        metrics['crossing_atoms'] = {'count': crossing, 'exceedances': 0}
+        exact(any(x < 0 for x in after), 'No periodic crossing')
+        for edge in edges:
+            exact(any(b < edge <= a for a, b in zip(before, after)),
+                  f'No internal crossing at {edge}')
     return metrics
 
 
-def compare_runs(candidate, reference, spec, n):
-    if spec['kind'] == 'energy':
-        # Each path checks its short NVE drift independently. Compare the first
-        # sampled total energy as well; this is not a long-time stability test.
-        a = thermo_rows(Path(candidate) / 'thermo.out', spec['samples'])[0]
-        b = thermo_rows(Path(reference) / 'thermo.out', spec['samples'])[0]
-        return {'initial_total_energy_per_atom': metric([(a[1] + a[2]) / n],
-                                                       [(b[1] + b[2]) / n],
-                                                       *TOLERANCES['potential'])}
-    checks = {}
-    filenames = ['state.xyz', 'restart.xyz'] + (['selected.xyz'] if spec['selected'] else [])
-    for filename in filenames:
-        a = list(frames(Path(candidate) / filename))
-        b = list(frames(Path(reference) / filename))
-        exact(len(a) == len(b), filename + ': frame counts differ')
-        for i, (left, right) in enumerate(zip(a, b)):
-            prefix = '{}:{}:'.format(filename, i)
-            exact(left['n'] == right['n'] and left['schema'] == right['schema'], prefix + 'schema differs')
-            for key in left['data']:
-                if key in ('species', 'group', 'mass'):
-                    exact(left['data'][key] == right['data'][key], prefix + key + ' differs')
-                else:
-                    checks[prefix + key] = metric(left['data'][key], right['data'][key], *TOLERANCES[key])
-            checks[prefix + 'box'] = metric(lattice(left), lattice(right), *TOLERANCES['box'])
-    a = thermo_rows(Path(candidate) / 'thermo.out', len(spec['times']))
-    b = thermo_rows(Path(reference) / 'thermo.out', len(spec['times']))
+def require_metrics(metrics):
+    exact(metrics, 'No numerical checks performed')
+    for key, result in metrics.items():
+        if result['exceedances']:
+            raise CheckError(f'{key}: {result}')
+
+
+def check_files(case, directory, p):
+    for filename in case.outputs:
+        path = directory / filename
+        exact(path.is_file() and path.stat().st_size, f'Missing or empty {path}')
+    if case.spec.get('kind') in ('short', 'energy'):
+        initial, = frames(directory / 'model.xyz')
+        require_metrics(check_run(directory, initial, case.spec))
+    if case.verify:
+        case.verify(directory, p)
+
+
+def compare_frame(a, b, label, limits, continuation=False):
+    exact(a['n'] == b['n'] and a['schema'] == b['schema'], label + ' schema mismatch')
+    exact(a['meta'].get('pbc') == b['meta'].get('pbc'), label + ' changed PBC')
+    results = {label + ':box': metric(lattice(a), lattice(b), *TOLERANCES['box'])}
+    if ('time' in a['meta'] or 'time' in b['meta']) and not continuation:
+        results[label + ':time'] = metric(header(a, 'time', 1), header(b, 'time', 1), 1e-8)
+    if 'max_gamma' in a['meta'] or 'max_gamma' in b['meta']:
+        results[label + ':max_gamma'] = metric(header(a, 'max_gamma', 1), header(b, 'max_gamma', 1), *limits)
+    for key, width, scale, field in (('energy', 1, 1 / b['n'], 'potential'),
+                                     ('virial', 9, 1 / b['n'], 'virial'),
+                                     ('stress', 9, 160.2177, 'pressure')):
+        if 'time' in b['meta'] or key in b['meta'] or key in a['meta']:
+            results[label + ':' + key] = metric([x * scale for x in header(a, key, width)],
+                                                [x * scale for x in header(b, key, width)],
+                                                *TOLERANCES[field])
+    for field, (kind, width) in b['schema'].items():
+        if continuation and field == 'unwrapped_position':
+            continue
+        left, right = a['data'][field], b['data'][field]
+        name = label + ':' + field
+        if kind != 'R' or field == 'mass':
+            exact(left == right, name + ' identity or order changed')
+            continue
+        result = metric(left, right, *TOLERANCES.get(field, limits))
+        for item in result['first_mismatches']:
+            atom, component = divmod(item['index'], width)
+            item.update(atom=atom + 1, component=component + 1)
+        results[name] = result
+    return results
+
+
+def compare_xyz(left, right, limits, count=None):
+    results = {}
+    n = 0
+    for n, (a, b) in enumerate(zip_longest(frames(left), frames(right)), 1):
+        exact(a and b, f'{left}: frame counts differ')
+        results.update(compare_frame(a, b, f'{left.name}:frame{n}', limits))
+    exact(n and count in (None, n), f'{left}: expected {count} frames, found {n}')
+    return results
+
+
+def compare_thermo(left, right, count, energy):
+    a, b = thermo_rows(left, count), thermo_rows(right, count)
+    exact(len(a) == len(b), f'{left}: thermo row counts differ')
+    if energy:
+        return {'first_sample_eV_per_atom': metric([(a[0][1] + a[0][2]) / energy],
+                                                   [(b[0][1] + b[0][2]) / energy],
+                                                   *TOLERANCES['potential'])}
+    result = {}
+    atoms = re.findall(r'^# num_atoms (\d+)', right.read_text(), re.M)
+    factor = max(1, int(atoms[0])) if atoms else 1
     for d in range(18):
-        key = 'temperature' if d == 0 else ('potential' if d < 3 else ('pressure' if d < 9 else 'box'))
-        factor = n if d in (1, 2) else 1
-        checks['thermo:{}'.format(d)] = metric([r[d] / factor for r in a],
-                                              [r[d] / factor for r in b], *TOLERANCES[key])
-    return checks
+        field = 'temperature' if d == 0 else ('potential' if d < 3 else ('pressure' if d < 9 else 'box'))
+        scale = factor if d in (1, 2) else 1
+        result[f'thermo:column{d+1}'] = metric([r[d] / scale for r in a], [r[d] / scale for r in b],
+                                               *TOLERANCES[field])
+    return result
+
+
+NUMERIC = re.compile(r'[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?')
+NONFINITE = re.compile(r'(?i)\b(?:nan|inf|infinity)\b')
+TABLES = {
+    'msd.out', 'sdc.out', 'mvac.out', 'dos.out', 'ic.out', 'compute.out', 'compute_chunk.out',
+    'hac.out', 'shc.out', 'kappa.out', 'onsager.out', 'viscosity.out', 'pxx_hist.txt',
+    'pyy_hist.txt', 'pzz_hist.txt'
+}
+
+
+def table_limits(filename):
+    if filename in ('msd.out', 'sdc.out', 'mvac.out', 'dos.out', 'ic.out'):
+        return 1e-10, 5e-5
+    if filename in ('compute.out', 'compute_chunk.out'):
+        return .002, 2e-5
+    if filename in ('hac.out', 'shc.out', 'kappa.out', 'onsager.out', 'viscosity.out'):
+        return 1e-6, .002
+    if filename.startswith(('pxx_', 'pyy_', 'pzz_')):
+        return .003, 2e-5
+    return 2e-6, 2e-5
+
+
+def compare_text(left, right, limits):
+    a, b = left.read_text(), right.read_text()
+    for data in (a, b):
+        exact(data.strip() and not NONFINITE.search(data), f'{left.name}: missing or nonfinite data')
+    exact([s.split() for s in NUMERIC.sub('@', a).splitlines()] ==
+          [s.split() for s in NUMERIC.sub('@', b).splitlines()], f'{left.name}: output structure differs')
+    if left.name in TABLES:
+        tables = []
+        for data in (a, b):
+            rows = [numbers(s.split(), left.name) for s in data.splitlines()
+                    if s.strip() and not s.strip().startswith(('#', 'step =', 'ql'))]
+            exact(rows and all(len(r) == len(rows[0]) for r in rows), f'{left}: empty or ragged table')
+            tables.append(list(zip(*rows)))
+        exact(len(tables[0]) == len(tables[1]), f'{left}: column counts differ')
+        atol, rtol = limits
+        return {f'{left.name}:column{i}': metric(x, y, atol + rtol * max(map(abs, y)))
+                for i, (x, y) in enumerate(zip(*tables), 1)}
+    return {left.name: metric(numbers(NUMERIC.findall(a), left.name),
+                              numbers(NUMERIC.findall(b), right.name), *limits)}
+
+
+def sample_counts(case):
+    counts, intervals = {}, {}
+    if case.kind == 'fallback':
+        return counts
+    for line in case.files['run.in'].splitlines():
+        t = line.split()
+        if not t:
+            continue
+        if t[0] == 'dump_xyz':
+            intervals[t[2]] = int(t[1])
+        elif t[0] == 'dump_thermo':
+            intervals['thermo.out'] = int(t[1])
+        elif t[0] == 'run':
+            for key, interval in intervals.items():
+                counts[key] = counts.get(key, 0) + int(t[1]) // interval
+            intervals.clear()
+    return {k: v * case.spec.get('executions', 1) for k, v in counts.items()}
+
+
+def compare_outputs(case, candidate, reference, outputs=None):
+    counts = sample_counts(case)
+    results = {}
+    for filename in case.outputs if outputs is None else outputs:
+        left, right = candidate / filename, reference / filename
+        limits = case.limits.get(filename, table_limits(filename))
+        if filename == 'thermo.out':
+            energy = 0
+            if case.spec.get('kind') == 'energy':
+                energy = next(frames(reference / 'model.xyz'))['n']
+            results.update(compare_thermo(left, right, counts.get(filename), energy))
+        elif filename.endswith('.xyz'):
+            count = 1 if filename == 'restart.xyz' else counts.get(filename)
+            results.update(compare_xyz(left, right, limits, count))
+        elif filename.endswith('.nc'):
+            from measurements import compare_netcdf
+            results.update(compare_netcdf(candidate, reference))
+        else:
+            results.update(compare_text(left, right, limits))
+    return results
