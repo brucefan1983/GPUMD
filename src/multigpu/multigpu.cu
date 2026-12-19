@@ -26,44 +26,44 @@ static int find_partition_direction(const Box& box)
   return area_x <= area_z ? 0 : 2;
 }
 
+static int find_partition(
+  const double* h,
+  const double* r,
+  const size_t N,
+  const int periodic,
+  const int number_of_partitions)
+{
+  double s = h[0] * r[0] + h[1] * r[N] + h[2] * r[2 * N];
+  if (!std::isfinite(s)) {
+    PRINT_INPUT_ERROR("Invalid fractional coordinate in multi-GPU initialization.");
+  }
+  if (periodic) {
+    s -= floor(s);
+  } else {
+    s = std::max(0.0, std::min(s, 1.0));
+  }
+  return std::min(static_cast<int>(s * number_of_partitions), number_of_partitions - 1);
+}
+
 void MultiGPU::partition_atoms(const Box& box, const Atom& atom)
 {
   const size_t N = atom.number_of_atoms;
-  const int periodic[] = {box.pbc_x, box.pbc_y, box.pbc_z};
+  const int pbc[] = {box.pbc_x, box.pbc_y, box.pbc_z};
+  const int periodic = pbc[partition_direction_];
   const double* h = box.cpu_h + 9 + 3 * partition_direction_;
   const double* r = atom.cpu_position_per_atom.data();
-  const int bins_per_partition = 256;
-  const int num_bins = bins_per_partition * number_of_partitions_;
-  std::vector<int> bin(N);
-  std::vector<int> offset(num_bins, 0);
+  size_t count[max_partitions] = {};
 
   for (size_t n = 0; n < N; ++n) {
-    double s = h[0] * r[n] + h[1] * r[n + N] + h[2] * r[n + 2 * N];
-    if (!std::isfinite(s)) {
-      PRINT_INPUT_ERROR("Invalid fractional coordinate in multi-GPU initialization.");
-    }
-    if (periodic[partition_direction_]) {
-      s -= floor(s);
-    } else {
-      s = std::max(0.0, std::min(s, 1.0));
-    }
-    bin[n] = std::min(static_cast<int>(s * num_bins), num_bins - 1);
-    ++offset[bin[n]];
+    const int p = find_partition(h, r + n, N, periodic, number_of_partitions_);
+    ++count[p];
   }
-
   for (int p = 0; p < number_of_partitions_; ++p) {
-    int count = 0;
-    for (int b = p * bins_per_partition; b < (p + 1) * bins_per_partition; ++b) {
-      const int size = offset[b];
-      offset[b] = count;
-      count += size;
-    }
-    partitions_[p].cpu_global_id.resize(count);
+    partitions_[p].cpu_global_id.reserve(count[p]);
   }
-
   for (size_t n = 0; n < N; ++n) {
-    const int b = bin[n];
-    partitions_[b / bins_per_partition].cpu_global_id[offset[b]++] = static_cast<int>(n);
+    const int p = find_partition(h, r + n, N, periodic, number_of_partitions_);
+    partitions_[p].cpu_global_id.push_back(static_cast<int>(n));
   }
 }
 
@@ -113,6 +113,12 @@ initialize_partition(MultiGPU::Partition& part, const Atom& atom, const std::vec
   part.global_id.resize(n);
   part.global_id.copy_from_host(part.cpu_global_id.data());
   CHECK(gpuStreamSynchronize(nullptr));
+
+  std::vector<int>().swap(local.cpu_type);
+  std::vector<double>().swap(local.cpu_mass);
+  std::vector<float>().swap(local.cpu_charge);
+  std::vector<double>().swap(local.cpu_position_per_atom);
+  std::vector<double>().swap(local.cpu_velocity_per_atom);
 }
 
 void MultiGPU::initialize(
