@@ -90,7 +90,9 @@ make_kpoints(const double* box, float alpha, float alpha_factor, Ewald::Channel 
 {
   const bool dispersion = channel == Ewald::Channel::Dispersion;
   float h[9];
-  std::copy(box, box + 9, h);
+  for (int i = 0; i < 9; ++i) {
+    h[i] = static_cast<float>(box[i]);
+  }
   float det;
   if (dispersion) {
     det = h[0] * (h[4] * h[8] - h[5] * h[7]) + h[1] * (h[5] * h[6] - h[3] * h[8]) +

@@ -20,17 +20,19 @@
 #include "utilities/gpu_vector.cuh"
 #include <climits>
 #include <cmath>
+#include <limits>
 
 constexpr double NEIGHBOR_SKIN = 1.0;
 
 inline double get_buffered_cell_size(double radius)
 {
-  return 0.5 * std::nextafter(static_cast<float>(radius), INFINITY);
+  return 0.5 * std::nextafter(static_cast<float>(radius), std::numeric_limits<float>::infinity());
 }
 
 inline float get_buffered_cutoff_square(double radius)
 {
-  return std::nextafter(static_cast<float>(radius * radius), INFINITY);
+  return std::nextafter(
+    static_cast<float>(radius * radius), std::numeric_limits<float>::infinity());
 }
 
 struct BoxDeformation {

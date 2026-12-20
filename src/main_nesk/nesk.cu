@@ -684,7 +684,10 @@ void copy_to_gpu(const std::vector<double>& source, GPU_Vector<float>& target)
   if (target.size() != source.size()) {
     target.resize(source.size());
   }
-  const std::vector<float> buffer(source.begin(), source.end());
+  std::vector<float> buffer(source.size());
+  for (std::size_t i = 0; i < source.size(); ++i) {
+    buffer[i] = static_cast<float>(source[i]);
+  }
   target.copy_from_host(buffer.data());
 }
 
