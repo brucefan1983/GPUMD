@@ -23,6 +23,8 @@ Major contributors:
 #include "fcp.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <vector>
@@ -178,6 +180,7 @@ void FCP::read_fc2(const int N, const Box& box, const std::vector<float>& r0)
     double dy = r0[j + N] - r0[i + N];
     double dz = r0[j + N * 2] - r0[i + N * 2];
     apply_mic(box, dx, dy, dz);
+    rc = std::max(rc, std::sqrt(dx * dx + dy * dy + dz * dz));
     xij2[nc] = dx * 0.5;
     yij2[nc] = dy * 0.5;
     zij2[nc] = dz * 0.5;
