@@ -151,7 +151,7 @@ public:
   int move_group = -1;  // ID of the group in which the atoms will move with a constant velocity
   int fixed_grouping_method = 0;
   int move_grouping_method = 0;
-  double move_velocity[3];
+  double move_velocity[3] = {};
   double temperature; // target temperature at a specific time
   double delta_temperature;
   double target_pressure[6];
@@ -189,13 +189,10 @@ protected:
     Atom& atom,
     const gpuStream_t stream = nullptr);
 
-#ifdef USE_NEPCG
-  void velocity_verlet_cg(
-    const bool is_step1, const double time_step, const std::vector<Group>& group, Atom& atom);
-#endif
-
   void velocity_verlet_v(const double time_step, const std::vector<Group>& group, Atom& atom);
   void velocity_verlet_x(const double time_step, const std::vector<Group>& group, Atom& atom);
+
+  void scale_positions_npt(Atom& atom, const double* factors);
 
   void scale_velocity_global(const double factor, GPU_Vector<double>& velocity_per_atom);
 

@@ -327,8 +327,8 @@ For canonical and compatibility inputs, `replicate`, when present, is the
 first effective command; comments and blank lines may precede it. `dftd3` and
 `kspace` may each occur at most once. Canonical inputs keep a contiguous
 potential block before the first run. Compatibility inputs may append another
-potential between completed runs. Velocity initialization remains before the
-first run.
+potential between completed runs. Place `velocity` before the first `ensemble`
+or `run` command.
 
 ## Reports and retained work
 

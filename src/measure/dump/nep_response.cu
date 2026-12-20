@@ -95,6 +95,8 @@ NEP_Response::NEP_Response(const char* file_potential, const Atom& atom)
   annmb_.dim = model.layout.dim;
   paramb_.num_types_sq = paramb_.num_types * paramb_.num_types;
   annmb_.num_para = model.layout.number_of_variables;
+  if (is_polarizability())
+    annmb_.pol_offset = model.layout.number_of_variables_ann;
   paramb_.num_c_radial =
     paramb_.num_types_sq * (paramb_.n_max_radial + 1) * (paramb_.basis_size_radial + 1);
 
@@ -122,6 +124,7 @@ NEP_Response::NEP_Response(const char* file_potential, const Atom& atom)
   potential_per_atom_.resize(num_atoms_);
   force_per_atom_.resize(static_cast<size_t>(num_atoms_) * 3);
   virial_per_atom_.resize(static_cast<size_t>(num_atoms_) * 9);
+  sum_.resize(is_dipole() ? 3 : 6);
 }
 
 bool NEP_Response::is_dipole() const { return model_type_ == 1; }
@@ -140,22 +143,7 @@ void NEP_Response::update_potential(float* parameters)
     pointer += annmb_.num_neurons1;
   }
   annmb_.b1 = pointer;
-  pointer += 1;
-
-  if (is_polarizability()) {
-    for (int t = 0; t < paramb_.num_types; ++t) {
-      annmb_.w0_pol[t] = pointer;
-      pointer += annmb_.num_neurons1 * annmb_.dim;
-      annmb_.b0_pol[t] = pointer;
-      pointer += annmb_.num_neurons1;
-      annmb_.w1_pol[t] = pointer;
-      pointer += annmb_.num_neurons1;
-    }
-    annmb_.b1_pol = pointer;
-    pointer += 1;
-  }
-
-  annmb_.c_type_pair = pointer;
+  annmb_.c_type_pair = pointer + 1 + annmb_.pol_offset;
 }
 
 static __global__ void initialize_properties(
@@ -296,10 +284,10 @@ static __global__ void find_descriptor(
       apply_ann_one_layer(
         annmb.dim,
         annmb.num_neurons1,
-        annmb.w0_pol[t1],
-        annmb.b0_pol[t1],
-        annmb.w1_pol[t1],
-        annmb.b1_pol,
+        annmb.w0[t1] + annmb.pol_offset,
+        annmb.b0[t1] + annmb.pol_offset,
+        annmb.w1[t1] + annmb.pol_offset,
+        annmb.b1 + annmb.pol_offset,
         q,
         F,
         Fp);
@@ -874,4 +862,34 @@ const GPU_Vector<double>& NEP_Response::compute(Box& box, const GPU_Vector<doubl
   }
 
   return virial_per_atom_;
+}
+
+static __global__ void sum_response(size_t n, const double* response, double* sum)
+{
+  const int components[6] = {0, 1, 2, 3, 5, 7};
+  const int tid = threadIdx.x;
+  const size_t offset = components[blockIdx.x] * n;
+  double value = 0.0;
+  for (size_t i = tid; i < n; i += blockDim.x)
+    value += response[offset + i];
+
+  __shared__ double partial[1024];
+  partial[tid] = value;
+  __syncthreads();
+  for (int k = blockDim.x >> 1; k > 0; k >>= 1) {
+    if (tid < k)
+      partial[tid] += partial[tid + k];
+    __syncthreads();
+  }
+  if (tid == 0)
+    sum[blockIdx.x] = partial[0];
+}
+
+void NEP_Response::sum(Box& box, const GPU_Vector<double>& position, double* total)
+{
+  const auto& response = compute(box, position);
+  sum_response<<<static_cast<unsigned int>(sum_.size()), 1024>>>(
+    num_atoms_, response.data(), sum_.data());
+  GPU_CHECK_KERNEL
+  sum_.copy_to_host(total);
 }

@@ -41,6 +41,7 @@ Major contributors:
 static __global__ void gpu_glsd_midpoint(
   const int n,
   const int* active,
+  const int* type,
   const bool initialize,
   const double dt,
   const double gamma,
@@ -59,15 +60,16 @@ static __global__ void gpu_glsd_midpoint(
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= n)
     return;
+  const bool enabled = active[type[i]] != 0;
   for (int d = 0; d < 3; ++d) {
     const int k = d * n + i;
     if (initialize) {
       start[k] = spin[k];
       endpoint[k] = spin[k];
-      noise[k] = active[i] && sigma > 0.0 ? sigma * gaussian(seed, i + 1, step, d) : 0.0;
+      noise[k] = enabled && sigma > 0.0 ? sigma * gaussian(seed, i + 1, step, d) : 0.0;
     }
   }
-  if (!active[i])
+  if (!enabled)
     return;
   double q[3], s[3], xi[3];
   double q2 = 0.0, qs = 0.0, qxi = 0.0;
@@ -117,8 +119,9 @@ Spin_GLSD::Spin_GLSD(
   const size_t spin_size = 3 * static_cast<size_t>(n);
   if (
     !atom.has_spin || atom.spin_per_atom.size() != spin_size ||
-    atom.mforce_per_atom.size() != spin_size) {
-    PRINT_INPUT_ERROR("GLSD requires complete spin and mforce arrays.");
+    atom.mforce_per_atom.size() != spin_size || atom.type.size() != static_cast<size_t>(n) ||
+    spin_types.size() != atom.type_symbols.size()) {
+    PRINT_INPUT_ERROR("GLSD requires complete spin, mforce, and type arrays.");
   }
   if (
     !std::isfinite(gamma_) || gamma_ <= 0.0 || !std::isfinite(mobility_) || mobility_ < 0.0 ||
@@ -130,11 +133,8 @@ Spin_GLSD::Spin_GLSD(
   // First-order Langevin dynamics has no independent inertial spin velocity.
   atom.spin_velocity_initialized = false;
   atom.spin_velocity_per_atom.fill(0.0);
-  std::vector<int> active(n);
-  for (int i = 0; i < n; ++i)
-    active[i] = spin_types[atom.cpu_type[i]];
-  active_.resize(n);
-  active_.copy_from_host(active.data());
+  active_.resize(spin_types.size());
+  active_.copy_from_host(spin_types.data());
   spin_start_.resize(3 * n);
   spin_endpoint_.resize(3 * n);
   noise_increment_.resize(3 * n);
@@ -158,6 +158,7 @@ void Spin_GLSD::compute1(const double time_step, Atom& atom)
   gpu_glsd_midpoint<<<(atom.number_of_atoms + 127) / 128, 128>>>(
     atom.number_of_atoms,
     active_.data(),
+    atom.type.data(),
     true,
     dt_ps,
     gamma_,
@@ -186,6 +187,7 @@ void Spin_GLSD::compute2(const double time_step, Atom& atom)
   gpu_glsd_midpoint<<<(atom.number_of_atoms + 127) / 128, 128>>>(
     atom.number_of_atoms,
     active_.data(),
+    atom.type.data(),
     false,
     dt_ps,
     gamma_,

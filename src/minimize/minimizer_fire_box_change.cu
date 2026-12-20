@@ -321,12 +321,8 @@ void Minimizer_FIRE_Box_Change::compute(
       virial_cpu[i] = virial_cpu[i] / L_scale;
     }
 
-    gpuMemcpy(
-      force_temp.data(),
-      atom.force_per_atom.data(),
-      size * sizeof(double),
-      gpuMemcpyDeviceToDevice);
-    gpuMemcpy(force_temp.data() + size, virial_cpu, 9 * sizeof(double), gpuMemcpyHostToDevice);
+    force_temp.copy_from_device(atom.force_per_atom.data(), size);
+    force_temp.copy_from_host(virial_cpu, 9, size);
 
     calculate_force_square_max(atom.force_per_atom);
     const double force_max_atom = sqrt(cpu_force_square_max_[0]);
@@ -391,7 +387,7 @@ void Minimizer_FIRE_Box_Change::compute(
     vector_sum(temp1, temp2, v);
 
     double v_box_cpu[9];
-    gpuMemcpy(v_box_cpu, v.data() + size, 9 * sizeof(double), gpuMemcpyDeviceToHost);
+    v.copy_to_host(v_box_cpu, 9, size);
 
     // dEps = v_box * dt / L_scale
     double dEps[9];

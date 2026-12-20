@@ -144,7 +144,13 @@ void Ensemble_TI::init(const Atom& atom, const GPU_Vector<double>& thermo)
   printf("Opening TI output file...\n");
   output_file_ = my_fopen("ti.csv", "w");
   fprintf(output_file_, "pe,espring\n");
-  int N = atom.number_of_atoms;
+  initialize_springs(atom, thermo, false);
+}
+
+void Ensemble_TI_Base::initialize_springs(
+  const Atom& atom, const GPU_Vector<double>& thermo, bool automatic)
+{
+  const int N = atom.number_of_atoms;
 
   curand_states_.resize(N);
   int grid_size = (N - 1) / 128 + 1;
@@ -154,20 +160,25 @@ void Ensemble_TI::init(const Atom& atom, const GPU_Vector<double>& thermo)
   thermo_cpu_.resize(thermo.size());
   gpu_k_.resize(N);
   cpu_k_.resize(N);
-  for (int i = 0; i < N; i++) {
-    const auto& ele = atom.get_symbol(i);
-    if (spring_map_.find(ele) == spring_map_.end())
-      PRINT_INPUT_ERROR("You must specify the spring constants for all the elements.");
-    cpu_k_[i] = spring_map_[ele];
+  if (automatic) {
+    gpu_k_.fill(0.0);
+  } else {
+    set_spring_constants(atom);
   }
-  gpu_k_.copy_from_host(cpu_k_.data());
   gpu_espring_.resize(N);
   position_0_.resize(3 * N);
-  CHECK(gpuMemcpy(
-    position_0_.data(),
-    atom.position_per_atom.data(),
-    sizeof(double) * position_0_.size(),
-    gpuMemcpyDeviceToDevice));
+  position_0_.copy_from_device(atom.position_per_atom.data());
+}
+
+void Ensemble_TI_Base::set_spring_constants(const Atom& atom)
+{
+  for (int i = 0; i < atom.number_of_atoms; i++) {
+    const auto it = spring_map_.find(atom.get_symbol(i));
+    if (it == spring_map_.end())
+      PRINT_INPUT_ERROR("You must specify the spring constants for all the elements.");
+    cpu_k_[i] = it->second;
+  }
+  gpu_k_.copy_from_host(cpu_k_.data());
 }
 
 void Ensemble_TI::find_thermo(
@@ -194,7 +205,7 @@ void Ensemble_TI::close_output_file(const bool print_message)
   }
 }
 
-void Ensemble_TI::add_spring_force(const Box& box, Atom& atom)
+void Ensemble_TI_Base::add_spring_force(const Box& box, Atom& atom)
 {
   int N = atom.number_of_atoms;
   gpu_add_spring_force<<<(N - 1) / 128 + 1, 128>>>(
@@ -215,10 +226,11 @@ void Ensemble_TI::add_spring_force(const Box& box, Atom& atom)
   GPU_CHECK_KERNEL
 }
 
-double Ensemble_TI::get_espring_sum(const int number_of_atoms)
+double Ensemble_TI_Base::get_espring_sum(const int number_of_atoms)
 {
   double temp;
   gpu_get_espring_sum<<<1, 1024>>>(number_of_atoms, gpu_espring_.data());
+  GPU_CHECK_KERNEL
   gpu_espring_.copy_to_host(&temp, 1);
   return temp;
 }

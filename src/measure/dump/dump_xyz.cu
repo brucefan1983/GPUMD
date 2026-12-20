@@ -296,6 +296,7 @@ void Dump_XYZ::output_line2(
   gpu_thermo.copy_to_host(cpu_thermo, 8);
   const int N = virial_per_atom.size() / 9;
   gpu_sum<<<gpu_total_virial_.size(), 1024>>>(N, virial_per_atom.data(), gpu_total_virial_.data());
+  GPU_CHECK_KERNEL
   gpu_total_virial_.copy_to_host(cpu_total_virial_.data());
 
   fprintf(fid_, " energy=");

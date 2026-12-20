@@ -80,19 +80,19 @@ std::unique_ptr<Potential> Force::create_nep_potential(
 #ifdef ZHEYONG
     num_gpus = 3;
 #endif
-    if (num_gpus != 1) {
-      int partition_direction = -1;
-      if (tokens.size() == 3) {
-        if (tokens[2] == "x") {
-          partition_direction = 0;
-        } else if (tokens[2] == "y") {
-          partition_direction = 1;
-        } else if (tokens[2] == "z") {
-          partition_direction = 2;
-        } else {
-          PRINT_INPUT_ERROR("partition direction for multi-GPU NEP can only be x or y or z.\n");
-        }
+    int partition_direction = -1;
+    if (tokens.size() == 3) {
+      if (tokens[2] == "x") {
+        partition_direction = 0;
+      } else if (tokens[2] == "y") {
+        partition_direction = 1;
+      } else if (tokens[2] == "z") {
+        partition_direction = 2;
+      } else {
+        PRINT_INPUT_ERROR("partition direction for multi-GPU NEP can only be x or y or z.\n");
       }
+    }
+    if (num_gpus != 1) {
       return std::make_unique<NEP_MULTIGPU>(
         num_gpus, tokens[1].c_str(), number_of_atoms, partition_direction, run_input);
     }

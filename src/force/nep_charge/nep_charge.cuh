@@ -17,6 +17,7 @@
 #include "force/dftd3/dftd3.cuh"
 #include "force/ewald.cuh"
 #include "force/nep/nep_neighbor.cuh"
+#include "force/nep_charge/data.cuh"
 #include "force/nep_slab.cuh"
 #include "force/potential.cuh"
 #include "force/pppm.cuh"
@@ -24,26 +25,6 @@
 #include "utilities/gpu_vector.cuh"
 
 class RunInput;
-
-struct NEP_Charge_Data {
-  GPU_Vector<float> f12x; // 3-body or manybody partial forces
-  GPU_Vector<float> f12y; // 3-body or manybody partial forces
-  GPU_Vector<float> f12z; // 3-body or manybody partial forces
-  GPU_Vector<float> Fp;
-  GPU_Vector<float> sum_fxyz;
-  GPU_Vector<double> energy_reference;
-  GPU_Vector<int> NN_radial;    // radial neighbor list
-  GPU_Vector<int> NL_radial;    // radial neighbor list
-  GPU_Vector<int> NN_angular;   // angular neighbor list
-  GPU_Vector<int> NL_angular;   // angular neighbor list
-  GPU_Vector<float> parameters; // parameters to be optimized
-  std::vector<int> cpu_NN_radial;
-  std::vector<int> cpu_NN_angular;
-  GPU_Vector<float> D_real;
-  GPU_Vector<float> charge;
-  GPU_Vector<float> charge_derivative;
-  GPU_Vector<float> bec; // BEC
-};
 
 class NEP_Charge : public Potential
 {

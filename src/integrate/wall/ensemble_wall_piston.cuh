@@ -58,6 +58,8 @@ public:
   void init(Box& box, Atom& atom);
 
 protected:
+  void propagate(bool first_step, double time_step, Atom& atoms);
+
   double thickness_ = 20;
   double vp_;
   GPU_Vector<bool> gpu_left_wall_list_, gpu_right_wall_list_;

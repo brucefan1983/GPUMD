@@ -80,12 +80,26 @@ void NEP::initialize_dftd3(const RunInput& run_input)
 
 NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_input)
 {
+  NEP_Model_File model;
+  read_model(file_potential, model);
+  upload_parameters(model, annmb_, nep_data);
+  resize_workspace(nep_data, num_atoms);
+  neighbor_error_.resize(1, {});
+  neighbor_manager_.initialize(rc, num_atoms, paramb_.MN_radial);
+  nep_data.cpu_NN_radial.resize(num_atoms);
+  nep_data.cpu_NN_angular.resize(num_atoms);
+  initialize_dftd3(run_input);
+}
+
+NEP::~NEP() = default;
+
+void NEP::read_model(const char* file_potential, NEP_Model_File& model)
+{
   std::ifstream input(file_potential);
   if (!input.is_open()) {
     const std::string error = "Cannot open potential file " + std::string(file_potential) + ".";
     PRINT_INPUT_ERROR(error.c_str());
   }
-  NEP_Model_File model;
   std::string error;
   if (!model.read(input, error) || !model.validate_md(error)) {
     PRINT_INPUT_ERROR(error.c_str());
@@ -199,16 +213,6 @@ NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_in
   printf("    number of descriptor parameters = %d.\n", num_para_descriptor);
   printf("    total number of parameters = %d.\n", annmb_.num_para);
 
-  // Store ANN parameters, type-pair-major descriptor coefficients and scalers in one buffer.
-  nep_data.parameters.resize(annmb_.num_para + annmb_.dim);
-  nep_data.parameters.copy_from_host(model.parameters.data(), model.parameters.size());
-  nep_data.parameters.copy_from_host(model.q_scaler.data(), model.q_scaler.size(), annmb_.num_para);
-  update_potential(nep_data.parameters.data(), annmb_);
-  annmb_.q_scaler = nep_data.parameters.data() + annmb_.num_para;
-  nep_data.energy_reference.resize(model.energy_reference.size());
-  nep_data.energy_reference.copy_from_host(model.energy_reference.data());
-  annmb_.energy_reference = nep_data.energy_reference.data();
-
   if (zbl_.flexible) {
     const int num_type_zbl = (paramb_.num_types * (paramb_.num_types + 1)) / 2;
     for (int d = 0; d < 10 * num_type_zbl; ++d) {
@@ -216,31 +220,33 @@ NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_in
     }
     zbl_.num_types = paramb_.num_types;
   }
-
-  nep_data.f12x.resize(static_cast<size_t>(num_atoms) * paramb_.MN_angular);
-  nep_data.f12y.resize(static_cast<size_t>(num_atoms) * paramb_.MN_angular);
-  nep_data.f12z.resize(static_cast<size_t>(num_atoms) * paramb_.MN_angular);
-  neighbor_error_.resize(1, {});
-  neighbor_manager_.initialize(rc, num_atoms, paramb_.MN_radial);
-  nep_data.NN_radial.resize(num_atoms);
-  nep_data.NL_radial.resize(static_cast<size_t>(num_atoms) * paramb_.MN_radial);
-  nep_data.NN_angular.resize(num_atoms);
-  nep_data.NL_angular.resize(static_cast<size_t>(num_atoms) * paramb_.MN_angular);
-  nep_data.Fp.resize(static_cast<size_t>(num_atoms) * annmb_.dim);
-  nep_data.sum_fxyz.resize(
-    static_cast<size_t>(num_atoms) * (paramb_.n_max_angular + 1) *
-    ((paramb_.L_max + 1) * (paramb_.L_max + 1) - 1));
-  nep_data.cpu_NN_radial.resize(num_atoms);
-  nep_data.cpu_NN_angular.resize(num_atoms);
-
-  initialize_dftd3(run_input);
 }
 
-NEP::~NEP() = default;
-
-void NEP::update_potential(float* parameters, ANN& ann)
+void NEP::resize_workspace(NEP_Data& data, size_t num_centers)
 {
-  float* pointer = parameters;
+  data.f12x.resize(num_centers * paramb_.MN_angular);
+  data.f12y.resize(num_centers * paramb_.MN_angular);
+  data.f12z.resize(num_centers * paramb_.MN_angular);
+  data.NN_radial.resize(num_centers);
+  data.NL_radial.resize(num_centers * paramb_.MN_radial);
+  data.NN_angular.resize(num_centers);
+  data.NL_angular.resize(num_centers * paramb_.MN_angular);
+  data.Fp.resize(num_centers * annmb_.dim);
+  data.sum_fxyz.resize(
+    num_centers * (paramb_.n_max_angular + 1) * ((paramb_.L_max + 1) * (paramb_.L_max + 1) - 1));
+}
+
+void NEP::upload_parameters(const NEP_Model_File& model, ANN& ann, NEP_Data& data)
+{
+  data.parameters.resize(ann.num_para + ann.dim);
+  data.parameters.copy_from_host(model.parameters.data(), model.parameters.size());
+  data.parameters.copy_from_host(model.q_scaler.data(), model.q_scaler.size(), ann.num_para);
+  ann.q_scaler = data.parameters.data() + ann.num_para;
+  data.energy_reference.resize(model.energy_reference.size());
+  data.energy_reference.copy_from_host(model.energy_reference.data());
+  ann.energy_reference = data.energy_reference.data();
+
+  float* pointer = data.parameters.data();
   for (int t = 0; t < paramb_.num_types; ++t) {
     ann.w0[t] = pointer;
     pointer += ann.num_neurons1 * ann.dim;

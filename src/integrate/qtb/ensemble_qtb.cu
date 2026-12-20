@@ -22,6 +22,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_qtb.cuh"
+#include "integrate/ensemble_lan.cuh"
 #include "integrate/langevin_utilities.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -193,16 +194,12 @@ double Ensemble_QTB::get_temperature2() const { return temperature2_; }
 void Ensemble_QTB::initialize_run(
   const double time_step, Atom& atom, Box&, const std::vector<Group>&)
 {
-  init_qtb_common(
-    atom.number_of_atoms, temperature, temperature_coupling, time_step, f_max_input_, n_f_input_);
+  bath_.initialize(atom.number_of_atoms, temperature_coupling, time_step, f_max_input_, n_f_input_);
 }
 
-void Ensemble_QTB::init_qtb_common(
-  int N, double T, double Tc, double dt_input, double f_max_input, int N_f_input)
+void QTB_Bath::initialize(int N, double Tc, double dt_input, double f_max_input, int N_f_input)
 {
   number_of_atoms_ = N;
-  temperature = T;
-  temperature_coupling = Tc;
   dt_ = dt_input;
   N_f_ = N_f_input;
   nfreq2_ = 2 * N_f_;
@@ -217,7 +214,7 @@ void Ensemble_QTB::init_qtb_common(
   }
 
   h_timestep_ = alpha_ * dt_;
-  fric_coef_ = 1.0 / (temperature_coupling * dt_);
+  fric_coef_ = 1.0 / (Tc * dt_);
   counter_mu_ = 0;
   last_filter_temperature_ = -1.0;
 
@@ -244,7 +241,7 @@ void Ensemble_QTB::init_qtb_common(
   GPU_CHECK_KERNEL
 }
 
-void Ensemble_QTB::update_time_filter(const double target_temperature)
+void QTB_Bath::update_time_filter(const double target_temperature)
 {
   if (fabs(target_temperature - last_filter_temperature_) < 1.0e-12) {
     return;
@@ -288,7 +285,7 @@ void Ensemble_QTB::update_time_filter(const double target_temperature)
   last_filter_temperature_ = target_temperature;
 }
 
-void Ensemble_QTB::refresh_colored_random_force(const Atom& atom)
+void QTB_Bath::refresh_colored_random_force(const Atom& atom)
 {
   const double gamma3_prefactor = sqrt(2.0 * fric_coef_ * 12.0 / h_timestep_);
   gpu_refresh_qtb_random_force<<<(number_of_atoms_ - 1) / 128 + 1, 128>>>(
@@ -307,7 +304,15 @@ void Ensemble_QTB::refresh_colored_random_force(const Atom& atom)
   GPU_CHECK_KERNEL
 }
 
-void Ensemble_QTB::apply_qtb_half_step(Atom& atom)
+void QTB_Bath::prepare_step(const Atom& atom, double temperature)
+{
+  if (counter_mu_ == 0) {
+    update_time_filter(temperature);
+    refresh_colored_random_force(atom);
+  }
+}
+
+void QTB_Bath::apply_half_step(Atom& atom)
 {
   const double dt_half = 0.5 * dt_;
 
@@ -324,20 +329,7 @@ void Ensemble_QTB::apply_qtb_half_step(Atom& atom)
     atom.velocity_per_atom.data() + 2 * number_of_atoms_);
   GPU_CHECK_KERNEL
 
-  gpu_find_momentum<<<4, 1024>>>(
-    number_of_atoms_,
-    atom.mass.data(),
-    atom.velocity_per_atom.data(),
-    atom.velocity_per_atom.data() + number_of_atoms_,
-    atom.velocity_per_atom.data() + 2 * number_of_atoms_);
-  GPU_CHECK_KERNEL
-
-  gpu_correct_momentum<<<(number_of_atoms_ - 1) / 128 + 1, 128>>>(
-    number_of_atoms_,
-    atom.velocity_per_atom.data(),
-    atom.velocity_per_atom.data() + number_of_atoms_,
-    atom.velocity_per_atom.data() + 2 * number_of_atoms_);
-  GPU_CHECK_KERNEL
+  Ensemble_LAN::remove_center_of_mass_velocity(atom.mass, atom.velocity_per_atom);
 }
 
 void Ensemble_QTB::compute1(
@@ -349,18 +341,10 @@ void Ensemble_QTB::compute1(
   Atom& atom,
   GPU_Vector<double>&)
 {
-  if (counter_mu_ == 0) {
-    update_time_filter(temperature);
-    refresh_colored_random_force(atom);
-  }
+  bath_.prepare_step(atom, temperature);
+  bath_.apply_half_step(atom);
 
-  apply_qtb_half_step(atom);
-
-#ifdef USE_NEPCG
-  velocity_verlet_cg(true, time_step, group, atom);
-#else
   velocity_verlet(true, time_step, group, atom);
-#endif
 }
 
 void Ensemble_QTB::compute2(
@@ -373,15 +357,11 @@ void Ensemble_QTB::compute2(
   GPU_Vector<double>& thermo,
   Force&)
 {
-#ifdef USE_NEPCG
-  velocity_verlet_cg(false, time_step, group, atom);
-#else
   velocity_verlet(false, time_step, group, atom);
-#endif
 
-  apply_qtb_half_step(atom);
+  bath_.apply_half_step(atom);
 
   find_thermo(box.get_volume(), group, atom, thermo);
 
-  counter_mu_ = (counter_mu_ + 1) % alpha_;
+  bath_.advance();
 }

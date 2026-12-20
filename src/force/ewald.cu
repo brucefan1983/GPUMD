@@ -25,6 +25,7 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 Ewald::Ewald(Channel channel) : channel_(channel) {}
@@ -165,6 +166,9 @@ void Ewald::find_k_and_G(const double* box)
     return;
   }
   const auto table = make_kpoints(box, alpha_, alpha_factor_, channel_);
+  if (table.x.size() > std::numeric_limits<int>::max()) {
+    PRINT_INPUT_ERROR("Too many k-points for Ewald summation.");
+  }
   num_kpoints_ = static_cast<int>(table.x.size());
   if (table.x.size() > kx_.size()) {
     kx_.resize(num_kpoints_);
@@ -369,19 +373,21 @@ void Ewald::find_force(
   GPU_Vector<double>& potential_per_atom)
 {
   find_k_and_G(box);
-  find_structure_factor<<<(num_kpoints_ - 1) / 64 + 1, 64>>>(
-    num_kpoints_,
-    N,
-    source.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    kx_.data(),
-    ky_.data(),
-    kz_.data(),
-    S_real_.data(),
-    S_imag_.data());
-  GPU_CHECK_KERNEL
+  if (num_kpoints_ > 0) {
+    find_structure_factor<<<(num_kpoints_ - 1) / 64 + 1, 64>>>(
+      num_kpoints_,
+      N,
+      source.data(),
+      position_per_atom.data(),
+      position_per_atom.data() + N,
+      position_per_atom.data() + N * 2,
+      kx_.data(),
+      ky_.data(),
+      kz_.data(),
+      S_real_.data(),
+      S_imag_.data());
+    GPU_CHECK_KERNEL
+  }
 
   const EwaldOutput out{
     derivative.data(), force_per_atom.data(), virial_per_atom.data(), potential_per_atom.data()};

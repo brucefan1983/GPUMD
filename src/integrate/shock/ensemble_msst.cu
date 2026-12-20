@@ -210,7 +210,7 @@ void Ensemble_MSST::init(
   N = atom.number_of_atoms;
   dthalf = initial_time_step / 2;
   thermo_cpu.resize(thermo.size());
-  gpu_v_backup.resize(atom.cpu_velocity_per_atom.size());
+  gpu_v_backup.resize(atom.velocity_per_atom.size());
   find_thermo(box, group, atom, thermo);
   if (!v0_given)
     v0 = vol;
@@ -234,6 +234,7 @@ void Ensemble_MSST::init(
 void Ensemble_MSST::get_vsum(const Atom& atom)
 {
   gpu_get_vsum<<<1, 1024>>>(N, atom.velocity_per_atom.data(), gpu_vsum.data());
+  GPU_CHECK_KERNEL
 }
 
 void Ensemble_MSST::remap(const double dilation, Box& box, Atom& atom)
@@ -302,6 +303,7 @@ void Ensemble_MSST::msst_v(Atom& atom)
     gpu_vsum.data(),
     vol,
     dthalf);
+  GPU_CHECK_KERNEL
 }
 
 void Ensemble_MSST::initialize_run(const double time_step, Atom&, Box&, const std::vector<Group>&)
@@ -333,22 +335,14 @@ void Ensemble_MSST::compute1(
   get_omega();
 
   get_vsum(atom);
-  CHECK(gpuMemcpy(
-    gpu_v_backup.data(),
-    atom.velocity_per_atom.data(),
-    sizeof(double) * gpu_v_backup.size(),
-    gpuMemcpyDeviceToDevice));
+  gpu_v_backup.copy_from_device(atom.velocity_per_atom.data());
 
   // propagate velocity sum 1/2 step by temporarily propagating the velocities
   msst_v(atom);
   get_vsum(atom);
 
   // reset the velocities
-  CHECK(gpuMemcpy(
-    atom.velocity_per_atom.data(),
-    gpu_v_backup.data(),
-    sizeof(double) * gpu_v_backup.size(),
-    gpuMemcpyDeviceToDevice));
+  atom.velocity_per_atom.copy_from_device(gpu_v_backup.data());
 
   // propagate velocities 1/2 step using the new velocity sum
   msst_v(atom);

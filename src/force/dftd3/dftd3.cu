@@ -1068,17 +1068,12 @@ void DFTD3::compute_large_box(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  if (cell_contents_radial.size() == 0) {
-    cn_w.resize(N * max_cn);
-    cn_dw.resize(N * max_cn);
+  if (dc6_sum.size() < static_cast<size_t>(N)) {
+    const size_t num_weights = static_cast<size_t>(N) * max_cn;
+    cn_w.resize(num_weights);
+    cn_dw.resize(num_weights);
     dc6_sum.resize(N);
     dc8_sum.resize(N);
-    cell_count_radial.resize(N);
-    cell_count_sum_radial.resize(N);
-    cell_contents_radial.resize(N);
-    cell_count_angular.resize(N);
-    cell_count_sum_angular.resize(N);
-    cell_contents_angular.resize(N);
   }
 
   int num_bins_radial[3];

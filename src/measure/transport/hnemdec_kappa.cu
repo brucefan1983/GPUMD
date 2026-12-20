@@ -377,6 +377,7 @@ void HNEMDEC::post_force(
       atom.force_per_atom.data(),
       atom.force_per_atom.data() + N,
       atom.force_per_atom.data() + 2 * N);
+    GPU_CHECK_KERNEL
   }
 }
 

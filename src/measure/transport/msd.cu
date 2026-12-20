@@ -212,22 +212,7 @@ void MSD::pre_run(
   } else if (msd_over_all_groups_) {
     num_atoms_ = atom.number_of_atoms;
     num_groups_ = groups[grouping_method_].number;
-    num_atoms_per_group_.resize(num_groups_);
-    group_per_atom_cpu_.resize(num_atoms_);
-    group_per_atom_gpu_.resize(num_atoms_);
-
-    for (int i = 0; i < num_groups_; i++) {
-      int atoms_in_group = groups[grouping_method_].cpu_size[i];
-      int group_offset = groups[grouping_method_].cpu_size_sum[i];
-      num_atoms_per_group_[i] = atoms_in_group;
-
-      for (int j = 0; j < atoms_in_group; j++) {
-        int atom_id = groups[grouping_method_].cpu_contents[group_offset + j];
-        group_per_atom_cpu_[atom_id] = i;
-      }
-    }
-    group_per_atom_gpu_.copy_from_host(group_per_atom_cpu_.data());
-
+    num_atoms_per_group_ = groups[grouping_method_].cpu_size;
   } else {
     num_atoms_per_group_.resize(1);
     num_atoms_ = groups[grouping_method_].cpu_size[group_id_];
@@ -308,7 +293,7 @@ void MSD::end_of_step(
         num_groups_,
         correlation_step,
         num_correlation_steps_,
-        group_per_atom_gpu_.data(),
+        groups[grouping_method_].label.data(),
         x_.data() + step_offset,
         y_.data() + step_offset,
         z_.data() + step_offset,

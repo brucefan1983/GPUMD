@@ -36,6 +36,7 @@ static __global__ void thermostat_velocity(
   double sigma,
   const double* mass,
   const double* factor,
+  const int* type,
   const int* labels,
   int fixed,
   int seed,
@@ -44,9 +45,9 @@ static __global__ void thermostat_velocity(
   double* velocity)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= n || (labels && labels[i] == fixed) || (factor && factor[i] == 0.0))
+  if (i >= n || (labels && labels[i] == fixed) || (factor && factor[type[i]] == 0.0))
     return;
-  const double amplitude = sigma / sqrt(mass[i] * (factor ? factor[i] : 1.0));
+  const double amplitude = sigma / sqrt(mass[i] * (factor ? factor[type[i]] : 1.0));
   for (int d = 0; d < 3; ++d) {
     const double noise =
       amplitude == 0.0 ? 0.0 : amplitude * gaussian(seed, i + 1, step, component + d);
@@ -67,6 +68,7 @@ void Spin_Ensemble::langevin_half(bool first, int step, const std::vector<Group>
     sigma,
     atom.mass.data(),
     nullptr,
+    nullptr,
     fixed_group >= 0 ? group[fixed_grouping_method].label.data() : nullptr,
     fixed_group,
     seed,
@@ -85,6 +87,7 @@ void Spin_Ensemble::langevin_half(bool first, int step, const std::vector<Group>
       sigma,
       atom.mass.data(),
       tspin.mass_factors(),
+      atom.type.data(),
       nullptr,
       -1,
       seed,

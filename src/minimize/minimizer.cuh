@@ -36,10 +36,6 @@ public:
       number_of_steps_(number_of_steps),
       force_tolerance_(force_tolerance)
   {
-    position_per_atom_temp_.resize(number_of_atoms * 3);
-    potential_per_atom_temp_.resize(number_of_atoms);
-    force_per_atom_temp_.resize(number_of_atoms * 3);
-
     force_square_max_.resize(1);
     total_potential_.resize(2);
 

@@ -49,6 +49,7 @@ public:
 
 private:
   GPU_Vector<gpurandState> curand_states_;
+  GPU_Vector<double> total_force_;
   double force_variance_ = 0.0;
 
   void apply_random_force(Atom& atom);

@@ -31,32 +31,8 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
-#include <algorithm>
 #include <cmath>
 #include <vector>
-
-static __global__ void gpu_sum(const int N, const double* g_data, double* g_data_sum)
-{
-  int number_of_rounds = (N - 1) / 1024 + 1;
-  __shared__ double s_data[1024];
-  s_data[threadIdx.x] = 0.0;
-  for (int round = 0; round < number_of_rounds; ++round) {
-    int n = threadIdx.x + round * 1024;
-    if (n < N) {
-      s_data[threadIdx.x] += g_data[n + blockIdx.x * N];
-    }
-  }
-  __syncthreads();
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (threadIdx.x < offset) {
-      s_data[threadIdx.x] += s_data[threadIdx.x + offset];
-    }
-    __syncthreads();
-  }
-  if (threadIdx.x == 0) {
-    g_data_sum[blockIdx.x] = s_data[0];
-  }
-}
 
 // Welford's update with the forces of the k-th potential.
 // Each term added to the sum of squared deviations is the product of two numbers that cannot
@@ -165,7 +141,6 @@ void Active::pre_run(
 {
   exyz_file_ = my_fopen("active.xyz", "a");
   out_file_ = my_fopen("active.out", "a");
-  gpu_total_virial_.resize(6);
   mean_force_.resize(atom.number_of_atoms * 3);
   squared_force_deviation_sum_.resize(atom.number_of_atoms * 3);
   gpu_uncertainty_.resize(atom.number_of_atoms);
@@ -214,10 +189,15 @@ void Active::end_of_step(
   GPU_CHECK_KERNEL
   gpu_uncertainty_.copy_to_host(cpu_uncertainty_.data());
   // A NaN, from a model with forces that are not finite, ranks above every number.
-  const double uncertainty = *std::max_element(
-    cpu_uncertainty_.begin(), cpu_uncertainty_.end(), [](const double a, const double b) {
-      return std::isnan(b) ? !std::isnan(a) : a < b;
-    });
+  double uncertainty = cpu_uncertainty_.front();
+  for (double value : cpu_uncertainty_) {
+    if (std::isnan(value)) {
+      uncertainty = value;
+      break;
+    }
+    if (value > uncertainty)
+      uncertainty = value;
+  }
   fprintf(out_file_, "%20.10e%20.10e\n", global_time * TIME_UNIT_CONVERSION, uncertainty);
   fflush(out_file_);
   if (std::isnan(uncertainty) || uncertainty > threshold_) {
@@ -243,11 +223,8 @@ void Active::write_frame(
   }
   double cpu_thermo[8];
   evaluator_.get_thermo().copy_to_host(cpu_thermo);
-  gpu_sum<<<6, 1024>>>(
-    number_of_atoms, evaluator_.get_virial_per_atom().data(), gpu_total_virial_.data());
-  GPU_CHECK_KERNEL
   double cpu_total_virial[6];
-  gpu_total_virial_.copy_to_host(cpu_total_virial);
+  evaluator_.sum_virial(cpu_total_virial);
 
   // The time is in fs, the energy and the virial in eV, and the stress in eV/A^3.
   fprintf(exyz_file_, "%d\n", number_of_atoms);

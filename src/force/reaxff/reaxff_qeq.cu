@@ -540,6 +540,7 @@ void ReaxFFEngine<real>::solve_qeq(
       qeq_q_s_.data(),
       qeq_q_t_.data(),
       qeq_scalars_.data());
+    GPU_CHECK_KERNEL
 
     gpu_qeq_dual_update_xr_dot<real><<<grid, QEQ_BLOCK_SIZE>>>(
       N,
@@ -557,6 +558,7 @@ void ReaxFFEngine<real>::solve_qeq(
       qeq_z_s_.data(),
       qeq_z_t_.data(),
       qeq_scalars_.data());
+    GPU_CHECK_KERNEL
 
     gpu_qeq_dual_update_d<real><<<grid, QEQ_BLOCK_SIZE>>>(
       N,

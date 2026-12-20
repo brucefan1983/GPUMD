@@ -42,13 +42,15 @@ Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom)
 {
   const MolecularInput input = read_molecular_input(forcefield, topology, atom);
   rc = input.cutoff_;
+  bool charged = false;
   for (int i = 0; i < atom.number_of_atoms; ++i) {
     if (atom.cpu_charge[i] != 0.0f && atom.cpu_charge[i] != input.charges_[i]) {
       PRINT_INPUT_ERROR("The model.xyz charge conflicts with the molecular topology.");
     }
+    if (input.charges_[i] != 0.0f)
+      charged = true;
   }
-  if (std::any_of(
-        input.charges_.begin(), input.charges_.end(), [](float q) { return q != 0.0f; })) {
+  if (charged) {
     alpha_ = 3.5 / rc;
     if (input.pppm_spacing_ > 0.0) {
       pppm_ = std::make_unique<PPPM>();

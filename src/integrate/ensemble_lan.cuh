@@ -69,6 +69,8 @@ protected:
   void
   integrate_nvt_lan_half(const GPU_Vector<double>& mass, GPU_Vector<double>& velocity_per_atom);
 
+  void initialize_heat_groups(const std::vector<Group>& group);
+
   void integrate_heat_lan_half(
     const std::vector<Group>& group,
     const GPU_Vector<double>& mass,

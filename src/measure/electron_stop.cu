@@ -80,9 +80,7 @@ static void __global__ find_stopping_force(
   }
 }
 
-__device__ float device_force_average[3];
-
-static __global__ void find_force_average(int num_atoms, double* g_force)
+static __global__ void find_force_average(int num_atoms, const double* g_force, double* g_average)
 {
   //<<<3, 1024>>>
   int tid = threadIdx.x;
@@ -109,24 +107,22 @@ static __global__ void find_force_average(int num_atoms, double* g_force)
   }
 
   if (tid == 0) {
-    device_force_average[bid] = s_f[0] / num_atoms;
+    g_average[bid] = static_cast<float>(s_f[0] / num_atoms);
   }
 }
 
-static void __global__
-apply_electron_stopping(const int num_atoms, const double* g_stopping_force, double* g_force)
+static void __global__ apply_electron_stopping(
+  const int num_atoms, const double* g_stopping_force, double* g_force, const double* g_average)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < num_atoms) {
     for (int d = 0; d < 3; ++d) {
-      g_force[d * num_atoms + i] += g_stopping_force[d * num_atoms + i] - device_force_average[d];
+      g_force[d * num_atoms + i] += g_stopping_force[d * num_atoms + i] - g_average[d];
     }
   }
 }
 
-__device__ double device_power_loss;
-
-static __global__ void find_power_loss(int num_atoms, double* g_power_loss)
+static __global__ void find_power_loss(int num_atoms, const double* g_power_loss, double* g_sum)
 {
   //<<<1, 1024>>>
   int tid = threadIdx.x;
@@ -154,7 +150,7 @@ static __global__ void find_power_loss(int num_atoms, double* g_power_loss)
   }
 
   if (tid == 0) {
-    device_power_loss = s_f[0];
+    g_sum[0] = s_f[0];
   }
 }
 
@@ -176,22 +172,21 @@ void Electron_Stop::apply_stopping_force(const double time_step, Atom& atom)
 
   GPU_CHECK_KERNEL
 
-  find_force_average<<<3, 1024>>>(atom.number_of_atoms, stopping_force_.data());
+  find_force_average<<<3, 1024>>>(atom.number_of_atoms, stopping_force_.data(), reduction_.data());
   GPU_CHECK_KERNEL
 
   apply_electron_stopping<<<(atom.number_of_atoms - 1) / 64 + 1, 64>>>(
-    atom.number_of_atoms, stopping_force_.data(), atom.force_per_atom.data());
+    atom.number_of_atoms, stopping_force_.data(), atom.force_per_atom.data(), reduction_.data());
   GPU_CHECK_KERNEL
 }
 
 void Electron_Stop::accumulate_stopping_loss(Atom& atom)
 {
-  find_power_loss<<<1, 1024>>>(atom.number_of_atoms, stopping_loss_.data());
+  find_power_loss<<<1, 1024>>>(atom.number_of_atoms, stopping_loss_.data(), reduction_.data());
   GPU_CHECK_KERNEL
 
   double power_loss_host;
-  CHECK(gpuMemcpyFromSymbol(
-    &power_loss_host, device_power_loss, sizeof(double), 0, gpuMemcpyDeviceToHost));
+  reduction_.copy_to_host(&power_loss_host, 1);
   stopping_power_loss_ += power_loss_host;
 }
 
@@ -282,6 +277,7 @@ Electron_Stop::Electron_Stop(
   stopping_power_gpu_.copy_from_host(stopping_power_cpu_.data());
   stopping_force_.resize(num_atoms * 3);
   stopping_loss_.resize(num_atoms);
+  reduction_.resize(3);
 }
 
 void Electron_Stop::post_run(const int, const double, Integrate&, Atom&, Box&)

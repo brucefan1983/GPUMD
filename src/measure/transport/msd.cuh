@@ -67,7 +67,6 @@ private:
   int num_atoms_;
   int num_groups_;
   std::vector<int> num_atoms_per_group_;
-  std::vector<int> group_per_atom_cpu_;
   int num_time_origins_;
   int save_output_every_ = -1;
   double dt_in_natural_units_;
@@ -75,6 +74,5 @@ private:
   GPU_Vector<double> x_, y_, z_;
   GPU_Vector<double> msdx_, msdy_, msdz_;
   std::vector<double> msdx_out_, msdy_out_, msdz_out_; // holds output for writing
-  GPU_Vector<int> group_per_atom_gpu_;
   double cpu_h_[9];
 };

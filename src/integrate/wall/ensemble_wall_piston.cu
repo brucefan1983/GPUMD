@@ -137,6 +137,7 @@ void Ensemble_wall_piston::init(Box& box, Atom& atom)
     gpu_left_wall_list_.data(),
     gpu_right_wall_list_.data(),
     atom.position_per_atom.data());
+  GPU_CHECK_KERNEL
 }
 
 void Ensemble_wall_piston::initialize_before_first_step(
@@ -154,24 +155,7 @@ void Ensemble_wall_piston::compute1(
   Atom& atoms,
   GPU_Vector<double>&)
 {
-  int n = atoms.number_of_atoms;
-  gpu_velocity_verlet<<<(n - 1) / 128 + 1, 128>>>(
-    true,
-    n,
-    vp_,
-    gpu_left_wall_list_.data(),
-    gpu_right_wall_list_.data(),
-    time_step,
-    atoms.mass.data(),
-    atoms.position_per_atom.data(),
-    atoms.position_per_atom.data() + n,
-    atoms.position_per_atom.data() + 2 * n,
-    atoms.velocity_per_atom.data(),
-    atoms.velocity_per_atom.data() + n,
-    atoms.velocity_per_atom.data() + 2 * n,
-    atoms.force_per_atom.data(),
-    atoms.force_per_atom.data() + n,
-    atoms.force_per_atom.data() + 2 * n);
+  propagate(true, time_step, atoms);
 }
 
 void Ensemble_wall_piston::compute2(
@@ -184,9 +168,14 @@ void Ensemble_wall_piston::compute2(
   GPU_Vector<double>&,
   Force&)
 {
-  int n = atoms.number_of_atoms;
+  propagate(false, time_step, atoms);
+}
+
+void Ensemble_wall_piston::propagate(bool first_step, double time_step, Atom& atoms)
+{
+  const int n = atoms.number_of_atoms;
   gpu_velocity_verlet<<<(n - 1) / 128 + 1, 128>>>(
-    false,
+    first_step,
     n,
     vp_,
     gpu_left_wall_list_.data(),
@@ -202,4 +191,5 @@ void Ensemble_wall_piston::compute2(
     atoms.force_per_atom.data(),
     atoms.force_per_atom.data() + n,
     atoms.force_per_atom.data() + 2 * n);
+  GPU_CHECK_KERNEL
 }
