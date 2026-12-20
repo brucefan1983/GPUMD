@@ -480,32 +480,13 @@ void Ensemble_LAN::compute1(
 {
   if (type == EnsembleType::NVT_LAN) {
     integrate_nvt_lan_half(atom.mass, atom.velocity_per_atom);
-
-    velocity_verlet(
-      true,
-      time_step,
-      group,
-      atom.mass,
-      atom.force_per_atom,
-      atom.position_per_atom,
-      atom.velocity_per_atom);
+  } else if (use_region_) {
+    integrate_heat_lan_region_half(box, atom.position_per_atom, atom.mass, atom.velocity_per_atom);
   } else {
-    if (use_region_) {
-      integrate_heat_lan_region_half(
-        box, atom.position_per_atom, atom.mass, atom.velocity_per_atom);
-    } else {
-      integrate_heat_lan_half(group, atom.mass, atom.velocity_per_atom);
-    }
-
-    velocity_verlet(
-      true,
-      time_step,
-      group,
-      atom.mass,
-      atom.force_per_atom,
-      atom.position_per_atom,
-      atom.velocity_per_atom);
+    integrate_heat_lan_half(group, atom.mass, atom.velocity_per_atom);
   }
+
+  velocity_verlet(true, time_step, group, atom);
 }
 
 void Ensemble_LAN::compute2(
@@ -518,41 +499,15 @@ void Ensemble_LAN::compute2(
   GPU_Vector<double>& thermo,
   Force&)
 {
-  if (type == EnsembleType::NVT_LAN) {
-    velocity_verlet(
-      false,
-      time_step,
-      group,
-      atom.mass,
-      atom.force_per_atom,
-      atom.position_per_atom,
-      atom.velocity_per_atom);
+  velocity_verlet(false, time_step, group, atom);
 
+  if (type == EnsembleType::NVT_LAN) {
     integrate_nvt_lan_half(atom.mass, atom.velocity_per_atom);
 
-    find_thermo(
-      box.get_volume(),
-      group,
-      atom.mass,
-      atom.potential_per_atom,
-      atom.velocity_per_atom,
-      atom.virial_per_atom,
-      thermo);
+    find_thermo(box.get_volume(), group, atom, thermo);
+  } else if (use_region_) {
+    integrate_heat_lan_region_half(box, atom.position_per_atom, atom.mass, atom.velocity_per_atom);
   } else {
-    velocity_verlet(
-      false,
-      time_step,
-      group,
-      atom.mass,
-      atom.force_per_atom,
-      atom.position_per_atom,
-      atom.velocity_per_atom);
-
-    if (use_region_) {
-      integrate_heat_lan_region_half(
-        box, atom.position_per_atom, atom.mass, atom.velocity_per_atom);
-    } else {
-      integrate_heat_lan_half(group, atom.mass, atom.velocity_per_atom);
-    }
+    integrate_heat_lan_half(group, atom.mass, atom.velocity_per_atom);
   }
 }

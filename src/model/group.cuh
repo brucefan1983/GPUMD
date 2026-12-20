@@ -32,6 +32,6 @@ public:
   std::vector<int> cpu_size_sum;
   std::vector<int> cpu_contents;
 
-  void find_size(const int N, const int k);
-  void find_contents(const int N);
+  void update();
+  void print_size(const int grouping_method) const;
 };

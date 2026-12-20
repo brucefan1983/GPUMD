@@ -399,14 +399,7 @@ void Ensemble_NPT_SCR::compute1(
   Atom& atom,
   GPU_Vector<double>&)
 {
-  velocity_verlet(
-    true,
-    time_step,
-    group,
-    atom.mass,
-    atom.force_per_atom,
-    atom.position_per_atom,
-    atom.velocity_per_atom);
+  velocity_verlet(true, time_step, group, atom);
 }
 
 void Ensemble_NPT_SCR::compute2(
@@ -421,24 +414,10 @@ void Ensemble_NPT_SCR::compute2(
 {
   const int number_of_atoms = atom.number_of_atoms;
 
-  velocity_verlet(
-    false,
-    time_step,
-    group,
-    atom.mass,
-    atom.force_per_atom,
-    atom.position_per_atom,
-    atom.velocity_per_atom);
+  velocity_verlet(false, time_step, group, atom);
 
   int N_fixed = (fixed_group == -1) ? 0 : group[fixed_grouping_method].cpu_size[fixed_group];
-  find_thermo(
-    box.get_volume(),
-    group,
-    atom.mass,
-    atom.potential_per_atom,
-    atom.velocity_per_atom,
-    atom.virial_per_atom,
-    thermo);
+  find_thermo(box.get_volume(), group, atom, thermo);
 
   // Temperature and pressure use the same thermo result. Copy them together
   // to avoid a second blocking device-to-host transfer in every step.

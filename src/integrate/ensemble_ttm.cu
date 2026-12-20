@@ -1235,14 +1235,7 @@ void Ensemble_TTM::compute1(
 
   apply_ttm_force_half(0.5 * time_step, group, atom.mass, atom.velocity_per_atom);
 
-  velocity_verlet(
-    true,
-    time_step,
-    group,
-    atom.mass,
-    atom.force_per_atom,
-    atom.position_per_atom,
-    atom.velocity_per_atom);
+  velocity_verlet(true, time_step, group, atom);
 }
 
 void Ensemble_TTM::compute2(
@@ -1259,14 +1252,7 @@ void Ensemble_TTM::compute2(
 
   update_ttm_force(time_step, group, atom.position_per_atom, atom.velocity_per_atom);
 
-  velocity_verlet(
-    false,
-    time_step,
-    group,
-    atom.mass,
-    atom.force_per_atom,
-    atom.position_per_atom,
-    atom.velocity_per_atom);
+  velocity_verlet(false, time_step, group, atom);
 
   if (use_heat_lan_) {
     integrate_heat_lan_half(group, atom.mass, atom.velocity_per_atom);
@@ -1278,12 +1264,5 @@ void Ensemble_TTM::compute2(
 
   update_electron_temperature(time_step, step);
 
-  find_thermo(
-    box.get_volume(),
-    group,
-    atom.mass,
-    atom.potential_per_atom,
-    atom.velocity_per_atom,
-    atom.virial_per_atom,
-    thermo);
+  find_thermo(box.get_volume(), group, atom, thermo);
 }

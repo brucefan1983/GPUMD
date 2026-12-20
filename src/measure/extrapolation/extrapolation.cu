@@ -148,7 +148,7 @@ void Extrapolation::pre_run(
   blas_x.copy_from_host(cpu_blas_x.data());
   blas_y.copy_from_host(cpu_blas_y.data());
 
-  gpublasCreate(&handle);
+  CHECK_BLAS(gpublasCreate(&handle));
   printf("gamma_low:      %f\n", gamma_low);
   printf("gamma_high:     %f\n", gamma_high);
   printf("check_interval: %d\n", check_interval);
@@ -160,7 +160,7 @@ void Extrapolation::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   printf("Closing extrapolation dump file...\n");
   fclose(f);
-  gpublasDestroy(handle);
+  CHECK_BLAS(gpublasDestroy(handle));
 };
 
 void Extrapolation::load_asi()
@@ -267,7 +267,7 @@ void Extrapolation::calculate_gamma()
 
 #if defined(__CUDACC__) && (CUDA_VERSION < 12000)
   for (int i = 0; i < N; i++) {
-    gpublasDgemv(
+    CHECK_BLAS(gpublasDgemv(
       handle,
       GPUBLAS_OP_N,
       B_size_per_atom,
@@ -279,10 +279,10 @@ void Extrapolation::calculate_gamma()
       1,
       &beta,
       cpu_blas_y[i],
-      1);
+      1));
   }
 #else
-  gpublasDgemvBatched(
+  CHECK_BLAS(gpublasDgemvBatched(
     handle,
     GPUBLAS_OP_N,
     B_size_per_atom,
@@ -295,7 +295,7 @@ void Extrapolation::calculate_gamma()
     &beta,
     blas_y.data(),
     1,
-    N);
+    N));
 #endif
 
   gpu_calculate_max_gamma<<<(N - 1) / 128 + 1, 128>>>(

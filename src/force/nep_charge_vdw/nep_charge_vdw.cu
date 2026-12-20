@@ -291,8 +291,11 @@ NEP_Charge_VDW::NEP_Charge_VDW(
   if (use_pppm_) {
     pppm_.initialize(
       charge_para_.alpha, paramb_.has_charge, check_need_peratom_virial(run_input), pppm_spacing_);
-  } else if (paramb_.has_charge) {
-    ewald_.initialize(charge_para_.alpha);
+  } else {
+    if (paramb_.has_charge) {
+      ewald_.initialize(charge_para_.alpha);
+    }
+    ewald_vdw_.initialize(charge_para_.alpha);
   }
   if (paramb_.has_charge) {
     check_need_bec(run_input);
@@ -349,117 +352,6 @@ void NEP_Charge_VDW::update_potential(float* parameters, ANN& ann)
   pointer += 1;
 
   ann.c = pointer;
-}
-
-static void cross_product(const float a[3], const float b[3], float c[3])
-{
-  c[0] = a[1] * b[2] - a[2] * b[1];
-  c[1] = a[2] * b[0] - a[0] * b[2];
-  c[2] = a[0] * b[1] - a[1] * b[0];
-}
-
-static float get_area(const float* a, const float* b)
-{
-  const float s1 = a[1] * b[2] - a[2] * b[1];
-  const float s2 = a[2] * b[0] - a[0] * b[2];
-  const float s3 = a[0] * b[1] - a[1] * b[0];
-  return sqrt(s1 * s1 + s2 * s2 + s3 * s3);
-}
-
-void NEP_Charge_VDW::find_k_and_G(const double* box)
-{
-  // Alpha is fixed by the model; only a change in the physical box requires an update.
-  if (num_kpoints_ > 0 && std::equal(box, box + 9, kpoint_box_)) {
-    return;
-  }
-
-  float h[9];
-  std::copy(box, box + 9, h);
-  const float det = h[0] * (h[4] * h[8] - h[5] * h[7]) + h[1] * (h[5] * h[6] - h[3] * h[8]) +
-                    h[2] * (h[3] * h[7] - h[4] * h[6]);
-  const float a1[3] = {h[0], h[3], h[6]};
-  const float a2[3] = {h[1], h[4], h[7]};
-  const float a3[3] = {h[2], h[5], h[8]};
-  float b1[3] = {0.0f};
-  float b2[3] = {0.0f};
-  float b3[3] = {0.0f};
-  cross_product(a2, a3, b1);
-  cross_product(a3, a1, b2);
-  cross_product(a1, a2, b3);
-
-  const float two_pi = 6.2831853f;
-  const float two_pi_over_det = two_pi / det;
-  for (int d = 0; d < 3; ++d) {
-    b1[d] *= two_pi_over_det;
-    b2[d] *= two_pi_over_det;
-    b3[d] *= two_pi_over_det;
-  }
-  const float alpha = charge_para_.alpha;
-  const float alpha_factor = 0.25f / (alpha * alpha);
-  const float volume_k = two_pi * two_pi * two_pi / std::abs(det);
-  const int n1_max = alpha * two_pi * get_area(b2, b3) / volume_k;
-  const int n2_max = alpha * two_pi * get_area(b3, b1) / volume_k;
-  const int n3_max = alpha * two_pi * get_area(b1, b2) / volume_k;
-  const float ksq_max = two_pi * two_pi * alpha * alpha;
-
-  std::vector<float> cpu_kx;
-  std::vector<float> cpu_ky;
-  std::vector<float> cpu_kz;
-  std::vector<float> cpu_G_vdw;
-  std::vector<float> cpu_G_vdw_virial;
-
-  for (int n1 = 0; n1 <= n1_max; ++n1) {
-    for (int n2 = -n2_max; n2 <= n2_max; ++n2) {
-      for (int n3 = -n3_max; n3 <= n3_max; ++n3) {
-        if (n1 == 0 && (n2 < 0 || (n2 == 0 && n3 < 0)))
-          continue;
-        const float kx = n1 * b1[0] + n2 * b2[0] + n3 * b3[0];
-        const float ky = n1 * b1[1] + n2 * b2[1] + n3 * b3[1];
-        const float kz = n1 * b1[2] + n2 * b2[2] + n3 * b3[2];
-        const float ksq = kx * kx + ky * ky + kz * kz;
-        if (ksq < ksq_max) {
-          cpu_kx.emplace_back(kx);
-          cpu_ky.emplace_back(ky);
-          cpu_kz.emplace_back(kz);
-          const float sqrt_pi = 1.77245385f;
-          if (ksq == 0.0f) {
-            // k=0 occurs once, unlike each nonzero +/-k pair.
-            cpu_G_vdw.emplace_back(
-              -std::abs(two_pi_over_det) * sqrt_pi * alpha * alpha * alpha / 12.0f);
-            cpu_G_vdw_virial.emplace_back(0.0f);
-          } else {
-            const float b2 = ksq * alpha_factor;
-            const float b = sqrt(b2);
-            const float exp_b2 = exp(-b2);
-            const float k = sqrt(ksq);
-            const float erfc_b = erfc(b);
-            const float prefactor = std::abs(two_pi_over_det) * sqrt_pi / 24.0f;
-            const float c1 = -k * ksq * (sqrt_pi * erfc_b + (0.5f / b2 - 1.0f) * exp_b2 / b);
-            const float c2 = 3.0f * k * (sqrt_pi * erfc_b - exp_b2 / b);
-            cpu_G_vdw.emplace_back(prefactor * c1);
-            cpu_G_vdw_virial.emplace_back(prefactor * c2);
-          }
-        }
-      }
-    }
-  }
-
-  num_kpoints_ = static_cast<int>(cpu_kx.size());
-  if (num_kpoints_ > static_cast<int>(nep_data.kx.size())) {
-    nep_data.kx.resize(num_kpoints_);
-    nep_data.ky.resize(num_kpoints_);
-    nep_data.kz.resize(num_kpoints_);
-    nep_data.G_vdw.resize(num_kpoints_);
-    nep_data.G_vdw_virial.resize(num_kpoints_);
-    nep_data.S_real.resize(num_kpoints_);
-    nep_data.S_imag.resize(num_kpoints_);
-  }
-  nep_data.kx.copy_from_host(cpu_kx.data(), num_kpoints_);
-  nep_data.ky.copy_from_host(cpu_ky.data(), num_kpoints_);
-  nep_data.kz.copy_from_host(cpu_kz.data(), num_kpoints_);
-  nep_data.G_vdw.copy_from_host(cpu_G_vdw.data(), num_kpoints_);
-  nep_data.G_vdw_virial.copy_from_host(cpu_G_vdw_virial.data(), num_kpoints_);
-  std::copy(box, box + 9, kpoint_box_);
 }
 
 template <>
@@ -1264,160 +1156,6 @@ static __global__ void find_charge_self_energy(
   }
 }
 
-static __global__ void find_structure_factor(
-  const int num_kpoints,
-  const int N,
-  const float* g_C6,
-  const double* g_x,
-  const double* g_y,
-  const double* g_z,
-  const float* g_kx,
-  const float* g_ky,
-  const float* g_kz,
-  float* g_S_real,
-  float* g_S_imag)
-{
-  int nk = blockIdx.x * blockDim.x + threadIdx.x;
-  if (nk < num_kpoints) {
-    float S_real = 0.0f;
-    float S_imag = 0.0f;
-    for (int n = 0; n < N; ++n) {
-      float kr = g_kx[nk] * float(g_x[n]) + g_ky[nk] * float(g_y[n]) + g_kz[nk] * float(g_z[n]);
-      const float C6 = g_C6[n];
-      float sin_kr = sin(kr);
-      float cos_kr = cos(kr);
-      S_real += C6 * cos_kr;
-      S_imag -= C6 * sin_kr;
-    }
-    g_S_real[nk] = S_real;
-    g_S_imag[nk] = S_imag;
-  }
-}
-
-static __global__ void find_force_vdw_reciprocal_space(
-  const int N,
-  const int num_kpoints,
-  const float alpha,
-  const float* g_C6,
-  const double* g_x,
-  const double* g_y,
-  const double* g_z,
-  const float* g_kx,
-  const float* g_ky,
-  const float* g_kz,
-  const float* g_G_vdw,
-  const float* g_G_vdw_virial,
-  const float* g_S_real,
-  const float* g_S_imag,
-  float* g_D_C6,
-  double* g_fx,
-  double* g_fy,
-  double* g_fz,
-  double* g_virial,
-  double* g_pe)
-{
-  int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < N) {
-    const float C6_1 = g_C6[n];
-    const float alpha_squared = alpha * alpha;
-    const float alpha_sixth = alpha_squared * alpha_squared * alpha_squared;
-    double temp_energy_sum = 0.0;
-    float temp_virial_sum[6] = {0.0f};
-    float temp_force_sum[3] = {0.0f};
-    float temp_D_C6_sum = 0.0f;
-    for (int nk = 0; nk < num_kpoints; ++nk) {
-      const float kx = g_kx[nk];
-      const float ky = g_ky[nk];
-      const float kz = g_kz[nk];
-      const float kr = kx * float(g_x[n]) + ky * float(g_y[n]) + kz * float(g_z[n]);
-      const float G = g_G_vdw[nk];
-      const float H = g_G_vdw_virial[nk];
-      const float S_real = g_S_real[nk];
-      const float S_imag = g_S_imag[nk];
-      float sin_kr = sin(kr);
-      float cos_kr = cos(kr);
-      const float imag_term = G * (S_real * sin_kr + S_imag * cos_kr);
-      const float SE = S_real * cos_kr - S_imag * sin_kr;
-      const float GSE = G * SE;
-      // Use the per-atom partition of MD Ewald; summing C6_1 * SE gives |S|^2.
-      const float C6_GSE = C6_1 * GSE;
-      const float C6_HSE = C6_1 * H * SE;
-      temp_energy_sum += C6_GSE;
-      temp_virial_sum[0] += C6_GSE - C6_HSE * kx * kx; // xx
-      temp_virial_sum[1] += C6_GSE - C6_HSE * ky * ky; // yy
-      temp_virial_sum[2] += C6_GSE - C6_HSE * kz * kz; // zz
-      temp_virial_sum[3] -= C6_HSE * kx * ky;          // xy
-      temp_virial_sum[4] -= C6_HSE * ky * kz;          // yz
-      temp_virial_sum[5] -= C6_HSE * kz * kx;          // zx
-      temp_D_C6_sum += GSE;
-      temp_force_sum[0] += kx * imag_term;
-      temp_force_sum[1] += ky * imag_term;
-      temp_force_sum[2] += kz * imag_term;
-    }
-    // Remove the r=0 self interaction contained in the structure factor.
-    g_pe[n] += temp_energy_sum + double(alpha_sixth) * C6_1 * C6_1 / 12.0;
-    g_virial[n + 0 * N] += temp_virial_sum[0];
-    g_virial[n + 1 * N] += temp_virial_sum[1];
-    g_virial[n + 2 * N] += temp_virial_sum[2];
-    g_virial[n + 3 * N] += temp_virial_sum[3];
-    g_virial[n + 4 * N] += temp_virial_sum[5];
-    g_virial[n + 5 * N] += temp_virial_sum[4];
-    g_virial[n + 6 * N] += temp_virial_sum[3];
-    g_virial[n + 7 * N] += temp_virial_sum[5];
-    g_virial[n + 8 * N] += temp_virial_sum[4];
-    g_D_C6[n] = 2.0f * temp_D_C6_sum + alpha_sixth * C6_1 / 6.0f;
-    const float C6_factor = 2.0f * C6_1;
-    g_fx[n] += C6_factor * temp_force_sum[0];
-    g_fy[n] += C6_factor * temp_force_sum[1];
-    g_fz[n] += C6_factor * temp_force_sum[2];
-  }
-}
-
-void NEP_Charge_VDW::find_force_vdw(
-  const int N,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
-{
-  find_structure_factor<<<(num_kpoints_ - 1) / 64 + 1, 64>>>(
-    num_kpoints_,
-    N,
-    nep_data.C6.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    nep_data.kx.data(),
-    nep_data.ky.data(),
-    nep_data.kz.data(),
-    nep_data.S_real.data(),
-    nep_data.S_imag.data());
-  GPU_CHECK_KERNEL
-
-  find_force_vdw_reciprocal_space<<<(N - 1) / 64 + 1, 64>>>(
-    N,
-    num_kpoints_,
-    charge_para_.alpha,
-    nep_data.C6.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    nep_data.kx.data(),
-    nep_data.ky.data(),
-    nep_data.kz.data(),
-    nep_data.G_vdw.data(),
-    nep_data.G_vdw_virial.data(),
-    nep_data.S_real.data(),
-    nep_data.S_imag.data(),
-    nep_data.D_C6.data(),
-    force_per_atom.data(),
-    force_per_atom.data() + N,
-    force_per_atom.data() + N * 2,
-    virial_per_atom.data(),
-    potential_per_atom.data());
-  GPU_CHECK_KERNEL
-}
-
 void NEP_Charge_VDW::find_force_kspace(
   const int N,
   const Box& box,
@@ -1451,8 +1189,15 @@ void NEP_Charge_VDW::find_force_kspace(
         virial_per_atom,
         potential_per_atom);
     }
-    find_k_and_G(box.cpu_h);
-    find_force_vdw(N, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+    ewald_vdw_.find_force(
+      N,
+      box.cpu_h,
+      nep_data.C6,
+      position_per_atom,
+      nep_data.D_C6,
+      force_per_atom,
+      virial_per_atom,
+      potential_per_atom);
   }
 
   if (paramb_.has_charge) {

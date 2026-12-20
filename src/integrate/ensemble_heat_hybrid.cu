@@ -35,6 +35,7 @@ Major contributors:
 ------------------------------------------------------------------------------------------------------------------------------*/
 
 #include "ensemble_heat_hybrid.cuh"
+#include "ensemble_nhc.cuh"
 #include "langevin_utilities.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -42,72 +43,6 @@ Major contributors:
 #include "utilities/read_file.cuh"
 #include <cstdlib>
 #define DIM 3
-
-static double nhc(
-  int M,
-  double* pos_eta,
-  double* vel_eta,
-  double* mas_eta,
-  double Ek2,
-  double kT,
-  double dN,
-  double dt2_particle)
-{
-  int n_sy = 7;
-  int n_respa = 4;
-  const double w[7] = {
-    0.784513610477560,
-    0.235573213359357,
-    -1.17767998417887,
-    1.31518632068391,
-    -1.17767998417887,
-    0.235573213359357,
-    0.784513610477560};
-
-  double factor = 1.0;
-
-  for (int n1 = 0; n1 < n_sy; n1++) {
-    double dt2 = dt2_particle * w[n1] / n_respa;
-    double dt4 = dt2 * 0.5;
-    double dt8 = dt4 * 0.5;
-    for (int n2 = 0; n2 < n_respa; n2++) {
-      double G = vel_eta[M - 2] * vel_eta[M - 2] / mas_eta[M - 2] - kT;
-      vel_eta[M - 1] += dt4 * G;
-
-      for (int m = M - 2; m >= 0; m--) {
-        double tmp = exp(-dt8 * vel_eta[m + 1] / mas_eta[m + 1]);
-        if (m == 0) {
-          G = Ek2 - dN * kT;
-        } else {
-          G = vel_eta[m - 1] * vel_eta[m - 1] / mas_eta[m - 1] - kT;
-        }
-        vel_eta[m] = tmp * (tmp * vel_eta[m] + dt4 * G);
-      }
-
-      for (int m = M - 1; m >= 0; m--) {
-        pos_eta[m] += dt2 * vel_eta[m] / mas_eta[m];
-      }
-
-      double factor_local = exp(-dt2 * vel_eta[0] / mas_eta[0]);
-      Ek2 *= factor_local * factor_local;
-      factor *= factor_local;
-
-      for (int m = 0; m < M - 1; m++) {
-        double tmp = exp(-dt8 * vel_eta[m + 1] / mas_eta[m + 1]);
-        if (m == 0) {
-          G = Ek2 - dN * kT;
-        } else {
-          G = vel_eta[m - 1] * vel_eta[m - 1] / mas_eta[m - 1] - kT;
-        }
-        vel_eta[m] = tmp * (tmp * vel_eta[m] + dt4 * G);
-      }
-
-      G = vel_eta[M - 2] * vel_eta[M - 2] / mas_eta[M - 2] - kT;
-      vel_eta[M - 1] += dt4 * G;
-    }
-  }
-  return factor;
-}
 
 static __global__ void gpu_scale_velocity_n_groups(
   const int number_of_particles,
@@ -311,16 +246,14 @@ void Ensemble_Heat_Hybrid::initialize_run(
     if (thermostat_type_[i] == 0) {
       has_nhc_ = true;
       nhc_labels_.push_back(label_[i]);
-      double* pos_eta = get_nhc_pos(i);
-      double* vel_eta = get_nhc_vel(i);
-      double* mas_eta = get_nhc_mas(i);
-      double tau = time_step * coupling_[i];
-      for (int m = 0; m < NOSE_HOOVER_CHAIN_LENGTH; m++) {
-        pos_eta[m] = 0.0;
-        vel_eta[m] = (m % 2 == 0) ? 1.0 : -1.0;
-        mas_eta[m] = K_B * target * tau * tau;
-      }
-      mas_eta[0] *= DIM * size_[i];
+      initialize_nhc(
+        NOSE_HOOVER_CHAIN_LENGTH,
+        get_nhc_pos(i),
+        get_nhc_vel(i),
+        get_nhc_mas(i),
+        K_B * target,
+        (double)DIM * size_[i],
+        time_step * coupling_[i]);
     } else {
       has_lan_ = true;
       c1_[i] = exp(-0.5 / coupling_[i]);
@@ -484,14 +417,7 @@ void Ensemble_Heat_Hybrid::compute1(
   GPU_Vector<double>&)
 {
   integrate_heat_hybrid_half(time_step, group, atom.mass, atom.velocity_per_atom);
-  velocity_verlet(
-    true,
-    time_step,
-    group,
-    atom.mass,
-    atom.force_per_atom,
-    atom.position_per_atom,
-    atom.velocity_per_atom);
+  velocity_verlet(true, time_step, group, atom);
 }
 
 void Ensemble_Heat_Hybrid::compute2(
@@ -504,13 +430,6 @@ void Ensemble_Heat_Hybrid::compute2(
   GPU_Vector<double>&,
   Force&)
 {
-  velocity_verlet(
-    false,
-    time_step,
-    group,
-    atom.mass,
-    atom.force_per_atom,
-    atom.position_per_atom,
-    atom.velocity_per_atom);
+  velocity_verlet(false, time_step, group, atom);
   integrate_heat_hybrid_half(time_step, group, atom.mass, atom.velocity_per_atom);
 }

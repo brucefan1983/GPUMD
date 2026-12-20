@@ -20,6 +20,7 @@ Major contributors:
   Chengbing Chen: Initial implementation.
 */
 
+#include "integrate/ensemble_nhc.cuh"
 #include "model/atom.cuh"
 #include "tspin.cuh"
 #include "utilities/common.cuh"
@@ -29,77 +30,6 @@ Major contributors:
 #include <cstdint>
 #include <cstdio>
 #include <vector>
-
-static double nhc(
-  int chain_length,
-  double* position,
-  double* velocity,
-  double* mass,
-  double twice_kinetic_energy,
-  double thermal_energy,
-  double degrees_of_freedom,
-  double half_time_step)
-{
-  const int number_of_yoshida_suzuki_stages = 7;
-  const int number_of_respa_steps = 4;
-  const double weight[7] = {
-    0.784513610477560,
-    0.235573213359357,
-    -1.17767998417887,
-    1.31518632068391,
-    -1.17767998417887,
-    0.235573213359357,
-    0.784513610477560};
-
-  double factor = 1.0;
-  for (int stage = 0; stage < number_of_yoshida_suzuki_stages; ++stage) {
-    const double dt2 = half_time_step * weight[stage] / number_of_respa_steps;
-    const double dt4 = dt2 * 0.5;
-    const double dt8 = dt4 * 0.5;
-    for (int respa = 0; respa < number_of_respa_steps; ++respa) {
-      double acceleration =
-        velocity[chain_length - 2] * velocity[chain_length - 2] / mass[chain_length - 2] -
-        thermal_energy;
-      velocity[chain_length - 1] += dt4 * acceleration;
-
-      for (int index = chain_length - 2; index >= 0; --index) {
-        const double scale = std::exp(-dt8 * velocity[index + 1] / mass[index + 1]);
-        if (index == 0) {
-          acceleration = twice_kinetic_energy - degrees_of_freedom * thermal_energy;
-        } else {
-          acceleration =
-            velocity[index - 1] * velocity[index - 1] / mass[index - 1] - thermal_energy;
-        }
-        velocity[index] = scale * (scale * velocity[index] + dt4 * acceleration);
-      }
-
-      for (int index = chain_length - 1; index >= 0; --index) {
-        position[index] += dt2 * velocity[index] / mass[index];
-      }
-
-      const double factor_local = std::exp(-dt2 * velocity[0] / mass[0]);
-      twice_kinetic_energy *= factor_local * factor_local;
-      factor *= factor_local;
-
-      for (int index = 0; index < chain_length - 1; ++index) {
-        const double scale = std::exp(-dt8 * velocity[index + 1] / mass[index + 1]);
-        if (index == 0) {
-          acceleration = twice_kinetic_energy - degrees_of_freedom * thermal_energy;
-        } else {
-          acceleration =
-            velocity[index - 1] * velocity[index - 1] / mass[index - 1] - thermal_energy;
-        }
-        velocity[index] = scale * (scale * velocity[index] + dt4 * acceleration);
-      }
-
-      acceleration =
-        velocity[chain_length - 2] * velocity[chain_length - 2] / mass[chain_length - 2] -
-        thermal_energy;
-      velocity[chain_length - 1] += dt4 * acceleration;
-    }
-  }
-  return factor;
-}
 
 namespace
 {
@@ -257,16 +187,14 @@ Spin_TSPIN::Spin_TSPIN(
   if (!use_nhc_)
     return;
   twice_kinetic_energy_.resize(1);
-  pos_nhc_[0] = pos_nhc_[1] = pos_nhc_[2] = pos_nhc_[3] = 0.0;
-  vel_nhc_[0] = vel_nhc_[2] = 1.0;
-  vel_nhc_[1] = vel_nhc_[3] = -1.0;
-
-  const double thermal_energy = K_B * initial_temperature;
-  const double tau = time_step * temperature_coupling;
-  for (int index = 0; index < 4; ++index) {
-    mas_nhc_[index] = thermal_energy * tau * tau;
-  }
-  mas_nhc_[0] *= 3.0 * number_of_active_atoms_;
+  initialize_nhc(
+    4,
+    pos_nhc_,
+    vel_nhc_,
+    mas_nhc_,
+    K_B * initial_temperature,
+    3.0 * number_of_active_atoms_,
+    time_step * temperature_coupling);
 }
 
 void Spin_TSPIN::initialize_spin_velocity(double initial_temperature, int seed, Atom& atom)
@@ -380,7 +308,7 @@ double Spin_TSPIN::find_nhc_factor(const double time_step, const Atom& atom)
   const double twice_kinetic_energy = find_twice_kinetic_energy(atom);
   const double thermal_energy = K_B * temperature;
   const double degrees_of_freedom = 3.0 * number_of_active_atoms_;
-  const double factor = nhc(
+  return nhc(
     4,
     pos_nhc_,
     vel_nhc_,
@@ -389,10 +317,6 @@ double Spin_TSPIN::find_nhc_factor(const double time_step, const Atom& atom)
     thermal_energy,
     degrees_of_freedom,
     time_step * 0.5);
-  if (!std::isfinite(factor)) {
-    PRINT_INPUT_ERROR("TSPIN thermostat produced a non-finite scale factor.");
-  }
-  return factor;
 }
 
 void Spin_TSPIN::compute1(const double time_step, Atom& atom)

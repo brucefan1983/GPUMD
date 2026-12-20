@@ -224,6 +224,11 @@ void Run::perform_a_run(const int number_of_steps)
                            type == EnsembleType::NPHUG || type == EnsembleType::MSST)) {
     PRINT_INPUT_ERROR("Adaptive time stepping is not supported by MTTK, NPT-QTB, NPHug, or MSST.");
   }
+  if (
+    adaptive_time_step &&
+    (type == EnsembleType::NVT_QTB || type == EnsembleType::TI_AS || type == EnsembleType::TI_RS)) {
+    PRINT_INPUT_ERROR("Adaptive time stepping is not supported by NVT-QTB, TI_AS, or TI_RS.");
+  }
   integrate_.initialize(time_step_, atom_, box_, group_);
   measure_.pre_run(
     number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);

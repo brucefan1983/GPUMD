@@ -324,13 +324,11 @@ void PLUMED::end_of_step(
 {
   // interval = 1 is handled by setup_force() and post_force() so the PLUMED
   // bias enters the velocity-Verlet integration at the correct point.
-  if (interval == 1 || step_input % interval != 0) {
+  if (interval == 1 || (step_input + 1) % interval != 0) {
     return;
   }
 
-  // Keep the historical invocation schedule when the dynamics hook is not used
-  // (for example in other executables) and for analysis-only interval > 1.
-  step += interval;
+  step = step_input + 1;
   calculate(step, box, atom);
 }
 

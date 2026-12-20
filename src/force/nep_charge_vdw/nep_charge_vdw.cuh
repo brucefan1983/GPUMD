@@ -38,13 +38,6 @@ struct NEP_Charge_VDW_Data {
   GPU_Vector<float> parameters; // parameters in the model
   std::vector<int> cpu_NN_radial;
   std::vector<int> cpu_NN_angular;
-  GPU_Vector<float> kx;
-  GPU_Vector<float> ky;
-  GPU_Vector<float> kz;
-  GPU_Vector<float> G_vdw;
-  GPU_Vector<float> G_vdw_virial;
-  GPU_Vector<float> S_real;
-  GPU_Vector<float> S_imag;
   GPU_Vector<float> D_real;
   GPU_Vector<float> charge;
   GPU_Vector<float> charge_derivative;
@@ -146,6 +139,7 @@ private:
   NEP_Expanded_Box ebox_;
   Charge_Para charge_para_;
   Ewald ewald_;
+  Ewald ewald_vdw_{Ewald::Channel::Dispersion};
   PPPM_VDW pppm_;
   NeighborManager neighbor_manager_;
   GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
@@ -170,17 +164,6 @@ private:
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial);
-
-  int num_kpoints_ = 0;
-  double kpoint_box_[9] = {0.0};
-  void find_k_and_G(const double* box);
-
-  void find_force_vdw(
-    const int N,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& potential_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom);
 
   void find_force_kspace(
     const int N,

@@ -544,14 +544,7 @@ void Ensemble_BAO::compute2(
       atom.position_per_atom,
       atom.velocity_per_atom);
 
-    find_thermo(
-      box.get_volume(),
-      group,
-      atom.mass,
-      atom.potential_per_atom,
-      atom.velocity_per_atom,
-      atom.virial_per_atom,
-      thermo);
+    find_thermo(box.get_volume(), group, atom, thermo);
   } else {
     operator_B(
       time_step,

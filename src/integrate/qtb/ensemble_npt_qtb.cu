@@ -27,6 +27,7 @@ Major contributors:
 #include "integrate/langevin_utilities.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <climits>
 #include <cmath>
 
 namespace
@@ -37,7 +38,7 @@ static __global__ void gpu_initialize_qtb_history(
   const int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
     gpurandState state = states[n];
-    const int offset = n * nfreq2;
+    const size_t offset = size_t(n) * nfreq2;
     for (int m = 0; m < nfreq2; ++m) {
       r0[offset + m] = gpurand_normal_double(&state) / sqrt(12.0);
       r1[offset + m] = gpurand_normal_double(&state) / sqrt(12.0);
@@ -64,7 +65,7 @@ static __global__ void gpu_refresh_qtb_random_force(
   const int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
     gpurandState state = states[n];
-    const int offset = n * nfreq2;
+    const size_t offset = size_t(n) * nfreq2;
     for (int m = 0; m < nfreq2 - 1; ++m) {
       r0[offset + m] = r0[offset + m + 1];
       r1[offset + m] = r1[offset + m + 1];
@@ -76,7 +77,7 @@ static __global__ void gpu_refresh_qtb_random_force(
 
     double sx = 0.0, sy = 0.0, sz = 0.0;
     for (int m = 0; m < nfreq2; ++m) {
-      const int ri = offset + nfreq2 - m - 1;
+      const size_t ri = offset + nfreq2 - m - 1;
       const double h = time_H[m];
       sx += h * r0[ri];
       sy += h * r1[ri];
@@ -230,8 +231,8 @@ Ensemble_NPT_QTB::Ensemble_NPT_QTB(const std::vector<std::string>& tokens)
         PRINT_INPUT_ERROR("N_f requires a value.");
       if (!is_valid_int(tokens[i + 1], &qtb_n_f_input))
         PRINT_INPUT_ERROR("N_f should be an integer.");
-      if (qtb_n_f_input <= 0)
-        PRINT_INPUT_ERROR("N_f should > 0.");
+      if (qtb_n_f_input <= 0 || qtb_n_f_input > INT_MAX / 2)
+        PRINT_INPUT_ERROR("N_f must be positive and 2 * N_f must fit in an integer.");
       i += 2;
     } else {
       PRINT_INPUT_ERROR("Unknown npt_qtb keyword.");

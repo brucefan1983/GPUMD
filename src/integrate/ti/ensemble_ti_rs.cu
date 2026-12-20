@@ -24,30 +24,17 @@ Major contributors:
 
 namespace
 {
-static __global__ void gpu_scale_force(
-  int number_of_atoms,
-  double lambda,
-  double* fx,
-  double* fy,
-  double* fz,
-  double* sxx,
-  double* syy,
-  double* szz,
-  double* sxy,
-  double* sxz,
-  double* syz)
+static __global__ void
+gpu_scale_force(int number_of_atoms, double lambda, double* force, double* virial)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < number_of_atoms) {
-    fx[i] *= lambda;
-    fy[i] *= lambda;
-    fz[i] *= lambda;
-    sxx[i] *= lambda;
-    syy[i] *= lambda;
-    szz[i] *= lambda;
-    sxy[i] *= lambda;
-    sxz[i] *= lambda;
-    syz[i] *= lambda;
+    for (size_t d = 0; d < 3; ++d) {
+      force[d * number_of_atoms + i] *= lambda;
+    }
+    for (size_t d = 0; d < 9; ++d) {
+      virial[d * number_of_atoms + i] *= lambda;
+    }
   }
 }
 
@@ -63,13 +50,17 @@ Ensemble_TI_RS::Ensemble_TI_RS(const std::vector<std::string>& tokens)
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for tperiod keyword.");
       if (!is_valid_real(tokens[i + 1], &t_period_))
-        PRINT_INPUT_ERROR("Wrong inputs for p_period keyword.");
+        PRINT_INPUT_ERROR("Wrong inputs for tperiod keyword.");
+      if (t_period_ <= 0.0)
+        PRINT_INPUT_ERROR("tperiod must be positive.");
       i += 2;
     } else if (tokens[i] == "pperiod") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for pperiod keyword.");
       if (!is_valid_real(tokens[i + 1], &p_period_[0][0]))
-        PRINT_INPUT_ERROR("Wrong inputs for t_period keyword.");
+        PRINT_INPUT_ERROR("Wrong inputs for pperiod keyword.");
+      if (p_period_[0][0] <= 0.0)
+        PRINT_INPUT_ERROR("pperiod must be positive.");
       i += 2;
       for (int i = 0; i < 3; i++) {
         for (int j = 0; j < 3; j++) {
@@ -84,6 +75,8 @@ Ensemble_TI_RS::Ensemble_TI_RS(const std::vector<std::string>& tokens)
         PRINT_INPUT_ERROR("Wrong inputs for temp keyword.");
       if (!is_valid_real(tokens[i + 2], &t_max_))
         PRINT_INPUT_ERROR("Wrong inputs for t_max keyword.");
+      if (t_start <= 0.0 || t_max_ <= 0.0)
+        PRINT_INPUT_ERROR("Both temperatures must be positive.");
       t_stop = t_start;
       t_target = t_start;
       i += 3;
@@ -166,6 +159,8 @@ Ensemble_TI_RS::Ensemble_TI_RS(const std::vector<std::string>& tokens)
     }
   }
   lambda_f_ = t_start / t_max_;
+  if (lambda_f_ <= 0.0 || !std::isfinite(lambda_f_) || !std::isfinite(1.0 / lambda_f_))
+    PRINT_INPUT_ERROR("Invalid temperature ratio for ti_rs.");
   printf("Nonequilibrium thermodynamic integration:\n");
   printf("    temp_start is %f K.\n", t_start);
   printf("    temp_max is %f K.\n", t_max_);
@@ -198,14 +193,7 @@ void Ensemble_TI_RS::init(const int number_of_steps, const GPU_Vector<double>& t
 void Ensemble_TI_RS::find_ti_thermo(
   const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(
-    box.get_volume(),
-    group,
-    atom.mass,
-    atom.potential_per_atom,
-    atom.velocity_per_atom,
-    atom.virial_per_atom,
-    thermo);
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
   thermo.copy_to_host(thermo_cpu_.data());
   pe_ = thermo_cpu_[1];
 }
@@ -229,17 +217,8 @@ void Ensemble_TI_RS::scale_force(Atom& atom)
 {
   int N = atom.number_of_atoms;
   gpu_scale_force<<<(N - 1) / 128 + 1, 128>>>(
-    N,
-    lambda_,
-    atom.force_per_atom.data(),
-    atom.force_per_atom.data() + N,
-    atom.force_per_atom.data() + 2 * N,
-    atom.virial_per_atom.data(),
-    atom.virial_per_atom.data() + N,
-    atom.virial_per_atom.data() + N * 2,
-    atom.virial_per_atom.data() + N * 3,
-    atom.virial_per_atom.data() + N * 4,
-    atom.virial_per_atom.data() + N * 5);
+    N, lambda_, atom.force_per_atom.data(), atom.virial_per_atom.data());
+  GPU_CHECK_KERNEL
 }
 
 void Ensemble_TI_RS::initialize_before_first_step(

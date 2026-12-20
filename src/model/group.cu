@@ -21,55 +21,39 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "group.cuh"
-#include "utilities/gpu_macro.cuh"
-#include <cstring>
+#include <cstdio>
 #include <vector>
 
-void Group::find_size(const int N, const int k)
+void Group::update()
 {
-  cpu_size.resize(number);
+  cpu_size.assign(number, 0);
+  for (const int group_id : cpu_label) {
+    ++cpu_size[group_id];
+  }
+
   cpu_size_sum.resize(number);
+  int sum = 0;
+  for (int m = 0; m < number; ++m) {
+    cpu_size_sum[m] = sum;
+    sum += cpu_size[m];
+  }
+
+  const int N = static_cast<int>(cpu_label.size());
   cpu_contents.resize(N);
-
-  if (number == 1) {
-    printf("There is only one group of atoms in grouping method %d.\n", k);
-  } else {
-    printf("There are %d groups of atoms in grouping method %d.\n", number, k);
-  }
-
-  for (int m = 0; m < number; m++) {
-    cpu_size[m] = 0;
-    cpu_size_sum[m] = 0;
-  }
-
-  for (int n = 0; n < N; n++) {
-    cpu_size[cpu_label[n]]++;
-  }
-
-  for (int m = 0; m < number; m++) {
-    printf("    %d atoms in group %d.\n", cpu_size[m], m);
-  }
-
-  for (int m = 1; m < number; m++) {
-    for (int n = 0; n < m; n++) {
-      cpu_size_sum[m] += cpu_size[n];
-    }
+  std::vector<int> offset = cpu_size_sum;
+  for (int n = 0; n < N; ++n) {
+    cpu_contents[offset[cpu_label[n]]++] = n;
   }
 }
 
-// re-arrange the atoms from the first to the last group
-void Group::find_contents(const int N)
+void Group::print_size(const int grouping_method) const
 {
-  std::vector<int> offset(number);
-  for (int m = 0; m < number; m++) {
-    offset[m] = 0;
+  if (number == 1) {
+    printf("There is only one group of atoms in grouping method %d.\n", grouping_method);
+  } else {
+    printf("There are %d groups of atoms in grouping method %d.\n", number, grouping_method);
   }
-
-  for (int n = 0; n < N; n++) {
-    for (int m = 0; m < number; m++) {
-      if (cpu_label[n] == m) {
-        cpu_contents[cpu_size_sum[m] + offset[m]++] = n;
-      }
-    }
+  for (int m = 0; m < number; ++m) {
+    printf("    %d atoms in group %d.\n", cpu_size[m], m);
   }
 }

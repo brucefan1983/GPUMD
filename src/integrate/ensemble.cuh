@@ -128,6 +128,12 @@ public:
   void find_thermo(
     const double volume,
     const std::vector<Group>& group,
+    const Atom& atom,
+    GPU_Vector<double>& thermo);
+
+  void find_thermo(
+    const double volume,
+    const std::vector<Group>& group,
     const GPU_Vector<double>& mass,
     const GPU_Vector<double>& potential_per_atom,
     const GPU_Vector<double>& velocity_per_atom,
@@ -180,21 +186,12 @@ protected:
     const bool is_step1,
     const double time_step,
     const std::vector<Group>& group,
-    const GPU_Vector<double>& mass,
-    const GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& velocity_per_atom,
+    Atom& atom,
     const gpuStream_t stream = nullptr);
 
 #ifdef USE_NEPCG
   void velocity_verlet_cg(
-    const bool is_step1,
-    const double time_step,
-    const std::vector<Group>& group,
-    const GPU_Vector<double>& mass,
-    const GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& velocity_per_atom);
+    const bool is_step1, const double time_step, const std::vector<Group>& group, Atom& atom);
 #endif
 
   void velocity_verlet_v(const double time_step, const std::vector<Group>& group, Atom& atom);

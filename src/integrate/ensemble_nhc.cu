@@ -179,42 +179,56 @@ double Ensemble_NHC::get_temperature1() const { return temperature1_; }
 
 double Ensemble_NHC::get_temperature2() const { return temperature2_; }
 
+void initialize_nhc(
+  int M, double* pos_eta, double* vel_eta, double* mas_eta, double kT, double dN, double tau)
+{
+  const double mass = kT * tau * tau;
+  if (!(tau > 0.0) || !(mass > 0.0) || !(dN * mass > 0.0) || !std::isfinite(dN * mass)) {
+    PRINT_INPUT_ERROR("Nose-Hoover chain masses should be finite and positive.");
+  }
+  for (int i = 0; i < M; ++i) {
+    pos_eta[i] = 0.0;
+    vel_eta[i] = 0.0;
+    mas_eta[i] = mass;
+  }
+  mas_eta[0] *= dN;
+}
+
 void Ensemble_NHC::initialize_run(
   const double time_step, Atom& atom, Box&, const std::vector<Group>& group)
 {
+  const int M = NOSE_HOOVER_CHAIN_LENGTH;
+  const double tau = time_step * temperature_coupling;
   if (type == EnsembleType::NVT_NHC) {
-    // position and momentum variables for one NHC
-    pos_nhc1_[0] = pos_nhc1_[1] = pos_nhc1_[2] = pos_nhc1_[3] = 0.0;
-    vel_nhc1_[0] = vel_nhc1_[2] = 1.0;
-    vel_nhc1_[1] = vel_nhc1_[3] = -1.0;
-
-    double tau = time_step * temperature_coupling;
-    double kT = K_B * temperature;
-    double dN = DIM * atom.number_of_atoms;
-    for (int i = 0; i < NOSE_HOOVER_CHAIN_LENGTH; i++) {
-      mas_nhc1_[i] = kT * tau * tau;
-    }
-    mas_nhc1_[0] *= dN;
+    initialize_nhc(
+      M,
+      pos_nhc1_,
+      vel_nhc1_,
+      mas_nhc1_,
+      K_B * temperature,
+      (double)DIM * atom.number_of_atoms,
+      tau);
     return;
   }
 
-  // position and momentum variables for NHC
-  pos_nhc1_[0] = pos_nhc1_[1] = pos_nhc1_[2] = pos_nhc1_[3] = 0.0;
-  pos_nhc2_[0] = pos_nhc2_[1] = pos_nhc2_[2] = pos_nhc2_[3] = 0.0;
-  vel_nhc1_[0] = vel_nhc1_[2] = vel_nhc2_[0] = vel_nhc2_[2] = 1.0;
-  vel_nhc1_[1] = vel_nhc1_[3] = vel_nhc2_[1] = vel_nhc2_[3] = -1.0;
-
-  double tau = time_step * temperature_coupling;
-  double kT1 = K_B * (temperature + delta_temperature);
-  double kT2 = K_B * (temperature - delta_temperature);
-  double dN1 = DIM * group[0].cpu_size[source];
-  double dN2 = DIM * group[0].cpu_size[sink];
-  for (int i = 0; i < NOSE_HOOVER_CHAIN_LENGTH; i++) {
-    mas_nhc1_[i] = kT1 * tau * tau;
-    mas_nhc2_[i] = kT2 * tau * tau;
+  if (type == EnsembleType::HEAT_NHC) {
+    initialize_nhc(
+      M,
+      pos_nhc1_,
+      vel_nhc1_,
+      mas_nhc1_,
+      K_B * (temperature + delta_temperature),
+      (double)DIM * group[0].cpu_size[source],
+      tau);
+    initialize_nhc(
+      M,
+      pos_nhc2_,
+      vel_nhc2_,
+      mas_nhc2_,
+      K_B * (temperature - delta_temperature),
+      (double)DIM * group[0].cpu_size[sink],
+      tau);
   }
-  mas_nhc1_[0] *= dN1;
-  mas_nhc2_[0] *= dN2;
 
   // initialize the energies transferred from the system to the baths
   energy_transferred[0] = 0.0;
@@ -227,7 +241,7 @@ void Ensemble_NHC::initialize_run(
 // The Nose-Hover thermostat integrator
 // Run it on the CPU, which requires copying the kinetic energy
 // from the GPU to the CPU
-static double nhc(
+double nhc(
   int M,
   double* pos_eta,
   double* vel_eta,
@@ -298,6 +312,14 @@ static double nhc(
       vel_eta[M - 1] += dt4 * G;
     }
   }
+  if (!(factor > 0.0) || !std::isfinite(factor)) {
+    PRINT_INPUT_ERROR("Nose-Hoover chain produced an invalid scale factor.");
+  }
+  for (int m = 0; m < M; ++m) {
+    if (!std::isfinite(pos_eta[m]) || !std::isfinite(vel_eta[m])) {
+      PRINT_INPUT_ERROR("Nose-Hoover chain produced a non-finite state.");
+    }
+  }
   return factor;
 }
 
@@ -305,46 +327,35 @@ void Ensemble_NHC::integrate_nvt_nhc_1(
   const double time_step,
   const double volume,
   const std::vector<Group>& group,
-  const GPU_Vector<double>& mass,
-  const GPU_Vector<double>& potential_per_atom,
-  const GPU_Vector<double>& force_per_atom,
-  const GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& velocity_per_atom,
+  Atom& atom,
   GPU_Vector<double>& thermo)
 {
-  const int number_of_atoms = mass.size();
+  const int number_of_atoms = atom.mass.size();
 
   double kT = K_B * temperature;
   double dN = (double)DIM * number_of_atoms;
   double dt2 = time_step * 0.5;
 
   const int M = NOSE_HOOVER_CHAIN_LENGTH;
-  find_thermo(volume, group, mass, potential_per_atom, velocity_per_atom, virial_per_atom, thermo);
+  find_thermo(volume, group, atom, thermo);
 
   double ek2[1];
   thermo.copy_to_host(ek2, 1);
   ek2[0] *= DIM * number_of_atoms * K_B;
   double factor = nhc(M, pos_nhc1_, vel_nhc1_, mas_nhc1_, ek2[0], kT, dN, dt2);
-  scale_velocity_global(factor, velocity_per_atom);
+  scale_velocity_global(factor, atom.velocity_per_atom);
 
-  velocity_verlet(
-    true, time_step, group, mass, force_per_atom, position_per_atom, velocity_per_atom);
+  velocity_verlet(true, time_step, group, atom);
 }
 
 void Ensemble_NHC::integrate_nvt_nhc_2(
   const double time_step,
   const double volume,
   const std::vector<Group>& group,
-  const GPU_Vector<double>& mass,
-  const GPU_Vector<double>& potential_per_atom,
-  const GPU_Vector<double>& force_per_atom,
-  const GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& velocity_per_atom,
+  Atom& atom,
   GPU_Vector<double>& thermo)
 {
-  const int number_of_atoms = mass.size();
+  const int number_of_atoms = atom.mass.size();
 
   double kT = K_B * temperature;
   double dN = (double)DIM * number_of_atoms;
@@ -352,26 +363,20 @@ void Ensemble_NHC::integrate_nvt_nhc_2(
   const int M = NOSE_HOOVER_CHAIN_LENGTH;
   double ek2[1];
 
-  velocity_verlet(
-    false, time_step, group, mass, force_per_atom, position_per_atom, velocity_per_atom);
+  velocity_verlet(false, time_step, group, atom);
 
-  find_thermo(volume, group, mass, potential_per_atom, velocity_per_atom, virial_per_atom, thermo);
+  find_thermo(volume, group, atom, thermo);
 
   thermo.copy_to_host(ek2, 1);
   ek2[0] *= DIM * number_of_atoms * K_B;
   double factor = nhc(M, pos_nhc1_, vel_nhc1_, mas_nhc1_, ek2[0], kT, dN, dt2);
-  scale_velocity_global(factor, velocity_per_atom);
+  scale_velocity_global(factor, atom.velocity_per_atom);
 }
 
 // integrate by one step, with heating and cooling,
 // using Nose-Hoover chain method
 void Ensemble_NHC::integrate_heat_nhc_1(
-  const double time_step,
-  const std::vector<Group>& group,
-  const GPU_Vector<double>& mass,
-  const GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& velocity_per_atom)
+  const double time_step, const std::vector<Group>& group, Atom& atom)
 {
   int label_1 = source;
   int label_2 = sink;
@@ -389,7 +394,8 @@ void Ensemble_NHC::integrate_heat_nhc_1(
   GPU_Vector<double>& ke = group_kinetic_energy_;
 
   // NHC first
-  find_vc_and_ke(group, mass, velocity_per_atom, vcx.data(), vcy.data(), vcz.data(), ke.data());
+  find_vc_and_ke(
+    group, atom.mass, atom.velocity_per_atom, vcx.data(), vcy.data(), vcz.data(), ke.data());
 
   ke.copy_to_host(ek2.data());
 
@@ -403,21 +409,22 @@ void Ensemble_NHC::integrate_heat_nhc_1(
   energy_transferred[1] += ek2[label_2] * 0.5 * (1.0 - factor_2 * factor_2);
 
   scale_velocity_local(
-    factor_1, factor_2, vcx.data(), vcy.data(), vcz.data(), ke.data(), group, velocity_per_atom);
+    factor_1,
+    factor_2,
+    vcx.data(),
+    vcy.data(),
+    vcz.data(),
+    ke.data(),
+    group,
+    atom.velocity_per_atom);
 
-  velocity_verlet(
-    true, time_step, group, mass, force_per_atom, position_per_atom, velocity_per_atom);
+  velocity_verlet(true, time_step, group, atom);
 }
 
 // integrate by one step, with heating and cooling,
 // using Nose-Hoover chain method
 void Ensemble_NHC::integrate_heat_nhc_2(
-  const double time_step,
-  const std::vector<Group>& group,
-  const GPU_Vector<double>& mass,
-  const GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& velocity_per_atom)
+  const double time_step, const std::vector<Group>& group, Atom& atom)
 {
   int label_1 = source;
   int label_2 = sink;
@@ -434,11 +441,11 @@ void Ensemble_NHC::integrate_heat_nhc_2(
   GPU_Vector<double>& vcz = group_com_velocity_z_;
   GPU_Vector<double>& ke = group_kinetic_energy_;
 
-  velocity_verlet(
-    false, time_step, group, mass, force_per_atom, position_per_atom, velocity_per_atom);
+  velocity_verlet(false, time_step, group, atom);
 
   // NHC second
-  find_vc_and_ke(group, mass, velocity_per_atom, vcx.data(), vcy.data(), vcz.data(), ke.data());
+  find_vc_and_ke(
+    group, atom.mass, atom.velocity_per_atom, vcx.data(), vcy.data(), vcz.data(), ke.data());
 
   ke.copy_to_host(ek2.data());
   double factor_1 =
@@ -451,7 +458,14 @@ void Ensemble_NHC::integrate_heat_nhc_2(
   energy_transferred[1] += ek2[label_2] * 0.5 * (1.0 - factor_2 * factor_2);
 
   scale_velocity_local(
-    factor_1, factor_2, vcx.data(), vcy.data(), vcz.data(), ke.data(), group, velocity_per_atom);
+    factor_1,
+    factor_2,
+    vcx.data(),
+    vcy.data(),
+    vcz.data(),
+    ke.data(),
+    group,
+    atom.velocity_per_atom);
 }
 
 // integrate by one step, with a constant heating/cooling power (custom command
@@ -461,25 +475,8 @@ void Ensemble_NHC::integrate_heat_nhc_2(
 // No Nose-Hoover chain thermostat acts on the source/sink here, so the
 // accumulated energy_transferred is exactly the explicitly injected/removed
 // energy; there is no additional thermostat work.
-void Ensemble_NHC::integrate_heat_nhc_power_1(
-  const double time_step,
-  const std::vector<Group>& group,
-  const GPU_Vector<double>& mass,
-  const GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& velocity_per_atom)
-{
-  velocity_verlet(
-    true, time_step, group, mass, force_per_atom, position_per_atom, velocity_per_atom);
-}
-
 void Ensemble_NHC::integrate_heat_nhc_power_2(
-  const double time_step,
-  const std::vector<Group>& group,
-  const GPU_Vector<double>& mass,
-  const GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& velocity_per_atom)
+  const double time_step, const std::vector<Group>& group, Atom& atom)
 {
   int label_1 = source;
   int label_2 = sink;
@@ -490,10 +487,10 @@ void Ensemble_NHC::integrate_heat_nhc_power_2(
   GPU_Vector<double>& vcz = group_com_velocity_z_;
   GPU_Vector<double>& ke = group_kinetic_energy_;
 
-  velocity_verlet(
-    false, time_step, group, mass, force_per_atom, position_per_atom, velocity_per_atom);
+  velocity_verlet(false, time_step, group, atom);
 
-  find_vc_and_ke(group, mass, velocity_per_atom, vcx.data(), vcy.data(), vcz.data(), ke.data());
+  find_vc_and_ke(
+    group, atom.mass, atom.velocity_per_atom, vcx.data(), vcy.data(), vcz.data(), ke.data());
   // delta_temperature stores the heating power P in eV/fs (total for the whole
   // group, not per atom) for this command; the energy exchanged per step is
   // P * dt_fs, where dt_fs = time_step (in GPUMD natural time units) converted
@@ -525,7 +522,14 @@ void Ensemble_NHC::integrate_heat_nhc_power_2(
   energy_transferred[1] += dE_out;
 
   scale_velocity_local(
-    factor_1, factor_2, vcx.data(), vcy.data(), vcz.data(), ke.data(), group, velocity_per_atom);
+    factor_1,
+    factor_2,
+    vcx.data(),
+    vcy.data(),
+    vcz.data(),
+    ke.data(),
+    group,
+    atom.velocity_per_atom);
 }
 
 void Ensemble_NHC::compute1(
@@ -538,33 +542,11 @@ void Ensemble_NHC::compute1(
   GPU_Vector<double>& thermo)
 {
   if (type == EnsembleType::NVT_NHC) {
-    integrate_nvt_nhc_1(
-      time_step,
-      box.get_volume(),
-      group,
-      atom.mass,
-      atom.potential_per_atom,
-      atom.force_per_atom,
-      atom.virial_per_atom,
-      atom.position_per_atom,
-      atom.velocity_per_atom,
-      thermo);
+    integrate_nvt_nhc_1(time_step, box.get_volume(), group, atom, thermo);
   } else if (type == EnsembleType::HEAT_NHC_POWER) {
-    integrate_heat_nhc_power_1(
-      time_step,
-      group,
-      atom.mass,
-      atom.force_per_atom,
-      atom.position_per_atom,
-      atom.velocity_per_atom);
+    velocity_verlet(true, time_step, group, atom);
   } else {
-    integrate_heat_nhc_1(
-      time_step,
-      group,
-      atom.mass,
-      atom.force_per_atom,
-      atom.position_per_atom,
-      atom.velocity_per_atom);
+    integrate_heat_nhc_1(time_step, group, atom);
   }
 }
 
@@ -579,32 +561,10 @@ void Ensemble_NHC::compute2(
   Force&)
 {
   if (type == EnsembleType::NVT_NHC) {
-    integrate_nvt_nhc_2(
-      time_step,
-      box.get_volume(),
-      group,
-      atom.mass,
-      atom.potential_per_atom,
-      atom.force_per_atom,
-      atom.virial_per_atom,
-      atom.position_per_atom,
-      atom.velocity_per_atom,
-      thermo);
+    integrate_nvt_nhc_2(time_step, box.get_volume(), group, atom, thermo);
   } else if (type == EnsembleType::HEAT_NHC_POWER) {
-    integrate_heat_nhc_power_2(
-      time_step,
-      group,
-      atom.mass,
-      atom.force_per_atom,
-      atom.position_per_atom,
-      atom.velocity_per_atom);
+    integrate_heat_nhc_power_2(time_step, group, atom);
   } else {
-    integrate_heat_nhc_2(
-      time_step,
-      group,
-      atom.mass,
-      atom.force_per_atom,
-      atom.position_per_atom,
-      atom.velocity_per_atom);
+    integrate_heat_nhc_2(time_step, group, atom);
   }
 }

@@ -17,6 +17,19 @@
 #include "ensemble.cuh"
 #include <string>
 
+void initialize_nhc(
+  int M, double* pos_eta, double* vel_eta, double* mas_eta, double kT, double dN, double tau);
+
+double nhc(
+  int M,
+  double* pos_eta,
+  double* vel_eta,
+  double* mas_eta,
+  double Ek2,
+  double kT,
+  double dN,
+  double dt2_particle);
+
 class Ensemble_NHC : public Ensemble
 {
 public:
@@ -59,57 +72,22 @@ protected:
     const double time_step,
     const double volume,
     const std::vector<Group>& group,
-    const GPU_Vector<double>& mass,
-    const GPU_Vector<double>& potential_per_atom,
-    const GPU_Vector<double>& force_per_atom,
-    const GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& velocity_per_atom,
+    Atom& atom,
     GPU_Vector<double>& thermo);
 
   void integrate_nvt_nhc_2(
     const double time_step,
     const double volume,
     const std::vector<Group>& group,
-    const GPU_Vector<double>& mass,
-    const GPU_Vector<double>& potential_per_atom,
-    const GPU_Vector<double>& force_per_atom,
-    const GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& velocity_per_atom,
+    Atom& atom,
     GPU_Vector<double>& thermo);
 
-  void integrate_heat_nhc_1(
-    const double time_step,
-    const std::vector<Group>& group,
-    const GPU_Vector<double>& mass,
-    const GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& velocity_per_atom);
+  void integrate_heat_nhc_1(const double time_step, const std::vector<Group>& group, Atom& atom);
 
-  void integrate_heat_nhc_2(
-    const double time_step,
-    const std::vector<Group>& group,
-    const GPU_Vector<double>& mass,
-    const GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& velocity_per_atom);
+  void integrate_heat_nhc_2(const double time_step, const std::vector<Group>& group, Atom& atom);
 
-  void integrate_heat_nhc_power_1(
-    const double time_step,
-    const std::vector<Group>& group,
-    const GPU_Vector<double>& mass,
-    const GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& velocity_per_atom);
-
-  void integrate_heat_nhc_power_2(
-    const double time_step,
-    const std::vector<Group>& group,
-    const GPU_Vector<double>& mass,
-    const GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& velocity_per_atom);
+  void
+  integrate_heat_nhc_power_2(const double time_step, const std::vector<Group>& group, Atom& atom);
 
 private:
   void parse(const std::vector<std::string>& tokens, const std::vector<Group>& group);

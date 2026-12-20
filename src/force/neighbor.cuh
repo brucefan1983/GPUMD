@@ -75,7 +75,8 @@ void find_cell_list(
   GPU_Vector<int>& cell_count,
   GPU_Vector<int>& cell_count_sum,
   GPU_Vector<int>& cell_contents,
-  int* status = nullptr);
+  int* status = nullptr,
+  gpuStream_t stream = nullptr);
 
 void find_neighbor(
   const int N,
@@ -89,7 +90,8 @@ void find_neighbor(
   GPU_Vector<int>& NN,
   GPU_Vector<int>& NL,
   int* required_capacity = nullptr,
-  bool include_cutoff = false);
+  bool include_cutoff = false,
+  gpuStream_t stream = nullptr);
 
 static __device__ void
 get_neighbor_cell_offset_range(const int pbc, const int num_bins, int& begin, int& end)
@@ -190,19 +192,29 @@ public:
   GPU_Vector<int> NN, NL; // global neighbor list
   void initialize(const double rc, const int num_atoms, const int num_neighbors);
   void invalidate() { valid_ = false; }
+  void build(
+    int num_local,
+    int num_centers,
+    double rc,
+    Box& box,
+    const GPU_Vector<double>& position_per_atom,
+    int* required_capacity,
+    gpuStream_t stream);
   void find_neighbor_global(
     const int N,
     const double rc,
     Box& box,
     const GPU_Vector<double>& position_per_atom,
-    int* required_capacity = nullptr);
+    int* required_capacity = nullptr,
+    gpuStream_t stream = nullptr);
   void find_local_neighbor_from_global(
     const int N,
     const double rc,
     Box& box,
     const GPU_Vector<double>& position_per_atom,
     GPU_Vector<int>& NN_local,
-    GPU_Vector<int>& NL_local);
+    GPU_Vector<int>& NL_local,
+    gpuStream_t stream = nullptr);
 
 private:
   GPU_Vector<int> changed_;
@@ -214,13 +226,17 @@ private:
   Box box_at_build_{};
   double cutoff_at_build_ = 0.0;
   bool valid_ = false;
+  bool explicit_build_ = false;
+  int num_local_ = 0;
+  int num_centers_ = 0;
   int check_atom_distance(
     const int N,
     const double rc,
     const Box& box,
     const double* x,
     const double* y,
-    const double* z);
+    const double* z,
+    gpuStream_t stream);
 };
 
 class NeighborManager
@@ -228,17 +244,30 @@ class NeighborManager
 public:
   void initialize(const double rc, const int num_atoms, const int num_neighbors);
   void initialize_auto(const double rc, const int num_atoms);
-  void update(const int N, Box& box, const GPU_Vector<double>& position_per_atom);
+  void build(
+    int num_local,
+    int num_centers,
+    double rc,
+    Box& box,
+    const GPU_Vector<double>& position_per_atom,
+    gpuStream_t stream = nullptr);
+  void update(
+    const int N,
+    Box& box,
+    const GPU_Vector<double>& position_per_atom,
+    gpuStream_t stream = nullptr);
   void invalidate() { neighbor_.invalidate(); }
   const GPU_Vector<int>& get_candidate_NN() const;
   const GPU_Vector<int>& get_candidate_NL() const;
+  size_t get_candidate_stride() const { return neighbor_.NN.size(); }
   void find_local_neighbor(
-    const int N,
+    const int num_centers,
     const double rc,
     Box& box,
     const GPU_Vector<double>& position_per_atom,
     GPU_Vector<int>& NN_local,
-    GPU_Vector<int>& NL_local);
+    GPU_Vector<int>& NL_local,
+    gpuStream_t stream = nullptr);
 
 private:
   void check_cutoff(const double requested_cutoff) const;

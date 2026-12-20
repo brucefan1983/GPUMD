@@ -120,24 +120,28 @@ Ensemble_MSST::Ensemble_MSST(const std::vector<std::string>& tokens)
   if (!is_valid_real(tokens[3], &vs))
     PRINT_INPUT_ERROR("Invalid shock velocity value.");
 
+  bool qmass_given = false;
+  bool mu_given = false;
   int i = 4;
   while (i < num_params) {
     if (tokens[i] == "qmass") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for qmass keyword.");
-      if (!is_valid_real(tokens[i + 1], &qmass))
+      if (!is_valid_real(tokens[i + 1], &qmass) || qmass <= 0.0)
         PRINT_INPUT_ERROR("Invalid qmass value.");
+      qmass_given = true;
       i += 2;
     } else if (tokens[i] == "mu") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for mu keyword.");
-      if (!is_valid_real(tokens[i + 1], &mu))
+      if (!is_valid_real(tokens[i + 1], &mu) || mu < 0.0)
         PRINT_INPUT_ERROR("Invalid mu value.");
+      mu_given = true;
       i += 2;
     } else if (tokens[i] == "tscale") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for tscale keyword.");
-      if (!is_valid_real(tokens[i + 1], &tscale))
+      if (!is_valid_real(tokens[i + 1], &tscale) || tscale < 0.0 || tscale >= 1.0)
         PRINT_INPUT_ERROR("Invalid tscale value.");
       i += 2;
     } else if (tokens[i] == "p0") {
@@ -151,7 +155,7 @@ Ensemble_MSST::Ensemble_MSST(const std::vector<std::string>& tokens)
     } else if (tokens[i] == "v0") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for v0 keyword.");
-      if (!is_valid_real(tokens[i + 1], &v0))
+      if (!is_valid_real(tokens[i + 1], &v0) || v0 <= 0.0)
         PRINT_INPUT_ERROR("Invalid v0 value.");
       v0_given = true;
       i += 2;
@@ -165,6 +169,10 @@ Ensemble_MSST::Ensemble_MSST(const std::vector<std::string>& tokens)
     } else {
       PRINT_INPUT_ERROR("Wrong input parameters.");
     }
+  }
+
+  if (!qmass_given || !mu_given) {
+    PRINT_INPUT_ERROR("ensemble msst requires both qmass and mu.");
   }
 
   printf(
@@ -181,14 +189,7 @@ Ensemble_MSST::Ensemble_MSST(const std::vector<std::string>& tokens)
 void Ensemble_MSST::find_thermo(
   const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(
-    box.get_volume(),
-    group,
-    atom.mass,
-    atom.potential_per_atom,
-    atom.velocity_per_atom,
-    atom.virial_per_atom,
-    thermo);
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
   thermo.copy_to_host(thermo_cpu.data());
   ke = 1.5 * kB * N * thermo_cpu[0];
   etotal = ke + thermo_cpu[1];

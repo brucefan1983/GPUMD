@@ -42,6 +42,7 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -102,7 +103,7 @@ void __global__ find_dftd3_coordination_number_small_box(
     float R_cov_1 = Bohr * covalent_radius[z1];
     float cn_temp = 0.0f;
     for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
-      int index = i1 * N + n1;
+      const size_t index = static_cast<size_t>(i1) * N + n1;
       int n2 = g_NL_angular[index];
       int z2 = dftd3_para.atomic_number[g_type[n2]];
       float R_cov_2 = Bohr * covalent_radius[z2];
@@ -273,7 +274,7 @@ void __global__ add_dftd3_force_small_box(
     float dc8_sum = 0.0f;
     float s_potential = 0.0f;
     for (int i1 = 0; i1 < g_NN_radial[n1]; ++i1) {
-      int index = i1 * N + n1;
+      const size_t index = static_cast<size_t>(i1) * N + n1;
       int n2 = g_NL_radial[index];
       int z2 = dftd3_para.atomic_number[g_type[n2]];
       int z_small = z1, z_large = z2;
@@ -348,7 +349,7 @@ void __global__ add_dftd3_force_extra_small_box(
     float dc6_sum = g_dc6_sum[n1];
     float dc8_sum = g_dc8_sum[n1];
     for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
-      int index = i1 * N + n1;
+      const size_t index = static_cast<size_t>(i1) * N + n1;
       int n2 = g_NL_angular[index];
       int z2 = dftd3_para.atomic_number[g_type[n2]];
       float R_cov_2 = Bohr * covalent_radius[z2];
@@ -464,13 +465,14 @@ static __global__ void find_neighbor_list_small_box(
   float* g_z12_radial,
   float* g_x12_angular,
   float* g_y12_angular,
-  float* g_z12_angular)
+  float* g_z12_angular,
+  int* overflow_atom)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < N) {
-    float x1 = g_x[n1];
-    float y1 = g_y[n1];
-    float z1 = g_z[n1];
+    const double x1 = g_x[n1];
+    const double y1 = g_y[n1];
+    const double z1 = g_z[n1];
     int count_radial = 0;
     int count_angular = 0;
     for (int n2 = 0; n2 < N; ++n2) {
@@ -486,25 +488,33 @@ static __global__ void find_neighbor_list_small_box(
             delta[1] = box.cpu_h[3] * ia + box.cpu_h[4] * ib + box.cpu_h[5] * ic;
             delta[2] = box.cpu_h[6] * ia + box.cpu_h[7] * ib + box.cpu_h[8] * ic;
 
-            float x12 = g_x[n2] + delta[0] - x1;
-            float y12 = g_y[n2] + delta[1] - y1;
-            float z12 = g_z[n2] + delta[2] - z1;
+            float x12 = g_x[n2] - x1 + delta[0];
+            float y12 = g_y[n2] - y1 + delta[1];
+            float z12 = g_z[n2] - z1 + delta[2];
 
             apply_mic_small_box(box, ebox, x12, y12, z12);
 
             float distance_square = x12 * x12 + y12 * y12 + z12 * z12;
+            if (
+              (distance_square < rc_radial_sq && count_radial == MN) ||
+              (distance_square < rc_angular_sq && count_angular == MN)) {
+              atomicCAS(overflow_atom, -1, n1);
+              return;
+            }
             if (distance_square < rc_radial_sq) {
-              g_NL_radial[count_radial * N + n1] = n2;
-              g_x12_radial[count_radial * N + n1] = x12;
-              g_y12_radial[count_radial * N + n1] = y12;
-              g_z12_radial[count_radial * N + n1] = z12;
+              const size_t index = static_cast<size_t>(count_radial) * N + n1;
+              g_NL_radial[index] = n2;
+              g_x12_radial[index] = x12;
+              g_y12_radial[index] = y12;
+              g_z12_radial[index] = z12;
               count_radial++;
             }
             if (distance_square < rc_angular_sq) {
-              g_NL_angular[count_angular * N + n1] = n2;
-              g_x12_angular[count_angular * N + n1] = x12;
-              g_y12_angular[count_angular * N + n1] = y12;
-              g_z12_angular[count_angular * N + n1] = z12;
+              const size_t index = static_cast<size_t>(count_angular) * N + n1;
+              g_NL_angular[index] = n2;
+              g_x12_angular[index] = x12;
+              g_y12_angular[index] = y12;
+              g_z12_angular[index] = z12;
               count_angular++;
             }
           }
@@ -514,43 +524,6 @@ static __global__ void find_neighbor_list_small_box(
     g_NN_radial[n1] = count_radial;
     g_NN_angular[n1] = count_angular;
   }
-}
-
-void find_atomic_number(const std::string& potential_file_name, int* atomic_number)
-{
-  std::ifstream input_potential(potential_file_name);
-  if (!input_potential.is_open()) {
-    PRINT_INPUT_ERROR("Cannot open potential file.");
-  }
-  std::string line;
-  std::getline(input_potential, line);
-  std::vector<std::string> tokens = get_tokens(line);
-  if (tokens[0].substr(0, 3) != "nep") {
-    PRINT_INPUT_ERROR("DFTD3 only supports NEP models.");
-  }
-
-  int num_types = get_int_from_token(tokens[1], __FILE__, __LINE__);
-
-  if (tokens.size() != static_cast<size_t>(2 + num_types)) {
-    std::cout << "The first line of the NEP model file should have " << num_types
-              << " atom symbols." << std::endl;
-    exit(1);
-  }
-
-  for (int n = 0; n < num_types; ++n) {
-    for (int m = 0; m < NUM_ELEMENTS; ++m) {
-      if (tokens[2 + n] == ELEMENTS[m]) {
-        atomic_number[n] = m;
-        break;
-      }
-    }
-    if (atomic_number[n] >= max_elem) {
-      std::cout << "DFTD3 only supports elements from H to Pu." << std::endl;
-      exit(1);
-    }
-  }
-
-  input_potential.close();
 }
 
 __device__ int find_neighbor_cell(
@@ -615,7 +588,7 @@ __global__ void find_dftd3_coordination_number_large_box(
   int cell_id_x;
   int cell_id_y;
   int cell_id_z;
-  find_cell_id(box, x1, y1, z1, 2.0f / rc, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
+  find_cell_id(box, x1, y1, z1, 2.0 / rc, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
 
   int z_begin, z_end;
   int y_begin, y_end;
@@ -716,7 +689,7 @@ __global__ void find_dftd3_force_large_box(
   int cell_id_x;
   int cell_id_y;
   int cell_id_z;
-  find_cell_id(box, x1, y1, z1, 2.0f / rc, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
+  find_cell_id(box, x1, y1, z1, 2.0 / rc, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
 
   int z_begin, z_end;
   int y_begin, y_end;
@@ -864,7 +837,7 @@ __global__ void find_dftd3_force_extra_large_box(
   int cell_id_x;
   int cell_id_y;
   int cell_id_z;
-  find_cell_id(box, x1, y1, z1, 2.0f / rc, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
+  find_cell_id(box, x1, y1, z1, 2.0 / rc, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
 
   int z_begin, z_end;
   int y_begin, y_end;
@@ -963,7 +936,7 @@ void DFTD3::compute_small_box(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  const int size_x12 = N * MN;
+  const size_t size_x12 = static_cast<size_t>(N) * MN;
   if (NN_radial.size() == 0) {
     cn_w.resize(N * max_cn);
     cn_dw.resize(N * max_cn);
@@ -975,6 +948,7 @@ void DFTD3::compute_small_box(
     NN_angular.resize(N);
     NL_angular.resize(size_x12);
     r12.resize(size_x12 * 6);
+    overflow_atom_.resize(1, -1);
   }
 
   find_neighbor_list_small_box<<<(N - 1) / 64 + 1, 64>>>(
@@ -995,8 +969,21 @@ void DFTD3::compute_small_box(
     r12.data() + size_x12 * 2,
     r12.data() + size_x12 * 3,
     r12.data() + size_x12 * 4,
-    r12.data() + size_x12 * 5);
+    r12.data() + size_x12 * 5,
+    overflow_atom_.data());
   GPU_CHECK_KERNEL
+  int overflow_atom;
+  overflow_atom_.copy_to_host(&overflow_atom);
+  if (overflow_atom >= 0) {
+    char message[160];
+    snprintf(
+      message,
+      sizeof(message),
+      "DFT-D3 small-box neighbor count for atom %d exceeds the limit of %d.",
+      overflow_atom,
+      MN);
+    report_neighbor_error(message);
+  }
 
   find_dftd3_coordination_number_small_box<<<(N - 1) / 64 + 1, 64>>>(
     dftd3_para,
@@ -1272,7 +1259,8 @@ void DFTD3::initialize(
   std::string& functional,
   const float rc_potential,
   const float rc_coordination_number,
-  const std::string& potential_file_name,
+  const int num_types,
+  const int* atomic_numbers,
   const std::string& damping)
 {
   int num_gpus;
@@ -1282,6 +1270,15 @@ void DFTD3::initialize(
   }
   if (!(rc_coordination_number > 0.0f && rc_potential >= rc_coordination_number)) {
     PRINT_INPUT_ERROR("dftd3 requires 0 < coordination number cutoff <= potential cutoff.");
+  }
+  if (num_types < 1 || num_types > max_elem) {
+    PRINT_INPUT_ERROR("Invalid number of DFT-D3 atom types.");
+  }
+  for (int n = 0; n < num_types; ++n) {
+    if (atomic_numbers[n] < 1 || atomic_numbers[n] > max_elem) {
+      PRINT_INPUT_ERROR("DFT-D3 only supports elements from H to Pu.");
+    }
+    dftd3_para.atomic_number[n] = atomic_numbers[n] - 1;
   }
   rc_radial = rc_potential;
   rc_angular = rc_coordination_number;
@@ -1397,6 +1394,5 @@ void DFTD3::initialize(
   c6_ref.resize(111625);
   c6_ref.copy_from_host(c6_ref_cpu);
 
-  find_atomic_number(potential_file_name, dftd3_para.atomic_number);
   elements_checked_ = false;
 }

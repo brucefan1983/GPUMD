@@ -97,6 +97,7 @@ static __global__ void gpu_velocity_verlet(
 Ensemble_wall_harmonic::Ensemble_wall_harmonic(const std::vector<std::string>& tokens)
 {
   const int num_params = tokens.size();
+  bool vp_given = false;
   int i = 2;
   while (i < num_params) {
     if (tokens[i] == "vp") {
@@ -104,6 +105,7 @@ Ensemble_wall_harmonic::Ensemble_wall_harmonic(const std::vector<std::string>& t
         PRINT_INPUT_ERROR("Missing value for vp keyword.");
       if (!is_valid_real(tokens[i + 1], &vp_))
         PRINT_INPUT_ERROR("Wrong inputs for vp keyword.");
+      vp_given = true;
       i += 2;
     } else if (tokens[i] == "k") {
       if (i + 1 >= num_params)
@@ -114,6 +116,9 @@ Ensemble_wall_harmonic::Ensemble_wall_harmonic(const std::vector<std::string>& t
     } else {
       PRINT_INPUT_ERROR("Unknown keyword.");
     }
+  }
+  if (!vp_given) {
+    PRINT_INPUT_ERROR("Missing piston velocity vp.");
   }
   printf("Piston velocity: %f km/s.\n", vp_);
   vp_ = vp_ / 100 * TIME_UNIT_CONVERSION;
@@ -138,19 +143,11 @@ void Ensemble_wall_harmonic::compute1(
   const double time_step,
   const int,
   const int,
-  const std::vector<Group>& group,
-  Box& box,
+  const std::vector<Group>&,
+  Box&,
   Atom& atoms,
-  GPU_Vector<double>& thermo)
+  GPU_Vector<double>&)
 {
-  find_thermo(
-    box.get_volume(),
-    group,
-    atoms.mass,
-    atoms.potential_per_atom,
-    atoms.velocity_per_atom,
-    atoms.virial_per_atom,
-    thermo);
   int n = atoms.number_of_atoms;
   gpu_velocity_verlet<<<(n - 1) / 128 + 1, 128>>>(
     true,

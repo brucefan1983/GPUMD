@@ -91,8 +91,8 @@ Ensemble_TI_Nep::Ensemble_TI_Nep(
       auto_switch_ = false;
       if (!is_valid_int(tokens[i + 1], &t_switch_))
         PRINT_INPUT_ERROR("Wrong inputs for t_switch keyword.");
-      if (t_switch_ < 1)
-        PRINT_INPUT_ERROR("tswitch must be at least 1.");
+      if (t_switch_ < 2)
+        PRINT_INPUT_ERROR("tswitch must be at least 2.");
     } else if (tokens[i] == "tequil") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for tequil keyword.");
@@ -169,8 +169,8 @@ void Ensemble_TI_Nep::init(
     t_switch_ = (int)(number_of_steps * 0.4);
     t_equil_ = (int)(number_of_steps * 0.1);
   }
-  if (t_switch_ < 1) {
-    PRINT_INPUT_ERROR("tswitch must be at least 1; increase the run length in automatic mode.");
+  if (t_switch_ < 2) {
+    PRINT_INPUT_ERROR("tswitch must be at least 2; increase the run length in automatic mode.");
   }
   if (t_equil_ > number_of_steps / 2 || t_switch_ > number_of_steps / 2 - t_equil_) {
     PRINT_INPUT_ERROR("run must be at least 2 * (tequil + tswitch) steps for TI.");
@@ -199,14 +199,7 @@ void Ensemble_TI_Nep::init(
 void Ensemble_TI_Nep::find_thermo(
   const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(
-    box.get_volume(),
-    group,
-    atom.mass,
-    atom.potential_per_atom,
-    atom.velocity_per_atom,
-    atom.virial_per_atom,
-    thermo);
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
   thermo.copy_to_host(thermo_cpu_.data());
   pe_ = thermo_cpu_[1];
 }

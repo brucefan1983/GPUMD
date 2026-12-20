@@ -105,6 +105,7 @@ static __global__ void gpu_get_espring_sum(const int N, double* espring)
 Ensemble_TI_Spring::Ensemble_TI_Spring(const std::vector<std::string>& tokens)
 {
   const int num_params = tokens.size();
+  temperature = 0.0;
   temperature_coupling = 100;
   int i = 2;
   while (i < num_params) {
@@ -114,8 +115,8 @@ Ensemble_TI_Spring::Ensemble_TI_Spring(const std::vector<std::string>& tokens)
       auto_switch_ = false;
       if (!is_valid_int(tokens[i + 1], &t_switch_))
         PRINT_INPUT_ERROR("Wrong inputs for t_switch keyword.");
-      if (t_switch_ < 1)
-        PRINT_INPUT_ERROR("tswitch must be at least 1.");
+      if (t_switch_ < 2)
+        PRINT_INPUT_ERROR("tswitch must be at least 2.");
       i += 2;
     } else if (tokens[i] == "tequil") {
       if (i + 1 >= num_params)
@@ -143,7 +144,9 @@ Ensemble_TI_Spring::Ensemble_TI_Spring(const std::vector<std::string>& tokens)
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for tperiod keyword.");
       if (!is_valid_real(tokens[i + 1], &temperature_coupling))
-        PRINT_INPUT_ERROR("Wrong inputs for t_period keyword.");
+        PRINT_INPUT_ERROR("Wrong inputs for tperiod keyword.");
+      if (temperature_coupling <= 0.0)
+        PRINT_INPUT_ERROR("tperiod must be positive.");
       i += 2;
     } else if (tokens[i] == "spring") {
       i++;
@@ -156,6 +159,8 @@ Ensemble_TI_Spring::Ensemble_TI_Spring(const std::vector<std::string>& tokens)
           PRINT_INPUT_ERROR("Spring type requires a force constant.");
         if (!is_valid_real(tokens[i + 1], &_k))
           PRINT_INPUT_ERROR("Wrong inputs for k keyword.");
+        if (_k <= 0.0)
+          PRINT_INPUT_ERROR("Spring constants must be positive.");
         spring_map_[tokens[i]] = _k;
         i += 2;
       }
@@ -163,6 +168,8 @@ Ensemble_TI_Spring::Ensemble_TI_Spring(const std::vector<std::string>& tokens)
       PRINT_INPUT_ERROR("Unknown keyword.");
     }
   }
+  if (temperature <= 0.0)
+    PRINT_INPUT_ERROR("ti_spring requires a positive temperature.");
   if (!auto_switch_ && (t_switch_ < 0 || t_equil_ < 0)) {
     PRINT_INPUT_ERROR("Specify both tswitch and tequil, or omit both.");
   }
@@ -182,8 +189,8 @@ void Ensemble_TI_Spring::init(
     t_switch_ = (int)(number_of_steps * 0.4);
     t_equil_ = (int)(number_of_steps * 0.1);
   }
-  if (t_switch_ < 1) {
-    PRINT_INPUT_ERROR("tswitch must be at least 1; increase the run length in automatic mode.");
+  if (t_switch_ < 2) {
+    PRINT_INPUT_ERROR("tswitch must be at least 2; increase the run length in automatic mode.");
   }
   if (t_equil_ > number_of_steps / 2 || t_switch_ > number_of_steps / 2 - t_equil_) {
     PRINT_INPUT_ERROR("run must be at least 2 * (tequil + tswitch) steps for TI.");
@@ -231,14 +238,7 @@ void Ensemble_TI_Spring::init(
 void Ensemble_TI_Spring::find_thermo(
   const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(
-    box.get_volume(),
-    group,
-    atom.mass,
-    atom.potential_per_atom,
-    atom.velocity_per_atom,
-    atom.virial_per_atom,
-    thermo);
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
   thermo.copy_to_host(thermo_cpu_.data());
   pe_ = thermo_cpu_[1];
   pressure_ = (thermo_cpu_[2] + thermo_cpu_[3] + thermo_cpu_[4]) / 3;
@@ -316,6 +316,7 @@ void Ensemble_TI_Spring::add_spring_force(const Box& box, Atom& atom)
     atom.force_per_atom.data(),
     atom.force_per_atom.data() + N,
     atom.force_per_atom.data() + 2 * N);
+  GPU_CHECK_KERNEL
 }
 
 double Ensemble_TI_Spring::get_espring_sum(const int number_of_atoms)
@@ -337,7 +338,7 @@ void Ensemble_TI_Spring::initialize_before_first_step(
   init(number_of_steps, atom, thermo);
 }
 
-void Ensemble_TI_Spring::find_lambda(
+bool Ensemble_TI_Spring::find_lambda(
   const int step,
   const Box& box,
   const std::vector<Group>& group,
@@ -374,10 +375,14 @@ void Ensemble_TI_Spring::find_lambda(
     }
     printf("---------------------------------------\n");
     printf("Estimating spring constants from MSD...\n");
-    for (const auto& myPair : spring_map_) {
+    for (auto& myPair : spring_map_) {
       const auto& ele = myPair.first;
-      spring_map_[ele] /= atom.number_of_type(ele) * t_equil_;
-      spring_map_[ele] = 3 * K_B * temperature / spring_map_[ele];
+      const double msd = myPair.second / (double(atom.number_of_type(ele)) * t_equil_);
+      if (msd <= 0.0 || !std::isfinite(msd))
+        PRINT_INPUT_ERROR("Automatic spring constants require a positive finite MSD.");
+      myPair.second = 3 * K_B * temperature / msd;
+      if (myPair.second <= 0.0 || !std::isfinite(myPair.second))
+        PRINT_INPUT_ERROR("Automatic spring constants must be positive and finite.");
       printf("  %s --- %f eV/A^2\n", myPair.first.c_str(), myPair.second);
     }
     printf("---------------------------------------\n");
@@ -401,17 +406,7 @@ void Ensemble_TI_Spring::find_lambda(
     need_output = true;
   }
 
-  if (need_output) {
-    espring_ = get_espring_sum(N);
-    fprintf(
-      output_file_,
-      "%e,%e,%e,%e\n",
-      lambda_,
-      dlambda_,
-      pe_ / atom.number_of_atoms,
-      espring_ / atom.number_of_atoms);
-    E_diff_ += 0.5 * (pe_ - espring_) * std::abs(dlambda_) / atom.number_of_atoms;
-  }
+  return need_output;
 }
 
 void Ensemble_TI_Spring::compute2(
@@ -424,8 +419,19 @@ void Ensemble_TI_Spring::compute2(
   GPU_Vector<double>& thermo,
   Force& force)
 {
-  find_lambda(step, box, group, atoms, thermo);
+  const bool need_output = find_lambda(step, box, group, atoms, thermo);
   add_spring_force(box, atoms);
+  if (need_output) {
+    espring_ = get_espring_sum(atoms.number_of_atoms);
+    fprintf(
+      output_file_,
+      "%e,%e,%e,%e\n",
+      lambda_,
+      dlambda_,
+      pe_ / atoms.number_of_atoms,
+      espring_ / atoms.number_of_atoms);
+    E_diff_ += 0.5 * (pe_ - espring_) * std::abs(dlambda_) / atoms.number_of_atoms;
+  }
 
   Ensemble_LAN::compute2(time_step, step, number_of_steps, group, box, atoms, thermo, force);
 }

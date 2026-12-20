@@ -23,10 +23,11 @@ Major contributors:
 #include "ewald.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
-Ewald::Ewald() = default;
+Ewald::Ewald(Channel channel) : channel_(channel) {}
 
 Ewald::~Ewald() = default;
 
@@ -34,13 +35,19 @@ void Ewald::initialize(const float alpha_input)
 {
   alpha_ = alpha_input;
   alpha_factor_ = 0.25f / (alpha_ * alpha_);
-  kx_.resize(num_kpoints_max_);
-  ky_.resize(num_kpoints_max_);
-  kz_.resize(num_kpoints_max_);
-  G_.resize(num_kpoints_max_);
-  S_real_.resize(num_kpoints_max_);
-  S_imag_.resize(num_kpoints_max_);
+  num_kpoints_ = 0;
 }
+
+struct EwaldKPoints {
+  std::vector<float> x, y, z, g, h;
+};
+
+struct EwaldOutput {
+  float* derivative;
+  double* force;
+  double* virial;
+  double* energy;
+};
 
 static void cross_product(const float a[3], const float b[3], float c[3])
 {
@@ -51,29 +58,51 @@ static void cross_product(const float a[3], const float b[3], float c[3])
 
 static float get_area(const float* a, const float* b)
 {
-  const float s1 = a[1] * b[2] - a[2] * b[1];
-  const float s2 = a[2] * b[0] - a[0] * b[2];
-  const float s3 = a[0] * b[1] - a[1] * b[0];
-  return sqrt(s1 * s1 + s2 * s2 + s3 * s3);
+  float c[3];
+  cross_product(a, b, c);
+  return sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
 }
 
-void Ewald::find_k_and_G(const double* box)
+static void add_dispersion_coefficients(
+  EwaldKPoints& table, float ksq, float two_pi_over_det, float alpha, float alpha_factor)
 {
-  float a1[3] = {0.0f};
-  float a2[3] = {0.0f};
-  float a3[3] = {0.0f};
-  float det = box[0] * (box[4] * box[8] - box[5] * box[7]) +
-              box[1] * (box[5] * box[6] - box[3] * box[8]) +
-              box[2] * (box[3] * box[7] - box[4] * box[6]);
-  a1[0] = box[0];
-  a1[1] = box[3];
-  a1[2] = box[6];
-  a2[0] = box[1];
-  a2[1] = box[4];
-  a2[2] = box[7];
-  a3[0] = box[2];
-  a3[1] = box[5];
-  a3[2] = box[8];
+  const float sqrt_pi = 1.77245385f;
+  if (ksq == 0.0f) {
+    // k=0 occurs once, unlike each nonzero +/-k pair.
+    table.g.emplace_back(-std::abs(two_pi_over_det) * sqrt_pi * alpha * alpha * alpha / 12.0f);
+    table.h.emplace_back(0.0f);
+  } else {
+    const float b2 = ksq * alpha_factor;
+    const float b = sqrt(b2);
+    const float exp_b2 = exp(-b2);
+    const float k = sqrt(ksq);
+    const float erfc_b = erfc(b);
+    const float prefactor = std::abs(two_pi_over_det) * sqrt_pi / 24.0f;
+    const float c1 = -k * ksq * (sqrt_pi * erfc_b + (0.5f / b2 - 1.0f) * exp_b2 / b);
+    const float c2 = 3.0f * k * (sqrt_pi * erfc_b - exp_b2 / b);
+    table.g.emplace_back(prefactor * c1);
+    table.h.emplace_back(prefactor * c2);
+  }
+}
+
+static EwaldKPoints
+make_kpoints(const double* box, float alpha, float alpha_factor, Ewald::Channel channel)
+{
+  const bool dispersion = channel == Ewald::Channel::Dispersion;
+  float h[9];
+  std::copy(box, box + 9, h);
+  float det;
+  if (dispersion) {
+    det = h[0] * (h[4] * h[8] - h[5] * h[7]) + h[1] * (h[5] * h[6] - h[3] * h[8]) +
+          h[2] * (h[3] * h[7] - h[4] * h[6]);
+  } else {
+    det = box[0] * (box[4] * box[8] - box[5] * box[7]) +
+          box[1] * (box[5] * box[6] - box[3] * box[8]) +
+          box[2] * (box[3] * box[7] - box[4] * box[6]);
+  }
+  const float a1[3] = {h[0], h[3], h[6]};
+  const float a2[3] = {h[1], h[4], h[7]};
+  const float a3[3] = {h[2], h[5], h[8]};
   float b1[3] = {0.0f};
   float b2[3] = {0.0f};
   float b3[3] = {0.0f};
@@ -90,59 +119,76 @@ void Ewald::find_k_and_G(const double* box)
   }
 
   const float volume_k = two_pi * two_pi * two_pi / std::abs(det);
-  int n1_max = alpha_ * two_pi * get_area(b2, b3) / volume_k;
-  int n2_max = alpha_ * two_pi * get_area(b3, b1) / volume_k;
-  int n3_max = alpha_ * two_pi * get_area(b1, b2) / volume_k;
-  float ksq_max = two_pi * two_pi * alpha_ * alpha_;
+  const int n1_max = alpha * two_pi * get_area(b2, b3) / volume_k;
+  const int n2_max = alpha * two_pi * get_area(b3, b1) / volume_k;
+  const int n3_max = alpha * two_pi * get_area(b1, b2) / volume_k;
+  const float ksq_max = two_pi * two_pi * alpha * alpha;
 
-  std::vector<float> cpu_kx;
-  std::vector<float> cpu_ky;
-  std::vector<float> cpu_kz;
-  std::vector<float> cpu_G;
-
+  EwaldKPoints table;
   for (int n1 = 0; n1 <= n1_max; ++n1) {
     for (int n2 = -n2_max; n2 <= n2_max; ++n2) {
       for (int n3 = -n3_max; n3 <= n3_max; ++n3) {
-        const int nsq = n1 * n1 + n2 * n2 + n3 * n3;
-        if (nsq == 0 || (n1 == 0 && n2 < 0) || (n1 == 0 && n2 == 0 && n3 < 0))
+        if (n1 == 0 && (n2 < 0 || (n2 == 0 && n3 < 0))) {
           continue;
+        }
+        if (!dispersion && n1 == 0 && n2 == 0 && n3 == 0) {
+          continue;
+        }
         const float kx = n1 * b1[0] + n2 * b2[0] + n3 * b3[0];
         const float ky = n1 * b1[1] + n2 * b2[1] + n3 * b3[1];
         const float kz = n1 * b1[2] + n2 * b2[2] + n3 * b3[2];
         const float ksq = kx * kx + ky * ky + kz * kz;
         if (ksq < ksq_max) {
-          cpu_kx.emplace_back(kx);
-          cpu_ky.emplace_back(ky);
-          cpu_kz.emplace_back(kz);
-          const float G = std::abs(two_pi_over_det) / ksq * exp(-ksq * alpha_factor_);
-          cpu_G.emplace_back(2.0f * G);
+          table.x.emplace_back(kx);
+          table.y.emplace_back(ky);
+          table.z.emplace_back(kz);
+          if (dispersion) {
+            add_dispersion_coefficients(table, ksq, two_pi_over_det, alpha, alpha_factor);
+          } else {
+            const float G = std::abs(two_pi_over_det) / ksq * exp(-ksq * alpha_factor);
+            table.g.emplace_back(2.0f * G);
+          }
         }
       }
     }
   }
 
-  num_kpoints_ = int(cpu_kx.size());
+  return table;
+}
 
-  if (num_kpoints_ > num_kpoints_max_) {
-    num_kpoints_max_ = num_kpoints_;
-    kx_.resize(num_kpoints_max_);
-    ky_.resize(num_kpoints_max_);
-    kz_.resize(num_kpoints_max_);
-    G_.resize(num_kpoints_max_);
-    S_real_.resize(num_kpoints_max_);
-    S_imag_.resize(num_kpoints_max_);
+void Ewald::find_k_and_G(const double* box)
+{
+  const bool dispersion = channel_ == Channel::Dispersion;
+  if (dispersion && num_kpoints_ > 0 && std::equal(box, box + 9, kpoint_box_)) {
+    return;
   }
-
-  kx_.copy_from_host(cpu_kx.data(), num_kpoints_);
-  ky_.copy_from_host(cpu_ky.data(), num_kpoints_);
-  kz_.copy_from_host(cpu_kz.data(), num_kpoints_);
-  G_.copy_from_host(cpu_G.data(), num_kpoints_);
+  const auto table = make_kpoints(box, alpha_, alpha_factor_, channel_);
+  num_kpoints_ = static_cast<int>(table.x.size());
+  if (table.x.size() > kx_.size()) {
+    kx_.resize(num_kpoints_);
+    ky_.resize(num_kpoints_);
+    kz_.resize(num_kpoints_);
+    G_.resize(num_kpoints_);
+    if (dispersion) {
+      H_.resize(num_kpoints_);
+    }
+    S_real_.resize(num_kpoints_);
+    S_imag_.resize(num_kpoints_);
+  }
+  kx_.copy_from_host(table.x.data(), num_kpoints_);
+  ky_.copy_from_host(table.y.data(), num_kpoints_);
+  kz_.copy_from_host(table.z.data(), num_kpoints_);
+  G_.copy_from_host(table.g.data(), num_kpoints_);
+  if (dispersion) {
+    H_.copy_from_host(table.h.data(), num_kpoints_);
+    std::copy(box, box + 9, kpoint_box_);
+  }
 }
 
 static __global__ void find_structure_factor(
   const int num_kpoints,
   const int N,
-  const float* g_charge,
+  const float* g_source,
   const double* g_x,
   const double* g_y,
   const double* g_z,
@@ -158,11 +204,11 @@ static __global__ void find_structure_factor(
     float S_imag = 0.0f;
     for (int n = 0; n < N; ++n) {
       float kr = g_kx[nk] * float(g_x[n]) + g_ky[nk] * float(g_y[n]) + g_kz[nk] * float(g_z[n]);
-      const float charge = g_charge[n];
+      const float source = g_source[n];
       float sin_kr = sin(kr);
       float cos_kr = cos(kr);
-      S_real += charge * cos_kr;
-      S_imag -= charge * sin_kr;
+      S_real += source * cos_kr;
+      S_imag -= source * sin_kr;
     }
     g_S_real[nk] = S_real;
     g_S_imag[nk] = S_imag;
@@ -183,12 +229,7 @@ static __global__ void find_force_charge_reciprocal_space(
   const float* g_G,
   const float* g_S_real,
   const float* g_S_imag,
-  float* g_D_real,
-  double* g_fx,
-  double* g_fy,
-  double* g_fz,
-  double* g_virial,
-  double* g_pe)
+  EwaldOutput out)
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
@@ -223,30 +264,104 @@ static __global__ void find_force_charge_reciprocal_space(
       temp_force_sum[1] += ky * imag_term;
       temp_force_sum[2] += kz * imag_term;
     }
-    g_pe[n] += K_C_SP * temp_energy_sum;
-    g_virial[n + 0 * N] += K_C_SP * temp_virial_sum[0];
-    g_virial[n + 1 * N] += K_C_SP * temp_virial_sum[1];
-    g_virial[n + 2 * N] += K_C_SP * temp_virial_sum[2];
-    g_virial[n + 3 * N] += K_C_SP * temp_virial_sum[3];
-    g_virial[n + 4 * N] += K_C_SP * temp_virial_sum[5];
-    g_virial[n + 5 * N] += K_C_SP * temp_virial_sum[4];
-    g_virial[n + 6 * N] += K_C_SP * temp_virial_sum[3];
-    g_virial[n + 7 * N] += K_C_SP * temp_virial_sum[5];
-    g_virial[n + 8 * N] += K_C_SP * temp_virial_sum[4];
-    g_D_real[n] = 2.0f * K_C_SP * temp_D_real_sum;
+    out.energy[n] += K_C_SP * temp_energy_sum;
+    out.virial[n + 0 * N] += K_C_SP * temp_virial_sum[0];
+    out.virial[n + 1 * N] += K_C_SP * temp_virial_sum[1];
+    out.virial[n + 2 * N] += K_C_SP * temp_virial_sum[2];
+    out.virial[n + 3 * N] += K_C_SP * temp_virial_sum[3];
+    out.virial[n + 4 * N] += K_C_SP * temp_virial_sum[5];
+    out.virial[n + 5 * N] += K_C_SP * temp_virial_sum[4];
+    out.virial[n + 6 * N] += K_C_SP * temp_virial_sum[3];
+    out.virial[n + 7 * N] += K_C_SP * temp_virial_sum[5];
+    out.virial[n + 8 * N] += K_C_SP * temp_virial_sum[4];
+    out.derivative[n] = 2.0f * K_C_SP * temp_D_real_sum;
     const float charge_factor = K_C_SP * 2.0f * q;
-    g_fx[n] += charge_factor * temp_force_sum[0];
-    g_fy[n] += charge_factor * temp_force_sum[1];
-    g_fz[n] += charge_factor * temp_force_sum[2];
+    out.force[n] += charge_factor * temp_force_sum[0];
+    out.force[n + N] += charge_factor * temp_force_sum[1];
+    out.force[n + 2 * N] += charge_factor * temp_force_sum[2];
+  }
+}
+
+static __global__ void find_force_vdw_reciprocal_space(
+  const int N,
+  const int num_kpoints,
+  const float alpha,
+  const float* g_C6,
+  const double* g_x,
+  const double* g_y,
+  const double* g_z,
+  const float* g_kx,
+  const float* g_ky,
+  const float* g_kz,
+  const float* g_G_vdw,
+  const float* g_G_vdw_virial,
+  const float* g_S_real,
+  const float* g_S_imag,
+  EwaldOutput out)
+{
+  int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n < N) {
+    const float C6_1 = g_C6[n];
+    const float alpha_squared = alpha * alpha;
+    const float alpha_sixth = alpha_squared * alpha_squared * alpha_squared;
+    double temp_energy_sum = 0.0;
+    float temp_virial_sum[6] = {0.0f};
+    float temp_force_sum[3] = {0.0f};
+    float temp_D_C6_sum = 0.0f;
+    for (int nk = 0; nk < num_kpoints; ++nk) {
+      const float kx = g_kx[nk];
+      const float ky = g_ky[nk];
+      const float kz = g_kz[nk];
+      const float kr = kx * float(g_x[n]) + ky * float(g_y[n]) + kz * float(g_z[n]);
+      const float G = g_G_vdw[nk];
+      const float H = g_G_vdw_virial[nk];
+      const float S_real = g_S_real[nk];
+      const float S_imag = g_S_imag[nk];
+      float sin_kr = sin(kr);
+      float cos_kr = cos(kr);
+      const float imag_term = G * (S_real * sin_kr + S_imag * cos_kr);
+      const float SE = S_real * cos_kr - S_imag * sin_kr;
+      const float GSE = G * SE;
+      // Use the per-atom partition of MD Ewald; summing C6_1 * SE gives |S|^2.
+      const float C6_GSE = C6_1 * GSE;
+      const float C6_HSE = C6_1 * H * SE;
+      temp_energy_sum += C6_GSE;
+      temp_virial_sum[0] += C6_GSE - C6_HSE * kx * kx; // xx
+      temp_virial_sum[1] += C6_GSE - C6_HSE * ky * ky; // yy
+      temp_virial_sum[2] += C6_GSE - C6_HSE * kz * kz; // zz
+      temp_virial_sum[3] -= C6_HSE * kx * ky;          // xy
+      temp_virial_sum[4] -= C6_HSE * ky * kz;          // yz
+      temp_virial_sum[5] -= C6_HSE * kz * kx;          // zx
+      temp_D_C6_sum += GSE;
+      temp_force_sum[0] += kx * imag_term;
+      temp_force_sum[1] += ky * imag_term;
+      temp_force_sum[2] += kz * imag_term;
+    }
+    // Remove the r=0 self interaction contained in the structure factor.
+    out.energy[n] += temp_energy_sum + double(alpha_sixth) * C6_1 * C6_1 / 12.0;
+    out.virial[n + 0 * N] += temp_virial_sum[0];
+    out.virial[n + 1 * N] += temp_virial_sum[1];
+    out.virial[n + 2 * N] += temp_virial_sum[2];
+    out.virial[n + 3 * N] += temp_virial_sum[3];
+    out.virial[n + 4 * N] += temp_virial_sum[5];
+    out.virial[n + 5 * N] += temp_virial_sum[4];
+    out.virial[n + 6 * N] += temp_virial_sum[3];
+    out.virial[n + 7 * N] += temp_virial_sum[5];
+    out.virial[n + 8 * N] += temp_virial_sum[4];
+    out.derivative[n] = 2.0f * temp_D_C6_sum + alpha_sixth * C6_1 / 6.0f;
+    const float C6_factor = 2.0f * C6_1;
+    out.force[n] += C6_factor * temp_force_sum[0];
+    out.force[n + N] += C6_factor * temp_force_sum[1];
+    out.force[n + 2 * N] += C6_factor * temp_force_sum[2];
   }
 }
 
 void Ewald::find_force(
   const int N,
   const double* box,
-  const GPU_Vector<float>& charge,
+  const GPU_Vector<float>& source,
   const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<float>& D_real,
+  GPU_Vector<float>& derivative,
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom,
   GPU_Vector<double>& potential_per_atom)
@@ -255,7 +370,7 @@ void Ewald::find_force(
   find_structure_factor<<<(num_kpoints_ - 1) / 64 + 1, 64>>>(
     num_kpoints_,
     N,
-    charge.data(),
+    source.data(),
     position_per_atom.data(),
     position_per_atom.data() + N,
     position_per_atom.data() + N * 2,
@@ -266,25 +381,41 @@ void Ewald::find_force(
     S_imag_.data());
   GPU_CHECK_KERNEL
 
-  find_force_charge_reciprocal_space<<<(N - 1) / 64 + 1, 64>>>(
-    N,
-    num_kpoints_,
-    alpha_factor_,
-    charge.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    kx_.data(),
-    ky_.data(),
-    kz_.data(),
-    G_.data(),
-    S_real_.data(),
-    S_imag_.data(),
-    D_real.data(),
-    force_per_atom.data(),
-    force_per_atom.data() + N,
-    force_per_atom.data() + N * 2,
-    virial_per_atom.data(),
-    potential_per_atom.data());
+  const EwaldOutput out{
+    derivative.data(), force_per_atom.data(), virial_per_atom.data(), potential_per_atom.data()};
+  if (channel_ == Channel::Charge) {
+    find_force_charge_reciprocal_space<<<(N - 1) / 64 + 1, 64>>>(
+      N,
+      num_kpoints_,
+      alpha_factor_,
+      source.data(),
+      position_per_atom.data(),
+      position_per_atom.data() + N,
+      position_per_atom.data() + N * 2,
+      kx_.data(),
+      ky_.data(),
+      kz_.data(),
+      G_.data(),
+      S_real_.data(),
+      S_imag_.data(),
+      out);
+  } else {
+    find_force_vdw_reciprocal_space<<<(N - 1) / 64 + 1, 64>>>(
+      N,
+      num_kpoints_,
+      alpha_,
+      source.data(),
+      position_per_atom.data(),
+      position_per_atom.data() + N,
+      position_per_atom.data() + N * 2,
+      kx_.data(),
+      ky_.data(),
+      kz_.data(),
+      G_.data(),
+      H_.data(),
+      S_real_.data(),
+      S_imag_.data(),
+      out);
+  }
   GPU_CHECK_KERNEL
 }

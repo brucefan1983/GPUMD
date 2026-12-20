@@ -32,13 +32,17 @@ Ensemble_TI_AS::Ensemble_TI_AS(const std::vector<std::string>& tokens)
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for tperiod keyword.");
       if (!is_valid_real(tokens[i + 1], &t_period_))
-        PRINT_INPUT_ERROR("Wrong inputs for p_period keyword.");
+        PRINT_INPUT_ERROR("Wrong inputs for tperiod keyword.");
+      if (t_period_ <= 0.0)
+        PRINT_INPUT_ERROR("tperiod must be positive.");
       i += 2;
     } else if (tokens[i] == "pperiod") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for pperiod keyword.");
       if (!is_valid_real(tokens[i + 1], &p_period_[0][0]))
-        PRINT_INPUT_ERROR("Wrong inputs for t_period keyword.");
+        PRINT_INPUT_ERROR("Wrong inputs for pperiod keyword.");
+      if (p_period_[0][0] <= 0.0)
+        PRINT_INPUT_ERROR("pperiod must be positive.");
       i += 2;
       for (int i = 0; i < 3; i++) {
         for (int j = 0; j < 3; j++) {
@@ -51,6 +55,8 @@ Ensemble_TI_AS::Ensemble_TI_AS(const std::vector<std::string>& tokens)
       use_thermostat_ = true;
       if (!is_valid_real(tokens[i + 1], &t_start))
         PRINT_INPUT_ERROR("Wrong inputs for temp keyword.");
+      if (t_start <= 0.0)
+        PRINT_INPUT_ERROR("temp must be positive.");
       t_stop = t_start;
       t_target = t_start;
       i += 2;
@@ -167,14 +173,7 @@ void Ensemble_TI_AS::init(const int number_of_steps, const GPU_Vector<double>& t
 void Ensemble_TI_AS::find_ti_thermo(
   const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(
-    box.get_volume(),
-    group,
-    atom.mass,
-    atom.potential_per_atom,
-    atom.velocity_per_atom,
-    atom.virial_per_atom,
-    thermo);
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
   thermo.copy_to_host(thermo_cpu_.data());
   pressure_ = (thermo_cpu_[2] + thermo_cpu_[3] + thermo_cpu_[4]) / 3;
 }

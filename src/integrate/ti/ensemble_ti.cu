@@ -82,6 +82,7 @@ static __global__ void gpu_get_espring_sum(const int N, double* espring)
 Ensemble_TI::Ensemble_TI(const std::vector<std::string>& tokens)
 {
   const int num_params = tokens.size();
+  temperature = 0.0;
   temperature_coupling = 100;
   int i = 2;
   while (i < num_params) {
@@ -103,7 +104,9 @@ Ensemble_TI::Ensemble_TI(const std::vector<std::string>& tokens)
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for tperiod keyword.");
       if (!is_valid_real(tokens[i + 1], &temperature_coupling))
-        PRINT_INPUT_ERROR("Wrong inputs for t_period keyword.");
+        PRINT_INPUT_ERROR("Wrong inputs for tperiod keyword.");
+      if (temperature_coupling <= 0.0)
+        PRINT_INPUT_ERROR("tperiod must be positive.");
       i += 2;
     } else if (tokens[i] == "spring") {
       i++;
@@ -115,6 +118,8 @@ Ensemble_TI::Ensemble_TI(const std::vector<std::string>& tokens)
           PRINT_INPUT_ERROR("Spring type requires a force constant.");
         if (!is_valid_real(tokens[i + 1], &_k))
           PRINT_INPUT_ERROR("Wrong inputs for k keyword.");
+        if (_k <= 0.0)
+          PRINT_INPUT_ERROR("Spring constants must be positive.");
         spring_map_[tokens[i]] = _k;
         i += 2;
       }
@@ -122,6 +127,8 @@ Ensemble_TI::Ensemble_TI(const std::vector<std::string>& tokens)
       PRINT_INPUT_ERROR("Unknown keyword.");
     }
   }
+  if (temperature <= 0.0)
+    PRINT_INPUT_ERROR("ti requires a positive temperature.");
   printf("lambda is %f.\n", lambda_);
   printf(
     "Thermostat: target temperature is %f k, t_period is %f timesteps.\n",
@@ -166,14 +173,7 @@ void Ensemble_TI::init(const Atom& atom, const GPU_Vector<double>& thermo)
 void Ensemble_TI::find_thermo(
   const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(
-    box.get_volume(),
-    group,
-    atom.mass,
-    atom.potential_per_atom,
-    atom.velocity_per_atom,
-    atom.virial_per_atom,
-    thermo);
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
   thermo.copy_to_host(thermo_cpu_.data());
   pe_ = thermo_cpu_[1];
   espring_ = get_espring_sum(atom.number_of_atoms);
@@ -212,6 +212,7 @@ void Ensemble_TI::add_spring_force(const Box& box, Atom& atom)
     atom.force_per_atom.data(),
     atom.force_per_atom.data() + N,
     atom.force_per_atom.data() + 2 * N);
+  GPU_CHECK_KERNEL
 }
 
 double Ensemble_TI::get_espring_sum(const int number_of_atoms)
@@ -223,9 +224,15 @@ double Ensemble_TI::get_espring_sum(const int number_of_atoms)
 }
 
 void Ensemble_TI::initialize_before_first_step(
-  const double, const int, const std::vector<Group>&, Box&, Atom& atom, GPU_Vector<double>& thermo)
+  const double,
+  const int,
+  const std::vector<Group>&,
+  Box& box,
+  Atom& atom,
+  GPU_Vector<double>& thermo)
 {
   init(atom, thermo);
+  add_spring_force(box, atom);
 }
 
 void Ensemble_TI::compute2(
@@ -238,9 +245,9 @@ void Ensemble_TI::compute2(
   GPU_Vector<double>& thermo,
   Force& force)
 {
+  add_spring_force(box, atoms);
   find_thermo(box, group, atoms, thermo);
   fprintf(output_file_, "%e,%e\n", pe_ / atoms.number_of_atoms, espring_ / atoms.number_of_atoms);
-  add_spring_force(box, atoms);
 
   Ensemble_LAN::compute2(time_step, step, number_of_steps, group, box, atoms, thermo, force);
 }

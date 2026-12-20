@@ -175,8 +175,5 @@ void HNEMD::parse(const std::vector<std::string>& tokens)
   printf("    fe_z = %g /A\n", fe_z);
 
   // magnitude of the vector
-  fe = fe_x * fe_x;
-  fe += fe_y * fe_y;
-  fe += fe_z * fe_z;
-  fe = sqrt(fe);
+  fe = get_hnemd_field_magnitude(fe_x, fe_y, fe_z);
 }
