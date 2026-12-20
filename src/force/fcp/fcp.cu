@@ -1201,8 +1201,9 @@ void FCP::compute(
     fcp_data_.yij2.data(),
     fcp_data_.zij2.data(),
     fcp_data_.pfv.data());
+  GPU_CHECK_KERNEL
 
-  if (order_ >= 3)
+  if (order_ >= 3) {
     gpu_find_force_fcp3<<<(number3_ - 1) / block_size + 1, block_size>>>(
       heat_order_,
       number_of_atoms,
@@ -1217,8 +1218,10 @@ void FCP::compute(
       fcp_data_.yij3.data(),
       fcp_data_.zij3.data(),
       fcp_data_.pfv.data());
+    GPU_CHECK_KERNEL
+  }
 
-  if (order_ >= 4)
+  if (order_ >= 4) {
     gpu_find_force_fcp4<<<(number4_ - 1) / block_size + 1, block_size>>>(
       number_of_atoms,
       number4_,
@@ -1231,8 +1234,10 @@ void FCP::compute(
       fcp_data_.phi4.data(),
       fcp_data_.u.data(),
       fcp_data_.pfv.data());
+    GPU_CHECK_KERNEL
+  }
 
-  if (order_ >= 5)
+  if (order_ >= 5) {
     gpu_find_force_fcp5<<<(number5_ - 1) / block_size + 1, block_size>>>(
       number_of_atoms,
       number5_,
@@ -1246,8 +1251,10 @@ void FCP::compute(
       fcp_data_.phi5.data(),
       fcp_data_.u.data(),
       fcp_data_.pfv.data());
+    GPU_CHECK_KERNEL
+  }
 
-  if (order_ >= 6)
+  if (order_ >= 6) {
     gpu_find_force_fcp6<<<(number6_ - 1) / block_size + 1, block_size>>>(
       number_of_atoms,
       number6_,
@@ -1262,6 +1269,8 @@ void FCP::compute(
       fcp_data_.phi6.data(),
       fcp_data_.u.data(),
       fcp_data_.pfv.data());
+    GPU_CHECK_KERNEL
+  }
 
   gpu_save_pfv<<<(number_of_atoms - 1) / block_size + 1, block_size>>>(
     number_of_atoms,

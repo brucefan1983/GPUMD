@@ -22,7 +22,6 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_ber.cuh"
-#include "npt_utilities.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -439,12 +438,7 @@ void Ensemble_BER::compute2(
     if (num_target_pressure_components == 1) {
       double scale_factor;
       cpu_pressure_isotropic(box, target_pressure, pressure_coupling, thermo.data(), scale_factor);
-      gpu_pressure_isotropic<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-        number_of_atoms,
-        scale_factor,
-        atom.position_per_atom.data(),
-        atom.position_per_atom.data() + number_of_atoms,
-        atom.position_per_atom.data() + number_of_atoms * 2);
+      scale_positions_npt(atom, &scale_factor);
     } else if (num_target_pressure_components == 3) {
       double scale_factor[3];
       cpu_pressure_orthogonal(
@@ -456,15 +450,7 @@ void Ensemble_BER::compute2(
         pressure_coupling,
         thermo.data(),
         scale_factor);
-      gpu_pressure_orthogonal<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-        number_of_atoms,
-        scale_factor[0],
-        scale_factor[1],
-        scale_factor[2],
-        atom.position_per_atom.data(),
-        atom.position_per_atom.data() + number_of_atoms,
-        atom.position_per_atom.data() + number_of_atoms * 2);
-      GPU_CHECK_KERNEL
+      scale_positions_npt(atom, scale_factor);
     } else {
       double mu[9];
       cpu_pressure_triclinic(
@@ -479,20 +465,7 @@ void Ensemble_BER::compute2(
         pressure_coupling,
         thermo.data(),
         mu);
-      gpu_pressure_triclinic<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-        number_of_atoms,
-        mu[0],
-        mu[1],
-        mu[2],
-        mu[3],
-        mu[4],
-        mu[5],
-        mu[6],
-        mu[7],
-        mu[8],
-        atom.position_per_atom.data(),
-        atom.position_per_atom.data() + number_of_atoms,
-        atom.position_per_atom.data() + number_of_atoms * 2);
+      scale_positions_npt(atom, mu);
     }
   }
 }

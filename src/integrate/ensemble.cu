@@ -22,6 +22,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "ensemble.cuh"
+#include "npt_utilities.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <cstring>
@@ -580,5 +581,34 @@ void Ensemble::scale_velocity_local(
     velocity_per_atom.data(),
     velocity_per_atom.data() + number_of_atoms,
     velocity_per_atom.data() + 2 * number_of_atoms);
+  GPU_CHECK_KERNEL
+}
+
+void Ensemble::scale_positions_npt(Atom& atom, const double* factors)
+{
+  const int n = atom.number_of_atoms;
+  double* x = atom.position_per_atom.data();
+  const int blocks = (n - 1) / 128 + 1;
+  if (num_target_pressure_components == 1) {
+    gpu_pressure_isotropic<<<blocks, 128>>>(n, factors[0], x, x + n, x + 2 * n);
+  } else if (num_target_pressure_components == 3) {
+    gpu_pressure_orthogonal<<<blocks, 128>>>(
+      n, factors[0], factors[1], factors[2], x, x + n, x + 2 * n);
+  } else {
+    gpu_pressure_triclinic<<<blocks, 128>>>(
+      n,
+      factors[0],
+      factors[1],
+      factors[2],
+      factors[3],
+      factors[4],
+      factors[5],
+      factors[6],
+      factors[7],
+      factors[8],
+      x,
+      x + n,
+      x + 2 * n);
+  }
   GPU_CHECK_KERNEL
 }
