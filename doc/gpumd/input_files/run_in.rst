@@ -327,10 +327,6 @@ Output
      - Write bead-resolved positions and optional velocities and forces for :term:`PIMD`-related runs
      - No
      - No
-   * - :ref:`dump_cg <kw_dump_cg>`
-     - Write instantaneous coarse-grained configurations for NEP-CG training
-     - No
-     - No
    * - :ref:`dump_dipole <kw_dump_dipole>`
      - Write dipoles predicted by a separate tensorial NEP model
      - No
