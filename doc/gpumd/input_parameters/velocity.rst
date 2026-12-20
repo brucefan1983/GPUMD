@@ -41,4 +41,5 @@ Notes
 * If the :ref:`simulation model file <model_xyz>` contains ``vel:R:3``, those velocities are used and the initial temperature specified by ``velocity`` is ignored.
   The target temperature specified by :ref:`ensemble <kw_ensemble>` still controls the thermostat.
 * If ``model.xyz`` contains no velocity data and this keyword is omitted, velocities are initialized at a default temperature of 300 K.
-* To continue from the velocities reached in a preceding run, omit ``velocity`` between runs; see :ref:`multiple runs <multiple_runs>`.
+* Use ``velocity`` only during initialization, before the first ``ensemble`` or ``run`` command.
+  :ref:`Subsequent runs <multiple_runs>` continue with the velocities reached at the end of the preceding run.
