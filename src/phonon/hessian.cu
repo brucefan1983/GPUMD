@@ -85,6 +85,11 @@ void Hessian::compute(
 
 void Hessian::get_cutoff_from_potential(Force& force)
 {
+  if (use_custom_cutoff_) {
+    printf("Using user-specified cutoff for phonon calculations: %g A.\n", phonon_cutoff);
+    return;
+  }
+
   for (int i = 0; i < force.get_number_of_potentials(); ++i) {
     cutoff = std::max(cutoff, force.get_potential(i).rc);
   }
@@ -212,7 +217,7 @@ void Hessian::initialize(const std::vector<double>& cpu_mass, Box& box, Force& f
     double ori_thick = thickness / cxyz_[i];
     if (stru_pbc[i]) {
       for (int j = 1; j < 100; ++j) {
-        if (ori_thick * j >= cutoff * 4) {
+        if (ori_thick * j >= phonon_cutoff * 2.0) {
           s_c[i] = j;
           break;
         }
@@ -476,8 +481,8 @@ void Hessian::find_eigenvectors()
 void Hessian::parse(const std::vector<std::string>& tokens)
 {
   const int num_param = tokens.size();
-  if (num_param != 2) {
-    PRINT_INPUT_ERROR("compute_phonon should have 2 parameters.\n");
+  if (num_param != 2 && num_param != 3) {
+    PRINT_INPUT_ERROR("compute_phonon should have 1 or 2 parameters.\n");
   }
 
   if (!is_valid_real(tokens[1], &displacement)) {
@@ -487,4 +492,16 @@ void Hessian::parse(const std::vector<std::string>& tokens)
     PRINT_INPUT_ERROR("displacement for compute_phonon should be positive.\n");
   }
   printf("displacement for compute_phonon = %g A.\n", displacement);
+
+  use_custom_cutoff_ = false;
+  if (num_param == 3) {
+    if (!is_valid_real(tokens[2], &phonon_cutoff)) {
+      PRINT_INPUT_ERROR("cutoff for compute_phonon should be a number.\n");
+    }
+    if (phonon_cutoff <= 0) {
+      PRINT_INPUT_ERROR("cutoff for compute_phonon should be positive.\n");
+    }
+    use_custom_cutoff_ = true;
+    printf("cutoff for compute_phonon = %g A.\n", phonon_cutoff);
+  }
 }
