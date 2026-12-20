@@ -301,28 +301,8 @@ NEP_Charge_VDW::NEP_Charge_VDW(
     check_need_bec(run_input);
     slab_.initialize(run_input, full_rc_radial);
     charge_para_.two_alpha_over_sqrt_pi = 2.0f * charge_para_.alpha / sqrt(float(PI));
-    nep_data.D_real.resize(num_atoms);
-    nep_data.charge.resize(num_atoms);
-    nep_data.charge_derivative.resize(static_cast<size_t>(num_atoms) * annmb_.dim);
-    if (need_bec_) {
-      nep_data.bec.resize(num_atoms * 9);
-    }
   }
-  nep_data.C6.resize(num_atoms);
-  nep_data.C6_derivative.resize(static_cast<size_t>(num_atoms) * annmb_.dim);
-  nep_data.D_C6.resize(num_atoms);
-
-  nep_data.f12x.resize(static_cast<size_t>(num_atoms) * paramb_.MN_angular);
-  nep_data.f12y.resize(static_cast<size_t>(num_atoms) * paramb_.MN_angular);
-  nep_data.f12z.resize(static_cast<size_t>(num_atoms) * paramb_.MN_angular);
-  nep_data.NN_radial.resize(num_atoms);
-  nep_data.NL_radial.resize(static_cast<size_t>(num_atoms) * paramb_.MN_radial);
-  nep_data.NN_angular.resize(num_atoms);
-  nep_data.NL_angular.resize(static_cast<size_t>(num_atoms) * paramb_.MN_angular);
-  nep_data.Fp.resize(static_cast<size_t>(num_atoms) * annmb_.dim);
-  nep_data.sum_fxyz.resize(
-    static_cast<size_t>(num_atoms) * (paramb_.n_max_angular + 1) *
-    ((paramb_.L_max + 1) * (paramb_.L_max + 1) - 1));
+  nep_data.resize(num_atoms, paramb_, annmb_.dim, paramb_.has_charge, true, need_bec_);
   nep_data.cpu_NN_radial.resize(num_atoms);
   nep_data.cpu_NN_angular.resize(num_atoms);
   neighbor_error_.resize(1, {});

@@ -16,6 +16,7 @@
 #pragma once
 #include "force/ewald.cuh"
 #include "force/nep/nep_neighbor.cuh"
+#include "force/nep_charge/data.cuh"
 #include "force/nep_slab.cuh"
 #include "force/potential.cuh"
 #include "pppm.cuh"
@@ -24,33 +25,10 @@
 
 class RunInput;
 
-struct NEP_Charge_VDW_Data {
-  GPU_Vector<float> f12x; // 3-body or manybody partial forces
-  GPU_Vector<float> f12y; // 3-body or manybody partial forces
-  GPU_Vector<float> f12z; // 3-body or manybody partial forces
-  GPU_Vector<float> Fp;
-  GPU_Vector<float> sum_fxyz;
-  GPU_Vector<double> energy_reference;
-  GPU_Vector<int> NN_radial;    // radial neighbor list
-  GPU_Vector<int> NL_radial;    // radial neighbor list
-  GPU_Vector<int> NN_angular;   // angular neighbor list
-  GPU_Vector<int> NL_angular;   // angular neighbor list
-  GPU_Vector<float> parameters; // parameters in the model
-  std::vector<int> cpu_NN_radial;
-  std::vector<int> cpu_NN_angular;
-  GPU_Vector<float> D_real;
-  GPU_Vector<float> charge;
-  GPU_Vector<float> charge_derivative;
-  GPU_Vector<float> C6;            // positive vdW amplitude sqrt(C6), as in training
-  GPU_Vector<float> C6_derivative; // derivative of the amplitude with respect to descriptor
-  GPU_Vector<float> D_C6;
-  GPU_Vector<float> bec; // BEC
-};
-
 class NEP_Charge_VDW : public Potential
 {
 public:
-  NEP_Charge_VDW_Data nep_data;
+  NEP_Charge_Data nep_data;
 
   struct ParaMB {
     bool use_typewise_cutoff_zbl = false;

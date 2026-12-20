@@ -21,6 +21,7 @@
 #include "utilities/gpu_vector.cuh"
 
 class RunInput;
+class NEP_Model_File;
 
 struct NEP_Data {
   GPU_Vector<float> f12x; // 3-body or manybody partial forces
@@ -118,14 +119,16 @@ public:
 
 private:
   ParaMB paramb_;
-  ANN annmb_;
+  ANN annmb_{};
   ZBL zbl_;
   NEP_Expanded_Box ebox_;
   DFTD3 dftd3_;
   NeighborManager neighbor_manager_;
   GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
 
-  void update_potential(float* parameters, ANN& ann);
+  void read_model(const char* file_potential, NEP_Model_File& model);
+  void upload_parameters(const NEP_Model_File& model, ANN& ann, NEP_Data& data);
+  void resize_workspace(NEP_Data& data, size_t num_centers);
 
   template <bool use_temperature>
   void compute_impl(
