@@ -40,7 +40,7 @@ def silicon(axis="x", nx=36, length=None, sparse=False, pbc="T T T", skew=0, see
     return f'{len(rows)}\npbc="{pbc}" Lattice="{matrix}" Properties={schema}\n' + "\n".join(rows) + "\n"
 
 
-def interfaces(p, axis='x', empty=False, spin=False, spin_velocity=False, skew=False, gap=True):
+def interfaces(p, axis='x', empty=False, spin=False, spin_velocity=False, skew=False, gap=True, seeded=False):
     d = 'xyz'.index(axis)
     bins = 9 * p + 1
     length = 3.5 * bins + .25
@@ -48,7 +48,7 @@ def interfaces(p, axis='x', empty=False, spin=False, spin_velocity=False, skew=F
     box[d] = length
     tilt = 1.3 if skew else 0
     matrix = f'{box[0]} 0 0 {tilt} {box[1]} 0 0 0 {box[2]}'
-    schema = 'species:S:1:pos:R:3:mass:R:1:vel:R:3:group:I:1'
+    schema = 'species:S:1:pos:R:3:mass:R:1' + ('' if seeded else ':vel:R:3') + ':group:I:1'
     if spin:
         schema += ':spin:R:3'
         if spin_velocity:
@@ -79,7 +79,7 @@ def interfaces(p, axis='x', empty=False, spin=False, spin_velocity=False, skew=F
                     fields.extend(rng.uniform(-.003, .003) for _ in range(3))
             else:
                 symbol, mass = ('O', 15.999) if j % 2 else ('H', 1.008)
-            values = [symbol, *pos, mass + len(rows) * 1e-6, *vel, group, *fields]
+            values = [symbol, *pos, mass + len(rows) * 1e-6, *([] if seeded else vel), group, *fields]
             rows.append(' '.join(map(str, values)))
     rng.shuffle(rows)
     return f'{len(rows)}\npbc="T T T" Lattice="{matrix}" Properties={schema}\n' + '\n'.join(rows) + '\n'

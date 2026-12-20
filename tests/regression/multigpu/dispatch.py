@@ -87,11 +87,6 @@ def cases(repo, p):
                    ('deposited_0.xyz', 'deposited_1.xyz'), fixtures / 'potentials/neighbor_alias_lj.txt',
                    {'add_atoms.txt': fixtures / 'deposition/add_atoms_ar.txt'}, verify_deposit)
 
-    spin = repo / 'tests/pytest/fixtures/nep_spin'
-    yield fallback('spin_fire', 'minimize spin_fire.', spin / 'model_large_box.xyz',
-                   [pot, 'minimize spin_fire 1e-4 2 0', 'velocity 300 seed 5524', 'time_step .05', nve,
-                    'dump_xyz 1 state.xyz precision double spin mforce', 'run 2'],
-                   ('state.xyz',), spin / 'c3l2s2_fege.nep')
     replica = [pot, 'time_step .1', 'multi_replica remd replicas 2 exchange 1 temp 300 320',
                'ensemble nvt_bdp 300 320 100', 'run 2']
     yield Case('dispatch_replica', 'dispatch', inputs(si, potential, replica), outputs=(),

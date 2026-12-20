@@ -74,16 +74,141 @@ def check_field(path, control):
     exact(len(seen) == 4, f'{path}: incomplete field coverage')
 
 
+def fire_exchange(p, zero=False):
+    length = 35 * p + .5
+    schema = 'species:S:1:pos:R:3:mass:R:1:vel:R:3:group:I:1:spin:R:3:spin_vel:R:3'
+    rows = []
+    for k in range(p):
+        for side in (-1, 1):
+            edge = k * length / p + side * 1e-7
+            for dx, dy, dz, spin in ((0, 0, 0, f'{.4 + .1 * k} -.3 .7'),
+                                     (2.1, .2, .5, '.8 -.4 1.1'), (-2.4, .9, .4, '0 0 0')):
+                x = (edge + dx) % length
+                y = 10 + 5 * side + dy
+                if zero:
+                    spin = '0 0 0'
+                rows.append(f'Fe {x} {y} {8 + dz} {55 + .01 * len(rows)} .001 .002 -.003 '
+                            f'{k % 2} {spin} .002 -.003 .004')
+    return (f'{len(rows)}\npbc="T T T" Lattice="{length} 0 0 0 20 0 0 0 20" Properties={schema}\n'
+            + '\n'.join(rows) + '\n')
+
+
+def fire_spin_step(spin, field, variable):
+    radius = math.hypot(*spin)
+    if not radius:
+        scale = .01 if variable else 0
+        if any(field):
+            scale = min(scale, .1 / math.hypot(*field))
+        return [scale * b for b in field]
+    unit = [x / radius for x in spin]
+    radial = sum(x * b for x, b in zip(unit, field))
+    tangent = [b - radial * x for x, b in zip(unit, field)]
+    norm = math.hypot(*tangent)
+    theta = min(.1, .01 * norm * (radius if variable else 1 / radius))
+    if variable:
+        radius += max(-.1, min(.1, .01 * radial))
+    scale = math.sin(theta) / norm if norm else 0
+    return [radius * (math.cos(theta) * x + scale * y) for x, y in zip(unit, tangent)]
+
+
+def check_fire_cell(before, after, hydrostatic):
+    h = lattice(before)
+    w = [math.fsum(before['data']['virial'][i::9]) for i in range(9)]
+    if hydrostatic:
+        mean = (w[0] + w[4] + w[8]) / 3
+        w = [mean if i % 4 == 0 else 0 for i in range(9)]
+    factor = .01 / (h[0] * h[4] * h[8]) ** (2 / 3)
+    scale = min(factor, .01 / math.hypot(*w)) if any(w) else 0
+    expected = [h[3 * j + i] + scale * sum(w[3 * k + i] * h[3 * j + k] for k in range(3))
+                for j in range(3) for i in range(3)]
+    exact(not metric(lattice(after), expected, 1e-8)['exceedances'], 'Incorrect Spin FIRE cell update')
+    r = before['data']['unwrapped_position']
+    f = before['data']['force']
+    expected = []
+    for j in range(0, len(r), 3):
+        kick = min(.01, .1 / math.hypot(*f[j:j + 3])) if any(f[j:j + 3]) else 0
+        for i in range(3):
+            affine = scale * sum(w[3 * k + i] * r[j + k] for k in range(3))
+            expected.append(r[j + i] + kick * f[j + i] + affine)
+    exact(not metric(after['data']['unwrapped_position'], expected, 1e-8)['exceedances'],
+          'Incorrect Spin FIRE position update')
+
+
+def verify_fire(mode, variable, path, p):
+    schema = dict(SCHEMA, spin=VECTOR, mforce=VECTOR, spin_vel=VECTOR)
+    initial, states = check_trajectory(path, schema, restart_fields(True))
+    start, end = states[0]['data'], states[-1]['data']
+    log = (path / 'run.log').read_text()
+    status = re.findall(r'Spin FIRE finished: (\w+); steps (\d+);', log)
+    for key in ('vel', 'spin_vel'):
+        exact(start[key] == end[key], f'{path}: FIRE changed physical {key}')
+    if mode == 'zero':
+        exact(status == [('converged', '0')] * 2 and not any(end['spin']), f'{path}: zero moments')
+        return
+    count = 1 if mode in ('cell', 'hydrostatic') else 5
+    exact(status == [('maximum_steps', str(count))], f'{path}: unexpected FIRE termination {status}')
+    exact(start['spin'] != end['spin'], f'{path}: no spin update')
+    for i, element in enumerate(start['species']):
+        idx = slice(3 * i, 3 * i + 3)
+        a, b = start['spin'][idx], end['spin'][idx]
+        if element == 'Ge':
+            exact(not any(b), f'{path}: inactive moment changed')
+        elif not variable:
+            exact(abs(math.hypot(*a) - math.hypot(*b)) < 1e-11, f'{path}: spin length {i}')
+        if count == 1 and element == 'Fe':
+            expected = fire_spin_step(a, start['mforce'][idx], variable)
+            exact(math.dist(b, expected) < 1e-8, f'{path}: incorrect spin update {i}')
+    if mode == 'spin':
+        exact(not metric(start['unwrapped_position'], end['unwrapped_position'], 1e-12)['exceedances'],
+              f'{path}: lattice moved')
+    if mode == 'atoms':
+        length = lattice(initial)[0]
+        pairs = list(zip(start['pos'][::3], end['unwrapped_position'][::3]))
+        for k in range(1, p + 1):
+            edge = k * length / p
+            exact(any((x - edge) * (y - edge) < 0 for x, y in pairs) or
+                  (k == p and any(y < 0 for x, y in pairs)), f'{path}: no migration at {edge}')
+    if mode in ('cell', 'hydrostatic'):
+        check_fire_cell(states[0], states[-1], mode == 'hydrostatic')
+    else:
+        exact(lattice(initial) == lattice(states[-1]), f'{path}: cell changed')
+
+
+def fire_cases(model, p):
+    dump = ['ensemble nve', 'dump_thermo 1', 'dump_restart 1',
+            f'dump_xyz 1 state.xyz {PROPERTIES} spin mforce spin_velocity', 'run 1']
+    for variable in (0, 1):
+        kind = 'variable' if variable else 'fixed'
+        for mode, flags in (('spin', ''), ('atoms', ' 0'), ('cell', ' 0 1'), ('hydrostatic', ' 0 1 1')):
+            axis = 'x' if mode == 'atoms' else 'y'
+            cell = mode in ('cell', 'hydrostatic')
+            model_xyz = fire_exchange(p) if mode == 'atoms' else interfaces(
+                p, axis, spin=True, spin_velocity=True, empty=mode == 'spin' and variable, skew=cell)
+            minimize = f'minimize spin_fire 1e-14 {1 if cell else 5} {variable}{flags}'
+            commands = [f'potential nep.txt {axis}', 'time_step 0', *dump, minimize, *dump]
+            files = {'model.xyz': model_xyz, 'nep.txt': model, 'run.in': '\n'.join(commands) + '\n'}
+            yield Case(f'spin_fire_{kind}_{mode}', 'spin', files, axis=axis,
+                       partitions=ALL if mode == 'atoms' else (2, 3, 8),
+                       quick=(kind, mode) in (('fixed', 'atoms'), ('variable', 'cell')),
+                       verify=partial(verify_fire, mode, variable))
+    commands = ['potential nep.txt x', 'time_step 0', *dump, 'minimize spin_fire 1e-7 10 0',
+                'minimize spin_fire 1e-7 10 0', *dump]
+    files = {'model.xyz': fire_exchange(p, True), 'nep.txt': model, 'run.in': '\n'.join(commands) + '\n'}
+    yield Case('spin_fire_zero', 'spin', files, partitions=(2, 3), verify=partial(verify_fire, 'zero', 0))
+
+
 def cases(repo, p):
     p = max(p, 2)
     model = repo / 'tests/pytest/fixtures/nep_spin/c3l2s2_fege.nep'
 
     def spin(name, ensemble, method, axis='x', actions=(), counts=(3,), steps=3, quick=False,
              crossing=False, frozen=False, empty=False, split=False, resume=False, cap=False,
-             repeat=False, spec=None, velocity=False):
+             repeat=False, spec=None, velocity=False, fire=False):
         fields = PROPERTIES + ' spin mforce' + (' spin_velocity' if method == 'tspin' else '')
-        xyz = interfaces(p, axis, empty=empty, spin=True, spin_velocity=velocity)
+        xyz = interfaces(p, axis, empty=empty, spin=True, spin_velocity=velocity, seeded=fire)
         setup = [f'potential nep.txt {axis}', 'time_step .05']
+        if fire:
+            setup += ['change_box .2 -.1 .1', 'minimize spin_fire 1e-12 4 1 0', 'velocity 300 seed 5524']
 
         def segment(n):
             return ['ensemble ' + ensemble, *actions, 'dump_thermo 1', f'dump_restart {n}',
@@ -102,6 +227,8 @@ def cases(repo, p):
                     verify=partial(verify_spin, method, axis, crossing, frozen, cap),
                     repeat=repeat, spec=spec or {})
 
+    yield from fire_cases(model, p)
+    yield spin('fire_tspin', 'nve_tspin mass_factor 1.5', 'tspin', counts=(2, 3, 8), fire=True, velocity=True)
     yield spin('fixed', 'nve', 'fixed', counts=(2, 3), crossing=True)
     yield spin('field', 'nve', 'fixed', actions=FIELD, counts=(2, 3),
                spec={'control': 'spin_fixed', 'compare_control': check_field})

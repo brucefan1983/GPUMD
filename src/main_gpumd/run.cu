@@ -62,7 +62,7 @@ static bool supports_distributed_command(const std::vector<std::string>& tokens)
     return Spin_Ensemble::supports(tokens[1]);
   }
   if (key == "minimize" && tokens.size() >= 2)
-    return tokens[1] == "sd" || tokens[1] == "fire";
+    return tokens[1] == "sd" || tokens[1] == "fire" || tokens[1] == "spin_fire";
   for (const char* name :
        {"potential",
         "potential_mode",
@@ -489,6 +489,10 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
   } else if (tokens[0] == "minimize") {
     force_.check_potential_mode();
     force_.initialize_partitions(box_);
+    if (atom_.has_spin && !initial_position_.empty()) {
+      atom_.cpu_position_per_atom.swap(initial_position_);
+      initial_position_.clear();
+    }
     Minimize minimize;
     minimize.parse_minimize(
       tokens,
