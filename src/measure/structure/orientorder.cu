@@ -332,6 +332,8 @@ static __global__ void compute_ql_step1(
     const double y1 = y[i];
     const double z1 = z[i];
 
+    if (NN[i] < nnn)
+      return;
     const int i_neigh = nnn > 0 ? nnn : NN[i];
 
     for (int jj = 0; jj < i_neigh; jj++) {
@@ -483,6 +485,8 @@ static __global__ void compute_ql_average(
 
   if (i < N) {
 
+    if (NN[i] < nnn)
+      return;
     const int i_neigh = nnn > 0 ? nnn : NN[i];
     const double i_neigh_inv = 1.0 / (i_neigh + 1);
 
