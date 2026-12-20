@@ -124,6 +124,7 @@ NEP_Response::NEP_Response(const char* file_potential, const Atom& atom)
   potential_per_atom_.resize(num_atoms_);
   force_per_atom_.resize(static_cast<size_t>(num_atoms_) * 3);
   virial_per_atom_.resize(static_cast<size_t>(num_atoms_) * 9);
+  sum_.resize(is_dipole() ? 3 : 6);
 }
 
 bool NEP_Response::is_dipole() const { return model_type_ == 1; }
@@ -861,4 +862,34 @@ const GPU_Vector<double>& NEP_Response::compute(Box& box, const GPU_Vector<doubl
   }
 
   return virial_per_atom_;
+}
+
+static __global__ void sum_response(size_t n, const double* response, double* sum)
+{
+  const int components[6] = {0, 1, 2, 3, 5, 7};
+  const int tid = threadIdx.x;
+  const size_t offset = components[blockIdx.x] * n;
+  double value = 0.0;
+  for (size_t i = tid; i < n; i += blockDim.x)
+    value += response[offset + i];
+
+  __shared__ double partial[1024];
+  partial[tid] = value;
+  __syncthreads();
+  for (int k = blockDim.x >> 1; k > 0; k >>= 1) {
+    if (tid < k)
+      partial[tid] += partial[tid + k];
+    __syncthreads();
+  }
+  if (tid == 0)
+    sum[blockIdx.x] = partial[0];
+}
+
+void NEP_Response::sum(Box& box, const GPU_Vector<double>& position, double* total)
+{
+  const auto& response = compute(box, position);
+  sum_response<<<static_cast<unsigned int>(sum_.size()), 1024>>>(
+    num_atoms_, response.data(), sum_.data());
+  GPU_CHECK_KERNEL
+  sum_.copy_to_host(total);
 }

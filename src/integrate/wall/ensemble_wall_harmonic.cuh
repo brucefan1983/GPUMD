@@ -58,6 +58,8 @@ public:
   void init(Box& box, Atom& atom);
 
 protected:
+  void propagate(bool first_step, double time_step, Atom& atoms);
+
   double wall_pos_left_;
   double vp_;
   double k_ = 10;

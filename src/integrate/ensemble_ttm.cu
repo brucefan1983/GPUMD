@@ -697,9 +697,9 @@ void Ensemble_TTM::close_electron_temperature_file()
 
 void Ensemble_TTM::initialize_ttm_random_states()
 {
-  curand_states_metal_.resize(N_metal_);
+  curand_states_.resize(N_metal_);
   int grid_size_metal = (N_metal_ - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size_metal, 128>>>(curand_states_metal_.data(), N_metal_, rand());
+  initialize_curand_states<<<grid_size_metal, 128>>>(curand_states_.data(), N_metal_, rand());
   GPU_CHECK_KERNEL
 }
 
@@ -895,32 +895,10 @@ Ensemble_TTM::Ensemble_TTM(
 void Ensemble_TTM::initialize_run(const double, Atom&, Box& box, const std::vector<Group>& group)
 {
   if (use_heat_lan_) {
-    N_source_ = group[0].cpu_size[source];
-    N_sink_ = group[0].cpu_size[sink];
-    offset_source_ = group[0].cpu_size_sum[source];
-    offset_sink_ = group[0].cpu_size_sum[sink];
-
     c1_ = exp(-0.5 / temperature_coupling);
     c2_source_ = sqrt((1 - c1_ * c1_) * K_B * (temperature + delta_temperature));
     c2_sink_ = sqrt((1 - c1_ * c1_) * K_B * (temperature - delta_temperature));
-
-    curand_states_source_.resize(N_source_);
-    curand_states_sink_.resize(N_sink_);
-    int grid_size_source = (N_source_ - 1) / 128 + 1;
-    int grid_size_sink = (N_sink_ - 1) / 128 + 1;
-    initialize_curand_states<<<grid_size_source, 128>>>(
-      curand_states_source_.data(), N_source_, rand());
-    GPU_CHECK_KERNEL
-    initialize_curand_states<<<grid_size_sink, 128>>>(curand_states_sink_.data(), N_sink_, rand());
-    GPU_CHECK_KERNEL
-    initialize_group_kinetic_energy_workspace(group[0].number);
-  } else {
-    N_source_ = 0;
-    N_sink_ = 0;
-    offset_source_ = 0;
-    offset_sink_ = 0;
-    curand_states_source_.resize(0);
-    curand_states_sink_.resize(0);
+    initialize_heat_groups(group);
   }
 
   const int ttm_grouping_method = parameters_.grouping_method;
@@ -936,73 +914,6 @@ void Ensemble_TTM::initialize_run(const double, Atom&, Box& box, const std::vect
 Ensemble_TTM::~Ensemble_TTM(void) { close_electron_temperature_file(); }
 
 void Ensemble_TTM::finalize_run(const Atom&, const Box&) { close_electron_temperature_file(); }
-
-void Ensemble_TTM::integrate_heat_lan_half(
-  const std::vector<Group>& group,
-  const GPU_Vector<double>& mass,
-  GPU_Vector<double>& velocity_per_atom)
-{
-  const int number_of_atoms = mass.size();
-  const int Ng = group[0].number;
-  std::vector<double>& ek2 = group_kinetic_energy_cpu_;
-  GPU_Vector<double>& ke = group_kinetic_energy_;
-
-  find_ke<<<Ng, 512>>>(
-    group[0].size.data(),
-    group[0].size_sum.data(),
-    group[0].contents.data(),
-    mass.data(),
-    velocity_per_atom.data(),
-    velocity_per_atom.data() + number_of_atoms,
-    velocity_per_atom.data() + 2 * number_of_atoms,
-    ke.data());
-  GPU_CHECK_KERNEL
-
-  ke.copy_to_host(ek2.data());
-  energy_transferred[0] += ek2[source] * 0.5;
-  energy_transferred[1] += ek2[sink] * 0.5;
-
-  gpu_langevin<<<(N_source_ - 1) / 128 + 1, 128>>>(
-    curand_states_source_.data(),
-    N_source_,
-    offset_source_,
-    group[0].contents.data(),
-    c1_,
-    c2_source_,
-    mass.data(),
-    velocity_per_atom.data(),
-    velocity_per_atom.data() + number_of_atoms,
-    velocity_per_atom.data() + 2 * number_of_atoms);
-  GPU_CHECK_KERNEL
-
-  gpu_langevin<<<(N_sink_ - 1) / 128 + 1, 128>>>(
-    curand_states_sink_.data(),
-    N_sink_,
-    offset_sink_,
-    group[0].contents.data(),
-    c1_,
-    c2_sink_,
-    mass.data(),
-    velocity_per_atom.data(),
-    velocity_per_atom.data() + number_of_atoms,
-    velocity_per_atom.data() + 2 * number_of_atoms);
-  GPU_CHECK_KERNEL
-
-  find_ke<<<Ng, 512>>>(
-    group[0].size.data(),
-    group[0].size_sum.data(),
-    group[0].contents.data(),
-    mass.data(),
-    velocity_per_atom.data(),
-    velocity_per_atom.data() + number_of_atoms,
-    velocity_per_atom.data() + 2 * number_of_atoms,
-    ke.data());
-  GPU_CHECK_KERNEL
-
-  ke.copy_to_host(ek2.data());
-  energy_transferred[0] -= ek2[source] * 0.5;
-  energy_transferred[1] -= ek2[sink] * 0.5;
-}
 
 void Ensemble_TTM::apply_ttm_force_half(
   const double half_time_step,
@@ -1053,7 +964,7 @@ void Ensemble_TTM::update_ttm_force(
   gpu_net_energy_.fill(0);
 
   gpu_update_ttm_force<<<(N_metal_ - 1) / 128 + 1, 128>>>(
-    curand_states_metal_.data(),
+    curand_states_.data(),
     N_metal_,
     offset_metal_,
     group[gm].contents.data(),

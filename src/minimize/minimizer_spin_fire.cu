@@ -411,25 +411,20 @@ void Minimizer_Spin_FIRE::compute(
     CHECK(gpuGetDeviceProperties(&device, 0));
     stats_blocks = std::min(blocks, 4 * device.multiProcessorCount);
   }
-  GPU_Vector<double> stats_partial, lattice_partial;
-  if (stats_blocks > 1) {
-    stats_partial.resize(NUM_STATS * stats_blocks);
-    if (relax_atoms_)
-      lattice_partial.resize(15 * stats_blocks);
-  }
+  GPU_Vector<double> stats_partial;
+  if (stats_blocks > 1)
+    stats_partial.resize((relax_atoms_ ? 15 : NUM_STATS) * stats_blocks);
   GPU_Vector<double> radius(n), gradient(3 * n), velocity(3 * n, 0.0), saved(3 * n),
-    stats_gpu(NUM_STATS);
-  double stats[NUM_STATS];
-  GPU_Vector<double> lattice_position, saved_position, lattice_velocity, lattice_stats_gpu,
-    strain_gpu;
+    stats_gpu(NUM_STATS + (relax_atoms_ ? 15 : 0));
+  double stats[NUM_STATS + 15];
+  GPU_Vector<double> lattice_position, saved_position, lattice_velocity, strain_gpu;
   if (relax_atoms_) {
     lattice_position.resize(3 * n);
     saved_position.resize(3 * n);
     lattice_velocity.resize(3 * n, 0.0);
-    lattice_stats_gpu.resize(15);
     strain_gpu.resize(9, 0.0);
   }
-  double lattice_stats[15] = {}, cell_force[9] = {}, cell_velocity[9] = {};
+  double cell_force[9] = {}, cell_velocity[9] = {};
   double max_force = 0, max_stress = 0;
   Box working_box = box, saved_box = box;
   const double cell_scale = std::cbrt(box.get_volume());
@@ -495,12 +490,8 @@ void Minimizer_Spin_FIRE::compute(
         <<<1, BLOCK>>>(stats_blocks, stats_partial.data(), stats_gpu.data());
       GPU_CHECK_KERNEL
     }
-    stats_gpu.copy_to_host(stats);
-    for (int k = 0; k < 3; ++k) {
-      spin_stats[k] = stats[k + 1];
-      stats[k + 1] += stats[k + 7];
-    }
     if (relax_atoms_) {
+      double* lattice = stats_gpu.data() + NUM_STATS;
       collect_lattice_stats<<<stats_blocks, BLOCK>>>(
         n,
         lattice_position.data(),
@@ -508,18 +499,24 @@ void Minimizer_Spin_FIRE::compute(
         atom.force_per_atom.data(),
         lattice_velocity.data(),
         atom.virial_per_atom.data(),
-        stats_blocks > 1 ? lattice_partial.data() : lattice_stats_gpu.data());
+        stats_blocks > 1 ? stats_partial.data() : lattice);
       GPU_CHECK_KERNEL
       if (stats_blocks > 1) {
-        reduce_partials<15, 3, 6>
-          <<<1, BLOCK>>>(stats_blocks, lattice_partial.data(), lattice_stats_gpu.data());
+        reduce_partials<15, 3, 6><<<1, BLOCK>>>(stats_blocks, stats_partial.data(), lattice);
         GPU_CHECK_KERNEL
       }
-      lattice_stats_gpu.copy_to_host(lattice_stats);
+    }
+    stats_gpu.copy_to_host(stats);
+    for (int k = 0; k < 3; ++k) {
+      spin_stats[k] = stats[k + 1];
+      stats[k + 1] += stats[k + 7];
+    }
+    if (relax_atoms_) {
+      const double* lattice_stats = stats + NUM_STATS;
       mechanical_g2 = lattice_stats[0];
       mechanical_v2 = lattice_stats[1];
-      for (double value : lattice_stats)
-        if (!std::isfinite(value))
+      for (int k = 0; k < 15; ++k)
+        if (!std::isfinite(lattice_stats[k]))
           stats[5] = 1;
       stats[1] += lattice_stats[0];
       stats[2] += lattice_stats[1];

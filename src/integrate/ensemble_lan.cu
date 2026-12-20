@@ -242,6 +242,11 @@ void Ensemble_LAN::initialize_run(const double, Atom& atom, Box&, const std::vec
     return;
   }
 
+  initialize_heat_groups(group);
+}
+
+void Ensemble_LAN::initialize_heat_groups(const std::vector<Group>& group)
+{
   N_source_ = group[0].cpu_size[source];
   N_sink_ = group[0].cpu_size[sink];
   offset_source_ = group[0].cpu_size_sum[source];

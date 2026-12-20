@@ -24,52 +24,9 @@ Major contributors:
 #include "model/box.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
-#include "utilities/gpu_macro.cuh"
 #include "utilities/gpu_vector.cuh"
 #include "utilities/read_file.cuh"
 #include <vector>
-
-static __global__ void sum_polarizability(
-  const int N, const int number_of_batches, const double* g_virial_per_atom, double* g_pol)
-{
-  //<<<6, 1024>>>
-  int tid = threadIdx.x;
-  int bid = blockIdx.x;
-  __shared__ double s_p[1024];
-  double p = 0.0;
-
-  // Data is in the order x1,.... xN, y1,...yN etc.
-  // Each block sums each component, block 0 is x etc.
-  // need to translate blockIdx to component index
-  // in g_virial_per_atom
-  const int blockToCompIdx[6] = {0, 1, 2, 3, 5, 7};
-  const unsigned int componentIdx = blockToCompIdx[blockIdx.x] * N;
-
-  // Each thread accumulates one atom from each batch.
-  for (int batch = 0; batch < number_of_batches; ++batch) {
-    int atomIdx = tid + batch * 1024;
-    if (atomIdx < N)
-      p += g_virial_per_atom[componentIdx + atomIdx];
-  }
-
-  // Store the per-thread partial sum.
-  s_p[tid] = p;
-  __syncthreads();
-
-  // Reduce the partial sums in parallel.
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_p[tid] += s_p[tid + offset];
-    }
-    __syncthreads();
-  }
-
-  // save the final value
-  if (tid == 0) {
-    g_pol[bid] = s_p[0];
-  }
-}
 
 Dump_Polarizability::Dump_Polarizability(const std::vector<std::string>& tokens)
 {
@@ -120,7 +77,6 @@ void Dump_Polarizability::pre_run(
       box.cpu_h[8]);
     fprintf(file_, "# dt_output %.10e fs\n", time_step * dump_interval_ * TIME_UNIT_CONVERSION);
     fprintf(file_, "# columns step pol_xx pol_yy pol_zz pol_xy pol_yz pol_zx\n");
-    gpu_pol_.resize(6);
     cpu_pol_.resize(6);
 
     nep_response_.reset(new NEP_Response(file_potential_.c_str(), atom));
@@ -146,18 +102,7 @@ void Dump_Polarizability::end_of_step(
     return;
   if (((step + 1) % dump_interval_ != 0))
     return;
-  const int number_of_atoms = atom.number_of_atoms;
-  const GPU_Vector<double>& response = nep_response_->compute(box, atom.position_per_atom);
-
-  const int number_of_threads = 1024;
-  const int number_of_batches = (number_of_atoms - 1) / number_of_threads + 1;
-  sum_polarizability<<<6, number_of_threads>>>(
-    number_of_atoms, number_of_batches, response.data(), gpu_pol_.data());
-  GPU_CHECK_KERNEL
-
-  // Transfer gpu_sum to the CPU
-  gpu_pol_.copy_to_host(cpu_pol_.data());
-  // Write properties
+  nep_response_->sum(box, atom.position_per_atom, cpu_pol_.data());
   write_polarizability(step);
 }
 

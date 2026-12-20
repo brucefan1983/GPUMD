@@ -66,6 +66,7 @@ public:
   bool is_polarizability() const;
 
   const GPU_Vector<double>& compute(Box& box, const GPU_Vector<double>& position);
+  void sum(Box& box, const GPU_Vector<double>& position, double* total);
 
 private:
   struct Data {
@@ -98,6 +99,7 @@ private:
   GPU_Vector<double> potential_per_atom_;
   GPU_Vector<double> force_per_atom_;
   GPU_Vector<double> virial_per_atom_;
+  GPU_Vector<double> sum_;
   int model_type_ = 0; // 1=dipole, 2=polarizability
   int num_atoms_ = 0;
 

@@ -134,16 +134,22 @@ void Extrapolation::pre_run(
   blas_A.resize(N);
   blas_x.resize(N);
   blas_y.resize(N);
-  cpu_blas_A.assign(N, nullptr);
-  asi_list.clear();
+  cpu_blas_A.resize(N);
   cpu_blas_x.resize(N);
   cpu_blas_y.resize(N);
+  asi_list.clear();
+  asi_list.resize(atom.type_symbols.size());
   load_asi();
   for (int i = 0; i < N; i++) {
     const size_t offset = static_cast<size_t>(i) * B_size_per_atom;
+    cpu_blas_A[i] = asi_list[atom.cpu_type[i]].data();
+    if (cpu_blas_A[i] == nullptr) {
+      PRINT_INPUT_ERROR("ASI file is missing a matrix for an atom type in model.xyz.");
+    }
     cpu_blas_x[i] = nep_extrapolation->get_B_projection() + offset;
     cpu_blas_y[i] = gamma_full.data() + offset;
   }
+  printf("ASI successfully loaded!\n");
   blas_A.copy_from_host(cpu_blas_A.data());
   blas_x.copy_from_host(cpu_blas_x.data());
   blas_y.copy_from_host(cpu_blas_y.data());
@@ -204,21 +210,11 @@ void Extrapolation::load_asi()
       // ASI files may contain additional elements absent from the model.
       if (type_of_atom < 0)
         continue;
-      asi_list.emplace_back(B_size);
-      auto& asi = asi_list.back();
+      auto& asi = asi_list[type_of_atom];
+      if (asi.size() != B_size)
+        asi.resize(B_size);
       asi.copy_from_host(cpu_asi.data());
-      for (int j = 0; j < atom->number_of_atoms; j++) {
-        if (atom->cpu_type[j] == type_of_atom) {
-          cpu_blas_A[j] = asi.data();
-        }
-      }
     }
-    for (const auto* matrix : cpu_blas_A) {
-      if (matrix == nullptr) {
-        PRINT_INPUT_ERROR("ASI file is missing a matrix for an atom type in model.xyz.");
-      }
-    }
-    printf("ASI successfully loaded!\n");
     f.close();
   } else {
     PRINT_INPUT_ERROR("Fail to open ASI file!");

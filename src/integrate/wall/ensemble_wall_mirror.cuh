@@ -58,6 +58,8 @@ public:
   void init(Box& box, Atom& atom);
 
 protected:
+  void propagate(bool first_step, double time_step, Atom& atoms);
+
   double mirror_pos_left_;
   double vp_;
   std::vector<double> thermo_cpu_;
