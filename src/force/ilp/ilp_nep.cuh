@@ -158,6 +158,13 @@ protected:
   ILP_Data ilp_data_;
 
 private:
+  void update_neighbors(
+    Box& box,
+    const GPU_Vector<int>& type,
+    const GPU_Vector<double>& position,
+    const int* layer,
+    const int* sublayer,
+    const int* nep_group);
   GPU_Vector<ILP_NEP_Status> neighbor_error_;
   int num_nep_ = 0;           // number of NEP file
   int max_MN_angular_ = 0;    // max of parambs_[i].MN_angular

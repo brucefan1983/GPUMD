@@ -19,10 +19,9 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "ilp_neighbor.cuh"
+#include "ilp_nep.cuh"
 #include <algorithm>
 #include <cmath>
-
-constexpr double ILP_NORMAL_CUTOFF_SQ = 50.0;
 
 static int list_size(int n, int required)
 {
@@ -33,8 +32,30 @@ static int list_size(int n, int required)
   return n * std::min(limit, required + required / 10);
 }
 
-void ILP_Data::initialize(int n, int normal_capacity, double rc)
+void ILP_Data::set_cutoffs(int i, int j, double normal_rc, double inter_rc, double& rc)
 {
+  if (
+    !std::isfinite(float(normal_rc)) || normal_rc < 0 || !std::isfinite(float(inter_rc)) ||
+    inter_rc < 0) {
+    PRINT_INPUT_ERROR("ILP normal and interlayer cutoffs must be finite and nonnegative.");
+  }
+  normal.cutoff_sq[i][j] = float(normal_rc) * float(normal_rc);
+  max_normal_rc_ = std::max(max_normal_rc_, normal_rc);
+  rc = std::max(rc, inter_rc);
+}
+
+void ILP_Data::initialize(int n, int normal_capacity, double rc, double intra_rc)
+{
+  if (!(rc > 0) || !std::isfinite(rc) || !(intra_rc > 0) || !std::isfinite(intra_rc)) {
+    PRINT_INPUT_ERROR("ILP cutoffs must be finite and positive.");
+  }
+  if (intra_rc > rc) {
+    PRINT_INPUT_ERROR("ILP intralayer cutoff exceeds the maximum interlayer cutoff.");
+  }
+  if (max_normal_rc_ > rc) {
+    PRINT_INPUT_ERROR("ILP normal cutoff exceeds the maximum interlayer cutoff.");
+  }
+  inter_cutoff_sq = rc * rc;
   if (n <= 0 || n > INT_MAX / 9) {
     PRINT_INPUT_ERROR("ILP atom count exceeds the supported index range.");
   }
@@ -61,11 +82,7 @@ void ILP_Data::grow(int required)
 void ILP_Intra_Data::initialize(
   ILP_Data& ilp, int n, int normal_capacity, double rc, double intra_rc)
 {
-  if (!(rc > 0) || !std::isfinite(rc) || !(intra_rc > 0) || !std::isfinite(intra_rc)) {
-    PRINT_INPUT_ERROR("ILP cutoffs must be finite and positive.");
-  }
-  ilp.initialize(n, normal_capacity, std::max({rc, intra_rc, std::sqrt(ILP_NORMAL_CUTOFF_SQ)}));
-  inter_cutoff_sq = rc * rc;
+  ilp.initialize(n, normal_capacity, rc, intra_rc);
   intra_cutoff_sq = intra_rc * intra_rc;
   NN.resize(n);
   NL.resize(n);
@@ -113,10 +130,79 @@ struct ILP_List {
   }
 };
 
-struct ILP_Pair_Lists {
-  const int* layer;
-  double inter_cutoff_sq, intra_cutoff_sq;
-  ILP_List inter, intra;
+struct ILP_Intra_List {
+  double cutoff_sq;
+  ILP_List list;
+  int count = 0;
+
+  __device__ void initialize(int, int) {}
+
+  __device__ void add(int i, int j, int n, double dx, double dy, double dz)
+  {
+    if (dx * dx + dy * dy + dz * dz < cutoff_sq) {
+      list.add(i, j, n, count);
+    }
+  }
+
+  __device__ void finish(int i) { list.finish(i, count); }
+};
+
+struct ILP_NEP_Lists {
+  const int* nep_map;
+  const int* type_map;
+  const int* group;
+  const float* parameters;
+  int num_types;
+  int* radial_counts;
+  int* radial_list;
+  int* angular_counts;
+  int* angular_list;
+  ILP_NEP_Status* status;
+
+  int model = 0, radial_capacity = 0, angular_capacity = 0;
+  float radial_cutoff_sq = 0.0f, angular_cutoff_sq = 0.0f;
+  int radial = 0, angular = 0;
+
+  __device__ void initialize(int i, int t)
+  {
+    model = nep_map[group[i]];
+    if (type_map[model * num_types + t] < 0) {
+      atomicExch(&status->invalid_type, 1);
+    }
+    const float* p = parameters + model * H_PAR_OFFSET;
+    const int* p_int = reinterpret_cast<const int*>(p);
+    radial_capacity = p_int[MNR];
+    angular_capacity = p_int[MNA];
+    radial_cutoff_sq = p[RCR] * p[RCR];
+    angular_cutoff_sq = p[RCA] * p[RCA];
+  }
+
+  __device__ void add(int i, int j, int n, double dx, double dy, double dz)
+  {
+    const float r2 = float(dx) * float(dx) + float(dy) * float(dy) + float(dz) * float(dz);
+    if (r2 < radial_cutoff_sq) {
+      if (nep_map[group[j]] != model) {
+        atomicExch(&status->invalid_type, 1);
+      }
+      if (radial < radial_capacity) {
+        radial_list[radial * n + i] = j;
+      }
+      ++radial;
+      if (r2 < angular_cutoff_sq) {
+        if (angular < angular_capacity) {
+          angular_list[angular * n + i] = j;
+        }
+        ++angular;
+      }
+    }
+  }
+
+  __device__ void finish(int i)
+  {
+    status->nep.check_counts(i, radial, angular, radial_capacity, angular_capacity);
+    radial_counts[i] = radial <= radial_capacity ? radial : 0;
+    angular_counts[i] = angular <= angular_capacity ? angular : 0;
+  }
 };
 
 static __device__ double
@@ -129,12 +215,16 @@ distance_sq(const Box& box, const double* x, const double* y, const double* z, i
   return dx * dx + dy * dy + dz * dz;
 }
 
+template <typename Intra>
 static __global__ void filter_ilp_neighbors(
   int n,
   Box box,
   const int* counts,
   const int* list,
-  ILP_Pair_Lists pairs,
+  const int* layer,
+  double inter_cutoff_sq,
+  ILP_List inter,
+  Intra intra,
   const int* type,
   ILP_Normal_Para para,
   const double* x,
@@ -149,29 +239,27 @@ static __global__ void filter_ilp_neighbors(
   if (i >= n) {
     return;
   }
-  int inter = 0, intra = 0;
+  int inter_count = 0;
   int neighbors[MAX_ILP_NEIGHBOR_TMD];
   int count = 0;
   const int t = type[i];
+  intra.initialize(i, t);
   const bool tmd = para.tmd[t];
   const int limit = tmd ? MAX_ILP_NEIGHBOR_TMD : MAX_ILP_NEIGHBOR_CBN;
   for (int k = 0; k < counts[i]; ++k) {
     const int j = list[static_cast<size_t>(k) * n + i];
-    const double r2 = distance_sq(box, x, y, z, i, j);
-    if (pairs.layer) {
-      if (pairs.layer[i] != pairs.layer[j]) {
-        if (r2 < pairs.inter_cutoff_sq) {
-          pairs.inter.add(i, j, n, inter);
-        }
-        continue;
+    double dx = x[j] - x[i];
+    double dy = y[j] - y[i];
+    double dz = z[j] - z[i];
+    apply_mic(box, dx, dy, dz);
+    const double r2 = dx * dx + dy * dy + dz * dz;
+    if (layer[i] != layer[j]) {
+      if (r2 < inter_cutoff_sq) {
+        inter.add(i, j, n, inter_count);
       }
-      if (r2 < pairs.intra_cutoff_sq) {
-        pairs.intra.add(i, j, n, intra);
-      }
-      if (r2 >= ILP_NORMAL_CUTOFF_SQ) {
-        continue;
-      }
+      continue;
     }
+    intra.add(i, j, n, dx, dy, dz);
     const int u = type[j];
     if (sublayer[i] != sublayer[j] || (tmd && t != u)) {
       continue;
@@ -186,10 +274,8 @@ static __global__ void filter_ilp_neighbors(
       neighbors[count++] = j;
     }
   }
-  if (pairs.layer) {
-    pairs.inter.finish(i, inter);
-    pairs.intra.finish(i, intra);
-  }
+  inter.finish(i, inter_count);
+  intra.finish(i);
   if (tmd && count > 1) {
     const double cutoff = para.cutoff_sq[t][t];
     int first = 0;
@@ -297,30 +383,36 @@ static __global__ void build_reduce_neighbor_list(
   }
 }
 
-void ILP_Data::find_normal_neighbors(
+template <typename Intra>
+static void filter_neighbors(
+  ILP_Data& ilp,
   const Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
+  const int* layer,
   const int* sublayer,
-  const int* radial_NN,
-  const int* radial_NL,
+  Intra intra,
   ILP_Neighbor_Status* status)
 {
-  const int n = NN.size();
+  const int n = ilp.NN.size();
   const double* x = position.data();
+  ILP_List inter = {ilp.NN.data(), ilp.NL.data(), int(ilp.NL.size() / n), &status->inter};
   filter_ilp_neighbors<<<(n - 1) / 128 + 1, 128>>>(
     n,
     box,
-    radial_NN,
-    radial_NL,
-    ILP_Pair_Lists{},
+    ilp.manager.get_candidate_NN().data(),
+    ilp.manager.get_candidate_NL().data(),
+    layer,
+    ilp.inter_cutoff_sq,
+    inter,
+    intra,
     type.data(),
-    normal,
+    ilp.normal,
     x,
     x + n,
     x + 2 * n,
-    ilp_NN.data(),
-    ilp_NL.data(),
+    ilp.ilp_NN.data(),
+    ilp.ilp_NL.data(),
     sublayer,
     status);
   GPU_CHECK_KERNEL
@@ -354,30 +446,10 @@ void ILP_Intra_Data::update(
 {
   const int n = NN.size();
   ilp.manager.update(n, box, position);
-  const double* x = position.data();
   for (int pass = 0; pass < 2; ++pass) {
-    ILP_Pair_Lists pairs = {
-      layer,
-      inter_cutoff_sq,
-      intra_cutoff_sq,
-      {ilp.NN.data(), ilp.NL.data(), int(ilp.NL.size() / n), &status.data()->inter},
-      {NN.data(), NL.data(), int(NL.size() / n), &status.data()->intra}};
-    filter_ilp_neighbors<<<(n - 1) / 128 + 1, 128>>>(
-      n,
-      box,
-      ilp.manager.get_candidate_NN().data(),
-      ilp.manager.get_candidate_NL().data(),
-      pairs,
-      type.data(),
-      ilp.normal,
-      x,
-      x + n,
-      x + 2 * n,
-      ilp.ilp_NN.data(),
-      ilp.ilp_NL.data(),
-      sublayer,
-      status.data());
-    GPU_CHECK_KERNEL
+    ILP_Intra_List intra = {
+      intra_cutoff_sq, {NN.data(), NL.data(), int(NL.size() / n), &status.data()->intra}};
+    filter_neighbors(ilp, box, type, position, layer, sublayer, intra, status.data());
     ilp.build_reverse(NN.data(), NL.data(), status.data());
     ILP_Neighbor_Status result;
     status.copy_to_host(&result);
@@ -400,5 +472,49 @@ void ILP_Intra_Data::update(
       NL.resize(list_size(n, result.intra));
     }
     status.fill({});
+  }
+}
+
+void ILP_NEP::update_neighbors(
+  Box& box,
+  const GPU_Vector<int>& type,
+  const GPU_Vector<double>& position,
+  const int* layer,
+  const int* sublayer,
+  const int* nep_group)
+{
+  const int n = ilp_data_.NN.size();
+  ilp_data_.manager.update(n, box, position);
+  auto* status = neighbor_error_.data();
+  ILP_NEP_Lists intra = {
+    nep_map_.data(),
+    type_map_.data(),
+    nep_group,
+    reinterpret_cast<const float*>(h_parambs_),
+    int(type_map_cpu_.size() / num_nep_),
+    nep_data_.NN_radial.data(),
+    nep_data_.NL_radial.data(),
+    nep_data_.NN_angular.data(),
+    nep_data_.NL_angular.data(),
+    status};
+  for (int pass = 0; pass < 2; ++pass) {
+    filter_neighbors(ilp_data_, box, type, position, layer, sublayer, intra, &status->ilp);
+    ilp_data_.build_reverse(nep_data_.NN_angular.data(), nep_data_.NL_angular.data(), &status->ilp);
+    ILP_NEP_Status result;
+    neighbor_error_.copy_to_host(&result);
+    result.nep.check();
+    if (result.invalid_type) {
+      report_neighbor_error(
+        "ILP-NEP requires a consistent NEP model and element map within each layer.");
+    }
+    result.ilp.check();
+    if (!result.ilp.inter) {
+      break;
+    }
+    if (pass) {
+      report_neighbor_error("Failed to grow the ILP interlayer neighbor list.");
+    }
+    ilp_data_.grow(result.ilp.inter);
+    neighbor_error_.fill({});
   }
 }

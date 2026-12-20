@@ -55,13 +55,14 @@ ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms
 
   // read parameters
   float beta, alpha, delta, epsilon, C, d, sR;
-  float reff, C6, S, rcut_ilp, rcut_global;
+  float reff, C6, S;
+  double rcut_ilp, rcut_global;
   rc = 0.0;
   for (int n = 0; n < num_types; ++n) {
     for (int m = 0; m < num_types; ++m) {
       int count = fscanf(
         fid_ilp,
-        "%f%f%f%f%f%f%f%f%f%f%f%f",
+        "%f%f%f%f%f%f%f%f%f%f%lf%lf",
         &beta,
         &alpha,
         &delta,
@@ -85,15 +86,12 @@ ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms
       ilp_para_.lambda[n][m] = alpha / beta;
       ilp_para_.delta2inv[n][m] = 1.0 / (delta * delta);
       ilp_para_.S[n][m] = S;
-      ilp_data_.normal.cutoff_sq[n][m] = rcut_ilp * rcut_ilp;
+      ilp_data_.set_cutoffs(n, m, rcut_ilp, rcut_global, rc);
       ilp_para_.rcut_global[n][m] = rcut_global;
       float meV = 1e-3 * S;
       ilp_para_.C[n][m] *= meV;
       ilp_para_.C_6[n][m] *= meV;
       ilp_para_.epsilon[n][m] *= meV;
-
-      if (rc < rcut_global)
-        rc = rcut_global;
     }
   }
 
