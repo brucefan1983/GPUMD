@@ -12,12 +12,13 @@ Syntax
 
 This keyword is used as follows::
 
-  compute_phonon <displacement>
+  compute_phonon <displacement> [cutoff]
 
 Parameters
 ----------
 
-``displacement`` is the displacement (in units of Å) for calculating the force constants using the finite-displacement method.
+* ``displacement`` is the displacement (in units of Å) for calculating the force constants using the finite-displacement method.
+* ``cutoff`` (optional) is the cutoff distance (in units of Å) for calculating the force constants. If omitted, it defaults to twice the maximum potential cutoff distance.
 
 Output
 ------
@@ -32,7 +33,11 @@ For example, the command::
 
     compute_phonon 0.01
 
-means that one wants to compute the phonon dispersion using a displacement of 0.01 Å.
+means that one wants to compute the phonon dispersion using a displacement of 0.01 Å and the default force-constant cutoff distance.
+
+To specify a custom force-constant cutoff distance of 6.0 Å, use::
+
+    compute_phonon 0.01 6.0
 
 Notes
 -----
