@@ -21,6 +21,7 @@ Major contributors:
 #include "ilp_neighbor.cuh"
 #include "ilp_nep.cuh"
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 
 static int list_size(int n, int required)
@@ -40,7 +41,8 @@ void ILP_Data::set_cutoffs(int i, int j, double normal_rc, double inter_rc, doub
     PRINT_INPUT_ERROR("ILP normal and interlayer cutoffs must be finite and nonnegative.");
   }
   normal.cutoff_sq[i][j] = float(normal_rc) * float(normal_rc);
-  normal.max_cutoff_sq = std::max(normal.max_cutoff_sq, normal.cutoff_sq[i][j]);
+  const float bound = normal.cutoff_sq[i][j] * (1.0f + 4.0f * FLT_EPSILON) + FLT_MIN;
+  normal.max_cutoff_sq = std::max(normal.max_cutoff_sq, bound);
   max_normal_rc_ = std::max(max_normal_rc_, normal_rc);
   rc = std::max(rc, inter_rc);
 }
@@ -132,15 +134,18 @@ struct ILP_List {
 };
 
 struct ILP_Intra_List {
+  using Real = double;
+  static constexpr bool include_inter_cutoff = false;
+
   double cutoff_sq;
   ILP_List list;
   int count = 0;
 
   __device__ void initialize(int, int) {}
 
-  __device__ void add(int i, int j, int n, double dx, double dy, double dz)
+  __device__ void add(int i, int j, int n, double r2)
   {
-    if (dx * dx + dy * dy + dz * dz < cutoff_sq) {
+    if (r2 < cutoff_sq) {
       list.add(i, j, n, count);
     }
   }
@@ -149,11 +154,15 @@ struct ILP_Intra_List {
 };
 
 struct ILP_NEP_Lists {
+  using Real = float;
+  static constexpr bool include_inter_cutoff = true;
+
   const int* nep_map;
   const int* type_map;
   const int* group;
   const float* parameters;
   int num_types;
+  bool check_group;
   int* radial_counts;
   int* radial_list;
   int* angular_counts;
@@ -178,11 +187,10 @@ struct ILP_NEP_Lists {
     angular_cutoff_sq = p[RCA] * p[RCA];
   }
 
-  __device__ void add(int i, int j, int n, double dx, double dy, double dz)
+  __device__ void add(int i, int j, int n, float r2)
   {
-    const float r2 = float(dx) * float(dx) + float(dy) * float(dy) + float(dz) * float(dz);
     if (r2 < radial_cutoff_sq) {
-      if (nep_map[group[j]] != model) {
+      if (check_group && nep_map[group[j]] != model) {
         atomicExch(&status->invalid_type, 1);
       }
       if (radial < radial_capacity) {
@@ -220,17 +228,17 @@ template <typename Intra>
 static __global__ void filter_ilp_neighbors(
   int n,
   Box box,
-  const int* counts,
-  const int* list,
+  const int* __restrict__ counts,
+  const int* __restrict__ list,
   const int* layer,
-  double inter_cutoff_sq,
+  typename Intra::Real inter_cutoff_sq,
   ILP_List inter,
   Intra intra,
-  const int* type,
+  const int* __restrict__ type,
   ILP_Normal_Para para,
-  const double* x,
-  const double* y,
-  const double* z,
+  const double* __restrict__ x,
+  const double* __restrict__ y,
+  const double* __restrict__ z,
   int* normal_counts,
   int* normal_list,
   const int* sublayer,
@@ -247,28 +255,35 @@ static __global__ void filter_ilp_neighbors(
   intra.initialize(i, t);
   const bool tmd = para.tmd[t];
   const int limit = tmd ? MAX_ILP_NEIGHBOR_TMD : MAX_ILP_NEIGHBOR_CBN;
-  for (int k = 0; k < counts[i]; ++k) {
-    const int j = list[static_cast<size_t>(k) * n + i];
-    double dx = x[j] - x[i];
-    double dy = y[j] - y[i];
-    double dz = z[j] - z[i];
+  const int num_candidates = counts[i];
+  const int layer_i = layer[i];
+  const int sublayer_i = sublayer[i];
+  const double xi = x[i], yi = y[i], zi = z[i];
+  using Real = typename Intra::Real;
+  size_t index = i;
+  for (int k = 0; k < num_candidates; ++k, index += n) {
+    const int j = list[index];
+    double dx = x[j] - xi;
+    double dy = y[j] - yi;
+    double dz = z[j] - zi;
     apply_mic(box, dx, dy, dz);
-    const double r2 = dx * dx + dy * dy + dz * dz;
-    if (layer[i] != layer[j]) {
-      if (r2 < inter_cutoff_sq) {
+    const Real r2 = Real(dx) * Real(dx) + Real(dy) * Real(dy) + Real(dz) * Real(dz);
+    if (layer_i != layer[j]) {
+      if (Intra::include_inter_cutoff ? r2 <= inter_cutoff_sq : r2 < inter_cutoff_sq) {
         inter.add(i, j, n, inter_count);
       }
       continue;
     }
-    intra.add(i, j, n, dx, dy, dz);
-    if (r2 >= para.max_cutoff_sq) {
+    intra.add(i, j, n, r2);
+    if (r2 > para.max_cutoff_sq) {
       continue;
     }
     const int u = type[j];
-    if (sublayer[i] != sublayer[j] || (tmd && t != u)) {
+    if (sublayer_i != sublayer[j] || (tmd && t != u)) {
       continue;
     }
-    if (r2 < para.cutoff_sq[t][u] && r2 != 0.0) {
+    const double normal_r2 = dx * dx + dy * dy + dz * dz;
+    if (normal_r2 < para.cutoff_sq[t][u] && normal_r2 != 0.0) {
       if (count == limit) {
         if (atomicCAS(&status->normal_limit, 0, limit) == 0) {
           status->atom = i;
@@ -496,6 +511,7 @@ void ILP_NEP::update_neighbors(
     nep_group,
     reinterpret_cast<const float*>(h_parambs_),
     int(type_map_cpu_.size() / num_nep_),
+    nep_group != layer,
     nep_data_.NN_radial.data(),
     nep_data_.NL_radial.data(),
     nep_data_.NN_angular.data(),
