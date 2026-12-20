@@ -76,13 +76,14 @@ static __global__ void gpu_update_spin_velocity(
   const int number_of_atoms,
   const double half_time_step,
   const double* mass_factor,
+  const int* type,
   const double* mass,
   const double* mforce,
   double* spin_velocity)
 {
   const int atom = blockIdx.x * blockDim.x + threadIdx.x;
-  if (atom < number_of_atoms && mass_factor[atom] > 0.0) {
-    const double coefficient = half_time_step / (mass[atom] * mass_factor[atom]);
+  if (atom < number_of_atoms && mass_factor[type[atom]] > 0.0) {
+    const double coefficient = half_time_step / (mass[atom] * mass_factor[type[atom]]);
     spin_velocity[atom] += coefficient * mforce[atom];
     spin_velocity[number_of_atoms + atom] += coefficient * mforce[number_of_atoms + atom];
     spin_velocity[2 * number_of_atoms + atom] += coefficient * mforce[2 * number_of_atoms + atom];
@@ -94,10 +95,11 @@ static __global__ void gpu_update_spin(
   const double time_step,
   const double* spin_velocity,
   const double* mass_factor,
+  const int* type,
   double* spin)
 {
   const int atom = blockIdx.x * blockDim.x + threadIdx.x;
-  if (atom < number_of_atoms && mass_factor[atom] > 0.0) {
+  if (atom < number_of_atoms && mass_factor[type[atom]] > 0.0) {
     spin[atom] += time_step * spin_velocity[atom];
     spin[number_of_atoms + atom] += time_step * spin_velocity[number_of_atoms + atom];
     spin[2 * number_of_atoms + atom] += time_step * spin_velocity[2 * number_of_atoms + atom];
@@ -108,6 +110,7 @@ static __global__ void gpu_find_spin_kinetic_energy(
   const int number_of_atoms,
   const int number_of_rounds,
   const double* mass_factor,
+  const int* type,
   const double* mass,
   const double* spin_velocity,
   double* twice_kinetic_energy)
@@ -117,11 +120,12 @@ static __global__ void gpu_find_spin_kinetic_energy(
   kinetic_energy[thread] = 0.0;
   for (int round = 0; round < number_of_rounds; ++round) {
     const int atom = round * blockDim.x + thread;
-    if (atom < number_of_atoms && mass_factor[atom] > 0.0) {
+    if (atom < number_of_atoms && mass_factor[type[atom]] > 0.0) {
       const double vx = spin_velocity[atom];
       const double vy = spin_velocity[number_of_atoms + atom];
       const double vz = spin_velocity[2 * number_of_atoms + atom];
-      kinetic_energy[thread] += mass[atom] * mass_factor[atom] * (vx * vx + vy * vy + vz * vz);
+      kinetic_energy[thread] +=
+        mass[atom] * mass_factor[type[atom]] * (vx * vx + vy * vy + vz * vz);
     }
   }
   __syncthreads();
@@ -153,7 +157,8 @@ Spin_TSPIN::Spin_TSPIN(
   if (
     !atom.has_spin || atom.spin_per_atom.size() != spin_size ||
     atom.mforce_per_atom.size() != spin_size || atom.spin_velocity_per_atom.size() != spin_size ||
-    atom.cpu_mass.size() != atom_count || atom.cpu_type.size() != atom_count) {
+    atom.cpu_mass.size() != atom_count || atom.cpu_type.size() != atom_count ||
+    atom.type.size() != atom_count) {
     PRINT_INPUT_ERROR("TSPIN requires complete spin, mforce, mass, and type arrays.");
   }
   if (
@@ -165,25 +170,27 @@ Spin_TSPIN::Spin_TSPIN(
   if (atom.spin_velocity_initialized && atom.cpu_spin_velocity_per_atom.size() != spin_size) {
     PRINT_INPUT_ERROR("Initialized TSPIN velocities have an invalid size.");
   }
-  if (mass_factor_by_type.size() != atom.type_symbols.size()) {
+  if (
+    mass_factor_by_type.size() != atom.type_symbols.size() ||
+    spin_types.size() != mass_factor_by_type.size()) {
     PRINT_INPUT_ERROR("TSPIN mass factors do not match the atom types.");
   }
-  cpu_mass_factor_per_atom_.resize(number_of_atoms);
-  for (int atom_index = 0; atom_index < number_of_atoms; ++atom_index) {
-    const double factor =
-      spin_types[atom.cpu_type[atom_index]] ? mass_factor_by_type[atom.cpu_type[atom_index]] : 0.0;
-    if (factor < 0.0 || !std::isfinite(factor)) {
+  auto factors = mass_factor_by_type;
+  for (size_t type = 0; type < factors.size(); ++type) {
+    if (!spin_types[type])
+      factors[type] = 0.0;
+    if (factors[type] < 0.0 || !std::isfinite(factors[type])) {
       PRINT_INPUT_ERROR("TSPIN mass factors should be finite and >= 0.");
     }
-    cpu_mass_factor_per_atom_[atom_index] = factor;
-    number_of_active_atoms_ += factor > 0.0;
+    if (factors[type] > 0.0)
+      number_of_active_atoms_ += atom.cpu_type_size[type];
   }
   if (number_of_active_atoms_ == 0) {
     PRINT_INPUT_ERROR("TSPIN requires at least one positive mass factor.");
   }
-  mass_factor_per_atom_.resize(number_of_atoms);
-  mass_factor_per_atom_.copy_from_host(cpu_mass_factor_per_atom_.data());
-  initialize_spin_velocity(initial_temperature, seed, atom);
+  mass_factor_by_type_.resize(factors.size());
+  mass_factor_by_type_.copy_from_host(factors.data());
+  initialize_spin_velocity(initial_temperature, seed, atom, factors);
   if (!use_nhc_)
     return;
   twice_kinetic_energy_.resize(1);
@@ -197,7 +204,8 @@ Spin_TSPIN::Spin_TSPIN(
     time_step * temperature_coupling);
 }
 
-void Spin_TSPIN::initialize_spin_velocity(double initial_temperature, int seed, Atom& atom)
+void Spin_TSPIN::initialize_spin_velocity(
+  double initial_temperature, int seed, Atom& atom, const std::vector<double>& mass_factor_by_type)
 {
   if (atom.spin_velocity_initialized) {
     // The device holds the current state; output may leave the host cache stale.
@@ -209,7 +217,7 @@ void Spin_TSPIN::initialize_spin_velocity(double initial_temperature, int seed, 
         if (!std::isfinite(value)) {
           PRINT_INPUT_ERROR("Initialized TSPIN velocities must be finite.");
         }
-        if (cpu_mass_factor_per_atom_[atom_index] == 0.0) {
+        if (mass_factor_by_type[atom.cpu_type[atom_index]] == 0.0) {
           value = 0.0;
         }
       }
@@ -231,7 +239,7 @@ void Spin_TSPIN::initialize_spin_velocity(double initial_temperature, int seed, 
     return;
   }
   for (int atom_index = 0; atom_index < number_of_atoms; ++atom_index) {
-    if (cpu_mass_factor_per_atom_[atom_index] == 0.0) {
+    if (mass_factor_by_type[atom.cpu_type[atom_index]] == 0.0) {
       continue;
     }
     for (int component = 0; component < 3; ++component) {
@@ -245,11 +253,11 @@ void Spin_TSPIN::initialize_spin_velocity(double initial_temperature, int seed, 
   std::vector<double> twice_kinetic_energy(number_of_types, 0.0);
   std::vector<int> type_count(number_of_types, 0);
   for (int atom_index = 0; atom_index < number_of_atoms; ++atom_index) {
-    if (cpu_mass_factor_per_atom_[atom_index] == 0.0) {
+    const int type = atom.cpu_type[atom_index];
+    if (mass_factor_by_type[type] == 0.0) {
       continue;
     }
-    const int type = atom.cpu_type[atom_index];
-    const double mass = atom.cpu_mass[atom_index] * cpu_mass_factor_per_atom_[atom_index];
+    const double mass = atom.cpu_mass[atom_index] * mass_factor_by_type[type];
     if (!(mass > 0.0) || !std::isfinite(mass)) {
       PRINT_INPUT_ERROR("TSPIN requires finite positive spin masses.");
     }
@@ -293,7 +301,8 @@ double Spin_TSPIN::find_twice_kinetic_energy(const Atom& atom)
   gpu_find_spin_kinetic_energy<<<1, 1024>>>(
     number_of_atoms,
     (number_of_atoms - 1) / 1024 + 1,
-    mass_factor_per_atom_.data(),
+    mass_factor_by_type_.data(),
+    atom.type.data(),
     atom.mass.data(),
     atom.spin_velocity_per_atom.data(),
     twice_kinetic_energy_.data());
@@ -332,7 +341,8 @@ void Spin_TSPIN::compute1(const double time_step, Atom& atom)
   gpu_update_spin_velocity<<<number_of_blocks, 128>>>(
     number_of_atoms,
     time_step * 0.5,
-    mass_factor_per_atom_.data(),
+    mass_factor_by_type_.data(),
+    atom.type.data(),
     atom.mass.data(),
     atom.mforce_per_atom.data(),
     atom.spin_velocity_per_atom.data());
@@ -340,7 +350,8 @@ void Spin_TSPIN::compute1(const double time_step, Atom& atom)
     number_of_atoms,
     time_step,
     atom.spin_velocity_per_atom.data(),
-    mass_factor_per_atom_.data(),
+    mass_factor_by_type_.data(),
+    atom.type.data(),
     atom.spin_per_atom.data());
   GPU_CHECK_KERNEL
 }
@@ -352,7 +363,8 @@ void Spin_TSPIN::compute2(const double time_step, Atom& atom)
   gpu_update_spin_velocity<<<number_of_blocks, 128>>>(
     number_of_atoms,
     time_step * 0.5,
-    mass_factor_per_atom_.data(),
+    mass_factor_by_type_.data(),
+    atom.type.data(),
     atom.mass.data(),
     atom.mforce_per_atom.data(),
     atom.spin_velocity_per_atom.data());
