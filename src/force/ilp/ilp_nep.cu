@@ -122,15 +122,12 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms,
       ilp_para_.lambda[n][m] = alpha / beta;
       ilp_para_.delta2inv[n][m] = 1.0 / (delta * delta);
       ilp_para_.S[n][m] = S;
-      ilp_data_.normal.cutoff_sq[n][m] = rcut_ilp * rcut_ilp;
+      ilp_data_.set_cutoffs(n, m, rcut_ilp, rcut_global, rc);
       ilp_para_.rcut_global[n][m] = rcut_global;
       float meV = 1e-3 * S;
       ilp_para_.C[n][m] *= meV;
       ilp_para_.C_6[n][m] *= meV;
       ilp_para_.epsilon[n][m] *= meV;
-
-      if (rc < rcut_global)
-        rc = rcut_global;
     }
   }
 
@@ -282,12 +279,6 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms,
     for (int d = 0; d < annmbs_[i].dim; ++d) {
       parambs_[i].q_scaler[d] = model.q_scaler[d];
     }
-  }
-
-  // check ilp rc and nep rc, make sure ilp's larger than nep's
-  if (max_nep_rc_ > rc) {
-    printf("ERROR: Please make sure cutoff of ILP is larger than it of NEP.\n");
-    exit(1);
   }
 
   // read nep map to identify the nep for each group
@@ -496,7 +487,7 @@ void ILP_NEP::resize_workspace(int num_atoms)
   if (static_cast<size_t>(num_atoms) * capacity > std::numeric_limits<int>::max()) {
     PRINT_INPUT_ERROR("ILP-NEP neighbor arrays exceed the integer index range.");
   }
-  ilp_data_.initialize(num_atoms, MAX_ILP_NEIGHBOR_TMD, rc);
+  ilp_data_.initialize(num_atoms, MAX_ILP_NEIGHBOR_TMD, rc, max_nep_rc_);
 
   nep_data_.f12x.resize(num_atoms * max_MN_angular_);
   nep_data_.f12y.resize(num_atoms * max_MN_angular_);
@@ -547,101 +538,6 @@ static __device__ __forceinline__ float calc_dTap(const float r_ij, const float 
   }
 
   return dTap;
-}
-
-static __global__ void filter_ilp_nep_neighbors(
-  const int* nep_map,
-  const int* type_map,
-  const int* group_label_nep,
-  void* h_parambs,
-  const Box box,
-  const int N,
-  const int* __restrict__ type,
-  const int* __restrict__ candidate_NN,
-  const int* __restrict__ candidate_NL,
-  int* NN,
-  int* NL,
-  int* NN_nep_radial,
-  int* NL_nep_radial,
-  int* NN_nep_angular,
-  int* NL_nep_angular,
-  const int* group_label_ilp,
-  const double* __restrict__ x,
-  const double* __restrict__ y,
-  const double* __restrict__ z,
-  const float ilp_cutoff_square,
-  const int ilp_capacity,
-  int total_types,
-  bool distributed,
-  ILP_NEP_Status* status)
-{
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 < N) {
-    int nep_id = nep_map[group_label_nep[n1]];
-    const int* mapping = type_map + total_types * nep_id;
-    if (mapping[type[n1]] < 0) {
-      atomicExch(&status->invalid_type, 1);
-    }
-    float* paramb = (float*)h_parambs + nep_id * H_PAR_OFFSET;
-    const int* paramb_int = (const int*)paramb;
-    const int radial_capacity = paramb_int[MNR];
-    const int angular_capacity = paramb_int[MNA];
-    float rc_radial = paramb[RCR];
-    float rc_angular = paramb[RCA];
-    float rc_radial_sq = rc_radial * rc_radial;
-    float rc_angular_sq = rc_angular * rc_angular;
-    const double x1 = x[n1];
-    const double y1 = y[n1];
-    const double z1 = z[n1];
-    int ilp_count_diff = 0; // ilp neighbor in different layer to calc energy
-    int nep_count_radial = 0;
-    int nep_count_angular = 0;
-    for (int k = 0; k < candidate_NN[n1]; ++k) {
-      const int n2 = candidate_NL[static_cast<size_t>(k) * N + n1];
-      double x12 = x[n2] - x1;
-      double y12 = y[n2] - y1;
-      double z12 = z[n2] - z1;
-      apply_mic(box, x12, y12, z12);
-      float d2 = (float)x12 * (float)x12 + (float)y12 * (float)y12 + (float)z12 * (float)z12;
-      if (!(d2 <= ilp_cutoff_square)) {
-        continue;
-      }
-      if (group_label_ilp[n1] != group_label_ilp[n2]) {
-        if (ilp_count_diff < ilp_capacity) {
-          NL[ilp_count_diff * N + n1] = n2;
-        }
-        ++ilp_count_diff;
-      } else if (d2 < rc_radial_sq) {
-        if (group_label_nep != group_label_ilp && nep_map[group_label_nep[n2]] != nep_id) {
-          atomicExch(&status->invalid_type, 1);
-        }
-        if (nep_count_radial < radial_capacity) {
-          NL_nep_radial[nep_count_radial * N + n1] = n2;
-        }
-        ++nep_count_radial;
-        if (d2 < rc_angular_sq) {
-          if (nep_count_angular < angular_capacity) {
-            NL_nep_angular[nep_count_angular * N + n1] = n2;
-          }
-          ++nep_count_angular;
-        }
-      }
-    }
-    if (distributed) {
-      if (nep_count_radial > radial_capacity || nep_count_angular > angular_capacity) {
-        gpuTrap();
-      }
-    } else {
-      status->nep.check_counts(
-        n1, nep_count_radial, nep_count_angular, radial_capacity, angular_capacity);
-    }
-    if (ilp_count_diff > ilp_capacity) {
-      atomicMax(&status->ilp.inter, ilp_count_diff);
-    }
-    NN[n1] = ilp_count_diff <= ilp_capacity ? ilp_count_diff : 0;
-    NN_nep_radial[n1] = nep_count_radial <= radial_capacity ? nep_count_radial : 0;
-    NN_nep_angular[n1] = nep_count_angular <= angular_capacity ? nep_count_angular : 0;
-  }
 }
 
 // modulo func to change atom index
@@ -2049,64 +1945,11 @@ void ILP_NEP::compute(
   int* g_type_map = type_map_.data();
   const int total_types = type_map_cpu_.size() / num_nep_;
 
-  ilp_data_.manager.update(number_of_atoms, box, position_per_atom);
+  update_neighbors(
+    box, type, position_per_atom, group_label_ilp, group_sublabel_ilp, group_label_nep);
   const double* x = position_per_atom.data();
   const double* y = x + number_of_atoms;
   const double* z = y + number_of_atoms;
-  for (int pass = 0; pass < 2; ++pass) {
-    auto* status = neighbor_error_.data();
-    filter_ilp_nep_neighbors<<<grid_size, BLOCK_SIZE_ILP>>>(
-      g_nep_map,
-      g_type_map,
-      group_label_nep,
-      h_parambs_,
-      box,
-      number_of_atoms,
-      type.data(),
-      ilp_data_.manager.get_candidate_NN().data(),
-      ilp_data_.manager.get_candidate_NL().data(),
-      ilp_data_.NN.data(),
-      ilp_data_.NL.data(),
-      nep_data_.NN_radial.data(),
-      nep_data_.NL_radial.data(),
-      nep_data_.NN_angular.data(),
-      nep_data_.NL_angular.data(),
-      group_label_ilp,
-      x,
-      y,
-      z,
-      float(rc) * float(rc),
-      ilp_data_.NL.size() / number_of_atoms,
-      total_types,
-      distributed_,
-      status);
-    GPU_CHECK_KERNEL
-    ilp_data_.find_normal_neighbors(
-      box,
-      type,
-      position_per_atom,
-      group_sublabel_ilp,
-      nep_data_.NN_radial.data(),
-      nep_data_.NL_radial.data(),
-      &status->ilp);
-    ilp_data_.build_reverse(nep_data_.NN_angular.data(), nep_data_.NL_angular.data(), &status->ilp);
-    ILP_NEP_Status result;
-    neighbor_error_.copy_to_host(&result);
-    result.nep.check();
-    if (result.invalid_type) {
-      report_neighbor_error(
-        "ILP-NEP requires a consistent NEP model and element map within each layer.");
-    }
-    result.ilp.check();
-    if (!result.ilp.inter) {
-      break;
-    }
-    if (pass) {
-      report_neighbor_error("Failed to grow the ILP interlayer neighbor list.");
-    }
-    ilp_data_.grow(result.ilp.inter);
-    neighbor_error_.fill({});
-  }
 
   const int* NN = ilp_data_.NN.data();
   const int* NL = ilp_data_.NL.data();

@@ -159,6 +159,13 @@ protected:
 
 private:
   void resize_workspace(int num_atoms);
+  void update_neighbors(
+    Box& box,
+    const GPU_Vector<int>& type,
+    const GPU_Vector<double>& position,
+    const int* layer,
+    const int* sublayer,
+    const int* nep_group);
   bool distributed_;
   GPU_Vector<ILP_NEP_Status> neighbor_error_;
   int num_nep_ = 0;           // number of NEP file

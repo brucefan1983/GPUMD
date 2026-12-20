@@ -41,7 +41,6 @@ class ILP_TERSOFF : public Potential
 public:
   ILP_TERSOFF(FILE*, FILE*, int, int);
   virtual ~ILP_TERSOFF(void);
-  double partition_cutoff() const override { return tersoff_data_.candidate_radius; }
   void compute(
     const int number_of_atoms,
     Box& box,
