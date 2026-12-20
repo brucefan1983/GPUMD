@@ -27,7 +27,7 @@ Major contributors:
 #include <cstring>
 #define DIM 3
 
-Ensemble::Ensemble() = default;
+Ensemble::Ensemble() : energy_transferred{} {}
 
 Ensemble::~Ensemble(void) = default;
 
