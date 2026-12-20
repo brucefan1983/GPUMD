@@ -28,6 +28,9 @@ public:
     : Minimizer(
         fixed_group, fixed_grouping_method, number_of_atoms, number_of_steps, force_tolerance)
   {
+    position_per_atom_temp_.resize(static_cast<size_t>(number_of_atoms) * 3);
+    potential_per_atom_temp_.resize(number_of_atoms);
+    force_per_atom_temp_.resize(static_cast<size_t>(number_of_atoms) * 3);
   }
 
   void compute(

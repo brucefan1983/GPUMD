@@ -393,6 +393,7 @@ Minimizer_Spin_FIRE::Minimizer_Spin_FIRE(
   relax_atoms_ = !fixed_atoms;
   box_change_ = box_change;
   hydrostatic_strain_ = hydrostatic_strain;
+  position_per_atom_temp_.resize(static_cast<size_t>(number_of_atoms_) * 3);
 }
 
 void Minimizer_Spin_FIRE::compute(
