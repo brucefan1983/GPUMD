@@ -202,7 +202,8 @@ void Extrapolation::load_asi()
         gpu_detail::Device_Guard guard(
           multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
         auto& asi = workspaces_[p].asi[type_of_atom];
-        asi.resize(B_size);
+        if (asi.size() != B_size)
+          asi.resize(B_size);
         asi.copy_from_host(cpu_asi.data());
       }
     }

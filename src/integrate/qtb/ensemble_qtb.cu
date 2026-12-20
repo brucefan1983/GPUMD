@@ -389,12 +389,7 @@ void Ensemble_QTB::compute1(
   GPU_Vector<double>&)
 {
   bath_.compute1(atom, temperature);
-
-#ifdef USE_NEPCG
-  velocity_verlet_cg(true, time_step, group, atom);
-#else
   velocity_verlet(true, time_step, group, atom);
-#endif
 }
 
 void Ensemble_QTB::compute2(
@@ -407,11 +402,7 @@ void Ensemble_QTB::compute2(
   GPU_Vector<double>& thermo,
   Force&)
 {
-#ifdef USE_NEPCG
-  velocity_verlet_cg(false, time_step, group, atom);
-#else
   velocity_verlet(false, time_step, group, atom);
-#endif
 
   bath_.compute2(atom);
 

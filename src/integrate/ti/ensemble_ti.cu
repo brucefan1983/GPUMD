@@ -20,6 +20,7 @@ Major contributors:
 
 #include "ensemble_ti.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <algorithm>
 
 namespace
 {
@@ -162,16 +163,7 @@ void Ensemble_TI_Base::initialize_springs(
 
   thermo_cpu_.resize(thermo.size());
   k_.initialize(multigpu_, N);
-  cpu_k_.resize(N, 0.0);
-  if (!automatic) {
-    for (int i = 0; i < N; i++) {
-      const auto& ele = atom.get_symbol(i);
-      if (spring_map_.find(ele) == spring_map_.end())
-        PRINT_INPUT_ERROR("You must specify the spring constants for all the elements.");
-      cpu_k_[i] = spring_map_[ele];
-    }
-  }
-  set_spring_constants();
+  set_spring_constants(atom, automatic);
   energy_.resize(partition_count());
   if (!multigpu_)
     energy_[0].resize(N, 0.0);
@@ -193,8 +185,19 @@ void Ensemble_TI_Base::initialize_springs(
   }
 }
 
-void Ensemble_TI_Base::set_spring_constants()
+void Ensemble_TI_Base::set_spring_constants(const Atom& atom, bool zero)
 {
+  cpu_k_.resize(atom.number_of_atoms);
+  if (zero) {
+    std::fill(cpu_k_.begin(), cpu_k_.end(), 0.0);
+  } else {
+    for (int i = 0; i < atom.number_of_atoms; i++) {
+      const auto it = spring_map_.find(atom.get_symbol(i));
+      if (it == spring_map_.end())
+        PRINT_INPUT_ERROR("You must specify the spring constants for all the elements.");
+      cpu_k_[i] = it->second;
+    }
+  }
   if (!multigpu_) {
     CHECK(
       gpuMemcpy(k_.data(0), cpu_k_.data(), sizeof(double) * cpu_k_.size(), gpuMemcpyHostToDevice));

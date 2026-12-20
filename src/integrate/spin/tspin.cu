@@ -167,26 +167,23 @@ Spin_TSPIN::Spin_TSPIN(
   if (atom.spin_velocity_initialized && atom.cpu_spin_velocity_per_atom.size() != spin_size) {
     PRINT_INPUT_ERROR("Initialized TSPIN velocities have an invalid size.");
   }
-  if (mass_factor_by_type.size() != atom.type_symbols.size()) {
+  if (
+    mass_factor_by_type.size() != atom.type_symbols.size() ||
+    spin_types.size() != mass_factor_by_type.size()) {
     PRINT_INPUT_ERROR("TSPIN mass factors do not match the atom types.");
   }
-  cpu_mass_factor_per_atom_.resize(number_of_atoms);
-  for (int atom_index = 0; atom_index < number_of_atoms; ++atom_index) {
-    const double factor =
-      spin_types[atom.cpu_type[atom_index]] ? mass_factor_by_type[atom.cpu_type[atom_index]] : 0.0;
-    if (factor < 0.0 || !std::isfinite(factor)) {
+  auto factors = mass_factor_by_type;
+  for (size_t type = 0; type < factors.size(); ++type) {
+    if (!spin_types[type])
+      factors[type] = 0.0;
+    if (factors[type] < 0.0 || !std::isfinite(factors[type])) {
       PRINT_INPUT_ERROR("TSPIN mass factors should be finite and >= 0.");
     }
-    cpu_mass_factor_per_atom_[atom_index] = factor;
-    number_of_active_atoms_ += factor > 0.0;
+    if (factors[type] > 0.0)
+      number_of_active_atoms_ += atom.cpu_type_size[type];
   }
   if (number_of_active_atoms_ == 0) {
     PRINT_INPUT_ERROR("TSPIN requires at least one positive mass factor.");
-  }
-  auto factors = mass_factor_by_type;
-  for (size_t t = 0; t < factors.size(); ++t) {
-    if (!spin_types[t])
-      factors[t] = 0.0;
   }
   mass_factor_by_type_.resize(partition_count());
   twice_kinetic_energy_.resize(partition_count());
@@ -198,7 +195,7 @@ Spin_TSPIN::Spin_TSPIN(
       twice_kinetic_energy_[p].resize(1);
     CHECK(gpuStreamSynchronize(nullptr));
   }
-  initialize_spin_velocity(initial_temperature, seed, atom);
+  initialize_spin_velocity(initial_temperature, seed, atom, factors);
   if (multigpu_) {
     multigpu_->scatter(&Atom::spin_velocity_per_atom, atom.cpu_spin_velocity_per_atom);
     for (int p = 0; p < partition_count(); ++p)
@@ -217,7 +214,8 @@ Spin_TSPIN::Spin_TSPIN(
     time_step * temperature_coupling);
 }
 
-void Spin_TSPIN::initialize_spin_velocity(double initial_temperature, int seed, Atom& atom)
+void Spin_TSPIN::initialize_spin_velocity(
+  double initial_temperature, int seed, Atom& atom, const std::vector<double>& mass_factor_by_type)
 {
   if (atom.spin_velocity_initialized) {
     // The device holds the current state; output may leave the host cache stale.
@@ -232,7 +230,7 @@ void Spin_TSPIN::initialize_spin_velocity(double initial_temperature, int seed, 
         if (!std::isfinite(value)) {
           PRINT_INPUT_ERROR("Initialized TSPIN velocities must be finite.");
         }
-        if (cpu_mass_factor_per_atom_[atom_index] == 0.0) {
+        if (mass_factor_by_type[atom.cpu_type[atom_index]] == 0.0) {
           value = 0.0;
         }
       }
@@ -252,7 +250,7 @@ void Spin_TSPIN::initialize_spin_velocity(double initial_temperature, int seed, 
     return;
   }
   for (int atom_index = 0; atom_index < number_of_atoms; ++atom_index) {
-    if (cpu_mass_factor_per_atom_[atom_index] == 0.0) {
+    if (mass_factor_by_type[atom.cpu_type[atom_index]] == 0.0) {
       continue;
     }
     for (int component = 0; component < 3; ++component) {
@@ -266,11 +264,11 @@ void Spin_TSPIN::initialize_spin_velocity(double initial_temperature, int seed, 
   std::vector<double> twice_kinetic_energy(number_of_types, 0.0);
   std::vector<int> type_count(number_of_types, 0);
   for (int atom_index = 0; atom_index < number_of_atoms; ++atom_index) {
-    if (cpu_mass_factor_per_atom_[atom_index] == 0.0) {
+    const int type = atom.cpu_type[atom_index];
+    if (mass_factor_by_type[type] == 0.0) {
       continue;
     }
-    const int type = atom.cpu_type[atom_index];
-    const double mass = atom.cpu_mass[atom_index] * cpu_mass_factor_per_atom_[atom_index];
+    const double mass = atom.cpu_mass[atom_index] * mass_factor_by_type[type];
     if (!(mass > 0.0) || !std::isfinite(mass)) {
       PRINT_INPUT_ERROR("TSPIN requires finite positive spin masses.");
     }

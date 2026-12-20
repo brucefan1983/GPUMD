@@ -58,11 +58,9 @@ python3 -B "$suite/run_tests.py" --case migration_nvt,geometry_exchange --partit
 python3 -B "$suite/run_tests.py" --features long --case nve_1000
 ```
 
-Add optional checks with `--features long,netcdf,plumed,nepcg`. Select only the
+Add optional checks with `--features long,netcdf,plumed`. Select only the
 features available in the builds. NetCDF requires `-DUSE_NETCDF` and `ncdump`.
 PLUMED requires `-DUSE_PLUMED` and a configured PLUMED installation.
-NEP-CG changes NVE and QTB integration. Provide additional `-DUSE_NEPCG`
-builds with `--cg-single` and, for logical runs, `--cg-zheyong`.
 The long check runs 1000 NVE steps with a silicon potential.
 
 ## Coverage

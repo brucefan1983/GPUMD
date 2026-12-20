@@ -213,11 +213,6 @@ void MSD::pre_run(
     num_atoms_ = atom.number_of_atoms;
     num_groups_ = groups[grouping_method_].number;
     num_atoms_per_group_ = groups[grouping_method_].cpu_size;
-    if (!multigpu_) {
-      group_per_atom_gpu_.resize(num_atoms_);
-      group_per_atom_gpu_.copy_from_host(groups[grouping_method_].cpu_label.data());
-    }
-
   } else {
     num_atoms_per_group_.resize(1);
     num_atoms_ = groups[grouping_method_].cpu_size[group_id_];
@@ -303,7 +298,7 @@ void MSD::end_of_step(
         num_groups_,
         correlation_step,
         num_correlation_steps_,
-        group_per_atom_gpu_.data(),
+        groups[grouping_method_].label.data(),
         x_.data() + step_offset,
         y_.data() + step_offset,
         z_.data() + step_offset,

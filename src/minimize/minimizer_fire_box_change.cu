@@ -342,13 +342,8 @@ void Minimizer_FIRE_Box_Change::compute(
     if (multigpu) {
       cpu_force_.insert(cpu_force_.end(), virial_cpu, virial_cpu + 9);
     } else {
-      CHECK(gpuMemcpy(
-        force_temp.data(),
-        atom.force_per_atom.data(),
-        size * sizeof(double),
-        gpuMemcpyDeviceToDevice));
-      CHECK(
-        gpuMemcpy(force_temp.data() + size, virial_cpu, 9 * sizeof(double), gpuMemcpyHostToDevice));
+      force_temp.copy_from_device(atom.force_per_atom.data(), size);
+      force_temp.copy_from_host(virial_cpu, 9, size);
     }
 
     const double force_max_atom = sqrt(cpu_force_square_max_[0]);
@@ -417,7 +412,7 @@ void Minimizer_FIRE_Box_Change::compute(
       }
       vector_sum(temp1, temp2, v);
 
-      CHECK(gpuMemcpy(v_box_cpu, v.data() + size, 9 * sizeof(double), gpuMemcpyDeviceToHost));
+      v.copy_to_host(v_box_cpu, 9, size);
     }
 
     // dEps = v_box * dt / L_scale

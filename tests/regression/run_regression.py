@@ -220,8 +220,9 @@ def validate_input_command_order(input_path: Path, case_id: str, style: str) -> 
         raise ConfigurationError(
             f"Case {case_id} must place its first potential before the first run"
         )
-    if any(i >= first_run for i, keyword in enumerate(keywords) if keyword == "velocity"):
-        raise ConfigurationError(f"Case {case_id} must place velocity before the first run")
+    first_ensemble = keywords.index("ensemble") if "ensemble" in keywords else len(keywords)
+    if "velocity" in keywords[min(first_ensemble, first_run):]:
+        raise ConfigurationError(f"Case {case_id} must place velocity before the first ensemble or run")
 
 
 def ensemble_keywords(path: Path, case_id: str) -> List[str]:

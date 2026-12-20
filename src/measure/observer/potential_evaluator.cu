@@ -60,27 +60,24 @@ std::vector<std::unique_ptr<Potential>> load_observer_potentials(
   return potentials;
 }
 
-static __global__ void gpu_sum(const int N, const double* g_data, double* g_data_sum)
+static __global__ void sum_virial_components(size_t n, const double* virial, double* sum)
 {
-  int number_of_rounds = (N - 1) / 1024 + 1;
-  __shared__ double s_data[1024];
-  s_data[threadIdx.x] = 0.0;
-  for (int round = 0; round < number_of_rounds; ++round) {
-    int n = threadIdx.x + round * 1024;
-    if (n < N) {
-      s_data[threadIdx.x] += g_data[n + blockIdx.x * N];
-    }
-  }
+  const int tid = threadIdx.x;
+  const size_t offset = blockIdx.x * n;
+  double value = 0.0;
+  for (size_t i = tid; i < n; i += blockDim.x)
+    value += virial[offset + i];
+
+  __shared__ double partial[1024];
+  partial[tid] = value;
   __syncthreads();
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (threadIdx.x < offset) {
-      s_data[threadIdx.x] += s_data[threadIdx.x + offset];
-    }
+  for (int k = blockDim.x >> 1; k > 0; k >>= 1) {
+    if (tid < k)
+      partial[tid] += partial[tid + k];
     __syncthreads();
   }
-  if (threadIdx.x == 0) {
-    g_data_sum[blockIdx.x] = s_data[0];
-  }
+  if (tid == 0)
+    sum[blockIdx.x] = partial[0];
 }
 
 void Potential_Evaluator::resize(int number_of_atoms, MultiGPU* multigpu)
@@ -163,7 +160,7 @@ void Potential_Evaluator::sum_virial(double* total)
     if (!virial.size())
       continue;
     gpu_detail::Device_Guard guard(part ? part->device_id : 0, part != nullptr);
-    gpu_sum<<<6, 1024>>>(virial.size() / 9, virial.data(), virial_sums_[p].data());
+    sum_virial_components<<<6, 1024>>>(virial.size() / 9, virial.data(), virial_sums_[p].data());
     GPU_CHECK_KERNEL
     double local[6];
     virial_sums_[p].copy_to_host(local);

@@ -382,7 +382,6 @@ void Run::perform_a_run(const int number_of_steps)
   multigpu_.prepare_images();
   integrate_.bind(multigpu_);
   measure_.bind(multigpu_);
-  has_run_ = true;
   std::vector<double>().swap(initial_position_);
   std::vector<double>().swap(initial_velocity_);
   integrate_.initialize(time_step_, atom_, box_, group_);
@@ -476,8 +475,6 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
   if (num_param > max_num_param)
     PRINT_INPUT_ERROR("The number of parameters should be less than 32.\n");
 
-  if (multigpu_.distributed() && tokens[0] == "velocity" && (integrate_.has_ensemble() || has_run_))
-    PRINT_INPUT_ERROR("In multi-GPU mode, velocity can only appear before the first ensemble.");
 #ifdef GPUMD_WPE_ENABLED
   force_.wpe_process_command(tokens, atom_.number_of_atoms);
 #endif

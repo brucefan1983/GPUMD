@@ -94,19 +94,16 @@ def test_active_leaves_run_unchanged(tmp_path, gpumd_command, models):
 
 
 def test_active_leaves_later_run_unchanged(tmp_path, gpumd_command, models):
-    """The velocity keyword of a later run reads the host copies of the positions and velocities,
-    which active leaves unchanged."""
-    # Velocities are drawn with zero angular momentum about the center of the cluster.
     cluster = _rattled_diamond()
     cluster.set_cell([30, 30, 30])
     cluster.set_pbc(False)
-    second_run = ['velocity 300 seed 2', 'ensemble nve', 'dump_thermo 1', 'run 5']
+    second_run = ['ensemble nve', 'dump_thermo 1', 'run 5']
     for name, active in [('reference', []), ('checked', [f'active 1 1 0 0 0 {models[1]}'])]:
         _run(tmp_path / name, gpumd_command, cluster, models[0],
              NVE + active + ['run 20'] + second_run)
-    assert np.array_equal(
-        np.loadtxt(tmp_path / 'checked' / 'thermo.out'),
-        np.loadtxt(tmp_path / 'reference' / 'thermo.out'))
+    reference = np.loadtxt(tmp_path / 'reference' / 'thermo.out')
+    assert reference.shape[0] == 5
+    assert np.array_equal(np.loadtxt(tmp_path / 'checked' / 'thermo.out'), reference)
 
 
 def test_active_and_observer_leave_trajectory_unchanged(tmp_path, gpumd_command, models):

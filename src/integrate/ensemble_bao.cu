@@ -77,10 +77,6 @@ double Ensemble_BAO::get_temperature2() const { return temperature2_; }
 
 void Ensemble_BAO::initialize_run(const double, Atom& atom, Box&, const std::vector<Group>&)
 {
-  if (type != EnsembleType::NVT_BAO) {
-    return;
-  }
-
   c1_ = exp(-1.0 / temperature_coupling);
   c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
   if (multigpu_) {
@@ -92,44 +88,6 @@ void Ensemble_BAO::initialize_run(const double, Atom& atom, Box&, const std::vec
   int grid_size = (number_of_atoms - 1) / 128 + 1;
   initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), number_of_atoms, rand());
   GPU_CHECK_KERNEL
-}
-
-Ensemble_BAO::Ensemble_BAO(
-  EnsembleType type_input,
-  int source_input,
-  int sink_input,
-  int source_size,
-  int sink_size,
-  int source_offset,
-  int sink_offset,
-  double T,
-  double Tc,
-  double dT)
-{
-  type = type_input;
-  temperature = T;
-  temperature_coupling = Tc;
-  delta_temperature = dT;
-  source = source_input;
-  sink = sink_input;
-  N_source_ = source_size;
-  N_sink_ = sink_size;
-  offset_source_ = source_offset;
-  offset_sink_ = sink_offset;
-  c1_ = exp(-1.0 / temperature_coupling);
-  c2_source_ = sqrt((1 - c1_ * c1_) * K_B * (T + dT));
-  c2_sink_ = sqrt((1 - c1_ * c1_) * K_B * (T - dT));
-  curand_states_source_.resize(N_source_);
-  curand_states_sink_.resize(N_sink_);
-  int grid_size_source = (N_source_ - 1) / 128 + 1;
-  int grid_size_sink = (N_sink_ - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size_source, 128>>>(
-    curand_states_source_.data(), N_source_, rand());
-  GPU_CHECK_KERNEL
-  initialize_curand_states<<<grid_size_sink, 128>>>(curand_states_sink_.data(), N_sink_, rand());
-  GPU_CHECK_KERNEL
-  energy_transferred[0] = 0.0;
-  energy_transferred[1] = 0.0;
 }
 
 // wrapper of the global Langevin thermostatting kernels
@@ -153,90 +111,7 @@ void Ensemble_BAO::integrate_nvt_lan(
     velocity_per_atom.data() + 2 * number_of_atoms);
   GPU_CHECK_KERNEL
 
-  gpu_find_momentum<<<4, 1024>>>(
-    number_of_atoms,
-    mass.data(),
-    velocity_per_atom.data(),
-    velocity_per_atom.data() + number_of_atoms,
-    velocity_per_atom.data() + 2 * number_of_atoms);
-  GPU_CHECK_KERNEL
-
-  gpu_correct_momentum<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    number_of_atoms,
-    velocity_per_atom.data(),
-    velocity_per_atom.data() + number_of_atoms,
-    velocity_per_atom.data() + 2 * number_of_atoms);
-  GPU_CHECK_KERNEL
-}
-
-// wrapper of the local Langevin thermostatting kernels
-void Ensemble_BAO::integrate_heat_lan(
-  const std::vector<Group>& group,
-  const GPU_Vector<double>& mass,
-  GPU_Vector<double>& velocity_per_atom)
-{
-  const int number_of_atoms = mass.size();
-
-  int Ng = group[0].number;
-
-  std::vector<double> ek2(Ng);
-  GPU_Vector<double> ke(Ng);
-
-  find_ke<<<Ng, 512>>>(
-    group[0].size.data(),
-    group[0].size_sum.data(),
-    group[0].contents.data(),
-    mass.data(),
-    velocity_per_atom.data(),
-    velocity_per_atom.data() + number_of_atoms,
-    velocity_per_atom.data() + 2 * number_of_atoms,
-    ke.data());
-  GPU_CHECK_KERNEL
-
-  ke.copy_to_host(ek2.data());
-  energy_transferred[0] += ek2[source] * 0.5;
-  energy_transferred[1] += ek2[sink] * 0.5;
-
-  gpu_langevin<<<(N_source_ - 1) / 128 + 1, 128>>>(
-    curand_states_source_.data(),
-    N_source_,
-    offset_source_,
-    group[0].contents.data(),
-    c1_,
-    c2_source_,
-    mass.data(),
-    velocity_per_atom.data(),
-    velocity_per_atom.data() + number_of_atoms,
-    velocity_per_atom.data() + 2 * number_of_atoms);
-  GPU_CHECK_KERNEL
-
-  gpu_langevin<<<(N_sink_ - 1) / 128 + 1, 128>>>(
-    curand_states_sink_.data(),
-    N_sink_,
-    offset_sink_,
-    group[0].contents.data(),
-    c1_,
-    c2_sink_,
-    mass.data(),
-    velocity_per_atom.data(),
-    velocity_per_atom.data() + number_of_atoms,
-    velocity_per_atom.data() + 2 * number_of_atoms);
-  GPU_CHECK_KERNEL
-
-  find_ke<<<Ng, 512>>>(
-    group[0].size.data(),
-    group[0].size_sum.data(),
-    group[0].contents.data(),
-    mass.data(),
-    velocity_per_atom.data(),
-    velocity_per_atom.data() + number_of_atoms,
-    velocity_per_atom.data() + 2 * number_of_atoms,
-    ke.data());
-  GPU_CHECK_KERNEL
-
-  ke.copy_to_host(ek2.data());
-  energy_transferred[0] -= ek2[source] * 0.5;
-  energy_transferred[1] -= ek2[sink] * 0.5;
+  Ensemble_LAN::remove_center_of_mass_velocity(mass, velocity_per_atom);
 }
 
 void Ensemble_BAO::compute1(
@@ -250,11 +125,7 @@ void Ensemble_BAO::compute1(
 {
   velocity_verlet_v(time_step, group, atom);
   velocity_verlet_x(0.5 * time_step, group, atom);
-  if (type == EnsembleType::NVT_BAO) {
-    integrate_nvt_lan(atom.mass, atom.velocity_per_atom);
-  } else {
-    integrate_heat_lan(group, atom.mass, atom.velocity_per_atom);
-  }
+  integrate_nvt_lan(atom.mass, atom.velocity_per_atom);
   velocity_verlet_x(0.5 * time_step, group, atom);
 }
 
@@ -269,7 +140,5 @@ void Ensemble_BAO::compute2(
   Force&)
 {
   velocity_verlet_v(time_step, group, atom);
-  if (type == EnsembleType::NVT_BAO) {
-    find_thermo(box.get_volume(), group, atom, thermo);
-  }
+  find_thermo(box.get_volume(), group, atom, thermo);
 }

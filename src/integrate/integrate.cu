@@ -265,19 +265,6 @@ void Integrate::parse_ensemble(
     PRINT_INPUT_ERROR("Only one ensemble can be specified before each run.");
   }
 
-#ifdef USE_NEPCG
-  if (tokens[1] == "nve" || tokens[1] == "nvt_qtb") {
-    if (group.empty() || group[0].number == 0) {
-      PRINT_INPUT_ERROR("NEP-CG integration requires grouping method 0.");
-    }
-    for (int count : group[0].cpu_size) {
-      if (count == 0) {
-        PRINT_INPUT_ERROR("NEP-CG integration requires nonempty groups in grouping method 0.");
-      }
-    }
-  }
-#endif
-
   temperature1_ = temperature2_;
 
   // 1. Determine the integration method

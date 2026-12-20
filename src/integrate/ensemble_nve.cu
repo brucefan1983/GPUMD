@@ -48,11 +48,7 @@ void Ensemble_NVE::compute1(
   Atom& atom,
   GPU_Vector<double>&)
 {
-#ifdef USE_NEPCG
-  velocity_verlet_cg(true, time_step, group, atom);
-#else
   velocity_verlet(true, time_step, group, atom);
-#endif
 }
 
 void Ensemble_NVE::compute2(
@@ -65,11 +61,7 @@ void Ensemble_NVE::compute2(
   GPU_Vector<double>& thermo,
   Force&)
 {
-#ifdef USE_NEPCG
-  velocity_verlet_cg(false, time_step, group, atom);
-#else
   velocity_verlet(false, time_step, group, atom);
-#endif
 
   find_thermo(box.get_volume(), group, atom, thermo);
 }

@@ -192,39 +192,21 @@ def integrators(potential):
                    verify=verify_adaptive if name == 'adaptive' else None)
 
 
-def verify_nepcg(path, p):
-    initial, = frames(path / 'model.xyz')
-    nve, qtb = frames(path / STATE)
-    labels = initial['data']['group']
-    for frame in (nve, qtb):
-        exact(frame['data']['mass'] == initial['data']['mass'], 'NEP-CG atom order changed')
-    for group in set(labels):
-        ids = [i for i, g in enumerate(labels) if g == group]
-        for d in range(3):
-            momentum = math.fsum(nve['data']['mass'][i] * nve['data']['vel'][3 * i + d] for i in ids)
-            exact(abs(momentum) < 1e-9, f'{path}: NEP-CG group {group} momentum along {d}')
-
-
 def qtb_ttm(potential):
     model = silicon(nx=44, crossing=True)
     groups = additional_groups(model, metal=True)
     metal = '1 1 .001 1 .01 .5 .1 1 4 2 2 350 ttm_source .0001'
-    nvt = 'nvt_qtb 300 310 100 N_f 8 f_max 1800'
-    for e in (nvt, 'npt_qtb iso 0 0 temp 300 310 tperiod 100 pperiod 1000 N_f 8 f_max 1800',
-              'ttm ' + metal + ' ttm_active_y 1', 'heat_ttm 300 100 10 0 1 ' + metal, 'nepcg'):
+    for e in ('nvt_qtb 300 310 100 N_f 8 f_max 1800',
+              'npt_qtb iso 0 0 temp 300 310 tperiod 100 pperiod 1000 N_f 8 f_max 1800',
+              'ttm ' + metal + ' ttm_active_y 1', 'heat_ttm 300 100 10 0 1 ' + metal):
         name = e.split()[0]
         ttm = name.endswith('ttm')
-        commands = ['potential nep.txt', 'time_step .125']
-        if name == 'nepcg':
-            commands += ['ensemble nve', f'dump_xyz 3 {STATE} {DUMP}', 'run 3']
-            e = nvt
-        commands += ['ensemble ' + e, f'dump_xyz 6 {STATE} {DUMP}', 'run 6']
+        commands = ['potential nep.txt', 'time_step .125', 'ensemble ' + e,
+                    f'dump_xyz 6 {STATE} {DUMP}', 'run 6']
         files = {'model.xyz': groups if ttm else model, 'nep.txt': potential,
                  'run.in': '\n'.join(commands) + '\n'}
-        verify = verify_ttm if ttm else verify_nepcg if name == 'nepcg' else None
         yield Case(name, 'integrators', files, (STATE, TTM) if ttm else (STATE,), ALL, minimum=1,
-                   verify=verify, limits={TTM: (2e-6, 1e-8)} if ttm else {},
-                   feature='nepcg' if name == 'nepcg' else '')
+                   verify=verify_ttm if ttm else None, limits={TTM: (2e-6, 1e-8)} if ttm else {})
 
 
 def close(value, target, label, atol=1e-12, rtol=2e-6):

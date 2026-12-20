@@ -64,7 +64,6 @@ private:
   Box box_;
   std::vector<Group> group_;
 
-  bool has_run_ = false;
   std::vector<double> initial_position_;
   std::vector<double> initial_velocity_;
   MultiGPU multigpu_;

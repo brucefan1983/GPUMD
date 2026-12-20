@@ -127,6 +127,9 @@ Spin_GLSD::Spin_GLSD(
     PRINT_INPUT_ERROR(
       "GLSD requires gamma > 0, mobility >= 0, stemp -1 or >= 0, midpoint_tol > 0, and seed > 0.");
   }
+  if (spin_types.size() != atom.type_symbols.size()) {
+    PRINT_INPUT_ERROR("GLSD spin types do not match the atom types.");
+  }
   active_.resize(partition_count());
   iteration_status_.resize(partition_count());
   spin_endpoint_.resize(partition_count());

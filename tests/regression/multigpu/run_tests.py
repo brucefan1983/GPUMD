@@ -41,7 +41,7 @@ from common.runtime import find_executable
 
 
 MODULES = (cases, geometry, potentials, advanced, long_range, spin, integrators, measurements, dispatch)
-FEATURES = ('netcdf', 'nepcg', 'plumed', 'long')
+FEATURES = ('netcdf', 'plumed', 'long')
 
 
 def catalogue(p=2, names=None):
@@ -71,12 +71,10 @@ def arguments(argv):
     parser.add_argument('--devices', '--device', help='visible device list in runtime order')
     parser.add_argument('--single', type=Path, help='ordinary gpumd executable')
     parser.add_argument('--zheyong', type=Path, default=REPO / 'src_multigpu/gpumd')
-    parser.add_argument('--cg-single', type=Path, help='ordinary executable built with -DUSE_NEPCG')
-    parser.add_argument('--cg-zheyong', type=Path, help='logical executable built with -DUSE_NEPCG')
     parser.add_argument('--partitions', help='comma-separated counts, e.g. 2,3,4')
     parser.add_argument('--group', help='comma-separated case groups')
     parser.add_argument('--case', help='comma-separated case names')
-    parser.add_argument('--features', help='opt in to netcdf,nepcg,plumed,long')
+    parser.add_argument('--features', help='opt in to netcdf,plumed,long')
     parser.add_argument('--phase', choices=('solid', 'water', 'both'), default='both')
     parser.add_argument('--timeout', type=float, default=900)
     parser.add_argument('--repeats', type=int, default=2, help='executions for repeatability checks')

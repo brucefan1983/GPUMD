@@ -17,7 +17,6 @@
 
 #include "ensemble_qtb.cuh"
 #include "integrate/ensemble_mttk.cuh"
-#include "utilities/gpu_macro.cuh"
 #include <string>
 #include <vector>
 

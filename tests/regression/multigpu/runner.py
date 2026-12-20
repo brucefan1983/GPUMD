@@ -139,12 +139,6 @@ class Runner:
         self.binaries = {'single': args.single.resolve()}
         if 'logical' in targets:
             self.binaries['logical'] = args.zheyong.resolve()
-        if 'nepcg' in args.features:
-            exact(args.cg_single, 'Select a separate --cg-single build for NEP-CG')
-            self.binaries['cg_single'] = args.cg_single.resolve()
-            if 'logical' in targets:
-                exact(args.cg_zheyong, 'Select a separate --cg-zheyong build for NEP-CG')
-                self.binaries['cg_logical'] = args.cg_zheyong.resolve()
         self.references = {}
         self.hashes = {}
         self.controls = {}
@@ -154,7 +148,7 @@ class Runner:
             report['executables'][name] = info
             print(f"{name}: {path}  SHA256 {info['sha256']}")
         exact(len({self.digest(path) for path in self.binaries.values()}) == len(self.binaries),
-              'Use distinct builds for normal, -DZHEYONG and -DUSE_NEPCG modes')
+              'Use distinct builds for normal and -DZHEYONG modes')
 
     def digest(self, path):
         st = path.stat()
@@ -176,8 +170,6 @@ class Runner:
 
     def execute(self, case, kind, p, directory):
         build = 'logical' if kind == 'logical' else 'single'
-        if case.feature == 'nepcg':
-            build = 'cg_' + build
         binary = self.binaries[build]
         expected = self.report['executables'][build]['sha256']
         exact(self.digest(binary) == expected, 'Executable changed during tests')

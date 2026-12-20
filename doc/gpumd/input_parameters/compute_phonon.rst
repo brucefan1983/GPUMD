@@ -12,12 +12,15 @@ Syntax
 
 This keyword is used as follows::
 
-  compute_phonon <displacement>
+  compute_phonon <displacement> [cutoff]
 
 Parameters
 ----------
 
-``displacement`` is the displacement (in units of Å) for calculating the force constants using the finite-displacement method.
+* ``displacement`` is the displacement (in units of Å) for calculating the force constants using the finite-displacement method.
+* ``cutoff`` (optional) is the cutoff distance (in units of Å) for calculating the second-order force constants.
+  If omitted, it defaults to twice the maximum potential cutoff distance, with a minimum value of 8 Å.
+  A user-specified cutoff must be positive and is used directly.
 
 Output
 ------
@@ -32,16 +35,22 @@ For example, the command::
 
     compute_phonon 0.01
 
-means that one wants to compute the phonon dispersion using a displacement of 0.01 Å.
+means that one wants to compute the phonon dispersion using a displacement of 0.01 Å and the default force-constant cutoff distance.
+
+To specify a custom force-constant cutoff distance of 6.0 Å, use::
+
+    compute_phonon 0.01 6.0
 
 Notes
 -----
 
 This keyword should occur after all the ``potential`` keywords.
 
-For two-body potentials, the cutoff distance for force constants can be the same as that for force evaluations.
-However, for many-body potentials, the cutoff distance for force constants usually needs to be twice of the potential cutoff distance.
-Also make sure that the box size in any direction is at least twice of this force constant cutoff distance.
+For two-body potentials, the force-constant cutoff can be the same as the potential cutoff.
+For short-range many-body potentials, it is generally recommended to use twice the potential cutoff.
+For potentials with long-range interactions, convergence with respect to the force-constant cutoff should be checked.
+
+The supercell thickness in each periodic direction should be at least twice the force-constant cutoff.
 
 To use this keyword, please make sure the following files have been prepared in the input directory:
 

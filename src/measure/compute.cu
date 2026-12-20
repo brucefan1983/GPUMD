@@ -345,10 +345,13 @@ void Compute::sample(
   if (work.sum.size() == 0) {
     work.sum.resize(cpu_group_sum_.size());
   }
-  if (work.x.size() < static_cast<size_t>(N)) {
+  const bool need_vector = compute_jp || compute_jk || compute_momentum;
+  if ((compute_temperature || need_vector) && work.x.size() < static_cast<size_t>(N)) {
     work.x.resize(N);
-    work.y.resize(N);
-    work.z.resize(N);
+    if (need_vector) {
+      work.y.resize(N);
+      work.z.resize(N);
+    }
   }
 
   int offset = 0;

@@ -212,9 +212,13 @@ void Active::end_of_step(
     }
   }
   // A NaN, from a model with forces that are not finite, ranks above every number.
-  double uncertainty = 0.0;
+  double uncertainty = cpu_uncertainty_.front();
   for (double value : cpu_uncertainty_) {
-    if (std::isnan(value) || value > uncertainty)
+    if (std::isnan(value)) {
+      uncertainty = value;
+      break;
+    }
+    if (value > uncertainty)
       uncertainty = value;
   }
   fprintf(out_file_, "%20.10e%20.10e\n", global_time * TIME_UNIT_CONVERSION, uncertainty);
@@ -229,7 +233,6 @@ void Active::write_frame(
   const double global_time, const Box& box, Atom& atom, const double uncertainty)
 {
   const int number_of_atoms = atom.number_of_atoms;
-  // The velocity keyword of a later run reads the host copies in Atom, which active leaves alone.
   std::vector<double> cpu_position(number_of_atoms * 3);
   std::vector<double> cpu_velocity(has_velocity_ ? number_of_atoms * 3 : 0);
   if (multigpu_) {

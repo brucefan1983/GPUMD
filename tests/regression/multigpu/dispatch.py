@@ -98,9 +98,10 @@ def cases(repo, p):
     yield Case('matching_axes', 'dispatch', inputs(model, potential, matching), partitions=(2,))
     valid = [pot, nve, 'run 1']
     conflict = [pot + ' x', pot + ' y', 'potential_mode sum']
+    velocity_error = 'velocity must appear before the first ensemble or run command.'
     for name, commands, reason in (
-            ('late_velocity', [pot, nve, 'velocity 300', 'run 1'], 'velocity can only appear'),
-            ('second_velocity', valid + ['velocity 300'], 'velocity can only appear'),
+            ('late_velocity', [pot, nve, 'velocity 300', 'run 1'], f'run.in line 3: {velocity_error}'),
+            ('second_velocity', valid + ['velocity 300'], f'run.in line 4: {velocity_error}'),
             ('missing_mode', [pot] + valid, 'Multiple potentials require'),
             ('missing_ensemble', [pot, 'run 1'], 'An ensemble must be specified'),
             ('invalid_axis', [pot + ' xy'], 'partition direction'),

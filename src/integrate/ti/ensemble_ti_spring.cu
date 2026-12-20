@@ -298,11 +298,7 @@ bool Ensemble_TI_Spring::find_lambda(
       printf("  %s --- %f eV/A^2\n", myPair.first.c_str(), myPair.second);
     }
     printf("---------------------------------------\n");
-    for (int i = 0; i < N; i++) {
-      const auto& ele = atom.get_symbol(i);
-      cpu_k_[i] = spring_map_[ele];
-    }
-    set_spring_constants();
+    set_spring_constants(atom);
   }
 
   const int t = step - t_equil_;

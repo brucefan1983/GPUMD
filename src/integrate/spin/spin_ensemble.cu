@@ -39,9 +39,10 @@ Spin_Integrator::Spin_Integrator(MultiGPU* multigpu, Atom& atom, bool inertial)
     const size_t size = 3 * static_cast<size_t>(a.number_of_atoms);
     if (
       !a.has_spin || a.spin_per_atom.size() != size || a.mforce_per_atom.size() != size ||
-      a.spin_velocity_per_atom.size() != size)
+      a.spin_velocity_per_atom.size() != size ||
+      a.type.size() != static_cast<size_t>(a.number_of_atoms))
       PRINT_INPUT_ERROR(
-        "Spin integration requires complete spin, mforce and spin velocity arrays.");
+        "Spin integration requires complete spin, mforce, spin velocity and type arrays.");
     if (!inertial) {
       a.spin_velocity_initialized = false;
       a.spin_velocity_per_atom.fill_async(0.0, local.stream);

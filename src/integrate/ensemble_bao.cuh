@@ -21,7 +21,6 @@ class Ensemble_BAO : public Ensemble
 {
 public:
   Ensemble_BAO(const std::vector<std::string>& tokens);
-  Ensemble_BAO(EnsembleType, int, int, int, int, int, int, double, double, double);
 
   double get_temperature1() const;
   double get_temperature2() const;
@@ -48,22 +47,12 @@ public:
     GPU_Vector<double>& thermo,
     Force& force) override;
 
-protected:
-  int N_source_, N_sink_, offset_source_, offset_sink_;
-  double c1_, c2_, c2_source_, c2_sink_;
+private:
+  double c1_, c2_;
   Langevin_State local_states_;
   GPU_Vector<gpurandState> curand_states_;
-  GPU_Vector<gpurandState> curand_states_source_;
-  GPU_Vector<gpurandState> curand_states_sink_;
 
   void integrate_nvt_lan(const GPU_Vector<double>& mass, GPU_Vector<double>& velocity_per_atom);
-
-  void integrate_heat_lan(
-    const std::vector<Group>& group,
-    const GPU_Vector<double>& mass,
-    GPU_Vector<double>& velocity_per_atom);
-
-private:
   void parse(const std::vector<std::string>& tokens);
 
   double temperature1_ = 0.0;

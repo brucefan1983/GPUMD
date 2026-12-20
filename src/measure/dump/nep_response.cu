@@ -859,13 +859,13 @@ NEP_Response::compute(Box& box, const GPU_Vector<double>& position, MultiGPU::Pa
   return virial_per_atom_;
 }
 
-static __global__ void sum_response(int n, int stride, const double* response, double* sum)
+static __global__ void sum_response(size_t n, size_t stride, const double* response, double* sum)
 {
   const int components[6] = {0, 1, 2, 3, 5, 7};
   const int tid = threadIdx.x;
   const size_t offset = static_cast<size_t>(components[blockIdx.x]) * stride;
   double value = 0.0;
-  for (int i = tid; i < n; i += blockDim.x)
+  for (size_t i = tid; i < n; i += blockDim.x)
     value += response[offset + i];
 
   __shared__ double partial[1024];

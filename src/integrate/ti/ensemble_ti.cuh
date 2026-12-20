@@ -29,7 +29,7 @@ class Ensemble_TI_Base : public Ensemble_LAN
 {
 protected:
   void initialize_springs(const Atom& atom, const GPU_Vector<double>& thermo, bool automatic);
-  void set_spring_constants();
+  void set_spring_constants(const Atom& atom, bool zero = false);
   void add_spring_force(const Box& box, Atom& atom);
   double get_espring_sum();
   void update_springs();

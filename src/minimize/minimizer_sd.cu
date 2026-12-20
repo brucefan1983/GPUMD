@@ -83,8 +83,8 @@ void Minimizer_SD::compute(
   if (multigpu) {
     evaluate(force, box, atom, position_per_atom, group);
   } else {
-    position_per_atom_temp_.resize(3 * number_of_atoms_);
-    force_per_atom_temp_.resize(3 * number_of_atoms_);
+    position_per_atom_temp_.resize(static_cast<size_t>(number_of_atoms_) * 3);
+    force_per_atom_temp_.resize(static_cast<size_t>(number_of_atoms_) * 3);
     potential_per_atom_temp_.resize(number_of_atoms_);
     force.compute(
       atom.number_of_atoms,

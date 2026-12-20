@@ -34,11 +34,13 @@ def check_shc(path, p):
 
 
 def check_cg(path, p):
-    train, = frames(path / 'train.xyz')
-    exact(train['schema'] == {'species': ('S', 1), 'pos': ('R', 3), 'force': ('R', 3)}
-          and train['data']['species'] == ['Si'] * 3, f'{path}: unexpected coarse-grained beads')
-    header(train, 'energy', 1)
-    header(train, 'virial', 9)
+    samples = list(frames(path / 'train.xyz'))
+    exact(len(samples) == 2, f'{path}: expected two coarse-grained frames')
+    for train in samples:
+        exact(train['schema'] == {'species': ('S', 1), 'pos': ('R', 3), 'force': ('R', 3)}
+              and train['data']['species'] == ['Si'] * 3, f'{path}: unexpected coarse-grained beads')
+        header(train, 'energy', 1)
+        header(train, 'virial', 9)
     count = int((path / 'model.xyz').read_text().splitlines()[0])
     totals = [0] * 4
     for line in (path / 'rc.coord.out').read_text().splitlines():
