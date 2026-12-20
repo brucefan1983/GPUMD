@@ -16,9 +16,6 @@
 CC = nvcc
 CUDA_ARCH=-arch=sm_60
 WARN_FLAGS = -Wall -Wextra
-WARN_FLAGS += -Wnull-dereference -Wformat-security
-WARN_FLAGS += -Wduplicated-cond -Wlogical-op
-WARN_FLAGS += -Wcast-qual -Wvla
 ifdef OS # For Windows with the cl.exe compiler
 CFLAGS = -O3 $(CUDA_ARCH)
 # nvcc supports -MMD only on Linux.
