@@ -27,6 +27,7 @@ constexpr int MAX_ILP_NEIGHBOR_TMD = 6;
 
 struct ILP_Normal_Para {
   float cutoff_sq[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP] = {};
+  float max_cutoff_sq = 0.0f;
   bool tmd[MAX_TYPE_ILP_NEP] = {};
 };
 

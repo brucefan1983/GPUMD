@@ -40,6 +40,7 @@ void ILP_Data::set_cutoffs(int i, int j, double normal_rc, double inter_rc, doub
     PRINT_INPUT_ERROR("ILP normal and interlayer cutoffs must be finite and nonnegative.");
   }
   normal.cutoff_sq[i][j] = float(normal_rc) * float(normal_rc);
+  normal.max_cutoff_sq = std::max(normal.max_cutoff_sq, normal.cutoff_sq[i][j]);
   max_normal_rc_ = std::max(max_normal_rc_, normal_rc);
   rc = std::max(rc, inter_rc);
 }
@@ -260,6 +261,9 @@ static __global__ void filter_ilp_neighbors(
       continue;
     }
     intra.add(i, j, n, dx, dy, dz);
+    if (r2 >= para.max_cutoff_sq) {
+      continue;
+    }
     const int u = type[j];
     if (sublayer[i] != sublayer[j] || (tmd && t != u)) {
       continue;
