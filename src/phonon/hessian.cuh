@@ -30,11 +30,12 @@ class Hessian
 {
 private:
   int cxyz_[3] = {1, 1, 1};
+  bool use_custom_cutoff_ = false;
 
 public:
   double displacement = 0.015;
-  double cutoff = 4.0;
-  double phonon_cutoff = 8.0;
+  double cutoff = 8.0;
+  double phonon_cutoff = 16.0;
 
   void compute(
     Force& force, Box& box, Atom& atom, std::vector<Group>& group, const int replicate_size[3]);
