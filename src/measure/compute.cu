@@ -58,9 +58,14 @@ void Compute::pre_run(
   cpu_group_sum_ave_.resize(number_of_columns, 0.0);
 
   gpu_group_sum_.resize(number_of_columns);
-  gpu_per_atom_x_.resize(atom.number_of_atoms);
-  gpu_per_atom_y_.resize(atom.number_of_atoms);
-  gpu_per_atom_z_.resize(atom.number_of_atoms);
+  const bool need_vector = compute_jp || compute_jk || compute_momentum;
+  if (compute_temperature || need_vector) {
+    gpu_per_atom_x_.resize(atom.number_of_atoms);
+  }
+  if (need_vector) {
+    gpu_per_atom_y_.resize(atom.number_of_atoms);
+    gpu_per_atom_z_.resize(atom.number_of_atoms);
+  }
 
   fid_ = my_fopen("compute.out", "a");
 }
