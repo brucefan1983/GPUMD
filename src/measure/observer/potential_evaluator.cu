@@ -110,8 +110,9 @@ void Potential_Evaluator::prepare_positions(const Force& force, const Box& box, 
 std::unique_ptr<Partition_Evaluation> Potential_Evaluator::compute(
   Force& force, Potential& potential, Box& box, const Atom& atom, const std::vector<Group>& group)
 {
+  const float temperature = static_cast<float>(force.get_temperature());
   if (multigpu_)
-    return std::make_unique<Partition_Evaluation>(force, potential, box, force.get_temperature());
+    return std::make_unique<Partition_Evaluation>(force, potential, box, temperature);
   compute_single_potential(
     potential,
     box,
@@ -121,7 +122,7 @@ std::unique_ptr<Partition_Evaluation> Potential_Evaluator::compute(
     potential_per_atom_,
     force_per_atom_,
     virial_per_atom_,
-    force.get_temperature());
+    temperature);
   return nullptr;
 }
 

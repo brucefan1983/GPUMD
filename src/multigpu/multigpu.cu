@@ -28,6 +28,7 @@ Major contributors:
 #include <climits>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 
 MultiGPU::~MultiGPU() { synchronize(); }
 
@@ -43,9 +44,10 @@ void MultiGPU::synchronize()
 
 static int find_partition_direction(const Box& box)
 {
-  const double area_x = box.pbc_x ? box.get_area(0) : INFINITY;
-  const double area_y = box.pbc_y ? box.get_area(1) : INFINITY;
-  const double area_z = box.pbc_z ? box.get_area(2) : INFINITY;
+  const double infinity = std::numeric_limits<double>::infinity();
+  const double area_x = box.pbc_x ? box.get_area(0) : infinity;
+  const double area_y = box.pbc_y ? box.get_area(1) : infinity;
+  const double area_z = box.pbc_z ? box.get_area(2) : infinity;
   if (area_y <= area_x && area_y <= area_z) {
     return 1;
   }

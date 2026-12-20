@@ -20,8 +20,8 @@ public:
     fraction.resize(n);
     owner.resize(n);
     for (int p = 0; p < gpu.number_of_partitions(); ++p) {
-      lower[p] = INFINITY;
-      upper[p] = -INFINITY;
+      lower[p] = std::numeric_limits<double>::infinity();
+      upper[p] = -std::numeric_limits<double>::infinity();
       const double center = (p + 0.5) / gpu.number_of_partitions();
       for (int id : gpu.partition(p).cpu_global_id) {
         owner[id] = p;

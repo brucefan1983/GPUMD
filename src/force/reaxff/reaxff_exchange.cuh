@@ -114,8 +114,9 @@ struct reaxff::ReaxFFExchange {
   template <typename real>
   struct StateValues {
     using Value = real;
+    using Field = real AtomBondStateT<real>::*;
     AtomBondStateT<real>* state;
-    real AtomBondStateT<real>::* field;
+    Field field;
 
     __device__ real read(int i, int) const { return state[i].*field; }
 

@@ -152,7 +152,7 @@ void Spin_Potential::save_force_snapshot(Atom& atom, int p)
     atom.potential_per_atom.copy_to_device(snapshot.data() + 6 * n);
     atom.virial_per_atom.copy_to_device(snapshot.data() + 7 * n);
   }
-  if (p + 1 == snapshots_->size())
+  if (static_cast<size_t>(p) + 1 == snapshots_->size())
     snapshots_ = nullptr;
 }
 
