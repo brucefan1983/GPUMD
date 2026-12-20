@@ -236,9 +236,6 @@ void ReaxFFEngine<real>::compute(
   compute_nonbonded_and_flush(box, type, position, NN, NL, potential, force, virial);
 }
 
-template class ReaxFFEngine<float>;
-template class ReaxFFEngine<double>;
-
 } // namespace reaxff
 
 namespace
