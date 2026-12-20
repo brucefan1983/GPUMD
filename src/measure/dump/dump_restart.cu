@@ -77,8 +77,6 @@ void Dump_Restart::end_of_step(
   if ((step + 1) % dump_interval_ != 0)
     return;
 
-  FILE* fid = my_fopen("restart.xyz", "w");
-
   const int number_of_atoms = atom.number_of_atoms;
 
   atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
@@ -90,6 +88,7 @@ void Dump_Restart::end_of_step(
     }
   }
 
+  FILE* fid = my_fopen("restart.xyz", "w");
   fprintf(fid, "%d\n", number_of_atoms);
 
   fprintf(

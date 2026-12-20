@@ -57,10 +57,7 @@ public:
     const float* w1[NUM_ELEMENTS];
     const float* b1;
     const float* c_type_pair;
-    const float* w0_pol[10];
-    const float* b0_pol[10];
-    const float* w1_pol[10];
-    const float* b1_pol;
+    int pol_offset = 0;
     const float* q_scaler;
   };
 

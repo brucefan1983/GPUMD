@@ -829,6 +829,7 @@ void Ensemble_MTTK::scale_positions(Atom& atom)
     atom.position_per_atom.data(),
     atom.position_per_atom.data() + n,
     atom.position_per_atom.data() + 2 * n);
+  GPU_CHECK_KERNEL
 }
 
 static __global__ void gpu_nh_v_press(
@@ -887,6 +888,7 @@ void Ensemble_MTTK::nh_v_press(Atom& atom)
     omega_dot_[2][0],
     omega_dot_[2][1],
     omega_dot_[2][2]);
+  GPU_CHECK_KERNEL
 }
 
 void Ensemble_MTTK::initialize_before_first_step(

@@ -95,6 +95,8 @@ NEP_Response::NEP_Response(const char* file_potential, const Atom& atom)
   annmb_.dim = model.layout.dim;
   paramb_.num_types_sq = paramb_.num_types * paramb_.num_types;
   annmb_.num_para = model.layout.number_of_variables;
+  if (is_polarizability())
+    annmb_.pol_offset = model.layout.number_of_variables_ann;
   paramb_.num_c_radial =
     paramb_.num_types_sq * (paramb_.n_max_radial + 1) * (paramb_.basis_size_radial + 1);
 
@@ -140,22 +142,7 @@ void NEP_Response::update_potential(float* parameters)
     pointer += annmb_.num_neurons1;
   }
   annmb_.b1 = pointer;
-  pointer += 1;
-
-  if (is_polarizability()) {
-    for (int t = 0; t < paramb_.num_types; ++t) {
-      annmb_.w0_pol[t] = pointer;
-      pointer += annmb_.num_neurons1 * annmb_.dim;
-      annmb_.b0_pol[t] = pointer;
-      pointer += annmb_.num_neurons1;
-      annmb_.w1_pol[t] = pointer;
-      pointer += annmb_.num_neurons1;
-    }
-    annmb_.b1_pol = pointer;
-    pointer += 1;
-  }
-
-  annmb_.c_type_pair = pointer;
+  annmb_.c_type_pair = pointer + 1 + annmb_.pol_offset;
 }
 
 static __global__ void initialize_properties(
@@ -296,10 +283,10 @@ static __global__ void find_descriptor(
       apply_ann_one_layer(
         annmb.dim,
         annmb.num_neurons1,
-        annmb.w0_pol[t1],
-        annmb.b0_pol[t1],
-        annmb.w1_pol[t1],
-        annmb.b1_pol,
+        annmb.w0[t1] + annmb.pol_offset,
+        annmb.b0[t1] + annmb.pol_offset,
+        annmb.w1[t1] + annmb.pol_offset,
+        annmb.b1 + annmb.pol_offset,
         q,
         F,
         Fp);
