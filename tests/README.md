@@ -67,7 +67,7 @@ The small perturbation of its equilibrium coordinates exercises nonzero forces.
 * External DP/NNAP/WPE builds, NetCDF, PLUMED and physical multi-GPU remain
   opt-in or environment-dependent; skipped tests do not establish coverage.
 * LSQT is stochastic and preliminary; `compute_es`, `compute_extrapolation`
-  positive path (ASI input), `dump_cg`, `dump_shock_nemd`, `electron_stop`,
+  positive path (ASI input), `dump_shock_nemd`, `electron_stop`,
   random force and indenter actions need dedicated valid examples/oracles.
   They are not claimed covered by T10. Revisit when their implementations are
   changed. Ordinary NEP phonon and analytic Hessian paths need a separate

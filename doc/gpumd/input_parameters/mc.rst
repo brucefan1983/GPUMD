@@ -114,7 +114,7 @@ The run stops with an error if ``model.xyz.original`` or ``gcmc_subrun.xyz`` alr
 * Without ``group``, inserted atoms belong to group 0 of every grouping method, so keywords that act on group 0, such as :ref:`fix <kw_fix>` and :ref:`move <kw_move>`, also act on them.
 * The run stops with an error if the trials leave fewer than two atoms.
 * Each sub-run starts from step 0 and appends to the output files. The state of the thermostat and barostat and the averaging windows of the outputs restart in every sub-run.
-* The interval of :ref:`dump_thermo <kw_dump_thermo>`, :ref:`dump_xyz <kw_dump_xyz>`, :ref:`dump_restart <kw_dump_restart>`, :ref:`dump_dipole <kw_dump_dipole>`, :ref:`dump_polarizability <kw_dump_polarizability>`, ``dump_cg``, and :ref:`active <kw_active>` must divide ``md_steps`` or be a multiple of it, and the outputs are then written at the same steps as in a run without ``mc gcmc``.
+* The interval of :ref:`dump_thermo <kw_dump_thermo>`, :ref:`dump_xyz <kw_dump_xyz>`, :ref:`dump_restart <kw_dump_restart>`, :ref:`dump_dipole <kw_dump_dipole>`, :ref:`dump_polarizability <kw_dump_polarizability>`, :ref:`dump_cg <kw_dump_cg>`, and :ref:`active <kw_active>` must divide ``md_steps`` or be a multiple of it, and the outputs are then written at the same steps as in a run without ``mc gcmc``.
   The intervals of :ref:`dump_observer <kw_dump_observer>`, and the product of the sample and output intervals of :ref:`compute <kw_compute>`, must divide ``md_steps``.
   A ``dump_xyz`` filename ending in ``*`` cannot be used.
 

@@ -147,6 +147,7 @@ See :ref:`run.in <run_in>` for command order and how settings apply to successiv
    dump_thermo
    dump_xyz
    dump_beads
+   dump_cg
    dump_netcdf
    dump_restart
    dump_dipole
