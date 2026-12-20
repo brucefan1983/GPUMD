@@ -24,13 +24,16 @@ Major contributors:
 #include "structure.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_vector.cuh"
+#include "utilities/nep_io/nep_model_file.cuh"
 
 #include "least_square.cuh"
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <ctime>
 #include <iostream>
+#include <limits>
 #include <random>
 #include <sstream>
 #include <thread>
@@ -80,10 +83,18 @@ static __global__ void reduce_configuration_gradients(
 
 Fitness::Fitness(Parameters& para, Adam* adam) : optimizer(adam)
 {
+  if (para.prediction == 0) {
+    if (para.L_max < 2) {
+      PRINT_INPUT_ERROR("gnep.in: format_version 1 requires l_max >= 2.");
+    }
+    for (int t = 0; t < para.num_types; ++t) {
+      if (para.rc_angular[t] < 3.0f) {
+        PRINT_INPUT_ERROR("gnep.in: format_version 1 requires angular cutoff >= 3 Angstrom.");
+      }
+    }
+  }
   maximum_epochs = para.epoch;
   number_of_variables = para.number_of_variables;
-  number_of_variables_ann = para.number_of_variables_ann;
-  number_of_variables_descriptor = para.number_of_variables_descriptor;
   lr = para.lr;
   start_lr = para.start_lr;
   stop_lr = para.stop_lr;
@@ -292,6 +303,107 @@ Fitness::~Fitness()
   if (fid_loss_out != NULL) {
     fclose(fid_loss_out);
   }
+}
+
+// GNEP groups descriptor coefficients by basis function, MD by ordered element pair.
+template <typename Visit>
+static void visit_descriptor_indices(const Parameters& para, Visit visit)
+{
+  const int pairs = para.num_types * para.num_types;
+  int offset = para.number_of_variables_ann;
+  for (int size :
+       {(para.n_max_radial + 1) * (para.basis_size_radial + 1),
+        (para.n_max_angular + 1) * (para.basis_size_angular + 1)}) {
+    for (int pair = 0; pair < pairs; ++pair) {
+      for (int k = 0; k < size; ++k) {
+        visit(offset + k * pairs + pair);
+      }
+    }
+    offset += pairs * size;
+  }
+}
+
+static void read_gnep_model(Parameters& para, std::vector<float>& parameters)
+{
+  std::ifstream input("nep.txt");
+  if (!input) {
+    PRINT_INPUT_ERROR("Failed to open nep.txt.");
+  }
+  const auto header = get_tokens(input);
+  if (!header.empty() && (header[0] == "nep5" || header[0] == "nep5_zbl")) {
+    // Existing GNEP checkpoints store the training layout and an unused zero global bias.
+    if (
+      header.size() != para.elements.size() + 2 || header[1] != std::to_string(para.num_types) ||
+      !std::equal(para.elements.begin(), para.elements.end(), header.begin() + 2) ||
+      (header[0] == "nep5_zbl") != para.enable_zbl) {
+      PRINT_INPUT_ERROR("nep.txt: NEP5 header disagrees with gnep.in.");
+    }
+    for (int i = 0; i < (para.enable_zbl ? 6 : 5); ++i) {
+      if (get_tokens(input).empty()) {
+        PRINT_INPUT_ERROR("nep.txt: incomplete NEP5 header.");
+      }
+    }
+    for (int i = 0; i < para.number_of_variables; ++i) {
+      if (i == para.number_of_variables_ann) {
+        float bias;
+        if (!(input >> bias) || bias != 0.0f) {
+          PRINT_INPUT_ERROR("nep.txt: expected zero GNEP global bias.");
+        }
+      }
+      if (!(input >> parameters[i]) || !std::isfinite(parameters[i])) {
+        PRINT_INPUT_ERROR("nep.txt: invalid NEP5 parameter.");
+      }
+    }
+    for (float& scale : para.q_scaler_cpu) {
+      if (!(input >> scale) || !std::isfinite(scale)) {
+        PRINT_INPUT_ERROR("nep.txt: invalid NEP5 q_scaler.");
+      }
+    }
+    return;
+  }
+
+  input.clear();
+  input.seekg(0);
+  NEP_Model_File model;
+  std::string error;
+  if (!model.read(input, error)) {
+    PRINT_INPUT_ERROR(("nep.txt: " + error).c_str());
+  }
+  if (
+    model.name != "nep" || model.elements != para.elements ||
+    model.num_neurons1 != para.num_neurons1 || model.n_max_radial != para.n_max_radial ||
+    model.n_max_angular != para.n_max_angular || model.L_max != para.L_max ||
+    model.layout.dim != para.dim || model.basis_size_radial != para.basis_size_radial ||
+    model.basis_size_angular != para.basis_size_angular ||
+    !std::equal(model.rc_radial.begin(), model.rc_radial.end(), para.rc_radial.begin()) ||
+    !std::equal(model.rc_angular.begin(), model.rc_angular.end(), para.rc_angular.begin())) {
+    PRINT_INPUT_ERROR("nep.txt: model, elements or descriptors disagree with gnep.in.");
+  }
+  if (
+    model.enable_zbl != para.enable_zbl || model.flexible_zbl != para.flexible_zbl ||
+    (model.enable_zbl && !model.flexible_zbl &&
+     (model.zbl_rc_inner != para.zbl_rc_inner || model.zbl_rc_outer != para.zbl_rc_outer ||
+      model.use_typewise_cutoff_zbl != para.use_typewise_cutoff_zbl ||
+      (model.use_typewise_cutoff_zbl &&
+       model.typewise_cutoff_zbl_factor != para.typewise_cutoff_zbl_factor))) ||
+    model.zbl_parameters.size() > para.zbl_para.size() ||
+    !std::equal(model.zbl_parameters.begin(), model.zbl_parameters.end(), para.zbl_para.begin())) {
+    PRINT_INPUT_ERROR("nep.txt: ZBL settings disagree with gnep.in or zbl.in.");
+  }
+  const int weights = model.layout.number_of_variables_ann_1;
+  const float global_bias = model.parameters[model.layout.number_of_variables_ann - 1];
+  for (int t = 0; t < para.num_types; ++t) {
+    float* network = parameters.data() + t * (weights + 1);
+    std::copy_n(model.parameters.data() + t * weights, weights, network);
+    const double bias = global_bias - model.energy_reference[t];
+    if (std::abs(bias) > std::numeric_limits<float>::max()) {
+      PRINT_INPUT_ERROR("nep.txt: energy_reference exceeds the GNEP bias range.");
+    }
+    network[weights] = static_cast<float>(bias);
+  }
+  int index = model.layout.number_of_variables_ann;
+  visit_descriptor_indices(para, [&](int i) { parameters[i] = model.parameters[index++]; });
+  para.q_scaler_cpu = model.q_scaler;
 }
 
 void Fitness::compute(Parameters& para)
@@ -573,34 +685,9 @@ void Fitness::compute(Parameters& para)
       }
     } // end of step loop
   } else {
-    std::ifstream input("nep.txt");
-    if (!input.is_open()) {
-      PRINT_INPUT_ERROR("Failed to open nep.txt.");
-    }
-    std::vector<std::string> tokens;
     std::vector<float> parameters(number_of_variables);
-    tokens = get_tokens(input);
-    int num_lines_to_be_skipped = 5;
-    if (tokens[0] == "nep5_zbl") {
-      num_lines_to_be_skipped = 6;
-    }
-
-    for (int n = 0; n < num_lines_to_be_skipped; ++n) {
-      tokens = get_tokens(input);
-    }
-    for (int n = 0; n < number_of_variables_ann; ++n) {
-      tokens = get_tokens(input);
-      parameters[n] = get_double_from_token(tokens[0], __FILE__, __LINE__);
-    }
-    tokens = get_tokens(input);
-    for (int n = number_of_variables_ann; n < number_of_variables; ++n) {
-      tokens = get_tokens(input);
-      parameters[n] = get_double_from_token(tokens[0], __FILE__, __LINE__);
-    }
-    for (int d = 0; d < para.dim; ++d) {
-      tokens = get_tokens(input);
-      para.q_scaler_cpu[d] = get_double_from_token(tokens[0], __FILE__, __LINE__);
-    }
+    read_gnep_model(para, parameters);
+    CHECK(cudaSetDevice(0));
     para.q_scaler_gpu(0).copy_from_host(para.q_scaler_cpu.data());
     predict(para, parameters.data());
   }
@@ -702,60 +789,66 @@ void Fitness::output(
 
 void Fitness::write_gnep_txt(FILE* fid_gnep, Parameters& para, float* parameters)
 {
-  if (para.enable_zbl) {
-    fprintf(fid_gnep, "nep5_zbl %d ", para.num_types);
-  } else {
-    fprintf(fid_gnep, "nep5 %d ", para.num_types);
+  fprintf(fid_gnep, "nep %d", para.num_types);
+  for (const auto& element : para.elements) {
+    fprintf(fid_gnep, " %s", element.c_str());
   }
-
-  for (int n = 0; n < para.num_types; ++n) {
-    fprintf(fid_gnep, "%s ", para.elements[n].c_str());
-  }
-  fprintf(fid_gnep, "\n");
+  fprintf(fid_gnep, "\nformat_version 1\nmodel nep\n");
   if (para.enable_zbl) {
     if (para.flexible_zbl) {
       fprintf(fid_gnep, "zbl 0 0\n");
     } else if (para.use_typewise_cutoff_zbl) {
       fprintf(
         fid_gnep,
-        "zbl %g %g %g\n",
+        "zbl %.9g %.9g %.9g\n",
         para.zbl_rc_inner,
         para.zbl_rc_outer,
         para.typewise_cutoff_zbl_factor);
     } else {
-      fprintf(fid_gnep, "zbl %g %g\n", para.zbl_rc_inner, para.zbl_rc_outer);
+      fprintf(fid_gnep, "zbl %.9g %.9g\n", para.zbl_rc_inner, para.zbl_rc_outer);
     }
   }
 
-  fprintf(fid_gnep, "cutoff %g %g ", para.rc_radial[0], para.rc_angular[0]);
-  if (para.has_multiple_cutoffs) {
-    for (int n = 1; n < para.num_types; ++n) {
-      fprintf(fid_gnep, "%g %g ", para.rc_radial[n], para.rc_angular[n]);
-    }
+  fprintf(fid_gnep, "cutoff");
+  for (int t = 0; t < (para.has_multiple_cutoffs ? para.num_types : 1); ++t) {
+    fprintf(fid_gnep, " %.9g %.9g", para.rc_radial[t], para.rc_angular[t]);
   }
-  fprintf(fid_gnep, "%d %d\n", max_NN_radial, max_NN_angular);
-
+  fprintf(fid_gnep, " %d %d\n", std::max(1, max_NN_radial), std::max(1, max_NN_angular));
   fprintf(fid_gnep, "n_max %d %d\n", para.n_max_radial, para.n_max_angular);
   fprintf(fid_gnep, "basis_size %d %d\n", para.basis_size_radial, para.basis_size_angular);
   fprintf(fid_gnep, "l_max %d 0 0\n", para.L_max);
+  fprintf(fid_gnep, "ann %d 0\n", para.num_neurons1);
 
-  fprintf(fid_gnep, "ANN %d %d\n", para.num_neurons1, 0);
-  for (int m = 0; m < para.number_of_variables_ann; ++m) {
-    fprintf(fid_gnep, "%15.7e\n", parameters[m]);
+  // GNEP subtracts each element's bias; MD adds its energy reference.
+  const int stride = para.number_of_variables_ann / para.num_types;
+  fprintf(fid_gnep, "energy_reference");
+  for (int t = 0; t < para.num_types; ++t) {
+    fprintf(fid_gnep, " %.17g", -parameters[(t + 1) * stride - 1]);
   }
-  fprintf(fid_gnep, "%15.7e\n", 0.0);
-  for (int m = para.number_of_variables_ann; m < para.number_of_variables; ++m) {
-    fprintf(fid_gnep, "%15.7e\n", parameters[m]);
+  fprintf(fid_gnep, "\n@ parameters %d\n", para.number_of_variables - para.num_types + 1);
+  for (int t = 0; t < para.num_types; ++t) {
+    for (int i = 0; i < stride - 1; ++i) {
+      fprintf(fid_gnep, "%.9g\n", parameters[t * stride + i]);
+    }
   }
+  fprintf(fid_gnep, "0\n"); // Shared output bias.
+  visit_descriptor_indices(para, [&](int i) { fprintf(fid_gnep, "%.9g\n", parameters[i]); });
+
   CHECK(cudaSetDevice(0));
   para.q_scaler_gpu(0).copy_to_host(para.q_scaler_cpu.data());
-  for (const float q_scaler : para.q_scaler_cpu) {
-    fprintf(fid_gnep, "%15.7e\n", q_scaler);
+  fprintf(fid_gnep, "@ q_scaler %d\n", para.dim);
+  for (float scale : para.q_scaler_cpu) {
+    fprintf(fid_gnep, "%.9g\n", scale);
   }
   if (para.flexible_zbl) {
-    for (int d = 0; d < 10 * (para.num_types * (para.num_types + 1) / 2); ++d) {
-      fprintf(fid_gnep, "%15.7e\n", para.zbl_para[d]);
+    const int count = 5 * para.num_types * (para.num_types + 1);
+    fprintf(fid_gnep, "@ zbl_parameters %d\n", count);
+    for (int i = 0; i < count; ++i) {
+      fprintf(fid_gnep, "%.9g\n", para.zbl_para[i]);
     }
+  }
+  if (fflush(fid_gnep) != 0 || ferror(fid_gnep)) {
+    PRINT_INPUT_ERROR("Failed to write GNEP model.");
   }
 }
 

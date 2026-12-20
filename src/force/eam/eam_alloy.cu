@@ -43,8 +43,6 @@ static void compute_lammps_spline(float h, const std::vector<float>& y, std::vec
 {
   const int n = static_cast<int>(y.size());
   out.assign(n, make_float4(0.0f, 0.0f, 0.0f, 0.0f));
-  if (n < 2)
-    return;
 
   // Derivative with respect to the normalized coordinate p = r/h (so dp per grid step = 1)
   std::vector<float> fp(n, 0.0f);

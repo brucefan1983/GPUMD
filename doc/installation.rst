@@ -182,6 +182,18 @@ The default ``lambda_f`` is 2.0.
 * ``seed`` is an optional non-negative integer controlling parameter initialization and data shuffling.
   Without an explicit seed, data shuffling can differ between runs.
 
+GNEP computes each descriptor's range over the entire training set, including all GPUs.
+It uses a scale of one for constant or numerically unresolved channels, which can occur for isolated atoms or symmetric cells.
+The threshold is 64 times single-precision machine epsilon times the larger of one and the maximum absolute descriptor value.
+All other channels use the reciprocal of their range.
+
+GNEP writes :ref:`nep_txt` and periodic model snapshots in ``format_version 1``.
+Use ``potential nep.txt`` in ``run.in`` to run GPUMD directly with the trained model.
+Training requires ``l_max`` from 2 to 8 and an angular cutoff of at least 3 Angstrom for each element.
+For ``prediction 1``, keep the same element order, descriptors, network size and ZBL settings as in training.
+GNEP can still read its older ``nep5`` and ``nep5_zbl`` files for prediction.
+The optimizer restart file ``gnep.restart`` retains its original layout.
+
 Run ``gnep`` from the directory containing the input files, using its full path or adding its directory to ``PATH``.
 GNEP uses all visible GPUs on one node. On CUDA systems, select them with ``CUDA_VISIBLE_DEVICES``, for example::
 

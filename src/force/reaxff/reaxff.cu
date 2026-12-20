@@ -361,9 +361,6 @@ void ReaxFFEngine<real>::compute_partitions(
   }
 }
 
-template class ReaxFFEngine<float>;
-template class ReaxFFEngine<double>;
-
 } // namespace reaxff
 
 namespace

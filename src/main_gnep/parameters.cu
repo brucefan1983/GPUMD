@@ -241,7 +241,16 @@ void Parameters::reduce_and_broadcast_scaler()
   }
 
   for (int d = 0; d < dim; ++d) {
-    q_scaler_cpu[d] = 1.0f / (global_max[d] - global_min[d]);
+    // Use the same float resolution as the Spin NEP scaler. In symmetric
+    // cells the apparent spread can be entirely due to roundoff.
+    const float range = global_max[d] - global_min[d];
+    const float magnitude =
+      std::max(1.0f, std::max(std::abs(global_max[d]), std::abs(global_min[d])));
+    const float resolution = 64.0f * std::numeric_limits<float>::epsilon() * magnitude;
+    if (!std::isfinite(range) || range < 0.0f) {
+      PRINT_INPUT_ERROR("Cannot determine a finite GNEP descriptor range from train.xyz.");
+    }
+    q_scaler_cpu[d] = range <= resolution ? 1.0f : 1.0f / range;
   }
 #endif
 
