@@ -22,6 +22,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_qtb.cuh"
+#include "integrate/ensemble_lan.cuh"
 #include "integrate/langevin_utilities.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -324,20 +325,7 @@ void Ensemble_QTB::apply_qtb_half_step(Atom& atom)
     atom.velocity_per_atom.data() + 2 * number_of_atoms_);
   GPU_CHECK_KERNEL
 
-  gpu_find_momentum<<<4, 1024>>>(
-    number_of_atoms_,
-    atom.mass.data(),
-    atom.velocity_per_atom.data(),
-    atom.velocity_per_atom.data() + number_of_atoms_,
-    atom.velocity_per_atom.data() + 2 * number_of_atoms_);
-  GPU_CHECK_KERNEL
-
-  gpu_correct_momentum<<<(number_of_atoms_ - 1) / 128 + 1, 128>>>(
-    number_of_atoms_,
-    atom.velocity_per_atom.data(),
-    atom.velocity_per_atom.data() + number_of_atoms_,
-    atom.velocity_per_atom.data() + 2 * number_of_atoms_);
-  GPU_CHECK_KERNEL
+  Ensemble_LAN::remove_center_of_mass_velocity(atom.mass, atom.velocity_per_atom);
 }
 
 void Ensemble_QTB::compute1(

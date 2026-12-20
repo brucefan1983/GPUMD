@@ -252,6 +252,7 @@ void Ensemble::velocity_verlet_v(
     atom.force_per_atom.data(),
     atom.force_per_atom.data() + n,
     atom.force_per_atom.data() + 2 * n);
+  GPU_CHECK_KERNEL
 }
 
 void Ensemble::velocity_verlet_x(
@@ -279,6 +280,7 @@ void Ensemble::velocity_verlet_x(
     atom.velocity_per_atom.data(),
     atom.velocity_per_atom.data() + n,
     atom.velocity_per_atom.data() + 2 * n);
+  GPU_CHECK_KERNEL
 }
 
 void Ensemble::velocity_verlet(

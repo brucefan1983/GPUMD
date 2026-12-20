@@ -24,6 +24,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_npt_qtb.cuh"
+#include "integrate/ensemble_lan.cuh"
 #include "integrate/langevin_utilities.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -398,20 +399,7 @@ void Ensemble_NPT_QTB::qtb_apply_half_step(Atom& atom)
     atom.velocity_per_atom.data() + 2 * N);
   GPU_CHECK_KERNEL
 
-  gpu_find_momentum<<<4, 1024>>>(
-    N,
-    atom.mass.data(),
-    atom.velocity_per_atom.data(),
-    atom.velocity_per_atom.data() + N,
-    atom.velocity_per_atom.data() + 2 * N);
-  GPU_CHECK_KERNEL
-
-  gpu_correct_momentum<<<(N - 1) / 128 + 1, 128>>>(
-    N,
-    atom.velocity_per_atom.data(),
-    atom.velocity_per_atom.data() + N,
-    atom.velocity_per_atom.data() + 2 * N);
-  GPU_CHECK_KERNEL
+  Ensemble_LAN::remove_center_of_mass_velocity(atom.mass, atom.velocity_per_atom);
 }
 
 // Integration scheme:
