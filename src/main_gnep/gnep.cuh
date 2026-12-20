@@ -34,13 +34,14 @@ struct GNEP_Data {
   GPU_Vector<float> x12_angular;
   GPU_Vector<float> y12_angular;
   GPU_Vector<float> z12_angular;
-  GPU_Vector<float> descriptors;  // descriptors
-  GPU_Vector<float> Fp;           // gradient of descriptors
-  GPU_Vector<float> Fp2;          // second gradient of descriptors
-  GPU_Vector<float> sum_fxyz;     // Snlm
-  GPU_Vector<float> sum_s2xyz;    // Snlm_xyz
-  GPU_Vector<float> sum_s2xyz123; // Snlm_xyz * xyz
-  GPU_Vector<float> parameters;   // parameters to be optimized
+  GPU_Vector<float> descriptors; // descriptors
+  GPU_Vector<float> Fp;          // gradient of descriptors
+  GPU_Vector<float> sum_fxyz;    // Snlm
+  GPU_Vector<float> hidden;      // tanh activations
+  GPU_Vector<double> direction_s;
+  GPU_Vector<double> direction_q;
+  GPU_Vector<double> gradient_q;
+  GPU_Vector<float> parameters; // parameters to be optimized
 };
 
 struct GNEPDeviceCapacity {

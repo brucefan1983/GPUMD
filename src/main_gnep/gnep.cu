@@ -285,24 +285,16 @@ GNEP::GNEP(Parameters& para, const std::vector<GNEPDeviceCapacity>& capacities)
     data.z12_angular.resize(max_angular_pairs);
     data.descriptors.resize(static_cast<size_t>(max_atoms) * static_cast<size_t>(context->ann.dim));
     data.Fp.resize(static_cast<size_t>(max_atoms) * static_cast<size_t>(context->ann.dim));
-    data.Fp2.resize(
-      static_cast<size_t>(max_training_atoms) * static_cast<size_t>(context->ann.dim) *
-      static_cast<size_t>(context->ann.dim));
-    data.sum_fxyz.resize(
-      static_cast<size_t>(max_atoms) * static_cast<size_t>(paramb.n_max_angular + 1) * NUM_OF_ABC);
-    data.sum_s2xyz.resize(
-      static_cast<size_t>(max_atoms) * static_cast<size_t>(paramb.n_max_angular + 1) * NUM_OF_ABC *
-      3);
-    data.sum_s2xyz123.resize(
-      static_cast<size_t>(max_atoms) * static_cast<size_t>(paramb.n_max_angular + 1) * NUM_OF_ABC *
-      6);
+    const size_t angular_size = static_cast<size_t>(paramb.n_max_angular + 1) * NUM_OF_ABC;
+    data.sum_fxyz.resize(max_atoms * angular_size);
     data.parameters.resize(context->ann.num_para);
-    context->gradients.allocate(
-      max_training_atoms,
-      max_configurations,
-      para.number_of_variables,
-      para.number_of_variables_ann,
-      para.dim);
+    if (!para.prediction) {
+      data.hidden.resize(static_cast<size_t>(max_training_atoms) * para.num_neurons1);
+      data.direction_s.resize(max_training_atoms * angular_size);
+      data.direction_q.resize(static_cast<size_t>(max_training_atoms) * para.dim);
+      data.gradient_q.resize(data.direction_q.size());
+      context->gradients.allocate(max_configurations, para.number_of_variables);
+    }
     contexts.emplace_back(std::move(context));
   }
 }
@@ -324,8 +316,7 @@ void GNEP::update_potential(const float* parameters, ANN& ann)
   ann.c = pointer;
 }
 
-static void __global__
-find_max_min(const int N, const float* g_q, float* g_s_max, float* g_s_min, float* g_q_scaler)
+static void __global__ find_max_min(const int N, const float* g_q, float* g_s_max, float* g_s_min)
 {
   const int tid = threadIdx.x;
   const int bid = blockIdx.x;
@@ -339,7 +330,7 @@ find_max_min(const int N, const float* g_q, float* g_s_max, float* g_s_min, floa
     const int n = round * stride + tid;
     if (n < N) {
       const int m = n + N * bid;
-      float q = g_q[m];
+      const float q = g_q[m];
       if (q > s_max[tid]) {
         s_max[tid] = q;
       }
@@ -363,23 +354,18 @@ find_max_min(const int N, const float* g_q, float* g_s_max, float* g_s_min, floa
   if (tid == 0) {
     g_s_max[bid] = max(g_s_max[bid], s_max[0]);
     g_s_min[bid] = min(g_s_min[bid], s_min[0]);
-    g_q_scaler[bid] = 1.0f / (g_s_max[bid] - g_s_min[bid]);
   }
 }
 
-template <bool IsTraining>
 static __global__ void apply_ann(
   const int N,
-  const GNEP::ParaMB paramb,
   const GNEP::ANN annmb,
   const int* __restrict__ g_type,
   const float* __restrict__ g_descriptors,
   const float* __restrict__ g_q_scaler,
   float* g_pe,
   float* g_Fp,
-  float* g_Fp2 = nullptr,
-  float* g_Fp_wb = nullptr,
-  float* g_E_wb_grad = nullptr)
+  float* hidden)
 {
   int n1 = threadIdx.x + blockIdx.x * blockDim.x;
 
@@ -393,36 +379,17 @@ static __global__ void apply_ann(
     // get energy and energy gradient
     float F = 0.0f, Fp[MAX_DIM] = {0.0f};
 
-    if (IsTraining) {
-      const int type_offset =
-        n1 * annmb.num_ann + type * ((annmb.dim + 2) * annmb.num_neurons1 + 1);
-      const size_t type_offset_2 = static_cast<size_t>(n1) * static_cast<size_t>(annmb.num_ann) *
-                                     static_cast<size_t>(annmb.dim) +
-                                   static_cast<size_t>(type) *
-                                     static_cast<size_t>((annmb.dim + 2) * annmb.num_neurons1 + 1) *
-                                     static_cast<size_t>(annmb.dim);
-      apply_ann_one_layer_w2nd(
-        annmb.dim,
-        annmb.num_neurons1,
-        annmb.w0[type],
-        annmb.b0[type],
-        annmb.w1[type],
-        N,
-        q,
-        F,
-        Fp,
-        &g_Fp2[n1],
-        g_Fp_wb + type_offset_2,
-        g_E_wb_grad + type_offset);
-      for (int d1 = 0; d1 < annmb.dim; ++d1) {
-        for (int d2 = 0; d2 < annmb.dim; ++d2) {
-          g_Fp2[n1 + (d2 + d1 * annmb.dim) * N] *= g_q_scaler[d2];
-        }
-      }
-    } else {
-      one_layer(
-        annmb.dim, annmb.num_neurons1, annmb.w0[type], annmb.b0[type], annmb.w1[type], q, F, Fp);
-    }
+    one_layer(
+      annmb.dim,
+      annmb.num_neurons1,
+      annmb.w0[type],
+      annmb.b0[type],
+      annmb.w1[type],
+      q,
+      F,
+      Fp,
+      N,
+      hidden ? hidden + n1 : nullptr);
     g_pe[n1] = F;
 
     for (int d = 0; d < annmb.dim; ++d) {
@@ -538,953 +505,372 @@ static __global__ void gpu_sum_virial_error(
   }
 }
 
-static __global__ void compute_grad_e_without_neighbor(
-  const int N,
-  const GNEP::ParaMB paramb,
-  const GNEP::ANN annmb,
-  const int* __restrict__ g_Na,
-  const int Nc,
-  const float lambda_e,
-  const int* __restrict__ g_batch_idx,
-  const int* __restrict__ g_type,
-  float* __restrict__ g_E_wb_grad,
-  const float* __restrict__ g_diff_gpu_e,
-  const float* __restrict__ g_weight,
-  double* g_grad_sum)
+namespace
 {
-  int n1 = threadIdx.x + blockIdx.x * blockDim.x;
-  const int w0_index = annmb.dim * annmb.num_neurons1;
-  const int b0_index = w0_index + annmb.num_neurons1;
-  if (n1 >= N)
-    return;
-  int batch_idx = g_batch_idx[n1];
-  g_grad_sum += batch_idx * annmb.num_para;
-  const int Na = g_Na[batch_idx];
-  int t1 = g_type[n1];
-  float weight = g_weight[batch_idx];
-  const float squared_weight = weight * weight;
-  // diff_gpu_e is an error per atom.  The extra 1/Na is therefore the
-  // chain-rule factor for the configuration's mean predicted energy.
-  const float per_Nc_e = g_diff_gpu_e[batch_idx] * squared_weight * 2.0f * lambda_e / Nc / Na;
+struct BatchLoss {
+  int N;
+  const int* Na;
+  const int* batch;
+  const int* type;
+  const int* has_virial;
+  const float* weight;
+  const float* type_weight;
+  const float* force;
+  const float* force_ref;
+  const float* diff_e;
+  const float* diff_v;
+  int configurations;
+  int atoms;
+  int virials;
+  float lambda_e;
+  float lambda_f;
+  float lambda_v;
+  float force_delta;
 
-  int t1_net_index = t1 * ((annmb.dim + 2) * annmb.num_neurons1 + 1);
-  int n1_net_index = n1 * annmb.num_ann + t1_net_index;
-
-  float* e_wb_grad = g_E_wb_grad + n1_net_index;
-
-  for (int j = 0; j < annmb.num_neurons1; ++j) {
-    for (int d = 0; d < annmb.dim; ++d) {
-      float grad_w0_sum = per_Nc_e * e_wb_grad[j * annmb.dim + d];
-      atomicAdd(&g_grad_sum[t1_net_index + j * annmb.dim + d], grad_w0_sum);
-    }
-    float grad_w1_sum = e_wb_grad[b0_index + j] * per_Nc_e;
-    float grad_b0_sum = e_wb_grad[w0_index + j] * per_Nc_e;
-    atomicAdd(&g_grad_sum[t1_net_index + b0_index + j], grad_w1_sum);
-    atomicAdd(&g_grad_sum[t1_net_index + w0_index + j], grad_b0_sum);
+  __device__ float energy_factor(int c) const
+  {
+    const float w2 = weight[c] * weight[c];
+    return diff_e[c] * w2 * 2.0f * lambda_e / configurations / Na[c];
   }
-  float e_b1_n1 =
-    e_wb_grad[annmb.num_neurons1 * annmb.dim + annmb.num_neurons1 + annmb.num_neurons1] * per_Nc_e;
-  atomicAdd(
-    &g_grad_sum
-      [t1_net_index + annmb.num_neurons1 * annmb.dim + annmb.num_neurons1 + annmb.num_neurons1],
-    e_b1_n1);
-}
 
-static __global__ void compute_grad_radial_NM(
-  const int N,
-  const int M,
-  const int* __restrict__ g_NN,
-  const int* __restrict__ g_NL,
-  const int* __restrict__ g_NN_ang,
-  const int* __restrict__ g_NL_ang,
-  const GNEP::ParaMB paramb,
-  const GNEP::ANN annmb,
-  const int* __restrict__ g_Na,
-  const int Nc,
-  const int N_global,
-  const float lambda_e,
-  const float lambda_f,
-  const float lambda_v,
-  const int virial_nums,
-  const int* __restrict__ g_has_virial,
-  const float* __restrict__ g_type_weight,
-  const float force_delta,
-  const int* __restrict__ g_batch_idx,
-  const int* __restrict__ g_type,
-  const float* __restrict__ g_x12,
-  const float* __restrict__ g_y12,
-  const float* __restrict__ g_z12,
-  const float* __restrict__ g_x12_ang,
-  const float* __restrict__ g_y12_ang,
-  const float* __restrict__ g_z12_ang,
-  const float* __restrict__ g_Fp,
-  const float* __restrict__ g_Fp2,
-  const float* __restrict__ g_sum_fxyz,
-  float* __restrict__ g_E_wb_grad,
-  const float* __restrict__ g_diff_gpu_e,
-  const float* __restrict__ g_diff_gpu_v,
-  const float* __restrict__ g_fx_ref,
-  const float* __restrict__ g_fy_ref,
-  const float* __restrict__ g_fz_ref,
-  const float* __restrict__ g_weight,
-  const float* __restrict__ g_fx,
-  const float* __restrict__ g_fy,
-  const float* __restrict__ g_fz,
-  const float* __restrict__ g_q_scaler,
-  const float* __restrict__ g_ep_wb,
-  double* g_grad_sum)
+  __device__ void force_error(int i, float* error) const
+  {
+    float w = type_weight[type[i]];
+    if (force_delta > 0.0f) {
+      const float x = force_ref[i], y = force_ref[i + N], z = force_ref[i + 2 * N];
+      w *= sqrt(force_delta / (force_delta + sqrt(x * x + y * y + z * z)));
+    }
+    for (int d = 0; d < 3; ++d) {
+      const int index = i + d * N;
+      error[d] = (force[index] - force_ref[index]) * (w * w);
+    }
+  }
+};
+
+struct Neighbors {
+  const int* count;
+  const int* list;
+  const float* x;
+  const float* y;
+  const float* z;
+};
+
+// D is the directional derivative along dL/df_ij. A directed pair contributes
+// +f_ij to i, -f_ij to j and the negative outer product to the virial (xx yy zz xy yz zx).
+struct Pair {
+  int type_pair;
+  float r[3];
+  float distance;
+  float fn[MAX_NUM_N];
+  float fnp[MAX_NUM_N];
+  double direction[3];
+  float df[3], dv[6];
+
+  __device__ void load(
+    int i,
+    int index,
+    const Neighbors& neighbors,
+    const BatchLoss& loss,
+    const GNEP::ParaMB& p,
+    bool angular)
+  {
+    const int j = neighbors.list[index];
+    const int a = loss.type[i], b = loss.type[j];
+    type_pair = a * p.num_types + b + (angular ? p.num_c_radial : 0);
+    r[0] = neighbors.x[index];
+    r[1] = neighbors.y[index];
+    r[2] = neighbors.z[index];
+    distance = sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+    const float* cutoff = angular ? p.rc_angular : p.rc_radial;
+    const float rc = (cutoff[a] + cutoff[b]) * 0.5f;
+    float fc, fcp;
+    find_fc_and_fcp(rc, 1.0f / rc, distance, fc, fcp);
+    find_fn_and_fnp(
+      angular ? p.basis_size_angular : p.basis_size_radial, 1.0f / rc, distance, fc, fcp, fn, fnp);
+
+    const int c = loss.batch[i];
+    const float w2 = loss.weight[c] * loss.weight[c];
+    const float force_factor = w2 * 2.0f * loss.lambda_f / 3 / loss.atoms;
+    const float virial_factor = loss.has_virial[c] && loss.virials > 0
+                                  ? w2 * 2.0f * loss.lambda_v / loss.virials / loss.Na[c]
+                                  : 0.0f;
+    const float* v = loss.diff_v + 6 * c;
+    float fi[3], fj[3];
+    loss.force_error(i, fi);
+    loss.force_error(j, fj);
+    for (int d = 0; d < 3; ++d) {
+      df[d] = force_factor * (fi[d] - fj[d]);
+      dv[d] = virial_factor * v[d];
+      dv[d + 3] = virial_factor * v[d + 3];
+      const int prev = (d + 2) % 3;
+      direction[d] =
+        df[d] - double(virial_factor) * (double(v[d]) * r[d] + double(v[prev + 3]) * r[prev]);
+    }
+  }
+
+  __device__ double project(const float* v) const
+  {
+    return direction[0] * v[0] + direction[1] * v[1] + direction[2] * v[2];
+  }
+};
+
+// Accumulate Dq once per atom and radial channel, including the angular moments
+// DS needed for the product rule when differentiating q_l = sum_m C_lm S_lm^2.
+template <bool Angular>
+static __global__ void descriptor_direction(
+  BatchLoss loss,
+  Neighbors neighbors,
+  GNEP::ParaMB p,
+  GNEP::ANN ann,
+  const float* sum_s,
+  double* direction_s,
+  double* direction_q)
 {
-  int NM = N * M;
-  int Idx = threadIdx.x + blockIdx.x * blockDim.x;
-  const int w0_index = annmb.dim * annmb.num_neurons1;
-  const int b0_index = w0_index + annmb.num_neurons1;
-  if (Idx >= NM)
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= loss.N) {
     return;
-  int n1 = Idx / M;
-  int i1 = Idx % M;
-  int neighbor_number = g_NN[n1];
-  int neighbor_number_ang = g_NN_ang[n1];
-  int batch_idx = g_batch_idx[n1];
-  g_grad_sum += batch_idx * annmb.num_para;
-  int Na = g_Na[batch_idx];
-  bool no_neighbor_isolated_atom = ((Na == 1) && neighbor_number == 0);
-  if (i1 >= neighbor_number && !no_neighbor_isolated_atom)
-    return;
-  int t1 = g_type[n1];
-  float weight = g_weight[batch_idx];
-  const float squared_weight = weight * weight;
-  // These are the complete loss-gradient prefactors: lambda_e is applied here
-  // and must not be applied again during host reduction.  The 1/Na below is a
-  // different factor--the chain rule for the mean configuration energy--
-  // because E_wb_grad stores derivatives of individual atomic energies.
-  // Nc is global across all shards, while Na is configuration-specific.
-  const float per_Nc_e = g_diff_gpu_e[batch_idx] * squared_weight * 2.0f * lambda_e / Nc / Na;
-
-  int t1_net_index = t1 * ((annmb.dim + 2) * annmb.num_neurons1 + 1);
-  int n1_net_index = n1 * annmb.num_ann + t1_net_index;
-  const size_t n1_net_index_wb =
-    static_cast<size_t>(n1) * static_cast<size_t>(annmb.num_ann) * static_cast<size_t>(annmb.dim) +
-    static_cast<size_t>(t1_net_index) * static_cast<size_t>(annmb.dim);
-  float* e_wb_grad = g_E_wb_grad + n1_net_index;
-  float grad_w0_sum, grad_w1_sum, grad_b0_sum;
-  if (no_neighbor_isolated_atom) {
-    if (i1 == 0) {
-      for (int j = 0; j < annmb.num_neurons1; ++j) {
-        for (int d = 0; d < annmb.dim; ++d) {
-          grad_w0_sum = per_Nc_e * e_wb_grad[j * annmb.dim + d];
-          atomicAdd(&g_grad_sum[t1_net_index + j * annmb.dim + d], grad_w0_sum);
-        }
-        grad_w1_sum = e_wb_grad[b0_index + j] * per_Nc_e;
-        grad_b0_sum = e_wb_grad[w0_index + j] * per_Nc_e;
-        atomicAdd(&g_grad_sum[t1_net_index + b0_index + j], grad_w1_sum);
-        atomicAdd(&g_grad_sum[t1_net_index + w0_index + j], grad_b0_sum);
+  }
+  const int n = blockIdx.y;
+  const int basis = (Angular ? p.basis_size_angular : p.basis_size_radial) + 1;
+  double ds[NUM_OF_ABC] = {};
+  double dq = 0.0;
+  for (int j = 0; j < neighbors.count[i]; ++j) {
+    Pair pair;
+    pair.load(i, j * loss.N + i, neighbors, loss, p, Angular);
+    float gn = 0.0f, gnp = 0.0f;
+    for (int k = 0; k < basis; ++k) {
+      const float c = ann.c[(n * basis + k) * p.num_types_sq + pair.type_pair];
+      if (Angular) {
+        gn += pair.fn[k] * c;
       }
-      float e_b1_n1 =
-        e_wb_grad[annmb.num_neurons1 * annmb.dim + annmb.num_neurons1 + annmb.num_neurons1] *
-        per_Nc_e;
-      atomicAdd(
-        &g_grad_sum
-          [t1_net_index + annmb.num_neurons1 * annmb.dim + annmb.num_neurons1 + annmb.num_neurons1],
-        e_b1_n1);
+      gnp += pair.fnp[k] * c;
+    }
+    if (Angular) {
+      float s[NUM_OF_ABC], grad_s[3 * NUM_OF_ABC];
+      calculate_s_i1(p.L_max, pair.distance, pair.r, gn, gnp, s, grad_s);
+      for (int m = 0; m < p.L_max * (p.L_max + 2); ++m) {
+        ds[m] += pair.project(grad_s + 3 * m);
+      }
+    } else {
+      dq += gnp * pair.project(pair.r) / pair.distance;
+    }
+  }
+  if (Angular) {
+    for (int l = 1; l <= p.L_max; ++l) {
+      const int d = p.n_max_radial + 1 + (l - 1) * (p.n_max_angular + 1) + n;
+      dq = 0.0;
+      for (int m = l * l - 1; m < l * (l + 2); ++m) {
+        const int index = (n * NUM_OF_ABC + m) * loss.N + i;
+        direction_s[index] = ds[m];
+        dq += (m == l * l - 1 ? 2.0 : 4.0) * C3B[m] * sum_s[index] * ds[m];
+      }
+      direction_q[d * loss.N + i] = dq;
     }
   } else {
-    // lambda_f and lambda_v are likewise applied exactly once here. Eq. (11)
-    // averages force errors over every atom in the global batch.
-    // The configuration still selects its residual weights, but it must not
-    // introduce a separate 1/(Nc*Na) normalization.
-    const float force_factor = squared_weight * 2.0f * lambda_f / 3 / N_global;
-    const float per_Nc_v =
-      ((g_has_virial[batch_idx] && virial_nums > 0)
-         ? squared_weight * 2.0f * lambda_v / virial_nums / Na
-         : 0.0f);
-
-    float fx_ref_n1 = g_fx_ref[n1];
-    float fy_ref_n1 = g_fy_ref[n1];
-    float fz_ref_n1 = g_fz_ref[n1];
-    float dx_n1 = g_fx[n1] - fx_ref_n1;
-    float dy_n1 = g_fy[n1] - fy_ref_n1;
-    float dz_n1 = g_fz[n1] - fz_ref_n1;
-    float type_weight = g_type_weight[g_type[n1]];
-    if (force_delta > 0.0f) {
-      float force_magnitude =
-        sqrt(fx_ref_n1 * fx_ref_n1 + fy_ref_n1 * fy_ref_n1 + fz_ref_n1 * fz_ref_n1);
-      type_weight *= sqrt(force_delta / (force_delta + force_magnitude));
-    }
-    // The reported force loss squares the effective type/force-delta weight.
-    type_weight *= type_weight;
-    dx_n1 *= type_weight;
-    dy_n1 *= type_weight;
-    dz_n1 *= type_weight;
-
-    const float diff[6] = {
-      g_diff_gpu_v[batch_idx * 6 + 0] * per_Nc_v,
-      g_diff_gpu_v[batch_idx * 6 + 1] * per_Nc_v,
-      g_diff_gpu_v[batch_idx * 6 + 2] * per_Nc_v,
-      g_diff_gpu_v[batch_idx * 6 + 3] * per_Nc_v,
-      g_diff_gpu_v[batch_idx * 6 + 4] * per_Nc_v,
-      g_diff_gpu_v[batch_idx * 6 + 5] * per_Nc_v};
-
-    int index = i1 * N + n1;
-    int n2 = g_NL[index];
-    int t2 = g_type[n2];
-    int type_base = t1 * paramb.num_types + t2;
-    float fx_ref_n2 = g_fx_ref[n2];
-    float fy_ref_n2 = g_fy_ref[n2];
-    float fz_ref_n2 = g_fz_ref[n2];
-    float dx_n2 = g_fx[n2] - fx_ref_n2;
-    float dy_n2 = g_fy[n2] - fy_ref_n2;
-    float dz_n2 = g_fz[n2] - fz_ref_n2;
-    float type_weight_n2 = g_type_weight[g_type[n2]];
-    if (force_delta > 0.0f) {
-      float force_magnitude =
-        sqrt(fx_ref_n2 * fx_ref_n2 + fy_ref_n2 * fy_ref_n2 + fz_ref_n2 * fz_ref_n2);
-      type_weight_n2 *= sqrt(force_delta / (force_delta + force_magnitude));
-    }
-    type_weight_n2 *= type_weight_n2;
-    dx_n2 *= type_weight_n2;
-    dy_n2 *= type_weight_n2;
-    dz_n2 *= type_weight_n2;
-    const float dx_diff = force_factor * (dx_n1 - dx_n2);
-    const float dy_diff = force_factor * (dy_n1 - dy_n2);
-    const float dz_diff = force_factor * (dz_n1 - dz_n2);
-    float r12[3] = {g_x12[index], g_y12[index], g_z12[index]};
-    float d12 = sqrt(r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2]);
-    float d12inv = 1.0f / d12;
-    float fc12, fcp12;
-    float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
-    float rcinv = 1.0f / rc;
-    find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
-    float fn12[MAX_NUM_N];
-    float fnp12[MAX_NUM_N];
-    find_fn_and_fnp(paramb.basis_size_radial, rcinv, d12, fc12, fcp12, fn12, fnp12);
-    float tmp_xyz[3] = {d12inv * r12[0], d12inv * r12[1], d12inv * r12[2]};
-    float tmp_xyz_123[6] = {
-      tmp_xyz[0] * r12[0], // xx
-      tmp_xyz[1] * r12[1], // yy
-      tmp_xyz[2] * r12[2], // zz
-      tmp_xyz[1] * r12[0], // xy
-      tmp_xyz[2] * r12[1], // yz
-      tmp_xyz[0] * r12[2]  // zx
-    };
-    // Cache gnp12 values to avoid recomputation, but compute feat_* on-the-fly to reduce register
-    // pressure
-    float gnp12_cache[MAX_NUM_N];
-
-    int n_base, c_index, grad_c_index;
-    float gnp12, gFp_val, fp_xyz[3], fp_xyz_123[6], qp_c_tmp[3], grad_c_sum;
-    int n2_tmp, t2_tmp, ln;
-    float E2, q_c_scaler, q_c_ang, q_c_scaler_ang;
-    for (int n = 0; n <= paramb.n_max_radial; ++n) {
-      n_base = n * (paramb.basis_size_radial + 1);
-      gnp12 = 0.0f;
-      gFp_val = g_Fp[n1 + n * N];
-      // E'(n) * ∂d_ij/∂α_ij
-      fp_xyz[0] = gFp_val * tmp_xyz[0];
-      fp_xyz[1] = gFp_val * tmp_xyz[1];
-      fp_xyz[2] = gFp_val * tmp_xyz[2];
-      // E'(n) * ∂d_ij/∂α_ij * α_ij
-      fp_xyz_123[0] = gFp_val * tmp_xyz_123[0];
-      fp_xyz_123[1] = gFp_val * tmp_xyz_123[1];
-      fp_xyz_123[2] = gFp_val * tmp_xyz_123[2];
-      fp_xyz_123[3] = gFp_val * tmp_xyz_123[3];
-      fp_xyz_123[4] = gFp_val * tmp_xyz_123[4];
-      fp_xyz_123[5] = gFp_val * tmp_xyz_123[5];
-
-      for (int k = 0; k <= paramb.basis_size_radial; ++k) {
-        c_index = (n_base + k) * paramb.num_types_sq + type_base;
-        gnp12 += fnp12[k] * annmb.c[c_index];
-        // E'(n) * Q'_{nk}(i,j) * ∂d_ij/∂α_ij
-        qp_c_tmp[0] = fnp12[k] * fp_xyz[0];
-        qp_c_tmp[1] = fnp12[k] * fp_xyz[1];
-        qp_c_tmp[2] = fnp12[k] * fp_xyz[2];
-        grad_c_index = c_index + annmb.num_ann;
-        grad_c_sum = qp_c_tmp[0] * dx_diff + qp_c_tmp[1] * dy_diff + qp_c_tmp[2] * dz_diff;
-        // if (!no_neighbor_isolated_atom) {
-        grad_c_sum += per_Nc_e * g_Fp[n1 + n * N] * fn12[k];
-        // }
-        grad_c_sum -=
-          fnp12[k] * (fp_xyz_123[0] * diff[0] + fp_xyz_123[1] * diff[1] + fp_xyz_123[2] * diff[2] +
-                      fp_xyz_123[3] * diff[3] + fp_xyz_123[4] * diff[4] + fp_xyz_123[5] * diff[5]);
-        atomicAdd(&g_grad_sum[grad_c_index], grad_c_sum);
-      }
-
-      gnp12_cache[n] = gnp12;
-    }
-
-    // Original loop order: n -> k -> j (neighbor)
-    // Optimized loop order: j (neighbor) -> n -> k
-    // This avoids recomputing d12, rc, rcinv, fc12, fn12 for same neighbor across different (n,k)
-    for (int j = 0; j < neighbor_number; ++j) {
-      index = j * N + n1;
-      n2_tmp = g_NL[index];
-      t2_tmp = g_type[n2_tmp];
-      float r12_tmp[3] = {g_x12[index], g_y12[index], g_z12[index]};
-      d12 = sqrt(r12_tmp[0] * r12_tmp[0] + r12_tmp[1] * r12_tmp[1] + r12_tmp[2] * r12_tmp[2]);
-      rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2_tmp]) * 0.5f;
-      rcinv = 1.0f / rc;
-      find_fc(rc, rcinv, d12, fc12);
-      find_fn(paramb.basis_size_radial, rcinv, d12, fc12, fn12);
-
-      for (int n = 0; n <= paramb.n_max_radial; ++n) {
-        float feat_xyz_sum[3] = {0.0f};
-        float feat_123_sum[6] = {0.0f};
-        n_base = n * (paramb.basis_size_radial + 1);
-        for (int m = 0; m <= paramb.n_max_radial; ++m) {
-          E2 = g_Fp2[n1 + (m + n * annmb.dim) * N];
-          // Compute feat_* on-the-fly using cached gnp12
-          float feat_x_m = gnp12_cache[m] * tmp_xyz[0];
-          float feat_y_m = gnp12_cache[m] * tmp_xyz[1];
-          float feat_z_m = gnp12_cache[m] * tmp_xyz[2];
-          feat_xyz_sum[0] += feat_x_m * E2;
-          feat_xyz_sum[1] += feat_y_m * E2;
-          feat_xyz_sum[2] += feat_z_m * E2;
-          feat_123_sum[0] += feat_x_m * r12[0] * E2;
-          feat_123_sum[1] += feat_y_m * r12[1] * E2;
-          feat_123_sum[2] += feat_z_m * r12[2] * E2;
-          feat_123_sum[3] += feat_y_m * r12[0] * E2;
-          feat_123_sum[4] += feat_z_m * r12[1] * E2;
-          feat_123_sum[5] += feat_x_m * r12[2] * E2;
-        }
-        for (int k = 0; k <= paramb.basis_size_radial; ++k) {
-          q_c_scaler = fn12[k] * g_q_scaler[n];
-          grad_c_sum = q_c_scaler * (feat_xyz_sum[0] * dx_diff + feat_xyz_sum[1] * dy_diff +
-                                     feat_xyz_sum[2] * dz_diff);
-          grad_c_sum -= q_c_scaler * (feat_123_sum[0] * diff[0] + feat_123_sum[1] * diff[1] +
-                                      feat_123_sum[2] * diff[2] + feat_123_sum[3] * diff[3] +
-                                      feat_123_sum[4] * diff[4] + feat_123_sum[5] * diff[5]);
-
-          type_base = t1 * paramb.num_types + t2_tmp;
-          c_index = (n_base + k) * paramb.num_types_sq + type_base;
-          grad_c_index = c_index + annmb.num_ann;
-          atomicAdd(&g_grad_sum[grad_c_index], grad_c_sum);
-        }
-      }
-    }
-    // Hoist angular neighbor loop outside similar to radial case
-    if (neighbor_number_ang > 0) {
-      for (int ia = 0; ia < neighbor_number_ang; ++ia) {
-        // Compute geometric quantities once per angular neighbor
-        index = ia * N + n1;
-        n2_tmp = g_NL_ang[index];
-        t2_tmp = g_type[n2_tmp];
-        float r12_tmp[3] = {g_x12_ang[index], g_y12_ang[index], g_z12_ang[index]};
-        d12 = sqrt(r12_tmp[0] * r12_tmp[0] + r12_tmp[1] * r12_tmp[1] + r12_tmp[2] * r12_tmp[2]);
-        rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2_tmp]) * 0.5f;
-        rcinv = 1.0f / rc;
-        find_fc(rc, rcinv, d12, fc12);
-        find_fn(paramb.basis_size_angular, rcinv, d12, fc12, fn12);
-
-        for (int na = 0; na <= paramb.n_max_angular; ++na) {
-          n_base = na * (paramb.basis_size_angular + 1);
-          for (int ka = 0; ka <= paramb.basis_size_angular; ++ka) {
-            float f_c_n1[3] = {0.0f};
-            float v_c_n1[6] = {0.0f};
-            for (int l = 0; l < paramb.L_max; ++l) {
-              float feat_xyz_sum[3] = {0.0f};
-              float feat_123_sum[6] = {0.0f};
-              ln = l * (paramb.n_max_angular + 1) + na;
-              for (int ma = 0; ma <= paramb.n_max_radial; ++ma) {
-                E2 = g_Fp2
-                  [n1 + (ma + (paramb.n_max_radial + 1 + ln) * annmb.dim) *
-                          N]; // g_Fp2[n1 + (d2 + d1 * annmb.dim) * N]
-                // Compute feat_* on-the-fly using cached gnp12
-                float feat_x_ma = gnp12_cache[ma] * tmp_xyz[0];
-                float feat_y_ma = gnp12_cache[ma] * tmp_xyz[1];
-                float feat_z_ma = gnp12_cache[ma] * tmp_xyz[2];
-                feat_xyz_sum[0] += feat_x_ma * E2;
-                feat_xyz_sum[1] += feat_y_ma * E2;
-                feat_xyz_sum[2] += feat_z_ma * E2;
-                feat_123_sum[0] += feat_x_ma * r12[0] * E2;
-                feat_123_sum[1] += feat_y_ma * r12[1] * E2;
-                feat_123_sum[2] += feat_z_ma * r12[2] * E2;
-                feat_123_sum[3] += feat_y_ma * r12[0] * E2;
-                feat_123_sum[4] += feat_z_ma * r12[1] * E2;
-                feat_123_sum[5] += feat_x_ma * r12[2] * E2;
-              }
-              accumulate_qc(
-                N,
-                l + 1,
-                na,
-                paramb.n_max_angular + 1,
-                paramb.basis_size_angular + 1,
-                d12,
-                r12_tmp,
-                fn12[ka],
-                &g_sum_fxyz[n1],
-                &q_c_ang);
-              q_c_scaler_ang = q_c_ang * g_q_scaler[paramb.n_max_radial + 1 + ln];
-              f_c_n1[0] += feat_xyz_sum[0] * q_c_scaler_ang;
-              f_c_n1[1] += feat_xyz_sum[1] * q_c_scaler_ang;
-              f_c_n1[2] += feat_xyz_sum[2] * q_c_scaler_ang;
-              v_c_n1[0] += feat_123_sum[0] * q_c_scaler_ang;
-              v_c_n1[1] += feat_123_sum[1] * q_c_scaler_ang;
-              v_c_n1[2] += feat_123_sum[2] * q_c_scaler_ang;
-              v_c_n1[3] += feat_123_sum[3] * q_c_scaler_ang;
-              v_c_n1[4] += feat_123_sum[4] * q_c_scaler_ang;
-              v_c_n1[5] += feat_123_sum[5] * q_c_scaler_ang;
-            }
-            grad_c_sum =
-              f_c_n1[0] * dx_diff + f_c_n1[1] * dy_diff + f_c_n1[2] * dz_diff; // grad_c_sum_3b
-            grad_c_sum -= v_c_n1[0] * diff[0] + v_c_n1[1] * diff[1] + v_c_n1[2] * diff[2] +
-                          v_c_n1[3] * diff[3] + v_c_n1[4] * diff[4] + v_c_n1[5] * diff[5];
-
-            type_base = t1 * paramb.num_types + t2_tmp + paramb.num_c_radial;
-            c_index = (n_base + ka) * paramb.num_types_sq + type_base;
-            grad_c_index = c_index + annmb.num_ann;
-            atomicAdd(&g_grad_sum[grad_c_index], grad_c_sum);
-          }
-        }
-      }
-    }
-    size_t w0_index_dim, w1_index_dim, b0_index_dim;
-    float scale, g_ep_w1b, g_ep_wb0, g_ep_w0b;
-    for (int j = 0; j < annmb.num_neurons1; ++j) {
-      float sum_dfeat_w1b0[6] = {0.0f};
-      float sum_dfeat_w1b0_v[12] = {0.0f};
-      for (int d = 0; d < annmb.dim; ++d) {
-        float sum_dfeat_w0[3] = {0.0f};
-        float sum_dfeat_w0_v[6] = {0.0f};
-        if (d <= paramb.n_max_radial) {
-          scale = g_q_scaler[d];
-          // Compute dfeat_scaler on-the-fly using cached gnp12
-          float feat_x_d = gnp12_cache[d] * tmp_xyz[0];
-          float feat_y_d = gnp12_cache[d] * tmp_xyz[1];
-          float feat_z_d = gnp12_cache[d] * tmp_xyz[2];
-          float dfeat_scaler[3] = {feat_x_d * scale, feat_y_d * scale, feat_z_d * scale};
-          float dfeat_scaler_v[6] = {
-            feat_x_d * r12[0] * scale,
-            feat_y_d * r12[1] * scale,
-            feat_z_d * r12[2] * scale,
-            feat_y_d * r12[0] * scale,
-            feat_z_d * r12[1] * scale,
-            feat_x_d * r12[2] * scale};
-          w1_index_dim = n1_net_index_wb + (b0_index + j) * annmb.dim +
-                         d; //(N_neu * N_des + N_neu + j) * N_des + n
-          b0_index_dim =
-            n1_net_index_wb + (w0_index + j) * annmb.dim + d; //(N_neu * N_des + j) * N_des + n
-          g_ep_w1b = g_ep_wb[w1_index_dim];
-          g_ep_wb0 = g_ep_wb[b0_index_dim];
-          sum_dfeat_w1b0[0] += dfeat_scaler[0] * g_ep_w1b;
-          sum_dfeat_w1b0[1] += dfeat_scaler[1] * g_ep_w1b;
-          sum_dfeat_w1b0[2] += dfeat_scaler[2] * g_ep_w1b;
-          sum_dfeat_w1b0[3] += dfeat_scaler[0] * g_ep_wb0;
-          sum_dfeat_w1b0[4] += dfeat_scaler[1] * g_ep_wb0;
-          sum_dfeat_w1b0[5] += dfeat_scaler[2] * g_ep_wb0;
-          sum_dfeat_w1b0_v[0] += dfeat_scaler_v[0] * g_ep_w1b;
-          sum_dfeat_w1b0_v[1] += dfeat_scaler_v[1] * g_ep_w1b;
-          sum_dfeat_w1b0_v[2] += dfeat_scaler_v[2] * g_ep_w1b;
-          sum_dfeat_w1b0_v[3] += dfeat_scaler_v[3] * g_ep_w1b;
-          sum_dfeat_w1b0_v[4] += dfeat_scaler_v[4] * g_ep_w1b;
-          sum_dfeat_w1b0_v[5] += dfeat_scaler_v[5] * g_ep_w1b;
-          sum_dfeat_w1b0_v[6] += dfeat_scaler_v[0] * g_ep_wb0;
-          sum_dfeat_w1b0_v[7] += dfeat_scaler_v[1] * g_ep_wb0;
-          sum_dfeat_w1b0_v[8] += dfeat_scaler_v[2] * g_ep_wb0;
-          sum_dfeat_w1b0_v[9] += dfeat_scaler_v[3] * g_ep_wb0;
-          sum_dfeat_w1b0_v[10] += dfeat_scaler_v[4] * g_ep_wb0;
-          sum_dfeat_w1b0_v[11] += dfeat_scaler_v[5] * g_ep_wb0;
-        }
-        for (int m = 0; m <= paramb.n_max_radial; ++m) {
-          scale = g_q_scaler[m];
-          w0_index_dim = n1_net_index_wb + (j * annmb.dim + d) * annmb.dim + m;
-          g_ep_w0b = g_ep_wb[w0_index_dim];
-          // Compute feat_* on-the-fly using cached gnp12
-          float feat_x_m = gnp12_cache[m] * tmp_xyz[0];
-          float feat_y_m = gnp12_cache[m] * tmp_xyz[1];
-          float feat_z_m = gnp12_cache[m] * tmp_xyz[2];
-          sum_dfeat_w0[0] += feat_x_m * scale * g_ep_w0b;
-          sum_dfeat_w0[1] += feat_y_m * scale * g_ep_w0b;
-          sum_dfeat_w0[2] += feat_z_m * scale * g_ep_w0b;
-          sum_dfeat_w0_v[0] += feat_x_m * r12[0] * scale * g_ep_w0b;
-          sum_dfeat_w0_v[1] += feat_y_m * r12[1] * scale * g_ep_w0b;
-          sum_dfeat_w0_v[2] += feat_z_m * r12[2] * scale * g_ep_w0b;
-          sum_dfeat_w0_v[3] += feat_y_m * r12[0] * scale * g_ep_w0b;
-          sum_dfeat_w0_v[4] += feat_z_m * r12[1] * scale * g_ep_w0b;
-          sum_dfeat_w0_v[5] += feat_x_m * r12[2] * scale * g_ep_w0b;
-        }
-        grad_w0_sum =
-          sum_dfeat_w0[0] * dx_diff + sum_dfeat_w0[1] * dy_diff + sum_dfeat_w0[2] * dz_diff;
-        grad_w0_sum += i1 == 0 ? per_Nc_e * e_wb_grad[j * annmb.dim + d] : 0.0f;
-        grad_w0_sum -= sum_dfeat_w0_v[0] * diff[0] + sum_dfeat_w0_v[1] * diff[1] +
-                       sum_dfeat_w0_v[2] * diff[2] + sum_dfeat_w0_v[3] * diff[3] +
-                       sum_dfeat_w0_v[4] * diff[4] + sum_dfeat_w0_v[5] * diff[5];
-        atomicAdd(&g_grad_sum[t1_net_index + j * annmb.dim + d], grad_w0_sum);
-      }
-      grad_w1_sum =
-        sum_dfeat_w1b0[0] * dx_diff + sum_dfeat_w1b0[1] * dy_diff + sum_dfeat_w1b0[2] * dz_diff;
-      grad_b0_sum =
-        sum_dfeat_w1b0[3] * dx_diff + sum_dfeat_w1b0[4] * dy_diff + sum_dfeat_w1b0[5] * dz_diff;
-      if (i1 == 0) {
-        grad_w1_sum += e_wb_grad[b0_index + j] * per_Nc_e;
-        grad_b0_sum += e_wb_grad[w0_index + j] * per_Nc_e;
-      }
-      grad_w1_sum -= sum_dfeat_w1b0_v[0] * diff[0] + sum_dfeat_w1b0_v[1] * diff[1] +
-                     sum_dfeat_w1b0_v[2] * diff[2] + sum_dfeat_w1b0_v[3] * diff[3] +
-                     sum_dfeat_w1b0_v[4] * diff[4] + sum_dfeat_w1b0_v[5] * diff[5];
-      grad_b0_sum -= sum_dfeat_w1b0_v[6] * diff[0] + sum_dfeat_w1b0_v[7] * diff[1] +
-                     sum_dfeat_w1b0_v[8] * diff[2] + sum_dfeat_w1b0_v[9] * diff[3] +
-                     sum_dfeat_w1b0_v[10] * diff[4] + sum_dfeat_w1b0_v[11] * diff[5];
-      atomicAdd(&g_grad_sum[t1_net_index + b0_index + j], grad_w1_sum);
-      atomicAdd(&g_grad_sum[t1_net_index + w0_index + j], grad_b0_sum);
-    }
-    if (i1 == 0) {
-      float e_b1_n1 =
-        e_wb_grad[annmb.num_neurons1 * annmb.dim + annmb.num_neurons1 + annmb.num_neurons1] *
-        per_Nc_e;
-      atomicAdd(
-        &g_grad_sum
-          [t1_net_index + annmb.num_neurons1 * annmb.dim + annmb.num_neurons1 + annmb.num_neurons1],
-        e_b1_n1);
-    }
+    direction_q[n * loss.N + i] = dq;
   }
 }
 
-static __global__ void compute_grad_angular_NM(
-  const int N,
-  const int M,
-  const int* __restrict__ g_NN,
-  const int* __restrict__ g_NL,
-  const int* __restrict__ g_NN_rad,
-  const int* __restrict__ g_NL_rad,
-  const GNEP::ParaMB paramb,
-  const GNEP::ANN annmb,
-  const int* __restrict__ g_Na,
-  const int Nc,
-  const int N_global,
-  const float lambda_e,
-  const float lambda_f,
-  const float lambda_v,
-  const int virial_nums,
-  const int* __restrict__ g_has_virial,
-  const float* __restrict__ g_type_weight,
-  const float force_delta,
-  const int* __restrict__ g_batch_idx,
-  const int* __restrict__ g_type,
-  const float* __restrict__ g_x12,
-  const float* __restrict__ g_y12,
-  const float* __restrict__ g_z12,
-  const float* __restrict__ g_x12_rad,
-  const float* __restrict__ g_y12_rad,
-  const float* __restrict__ g_z12_rad,
-  const float* __restrict__ g_Fp,
-  const float* __restrict__ g_Fp2,
-  const float* __restrict__ g_sum_fxyz,
-  const float* __restrict__ g_sum_s2xyz,
-  const float* __restrict__ g_sum_s2xyz123,
-  const float* __restrict__ g_diff_gpu_e,
-  const float* __restrict__ g_diff_gpu_v,
-  const float* __restrict__ g_fx_ref,
-  const float* __restrict__ g_fy_ref,
-  const float* __restrict__ g_fz_ref,
-  const float* __restrict__ g_weight,
-  const float* __restrict__ g_fx,
-  const float* __restrict__ g_fy,
-  const float* __restrict__ g_fz,
-  const float* __restrict__ g_q_scaler,
-  const float* __restrict__ g_ep_wb,
-  double* g_grad_sum)
+// Differentiate (dL/dE) E + D E for the input weights and descriptors.
+// The descriptor Hessian is only needed through its product with Dq.
+static __global__ void ann_gradient(
+  BatchLoss loss,
+  GNEP::ANN ann,
+  const int* radial_count,
+  const float* descriptors,
+  const float* scaler,
+  const float* hidden,
+  const float* Fp,
+  const double* direction_q,
+  double* gradient_q,
+  double* grad_sum)
 {
-  const int NM = N * M;
-  int Idx = threadIdx.x + blockIdx.x * blockDim.x;
-  const int w0_index = annmb.dim * annmb.num_neurons1;
-  const int b0_index = w0_index + annmb.num_neurons1;
-  if (Idx >= NM)
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= loss.N) {
     return;
-  int n1 = Idx / M;
-  int i1 = Idx % M;
-  int neighbor_number = g_NN[n1];
-  int neighbor_number_rad = g_NN_rad[n1];
-  if (i1 >= neighbor_number)
-    return;
-  float Fp[MAX_DIM_ANGULAR] = {0.0f};
-  for (int d = 0; d < paramb.dim_angular; ++d) {
-    Fp[d] = g_Fp[(paramb.n_max_radial + 1 + d) * N + n1];
   }
-  int t1 = g_type[n1];
-  int batch_idx = g_batch_idx[n1];
-  g_grad_sum += batch_idx * annmb.num_para;
-  int Na = g_Na[batch_idx];
-  float weight = g_weight[batch_idx];
-  const float squared_weight = weight * weight;
-  // Nc is the global batch configuration count; Na is the atom count of the
-  // configuration that owns n1.  Both factors are required by the loss.
-  float per_Nc_e = g_diff_gpu_e[batch_idx] * squared_weight * 2.0f * lambda_e / Nc / Na;
-  // Match the paper's global 1/(3*N) force normalization.
-  float force_factor = squared_weight * 2.0f * lambda_f / 3 / N_global;
-  float per_Nc_v = (g_has_virial[batch_idx] && virial_nums > 0)
-                     ? squared_weight * 2.0f * lambda_v / virial_nums / Na
-                     : 0.0f;
-
-  float fx_ref_n1 = g_fx_ref[n1];
-  float fy_ref_n1 = g_fy_ref[n1];
-  float fz_ref_n1 = g_fz_ref[n1];
-  float dx_n1 = g_fx[n1] - fx_ref_n1;
-  float dy_n1 = g_fy[n1] - fy_ref_n1;
-  float dz_n1 = g_fz[n1] - fz_ref_n1;
-  float type_weight = g_type_weight[g_type[n1]];
-  if (force_delta > 0.0f) {
-    float force_magnitude =
-      sqrt(fx_ref_n1 * fx_ref_n1 + fy_ref_n1 * fy_ref_n1 + fz_ref_n1 * fz_ref_n1);
-    type_weight *= sqrt(force_delta / (force_delta + force_magnitude));
+  const int t = loss.type[i];
+  const int c = loss.batch[i];
+  const int b0 = ann.dim * ann.num_neurons1;
+  const int w1 = b0 + ann.num_neurons1;
+  double* grad = grad_sum + c * ann.num_para + t * (w1 + ann.num_neurons1 + 1);
+  const float de = loss.energy_factor(c);
+  double hessian_product[MAX_DIM] = {};
+  for (int j = 0; j < ann.num_neurons1; ++j) {
+    const float x = hidden[j * loss.N + i];
+    const float deriv = 1.0f - x * x;
+    const float delta = ann.w1[t][j] * deriv;
+    const float* w = ann.w0[t] + j * ann.dim;
+    const float curvature = ann.w1[t][j] * (-2.0f * x * deriv);
+    double ddelta = 0.0;
+    for (int d = 0; d < ann.dim; ++d) {
+      const double dq = direction_q[d * loss.N + i] * scaler[d];
+      ddelta += (curvature * w[d]) * dq;
+    }
+    for (int d = 0; d < ann.dim; ++d) {
+      const int index = d * loss.N + i;
+      const float q = descriptors[index] * scaler[d];
+      // Keep the original energy derivative delta*q before applying the loss weight.
+      const float energy_gradient = de * (delta * q);
+      hessian_product[d] += w[d] * ddelta;
+      atomicAdd(
+        grad + j * ann.dim + d,
+        energy_gradient + ddelta * q + delta * (direction_q[index] * scaler[d]));
+    }
+    // Atoms without pairs have no output-layer contribution in the pair kernel.
+    if (radial_count[i] == 0) {
+      atomicAdd(grad + b0 + j, -de * delta);
+      atomicAdd(grad + w1 + j, de * x);
+    }
   }
-  type_weight *= type_weight;
-  dx_n1 *= type_weight;
-  dy_n1 *= type_weight;
-  dz_n1 *= type_weight;
-
-  int t1_net_index = t1 * ((annmb.dim + 2) * annmb.num_neurons1 + 1);
-  const size_t n1_net_index_wb =
-    static_cast<size_t>(n1) * static_cast<size_t>(annmb.num_ann) * static_cast<size_t>(annmb.dim) +
-    static_cast<size_t>(t1_net_index) * static_cast<size_t>(annmb.dim);
-
-  float diff[6] = {
-    g_diff_gpu_v[batch_idx * 6 + 0] * per_Nc_v,
-    g_diff_gpu_v[batch_idx * 6 + 1] * per_Nc_v,
-    g_diff_gpu_v[batch_idx * 6 + 2] * per_Nc_v,
-    g_diff_gpu_v[batch_idx * 6 + 3] * per_Nc_v,
-    g_diff_gpu_v[batch_idx * 6 + 4] * per_Nc_v,
-    g_diff_gpu_v[batch_idx * 6 + 5] * per_Nc_v};
-
-  int index = i1 * N + n1;
-  int n2 = g_NL[index];
-  int t2 = g_type[n2];
-  int type_base = t1 * paramb.num_types + t2 + paramb.num_c_radial;
-  float fx_ref_n2 = g_fx_ref[n2];
-  float fy_ref_n2 = g_fy_ref[n2];
-  float fz_ref_n2 = g_fz_ref[n2];
-  float dx_n2 = g_fx[n2] - fx_ref_n2;
-  float dy_n2 = g_fy[n2] - fy_ref_n2;
-  float dz_n2 = g_fz[n2] - fz_ref_n2;
-  float type_weight_n2 = g_type_weight[g_type[n2]];
-  if (force_delta > 0.0f) {
-    float force_magnitude =
-      sqrt(fx_ref_n2 * fx_ref_n2 + fy_ref_n2 * fy_ref_n2 + fz_ref_n2 * fz_ref_n2);
-    type_weight_n2 *= sqrt(force_delta / (force_delta + force_magnitude));
-  }
-  type_weight_n2 *= type_weight_n2;
-  dx_n2 *= type_weight_n2;
-  dy_n2 *= type_weight_n2;
-  dz_n2 *= type_weight_n2;
-  float dx_diff = force_factor * (dx_n1 - dx_n2);
-  float dy_diff = force_factor * (dy_n1 - dy_n2);
-  float dz_diff = force_factor * (dz_n1 - dz_n2);
-  float r12_i1[3] = {g_x12[index], g_y12[index], g_z12[index]};
-  float d12_i1 = sqrt(r12_i1[0] * r12_i1[0] + r12_i1[1] * r12_i1[1] + r12_i1[2] * r12_i1[2]);
-  float feat_x[MAX_LN];
-  float feat_y[MAX_LN];
-  float feat_z[MAX_LN];
-  float fc12, fcp12;
-  float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
-  float rcinv = 1.0f / rc;
-  find_fc_and_fcp(rc, rcinv, d12_i1, fc12, fcp12);
-
-  float fn12[MAX_NUM_N];
-  float fnp12[MAX_NUM_N];
-  find_fn_and_fnp(paramb.basis_size_angular, rcinv, d12_i1, fc12, fcp12, fn12, fnp12);
-
-  float e_c, grad_c_sum, qp_c_tmp[3], qp_c_tmp123[6], qp_c_tmp1[3], qp_c_tmp2[3], q_c_ang,
-    q_c_scaler;
-  int n_base, c_index, grad_c_index;
-  int n2_tmp, t2_tmp, ln, feat_offset;
-  float dx_n2_tmp, dy_n2_tmp, dz_n2_tmp, E2;
-  float gn12[MAX_NUM_N];
-  float gnp12[MAX_NUM_N];
-  for (int n = 0; n <= paramb.n_max_angular; ++n) {
-    gn12[n] = 0.0f;
-    gnp12[n] = 0.0f;
-    n_base = n * (paramb.basis_size_angular + 1);
-    for (int k = 0; k <= paramb.basis_size_angular; ++k) {
-      e_c = 0.0f;
-      c_index = (n_base + k) * paramb.num_types_sq + type_base;
-      gn12[n] += fn12[k] * annmb.c[c_index];
-      gnp12[n] += fnp12[k] * annmb.c[c_index];
-      accumulate_ec(
-        N,
-        paramb.L_max,
-        n,
-        paramb.n_max_angular + 1,
-        paramb.basis_size_angular + 1,
-        d12_i1,
-        r12_i1,
-        fn12[k],
-        fnp12[k],
-        &g_sum_fxyz[n1],
-        &g_sum_s2xyz[n1],
-        &g_sum_s2xyz123[n1],
-        Fp,
-        &e_c,
-        qp_c_tmp,
-        qp_c_tmp123);
-      grad_c_index = c_index + annmb.num_ann;
-      grad_c_sum = force_factor * (qp_c_tmp[0] * dx_n1 + qp_c_tmp[1] * dy_n1 + qp_c_tmp[2] * dz_n1);
-      grad_c_sum += per_Nc_e * e_c;
-      grad_c_sum -= qp_c_tmp123[0] * diff[0] + qp_c_tmp123[1] * diff[1] + qp_c_tmp123[2] * diff[2] +
-                    qp_c_tmp123[3] * diff[3] + qp_c_tmp123[4] * diff[4] + qp_c_tmp123[5] * diff[5];
-      atomicAdd(&g_grad_sum[grad_c_index], grad_c_sum);
-    }
-    accumulate_dfe(
-      N,
-      NM,
-      paramb.L_max,
-      n,
-      paramb.n_max_angular + 1,
-      d12_i1,
-      r12_i1,
-      gn12[n],
-      gnp12[n],
-      &g_sum_fxyz[n1],
-      &feat_x[n],
-      &feat_y[n],
-      &feat_z[n]);
-  } // end of loop over n_max_ang
-  float r12[3] = {0.0f};
-  float d12 = 0.0f;
-  for (int n = 0; n <= paramb.n_max_angular; ++n) {
-    n_base = n * (paramb.basis_size_angular + 1);
-    float s[NUM_OF_ABC];
-    float sum_s2xyz[NUM_OF_ABC * 3];
-    calculate_s_i1(paramb.L_max, d12_i1, r12_i1, gn12[n], gnp12[n], &g_sum_fxyz[n1], s, sum_s2xyz);
-    // Hoist neighbor loop outside for angular gradient (3-body term)
-    for (int j = 0; j < neighbor_number; ++j) {
-      index = j * N + n1;
-      n2_tmp = g_NL[index];
-      t2_tmp = g_type[n2_tmp];
-      fx_ref_n2 = g_fx_ref[n2_tmp];
-      fy_ref_n2 = g_fy_ref[n2_tmp];
-      fz_ref_n2 = g_fz_ref[n2_tmp];
-      dx_n2_tmp = g_fx[n2_tmp] - fx_ref_n2;
-      dy_n2_tmp = g_fy[n2_tmp] - fy_ref_n2;
-      dz_n2_tmp = g_fz[n2_tmp] - fz_ref_n2;
-      type_weight_n2 = g_type_weight[g_type[n2_tmp]];
-      if (force_delta > 0.0f) {
-        float force_magnitude =
-          sqrt(fx_ref_n2 * fx_ref_n2 + fy_ref_n2 * fy_ref_n2 + fz_ref_n2 * fz_ref_n2);
-        type_weight_n2 *= sqrt(force_delta / (force_delta + force_magnitude));
-      }
-      type_weight_n2 *= type_weight_n2;
-      dx_n2_tmp *= type_weight_n2;
-      dy_n2_tmp *= type_weight_n2;
-      dz_n2_tmp *= type_weight_n2;
-      r12[0] = g_x12[index];
-      r12[1] = g_y12[index];
-      r12[2] = g_z12[index];
-      d12 = sqrt(r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2]);
-      rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2_tmp]) * 0.5f;
-      rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
-      find_fn_and_fnp(paramb.basis_size_angular, rcinv, d12, fc12, fcp12, fn12, fnp12);
-
-      for (int k = 0; k <= paramb.basis_size_angular; ++k) {
-        float f_c_n1[3] = {0.0f};
-        float v_c_n1[6] = {0.0f};
-        for (int l = 0; l < paramb.L_max; ++l) {
-          float feat_xyz_sum[3] = {0.0f};
-          float feat_123_sum[6] = {0.0f};
-          ln = l * (paramb.n_max_angular + 1) + n;
-          for (int m = 0; m < paramb.dim_angular; ++m) {
-            feat_offset =
-              n1 + ((paramb.n_max_radial + 1 + m) + (paramb.n_max_radial + 1 + ln) * annmb.dim) *
-                     N; // g_Fp2[n1 + (d2 + d1 * annmb.dim) * N]
-            E2 = g_Fp2[feat_offset];
-            float feat_x_m = feat_x[m];
-            float feat_y_m = feat_y[m];
-            float feat_z_m = feat_z[m];
-            feat_xyz_sum[0] += feat_x_m * E2;
-            feat_xyz_sum[1] += feat_y_m * E2;
-            feat_xyz_sum[2] += feat_z_m * E2;
-            feat_123_sum[0] += feat_x_m * r12_i1[0] * E2;
-            feat_123_sum[1] += feat_y_m * r12_i1[1] * E2;
-            feat_123_sum[2] += feat_z_m * r12_i1[2] * E2;
-            feat_123_sum[3] += feat_y_m * r12_i1[0] * E2;
-            feat_123_sum[4] += feat_z_m * r12_i1[1] * E2;
-            feat_123_sum[5] += feat_x_m * r12_i1[2] * E2;
-          }
-          accumulate_qc(
-            N,
-            l + 1,
-            n,
-            paramb.n_max_angular + 1,
-            paramb.basis_size_angular + 1,
-            d12,
-            r12,
-            fn12[k],
-            &g_sum_fxyz[n1],
-            &q_c_ang);
-          q_c_scaler = q_c_ang * g_q_scaler[paramb.n_max_radial + 1 + ln];
-          f_c_n1[0] += feat_xyz_sum[0] * q_c_scaler;
-          f_c_n1[1] += feat_xyz_sum[1] * q_c_scaler;
-          f_c_n1[2] += feat_xyz_sum[2] * q_c_scaler;
-          v_c_n1[0] += feat_123_sum[0] * q_c_scaler;
-          v_c_n1[1] += feat_123_sum[1] * q_c_scaler;
-          v_c_n1[2] += feat_123_sum[2] * q_c_scaler;
-          v_c_n1[3] += feat_123_sum[3] * q_c_scaler;
-          v_c_n1[4] += feat_123_sum[4] * q_c_scaler;
-          v_c_n1[5] += feat_123_sum[5] * q_c_scaler;
-        }
-        accumulate_fc(
-          N,
-          paramb.L_max,
-          n,
-          paramb.n_max_angular + 1,
-          paramb.basis_size_angular + 1,
-          d12,
-          r12,
-          fn12[k],
-          fnp12[k],
-          s,
-          sum_s2xyz,
-          Fp,
-          qp_c_tmp1,
-          qp_c_tmp2);
-        grad_c_sum = f_c_n1[0] * dx_diff + f_c_n1[1] * dy_diff + f_c_n1[2] * dz_diff;
-        grad_c_sum -= force_factor * (qp_c_tmp1[0] * dx_n2_tmp + qp_c_tmp1[1] * dy_n2_tmp +
-                                      qp_c_tmp1[2] * dz_n2_tmp + qp_c_tmp2[0] * dx_n2 +
-                                      qp_c_tmp2[1] * dy_n2 + qp_c_tmp2[2] * dz_n2);
-        grad_c_sum -= v_c_n1[0] * diff[0] + v_c_n1[1] * diff[1] + v_c_n1[2] * diff[2] +
-                      v_c_n1[3] * diff[3] + v_c_n1[4] * diff[4] + v_c_n1[5] * diff[5];
-
-        type_base = t1 * paramb.num_types + t2_tmp + paramb.num_c_radial;
-        c_index = (n_base + k) * paramb.num_types_sq + type_base;
-        grad_c_index = c_index + annmb.num_ann;
-        atomicAdd(&g_grad_sum[grad_c_index], grad_c_sum);
-      }
-    }
-  } // end of loop over neighbors' neighbors
-  for (int nr = 0; nr <= paramb.n_max_radial; ++nr) {
-    float feat_xyz_sum[3] = {0.0f};
-    float feat_123_sum[6] = {0.0f};
-    n_base = nr * (paramb.basis_size_radial + 1);
-    for (int mr = 0; mr < paramb.dim_angular; ++mr) {
-      E2 = g_Fp2[n1 + ((paramb.n_max_radial + 1 + mr) + nr * annmb.dim) * N]; // g_Fp2[n1 + (d2 + d1
-                                                                              // * annmb.dim) * N]
-      float feat_x_mr = feat_x[mr];
-      float feat_y_mr = feat_y[mr];
-      float feat_z_mr = feat_z[mr];
-      feat_xyz_sum[0] += feat_x_mr * E2;
-      feat_xyz_sum[1] += feat_y_mr * E2;
-      feat_xyz_sum[2] += feat_z_mr * E2;
-      feat_123_sum[0] += feat_x_mr * r12_i1[0] * E2;
-      feat_123_sum[1] += feat_y_mr * r12_i1[1] * E2;
-      feat_123_sum[2] += feat_z_mr * r12_i1[2] * E2;
-      feat_123_sum[3] += feat_y_mr * r12_i1[0] * E2;
-      feat_123_sum[4] += feat_z_mr * r12_i1[1] * E2;
-      feat_123_sum[5] += feat_x_mr * r12_i1[2] * E2;
-    }
-    for (int ir = 0; ir < neighbor_number_rad; ++ir) {
-      index = ir * N + n1;
-      n2_tmp = g_NL_rad[index];
-      t2_tmp = g_type[n2_tmp];
-      r12[0] = g_x12_rad[index];
-      r12[1] = g_y12_rad[index];
-      r12[2] = g_z12_rad[index];
-      d12 = sqrt(r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2]);
-      rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2_tmp]) * 0.5f;
-      rcinv = 1.0f / rc;
-      find_fc(rc, rcinv, d12, fc12);
-      find_fn(paramb.basis_size_radial, rcinv, d12, fc12, fn12);
-
-      for (int kr = 0; kr <= paramb.basis_size_radial; ++kr) {
-        q_c_scaler = fn12[kr] * g_q_scaler[nr];
-        grad_c_sum = q_c_scaler * (feat_xyz_sum[0] * dx_diff + feat_xyz_sum[1] * dy_diff +
-                                   feat_xyz_sum[2] * dz_diff); // grad_c_sum_2b
-        grad_c_sum -= q_c_scaler * (feat_123_sum[0] * diff[0] + feat_123_sum[1] * diff[1] +
-                                    feat_123_sum[2] * diff[2] + feat_123_sum[3] * diff[3] +
-                                    feat_123_sum[4] * diff[4] + feat_123_sum[5] * diff[5]);
-
-        type_base = t1 * paramb.num_types + t2_tmp;
-        c_index = (n_base + kr) * paramb.num_types_sq + type_base;
-        grad_c_index = c_index + annmb.num_ann;
-        atomicAdd(&g_grad_sum[grad_c_index], grad_c_sum);
-      }
-    }
-  } // end of loop over neighbors' neighbors
-  int index_dim;
-  size_t w0_index_dim, w1_index_dim, b0_index_dim;
-  float scale, g_ep_w1b, g_ep_wb0, g_ep_w0b, grad_w0_sum, grad_w1_sum, grad_b0_sum;
-  for (int j = 0; j < annmb.num_neurons1; ++j) {
-    float sum_dfeat_w1b0[6] = {0.0f};
-    float sum_dfeat_w1b0_v[12] = {0.0f};
-    for (int d = 0; d < annmb.dim; ++d) {
-      float sum_dfeat_w0[3] = {0.0f};
-      float sum_dfeat_w0_v[6] = {0.0f};
-      if (d < paramb.dim_angular) {
-        index_dim = d + paramb.n_max_radial + 1;
-        scale = g_q_scaler[index_dim];
-        float feat_x_d = feat_x[d];
-        float feat_y_d = feat_y[d];
-        float feat_z_d = feat_z[d];
-        float dfeat_scaler[3] = {feat_x_d * scale, feat_y_d * scale, feat_z_d * scale};
-        float dfeat_scaler_v[6] = {
-          feat_x_d * r12_i1[0] * scale,
-          feat_y_d * r12_i1[1] * scale,
-          feat_z_d * r12_i1[2] * scale,
-          feat_y_d * r12_i1[0] * scale,
-          feat_z_d * r12_i1[1] * scale,
-          feat_x_d * r12_i1[2] * scale};
-        w1_index_dim = n1_net_index_wb + (b0_index + j) * annmb.dim +
-                       index_dim; //(N_neu * N_des + N_neu + j) * N_des + n
-        b0_index_dim = n1_net_index_wb + (w0_index + j) * annmb.dim +
-                       index_dim; //(N_neu * N_des + j) * N_des + n
-        g_ep_w1b = g_ep_wb[w1_index_dim];
-        g_ep_wb0 = g_ep_wb[b0_index_dim];
-        sum_dfeat_w1b0[0] += dfeat_scaler[0] * g_ep_w1b;
-        sum_dfeat_w1b0[1] += dfeat_scaler[1] * g_ep_w1b;
-        sum_dfeat_w1b0[2] += dfeat_scaler[2] * g_ep_w1b;
-        sum_dfeat_w1b0[3] += dfeat_scaler[0] * g_ep_wb0;
-        sum_dfeat_w1b0[4] += dfeat_scaler[1] * g_ep_wb0;
-        sum_dfeat_w1b0[5] += dfeat_scaler[2] * g_ep_wb0;
-        sum_dfeat_w1b0_v[0] += dfeat_scaler_v[0] * g_ep_w1b;
-        sum_dfeat_w1b0_v[1] += dfeat_scaler_v[1] * g_ep_w1b;
-        sum_dfeat_w1b0_v[2] += dfeat_scaler_v[2] * g_ep_w1b;
-        sum_dfeat_w1b0_v[3] += dfeat_scaler_v[3] * g_ep_w1b;
-        sum_dfeat_w1b0_v[4] += dfeat_scaler_v[4] * g_ep_w1b;
-        sum_dfeat_w1b0_v[5] += dfeat_scaler_v[5] * g_ep_w1b;
-        sum_dfeat_w1b0_v[6] += dfeat_scaler_v[0] * g_ep_wb0;
-        sum_dfeat_w1b0_v[7] += dfeat_scaler_v[1] * g_ep_wb0;
-        sum_dfeat_w1b0_v[8] += dfeat_scaler_v[2] * g_ep_wb0;
-        sum_dfeat_w1b0_v[9] += dfeat_scaler_v[3] * g_ep_wb0;
-        sum_dfeat_w1b0_v[10] += dfeat_scaler_v[4] * g_ep_wb0;
-        sum_dfeat_w1b0_v[11] += dfeat_scaler_v[5] * g_ep_wb0;
-      }
-      for (int m = 0; m < paramb.dim_angular; ++m) {
-        index_dim = m + paramb.n_max_radial + 1;
-        scale = g_q_scaler[index_dim];
-        w0_index_dim = n1_net_index_wb + (j * annmb.dim + d) * annmb.dim + index_dim;
-        g_ep_w0b = g_ep_wb[w0_index_dim];
-        float feat_x_m = feat_x[m];
-        float feat_y_m = feat_y[m];
-        float feat_z_m = feat_z[m];
-        float scale_g_ep = scale * g_ep_w0b;
-        sum_dfeat_w0[0] += feat_x_m * scale_g_ep;
-        sum_dfeat_w0[1] += feat_y_m * scale_g_ep;
-        sum_dfeat_w0[2] += feat_z_m * scale_g_ep;
-        sum_dfeat_w0_v[0] += feat_x_m * r12_i1[0] * scale_g_ep;
-        sum_dfeat_w0_v[1] += feat_y_m * r12_i1[1] * scale_g_ep;
-        sum_dfeat_w0_v[2] += feat_z_m * r12_i1[2] * scale_g_ep;
-        sum_dfeat_w0_v[3] += feat_y_m * r12_i1[0] * scale_g_ep;
-        sum_dfeat_w0_v[4] += feat_z_m * r12_i1[1] * scale_g_ep;
-        sum_dfeat_w0_v[5] += feat_x_m * r12_i1[2] * scale_g_ep;
-      }
-      grad_w0_sum =
-        sum_dfeat_w0[0] * dx_diff + sum_dfeat_w0[1] * dy_diff + sum_dfeat_w0[2] * dz_diff;
-      grad_w0_sum -= sum_dfeat_w0_v[0] * diff[0] + sum_dfeat_w0_v[1] * diff[1] +
-                     sum_dfeat_w0_v[2] * diff[2] + sum_dfeat_w0_v[3] * diff[3] +
-                     sum_dfeat_w0_v[4] * diff[4] + sum_dfeat_w0_v[5] * diff[5];
-      atomicAdd(&g_grad_sum[t1_net_index + j * annmb.dim + d], grad_w0_sum);
-    }
-    grad_w1_sum =
-      sum_dfeat_w1b0[0] * dx_diff + sum_dfeat_w1b0[1] * dy_diff + sum_dfeat_w1b0[2] * dz_diff;
-    grad_b0_sum =
-      sum_dfeat_w1b0[3] * dx_diff + sum_dfeat_w1b0[4] * dy_diff + sum_dfeat_w1b0[5] * dz_diff;
-    grad_w1_sum -= sum_dfeat_w1b0_v[0] * diff[0] + sum_dfeat_w1b0_v[1] * diff[1] +
-                   sum_dfeat_w1b0_v[2] * diff[2] + sum_dfeat_w1b0_v[3] * diff[3] +
-                   sum_dfeat_w1b0_v[4] * diff[4] + sum_dfeat_w1b0_v[5] * diff[5];
-    grad_b0_sum -= sum_dfeat_w1b0_v[6] * diff[0] + sum_dfeat_w1b0_v[7] * diff[1] +
-                   sum_dfeat_w1b0_v[8] * diff[2] + sum_dfeat_w1b0_v[9] * diff[3] +
-                   sum_dfeat_w1b0_v[10] * diff[4] + sum_dfeat_w1b0_v[11] * diff[5];
-    atomicAdd(&g_grad_sum[t1_net_index + b0_index + j], grad_w1_sum);
-    atomicAdd(&g_grad_sum[t1_net_index + w0_index + j], grad_b0_sum);
+  atomicAdd(grad + w1 + ann.num_neurons1, -double(de));
+  for (int d = 0; d < ann.dim; ++d) {
+    const int index = d * loss.N + i;
+    gradient_q[index] = de * Fp[index] + scaler[d] * hessian_product[d];
   }
 }
+
+// Keep the per-pair reduction of w1 and b0, adding the energy term once on
+// the first radial pair. Reassociating these sums can amplify Adam roundoff.
+template <bool Angular>
+static __device__ __forceinline__ void accumulate_output_gradient(
+  int i,
+  int j,
+  int basis,
+  const Pair& pair,
+  const BatchLoss& loss,
+  const GNEP::ParaMB& p,
+  const GNEP::ANN& ann,
+  const float* sum_s,
+  const float* scaler,
+  const float* hidden,
+  double* grad_sum)
+{
+  float feat[3][Angular ? MAX_DIM_ANGULAR : MAX_NUM_N];
+  const int n_max = Angular ? p.n_max_angular : p.n_max_radial;
+  for (int n = 0; n <= n_max; ++n) {
+    float gn = 0.0f, gnp = 0.0f;
+    for (int k = 0; k < basis; ++k) {
+      const float ck = ann.c[(n * basis + k) * p.num_types_sq + pair.type_pair];
+      gn += pair.fn[k] * ck;
+      gnp += pair.fnp[k] * ck;
+    }
+    if (Angular) {
+      accumulate_dfe(
+        loss.N,
+        p.L_max,
+        n,
+        n_max + 1,
+        pair.distance,
+        pair.r,
+        gn,
+        gnp,
+        sum_s + i,
+        feat[0] + n,
+        feat[1] + n,
+        feat[2] + n);
+    } else {
+      for (int d = 0; d < 3; ++d) {
+        feat[d][n] = gnp * ((1.0f / pair.distance) * pair.r[d]);
+      }
+    }
+  }
+  const int t = loss.type[i], c = loss.batch[i];
+  const float de = loss.energy_factor(c);
+  const int b0 = ann.dim * ann.num_neurons1;
+  const int w1 = b0 + ann.num_neurons1;
+  double* net = grad_sum + c * ann.num_para + t * (w1 + ann.num_neurons1 + 1);
+  for (int h = 0; h < ann.num_neurons1; ++h) {
+    const float x = hidden[h * loss.N + i];
+    const float deriv = 1.0f - x * x;
+    const float curvature = ann.w1[t][h] * (-2.0f * x * deriv);
+    float f[2][3] = {}, v[2][6] = {};
+    for (int m = 0; m < (Angular ? p.dim_angular : n_max + 1); ++m) {
+      const int d = m + (Angular ? p.n_max_radial + 1 : 0);
+      const float w = ann.w0[t][h * ann.dim + d];
+      const float ep[2] = {-curvature * w, deriv * w};
+      for (int b = 0; b < 2; ++b) {
+        for (int a = 0; a < 3; ++a) {
+          f[b][a] += feat[a][m] * scaler[d] * ep[b];
+          v[b][a] += feat[a][m] * pair.r[a] * scaler[d] * ep[b];
+          v[b][a + 3] += feat[(a + 1) % 3][m] * pair.r[a] * scaler[d] * ep[b];
+        }
+      }
+    }
+    for (int b = 0; b < 2; ++b) {
+      float value = f[b][0] * pair.df[0] + f[b][1] * pair.df[1] + f[b][2] * pair.df[2];
+      if (!Angular && j == 0) {
+        value += (b ? x : -ann.w1[t][h] * deriv) * de;
+      }
+      value -= v[b][0] * pair.dv[0] + v[b][1] * pair.dv[1] + v[b][2] * pair.dv[2] +
+               v[b][3] * pair.dv[3] + v[b][4] * pair.dv[4] + v[b][5] * pair.dv[5];
+      atomicAdd(net + (b ? w1 : b0) + h, value);
+    }
+  }
+}
+
+// Backpropagate through q and Dq. The angular product rule contains both
+// S * D(dS/dc) and DS * (dS/dc), including contributions from other neighbors.
+template <bool Angular>
+static __global__ void coefficient_gradient(
+  BatchLoss loss,
+  Neighbors neighbors,
+  GNEP::ParaMB p,
+  GNEP::ANN ann,
+  const float* sum_s,
+  const double* direction_s,
+  const double* gradient_q,
+  const float* scaler,
+  const float* hidden,
+  const float* Fp,
+  double* grad_sum)
+{
+  // Keep the neighbor index out of grid.y, which is limited to 65535.
+  const int atom_blocks = (loss.N - 1) / blockDim.x + 1;
+  const int i = (blockIdx.x % atom_blocks) * blockDim.x + threadIdx.x;
+  const int j = blockIdx.x / atom_blocks;
+  if (i >= loss.N || j >= neighbors.count[i]) {
+    return;
+  }
+  Pair pair;
+  pair.load(i, j * loss.N + i, neighbors, loss, p, Angular);
+  const int basis = (Angular ? p.basis_size_angular : p.basis_size_radial) + 1;
+  double* grad = grad_sum + loss.batch[i] * ann.num_para + ann.num_ann + pair.type_pair;
+  accumulate_output_gradient<Angular>(
+    i, j, basis, pair, loss, p, ann, sum_s, scaler, hidden, grad_sum);
+  if (Angular) {
+    for (int k = 0; k < basis; ++k) {
+      float s[NUM_OF_ABC], grad_s[3 * NUM_OF_ABC];
+      calculate_s_i1(p.L_max, pair.distance, pair.r, pair.fn[k], pair.fnp[k], s, grad_s);
+      for (int n = 0; n <= p.n_max_angular; ++n) {
+        double dc = 0.0;
+        for (int l = 1; l <= p.L_max; ++l) {
+          const int d = p.n_max_radial + 1 + (l - 1) * (p.n_max_angular + 1) + n;
+          const int index = d * loss.N + i;
+          double qc = 0.0, dqc = 0.0;
+          for (int m = l * l - 1; m < l * (l + 2); ++m) {
+            const int a = (n * NUM_OF_ABC + m) * loss.N + i;
+            const double factor = (m == l * l - 1 ? 2.0 : 4.0) * C3B[m];
+            qc += factor * sum_s[a] * s[m];
+            dqc += factor * (sum_s[a] * pair.project(grad_s + 3 * m) + direction_s[a] * s[m]);
+          }
+          dc += gradient_q[index] * qc + Fp[index] * dqc;
+        }
+        atomicAdd(grad + (n * basis + k) * p.num_types_sq, dc);
+      }
+    }
+  } else {
+    const double dr = pair.project(pair.r) / pair.distance;
+    for (int n = 0; n <= p.n_max_radial; ++n) {
+      const int index = n * loss.N + i;
+      for (int k = 0; k < basis; ++k) {
+        const double dc = gradient_q[index] * pair.fn[k] + Fp[index] * dr * pair.fnp[k];
+        atomicAdd(grad + (n * basis + k) * p.num_types_sq, dc);
+      }
+    }
+  }
+}
+} // namespace
 
 static __global__ void find_force_radial(
   const int N,
@@ -1580,8 +966,6 @@ static __global__ void find_force_angular(
   const float* __restrict__ g_z12,
   const float* __restrict__ g_Fp,
   const float* __restrict__ g_sum_fxyz,
-  float* g_sum_s2xyz,
-  float* g_sum_s2xyz123,
   float* g_fx,
   float* g_fy,
   float* g_fz,
@@ -1639,8 +1023,6 @@ static __global__ void find_force_angular(
           gnp12,
           Fp,
           &g_sum_fxyz[n1],
-          &g_sum_s2xyz[n1],
-          &g_sum_s2xyz123[n1],
           f12);
       } // end of loop over n_max_ang
 
@@ -1777,13 +1159,10 @@ void GNEP::find_force(
 
   for (int device_id = device_begin; device_id < device_begin + device_count; ++device_id) {
     CHECK(cudaSetDevice(device_id));
-    contexts[device_id]->data.Fp2.fill(0.0f);
-    contexts[device_id]->data.sum_s2xyz.fill(0.0f);
-    contexts[device_id]->data.sum_s2xyz123.fill(0.0f);
     contexts[device_id]->data.parameters.copy_from_host(parameters);
     update_potential(contexts[device_id]->data.parameters.data(), contexts[device_id]->ann);
     if (require_grad) {
-      contexts[device_id]->gradients.clear();
+      contexts[device_id]->gradients.grad_sum.fill(0.0);
     }
   }
 
@@ -1882,9 +1261,10 @@ void GNEP::find_force(
         dataset[device_id].N,
         contexts[device_id]->data.descriptors.data(),
         para.s_max_gpu(device_id).data(),
-        para.s_min_gpu(device_id).data(),
-        para.q_scaler_gpu(device_id).data());
+        para.s_min_gpu(device_id).data());
       GPU_CHECK_KERNEL
+      // The initialization pass only collects extrema. Scaling requires all batches and devices.
+      continue;
     }
 
     zero_force<<<grid_size, block_size>>>(
@@ -1897,32 +1277,19 @@ void GNEP::find_force(
       dataset[device_id].virial.data() + dataset[device_id].N * 2);
     GPU_CHECK_KERNEL
 
-    if (require_grad) {
-      apply_ann<true><<<grid_size, block_size>>>(
-        dataset[device_id].N,
-        paramb,
-        contexts[device_id]->ann,
-        dataset[device_id].type.data(),
-        contexts[device_id]->data.descriptors.data(),
-        para.q_scaler_gpu(device_id).data(),
-        dataset[device_id].energy.data(),
-        contexts[device_id]->data.Fp.data(),
-        contexts[device_id]->data.Fp2.data(),
-        contexts[device_id]->gradients.Fp_wb.data(),
-        contexts[device_id]->gradients.E_wb_grad.data());
-      GPU_CHECK_KERNEL
-    } else {
-      apply_ann<false><<<grid_size, block_size>>>(
-        dataset[device_id].N,
-        paramb,
-        contexts[device_id]->ann,
-        dataset[device_id].type.data(),
-        contexts[device_id]->data.descriptors.data(),
-        para.q_scaler_gpu(device_id).data(),
-        dataset[device_id].energy.data(),
-        contexts[device_id]->data.Fp.data());
-      GPU_CHECK_KERNEL
-    }
+    GNEP_Data& data = contexts[device_id]->data;
+    const ANN& ann = contexts[device_id]->ann;
+    Dataset& shard = dataset[device_id];
+    apply_ann<<<grid_size, block_size>>>(
+      shard.N,
+      ann,
+      shard.type.data(),
+      data.descriptors.data(),
+      para.q_scaler_gpu(device_id).data(),
+      shard.energy.data(),
+      data.Fp.data(),
+      require_grad ? data.hidden.data() : nullptr);
+    GPU_CHECK_KERNEL
     find_force_radial<<<grid_size, block_size>>>(
       dataset[device_id].N,
       contexts[device_id]->data.NN_radial.data(),
@@ -1953,8 +1320,6 @@ void GNEP::find_force(
       contexts[device_id]->data.z12_angular.data(),
       contexts[device_id]->data.Fp.data(),
       contexts[device_id]->data.sum_fxyz.data(),
-      contexts[device_id]->data.sum_s2xyz.data(),
-      contexts[device_id]->data.sum_s2xyz123.data(),
       dataset[device_id].force.data(),
       dataset[device_id].force.data() + dataset[device_id].N,
       dataset[device_id].force.data() + dataset[device_id].N * 2,
@@ -2008,123 +1373,93 @@ void GNEP::find_force(
       dataset[device_id].error_gpu.data(),
       dataset[device_id].Nc * sizeof(float),
       cudaMemcpyDeviceToHost));
-    const int virial_nums = global_virial_components;
-
     if (require_grad) {
-      const int NM_radial = dataset[device_id].N * dataset[device_id].max_NN_radial;
-      const int threads_per_block = 32;
-      if (NM_radial > 0) {
-        const int blocks_per_grid = (NM_radial + threads_per_block - 1) / threads_per_block;
-        compute_grad_radial_NM<<<blocks_per_grid, threads_per_block>>>(
-          dataset[device_id].N,
-          dataset[device_id].max_NN_radial,
-          contexts[device_id]->data.NN_radial.data(),
-          contexts[device_id]->data.NL_radial.data(),
-          contexts[device_id]->data.NN_angular.data(),
-          contexts[device_id]->data.NL_angular.data(),
+      const BatchLoss loss = {
+        shard.N,
+        shard.Na.data(),
+        shard.batch_idx.data(),
+        shard.type.data(),
+        shard.has_virial_gpu.data(),
+        shard.weight_gpu.data(),
+        shard.type_weight_gpu.data(),
+        shard.force.data(),
+        shard.force_ref_gpu.data(),
+        shard.diff_gpu_e.data(),
+        shard.diff_gpu_v.data(),
+        global_num_configurations,
+        global_num_atoms,
+        global_virial_components,
+        para.lambda_e,
+        para.lambda_f,
+        para.lambda_v,
+        para.force_delta};
+      const Neighbors radial = {
+        data.NN_radial.data(),
+        data.NL_radial.data(),
+        data.x12_radial.data(),
+        data.y12_radial.data(),
+        data.z12_radial.data()};
+      const Neighbors angular = {
+        data.NN_angular.data(),
+        data.NL_angular.data(),
+        data.x12_angular.data(),
+        data.y12_angular.data(),
+        data.z12_angular.data()};
+      double* grad = contexts[device_id]->gradients.grad_sum.data();
+      descriptor_direction<false><<<dim3(grid_size, paramb.n_max_radial + 1), block_size>>>(
+        loss, radial, paramb, ann, nullptr, nullptr, data.direction_q.data());
+      GPU_CHECK_KERNEL
+      if (paramb.L_max > 0) {
+        descriptor_direction<true><<<dim3(grid_size, paramb.n_max_angular + 1), block_size>>>(
+          loss,
+          angular,
           paramb,
-          contexts[device_id]->ann,
-          dataset[device_id].Na.data(),
-          global_num_configurations,
-          global_num_atoms,
-          para.lambda_e,
-          para.lambda_f,
-          para.lambda_v,
-          virial_nums,
-          dataset[device_id].has_virial_gpu.data(),
-          dataset[device_id].type_weight_gpu.data(),
-          para.force_delta,
-          dataset[device_id].batch_idx.data(),
-          dataset[device_id].type.data(),
-          contexts[device_id]->data.x12_radial.data(),
-          contexts[device_id]->data.y12_radial.data(),
-          contexts[device_id]->data.z12_radial.data(),
-          contexts[device_id]->data.x12_angular.data(),
-          contexts[device_id]->data.y12_angular.data(),
-          contexts[device_id]->data.z12_angular.data(),
-          contexts[device_id]->data.Fp.data(),
-          contexts[device_id]->data.Fp2.data(),
-          contexts[device_id]->data.sum_fxyz.data(),
-          contexts[device_id]->gradients.E_wb_grad.data(),
-          dataset[device_id].diff_gpu_e.data(),
-          dataset[device_id].diff_gpu_v.data(),
-          dataset[device_id].force_ref_gpu.data(),
-          dataset[device_id].force_ref_gpu.data() + dataset[device_id].N,
-          dataset[device_id].force_ref_gpu.data() + dataset[device_id].N * 2,
-          dataset[device_id].weight_gpu.data(),
-          dataset[device_id].force.data(),
-          dataset[device_id].force.data() + dataset[device_id].N,
-          dataset[device_id].force.data() + dataset[device_id].N * 2,
-          para.q_scaler_gpu(device_id).data(),
-          contexts[device_id]->gradients.Fp_wb.data(),
-          contexts[device_id]->gradients.grad_sum.data());
-        GPU_CHECK_KERNEL
-      } else {
-        const int blocks_per_grid =
-          (dataset[device_id].N + threads_per_block - 1) / threads_per_block;
-        compute_grad_e_without_neighbor<<<blocks_per_grid, threads_per_block>>>(
-          dataset[device_id].N,
-          paramb,
-          contexts[device_id]->ann,
-          dataset[device_id].Na.data(),
-          global_num_configurations,
-          para.lambda_e,
-          dataset[device_id].batch_idx.data(),
-          dataset[device_id].type.data(),
-          contexts[device_id]->gradients.E_wb_grad.data(),
-          dataset[device_id].diff_gpu_e.data(),
-          dataset[device_id].weight_gpu.data(),
-          contexts[device_id]->gradients.grad_sum.data());
+          ann,
+          data.sum_fxyz.data(),
+          data.direction_s.data(),
+          data.direction_q.data());
         GPU_CHECK_KERNEL
       }
-      const int NM_angular = dataset[device_id].N * dataset[device_id].max_NN_angular;
-      if (NM_angular > 0) {
-        const int blocks_per_grid_angular =
-          (NM_angular + threads_per_block - 1) / threads_per_block;
-        compute_grad_angular_NM<<<blocks_per_grid_angular, threads_per_block>>>(
-          dataset[device_id].N,
-          dataset[device_id].max_NN_angular,
-          contexts[device_id]->data.NN_angular.data(),
-          contexts[device_id]->data.NL_angular.data(),
-          contexts[device_id]->data.NN_radial.data(),
-          contexts[device_id]->data.NL_radial.data(),
+      ann_gradient<<<grid_size, block_size>>>(
+        loss,
+        ann,
+        radial.count,
+        data.descriptors.data(),
+        para.q_scaler_gpu(device_id).data(),
+        data.hidden.data(),
+        data.Fp.data(),
+        data.direction_q.data(),
+        data.gradient_q.data(),
+        grad);
+      GPU_CHECK_KERNEL
+      if (shard.max_NN_radial > 0) {
+        coefficient_gradient<false><<<grid_size * shard.max_NN_radial, block_size>>>(
+          loss,
+          radial,
           paramb,
-          contexts[device_id]->ann,
-          dataset[device_id].Na.data(),
-          global_num_configurations,
-          global_num_atoms,
-          para.lambda_e,
-          para.lambda_f,
-          para.lambda_v,
-          virial_nums,
-          dataset[device_id].has_virial_gpu.data(),
-          dataset[device_id].type_weight_gpu.data(),
-          para.force_delta,
-          dataset[device_id].batch_idx.data(),
-          dataset[device_id].type.data(),
-          contexts[device_id]->data.x12_angular.data(),
-          contexts[device_id]->data.y12_angular.data(),
-          contexts[device_id]->data.z12_angular.data(),
-          contexts[device_id]->data.x12_radial.data(),
-          contexts[device_id]->data.y12_radial.data(),
-          contexts[device_id]->data.z12_radial.data(),
-          contexts[device_id]->data.Fp.data(),
-          contexts[device_id]->data.Fp2.data(),
-          contexts[device_id]->data.sum_fxyz.data(),
-          contexts[device_id]->data.sum_s2xyz.data(),
-          contexts[device_id]->data.sum_s2xyz123.data(),
-          dataset[device_id].diff_gpu_e.data(),
-          dataset[device_id].diff_gpu_v.data(),
-          dataset[device_id].force_ref_gpu.data(),
-          dataset[device_id].force_ref_gpu.data() + dataset[device_id].N,
-          dataset[device_id].force_ref_gpu.data() + dataset[device_id].N * 2,
-          dataset[device_id].weight_gpu.data(),
-          dataset[device_id].force.data(),
-          dataset[device_id].force.data() + dataset[device_id].N,
-          dataset[device_id].force.data() + dataset[device_id].N * 2,
+          ann,
+          nullptr,
+          nullptr,
+          data.gradient_q.data(),
           para.q_scaler_gpu(device_id).data(),
-          contexts[device_id]->gradients.Fp_wb.data(),
-          contexts[device_id]->gradients.grad_sum.data());
+          data.hidden.data(),
+          data.Fp.data(),
+          grad);
+        GPU_CHECK_KERNEL
+      }
+      if (paramb.L_max > 0 && shard.max_NN_angular > 0) {
+        coefficient_gradient<true><<<grid_size * shard.max_NN_angular, block_size>>>(
+          loss,
+          angular,
+          paramb,
+          ann,
+          data.sum_fxyz.data(),
+          data.direction_s.data(),
+          data.gradient_q.data(),
+          para.q_scaler_gpu(device_id).data(),
+          data.hidden.data(),
+          data.Fp.data(),
+          grad);
         GPU_CHECK_KERNEL
       }
     }
