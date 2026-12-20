@@ -607,7 +607,7 @@ void MODAL_ANALYSIS::pre_run(
   bin_sum.resize(num_bins_);
   bin_count.copy_from_host(cpu_bin_count.data());
   bin_sum.copy_from_host(cpu_bin_sum.data());
-  if (f_flag) {
+  if (!std::is_sorted(mode_bin.begin(), mode_bin.end())) {
     std::vector<int> cpu_bin_modes(num_modes);
     for (int i = 0; i < num_modes; ++i) {
       cpu_bin_modes[cpu_bin_sum[mode_bin[i]]++] = i;

@@ -53,10 +53,9 @@ static __global__ void add_random_force(
   }
 }
 
-__device__ double device_total_force[3];
-
 // get the total force
-static __global__ void gpu_sum_force(int N, double* g_fx, double* g_fy, double* g_fz)
+static __global__ void
+gpu_sum_force(int N, double* g_fx, double* g_fy, double* g_fz, double* total_force)
 {
   //<<<3, 1024>>>
   int tid = threadIdx.x;
@@ -99,19 +98,19 @@ static __global__ void gpu_sum_force(int N, double* g_fx, double* g_fy, double* 
   }
 
   if (tid == 0) {
-    device_total_force[bid] = s_f[0];
+    total_force[bid] = s_f[0];
   }
 }
 
 // correct the total force
-static __global__ void
-gpu_correct_force(int N, double one_over_N, double* g_fx, double* g_fy, double* g_fz)
+static __global__ void gpu_correct_force(
+  int N, double one_over_N, double* g_fx, double* g_fy, double* g_fz, const double* total_force)
 {
   int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < N) {
-    g_fx[i] -= device_total_force[0] * one_over_N;
-    g_fy[i] -= device_total_force[1] * one_over_N;
-    g_fz[i] -= device_total_force[2] * one_over_N;
+    g_fx[i] -= total_force[0] * one_over_N;
+    g_fy[i] -= total_force[1] * one_over_N;
+    g_fz[i] -= total_force[2] * one_over_N;
   }
 }
 
@@ -130,7 +129,8 @@ void Add_Random_Force::apply_random_force(Atom& atom)
     atom.number_of_atoms,
     atom.force_per_atom.data(),
     atom.force_per_atom.data() + atom.number_of_atoms,
-    atom.force_per_atom.data() + 2 * atom.number_of_atoms);
+    atom.force_per_atom.data() + 2 * atom.number_of_atoms,
+    total_force_.data());
   GPU_CHECK_KERNEL
 
   gpu_correct_force<<<(atom.number_of_atoms - 1) / 64 + 1, 64>>>(
@@ -138,7 +138,8 @@ void Add_Random_Force::apply_random_force(Atom& atom)
     1.0 / atom.number_of_atoms,
     atom.force_per_atom.data(),
     atom.force_per_atom.data() + atom.number_of_atoms,
-    atom.force_per_atom.data() + 2 * atom.number_of_atoms);
+    atom.force_per_atom.data() + 2 * atom.number_of_atoms,
+    total_force_.data());
   GPU_CHECK_KERNEL
 }
 
@@ -173,6 +174,7 @@ Add_Random_Force::Add_Random_Force(const std::vector<std::string>& tokens, int n
     PRINT_INPUT_ERROR("force variance should >= 0.\n");
   }
 
+  total_force_.resize(3);
   curand_states_.resize(number_of_atoms);
   int grid_size = (number_of_atoms - 1) / 128 + 1;
   initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), number_of_atoms, rand());
