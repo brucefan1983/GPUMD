@@ -34,8 +34,8 @@ private:
 
 public:
   double displacement = 0.015;
-  double cutoff = 8.0;
-  double phonon_cutoff = 16.0;
+  double cutoff = 4.0;
+  double phonon_cutoff = 8.0;
 
   void compute(
     Force& force, Box& box, Atom& atom, std::vector<Group>& group, const int replicate_size[3]);
