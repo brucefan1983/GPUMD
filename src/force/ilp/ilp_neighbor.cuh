@@ -27,6 +27,7 @@ constexpr int MAX_ILP_NEIGHBOR_TMD = 6;
 
 struct ILP_Normal_Para {
   float cutoff_sq[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP] = {};
+  float max_cutoff_sq = 0.0f;
   bool tmd[MAX_TYPE_ILP_NEP] = {};
 };
 
@@ -46,17 +47,15 @@ struct ILP_Data {
   GPU_Vector<float> f12x, f12y, f12z;
   GPU_Vector<float> f12x_ilp_neigh, f12y_ilp_neigh, f12z_ilp_neigh;
 
-  void initialize(int n, int normal_capacity, double rc);
+  double inter_cutoff_sq;
+
+  void set_cutoffs(int i, int j, double normal_rc, double inter_rc, double& rc);
+  void initialize(int n, int normal_capacity, double rc, double intra_rc);
   void grow(int required);
   void build_reverse(const int* intra_NN, const int* intra_NL, ILP_Neighbor_Status* status);
-  void find_normal_neighbors(
-    const Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    const int* sublayer,
-    const int* radial_NN,
-    const int* radial_NL,
-    ILP_Neighbor_Status* status);
+
+private:
+  double max_normal_rc_ = 0.0;
 };
 
 struct ILP_Intra_Data {
@@ -64,7 +63,7 @@ struct ILP_Intra_Data {
   GPU_Vector<double> f12x, f12y, f12z;
   GPU_Vector<ILP_Neighbor_Status> status;
 
-  double inter_cutoff_sq, intra_cutoff_sq;
+  double intra_cutoff_sq;
   void initialize(ILP_Data& ilp, int n, int normal_capacity, double rc, double intra_rc);
   void update(
     ILP_Data& ilp,
