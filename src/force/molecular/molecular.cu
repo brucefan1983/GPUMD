@@ -20,90 +20,276 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "force/distributed_pppm.cuh"
 #include "force/neighbor.cuh"
 #include "force/pppm.cuh"
 #include "input.cuh"
 #include "model/atom.cuh"
 #include "molecular.cuh"
+#include "multigpu/multigpu.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <unordered_map>
+#include <utility>
+
+struct Molecular::Workspace {
+  GPU_Vector<float> charges_, coulomb_weights_, charge_derivative_;
+  GPU_Exclusive_Scan cell_scan_;
+  GPU_Vector<int> cell_count_, cell_sum_, cell_contents_;
+  int num_types_;
+  GPU_Vector<int> types_;
+  GPU_Vector<float> c6_, c12_;
+  GPU_Vector<int> offsets_, partners_;
+  GPU_Vector<float> lj_weights_;
+  GPU_Vector<int> bond_offsets_, bond_partners_, bond_types_;
+  GPU_Vector<float> bond_k_, bond_r0_;
+  GPU_Vector<MolecularDihedral> dihedrals_;
+  GPU_Vector<MolecularDihedralType> dihedral_types_;
+  GPU_Vector<int> dihedral_offsets_, dihedral_indices_;
+  GPU_Vector<MolecularDihedral> impropers_;
+  GPU_Vector<MolecularImproperType> improper_types_;
+  GPU_Vector<int> improper_offsets_, improper_indices_;
+  GPU_Vector<MolecularAngle> angles_;
+  GPU_Vector<int> angle_offsets_, angle_indices_;
+  GPU_Vector<float> angle_k_, angle_theta0_, angle_pi_minus_theta0_;
+  int owned_ = 0;
+  std::vector<int> ids_;
+
+  void upload(const MolecularInput& input, const MolecularInput& local);
+  void
+  update(const MolecularInput& input, int owned, GPU_Vector<int>& ids, std::vector<int>& index);
+  void compute(
+    Molecular& model,
+    const int* ids,
+    Box& box,
+    const GPU_Vector<double>& position,
+    GPU_Vector<double>& potential,
+    GPU_Vector<double>& force,
+    GPU_Vector<double>& virial);
+};
 
 template <typename T>
 static void copy_to_gpu(const std::vector<T>& source, GPU_Vector<T>& target)
 {
-  target.resize(source.size());
+  if (target.size() != source.size())
+    target.resize(source.size());
   target.copy_from_host(source.data());
 }
 
-Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom)
+Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom, bool distributed)
+  : work_(new Workspace[distributed ? MultiGPU::max_partitions : 1]),
+    num_atoms_(atom.number_of_atoms)
 {
-  const MolecularInput input = read_molecular_input(forcefield, topology, atom);
+  MolecularInput input = read_molecular_input(forcefield, topology, atom);
   rc = input.cutoff_;
-  for (int i = 0; i < atom.number_of_atoms; ++i) {
+  bool charged = false;
+  for (int i = 0; i < num_atoms_; ++i) {
     if (atom.cpu_charge[i] != 0.0f && atom.cpu_charge[i] != input.charges_[i]) {
       PRINT_INPUT_ERROR("The model.xyz charge conflicts with the molecular topology.");
     }
+    if (input.charges_[i] != 0.0f)
+      charged = true;
   }
-  if (std::any_of(
-        input.charges_.begin(), input.charges_.end(), [](float q) { return q != 0.0f; })) {
+  if (charged) {
     alpha_ = 3.5 / rc;
     if (input.pppm_spacing_ > 0.0) {
-      pppm_ = std::make_unique<PPPM>();
-      pppm_->initialize(alpha_, true, input.pppm_spacing_);
+      if (distributed) {
+        distributed_pppm_ = std::make_unique<Distributed_PPPM>();
+      } else {
+        pppm_ = std::make_unique<PPPM>();
+        pppm_->initialize(alpha_, true, input.pppm_spacing_);
+      }
     } else {
       ewald_.initialize(alpha_);
     }
-    copy_to_gpu(input.charges_, charges_);
-    charge_derivative_.resize(atom.number_of_atoms);
     atom.cpu_charge = input.charges_;
-    atom.charge.copy_from_host(atom.cpu_charge.data());
-    if (!input.partners_.empty()) {
-      copy_to_gpu(input.coulomb_weights_, coulomb_weights_);
-    }
+    if (!distributed)
+      atom.charge.copy_from_host(atom.cpu_charge.data());
+  } else {
+    input.charges_.clear();
   }
-  cell_contents_.resize(atom.number_of_atoms);
-  num_types_ = input.num_types_;
-  copy_to_gpu(input.types_, types_);
-  copy_to_gpu(input.c6_, c6_);
-  copy_to_gpu(input.c12_, c12_);
-  if (!input.partners_.empty()) {
-    copy_to_gpu(input.offsets_, offsets_);
-    copy_to_gpu(input.partners_, partners_);
-    copy_to_gpu(input.lj_weights_, lj_weights_);
-  }
-  if (!input.bond_partners_.empty()) {
-    copy_to_gpu(input.bond_offsets_, bond_offsets_);
-    copy_to_gpu(input.bond_partners_, bond_partners_);
-    copy_to_gpu(input.bond_types_, bond_types_);
-    copy_to_gpu(input.bond_k_, bond_k_);
-    copy_to_gpu(input.bond_r0_, bond_r0_);
-  }
-  if (!input.dihedrals_.empty()) {
-    copy_to_gpu(input.dihedrals_, dihedrals_);
-    copy_to_gpu(input.dihedral_types_, dihedral_types_);
-    copy_to_gpu(input.dihedral_offsets_, dihedral_offsets_);
-    copy_to_gpu(input.dihedral_indices_, dihedral_indices_);
-  }
-  if (!input.impropers_.empty()) {
-    copy_to_gpu(input.impropers_, impropers_);
-    copy_to_gpu(input.improper_types_, improper_types_);
-    copy_to_gpu(input.improper_offsets_, improper_offsets_);
-    copy_to_gpu(input.improper_indices_, improper_indices_);
-  }
-  if (!input.angles_.empty()) {
-    copy_to_gpu(input.angles_, angles_);
-    copy_to_gpu(input.angle_offsets_, angle_offsets_);
-    copy_to_gpu(input.angle_indices_, angle_indices_);
-    copy_to_gpu(input.angle_k_, angle_k_);
-    copy_to_gpu(input.angle_theta0_, angle_theta0_);
-    copy_to_gpu(input.angle_pi_minus_theta0_, angle_pi_minus_theta0_);
+  if (distributed) {
+    index_.resize(num_atoms_, -1);
+    input_ = std::make_unique<MolecularInput>(std::move(input));
+  } else {
+    work_[0].owned_ = num_atoms_;
+    work_[0].upload(input, input);
   }
 }
 
 Molecular::~Molecular() = default;
+
+void Molecular::Workspace::upload(const MolecularInput& input, const MolecularInput& local)
+{
+  if (!c6_.size()) {
+    num_types_ = input.num_types_;
+    copy_to_gpu(input.c6_, c6_);
+    copy_to_gpu(input.c12_, c12_);
+    copy_to_gpu(input.bond_k_, bond_k_);
+    copy_to_gpu(input.bond_r0_, bond_r0_);
+    copy_to_gpu(input.dihedral_types_, dihedral_types_);
+    copy_to_gpu(input.improper_types_, improper_types_);
+    copy_to_gpu(input.angle_k_, angle_k_);
+    copy_to_gpu(input.angle_theta0_, angle_theta0_);
+    copy_to_gpu(input.angle_pi_minus_theta0_, angle_pi_minus_theta0_);
+  }
+  if (!local.charges_.empty()) {
+    copy_to_gpu(local.charges_, charges_);
+    copy_to_gpu(local.coulomb_weights_, coulomb_weights_);
+    if (charge_derivative_.size() != static_cast<size_t>(owned_))
+      charge_derivative_.resize(owned_);
+  }
+  copy_to_gpu(local.types_, types_);
+  copy_to_gpu(local.offsets_, offsets_);
+  copy_to_gpu(local.partners_, partners_);
+  copy_to_gpu(local.lj_weights_, lj_weights_);
+  copy_to_gpu(local.bond_offsets_, bond_offsets_);
+  copy_to_gpu(local.bond_partners_, bond_partners_);
+  copy_to_gpu(local.bond_types_, bond_types_);
+  copy_to_gpu(local.dihedrals_, dihedrals_);
+  copy_to_gpu(local.dihedral_offsets_, dihedral_offsets_);
+  copy_to_gpu(local.dihedral_indices_, dihedral_indices_);
+  copy_to_gpu(local.impropers_, impropers_);
+  copy_to_gpu(local.improper_offsets_, improper_offsets_);
+  copy_to_gpu(local.improper_indices_, improper_indices_);
+  copy_to_gpu(local.angles_, angles_);
+  copy_to_gpu(local.angle_offsets_, angle_offsets_);
+  copy_to_gpu(local.angle_indices_, angle_indices_);
+}
+
+static int local_atom(const std::vector<int>& index, int id)
+{
+  if (index[id] < 0)
+    PRINT_INPUT_ERROR("A molecular topology atom is outside the partition ghost region.");
+  return index[id];
+}
+
+static void remap_term(const std::vector<int>& index, MolecularAngle& angle)
+{
+  angle.first_ = local_atom(index, angle.first_);
+  angle.center_ = local_atom(index, angle.center_);
+  angle.last_ = local_atom(index, angle.last_);
+}
+
+static void remap_term(const std::vector<int>& index, MolecularDihedral& term)
+{
+  for (int& id : term.atoms_)
+    id = local_atom(index, id);
+}
+
+template <int roles, typename T>
+static void local_terms(
+  int owned,
+  const std::vector<int>& ids,
+  const std::vector<int>& index,
+  const std::vector<T>& terms,
+  const std::vector<int>& offsets,
+  const std::vector<int>& indices,
+  std::vector<T>& local,
+  std::vector<int>& local_offsets,
+  std::vector<int>& local_indices)
+{
+  if (terms.empty())
+    return;
+  std::unordered_map<int, int> mapped;
+  local_offsets.push_back(0);
+  for (int i = 0; i < owned; ++i) {
+    int id = ids[i];
+    for (int j = offsets[id]; j < offsets[id + 1]; ++j) {
+      const int t = indices[j] / roles;
+      auto entry = mapped.emplace(t, static_cast<int>(local.size()));
+      if (entry.second) {
+        local.push_back(terms[t]);
+        remap_term(index, local.back());
+      }
+      local_indices.push_back(roles * entry.first->second + indices[j] % roles);
+    }
+    local_offsets.push_back(static_cast<int>(local_indices.size()));
+  }
+}
+
+void Molecular::Workspace::update(
+  const MolecularInput& input, int owned, GPU_Vector<int>& ids, std::vector<int>& index)
+{
+  std::vector<int> current(ids.size());
+  ids.copy_to_host(current.data());
+  if (owned == owned_ && current == ids_)
+    return;
+  owned_ = owned;
+  ids_.swap(current);
+  MolecularInput local;
+  for (size_t i = 0; i < ids_.size(); ++i) {
+    int id = ids_[i];
+    index[id] = static_cast<int>(i);
+    local.types_.push_back(input.types_[id]);
+    if (!input.charges_.empty())
+      local.charges_.push_back(input.charges_[id]);
+  }
+  if (!input.partners_.empty()) {
+    local.offsets_.push_back(0);
+    for (int i = 0; i < owned; ++i) {
+      int id = ids_[i];
+      for (int j = input.offsets_[id]; j < input.offsets_[id + 1]; ++j) {
+        int partner = input.partners_[j];
+        if (
+          index[partner] < 0 && input.lj_weights_[j] == 0.0f &&
+          (input.charges_.empty() || input.charges_[id] == 0.0f || input.charges_[partner] == 0.0f))
+          continue;
+        local.partners_.push_back(local_atom(index, partner));
+        local.lj_weights_.push_back(input.lj_weights_[j]);
+        local.coulomb_weights_.push_back(input.coulomb_weights_[j]);
+      }
+      local.offsets_.push_back(static_cast<int>(local.partners_.size()));
+    }
+  }
+  if (!input.bond_partners_.empty()) {
+    local.bond_offsets_.push_back(0);
+    for (int i = 0; i < owned; ++i) {
+      int id = ids_[i];
+      for (int j = input.bond_offsets_[id]; j < input.bond_offsets_[id + 1]; ++j) {
+        local.bond_partners_.push_back(local_atom(index, input.bond_partners_[j]));
+        local.bond_types_.push_back(input.bond_types_[j]);
+      }
+      local.bond_offsets_.push_back(static_cast<int>(local.bond_partners_.size()));
+    }
+  }
+  local_terms<1>(
+    owned,
+    ids_,
+    index,
+    input.angles_,
+    input.angle_offsets_,
+    input.angle_indices_,
+    local.angles_,
+    local.angle_offsets_,
+    local.angle_indices_);
+  local_terms<4>(
+    owned,
+    ids_,
+    index,
+    input.dihedrals_,
+    input.dihedral_offsets_,
+    input.dihedral_indices_,
+    local.dihedrals_,
+    local.dihedral_offsets_,
+    local.dihedral_indices_);
+  local_terms<4>(
+    owned,
+    ids_,
+    index,
+    input.impropers_,
+    input.improper_offsets_,
+    input.improper_indices_,
+    local.impropers_,
+    local.improper_offsets_,
+    local.improper_indices_);
+  for (int id : ids_)
+    index[id] = -1;
+  upload(input, local);
+}
 
 namespace
 {
@@ -257,9 +443,13 @@ __device__ int wrap_bin(int index, const int count)
   return index;
 }
 
-__device__ bool is_special(const int partner, const int* partners, int begin, const int end)
+__device__ bool
+is_special(const int partner, const int* partners, int begin, const int end, const int* ids)
 {
-  while (begin < end && partners[begin] < partner) {
+  if (begin == end)
+    return false;
+  const int id = ids ? ids[partner] : partner;
+  while (begin < end && (ids ? ids[partners[begin]] : partners[begin]) < id) {
     ++begin;
   }
   return begin < end && partners[begin] == partner;
@@ -293,6 +483,8 @@ __device__ void add_coulomb(
 __global__ void find_force(
   const Box box,
   const size_t N,
+  const size_t owned,
+  const int* ids,
   const int nx,
   const int ny,
   const int nz,
@@ -317,7 +509,7 @@ __global__ void find_force(
   double* virial)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N) {
+  if (i >= owned) {
     return;
   }
 
@@ -358,7 +550,7 @@ __global__ void find_force(
           get_pair_displacement(box, raw_x, raw_y, raw_z, dx, dy, dz);
           const float r2 = dx * dx + dy * dy + dz * dz;
           if (
-            r2 <= outer_cutoff2 && !is_special(j, partners, begin, end) &&
+            r2 <= outer_cutoff2 && !is_special(j, partners, begin, end, ids) &&
             (r2 < inner_cutoff2 || inside_pair_cutoff(box, raw_x, raw_y, raw_z, cutoff2))) {
             if (charges) {
               add_coulomb(qi * charges[j], alpha, dx, dy, dz, r2, 1.0f, sum);
@@ -388,12 +580,13 @@ __global__ void find_force(
     }
   }
 
-  sum.write(i, N, potential, force, virial);
+  sum.write(i, owned, potential, force, virial);
 }
 
 __global__ void find_bond_force(
   const Box box,
   const size_t N,
+  const size_t owned,
   const int* offsets,
   const int* partners,
   const int* types,
@@ -405,7 +598,7 @@ __global__ void find_bond_force(
   double* virial)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N || offsets[i] == offsets[i + 1]) {
+  if (i >= owned || offsets[i] == offsets[i + 1]) {
     return;
   }
   const double xi = position[i], yi = position[i + N], zi = position[i + 2 * N];
@@ -424,7 +617,7 @@ __global__ void find_bond_force(
       sum.add_force(dx, dy, dz, derivative / r);
     }
   }
-  sum.write(i, N, potential, force, virial);
+  sum.write(i, owned, potential, force, virial);
 }
 
 template <typename T>
@@ -521,6 +714,7 @@ __device__ void write_many_body(
 __global__ void find_angle_force(
   const Box box,
   const size_t N,
+  const size_t owned,
   const MolecularAngle* angles,
   const int* offsets,
   const int* indices,
@@ -533,7 +727,7 @@ __global__ void find_angle_force(
   double* virial)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N || offsets[i] == offsets[i + 1]) {
+  if (i >= owned || offsets[i] == offsets[i + 1]) {
     return;
   }
   float energy = 0.0f, force_sum[3] = {}, w[3][3] = {};
@@ -592,7 +786,7 @@ __global__ void find_angle_force(
       }
     }
   }
-  write_many_body(i, N, energy, force_sum, w, potential, force, virial);
+  write_many_body(i, owned, energy, force_sum, w, potential, force, virial);
 }
 
 __device__ void half_phase_sincos(float arg, float& sine, float& cosine)
@@ -782,6 +976,7 @@ template <typename Parameter>
 __global__ void find_dihedral_force(
   const Box box,
   const size_t N,
+  const size_t owned,
   const MolecularDihedral* terms,
   const Parameter* types,
   const int* offsets,
@@ -792,7 +987,7 @@ __global__ void find_dihedral_force(
   double* virial)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N || offsets[i] == offsets[i + 1]) {
+  if (i >= owned || offsets[i] == offsets[i + 1]) {
     return;
   }
   float energy = 0.0f, force_sum[3] = {}, w[3][3] = {};
@@ -808,7 +1003,7 @@ __global__ void find_dihedral_force(
       add_dihedral(box, N, position, term, type, role, 0.0, energy, force_sum, w);
     }
   }
-  write_many_body(i, N, energy, force_sum, w, potential, force, virial);
+  write_many_body(i, owned, energy, force_sum, w, potential, force, virial);
 }
 
 int get_cell_stencil(const Box& box, const double cutoff, const int num_atoms, int bins[3])
@@ -856,22 +1051,81 @@ void Molecular::compute(
   const float)
 {
   if (
-    static_cast<size_t>(N) != cell_contents_.size() || type.size() != cell_contents_.size() ||
-    position.size() != 3 * cell_contents_.size()) {
+    N != num_atoms_ || type.size() != static_cast<size_t>(N) ||
+    position.size() != 3 * type.size()) {
     PRINT_INPUT_ERROR("The atom count must match the fixed molecular topology.");
   }
+  work_[0].compute(*this, nullptr, box, position, potential, force, virial);
+}
+
+void Molecular::compute_partitions(MultiGPU& devices, Box& box)
+{
+  if (devices.number_of_atoms() != num_atoms_)
+    PRINT_INPUT_ERROR("The atom count must match the fixed molecular topology.");
+  Reciprocal_Atoms atoms[MultiGPU::max_partitions] = {};
+  for (int p = 0; p < devices.number_of_partitions(); ++p) {
+    auto& part = devices.partition(p);
+    auto& atom = part.atom;
+    const int n = atom.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_detail::Device_Guard guard(part.device_id);
+    auto& work = work_[p];
+    work.update(*input_, n, part.local_id, index_);
+    work.compute(
+      *this,
+      part.local_id.data(),
+      box,
+      part.local_position,
+      atom.potential_per_atom,
+      atom.force_per_atom,
+      atom.virial_per_atom);
+    atoms[p] = {
+      n,
+      atom.charge.data(),
+      nullptr,
+      work.charge_derivative_.data(),
+      nullptr,
+      atom.potential_per_atom.data(),
+      atom.force_per_atom.data(),
+      atom.virial_per_atom.data()};
+  }
+  if (!input_->charges_.empty()) {
+    devices.synchronize();
+    if (distributed_pppm_) {
+      distributed_pppm_->compute(
+        devices, box, atoms, alpha_, true, input_->pppm_spacing_, true, false);
+    } else {
+      ewald_.compute(devices, box, atoms);
+    }
+  }
+}
+
+void Molecular::Workspace::compute(
+  Molecular& model,
+  const int* ids,
+  Box& box,
+  const GPU_Vector<double>& position,
+  GPU_Vector<double>& potential,
+  GPU_Vector<double>& force,
+  GPU_Vector<double>& virial)
+{
+  const int N = static_cast<int>(types_.size());
+  const double rc = model.rc;
   int bins[3];
-  const int stencil = get_cell_stencil(box, rc, N, bins);
+  const int stencil = get_cell_stencil(box, rc, model.num_atoms_, bins);
   Box grid = box;
   grid.thickness_x = bins[0];
   grid.thickness_y = bins[1];
   grid.thickness_z = bins[2];
   find_cell_list(N, 1.0, bins, grid, position, cell_scan_, cell_count_, cell_sum_, cell_contents_);
   const int block_size = 128;
-  const int grid_size = (N - 1) / block_size + 1;
+  const int grid_size = (owned_ - 1) / block_size + 1;
   find_force<<<grid_size, block_size>>>(
     grid,
     N,
+    owned_,
+    ids,
     bins[0],
     bins[1],
     bins[2],
@@ -889,22 +1143,24 @@ void Molecular::compute(
     lj_weights_.size() ? lj_weights_.data() : nullptr,
     charges_.size() ? charges_.data() : nullptr,
     coulomb_weights_.size() ? coulomb_weights_.data() : nullptr,
-    alpha_,
+    model.alpha_,
     position.data(),
     potential.data(),
     force.data(),
     virial.data());
   GPU_CHECK_KERNEL
-  if (pppm_) {
-    pppm_->find_force(N, box, charges_, position, charge_derivative_, force, virial, potential);
-  } else if (charges_.size()) {
-    ewald_.find_force(
+  if (!ids && model.pppm_) {
+    model.pppm_->find_force(
+      N, box, charges_, position, charge_derivative_, force, virial, potential);
+  } else if (!ids && charges_.size()) {
+    model.ewald_.find_force(
       N, box.cpu_h, charges_, position, charge_derivative_, force, virial, potential);
   }
   if (bond_partners_.size() > 0) {
     find_bond_force<<<grid_size, block_size>>>(
       box,
       N,
+      owned_,
       bond_offsets_.data(),
       bond_partners_.data(),
       bond_types_.data(),
@@ -920,6 +1176,7 @@ void Molecular::compute(
     find_angle_force<<<grid_size, block_size>>>(
       box,
       N,
+      owned_,
       angles_.data(),
       angle_offsets_.data(),
       angle_indices_.data(),
@@ -936,6 +1193,7 @@ void Molecular::compute(
     find_dihedral_force<<<grid_size, block_size>>>(
       box,
       N,
+      owned_,
       dihedrals_.data(),
       dihedral_types_.data(),
       dihedral_offsets_.data(),
@@ -950,6 +1208,7 @@ void Molecular::compute(
     find_dihedral_force<<<grid_size, block_size>>>(
       box,
       N,
+      owned_,
       impropers_.data(),
       improper_types_.data(),
       improper_offsets_.data(),

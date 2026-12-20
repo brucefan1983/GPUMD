@@ -21,8 +21,11 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "fcp.cuh"
+#include "multigpu/multigpu.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <vector>
@@ -30,11 +33,49 @@ Major contributors:
 template <typename T>
 static void upload_fcp_data(const std::vector<T>& cpu_data, GPU_Vector<T>& gpu_data)
 {
-  gpu_data.resize(cpu_data.size());
+  if (gpu_data.size() != cpu_data.size())
+    gpu_data.resize(cpu_data.size());
   gpu_data.copy_from_host(cpu_data.data());
 }
 
-FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box)
+using Host_Clusters = FCP_Clusters<std::vector<int>, std::vector<float>>;
+using Device_Clusters = FCP_Clusters<GPU_Vector<int>, GPU_Vector<float>>;
+
+static void upload_clusters(int order, const Host_Clusters& src, Device_Clusters& dst)
+{
+  for (int j = 0; j < order; ++j)
+    upload_fcp_data(src.atom[j], dst.atom[j]);
+  upload_fcp_data(src.index, dst.index);
+  if (order < 4) {
+    upload_fcp_data(src.xij, dst.xij);
+    upload_fcp_data(src.yij, dst.yij);
+    upload_fcp_data(src.zij, dst.zij);
+  } else {
+    upload_fcp_data(src.weight, dst.weight);
+  }
+}
+
+void FCP::finish_order(int order)
+{
+  if (partitions_.empty())
+    return;
+  auto& dst = partitions_[0].clusters[order];
+  upload_fcp_data(model_[order].phi, dst.phi);
+  upload_clusters(order, model_[order], dst);
+  model_[order] = {};
+}
+
+static void resize_workspace(FCP_Data& data, int n)
+{
+  if (data.u.size() != static_cast<size_t>(3 * n)) {
+    data.u.resize(3 * n);
+    data.pfv.resize(13 * n);
+  }
+  if (!data.total_force.size())
+    data.total_force.resize(3);
+}
+
+FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box, bool distributed)
 {
   printf("Use the %d-element force constant potential with element(s):", num_types);
   for (int n = 0; n < num_types; ++n) {
@@ -63,18 +104,22 @@ FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box)
   if (N <= 0 || N > std::numeric_limits<int>::max() / 13) {
     PRINT_INPUT_ERROR("Too many atoms for the FCP array indices.");
   }
-  fcp_data_.u.resize(static_cast<size_t>(N) * 3);
-  fcp_data_.pfv.resize(static_cast<size_t>(N) * 13);
-  total_force_.resize(3);
+  if (!distributed) {
+    partitions_.resize(1);
+    resize_workspace(partitions_[0], N);
+  }
 
   // read in the equilibrium positions and force constants
   {
     std::vector<float> r0(static_cast<size_t>(N) * 3);
     read_r0(N, r0);
-    upload_fcp_data(r0, fcp_data_.r0);
+    if (!distributed)
+      upload_fcp_data(r0, partitions_[0].r0);
     read_fc2(N, box, r0);
     if (order_ >= 3)
       read_fc3(N, box, r0);
+    if (distributed)
+      r0_.swap(r0);
   }
   if (order_ >= 4)
     read_fc4(N);
@@ -85,6 +130,8 @@ FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box)
 }
 
 FCP::~FCP() = default;
+
+double FCP::partition_cutoff() const { return rc > 0.0 ? rc : NEIGHBOR_SKIN; }
 
 void FCP::read_r0(const int N, std::vector<float>& r0)
 {
@@ -131,7 +178,7 @@ void FCP::read_fc2(const int N, const Box& box, const std::vector<float>& r0)
           count = fscanf(fid_fc, "%d%d%f", &aa, &bb, &phi[index]);
           PRINT_SCANF_ERROR(count, 3, "Reading error for fcs_order2.in.");
         }
-    upload_fcp_data(phi, fcp_data_.phi2);
+    model_[2].phi.swap(phi);
   }
 
   // reading clusters_order2.in
@@ -178,17 +225,19 @@ void FCP::read_fc2(const int N, const Box& box, const std::vector<float>& r0)
     double dy = r0[j + N] - r0[i + N];
     double dz = r0[j + N * 2] - r0[i + N * 2];
     apply_mic(box, dx, dy, dz);
+    rc = std::max(rc, std::sqrt(dx * dx + dy * dy + dz * dz));
     xij2[nc] = dx * 0.5;
     yij2[nc] = dy * 0.5;
     zij2[nc] = dz * 0.5;
   }
 
-  upload_fcp_data(i2, fcp_data_.i2);
-  upload_fcp_data(j2, fcp_data_.j2);
-  upload_fcp_data(index2, fcp_data_.index2);
-  upload_fcp_data(xij2, fcp_data_.xij2);
-  upload_fcp_data(yij2, fcp_data_.yij2);
-  upload_fcp_data(zij2, fcp_data_.zij2);
+  model_[2].atom[0].swap(i2);
+  model_[2].atom[1].swap(j2);
+  model_[2].index.swap(index2);
+  model_[2].xij.swap(xij2);
+  model_[2].yij.swap(yij2);
+  model_[2].zij.swap(zij2);
+  finish_order(2);
 
   fclose(fid_fc);
   fclose(fid_cluster);
@@ -225,7 +274,7 @@ void FCP::read_fc3(const int N, const Box& box, const std::vector<float>& r0)
             count = fscanf(fid_fc, "%d%d%d%f", &aa, &bb, &cc, &phi[index]);
             PRINT_SCANF_ERROR(count, 4, "Reading error for fcs_order3.in.");
           }
-    upload_fcp_data(phi, fcp_data_.phi3);
+    model_[3].phi.swap(phi);
   }
 
   // reading clusters_order3.in
@@ -282,13 +331,14 @@ void FCP::read_fc3(const int N, const Box& box, const std::vector<float>& r0)
     zij3[nc] = dz / 3.0;
   }
 
-  upload_fcp_data(i3, fcp_data_.i3);
-  upload_fcp_data(j3, fcp_data_.j3);
-  upload_fcp_data(k3, fcp_data_.k3);
-  upload_fcp_data(index3, fcp_data_.index3);
-  upload_fcp_data(xij3, fcp_data_.xij3);
-  upload_fcp_data(yij3, fcp_data_.yij3);
-  upload_fcp_data(zij3, fcp_data_.zij3);
+  model_[3].atom[0].swap(i3);
+  model_[3].atom[1].swap(j3);
+  model_[3].atom[2].swap(k3);
+  model_[3].index.swap(index3);
+  model_[3].xij.swap(xij3);
+  model_[3].yij.swap(yij3);
+  model_[3].zij.swap(zij3);
+  finish_order(3);
 
   fclose(fid_fc);
   fclose(fid_cluster);
@@ -326,7 +376,7 @@ void FCP::read_fc4(const int N)
               count = fscanf(fid_fc, "%d%d%d%d%f", &aa, &bb, &cc, &dd, &phi[index]);
               PRINT_SCANF_ERROR(count, 5, "Reading error for fcs_order4.in.");
             }
-    upload_fcp_data(phi, fcp_data_.phi4);
+    model_[4].phi.swap(phi);
   }
 
   // reading clusters_order4.in
@@ -410,12 +460,13 @@ void FCP::read_fc4(const int N)
     } // 1111
   }
 
-  upload_fcp_data(i4, fcp_data_.i4);
-  upload_fcp_data(j4, fcp_data_.j4);
-  upload_fcp_data(k4, fcp_data_.k4);
-  upload_fcp_data(l4, fcp_data_.l4);
-  upload_fcp_data(index4, fcp_data_.index4);
-  upload_fcp_data(weight4, fcp_data_.weight4);
+  model_[4].atom[0].swap(i4);
+  model_[4].atom[1].swap(j4);
+  model_[4].atom[2].swap(k4);
+  model_[4].atom[3].swap(l4);
+  model_[4].index.swap(index4);
+  model_[4].weight.swap(weight4);
+  finish_order(4);
 
   fclose(fid_fc);
   fclose(fid_cluster);
@@ -454,7 +505,7 @@ void FCP::read_fc5(const int N)
                 count = fscanf(fid_fc, "%d%d%d%d%d%f", &aa, &bb, &cc, &dd, &ee, &phi[index]);
                 PRINT_SCANF_ERROR(count, 6, "Reading error for fcs_order5.in.");
               }
-    upload_fcp_data(phi, fcp_data_.phi5);
+    model_[5].phi.swap(phi);
   }
 
   // reading clusters_order5.in
@@ -570,13 +621,14 @@ void FCP::read_fc5(const int N)
     } // 11122
   }
 
-  upload_fcp_data(i5, fcp_data_.i5);
-  upload_fcp_data(j5, fcp_data_.j5);
-  upload_fcp_data(k5, fcp_data_.k5);
-  upload_fcp_data(l5, fcp_data_.l5);
-  upload_fcp_data(m5, fcp_data_.m5);
-  upload_fcp_data(index5, fcp_data_.index5);
-  upload_fcp_data(weight5, fcp_data_.weight5);
+  model_[5].atom[0].swap(i5);
+  model_[5].atom[1].swap(j5);
+  model_[5].atom[2].swap(k5);
+  model_[5].atom[3].swap(l5);
+  model_[5].atom[4].swap(m5);
+  model_[5].index.swap(index5);
+  model_[5].weight.swap(weight5);
+  finish_order(5);
 
   fclose(fid_fc);
   fclose(fid_cluster);
@@ -617,7 +669,7 @@ void FCP::read_fc6(const int N)
                     fscanf(fid_fc, "%d%d%d%d%d%d%f", &aa, &bb, &cc, &dd, &ee, &ff, &phi[index]);
                   PRINT_SCANF_ERROR(count, 7, "Reading error for fcs_order6.in.");
                 }
-    upload_fcp_data(phi, fcp_data_.phi6);
+    model_[6].phi.swap(phi);
   }
 
   // reading clusters_order6.in
@@ -789,14 +841,15 @@ void FCP::read_fc6(const int N)
     } // 112233
   }
 
-  upload_fcp_data(i6, fcp_data_.i6);
-  upload_fcp_data(j6, fcp_data_.j6);
-  upload_fcp_data(k6, fcp_data_.k6);
-  upload_fcp_data(l6, fcp_data_.l6);
-  upload_fcp_data(m6, fcp_data_.m6);
-  upload_fcp_data(n6, fcp_data_.n6);
-  upload_fcp_data(index6, fcp_data_.index6);
-  upload_fcp_data(weight6, fcp_data_.weight6);
+  model_[6].atom[0].swap(i6);
+  model_[6].atom[1].swap(j6);
+  model_[6].atom[2].swap(k6);
+  model_[6].atom[3].swap(l6);
+  model_[6].atom[4].swap(m6);
+  model_[6].atom[5].swap(n6);
+  model_[6].index.swap(index6);
+  model_[6].weight.swap(weight6);
+  finish_order(6);
 
   fclose(fid_fc);
   fclose(fid_cluster);
@@ -1086,17 +1139,24 @@ gpu_get_u(const int N, const double* x, const double* y, const double* z, const 
 
 // save potential (p), force (f), and virial (v)
 static __global__ void gpu_save_pfv(
-  const int N, const float* pfv, double* p, double* fx, double* fy, double* fz, double* v)
+  const int N,
+  const int owned,
+  const float* pfv,
+  double* p,
+  double* fx,
+  double* fy,
+  double* fz,
+  double* v)
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < N) {
+  if (n < owned) {
     p[n] = pfv[n];              // potential energy
     fx[n] = pfv[n + N];         // fx
     fy[n] = pfv[n + N * 2];     // fy
     fz[n] = pfv[n + N * 3];     // fz
     for (int m = 0; m < 9; ++m) // virial tensor
     {
-      v[n + N * m] = pfv[n + N * (m + 4)];
+      v[n + owned * m] = pfv[n + N * (m + 4)];
     }
   }
 }
@@ -1162,6 +1222,157 @@ gpu_correct_force(int N, double one_over_N, double* g_fx, double* g_fy, double* 
 }
 
 // Wrapper of the above kernels
+void FCP::compute_raw(
+  FCP_Data& data,
+  const int number_of_atoms,
+  const int owned,
+  const GPU_Vector<double>& position_per_atom,
+  GPU_Vector<double>& potential_per_atom,
+  GPU_Vector<double>& force_per_atom,
+  GPU_Vector<double>& virial_per_atom)
+{
+  const int block_size = 1024;
+
+  gpu_get_u<<<(number_of_atoms - 1) / block_size + 1, block_size>>>(
+    number_of_atoms,
+    position_per_atom.data(),
+    position_per_atom.data() + number_of_atoms,
+    position_per_atom.data() + number_of_atoms * 2,
+    data.r0.data(),
+    data.u.data());
+  GPU_CHECK_KERNEL
+
+  data.pfv.fill(0.0f);
+
+  if (data.clusters[2].index.size()) {
+    const auto& clusters = data.clusters[2];
+    const int count = clusters.index.size();
+    gpu_find_force_fcp2<<<(count - 1) / block_size + 1, block_size>>>(
+      number_of_atoms,
+      count,
+      clusters.atom[0].data(),
+      clusters.atom[1].data(),
+      clusters.index.data(),
+      clusters.phi.data(),
+      data.u.data(),
+      clusters.xij.data(),
+      clusters.yij.data(),
+      clusters.zij.data(),
+      data.pfv.data());
+    GPU_CHECK_KERNEL
+  }
+
+  if (data.clusters[3].index.size()) {
+    const auto& clusters = data.clusters[3];
+    const int count = clusters.index.size();
+    gpu_find_force_fcp3<<<(count - 1) / block_size + 1, block_size>>>(
+      heat_order_,
+      number_of_atoms,
+      count,
+      clusters.atom[0].data(),
+      clusters.atom[1].data(),
+      clusters.atom[2].data(),
+      clusters.index.data(),
+      clusters.phi.data(),
+      data.u.data(),
+      clusters.xij.data(),
+      clusters.yij.data(),
+      clusters.zij.data(),
+      data.pfv.data());
+    GPU_CHECK_KERNEL
+  }
+
+  if (data.clusters[4].index.size()) {
+    const auto& clusters = data.clusters[4];
+    const int count = clusters.index.size();
+    gpu_find_force_fcp4<<<(count - 1) / block_size + 1, block_size>>>(
+      number_of_atoms,
+      count,
+      clusters.atom[0].data(),
+      clusters.atom[1].data(),
+      clusters.atom[2].data(),
+      clusters.atom[3].data(),
+      clusters.index.data(),
+      clusters.weight.data(),
+      clusters.phi.data(),
+      data.u.data(),
+      data.pfv.data());
+    GPU_CHECK_KERNEL
+  }
+
+  if (data.clusters[5].index.size()) {
+    const auto& clusters = data.clusters[5];
+    const int count = clusters.index.size();
+    gpu_find_force_fcp5<<<(count - 1) / block_size + 1, block_size>>>(
+      number_of_atoms,
+      count,
+      clusters.atom[0].data(),
+      clusters.atom[1].data(),
+      clusters.atom[2].data(),
+      clusters.atom[3].data(),
+      clusters.atom[4].data(),
+      clusters.index.data(),
+      clusters.weight.data(),
+      clusters.phi.data(),
+      data.u.data(),
+      data.pfv.data());
+    GPU_CHECK_KERNEL
+  }
+
+  if (data.clusters[6].index.size()) {
+    const auto& clusters = data.clusters[6];
+    const int count = clusters.index.size();
+    gpu_find_force_fcp6<<<(count - 1) / block_size + 1, block_size>>>(
+      number_of_atoms,
+      count,
+      clusters.atom[0].data(),
+      clusters.atom[1].data(),
+      clusters.atom[2].data(),
+      clusters.atom[3].data(),
+      clusters.atom[4].data(),
+      clusters.atom[5].data(),
+      clusters.index.data(),
+      clusters.weight.data(),
+      clusters.phi.data(),
+      data.u.data(),
+      data.pfv.data());
+    GPU_CHECK_KERNEL
+  }
+
+  gpu_save_pfv<<<(owned - 1) / block_size + 1, block_size>>>(
+    number_of_atoms,
+    owned,
+    data.pfv.data(),
+    potential_per_atom.data(),
+    force_per_atom.data(),
+    force_per_atom.data() + owned,
+    force_per_atom.data() + 2 * owned,
+    virial_per_atom.data());
+
+  GPU_CHECK_KERNEL
+
+  gpu_sum_force<<<3, 1024>>>(
+    owned,
+    force_per_atom.data(),
+    force_per_atom.data() + owned,
+    force_per_atom.data() + 2 * owned,
+    data.total_force.data());
+  GPU_CHECK_KERNEL
+}
+
+static void
+correct_force(int number_of_atoms, int total, GPU_Vector<double>& force_per_atom, FCP_Data& data)
+{
+  gpu_correct_force<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
+    number_of_atoms,
+    1.0 / total,
+    force_per_atom.data(),
+    force_per_atom.data() + number_of_atoms,
+    force_per_atom.data() + 2 * number_of_atoms,
+    data.total_force.data());
+  GPU_CHECK_KERNEL
+}
+
 void FCP::compute(
   const int number_of_atoms,
   Box&,
@@ -1173,118 +1384,120 @@ void FCP::compute(
   const std::vector<Group>&,
   const float)
 {
-  const int block_size = 1024;
-
-  gpu_get_u<<<(number_of_atoms - 1) / block_size + 1, block_size>>>(
+  auto& data = partitions_[0];
+  compute_raw(
+    data,
     number_of_atoms,
-    position_per_atom.data(),
-    position_per_atom.data() + number_of_atoms,
-    position_per_atom.data() + number_of_atoms * 2,
-    fcp_data_.r0.data(),
-    fcp_data_.u.data());
-  GPU_CHECK_KERNEL
-
-  fcp_data_.pfv.fill(0.0f);
-
-  gpu_find_force_fcp2<<<(number2_ - 1) / block_size + 1, block_size>>>(
     number_of_atoms,
-    number2_,
-    fcp_data_.i2.data(),
-    fcp_data_.j2.data(),
-    fcp_data_.index2.data(),
-    fcp_data_.phi2.data(),
-    fcp_data_.u.data(),
-    fcp_data_.xij2.data(),
-    fcp_data_.yij2.data(),
-    fcp_data_.zij2.data(),
-    fcp_data_.pfv.data());
+    position_per_atom,
+    potential_per_atom,
+    force_per_atom,
+    virial_per_atom);
+  correct_force(number_of_atoms, number_of_atoms, force_per_atom, data);
+}
 
-  if (order_ >= 3)
-    gpu_find_force_fcp3<<<(number3_ - 1) / block_size + 1, block_size>>>(
-      heat_order_,
-      number_of_atoms,
-      number3_,
-      fcp_data_.i3.data(),
-      fcp_data_.j3.data(),
-      fcp_data_.k3.data(),
-      fcp_data_.index3.data(),
-      fcp_data_.phi3.data(),
-      fcp_data_.u.data(),
-      fcp_data_.xij3.data(),
-      fcp_data_.yij3.data(),
-      fcp_data_.zij3.data(),
-      fcp_data_.pfv.data());
+static void select_clusters(
+  int order,
+  int owned,
+  const std::vector<int>& local,
+  const Host_Clusters& src,
+  Device_Clusters& dst)
+{
+  if (!dst.phi.size())
+    upload_fcp_data(src.phi, dst.phi);
+  Host_Clusters selection;
+  for (size_t i = 0; i < src.index.size(); ++i) {
+    bool needed = false;
+    for (int j = 0; j < (order < 4 ? 1 : order); ++j) {
+      int id = local[src.atom[j][i]];
+      if (id >= 0 && id < owned) {
+        needed = true;
+        break;
+      }
+    }
+    if (!needed)
+      continue;
+    for (int j = 0; j < order; ++j) {
+      int id = local[src.atom[j][i]];
+      if (id < 0)
+        PRINT_INPUT_ERROR("FCP cluster extends beyond the available ghost atoms.");
+      selection.atom[j].push_back(id);
+    }
+    selection.index.push_back(src.index[i]);
+    if (order < 4) {
+      selection.xij.push_back(src.xij[i]);
+      selection.yij.push_back(src.yij[i]);
+      selection.zij.push_back(src.zij[i]);
+    } else {
+      selection.weight.push_back(src.weight[i]);
+    }
+  }
+  upload_clusters(order, selection, dst);
+}
 
-  if (order_ >= 4)
-    gpu_find_force_fcp4<<<(number4_ - 1) / block_size + 1, block_size>>>(
-      number_of_atoms,
-      number4_,
-      fcp_data_.i4.data(),
-      fcp_data_.j4.data(),
-      fcp_data_.k4.data(),
-      fcp_data_.l4.data(),
-      fcp_data_.index4.data(),
-      fcp_data_.weight4.data(),
-      fcp_data_.phi4.data(),
-      fcp_data_.u.data(),
-      fcp_data_.pfv.data());
+void FCP::prepare_partition(FCP_Data& data, int owned, GPU_Vector<int>& ids)
+{
+  const int n = ids.size();
+  std::vector<int> current(n);
+  ids.copy_to_host(current.data());
+  if (owned == data.owned && current == data.ids)
+    return;
+  data.owned = owned;
+  data.ids.swap(current);
+  const int total = r0_.size() / 3;
+  std::vector<int> local(total, -1);
+  std::vector<float> r0(3 * n);
+  for (int i = 0; i < n; ++i) {
+    const int id = data.ids[i];
+    local[id] = i;
+    for (int d = 0; d < 3; ++d)
+      r0[i + n * d] = r0_[id + total * d];
+  }
+  resize_workspace(data, n);
+  upload_fcp_data(r0, data.r0);
+  for (int order = 2; order <= 6; ++order)
+    if (!model_[order].index.empty())
+      select_clusters(order, owned, local, model_[order], data.clusters[order]);
+}
 
-  if (order_ >= 5)
-    gpu_find_force_fcp5<<<(number5_ - 1) / block_size + 1, block_size>>>(
-      number_of_atoms,
-      number5_,
-      fcp_data_.i5.data(),
-      fcp_data_.j5.data(),
-      fcp_data_.k5.data(),
-      fcp_data_.l5.data(),
-      fcp_data_.m5.data(),
-      fcp_data_.index5.data(),
-      fcp_data_.weight5.data(),
-      fcp_data_.phi5.data(),
-      fcp_data_.u.data(),
-      fcp_data_.pfv.data());
-
-  if (order_ >= 6)
-    gpu_find_force_fcp6<<<(number6_ - 1) / block_size + 1, block_size>>>(
-      number_of_atoms,
-      number6_,
-      fcp_data_.i6.data(),
-      fcp_data_.j6.data(),
-      fcp_data_.k6.data(),
-      fcp_data_.l6.data(),
-      fcp_data_.m6.data(),
-      fcp_data_.n6.data(),
-      fcp_data_.index6.data(),
-      fcp_data_.weight6.data(),
-      fcp_data_.phi6.data(),
-      fcp_data_.u.data(),
-      fcp_data_.pfv.data());
-
-  gpu_save_pfv<<<(number_of_atoms - 1) / block_size + 1, block_size>>>(
-    number_of_atoms,
-    fcp_data_.pfv.data(),
-    potential_per_atom.data(),
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + 2 * number_of_atoms,
-    virial_per_atom.data());
-
-  GPU_CHECK_KERNEL
-
-  gpu_sum_force<<<3, 1024>>>(
-    number_of_atoms,
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + 2 * number_of_atoms,
-    total_force_.data());
-  GPU_CHECK_KERNEL
-
-  gpu_correct_force<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    number_of_atoms,
-    1.0 / number_of_atoms,
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + 2 * number_of_atoms,
-    total_force_.data());
-  GPU_CHECK_KERNEL
+void FCP::compute_partitions(MultiGPU& devices, Box&)
+{
+  const int count = devices.number_of_partitions();
+  partitions_.resize(count);
+  for (int p = 0; p < count; ++p) {
+    auto& part = devices.partition(p);
+    auto& atom = part.atom;
+    if (!atom.number_of_atoms)
+      continue;
+    gpu_detail::Device_Guard guard(part.device_id);
+    auto& data = partitions_[p];
+    prepare_partition(data, atom.number_of_atoms, part.local_id);
+    compute_raw(
+      data,
+      part.num_local,
+      atom.number_of_atoms,
+      part.local_position,
+      atom.potential_per_atom,
+      atom.force_per_atom,
+      atom.virial_per_atom);
+  }
+  double sum[3] = {};
+  for (int p = 0; p < count; ++p) {
+    if (!devices.local_atom(p).number_of_atoms)
+      continue;
+    gpu_detail::Device_Guard guard(devices.device_id(p));
+    double partial[3];
+    partitions_[p].total_force.copy_to_host(partial);
+    for (int d = 0; d < 3; ++d)
+      sum[d] += partial[d];
+  }
+  for (int p = 0; p < count; ++p) {
+    auto& atom = devices.local_atom(p);
+    if (!atom.number_of_atoms)
+      continue;
+    gpu_detail::Device_Guard guard(devices.device_id(p));
+    auto& data = partitions_[p];
+    data.total_force.copy_from_host(sum);
+    correct_force(atom.number_of_atoms, devices.number_of_atoms(), atom.force_per_atom, data);
+  }
 }

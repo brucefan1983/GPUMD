@@ -19,22 +19,29 @@
 #include <stdio.h>
 #include <vector>
 
+class MultiGPU;
+
+template <typename I, typename F>
+struct FCP_Clusters {
+  I atom[6], index;
+  F xij, yij, zij, weight, phi;
+};
+
 struct FCP_Data {
-  GPU_Vector<int> i2, j2, index2;
-  GPU_Vector<int> i3, j3, k3, index3;
-  GPU_Vector<int> i4, j4, k4, l4, index4;
-  GPU_Vector<int> i5, j5, k5, l5, m5, index5;
-  GPU_Vector<int> i6, j6, k6, l6, m6, n6, index6;
-  GPU_Vector<float> u, r0, pfv, xij2, yij2, zij2, xij3, yij3, zij3;
-  GPU_Vector<float> phi2, phi3, phi4, phi5, phi6;
-  GPU_Vector<float> weight4, weight5, weight6;
+  FCP_Clusters<GPU_Vector<int>, GPU_Vector<float>> clusters[7];
+  GPU_Vector<float> u, r0, pfv;
+  GPU_Vector<double> total_force;
+  std::vector<int> ids;
+  int owned = 0;
 };
 
 class FCP : public Potential
 {
 public:
-  FCP(FILE* fid, const int num_types, const int N, const Box& box);
+  FCP(FILE* fid, const int num_types, const int N, const Box& box, bool distributed = false);
   virtual ~FCP(void);
+  double partition_cutoff() const override;
+  void compute_partitions(MultiGPU& devices, Box& box);
   void compute(
     const int number_of_atoms,
     Box& box,
@@ -49,8 +56,19 @@ public:
 protected:
   int order_, heat_order_, number2_, number3_, number4_, number5_, number6_;
   char file_path_[200];
-  FCP_Data fcp_data_;
-  GPU_Vector<double> total_force_;
+  FCP_Clusters<std::vector<int>, std::vector<float>> model_[7];
+  std::vector<float> r0_;
+  std::vector<FCP_Data> partitions_;
+  void finish_order(int order);
+  void prepare_partition(FCP_Data& data, int owned, GPU_Vector<int>& ids);
+  void compute_raw(
+    FCP_Data& data,
+    int local,
+    int owned,
+    const GPU_Vector<double>& position,
+    GPU_Vector<double>& potential,
+    GPU_Vector<double>& force,
+    GPU_Vector<double>& virial);
   void read_r0(const int N, std::vector<float>& r0);
   void read_fc2(const int N, const Box& box, const std::vector<float>& r0);
   void read_fc3(const int N, const Box& box, const std::vector<float>& r0);

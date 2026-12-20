@@ -25,6 +25,7 @@ import tempfile
 import time
 
 sys.dont_write_bytecode = True
+import advanced
 import cases
 from checks import CheckError, exact
 import dispatch
@@ -39,7 +40,7 @@ from runner import REPO, Runner, devices
 from common.runtime import find_executable
 
 
-MODULES = (cases, geometry, potentials, long_range, spin, integrators, measurements, dispatch)
+MODULES = (cases, geometry, potentials, advanced, long_range, spin, integrators, measurements, dispatch)
 FEATURES = ('netcdf', 'nepcg', 'plumed', 'long')
 
 

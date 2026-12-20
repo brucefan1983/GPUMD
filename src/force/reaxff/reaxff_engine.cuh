@@ -27,6 +27,8 @@ Major contributors:
 #include "reaxff_types.cuh"
 #include "utilities/gpu_vector.cuh"
 
+class MultiGPU;
+
 namespace reaxff
 {
 
@@ -50,9 +52,16 @@ public:
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial);
 
+  static void compute_partitions(MultiGPU& devices, Box& box, ReaxFFEngine<real>** engines);
+
   GPU_Vector<float>& get_charge_reference() { return charge_float_; }
 
 private:
+  friend struct ReaxFFExchange;
+  GPU_Vector<unsigned char> owner_buffer_;
+  GPU_Vector<unsigned char> ghost_buffer_;
+  GPU_Vector<int> partition_NL_;
+  std::vector<int> history_ids_;
   double rc_ = 10.0;
   int num_atoms_ = 0;
   bool has_torsions_ = true;
@@ -107,28 +116,41 @@ private:
   int qeq_hist_count_ = 0;
 
   void upload_parameters();
-  void allocate_buffers(int num_atoms);
+  void clear_properties();
+  void initialize_buffers(int num_atoms);
+  void sort_partition_neighbors(const int* id);
+  static void migrate_history(MultiGPU& devices, ReaxFFEngine<real>** engines);
+  static void compute_partition_bonds(MultiGPU& devices, Box& box, ReaxFFEngine<real>** engines);
 
-  void solve_qeq(
+  static void solve_qeq(
+    MultiGPU* devices,
+    ReaxFFEngine<real>** engines,
     Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    const GPU_Vector<int>& NN,
-    const GPU_Vector<int>& NL);
+    const GPU_Vector<int>* type = nullptr,
+    const GPU_Vector<double>* position = nullptr);
 
   void compute_bond_orders(
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
     const GPU_Vector<int>& NN,
-    const GPU_Vector<int>& NL);
+    const GPU_Vector<int>& NL,
+    bool distributed = false);
 
-  void
-  compute_bonded_terms(Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position);
+  void correct_bond_orders(const GPU_Vector<int>& type, int centers);
 
-  void compute_bond_order_forces();
+  void compute_bonded_terms(
+    Box& box,
+    const GPU_Vector<int>& type,
+    const GPU_Vector<double>& position,
+    int num_owned = -1,
+    const int* id = nullptr);
+
+  void compute_bond_order_forces(int num_owned = -1, const int* id = nullptr);
+  void compute_bond_forces(int num_owned, const int* id);
 
   void compute_nonbonded_and_flush(
+    int N,
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,

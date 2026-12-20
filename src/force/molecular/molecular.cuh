@@ -16,22 +16,21 @@
 #pragma once
 #include "force/ewald.cuh"
 #include "force/potential.cuh"
-#include "utilities/gpu_scan.cuh"
 
 #include <memory>
 
 class Atom;
+class Distributed_PPPM;
+class MultiGPU;
 class PPPM;
-struct MolecularAngle;
-struct MolecularDihedral;
-struct MolecularDihedralType;
-struct MolecularImproperType;
+struct MolecularInput;
 
 class Molecular : public Potential
 {
 public:
-  Molecular(const char* forcefield, const char* topology, Atom& atom);
+  Molecular(const char* forcefield, const char* topology, Atom& atom, bool distributed = false);
   ~Molecular() override;
+  void compute_partitions(MultiGPU& devices, Box& box);
   void compute(
     const int N,
     Box& box,
@@ -47,23 +46,10 @@ private:
   Ewald ewald_;
   std::unique_ptr<PPPM> pppm_;
   float alpha_ = 0.0f;
-  GPU_Vector<float> charges_, coulomb_weights_, charge_derivative_;
-  GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count_, cell_sum_, cell_contents_;
-  int num_types_;
-  GPU_Vector<int> types_;
-  GPU_Vector<float> c6_, c12_;
-  GPU_Vector<int> offsets_, partners_;
-  GPU_Vector<float> lj_weights_;
-  GPU_Vector<int> bond_offsets_, bond_partners_, bond_types_;
-  GPU_Vector<float> bond_k_, bond_r0_;
-  GPU_Vector<MolecularDihedral> dihedrals_;
-  GPU_Vector<MolecularDihedralType> dihedral_types_;
-  GPU_Vector<int> dihedral_offsets_, dihedral_indices_;
-  GPU_Vector<MolecularDihedral> impropers_;
-  GPU_Vector<MolecularImproperType> improper_types_;
-  GPU_Vector<int> improper_offsets_, improper_indices_;
-  GPU_Vector<MolecularAngle> angles_;
-  GPU_Vector<int> angle_offsets_, angle_indices_;
-  GPU_Vector<float> angle_k_, angle_theta0_, angle_pi_minus_theta0_;
+  struct Workspace;
+  std::unique_ptr<Workspace[]> work_;
+  std::unique_ptr<Distributed_PPPM> distributed_pppm_;
+  std::unique_ptr<MolecularInput> input_;
+  std::vector<int> index_;
+  int num_atoms_;
 };

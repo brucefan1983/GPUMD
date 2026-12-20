@@ -204,6 +204,8 @@ public:
     std::vector<int> moved;
   };
 
+  const Exchange& exchange(int p) const { return exchanges_[p]; }
+
 private:
   Atom* atom_ = nullptr;
   std::vector<Group>* group_ = nullptr;

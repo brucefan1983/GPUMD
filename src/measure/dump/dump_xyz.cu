@@ -454,9 +454,9 @@ void Dump_XYZ::end_of_step(
   if (!multigpu_ && quantities_.has_mass_) {
     atom.mass.copy_to_host(atom.cpu_mass.data());
   }
-  if (multigpu_ && quantities_.has_charge_ && is_nep_charge_) {
-    multigpu_->gather(&Atom::model_charge, cpu_charge_);
-  } else if (!multigpu_ && quantities_.has_charge_) {
+  if (multigpu_ && quantities_.has_charge_) {
+    multigpu_->gather(is_nep_charge_ ? &Atom::model_charge : &Atom::charge, cpu_charge_);
+  } else if (quantities_.has_charge_) {
     GPU_Vector<float>& pot_charge = force.get_potential(0).get_charge_reference();
     if (static_cast<int>(pot_charge.size()) == atom.number_of_atoms) {
       pot_charge.copy_to_host(atom.cpu_charge.data());
@@ -533,8 +533,7 @@ void Dump_XYZ::end_of_step(
       fprintf(fid_, fmt_.c_str(), atom.cpu_mass[m]);
     }
     if (quantities_.has_charge_) {
-      fprintf(
-        fid_, fmt_.c_str(), multigpu_ && is_nep_charge_ ? cpu_charge_[m] : atom.cpu_charge[m]);
+      fprintf(fid_, fmt_.c_str(), multigpu_ ? cpu_charge_[m] : atom.cpu_charge[m]);
     }
     if (quantities_.has_bec_) {
       for (int d = 0; d < 9; ++d) {

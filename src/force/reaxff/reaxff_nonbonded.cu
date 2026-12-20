@@ -83,6 +83,7 @@ template <typename real, bool use_row_major>
 __global__ void gpu_reaxff_nonbonded_and_flush_large(
   const DeviceParamsT<real> params,
   const int N,
+  const int stride,
   const int max_nbrs,
   const Box box,
   const int* __restrict__ g_NN,
@@ -131,7 +132,7 @@ __global__ void gpu_reaxff_nonbonded_and_flush_large(
     const size_t row = static_cast<size_t>(i) * max_nbrs;
 
     for (int m = lane; m < nn; m += NB_LANES) {
-      const int j = use_row_major ? g_NL[row + m] : g_NL[static_cast<size_t>(N) * m + i];
+      const int j = use_row_major ? g_NL[row + m] : g_NL[static_cast<size_t>(stride) * m + i];
       real xij = static_cast<real>(r_ldg(&g_x[j]) - xi);
       real yij = static_cast<real>(r_ldg(&g_y[j]) - yi);
       real zij = static_cast<real>(r_ldg(&g_z[j]) - zi);
@@ -178,7 +179,7 @@ __global__ void gpu_reaxff_nonbonded_and_flush_large(
     g_fz[i] += double(s_fz + g_fz_tmp[i]);
 #pragma unroll
     for (int c = 0; c < 9; ++c) {
-      g_virial[i + c * N] += double(s_vir[c] + g_v_tmp[i + c * N]);
+      g_virial[i + c * N] += double(s_vir[c] + g_v_tmp[i + c * stride]);
     }
   }
 }
@@ -187,6 +188,7 @@ __global__ void gpu_reaxff_nonbonded_and_flush_large(
 
 template <typename real>
 void ReaxFFEngine<real>::compute_nonbonded_and_flush(
+  int N,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
@@ -196,7 +198,9 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
   GPU_Vector<double>& force,
   GPU_Vector<double>& virial)
 {
-  const int N = num_atoms_;
+  const int stride = num_atoms_;
+  if (!N)
+    return;
   const int atoms_per_block = NB_BLOCK_SIZE / NB_LANES;
   const int grid = (N + atoms_per_block - 1) / atoms_per_block;
   const bool use_qeq_nbr = (d_params_.ctrl.qeq_flag != 0);
@@ -204,19 +208,20 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
     gpu_reaxff_nonbonded_and_flush_large<real, true><<<grid, NB_BLOCK_SIZE>>>(
       d_params_,
       N,
+      stride,
       d_params_.ctrl.max_nbrs,
       box,
       qeq_H_nn_.data(),
       qeq_H_nbr_.data(),
       type.data(),
       position.data(),
-      position.data() + N,
-      position.data() + 2 * N,
+      position.data() + stride,
+      position.data() + 2 * stride,
       charge_.data(),
       pe_tmp_.data(),
       f_tmp_.data(),
-      f_tmp_.data() + N,
-      f_tmp_.data() + 2 * N,
+      f_tmp_.data() + stride,
+      f_tmp_.data() + 2 * stride,
       v_tmp_.data(),
       potential.data(),
       force.data(),
@@ -227,19 +232,20 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
     gpu_reaxff_nonbonded_and_flush_large<real, false><<<grid, NB_BLOCK_SIZE>>>(
       d_params_,
       N,
+      stride,
       d_params_.ctrl.max_nbrs,
       box,
       NN.data(),
       NL.data(),
       type.data(),
       position.data(),
-      position.data() + N,
-      position.data() + 2 * N,
+      position.data() + stride,
+      position.data() + 2 * stride,
       charge_.data(),
       pe_tmp_.data(),
       f_tmp_.data(),
-      f_tmp_.data() + N,
-      f_tmp_.data() + 2 * N,
+      f_tmp_.data() + stride,
+      f_tmp_.data() + 2 * stride,
       v_tmp_.data(),
       potential.data(),
       force.data(),
@@ -251,6 +257,7 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
 }
 
 template void ReaxFFEngine<float>::compute_nonbonded_and_flush(
+  int,
   Box&,
   const GPU_Vector<int>&,
   const GPU_Vector<double>&,
@@ -260,6 +267,7 @@ template void ReaxFFEngine<float>::compute_nonbonded_and_flush(
   GPU_Vector<double>&,
   GPU_Vector<double>&);
 template void ReaxFFEngine<double>::compute_nonbonded_and_flush(
+  int,
   Box&,
   const GPU_Vector<int>&,
   const GPU_Vector<double>&,

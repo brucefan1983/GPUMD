@@ -70,7 +70,7 @@ static bool is_ilp(const std::string& model)
 
 bool Force::supports_partitions(const std::string& model)
 {
-  return is_ilp(model) || supports_partition_direction(model);
+  return model == "molecular" || is_ilp(model) || supports_partition_direction(model);
 }
 
 bool Force::supports_partition_direction(const std::string& model)
@@ -79,7 +79,7 @@ bool Force::supports_partition_direction(const std::string& model)
          model == "qnep2" || model == "qnep3" || model == "nep_vdw" || model == "qnep3_vdw" ||
          model == "lj" || model == "sw" || model == "tersoff_1988" || model == "tersoff_1989" ||
          model == "eam_zhou_2004" || model == "eam_dai_2006" || model == "eam/alloy" ||
-         model == "adp" || model == "meam";
+         model == "adp" || model == "meam" || model == "fcp" || model == "reaxff";
 }
 
 std::unique_ptr<Potential> Force::create_nep_potential(
@@ -137,7 +137,8 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
     }
     potential = std::make_unique<MEAM>(tokens[1].c_str(), num_types);
   } else if (strcmp(potential_name, "fcp") == 0) {
-    potential.reset(new FCP(fid_potential, num_types, number_of_atoms, box));
+    potential.reset(
+      new FCP(fid_potential, num_types, atom.number_of_atoms, box, multigpu_ != nullptr));
     is_fcp_ = true;
 #ifdef USE_DEEPMD
   } else if (strcmp(potential_name, "dp") == 0) {
@@ -159,14 +160,15 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
     if (num_param != 3) {
       PRINT_INPUT_ERROR("The molecular potential requires a force-field file and a topology file.");
     }
-    potential.reset(new Molecular(tokens[1].c_str(), tokens[2].c_str(), atom));
+    potential.reset(
+      new Molecular(tokens[1].c_str(), tokens[2].c_str(), atom, multigpu_ != nullptr));
   } else if (strcmp(potential_name, "lj") == 0) {
     potential.reset(new LJ(fid_potential, num_types, number_of_atoms));
   } else if (strcmp(potential_name, "reaxff") == 0) {
     if (num_param != 2) {
       PRINT_INPUT_ERROR("ReaxFF requires exactly one potential file.\n");
     }
-    potential.reset(new ReaxFF(fid_potential, num_types, atom, tokens[1], run_input));
+    potential.reset(new ReaxFF(fid_potential, num_types, atom, tokens[1], run_input, multigpu_));
   } else if (strcmp(potential_name, "nep_ilp") == 0) {
     if (num_param != 3) {
       PRINT_INPUT_ERROR("potential should contain an ILP potential file and a NEP map file.\n");
@@ -255,11 +257,11 @@ void Force::parse_potential(
       PRINT_INPUT_ERROR("reading error for potential file.");
     }
     const int num_types = get_number_of_types(fid_potential);
-    if (!multigpu_) {
+    const std::string name(potential_name);
+    if (!multigpu_ || name == "fcp" || name == "molecular" || name == "reaxff") {
       potential = create_non_nep_potential(
         tokens, fid_potential, potential_name, num_types, box, atom, run_input);
     } else {
-      const std::string name(potential_name);
       if (!supports_partitions(name))
         PRINT_INPUT_ERROR(("MultiGPU does not support potential " + name + ".").c_str());
       use_labels_ = is_ilp(name);
@@ -436,18 +438,20 @@ void Force::compute_partitions(Box& box)
   auto& multigpu = *multigpu_;
   multigpu.check_box(box);
   multigpu.synchronize();
-  for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
-    auto& part = multigpu.partition(p);
-    auto& atom = part.atom;
-    const int n = atom.number_of_atoms;
-    if (n == 0) {
-      continue;
+  if (!is_fcp_) {
+    for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
+      auto& part = multigpu.partition(p);
+      auto& atom = part.atom;
+      const int n = atom.number_of_atoms;
+      if (n == 0) {
+        continue;
+      }
+      gpu_detail::Device_Guard guard(part.device_id);
+      double* position = atom.position_per_atom.data();
+      gpu_apply_pbc<<<(n - 1) / 128 + 1, 128, 0, part.stream.get()>>>(
+        n, box, position, position, atom.position_image.data());
+      GPU_CHECK_KERNEL
     }
-    gpu_detail::Device_Guard guard(part.device_id);
-    double* position = atom.position_per_atom.data();
-    gpu_apply_pbc<<<(n - 1) / 128 + 1, 128, 0, part.stream.get()>>>(
-      n, box, position, position, atom.position_image.data());
-    GPU_CHECK_KERNEL
   }
   multigpu.migrate(box);
   multigpu.update_ghosts(box, neighbor_cutoff_, has_non_nep_ || spin_runtime_);
@@ -458,7 +462,7 @@ void Force::compute_partitions(Box& box)
       continue;
     }
     gpu_detail::Device_Guard guard(part.device_id);
-    if (has_non_nep_) {
+    if (!classical_.empty()) {
       compute_classical(p, box);
       continue;
     }
@@ -469,7 +473,18 @@ void Force::compute_partitions(Box& box)
       atom.virial_per_atom,
       part.stream.get());
   }
-  if (spin_runtime_) {
+  if (has_non_nep_ && classical_.empty()) {
+    multigpu.synchronize();
+    auto* model = potentials_.front().get();
+    if (auto* fcp = dynamic_cast<FCP*>(model))
+      fcp->compute_partitions(multigpu, box);
+    else if (auto* molecular = dynamic_cast<Molecular*>(model))
+      molecular->compute_partitions(multigpu, box);
+    else if (auto* reaxff = dynamic_cast<ReaxFF*>(model))
+      reaxff->compute_partitions(multigpu, box);
+    else
+      PRINT_INPUT_ERROR("Unsupported partitioned potential.");
+  } else if (spin_runtime_) {
     spin_runtime_->compute_partitions(*potentials_.front(), multigpu, box);
   } else if (!has_non_nep_) {
     for (auto& potential : potentials_) {

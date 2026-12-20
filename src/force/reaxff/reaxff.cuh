@@ -37,7 +37,8 @@ public:
     int num_types,
     const Atom& atom,
     const std::string& potential_file,
-    const RunInput& run_input);
+    const RunInput& run_input,
+    MultiGPU* devices = nullptr);
   virtual ~ReaxFF(void);
 
   void compute(
@@ -51,9 +52,10 @@ public:
     const std::vector<Group>&,
     const float) override;
 
+  void compute_partitions(MultiGPU& devices, Box& box);
   GPU_Vector<float>& get_charge_reference() override;
 
 private:
-  std::unique_ptr<reaxff::ReaxFFEngine<float>> engine_fp32_;
-  std::unique_ptr<reaxff::ReaxFFEngine<double>> engine_fp64_;
+  std::vector<std::unique_ptr<reaxff::ReaxFFEngine<float>>> engine_fp32_;
+  std::vector<std::unique_ptr<reaxff::ReaxFFEngine<double>>> engine_fp64_;
 };

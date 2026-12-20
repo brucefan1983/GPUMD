@@ -22,6 +22,7 @@ Major contributors:
 
 #include "model/atom.cuh"
 #include "reaxff.cuh"
+#include "reaxff_exchange.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/run_input.cuh"
@@ -36,8 +37,9 @@ ReaxFFEngine<real>::ReaxFFEngine(
   : rc_(rc), ff_typed_(convert_force_field<real>(ff_host))
 {
   upload_parameters();
-  allocate_buffers(num_atoms);
-  neighbor_manager_.initialize(rc_, num_atoms, ff_typed_.ctrl.max_nbrs);
+  if (!num_atoms)
+    return;
+  initialize_buffers(num_atoms);
 
   if (static_cast<int>(init_charges.size()) == num_atoms) {
     std::vector<real> q_real(num_atoms);
@@ -132,8 +134,9 @@ void ReaxFFEngine<real>::upload_parameters()
 }
 
 template <typename real>
-void ReaxFFEngine<real>::allocate_buffers(int num_atoms)
+void ReaxFFEngine<real>::initialize_buffers(int num_atoms)
 {
+  neighbor_manager_.initialize(rc_, num_atoms, ff_typed_.ctrl.max_nbrs);
   num_atoms_ = num_atoms;
   const size_t N = static_cast<size_t>(num_atoms);
   const size_t max_b = static_cast<size_t>(d_params_.ctrl.max_bonds);
@@ -167,8 +170,10 @@ void ReaxFFEngine<real>::allocate_buffers(int num_atoms)
     qeq_H_diag_inv_.resize(N, real(1.0));
     qeq_s_.resize(N, real(0.0));
     qeq_t_.resize(N, real(0.0));
-    qeq_s_hist_.resize(N * QEQ_HIST_LEN, real(0.0));
-    qeq_t_hist_.resize(N * QEQ_HIST_LEN, real(0.0));
+    if (history_ids_.empty()) {
+      qeq_s_hist_.resize(N * QEQ_HIST_LEN, real(0.0));
+      qeq_t_hist_.resize(N * QEQ_HIST_LEN, real(0.0));
+    }
     qeq_r_s_.resize(N, real(0.0));
     qeq_r_t_.resize(N, real(0.0));
     qeq_d_s_.resize(N, real(0.0));
@@ -192,8 +197,7 @@ void ReaxFFEngine<real>::compute(
   GPU_Vector<double>& virial)
 {
   if (N != num_atoms_) {
-    allocate_buffers(N);
-    neighbor_manager_.initialize(rc_, N, ff_typed_.ctrl.max_nbrs);
+    initialize_buffers(N);
     qeq_hist_count_ = 0;
   }
 
@@ -222,18 +226,139 @@ void ReaxFFEngine<real>::compute(
   const GPU_Vector<int>& NN = neighbor_manager_.get_candidate_NN();
   const GPU_Vector<int>& NL = neighbor_manager_.get_candidate_NL();
 
-  CHECK(gpuMemset(pe_tmp_.data(), 0, sizeof(real) * N));
-  CHECK(gpuMemset(f_tmp_.data(), 0, sizeof(real) * 3 * N));
-  CHECK(gpuMemset(v_tmp_.data(), 0, sizeof(real) * 9 * N));
+  clear_properties();
 
   if (d_params_.ctrl.qeq_flag) {
-    solve_qeq(box, type, position, NN, NL);
+    ReaxFFEngine<real>* engine = this;
+    solve_qeq(nullptr, &engine, box, &type, &position);
   }
 
   compute_bond_orders(box, type, position, NN, NL);
   compute_bonded_terms(box, type, position);
   compute_bond_order_forces();
-  compute_nonbonded_and_flush(box, type, position, NN, NL, potential, force, virial);
+  compute_nonbonded_and_flush(N, box, type, position, NN, NL, potential, force, virial);
+}
+
+template <typename real>
+void ReaxFFEngine<real>::clear_properties()
+{
+  const int N = num_atoms_;
+  CHECK(gpuMemset(pe_tmp_.data(), 0, sizeof(real) * N));
+  CHECK(gpuMemset(f_tmp_.data(), 0, sizeof(real) * 3 * N));
+  CHECK(gpuMemset(v_tmp_.data(), 0, sizeof(real) * 9 * N));
+}
+
+template <typename real>
+void ReaxFFEngine<real>::migrate_history(MultiGPU& devices, ReaxFFEngine<real>** engines)
+{
+  const int count = devices.number_of_partitions();
+  const int steps = engines[0]->qeq_hist_count_;
+  std::vector<real> history;
+  std::vector<real> local;
+  for (int p = 0; p < count; ++p) {
+    auto& e = *engines[p];
+    const auto& ids = e.history_ids_;
+    if (!steps || ids.empty() || ids == devices.partition(p).cpu_global_id)
+      continue;
+    if (history.empty())
+      history.resize(size_t(devices.number_of_atoms()) * 2 * steps);
+    gpu_detail::Device_Guard guard(devices.device_id(p));
+    const size_t n = ids.size();
+    local.resize(n * 2 * steps);
+    e.qeq_s_hist_.copy_to_host(local.data(), n * steps);
+    e.qeq_t_hist_.copy_to_host(local.data() + n * steps, n * steps);
+    for (size_t i = 0; i < n; ++i)
+      for (int k = 0; k < 2 * steps; ++k)
+        history[size_t(ids[i]) * 2 * steps + k] = local[k * n + i];
+  }
+  for (int p = 0; p < count; ++p) {
+    auto& e = *engines[p];
+    const auto& ids = devices.partition(p).cpu_global_id;
+    if (ids == e.history_ids_)
+      continue;
+    gpu_detail::Device_Guard guard(devices.device_id(p));
+    const size_t n = ids.size();
+    e.history_ids_ = ids;
+    e.qeq_s_hist_.resize(n * QEQ_HIST_LEN, real(0.0));
+    e.qeq_t_hist_.resize(n * QEQ_HIST_LEN, real(0.0));
+    if (steps && n) {
+      local.resize(n * 2 * steps);
+      for (size_t i = 0; i < n; ++i)
+        for (int k = 0; k < 2 * steps; ++k)
+          local[k * n + i] = history[size_t(ids[i]) * 2 * steps + k];
+      e.qeq_s_hist_.copy_from_host(local.data(), n * steps);
+      e.qeq_t_hist_.copy_from_host(local.data() + n * steps, n * steps);
+    }
+  }
+}
+
+template <typename real>
+static __global__ void gpu_load_charges(int n, const float* input, real* charges)
+{
+  int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n)
+    charges[i] = input[i];
+}
+
+template <typename real>
+void ReaxFFEngine<real>::compute_partitions(
+  MultiGPU& devices, Box& box, ReaxFFEngine<real>** engines)
+{
+  const int count = devices.number_of_partitions();
+  const bool qeq = engines[0]->d_params_.ctrl.qeq_flag != 0;
+  if (qeq)
+    migrate_history(devices, engines);
+  real* charges[MultiGPU::max_partitions] = {};
+  real* forces[MultiGPU::max_partitions] = {};
+  real* virials[MultiGPU::max_partitions] = {};
+  for (int p = 0; p < count; ++p) {
+    auto& part = devices.partition(p);
+    auto& e = *engines[p];
+    const int n = part.atom.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_detail::Device_Guard guard(part.device_id);
+    if (e.num_atoms_ != part.num_local)
+      e.initialize_buffers(part.num_local);
+    e.neighbor_manager_.update(part.num_local, box, part.local_position);
+    e.sort_partition_neighbors(part.local_id.data());
+    e.clear_properties();
+    charges[p] = e.charge_.data();
+    forces[p] = e.f_tmp_.data();
+    virials[p] = e.v_tmp_.data();
+    if (!qeq) {
+      gpu_load_charges<<<(n - 1) / 128 + 1, 128>>>(n, part.atom.charge.data(), charges[p]);
+      GPU_CHECK_KERNEL
+    }
+  }
+  if (qeq)
+    solve_qeq(&devices, engines, box);
+  ReaxFFExchange exchange(devices, engines);
+  exchange.forward_values(charges);
+  compute_partition_bonds(devices, box, engines);
+  exchange.reverse_values(forces, 3);
+  exchange.reverse_values(virials, 9);
+  for (int p = 0; p < count; ++p) {
+    auto& part = devices.partition(p);
+    auto& atom = part.atom;
+    auto& e = *engines[p];
+    const int n = atom.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_detail::Device_Guard guard(part.device_id);
+    if (qeq)
+      atom.charge.copy_from_device(e.charge_float_.data());
+    e.compute_nonbonded_and_flush(
+      n,
+      box,
+      part.local_type,
+      part.local_position,
+      e.neighbor_manager_.get_candidate_NN(),
+      e.partition_NL_,
+      atom.potential_per_atom,
+      atom.force_per_atom,
+      atom.virial_per_atom);
+  }
 }
 
 template class ReaxFFEngine<float>;
@@ -260,7 +385,8 @@ ReaxFF::ReaxFF(
   int num_types,
   const Atom& atom,
   const std::string& potential_file,
-  const RunInput& run_input)
+  const RunInput& run_input,
+  MultiGPU* devices)
 {
   reaxff::ForceFieldHost ff_host;
   std::string err;
@@ -311,13 +437,35 @@ ReaxFF::ReaxFF(
     rc = ff_host.ctrl.bond_cut;
   }
 
-  if (ff_host.use_double) {
-    engine_fp64_.reset(
-      new reaxff::ReaxFFEngine<double>(ff_host, atom.number_of_atoms, rc, atom.cpu_charge));
-  } else {
-    engine_fp32_.reset(
-      new reaxff::ReaxFFEngine<float>(ff_host, atom.number_of_atoms, rc, atom.cpu_charge));
+  const int count = devices ? devices->number_of_partitions() : 1;
+  const int n = devices ? 0 : atom.number_of_atoms;
+  for (int p = 0; p < count; ++p) {
+    gpu_detail::Device_Guard guard(devices ? devices->device_id(p) : 0, devices != nullptr);
+    if (ff_host.use_double)
+      engine_fp64_.emplace_back(new reaxff::ReaxFFEngine<double>(ff_host, n, rc, atom.cpu_charge));
+    else
+      engine_fp32_.emplace_back(new reaxff::ReaxFFEngine<float>(ff_host, n, rc, atom.cpu_charge));
   }
+}
+
+template <typename real>
+static void compute_reaxff_partitions(
+  MultiGPU& devices,
+  Box& box,
+  const std::vector<std::unique_ptr<reaxff::ReaxFFEngine<real>>>& models)
+{
+  reaxff::ReaxFFEngine<real>* engines[MultiGPU::max_partitions];
+  for (int p = 0; p < devices.number_of_partitions(); ++p)
+    engines[p] = models[p].get();
+  reaxff::ReaxFFEngine<real>::compute_partitions(devices, box, engines);
+}
+
+void ReaxFF::compute_partitions(MultiGPU& devices, Box& box)
+{
+  if (!engine_fp64_.empty())
+    compute_reaxff_partitions(devices, box, engine_fp64_);
+  else
+    compute_reaxff_partitions(devices, box, engine_fp32_);
 }
 
 ReaxFF::~ReaxFF() = default;
@@ -333,17 +481,17 @@ void ReaxFF::compute(
   const std::vector<Group>&,
   const float)
 {
-  if (engine_fp64_) {
-    engine_fp64_->compute(N, box, type, position, potential, force, virial);
+  if (!engine_fp64_.empty()) {
+    engine_fp64_.front()->compute(N, box, type, position, potential, force, virial);
   } else {
-    engine_fp32_->compute(N, box, type, position, potential, force, virial);
+    engine_fp32_.front()->compute(N, box, type, position, potential, force, virial);
   }
 }
 
 GPU_Vector<float>& ReaxFF::get_charge_reference()
 {
-  if (engine_fp64_) {
-    return engine_fp64_->get_charge_reference();
+  if (!engine_fp64_.empty()) {
+    return engine_fp64_.front()->get_charge_reference();
   }
-  return engine_fp32_->get_charge_reference();
+  return engine_fp32_.front()->get_charge_reference();
 }

@@ -369,6 +369,40 @@ class ToolTests(unittest.TestCase):
                 local = [b for a, b in zip(x, z) if left <= a * bins / lx < right]
                 self.assertGreater(lz - max(local) + min(local), 6)
 
+    def test_advanced_interfaces(self):
+        for p in cases.ALL:
+            catalogue = {c.name: c for c in cli.advanced.cases(runner.REPO, p)}
+            for name, cutoff in (('fcp_sixth', 3), ('molecular_pppm', 5), ('reaxff_qeq', 5),
+                                 ('reaxff_outer', 1.75)):
+                case = catalogue[name]
+                frame = cases.only_frame(self.xyz(case.files['model.xyz']))
+                length = checks.lattice(frame)[0]
+                self.assertEqual(math.floor(2 * length / (cutoff + 1)), 10 * p)
+                x, vx = (frame['data'][key][::3] for key in ('pos', 'vel'))
+                crossings = {math.floor(a * p / length) for a, v in zip(x, vx)
+                             if math.floor(a * p / length) != math.floor((a + .175 * v) * p / length)}
+                self.assertEqual(crossings, set(range(p)))
+                if name == 'reaxff_outer':
+                    self.assertGreater(x[3], 2 * length / (10 * p))
+                    self.assertLess(x[3], 4 * length / (10 * p))
+            frame = cases.only_frame(self.xyz(catalogue['reaxff_empty'].files['model.xyz']))
+            self.assertGreater(min(frame['data']['pos'][::3]), checks.lattice(frame)[0] * (1 - 1 / p))
+            if p == 2:
+                frame = cases.only_frame(self.xyz(catalogue['reaxff_multiblock'].files['model.xyz']))
+                half = checks.lattice(frame)[0] / 2
+                count = sum(x < half for x in frame['data']['pos'][::3])
+                self.assertGreater(min(count, frame['n'] - count), 128)
+
+    def test_qeq_stationarity(self):
+        q = 4 / (60 - (332.06371 / 23.060549) / 2**(1 / 3))
+        data = dict(species=['O', 'H'], pos=[.5, 1, 1, 9.5, 1, 1], charge=[-q, q])
+        frame = dict(data=data, meta={'lattice': '10 0 0 0 10 0 0 0 10'})
+        cli.advanced.check_qeq(frame, 2)
+        for invalid in ([q, -q], [0, 0], [-q, q + .001]):
+            data['charge'] = invalid
+            with self.assertRaises(checks.CheckError):
+                cli.advanced.check_qeq(frame, 2)
+
     def test_charge_checks(self):
         tensor = [1, 2, -3, 0, 1, 4, 2, 0, 1]
         data = dict(charge=[1, -1], bec=tensor + [-v for v in tensor], vel=[1, 2, 3, 1, 1, 2])

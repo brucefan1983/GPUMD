@@ -185,6 +185,7 @@ template <typename real>
 __global__ void gpu_valence_angles(
   const DeviceParamsT<real> params,
   const int N,
+  const int num_owned,
   const int* __restrict__ g_type,
   const int* __restrict__ g_bond_num,
   BondDataT<real>* g_bond_list,
@@ -196,7 +197,7 @@ __global__ void gpu_valence_angles(
   real* g_virial)
 {
   const int j = blockIdx.x * blockDim.x + threadIdx.x;
-  if (j >= N)
+  if (j >= num_owned)
     return;
 
   const int tj = params.map_type(g_type[j]);
@@ -391,6 +392,8 @@ template <typename real>
 __global__ void gpu_torsion_angles(
   const DeviceParamsT<real> params,
   const int N,
+  const int num_owned,
+  const int* __restrict__ g_id,
   const int* __restrict__ g_type,
   const int* __restrict__ g_bond_num,
   BondDataT<real>* g_bond_list,
@@ -402,7 +405,7 @@ __global__ void gpu_torsion_angles(
   real* g_virial)
 {
   const int j = blockIdx.x * blockDim.x + threadIdx.x;
-  if (j >= N)
+  if (j >= num_owned)
     return;
 
   const int tj = params.map_type(g_type[j]);
@@ -415,7 +418,9 @@ __global__ void gpu_torsion_angles(
     const size_t idx_jk = static_cast<size_t>(j) * max_bonds + m_jk;
     const BondDataT<real>& b_jk = g_bond_list[idx_jk];
     const int k = b_jk.nbr;
-    if (j > k || (j == k && m_jk >= b_jk.sym_index) || b_jk.BO <= thb_cut)
+    if (
+      (g_id ? g_id[j] > g_id[k] : j > k) || (j == k && m_jk >= b_jk.sym_index) ||
+      b_jk.BO <= thb_cut)
       continue;
 
     const int tk = params.map_type(g_type[k]);
@@ -619,6 +624,7 @@ template <typename real>
 __global__ void gpu_hydrogen_bonds(
   const DeviceParamsT<real> params,
   const int N,
+  const int num_owned,
   const Box box,
   const int* __restrict__ g_type,
   const double* __restrict__ g_x,
@@ -635,7 +641,7 @@ __global__ void gpu_hydrogen_bonds(
   real* g_virial)
 {
   const int j = blockIdx.x * blockDim.x + threadIdx.x;
-  if (j >= N)
+  if (j >= num_owned)
     return;
 
   const int tj = params.map_type(g_type[j]);
@@ -707,14 +713,20 @@ __global__ void gpu_hydrogen_bonds(
 
 template <typename real>
 void ReaxFFEngine<real>::compute_bonded_terms(
-  Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position)
+  Box& box,
+  const GPU_Vector<int>& type,
+  const GPU_Vector<double>& position,
+  int num_owned,
+  const int* id)
 {
   const int N = num_atoms_;
-  const int grid = (N + BONDED_BLOCK_SIZE - 1) / BONDED_BLOCK_SIZE;
+  if (num_owned < 0)
+    num_owned = N;
+  const int grid = (num_owned + BONDED_BLOCK_SIZE - 1) / BONDED_BLOCK_SIZE;
 
   gpu_bond_energy<real><<<grid, BONDED_BLOCK_SIZE>>>(
     d_params_,
-    N,
+    num_owned,
     type.data(),
     bond_num_.data(),
     bond_list_.data(),
@@ -724,7 +736,7 @@ void ReaxFFEngine<real>::compute_bonded_terms(
 
   gpu_lp_over_under<real><<<grid, BONDED_BLOCK_SIZE>>>(
     d_params_,
-    N,
+    num_owned,
     type.data(),
     bond_num_.data(),
     bond_list_.data(),
@@ -735,6 +747,7 @@ void ReaxFFEngine<real>::compute_bonded_terms(
   gpu_valence_angles<real><<<grid, BONDED_BLOCK_SIZE>>>(
     d_params_,
     N,
+    num_owned,
     type.data(),
     bond_num_.data(),
     bond_list_.data(),
@@ -750,6 +763,8 @@ void ReaxFFEngine<real>::compute_bonded_terms(
     gpu_torsion_angles<real><<<grid, BONDED_BLOCK_SIZE>>>(
       d_params_,
       N,
+      num_owned,
+      id,
       type.data(),
       bond_num_.data(),
       bond_list_.data(),
@@ -766,6 +781,7 @@ void ReaxFFEngine<real>::compute_bonded_terms(
     gpu_hydrogen_bonds<real><<<grid, BONDED_BLOCK_SIZE>>>(
       d_params_,
       N,
+      num_owned,
       box,
       type.data(),
       position.data(),
@@ -784,9 +800,9 @@ void ReaxFFEngine<real>::compute_bonded_terms(
   }
 }
 
-template void
-ReaxFFEngine<float>::compute_bonded_terms(Box&, const GPU_Vector<int>&, const GPU_Vector<double>&);
-template void
-ReaxFFEngine<double>::compute_bonded_terms(Box&, const GPU_Vector<int>&, const GPU_Vector<double>&);
+template void ReaxFFEngine<float>::compute_bonded_terms(
+  Box&, const GPU_Vector<int>&, const GPU_Vector<double>&, int, const int*);
+template void ReaxFFEngine<double>::compute_bonded_terms(
+  Box&, const GPU_Vector<int>&, const GPU_Vector<double>&, int, const int*);
 
 } // namespace reaxff
