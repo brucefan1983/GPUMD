@@ -124,7 +124,8 @@ EAMAlloy::EAMAlloy(const char* filename, const int number_of_atoms)
 {
   initialize_eamalloy(filename);
 
-  neighbor_manager_.initialize_auto(eam_data_.rc, number_of_atoms);
+  rc = eam_data_.rc;
+  neighbor_manager_.initialize_auto(rc, number_of_atoms);
   eam_data_.d_F_rho_i_g.resize(number_of_atoms);
 }
 
