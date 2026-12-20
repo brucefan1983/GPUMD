@@ -15,6 +15,11 @@
 
 #pragma once
 #include "utilities/gpu_vector.cuh"
+#include <memory>
+
+class Box;
+class MultiGPU;
+struct Reciprocal_Atoms;
 
 class Ewald
 {
@@ -23,6 +28,7 @@ public:
   explicit Ewald(Channel channel = Channel::Charge);
   ~Ewald();
   void initialize(const float alpha_input);
+  void compute(MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms);
   void find_force(
     const int N,
     const double* box,
@@ -39,12 +45,9 @@ private:
   double kpoint_box_[9] = {};
   float alpha_ = 0.5f;        // 1 / (2 Angstrom)
   float alpha_factor_ = 1.0f; // 1 / (4 * alpha * alpha)
-  GPU_Vector<float> kx_;
-  GPU_Vector<float> ky_;
-  GPU_Vector<float> kz_;
-  GPU_Vector<float> G_;
-  GPU_Vector<float> H_;
-  GPU_Vector<float> S_real_;
-  GPU_Vector<float> S_imag_;
-  void find_k_and_G(const double* box);
+  struct Workspace;
+  std::unique_ptr<Workspace[]> work_;
+  int partitions_ = 0;
+  void find_k_and_G(const double* box, MultiGPU* devices);
+  void reduce_structure_factor(MultiGPU& devices);
 };

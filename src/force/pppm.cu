@@ -526,6 +526,19 @@ void PPPM::Para::print_mesh(const Box& box, double mesh_spacing, const char* lab
 void PPPM::Para::print_force_error(
   int number_of_charges, const Box& box, const GPU_Vector<float>& charge, const char* label) const
 {
+  std::vector<float> q(number_of_charges);
+  CHECK(
+    gpuMemcpy(q.data(), charge.data(), sizeof(float) * number_of_charges, gpuMemcpyDeviceToHost));
+  double sum_of_squared_charges = 0.0;
+  for (const float q_i : q) {
+    sum_of_squared_charges += double(q_i) * q_i;
+  }
+  print_force_error(number_of_charges, box, sum_of_squared_charges, label);
+}
+
+void PPPM::Para::print_force_error(
+  int number_of_charges, const Box& box, double sum_of_squared_charges, const char* label) const
+{
   const double volume = box.get_volume();
   // Root-mean-square force error for ik differentiation and five-point charge assignment
   // with the optimal influence function, Eq. (38) of M. Deserno and C. Holm, JCP 109, 7694 (1998).
@@ -539,13 +552,6 @@ void PPPM::Para::print_force_error(
     143.0 / 69120.0,
     517231.0 / 106536960.0,
     106640677.0 / 11737571328.0};
-  std::vector<float> q(number_of_charges);
-  CHECK(
-    gpuMemcpy(q.data(), charge.data(), sizeof(float) * number_of_charges, gpuMemcpyDeviceToHost));
-  double sum_of_squared_charges = 0.0;
-  for (const float q_i : q) {
-    sum_of_squared_charges += double(q_i) * q_i;
-  }
   double squared_error = 0.0;
   for (int d = 0; d < 3; ++d) {
     const double thickness = volume / box.get_area(d);

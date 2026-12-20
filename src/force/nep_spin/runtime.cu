@@ -21,11 +21,14 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "integrate/spin/spin_ensemble.cuh"
+#include "multigpu/multigpu.cuh"
 #include "nep_spin.cuh"
 #include "runtime.cuh"
 #include "utilities/error.cuh"
+#include "utilities/nep_io/nep_spin_model_file.cuh"
 #include "utilities/run_input.cuh"
 #include <cmath>
+#include <fstream>
 
 Spin_Runtime::Spin_Runtime(const RunInput& input)
 {
@@ -91,16 +94,30 @@ void Spin_Runtime::initialize(Atom& atom) const
         PRINT_INPUT_ERROR("Active spin components must be finite.");
     }
   }
-  atom.spin_per_atom.copy_from_host(atom.cpu_spin_per_atom.data());
-  atom.spin_velocity_per_atom.copy_from_host(atom.cpu_spin_velocity_per_atom.data());
+  if (domains_.empty()) {
+    atom.spin_per_atom.copy_from_host(atom.cpu_spin_per_atom.data());
+    atom.spin_velocity_per_atom.copy_from_host(atom.cpu_spin_velocity_per_atom.data());
+  }
 }
 
 std::unique_ptr<Potential>
-Spin_Runtime::create_potential(const std::vector<std::string>& tokens, int atoms)
+Spin_Runtime::create_potential(const std::vector<std::string>& tokens, int atoms, MultiGPU* devices)
 {
   if (tokens.size() == 3 && tokens[2] != "x" && tokens[2] != "y" && tokens[2] != "z")
     PRINT_INPUT_ERROR("partition direction for multi-GPU NEP can only be x or y or z.");
-  std::unique_ptr<NEP_Spin> potential(new NEP_Spin(tokens[1].c_str(), atoms));
+  std::ifstream input(tokens[1]);
+  NEP_Spin_Model_File file;
+  std::string error;
+  if (!file.read(input, error))
+    PRINT_INPUT_ERROR(error.c_str());
+  auto potential = std::make_unique<NEP_Spin>(file, devices ? 1 : atoms, true);
+  if (devices) {
+    domains_.resize(devices->number_of_partitions());
+    for (int p = 1; p < devices->number_of_partitions(); ++p) {
+      gpu_detail::Device_Guard guard(devices->device_id(p));
+      domains_[p].model = std::make_unique<NEP_Spin>(file, 1, false);
+    }
+  }
   types_ = potential->spin_types();
   return potential;
 }
@@ -118,4 +135,53 @@ void Spin_Runtime::compute(Potential& potential, Box& box, Atom& atom) const
     atom.force_per_atom,
     atom.virial_per_atom,
     atom.mforce_per_atom);
+  model.save_force_snapshot(atom, 0);
+}
+
+void Spin_Potential::save_force_snapshot(Atom& atom, int p)
+{
+  if (!snapshots_)
+    return;
+  auto& snapshot = (*snapshots_)[p];
+  const size_t n = atom.number_of_atoms;
+  if (snapshot.size() != 16 * n)
+    snapshot.resize(16 * n);
+  if (n) {
+    atom.force_per_atom.copy_to_device(snapshot.data());
+    atom.mforce_per_atom.copy_to_device(snapshot.data() + 3 * n);
+    atom.potential_per_atom.copy_to_device(snapshot.data() + 6 * n);
+    atom.virial_per_atom.copy_to_device(snapshot.data() + 7 * n);
+  }
+  if (p + 1 == snapshots_->size())
+    snapshots_ = nullptr;
+}
+
+void Spin_Runtime::compute_partitions(Potential& potential, MultiGPU& devices, Box& box)
+{
+  auto& primary = static_cast<NEP_Spin&>(potential);
+  for (int p = 0; p < devices.number_of_partitions(); ++p) {
+    auto& part = devices.partition(p);
+    gpu_detail::Device_Guard guard(part.device_id);
+    if (part.atom.number_of_atoms) {
+      auto& domain = domains_[p];
+      auto& model = p ? static_cast<NEP_Spin&>(*domain.model) : primary;
+      auto& local = domain.atom;
+      const int previous = local.number_of_atoms;
+      part.sort_atoms(local, domain.order);
+      if (previous != part.num_local)
+        model.resize_domain(part.num_local);
+      model.compute(
+        part.num_local,
+        box,
+        local.type,
+        local.position_per_atom,
+        local.spin_per_atom,
+        local.potential_per_atom,
+        local.force_per_atom,
+        local.virial_per_atom,
+        local.mforce_per_atom);
+      part.copy_properties(local, domain.order);
+    }
+    primary.save_force_snapshot(part.atom, p);
+  }
 }

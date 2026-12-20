@@ -17,6 +17,7 @@
 #include "force/nep_charge/nep_charge.cuh"
 #include "force/nep_charge_vdw/nep_charge_vdw.cuh"
 #include "model/atom.cuh"
+#include "multigpu/multigpu.cuh"
 #include "single_potential.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -116,6 +117,26 @@ void check_force_array_sizes(
     number_of_atoms <= 0 || type.size() != N || position.size() != 3 * N || potential.size() != N ||
     force.size() != 3 * N || virial.size() != 9 * N) {
     PRINT_INPUT_ERROR("Force input and output arrays must match the current atom count.");
+  }
+}
+
+void compute_partitioned_nep(
+  Potential& potential, MultiGPU& devices, Box& box, float temperature, bool publish)
+{
+  if (auto* nep = dynamic_cast<NEP*>(&potential)) {
+    for (int p = 0; p < devices.number_of_partitions(); ++p) {
+      auto& part = devices.partition(p);
+      if (!part.atom.number_of_atoms)
+        continue;
+      gpu_detail::Device_Guard guard(part.device_id);
+      nep->compute_partition(p, part, box, temperature);
+    }
+  } else if (auto* charge = dynamic_cast<NEP_Charge*>(&potential)) {
+    charge->compute_partitions(devices, box, publish);
+  } else if (auto* vdw = dynamic_cast<NEP_Charge_VDW*>(&potential)) {
+    vdw->compute_partitions(devices, box, publish);
+  } else {
+    PRINT_INPUT_ERROR("Unsupported partitioned NEP model.");
   }
 }
 

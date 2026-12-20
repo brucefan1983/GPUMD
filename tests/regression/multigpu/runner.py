@@ -204,7 +204,8 @@ class Runner:
             self.execute(replace(case, files=files), kind, p, path)
             files['model.xyz'] = path / 'restart.xyz'
             restart, = checks.frames(files['model.xyz'])
-            checks.check_identity(restart, initial, range(initial['n']), checks.RESTART_SCHEMA)
+            schema = case.spec.get('restart_schema', checks.RESTART_SCHEMA)
+            checks.check_identity(restart, initial, range(initial['n']), schema)
         for name in ('restart.xyz', 'state.xyz'):
             actual, = checks.frames(path / name)
             expected = list(checks.frames(directory / name))[-1]

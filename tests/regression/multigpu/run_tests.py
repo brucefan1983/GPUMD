@@ -30,14 +30,16 @@ from checks import CheckError, exact
 import dispatch
 import geometry
 import integrators
+import long_range
 import measurements
 import performance
 import potentials
+import spin
 from runner import REPO, Runner, devices
 from common.runtime import find_executable
 
 
-MODULES = (cases, geometry, potentials, integrators, measurements, dispatch)
+MODULES = (cases, geometry, potentials, long_range, spin, integrators, measurements, dispatch)
 FEATURES = ('netcdf', 'nepcg', 'plumed', 'long')
 
 

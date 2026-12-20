@@ -41,6 +41,8 @@ Major contributors:
 static __global__ void gpu_glsd_midpoint(
   const int n,
   const int* active,
+  const int* type,
+  const int* global_id,
   const bool initialize,
   const double dt,
   const double gamma,
@@ -59,15 +61,18 @@ static __global__ void gpu_glsd_midpoint(
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= n)
     return;
+  const int id = global_id ? global_id[i] : i;
+  const bool enabled = active[type[i]] != 0;
   for (int d = 0; d < 3; ++d) {
     const int k = d * n + i;
     if (initialize) {
       start[k] = spin[k];
-      endpoint[k] = spin[k];
-      noise[k] = active[i] && sigma > 0.0 ? sigma * gaussian(seed, i + 1, step, d) : 0.0;
+      noise[k] = enabled && sigma > 0.0 ? sigma * gaussian(seed, id + 1, step, d) : 0.0;
     }
+    if (!enabled)
+      endpoint[k] = spin[k];
   }
-  if (!active[i])
+  if (!enabled)
     return;
   double q[3], s[3], xi[3];
   double q2 = 0.0, qs = 0.0, qxi = 0.0;
@@ -105,21 +110,16 @@ Spin_GLSD::Spin_GLSD(
   double midpoint_tolerance,
   int seed,
   const std::vector<int>& spin_types,
-  Atom& atom)
-  : gamma_(gamma),
+  Atom& atom,
+  MultiGPU* multigpu)
+  : Spin_Integrator(multigpu, atom, false),
+    gamma_(gamma),
     mobility_(mobility),
     spin_temperature_(spin_temperature),
     midpoint_tolerance_(midpoint_tolerance),
     seed_(static_cast<std::uint64_t>(seed)),
     step_(0)
 {
-  const int n = atom.number_of_atoms;
-  const size_t spin_size = 3 * static_cast<size_t>(n);
-  if (
-    !atom.has_spin || atom.spin_per_atom.size() != spin_size ||
-    atom.mforce_per_atom.size() != spin_size) {
-    PRINT_INPUT_ERROR("GLSD requires complete spin and mforce arrays.");
-  }
   if (
     !std::isfinite(gamma_) || gamma_ <= 0.0 || !std::isfinite(mobility_) || mobility_ < 0.0 ||
     !std::isfinite(spin_temperature_) || (spin_temperature_ < 0.0 && spin_temperature_ != -1.0) ||
@@ -127,18 +127,65 @@ Spin_GLSD::Spin_GLSD(
     PRINT_INPUT_ERROR(
       "GLSD requires gamma > 0, mobility >= 0, stemp -1 or >= 0, midpoint_tol > 0, and seed > 0.");
   }
-  // First-order Langevin dynamics has no independent inertial spin velocity.
-  atom.spin_velocity_initialized = false;
-  atom.spin_velocity_per_atom.fill(0.0);
-  std::vector<int> active(n);
-  for (int i = 0; i < n; ++i)
-    active[i] = spin_types[atom.cpu_type[i]];
-  active_.resize(n);
-  active_.copy_from_host(active.data());
-  spin_start_.resize(3 * n);
-  spin_endpoint_.resize(3 * n);
-  noise_increment_.resize(3 * n);
-  iteration_status_.resize(1);
+  active_.resize(partition_count());
+  iteration_status_.resize(partition_count());
+  spin_endpoint_.resize(partition_count());
+  for (int p = 0; p < partition_count(); ++p) {
+    Local local(multigpu_, p, atom);
+    active_[p].resize(spin_types.size());
+    active_[p].copy_from_host(spin_types.data());
+    iteration_status_[p].resize(1);
+    CHECK(gpuStreamSynchronize(nullptr));
+  }
+}
+
+int Spin_GLSD::midpoint(double dt_ps, double sigma, bool initialize, Atom& atom)
+{
+  if (initialize)
+    initial_.initialize(multigpu_, atom.number_of_atoms, 6);
+  else
+    initial_.update(multigpu_);
+  for (int p = 0; p < partition_count(); ++p) {
+    Local local(multigpu_, p, atom);
+    const int n = local.atom.number_of_atoms;
+    if (!n)
+      continue;
+    if (spin_endpoint_[p].size() != 3 * static_cast<size_t>(n))
+      spin_endpoint_[p].resize(3 * n);
+    iteration_status_[p].fill_async(0, local.stream);
+    gpu_glsd_midpoint<<<(n + 127) / 128, 128, 0, local.stream>>>(
+      n,
+      active_[p].data(),
+      local.atom.type.data(),
+      local.global_id,
+      initialize,
+      dt_ps,
+      gamma_,
+      mobility_,
+      sigma,
+      midpoint_tolerance_,
+      seed_,
+      step_,
+      local.atom.mforce_per_atom.data(),
+      local.atom.spin_per_atom.data(),
+      initial_.data(p),
+      spin_endpoint_[p].data(),
+      initial_.data(p) + 3 * n,
+      iteration_status_[p].data());
+    GPU_CHECK_KERNEL
+  }
+  int status = 0;
+  for (int p = 0; p < partition_count(); ++p) {
+    Local local(multigpu_, p, atom);
+    if (!local.atom.number_of_atoms)
+      continue;
+    if (multigpu_)
+      CHECK(gpuStreamSynchronize(local.stream));
+    int value;
+    iteration_status_[p].copy_to_host(&value);
+    status = std::max(status, value);
+  }
+  return status;
 }
 
 void Spin_GLSD::compute1(const double time_step, Atom& atom)
@@ -154,27 +201,7 @@ void Spin_GLSD::compute1(const double time_step, Atom& atom)
     spin_temperature_ < 0.0 ? 0.0 : (spin_temperature_ == 0.0 ? temperature : spin_temperature_);
   const double sigma = sqrt(2.0 * mobility_ * K_B * noise_temperature * dt_ps);
   iterations_ = 0;
-  iteration_status_.fill(0);
-  gpu_glsd_midpoint<<<(atom.number_of_atoms + 127) / 128, 128>>>(
-    atom.number_of_atoms,
-    active_.data(),
-    true,
-    dt_ps,
-    gamma_,
-    mobility_,
-    sigma,
-    midpoint_tolerance_,
-    seed_,
-    step_,
-    atom.mforce_per_atom.data(),
-    atom.spin_per_atom.data(),
-    spin_start_.data(),
-    spin_endpoint_.data(),
-    noise_increment_.data(),
-    iteration_status_.data());
-  GPU_CHECK_KERNEL
-  int status;
-  iteration_status_.copy_to_host(&status);
+  const int status = midpoint(dt_ps, sigma, true, atom);
   if (status == 2)
     PRINT_INPUT_ERROR("GLSD midpoint predictor is non-finite; reduce timestep or check fields.");
 }
@@ -182,27 +209,7 @@ void Spin_GLSD::compute1(const double time_step, Atom& atom)
 void Spin_GLSD::compute2(const double time_step, Atom& atom)
 {
   const double dt_ps = time_step * TIME_UNIT_CONVERSION / 1000.0;
-  iteration_status_.fill(0);
-  gpu_glsd_midpoint<<<(atom.number_of_atoms + 127) / 128, 128>>>(
-    atom.number_of_atoms,
-    active_.data(),
-    false,
-    dt_ps,
-    gamma_,
-    mobility_,
-    0.0,
-    midpoint_tolerance_,
-    seed_,
-    step_,
-    atom.mforce_per_atom.data(),
-    atom.spin_per_atom.data(),
-    spin_start_.data(),
-    spin_endpoint_.data(),
-    noise_increment_.data(),
-    iteration_status_.data());
-  GPU_CHECK_KERNEL
-  int status;
-  iteration_status_.copy_to_host(&status);
+  const int status = midpoint(dt_ps, 0.0, false, atom);
   if (status == 2)
     PRINT_INPUT_ERROR("GLSD midpoint iteration is non-finite; reduce timestep or check fields.");
   converged_ = status == 0;
@@ -211,7 +218,11 @@ void Spin_GLSD::compute2(const double time_step, Atom& atom)
 
 void Spin_GLSD::finish_step(Atom& atom)
 {
-  atom.spin_per_atom.copy_from_device(spin_endpoint_.data());
+  for (int p = 0; p < partition_count(); ++p) {
+    Local local(multigpu_, p, atom);
+    if (local.atom.number_of_atoms)
+      local.atom.spin_per_atom.copy_from_device_async(spin_endpoint_[p].data(), local.stream);
+  }
   if (!converged_)
     ++unconverged_steps_;
   total_iterations_ += iterations_;

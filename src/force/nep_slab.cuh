@@ -16,9 +16,12 @@
 #pragma once
 #include "utilities/gpu_vector.cuh"
 #include <string>
+#include <vector>
 
 class Box;
 class RunInput;
+class MultiGPU;
+struct Reciprocal_Atoms;
 
 class NEP_Slab
 {
@@ -35,7 +38,13 @@ public:
     GPU_Vector<double>& virial,
     GPU_Vector<float>& D_real);
 
+  void prepare(MultiGPU& devices, const Box& box);
+  void add_correction(MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms);
+
 private:
+  void check_box(const Box& box) const;
+  void check_bounds(const Box& box, const double* bounds) const;
+  std::vector<GPU_Vector<double>> partitions_;
   double cutoff_ = 0.0;
   std::string unsupported_command_;
   GPU_Vector<double> partial_;

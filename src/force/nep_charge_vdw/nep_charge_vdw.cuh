@@ -16,41 +16,25 @@
 #pragma once
 #include "force/ewald.cuh"
 #include "force/nep/nep_neighbor.cuh"
+#include "force/nep_charge/data.cuh"
 #include "force/nep_slab.cuh"
 #include "force/potential.cuh"
 #include "pppm.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
+#include <memory>
 
 class RunInput;
 
-struct NEP_Charge_VDW_Data {
-  GPU_Vector<float> f12x; // 3-body or manybody partial forces
-  GPU_Vector<float> f12y; // 3-body or manybody partial forces
-  GPU_Vector<float> f12z; // 3-body or manybody partial forces
-  GPU_Vector<float> Fp;
-  GPU_Vector<float> sum_fxyz;
-  GPU_Vector<double> energy_reference;
-  GPU_Vector<int> NN_radial;    // radial neighbor list
-  GPU_Vector<int> NL_radial;    // radial neighbor list
-  GPU_Vector<int> NN_angular;   // angular neighbor list
-  GPU_Vector<int> NL_angular;   // angular neighbor list
-  GPU_Vector<float> parameters; // parameters in the model
-  std::vector<int> cpu_NN_radial;
-  std::vector<int> cpu_NN_angular;
-  GPU_Vector<float> D_real;
-  GPU_Vector<float> charge;
-  GPU_Vector<float> charge_derivative;
-  GPU_Vector<float> C6;            // positive vdW amplitude sqrt(C6), as in training
-  GPU_Vector<float> C6_derivative; // derivative of the amplitude with respect to descriptor
-  GPU_Vector<float> D_C6;
-  GPU_Vector<float> bec; // BEC
-};
+class MultiGPU;
+struct Charge_Domain;
+template <class Model>
+class Charge_Partitions;
 
 class NEP_Charge_VDW : public Potential
 {
 public:
-  NEP_Charge_VDW_Data nep_data;
+  NEP_Charge_Data nep_data;
 
   struct ParaMB {
     bool use_typewise_cutoff_zbl = false;
@@ -117,6 +101,7 @@ public:
 
   NEP_Charge_VDW(const char* file_potential, const int num_atoms, const RunInput& run_input);
   virtual ~NEP_Charge_VDW(void);
+  void compute_partitions(MultiGPU& devices, Box& box, bool publish);
   void compute(
     const int N,
     Box& box,
@@ -133,6 +118,13 @@ public:
   GPU_Vector<float>& get_bec_reference();
 
 private:
+  friend class Charge_Partitions<NEP_Charge_VDW>;
+  std::unique_ptr<Charge_Partitions<NEP_Charge_VDW>> partitions_;
+  bool need_peratom_virial_ = false;
+  void compute_descriptors(const Charge_Domain& domain, const ANN& ann, NEP_Charge_Data& data);
+  void compute_bec(const Charge_Domain& domain, const ANN& ann, NEP_Charge_Data& data, float* bec);
+  void compute_charge_terms(const Charge_Domain& domain, NEP_Charge_Data& data);
+  void compute_forces(const Charge_Domain& domain, const ANN& ann, NEP_Charge_Data& data);
   ParaMB paramb_;
   ANN annmb_;
   ZBL zbl_;

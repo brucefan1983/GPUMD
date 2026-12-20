@@ -159,14 +159,20 @@ void Dump_Restart::end_of_step(
   if (multigpu_) {
     multigpu_->gather(&Atom::position_per_atom, atom.cpu_position_per_atom);
     multigpu_->gather(&Atom::velocity_per_atom, atom.cpu_velocity_per_atom);
+    if (atom.has_spin) {
+      multigpu_->gather(&Atom::spin_per_atom, atom.cpu_spin_per_atom);
+      if (atom.spin_velocity_initialized) {
+        multigpu_->gather(&Atom::spin_velocity_per_atom, atom.cpu_spin_velocity_per_atom);
+      }
+    }
   } else {
     atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
     atom.velocity_per_atom.copy_to_host(atom.cpu_velocity_per_atom.data());
-  }
-  if (atom.has_spin) {
-    atom.spin_per_atom.copy_to_host(atom.cpu_spin_per_atom.data());
-    if (atom.spin_velocity_initialized) {
-      atom.spin_velocity_per_atom.copy_to_host(atom.cpu_spin_velocity_per_atom.data());
+    if (atom.has_spin) {
+      atom.spin_per_atom.copy_to_host(atom.cpu_spin_per_atom.data());
+      if (atom.spin_velocity_initialized) {
+        atom.spin_velocity_per_atom.copy_to_host(atom.cpu_spin_velocity_per_atom.data());
+      }
     }
   }
   write_restart(atom, box, group);

@@ -28,6 +28,27 @@ Major contributors:
 #include "spin_ensemble.cuh"
 #include "tspin.cuh"
 
+Spin_Integrator::Spin_Integrator(MultiGPU* multigpu, Atom& atom, bool inertial)
+  : multigpu_(multigpu)
+{
+  if (!inertial)
+    atom.spin_velocity_initialized = false;
+  for (int p = 0; p < partition_count(); ++p) {
+    Local local(multigpu_, p, atom);
+    auto& a = local.atom;
+    const size_t size = 3 * static_cast<size_t>(a.number_of_atoms);
+    if (
+      !a.has_spin || a.spin_per_atom.size() != size || a.mforce_per_atom.size() != size ||
+      a.spin_velocity_per_atom.size() != size)
+      PRINT_INPUT_ERROR(
+        "Spin integration requires complete spin, mforce and spin velocity arrays.");
+    if (!inertial) {
+      a.spin_velocity_initialized = false;
+      a.spin_velocity_per_atom.fill_async(0.0, local.stream);
+    }
+  }
+}
+
 // Independent OU increments for the two half steps and the two kinds of velocity.
 // Components 0..2 are reserved for the SIB/GLSD stochastic spin equations.
 static __global__ void thermostat_velocity(
@@ -36,6 +57,8 @@ static __global__ void thermostat_velocity(
   double sigma,
   const double* mass,
   const double* factor,
+  const int* type,
+  const int* global_id,
   const int* labels,
   int fixed,
   int seed,
@@ -44,54 +67,76 @@ static __global__ void thermostat_velocity(
   double* velocity)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= n || (labels && labels[i] == fixed) || (factor && factor[i] == 0.0))
+  if (i >= n || (labels && labels[i] == fixed) || (factor && factor[type[i]] == 0.0))
     return;
-  const double amplitude = sigma / sqrt(mass[i] * (factor ? factor[i] : 1.0));
+  const int id = global_id ? global_id[i] : i;
+  const double amplitude = sigma / sqrt(mass[i] * (factor ? factor[type[i]] : 1.0));
   for (int d = 0; d < 3; ++d) {
     const double noise =
-      amplitude == 0.0 ? 0.0 : amplitude * gaussian(seed, i + 1, step, component + d);
+      amplitude == 0.0 ? 0.0 : amplitude * gaussian(seed, id + 1, step, component + d);
     velocity[d * n + i] = c * velocity[d * n + i] + noise;
   }
 }
 
 void Spin_Ensemble::langevin_half(bool first, int step, const std::vector<Group>& group, Atom& atom)
 {
-  const int n = atom.number_of_atoms;
   const double c = exp(-0.5 / temperature_coupling_);
   const double sigma = sqrt(-expm1(-1.0 / temperature_coupling_) * K_B * temperature);
   const int seed = use_spin_tspin_ ? spin_seed_ : spin_dynamics_seed_;
   const int component = first ? 3 : 9;
-  thermostat_velocity<<<(n + 127) / 128, 128>>>(
-    n,
-    c,
-    sigma,
-    atom.mass.data(),
-    nullptr,
-    fixed_group >= 0 ? group[fixed_grouping_method].label.data() : nullptr,
-    fixed_group,
-    seed,
-    step,
-    component,
-    atom.velocity_per_atom.data());
-  GPU_CHECK_KERNEL
-  // Fixed atoms anchor the lattice and remove the free translation mode.
-  if (fixed_group < 0 || group[fixed_grouping_method].cpu_size[fixed_group] == 0)
-    Ensemble_LAN::remove_center_of_mass_velocity(atom.mass, atom.velocity_per_atom);
-  if (use_spin_tspin_) {
-    const auto& tspin = static_cast<const Spin_TSPIN&>(*spin_integrator_);
-    thermostat_velocity<<<(n + 127) / 128, 128>>>(
+  for (int p = 0; p < partition_count(); ++p) {
+    Local local(multigpu_, p, atom);
+    auto& a = local.atom;
+    const int n = a.number_of_atoms;
+    if (!n)
+      continue;
+    const auto& groups = multigpu_ ? multigpu_->local_group(p) : group;
+    thermostat_velocity<<<(n + 127) / 128, 128, 0, local.stream>>>(
       n,
       c,
       sigma,
-      atom.mass.data(),
-      tspin.mass_factors(),
+      a.mass.data(),
       nullptr,
-      -1,
+      nullptr,
+      local.global_id,
+      fixed_group >= 0 ? groups[fixed_grouping_method].label.data() : nullptr,
+      fixed_group,
       seed,
       step,
-      component + 3,
-      atom.spin_velocity_per_atom.data());
+      component,
+      a.velocity_per_atom.data());
     GPU_CHECK_KERNEL
+  }
+  if (fixed_group < 0 || group[fixed_grouping_method].cpu_size[fixed_group] == 0) {
+    if (multigpu_)
+      momentum_.remove_momentum(*multigpu_);
+    else
+      Ensemble_LAN::remove_center_of_mass_velocity(atom.mass, atom.velocity_per_atom);
+  }
+  if (use_spin_tspin_) {
+    const auto& tspin = static_cast<const Spin_TSPIN&>(*spin_integrator_);
+    for (int p = 0; p < partition_count(); ++p) {
+      Local local(multigpu_, p, atom);
+      auto& a = local.atom;
+      const int n = a.number_of_atoms;
+      if (!n)
+        continue;
+      thermostat_velocity<<<(n + 127) / 128, 128, 0, local.stream>>>(
+        n,
+        c,
+        sigma,
+        a.mass.data(),
+        tspin.mass_factors(p),
+        a.type.data(),
+        local.global_id,
+        nullptr,
+        -1,
+        seed,
+        step,
+        component + 3,
+        a.spin_velocity_per_atom.data());
+      GPU_CHECK_KERNEL
+    }
   }
 }
 
@@ -114,6 +159,8 @@ void Spin_Ensemble::initialize_run(
   const auto& spin_types = potential_->spin_types();
 
   if (lattice_) {
+    if (multigpu_)
+      lattice_->bind(*multigpu_);
     lattice_->fixed_group = fixed_group;
     lattice_->move_group = move_group;
     lattice_->fixed_grouping_method = fixed_grouping_method;
@@ -141,7 +188,8 @@ void Spin_Ensemble::initialize_run(
       spin_mass_factor_by_type_,
       spin_seed_,
       spin_types,
-      atom));
+      atom,
+      multigpu_));
     spin_integrator_->temperature = temperature;
   } else if (use_spin_sib_) {
     spin_integrator_.reset(new Spin_SIB(
@@ -149,7 +197,8 @@ void Spin_Ensemble::initialize_run(
       spin_dynamics_gamma_,
       spin_dynamics_temperature_,
       spin_dynamics_seed_,
-      atom));
+      atom,
+      multigpu_));
     spin_integrator_->temperature = temperature;
   } else if (use_spin_glsd_) {
     spin_integrator_.reset(new Spin_GLSD(
@@ -159,24 +208,19 @@ void Spin_Ensemble::initialize_run(
       spin_glsd_midpoint_tol_,
       spin_dynamics_seed_,
       spin_types,
-      atom));
+      atom,
+      multigpu_));
     spin_integrator_->temperature = temperature;
   }
 
   if (type == EnsembleType::MTTK)
-    pressure_virial_.resize(6 * static_cast<size_t>(atom.number_of_atoms));
-  if (!use_spin_tspin_) {
-    const size_t n = atom.number_of_atoms;
-    modifiers_.force.resize(3 * n);
-    modifiers_.mforce.resize(3 * n);
-    modifiers_.energy.resize(n);
-    modifiers_.virial.resize(9 * n);
-  }
+    pressure_virial_.resize(partition_count());
+  if (!use_spin_tspin_)
+    modifiers_.fields().resize(partition_count());
   if (uses_lattice_midpoint()) {
     atom.enable_unwrapped_position();
-    start_position_.resize(3 * atom.number_of_atoms);
-    endpoint_position_.resize(3 * atom.number_of_atoms);
-    endpoint_images_.resize(3 * atom.number_of_atoms);
+    if (multigpu_)
+      multigpu_->prepare_images();
   }
 }
 
@@ -219,8 +263,16 @@ void Spin_Ensemble::compute1(
 {
   set_step_temperature(step, steps);
   if (uses_lattice_midpoint()) {
-    atom.update_unwrapped_position(box);
-    start_position_.copy_from_device(atom.unwrapped_position.data());
+    if (multigpu_)
+      multigpu_->update_unwrapped_position(box);
+    else
+      atom.update_unwrapped_position(box);
+    start_position_.initialize(multigpu_, atom.number_of_atoms, 3);
+    for (int p = 0; p < partition_count(); ++p) {
+      Local local(multigpu_, p, atom);
+      start_position_.fields()[p].copy_from_device_async(
+        local.atom.unwrapped_position.data(), local.stream);
+    }
     start_box_ = box;
   }
   if (lattice_)
@@ -234,7 +286,7 @@ void Spin_Ensemble::compute1(
   // Capture the next potential evaluation before Actions add their increments.
   // The request is consumed there, so the corrector cannot overwrite it.
   if (!use_spin_tspin_)
-    potential_->request_force_snapshot(modifiers_);
+    potential_->request_force_snapshot(modifiers_.fields());
 }
 void Spin_Ensemble::compute2(
   double dt,
@@ -270,7 +322,10 @@ void Spin_Ensemble::compute2(
     find_thermo(box.get_volume(), group, atom, thermo);
   }
   if (!use_spin_tspin_ && !midpoint) {
-    atom.update_unwrapped_position(box);
+    if (multigpu_)
+      multigpu_->update_unwrapped_position(box);
+    else
+      atom.update_unwrapped_position(box);
     refresh_endpoint(dt, force, box, atom, group, thermo);
   }
 }

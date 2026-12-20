@@ -36,17 +36,19 @@ public:
     const std::vector<double>& mass_factor_by_type,
     int seed,
     const std::vector<int>& spin_types,
-    Atom& atom);
+    Atom& atom,
+    MultiGPU* multigpu);
 
   void compute1(const double time_step, Atom& atom) override;
   void compute2(const double time_step, Atom& atom) override;
 
-  const double* mass_factors() const { return mass_factor_per_atom_.data(); }
+  const double* mass_factors(int p) const { return mass_factor_by_type_[p].data(); }
 
 private:
   bool use_nhc_;
-  double find_twice_kinetic_energy(const Atom& atom);
-  double find_nhc_factor(const double time_step, const Atom& atom);
+  double find_twice_kinetic_energy(Atom& atom);
+  double find_nhc_factor(const double time_step, Atom& atom);
+  void scale_spin_velocity(double factor, Atom& atom);
   void initialize_spin_velocity(double initial_temperature, int seed, Atom& atom);
 
   double pos_nhc_[4];
@@ -54,6 +56,6 @@ private:
   double mas_nhc_[4];
   int number_of_active_atoms_ = 0;
   std::vector<double> cpu_mass_factor_per_atom_;
-  GPU_Vector<double> mass_factor_per_atom_;
-  GPU_Vector<double> twice_kinetic_energy_;
+  std::vector<GPU_Vector<double>> mass_factor_by_type_;
+  std::vector<GPU_Vector<double>> twice_kinetic_energy_;
 };

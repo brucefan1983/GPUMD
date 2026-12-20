@@ -717,14 +717,23 @@ void DUMP_NETCDF::stage(Atom& atom, GPU_Vector<double> Atom::* quantity, int com
 {
   if (!multigpu_) {
     stage(atom.*quantity, components, gather_double_, host_double_);
-  } else if (grouping_method_ < 0) {
-    multigpu_->gather(quantity, host_double_);
   } else {
-    std::vector<double> data;
+    stage_partitioned(quantity, components, host_double_);
+  }
+}
+
+template <typename T>
+void DUMP_NETCDF::stage_partitioned(
+  GPU_Vector<T> Atom::* quantity, int components, std::vector<T>& host)
+{
+  if (grouping_method_ < 0) {
+    multigpu_->gather(quantity, host);
+  } else {
+    std::vector<T> data;
     multigpu_->gather(quantity, data);
     for (int d = 0; d < components; ++d) {
       for (int n = 0; n < number_of_atoms_to_dump_; ++n) {
-        host_double_[n + size_t(d) * number_of_atoms_to_dump_] =
+        host[n + size_t(d) * number_of_atoms_to_dump_] =
           data[dump_indices_[n] + size_t(d) * number_of_atoms_];
       }
     }
@@ -1035,9 +1044,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
   }
   if (quantities_.has_charge_) {
     if (multigpu_) {
-      for (int n = 0; n < number_to_dump; ++n) {
-        host_float_[n] = atom.cpu_charge[dump_indices_[n]];
-      }
+      stage_partitioned(is_nep_charge_ ? &Atom::model_charge : &Atom::charge, 1, host_float_);
     } else {
       GPU_Vector<float>& pot_charge = force.get_potential(0).get_charge_reference();
       GPU_Vector<float>& charge =
@@ -1048,7 +1055,11 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
     put_packed(charge_var_, atom_start, atom_count);
   }
   if (quantities_.has_bec_) {
-    stage(force.get_potential(0).get_bec_reference(), 9, gather_float_, host_float_);
+    if (multigpu_) {
+      stage_partitioned(&Atom::model_bec, 9, host_float_);
+    } else {
+      stage(force.get_potential(0).get_bec_reference(), 9, gather_float_, host_float_);
+    }
     pack_tensor_by_precision(
       precision_,
       number_to_dump,

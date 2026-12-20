@@ -25,6 +25,7 @@ Major contributors:
 #include "force/single_potential.cuh"
 #include "integrate/ensemble.cuh"
 #include "integrate/integrate.cuh"
+#include "integrate/spin/spin_ensemble.cuh"
 #include "measure/measure.cuh"
 #include "minimize/minimize.cuh"
 #include "model/box.cuh"
@@ -58,7 +59,7 @@ static bool supports_distributed_command(const std::vector<std::string>& tokens)
       if (tokens[1] == name)
         return true;
     }
-    return false;
+    return Spin_Ensemble::supports(tokens[1]);
   }
   if (key == "minimize" && tokens.size() >= 2)
     return tokens[1] == "sd" || tokens[1] == "fire";
@@ -66,6 +67,9 @@ static bool supports_distributed_command(const std::vector<std::string>& tokens)
        {"potential",
         "potential_mode",
         "dftd3",
+        "kspace",
+        "compute_dpdt",
+        "add_mfield",
         "dump_cg",
         "compute_react_count",
         "enhanced_sampling",
@@ -212,13 +216,11 @@ static bool parse_initial_replicate(const RunInput& run_input, int replicate_siz
   return false;
 }
 
-static std::string single_gpu_reason(const RunInput& run_input, const Atom& atom, const Box& box)
+static std::string single_gpu_reason(const RunInput& run_input, const Box& box)
 {
 #ifdef GPUMD_WPE_ENABLED
   return "WPE";
 #else
-  if (atom.has_spin)
-    return "spin";
   for (const auto& line : run_input.lines()) {
     const auto& tokens = line.tokens;
     if (tokens.empty() || tokens[0] == "replicate")
@@ -284,7 +286,7 @@ Run::Run(const RunInput& run_input, int partitions)
   }
 
   if (partitions > 1) {
-    const auto reason = single_gpu_reason(run_input, atom_, box_);
+    const auto reason = single_gpu_reason(run_input, box_);
     if (!reason.empty()) {
       printf("Using GPU 0 only: %s.\n", reason.c_str());
       partitions = 1;

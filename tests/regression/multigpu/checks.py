@@ -185,6 +185,40 @@ def header(frame, key, width):
     return values
 
 
+def check_trajectory(path, schema, restart_schema):
+    initial, = frames(path / 'model.xyz')
+    n = initial['n']
+    states = list(frames(path / 'state.xyz'))
+    rows = thermo_rows(path / 'thermo.out', len(states))
+    for frame, row in zip(states, rows):
+        check_identity(frame, initial, range(n), schema)
+        total = math.fsum(frame['data']['potential'])
+        exact(abs(total - row[2]) < n * 1e-8, f'{path}: wrong thermo potential energy')
+        exact(abs(total - header(frame, 'energy', 1)[0]) < n * 1e-8, f'{path}: wrong XYZ energy')
+        if 'virial' in schema:
+            spin = 'spin' in schema
+            tensor = header(frame, 'spin_virial' if spin else 'virial', 9)
+            for d in range(9) if spin else (0, 1, 2, 4, 5, 8):
+                value = math.fsum(frame['data']['virial'][d::9])
+                exact(abs(value - tensor[d]) < n * 1e-8, f'{path}: wrong XYZ virial component {d}')
+    restart, = frames(path / 'restart.xyz')
+    check_identity(restart, initial, range(n), restart_schema)
+    for field in restart_schema:
+        exact(restart['data'][field] == states[-1]['data'][field], f'{path}: restart {field}')
+    return initial, states
+
+
+def check_crossings(initial, frame, p, axis):
+    d = 'xyz'.index(axis)
+    length = lattice(initial)[4 * d]
+    bins = math.floor(length / 3.5)
+    before = initial['data']['pos'][d::3]
+    after = frame['data']['unwrapped_position'][d::3]
+    for k in range(1, p + 1):
+        edge = (k * bins // p) * length / bins
+        exact(any(x < edge < y for x, y in zip(before, after)), f'Missing {axis} crossing at {edge}')
+
+
 def check_run(directory, initial, spec):
     """Check each executable independently before any baseline comparison."""
     directory = Path(directory)
@@ -310,6 +344,10 @@ def compare_frame(a, b, label, limits, continuation=False):
             results[label + ':' + key] = metric([x * scale for x in header(a, key, width)],
                                                 [x * scale for x in header(b, key, width)],
                                                 *TOLERANCES[field])
+    if 'spin_virial' in a['meta'] or 'spin_virial' in b['meta']:
+        results[label + ':spin_virial'] = metric([x / a['n'] for x in header(a, 'spin_virial', 9)],
+                                                [x / b['n'] for x in header(b, 'spin_virial', 9)],
+                                                *TOLERANCES['virial'])
     for field, (kind, width) in b['schema'].items():
         if continuation and field == 'unwrapped_position':
             continue

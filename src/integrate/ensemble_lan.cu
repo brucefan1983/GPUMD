@@ -93,6 +93,7 @@ void Langevin_State::apply(MultiGPU& multi, double c1, double c2)
 
 void Langevin_State::remove_momentum(MultiGPU& multi)
 {
+  workspace_.resize(multi.number_of_partitions());
   double totals[4] = {};
   for (int p = 0; p < multi.number_of_partitions(); ++p) {
     auto& part = multi.partition(p);

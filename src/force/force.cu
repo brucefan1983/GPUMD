@@ -75,9 +75,11 @@ bool Force::supports_partitions(const std::string& model)
 
 bool Force::supports_partition_direction(const std::string& model)
 {
-  return model == "nep" || model == "nep_temperature" || model == "lj" || model == "sw" ||
-         model == "tersoff_1988" || model == "tersoff_1989" || model == "eam_zhou_2004" ||
-         model == "eam_dai_2006" || model == "eam/alloy" || model == "adp" || model == "meam";
+  return model == "nep" || model == "nep_temperature" || model == "nep_spin" || model == "qnep1" ||
+         model == "qnep2" || model == "qnep3" || model == "nep_vdw" || model == "qnep3_vdw" ||
+         model == "lj" || model == "sw" || model == "tersoff_1988" || model == "tersoff_1989" ||
+         model == "eam_zhou_2004" || model == "eam_dai_2006" || model == "eam/alloy" ||
+         model == "adp" || model == "meam";
 }
 
 std::unique_ptr<Potential> Force::create_nep_potential(
@@ -91,7 +93,7 @@ std::unique_ptr<Potential> Force::create_nep_potential(
       PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
     }
     spin_runtime_.reset(new Spin_Runtime(run_input));
-    return spin_runtime_->create_potential(tokens, number_of_atoms);
+    return spin_runtime_->create_potential(tokens, number_of_atoms, multigpu_);
   }
   if (model == "nep" || model == "nep_temperature") {
     single_gpu_nep_ = true;
@@ -201,11 +203,9 @@ std::unique_ptr<Potential> Force::create_auxiliary_nep(
   int number_of_atoms,
   const RunInput& run_input)
 {
-  if (!multigpu_)
-    return create_single_gpu_nep(model, filename, number_of_atoms, run_input);
-  if (model != "nep" && model != "nep_temperature")
-    PRINT_INPUT_ERROR("MultiGPU requires a short-range NEP energy model.");
-  return std::make_unique<NEP>(filename.c_str(), *multigpu_, run_input);
+  if (multigpu_ && (model == "nep" || model == "nep_temperature"))
+    return std::make_unique<NEP>(filename.c_str(), *multigpu_, run_input);
+  return create_single_gpu_nep(model, filename, multigpu_ ? 1 : number_of_atoms, run_input);
 }
 
 void Force::parse_potential(
@@ -240,7 +240,7 @@ void Force::parse_potential(
   std::unique_ptr<Potential> potential;
   if (multigpu_ && multigpu_->initialized())
     PRINT_INPUT_ERROR("All potentials must be specified before multi-GPU initialization.");
-  if (multigpu_ && is_nep) {
+  if (multigpu_ && is_nep && model != "nep_spin") {
     potential = create_auxiliary_nep(model, tokens[1], atom.number_of_atoms, run_input);
   } else if (is_nep) {
     potential = create_nep_potential(tokens, model, atom.number_of_atoms, run_input);
@@ -425,7 +425,7 @@ void Force::initialize_partitions(const Box& box)
   double rc = 0.0;
   for (const auto& potential : potentials_) {
     rc = std::max(rc, potential->partition_cutoff());
-    if (!has_non_nep_)
+    if (!has_non_nep_ && !spin_runtime_)
       neighbor_cutoff_ = std::max(neighbor_cutoff_, potential->rc);
   }
   multigpu_->initialize(box, rc);
@@ -450,7 +450,7 @@ void Force::compute_partitions(Box& box)
     GPU_CHECK_KERNEL
   }
   multigpu.migrate(box);
-  multigpu.update_ghosts(box, neighbor_cutoff_, has_non_nep_);
+  multigpu.update_ghosts(box, neighbor_cutoff_, has_non_nep_ || spin_runtime_);
   for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
     auto& part = multigpu.partition(p);
     auto& atom = part.atom;
@@ -468,11 +468,22 @@ void Force::compute_partitions(Box& box)
       atom.force_per_atom,
       atom.virial_per_atom,
       part.stream.get());
+  }
+  if (spin_runtime_) {
+    spin_runtime_->compute_partitions(*potentials_.front(), multigpu, box);
+  } else if (!has_non_nep_) {
     for (auto& potential : potentials_) {
-      auto& nep = static_cast<NEP&>(*potential);
-      nep.compute_partition(p, part, box, temperature_);
+      compute_partitioned_nep(
+        *potential, multigpu, box, temperature_, potential == potentials_.front());
     }
-    if (potential_mode_ == PotentialMode::Average) {
+  }
+  if (potential_mode_ == PotentialMode::Average) {
+    for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
+      auto& part = multigpu.partition(p);
+      auto& atom = part.atom;
+      if (!atom.number_of_atoms)
+        continue;
+      gpu_detail::Device_Guard guard(part.device_id);
       gpu_average_properties<<<(atom.number_of_atoms - 1) / 128 + 1, 128, 0, part.stream.get()>>>(
         atom.number_of_atoms,
         atom.potential_per_atom.data(),

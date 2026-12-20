@@ -454,7 +454,9 @@ void Dump_XYZ::end_of_step(
   if (!multigpu_ && quantities_.has_mass_) {
     atom.mass.copy_to_host(atom.cpu_mass.data());
   }
-  if (!multigpu_ && quantities_.has_charge_) {
+  if (multigpu_ && quantities_.has_charge_ && is_nep_charge_) {
+    multigpu_->gather(&Atom::model_charge, cpu_charge_);
+  } else if (!multigpu_ && quantities_.has_charge_) {
     GPU_Vector<float>& pot_charge = force.get_potential(0).get_charge_reference();
     if (static_cast<int>(pot_charge.size()) == atom.number_of_atoms) {
       pot_charge.copy_to_host(atom.cpu_charge.data());
@@ -463,8 +465,11 @@ void Dump_XYZ::end_of_step(
     }
   }
   if (quantities_.has_bec_) {
-    GPU_Vector<float>& gpu_bec = force.get_potential(0).get_bec_reference();
-    gpu_bec.copy_to_host(cpu_bec_.data());
+    if (multigpu_) {
+      multigpu_->gather(&Atom::model_bec, cpu_bec_);
+    } else {
+      force.get_potential(0).get_bec_reference().copy_to_host(cpu_bec_.data());
+    }
   }
   if (quantities_.has_velocity_) {
     read_quantity(atom, &Atom::velocity_per_atom, atom.cpu_velocity_per_atom);
@@ -473,13 +478,13 @@ void Dump_XYZ::end_of_step(
     read_quantity(atom, &Atom::force_per_atom, cpu_force_per_atom_);
   }
   if (has_spin_) {
-    atom.spin_per_atom.copy_to_host(cpu_spin_per_atom_.data());
+    read_quantity(atom, &Atom::spin_per_atom, cpu_spin_per_atom_);
   }
   if (has_mforce_) {
-    atom.mforce_per_atom.copy_to_host(cpu_mforce_per_atom_.data());
+    read_quantity(atom, &Atom::mforce_per_atom, cpu_mforce_per_atom_);
   }
   if (has_spin_velocity_) {
-    atom.spin_velocity_per_atom.copy_to_host(cpu_spin_velocity_per_atom_.data());
+    read_quantity(atom, &Atom::spin_velocity_per_atom, cpu_spin_velocity_per_atom_);
   }
 
   if (quantities_.has_potential_) {
@@ -528,7 +533,8 @@ void Dump_XYZ::end_of_step(
       fprintf(fid_, fmt_.c_str(), atom.cpu_mass[m]);
     }
     if (quantities_.has_charge_) {
-      fprintf(fid_, fmt_.c_str(), atom.cpu_charge[m]);
+      fprintf(
+        fid_, fmt_.c_str(), multigpu_ && is_nep_charge_ ? cpu_charge_[m] : atom.cpu_charge[m]);
     }
     if (quantities_.has_bec_) {
       for (int d = 0; d < 9; ++d) {

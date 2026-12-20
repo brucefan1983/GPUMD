@@ -57,6 +57,11 @@ public:
       const Box& box,
       const GPU_Vector<float>& charge,
       const char* label) const;
+    void print_force_error(
+      int number_of_charges,
+      const Box& box,
+      double sum_of_squared_charges,
+      const char* label) const;
   };
 
 private:

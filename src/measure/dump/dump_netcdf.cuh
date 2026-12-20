@@ -147,6 +147,8 @@ private:
   template <typename T>
   void
   stage(GPU_Vector<T>& source, const int components, GPU_Vector<T>& scratch, std::vector<T>& host);
+  template <typename T>
+  void stage_partitioned(GPU_Vector<T> Atom::* quantity, int components, std::vector<T>& host);
   void stage(Atom& atom, GPU_Vector<double> Atom::* quantity, int components);
   void write(const double global_time, const Box& box, Atom& atom, Force& force);
 };

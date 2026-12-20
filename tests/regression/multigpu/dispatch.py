@@ -63,7 +63,7 @@ def cases(repo, p):
     def fallback(name, reason, model, commands, outputs, source=potential, extra=None, verify=None):
         return Case('dispatch_' + name, 'dispatch', inputs(model, source, commands, extra),
                     outputs=outputs, partitions=(2,), kind='fallback', reason=reason,
-                    verify=verify, quick=name in ('mc', 'active'))
+                    verify=verify, quick=name == 'mc')
 
     yield fallback('nonperiodic', 'no periodic direction.', silicon(nx=10, pbc='F F F'),
                    [pot, 'time_step .01', nve, 'dump_thermo 1', 'dump_restart 1',
@@ -87,23 +87,10 @@ def cases(repo, p):
                    ('deposited_0.xyz', 'deposited_1.xyz'), fixtures / 'potentials/neighbor_alias_lj.txt',
                    {'add_atoms.txt': fixtures / 'deposition/add_atoms_ar.txt'}, verify_deposit)
 
-    water = systems / 't10_long_range_ttt.xyz'
-    qnep = fixtures / 'potentials/t10_qnep3.txt'
-    primary = potentials / 'nep89_20250409/nep89_20250409.txt'
-    aux = {'aux.txt': qnep}
-    yield fallback('qnep', 'potential qnep3.', water, setup + md, ('thermo.out',), qnep)
-    yield fallback('observer', 'dump_observer model qnep3.', water,
-                   setup + ['dump_observer 1 1 0 1 aux.txt'] + md,
-                   ('observer0.out', 'observer1.out', 'observer1.xyz'), primary, aux)
-    yield fallback('active', 'active model qnep3.', water, setup + ['active 1 1 1 1 0 aux.txt'] + md,
-                   ('active.out',), primary, aux)
-    yield fallback('ti_nep', 'ti_nep model qnep3.', water,
-                   setup + ['ensemble ti_nep temp 300 nep2 aux.txt tswitch 3 tequil 2', 'run 10'],
-                   ('ti_nep.csv', 'ti_nep.yaml'), primary, aux)
     spin = repo / 'tests/pytest/fixtures/nep_spin'
-    yield fallback('spin', 'spin.', spin / 'model_large_box.xyz',
-                   [pot, 'time_step .1', 'ensemble nvt_tspin 300 300 20 lattice off mass_factor 1.5 seed 2468',
-                    'dump_xyz 1 state.xyz precision double spin spin_velocity', 'run 2'],
+    yield fallback('spin_fire', 'minimize spin_fire.', spin / 'model_large_box.xyz',
+                   [pot, 'minimize spin_fire 1e-4 2 0', 'velocity 300 seed 5524', 'time_step .05', nve,
+                    'dump_xyz 1 state.xyz precision double spin mforce', 'run 2'],
                    ('state.xyz',), spin / 'c3l2s2_fege.nep')
     replica = [pot, 'time_step .1', 'multi_replica remd replicas 2 exchange 1 temp 300 320',
                'ensemble nvt_bdp 300 320 100', 'run 2']

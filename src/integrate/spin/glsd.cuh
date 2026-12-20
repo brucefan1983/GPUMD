@@ -39,7 +39,8 @@ public:
     double midpoint_tolerance,
     int seed,
     const std::vector<int>& spin_types,
-    Atom& atom);
+    Atom& atom,
+    MultiGPU* multigpu);
   void compute1(const double time_step, Atom& atom) override;
   void compute2(const double time_step, Atom& atom) override;
   bool converged() const { return converged_; }
@@ -56,6 +57,7 @@ private:
   std::uint64_t seed_, step_;
   std::uint64_t unconverged_steps_ = 0;
   bool converged_ = false;
-  GPU_Vector<int> active_, iteration_status_;
-  GPU_Vector<double> spin_start_, spin_endpoint_, noise_increment_;
+  std::vector<GPU_Vector<int>> active_, iteration_status_;
+  std::vector<GPU_Vector<double>> spin_endpoint_;
+  int midpoint(double dt_ps, double sigma, bool initialize, Atom& atom);
 };

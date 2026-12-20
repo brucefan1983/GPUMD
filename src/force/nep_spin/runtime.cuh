@@ -24,16 +24,25 @@ Runtime interface for initializing and evaluating NEP-spin potentials.
 #include <string>
 
 class RunInput;
+class MultiGPU;
 
 class Spin_Runtime
 {
 public:
   explicit Spin_Runtime(const RunInput& input);
-  std::unique_ptr<Potential> create_potential(const std::vector<std::string>& tokens, int atoms);
+  std::unique_ptr<Potential>
+  create_potential(const std::vector<std::string>& tokens, int atoms, MultiGPU* devices);
   void initialize(Atom& atom) const;
   void compute(Potential& potential, Box& box, Atom& atom) const;
+  void compute_partitions(Potential& potential, MultiGPU& devices, Box& box);
 
 private:
   void check_command(const std::vector<std::string>& tokens) const;
+  struct Domain {
+    std::unique_ptr<Potential> model;
+    Atom atom;
+    GPU_Vector<int> order;
+  };
+  std::vector<Domain> domains_;
   std::vector<int> types_;
 };

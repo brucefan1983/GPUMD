@@ -52,8 +52,13 @@ void Spin_Magnetic_Field::pre_run(
     PRINT_INPUT_ERROR("add_mfield requires a Spin potential and spin:R:3.");
   }
   const auto& types = spin->spin_types();
-  active_types_.resize(types.size());
-  active_types_.copy_from_host(types.data());
+  const int count = multigpu_ ? multigpu_->number_of_partitions() : 1;
+  active_types_.resize(count);
+  for (int p = 0; p < count; ++p) {
+    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
+    active_types_[p].resize(types.size());
+    active_types_[p].copy_from_host(types.data());
+  }
 }
 
 void Spin_Magnetic_Field::setup_force(
@@ -199,10 +204,30 @@ static __global__ void add_mfield(
 
 void Spin_Magnetic_Field::compute(Box& box, const std::vector<Group>& group, Atom& atom) const
 {
+  if (!multigpu_) {
+    compute(box, group, atom, active_types_[0].data(), nullptr);
+    return;
+  }
+  for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
+    auto& part = multigpu_->partition(p);
+    if (!part.atom.number_of_atoms)
+      continue;
+    gpu_detail::Device_Guard guard(part.device_id);
+    compute(box, part.group, part.atom, active_types_[p].data(), part.stream.get());
+  }
+}
+
+void Spin_Magnetic_Field::compute(
+  Box& box,
+  const std::vector<Group>& group,
+  Atom& atom,
+  const int* active,
+  gpuStream_t stream) const
+{
   const int number_of_atoms = atom.number_of_atoms;
   if (mfield_enabled_) {
     if (mfield_use_region_) {
-      add_mfield<true><<<(number_of_atoms + 127) / 128, 128>>>(
+      add_mfield<true><<<(number_of_atoms + 127) / 128, 128, 0, stream>>>(
         number_of_atoms,
         number_of_atoms,
         0,
@@ -220,7 +245,7 @@ void Spin_Magnetic_Field::compute(Box& box, const std::vector<Group>& group, Ato
         mfield_region_[5],
         atom.spin_per_atom.data(),
         atom.type.data(),
-        active_types_.data(),
+        active,
         atom.potential_per_atom.data(),
         atom.mforce_per_atom.data());
       GPU_CHECK_KERNEL
@@ -228,7 +253,7 @@ void Spin_Magnetic_Field::compute(Box& box, const std::vector<Group>& group, Ato
       const Group& selected = group[mfield_group_method_];
       const int count = selected.cpu_size[mfield_group_id_];
       if (count > 0) {
-        add_mfield<false><<<(count + 127) / 128, 128>>>(
+        add_mfield<false><<<(count + 127) / 128, 128, 0, stream>>>(
           number_of_atoms,
           count,
           selected.cpu_size_sum[mfield_group_id_],
@@ -246,7 +271,7 @@ void Spin_Magnetic_Field::compute(Box& box, const std::vector<Group>& group, Ato
           0,
           atom.spin_per_atom.data(),
           atom.type.data(),
-          active_types_.data(),
+          active,
           atom.potential_per_atom.data(),
           atom.mforce_per_atom.data());
         GPU_CHECK_KERNEL

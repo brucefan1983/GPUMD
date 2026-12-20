@@ -45,9 +45,13 @@ public:
     int num_centers = 0;
     int num_local = 0;
     GPU_Vector<double> local_position;
+    GPU_Vector<double> local_spin;
     GPU_Vector<int> local_type;
     GPU_Vector<int> local_id;
     NeighborManager neighbor_manager;
+
+    void sort_atoms(Atom& local, GPU_Vector<int>& order, std::vector<int>* ids = nullptr);
+    void copy_properties(const Atom& local, const GPU_Vector<int>& order);
   };
 
   ~MultiGPU();
@@ -67,7 +71,12 @@ public:
   {
     return distributed() ? partitions_[p].thermo : *thermo_;
   }
-  void find_thermo(int effective_atoms, double volume, GPU_Vector<double>& thermo);
+  void transfer(int from, int to, const void* src, void* dst, size_t bytes);
+  void find_thermo(
+    int effective_atoms,
+    double volume,
+    GPU_Vector<double>& thermo,
+    const GPU_Vector<double>* virial = nullptr);
   void prepare_images();
   void update_unwrapped_position(const Box& box);
   template <typename T>
@@ -149,7 +158,9 @@ public:
   }
   void migrate(Box& box);
   void update_ghosts(Box& box, double cutoff, bool need_ids);
-  void prepare_auxiliary(Box& box, double cutoff, double radius = 0.0);
+  void
+  prepare_auxiliary(Box& box, double cutoff, double radius = 0.0, bool exchange_fields = false);
+  void exchange_inner(float* const* field);
   const std::vector<Group>& groups() const { return *group_; }
   void synchronize();
 
@@ -185,6 +196,9 @@ public:
     GPU_Vector<MigratingAtom> receive;
     GPU_Vector<Ghost> send_ghost;
     GPU_Vector<Ghost> receive_ghost;
+    GPU_Vector<float> send_field;
+    GPU_Vector<double> send_spin;
+    GPU_Vector<double> receive_spin;
     int starts[max_partitions + 1] = {};
     int size(int k) const { return starts[k + 1] - starts[k]; }
     std::vector<int> moved;
@@ -204,7 +218,6 @@ private:
   bool peer_access_[max_partitions][max_partitions] = {};
   GPU_Pinned_Vector<unsigned char> staging_;
 
-  void transfer(int from, int to, const void* src, void* dst, size_t bytes);
   void classify(const Box& box, bool ghosts);
   void update_metadata(const bool* changed);
 

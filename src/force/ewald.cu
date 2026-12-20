@@ -21,10 +21,14 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "ewald.cuh"
+#include "model/box.cuh"
+#include "multigpu/multigpu.cuh"
+#include "reciprocal.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 Ewald::Ewald(Channel channel) : channel_(channel) {}
@@ -154,35 +158,6 @@ make_kpoints(const double* box, float alpha, float alpha_factor, Ewald::Channel 
   }
 
   return table;
-}
-
-void Ewald::find_k_and_G(const double* box)
-{
-  const bool dispersion = channel_ == Channel::Dispersion;
-  if (dispersion && num_kpoints_ > 0 && std::equal(box, box + 9, kpoint_box_)) {
-    return;
-  }
-  const auto table = make_kpoints(box, alpha_, alpha_factor_, channel_);
-  num_kpoints_ = static_cast<int>(table.x.size());
-  if (table.x.size() > kx_.size()) {
-    kx_.resize(num_kpoints_);
-    ky_.resize(num_kpoints_);
-    kz_.resize(num_kpoints_);
-    G_.resize(num_kpoints_);
-    if (dispersion) {
-      H_.resize(num_kpoints_);
-    }
-    S_real_.resize(num_kpoints_);
-    S_imag_.resize(num_kpoints_);
-  }
-  kx_.copy_from_host(table.x.data(), num_kpoints_);
-  ky_.copy_from_host(table.y.data(), num_kpoints_);
-  kz_.copy_from_host(table.z.data(), num_kpoints_);
-  G_.copy_from_host(table.g.data(), num_kpoints_);
-  if (dispersion) {
-    H_.copy_from_host(table.h.data(), num_kpoints_);
-    std::copy(box, box + 9, kpoint_box_);
-  }
 }
 
 static __global__ void find_structure_factor(
@@ -356,6 +331,128 @@ static __global__ void find_force_vdw_reciprocal_space(
   }
 }
 
+struct Ewald::Workspace {
+  GPU_Vector<float> kx, ky, kz, G, H;
+  GPU_Vector<float> structure, incoming;
+
+  void upload(const EwaldKPoints& table)
+  {
+    const size_t count = table.x.size();
+    if (count > kx.size()) {
+      kx.resize(count);
+      ky.resize(count);
+      kz.resize(count);
+      G.resize(count);
+      if (!table.h.empty()) {
+        H.resize(count);
+      }
+      structure.resize(2 * count);
+    }
+    kx.copy_from_host(table.x.data(), count);
+    ky.copy_from_host(table.y.data(), count);
+    kz.copy_from_host(table.z.data(), count);
+    G.copy_from_host(table.g.data(), count);
+    if (!table.h.empty()) {
+      H.copy_from_host(table.h.data(), count);
+    }
+  }
+
+  void
+  find_structure(int count, int N, const float* source, const double* position, gpuStream_t stream)
+  {
+    if (count == 0) {
+      return;
+    }
+    find_structure_factor<<<(count - 1) / 64 + 1, 64, 0, stream>>>(
+      count,
+      N,
+      source,
+      position,
+      position + N,
+      position + 2 * N,
+      kx.data(),
+      ky.data(),
+      kz.data(),
+      structure.data(),
+      structure.data() + count);
+    GPU_CHECK_KERNEL
+  }
+
+  void add_force(
+    const Ewald& ewald,
+    int N,
+    const float* source,
+    const double* position,
+    EwaldOutput out,
+    gpuStream_t stream)
+  {
+    const int count = ewald.num_kpoints_;
+    const float* real = structure.data();
+    const float* imag = count ? real + count : nullptr;
+    if (ewald.channel_ == Channel::Charge) {
+      find_force_charge_reciprocal_space<<<(N - 1) / 64 + 1, 64, 0, stream>>>(
+        N,
+        count,
+        ewald.alpha_factor_,
+        source,
+        position,
+        position + N,
+        position + 2 * N,
+        kx.data(),
+        ky.data(),
+        kz.data(),
+        G.data(),
+        real,
+        imag,
+        out);
+    } else {
+      find_force_vdw_reciprocal_space<<<(N - 1) / 64 + 1, 64, 0, stream>>>(
+        N,
+        count,
+        ewald.alpha_,
+        source,
+        position,
+        position + N,
+        position + 2 * N,
+        kx.data(),
+        ky.data(),
+        kz.data(),
+        G.data(),
+        H.data(),
+        real,
+        imag,
+        out);
+    }
+    GPU_CHECK_KERNEL
+  }
+};
+
+void Ewald::find_k_and_G(const double* box, MultiGPU* devices)
+{
+  const int count = devices ? devices->number_of_partitions() : 1;
+  if (partitions_ != count) {
+    partitions_ = count;
+    work_.reset(new Workspace[count]);
+  } else if (
+    (devices || channel_ == Channel::Dispersion) && num_kpoints_ > 0 &&
+    std::equal(box, box + 9, kpoint_box_)) {
+    return;
+  }
+  const auto table = make_kpoints(box, alpha_, alpha_factor_, channel_);
+  if (table.x.size() > std::numeric_limits<int>::max()) {
+    PRINT_INPUT_ERROR("Too many k-points for Ewald summation.");
+  }
+  num_kpoints_ = static_cast<int>(table.x.size());
+  for (int p = 0; p < count; ++p) {
+    gpu_detail::Device_Guard guard(devices ? devices->device_id(p) : 0, devices != nullptr);
+    work_[p].upload(table);
+    if (devices) {
+      CHECK(gpuStreamSynchronize(nullptr));
+    }
+  }
+  std::copy(box, box + 9, kpoint_box_);
+}
+
 void Ewald::find_force(
   const int N,
   const double* box,
@@ -366,56 +463,88 @@ void Ewald::find_force(
   GPU_Vector<double>& virial_per_atom,
   GPU_Vector<double>& potential_per_atom)
 {
-  find_k_and_G(box);
-  find_structure_factor<<<(num_kpoints_ - 1) / 64 + 1, 64>>>(
-    num_kpoints_,
-    N,
-    source.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    kx_.data(),
-    ky_.data(),
-    kz_.data(),
-    S_real_.data(),
-    S_imag_.data());
-  GPU_CHECK_KERNEL
-
+  find_k_and_G(box, nullptr);
+  work_[0].find_structure(num_kpoints_, N, source.data(), position_per_atom.data(), nullptr);
   const EwaldOutput out{
     derivative.data(), force_per_atom.data(), virial_per_atom.data(), potential_per_atom.data()};
-  if (channel_ == Channel::Charge) {
-    find_force_charge_reciprocal_space<<<(N - 1) / 64 + 1, 64>>>(
-      N,
-      num_kpoints_,
-      alpha_factor_,
-      source.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + N,
-      position_per_atom.data() + N * 2,
-      kx_.data(),
-      ky_.data(),
-      kz_.data(),
-      G_.data(),
-      S_real_.data(),
-      S_imag_.data(),
-      out);
-  } else {
-    find_force_vdw_reciprocal_space<<<(N - 1) / 64 + 1, 64>>>(
-      N,
-      num_kpoints_,
-      alpha_,
-      source.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + N,
-      position_per_atom.data() + N * 2,
-      kx_.data(),
-      ky_.data(),
-      kz_.data(),
-      G_.data(),
-      H_.data(),
-      S_real_.data(),
-      S_imag_.data(),
-      out);
+  work_[0].add_force(*this, N, source.data(), position_per_atom.data(), out, nullptr);
+}
+
+static __global__ void add_structure_factor(int count, const float* incoming, float* structure)
+{
+  const int k = blockIdx.x * blockDim.x + threadIdx.x;
+  if (k < count) {
+    structure[k] += incoming[k];
+    structure[k + size_t(count)] += incoming[k + size_t(count)];
   }
-  GPU_CHECK_KERNEL
+}
+
+void Ewald::reduce_structure_factor(MultiGPU& devices)
+{
+  const int count = num_kpoints_;
+  if (count == 0) {
+    return;
+  }
+  const size_t bytes = 2 * sizeof(float) * count;
+  int step = 1;
+  for (; step < partitions_; step *= 2) {
+    devices.synchronize();
+    for (int p = 0; p + step < partitions_; p += 2 * step) {
+      auto& local = work_[p];
+      gpu_detail::Device_Guard guard(devices.device_id(p));
+      if (local.incoming.size() < local.structure.size()) {
+        local.incoming.resize(local.structure.size());
+      }
+      devices.transfer(p + step, p, work_[p + step].structure.data(), local.incoming.data(), bytes);
+      add_structure_factor<<<(count - 1) / 128 + 1, 128, 0, devices.stream(p)>>>(
+        count, local.incoming.data(), local.structure.data());
+      GPU_CHECK_KERNEL
+    }
+  }
+  for (step /= 2; step; step /= 2) {
+    devices.synchronize();
+    for (int p = 0; p + step < partitions_; p += 2 * step) {
+      devices.transfer(
+        p, p + step, work_[p].structure.data(), work_[p + step].structure.data(), bytes);
+    }
+  }
+}
+
+void Ewald::compute(MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms)
+{
+  find_k_and_G(box.cpu_h, &devices);
+  const bool dispersion = channel_ == Channel::Dispersion;
+  for (int p = 0; p < partitions_; ++p) {
+    gpu_detail::Device_Guard guard(devices.device_id(p));
+    const auto& atom = devices.local_atom(p);
+    if (!atom.number_of_atoms) {
+      work_[p].structure.fill_async(0.0f, devices.stream(p));
+      continue;
+    }
+    work_[p].find_structure(
+      num_kpoints_,
+      atom.number_of_atoms,
+      dispersion ? atoms[p].C6 : atoms[p].charge,
+      atom.position_per_atom.data(),
+      devices.stream(p));
+  }
+  reduce_structure_factor(devices);
+  for (int p = 0; p < partitions_; ++p) {
+    const auto& atom = devices.local_atom(p);
+    if (!atom.number_of_atoms) {
+      continue;
+    }
+    gpu_detail::Device_Guard guard(devices.device_id(p));
+    const auto& local = atoms[p];
+    const EwaldOutput out{
+      dispersion ? local.D_C6 : local.D_real, local.force, local.virial, local.potential};
+    work_[p].add_force(
+      *this,
+      atom.number_of_atoms,
+      dispersion ? local.C6 : local.charge,
+      atom.position_per_atom.data(),
+      out,
+      devices.stream(p));
+  }
+  devices.synchronize();
 }

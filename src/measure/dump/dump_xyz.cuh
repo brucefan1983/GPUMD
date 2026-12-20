@@ -87,6 +87,7 @@ private:
   std::vector<double> cpu_virial_per_atom_;
   std::vector<GPU_Vector<double>> gpu_total_virial_;
   std::vector<double> cpu_total_virial_;
+  std::vector<float> cpu_charge_;
   std::vector<float> cpu_bec_;
 
   void read_quantity(Atom& atom, GPU_Vector<double> Atom::* quantity, std::vector<double>& data);

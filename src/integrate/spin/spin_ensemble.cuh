@@ -19,7 +19,7 @@ Spin ensemble implementation.
 
 #pragma once
 #include "force/nep_spin/nep_spin.cuh"
-#include "integrate/ensemble.cuh"
+#include "integrate/ensemble_lan.cuh"
 #include "model/box.cuh"
 #include <memory>
 #include <string>
@@ -47,7 +47,8 @@ private:
   class Lattice_MTTK;
   Force& force_;
   Spin_Potential* potential_ = nullptr;
-  GPU_Vector<double> pressure_virial_;
+  std::vector<GPU_Vector<double>> pressure_virial_;
+  Langevin_State momentum_;
   std::unique_ptr<Ensemble> lattice_;
   std::unique_ptr<Spin_Integrator> spin_integrator_;
   double temperature1_ = 0.0, temperature2_ = 0.0;
@@ -65,11 +66,14 @@ private:
   int spin_glsd_midpoint_max_iter_ = 4;
   bool use_spin_tspin_ = false, use_spin_sib_ = false, use_spin_glsd_ = false,
        spin_lattice_enabled_ = true;
-  Spin_Force_Snapshot modifiers_;
-  const GPU_Vector<double>& prepare_pressure_virial(const Atom& atom);
+  Ensemble_Atom_State<double, true> modifiers_;
+  void prepare_pressure_virial(Atom& atom);
+  void find_spin_thermo(
+    const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo);
   Box start_box_;
-  GPU_Vector<double> start_position_, endpoint_position_;
-  GPU_Vector<int> endpoint_images_;
+  Ensemble_Atom_State<double, true> start_position_, endpoint_position_;
+  Ensemble_Atom_State<int, true> endpoint_images_;
+  void evaluate(Force& force, Box& box, Atom& atom, const std::vector<Group>& group);
   void
   refresh_endpoint(double, Force&, Box&, Atom&, const std::vector<Group>&, GPU_Vector<double>&);
 };

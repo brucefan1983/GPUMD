@@ -346,6 +346,58 @@ class ToolTests(unittest.TestCase):
                 with self.assertRaises(checks.CheckError):
                     cli.geometry.verify_migration(0, self.root, p)
 
+    def test_partition_interfaces(self):
+        for p in range(2, 9):
+            for spin in (False, True):
+                text = cli.long_range.interfaces(p, spin=spin, spin_velocity=spin)
+                initial = cases.only_frame(self.xyz(text))
+                data = initial['data']
+                after = [x + .05 * v for x, v in zip(data['pos'], data['vel'])]
+                frame = {'data': {'unwrapped_position': after}}
+                checks.check_crossings(initial, frame, p, 'x')
+                i = data['pos'].index(max(data['pos']))
+                after[i] = data['pos'][i]
+                with self.assertRaises(checks.CheckError):
+                    checks.check_crossings(initial, frame, p, 'x')
+            invalid = cases.only_frame(self.xyz(cli.long_range.interfaces(p, gap=False)))
+            x, z = (invalid['data']['pos'][d::3] for d in (0, 2))
+            lx, ly, lz = checks.lattice(invalid)[::4]
+            bins = int(lx / 3.5)
+            self.assertLess(lz - max(z) + min(z), 6)
+            for k in range(p):
+                left, right = k * bins // p, (k + 1) * bins // p
+                local = [b for a, b in zip(x, z) if left <= a * bins / lx < right]
+                self.assertGreater(lz - max(local) + min(local), 6)
+
+    def test_charge_checks(self):
+        tensor = [1, 2, -3, 0, 1, 4, 2, 0, 1]
+        data = dict(charge=[1, -1], bec=tensor + [-v for v in tensor], vel=[1, 2, 3, 1, 1, 2])
+        frame = dict(n=2, data=data, meta={'time': '.5'})
+        cli.long_range.verify_fields(frame, 2, 'x', False)
+        (self.root / 'dpdt.out').write_text('.5 -1 5 1 -.5 2.5 .5\n')
+        cli.long_range.verify_dpdt(self.root, [frame])
+        for key in ('charge', 'bec'):
+            data[key][0] += .1
+            with self.assertRaises(checks.CheckError):
+                cli.long_range.verify_fields(frame, 2, 'x', False)
+            data[key][0] -= .1
+        data['vel'][0] = 0
+        with self.assertRaises(checks.CheckError):
+            cli.long_range.verify_dpdt(self.root, [frame])
+
+    def test_spin_checks(self):
+        initial = {'data': dict(species=['Fe', 'Ge'], spin=[1, 0, 0, 1, 0, 0])}
+        data = dict(spin=[0, 1, 0, 0, 0, 0], mforce=[1, 0, 0, 0, 0, 0])
+        frames = initial, [{'data': data}]
+        with patch.object(cli.spin, 'check_trajectory', return_value=frames):
+            args = ('sib', 'x', False, False, False, self.root, 2)
+            cli.spin.verify_spin(*args)
+            for i in (0, 3):
+                data['spin'][i] = .01
+                with self.assertRaises(checks.CheckError):
+                    cli.spin.verify_spin(*args)
+                data['spin'][i] = 0
+
     def test_device_isolation(self):
         with patch.dict(os.environ, {'GPUMD_ZHEYONG_PARTITIONS': '8', 'CUDA_VISIBLE_DEVICES': '3,1,7',
                                      'HIP_VISIBLE_DEVICES': 'GPU-a,GPU-b', 'ROCR_VISIBLE_DEVICES': '2,5'}):

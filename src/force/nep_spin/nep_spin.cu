@@ -30,6 +30,7 @@ Major contributors:
 #include "nep_spin_small_box.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/gpu_stream.cuh"
 #include "utilities/nep_io/nep_spin_model_file.cuh"
 #include "utilities/nep_spin/spin_kernels.cuh"
 #include "utilities/nep_spin/spin_md_layouts.cuh"
@@ -37,7 +38,6 @@ Major contributors:
 #include "utilities/nep_utilities.cuh"
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
@@ -1377,10 +1377,11 @@ int NEP_Spin::Body_Channels::count(void) const
          static_cast<int>(has_q_134);
 }
 
-NEP_Spin::NEP_Spin(const char* file_potential, const int num_atoms) : num_atoms_(num_atoms)
+NEP_Spin::NEP_Spin(const NEP_Spin_Model_File& file, int num_atoms, bool print_model)
+  : num_atoms_(num_atoms)
 {
   try {
-    read_model(file_potential);
+    initialize_model(file);
   } catch (const std::exception& error) {
     PRINT_INPUT_ERROR(error.what());
   }
@@ -1401,6 +1402,8 @@ NEP_Spin::NEP_Spin(const char* file_potential, const int num_atoms) : num_atoms_
   data_.spin_cutoff_pair.resize(spin_cutoff_pair.size());
   data_.spin_cutoff_pair.copy_from_host(spin_cutoff_pair.data(), spin_cutoff_pair.size());
 
+  if (!print_model)
+    return;
   printf(
     "Use NEP-spin potential with %d atom type%s.\n",
     model_.num_types,
@@ -1484,6 +1487,8 @@ void NEP_Spin::resize_domain(int num_atoms)
 
 NEP_Spin::~NEP_Spin(void)
 {
+  gpu_detail::Device_Guard guard(data_.parameters.device_id());
+  data_.radial_edges.storage.reset();
   if (structural_descriptor_stream_ != nullptr) {
     CHECK(gpuStreamDestroy(structural_descriptor_stream_));
   }
@@ -1492,14 +1497,8 @@ NEP_Spin::~NEP_Spin(void)
   }
 }
 
-void NEP_Spin::read_model(const char* file_potential)
+void NEP_Spin::initialize_model(const NEP_Spin_Model_File& file)
 {
-  std::ifstream input(file_potential);
-  NEP_Spin_Model_File file;
-  std::string error;
-  if (!file.read(input, error)) {
-    throw std::runtime_error(error);
-  }
   model_.elements = file.elements;
   model_.num_types = file.elements.size();
   model_.cutoff_radial = file.rc_radial;
@@ -1733,7 +1732,6 @@ void NEP_Spin::compute(
         N, type.data(), spin.data(), data_.spin_walls.data(), potential.data(), mforce.data());
       GPU_CHECK_KERNEL
     }
-    save_force_snapshot(force, mforce, potential, virial);
   };
   auto launch_potential = [&]() {
     auto launch = [&](auto precision, const double* wide) {

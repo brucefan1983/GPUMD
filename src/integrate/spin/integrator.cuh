@@ -19,7 +19,7 @@ Spin integrator implementation.
 
 #pragma once
 
-class Atom;
+#include "integrate/ensemble.cuh"
 
 class Spin_Integrator
 {
@@ -30,4 +30,11 @@ public:
   virtual void compute2(const double time_step, Atom& atom) = 0;
 
   double temperature = 0.0;
+
+protected:
+  using Local = Ensemble::Local;
+  Spin_Integrator(MultiGPU* multigpu, Atom& atom, bool inertial);
+  MultiGPU* multigpu_;
+  int partition_count() const { return multigpu_ ? multigpu_->number_of_partitions() : 1; }
+  Ensemble_Atom_State<double, true> initial_;
 };
