@@ -356,11 +356,7 @@ void Ensemble_QTB::compute1(
 
   apply_qtb_half_step(atom);
 
-#ifdef USE_NEPCG
-  velocity_verlet_cg(true, time_step, group, atom);
-#else
   velocity_verlet(true, time_step, group, atom);
-#endif
 }
 
 void Ensemble_QTB::compute2(
@@ -373,11 +369,7 @@ void Ensemble_QTB::compute2(
   GPU_Vector<double>& thermo,
   Force&)
 {
-#ifdef USE_NEPCG
-  velocity_verlet_cg(false, time_step, group, atom);
-#else
   velocity_verlet(false, time_step, group, atom);
-#endif
 
   apply_qtb_half_step(atom);
 

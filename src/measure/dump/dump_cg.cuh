@@ -70,7 +70,6 @@ private:
     const std::vector<double>& cpu_position_per_atom,
     std::vector<double>& mass_bead,
     std::vector<double>& xyz_bead);
-  void find_rdf(const int num_beads, Box& box);
 
   void find_energy_and_virial(GPU_Vector<double>& virial_per_atom, GPU_Vector<double>& gpu_thermo);
   void output_line2(FILE* fid, const Box& box, double relative_step, double extra_virial);

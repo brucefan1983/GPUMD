@@ -202,39 +202,6 @@ void Dump_CG::find_position_bead(
   }
 }
 
-void Dump_CG::find_rdf(const int num_beads, Box& box)
-{
-  const double dr = rc_ / Ng_;
-  const double rho = num_beads / box.get_volume();
-  double g_temp[200] = {0.0};
-
-  for (int b1 = 0; b1 < num_beads; b1++) {
-    double x1 = cpu_position_bead_[num_beads * 0 + b1];
-    double y1 = cpu_position_bead_[num_beads * 1 + b1];
-    double z1 = cpu_position_bead_[num_beads * 2 + b1];
-    for (int b2 = 0; b2 < num_beads; b2++) {
-      if (b1 == b2) {
-        continue;
-      }
-      double x12 = cpu_position_bead_[num_beads * 0 + b2] - x1;
-      double y12 = cpu_position_bead_[num_beads * 1 + b2] - y1;
-      double z12 = cpu_position_bead_[num_beads * 2 + b2] - z1;
-      apply_mic(box, x12, y12, z12);
-      double d12 = sqrt(x12 * x12 + y12 * y12 + z12 * z12);
-      if (d12 < rc_) {
-        const int index = d12 / dr;
-        g_temp[index] += 1.0;
-      }
-    }
-  }
-
-  for (int n = 0; n < Ng_; ++n) {
-    double R = dr * (n + 1.0);
-    double dV = 4.0 * PI * R * R * dr;
-    rdf_[n] += g_temp[n] / (num_beads * dV * rho);
-  }
-}
-
 void Dump_CG::find_energy_and_virial(
   GPU_Vector<double>& virial_per_atom, GPU_Vector<double>& gpu_thermo)
 {
@@ -335,9 +302,6 @@ void Dump_CG::end_of_step(
     atom.cpu_position_per_atom,
     mass_bead,
     xyz_bead);
-#ifdef CG_RDF
-  find_rdf(num_beads, box);
-#endif
 
   const int number_of_samples = number_of_steps / dump_interval_;
   const double relative_step = 1.0 / number_of_samples;
@@ -369,16 +333,6 @@ void Dump_CG::end_of_step(
     }
     fflush(fid_);
   }
-
-#ifdef CG_RDF
-  if (step + 1 == number_of_samples * dump_interval_) {
-    FILE* fid_rdf = my_fopen("rdf_cg.out", "a");
-    for (int n = 0; n < Ng_; ++n) {
-      fprintf(fid_rdf, "%.8f %.8f\n", (n + 1) * rc_ / Ng_, rdf_[n] * relative_step);
-    }
-    fclose(fid_rdf);
-  }
-#endif
 }
 
 void Dump_CG::post_run(const int, const double, Integrate&, Atom&, Box&) { fclose(fid_); }
