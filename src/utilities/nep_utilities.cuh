@@ -15,6 +15,11 @@
 
 /*----------------------------------------------------------------------------80
 Major contributors:
+  Zheyong Fan: Initial implementation.
+  Jiahui Liu: Short-range ZBL repulsion.
+  Hekai Bu: Optimized evaluation of radial basis functions and their derivatives.
+  Zaixu Duan: Additional four-body NEP descriptors.
+  Erik Fransson: Increased NEP descriptor limits.
   Giuseppe Barbalinardo: Optional C2/C3/C4 polynomial smoothstep cutoff.
 ------------------------------------------------------------------------------*/
 
