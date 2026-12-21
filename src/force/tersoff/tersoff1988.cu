@@ -386,6 +386,8 @@ static __global__ void find_force_tersoff_step2(
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
       const size_t index = i1 * number_of_particles + n1;
       int n2 = g_neighbor_list[index];
+      if (n1 >= num_owned && n2 >= num_owned)
+        continue;
       int type2 = g_type[n2];
 
       double x12 = g_x[n2] - x1;
