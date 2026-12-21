@@ -28,6 +28,7 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/nep_utilities.cuh"
 #include "utilities/read_file.cuh"
 #include <algorithm>
 #include <cfloat>
@@ -105,6 +106,9 @@ void NEP_Parameters::read(const ParameterInput& input)
   }
   if (is_zbl_set) {
     read_zbl_in();
+    if (!prediction) {
+      validate_zbl_cutoffs();
+    }
   }
 }
 
@@ -179,11 +183,47 @@ void NEP_Parameters::read_zbl_in()
     flexible_zbl = false;
   } else {
     flexible_zbl = true;
-    for (int n = 0; n < (num_types * (num_types + 1) / 2) * 10; ++n) {
+    const size_t num_parameters = 10 * num_types * (num_types + 1) / 2;
+    if (num_parameters > zbl_para.size()) {
+      PRINT_INPUT_ERROR("Flexible ZBL supports at most 10 atom types.");
+    }
+    for (size_t n = 0; n < num_parameters; ++n) {
       int count = fscanf(fid_zbl, "%f", &zbl_para[n]);
-      PRINT_SCANF_ERROR(count, 1, "Reading error for zbl.in.");
+      PRINT_SCANF_ERROR(
+        count, 1, ("Failed to read parameter " + std::to_string(n + 1) + " in zbl.in.").c_str());
     }
     fclose(fid_zbl);
+  }
+}
+
+void NEP_Parameters::validate_zbl_cutoffs() const
+{
+  float radius[NUM_ELEMENTS];
+  if (!flexible_zbl && use_typewise_cutoff_zbl) {
+    CHECK(gpuMemcpyFromSymbol(radius, COVALENT_RADIUS, sizeof(radius)));
+  }
+  int index = 0;
+  for (int i = 0; i < num_types; ++i) {
+    for (int j = i; j < num_types; ++j, index += 10) {
+      float outer = zbl_rc_outer;
+      if (flexible_zbl) {
+        const float inner = zbl_para[index];
+        outer = zbl_para[index + 1];
+        if (!std::isfinite(inner) || !std::isfinite(outer) || inner < 0.0f || outer <= inner) {
+          PRINT_INPUT_ERROR(("The cutoffs for " + elements[i] + "-" + elements[j] +
+                             " in zbl.in must satisfy 0 <= inner < outer.")
+                              .c_str());
+        }
+      } else if (use_typewise_cutoff_zbl) {
+        const float sum = radius[atomic_numbers[i] - 1] + radius[atomic_numbers[j] - 1];
+        outer = std::min(outer, sum * typewise_cutoff_zbl_factor);
+      }
+      if (outer > (rc_angular[i] + rc_angular[j]) * 0.5f) {
+        PRINT_INPUT_ERROR(("The outer ZBL cutoff for " + elements[i] + "-" + elements[j] +
+                           " must not exceed the angular cutoff.")
+                            .c_str());
+      }
+    }
   }
 }
 
