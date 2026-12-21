@@ -358,7 +358,7 @@ static __device__ __host__ __forceinline__ void smooth_step_fc_and_fcp(
 }
 
 static __device__ __forceinline__ void
-find_fc(float rc, float rcinv, float d12, float& fc, int smooth_cutoff = 1)
+find_fc(float rc, float rcinv, float d12, float& fc, int smooth_cutoff)
 {
   if (d12 < rc) {
     float x = d12 * rcinv;
@@ -370,7 +370,7 @@ find_fc(float rc, float rcinv, float d12, float& fc, int smooth_cutoff = 1)
 }
 
 static __device__ __host__ __forceinline__ void
-find_fc_and_fcp(float rc, float rcinv, float d12, float& fc, float& fcp, int smooth_cutoff = 1)
+find_fc_and_fcp(float rc, float rcinv, float d12, float& fc, float& fcp, int smooth_cutoff)
 {
   if (d12 < rc) {
     float x = d12 * rcinv;
@@ -383,7 +383,7 @@ find_fc_and_fcp(float rc, float rcinv, float d12, float& fc, float& fcp, int smo
 }
 
 static __device__ __forceinline__ void
-find_fc_and_fcp_zbl(float r1, float r2, float d12, float& fc, float& fcp, int smooth_cutoff = 1)
+find_fc_and_fcp_zbl(float r1, float r2, float d12, float& fc, float& fcp, int smooth_cutoff)
 {
   if (d12 < r1) {
     fc = 1.0f;
@@ -422,7 +422,7 @@ static __device__ __forceinline__ void find_f_and_fp_zbl(
   const float d12inv,
   float& f,
   float& fp,
-  int smooth_cutoff = 1)
+  int smooth_cutoff)
 {
   const float x = d12 * a_inv;
   f = fp = 0.0f;
@@ -450,7 +450,7 @@ static __device__ __forceinline__ void find_f_and_fp_zbl(
   const float d12inv,
   float& f,
   float& fp,
-  int smooth_cutoff = 1)
+  int smooth_cutoff)
 {
   const float x = d12 * a_inv;
   f = fp = 0.0f;

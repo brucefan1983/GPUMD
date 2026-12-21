@@ -135,7 +135,7 @@ find_radial_basis(const float rc, const int basis_size, const float r, float* fn
 {
   const float rcinv = 1.0f / rc;
   float fc = 0.0f;
-  find_fc(rc, rcinv, r, fc);
+  find_fc(rc, rcinv, r, fc, 1);
   find_fn(basis_size, rcinv, r, fc, fn);
 }
 

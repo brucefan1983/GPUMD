@@ -30,7 +30,11 @@
 
 namespace nep_spin
 {
-using ::find_fc_and_fcp;
+static __device__ __host__ __forceinline__ void
+find_fc_and_fcp(float rc, float rcinv, float d12, float& fc, float& fcp)
+{
+  ::find_fc_and_fcp(rc, rcinv, d12, fc, fcp, 1);
+}
 
 static __device__ __host__ __forceinline__ void
 find_fc_and_fcp(double rc, double rcinv, double d12, double& fc, double& fcp)

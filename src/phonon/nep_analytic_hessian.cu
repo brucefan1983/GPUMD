@@ -90,7 +90,7 @@ static __device__ __forceinline__ void smooth_step_fc_fcp_fcpp(
 }
 
 static __device__ __forceinline__ void find_fc_fcp_fcpp(
-  float rc, float rcinv, float d12, float& fc, float& fcp, float& fcpp, int smooth_cutoff = 1)
+  float rc, float rcinv, float d12, float& fc, float& fcp, float& fcpp, int smooth_cutoff)
 {
   if (d12 < rc) {
     float x = d12 * rcinv;
@@ -183,7 +183,7 @@ static __device__ __forceinline__ void find_zbl_cutoff_derivatives(
   float& cutoff,
   float& cutoff_first,
   float& cutoff_second,
-  const int smooth_cutoff = 1)
+  const int smooth_cutoff)
 {
   cutoff = 0.0f;
   cutoff_first = 0.0f;

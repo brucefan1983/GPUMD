@@ -305,7 +305,7 @@ __global__ void find_structural_descriptor(
       const float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
       const float rcinv = 1.0f / rc;
       float fc12;
-      find_fc(rc, rcinv, d12, fc12);
+      find_fc(rc, rcinv, d12, fc12, 1);
       float fn12[MAX_NUM_N];
       find_fn(paramb.basis_size_radial, rcinv, d12, fc12, fn12);
       const int basis_count = (paramb.n_max_radial + 1) * (paramb.basis_size_radial + 1);
@@ -340,7 +340,7 @@ __global__ void find_structural_descriptor(
       const float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
       const float rcinv = 1.0f / rc;
       float fc12;
-      find_fc(rc, rcinv, d12, fc12);
+      find_fc(rc, rcinv, d12, fc12, 1);
       float fn12[DefaultAngular ? 9 : MAX_NUM_N];
       find_fn(basis, rcinv, d12, fc12, fn12);
       float gn12 = 0.0f;
@@ -926,7 +926,8 @@ __global__ void find_spin_zbl_force(
       distance,
       inverse_distance,
       pair_energy,
-      pair_derivative);
+      pair_derivative,
+      1);
     const float force_scale = 0.5f * pair_derivative * inverse_distance;
     const float pair_force[3] = {
       displacement[0] * force_scale, displacement[1] * force_scale, displacement[2] * force_scale};
