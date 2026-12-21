@@ -66,16 +66,18 @@ void draw_batch(
     return;
   }
 
-  std::vector<int> old_tail;
-  for (std::size_t p = cursor; p < n; ++p) {
-    batch.push_back(permutation[p]);
-    old_tail.push_back(permutation[p]);
-  }
+  struct Not_In_Batch {
+    const std::vector<int>& batch;
 
+    bool operator()(int value) const
+    {
+      return std::find(batch.begin(), batch.end(), value) == batch.end();
+    }
+  };
+
+  batch.insert(batch.end(), permutation.begin() + cursor, permutation.end());
   std::shuffle(permutation.begin(), permutation.end(), rng);
-  std::stable_partition(permutation.begin(), permutation.end(), [&](int value) {
-    return std::find(old_tail.begin(), old_tail.end(), value) == old_tail.end();
-  });
+  std::stable_partition(permutation.begin(), permutation.end(), Not_In_Batch{batch});
 
   const int need = batch_size - static_cast<int>(batch.size());
   for (int t = 0; t < need; ++t) {
@@ -174,7 +176,7 @@ public:
         fail("pbc requires three true values");
       }
       for (auto value : values) {
-        lower(value);
+        convert_to_lowercase(value);
         if (value != "t" && value != "true" && value != "1") {
           fail("NeSK requires periodicity in all three lattice directions");
         }
@@ -266,13 +268,6 @@ private:
     return value;
   }
 
-  static void lower(std::string& text)
-  {
-    for (char& c : text) {
-      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-  }
-
   std::map<std::string, std::string> header(const std::string& line) const
   {
     std::istringstream input(line);
@@ -296,7 +291,7 @@ private:
       } else if (!(input >> value)) {
         fail("Missing XYZ header value");
       }
-      lower(key);
+      convert_to_lowercase(key);
       if (!fields.emplace(key, value).second) {
         fail("Duplicate XYZ header key '" + key + "'");
       }

@@ -226,6 +226,22 @@ static __global__ void apply_ann_one_layer_warp(
   }
 }
 
+template <int Capacity, bool Wide>
+void NEP_Spin_Model::launch_spin_ann(Spin_Parameters& para, Dataset& data, int device_id)
+{
+  auto& work = nep_data_[device_id];
+  apply_ann_one_layer_warp<Capacity, Wide><<<(data.N + 3) / 4, 128>>>(
+    data.N,
+    annmb_[device_id],
+    data.type.data(),
+    work.descriptors.data(),
+    para.q_scaler_gpu[device_id].data(),
+    data.energy.data(),
+    work.Fp.data(),
+    struct_dim_,
+    Wide ? spin_data_[device_id].wide_spin_descriptors.data() : nullptr);
+}
+
 static __global__ void copy_spin_descriptors(int count, const double* spin, float* output)
 {
   const int index = blockIdx.x * blockDim.x + threadIdx.x;
@@ -320,29 +336,19 @@ void NEP_Spin_Model::find_force(
         data.energy.data(),
         work.Fp.data());
     } else {
-      auto launch = [&](auto wide_input) {
-        auto launch_dim = [&](auto capacity) {
-          apply_ann_one_layer_warp<decltype(capacity)::value, decltype(wide_input)::value>
-            <<<(data.N + 3) / 4, 128>>>(
-              data.N,
-              annmb_[device_id],
-              data.type.data(),
-              work.descriptors.data(),
-              para.q_scaler_gpu[device_id].data(),
-              data.energy.data(),
-              work.Fp.data(),
-              struct_dim_,
-              wide.size() ? wide.data() : nullptr);
-        };
-        if (annmb_[device_id].dim <= NEP_Spin_Model_File::COMPACT_ANN_DIM)
-          launch_dim(std::integral_constant<int, NEP_Spin_Model_File::COMPACT_ANN_DIM>{});
+      constexpr int compact = NEP_Spin_Model_File::COMPACT_ANN_DIM;
+      constexpr int full = NEP_Spin_Model_File::MAX_DIM_SPIN;
+      if (wide.size()) {
+        if (annmb_[device_id].dim <= compact)
+          launch_spin_ann<compact, true>(para, data, device_id);
         else
-          launch_dim(std::integral_constant<int, NEP_Spin_Model_File::MAX_DIM_SPIN>{});
-      };
-      if (wide.size())
-        launch(std::true_type{});
-      else
-        launch(std::false_type{});
+          launch_spin_ann<full, true>(para, data, device_id);
+      } else {
+        if (annmb_[device_id].dim <= compact)
+          launch_spin_ann<compact, false>(para, data, device_id);
+        else
+          launch_spin_ann<full, false>(para, data, device_id);
+      }
       GPU_CHECK_KERNEL
     }
     compute_nep_forces(

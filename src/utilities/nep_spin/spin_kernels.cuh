@@ -291,6 +291,28 @@ NEP_SPIN_KERNEL void cache_radial_edges(
     cache[size_t(2 * c + 1) * plane + slot] = derivative;
   }
 }
+
+template <class Real>
+struct ChannelSum {
+  const int& channel_count;
+  const Real* const& coefficients;
+  const int& pair;
+  const int& channels;
+  const int& first_channel;
+  const int& basis;
+  Real* weights;
+  Real* derivatives;
+
+  __device__ __host__ __forceinline__ void operator()(int k, Real f, Real df) const
+  {
+    for (int c = 0; c < channel_count; ++c) {
+      const Real mix = coefficients[(pair * channels + first_channel + c) * (basis + 1) + k];
+      weights[c] += f * mix;
+      derivatives[c] += df * mix;
+    }
+  }
+};
+
 template <bool StageBasis = false, class Layout, class Real>
 __device__ inline void radial(
   Layout v,
@@ -315,11 +337,8 @@ __device__ inline void radial(
   const Real inv = Real(1) / cutoff;
   find_fc_and_fcp(Real(cutoff), inv, distance, fc, fcp);
   weight = derivative = 0;
-  const Real* mix = coefficients + (pair * channels + c) * (basis + 1);
-  auto accumulate = [&](int k, Real f, Real df) {
-    weight += f * mix[k];
-    derivative += df * mix[k];
-  };
+  const ChannelSum<Real> accumulate{
+    1, coefficients, pair, channels, c, basis, &weight, &derivative};
   if (StageBasis) {
     Real fn[17], fnp[17];
     find_fn_and_fnp(basis, inv, distance, fc, fcp, fn, fnp);
@@ -340,6 +359,62 @@ static __device__ __forceinline__ size_t moment_index(Layout const& v, int n, in
   return CenterMomentRows<Layout>::value ? (size_t(i) * v.channels + c) * v.components + m
                                          : size_t(c * v.components + m) * n + i;
 }
+
+template <bool StoreRadial, class Layout, class Real>
+struct EdgeBasis {
+  Layout v;
+  int n;
+  int i;
+  int c;
+  int types;
+  int basis;
+  const Box& box;
+  const int* type;
+  const int* active;
+  const double* positions;
+  const double* spins;
+  const int* nl;
+  const double* edges;
+  int plane;
+  const float* cutoffs;
+  const Real* coefficients;
+  RadialEdge<Real>* radial_edges;
+
+  __device__ __forceinline__ bool
+  evaluate(int neighbor, SpinValue<Real>* y, SpinValue<Real>* phi_j, Real& weight) const
+  {
+    Real s[3];
+    int slot = neighbor * n + i, j = nl[slot], pair = type[i] * types + type[j];
+    Real r[3], u[3];
+    displacement(n, i, j, slot, box, positions, edges, plane, r);
+    Real distance = sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+    if (distance >= cutoffs[pair])
+      return false;
+    for (int d = 0; d < 3; ++d)
+      u[d] = r[d] / distance;
+    spherical<false>(v, u, y);
+    read_spin(n, j, type, active, spins, s);
+    primitives_at<false>(v, s, phi_j);
+    Real derivative;
+    radial(
+      v,
+      slot,
+      plane,
+      c,
+      v.channels,
+      basis,
+      pair,
+      cutoffs[pair],
+      distance,
+      coefficients,
+      weight,
+      derivative);
+    if (StoreRadial && radial_edges)
+      radial_edges[radial_edge_index<Layout::tile>(n, v.channels, i, c, neighbor)] = {
+        weight, derivative};
+    return true;
+  }
+};
 
 template <
   bool WarpDensity = false,
@@ -408,44 +483,31 @@ NEP_SPIN_KERNEL void descriptors(
   Real density[WarpDensity ? 1 : geometry][WarpDensity ? 1 : spin] = {};
   Real sums[WarpDensity ? (elements + lanes - 1) / lanes : 1] = {};
   const int geometry_count = (v.lmax + 1) * (v.lmax + 1);
-  auto edge_basis = [&](int neighbor, SpinValue<Real>* y, SpinValue<Real>* phi_j, Real& weight) {
-    int slot = neighbor * n + i, j = nl[slot], pair = type[i] * types + type[j];
-    Real r[3], u[3];
-    displacement(n, i, j, slot, box, positions, edges, plane, r);
-    Real distance = sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
-    if (distance >= cutoffs[pair])
-      return false;
-    for (int d = 0; d < 3; ++d)
-      u[d] = r[d] / distance;
-    spherical<false>(v, u, y);
-    read_spin(n, j, type, active, spins, s);
-    primitives_at<false>(v, s, phi_j);
-    Real derivative;
-    radial(
-      v,
-      slot,
-      plane,
-      c,
-      v.channels,
-      basis,
-      pair,
-      cutoffs[pair],
-      distance,
-      coefficients,
-      weight,
-      derivative);
-    if (StoreRadial && radial_edges)
-      radial_edges[radial_edge_index<Layout::tile>(n, v.channels, i, c, neighbor)] = {
-        weight, derivative};
-    return true;
-  };
+  const EdgeBasis<StoreRadial, Layout, Real> edge{
+    v,
+    n,
+    i,
+    c,
+    types,
+    basis,
+    box,
+    type,
+    active,
+    positions,
+    spins,
+    nl,
+    edges,
+    plane,
+    cutoffs,
+    coefficients,
+    radial_edges};
   const int count = nn[i];
   for (int base = 0; base < (WarpDensity ? count : count - lane); base += lanes) {
     SpinValue<Real> y[geometry], phi_j[spin];
     Real weight;
     const int neighbor = base + lane;
     const bool inside =
-      (!WarpDensity || neighbor < count) && edge_basis(neighbor, y, phi_j, weight);
+      (!WarpDensity || neighbor < count) && edge.evaluate(neighbor, y, phi_j, weight);
     if (WarpDensity) {
       // Load one edge per lane, then distribute the density matrix over registers.
 #pragma unroll
@@ -732,12 +794,8 @@ NEP_SPIN_KERNEL void forces(
         Real* center_row = center_coeff + group * elements;
         for (int m = lane; m < elements; m += Layout::tile) {
           Real local = 0, neighbor = 0;
-          const int output = transpose.for_each_pair<CandidateWeights>(
-            m, c, v.channels, weights, [&](int input, float center_weight, float neighbor_weight) {
-              const Real adjoint = pull[input];
-              local += adjoint * center_weight;
-              neighbor += adjoint * neighbor_weight;
-            });
+          const int output = transpose.project_pair<CandidateWeights>(
+            m, c, v.channels, weights, pull, local, neighbor);
           const int g = output / spin, a = output % spin;
           center_row[output] = local;
           density[g * row_size + a] = neighbor;
@@ -880,14 +938,21 @@ NEP_SPIN_KERNEL void forces(
         Real fc, fcp;
         const Real inv = Real(1) / cutoffs[pair];
         find_fc_and_fcp(Real(cutoffs[pair]), inv, distance, fc, fcp);
-        for_each_radial_basis(basis, inv, distance, fc, fcp, [&](int k, Real f, Real df) {
-          for (int c = 0; c < channel_count; ++c) {
-            const Real mix =
-              coefficients[(pair * v.channels + first_channel + c) * (basis + 1) + k];
-            weights[c] += f * mix;
-            derivatives[c] += df * mix;
-          }
-        });
+        for_each_radial_basis(
+          basis,
+          inv,
+          distance,
+          fc,
+          fcp,
+          ChannelSum<Real>{
+            channel_count,
+            coefficients,
+            pair,
+            v.channels,
+            first_channel,
+            basis,
+            weights,
+            derivatives});
       }
       Real beta[Layout::spin_capacity] = {}, alpha[Layout::harmonic_capacity] = {};
       Real values[Layout::harmonic_capacity], radial_gradient = 0;

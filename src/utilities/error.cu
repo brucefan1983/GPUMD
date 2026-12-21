@@ -19,6 +19,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "error.cuh"
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -52,6 +53,13 @@ FILE* my_fopen(const char* filename, const char* mode)
     exit(EXIT_FAILURE);
   }
   return fid;
+}
+
+void convert_to_lowercase(std::string& text)
+{
+  for (char& c : text) {
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
 }
 
 static std::string remove_spaces_step1(const std::string& line)

@@ -386,7 +386,7 @@ void REMD_Config::parse(
   internal_seed = draw_internal_seed();
 }
 
-class REMD_Driver
+class REMD_Driver : private Replica_Runtime::Slot_Initializer
 {
 public:
   REMD_Driver(
@@ -396,7 +396,7 @@ public:
     Box& source_box,
     std::vector<Group>& source_group);
 
-  ~REMD_Driver();
+  ~REMD_Driver() override;
   void run();
 
 private:
@@ -465,7 +465,7 @@ private:
   }
   void write_npt_checkpoint(FILE* file) const;
   void read_npt_checkpoint(std::istream& input);
-  void initialize_slot(Replica_Slot& slot);
+  void initialize_slot(Replica_Slot& slot) override;
   void set_temperature(Replica_Slot& slot, int temperature_label);
   void equilibrate();
   void attempt_exchanges(long long global_step, FILE* exchange_file);
@@ -1379,9 +1379,7 @@ void REMD_Driver::run()
 {
   validate_input();
   const auto initialization_begin = std::chrono::high_resolution_clock::now();
-  runtime_.initialize(config_.replicas, config_.replicas_per_gpu, [this](Replica_Slot& slot) {
-    initialize_slot(slot);
-  });
+  runtime_.initialize(config_.replicas, config_.replicas_per_gpu, *this);
   runtime_.start_workers();
   if (!config_.resume)
     equilibrate();

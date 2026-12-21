@@ -100,6 +100,14 @@ void DP::set_dp_coeff(void)
 
 namespace
 {
+double cross_norm(double u0, double u1, double u2, double v0, double v1, double v2)
+{
+  double c0 = u1 * v2 - u2 * v1;
+  double c1 = u2 * v0 - u0 * v2;
+  double c2 = u0 * v1 - u1 * v0;
+  return sqrt(c0 * c0 + c1 * c1 + c2 * c2);
+}
+
 template <typename T>
 void grow_gpu(GPU_Vector<T>& values, const size_t count)
 {
@@ -806,12 +814,6 @@ void DP::compute(
           }
         }
 
-        auto cross_norm = [](double u0, double u1, double u2, double v0, double v1, double v2) {
-          double c0 = u1 * v2 - u2 * v1;
-          double c1 = u2 * v0 - u0 * v2;
-          double c2 = u0 * v1 - u1 * v0;
-          return sqrt(c0 * c0 + c1 * c1 + c2 * c2);
-        };
         double volume = fabs(
           dp_h[0] * (dp_h[4] * dp_h[8] - dp_h[5] * dp_h[7]) +
           dp_h[1] * (dp_h[5] * dp_h[6] - dp_h[3] * dp_h[8]) +

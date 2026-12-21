@@ -109,6 +109,29 @@ __global__ void restore_modifiers(
   }
 }
 
+void evaluate_with_modifiers(
+  Force& force,
+  Box& box,
+  Atom& atom,
+  const std::vector<Group>& group,
+  const Spin_Force_Snapshot& modifiers)
+{
+  const int n = atom.number_of_atoms;
+  force.compute(box, atom, group);
+  restore_modifiers<<<(n + 127) / 128, 128>>>(
+    n,
+    modifiers.force.data(),
+    modifiers.mforce.data(),
+    modifiers.energy.data(),
+    modifiers.virial.data(),
+    atom.spin_per_atom.data(),
+    atom.force_per_atom.data(),
+    atom.mforce_per_atom.data(),
+    atom.potential_per_atom.data(),
+    atom.virial_per_atom.data());
+  GPU_CHECK_KERNEL
+}
+
 __global__ void project_pressure_virial(int n, const double* virial, double* pressure_virial)
 {
   const size_t i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -159,21 +182,6 @@ void Spin_Ensemble::refresh_endpoint(
     modifiers_.energy.data(),
     modifiers_.virial.data());
   GPU_CHECK_KERNEL
-  auto evaluate = [&]() {
-    force.compute(box, atom, group);
-    restore_modifiers<<<(n + 127) / 128, 128>>>(
-      n,
-      modifiers_.force.data(),
-      modifiers_.mforce.data(),
-      modifiers_.energy.data(),
-      modifiers_.virial.data(),
-      atom.spin_per_atom.data(),
-      atom.force_per_atom.data(),
-      atom.mforce_per_atom.data(),
-      atom.potential_per_atom.data(),
-      atom.virial_per_atom.data());
-    GPU_CHECK_KERNEL
-  };
   const bool midpoint = uses_lattice_midpoint();
   const Box endpoint_box = box;
   if (midpoint) {
@@ -191,7 +199,7 @@ void Spin_Ensemble::refresh_endpoint(
       atom.position_per_atom.data());
     GPU_CHECK_KERNEL
     atom.position_image.fill(0);
-    evaluate();
+    evaluate_with_modifiers(force, box, atom, group, modifiers_);
   }
   if (use_spin_sib_)
     spin_integrator_->compute2(dt, atom);
@@ -204,7 +212,7 @@ void Spin_Ensemble::refresh_endpoint(
         glsd.finish_step(atom);
         break;
       }
-      evaluate();
+      evaluate_with_modifiers(force, box, atom, group, modifiers_);
     }
   }
   if (midpoint) {
@@ -212,7 +220,7 @@ void Spin_Ensemble::refresh_endpoint(
     atom.position_per_atom.copy_from_device(endpoint_position_.data());
     atom.position_image.copy_from_device(endpoint_images_.data());
   }
-  evaluate();
+  evaluate_with_modifiers(force, box, atom, group, modifiers_);
   atom.update_unwrapped_position(box);
   if (midpoint && !lattice_)
     return; // Coupled Verlet evaluates thermo after its final velocity update.

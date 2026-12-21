@@ -271,16 +271,26 @@ private:
     const int block_size,
     const std::size_t shared_size);
 
-  void launch_structural_descriptors(
-    const int n,
+  template <bool DefaultAngular>
+  void launch_structural_kernel(
     const Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
-    Data& data,
     const double* radial_edges,
     const double* angular_edges,
     int plane,
-    gpuStream_t stream = nullptr);
+    gpuStream_t stream);
+  void launch_structural_descriptors(
+    const Box& box,
+    const GPU_Vector<int>& type,
+    const GPU_Vector<double>& position,
+    const double* radial_edges,
+    const double* angular_edges,
+    int plane,
+    gpuStream_t stream);
+
+  struct SpinDescriptors;
+  struct SpinForces;
 
   void launch_spin_descriptors(
     const int N,
@@ -307,6 +317,17 @@ private:
     GPU_Vector<double>& virial,
     const double* slot_r12 = nullptr,
     int r12_plane_size = 0);
+
+  template <class Real, int Capacity>
+  void launch_potential_kernel(const GPU_Vector<int>& type, GPU_Vector<double>& potential);
+  void launch_potential(const GPU_Vector<int>& type, GPU_Vector<double>& potential);
+  void finish_compute(
+    const GPU_Vector<int>& type,
+    const GPU_Vector<double>& spin,
+    GPU_Vector<double>& potential,
+    GPU_Vector<double>& force,
+    GPU_Vector<double>& virial,
+    GPU_Vector<double>& mforce);
 
   void read_model(const char* file_potential);
   void check_neighbors();

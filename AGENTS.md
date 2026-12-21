@@ -115,6 +115,7 @@ unsupported keywords.
 
 ## Code style and GPU work
 
+- Do not use lambda expressions in C++ or CUDA code.
 - Follow neighboring code. Use clang-format 19 with the repository's
   [.clang-format](.clang-format) configuration. For every PR, format all added
   or modified C++/CUDA source and header files in full, and add contributor

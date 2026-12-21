@@ -19,8 +19,10 @@ the deposition keyword and performs atom insertion between consecutive sub-runs.
 ------------------------------------------------------------------------------*/
 
 #pragma once
+#include <iosfwd>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 class RunInput;
@@ -61,6 +63,14 @@ private:
   static void copy_file(const std::string& in_file, const std::string& out_file);
   void parse_deposition(const std::vector<std::string>& tokens);
   void analyze_run(const RunInput& run_input);
+  double sample_height(std::uniform_real_distribution<double>& dist01);
+  void add_atom_line(
+    std::ostream& out,
+    const std::vector<std::pair<std::string, int>>& properties,
+    int atom_type,
+    const double pos[3],
+    const double vel[3],
+    double mass) const;
   void deposit(const std::string& in_xyz, const std::string& out_xyz);
   void read_file_atoms();
   void initialize_rng();

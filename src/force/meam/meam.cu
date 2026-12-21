@@ -1146,6 +1146,12 @@ bool prepare_screening_certificates(
   return true;
 }
 
+bool in_table_range(double value)
+{
+  return std::isfinite(value) && fabs(value) >= 2.0 * std::numeric_limits<double>::min() &&
+         fabs(value) <= 0.5 * std::numeric_limits<double>::max();
+}
+
 } // namespace
 
 MEAM::MEAM(const char* filename, int number_of_types)
@@ -1176,10 +1182,6 @@ MEAM::MEAM(const char* filename, int number_of_types)
   meam_data_.bounds.copy_from_host(input.screening_bounds.data());
   meam_data_.tables.resize(input.pair_tables.size());
   meam_data_.tables.copy_from_host(input.pair_tables.data());
-  const auto in_table_range = [](double value) {
-    return std::isfinite(value) && fabs(value) >= 2.0 * std::numeric_limits<double>::min() &&
-           fabs(value) <= 0.5 * std::numeric_limits<double>::max();
-  };
   std::vector<double> radial(input.elements.size() * MEAM_TABLE_POINTS * 4);
   std::vector<int> tabulate_density(input.elements.size(), 1);
   for (size_t species = 0; species < input.elements.size(); ++species) {
