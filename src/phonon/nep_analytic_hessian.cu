@@ -58,34 +58,21 @@ static __device__ __forceinline__ void smooth_step_fc_fcp_fcpp(
   float& fcp,
   float& fcpp)
 {
+  if (smooth_cutoff == 1) {
+    smooth_step_fc_and_fcp(x, t, inv_len, 1, fc, fcp);
+    fcpp = -4.9348022f * cosf(3.1415927f * x) * inv_len * inv_len;
+    return;
+  }
+
+  smooth_step_fc_and_fcp(x, t, inv_len, smooth_cutoff, fc, fcp);
+  const float inv_len2 = inv_len * inv_len;
+  const float xt = x * t;
   if (smooth_cutoff == 2) {
-    const float inv_len2 = inv_len * inv_len;
-    const float t2 = t * t;
-    const float xt = x * t;
-    fc = (t2 * t) * (1.0f + x * (3.0f + 6.0f * x));
-    fcp = -30.0f * (xt * xt) * inv_len;
     fcpp = -60.0f * xt * (t - x) * inv_len2;
   } else if (smooth_cutoff == 3) {
-    const float inv_len2 = inv_len * inv_len;
-    const float t2 = t * t;
-    const float xt = x * t;
-    const float xt2 = xt * xt;
-    fc = (t2 * t2) * (1.0f + x * (4.0f + x * (10.0f + 20.0f * x)));
-    fcp = -140.0f * (xt2 * xt) * inv_len;
-    fcpp = -420.0f * xt2 * (t - x) * inv_len2;
-  } else if (smooth_cutoff == 4) {
-    const float inv_len2 = inv_len * inv_len;
-    const float t2 = t * t;
-    const float xt = x * t;
-    const float xt2 = xt * xt;
-    fc = (t2 * t2 * t) * (1.0f + x * (5.0f + x * (15.0f + x * (35.0f + 70.0f * x))));
-    fcp = -630.0f * (xt2 * xt2) * inv_len;
-    fcpp = -2520.0f * (xt2 * xt) * (t - x) * inv_len2;
+    fcpp = -420.0f * (xt * xt) * (t - x) * inv_len2;
   } else {
-    const float pix = 3.1415927f * x;
-    fc = 0.5f * cosf(pix) + 0.5f;
-    fcp = -1.5707963f * sinf(pix) * inv_len;
-    fcpp = -4.9348022f * cosf(pix) * inv_len * inv_len;
+    fcpp = -2520.0f * (xt * xt * xt) * (t - x) * inv_len2;
   }
 }
 
