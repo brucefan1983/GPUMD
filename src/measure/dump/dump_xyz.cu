@@ -74,6 +74,7 @@ Dump_XYZ::Dump_XYZ(
   }
 
   action_name = "dump_xyz";
+  sync_after_end_of_step_ = false;
 }
 
 void Dump_XYZ::parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups)

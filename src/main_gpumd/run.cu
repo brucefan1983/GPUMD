@@ -393,6 +393,9 @@ void Run::perform_a_run(const int number_of_steps)
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
   multigpu_.synchronize();
 
+  const bool partition_streams =
+    multigpu_.distributed() && integrate_.compute1_on_partition_streams();
+  const bool thermo_ready = multigpu_.distributed() && integrate_.compute2_ends_with_thermo();
   double initial_time_step = time_step_;
 
   const auto time_begin = std::chrono::high_resolution_clock::now();
@@ -421,19 +424,24 @@ void Run::perform_a_run(const int number_of_steps)
 
     integrate_.compute1(time_step_, step, number_of_steps, group_, box_, atom_, thermo_);
 
-    multigpu_.synchronize();
+    if (!partition_streams)
+      multigpu_.synchronize();
     measure_.post_integrate1(step, time_step_, integrate_, group_, atom_, box_, force_);
 
     force_.advance_temperature();
 
     measure_.pre_force(number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
-    compute_force();
+    if (partition_streams)
+      force_.compute_on_partition_streams(box_);
+    else
+      compute_force();
 
     multigpu_.update_unwrapped_position(box_);
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
     integrate_.compute2(time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_);
-    multigpu_.synchronize();
+    if (!thermo_ready)
+      multigpu_.synchronize();
     multigpu_.check_box(box_);
     multigpu_.update_unwrapped_position(box_);
 

@@ -590,7 +590,7 @@ void Measure::end_of_step(
   for (auto& action : actions_) {
     action->end_of_step(
       number_of_steps, step, global_time, integrate, group, atom, box, thermo, force);
-    if (multigpu_)
+    if (multigpu_ && action->sync_after_end_of_step())
       multigpu_->synchronize();
   }
 }
@@ -635,7 +635,7 @@ void Measure::post_force(
 {
   for (auto& action : actions_) {
     action->post_force(step, time_step, integrate, group, atom, box, force);
-    if (multigpu_)
+    if (multigpu_ && action->sync_after_post_force())
       multigpu_->synchronize();
   }
 }

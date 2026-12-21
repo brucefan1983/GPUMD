@@ -34,6 +34,7 @@ Dump_Thermo::Dump_Thermo(const std::vector<std::string>& tokens)
 {
   parse(tokens);
   action_name = "dump_thermo";
+  sync_after_end_of_step_ = false;
 }
 
 void Dump_Thermo::parse(const std::vector<std::string>& tokens)

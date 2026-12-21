@@ -191,6 +191,16 @@ gpu_sort_neighbor_list(const int N, const int* NN, int* NL, const int* global_id
   }
 }
 
+struct NeighborBuild {
+  int* status = nullptr;
+  bool retry = false;
+  int rows = 0;
+  int capacity = 0;
+  int sort_limit = 0;
+  gpuStream_t stream = nullptr;
+  const int* global_id = nullptr;
+};
+
 class Neighbor
 {
 public:
@@ -205,7 +215,8 @@ public:
     const GPU_Vector<double>& position_per_atom,
     int* required_capacity,
     gpuStream_t stream,
-    const int* global_id);
+    const int* global_id,
+    NeighborBuild* pending = nullptr);
   void find_neighbor_global(
     const int N,
     const double rc,
@@ -257,7 +268,9 @@ public:
     Box& box,
     const GPU_Vector<double>& position_per_atom,
     gpuStream_t stream = nullptr,
-    const int* global_id = nullptr);
+    const int* global_id = nullptr,
+    NeighborBuild* pending = nullptr);
+  bool finish_build(NeighborBuild& pending);
   void update(
     const int N,
     Box& box,

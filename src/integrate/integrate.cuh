@@ -53,6 +53,8 @@ private:
 
 public:
   bool has_ensemble() const;
+  bool compute1_on_partition_streams() const;
+  bool compute2_ends_with_thermo() const;
   EnsembleType get_type() const;
   int get_fixed_group() const;
   int get_move_group() const;

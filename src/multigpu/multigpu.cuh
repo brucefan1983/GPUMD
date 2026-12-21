@@ -218,6 +218,8 @@ private:
   double cutoff_at_build_ = 0.0;
   bool partitions_valid_ = false;
   GPU_Pinned_Vector<int> changed_;
+  GPU_Pinned_Vector<int> host_counts_;
+  GPU_Pinned_Vector<int> neighbor_status_;
   GPU_Pinned_Vector<double> host_thermo_;
   Partition partitions_[max_partitions];
   Exchange exchanges_[max_partitions];
@@ -231,6 +233,7 @@ private:
   bool needs_rebuild(const Box& box, double cutoff);
   void migrate(Box& box);
   void classify(const Box& box, bool ghosts);
+  void build_neighbors(Box& box, double cutoff, bool need_ids, bool all_local_rows);
   void update_metadata(const bool* changed);
 
   void partition_atoms(const Box& box, const Atom& atom);

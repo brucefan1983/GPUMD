@@ -42,6 +42,7 @@ public:
   static bool supports_partition_direction(const std::string& model);
   void bind(MultiGPU& multigpu);
   void initialize_partitions(const Box& box);
+  void compute_on_partition_streams(Box& box);
   MultiGPU* multigpu() const { return multigpu_; }
 
   std::unique_ptr<Potential> create_auxiliary_nep(
@@ -96,7 +97,6 @@ public:
 
 private:
   MultiGPU* multigpu_ = nullptr;
-  void compute_partitions(Box& box);
   std::vector<std::unique_ptr<Potential>> classical_;
   bool use_labels_ = false;
   bool all_local_rows_ = false;

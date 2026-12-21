@@ -438,11 +438,10 @@ void Force::initialize_partitions(const Box& box)
   multigpu_->initialize(box, rc);
 }
 
-void Force::compute_partitions(Box& box)
+void Force::compute_on_partition_streams(Box& box)
 {
   auto& multigpu = *multigpu_;
   multigpu.check_box(box);
-  multigpu.synchronize();
   if (!is_fcp_) {
     for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
       auto& part = multigpu.partition(p);
@@ -665,7 +664,8 @@ void Force::compute(
 void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)
 {
   if (multigpu_) {
-    compute_partitions(box);
+    multigpu_->synchronize();
+    compute_on_partition_streams(box);
     return;
   }
   const int number_of_atoms = atom.number_of_atoms;

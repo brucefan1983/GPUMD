@@ -29,9 +29,13 @@ class Action
 {
 protected:
   MultiGPU* multigpu_ = nullptr;
+  bool sync_after_post_force_ = true;
+  bool sync_after_end_of_step_ = true;
 
 public:
   void bind(MultiGPU& multigpu) { multigpu_ = multigpu.distributed() ? &multigpu : nullptr; }
+  bool sync_after_post_force() const { return sync_after_post_force_; }
+  bool sync_after_end_of_step() const { return sync_after_end_of_step_; }
   Action(void);
   virtual ~Action(void);
 
@@ -69,6 +73,7 @@ public:
     GPU_Vector<double>& /* thermo */,
     Force& /* force */)
   {
+    sync_after_end_of_step_ = false;
   }
 
   virtual void post_integrate1(
@@ -103,6 +108,7 @@ public:
     Box& /* box */,
     Force& /* force */)
   {
+    sync_after_post_force_ = false;
   }
 
   virtual void post_run(

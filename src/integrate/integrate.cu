@@ -65,6 +65,23 @@ static bool is_heat_ensemble(const EnsembleType type)
 
 bool Integrate::has_ensemble() const { return ensemble_ != nullptr; }
 
+bool Integrate::compute2_ends_with_thermo() const
+{
+  return (type_ == EnsembleType::NVE || type_ == EnsembleType::NVT_LAN ||
+          type_ == EnsembleType::NVT_BAO) &&
+         !dynamic_cast<Spin_Ensemble*>(ensemble_.get());
+}
+
+bool Integrate::compute1_on_partition_streams() const
+{
+  if (dynamic_cast<Spin_Ensemble*>(ensemble_.get()))
+    return false;
+  return type_ == EnsembleType::NVE || type_ == EnsembleType::NVT_LAN ||
+         type_ == EnsembleType::NVT_BAO || type_ == EnsembleType::NVT_BER ||
+         type_ == EnsembleType::NPT_BER || type_ == EnsembleType::NPT_SCR ||
+         type_ == EnsembleType::NVT_BDP || type_ == EnsembleType::NVT_NHC;
+}
+
 EnsembleType Integrate::get_type() const { return type_; }
 
 int Integrate::get_fixed_group() const { return fixed_group_; }

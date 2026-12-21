@@ -34,8 +34,10 @@ MultiGPU::~MultiGPU() { synchronize(); }
 
 void MultiGPU::synchronize()
 {
+  int previous = -1;
   for (int p = 0; p < number_of_partitions_; ++p) {
-    if (partitions_[p].stream.valid()) {
+    if (partitions_[p].stream.valid() && device_id(p) != previous) {
+      previous = device_id(p);
       gpu_detail::Device_Guard guard(device_id(p));
       CHECK(gpuDeviceSynchronize());
     }
@@ -195,6 +197,8 @@ void MultiGPU::configure(
 #endif
   }
   if (distributed()) {
+    host_counts_.resize(max_partitions * partitions);
+    neighbor_status_.resize(partitions);
     host_thermo_.resize(8 * partitions);
     thermo.resize(12, 0.0);
     CHECK(gpuStreamSynchronize(nullptr));
@@ -425,13 +429,16 @@ void MultiGPU::classify(const Box& box, bool ghosts)
       data.bucket.data(),
       data.count.data());
     GPU_CHECK_KERNEL
-    data.count.copy_to_host_async(data.starts + 1, buckets, stream);
+    data.count.copy_to_host_async(host_counts_.data() + p * max_partitions, buckets, stream);
   }
-  synchronize();
   for (int p = 0; p < number_of_partitions_; ++p) {
+    auto& part = partitions_[p];
+    part.stream.synchronize();
+    if (!part.atom.number_of_atoms)
+      continue;
     auto& data = exchanges_[p];
     for (int k = 0; k < buckets; ++k) {
-      data.starts[k + 1] += data.starts[k];
+      data.starts[k + 1] = data.starts[k] + host_counts_[p * max_partitions + k];
     }
   }
 }
@@ -1096,14 +1103,48 @@ bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool al
         data.changed.resize(1);
       data.changed.fill_async(0, stream);
     }
-    if (rebuild && reuse) {
+  }
+  if (rebuild && reuse)
+    build_neighbors(box, cutoff, need_ids, all_local_rows);
+  return rebuild;
+}
+
+void MultiGPU::build_neighbors(Box& box, double cutoff, bool need_ids, bool all_local_rows)
+{
+  NeighborBuild pending[max_partitions];
+  for (int pass = 0; pass < 2; ++pass) {
+    for (int p = 0; p < number_of_partitions_; ++p) {
+      auto& part = partitions_[p];
+      if (!part.num_local || (pass && !pending[p].retry))
+        continue;
+      gpu_detail::Device_Guard guard(part.device_id);
       const int rows = all_local_rows ? part.num_local : part.num_centers;
       const int* local_id = need_ids ? part.local_id.data() : nullptr;
+      pending[p].status = neighbor_status_.data() + p;
       part.neighbor_manager.build(
-        part.num_local, rows, cutoff, box, part.local_position, stream, local_id);
+        part.num_local,
+        rows,
+        cutoff,
+        box,
+        part.local_position,
+        part.stream.get(),
+        local_id,
+        &pending[p]);
     }
+    bool retry = false;
+    for (int p = 0; p < number_of_partitions_; ++p) {
+      if (!pending[p].rows)
+        continue;
+      auto& part = partitions_[p];
+      gpu_detail::Device_Guard guard(part.device_id);
+      if (part.neighbor_manager.finish_build(pending[p]))
+        pending[p].rows = 0;
+      else
+        retry = true;
+    }
+    if (!retry)
+      break;
   }
-  return rebuild;
 }
 
 void MultiGPU::prepare_auxiliary(Box& box, double cutoff, double radius, bool exchange_fields)
