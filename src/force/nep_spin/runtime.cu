@@ -20,6 +20,7 @@ Major contributors:
   Chengbing Chen: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "force/single_potential.cuh"
 #include "integrate/spin/spin_ensemble.cuh"
 #include "multigpu/multigpu.cuh"
 #include "nep_spin.cuh"
@@ -27,6 +28,7 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/nep_io/nep_spin_model_file.cuh"
 #include "utilities/run_input.cuh"
+#include <climits>
 #include <cmath>
 #include <fstream>
 
@@ -110,12 +112,12 @@ Spin_Runtime::create_potential(const std::vector<std::string>& tokens, int atoms
   std::string error;
   if (!file.read(input, error))
     PRINT_INPUT_ERROR(error.c_str());
-  auto potential = std::make_unique<NEP_Spin>(file, devices ? 1 : atoms, true);
+  auto potential = std::make_unique<NEP_Spin>(file, devices ? 0 : atoms, true);
   if (devices) {
     domains_.resize(devices->number_of_partitions());
     for (int p = 1; p < devices->number_of_partitions(); ++p) {
       gpu_detail::Device_Guard guard(devices->device_id(p));
-      domains_[p].model = std::make_unique<NEP_Spin>(file, 1, false);
+      domains_[p].model = std::make_unique<NEP_Spin>(file, 0, false);
     }
   }
   types_ = potential->spin_types();
@@ -145,7 +147,7 @@ void Spin_Potential::save_force_snapshot(Atom& atom, int p)
   auto& snapshot = (*snapshots_)[p];
   const size_t n = atom.number_of_atoms;
   if (snapshot.size() != 16 * n)
-    snapshot.resize(16 * n);
+    snapshot.resize_reuse(16 * n);
   if (n) {
     atom.force_per_atom.copy_to_device(snapshot.data());
     atom.mforce_per_atom.copy_to_device(snapshot.data() + 3 * n);
@@ -166,21 +168,32 @@ void Spin_Runtime::compute_partitions(Potential& potential, MultiGPU& devices, B
       auto& domain = domains_[p];
       auto& model = p ? static_cast<NEP_Spin&>(*domain.model) : primary;
       auto& local = domain.atom;
-      const int previous = local.number_of_atoms;
-      part.sort_atoms(local, domain.order);
-      if (previous != part.num_local)
-        model.resize_domain(part.num_local);
+      const int n = part.num_local;
+      if (n > INT_MAX / 9)
+        PRINT_INPUT_ERROR("Too many local and ghost atoms.");
+      if (local.number_of_atoms != n) {
+        local.number_of_atoms = n;
+        local.potential_per_atom.resize_reuse(n);
+        local.force_per_atom.resize_reuse(3 * n);
+        local.virial_per_atom.resize_reuse(9 * n);
+        local.mforce_per_atom.resize_reuse(3 * n);
+      }
+      part.stream.synchronize();
+      clear_force_properties(
+        n, local.potential_per_atom, local.force_per_atom, local.virial_per_atom);
+      local.mforce_per_atom.fill(0.0);
       model.compute(
-        part.num_local,
+        n,
         box,
-        local.type,
-        local.position_per_atom,
-        local.spin_per_atom,
+        part.local_type,
+        part.local_position,
+        part.local_spin,
         local.potential_per_atom,
         local.force_per_atom,
         local.virial_per_atom,
-        local.mforce_per_atom);
-      part.copy_properties(local, domain.order);
+        local.mforce_per_atom,
+        &part.neighbor_manager);
+      part.copy_properties(local);
     }
     primary.save_force_snapshot(part.atom, p);
   }

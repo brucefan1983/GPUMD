@@ -69,6 +69,7 @@ constexpr const char* kElementSymbols[NUM_ELEMENTS] = {
 
 __global__ void find_local_neighbors_spin(
   const int N,
+  const std::size_t candidate_stride,
   const Box box,
   const float cutoff_radial_square,
   const float cutoff_angular_square,
@@ -106,7 +107,7 @@ __global__ void find_local_neighbors_spin(
   int count_spin = 0;
 
   for (int slot = 0; slot < NN_global[n1]; ++slot) {
-    const int n2 = NL_global[static_cast<std::size_t>(N) * slot + n1];
+    const int n2 = NL_global[candidate_stride * slot + n1];
     float x12 = x[n2] - x1;
     float y12 = y[n2] - y1;
     float z12 = z[n2] - z1;
@@ -856,6 +857,7 @@ template <bool SmallBox>
 __global__ void find_spin_zbl_force(
   const NEP_Spin::ParaMB paramb,
   const int atom_count,
+  const std::size_t neighbor_stride,
   const NEP_Spin::ZBL zbl,
   const Box box,
   const int* neighbor_count,
@@ -884,7 +886,7 @@ __global__ void find_spin_zbl_force(
   const int atomic_number1 = zbl.atomic_numbers[type1];
   const float atomic_number_power1 = powf(static_cast<float>(atomic_number1), 0.23f);
   for (int neighbor = 0; neighbor < neighbor_count[atom1]; ++neighbor) {
-    const std::size_t index = atom1 + static_cast<std::size_t>(atom_count) * neighbor;
+    const std::size_t index = atom1 + neighbor_stride * neighbor;
     const int atom2 = neighbor_list[index];
     float displacement[3];
     if (SmallBox) {
@@ -1380,7 +1382,6 @@ int NEP_Spin::Body_Channels::count(void) const
 }
 
 NEP_Spin::NEP_Spin(const NEP_Spin_Model_File& file, int num_atoms, bool print_model)
-  : num_atoms_(num_atoms)
 {
   try {
     initialize_model(file);
@@ -1392,7 +1393,10 @@ NEP_Spin::NEP_Spin(const NEP_Spin_Model_File& file, int num_atoms, bool print_mo
 
   rc = std::max({model_.cutoff_radial, model_.cutoff_angular, model_.spin_cutoff});
   neighbor_status_.resize(1, {});
-  resize_domain(num_atoms_);
+  if (num_atoms > 0) {
+    resize_domain(num_atoms);
+    neighbor_manager_.initialize_auto(rc, num_atoms);
+  }
   std::vector<float> spin_cutoff_pair(
     static_cast<std::size_t>(model_.num_types) * model_.num_types);
   for (int type_i = 0; type_i < model_.num_types; ++type_i) {
@@ -1421,70 +1425,45 @@ NEP_Spin::NEP_Spin(const NEP_Spin_Model_File& file, int num_atoms, bool print_mo
     model_.spin_cutoff);
 }
 
+double NEP_Spin::partition_cutoff() const
+{
+  return zbl_.enabled ? std::max(rc, static_cast<double>(zbl_.rc_outer)) : rc;
+}
+
 void NEP_Spin::resize_domain(int num_atoms)
 {
   num_atoms_ = num_atoms;
   small_box_initialized_ = false;
-  const auto atom_count = static_cast<std::size_t>(num_atoms_);
-  const std::size_t radial_slots = atom_count * paramb_.MN_radial;
-  const std::size_t angular_slots = atom_count * paramb_.MN_angular;
+  const std::size_t N = num_atoms_;
+  const std::size_t radial_slots = N * paramb_.MN_radial;
+  const std::size_t angular_slots = N * paramb_.MN_angular;
   if (std::max(radial_slots, angular_slots) > std::numeric_limits<int>::max()) {
     PRINT_INPUT_ERROR("NEP_Spin neighbor slot count exceeds the supported int range.");
   }
-  neighbor_manager_.initialize_auto(rc, num_atoms_);
-  if (data_.NN_radial.size() != atom_count) {
-    data_.NN_radial.resize(num_atoms_);
-  }
-  if (data_.NN_angular.size() != atom_count) {
-    data_.NN_angular.resize(num_atoms_);
-  }
-  if (data_.NN_spin.size() != atom_count) {
-    data_.NN_spin.resize(num_atoms_);
-  }
-  if (data_.NL_radial.size() != radial_slots) {
-    data_.NL_radial.resize(radial_slots);
-  }
-  if (data_.NL_angular.size() != angular_slots) {
-    data_.NL_angular.resize(angular_slots);
-  }
-  if (data_.NL_spin.size() != radial_slots) {
-    data_.NL_spin.resize(radial_slots);
-  }
-  if (data_.descriptor.size() != (static_cast<std::size_t>(num_atoms_) * model_.descriptor_dim)) {
-    data_.descriptor.resize(static_cast<std::size_t>(num_atoms_) * model_.descriptor_dim);
-  }
-  if (data_.Fp.size() != (static_cast<std::size_t>(num_atoms_) * model_.descriptor_dim)) {
-    data_.Fp.resize(static_cast<std::size_t>(num_atoms_) * model_.descriptor_dim);
-  }
-  if (data_.f12x.size() != angular_slots) {
-    data_.f12x.resize(angular_slots);
-  }
-  if (data_.f12y.size() != angular_slots) {
-    data_.f12y.resize(angular_slots);
-  }
-  if (data_.f12z.size() != angular_slots) {
-    data_.f12z.resize(angular_slots);
-  }
-  const std::size_t N = static_cast<std::size_t>(num_atoms_);
+  data_.NN_radial.resize_reuse(N);
+  data_.NN_angular.resize_reuse(N);
+  data_.NN_spin.resize_reuse(N);
+  data_.NL_radial.resize_reuse(radial_slots);
+  data_.NL_angular.resize_reuse(angular_slots);
+  data_.NL_spin.resize_reuse(radial_slots);
+  data_.descriptor.resize_reuse(N * model_.descriptor_dim);
+  data_.Fp.resize_reuse(N * model_.descriptor_dim);
+  data_.f12x.resize_reuse(angular_slots);
+  data_.f12y.resize_reuse(angular_slots);
+  data_.f12z.resize_reuse(angular_slots);
   if (data_.wide_radial.size()) {
-    const auto count = N * model_.spin_descriptor_dim;
-    if (data_.wide_spin_descriptors.size() != count)
-      data_.wide_spin_descriptors.resize(count);
+    data_.wide_spin_descriptors.resize_reuse(N * model_.spin_descriptor_dim);
   }
   const auto& layout = data_.spin_layout.view;
   const int harmonics = (layout.lmax + 1) * (layout.lmax + 1);
   const bool cache_geometry = data_.spin_layout.transpose.paired();
   const std::size_t spin_state_size = N * (static_cast<std::size_t>(model_.spin_moment_count) +
                                            (cache_geometry ? harmonics * layout.channels : 0));
-  if (data_.spin_moments.size() != (spin_state_size)) {
-    data_.spin_moments.resize(spin_state_size);
-  }
+  data_.spin_moments.resize_reuse(spin_state_size);
   const std::size_t sum_fxyz_size =
     N * static_cast<std::size_t>(model_.n_max_angular + 1) *
     static_cast<std::size_t>((model_.body.l_max_3body + 1) * (model_.body.l_max_3body + 1) - 1);
-  if (data_.sum_fxyz.size() != (std::max<std::size_t>(sum_fxyz_size, 1))) {
-    data_.sum_fxyz.resize(std::max<std::size_t>(sum_fxyz_size, 1));
-  }
+  data_.sum_fxyz.resize_reuse(std::max<std::size_t>(sum_fxyz_size, 1));
 }
 
 NEP_Spin::~NEP_Spin(void)
@@ -1724,15 +1703,18 @@ void NEP_Spin::compute(
   GPU_Vector<double>& potential,
   GPU_Vector<double>& force,
   GPU_Vector<double>& virial,
-  GPU_Vector<double>& mforce)
+  GPU_Vector<double>& mforce,
+  const NeighborManager* neighbors)
 {
+  if (neighbors && N != num_atoms_)
+    resize_domain(N);
   if (
     N != num_atoms_ || type.size() != static_cast<size_t>(N) ||
     position.size() != static_cast<std::size_t>(3 * N) ||
     spin.size() != static_cast<std::size_t>(3 * N)) {
     PRINT_INPUT_ERROR("NEP_Spin input sizes do not match the initialized atom count.");
   }
-  const bool is_small_box = box.is_small_box(rc + NEIGHBOR_SKIN);
+  const bool is_small_box = !neighbors && box.is_small_box(rc + NEIGHBOR_SKIN);
 
   constexpr int block_size = 64;
   const int grid_size = (N - 1) / block_size + 1;
@@ -1853,6 +1835,7 @@ void NEP_Spin::compute(
       find_spin_zbl_force<true><<<grid_size, block_size>>>(
         paramb_,
         N,
+        N,
         zbl_,
         box,
         data_.NN_radial.data(),
@@ -1875,14 +1858,19 @@ void NEP_Spin::compute(
     return;
   }
 
-  if (small_box_initialized_) {
-    resize_domain(N);
+  if (!neighbors) {
+    if (small_box_initialized_) {
+      resize_domain(N);
+      neighbor_manager_.invalidate();
+    }
+    neighbor_manager_.update(N, box, position);
+    neighbors = &neighbor_manager_;
   }
-  neighbor_manager_.update(N, box, position);
   constexpr int neighbor_block_size = 128;
   const int neighbor_grid_size = (N - 1) / neighbor_block_size + 1;
   find_local_neighbors_spin<<<neighbor_grid_size, neighbor_block_size>>>(
     N,
+    neighbors->get_candidate_stride(),
     box,
     static_cast<float>(model_.cutoff_radial * model_.cutoff_radial),
     static_cast<float>(model_.cutoff_angular * model_.cutoff_angular),
@@ -1890,8 +1878,8 @@ void NEP_Spin::compute(
     position.data(),
     position.data() + N,
     position.data() + 2 * N,
-    neighbor_manager_.get_candidate_NN().data(),
-    neighbor_manager_.get_candidate_NL().data(),
+    neighbors->get_candidate_NN().data(),
+    neighbors->get_candidate_NL().data(),
     data_.NN_radial.data(),
     data_.NL_radial.data(),
     data_.NN_angular.data(),
@@ -2042,10 +2030,11 @@ void NEP_Spin::compute(
     find_spin_zbl_force<false><<<grid_size, block_size>>>(
       paramb_,
       N,
+      neighbors->get_candidate_stride(),
       zbl_,
       box,
-      neighbor_manager_.get_candidate_NN().data(),
-      neighbor_manager_.get_candidate_NL().data(),
+      neighbors->get_candidate_NN().data(),
+      neighbors->get_candidate_NL().data(),
       type.data(),
       position.data(),
       position.data() + N,

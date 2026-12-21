@@ -41,7 +41,6 @@ private:
   struct Domain {
     std::unique_ptr<Potential> model;
     Atom atom;
-    GPU_Vector<int> order;
   };
   std::vector<Domain> domains_;
   std::vector<int> types_;

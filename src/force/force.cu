@@ -432,7 +432,7 @@ void Force::initialize_partitions(const Box& box)
     if (uses_nep_neighbors())
       neighbor_cutoff_ = std::max(neighbor_cutoff_, potential->rc);
   }
-  if (!classical_.empty())
+  if (!classical_.empty() || spin_runtime_)
     neighbor_cutoff_ = rc;
   multigpu_->initialize(box, rc);
 }
@@ -457,8 +457,13 @@ void Force::compute_partitions(Box& box)
       GPU_CHECK_KERNEL
     }
   }
-  const bool rebuilt =
-    multigpu.update_partitions(box, neighbor_cutoff_, !uses_nep_neighbors(), all_local_rows_);
+  const bool rebuilt = multigpu.update_partitions(
+    box, neighbor_cutoff_, has_non_nep_, all_local_rows_ || spin_runtime_);
+  if (spin_runtime_) {
+    spin_runtime_->compute_partitions(*potentials_.front(), multigpu, box);
+    multigpu.synchronize();
+    return;
+  }
   for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
     auto& part = multigpu.partition(p);
     auto& atom = part.atom;
@@ -507,8 +512,6 @@ void Force::compute_partitions(Box& box)
       reaxff->compute_partitions(multigpu, box);
     else
       PRINT_INPUT_ERROR("Unsupported partitioned potential.");
-  } else if (spin_runtime_) {
-    spin_runtime_->compute_partitions(*potentials_.front(), multigpu, box);
   } else if (!has_non_nep_) {
     for (auto& potential : potentials_) {
       compute_partitioned_nep(

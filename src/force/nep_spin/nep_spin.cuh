@@ -217,10 +217,10 @@ public:
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial,
-    GPU_Vector<double>& mforce);
+    GPU_Vector<double>& mforce,
+    const NeighborManager* neighbors = nullptr);
 
-  void resize_domain(int num_atoms);
-  void invalidate_neighbors() { neighbor_manager_.invalidate(); }
+  double partition_cutoff() const override;
 
   const std::vector<int>& spin_types() const override { return model_.spin_type_active; }
 
@@ -293,6 +293,7 @@ private:
     int r12_plane_size = 0);
 
   void initialize_model(const NEP_Spin_Model_File& file);
+  void resize_domain(int num_atoms);
   void check_neighbors();
   void initialize_small_box(const Box& box);
   void resize_small_box_storage(int capacity);

@@ -3,36 +3,11 @@
 #include "force/single_potential.cuh"
 #include "multigpu/multigpu.cuh"
 #include "utilities/error.cuh"
-#include <algorithm>
-#include <climits>
 #include <utility>
-
-static __global__ void order_atoms(
-  int n,
-  const int* order,
-  const int* type,
-  const double* position,
-  const double* spin,
-  int* sorted_type,
-  double* sorted_position,
-  double* sorted_spin)
-{
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < n) {
-    int j = order[i];
-    sorted_type[j] = type[i];
-    for (int d = 0; d < 3; ++d) {
-      sorted_position[j + d * n] = position[i + d * n];
-      if (spin)
-        sorted_spin[j + d * n] = spin[i + d * n];
-    }
-  }
-}
 
 static __global__ void copy_owned_properties(
   int n,
   int local,
-  const int* order,
   const double* potential,
   const double* force,
   const double* virial,
@@ -44,69 +19,22 @@ static __global__ void copy_owned_properties(
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < n) {
-    const int j = order[i];
-    owned_potential[i] = potential[j];
+    owned_potential[i] = potential[i];
     for (int d = 0; d < 3; ++d) {
-      owned_force[i + d * n] = force[j + d * local];
-      if (mforce)
-        owned_mforce[i + d * n] = mforce[j + d * local];
+      owned_force[i + d * n] = force[i + d * local];
+      owned_mforce[i + d * n] = mforce[i + d * local];
     }
     for (int d = 0; d < 9; ++d)
-      owned_virial[i + d * n] = virial[j + d * local];
+      owned_virial[i + d * n] = virial[i + d * local];
   }
 }
 
-void MultiGPU::Partition::sort_atoms(Atom& local, GPU_Vector<int>& order)
-{
-  const int n = num_local;
-  if (n > INT_MAX / 9)
-    PRINT_INPUT_ERROR("Too many local and ghost atoms.");
-  stream.synchronize();
-  std::vector<int> positions(n);
-  local_id.copy_to_host(positions.data());
-  std::vector<std::pair<int, int>> sorted(n);
-  for (int i = 0; i < n; ++i)
-    sorted[i] = std::make_pair(positions[i], i);
-  std::sort(sorted.begin(), sorted.end());
-  for (int i = 0; i < n; ++i) {
-    positions[sorted[i].second] = i;
-  }
-  if (local.number_of_atoms != n) {
-    local.number_of_atoms = n;
-    local.type.resize(n);
-    local.position_per_atom.resize(3 * n);
-    local.potential_per_atom.resize(n);
-    local.force_per_atom.resize(3 * n);
-    local.virial_per_atom.resize(9 * n);
-    if (atom.has_spin) {
-      local.spin_per_atom.resize(3 * n);
-      local.mforce_per_atom.resize(3 * n);
-    }
-    order.resize(n);
-  }
-  order.copy_from_host(positions.data());
-  order_atoms<<<(n - 1) / 128 + 1, 128>>>(
-    n,
-    order.data(),
-    local_type.data(),
-    local_position.data(),
-    local_spin.data(),
-    local.type.data(),
-    local.position_per_atom.data(),
-    local.spin_per_atom.data());
-  GPU_CHECK_KERNEL
-  clear_force_properties(n, local.potential_per_atom, local.force_per_atom, local.virial_per_atom);
-  if (atom.has_spin)
-    local.mforce_per_atom.fill(0.0);
-}
-
-void MultiGPU::Partition::copy_properties(const Atom& local, const GPU_Vector<int>& order)
+void MultiGPU::Partition::copy_properties(const Atom& local)
 {
   const int owned = atom.number_of_atoms;
   copy_owned_properties<<<(owned - 1) / 128 + 1, 128>>>(
     owned,
     num_local,
-    order.data(),
     local.potential_per_atom.data(),
     local.force_per_atom.data(),
     local.virial_per_atom.data(),
