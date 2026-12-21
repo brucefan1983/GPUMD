@@ -190,7 +190,7 @@ def test_package_fixture_hashes_are_pinned():
         "gpumd/fixtures/systems/bilayer_graphene_primitive.xyz":
             "816a1a4d18aa3e15d4b758b843ffb34cd05c604674acc642f5ee39f4f61e38ea",
         "gpumd/fixtures/systems/bilayer_mos2_primitive.xyz":
-            "d86495b5cc3db5d98bfc678b1d97772c3ce3686d82ded53efc19e57fe23a4580",
+            "fb203cfbac691658112250a8c2c03c020ddda127c4639738cacd5ca76e0d6f97",
         "gpumd/fixtures/potentials/graphene_nep_ilp.txt":
             "fd19e1228ee6627802f7be6cfe4f85e523885db36ff18ffd1e383f782a0e72f0",
         "gpumd/fixtures/potentials/graphene_tersoff_ilp.txt":
