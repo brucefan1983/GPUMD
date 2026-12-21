@@ -36,6 +36,8 @@ public:
   struct Partition {
     int device_id = -1;
     GPU_Stream stream;
+    GPU_Stream communication;
+    GPU_Event ghost_ready;
     Atom atom;
     std::vector<Group> group;
     GPU_Vector<double> thermo;
@@ -189,6 +191,8 @@ public:
     GPU_Vector<int> order;
     GPU_Vector<MigratingAtom> send;
     GPU_Vector<MigratingAtom> receive;
+    GPU_Pinned_Vector<double> staged;
+    GPU_Event host_ready;
     GPU_Vector<double> send_values;
     GPU_Vector<double> receive_values;
     GPU_Vector<int> send_metadata;
@@ -220,6 +224,10 @@ private:
   bool peer_access_[max_partitions][max_partitions] = {};
   GPU_Pinned_Vector<unsigned char> staging_;
 
+  bool needs_staging(int from, int to) const;
+  void stage_ghosts(size_t width);
+  void
+  transfer(int from, int to, const void* src, void* dst, size_t bytes, const GPU_Stream& stream);
   bool needs_rebuild(const Box& box, double cutoff);
   void migrate(Box& box);
   void classify(const Box& box, bool ghosts);

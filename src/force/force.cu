@@ -464,25 +464,20 @@ void Force::compute_partitions(Box& box)
   const bool use_neighbors = !molecular || molecular->use_neighbor_list(box);
   const bool rebuilt = multigpu.update_partitions(
     box, use_neighbors ? neighbor_cutoff_ : 0.0, has_non_nep_, all_local_rows_);
-  if (spin_runtime_) {
-    spin_runtime_->compute_partitions(*potentials_.front(), multigpu, box);
-    multigpu.synchronize();
-    return;
-  }
   for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
     auto& part = multigpu.partition(p);
     auto& atom = part.atom;
-    if (atom.number_of_atoms == 0) {
-      continue;
-    }
     gpu_detail::Device_Guard guard(part.device_id);
-    clear_force_properties(
-      atom.number_of_atoms,
-      atom.potential_per_atom,
-      atom.force_per_atom,
-      atom.virial_per_atom,
-      part.stream.get());
-    if (!classical_.empty()) {
+    if (atom.number_of_atoms && !spin_runtime_)
+      clear_force_properties(
+        atom.number_of_atoms,
+        atom.potential_per_atom,
+        atom.force_per_atom,
+        atom.virial_per_atom,
+        part.stream.get());
+    if (!rebuilt && part.num_local > atom.number_of_atoms)
+      part.stream.wait(part.ghost_ready);
+    if (atom.number_of_atoms && !classical_.empty()) {
       auto& model = p ? classical_[p - 1] : potentials_.front();
       auto* classical = dynamic_cast<Classical_Potential*>(model.get());
       if (!classical)
@@ -505,6 +500,11 @@ void Force::compute_partitions(Box& box)
          part.local_id.data(),
          rebuilt});
     }
+  }
+  if (spin_runtime_) {
+    spin_runtime_->compute_partitions(*potentials_.front(), multigpu, box);
+    multigpu.synchronize();
+    return;
   }
   if (has_non_nep_ && classical_.empty()) {
     multigpu.synchronize();

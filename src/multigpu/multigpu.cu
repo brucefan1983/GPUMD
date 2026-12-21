@@ -146,6 +146,8 @@ initialize_partition(MultiGPU::Partition& part, const Atom& atom, const std::vec
 
   gpu_detail::Device_Guard guard(part.device_id);
   part.stream.create(part.device_id);
+  part.communication.create(part.device_id);
+  part.ghost_ready.create(part.device_id);
   allocate_memory_gpu(part.group, local, part.thermo);
   local.position_image.resize(3 * n, 0);
   part.global_id.resize(n);
@@ -281,18 +283,26 @@ void MultiGPU::initialize(const Box& box, double rc)
   }
 }
 
+static constexpr size_t staging_limit = 32 * 1024 * 1024;
+
 void MultiGPU::transfer(int from, int to, const void* src, void* dst, size_t bytes)
+{
+  transfer(from, to, src, dst, bytes, partitions_[to].stream);
+}
+
+void MultiGPU::transfer(
+  int from, int to, const void* src, void* dst, size_t bytes, const GPU_Stream& receive)
 {
   const auto& source = partitions_[from];
   const auto& target = partitions_[to];
   gpu_detail::Device_Guard guard(target.device_id);
-  const auto stream = target.stream.get();
+  const auto stream = receive.get();
   if (source.device_id == target.device_id) {
     CHECK(gpuMemcpyAsync(dst, src, bytes, gpuMemcpyDeviceToDevice, stream));
   } else if (peer_access_[to][from]) {
     CHECK(gpuMemcpyPeerAsync(dst, target.device_id, src, source.device_id, bytes, stream));
   } else {
-    const size_t capacity = std::min<size_t>(bytes, 32 * 1024 * 1024);
+    const size_t capacity = std::min(bytes, staging_limit);
     if (staging_.size() < capacity)
       staging_.resize(capacity);
     const auto* input = static_cast<const unsigned char*>(src);
@@ -304,7 +314,7 @@ void MultiGPU::transfer(int from, int to, const void* src, void* dst, size_t byt
         CHECK(gpuMemcpy(staging_.data(), input + offset, size, gpuMemcpyDeviceToHost));
       }
       CHECK(gpuMemcpyAsync(output + offset, staging_.data(), size, gpuMemcpyHostToDevice, stream));
-      target.stream.synchronize();
+      receive.synchronize();
       offset += size;
     }
   }
@@ -760,6 +770,8 @@ static __global__ void pack_ghosts(
 }
 
 static __global__ void assemble_atoms(
+  int first,
+  int end,
   int owned,
   int local,
   const int* id,
@@ -774,8 +786,8 @@ static __global__ void assemble_atoms(
   int* local_type,
   double* local_position)
 {
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < local) {
+  const int i = first + blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < end) {
     const int j = i - owned;
     if (local_id)
       local_id[i] = i < owned ? id[i] : metadata[layout.metadata * j + 1];
@@ -788,6 +800,77 @@ static __global__ void assemble_atoms(
         local_spin[i + d * local] =
           i < owned ? spin[i + d * owned] : values[layout.values * j + d + 3];
     }
+  }
+}
+
+static void assemble(
+  MultiGPU::Partition& part,
+  MultiGPU::Exchange& data,
+  GhostLayout layout,
+  int first,
+  int end,
+  gpuStream_t stream)
+{
+  if (first == end)
+    return;
+  assemble_atoms<<<(end - first - 1) / 128 + 1, 128, 0, stream>>>(
+    first,
+    end,
+    part.atom.number_of_atoms,
+    part.num_local,
+    part.global_id.data(),
+    part.atom.type.data(),
+    part.atom.position_per_atom.data(),
+    part.atom.spin_per_atom.data(),
+    layout,
+    data.receive_values.data(),
+    data.receive_metadata.data(),
+    part.local_spin.data(),
+    layout.metadata == 2 ? part.local_id.data() : nullptr,
+    part.local_type.data(),
+    part.local_position.data());
+  GPU_CHECK_KERNEL
+}
+
+bool MultiGPU::needs_staging(int from, int to) const
+{
+  return device_id(from) != device_id(to) && !peer_access_[to][from];
+}
+
+void MultiGPU::stage_ghosts(size_t width)
+{
+  const int count = number_of_partitions_;
+  for (int p = 0; p < count; ++p) {
+    auto& data = exchanges_[p];
+    const size_t size = width * data.starts[4];
+    if (!size || size > staging_limit / sizeof(double))
+      continue;
+    const bool left = needs_staging(p, (p + count - 1) % count);
+    const bool right = needs_staging(p, (p + 1) % count);
+    if (!left && !right)
+      continue;
+    auto& part = partitions_[p];
+    gpu_detail::Device_Guard guard(part.device_id);
+    if (!data.staged.size())
+      data.host_ready.create(part.device_id);
+    if (data.staged.size() < size)
+      data.staged.resize(std::min(size + size / 8, staging_limit / sizeof(double)));
+    const auto stream = part.communication.get();
+    if (left && right) {
+      data.send_values.copy_to_host_async(data.staged.data(), size, stream);
+    } else {
+      for (int k = left ? 0 : 1; k < 4; k += 2) {
+        const size_t offset = width * data.starts[k];
+        if (data.size(k))
+          CHECK(gpuMemcpyAsync(
+            data.staged.data() + offset,
+            data.send_values.data() + offset,
+            sizeof(double) * width * data.size(k),
+            gpuMemcpyDeviceToHost,
+            stream));
+      }
+    }
+    data.host_ready.record(stream);
   }
 }
 
@@ -936,6 +1019,8 @@ bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool al
     synchronize();
   }
 
+  if (!rebuild)
+    stage_ghosts(layout.values);
   for (int p = 0; p < count; ++p) {
     auto& part = partitions_[p];
     auto& data = exchanges_[p];
@@ -955,25 +1040,43 @@ bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool al
       if (rebuild)
         ensure_capacity(data.receive_metadata, layout.metadata * (part.num_local - n));
       int offset = 0;
-      for (int k = 0; k < 4; ++k) {
+      for (int k = 0; k < (count == 2 ? 1 : 4); ++k) {
         const int q = adjacent[k % 2];
         auto& src = exchanges_[q];
-        if (src.size(k)) {
+        const int size = count == 2 ? src.starts[4] : src.size(k);
+        if (!size)
+          continue;
+        const size_t start = layout.values * src.starts[k];
+        const size_t bytes = sizeof(double) * layout.values * size;
+        auto* dst = data.receive_values.data() + layout.values * offset;
+        if (
+          !rebuild && needs_staging(q, p) &&
+          layout.values * src.starts[4] <= staging_limit / sizeof(double)) {
+          if (k < 2 || !src.size(k - 2))
+            part.communication.wait(src.host_ready);
+          CHECK(gpuMemcpyAsync(
+            dst,
+            src.staged.data() + start,
+            bytes,
+            gpuMemcpyHostToDevice,
+            part.communication.get()));
+        } else {
           transfer(
             q,
             p,
-            src.send_values.data() + layout.values * src.starts[k],
-            data.receive_values.data() + layout.values * offset,
-            sizeof(double) * layout.values * src.size(k));
-          if (rebuild)
-            transfer(
-              q,
-              p,
-              src.send_metadata.data() + layout.metadata * src.starts[k],
-              data.receive_metadata.data() + layout.metadata * offset,
-              sizeof(int) * layout.metadata * src.size(k));
-          offset += src.size(k);
+            src.send_values.data() + start,
+            dst,
+            bytes,
+            rebuild ? part.stream : part.communication);
         }
+        if (rebuild)
+          transfer(
+            q,
+            p,
+            src.send_metadata.data() + layout.metadata * src.starts[k],
+            data.receive_metadata.data() + layout.metadata * offset,
+            sizeof(int) * layout.metadata * size);
+        offset += size;
       }
     }
     resize_local(part, need_ids);
@@ -981,22 +1084,11 @@ bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool al
       continue;
     }
     const auto stream = part.stream.get();
-    int* local_id = need_ids && rebuild ? part.local_id.data() : nullptr;
-    assemble_atoms<<<(part.num_local - 1) / 128 + 1, 128, 0, stream>>>(
-      n,
-      part.num_local,
-      part.global_id.data(),
-      part.atom.type.data(),
-      part.atom.position_per_atom.data(),
-      part.atom.spin_per_atom.data(),
-      layout,
-      data.receive_values.data(),
-      data.receive_metadata.data(),
-      part.local_spin.data(),
-      local_id,
-      part.local_type.data(),
-      part.local_position.data());
-    GPU_CHECK_KERNEL
+    if (!rebuild && part.num_local > n) {
+      assemble(part, data, layout, n, part.num_local, part.communication.get());
+      part.ghost_ready.record(part.communication);
+    }
+    assemble(part, data, layout, 0, rebuild ? part.num_local : n, stream);
     if (rebuild && reuse && n) {
       data.reference.resize_reuse(part.atom.position_per_atom.size());
       data.reference.copy_from_device_async(part.atom.position_per_atom.data(), stream);
@@ -1006,6 +1098,7 @@ bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool al
     }
     if (rebuild && reuse) {
       const int rows = all_local_rows ? part.num_local : part.num_centers;
+      const int* local_id = need_ids ? part.local_id.data() : nullptr;
       part.neighbor_manager.build(
         part.num_local, rows, cutoff, box, part.local_position, stream, local_id);
     }
