@@ -86,7 +86,8 @@ __global__ void find_local_neighbors_spin(
   int* NL_spin,
   const int radial_capacity,
   const int angular_capacity,
-  NEP_Neighbor_Error* error)
+  const int max_spin_neighbors,
+  NEP_Spin::NeighborStatus* status)
 {
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 >= N) {
@@ -97,7 +98,7 @@ __global__ void find_local_neighbors_spin(
   const double y1 = y[n1];
   const double z1 = z[n1];
   if (!isfinite(x1) || !isfinite(y1) || !isfinite(z1)) {
-    error->record(NEP_Neighbor_Error::Position, n1, 0, 0);
+    status->record(NEP_Neighbor_Error::Position, n1, 0, 0);
     return;
   }
   int count_radial = 0;
@@ -106,18 +107,19 @@ __global__ void find_local_neighbors_spin(
 
   for (int slot = 0; slot < NN_global[n1]; ++slot) {
     const int n2 = NL_global[static_cast<std::size_t>(N) * slot + n1];
-    double x12 = x[n2] - x1;
-    double y12 = y[n2] - y1;
-    double z12 = z[n2] - z1;
+    float x12 = x[n2] - x1;
+    float y12 = y[n2] - y1;
+    float z12 = z[n2] - z1;
     apply_mic(box, x12, y12, z12);
     const float distance_square = x12 * x12 + y12 * y12 + z12 * z12;
 
-    if (distance_square < cutoff_radial_square) {
-      const int slot = count_radial++;
-      if (slot < radial_capacity) {
-        NL_radial[static_cast<std::size_t>(N) * slot + n1] = n2;
-      }
+    if (distance_square >= cutoff_radial_square) {
+      continue;
     }
+    if (count_radial < radial_capacity) {
+      NL_radial[static_cast<std::size_t>(N) * count_radial + n1] = n2;
+    }
+    ++count_radial;
     if (distance_square < cutoff_angular_square) {
       const int slot = count_angular++;
       if (slot < angular_capacity) {
@@ -135,7 +137,10 @@ __global__ void find_local_neighbors_spin(
   NN_radial[n1] = count_radial;
   NN_angular[n1] = count_angular;
   NN_spin[n1] = count_spin;
-  error->check_counts(n1, count_radial, count_angular, radial_capacity, angular_capacity);
+  if (count_spin > max_spin_neighbors) {
+    atomicMax(&status->max_spin, count_spin);
+  }
+  status->check_counts(n1, count_radial, count_angular, radial_capacity, angular_capacity);
 }
 
 __device__ __forceinline__ void apply_mic_spin_small_box(
@@ -200,6 +205,7 @@ __global__ void find_neighbor_list_spin_small_box(
   int count_angular = 0;
   int count_spin = 0;
   for (int n2 = 0; n2 < N; ++n2) {
+    const auto cutoff = get_nep_cutoffs(paramb, t1, type[n2]);
     for (int ia = 0; ia < ebox.num_cells[0]; ++ia) {
       for (int ib = 0; ib < ebox.num_cells[1]; ++ib) {
         for (int ic = 0; ic < ebox.num_cells[2]; ++ic) {
@@ -211,10 +217,7 @@ __global__ void find_neighbor_list_spin_small_box(
           double z12 = z[n2] + box.cpu_h[6] * ia + box.cpu_h[7] * ib + box.cpu_h[8] * ic - z1;
           apply_mic_spin_small_box(box, ebox, x12, y12, z12);
           const double d2 = x12 * x12 + y12 * y12 + z12 * z12;
-          const int t2 = type[n2];
-          const float rc_radial = 0.5f * (paramb.rc_radial[t1] + paramb.rc_radial[t2]);
-          const float rc_angular = 0.5f * (paramb.rc_angular[t1] + paramb.rc_angular[t2]);
-          if (d2 < rc_radial * rc_radial) {
+          if (d2 < cutoff.radial * cutoff.radial) {
             const int slot = count_radial++;
             if (slot < capacity) {
               const int index = n1 + N * slot;
@@ -224,7 +227,7 @@ __global__ void find_neighbor_list_spin_small_box(
               r12_radial[2 * plane_size + index] = z12;
             }
           }
-          if (d2 < rc_angular * rc_angular) {
+          if (d2 < cutoff.angular * cutoff.angular) {
             const int slot = count_angular++;
             if (slot < capacity && slot < paramb.MN_angular) {
               const int index = n1 + N * slot;
@@ -1226,8 +1229,7 @@ void NEP_Spin::launch_spin_descriptors(
     using Layout = decltype(layout);
     using Real = typename std::remove_pointer<decltype(radial)>::type;
     using Edge = nep_spin::RadialEdge<Real>;
-    const int neighbors =
-      slot_r12 ? plane / N : std::min(neighbor_.occupied_slots(), paramb_.MN_radial);
+    const int neighbors = slot_r12 ? plane / N : max_spin_neighbors_;
     const size_t tiles = (size_t(neighbors) + Layout::tile - 1) / Layout::tile;
     const size_t count = tiles * Layout::tile * static_cast<size_t>(N) * layout.channels;
     data.radial_edges.reserve(count * sizeof(Edge));
@@ -1388,7 +1390,7 @@ NEP_Spin::NEP_Spin(const char* file_potential, const int num_atoms) : num_atoms_
   CHECK(gpuStreamCreate(&spin_descriptor_stream_));
 
   rc = std::max({model_.cutoff_radial, model_.cutoff_angular, model_.spin_cutoff});
-  neighbor_error_.resize(1, {});
+  neighbor_status_.resize(1, {});
   resize_domain(num_atoms_);
   std::vector<float> spin_cutoff_pair(
     static_cast<std::size_t>(model_.num_types) * model_.num_types);
@@ -1431,7 +1433,7 @@ void NEP_Spin::resize_domain(int num_atoms)
   if (std::max(radial_slots, angular_slots) > std::numeric_limits<int>::max()) {
     PRINT_INPUT_ERROR("NEP_Spin neighbor slot count exceeds the supported int range.");
   }
-  neighbor_.initialize(rc, num_atoms_, paramb_.MN_radial);
+  neighbor_manager_.initialize_auto(rc, num_atoms_);
   if (data_.NN_radial.size() != atom_count) {
     data_.NN_radial.resize(num_atoms_);
   }
@@ -1677,6 +1679,14 @@ void NEP_Spin::compute(
   PRINT_INPUT_ERROR("NEP_Spin requires spin inputs.");
 }
 
+void NEP_Spin::check_neighbors()
+{
+  NeighborStatus status;
+  neighbor_status_.copy_to_host(&status);
+  status.check();
+  max_spin_neighbors_ = status.max_spin;
+}
+
 void NEP_Spin::initialize_small_box(const Box& box)
 {
   const int neighbors = get_nep_image_count(num_atoms_, rc, box, expanded_box_.num_cells, false);
@@ -1790,9 +1800,9 @@ void NEP_Spin::compute(
       data_.r12_radial.data(),
       data_.r12_angular.data(),
       data_.r12_spin.data(),
-      neighbor_error_.data());
+      neighbor_status_.data());
     GPU_CHECK_KERNEL
-    check_nep_neighbors(neighbor_error_);
+    check_neighbors();
     const int plane_size = N * small_box_capacity_;
     launch_structural_descriptors(
       N, box, type, position, data_, data_.r12_radial.data(), data_.r12_angular.data(), plane_size);
@@ -1875,7 +1885,7 @@ void NEP_Spin::compute(
   if (small_box_initialized_) {
     resize_domain(N);
   }
-  neighbor_.find_neighbor_global(N, rc, box, position);
+  neighbor_manager_.update(N, box, position);
   constexpr int neighbor_block_size = 128;
   const int neighbor_grid_size = (N - 1) / neighbor_block_size + 1;
   find_local_neighbors_spin<<<neighbor_grid_size, neighbor_block_size>>>(
@@ -1887,8 +1897,8 @@ void NEP_Spin::compute(
     position.data(),
     position.data() + N,
     position.data() + 2 * N,
-    neighbor_.NN.data(),
-    neighbor_.NL.data(),
+    neighbor_manager_.get_candidate_NN().data(),
+    neighbor_manager_.get_candidate_NL().data(),
     data_.NN_radial.data(),
     data_.NL_radial.data(),
     data_.NN_angular.data(),
@@ -1897,9 +1907,10 @@ void NEP_Spin::compute(
     data_.NL_spin.data(),
     paramb_.MN_radial,
     paramb_.MN_angular,
-    neighbor_error_.data());
+    max_spin_neighbors_,
+    neighbor_status_.data());
   GPU_CHECK_KERNEL
-  check_nep_neighbors(neighbor_error_);
+  check_neighbors();
 
   launch_structural_descriptors(
     N, box, type, position, data_, nullptr, nullptr, 0, structural_descriptor_stream_);
@@ -2040,8 +2051,8 @@ void NEP_Spin::compute(
       N,
       zbl_,
       box,
-      neighbor_.NN.data(),
-      neighbor_.NL.data(),
+      neighbor_manager_.get_candidate_NN().data(),
+      neighbor_manager_.get_candidate_NL().data(),
       type.data(),
       position.data(),
       position.data() + N,

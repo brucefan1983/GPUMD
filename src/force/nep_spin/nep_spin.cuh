@@ -28,7 +28,6 @@ heat transport, Phys. Rev. B. 104, 104309 (2021).
 #include "force/nep/nep_neighbor.cuh"
 #include "force/potential.cuh"
 #include "utilities/common.cuh"
-#include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
 #include "utilities/nep_spin/spin_storage.cuh"
 #include <cstddef>
@@ -120,6 +119,10 @@ public:
     float para[550];
     int atomic_numbers[NUM_ELEMENTS];
     int num_types;
+  };
+
+  struct NeighborStatus : NEP_Neighbor_Error {
+    int max_spin;
   };
 
   struct ExpandedBox {
@@ -233,38 +236,20 @@ public:
     GPU_Vector<double>& mforce);
 
   void resize_domain(int num_atoms);
-  void invalidate_neighbors() { neighbor_.invalidate(); }
+  void invalidate_neighbors() { neighbor_manager_.invalidate(); }
 
   const std::vector<int>& spin_types() const override { return model_.spin_type_active; }
 
 private:
   Model model_;
   Data data_;
-  class Neighbors
-  {
-  public:
-    GPU_Vector<int> NN, NL;
-    void initialize(double rc, int atoms, int capacity);
-    void invalidate() { valid_ = false; }
-    // The local spin list is a subset of this buffered list until its next rebuild.
-    int occupied_slots() const { return max_neighbors_; }
-    void find_neighbor_global(const int n, double rc, Box& box, const GPU_Vector<double>& position);
-
-  private:
-    int capacity_ = 0;
-    int max_neighbors_ = 0;
-    bool valid_ = false;
-    double box_[9] = {};
-    GPU_Exclusive_Scan cell_scan_;
-    GPU_Vector<int> cell_count_, cell_sum_, cell_contents_, flag_;
-    GPU_Vector<double> reference_;
-  };
-  Neighbors neighbor_;
+  NeighborManager neighbor_manager_;
   NEP_Spin::ParaMB paramb_;
   NEP_Spin::ANN ann_;
   NEP_Spin::ZBL zbl_;
   int num_atoms_ = 0;
-  GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
+  GPU_Vector<NeighborStatus> neighbor_status_;
+  int max_spin_neighbors_ = 0;
   gpuStream_t structural_descriptor_stream_ = nullptr;
   gpuStream_t spin_descriptor_stream_ = nullptr;
   bool small_box_initialized_ = false;
@@ -324,6 +309,7 @@ private:
     int r12_plane_size = 0);
 
   void read_model(const char* file_potential);
+  void check_neighbors();
   void initialize_small_box(const Box& box);
   void resize_small_box_storage(int capacity);
 };
