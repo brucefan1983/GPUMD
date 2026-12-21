@@ -178,12 +178,6 @@ public:
     float charge;
   };
 
-  struct Ghost {
-    int id;
-    double position[3];
-    int type;
-  };
-
   struct Exchange {
     GPU_Exclusive_Scan scan;
     GPU_Vector<double> reference;
@@ -195,11 +189,11 @@ public:
     GPU_Vector<int> order;
     GPU_Vector<MigratingAtom> send;
     GPU_Vector<MigratingAtom> receive;
-    GPU_Vector<Ghost> send_ghost;
-    GPU_Vector<Ghost> receive_ghost;
+    GPU_Vector<double> send_values;
+    GPU_Vector<double> receive_values;
+    GPU_Vector<int> send_metadata;
+    GPU_Vector<int> receive_metadata;
     GPU_Vector<float> send_field;
-    GPU_Vector<double> send_spin;
-    GPU_Vector<double> receive_spin;
     int starts[max_partitions + 1] = {};
     int size(int k) const { return starts[k + 1] - starts[k]; }
     std::vector<int> moved;
