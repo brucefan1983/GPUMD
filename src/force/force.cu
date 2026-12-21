@@ -266,6 +266,7 @@ void Force::parse_potential(
       if (!supports_partitions(name))
         PRINT_INPUT_ERROR(("MultiGPU does not support potential " + name + ".").c_str());
       use_labels_ = is_ilp(name);
+      all_local_rows_ = name == "meam";
       fpos_t position;
       if (fgetpos(fid_potential, &position))
         PRINT_INPUT_ERROR("Cannot read potential file position.");
@@ -428,9 +429,11 @@ void Force::initialize_partitions(const Box& box)
   double rc = 0.0;
   for (const auto& potential : potentials_) {
     rc = std::max(rc, potential->partition_cutoff());
-    if (uses_nep_neighbors() || dynamic_cast<Classical_Potential*>(potential.get()))
+    if (uses_nep_neighbors())
       neighbor_cutoff_ = std::max(neighbor_cutoff_, potential->rc);
   }
+  if (!classical_.empty())
+    neighbor_cutoff_ = rc;
   multigpu_->initialize(box, rc);
 }
 
@@ -454,7 +457,8 @@ void Force::compute_partitions(Box& box)
       GPU_CHECK_KERNEL
     }
   }
-  multigpu.update_partitions(box, neighbor_cutoff_, !uses_nep_neighbors(), neighbor_cutoff_ > 0.0);
+  const bool rebuilt =
+    multigpu.update_partitions(box, neighbor_cutoff_, !uses_nep_neighbors(), all_local_rows_);
   for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
     auto& part = multigpu.partition(p);
     auto& atom = part.atom;
@@ -462,22 +466,19 @@ void Force::compute_partitions(Box& box)
       continue;
     }
     gpu_detail::Device_Guard guard(part.device_id);
-    Classical_Potential* classical = nullptr;
-    if (!classical_.empty()) {
-      auto& model = p ? classical_[p - 1] : potentials_.front();
-      classical = dynamic_cast<Classical_Potential*>(model.get());
-      if (!classical) {
-        compute_classical(p, box);
-        continue;
-      }
-    }
     clear_force_properties(
       atom.number_of_atoms,
       atom.potential_per_atom,
       atom.force_per_atom,
       atom.virial_per_atom,
       part.stream.get());
-    if (classical) {
+    if (!classical_.empty()) {
+      auto& model = p ? classical_[p - 1] : potentials_.front();
+      auto* classical = dynamic_cast<Classical_Potential*>(model.get());
+      if (!classical)
+        PRINT_INPUT_ERROR("Unsupported partitioned potential.");
+      if (use_labels_ && rebuilt)
+        part.update_labels(multigpu.groups());
       classical->compute_domain(
         {atom.number_of_atoms,
          part.num_centers,
@@ -489,7 +490,10 @@ void Force::compute_partitions(Box& box)
          atom.force_per_atom,
          atom.virial_per_atom,
          part.neighbor_manager,
-         part.stream.get()});
+         part.stream.get(),
+         part.local_group,
+         part.local_id.data(),
+         rebuilt});
     }
   }
   if (has_non_nep_ && classical_.empty()) {

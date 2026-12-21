@@ -861,8 +861,9 @@ bool MultiGPU::needs_rebuild(const Box& box, double cutoff)
   return rebuild;
 }
 
-void MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool reuse)
+bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool all_local_rows)
 {
+  const bool reuse = cutoff > 0.0;
   const int count = number_of_partitions_;
   const bool rebuild = !reuse || needs_rebuild(box, cutoff);
   if (rebuild) {
@@ -973,10 +974,13 @@ void MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool re
         data.changed.resize(1);
       data.changed.fill_async(0, stream);
     }
-    if (rebuild && cutoff > 0.0)
+    if (rebuild && reuse) {
+      const int rows = all_local_rows ? part.num_local : part.num_centers;
       part.neighbor_manager.build(
-        part.num_local, part.num_centers, cutoff, box, part.local_position, stream, local_id);
+        part.num_local, rows, cutoff, box, part.local_position, stream, local_id);
+    }
   }
+  return rebuild;
 }
 
 void MultiGPU::prepare_auxiliary(Box& box, double cutoff, double radius, bool exchange_fields)

@@ -38,6 +38,7 @@ Major contributors:
 #define NNEI MAX_ILP_NEIGHBOR_TMD
 
 ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms)
+  : Classical_Potential("ILP-TMD-SW", false)
 {
   // read ILP TMD potential parameter
   printf("Use %d-element ILP potential with elements:\n", num_types);
@@ -533,12 +534,12 @@ static __device__ void calc_vdW(
 static __global__ void gpu_find_force(
   ILP_TMD_Para ilp_para,
   const int number_of_particles,
+  const int num_owned,
   const Box box,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
   int* g_ilp_neighbor_number,
   int* g_ilp_neighbor_list,
-  const int* group_label,
   const int* g_type,
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
@@ -643,6 +644,9 @@ static __global__ void gpu_find_force(
       Rcut = ilp_para.rcut_global[type1][type2];
 
       if (r >= Rcut) {
+        g_f12x[index] = 0.0f;
+        g_f12y[index] = 0.0f;
+        g_f12z[index] = 0.0f;
         continue;
       }
 
@@ -770,6 +774,9 @@ static __global__ void gpu_find_force(
       s_pe += Tap * Vilp;
     }
 
+    if (n1 >= num_owned) {
+      return;
+    }
     g_fx[n1] += s_fx;
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
@@ -777,15 +784,15 @@ static __global__ void gpu_find_force(
     // xx xy xz    0 3 4
     // yx yy yz    6 1 5
     // zx zy zz    7 8 2
-    g_virial[n1 + 0 * number_of_particles] += s_sxx;
-    g_virial[n1 + 1 * number_of_particles] += s_syy;
-    g_virial[n1 + 2 * number_of_particles] += s_szz;
-    g_virial[n1 + 3 * number_of_particles] += s_sxy;
-    g_virial[n1 + 4 * number_of_particles] += s_sxz;
-    g_virial[n1 + 5 * number_of_particles] += s_syz;
-    g_virial[n1 + 6 * number_of_particles] += s_syx;
-    g_virial[n1 + 7 * number_of_particles] += s_szx;
-    g_virial[n1 + 8 * number_of_particles] += s_szy;
+    g_virial[n1 + 0 * num_owned] += s_sxx;
+    g_virial[n1 + 1 * num_owned] += s_syy;
+    g_virial[n1 + 2 * num_owned] += s_szz;
+    g_virial[n1 + 3 * num_owned] += s_sxy;
+    g_virial[n1 + 4 * num_owned] += s_sxz;
+    g_virial[n1 + 5 * num_owned] += s_syz;
+    g_virial[n1 + 6 * num_owned] += s_syx;
+    g_virial[n1 + 7 * num_owned] += s_szx;
+    g_virial[n1 + 8 * num_owned] += s_szy;
 
     g_potential[n1] += s_pe;
   }
@@ -807,6 +814,7 @@ static __device__ void find_p2_and_f2(
 // find the partial forces dU_i/dr_ij of SW potential
 static __global__ void gpu_find_force_sw3_partial(
   const int number_of_particles,
+  const int num_owned,
   const Box box,
   const SW2_Para sw3,
   const int* g_neighbor_number,
@@ -840,6 +848,9 @@ static __global__ void gpu_find_force_sw3_partial(
       double d12 = sqrt(x12 * x12 + y12 * y12 + z12 * z12);
       double d12inv = 1.0 / d12;
       if (d12 >= sw3.rc[type1][type2]) {
+        g_f12x[index] = 0.0;
+        g_f12y[index] = 0.0;
+        g_f12z[index] = 0.0;
         continue;
       }
 
@@ -913,39 +924,30 @@ static __global__ void gpu_find_force_sw3_partial(
       g_f12y[index] = f12y;
       g_f12z[index] = f12z;
     }
-    g_potential[n1] += potential_energy;
+    if (n1 < num_owned) {
+      g_potential[n1] += potential_energy;
+    }
   }
 }
 
-void ILP_TMD_SW::compute(
-  const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>& group,
-  const float)
+void ILP_TMD_SW::compute_domain(const Classical_Domain& domain)
 {
-  if (static_cast<size_t>(number_of_atoms) != ilp_data_.NN.size()) {
-    sw2_data_.initialize(ilp_data_, number_of_atoms, NNEI, rc, rc_sw_);
-  }
-  if (box.is_small_box(rc)) {
-    PRINT_INPUT_ERROR("Cannot use small box for ILP-TMD-SW.");
+  if (static_cast<size_t>(domain.centers) != ilp_data_.NN.size()) {
+    sw2_data_.initialize(ilp_data_, domain.centers, NNEI, rc, rc_sw_);
   }
 
-  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
-
+  const int grid_size = (domain.centers - 1) / BLOCK_SIZE_FORCE + 1;
+  const int owned_grid_size = (domain.owned - 1) / BLOCK_SIZE_FORCE + 1;
+  const auto& group = domain.group;
   if (group.size() < 2) {
     PRINT_INPUT_ERROR("ILP-TMD-SW requires layer and sublayer group methods.");
   }
   const int* group_label = group[0].label.data();
-  sw2_data_.update(ilp_data_, box, type, position_per_atom, group_label, group[1].label.data());
+  sw2_data_.update(ilp_data_, domain, group_label, group[1].label.data());
 
-  const double* x = position_per_atom.data();
-  const double* y = position_per_atom.data() + number_of_atoms;
-  const double* z = position_per_atom.data() + number_of_atoms * 2;
+  const double* x = domain.position.data();
+  const double* y = x + domain.stride;
+  const double* z = y + domain.stride;
   const int* NN = ilp_data_.NN.data();
   const int* NL = ilp_data_.NL.data();
   int* reduce_NL = ilp_data_.reduce_NL.data();
@@ -953,22 +955,15 @@ void ILP_TMD_SW::compute(
   int* ilp_NN = ilp_data_.ilp_NN.data();
 
   // initialize force of ilp neighbor temporary vector
-  ilp_data_.f12x_ilp_neigh.fill(0);
-  ilp_data_.f12y_ilp_neigh.fill(0);
-  ilp_data_.f12z_ilp_neigh.fill(0);
-  ilp_data_.f12x.fill(0);
-  ilp_data_.f12y.fill(0);
-  ilp_data_.f12z.fill(0);
+  ilp_data_.f12x_ilp_neigh.fill_async(0, domain.stream);
+  ilp_data_.f12y_ilp_neigh.fill_async(0, domain.stream);
+  ilp_data_.f12z_ilp_neigh.fill_async(0, domain.stream);
 
-  sw2_data_.f12x.fill(0);
-  sw2_data_.f12y.fill(0);
-  sw2_data_.f12z.fill(0);
-
-  double* g_fx = force_per_atom.data();
-  double* g_fy = force_per_atom.data() + number_of_atoms;
-  double* g_fz = force_per_atom.data() + number_of_atoms * 2;
-  double* g_virial = virial_per_atom.data();
-  double* g_potential = potential_per_atom.data();
+  double* g_fx = domain.force.data();
+  double* g_fy = g_fx + domain.owned;
+  double* g_fz = g_fy + domain.owned;
+  double* g_virial = domain.virial.data();
+  double* g_potential = domain.potential.data();
   float* g_f12x = ilp_data_.f12x.data();
   float* g_f12y = ilp_data_.f12y.data();
   float* g_f12z = ilp_data_.f12z.data();
@@ -976,16 +971,16 @@ void ILP_TMD_SW::compute(
   float* g_f12y_ilp_neigh = ilp_data_.f12y_ilp_neigh.data();
   float* g_f12z_ilp_neigh = ilp_data_.f12z_ilp_neigh.data();
 
-  gpu_find_force<<<grid_size, BLOCK_SIZE_FORCE>>>(
+  gpu_find_force<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     ilp_para_,
-    number_of_atoms,
-    box,
+    domain.centers,
+    domain.owned,
+    domain.box,
     NN,
     NL,
     ilp_NN,
     ilp_NL,
-    group_label,
-    type.data(),
+    domain.type.data(),
     x,
     y,
     z,
@@ -1002,9 +997,10 @@ void ILP_TMD_SW::compute(
     g_f12z_ilp_neigh);
   GPU_CHECK_KERNEL
 
-  reduce_force_many_body<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    number_of_atoms,
-    box,
+  reduce_force_many_body<<<owned_grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
+    domain.owned,
+    domain.centers,
+    domain.box,
     NN,
     NL,
     reduce_NL,
@@ -1027,17 +1023,18 @@ void ILP_TMD_SW::compute(
   GPU_CHECK_KERNEL
 
   // step 1: calculate the partial forces
-  gpu_find_force_sw3_partial<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    number_of_atoms,
-    box,
+  gpu_find_force_sw3_partial<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
+    domain.centers,
+    domain.owned,
+    domain.box,
     sw2_para_,
     sw2_data_.NN.data(),
     sw2_data_.NL.data(),
-    type.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + number_of_atoms,
-    position_per_atom.data() + number_of_atoms * 2,
-    potential_per_atom.data(),
+    domain.type.data(),
+    x,
+    y,
+    z,
+    g_potential,
     sw2_data_.f12x.data(),
     sw2_data_.f12y.data(),
     sw2_data_.f12z.data());
@@ -1045,14 +1042,17 @@ void ILP_TMD_SW::compute(
 
   // step 2: calculate force and related quantities
   find_properties_many_body(
-    number_of_atoms,
-    box,
+    domain.owned,
+    domain.box,
     sw2_data_.NN.data(),
     sw2_data_.NL.data(),
     sw2_data_.f12x.data(),
     sw2_data_.f12y.data(),
     sw2_data_.f12z.data(),
-    position_per_atom,
-    force_per_atom,
-    virial_per_atom);
+    domain.position,
+    domain.force,
+    domain.virial,
+    domain.centers,
+    domain.stride,
+    domain.stream);
 }

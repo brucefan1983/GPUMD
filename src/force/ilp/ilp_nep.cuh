@@ -14,8 +14,8 @@
 */
 
 #pragma once
+#include "force/classical.cuh"
 #include "force/nep/nep_neighbor.cuh"
-#include "force/potential.cuh"
 #include "ilp_neighbor.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
@@ -103,7 +103,7 @@ struct ILP_Para {
 
 #define FLT_PTR(m) ((float*)*((uintptr_t*)(m)))
 
-class ILP_NEP : public Potential
+class ILP_NEP : public Classical_Potential
 {
 public:
   struct ParaMB {
@@ -142,16 +142,7 @@ public:
 
   ILP_NEP(FILE*, FILE*, int, int, bool distributed = false);
   virtual ~ILP_NEP(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>& group,
-    const float) override;
+  void compute_domain(const Classical_Domain& domain) override;
 
 protected:
   ILP_Para ilp_para_;
@@ -160,12 +151,7 @@ protected:
 private:
   void resize_workspace(int num_atoms);
   void update_neighbors(
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    const int* layer,
-    const int* sublayer,
-    const int* nep_group);
+    const Classical_Domain& domain, const int* layer, const int* sublayer, const int* nep_group);
   bool distributed_;
   GPU_Vector<ILP_NEP_Status> neighbor_error_;
   int num_nep_ = 0;           // number of NEP file

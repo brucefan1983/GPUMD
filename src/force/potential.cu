@@ -42,10 +42,10 @@ void Classical_Potential::compute(
   GPU_Vector<double>& potential,
   GPU_Vector<double>& force,
   GPU_Vector<double>& virial,
-  const std::vector<Group>&,
+  const std::vector<Group>& group,
   const float)
 {
-  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
+  if (box.is_small_box(check_skin_ ? rc + NEIGHBOR_SKIN : rc)) {
     PRINT_INPUT_ERROR((std::string("Cannot use small box for ") + name_ + ".").c_str());
   }
   if (neighbor_manager_.get_candidate_stride() != static_cast<size_t>(n)) {
@@ -53,7 +53,7 @@ void Classical_Potential::compute(
   }
   neighbor_manager_.update(n, box, position);
   compute_domain(
-    {n, n, n, box, type, position, potential, force, virial, neighbor_manager_, nullptr});
+    {n, n, n, box, type, position, potential, force, virial, neighbor_manager_, nullptr, group});
 }
 
 static __global__ void gpu_find_force_many_body(

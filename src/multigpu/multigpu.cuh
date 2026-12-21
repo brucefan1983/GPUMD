@@ -48,9 +48,11 @@ public:
     GPU_Vector<double> local_spin;
     GPU_Vector<int> local_type;
     GPU_Vector<int> local_id;
+    std::vector<Group> local_group;
     NeighborManager neighbor_manager;
 
-    void sort_atoms(Atom& local, GPU_Vector<int>& order, std::vector<int>* ids = nullptr);
+    void update_labels(const std::vector<Group>& global);
+    void sort_atoms(Atom& local, GPU_Vector<int>& order);
     void copy_properties(const Atom& local, const GPU_Vector<int>& order);
   };
 
@@ -156,7 +158,7 @@ public:
       CHECK(gpuStreamSynchronize(nullptr));
     }
   }
-  void update_partitions(Box& box, double cutoff, bool need_ids, bool reuse);
+  bool update_partitions(Box& box, double cutoff, bool need_ids, bool all_local_rows);
   void
   prepare_auxiliary(Box& box, double cutoff, double radius = 0.0, bool exchange_fields = false);
   void exchange_inner(float* const* field);

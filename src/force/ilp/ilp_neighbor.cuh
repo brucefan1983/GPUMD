@@ -19,7 +19,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #pragma once
-#include "force/neighbor.cuh"
+#include "force/classical.cuh"
 
 constexpr int MAX_TYPE_ILP_NEP = 7;
 constexpr int MAX_ILP_NEIGHBOR_CBN = 3;
@@ -43,7 +43,6 @@ struct ILP_Data {
   ILP_Normal_Para normal;
   GPU_Vector<int> NN, NL, reduce_NL;
   GPU_Vector<int> ilp_NN, ilp_NL, ilp_reverse;
-  NeighborManager manager;
   GPU_Vector<float> f12x, f12y, f12z;
   GPU_Vector<float> f12x_ilp_neigh, f12y_ilp_neigh, f12z_ilp_neigh;
 
@@ -51,8 +50,12 @@ struct ILP_Data {
 
   void set_cutoffs(int i, int j, double normal_rc, double inter_rc, double& rc);
   void initialize(int n, int normal_capacity, double rc, double intra_rc);
-  void grow(int required);
-  void build_reverse(const int* intra_NN, const int* intra_NL, ILP_Neighbor_Status* status);
+  void resize_inter(int slots);
+  void build_reverse(
+    const Classical_Domain& domain,
+    const int* intra_NN,
+    const int* intra_NL,
+    ILP_Neighbor_Status* status);
 
 private:
   double max_normal_rc_ = 0.0;
@@ -65,11 +68,5 @@ struct ILP_Intra_Data {
 
   double intra_cutoff_sq;
   void initialize(ILP_Data& ilp, int n, int normal_capacity, double rc, double intra_rc);
-  void update(
-    ILP_Data& ilp,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    const int* layer,
-    const int* sublayer);
+  void update(ILP_Data& ilp, const Classical_Domain& domain, const int* layer, const int* sublayer);
 };

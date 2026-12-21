@@ -15,7 +15,7 @@
 
 #pragma once
 
-#include "force/potential.cuh"
+#include "force/classical.cuh"
 #include "meam_neighbors.cuh"
 #include "meam_parameters.cuh"
 
@@ -58,7 +58,7 @@ struct MEAM_Data {
   GPU_Vector<MeamEmbeddingGradient> gradients;
 };
 
-class MEAM : public Potential
+class MEAM : public Classical_Potential
 {
 public:
   MEAM(const char* filename, int number_of_types);
@@ -75,6 +75,7 @@ public:
     GPU_Vector<double>& virial,
     const std::vector<Group>&,
     const float) override;
+  void compute_domain(const Classical_Domain& domain) override;
 
 private:
   MEAM_Data meam_data_;

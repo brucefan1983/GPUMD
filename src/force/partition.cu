@@ -56,7 +56,7 @@ static __global__ void copy_owned_properties(
   }
 }
 
-void MultiGPU::Partition::sort_atoms(Atom& local, GPU_Vector<int>& order, std::vector<int>* ids)
+void MultiGPU::Partition::sort_atoms(Atom& local, GPU_Vector<int>& order)
 {
   const int n = num_local;
   if (n > INT_MAX / 9)
@@ -68,12 +68,8 @@ void MultiGPU::Partition::sort_atoms(Atom& local, GPU_Vector<int>& order, std::v
   for (int i = 0; i < n; ++i)
     sorted[i] = std::make_pair(positions[i], i);
   std::sort(sorted.begin(), sorted.end());
-  if (ids)
-    ids->resize(n);
   for (int i = 0; i < n; ++i) {
     positions[sorted[i].second] = i;
-    if (ids)
-      (*ids)[i] = sorted[i].first;
   }
   if (local.number_of_atoms != n) {
     local.number_of_atoms = n;
@@ -122,40 +118,25 @@ void MultiGPU::Partition::copy_properties(const Atom& local, const GPU_Vector<in
   GPU_CHECK_KERNEL
 }
 
-void Force::compute_classical(int p, Box& box)
+void MultiGPU::Partition::update_labels(const std::vector<Group>& global)
 {
-  auto& part = multigpu_->partition(p);
-  const int n = part.num_local;
-  Atom local;
-  GPU_Vector<int> order;
-  std::vector<int> ids;
-  part.sort_atoms(local, order, use_labels_ ? &ids : nullptr);
-  std::vector<Group> groups;
-  if (use_labels_) {
-    const auto& global = multigpu_->groups();
-    groups.resize(global.size());
-    for (size_t m = 0; m < groups.size(); ++m) {
-      auto& g = groups[m];
-      g.number = global[m].number;
-      g.cpu_label.resize(n);
-      for (int i = 0; i < n; ++i)
-        g.cpu_label[i] = global[m].cpu_label[ids[i]];
-      g.label.resize(n);
-      g.label.copy_from_host(g.cpu_label.data());
-    }
+  const int owned = atom.number_of_atoms;
+  std::vector<int> ghosts(num_local - owned);
+  if (!ghosts.empty()) {
+    stream.synchronize();
+    local_id.copy_to_host(ghosts.data(), ghosts.size(), owned);
   }
-  auto& model = p ? classical_[p - 1] : potentials_.front();
-  model->compute(
-    n,
-    box,
-    local.type,
-    local.position_per_atom,
-    local.potential_per_atom,
-    local.force_per_atom,
-    local.virial_per_atom,
-    groups,
-    temperature_);
-  part.copy_properties(local, order);
+  local_group.resize(global.size());
+  for (size_t m = 0; m < global.size(); ++m) {
+    auto& g = local_group[m];
+    g.number = global[m].number;
+    g.cpu_label.reserve(num_local);
+    g.cpu_label = group[m].cpu_label;
+    for (int id : ghosts)
+      g.cpu_label.push_back(global[m].cpu_label[id]);
+    g.label.resize_reuse(num_local);
+    g.label.copy_from_host_async(g.cpu_label.data(), stream.get());
+  }
 }
 
 Partition_Evaluation::Partition_Evaluation(
