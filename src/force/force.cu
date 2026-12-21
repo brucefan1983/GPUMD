@@ -285,7 +285,6 @@ void Force::parse_potential(
 
   const bool dftd3 = run_input.contains("dftd3");
   is_short_range_nep_ = (potentials_.empty() || is_short_range_nep_) && model == "nep" && !dftd3;
-  reuse_neighbors_ = reuse_neighbors_ && (model == "nep" || model == "nep_temperature") && !dftd3;
   potentials_.push_back(std::move(potential));
   if (spin_runtime_ && potentials_.size() != 1) {
     PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
@@ -428,7 +427,7 @@ void Force::initialize_partitions(const Box& box)
   double rc = 0.0;
   for (const auto& potential : potentials_) {
     rc = std::max(rc, potential->partition_cutoff());
-    if (!has_non_nep_ && !spin_runtime_)
+    if (uses_nep_neighbors())
       neighbor_cutoff_ = std::max(neighbor_cutoff_, potential->rc);
   }
   multigpu_->initialize(box, rc);
@@ -454,8 +453,8 @@ void Force::compute_partitions(Box& box)
       GPU_CHECK_KERNEL
     }
   }
-  multigpu.update_partitions(
-    box, neighbor_cutoff_, has_non_nep_ || spin_runtime_, reuse_neighbors_);
+  const bool shared_neighbors = uses_nep_neighbors();
+  multigpu.update_partitions(box, neighbor_cutoff_, !shared_neighbors, shared_neighbors);
   for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
     auto& part = multigpu.partition(p);
     auto& atom = part.atom;

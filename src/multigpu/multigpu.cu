@@ -815,14 +815,14 @@ static __global__ void check_displacement(
 bool MultiGPU::needs_rebuild(const Box& box, double cutoff)
 {
   if (
-    cutoff_at_build_ == 0.0 || cutoff != cutoff_at_build_ || box.pbc_x != box_at_build_.pbc_x ||
+    !partitions_valid_ || cutoff != cutoff_at_build_ || box.pbc_x != box_at_build_.pbc_x ||
     box.pbc_y != box_at_build_.pbc_y || box.pbc_z != box_at_build_.pbc_z)
     return true;
   const bool deformed = !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h);
   BoxDeformation deformation{};
   double limit =
     deformed
-      ? deformation.displacement_limit(box, box_at_build_, cutoff + NEIGHBOR_SKIN, NEIGHBOR_SKIN)
+      ? deformation.displacement_limit(box, box_at_build_, rc_ + NEIGHBOR_SKIN, NEIGHBOR_SKIN)
       : 0.5 * NEIGHBOR_SKIN;
   for (int d = 0; d < 3; ++d)
     limit -= std::numeric_limits<float>::epsilon() *
@@ -869,7 +869,8 @@ void MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool re
     migrate(box);
     if (count > 1)
       classify(box, true);
-    cutoff_at_build_ = reuse ? cutoff : 0.0;
+    partitions_valid_ = reuse;
+    cutoff_at_build_ = cutoff;
     box_at_build_ = box;
     if (reuse && !changed_.size())
       changed_.resize(count);
@@ -980,7 +981,7 @@ void MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool re
 void MultiGPU::prepare_auxiliary(Box& box, double cutoff, double radius, bool exchange_fields)
 {
   const int count = number_of_partitions_;
-  cutoff_at_build_ = 0.0;
+  partitions_valid_ = false;
   radius = std::max(radius, cutoff);
   const double thickness = box.get_volume() / box.get_area(partition_direction_);
   if (!(cutoff > 0.0) || !std::isfinite(radius) || box.is_small_box(radius + NEIGHBOR_SKIN))

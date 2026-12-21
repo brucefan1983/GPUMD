@@ -218,6 +218,7 @@ private:
   double rc_ = 0.0;
   Box box_at_build_{};
   double cutoff_at_build_ = 0.0;
+  bool partitions_valid_ = false;
   GPU_Pinned_Vector<int> changed_;
   Partition partitions_[max_partitions];
   Exchange exchanges_[max_partitions];
