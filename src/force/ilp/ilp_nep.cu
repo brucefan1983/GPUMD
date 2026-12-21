@@ -1663,6 +1663,7 @@ static __global__ void find_partial_force_angular(
   void* h_annmbs,
   const int total_types,
   const int N,
+  const int num_owned,
   const Box box,
   const int* g_NN_angular,
   const int* g_NL_angular,
@@ -1701,6 +1702,8 @@ static __global__ void find_partial_force_angular(
     for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
       int index = i1 * N + n1;
       int n2 = g_NL_angular[n1 + N * i1];
+      if (n1 >= num_owned && n2 >= num_owned)
+        continue;
       double x12double = g_x[n2] - x1;
       double y12double = g_y[n2] - y1;
       double z12double = g_z[n2] - z1;
@@ -2044,6 +2047,7 @@ void ILP_NEP::compute_domain(const Classical_Domain& domain)
     h_annmbs_,
     total_types,
     domain.centers,
+    domain.owned,
     domain.box,
     nep_data_.NN_angular.data(),
     nep_data_.NL_angular.data(),
