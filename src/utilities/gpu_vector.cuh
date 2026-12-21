@@ -47,9 +47,13 @@ public:
   GPU_Vector& operator=(const GPU_Vector&) = delete;
 
   GPU_Vector(GPU_Vector&& other) noexcept
-    : size_(other.size_), data_(other.data_), device_id_(other.device_id_)
+    : size_(other.size_),
+      capacity_(other.capacity_),
+      data_(other.data_),
+      device_id_(other.device_id_)
   {
     other.size_ = 0;
+    other.capacity_ = 0;
     other.data_ = nullptr;
     other.device_id_ = -1;
   }
@@ -59,9 +63,11 @@ public:
     if (this != &other) {
       clear();
       size_ = other.size_;
+      capacity_ = other.capacity_;
       data_ = other.data_;
       device_id_ = other.device_id_;
       other.size_ = 0;
+      other.capacity_ = 0;
       other.data_ = nullptr;
       other.device_id_ = -1;
     }
@@ -78,6 +84,7 @@ public:
       CHECK(gpuGetDevice(&device_id_));
       CHECK(gpuMalloc((void**)&data_, size * sizeof(T)));
       size_ = size;
+      capacity_ = size;
     }
   }
 
@@ -85,6 +92,21 @@ public:
   {
     resize(size);
     fill(value);
+  }
+
+  void resize_reuse(const size_t size)
+  {
+    if (size > capacity_) {
+      const size_t limit = std::numeric_limits<size_t>::max() / sizeof(T);
+      const size_t extra = std::min(capacity_ / 8, limit - capacity_);
+      resize(std::max(size, capacity_ + extra));
+    } else if (size > 0) {
+      int current_device;
+      CHECK(gpuGetDevice(&current_device));
+      if (current_device != device_id_)
+        resize(size);
+    }
+    size_ = size;
   }
 
   void copy_from_host(const T* h_data) { copy_from_host(h_data, size_, 0); }
@@ -177,11 +199,12 @@ public:
 
   size_t size() const { return size_; }
   int device_id() const { return device_id_; }
-  T const* data() const { return data_; }
-  T* data() { return data_; }
+  T const* data() const { return size_ ? data_ : nullptr; }
+  T* data() { return size_ ? data_ : nullptr; }
 
 private:
   size_t size_ = 0;
+  size_t capacity_ = 0;
   T* data_ = nullptr;
   int device_id_ = -1;
 
@@ -198,6 +221,7 @@ private:
       data_ = nullptr;
     }
     size_ = 0;
+    capacity_ = 0;
     device_id_ = -1;
   }
 

@@ -518,20 +518,20 @@ static void resize_owned(MultiGPU::Partition& part, int n)
   auto& atom = part.atom;
   if (atom.number_of_atoms != n) {
     atom.number_of_atoms = n;
-    part.global_id.resize(n);
-    atom.type.resize(n);
-    atom.mass.resize(n);
-    atom.charge.resize(n);
-    atom.position_per_atom.resize(3 * n);
-    atom.velocity_per_atom.resize(3 * n);
-    atom.position_image.resize(3 * n);
-    atom.potential_per_atom.resize(n);
-    atom.force_per_atom.resize(3 * n);
-    atom.virial_per_atom.resize(9 * n);
+    part.global_id.resize_reuse(n);
+    atom.type.resize_reuse(n);
+    atom.mass.resize_reuse(n);
+    atom.charge.resize_reuse(n);
+    atom.position_per_atom.resize_reuse(3 * n);
+    atom.velocity_per_atom.resize_reuse(3 * n);
+    atom.position_image.resize_reuse(3 * n);
+    atom.potential_per_atom.resize_reuse(n);
+    atom.force_per_atom.resize_reuse(3 * n);
+    atom.virial_per_atom.resize_reuse(9 * n);
     if (atom.has_spin) {
-      atom.spin_per_atom.resize(3 * n);
-      atom.spin_velocity_per_atom.resize(3 * n);
-      atom.mforce_per_atom.resize(3 * n);
+      atom.spin_per_atom.resize_reuse(3 * n);
+      atom.spin_velocity_per_atom.resize_reuse(3 * n);
+      atom.mforce_per_atom.resize_reuse(3 * n);
     }
   }
 }
@@ -592,8 +592,8 @@ void MultiGPU::update_metadata(const bool* changed)
       auto& g = part.group[m];
       g.cpu_label.swap(labels[p][m]);
       g.update();
-      g.label.resize(g.cpu_label.size());
-      g.contents.resize(g.cpu_contents.size());
+      g.label.resize_reuse(g.cpu_label.size());
+      g.contents.resize_reuse(g.cpu_contents.size());
       g.label.copy_from_host_async(g.cpu_label.data(), part.stream.get());
       g.size.copy_from_host_async(g.cpu_size.data(), part.stream.get());
       g.size_sum.copy_from_host_async(g.cpu_size_sum.data(), part.stream.get());
@@ -777,13 +777,14 @@ static void resize_local(MultiGPU::Partition& part, bool need_ids)
   if (n > INT_MAX / 3)
     PRINT_INPUT_ERROR("Too many local and ghost atoms.");
   if (part.local_type.size() != n) {
-    part.local_type.resize(n);
-    part.local_position.resize(3 * n);
+    part.local_type.resize_reuse(n);
+    part.local_position.resize_reuse(3 * n);
     if (part.atom.has_spin)
-      part.local_spin.resize(3 * n);
+      part.local_spin.resize_reuse(3 * n);
   }
-  if (need_ids && part.local_id.size() != n)
-    part.local_id.resize(n);
+  const size_t ids = need_ids ? n : 0;
+  if (part.local_id.size() != ids)
+    part.local_id.resize_reuse(ids);
 }
 
 void MultiGPU::update_ghosts(Box& box, double cutoff, bool need_ids)
@@ -860,10 +861,10 @@ void MultiGPU::update_ghosts(Box& box, double cutoff, bool need_ids)
         }
       }
     }
+    resize_local(part, need_ids);
     if (part.num_local == 0) {
       continue;
     }
-    resize_local(part, need_ids);
     const auto stream = part.stream.get();
     assemble_atoms<<<(part.num_local - 1) / 128 + 1, 128, 0, stream>>>(
       n,
@@ -901,8 +902,10 @@ void MultiGPU::prepare_auxiliary(Box& box, double cutoff, double radius, bool ex
   for (int p = 0; p < count; ++p) {
     auto& part = partition(p);
     part.num_local = part.num_centers = part.atom.number_of_atoms;
-    if (!part.num_local)
+    if (!part.num_local) {
+      resize_local(part, false);
       continue;
+    }
     std::vector<int> ids = part.cpu_global_id;
     std::vector<int> outer;
     const double center = 0.5 * (sample.lower[p] + sample.upper[p]);
@@ -1050,7 +1053,7 @@ void MultiGPU::prepare_images()
     gpu_detail::Device_Guard guard(device_id(p));
     if (atom.number_of_atoms) {
       atom.position_image.fill(0);
-      atom.unwrapped_position.resize(atom.position_per_atom.size());
+      atom.unwrapped_position.resize_reuse(atom.position_per_atom.size());
       atom.unwrapped_position.copy_from_device(atom.position_per_atom.data());
     }
   }
@@ -1072,7 +1075,7 @@ void MultiGPU::update_unwrapped_position(const Box& box)
     gpu_detail::Device_Guard guard(device_id(p));
     const size_t size = atom.position_per_atom.size();
     if (atom.unwrapped_position.size() != size)
-      atom.unwrapped_position.resize(size);
+      atom.unwrapped_position.resize_reuse(size);
     if (size)
       atom.update_unwrapped_position(box);
   }

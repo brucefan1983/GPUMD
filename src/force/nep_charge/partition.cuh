@@ -82,9 +82,9 @@ public:
       gpu_detail::Device_Guard guard(part.device_id);
       if (publish && has_charge) {
         if (atom.model_charge.size() != size_t(n))
-          atom.model_charge.resize(n);
+          atom.model_charge.resize_reuse(n);
         if (model.need_bec_ && atom.model_bec.size() != size_t(9) * n)
-          atom.model_bec.resize(size_t(9) * n);
+          atom.model_bec.resize_reuse(size_t(9) * n);
       }
       if (!n)
         continue;
