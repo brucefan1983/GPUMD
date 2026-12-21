@@ -5,47 +5,6 @@
 #include "utilities/error.cuh"
 #include <utility>
 
-static __global__ void copy_owned_properties(
-  int n,
-  int local,
-  const double* potential,
-  const double* force,
-  const double* virial,
-  const double* mforce,
-  double* owned_potential,
-  double* owned_force,
-  double* owned_virial,
-  double* owned_mforce)
-{
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < n) {
-    owned_potential[i] = potential[i];
-    for (int d = 0; d < 3; ++d) {
-      owned_force[i + d * n] = force[i + d * local];
-      owned_mforce[i + d * n] = mforce[i + d * local];
-    }
-    for (int d = 0; d < 9; ++d)
-      owned_virial[i + d * n] = virial[i + d * local];
-  }
-}
-
-void MultiGPU::Partition::copy_properties(const Atom& local)
-{
-  const int owned = atom.number_of_atoms;
-  copy_owned_properties<<<(owned - 1) / 128 + 1, 128>>>(
-    owned,
-    num_local,
-    local.potential_per_atom.data(),
-    local.force_per_atom.data(),
-    local.virial_per_atom.data(),
-    local.mforce_per_atom.data(),
-    atom.potential_per_atom.data(),
-    atom.force_per_atom.data(),
-    atom.virial_per_atom.data(),
-    atom.mforce_per_atom.data());
-  GPU_CHECK_KERNEL
-}
-
 void MultiGPU::Partition::update_labels(const std::vector<Group>& global)
 {
   const int owned = atom.number_of_atoms;

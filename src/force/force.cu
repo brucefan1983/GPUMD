@@ -463,7 +463,7 @@ void Force::compute_partitions(Box& box)
                       : nullptr;
   const bool use_neighbors = !molecular || molecular->use_neighbor_list(box);
   const bool rebuilt = multigpu.update_partitions(
-    box, use_neighbors ? neighbor_cutoff_ : 0.0, has_non_nep_, all_local_rows_ || spin_runtime_);
+    box, use_neighbors ? neighbor_cutoff_ : 0.0, has_non_nep_, all_local_rows_);
   if (spin_runtime_) {
     spin_runtime_->compute_partitions(*potentials_.front(), multigpu, box);
     multigpu.synchronize();

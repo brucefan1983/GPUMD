@@ -38,10 +38,6 @@ public:
 
 private:
   void check_command(const std::vector<std::string>& tokens) const;
-  struct Domain {
-    std::unique_ptr<Potential> model;
-    Atom atom;
-  };
-  std::vector<Domain> domains_;
+  std::vector<std::unique_ptr<Potential>> domains_;
   std::vector<int> types_;
 };

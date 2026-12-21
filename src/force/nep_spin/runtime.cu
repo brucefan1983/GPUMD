@@ -28,7 +28,6 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/nep_io/nep_spin_model_file.cuh"
 #include "utilities/run_input.cuh"
-#include <climits>
 #include <cmath>
 #include <fstream>
 
@@ -117,7 +116,7 @@ Spin_Runtime::create_potential(const std::vector<std::string>& tokens, int atoms
     domains_.resize(devices->number_of_partitions());
     for (int p = 1; p < devices->number_of_partitions(); ++p) {
       gpu_detail::Device_Guard guard(devices->device_id(p));
-      domains_[p].model = std::make_unique<NEP_Spin>(file, 0, false);
+      domains_[p] = std::make_unique<NEP_Spin>(file, 0, false);
     }
   }
   types_ = potential->spin_types();
@@ -164,37 +163,25 @@ void Spin_Runtime::compute_partitions(Potential& potential, MultiGPU& devices, B
   for (int p = 0; p < devices.number_of_partitions(); ++p) {
     auto& part = devices.partition(p);
     gpu_detail::Device_Guard guard(part.device_id);
-    if (part.atom.number_of_atoms) {
-      auto& domain = domains_[p];
-      auto& model = p ? static_cast<NEP_Spin&>(*domain.model) : primary;
-      auto& local = domain.atom;
-      const int n = part.num_local;
-      if (n > INT_MAX / 9)
-        PRINT_INPUT_ERROR("Too many local and ghost atoms.");
-      if (local.number_of_atoms != n) {
-        local.number_of_atoms = n;
-        local.potential_per_atom.resize_reuse(n);
-        local.force_per_atom.resize_reuse(3 * n);
-        local.virial_per_atom.resize_reuse(9 * n);
-        local.mforce_per_atom.resize_reuse(3 * n);
-      }
+    auto& atom = part.atom;
+    if (atom.number_of_atoms) {
+      auto& model = p ? static_cast<NEP_Spin&>(*domains_[p]) : primary;
       part.stream.synchronize();
       clear_force_properties(
-        n, local.potential_per_atom, local.force_per_atom, local.virial_per_atom);
-      local.mforce_per_atom.fill(0.0);
+        atom.number_of_atoms, atom.potential_per_atom, atom.force_per_atom, atom.virial_per_atom);
+      atom.mforce_per_atom.fill(0.0);
       model.compute(
-        n,
+        part.num_centers,
         box,
         part.local_type,
         part.local_position,
         part.local_spin,
-        local.potential_per_atom,
-        local.force_per_atom,
-        local.virial_per_atom,
-        local.mforce_per_atom,
+        atom.potential_per_atom,
+        atom.force_per_atom,
+        atom.virial_per_atom,
+        atom.mforce_per_atom,
         &part.neighbor_manager);
-      part.copy_properties(local);
     }
-    primary.save_force_snapshot(part.atom, p);
+    primary.save_force_snapshot(atom, p);
   }
 }

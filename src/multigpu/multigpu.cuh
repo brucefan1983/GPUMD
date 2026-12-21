@@ -52,7 +52,6 @@ public:
     NeighborManager neighbor_manager;
 
     void update_labels(const std::vector<Group>& global);
-    void copy_properties(const Atom& local);
   };
 
   ~MultiGPU();
