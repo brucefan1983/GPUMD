@@ -193,6 +193,7 @@ void MultiGPU::configure(
 #endif
   }
   if (distributed()) {
+    host_thermo_.resize(8 * partitions);
     thermo.resize(12, 0.0);
     CHECK(gpuStreamSynchronize(nullptr));
   } else {
@@ -723,6 +724,17 @@ struct GhostLayout {
   size_t metadata;
 };
 
+static __device__ void pack_ghost_values(
+  int n, int i, size_t slot, const double* position, const double* spin, double* values)
+{
+  const size_t offset = slot * (spin ? 6 : 3);
+  for (int d = 0; d < 3; ++d) {
+    values[offset + d] = position[i + d * n];
+    if (spin)
+      values[offset + d + 3] = spin[i + d * n];
+  }
+}
+
 static __global__ void pack_ghosts(
   int size,
   int n,
@@ -732,22 +744,18 @@ static __global__ void pack_ghosts(
   const double* position,
   const double* spin,
   GhostLayout layout,
+  int* send_index,
   double* values,
   int* metadata)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < size) {
     const int j = order[i];
-    if (layout.metadata) {
-      metadata[layout.metadata * i] = type[j];
-      if (layout.metadata == 2)
-        metadata[layout.metadata * i + 1] = id[j];
-    }
-    for (int d = 0; d < 3; ++d) {
-      values[layout.values * i + d] = position[j + d * n];
-      if (spin)
-        values[layout.values * i + d + 3] = spin[j + d * n];
-    }
+    send_index[j] = i;
+    metadata[layout.metadata * i] = type[j];
+    if (layout.metadata == 2)
+      metadata[layout.metadata * i + 1] = id[j];
+    pack_ghost_values(n, j, i, position, spin, values);
   }
 }
 
@@ -799,14 +807,17 @@ static void resize_local(MultiGPU::Partition& part, bool need_ids)
     part.local_id.resize_reuse(ids);
 }
 
-static __global__ void check_displacement(
+static __global__ void check_displacement_and_pack(
   int n,
   Box box,
   BoxDeformation deformation,
   bool deformed,
   double limit_squared,
-  const double* position,
+  const double* __restrict__ position,
   const double* reference,
+  const int* send_index,
+  const double* spin,
+  double* values,
   int* changed)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -817,6 +828,8 @@ static __global__ void check_displacement(
   double dx = position[i] - reference[i];
   double dy = position[j] - reference[j];
   double dz = position[k] - reference[k];
+  if (send_index && send_index[i] >= 0)
+    pack_ghost_values(n, i, send_index[i], position, spin, values);
   if (deformed)
     deformation.subtract(reference[i], reference[j], reference[k], dx, dy, dz);
   apply_mic(box, dx, dy, dz);
@@ -850,7 +863,7 @@ bool MultiGPU::needs_rebuild(const Box& box, double cutoff)
       continue;
     gpu_detail::Device_Guard guard(part.device_id);
     const auto stream = part.stream.get();
-    check_displacement<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+    check_displacement_and_pack<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
       n,
       box,
       deformation,
@@ -858,6 +871,9 @@ bool MultiGPU::needs_rebuild(const Box& box, double cutoff)
       limit * limit,
       part.atom.position_per_atom.data(),
       data.reference.data(),
+      data.starts[4] ? data.bucket.data() : nullptr,
+      part.atom.spin_per_atom.data(),
+      data.send_values.data(),
       data.changed.data());
     GPU_CHECK_KERNEL
     data.changed.copy_to_host_async(changed_.data() + p, stream);
@@ -889,7 +905,7 @@ bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool al
     if (reuse && !changed_.size())
       changed_.resize(count);
   }
-  if (count > 1) {
+  if (rebuild && count > 1) {
     for (int p = 0; p < count; ++p) {
       auto& part = partitions_[p];
       auto& data = exchanges_[p];
@@ -900,10 +916,8 @@ bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool al
       gpu_detail::Device_Guard guard(part.device_id);
       const auto stream = part.stream.get();
       const int n = part.atom.number_of_atoms;
-      if (rebuild) {
-        prepare_indices(data, n, 4, false, stream);
-        ensure_capacity(data.send_metadata, layout.metadata * outgoing);
-      }
+      prepare_indices(data, n, 4, false, stream);
+      ensure_capacity(data.send_metadata, layout.metadata * outgoing);
       ensure_capacity(data.send_values, layout.values * outgoing);
       pack_ghosts<<<(outgoing - 1) / 128 + 1, 128, 0, stream>>>(
         outgoing,
@@ -914,6 +928,7 @@ bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool al
         part.atom.position_per_atom.data(),
         part.atom.spin_per_atom.data(),
         layout,
+        data.bucket.data(),
         data.send_values.data(),
         data.send_metadata.data());
       GPU_CHECK_KERNEL
@@ -1136,6 +1151,8 @@ void MultiGPU::find_thermo(
       virial ? virial[p] : atom.virial_per_atom,
       local_thermo(p),
       stream(p));
+    if (distributed())
+      part.thermo.copy_to_host_async(host_thermo_.data() + 8 * p, 8, stream(p));
   }
   if (!distributed())
     return;
@@ -1144,12 +1161,9 @@ void MultiGPU::find_thermo(
     auto& part = partitions_[p];
     if (!part.atom.number_of_atoms)
       continue;
-    gpu_detail::Device_Guard guard(device_id(p));
     part.stream.synchronize();
-    double local[8];
-    part.thermo.copy_to_host(local, 8);
     for (int i = 0; i < 8; ++i)
-      total[i] += local[i];
+      total[i] += host_thermo_[8 * p + i];
   }
   gpu_detail::Device_Guard guard(0);
   thermo.copy_from_host(total, 8);

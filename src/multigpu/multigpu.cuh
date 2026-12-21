@@ -214,6 +214,7 @@ private:
   double cutoff_at_build_ = 0.0;
   bool partitions_valid_ = false;
   GPU_Pinned_Vector<int> changed_;
+  GPU_Pinned_Vector<double> host_thermo_;
   Partition partitions_[max_partitions];
   Exchange exchanges_[max_partitions];
   bool peer_access_[max_partitions][max_partitions] = {};

@@ -606,8 +606,6 @@ void Measure::post_integrate1(
 {
   for (auto& action : actions_) {
     action->post_integrate1(step, time_step, integrate, group, atom, box, force);
-    if (multigpu_)
-      multigpu_->synchronize();
   }
 }
 
@@ -623,8 +621,6 @@ void Measure::pre_force(
 {
   for (auto& action : actions_) {
     action->pre_force(number_of_steps, step, time_step, integrate, group, atom, box, force);
-    if (multigpu_)
-      multigpu_->synchronize();
   }
 }
 
