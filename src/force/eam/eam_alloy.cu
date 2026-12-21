@@ -20,7 +20,6 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "eam_alloy.cuh"
-#include "force/neighbor.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
@@ -121,6 +120,7 @@ __device__ inline void pair_value_and_deriv(
 }
 
 EAMAlloy::EAMAlloy(const char* filename, const int number_of_atoms)
+  : Classical_Potential("EAM-alloy")
 {
   initialize_eamalloy(filename);
 
@@ -280,6 +280,8 @@ EAMAlloy::~EAMAlloy() = default;
 
 static __global__ void find_force_eam_step1(
   const int N,
+  const int num_owned,
+  const size_t candidate_stride,
   const Box box,
   const int* __restrict__ g_NN_global,
   const int* __restrict__ g_NL_global,
@@ -313,7 +315,7 @@ static __global__ void find_force_eam_step1(
     float pe_local = 0.0f;
 
     for (int i1 = 0; i1 < NN; ++i1) {
-      int n2 = g_NL_global[n1 + static_cast<size_t>(N) * i1];
+      int n2 = g_NL_global[n1 + candidate_stride * i1];
       float x12 = g_x[n2] - x1;
       float y12 = g_y[n2] - y1;
       float z12 = g_z[n2] - z1;
@@ -353,13 +355,15 @@ static __global__ void find_force_eam_step1(
     if (rho > rhomax) {
       F_val += fp_local * (rho - rhomax);
     }
-    g_pe[n1] += pe_local + F_val;
+    if (n1 < num_owned)
+      g_pe[n1] += pe_local + F_val;
     d_F_rho_i[n1] = fp_local;
   }
 }
 
 static __global__ void find_force_eam_step2(
   const int N,
+  const size_t candidate_stride,
   const Box box,
   const int* __restrict__ g_NN,
   const int* __restrict__ g_NL,
@@ -395,7 +399,7 @@ static __global__ void find_force_eam_step2(
     float vxy = 0.0f, vxz = 0.0f, vyz = 0.0f;
 
     for (int i1 = 0; i1 < NN; ++i1) {
-      int n2 = g_NL[n1 + static_cast<size_t>(N) * i1];
+      int n2 = g_NL[n1 + candidate_stride * i1];
       float xij = g_x[n2] - x1;
       float yij = g_y[n2] - y1;
       float zij = g_z[n2] - z1;
@@ -459,42 +463,31 @@ static __global__ void find_force_eam_step2(
 }
 
 // Force evaluation wrapper
-void EAMAlloy::compute(
-  const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>&,
-  const float)
+void EAMAlloy::compute_domain(const Classical_Domain& domain)
 {
-  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
-
-  if (box.is_small_box(eam_data_.rc + NEIGHBOR_SKIN)) {
-    PRINT_INPUT_ERROR("Cannot use small box for EAM-alloy.");
+  const size_t stride = domain.stride;
+  const size_t owned = domain.owned;
+  const int grid1 = (domain.centers - 1) / BLOCK_SIZE_FORCE + 1;
+  const int grid2 = (domain.owned - 1) / BLOCK_SIZE_FORCE + 1;
+  if (eam_data_.d_F_rho_i_g.size() != static_cast<size_t>(domain.centers)) {
+    eam_data_.d_F_rho_i_g.resize_reuse(domain.centers);
   }
-  if (eam_data_.d_F_rho_i_g.size() != static_cast<size_t>(number_of_atoms)) {
-    neighbor_manager_.initialize_auto(rc, number_of_atoms);
-    eam_data_.d_F_rho_i_g.resize(number_of_atoms);
-  }
-  neighbor_manager_.update(number_of_atoms, box, position_per_atom);
 
-  const GPU_Vector<int>& NN = neighbor_manager_.get_candidate_NN();
-  const GPU_Vector<int>& NL = neighbor_manager_.get_candidate_NL();
+  const GPU_Vector<int>& NN = domain.neighbors.get_candidate_NN();
+  const GPU_Vector<int>& NL = domain.neighbors.get_candidate_NL();
 
   const float4* F_rho_coef = eam_data_.F_rho_g.data();
   const float4* rho_r_coef = eam_data_.rho_r_g.data();
   const float4* phi_r_coef = eam_data_.phi_r_g.data();
 
-  eam_data_.d_F_rho_i_g.fill(0.0f);
-  find_force_eam_step1<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    number_of_atoms,
-    box,
+  find_force_eam_step1<<<grid1, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
+    domain.centers,
+    domain.owned,
+    domain.neighbors.get_candidate_stride(),
+    domain.box,
     NN.data(),
     NL.data(),
-    type.data(),
+    domain.type.data(),
     eam_data_.nr,
     eam_data_.nrho,
     eam_data_.Nelements,
@@ -507,18 +500,19 @@ void EAMAlloy::compute(
     rho_r_coef,
     phi_r_coef,
     eam_data_.d_F_rho_i_g.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + number_of_atoms,
-    position_per_atom.data() + number_of_atoms * 2,
-    potential_per_atom.data());
+    domain.position.data(),
+    domain.position.data() + stride,
+    domain.position.data() + 2 * stride,
+    domain.potential.data());
   GPU_CHECK_KERNEL
 
-  find_force_eam_step2<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    number_of_atoms,
-    box,
+  find_force_eam_step2<<<grid2, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
+    domain.owned,
+    domain.neighbors.get_candidate_stride(),
+    domain.box,
     NN.data(),
     NL.data(),
-    type.data(),
+    domain.type.data(),
     eam_data_.nr,
     eam_data_.Nelements,
     eam_data_.rc,
@@ -527,12 +521,12 @@ void EAMAlloy::compute(
     rho_r_coef,
     phi_r_coef,
     eam_data_.d_F_rho_i_g.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + number_of_atoms,
-    position_per_atom.data() + number_of_atoms * 2,
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + 2 * number_of_atoms,
-    virial_per_atom.data());
+    domain.position.data(),
+    domain.position.data() + stride,
+    domain.position.data() + 2 * stride,
+    domain.force.data(),
+    domain.force.data() + owned,
+    domain.force.data() + 2 * owned,
+    domain.virial.data());
   GPU_CHECK_KERNEL
 }

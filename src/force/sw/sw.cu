@@ -61,7 +61,7 @@ static bool are_params_consistent(const double a, const double b, const double t
   return std::fabs(a - b) <= tol * scale;
 }
 
-SW::SW(FILE* fid, int num_of_types, const int num_atoms)
+SW::SW(FILE* fid, int num_of_types, const int num_atoms) : Classical_Potential("SW")
 {
   if (num_of_types < 1) {
     PRINT_INPUT_ERROR("Number of types for SW potential must be >= 1.");
@@ -331,6 +331,7 @@ static __device__ void find_p2_and_f2(
 // find the partial forces dU_i/dr_ij
 static __global__ void gpu_find_force_sw_partial(
   const size_t number_of_particles,
+  const int num_owned,
   const Box box,
   const int num_types,
   const double* __restrict__ pair_params,
@@ -455,56 +456,46 @@ static __global__ void gpu_find_force_sw_partial(
       g_f12y[index] = f12y;
       g_f12z[index] = f12z;
     }
-    g_potential[n1] += potential_energy;
+    if (n1 < num_owned) {
+      g_potential[n1] += potential_energy;
+    }
   }
 }
 
 // Find force and related quantities for the SW potential (A wrapper)
-void SW::compute(
-  const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>&,
-  const float)
+void SW::compute_domain(const Classical_Domain& domain)
 {
-  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
-    PRINT_INPUT_ERROR("Cannot use small box for SW.");
+  const size_t centers = domain.centers;
+  const size_t stride = domain.stride;
+  if (NN_.size() != centers) {
+    NN_.resize_reuse(centers);
   }
-  const size_t stride = number_of_atoms;
-  if (NN_.size() != stride) {
-    neighbor_manager_.initialize_auto(rc, number_of_atoms);
-    NN_.resize(stride);
-  }
-  neighbor_manager_.update(number_of_atoms, box, position_per_atom);
-
-  const size_t slots = neighbor_manager_.get_candidate_NL().size();
+  const size_t slots = domain.slots();
   if (NL_.size() != slots) {
-    NL_.resize(slots);
-    f12x_.resize(slots);
-    f12y_.resize(slots);
-    f12z_.resize(slots);
+    NL_.resize_reuse(slots);
+    f12x_.resize_reuse(slots);
+    f12y_.resize_reuse(slots);
+    f12z_.resize_reuse(slots);
   }
-  neighbor_manager_.find_local_neighbor(number_of_atoms, rc, box, position_per_atom, NN_, NL_);
+  domain.neighbors.find_local_neighbor(
+    domain.centers, rc, domain.box, domain.position, NN_, NL_, domain.stream);
 
   // step 1: calculate the partial forces
-  const int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
-  gpu_find_force_sw_partial<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    stride,
-    box,
+  const int grid_size = (domain.centers - 1) / BLOCK_SIZE_FORCE + 1;
+  gpu_find_force_sw_partial<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
+    centers,
+    domain.owned,
+    domain.box,
     num_types_,
     pair_params_.data(),
     triplet_params_.data(),
     NN_.data(),
     NL_.data(),
-    type.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + stride,
-    position_per_atom.data() + 2 * stride,
-    potential_per_atom.data(),
+    domain.type.data(),
+    domain.position.data(),
+    domain.position.data() + stride,
+    domain.position.data() + 2 * stride,
+    domain.potential.data(),
     f12x_.data(),
     f12y_.data(),
     f12z_.data());
@@ -512,14 +503,17 @@ void SW::compute(
 
   // step 2: calculate force and related quantities
   find_properties_many_body(
-    number_of_atoms,
-    box,
+    domain.owned,
+    domain.box,
     NN_.data(),
     NL_.data(),
     f12x_.data(),
     f12y_.data(),
     f12z_.data(),
-    position_per_atom,
-    force_per_atom,
-    virial_per_atom);
+    domain.position,
+    domain.force,
+    domain.virial,
+    centers,
+    stride,
+    domain.stream);
 }

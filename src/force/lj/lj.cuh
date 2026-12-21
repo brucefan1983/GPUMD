@@ -14,8 +14,7 @@
 */
 
 #pragma once
-#include "force/neighbor.cuh"
-#include "force/potential.cuh"
+#include "force/classical.cuh"
 #include <stdio.h>
 #include <vector>
 
@@ -28,23 +27,13 @@ struct LJ_Para {
   float cutoff_square[MAX_TYPE][MAX_TYPE];
 };
 
-class LJ : public Potential
+class LJ : public Classical_Potential
 {
 public:
   LJ(FILE*, int, int);
   virtual ~LJ(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
+  void compute_domain(const Classical_Domain& domain) override;
 
 protected:
   LJ_Para lj_para_;
-  NeighborManager neighbor_manager_;
 };

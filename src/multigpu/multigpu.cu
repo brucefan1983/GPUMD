@@ -951,6 +951,7 @@ void MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool re
       continue;
     }
     const auto stream = part.stream.get();
+    int* local_id = need_ids && rebuild ? part.local_id.data() : nullptr;
     assemble_atoms<<<(part.num_local - 1) / 128 + 1, 128, 0, stream>>>(
       n,
       part.num_local,
@@ -961,7 +962,7 @@ void MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool re
       part.atom.spin_per_atom.data(),
       data.receive_spin.data(),
       part.local_spin.data(),
-      need_ids ? part.local_id.data() : nullptr,
+      local_id,
       part.local_type.data(),
       part.local_position.data());
     GPU_CHECK_KERNEL
@@ -974,7 +975,7 @@ void MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool re
     }
     if (rebuild && cutoff > 0.0)
       part.neighbor_manager.build(
-        part.num_local, part.num_centers, cutoff, box, part.local_position, stream);
+        part.num_local, part.num_centers, cutoff, box, part.local_position, stream, local_id);
   }
 }
 

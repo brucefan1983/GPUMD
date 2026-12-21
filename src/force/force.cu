@@ -27,6 +27,7 @@ Major contributors:
 #include "force/nnap/nnap.cuh"
 #endif
 #include "force.cuh"
+#include "force/classical.cuh"
 #include "force/eam/adp.cuh"
 #include "force/eam/eam.cuh"
 #include "force/eam/eam_alloy.cuh"
@@ -427,7 +428,7 @@ void Force::initialize_partitions(const Box& box)
   double rc = 0.0;
   for (const auto& potential : potentials_) {
     rc = std::max(rc, potential->partition_cutoff());
-    if (uses_nep_neighbors())
+    if (uses_nep_neighbors() || dynamic_cast<Classical_Potential*>(potential.get()))
       neighbor_cutoff_ = std::max(neighbor_cutoff_, potential->rc);
   }
   multigpu_->initialize(box, rc);
@@ -453,8 +454,7 @@ void Force::compute_partitions(Box& box)
       GPU_CHECK_KERNEL
     }
   }
-  const bool shared_neighbors = uses_nep_neighbors();
-  multigpu.update_partitions(box, neighbor_cutoff_, !shared_neighbors, shared_neighbors);
+  multigpu.update_partitions(box, neighbor_cutoff_, !uses_nep_neighbors(), neighbor_cutoff_ > 0.0);
   for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
     auto& part = multigpu.partition(p);
     auto& atom = part.atom;
@@ -462,9 +462,14 @@ void Force::compute_partitions(Box& box)
       continue;
     }
     gpu_detail::Device_Guard guard(part.device_id);
+    Classical_Potential* classical = nullptr;
     if (!classical_.empty()) {
-      compute_classical(p, box);
-      continue;
+      auto& model = p ? classical_[p - 1] : potentials_.front();
+      classical = dynamic_cast<Classical_Potential*>(model.get());
+      if (!classical) {
+        compute_classical(p, box);
+        continue;
+      }
     }
     clear_force_properties(
       atom.number_of_atoms,
@@ -472,6 +477,20 @@ void Force::compute_partitions(Box& box)
       atom.force_per_atom,
       atom.virial_per_atom,
       part.stream.get());
+    if (classical) {
+      classical->compute_domain(
+        {atom.number_of_atoms,
+         part.num_centers,
+         part.num_local,
+         box,
+         part.local_type,
+         part.local_position,
+         atom.potential_per_atom,
+         atom.force_per_atom,
+         atom.virial_per_atom,
+         part.neighbor_manager,
+         part.stream.get()});
+    }
   }
   if (has_non_nep_ && classical_.empty()) {
     multigpu.synchronize();

@@ -21,11 +21,12 @@ Major contributors:
   Hekai Bu: Binary search for reverse neighbors in the single-precision force kernel.
 ------------------------------------------------------------------------------*/
 
-#include "potential.cuh"
+#include "classical.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #define BLOCK_SIZE_FORCE 64
 #include <cstring>
+#include <string>
 #include <thrust/execution_policy.h>
 #include <thrust/scan.h>
 
@@ -33,8 +34,31 @@ Potential::Potential(void) { rc = 0.0; }
 
 Potential::~Potential() = default;
 
+void Classical_Potential::compute(
+  int n,
+  Box& box,
+  const GPU_Vector<int>& type,
+  const GPU_Vector<double>& position,
+  GPU_Vector<double>& potential,
+  GPU_Vector<double>& force,
+  GPU_Vector<double>& virial,
+  const std::vector<Group>&,
+  const float)
+{
+  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
+    PRINT_INPUT_ERROR((std::string("Cannot use small box for ") + name_ + ".").c_str());
+  }
+  if (neighbor_manager_.get_candidate_stride() != static_cast<size_t>(n)) {
+    neighbor_manager_.initialize_auto(rc, n);
+  }
+  neighbor_manager_.update(n, box, position);
+  compute_domain(
+    {n, n, n, box, type, position, potential, force, virial, neighbor_manager_, nullptr});
+}
+
 static __global__ void gpu_find_force_many_body(
   const size_t number_of_particles,
+  const size_t center_stride,
   const Box box,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
@@ -70,7 +94,7 @@ static __global__ void gpu_find_force_many_body(
     double z1 = g_z[n1];
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      size_t index = i1 * number_of_particles + n1;
+      size_t index = i1 * center_stride + n1;
       int n2 = g_neighbor_list[index];
       int neighbor_number_2 = g_neighbor_number[n2];
 
@@ -84,12 +108,12 @@ static __global__ void gpu_find_force_many_body(
       double f12z = g_f12z[index];
       int offset = 0;
       for (int k = 0; k < neighbor_number_2; ++k) {
-        if (n1 == g_neighbor_list[n2 + number_of_particles * k]) {
+        if (n1 == g_neighbor_list[n2 + center_stride * k]) {
           offset = k;
           break;
         }
       }
-      index = offset * number_of_particles + n2;
+      index = offset * center_stride + n2;
       double f21x = g_f12x[index];
       double f21y = g_f12y[index];
       double f21z = g_f12z[index];
@@ -140,13 +164,20 @@ void Potential::find_properties_many_body(
   const double* f12z,
   const GPU_Vector<double>& position_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+  GPU_Vector<double>& virial_per_atom,
+  size_t center_stride,
+  size_t position_stride,
+  gpuStream_t stream)
 {
   const size_t stride = number_of_atoms;
+  if (position_stride == 0) {
+    position_stride = stride;
+  }
   int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 
-  gpu_find_force_many_body<<<grid_size, BLOCK_SIZE_FORCE>>>(
+  gpu_find_force_many_body<<<grid_size, BLOCK_SIZE_FORCE, 0, stream>>>(
     stride,
+    center_stride == 0 ? stride : center_stride,
     box,
     NN,
     NL,
@@ -154,8 +185,8 @@ void Potential::find_properties_many_body(
     f12y,
     f12z,
     position_per_atom.data(),
-    position_per_atom.data() + stride,
-    position_per_atom.data() + 2 * stride,
+    position_per_atom.data() + position_stride,
+    position_per_atom.data() + 2 * position_stride,
     force_per_atom.data(),
     force_per_atom.data() + stride,
     force_per_atom.data() + 2 * stride,

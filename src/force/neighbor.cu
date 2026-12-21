@@ -380,7 +380,8 @@ static void build_neighbor_list(
   GPU_Vector<int>& NL,
   int* required_capacity,
   bool include_cutoff,
-  gpuStream_t stream)
+  gpuStream_t stream,
+  const int* global_id = nullptr)
 {
   const int max_slots = get_neighbor_sort_limit();
   int MN = get_sort_capacity(num_centers, NN, NL, max_slots);
@@ -460,8 +461,13 @@ static void build_neighbor_list(
     CHECK(gpuMemsetAsync(required, 0, sizeof(int), stream));
   }
 
-  gpu_sort_neighbor_list<<<num_centers, std::min(1024, MN), MN * sizeof(int), stream>>>(
-    candidate_stride, NN.data(), NL.data());
+  if (global_id) {
+    gpu_sort_neighbor_list<true><<<num_centers, std::min(1024, MN), MN * sizeof(int), stream>>>(
+      candidate_stride, NN.data(), NL.data(), global_id);
+  } else {
+    gpu_sort_neighbor_list<<<num_centers, std::min(1024, MN), MN * sizeof(int), stream>>>(
+      candidate_stride, NN.data(), NL.data());
+  }
   GPU_CHECK_KERNEL
 }
 
@@ -649,7 +655,8 @@ void Neighbor::build(
   Box& box,
   const GPU_Vector<double>& position_per_atom,
   int* required_capacity,
-  gpuStream_t stream)
+  gpuStream_t stream,
+  const int* global_id)
 {
   const size_t position_stride = position_per_atom.size() / 3;
   if (
@@ -693,7 +700,8 @@ void Neighbor::build(
     NL,
     required_capacity,
     true,
-    stream);
+    stream,
+    global_id);
 }
 
 void Neighbor::find_neighbor_global(
@@ -841,13 +849,21 @@ void NeighborManager::build(
   double rc,
   Box& box,
   const GPU_Vector<double>& position_per_atom,
-  gpuStream_t stream)
+  gpuStream_t stream,
+  const int* global_id)
 {
   if (required_capacity_.size() == 0) {
     required_capacity_.resize(1);
   }
   neighbor_.build(
-    num_local, num_centers, rc, box, position_per_atom, required_capacity_.data(), stream);
+    num_local,
+    num_centers,
+    rc,
+    box,
+    position_per_atom,
+    required_capacity_.data(),
+    stream,
+    global_id);
   rc_ = rc;
   initialized_ = true;
 }

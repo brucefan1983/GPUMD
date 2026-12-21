@@ -164,7 +164,9 @@ static __device__ void find_cell_id(
 }
 
 // The rank-based sort requires unique atom indices in each neighbor list.
-static __global__ void gpu_sort_neighbor_list(const int N, const int* NN, int* NL)
+template <bool by_id = false>
+static __global__ void
+gpu_sort_neighbor_list(const int N, const int* NN, int* NL, const int* global_id = nullptr)
 {
   int bid = blockIdx.x;
   int tid = threadIdx.x;
@@ -177,10 +179,11 @@ static __global__ void gpu_sort_neighbor_list(const int N, const int* NN, int* N
   __syncthreads();
 
   for (int i = tid; i < neighbor_number; i += blockDim.x) {
-    int atom_index = atom_index_copy[i];
+    const int atom_index = atom_index_copy[i];
+    const int key = by_id ? global_id[atom_index] : atom_index;
     int count = 0;
     for (int j = 0; j < neighbor_number; ++j) {
-      if (atom_index > atom_index_copy[j]) {
+      if (key > (by_id ? global_id[atom_index_copy[j]] : atom_index_copy[j])) {
         count++;
       }
     }
@@ -201,7 +204,8 @@ public:
     Box& box,
     const GPU_Vector<double>& position_per_atom,
     int* required_capacity,
-    gpuStream_t stream);
+    gpuStream_t stream,
+    const int* global_id);
   void find_neighbor_global(
     const int N,
     const double rc,
@@ -252,7 +256,8 @@ public:
     double rc,
     Box& box,
     const GPU_Vector<double>& position_per_atom,
-    gpuStream_t stream = nullptr);
+    gpuStream_t stream = nullptr,
+    const int* global_id = nullptr);
   void update(
     const int N,
     Box& box,

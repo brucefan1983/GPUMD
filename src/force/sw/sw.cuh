@@ -14,26 +14,16 @@
 */
 
 #pragma once
-#include "force/neighbor.cuh"
-#include "force/potential.cuh"
+#include "force/classical.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
 
-class SW : public Potential
+class SW : public Classical_Potential
 {
 public:
   SW(FILE*, int num_of_types, const int num_atoms);
   virtual ~SW(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
+  void compute_domain(const Classical_Domain& domain) override;
 
 private:
   int num_types_;
@@ -44,5 +34,4 @@ private:
   GPU_Vector<double> f12z_;
   GPU_Vector<int> NN_; // local neighbor list
   GPU_Vector<int> NL_;
-  NeighborManager neighbor_manager_;
 };
