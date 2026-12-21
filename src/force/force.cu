@@ -283,8 +283,9 @@ void Force::parse_potential(
     fclose(fid_potential);
   }
 
-  is_short_range_nep_ =
-    (potentials_.empty() || is_short_range_nep_) && model == "nep" && !run_input.contains("dftd3");
+  const bool dftd3 = run_input.contains("dftd3");
+  is_short_range_nep_ = (potentials_.empty() || is_short_range_nep_) && model == "nep" && !dftd3;
+  reuse_neighbors_ = reuse_neighbors_ && (model == "nep" || model == "nep_temperature") && !dftd3;
   potentials_.push_back(std::move(potential));
   if (spin_runtime_ && potentials_.size() != 1) {
     PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
@@ -453,8 +454,8 @@ void Force::compute_partitions(Box& box)
       GPU_CHECK_KERNEL
     }
   }
-  multigpu.migrate(box);
-  multigpu.update_ghosts(box, neighbor_cutoff_, has_non_nep_ || spin_runtime_);
+  multigpu.update_partitions(
+    box, neighbor_cutoff_, has_non_nep_ || spin_runtime_, reuse_neighbors_);
   for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
     auto& part = multigpu.partition(p);
     auto& atom = part.atom;

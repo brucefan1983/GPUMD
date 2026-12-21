@@ -787,11 +787,94 @@ static void resize_local(MultiGPU::Partition& part, bool need_ids)
     part.local_id.resize_reuse(ids);
 }
 
-void MultiGPU::update_ghosts(Box& box, double cutoff, bool need_ids)
+static __global__ void check_displacement(
+  int n,
+  Box box,
+  BoxDeformation deformation,
+  bool deformed,
+  double limit_squared,
+  const double* position,
+  const double* reference,
+  int* changed)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= n)
+    return;
+  const size_t j = i + static_cast<size_t>(n);
+  const size_t k = j + n;
+  double dx = position[i] - reference[i];
+  double dy = position[j] - reference[j];
+  double dz = position[k] - reference[k];
+  if (deformed)
+    deformation.subtract(reference[i], reference[j], reference[k], dx, dy, dz);
+  apply_mic(box, dx, dy, dz);
+  if (!(dx * dx + dy * dy + dz * dz < limit_squared))
+    atomicExch(changed, 1);
+}
+
+bool MultiGPU::needs_rebuild(const Box& box, double cutoff)
+{
+  if (
+    cutoff_at_build_ == 0.0 || cutoff != cutoff_at_build_ || box.pbc_x != box_at_build_.pbc_x ||
+    box.pbc_y != box_at_build_.pbc_y || box.pbc_z != box_at_build_.pbc_z)
+    return true;
+  const bool deformed = !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h);
+  BoxDeformation deformation{};
+  double limit =
+    deformed
+      ? deformation.displacement_limit(box, box_at_build_, cutoff + NEIGHBOR_SKIN, NEIGHBOR_SKIN)
+      : 0.5 * NEIGHBOR_SKIN;
+  for (int d = 0; d < 3; ++d)
+    limit -= std::numeric_limits<float>::epsilon() *
+             (box.get_cell_vector_length(d) + box_at_build_.get_cell_vector_length(d));
+  if (!(limit > 0.0))
+    return true;
+
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    auto& part = partitions_[p];
+    auto& data = exchanges_[p];
+    const int n = part.atom.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_detail::Device_Guard guard(part.device_id);
+    const auto stream = part.stream.get();
+    check_displacement<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+      n,
+      box,
+      deformation,
+      deformed,
+      limit * limit,
+      part.atom.position_per_atom.data(),
+      data.reference.data(),
+      data.changed.data());
+    GPU_CHECK_KERNEL
+    data.changed.copy_to_host_async(changed_.data() + p, stream);
+  }
+  bool rebuild = false;
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    if (!partitions_[p].atom.number_of_atoms)
+      continue;
+    partitions_[p].stream.synchronize();
+    if (changed_[p])
+      rebuild = true;
+  }
+  return rebuild;
+}
+
+void MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool reuse)
 {
   const int count = number_of_partitions_;
+  const bool rebuild = !reuse || needs_rebuild(box, cutoff);
+  if (rebuild) {
+    migrate(box);
+    if (count > 1)
+      classify(box, true);
+    cutoff_at_build_ = reuse ? cutoff : 0.0;
+    box_at_build_ = box;
+    if (reuse && !changed_.size())
+      changed_.resize(count);
+  }
   if (count > 1) {
-    classify(box, true);
     for (int p = 0; p < count; ++p) {
       auto& part = partitions_[p];
       auto& data = exchanges_[p];
@@ -802,7 +885,8 @@ void MultiGPU::update_ghosts(Box& box, double cutoff, bool need_ids)
       gpu_detail::Device_Guard guard(part.device_id);
       const auto stream = part.stream.get();
       const int n = part.atom.number_of_atoms;
-      prepare_indices(data, n, 4, false, stream);
+      if (rebuild)
+        prepare_indices(data, n, 4, false, stream);
       ensure_capacity(data.send_ghost, outgoing);
       if (part.atom.has_spin)
         ensure_capacity(data.send_spin, 3 * outgoing);
@@ -880,7 +964,14 @@ void MultiGPU::update_ghosts(Box& box, double cutoff, bool need_ids)
       part.local_type.data(),
       part.local_position.data());
     GPU_CHECK_KERNEL
-    if (cutoff > 0.0)
+    if (rebuild && reuse && n) {
+      data.reference.resize_reuse(part.atom.position_per_atom.size());
+      data.reference.copy_from_device_async(part.atom.position_per_atom.data(), stream);
+      if (!data.changed.size())
+        data.changed.resize(1);
+      data.changed.fill_async(0, stream);
+    }
+    if (rebuild && cutoff > 0.0)
       part.neighbor_manager.build(
         part.num_local, part.num_centers, cutoff, box, part.local_position, stream);
   }
@@ -889,6 +980,7 @@ void MultiGPU::update_ghosts(Box& box, double cutoff, bool need_ids)
 void MultiGPU::prepare_auxiliary(Box& box, double cutoff, double radius, bool exchange_fields)
 {
   const int count = number_of_partitions_;
+  cutoff_at_build_ = 0.0;
   radius = std::max(radius, cutoff);
   const double thickness = box.get_volume() / box.get_area(partition_direction_);
   if (!(cutoff > 0.0) || !std::isfinite(radius) || box.is_small_box(radius + NEIGHBOR_SKIN))

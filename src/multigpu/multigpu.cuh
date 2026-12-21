@@ -156,8 +156,7 @@ public:
       CHECK(gpuStreamSynchronize(nullptr));
     }
   }
-  void migrate(Box& box);
-  void update_ghosts(Box& box, double cutoff, bool need_ids);
+  void update_partitions(Box& box, double cutoff, bool need_ids, bool reuse);
   void
   prepare_auxiliary(Box& box, double cutoff, double radius = 0.0, bool exchange_fields = false);
   void exchange_inner(float* const* field);
@@ -187,6 +186,8 @@ public:
 
   struct Exchange {
     GPU_Exclusive_Scan scan;
+    GPU_Vector<double> reference;
+    GPU_Vector<int> changed;
     GPU_Vector<int> count;
     GPU_Vector<int> bucket;
     GPU_Vector<int> index;
@@ -215,11 +216,16 @@ private:
   int partition_direction_ = -1;
   int number_of_bins_ = 0;
   double rc_ = 0.0;
+  Box box_at_build_{};
+  double cutoff_at_build_ = 0.0;
+  GPU_Pinned_Vector<int> changed_;
   Partition partitions_[max_partitions];
   Exchange exchanges_[max_partitions];
   bool peer_access_[max_partitions][max_partitions] = {};
   GPU_Pinned_Vector<unsigned char> staging_;
 
+  bool needs_rebuild(const Box& box, double cutoff);
+  void migrate(Box& box);
   void classify(const Box& box, bool ghosts);
   void update_metadata(const bool* changed);
 

@@ -101,6 +101,7 @@ private:
   std::vector<std::unique_ptr<Potential>> classical_;
   bool use_labels_ = false;
   double neighbor_cutoff_ = 0.0;
+  bool reuse_neighbors_ = true;
   enum class PotentialMode { Unspecified, Sum, Average };
   PotentialMode potential_mode_ = PotentialMode::Unspecified;
 
