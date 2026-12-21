@@ -870,6 +870,7 @@ static __global__ void find_partial_force_angular(
   NEP_Charge_VDW::ParaMB paramb,
   NEP_Charge_VDW::ANN annmb,
   const int N,
+  const int num_owned,
   const Box box,
   const int* g_NN_angular,
   const int* g_NL_angular,
@@ -916,6 +917,8 @@ static __global__ void find_partial_force_angular(
     for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
       size_t index = i1 * static_cast<size_t>(N) + n1;
       int n2 = g_NL_angular[n1 + static_cast<size_t>(N) * i1];
+      if (n1 >= num_owned && n2 >= num_owned)
+        continue;
       float x12 = g_x[n2] - x1;
       float y12 = g_y[n2] - y1;
       float z12 = g_z[n2] - z1;
@@ -1333,6 +1336,7 @@ void NEP_Charge_VDW::compute_forces(
     paramb_,
     ann,
     centers,
+    owned,
     domain.box,
     data.NN_angular.data(),
     data.NL_angular.data(),
