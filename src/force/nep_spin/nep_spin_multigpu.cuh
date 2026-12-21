@@ -62,6 +62,9 @@ private:
     GPU_Vector<double> position, spin, energy, force, virial, mforce;
     int start = 0, size = 0, first = 0, owned = 0, global_first = 0;
     void resize(int count);
+    void compute(int gpu, bool repartition, const Box& box);
+    void
+    copy_planes(int gpu, const GPU_Vector<double>& src, int planes, int offset, double* dst) const;
   };
   int devices_, atoms_, direction_;
   std::vector<std::unique_ptr<Domain>> domains_;

@@ -358,6 +358,57 @@ void Deposition::read_file_atoms()
   }
 }
 
+double Deposition::sample_height(std::uniform_real_distribution<double>& dist01)
+{
+  return has_height_range ? height_min + dist01(rng_) * (height_max - height_min) : height_min;
+}
+
+void Deposition::add_atom_line(
+  std::ostream& out,
+  const std::vector<std::pair<std::string, int>>& properties,
+  int atom_type,
+  const double pos[3],
+  const double vel[3],
+  double mass) const
+{
+  if (atom_type >= int(atom_symbols.size())) {
+    PRINT_INPUT_ERROR(
+      "deposit atom_type exceeds the number of atom types in the potential file.\n");
+  }
+  const std::string symbol = atom_symbols[atom_type];
+
+  std::ostringstream atom_line;
+  atom_line << std::setprecision(10);
+
+  for (size_t p = 0; p < properties.size(); ++p) {
+    const std::string& name = properties[p].first;
+    const int length = properties[p].second;
+    const char* sep = (p == 0) ? "" : " ";
+    if (name == "species") {
+      atom_line << sep << symbol;
+    } else if (name == "pos") {
+      for (int d = 0; d < 3; ++d) {
+        atom_line << ((p == 0 && d == 0) ? "" : " ") << pos[d];
+      }
+    } else if (name == "mass") {
+      atom_line << sep << ((mass > 0.0) ? mass : Atom::default_mass(symbol));
+    } else if (name == "vel") {
+      for (int d = 0; d < 3; ++d) {
+        atom_line << ((p == 0 && d == 0) ? "" : " ") << vel[d];
+      }
+    } else if (name == "group") {
+      for (int g = 0; g < length; ++g) {
+        atom_line << ((p == 0 && g == 0) ? "" : " ") << deposited_groups_[g];
+      }
+    } else {
+      const std::string error =
+        "deposit does not support the '" + name + "' property in the xyz file.";
+      PRINT_INPUT_ERROR(error.c_str());
+    }
+  }
+  out << atom_line.str() << "\n";
+}
+
 void Deposition::deposit(const std::string& input_xyz, const std::string& output_xyz)
 {
   std::ifstream input(input_xyz);
@@ -458,55 +509,11 @@ void Deposition::deposit(const std::string& input_xyz, const std::string& output
     }
   }
 
-  auto sample_height = [&]() {
-    return has_height_range ? height_min + dist01(rng_) * (height_max - height_min) : height_min;
-  };
-
-  auto add_atom_line =
-    [&](int atom_type, const double pos[3], const double vel[3], const double mass) {
-      if (atom_type >= int(atom_symbols.size())) {
-        PRINT_INPUT_ERROR(
-          "deposit atom_type exceeds the number of atom types in the potential file.\n");
-      }
-      const std::string symbol = atom_symbols[atom_type];
-
-      std::ostringstream atom_line;
-      atom_line << std::setprecision(10);
-
-      for (size_t p = 0; p < properties.size(); ++p) {
-        const std::string& name = properties[p].first;
-        const int length = properties[p].second;
-        const char* sep = (p == 0) ? "" : " ";
-        if (name == "species") {
-          atom_line << sep << symbol;
-        } else if (name == "pos") {
-          for (int d = 0; d < 3; ++d) {
-            atom_line << ((p == 0 && d == 0) ? "" : " ") << pos[d];
-          }
-        } else if (name == "mass") {
-          atom_line << sep << ((mass > 0.0) ? mass : Atom::default_mass(symbol));
-        } else if (name == "vel") {
-          for (int d = 0; d < 3; ++d) {
-            atom_line << ((p == 0 && d == 0) ? "" : " ") << vel[d];
-          }
-        } else if (name == "group") {
-          for (int g = 0; g < length; ++g) {
-            atom_line << ((p == 0 && g == 0) ? "" : " ") << deposited_groups_[g];
-          }
-        } else {
-          const std::string error =
-            "deposit does not support the '" + name + "' property in the xyz file.";
-          PRINT_INPUT_ERROR(error.c_str());
-        }
-      }
-      out << atom_line.str() << "\n";
-    };
-
   if (has_file) {
     for (const auto& fa : file_atoms) {
       double pos[3] = {fa.pos[0], fa.pos[1], fa.pos[2]};
       if (direction >= 0) {
-        pos[direction] = sample_height();
+        pos[direction] = sample_height(dist01);
       }
 
       double vel[3] = {fa.vel[0], fa.vel[1], fa.vel[2]};
@@ -514,19 +521,19 @@ void Deposition::deposit(const std::string& input_xyz, const std::string& output
         vel[direction] = file_velocity;
       }
 
-      add_atom_line(fa.type, pos, vel, fa.mass);
+      add_atom_line(out, properties, fa.type, pos, vel, fa.mass);
     }
   } else {
     for (size_t s = 0; s < atom_types.size(); ++s) {
       const double velocity = velocities[s];
       for (int n = 0; n < num_atoms[s]; ++n) {
         double pos[3] = {dist01(rng_) * l[0], dist01(rng_) * l[1], dist01(rng_) * l[2]};
-        pos[direction] = sample_height();
+        pos[direction] = sample_height(dist01);
 
         double vel[3] = {0.0, 0.0, 0.0};
         vel[direction] = velocity;
 
-        add_atom_line(atom_types[s], pos, vel, masses[s]);
+        add_atom_line(out, properties, atom_types[s], pos, vel, masses[s]);
       }
     }
   }

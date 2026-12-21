@@ -32,6 +32,16 @@ struct Diagnostics {
   double asymmetry_max_relative = 0.0;
   double asymmetry_frobenius_relative = 0.0;
   double translation_relative = 0.0;
+
+  void accumulate(const double value, const double transposed)
+  {
+    finite = finite && std::isfinite(value) && std::isfinite(transposed);
+    max_abs = std::max(max_abs, std::abs(value));
+    frobenius += value * value;
+    const double difference = value - transposed;
+    asymmetry_max = std::max(asymmetry_max, std::abs(difference));
+    asymmetry_frobenius += difference * difference;
+  }
 };
 
 // Visit each stored scalar once. Translation sums are accumulated once per
@@ -47,14 +57,6 @@ inline Diagnostics inspect(
     result.finite = false;
     return result;
   }
-  auto accumulate = [&](double value, double transposed) {
-    result.finite = result.finite && std::isfinite(value) && std::isfinite(transposed);
-    result.max_abs = std::max(result.max_abs, std::abs(value));
-    result.frobenius += value * value;
-    const double difference = value - transposed;
-    result.asymmetry_max = std::max(result.asymmetry_max, std::abs(difference));
-    result.asymmetry_frobenius += difference * difference;
-  };
   if (pattern) {
     for (int atom = 0; atom < atoms; ++atom) {
       double sums[3][3] = {};
@@ -68,7 +70,7 @@ inline Diagnostics inspect(
         for (int a = 0; a < 3; ++a)
           for (int b = 0; b < 3; ++b) {
             const double value = values[static_cast<size_t>(block) * 9 + a * 3 + b];
-            accumulate(value, values[static_cast<size_t>(transpose) * 9 + b * 3 + a]);
+            result.accumulate(value, values[static_cast<size_t>(transpose) * 9 + b * 3 + a]);
             sums[a][b] += value;
           }
       }
@@ -81,7 +83,7 @@ inline Diagnostics inspect(
       double sums[3] = {};
       for (size_t column = 0; column < dimension; ++column) {
         const double value = values[row * dimension + column];
-        accumulate(value, values[column * dimension + row]);
+        result.accumulate(value, values[column * dimension + row]);
         sums[column / atoms] += value;
       }
       for (int axis = 0; axis < 3; ++axis)

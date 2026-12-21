@@ -59,4 +59,7 @@ Examples
 Notes
 -----
 
-None.
+During training, the effective outer ZBL cutoff for each pair of elements must not exceed the pair's :ref:`angular cutoff <kw_cutoff>`.
+This check uses the reduced cutoff for :ref:`use_typewise_cutoff_zbl <kw_use_typewise_cutoff_zbl>` or the outer cutoff in ``zbl.in`` for flexible ZBL.
+
+Flexible ZBL supports up to 10 elements and requires :math:`0 \leq r_\mathrm{inner} < r_\mathrm{outer}` for each pair.

@@ -30,6 +30,7 @@ Major contributors:
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
 #include <limits>
 
 namespace replica
@@ -720,7 +721,7 @@ Replica_Force& Replica_Runtime::force(Replica_Slot& slot)
 }
 
 void Replica_Runtime::initialize(
-  const int replicas, const int replicas_per_gpu, const Slot_Initializer& initialize_slot)
+  const int replicas, const int replicas_per_gpu, Slot_Initializer& initializer)
 {
   if (!devices_.empty() || !replica_slots_.empty())
     PRINT_INPUT_ERROR("Replica runtime cannot be initialized more than once.");
@@ -750,7 +751,7 @@ void Replica_Runtime::initialize(
     CHECK(gpuSetDevice(device.device_id));
     std::unique_ptr<Replica_Slot> slot(new Replica_Slot(replica_id, device.device_id));
     clone_source_state(*slot);
-    initialize_slot(*slot);
+    initializer.initialize_slot(*slot);
     // Public atom allocation enqueues initialization on the default stream.
     // Complete it before computing forces on the slot's non-blocking stream.
     CHECK(gpuStreamSynchronize(nullptr));
@@ -875,7 +876,8 @@ void Replica_Runtime::worker_loop(Device_Context& device)
   CHECK(gpuSetDevice(device.device_id));
   while (true) {
     std::unique_lock<std::mutex> lock(device.mutex);
-    device.condition.wait(lock, [&device] { return device.ready || device.stop; });
+    while (!device.ready && !device.stop)
+      device.condition.wait(lock);
     if (device.stop)
       break;
     const int steps = device.steps;
@@ -979,7 +981,8 @@ void Replica_Runtime::advance(const std::vector<unsigned char>& active_replicas,
     device->condition.notify_one();
   for (auto& device : devices_) {
     std::unique_lock<std::mutex> lock(device->mutex);
-    device->condition.wait(lock, [&device] { return device->finished; });
+    while (!device->finished)
+      device->condition.wait(lock);
   }
   for (size_t replica_id = 0; replica_id < replica_slots_.size(); ++replica_id) {
     if (!active_replicas[replica_id])

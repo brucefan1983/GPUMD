@@ -33,8 +33,6 @@ Major contributors:
 #include "utilities/nep_io/nep_spin_model_file.cuh"
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
-#include <algorithm>
-#include <cctype>
 #include <climits>
 #include <cmath>
 #include <cstring>
@@ -71,8 +69,7 @@ static void read_xyz_line_2(
 {
   std::vector<std::string> tokens = get_tokens_without_unwanted_spaces(input);
   for (auto& token : tokens) {
-    std::transform(
-      token.begin(), token.end(), token.begin(), [](unsigned char c) { return std::tolower(c); });
+    convert_to_lowercase(token);
   }
 
   box.pbc_x = box.pbc_y = box.pbc_z = 1; // default is periodic

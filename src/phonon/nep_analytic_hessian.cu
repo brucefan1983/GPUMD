@@ -58,39 +58,26 @@ static __device__ __forceinline__ void smooth_step_fc_fcp_fcpp(
   float& fcp,
   float& fcpp)
 {
+  if (smooth_cutoff == 1) {
+    smooth_step_fc_and_fcp(x, t, inv_len, 1, fc, fcp);
+    fcpp = -4.9348022f * cosf(3.1415927f * x) * inv_len * inv_len;
+    return;
+  }
+
+  smooth_step_fc_and_fcp(x, t, inv_len, smooth_cutoff, fc, fcp);
+  const float inv_len2 = inv_len * inv_len;
+  const float xt = x * t;
   if (smooth_cutoff == 2) {
-    const float inv_len2 = inv_len * inv_len;
-    const float t2 = t * t;
-    const float xt = x * t;
-    fc = (t2 * t) * (1.0f + x * (3.0f + 6.0f * x));
-    fcp = -30.0f * (xt * xt) * inv_len;
     fcpp = -60.0f * xt * (t - x) * inv_len2;
   } else if (smooth_cutoff == 3) {
-    const float inv_len2 = inv_len * inv_len;
-    const float t2 = t * t;
-    const float xt = x * t;
-    const float xt2 = xt * xt;
-    fc = (t2 * t2) * (1.0f + x * (4.0f + x * (10.0f + 20.0f * x)));
-    fcp = -140.0f * (xt2 * xt) * inv_len;
-    fcpp = -420.0f * xt2 * (t - x) * inv_len2;
-  } else if (smooth_cutoff == 4) {
-    const float inv_len2 = inv_len * inv_len;
-    const float t2 = t * t;
-    const float xt = x * t;
-    const float xt2 = xt * xt;
-    fc = (t2 * t2 * t) * (1.0f + x * (5.0f + x * (15.0f + x * (35.0f + 70.0f * x))));
-    fcp = -630.0f * (xt2 * xt2) * inv_len;
-    fcpp = -2520.0f * (xt2 * xt) * (t - x) * inv_len2;
+    fcpp = -420.0f * (xt * xt) * (t - x) * inv_len2;
   } else {
-    const float pix = 3.1415927f * x;
-    fc = 0.5f * cosf(pix) + 0.5f;
-    fcp = -1.5707963f * sinf(pix) * inv_len;
-    fcpp = -4.9348022f * cosf(pix) * inv_len * inv_len;
+    fcpp = -2520.0f * (xt * xt * xt) * (t - x) * inv_len2;
   }
 }
 
 static __device__ __forceinline__ void find_fc_fcp_fcpp(
-  float rc, float rcinv, float d12, float& fc, float& fcp, float& fcpp, int smooth_cutoff = 1)
+  float rc, float rcinv, float d12, float& fc, float& fcp, float& fcpp, int smooth_cutoff)
 {
   if (d12 < rc) {
     float x = d12 * rcinv;
@@ -183,7 +170,7 @@ static __device__ __forceinline__ void find_zbl_cutoff_derivatives(
   float& cutoff,
   float& cutoff_first,
   float& cutoff_second,
-  const int smooth_cutoff = 1)
+  const int smooth_cutoff)
 {
   cutoff = 0.0f;
   cutoff_first = 0.0f;
@@ -1409,6 +1396,25 @@ static __device__ __forceinline__ size_t angular_s_gradient_cache_index(
   return ((static_cast<size_t>(edge) * n_mp1 + angular_n) * num_s_terms + component) * 3 + axis;
 }
 
+struct AngularGradientCache {
+  const float* data;
+  int descriptor_count;
+  int n_mp1;
+
+  __device__ __forceinline__ float
+  get(const int edge, const int descriptor, const int n, const int axis) const
+  {
+    return data[angular_gradient_cache_index(edge, descriptor_count, descriptor * n_mp1 + n, axis)];
+  }
+};
+
+static __device__ __forceinline__ auto cached_s_gradient(
+  const float* data, const int edge, const int n_mp1, const int num_s_terms, const int n)
+{
+  const size_t offset = angular_s_gradient_cache_index(edge, n_mp1, num_s_terms, n, 0, 0);
+  return reinterpret_cast<const float(*)[3]>(data + offset);
+}
+
 // Prepare each center-neighbor-n edge once for both angular pair assembly
 // and radial-angular contractions.
 template <int S_CAPACITY>
@@ -1549,42 +1555,30 @@ static __global__ void assemble_angular_neighbor_pairs_kernel(
   const float* Hqq = g_Hqq + static_cast<size_t>(center) * annmb.dim * annmb.dim;
   const bool same_neighbor = first_slot == second_slot;
 
-  auto cached_gradient = [=](const int edge, const int descriptor, const int n, const int axis) {
-    return g_neighbor_gradient[angular_gradient_cache_index(
-      edge, angular_descriptor_count, descriptor * n_mp1 + n, axis)];
-  };
-  auto cached_local_hessian =
-    [=](const int edge, const int descriptor, const int n, const int axis_a, const int axis_b) {
-      return g_local_hessian[angular_local_hessian_cache_index(
-        edge, angular_descriptor_count, descriptor * n_mp1 + n, axis_a, axis_b)];
-    };
-  auto cached_s_gradient_base = [=](const int edge, const int n) {
-    const size_t offset = angular_s_gradient_cache_index(edge, n_mp1, num_s_terms, n, 0, 0);
-    return reinterpret_cast<const float(*)[3]>(g_neighbor_s_gradient + offset);
-  };
-  auto descriptor_fp = [&](const int descriptor, const int n) {
-    return g_Fp[angular_fp_index(n_max_radial, n_mp1, descriptor, n, center, N)];
-  };
+  const AngularGradientCache gradients = {g_neighbor_gradient, angular_descriptor_count, n_mp1};
 
   for (int axis_a = 0; axis_a < 3; ++axis_a) {
     for (int axis_b = 0; axis_b < 3; ++axis_b) {
       float value = 0.0f;
       for (int descriptor = 0; descriptor < paramb.num_L; ++descriptor) {
         for (int n = 0; n < n_mp1; ++n) {
-          const float fp = descriptor_fp(descriptor, n);
+          const float fp = g_Fp[angular_fp_index(n_max_radial, n_mp1, descriptor, n, center, N)];
           if (same_neighbor) {
-            value += fp * cached_local_hessian(first_edge, descriptor, n, axis_a, axis_b);
+            const size_t index = angular_local_hessian_cache_index(
+              first_edge, angular_descriptor_count, descriptor * n_mp1 + n, axis_a, axis_b);
+            value += fp * g_local_hessian[index];
           } else {
             const float* sum_fxyz = g_sum_fxyz + static_cast<size_t>(n * num_s_terms) * N + center;
-            value += fp * contract_q_s_hessian(
-                            paramb,
-                            descriptor,
-                            sum_fxyz,
-                            N,
-                            cached_s_gradient_base(first_edge, n),
-                            axis_a,
-                            cached_s_gradient_base(second_edge, n),
-                            axis_b);
+            value +=
+              fp * contract_q_s_hessian(
+                     paramb,
+                     descriptor,
+                     sum_fxyz,
+                     N,
+                     cached_s_gradient(g_neighbor_s_gradient, first_edge, n_mp1, num_s_terms, n),
+                     axis_a,
+                     cached_s_gradient(g_neighbor_s_gradient, second_edge, n_mp1, num_s_terms, n),
+                     axis_b);
           }
         }
       }
@@ -1593,13 +1587,13 @@ static __global__ void assemble_angular_neighbor_pairs_kernel(
         for (int n = 0; n < n_mp1; ++n) {
           const int descriptor_i = n_max_radial + 1 + descriptor * n_mp1 + n;
           const float gradient_i =
-            q_scaler[descriptor_i] * cached_gradient(first_edge, descriptor, n, axis_a);
+            q_scaler[descriptor_i] * gradients.get(first_edge, descriptor, n, axis_a);
           for (int other_descriptor = 0; other_descriptor < paramb.num_L; ++other_descriptor) {
             for (int other_n = 0; other_n < n_mp1; ++other_n) {
               const int descriptor_j = n_max_radial + 1 + other_descriptor * n_mp1 + other_n;
               value += Hqq[descriptor_i * annmb.dim + descriptor_j] * gradient_i *
                        q_scaler[descriptor_j] *
-                       cached_gradient(second_edge, other_descriptor, other_n, axis_b);
+                       gradients.get(second_edge, other_descriptor, other_n, axis_b);
             }
           }
         }
@@ -1685,13 +1679,7 @@ static __global__ void assemble_angular_radial_cross_kernel(
   float radial_source_gradient[MAX_NUM_N][3] = {};
   float angular_source_gradient[MAX_ANGULAR_DESCRIPTORS][MAX_NUM_N][3] = {};
 
-  auto edge_index = [=](const int neighbor_slot) {
-    return local_center * max_neighbors + neighbor_slot;
-  };
-  auto cached_gradient = [=](const int edge, const int descriptor, const int n, const int axis) {
-    return g_neighbor_gradient[angular_gradient_cache_index(
-      edge, angular_descriptor_count, descriptor * n_mp1 + n, axis)];
-  };
+  const AngularGradientCache gradients = {g_neighbor_gradient, angular_descriptor_count, n_mp1};
 
   for (int radial_index = 0; radial_index < g_NN_radial[n1]; ++radial_index) {
     const int radial_neighbor = g_NL_radial[n1 + N * radial_index];
@@ -1719,13 +1707,13 @@ static __global__ void assemble_angular_radial_cross_kernel(
   }
 
   for (int neighbor_slot = 0; neighbor_slot < neighbor_count; ++neighbor_slot) {
-    const int edge = edge_index(neighbor_slot);
+    const int edge = local_center * max_neighbors + neighbor_slot;
     if (!g_valid[edge])
       continue;
     for (int descriptor = 0; descriptor < paramb.num_L; ++descriptor) {
       for (int n = 0; n < n_mp1; ++n) {
         for (int axis = 0; axis < 3; ++axis) {
-          const float gradient = cached_gradient(edge, descriptor, n, axis);
+          const float gradient = gradients.get(edge, descriptor, n, axis);
           center_gradient[descriptor][n][axis] -= gradient;
         }
       }
@@ -1775,7 +1763,7 @@ static __global__ void assemble_angular_radial_cross_kernel(
               angular_source_gradient[descriptor][n][axis] = center_gradient[descriptor][n][axis];
       } else {
         const int neighbor_slot = angular_source - 1;
-        const int edge = edge_index(neighbor_slot);
+        const int edge = local_center * max_neighbors + neighbor_slot;
         if (!g_valid[edge])
           continue;
         target_atom = g_NL_angular[n1 + N * neighbor_slot];
@@ -1783,7 +1771,7 @@ static __global__ void assemble_angular_radial_cross_kernel(
           for (int n = 0; n < n_mp1; ++n)
             for (int axis = 0; axis < 3; ++axis)
               angular_source_gradient[descriptor][n][axis] =
-                cached_gradient(edge, descriptor, n, axis);
+                gradients.get(edge, descriptor, n, axis);
       }
 
       for (int axis_a = 0; axis_a < 3; ++axis_a) {
@@ -1848,12 +1836,10 @@ bool compute_nep_analytic_hessian(
   force_out.clear();
   pe_out = 0.0;
   const int N = atom.number_of_atoms;
-  auto fail = [&](const char* reason) {
-    error = reason;
+  if (N <= 0 || N > std::numeric_limits<int>::max() / 3) {
+    error = "Analytic Hessian: atom count exceeds supported index range.";
     return false;
-  };
-  if (N <= 0 || N > std::numeric_limits<int>::max() / 3)
-    return fail("Analytic Hessian: atom count exceeds supported index range.");
+  }
   const int N3 = 3 * N;
   const bool use_expanded_box = model_requires_expanded_box(model, box);
   if (
@@ -1862,24 +1848,28 @@ bool compute_nep_analytic_hessian(
     printf(
       "NEP analytic Hessian: unsupported L_max=%d (supported range is 0..8).\n",
       model.paramb.L_max);
-    return fail("Unsupported analytic Hessian angular expansion (L_max).");
+    error = "Unsupported analytic Hessian angular expansion (L_max).";
+    return false;
   }
   if (
     model.paramb.n_max_radial < 0 || model.paramb.n_max_radial + 1 > MAX_NUM_N ||
     model.paramb.n_max_angular < 0 || model.paramb.n_max_angular + 1 > MAX_NUM_N ||
     model.paramb.num_L < 0 || model.paramb.num_L > MAX_ANGULAR_DESCRIPTORS) {
-    return fail("Analytic Hessian descriptor orders exceed kernel limits.");
+    error = "Analytic Hessian descriptor orders exceed kernel limits.";
+    return false;
   }
   const int radial_descriptor_count = model.paramb.n_max_radial + 1;
   const int angular_descriptor_stride = model.paramb.n_max_angular + 1;
   if (
     model.paramb.num_L > 0 &&
     angular_descriptor_stride > std::numeric_limits<int>::max() / model.paramb.num_L) {
-    return fail("Analytic Hessian angular descriptor count exceeds index range.");
+    error = "Analytic Hessian angular descriptor count exceeds index range.";
+    return false;
   }
   const int angular_descriptor_count = model.paramb.num_L * angular_descriptor_stride;
   if (radial_descriptor_count > std::numeric_limits<int>::max() - angular_descriptor_count) {
-    return fail("Analytic Hessian descriptor count exceeds index range.");
+    error = "Analytic Hessian descriptor count exceeds index range.";
+    return false;
   }
   const int expected_descriptor_count = radial_descriptor_count + angular_descriptor_count;
   if (
@@ -1893,19 +1883,23 @@ bool compute_nep_analytic_hessian(
       "(annmb.dim=%d, expected=%d).\n",
       model.annmb.dim,
       expected_descriptor_count);
-    return fail(
-      "Analytic Hessian descriptor dimensions are inconsistent or exceed kernel index limits.");
+    error =
+      "Analytic Hessian descriptor dimensions are inconsistent or exceed kernel index limits.";
+    return false;
   }
   // Only the dense kernels address a full (3N)^2 matrix using int indices.
   if (sparse_pattern == nullptr && N3 > std::numeric_limits<int>::max() / N3) {
     printf("NEP analytic Hessian: dense matrix exceeds supported index range.\n");
-    return fail("Analytic Hessian dense matrix exceeds supported index range.");
+    error = "Analytic Hessian dense matrix exceeds supported index range.";
+    return false;
   }
   if (
     atom.position_per_atom.size() != static_cast<size_t>(N3) ||
     atom.type.size() != static_cast<size_t>(N) ||
-    atom.type_symbols.size() != static_cast<size_t>(model.paramb.num_types))
-    return fail("Analytic Hessian: inconsistent coordinates or atom types.");
+    atom.type_symbols.size() != static_cast<size_t>(model.paramb.num_types)) {
+    error = "Analytic Hessian: inconsistent coordinates or atom types.";
+    return false;
+  }
   {
     std::vector<double> coordinates(N3);
     CHECK(gpuMemcpy(
@@ -1914,8 +1908,10 @@ bool compute_nep_analytic_hessian(
       coordinates.size() * sizeof(double),
       gpuMemcpyDeviceToHost));
     for (const double coordinate : coordinates)
-      if (!std::isfinite(coordinate))
-        return fail("Analytic Hessian found a non-finite coordinate.");
+      if (!std::isfinite(coordinate)) {
+        error = "Analytic Hessian found a non-finite coordinate.";
+        return false;
+      }
   }
   nep_hessian::Neighbors neighbors;
   if (!neighbors.build(N, box, atom.type, atom.position_per_atom, model, error))

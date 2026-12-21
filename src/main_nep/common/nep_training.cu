@@ -29,7 +29,6 @@ Major contributors:
 #include "utilities/error.cuh"
 #include <algorithm>
 #include <cmath>
-#include <numeric>
 
 // Number of structures in one mini-batch. The first n_total % num_batches batches take one
 // structure more than the rest, so the batches differ in size by at most one.
@@ -45,22 +44,24 @@ static void find_permuted_indices(
   const std::vector<Structure>& structures,
   std::vector<int>& permuted_indices)
 {
-  std::vector<double> energy(structures.size());
-  for (size_t nc = 0; nc < structures.size(); ++nc) {
-    energy[nc] = structures[nc].energy;
-  }
+  struct Energy_Index {
+    double energy;
+    int index;
 
-  std::vector<int> energy_index(structures.size());
-  std::iota(energy_index.begin(), energy_index.end(), 0);
-  std::stable_sort(energy_index.begin(), energy_index.end(), [&energy](size_t i1, size_t i2) {
-    return energy[i1] < energy[i2];
-  });
+    bool operator<(const Energy_Index& other) const { return energy < other.energy; }
+  };
+
+  std::vector<Energy_Index> energy_index(structures.size());
+  for (int nc = 0; nc < (int)structures.size(); ++nc) {
+    energy_index[nc] = {structures[nc].energy, nc};
+  }
+  std::stable_sort(energy_index.begin(), energy_index.end());
 
   int count = 0;
   for (int b = 0; b < num_batches; ++b) {
     const int batch_size = get_batch_size(b, structures.size(), num_batches);
     for (int c = 0; c < batch_size; ++c) {
-      permuted_indices[count + c] = energy_index[b + num_batches * c];
+      permuted_indices[count + c] = energy_index[b + num_batches * c].index;
     }
     count += batch_size;
   }
@@ -269,6 +270,12 @@ void NEP_Training::align_energy_reference(NEP_Parameters& para, EnergyDifference
   CHECK(gpuSetDevice(0));
 }
 
+static bool
+compare_file_indices(const std::pair<Dataset*, int>& a, const std::pair<Dataset*, int>& b)
+{
+  return a.first->structures[a.second].index_in_file < b.first->structures[b.second].index_in_file;
+}
+
 void NEP_Training::get_prediction_order(std::vector<std::pair<Dataset*, int>>& structures)
 {
   structures.clear();
@@ -278,13 +285,7 @@ void NEP_Training::get_prediction_order(std::vector<std::pair<Dataset*, int>>& s
       structures.emplace_back(&data, nc);
     }
   }
-  std::sort(
-    structures.begin(),
-    structures.end(),
-    [](const std::pair<Dataset*, int>& a, const std::pair<Dataset*, int>& b) {
-      return a.first->structures[a.second].index_in_file <
-             b.first->structures[b.second].index_in_file;
-    });
+  std::sort(structures.begin(), structures.end(), compare_file_indices);
 }
 
 void NEP_Energy_Loss::initialize(const NEP_Energy_Parameters& para)

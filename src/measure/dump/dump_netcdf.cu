@@ -857,6 +857,13 @@ void DUMP_NETCDF::validate_file_definition()
   }
 }
 
+static double dot(const double x[3], const double y[3])
+{
+  return x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+}
+
+static double clamp_cosine(double value) { return std::max(-1.0, std::min(1.0, value)); }
+
 static bool build_netcdf_transform(
   const Box& box, double cell_lengths[3], double cell_angles[3], double transform[9])
 {
@@ -867,10 +874,6 @@ static bool build_netcdf_transform(
   const double a[3] = {h[0], h[3], h[6]};
   const double b[3] = {h[1], h[4], h[7]};
   const double c[3] = {h[2], h[5], h[8]};
-  const auto dot = [](const double x[3], const double y[3]) {
-    return x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
-  };
-  const auto clamp_cosine = [](double value) { return std::max(-1.0, std::min(1.0, value)); };
 
   cell_lengths[0] = sqrt(dot(a, a));
   cell_lengths[1] = sqrt(dot(b, b));

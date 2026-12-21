@@ -261,14 +261,11 @@ struct SpinProjection {
   {
     const int harmonics = (layout.lmax + 1) * (layout.lmax + 1);
     const int outputs = transpose ? harmonics * layout.spin_components : layout.components;
-    auto density_index = [&](const Term& t) {
-      return t.geometry * layout.spin_components + (t.neighbor ? t.spin : 0);
-    };
     std::vector<std::vector<int>> by_output(outputs);
     for (int t = 0; t < static_cast<int>(layout.terms.size()); ++t) {
       const Term& term = layout.terms[t];
-      const int density =
-        paired ? term.geometry * layout.spin_components + term.spin : density_index(term);
+      const int density = paired ? term.geometry * layout.spin_components + term.spin
+                                 : density_index(term, layout.spin_components);
       by_output[transpose ? density : term.output].push_back(t);
     }
     // Center and neighbor couplings for a given (geometry, spin, output) use the same moment.
@@ -282,14 +279,18 @@ struct SpinProjection {
         for (int t : row) {
           if (!layout.terms[t].neighbor)
             continue;
-          auto match = std::find_if(centers.begin(), centers.end(), [&](int local) {
-            return partner[local] < 0 && layout.terms[local].output == layout.terms[t].output;
-          });
-          if (match == centers.end()) {
+          int match = -1;
+          for (int local : centers) {
+            if (partner[local] < 0 && layout.terms[local].output == layout.terms[t].output) {
+              match = local;
+              break;
+            }
+          }
+          if (match < 0) {
             centers.push_back(t);
             partner[t] = t;
           } else {
-            partner[*match] = t;
+            partner[match] = t;
           }
         }
         row.swap(centers);
@@ -298,8 +299,7 @@ struct SpinProjection {
     for (int m = 0; m < outputs; ++m)
       rows.push_back({m, 0, static_cast<int>(by_output[m].size())});
     // Group similar-length rows so lanes read adjacent entries and finish together.
-    std::stable_sort(
-      rows.begin(), rows.end(), [](ProjectionRow a, ProjectionRow b) { return a.count > b.count; });
+    std::stable_sort(rows.begin(), rows.end(), longer_row);
     const int channels = weights ? layout.channels : 1;
     for (int base = 0; base < outputs; base += width) {
       const int start = static_cast<int>(packed.size());
@@ -314,7 +314,7 @@ struct SpinProjection {
         for (int k = 0; k < row.count; ++k) {
           const int t = by_output[row.output][k];
           const Term& term = layout.terms[t];
-          const int input = transpose ? term.output : density_index(term);
+          const int input = transpose ? term.output : density_index(term, layout.spin_components);
           for (int c = 0; c < channels; ++c) {
             const int offset = row.begin + (k * channels + c) * width;
             float weight = term.coefficient;
@@ -338,6 +338,17 @@ struct SpinProjection {
         }
       }
     }
+  }
+
+private:
+  static int density_index(const Term& term, int spin_components)
+  {
+    return term.geometry * spin_components + (term.neighbor ? term.spin : 0);
+  }
+
+  static bool longer_row(const ProjectionRow& a, const ProjectionRow& b)
+  {
+    return a.count > b.count;
   }
 #endif
 };
