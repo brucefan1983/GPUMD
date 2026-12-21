@@ -169,6 +169,7 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
     if (num_param != 2) {
       PRINT_INPUT_ERROR("ReaxFF requires exactly one potential file.\n");
     }
+    all_local_rows_ = true;
     potential.reset(new ReaxFF(fid_potential, num_types, atom, tokens[1], run_input, multigpu_));
   } else if (strcmp(potential_name, "nep_ilp") == 0) {
     if (num_param != 3) {
@@ -432,7 +433,7 @@ void Force::initialize_partitions(const Box& box)
     if (uses_nep_neighbors())
       neighbor_cutoff_ = std::max(neighbor_cutoff_, potential->rc);
   }
-  if (!classical_.empty() || spin_runtime_)
+  if (!uses_nep_neighbors() && !is_fcp_)
     neighbor_cutoff_ = rc;
   multigpu_->initialize(box, rc);
 }
@@ -457,8 +458,12 @@ void Force::compute_partitions(Box& box)
       GPU_CHECK_KERNEL
     }
   }
+  auto* molecular = has_non_nep_ && classical_.empty()
+                      ? dynamic_cast<Molecular*>(potentials_.front().get())
+                      : nullptr;
+  const bool use_neighbors = !molecular || molecular->use_neighbor_list(box);
   const bool rebuilt = multigpu.update_partitions(
-    box, neighbor_cutoff_, has_non_nep_, all_local_rows_ || spin_runtime_);
+    box, use_neighbors ? neighbor_cutoff_ : 0.0, has_non_nep_, all_local_rows_ || spin_runtime_);
   if (spin_runtime_) {
     spin_runtime_->compute_partitions(*potentials_.front(), multigpu, box);
     multigpu.synchronize();
@@ -506,10 +511,10 @@ void Force::compute_partitions(Box& box)
     auto* model = potentials_.front().get();
     if (auto* fcp = dynamic_cast<FCP*>(model))
       fcp->compute_partitions(multigpu, box);
-    else if (auto* molecular = dynamic_cast<Molecular*>(model))
-      molecular->compute_partitions(multigpu, box);
+    else if (molecular)
+      molecular->compute_partitions(multigpu, box, rebuilt, use_neighbors);
     else if (auto* reaxff = dynamic_cast<ReaxFF*>(model))
-      reaxff->compute_partitions(multigpu, box);
+      reaxff->compute_partitions(multigpu, box, rebuilt);
     else
       PRINT_INPUT_ERROR("Unsupported partitioned potential.");
   } else if (!has_non_nep_) {

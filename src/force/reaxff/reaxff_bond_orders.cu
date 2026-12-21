@@ -36,29 +36,6 @@ namespace
 
 constexpr int BO_BLOCK_SIZE = 128;
 
-__global__ void gpu_sort_partition_neighbors(
-  const int N,
-  const int* __restrict__ g_id,
-  const int* __restrict__ g_NN,
-  const int* __restrict__ g_NL,
-  int* g_sorted)
-{
-  extern __shared__ int ids[];
-  const int i = blockIdx.x;
-  const int nn = g_NN[i];
-  for (int m = threadIdx.x; m < nn; m += blockDim.x)
-    ids[m] = g_id[g_NL[static_cast<size_t>(m) * N + i]];
-  __syncthreads();
-
-  for (int m = threadIdx.x; m < nn; m += blockDim.x) {
-    const int id = ids[m];
-    int rank = 0;
-    for (int k = 0; k < nn; ++k)
-      rank += id > ids[k];
-    g_sorted[static_cast<size_t>(rank) * N + i] = g_NL[static_cast<size_t>(m) * N + i];
-  }
-}
-
 template <typename real>
 static __device__ __forceinline__ void try_record_bond(
   const int i,
@@ -108,6 +85,7 @@ template <typename real, bool use_row_major>
 __global__ void gpu_build_bond_list_and_uncorrected_bo(
   const DeviceParamsT<real> params,
   const int N,
+  const size_t neighbor_stride,
   const Box box,
   const int* __restrict__ g_NN,
   const int* __restrict__ g_NL,
@@ -142,9 +120,8 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
   real total_bo_p = real(0.0);
 
   const int nn = g_NN[i];
-  const size_t row = static_cast<size_t>(i) * params.ctrl.max_nbrs;
   for (int m = 0; m < nn; ++m) {
-    const int j = use_row_major ? g_NL[row + m] : g_NL[static_cast<size_t>(N) * m + i];
+    const int j = g_NL[use_row_major ? i * neighbor_stride + m : m * neighbor_stride + i];
     real xij = static_cast<real>(r_ldg(&g_x[j]) - xi);
     real yij = static_cast<real>(r_ldg(&g_y[j]) - yi);
     real zij = static_cast<real>(r_ldg(&g_z[j]) - zi);
@@ -377,25 +354,11 @@ __global__ void gpu_bo_forces_pass2(
 } // namespace
 
 template <typename real>
-void ReaxFFEngine<real>::sort_partition_neighbors(const int* id)
-{
-  const auto& NN = neighbor_manager_.get_candidate_NN();
-  const auto& NL = neighbor_manager_.get_candidate_NL();
-  if (partition_NL_.size() < NL.size())
-    partition_NL_.resize(NL.size());
-  const size_t bytes = NL.size() / NN.size() * sizeof(int);
-  gpu_sort_partition_neighbors<<<num_atoms_, BO_BLOCK_SIZE, bytes>>>(
-    num_atoms_, id, NN.data(), NL.data(), partition_NL_.data());
-  GPU_CHECK_KERNEL
-}
-
-template <typename real>
 void ReaxFFEngine<real>::compute_bond_orders(
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
-  const GPU_Vector<int>& NN,
-  const GPU_Vector<int>& NL,
+  const NeighborManager& neighbors,
   bool distributed)
 {
   const int N = num_atoms_;
@@ -410,6 +373,7 @@ void ReaxFFEngine<real>::compute_bond_orders(
     gpu_build_bond_list_and_uncorrected_bo<real, true><<<grid, BO_BLOCK_SIZE>>>(
       d_params_,
       N,
+      d_params_.ctrl.max_nbrs,
       box,
       qeq_H_nn_.data(),
       qeq_H_nbr_.data(),
@@ -427,9 +391,10 @@ void ReaxFFEngine<real>::compute_bond_orders(
     gpu_build_bond_list_and_uncorrected_bo<real, false><<<grid, BO_BLOCK_SIZE>>>(
       d_params_,
       N,
+      neighbors.get_candidate_stride(),
       box,
-      NN.data(),
-      NL.data(),
+      neighbors.get_candidate_NN().data(),
+      neighbors.get_candidate_NL().data(),
       type.data(),
       position.data(),
       position.data() + N,
@@ -520,12 +485,7 @@ void ReaxFFEngine<real>::compute_partition_bonds(
     bonds[p] = engine.bond_list_.data();
     counts[p] = engine.bond_num_.data();
     engine.compute_bond_orders(
-      box,
-      part.local_type,
-      part.local_position,
-      engine.neighbor_manager_.get_candidate_NN(),
-      engine.partition_NL_,
-      true);
+      box, part.local_type, part.local_position, part.neighbor_manager, true);
   }
   exchange.exchange_state(states, false, &AtomBondStateT<real>::Delta_p);
   exchange.exchange_state(states, false, &AtomBondStateT<real>::Delta_boc);
@@ -561,25 +521,13 @@ void ReaxFFEngine<real>::compute_partition_bonds(
   }
 }
 
-template void ReaxFFEngine<float>::sort_partition_neighbors(const int*);
-template void ReaxFFEngine<double>::sort_partition_neighbors(const int*);
 template void ReaxFFEngine<float>::compute_partition_bonds(MultiGPU&, Box&, ReaxFFEngine<float>**);
 template void
 ReaxFFEngine<double>::compute_partition_bonds(MultiGPU&, Box&, ReaxFFEngine<double>**);
 template void ReaxFFEngine<float>::compute_bond_orders(
-  Box&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<double>&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<int>&,
-  bool);
+  Box&, const GPU_Vector<int>&, const GPU_Vector<double>&, const NeighborManager&, bool);
 template void ReaxFFEngine<double>::compute_bond_orders(
-  Box&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<double>&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<int>&,
-  bool);
+  Box&, const GPU_Vector<int>&, const GPU_Vector<double>&, const NeighborManager&, bool);
 template void ReaxFFEngine<float>::compute_bond_order_forces(int, const int*);
 template void ReaxFFEngine<double>::compute_bond_order_forces(int, const int*);
 

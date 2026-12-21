@@ -189,9 +189,9 @@ private:
       auto& owner = *owner_[p];
       auto& ghost = *ghost_[p];
       if (owner.size() < bytes * outgoing)
-        owner.resize(bytes * outgoing);
+        owner.resize_reuse(bytes * outgoing);
       if (ghost.size() < bytes * incoming)
-        ghost.resize(bytes * incoming);
+        ghost.resize_reuse(bytes * incoming);
       const int n = reverse ? incoming : outgoing;
       if (n) {
         auto* send = reverse ? ghost.data() : owner.data();

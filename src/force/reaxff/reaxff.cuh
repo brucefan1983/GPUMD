@@ -52,7 +52,7 @@ public:
     const std::vector<Group>&,
     const float) override;
 
-  void compute_partitions(MultiGPU& devices, Box& box);
+  void compute_partitions(MultiGPU& devices, Box& box, bool rebuilt);
   GPU_Vector<float>& get_charge_reference() override;
 
 private:

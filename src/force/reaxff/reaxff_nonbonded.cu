@@ -84,7 +84,7 @@ __global__ void gpu_reaxff_nonbonded_and_flush_large(
   const DeviceParamsT<real> params,
   const int N,
   const int stride,
-  const int max_nbrs,
+  const size_t neighbor_stride,
   const Box box,
   const int* __restrict__ g_NN,
   const int* __restrict__ g_NL,
@@ -129,10 +129,9 @@ __global__ void gpu_reaxff_nonbonded_and_flush_large(
     const double zi = g_z[i];
     const real r_cut2 = params.ctrl.nonb_cut * params.ctrl.nonb_cut;
     const int nn = g_NN[i];
-    const size_t row = static_cast<size_t>(i) * max_nbrs;
 
     for (int m = lane; m < nn; m += NB_LANES) {
-      const int j = use_row_major ? g_NL[row + m] : g_NL[static_cast<size_t>(stride) * m + i];
+      const int j = g_NL[use_row_major ? i * neighbor_stride + m : m * neighbor_stride + i];
       real xij = static_cast<real>(r_ldg(&g_x[j]) - xi);
       real yij = static_cast<real>(r_ldg(&g_y[j]) - yi);
       real zij = static_cast<real>(r_ldg(&g_z[j]) - zi);
@@ -192,8 +191,7 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
-  const GPU_Vector<int>& NN,
-  const GPU_Vector<int>& NL,
+  const NeighborManager& neighbors,
   GPU_Vector<double>& potential,
   GPU_Vector<double>& force,
   GPU_Vector<double>& virial)
@@ -233,10 +231,10 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
       d_params_,
       N,
       stride,
-      d_params_.ctrl.max_nbrs,
+      neighbors.get_candidate_stride(),
       box,
-      NN.data(),
-      NL.data(),
+      neighbors.get_candidate_NN().data(),
+      neighbors.get_candidate_NL().data(),
       type.data(),
       position.data(),
       position.data() + stride,
@@ -261,8 +259,7 @@ template void ReaxFFEngine<float>::compute_nonbonded_and_flush(
   Box&,
   const GPU_Vector<int>&,
   const GPU_Vector<double>&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<int>&,
+  const NeighborManager&,
   GPU_Vector<double>&,
   GPU_Vector<double>&,
   GPU_Vector<double>&);
@@ -271,8 +268,7 @@ template void ReaxFFEngine<double>::compute_nonbonded_and_flush(
   Box&,
   const GPU_Vector<int>&,
   const GPU_Vector<double>&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<int>&,
+  const NeighborManager&,
   GPU_Vector<double>&,
   GPU_Vector<double>&,
   GPU_Vector<double>&);

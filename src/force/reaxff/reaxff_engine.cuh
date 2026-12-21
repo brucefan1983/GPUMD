@@ -52,7 +52,8 @@ public:
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial);
 
-  static void compute_partitions(MultiGPU& devices, Box& box, ReaxFFEngine<real>** engines);
+  static void
+  compute_partitions(MultiGPU& devices, Box& box, ReaxFFEngine<real>** engines, bool rebuilt);
 
   GPU_Vector<float>& get_charge_reference() { return charge_float_; }
 
@@ -60,7 +61,6 @@ private:
   friend struct ReaxFFExchange;
   GPU_Vector<unsigned char> owner_buffer_;
   GPU_Vector<unsigned char> ghost_buffer_;
-  GPU_Vector<int> partition_NL_;
   std::vector<int> history_ids_;
   double rc_ = 10.0;
   int num_atoms_ = 0;
@@ -117,8 +117,7 @@ private:
 
   void upload_parameters();
   void clear_properties();
-  void initialize_buffers(int num_atoms);
-  void sort_partition_neighbors(const int* id);
+  void initialize_buffers(int num_atoms, bool distributed = false);
   static void migrate_history(MultiGPU& devices, ReaxFFEngine<real>** engines);
   static void compute_partition_bonds(MultiGPU& devices, Box& box, ReaxFFEngine<real>** engines);
 
@@ -133,8 +132,7 @@ private:
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
-    const GPU_Vector<int>& NN,
-    const GPU_Vector<int>& NL,
+    const NeighborManager& neighbors,
     bool distributed = false);
 
   void correct_bond_orders(const GPU_Vector<int>& type, int centers);
@@ -154,8 +152,7 @@ private:
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
-    const GPU_Vector<int>& NN,
-    const GPU_Vector<int>& NL,
+    const NeighborManager& neighbors,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial);
