@@ -33,6 +33,7 @@ public:
   struct ParaMB {
     bool use_typewise_cutoff_zbl = false;
     bool has_charge = false;
+    int smooth_cutoff = 1;
     float typewise_cutoff_zbl_factor = 0.0f;
     float rc_radial = 0.0f; // maximum radial cutoff
     float rc_radial_type[NUM_ELEMENTS];

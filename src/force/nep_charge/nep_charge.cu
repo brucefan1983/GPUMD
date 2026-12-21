@@ -248,6 +248,7 @@ NEP_Charge::NEP_Charge(const char* file_potential, const int num_atoms, const Ru
   paramb_.MN_angular = model.max_angular;
 
   paramb_.n_max_radial = model.n_max_radial;
+  paramb_.smooth_cutoff = model.smooth_cutoff;
   paramb_.n_max_angular = model.n_max_angular;
   paramb_.basis_size_radial = model.basis_size_radial;
   paramb_.basis_size_angular = model.basis_size_angular;
@@ -390,7 +391,7 @@ static __global__ void find_descriptor(
       int t2 = g_type[n2];
       float rc = paramb.rc_radial;
       float rcinv = 1.0f / rc;
-      find_fc(rc, rcinv, d12, fc12);
+      find_fc(rc, rcinv, d12, fc12, paramb.smooth_cutoff);
       float fn12[MAX_NUM_N];
 
       find_fn(paramb.basis_size_radial, rcinv, d12, fc12, fn12);
@@ -419,7 +420,7 @@ static __global__ void find_descriptor(
         int t2 = g_type[n2];
         float rc = paramb.rc_angular;
         float rcinv = 1.0f / rc;
-        find_fc(rc, rcinv, d12, fc12);
+        find_fc(rc, rcinv, d12, fc12, paramb.smooth_cutoff);
         float fn12[MAX_NUM_N];
         find_fn(paramb.basis_size_angular, rcinv, d12, fc12, fn12);
         float gn12 = 0.0f;
@@ -600,7 +601,7 @@ static __global__ void find_bec_radial(
       float fc12, fcp12;
       float rc = paramb.rc_radial;
       float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, paramb.smooth_cutoff);
       float fn12[MAX_NUM_N];
       float fnp12[MAX_NUM_N];
       float f12[3] = {0.0f};
@@ -670,7 +671,7 @@ static __global__ void find_bec_angular(
       int t2 = g_type[n2];
       float rc = paramb.rc_angular;
       float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, paramb.smooth_cutoff);
 
       float fn12[MAX_NUM_N];
       float fnp12[MAX_NUM_N];
@@ -776,7 +777,7 @@ static __global__ void find_force_radial(
       float fc12, fcp12;
       float rc = paramb.rc_radial;
       float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, paramb.smooth_cutoff);
       float fn12[MAX_NUM_N];
       float fnp12[MAX_NUM_N];
       find_fn_and_fnp(paramb.basis_size_radial, rcinv, d12, fc12, fcp12, fn12, fnp12);
@@ -886,7 +887,7 @@ static __global__ void find_partial_force_angular(
       int t2 = g_type[n2];
       float rc = paramb.rc_angular;
       float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, paramb.smooth_cutoff);
 
       float fn12[MAX_NUM_N];
       float fnp12[MAX_NUM_N];
@@ -992,7 +993,7 @@ static __global__ void find_force_ZBL(
           rc_outer);
         rc_inner = 0.0f;
       }
-      find_f_and_fp_zbl(zizj, a_inv, rc_inner, rc_outer, d12, d12inv, f, fp);
+      find_f_and_fp_zbl(zizj, a_inv, rc_inner, rc_outer, d12, d12inv, f, fp, paramb.smooth_cutoff);
       float f2 = fp * d12inv * 0.5f;
       float f12[3] = {r12[0] * f2, r12[1] * f2, r12[2] * f2};
       float f21[3] = {-r12[0] * f2, -r12[1] * f2, -r12[2] * f2};

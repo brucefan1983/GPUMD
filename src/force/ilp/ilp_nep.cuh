@@ -61,7 +61,8 @@ struct ILP_Para {
 };
 
 // define paramb memory location
-#define PTRQS 0                      // q_scaler pointer, followed by padding
+#define PTRQS 0                      // q_scaler pointer (words 0..1)
+#define SMOOTH_CUTOFF 2              // smooth_cutoff (reuses padding word 2)
 #define VERSION 3                    // nep version
 #define RCR 4                        // rc_radial
 #define RCA 5                        // rc_angular
@@ -103,11 +104,17 @@ struct ILP_Para {
 
 #define FLT_PTR(m) ((float*)*((uintptr_t*)(m)))
 
+static_assert(PTR_OFFSET <= 2, "PTRQS must not overlap SMOOTH_CUTOFF");
+static_assert(
+  (H_PAR_OFFSET * SIZEOF_INT) % alignof(uintptr_t) == 0,
+  "H_PAR_OFFSET must preserve pointer alignment");
+
 class ILP_NEP : public Potential
 {
 public:
   struct ParaMB {
-    int version = 4;            // NEP version
+    int version = 4; // NEP version
+    int smooth_cutoff = 1;
     float rc_radial = 0.0f;     // radial cutoff
     float rc_angular = 0.0f;    // angular cutoff
     float rcinv_radial = 0.0f;  // inverse of the radial cutoff

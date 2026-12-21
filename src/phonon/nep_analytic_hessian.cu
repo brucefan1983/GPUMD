@@ -16,6 +16,7 @@
 /*----------------------------------------------------------------------------80
 Major contributors:
   Xi Wang: Analytic NEP force constants.
+  Giuseppe Barbalinardo: Smoothstep cutoff second derivatives.
 ------------------------------------------------------------------------------*/
 
 #include "model/atom.cuh"
@@ -48,15 +49,53 @@ Major contributors:
 // ============================================================================
 
 // Cutoff function: fc, fcp (1st deriv), fcpp (2nd deriv)
-static __device__ __forceinline__ void
-find_fc_fcp_fcpp(float rc, float rcinv, float d12, float& fc, float& fcp, float& fcpp)
+static __device__ __forceinline__ void smooth_step_fc_fcp_fcpp(
+  const float x,
+  const float t,
+  const float inv_len,
+  const int smooth_cutoff,
+  float& fc,
+  float& fcp,
+  float& fcpp)
+{
+  if (smooth_cutoff == 2) {
+    const float inv_len2 = inv_len * inv_len;
+    const float t2 = t * t;
+    const float xt = x * t;
+    fc = (t2 * t) * (1.0f + x * (3.0f + 6.0f * x));
+    fcp = -30.0f * (xt * xt) * inv_len;
+    fcpp = -60.0f * xt * (t - x) * inv_len2;
+  } else if (smooth_cutoff == 3) {
+    const float inv_len2 = inv_len * inv_len;
+    const float t2 = t * t;
+    const float xt = x * t;
+    const float xt2 = xt * xt;
+    fc = (t2 * t2) * (1.0f + x * (4.0f + x * (10.0f + 20.0f * x)));
+    fcp = -140.0f * (xt2 * xt) * inv_len;
+    fcpp = -420.0f * xt2 * (t - x) * inv_len2;
+  } else if (smooth_cutoff == 4) {
+    const float inv_len2 = inv_len * inv_len;
+    const float t2 = t * t;
+    const float xt = x * t;
+    const float xt2 = xt * xt;
+    fc = (t2 * t2 * t) * (1.0f + x * (5.0f + x * (15.0f + x * (35.0f + 70.0f * x))));
+    fcp = -630.0f * (xt2 * xt2) * inv_len;
+    fcpp = -2520.0f * (xt2 * xt) * (t - x) * inv_len2;
+  } else {
+    const float pix = 3.1415927f * x;
+    fc = 0.5f * cosf(pix) + 0.5f;
+    fcp = -1.5707963f * sinf(pix) * inv_len;
+    fcpp = -4.9348022f * cosf(pix) * inv_len * inv_len;
+  }
+}
+
+static __device__ __forceinline__ void find_fc_fcp_fcpp(
+  float rc, float rcinv, float d12, float& fc, float& fcp, float& fcpp, int smooth_cutoff = 1)
 {
   if (d12 < rc) {
     float x = d12 * rcinv;
-    float pix = 3.1415927f * x;
-    fc = 0.5f * cosf(pix) + 0.5f;
-    fcp = -1.5707963f * sinf(pix) * rcinv;
-    fcpp = -4.9348022f * cosf(pix) * rcinv * rcinv;
+    float t = (rc - d12) * rcinv;
+    smooth_step_fc_fcp_fcpp(x, t, rcinv, smooth_cutoff, fc, fcp, fcpp);
   } else {
     fc = 0.0f;
     fcp = 0.0f;
@@ -143,7 +182,8 @@ static __device__ __forceinline__ void find_zbl_cutoff_derivatives(
   const float distance,
   float& cutoff,
   float& cutoff_first,
-  float& cutoff_second)
+  float& cutoff_second,
+  const int smooth_cutoff = 1)
 {
   cutoff = 0.0f;
   cutoff_first = 0.0f;
@@ -151,11 +191,18 @@ static __device__ __forceinline__ void find_zbl_cutoff_derivatives(
   if (distance < rc_inner) {
     cutoff = 1.0f;
   } else if (distance < rc_outer) {
-    const float factor = 3.1415927f / (rc_outer - rc_inner);
-    const float phase = factor * (distance - rc_inner);
-    cutoff = 0.5f * cosf(phase) + 0.5f;
-    cutoff_first = -0.5f * factor * sinf(phase);
-    cutoff_second = -0.5f * factor * factor * cosf(phase);
+    if (smooth_cutoff == 1) {
+      const float factor = 3.1415927f / (rc_outer - rc_inner);
+      const float phase = factor * (distance - rc_inner);
+      cutoff = 0.5f * cosf(phase) + 0.5f;
+      cutoff_first = -0.5f * factor * sinf(phase);
+      cutoff_second = -0.5f * factor * factor * cosf(phase);
+    } else {
+      const float inv_dr = 1.0f / (rc_outer - rc_inner);
+      const float x = (distance - rc_inner) * inv_dr;
+      const float t = (rc_outer - distance) * inv_dr;
+      smooth_step_fc_fcp_fcpp(x, t, inv_dr, smooth_cutoff, cutoff, cutoff_first, cutoff_second);
+    }
   }
 }
 
@@ -226,7 +273,8 @@ static __device__ __forceinline__ void find_zbl_energy_derivatives(
   float cutoff;
   float cutoff_first;
   float cutoff_second;
-  find_zbl_cutoff_derivatives(rc_inner, rc_outer, distance, cutoff, cutoff_first, cutoff_second);
+  find_zbl_cutoff_derivatives(
+    rc_inner, rc_outer, distance, cutoff, cutoff_first, cutoff_second, paramb.smooth_cutoff);
   const float uncut_energy = phi * distanceinv;
   energy = uncut_energy * cutoff;
   energy_first = uncut_first * cutoff + uncut_energy * cutoff_first;
@@ -694,7 +742,7 @@ static __device__ __forceinline__ void compute_angular_s_derivatives_for_n(
   const float rc = (paramb.rc_angular[center_type] + paramb.rc_angular[neighbor_type]) * 0.5f;
   const float rcinv = 1.0f / rc;
   float fc, fcp, fcpp;
-  find_fc_fcp_fcpp(rc, rcinv, distance, fc, fcp, fcpp);
+  find_fc_fcp_fcpp(rc, rcinv, distance, fc, fcp, fcpp, paramb.smooth_cutoff);
 
   float g = 0.0f;
   float g_gradient[3] = {0.0f, 0.0f, 0.0f};
@@ -821,7 +869,7 @@ static __device__ __forceinline__ void compute_radial_neighbor_derivatives(
   const float rc = (paramb.rc_radial[center_type] + paramb.rc_radial[neighbor_type]) * 0.5f;
   const float rcinv = 1.0f / rc;
   float fc, fcp, fcpp;
-  find_fc_fcp_fcpp(rc, rcinv, distance, fc, fcp, fcpp);
+  find_fc_fcp_fcpp(rc, rcinv, distance, fc, fcp, fcpp, paramb.smooth_cutoff);
 
   for (int n = 0; n <= paramb.n_max_radial; ++n) {
     radial_derivative[n] = 0.0f;
@@ -961,7 +1009,7 @@ static __global__ void find_radial_hessian_kernel(
     const float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
     const float rcinv = 1.0f / rc;
     float fc, fcp, fcpp;
-    find_fc_fcp_fcpp(rc, rcinv, d12, fc, fcp, fcpp);
+    find_fc_fcp_fcpp(rc, rcinv, d12, fc, fcp, fcpp, paramb.smooth_cutoff);
 
     for (int n = 0; n <= n_max_r; ++n) {
       float gp = 0.0f, gpp = 0.0f;
@@ -1028,7 +1076,7 @@ static __global__ void find_radial_hessian_kernel(
     const float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
     const float rcinv = 1.0f / rc;
     float fc, fcp, fcpp;
-    find_fc_fcp_fcpp(rc, rcinv, d12, fc, fcp, fcpp);
+    find_fc_fcp_fcpp(rc, rcinv, d12, fc, fcp, fcpp, paramb.smooth_cutoff);
 
     for (int n = 0; n <= n_max_r; ++n) {
       float gp = 0.0f, gpp = 0.0f;
@@ -1116,7 +1164,7 @@ static __global__ void find_radial_hessian_kernel(
     const float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
     const float rcinv = 1.0f / rc;
     float fc, fcp, fcpp;
-    find_fc_fcp_fcpp(rc, rcinv, d12, fc, fcp, fcpp);
+    find_fc_fcp_fcpp(rc, rcinv, d12, fc, fcp, fcpp, paramb.smooth_cutoff);
     for (int n = 0; n <= n_max_r; ++n) {
       gnp[n] = 0.0f;
       for (int basis = 0; basis <= paramb.basis_size_radial; ++basis) {
@@ -1137,7 +1185,7 @@ static __global__ void find_radial_hessian_kernel(
       const float d13inv = 1.0f / d13;
       const float rc13 = (paramb.rc_radial[t1] + paramb.rc_radial[t3]) * 0.5f;
       const float rc13inv = 1.0f / rc13;
-      find_fc_fcp_fcpp(rc13, rc13inv, d13, fc, fcp, fcpp);
+      find_fc_fcp_fcpp(rc13, rc13inv, d13, fc, fcp, fcpp, paramb.smooth_cutoff);
       for (int n = 0; n <= n_max_r; ++n) {
         other_radial_derivative[n] = 0.0f;
         for (int basis = 0; basis <= paramb.basis_size_radial; ++basis) {

@@ -27,6 +27,7 @@ struct NEP_ZBL {
   bool use_typewise_cutoff_zbl = false;
   float typewise_cutoff_zbl_factor = 0.65f;
   bool flexible = false;
+  int smooth_cutoff = 1;
   float rc_inner = 1.0f;
   float rc_outer = 2.0f;
   int num_types;

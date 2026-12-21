@@ -128,6 +128,7 @@ NEP_Replica_Model::NEP_Replica_Model(const char* file_potential, const bool verb
     printf("    enlarged MN_angular = %d.\n", paramb_.MN_angular);
 
   paramb_.n_max_radial = model.n_max_radial;
+  paramb_.smooth_cutoff = model.smooth_cutoff;
   paramb_.n_max_angular = model.n_max_angular;
   paramb_.basis_size_radial = model.basis_size_radial;
   paramb_.basis_size_angular = model.basis_size_angular;
