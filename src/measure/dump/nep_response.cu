@@ -27,10 +27,7 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_io/nep_model_file.cuh"
 #include "utilities/nep_utilities.cuh"
-#include "utilities/read_file.cuh"
 #include <cmath>
-#include <fstream>
-#include <iostream>
 #include <vector>
 
 #include "nep_response_small_box.cuh"
@@ -38,16 +35,7 @@ Major contributors:
 NEP_Response::NEP_Response(const char* file_potential, const Atom& atom)
   : num_atoms_(atom.number_of_atoms)
 {
-  std::ifstream input(file_potential);
-  if (!input.is_open()) {
-    const std::string error = "Cannot open potential file " + std::string(file_potential) + ".";
-    PRINT_INPUT_ERROR(error.c_str());
-  }
-  NEP_Model_File model;
-  std::string error;
-  if (!model.read(input, error) || !model.validate_md(error)) {
-    PRINT_INPUT_ERROR(error.c_str());
-  }
+  const auto model = read_nep_measurement(file_potential);
   if (model.name == "nep_dipole") {
     model_type_ = 1;
   } else if (model.name == "nep_polarizability") {
@@ -55,73 +43,20 @@ NEP_Response::NEP_Response(const char* file_potential, const Atom& atom)
   } else {
     PRINT_INPUT_ERROR("NEP_Response requires model nep_dipole or nep_polarizability.");
   }
-  paramb_.num_types = model.num_types;
-
-  const auto mapped_type = atom.map_types(model.elements);
-  for (const int t : mapped_type) {
-    if (t < 0) {
-      PRINT_INPUT_ERROR("There is atom in model.xyz that is not allowed in the response NEP.");
-    }
-  }
-  type_.resize(num_atoms_);
-  type_.copy_from_host(mapped_type.data());
-
-  for (int n = 0; n < paramb_.num_types; ++n) {
-    paramb_.rc_radial[n] = model.rc_radial[n];
-    paramb_.rc_angular[n] = model.rc_angular[n];
-    if (paramb_.rc_radial[n] > paramb_.rc_radial_max) {
-      paramb_.rc_radial_max = paramb_.rc_radial[n];
-    }
-  }
-  paramb_.MN_radial = model.max_radial;
-  paramb_.MN_angular = model.max_angular;
-
-  paramb_.n_max_radial = model.n_max_radial;
-  paramb_.smooth_cutoff = model.smooth_cutoff;
-  paramb_.n_max_angular = model.n_max_angular;
-  paramb_.basis_size_radial = model.basis_size_radial;
-  paramb_.basis_size_angular = model.basis_size_angular;
-  paramb_.L_max = model.L_max;
-  paramb_.has_q_222 = 2 * model.has_q_222;
-  paramb_.has_q_1111 = model.has_q_1111;
-  paramb_.has_q_112 = model.has_q_112;
-  paramb_.has_q_123 = model.has_q_123;
-  paramb_.has_q_233 = model.has_q_233;
-  paramb_.has_q_134 = model.has_q_134;
-  paramb_.num_L = paramb_.L_max + model.has_q_222 + model.has_q_1111 + model.has_q_112 +
-                  model.has_q_123 + model.has_q_233 + model.has_q_134;
-  paramb_.dim_angular = model.layout.dim_angular;
-
+  paramb_.initialize(model);
+  data_.initialize(
+    model, paramb_, atom, "There is atom in model.xyz that is not allowed in the response NEP.");
   annmb_.num_neurons1 = model.num_neurons1;
   annmb_.dim = model.layout.dim;
-  paramb_.num_types_sq = paramb_.num_types * paramb_.num_types;
   annmb_.num_para = model.layout.number_of_variables;
   if (is_polarizability())
     annmb_.pol_offset = model.layout.number_of_variables_ann;
-  paramb_.num_c_radial =
-    paramb_.num_types_sq * (paramb_.n_max_radial + 1) * (paramb_.basis_size_radial + 1);
-
-  // Store ANN parameters, type-pair-major descriptor coefficients and scalers in one buffer.
-  data_.parameters.resize(annmb_.num_para + annmb_.dim);
-  data_.parameters.copy_from_host(model.parameters.data(), model.parameters.size());
-  data_.parameters.copy_from_host(model.q_scaler.data(), model.q_scaler.size(), annmb_.num_para);
   update_potential(data_.parameters.data());
   annmb_.q_scaler = data_.parameters.data() + annmb_.num_para;
 
-  data_.f12x.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_angular);
-  data_.f12y.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_angular);
-  data_.f12z.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_angular);
-  neighbor_error_.resize(1, {});
-  neighbor_.initialize(paramb_.rc_radial_max, num_atoms_, paramb_.MN_radial);
-  data_.NN_radial.resize(num_atoms_);
-  data_.NL_radial.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_radial);
-  data_.NN_angular.resize(num_atoms_);
-  data_.NL_angular.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_angular);
-  data_.Fp.resize(static_cast<size_t>(num_atoms_) * annmb_.dim);
-  data_.sum_fxyz.resize(
-    static_cast<size_t>(num_atoms_) * (paramb_.n_max_angular + 1) *
-    ((paramb_.L_max + 1) * (paramb_.L_max + 1) - 1));
-
+  f12x_.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_angular);
+  f12y_.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_angular);
+  f12z_.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_angular);
   potential_per_atom_.resize(num_atoms_);
   force_per_atom_.resize(static_cast<size_t>(num_atoms_) * 3);
   virial_per_atom_.resize(static_cast<size_t>(num_atoms_) * 9);
@@ -650,13 +585,14 @@ static __global__ void find_properties_many_body_response(
 
 void NEP_Response::compute_large_box(Box& box, const GPU_Vector<double>& position)
 {
-  const int N = type_.size();
+  const int N = data_.type.size();
   const int BLOCK_SIZE = 64;
   const int N1 = 0;
   const int N2 = N;
   const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
 
-  find_nep_neighbors_large_box(paramb_, N, box, type_, position, neighbor_, data_, neighbor_error_);
+  find_nep_neighbors_large_box(
+    paramb_, N, box, data_.type, position, data_.neighbor, data_, data_.neighbor_error);
 
   const bool is_polarizability_model = is_polarizability();
   find_descriptor<<<grid_size, BLOCK_SIZE>>>(
@@ -670,7 +606,7 @@ void NEP_Response::compute_large_box(Box& box, const GPU_Vector<double>& positio
     data_.NL_radial.data(),
     data_.NN_angular.data(),
     data_.NL_angular.data(),
-    type_.data(),
+    data_.type.data(),
     position.data(),
     position.data() + N,
     position.data() + N * 2,
@@ -691,7 +627,7 @@ void NEP_Response::compute_large_box(Box& box, const GPU_Vector<double>& positio
     box,
     data_.NN_radial.data(),
     data_.NL_radial.data(),
-    type_.data(),
+    data_.type.data(),
     position.data(),
     position.data() + N,
     position.data() + N * 2,
@@ -712,15 +648,15 @@ void NEP_Response::compute_large_box(Box& box, const GPU_Vector<double>& positio
     box,
     data_.NN_angular.data(),
     data_.NL_angular.data(),
-    type_.data(),
+    data_.type.data(),
     position.data(),
     position.data() + N,
     position.data() + N * 2,
     data_.Fp.data(),
     data_.sum_fxyz.data(),
-    data_.f12x.data(),
-    data_.f12y.data(),
-    data_.f12z.data());
+    f12x_.data(),
+    f12y_.data(),
+    f12z_.data());
   GPU_CHECK_KERNEL
 
   find_properties_many_body_response<<<grid_size, BLOCK_SIZE>>>(
@@ -731,9 +667,9 @@ void NEP_Response::compute_large_box(Box& box, const GPU_Vector<double>& positio
     box,
     data_.NN_angular.data(),
     data_.NL_angular.data(),
-    data_.f12x.data(),
-    data_.f12y.data(),
-    data_.f12z.data(),
+    f12x_.data(),
+    f12y_.data(),
+    f12z_.data(),
     position.data(),
     position.data() + N,
     position.data() + N * 2,
@@ -747,7 +683,7 @@ void NEP_Response::compute_large_box(Box& box, const GPU_Vector<double>& positio
 void NEP_Response::compute_small_box(Box& box, const GPU_Vector<double>& position)
 {
   const int BLOCK_SIZE = 64;
-  const int N = type_.size();
+  const int N = data_.type.size();
   const int N1 = 0;
   const int N2 = N;
   const int grid_size = (N2 - N1 - 1) / BLOCK_SIZE + 1;
@@ -755,7 +691,7 @@ void NEP_Response::compute_small_box(Box& box, const GPU_Vector<double>& positio
   const size_t size_x12 = small_box_data_.r12.size() / 6;
 
   find_nep_neighbors_small_box(
-    paramb_, N, box, ebox_, type_, position, small_box_data_, neighbor_error_);
+    paramb_, N, box, ebox_, data_.type, position, small_box_data_, data_.neighbor_error);
 
   const bool is_polarizability_model = is_polarizability();
   find_descriptor_small_box<<<grid_size, BLOCK_SIZE>>>(
@@ -768,7 +704,7 @@ void NEP_Response::compute_small_box(Box& box, const GPU_Vector<double>& positio
     small_box_data_.NL_radial.data(),
     small_box_data_.NN_angular.data(),
     small_box_data_.NL_angular.data(),
-    type_.data(),
+    data_.type.data(),
     small_box_data_.r12.data(),
     small_box_data_.r12.data() + size_x12,
     small_box_data_.r12.data() + size_x12 * 2,
@@ -791,7 +727,7 @@ void NEP_Response::compute_small_box(Box& box, const GPU_Vector<double>& positio
     N2,
     small_box_data_.NN_radial.data(),
     small_box_data_.NL_radial.data(),
-    type_.data(),
+    data_.type.data(),
     small_box_data_.r12.data(),
     small_box_data_.r12.data() + size_x12,
     small_box_data_.r12.data() + size_x12 * 2,
@@ -811,7 +747,7 @@ void NEP_Response::compute_small_box(Box& box, const GPU_Vector<double>& positio
     N2,
     small_box_data_.NN_angular.data(),
     small_box_data_.NL_angular.data(),
-    type_.data(),
+    data_.type.data(),
     small_box_data_.r12.data() + size_x12 * 3,
     small_box_data_.r12.data() + size_x12 * 4,
     small_box_data_.r12.data() + size_x12 * 5,
@@ -827,7 +763,7 @@ void NEP_Response::compute_small_box(Box& box, const GPU_Vector<double>& positio
 
 const GPU_Vector<double>& NEP_Response::compute(Box& box, const GPU_Vector<double>& position)
 {
-  const int N = type_.size();
+  const int N = data_.type.size();
   if (position.size() != 3 * static_cast<size_t>(N)) {
     PRINT_INPUT_ERROR(
       "The number of atoms changed after initializing the dipole/polarizability NEP.");
@@ -844,19 +780,8 @@ const GPU_Vector<double>& NEP_Response::compute(Box& box, const GPU_Vector<doubl
 
   const bool is_small_box = get_nep_expanded_box(N, paramb_.rc_radial_max, box, ebox_);
   if (is_small_box) {
-    neighbor_.invalidate();
-    const int current_num_atoms = type_.size();
-    if (small_box_data_.NN_radial.size() != static_cast<size_t>(current_num_atoms)) {
-      const size_t size_x12 =
-        get_nep_plane_size(current_num_atoms, paramb_.MN_radial, paramb_.MN_angular);
-
-      small_box_data_.NN_radial.resize(current_num_atoms);
-      small_box_data_.NL_radial.resize(size_x12);
-      small_box_data_.NN_angular.resize(current_num_atoms);
-      small_box_data_.NL_angular.resize(size_x12);
-      small_box_data_.r12.resize(size_x12 * 6);
-    }
-
+    data_.neighbor.invalidate();
+    small_box_data_.resize(num_atoms_, paramb_.MN_radial, paramb_.MN_angular);
     compute_small_box(box, position);
   } else {
     compute_large_box(box, position);
