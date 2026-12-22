@@ -19,6 +19,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "hnemd_force.cuh"
+#include "reduction.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <cmath>
@@ -58,63 +59,6 @@ static __global__ void gpu_add_hnemd_force(
   }
 }
 
-static __global__ void gpu_sum_force(int N, double* g_fx, double* g_fy, double* g_fz, double* g_f)
-{
-  int tid = threadIdx.x;
-  int bid = blockIdx.x;
-  int number_of_batches = (N - 1) / 1024 + 1;
-  __shared__ double s_f[1024];
-  double f = 0.0;
-
-  switch (bid) {
-    case 0:
-      for (int batch = 0; batch < number_of_batches; ++batch) {
-        int n = tid + batch * 1024;
-        if (n < N)
-          f += g_fx[n];
-      }
-      break;
-    case 1:
-      for (int batch = 0; batch < number_of_batches; ++batch) {
-        int n = tid + batch * 1024;
-        if (n < N)
-          f += g_fy[n];
-      }
-      break;
-    case 2:
-      for (int batch = 0; batch < number_of_batches; ++batch) {
-        int n = tid + batch * 1024;
-        if (n < N)
-          f += g_fz[n];
-      }
-      break;
-  }
-  s_f[tid] = f;
-  __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_f[tid] += s_f[tid + offset];
-    }
-    __syncthreads();
-  }
-
-  if (tid == 0) {
-    g_f[bid] = s_f[0];
-  }
-}
-
-static __global__ void
-gpu_correct_force(int N, double one_over_N, double* g_fx, double* g_fy, double* g_fz, double* g_f)
-{
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < N) {
-    g_fx[i] -= g_f[0] * one_over_N;
-    g_fy[i] -= g_f[1] * one_over_N;
-    g_fz[i] -= g_f[2] * one_over_N;
-  }
-}
-
 void apply_hnemd_force(
   const int number_of_atoms,
   const double fe_x,
@@ -146,20 +90,5 @@ void apply_hnemd_force(
     force_per_atom.data() + number_of_atoms,
     force_per_atom.data() + 2 * number_of_atoms);
 
-  gpu_sum_force<<<3, 1024>>>(
-    number_of_atoms,
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + 2 * number_of_atoms,
-    force_sum.data());
-  GPU_CHECK_KERNEL
-
-  gpu_correct_force<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    number_of_atoms,
-    1.0 / number_of_atoms,
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + 2 * number_of_atoms,
-    force_sum.data());
-  GPU_CHECK_KERNEL
+  remove_mean_force(number_of_atoms, force_per_atom.data(), force_sum.data());
 }

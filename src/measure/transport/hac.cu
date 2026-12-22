@@ -53,37 +53,6 @@ void HAC::pre_run(
   }
 }
 
-// sum up the per-atom heat current to get the total heat current
-static __global__ void
-gpu_sum_heat(const int N, const int Nd, const int nd, const double* g_heat, double* g_heat_all)
-{
-  // <<<NUM_OF_HEAT_COMPONENTS, 1024>>>
-  const int tid = threadIdx.x;
-  const int number_of_batches = (N - 1) / 1024 + 1;
-
-  __shared__ double s_data[1024];
-  s_data[tid] = 0.0;
-
-  for (int batch = 0; batch < number_of_batches; ++batch) {
-    const int n = tid + batch * 1024;
-    if (n < N) {
-      s_data[tid] += g_heat[n + N * blockIdx.x];
-    }
-  }
-
-  __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_data[tid] += s_data[tid + offset];
-    }
-    __syncthreads();
-  }
-  if (tid == 0) {
-    g_heat_all[nd + Nd * blockIdx.x] = s_data[0];
-  }
-}
-
 // sample heat current data for HAC calculations.
 void HAC::end_of_step(
   const int number_of_steps,
@@ -101,15 +70,8 @@ void HAC::end_of_step(
   if ((step + 1) % sample_interval != 0)
     return;
 
-  const int N = atom.number_of_atoms;
-
-  compute_heat(atom.virial_per_atom, atom.velocity_per_atom, atom.heat_per_atom);
-
-  int nd = (step + 1) / sample_interval - 1;
-  int Nd = number_of_steps / sample_interval;
-  gpu_sum_heat<<<NUM_OF_HEAT_COMPONENTS, 1024>>>(
-    N, Nd, nd, atom.heat_per_atom.data(), heat_all_.data());
-  GPU_CHECK_KERNEL
+  const int frame = (step + 1) / sample_interval - 1;
+  sample_heat(atom, heat_all_, frame, number_of_steps / sample_interval);
 }
 
 // Calculate the Heat current Auto-Correlation function (HAC)

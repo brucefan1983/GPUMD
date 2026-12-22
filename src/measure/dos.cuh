@@ -77,12 +77,9 @@ private:
   std::vector<double> dosz_;
 
   void parse_num_dos_points(const std::vector<std::string>& tokens, int& k);
-  void initialize_parameters(
-    const double time_step, const std::vector<Group>& groups, const GPU_Vector<double>& mass);
+  void initialize_parameters(const double time_step, const std::vector<Group>& groups, int n);
   void allocate_memory();
   void copy_mass(const GPU_Vector<double>& mass);
-  void copy_velocity(const int correlation_step, const GPU_Vector<double>& velocity_per_atom);
-  void find_vac(const int correlation_step);
   void
   normalize_vac(std::vector<double>& vacx, std::vector<double>& vacy, std::vector<double>& vacz);
   void output_vac(

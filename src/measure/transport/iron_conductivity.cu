@@ -24,95 +24,12 @@ Major contributors:
 #include "integrate/integrate.cuh"
 #include "iron_conductivity.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/transport/correlation.cuh"
 #include "model/group.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
-
-namespace
-{
-__global__ void gpu_copy_position(
-  const int num_atoms,
-  const int* g_atom_list,
-  const double* g_x_i,
-  const double* g_y_i,
-  const double* g_z_i,
-  double* g_x_o,
-  double* g_y_o,
-  double* g_z_o)
-{
-  const int n = threadIdx.x + blockIdx.x * blockDim.x;
-  if (n < num_atoms) {
-    const int m = g_atom_list[n];
-    g_x_o[n] = g_x_i[m];
-    g_y_o[n] = g_y_i[m];
-    g_z_o[n] = g_z_i[m];
-  }
-}
-
-__global__ void gpu_find_msd(
-  const int num_atoms,
-  const int correlation_step,
-  const double* g_x,
-  const double* g_y,
-  const double* g_z,
-  const double* g_x_all,
-  const double* g_y_all,
-  const double* g_z_all,
-  double* g_msd_x,
-  double* g_msd_y,
-  double* g_msd_z)
-{
-  int tid = threadIdx.x;
-  int bid = blockIdx.x;
-  const size_t size_sum = static_cast<size_t>(bid) * num_atoms;
-  int number_of_rounds = (num_atoms - 1) / 128 + 1;
-  __shared__ double s_msd_x[128];
-  __shared__ double s_msd_y[128];
-  __shared__ double s_msd_z[128];
-  double msd_x = 0.0;
-  double msd_y = 0.0;
-  double msd_z = 0.0;
-
-  for (int round = 0; round < number_of_rounds; ++round) {
-    int n = tid + round * 128;
-    if (n < num_atoms) {
-      double tmp = g_x[n] - g_x_all[size_sum + n];
-      msd_x += tmp * tmp;
-      tmp = g_y[n] - g_y_all[size_sum + n];
-      msd_y += tmp * tmp;
-      tmp = g_z[n] - g_z_all[size_sum + n];
-      msd_z += tmp * tmp;
-    }
-  }
-  s_msd_x[tid] = msd_x;
-  s_msd_y[tid] = msd_y;
-  s_msd_z[tid] = msd_z;
-  __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_msd_x[tid] += s_msd_x[tid + offset];
-      s_msd_y[tid] += s_msd_y[tid + offset];
-      s_msd_z[tid] += s_msd_z[tid + offset];
-    }
-    __syncthreads();
-  }
-
-  if (tid == 0) {
-    if (bid <= correlation_step) {
-      g_msd_x[correlation_step - bid] += s_msd_x[0];
-      g_msd_y[correlation_step - bid] += s_msd_y[0];
-      g_msd_z[correlation_step - bid] += s_msd_z[0];
-    } else {
-      g_msd_x[correlation_step + gridDim.x - bid] += s_msd_x[0];
-      g_msd_y[correlation_step + gridDim.x - bid] += s_msd_y[0];
-      g_msd_z[correlation_step + gridDim.x - bid] += s_msd_z[0];
-    }
-  }
-}
-} // namespace
 
 void IC::pre_run(
   const int number_of_steps,
@@ -146,7 +63,6 @@ void IC::pre_run(
 
   type_atom_list_.resize(num_atoms_);
   type_atom_list_.copy_from_host(temp_list.data());
-
   dt_in_natural_units_ = time_step * sample_interval_;
   dt_in_ps_ = dt_in_natural_units_ * TIME_UNIT_CONVERSION / 1000.0;
   x_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
@@ -155,7 +71,6 @@ void IC::pre_run(
   msdx_.resize(num_correlation_steps_, 0.0);
   msdy_.resize(num_correlation_steps_, 0.0);
   msdz_.resize(num_correlation_steps_, 0.0);
-
   volume_ = box.get_volume();
   num_time_origins_ = 0;
 }
@@ -178,36 +93,12 @@ void IC::end_of_step(
 
   const int sample_step = step / sample_interval_;
   const int correlation_step = sample_step % num_correlation_steps_;
-  const size_t step_offset = static_cast<size_t>(correlation_step) * num_atoms_;
-  const int number_of_atoms_total = atom.number_of_atoms;
-
-  gpu_copy_position<<<(num_atoms_ - 1) / 128 + 1, 128>>>(
-    num_atoms_,
-    type_atom_list_.data(),
-    atom.unwrapped_position.data(),
-    atom.unwrapped_position.data() + number_of_atoms_total,
-    atom.unwrapped_position.data() + 2 * number_of_atoms_total,
-    x_.data() + step_offset,
-    y_.data() + step_offset,
-    z_.data() + step_offset);
-  GPU_CHECK_KERNEL
-
+  Correlation_Series series{
+    num_atoms_, x_.data(), y_.data(), z_.data(), msdx_.data(), msdy_.data(), msdz_.data()};
+  series.store(correlation_step, atom.unwrapped_position, type_atom_list_.data());
   if (sample_step >= num_correlation_steps_ - 1) {
+    series.find_msd(num_correlation_steps_, correlation_step);
     ++num_time_origins_;
-
-    gpu_find_msd<<<num_correlation_steps_, 128>>>(
-      num_atoms_,
-      correlation_step,
-      x_.data() + step_offset,
-      y_.data() + step_offset,
-      z_.data() + step_offset,
-      x_.data(),
-      y_.data(),
-      z_.data(),
-      msdx_.data(),
-      msdy_.data(),
-      msdz_.data());
-    GPU_CHECK_KERNEL
   }
 }
 

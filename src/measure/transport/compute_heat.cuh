@@ -27,3 +27,7 @@ void compute_heat(
   const GPU_Vector<double>& virial_per_atom,
   const GPU_Vector<double>& velocity_per_atom,
   GPU_Vector<double>& heat_per_atom);
+
+class Atom;
+
+void sample_heat(Atom& atom, GPU_Vector<double>& heat, size_t offset, size_t stride);

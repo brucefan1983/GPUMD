@@ -29,6 +29,8 @@ Major contributors:
 --------------------------------------------------------------------------------------------------*/
 
 #include "compute_heat.cuh"
+#include "model/atom.cuh"
+#include "reduction.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 
@@ -166,4 +168,10 @@ void compute_heat(
     heat_per_atom.data() + N,
     heat_per_atom.data() + N * 2);
   GPU_CHECK_KERNEL
+}
+
+void sample_heat(Atom& atom, GPU_Vector<double>& heat, size_t offset, size_t stride)
+{
+  compute_heat(atom.virial_per_atom, atom.velocity_per_atom, atom.heat_per_atom);
+  sum_components(atom.number_of_atoms, 5, atom.heat_per_atom.data(), heat.data() + offset, stride);
 }
