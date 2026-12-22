@@ -1,10 +1,18 @@
 #pragma once
 
-#include "model/group.cuh"
+#include "multigpu/multigpu.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <vector>
 
-class MultiGPU;
+struct Correlation_Series {
+  int count;
+  double *x, *y, *z;
+  double *sum_x, *sum_y, *sum_z;
+
+  void store(int step, const GPU_Vector<double>& values, const int* ids) const;
+  void find_msd(int steps, int step) const;
+  void find_vac(int steps, int step, const double* mass = nullptr) const;
+};
 
 class CorrelationHistory
 {
@@ -26,18 +34,16 @@ private:
   struct Block {
     int device;
     int group;
-    std::vector<int> ids;
+    size_t count;
     GPU_Vector<double> mass;
     GPU_Vector<double> frame[6];
     GPU_Vector<double> sum[4];
 
-    void store(int step, const std::vector<double>& values, int n, int direction);
-    void find_msd(int steps, int step);
-    void find_vac(int steps, int step);
-    void find_mass_vac(int steps, int step);
+    Correlation_Series series();
     void find_k(int steps, int step);
   };
 
+  MultiGPU::Atom_Samples samples_;
   std::vector<Block> blocks_;
   int steps_ = 0;
   int direction_ = -1;

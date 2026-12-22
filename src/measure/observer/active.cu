@@ -24,6 +24,7 @@ Major contributors:
 
 #include "active.cuh"
 #include "force/force.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "potential_evaluator.cuh"
@@ -164,14 +165,12 @@ void Active::end_of_step(
 
   const int number_of_potentials = 1 + auxiliary_potentials_.size();
   evaluator_.prepare_positions(force, box, atom);
-  std::unique_ptr<Partition_Evaluation> evaluation;
 
   // Potential 0 is evaluated last and leaves its properties in the scratch arrays for active.xyz.
   for (int potential_index = number_of_potentials - 1; potential_index >= 0; potential_index--) {
     Potential& potential =
       potential_index == 0 ? force.get_potential(0) : *auxiliary_potentials_[potential_index - 1];
-    evaluation.reset();
-    evaluation = evaluator_.compute(force, potential, box, atom, group);
+    evaluator_.compute(force, potential, box, atom, group);
     for (size_t p = 0; p < statistics_.size(); ++p) {
       auto* part = multigpu_ ? &multigpu_->partition(p) : nullptr;
       const int n = part ? part->atom.number_of_atoms : atom.number_of_atoms;
@@ -188,7 +187,7 @@ void Active::end_of_step(
         stats.mean.fill(0.0);
         stats.deviation.fill(0.0);
       }
-      const auto& forces = part ? part->atom.force_per_atom : evaluator_.get_force_per_atom();
+      const auto& forces = evaluator_.get_force_per_atom(p);
       accumulate_force_statistics<<<(3 * n - 1) / 128 + 1, 128>>>(
         3 * n,
         number_of_potentials - potential_index,
@@ -236,9 +235,9 @@ void Active::write_frame(
   std::vector<double> cpu_position(number_of_atoms * 3);
   std::vector<double> cpu_velocity(has_velocity_ ? number_of_atoms * 3 : 0);
   if (multigpu_) {
-    multigpu_->gather(&Atom::position_per_atom, cpu_position);
+    cpu_position = sample_->get(*multigpu_, &Atom::position_per_atom);
     if (has_velocity_)
-      multigpu_->gather(&Atom::velocity_per_atom, cpu_velocity);
+      cpu_velocity = sample_->get(*multigpu_, &Atom::velocity_per_atom);
   } else {
     atom.position_per_atom.copy_to_host(cpu_position.data());
     if (has_velocity_)

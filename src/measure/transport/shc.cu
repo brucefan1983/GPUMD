@@ -573,12 +573,12 @@ SHC::SHC(const std::vector<std::string>& tokens, const std::vector<Group>& group
 
 void CorrelationHistory::Block::find_k(int steps, int step)
 {
-  const size_t offset = ids.size() * step;
+  const size_t offset = count * step;
   for (int i = 0; i < 2; ++i) {
     const int first = i == 0 ? 3 : 0;
     const int second = 3 - first;
     gpu_find_k<<<steps, BLOCK_SIZE_SHC>>>(
-      ids.size(),
+      count,
       step,
       frame[first].data() + offset,
       frame[first + 1].data() + offset,

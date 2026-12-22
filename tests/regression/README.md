@@ -31,9 +31,11 @@ using the commands in [nesk/README.md](nesk/README.md). The shared `--suite full
 command covers the 166 GPUMD/NEP differential cases.
 
 The [multi-GPU package](multigpu/README.md) has a separate standard-library
-runner for CUDA and HIP. It compares ordinary NEP and `-DZHEYONG` (three
-partitions) on one physical GPU, prints results on screen, and removes all
-temporary run files. It is not part of `--suite full` or a requirement for every PR.
+runner for CUDA and HIP. It compares single-device calculations with logical
+partitions on one GPU or physical partitions on multiple GPUs. Logical tests
+use a separate `-DZHEYONG` build and select one to eight partitions per case.
+The runner keeps a JSON report and preserves failed runs. Run these checks
+separately from `--suite full`.
 
 ## Running the tests
 

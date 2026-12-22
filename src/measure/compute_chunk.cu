@@ -245,17 +245,9 @@ void ComputeChunk::end_of_step(
   for (int d = 0; d < dim_; ++d) {
     thickness_sum_[d] += box.get_volume() / box.get_area(axis_[d]);
   }
-  if (multigpu_) {
-    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-      auto& part = multigpu_->partition(p);
-      if (part.atom.number_of_atoms) {
-        gpu_detail::Device_Guard guard(part.device_id);
-        sample(part.atom, box, work_[p], part.stream.get());
-      }
-    }
-  } else {
-    sample(atom, box, work_[0], nullptr);
-  }
+  for (auto local : local_atoms(multigpu_, atom))
+    if (local.atom.number_of_atoms)
+      sample(local.atom, box, work_[local.index], local.stream);
   if (++num_samples_ == output_interval_) {
     output_results();
     std::fill(count_sum_.begin(), count_sum_.end(), 0);

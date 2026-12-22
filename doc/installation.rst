@@ -113,22 +113,41 @@ use ``CUDA_VISIBLE_DEVICES`` to select a subset, for example::
   CUDA_VISIBLE_DEVICES=0 nep
   CUDA_VISIBLE_DEVICES=0,1 nep
 
-The ``gpumd`` executable also uses all visible GPUs when running standard NEP
-or temperature-dependent NEP models, and ``nep_spin`` spin models.
-For example::
+.. _gpumd_spatial_partitions:
 
+Spatial partitions in GPUMD
+---------------------------
+
+For supported MD and minimization runs, ``gpumd`` divides one simulation box
+among the GPUs visible to the process, with one spatial partition per GPU.
+Select up to eight GPUs on one node. For example, on CUDA systems use
+
+.. code:: sh
+
+  CUDA_VISIBLE_DEVICES=0 gpumd
   CUDA_VISIBLE_DEVICES=0,1 gpumd
 
-For ordinary MD, charge NEP models currently use the single-GPU implementation in ``gpumd``.
-For replica dynamics, :ref:`multi_replica <kw_multi_replica>` assigns complete replicas of an energy NEP or charge NEP system to the visible GPUs.
-On managed clusters, request GPUs through the scheduler and use the device
-visibility configured by the scheduler.
+On managed clusters, use the device visibility configured by the scheduler.
+GPUs with similar performance minimize waiting at synchronization points.
 
-For multi-GPU runs, GPUs with similar performance are recommended because
-synchronization can cause faster devices to wait for slower ones. For NEP
-molecular dynamics, GPUMD chooses the spatial partition direction automatically.
-The optional manual ``x``, ``y``, or ``z`` partition direction is documented
-with the :ref:`potential keyword <kw_potential>`.
+GPUMD chooses the thickest periodic direction. The :ref:`potential keyword <kw_potential>`
+describes how to select a direction explicitly. For a partitioned run,
+let :math:`R` be the largest partition cutoff of the potentials plus the
+1 Å neighbor skin. Each periodic thickness must exceed :math:`2R`.
+The partition direction must provide at least eight cells of width
+:math:`R/2` per GPU, including after box changes. If the box is too small
+or the chosen direction is nonperiodic, the run stops. Choose a suitable
+periodic direction, reduce the number of visible GPUs, or use one GPU.
+
+GPUMD checks the entire input before partitioning. Fully nonperiodic systems
+and inputs containing a command or model without spatial partition support
+use the first visible GPU for the entire calculation. Examples include
+Monte Carlo, path-integral dynamics, deposition, and Hessian calculations.
+The startup log reports the partition direction and count or the reason for
+using GPU 0 only.
+
+For replica dynamics, :ref:`multi_replica <kw_multi_replica>` assigns complete
+replicas to GPUs. The spatial partition settings above do not apply.
 
 GNEP setup
 ==========

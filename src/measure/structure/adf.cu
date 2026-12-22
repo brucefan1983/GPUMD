@@ -25,6 +25,7 @@ Major contributors:
 #include "adf.cuh"
 #include "force/neighbor.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -330,12 +331,10 @@ void ADF::end_of_step(
   }
 
   if (multigpu_) {
-    Structure_Sample sample(*multigpu_, box, rc_max_);
-    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-      if (!multigpu_->local_atom(p).number_of_atoms)
+    for (auto domain : local_atoms(multigpu_)) {
+      if (!domain.atom.number_of_atoms)
         continue;
-      gpu_detail::Device_Guard guard(multigpu_->device_id(p));
-      Structure_Partition part(sample, atom, p);
+      auto& part = sample_->structure(*multigpu_, atom, box, rc_max_, domain.index);
       initialize_buffers(part.id.size());
       accumulate(box, part.cells, part.position, part.type, part.owned.size(), part.centers.data());
       add_structure_counts(adf_gpu_, adf_);

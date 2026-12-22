@@ -1,9 +1,14 @@
 #include "force.cuh"
+#include "force/classical.cuh"
+#include "force/fcp/fcp.cuh"
+#include "force/molecular/molecular.cuh"
 #include "force/nep/nep.cuh"
+#include "force/nep_spin/runtime.cuh"
+#include "force/reaxff/reaxff.cuh"
 #include "force/single_potential.cuh"
+#include "multigpu/local_atoms.cuh"
 #include "multigpu/multigpu.cuh"
 #include "utilities/error.cuh"
-#include <utility>
 
 NEP::NEP(const char* file_potential, const MultiGPU& devices, const RunInput& run_input)
   : instances_(devices.number_of_partitions())
@@ -31,16 +36,18 @@ NEP::NEP(const char* file_potential, const MultiGPU& devices, const RunInput& ru
   }
 }
 
-void NEP::compute_partitions(MultiGPU& devices, Box& box, float temperature)
+void NEP::compute_partitions(
+  MultiGPU& devices, Box& box, float temperature, Auxiliary_Force* output)
 {
   for (int p = 0; p < devices.number_of_partitions(); ++p) {
-    auto& part = devices.partition(p);
+    auto& part = output ? output->geometry[p] : devices.partition(p);
     auto& atom = part.atom;
     if (!atom.number_of_atoms)
       continue;
     gpu_detail::Device_Guard guard(part.device_id);
     auto& instance = instances_[p];
-    const auto domain = part.force_domain(box);
+    const auto domain =
+      output ? output->force_domain(p, box, devices.stream(p)) : part.force_domain(box);
     instance.model->compute_large_box(
       domain,
       candidate_list(part.neighbor_manager, part.num_centers),
@@ -73,46 +80,121 @@ void MultiGPU::Partition::update_labels(const std::vector<Group>& global)
   }
 }
 
-Partition_Evaluation::Partition_Evaluation(
-  Force& force, Potential& potential, Box& box, float temperature)
-  : devices_(*force.multigpu()), original_(new Atom[devices_.number_of_partitions()])
+Auxiliary_Force& Force::compute_auxiliary_nep(Potential& potential, Box& box, float temperature)
 {
-  devices_.prepare_auxiliary(
+  auto& devices = *multigpu_;
+  auto& output = devices.prepare_auxiliary(
     box, potential.rc, potential.partition_cutoff(), !dynamic_cast<NEP*>(&potential));
-  for (int p = 0; p < devices_.number_of_partitions(); ++p) {
-    auto& part = devices_.partition(p);
-    auto& atom = part.atom;
-    const int n = atom.number_of_atoms;
-    if (!n)
-      continue;
-    gpu_detail::Device_Guard guard(part.device_id);
-    original_[p].number_of_atoms = n;
-    exchange(p);
-    atom.potential_per_atom.resize(n);
-    atom.force_per_atom.resize(3 * n);
-    atom.virial_per_atom.resize(9 * n);
-    clear_force_properties(
-      n, atom.potential_per_atom, atom.force_per_atom, atom.virial_per_atom, part.stream.get());
+  const int count = devices.number_of_partitions();
+  output.potential.resize(count);
+  output.force.resize(count);
+  output.virial.resize(count);
+  for (int p = 0; p < count; ++p) {
+    gpu_detail::Device_Guard guard(devices.device_id(p));
+    const int n = devices.local_atom(p).number_of_atoms;
+    output.potential[p].resize_reuse(n);
+    output.force[p].resize_reuse(3 * n);
+    output.virial[p].resize_reuse(9 * n);
+    if (n)
+      clear_force_properties(
+        n, output.potential[p], output.force[p], output.virial[p], devices.stream(p));
   }
-  compute_partitioned_nep(potential, devices_, box, temperature, false);
-  devices_.synchronize();
+  compute_partitioned_nep(potential, devices, box, temperature, false, &output);
+  devices.synchronize();
+  return output;
 }
 
-void Partition_Evaluation::exchange(int p)
+void Force::initialize_partitions(const Box& box)
 {
-  auto& atom = devices_.local_atom(p);
-  auto& saved = original_[p];
-  std::swap(atom.potential_per_atom, saved.potential_per_atom);
-  std::swap(atom.force_per_atom, saved.force_per_atom);
-  std::swap(atom.virial_per_atom, saved.virial_per_atom);
+  if (!multigpu_ || multigpu_->initialized())
+    return;
+  if (potentials_.empty())
+    PRINT_INPUT_ERROR("A potential must be specified before the first run.");
+  double rc = 0.0;
+  for (const auto& potential : potentials_) {
+    rc = std::max(rc, potential->partition_cutoff());
+    if (uses_nep_neighbors())
+      neighbor_cutoff_ = std::max(neighbor_cutoff_, potential->rc);
+  }
+  if (!uses_nep_neighbors() && !fcp_)
+    neighbor_cutoff_ = rc;
+  multigpu_->initialize(box, rc);
 }
 
-Atom& Partition_Evaluation::original(int p) { return original_[p]; }
-
-Partition_Evaluation::~Partition_Evaluation()
+void Force::compute_on_partition_streams(Box& box)
 {
-  devices_.synchronize();
-  for (int p = 0; p < devices_.number_of_partitions(); ++p)
-    if (original_[p].number_of_atoms)
-      exchange(p);
+  auto& multigpu = *multigpu_;
+  multigpu.check_box(box);
+  if (!fcp_) {
+    for (auto local : local_atoms(multigpu_)) {
+      auto& atom = local.atom;
+      if (atom.number_of_atoms)
+        apply_pbc(
+          box,
+          atom.position_per_atom,
+          atom.position_per_atom,
+          atom.position_image.data(),
+          local.stream);
+    }
+  }
+  const bool use_neighbors = !molecular_ || molecular_->use_neighbor_list(box);
+  const bool rebuilt = multigpu.update_partitions(
+    box, use_neighbors ? neighbor_cutoff_ : 0.0, has_non_nep_, all_local_rows_);
+  for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
+    auto& part = multigpu.partition(p);
+    auto& atom = part.atom;
+    gpu_detail::Device_Guard guard(part.device_id);
+    if (atom.number_of_atoms && !spin_runtime_)
+      clear_force_properties(
+        atom.number_of_atoms,
+        atom.potential_per_atom,
+        atom.force_per_atom,
+        atom.virial_per_atom,
+        part.stream.get());
+    if (!rebuilt && part.num_local > atom.number_of_atoms)
+      part.stream.wait(part.ghost_ready);
+    if (atom.number_of_atoms && !classical_.empty()) {
+      auto& model = p ? classical_[p - 1] : potentials_.front();
+      auto& classical = static_cast<Classical_Potential&>(*model);
+      if (use_labels_ && rebuilt)
+        part.update_labels(multigpu.groups());
+      const int rows = all_local_rows_ ? part.num_local : part.num_centers;
+      part.neighbor_manager.check_cutoff(classical.partition_cutoff());
+      classical.compute_domain(
+        part.force_domain(box),
+        candidate_list(part.neighbor_manager, rows),
+        {part.local_group, part.local_id.data(), rebuilt});
+    }
+  }
+  if (spin_runtime_) {
+    spin_runtime_->compute_partitions(*potentials_.front(), multigpu, box);
+  } else if (uses_nep_neighbors()) {
+    for (auto& potential : potentials_) {
+      compute_partitioned_nep(
+        *potential, multigpu, box, temperature_, potential == potentials_.front());
+    }
+  } else if (classical_.empty()) {
+    multigpu.synchronize();
+    if (fcp_)
+      fcp_->compute_partitions(multigpu, box);
+    else if (molecular_)
+      molecular_->compute_partitions(multigpu, box, rebuilt, use_neighbors);
+    else if (reaxff_)
+      reaxff_->compute_partitions(multigpu, box, rebuilt);
+    else
+      PRINT_INPUT_ERROR("Unsupported partitioned potential.");
+  }
+  if (potential_mode_ == PotentialMode::Average) {
+    for (auto local : local_atoms(multigpu_)) {
+      auto& atom = local.atom;
+      if (atom.number_of_atoms)
+        average_properties(
+          atom.number_of_atoms,
+          atom.potential_per_atom,
+          atom.force_per_atom,
+          atom.virial_per_atom,
+          local.stream);
+    }
+  }
+  multigpu.synchronize();
 }

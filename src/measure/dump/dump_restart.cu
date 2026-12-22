@@ -22,6 +22,7 @@ Major contributors:
 --------------------------------------------------------------------------------------------------*/
 
 #include "dump_restart.cuh"
+#include "measure/sample.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
 #include "multigpu/multigpu.cuh"
@@ -158,12 +159,12 @@ void Dump_Restart::end_of_step(
     return;
 
   if (multigpu_) {
-    multigpu_->gather(&Atom::position_per_atom, atom.cpu_position_per_atom);
-    multigpu_->gather(&Atom::velocity_per_atom, atom.cpu_velocity_per_atom);
+    atom.cpu_position_per_atom = sample_->get(*multigpu_, &Atom::position_per_atom);
+    atom.cpu_velocity_per_atom = sample_->get(*multigpu_, &Atom::velocity_per_atom);
     if (atom.has_spin) {
-      multigpu_->gather(&Atom::spin_per_atom, atom.cpu_spin_per_atom);
+      atom.cpu_spin_per_atom = sample_->get(*multigpu_, &Atom::spin_per_atom);
       if (atom.spin_velocity_initialized) {
-        multigpu_->gather(&Atom::spin_velocity_per_atom, atom.cpu_spin_velocity_per_atom);
+        atom.cpu_spin_velocity_per_atom = sample_->get(*multigpu_, &Atom::spin_velocity_per_atom);
       }
     }
   } else {

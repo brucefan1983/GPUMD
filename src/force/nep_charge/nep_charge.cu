@@ -1513,10 +1513,19 @@ double NEP_Charge::partition_cutoff() const
   return std::max(rc, std::max(radial, 0.5 * radial + dftd3_.rc_angular));
 }
 
-void NEP_Charge::compute_partitions(MultiGPU& devices, Box& box, bool publish)
+void NEP_Charge::compute_partitions(
+  MultiGPU& devices, Box& box, bool publish, Auxiliary_Force* output)
 {
   if (!partitions_)
     partitions_ = std::make_unique<Charge_Partitions<NEP_Charge_Model>>();
   partitions_->compute(
-    model_, workspace_, devices, box, publish, true, nullptr, has_dftd3_ ? &dftd3_ : nullptr);
+    model_,
+    workspace_,
+    devices,
+    box,
+    publish,
+    true,
+    nullptr,
+    has_dftd3_ ? &dftd3_ : nullptr,
+    output);
 }

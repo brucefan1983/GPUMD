@@ -24,6 +24,12 @@ Force evaluation of the replicas on one GPU.
 #include <memory>
 #include <string>
 
+constexpr int REPLICA_SMALL_BOX_NEIGHBORS = 2000;
+
+struct Force_Domain;
+
+void prepare_replica_force(const Force_Domain& domain, double* position);
+
 class NEP_Replica;
 class NEP_Charge_Replica;
 class RunInput;

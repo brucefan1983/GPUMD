@@ -136,15 +136,12 @@ private:
       const GPU_Vector<double>& virial_per_atom);
   };
 
+  MultiGPU::Atom_Samples samples_;
+  GPU_Vector<float> partial_;
   std::vector<Projection> projections_;
   void merge_projection(GPU_Vector<float> Projection::* field);
   void compute_heat(Atom& atom);
 
   void set_participating_atoms(const Atom& atom);
-  void copy_atom_data(
-    const Projection& block,
-    int components,
-    const std::vector<double>& source,
-    GPU_Vector<double>& target) const;
   void read_eigenvectors(std::ifstream& eigfile);
 };

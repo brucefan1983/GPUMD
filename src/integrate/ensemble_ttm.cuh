@@ -127,13 +127,14 @@ private:
     GPU_Vector<double> temperature;
     GPU_Vector<int> active;
     GPU_Vector<double> gamma_p;
-    GPU_Vector<double> power;
     GPU_Vector<int> grid_index;
     GPU_Vector<double> force;
 
     void ensure_capacity(size_t count, gpuStream_t stream);
   };
   std::vector<Workspace> work_;
+  std::vector<GPU_Vector<double>> power_;
+  std::vector<double> net_energy_;
 
   double box_length_[3];
 

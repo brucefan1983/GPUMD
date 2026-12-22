@@ -34,6 +34,7 @@ class Molecular;
 class ReaxFF;
 class Atom;
 class MultiGPU;
+struct Auxiliary_Force;
 
 class Force
 {
@@ -41,6 +42,7 @@ public:
   Force(void);
   ~Force();
 
+  static bool uses_partition_labels(const std::string& model);
   static bool supports_partitions(const std::string& model);
   static bool supports_partition_direction(const std::string& model);
   void bind(MultiGPU& multigpu);
@@ -48,6 +50,7 @@ public:
   void compute_on_partition_streams(Box& box);
   MultiGPU* multigpu() const { return multigpu_; }
 
+  Auxiliary_Force& compute_auxiliary_nep(Potential& potential, Box& box, float temperature);
   std::unique_ptr<Potential> create_auxiliary_nep(
     const std::string& model,
     const std::string& filename,
@@ -77,7 +80,8 @@ public:
     const Box& box,
     const GPU_Vector<double>& position,
     GPU_Vector<double>& wrapped_position,
-    int* position_image = nullptr) const;
+    int* position_image = nullptr,
+    gpuStream_t stream = nullptr) const;
 
 #ifdef GPUMD_WPE_ENABLED
   void wpe_process_command(const std::vector<std::string>& tokens, int current_number_of_atoms);
@@ -145,6 +149,12 @@ private:
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom,
     int* position_image);
+  void average_properties(
+    int n,
+    GPU_Vector<double>& potential,
+    GPU_Vector<double>& force,
+    GPU_Vector<double>& virial,
+    gpuStream_t stream);
   void compute_potentials(
     const int number_of_atoms,
     Box& box,
@@ -154,19 +164,4 @@ private:
     GPU_Vector<double>& potential_per_atom,
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom);
-};
-
-class Partition_Evaluation
-{
-public:
-  Partition_Evaluation(Force& force, Potential& potential, Box& box, float temperature);
-  ~Partition_Evaluation();
-  Partition_Evaluation(const Partition_Evaluation&) = delete;
-  Partition_Evaluation& operator=(const Partition_Evaluation&) = delete;
-  Atom& original(int p);
-
-private:
-  MultiGPU& devices_;
-  std::unique_ptr<Atom[]> original_;
-  void exchange(int p);
 };

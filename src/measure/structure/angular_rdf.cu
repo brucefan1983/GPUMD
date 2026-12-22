@@ -26,6 +26,7 @@ Major contributors:
 #include "force/neighbor.cuh"
 #include "integrate/integrate.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -602,12 +603,10 @@ void AngularRDF::end_of_step(
   }
 
   if (multigpu_) {
-    Structure_Sample sample(*multigpu_, box, r_cut_);
-    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-      if (!multigpu_->local_atom(p).number_of_atoms)
+    for (auto domain : local_atoms(multigpu_)) {
+      if (!domain.atom.number_of_atoms)
         continue;
-      gpu_detail::Device_Guard guard(multigpu_->device_id(p));
-      Structure_Partition part(sample, atom, p);
+      auto& part = sample_->structure(*multigpu_, atom, box, r_cut_, domain.index);
       GPU_Vector<double> histogram(rdf_.size(), 0.0);
       accumulate(
         box,

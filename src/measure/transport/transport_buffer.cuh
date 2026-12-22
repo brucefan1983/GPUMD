@@ -28,26 +28,37 @@ public:
     if (count() == 1) {
       return;
     }
-    std::vector<double> partial(total.size());
+    partial_.resize(total.size());
     for (int p = 1; p < count(); ++p) {
       gpu_detail::Device_Guard guard(local_[p].device_id());
-      local_[p].copy_to_host(partial.data());
+      local_[p].copy_to_host(partial_.data());
       for (size_t i = 0; i < total.size(); ++i) {
-        total[i] += partial[i];
+        total[i] += partial_[i];
       }
+    }
+  }
+
+  void sum_to_all()
+  {
+    if (count() == 1)
+      return;
+    sum(total_);
+    for (auto& values : local_) {
+      gpu_detail::Device_Guard guard(values.device_id());
+      values.copy_from_host(total_.data());
     }
   }
 
   double* merge()
   {
     if (count() > 1) {
-      std::vector<double> total;
-      sum(total);
-      local_[0].copy_from_host(total.data());
+      sum(total_);
+      local_[0].copy_from_host(total_.data());
     }
     return local_[0].data();
   }
 
 private:
   std::vector<GPU_Vector<double>> local_;
+  std::vector<double> total_, partial_;
 };

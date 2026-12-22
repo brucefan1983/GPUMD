@@ -534,6 +534,13 @@ double positive_number(const std::string& value)
 } // namespace
 
 struct XRD::Storage {
+  struct Local {
+    GPU_Vector<Node> nodes;
+    GPU_Vector<FormFactor> factors;
+    GPU_Vector<double> sums;
+  };
+  std::vector<Local> work;
+  std::vector<double> amplitudes;
   std::vector<Node> nodes;
   std::vector<double> intensities;
   std::vector<FormFactor> cpu_factors;
@@ -666,8 +673,17 @@ void XRD::update_factors(const Atom& atom, const std::vector<Group>& groups)
       changed = true;
     }
   }
-  if (changed && !multigpu_) {
+  if (!changed)
+    return;
+  if (!multigpu_) {
     storage_->factors.copy_from_host(storage_->cpu_factors.data());
+    return;
+  }
+  storage_->work.resize(multigpu_->number_of_partitions());
+  for (auto domain : local_atoms(multigpu_)) {
+    auto& factors = storage_->work[domain.index].factors;
+    factors.resize_reuse(storage_->cpu_factors.size());
+    factors.copy_from_host(storage_->cpu_factors.data());
   }
 }
 
@@ -779,28 +795,30 @@ void XRD::update_mesh(const Box& box)
 
 void XRD::sum_amplitudes(size_t start, int count)
 {
-  std::vector<double> amplitudes(2 * count, 0.0);
-  for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-    auto& local = multigpu_->local_atom(p);
+  auto& amplitudes = storage_->amplitudes;
+  amplitudes.assign(2 * count, 0.0);
+  for (auto domain : local_atoms(multigpu_)) {
+    auto& local = domain.atom;
     int number_selected = local.number_of_atoms;
     if (!number_selected) {
       continue;
     }
     const int* selected = nullptr;
     if (grouping_method_ >= 0) {
-      const auto& group = multigpu_->local_group(p)[grouping_method_];
+      const auto& group = domain.groups()[grouping_method_];
       number_selected = group.cpu_size[group_id_];
       if (!number_selected) {
         continue;
       }
       selected = group.contents.data() + group.cpu_size_sum[group_id_];
     }
-    gpu_detail::Device_Guard guard(multigpu_->device_id(p));
-    GPU_Vector<Node> nodes(count);
+    auto& work = storage_->work[domain.index];
+    auto& nodes = work.nodes;
+    auto& factors = work.factors;
+    auto& sums = work.sums;
+    nodes.resize_reuse(count);
     nodes.copy_from_host(storage_->nodes.data() + start);
-    GPU_Vector<FormFactor> factors(storage_->cpu_factors.size());
-    factors.copy_from_host(storage_->cpu_factors.data());
-    GPU_Vector<double> sums(2 * count);
+    sums.resize_reuse(2 * count);
     xrd_intensities<<<count, block_size, storage_->cpu_factors.size() * sizeof(double)>>>(
       nodes.data(),
       local.number_of_atoms,

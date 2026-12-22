@@ -528,17 +528,9 @@ void Compute::end_of_step(
   int output_flag = (((step + 1) / sample_interval) % output_interval == 0);
 
   const int Ng = group[grouping_method].number;
-  if (multigpu_) {
-    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-      auto& part = multigpu_->partition(p);
-      if (part.atom.number_of_atoms) {
-        gpu_detail::Device_Guard guard(part.device_id);
-        sample(part.atom, part.group, work_[p], part.stream.get());
-      }
-    }
-  } else {
-    sample(atom, group, work_[0], nullptr);
-  }
+  for (auto local : local_atoms(multigpu_, atom))
+    if (local.atom.number_of_atoms)
+      sample(local.atom, local.groups(group), work_[local.index], local.stream);
 
   if (output_flag) {
     if (integrate.get_type() == EnsembleType::HEAT_HYBRID) {

@@ -19,6 +19,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "extrapolation.cuh"
+#include "measure/sample.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <limits>
 
@@ -278,17 +279,17 @@ void Extrapolation::prepare_projection(int p, int n, const int* ids)
 
 void Extrapolation::calculate_gamma()
 {
-  if (multigpu_)
-    multigpu_->prepare_auxiliary(*box, models_[0].cutoff());
+  auto* geometry =
+    multigpu_ ? multigpu_->prepare_auxiliary(*box, models_[0].cutoff()).geometry : nullptr;
   for (size_t p = 0; p < workspaces_.size(); ++p) {
-    auto* part = multigpu_ ? &multigpu_->partition(p) : nullptr;
+    auto* part = geometry ? &geometry[p] : nullptr;
     const int n = part ? part->atom.number_of_atoms : atom->number_of_atoms;
     if (!n)
       continue;
     gpu_detail::Device_Guard guard(part ? part->device_id : 0, part != nullptr);
     if (part) {
       models_.prepare(p, *part);
-      prepare_projection(p, n, part->cpu_global_id.data());
+      prepare_projection(p, n, multigpu_->partition(p).cpu_global_id.data());
     }
     models_[p].compute(*box, part ? part->local_position : atom->position_per_atom, part);
     auto& local = workspaces_[p];
@@ -299,7 +300,7 @@ void Extrapolation::calculate_gamma()
       std::vector<double> values(n);
       local.gamma.copy_to_host(values.data());
       for (int i = 0; i < n; ++i)
-        cpu_gamma[part->cpu_global_id[i]] = values[i];
+        cpu_gamma[multigpu_->partition(p).cpu_global_id[i]] = values[i];
     }
   }
 }
@@ -350,7 +351,7 @@ void Extrapolation::dump()
 {
   const int num_atoms_total = atom->number_of_atoms;
   if (multigpu_)
-    multigpu_->gather(&Atom::position_per_atom, atom->cpu_position_per_atom);
+    atom->cpu_position_per_atom = sample_->get(*multigpu_, &Atom::position_per_atom);
   else
     atom->position_per_atom.copy_to_host(atom->cpu_position_per_atom.data());
 

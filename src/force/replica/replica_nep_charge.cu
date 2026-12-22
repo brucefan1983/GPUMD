@@ -20,6 +20,7 @@ Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "replica_force.cuh"
 #include "replica_nep_charge.cuh"
 #include "utilities/error.cuh"
 
@@ -37,7 +38,7 @@ void NEP_Charge_Replica::prepare_stream(gpuStream_t stream)
     return;
   auto workspace = std::make_unique<Workspace>();
   model_.initialize(workspace->work, num_atoms_, stream, verbose_ && workspaces_.empty());
-  workspace->neighbor.initialize(model_.cutoff(), num_atoms_, model_.max_neighbors());
+  workspace->neighbor.initialize_batch(model_.cutoff(), num_atoms_, model_.max_neighbors());
   workspaces_.emplace(stream, std::move(workspace));
 }
 
@@ -56,7 +57,7 @@ void NEP_Charge_Replica::compute(const Force_Domain& domain) const
     neighbor.invalidate();
     model_.compute_small_box(domain, ebox, workspace.work, REPLICA_SMALL_BOX_NEIGHBORS);
   } else {
-    neighbor.update(model_.cutoff(), domain.box, n, domain.position, domain.stream);
-    model_.compute_large_box(domain, neighbor.candidates(n), workspace.work);
+    const auto candidates = neighbor.update_batch(domain, model_.cutoff());
+    model_.compute_large_box(domain, candidates, workspace.work);
   }
 }

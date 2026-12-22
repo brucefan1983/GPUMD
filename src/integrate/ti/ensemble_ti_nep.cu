@@ -298,23 +298,22 @@ void Ensemble_TI_Nep::compute2(
 {
   if (multigpu_) {
     find_thermo(box, group, atoms, thermo);
-    Partition_Evaluation eval(force, *nep2_, box, 0.0f);
+    auto& output = force.compute_auxiliary_nep(*nep2_, box, 0.0f);
     pe_nep2_ = 0.0;
     for (auto local : local_atoms(multigpu_, atoms)) {
       const int n = local.atom.number_of_atoms;
       if (n)
-        pe_nep2_ += get_pe_nep2(n, local.atom.potential_per_atom, local.stream);
+        pe_nep2_ += get_pe_nep2(n, output.potential[local.index], local.stream);
     }
     find_lambda(step, atoms.number_of_atoms);
     for (auto local : local_atoms(multigpu_, atoms)) {
-      const int p = local.index;
       const int n = local.atom.number_of_atoms;
       if (n)
         add_nep2_force(
           n,
           lambda_,
-          eval.original(p).force_per_atom.data(),
           local.atom.force_per_atom.data(),
+          output.force[local.index].data(),
           local.stream);
     }
     multigpu_->synchronize();

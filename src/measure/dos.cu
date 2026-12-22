@@ -48,103 +48,6 @@ __global__ void gpu_copy_mass(
   }
 }
 
-__global__ void gpu_copy_velocity(
-  const int num_atoms,
-  const int* g_group_contents,
-  const double* g_vx_i,
-  const double* g_vy_i,
-  const double* g_vz_i,
-  double* g_vx_o,
-  double* g_vy_o,
-  double* g_vz_o)
-{
-  const int n = threadIdx.x + blockIdx.x * blockDim.x;
-  if (n < num_atoms) {
-    const int m = g_group_contents[n];
-    g_vx_o[n] = g_vx_i[m];
-    g_vy_o[n] = g_vy_i[m];
-    g_vz_o[n] = g_vz_i[m];
-  }
-}
-
-__global__ void gpu_copy_velocity(
-  const int num_atoms,
-  const double* g_vx_i,
-  const double* g_vy_i,
-  const double* g_vz_i,
-  double* g_vx_o,
-  double* g_vy_o,
-  double* g_vz_o)
-{
-  const int n = threadIdx.x + blockIdx.x * blockDim.x;
-  if (n < num_atoms) {
-    g_vx_o[n] = g_vx_i[n];
-    g_vy_o[n] = g_vy_i[n];
-    g_vz_o[n] = g_vz_i[n];
-  }
-}
-
-__global__ void gpu_find_vac(
-  const int num_atoms,
-  const int correlation_step,
-  const double* g_mass,
-  const double* g_vx,
-  const double* g_vy,
-  const double* g_vz,
-  const double* g_vx_all,
-  const double* g_vy_all,
-  const double* g_vz_all,
-  double* g_vac_x,
-  double* g_vac_y,
-  double* g_vac_z)
-{
-  int tid = threadIdx.x;
-  int bid = blockIdx.x;
-  const size_t size_sum = static_cast<size_t>(bid) * num_atoms;
-  int number_of_rounds = (num_atoms - 1) / 128 + 1;
-  __shared__ double s_vac_x[128];
-  __shared__ double s_vac_y[128];
-  __shared__ double s_vac_z[128];
-  double vac_x = 0.0;
-  double vac_y = 0.0;
-  double vac_z = 0.0;
-
-  for (int round = 0; round < number_of_rounds; ++round) {
-    int n = tid + round * 128;
-    if (n < num_atoms) {
-      double mass = g_mass[n];
-      vac_x += mass * g_vx[n] * g_vx_all[size_sum + n];
-      vac_y += mass * g_vy[n] * g_vy_all[size_sum + n];
-      vac_z += mass * g_vz[n] * g_vz_all[size_sum + n];
-    }
-  }
-  s_vac_x[tid] = vac_x;
-  s_vac_y[tid] = vac_y;
-  s_vac_z[tid] = vac_z;
-  __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_vac_x[tid] += s_vac_x[tid + offset];
-      s_vac_y[tid] += s_vac_y[tid + offset];
-      s_vac_z[tid] += s_vac_z[tid + offset];
-    }
-    __syncthreads();
-  }
-
-  if (tid == 0) {
-    if (bid <= correlation_step) {
-      g_vac_x[correlation_step - bid] += s_vac_x[0];
-      g_vac_y[correlation_step - bid] += s_vac_y[0];
-      g_vac_z[correlation_step - bid] += s_vac_z[0];
-    } else {
-      g_vac_x[correlation_step + gridDim.x - bid] += s_vac_x[0];
-      g_vac_y[correlation_step + gridDim.x - bid] += s_vac_y[0];
-      g_vac_z[correlation_step + gridDim.x - bid] += s_vac_z[0];
-    }
-  }
-}
-
 } // namespace
 
 DOS::DOS(const std::vector<std::string>& tokens, const std::vector<Group>& groups)
@@ -252,9 +155,28 @@ void DOS::end_of_step(
     history_.sample_velocity(*multigpu_, sample_step);
     return;
   }
-  copy_velocity(correlation_step, atom.velocity_per_atom);
-  if (sample_step >= num_correlation_steps_ - 1) {
-    find_vac(correlation_step);
+  const bool all = grouping_method_ >= 0 && group_id_ < 0;
+  for (int g = 0; g < num_groups_; ++g) {
+    const int n = all ? group_->cpu_size[g] : num_atoms_;
+    if (!n)
+      continue;
+    const int start = all ? group_->cpu_size_sum[g] : 0;
+    const size_t offset = static_cast<size_t>(start) * num_correlation_steps_;
+    const size_t result = static_cast<size_t>(g) * num_correlation_steps_;
+    Correlation_Series series{
+      n,
+      vx_.data() + offset,
+      vy_.data() + offset,
+      vz_.data() + offset,
+      vacx_.data() + result,
+      vacy_.data() + result,
+      vacz_.data() + result};
+    const int* ids = nullptr;
+    if (grouping_method_ >= 0)
+      ids = group_->contents.data() + group_->cpu_size_sum[all ? g : group_id_];
+    series.store(correlation_step, atom.velocity_per_atom, ids);
+    if (sample_step >= num_correlation_steps_ - 1)
+      series.find_vac(num_correlation_steps_, correlation_step, mass_.data() + start);
   }
 }
 
@@ -344,86 +266,6 @@ void DOS::copy_mass(const GPU_Vector<double>& mass)
       num_atoms_, group_->contents.data() + offset, mass.data(), mass_.data());
     GPU_CHECK_KERNEL
   }
-}
-
-void DOS::copy_velocity(const int correlation_step, const GPU_Vector<double>& velocity_per_atom)
-{
-  const int number_of_atoms_total = velocity_per_atom.size() / 3;
-  const size_t step_offset = static_cast<size_t>(correlation_step) * num_atoms_;
-  const double* vxi = velocity_per_atom.data();
-  const double* vyi = velocity_per_atom.data() + number_of_atoms_total;
-  const double* vzi = velocity_per_atom.data() + number_of_atoms_total * 2;
-  double* vxo = vx_.data() + step_offset;
-  double* vyo = vy_.data() + step_offset;
-  double* vzo = vz_.data() + step_offset;
-
-  if (grouping_method_ < 0) {
-    gpu_copy_velocity<<<(num_atoms_ - 1) / 128 + 1, 128>>>(
-      num_atoms_, vxi, vyi, vzi, vxo, vyo, vzo);
-  } else {
-    if (group_id_ >= 0) {
-      const int* group_contents = group_->contents.data() + group_->cpu_size_sum[group_id_];
-      gpu_copy_velocity<<<(num_atoms_ - 1) / 128 + 1, 128>>>(
-        num_atoms_, group_contents, vxi, vyi, vzi, vxo, vyo, vzo);
-    } else {
-      for (int n = 0; n < num_groups_; ++n) {
-        const int group_size = group_->cpu_size[n];
-        const size_t step_offset =
-          static_cast<size_t>(num_correlation_steps_) * group_->cpu_size_sum[n] +
-          static_cast<size_t>(correlation_step) * group_size;
-        const int* group_contents = group_->contents.data() + group_->cpu_size_sum[n];
-        vxo = vx_.data() + step_offset;
-        vyo = vy_.data() + step_offset;
-        vzo = vz_.data() + step_offset;
-        gpu_copy_velocity<<<(group_size - 1) / 128 + 1, 128>>>(
-          group_size, group_contents, vxi, vyi, vzi, vxo, vyo, vzo);
-      }
-    }
-  }
-  GPU_CHECK_KERNEL
-}
-
-void DOS::find_vac(const int correlation_step)
-{
-  if (grouping_method_ >= 0 && group_id_ < 0) {
-    for (int n = 0; n < num_groups_; ++n) {
-      const int size_n = group_->cpu_size[n];
-      const double* mass = mass_.data() + group_->cpu_size_sum[n];
-      const double* vx_all =
-        vx_.data() + static_cast<size_t>(num_correlation_steps_) * group_->cpu_size_sum[n];
-      const double* vy_all =
-        vy_.data() + static_cast<size_t>(num_correlation_steps_) * group_->cpu_size_sum[n];
-      const double* vz_all =
-        vz_.data() + static_cast<size_t>(num_correlation_steps_) * group_->cpu_size_sum[n];
-      const double* vx = vx_all + static_cast<size_t>(correlation_step) * size_n;
-      const double* vy = vy_all + static_cast<size_t>(correlation_step) * size_n;
-      const double* vz = vz_all + static_cast<size_t>(correlation_step) * size_n;
-      double* vacx = vacx_.data() + num_correlation_steps_ * n;
-      double* vacy = vacy_.data() + num_correlation_steps_ * n;
-      double* vacz = vacz_.data() + num_correlation_steps_ * n;
-      gpu_find_vac<<<num_correlation_steps_, 128>>>(
-        size_n, correlation_step, mass, vx, vy, vz, vx_all, vy_all, vz_all, vacx, vacy, vacz);
-    }
-  } else {
-    const size_t step_offset = static_cast<size_t>(correlation_step) * num_atoms_;
-    const double* vx = vx_.data() + step_offset;
-    const double* vy = vy_.data() + step_offset;
-    const double* vz = vz_.data() + step_offset;
-    gpu_find_vac<<<num_correlation_steps_, 128>>>(
-      num_atoms_,
-      correlation_step,
-      mass_.data(),
-      vx,
-      vy,
-      vz,
-      vx_.data(),
-      vy_.data(),
-      vz_.data(),
-      vacx_.data(),
-      vacy_.data(),
-      vacz_.data());
-  }
-  GPU_CHECK_KERNEL
 }
 
 void DOS::normalize_vac(
@@ -517,23 +359,4 @@ void DOS::output_dos()
 
   fflush(fid_dos);
   fclose(fid_dos);
-}
-
-void CorrelationHistory::Block::find_mass_vac(int steps, int step)
-{
-  const size_t offset = ids.size() * step;
-  gpu_find_vac<<<steps, 128>>>(
-    ids.size(),
-    step,
-    mass.data(),
-    frame[0].data() + offset,
-    frame[1].data() + offset,
-    frame[2].data() + offset,
-    frame[0].data(),
-    frame[1].data(),
-    frame[2].data(),
-    sum[0].data(),
-    sum[1].data(),
-    sum[2].data());
-  GPU_CHECK_KERNEL
 }

@@ -179,9 +179,11 @@ static __device__ void find_cell_id(
 
 // The rank-based sort requires unique atom indices in each neighbor list.
 template <bool by_id = false>
-static __global__ void
-gpu_sort_neighbor_list(const int N, const int* NN, int* NL, const int* global_id = nullptr)
+static __global__ void gpu_sort_neighbor_list(
+  const int N, const int* NN, int* NL, const int* global_id = nullptr, const int* rebuild = nullptr)
 {
+  if (rebuild && !*rebuild)
+    return;
   int bid = blockIdx.x;
   int tid = threadIdx.x;
   int neighbor_number = NN[bid];
@@ -221,6 +223,8 @@ public:
   GPU_Vector<int> NN, NL; // global neighbor list
   void initialize(const double rc, const int num_atoms, const int num_neighbors);
   void invalidate() { valid_ = false; }
+  void initialize_batch(double rc, int capacity, int num_neighbors);
+  Candidate_List update_batch(const Force_Domain& domain, double rc, int atoms_per_replica = 0);
   void build(
     int num_local,
     int num_centers,
@@ -250,16 +254,15 @@ public:
 private:
   GPU_Vector<int> changed_;
   GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count_;      // for cell list
-  GPU_Vector<int> cell_count_sum_;  // for cell list
-  GPU_Vector<int> cell_contents_;   // for cell list
-  GPU_Vector<double> x0_, y0_, z0_; // for checking atom distance
+  GPU_Vector<int> cell_count_, cell_count_sum_, cell_contents_;
+  GPU_Vector<double> position_at_build_;
   Box box_at_build_{};
   double cutoff_at_build_ = 0.0;
   bool valid_ = false;
   bool explicit_build_ = false;
   int num_local_ = 0;
   int num_centers_ = 0;
+  int batch_atoms_ = 0;
   int check_atom_distance(
     const int N,
     const double rc,

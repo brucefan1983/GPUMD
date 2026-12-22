@@ -25,6 +25,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "compute_react_count.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "utilities/error.cuh"
@@ -1130,7 +1131,7 @@ void ComputeReactCount::end_of_step(
   }
   if (multigpu_) {
     multigpu_->gather(&Atom::type, state_->type_host_);
-    multigpu_->gather(&Atom::position_per_atom, state_->position_host_);
+    state_->position_host_ = sample_->get(*multigpu_, &Atom::position_per_atom);
   } else {
     atom.type.copy_to_host(state_->type_host_.data());
     atom.position_per_atom.copy_to_host(state_->position_host_.data());

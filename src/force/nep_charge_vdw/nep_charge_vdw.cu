@@ -1274,7 +1274,8 @@ GPU_Vector<float>& NEP_Charge_VDW::get_charge_reference() { return workspace_.da
 
 GPU_Vector<float>& NEP_Charge_VDW::get_bec_reference() { return workspace_.data.bec; }
 
-void NEP_Charge_VDW::compute_partitions(MultiGPU& devices, Box& box, bool publish)
+void NEP_Charge_VDW::compute_partitions(
+  MultiGPU& devices, Box& box, bool publish, Auxiliary_Force* output)
 {
   if (!partitions_)
     partitions_ = std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>();
@@ -1286,5 +1287,6 @@ void NEP_Charge_VDW::compute_partitions(MultiGPU& devices, Box& box, bool publis
     publish,
     model_.has_charge(),
     &workspace_.dispersion,
-    nullptr);
+    nullptr,
+    output);
 }

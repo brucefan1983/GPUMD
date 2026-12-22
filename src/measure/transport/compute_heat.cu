@@ -29,6 +29,8 @@ Major contributors:
 --------------------------------------------------------------------------------------------------*/
 
 #include "compute_heat.cuh"
+#include "multigpu/local_atoms.cuh"
+#include "transport_buffer.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 
@@ -72,7 +74,7 @@ void compute_heat(
 {
   const int N = velocity_per_atom.size() / 3;
   if (heat_per_atom.size() < static_cast<size_t>(N) * 5) {
-    heat_per_atom.resize(static_cast<size_t>(N) * 5);
+    heat_per_atom.resize_reuse(static_cast<size_t>(N) * 5);
   }
 
   // the virial tensor:
@@ -145,7 +147,7 @@ void compute_heat(
 {
   const int N = velocity_per_atom.size() / 3;
   if (heat_per_atom.size() < static_cast<size_t>(N) * 5) {
-    heat_per_atom.resize(static_cast<size_t>(N) * 5);
+    heat_per_atom.resize_reuse(static_cast<size_t>(N) * 5);
   }
 
   // the virial tensor:
@@ -172,4 +174,35 @@ void compute_heat(
     heat_per_atom.data() + N,
     heat_per_atom.data() + N * 2);
   GPU_CHECK_KERNEL
+}
+
+static __global__ void
+gpu_sum_heat(int n, int offset, int stride, const double* heat, double* total)
+{
+  const int tid = threadIdx.x;
+  __shared__ double partial[1024];
+  double sum = 0.0;
+  for (int i = tid; i < n; i += blockDim.x)
+    sum += heat[i + n * blockIdx.x];
+  partial[tid] = sum;
+  __syncthreads();
+  for (int k = blockDim.x >> 1; k > 0; k >>= 1) {
+    if (tid < k)
+      partial[tid] += partial[tid + k];
+    __syncthreads();
+  }
+  if (tid == 0)
+    total[offset + stride * blockIdx.x] = partial[0];
+}
+
+void sample_heat(MultiGPU* devices, Atom& atom, TransportBuffer& heat, int offset, int stride)
+{
+  for (auto part : local_atoms(devices, atom)) {
+    auto& local = part.atom;
+    if (local.number_of_atoms)
+      compute_heat(local.virial_per_atom, local.velocity_per_atom, local.heat_per_atom);
+    gpu_sum_heat<<<5, 1024>>>(
+      local.number_of_atoms, offset, stride, local.heat_per_atom.data(), heat[part.index].data());
+    GPU_CHECK_KERNEL
+  }
 }

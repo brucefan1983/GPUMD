@@ -152,17 +152,9 @@ void ComputeCmass::end_of_step(
   }
 
   double sums[4] = {};
-  if (multigpu_) {
-    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-      auto& part = multigpu_->partition(p);
-      if (part.atom.number_of_atoms) {
-        gpu_detail::Device_Guard guard(part.device_id);
-        accumulate(part.atom, part.group, sums_[p], part.stream.get(), sums);
-      }
-    }
-  } else {
-    accumulate(atom, groups, sums_[0], nullptr, sums);
-  }
+  for (auto local : local_atoms(multigpu_, atom))
+    if (local.atom.number_of_atoms)
+      accumulate(local.atom, local.groups(groups), sums_[local.index], local.stream, sums);
   fprintf(
     file_,
     "%20.10e%20.10e%20.10e%20.10e\n",

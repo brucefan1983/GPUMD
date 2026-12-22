@@ -19,8 +19,8 @@ Charge NEP (qNEP) for replica dynamics.
 ------------------------------------------------------------------------------*/
 
 #pragma once
+#include "force/neighbor.cuh"
 #include "force/nep_charge/nep_charge.cuh"
-#include "replica_neighbor.cuh"
 #include <map>
 #include <memory>
 
@@ -33,7 +33,7 @@ public:
 
 private:
   struct Workspace {
-    Replica_Neighbor neighbor;
+    Neighbor neighbor;
     NEP_Charge_Model::Workspace work;
   };
 

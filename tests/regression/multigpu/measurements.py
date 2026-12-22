@@ -4,7 +4,7 @@ import subprocess
 from array import array
 from functools import lru_cache, partial
 
-from checks import RESTART_SCHEMA, SCHEMA, check_identity, exact, frames, header, metric, numbers
+from checks import RESTART_SCHEMA, SCHEMA, check_identity, exact, frames, header, metric, numbers, select
 from specs import Case, PROPERTIES
 from systems import silicon
 
@@ -26,11 +26,78 @@ def check_shape(filename, rows, columns, path, p):
     exact(any(any(row) for row in data), f'{path / filename}: no signal')
 
 
-def check_shc(path, p):
-    rows = table(path / 'shc.out', 207, 3)
-    for data in (rows[:199], rows[199:]):
-        exact(any(any(row[1:]) for row in data), f'{path}: zero spectral heat current')
-    exact(rows[99][0] == 0 and rows[-1][0] == 100, f'{path}: SHC time or frequency grid')
+def check_shc(path, p, groups=1):
+    results = table(path / 'shc.out', 207 * groups, 3)
+    for i in range(groups):
+        rows = results[i * 207:(i + 1) * 207]
+        for data in (rows[:199], rows[199:]):
+            exact(any(any(row[1:]) for row in data), f'{path}: zero spectral heat current')
+        exact(rows[99][0] == 0 and rows[-1][0] == 100, f'{path}: SHC time or frequency grid')
+
+
+def check_history(path, p):
+    initial, = frames(path / 'model.xyz')
+    final, = frames(path / 'state.xyz')
+    start = initial['data']['pos'][::3]
+    end = final['data']['pos'][::3]
+    exact(all(abs(x - y) > 110 for x, y in zip(start, end)), f'{path}: missing periodic crossing')
+    msd = table(path / 'msd.out', 4, 13)
+    sdc = table(path / 'sdc.out', 4, 7)
+    for group in range(2):
+        speed = [vx for vx, label in zip(initial['data']['vel'][::3], initial['data']['group'])
+                 if label == group]
+        v2 = math.fsum(v * v for v in speed) / len(speed)
+        for lag, row in enumerate(msd):
+            exact(math.isclose(row[1 + 6 * group], v2 * lag * lag, rel_tol=6e-6, abs_tol=1e-12),
+                  f'{path}: ballistic MSD changed for group {group} at lag {lag}')
+            if group == 1:
+                exact(math.isclose(sdc[lag][1], v2 * 1e6, rel_tol=6e-6),
+                      f'{path}: velocity correlation changed at lag {lag}')
+
+
+def history_migration():
+    rows = ['6', 'pbc="T T T" Lattice="220.8 0 0 0 30 0 0 0 30" '
+            'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3:group:I:1']
+    for i, vx in enumerate((.71, -.82, -.93, .64, .75, .86)):
+        x = (-vx * (i + 1.5)) % 220.8
+        rows.append(f'Si {x} {4 + 10 * (i % 3)} {7 + 15 * (i // 3)} 28.085 {vx} 0 0 {i % 2}')
+    commands = ['potential lj.txt', 'time_step 1', 'ensemble nve', 'compute_msd 1 4 all_groups 0',
+                'compute_sdc 1 4 group 0 1', 'dump_xyz 10 state.xyz precision double velocity', 'run 10']
+    files = {'model.xyz': '\n'.join(rows) + '\n', 'lj.txt': 'lj 1 Si\n0.1 2.1 4.5\n',
+             'run.in': '\n'.join(commands) + '\n'}
+    return Case('history_migration', 'measurements', files, ('state.xyz', 'msd.out', 'sdc.out'),
+                (2, 3, 8), verify=check_history)
+
+
+def check_snapshots(path, p):
+    initial, = frames(path / 'model.xyz')
+    full = list(frames(path / 'all.xyz'))
+    last, = frames(path / 'state.xyz')
+    restart, = frames(path / 'restart.xyz')
+    exact(len(full) == 2 and full[-1]['data'] == last['data'], f'{path}: wrong final frame')
+    exact(full[0]['data']['pos'] != last['data']['pos'], f'{path}: stale frame')
+    for key in RESTART_SCHEMA:
+        exact(restart['data'][key] == last['data'][key], f'{path}: inconsistent restart {key}')
+    for group in (0, 1):
+        ids = [i for i, g in enumerate(initial['data']['group']) if g == group]
+        selected = list(frames(path / f'group{group}.xyz'))
+        exact(len(selected) == len(full), f'{path}: wrong group frame count')
+        for sample, reference in zip(selected, full):
+            check_identity(sample, initial, ids, SCHEMA)
+            for key in ('virial', 'stress', 'energy', 'time'):
+                exact(sample['meta'][key] == reference['meta'][key], f'{path}: wrong frame {key}')
+            for key, (_, width) in SCHEMA.items():
+                expected = select(reference['data'][key], ids, width)
+                exact(list(sample['data'][key]) == expected, f'{path}: wrong group {group} {key}')
+
+
+def check_bias_update(path, p):
+    before, = frames(path / 'before.xyz')
+    after, = frames(path / 'state.xyz')
+    exact(before['data']['pos'] == after['data']['pos'], f'{path}: PLUMED changed positions')
+    for key in ('force', 'virial'):
+        exact(before['data'][key] != after['data'][key], f'{path}: stale PLUMED {key}')
+    exact(header(before, 'virial', 9) != header(after, 'virial', 9), f'{path}: stale total virial')
 
 
 def check_cg(path, p):
@@ -189,17 +256,28 @@ def cases(repo, p):
         return Case(name, 'measurements', files, STATE + tuple(outputs),
                     verify=partial(check_measurement, verify), **options)
 
+    snapshots = [f'dump_xyz 2 group0.xyz group 0 0 {PROPERTIES}',
+                 f'dump_xyz 2 all.xyz {PROPERTIES}', f'dump_xyz 2 group1.xyz group 0 1 {PROPERTIES}']
+    yield case('snapshots', snapshots, ('group0.xyz', 'all.xyz', 'group1.xyz'), model=moving,
+               dt='.15', partitions=(2, 3, 8), verify=check_snapshots)
+    yield case('shared_structure', ['compute_cna 1 cutoff 3 group 0 1', 'compute_rdf 3 48 1',
+                                   'compute_adf 1 36 .1 3', 'compute_cluster 1 3 histo 6'],
+               ('cna.out', 'rdf.out', 'adf.out', 'cluster.out'), steps=2, dt='1e-10', partitions=(2, 3))
+
     transport = ['compute_msd 1 4 all_groups 0', 'compute_sdc 1 4', 'compute_dos 1 4 100',
                  'compute_hac 1 4 1', 'compute_viscosity 1 4', 'compute_ic 1 4 0 1']
     correlations = ('msd.out', 'sdc.out', 'mvac.out', 'dos.out', 'hac.out', 'viscosity.out', 'ic.out')
     yield case('correlations', transport, correlations, model=moving, steps=8, quick=True,
                prefix=('time_step 1e-12', 'ensemble ' + NVT, 'run 1'), partitions=(2, 3, 8))
+    yield history_migration()
     yield case('hnemd', ['compute_hnemd 2 .0001 0 0'], ['kappa.out'], ensemble=NVT, repeat=True,
                verify=partial(check_shape, 'kappa.out', 2, 5))
     yield case('hnemdec', ['compute_hnemdec 0 2 .0001 0 0'], ['onsager.out'], ensemble=NVT,
                model=silicon(uniform=True), verify=partial(check_shape, 'onsager.out', 2, 6))
     yield case('shc', ['compute_shc 1 100 0 8 100'], ['shc.out'], ensemble=NVT, steps=104,
                dt='.02', verify=check_shc)
+    yield case('shc_groups', ['compute_shc 1 100 2 8 100 group 0 -1'], ['shc.out'], ensemble=NVT,
+               model=silicon(nx=24, crossing=True), steps=104, dt='.02', verify=partial(check_shc, groups=2))
 
     structure = ['compute_rdf 5.1 80 1', 'compute_adf 1 40 .1 3', 'compute_angular_rdf 5 64 48 1',
                  'compute_cna 1 cutoff 3', 'compute_sro 1 3 4.1', 'compute_cluster 1 3 histo 6',
@@ -245,6 +323,9 @@ def cases(repo, p):
               'PRINT ARG=d,b.bias STRIDE=1 FILE=colvar.out']
     yield case('plumed_classical', ['plumed bias.dat 1 0'], ['colvar.out'], model=moving,
                ensemble=NVT, extra={'bias.dat': '\n'.join(plumed) + '\n'}, feature='plumed')
+    yield case('plumed_snapshot', [f'dump_xyz 2 before.xyz {PROPERTIES}', 'plumed bias.dat 2 0'],
+               ['before.xyz', 'colvar.out'], model=moving, steps=2, verify=check_bias_update,
+               extra={'bias.dat': '\n'.join(plumed) + '\n'}, feature='plumed')
     react = ['dump_cg 2 0', 'compute_react_count 1 rc radius Si:2.2 valence Si:4 perception mutual']
     outputs = ['train.xyz', 'rc.species.out', 'rc.bond.out', 'rc.coord.out']
     yield case('cg_react_count', react, outputs, model=silicon(nx=44), ensemble=NVT, verify=check_cg,

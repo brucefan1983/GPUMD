@@ -732,13 +732,15 @@ void Ensemble_TTM::Workspace::ensure_capacity(size_t count, gpuStream_t stream)
 void Ensemble_TTM::initialize_ttm_gpu_data()
 {
   work_.resize(partition_count());
+  power_.resize(partition_count());
+  net_energy_.resize(ngrid_total_);
   for (int p = 0; p < partition_count(); ++p) {
     gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
     auto& work = work_[p];
     work.temperature.resize(ngrid_total_);
     work.active.resize(ngrid_total_);
     work.gamma_p.resize(ngrid_total_);
-    work.power.resize(ngrid_total_);
+    power_[p].resize(ngrid_total_);
     work.temperature.copy_from_host(T_electron_.data());
     work.active.copy_from_host(electron_cell_active_.data());
     work.gamma_p.copy_from_host(electron_gamma_p_nat_.data());
@@ -934,7 +936,7 @@ void Ensemble_TTM::update_ttm_force(double time_step, const std::vector<Group>& 
   for (auto local : local_atoms(multigpu_, atom)) {
     const int p = local.index;
     auto& work = work_[p];
-    work.power.fill_async(0.0, local.stream);
+    power_[p].fill_async(0.0, local.stream);
     const auto& groups = local.groups(group);
     const auto& g = groups[parameters_.grouping_method];
     const int count = g.cpu_size[parameters_.group_id];
@@ -1005,7 +1007,7 @@ void Ensemble_TTM::accumulate_ttm_power(const std::vector<Group>& group, Atom& a
       v + n,
       v + 2 * n,
       TIME_UNIT_CONVERSION,
-      work.power.data());
+      power_[p].data());
     GPU_CHECK_KERNEL
   }
 }
@@ -1015,20 +1017,10 @@ void Ensemble_TTM::update_electron_temperature(const double time_step, const int
   double dt_fs = time_step * TIME_UNIT_CONVERSION;
   double del_vol = dx_ * dy_ * dz_;
 
-  std::vector<double> net_energy_cpu(ngrid_total_);
-  std::vector<double> partial;
   if (multigpu_)
-    partial.resize(ngrid_total_);
-  for (int p = 0; p < partition_count(); ++p) {
-    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
-    if (multigpu_)
-      multigpu_->partition(p).stream.synchronize();
-    work_[p].power.copy_to_host(p ? partial.data() : net_energy_cpu.data());
-    if (p) {
-      for (int i = 0; i < ngrid_total_; ++i)
-        net_energy_cpu[i] += partial[i];
-    }
-  }
+    multigpu_->reduce_sum(power_.data(), net_energy_.data(), ngrid_total_);
+  else
+    power_[0].copy_to_host(net_energy_.data());
 
   int num_inner_steps = 1;
   double inner_dt = dt_fs;
@@ -1127,7 +1119,7 @@ void Ensemble_TTM::update_electron_temperature(const double time_step, const int
               (T_electron_old_[idx_zr] - T_center) / (dz_ * dz_) * up;
 
           T_electron_[idx] = T_center + inner_dt / c_vol *
-                                          (diffusion - net_energy_cpu[idx] / del_vol +
+                                          (diffusion - net_energy_[idx] / del_vol +
                                            electron_source_ * electron_eta_[idx]);
         }
       }

@@ -33,21 +33,25 @@ The descriptor identifies the MEAM library and parameter file.
 NEP models must use the :ref:`nep.txt format <nep_txt>` with
 ``format_version 1`` and one hidden layer.
 In ordinary :term:`MD`, the last two values on the ``cutoff`` line set the radial and angular neighbor limits per atom.
-If either count exceeds its limit, GPUMD stops before evaluating the NEP descriptors and reports the atom index, count, and limit.
+If either count exceeds its limit, GPUMD stops. On a single GPU, the diagnostic includes the atom index, count, and limit.
 
-For standard NEP, temperature-dependent NEP, and ``nep_spin`` models, a multi-GPU run can
-optionally specify the spatial partition direction::
+For :ref:`spatial partitioning <gpumd_spatial_partitions>`, an optional direction
+can follow the filename for NEP (including temperature-dependent, spin, charge,
+and vdW models), LJ, SW, Tersoff, EAM, ADP, MEAM, FCP, and ReaxFF.
+
+.. code::
 
   potential <potential_filename> [partition_direction]
 
-Here, ``partition_direction`` can be ``x``, ``y``, or ``z``. These
-correspond to the ``a``, ``b``, and ``c`` directions, respectively, for a
-triclinic box. If the direction is omitted, GPUMD selects it automatically,
-normally along the thickest direction of the box.
+Use ``x``, ``y``, or ``z`` for the ``a``, ``b``, or ``c`` direction of the box,
+respectively. The partition direction must be periodic. GPUMD chooses the
+thickest periodic direction by default. When combining models, all explicit
+directions must agree. GPUMD checks direction names and consistency even
+when running on one GPU.
 
-The optional partition direction applies only to the multi-GPU implementation
-of standard NEP, temperature-dependent NEP, and ``nep_spin`` models. For ordinary MD, charge and vdW NEP models
-currently use the single-GPU implementation in ``gpumd``; see :ref:`Long-range models <nep_long_range_models>` for their boundary conditions and usage.
+ILP combinations and fixed-topology molecular models use automatic partition
+selection and retain their required second filename. The boundary conditions
+for :ref:`long-range models <nep_long_range_models>` apply on any number of GPUs.
 With :ref:`multi_replica <kw_multi_replica>`, complete replicas are assigned to GPUs and the partition-direction parameter is not supported.
 
 Output

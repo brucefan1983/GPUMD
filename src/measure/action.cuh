@@ -22,18 +22,24 @@
 #include <string>
 #include <vector>
 
+class Measure_Sample;
 class Integrate;
 class Force;
 
 class Action
 {
 protected:
+  Measure_Sample* sample_ = nullptr;
   MultiGPU* multigpu_ = nullptr;
   bool sync_after_post_force_ = true;
   bool sync_after_end_of_step_ = true;
 
 public:
-  void bind(MultiGPU& multigpu) { multigpu_ = multigpu.distributed() ? &multigpu : nullptr; }
+  void bind(MultiGPU& multigpu, Measure_Sample& sample)
+  {
+    sample_ = &sample;
+    multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
+  }
   bool sync_after_post_force() const { return sync_after_post_force_; }
   bool sync_after_end_of_step() const { return sync_after_end_of_step_; }
   Action(void);

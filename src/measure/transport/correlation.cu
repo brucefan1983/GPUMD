@@ -1,5 +1,95 @@
 #include "correlation.cuh"
-#include "multigpu/multigpu.cuh"
+
+static __global__ void store_frame(
+  int n, const int* ids, size_t stride, const double* data, double* x, double* y, double* z)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n) {
+    const int j = ids ? ids[i] : i;
+    x[i] = data[j];
+    y[i] = data[stride + j];
+    z[i] = data[2 * stride + j];
+  }
+}
+
+void Correlation_Series::store(int step, const GPU_Vector<double>& values, const int* ids) const
+{
+  if (!count)
+    return;
+  const size_t offset = static_cast<size_t>(step) * count;
+  store_frame<<<(count - 1) / 128 + 1, 128>>>(
+    count, ids, values.size() / 3, values.data(), x + offset, y + offset, z + offset);
+  GPU_CHECK_KERNEL
+}
+
+static __global__ void
+correlate(Correlation_Series series, int step, bool displacement, const double* mass)
+{
+  const int tid = threadIdx.x;
+  const int frame = blockIdx.x;
+  const size_t current = static_cast<size_t>(step) * series.count;
+  const size_t other = static_cast<size_t>(frame) * series.count;
+  double x = 0.0, y = 0.0, z = 0.0;
+  for (int i = tid; i < series.count; i += 128) {
+    if (displacement) {
+      const double dx = series.x[current + i] - series.x[other + i];
+      const double dy = series.y[current + i] - series.y[other + i];
+      const double dz = series.z[current + i] - series.z[other + i];
+      x += dx * dx;
+      y += dy * dy;
+      z += dz * dz;
+    } else {
+      const double weight = mass ? mass[i] : 1.0;
+      x += weight * series.x[current + i] * series.x[other + i];
+      y += weight * series.y[current + i] * series.y[other + i];
+      z += weight * series.z[current + i] * series.z[other + i];
+    }
+  }
+
+  __shared__ double sx[128], sy[128], sz[128];
+  sx[tid] = x;
+  sy[tid] = y;
+  sz[tid] = z;
+  __syncthreads();
+  for (int offset = 64; offset > 0; offset >>= 1) {
+    if (tid < offset) {
+      sx[tid] += sx[tid + offset];
+      sy[tid] += sy[tid + offset];
+      sz[tid] += sz[tid + offset];
+    }
+    __syncthreads();
+  }
+  if (tid == 0) {
+    const int lag = frame <= step ? step - frame : step + gridDim.x - frame;
+    series.sum_x[lag] += sx[0];
+    series.sum_y[lag] += sy[0];
+    series.sum_z[lag] += sz[0];
+  }
+}
+
+void Correlation_Series::find_msd(int steps, int step) const
+{
+  correlate<<<steps, 128>>>(*this, step, true, nullptr);
+  GPU_CHECK_KERNEL
+}
+
+void Correlation_Series::find_vac(int steps, int step, const double* mass) const
+{
+  correlate<<<steps, 128>>>(*this, step, false, mass);
+  GPU_CHECK_KERNEL
+}
+
+Correlation_Series CorrelationHistory::Block::series()
+{
+  return {
+    static_cast<int>(count),
+    frame[0].data(),
+    frame[1].data(),
+    frame[2].data(),
+    sum[0].data(),
+    sum[1].data(),
+    sum[2].data()};
+}
 
 void CorrelationHistory::initialize(
   MultiGPU& devices,
@@ -46,20 +136,18 @@ void CorrelationHistory::add_group(
     block.device = devices.partition(p).device_id;
     block.group = group;
     gpu_detail::Device_Guard guard(block.device);
-    block.ids.resize(end - start);
-    for (int i = start; i < end; ++i) {
-      block.ids[i - start] = ids ? ids[i] : i;
-    }
+    auto& output = samples_.add(p, start, end, ids);
+    block.count = output.size;
     if (mass) {
-      std::vector<double> weights(block.ids.size());
-      for (size_t i = 0; i < weights.size(); ++i) {
-        weights[i] = (*mass)[block.ids[i]];
-      }
-      block.mass.resize(weights.size());
+      std::vector<double> weights(block.count);
+      for (int i = start; i < end; ++i)
+        weights[i - start] = (*mass)[ids ? ids[i] : i];
+      block.mass.resize(block.count);
       block.mass.copy_from_host(weights.data());
     }
     for (int i = 0; i < (direction_ < 0 ? 3 : 6); ++i) {
-      block.frame[i].resize(block.ids.size() * steps_);
+      block.frame[i].resize(block.count * steps_);
+      output.fields[i] = block.frame[i].data();
     }
     for (int i = 0; i < (direction_ < 0 ? 3 : 4); ++i) {
       block.sum[i].resize(steps_, 0.0);
@@ -67,56 +155,31 @@ void CorrelationHistory::add_group(
   }
 }
 
-void CorrelationHistory::Block::store(
-  int step, const std::vector<double>& values, int n, int direction)
-{
-  const int tensor[3][3] = {{0, 3, 4}, {6, 1, 5}, {7, 8, 2}};
-  std::vector<double> selected(ids.size());
-  for (int d = 0; d < 3; ++d) {
-    const size_t component = direction < 0 ? d : tensor[direction][d];
-    for (size_t i = 0; i < ids.size(); ++i) {
-      selected[i] = values[n * component + ids[i]];
-    }
-    frame[direction < 0 ? d : d + 3].copy_from_host(selected.data(), ids.size(), ids.size() * step);
-  }
-}
-
 void CorrelationHistory::sample_position(MultiGPU& devices, int sample)
 {
-  std::vector<double> position;
-  devices.gather(&Atom::unwrapped_position, position);
   const int step = sample % steps_;
+  devices.sample_atoms(samples_, &Atom::unwrapped_position, step);
+  if (sample < steps_ - 1)
+    return;
   for (auto& block : blocks_) {
     gpu_detail::Device_Guard guard(block.device);
-    block.store(step, position, devices.number_of_atoms(), -1);
-    if (sample >= steps_ - 1) {
-      block.find_msd(steps_, step);
-    }
+    block.series().find_msd(steps_, step);
   }
 }
 
 void CorrelationHistory::sample_velocity(MultiGPU& devices, int sample)
 {
-  std::vector<double> velocity, virial;
-  devices.gather(&Atom::velocity_per_atom, velocity);
-  if (direction_ >= 0) {
-    devices.gather(&Atom::virial_per_atom, virial);
-  }
   const int step = sample % steps_;
+  devices.sample_atoms(
+    samples_, &Atom::velocity_per_atom, step, direction_ < 0 ? 0 : 3, direction_);
+  if (sample < steps_ - 1)
+    return;
   for (auto& block : blocks_) {
     gpu_detail::Device_Guard guard(block.device);
-    block.store(step, velocity, devices.number_of_atoms(), -1);
     if (direction_ >= 0) {
-      block.store(step, virial, devices.number_of_atoms(), direction_);
-    }
-    if (sample >= steps_ - 1) {
-      if (direction_ >= 0) {
-        block.find_k(steps_, step);
-      } else if (block.mass.size()) {
-        block.find_mass_vac(steps_, step);
-      } else {
-        block.find_vac(steps_, step);
-      }
+      block.find_k(steps_, step);
+    } else {
+      block.series().find_vac(steps_, step, block.mass.data());
     }
   }
 }

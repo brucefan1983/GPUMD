@@ -21,6 +21,7 @@
 
 class Atom;
 class MultiGPU;
+struct Auxiliary_Force;
 class RunInput;
 
 std::string read_nep_model_if_present(const std::string& filename, const Atom& atom);
@@ -47,7 +48,12 @@ void check_force_array_sizes(
   const GPU_Vector<double>& virial);
 
 void compute_partitioned_nep(
-  Potential& potential, MultiGPU& devices, Box& box, float temperature, bool publish);
+  Potential& potential,
+  MultiGPU& devices,
+  Box& box,
+  float temperature,
+  bool publish,
+  Auxiliary_Force* output = nullptr);
 
 void compute_single_potential(
   Potential& potential,

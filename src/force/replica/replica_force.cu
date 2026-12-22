@@ -34,50 +34,49 @@ namespace
 // Wraps atoms into the box. Coordinates are rewritten only when an atom is wrapped:
 // the x -> s -> x round trip is not exact, so rewriting every atom would perturb
 // positions in the last bit at each extra evaluation (e.g. after a resume).
-__global__ void apply_pbc(const int number_of_atoms, const Box box, double* x, double* y, double* z)
+__device__ bool wrap_replica_axis(double& s, int periodic)
+{
+  if (periodic != 1 || !(s < 0.0 || s > 1.0))
+    return false;
+  s += s < 0.0 ? 1.0 : -1.0;
+  return true;
+}
+
+__global__ void gpu_prepare_replica_force(
+  int count, Box box, double* x, double* force, double* potential, double* virial)
 {
   const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n >= number_of_atoms)
+  if (n >= count)
     return;
+  double* y = x + count;
+  double* z = y + count;
   double sx = box.cpu_h[9] * x[n] + box.cpu_h[10] * y[n] + box.cpu_h[11] * z[n];
   double sy = box.cpu_h[12] * x[n] + box.cpu_h[13] * y[n] + box.cpu_h[14] * z[n];
   double sz = box.cpu_h[15] * x[n] + box.cpu_h[16] * y[n] + box.cpu_h[17] * z[n];
-  bool wrapped = false;
-  if (box.pbc_x == 1) {
-    if (sx < 0.0) {
-      sx += 1.0;
-      wrapped = true;
-    } else if (sx > 1.0) {
-      sx -= 1.0;
-      wrapped = true;
-    }
-  }
-  if (box.pbc_y == 1) {
-    if (sy < 0.0) {
-      sy += 1.0;
-      wrapped = true;
-    } else if (sy > 1.0) {
-      sy -= 1.0;
-      wrapped = true;
-    }
-  }
-  if (box.pbc_z == 1) {
-    if (sz < 0.0) {
-      sz += 1.0;
-      wrapped = true;
-    } else if (sz > 1.0) {
-      sz -= 1.0;
-      wrapped = true;
-    }
-  }
-  if (wrapped) {
+  const bool wrapped_x = wrap_replica_axis(sx, box.pbc_x);
+  const bool wrapped_y = wrap_replica_axis(sy, box.pbc_y);
+  const bool wrapped_z = wrap_replica_axis(sz, box.pbc_z);
+  if (wrapped_x || wrapped_y || wrapped_z) {
     x[n] = box.cpu_h[0] * sx + box.cpu_h[1] * sy + box.cpu_h[2] * sz;
     y[n] = box.cpu_h[3] * sx + box.cpu_h[4] * sy + box.cpu_h[5] * sz;
     z[n] = box.cpu_h[6] * sx + box.cpu_h[7] * sy + box.cpu_h[8] * sz;
   }
+  potential[n] = 0.0;
+  for (int d = 0; d < 3; ++d)
+    force[n + d * count] = 0.0;
+  for (int d = 0; d < 9; ++d)
+    virial[n + static_cast<size_t>(d) * count] = 0.0;
 }
 
 } // namespace
+
+void prepare_replica_force(const Force_Domain& domain, double* position)
+{
+  const int n = domain.num_owned;
+  gpu_prepare_replica_force<<<(n - 1) / 128 + 1, 128, 0, domain.stream>>>(
+    n, domain.box, position, domain.force, domain.potential, domain.virial);
+  GPU_CHECK_KERNEL
+}
 
 Replica_Force::Replica_Force() = default;
 
@@ -133,15 +132,6 @@ void Replica_Force::compute(
   Box stream_box = box;
   check_force_array_sizes(
     number_of_atoms, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
-  apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
-    number_of_atoms,
-    stream_box,
-    position_per_atom.data(),
-    position_per_atom.data() + number_of_atoms,
-    position_per_atom.data() + number_of_atoms * 2);
-  GPU_CHECK_KERNEL
-  clear_force_properties(
-    number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom, stream);
   const auto domain = make_force_domain(
     number_of_atoms,
     number_of_atoms,
@@ -153,6 +143,7 @@ void Replica_Force::compute(
     force_per_atom,
     virial_per_atom,
     stream);
+  prepare_replica_force(domain, position_per_atom.data());
   if (energy_nep_)
     energy_nep_->compute(domain);
   else

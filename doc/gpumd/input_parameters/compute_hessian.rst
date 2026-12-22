@@ -154,11 +154,11 @@ Also request the raw matrix and diagnostics (valid with either format)::
 Notes
 -----
 
-* Supported models are ordinary NEP energy models on a single GPU,
-  including their ZBL terms. Temperature-dependent NEP, multiple potentials,
-  multi-GPU NEP, charge, spin, vdW, and ILP models are unsupported. DFT-D3
-  is rejected wherever its command appears in ``run.in``. This command has no
-  finite-difference mode or fallback.
+* The analytic calculation supports ordinary NEP energy models, including
+  their ZBL terms. It runs on the first visible GPU even when several GPUs
+  are visible. Temperature-dependent NEP, multiple potentials, charge, spin,
+  vdW, and ILP models are unsupported. DFT-D3 is rejected wherever its command
+  appears in ``run.in``. There is no finite-difference fallback.
 * Neighbor distances, including periodic images, must be at least
   :math:`10^{-6}` Å. Closer neighbors terminate the calculation without
   writing Hessian or diagnostic files.

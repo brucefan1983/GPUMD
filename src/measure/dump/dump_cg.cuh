@@ -15,7 +15,6 @@
 
 #pragma once
 #include "measure/action.cuh"
-#include "measure/transport/transport_buffer.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
@@ -59,8 +58,6 @@ private:
   int grouping_method_ = 0;
   FILE* fid_;
   std::vector<double> cpu_force_per_atom_;
-  TransportBuffer gpu_total_virial_;
-  std::vector<double> cpu_total_virial_;
   std::vector<std::string> bead_name_;
 
   void output_line2(

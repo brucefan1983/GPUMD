@@ -319,11 +319,10 @@ void HNEMDEC::post_force(
   if (compute == -1)
     return;
 
-  std::vector<double> total;
   if (compute == 0) {
-    for (int p = 0; p < heat_all.count(); ++p) {
-      gpu_detail::Device_Guard guard(heat_all[p].device_id(), multigpu_ != nullptr);
-      Atom& local = multigpu_ ? multigpu_->local_atom(p) : atom;
+    for (auto part : local_atoms(multigpu_, atom)) {
+      const int p = part.index;
+      auto& local = part.atom;
       const int N = local.number_of_atoms;
       auto& tensor = tensor_per_atom_[p];
       if (!N) {
@@ -331,7 +330,7 @@ void HNEMDEC::post_force(
         continue;
       }
       if (tensor.size() < static_cast<size_t>(N) * 9) {
-        tensor.resize(static_cast<size_t>(N) * 9);
+        tensor.resize_reuse(static_cast<size_t>(N) * 9);
       }
       gpu_find_per_atom_tensor<<<(N - 1) / 128 + 1, 128>>>(
         N,
@@ -355,22 +354,17 @@ void HNEMDEC::post_force(
       gpu_sum_tensor<<<9, 1024>>>(N, tensor.data(), tensor_sum_[p].data());
       GPU_CHECK_KERNEL
     }
-    if (multigpu_) {
-      tensor_sum_.sum(total);
-    }
+    tensor_sum_.sum_to_all();
   }
 
-  for (int p = 0; p < heat_all.count(); ++p) {
-    gpu_detail::Device_Guard guard(heat_all[p].device_id(), multigpu_ != nullptr);
-    Atom& local = multigpu_ ? multigpu_->local_atom(p) : atom;
+  for (auto part : local_atoms(multigpu_, atom)) {
+    const int p = part.index;
+    auto& local = part.atom;
     const int N = local.number_of_atoms;
     if (!N)
       continue;
     if (compute == 0) {
       auto& tensor = tensor_per_atom_[p];
-      if (multigpu_) {
-        tensor_sum_[p].copy_from_host(total.data());
-      }
       gpu_add_heat_flow_driving_force<<<(N - 1) / 128 + 1, 128>>>(
         N,
         coefficient_[p].data(),
@@ -424,9 +418,9 @@ void HNEMDEC::end_of_step(
   const int output_flag = ((step + 1) % output_interval == 0);
   const int sample_step = step % output_interval;
 
-  for (int p = 0; p < heat_all.count(); ++p) {
-    gpu_detail::Device_Guard guard(heat_all[p].device_id(), multigpu_ != nullptr);
-    Atom& local = multigpu_ ? multigpu_->local_atom(p) : atom;
+  for (auto part : local_atoms(multigpu_, atom)) {
+    const int p = part.index;
+    auto& local = part.atom;
     if (local.number_of_atoms > 0) {
       compute_heat(
         local.mass,

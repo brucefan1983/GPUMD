@@ -2,10 +2,11 @@ from functools import partial
 import math
 
 from cases import ALL
-from checks import RESTART_SCHEMA, SCHEMA, check_crossings, check_trajectory, exact, frames, header, lattice, metric
+from checks import (RESTART_SCHEMA, SCHEMA, check_crossings, check_identity, check_trajectory,
+                    exact, frames, header, lattice, metric, select)
 from integrators import verify_ti
 from measurements import netcdf, table
-from potentials import auxiliary_model, trajectory
+from potentials import auxiliary_model, check_auxiliary_order, trajectory
 from specs import Case, PROPERTIES
 from systems import interfaces
 
@@ -59,6 +60,16 @@ def verify_long_range(model, axis, crossing, per_atom, path, p):
         for frame in states:
             verify_fields(frame, p, axis, crossing)
     commands = (path / 'run.in').read_text()
+    if 'group1.xyz' in commands:
+        ids = [i for i, g in enumerate(initial['data']['group']) if g == 1]
+        selected = list(frames(path / 'group1.xyz'))
+        exact(0 < len(ids) < initial['n'] and len(selected) == len(states), f'{path}: wrong group frames')
+        for sample, reference in zip(selected, states):
+            check_identity(sample, initial, ids, schema)
+            exact(sample['meta']['time'] == reference['meta']['time'], f'{path}: wrong group time')
+            for key, (_, width) in schema.items():
+                expected = select(reference['data'][key], ids, width)
+                exact(list(sample['data'][key]) == expected, f'{path}: wrong group 1 {key}')
     if 'compute_dpdt' in commands:
         verify_dpdt(path, states)
     if 'active ' in commands:
@@ -66,6 +77,8 @@ def verify_long_range(model, axis, crossing, per_atom, path, p):
         exact(all(row[1] > 1e-5 for row in rows), f'{path}: active missed differing models')
         for filename in ('active.xyz', 'observer0.xyz', 'observer1.xyz'):
             exact(len(list(frames(path / filename))) == len(states), f'{path}: missing {filename} frames')
+        if 'wide.txt' in commands:
+            check_auxiliary_order(path, p)
     if 'change_box' in commands:
         lengths = [lattice(f)[0] for f in states]
         exact(len(lengths) == 3 and lengths[0] < lengths[1] and abs(lengths[2] - lengths[0]) < 1e-8,
@@ -184,6 +197,9 @@ def cases(repo, p):
                spec=dict(control='pppm_periodic', compare_control=check_efield))
     yield case('qnep_dpdt', actions=('compute_dpdt 1',), outputs=('dpdt.out',),
                steps=4, counts=(2, 3, 8), quick=True, repeat=True)
+    yield case('qnep_group_charge_bec', method='ewald', counts=(2, 3, 8), crossing=True,
+               actions=(f'dump_xyz 1 group1.xyz group 0 1 {PROPERTIES} charge bec',),
+               outputs=('group1.xyz',), spec=dict(control='qnep3_vdw_ewald'))
     yield case('qnep_netcdf', actions=(f'dump_netcdf 1 traj.nc {PROPERTIES} charge bec',),
                outputs=('traj.nc',), feature='netcdf')
     for model in models:
@@ -198,6 +214,13 @@ def cases(repo, p):
     outputs = ('active.out', 'active.xyz', 'observer0.out', 'observer1.out', 'observer0.xyz', 'observer1.xyz')
     yield case('qnep_observer_active', extra=extra, actions=actions, outputs=outputs,
                counts=ALL, spec=dict(control='qnep3_vdw_pppm'), quick=True)
+    short = extra['aux.txt'].replace('cutoff 6 4 128 128', 'cutoff 5.5 4 128 128', 1)
+    wide = models['qnep3_vdw'].read_text().replace('cutoff 6 4 128 128', 'cutoff 6.5 4 128 128', 1)
+    exact('cutoff 5.5 ' in short and 'cutoff 6.5 ' in wide, 'Unexpected auxiliary qNEP cutoffs')
+    yield case('qnep_auxiliary_cutoffs', method='ewald', counts=(2, 3), crossing=True,
+               extra={'short.txt': short, 'wide.txt': wide},
+               actions=('active 1 1 1 1 0 short.txt wide.txt', 'dump_observer 1 1 1 1 short.txt wide.txt'),
+               outputs=outputs + ('observer2.out', 'observer2.xyz'), spec=dict(control='qnep3_vdw_ewald'))
     commands = ['potential nep.txt', 'time_step .01', 'ensemble ti_nep temp 300 nep2 aux.txt tswitch 3 tequil 2',
                 f'dump_xyz 10 state.xyz {PROPERTIES}', 'run 10']
     files = {'nep.txt': auxiliary_model('nep', 5.5, 671, 'H O'), 'aux.txt': models['qnep3'],

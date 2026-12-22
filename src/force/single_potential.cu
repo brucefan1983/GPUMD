@@ -126,14 +126,19 @@ void check_force_array_sizes(
 }
 
 void compute_partitioned_nep(
-  Potential& potential, MultiGPU& devices, Box& box, float temperature, bool publish)
+  Potential& potential,
+  MultiGPU& devices,
+  Box& box,
+  float temperature,
+  bool publish,
+  Auxiliary_Force* output)
 {
   if (auto* nep = dynamic_cast<NEP*>(&potential)) {
-    nep->compute_partitions(devices, box, temperature);
+    nep->compute_partitions(devices, box, temperature, output);
   } else if (auto* charge = dynamic_cast<NEP_Charge*>(&potential)) {
-    charge->compute_partitions(devices, box, publish);
+    charge->compute_partitions(devices, box, publish, output);
   } else if (auto* vdw = dynamic_cast<NEP_Charge_VDW*>(&potential)) {
-    vdw->compute_partitions(devices, box, publish);
+    vdw->compute_partitions(devices, box, publish, output);
   } else {
     PRINT_INPUT_ERROR("Unsupported partitioned NEP model.");
   }

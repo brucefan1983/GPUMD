@@ -25,7 +25,7 @@ class Force;
 class Group;
 class Integrate;
 class MultiGPU;
-class Partition_Evaluation;
+struct Auxiliary_Force;
 class Potential;
 class RunInput;
 
@@ -41,7 +41,7 @@ class Potential_Evaluator
 public:
   void resize(int number_of_atoms, MultiGPU* multigpu);
   void prepare_positions(const Force& force, const Box& box, const Atom& atom);
-  std::unique_ptr<Partition_Evaluation> compute(
+  void compute(
     Force& force,
     Potential& potential,
     Box& box,
@@ -52,11 +52,12 @@ public:
   void find_thermo(
     Integrate& integrate, const Box& box, const Atom& atom, const std::vector<Group>& group);
 
-  GPU_Vector<double>& get_force_per_atom() { return force_per_atom_; }
+  GPU_Vector<double>& get_force_per_atom(int p);
   GPU_Vector<double>& get_thermo() { return thermo_; }
 
 private:
   MultiGPU* multigpu_ = nullptr;
+  Auxiliary_Force* output_ = nullptr;
   std::vector<GPU_Vector<double>> virial_sums_;
   GPU_Vector<double> position_per_atom_;
   GPU_Vector<double> potential_per_atom_;

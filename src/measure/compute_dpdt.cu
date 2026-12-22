@@ -130,14 +130,13 @@ void Compute_dpdt::end_of_step(
     return;
 
   cpu_dpdt_total_.assign(3, 0.0f);
-  for (size_t p = 0; p < workspace_.size(); ++p) {
-    Atom& local = multigpu_ ? multigpu_->local_atom(p) : atom;
+  for (auto domain : local_atoms(multigpu_, atom)) {
+    auto& local = domain.atom;
     const int N = local.number_of_atoms;
     if (!N)
       continue;
-    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
-    const auto stream = multigpu_ ? multigpu_->stream(p) : nullptr;
-    auto& work = workspace_[p];
+    const auto stream = domain.stream;
+    auto& work = workspace_[domain.index];
     if (work.per_atom.size() < 3 * size_t(N))
       work.per_atom.resize(3 * size_t(N));
     if (!work.total.size())

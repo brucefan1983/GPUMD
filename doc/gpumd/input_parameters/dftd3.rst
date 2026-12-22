@@ -60,4 +60,8 @@ Notes
 
 * The zero damping is available for NEP models only; it is not available for the qNEP charge models (``qnep1``, ``qnep2``, ``qnep3``), where ``dftd3`` accepts only the three parameters (BJ damping).
 
-* Currently cannot use DFT-D3 for the multi-GPU version of NEP.
+* DFT-D3 supports :ref:`spatial partitioning <gpumd_spatial_partitions>`.
+  For a potential cutoff :math:`r_{\mathrm{D3}}` and a coordination cutoff
+  :math:`r_{\mathrm{CN}}`, the partition cutoff is the largest of the NEP
+  cutoff, :math:`r_{\mathrm{D3}}`, and :math:`r_{\mathrm{D3}}/2 + r_{\mathrm{CN}}`.
+  A long dispersion cutoff may therefore limit the number of GPUs for a given box.

@@ -25,6 +25,7 @@ Major contributors:
 #ifdef USE_PLUMED
 
 #include "plumed.cuh"
+#include "sample.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -252,13 +253,11 @@ void PLUMED::calculate(int plumed_step, Box& box, Atom& atom)
   // global PLUMED bias virial uniformly over atoms so that the total virial
   // seen by the GPUMD pressure/barostat is correct without dividing by the
   // pre-existing physical virial.
-  const int count = multigpu_ ? multigpu_->number_of_partitions() : 1;
-  for (int p = 0; p < count; ++p) {
-    auto& local = multigpu_ ? multigpu_->local_atom(p) : atom;
+  for (auto domain : local_atoms(multigpu_, atom)) {
+    auto& local = domain.atom;
     const int n = local.number_of_atoms;
     if (!n)
       continue;
-    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
     gpu_add_plumed_virial<<<(n - 1) / 128 + 1, 128>>>(
       n,
       n_atom_,
@@ -349,6 +348,7 @@ void PLUMED::end_of_step(
 
   step = step_input + 1;
   calculate(step, box, atom);
+  sample_->begin();
 }
 
 void PLUMED::post_run(

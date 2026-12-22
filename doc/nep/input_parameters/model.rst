@@ -107,7 +107,8 @@ Boundary conditions and MD use
 
 For training and prediction with ``nep``, all five long-range models support fully periodic (``pbc="T T T"``, default) and fully nonperiodic (``pbc="F F F"``) structures.
 Nonperiodic structures use direct summation.
-For MD with ``gpumd``, all five models support fully periodic cells and use a single GPU.
+For MD with ``gpumd``, all five models support fully periodic cells on a single GPU
+or with :ref:`spatial partitioning across GPUs <gpumd_spatial_partitions>`.
 The charge models enforce zero total charge during MD.
 
 The four charge models also support neutral slabs (``pbc="T T F"``) in both ``nep`` and ``gpumd`` (see :ref:`train.xyz and test.xyz <train_test_xyz>` for the slab geometry).

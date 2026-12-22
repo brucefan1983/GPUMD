@@ -178,7 +178,7 @@ class ReplicaRegression(unittest.TestCase):
         return state
 
     def run_md(self, directory, mode, steps, options, kspace="", resume=False,
-               coupling=100, expected_error=None, batch=None, dump="", binary=BINARY):
+               coupling=100, expected_error=None, batch=None, dump="", binary=BINARY, dump_interval=1):
         final_temperature = 400 if mode == "remd" else 300
         restart = f" resume {mode}" if resume else ""
         commands = (
@@ -189,7 +189,7 @@ class ReplicaRegression(unittest.TestCase):
         if kspace:
             commands += f"kspace {kspace}\n"
         if dump:
-            commands += f"dump_xyz -1 0 1 trajectory.xyz {dump}\n"
+            commands += f"dump_xyz -1 0 {dump_interval} trajectory.xyz {dump}\n"
         (directory / "run.in").write_text(commands + f"run {steps}\n")
         env = dict(ENV)
         if batch is not None:
@@ -429,6 +429,41 @@ class ReplicaRegression(unittest.TestCase):
         before = (reference / name).read_text().splitlines()[2].split()[4:7]
         after = (changed / name).read_text().splitlines()[2].split()[4:7]
         self.assertNotEqual(before, after)
+
+    def test_r4_nep_periodic_batch_rebuild(self):
+        start = self.prepare_dimer("crossing", 24)
+        options = "replicas 3 exchange 100 temp 300 400"
+        self.run_md(start, "remd", 1, options, coupling=1e20, batch=0)
+        pairs = ((22.2, 4.3, 0.85), (1.0, 9.0, 0.01), (1.8, 19.7, -0.85))
+        for replica, (x, y, speed) in enumerate(pairs):
+            path = start / f"remd_replica_{replica}_restart.xyz"
+            lines = path.read_text().splitlines()
+            mass = lines[2].split()[4]
+            lines[2:] = [f"C {x} 2 2 {mass} {speed} 0 0", f"C {y} 2.2 2.35 {mass} 0 0 0",
+                         f"C 1 9 2 {mass} 0 0 0", f"C 1 2 9 {mass} 0 0 0"]
+            path.write_text("\n".join(lines) + "\n")
+
+        runs = []
+        trajectories = [f"trajectory_replica_{i}.xyz" for i in range(len(pairs))]
+        for batch in (0, 1):
+            directory = self.copy_restart(start, f"crossing_{batch}", "remd")
+            result = self.run_md(directory, "remd", 30, options, resume=True, coupling=1e20,
+                                 batch=batch, dump="force potential virial", dump_interval=4)
+            if batch:
+                self.assertIn("batched integration: on", result.stdout)
+            self.assert_restart_state(directory, "remd", 31)
+            runs.append(directory)
+        self.assert_files_identical(*runs, trajectories + self.restart_files(runs[0], "remd"))
+        for replica, (x, y, speed) in enumerate(pairs):
+            rows = data_rows(runs[1] / trajectories[replica])
+            self.assertIn("step=4", rows[1])
+            self.assertAlmostEqual(float(rows[2][1]), (x + 3 * speed) % 24, delta=1e-8)
+            fx = float(rows[2][4])
+            if replica == 1:
+                self.assertEqual(fx, 0.0)
+            else:
+                self.assertLess(fx * speed, -0.01)
+                self.assertAlmostEqual(fx, -float(rows[3][4]), delta=3e-6)
 
     def test_batch_choice(self):
         # On when one GPU holds at least two replicas and either at most 5000 atoms per

@@ -54,47 +54,7 @@ void HNEMD::post_force(
   if (!compute)
     return;
 
-  if (multigpu_) {
-    apply_hnemd_force(*multigpu_, fe_x, fe_y, fe_z, force_sum_);
-  } else {
-    apply_hnemd_force(
-      atom.number_of_atoms,
-      fe_x,
-      fe_y,
-      fe_z,
-      atom.virial_per_atom,
-      atom.force_per_atom,
-      force_sum_[0]);
-  }
-}
-
-static __global__ void
-gpu_sum_heat(const int N, const int step, const double* g_heat, double* g_heat_sum)
-{
-  // <<<5, 1024>>>
-  const int tid = threadIdx.x;
-  const int bid = blockIdx.x;
-  const int number_of_batches = (N - 1) / 1024 + 1;
-  __shared__ double s_data[1024];
-  s_data[tid] = 0.0;
-  for (int batch = 0; batch < number_of_batches; ++batch) {
-    const int n = tid + batch * 1024;
-    if (n < N) {
-      s_data[tid] += g_heat[n + N * bid];
-    }
-  }
-  __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_data[tid] += s_data[tid + offset];
-    }
-    __syncthreads();
-  }
-
-  if (tid == 0) {
-    g_heat_sum[step * NUM_OF_HEAT_COMPONENTS + bid] = s_data[0];
-  }
+  apply_hnemd_force(multigpu_, atom, fe_x, fe_y, fe_z, force_sum_);
 }
 
 void HNEMD::end_of_step(
@@ -113,16 +73,7 @@ void HNEMD::end_of_step(
   const int output_flag = ((step + 1) % output_interval == 0);
   const int sample_step = step % output_interval;
 
-  for (int p = 0; p < heat_all.count(); ++p) {
-    gpu_detail::Device_Guard guard(heat_all[p].device_id(), multigpu_ != nullptr);
-    Atom& local = multigpu_ ? multigpu_->local_atom(p) : atom;
-    if (local.number_of_atoms > 0) {
-      compute_heat(local.virial_per_atom, local.velocity_per_atom, local.heat_per_atom);
-    }
-    gpu_sum_heat<<<NUM_OF_HEAT_COMPONENTS, 1024>>>(
-      local.number_of_atoms, sample_step, local.heat_per_atom.data(), heat_all[p].data());
-    GPU_CHECK_KERNEL
-  }
+  sample_heat(multigpu_, atom, heat_all, sample_step * NUM_OF_HEAT_COMPONENTS, 1);
 
   if (output_flag) {
     const int num = NUM_OF_HEAT_COMPONENTS * output_interval;

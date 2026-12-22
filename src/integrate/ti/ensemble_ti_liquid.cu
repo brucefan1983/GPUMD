@@ -1232,7 +1232,7 @@ double Ensemble_TI_Liquid::add_UF_partition_forces(Box& box, bool need_output)
     PRINT_INPUT_ERROR("ti_liquid requires each periodic box thickness to be greater than 8 sigma.");
   }
   auto& multi = *multigpu_;
-  multi.prepare_auxiliary(box, cutoff);
+  auto* geometry = multi.prepare_auxiliary(box, cutoff).geometry;
   double energy = 0.0;
   for (int p = 0; p < multi.number_of_partitions(); ++p) {
     auto& part = multi.partition(p);
@@ -1241,7 +1241,8 @@ double Ensemble_TI_Liquid::add_UF_partition_forces(Box& box, bool need_output)
       continue;
     gpu_detail::Device_Guard guard(part.device_id);
     const auto stream = part.stream.get();
-    const auto& manager = part.neighbor_manager;
+    const auto& manager = geometry[p].neighbor_manager;
+    const auto& position = geometry[p].local_position;
     auto& values = local_UF_[p];
     if (values.size() < static_cast<size_t>(n) + 2)
       values.resize(n + 2);
@@ -1253,11 +1254,11 @@ double Ensemble_TI_Liquid::add_UF_partition_forces(Box& box, bool need_output)
       sigma_sqrd_,
       p_ / beta_,
       lambda_,
-      part.local_position.size() / 3,
+      position.size() / 3,
       manager.get_candidate_stride(),
       manager.get_candidate_NN().data(),
       manager.get_candidate_NL().data(),
-      part.local_position.data(),
+      position.data(),
       part.atom.force_per_atom.data(),
       values.data() + 2,
       values.data() + 1);

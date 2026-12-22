@@ -237,19 +237,14 @@ void Dump_Shock_NEMD::reduce_profile(std::vector<GPU_Vector<double>>& profile, b
   if (!multigpu_)
     return;
 
-  std::vector<double> sum(profile[0].size(), 0.0);
-  std::vector<double> local(sum.size());
-  for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-    gpu_detail::Device_Guard guard(multigpu_->device_id(p));
-    CHECK(gpuStreamSynchronize(multigpu_->stream(p)));
-    profile[p].copy_to_host(local.data());
-    for (size_t i = 0; i < sum.size(); ++i)
-      sum[i] += local[i];
-  }
+  profile_sum_.resize(profile[0].size());
+  multigpu_->reduce_sum(profile.data(), profile_sum_.data(), profile_sum_.size());
   const int count = broadcast ? multigpu_->number_of_partitions() : 1;
   for (int p = 0; p < count; ++p) {
     gpu_detail::Device_Guard guard(multigpu_->device_id(p));
-    profile[p].copy_from_host(sum.data());
+    if (!multigpu_->local_atom(p).number_of_atoms)
+      multigpu_->partition(p).stream.synchronize();
+    profile[p].copy_from_host(profile_sum_.data());
     CHECK(gpuStreamSynchronize(nullptr));
   }
 }
@@ -268,12 +263,11 @@ void Dump_Shock_NEMD::end_of_step(
   if (!dump_ || (step + 1) % dump_interval_ != 0)
     return;
 
-  const int count = momentum_.size();
   const size_t bins = bins_;
-  for (int p = 0; p < count; ++p) {
-    Atom& local = multigpu_ ? multigpu_->local_atom(p) : atom;
-    gpu_detail::Device_Guard guard(momentum_[p].device_id());
-    gpuStream_t stream = multigpu_ ? multigpu_->stream(p) : nullptr;
+  for (auto domain : local_atoms(multigpu_, atom)) {
+    auto& local = domain.atom;
+    const int p = domain.index;
+    const auto stream = domain.stream;
     momentum_[p].fill_async(0.0, stream);
     const int n = local.number_of_atoms;
     if (n == 0)
@@ -295,10 +289,10 @@ void Dump_Shock_NEMD::end_of_step(
     GPU_CHECK_KERNEL
   }
   reduce_profile(momentum_, true);
-  for (int p = 0; p < count; ++p) {
-    Atom& local = multigpu_ ? multigpu_->local_atom(p) : atom;
-    gpu_detail::Device_Guard guard(properties_[p].device_id());
-    gpuStream_t stream = multigpu_ ? multigpu_->stream(p) : nullptr;
+  for (auto domain : local_atoms(multigpu_, atom)) {
+    auto& local = domain.atom;
+    const int p = domain.index;
+    const auto stream = domain.stream;
     double* com = momentum_[p].data();
     gpu_calc1<<<(bins_ - 1) / 128 + 1, 128, 0, stream>>>(
       bins_, com, com + bins, com + 2 * bins, com + 3 * bins);

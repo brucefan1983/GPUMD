@@ -14,9 +14,8 @@
 */
 
 #pragma once
-#include "batch_box.cuh"
+#include "force/neighbor.cuh"
 #include "force/nep/nep_model.cuh"
-#include "replica_neighbor.cuh"
 #include "utilities/gpu_pinned_vector.cuh"
 #include <map>
 #include <memory>
@@ -34,7 +33,7 @@ public:
 private:
   struct Workspace {
     NEP_Workspace data;
-    Replica_Neighbor neighbor;
+    Neighbor neighbor;
     int number_of_calls = 0;
     GPU_Pinned_Vector<int> cpu_NN_radial;
     GPU_Pinned_Vector<int> cpu_NN_angular;

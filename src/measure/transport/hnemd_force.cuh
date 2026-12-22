@@ -15,21 +15,11 @@
 
 #pragma once
 
-#include "utilities/gpu_vector.cuh"
-
 double get_hnemd_field_magnitude(const double fe_x, const double fe_y, const double fe_z);
 
-void apply_hnemd_force(
-  const int number_of_atoms,
-  const double fe_x,
-  const double fe_y,
-  const double fe_z,
-  GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& force_sum);
-
+class Atom;
 class MultiGPU;
 class TransportBuffer;
 
 void apply_hnemd_force(
-  MultiGPU& devices, double fe_x, double fe_y, double fe_z, TransportBuffer& force_sum);
+  MultiGPU* devices, Atom& atom, double fe_x, double fe_y, double fe_z, TransportBuffer& force_sum);

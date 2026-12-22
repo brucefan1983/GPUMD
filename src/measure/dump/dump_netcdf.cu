@@ -37,6 +37,7 @@ Major contributors:
 #include "dump_netcdf.cuh"
 #include "force/force.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -99,7 +100,6 @@ const double EV_TO_KCAL_PER_MOL = 23.06054783061903;
 
 // GPUMD keeps the per-atom virial in its own component order; this maps it to the row-major
 // order the file uses, as Dump_XYZ does. The BEC is already row-major.
-const int VIRIAL_COMPONENT[9] = {0, 3, 4, 6, 1, 5, 7, 8, 2};
 const int ROW_MAJOR_COMPONENT[9] = {0, 1, 2, 3, 4, 5, 6, 7, 8};
 
 std::vector<std::string> DUMP_NETCDF::active_files_;
@@ -726,18 +726,9 @@ template <typename T>
 void DUMP_NETCDF::stage_partitioned(
   GPU_Vector<T> Atom::* quantity, int components, std::vector<T>& host)
 {
-  if (grouping_method_ < 0) {
-    multigpu_->gather(quantity, host);
-  } else {
-    std::vector<T> data;
-    multigpu_->gather(quantity, data);
-    for (int d = 0; d < components; ++d) {
-      for (int n = 0; n < number_of_atoms_to_dump_; ++n) {
-        host[n + size_t(d) * number_of_atoms_to_dump_] =
-          data[dump_indices_[n] + size_t(d) * number_of_atoms_];
-      }
-    }
-  }
+  host = sample_->get(*multigpu_, quantity, grouping_method_, group_id_);
+  if (host.size() != size_t(components) * number_of_atoms_to_dump_)
+    PRINT_INPUT_ERROR("Invalid NetCDF field size.");
 }
 
 void DUMP_NETCDF::put_packed(const int var, const size_t* start, const size_t* count)
@@ -1081,7 +1072,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
       number_to_dump,
       rotate,
       cell_transform,
-      VIRIAL_COMPONENT,
+      VIRIAL_ROW_MAJOR,
       host_double_,
       pack_float_,
       pack_double_);

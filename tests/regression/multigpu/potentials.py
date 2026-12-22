@@ -223,6 +223,28 @@ def check_identical(path, p):
     exact(max(abs(row[1]) for row in uncertainty) < 1e-6, f'{path}: identical models disagree')
 
 
+def check_auxiliary_order(path, p):
+    names = ('state', 'active', 'observer0', 'observer1', 'observer2')
+    records = [list(frames(path / (name + '.xyz'))) for name in names]
+    exact(all(len(rows) == 2 for rows in records), f'{path}: expected two evaluation frames')
+    uncertainty = table(path / 'active.out', 2, 2)
+    for step, (state, active, primary, first, second) in enumerate(zip(*records)):
+        forces = [frame['data']['force'] for frame in (primary, first, second)]
+        for frame in (state, active):
+            result = metric(frame['data']['force'], forces[0], *TOLERANCES['force'])
+            exact(not result['exceedances'], f'{path}: primary force was overwritten: {result}')
+        expected = []
+        for i in range(0, 3 * state['n'], 3):
+            variance = 0.0
+            for d in range(i, i + 3):
+                mean = sum(field[d] for field in forces) / 3
+                variance += sum((field[d] - mean) ** 2 for field in forces) / 3
+            expected.append(variance ** .5)
+        result = metric(active['data']['uncertainty'], expected, 1e-6)
+        exact(not result['exceedances'] and abs(max(expected) - uncertainty[step][1]) < 1e-6,
+              f'{path}: inconsistent auxiliary force statistics: {result}')
+
+
 def auxiliary(potential, p):
     files = {'model.xyz': silicon(nx=44, crossing=True), 'nep.txt': potential,
              'aux.txt': auxiliary_model('nep', 5.6, 401)}
@@ -234,6 +256,18 @@ def auxiliary(potential, p):
     yield trajectory('auxiliary_observer', files, setup + observer + ['run 4'], outputs,
                      group='auxiliary', partitions=counts, limits={n: (3e-5, 3e-4) for n in outputs},
                      spec={'control': 'auxiliary_plain'})
+    mixed = {**files, 'short.txt': auxiliary_model('nep', 4.7, 402)}
+    counts_mixed = (2, 3)
+    yield trajectory('auxiliary_order_plain', mixed, setup + ['run 1', 'ensemble nve', 'run 1'],
+                     group='auxiliary', partitions=counts_mixed)
+    active = 'active 1 1 1 1 0 '
+    observe = 'dump_observer 1 1 1 1 '
+    commands = setup + [active + 'short.txt aux.txt', observe + 'aux.txt short.txt', 'run 1',
+                        'ensemble nve', observe + 'short.txt aux.txt', active + 'aux.txt short.txt', 'run 1']
+    mixed_outputs = outputs + ('observer2.out', 'observer2.xyz', 'active.out', 'active.xyz')
+    yield trajectory('auxiliary_order', mixed, commands, mixed_outputs, group='auxiliary',
+                     partitions=counts_mixed, limits={n: (3e-5, 3e-4) for n in mixed_outputs},
+                     verify=check_auxiliary_order, spec={'control': 'auxiliary_order_plain'})
     files.update({'dip.txt': auxiliary_model('nep_dipole', 5.5, 424),
                   'pol.txt': auxiliary_model('nep_polarizability', 5.3, 425),
                   'asi.txt': diagonal_asi([('Si', '1')])})

@@ -27,6 +27,7 @@ Major contributors:
 #include "force/neighbor.cuh"
 #include "integrate/integrate.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -561,13 +562,11 @@ void Cluster::end_of_step(
   unsigned long long h_ulls[2] = {};
   std::vector<int> h_histo(histo_bins_);
   if (multigpu_) {
-    Structure_Sample sample(*multigpu_, box, rc_);
     std::vector<int> parent(atom.number_of_atoms, -1);
-    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-      if (!multigpu_->local_atom(p).number_of_atoms)
+    for (auto domain : local_atoms(multigpu_)) {
+      if (!domain.atom.number_of_atoms)
         continue;
-      gpu_detail::Device_Guard guard(multigpu_->device_id(p));
-      Structure_Partition part(sample, atom, p);
+      auto& part = sample_->structure(*multigpu_, atom, box, rc_, domain.index);
       const int n = part.id.size();
       GPU_Vector<int> group_label;
       if (grouping_method_ >= 0) {

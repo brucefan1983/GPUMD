@@ -9,9 +9,15 @@
 class Structure_Sample
 {
 public:
+  Structure_Sample() = default;
   Structure_Sample(MultiGPU& gpu, const Box& box, double cutoff)
   {
     gpu.gather(&Atom::position_per_atom, position);
+    prepare(gpu, box, cutoff);
+  }
+
+  void prepare(MultiGPU& gpu, const Box& box, double cutoff)
+  {
     const int n = gpu.number_of_atoms();
     const int direction = gpu.partition_direction();
     const double* h = box.cpu_h + 9 + 3 * direction;

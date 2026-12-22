@@ -27,6 +27,7 @@ Major contributors:
 #include "force/neighbor.cuh"
 #include "integrate/integrate.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -606,28 +607,28 @@ void CNA::end_of_step(
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
   std::vector<int> h_counts(num_phases);
   if (multigpu_) {
-    Structure_Sample sample(*multigpu_, box, diamond_ ? 2 * rc_ : rc_);
-    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-      if (!multigpu_->local_atom(p).number_of_atoms)
+    for (auto domain : local_atoms(multigpu_)) {
+      if (!domain.atom.number_of_atoms)
         continue;
-      gpu_detail::Device_Guard guard(multigpu_->device_id(p));
-      Structure_Partition part(sample, atom, p);
+      auto& part =
+        sample_->structure(*multigpu_, atom, box, diamond_ ? 2 * rc_ : rc_, domain.index);
+      GPU_Vector<int> subset;
       if (grouping_method_ >= 0) {
         std::vector<int> selected;
         for (int i : part.owned) {
           if (group[grouping_method_].cpu_label[part.id[i]] == group_id_)
             selected.push_back(i);
         }
-        part.centers.resize(selected.size());
-        part.centers.copy_from_host(selected.data());
+        subset.resize(selected.size());
+        subset.copy_from_host(selected.data());
       }
-      if (!part.centers.size())
+      auto& centers = grouping_method_ >= 0 ? subset : part.centers;
+      if (!centers.size())
         continue;
       phase_counts_.resize(num_phases);
       if (diamond_)
         nn4_idx_.resize(part.id.size() * 4);
-      find_cna(
-        part.id.size(), box, part.position, part.centers.size(), part.centers.data(), part.cells);
+      find_cna(part.id.size(), box, part.position, centers.size(), centers.data(), part.cells);
       add_structure_counts(phase_counts_, h_counts);
     }
   } else {

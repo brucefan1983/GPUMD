@@ -528,7 +528,7 @@ void Measure::bind(MultiGPU& multigpu)
 {
   multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
   for (auto& action : actions_)
-    action->bind(multigpu);
+    action->bind(multigpu, sample_);
 }
 
 void Measure::pre_run(
@@ -573,6 +573,7 @@ void Measure::post_run(
       multigpu_->synchronize();
   }
   actions_.clear();
+  sample_ = Measure_Sample{};
   potential_evaluator_.reset();
 }
 
@@ -587,6 +588,7 @@ void Measure::end_of_step(
   GPU_Vector<double>& thermo,
   Force& force)
 {
+  sample_.begin();
   for (auto& action : actions_) {
     action->end_of_step(
       number_of_steps, step, global_time, integrate, group, atom, box, thermo, force);

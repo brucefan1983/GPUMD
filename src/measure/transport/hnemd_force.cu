@@ -19,6 +19,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "hnemd_force.cuh"
+#include "multigpu/local_atoms.cuh"
 #include "transport_buffer.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -170,26 +171,12 @@ static void correct_hnemd_force(
 }
 
 void apply_hnemd_force(
-  const int number_of_atoms,
-  const double fe_x,
-  const double fe_y,
-  const double fe_z,
-  GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& force_sum)
+  MultiGPU* devices, Atom& atom, double fe_x, double fe_y, double fe_z, TransportBuffer& force_sum)
 {
-  add_hnemd_force(number_of_atoms, fe_x, fe_y, fe_z, virial_per_atom, force_per_atom, force_sum);
-  correct_hnemd_force(number_of_atoms, number_of_atoms, force_per_atom, force_sum);
-}
-
-void apply_hnemd_force(
-  MultiGPU& devices, double fe_x, double fe_y, double fe_z, TransportBuffer& force_sum)
-{
-  for (int p = 0; p < devices.number_of_partitions(); ++p) {
-    gpu_detail::Device_Guard guard(devices.device_id(p));
-    auto& local = devices.local_atom(p);
+  for (auto part : local_atoms(devices, atom)) {
+    auto& local = part.atom;
     if (!local.number_of_atoms) {
-      force_sum[p].fill(0.0);
+      force_sum[part.index].fill(0.0);
       continue;
     }
     add_hnemd_force(
@@ -199,17 +186,13 @@ void apply_hnemd_force(
       fe_z,
       local.virial_per_atom,
       local.force_per_atom,
-      force_sum[p]);
+      force_sum[part.index]);
   }
-  std::vector<double> total;
-  force_sum.sum(total);
-  for (int p = 0; p < devices.number_of_partitions(); ++p) {
-    gpu_detail::Device_Guard guard(devices.device_id(p));
-    auto& local = devices.local_atom(p);
-    if (!local.number_of_atoms)
-      continue;
-    force_sum[p].copy_from_host(total.data());
-    correct_hnemd_force(
-      local.number_of_atoms, devices.number_of_atoms(), local.force_per_atom, force_sum[p]);
+  force_sum.sum_to_all();
+  for (auto part : local_atoms(devices, atom)) {
+    auto& local = part.atom;
+    if (local.number_of_atoms)
+      correct_hnemd_force(
+        local.number_of_atoms, atom.number_of_atoms, local.force_per_atom, force_sum[part.index]);
   }
 }

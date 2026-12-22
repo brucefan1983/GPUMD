@@ -16,6 +16,7 @@
 #pragma once
 #include "action.cuh"
 #include "measure/observer/potential_evaluator.cuh"
+#include "sample.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
 #include <string>
@@ -103,6 +104,7 @@ public:
     Force& force);
 
 private:
+  Measure_Sample sample_;
   MultiGPU* multigpu_ = nullptr;
   void check_compatibility(
     const bool adaptive_time_step,

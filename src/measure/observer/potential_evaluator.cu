@@ -104,12 +104,14 @@ void Potential_Evaluator::prepare_positions(const Force& force, const Box& box, 
     force.apply_pbc(box, atom.position_per_atom, position_per_atom_);
 }
 
-std::unique_ptr<Partition_Evaluation> Potential_Evaluator::compute(
+void Potential_Evaluator::compute(
   Force& force, Potential& potential, Box& box, const Atom& atom, const std::vector<Group>& group)
 {
   const float temperature = static_cast<float>(force.get_temperature());
-  if (multigpu_)
-    return std::make_unique<Partition_Evaluation>(force, potential, box, temperature);
+  if (multigpu_) {
+    output_ = &force.compute_auxiliary_nep(potential, box, temperature);
+    return;
+  }
   compute_single_potential(
     potential,
     box,
@@ -120,7 +122,11 @@ std::unique_ptr<Partition_Evaluation> Potential_Evaluator::compute(
     force_per_atom_,
     virial_per_atom_,
     temperature);
-  return nullptr;
+}
+
+GPU_Vector<double>& Potential_Evaluator::get_force_per_atom(int p)
+{
+  return multigpu_ ? output_->force[p] : force_per_atom_;
 }
 
 void Potential_Evaluator::find_thermo(
@@ -130,7 +136,9 @@ void Potential_Evaluator::find_thermo(
     multigpu_->find_thermo(
       integrate.get_number_of_atoms_for_temperature(atom.number_of_atoms, group),
       box.get_volume(),
-      thermo_);
+      thermo_,
+      output_->virial.data(),
+      output_->potential.data());
     return;
   }
   integrate.find_thermo(
@@ -146,7 +154,7 @@ void Potential_Evaluator::find_thermo(
 void Potential_Evaluator::copy_force(std::vector<double>& force)
 {
   if (multigpu_)
-    multigpu_->gather(&Atom::force_per_atom, force);
+    multigpu_->gather(&Atom::force_per_atom, force, output_->force.data());
   else
     force_per_atom_.copy_to_host(force.data());
 }
@@ -156,7 +164,7 @@ void Potential_Evaluator::sum_virial(double* total)
   std::fill(total, total + 6, 0.0);
   for (size_t p = 0; p < virial_sums_.size(); ++p) {
     auto* part = multigpu_ ? &multigpu_->partition(p) : nullptr;
-    auto& virial = part ? part->atom.virial_per_atom : virial_per_atom_;
+    auto& virial = part ? output_->virial[p] : virial_per_atom_;
     if (!virial.size())
       continue;
     gpu_detail::Device_Guard guard(part ? part->device_id : 0, part != nullptr);

@@ -20,6 +20,7 @@ Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "replica_force.cuh"
 #include "replica_nep.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -61,7 +62,8 @@ NEP_Replica::Workspace& NEP_Replica::get_workspace(const gpuStream_t stream, int
     capacity = atom_capacity_;
   std::unique_ptr<Workspace> workspace(new Workspace);
   workspace->data.reserve(model_, capacity);
-  workspace->neighbor.initialize(model_.paramb.rc_radial_max, capacity, model_.paramb.MN_radial);
+  workspace->neighbor.initialize_batch(
+    model_.paramb.rc_radial_max, capacity, model_.paramb.MN_radial);
   workspace->cpu_NN_radial.resize(capacity);
   workspace->cpu_NN_angular.resize(capacity);
   return *workspaces_.emplace(stream, std::move(workspace)).first->second;
@@ -139,13 +141,8 @@ void NEP_Replica::compute(const Force_Domain& domain, int atoms_per_replica)
     return;
   }
 
-  if (atoms_per_replica) {
-    const Batch_Box batch{domain.box, atoms_per_replica};
-    neighbor.update(rc, batch, n, domain.position, stream);
-  } else {
-    neighbor.update(rc, domain.box, n, domain.position, stream);
-  }
-  model_.compute_large_box(domain, neighbor.candidates(n), data, 0.0f);
+  const auto candidates = neighbor.update_batch(domain, rc, atoms_per_replica);
+  model_.compute_large_box(domain, candidates, data, 0.0f);
   report_neighbors(
     workspace,
     data.NN_radial,

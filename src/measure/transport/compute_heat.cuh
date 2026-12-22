@@ -27,3 +27,9 @@ void compute_heat(
   const GPU_Vector<double>& virial_per_atom,
   const GPU_Vector<double>& velocity_per_atom,
   GPU_Vector<double>& heat_per_atom);
+
+class Atom;
+class MultiGPU;
+class TransportBuffer;
+
+void sample_heat(MultiGPU* devices, Atom& atom, TransportBuffer& heat, int offset, int stride);

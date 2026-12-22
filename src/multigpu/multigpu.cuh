@@ -30,6 +30,8 @@ Major contributors:
 #include <vector>
 
 class Box;
+struct Auxiliary_Force;
+class RunInput;
 
 class MultiGPU
 {
@@ -74,10 +76,13 @@ public:
 
   ~MultiGPU();
   static int requested_partitions();
+  static int select_partitions(int partitions, const RunInput& input, const Box& box);
+  void parse_direction(std::vector<std::string>& tokens);
   void configure(int partitions, Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo);
   void initialize(const Box& box, double rc);
   void set_direction(const std::string& direction);
   void check_box(const Box& box);
+  size_t atom_generation() const { return atom_generation_; }
   bool initialized() const { return number_of_bins_ > 0; }
   bool distributed() const { return number_of_partitions_ > 1; }
   int number_of_atoms() const { return atom_->number_of_atoms; }
@@ -95,52 +100,12 @@ public:
     int effective_atoms,
     double volume,
     GPU_Vector<double>& thermo,
-    const GPU_Vector<double>* virial = nullptr);
+    const GPU_Vector<double>* virial = nullptr,
+    const GPU_Vector<double>* potential = nullptr);
   void prepare_images();
   void update_unwrapped_position(const Box& box);
   template <typename T>
-  void gather(GPU_Vector<T> Atom::* field, std::vector<T>& values)
-  {
-    if (!distributed()) {
-      auto& data = (*atom_).*field;
-      values.resize(data.size());
-      data.copy_to_host(values.data());
-      return;
-    }
-    synchronize();
-    size_t width = 0;
-    const size_t total = number_of_atoms();
-    std::vector<T> local;
-    std::vector<unsigned char> seen(total, 0);
-    size_t count = 0;
-    for (int p = 0; p < number_of_partitions_; ++p) {
-      auto& part = partitions_[p];
-      const size_t n = part.atom.number_of_atoms;
-      if (!n)
-        continue;
-      auto& data = part.atom.*field;
-      if (!width) {
-        width = data.size() / n;
-        values.resize(width * total);
-      }
-      if (!width || data.size() != width * n || part.cpu_global_id.size() != n)
-        PRINT_INPUT_ERROR("Invalid partition data size.");
-      gpu_detail::Device_Guard guard(part.device_id);
-      local.resize(data.size());
-      data.copy_to_host(local.data());
-      for (size_t i = 0; i < n; ++i) {
-        const size_t id = part.cpu_global_id[i];
-        if (id >= total || seen[id])
-          PRINT_INPUT_ERROR("Invalid global atom index.");
-        seen[id] = 1;
-        for (size_t d = 0; d < width; ++d)
-          values[id + d * total] = local[i + d * n];
-      }
-      count += n;
-    }
-    if (count != total)
-      PRINT_INPUT_ERROR("Missing atoms in partition data.");
-  }
+  void gather(GPU_Vector<T> Atom::* field, std::vector<T>& values, GPU_Vector<T>* source = nullptr);
   template <typename T>
   void scatter(GPU_Vector<T> Atom::* field, const std::vector<T>& values)
   {
@@ -176,9 +141,9 @@ public:
     }
   }
   bool update_partitions(Box& box, double cutoff, bool need_ids, bool all_local_rows);
-  void
+  Auxiliary_Force&
   prepare_auxiliary(Box& box, double cutoff, double radius = 0.0, bool exchange_fields = false);
-  void exchange_inner(float* const* field);
+  void exchange_inner(float* const* field, const Auxiliary_Force* output);
   const std::vector<Group>& groups() const { return *group_; }
   void synchronize();
 
@@ -197,6 +162,26 @@ public:
     int label, method;
     std::vector<std::vector<int>> ids;
   };
+
+  struct Atom_Samples {
+    struct Block {
+      int partition;
+      size_t offset, size;
+      double* fields[12];
+    };
+
+    Block& add(int partition, int begin, int end, const int* selected);
+    std::vector<Block> blocks;
+    std::vector<std::vector<int>> ids;
+    std::vector<State_Route> routes;
+    size_t generation = 0;
+  };
+  void sample_atoms(
+    Atom_Samples& samples,
+    GPU_Vector<double> Atom::* field,
+    int step,
+    int virial_count = 0,
+    int direction = 0);
 
   struct MigratingAtom {
     double position[3];
@@ -236,9 +221,10 @@ public:
 private:
   template <typename T, bool component_major>
   friend class Atom_State;
-  size_t atom_generation() const { return atom_generation_; }
   std::shared_ptr<Atom_Layout> atom_layout(int label, int method);
   const State_Route* state_routes(const Atom_Layout& old, const Atom_Layout& next);
+  void build_routes(
+    State_Route* routes, const std::vector<std::vector<int>>& target, const Atom_Layout* source);
   void pack_state(
     int p,
     const State_Route& route,
@@ -250,6 +236,8 @@ private:
   void transfer_state(const State_Route* route, size_t bytes);
   void
   unpack_state(int p, const State_Route& route, size_t n, size_t bytes, size_t planes, void* field);
+  void validate_order();
+  size_t validated_generation_ = size_t(-1);
   size_t atom_generation_ = 0;
   std::vector<std::shared_ptr<Atom_Layout>> layouts_;
   State_Route migration_[max_partitions];
@@ -278,6 +266,10 @@ private:
   bool peer_access_[max_partitions][max_partitions] = {};
   GPU_Pinned_Vector<unsigned char> staging_;
 
+  std::unique_ptr<Auxiliary_Force> auxiliary_;
+  std::unique_ptr<Partition[]> auxiliary_partitions_;
+  std::unique_ptr<Exchange[]> auxiliary_exchanges_;
+  bool can_reuse_neighbors(const Box& box, double cutoff, double radius);
   bool needs_staging(int from, int to) const;
   void stage_ghosts(size_t width);
   void
@@ -289,4 +281,26 @@ private:
   void update_metadata(const bool* changed);
 
   void partition_atoms(const Box& box, const Atom& atom);
+};
+
+struct Auxiliary_Force {
+  MultiGPU::Partition* geometry = nullptr;
+  std::vector<GPU_Vector<double>> potential, force, virial;
+  std::vector<GPU_Vector<int>> changed;
+
+  Force_Domain force_domain(int p, const Box& box, gpuStream_t stream)
+  {
+    auto& part = geometry[p];
+    return make_force_domain(
+      part.atom.number_of_atoms,
+      part.num_centers,
+      part.num_local,
+      box,
+      part.local_type,
+      part.local_position,
+      potential[p],
+      force[p],
+      virial[p],
+      stream);
+  }
 };

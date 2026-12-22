@@ -64,25 +64,6 @@ Force::Force() = default;
 
 Force::~Force() = default;
 
-static bool is_ilp(const std::string& model)
-{
-  return model == "nep_ilp" || model == "sw_ilp" || model == "tersoff_ilp";
-}
-
-bool Force::supports_partitions(const std::string& model)
-{
-  return model == "molecular" || is_ilp(model) || supports_partition_direction(model);
-}
-
-bool Force::supports_partition_direction(const std::string& model)
-{
-  return model == "nep" || model == "nep_temperature" || model == "nep_spin" || model == "qnep1" ||
-         model == "qnep2" || model == "qnep3" || model == "nep_vdw" || model == "qnep3_vdw" ||
-         model == "lj" || model == "sw" || model == "tersoff_1988" || model == "tersoff_1989" ||
-         model == "eam_zhou_2004" || model == "eam_dai_2006" || model == "eam/alloy" ||
-         model == "adp" || model == "meam" || model == "fcp" || model == "reaxff";
-}
-
 std::unique_ptr<Potential> Force::create_nep_potential(
   const std::vector<std::string>& tokens,
   const std::string& model,
@@ -272,7 +253,7 @@ void Force::parse_potential(
     } else {
       if (!supports_partitions(name))
         PRINT_INPUT_ERROR(("MultiGPU does not support potential " + name + ".").c_str());
-      use_labels_ = is_ilp(name);
+      use_labels_ = uses_partition_labels(name);
       all_local_rows_ = name == "meam";
       fpos_t position;
       if (fgetpos(fid_potential, &position))
@@ -429,106 +410,16 @@ void Force::bind(MultiGPU& multigpu)
 #endif
 }
 
-void Force::initialize_partitions(const Box& box)
+void Force::average_properties(
+  int n,
+  GPU_Vector<double>& potential,
+  GPU_Vector<double>& force,
+  GPU_Vector<double>& virial,
+  gpuStream_t stream)
 {
-  if (!multigpu_ || multigpu_->initialized())
-    return;
-  if (potentials_.empty())
-    PRINT_INPUT_ERROR("A potential must be specified before the first run.");
-  double rc = 0.0;
-  for (const auto& potential : potentials_) {
-    rc = std::max(rc, potential->partition_cutoff());
-    if (uses_nep_neighbors())
-      neighbor_cutoff_ = std::max(neighbor_cutoff_, potential->rc);
-  }
-  if (!uses_nep_neighbors() && !fcp_)
-    neighbor_cutoff_ = rc;
-  multigpu_->initialize(box, rc);
-}
-
-void Force::compute_on_partition_streams(Box& box)
-{
-  auto& multigpu = *multigpu_;
-  multigpu.check_box(box);
-  if (!fcp_) {
-    for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
-      auto& part = multigpu.partition(p);
-      auto& atom = part.atom;
-      const int n = atom.number_of_atoms;
-      if (n == 0) {
-        continue;
-      }
-      gpu_detail::Device_Guard guard(part.device_id);
-      double* position = atom.position_per_atom.data();
-      gpu_apply_pbc<<<(n - 1) / 128 + 1, 128, 0, part.stream.get()>>>(
-        n, box, position, position, atom.position_image.data());
-      GPU_CHECK_KERNEL
-    }
-  }
-  const bool use_neighbors = !molecular_ || molecular_->use_neighbor_list(box);
-  const bool rebuilt = multigpu.update_partitions(
-    box, use_neighbors ? neighbor_cutoff_ : 0.0, has_non_nep_, all_local_rows_);
-  for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
-    auto& part = multigpu.partition(p);
-    auto& atom = part.atom;
-    gpu_detail::Device_Guard guard(part.device_id);
-    if (atom.number_of_atoms && !spin_runtime_)
-      clear_force_properties(
-        atom.number_of_atoms,
-        atom.potential_per_atom,
-        atom.force_per_atom,
-        atom.virial_per_atom,
-        part.stream.get());
-    if (!rebuilt && part.num_local > atom.number_of_atoms)
-      part.stream.wait(part.ghost_ready);
-    if (atom.number_of_atoms && !classical_.empty()) {
-      auto& model = p ? classical_[p - 1] : potentials_.front();
-      auto& classical = static_cast<Classical_Potential&>(*model);
-      if (use_labels_ && rebuilt)
-        part.update_labels(multigpu.groups());
-      const int rows = all_local_rows_ ? part.num_local : part.num_centers;
-      part.neighbor_manager.check_cutoff(classical.partition_cutoff());
-      classical.compute_domain(
-        part.force_domain(box),
-        candidate_list(part.neighbor_manager, rows),
-        {part.local_group, part.local_id.data(), rebuilt});
-    }
-  }
-  if (spin_runtime_) {
-    spin_runtime_->compute_partitions(*potentials_.front(), multigpu, box);
-  } else if (uses_nep_neighbors()) {
-    for (auto& potential : potentials_) {
-      compute_partitioned_nep(
-        *potential, multigpu, box, temperature_, potential == potentials_.front());
-    }
-  } else if (classical_.empty()) {
-    multigpu.synchronize();
-    if (fcp_)
-      fcp_->compute_partitions(multigpu, box);
-    else if (molecular_)
-      molecular_->compute_partitions(multigpu, box, rebuilt, use_neighbors);
-    else if (reaxff_)
-      reaxff_->compute_partitions(multigpu, box, rebuilt);
-    else
-      PRINT_INPUT_ERROR("Unsupported partitioned potential.");
-  }
-  if (potential_mode_ == PotentialMode::Average) {
-    for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
-      auto& part = multigpu.partition(p);
-      auto& atom = part.atom;
-      if (!atom.number_of_atoms)
-        continue;
-      gpu_detail::Device_Guard guard(part.device_id);
-      gpu_average_properties<<<(atom.number_of_atoms - 1) / 128 + 1, 128, 0, part.stream.get()>>>(
-        atom.number_of_atoms,
-        atom.potential_per_atom.data(),
-        atom.force_per_atom.data(),
-        atom.virial_per_atom.data(),
-        static_cast<double>(potentials_.size()));
-      GPU_CHECK_KERNEL
-    }
-  }
-  multigpu.synchronize();
+  gpu_average_properties<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+    n, potential.data(), force.data(), virial.data(), static_cast<double>(potentials_.size()));
+  GPU_CHECK_KERNEL
 }
 
 void Force::set_temperature_range(
@@ -570,7 +461,8 @@ const GPU_Vector<double>& Force::apply_pbc(
   const Box& box,
   const GPU_Vector<double>& position,
   GPU_Vector<double>& wrapped_position,
-  int* position_image) const
+  int* position_image,
+  gpuStream_t stream) const
 {
   if (fcp_) {
     return position;
@@ -580,7 +472,7 @@ const GPU_Vector<double>& Force::apply_pbc(
     wrapped_position.resize(position.size());
   }
   const int number_of_atoms = position.size() / 3;
-  gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
+  gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
     number_of_atoms, box, position.data(), wrapped_position.data(), position_image);
   GPU_CHECK_KERNEL
   return wrapped_position;
@@ -609,13 +501,8 @@ void Force::compute_potentials(
       temperature_);
   }
   if (potential_mode_ == PotentialMode::Average) {
-    gpu_average_properties<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-      number_of_atoms,
-      potential_per_atom.data(),
-      force_per_atom.data(),
-      virial_per_atom.data(),
-      (double)potentials_.size());
-    GPU_CHECK_KERNEL
+    average_properties(
+      number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom, nullptr);
   }
 }
 

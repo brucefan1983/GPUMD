@@ -22,6 +22,7 @@ Major contributors:
 
 #include "force/neighbor.cuh"
 #include "integrate/integrate.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -279,12 +280,10 @@ void SRO::end_of_step(
   const auto& h_type_counts = atom.cpu_type_size;
   std::vector<unsigned long long> h_pair_counts(M * K * K, 0ULL);
   if (multigpu_) {
-    Structure_Sample sample(*multigpu_, box, para_.rc_max);
-    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-      if (!multigpu_->local_atom(p).number_of_atoms)
+    for (auto domain : local_atoms(multigpu_)) {
+      if (!domain.atom.number_of_atoms)
         continue;
-      gpu_detail::Device_Guard guard(multigpu_->device_id(p));
-      Structure_Partition part(sample, atom, p);
+      auto& part = sample_->structure(*multigpu_, atom, box, para_.rc_max, domain.index);
       GPU_Vector<double> rc_square(M);
       rc_square.copy_from_host(para_.rc_square);
       GPU_Vector<unsigned long long> counts(h_pair_counts.size());

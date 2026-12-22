@@ -383,39 +383,42 @@ void MODAL_ANALYSIS::Projection::project(
     num_modes));
 }
 
+static __global__ void add_projection(size_t n, const float* partial, float* total)
+{
+  const size_t i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n)
+    total[i] += partial[i];
+}
+
 void MODAL_ANALYSIS::merge_projection(GPU_Vector<float> Projection::* field)
 {
   auto& result = projections_.front().*field;
-  std::vector<float> total(result.size()), partial(result.size());
-  result.copy_to_host(total.data());
+  const size_t n = result.size();
   for (size_t p = 1; p < projections_.size(); ++p) {
-    auto& block = projections_[p];
-    gpu_detail::Device_Guard guard(block.device);
-    (block.*field).copy_to_host(partial.data());
-    for (size_t i = 0; i < total.size(); ++i) {
-      total[i] += partial[i];
-    }
+    multigpu_->transfer(p, 0, (projections_[p].*field).data(), partial_.data(), n * sizeof(float));
+    add_projection<<<(n + 127) / 128, 128, 0, multigpu_->stream(0)>>>(
+      n, partial_.data(), result.data());
+    GPU_CHECK_KERNEL
   }
-  result.copy_from_host(total.data());
 }
 
 void MODAL_ANALYSIS::compute_heat(Atom& atom)
 {
   auto& first = projections_.front();
   if (multigpu_) {
-    std::vector<double> velocity, virial;
-    multigpu_->gather(&Atom::velocity_per_atom, velocity);
-    multigpu_->gather(&Atom::virial_per_atom, virial);
+    multigpu_->sample_atoms(samples_, &Atom::velocity_per_atom, 0, 9);
     for (auto& block : projections_) {
       gpu_detail::Device_Guard guard(block.device);
-      copy_atom_data(block, 3, velocity, block.velocity);
-      copy_atom_data(block, 9, virial, block.virial);
       block.project(num_modes, nullptr, block.velocity, block.virial);
     }
-    merge_projection(&Projection::xdot);
-    merge_projection(&Projection::jmx);
-    merge_projection(&Projection::jmy);
-    merge_projection(&Projection::jmz);
+    if (projections_.size() > 1) {
+      multigpu_->synchronize();
+      merge_projection(&Projection::xdot);
+      merge_projection(&Projection::jmx);
+      merge_projection(&Projection::jmy);
+      merge_projection(&Projection::jmz);
+      multigpu_->partition(0).stream.synchronize();
+    }
   } else {
     first.project(
       num_modes, participating_atoms_.data(), atom.velocity_per_atom, atom.virial_per_atom);
@@ -493,32 +496,6 @@ void MODAL_ANALYSIS::set_participating_atoms(const Atom& atom)
     participating_atoms_.resize(num_participating_);
     participating_atoms_.copy_from_host(indices.data());
   }
-}
-
-void MODAL_ANALYSIS::copy_atom_data(
-  const Projection& block,
-  int components,
-  const std::vector<double>& source,
-  GPU_Vector<double>& target) const
-{
-  const size_t number_of_atoms = source.size() / components;
-  if (cpu_participating_atoms_.empty()) {
-    for (int d = 0; d < components; ++d) {
-      target.copy_from_host(
-        source.data() + d * number_of_atoms + block.begin,
-        block.count,
-        static_cast<size_t>(d) * block.count);
-    }
-    return;
-  }
-  std::vector<double> selected(target.size());
-  for (int d = 0; d < components; ++d) {
-    for (int i = 0; i < block.count; ++i) {
-      const int id = cpu_participating_atoms_[block.begin + i];
-      selected[static_cast<size_t>(d) * block.count + i] = source[d * number_of_atoms + id];
-    }
-  }
-  target.copy_from_host(selected.data());
 }
 
 // Transpose a block of mode-major file data into the column-major BLAS layout.
@@ -648,6 +625,8 @@ void MODAL_ANALYSIS::pre_run(
   }
   const int parts = multigpu_ ? std::min(multigpu_->number_of_partitions(), num_participating_) : 1;
   projections_.resize(parts);
+  if (parts > 1)
+    partial_.resize(static_cast<size_t>(num_modes) * 3);
   for (int p = 0; p < parts; ++p) {
     auto& block = projections_[p];
     block.device = multigpu_ ? multigpu_->device_id(p) : atom.mass.device_id();
@@ -676,8 +655,17 @@ void MODAL_ANALYSIS::pre_run(
     if (multigpu_) {
       block.velocity.resize(3 * n);
       block.virial.resize(9 * n);
+      const int* ids = cpu_participating_atoms_.empty() ? nullptr : cpu_participating_atoms_.data();
+      auto& output = samples_.add(p, block.begin, block.begin + block.count, ids);
+      for (int d = 0; d < 3; ++d)
+        output.fields[d] = block.velocity.data() + d * n;
+      for (int d = 0; d < 9; ++d)
+        output.fields[3 + d] = block.virial.data() + d * n;
+      std::vector<double> weights(n);
+      for (int i = 0; i < block.count; ++i)
+        weights[i] = atom.cpu_mass[ids ? ids[block.begin + i] : block.begin + i];
       mass.resize(n);
-      copy_atom_data(block, 1, atom.cpu_mass, mass);
+      mass.copy_from_host(weights.data());
     }
     gpu_set_mass_terms<<<(block.count - 1) / BLOCK_SIZE + 1, BLOCK_SIZE>>>(
       block.count,
@@ -688,6 +676,8 @@ void MODAL_ANALYSIS::pre_run(
     GPU_CHECK_KERNEL
     CHECK_BLAS(gpublasCreate(&block.handle));
   }
+
+  cpu_participating_atoms_.clear();
 
   // initialize eigenvector data structures
   strcpy(eig_file_position, "eigenvector.in");
@@ -766,18 +756,7 @@ void MODAL_ANALYSIS::post_force(
   if (!compute || method != HNEMA_METHOD)
     return;
 
-  if (multigpu_) {
-    apply_hnemd_force(*multigpu_, fe_x_, fe_y_, fe_z_, force_sum_);
-    return;
-  }
-  apply_hnemd_force(
-    atom.number_of_atoms,
-    fe_x_,
-    fe_y_,
-    fe_z_,
-    atom.virial_per_atom,
-    atom.force_per_atom,
-    force_sum_[0]);
+  apply_hnemd_force(multigpu_, atom, fe_x_, fe_y_, fe_z_, force_sum_);
 }
 
 void MODAL_ANALYSIS::end_of_step(

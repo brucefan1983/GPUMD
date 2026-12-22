@@ -102,9 +102,9 @@ void Viscosity::end_of_step(
 
   int nd = (step + 1) / sample_interval - 1;
   int Nd = number_of_steps / sample_interval;
-  for (int p = 0; p < stress_all_.count(); ++p) {
-    gpu_detail::Device_Guard guard(stress_all_[p].device_id(), multigpu_ != nullptr);
-    Atom& local = multigpu_ ? multigpu_->local_atom(p) : atom;
+  for (auto part : local_atoms(multigpu_, atom)) {
+    const int p = part.index;
+    auto& local = part.atom;
     gpu_sum_stress<<<NUM_OF_COMPONENTS, 1024>>>(
       local.number_of_atoms,
       Nd,

@@ -26,6 +26,7 @@ Major contributors:
 #include "integrate/integrate.cuh"
 #include "measure/dump/dump_thermo.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/box.cuh"
 #include "potential_evaluator.cuh"
 #include "utilities/common.cuh"
@@ -134,7 +135,7 @@ void Dump_Observer::end_of_step(
   for (int potential_index = 0; potential_index < number_of_potentials; potential_index++) {
     Potential& potential =
       potential_index == 0 ? force.get_potential(0) : *auxiliary_potentials_[potential_index - 1];
-    auto evaluation = evaluator_.compute(force, potential, box, atom, group);
+    evaluator_.compute(force, potential, box, atom, group);
     evaluator_.find_thermo(integrate, box, atom, group);
     if (write_exyz_now) {
       write_exyz(global_time, box, atom, potential_index);
@@ -226,9 +227,9 @@ void Dump_Observer::write_exyz(
   const int num_atoms_total = atom.number_of_atoms;
   FILE* fid_ = exyz_files_[file_index];
   if (multigpu_) {
-    multigpu_->gather(&Atom::position_per_atom, atom.cpu_position_per_atom);
+    atom.cpu_position_per_atom = sample_->get(*multigpu_, &Atom::position_per_atom);
     if (has_velocity_)
-      multigpu_->gather(&Atom::velocity_per_atom, atom.cpu_velocity_per_atom);
+      atom.cpu_velocity_per_atom = sample_->get(*multigpu_, &Atom::velocity_per_atom);
   } else {
     atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
     if (has_velocity_)

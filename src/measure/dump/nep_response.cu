@@ -883,13 +883,12 @@ static __global__ void sum_response(size_t n, size_t stride, const double* respo
 
 void Response_Measurement::sum(MultiGPU* gpu, Atom& atom, Box& box, std::vector<double>& total)
 {
-  if (gpu)
-    gpu->prepare_auxiliary(box, (*this)[0].cutoff());
+  auto* geometry = gpu ? gpu->prepare_auxiliary(box, (*this)[0].cutoff()).geometry : nullptr;
   const int count = gpu ? gpu->number_of_partitions() : 1;
   sums_.resize(count);
   std::fill(total.begin(), total.end(), 0.0);
   for (int p = 0; p < count; ++p) {
-    auto* part = gpu ? &gpu->partition(p) : nullptr;
+    auto* part = geometry ? &geometry[p] : nullptr;
     const int owned = part ? part->atom.number_of_atoms : atom.number_of_atoms;
     if (!owned)
       continue;

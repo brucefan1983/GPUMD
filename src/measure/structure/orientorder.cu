@@ -29,6 +29,7 @@ Major contributors:
 
 #include "force/neighbor.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -743,12 +744,11 @@ void OrientOrder::end_of_step(
   }
 
   if (multigpu_) {
-    Structure_Sample sample(*multigpu_, box, average_ ? 2 * rc_ : rc_);
-    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-      if (!multigpu_->local_atom(p).number_of_atoms)
+    for (auto domain : local_atoms(multigpu_)) {
+      if (!domain.atom.number_of_atoms)
         continue;
-      gpu_detail::Device_Guard guard(multigpu_->device_id(p));
-      Structure_Partition part(sample, atom, p);
+      auto& part =
+        sample_->structure(*multigpu_, atom, box, average_ ? 2 * rc_ : rc_, domain.index);
       initialize_buffers(part.id.size());
       std::vector<double> local(part.id.size() * ncol_);
       compute_order(box, part.cells, part.position, local.data());

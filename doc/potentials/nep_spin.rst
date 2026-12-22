@@ -316,6 +316,6 @@ tesla to a group or fractional-coordinate region. Magnetic force is
 although spins are fixed. For spin dynamics, see :ref:`SIB <kw_ensemble_sib>`,
 :ref:`TSPIN <kw_ensemble_tspin>`, and :ref:`GLSD <kw_ensemble_glsd>`.
 
-Multi-GPU execution uses every visible GPU in a single process. Use
-``potential nep.txt x`` (or ``y``/``z``) to select the spatial partition
+NEP-spin supports :ref:`spatial partitioning across GPUs <gpumd_spatial_partitions>`.
+Use ``potential nep.txt x`` (or ``y``/``z``) to select a periodic partition
 direction. Small systems may gain little speed from multiple GPUs.

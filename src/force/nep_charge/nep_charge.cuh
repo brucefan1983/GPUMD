@@ -28,6 +28,7 @@
 class RunInput;
 
 class MultiGPU;
+struct Auxiliary_Force;
 template <class Model>
 class Charge_Partitions;
 
@@ -116,7 +117,7 @@ public:
   NEP_Charge(const char* file_potential, const int num_atoms, const RunInput& run_input);
   virtual ~NEP_Charge(void);
   double partition_cutoff() const override;
-  void compute_partitions(MultiGPU& devices, Box& box, bool publish);
+  void compute_partitions(MultiGPU& devices, Box& box, bool publish, Auxiliary_Force* output);
   void compute(
     const int N,
     Box& box,
