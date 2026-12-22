@@ -56,18 +56,18 @@ struct EAM_Data {
   GPU_Vector<int> NN, NL;
 };
 
-class EAM : public Classical_Potential
+class EAM : public Short_Range_Potential
 {
 public:
   EAM(FILE*, char*, int num_types, const int number_of_atoms);
   virtual ~EAM(void);
-  void compute_domain(const Classical_Domain& domain) override;
+  void compute_forces(const Force_Domain& domain, const Candidate_List& candidates) override;
   void initialize_eam2004zhou(FILE*, int num_types);
   void initialize_eam2006dai(FILE*);
 
 protected:
   template <int potential_model>
-  void compute_forces(const Classical_Domain& domain);
+  void compute_model(const Force_Domain& domain, const Candidate_List& candidates);
   int potential_model_;
   EAM2004Zhou eam2004zhou_;
   EAM2006Dai eam2006dai_;

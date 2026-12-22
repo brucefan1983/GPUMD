@@ -21,17 +21,26 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "replica_nep.cuh"
-#include "replica_nep_kernels.cuh"
+#include "replica_nep_common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 
 NEP_Replica::NEP_Replica(const char* file_potential, const int atom_capacity, const bool verbose)
-  : NEP_Replica_Model(file_potential, verbose), atom_capacity_(atom_capacity)
+  : model_(NEP_Model::read(file_potential), verbose), atom_capacity_(atom_capacity)
 {
+  if (model_.paramb.model_type != 0)
+    PRINT_INPUT_ERROR("Replica dynamics supports energy NEP and qNEP models only.");
+  auto& paramb = model_.paramb;
+  paramb.MN_radial = static_cast<int>(std::ceil(1.25 * paramb.MN_radial));
+  paramb.MN_angular = static_cast<int>(std::ceil(1.25 * paramb.MN_angular));
+  if (verbose) {
+    printf("    enlarged MN_radial = %d.\n", paramb.MN_radial);
+    printf("    enlarged MN_angular = %d.\n", paramb.MN_angular);
+  }
   CHECK(gpuGetDevice(&device_id_));
 }
 
-NEP_Replica::Workspace& NEP_Replica::get_workspace(const gpuStream_t stream)
+NEP_Replica::Workspace& NEP_Replica::get_workspace(const gpuStream_t stream, int capacity)
 {
   if (stream == nullptr)
     PRINT_INPUT_ERROR("Replica NEP evaluation requires an explicit GPU stream.\n");
@@ -42,29 +51,26 @@ NEP_Replica::Workspace& NEP_Replica::get_workspace(const gpuStream_t stream)
 
   std::lock_guard<std::mutex> lock(workspaces_mutex_);
   auto iterator = workspaces_.find(stream);
-  if (iterator != workspaces_.end())
+  if (iterator != workspaces_.end()) {
+    if (capacity && iterator->second->neighbor.NN.size() != static_cast<size_t>(capacity))
+      PRINT_INPUT_ERROR("Replica stream capacity cannot change.");
     return *iterator->second;
+  }
 
+  if (!capacity)
+    capacity = atom_capacity_;
   std::unique_ptr<Workspace> workspace(new Workspace);
-  NEP_Replica_Data& data = workspace->data;
-  const size_t N = atom_capacity_;
-  data.f12x.resize(N * paramb_.MN_angular);
-  data.f12y.resize(N * paramb_.MN_angular);
-  data.f12z.resize(N * paramb_.MN_angular);
-  data.NN_radial.resize(N);
-  data.NL_radial.resize(N * paramb_.MN_radial);
-  data.NN_angular.resize(N);
-  data.NL_angular.resize(N * paramb_.MN_angular);
-  data.Fp.resize(N * annmb_.dim);
-  data.sum_fxyz.resize(
-    N * (paramb_.n_max_angular + 1) * ((paramb_.L_max + 1) * (paramb_.L_max + 1) - 1));
-  workspace->neighbor.initialize(rc, atom_capacity_, paramb_.MN_radial);
-  workspace->cpu_NN_radial.resize(N);
-  workspace->cpu_NN_angular.resize(N);
+  workspace->data.reserve(model_, capacity);
+  workspace->neighbor.initialize(model_.paramb.rc_radial_max, capacity, model_.paramb.MN_radial);
+  workspace->cpu_NN_radial.resize(capacity);
+  workspace->cpu_NN_angular.resize(capacity);
   return *workspaces_.emplace(stream, std::move(workspace)).first->second;
 }
 
-void NEP_Replica::prepare_stream(const gpuStream_t stream) { get_workspace(stream); }
+void NEP_Replica::prepare_stream(gpuStream_t stream, int capacity)
+{
+  get_workspace(stream, capacity);
+}
 
 void NEP_Replica::invalidate_neighbor_list(const gpuStream_t stream)
 {
@@ -75,8 +81,7 @@ void NEP_Replica::invalidate_neighbor_list(const gpuStream_t stream)
 
 bool NEP_Replica::uses_small_box(const Box& box) const
 {
-  ExpandedBox unused;
-  return get_expanded_box(paramb_.rc_radial_max, box, unused);
+  return box.is_small_box(model_.paramb.rc_radial_max + NEIGHBOR_SKIN);
 }
 
 // Appends the largest neighbor counts to neighbor.out every 1000 calls of a workspace.
@@ -97,106 +102,56 @@ void NEP_Replica::report_neighbors(
   write_neighbor_info(
     call_index,
     number_of_replicas,
-    paramb_.MN_radial,
-    paramb_.MN_angular,
+    model_.paramb.MN_radial,
+    model_.paramb.MN_angular,
     workspace.cpu_NN_radial.data(),
     workspace.cpu_NN_angular.data(),
     number_of_atoms);
 }
 
-void NEP_Replica::compute(
-  const int N,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  GPU_Vector<double>& potential,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial,
-  const gpuStream_t stream)
+void NEP_Replica::compute(const Force_Domain& domain, int atoms_per_replica)
 {
-  if (N != atom_capacity_)
-    PRINT_INPUT_ERROR("The replica NEP workspace atom count cannot change.\n");
+  const int n = domain.num_owned;
+  const auto stream = domain.stream;
   Workspace& workspace = get_workspace(stream);
   std::lock_guard<std::mutex> lock(workspace.mutex);
-  Box stream_box = box;
+  auto& neighbor = workspace.neighbor;
+  auto& data = workspace.data;
+  if (
+    n <= 0 || static_cast<size_t>(n) > neighbor.NN.size() ||
+    (atoms_per_replica ? atoms_per_replica != atom_capacity_ || n % atoms_per_replica != 0
+                       : n != atom_capacity_))
+    PRINT_INPUT_ERROR("The replica NEP workspace does not match the atom count.");
 
-  if (get_expanded_box(paramb_.rc_radial_max, stream_box, workspace.expanded_box)) {
-    Small_Box_Data& small_box = workspace.small_box;
-    small_box.resize(N);
-    find_neighbor_lists_small_box(
-      stream_box, workspace.expanded_box, N, type.data(), position.data(), small_box, stream);
-    report_neighbors(workspace, small_box.NN_radial, small_box.NN_angular, N, 1, stream);
-    compute_small_box_from_neighbor_lists(
-      N,
-      type.data(),
-      potential.data(),
-      force.data(),
-      virial.data(),
-      workspace.data,
-      small_box,
-      stream);
+  const double rc = model_.paramb.rc_radial_max;
+  NEP_Expanded_Box ebox;
+  if (get_nep_expanded_box(n, rc, domain.box, ebox)) {
+    if (atoms_per_replica)
+      PRINT_INPUT_ERROR("Batched NEP evaluation does not support small boxes.");
+    neighbor.invalidate();
+    model_.compute_small_box(domain, ebox, data, 0.0f, REPLICA_SMALL_BOX_NEIGHBORS);
+    report_neighbors(workspace, data.small_box.NN_radial, data.small_box.NN_angular, n, 1, stream);
     return;
   }
 
-  workspace.neighbor.update(rc, stream_box, N, position.data(), stream);
-  find_neighbor_lists_large_box(
-    stream_box,
-    N,
-    type.data(),
-    position.data(),
-    workspace.neighbor.NN.data(),
-    workspace.neighbor.NL.data(),
-    workspace.data,
-    stream);
-  report_neighbors(workspace, workspace.data.NN_radial, workspace.data.NN_angular, N, 1, stream);
-  compute_large_box_from_neighbor_lists(
-    stream_box,
-    N,
-    type.data(),
-    position.data(),
-    potential.data(),
-    force.data(),
-    virial.data(),
-    workspace.data,
-    stream);
-}
-
-void NEP_Replica::compute_batched(
-  const Batch_Box& box,
-  const int number_of_atoms,
-  const int* type,
-  const double* position,
-  double* potential,
-  double* force,
-  double* virial,
-  const gpuStream_t stream)
-{
-  const int N = number_of_atoms;
-  if (N <= 0 || N > atom_capacity_ || box.atoms_per_replica <= 0 || N % box.atoms_per_replica != 0)
-    PRINT_INPUT_ERROR("The batched NEP workspace does not match the batch.\n");
-  Batch_Box batch_box = box;
-  if (uses_small_box(batch_box.box))
-    PRINT_INPUT_ERROR("Batched NEP evaluation does not support small boxes.\n");
-
-  Workspace& workspace = get_workspace(stream);
-  std::lock_guard<std::mutex> lock(workspace.mutex);
-  workspace.neighbor.update(rc, batch_box, N, position, stream);
-  find_neighbor_lists_large_box(
-    batch_box,
-    N,
-    type,
-    position,
-    workspace.neighbor.NN.data(),
-    workspace.neighbor.NL.data(),
-    workspace.data,
-    stream);
+  if (atoms_per_replica) {
+    const Batch_Box batch{domain.box, atoms_per_replica};
+    neighbor.update(rc, batch, n, domain.position, stream);
+  } else {
+    neighbor.update(rc, domain.box, n, domain.position, stream);
+  }
+  const Candidate_List candidates{
+    n,
+    static_cast<size_t>(n),
+    neighbor.NN.data(),
+    neighbor.NL.data(),
+    neighbor.NL.size() / neighbor.NN.size()};
+  model_.compute_large_box(domain, candidates, data, 0.0f);
   report_neighbors(
     workspace,
-    workspace.data.NN_radial,
-    workspace.data.NN_angular,
-    N,
-    N / box.atoms_per_replica,
+    data.NN_radial,
+    data.NN_angular,
+    n,
+    atoms_per_replica ? n / atoms_per_replica : 1,
     stream);
-  compute_large_box_from_neighbor_lists(
-    batch_box, N, type, position, potential, force, virial, workspace.data, stream);
 }

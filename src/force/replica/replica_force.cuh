@@ -47,6 +47,7 @@ public:
     const RunInput& run_input,
     const bool verbose);
   void clear();
+  NEP_Replica& energy_nep() { return *energy_nep_; }
   bool is_charge_nep() const { return model_type_ == Model_Type::charge_nep; }
 
   // Allocates the per-stream state; compute() requires it.

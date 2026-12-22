@@ -169,29 +169,25 @@ void Potential::find_properties_many_body(
   size_t position_stride,
   gpuStream_t stream)
 {
-  const size_t stride = number_of_atoms;
-  if (position_stride == 0) {
-    position_stride = stride;
-  }
-  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
-
-  gpu_find_force_many_body<<<grid_size, BLOCK_SIZE_FORCE, 0, stream>>>(
-    stride,
-    center_stride == 0 ? stride : center_stride,
-    box,
+  const size_t stride_xyz = position_stride ? position_stride : number_of_atoms;
+  const int centers = center_stride ? static_cast<int>(center_stride) : number_of_atoms;
+  find_properties_many_body(
+    {number_of_atoms,
+     centers,
+     static_cast<int>(stride_xyz),
+     stride_xyz,
+     box,
+     nullptr,
+     position_per_atom.data(),
+     nullptr,
+     force_per_atom.data(),
+     virial_per_atom.data(),
+     stream},
     NN,
     NL,
     f12x,
     f12y,
-    f12z,
-    position_per_atom.data(),
-    position_per_atom.data() + position_stride,
-    position_per_atom.data() + 2 * position_stride,
-    force_per_atom.data(),
-    force_per_atom.data() + stride,
-    force_per_atom.data() + 2 * stride,
-    virial_per_atom.data());
-  GPU_CHECK_KERNEL
+    f12z);
 }
 
 static __global__ void gpu_find_force_many_body(
@@ -318,27 +314,59 @@ void Potential::find_properties_many_body(
   size_t position_stride,
   gpuStream_t stream)
 {
-  const size_t stride = number_of_atoms;
-  if (position_stride == 0) {
-    position_stride = stride;
-  }
-  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
+  const size_t stride_xyz = position_stride ? position_stride : number_of_atoms;
+  const int centers = center_stride ? static_cast<int>(center_stride) : number_of_atoms;
+  find_properties_many_body(
+    {number_of_atoms,
+     centers,
+     static_cast<int>(stride_xyz),
+     stride_xyz,
+     box,
+     nullptr,
+     position_per_atom.data(),
+     nullptr,
+     force_per_atom.data(),
+     virial_per_atom.data(),
+     stream},
+    NN,
+    NL,
+    f12x,
+    f12y,
+    f12z);
+}
 
-  gpu_find_force_many_body<<<grid_size, BLOCK_SIZE_FORCE, 0, stream>>>(
+template <typename T>
+void Potential::find_properties_many_body(
+  const Force_Domain& domain,
+  const int* NN,
+  const int* NL,
+  const T* f12x,
+  const T* f12y,
+  const T* f12z)
+{
+  const size_t stride = domain.num_owned;
+  const int blocks = (domain.num_owned - 1) / BLOCK_SIZE_FORCE + 1;
+  gpu_find_force_many_body<<<blocks, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     stride,
-    center_stride == 0 ? stride : center_stride,
-    box,
+    domain.num_centers,
+    domain.box,
     NN,
     NL,
     f12x,
     f12y,
     f12z,
-    position_per_atom.data(),
-    position_per_atom.data() + position_stride,
-    position_per_atom.data() + 2 * position_stride,
-    force_per_atom.data(),
-    force_per_atom.data() + stride,
-    force_per_atom.data() + 2 * stride,
-    virial_per_atom.data());
+    domain.position,
+    domain.position + domain.position_stride,
+    domain.position + 2 * domain.position_stride,
+    domain.force,
+    domain.force + stride,
+    domain.force + 2 * stride,
+    domain.virial);
   GPU_CHECK_KERNEL
 }
+
+template void Potential::find_properties_many_body(
+  const Force_Domain&, const int*, const int*, const double*, const double*, const double*);
+
+template void Potential::find_properties_many_body(
+  const Force_Domain&, const int*, const int*, const float*, const float*, const float*);

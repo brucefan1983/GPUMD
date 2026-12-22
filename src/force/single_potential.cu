@@ -129,13 +129,7 @@ void compute_partitioned_nep(
   Potential& potential, MultiGPU& devices, Box& box, float temperature, bool publish)
 {
   if (auto* nep = dynamic_cast<NEP*>(&potential)) {
-    for (int p = 0; p < devices.number_of_partitions(); ++p) {
-      auto& part = devices.partition(p);
-      if (!part.atom.number_of_atoms)
-        continue;
-      gpu_detail::Device_Guard guard(part.device_id);
-      nep->compute_partition(p, part, box, temperature);
-    }
+    nep->compute_partitions(devices, box, temperature);
   } else if (auto* charge = dynamic_cast<NEP_Charge*>(&potential)) {
     charge->compute_partitions(devices, box, publish);
   } else if (auto* vdw = dynamic_cast<NEP_Charge_VDW*>(&potential)) {

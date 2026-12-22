@@ -30,7 +30,7 @@ Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "replica_many_body.cuh"
+#include "force/potential.cuh"
 #include "replica_nep_charge_model.cuh"
 #include "replica_nep_charge_small_box.cuh"
 #include "utilities/common.cuh"
@@ -1095,18 +1095,23 @@ void NEP_Charge_Replica_Model::compute_large_box(
     nep_data_.f12z.data());
   GPU_CHECK_KERNEL
 
-  find_properties_many_body_replica(
-    box,
-    N,
+  Potential::find_properties_many_body(
+    make_force_domain(
+      N,
+      N,
+      N,
+      box,
+      type,
+      position_per_atom,
+      potential_per_atom,
+      force_per_atom,
+      virial_per_atom,
+      stream_),
     nep_data_.NN_angular.data(),
     nep_data_.NL_angular.data(),
     nep_data_.f12x.data(),
     nep_data_.f12y.data(),
-    nep_data_.f12z.data(),
-    position_per_atom.data(),
-    force_per_atom.data(),
-    virial_per_atom.data(),
-    stream_);
+    nep_data_.f12z.data());
 
   if (zbl_.enabled) {
     find_force_ZBL<<<grid_size, BLOCK_SIZE, 0, stream_>>>(

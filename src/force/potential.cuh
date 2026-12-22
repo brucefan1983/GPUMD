@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "model/box.cuh"
+#include "force/force_domain.cuh"
 #include "model/group.cuh"
 #include "utilities/gpu_vector.cuh"
 
@@ -50,6 +50,15 @@ public:
     static GPU_Vector<float> dummy_bec;
     return dummy_bec;
   }
+
+  template <typename T>
+  static void find_properties_many_body(
+    const Force_Domain& domain,
+    const int* NN,
+    const int* NL,
+    const T* f12x,
+    const T* f12y,
+    const T* f12z);
 
 protected:
   void find_properties_many_body(

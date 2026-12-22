@@ -18,20 +18,16 @@
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
 
-class SW : public Classical_Potential
+class SW : public Short_Range_Potential
 {
 public:
   SW(FILE*, int num_of_types, const int num_atoms);
   virtual ~SW(void);
-  void compute_domain(const Classical_Domain& domain) override;
+  void compute_forces(const Force_Domain& domain, const Candidate_List& candidates) override;
 
 private:
   int num_types_;
   GPU_Vector<double> pair_params_;
   GPU_Vector<double> triplet_params_;
-  GPU_Vector<double> f12x_; // partial forces
-  GPU_Vector<double> f12y_;
-  GPU_Vector<double> f12z_;
-  GPU_Vector<int> NN_; // local neighbor list
-  GPU_Vector<int> NL_;
+  Angular_Workspace workspace_;
 };

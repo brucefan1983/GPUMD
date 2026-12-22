@@ -57,7 +57,7 @@ Major contributors:
 #define NUM_PARAMS 19
 
 Tersoff1988::Tersoff1988(FILE* fid, int num_of_types, const int num_atoms)
-  : Classical_Potential("Tersoff1988")
+  : Short_Range_Potential("Tersoff1988")
 {
   num_types_ = num_of_types;
   printf("Use Tersoff-1988 (%d-element) potential with element(s):", num_types_);
@@ -183,7 +183,7 @@ Tersoff1988::Tersoff1988(FILE* fid, int num_of_types, const int num_atoms)
   }
 
   neighbor_manager_.initialize_auto(rc, num_atoms);
-  tersoff_data_.NN.resize(num_atoms);
+  workspace_.NN.resize(num_atoms);
   ters_.resize(n_entries * NUM_PARAMS);
   ters_.copy_from_host(cpu_ters.data());
 }
@@ -482,82 +482,50 @@ static __global__ void find_force_tersoff_step2(
 }
 
 // Wrapper of force evaluation for the Tersoff potential
-void Tersoff1988::compute_domain(const Classical_Domain& domain)
+void Tersoff1988::compute_forces(const Force_Domain& domain, const Candidate_List& candidates)
 {
-  const size_t centers = domain.centers;
-  const size_t stride = domain.stride;
-  if (tersoff_data_.NN.size() != centers) {
-    tersoff_data_.NN.resize_reuse(centers);
-  }
-  const size_t slots = domain.slots();
-  if (tersoff_data_.NL.size() != slots) {
-    tersoff_data_.NL.resize_reuse(slots);
-    tersoff_data_.b.resize_reuse(slots);
-    tersoff_data_.bp.resize_reuse(slots);
-    tersoff_data_.f12x.resize_reuse(slots);
-    tersoff_data_.f12y.resize_reuse(slots);
-    tersoff_data_.f12z.resize_reuse(slots);
-  }
-  domain.neighbors.find_local_neighbor(
-    domain.centers,
-    rc,
-    domain.box,
-    domain.position,
-    tersoff_data_.NN,
-    tersoff_data_.NL,
-    domain.stream);
+  const size_t centers = domain.num_centers;
+  const size_t stride = domain.position_stride;
+  workspace_.prepare(domain, candidates, rc, true);
 
   // pre-compute the bond order functions and their derivatives
-  const int grid_size = (domain.centers - 1) / BLOCK_SIZE_FORCE + 1;
+  const int grid_size = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
   find_force_tersoff_step1<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     centers,
     domain.box,
     num_types_,
-    tersoff_data_.NN.data(),
-    tersoff_data_.NL.data(),
-    domain.type.data(),
+    workspace_.NN.data(),
+    workspace_.NL.data(),
+    domain.type,
     ters_.data(),
-    domain.position.data(),
-    domain.position.data() + stride,
-    domain.position.data() + 2 * stride,
-    tersoff_data_.b.data(),
-    tersoff_data_.bp.data());
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
+    workspace_.b.data(),
+    workspace_.bp.data());
   GPU_CHECK_KERNEL
 
   // pre-compute the partial forces
   find_force_tersoff_step2<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     centers,
-    domain.owned,
+    domain.num_owned,
     domain.box,
     num_types_,
-    tersoff_data_.NN.data(),
-    tersoff_data_.NL.data(),
-    domain.type.data(),
+    workspace_.NN.data(),
+    workspace_.NL.data(),
+    domain.type,
     ters_.data(),
-    tersoff_data_.b.data(),
-    tersoff_data_.bp.data(),
-    domain.position.data(),
-    domain.position.data() + stride,
-    domain.position.data() + 2 * stride,
-    domain.potential.data(),
-    tersoff_data_.f12x.data(),
-    tersoff_data_.f12y.data(),
-    tersoff_data_.f12z.data());
+    workspace_.b.data(),
+    workspace_.bp.data(),
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
+    domain.potential,
+    workspace_.f12x.data(),
+    workspace_.f12y.data(),
+    workspace_.f12z.data());
   GPU_CHECK_KERNEL
 
   // the final step: calculate force and related quantities
-  find_properties_many_body(
-    domain.owned,
-    domain.box,
-    tersoff_data_.NN.data(),
-    tersoff_data_.NL.data(),
-    tersoff_data_.f12x.data(),
-    tersoff_data_.f12y.data(),
-    tersoff_data_.f12z.data(),
-    domain.position,
-    domain.force,
-    domain.virial,
-    centers,
-    stride,
-    domain.stream);
+  workspace_.sum_forces(domain);
 }

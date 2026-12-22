@@ -28,7 +28,7 @@ Major contributors:
 // best block size here: 128
 #define BLOCK_SIZE_FORCE 128
 
-LJ::LJ(FILE* fid, int num_types, int num_atoms) : Classical_Potential("LJ")
+LJ::LJ(FILE* fid, int num_types, int num_atoms) : Short_Range_Potential("LJ")
 {
   printf("Use %d-element LJ potential with elements:\n", num_types);
   if (!(num_types >= 1 && num_types <= MAX_TYPE)) {
@@ -175,26 +175,26 @@ static __global__ void gpu_find_force(
 }
 
 // Find force and related quantities for pair potentials (A wrapper)
-void LJ::compute_domain(const Classical_Domain& domain)
+void LJ::compute_forces(const Force_Domain& domain, const Candidate_List& candidates)
 {
-  const int grid_size = (domain.owned - 1) / BLOCK_SIZE_FORCE + 1;
-  const size_t stride = domain.stride;
-  const size_t owned = domain.owned;
+  const int grid_size = (domain.num_owned - 1) / BLOCK_SIZE_FORCE + 1;
+  const size_t stride = domain.position_stride;
+  const size_t owned = domain.num_owned;
   gpu_find_force<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     lj_para_,
-    domain.owned,
-    domain.neighbors.get_candidate_stride(),
+    domain.num_owned,
+    candidates.stride,
     domain.box,
-    domain.neighbors.get_candidate_NN().data(),
-    domain.neighbors.get_candidate_NL().data(),
-    domain.type.data(),
-    domain.position.data(),
-    domain.position.data() + stride,
-    domain.position.data() + 2 * stride,
-    domain.force.data(),
-    domain.force.data() + owned,
-    domain.force.data() + 2 * owned,
-    domain.virial.data(),
-    domain.potential.data());
+    candidates.NN,
+    candidates.NL,
+    domain.type,
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
+    domain.force,
+    domain.force + owned,
+    domain.force + 2 * owned,
+    domain.virial,
+    domain.potential);
   GPU_CHECK_KERNEL
 }

@@ -20,6 +20,7 @@ Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "force/single_potential.cuh"
 #include "replica_force.cuh"
 #include "replica_nep.cuh"
 #include "replica_nep_charge.cuh"
@@ -74,25 +75,6 @@ __global__ void apply_pbc(const int number_of_atoms, const Box box, double* x, d
     y[n] = box.cpu_h[3] * sx + box.cpu_h[4] * sy + box.cpu_h[5] * sz;
     z[n] = box.cpu_h[6] * sx + box.cpu_h[7] * sy + box.cpu_h[8] * sz;
   }
-}
-
-__global__ void initialize_properties(
-  const int number_of_atoms,
-  double* force_x,
-  double* force_y,
-  double* force_z,
-  double* potential,
-  double* virial)
-{
-  const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n >= number_of_atoms)
-    return;
-  force_x[n] = 0.0;
-  force_y[n] = 0.0;
-  force_z[n] = 0.0;
-  potential[n] = 0.0;
-  for (int component = 0; component < 9; ++component)
-    virial[n + component * number_of_atoms] = 0.0;
 }
 
 } // namespace
@@ -161,13 +143,8 @@ void Replica_Force::compute(
   if (model_type_ == Model_Type::none || stream == nullptr)
     PRINT_INPUT_ERROR("Replica force evaluation requires a potential and a GPU stream.\n");
   Box stream_box = box;
-  const auto N = static_cast<size_t>(number_of_atoms);
-  if (
-    number_of_atoms <= 0 || type.size() != N || position_per_atom.size() != 3 * N ||
-    potential_per_atom.size() != N || force_per_atom.size() != 3 * N ||
-    virial_per_atom.size() != 9 * N) {
-    PRINT_INPUT_ERROR("Replica force arrays must match the current atom count.");
-  }
+  check_force_array_sizes(
+    number_of_atoms, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
   apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
     number_of_atoms,
     stream_box,
@@ -175,16 +152,12 @@ void Replica_Force::compute(
     position_per_atom.data() + number_of_atoms,
     position_per_atom.data() + number_of_atoms * 2);
   GPU_CHECK_KERNEL
-  initialize_properties<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
-    number_of_atoms,
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + number_of_atoms * 2,
-    potential_per_atom.data(),
-    virial_per_atom.data());
-  GPU_CHECK_KERNEL
+  clear_force_properties(
+    number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom, stream);
   if (model_type_ == Model_Type::energy_nep) {
-    energy_nep_->compute(
+    energy_nep_->compute(make_force_domain(
+      number_of_atoms,
+      number_of_atoms,
       number_of_atoms,
       stream_box,
       type,
@@ -192,7 +165,7 @@ void Replica_Force::compute(
       potential_per_atom,
       force_per_atom,
       virial_per_atom,
-      stream);
+      stream));
     return;
   }
   const auto iterator = charge_neps_.find(stream);

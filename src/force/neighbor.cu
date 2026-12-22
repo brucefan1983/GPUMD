@@ -788,6 +788,44 @@ void Neighbor::find_neighbor_global(
   }
 }
 
+void find_local_neighbor(
+  const Force_Domain& domain,
+  const Candidate_List& candidates,
+  double rc,
+  GPU_Vector<int>& NN,
+  GPU_Vector<int>& NL)
+{
+  const int num_centers = domain.num_centers;
+  if (num_centers == 0) {
+    return;
+  }
+  if (
+    num_centers < 0 || domain.num_local < num_centers ||
+    domain.position_stride < static_cast<size_t>(domain.num_local) ||
+    candidates.num_rows < num_centers ||
+    candidates.stride < static_cast<size_t>(candidates.num_rows) ||
+    NN.size() < static_cast<size_t>(num_centers) || NL.size() % NN.size() != 0) {
+    PRINT_INPUT_ERROR("Invalid local neighbor array sizes.");
+  }
+  if (NL.size() / NN.size() < candidates.max_neighbors) {
+    report_neighbor_error("Local neighbor storage is smaller than the candidate list.");
+  }
+  gpu_find_local_neighbor_from_global<<<(num_centers - 1) / 128 + 1, 128, 0, domain.stream>>>(
+    num_centers,
+    candidates.stride,
+    NN.size(),
+    domain.box,
+    rc * rc,
+    domain.position,
+    domain.position + domain.position_stride,
+    domain.position + 2 * domain.position_stride,
+    candidates.NN,
+    candidates.NL,
+    NN.data(),
+    NL.data());
+  GPU_CHECK_KERNEL
+}
+
 void Neighbor::find_local_neighbor_from_global(
   const int N,
   const double rc,
@@ -810,30 +848,24 @@ void Neighbor::find_local_neighbor_from_global(
     if (N == 0) {
       return;
     }
-    if (NN_local.size() < static_cast<size_t>(N) || NL_local.size() % NN_local.size() != 0) {
-      PRINT_INPUT_ERROR("Invalid local neighbor array sizes.");
-    }
   } else {
     check_neighbor_array_sizes(N, position_per_atom, NN, NL);
     check_neighbor_array_sizes(N, position_per_atom, NN_local, NL_local);
   }
-  if (NL_local.size() / NN_local.size() < NL.size() / NN.size()) {
-    report_neighbor_error("Local neighbor storage is smaller than the candidate list.");
-  }
-  gpu_find_local_neighbor_from_global<<<(N - 1) / 128 + 1, 128, 0, stream>>>(
+  const Force_Domain domain{
     N,
-    NN.size(),
-    NN_local.size(),
+    N,
+    explicit_build_ ? num_local_ : N,
+    position_stride,
     box,
-    rc * rc,
+    nullptr,
     position_per_atom.data(),
-    position_per_atom.data() + position_stride,
-    position_per_atom.data() + 2 * position_stride,
-    NN.data(),
-    NL.data(),
-    NN_local.data(),
-    NL_local.data());
-  GPU_CHECK_KERNEL
+    nullptr,
+    nullptr,
+    nullptr,
+    stream};
+  find_local_neighbor(
+    domain, {N, NN.size(), NN.data(), NL.data(), NL.size() / NN.size()}, rc, NN_local, NL_local);
 }
 
 void Neighbor::initialize(const double rc, const int num_atoms, const int num_neighbors)
@@ -937,20 +969,6 @@ void NeighborManager::update(
 const GPU_Vector<int>& NeighborManager::get_candidate_NN() const { return neighbor_.NN; }
 
 const GPU_Vector<int>& NeighborManager::get_candidate_NL() const { return neighbor_.NL; }
-
-void NeighborManager::find_local_neighbor(
-  const int num_centers,
-  const double rc,
-  Box& box,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<int>& NN_local,
-  GPU_Vector<int>& NL_local,
-  gpuStream_t stream)
-{
-  check_cutoff(rc);
-  neighbor_.find_local_neighbor_from_global(
-    num_centers, rc, box, position_per_atom, NN_local, NL_local, stream);
-}
 
 void NeighborManager::check_cutoff(const double requested_cutoff) const
 {

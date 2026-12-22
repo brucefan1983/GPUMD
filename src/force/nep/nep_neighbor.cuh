@@ -275,7 +275,10 @@ static __global__ void gpu_find_nep_neighbors_small_box(
     float z1 = g_z[n1];
     const int t1 = g_type[n1];
     if (!isfinite(x1) || !isfinite(y1) || !isfinite(z1)) {
-      error->record(NEP_Neighbor_Error::Position, n1, 0, 0);
+      if (error)
+        error->record(NEP_Neighbor_Error::Position, n1, 0, 0);
+      else
+        gpuTrap();
       return;
     }
     int count_radial = 0;
@@ -326,10 +329,77 @@ static __global__ void gpu_find_nep_neighbors_small_box(
         }
       }
     }
-    error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
+    if (error) {
+      error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
+    } else if (count_radial > paramb.MN_radial || count_angular > paramb.MN_angular) {
+      gpuTrap();
+    }
     g_NN_radial[n1] = count_radial;
     g_NN_angular[n1] = count_angular;
   }
+}
+
+template <typename ParaMB, typename Data>
+inline void find_nep_neighbors_large_box(
+  const ParaMB& paramb,
+  const Force_Domain& domain,
+  const Candidate_List& candidates,
+  Data& data,
+  NEP_Neighbor_Error* error)
+{
+  const int n = domain.num_centers;
+  gpu_find_nep_neighbors_large_box<<<(n - 1) / 64 + 1, 64, 0, domain.stream>>>(
+    paramb,
+    n,
+    candidates.stride,
+    static_cast<size_t>(n),
+    domain.box,
+    domain.type,
+    domain.position,
+    domain.position + domain.position_stride,
+    domain.position + 2 * domain.position_stride,
+    candidates.NN,
+    candidates.NL,
+    data.NN_radial.data(),
+    data.NL_radial.data(),
+    data.NN_angular.data(),
+    data.NL_angular.data(),
+    error);
+  GPU_CHECK_KERNEL
+}
+
+template <typename ParaMB, typename Data>
+inline void find_nep_neighbors_small_box(
+  const ParaMB& paramb,
+  const Force_Domain& domain,
+  const NEP_Expanded_Box& ebox,
+  Data& data,
+  NEP_Neighbor_Error* error)
+{
+  const int n = domain.num_owned;
+  const size_t plane = data.r12.size() / 6;
+  float* r12 = data.r12.data();
+  gpu_find_nep_neighbors_small_box<<<(n - 1) / 64 + 1, 64, 0, domain.stream>>>(
+    paramb,
+    n,
+    domain.box,
+    ebox,
+    domain.type,
+    domain.position,
+    domain.position + domain.position_stride,
+    domain.position + 2 * domain.position_stride,
+    data.NN_radial.data(),
+    data.NL_radial.data(),
+    data.NN_angular.data(),
+    data.NL_angular.data(),
+    r12,
+    r12 + plane,
+    r12 + plane * 2,
+    r12 + plane * 3,
+    r12 + plane * 4,
+    r12 + plane * 5,
+    error);
+  GPU_CHECK_KERNEL
 }
 
 template <typename ParaMB, typename Data>
@@ -344,24 +414,19 @@ inline void find_nep_neighbors_large_box(
   GPU_Vector<NEP_Neighbor_Error>& error)
 {
   neighbor.update(N, box, position);
-  gpu_find_nep_neighbors_large_box<<<(N - 1) / 64 + 1, 64>>>(
-    paramb,
+  const Force_Domain domain{
     N,
     N,
     N,
+    static_cast<size_t>(N),
     box,
     type.data(),
     position.data(),
-    position.data() + N,
-    position.data() + 2 * static_cast<size_t>(N),
-    neighbor.get_candidate_NN().data(),
-    neighbor.get_candidate_NL().data(),
-    data.NN_radial.data(),
-    data.NL_radial.data(),
-    data.NN_angular.data(),
-    data.NL_angular.data(),
-    error.data());
-  GPU_CHECK_KERNEL
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr};
+  find_nep_neighbors_large_box(paramb, domain, candidate_list(neighbor, N), data, error.data());
   check_nep_neighbors(error);
 }
 
@@ -376,28 +441,18 @@ inline void find_nep_neighbors_small_box(
   Data& data,
   GPU_Vector<NEP_Neighbor_Error>& error)
 {
-  const size_t plane = data.r12.size() / 6;
-  float* r12 = data.r12.data();
-  gpu_find_nep_neighbors_small_box<<<(N - 1) / 64 + 1, 64>>>(
-    paramb,
+  const Force_Domain domain{
     N,
+    N,
+    N,
+    static_cast<size_t>(N),
     box,
-    ebox,
     type.data(),
     position.data(),
-    position.data() + N,
-    position.data() + 2 * static_cast<size_t>(N),
-    data.NN_radial.data(),
-    data.NL_radial.data(),
-    data.NN_angular.data(),
-    data.NL_angular.data(),
-    r12,
-    r12 + plane,
-    r12 + plane * 2,
-    r12 + plane * 3,
-    r12 + plane * 4,
-    r12 + plane * 5,
-    error.data());
-  GPU_CHECK_KERNEL
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr};
+  find_nep_neighbors_small_box(paramb, domain, ebox, data, error.data());
   check_nep_neighbors(error);
 }

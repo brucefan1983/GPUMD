@@ -178,7 +178,7 @@ class ReplicaRegression(unittest.TestCase):
         return state
 
     def run_md(self, directory, mode, steps, options, kspace="", resume=False,
-               coupling=100, expected_error=None, batch=None):
+               coupling=100, expected_error=None, batch=None, dump=""):
         final_temperature = 400 if mode == "remd" else 300
         restart = f" resume {mode}" if resume else ""
         commands = (
@@ -188,6 +188,8 @@ class ReplicaRegression(unittest.TestCase):
         )
         if kspace:
             commands += f"kspace {kspace}\n"
+        if dump:
+            commands += f"dump_xyz -1 0 1 trajectory.xyz {dump}\n"
         (directory / "run.in").write_text(commands + f"run {steps}\n")
         env = dict(ENV)
         if batch is not None:
@@ -323,6 +325,65 @@ class ReplicaRegression(unittest.TestCase):
 
     def test_batched_matches_per_slot_prd(self):
         self.check_batched_matches_per_slot("prd")
+
+    def test_r1_nep_smooth_cutoff_dimer(self):
+        for length, batch in ((6, 0), (24, 1)):
+            with self.subTest(length=length):
+                directory = self.prepare(f"dimer_{length}", free=True)
+                (directory / "model.xyz").write_text(
+                    f'4\npbc="T T T" Lattice="{length} 0 0 0 24 0 0 0 24" '
+                    'Properties=species:S:1:pos:R:3\n'
+                    'C 1 2 2\nC 2.5 3 2.5\nC 1 9 2\nC 1 2 9\n')
+                model = directory / "nep.txt"
+                fields = model.read_text().split("energy_reference")[0]
+                model.write_text(fields + "smooth_cutoff 2\nenergy_reference 0.125\n"
+                                 "@ parameters 8\n1\n0\n0\n0\n1\n0\n1\n0\n@ q_scaler 3\n1\n1\n1\n")
+                result = self.run_md(directory, "remd", 1, "replicas 3 exchange 10 temp 300 400",
+                                     batch=batch, dump="force potential virial")
+                if batch:
+                    self.assertIn("batched integration: on", result.stdout)
+                for replica in range(3):
+                    lines = (directory / f"trajectory_replica_{replica}.xyz").read_text().splitlines()
+                    rows = [list(map(float, line.split()[1:])) for line in lines[2:]]
+                    self.assertEqual(len(rows), 4)
+                    dr = [rows[1][d] - rows[0][d] for d in range(3)]
+                    r = math.sqrt(sum(x * x for x in dr))
+                    x = r / 4
+                    activation = math.tanh(1 - x**3 * (10 - 15 * x + 6 * x**2))
+                    slope = -(1 - activation**2) * 30 * x**2 * (1 - x)**2 / 4
+                    force = [2 * slope * d / r for d in dr]
+                    virial = [-0.5 * d * f for d in dr for f in force]
+                    for atom, row in enumerate(rows):
+                        expected = [0.0] * 3 + [0.125] + [0.0] * 9
+                        if atom < 2:
+                            sign = 1 if atom == 0 else -1
+                            expected = [sign * f for f in force] + [0.125 + activation] + virial
+                        self.assertEqual(len(row[3:]), len(expected))
+                        for actual, value in zip(row[3:], expected):
+                            self.assertAlmostEqual(actual, value, delta=3e-6)
+
+    def test_r1_batched_replica_isolation(self):
+        start = self.prepare_large("isolation")
+        options = "replicas 3 exchange 10 temp 300 400"
+        self.run_md(start, "remd", 1, options, batch=0)
+        reference = self.copy_restart(start, "reference", "remd")
+        changed = self.copy_restart(start, "changed", "remd")
+        path = changed / "remd_replica_1_restart.xyz"
+        lines = path.read_text().splitlines()
+        atom = lines[2].split()
+        atom[1] = str(float(atom[1]) + 0.05)
+        lines[2] = " ".join(atom)
+        path.write_text("\n".join(lines) + "\n")
+        for directory in (reference, changed):
+            result = self.run_md(directory, "remd", 1, options, resume=True, batch=1,
+                                 dump="force potential virial")
+            self.assertIn("batched integration: on", result.stdout)
+        self.assert_files_identical(reference, changed, ["trajectory_replica_0.xyz",
+                                                         "trajectory_replica_2.xyz"])
+        name = "trajectory_replica_1.xyz"
+        before = (reference / name).read_text().splitlines()[2].split()[4:7]
+        after = (changed / name).read_text().splitlines()[2].split()[4:7]
+        self.assertNotEqual(before, after)
 
     def test_batch_choice(self):
         # On when one GPU holds at least two replicas and either at most 5000 atoms per

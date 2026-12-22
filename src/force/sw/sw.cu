@@ -61,7 +61,7 @@ static bool are_params_consistent(const double a, const double b, const double t
   return std::fabs(a - b) <= tol * scale;
 }
 
-SW::SW(FILE* fid, int num_of_types, const int num_atoms) : Classical_Potential("SW")
+SW::SW(FILE* fid, int num_of_types, const int num_atoms) : Short_Range_Potential("SW")
 {
   if (num_of_types < 1) {
     PRINT_INPUT_ERROR("Number of types for SW potential must be >= 1.");
@@ -275,7 +275,7 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms) : Classical_Potential("
   }
 
   neighbor_manager_.initialize_auto(rc, num_atoms);
-  NN_.resize(num_atoms);
+  workspace_.NN.resize(num_atoms);
 
   pair_params_.resize(num_types2 * NUM_PAIR_PARAMS);
   pair_params_.copy_from_host(cpu_pair_params.data());
@@ -465,57 +465,33 @@ static __global__ void gpu_find_force_sw_partial(
 }
 
 // Find force and related quantities for the SW potential (A wrapper)
-void SW::compute_domain(const Classical_Domain& domain)
+void SW::compute_forces(const Force_Domain& domain, const Candidate_List& candidates)
 {
-  const size_t centers = domain.centers;
-  const size_t stride = domain.stride;
-  if (NN_.size() != centers) {
-    NN_.resize_reuse(centers);
-  }
-  const size_t slots = domain.slots();
-  if (NL_.size() != slots) {
-    NL_.resize_reuse(slots);
-    f12x_.resize_reuse(slots);
-    f12y_.resize_reuse(slots);
-    f12z_.resize_reuse(slots);
-  }
-  domain.neighbors.find_local_neighbor(
-    domain.centers, rc, domain.box, domain.position, NN_, NL_, domain.stream);
+  const size_t centers = domain.num_centers;
+  const size_t stride = domain.position_stride;
+  workspace_.prepare(domain, candidates, rc, false);
 
   // step 1: calculate the partial forces
-  const int grid_size = (domain.centers - 1) / BLOCK_SIZE_FORCE + 1;
+  const int grid_size = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
   gpu_find_force_sw_partial<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     centers,
-    domain.owned,
+    domain.num_owned,
     domain.box,
     num_types_,
     pair_params_.data(),
     triplet_params_.data(),
-    NN_.data(),
-    NL_.data(),
-    domain.type.data(),
-    domain.position.data(),
-    domain.position.data() + stride,
-    domain.position.data() + 2 * stride,
-    domain.potential.data(),
-    f12x_.data(),
-    f12y_.data(),
-    f12z_.data());
+    workspace_.NN.data(),
+    workspace_.NL.data(),
+    domain.type,
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
+    domain.potential,
+    workspace_.f12x.data(),
+    workspace_.f12y.data(),
+    workspace_.f12z.data());
   GPU_CHECK_KERNEL
 
   // step 2: calculate force and related quantities
-  find_properties_many_body(
-    domain.owned,
-    domain.box,
-    NN_.data(),
-    NL_.data(),
-    f12x_.data(),
-    f12y_.data(),
-    f12z_.data(),
-    domain.position,
-    domain.force,
-    domain.virial,
-    centers,
-    stride,
-    domain.stream);
+  workspace_.sum_forces(domain);
 }

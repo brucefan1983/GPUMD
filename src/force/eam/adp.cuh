@@ -23,12 +23,12 @@ struct ADP_Data {
   GPU_Vector<int> NN, NL;
 };
 
-class ADP : public Classical_Potential
+class ADP : public Short_Range_Potential
 {
 public:
   ADP(const char* file_potential, const int number_of_atoms);
   virtual ~ADP(void);
-  void compute_domain(const Classical_Domain& domain) override;
+  void compute_forces(const Force_Domain& domain, const Candidate_List& candidates) override;
   void initialize(const char* file_potential, const int number_of_atoms);
   void ensure_capacity(int number_of_atoms);
 

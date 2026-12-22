@@ -5,6 +5,63 @@
 #include "utilities/error.cuh"
 #include <utility>
 
+NEP::NEP(const char* file_potential, const MultiGPU& devices, const RunInput& run_input)
+  : instances_(devices.number_of_partitions())
+{
+  const auto file = NEP_Model::read(file_potential);
+  for (int p = 0; p < devices.number_of_partitions(); ++p) {
+    const int device = devices.device_id(p);
+    gpu_detail::Device_Guard guard(device);
+    auto& model = instances_[p].model;
+    for (int prior = 0; prior < p; ++prior) {
+      if (devices.device_id(prior) == device) {
+        model = instances_[prior].model;
+        break;
+      }
+    }
+    if (!model)
+      model = std::make_shared<NEP_Model>(file, p == 0);
+    if (p == 0) {
+      rc = model->paramb.rc_radial_max;
+      initialize_dftd3(run_input, devices.number_of_partitions());
+    } else if (dftd3_) {
+      dftd3_[p].initialize_partition(dftd3_[0]);
+    }
+    CHECK(gpuStreamSynchronize(nullptr));
+  }
+}
+
+void NEP::compute_partitions(MultiGPU& devices, Box& box, float temperature)
+{
+  for (int p = 0; p < devices.number_of_partitions(); ++p) {
+    auto& part = devices.partition(p);
+    auto& atom = part.atom;
+    if (!atom.number_of_atoms)
+      continue;
+    gpu_detail::Device_Guard guard(part.device_id);
+    auto& instance = instances_[p];
+    const auto domain = part.force_domain(box);
+    instance.model->compute_large_box(
+      domain,
+      candidate_list(part.neighbor_manager, part.num_centers),
+      instance.workspace,
+      temperature);
+    if (dftd3_) {
+      dftd3_[p].compute_large_box(
+        part.num_local,
+        part.num_centers,
+        atom.number_of_atoms,
+        box,
+        part.local_type,
+        part.local_position,
+        atom.potential_per_atom,
+        atom.force_per_atom,
+        atom.virial_per_atom,
+        domain.stream);
+    }
+  }
+}
+
 void MultiGPU::Partition::update_labels(const std::vector<Group>& global)
 {
   const int owned = atom.number_of_atoms;

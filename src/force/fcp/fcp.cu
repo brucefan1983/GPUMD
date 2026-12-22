@@ -1211,43 +1211,43 @@ static __global__ void gpu_sum_force(int N, double* g_fx, double* g_fy, double* 
 
 // correct the total force
 static __global__ void
-gpu_correct_force(int N, double one_over_N, double* g_fx, double* g_fy, double* g_fz, double* g_f)
+gpu_correct_force(int N, double one_over_N, double* force, const double* device_sum, double3 sum)
 {
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < N) {
-    g_fx[i] -= g_f[0] * one_over_N;
-    g_fy[i] -= g_f[1] * one_over_N;
-    g_fz[i] -= g_f[2] * one_over_N;
+    if (device_sum) {
+      sum.x = device_sum[0];
+      sum.y = device_sum[1];
+      sum.z = device_sum[2];
+    }
+    force[i] -= sum.x * one_over_N;
+    force[i + N] -= sum.y * one_over_N;
+    force[i + 2 * N] -= sum.z * one_over_N;
   }
 }
 
 // Wrapper of the above kernels
-void FCP::compute_raw(
-  FCP_Data& data,
-  const int number_of_atoms,
-  const int owned,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+void FCP::compute_raw(FCP_Data& data, const Force_Domain& domain)
 {
+  const int number_of_atoms = domain.num_local;
+  const int owned = domain.num_owned;
   const int block_size = 1024;
 
-  gpu_get_u<<<(number_of_atoms - 1) / block_size + 1, block_size>>>(
+  gpu_get_u<<<(number_of_atoms - 1) / block_size + 1, block_size, 0, domain.stream>>>(
     number_of_atoms,
-    position_per_atom.data(),
-    position_per_atom.data() + number_of_atoms,
-    position_per_atom.data() + number_of_atoms * 2,
+    domain.position,
+    domain.position + domain.position_stride,
+    domain.position + domain.position_stride * 2,
     data.r0.data(),
     data.u.data());
   GPU_CHECK_KERNEL
 
-  data.pfv.fill(0.0f);
+  data.pfv.fill_async(0.0f, domain.stream);
 
   if (data.clusters[2].index.size()) {
     const auto& clusters = data.clusters[2];
     const int count = clusters.index.size();
-    gpu_find_force_fcp2<<<(count - 1) / block_size + 1, block_size>>>(
+    gpu_find_force_fcp2<<<(count - 1) / block_size + 1, block_size, 0, domain.stream>>>(
       number_of_atoms,
       count,
       clusters.atom[0].data(),
@@ -1265,7 +1265,7 @@ void FCP::compute_raw(
   if (data.clusters[3].index.size()) {
     const auto& clusters = data.clusters[3];
     const int count = clusters.index.size();
-    gpu_find_force_fcp3<<<(count - 1) / block_size + 1, block_size>>>(
+    gpu_find_force_fcp3<<<(count - 1) / block_size + 1, block_size, 0, domain.stream>>>(
       heat_order_,
       number_of_atoms,
       count,
@@ -1285,7 +1285,7 @@ void FCP::compute_raw(
   if (data.clusters[4].index.size()) {
     const auto& clusters = data.clusters[4];
     const int count = clusters.index.size();
-    gpu_find_force_fcp4<<<(count - 1) / block_size + 1, block_size>>>(
+    gpu_find_force_fcp4<<<(count - 1) / block_size + 1, block_size, 0, domain.stream>>>(
       number_of_atoms,
       count,
       clusters.atom[0].data(),
@@ -1303,7 +1303,7 @@ void FCP::compute_raw(
   if (data.clusters[5].index.size()) {
     const auto& clusters = data.clusters[5];
     const int count = clusters.index.size();
-    gpu_find_force_fcp5<<<(count - 1) / block_size + 1, block_size>>>(
+    gpu_find_force_fcp5<<<(count - 1) / block_size + 1, block_size, 0, domain.stream>>>(
       number_of_atoms,
       count,
       clusters.atom[0].data(),
@@ -1322,7 +1322,7 @@ void FCP::compute_raw(
   if (data.clusters[6].index.size()) {
     const auto& clusters = data.clusters[6];
     const int count = clusters.index.size();
-    gpu_find_force_fcp6<<<(count - 1) / block_size + 1, block_size>>>(
+    gpu_find_force_fcp6<<<(count - 1) / block_size + 1, block_size, 0, domain.stream>>>(
       number_of_atoms,
       count,
       clusters.atom[0].data(),
@@ -1339,61 +1339,48 @@ void FCP::compute_raw(
     GPU_CHECK_KERNEL
   }
 
-  gpu_save_pfv<<<(owned - 1) / block_size + 1, block_size>>>(
+  gpu_save_pfv<<<(owned - 1) / block_size + 1, block_size, 0, domain.stream>>>(
     number_of_atoms,
     owned,
     data.pfv.data(),
-    potential_per_atom.data(),
-    force_per_atom.data(),
-    force_per_atom.data() + owned,
-    force_per_atom.data() + 2 * owned,
-    virial_per_atom.data());
+    domain.potential,
+    domain.force,
+    domain.force + owned,
+    domain.force + 2 * owned,
+    domain.virial);
 
   GPU_CHECK_KERNEL
 
-  gpu_sum_force<<<3, 1024>>>(
-    owned,
-    force_per_atom.data(),
-    force_per_atom.data() + owned,
-    force_per_atom.data() + 2 * owned,
-    data.total_force.data());
+  gpu_sum_force<<<3, 1024, 0, domain.stream>>>(
+    owned, domain.force, domain.force + owned, domain.force + 2 * owned, data.total_force.data());
   GPU_CHECK_KERNEL
 }
 
 static void
-correct_force(int number_of_atoms, int total, GPU_Vector<double>& force_per_atom, FCP_Data& data)
+correct_force(const Force_Domain& domain, int total, const double* device_sum, double3 sum)
 {
-  gpu_correct_force<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    number_of_atoms,
-    1.0 / total,
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + 2 * number_of_atoms,
-    data.total_force.data());
+  const int owned = domain.num_owned;
+  gpu_correct_force<<<(owned - 1) / 128 + 1, 128, 0, domain.stream>>>(
+    owned, 1.0 / total, domain.force, device_sum, sum);
   GPU_CHECK_KERNEL
 }
 
 void FCP::compute(
-  const int number_of_atoms,
-  Box&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
+  const int n,
+  Box& box,
+  const GPU_Vector<int>& type,
+  const GPU_Vector<double>& position,
+  GPU_Vector<double>& potential,
+  GPU_Vector<double>& force,
+  GPU_Vector<double>& virial,
   const std::vector<Group>&,
   const float)
 {
+  const auto domain =
+    make_force_domain(n, n, n, box, type, position, potential, force, virial, nullptr);
   auto& data = partitions_[0];
-  compute_raw(
-    data,
-    number_of_atoms,
-    number_of_atoms,
-    position_per_atom,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom);
-  correct_force(number_of_atoms, number_of_atoms, force_per_atom, data);
+  compute_raw(data, domain);
+  correct_force(domain, n, data.total_force.data(), {});
 }
 
 static void select_clusters(
@@ -1458,9 +1445,10 @@ void FCP::prepare_partition(FCP_Data& data, int owned, GPU_Vector<int>& ids)
   for (int order = 2; order <= 6; ++order)
     if (!model_[order].index.empty())
       select_clusters(order, owned, local, model_[order], data.clusters[order]);
+  CHECK(gpuStreamSynchronize(nullptr));
 }
 
-void FCP::compute_partitions(MultiGPU& devices, Box&)
+void FCP::compute_partitions(MultiGPU& devices, Box& box)
 {
   const int count = devices.number_of_partitions();
   partitions_.resize(count);
@@ -1472,32 +1460,26 @@ void FCP::compute_partitions(MultiGPU& devices, Box&)
     gpu_detail::Device_Guard guard(part.device_id);
     auto& data = partitions_[p];
     prepare_partition(data, atom.number_of_atoms, part.local_id);
-    compute_raw(
-      data,
-      part.num_local,
-      atom.number_of_atoms,
-      part.local_position,
-      atom.potential_per_atom,
-      atom.force_per_atom,
-      atom.virial_per_atom);
+    compute_raw(data, part.force_domain(box));
   }
-  double sum[3] = {};
+  double3 sum{};
   for (int p = 0; p < count; ++p) {
-    if (!devices.local_atom(p).number_of_atoms)
+    auto& part = devices.partition(p);
+    if (!part.atom.number_of_atoms)
       continue;
-    gpu_detail::Device_Guard guard(devices.device_id(p));
+    gpu_detail::Device_Guard guard(part.device_id);
     double partial[3];
-    partitions_[p].total_force.copy_to_host(partial);
-    for (int d = 0; d < 3; ++d)
-      sum[d] += partial[d];
+    partitions_[p].total_force.copy_to_host_async(partial, part.stream.get());
+    part.stream.synchronize();
+    sum.x += partial[0];
+    sum.y += partial[1];
+    sum.z += partial[2];
   }
   for (int p = 0; p < count; ++p) {
-    auto& atom = devices.local_atom(p);
-    if (!atom.number_of_atoms)
+    auto& part = devices.partition(p);
+    if (!part.atom.number_of_atoms)
       continue;
-    gpu_detail::Device_Guard guard(devices.device_id(p));
-    auto& data = partitions_[p];
-    data.total_force.copy_from_host(sum);
-    correct_force(atom.number_of_atoms, devices.number_of_atoms(), atom.force_per_atom, data);
+    gpu_detail::Device_Guard guard(part.device_id);
+    correct_force(part.force_domain(box), devices.number_of_atoms(), nullptr, sum);
   }
 }

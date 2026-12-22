@@ -34,12 +34,12 @@ struct EAMAlloy_Data {
   float rc;
 };
 
-class EAMAlloy : public Classical_Potential
+class EAMAlloy : public Short_Range_Potential
 {
 public:
   EAMAlloy(const char*, const int number_of_atoms);
   virtual ~EAMAlloy(void);
-  void compute_domain(const Classical_Domain& domain) override;
+  void compute_forces(const Force_Domain& domain, const Candidate_List& candidates) override;
   void initialize_eamalloy(const char*);
 
 protected:

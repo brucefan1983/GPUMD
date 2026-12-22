@@ -132,7 +132,7 @@ __device__ inline void pair_value_and_deriv(
 }
 
 EAMAlloy::EAMAlloy(const char* filename, const int number_of_atoms)
-  : Classical_Potential("EAM-alloy")
+  : Short_Range_Potential("EAM-alloy")
 {
   initialize_eamalloy(filename);
 
@@ -472,31 +472,28 @@ static __global__ void find_force_eam_step2(
 }
 
 // Force evaluation wrapper
-void EAMAlloy::compute_domain(const Classical_Domain& domain)
+void EAMAlloy::compute_forces(const Force_Domain& domain, const Candidate_List& candidates)
 {
-  const size_t stride = domain.stride;
-  const size_t owned = domain.owned;
-  const int grid1 = (domain.centers - 1) / BLOCK_SIZE_FORCE + 1;
-  const int grid2 = (domain.owned - 1) / BLOCK_SIZE_FORCE + 1;
-  if (eam_data_.d_F_rho_i_g.size() != static_cast<size_t>(domain.centers)) {
-    eam_data_.d_F_rho_i_g.resize_reuse(domain.centers);
+  const size_t stride = domain.position_stride;
+  const size_t owned = domain.num_owned;
+  const int grid1 = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
+  const int grid2 = (domain.num_owned - 1) / BLOCK_SIZE_FORCE + 1;
+  if (eam_data_.d_F_rho_i_g.size() != static_cast<size_t>(domain.num_centers)) {
+    eam_data_.d_F_rho_i_g.resize_reuse(domain.num_centers);
   }
-
-  const GPU_Vector<int>& NN = domain.neighbors.get_candidate_NN();
-  const GPU_Vector<int>& NL = domain.neighbors.get_candidate_NL();
 
   const float4* F_rho_coef = eam_data_.F_rho_g.data();
   const float4* rho_r_coef = eam_data_.rho_r_g.data();
   const float4* phi_r_coef = eam_data_.phi_r_g.data();
 
   find_force_eam_step1<<<grid1, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
-    domain.centers,
-    domain.owned,
-    domain.neighbors.get_candidate_stride(),
+    domain.num_centers,
+    domain.num_owned,
+    candidates.stride,
     domain.box,
-    NN.data(),
-    NL.data(),
-    domain.type.data(),
+    candidates.NN,
+    candidates.NL,
+    domain.type,
     eam_data_.nr,
     eam_data_.nrho,
     eam_data_.Nelements,
@@ -509,19 +506,19 @@ void EAMAlloy::compute_domain(const Classical_Domain& domain)
     rho_r_coef,
     phi_r_coef,
     eam_data_.d_F_rho_i_g.data(),
-    domain.position.data(),
-    domain.position.data() + stride,
-    domain.position.data() + 2 * stride,
-    domain.potential.data());
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
+    domain.potential);
   GPU_CHECK_KERNEL
 
   find_force_eam_step2<<<grid2, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
-    domain.owned,
-    domain.neighbors.get_candidate_stride(),
+    domain.num_owned,
+    candidates.stride,
     domain.box,
-    NN.data(),
-    NL.data(),
-    domain.type.data(),
+    candidates.NN,
+    candidates.NL,
+    domain.type,
     eam_data_.nr,
     eam_data_.Nelements,
     eam_data_.rc,
@@ -530,12 +527,12 @@ void EAMAlloy::compute_domain(const Classical_Domain& domain)
     rho_r_coef,
     phi_r_coef,
     eam_data_.d_F_rho_i_g.data(),
-    domain.position.data(),
-    domain.position.data() + stride,
-    domain.position.data() + 2 * stride,
-    domain.force.data(),
-    domain.force.data() + owned,
-    domain.force.data() + 2 * owned,
-    domain.virial.data());
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
+    domain.force,
+    domain.force + owned,
+    domain.force + 2 * owned,
+    domain.virial);
   GPU_CHECK_KERNEL
 }

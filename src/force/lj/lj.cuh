@@ -27,12 +27,12 @@ struct LJ_Para {
   float cutoff_square[MAX_TYPE][MAX_TYPE];
 };
 
-class LJ : public Classical_Potential
+class LJ : public Short_Range_Potential
 {
 public:
   LJ(FILE*, int, int);
   virtual ~LJ(void);
-  void compute_domain(const Classical_Domain& domain) override;
+  void compute_forces(const Force_Domain& domain, const Candidate_List& candidates) override;
 
 protected:
   LJ_Para lj_para_;

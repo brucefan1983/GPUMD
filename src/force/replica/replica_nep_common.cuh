@@ -13,12 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Pieces shared by the replica NEP and qNEP models (replica_nep_model.cuh and
-replica_nep_charge_model.cuh): the small-box data, the expanded box, element
-lookup and the neighbor.out report.
-------------------------------------------------------------------------------*/
-
 #pragma once
 
 #include "model/box.cuh"

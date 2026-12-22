@@ -61,14 +61,7 @@ protected:
   std::vector<FCP_Data> partitions_;
   void finish_order(int order);
   void prepare_partition(FCP_Data& data, int owned, GPU_Vector<int>& ids);
-  void compute_raw(
-    FCP_Data& data,
-    int local,
-    int owned,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
+  void compute_raw(FCP_Data& data, const Force_Domain& domain);
   void read_r0(const int N, std::vector<float>& r0);
   void read_fc2(const int N, const Box& box, const std::vector<float>& r0);
   void read_fc3(const int N, const Box& box, const std::vector<float>& r0);

@@ -29,7 +29,7 @@ Major contributors:
 #define BLOCK_SIZE_FORCE 64
 
 EAM::EAM(FILE* fid, char* name, int num_types, const int number_of_atoms)
-  : Classical_Potential("EAM")
+  : Short_Range_Potential("EAM")
 {
   if (strcmp(name, "eam_zhou_2004") == 0) {
     initialize_eam2004zhou(fid, num_types);
@@ -475,71 +475,69 @@ static __global__ void find_force_eam_step2(
 
 // Force evaluation wrapper
 template <int potential_model>
-void EAM::compute_forces(const Classical_Domain& domain)
+void EAM::compute_model(const Force_Domain& domain, const Candidate_List& candidates)
 {
-  const size_t stride = domain.stride;
-  const size_t owned = domain.owned;
-  const int grid1 = (domain.centers - 1) / BLOCK_SIZE_FORCE + 1;
-  const int grid2 = (domain.owned - 1) / BLOCK_SIZE_FORCE + 1;
-  const auto& NN = domain.neighbors.get_candidate_NN();
-  const auto& NL = domain.neighbors.get_candidate_NL();
+  const size_t stride = domain.position_stride;
+  const size_t owned = domain.num_owned;
+  const int grid1 = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
+  const int grid2 = (domain.num_owned - 1) / BLOCK_SIZE_FORCE + 1;
 
   find_force_eam_step1<potential_model><<<grid1, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     eam2004zhou_,
     eam2006dai_,
-    domain.centers,
-    domain.owned,
-    domain.neighbors.get_candidate_stride(),
+    domain.num_centers,
+    domain.num_owned,
+    candidates.stride,
     domain.box,
     rc,
-    NN.data(),
-    NL.data(),
+    candidates.NN,
+    candidates.NL,
     eam_data_.NN.data(),
     eam_data_.NL.data(),
-    domain.type.data(),
-    domain.position.data(),
-    domain.position.data() + stride,
-    domain.position.data() + 2 * stride,
+    domain.type,
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
     eam_data_.Fp.data(),
-    domain.potential.data());
+    domain.potential);
   GPU_CHECK_KERNEL
 
   find_force_eam_step2<potential_model><<<grid2, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     eam2004zhou_,
     eam2006dai_,
-    domain.owned,
-    domain.centers,
+    domain.num_owned,
+    domain.num_centers,
     domain.box,
     eam_data_.NN.data(),
     eam_data_.NL.data(),
-    domain.type.data(),
+    domain.type,
     eam_data_.Fp.data(),
-    domain.position.data(),
-    domain.position.data() + stride,
-    domain.position.data() + 2 * stride,
-    domain.force.data(),
-    domain.force.data() + owned,
-    domain.force.data() + 2 * owned,
-    domain.virial.data(),
-    domain.potential.data());
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
+    domain.force,
+    domain.force + owned,
+    domain.force + 2 * owned,
+    domain.virial,
+    domain.potential);
   GPU_CHECK_KERNEL
 }
 
-void EAM::compute_domain(const Classical_Domain& domain)
+void EAM::compute_forces(const Force_Domain& domain, const Candidate_List& candidates)
 {
-  const size_t centers = domain.centers;
+  const size_t centers = domain.num_centers;
   if (eam_data_.NN.size() != centers) {
     eam_data_.Fp.resize_reuse(centers);
     eam_data_.NN.resize_reuse(centers);
   }
-  const size_t slots = domain.slots();
+  const size_t slots = domain.num_centers * candidates.max_neighbors;
   if (eam_data_.NL.size() != slots) {
     eam_data_.NL.resize_reuse(slots);
   }
 
   if (potential_model_ == 0) {
-    compute_forces<0>(domain);
+    compute_model<0>(domain, candidates);
   } else {
-    compute_forces<1>(domain);
+    compute_model<1>(domain, candidates);
   }
 }

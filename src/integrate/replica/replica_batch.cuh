@@ -51,11 +51,7 @@ class Replica_Batch
 {
 public:
   Replica_Batch(
-    int device_id,
-    int capacity,
-    const std::string& potential_file,
-    const Atom& source_atom,
-    const Box& box);
+    int device_id, int capacity, NEP_Replica& nep, const Atom& source_atom, const Box& box);
   ~Replica_Batch();
 
   Replica_Batch(const Replica_Batch&) = delete;
@@ -80,7 +76,7 @@ private:
   bool supported_ = false;
   Replica_Batch_Statistics statistics_;
   Box box_;
-  std::unique_ptr<NEP_Replica> nep_;
+  NEP_Replica& nep_;
   GPU_Stream stream_;
   GPU_Event chunk_done_[2];
 

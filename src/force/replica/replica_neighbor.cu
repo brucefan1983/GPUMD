@@ -162,7 +162,8 @@ __global__ void gpu_find_neighbor_ON1(
   const int ny,
   const int nz,
   const double rc_inv,
-  const float cutoff_square)
+  const float cutoff_square,
+  const int max_neighbors)
 {
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (!*rebuild || n1 >= N) {
@@ -216,6 +217,10 @@ __global__ void gpu_find_neighbor_ON1(
             apply_mic(box, x12, y12, z12);
             const float d2 = x12 * x12 + y12 * y12 + z12 * z12;
             if (d2 < cutoff_square) {
+              if (count >= max_neighbors) {
+                gpuTrap();
+                return;
+              }
               NL[static_cast<size_t>(N) * count++ + n1] = n2;
             }
           }
@@ -445,7 +450,8 @@ void Replica_Neighbor::update_list(
     num_bins[1],
     num_bins[2],
     rc_inv_cell_list,
-    rc_neighbor * rc_neighbor);
+    rc_neighbor * rc_neighbor,
+    MN);
   GPU_CHECK_KERNEL
 
   gpu_sort_neighbor_list_if_rebuilt<<<N, std::min(1024, MN), MN * sizeof(int), stream>>>(

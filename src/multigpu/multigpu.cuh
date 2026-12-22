@@ -53,6 +53,21 @@ public:
     std::vector<Group> local_group;
     NeighborManager neighbor_manager;
 
+    Force_Domain force_domain(const Box& box)
+    {
+      return make_force_domain(
+        atom.number_of_atoms,
+        num_centers,
+        num_local,
+        box,
+        local_type,
+        local_position,
+        atom.potential_per_atom,
+        atom.force_per_atom,
+        atom.virial_per_atom,
+        stream.get());
+    }
+
     void update_labels(const std::vector<Group>& global);
   };
 

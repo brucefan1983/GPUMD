@@ -76,7 +76,7 @@ static void upload_spline(GPU_Vector<double4>& device, const std::vector<double4
   device.copy_from_host(host.data());
 }
 
-ADP::ADP(const char* file_potential, const int number_of_atoms) : Classical_Potential("ADP")
+ADP::ADP(const char* file_potential, const int number_of_atoms) : Short_Range_Potential("ADP")
 {
   initialize(file_potential, number_of_atoms);
 }
@@ -546,22 +546,22 @@ static __global__ void find_force_adp_step2(
   g_pe[n1] += pe;
 }
 
-void ADP::compute_domain(const Classical_Domain& domain)
+void ADP::compute_forces(const Force_Domain& domain, const Candidate_List& candidates)
 {
-  ensure_capacity(domain.centers);
-  const size_t slots = domain.slots();
+  ensure_capacity(domain.num_centers);
+  const size_t slots = domain.num_centers * candidates.max_neighbors;
   if (data_.NL.size() != slots) {
     data_.NL.resize_reuse(slots);
   }
-  const size_t stride = domain.stride;
-  const size_t owned = domain.owned;
-  const int grid_size = (domain.centers - 1) / BLOCK_SIZE_FORCE + 1;
+  const size_t stride = domain.position_stride;
+  const size_t owned = domain.num_owned;
+  const int grid_size = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
 
   // Step 1: Calculate density, embedding energy, and angular terms
   find_force_adp_step1<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
-    domain.centers,
-    domain.owned,
-    domain.neighbors.get_candidate_stride(),
+    domain.num_centers,
+    domain.num_owned,
+    candidates.stride,
     nrho_,
     drho_,
     1.0 / drho_,
@@ -570,14 +570,14 @@ void ADP::compute_domain(const Classical_Domain& domain)
     1.0 / dr_,
     rc,
     domain.box,
-    domain.neighbors.get_candidate_NN().data(),
-    domain.neighbors.get_candidate_NL().data(),
+    candidates.NN,
+    candidates.NL,
     data_.NN.data(),
     data_.NL.data(),
-    domain.type.data(),
-    domain.position.data(),
-    domain.position.data() + stride,
-    domain.position.data() + 2 * stride,
+    domain.type,
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
     data_.F_rho.data(),
     data_.rho_r.data(),
     data_.u_r.data(),
@@ -585,35 +585,35 @@ void ADP::compute_domain(const Classical_Domain& domain)
     data_.Fp.data(),
     data_.mu.data(),
     data_.lambda.data(),
-    domain.potential.data());
+    domain.potential);
   GPU_CHECK_KERNEL
 
   // Step 2: Calculate forces
-  const int force_grid_size = (domain.owned - 1) / BLOCK_SIZE_FORCE + 1;
+  const int force_grid_size = (domain.num_owned - 1) / BLOCK_SIZE_FORCE + 1;
   find_force_adp_step2<<<force_grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
-    domain.owned,
-    domain.centers,
+    domain.num_owned,
+    domain.num_centers,
     nr_,
     dr_,
     1.0 / dr_,
     domain.box,
     data_.NN.data(),
     data_.NL.data(),
-    domain.type.data(),
+    domain.type,
     data_.Fp.data(),
     data_.mu.data(),
     data_.lambda.data(),
-    domain.position.data(),
-    domain.position.data() + stride,
-    domain.position.data() + 2 * stride,
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
     data_.rho_r.data(),
     data_.phi_r.data(),
     data_.u_r.data(),
     data_.w_r.data(),
-    domain.force.data(),
-    domain.force.data() + owned,
-    domain.force.data() + 2 * owned,
-    domain.virial.data(),
-    domain.potential.data());
+    domain.force,
+    domain.force + owned,
+    domain.force + 2 * owned,
+    domain.virial,
+    domain.potential);
   GPU_CHECK_KERNEL
 }
