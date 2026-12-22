@@ -61,7 +61,7 @@ static bool are_params_consistent(const double a, const double b, const double t
   return std::fabs(a - b) <= tol * scale;
 }
 
-SW::SW(FILE* fid, int num_of_types, const int num_atoms) : Classical_Potential("SW")
+SW::SW(FILE* fid, int num_of_types, const int num_atoms) : Potential("SW")
 {
   if (num_of_types < 1) {
     PRINT_INPUT_ERROR("Number of types for SW potential must be >= 1.");
@@ -274,7 +274,6 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms) : Classical_Potential("
     PRINT_INPUT_ERROR("Cutoff radius for SW potential must be > 0.");
   }
 
-  neighbor_manager_.initialize_auto(rc, num_atoms);
   workspace_.NN.resize(num_atoms);
 
   pair_params_.resize(num_types2 * NUM_PAIR_PARAMS);
@@ -466,7 +465,7 @@ static __global__ void gpu_find_force_sw_partial(
 
 // Find force and related quantities for the SW potential (A wrapper)
 void SW::compute_forces(
-  const Force_Domain& domain, const Candidate_List& candidates, const std::vector<Group>&)
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
 {
   const size_t centers = domain.num_centers;
   const size_t stride = domain.position_stride;

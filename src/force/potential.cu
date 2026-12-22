@@ -21,7 +21,8 @@ Major contributors:
   Hekai Bu: Binary search for reverse neighbors in the single-precision force kernel.
 ------------------------------------------------------------------------------*/
 
-#include "classical.cuh"
+#include "neighbor.cuh"
+#include "potential.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #define BLOCK_SIZE_FORCE 64
@@ -30,47 +31,44 @@ Major contributors:
 #include <thrust/execution_policy.h>
 #include <thrust/scan.h>
 
-Potential::Potential(void) { rc = 0.0; }
+Potential::Potential(const char* name, bool check_skin) : name_(name), check_skin_(check_skin) {}
 
 Potential::~Potential() = default;
 
-void Classical_Potential::compute(
-  int n,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  GPU_Vector<double>& potential,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial,
-  const std::vector<Group>& group,
-  const float)
+void Potential::compute(const Force_Input& input)
 {
-  if (box.is_small_box(check_skin_ ? rc + NEIGHBOR_SKIN : rc)) {
+  if (!name_)
+    PRINT_INPUT_ERROR("Missing full-system potential implementation.");
+  const double cutoff = domain_cutoff();
+  if (input.box.is_small_box(check_skin_ ? cutoff + NEIGHBOR_SKIN : cutoff)) {
     PRINT_INPUT_ERROR((std::string("Cannot use small box for ") + name_ + ".").c_str());
   }
-  if (neighbor_manager_.get_candidate_stride() != static_cast<size_t>(n)) {
-    neighbor_manager_.initialize_auto(rc, n);
+  const int n = input.number_of_atoms;
+  if (!neighbors_)
+    neighbors_ = std::make_unique<NeighborManager>();
+  if (neighbors_->get_candidate_stride() != static_cast<size_t>(n)) {
+    neighbors_->initialize_auto(cutoff, n);
   }
-  neighbor_manager_.update(n, box, position);
-  neighbor_manager_.check_cutoff(rc);
-  compute_domain(
-    make_force_domain(n, n, n, box, type, position, potential, force, virial, nullptr),
-    candidate_list(neighbor_manager_, n),
-    group);
+  neighbors_->update(n, input.box, input.position);
+  neighbors_->check_cutoff(cutoff);
+  compute_domain(input.domain(), candidate_list(*neighbors_, n), {input.group, input.temperature});
 }
 
-void Classical_Potential::compute_domain(
-  const Force_Domain& domain, const Candidate_List& candidates, const std::vector<Group>& group)
+void Potential::compute_domain(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context& context)
 {
+  if (!(domain_cutoff() > 0.0))
+    PRINT_INPUT_ERROR("This potential requires a full system.");
   if (!domain.num_owned)
     return;
-  if (
-    domain.num_owned > domain.num_centers || domain.num_centers > domain.num_local ||
-    static_cast<size_t>(domain.num_local) > domain.position_stride ||
-    candidates.num_rows < domain.num_centers ||
-    candidates.stride < static_cast<size_t>(candidates.num_rows))
-    PRINT_INPUT_ERROR("Invalid classical force domain or candidate list.");
-  compute_forces(domain, candidates, group);
+  if (!valid_force_domain(domain, candidates))
+    PRINT_INPUT_ERROR("Invalid force domain or candidate list.");
+  compute_forces(domain, candidates, context);
+}
+
+void Potential::compute_forces(const Force_Domain&, const Candidate_List&, const Force_Context&)
+{
+  PRINT_INPUT_ERROR("Missing domain force implementation.");
 }
 
 static __global__ void gpu_find_force_many_body(

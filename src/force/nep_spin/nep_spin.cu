@@ -1642,19 +1642,7 @@ void NEP_Spin::initialize_model(const NEP_Spin_Model_File& file)
   ann_.q_scaler = data_.parameters.data() + model_.model_parameter_count;
 }
 
-void NEP_Spin::compute(
-  const int,
-  Box&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<double>&,
-  GPU_Vector<double>&,
-  GPU_Vector<double>&,
-  GPU_Vector<double>&,
-  const std::vector<Group>&,
-  const float)
-{
-  PRINT_INPUT_ERROR("NEP_Spin requires spin inputs.");
-}
+void NEP_Spin::compute(const Force_Input&) { PRINT_INPUT_ERROR("NEP_Spin requires spin inputs."); }
 
 void NEP_Spin::check_neighbors(gpuStream_t stream)
 {

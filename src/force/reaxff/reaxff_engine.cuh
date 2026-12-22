@@ -27,6 +27,8 @@ Major contributors:
 #include "reaxff_types.cuh"
 #include "utilities/gpu_vector.cuh"
 
+struct Force_Input;
+
 namespace reaxff
 {
 
@@ -41,14 +43,7 @@ public:
     const std::vector<float>& init_charges);
   ~ReaxFFEngine() = default;
 
-  void compute(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
+  void compute(const Force_Input& input);
 
   GPU_Vector<float>& get_charge_reference() { return charge_float_; }
 

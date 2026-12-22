@@ -853,25 +853,15 @@ int get_cell_stencil(const Box& box, const double cutoff, const int num_atoms, i
 }
 } // namespace
 
-void Molecular::compute(
-  const int N,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  GPU_Vector<double>& potential,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial,
-  const std::vector<Group>&,
-  const float)
+void Molecular::compute(const Force_Input& input)
 {
   if (
-    static_cast<size_t>(N) != workspace_.cell_contents_.size() ||
-    type.size() != workspace_.cell_contents_.size() ||
-    position.size() != 3 * workspace_.cell_contents_.size()) {
+    static_cast<size_t>(input.number_of_atoms) != workspace_.cell_contents_.size() ||
+    input.type.size() != workspace_.cell_contents_.size() ||
+    input.position.size() != 3 * workspace_.cell_contents_.size()) {
     PRINT_INPUT_ERROR("The atom count must match the fixed molecular topology.");
   }
-  const auto domain =
-    make_force_domain(N, N, N, box, type, position, potential, force, virial, nullptr);
+  const auto domain = input.domain();
   workspace_.compute_pairs(domain, rc, alpha_);
   if (workspace_.charges_.size()) {
     if (pppm_)

@@ -59,7 +59,7 @@ Major contributors:
 #define NUM_PARAMS 19
 
 ILP_TERSOFF::ILP_TERSOFF(FILE* fid_ilp, FILE* fid_tersoff, int num_types, int num_atoms)
-  : Classical_Potential("ILP-Tersoff", false)
+  : Potential("ILP-Tersoff", false)
 {
   // read ILP Tersoff potential parameter
   printf("Use %d-element ILP potential with elements:\n", num_types);
@@ -1180,8 +1180,9 @@ static __global__ void find_force_tersoff_step2(
 }
 
 void ILP_TERSOFF::compute_forces(
-  const Force_Domain& domain, const Candidate_List& candidates, const std::vector<Group>& group)
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context& context)
 {
+  const auto& group = context.group;
   if (static_cast<size_t>(domain.num_centers) != ilp_data_.NN.size()) {
     tersoff_data_.initialize(ilp_data_, domain.num_centers, NNEI, rc, rc_tersoff_);
   }
@@ -1193,7 +1194,8 @@ void ILP_TERSOFF::compute_forces(
     PRINT_INPUT_ERROR("Invalid ILP-Tersoff layer group method.");
   }
   const int* group_label = group[ilp_group_method_].label.data();
-  tersoff_data_.update(ilp_data_, domain, candidates, {group_label, group_label});
+  tersoff_data_.update(
+    ilp_data_, domain, candidates, {group_label, group_label, context.global_id});
   if (b_.size() != tersoff_data_.NL.size()) {
     b_.resize_reuse(tersoff_data_.NL.size());
     bp_.resize_reuse(tersoff_data_.NL.size());

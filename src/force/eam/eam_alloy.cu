@@ -131,13 +131,11 @@ __device__ inline void pair_value_and_deriv(
   der = c.y + (2.0f * c.z + 3.0f * c.w * dx) * dx;
 }
 
-EAMAlloy::EAMAlloy(const char* filename, const int number_of_atoms)
-  : Classical_Potential("EAM-alloy")
+EAMAlloy::EAMAlloy(const char* filename, const int number_of_atoms) : Potential("EAM-alloy")
 {
   initialize_eamalloy(filename);
 
   rc = eam_data_.rc;
-  neighbor_manager_.initialize_auto(rc, number_of_atoms);
   eam_data_.d_F_rho_i_g.resize(number_of_atoms);
 }
 
@@ -473,7 +471,7 @@ static __global__ void find_force_eam_step2(
 
 // Force evaluation wrapper
 void EAMAlloy::compute_forces(
-  const Force_Domain& domain, const Candidate_List& candidates, const std::vector<Group>&)
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
 {
   const size_t stride = domain.position_stride;
   const size_t owned = domain.num_owned;

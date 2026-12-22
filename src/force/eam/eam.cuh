@@ -14,7 +14,8 @@
 */
 
 #pragma once
-#include "force/classical.cuh"
+#include "force/neighbor.cuh"
+#include "force/potential.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
 
@@ -56,19 +57,18 @@ struct EAM_Data {
   GPU_Vector<int> NN, NL;
 };
 
-class EAM : public Classical_Potential
+class EAM : public Potential
 {
 public:
   EAM(FILE*, char*, int num_types, const int number_of_atoms);
   virtual ~EAM(void);
-  void compute_forces(
-    const Force_Domain& domain,
-    const Candidate_List& candidates,
-    const std::vector<Group>&) override;
   void initialize_eam2004zhou(FILE*, int num_types);
   void initialize_eam2006dai(FILE*);
 
 protected:
+  void compute_forces(
+    const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&) override;
+
   template <int potential_model>
   void compute_model(const Force_Domain& domain, const Candidate_List& candidates);
   int potential_model_;

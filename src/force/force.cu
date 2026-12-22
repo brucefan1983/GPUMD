@@ -20,12 +20,6 @@ Major contributors:
   Paul Erhart: Corrected potential dispatch for observer calculations.
 ------------------------------------------------------------------------------*/
 
-#ifdef USE_DEEPMD
-#include "force/dp/dp.cuh"
-#endif
-#ifdef USE_NNAP
-#include "force/nnap/nnap.cuh"
-#endif
 #include "force.cuh"
 #include "force/eam/adp.cuh"
 #include "force/eam/eam.cuh"
@@ -118,29 +112,13 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
   } else if (strcmp(potential_name, "fcp") == 0) {
     potential.reset(new FCP(fid_potential, num_types, number_of_atoms, box));
     is_fcp_ = true;
-#ifdef USE_DEEPMD
-  } else if (strcmp(potential_name, "dp") == 0) {
-    if (num_param != 3) {
-      PRINT_INPUT_ERROR("The potential command should contain two parameters, the setting file and "
-                        "the DP potential file.\n");
-    }
-    potential.reset(new DP(tokens[2].c_str(), number_of_atoms));
-#endif
-#ifdef USE_NNAP
-  } else if (strcmp(potential_name, "nnap") == 0 || strcmp(potential_name, "nnap_zbl") == 0) {
-    if (num_param != 3) {
-      PRINT_INPUT_ERROR("The potential command should contain two parameters, the setting file and "
-                        "the NNAP potential file.\n");
-    }
-    potential.reset(new NNAP(tokens[1].c_str(), tokens[2].c_str(), number_of_atoms));
-#endif
   } else if (strcmp(potential_name, "molecular") == 0) {
     if (num_param != 3) {
       PRINT_INPUT_ERROR("The molecular potential requires a force-field file and a topology file.");
     }
     potential.reset(new Molecular(tokens[1].c_str(), tokens[2].c_str(), atom));
   } else if (strcmp(potential_name, "lj") == 0) {
-    potential.reset(new LJ(fid_potential, num_types, number_of_atoms));
+    potential.reset(new LJ(fid_potential, num_types));
   } else if (strcmp(potential_name, "reaxff") == 0) {
     if (num_param != 2) {
       PRINT_INPUT_ERROR("ReaxFF requires exactly one potential file.\n");
@@ -169,7 +147,7 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
     potential.reset(new ILP_TMD_SW(fid_potential, fid_sw, num_types, number_of_atoms));
     fclose(fid_sw);
   } else {
-    PRINT_INPUT_ERROR("illegal potential model.\n");
+    return create_external_potential(potential_name, tokens, number_of_atoms);
   }
 
   return potential;
@@ -404,34 +382,18 @@ const GPU_Vector<double>& Force::apply_pbc(
   return wrapped_position;
 }
 
-void Force::compute_potentials(
-  const int number_of_atoms,
-  Box& box,
-  GPU_Vector<double>& position_per_atom,
-  GPU_Vector<int>& type,
-  const std::vector<Group>& group,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+void Force::compute_potentials(const Force_Input& input)
 {
   for (auto& potential : potentials_) {
-    potential->compute(
-      number_of_atoms,
-      box,
-      type,
-      position_per_atom,
-      potential_per_atom,
-      force_per_atom,
-      virial_per_atom,
-      group,
-      temperature_);
+    potential->compute(input);
   }
   if (potential_mode_ == PotentialMode::Average) {
-    gpu_average_properties<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-      number_of_atoms,
-      potential_per_atom.data(),
-      force_per_atom.data(),
-      virial_per_atom.data(),
+    const int n = input.number_of_atoms;
+    gpu_average_properties<<<(n - 1) / 128 + 1, 128>>>(
+      n,
+      input.potential.data(),
+      input.force.data(),
+      input.virial.data(),
       (double)potentials_.size());
     GPU_CHECK_KERNEL
   }
@@ -459,14 +421,15 @@ void Force::compute(
     virial_per_atom,
     position_image);
   compute_potentials(
-    number_of_atoms,
-    box,
-    position_per_atom,
-    type,
-    group,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom);
+    {number_of_atoms,
+     box,
+     type,
+     position_per_atom,
+     potential_per_atom,
+     force_per_atom,
+     virial_per_atom,
+     group,
+     static_cast<float>(temperature_)});
 }
 
 void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)

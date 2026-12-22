@@ -1306,35 +1306,12 @@ void FCP::compute_raw(FCP_Data& data, const Force_Domain& domain)
   GPU_CHECK_KERNEL
 }
 
-void FCP::compute(
-  const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>&,
-  const float)
+void FCP::compute(const Force_Input& input)
 {
-  const auto domain = make_force_domain(
-    number_of_atoms,
-    number_of_atoms,
-    number_of_atoms,
-    box,
-    type,
-    position_per_atom,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom,
-    nullptr);
-  compute_raw(fcp_data_, domain);
-  gpu_correct_force<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    number_of_atoms,
-    1.0 / number_of_atoms,
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + 2 * number_of_atoms,
-    fcp_data_.total_force.data());
+  const int n = input.number_of_atoms;
+  double* force = input.force.data();
+  compute_raw(fcp_data_, input.domain());
+  gpu_correct_force<<<(n - 1) / 128 + 1, 128>>>(
+    n, 1.0 / n, force, force + n, force + 2 * n, fcp_data_.total_force.data());
   GPU_CHECK_KERNEL
 }

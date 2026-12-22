@@ -19,7 +19,8 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #pragma once
-#include "force/classical.cuh"
+#include "force/neighbor.cuh"
+#include "force/potential.cuh"
 
 constexpr int MAX_TYPE_ILP_NEP = 7;
 constexpr int MAX_ILP_NEIGHBOR_CBN = 3;
@@ -42,6 +43,7 @@ struct ILP_Neighbor_Status {
 struct ILP_Layers {
   const int* layer;
   const int* sublayer;
+  const int* global_id;
 };
 
 struct ILP_Data {
@@ -89,6 +91,7 @@ struct ILP_Data {
   }
   void build_reverse(
     const Force_Domain& domain,
+    const int* global_id,
     const int* intra_NN,
     const int* intra_NL,
     ILP_Neighbor_Status* status);

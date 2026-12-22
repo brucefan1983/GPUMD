@@ -14,21 +14,21 @@
 */
 
 #pragma once
-#include "force/classical.cuh"
+#include "force/angular_workspace.cuh"
+#include "force/potential.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
 
-class SW : public Classical_Potential
+class SW : public Potential
 {
 public:
   SW(FILE*, int num_of_types, const int num_atoms);
   virtual ~SW(void);
-  void compute_forces(
-    const Force_Domain& domain,
-    const Candidate_List& candidates,
-    const std::vector<Group>&) override;
 
 private:
+  void compute_forces(
+    const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&) override;
+
   int num_types_;
   GPU_Vector<double> pair_params_;
   GPU_Vector<double> triplet_params_;

@@ -17,39 +17,6 @@
 #include "force/neighbor.cuh"
 #include "force/potential.cuh"
 
-class Classical_Potential : public Potential
-{
-public:
-  explicit Classical_Potential(const char* name, bool check_skin = true)
-    : name_(name), check_skin_(check_skin)
-  {
-  }
-  void compute(
-    int n,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
-  void compute_domain(
-    const Force_Domain& domain, const Candidate_List& candidates, const std::vector<Group>& group);
-
-protected:
-  virtual void compute_forces(
-    const Force_Domain& domain,
-    const Candidate_List& candidates,
-    const std::vector<Group>& group) = 0;
-
-  NeighborManager neighbor_manager_;
-
-private:
-  const char* name_;
-  bool check_skin_;
-};
-
 struct Angular_Workspace {
   GPU_Vector<int> NN, NL;
   GPU_Vector<double> f12x, f12y, f12z;

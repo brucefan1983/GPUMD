@@ -733,11 +733,7 @@ void NEP_Model::compute_large_box(
 {
   if (domain.num_owned == 0)
     return;
-  if (
-    domain.num_owned > domain.num_centers || domain.num_centers > domain.num_local ||
-    domain.position_stride < static_cast<size_t>(domain.num_local) ||
-    candidates.num_rows < domain.num_centers ||
-    candidates.stride < static_cast<size_t>(candidates.num_rows))
+  if (!valid_force_domain(domain, candidates))
     PRINT_INPUT_ERROR("Inconsistent NEP domain and candidate neighbor list.");
   data.reserve(*this, domain.num_centers);
   auto* error = domain.stream ? nullptr : data.error.data();
@@ -989,38 +985,26 @@ void NEP::report_neighbors(bool small_box, int n)
               << ")." << std::endl;
 }
 
-void NEP::compute(
-  const int N,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>&,
-  const float temperature)
+void NEP::compute_forces(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context& context)
 {
+  model_.compute_large_box(domain, candidates, workspace_, context.temperature);
+}
+
+void NEP::compute(const Force_Input& input)
+{
+  const int N = input.number_of_atoms;
   if (!N)
     return;
-  const auto domain = make_force_domain(
-    N,
-    N,
-    N,
-    box,
-    type,
-    position_per_atom,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom,
-    nullptr);
+  const auto domain = input.domain();
   NEP_Expanded_Box ebox;
-  const bool small = get_nep_expanded_box(N, model_.paramb.rc_radial_max, box, ebox);
+  const bool small = get_nep_expanded_box(N, model_.paramb.rc_radial_max, input.box, ebox);
   if (small) {
     neighbor_manager_.invalidate();
-    model_.compute_small_box(domain, ebox, workspace_, temperature);
+    model_.compute_small_box(domain, ebox, workspace_, input.temperature);
   } else {
-    neighbor_manager_.update(N, box, position_per_atom);
-    model_.compute_large_box(domain, candidate_list(neighbor_manager_, N), workspace_, temperature);
+    neighbor_manager_.update(N, input.box, input.position);
+    compute_forces(domain, candidate_list(neighbor_manager_, N), {input.group, input.temperature});
   }
   report_neighbors(small, N);
   if (has_dftd3_) {

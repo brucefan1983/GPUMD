@@ -240,6 +240,7 @@ template <typename Intra>
 static __global__ void filter_ilp_neighbors(
   int n,
   size_t candidate_stride,
+  const int* global_id,
   Box box,
   const int* __restrict__ counts,
   const int* __restrict__ list,
@@ -299,7 +300,7 @@ static __global__ void filter_ilp_neighbors(
     if (normal_r2 < para.cutoff_sq[t][u] && normal_r2 != 0.0) {
       if (count == limit) {
         if (atomicCAS(&status->normal_limit, 0, limit) == 0) {
-          status->atom = i;
+          status->atom = global_id ? global_id[i] : i;
         }
         return;
       }
@@ -354,9 +355,15 @@ static __global__ void filter_ilp_neighbors(
 }
 
 static __device__ void find_reverse(
-  int n, int i, const int* counts, const int* list, int* reverse, ILP_Neighbor_Status* status)
+  int n,
+  int i,
+  const int* global_id,
+  const int* counts,
+  const int* list,
+  int* reverse,
+  ILP_Neighbor_Status* status)
 {
-  const int target = i;
+  const int target = global_id ? global_id[i] : i;
   for (int k = 0; k < counts[i]; ++k) {
     const int index = i + k * n;
     const int j = list[index];
@@ -374,7 +381,7 @@ static __device__ void find_reverse(
         }
         break;
       }
-      if (other < target) {
+      if ((global_id ? global_id[other] : other) < target) {
         lo = mid + 1;
       } else {
         hi = mid - 1;
@@ -390,6 +397,7 @@ static __device__ void find_reverse(
 static __global__ void build_reduce_neighbor_list(
   int owned,
   int n,
+  const int* global_id,
   const int* counts,
   const int* list,
   int* reverse,
@@ -404,8 +412,8 @@ static __global__ void build_reduce_neighbor_list(
   if (i >= owned || status->overflow() || status->normal_limit) {
     return;
   }
-  find_reverse(n, i, counts, list, reverse, status);
-  find_reverse(n, i, intra_counts, intra_list, nullptr, status);
+  find_reverse(n, i, global_id, counts, list, reverse, status);
+  find_reverse(n, i, global_id, intra_counts, intra_list, nullptr, status);
   for (int k = 0; k < normal_counts[i]; ++k) {
     const int index = i + k * n;
     const int j = normal_list[index];
@@ -440,6 +448,7 @@ static void filter_neighbors(
   filter_ilp_neighbors<<<(n - 1) / 128 + 1, 128, 0, domain.stream>>>(
     n,
     candidates.stride,
+    layers.global_id,
     domain.box,
     candidates.NN,
     candidates.NL,
@@ -460,12 +469,17 @@ static void filter_neighbors(
 }
 
 void ILP_Data::build_reverse(
-  const Force_Domain& domain, const int* intra_NN, const int* intra_NL, ILP_Neighbor_Status* status)
+  const Force_Domain& domain,
+  const int* global_id,
+  const int* intra_NN,
+  const int* intra_NL,
+  ILP_Neighbor_Status* status)
 {
   const int blocks = (domain.num_owned - 1) / 128 + 1;
   build_reduce_neighbor_list<<<blocks, 128, 0, domain.stream>>>(
     domain.num_owned,
     domain.num_centers,
+    global_id,
     NN.data(),
     NL.data(),
     reduce_NL.data(),
@@ -522,7 +536,7 @@ void ILP_Intra_Data::update(
     ILP_Intra_List intra = {
       intra_cutoff_sq, {NN.data(), NL.data(), int(NL.size() / n), &status.data()->intra}};
     filter_neighbors(ilp, domain, candidates, layers, intra, status.data());
-    ilp.build_reverse(domain, NN.data(), NL.data(), status.data());
+    ilp.build_reverse(domain, layers.global_id, NN.data(), NL.data(), status.data());
     ILP_Neighbor_Status result;
     status.copy_to_host_async(&result, domain.stream);
     CHECK(gpuStreamSynchronize(domain.stream));
@@ -577,7 +591,11 @@ void ILP_NEP::update_neighbors(
   for (int pass = 0; pass < 2; ++pass) {
     filter_neighbors(ilp_data_, domain, candidates, layers, intra, &status->ilp);
     ilp_data_.build_reverse(
-      domain, nep_data_.NN_angular.data(), nep_data_.NL_angular.data(), &status->ilp);
+      domain,
+      layers.global_id,
+      nep_data_.NN_angular.data(),
+      nep_data_.NL_angular.data(),
+      &status->ilp);
     ILP_NEP_Status result;
     neighbor_error_.copy_to_host_async(&result, domain.stream);
     CHECK(gpuStreamSynchronize(domain.stream));

@@ -14,8 +14,8 @@
 */
 
 #pragma once
-#include "force/classical.cuh"
 #include "force/nep/nep_neighbor.cuh"
+#include "force/potential.cuh"
 #include "ilp_neighbor.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
@@ -110,7 +110,7 @@ static_assert(
   (H_PAR_OFFSET * SIZEOF_INT) % alignof(uintptr_t) == 0,
   "H_PAR_OFFSET must preserve pointer alignment");
 
-class ILP_NEP : public Classical_Potential
+class ILP_NEP : public Potential
 {
 public:
   struct ParaMB {
@@ -150,12 +150,14 @@ public:
 
   ILP_NEP(FILE*, FILE*, int, int);
   virtual ~ILP_NEP(void);
+
+protected:
   void compute_forces(
     const Force_Domain& domain,
     const Candidate_List& candidates,
-    const std::vector<Group>& group) override;
+    const Force_Context& context) override;
 
-protected:
+  int neighbor_calls_ = 0;
   ILP_Para ilp_para_;
   ILP_Data ilp_data_;
 

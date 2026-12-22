@@ -76,7 +76,7 @@ static void upload_spline(GPU_Vector<double4>& device, const std::vector<double4
   device.copy_from_host(host.data());
 }
 
-ADP::ADP(const char* file_potential, const int number_of_atoms) : Classical_Potential("ADP")
+ADP::ADP(const char* file_potential, const int number_of_atoms) : Potential("ADP")
 {
   initialize(file_potential, number_of_atoms);
 }
@@ -137,7 +137,6 @@ void ADP::initialize(const char* filename, const int number_of_atoms)
   upload_spline(data_.phi_r, phi_r);
   upload_spline(data_.u_r, u_r);
   upload_spline(data_.w_r, w_r);
-  neighbor_manager_.initialize_auto(rc, number_of_atoms);
   ensure_capacity(number_of_atoms);
 }
 
@@ -547,7 +546,7 @@ static __global__ void find_force_adp_step2(
 }
 
 void ADP::compute_forces(
-  const Force_Domain& domain, const Candidate_List& candidates, const std::vector<Group>&)
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
 {
   ensure_capacity(domain.num_centers);
   const size_t slots = domain.num_centers * candidates.max_neighbors;

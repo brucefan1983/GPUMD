@@ -57,7 +57,7 @@ static inline bool check_sublayer(const char* element)
 }
 
 ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
-  : Classical_Potential("ILP-NEP", false)
+  : Potential("ILP-NEP", false)
 {
   // read ILP elements
   printf("Use %d-element ILP potential with elements:\n", num_types);
@@ -1859,8 +1859,9 @@ static __global__ void gpu_find_force_many_body_nep(
 }
 
 void ILP_NEP::compute_forces(
-  const Force_Domain& domain, const Candidate_List& candidates, const std::vector<Group>& group)
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context& context)
 {
+  const auto& group = context.group;
   if (static_cast<size_t>(domain.num_centers) != ilp_data_.NN.size()) {
     resize_workspace(domain.num_centers);
   }
@@ -1883,7 +1884,8 @@ void ILP_NEP::compute_forces(
   int* g_type_map = type_map_.data();
   const int total_types = type_map_cpu_.size() / num_nep_;
 
-  update_neighbors(domain, candidates, {group_label_ilp, group_sublabel_ilp}, group_label_nep);
+  update_neighbors(
+    domain, candidates, {group_label_ilp, group_sublabel_ilp, context.global_id}, group_label_nep);
   const double* x = domain.position;
   const double* y = x + domain.position_stride;
   const double* z = y + domain.position_stride;
@@ -1898,8 +1900,9 @@ void ILP_NEP::compute_forces(
   const int grid_size_nep = (domain.num_centers - 1) / BLOCK_SIZE_NEP + 1;
   const int owned_grid_size_nep = (domain.num_owned - 1) / BLOCK_SIZE_NEP + 1;
 
-  static int num_calls_n = 0;
-  if (num_calls_n++ % 1000 == 0) {
+  if (
+    !context.global_id && !domain.stream && domain.num_owned == domain.num_local &&
+    neighbor_calls_++ % 1000 == 0) {
     nep_data_.NN_radial.copy_to_host(nep_data_.cpu_NN_radial.data());
     nep_data_.NN_angular.copy_to_host(nep_data_.cpu_NN_angular.data());
     int radial_actual = 0;
@@ -1913,7 +1916,7 @@ void ILP_NEP::compute_forces(
       }
     }
     std::ofstream output_file("neighbor.out", std::ios_base::app);
-    output_file << "Neighbor info at step " << num_calls_n - 1 << ": "
+    output_file << "Neighbor info at step " << neighbor_calls_ - 1 << ": "
                 << "radial(max=" << max_MN_radial_ << ",actual=" << radial_actual
                 << "), angular(max=" << max_MN_angular_ << ",actual=" << angular_actual << ")."
                 << std::endl;

@@ -87,14 +87,15 @@ void Potential_Evaluator::compute(
 {
   compute_single_potential(
     potential,
-    box,
-    positions,
-    atom,
-    group,
-    potential_per_atom_,
-    force_per_atom_,
-    virial_per_atom_,
-    temperature);
+    {atom.number_of_atoms,
+     box,
+     atom.type,
+     positions,
+     potential_per_atom_,
+     force_per_atom_,
+     virial_per_atom_,
+     group,
+     temperature});
 }
 
 void Potential_Evaluator::find_thermo(
