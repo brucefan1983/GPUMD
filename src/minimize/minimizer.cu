@@ -59,7 +59,7 @@ __global__ void reduce_properties(
   if (!t)
     totals[column] = sums[0];
 }
-}
+} // namespace
 
 void Minimizer::initialize_reduction(MultiGPU* multi, int width, bool pinned)
 {

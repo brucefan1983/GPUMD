@@ -50,7 +50,7 @@ __global__ void update_positions(
     trial[i] = position[i] + change;
   }
 }
-}
+} // namespace
 
 void Minimizer_SD::compute(
   Force& force,

@@ -95,7 +95,7 @@ __global__ void move_atoms(
     }
   }
 }
-}
+} // namespace
 
 void Minimizer_FIRE::Step::adapt(bool reset, bool cell)
 {
