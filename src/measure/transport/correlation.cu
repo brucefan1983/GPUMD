@@ -45,19 +45,26 @@ correlate(Correlation_Series series, int step, bool displacement, const double* 
   const size_t current = static_cast<size_t>(step) * series.count;
   const size_t other = static_cast<size_t>(frame) * series.count;
   double x = 0.0, y = 0.0, z = 0.0;
-  for (int i = tid; i < series.count; i += 128) {
-    if (displacement) {
+  if (displacement) {
+    for (int i = tid; i < series.count; i += 128) {
       const double dx = series.x[current + i] - series.x[other + i];
       const double dy = series.y[current + i] - series.y[other + i];
       const double dz = series.z[current + i] - series.z[other + i];
       x += dx * dx;
       y += dy * dy;
       z += dz * dz;
-    } else {
-      const double weight = mass ? mass[i] : 1.0;
-      x += weight * series.x[current + i] * series.x[other + i];
-      y += weight * series.y[current + i] * series.y[other + i];
-      z += weight * series.z[current + i] * series.z[other + i];
+    }
+  } else if (mass) {
+    for (int i = tid; i < series.count; i += 128) {
+      x += mass[i] * series.x[current + i] * series.x[other + i];
+      y += mass[i] * series.y[current + i] * series.y[other + i];
+      z += mass[i] * series.z[current + i] * series.z[other + i];
+    }
+  } else {
+    for (int i = tid; i < series.count; i += 128) {
+      x += series.x[current + i] * series.x[other + i];
+      y += series.y[current + i] * series.y[other + i];
+      z += series.z[current + i] * series.z[other + i];
     }
   }
 
