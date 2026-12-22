@@ -252,7 +252,7 @@ const char* phase_name(const PRD_Phase phase)
   return "correlation";
 }
 
-class PRD_Driver
+class PRD_Driver : private Replica_Runtime::Slot_Initializer
 {
 public:
   PRD_Driver(
@@ -261,7 +261,7 @@ public:
     Atom& source_atom,
     Box& source_box,
     std::vector<Group>& source_group);
-  ~PRD_Driver();
+  ~PRD_Driver() override;
 
   void run();
 
@@ -296,7 +296,7 @@ private:
   std::mt19937 dephase_rng_;
 
   void validate_input();
-  void initialize_slot(Replica_Slot& slot);
+  void initialize_slot(Replica_Slot& slot) override;
   void initialize_runtime();
   void initialize_basin();
   void open_output();
@@ -305,6 +305,7 @@ private:
   std::vector<int> all_replicas() const;
   void save_hot(const std::vector<int>& replica_ids);
   void restore_hot(const std::vector<int>& replica_ids);
+  void quench_slot(int replica_id);
   void quench(const std::vector<int>& replica_ids);
   std::vector<int> detect_events(const std::vector<int>& replica_ids);
   void broadcast_basin(int replica_id);
@@ -482,9 +483,7 @@ void PRD_Driver::initialize_slot(Replica_Slot& slot)
 
 void PRD_Driver::initialize_runtime()
 {
-  runtime_.initialize(config_.replicas, config_.replicas_per_gpu, [this](Replica_Slot& slot) {
-    initialize_slot(slot);
-  });
+  runtime_.initialize(config_.replicas, config_.replicas_per_gpu, *this);
   runtime_.start_workers();
 }
 
@@ -541,19 +540,21 @@ void PRD_Driver::restore_hot(const std::vector<int>& replica_ids)
   runtime_.compute_forces_selected(replica_ids);
 }
 
+void PRD_Driver::quench_slot(const int replica_id)
+{
+  Replica_Slot& slot = *runtime_.slots()[replica_id];
+  CHECK(gpuSetDevice(slot.device_id));
+  PRD_Slot_Data& data = *slot_data_[replica_id];
+  data.quench_result =
+    data.minimizer.compute(runtime_.force(slot), slot.box, slot.atom, slot.stream.get(), false);
+}
+
 void PRD_Driver::quench(const std::vector<int>& replica_ids)
 {
   std::vector<std::thread> threads;
   threads.reserve(replica_ids.size());
-  for (const int replica_id : replica_ids) {
-    threads.emplace_back([this, replica_id] {
-      Replica_Slot& slot = *runtime_.slots()[replica_id];
-      CHECK(gpuSetDevice(slot.device_id));
-      PRD_Slot_Data& data = *slot_data_[replica_id];
-      data.quench_result =
-        data.minimizer.compute(runtime_.force(slot), slot.box, slot.atom, slot.stream.get(), false);
-    });
-  }
+  for (const int replica_id : replica_ids)
+    threads.emplace_back(&PRD_Driver::quench_slot, this, replica_id);
   for (std::thread& thread : threads)
     thread.join();
 

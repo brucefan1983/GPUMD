@@ -33,6 +33,7 @@ public:
     int charge_mode = 0;
     float rc_radial = 0.0f;  // radial cutoff
     float rc_angular = 0.0f; // angular cutoff
+    int smooth_cutoff = 1;
     int basis_size_radial = 0;
     int basis_size_angular = 0;
     int n_max_radial = 0;  // n_radial = 0, 1, 2, ..., n_max_radial

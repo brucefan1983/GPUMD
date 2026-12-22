@@ -21,6 +21,7 @@ Major contributors:
 #pragma once
 #include "utilities/gpu_macro.cuh"
 #include <cmath>
+#include <vector>
 
 struct Spin_Wall {
   double threshold = 0.0;
@@ -38,6 +39,14 @@ struct Spin_Walls {
            side[low].threshold < side[high].threshold;
   }
 };
+
+static inline bool has_spin_wall(const std::vector<Spin_Walls>& walls)
+{
+  for (const auto& wall : walls)
+    if (wall.enabled())
+      return true;
+  return false;
+}
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__

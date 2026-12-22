@@ -40,8 +40,6 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include <algorithm>
-#include <cctype>
 #include <cstddef>
 #include <iostream>
 #include <string>
@@ -1303,9 +1301,7 @@ void DFTD3::initialize(
   rc_radial = rc_potential;
   rc_angular = rc_coordination_number;
 
-  std::transform(functional.begin(), functional.end(), functional.begin(), [](unsigned char c) {
-    return std::tolower(c);
-  });
+  convert_to_lowercase(functional);
 
   if (damping != "bj" && damping != "zero") {
     PRINT_INPUT_ERROR("dftd3 damping must be bj or zero.");

@@ -143,8 +143,7 @@ bool XYZ_Reader::read(XYZ_Record& record)
   record.comment_line_number = ++line_;
   record.tokens = get_tokens_without_unwanted_spaces(record.comment);
   for (auto& token : record.tokens) {
-    std::transform(
-      token.begin(), token.end(), token.begin(), [](unsigned char c) { return std::tolower(c); });
+    convert_to_lowercase(token);
   }
   if (record.tokens.empty()) {
     PRINT_INPUT_ERROR("The second line for each frame should not be empty.");

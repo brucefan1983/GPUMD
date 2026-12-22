@@ -223,26 +223,24 @@ void read_library(
     }
     auto& element = elements[i];
     auto& pair = pairs[i * n + i];
-    const auto number = [&](int k, const char* field) {
-      return real(tokens[offset + k], filename, names[i] + " " + field);
-    };
-    const auto whole = [&](int k, const char* field) {
-      return integer(tokens[offset + k], filename, names[i] + " " + field);
-    };
-    pair.lattice = unquote(tokens[offset + 1]);
+    const auto row = tokens.begin() + offset;
+    const auto prefix = names[i] + " ";
+    pair.lattice = unquote(row[1]);
     const auto& geometry = lattice(pair.lattice, filename);
-    if (number(2, "coordination") <= 0.0 || number(4, "mass") <= 0.0) {
+    if (
+      real(row[2], filename, prefix + "coordination") <= 0.0 ||
+      real(row[4], filename, prefix + "mass") <= 0.0) {
       input_error(filename, "coordination and mass must be positive for " + names[i]);
     }
-    atomic_numbers[i] = whole(3, "atomic number");
+    atomic_numbers[i] = integer(row[3], filename, prefix + "atomic number");
     if (atomic_numbers[i] < 0 || atomic_numbers[i] > 118) {
       input_error(filename, "invalid atomic number for " + names[i]);
     }
-    pair.alpha = number(5, "alpha");
+    pair.alpha = real(row[5], filename, prefix + "alpha");
     for (int rank = 0; rank < 4; ++rank) {
-      element.beta[rank] = number(6 + rank, "beta");
+      element.beta[rank] = real(row[6 + rank], filename, prefix + "beta");
     }
-    pair.re = number(10, "lattice constant");
+    pair.re = real(row[10], filename, prefix + "lattice constant");
     if (pair.lattice == "fcc") {
       pair.re /= sqrt(2.0);
     } else if (pair.lattice == "bcc") {
@@ -250,16 +248,16 @@ void read_library(
     } else if (pair.lattice == "dia" || pair.lattice == "dia3") {
       pair.re *= sqrt(3.0) / 4.0;
     }
-    pair.cohesive = number(11, "cohesive energy");
-    element.embedding_scale = number(12, "embedding prefactor");
-    if (number(13, "t0") != 1.0) {
+    pair.cohesive = real(row[11], filename, prefix + "cohesive energy");
+    element.embedding_scale = real(row[12], filename, prefix + "embedding prefactor");
+    if (real(row[13], filename, prefix + "t0") != 1.0) {
       input_error(filename, "t0 must be 1 for " + names[i]);
     }
     for (int rank = 0; rank < 3; ++rank) {
-      element.t[rank] = number(14 + rank, "angular weight");
+      element.t[rank] = real(row[14 + rank], filename, prefix + "angular weight");
     }
-    element.density_scale = number(17, "density scale");
-    element.density_function = whole(18, "ibar");
+    element.density_scale = real(row[17], filename, prefix + "density scale");
+    element.density_function = integer(row[18], filename, prefix + "ibar");
     if (
       element.density_function != -5 && element.density_function != 0 &&
       element.density_function != 1 && element.density_function != 3 &&
@@ -271,6 +269,24 @@ void read_library(
       input_error(filename, "density scale must be positive for " + names[i]);
     }
   }
+}
+
+void check_index_count(
+  size_t count, size_t opening, size_t expected, const std::string& file, const std::string& line)
+{
+  if (count != expected || (opening != std::string::npos) != (expected != 0)) {
+    input_error(file, "wrong number of indices in '" + line + "'");
+  }
+}
+
+int read_option(
+  const std::string& value, const std::string& file, const std::string& key, int maximum)
+{
+  const int choice = integer(value, file, key);
+  if (choice < 0 || choice > maximum) {
+    input_error(file, "invalid value for " + key);
+  }
+  return choice;
 }
 
 int read_overrides(
@@ -307,56 +323,43 @@ int read_overrides(
           indices.push_back(index - 1);
         }
       }
-      const auto count = [&](size_t expected) {
-        if (indices.size() != expected || (opening != std::string::npos) != (expected != 0)) {
-          input_error(file, "wrong number of indices in '" + line + "'");
-        }
-      };
-      const auto scalar = [&] { return real(value, file, key); };
-      const auto option = [&](int maximum) {
-        const int choice = integer(value, file, key);
-        if (choice < 0 || choice > maximum) {
-          input_error(file, "invalid value for " + key);
-        }
-        return choice;
-      };
       if (key == "rc" || key == "delr" || key == "gsmooth_factor") {
-        count(0);
+        check_index_count(indices.size(), opening, 0, file, line);
         double& field = key == "rc"
                           ? settings.cutoff
                           : (key == "delr" ? settings.smoothing_width : settings.gamma_smoothing);
-        field = scalar();
+        field = real(value, file, key);
       } else if (
         key == "augt1" || key == "ialloy" || key == "erose_form" || key == "mixture_ref_t" ||
         key == "bkgd_dyn" || key == "emb_lin_neg") {
-        count(0);
+        check_index_count(indices.size(), opening, 0, file, line);
         if (key == "ialloy") {
-          settings.alloy_rule = option(2);
+          settings.alloy_rule = read_option(value, file, key, 2);
         } else if (key == "erose_form") {
-          rose_form = option(2);
+          rose_form = read_option(value, file, key, 2);
         } else if (key == "augt1") {
-          augment_first_weight = option(1);
+          augment_first_weight = read_option(value, file, key, 1);
         } else if (key == "mixture_ref_t") {
-          settings.mixed_reference = option(1);
+          settings.mixed_reference = read_option(value, file, key, 1);
         } else if (key == "bkgd_dyn") {
-          settings.dynamic_background = option(1);
+          settings.dynamic_background = read_option(value, file, key, 1);
         } else {
-          settings.linear_negative_embedding = option(1);
+          settings.linear_negative_embedding = read_option(value, file, key, 1);
         }
       } else if (key == "rho0") {
-        count(1);
-        model.elements[indices[0]].density_scale = scalar();
+        check_index_count(indices.size(), opening, 1, file, line);
+        model.elements[indices[0]].density_scale = real(value, file, key);
       } else if (key == "Cmin" || key == "Cmax") {
-        count(3);
+        check_index_count(indices.size(), opening, 3, file, line);
         const auto a = std::min(indices[0], indices[1]);
         const auto b = std::max(indices[0], indices[1]);
         auto& screen = screening[(a * n + b) * n + indices[2]];
         double& field = key == "Cmin" ? screen.minimum : screen.maximum;
-        field = scalar();
+        field = real(value, file, key);
       } else if (
         key == "Ec" || key == "delta" || key == "re" || key == "alpha" || key == "attrac" ||
         key == "repuls" || key == "nn2" || key == "zbl" || key == "lattce" || key == "theta") {
-        count(2);
+        check_index_count(indices.size(), opening, 2, file, line);
         const auto a = std::min(indices[0], indices[1]);
         const auto b = std::max(indices[0], indices[1]);
         auto& pair = pairs[a * n + b];
@@ -364,27 +367,27 @@ int read_overrides(
           lattice(value, file);
           pair.lattice = value;
         } else if (key == "nn2") {
-          pair.second_neighbors = option(1);
+          pair.second_neighbors = read_option(value, file, key, 1);
         } else if (key == "zbl") {
-          pair.zbl = option(1);
+          pair.zbl = read_option(value, file, key, 1);
         } else if (key == "theta") {
-          const double degrees = scalar();
+          const double degrees = real(value, file, key);
           if (degrees <= 0.0 || degrees > 180.0) {
             input_error(file, "theta must be in (0, 180] degrees");
           }
           pair.half_angle = degrees * (1.5707963267948966 / 180.0);
         } else if (key == "Ec") {
-          pair.cohesive = scalar();
+          pair.cohesive = real(value, file, key);
         } else if (key == "delta") {
-          pair.delta = scalar();
+          pair.delta = real(value, file, key);
         } else if (key == "re") {
-          pair.re = scalar();
+          pair.re = real(value, file, key);
         } else if (key == "alpha") {
-          pair.alpha = scalar();
+          pair.alpha = real(value, file, key);
         } else if (key == "attrac") {
-          pair.attraction = scalar();
+          pair.attraction = real(value, file, key);
         } else {
-          pair.repulsion = scalar();
+          pair.repulsion = real(value, file, key);
         }
       } else {
         input_error(file, "unsupported parameter '" + key + "'");

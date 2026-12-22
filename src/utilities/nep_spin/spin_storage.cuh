@@ -46,28 +46,44 @@ struct ProjectionView {
   }
 
   // Paired rows share one adjoint input between the center and neighbor couplings.
-  template <bool CandidateWeights, class Consume>
-  __device__ __forceinline__ int
-  for_each_pair(int m, int c, int channels, const float* weights, Consume consume) const
+  template <bool CandidateWeights, class Real>
+  __device__ __forceinline__ void add_pair(
+    int index,
+    int c,
+    int channels,
+    const float* weights,
+    const Real* pull,
+    Real& local,
+    Real& neighbor) const
   {
-    auto visit = [&](int index) {
-      const ProjectionTerm entry = terms[index];
-      float center = entry.weight;
-      float neighbor = neighbor_weights[index];
-      if (CandidateWeights) {
-        center *= weights[paths[2 * index] * channels + c];
-        neighbor *= weights[paths[2 * index + 1] * channels + c];
-      }
-      consume(entry.input, center, neighbor);
-    };
+    const ProjectionTerm entry = terms[index];
+    float center_weight = entry.weight;
+    float neighbor_weight = neighbor_weights[index];
+    if (CandidateWeights) {
+      center_weight *= weights[paths[2 * index] * channels + c];
+      neighbor_weight *= weights[paths[2 * index + 1] * channels + c];
+    }
+    const Real adjoint = pull[entry.input];
+    local += adjoint * center_weight;
+    neighbor += adjoint * neighbor_weight;
+  }
+
+  template <bool CandidateWeights, class Real>
+  __device__ __forceinline__ int project_pair(
+    int m, int c, int channels, const float* weights, const Real* pull, Real& local, Real& neighbor)
+    const
+  {
     if (rows) {
       const ProjectionRow row = rows[m];
-      for (int j = 0; j < row.count; ++j)
-        visit(term_index<CandidateWeights>(row.begin, j, c, channels));
+      for (int j = 0; j < row.count; ++j) {
+        const int index = term_index<CandidateWeights>(row.begin, j, c, channels);
+        add_pair<CandidateWeights>(index, c, channels, weights, pull, local, neighbor);
+      }
       return row.output;
     }
     constexpr int width = SpinProjection::width;
-    visit(CandidateWeights ? m : (m / width * channels + c) * width + m % width);
+    const int index = CandidateWeights ? m : (m / width * channels + c) * width + m % width;
+    add_pair<CandidateWeights>(index, c, channels, weights, pull, local, neighbor);
     return m;
   }
 };
@@ -84,11 +100,15 @@ struct ProjectionStorage {
   {
     SpinProjection projection(layout, weights, transpose, paired);
     has_pairs = paired;
-    single_term_rows =
-      paired &&
-      std::all_of(projection.rows.begin(), projection.rows.end(), [](const ProjectionRow& row) {
-        return row.count == 1;
-      });
+    single_term_rows = paired;
+    if (paired) {
+      for (const auto& row : projection.rows) {
+        if (row.count != 1) {
+          single_term_rows = false;
+          break;
+        }
+      }
+    }
     if (!single_term_rows) {
       rows.resize(projection.rows.size());
       rows.copy_from_host(projection.rows.data());

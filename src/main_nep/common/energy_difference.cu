@@ -47,13 +47,6 @@ static bool is_valid_structure_name(const std::string& name)
          name.find_first_of("*/=\"'{} \t") == std::string::npos;
 }
 
-static std::string to_lowercase(std::string text)
-{
-  std::transform(
-    text.begin(), text.end(), text.begin(), [](unsigned char c) { return std::tolower(c); });
-  return text;
-}
-
 [[noreturn]] static void print_ediff_in_error(const int line_number, const std::string& text)
 {
   const std::string message = "ediff.in line " + std::to_string(line_number) + ": " + text;
@@ -114,7 +107,7 @@ EnergyDifference::parse_line(const std::vector<std::string>& tokens, const int l
     energy_diff_term.coefficient = sign;
     const size_t star = term.find('*');
     if (star == std::string::npos) {
-      energy_diff_term.name = to_lowercase(term);
+      energy_diff_term.name = term;
     } else {
       const std::string coefficient = term.substr(0, star);
       double value;
@@ -122,8 +115,9 @@ EnergyDifference::parse_line(const std::vector<std::string>& tokens, const int l
         print_ediff_in_error(line_number, "invalid coefficient '" + coefficient + "'.");
       }
       energy_diff_term.coefficient *= value;
-      energy_diff_term.name = to_lowercase(term.substr(star + 1));
+      energy_diff_term.name = term.substr(star + 1);
     }
+    convert_to_lowercase(energy_diff_term.name);
     if (energy_diff_term.name.empty()) {
       print_ediff_in_error(line_number, "expected a structure name in '" + term + "'.");
     }
@@ -217,6 +211,15 @@ get_name_to_index(const std::vector<Structure>& structures, const char* xyz_file
   return name_to_index;
 }
 
+static int find_root(std::vector<int>& parent, int n)
+{
+  while (parent[n] != n) {
+    parent[n] = parent[parent[n]];
+    n = parent[n];
+  }
+  return n;
+}
+
 // Returns the groups of structures that linked_indices, the structures of each combination, link
 // directly or through other combinations, each group in the order of the structures.
 static std::vector<std::vector<int>>
@@ -224,22 +227,15 @@ find_groups(const std::vector<std::vector<int>>& linked_indices, const int n_tot
 {
   std::vector<int> parent(n_total);
   std::iota(parent.begin(), parent.end(), 0);
-  auto find_root = [&parent](int n) {
-    while (parent[n] != n) {
-      parent[n] = parent[parent[n]];
-      n = parent[n];
-    }
-    return n;
-  };
   for (const auto& indices : linked_indices) {
     for (const int index : indices) {
-      parent[find_root(index)] = find_root(indices[0]);
+      parent[find_root(parent, index)] = find_root(parent, indices[0]);
     }
   }
   std::vector<std::vector<int>> groups;
   std::vector<int> root_to_group(n_total, -1);
   for (int n = 0; n < n_total; ++n) {
-    const int root = find_root(n);
+    const int root = find_root(parent, n);
     if (root_to_group[root] < 0) {
       root_to_group[root] = groups.size();
       groups.emplace_back();
@@ -247,6 +243,11 @@ find_groups(const std::vector<std::vector<int>>& linked_indices, const int n_tot
     groups[root_to_group[root]].push_back(n);
   }
   return groups;
+}
+
+static bool smaller_batch(const std::vector<int>& a, const std::vector<int>& b)
+{
+  return a.size() < b.size();
 }
 
 /*----------------------------------------------------------------------------80
@@ -263,45 +264,42 @@ static std::vector<int> place_groups_in_batches(
   int& num_batches)
 {
   const int n_total = structures.size();
-  std::vector<double> group_energy(groups.size(), 0.0);
-  for (int g = 0; g < (int)groups.size(); ++g) {
-    for (const int n : groups[g]) {
-      group_energy[g] += structures[n].energy;
+  struct Group {
+    int index;
+    size_t size;
+    double energy;
+
+    bool operator<(const Group& other) const
+    {
+      return size != other.size ? size > other.size : energy < other.energy;
     }
-    group_energy[g] /= groups[g].size();
+  };
+
+  std::vector<Group> group_order;
+  group_order.reserve(groups.size());
+  for (int g = 0; g < (int)groups.size(); ++g) {
+    double energy = 0.0;
+    for (const int n : groups[g]) {
+      energy += structures[n].energy;
+    }
+    group_order.push_back({g, groups[g].size(), energy / groups[g].size()});
   }
-  std::vector<int> group_order(groups.size());
-  std::iota(group_order.begin(), group_order.end(), 0);
-  std::stable_sort(
-    group_order.begin(), group_order.end(), [&groups, &group_energy](int g1, int g2) {
-      if (groups[g1].size() != groups[g2].size()) {
-        return groups[g1].size() > groups[g2].size();
-      }
-      return group_energy[g1] < group_energy[g2];
-    });
+  std::stable_sort(group_order.begin(), group_order.end());
 
   std::vector<std::vector<int>> batches(num_batches);
-  for (const int g : group_order) {
-    auto smallest = std::min_element(
-      batches.begin(), batches.end(), [](const std::vector<int>& b1, const std::vector<int>& b2) {
-        return b1.size() < b2.size();
-      });
-    smallest->insert(smallest->end(), groups[g].begin(), groups[g].end());
+  for (const auto& group : group_order) {
+    auto smallest = std::min_element(batches.begin(), batches.end(), smaller_batch);
+    const auto& indices = groups[group.index];
+    smallest->insert(smallest->end(), indices.begin(), indices.end());
   }
-  batches.erase(
-    std::remove_if(
-      batches.begin(), batches.end(), [](const std::vector<int>& batch) { return batch.empty(); }),
-    batches.end());
+  while (!batches.empty() && batches.back().empty()) {
+    batches.pop_back();
+  }
   if ((int)batches.size() < num_batches) {
     num_batches = batches.size();
     printf("Number of batches reduced to %d, since ediff.in links structures.\n", num_batches);
   }
-  const int largest_batch =
-    std::max_element(
-      batches.begin(),
-      batches.end(),
-      [](const std::vector<int>& b1, const std::vector<int>& b2) { return b1.size() < b2.size(); })
-      ->size();
+  const int largest_batch = std::max_element(batches.begin(), batches.end(), smaller_batch)->size();
   if (largest_batch > batch_size) {
     printf(
       "Warning: the structures that ediff.in links make a batch of %d structures, which exceeds "
@@ -407,10 +405,13 @@ std::vector<EnergyDifference::Combination> EnergyDifference::resolve(
   std::vector<Combination> combinations;
   for (int k = 0; k < (int)entries.size(); ++k) {
     const Entry& entry = entries[k];
-    const bool is_resolved =
-      std::all_of(entry.terms.begin(), entry.terms.end(), [&](const Term& term) {
-        return name_to_index.count(term.name) > 0;
-      });
+    bool is_resolved = true;
+    for (const auto& term : entry.terms) {
+      if (!name_to_index.count(term.name)) {
+        is_resolved = false;
+        break;
+      }
+    }
     if (!is_resolved) {
       continue;
     }
@@ -491,10 +492,13 @@ double EnergyDifference::get_rmse(
   const int batch_id,
   const int device_id)
 {
-  const bool is_any_in_batch = std::any_of(
-    combinations.begin(), combinations.end(), [batch_id](const Combination& combination) {
-      return combination.batch == batch_id;
-    });
+  bool is_any_in_batch = false;
+  for (const auto& combination : combinations) {
+    if (combination.batch == batch_id) {
+      is_any_in_batch = true;
+      break;
+    }
+  }
   if (!is_any_in_batch) {
     return 0.0;
   }
@@ -521,6 +525,8 @@ double EnergyDifference::get_rmse(
   return sqrt(sum_sq / num_combinations);
 }
 
+static bool is_space(char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; }
+
 /*----------------------------------------------------------------------------80
 Scans the key=value fields of an extended XYZ comment line. A value that begins with a double
 quote, a single quote, a brace or a bracket extends to the matching closing character, and a
@@ -533,32 +539,30 @@ std::string EnergyDifference::read_structure_name(
   const std::string opening_delimiters = "\"'{[";
   const std::string closing_delimiters = "\"'}]";
   const size_t length = comment_line.size();
-  auto is_space = [&comment_line](size_t n) {
-    return std::isspace(static_cast<unsigned char>(comment_line[n])) != 0;
-  };
   std::string structure_name;
   bool has_name = false;
   size_t n = 0;
   while (true) {
-    while (n < length && is_space(n)) {
+    while (n < length && is_space(comment_line[n])) {
       ++n;
     }
     if (n == length) {
       break;
     }
     const size_t key_start = n;
-    while (n < length && comment_line[n] != '=' && !is_space(n)) {
+    while (n < length && comment_line[n] != '=' && !is_space(comment_line[n])) {
       ++n;
     }
-    const std::string key = to_lowercase(comment_line.substr(key_start, n - key_start));
-    while (n < length && is_space(n)) {
+    std::string key = comment_line.substr(key_start, n - key_start);
+    convert_to_lowercase(key);
+    while (n < length && is_space(comment_line[n])) {
       ++n;
     }
     if (n == length || comment_line[n] != '=') {
       continue;
     }
     ++n;
-    while (n < length && is_space(n)) {
+    while (n < length && is_space(comment_line[n])) {
       ++n;
     }
     const size_t value_start = n;
@@ -574,7 +578,7 @@ std::string EnergyDifference::read_structure_name(
         }
       }
     } else {
-      while (n < length && !is_space(n)) {
+      while (n < length && !is_space(comment_line[n])) {
         ++n;
       }
     }
@@ -588,7 +592,8 @@ std::string EnergyDifference::read_structure_name(
       PRINT_INPUT_ERROR(
         (location + ": the value of name= opens a quote that the line does not close.").c_str());
     }
-    const std::string value = to_lowercase(comment_line.substr(value_start, n - value_start));
+    std::string value = comment_line.substr(value_start, n - value_start);
+    convert_to_lowercase(value);
     const std::string name =
       (kind != std::string::npos) ? value.substr(1, value.size() - 2) : value;
     if (name.find_first_of(" \t") != std::string::npos) {

@@ -109,6 +109,14 @@ where `T` is the number of elements.
 
 For types `i` and `j`, the pair cutoffs are `(ri + rj) / 2` and `(ai + aj) / 2`. The final two integers are the largest radial and angular neighbor counts encountered during training. Cutoff distances are in angstroms.
 
+### 3.3.1 `smooth_cutoff` (optional)
+
+```text
+smooth_cutoff <order>
+```
+
+Optional integer in `[1, 4]` selecting the continuity order `p` of the radial, angular, and piecewise ZBL cutoff envelope (`1` = default `C^1` cosine, `2` = `C^2` quintic smoothstep, `3` = `C^3` septic smoothstep, `4` = `C^4` nonic smoothstep). Supported by non-spin NEP-family models (`nep_spin` rejects `smooth_cutoff > 1`). Omitted when `order = 1`.
+
 ### 3.4 `n_max`
 
 ```text

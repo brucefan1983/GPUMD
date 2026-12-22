@@ -135,7 +135,7 @@ find_radial_basis(const float rc, const int basis_size, const float r, float* fn
 {
   const float rcinv = 1.0f / rc;
   float fc = 0.0f;
-  find_fc(rc, rcinv, r, fc);
+  find_fc(rc, rcinv, r, fc, 1);
   find_fn(basis_size, rcinv, r, fc, fn);
 }
 
@@ -1021,19 +1021,17 @@ void make_block(
   }
 
   std::fill_n(block, orbitals_per_atom * orbitals_per_atom, 0.0);
-  auto at = [block, orbitals_per_atom](const int row, const int col) -> double& {
-    return block[orbitals_per_atom * row + col];
-  };
+  const int stride = orbitals_per_atom;
   const double u[3] = {l, m, n};
-  at(0, 0) = h[0];
+  block[0] = h[0];
   for (int a = 0; a < 3; ++a) {
-    at(0, a + 1) = -u[a] * h[1];
-    at(a + 1, 0) = +u[a] * h[2];
+    block[a + 1] = -u[a] * h[1];
+    block[(a + 1) * stride] = +u[a] * h[2];
   }
   const double delta_pp = h[3] - h[4];
   for (int a = 0; a < 3; ++a) {
     for (int b = 0; b < 3; ++b) {
-      at(a + 1, b + 1) = (a == b ? h[4] : 0.0) + u[a] * u[b] * delta_pp;
+      block[(a + 1) * stride + b + 1] = (a == b ? h[4] : 0.0) + u[a] * u[b] * delta_pp;
     }
   }
 
@@ -1041,15 +1039,15 @@ void make_block(
   if (has_d) {
     q = make_d_sigma_vector(l, m, n);
     for (int A = 0; A < 5; ++A) {
-      at(0, A + 4) = h[5] * q[A];
-      at(A + 4, 0) = h[6] * q[A];
+      block[A + 4] = h[5] * q[A];
+      block[(A + 4) * stride] = h[6] * q[A];
     }
     const auto bpi = make_pd_pi_matrix(l, m, n, q);
     for (int a = 0; a < 3; ++a) {
       for (int A = 0; A < 5; ++A) {
         const double bsigma = u[a] * q[A];
-        at(a + 1, A + 4) = -(h[7] * bsigma + h[8] * bpi[5 * a + A]);
-        at(A + 4, a + 1) = +(h[9] * bsigma + h[10] * bpi[5 * a + A]);
+        block[(a + 1) * stride + A + 4] = -(h[7] * bsigma + h[8] * bpi[5 * a + A]);
+        block[(A + 4) * stride + a + 1] = +(h[9] * bsigma + h[10] * bpi[5 * a + A]);
       }
     }
     for (int A = 0; A < 5; ++A) {
@@ -1060,26 +1058,26 @@ void make_block(
           pi += bpi[5 * alpha + A] * bpi[5 * alpha + B];
         }
         const double delta = (A == B ? 1.0 : 0.0) - sigma - pi;
-        at(A + 4, B + 4) = h[11] * sigma + h[12] * pi + h[13] * delta;
+        block[(A + 4) * stride + B + 4] = h[11] * sigma + h[12] * pi + h[13] * delta;
       }
     }
   }
 
   if (has_sstar) {
     const int sstar = orbitals_per_atom - 1;
-    at(0, sstar) = h[sstar_offset];
-    at(sstar, 0) = h[sstar_offset + 1];
+    block[sstar] = h[sstar_offset];
+    block[sstar * stride] = h[sstar_offset + 1];
     for (int a = 0; a < 3; ++a) {
-      at(sstar, a + 1) = -u[a] * h[sstar_offset + 2];
-      at(a + 1, sstar) = +u[a] * h[sstar_offset + 3];
+      block[sstar * stride + a + 1] = -u[a] * h[sstar_offset + 2];
+      block[(a + 1) * stride + sstar] = +u[a] * h[sstar_offset + 3];
     }
     if (has_d) {
       for (int A = 0; A < 5; ++A) {
-        at(sstar, A + 4) = h[sstar_offset + 4] * q[A];
-        at(A + 4, sstar) = h[sstar_offset + 5] * q[A];
+        block[sstar * stride + A + 4] = h[sstar_offset + 4] * q[A];
+        block[(A + 4) * stride + sstar] = h[sstar_offset + 5] * q[A];
       }
     }
-    at(sstar, sstar) = h[outputs - 1];
+    block[sstar * stride + sstar] = h[outputs - 1];
   }
 }
 
@@ -1444,23 +1442,21 @@ void NeSK::backward(
     }
   }
 
+  const std::size_t stride = static_cast<std::size_t>(num_orbitals_) + 1;
   for (int i = 0; i < num_atoms_; ++i) {
     const int o = orbitals_per_atom_ * i;
     const int p = para_.num_onsite_outputs * i;
     for (int kb = 0; kb < k_batch_size_; ++kb) {
-      const std::size_t gbase = kb * matrix_size;
-      auto diag = [&](int orbital) -> double {
-        return gr[gbase + static_cast<std::size_t>(orbital) * num_orbitals_ + orbital];
-      };
-      grad_onsite[p] += diag(o);
-      grad_onsite[p + 1] += diag(o + 1) + diag(o + 2) + diag(o + 3);
+      const double* diag = gr.data() + kb * matrix_size + o * stride;
+      grad_onsite[p] += diag[0];
+      grad_onsite[p + 1] += diag[stride] + diag[2 * stride] + diag[3 * stride];
       if (para_.has_d_shell()) {
         for (int a = 4; a <= 8; ++a) {
-          grad_onsite[p + 2] += diag(o + a);
+          grad_onsite[p + 2] += diag[a * stride];
         }
       }
       if (para_.has_sstar_shell()) {
-        grad_onsite[p + para_.num_onsite_outputs - 1] += diag(o + orbitals_per_atom_ - 1);
+        grad_onsite[p + para_.num_onsite_outputs - 1] += diag[(orbitals_per_atom_ - 1) * stride];
       }
     }
   }

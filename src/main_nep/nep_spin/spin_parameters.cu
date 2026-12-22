@@ -167,11 +167,7 @@ void Spin_Parameters::configure_spin_walls(const std::vector<Spin_Walls>& checkp
   validate_spin_wall_order();
 }
 
-bool Spin_Parameters::needs_spin_wall_bounds() const
-{
-  return std::any_of(
-    auto_walls_.begin(), auto_walls_.end(), [](const Spin_Walls& wall) { return wall.enabled(); });
-}
+bool Spin_Parameters::needs_spin_wall_bounds() const { return has_spin_wall(auto_walls_); }
 
 void Spin_Parameters::resolve_spin_wall_bounds(
   const std::vector<double>& minima, const std::vector<double>& maxima)
@@ -215,6 +211,9 @@ void Spin_Parameters::validate_spin_parameters()
   if (has_multiple_cutoffs) {
     PRINT_INPUT_ERROR("NEP-spin does not support type-dependent structural cutoffs.\n");
   }
+  if (smooth_cutoff != 1) {
+    PRINT_INPUT_ERROR("NEP-spin does not support smooth_cutoff > 1.\n");
+  }
   if (spin_cutoff > rc_radial_max) {
     PRINT_INPUT_ERROR("spin_cutoff must not exceed the NEP radial cutoff.\n");
   }
@@ -235,21 +234,16 @@ void Spin_Parameters::validate_spin_parameters()
     PRINT_INPUT_ERROR("Unsupported Spin NEP shape in nep.in.\n");
   }
 
-  auto resolve_active_types =
-    [&](const std::vector<std::string>& names, bool is_set, std::vector<int>& active) {
-      active.assign(num_types, is_set ? 0 : 1);
-      if (!is_set) {
-        return;
+  spin_type_active.assign(num_types, is_spin_type_set ? 0 : 1);
+  if (is_spin_type_set) {
+    for (const auto& name : spin_type_names_) {
+      auto found = std::find(elements.begin(), elements.end(), name);
+      if (found == elements.end()) {
+        PRINT_INPUT_ERROR("spin_type contains an unknown atom type.\n");
       }
-      for (const auto& name : names) {
-        auto found = std::find(elements.begin(), elements.end(), name);
-        if (found == elements.end()) {
-          PRINT_INPUT_ERROR("spin_type contains an unknown atom type.\n");
-        }
-        active[found - elements.begin()] = 1;
-      }
-    };
-  resolve_active_types(spin_type_names_, is_spin_type_set, spin_type_active);
+      spin_type_active[found - elements.begin()] = 1;
+    }
+  }
 }
 
 void Spin_Parameters::calculate_spin_dimensions()

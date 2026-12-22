@@ -48,6 +48,7 @@ struct NEP_Compile_Config {
   int has_q_134 = 0;
   int num_L = 0;
   int num_c_radial = 0;
+  int smooth_cutoff = 1;
 
   std::vector<float> rc_radial;
   std::vector<float> rc_angular;

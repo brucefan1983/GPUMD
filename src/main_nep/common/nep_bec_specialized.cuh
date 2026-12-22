@@ -50,7 +50,7 @@ extern "C" __global__ void bec_radial_jit(
     const float rc = get_rc_radial_jit(t1, t2);
     const float rcinv = 1.0f / rc;
     float fc12, fcp12;
-    find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+    find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, SMOOTH_CUTOFF_JIT);
 
     float fn12[BASIS_SIZE_RADIAL_JIT + 1];
     float fnp12[BASIS_SIZE_RADIAL_JIT + 1];
@@ -155,7 +155,7 @@ extern "C" __global__ void bec_angular_jit(
     const float rc = get_rc_angular_jit(t1, t2);
     const float rcinv = 1.0f / rc;
     float fc12, fcp12;
-    find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+    find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, SMOOTH_CUTOFF_JIT);
 
     float fn12[BASIS_SIZE_ANGULAR_JIT + 1];
     float fnp12[BASIS_SIZE_ANGULAR_JIT + 1];

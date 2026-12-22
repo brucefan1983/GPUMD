@@ -440,3 +440,163 @@ def test_spin_auto_wall_export_and_restart(tmp_path, per_element):
         shifted = shifted.replace('0.3 0.0 0.0 9.0 9.0 9.0', '0.5 0.0 0.0 9.0 9.0 9.0')
     execute(resumed, config, shifted, model, checkpoint)
     assert metadata((resumed / 'nep.txt').read_text())['spin_wall'] == exported
+
+
+def test_smooth_cutoff_header_and_validation(tmp_path, nep_command):
+    """smooth_cutoff 2..4 is recorded in nep.txt, omitted for 1, validated on prediction, and rejected by nep_spin."""
+    default_dir = tmp_path / 'default'
+    default_dir.mkdir()
+    _train_model(default_dir, nep_command, 'nep')
+    assert 'smooth_cutoff' not in (default_dir / 'nep.txt').read_text()
+
+    for order in (2, 3, 4):
+        sdir = tmp_path / f'smooth_{order}'
+        sdir.mkdir()
+        _train_model(sdir, nep_command, 'nep', smooth_cutoff=str(order))
+        assert f'\nsmooth_cutoff {order}\n' in (sdir / 'nep.txt').read_text()
+        res_ok = run_nep(
+            sdir, nep_command,
+            keywords_for('nep', smooth_cutoff=str(order), prediction='1'),
+        )
+        assert res_ok.returncode == 0, res_ok.stdout + res_ok.stderr
+
+    # Mismatched smooth_cutoff in prediction mode is fatal.
+    res_mismatch = run_nep(
+        tmp_path / 'smooth_3', nep_command,
+        keywords_for('nep', smooth_cutoff='2', prediction='1'),
+    )
+    assert res_mismatch.returncode != 0
+    assert 'smooth_cutoff' in res_mismatch.stdout + res_mismatch.stderr
+
+    # Out-of-range smooth_cutoff is rejected.
+    bad_dir = tmp_path / 'bad'
+    bad_dir.mkdir()
+    shutil.copy(TRAINING_DIR / 'train.xyz', bad_dir / 'train.xyz')
+    res_bad = run_nep(bad_dir, nep_command, keywords_for('nep', smooth_cutoff='5'))
+    assert res_bad.returncode != 0
+    assert 'smooth_cutoff' in res_bad.stdout + res_bad.stderr
+
+    # NEP-spin rejects smooth_cutoff > 1 before training.
+    spin_dir = tmp_path / 'spin_smooth'
+    spin_dir.mkdir()
+    (spin_dir / 'train.xyz').write_text(TRAIN_XYZ)
+    (spin_dir / 'nep.in').write_text(CONFIG + 'smooth_cutoff 3\n')
+    res_spin = run_nep(spin_dir, nep_command)
+    assert res_spin.returncode != 0
+    assert 'smooth_cutoff' in res_spin.stdout + res_spin.stderr
+
+
+@pytest.mark.parametrize('order', [1, 2, 3, 4])
+def test_smooth_cutoff_jit_matches_generic_prediction(tmp_path, nep_command, order):
+    """NVRTC-specialized training forces (force_test.out) match generic prediction (force_train.out)."""
+    wdir = tmp_path / f'jit_{order}'
+    wdir.mkdir()
+    shutil.copy(TRAINING_DIR / 'train.xyz', wdir / 'train.xyz')
+    shutil.copy(TRAINING_DIR / 'train.xyz', wdir / 'test.xyz')
+    overrides = {'nep_compile': 'on', 'generation': '2', 'output_interval': '1'}
+    if order > 1:
+        overrides['smooth_cutoff'] = str(order)
+    res_train = run_nep(wdir, nep_command, keywords_for('nep', **overrides))
+    assert res_train.returncode == 0, res_train.stdout + res_train.stderr
+    combined_out = res_train.stdout + res_train.stderr
+    if 'Specialized NEP training kernels enabled (NVRTC)' not in res_train.stdout:
+        unsupported = (
+            'not supported by the HIP build',
+            'supported on Linux only',
+            'requires CUDA 11.5 or later on Linux',
+        )
+        if any(msg in combined_out for msg in unsupported):
+            pytest.skip('NVRTC runtime specialization unsupported in this build')
+        pytest.fail('Expected NVRTC specialization to activate:\n' + combined_out)
+    jit_forces = [
+        [float(x) for x in line.split()[:3]]
+        for line in (wdir / 'force_test.out').read_text().splitlines()
+        if line.strip()
+    ]
+
+    pred_overrides = {'nep_compile': 'off', 'prediction': '1'}
+    if order > 1:
+        pred_overrides['smooth_cutoff'] = str(order)
+    res_pred = run_nep(wdir, nep_command, keywords_for('nep', **pred_overrides))
+    assert res_pred.returncode == 0, res_pred.stdout + res_pred.stderr
+    generic_forces = [
+        [float(x) for x in line.split()[:3]]
+        for line in (wdir / 'force_train.out').read_text().splitlines()
+        if line.strip()
+    ]
+    assert len(jit_forces) == len(generic_forces) and len(jit_forces) > 0
+    for row_jit, row_gen in zip(jit_forces, generic_forces):
+        assert row_jit == pytest.approx(row_gen, abs=1e-4)
+
+
+@pytest.mark.skipif(not GPUMD.is_file(), reason='GPUMD executable unavailable')
+@pytest.mark.parametrize('order', [2, 3, 4])
+def test_smooth_cutoff_analytic_hessian_matches_fd(tmp_path, nep_command, order):
+    """Analytic Hessian matches finite-difference GPUMD forces for smooth_cutoff 2..4 (incl. ZBL)."""
+    tdir = tmp_path / f'train_{order}'
+    tdir.mkdir()
+    _train_model(tdir, nep_command, 'nep', smooth_cutoff=str(order))
+    nep_txt = tdir / 'nep.txt'
+
+    # Small 4-atom BaTiO3-species cluster with one short pair inside ZBL [0.75, 1.5] A.
+    base_coords = [
+        ('Ba', [1.00, 1.00, 1.00]),
+        ('Ti', [2.25, 1.05, 1.02]),  # r ~ 1.25 A inside ZBL [0.75, 1.5]
+        ('O',  [3.40, 2.30, 1.50]),
+        ('O',  [1.80, 3.50, 2.60]),
+    ]
+    n_atoms = len(base_coords)
+
+    def write_xyz(path, coords):
+        lines = [
+            f'{n_atoms}',
+            'pbc="T T T" Lattice="15 0 0 0 15 0 0 0 15" Properties=species:S:1:pos:R:3',
+        ]
+        for sym, (x, y, z) in coords:
+            lines.append(f'{sym} {x:.15e} {y:.15e} {z:.15e}')
+        path.write_text('\n'.join(lines) + '\n')
+
+    hdir = tmp_path / f'hess_{order}'
+    hdir.mkdir()
+    shutil.copy(nep_txt, hdir / 'nep.txt')
+    write_xyz(hdir / 'model.xyz', base_coords)
+    (hdir / 'run.in').write_text('potential nep.txt\ncompute_hessian analytic\n')
+    res = subprocess.run([str(GPUMD)], cwd=hdir, capture_output=True, text=True, check=False)
+    assert res.returncode == 0, res.stdout + res.stderr
+    h_ana = [
+        [float(v) for v in line.split()]
+        for line in (hdir / 'hessian.out').read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith('#')
+    ]
+    assert len(h_ana) == 3 * n_atoms
+
+    def eval_forces(tag, coords):
+        fdir = tmp_path / f'fd_{order}_{tag}'
+        fdir.mkdir()
+        shutil.copy(nep_txt, fdir / 'nep.txt')
+        write_xyz(fdir / 'model.xyz', coords)
+        (fdir / 'run.in').write_text(
+            'potential nep.txt\nvelocity 1.0\nensemble nve\ntime_step 0\n'
+            'dump_xyz 1 dump.xyz precision double force\nrun 1\n'
+        )
+        r = subprocess.run([str(GPUMD)], cwd=fdir, capture_output=True, text=True, check=False)
+        assert r.returncode == 0, r.stdout + r.stderr
+        rows = (fdir / 'dump.xyz').read_text().splitlines()[2:2 + n_atoms]
+        return [[float(x) for x in row.split()[4:7]] for row in rows]
+
+    # Compare six columns across two atoms (one in ZBL pair, one non-ZBL) against central differences.
+    step = 2e-3
+    for atom_idx in (0, 2):
+        for axis in range(3):
+            cp = [(s, list(p)) for s, p in base_coords]
+            cm = [(s, list(p)) for s, p in base_coords]
+            cp[atom_idx][1][axis] += step
+            cm[atom_idx][1][axis] -= step
+            fp = eval_forces(f'p_{atom_idx}_{axis}', cp)
+            fm = eval_forces(f'm_{atom_idx}_{axis}', cm)
+            col = axis * n_atoms + atom_idx
+            for row_atom in range(n_atoms):
+                for row_axis in range(3):
+                    row = row_axis * n_atoms + row_atom
+                    fd_val = -(fp[row_atom][row_axis] - fm[row_atom][row_axis]) / (2.0 * step)
+                    assert h_ana[row][col] == pytest.approx(fd_val, rel=5e-3, abs=2e-3)

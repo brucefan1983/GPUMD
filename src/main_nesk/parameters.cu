@@ -21,7 +21,6 @@ Major contributors:
 #include "parameters.cuh"
 #include "utilities/error.cuh"
 
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -44,6 +43,36 @@ T read_number(const std::string& token, const std::string& context)
     PRINT_INPUT_ERROR(("Invalid number '" + token + "' " + context + ".").c_str());
   }
   return value;
+}
+
+struct Keyword_Values {
+  const std::vector<std::string>& tokens;
+  const std::string& context;
+  std::size_t position = 1;
+
+  const std::string& next()
+  {
+    if (position == tokens.size()) {
+      PRINT_INPUT_ERROR(("Missing value " + context + ".").c_str());
+    }
+    return tokens[position++];
+  }
+
+  template <typename T>
+  T read()
+  {
+    return read_number<T>(next(), context);
+  }
+};
+
+std::string model_location(const std::string& filename, int line_number)
+{
+  return filename + ":" + std::to_string(line_number);
+}
+
+void model_error(const std::string& filename, int line_number, const std::string& message)
+{
+  PRINT_INPUT_ERROR((message + " at " + model_location(filename, line_number) + ".").c_str());
 }
 
 int checked_size(const long long size)
@@ -113,24 +142,15 @@ void Parameters::read_model_file(const std::string& filename)
   }
   std::string line;
   int line_number = 1;
-  const auto location = [&]() { return filename + ":" + std::to_string(line_number); };
-  const auto fail = [&](const std::string& message) {
-    PRINT_INPUT_ERROR((message + " at " + location() + ".").c_str());
-  };
-  const auto lower = [](std::string& name) {
-    for (char& c : name) {
-      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-  };
   if (!std::getline(input, line)) {
-    fail("Empty NeSK model");
+    model_error(filename, line_number, "Empty NeSK model");
   }
   auto tokens = get_tokens(line.substr(0, line.find('#')));
   if (tokens.empty() || tokens[0] != "nesk") {
-    fail("Expected nesk N symbol1 ... symbolN on the first line");
+    model_error(filename, line_number, "Expected nesk N symbol1 ... symbolN on the first line");
   }
   tokens[0] = "type";
-  parse_keyword(tokens, location());
+  parse_keyword(tokens, model_location(filename, line_number));
 
   std::set<std::string> fields = {
     "format_version", "basis", "cutoff", "n_max", "basis_size", "l_max", "neuron", "energy_shift"};
@@ -141,38 +161,40 @@ void Parameters::read_model_file(const std::string& filename)
     if (tokens.empty()) {
       continue;
     }
-    lower(tokens[0]);
+    convert_to_lowercase(tokens[0]);
     if (tokens[0] == "@") {
       if (tokens.size() != 3) {
-        fail("Expected @ name count");
+        model_error(filename, line_number, "Expected @ name count");
       }
       std::string name = tokens[1];
-      lower(name);
+      convert_to_lowercase(name);
       if (!blocks.erase(name)) {
-        fail("Unknown or duplicate model block '" + name + "'");
+        model_error(filename, line_number, "Unknown or duplicate model block '" + name + "'");
       }
-      const int count = read_number<int>(tokens[2], location());
+      const int count = read_number<int>(tokens[2], model_location(filename, line_number));
       if (count <= 0) {
-        fail("Model block count must be positive");
+        model_error(filename, line_number, "Model block count must be positive");
       }
       int remaining = count;
       while (remaining > 0 && std::getline(input, line)) {
         ++line_number;
         tokens = get_tokens(line.substr(0, line.find('#')));
         if (tokens.size() > static_cast<std::size_t>(remaining)) {
-          fail("Too many values in model block '" + name + "'");
+          model_error(filename, line_number, "Too many values in model block '" + name + "'");
         }
         for (const auto& token : tokens) {
-          const double value = read_number<double>(token, location());
+          const double value = read_number<double>(token, model_location(filename, line_number));
           if (std::fabs(value) > std::numeric_limits<float>::max()) {
-            fail("Model block value is outside the single-precision GPU range");
+            model_error(
+              filename, line_number, "Model block value is outside the single-precision GPU range");
           }
           if (name == "parameters") {
             model_parameters_.push_back(value);
           } else {
             const float scale = static_cast<float>(value);
             if (!(scale > 0.0f)) {
-              fail("q_scaler values must be positive in single precision");
+              model_error(
+                filename, line_number, "q_scaler values must be positive in single precision");
             }
             model_scaler_.push_back(scale);
           }
@@ -180,35 +202,37 @@ void Parameters::read_model_file(const std::string& filename)
         }
       }
       if (remaining != 0) {
-        fail("Incomplete model block '" + name + "'");
+        model_error(filename, line_number, "Incomplete model block '" + name + "'");
       }
     } else {
       const auto& name = tokens[0];
       if (!fields.erase(name)) {
-        fail("Unknown or duplicate model field '" + name + "'");
+        model_error(filename, line_number, "Unknown or duplicate model field '" + name + "'");
       }
       if (name == "format_version") {
-        if (tokens.size() != 2 || read_number<int>(tokens[1], location()) != 1) {
-          fail("Unsupported NeSK format_version");
+        if (
+          tokens.size() != 2 ||
+          read_number<int>(tokens[1], model_location(filename, line_number)) != 1) {
+          model_error(filename, line_number, "Unsupported NeSK format_version");
         }
       } else if (name == "energy_shift") {
         if (tokens.size() != 2) {
-          fail("Expected one energy_shift value");
+          model_error(filename, line_number, "Expected one energy_shift value");
         }
-        model_energy_shift_ = read_number<double>(tokens[1], location());
+        model_energy_shift_ = read_number<double>(tokens[1], model_location(filename, line_number));
       } else {
-        parse_keyword(tokens, location());
+        parse_keyword(tokens, model_location(filename, line_number));
       }
     }
   }
   if (input.bad()) {
-    fail("Failed to read NeSK model");
+    model_error(filename, line_number, "Failed to read NeSK model");
   }
   if (!fields.empty()) {
-    fail("Missing model field '" + *fields.begin() + "'");
+    model_error(filename, line_number, "Missing model field '" + *fields.begin() + "'");
   }
   if (!blocks.empty()) {
-    fail("Missing model block '" + *blocks.begin() + "'");
+    model_error(filename, line_number, "Missing model block '" + *blocks.begin() + "'");
   }
 }
 
@@ -257,76 +281,68 @@ void Parameters::parse_keyword(const std::vector<std::string>& tokens, const std
 {
   const std::string& keyword = tokens[0];
   const std::string context = "for keyword '" + keyword + "' at " + location;
-  std::size_t position = 1;
-  auto next = [&]() -> const std::string& {
-    if (position == tokens.size()) {
-      PRINT_INPUT_ERROR(("Missing value " + context + ".").c_str());
-    }
-    return tokens[position++];
-  };
-  auto read_int = [&]() { return read_number<int>(next(), context); };
-  auto read_double = [&]() { return read_number<double>(next(), context); };
+  Keyword_Values values{tokens, context};
 
   if (keyword == "type") {
     if (!elements.empty()) {
       PRINT_INPUT_ERROR(
         ("The type keyword can only be specified once (" + location + ").").c_str());
     }
-    num_types = read_int();
-    if (num_types <= 0 || tokens.size() - position != static_cast<std::size_t>(num_types)) {
+    num_types = values.read<int>();
+    if (num_types <= 0 || tokens.size() - values.position != static_cast<std::size_t>(num_types)) {
       PRINT_INPUT_ERROR(
         ("Expected type N symbol1 ... symbolN with positive N at " + location + ".").c_str());
     }
-    elements.assign(tokens.begin() + position, tokens.end());
+    elements.assign(tokens.begin() + values.position, tokens.end());
     return;
   }
 
   if (keyword == "prediction") {
-    prediction = read_int();
+    prediction = values.read<int>();
   } else if (keyword == "basis") {
-    basis_ = next();
+    basis_ = values.next();
   } else if (keyword == "cutoff") {
-    rc_radial = read_double();
-    rc_angular = read_double();
-    rc_hopping = read_double();
+    rc_radial = values.read<double>();
+    rc_angular = values.read<double>();
+    rc_hopping = values.read<double>();
   } else if (keyword == "n_max") {
-    n_max_radial = read_int();
-    n_max_angular = read_int();
+    n_max_radial = values.read<int>();
+    n_max_angular = values.read<int>();
   } else if (keyword == "basis_size") {
-    basis_size_radial = read_int();
-    basis_size_angular = read_int();
+    basis_size_radial = values.read<int>();
+    basis_size_angular = values.read<int>();
   } else if (keyword == "l_max") {
-    L_max = read_int();
+    L_max = values.read<int>();
   } else if (keyword == "neuron") {
-    num_neurons_onsite = read_int();
-    num_neurons_hopping = read_int();
+    num_neurons_onsite = values.read<int>();
+    num_neurons_hopping = values.read<int>();
   } else if (keyword == "epoch") {
-    maximum_epoch = read_int();
+    maximum_epoch = values.read<int>();
   } else if (keyword == "seed") {
-    seed = read_int();
+    seed = values.read<int>();
   } else if (keyword == "learning_rate") {
-    learning_rate = read_double();
+    learning_rate = values.read<double>();
   } else if (keyword == "weight_decay") {
-    weight_decay = read_double();
+    weight_decay = values.read<double>();
   } else if (keyword == "batch") {
-    k_batch = read_int();
+    k_batch = values.read<int>();
   } else if (keyword == "band_range") {
-    band_min = read_int();
-    band_max = read_int();
+    band_min = values.read<int>();
+    band_max = values.read<int>();
     if (band_min < 0 || band_max <= band_min) {
       PRINT_INPUT_ERROR("band_range must satisfy 0 <= min < max.");
     }
   } else if (keyword == "band_weight") {
     BandWeightRange range;
-    range.band_min = read_int();
-    range.band_max = read_int();
-    range.weight = read_double();
+    range.band_min = values.read<int>();
+    range.band_max = values.read<int>();
+    range.weight = values.read<double>();
     band_weight_ranges_.push_back(range);
   } else {
     PRINT_INPUT_ERROR(("Unknown keyword '" + keyword + "' at " + location + ".").c_str());
   }
 
-  if (position != tokens.size()) {
+  if (values.position != tokens.size()) {
     PRINT_INPUT_ERROR(("Too many values " + context + ".").c_str());
   }
 }

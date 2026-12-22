@@ -13,6 +13,12 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+/*----------------------------------------------------------------------------80
+Major contributors:
+  Wenhao Luo: Initial implementation.
+  Zheyong Fan: Unified the GPU scan interface and added size_t support.
+------------------------------------------------------------------------------*/
+
 #include "gpu_scan.cuh"
 #ifdef USE_HIP
 #include <rocprim/device/device_scan.hpp>

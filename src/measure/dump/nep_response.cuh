@@ -29,6 +29,7 @@ public:
     float rc_radial[NUM_ELEMENTS];
     float rc_angular[NUM_ELEMENTS];
     int MN_radial = 200;
+    int smooth_cutoff = 1;
     int MN_angular = 100;
     int n_max_radial = 0;
     int n_max_angular = 0;

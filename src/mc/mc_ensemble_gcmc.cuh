@@ -87,6 +87,15 @@ private:
   GPU_Vector<int> cl_cell_contents_;
 
   double compute_isolated_atom_energy(int type);
+  bool compute_trial_energies(
+    const Atom& atom,
+    const Box& box,
+    float rc_radial_square,
+    int site,
+    double& E_present,
+    double& E_absent);
+  bool
+  has_overlap(const Atom& atom, const Box& box, int site, double x, double y, double z, int type);
   void gcmc_phase(
     int md_step, double temperature, Atom& atom, Box& box, const std::vector<char>& deletable);
   void gcmc_phase_parallel(

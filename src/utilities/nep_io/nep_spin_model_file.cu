@@ -41,6 +41,72 @@ bool to_float(double value, float& result)
   result = static_cast<float>(value);
   return value == 0 || result != 0;
 }
+
+class SpinModelReader
+{
+public:
+  SpinModelReader(const NEP_File& doc, std::string& error) : doc_(doc), error_(error) {}
+
+  const NEP_File::Field* field(const char* name, size_t lo, size_t hi)
+  {
+    const auto* f = doc_.find_field(name);
+    if (!f || f->values.size() < lo || f->values.size() > hi) {
+      fail(error_, std::string("missing or malformed field '") + name + "'.");
+      return nullptr;
+    }
+    handled_.push_back(name);
+    return f;
+  }
+
+  bool integer(const NEP_File::Field* f, size_t i, int lo, int hi, int& result)
+  {
+    if (!f)
+      return false;
+    size_t value;
+    if (!NEP_File::parse_size(f->values[i], value) || value < size_t(lo) || value > size_t(hi))
+      return fail(error_, "invalid integer in '" + f->name + "'.");
+    result = static_cast<int>(value);
+    return true;
+  }
+
+  bool number(const NEP_File::Field* f, size_t i, float& result)
+  {
+    if (!f)
+      return false;
+    double value;
+    if (!NEP_File::parse_double(f->values[i], value) || !to_float(value, result))
+      return fail(error_, "invalid float in '" + f->name + "'.");
+    return true;
+  }
+
+  bool scalar(const char* name, int lo, int hi, int& result)
+  {
+    return integer(field(name, 1, 1), 0, lo, hi, result);
+  }
+
+  bool block(const char* name, int count, std::vector<float>& values, bool positive)
+  {
+    const auto* b = doc_.find_block(name);
+    if (!b || b->values.size() != size_t(count))
+      return fail(error_, std::string("incorrect count in block '") + name + "'.");
+    values.resize(count);
+    for (int i = 0; i < count; ++i) {
+      if (!to_float(b->values[i], values[i]) || (positive && values[i] <= 0))
+        return fail(error_, std::string("invalid value in block '") + name + "'.");
+    }
+    return true;
+  }
+
+  bool check_unhandled() const
+  {
+    return doc_.check_unhandled(handled_, {"parameters", "q_scaler"}, error_);
+  }
+
+private:
+  const NEP_File& doc_;
+  std::string& error_;
+  std::vector<std::string> handled_ = {"format_version", "model"};
+};
 } // namespace
 
 bool parse_spin_wall(
@@ -112,117 +178,84 @@ bool NEP_Spin_Model_File::read(std::istream& input, std::string& error)
     return fail(error, "expected model nep_spin.");
   elements = doc.elements;
   const int types = elements.size();
-  std::vector<std::string> handled = {"format_version", "model"};
-  auto field = [&](const char* name, size_t lo, size_t hi) -> const NEP_File::Field* {
-    const auto* f = doc.find_field(name);
-    if (!f || f->values.size() < lo || f->values.size() > hi) {
-      fail(error, std::string("missing or malformed field '") + name + "'.");
-      return nullptr;
-    }
-    handled.push_back(name);
-    return f;
-  };
-  auto integer = [&](const NEP_File::Field* f, size_t i, int lo, int hi, int& result) {
-    if (!f)
-      return false;
-    size_t value;
-    if (!NEP_File::parse_size(f->values[i], value) || value < size_t(lo) || value > size_t(hi))
-      return fail(error, "invalid integer in '" + f->name + "'.");
-    result = static_cast<int>(value);
-    return true;
-  };
-  auto number = [&](const NEP_File::Field* f, size_t i, float& result) {
-    if (!f)
-      return false;
-    double value;
-    if (!NEP_File::parse_double(f->values[i], value) || !to_float(value, result))
-      return fail(error, "invalid float in '" + f->name + "'.");
-    return true;
-  };
-  auto scalar = [&](const char* name, int lo, int hi, int& result) {
-    return integer(field(name, 1, 1), 0, lo, hi, result);
-  };
-  const auto* f = field("spin_version", 1, 1);
-  if (!f)
-    return false;
+  SpinModelReader reader(doc, error);
   int spin_version;
-  if (!integer(f, 0, 1, 1, spin_version))
+  if (!reader.scalar("spin_version", 1, 1, spin_version))
     return false;
 
-  f = field("cutoff", 4, 4);
+  const auto* f = reader.field("cutoff", 4, 4);
   if (
-    !number(f, 0, rc_radial) || !number(f, 1, rc_angular) ||
-    !integer(f, 2, 0, std::numeric_limits<int>::max(), max_radial) ||
-    !integer(f, 3, 0, std::numeric_limits<int>::max(), max_angular))
+    !reader.number(f, 0, rc_radial) || !reader.number(f, 1, rc_angular) ||
+    !reader.integer(f, 2, 0, std::numeric_limits<int>::max(), max_radial) ||
+    !reader.integer(f, 3, 0, std::numeric_limits<int>::max(), max_angular))
     return false;
   if (rc_angular < 3 || rc_angular > rc_radial || rc_radial > 100)
     return fail(error, "cutoff requires 3 <= angular <= radial <= 100.");
-  f = field("n_max", 2, 2);
-  if (!integer(f, 0, 0, 12, n_max[0]) || !integer(f, 1, 0, 8, n_max[1]))
+  f = reader.field("n_max", 2, 2);
+  if (!reader.integer(f, 0, 0, 12, n_max[0]) || !reader.integer(f, 1, 0, 8, n_max[1]))
     return false;
-  f = field("basis_size", 2, 2);
-  if (!integer(f, 0, 0, 16, basis_size[0]) || !integer(f, 1, 0, 12, basis_size[1]))
+  f = reader.field("basis_size", 2, 2);
+  if (!reader.integer(f, 0, 0, 16, basis_size[0]) || !reader.integer(f, 1, 0, 12, basis_size[1]))
     return false;
-  f = field("l_max", 3, 7);
-  if (!integer(f, 0, 2, 8, l_max[0]))
+  f = reader.field("l_max", 3, 7);
+  if (!reader.integer(f, 0, 2, 8, l_max[0]))
     return false;
   for (size_t i = 1; i < f->values.size(); ++i)
-    if (!integer(f, i, 0, i == 1 ? 2 : 1, l_max[i]))
+    if (!reader.integer(f, i, 0, i == 1 ? 2 : 1, l_max[i]))
       return false;
   if (l_max[1] == 1)
     return fail(error, "l_max q_222 must be 0 or 2.");
   if (const char* message = angular_rank_error(l_max[0], l_max[4], l_max[5], l_max[6]))
     return fail(error, message);
-  f = field("ann", 2, 2);
+  f = reader.field("ann", 2, 2);
   int reserved;
-  if (!integer(f, 0, 1, 120, num_neurons) || !integer(f, 1, 0, 0, reserved))
+  if (!reader.integer(f, 0, 1, 120, num_neurons) || !reader.integer(f, 1, 0, 0, reserved))
     return false;
 
   int scaler_flag;
   if (
-    !scalar("spin_basis_size", 0, 12, spin_basis_size) || !scalar("spin_l_max", 0, 4, spin_l_max) ||
-    !scalar("spin_n_max", 0, 8, spin_n_max) || !scalar("spin_order", 1, 4, spin_order) ||
-    !scalar("spin_soc", 0, 1, spin_soc) || !scalar("spin_scaler", 1, 1, scaler_flag))
+    !reader.scalar("spin_basis_size", 0, 12, spin_basis_size) ||
+    !reader.scalar("spin_l_max", 0, 4, spin_l_max) ||
+    !reader.scalar("spin_n_max", 0, 8, spin_n_max) ||
+    !reader.scalar("spin_order", 1, 4, spin_order) || !reader.scalar("spin_soc", 0, 1, spin_soc) ||
+    !reader.scalar("spin_scaler", 1, 1, scaler_flag))
     return false;
   projection_parameter_count = nep_spin::Layout(spin_n_max + 1, spin_l_max, spin_order, spin_soc)
                                  .parameter_count(types * types * (spin_basis_size + 1));
-  f = field("spin_cutoff", 1, types);
+  f = reader.field("spin_cutoff", 1, types);
   if (!f)
     return false;
   if (f->values.size() != 1 && f->values.size() != size_t(types))
     return fail(error, "spin_cutoff requires one value or one per element.");
   spin_cutoff.resize(types);
   for (int t = 0; t < types; ++t) {
-    if (!number(f, f->values.size() == 1 ? 0 : t, spin_cutoff[t]))
+    if (!reader.number(f, f->values.size() == 1 ? 0 : t, spin_cutoff[t]))
       return false;
     if (spin_cutoff[t] < 3)
       return fail(error, "spin_cutoff must be at least 3 A.");
     if (spin_cutoff[t] > rc_radial)
       return fail(error, "spin_cutoff must not exceed the NEP radial cutoff.");
   }
-  auto active_types = [&](const char* name, std::vector<int>& active) {
-    const auto* selection = field(name, 1, types);
+  spin_type.assign(types, 1);
+  if (doc.find_field("spin_type")) {
+    const auto* selection = reader.field("spin_type", 1, types);
     if (!selection)
       return false;
-    active.assign(types, 0);
+    spin_type.assign(types, 0);
     for (const auto& symbol : selection->values) {
       auto found = std::find(elements.begin(), elements.end(), symbol);
       if (found == elements.end())
-        return fail(error, std::string("unknown element in ") + name);
+        return fail(error, "unknown element in spin_type");
       const int t = found - elements.begin();
-      if (active[t])
-        return fail(error, std::string("duplicate element in ") + name);
-      active[t] = 1;
+      if (spin_type[t])
+        return fail(error, "duplicate element in spin_type");
+      spin_type[t] = 1;
     }
-    return true;
-  };
-  spin_type.assign(types, 1);
-  if (doc.find_field("spin_type") && !active_types("spin_type", spin_type))
-    return false;
+  }
 
   spin_walls.resize(types);
   if (doc.find_field("spin_wall")) {
-    f = field("spin_wall", 4 * types, 4 * types);
+    f = reader.field("spin_wall", 4 * types, 4 * types);
     if (!f || !parse_spin_wall(f->values, spin_type, spin_walls, nullptr, error))
       return false;
     for (const auto& walls : spin_walls)
@@ -230,7 +263,7 @@ bool NEP_Spin_Model_File::read(std::istream& input, std::string& error)
         return fail(error, "spin_wall lower threshold must be below the upper threshold.");
   }
 
-  f = field("energy_reference", types, types);
+  f = reader.field("energy_reference", types, types);
   if (!f)
     return false;
   energy_reference.resize(types);
@@ -239,8 +272,8 @@ bool NEP_Spin_Model_File::read(std::istream& input, std::string& error)
       return fail(error, "invalid energy_reference.");
   enable_zbl = doc.find_field("zbl") != nullptr;
   if (enable_zbl) {
-    f = field("zbl", 2, 3);
-    if (!number(f, 0, zbl_rc_inner) || !number(f, 1, zbl_rc_outer))
+    f = reader.field("zbl", 2, 3);
+    if (!reader.number(f, 0, zbl_rc_inner) || !reader.number(f, 1, zbl_rc_outer))
       return false;
     if (zbl_rc_inner == 0 && zbl_rc_outer == 0)
       return fail(error, "NEP-spin does not support flexible ZBL (zbl 0 0).");
@@ -248,7 +281,7 @@ bool NEP_Spin_Model_File::read(std::istream& input, std::string& error)
       return fail(error, "zbl requires 0 <= inner < outer.");
     use_typewise_cutoff_zbl = f->values.size() == 3;
     if (use_typewise_cutoff_zbl) {
-      if (!number(f, 2, typewise_cutoff_zbl_factor))
+      if (!reader.number(f, 2, typewise_cutoff_zbl_factor))
         return false;
       if (typewise_cutoff_zbl_factor < 0.5f)
         return fail(error, "typewise ZBL cutoff factor must be at least 0.5.");
@@ -267,20 +300,8 @@ bool NEP_Spin_Model_File::read(std::istream& input, std::string& error)
     (dim + 2) * num_neurons * types + 1 +
     types * types * ((n_max[0] + 1) * (basis_size[0] + 1) + (n_max[1] + 1) * (basis_size[1] + 1)) +
     projection_parameter_count;
-  auto block = [&](const char* name, int count, std::vector<float>& values, bool positive) {
-    const auto* b = doc.find_block(name);
-    if (!b || b->values.size() != size_t(count))
-      return fail(error, std::string("incorrect count in block '") + name + "'.");
-    values.resize(count);
-    for (int i = 0; i < count; ++i) {
-      if (!to_float(b->values[i], values[i]) || (positive && values[i] <= 0))
-        return fail(error, std::string("invalid value in block '") + name + "'.");
-    }
-    return true;
-  };
-  return block("parameters", parameter_count, parameters, false) &&
-         block("q_scaler", dim, q_scaler, true) &&
-         doc.check_unhandled(handled, {"parameters", "q_scaler"}, error);
+  return reader.block("parameters", parameter_count, parameters, false) &&
+         reader.block("q_scaler", dim, q_scaler, true) && reader.check_unhandled();
 }
 
 bool NEP_Spin_Model_File::is_spin_model(const std::string& filename)
