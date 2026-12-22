@@ -14,7 +14,7 @@
 */
 
 #include "model/box.cuh"
-#include "nep.cuh"
+#include "nep_model.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -23,8 +23,8 @@
 template <bool use_temperature>
 static __global__ void find_descriptor_small_box(
   const float temperature,
-  NEP::ParaMB paramb,
-  NEP::ANN annmb,
+  NEP_Model::ParaMB paramb,
+  NEP_Model::ANN annmb,
   const int N,
   const int* g_NN_radial,
   const int* g_NL_radial,
@@ -139,8 +139,8 @@ static __global__ void find_descriptor_small_box(
 }
 
 static __global__ void find_force_radial_small_box(
-  NEP::ParaMB paramb,
-  NEP::ANN annmb,
+  NEP_Model::ParaMB paramb,
+  NEP_Model::ANN annmb,
   const int N,
   const int* g_NN,
   const int* g_NL,
@@ -226,8 +226,8 @@ static __global__ void find_force_radial_small_box(
 }
 
 static __global__ void find_force_angular_small_box(
-  NEP::ParaMB paramb,
-  NEP::ANN annmb,
+  NEP_Model::ParaMB paramb,
+  NEP_Model::ANN annmb,
   const int N,
   const int* g_NN_angular,
   const int* g_NL_angular,
@@ -348,9 +348,9 @@ static __global__ void find_force_angular_small_box(
 }
 
 static __global__ void find_force_ZBL_small_box(
-  NEP::ParaMB paramb,
+  NEP_Model::ParaMB paramb,
   const int N,
-  const NEP::ZBL zbl,
+  const NEP_Model::ZBL zbl,
   const int* g_NN,
   const int* g_NL,
   const int* __restrict__ g_type,

@@ -13,39 +13,12 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Pieces shared by the replica NEP and qNEP models (replica_nep_model.cuh and
-replica_nep_charge_model.cuh): the small-box data, the expanded box, element
-lookup and the neighbor.out report.
-------------------------------------------------------------------------------*/
-
 #pragma once
 
-#include "model/box.cuh"
-#include "utilities/gpu_vector.cuh"
 #include <string>
 
 // Room for this many neighbors per atom in the small-box neighbor lists.
 constexpr int REPLICA_SMALL_BOX_NEIGHBORS = 2000;
-
-struct Replica_Expanded_Box {
-  int num_cells[3];
-  float h[18];
-};
-
-struct Replica_Small_Box_Data {
-  GPU_Vector<int> NN_radial;
-  GPU_Vector<int> NL_radial;
-  GPU_Vector<int> NN_angular;
-  GPU_Vector<int> NL_angular;
-  GPU_Vector<float> r12;
-
-  // Resizes for N atoms unless already sized for them.
-  void resize(int N);
-};
-
-// Whether the box needs the small-box path; also fills the expanded box for it.
-bool get_expanded_box(double rc, const Box& box, Replica_Expanded_Box& ebox);
 
 // The atomic number of an element symbol, or 0 if it is unknown.
 int atomic_number(const std::string& element);

@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "model/box.cuh"
+#include "force/force_domain.cuh"
 #include "model/group.cuh"
 #include "utilities/gpu_vector.cuh"
 
@@ -50,28 +50,41 @@ public:
     return dummy_bec;
   }
 
-protected:
-  void find_properties_many_body(
-    const int number_of_atoms,
-    Box& box,
+  template <typename T>
+  static void find_properties_many_body(
+    const Force_Domain& domain,
     const int* NN,
     const int* NL,
-    const double* f12x,
-    const double* f12y,
-    const double* f12z,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom);
+    const T* f12x,
+    const T* f12y,
+    const T* f12z);
 
+protected:
+  template <typename T>
   void find_properties_many_body(
-    const int number_of_atoms,
+    int n,
     Box& box,
     const int* NN,
     const int* NL,
-    const float* f12x,
-    const float* f12y,
-    const float* f12z,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom);
+    const T* f12x,
+    const T* f12y,
+    const T* f12z,
+    const GPU_Vector<double>& position,
+    GPU_Vector<double>& force,
+    GPU_Vector<double>& virial)
+  {
+    const Force_Domain domain{
+      n,
+      n,
+      n,
+      static_cast<size_t>(n),
+      box,
+      nullptr,
+      position.data(),
+      nullptr,
+      force.data(),
+      virial.data(),
+      nullptr};
+    find_properties_many_body(domain, NN, NL, f12x, f12y, f12z);
+  }
 };

@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "model/box.cuh"
+#include "force/force_domain.cuh"
 #include "model/group.cuh"
 #include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
@@ -66,6 +66,20 @@ struct BoxDeformation {
 int get_neighbor_sort_limit();
 int grow_neighbor_capacity(int required, int limit);
 void report_neighbor_error(const char* message);
+
+void find_cell_list(
+  const int N,
+  const size_t position_stride,
+  const double rc,
+  const int* num_bins,
+  const Box& box,
+  const double* x,
+  GPU_Exclusive_Scan& scan,
+  GPU_Vector<int>& cell_count,
+  GPU_Vector<int>& cell_count_sum,
+  GPU_Vector<int>& cell_contents,
+  int* status,
+  gpuStream_t stream);
 
 void find_cell_list(
   const int N,
@@ -164,8 +178,11 @@ static __device__ void find_cell_id(
 }
 
 // The rank-based sort requires unique atom indices in each neighbor list.
-static __global__ void gpu_sort_neighbor_list(const int N, const int* NN, int* NL)
+static __global__ void
+gpu_sort_neighbor_list(const int N, const int* NN, int* NL, const int* rebuild = nullptr)
 {
+  if (rebuild && !*rebuild)
+    return;
   int bid = blockIdx.x;
   int tid = threadIdx.x;
   int neighbor_number = NN[bid];
@@ -194,6 +211,8 @@ public:
   GPU_Vector<int> NN, NL; // global neighbor list
   void initialize(const double rc, const int num_atoms, const int num_neighbors);
   void invalidate() { valid_ = false; }
+  void initialize_batch(double rc, int capacity, int num_neighbors);
+  Candidate_List update_batch(const Force_Domain& domain, double rc, int atoms_per_replica = 0);
   void build(
     int num_local,
     int num_centers,
@@ -221,16 +240,15 @@ public:
 private:
   GPU_Vector<int> changed_;
   GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count_;      // for cell list
-  GPU_Vector<int> cell_count_sum_;  // for cell list
-  GPU_Vector<int> cell_contents_;   // for cell list
-  GPU_Vector<double> x0_, y0_, z0_; // for checking atom distance
+  GPU_Vector<int> cell_count_, cell_count_sum_, cell_contents_;
+  GPU_Vector<double> position_at_build_;
   Box box_at_build_{};
   double cutoff_at_build_ = 0.0;
   bool valid_ = false;
   bool explicit_build_ = false;
   int num_local_ = 0;
   int num_centers_ = 0;
+  int batch_atoms_ = 0;
   int check_atom_distance(
     const int N,
     const double rc,
@@ -278,3 +296,15 @@ private:
   double rc_ = 0.0;
   bool initialized_ = false;
 };
+
+inline Candidate_List candidate_list(const NeighborManager& neighbors, int num_rows)
+{
+  const auto stride = neighbors.get_candidate_stride();
+  const auto& list = neighbors.get_candidate_NL();
+  return {
+    num_rows,
+    stride,
+    neighbors.get_candidate_NN().data(),
+    list.data(),
+    stride ? list.size() / stride : 0};
+}

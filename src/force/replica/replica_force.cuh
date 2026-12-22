@@ -28,6 +28,10 @@ workspace per stream, and a qNEP keeps one model per stream.
 #include <memory>
 #include <string>
 
+struct Force_Domain;
+
+void prepare_replica_force(const Force_Domain& domain, double* position);
+
 class NEP_Replica;
 class NEP_Charge_Replica;
 class RunInput;
@@ -47,6 +51,7 @@ public:
     const RunInput& run_input,
     const bool verbose);
   void clear();
+  NEP_Replica& energy_nep() { return *energy_nep_; }
   bool is_charge_nep() const { return model_type_ == Model_Type::charge_nep; }
 
   // Allocates the per-stream state; compute() requires it.

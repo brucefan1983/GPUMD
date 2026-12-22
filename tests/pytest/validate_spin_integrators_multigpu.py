@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Public executable, same-input Spin integration and endpoint parity on 1/2/4 GPUs."""
+"""Public executable, same-input Spin integration and endpoint parity with 1/2/4 visible GPUs."""
 import argparse
 import json
 import os
@@ -25,7 +25,7 @@ def main():
     positions, spins, cell, velocity = structure((24, 4, 4))
     source = args.output / 'input.xyz'
     write_xyz(source, positions, spins, cell, velocity)
-    report = {'binary_sha256': sha(args.binary), 'cases': {}}
+    report = {'binary_sha256': sha(args.binary), 'visible_gpu_counts': (1, 2, 4), 'cases': {}}
     fields = ('pos', 'vel', 'spin', 'potential', 'force', 'mforce', 'virial')
     # A group field plus a region field checks additive Actions and endpoint energy.
     magnetic_field = ('add_mfield 0 1 4 -2 3\n'
@@ -37,7 +37,7 @@ def main():
         shutil.copy(FIXTURE / 'c3l2s2_fege.nep', directory / 'nep.txt')
         shutil.copy(xyz, directory / 'model.xyz')
         (directory / 'run.in').write_text(
-            'potential nep.txt x\n' + magnetic_field + f'ensemble {ensemble}\ntime_step {dt}\n'
+            'potential nep.txt\n' + magnetic_field + f'ensemble {ensemble}\ntime_step {dt}\n'
             f'dump_xyz {steps} state.xyz precision double velocity force potential virial spin mforce\n'
             f'dump_restart {steps}\nrun {steps}\n')
         env = dict(os.environ, CUDA_VISIBLE_DEVICES=','.join(devices[:count]))
@@ -63,7 +63,7 @@ def main():
             ensemble = prefix + (' mass_factor 1 seed 731' if mode == 'tspin' else
                                  ' alpha .1 stemp 300 seed 731')
             baseline = None
-            for count in (1, 2, 4):
+            for count in report['visible_gpu_counts']:
                 name = f'{lattice}-{mode}-g{count}'
                 directory, values = run(name, count, ensemble, source)
                 if baseline is None:

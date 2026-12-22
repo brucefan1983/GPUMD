@@ -95,18 +95,20 @@ void Spin_Runtime::initialize(Atom& atom) const
   atom.spin_velocity_per_atom.copy_from_host(atom.cpu_spin_velocity_per_atom.data());
 }
 
-std::unique_ptr<Potential>
-Spin_Runtime::create_potential(const std::vector<std::string>& tokens, int atoms)
+std::unique_ptr<Potential> Spin_Runtime::create_potential(const std::string& filename, int atoms)
 {
-  std::unique_ptr<NEP_Spin> potential(new NEP_Spin(tokens[1].c_str(), atoms));
+  auto potential = std::make_unique<NEP_Spin>(filename.c_str(), atoms);
   types_ = potential->spin_types();
-  return std::unique_ptr<Potential>(std::move(potential));
+  return potential;
 }
 
-template <class Model>
-static void evaluate_spin_model(Model& model, Box& box, Atom& atom)
+void Spin_Runtime::compute(Potential& potential, Box& box, Atom& atom) const
 {
-  model.compute(
+  auto* model = dynamic_cast<NEP_Spin*>(&potential);
+  if (!model) {
+    PRINT_INPUT_ERROR("Spin runtime requires a NEP_Spin potential.");
+  }
+  model->compute(
     atom.number_of_atoms,
     box,
     atom.type,
@@ -116,13 +118,4 @@ static void evaluate_spin_model(Model& model, Box& box, Atom& atom)
     atom.force_per_atom,
     atom.virial_per_atom,
     atom.mforce_per_atom);
-}
-
-void Spin_Runtime::compute(Potential& potential, Box& box, Atom& atom) const
-{
-  if (auto* model = dynamic_cast<NEP_Spin*>(&potential)) {
-    evaluate_spin_model(*model, box, atom);
-  } else {
-    PRINT_INPUT_ERROR("Spin runtime requires a NEP_Spin potential.");
-  }
 }

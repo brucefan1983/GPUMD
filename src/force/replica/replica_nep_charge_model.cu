@@ -30,7 +30,6 @@ Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "replica_many_body.cuh"
 #include "replica_nep_charge_model.cuh"
 #include "replica_nep_charge_small_box.cuh"
 #include "utilities/common.cuh"
@@ -40,6 +39,8 @@ Major contributors:
 #include "utilities/nep_utilities.cuh"
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
+#include <algorithm>
+#include <climits>
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -152,6 +153,11 @@ NEP_Charge_Replica_Model::NEP_Charge_Replica_Model(
     printf("    MN_radial = %d.\n", model.max_radial);
   paramb_.MN_radial = int(ceil(model.max_radial * 1.25));
   paramb_.MN_angular = int(ceil(model.max_angular * 1.25));
+  if (
+    num_atoms <= 0 ||
+    static_cast<size_t>(num_atoms) * std::max(paramb_.MN_radial, paramb_.MN_angular) > INT_MAX) {
+    PRINT_INPUT_ERROR("Replica qNEP neighbor lists exceed the supported index range.");
+  }
   if (verbose)
     printf("    enlarged MN_radial = %d.\n", paramb_.MN_radial);
   if (verbose)
@@ -281,52 +287,11 @@ void NEP_Charge_Replica_Model::update_potential(float* parameters, ANN& ann)
   ann.c_type_pair = pointer;
 }
 
-static __global__ void find_neighbor_list_large_box(
-  NEP_Charge_Replica_Model::ParaMB paramb,
-  const int N,
-  const Box box,
-  const int* g_type,
-  const double* __restrict__ g_x,
-  const double* __restrict__ g_y,
-  const double* __restrict__ g_z,
-  const int* __restrict__ g_NN_global,
-  const int* __restrict__ g_NL_global,
-  int* g_NN_radial,
-  int* g_NL_radial,
-  int* g_NN_angular,
-  int* g_NL_angular)
+template <>
+inline __device__ NEP_Cutoffs
+get_nep_cutoffs(const NEP_Charge_Replica_Model::ParaMB& paramb, int, int)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 >= N) {
-    return;
-  }
-
-  double x1 = g_x[n1];
-  double y1 = g_y[n1];
-  double z1 = g_z[n1];
-  int count_radial = 0;
-  int count_angular = 0;
-
-  for (int i1 = 0; i1 < g_NN_global[n1]; ++i1) {
-    int n2 = g_NL_global[n1 + N * i1];
-    float x12 = g_x[n2] - x1;
-    float y12 = g_y[n2] - y1;
-    float z12 = g_z[n2] - z1;
-    apply_mic(box, x12, y12, z12);
-    float d12_square = x12 * x12 + y12 * y12 + z12 * z12;
-    float rc_radial = paramb.rc_radial;
-    float rc_angular = paramb.rc_angular;
-    if (d12_square >= rc_radial * rc_radial) {
-      continue;
-    }
-    g_NL_radial[count_radial++ * N + n1] = n2;
-    if (d12_square < rc_angular * rc_angular) {
-      g_NL_angular[count_angular++ * N + n1] = n2;
-    }
-  }
-
-  g_NN_radial[n1] = count_radial;
-  g_NN_angular[n1] = count_angular;
+  return {paramb.rc_radial, paramb.rc_angular};
 }
 
 static __global__ void find_descriptor(
@@ -946,25 +911,20 @@ void NEP_Charge_Replica_Model::compute_large_box(
   const int BLOCK_SIZE = 64;
   const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
-  const int* candidate_NN = nullptr;
-  const int* candidate_NL = nullptr;
-  update_candidate_neighbors(N, box, position_per_atom, candidate_NN, candidate_NL);
-
-  find_neighbor_list_large_box<<<grid_size, BLOCK_SIZE, 0, stream_>>>(
-    paramb_,
+  const auto domain = make_force_domain(
+    N,
+    N,
     N,
     box,
-    type.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    candidate_NN,
-    candidate_NL,
-    nep_data_.NN_radial.data(),
-    nep_data_.NL_radial.data(),
-    nep_data_.NN_angular.data(),
-    nep_data_.NL_angular.data());
-  GPU_CHECK_KERNEL
+    type,
+    position_per_atom,
+    potential_per_atom,
+    force_per_atom,
+    virial_per_atom,
+    stream_);
+  const auto candidates = update_candidate_neighbors(domain);
+
+  find_nep_neighbors_large_box(paramb_, domain, candidates, nep_data_, nullptr);
 
   if (num_calls_large_box_++ % 1000 == 0) {
     CHECK(gpuStreamSynchronize(stream_));
@@ -1095,18 +1055,13 @@ void NEP_Charge_Replica_Model::compute_large_box(
     nep_data_.f12z.data());
   GPU_CHECK_KERNEL
 
-  find_properties_many_body_replica(
-    box,
-    N,
+  Potential::find_properties_many_body(
+    domain,
     nep_data_.NN_angular.data(),
     nep_data_.NL_angular.data(),
     nep_data_.f12x.data(),
     nep_data_.f12y.data(),
-    nep_data_.f12z.data(),
-    position_per_atom.data(),
-    force_per_atom.data(),
-    virial_per_atom.data(),
-    stream_);
+    nep_data_.f12z.data());
 
   if (zbl_.enabled) {
     find_force_ZBL<<<grid_size, BLOCK_SIZE, 0, stream_>>>(
@@ -1142,28 +1097,23 @@ void NEP_Charge_Replica_Model::compute_small_box(
   const int BLOCK_SIZE = 64;
   const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
-  const int size_x12 = N * REPLICA_SMALL_BOX_NEIGHBORS;
-
-  find_neighbor_list_small_box<<<grid_size, BLOCK_SIZE, 0, stream_>>>(
-    paramb_,
+  const auto domain = make_force_domain(
+    N,
+    N,
     N,
     box,
-    ebox_,
-    type.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    small_box_data_.NN_radial.data(),
-    small_box_data_.NL_radial.data(),
-    small_box_data_.NN_angular.data(),
-    small_box_data_.NL_angular.data(),
-    small_box_data_.r12.data(),
-    small_box_data_.r12.data() + size_x12,
-    small_box_data_.r12.data() + size_x12 * 2,
-    small_box_data_.r12.data() + size_x12 * 3,
-    small_box_data_.r12.data() + size_x12 * 4,
-    small_box_data_.r12.data() + size_x12 * 5);
-  GPU_CHECK_KERNEL
+    type,
+    position_per_atom,
+    potential_per_atom,
+    force_per_atom,
+    virial_per_atom,
+    stream_);
+  auto limits = paramb_;
+  limits.MN_radial = REPLICA_SMALL_BOX_NEIGHBORS;
+  limits.MN_angular = REPLICA_SMALL_BOX_NEIGHBORS;
+  small_box_data_.resize(N, limits.MN_radial, limits.MN_angular);
+  const size_t size_x12 = small_box_data_.r12.size() / 6;
+  find_nep_neighbors_small_box(limits, domain, ebox_, small_box_data_, nullptr);
 
   if (num_calls_small_box_++ % 1000 == 0) {
     CHECK(gpuStreamSynchronize(stream_));
@@ -1331,8 +1281,7 @@ void NEP_Charge_Replica_Model::compute(
   if (N <= 0 || static_cast<size_t>(N) != nep_data_.charge.size())
     PRINT_INPUT_ERROR("The replica qNEP workspace atom count cannot change.\n");
   // The replica drivers accept qNEP only with periodic boundaries in all directions.
-  if (get_expanded_box(paramb_.rc_radial, box, ebox_)) {
-    small_box_data_.resize(N);
+  if (get_nep_expanded_box(N, paramb_.rc_radial, box, ebox_)) {
     compute_small_box(
       N, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
   } else {

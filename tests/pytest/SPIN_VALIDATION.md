@@ -84,10 +84,11 @@ and spin/atom/cell minimization. Detailed historical CLI diagnostics (such as
 `validate_spin_fire_runtime.py`) remain optional; the ordinary pytest run no
 longer invokes their exhaustive parameter matrices.
 
-## Four-GPU checks
+## Device visibility and multi-GPU training
 
-Expose four allocated devices through `CUDA_VISIBLE_DEVICES`. These commands
-exercise one-, two-, and four-GPU configurations within that allocation:
+Expose four allocated devices through `CUDA_VISIBLE_DEVICES`. The MD checks
+compare results with one, two, and four GPUs visible. In each run `gpumd`
+uses the first visible GPU. Only the training checks use multiple GPUs.
 
 ```sh
 python3 tests/pytest/validate_spin_multigpu.py \
@@ -105,14 +106,14 @@ python3 tests/pytest/validate_spin_mforce_split.py --devices 1 2 4 \
 ```
 
 The runtime comparison covers fixed-spin energies, forces, magnetic forces,
-and virials for different geometries, cutoffs, partition directions, fields,
-energy references, and motion across partitions. It rejects nonfinite results
+and virials for different geometries, cutoffs, fields, energy references,
+and motion across periodic boundaries. It rejects nonfinite results
 and uses componentwise tolerances. Add `--reference /path/to/reference/gpumd`
 to compare against a separately built reference on one GPU; otherwise, the
 candidate executable supplies the one-GPU reference.
 
 GLSD checks analytic trajectories, radial relaxation, physical-state restart,
-noise seeding, and GPU-count parity. The integrator comparison checks TSPIN/SIB
+noise seeding, and device visibility. The integrator comparison checks TSPIN/SIB
 trajectories and magnetic endpoints. The training matrix compares native/JIT
 results, restart parameters, energy references, losses, and saved-model
 predictions. These checks do not establish equilibrium sampling of an

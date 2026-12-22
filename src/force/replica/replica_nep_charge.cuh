@@ -18,12 +18,11 @@ Charge NEP (qNEP) for replica dynamics.
 
 One object per replica stream: its qNEP state (descriptors, charges,
 Ewald or PPPM mesh and FFT plans) is only used by that stream, and all of its
-device work runs on it. The candidate neighbor list of the large-box path is a
-Replica_Neighbor on the same stream.
+device work runs on it.
 ------------------------------------------------------------------------------*/
 
 #pragma once
-#include "replica_neighbor.cuh"
+#include "force/neighbor.cuh"
 #include "replica_nep_charge_model.cuh"
 
 class RunInput;
@@ -39,13 +38,8 @@ public:
     const bool verbose);
 
 protected:
-  void update_candidate_neighbors(
-    const int N,
-    Box& box,
-    const GPU_Vector<double>& position_per_atom,
-    const int*& NN,
-    const int*& NL) override;
+  Candidate_List update_candidate_neighbors(const Force_Domain& domain) override;
 
 private:
-  Replica_Neighbor neighbor_;
+  Neighbor neighbor_;
 };

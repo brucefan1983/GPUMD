@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Same-system 1/2/4 GPU NEP-Spin checks; run inside one four-GPU allocation.
+"""NEP-Spin checks with 1/2/4 visible GPUs in one four-GPU allocation.
 
 Requires numpy. Keeps inputs, per-case logs, and a JSON error ledger under --output.
-The single-GPU executable is an independent pre-decomposition build when --reference is supplied.
+Use --reference for comparison with a separate executable on the first visible GPU.
 """
 import argparse, hashlib, json, os, re, shutil, subprocess, time
 from pathlib import Path
@@ -82,10 +82,10 @@ def structure(dims=(48,12,12), variant='bcc'):
     velocity -= velocity.mean(axis=0)
     return pos,spin,cell,velocity
 
-def execute(args, name, xyz, gpus, ensemble='nve', steps=1, dt=0, field='', direction='', reference=False):
+def execute(args, name, xyz, gpus, ensemble='nve', steps=1, dt=0, field='', reference=False):
     path = args.output/name; path.mkdir()
     shutil.copyfile(args.model,path/'nep.txt'); shutil.copyfile(xyz,path/'model.xyz')
-    run = (f'potential nep.txt{(" "+direction) if direction else ""}\n'
+    run = ('potential nep.txt\n'
            f'ensemble {ensemble}\ntime_step {dt}\n'+field+
            f'dump_xyz {steps} state.xyz precision double velocity force potential spin mforce virial\nrun {steps}\n')
     (path/'run.in').write_text(run)
@@ -109,7 +109,7 @@ def main():
     if len(a.devices)<4:raise RuntimeError('Requires four allocated GPUs')
     report={'gates':GATES,'binary_sha256':sha(a.binary),'model_sha256':sha(a.model),
             'reference_sha256':sha(a.reference) if a.reference else None,
-            'cases':{}}
+            'visible_gpu_counts':(1,2,4),'cases':{}}
     def save():
         (a.output/'report.json').write_text(json.dumps(report,indent=2))
     def record(name,candidate,ref,keys):
@@ -122,8 +122,6 @@ def main():
     original_model = a.model
     model = original_model.read_text()
     converted = original_model
-    # Both elements appear on every slab; use a large cell to exercise the
-    # actual decomposition rather than its small-box fallback.
     pos,spin,cell,vel=structure((48,8,8))
     symbols=original_model.read_text().splitlines()[0].split()[2:]
     species=np.array([symbols[i % len(symbols)] for i in range(len(pos))])
@@ -137,7 +135,7 @@ def main():
     shifted.write_text(model.replace(reference_line,'energy_reference '+
                        ' '.join(f'{v:.17g}' for v in original+shifts),1))
     atom_shift=np.array([shifts[i % len(symbols)] for i in range(len(pos))])[:,None]
-    for g in [1,2,4]:
+    for g in report['visible_gpu_counts']:
         a.model=converted
         out,_=execute(a,f'format-block-g{g}',xyz,g)
         record(f'format-block-g{g}',out,ref,outputs)
@@ -148,18 +146,15 @@ def main():
         shifted_out,_=execute(a,f'energy-reference-g{g}',xyz,g)
         shifted_out['potential']-=atom_shift
         record(f'energy-reference-g{g}',shifted_out,out,outputs)
-        # Multi-GPU cell-list ordering varies between launches. Keep the
-        # established componentwise gates above and record a repeat control;
-        # the single-GPU path also supports a strict derivative check.
         if g == 1:
             for key in ['force','mforce','virial']:
                 if np.max(np.abs(shifted_out[key]-out[key]))>1e-10:
-                    raise AssertionError(f'Energy reference changed {key} on {g} GPUs')
+                    raise AssertionError(f'Energy reference changed {key} with {g} visible GPUs')
     a.model = converted
     field = 'add_mfield 0 0 100 -200 300\nadd_mfield 0 0 -20 50 10\n'
     field_ref, _ = execute(a, 'field-reference', xyz, 1, field=field, reference=True)
     assert np.max(np.abs(field_ref['mforce'] - ref['mforce'])) > 1e-3
-    for g in [1, 2, 4]:
+    for g in report['visible_gpu_counts']:
         out, _ = execute(a, f'field-g{g}', xyz, g, field=field)
         record(f'field-g{g}', out, field_ref, outputs)
     for variant in ['bcc','nonuniform','triclinic','small','cutoff']:
@@ -174,16 +169,11 @@ def main():
             pos,spin,cell,vel=structure((2,2,2) if variant=='small' else (48,12,12),variant)
         write_xyz(xyz,pos,spin,cell,vel)
         ref,_=execute(a,variant+'-reference',xyz,1,reference=True)
-        for g in [1,2,4]:
+        for g in report['visible_gpu_counts']:
             out,_=execute(a,f'{variant}-g{g}',xyz,g)
             record(f'{variant}-g{g}',out,ref,outputs)
-        if variant=='bcc':
-            for d in ['x','y','z']:
-                out,_=execute(a,f'{variant}-{d}',xyz,4,direction=d)
-                record(f'{variant}-{d}',out,ref,outputs)
     # n_max_angular=8 and ten angular channels need 16*(90+9*80)*4 = 51,840 shared bytes,
     # exceeding the 48 KiB direct-force limit and selecting the generic fallback.
-    # The large cell also keeps every actual multi-GPU domain out of the small-box path.
     dim = 5 + 9 * 10 + 34
     count = (dim + 2) * 32 * 2 + 1 + 4 * (5 * 9 + 9 * 9) + 4 * 3 * 9 + 108
     rng = np.random.default_rng(9127)
@@ -197,21 +187,19 @@ def main():
     write_xyz(xyz, pos, spin, cell, vel)
     ref, _ = execute(a, 'angular-fallback-reference', xyz, 1, reference=True)
     assert np.max(np.abs(ref['force'])) > 1e-8
-    for g in [1, 2, 4]:
+    for g in report['visible_gpu_counts']:
         out, _ = execute(a, f'angular-fallback-g{g}', xyz, g)
         record(f'angular-fallback-g{g}', out, ref, outputs)
     a.model = original_model
 
-    # Uniform translation across slab/PBC faces exceeds the cached-partition
-    # displacement limit twice. Spin and force outputs must follow atom identity.
     pos,spin,cell,vel=structure((48,8,8));vel[:]=[.75,0,0]
     write_xyz(xyz,pos,spin,cell,vel)
     ref,_=execute(a,'migration-reference',xyz,1,'nve',40,.1,reference=True)
-    for g in [1,2,4]:
+    for g in report['visible_gpu_counts']:
         out,_=execute(a,f'migration-g{g}',xyz,g,'nve',40,.1)
         record(f'migration-g{g}',out,ref,outputs+['pos','vel','spin'])
         delta=out['pos']-pos;delta-=np.rint(delta/np.diag(cell))*np.diag(cell)
-        assert delta[:,0].min()>2.5, 'Migration probe must exceed the partition rebuild limit'
+        assert delta[:,0].min()>2.5, 'Translation must exceed 2.5 angstroms'
     report['passed']=True;save()
 
 if __name__=='__main__':main()

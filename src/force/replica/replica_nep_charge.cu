@@ -36,17 +36,10 @@ NEP_Charge_Replica::NEP_Charge_Replica(
   stream_ = stream;
   ewald_.set_stream(stream);
   pppm_.set_stream(stream);
-  neighbor_.initialize(rc, num_atoms, paramb_.MN_radial);
+  neighbor_.initialize_batch(rc, num_atoms, paramb_.MN_radial);
 }
 
-void NEP_Charge_Replica::update_candidate_neighbors(
-  const int N,
-  Box& box,
-  const GPU_Vector<double>& position_per_atom,
-  const int*& NN,
-  const int*& NL)
+Candidate_List NEP_Charge_Replica::update_candidate_neighbors(const Force_Domain& domain)
 {
-  neighbor_.update(rc, box, N, position_per_atom.data(), stream_);
-  NN = neighbor_.NN.data();
-  NL = neighbor_.NL.data();
+  return neighbor_.update_batch(domain, rc);
 }

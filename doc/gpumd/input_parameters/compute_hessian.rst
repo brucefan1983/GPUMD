@@ -156,7 +156,7 @@ Notes
 
 * Supported models are ordinary NEP energy models on a single GPU,
   including their ZBL terms. Temperature-dependent NEP, multiple potentials,
-  multi-GPU NEP, charge, spin, vdW, and ILP models are unsupported. DFT-D3
+  charge, spin, vdW, and ILP models are unsupported. DFT-D3
   is rejected wherever its command appears in ``run.in``. This command has no
   finite-difference mode or fallback.
 * Neighbor distances, including periodic images, must be at least

@@ -19,6 +19,7 @@ Charge NEP (qNEP) model of replica dynamics, a copy of NEP_Charge
 ------------------------------------------------------------------------------*/
 
 #pragma once
+#include "force/nep/nep_neighbor.cuh"
 #include "force/potential.cuh"
 #include "replica_ewald.cuh"
 #include "replica_nep_common.cuh"
@@ -98,9 +99,6 @@ public:
     int atomic_numbers[NUM_ELEMENTS];
   };
 
-  using ExpandedBox = Replica_Expanded_Box;
-  using Small_Box_Data = Replica_Small_Box_Data;
-
   struct Charge_Para {
     float alpha = 0.5f; // 1 / (2 Angstrom)
     float two_alpha_over_sqrt_pi = 0.564189583547756f;
@@ -134,17 +132,12 @@ protected:
 
   // Global (candidate) neighbor list for the large-box path, provided by the derived class
   // on its stream.
-  virtual void update_candidate_neighbors(
-    const int N,
-    Box& box,
-    const GPU_Vector<double>& position_per_atom,
-    const int*& NN,
-    const int*& NL) = 0;
+  virtual Candidate_List update_candidate_neighbors(const Force_Domain& domain) = 0;
 
   ParaMB paramb_;
   ANN annmb_;
   ZBL zbl_;
-  ExpandedBox ebox_;
+  NEP_Expanded_Box ebox_;
   Charge_Para charge_para_;
   Replica_Ewald ewald_;
   Replica_PPPM pppm_;
@@ -175,5 +168,5 @@ protected:
 
 private:
   NEP_Charge_Replica_Data nep_data_;
-  Small_Box_Data small_box_data_;
+  NEP_Small_Box_Data small_box_data_;
 };

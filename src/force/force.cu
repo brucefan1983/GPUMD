@@ -75,7 +75,7 @@ std::unique_ptr<Potential> Force::create_nep_potential(
       PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
     }
     spin_runtime_.reset(new Spin_Runtime(run_input));
-    return spin_runtime_->create_potential(tokens, number_of_atoms);
+    return spin_runtime_->create_potential(tokens[1], number_of_atoms);
   }
   return create_single_gpu_nep(model, tokens[1], number_of_atoms, run_input);
 }

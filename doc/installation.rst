@@ -113,22 +113,18 @@ use ``CUDA_VISIBLE_DEVICES`` to select a subset, for example::
   CUDA_VISIBLE_DEVICES=0 nep
   CUDA_VISIBLE_DEVICES=0,1 nep
 
-The ``gpumd`` executable also uses all visible GPUs when running standard NEP
-or temperature-dependent NEP models, and ``nep_spin`` spin models.
-For example::
+For ordinary molecular dynamics, ``gpumd`` uses the first GPU visible to
+the process. On CUDA systems, select a GPU with ``CUDA_VISIBLE_DEVICES``::
 
-  CUDA_VISIBLE_DEVICES=0,1 gpumd
+  CUDA_VISIBLE_DEVICES=0 gpumd
 
-For ordinary MD, charge NEP models currently use the single-GPU implementation in ``gpumd``.
-For replica dynamics, :ref:`multi_replica <kw_multi_replica>` assigns complete replicas of an energy NEP or charge NEP system to the visible GPUs.
+For replica dynamics, :ref:`multi_replica <kw_multi_replica>` assigns complete
+replicas of an energy NEP or charge NEP system to the visible GPUs.
 On managed clusters, request GPUs through the scheduler and use the device
 visibility configured by the scheduler.
 
 For multi-GPU runs, GPUs with similar performance are recommended because
-synchronization can cause faster devices to wait for slower ones. For NEP
-molecular dynamics, GPUMD chooses the spatial partition direction automatically.
-The optional manual ``x``, ``y``, or ``z`` partition direction is documented
-with the :ref:`potential keyword <kw_potential>`.
+synchronization can cause faster devices to wait for slower ones.
 
 GNEP setup
 ==========
