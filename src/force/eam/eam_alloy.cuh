@@ -40,19 +40,11 @@ class EAMAlloy : public Potential
 public:
   EAMAlloy(const char*, const int number_of_atoms);
   virtual ~EAMAlloy(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
   void initialize_eamalloy(const char*);
 
 protected:
+  void compute_forces(
+    const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&) override;
+
   EAMAlloy_Data eam_data_;
-  NeighborManager neighbor_manager_;
 };

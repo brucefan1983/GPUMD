@@ -442,33 +442,27 @@ static __global__ void find_force_ZBL(
   }
 }
 
-void NNAP::compute(
-  const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  GPU_Vector<double>& potential,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial,
-  const std::vector<Group>&,
-  const float)
+void NNAP::compute(const Force_Input& input)
 {
-  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
+  const int number_of_atoms = input.number_of_atoms;
+  const double* position = input.position.data();
+  double* force = input.force.data();
+  if (input.box.is_small_box(rc + NEIGHBOR_SKIN)) {
     printf("Cannot use small box for NNAP.\n");
     exit(1);
   }
 
   // build neighbor list here
-  neighbor_.find_neighbor_global(number_of_atoms, rc, box, position);
+  neighbor_.find_neighbor_global(number_of_atoms, rc, input.box, input.position);
   int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_NNAP + 1;
   valid_nl_<<<grid_size, BLOCK_SIZE_NNAP>>>(
     number_of_atoms,
-    box,
+    input.box,
     neighbor_.NN.data(),
     neighbor_.NL.data(),
-    position.data(),
-    position.data() + number_of_atoms,
-    position.data() + number_of_atoms * 2,
+    position,
+    position + number_of_atoms,
+    position + number_of_atoms * 2,
     nl_dx_.data(),
     nl_dy_.data(),
     nl_dz_.data());
@@ -485,12 +479,12 @@ void NNAP::compute(
     nl_dx_.data(),
     nl_dy_.data(),
     nl_dz_.data(),
-    type.data(),
-    force.data(),
-    force.data() + number_of_atoms,
-    force.data() + 2 * number_of_atoms,
-    virial.data(),
-    potential.data());
+    input.type.data(),
+    force,
+    force + number_of_atoms,
+    force + 2 * number_of_atoms,
+    input.virial.data(),
+    input.potential.data());
   if (exceptionCheck_(mEnv_))
     PRINT_INPUT_ERROR("Fail when call computeGPUMD");
 
@@ -499,18 +493,18 @@ void NNAP::compute(
     find_force_ZBL<<<grid_size, BLOCK_SIZE_NNAP>>>(
       number_of_atoms,
       zbl_,
-      box,
+      input.box,
       neighbor_.NN.data(),
       neighbor_.NL.data(),
       nl_dx_.data(),
       nl_dy_.data(),
       nl_dz_.data(),
-      type.data(),
-      force.data(),
-      force.data() + number_of_atoms,
-      force.data() + 2 * number_of_atoms,
-      virial.data(),
-      potential.data());
+      input.type.data(),
+      force,
+      force + number_of_atoms,
+      force + 2 * number_of_atoms,
+      input.virial.data(),
+      input.potential.data());
     GPU_CHECK_KERNEL
   }
 }

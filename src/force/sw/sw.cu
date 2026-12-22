@@ -61,7 +61,7 @@ static bool are_params_consistent(const double a, const double b, const double t
   return std::fabs(a - b) <= tol * scale;
 }
 
-SW::SW(FILE* fid, int num_of_types, const int num_atoms)
+SW::SW(FILE* fid, int num_of_types, const int num_atoms) : Potential("SW")
 {
   if (num_of_types < 1) {
     PRINT_INPUT_ERROR("Number of types for SW potential must be >= 1.");
@@ -274,8 +274,7 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms)
     PRINT_INPUT_ERROR("Cutoff radius for SW potential must be > 0.");
   }
 
-  neighbor_manager_.initialize_auto(rc, num_atoms);
-  NN_.resize(num_atoms);
+  workspace_.NN.resize(num_atoms);
 
   pair_params_.resize(num_types2 * NUM_PAIR_PARAMS);
   pair_params_.copy_from_host(cpu_pair_params.data());
@@ -331,6 +330,7 @@ static __device__ void find_p2_and_f2(
 // find the partial forces dU_i/dr_ij
 static __global__ void gpu_find_force_sw_partial(
   const size_t number_of_particles,
+  const int num_owned,
   const Box box,
   const int num_types,
   const double* __restrict__ pair_params,
@@ -359,6 +359,8 @@ static __global__ void gpu_find_force_sw_partial(
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
       const size_t index = i1 * number_of_particles + n1;
       const int n2 = g_neighbor_list[index];
+      if (n1 >= num_owned && n2 >= num_owned)
+        continue;
       const int type2 = g_type[n2];
       double x12 = g_x[n2] - x1;
       double y12 = g_y[n2] - y1;
@@ -455,71 +457,41 @@ static __global__ void gpu_find_force_sw_partial(
       g_f12y[index] = f12y;
       g_f12z[index] = f12z;
     }
-    g_potential[n1] += potential_energy;
+    if (n1 < num_owned) {
+      g_potential[n1] += potential_energy;
+    }
   }
 }
 
 // Find force and related quantities for the SW potential (A wrapper)
-void SW::compute(
-  const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>&,
-  const float)
+void SW::compute_forces(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
 {
-  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
-    PRINT_INPUT_ERROR("Cannot use small box for SW.");
-  }
-  const size_t stride = number_of_atoms;
-  if (NN_.size() != stride) {
-    neighbor_manager_.initialize_auto(rc, number_of_atoms);
-    NN_.resize(stride);
-  }
-  neighbor_manager_.update(number_of_atoms, box, position_per_atom);
-
-  const size_t slots = neighbor_manager_.get_candidate_NL().size();
-  if (NL_.size() != slots) {
-    NL_.resize(slots);
-    f12x_.resize(slots);
-    f12y_.resize(slots);
-    f12z_.resize(slots);
-  }
-  neighbor_manager_.find_local_neighbor(number_of_atoms, rc, box, position_per_atom, NN_, NL_);
+  const size_t centers = domain.num_centers;
+  const size_t stride = domain.position_stride;
+  workspace_.prepare(domain, candidates, rc, false);
 
   // step 1: calculate the partial forces
-  const int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
-  gpu_find_force_sw_partial<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    stride,
-    box,
+  const int grid_size = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
+  gpu_find_force_sw_partial<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
+    centers,
+    domain.num_owned,
+    domain.box,
     num_types_,
     pair_params_.data(),
     triplet_params_.data(),
-    NN_.data(),
-    NL_.data(),
-    type.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + stride,
-    position_per_atom.data() + 2 * stride,
-    potential_per_atom.data(),
-    f12x_.data(),
-    f12y_.data(),
-    f12z_.data());
+    workspace_.NN.data(),
+    workspace_.NL.data(),
+    domain.type,
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
+    domain.potential,
+    workspace_.f12x.data(),
+    workspace_.f12y.data(),
+    workspace_.f12z.data());
   GPU_CHECK_KERNEL
 
   // step 2: calculate force and related quantities
-  find_properties_many_body(
-    number_of_atoms,
-    box,
-    NN_.data(),
-    NL_.data(),
-    f12x_.data(),
-    f12y_.data(),
-    f12z_.data(),
-    position_per_atom,
-    force_per_atom,
-    virial_per_atom);
+  workspace_.sum_forces(domain);
 }

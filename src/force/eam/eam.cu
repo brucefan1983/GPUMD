@@ -23,13 +23,12 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "eam.cuh"
-#include "force/neighbor.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <cstring>
 #define BLOCK_SIZE_FORCE 64
 
-EAM::EAM(FILE* fid, char* name, int num_types, const int number_of_atoms)
+EAM::EAM(FILE* fid, char* name, int num_types, const int number_of_atoms) : Potential("EAM")
 {
   if (strcmp(name, "eam_zhou_2004") == 0) {
     initialize_eam2004zhou(fid, num_types);
@@ -43,7 +42,6 @@ EAM::EAM(FILE* fid, char* name, int num_types, const int number_of_atoms)
 
   eam_data_.Fp.resize(number_of_atoms);
   eam_data_.NN.resize(number_of_atoms);
-  neighbor_manager_.initialize_auto(rc, number_of_atoms);
 }
 
 void EAM::initialize_eam2004zhou(FILE* fid, int num_types)
@@ -285,6 +283,8 @@ static __global__ void find_force_eam_step1(
   const EAM2004Zhou eam2004zhou,
   const EAM2006Dai eam2006dai,
   const int N,
+  const int num_owned,
+  const size_t candidate_stride,
   const Box box,
   const float rc,
   const int* g_NN_global,
@@ -312,7 +312,7 @@ static __global__ void find_force_eam_step1(
     // Calculate the density
     float rho = 0.0f;
     for (int i1 = 0; i1 < NN; ++i1) {
-      int n2 = g_NL_global[n1 + static_cast<size_t>(N) * i1];
+      int n2 = g_NL_global[n1 + candidate_stride * i1];
       float x12 = g_x[n2] - x1;
       float y12 = g_y[n2] - y1;
       float z12 = g_z[n2] - z1;
@@ -341,7 +341,8 @@ static __global__ void find_force_eam_step1(
     if (potential_model == 1)
       find_F(eam2006dai, rho, F, Fp);
 
-    g_pe[n1] += F; // many-body potential energy
+    if (n1 < num_owned)
+      g_pe[n1] += F;
     g_Fp[n1] = Fp;
   }
 }
@@ -352,6 +353,7 @@ static __global__ void find_force_eam_step2(
   const EAM2004Zhou eam2004zhou,
   const EAM2006Dai eam2006dai,
   const int N,
+  const size_t center_stride,
   const Box box,
   const int* g_NN,
   const int* g_NL,
@@ -390,7 +392,7 @@ static __global__ void find_force_eam_step2(
     float Fp1 = g_Fp[n1];
 
     for (int i1 = 0; i1 < NN; ++i1) {
-      int n2 = g_NL[n1 + static_cast<size_t>(N) * i1];
+      int n2 = g_NL[n1 + center_stride * i1];
       int type2 = g_type[n2];
       float Fp2 = g_Fp[n2];
       float x12 = g_x[n2] - x1;
@@ -470,105 +472,71 @@ static __global__ void find_force_eam_step2(
 }
 
 // Force evaluation wrapper
-void EAM::compute(
-  const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>&,
-  const float)
+template <int potential_model>
+void EAM::compute_model(const Force_Domain& domain, const Candidate_List& candidates)
 {
-  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
+  const size_t stride = domain.position_stride;
+  const size_t owned = domain.num_owned;
+  const int grid1 = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
+  const int grid2 = (domain.num_owned - 1) / BLOCK_SIZE_FORCE + 1;
 
-  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
-    PRINT_INPUT_ERROR("Cannot use small box for EAM.");
+  find_force_eam_step1<potential_model><<<grid1, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
+    eam2004zhou_,
+    eam2006dai_,
+    domain.num_centers,
+    domain.num_owned,
+    candidates.stride,
+    domain.box,
+    rc,
+    candidates.NN,
+    candidates.NL,
+    eam_data_.NN.data(),
+    eam_data_.NL.data(),
+    domain.type,
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
+    eam_data_.Fp.data(),
+    domain.potential);
+  GPU_CHECK_KERNEL
+
+  find_force_eam_step2<potential_model><<<grid2, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
+    eam2004zhou_,
+    eam2006dai_,
+    domain.num_owned,
+    domain.num_centers,
+    domain.box,
+    eam_data_.NN.data(),
+    eam_data_.NL.data(),
+    domain.type,
+    eam_data_.Fp.data(),
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
+    domain.force,
+    domain.force + owned,
+    domain.force + 2 * owned,
+    domain.virial,
+    domain.potential);
+  GPU_CHECK_KERNEL
+}
+
+void EAM::compute_forces(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
+{
+  const size_t centers = domain.num_centers;
+  if (eam_data_.NN.size() != centers) {
+    eam_data_.Fp.resize_reuse(centers);
+    eam_data_.NN.resize_reuse(centers);
   }
-  neighbor_manager_.update(number_of_atoms, box, position_per_atom);
-
-  const GPU_Vector<int>& NN = neighbor_manager_.get_candidate_NN();
-  const GPU_Vector<int>& NL = neighbor_manager_.get_candidate_NL();
-  if (eam_data_.NL.size() < NL.size()) {
-    eam_data_.NL.resize(NL.size());
+  const size_t slots = domain.num_centers * candidates.max_neighbors;
+  if (eam_data_.NL.size() != slots) {
+    eam_data_.NL.resize_reuse(slots);
   }
 
   if (potential_model_ == 0) {
-    find_force_eam_step1<0><<<grid_size, BLOCK_SIZE_FORCE>>>(
-      eam2004zhou_,
-      eam2006dai_,
-      number_of_atoms,
-      box,
-      rc,
-      NN.data(),
-      NL.data(),
-      eam_data_.NN.data(),
-      eam_data_.NL.data(),
-      type.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + number_of_atoms,
-      position_per_atom.data() + number_of_atoms * 2,
-      eam_data_.Fp.data(),
-      potential_per_atom.data());
-    GPU_CHECK_KERNEL
-
-    find_force_eam_step2<0><<<grid_size, BLOCK_SIZE_FORCE>>>(
-      eam2004zhou_,
-      eam2006dai_,
-      number_of_atoms,
-      box,
-      eam_data_.NN.data(),
-      eam_data_.NL.data(),
-      type.data(),
-      eam_data_.Fp.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + number_of_atoms,
-      position_per_atom.data() + number_of_atoms * 2,
-      force_per_atom.data(),
-      force_per_atom.data() + number_of_atoms,
-      force_per_atom.data() + 2 * number_of_atoms,
-      virial_per_atom.data(),
-      potential_per_atom.data());
-    GPU_CHECK_KERNEL
-  }
-
-  if (potential_model_ == 1) {
-    find_force_eam_step1<1><<<grid_size, BLOCK_SIZE_FORCE>>>(
-      eam2004zhou_,
-      eam2006dai_,
-      number_of_atoms,
-      box,
-      rc,
-      NN.data(),
-      NL.data(),
-      eam_data_.NN.data(),
-      eam_data_.NL.data(),
-      type.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + number_of_atoms,
-      position_per_atom.data() + number_of_atoms * 2,
-      eam_data_.Fp.data(),
-      potential_per_atom.data());
-    GPU_CHECK_KERNEL
-
-    find_force_eam_step2<1><<<grid_size, BLOCK_SIZE_FORCE>>>(
-      eam2004zhou_,
-      eam2006dai_,
-      number_of_atoms,
-      box,
-      eam_data_.NN.data(),
-      eam_data_.NL.data(),
-      type.data(),
-      eam_data_.Fp.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + number_of_atoms,
-      position_per_atom.data() + number_of_atoms * 2,
-      force_per_atom.data(),
-      force_per_atom.data() + number_of_atoms,
-      force_per_atom.data() + 2 * number_of_atoms,
-      virial_per_atom.data(),
-      potential_per_atom.data());
-    GPU_CHECK_KERNEL
+    compute_model<0>(domain, candidates);
+  } else {
+    compute_model<1>(domain, candidates);
   }
 }

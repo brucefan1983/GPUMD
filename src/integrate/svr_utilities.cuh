@@ -23,6 +23,7 @@
 
 #pragma once
 #include "svr_state.cuh"
+#include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <random>
 
@@ -108,17 +109,47 @@ static double resamplekin_sumnoises(int nn, std::mt19937& rng, SVR_Gaussian_Cach
   }
 }
 
-struct SVR_Noise {
-  double gaussian;
-  double sum_of_squares;
-};
-
 static SVR_Noise draw_resamplekin_noise(int ndeg, std::mt19937& rng, SVR_Gaussian_Cache& cache)
 {
   SVR_Noise noise;
   noise.gaussian = gasdev(rng, cache);
   noise.sum_of_squares = resamplekin_sumnoises(ndeg - 1, rng, cache);
   return noise;
+}
+
+static __host__ __device__ inline double
+resampled_kinetic_energy(double kk, double sigma, int ndeg, double taut, SVR_Noise noise)
+{
+  const double factor = taut > 0.1 ? exp(-1.0 / taut) : 0.0;
+  return kk +
+         (1.0 - factor) *
+           (sigma * (noise.sum_of_squares + noise.gaussian * noise.gaussian) / ndeg - kk) +
+         2.0 * noise.gaussian * sqrt(kk * sigma / ndeg * (1.0 - factor) * factor);
+}
+
+static __host__ __device__ inline double svr_velocity_factor(
+  double kinetic_energy, int ndeg, double temperature, double coupling, SVR_Noise noise)
+{
+  const double target = ndeg * K_B * temperature * 0.5;
+  return sqrt(
+    resampled_kinetic_energy(kinetic_energy, target, ndeg, coupling, noise) / kinetic_energy);
+}
+
+static __device__ __forceinline__ void svr_scale_velocity(
+  double current_temperature,
+  int ndeg,
+  double temperature,
+  double coupling,
+  SVR_Noise noise,
+  double& vx,
+  double& vy,
+  double& vz)
+{
+  const double kinetic_energy = current_temperature * ndeg * K_B * 0.5;
+  const double factor = svr_velocity_factor(kinetic_energy, ndeg, temperature, coupling, noise);
+  vx *= factor;
+  vy *= factor;
+  vz *= factor;
 }
 
 static double resamplekin(
@@ -130,17 +161,8 @@ static double resamplekin(
     ndeg:  number of degrees of freedom of the atoms to be thermalized
     taut:  relaxation time of the thermostat, in units of 'how often this routine is called'
   */
-  double factor;
-  if (taut > 0.1) {
-    factor = exp(-1.0 / taut);
-  } else {
-    factor = 0.0;
-  }
   const SVR_Noise noise = draw_resamplekin_noise(ndeg, rng, cache);
-  return kk +
-         (1.0 - factor) *
-           (sigma * (noise.sum_of_squares + noise.gaussian * noise.gaussian) / ndeg - kk) +
-         2.0 * noise.gaussian * sqrt(kk * sigma / ndeg * (1.0 - factor) * factor);
+  return resampled_kinetic_energy(kk, sigma, ndeg, taut, noise);
 }
 
 static inline double resamplekin(double kk, double sigma, int ndeg, double taut, std::mt19937& rng)

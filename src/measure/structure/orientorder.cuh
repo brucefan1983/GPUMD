@@ -16,7 +16,6 @@
 #pragma once
 #include "measure/action.cuh"
 #include "model/box.cuh"
-#include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
@@ -87,10 +86,6 @@ private:
   GPU_Vector<double> cglist_gpu_;
   GPU_Vector<double> qnarray_gpu_;
 
-  GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count_;
-  GPU_Vector<int> cell_count_sum_;
-  GPU_Vector<int> cell_contents_;
   GPU_Vector<int> NN_;
   GPU_Vector<int> NL_;
   GPU_Vector<double> NLD_; // Neighbor distance

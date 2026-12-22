@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "force/neighbor.cuh"
+#include "force/angular_workspace.cuh"
 #include "force/potential.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
@@ -24,35 +24,18 @@ struct Tersoff1989_Parameters {
   double pi_factor, one_plus_c2overd2, minus_half_over_n;
 };
 
-struct Tersoff1989_Data {
-  GPU_Vector<double> b;    // bond orders
-  GPU_Vector<double> bp;   // derivative of bond orders
-  GPU_Vector<double> f12x; // partial forces
-  GPU_Vector<double> f12y;
-  GPU_Vector<double> f12z;
-  GPU_Vector<int> NN, NL; // neighbor list for angular-dependent potentials
-};
-
 class Tersoff1989 : public Potential
 {
 public:
   Tersoff1989(FILE*, int sum_of_types, const int num_atoms);
   virtual ~Tersoff1989(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
 
 protected:
+  void compute_forces(
+    const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&) override;
+
   Tersoff1989_Parameters ters0_;
   Tersoff1989_Parameters ters1_;
   Tersoff1989_Parameters ters2_;
-  Tersoff1989_Data tersoff_data_;
-  NeighborManager neighbor_manager_;
+  Angular_Workspace workspace_;
 };

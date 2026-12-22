@@ -22,7 +22,6 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_ttm.cuh"
-#include "langevin_utilities.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -695,13 +694,7 @@ void Ensemble_TTM::close_electron_temperature_file()
   }
 }
 
-void Ensemble_TTM::initialize_ttm_random_states()
-{
-  curand_states_.resize(N_metal_);
-  int grid_size_metal = (N_metal_ - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size_metal, 128>>>(curand_states_.data(), N_metal_, rand());
-  GPU_CHECK_KERNEL
-}
+void Ensemble_TTM::initialize_ttm_random_states() { local_states_.initialize(N_metal_, rand()); }
 
 void Ensemble_TTM::initialize_electron_grid(
   double T_e_init,
@@ -964,7 +957,7 @@ void Ensemble_TTM::update_ttm_force(
   gpu_net_energy_.fill(0);
 
   gpu_update_ttm_force<<<(N_metal_ - 1) / 128 + 1, 128>>>(
-    curand_states_.data(),
+    local_states_.data(),
     N_metal_,
     offset_metal_,
     group[gm].contents.data(),
@@ -1141,7 +1134,7 @@ void Ensemble_TTM::compute1(
   update_box_geometry(box);
 
   if (use_heat_lan_) {
-    integrate_heat_lan_half(group, atom.mass, atom.velocity_per_atom);
+    integrate_heat_lan_half(group, atom);
   }
 
   apply_ttm_force_half(0.5 * time_step, group, atom.mass, atom.velocity_per_atom);
@@ -1166,7 +1159,7 @@ void Ensemble_TTM::compute2(
   velocity_verlet(false, time_step, group, atom);
 
   if (use_heat_lan_) {
-    integrate_heat_lan_half(group, atom.mass, atom.velocity_per_atom);
+    integrate_heat_lan_half(group, atom);
   }
 
   apply_ttm_force_half(0.5 * time_step, group, atom.mass, atom.velocity_per_atom);

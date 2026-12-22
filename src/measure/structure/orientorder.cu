@@ -29,6 +29,7 @@ Major contributors:
 
 #include "force/neighbor.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -617,9 +618,7 @@ void OrientOrder::pre_run(
   qnarray_gpu_.resize(num_atoms_ * ncol_, 0.0);
   qnarray_.resize(num_atoms_ * ncol_, 0.0);
 
-  cell_count_.resize(num_atoms_);
-  cell_count_sum_.resize(num_atoms_);
-  cell_contents_.resize(num_atoms_);
+  sample_->prepare_cells(num_atoms_);
   NN_.resize(num_atoms_);
   NL_.resize(num_atoms_ * 200); // 200 is the maximum number of neighbors
   if (mode_ == "nnn") {
@@ -655,15 +654,12 @@ void OrientOrder::end_of_step(
 
   const int BLOCK_SIZE = 64;
   int grid_size = (num_atoms_ - 1) / BLOCK_SIZE + 1;
-  find_neighbor(
+  sample_->cells().neighbors(
     num_atoms_,
     rc_,
     box,
     atom.position_per_atom,
-    cell_scan_,
-    cell_count_,
-    cell_count_sum_,
-    cell_contents_,
+
     NN_,
     NL_);
 

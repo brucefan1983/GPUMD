@@ -24,6 +24,7 @@ Major contributors:
 #include "force/neighbor.cuh"
 #include "integrate/integrate.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -150,7 +151,13 @@ __global__ void gpu_find_rdf_ON1(
 }
 } // namespace
 
-void RDF::find_rdf(Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position)
+void RDF::find_rdf(
+  Box& box,
+  const GPU_Vector<int>& type,
+  const GPU_Vector<double>& position,
+  Structure_Cells& workspace,
+  GPU_Vector<double>& histogram,
+  gpuStream_t stream)
 {
   if (box.is_small_box(rdf_para_.rc)) {
     PRINT_INPUT_ERROR("The box has a thickness <= 2 RDF radial cutoffs in a periodic direction.\n"
@@ -162,24 +169,15 @@ void RDF::find_rdf(Box& box, const GPU_Vector<int>& type, const GPU_Vector<doubl
   const double rc_inv_cell_list = 2.0 / rdf_para_.rc;
   int num_bins[3];
   box.get_num_bins(rc_cell_list, num_bins);
-  find_cell_list(
-    N,
-    rc_cell_list,
-    num_bins,
-    box,
-    position,
-    cell_scan_,
-    cell_count_,
-    cell_count_sum_,
-    cell_contents_);
+  workspace.build(N, rc_cell_list, num_bins, box, position, stream);
 
-  gpu_find_rdf_ON1<<<(N - 1) / 256 + 1, 256>>>(
+  gpu_find_rdf_ON1<<<(N - 1) / 256 + 1, 256, 0, stream>>>(
     N,
     rdf_para_,
     box,
-    cell_count_.data(),
-    cell_count_sum_.data(),
-    cell_contents_.data(),
+    workspace.counts.data(),
+    workspace.offsets.data(),
+    workspace.contents.data(),
     num_bins[0],
     num_bins[1],
     num_bins[2],
@@ -188,7 +186,7 @@ void RDF::find_rdf(Box& box, const GPU_Vector<int>& type, const GPU_Vector<doubl
     position.data() + N,
     position.data() + N * 2,
     type.data(),
-    rdf_g_.data());
+    histogram.data());
   GPU_CHECK_KERNEL
 }
 
@@ -206,9 +204,7 @@ void RDF::pre_run(
   }
 
   rdf_g_.resize(rdf_para_.num_RDFs * rdf_para_.num_bins, 0);
-  cell_count_.resize(atom.number_of_atoms);
-  cell_count_sum_.resize(atom.number_of_atoms);
-  cell_contents_.resize(atom.number_of_atoms);
+  sample_->prepare_cells(atom.number_of_atoms);
 }
 
 void RDF::end_of_step(
@@ -234,7 +230,10 @@ void RDF::end_of_step(
   find_rdf(
     box,
     atom.type,
-    is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom);
+    is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom,
+    sample_->cells(),
+    rdf_g_,
+    nullptr);
 }
 
 void RDF::post_run(const int number_of_steps, const double, Integrate&, Atom& atom, Box&)

@@ -29,6 +29,18 @@ public:
     GPU_Vector<double>& thermo,
     const gpuStream_t stream = nullptr);
 
+  static void compute_batch(
+    const int count,
+    const int atoms_per_system,
+    const int degrees_of_freedom,
+    const double volume,
+    const GPU_Vector<double>& mass,
+    const GPU_Vector<double>& potential,
+    const GPU_Vector<double>& velocity,
+    const GPU_Vector<double>& virial,
+    GPU_Vector<double>& thermo,
+    const gpuStream_t stream);
+
 private:
   GPU_Vector<double> partial_;
   int number_of_sms_ = 0;

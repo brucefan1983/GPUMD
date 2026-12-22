@@ -21,7 +21,6 @@ Major contributors:
 
 #include "ensemble_ti_liquid.cuh"
 #include "force/neighbor.cuh"
-#include "integrate/langevin_utilities.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -982,10 +981,7 @@ void Ensemble_TI_Liquid::init(const int number_of_steps, const Atom& atom)
   fprintf(output_file_, "lambda,dlambda,pe,eUF\n");
   int N = atom.number_of_atoms;
 
-  curand_states_.resize(N);
-  int grid_size = (N - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), N, rand());
-  GPU_CHECK_KERNEL
+  local_states_.initialize(N, rand());
 
   gpu_eUF_.resize(N);
   cell_contents_.resize(N);

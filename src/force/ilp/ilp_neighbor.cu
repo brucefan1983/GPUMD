@@ -18,6 +18,7 @@ Major contributors:
   Hekai Bu: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "ilp_force_reduction.cuh"
 #include "ilp_neighbor.cuh"
 #include "ilp_nep.cuh"
 #include <algorithm>
@@ -31,6 +32,12 @@ static int list_size(int n, int required)
     report_neighbor_error("ILP neighbor list exceeds the indexing limit.");
   }
   return n * std::min(limit, required + required / 10);
+}
+
+static int resized_list_size(int n, const GPU_Vector<int>& counts, const GPU_Vector<int>& list)
+{
+  const int capacity = counts.size() ? static_cast<int>(list.size() / counts.size()) : 1;
+  return n * std::min(capacity, INT_MAX / n);
 }
 
 void ILP_Data::set_cutoffs(int i, int j, double normal_rc, double inter_rc, double& rc)
@@ -62,24 +69,23 @@ void ILP_Data::initialize(int n, int normal_capacity, double rc, double intra_rc
   if (n <= 0 || n > INT_MAX / 9) {
     PRINT_INPUT_ERROR("ILP atom count exceeds the supported index range.");
   }
-  manager.initialize_auto(rc, n);
-  NN.resize(n);
-  grow(1);
-  ilp_NN.resize(n);
-  ilp_NL.resize(n * normal_capacity);
-  ilp_reverse.resize(ilp_NL.size());
-  f12x_ilp_neigh.resize(ilp_NL.size());
-  f12y_ilp_neigh.resize(ilp_NL.size());
-  f12z_ilp_neigh.resize(ilp_NL.size());
+  resize_inter(resized_list_size(n, NN, NL));
+  NN.resize_reuse(n);
+  ilp_NN.resize_reuse(n);
+  ilp_NL.resize_reuse(n * normal_capacity);
+  ilp_reverse.resize_reuse(ilp_NL.size());
+  f12x_ilp_neigh.resize_reuse(ilp_NL.size());
+  f12y_ilp_neigh.resize_reuse(ilp_NL.size());
+  f12z_ilp_neigh.resize_reuse(ilp_NL.size());
 }
 
-void ILP_Data::grow(int required)
+void ILP_Data::resize_inter(int slots)
 {
-  NL.resize(list_size(NN.size(), required));
-  reduce_NL.resize(NL.size());
-  f12x.resize(NL.size());
-  f12y.resize(NL.size());
-  f12z.resize(NL.size());
+  NL.resize_reuse(slots);
+  reduce_NL.resize_reuse(NL.size());
+  f12x.resize_reuse(NL.size());
+  f12y.resize_reuse(NL.size());
+  f12z.resize_reuse(NL.size());
 }
 
 void ILP_Intra_Data::initialize(
@@ -87,9 +93,8 @@ void ILP_Intra_Data::initialize(
 {
   ilp.initialize(n, normal_capacity, rc, intra_rc);
   intra_cutoff_sq = intra_rc * intra_rc;
-  NN.resize(n);
-  NL.resize(n);
-  status.resize(1, {});
+  NL.resize_reuse(resized_list_size(n, NN, NL));
+  NN.resize_reuse(n);
 }
 
 void ILP_Neighbor_Status::check() const
@@ -159,10 +164,12 @@ struct ILP_NEP_Lists {
 
   const int* nep_map;
   const int* type_map;
+  const int* type;
   const int* group;
   const float* parameters;
   int num_types;
   bool check_group;
+  int owned;
   int* radial_counts;
   int* radial_list;
   int* angular_counts;
@@ -190,7 +197,12 @@ struct ILP_NEP_Lists {
   __device__ void add(int i, int j, int n, float r2)
   {
     if (r2 < radial_cutoff_sq) {
-      if (check_group && nep_map[group[j]] != model) {
+      if (j >= n && i < owned) {
+        atomicExch(&status->ilp.missing, 1);
+      }
+      if (
+        (check_group && nep_map[group[j]] != model) ||
+        (j >= n && type_map[model * num_types + type[j]] < 0)) {
         atomicExch(&status->invalid_type, 1);
       }
       if (radial < radial_capacity) {
@@ -227,6 +239,8 @@ distance_sq(const Box& box, const double* x, const double* y, const double* z, i
 template <typename Intra>
 static __global__ void filter_ilp_neighbors(
   int n,
+  size_t candidate_stride,
+  const int* global_id,
   Box box,
   const int* __restrict__ counts,
   const int* __restrict__ list,
@@ -261,7 +275,7 @@ static __global__ void filter_ilp_neighbors(
   const double xi = x[i], yi = y[i], zi = z[i];
   using Real = typename Intra::Real;
   size_t index = i;
-  for (int k = 0; k < num_candidates; ++k, index += n) {
+  for (int k = 0; k < num_candidates; ++k, index += candidate_stride) {
     const int j = list[index];
     double dx = x[j] - xi;
     double dy = y[j] - yi;
@@ -286,7 +300,7 @@ static __global__ void filter_ilp_neighbors(
     if (normal_r2 < para.cutoff_sq[t][u] && normal_r2 != 0.0) {
       if (count == limit) {
         if (atomicCAS(&status->normal_limit, 0, limit) == 0) {
-          status->atom = i;
+          status->atom = global_id ? global_id[i] : i;
         }
         return;
       }
@@ -341,11 +355,22 @@ static __global__ void filter_ilp_neighbors(
 }
 
 static __device__ void find_reverse(
-  int n, int i, const int* counts, const int* list, int* reverse, ILP_Neighbor_Status* status)
+  int n,
+  int i,
+  const int* global_id,
+  const int* counts,
+  const int* list,
+  int* reverse,
+  ILP_Neighbor_Status* status)
 {
+  const int target = global_id ? global_id[i] : i;
   for (int k = 0; k < counts[i]; ++k) {
     const int index = i + k * n;
     const int j = list[index];
+    if (j >= n) {
+      atomicExch(&status->missing, 1);
+      return;
+    }
     int lo = 0, hi = counts[j] - 1;
     while (lo <= hi) {
       const int mid = (lo + hi) / 2;
@@ -356,7 +381,7 @@ static __device__ void find_reverse(
         }
         break;
       }
-      if (other < i) {
+      if ((global_id ? global_id[other] : other) < target) {
         lo = mid + 1;
       } else {
         hi = mid - 1;
@@ -370,7 +395,9 @@ static __device__ void find_reverse(
 }
 
 static __global__ void build_reduce_neighbor_list(
+  int owned,
   int n,
+  const int* global_id,
   const int* counts,
   const int* list,
   int* reverse,
@@ -382,14 +409,18 @@ static __global__ void build_reduce_neighbor_list(
   ILP_Neighbor_Status* status)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= n || status->overflow() || status->normal_limit) {
+  if (i >= owned || status->overflow() || status->normal_limit) {
     return;
   }
-  find_reverse(n, i, counts, list, reverse, status);
-  find_reverse(n, i, intra_counts, intra_list, nullptr, status);
+  find_reverse(n, i, global_id, counts, list, reverse, status);
+  find_reverse(n, i, global_id, intra_counts, intra_list, nullptr, status);
   for (int k = 0; k < normal_counts[i]; ++k) {
     const int index = i + k * n;
     const int j = normal_list[index];
+    if (j >= n) {
+      atomicExch(&status->missing, 1);
+      return;
+    }
     int m = 0;
     while (m < normal_counts[j] && normal_list[j + m * n] != i) {
       ++m;
@@ -405,44 +436,50 @@ static __global__ void build_reduce_neighbor_list(
 template <typename Intra>
 static void filter_neighbors(
   ILP_Data& ilp,
-  const Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  const int* layer,
-  const int* sublayer,
+  const Force_Domain& domain,
+  const Candidate_List& candidates,
+  const ILP_Layers& layers,
   Intra intra,
   ILP_Neighbor_Status* status)
 {
-  const int n = ilp.NN.size();
-  const double* x = position.data();
+  const int n = domain.num_centers;
+  const double* x = domain.position;
   ILP_List inter = {ilp.NN.data(), ilp.NL.data(), int(ilp.NL.size() / n), &status->inter};
-  filter_ilp_neighbors<<<(n - 1) / 128 + 1, 128>>>(
+  filter_ilp_neighbors<<<(n - 1) / 128 + 1, 128, 0, domain.stream>>>(
     n,
-    box,
-    ilp.manager.get_candidate_NN().data(),
-    ilp.manager.get_candidate_NL().data(),
-    layer,
+    candidates.stride,
+    layers.global_id,
+    domain.box,
+    candidates.NN,
+    candidates.NL,
+    layers.layer,
     ilp.inter_cutoff_sq,
     inter,
     intra,
-    type.data(),
+    domain.type,
     ilp.normal,
     x,
-    x + n,
-    x + 2 * n,
+    x + domain.position_stride,
+    x + 2 * domain.position_stride,
     ilp.ilp_NN.data(),
     ilp.ilp_NL.data(),
-    sublayer,
+    layers.sublayer,
     status);
   GPU_CHECK_KERNEL
 }
 
-void ILP_Data::build_reverse(const int* intra_NN, const int* intra_NL, ILP_Neighbor_Status* status)
+void ILP_Data::build_reverse(
+  const Force_Domain& domain,
+  const int* global_id,
+  const int* intra_NN,
+  const int* intra_NL,
+  ILP_Neighbor_Status* status)
 {
-  const int n = NN.size();
-  const int blocks = (n - 1) / 128 + 1;
-  build_reduce_neighbor_list<<<blocks, 128>>>(
-    n,
+  const int blocks = (domain.num_owned - 1) / 128 + 1;
+  build_reduce_neighbor_list<<<blocks, 128, 0, domain.stream>>>(
+    domain.num_owned,
+    domain.num_centers,
+    global_id,
     NN.data(),
     NL.data(),
     reduce_NL.data(),
@@ -455,29 +492,60 @@ void ILP_Data::build_reverse(const int* intra_NN, const int* intra_NL, ILP_Neigh
   GPU_CHECK_KERNEL
 }
 
+void ILP_Data::reduce_forces(const Force_Domain& domain)
+{
+  const int n = domain.num_owned;
+  reduce_force_many_body<<<(n - 1) / 128 + 1, 128, 0, domain.stream>>>(
+    n,
+    domain.num_centers,
+    domain.box,
+    NN.data(),
+    NL.data(),
+    reduce_NL.data(),
+    ilp_NN.data(),
+    ilp_NL.data(),
+    ilp_reverse.data(),
+    domain.position,
+    domain.position + domain.position_stride,
+    domain.position + 2 * domain.position_stride,
+    domain.force,
+    domain.force + n,
+    domain.force + 2 * n,
+    domain.virial,
+    f12x.data(),
+    f12y.data(),
+    f12z.data(),
+    f12x_ilp_neigh.data(),
+    f12y_ilp_neigh.data(),
+    f12z_ilp_neigh.data());
+  GPU_CHECK_KERNEL
+}
+
 void ILP_Intra_Data::update(
   ILP_Data& ilp,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  const int* layer,
-  const int* sublayer)
+  const Force_Domain& domain,
+  const Candidate_List& candidates,
+  const ILP_Layers& layers)
 {
-  const int n = NN.size();
-  ilp.manager.update(n, box, position);
+  const int n = domain.num_centers;
+  if (!status.size()) {
+    status.resize(1);
+    status.fill_async({}, domain.stream);
+  }
   for (int pass = 0; pass < 2; ++pass) {
     ILP_Intra_List intra = {
       intra_cutoff_sq, {NN.data(), NL.data(), int(NL.size() / n), &status.data()->intra}};
-    filter_neighbors(ilp, box, type, position, layer, sublayer, intra, status.data());
-    ilp.build_reverse(NN.data(), NL.data(), status.data());
+    filter_neighbors(ilp, domain, candidates, layers, intra, status.data());
+    ilp.build_reverse(domain, layers.global_id, NN.data(), NL.data(), status.data());
     ILP_Neighbor_Status result;
-    status.copy_to_host(&result);
+    status.copy_to_host_async(&result, domain.stream);
+    CHECK(gpuStreamSynchronize(domain.stream));
     result.check();
     if (!result.overflow()) {
-      if (f12x.size() < NL.size()) {
-        f12x.resize(NL.size());
-        f12y.resize(NL.size());
-        f12z.resize(NL.size());
+      if (f12x.size() != NL.size()) {
+        f12x.resize_reuse(NL.size());
+        f12y.resize_reuse(NL.size());
+        f12z.resize_reuse(NL.size());
       }
       return;
     }
@@ -485,43 +553,52 @@ void ILP_Intra_Data::update(
       report_neighbor_error("Failed to grow ILP neighbor lists.");
     }
     if (result.inter) {
-      ilp.grow(result.inter);
+      ilp.resize_inter(list_size(n, result.inter));
     }
     if (result.intra) {
-      NL.resize(list_size(n, result.intra));
+      NL.resize_reuse(list_size(n, result.intra));
     }
-    status.fill({});
+    status.fill_async({}, domain.stream);
   }
 }
 
 void ILP_NEP::update_neighbors(
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  const int* layer,
-  const int* sublayer,
+  const Force_Domain& domain,
+  const Candidate_List& candidates,
+  const ILP_Layers& layers,
   const int* nep_group)
 {
-  const int n = ilp_data_.NN.size();
-  ilp_data_.manager.update(n, box, position);
+  const int n = domain.num_centers;
+  if (!neighbor_error_.size()) {
+    neighbor_error_.resize(1);
+    neighbor_error_.fill_async({}, domain.stream);
+  }
   auto* status = neighbor_error_.data();
   ILP_NEP_Lists intra = {
     nep_map_.data(),
     type_map_.data(),
+    domain.type,
     nep_group,
     reinterpret_cast<const float*>(h_parambs_),
     int(type_map_cpu_.size() / num_nep_),
-    nep_group != layer,
+    nep_group != layers.layer,
+    domain.num_owned,
     nep_data_.NN_radial.data(),
     nep_data_.NL_radial.data(),
     nep_data_.NN_angular.data(),
     nep_data_.NL_angular.data(),
     status};
   for (int pass = 0; pass < 2; ++pass) {
-    filter_neighbors(ilp_data_, box, type, position, layer, sublayer, intra, &status->ilp);
-    ilp_data_.build_reverse(nep_data_.NN_angular.data(), nep_data_.NL_angular.data(), &status->ilp);
+    filter_neighbors(ilp_data_, domain, candidates, layers, intra, &status->ilp);
+    ilp_data_.build_reverse(
+      domain,
+      layers.global_id,
+      nep_data_.NN_angular.data(),
+      nep_data_.NL_angular.data(),
+      &status->ilp);
     ILP_NEP_Status result;
-    neighbor_error_.copy_to_host(&result);
+    neighbor_error_.copy_to_host_async(&result, domain.stream);
+    CHECK(gpuStreamSynchronize(domain.stream));
     result.nep.check();
     if (result.invalid_type) {
       report_neighbor_error(
@@ -534,7 +611,7 @@ void ILP_NEP::update_neighbors(
     if (pass) {
       report_neighbor_error("Failed to grow the ILP interlayer neighbor list.");
     }
-    ilp_data_.grow(result.ilp.inter);
-    neighbor_error_.fill({});
+    ilp_data_.resize_inter(list_size(n, result.ilp.inter));
+    neighbor_error_.fill_async({}, domain.stream);
   }
 }

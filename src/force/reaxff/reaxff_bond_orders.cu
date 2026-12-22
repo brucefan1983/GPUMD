@@ -84,6 +84,7 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
   const DeviceParamsT<real> params,
   const int N,
   const Box box,
+  const size_t neighbor_stride,
   const int* __restrict__ g_NN,
   const int* __restrict__ g_NL,
   const int* __restrict__ g_type,
@@ -115,9 +116,8 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
   real total_bo_p = real(0.0);
 
   const int nn = g_NN[i];
-  const size_t row = static_cast<size_t>(i) * params.ctrl.max_nbrs;
   for (int m = 0; m < nn; ++m) {
-    const int j = use_row_major ? g_NL[row + m] : g_NL[static_cast<size_t>(N) * m + i];
+    const int j = g_NL[use_row_major ? i * neighbor_stride + m : m * neighbor_stride + i];
     real xij = static_cast<real>(r_ldg(&g_x[j]) - xi);
     real yij = static_cast<real>(r_ldg(&g_y[j]) - yi);
     real zij = static_cast<real>(r_ldg(&g_z[j]) - zi);
@@ -345,8 +345,7 @@ void ReaxFFEngine<real>::compute_bond_orders(
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
-  const GPU_Vector<int>& NN,
-  const GPU_Vector<int>& NL)
+  const Candidate_List& candidates)
 {
   const int N = num_atoms_;
   const int grid = (N + BO_BLOCK_SIZE - 1) / BO_BLOCK_SIZE;
@@ -361,6 +360,7 @@ void ReaxFFEngine<real>::compute_bond_orders(
       d_params_,
       N,
       box,
+      d_params_.ctrl.max_nbrs,
       qeq_H_nn_.data(),
       qeq_H_nbr_.data(),
       type.data(),
@@ -377,8 +377,9 @@ void ReaxFFEngine<real>::compute_bond_orders(
       d_params_,
       N,
       box,
-      NN.data(),
-      NL.data(),
+      candidates.stride,
+      candidates.NN,
+      candidates.NL,
       type.data(),
       position.data(),
       position.data() + N,
@@ -430,17 +431,9 @@ void ReaxFFEngine<real>::compute_bond_order_forces()
 }
 
 template void ReaxFFEngine<float>::compute_bond_orders(
-  Box&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<double>&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<int>&);
+  Box&, const GPU_Vector<int>&, const GPU_Vector<double>&, const Candidate_List&);
 template void ReaxFFEngine<double>::compute_bond_orders(
-  Box&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<double>&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<int>&);
+  Box&, const GPU_Vector<int>&, const GPU_Vector<double>&, const Candidate_List&);
 template void ReaxFFEngine<float>::compute_bond_order_forces();
 template void ReaxFFEngine<double>::compute_bond_order_forces();
 

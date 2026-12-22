@@ -173,32 +173,23 @@ void Ensemble_BDP::integrate_nvt_bdp_2(
   Atom& atom,
   GPU_Vector<double>& thermo)
 {
-  const int number_of_atoms = atom.mass.size();
-
   velocity_verlet(false, time_step, group, atom);
-
-  // get thermo
-  int N_fixed = (fixed_group == -1) ? 0 : group[fixed_grouping_method].cpu_size[fixed_group];
-  N_fixed += (move_group == -1) ? 0 : group[move_grouping_method].cpu_size[move_group];
   find_thermo(volume, group, atom, thermo);
 
-  // re-scale the velocities
-  double ek[1];
-  thermo.copy_to_host(ek, 1);
-  int ndeg = 3 * (number_of_atoms - N_fixed);
-  ek[0] *= ndeg * K_B * 0.5; // from temperature to kinetic energy
-  double sigma = ndeg * K_B * temperature * 0.5;
-  double factor = resamplekin(ek[0], sigma, ndeg, temperature_coupling, rng_);
-  factor = sqrt(factor / ek[0]);
-  scale_velocity_global(factor, atom.velocity_per_atom);
+  const int ndeg = 3 * get_number_of_atoms_for_temperature(atom.number_of_atoms, group);
+  double current_temperature;
+  thermo.copy_to_host(&current_temperature, 1);
+  const double kinetic_energy = current_temperature * (ndeg * K_B * 0.5);
+  const auto noise = draw_resamplekin_noise(ndeg, rng_, default_svr_gaussian_cache());
+  const double factor =
+    svr_velocity_factor(kinetic_energy, ndeg, temperature, temperature_coupling, noise);
+  scale_velocity_global(factor, atom);
 }
 
 // integrate by one step, with heating and cooling, using the BDP method
 void Ensemble_BDP::integrate_heat_bdp_2(
   const double time_step, const std::vector<Group>& group, Atom& atom)
 {
-  int label_1 = source;
-  int label_2 = sink;
   double kT1 = K_B * (temperature + delta_temperature);
   double kT2 = K_B * (temperature - delta_temperature);
   double dN1 = (double)DIM * (group[0].cpu_size[source] - 1);
@@ -206,41 +197,22 @@ void Ensemble_BDP::integrate_heat_bdp_2(
   double sigma_1 = dN1 * kT1 * 0.5;
   double sigma_2 = dN2 * kT2 * 0.5;
 
-  std::vector<double>& ek = group_kinetic_energy_cpu_;
-  GPU_Vector<double>& vcx = group_com_velocity_x_;
-  GPU_Vector<double>& vcy = group_com_velocity_y_;
-  GPU_Vector<double>& vcz = group_com_velocity_z_;
-  GPU_Vector<double>& ke = group_kinetic_energy_;
-
   velocity_verlet(false, time_step, group, atom);
-
-  // get center of mass velocity and relative kinetic energy
-  find_vc_and_ke(
-    group, atom.mass, atom.velocity_per_atom, vcx.data(), vcy.data(), vcz.data(), ke.data());
-
-  ke.copy_to_host(ek.data());
-  ek[label_1] *= 0.5;
-  ek[label_2] *= 0.5;
+  const double* ek = group_kinetic_energies(group, atom);
+  const double ek1 = 0.5 * ek[source];
+  const double ek2 = 0.5 * ek[sink];
 
   // get the re-scaling factors
-  double factor_1 = resamplekin(ek[label_1], sigma_1, dN1, temperature_coupling, rng_);
-  double factor_2 = resamplekin(ek[label_2], sigma_2, dN2, temperature_coupling, rng_);
-  factor_1 = sqrt(factor_1 / ek[label_1]);
-  factor_2 = sqrt(factor_2 / ek[label_2]);
+  double factor_1 = resamplekin(ek1, sigma_1, dN1, temperature_coupling, rng_);
+  double factor_2 = resamplekin(ek2, sigma_2, dN2, temperature_coupling, rng_);
+  factor_1 = sqrt(factor_1 / ek1);
+  factor_2 = sqrt(factor_2 / ek2);
 
   // accumulate the energies transferred from the system to the baths
-  energy_transferred[0] += ek[label_1] * (1.0 - factor_1 * factor_1);
-  energy_transferred[1] += ek[label_2] * (1.0 - factor_2 * factor_2);
+  energy_transferred[0] += ek1 * (1.0 - factor_1 * factor_1);
+  energy_transferred[1] += ek2 * (1.0 - factor_2 * factor_2);
 
-  scale_velocity_local(
-    factor_1,
-    factor_2,
-    vcx.data(),
-    vcy.data(),
-    vcz.data(),
-    ke.data(),
-    group,
-    atom.velocity_per_atom);
+  scale_velocity_local(factor_1, factor_2, group, atom.velocity_per_atom);
 }
 
 void Ensemble_BDP::compute1(

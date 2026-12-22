@@ -535,6 +535,7 @@ void Measure::pre_run(
 {
   check_compatibility(adaptive_time_step, integrate, group, force);
   for (auto& action : actions_) {
+    action->bind(sample_);
     action->pre_run(number_of_steps, time_step, integrate, group, atom, box, force);
   }
 }
@@ -559,6 +560,7 @@ void Measure::post_run(
     action->post_run(number_of_steps, time_step, integrate, atom, box);
   }
   actions_.clear();
+  sample_ = Measure_Sample{};
   potential_evaluator_.reset();
 }
 
@@ -573,6 +575,7 @@ void Measure::end_of_step(
   GPU_Vector<double>& thermo,
   Force& force)
 {
+  sample_.begin();
   for (auto& action : actions_) {
     action->end_of_step(
       number_of_steps, step, global_time, integrate, group, atom, box, thermo, force);

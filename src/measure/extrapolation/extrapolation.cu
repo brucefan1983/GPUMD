@@ -19,6 +19,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "extrapolation.cuh"
+#include "measure/sample.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <limits>
 
@@ -303,7 +304,7 @@ void Extrapolation::calculate_gamma()
 void Extrapolation::dump()
 {
   const int num_atoms_total = atom->number_of_atoms;
-  atom->position_per_atom.copy_to_host(atom->cpu_position_per_atom.data());
+  sample_->position.get(atom->position_per_atom, atom->cpu_position_per_atom);
 
   // line 1
   fprintf(f, "%d\n", num_atoms_total);

@@ -30,6 +30,7 @@ public:
 
 private:
   struct State;
+  GPU_Vector<double> position_per_atom_temp_;
 
   // FIRE controls in fictitious optimization time, not physical MD time.
   static constexpr double f_inc_ = 1.1;

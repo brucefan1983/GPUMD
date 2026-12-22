@@ -28,7 +28,7 @@ Major contributors:
 // best block size here: 128
 #define BLOCK_SIZE_FORCE 128
 
-LJ::LJ(FILE* fid, int num_types, int num_atoms)
+LJ::LJ(FILE* fid, int num_types) : Potential("LJ")
 {
   printf("Use %d-element LJ potential with elements:\n", num_types);
   if (!(num_types >= 1 && num_types <= MAX_TYPE)) {
@@ -56,8 +56,6 @@ LJ::LJ(FILE* fid, int num_types, int num_atoms)
         rc = cutoff;
     }
   }
-
-  neighbor_manager_.initialize_auto(rc, num_atoms);
 }
 
 LJ::~LJ() = default;
@@ -75,6 +73,7 @@ static __device__ void find_p2_and_f2(float s6e4, float s12e4, float d12sq, floa
 static __global__ void gpu_find_force(
   LJ_Para lj,
   const int number_of_particles,
+  const size_t candidate_stride,
   const Box box,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
@@ -111,7 +110,7 @@ static __global__ void gpu_find_force(
     double z1 = g_z[n1];
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      int n2 = g_neighbor_list[n1 + static_cast<size_t>(number_of_particles) * i1];
+      int n2 = g_neighbor_list[n1 + candidate_stride * i1];
       int type2 = g_type[n2];
 
       float x12 = g_x[n2] - x1;
@@ -174,41 +173,27 @@ static __global__ void gpu_find_force(
 }
 
 // Find force and related quantities for pair potentials (A wrapper)
-void LJ::compute(
-  const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>&,
-  const float)
+void LJ::compute_forces(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
 {
-  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
-
-  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
-    PRINT_INPUT_ERROR("Cannot use small box for LJ.");
-  }
-  neighbor_manager_.update(number_of_atoms, box, position_per_atom);
-
-  const GPU_Vector<int>& NN = neighbor_manager_.get_candidate_NN();
-  const GPU_Vector<int>& NL = neighbor_manager_.get_candidate_NL();
-
-  gpu_find_force<<<grid_size, BLOCK_SIZE_FORCE>>>(
+  const int grid_size = (domain.num_owned - 1) / BLOCK_SIZE_FORCE + 1;
+  const size_t stride = domain.position_stride;
+  const size_t owned = domain.num_owned;
+  gpu_find_force<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     lj_para_,
-    number_of_atoms,
-    box,
-    NN.data(),
-    NL.data(),
-    type.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + number_of_atoms,
-    position_per_atom.data() + number_of_atoms * 2,
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + 2 * number_of_atoms,
-    virial_per_atom.data(),
-    potential_per_atom.data());
+    domain.num_owned,
+    candidates.stride,
+    domain.box,
+    candidates.NN,
+    candidates.NL,
+    domain.type,
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
+    domain.force,
+    domain.force + owned,
+    domain.force + 2 * owned,
+    domain.virial,
+    domain.potential);
   GPU_CHECK_KERNEL
 }

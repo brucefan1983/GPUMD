@@ -51,16 +51,6 @@ class ILP_TMD_SW : public Potential
 public:
   ILP_TMD_SW(FILE*, FILE*, int, int);
   virtual ~ILP_TMD_SW(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>& group,
-    const float) override;
 
   // sw term
   void initialize_sw_1985_1(FILE*); // called by the constructor
@@ -68,6 +58,11 @@ public:
   void initialize_sw_1985_3(FILE*); // called by the constructor
 
 protected:
+  void compute_forces(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const Force_Context& context) override;
+
   ILP_TMD_Para ilp_para_;
   ILP_Data ilp_data_;
   SW2_Para sw2_para_;

@@ -83,8 +83,8 @@ template <typename real, bool use_row_major>
 __global__ void gpu_reaxff_nonbonded_and_flush_large(
   const DeviceParamsT<real> params,
   const int N,
-  const int max_nbrs,
   const Box box,
+  const size_t neighbor_stride,
   const int* __restrict__ g_NN,
   const int* __restrict__ g_NL,
   const int* __restrict__ g_type,
@@ -128,10 +128,9 @@ __global__ void gpu_reaxff_nonbonded_and_flush_large(
     const double zi = g_z[i];
     const real r_cut2 = params.ctrl.nonb_cut * params.ctrl.nonb_cut;
     const int nn = g_NN[i];
-    const size_t row = static_cast<size_t>(i) * max_nbrs;
 
     for (int m = lane; m < nn; m += NB_LANES) {
-      const int j = use_row_major ? g_NL[row + m] : g_NL[static_cast<size_t>(N) * m + i];
+      const int j = g_NL[use_row_major ? i * neighbor_stride + m : m * neighbor_stride + i];
       real xij = static_cast<real>(r_ldg(&g_x[j]) - xi);
       real yij = static_cast<real>(r_ldg(&g_y[j]) - yi);
       real zij = static_cast<real>(r_ldg(&g_z[j]) - zi);
@@ -190,8 +189,7 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
-  const GPU_Vector<int>& NN,
-  const GPU_Vector<int>& NL,
+  const Candidate_List& candidates,
   GPU_Vector<double>& potential,
   GPU_Vector<double>& force,
   GPU_Vector<double>& virial)
@@ -204,8 +202,8 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
     gpu_reaxff_nonbonded_and_flush_large<real, true><<<grid, NB_BLOCK_SIZE>>>(
       d_params_,
       N,
-      d_params_.ctrl.max_nbrs,
       box,
+      d_params_.ctrl.max_nbrs,
       qeq_H_nn_.data(),
       qeq_H_nbr_.data(),
       type.data(),
@@ -227,10 +225,10 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
     gpu_reaxff_nonbonded_and_flush_large<real, false><<<grid, NB_BLOCK_SIZE>>>(
       d_params_,
       N,
-      d_params_.ctrl.max_nbrs,
       box,
-      NN.data(),
-      NL.data(),
+      candidates.stride,
+      candidates.NN,
+      candidates.NL,
       type.data(),
       position.data(),
       position.data() + N,
@@ -254,8 +252,7 @@ template void ReaxFFEngine<float>::compute_nonbonded_and_flush(
   Box&,
   const GPU_Vector<int>&,
   const GPU_Vector<double>&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<int>&,
+  const Candidate_List&,
   GPU_Vector<double>&,
   GPU_Vector<double>&,
   GPU_Vector<double>&);
@@ -263,8 +260,7 @@ template void ReaxFFEngine<double>::compute_nonbonded_and_flush(
   Box&,
   const GPU_Vector<int>&,
   const GPU_Vector<double>&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<int>&,
+  const Candidate_List&,
   GPU_Vector<double>&,
   GPU_Vector<double>&,
   GPU_Vector<double>&);

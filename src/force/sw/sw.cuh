@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "force/neighbor.cuh"
+#include "force/angular_workspace.cuh"
 #include "force/potential.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
@@ -24,25 +24,13 @@ class SW : public Potential
 public:
   SW(FILE*, int num_of_types, const int num_atoms);
   virtual ~SW(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
 
 private:
+  void compute_forces(
+    const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&) override;
+
   int num_types_;
   GPU_Vector<double> pair_params_;
   GPU_Vector<double> triplet_params_;
-  GPU_Vector<double> f12x_; // partial forces
-  GPU_Vector<double> f12y_;
-  GPU_Vector<double> f12z_;
-  GPU_Vector<int> NN_; // local neighbor list
-  GPU_Vector<int> NL_;
-  NeighborManager neighbor_manager_;
+  Angular_Workspace workspace_;
 };

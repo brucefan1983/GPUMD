@@ -34,6 +34,30 @@ Major contributors:
 #include <utility>
 #include <vector>
 
+static __device__ void reduce_spring(double x, double y, double z, double scalar, double* sums)
+{
+  extern __shared__ double s[];
+  const int lid = threadIdx.x;
+  s[lid * 4] = x;
+  s[lid * 4 + 1] = y;
+  s[lid * 4 + 2] = z;
+  s[lid * 4 + 3] = scalar;
+  __syncthreads();
+  for (int stride = blockDim.x >> 1; stride > 0; stride >>= 1) {
+    if (lid < stride) {
+      for (int d = 0; d < 4; ++d) {
+        s[lid * 4 + d] += s[(lid + stride) * 4 + d];
+      }
+    }
+    __syncthreads();
+  }
+  if (lid == 0) {
+    for (int d = 0; d < 4; ++d) {
+      atomicAdd(sums + d, s[d]);
+    }
+  }
+}
+
 static void __global__ gpu_sum_group_mass_pos_reduce(
   const int group_size,
   const int group_size_sum,
@@ -42,12 +66,9 @@ static void __global__ gpu_sum_group_mass_pos_reduce(
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
   const double* __restrict__ g_mass,
-  double* __restrict__ d_sum_mr,
-  double* __restrict__ d_sum_m)
+  double* __restrict__ sums)
 {
-  extern __shared__ double s[];
   const int tid = blockIdx.x * blockDim.x + threadIdx.x;
-  const int lid = threadIdx.x;
   double local_mx = 0.0;
   double local_my = 0.0;
   double local_mz = 0.0;
@@ -60,27 +81,7 @@ static void __global__ gpu_sum_group_mass_pos_reduce(
     local_mz = mass * g_z[atom_id];
     local_m = mass;
   }
-  s[lid * 4 + 0] = local_mx;
-  s[lid * 4 + 1] = local_my;
-  s[lid * 4 + 2] = local_mz;
-  s[lid * 4 + 3] = local_m;
-  __syncthreads();
-
-  for (int stride = blockDim.x >> 1; stride > 0; stride >>= 1) {
-    if (lid < stride) {
-      s[lid * 4 + 0] += s[(lid + stride) * 4 + 0];
-      s[lid * 4 + 1] += s[(lid + stride) * 4 + 1];
-      s[lid * 4 + 2] += s[(lid + stride) * 4 + 2];
-      s[lid * 4 + 3] += s[(lid + stride) * 4 + 3];
-    }
-    __syncthreads();
-  }
-  if (lid == 0) {
-    atomicAdd(&d_sum_mr[0], s[0]);
-    atomicAdd(&d_sum_mr[1], s[1]);
-    atomicAdd(&d_sum_mr[2], s[2]);
-    atomicAdd(&d_sum_m[0], s[3]);
-  }
+  reduce_spring(local_mx, local_my, local_mz, local_m, sums);
 }
 
 static void __global__ gpu_init_ghost_atom_pos(
@@ -155,12 +156,9 @@ static void __global__ gpu_add_spring_ghost_atom_couple(
   double* __restrict__ g_fx,
   double* __restrict__ g_fy,
   double* __restrict__ g_fz,
-  double* __restrict__ d_sum_force,
-  double* __restrict__ d_sum_energy)
+  double* __restrict__ sums)
 {
-  extern __shared__ double s[];
   const int tid = blockIdx.x * blockDim.x + threadIdx.x;
-  const int lid = threadIdx.x;
   double local_fx = 0.0;
   double local_fy = 0.0;
   double local_fz = 0.0;
@@ -184,27 +182,7 @@ static void __global__ gpu_add_spring_ghost_atom_couple(
     g_fy[atom_id] += local_fy;
     g_fz[atom_id] += local_fz;
   }
-  s[lid * 4 + 0] = local_fx;
-  s[lid * 4 + 1] = local_fy;
-  s[lid * 4 + 2] = local_fz;
-  s[lid * 4 + 3] = local_e;
-  __syncthreads();
-
-  for (int stride = blockDim.x >> 1; stride > 0; stride >>= 1) {
-    if (lid < stride) {
-      s[lid * 4 + 0] += s[(lid + stride) * 4 + 0];
-      s[lid * 4 + 1] += s[(lid + stride) * 4 + 1];
-      s[lid * 4 + 2] += s[(lid + stride) * 4 + 2];
-      s[lid * 4 + 3] += s[(lid + stride) * 4 + 3];
-    }
-    __syncthreads();
-  }
-  if (lid == 0) {
-    atomicAdd(&d_sum_force[0], s[0]);
-    atomicAdd(&d_sum_force[1], s[1]);
-    atomicAdd(&d_sum_force[2], s[2]);
-    atomicAdd(&d_sum_energy[0], s[3]);
-  }
+  reduce_spring(local_fx, local_fy, local_fz, local_e, sums);
 }
 
 static void __global__ gpu_add_spring_ghost_atom_decouple(
@@ -221,12 +199,9 @@ static void __global__ gpu_add_spring_ghost_atom_decouple(
   double* __restrict__ g_fx,
   double* __restrict__ g_fy,
   double* __restrict__ g_fz,
-  double* __restrict__ d_sum_force,
-  double* __restrict__ d_sum_energy)
+  double* __restrict__ sums)
 {
-  extern __shared__ double s[];
   const int tid = blockIdx.x * blockDim.x + threadIdx.x;
-  const int lid = threadIdx.x;
   double local_fx = 0.0;
   double local_fy = 0.0;
   double local_fz = 0.0;
@@ -244,27 +219,7 @@ static void __global__ gpu_add_spring_ghost_atom_decouple(
     g_fy[atom_id] += local_fy;
     g_fz[atom_id] += local_fz;
   }
-  s[lid * 4 + 0] = local_fx;
-  s[lid * 4 + 1] = local_fy;
-  s[lid * 4 + 2] = local_fz;
-  s[lid * 4 + 3] = local_e;
-  __syncthreads();
-
-  for (int stride = blockDim.x >> 1; stride > 0; stride >>= 1) {
-    if (lid < stride) {
-      s[lid * 4 + 0] += s[(lid + stride) * 4 + 0];
-      s[lid * 4 + 1] += s[(lid + stride) * 4 + 1];
-      s[lid * 4 + 2] += s[(lid + stride) * 4 + 2];
-      s[lid * 4 + 3] += s[(lid + stride) * 4 + 3];
-    }
-    __syncthreads();
-  }
-  if (lid == 0) {
-    atomicAdd(&d_sum_force[0], s[0]);
-    atomicAdd(&d_sum_force[1], s[1]);
-    atomicAdd(&d_sum_force[2], s[2]);
-    atomicAdd(&d_sum_energy[0], s[3]);
-  }
+  reduce_spring(local_fx, local_fy, local_fz, local_e, sums);
 }
 
 static void __global__ gpu_add_spring_com_com_force(
@@ -884,262 +839,182 @@ void Add_Spring::write_output(const int step)
   }
 }
 
+void Add_Spring::find_center_of_mass(
+  Atom& atom, const Group& group, int label, double center[3], double& inverse_mass)
+{
+  const int count = group.cpu_size[label];
+  const int n = atom.number_of_atoms;
+  const double* r = atom.unwrapped_position.data();
+  sums_.fill(0.0);
+  gpu_sum_group_mass_pos_reduce<<<(count - 1) / 64 + 1, 64, 64 * 4 * sizeof(double)>>>(
+    count,
+    group.cpu_size_sum[label],
+    group.contents.data(),
+    r,
+    r + n,
+    r + 2 * n,
+    atom.mass.data(),
+    sums_.data());
+  GPU_CHECK_KERNEL
+  double sum[4];
+  sums_.copy_to_host(sum);
+  inverse_mass = 1.0 / sum[3];
+  for (int d = 0; d < 3; ++d) {
+    center[d] = sum[d] * inverse_mass;
+  }
+}
+
+void Add_Spring::apply_ghost_atom(Atom& atom, const Group& group)
+{
+  const int count = group.cpu_size[group_id_];
+  const int n = atom.number_of_atoms;
+  const double* r = atom.unwrapped_position.data();
+  double* f = atom.force_per_atom.data();
+  auto* ghost = ghost_atom_pos_.data();
+  const int first = group.cpu_size_sum[group_id_];
+  const int blocks = (count - 1) / 64 + 1;
+  if (!init_origin_) {
+    gpu_init_ghost_atom_pos<<<blocks, 64>>>(
+      count,
+      first,
+      group.contents.data(),
+      r,
+      r + n,
+      r + 2 * n,
+      offset_[0],
+      offset_[1],
+      offset_[2],
+      ghost);
+    GPU_CHECK_KERNEL
+  }
+  sums_.fill(0.0);
+  if (stiffness_mode_ == STIFFNESS_COUPLE) {
+    gpu_add_spring_ghost_atom_couple<<<blocks, 64, 64 * 4 * sizeof(double)>>>(
+      count,
+      first,
+      group.contents.data(),
+      r,
+      r + n,
+      r + 2 * n,
+      ghost,
+      k_couple_,
+      R0_,
+      f,
+      f + n,
+      f + 2 * n,
+      sums_.data());
+  } else {
+    gpu_add_spring_ghost_atom_decouple<<<blocks, 64, 64 * 4 * sizeof(double)>>>(
+      count,
+      first,
+      group.contents.data(),
+      r,
+      r + n,
+      r + 2 * n,
+      ghost,
+      k_decouple_[0],
+      k_decouple_[1],
+      k_decouple_[2],
+      f,
+      f + n,
+      f + 2 * n,
+      sums_.data());
+  }
+  GPU_CHECK_KERNEL
+  double values[4];
+  sums_.copy_to_host(values);
+  for (int d = 0; d < 3; ++d) {
+    force_[d] = values[d];
+  }
+  energy_ = values[3];
+  init_origin_ = true;
+}
+
 void Add_Spring::apply_force(std::vector<Group>& groups, Atom& atom)
 {
-  if (d_tmp_vec3_.size() == 0) {
-    d_tmp_vec3_.resize(3);
-    d_tmp_scalar_.resize(1);
-    d_tmp_force3_.resize(3);
+  if (!sums_.size()) {
+    sums_.resize(4);
   }
-
-  const int block_size = 64;
   if (atom.unwrapped_position.size() < atom.position_per_atom.size()) {
     printf("Warning: unwrapped_position size is less than position_per_atom size.\n");
   }
-  const int num_atoms_total = atom.number_of_atoms;
-  double* g_x = atom.unwrapped_position.data();
-  double* g_y = atom.unwrapped_position.data() + num_atoms_total;
-  double* g_z = atom.unwrapped_position.data() + num_atoms_total * 2;
-  const int group_size = groups[grouping_method_].cpu_size[group_id_];
-  const int group_size_sum = groups[grouping_method_].cpu_size_sum[group_id_];
-  const int grid_size = (group_size - 1) / block_size + 1;
-
-  if (mode_ == MODE_GHOST_COM) {
-    d_tmp_vec3_.fill(0.0);
-    d_tmp_scalar_.fill(0.0);
-    gpu_sum_group_mass_pos_reduce<<<grid_size, block_size, block_size * 4 * sizeof(double)>>>(
-      group_size,
-      group_size_sum,
-      groups[grouping_method_].contents.data(),
-      g_x,
-      g_y,
-      g_z,
-      atom.mass.data(),
-      d_tmp_vec3_.data(),
-      d_tmp_scalar_.data());
-    GPU_CHECK_KERNEL
-
-    double h_sum_mx[3], h_sum_m;
-    d_tmp_vec3_.copy_to_host(h_sum_mx);
-    d_tmp_scalar_.copy_to_host(&h_sum_m);
-    const double h_sum_m_inv = 1.0 / h_sum_m;
-    const double com_x = h_sum_mx[0] * h_sum_m_inv;
-    const double com_y = h_sum_mx[1] * h_sum_m_inv;
-    const double com_z = h_sum_mx[2] * h_sum_m_inv;
-
-    if (!init_origin_) {
-      origin_[0] = com_x + offset_[0];
-      origin_[1] = com_y + offset_[1];
-      origin_[2] = com_z + offset_[2];
-      init_origin_ = true;
-    }
-
-    const double dx = origin_[0] - com_x;
-    const double dy = origin_[1] - com_y;
-    const double dz = origin_[2] - com_z;
-    double fx = 0.0;
-    double fy = 0.0;
-    double fz = 0.0;
-    double e = 0.0;
-    if (stiffness_mode_ == STIFFNESS_COUPLE) {
-      const double r = sqrt(dx * dx + dy * dy + dz * dz);
-      const double dr = r - R0_;
-      if (r > 1.0e-20) {
-        const double f = k_couple_ * dr / r;
-        fx = f * dx;
-        fy = f * dy;
-        fz = f * dz;
-      }
-      e = 0.5 * k_couple_ * dr * dr;
-    } else {
-      fx = k_decouple_[0] * dx;
-      fy = k_decouple_[1] * dy;
-      fz = k_decouple_[2] * dz;
-      e = 0.5 * (k_decouple_[0] * dx * dx + k_decouple_[1] * dy * dy + k_decouple_[2] * dz * dz);
-    }
-
-    gpu_add_force_to_group_mass_weighted<<<grid_size, block_size>>>(
-      group_size,
-      group_size_sum,
-      groups[grouping_method_].contents.data(),
-      atom.mass.data(),
-      h_sum_m_inv,
-      fx,
-      fy,
-      fz,
-      atom.force_per_atom.data(),
-      atom.force_per_atom.data() + num_atoms_total,
-      atom.force_per_atom.data() + num_atoms_total * 2);
-    GPU_CHECK_KERNEL
-
-    force_[0] = fx;
-    force_[1] = fy;
-    force_[2] = fz;
-    energy_ = e;
-    total_force_ = sqrt(fx * fx + fy * fy + fz * fz);
-  } else if (mode_ == MODE_GHOST_ATOM) {
-    if (!init_origin_) {
-      gpu_init_ghost_atom_pos<<<grid_size, block_size>>>(
-        group_size,
-        group_size_sum,
-        groups[grouping_method_].contents.data(),
-        g_x,
-        g_y,
-        g_z,
-        offset_[0],
-        offset_[1],
-        offset_[2],
-        ghost_atom_pos_.data());
-      GPU_CHECK_KERNEL
-      init_origin_ = true;
-    }
-
-    d_tmp_force3_.fill(0.0);
-    d_tmp_scalar_.fill(0.0);
-    if (stiffness_mode_ == STIFFNESS_COUPLE) {
-      gpu_add_spring_ghost_atom_couple<<<grid_size, block_size, block_size * 4 * sizeof(double)>>>(
-        group_size,
-        group_size_sum,
-        groups[grouping_method_].contents.data(),
-        g_x,
-        g_y,
-        g_z,
-        ghost_atom_pos_.data(),
-        k_couple_,
-        R0_,
-        atom.force_per_atom.data(),
-        atom.force_per_atom.data() + num_atoms_total,
-        atom.force_per_atom.data() + num_atoms_total * 2,
-        d_tmp_force3_.data(),
-        d_tmp_scalar_.data());
-    } else {
-      gpu_add_spring_ghost_atom_decouple<<<
-        grid_size,
-        block_size,
-        block_size * 4 * sizeof(double)>>>(
-        group_size,
-        group_size_sum,
-        groups[grouping_method_].contents.data(),
-        g_x,
-        g_y,
-        g_z,
-        ghost_atom_pos_.data(),
-        k_decouple_[0],
-        k_decouple_[1],
-        k_decouple_[2],
-        atom.force_per_atom.data(),
-        atom.force_per_atom.data() + num_atoms_total,
-        atom.force_per_atom.data() + num_atoms_total * 2,
-        d_tmp_force3_.data(),
-        d_tmp_scalar_.data());
-    }
-    GPU_CHECK_KERNEL
-
-    double h_force[3];
-    d_tmp_force3_.copy_to_host(h_force);
-    double h_energy = 0.0;
-    d_tmp_scalar_.copy_to_host(&h_energy);
-    force_[0] = h_force[0];
-    force_[1] = h_force[1];
-    force_[2] = h_force[2];
-    total_force_ =
-      sqrt(h_force[0] * h_force[0] + h_force[1] * h_force[1] + h_force[2] * h_force[2]);
-    energy_ = h_energy;
+  const auto& group = groups[grouping_method_];
+  if (mode_ == MODE_GHOST_ATOM) {
+    apply_ghost_atom(atom, group);
   } else {
-    d_tmp_vec3_.fill(0.0);
-    d_tmp_scalar_.fill(0.0);
-    gpu_sum_group_mass_pos_reduce<<<grid_size, block_size, block_size * 4 * sizeof(double)>>>(
-      group_size,
-      group_size_sum,
-      groups[grouping_method_].contents.data(),
-      g_x,
-      g_y,
-      g_z,
-      atom.mass.data(),
-      d_tmp_vec3_.data(),
-      d_tmp_scalar_.data());
-    GPU_CHECK_KERNEL
-
-    double h_sum_mx1[3], h_sum_m1;
-    d_tmp_vec3_.copy_to_host(h_sum_mx1);
-    d_tmp_scalar_.copy_to_host(&h_sum_m1);
-
-    const int group2_size = groups[grouping_method_].cpu_size[group_id_2_];
-    const int group2_size_sum = groups[grouping_method_].cpu_size_sum[group_id_2_];
-    const int grid_size_2 = (group2_size - 1) / block_size + 1;
-    d_tmp_vec3_.fill(0.0);
-    d_tmp_scalar_.fill(0.0);
-    gpu_sum_group_mass_pos_reduce<<<grid_size_2, block_size, block_size * 4 * sizeof(double)>>>(
-      group2_size,
-      group2_size_sum,
-      groups[grouping_method_].contents.data(),
-      g_x,
-      g_y,
-      g_z,
-      atom.mass.data(),
-      d_tmp_vec3_.data(),
-      d_tmp_scalar_.data());
-    GPU_CHECK_KERNEL
-
-    double h_sum_mx2[3], h_sum_m2;
-    d_tmp_vec3_.copy_to_host(h_sum_mx2);
-    d_tmp_scalar_.copy_to_host(&h_sum_m2);
-    const double h_sum_m1_inv = 1.0 / h_sum_m1;
-    const double h_sum_m2_inv = 1.0 / h_sum_m2;
-    const double com1_x = h_sum_mx1[0] * h_sum_m1_inv;
-    const double com1_y = h_sum_mx1[1] * h_sum_m1_inv;
-    const double com1_z = h_sum_mx1[2] * h_sum_m1_inv;
-    const double com2_x = h_sum_mx2[0] * h_sum_m2_inv;
-    const double com2_y = h_sum_mx2[1] * h_sum_m2_inv;
-    const double com2_z = h_sum_mx2[2] * h_sum_m2_inv;
-
-    const double dx = com2_x - com1_x;
-    const double dy = com2_y - com1_y;
-    const double dz = com2_z - com1_z;
-    double fx = 0.0;
-    double fy = 0.0;
-    double fz = 0.0;
-    double e = 0.0;
+    double center[3], inverse_mass;
+    find_center_of_mass(atom, group, group_id_, center, inverse_mass);
+    double target[3], inverse_mass2 = 0.0;
+    if (mode_ == MODE_COM_COM) {
+      find_center_of_mass(atom, group, group_id_2_, target, inverse_mass2);
+    } else {
+      for (int d = 0; d < 3; ++d) {
+        if (!init_origin_) {
+          origin_[d] = center[d] + offset_[d];
+        }
+        target[d] = origin_[d];
+      }
+      init_origin_ = true;
+    }
+    const double dx = target[0] - center[0];
+    const double dy = target[1] - center[1];
+    const double dz = target[2] - center[2];
     if (stiffness_mode_ == STIFFNESS_COUPLE) {
       const double r = sqrt(dx * dx + dy * dy + dz * dz);
       const double dr = r - R0_;
+      force_[0] = force_[1] = force_[2] = 0.0;
       if (r > 1.0e-20) {
-        const double f = k_couple_ * dr / r;
-        fx = f * dx;
-        fy = f * dy;
-        fz = f * dz;
+        const double factor = k_couple_ * dr / r;
+        force_[0] = factor * dx;
+        force_[1] = factor * dy;
+        force_[2] = factor * dz;
       }
-      e = 0.5 * k_couple_ * dr * dr;
+      energy_ = 0.5 * k_couple_ * dr * dr;
     } else {
-      fx = k_decouple_[0] * dx;
-      fy = k_decouple_[1] * dy;
-      fz = k_decouple_[2] * dz;
-      e = 0.5 * (k_decouple_[0] * dx * dx + k_decouple_[1] * dy * dy + k_decouple_[2] * dz * dz);
+      force_[0] = k_decouple_[0] * dx;
+      force_[1] = k_decouple_[1] * dy;
+      force_[2] = k_decouple_[2] * dz;
+      energy_ =
+        0.5 * (k_decouple_[0] * dx * dx + k_decouple_[1] * dy * dy + k_decouple_[2] * dz * dz);
     }
 
-    const int max_size = std::max(group_size, group2_size);
-    const int grid_size_max = (max_size - 1) / block_size + 1;
-    gpu_add_spring_com_com_force<<<grid_size_max, block_size>>>(
-      groups[grouping_method_].contents.data(),
-      group_size,
-      group_size_sum,
-      group2_size,
-      group2_size_sum,
-      atom.mass.data(),
-      fx,
-      fy,
-      fz,
-      atom.force_per_atom.data(),
-      atom.force_per_atom.data() + num_atoms_total,
-      atom.force_per_atom.data() + num_atoms_total * 2,
-      h_sum_m1_inv,
-      h_sum_m2_inv);
+    const int count = group.cpu_size[group_id_];
+    const int count2 = mode_ == MODE_COM_COM ? group.cpu_size[group_id_2_] : 0;
+    const int max_size = std::max(count, count2);
+    const int n = atom.number_of_atoms;
+    double* f = atom.force_per_atom.data();
+    const int blocks = (max_size - 1) / 64 + 1;
+    if (mode_ == MODE_COM_COM) {
+      gpu_add_spring_com_com_force<<<blocks, 64>>>(
+        group.contents.data(),
+        count,
+        group.cpu_size_sum[group_id_],
+        count2,
+        group.cpu_size_sum[group_id_2_],
+        atom.mass.data(),
+        force_[0],
+        force_[1],
+        force_[2],
+        f,
+        f + n,
+        f + 2 * n,
+        inverse_mass,
+        inverse_mass2);
+    } else {
+      gpu_add_force_to_group_mass_weighted<<<blocks, 64>>>(
+        count,
+        group.cpu_size_sum[group_id_],
+        group.contents.data(),
+        atom.mass.data(),
+        inverse_mass,
+        force_[0],
+        force_[1],
+        force_[2],
+        f,
+        f + n,
+        f + 2 * n);
+    }
     GPU_CHECK_KERNEL
-
-    force_[0] = fx;
-    force_[1] = fy;
-    force_[2] = fz;
-    energy_ = e;
-    total_force_ = sqrt(fx * fx + fy * fy + fz * fz);
   }
+  total_force_ = sqrt(force_[0] * force_[0] + force_[1] * force_[1] + force_[2] * force_[2]);
 }

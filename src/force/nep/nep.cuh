@@ -25,20 +25,16 @@ class NEP : public Potential
 public:
   NEP(const char* file_potential, const int num_atoms, const RunInput& run_input);
   virtual ~NEP(void);
-  void compute(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float temperature) override;
+  void compute(const Force_Input& input) override;
 
+  double domain_cutoff() const override { return has_dftd3_ ? 0.0 : rc; }
   bool is_temperature_dependent() const override { return model_.paramb.model_type == 3; }
 
 private:
+  void compute_forces(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const Force_Context& context) override;
   const NEP_Model model_;
   NEP_Workspace workspace_;
   DFTD3 dftd3_;

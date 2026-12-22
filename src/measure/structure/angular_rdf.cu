@@ -26,6 +26,7 @@ Major contributors:
 #include "force/neighbor.cuh"
 #include "integrate/integrate.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -364,51 +365,14 @@ static __global__ void gpu_find_rdf_ON1(
 }
 } // namespace
 
-// Function to calculate angular radial distribution function (RDF)
-// Parameters:
-// rdf_atom_ - current atom type index
-// atom_id1_ - array of first atom type IDs
-// atom_id2_ - array of second atom type IDs
-// atom_id1_typesize - number of atoms of first type for each pair
-// atom_id2_typesize - number of atoms of second type for each pair
-// density1 - number density of first atom type
-// density2 - number density of second atom type
-// rc - cutoff radius
-// box - simulation box
-// type - atom type array
-// position_per_atom - atom positions array
-// cell_count - number of atoms in each cell
-// cell_count_sum - cumulative sum of atoms in cells
-// cell_contents - atom indices in each cell
-// num_bins_0,1,2 - number of cells in x,y,z directions
-// rc_inv_cell_list - inverse of cell list cutoff
-// rdf_g_ - RDF array
-// rdf_r_bins_ - number of RDF histogram bins
-// r_step_ - RDF bin width
 void AngularRDF::find_angular_rdf(
-  const int rdf_atom_, // Current atom pair index
-  int* atom_id1_,
-  int* atom_id2_,
-  std::vector<int>& atom_id1_typesize,
-  std::vector<int>& atom_id2_typesize,
-  std::vector<double>& density1,
-  std::vector<double>& density2,
-  double rc,
+  int pair,
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<int>& cell_count,
-  GPU_Vector<int>& cell_count_sum,
-  GPU_Vector<int>& cell_contents,
-  int num_bins_0,
-  int num_bins_1,
-  int num_bins_2,
-  const double rc_inv_cell_list,
-  GPU_Vector<double>& rdf_g_,
-  const int rdf_r_bins_,
-  const int rdf_theta_bins_,
-  const double r_step_,
-  const double theta_step_)
+  const Structure_Cells& workspace,
+  const int* num_bins,
+  double rc_inv_cell_list)
 {
   const int N = position_per_atom.size() / 3;
   const int block_size = 256;
@@ -417,24 +381,24 @@ void AngularRDF::find_angular_rdf(
   const double* y = position_per_atom.data() + N;
   const double* z = position_per_atom.data() + N * 2;
 
-  double* rdf_g_ind = rdf_g_.data() + rdf_atom_ * N * rdf_r_bins_ * rdf_theta_bins_;
+  double* rdf_g_ind = rdf_g_.data() + pair * N * rdf_r_bins_ * rdf_theta_bins_;
 
-  if (rdf_atom_ == 0) {
+  if (pair == 0) {
     gpu_find_rdf_ON1<<<grid_size, block_size>>>(
       N,
-      density1[rdf_atom_],
+      density1_[pair],
       box,
-      cell_count.data(),
-      cell_count_sum.data(),
-      cell_contents.data(),
-      num_bins_0,
-      num_bins_1,
-      num_bins_2,
+      workspace.counts.data(),
+      workspace.offsets.data(),
+      workspace.contents.data(),
+      num_bins[0],
+      num_bins[1],
+      num_bins[2],
       rc_inv_cell_list,
       x,
       y,
       z,
-      rc * rc,
+      r_cut_ * r_cut_,
       rdf_g_ind,
       rdf_r_bins_,
       rdf_theta_bins_,
@@ -446,25 +410,25 @@ void AngularRDF::find_angular_rdf(
   } else {
     gpu_find_rdf_ON1<<<grid_size, block_size>>>(
       N,
-      density1[rdf_atom_],
-      density2[rdf_atom_],
-      atom_id1_typesize[rdf_atom_ - 1],
-      atom_id2_typesize[rdf_atom_ - 1],
-      atom_id1_[rdf_atom_ - 1],
-      atom_id2_[rdf_atom_ - 1],
+      density1_[pair],
+      density2_[pair],
+      atom_id1_typesize_[pair - 1],
+      atom_id2_typesize_[pair - 1],
+      atom_id1_[pair - 1],
+      atom_id2_[pair - 1],
       box,
-      cell_count.data(),
-      cell_count_sum.data(),
-      cell_contents.data(),
-      num_bins_0,
-      num_bins_1,
-      num_bins_2,
+      workspace.counts.data(),
+      workspace.offsets.data(),
+      workspace.contents.data(),
+      num_bins[0],
+      num_bins[1],
+      num_bins[2],
       rc_inv_cell_list,
       x,
       y,
       z,
       type.data(),
-      rc * rc,
+      r_cut_ * r_cut_,
       rdf_g_ind,
       rdf_r_bins_,
       rdf_theta_bins_,
@@ -527,9 +491,7 @@ void AngularRDF::pre_run(
 
   rdf_g_.resize(num_atoms_ * rdf_r_bins_ * rdf_theta_bins_, 0);
   rdf_.resize(num_atoms_ * rdf_r_bins_ * rdf_theta_bins_, 0);
-  cell_count_.resize(atom.number_of_atoms);
-  cell_count_sum_.resize(atom.number_of_atoms);
-  cell_contents_.resize(atom.number_of_atoms);
+  sample_->prepare_cells(atom.number_of_atoms);
 }
 
 void AngularRDF::end_of_step(
@@ -578,42 +540,12 @@ void AngularRDF::end_of_step(
   const double rc_inv_cell_list = 2.0 / r_cut_;
   int num_bins[3];
   box.get_num_bins(rc_cell_list, num_bins);
-  find_cell_list(
-    atom.number_of_atoms,
-    rc_cell_list,
-    num_bins,
-    box,
-    atom.position_per_atom,
-    cell_scan_,
-    cell_count_,
-    cell_count_sum_,
-    cell_contents_);
+  auto& workspace = sample_->cells();
+  workspace.build(atom.number_of_atoms, rc_cell_list, num_bins, box, atom.position_per_atom);
 
   for (int a = 0; a < rdf_atom_count_; a++) {
     find_angular_rdf(
-      a,
-      atom_id1_,
-      atom_id2_,
-      atom_id1_typesize_,
-      atom_id2_typesize_,
-      density1_,
-      density2_,
-      r_cut_,
-      box,
-      atom.type,
-      atom.position_per_atom,
-      cell_count_,
-      cell_count_sum_,
-      cell_contents_,
-      num_bins[0],
-      num_bins[1],
-      num_bins[2],
-      rc_inv_cell_list,
-      rdf_g_,
-      rdf_r_bins_,
-      rdf_theta_bins_,
-      r_step_,
-      theta_step_);
+      a, box, atom.type, atom.position_per_atom, workspace, num_bins, rc_inv_cell_list);
   }
 }
 

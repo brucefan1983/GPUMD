@@ -20,6 +20,7 @@
 #include "model/group.cuh"
 #include "thermo.cuh"
 #include "utilities/gpu_vector.cuh"
+#include <algorithm>
 #include <vector>
 
 #define NOSE_HOOVER_CHAIN_LENGTH 4
@@ -194,24 +195,13 @@ protected:
 
   void scale_positions_npt(Atom& atom, const double* factors);
 
-  void scale_velocity_global(const double factor, GPU_Vector<double>& velocity_per_atom);
+  void scale_velocity_global(const double factor, Atom& atom);
 
-  void find_vc_and_ke(
-    const std::vector<Group>& group,
-    const GPU_Vector<double>& mass,
-    const GPU_Vector<double>& velocity_per_atom,
-    double* vcx,
-    double* vcy,
-    double* vcz,
-    double* ke);
+  const double* group_kinetic_energies(const std::vector<Group>& group, const Atom& atom);
 
   void scale_velocity_local(
     const double factor_1,
     const double factor_2,
-    const double* vcx,
-    const double* vcy,
-    const double* vcz,
-    const double* ke,
     const std::vector<Group>& group,
     GPU_Vector<double>& velocity_per_atom);
 };

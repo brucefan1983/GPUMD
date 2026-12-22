@@ -396,15 +396,11 @@ static __global__ void dp_scatter_outputs(
 
 } // namespace
 
-void DP::compute_gpu_edges(
-  const int N,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+void DP::compute_gpu_edges(const Force_Input& input)
 {
+  const int N = input.number_of_atoms;
+  auto& box = input.box;
+  const auto& position_per_atom = input.position;
   const int grid_size = (N - 1) / BLOCK_SIZE_FORCE + 1;
 
   // Reuse the buffered list while the skin covers atomic motion and box deformation,
@@ -472,7 +468,7 @@ void DP::compute_gpu_edges(
     float* edge_vec = reinterpret_cast<float*>(dp_edge_vec_.data());
 
     dp_prepare_canonical_nodes<<<grid_size, BLOCK_SIZE_FORCE>>>(
-      N, nedge, type.data(), dp_edge_offset_.data(), model_type, destination_row_ptr);
+      N, nedge, input.type.data(), dp_edge_offset_.data(), model_type, destination_row_ptr);
     GPU_CHECK_KERNEL
     CHECK(gpuMemset(source_count_.data(), 0, sizeof(int) * N));
     if (nedge > 0) {
@@ -619,7 +615,7 @@ void DP::compute_gpu_edges(
         dp_force_rowmajor_.data(),
         dp_atom_virial_gpu_.data(),
         dp_position_gpu_trans_.data(),
-        type.data(),
+        input.type.data(),
         dp_edge_index_.data(),
         nedge > 0 ? reinterpret_cast<const float*>(dp_edge_vec_.data()) : nullptr,
         N,
@@ -632,7 +628,7 @@ void DP::compute_gpu_edges(
         dp_force_rowmajor_.data(),
         dp_atom_virial_gpu_.data(),
         dp_position_gpu_trans_.data(),
-        type.data(),
+        input.type.data(),
         dp_edge_index_.data(),
         dp_edge_vec_.data(),
         N,
@@ -649,23 +645,16 @@ void DP::compute_gpu_edges(
     ener_unit_cvt_factor_,
     force_unit_cvt_factor_,
     virial_unit_cvt_factor_,
-    potential_per_atom.data(),
-    force_per_atom.data(),
-    virial_per_atom.data());
+    input.potential.data(),
+    input.force.data(),
+    input.virial.data());
   GPU_CHECK_KERNEL
 }
 
-void DP::compute(
-  const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>&,
-  const float)
+void DP::compute(const Force_Input& input)
 {
+  const int number_of_atoms = input.number_of_atoms;
+  const auto& box = input.box;
   if (number_of_atoms <= 0)
     return;
   int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
@@ -673,14 +662,7 @@ void DP::compute(
   // The GPU-edge path uses a buffered minimum-image neighbor list.
   // Smaller periodic cells use DeePMD's internal neighbor construction below.
   if (!box.is_small_box(rc + NEIGHBOR_SKIN) && deep_pot_.supports_device_edge_inference()) {
-    compute_gpu_edges(
-      number_of_atoms,
-      box,
-      type,
-      position_per_atom,
-      potential_per_atom,
-      force_per_atom,
-      virial_per_atom);
+    compute_gpu_edges(input);
     return;
   }
 
@@ -698,7 +680,7 @@ void DP::compute(
     // row-major (x1,y1,z1, x2,y2,z2, ...)
     grow_gpu(dp_position_gpu_trans_, static_cast<size_t>(number_of_atoms) * 3);
     dp_position_transpose<<<grid_size, BLOCK_SIZE_FORCE>>>(
-      position_per_atom.data(), dp_position_gpu_trans_.data(), number_of_atoms);
+      input.position.data(), dp_position_gpu_trans_.data(), number_of_atoms);
     GPU_CHECK_KERNEL
     dp_position_cpu_.resize(static_cast<size_t>(number_of_atoms) * 3);
     CHECK(gpuMemcpy(
@@ -710,7 +692,7 @@ void DP::compute(
     // Copy types to CPU (type is const, so use gpuMemcpy directly)
     type_cpu_.resize(number_of_atoms);
     CHECK(gpuMemcpy(
-      type_cpu_.data(), type.data(), sizeof(int) * number_of_atoms, gpuMemcpyDeviceToHost));
+      type_cpu_.data(), input.type.data(), sizeof(int) * number_of_atoms, gpuMemcpyDeviceToHost));
 
     // Build the box for DeePMD, handling non-periodic directions.
     // For non-periodic directions, inflate box vectors so that the effective
@@ -905,9 +887,9 @@ void DP::compute(
     // Transpose forces/virials from DeePMD layout to GPUMD layout (no ghost folding)
     transpose_and_update_unit_no_ghost<<<grid_size, BLOCK_SIZE_FORCE>>>(
       e_f_v_gpu_.data(),
-      potential_per_atom.data(),
-      force_per_atom.data(),
-      virial_per_atom.data(),
+      input.potential.data(),
+      input.force.data(),
+      input.virial.data(),
       ener_unit_cvt_factor_,
       force_unit_cvt_factor_,
       virial_unit_cvt_factor_,

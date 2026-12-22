@@ -18,6 +18,8 @@
 #include <string>
 #include <vector>
 
+constexpr int VIRIAL_ROW_MAJOR[9] = {0, 3, 4, 6, 1, 5, 7, 8, 2};
+
 class Box;
 
 class Atom

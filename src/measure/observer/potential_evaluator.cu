@@ -23,6 +23,7 @@ Major contributors:
 #include "force/force.cuh"
 #include "force/single_potential.cuh"
 #include "integrate/integrate.cuh"
+#include "measure/transport/reduction.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "potential_evaluator.cuh"
@@ -86,14 +87,15 @@ void Potential_Evaluator::compute(
 {
   compute_single_potential(
     potential,
-    box,
-    positions,
-    atom,
-    group,
-    potential_per_atom_,
-    force_per_atom_,
-    virial_per_atom_,
-    temperature);
+    {atom.number_of_atoms,
+     box,
+     atom.type,
+     positions,
+     potential_per_atom_,
+     force_per_atom_,
+     virial_per_atom_,
+     group,
+     temperature});
 }
 
 void Potential_Evaluator::find_thermo(
@@ -109,30 +111,8 @@ void Potential_Evaluator::find_thermo(
     thermo_);
 }
 
-static __global__ void sum_virial_components(size_t n, const double* virial, double* sum)
-{
-  const int tid = threadIdx.x;
-  const size_t offset = blockIdx.x * n;
-  double value = 0.0;
-  for (size_t i = tid; i < n; i += blockDim.x)
-    value += virial[offset + i];
-
-  __shared__ double partial[1024];
-  partial[tid] = value;
-  __syncthreads();
-  for (int k = blockDim.x >> 1; k > 0; k >>= 1) {
-    if (tid < k)
-      partial[tid] += partial[tid + k];
-    __syncthreads();
-  }
-  if (tid == 0)
-    sum[blockIdx.x] = partial[0];
-}
-
 void Potential_Evaluator::sum_virial(double* total)
 {
-  sum_virial_components<<<6, 1024>>>(
-    potential_per_atom_.size(), virial_per_atom_.data(), total_virial_.data());
-  GPU_CHECK_KERNEL
+  sum_components(potential_per_atom_.size(), 6, virial_per_atom_.data(), total_virial_.data());
   total_virial_.copy_to_host(total);
 }

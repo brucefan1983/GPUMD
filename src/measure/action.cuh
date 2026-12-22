@@ -21,6 +21,7 @@
 #include <string>
 #include <vector>
 
+class Measure_Sample;
 class Integrate;
 class Force;
 
@@ -29,6 +30,8 @@ class Action
 public:
   Action(void);
   virtual ~Action(void);
+
+  void bind(Measure_Sample& sample) { sample_ = &sample; }
 
   std::string action_name = "";
 
@@ -108,4 +111,7 @@ public:
     Box& /* box */)
   {
   }
+
+protected:
+  Measure_Sample* sample_ = nullptr;
 };

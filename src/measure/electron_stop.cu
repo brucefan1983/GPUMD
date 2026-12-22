@@ -80,34 +80,26 @@ static void __global__ find_stopping_force(
   }
 }
 
-static __global__ void find_force_average(int num_atoms, const double* g_force, double* g_average)
+static __global__ void
+reduce_stopping(int num_atoms, const double* values, bool average, double* result)
 {
-  //<<<3, 1024>>>
-  int tid = threadIdx.x;
-  int bid = blockIdx.x;
-  int number_of_batches = (num_atoms - 1) / 1024 + 1;
-  __shared__ double s_f[1024];
-  double f = 0.0;
-
-  for (int batch = 0; batch < number_of_batches; ++batch) {
-    int n = tid + batch * 1024;
-    if (n < num_atoms) {
-      f += g_force[n + bid * num_atoms];
-    }
+  const int tid = threadIdx.x;
+  const int offset = blockIdx.x * num_atoms;
+  __shared__ double partial[1024];
+  double sum = 0.0;
+  for (int i = tid; i < num_atoms; i += blockDim.x) {
+    sum += values[offset + i];
   }
-
-  s_f[tid] = f;
+  partial[tid] = sum;
   __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_f[tid] += s_f[tid + offset];
+  for (int k = blockDim.x >> 1; k > 0; k >>= 1) {
+    if (tid < k) {
+      partial[tid] += partial[tid + k];
     }
     __syncthreads();
   }
-
   if (tid == 0) {
-    g_average[bid] = static_cast<float>(s_f[0] / num_atoms);
+    result[blockIdx.x] = average ? static_cast<float>(partial[0] / num_atoms) : partial[0];
   }
 }
 
@@ -119,38 +111,6 @@ static void __global__ apply_electron_stopping(
     for (int d = 0; d < 3; ++d) {
       g_force[d * num_atoms + i] += g_stopping_force[d * num_atoms + i] - g_average[d];
     }
-  }
-}
-
-static __global__ void find_power_loss(int num_atoms, const double* g_power_loss, double* g_sum)
-{
-  //<<<1, 1024>>>
-  int tid = threadIdx.x;
-  int block_size = blockDim.x;
-
-  int number_of_batches = (num_atoms + block_size - 1) / block_size;
-  __shared__ double s_f[1024];
-  double f = 0.0;
-
-  for (int batch = 0; batch < number_of_batches; ++batch) {
-    int idx = tid + batch * block_size;
-    if (idx < num_atoms) {
-      f += g_power_loss[idx];
-    }
-  }
-
-  s_f[tid] = f;
-  __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_f[tid] += s_f[tid + offset];
-    }
-    __syncthreads();
-  }
-
-  if (tid == 0) {
-    g_sum[0] = s_f[0];
   }
 }
 
@@ -172,7 +132,8 @@ void Electron_Stop::apply_stopping_force(const double time_step, Atom& atom)
 
   GPU_CHECK_KERNEL
 
-  find_force_average<<<3, 1024>>>(atom.number_of_atoms, stopping_force_.data(), reduction_.data());
+  reduce_stopping<<<3, 1024>>>(
+    atom.number_of_atoms, stopping_force_.data(), true, reduction_.data());
   GPU_CHECK_KERNEL
 
   apply_electron_stopping<<<(atom.number_of_atoms - 1) / 64 + 1, 64>>>(
@@ -182,7 +143,8 @@ void Electron_Stop::apply_stopping_force(const double time_step, Atom& atom)
 
 void Electron_Stop::accumulate_stopping_loss(Atom& atom)
 {
-  find_power_loss<<<1, 1024>>>(atom.number_of_atoms, stopping_loss_.data(), reduction_.data());
+  reduce_stopping<<<1, 1024>>>(
+    atom.number_of_atoms, stopping_loss_.data(), false, reduction_.data());
   GPU_CHECK_KERNEL
 
   double power_loss_host;

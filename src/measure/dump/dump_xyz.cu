@@ -27,6 +27,7 @@ Major contributors:
 #include "dump_xyz.cuh"
 #include "force/force.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
@@ -34,29 +35,6 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/gpu_vector.cuh"
 #include "utilities/read_file.cuh"
-
-static __global__ void gpu_sum(const int N, const double* g_data, double* g_data_sum)
-{
-  int number_of_rounds = (N - 1) / 1024 + 1;
-  __shared__ double s_data[1024];
-  s_data[threadIdx.x] = 0.0;
-  for (int round = 0; round < number_of_rounds; ++round) {
-    int n = threadIdx.x + round * 1024;
-    if (n < N) {
-      s_data[threadIdx.x] += g_data[n + blockIdx.x * N];
-    }
-  }
-  __syncthreads();
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (threadIdx.x < offset) {
-      s_data[threadIdx.x] += s_data[threadIdx.x + offset];
-    }
-    __syncthreads();
-  }
-  if (threadIdx.x == 0) {
-    g_data_sum[blockIdx.x] = s_data[0];
-  }
-}
 
 Dump_XYZ::Dump_XYZ(
   const std::vector<std::string>& tokens,
@@ -214,12 +192,7 @@ void Dump_XYZ::pre_run(
   // %.9g round-trips a float and %.17g round-trips a double.
   fmt_ = (precision_ == 1) ? " %.9g" : " %.17g";
 
-  const int num_components = atom.has_spin ? 9 : 6;
-  gpu_total_virial_.resize(num_components);
-  cpu_total_virial_.resize(num_components);
-  if (quantities_.has_force_) {
-    cpu_force_per_atom_.resize(atom.number_of_atoms * 3);
-  }
+  sample_->prepare_virial(atom.has_spin ? 9 : 6);
   if ((has_spin_ || has_mforce_ || has_spin_velocity_) && !atom.has_spin) {
     PRINT_INPUT_ERROR(
       "dump_xyz spin/mforce/spin_velocity require a NEP-spin model and spin:R:3 in model.xyz.");
@@ -228,25 +201,6 @@ void Dump_XYZ::pre_run(
     PRINT_INPUT_ERROR("dump_xyz spin_velocity requires TSPIN or spin_vel:R:3 in model.xyz.");
   }
 
-  if (has_spin_) {
-    cpu_spin_per_atom_.resize(atom.number_of_atoms * 3);
-  }
-  if (has_mforce_) {
-    cpu_mforce_per_atom_.resize(atom.number_of_atoms * 3);
-  }
-  if (has_spin_velocity_) {
-    cpu_spin_velocity_per_atom_.resize(atom.number_of_atoms * 3);
-  }
-
-  if (quantities_.has_potential_) {
-    cpu_potential_per_atom_.resize(atom.number_of_atoms);
-  }
-  if (use_unwrapped_position_ || quantities_.has_unwrapped_position_) {
-    cpu_unwrapped_position_.resize(atom.number_of_atoms * 3);
-  }
-  if (quantities_.has_virial_) {
-    cpu_virial_per_atom_.resize(atom.number_of_atoms * 9);
-  }
   if (quantities_.has_bec_) {
     cpu_bec_.resize(atom.number_of_atoms * 9);
   }
@@ -294,37 +248,18 @@ void Dump_XYZ::output_line2(
   // Energy and virials in eV, and symmetric stress in eV/A^3.
   double cpu_thermo[8];
   gpu_thermo.copy_to_host(cpu_thermo, 8);
-  const int N = virial_per_atom.size() / 9;
-  gpu_sum<<<gpu_total_virial_.size(), 1024>>>(N, virial_per_atom.data(), gpu_total_virial_.data());
-  GPU_CHECK_KERNEL
-  gpu_total_virial_.copy_to_host(cpu_total_virial_.data());
+  const auto& total = sample_->virial(virial_per_atom);
 
   fprintf(fid_, " energy=");
   fprintf(fid_, fmt_.c_str() + 1, cpu_thermo[1]);
 
   const double virial[9] = {
-    cpu_total_virial_[0],
-    cpu_total_virial_[3],
-    cpu_total_virial_[4],
-    cpu_total_virial_[3],
-    cpu_total_virial_[1],
-    cpu_total_virial_[5],
-    cpu_total_virial_[4],
-    cpu_total_virial_[5],
-    cpu_total_virial_[2]};
+    total[0], total[3], total[4], total[3], total[1], total[5], total[4], total[5], total[2]};
   print_tensor("virial", virial);
 
-  if (cpu_total_virial_.size() == 9) {
+  if (total.size() == 9) {
     const double spin_virial[9] = {
-      cpu_total_virial_[0],
-      cpu_total_virial_[3],
-      cpu_total_virial_[4],
-      cpu_total_virial_[6],
-      cpu_total_virial_[1],
-      cpu_total_virial_[5],
-      cpu_total_virial_[7],
-      cpu_total_virial_[8],
-      cpu_total_virial_[2]};
+      total[0], total[3], total[4], total[6], total[1], total[5], total[7], total[8], total[2]};
     print_tensor("spin_virial", spin_virial);
   }
 
@@ -409,7 +344,6 @@ void Dump_XYZ::end_of_step(
     number_of_atoms_to_dump = groups[grouping_method_].cpu_size[group_id_];
   }
 
-  atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
   if (quantities_.has_mass_) {
     atom.mass.copy_to_host(atom.cpu_mass.data());
   }
@@ -421,35 +355,25 @@ void Dump_XYZ::end_of_step(
       atom.charge.copy_to_host(atom.cpu_charge.data());
     }
   }
-  if (quantities_.has_bec_) {
-    GPU_Vector<float>& gpu_bec = force.get_potential(0).get_bec_reference();
-    gpu_bec.copy_to_host(cpu_bec_.data());
-  }
-  if (quantities_.has_velocity_) {
-    atom.velocity_per_atom.copy_to_host(atom.cpu_velocity_per_atom.data());
-  }
-  if (quantities_.has_force_) {
-    atom.force_per_atom.copy_to_host(cpu_force_per_atom_.data());
-  }
-  if (has_spin_) {
-    atom.spin_per_atom.copy_to_host(cpu_spin_per_atom_.data());
-  }
-  if (has_mforce_) {
-    atom.mforce_per_atom.copy_to_host(cpu_mforce_per_atom_.data());
-  }
-  if (has_spin_velocity_) {
-    atom.spin_velocity_per_atom.copy_to_host(cpu_spin_velocity_per_atom_.data());
-  }
+  if (quantities_.has_bec_)
+    force.get_potential(0).get_bec_reference().copy_to_host(cpu_bec_.data());
 
-  if (quantities_.has_potential_) {
-    atom.potential_per_atom.copy_to_host(cpu_potential_per_atom_.data());
-  }
-  if (use_unwrapped_position_ || quantities_.has_unwrapped_position_) {
-    atom.unwrapped_position.copy_to_host(cpu_unwrapped_position_.data());
-  }
-  if (quantities_.has_virial_) {
-    atom.virial_per_atom.copy_to_host(cpu_virial_per_atom_.data());
-  }
+  const auto& charge = atom.cpu_charge;
+  const auto& bec = cpu_bec_;
+  const auto& position = sample_->position.get(
+    atom.position_per_atom, atom.cpu_position_per_atom, !use_unwrapped_position_);
+  const auto& velocity = sample_->velocity.get(
+    atom.velocity_per_atom, atom.cpu_velocity_per_atom, quantities_.has_velocity_);
+  const auto& forces = sample_->force.get(atom.force_per_atom, quantities_.has_force_);
+  const auto& spin = sample_->spin.get(atom.spin_per_atom, atom.cpu_spin_per_atom, has_spin_);
+  const auto& mforce = sample_->mforce.get(atom.mforce_per_atom, has_mforce_);
+  const auto& spin_velocity = sample_->spin_velocity.get(
+    atom.spin_velocity_per_atom, atom.cpu_spin_velocity_per_atom, has_spin_velocity_);
+  const auto& potential =
+    sample_->potential.get(atom.potential_per_atom, quantities_.has_potential_);
+  const auto& unwrapped = sample_->unwrapped.get(
+    atom.unwrapped_position, use_unwrapped_position_ || quantities_.has_unwrapped_position_);
+  const auto& virial = sample_->atom_virial.get(atom.virial_per_atom, quantities_.has_virial_);
 
   if (separated_) {
     std::string filename = filename_ + std::to_string(step + 1);
@@ -469,8 +393,8 @@ void Dump_XYZ::end_of_step(
   output_line2(global_time, box, groups, atom.virial_per_atom, thermo);
 
   // other lines
-  const auto& positions =
-    use_unwrapped_position_ ? cpu_unwrapped_position_ : atom.cpu_position_per_atom;
+  const auto& positions = use_unwrapped_position_ ? unwrapped : position;
+  const size_t stride = atom.number_of_atoms;
   for (int n = 0; n < number_of_atoms_to_dump; n++) {
 
     int m = n;
@@ -481,65 +405,58 @@ void Dump_XYZ::end_of_step(
 
     fprintf(fid_, "%s", atom.get_symbol(m).c_str());
     for (int d = 0; d < 3; ++d) {
-      fprintf(fid_, fmt_.c_str(), positions[m + atom.number_of_atoms * d]);
+      fprintf(fid_, fmt_.c_str(), positions[m + stride * d]);
     }
     if (quantities_.has_mass_) {
       fprintf(fid_, fmt_.c_str(), atom.cpu_mass[m]);
     }
     if (quantities_.has_charge_) {
-      fprintf(fid_, fmt_.c_str(), atom.cpu_charge[m]);
+      fprintf(fid_, fmt_.c_str(), charge[m]);
     }
     if (quantities_.has_bec_) {
       for (int d = 0; d < 9; ++d) {
-        fprintf(fid_, fmt_.c_str(), cpu_bec_[m + atom.number_of_atoms * d]);
+        fprintf(fid_, fmt_.c_str(), bec[m + stride * d]);
       }
     }
     if (quantities_.has_velocity_) {
       const double natural_to_A_per_fs = 1.0 / TIME_UNIT_CONVERSION;
       for (int d = 0; d < 3; ++d) {
-        fprintf(
-          fid_,
-          fmt_.c_str(),
-          atom.cpu_velocity_per_atom[m + atom.number_of_atoms * d] * natural_to_A_per_fs);
+        fprintf(fid_, fmt_.c_str(), velocity[m + stride * d] * natural_to_A_per_fs);
       }
     }
     if (quantities_.has_force_) {
       for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, fmt_.c_str(), cpu_force_per_atom_[m + atom.number_of_atoms * d]);
+        fprintf(fid_, fmt_.c_str(), forces[m + stride * d]);
       }
     }
     if (has_spin_) {
       for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, fmt_.c_str(), cpu_spin_per_atom_[m + atom.number_of_atoms * d]);
+        fprintf(fid_, fmt_.c_str(), spin[m + stride * d]);
       }
     }
     if (has_mforce_) {
       for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, fmt_.c_str(), cpu_mforce_per_atom_[m + atom.number_of_atoms * d]);
+        fprintf(fid_, fmt_.c_str(), mforce[m + stride * d]);
       }
     }
     if (has_spin_velocity_) {
       const double natural_to_per_fs = 1.0 / TIME_UNIT_CONVERSION;
       for (int d = 0; d < 3; ++d) {
-        fprintf(
-          fid_,
-          fmt_.c_str(),
-          cpu_spin_velocity_per_atom_[m + atom.number_of_atoms * d] * natural_to_per_fs);
+        fprintf(fid_, fmt_.c_str(), spin_velocity[m + stride * d] * natural_to_per_fs);
       }
     }
 
     if (quantities_.has_potential_) {
-      fprintf(fid_, fmt_.c_str(), cpu_potential_per_atom_[m]);
+      fprintf(fid_, fmt_.c_str(), potential[m]);
     }
     if (quantities_.has_unwrapped_position_) {
       for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, fmt_.c_str(), cpu_unwrapped_position_[m + atom.number_of_atoms * d]);
+        fprintf(fid_, fmt_.c_str(), unwrapped[m + stride * d]);
       }
     }
     if (quantities_.has_virial_) {
-      const int index[9] = {0, 3, 4, 6, 1, 5, 7, 8, 2};
       for (int d = 0; d < 9; ++d) {
-        fprintf(fid_, fmt_.c_str(), cpu_virial_per_atom_[m + atom.number_of_atoms * index[d]]);
+        fprintf(fid_, fmt_.c_str(), virial[m + stride * VIRIAL_ROW_MAJOR[d]]);
       }
     }
     if (quantities_.has_group_) {

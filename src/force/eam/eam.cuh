@@ -62,23 +62,17 @@ class EAM : public Potential
 public:
   EAM(FILE*, char*, int num_types, const int number_of_atoms);
   virtual ~EAM(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
   void initialize_eam2004zhou(FILE*, int num_types);
   void initialize_eam2006dai(FILE*);
 
 protected:
+  void compute_forces(
+    const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&) override;
+
+  template <int potential_model>
+  void compute_model(const Force_Domain& domain, const Candidate_List& candidates);
   int potential_model_;
   EAM2004Zhou eam2004zhou_;
   EAM2006Dai eam2006dai_;
   EAM_Data eam_data_;
-  NeighborManager neighbor_manager_;
 };

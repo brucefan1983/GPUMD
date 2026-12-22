@@ -26,6 +26,7 @@ Major contributors:
 #include "integrate/integrate.cuh"
 #include "measure/dump/dump_thermo.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/box.cuh"
 #include "potential_evaluator.cuh"
 #include "utilities/common.cuh"
@@ -235,9 +236,9 @@ void Dump_Observer::write_exyz(
 {
   const int num_atoms_total = atom.position_per_atom.size() / 3;
   FILE* fid_ = exyz_files_[file_index];
-  atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
+  sample_->position.get(atom.position_per_atom, atom.cpu_position_per_atom);
   if (has_velocity_) {
-    atom.velocity_per_atom.copy_to_host(atom.cpu_velocity_per_atom.data());
+    sample_->velocity.get(atom.velocity_per_atom, atom.cpu_velocity_per_atom);
   }
   if (has_force_) {
     force_per_atom.copy_to_host(cpu_force_per_atom_.data());

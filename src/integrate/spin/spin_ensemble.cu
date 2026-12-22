@@ -21,7 +21,7 @@ Major contributors:
 */
 
 #include "glsd.cuh"
-#include "integrate/ensemble_lan.cuh"
+#include "integrate/langevin_state.cuh"
 #include "integrator.cuh"
 #include "noise.cuh"
 #include "sib.cuh"
@@ -78,7 +78,7 @@ void Spin_Ensemble::langevin_half(bool first, int step, const std::vector<Group>
   GPU_CHECK_KERNEL
   // Fixed atoms anchor the lattice and remove the free translation mode.
   if (fixed_group < 0 || group[fixed_grouping_method].cpu_size[fixed_group] == 0)
-    Ensemble_LAN::remove_center_of_mass_velocity(atom.mass, atom.velocity_per_atom);
+    Langevin_State::remove_momentum(atom);
   if (use_spin_tspin_) {
     const auto& tspin = static_cast<const Spin_TSPIN&>(*spin_integrator_);
     thermostat_velocity<<<(n + 127) / 128, 128>>>(

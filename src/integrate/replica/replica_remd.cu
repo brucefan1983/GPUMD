@@ -434,6 +434,7 @@ private:
   std::vector<double> exchange_probability_sum_;
   Replica_Runtime runtime_;
   std::vector<FILE*> trajectory_files_;
+  std::vector<double> trajectory_force_, trajectory_potential_, trajectory_virial_;
 
   void validate_input();
   void parse_npt_ensemble();
@@ -1024,26 +1025,26 @@ void REMD_Driver::write_trajectories(const long long step)
   const Replica_XYZ_Fields& quantities = config_.dump_fields;
   const bool velocity = config_.dump_velocity;
   const int n = source_atom_.number_of_atoms;
-  const int tensor_order[9] = {0, 3, 4, 6, 1, 5, 7, 8, 2}; // xx xy xz yx yy yz zx zy zz
-  std::vector<double> force, potential, virial;
+  if (quantities.force)
+    trajectory_force_.resize(static_cast<size_t>(n) * 3);
+  if (quantities.potential)
+    trajectory_potential_.resize(n);
+  if (quantities.virial)
+    trajectory_virial_.resize(static_cast<size_t>(n) * 9);
   for (Replica_Slot* slot : runtime_.slots()) {
     CHECK(gpuSetDevice(slot->device_id));
-    slot->stream.synchronize();
-    slot->atom.position_per_atom.copy_to_host(slot->atom.cpu_position_per_atom.data());
+    auto& atom = slot->atom;
+    const auto stream = slot->stream.get();
+    atom.position_per_atom.copy_to_host_async(atom.cpu_position_per_atom.data(), stream);
     if (velocity)
-      slot->atom.velocity_per_atom.copy_to_host(slot->atom.cpu_velocity_per_atom.data());
-    if (quantities.force) {
-      force.resize(n * 3);
-      slot->atom.force_per_atom.copy_to_host(force.data());
-    }
-    if (quantities.potential) {
-      potential.resize(n);
-      slot->atom.potential_per_atom.copy_to_host(potential.data());
-    }
-    if (quantities.virial) {
-      virial.resize(n * 9);
-      slot->atom.virial_per_atom.copy_to_host(virial.data());
-    }
+      atom.velocity_per_atom.copy_to_host_async(atom.cpu_velocity_per_atom.data(), stream);
+    if (quantities.force)
+      atom.force_per_atom.copy_to_host_async(trajectory_force_.data(), stream);
+    if (quantities.potential)
+      atom.potential_per_atom.copy_to_host_async(trajectory_potential_.data(), stream);
+    if (quantities.virial)
+      atom.virial_per_atom.copy_to_host_async(trajectory_virial_.data(), stream);
+    slot->stream.synchronize();
     FILE* file = trajectory_files_[slot->replica_id];
     fprintf(
       file,
@@ -1086,12 +1087,13 @@ void REMD_Driver::write_trajectories(const long long step)
             file, " %.16g", slot->atom.cpu_velocity_per_atom[i + d * n] / TIME_UNIT_CONVERSION);
       if (quantities.force)
         for (int d = 0; d < 3; ++d)
-          fprintf(file, " %.16g", force[i + d * n]);
+          fprintf(file, " %.16g", trajectory_force_[i + d * n]);
       if (quantities.potential)
-        fprintf(file, " %.16g", potential[i]);
+        fprintf(file, " %.16g", trajectory_potential_[i]);
       if (quantities.virial)
         for (int d = 0; d < 9; ++d)
-          fprintf(file, " %.16g", virial[i + tensor_order[d] * n]);
+          fprintf(
+            file, " %.16g", trajectory_virial_[i + static_cast<size_t>(VIRIAL_ROW_MAJOR[d]) * n]);
       fprintf(file, "\n");
     }
     fflush(file);

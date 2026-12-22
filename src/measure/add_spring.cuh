@@ -57,6 +57,9 @@ private:
   void save_restart();
   void load_restart();
   void advance_ghost();
+  void find_center_of_mass(
+    Atom& atom, const Group& group, int label, double center[3], double& inverse_mass);
+  void apply_ghost_atom(Atom& atom, const Group& group);
   void apply_force(std::vector<Group>& groups, Atom& atom);
   void write_output(const int step);
 
@@ -81,9 +84,7 @@ private:
   GPU_Vector<double> ghost_atom_pos_;
   int ghost_atom_group_size_ = 0;
 
-  GPU_Vector<double> d_tmp_vec3_;
-  GPU_Vector<double> d_tmp_scalar_;
-  GPU_Vector<double> d_tmp_force3_;
+  GPU_Vector<double> sums_;
 
   double energy_ = 0.0;
   double force_[3] = {0.0, 0.0, 0.0};

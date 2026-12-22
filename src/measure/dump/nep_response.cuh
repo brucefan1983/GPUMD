@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "force/nep/nep_neighbor.cuh"
+#include "measure/observer/nep_measurement.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
@@ -24,30 +24,7 @@ class Atom;
 class NEP_Response
 {
 public:
-  struct ParaMB {
-    float rc_radial_max = 0.0f;
-    float rc_radial[NUM_ELEMENTS];
-    float rc_angular[NUM_ELEMENTS];
-    int MN_radial = 200;
-    int smooth_cutoff = 1;
-    int MN_angular = 100;
-    int n_max_radial = 0;
-    int n_max_angular = 0;
-    int L_max = 0;
-    int dim_angular;
-    int has_q_222 = 0;
-    int has_q_1111 = 0;
-    int has_q_112 = 0;
-    int has_q_123 = 0;
-    int has_q_233 = 0;
-    int has_q_134 = 0;
-    int num_L;
-    int basis_size_radial = 8;
-    int basis_size_angular = 8;
-    int num_types_sq = 0;
-    int num_c_radial = 0;
-    int num_types = 0;
-  };
+  using ParaMB = NEP_Measurement_Parameters;
 
   struct ANN {
     int dim = 0;
@@ -70,33 +47,12 @@ public:
   void sum(Box& box, const GPU_Vector<double>& position, double* total);
 
 private:
-  struct Data {
-    GPU_Vector<float> f12x;
-    GPU_Vector<float> f12y;
-    GPU_Vector<float> f12z;
-    GPU_Vector<float> Fp;
-    GPU_Vector<float> sum_fxyz;
-    GPU_Vector<int> NN_radial;
-    GPU_Vector<int> NL_radial;
-    GPU_Vector<int> NN_angular;
-    GPU_Vector<int> NL_angular;
-    GPU_Vector<float> parameters;
-  } data_;
-
-  struct Small_Box_Data {
-    GPU_Vector<int> NN_radial;
-    GPU_Vector<int> NL_radial;
-    GPU_Vector<int> NN_angular;
-    GPU_Vector<int> NL_angular;
-    GPU_Vector<float> r12;
-  } small_box_data_;
-
+  NEP_Measurement_Data data_;
+  NEP_Small_Box_Data small_box_data_;
+  GPU_Vector<float> f12x_, f12y_, f12z_;
   ParaMB paramb_;
   ANN annmb_;
   NEP_Expanded_Box ebox_;
-  NeighborManager neighbor_;
-  GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
-  GPU_Vector<int> type_;
   GPU_Vector<double> potential_per_atom_;
   GPU_Vector<double> force_per_atom_;
   GPU_Vector<double> virial_per_atom_;

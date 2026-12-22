@@ -48,6 +48,7 @@ struct NEP_Data_ {
 };
 
 struct ILP_Para {
+  bool sublayer[MAX_TYPE_ILP_NEP] = {};
   float d[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
   float d_Seff[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP]; // d / S_R / r_eff
   float C_6[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
@@ -149,28 +150,23 @@ public:
 
   ILP_NEP(FILE*, FILE*, int, int);
   virtual ~ILP_NEP(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>& group,
-    const float) override;
 
 protected:
+  void compute_forces(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const Force_Context& context) override;
+
+  int neighbor_calls_ = 0;
   ILP_Para ilp_para_;
   ILP_Data ilp_data_;
 
 private:
+  void resize_workspace(int num_atoms);
   void update_neighbors(
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    const int* layer,
-    const int* sublayer,
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const ILP_Layers& layers,
     const int* nep_group);
   GPU_Vector<ILP_NEP_Status> neighbor_error_;
   int num_nep_ = 0;           // number of NEP file
@@ -195,7 +191,6 @@ private:
   int nep_group_method_ = 0;
 
   // true if element type is in the sublayer
-  GPU_Vector<bool> sublayer_flag_gpu_;
 
   // save max nep rcut to make sure pbc
   float max_nep_rc_ = 0.0f;

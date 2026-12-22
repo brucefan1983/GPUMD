@@ -152,10 +152,7 @@ void Ensemble_TI_Base::initialize_springs(
 {
   const int N = atom.number_of_atoms;
 
-  curand_states_.resize(N);
-  int grid_size = (N - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), N, rand());
-  GPU_CHECK_KERNEL
+  local_states_.initialize(N, rand());
 
   thermo_cpu_.resize(thermo.size());
   gpu_k_.resize(N);

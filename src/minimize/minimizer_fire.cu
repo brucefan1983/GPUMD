@@ -22,92 +22,157 @@ Major contributors:
   Shuning Pan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "force/force.cuh"
 #include "minimizer_fire.cuh"
 #include "model/atom.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <algorithm>
+#include <cmath>
 
-namespace
+static __global__ void reduce_products(
+  int size,
+  const double* force,
+  const double* velocity,
+  FIRE_Cell cell,
+  bool include_cell,
+  double* totals)
 {
-__global__ void gpu_multiply(const int size, double a, double* b, double* c)
-{
-  int n = blockDim.x * blockIdx.x + threadIdx.x;
-  if (n < size)
-    c[n] = b[n] * a;
-}
-
-__global__ void gpu_vector_sum(const int size, double* a, double* b, double* c)
-{
-  int n = blockDim.x * blockIdx.x + threadIdx.x;
-  if (n < size)
-    c[n] = a[n] + b[n];
-}
-
-__global__ void gpu_pairwise_product(const int size, double* a, double* b, double* c)
-{
-  int n = blockDim.x * blockIdx.x + threadIdx.x;
-  if (n < size)
-    c[n] = a[n] * b[n];
-}
-
-void pairwise_product(GPU_Vector<double>& a, GPU_Vector<double>& b, GPU_Vector<double>& c)
-{
-  int size = a.size();
-  gpu_pairwise_product<<<(size - 1) / 128 + 1, 128>>>(size, a.data(), b.data(), c.data());
-}
-
-__global__ void gpu_sum(const int size, double* a, double* result)
-{
-  int number_of_batches = (size - 1) / 1024 + 1;
-  int tid = threadIdx.x;
-  int n, batch;
-  __shared__ double data[1024];
-  data[tid] = 0.0;
-  for (batch = 0; batch < number_of_batches; ++batch) {
-    n = tid + batch * 1024;
-    if (n < size)
-      data[tid] += a[n];
+  const int t = threadIdx.x;
+  const int column = blockIdx.x;
+  __shared__ double sums[1024];
+  double sum = 0;
+  const int count = size + (include_cell ? 9 : 0);
+  for (int i = t; i < count; i += 1024) {
+    const double v = i < size ? velocity[i] : cell.velocity[i - size];
+    const double f = i < size ? force[i] : cell.force[i - size];
+    sum += __dmul_rn(column == 1 ? f : v, column == 2 ? v : f);
   }
+  sums[t] = sum;
   __syncthreads();
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      data[tid] += data[tid + offset];
-    }
+  for (int offset = 512; offset; offset >>= 1) {
+    if (t < offset)
+      sums[t] += sums[t + offset];
     __syncthreads();
   }
-  if (tid == 0)
-    *result = data[0];
+  if (!t)
+    totals[column] = sums[0];
 }
 
-double sum(GPU_Vector<double>& a, GPU_Vector<double>& result)
+template <bool VariableCell>
+static __global__ void move_atoms(
+  int n,
+  double dt,
+  double factor,
+  double mix,
+  bool reset,
+  FIRE_Strain strain,
+  const double* force,
+  double* velocity,
+  double* position)
 {
-  double ret;
-  gpu_sum<<<1, 1024>>>(a.size(), a.data(), result.data());
-  result.copy_to_host(&ret);
-  return ret;
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= n)
+    return;
+  const double x = position[i], y = position[n + i], z = position[2 * n + i];
+  for (int d = 0; d < 3; ++d) {
+    const int j = d * n + i;
+    const double v = velocity[j];
+    const double f = force[j];
+    const double kick = (reset ? 0.0 : v) + __dmul_rn(dt / 5.0, f);
+    const double next = __dmul_rn(factor, kick) + __dmul_rn(mix, f);
+    velocity[j] = next;
+    double r = position[j];
+    if (VariableCell) {
+      const double* h = strain.h + 3 * d;
+      const double dr = h[0] * x + h[1] * y + h[2] * z;
+      position[j] = r + dt * next + dr;
+    } else {
+      if (reset)
+        r += __dmul_rn(-0.5 * dt, v);
+      position[j] = r + __dmul_rn(dt, next);
+    }
+  }
 }
 
-double dot(
-  GPU_Vector<double>& a,
-  GPU_Vector<double>& b,
-  GPU_Vector<double>& temp,
-  GPU_Vector<double>& result)
+void Minimizer_FIRE::Step::adapt(bool reset, bool cell)
 {
-  pairwise_product(a, b, temp);
-  return sum(temp, result);
+  const double dt_0 = 1.0 / TIME_UNIT_CONVERSION;
+  const double dt_min = 0.02 * dt_0;
+  const double dt_max = 10.0 * dt_0;
+  if (reset) {
+    const double next = dt * 0.5;
+    dt = cell ? std::max(next, dt_min) : (next > dt_min ? next : dt);
+    alpha = 0.25;
+    positive = 0;
+  } else {
+    if (positive > 20) {
+      const double next = dt * 1.1;
+      dt = cell ? std::min(next, dt_max) : (next < dt_max ? next : dt);
+      alpha *= 0.99;
+    }
+    ++positive;
+  }
 }
 
-void scalar_multiply(const double& a, GPU_Vector<double>& b, GPU_Vector<double>& c)
+void Minimizer_FIRE::initialize_fire(bool replica, bool cell)
 {
-  int size = b.size();
-  gpu_multiply<<<(size - 1) / 128 + 1, 128>>>(size, a, b.data(), c.data());
+  initialize_reduction(cell ? 11 : 3, replica);
+  velocity_.resize(static_cast<size_t>(number_of_atoms_) * 3);
 }
 
-void vector_sum(GPU_Vector<double>& a, GPU_Vector<double>& b, GPU_Vector<double>& c)
+void Minimizer_FIRE::reset_velocity(gpuStream_t stream) { velocity_.fill_async(0.0, stream); }
+
+bool Minimizer_FIRE::advance(
+  Atom& atom, GPU_Vector<double>& position, Step& control, gpuStream_t stream, Cell* cell)
 {
-  int size = a.size();
-  gpu_vector_sum<<<(size - 1) / 128 + 1, 128>>>(size, a.data(), b.data(), c.data());
+  const int n = atom.number_of_atoms;
+  const double* f = atom.force_per_atom.data();
+  double* v = velocity_.data();
+  reduce_products<<<3, 1024, 0, stream>>>(
+    3 * n, f, v, cell ? cell->state : FIRE_Cell{}, cell != nullptr, totals_.data());
+  GPU_CHECK_KERNEL
+  double products[3];
+  read_totals(3, products, stream);
+  const bool reset = !(products[0] > 0);
+  control.adapt(reset, cell != nullptr);
+  const double force_norm = std::sqrt(products[1]);
+  const double velocity_norm = reset ? 0.0 : std::sqrt(products[2]);
+  const double dt = control.dt;
+  const double factor = 1 - control.alpha;
+  const double mix =
+    force_norm > (cell ? 1e-12 : 0.0) ? control.alpha * velocity_norm / force_norm : 0.0;
+
+  FIRE_Strain strain = {};
+  if (cell)
+    strain = cell->move(reset, dt, factor, mix);
+  const int blocks = (n - 1) / 128 + 1;
+  double* r = position.data();
+  if (cell)
+    move_atoms<true><<<blocks, 128, 0, stream>>>(n, dt, factor, mix, reset, strain, f, v, r);
+  else
+    move_atoms<false><<<blocks, 128, 0, stream>>>(n, dt, factor, mix, reset, strain, f, v, r);
+  GPU_CHECK_KERNEL
+  return cell != nullptr || products[1] > 0.0;
 }
-} // namespace
+
+bool Minimizer_FIRE::step_fixed(
+  const Properties& values,
+  int step,
+  bool verbose,
+  Atom& atom,
+  GPU_Vector<double>& position,
+  Step& control,
+  gpuStream_t stream)
+{
+  const bool converged = values.force_max < force_tolerance_;
+  if (verbose && (step == 0 || (step + 1) % output_interval() == 0 || converged))
+    printf(
+      "    step %d: total_potential = %.10f eV, f_max = %.10f eV/A.\n",
+      step == 0 ? 0 : step + 1,
+      values.energy,
+      values.force_max);
+  return converged || !advance(atom, position, control, stream);
+}
 
 void Minimizer_FIRE::compute(
   Force& force,
@@ -116,77 +181,14 @@ void Minimizer_FIRE::compute(
   GPU_Vector<double>& position_per_atom,
   std::vector<Group>& group)
 {
-  double next_dt;
-  const int size = number_of_atoms_ * 3;
-  int base = (number_of_steps_ >= 10) ? (number_of_steps_ / 10) : 1;
-  // create a velocity vector in GPU
-  GPU_Vector<double> v(size, 0);
-  GPU_Vector<double> temp1(size);
-  GPU_Vector<double> temp2(size);
-  GPU_Vector<double> dot_result(1);
-
+  initialize_fire();
+  reset_velocity();
+  Step control;
   printf("\nEnergy minimization started.\n");
-
   for (int step = 0; step < number_of_steps_; ++step) {
-    force.compute(
-      atom.number_of_atoms,
-      box,
-      position_per_atom,
-      atom.type,
-      group,
-      atom.potential_per_atom,
-      atom.force_per_atom,
-      atom.virial_per_atom);
-    calculate_force_square_max(atom.force_per_atom);
-    const double force_max = sqrt(cpu_force_square_max_[0]);
-    calculate_total_potential(atom.potential_per_atom);
-
-    if (step == 0 || (step + 1) % base == 0 || force_max < force_tolerance_) {
-      printf(
-        "    step %d: total_potential = %.10f eV, f_max = %.10f eV/A.\n",
-        step == 0 ? 0 : (step + 1),
-        cpu_total_potential_[0],
-        force_max);
-      if (force_max < force_tolerance_)
-        break;
-    }
-
-    P_ = dot(v, atom.force_per_atom, temp1, dot_result);
-
-    if (P_ > 0) {
-      if (N_neg_ > N_min_) {
-        next_dt = dt_ * f_inc_;
-        if (next_dt < dt_max_)
-          dt_ = next_dt;
-        alpha_ *= f_alpha_;
-      }
-      N_neg_++;
-    } else {
-      next_dt = dt_ * f_dec_;
-      if (next_dt > dt_min_)
-        dt_ = next_dt;
-      alpha_ = alpha_start_;
-      // move position back
-      scalar_multiply(-0.5 * dt_, v, temp1);
-      vector_sum(position_per_atom, temp1, position_per_atom);
-      v.fill(0);
-      N_neg_ = 0;
-    }
-
-    // md step
-    // implicit Euler integration
-    double F_modulus = sqrt(dot(atom.force_per_atom, atom.force_per_atom, temp1, dot_result));
-    double v_modulus = sqrt(dot(v, v, temp1, dot_result));
-    // dv = F/m*dt
-    scalar_multiply(dt_ / m_, atom.force_per_atom, temp2);
-    vector_sum(v, temp2, v);
-    scalar_multiply(1 - alpha_, v, temp1);
-    scalar_multiply(alpha_ * v_modulus / F_modulus, atom.force_per_atom, temp2);
-    vector_sum(temp1, temp2, v);
-    // dx = v*dt
-    scalar_multiply(dt_, v, temp1);
-    vector_sum(position_per_atom, temp1, position_per_atom);
+    const auto values = evaluate(force, box, atom, position_per_atom, group);
+    if (step_fixed(values, step, true, atom, position_per_atom, control))
+      break;
   }
-
   printf("Energy minimization finished.\n");
 }

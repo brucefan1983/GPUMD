@@ -14,7 +14,6 @@
 */
 
 #pragma once
-#include "force/neighbor.cuh"
 #include "force/potential.cuh"
 #include <stdio.h>
 #include <vector>
@@ -31,20 +30,12 @@ struct LJ_Para {
 class LJ : public Potential
 {
 public:
-  LJ(FILE*, int, int);
+  LJ(FILE*, int);
   virtual ~LJ(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
 
 protected:
+  void compute_forces(
+    const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&) override;
+
   LJ_Para lj_para_;
-  NeighborManager neighbor_manager_;
 };

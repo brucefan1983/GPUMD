@@ -15,13 +15,8 @@
 
 #pragma once
 #include "ensemble.cuh"
-#include "utilities/gpu_macro.cuh"
+#include "langevin_state.cuh"
 #include <string>
-#ifdef USE_HIP
-#include <hiprand/hiprand_kernel.h>
-#else
-#include <curand_kernel.h>
-#endif
 
 class Ensemble_BAO : public Ensemble
 {
@@ -55,9 +50,8 @@ public:
 
 private:
   double c1_, c2_;
-  GPU_Vector<gpurandState> curand_states_;
+  Langevin_State local_states_;
 
-  void integrate_nvt_lan(const GPU_Vector<double>& mass, GPU_Vector<double>& velocity_per_atom);
   void parse(const std::vector<std::string>& tokens);
 
   double temperature1_ = 0.0;

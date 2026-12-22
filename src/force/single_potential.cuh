@@ -30,6 +30,9 @@ std::unique_ptr<Potential> create_single_gpu_nep(
   const int number_of_atoms,
   const RunInput& run_input);
 
+std::unique_ptr<Potential> create_external_potential(
+  const char* potential_name, const std::vector<std::string>& tokens, int number_of_atoms);
+
 void clear_force_properties(
   const int number_of_atoms,
   GPU_Vector<double>& potential_per_atom,
@@ -44,13 +47,4 @@ void check_force_array_sizes(
   const GPU_Vector<double>& force,
   const GPU_Vector<double>& virial);
 
-void compute_single_potential(
-  Potential& potential,
-  Box& box,
-  const GPU_Vector<double>& position_per_atom,
-  const Atom& atom,
-  const std::vector<Group>& group,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const float temperature);
+void compute_single_potential(Potential& potential, Force_Input input);

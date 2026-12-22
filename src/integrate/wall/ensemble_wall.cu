@@ -18,27 +18,30 @@ Major contributors:
   Shuning Pan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "ensemble_wall_mirror.cuh"
+#include "ensemble_wall.cuh"
+#include "integrate/verlet.cuh"
+#include "utilities/common.cuh"
+#include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/read_file.cuh"
 
-namespace
-{
-static __global__ void
-gpu_find_wall(int number_of_atoms, double wall_pos_right, bool* wall_list_right, double* position)
+static __global__ void gpu_find_wall(
+  int n, bool piston, double left, double right, signed char* wall, const double* position)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < number_of_atoms) {
-    wall_list_right[i] = (position[i] > wall_pos_right);
-  }
+  if (i < n)
+    wall[i] = position[i] > right ? 1 : (piston && position[i] < left ? -1 : 0);
 }
 
-static __global__ void gpu_velocity_verlet(
+static __global__ void gpu_wall_verlet(
   const bool is_step1,
   const int number_of_particles,
-  const double mirror_vel_left,
-  const double mirror_pos_left,
-  const bool* right_wall_list,
-  const double g_time_step,
+  EnsembleType type,
+  double vp,
+  double k,
+  double wall_pos_left,
+  const signed char* wall,
+  const double time_step,
   const double* g_mass,
   double* g_x,
   double* g_y,
@@ -46,30 +49,31 @@ static __global__ void gpu_velocity_verlet(
   double* g_vx,
   double* g_vy,
   double* g_vz,
-  const double* g_fx,
+  double* g_fx,
   const double* g_fy,
   const double* g_fz)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < number_of_particles) {
-    const double time_step = g_time_step;
+    if (type == EnsembleType::WALL_HARMONIC && g_x[i] < wall_pos_left)
+      g_fx[i] += k * (wall_pos_left - g_x[i]);
     const double time_step_half = time_step * 0.5;
     double vx = g_vx[i];
     double vy = g_vy[i];
     double vz = g_vz[i];
     const double mass_inv = 1.0 / g_mass[i];
-    const double ax = g_fx[i] * mass_inv;
-    const double ay = g_fy[i] * mass_inv;
-    const double az = g_fz[i] * mass_inv;
-
-    if (right_wall_list[i]) {
+    if (wall[i] > 0) {
       vx = 0;
       vy = 0;
       vz = 0;
+    } else if (wall[i] < 0) {
+      vx = vp;
+      vy = 0;
+      vz = 0;
     } else {
-      vx += ax * time_step_half;
-      vy += ay * time_step_half;
-      vz += az * time_step_half;
+      vx = verlet_velocity(vx, g_fx[i], mass_inv, time_step_half);
+      vy = verlet_velocity(vy, g_fy[i], mass_inv, time_step_half);
+      vz = verlet_velocity(vz, g_fz[i], mass_inv, time_step_half);
     }
     g_vx[i] = vx;
     g_vy[i] = vy;
@@ -80,17 +84,20 @@ static __global__ void gpu_velocity_verlet(
       g_y[i] += vy * time_step;
       g_z[i] += vz * time_step;
     }
-
-    if (g_x[i] < mirror_pos_left) {
-      g_x[i] = 2 * mirror_pos_left - g_x[i];
-      g_vx[i] = 2 * mirror_vel_left - g_vx[i];
+    if (type == EnsembleType::WALL_MIRROR && g_x[i] < wall_pos_left) {
+      g_x[i] = 2 * wall_pos_left - g_x[i];
+      g_vx[i] = 2 * vp - g_vx[i];
+    }
+    if (type == EnsembleType::WALL_HARMONIC && g_x[i] < 0) {
+      g_x[i] = -g_x[i];
+      g_vx[i] = -g_vx[i];
     }
   }
 }
-} // namespace
 
-Ensemble_wall_mirror::Ensemble_wall_mirror(const std::vector<std::string>& tokens)
+Ensemble_Wall::Ensemble_Wall(EnsembleType wall_type, const std::vector<std::string>& tokens)
 {
+  type = wall_type;
   const int num_params = tokens.size();
   bool vp_given = false;
   int i = 2;
@@ -102,6 +109,18 @@ Ensemble_wall_mirror::Ensemble_wall_mirror(const std::vector<std::string>& token
         PRINT_INPUT_ERROR("Wrong inputs for vp keyword.");
       vp_given = true;
       i += 2;
+    } else if (type == EnsembleType::WALL_HARMONIC && tokens[i] == "k") {
+      if (i + 1 >= num_params)
+        PRINT_INPUT_ERROR("Missing value for k keyword.");
+      if (!is_valid_real(tokens[i + 1], &k_))
+        PRINT_INPUT_ERROR("Wrong inputs for k keyword.");
+      i += 2;
+    } else if (type == EnsembleType::WALL_PISTON && tokens[i] == "thickness") {
+      if (i + 1 >= num_params)
+        PRINT_INPUT_ERROR("Missing value for thickness keyword.");
+      if (!is_valid_real(tokens[i + 1], &thickness_))
+        PRINT_INPUT_ERROR("Wrong inputs for thickness keyword.");
+      i += 2;
     } else {
       PRINT_INPUT_ERROR("Unknown keyword.");
     }
@@ -111,25 +130,29 @@ Ensemble_wall_mirror::Ensemble_wall_mirror(const std::vector<std::string>& token
   }
   printf("Piston velocity: %f km/s.\n", vp_);
   vp_ = vp_ / 100 * TIME_UNIT_CONVERSION;
+  if (type == EnsembleType::WALL_PISTON)
+    printf("The thickness of fixed wall: %f Ang.\n", thickness_);
 }
 
-void Ensemble_wall_mirror::init(Box& box, Atom& atom)
+void Ensemble_Wall::initialize_before_first_step(
+  const double, const int, const std::vector<Group>&, Box& box, Atom& atom, GPU_Vector<double>&)
 {
-  mirror_pos_left_ = 0;
-  int N = atom.number_of_atoms;
-  gpu_right_wall_list_.resize(N, false);
-  gpu_find_wall<<<(N - 1) / 128 + 1, 128>>>(
-    N, box.cpu_h[0] - thickness_, gpu_right_wall_list_.data(), atom.position_per_atom.data());
+  wall_pos_left_ = 0.0;
+  const int n = atom.number_of_atoms;
+  wall_.resize(n);
+  if (!n)
+    return;
+  gpu_find_wall<<<(n - 1) / 128 + 1, 128>>>(
+    n,
+    type == EnsembleType::WALL_PISTON,
+    thickness_,
+    box.cpu_h[0] - thickness_,
+    wall_.data(),
+    atom.position_per_atom.data());
   GPU_CHECK_KERNEL
 }
 
-void Ensemble_wall_mirror::initialize_before_first_step(
-  const double, const int, const std::vector<Group>&, Box& box, Atom& atom, GPU_Vector<double>&)
-{
-  init(box, atom);
-}
-
-void Ensemble_wall_mirror::compute1(
+void Ensemble_Wall::compute1(
   const double time_step,
   const int,
   const int,
@@ -141,7 +164,7 @@ void Ensemble_wall_mirror::compute1(
   propagate(true, time_step, atoms);
 }
 
-void Ensemble_wall_mirror::compute2(
+void Ensemble_Wall::compute2(
   const double time_step,
   const int,
   const int,
@@ -151,19 +174,24 @@ void Ensemble_wall_mirror::compute2(
   GPU_Vector<double>&,
   Force&)
 {
-  mirror_pos_left_ += time_step * vp_;
+  if (type != EnsembleType::WALL_PISTON)
+    wall_pos_left_ += time_step * vp_;
   propagate(false, time_step, atoms);
 }
 
-void Ensemble_wall_mirror::propagate(bool first_step, double time_step, Atom& atoms)
+void Ensemble_Wall::propagate(bool first_step, double time_step, Atom& atoms)
 {
   const int n = atoms.number_of_atoms;
-  gpu_velocity_verlet<<<(n - 1) / 128 + 1, 128>>>(
+  if (!n)
+    return;
+  gpu_wall_verlet<<<(n - 1) / 128 + 1, 128>>>(
     first_step,
     n,
+    type,
     vp_,
-    mirror_pos_left_,
-    gpu_right_wall_list_.data(),
+    k_,
+    wall_pos_left_,
+    wall_.data(),
     time_step,
     atoms.mass.data(),
     atoms.position_per_atom.data(),

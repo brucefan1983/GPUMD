@@ -76,7 +76,7 @@ static void upload_spline(GPU_Vector<double4>& device, const std::vector<double4
   device.copy_from_host(host.data());
 }
 
-ADP::ADP(const char* file_potential, const int number_of_atoms)
+ADP::ADP(const char* file_potential, const int number_of_atoms) : Potential("ADP")
 {
   initialize(file_potential, number_of_atoms);
 }
@@ -146,13 +146,12 @@ void ADP::ensure_capacity(int number_of_atoms)
     return;
   }
 
-  neighbor_manager_.initialize_auto(rc, number_of_atoms);
   const size_t n = number_of_atoms;
-  if (data_.NN.size() < n) {
-    data_.NN.resize(n);
-    data_.Fp.resize(n);
-    data_.mu.resize(3 * n);
-    data_.lambda.resize(6 * n);
+  if (data_.NN.size() != n) {
+    data_.NN.resize_reuse(n);
+    data_.Fp.resize_reuse(n);
+    data_.mu.resize_reuse(3 * n);
+    data_.lambda.resize_reuse(6 * n);
   }
 }
 
@@ -182,6 +181,8 @@ static __device__ __forceinline__ int get_pair_index(int type1, int type2)
 // Calculate density and dipole/quadruple terms
 static __global__ void find_force_adp_step1(
   const int N,
+  const int owned,
+  const size_t candidate_stride,
   const int nrho,
   const double drho,
   const double inv_drho,
@@ -235,7 +236,7 @@ static __global__ void find_force_adp_step1(
   double lambda_yz = 0.0;
 
   for (int i1 = 0; i1 < NN; ++i1) {
-    const int n2 = g_NL[i1 * stride + n1];
+    const int n2 = g_NL[i1 * candidate_stride + n1];
     const int type2 = g_type[n2];
     const double x2 = g_x[n2];
     const double y2 = g_y[n2];
@@ -310,7 +311,9 @@ static __global__ void find_force_adp_step1(
   const double adp_energy =
     0.5 * mu_squared + 0.5 * lambda_diagonal + lambda_offdiag - (nu * nu) / 6.0;
 
-  g_pe[n1] += F + adp_energy;
+  if (n1 < owned) {
+    g_pe[n1] += F + adp_energy;
+  }
   g_Fp[n1] = Fp;
 
   g_mu[n1] = mu_x;
@@ -328,6 +331,7 @@ static __global__ void find_force_adp_step1(
 // Calculate forces
 static __global__ void find_force_adp_step2(
   const int N,
+  const size_t stride,
   const int nr,
   const double dr,
   const double inv_dr,
@@ -356,7 +360,7 @@ static __global__ void find_force_adp_step2(
     return;
   }
 
-  const size_t stride = N;
+  const size_t owned = N;
   const int NN = g_NN[n1];
   const int type1 = g_type[n1];
 
@@ -529,50 +533,35 @@ static __global__ void find_force_adp_step2(
   g_fy[n1] += fy;
   g_fz[n1] += fz;
 
-  g_virial[n1 + 0 * stride] += s_sxx;
-  g_virial[n1 + 1 * stride] += s_syy;
-  g_virial[n1 + 2 * stride] += s_szz;
-  g_virial[n1 + 3 * stride] += s_sxy;
-  g_virial[n1 + 4 * stride] += s_sxz;
-  g_virial[n1 + 5 * stride] += s_syz;
-  g_virial[n1 + 6 * stride] += s_syx;
-  g_virial[n1 + 7 * stride] += s_szx;
-  g_virial[n1 + 8 * stride] += s_szy;
+  g_virial[n1 + 0 * owned] += s_sxx;
+  g_virial[n1 + 1 * owned] += s_syy;
+  g_virial[n1 + 2 * owned] += s_szz;
+  g_virial[n1 + 3 * owned] += s_sxy;
+  g_virial[n1 + 4 * owned] += s_sxz;
+  g_virial[n1 + 5 * owned] += s_syz;
+  g_virial[n1 + 6 * owned] += s_syx;
+  g_virial[n1 + 7 * owned] += s_szx;
+  g_virial[n1 + 8 * owned] += s_szy;
   g_pe[n1] += pe;
 }
 
-void ADP::compute(
-  const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>&,
-  const float)
+void ADP::compute_forces(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
 {
-  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
-    PRINT_INPUT_ERROR("Cannot use small box for ADP.");
+  ensure_capacity(domain.num_centers);
+  const size_t slots = domain.num_centers * candidates.max_neighbors;
+  if (data_.NL.size() != slots) {
+    data_.NL.resize_reuse(slots);
   }
-
-  const size_t stride = number_of_atoms;
-  if (neighbor_manager_.get_candidate_NN().size() != stride) {
-    ensure_capacity(number_of_atoms);
-  }
-  neighbor_manager_.update(number_of_atoms, box, position_per_atom);
-  const GPU_Vector<int>& NN = neighbor_manager_.get_candidate_NN();
-  const GPU_Vector<int>& NL = neighbor_manager_.get_candidate_NL();
-  if (data_.NL.size() < NL.size()) {
-    data_.NL.resize(NL.size());
-  }
-
-  const int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
-  const int* type_ptr = type.data();
+  const size_t stride = domain.position_stride;
+  const size_t owned = domain.num_owned;
+  const int grid_size = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
 
   // Step 1: Calculate density, embedding energy, and angular terms
-  find_force_adp_step1<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    number_of_atoms,
+  find_force_adp_step1<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
+    domain.num_centers,
+    domain.num_owned,
+    candidates.stride,
     nrho_,
     drho_,
     1.0 / drho_,
@@ -580,15 +569,15 @@ void ADP::compute(
     dr_,
     1.0 / dr_,
     rc,
-    box,
-    NN.data(),
-    NL.data(),
+    domain.box,
+    candidates.NN,
+    candidates.NL,
     data_.NN.data(),
     data_.NL.data(),
-    type_ptr,
-    position_per_atom.data(),
-    position_per_atom.data() + stride,
-    position_per_atom.data() + 2 * stride,
+    domain.type,
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
     data_.F_rho.data(),
     data_.rho_r.data(),
     data_.u_r.data(),
@@ -596,33 +585,35 @@ void ADP::compute(
     data_.Fp.data(),
     data_.mu.data(),
     data_.lambda.data(),
-    potential_per_atom.data());
+    domain.potential);
   GPU_CHECK_KERNEL
 
   // Step 2: Calculate forces
-  find_force_adp_step2<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    number_of_atoms,
+  const int force_grid_size = (domain.num_owned - 1) / BLOCK_SIZE_FORCE + 1;
+  find_force_adp_step2<<<force_grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
+    domain.num_owned,
+    domain.num_centers,
     nr_,
     dr_,
     1.0 / dr_,
-    box,
+    domain.box,
     data_.NN.data(),
     data_.NL.data(),
-    type_ptr,
+    domain.type,
     data_.Fp.data(),
     data_.mu.data(),
     data_.lambda.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + stride,
-    position_per_atom.data() + 2 * stride,
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
     data_.rho_r.data(),
     data_.phi_r.data(),
     data_.u_r.data(),
     data_.w_r.data(),
-    force_per_atom.data(),
-    force_per_atom.data() + stride,
-    force_per_atom.data() + 2 * stride,
-    virial_per_atom.data(),
-    potential_per_atom.data());
+    domain.force,
+    domain.force + owned,
+    domain.force + 2 * owned,
+    domain.virial,
+    domain.potential);
   GPU_CHECK_KERNEL
 }

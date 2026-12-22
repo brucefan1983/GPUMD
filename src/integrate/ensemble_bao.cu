@@ -24,8 +24,6 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_bao.cuh"
-#include "ensemble_lan.cuh"
-#include "langevin_utilities.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -80,31 +78,7 @@ void Ensemble_BAO::initialize_run(const double, Atom& atom, Box&, const std::vec
 {
   c1_ = exp(-1.0 / temperature_coupling);
   c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
-  const int number_of_atoms = atom.number_of_atoms;
-  curand_states_.resize(number_of_atoms);
-  int grid_size = (number_of_atoms - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), number_of_atoms, rand());
-  GPU_CHECK_KERNEL
-}
-
-// wrapper of the global Langevin thermostatting kernels
-void Ensemble_BAO::integrate_nvt_lan(
-  const GPU_Vector<double>& mass, GPU_Vector<double>& velocity_per_atom)
-{
-  const int number_of_atoms = mass.size();
-
-  gpu_langevin<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    curand_states_.data(),
-    number_of_atoms,
-    c1_,
-    c2_,
-    mass.data(),
-    velocity_per_atom.data(),
-    velocity_per_atom.data() + number_of_atoms,
-    velocity_per_atom.data() + 2 * number_of_atoms);
-  GPU_CHECK_KERNEL
-
-  Ensemble_LAN::remove_center_of_mass_velocity(mass, velocity_per_atom);
+  local_states_.initialize(atom.number_of_atoms, rand());
 }
 
 void Ensemble_BAO::compute1(
@@ -118,7 +92,7 @@ void Ensemble_BAO::compute1(
 {
   velocity_verlet_v(time_step, group, atom);
   velocity_verlet_x(0.5 * time_step, group, atom);
-  integrate_nvt_lan(atom.mass, atom.velocity_per_atom);
+  local_states_.apply(atom, c1_, c2_);
   velocity_verlet_x(0.5 * time_step, group, atom);
 }
 

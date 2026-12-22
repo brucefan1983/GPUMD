@@ -182,15 +182,12 @@ void ReaxFFEngine<real>::allocate_buffers(int num_atoms)
 }
 
 template <typename real>
-void ReaxFFEngine<real>::compute(
-  const int N,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  GPU_Vector<double>& potential,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial)
+void ReaxFFEngine<real>::compute(const Force_Input& input)
 {
+  const int N = input.number_of_atoms;
+  auto& box = input.box;
+  const auto& type = input.type;
+  const auto& position = input.position;
   if (N != num_atoms_) {
     allocate_buffers(N);
     neighbor_manager_.initialize(rc_, N, ff_typed_.ctrl.max_nbrs);
@@ -219,21 +216,21 @@ void ReaxFFEngine<real>::compute(
   }
 
   neighbor_manager_.update(N, box, position);
-  const GPU_Vector<int>& NN = neighbor_manager_.get_candidate_NN();
-  const GPU_Vector<int>& NL = neighbor_manager_.get_candidate_NL();
+  const auto candidates = candidate_list(neighbor_manager_, N);
 
   CHECK(gpuMemset(pe_tmp_.data(), 0, sizeof(real) * N));
   CHECK(gpuMemset(f_tmp_.data(), 0, sizeof(real) * 3 * N));
   CHECK(gpuMemset(v_tmp_.data(), 0, sizeof(real) * 9 * N));
 
   if (d_params_.ctrl.qeq_flag) {
-    solve_qeq(box, type, position, NN, NL);
+    solve_qeq(box, type, position, candidates);
   }
 
-  compute_bond_orders(box, type, position, NN, NL);
+  compute_bond_orders(box, type, position, candidates);
   compute_bonded_terms(box, type, position);
   compute_bond_order_forces();
-  compute_nonbonded_and_flush(box, type, position, NN, NL, potential, force, virial);
+  compute_nonbonded_and_flush(
+    box, type, position, candidates, input.potential, input.force, input.virial);
 }
 
 } // namespace reaxff
@@ -319,21 +316,12 @@ ReaxFF::ReaxFF(
 
 ReaxFF::~ReaxFF() = default;
 
-void ReaxFF::compute(
-  const int N,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  GPU_Vector<double>& potential,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial,
-  const std::vector<Group>&,
-  const float)
+void ReaxFF::compute(const Force_Input& input)
 {
   if (engine_fp64_) {
-    engine_fp64_->compute(N, box, type, position, potential, force, virial);
+    engine_fp64_->compute(input);
   } else {
-    engine_fp32_->compute(N, box, type, position, potential, force, virial);
+    engine_fp32_->compute(input);
   }
 }
 

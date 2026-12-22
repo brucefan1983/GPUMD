@@ -364,16 +364,9 @@ void Add_Indenter::post_force(
   apply_force(step + 1, group, atom, box);
 }
 
-void Add_Indenter::apply_force(
-  const int step, const std::vector<Group>& group, Atom& atom, const Box& box)
+void Add_Indenter::apply_local(
+  const std::vector<Group>& group, Atom& atom, const Box& box, const double center[3], bool sample)
 {
-  double center[3];
-  for (int k = 0; k < 3; ++k) {
-    center[k] = origin_[k] + velocity_[k] * elapsed_time_;
-    if (!std::isfinite(center[k])) {
-      PRINT_INPUT_ERROR("add_indenter position is not finite.");
-    }
-  }
   const int group_size =
     grouping_method_ < 0 ? atom.number_of_atoms : group[grouping_method_].cpu_size[group_id_];
   const int group_offset =
@@ -381,7 +374,6 @@ void Add_Indenter::apply_force(
   const int* contents = grouping_method_ < 0 ? nullptr : group[grouping_method_].contents.data();
   const int blocks = (group_size - 1) / block_size + 1;
   const int N = atom.number_of_atoms;
-  const bool sample = step > 0 && step % sample_interval_ == 0;
   gpu_add_indenter<<<blocks, block_size>>>(
     group_size,
     group_offset,
@@ -403,12 +395,28 @@ void Add_Indenter::apply_force(
     sample,
     partial_sum_.data());
   GPU_CHECK_KERNEL
+  if (sample) {
+    gpu_sum_indenter<<<4, block_size>>>(
+      blocks, partial_sum_.data(), num_samples_ == 0, total_.data());
+    GPU_CHECK_KERNEL
+  }
+}
+
+void Add_Indenter::apply_force(
+  const int step, const std::vector<Group>& group, Atom& atom, const Box& box)
+{
+  double center[3];
+  for (int k = 0; k < 3; ++k) {
+    center[k] = origin_[k] + velocity_[k] * elapsed_time_;
+    if (!std::isfinite(center[k])) {
+      PRINT_INPUT_ERROR("add_indenter position is not finite.");
+    }
+  }
+  const bool sample = step > 0 && step % sample_interval_ == 0;
+  apply_local(group, atom, box, center, sample);
   if (!sample) {
     return;
   }
-  gpu_sum_indenter<<<4, block_size>>>(
-    blocks, partial_sum_.data(), num_samples_ == 0, total_.data());
-  GPU_CHECK_KERNEL
   time_sum_ += elapsed_time_;
   if (++num_samples_ == output_interval_) {
     double total[4];

@@ -180,10 +180,7 @@ void Ensemble_TI_Nep::init(
   fprintf(output_file_, "lambda,dlambda,pe,pe_nep2\n");
   int N = atom.number_of_atoms;
 
-  curand_states_.resize(N);
-  int grid_size = (N - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), N, rand());
-  GPU_CHECK_KERNEL
+  local_states_.initialize(N, rand());
 
   thermo_cpu_.resize(thermo.size());
   potential_nep2_.resize(N);
@@ -313,14 +310,14 @@ void Ensemble_TI_Nep::compute2(
 {
   compute_single_potential(
     *nep2_,
-    box,
-    atoms.position_per_atom,
-    atoms,
-    group,
-    potential_nep2_,
-    force_nep2_,
-    virial_nep2_,
-    0.0f);
+    {atoms.number_of_atoms,
+     box,
+     atoms.type,
+     atoms.position_per_atom,
+     potential_nep2_,
+     force_nep2_,
+     virial_nep2_,
+     group});
 
   find_lambda(step, box, group, atoms, thermo);
   add_nep2_force(atoms);

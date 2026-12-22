@@ -24,8 +24,11 @@ Major contributors:
 #include "nep_spin.cuh"
 #include "runtime.cuh"
 #include "utilities/error.cuh"
+#include "utilities/nep_io/nep_spin_model_file.cuh"
 #include "utilities/run_input.cuh"
+#include <climits>
 #include <cmath>
+#include <fstream>
 
 Spin_Runtime::Spin_Runtime(const RunInput& input)
 {
@@ -97,25 +100,51 @@ void Spin_Runtime::initialize(Atom& atom) const
 
 std::unique_ptr<Potential> Spin_Runtime::create_potential(const std::string& filename, int atoms)
 {
-  auto potential = std::make_unique<NEP_Spin>(filename.c_str(), atoms);
+  std::ifstream input(filename);
+  NEP_Spin_Model_File file;
+  std::string error;
+  if (!file.read(input, error))
+    PRINT_INPUT_ERROR(error.c_str());
+  auto potential = std::make_unique<NEP_Spin>(file, atoms);
+  neighbors_.initialize_auto(potential->rc, atoms);
   types_ = potential->spin_types();
   return potential;
 }
 
-void Spin_Runtime::compute(Potential& potential, Box& box, Atom& atom) const
+void Spin_Runtime::compute(Potential& potential, Box& box, Atom& atom)
 {
   auto* model = dynamic_cast<NEP_Spin*>(&potential);
-  if (!model) {
+  if (!model)
     PRINT_INPUT_ERROR("Spin runtime requires a NEP_Spin potential.");
-  }
-  model->compute(
-    atom.number_of_atoms,
+  const int n = atom.number_of_atoms;
+  if (
+    n <= 0 || n > INT_MAX / 9 || neighbors_.get_candidate_stride() != static_cast<size_t>(n) ||
+    atom.type.size() != static_cast<size_t>(n) ||
+    atom.position_per_atom.size() != static_cast<size_t>(3 * n) ||
+    atom.spin_per_atom.size() != static_cast<size_t>(3 * n))
+    PRINT_INPUT_ERROR("NEP_Spin input sizes do not match the initialized atom count.");
+  const auto domain = make_force_domain(
+    n,
+    n,
+    n,
     box,
     atom.type,
     atom.position_per_atom,
-    atom.spin_per_atom,
     atom.potential_per_atom,
     atom.force_per_atom,
     atom.virial_per_atom,
-    atom.mforce_per_atom);
+    nullptr);
+  if (box.is_small_box(model->rc + NEIGHBOR_SKIN)) {
+    neighbors_.invalidate();
+    model->compute_small_box(domain, atom.spin_per_atom.data(), atom.mforce_per_atom.data());
+  } else {
+    neighbors_.update(n, box, atom.position_per_atom);
+    model->compute_large_box(
+      domain,
+      candidate_list(neighbors_, n),
+      atom.spin_per_atom.data(),
+      atom.mforce_per_atom.data());
+  }
+  model->save_force_snapshot(
+    atom.force_per_atom, atom.mforce_per_atom, atom.potential_per_atom, atom.virial_per_atom);
 }

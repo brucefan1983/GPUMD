@@ -21,17 +21,55 @@ Major contributors:
   Hekai Bu: Binary search for reverse neighbors in the single-precision force kernel.
 ------------------------------------------------------------------------------*/
 
+#include "neighbor.cuh"
 #include "potential.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #define BLOCK_SIZE_FORCE 64
 #include <cstring>
+#include <string>
 #include <thrust/execution_policy.h>
 #include <thrust/scan.h>
 
-Potential::Potential(void) { rc = 0.0; }
+Potential::Potential(const char* name, bool check_skin) : name_(name), check_skin_(check_skin) {}
 
 Potential::~Potential() = default;
+
+void Potential::compute(const Force_Input& input)
+{
+  if (!name_)
+    PRINT_INPUT_ERROR("Missing full-system potential implementation.");
+  const double cutoff = domain_cutoff();
+  if (input.box.is_small_box(check_skin_ ? cutoff + NEIGHBOR_SKIN : cutoff)) {
+    PRINT_INPUT_ERROR((std::string("Cannot use small box for ") + name_ + ".").c_str());
+  }
+  const int n = input.number_of_atoms;
+  if (!neighbors_)
+    neighbors_ = std::make_unique<NeighborManager>();
+  if (neighbors_->get_candidate_stride() != static_cast<size_t>(n)) {
+    neighbors_->initialize_auto(cutoff, n);
+  }
+  neighbors_->update(n, input.box, input.position);
+  neighbors_->check_cutoff(cutoff);
+  compute_domain(input.domain(), candidate_list(*neighbors_, n), {input.group, input.temperature});
+}
+
+void Potential::compute_domain(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context& context)
+{
+  if (!(domain_cutoff() > 0.0))
+    PRINT_INPUT_ERROR("This potential requires a full system.");
+  if (!domain.num_owned)
+    return;
+  if (!valid_force_domain(domain, candidates))
+    PRINT_INPUT_ERROR("Invalid force domain or candidate list.");
+  compute_forces(domain, candidates, context);
+}
+
+void Potential::compute_forces(const Force_Domain&, const Candidate_List&, const Force_Context&)
+{
+  PRINT_INPUT_ERROR("Missing domain force implementation.");
+}
 
 static __global__ void gpu_find_force_many_body(
   const size_t number_of_particles,

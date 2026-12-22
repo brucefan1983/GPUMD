@@ -29,7 +29,6 @@ Major contributors:
 
 static void __global__ add_force(
   const int group_size,
-  const int group_size_sum,
   const int* g_group_contents,
   const double added_fx,
   const double added_fy,
@@ -40,7 +39,7 @@ static void __global__ add_force(
 {
   const int tid = blockIdx.x * blockDim.x + threadIdx.x;
   if (tid < group_size) {
-    const int atom_id = g_group_contents[group_size_sum + tid];
+    const int atom_id = g_group_contents[tid];
     g_fx[atom_id] += added_fx;
     g_fy[atom_id] += added_fy;
     g_fz[atom_id] += added_fz;
@@ -65,19 +64,15 @@ void Add_Force::apply_force(const int md_step, std::vector<Group>& group, Atom& 
   const double added_fx = force_table_[0 * table_length_ + table_index];
   const double added_fy = force_table_[1 * table_length_ + table_index];
   const double added_fz = force_table_[2 * table_length_ + table_index];
-  const int num_atoms_total = atom.number_of_atoms;
-  const int group_size = group[grouping_method_].cpu_size[group_id_];
-  const int group_size_sum = group[grouping_method_].cpu_size_sum[group_id_];
-  add_force<<<(group_size - 1) / 64 + 1, 64>>>(
-    group_size,
-    group_size_sum,
-    group[grouping_method_].contents.data(),
-    added_fx,
-    added_fy,
-    added_fz,
-    atom.force_per_atom.data(),
-    atom.force_per_atom.data() + num_atoms_total,
-    atom.force_per_atom.data() + num_atoms_total * 2);
+  const auto& g = group[grouping_method_];
+  const int count = g.cpu_size[group_id_];
+  if (!count)
+    return;
+  const int* ids = g.contents.data() + g.cpu_size_sum[group_id_];
+  const int n = atom.number_of_atoms;
+  double* f = atom.force_per_atom.data();
+  const int blocks = (count - 1) / 64 + 1;
+  add_force<<<blocks, 64>>>(count, ids, added_fx, added_fy, added_fz, f, f + n, f + 2 * n);
   GPU_CHECK_KERNEL
 }
 

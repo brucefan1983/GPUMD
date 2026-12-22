@@ -41,20 +41,15 @@ class ILP_TERSOFF : public Potential
 public:
   ILP_TERSOFF(FILE*, FILE*, int, int);
   virtual ~ILP_TERSOFF(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>& group,
-    const float) override;
 
   void initialize_tersoff_1988(FILE*);
 
 protected:
+  void compute_forces(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const Force_Context& context) override;
+
   ILP_CBN_Para ilp_para_;
   ILP_Data ilp_data_;
   ILP_Intra_Data tersoff_data_;

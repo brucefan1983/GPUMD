@@ -49,25 +49,6 @@ public:
   int atom_begin;         // Beginning atom group/type
   int atom_end;           // End atom group/type
 
-  // Data structures
-  // eigenvectors x,y, and z
-  GPU_Vector<float> eigx;
-  GPU_Vector<float> eigy;
-  GPU_Vector<float> eigz;
-
-  // modal velocities
-  GPU_Vector<float> xdot;
-
-  // precalculated mass values
-  GPU_Vector<float> sqrtmass;
-  GPU_Vector<float> rsqrtmass;
-
-  // modal heat currents
-  GPU_Vector<float> jmx;
-  GPU_Vector<float> jmy;
-  GPU_Vector<float> jmz;
-  GPU_Vector<float> jm;
-
   GPU_Vector<float> bin_out; // modal binning structure
   GPU_Vector<int> bin_count; // Number of modes per bin when f_flag=1
   GPU_Vector<int> bin_sum;   // Running sum from bin_count
@@ -119,7 +100,6 @@ public:
 private:
   int samples_per_output_; // samples to be averaged for output
   int num_bins_;           // number of bins to output
-  int num_participating_;  // Number of particles participating
   int num_heat_stored_;    // Number of stored heat current elements
 
   double fe_x_ = 0.0;
@@ -131,17 +111,24 @@ private:
   GPU_Vector<int> bin_modes_;
   std::vector<float> cpu_bin_out_;
 
-  gpublasHandle_t ma_handle_;
+  struct Projection {
+    int count;
+    gpublasHandle_t handle;
+    GPU_Vector<float> eigenvectors[3];
+    GPU_Vector<float> sqrtmass, rsqrtmass;
+    GPU_Vector<float> weighted_velocity[3], scaled_virial[3];
+    GPU_Vector<float> modal_velocity, projected_virial[3];
 
-  // stress by square root mass (intermediate term)
-  GPU_Vector<float> smx_;
-  GPU_Vector<float> smy_;
-  GPU_Vector<float> smz_;
+    void prepare(int num_modes, const int* ids, const GPU_Vector<double>& mass);
+    void project(
+      int num_modes,
+      const int* ids,
+      const GPU_Vector<double>& velocity_per_atom,
+      const GPU_Vector<double>& virial_per_atom);
+  };
 
-  // sqrt(mass)*velocity (intermediate term)
-  GPU_Vector<float> mvx_;
-  GPU_Vector<float> mvy_;
-  GPU_Vector<float> mvz_;
+  Projection projection_;
+  GPU_Vector<float> jm;
 
   void compute_heat(
     const GPU_Vector<double>& velocity_per_atom, const GPU_Vector<double>& virial_per_atom);

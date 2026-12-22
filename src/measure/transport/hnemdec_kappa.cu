@@ -28,6 +28,7 @@ Major contributors:
 #include "hnemd_force.cuh"
 #include "hnemdec_kappa.cuh"
 #include "integrate/integrate.cuh"
+#include "reduction.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -159,34 +160,6 @@ static __global__ void gpu_find_per_atom_tensor(
   }
 }
 
-static __global__ void gpu_sum_tensor(int N, double* g_tensor, double* g_sum_tensor)
-{
-  int tid = threadIdx.x;
-  int bid = blockIdx.x;
-  int number_of_batches = (N - 1) / 1024 + 1;
-  __shared__ double s_t[1024];
-  double t = 0.0;
-
-  for (int batch = 0; batch < number_of_batches; ++batch) {
-    int n = tid + batch * 1024;
-    if (n < N)
-      t += g_tensor[bid * N + n];
-  }
-  s_t[tid] = t;
-  __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_t[tid] += s_t[tid + offset];
-    }
-    __syncthreads();
-  }
-
-  if (tid == 0) {
-    g_sum_tensor[bid] = s_t[0];
-  }
-}
-
 static __global__ void gpu_add_heat_flow_driving_force(
   int N,
   const double* g_coefficient,
@@ -264,52 +237,36 @@ static __global__ void gpu_sum_heat_and_diffusion(
   // <<<3 + 3 * number_of_types, 1024>>>
   const int tid = threadIdx.x;
   const int bid = blockIdx.x;
-  const int number_of_batches = (N - 1) / 1024 + 1;
-  __shared__ double s_data[1024];
-  s_data[tid] = 0.0;
-
-  if (bid < 3) {
-    for (int batch = 0; batch < number_of_batches; ++batch) {
-      const int n = tid + batch * 1024;
-      if (n < N) {
-        s_data[tid] += g_heat[n + N * bid];
-      }
-    }
-    __syncthreads();
-
-    for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-      if (tid < offset) {
-        s_data[tid] += s_data[tid + offset];
-      }
-      __syncthreads();
-    }
-
-    if (tid == 0) {
-      g_heat_sum[step * NUM_OF_HEAT_COMPONENTS + bid] = s_data[0];
+  const int diffusion = bid - NUM_OF_HEAT_COMPONENTS;
+  __shared__ double partial[1024];
+  double sum = 0.0;
+  if (diffusion < 0) {
+    for (int i = tid; i < N; i += blockDim.x) {
+      sum += g_heat[i + N * bid];
     }
   } else {
-    int element_index = ((bid - NUM_OF_HEAT_COMPONENTS) / 3);
-    int component = bid % 3;
-    for (int batch = 0; batch < number_of_batches; ++batch) {
-      const int n = tid + batch * 1024;
-      if (n < N) {
-        if (g_type[n] == element_index) {
-          s_data[tid] += g_velocity[n + N * component];
-        }
+    const int type = diffusion / 3;
+    const int component = diffusion % 3;
+    for (int i = tid; i < N; i += blockDim.x) {
+      if (g_type[i] == type) {
+        sum += g_velocity[i + N * component];
       }
+    }
+  }
+  partial[tid] = sum;
+  __syncthreads();
+  for (int k = blockDim.x >> 1; k > 0; k >>= 1) {
+    if (tid < k) {
+      partial[tid] += partial[tid + k];
     }
     __syncthreads();
-
-    for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-      if (tid < offset) {
-        s_data[tid] += s_data[tid + offset];
-      }
-      __syncthreads();
-    }
-
-    if (tid == 0) {
-      g_diffusion[step * (gridDim.x - NUM_OF_HEAT_COMPONENTS) + bid - NUM_OF_HEAT_COMPONENTS] =
-        g_mass_type[element_index] * s_data[0];
+  }
+  if (tid == 0) {
+    if (diffusion < 0) {
+      g_heat_sum[step * NUM_OF_HEAT_COMPONENTS + bid] = partial[0];
+    } else {
+      g_diffusion[step * (gridDim.x - NUM_OF_HEAT_COMPONENTS) + diffusion] =
+        g_mass_type[diffusion / 3] * partial[0];
     }
   }
 }
@@ -342,8 +299,7 @@ void HNEMDEC::post_force(
       tensor_per_atom_.data());
     GPU_CHECK_KERNEL
 
-    gpu_sum_tensor<<<9, 1024>>>(N, tensor_per_atom_.data(), tensor_sum_.data());
-    GPU_CHECK_KERNEL
+    sum_components(N, 9, tensor_per_atom_.data(), tensor_sum_.data());
 
     gpu_add_heat_flow_driving_force<<<(N - 1) / 128 + 1, 128>>>(
       N,
