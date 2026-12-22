@@ -41,7 +41,6 @@ Major contributors:
 #include "force/lj/lj.cuh"
 #include "force/meam/meam.cuh"
 #include "force/molecular/molecular.cuh"
-#include "force/nep/nep_multigpu.cuh"
 #include "force/reaxff/reaxff.cuh"
 #include "force/sw/sw.cuh"
 #include "force/tersoff/tersoff1988.cuh"
@@ -73,30 +72,6 @@ std::unique_ptr<Potential> Force::create_nep_potential(
     }
     spin_runtime_.reset(new Spin_Runtime(run_input));
     return spin_runtime_->create_potential(tokens, number_of_atoms);
-  }
-  if (model == "nep" || model == "nep_temperature") {
-    int num_gpus;
-    CHECK(gpuGetDeviceCount(&num_gpus));
-#ifdef ZHEYONG
-    num_gpus = 3;
-#endif
-    int partition_direction = -1;
-    if (tokens.size() == 3) {
-      if (tokens[2] == "x") {
-        partition_direction = 0;
-      } else if (tokens[2] == "y") {
-        partition_direction = 1;
-      } else if (tokens[2] == "z") {
-        partition_direction = 2;
-      } else {
-        PRINT_INPUT_ERROR("partition direction for multi-GPU NEP can only be x or y or z.\n");
-      }
-    }
-    if (num_gpus != 1) {
-      return std::make_unique<NEP_MULTIGPU>(
-        num_gpus, tokens[1].c_str(), number_of_atoms, partition_direction, run_input);
-    }
-    single_gpu_nep_ = true;
   }
   return create_single_gpu_nep(model, tokens[1], number_of_atoms, run_input);
 }
