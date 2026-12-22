@@ -24,6 +24,7 @@ Major contributors:
 // Accumulate the repulsive force and virial contributions for each atom.
 static __global__ void reduce_force_many_body(
   const int number_of_particles,
+  const int centers,
   const Box box,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
@@ -69,7 +70,7 @@ static __global__ void reduce_force_many_body(
 
     // calculate energy and force
     for (int i1 = 0; i1 < neighbor_number_1; ++i1) {
-      int index = n1 + number_of_particles * i1;
+      int index = n1 + centers * i1;
       int n2 = g_neighbor_list[index];
 
       x12d = g_x[n2] - x1;
@@ -80,7 +81,7 @@ static __global__ void reduce_force_many_body(
       y12f = float(y12d);
       z12f = float(z12d);
 
-      index = n2 + number_of_particles * g_reduce_neighbor_list[index];
+      index = n2 + centers * g_reduce_neighbor_list[index];
       float f21x = g_f12x[index];
       float f21y = g_f12y[index];
       float f21z = g_f12z[index];
@@ -104,7 +105,7 @@ static __global__ void reduce_force_many_body(
     int ilp_neighbor_number_1 = g_ilp_neighbor_number[n1];
 
     for (int i1 = 0; i1 < ilp_neighbor_number_1; ++i1) {
-      int index = n1 + number_of_particles * i1;
+      int index = n1 + centers * i1;
       int n2 = g_ilp_neighbor_list[index];
 
       x12d = g_x[n2] - x1;
@@ -115,7 +116,7 @@ static __global__ void reduce_force_many_body(
       y12f = float(y12d);
       z12f = float(z12d);
 
-      index = n2 + number_of_particles * normal_reverse[index];
+      index = n2 + centers * normal_reverse[index];
       float f21x = g_f12x_ilp_neigh[index];
       float f21y = g_f12y_ilp_neigh[index];
       float f21z = g_f12z_ilp_neigh[index];

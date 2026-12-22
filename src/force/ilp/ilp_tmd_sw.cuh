@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "force/potential.cuh"
+#include "force/classical.cuh"
 #include "ilp_neighbor.cuh"
 #include <stdio.h>
 #include <vector>
@@ -46,21 +46,15 @@ struct SW2_Para {
   double lambda[3][3][3], cos0[3][3][3];
 };
 
-class ILP_TMD_SW : public Potential
+class ILP_TMD_SW : public Classical_Potential
 {
 public:
   ILP_TMD_SW(FILE*, FILE*, int, int);
   virtual ~ILP_TMD_SW(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>& group,
-    const float) override;
+  void compute_forces(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const std::vector<Group>& group) override;
 
   // sw term
   void initialize_sw_1985_1(FILE*); // called by the constructor

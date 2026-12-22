@@ -75,5 +75,6 @@ public:
     const float) override;
 
 private:
+  void compute_forces(const Force_Domain& domain, bool rebuilt);
   MEAM_Data meam_data_;
 };

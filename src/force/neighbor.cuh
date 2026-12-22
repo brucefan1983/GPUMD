@@ -280,17 +280,9 @@ public:
   const GPU_Vector<int>& get_candidate_NN() const;
   const GPU_Vector<int>& get_candidate_NL() const;
   size_t get_candidate_stride() const { return neighbor_.NN.size(); }
-  void find_local_neighbor(
-    const int num_centers,
-    const double rc,
-    Box& box,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<int>& NN_local,
-    GPU_Vector<int>& NL_local,
-    gpuStream_t stream = nullptr);
+  void check_cutoff(const double requested_cutoff) const;
 
 private:
-  void check_cutoff(const double requested_cutoff) const;
   Neighbor neighbor_;
   GPU_Vector<int> required_capacity_;
   double rc_ = 0.0;
@@ -308,3 +300,10 @@ inline Candidate_List candidate_list(const NeighborManager& neighbors, int num_r
     list.data(),
     stride ? list.size() / stride : 0};
 }
+
+void find_local_neighbor(
+  const Force_Domain& domain,
+  const Candidate_List& candidates,
+  double rc,
+  GPU_Vector<int>& NN,
+  GPU_Vector<int>& NL);

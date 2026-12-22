@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "force/potential.cuh"
+#include "force/classical.cuh"
 #include "ilp_neighbor.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
@@ -36,21 +36,15 @@ struct ILP_CBN_Para {
   float rcut_global[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF]; // scale
 };
 
-class ILP_TERSOFF : public Potential
+class ILP_TERSOFF : public Classical_Potential
 {
 public:
   ILP_TERSOFF(FILE*, FILE*, int, int);
   virtual ~ILP_TERSOFF(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>& group,
-    const float) override;
+  void compute_forces(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const std::vector<Group>& group) override;
 
   void initialize_tersoff_1988(FILE*);
 
