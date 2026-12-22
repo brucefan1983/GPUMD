@@ -25,6 +25,7 @@ Major contributors:
 #include "npt_utilities.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "verlet.cuh"
 #include <cstring>
 #define DIM 3
 
@@ -46,6 +47,48 @@ void Ensemble::initialize_group_com_velocity_workspace(const int number_of_group
 }
 
 static __global__ void gpu_velocity_verlet(
+  bool first_step,
+  int n,
+  double time_step,
+  const double* mass,
+  double* position,
+  double* velocity,
+  const double* force)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n) {
+    const double mass_inv = 1.0 / mass[i];
+    const double half_step = time_step * 0.5;
+    const double vx = verlet_velocity(velocity[i], force[i], mass_inv, half_step);
+    const double vy = verlet_velocity(velocity[i + n], force[i + n], mass_inv, half_step);
+    const double vz = verlet_velocity(velocity[i + 2 * n], force[i + 2 * n], mass_inv, half_step);
+    velocity[i] = vx;
+    velocity[i + n] = vy;
+    velocity[i + 2 * n] = vz;
+    if (first_step) {
+      position[i] += vx * time_step;
+      position[i + n] += vy * time_step;
+      position[i + 2 * n] += vz * time_step;
+    }
+  }
+}
+
+void velocity_verlet_free(
+  bool first_step,
+  int n,
+  double time_step,
+  const GPU_Vector<double>& mass,
+  GPU_Vector<double>& position,
+  GPU_Vector<double>& velocity,
+  const GPU_Vector<double>& force,
+  gpuStream_t stream)
+{
+  gpu_velocity_verlet<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+    first_step, n, time_step, mass.data(), position.data(), velocity.data(), force.data());
+  GPU_CHECK_KERNEL
+}
+
+static __global__ void gpu_velocity_verlet_groups(
   const bool is_step1,
   const int number_of_particles,
   const int fixed_group,
@@ -74,9 +117,6 @@ static __global__ void gpu_velocity_verlet(
     double vy = g_vy[i];
     double vz = g_vz[i];
     const double mass_inv = 1.0 / g_mass[i];
-    const double ax = g_fx[i] * mass_inv;
-    const double ay = g_fy[i] * mass_inv;
-    const double az = g_fz[i] * mass_inv;
     if (group_id[i] == fixed_group) {
       vx = 0.0;
       vy = 0.0;
@@ -92,54 +132,14 @@ static __global__ void gpu_velocity_verlet(
       g_vy[i] = 0.0;
       g_vz[i] = 0.0;
     } else {
-      vx += ax * time_step_half;
-      vy += ay * time_step_half;
-      vz += az * time_step_half;
+      vx = verlet_velocity(vx, g_fx[i], mass_inv, time_step_half);
+      vy = verlet_velocity(vy, g_fy[i], mass_inv, time_step_half);
+      vz = verlet_velocity(vz, g_fz[i], mass_inv, time_step_half);
       g_vx[i] = vx;
       g_vy[i] = vy;
       g_vz[i] = vz;
     }
 
-    if (is_step1) {
-      g_x[i] += vx * time_step;
-      g_y[i] += vy * time_step;
-      g_z[i] += vz * time_step;
-    }
-  }
-}
-
-static __global__ void gpu_velocity_verlet(
-  const bool is_step1,
-  const int number_of_particles,
-  const double g_time_step,
-  const double* g_mass,
-  double* g_x,
-  double* g_y,
-  double* g_z,
-  double* g_vx,
-  double* g_vy,
-  double* g_vz,
-  const double* g_fx,
-  const double* g_fy,
-  const double* g_fz)
-{
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < number_of_particles) {
-    const double time_step = g_time_step;
-    const double time_step_half = time_step * 0.5;
-    double vx = g_vx[i];
-    double vy = g_vy[i];
-    double vz = g_vz[i];
-    const double mass_inv = 1.0 / g_mass[i];
-    const double ax = g_fx[i] * mass_inv;
-    const double ay = g_fy[i] * mass_inv;
-    const double az = g_fz[i] * mass_inv;
-    vx += ax * time_step_half;
-    vy += ay * time_step_half;
-    vz += az * time_step_half;
-    g_vx[i] = vx;
-    g_vy[i] = vy;
-    g_vz[i] = vz;
     if (is_step1) {
       g_x[i] += vx * time_step;
       g_y[i] += vy * time_step;
@@ -209,9 +209,6 @@ static __global__ void gpu_velocity_verlet_v(
     double vy = g_vy[i];
     double vz = g_vz[i];
     const double mass_inv = 1.0 / g_mass[i];
-    const double ax = g_fx[i] * mass_inv;
-    const double ay = g_fy[i] * mass_inv;
-    const double az = g_fz[i] * mass_inv;
     if (has_group) {
       if (group_id[i] == fixed_group || group_id[i] == move_group) {
         g_vx[i] = 0.0;
@@ -220,9 +217,9 @@ static __global__ void gpu_velocity_verlet_v(
         return;
       }
     }
-    vx += ax * time_step_half;
-    vy += ay * time_step_half;
-    vz += az * time_step_half;
+    vx = verlet_velocity(vx, g_fx[i], mass_inv, time_step_half);
+    vy = verlet_velocity(vy, g_fy[i], mass_inv, time_step_half);
+    vz = verlet_velocity(vz, g_fz[i], mass_inv, time_step_half);
     g_vx[i] = vx;
     g_vy[i] = vy;
     g_vz[i] = vz;
@@ -294,42 +291,37 @@ void Ensemble::velocity_verlet(
   const int number_of_atoms = atom.mass.size();
 
   if (fixed_group == -1) {
-    gpu_velocity_verlet<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
+    velocity_verlet_free(
       is_step1,
       number_of_atoms,
       time_step,
-      atom.mass.data(),
-      atom.position_per_atom.data(),
-      atom.position_per_atom.data() + number_of_atoms,
-      atom.position_per_atom.data() + number_of_atoms * 2,
-      atom.velocity_per_atom.data(),
-      atom.velocity_per_atom.data() + number_of_atoms,
-      atom.velocity_per_atom.data() + 2 * number_of_atoms,
-      atom.force_per_atom.data(),
-      atom.force_per_atom.data() + number_of_atoms,
-      atom.force_per_atom.data() + 2 * number_of_atoms);
-  } else {
-    gpu_velocity_verlet<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
-      is_step1,
-      number_of_atoms,
-      fixed_group,
-      move_group,
-      move_velocity[0],
-      move_velocity[1],
-      move_velocity[2],
-      group[fixed_grouping_method].label.data(),
-      time_step,
-      atom.mass.data(),
-      atom.position_per_atom.data(),
-      atom.position_per_atom.data() + number_of_atoms,
-      atom.position_per_atom.data() + number_of_atoms * 2,
-      atom.velocity_per_atom.data(),
-      atom.velocity_per_atom.data() + number_of_atoms,
-      atom.velocity_per_atom.data() + 2 * number_of_atoms,
-      atom.force_per_atom.data(),
-      atom.force_per_atom.data() + number_of_atoms,
-      atom.force_per_atom.data() + 2 * number_of_atoms);
+      atom.mass,
+      atom.position_per_atom,
+      atom.velocity_per_atom,
+      atom.force_per_atom,
+      stream);
+    return;
   }
+  gpu_velocity_verlet_groups<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
+    is_step1,
+    number_of_atoms,
+    fixed_group,
+    move_group,
+    move_velocity[0],
+    move_velocity[1],
+    move_velocity[2],
+    group[fixed_grouping_method].label.data(),
+    time_step,
+    atom.mass.data(),
+    atom.position_per_atom.data(),
+    atom.position_per_atom.data() + number_of_atoms,
+    atom.position_per_atom.data() + number_of_atoms * 2,
+    atom.velocity_per_atom.data(),
+    atom.velocity_per_atom.data() + number_of_atoms,
+    atom.velocity_per_atom.data() + 2 * number_of_atoms,
+    atom.force_per_atom.data(),
+    atom.force_per_atom.data() + number_of_atoms,
+    atom.force_per_atom.data() + 2 * number_of_atoms);
   GPU_CHECK_KERNEL
 }
 
@@ -394,8 +386,9 @@ gpu_scale_velocity(const int N, const double factor, double* g_vx, double* g_vy,
   }
 }
 
-void Ensemble::scale_velocity_global(const double factor, GPU_Vector<double>& velocity_per_atom)
+void Ensemble::scale_velocity_global(const double factor, Atom& atom)
 {
+  auto& velocity_per_atom = atom.velocity_per_atom;
   const int number_of_atoms = velocity_per_atom.size() / 3;
   gpu_scale_velocity<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
     number_of_atoms,
@@ -483,30 +476,25 @@ static __global__ void gpu_find_vc_and_ke(
   }
 }
 
-void Ensemble::find_vc_and_ke(
-  const std::vector<Group>& group,
-  const GPU_Vector<double>& mass,
-  const GPU_Vector<double>& velocity_per_atom,
-  double* vcx,
-  double* vcy,
-  double* vcz,
-  double* ke)
+const double* Ensemble::group_kinetic_energies(const std::vector<Group>& group, const Atom& atom)
 {
-  const int number_of_atoms = mass.size();
-
+  const int n = atom.number_of_atoms;
+  const auto* v = atom.velocity_per_atom.data();
   gpu_find_vc_and_ke<<<group[0].number, 512>>>(
     group[0].size.data(),
     group[0].size_sum.data(),
     group[0].contents.data(),
-    mass.data(),
-    velocity_per_atom.data(),
-    velocity_per_atom.data() + number_of_atoms,
-    velocity_per_atom.data() + 2 * number_of_atoms,
-    vcx,
-    vcy,
-    vcz,
-    ke);
+    atom.mass.data(),
+    v,
+    v + n,
+    v + 2 * n,
+    group_com_velocity_x_.data(),
+    group_com_velocity_y_.data(),
+    group_com_velocity_z_.data(),
+    group_kinetic_energy_.data());
   GPU_CHECK_KERNEL
+  group_kinetic_energy_.copy_to_host(group_kinetic_energy_cpu_.data());
+  return group_kinetic_energy_cpu_.data();
 }
 
 static __global__ void gpu_scale_velocity(
@@ -519,7 +507,6 @@ static __global__ void gpu_scale_velocity(
   const double* g_vcx,
   const double* g_vcy,
   const double* g_vcz,
-  const double* g_ke,
   double* g_vx,
   double* g_vy,
   double* g_vz)
@@ -558,10 +545,6 @@ static __global__ void gpu_scale_velocity(
 void Ensemble::scale_velocity_local(
   const double factor_1,
   const double factor_2,
-  const double* vcx,
-  const double* vcy,
-  const double* vcz,
-  const double* ke,
   const std::vector<Group>& group,
   GPU_Vector<double>& velocity_per_atom)
 {
@@ -574,10 +557,9 @@ void Ensemble::scale_velocity_local(
     group[0].label.data(),
     factor_1,
     factor_2,
-    vcx,
-    vcy,
-    vcz,
-    ke,
+    group_com_velocity_x_.data(),
+    group_com_velocity_y_.data(),
+    group_com_velocity_z_.data(),
     velocity_per_atom.data(),
     velocity_per_atom.data() + number_of_atoms,
     velocity_per_atom.data() + 2 * number_of_atoms);

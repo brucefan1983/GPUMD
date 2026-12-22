@@ -180,10 +180,7 @@ void Ensemble_TI_Nep::init(
   fprintf(output_file_, "lambda,dlambda,pe,pe_nep2\n");
   int N = atom.number_of_atoms;
 
-  curand_states_.resize(N);
-  int grid_size = (N - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), N, rand());
-  GPU_CHECK_KERNEL
+  local_states_.initialize(N, rand());
 
   thermo_cpu_.resize(thermo.size());
   potential_nep2_.resize(N);

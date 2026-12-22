@@ -68,23 +68,14 @@ protected:
   double pos_nhc2_[NOSE_HOOVER_CHAIN_LENGTH];
   double vel_nhc2_[NOSE_HOOVER_CHAIN_LENGTH];
 
-  void integrate_nvt_nhc_1(
+  void integrate_nvt_nhc_half(
     const double time_step,
     const double volume,
     const std::vector<Group>& group,
     Atom& atom,
     GPU_Vector<double>& thermo);
 
-  void integrate_nvt_nhc_2(
-    const double time_step,
-    const double volume,
-    const std::vector<Group>& group,
-    Atom& atom,
-    GPU_Vector<double>& thermo);
-
-  void integrate_heat_nhc_1(const double time_step, const std::vector<Group>& group, Atom& atom);
-
-  void integrate_heat_nhc_2(const double time_step, const std::vector<Group>& group, Atom& atom);
+  void integrate_heat_nhc_half(const double time_step, const std::vector<Group>& group, Atom& atom);
 
   void
   integrate_heat_nhc_power_2(const double time_step, const std::vector<Group>& group, Atom& atom);

@@ -672,7 +672,7 @@ void Ensemble_MTTK::nhc_temp_integrate(
 
   // scale velocity
   factor_eta_ = exp(-dt2_ * eta_dot_[0]);
-  scale_velocity_global(factor_eta_, atom.velocity_per_atom);
+  scale_velocity_global(factor_eta_, atom);
 
   // propagate eta_dot by 1/4 step
   t_current *= factor_eta_ * factor_eta_;

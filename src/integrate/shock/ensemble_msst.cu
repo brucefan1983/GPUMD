@@ -226,7 +226,7 @@ void Ensemble_MSST::init(
 
   omega = -sqrt(tscale * total_mass / qmass * ke);
 
-  scale_velocity_global(sqrt(1.0 - tscale), atom.velocity_per_atom);
+  scale_velocity_global(sqrt(1.0 - tscale), atom);
 
   printf("    Initial strain rate %f, reduce temperature by %f\n", omega / v0, tscale);
 }

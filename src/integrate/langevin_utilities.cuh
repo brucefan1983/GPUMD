@@ -18,6 +18,7 @@ Some CUDA kernels for Langevin thermostats.
 ------------------------------------------------------------------------------*/
 
 #pragma once
+#include "langevin_state.cuh"
 #include "model/box.cuh"
 #include "utilities/gpu_macro.cuh"
 
@@ -30,6 +31,17 @@ static __global__ void initialize_curand_states(gpurandState* state, int N, int 
   if (n < N) {
     gpurand_init(seed, n, 0, &state[n]);
   }
+}
+
+static __device__ __forceinline__ void apply_langevin(
+  gpurandState& rng, double c1, double c2, double mass, double& vx, double& vy, double& vz)
+{
+  gpurandState state = rng;
+  const double c2m = c2 * sqrt(1.0 / mass);
+  vx = c1 * vx + c2m * CURAND_NORMAL(&state);
+  vy = c1 * vy + c2m * CURAND_NORMAL(&state);
+  vz = c1 * vz + c2m * CURAND_NORMAL(&state);
+  rng = state;
 }
 
 // global Langevin thermostatting
@@ -45,17 +57,12 @@ static __global__ void gpu_langevin(
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
-    gpurandState state = g_state[n];
-    double c2m = c2 * sqrt(1.0 / g_mass[n]);
-    g_vx[n] = c1 * g_vx[n] + c2m * CURAND_NORMAL(&state);
-    g_vy[n] = c1 * g_vy[n] + c2m * CURAND_NORMAL(&state);
-    g_vz[n] = c1 * g_vz[n] + c2m * CURAND_NORMAL(&state);
-    g_state[n] = state;
+    apply_langevin(g_state[n], c1, c2, g_mass[n], g_vx[n], g_vy[n], g_vz[n]);
   }
 }
 
 // total momentums and total mass
-__device__ double device_momentum[4];
+static __device__ double device_momentum[4];
 
 // get the total momentum in each direction
 static __global__ void gpu_find_momentum(
@@ -139,13 +146,8 @@ static __global__ void gpu_langevin(
 {
   int m = blockIdx.x * blockDim.x + threadIdx.x;
   if (m < N) {
-    gpurandState state = g_state[m];
     int n = g_group_contents[offset + m];
-    double c2m = c2 * sqrt(1.0 / g_mass[n]);
-    g_vx[n] = c1 * g_vx[n] + c2m * CURAND_NORMAL(&state);
-    g_vy[n] = c1 * g_vy[n] + c2m * CURAND_NORMAL(&state);
-    g_vz[n] = c1 * g_vz[n] + c2m * CURAND_NORMAL(&state);
-    g_state[m] = state;
+    apply_langevin(g_state[m], c1, c2, g_mass[n], g_vx[n], g_vy[n], g_vz[n]);
   }
 }
 
@@ -163,18 +165,11 @@ static __device__ void get_fractional_position(
   sc = box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z;
 }
 
-static __device__ bool is_in_region(
-  const double sa,
-  const double sb,
-  const double sc,
-  const double amin,
-  const double amax,
-  const double bmin,
-  const double bmax,
-  const double cmin,
-  const double cmax)
+static __device__ bool is_in_region(double sa, double sb, double sc, const Langevin_Region& region)
 {
-  return sa >= amin && sa < amax && sb >= bmin && sb < bmax && sc >= cmin && sc < cmax;
+  const auto* bounds = region.bounds;
+  return sa >= bounds[0] && sa < bounds[1] && sb >= bounds[2] && sb < bounds[3] &&
+         sc >= bounds[4] && sc < bounds[5];
 }
 
 // local Langevin thermostatting based on fractional-coordinate regions
@@ -182,18 +177,8 @@ static __global__ void gpu_langevin_region(
   gpurandState* g_state,
   const int N,
   const Box box,
-  const double source_amin,
-  const double source_amax,
-  const double source_bmin,
-  const double source_bmax,
-  const double source_cmin,
-  const double source_cmax,
-  const double sink_amin,
-  const double sink_amax,
-  const double sink_bmin,
-  const double sink_bmax,
-  const double sink_cmin,
-  const double sink_cmax,
+  const Langevin_Region source,
+  const Langevin_Region sink,
   const double c1,
   const double c2_source,
   const double c2_sink,
@@ -211,30 +196,15 @@ static __global__ void gpu_langevin_region(
     get_fractional_position(box, g_x[n], g_y[n], g_z[n], sa, sb, sc);
 
     double c2 = 0.0;
-    if (is_in_region(
-          sa,
-          sb,
-          sc,
-          source_amin,
-          source_amax,
-          source_bmin,
-          source_bmax,
-          source_cmin,
-          source_cmax)) {
+    if (is_in_region(sa, sb, sc, source)) {
       c2 = c2_source;
-    } else if (is_in_region(
-                 sa, sb, sc, sink_amin, sink_amax, sink_bmin, sink_bmax, sink_cmin, sink_cmax)) {
+    } else if (is_in_region(sa, sb, sc, sink)) {
       c2 = c2_sink;
     } else {
       return;
     }
 
-    gpurandState state = g_state[n];
-    double c2m = c2 * sqrt(1.0 / g_mass[n]);
-    g_vx[n] = c1 * g_vx[n] + c2m * CURAND_NORMAL(&state);
-    g_vy[n] = c1 * g_vy[n] + c2m * CURAND_NORMAL(&state);
-    g_vz[n] = c1 * g_vz[n] + c2m * CURAND_NORMAL(&state);
-    g_state[n] = state;
+    apply_langevin(g_state[n], c1, c2, g_mass[n], g_vx[n], g_vy[n], g_vz[n]);
   }
 }
 
@@ -286,18 +256,8 @@ static __global__ void find_ke(
 static __global__ void find_ke_region(
   const int N,
   const Box box,
-  const double source_amin,
-  const double source_amax,
-  const double source_bmin,
-  const double source_bmax,
-  const double source_cmin,
-  const double source_cmax,
-  const double sink_amin,
-  const double sink_amax,
-  const double sink_bmin,
-  const double sink_bmax,
-  const double sink_cmin,
-  const double sink_cmax,
+  const Langevin_Region source,
+  const Langevin_Region sink,
   const double* g_x,
   const double* g_y,
   const double* g_z,
@@ -319,14 +279,7 @@ static __global__ void find_ke_region(
     if (n < N) {
       double sa, sb, sc;
       get_fractional_position(box, g_x[n], g_y[n], g_z[n], sa, sb, sc);
-      bool in_region;
-      if (bid == 0) {
-        in_region = is_in_region(
-          sa, sb, sc, source_amin, source_amax, source_bmin, source_bmax, source_cmin, source_cmax);
-      } else {
-        in_region = is_in_region(
-          sa, sb, sc, sink_amin, sink_amax, sink_bmin, sink_bmax, sink_cmin, sink_cmax);
-      }
+      const bool in_region = is_in_region(sa, sb, sc, bid == 0 ? source : sink);
       if (in_region) {
         double mass = g_mass[n];
         double vx = g_vx[n];
