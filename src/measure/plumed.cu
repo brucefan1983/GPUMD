@@ -24,6 +24,7 @@ Major contributors:
 
 #ifdef USE_PLUMED
 
+#include "measure/sample.cuh"
 #include "plumed.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -330,6 +331,7 @@ void PLUMED::end_of_step(
 
   step = step_input + 1;
   calculate(step, box, atom);
+  sample_->invalidate_forces();
 }
 
 void PLUMED::post_run(

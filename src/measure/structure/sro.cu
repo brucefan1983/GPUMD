@@ -22,6 +22,7 @@ Major contributors:
 
 #include "force/neighbor.cuh"
 #include "integrate/integrate.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -158,7 +159,14 @@ __global__ void gpu_find_sro_ON1(
 }
 } // namespace
 
-void SRO::find_sro(Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position)
+void SRO::find_sro(
+  Box& box,
+  const GPU_Vector<int>& type,
+  const GPU_Vector<double>& position,
+  Structure_Cells& workspace,
+  const double* rc_square,
+  GPU_Vector<unsigned long long>& counts,
+  gpuStream_t stream)
 {
   if (box.is_small_box(para_.rc_max)) {
     PRINT_INPUT_ERROR("The box has a thickness <= 2 SRO radial cutoffs in a periodic direction.\n"
@@ -171,32 +179,20 @@ void SRO::find_sro(Box& box, const GPU_Vector<int>& type, const GPU_Vector<doubl
   int num_bins[3];
   box.get_num_bins(rc_cell_list, num_bins);
 
-  find_cell_list(
-    N,
-    rc_cell_list,
-    num_bins,
-    box,
-    position,
-    cell_scan_,
-    cell_count_,
-    cell_count_sum_,
-    cell_contents_);
+  workspace.build(N, rc_cell_list, num_bins, box, position, stream);
 
-  CHECK(gpuMemset(
-    pair_counts_.data(),
-    0,
-    sizeof(unsigned long long) * para_.num_shells * para_.num_types * para_.num_types));
+  CHECK(gpuMemsetAsync(counts.data(), 0, sizeof(unsigned long long) * counts.size(), stream));
 
-  gpu_find_sro_ON1<<<(N - 1) / 256 + 1, 256>>>(
+  gpu_find_sro_ON1<<<(N - 1) / 256 + 1, 256, 0, stream>>>(
     N,
     para_.num_types,
     para_.num_shells,
     para_.rc_max * para_.rc_max,
-    rc_square_gpu_.data(),
+    rc_square,
     box,
-    cell_count_.data(),
-    cell_count_sum_.data(),
-    cell_contents_.data(),
+    workspace.counts.data(),
+    workspace.offsets.data(),
+    workspace.contents.data(),
     num_bins[0],
     num_bins[1],
     num_bins[2],
@@ -205,7 +201,7 @@ void SRO::find_sro(Box& box, const GPU_Vector<int>& type, const GPU_Vector<doubl
     position.data() + N,
     position.data() + N * 2,
     type.data(),
-    pair_counts_.data());
+    counts.data());
   GPU_CHECK_KERNEL
 }
 
@@ -229,9 +225,8 @@ void SRO::pre_run(
   rc_square_gpu_.resize(para_.num_shells);
   rc_square_gpu_.copy_from_host(para_.rc_square);
   pair_counts_.resize(para_.num_shells * para_.num_types * para_.num_types, 0);
-  cell_count_.resize(atom.number_of_atoms);
-  cell_count_sum_.resize(atom.number_of_atoms);
-  cell_contents_.resize(atom.number_of_atoms);
+  sample_->prepare_cells(atom.number_of_atoms);
+  cpu_counts_.resize(pair_counts_.size());
 
   fid_ = my_fopen("sro.out", "a");
   fprintf(fid_, "# cutoffs");
@@ -266,12 +261,16 @@ void SRO::end_of_step(
   find_sro(
     box,
     atom.type,
-    is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom);
+    is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom,
+    sample_->cells(),
+    rc_square_gpu_.data(),
+    pair_counts_,
+    nullptr);
 
   const int K = para_.num_types;
   const int M = para_.num_shells;
   const auto& h_type_counts = atom.cpu_type_size;
-  std::vector<unsigned long long> h_pair_counts(M * K * K, 0ULL);
+  auto& h_pair_counts = cpu_counts_;
   pair_counts_.copy_to_host(h_pair_counts.data());
 
   const int N = atom.number_of_atoms;

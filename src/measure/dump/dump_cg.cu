@@ -22,6 +22,7 @@ Major contributors:
 
 #include "dump_cg.cuh"
 #include "integrate/integrate.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
@@ -32,29 +33,6 @@ Major contributors:
 #include <iostream>
 #include <string>
 #include <vector>
-
-static __global__ void gpu_sum(const int N, const double* g_data, double* g_data_sum)
-{
-  int number_of_rounds = (N - 1) / 1024 + 1;
-  __shared__ double s_data[1024];
-  s_data[threadIdx.x] = 0.0;
-  for (int round = 0; round < number_of_rounds; ++round) {
-    int n = threadIdx.x + round * 1024;
-    if (n < N) {
-      s_data[threadIdx.x] += g_data[n + blockIdx.x * N];
-    }
-  }
-  __syncthreads();
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (threadIdx.x < offset) {
-      s_data[threadIdx.x] += s_data[threadIdx.x + offset];
-    }
-    __syncthreads();
-  }
-  if (threadIdx.x == 0) {
-    g_data_sum[blockIdx.x] = s_data[0];
-  }
-}
 
 Dump_CG::Dump_CG(const std::vector<std::string>& tokens, std::vector<Group>& group)
 {
@@ -112,8 +90,7 @@ void Dump_CG::pre_run(
   }
   fid_ = my_fopen("train.xyz", "a");
 
-  gpu_total_virial_.resize(6);
-  cpu_force_per_atom_.resize(atom.number_of_atoms * 3);
+  sample_->prepare_virial(6);
   bead_name_.resize(atom.number_of_atoms);
 
   std::ifstream input("bead_name.txt");
@@ -141,11 +118,7 @@ void Dump_CG::output_line2(
 {
   double energy;
   thermo.copy_to_host(&energy, 1, 1);
-  double virial[6];
-  const int N = virial_per_atom.size() / 9;
-  gpu_sum<<<6, 1024>>>(N, virial_per_atom.data(), gpu_total_virial_.data());
-  GPU_CHECK_KERNEL
-  gpu_total_virial_.copy_to_host(virial);
+  const auto& virial = sample_->virial(virial_per_atom, 6);
 
   // PBC
   fprintf(
@@ -183,7 +156,8 @@ void Dump_CG::output_line2(
   fprintf(fid_, " Properties=species:S:1:pos:R:3:forces:R:3\n");
 }
 
-void Dump_CG::output_beads(const Group& group, const Atom& atom, const Box& box)
+void Dump_CG::output_beads(
+  const Group& group, const Atom& atom, const Box& box, const std::vector<double>& forces)
 {
   const int N = atom.number_of_atoms;
   const auto& position = atom.cpu_position_per_atom;
@@ -203,7 +177,7 @@ void Dump_CG::output_beads(const Group& group, const Atom& atom, const Box& box)
       mass += atom.cpu_mass[n];
       for (int d = 0; d < 3; ++d) {
         center[d] += (position[first + d * N] + dr[d]) * atom.cpu_mass[n];
-        force[d] += cpu_force_per_atom_[n + d * N];
+        force[d] += forces[n + d * N];
       }
     }
     fprintf(fid_, "%s", bead_name_[first].c_str());
@@ -233,14 +207,14 @@ void Dump_CG::end_of_step(
   }
 
   const Group& g = group[grouping_method_];
-  atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
-  atom.force_per_atom.copy_to_host(cpu_force_per_atom_.data());
+  sample_->position.get(atom.position_per_atom, atom.cpu_position_per_atom);
+  const auto& forces = sample_->force.get(atom.force_per_atom);
 
   const double extra_virial =
     (atom.number_of_atoms - g.number) * K_B * integrate.get_temperature2();
   fprintf(fid_, "%d\n", g.number);
   output_line2(box, atom.virial_per_atom, thermo, extra_virial);
-  output_beads(g, atom, box);
+  output_beads(g, atom, box, forces);
   fflush(fid_);
 }
 

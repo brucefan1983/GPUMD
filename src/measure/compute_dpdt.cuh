@@ -54,9 +54,11 @@ public:
   void parse(const std::vector<std::string>& tokens, bool is_nep_charge);
 
 private:
-  GPU_Vector<float> gpu_dpdt_per_atom_;
-  GPU_Vector<float> gpu_dpdt_total_;
-  std::vector<float> cpu_dpdt_total_;
+  struct Workspace {
+    GPU_Vector<float> per_atom, total;
+  };
+  Workspace work_;
+  void sample(const Atom& atom, const GPU_Vector<float>& bec, Workspace& work, gpuStream_t stream);
   double p_integral_[3];
   double p_integral_dt_;
   double p_integral_time_;

@@ -27,6 +27,7 @@ Major contributors:
 #include "force/neighbor.cuh"
 #include "integrate/integrate.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -43,58 +44,6 @@ namespace
 constexpr int BLOCK_SIZE = 256;
 constexpr int MAX_SHARED_HISTO = 256;
 constexpr int MAX_HISTO_BINS = 1024;
-
-// Cell storage grows with the cell count. Allow at least 2^24 cells, or 64 cells per atom.
-constexpr long long MIN_CELL_LIMIT = 1LL << 24;
-constexpr long long CELLS_PER_ATOM_LIMIT = 64;
-
-void prepare_cluster_cell_grid(Box& box, const double cutoff, const int num_atoms, int num_bins[3])
-{
-  if (box.is_small_box(cutoff)) {
-    PRINT_INPUT_ERROR(
-      "The box has a thickness <= 2 cluster radial cutoffs in a periodic direction.\n"
-      "Please increase the box size or reduce the cluster cutoff.");
-  }
-
-  const double cell_width = 0.5 * cutoff;
-  if (!std::isfinite(1.0 / cell_width)) {
-    PRINT_INPUT_ERROR("The cluster search cutoff is too small for cell binning.");
-  }
-
-  // Box::get_num_bins and find_cell_list use int dimensions, cell IDs, and cell counts.
-  // Check the grid before either helper converts or multiplies those dimensions.
-  constexpr int max_bins = std::numeric_limits<int>::max();
-  const long long atom_limit = CELLS_PER_ATOM_LIMIT * (num_atoms > 0 ? num_atoms : 1);
-  const long long cell_limit = atom_limit > MIN_CELL_LIMIT ? atom_limit : MIN_CELL_LIMIT;
-  const int max_cells = cell_limit < max_bins ? static_cast<int>(cell_limit) : max_bins;
-  const int periodic[3] = {box.pbc_x, box.pbc_y, box.pbc_z};
-  const double volume = box.get_volume();
-  int num_cells = 1;
-  for (int d = 0; d < 3; ++d) {
-    if (!periodic[d]) {
-      continue;
-    }
-    const double bins = std::floor((volume / box.get_area(d)) / cell_width);
-    // Leave room for the neighbor search's +2 offset before wrapping each index.
-    if (!(bins >= 1.0 && bins <= max_bins - 2) || static_cast<int>(bins) > max_cells / num_cells) {
-      PRINT_INPUT_ERROR("The cluster cell grid exceeds the supported number of bins.\n"
-                        "Please increase the cluster search cutoff.");
-    }
-    num_cells *= static_cast<int>(bins);
-  }
-
-  box.get_num_bins(cell_width, num_bins);
-  // The shared cell-ID routine uses these scales even for the single nonperiodic bin.
-  if (!box.pbc_x) {
-    box.thickness_x = 0.0;
-  }
-  if (!box.pbc_y) {
-    box.thickness_y = 0.0;
-  }
-  if (!box.pbc_z) {
-    box.thickness_z = 0.0;
-  }
-}
 
 __device__ __forceinline__ bool is_atom_selected(
   const int i,
@@ -389,7 +338,7 @@ void Cluster::find_clusters(
 {
   Box cell_box = box;
   int num_bins[3];
-  prepare_cluster_cell_grid(cell_box, rc_, N, num_bins);
+  Structure_Cells::checked_grid(cell_box, rc_, N, num_bins, "cluster");
 
   CHECK(gpuMemset(out_ints_.data(), 0, sizeof(int) * 3));
   CHECK(gpuMemset(out_ulls_.data(), 0, sizeof(unsigned long long) * 2));
@@ -417,24 +366,16 @@ void Cluster::find_clusters(
   const double rc_cell_list = 0.5 * rc_;
   const double rc_inv_cell_list = 1.0 / rc_cell_list;
 
-  find_cell_list(
-    N,
-    rc_cell_list,
-    num_bins,
-    cell_box,
-    position,
-    cell_scan_,
-    cell_count_,
-    cell_count_sum_,
-    cell_contents_);
+  auto& workspace = sample_->cells();
+  workspace.build(N, rc_cell_list, num_bins, cell_box, position);
 
   gpu_unite_clusters<<<grid_size, BLOCK_SIZE>>>(
     N,
     rc_ * rc_,
     cell_box,
-    cell_count_.data(),
-    cell_count_sum_.data(),
-    cell_contents_.data(),
+    workspace.counts.data(),
+    workspace.offsets.data(),
+    workspace.contents.data(),
     num_bins[0],
     num_bins[1],
     num_bins[2],
@@ -477,14 +418,12 @@ void Cluster::pre_run(
   }
   Box cell_box = box;
   int num_bins[3];
-  prepare_cluster_cell_grid(cell_box, rc_, atom.number_of_atoms, num_bins);
+  Structure_Cells::checked_grid(cell_box, rc_, atom.number_of_atoms, num_bins, "cluster");
 
   const int alloc_size = std::max(1, atom.number_of_atoms);
   parent_.resize(alloc_size);
   cluster_size_.resize(alloc_size);
-  cell_count_.resize(alloc_size);
-  cell_count_sum_.resize(alloc_size);
-  cell_contents_.resize(alloc_size);
+  sample_->prepare_cells(alloc_size);
   out_ints_.resize(3, 0);
   out_ulls_.resize(2, 0ULL);
 

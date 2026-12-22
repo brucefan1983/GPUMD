@@ -97,6 +97,26 @@ void ComputeCmass::pre_run(
   fprintf(file_, "\n# columns time(ps) x(A) y(A) z(A)\n");
 }
 
+void ComputeCmass::sample(
+  const Atom& atom, const std::vector<Group>& groups, GPU_Vector<double>& sums, gpuStream_t stream)
+{
+  int selected_count = atom.number_of_atoms;
+  const int* selected_atoms = nullptr;
+  if (grouping_method_ >= 0) {
+    const Group& group = groups[grouping_method_];
+    selected_count = group.cpu_size[group_id_];
+    selected_atoms = group.contents.data() + group.cpu_size_sum[group_id_];
+  }
+  sum_mass_and_moments<<<4, block_size, 0, stream>>>(
+    atom.number_of_atoms,
+    selected_count,
+    selected_atoms,
+    atom.mass.data(),
+    atom.unwrapped_position.data(),
+    sums.data());
+  GPU_CHECK_KERNEL
+}
+
 void ComputeCmass::end_of_step(
   const int,
   const int step,
@@ -112,22 +132,7 @@ void ComputeCmass::end_of_step(
     return;
   }
 
-  int selected_count = atom.number_of_atoms;
-  const int* selected_atoms = nullptr;
-  if (grouping_method_ >= 0) {
-    const Group& group = groups[grouping_method_];
-    selected_count = group.cpu_size[group_id_];
-    selected_atoms = group.contents.data() + group.cpu_size_sum[group_id_];
-  }
-  sum_mass_and_moments<<<4, block_size>>>(
-    atom.number_of_atoms,
-    selected_count,
-    selected_atoms,
-    atom.mass.data(),
-    atom.unwrapped_position.data(),
-    sums_.data());
-  GPU_CHECK_KERNEL
-
+  sample(atom, groups, sums_, nullptr);
   double sums[4];
   sums_.copy_to_host(sums);
   fprintf(

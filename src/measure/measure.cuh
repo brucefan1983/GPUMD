@@ -16,6 +16,7 @@
 #pragma once
 #include "action.cuh"
 #include "measure/observer/potential_evaluator.cuh"
+#include "measure/sample.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
 #include <string>
@@ -109,5 +110,6 @@ private:
 
   Potential_Evaluator& get_potential_evaluator();
   std::unique_ptr<Potential_Evaluator> potential_evaluator_;
+  Measure_Sample sample_;
   std::vector<std::unique_ptr<Action>> actions_;
 };

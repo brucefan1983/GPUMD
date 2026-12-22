@@ -18,10 +18,11 @@
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
-#include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
+
+struct Structure_Cells;
 
 class AngularRDF : public Action
 {
@@ -89,35 +90,14 @@ private:
   std::vector<double> rdf_;
 
   GPU_Vector<double> rdf_g_;
-  GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count_;
-  GPU_Vector<int> cell_count_sum_;
-  GPU_Vector<int> cell_contents_;
 
   // Core function to calculate angular-dependent RDF
   void find_angular_rdf(
-    const int rdf_atom_, // Current atom pair index
-    int* atom_id1_,      // Array of first atom type IDs
-    int* atom_id2_,      // Array of second atom type IDs
-    std::vector<int>& atom_id1_typesize,
-    std::vector<int>& atom_id2_typesize,
-    std::vector<double>& density1,
-    std::vector<double>& density2,
-    double rc,                                   // Cutoff radius
-    Box& box,                                    // Simulation box
-    const GPU_Vector<int>& type,                 // Atom types
-    const GPU_Vector<double>& position_per_atom, // Atom positions
-    GPU_Vector<int>& cell_count,
-    GPU_Vector<int>& cell_count_sum,
-    GPU_Vector<int>& cell_contents,
-    int num_bins_0,
-    int num_bins_1,
-    int num_bins_2,
-    const double rc_inv_cell_list, // Inverse of cell list cutoff
-    GPU_Vector<double>& rdf_g_,    // RDF results
-    const int rdf_r_bins_,         // Number of radial bins
-    const int rdf_theta_bins_,     // Number of angular bins
-    const double r_step_,          // Radial step size
-    const double theta_step_       // Angular step size
-  );
+    int pair,
+    Box& box,
+    const GPU_Vector<int>& type,
+    const GPU_Vector<double>& position_per_atom,
+    const Structure_Cells& workspace,
+    const int* num_bins,
+    double rc_inv_cell_list);
 };

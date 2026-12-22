@@ -57,8 +57,6 @@ private:
   int dump_interval_ = 1;
   int grouping_method_ = 0;
   FILE* fid_;
-  std::vector<double> cpu_force_per_atom_;
-  GPU_Vector<double> gpu_total_virial_;
   std::vector<std::string> bead_name_;
 
   void output_line2(
@@ -66,5 +64,6 @@ private:
     GPU_Vector<double>& virial_per_atom,
     GPU_Vector<double>& thermo,
     const double extra_virial);
-  void output_beads(const Group& group, const Atom& atom, const Box& box);
+  void output_beads(
+    const Group& group, const Atom& atom, const Box& box, const std::vector<double>& forces);
 };

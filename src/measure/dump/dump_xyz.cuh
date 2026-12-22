@@ -78,15 +78,6 @@ private:
   std::string fmt_;
   FILE* fid_ = nullptr;
 
-  std::vector<double> cpu_unwrapped_position_;
-  std::vector<double> cpu_force_per_atom_;
-  std::vector<double> cpu_spin_per_atom_;
-  std::vector<double> cpu_mforce_per_atom_;
-  std::vector<double> cpu_spin_velocity_per_atom_;
-  std::vector<double> cpu_potential_per_atom_;
-  std::vector<double> cpu_virial_per_atom_;
-  GPU_Vector<double> gpu_total_virial_;
-  std::vector<double> cpu_total_virial_;
   std::vector<float> cpu_bec_;
 
   void print_tensor(const char* name, const double* tensor);

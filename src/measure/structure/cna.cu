@@ -27,6 +27,7 @@ Major contributors:
 #include "force/neighbor.cuh"
 #include "integrate/integrate.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -57,56 +58,6 @@ constexpr const char* PHASE_NAMES[NUM_DIAMOND_PHASES] = {
 constexpr int MAX_CNA_NEIGHBORS = 14;
 constexpr double CNA_12_FACTOR = 1.2071067811865475;      // (1 + sqrt(2)) / 2
 constexpr double CNA_INV_SQRT3_HALF = 1.1547005383792517; // 2 / sqrt(3)
-// Cell storage grows with the cell count. Allow at least 2^24 cells, or 64 cells per atom.
-constexpr long long MIN_CELL_LIMIT = 1LL << 24;
-constexpr long long CELLS_PER_ATOM_LIMIT = 64;
-
-void prepare_cna_cell_grid(Box& box, const double cutoff, const int num_atoms, int num_bins[3])
-{
-  if (box.is_small_box(cutoff)) {
-    PRINT_INPUT_ERROR("The box has a thickness <= 2 CNA radial cutoffs in a periodic direction.\n"
-                      "Please increase the box size or reduce the CNA cutoff.");
-  }
-
-  const double cell_width = 0.5 * cutoff;
-  if (!std::isfinite(1.0 / cell_width)) {
-    PRINT_INPUT_ERROR("The CNA search cutoff is too small for cell binning.");
-  }
-
-  // Box::get_num_bins and find_cell_list use int dimensions, cell IDs, and cell counts.
-  // Check the grid before either helper converts or multiplies those dimensions.
-  constexpr int max_bins = std::numeric_limits<int>::max();
-  const long long atom_limit = CELLS_PER_ATOM_LIMIT * (num_atoms > 0 ? num_atoms : 1);
-  const long long cell_limit = atom_limit > MIN_CELL_LIMIT ? atom_limit : MIN_CELL_LIMIT;
-  const int max_cells = cell_limit < max_bins ? static_cast<int>(cell_limit) : max_bins;
-  const int periodic[3] = {box.pbc_x, box.pbc_y, box.pbc_z};
-  const double volume = box.get_volume();
-  int num_cells = 1;
-  for (int d = 0; d < 3; ++d) {
-    if (!periodic[d]) {
-      continue;
-    }
-    const double bins = std::floor((volume / box.get_area(d)) / cell_width);
-    // Leave room for the neighbor search's +2 offset before wrapping each index.
-    if (!(bins >= 1.0 && bins <= max_bins - 2) || static_cast<int>(bins) > max_cells / num_cells) {
-      PRINT_INPUT_ERROR("The CNA cell grid exceeds the supported number of bins.\n"
-                        "Please increase the CNA search cutoff.");
-    }
-    num_cells *= static_cast<int>(bins);
-  }
-
-  box.get_num_bins(cell_width, num_bins);
-  // The shared cell-ID routine uses these scales even for the single nonperiodic bin.
-  if (!box.pbc_x) {
-    box.thickness_x = 0.0;
-  }
-  if (!box.pbc_y) {
-    box.thickness_y = 0.0;
-  }
-  if (!box.pbc_z) {
-    box.thickness_z = 0.0;
-  }
-}
 
 struct Vec3 {
   double x, y, z;
@@ -494,7 +445,7 @@ void CNA::find_cna(
 {
   Box cell_box = box;
   int num_bins[3];
-  prepare_cna_cell_grid(cell_box, rc_, N, num_bins);
+  Structure_Cells::checked_grid(cell_box, rc_, N, num_bins, "CNA");
 
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
   CHECK(gpuMemset(phase_counts_.data(), 0, sizeof(int) * num_phases));
@@ -503,22 +454,14 @@ void CNA::find_cna(
   }
 
   const double cell_width = 0.5 * rc_;
-  find_cell_list(
-    N,
-    cell_width,
-    num_bins,
-    cell_box,
-    position,
-    cell_scan_,
-    cell_count_,
-    cell_count_sum_,
-    cell_contents_);
+  auto& workspace = sample_->cells();
+  workspace.build(N, cell_width, num_bins, cell_box, position);
   const Positions pos{
     position.data(), position.data() + N, position.data() + 2 * static_cast<size_t>(N)};
   const CellList cells{
-    cell_count_.data(),
-    cell_count_sum_.data(),
-    cell_contents_.data(),
+    workspace.counts.data(),
+    workspace.offsets.data(),
+    workspace.contents.data(),
     num_bins[0],
     num_bins[1],
     num_bins[2],
@@ -555,13 +498,11 @@ void CNA::pre_run(
   }
   Box cell_box = box;
   int num_bins[3];
-  prepare_cna_cell_grid(cell_box, rc_, atom.number_of_atoms, num_bins);
+  Structure_Cells::checked_grid(cell_box, rc_, atom.number_of_atoms, num_bins, "CNA");
 
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
   phase_counts_.resize(num_phases, 0);
-  cell_count_.resize(atom.number_of_atoms);
-  cell_count_sum_.resize(atom.number_of_atoms);
-  cell_contents_.resize(atom.number_of_atoms);
+  sample_->prepare_cells(atom.number_of_atoms);
 
   if (diamond_) {
     nn4_idx_.resize(static_cast<size_t>(atom.number_of_atoms) * 4);
