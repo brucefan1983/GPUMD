@@ -25,11 +25,9 @@
 
 class RunInput;
 
-class NEP_Charge_VDW : public Potential
+class NEP_Charge_VDW_Model
 {
 public:
-  NEP_Charge_Data nep_data;
-
   struct ParaMB {
     bool use_typewise_cutoff_zbl = false;
     bool has_charge = false;
@@ -74,26 +72,45 @@ public:
     float c6_ref_sqrt[NUM_ELEMENTS]; // reference amplitudes for the vdW ANN output
   };
 
-  struct ZBL {
-    bool enabled = false;
-    float rc_inner = 1.0f;
-    float rc_outer = 2.0f;
-    int atomic_numbers[NUM_ELEMENTS];
+  struct Workspace : Charge_Workspace {
+    PPPM_VDW pppm;
+    Ewald dispersion{Ewald::Channel::Dispersion};
   };
 
-  struct Small_Box_Data {
-    GPU_Vector<int> NN_radial;
-    GPU_Vector<int> NL_radial;
-    GPU_Vector<int> NN_angular;
-    GPU_Vector<int> NL_angular;
-    GPU_Vector<float> r12;
-  } small_box_data;
+  NEP_Charge_VDW_Model(const char* filename, const RunInput& input);
+  void initialize(Workspace& work, int n, const RunInput& input) const;
+  bool has_charge() const { return paramb_.has_charge; }
+  float cutoff() const { return paramb_.rc_radial; }
+  int max_neighbors() const { return paramb_.MN_radial; }
+  void compute_large_box(
+    const Force_Domain& domain, const Candidate_List& candidates, Workspace& work) const;
+  void compute_small_box(
+    const Force_Domain& domain,
+    const NEP_Expanded_Box& ebox,
+    Workspace& work,
+    int capacity = 0) const;
 
-  struct Charge_Para {
-    float alpha = 0.5f; // 1 / (2 Angstrom)
-    float two_alpha_over_sqrt_pi = 0.564189583547756f;
-  };
+private:
+  Charge_Options options_;
+  GPU_Vector<float> parameters_;
+  GPU_Vector<double> energy_reference_;
+  ParaMB paramb_{};
+  ANN annmb_{};
+  Charge_ZBL zbl_{};
+  Charge_Para charge_para_{};
+  float full_rc_radial_;
+  void update_potential(float* parameters, ANN& ann) const;
+  void find_force_kspace(const Force_Domain& domain, Workspace& work) const;
+  void compute_descriptors(const Force_Domain& domain, const ANN& ann, NEP_Charge_Data& data) const;
+  void
+  compute_bec(const Force_Domain& domain, const ANN& ann, NEP_Charge_Data& data, float* bec) const;
+  void compute_charge_terms(const Force_Domain& domain, NEP_Charge_Data& data) const;
+  void compute_forces(const Force_Domain& domain, const ANN& ann, NEP_Charge_Data& data) const;
+};
 
+class NEP_Charge_VDW : public Potential
+{
+public:
   NEP_Charge_VDW(const char* file_potential, const int num_atoms, const RunInput& run_input);
   virtual ~NEP_Charge_VDW(void);
   void compute(
@@ -107,54 +124,12 @@ public:
     const std::vector<Group>&,
     const float) override;
 
-  GPU_Vector<float>& get_charge_reference();
+  GPU_Vector<float>& get_charge_reference() override;
 
-  GPU_Vector<float>& get_bec_reference();
+  GPU_Vector<float>& get_bec_reference() override;
 
 private:
-  ParaMB paramb_;
-  ANN annmb_;
-  ZBL zbl_;
-  NEP_Expanded_Box ebox_;
-  Charge_Para charge_para_;
-  Ewald ewald_;
-  Ewald ewald_vdw_{Ewald::Channel::Dispersion};
-  PPPM_VDW pppm_;
+  NEP_Charge_VDW_Model model_;
+  NEP_Charge_VDW_Model::Workspace workspace_;
   NeighborManager neighbor_manager_;
-  GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
-  NEP_Slab slab_;
-
-  void update_potential(float* parameters, ANN& ann);
-
-  void compute_small_box(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
-
-  void compute_large_box(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
-
-  void find_force_kspace(
-    const int N,
-    const Box& box,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& potential_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom);
-
-  bool need_bec_ = false;
-  void check_need_bec(const RunInput& run_input);
-  bool use_pppm_ = true; // use PPPM by default
-  double pppm_spacing_;
-  void check_ewald_pppm(const RunInput& run_input);
 };

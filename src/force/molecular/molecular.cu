@@ -897,11 +897,13 @@ void Molecular::compute(
     force.data(),
     virial.data());
   GPU_CHECK_KERNEL
-  if (pppm_) {
-    pppm_->find_force(N, box, charges_, position, charge_derivative_, force, virial, potential);
-  } else if (charges_.size()) {
-    ewald_.find_force(
-      N, box.cpu_h, charges_, position, charge_derivative_, force, virial, potential);
+  if (charges_.size()) {
+    const auto domain =
+      make_force_domain(N, N, N, box, type, position, potential, force, virial, nullptr);
+    if (pppm_)
+      pppm_->find_force(domain, charges_, charge_derivative_);
+    else
+      ewald_.find_force(domain, charges_, charge_derivative_);
   }
   if (bond_partners_.size() > 0) {
     find_bond_force<<<grid_size, block_size>>>(

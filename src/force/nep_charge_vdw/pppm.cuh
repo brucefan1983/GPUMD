@@ -19,8 +19,6 @@
 class PPPM_VDW
 {
 public:
-  PPPM_VDW();
-  ~PPPM_VDW();
   void initialize(
     const float alpha_input,
     const bool has_charge_input,
@@ -31,16 +29,11 @@ public:
   // Energy, force and virial are added; active D_real and D_C6 outputs are overwritten.
   // Dispersion self corrections are included; charge self corrections remain in the caller.
   void find_force(
-    const int N,
-    const Box& box,
+    const Force_Domain& domain,
     const GPU_Vector<float>& charge,
     const GPU_Vector<float>& C6,
-    const GPU_Vector<double>& position_per_atom,
     GPU_Vector<float>& D_real,
-    GPU_Vector<float>& D_C6,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& potential_per_atom);
+    GPU_Vector<float>& D_C6);
   struct Para : PPPM::Para {
     bool has_charge;
   };
@@ -48,38 +41,13 @@ public:
 private:
   Para para_ = {};
   double mesh_spacing_ = 1.0;
-  double kernel_box_[9] = {};
-  bool kernels_initialized_ = false;
-  GPU_Vector<float> kx_;
-  GPU_Vector<float> ky_;
-  GPU_Vector<float> kz_;
+  bool need_peratom_virial_ = false;
   GPU_Vector<float> G_charge_;
   GPU_Vector<float> G_vdw_;
   GPU_Vector<float> G_vdw_virial_;
   GPU_Vector<gpufftComplex> mesh_charge_;
   GPU_Vector<gpufftComplex> mesh_vdw_;
-  // The two channels share the FFT plans and the following work arrays.
-  GPU_Vector<gpufftComplex> mesh_G_;
-  GPU_Vector<gpufftComplex> mesh_x_;
-  GPU_Vector<gpufftComplex> mesh_y_;
-  GPU_Vector<gpufftComplex> mesh_z_;
-  gpufftHandle plan_;
-  bool plan_initialized_ = false;
-  bool plan_virial_initialized_ = false;
-  void destroy_plans();
-  void allocate_memory();
+  PPPM::Workspace work_;
   void find_force_channel(
-    const bool is_vdw,
-    const int N,
-    const Box& box,
-    const GPU_Vector<float>& source,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<float>& D,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& potential_per_atom);
-
-  bool need_peratom_virial_ = false;
-  GPU_Vector<gpufftComplex> mesh_virial_;
-  gpufftHandle plan_virial_;
+    bool is_vdw, const Force_Domain& domain, const GPU_Vector<float>& source, GPU_Vector<float>& D);
 };

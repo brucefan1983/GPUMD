@@ -22,8 +22,8 @@
 #include "utilities/nep_utilities.cuh"
 
 static __global__ void find_descriptor_small_box(
-  NEP_Charge::ParaMB paramb,
-  NEP_Charge::ANN annmb,
+  NEP_Charge_Model::ParaMB paramb,
+  NEP_Charge_Model::ANN annmb,
   const int N,
   const int* g_NN_radial,
   const int* g_NL_radial,
@@ -151,7 +151,7 @@ static __global__ void find_descriptor_small_box(
 
 static __global__ void find_force_charge_real_space_small_box(
   const int N,
-  const NEP_Charge::Charge_Para charge_para,
+  const Charge_Para charge_para,
   const Box box,
   const int* g_NN,
   const int* g_NL,
@@ -233,8 +233,8 @@ static __global__ void find_force_charge_real_space_small_box(
 }
 
 static __global__ void find_force_radial_small_box(
-  NEP_Charge::ParaMB paramb,
-  NEP_Charge::ANN annmb,
+  NEP_Charge_Model::ParaMB paramb,
+  NEP_Charge_Model::ANN annmb,
   const int N,
   const int* g_NN,
   const int* g_NL,
@@ -323,8 +323,8 @@ static __global__ void find_force_radial_small_box(
 }
 
 static __global__ void find_force_angular_small_box(
-  NEP_Charge::ParaMB paramb,
-  NEP_Charge::ANN annmb,
+  NEP_Charge_Model::ParaMB paramb,
+  NEP_Charge_Model::ANN annmb,
   const int N,
   const int* g_NN_angular,
   const int* g_NL_angular,
@@ -449,8 +449,8 @@ static __global__ void find_force_angular_small_box(
 }
 
 static __global__ void find_bec_radial_small_box(
-  const NEP_Charge::ParaMB paramb,
-  const NEP_Charge::ANN annmb,
+  const NEP_Charge_Model::ParaMB paramb,
+  const NEP_Charge_Model::ANN annmb,
   const int N,
   const int* g_NN,
   const int* g_NL,
@@ -499,8 +499,8 @@ static __global__ void find_bec_radial_small_box(
 }
 
 static __global__ void find_bec_angular_small_box(
-  NEP_Charge::ParaMB paramb,
-  NEP_Charge::ANN annmb,
+  NEP_Charge_Model::ParaMB paramb,
+  NEP_Charge_Model::ANN annmb,
   const int N,
   const int* g_NN_angular,
   const int* g_NL_angular,
@@ -582,9 +582,9 @@ static __global__ void find_bec_angular_small_box(
 }
 
 static __global__ void find_force_ZBL_small_box(
-  NEP_Charge::ParaMB paramb,
+  NEP_Charge_Model::ParaMB paramb,
   const int N,
-  const NEP_Charge::ZBL zbl,
+  const Charge_ZBL zbl,
   const int* g_NN,
   const int* g_NL,
   const int* __restrict__ g_type,

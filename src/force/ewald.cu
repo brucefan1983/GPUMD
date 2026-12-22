@@ -21,23 +21,13 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "ewald.cuh"
+#include "model/box.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <vector>
-
-Ewald::Ewald(Channel channel) : channel_(channel) {}
-
-Ewald::~Ewald() = default;
-
-void Ewald::initialize(const float alpha_input)
-{
-  alpha_ = alpha_input;
-  alpha_factor_ = 0.25f / (alpha_ * alpha_);
-  num_kpoints_ = 0;
-}
 
 struct EwaldKPoints {
   std::vector<float> x, y, z, g, h;
@@ -157,38 +147,6 @@ make_kpoints(const double* box, float alpha, float alpha_factor, Ewald::Channel 
   }
 
   return table;
-}
-
-void Ewald::find_k_and_G(const double* box)
-{
-  const bool dispersion = channel_ == Channel::Dispersion;
-  if (dispersion && num_kpoints_ > 0 && std::equal(box, box + 9, kpoint_box_)) {
-    return;
-  }
-  const auto table = make_kpoints(box, alpha_, alpha_factor_, channel_);
-  if (table.x.size() > std::numeric_limits<int>::max()) {
-    PRINT_INPUT_ERROR("Too many k-points for Ewald summation.");
-  }
-  num_kpoints_ = static_cast<int>(table.x.size());
-  if (table.x.size() > kx_.size()) {
-    kx_.resize(num_kpoints_);
-    ky_.resize(num_kpoints_);
-    kz_.resize(num_kpoints_);
-    G_.resize(num_kpoints_);
-    if (dispersion) {
-      H_.resize(num_kpoints_);
-    }
-    S_real_.resize(num_kpoints_);
-    S_imag_.resize(num_kpoints_);
-  }
-  kx_.copy_from_host(table.x.data(), num_kpoints_);
-  ky_.copy_from_host(table.y.data(), num_kpoints_);
-  kz_.copy_from_host(table.z.data(), num_kpoints_);
-  G_.copy_from_host(table.g.data(), num_kpoints_);
-  if (dispersion) {
-    H_.copy_from_host(table.h.data(), num_kpoints_);
-    std::copy(box, box + 9, kpoint_box_);
-  }
 }
 
 static __global__ void find_structure_factor(
@@ -362,68 +320,155 @@ static __global__ void find_force_vdw_reciprocal_space(
   }
 }
 
-void Ewald::find_force(
-  const int N,
-  const double* box,
-  const GPU_Vector<float>& source,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<float>& derivative,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& potential_per_atom)
-{
-  find_k_and_G(box);
-  if (num_kpoints_ > 0) {
-    find_structure_factor<<<(num_kpoints_ - 1) / 64 + 1, 64>>>(
-      num_kpoints_,
+struct Ewald::Workspace {
+  GPU_Vector<float> kx, ky, kz, G, H;
+  GPU_Vector<float> structure;
+
+  static void copy_coefficients(
+    GPU_Vector<float>& destination, const std::vector<float>& source, gpuStream_t stream)
+  {
+    if (stream)
+      destination.copy_from_host_async(source.data(), source.size(), stream);
+    else
+      destination.copy_from_host(source.data(), source.size());
+  }
+
+  void upload(const EwaldKPoints& table, gpuStream_t stream)
+  {
+    const size_t count = table.x.size();
+    if (count > kx.size()) {
+      kx.resize(count);
+      ky.resize(count);
+      kz.resize(count);
+      G.resize(count);
+      if (!table.h.empty()) {
+        H.resize(count);
+      }
+      structure.resize(2 * count);
+    }
+    copy_coefficients(kx, table.x, stream);
+    copy_coefficients(ky, table.y, stream);
+    copy_coefficients(kz, table.z, stream);
+    copy_coefficients(G, table.g, stream);
+    if (!table.h.empty())
+      copy_coefficients(H, table.h, stream);
+  }
+
+  void find_structure(
+    int count,
+    int N,
+    const float* source,
+    const double* position,
+    size_t stride,
+    gpuStream_t stream)
+  {
+    if (count == 0) {
+      return;
+    }
+    find_structure_factor<<<(count - 1) / 64 + 1, 64, 0, stream>>>(
+      count,
       N,
-      source.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + N,
-      position_per_atom.data() + N * 2,
-      kx_.data(),
-      ky_.data(),
-      kz_.data(),
-      S_real_.data(),
-      S_imag_.data());
+      source,
+      position,
+      position + stride,
+      position + 2 * stride,
+      kx.data(),
+      ky.data(),
+      kz.data(),
+      structure.data(),
+      structure.data() + count);
     GPU_CHECK_KERNEL
   }
 
-  const EwaldOutput out{
-    derivative.data(), force_per_atom.data(), virial_per_atom.data(), potential_per_atom.data()};
-  if (channel_ == Channel::Charge) {
-    find_force_charge_reciprocal_space<<<(N - 1) / 64 + 1, 64>>>(
-      N,
-      num_kpoints_,
-      alpha_factor_,
-      source.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + N,
-      position_per_atom.data() + N * 2,
-      kx_.data(),
-      ky_.data(),
-      kz_.data(),
-      G_.data(),
-      S_real_.data(),
-      S_imag_.data(),
-      out);
-  } else {
-    find_force_vdw_reciprocal_space<<<(N - 1) / 64 + 1, 64>>>(
-      N,
-      num_kpoints_,
-      alpha_,
-      source.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + N,
-      position_per_atom.data() + N * 2,
-      kx_.data(),
-      ky_.data(),
-      kz_.data(),
-      G_.data(),
-      H_.data(),
-      S_real_.data(),
-      S_imag_.data(),
-      out);
+  void add_force(
+    const Ewald& ewald,
+    int N,
+    const float* source,
+    const double* position,
+    size_t stride,
+    EwaldOutput out,
+    gpuStream_t stream)
+  {
+    const int count = ewald.num_kpoints_;
+    const float* real = structure.data();
+    const float* imag = count ? real + count : nullptr;
+    if (ewald.channel_ == Channel::Charge) {
+      find_force_charge_reciprocal_space<<<(N - 1) / 64 + 1, 64, 0, stream>>>(
+        N,
+        count,
+        ewald.alpha_factor_,
+        source,
+        position,
+        position + stride,
+        position + 2 * stride,
+        kx.data(),
+        ky.data(),
+        kz.data(),
+        G.data(),
+        real,
+        imag,
+        out);
+    } else {
+      find_force_vdw_reciprocal_space<<<(N - 1) / 64 + 1, 64, 0, stream>>>(
+        N,
+        count,
+        ewald.alpha_,
+        source,
+        position,
+        position + stride,
+        position + 2 * stride,
+        kx.data(),
+        ky.data(),
+        kz.data(),
+        G.data(),
+        H.data(),
+        real,
+        imag,
+        out);
+    }
+    GPU_CHECK_KERNEL
   }
-  GPU_CHECK_KERNEL
+};
+
+Ewald::Ewald(Channel channel) : channel_(channel) {}
+
+Ewald::~Ewald() = default;
+
+void Ewald::initialize(const float alpha_input)
+{
+  alpha_ = alpha_input;
+  alpha_factor_ = 0.25f / (alpha_ * alpha_);
+  num_kpoints_ = -1;
+}
+
+void Ewald::find_k_and_G(const double* box, gpuStream_t stream)
+{
+  if (num_kpoints_ >= 0 && std::equal(box, box + 9, kpoint_box_)) {
+    return;
+  }
+  const auto table = make_kpoints(box, alpha_, alpha_factor_, channel_);
+  if (table.x.size() > std::numeric_limits<int>::max()) {
+    PRINT_INPUT_ERROR("Too many k-points for Ewald summation.");
+  }
+  num_kpoints_ = static_cast<int>(table.x.size());
+  if (!work_)
+    work_ = std::make_unique<Workspace>();
+  work_->upload(table, stream);
+  if (stream && num_kpoints_)
+    CHECK(gpuStreamSynchronize(stream));
+  std::copy(box, box + 9, kpoint_box_);
+}
+
+void Ewald::find_force(
+  const Force_Domain& domain, const GPU_Vector<float>& source, GPU_Vector<float>& derivative)
+{
+  const int N = domain.num_owned;
+  if (!N)
+    return;
+  find_k_and_G(domain.box.cpu_h, domain.stream);
+  work_->find_structure(
+    num_kpoints_, N, source.data(), domain.position, domain.position_stride, domain.stream);
+  const EwaldOutput out{derivative.data(), domain.force, domain.virial, domain.potential};
+  work_->add_force(
+    *this, N, source.data(), domain.position, domain.position_stride, out, domain.stream);
 }
