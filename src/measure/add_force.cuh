@@ -24,6 +24,17 @@ class Add_Force : public Action
 public:
   Add_Force(const std::vector<std::string>& tokens, const std::vector<Group>& group);
 
+  bool uses_group_table() const { return !table_file_.empty(); }
+
+  void pre_run(
+    const int number_of_steps,
+    const double time_step,
+    Integrate& integrate,
+    std::vector<Group>& group,
+    Atom& atom,
+    Box& box,
+    Force& force) override;
+
   void setup_force(
     const double time_step,
     Integrate& integrate,
@@ -48,4 +59,12 @@ private:
   std::vector<double> force_table_;
   int grouping_method_ = 0;
   int group_id_ = 0;
+
+  std::string table_file_;
+  GPU_Vector<double> group_table_;
+  int first_component_ = 0;
+  int num_components_ = 1;
+  double offset_fs_ = 0.0;
+  double time_step_fs_ = 0.0;
+  double interval_fs_ = 0.0;
 };
