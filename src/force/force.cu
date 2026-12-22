@@ -66,6 +66,10 @@ std::unique_ptr<Potential> Force::create_nep_potential(
   const int number_of_atoms,
   const RunInput& run_input)
 {
+  if (tokens.size() != 2) {
+    PRINT_INPUT_ERROR(
+      "NEP potentials expect only the potential filename. Remove the partition direction.");
+  }
   if (model == "nep_spin") {
     if (!potentials_.empty()) {
       PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
