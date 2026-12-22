@@ -58,33 +58,4 @@ public:
     const T* f12x,
     const T* f12y,
     const T* f12z);
-
-protected:
-  template <typename T>
-  void find_properties_many_body(
-    int n,
-    Box& box,
-    const int* NN,
-    const int* NL,
-    const T* f12x,
-    const T* f12y,
-    const T* f12z,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial)
-  {
-    const Force_Domain domain{
-      n,
-      n,
-      n,
-      static_cast<size_t>(n),
-      box,
-      nullptr,
-      position.data(),
-      nullptr,
-      force.data(),
-      virial.data(),
-      nullptr};
-    find_properties_many_body(domain, NN, NL, f12x, f12y, f12z);
-  }
 };

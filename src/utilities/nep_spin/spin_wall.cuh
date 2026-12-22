@@ -90,15 +90,18 @@ static __global__ void add_spin_wall(
   const double* spin,
   const Spin_Walls* walls,
   Energy* energy,
-  MagneticForce* mforce)
+  MagneticForce* mforce,
+  int input_stride = 0)
 {
+  if (!input_stride)
+    input_stride = n;
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= n)
     return;
   const auto& wall = walls[type[i]];
   if (wall.side[Spin_Walls::high].stiffness == 0 && wall.side[Spin_Walls::low].stiffness == 0)
     return;
-  const double moment[3] = {spin[i], spin[n + i], spin[2 * n + i]};
+  const double moment[3] = {spin[i], spin[input_stride + i], spin[2 * input_stride + i]};
   double field[3];
   energy[i] += evaluate_spin_wall(wall, moment, field);
   for (int d = 0; d < 3; ++d)

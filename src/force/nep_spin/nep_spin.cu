@@ -37,7 +37,6 @@ Major contributors:
 #include "utilities/nep_utilities.cuh"
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
@@ -69,6 +68,7 @@ constexpr const char* kElementSymbols[NUM_ELEMENTS] = {
 
 __global__ void find_local_neighbors_spin(
   const int N,
+  const std::size_t candidate_stride,
   const Box box,
   const float cutoff_radial_square,
   const float cutoff_angular_square,
@@ -106,7 +106,7 @@ __global__ void find_local_neighbors_spin(
   int count_spin = 0;
 
   for (int slot = 0; slot < NN_global[n1]; ++slot) {
-    const int n2 = NL_global[static_cast<std::size_t>(N) * slot + n1];
+    const int n2 = NL_global[candidate_stride * slot + n1];
     float x12 = x[n2] - x1;
     float y12 = y[n2] - y1;
     float z12 = z[n2] - z1;
@@ -376,6 +376,7 @@ __global__ void find_structural_descriptor(
 template <class Real = float, int Capacity = NEP_Spin_Model_File::COMPACT_ANN_DIM>
 __global__ void find_potential(
   const int N,
+  const int owned,
   const int descriptor_dim,
   const int hidden_neurons,
   const int num_types,
@@ -419,8 +420,11 @@ __global__ void find_potential(
       fp[d] += w1[neuron] * activation_derivative * w0[neuron * descriptor_dim + d];
     }
   }
-  energy -= b1[0];
-  potential[atom] += static_cast<double>(energy) + static_cast<double>(energy_reference[atom_type]);
+  if (atom < owned) {
+    energy -= b1[0];
+    potential[atom] +=
+      static_cast<double>(energy) + static_cast<double>(energy_reference[atom_type]);
+  }
   for (int d = 0; d < descriptor_dim; ++d) {
     Fp[static_cast<std::size_t>(N) * d + atom] = fp[d] * q_scaler[d];
   }
@@ -429,6 +433,7 @@ __global__ void find_potential(
 template <int lanes_per_atom>
 __global__ void find_potential_warp(
   const int N,
+  const int owned,
   const int descriptor_dim,
   const int hidden_neurons,
   const int num_types,
@@ -490,7 +495,7 @@ __global__ void find_potential_warp(
   }
   __syncwarp(atom_mask);
 
-  if (work_lane == 0) {
+  if (work_lane == 0 && atom < owned) {
     energy -= b1[0];
     potential[atom] +=
       static_cast<double>(energy) + static_cast<double>(energy_reference[atom_type]);
@@ -509,6 +514,7 @@ __global__ void find_force_angular_warp(
   const NEP_Spin::ParaMB paramb,
   const NEP_Spin::ANN ann,
   const int N,
+  const int owned,
   const Box box,
   const int* NN_angular,
   const int* NL_angular,
@@ -560,6 +566,8 @@ __global__ void find_force_angular_warp(
   for (int i1 = edge_lane; i1 < NN_angular[n1]; i1 += edge_lanes) {
     const int index = i1 * N + n1;
     const int n2 = NL_angular[index];
+    if (n1 >= owned && n2 >= owned)
+      continue;
     double x12 = x[n2] - x1;
     double y12 = y[n2] - y1;
     double z12 = z[n2] - z1;
@@ -631,14 +639,16 @@ __global__ void find_force_angular_warp(
     }
     // One directed response contributes +f12 to its center and -f12 to its
     // neighbor. The neighbor-owned virial is (-r12) tensor f12.
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
       center_force[d] += f12[d];
-      atomicAdd(force + d * N + n2, -static_cast<double>(f12[d]));
-    }
+    if (n2 >= owned)
+      continue;
+    for (int d = 0; d < 3; ++d)
+      atomicAdd(force + d * owned + n2, -static_cast<double>(f12[d]));
     for (int a = 0; a < 3; ++a) {
       for (int b = 0; b < 3; ++b) {
         const int component = virial_internal_component(3 * a + b);
-        atomicAdd(virial + component * N + n2, -static_cast<double>(r12[a] * f12[b]));
+        atomicAdd(virial + component * owned + n2, -static_cast<double>(r12[a] * f12[b]));
       }
     }
   }
@@ -647,9 +657,9 @@ __global__ void find_force_angular_warp(
       center_force[d] += __shfl_down_sync(center_mask, center_force[d], offset, edge_lanes);
     }
   }
-  if (edge_lane == 0) {
+  if (edge_lane == 0 && n1 < owned) {
     for (int d = 0; d < 3; ++d) {
-      atomicAdd(force + d * N + n1, static_cast<double>(center_force[d]));
+      atomicAdd(force + d * owned + n1, static_cast<double>(center_force[d]));
     }
   }
 }
@@ -658,6 +668,7 @@ static __global__ void find_force_radial(
   NEP_Spin::ParaMB paramb,
   NEP_Spin::ANN annmb,
   const int N,
+  const int centers,
   const Box box,
   const int* g_NN,
   const int* g_NL,
@@ -690,7 +701,7 @@ static __global__ void find_force_radial(
     double y1 = g_y[n1];
     double z1 = g_z[n1];
     for (int i1 = 0; i1 < g_NN[n1]; ++i1) {
-      int n2 = g_NL[static_cast<size_t>(N) * i1 + n1];
+      int n2 = g_NL[static_cast<size_t>(centers) * i1 + n1];
       int t2 = g_type[n2];
       double x12 = g_x[n2] - x1;
       double y12 = g_y[n2] - y1;
@@ -719,8 +730,8 @@ static __global__ void find_force_radial(
           gnp12 += fnp12[k] * annmb.c_type_pair[c_index_12];
           gnp21 += fnp12[k] * annmb.c_type_pair[c_index_21];
         }
-        float tmp12 = g_Fp[static_cast<size_t>(N) * n + n1] * gnp12 * d12inv;
-        float tmp21 = g_Fp[static_cast<size_t>(N) * n + n2] * gnp21 * d12inv;
+        float tmp12 = g_Fp[static_cast<size_t>(centers) * n + n1] * gnp12 * d12inv;
+        float tmp21 = g_Fp[static_cast<size_t>(centers) * n + n2] * gnp21 * d12inv;
         for (int d = 0; d < 3; ++d) {
           f12[d] += tmp12 * r12[d];
           f21[d] -= tmp21 * r12[d];
@@ -761,6 +772,7 @@ static __global__ void find_partial_force_angular(
   NEP_Spin::ParaMB paramb,
   NEP_Spin::ANN annmb,
   const int N,
+  const int owned,
   const Box box,
   const int* g_NN_angular,
   const int* g_NL_angular,
@@ -795,7 +807,9 @@ static __global__ void find_partial_force_angular(
     double z1 = g_z[n1];
     for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
       int index = i1 * N + n1;
-      int n2 = g_NL_angular[n1 + N * i1];
+      int n2 = g_NL_angular[index];
+      if (n1 >= owned && n2 >= owned)
+        continue;
       double x12 = g_x[n2] - x1;
       double y12 = g_y[n2] - y1;
       double z12 = g_z[n2] - z1;
@@ -856,6 +870,7 @@ template <bool SmallBox>
 __global__ void find_spin_zbl_force(
   const NEP_Spin::ParaMB paramb,
   const int atom_count,
+  const std::size_t neighbor_stride,
   const NEP_Spin::ZBL zbl,
   const Box box,
   const int* neighbor_count,
@@ -884,7 +899,7 @@ __global__ void find_spin_zbl_force(
   const int atomic_number1 = zbl.atomic_numbers[type1];
   const float atomic_number_power1 = powf(static_cast<float>(atomic_number1), 0.23f);
   for (int neighbor = 0; neighbor < neighbor_count[atom1]; ++neighbor) {
-    const std::size_t index = atom1 + static_cast<std::size_t>(atom_count) * neighbor;
+    const std::size_t index = atom1 + neighbor_stride * neighbor;
     const int atom2 = neighbor_list[index];
     float displacement[3];
     if (SmallBox) {
@@ -986,54 +1001,41 @@ __global__ void find_spin_zbl_force(
 
 template <int atoms_per_warp, int edge_lanes, bool l4_q222_only>
 void NEP_Spin::launch_force_angular_warp(
-  const int N,
-  const NEP_Spin::ParaMB& paramb,
-  const NEP_Spin::ANN& ann,
-  const Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  const Data& data,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial,
+  const Force_Domain& domain,
   const int grid_size,
   const int block_size,
   const std::size_t shared_size)
 {
   find_force_angular_warp<atoms_per_warp, edge_lanes, l4_q222_only>
-    <<<grid_size, block_size, shared_size>>>(
-      paramb,
-      ann,
-      N,
-      box,
-      data.NN_angular.data(),
-      data.NL_angular.data(),
-      type.data(),
-      position.data(),
-      position.data() + N,
-      position.data() + 2 * N,
-      data.Fp.data(),
-      data.sum_fxyz.data(),
-      force.data(),
-      virial.data());
+    <<<grid_size, block_size, shared_size, domain.stream>>>(
+      paramb_,
+      ann_,
+      domain.num_centers,
+      domain.num_owned,
+      domain.box,
+      data_.NN_angular.data(),
+      data_.NL_angular.data(),
+      domain.type,
+      domain.position,
+      domain.position + domain.position_stride,
+      domain.position + 2 * domain.position_stride,
+      data_.Fp.data(),
+      data_.sum_fxyz.data(),
+      domain.force,
+      domain.virial);
 }
 
 template <bool DefaultAngular>
 void NEP_Spin::launch_structural_kernel(
-  const Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  const double* radial_edges,
-  const double* angular_edges,
-  int plane,
-  gpuStream_t stream)
+  const Force_Domain& domain, const double* radial_edges, const double* angular_edges, int plane)
 {
   const int n = num_atoms_;
   const dim3 grid((n + 63) / 64, paramb_.n_max_radial + paramb_.n_max_angular + 2);
-  find_structural_descriptor<DefaultAngular><<<grid, 64, 0, stream>>>(
+  find_structural_descriptor<DefaultAngular><<<grid, 64, 0, domain.stream>>>(
     paramb_,
     ann_,
     n,
-    box,
+    domain.box,
     data_.NN_radial.data(),
     data_.NL_radial.data(),
     data_.NN_angular.data(),
@@ -1041,28 +1043,21 @@ void NEP_Spin::launch_structural_kernel(
     radial_edges,
     angular_edges,
     plane,
-    type.data(),
-    position.data(),
-    position.data() + n,
-    position.data() + 2 * n,
+    domain.type,
+    domain.position,
+    domain.position + domain.position_stride,
+    domain.position + 2 * domain.position_stride,
     data_.descriptor.data(),
     data_.sum_fxyz.data());
 }
 
 void NEP_Spin::launch_structural_descriptors(
-  const Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  const double* radial_edges,
-  const double* angular_edges,
-  int plane,
-  gpuStream_t stream)
+  const Force_Domain& domain, const double* radial_edges, const double* angular_edges, int plane)
 {
   if (paramb_.L_max == 4 && paramb_.basis_size_angular == 8)
-    launch_structural_kernel<true>(box, type, position, radial_edges, angular_edges, plane, stream);
+    launch_structural_kernel<true>(domain, radial_edges, angular_edges, plane);
   else
-    launch_structural_kernel<false>(
-      box, type, position, radial_edges, angular_edges, plane, stream);
+    launch_structural_kernel<false>(domain, radial_edges, angular_edges, plane);
   GPU_CHECK_KERNEL
 }
 
@@ -1216,10 +1211,8 @@ void NEP_Spin::RadialCache::reserve(std::size_t requested)
 struct NEP_Spin::SpinDescriptors {
   int N;
   const Model& model;
-  const Box& box;
-  const GPU_Vector<int>& type;
-  const GPU_Vector<double>& position;
-  const GPU_Vector<double>& spin;
+  const Force_Domain& domain;
+  const double* spin;
   Data& data;
   const double* slot_r12;
   int plane;
@@ -1244,11 +1237,11 @@ struct NEP_Spin::SpinDescriptors {
         offset,
         model.num_types,
         model.spin_basis_size,
-        box,
-        type.data(),
+        domain.box,
+        domain.type,
         data.spin_type_active.data(),
-        position.data(),
-        spin.data(),
+        domain.position,
+        spin,
         data.NN_spin.data(),
         data.NL_spin.data(),
         slot_r12,
@@ -1263,7 +1256,8 @@ struct NEP_Spin::SpinDescriptors {
         data.spin_layout.transpose.paired()
           ? data.spin_moments.data() + size_t(N) * layout.channels * layout.components
           : nullptr,
-        edges);
+        edges,
+        static_cast<int>(domain.position_stride));
   }
 
   template <class Layout, class Quadratic>
@@ -1275,28 +1269,24 @@ struct NEP_Spin::SpinDescriptors {
 };
 
 void NEP_Spin::launch_spin_descriptors(
-  const int N,
-  const NEP_Spin::Model& model,
-  const Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  const GPU_Vector<double>& spin,
-  Data& data,
+  const Force_Domain& domain,
+  const double* spin,
   const double* slot_r12,
   int r12_plane_size,
   gpuStream_t stream)
 {
+  const int N = domain.num_centers;
   const int neighbors = slot_r12 ? r12_plane_size / N : max_spin_neighbors_;
   const SpinDescriptors launch{
-    N, model, box, type, position, spin, data, slot_r12, r12_plane_size, neighbors, stream};
-  if (data.wide_spin_descriptors.size()) {
+    N, model_, domain, spin, data_, slot_r12, r12_plane_size, neighbors, stream};
+  if (data_.wide_spin_descriptors.size()) {
     launch.evaluate(
-      MDPolynomialLayout<4, 4>(data.spin_layout.view),
-      data.wide_radial.data(),
-      data.wide_spin_descriptors.data(),
+      MDPolynomialLayout<4, 4>(data_.spin_layout.view),
+      data_.wide_radial.data(),
+      data_.wide_spin_descriptors.data(),
       0);
   } else {
-    launch_md_layout(data.spin_layout.view, model.spin_soc, launch);
+    launch_md_layout(data_.spin_layout.view, model_.spin_soc, launch);
   }
   GPU_CHECK_KERNEL
 }
@@ -1304,16 +1294,12 @@ void NEP_Spin::launch_spin_descriptors(
 struct NEP_Spin::SpinForces {
   int N;
   const Model& model;
-  const Box& box;
-  const GPU_Vector<int>& type;
-  const GPU_Vector<double>& position;
-  const GPU_Vector<double>& spin;
+  const Force_Domain& domain;
+  const double* spin;
   Data& data;
   const double* slot_r12;
   int plane;
-  GPU_Vector<double>& force;
-  GPU_Vector<double>& mforce;
-  GPU_Vector<double>& virial;
+  double* mforce;
 
   template <bool Quadratic, bool Fused, bool Cached, class Layout, class Real>
   void launch_kernel(Layout layout, const Real* radial) const
@@ -1322,17 +1308,17 @@ struct NEP_Spin::SpinForces {
     constexpr int batch = Fused ? 3 : 1;
     const int batches = (model.spin_n_max + batch) / batch;
     nep_spin::forces<Layout, true, Quadratic, Fused, Cached, true>
-      <<<(static_cast<size_t>(N) * batches * Layout::tile + 63) / 64, 64>>>(
+      <<<(static_cast<size_t>(N) * batches * Layout::tile + 63) / 64, 64, 0, domain.stream>>>(
         layout,
         N,
         model.struct_descriptor_dim,
         model.num_types,
         model.spin_basis_size,
-        box,
-        type.data(),
+        domain.box,
+        domain.type,
         data.spin_type_active.data(),
-        position.data(),
-        spin.data(),
+        domain.position,
+        spin,
         data.NN_spin.data(),
         data.NL_spin.data(),
         slot_r12,
@@ -1343,9 +1329,9 @@ struct NEP_Spin::SpinForces {
           model.spin_projection_parameter_count,
         data.spin_moments.data(),
         data.Fp.data(),
-        force.data(),
-        mforce.data(),
-        virial.data(),
+        domain.force,
+        mforce,
+        domain.virial,
         false,
         !Cached && Layout::tile > 1 && Layout::tile != nep_spin::SpinProjection::width
           ? data.spin_layout.adjoint_order.data()
@@ -1353,7 +1339,9 @@ struct NEP_Spin::SpinForces {
         Cached || (!Quadratic && Layout::tile == nep_spin::SpinProjection::width)
           ? data.spin_layout.transpose.view()
           : nep_spin::ProjectionView{},
-        edges);
+        edges,
+        static_cast<int>(domain.position_stride),
+        domain.num_owned);
   }
 
   template <bool Quadratic, bool Fused, class Layout, class Real>
@@ -1390,26 +1378,19 @@ struct NEP_Spin::SpinForces {
 };
 
 void NEP_Spin::launch_spin_forces(
-  const int N,
-  const NEP_Spin::Model& model,
-  const Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  const GPU_Vector<double>& spin,
-  Data& data,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& mforce,
-  GPU_Vector<double>& virial,
+  const Force_Domain& domain,
+  const double* spin,
+  double* mforce,
   const double* slot_r12,
   int r12_plane_size)
 {
   const SpinForces launch{
-    N, model, box, type, position, spin, data, slot_r12, r12_plane_size, force, mforce, virial};
-  if (data.wide_radial.size())
+    domain.num_centers, model_, domain, spin, data_, slot_r12, r12_plane_size, mforce};
+  if (data_.wide_radial.size())
     launch.evaluate<false>(
-      MDPolynomialLayout<4, 4>(data.spin_layout.view), data.wide_radial.data());
+      MDPolynomialLayout<4, 4>(data_.spin_layout.view), data_.wide_radial.data());
   else
-    launch_md_layout(data.spin_layout.view, model.spin_soc, launch);
+    launch_md_layout(data_.spin_layout.view, model_.spin_soc, launch);
   GPU_CHECK_KERNEL
 }
 
@@ -1420,19 +1401,20 @@ int NEP_Spin::Body_Channels::count(void) const
          static_cast<int>(has_q_134);
 }
 
-NEP_Spin::NEP_Spin(const char* file_potential, const int num_atoms) : num_atoms_(num_atoms)
+NEP_Spin::NEP_Spin(const NEP_Spin_Model_File& file, int num_atoms)
 {
   try {
-    read_model(file_potential);
+    initialize_model(file);
   } catch (const std::exception& error) {
     PRINT_INPUT_ERROR(error.what());
   }
-  CHECK(gpuStreamCreate(&structural_descriptor_stream_));
-  CHECK(gpuStreamCreate(&spin_descriptor_stream_));
+  spin_descriptor_stream_.create(data_.parameters.device_id());
+  spin_descriptor_done_.create(data_.parameters.device_id());
 
   rc = std::max({model_.cutoff_radial, model_.cutoff_angular, model_.spin_cutoff});
   neighbor_status_.resize(1, {});
-  resize_domain(num_atoms_);
+  if (num_atoms > 0)
+    resize_domain(num_atoms);
   std::vector<float> spin_cutoff_pair(
     static_cast<std::size_t>(model_.num_types) * model_.num_types);
   for (int type_i = 0; type_i < model_.num_types; ++type_i) {
@@ -1463,76 +1445,42 @@ void NEP_Spin::resize_domain(int num_atoms)
 {
   num_atoms_ = num_atoms;
   small_box_initialized_ = false;
-  const auto atom_count = static_cast<std::size_t>(num_atoms_);
-  const std::size_t radial_slots = atom_count * paramb_.MN_radial;
-  const std::size_t angular_slots = atom_count * paramb_.MN_angular;
+  const std::size_t N = num_atoms_;
+  const std::size_t radial_slots = N * paramb_.MN_radial;
+  const std::size_t angular_slots = N * paramb_.MN_angular;
   if (std::max(radial_slots, angular_slots) > std::numeric_limits<int>::max()) {
     PRINT_INPUT_ERROR("NEP_Spin neighbor slot count exceeds the supported int range.");
   }
-  neighbor_manager_.initialize_auto(rc, num_atoms_);
-  if (data_.NN_radial.size() != atom_count) {
-    data_.NN_radial.resize(num_atoms_);
-  }
-  if (data_.NN_angular.size() != atom_count) {
-    data_.NN_angular.resize(num_atoms_);
-  }
-  if (data_.NN_spin.size() != atom_count) {
-    data_.NN_spin.resize(num_atoms_);
-  }
-  if (data_.NL_radial.size() != radial_slots) {
-    data_.NL_radial.resize(radial_slots);
-  }
-  if (data_.NL_angular.size() != angular_slots) {
-    data_.NL_angular.resize(angular_slots);
-  }
-  if (data_.NL_spin.size() != radial_slots) {
-    data_.NL_spin.resize(radial_slots);
-  }
-  if (data_.descriptor.size() != (static_cast<std::size_t>(num_atoms_) * model_.descriptor_dim)) {
-    data_.descriptor.resize(static_cast<std::size_t>(num_atoms_) * model_.descriptor_dim);
-  }
-  if (data_.Fp.size() != (static_cast<std::size_t>(num_atoms_) * model_.descriptor_dim)) {
-    data_.Fp.resize(static_cast<std::size_t>(num_atoms_) * model_.descriptor_dim);
-  }
-  if (data_.f12x.size() != angular_slots) {
-    data_.f12x.resize(angular_slots);
-  }
-  if (data_.f12y.size() != angular_slots) {
-    data_.f12y.resize(angular_slots);
-  }
-  if (data_.f12z.size() != angular_slots) {
-    data_.f12z.resize(angular_slots);
-  }
-  const std::size_t N = static_cast<std::size_t>(num_atoms_);
+  data_.NN_radial.resize_reuse(N);
+  data_.NN_angular.resize_reuse(N);
+  data_.NN_spin.resize_reuse(N);
+  data_.NL_radial.resize_reuse(radial_slots);
+  data_.NL_angular.resize_reuse(angular_slots);
+  data_.NL_spin.resize_reuse(radial_slots);
+  data_.descriptor.resize_reuse(N * model_.descriptor_dim);
+  data_.Fp.resize_reuse(N * model_.descriptor_dim);
+  data_.f12x.resize_reuse(angular_slots);
+  data_.f12y.resize_reuse(angular_slots);
+  data_.f12z.resize_reuse(angular_slots);
   if (data_.wide_radial.size()) {
-    const auto count = N * model_.spin_descriptor_dim;
-    if (data_.wide_spin_descriptors.size() != count)
-      data_.wide_spin_descriptors.resize(count);
+    data_.wide_spin_descriptors.resize_reuse(N * model_.spin_descriptor_dim);
   }
   const auto& layout = data_.spin_layout.view;
   const int harmonics = (layout.lmax + 1) * (layout.lmax + 1);
   const bool cache_geometry = data_.spin_layout.transpose.paired();
   const std::size_t spin_state_size = N * (static_cast<std::size_t>(model_.spin_moment_count) +
                                            (cache_geometry ? harmonics * layout.channels : 0));
-  if (data_.spin_moments.size() != (spin_state_size)) {
-    data_.spin_moments.resize(spin_state_size);
-  }
+  data_.spin_moments.resize_reuse(spin_state_size);
   const std::size_t sum_fxyz_size =
     N * static_cast<std::size_t>(model_.n_max_angular + 1) *
     static_cast<std::size_t>((model_.body.l_max_3body + 1) * (model_.body.l_max_3body + 1) - 1);
-  if (data_.sum_fxyz.size() != (std::max<std::size_t>(sum_fxyz_size, 1))) {
-    data_.sum_fxyz.resize(std::max<std::size_t>(sum_fxyz_size, 1));
-  }
+  data_.sum_fxyz.resize_reuse(std::max<std::size_t>(sum_fxyz_size, 1));
 }
 
 NEP_Spin::~NEP_Spin(void)
 {
-  if (structural_descriptor_stream_ != nullptr) {
-    CHECK(gpuStreamDestroy(structural_descriptor_stream_));
-  }
-  if (spin_descriptor_stream_ != nullptr) {
-    CHECK(gpuStreamDestroy(spin_descriptor_stream_));
-  }
+  gpu_detail::Device_Guard guard(data_.parameters.device_id());
+  data_.radial_edges.storage.reset();
 }
 
 template <class Real>
@@ -1542,14 +1490,8 @@ static void stage_radial(int count, const float* parameters, Real* output)
   GPU_CHECK_KERNEL
 }
 
-void NEP_Spin::read_model(const char* file_potential)
+void NEP_Spin::initialize_model(const NEP_Spin_Model_File& file)
 {
-  std::ifstream input(file_potential);
-  NEP_Spin_Model_File file;
-  std::string error;
-  if (!file.read(input, error)) {
-    throw std::runtime_error(error);
-  }
   model_.elements = file.elements;
   model_.num_types = file.elements.size();
   model_.cutoff_radial = file.rc_radial;
@@ -1714,10 +1656,15 @@ void NEP_Spin::compute(
   PRINT_INPUT_ERROR("NEP_Spin requires spin inputs.");
 }
 
-void NEP_Spin::check_neighbors()
+void NEP_Spin::check_neighbors(gpuStream_t stream)
 {
   NeighborStatus status;
-  neighbor_status_.copy_to_host(&status);
+  if (stream) {
+    neighbor_status_.copy_to_host_async(&status, stream);
+    CHECK(gpuStreamSynchronize(stream));
+  } else {
+    neighbor_status_.copy_to_host(&status);
+  }
   status.check();
   max_spin_neighbors_ = status.max_spin;
 }
@@ -1757,206 +1704,199 @@ void NEP_Spin::resize_small_box_storage(int capacity)
 }
 
 template <class Real, int Capacity>
-void NEP_Spin::launch_potential_kernel(const GPU_Vector<int>& type, GPU_Vector<double>& potential)
+void NEP_Spin::launch_potential_kernel(const Force_Domain& domain)
 {
   const int N = num_atoms_;
   constexpr int block_size = 64;
   const int grid_size = (N - 1) / block_size + 1;
   const double* wide =
     data_.wide_spin_descriptors.size() ? data_.wide_spin_descriptors.data() : nullptr;
-  find_potential<Real, Capacity><<<grid_size, block_size>>>(
+  find_potential<Real, Capacity><<<grid_size, block_size, 0, domain.stream>>>(
     N,
+    domain.num_owned,
     model_.descriptor_dim,
     model_.hidden_neurons,
     model_.num_types,
-    type.data(),
+    domain.type,
     data_.descriptor.data(),
     data_.parameters.data(),
     data_.parameters.data() + model_.model_parameter_count,
     data_.energy_reference.data(),
-    potential.data(),
+    domain.potential,
     data_.Fp.data(),
     wide,
     model_.struct_descriptor_dim);
 }
 
-void NEP_Spin::launch_potential(const GPU_Vector<int>& type, GPU_Vector<double>& potential)
+void NEP_Spin::launch_potential(const Force_Domain& domain)
 {
   const bool compact = model_.descriptor_dim <= NEP_Spin_Model_File::COMPACT_ANN_DIM;
   if (data_.wide_spin_descriptors.size()) {
     if (compact)
-      launch_potential_kernel<double, NEP_Spin_Model_File::COMPACT_ANN_DIM>(type, potential);
+      launch_potential_kernel<double, NEP_Spin_Model_File::COMPACT_ANN_DIM>(domain);
     else
-      launch_potential_kernel<double, NEP_Spin_Model_File::MAX_DIM_SPIN>(type, potential);
+      launch_potential_kernel<double, NEP_Spin_Model_File::MAX_DIM_SPIN>(domain);
   } else {
     if (compact)
-      launch_potential_kernel<float, NEP_Spin_Model_File::COMPACT_ANN_DIM>(type, potential);
+      launch_potential_kernel<float, NEP_Spin_Model_File::COMPACT_ANN_DIM>(domain);
     else
-      launch_potential_kernel<float, NEP_Spin_Model_File::MAX_DIM_SPIN>(type, potential);
+      launch_potential_kernel<float, NEP_Spin_Model_File::MAX_DIM_SPIN>(domain);
   }
 }
 
-void NEP_Spin::finish_compute(
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& spin,
-  GPU_Vector<double>& potential,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial,
-  GPU_Vector<double>& mforce)
+void NEP_Spin::finish_compute(const Force_Domain& domain, const double* spin, double* mforce)
 {
-  const int N = num_atoms_;
-  constexpr int block_size = 64;
-  const int grid_size = (N - 1) / block_size + 1;
   if (data_.spin_walls.size()) {
-    add_spin_wall<<<grid_size, block_size>>>(
-      N, type.data(), spin.data(), data_.spin_walls.data(), potential.data(), mforce.data());
+    const int owned = domain.num_owned;
+    constexpr int block_size = 64;
+    const int grid_size = (owned - 1) / block_size + 1;
+    add_spin_wall<<<grid_size, block_size, 0, domain.stream>>>(
+      owned,
+      domain.type,
+      spin,
+      data_.spin_walls.data(),
+      domain.potential,
+      mforce,
+      static_cast<int>(domain.position_stride));
     GPU_CHECK_KERNEL
   }
-  save_force_snapshot(force, mforce, potential, virial);
 }
 
-void NEP_Spin::compute(
-  const int N,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  const GPU_Vector<double>& spin,
-  GPU_Vector<double>& potential,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial,
-  GPU_Vector<double>& mforce)
+void NEP_Spin::compute_small_box(const Force_Domain& domain, const double* spin, double* mforce)
 {
+  const auto& box = domain.box;
+  const int N = domain.num_owned;
+  if (!N)
+    return;
   if (
-    N != num_atoms_ || type.size() != static_cast<size_t>(N) ||
-    position.size() != static_cast<std::size_t>(3 * N) ||
-    spin.size() != static_cast<std::size_t>(3 * N)) {
-    PRINT_INPUT_ERROR("NEP_Spin input sizes do not match the initialized atom count.");
-  }
-  const bool is_small_box = box.is_small_box(rc + NEIGHBOR_SKIN);
-
+    N != domain.num_local || N != domain.num_centers ||
+    domain.position_stride != static_cast<size_t>(N))
+    PRINT_INPUT_ERROR("NEP_Spin small boxes require a complete, contiguous system.");
+  if (N != num_atoms_)
+    resize_domain(N);
   constexpr int block_size = 64;
   const int grid_size = (N - 1) / block_size + 1;
-  if (is_small_box) {
-    initialize_small_box(box);
-    find_neighbor_list_spin_small_box<<<grid_size, block_size>>>(
+  initialize_small_box(box);
+  find_neighbor_list_spin_small_box<<<grid_size, block_size, 0, domain.stream>>>(
+    paramb_,
+    static_cast<float>(model_.spin_cutoff),
+    N,
+    box,
+    expanded_box_,
+    small_box_capacity_,
+    domain.type,
+    domain.position,
+    domain.position + N,
+    domain.position + 2 * N,
+    data_.NN_radial.data(),
+    data_.NL_radial.data(),
+    data_.NN_angular.data(),
+    data_.NL_angular.data(),
+    data_.NN_spin.data(),
+    data_.NL_spin.data(),
+    data_.r12_radial.data(),
+    data_.r12_angular.data(),
+    data_.r12_spin.data(),
+    neighbor_status_.data());
+  GPU_CHECK_KERNEL
+  check_neighbors(domain.stream);
+  const int plane_size = N * small_box_capacity_;
+  launch_structural_descriptors(
+    domain, data_.r12_radial.data(), data_.r12_angular.data(), plane_size);
+  launch_spin_descriptors(domain, spin, data_.r12_spin.data(), plane_size, domain.stream);
+  launch_potential(domain);
+  GPU_CHECK_KERNEL
+  spin_find_force_radial_small_box<<<grid_size, block_size, 0, domain.stream>>>(
+    paramb_,
+    ann_,
+    N,
+    data_.NN_radial.data(),
+    data_.NL_radial.data(),
+    domain.type,
+    data_.r12_radial.data(),
+    data_.r12_radial.data() + plane_size,
+    data_.r12_radial.data() + 2 * plane_size,
+    data_.Fp.data(),
+    domain.force,
+    domain.force + N,
+    domain.force + 2 * N,
+    domain.virial);
+  GPU_CHECK_KERNEL
+  spin_find_force_angular_small_box<<<grid_size, block_size, 0, domain.stream>>>(
+    paramb_,
+    ann_,
+    N,
+    data_.NN_angular.data(),
+    data_.NL_angular.data(),
+    domain.type,
+    data_.r12_angular.data(),
+    data_.r12_angular.data() + plane_size,
+    data_.r12_angular.data() + 2 * plane_size,
+    data_.Fp.data(),
+    data_.sum_fxyz.data(),
+    domain.force,
+    domain.force + N,
+    domain.force + 2 * N,
+    domain.virial);
+  GPU_CHECK_KERNEL
+  launch_spin_forces(domain, spin, mforce, data_.r12_spin.data(), plane_size);
+  if (zbl_.enabled) {
+    find_spin_zbl_force<true><<<grid_size, block_size, 0, domain.stream>>>(
       paramb_,
-      static_cast<float>(model_.spin_cutoff),
       N,
+      N,
+      zbl_,
       box,
-      expanded_box_,
-      small_box_capacity_,
-      type.data(),
-      position.data(),
-      position.data() + N,
-      position.data() + 2 * N,
       data_.NN_radial.data(),
       data_.NL_radial.data(),
-      data_.NN_angular.data(),
-      data_.NL_angular.data(),
-      data_.NN_spin.data(),
-      data_.NL_spin.data(),
-      data_.r12_radial.data(),
-      data_.r12_angular.data(),
-      data_.r12_spin.data(),
-      neighbor_status_.data());
-    GPU_CHECK_KERNEL
-    check_neighbors();
-    const int plane_size = N * small_box_capacity_;
-    launch_structural_descriptors(
-      box, type, position, data_.r12_radial.data(), data_.r12_angular.data(), plane_size, nullptr);
-    launch_spin_descriptors(
-      N, model_, box, type, position, spin, data_, data_.r12_spin.data(), plane_size);
-    launch_potential(type, potential);
-    GPU_CHECK_KERNEL
-    spin_find_force_radial_small_box<<<grid_size, block_size>>>(
-      paramb_,
-      ann_,
-      N,
-      data_.NN_radial.data(),
-      data_.NL_radial.data(),
-      type.data(),
+      domain.type,
+      nullptr,
+      nullptr,
+      nullptr,
       data_.r12_radial.data(),
       data_.r12_radial.data() + plane_size,
       data_.r12_radial.data() + 2 * plane_size,
-      data_.Fp.data(),
-      force.data(),
-      force.data() + N,
-      force.data() + 2 * N,
-      virial.data());
+      domain.force,
+      domain.force + N,
+      domain.force + 2 * N,
+      domain.virial,
+      domain.potential);
     GPU_CHECK_KERNEL
-    spin_find_force_angular_small_box<<<grid_size, block_size>>>(
-      paramb_,
-      ann_,
-      N,
-      data_.NN_angular.data(),
-      data_.NL_angular.data(),
-      type.data(),
-      data_.r12_angular.data(),
-      data_.r12_angular.data() + plane_size,
-      data_.r12_angular.data() + 2 * plane_size,
-      data_.Fp.data(),
-      data_.sum_fxyz.data(),
-      force.data(),
-      force.data() + N,
-      force.data() + 2 * N,
-      virial.data());
-    GPU_CHECK_KERNEL
-    launch_spin_forces(
-      N,
-      model_,
-      box,
-      type,
-      position,
-      spin,
-      data_,
-      force,
-      mforce,
-      virial,
-      data_.r12_spin.data(),
-      plane_size);
-    if (zbl_.enabled) {
-      find_spin_zbl_force<true><<<grid_size, block_size>>>(
-        paramb_,
-        N,
-        zbl_,
-        box,
-        data_.NN_radial.data(),
-        data_.NL_radial.data(),
-        type.data(),
-        nullptr,
-        nullptr,
-        nullptr,
-        data_.r12_radial.data(),
-        data_.r12_radial.data() + plane_size,
-        data_.r12_radial.data() + 2 * plane_size,
-        force.data(),
-        force.data() + N,
-        force.data() + 2 * N,
-        virial.data(),
-        potential.data());
-      GPU_CHECK_KERNEL
-    }
-    finish_compute(type, spin, potential, force, virial, mforce);
-    return;
   }
+  finish_compute(domain, spin, mforce);
+}
 
-  if (small_box_initialized_) {
+void NEP_Spin::compute_large_box(
+  const Force_Domain& domain, const Candidate_List& candidates, const double* spin, double* mforce)
+{
+  const auto& box = domain.box;
+  const int N = domain.num_centers;
+  const int owned = domain.num_owned;
+  const size_t local = domain.position_stride;
+  if (!owned)
+    return;
+  if (owned > N || N > domain.num_local || static_cast<size_t>(domain.num_local) > local)
+    PRINT_INPUT_ERROR("Invalid NEP_Spin force domain.");
+  if (candidates.num_rows < N || candidates.stride < static_cast<size_t>(N))
+    PRINT_INPUT_ERROR("NEP_Spin candidate neighbor list is too small.");
+  if (N != num_atoms_ || small_box_initialized_)
     resize_domain(N);
-  }
-  neighbor_manager_.update(N, box, position);
+  constexpr int block_size = 64;
+  const int owned_grid_size = (owned + block_size - 1) / block_size;
   constexpr int neighbor_block_size = 128;
   const int neighbor_grid_size = (N - 1) / neighbor_block_size + 1;
-  find_local_neighbors_spin<<<neighbor_grid_size, neighbor_block_size>>>(
+  find_local_neighbors_spin<<<neighbor_grid_size, neighbor_block_size, 0, domain.stream>>>(
     N,
+    candidates.stride,
     box,
     static_cast<float>(model_.cutoff_radial * model_.cutoff_radial),
     static_cast<float>(model_.cutoff_angular * model_.cutoff_angular),
     static_cast<float>(model_.spin_cutoff * model_.spin_cutoff),
-    position.data(),
-    position.data() + N,
-    position.data() + 2 * N,
-    neighbor_manager_.get_candidate_NN().data(),
-    neighbor_manager_.get_candidate_NL().data(),
+    domain.position,
+    domain.position + local,
+    domain.position + 2 * local,
+    candidates.NN,
+    candidates.NL,
     data_.NN_radial.data(),
     data_.NL_radial.data(),
     data_.NN_angular.data(),
@@ -1968,15 +1908,12 @@ void NEP_Spin::compute(
     max_spin_neighbors_,
     neighbor_status_.data());
   GPU_CHECK_KERNEL
-  check_neighbors();
+  check_neighbors(domain.stream);
 
-  launch_structural_descriptors(
-    box, type, position, nullptr, nullptr, 0, structural_descriptor_stream_);
-
-  launch_spin_descriptors(
-    N, model_, box, type, position, spin, data_, nullptr, 0, spin_descriptor_stream_);
-  CHECK(gpuStreamSynchronize(structural_descriptor_stream_));
-  CHECK(gpuStreamSynchronize(spin_descriptor_stream_));
+  launch_structural_descriptors(domain, nullptr, nullptr, 0);
+  launch_spin_descriptors(domain, spin, nullptr, 0, spin_descriptor_stream_.get());
+  spin_descriptor_done_.record(spin_descriptor_stream_);
+  CHECK(gpuStreamWaitEvent(domain.stream, spin_descriptor_done_.get(), 0));
   constexpr int potential_lanes_per_atom = 4;
   constexpr int potential_block_size = 128;
   constexpr int potential_atoms_per_block = potential_block_size / potential_lanes_per_atom;
@@ -1988,39 +1925,41 @@ void NEP_Spin::compute(
   if (
     !data_.wide_spin_descriptors.size() && potential_shared_size <= maximum_potential_shared_size) {
     find_potential_warp<potential_lanes_per_atom>
-      <<<potential_grid_size, potential_block_size, potential_shared_size>>>(
+      <<<potential_grid_size, potential_block_size, potential_shared_size, domain.stream>>>(
         N,
+        owned,
         model_.descriptor_dim,
         model_.hidden_neurons,
         model_.num_types,
-        type.data(),
+        domain.type,
         data_.descriptor.data(),
         data_.parameters.data(),
         data_.parameters.data() + model_.model_parameter_count,
         data_.energy_reference.data(),
-        potential.data(),
+        domain.potential,
         data_.Fp.data());
   } else {
-    launch_potential(type, potential);
+    launch_potential(domain);
   }
   GPU_CHECK_KERNEL
 
-  find_force_radial<<<(N + 63) / 64, 64>>>(
+  find_force_radial<<<owned_grid_size, block_size, 0, domain.stream>>>(
     paramb_,
     ann_,
+    owned,
     N,
     box,
     data_.NN_radial.data(),
     data_.NL_radial.data(),
-    type.data(),
-    position.data(),
-    position.data() + N,
-    position.data() + 2 * N,
+    domain.type,
+    domain.position,
+    domain.position + local,
+    domain.position + 2 * local,
     data_.Fp.data(),
-    force.data(),
-    force.data() + N,
-    force.data() + 2 * N,
-    virial.data());
+    domain.force,
+    domain.force + owned,
+    domain.force + 2 * owned,
+    domain.virial);
   GPU_CHECK_KERNEL
 
   constexpr int angular_atoms_per_warp = 4;
@@ -2042,45 +1981,24 @@ void NEP_Spin::compute(
                               !paramb_.has_q_134 && paramb_.num_L == 5;
     if (l4_q222_only) {
       launch_force_angular_warp<angular_atoms_per_warp, angular_edge_lanes, true>(
-        N,
-        paramb_,
-        ann_,
-        box,
-        type,
-        position,
-        data_,
-        force,
-        virial,
-        angular_grid_size,
-        angular_block_size,
-        angular_shared_size);
+        domain, angular_grid_size, angular_block_size, angular_shared_size);
     } else {
       launch_force_angular_warp<angular_atoms_per_warp, angular_edge_lanes, false>(
-        N,
-        paramb_,
-        ann_,
-        box,
-        type,
-        position,
-        data_,
-        force,
-        virial,
-        angular_grid_size,
-        angular_block_size,
-        angular_shared_size);
+        domain, angular_grid_size, angular_block_size, angular_shared_size);
     }
   } else {
-    find_partial_force_angular<<<(N + 63) / 64, 64>>>(
+    find_partial_force_angular<<<(N + 63) / 64, 64, 0, domain.stream>>>(
       paramb_,
       ann_,
       N,
+      owned,
       box,
       data_.NN_angular.data(),
       data_.NL_angular.data(),
-      type.data(),
-      position.data(),
-      position.data() + N,
-      position.data() + 2 * N,
+      domain.type,
+      domain.position,
+      domain.position + local,
+      domain.position + 2 * local,
       data_.Fp.data(),
       data_.sum_fxyz.data(),
       data_.f12x.data(),
@@ -2090,40 +2008,37 @@ void NEP_Spin::compute(
   GPU_CHECK_KERNEL
   if (!use_direct_angular_force) {
     find_properties_many_body(
-      N,
-      box,
+      domain,
       data_.NN_angular.data(),
       data_.NL_angular.data(),
       data_.f12x.data(),
       data_.f12y.data(),
-      data_.f12z.data(),
-      position,
-      force,
-      virial);
+      data_.f12z.data());
   }
 
-  launch_spin_forces(N, model_, box, type, position, spin, data_, force, mforce, virial);
+  launch_spin_forces(domain, spin, mforce);
   if (zbl_.enabled) {
-    find_spin_zbl_force<false><<<grid_size, block_size>>>(
+    find_spin_zbl_force<false><<<owned_grid_size, block_size, 0, domain.stream>>>(
       paramb_,
-      N,
+      owned,
+      candidates.stride,
       zbl_,
       box,
-      neighbor_manager_.get_candidate_NN().data(),
-      neighbor_manager_.get_candidate_NL().data(),
-      type.data(),
-      position.data(),
-      position.data() + N,
-      position.data() + 2 * N,
+      candidates.NN,
+      candidates.NL,
+      domain.type,
+      domain.position,
+      domain.position + local,
+      domain.position + 2 * local,
       nullptr,
       nullptr,
       nullptr,
-      force.data(),
-      force.data() + N,
-      force.data() + 2 * N,
-      virial.data(),
-      potential.data());
+      domain.force,
+      domain.force + owned,
+      domain.force + 2 * owned,
+      domain.virial,
+      domain.potential);
     GPU_CHECK_KERNEL
   }
-  finish_compute(type, spin, potential, force, virial, mforce);
+  finish_compute(domain, spin, mforce);
 }
