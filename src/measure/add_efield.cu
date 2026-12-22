@@ -32,7 +32,6 @@ Major contributors:
 
 static void __global__ add_efield(
   const int group_size,
-  const int group_size_sum,
   const int* g_group_contents,
   const double Ex,
   const double Ey,
@@ -44,7 +43,7 @@ static void __global__ add_efield(
 {
   const int tid = blockIdx.x * blockDim.x + threadIdx.x;
   if (tid < group_size) {
-    const int atom_id = g_group_contents[group_size_sum + tid];
+    const int atom_id = g_group_contents[tid];
     const double charge = g_charge[atom_id];
     g_fx[atom_id] += charge * Ex;
     g_fy[atom_id] += charge * Ey;
@@ -55,7 +54,6 @@ static void __global__ add_efield(
 static void __global__ add_efield_bec(
   const int num_atoms,
   const int group_size,
-  const int group_size_sum,
   const int* g_group_contents,
   const double Ex,
   const double Ey,
@@ -67,7 +65,7 @@ static void __global__ add_efield_bec(
 {
   const int tid = blockIdx.x * blockDim.x + threadIdx.x;
   if (tid < group_size) {
-    const int atom_id = g_group_contents[group_size_sum + tid];
+    const int atom_id = g_group_contents[tid];
     const double bec[9] = {
       g_bec[atom_id + 0 * num_atoms],
       g_bec[atom_id + 1 * num_atoms],
@@ -108,49 +106,21 @@ void Add_Efield::apply_field(const int md_step, std::vector<Group>& group, Atom&
   const double Ex = efield_table_[0 * table_length_ + table_index];
   const double Ey = efield_table_[1 * table_length_ + table_index];
   const double Ez = efield_table_[2 * table_length_ + table_index];
-  const int num_atoms_total = atom.number_of_atoms;
-  const int group_size = group[grouping_method_].cpu_size[group_id_];
-  const int group_size_sum = group[grouping_method_].cpu_size_sum[group_id_];
-
+  const auto& g = group[grouping_method_];
+  const int count = g.cpu_size[group_id_];
+  if (!count)
+    return;
+  const int* ids = g.contents.data() + g.cpu_size_sum[group_id_];
+  const int n = atom.number_of_atoms;
+  double* f = atom.force_per_atom.data();
+  const int blocks = (count - 1) / 64 + 1;
   if (use_bec_) {
-    GPU_Vector<float>& bec = force.get_potential(0).get_bec_reference();
-    add_efield_bec<<<(group_size - 1) / 64 + 1, 64>>>(
-      num_atoms_total,
-      group_size,
-      group_size_sum,
-      group[grouping_method_].contents.data(),
-      Ex,
-      Ey,
-      Ez,
-      bec.data(),
-      atom.force_per_atom.data(),
-      atom.force_per_atom.data() + num_atoms_total,
-      atom.force_per_atom.data() + num_atoms_total * 2);
-  } else if (is_nep_charge_) {
-    GPU_Vector<float>& nep_charge = force.get_potential(0).get_charge_reference();
-    add_efield<<<(group_size - 1) / 64 + 1, 64>>>(
-      group_size,
-      group_size_sum,
-      group[grouping_method_].contents.data(),
-      Ex,
-      Ey,
-      Ez,
-      nep_charge.data(),
-      atom.force_per_atom.data(),
-      atom.force_per_atom.data() + num_atoms_total,
-      atom.force_per_atom.data() + num_atoms_total * 2);
+    const auto& bec = force.get_potential(0).get_bec_reference();
+    add_efield_bec<<<blocks, 64>>>(n, count, ids, Ex, Ey, Ez, bec.data(), f, f + n, f + 2 * n);
   } else {
-    add_efield<<<(group_size - 1) / 64 + 1, 64>>>(
-      group_size,
-      group_size_sum,
-      group[grouping_method_].contents.data(),
-      Ex,
-      Ey,
-      Ez,
-      atom.charge.data(),
-      atom.force_per_atom.data(),
-      atom.force_per_atom.data() + num_atoms_total,
-      atom.force_per_atom.data() + num_atoms_total * 2);
+    const auto& charge =
+      is_nep_charge_ ? force.get_potential(0).get_charge_reference() : atom.charge;
+    add_efield<<<blocks, 64>>>(count, ids, Ex, Ey, Ez, charge.data(), f, f + n, f + 2 * n);
   }
   GPU_CHECK_KERNEL
 }
