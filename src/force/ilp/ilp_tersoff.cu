@@ -59,7 +59,7 @@ Major contributors:
 #define NUM_PARAMS 19
 
 ILP_TERSOFF::ILP_TERSOFF(FILE* fid_ilp, FILE* fid_tersoff, int num_types, int num_atoms)
-  : Classical_Potential("ILP-Tersoff", false)
+  : Potential("ILP-Tersoff", false)
 {
   // read ILP Tersoff potential parameter
   printf("Use %d-element ILP potential with elements:\n", num_types);
@@ -1179,16 +1179,18 @@ static __global__ void find_force_tersoff_step2(
   }
 }
 
-void ILP_TERSOFF::compute_domain(
-  const Force_Domain& domain, const Candidate_List& candidates, const Classical_Context& context)
+void ILP_TERSOFF::compute_forces(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context& context)
 {
+  const auto& group = context.group;
   if (static_cast<size_t>(domain.num_centers) != ilp_data_.NN.size()) {
     tersoff_data_.initialize(ilp_data_, domain.num_centers, NNEI, rc, rc_tersoff_);
   }
 
   const int grid_size = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
-  const auto& group = context.group;
-  if (ilp_group_method_ < 0 || static_cast<size_t>(ilp_group_method_) >= group.size()) {
+  if (
+    static_cast<size_t>(ilp_group_method_) >= group.size() ||
+    group[ilp_group_method_].label.size() < static_cast<size_t>(domain.num_local)) {
     PRINT_INPUT_ERROR("Invalid ILP-Tersoff layer group method.");
   }
   const int* group_label = group[ilp_group_method_].label.data();

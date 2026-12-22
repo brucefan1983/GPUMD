@@ -70,7 +70,6 @@ private:
 
   GPU_Vector<int> phase_counts_;
   GPU_Vector<int> nn4_idx_;
-  Structure_Cells cells_;
 
   void parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups);
   void find_cna(

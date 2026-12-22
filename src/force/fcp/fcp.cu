@@ -87,10 +87,11 @@ FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box, bool distr
   printf("\n");
 
   // get the highest order of the force constants
-  int count = fscanf(fid, "%d%d", &order_, &heat_order_);
+  int order;
+  int count = fscanf(fid, "%d%d", &order, &heat_order_);
   PRINT_SCANF_ERROR(count, 2, "Reading error for force constant potential.");
 
-  printf("    up to order-%d.\n", order_);
+  printf("    up to order-%d.\n", order);
   printf("    and compute heat current up to order-%d.\n", heat_order_);
   if (heat_order_ != 2 && heat_order_ != 3) {
     PRINT_INPUT_ERROR("heat current order should be 2 or 3.");
@@ -116,16 +117,16 @@ FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box, bool distr
     if (!distributed)
       upload_fcp_data(r0, partitions_[0].r0);
     read_fc2(N, box, r0);
-    if (order_ >= 3)
+    if (order >= 3)
       read_fc3(N, box, r0);
     if (distributed)
       r0_.swap(r0);
   }
-  if (order_ >= 4)
+  if (order >= 4)
     read_fc4(N);
-  if (order_ >= 5)
+  if (order >= 5)
     read_fc5(N);
-  if (order_ >= 6)
+  if (order >= 6)
     read_fc6(N);
 }
 
@@ -189,20 +190,21 @@ void FCP::read_fc2(const int N, const Box& box, const std::vector<float>& r0)
 
   printf("    Reading data from %s\n", file_cluster);
 
-  count = fscanf(fid_cluster, "%d", &number2_);
+  int num_clusters;
+  count = fscanf(fid_cluster, "%d", &num_clusters);
   PRINT_SCANF_ERROR(count, 1, "Reading error for clusters_order2.in.");
-  if (number2_ <= 0) {
+  if (num_clusters <= 0) {
     PRINT_INPUT_ERROR("number of clusters should > 0.");
   }
 
-  std::vector<int> i2(number2_);
-  std::vector<int> j2(number2_);
-  std::vector<int> index2(number2_);
-  std::vector<float> xij2(number2_);
-  std::vector<float> yij2(number2_);
-  std::vector<float> zij2(number2_);
+  std::vector<int> i2(num_clusters);
+  std::vector<int> j2(num_clusters);
+  std::vector<int> index2(num_clusters);
+  std::vector<float> xij2(num_clusters);
+  std::vector<float> yij2(num_clusters);
+  std::vector<float> zij2(num_clusters);
 
-  for (int nc = 0; nc < number2_; nc++) {
+  for (int nc = 0; nc < num_clusters; nc++) {
     int i, j, index;
     count = fscanf(fid_cluster, "%d%d%d", &i, &j, &index);
     PRINT_SCANF_ERROR(count, 3, "Reading error for clusters_order2.in.");
@@ -285,21 +287,22 @@ void FCP::read_fc3(const int N, const Box& box, const std::vector<float>& r0)
 
   printf("    Reading data from %s\n", file_cluster);
 
-  count = fscanf(fid_cluster, "%d", &number3_);
+  int num_clusters;
+  count = fscanf(fid_cluster, "%d", &num_clusters);
   PRINT_SCANF_ERROR(count, 1, "Reading error for clusters_order3.in.");
-  if (number3_ <= 0) {
+  if (num_clusters <= 0) {
     PRINT_INPUT_ERROR("number of clusters should > 0.");
   }
 
-  std::vector<int> i3(number3_);
-  std::vector<int> j3(number3_);
-  std::vector<int> k3(number3_);
-  std::vector<int> index3(number3_);
-  std::vector<float> xij3(number3_);
-  std::vector<float> yij3(number3_);
-  std::vector<float> zij3(number3_);
+  std::vector<int> i3(num_clusters);
+  std::vector<int> j3(num_clusters);
+  std::vector<int> k3(num_clusters);
+  std::vector<int> index3(num_clusters);
+  std::vector<float> xij3(num_clusters);
+  std::vector<float> yij3(num_clusters);
+  std::vector<float> zij3(num_clusters);
 
-  for (int nc = 0; nc < number3_; nc++) {
+  for (int nc = 0; nc < num_clusters; nc++) {
     int i, j, k, index;
     count = fscanf(fid_cluster, "%d%d%d%d", &i, &j, &k, &index);
     PRINT_SCANF_ERROR(count, 4, "Reading error for clusters_order3.in.");
@@ -387,20 +390,21 @@ void FCP::read_fc4(const int N)
 
   printf("    Reading data from %s\n", file_cluster);
 
-  count = fscanf(fid_cluster, "%d", &number4_);
+  int num_clusters;
+  count = fscanf(fid_cluster, "%d", &num_clusters);
   PRINT_SCANF_ERROR(count, 1, "Reading error for clusters_order4.in.");
-  if (number4_ <= 0) {
+  if (num_clusters <= 0) {
     PRINT_INPUT_ERROR("number of clusters should > 0.");
   }
 
-  std::vector<int> i4(number4_);
-  std::vector<int> j4(number4_);
-  std::vector<int> k4(number4_);
-  std::vector<int> l4(number4_);
-  std::vector<int> index4(number4_);
-  std::vector<float> weight4(number4_, 1.0f);
+  std::vector<int> i4(num_clusters);
+  std::vector<int> j4(num_clusters);
+  std::vector<int> k4(num_clusters);
+  std::vector<int> l4(num_clusters);
+  std::vector<int> index4(num_clusters);
+  std::vector<float> weight4(num_clusters, 1.0f);
 
-  for (int nc = 0; nc < number4_; nc++) {
+  for (int nc = 0; nc < num_clusters; nc++) {
     int i, j, k, l, index;
     count = fscanf(fid_cluster, "%d%d%d%d%d", &i, &j, &k, &l, &index);
     PRINT_SCANF_ERROR(count, 5, "Reading error for clusters_order4.in.");
@@ -516,21 +520,22 @@ void FCP::read_fc5(const int N)
 
   printf("    Reading data from %s\n", file_cluster);
 
-  count = fscanf(fid_cluster, "%d", &number5_);
+  int num_clusters;
+  count = fscanf(fid_cluster, "%d", &num_clusters);
   PRINT_SCANF_ERROR(count, 1, "Reading error for clusters_order5.in.");
-  if (number5_ <= 0) {
+  if (num_clusters <= 0) {
     PRINT_INPUT_ERROR("number of clusters should > 0.");
   }
 
-  std::vector<int> i5(number5_);
-  std::vector<int> j5(number5_);
-  std::vector<int> k5(number5_);
-  std::vector<int> l5(number5_);
-  std::vector<int> m5(number5_);
-  std::vector<int> index5(number5_);
-  std::vector<float> weight5(number5_, 1.0f);
+  std::vector<int> i5(num_clusters);
+  std::vector<int> j5(num_clusters);
+  std::vector<int> k5(num_clusters);
+  std::vector<int> l5(num_clusters);
+  std::vector<int> m5(num_clusters);
+  std::vector<int> index5(num_clusters);
+  std::vector<float> weight5(num_clusters, 1.0f);
 
-  for (int nc = 0; nc < number5_; nc++) {
+  for (int nc = 0; nc < num_clusters; nc++) {
     int i, j, k, l, m, index;
     count = fscanf(fid_cluster, "%d%d%d%d%d%d", &i, &j, &k, &l, &m, &index);
     PRINT_SCANF_ERROR(count, 6, "Reading error for clusters_order5.in.");
@@ -680,22 +685,23 @@ void FCP::read_fc6(const int N)
 
   printf("    Reading data from %s\n", file_cluster);
 
-  count = fscanf(fid_cluster, "%d", &number6_);
+  int num_clusters;
+  count = fscanf(fid_cluster, "%d", &num_clusters);
   PRINT_SCANF_ERROR(count, 1, "Reading error for clusters_order6.in.");
-  if (number6_ <= 0) {
+  if (num_clusters <= 0) {
     PRINT_INPUT_ERROR("number of clusters should > 0.");
   }
 
-  std::vector<int> i6(number6_);
-  std::vector<int> j6(number6_);
-  std::vector<int> k6(number6_);
-  std::vector<int> l6(number6_);
-  std::vector<int> m6(number6_);
-  std::vector<int> n6(number6_);
-  std::vector<int> index6(number6_);
-  std::vector<float> weight6(number6_, 1.0f);
+  std::vector<int> i6(num_clusters);
+  std::vector<int> j6(num_clusters);
+  std::vector<int> k6(num_clusters);
+  std::vector<int> l6(num_clusters);
+  std::vector<int> m6(num_clusters);
+  std::vector<int> n6(num_clusters);
+  std::vector<int> index6(num_clusters);
+  std::vector<float> weight6(num_clusters, 1.0f);
 
-  for (int nc = 0; nc < number6_; nc++) {
+  for (int nc = 0; nc < num_clusters; nc++) {
     int i, j, k, l, m, n, index;
     count = fscanf(fid_cluster, "%d%d%d%d%d%d%d", &i, &j, &k, &l, &m, &n, &index);
     PRINT_SCANF_ERROR(count, 7, "Reading error for clusters_order6.in.");
@@ -1365,22 +1371,12 @@ correct_force(const Force_Domain& domain, int total, const double* device_sum, d
   GPU_CHECK_KERNEL
 }
 
-void FCP::compute(
-  const int n,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  GPU_Vector<double>& potential,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial,
-  const std::vector<Group>&,
-  const float)
+void FCP::compute(const Force_Input& input)
 {
-  const auto domain =
-    make_force_domain(n, n, n, box, type, position, potential, force, virial, nullptr);
+  const auto domain = input.domain();
   auto& data = partitions_[0];
   compute_raw(data, domain);
-  correct_force(domain, n, data.total_force.data(), {});
+  correct_force(domain, input.number_of_atoms, data.total_force.data(), {});
 }
 
 static void select_clusters(

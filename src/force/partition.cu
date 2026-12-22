@@ -1,5 +1,4 @@
 #include "force.cuh"
-#include "force/classical.cuh"
 #include "force/fcp/fcp.cuh"
 #include "force/molecular/molecular.cuh"
 #include "force/nep/nep.cuh"
@@ -151,17 +150,16 @@ void Force::compute_on_partition_streams(Box& box)
         part.stream.get());
     if (!rebuilt && part.num_local > atom.number_of_atoms)
       part.stream.wait(part.ghost_ready);
-    if (atom.number_of_atoms && !classical_.empty()) {
-      auto& model = p ? classical_[p - 1] : potentials_.front();
-      auto& classical = static_cast<Classical_Potential&>(*model);
+    if (atom.number_of_atoms && !domain_potentials_.empty()) {
+      auto& model = *(p ? domain_potentials_[p - 1] : potentials_.front());
       if (use_labels_ && rebuilt)
         part.update_labels(multigpu.groups());
       const int rows = all_local_rows_ ? part.num_local : part.num_centers;
-      part.neighbor_manager.check_cutoff(classical.partition_cutoff());
-      classical.compute_domain(
+      part.neighbor_manager.check_cutoff(model.domain_cutoff());
+      model.compute_domain(
         part.force_domain(box),
         candidate_list(part.neighbor_manager, rows),
-        {part.local_group, part.local_id.data(), rebuilt});
+        {part.local_group, static_cast<float>(temperature_), part.local_id.data(), rebuilt});
     }
   }
   if (spin_runtime_) {
@@ -171,7 +169,7 @@ void Force::compute_on_partition_streams(Box& box)
       compute_partitioned_nep(
         *potential, multigpu, box, temperature_, potential == potentials_.front());
     }
-  } else if (classical_.empty()) {
+  } else if (domain_potentials_.empty()) {
     multigpu.synchronize();
     if (fcp_)
       fcp_->compute_partitions(multigpu, box);

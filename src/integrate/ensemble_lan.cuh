@@ -51,8 +51,8 @@ public:
 
 protected:
   bool use_region_ = false;
-  double source_region_[6];
-  double sink_region_[6];
+  Langevin_Region source_region_;
+  Langevin_Region sink_region_;
   double c1_, c2_, c2_source_, c2_sink_;
   Langevin_State local_states_, local_source_, local_sink_;
 

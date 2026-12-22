@@ -24,6 +24,7 @@ Major contributors:
 
 #include "force/force.cuh"
 #include "minimizer_fire_box_change.cuh"
+#include "model/atom.cuh"
 #include <algorithm>
 #include <cmath>
 
@@ -58,7 +59,6 @@ void Minimizer_FIRE_Box_Change::compute(
   reset_velocity(atom);
   Cell cell{box, std::cbrt(box.get_volume()), {}};
   Step control;
-  const int order[9] = {0, 3, 4, 6, 1, 5, 7, 8, 2};
   const double stress_tolerance_GPa = 1e-4;
 
   printf("\nEnergy minimization with changed box started.\n");
@@ -71,7 +71,7 @@ void Minimizer_FIRE_Box_Change::compute(
       stress[i] = values.virial[i] / volume * 160.2176621;
     const double pressure = (stress[0] + stress[1] + stress[2]) / 3.0;
     double max_stress_component = 0.0;
-    if (hydrostatic_strain_) {
+    if (hydrostatic_strain_ == 1) {
       max_stress_component = std::abs(pressure);
       const double trace = values.virial[0] + values.virial[1] + values.virial[2];
       for (int i = 0; i < 9; ++i)
@@ -79,7 +79,7 @@ void Minimizer_FIRE_Box_Change::compute(
     } else {
       for (int i = 0; i < 9; ++i) {
         max_stress_component = std::max(max_stress_component, std::abs(stress[i]));
-        cell.state.force[i] = values.virial[order[i]] / cell.scale;
+        cell.state.force[i] = values.virial[VIRIAL_ROW_MAJOR[i]] / cell.scale;
       }
     }
     const bool converged =

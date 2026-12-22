@@ -57,7 +57,7 @@ Major contributors:
 #define NUM_PARAMS 19
 
 Tersoff1988::Tersoff1988(FILE* fid, int num_of_types, const int num_atoms)
-  : Short_Range_Potential("Tersoff1988")
+  : Potential("Tersoff1988")
 {
   num_types_ = num_of_types;
   printf("Use Tersoff-1988 (%d-element) potential with element(s):", num_types_);
@@ -182,7 +182,6 @@ Tersoff1988::Tersoff1988(FILE* fid, int num_of_types, const int num_atoms)
     rc = r2 > rc ? r2 : rc;
   }
 
-  neighbor_manager_.initialize_auto(rc, num_atoms);
   workspace_.NN.resize(num_atoms);
   ters_.resize(n_entries * NUM_PARAMS);
   ters_.copy_from_host(cpu_ters.data());
@@ -482,7 +481,8 @@ static __global__ void find_force_tersoff_step2(
 }
 
 // Wrapper of force evaluation for the Tersoff potential
-void Tersoff1988::compute_forces(const Force_Domain& domain, const Candidate_List& candidates)
+void Tersoff1988::compute_forces(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
 {
   const size_t centers = domain.num_centers;
   const size_t stride = domain.position_stride;

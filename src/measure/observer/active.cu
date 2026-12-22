@@ -164,13 +164,13 @@ void Active::end_of_step(
     return;
 
   const int number_of_potentials = 1 + auxiliary_potentials_.size();
-  evaluator_.prepare_positions(force, box, atom);
+  const auto& positions = evaluator_.prepare_positions(force, box, atom);
 
   // Potential 0 is evaluated last and leaves its properties in the scratch arrays for active.xyz.
   for (int potential_index = number_of_potentials - 1; potential_index >= 0; potential_index--) {
     Potential& potential =
       potential_index == 0 ? force.get_potential(0) : *auxiliary_potentials_[potential_index - 1];
-    evaluator_.compute(force, potential, box, atom, group);
+    evaluator_.compute(force, potential, box, positions, atom, group);
     for (size_t p = 0; p < statistics_.size(); ++p) {
       auto* part = multigpu_ ? &multigpu_->partition(p) : nullptr;
       const int n = part ? part->atom.number_of_atoms : atom.number_of_atoms;

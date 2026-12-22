@@ -41,16 +41,7 @@ public:
     MultiGPU* devices = nullptr);
   virtual ~ReaxFF(void);
 
-  void compute(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
+  void compute(const Force_Input& input) override;
 
   void compute_partitions(MultiGPU& devices, Box& box, bool rebuilt);
   GPU_Vector<float>& get_charge_reference() override;

@@ -39,8 +39,8 @@ public:
     const double force_tolerance)
     : fixed_group_(fixed_group),
       fixed_grouping_method_(fixed_grouping_method),
-      number_of_atoms_(number_of_atoms),
       number_of_steps_(number_of_steps),
+      number_of_atoms_(number_of_atoms),
       force_tolerance_(force_tolerance)
   {
   }

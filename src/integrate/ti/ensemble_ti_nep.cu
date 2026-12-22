@@ -320,14 +320,14 @@ void Ensemble_TI_Nep::compute2(
   } else {
     compute_single_potential(
       *nep2_,
-      box,
-      atoms.position_per_atom,
-      atoms,
-      group,
-      potential_nep2_,
-      force_nep2_,
-      virial_nep2_,
-      0.0f);
+      {atoms.number_of_atoms,
+       box,
+       atoms.type,
+       atoms.position_per_atom,
+       potential_nep2_,
+       force_nep2_,
+       virial_nep2_,
+       group});
     find_thermo(box, group, atoms, thermo);
     pe_nep2_ = get_pe_nep2(atoms.number_of_atoms, potential_nep2_, nullptr);
     find_lambda(step, atoms.number_of_atoms);

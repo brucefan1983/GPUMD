@@ -223,6 +223,7 @@ void Ensemble_Heat_Hybrid::initialize_run(
   c1_.resize(num_thermostats_);
   c2_.resize(num_thermostats_);
   local_states_.resize(num_thermostats_);
+  nhc_labels_.clear();
   energy_transferred_n.resize(num_thermostats_, 0.0);
 
   // Resize NHC arrays

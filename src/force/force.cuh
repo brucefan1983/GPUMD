@@ -92,7 +92,7 @@ public:
 
 private:
   MultiGPU* multigpu_ = nullptr;
-  std::vector<std::unique_ptr<Potential>> classical_;
+  std::vector<std::unique_ptr<Potential>> domain_potentials_;
   bool use_labels_ = false;
   bool all_local_rows_ = false;
   double neighbor_cutoff_ = 0.0;
@@ -142,13 +142,5 @@ private:
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial,
     gpuStream_t stream);
-  void compute_potentials(
-    const int number_of_atoms,
-    Box& box,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<int>& type,
-    const std::vector<Group>& group,
-    GPU_Vector<double>& potential_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom);
+  void compute_potentials(const Force_Input& input);
 };

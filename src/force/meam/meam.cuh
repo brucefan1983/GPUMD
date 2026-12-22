@@ -15,7 +15,7 @@
 
 #pragma once
 
-#include "force/classical.cuh"
+#include "force/potential.cuh"
 #include "meam_neighbors.cuh"
 #include "meam_parameters.cuh"
 
@@ -58,29 +58,19 @@ struct MEAM_Data {
   GPU_Vector<MeamEmbeddingGradient> gradients;
 };
 
-class MEAM : public Classical_Potential
+class MEAM : public Potential
 {
 public:
   MEAM(const char* filename, int number_of_types);
 
-  double partition_cutoff() const override { return meam_data_.candidate_radius; }
-
-  void compute(
-    const int n,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& energy,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
-  void compute_domain(
-    const Force_Domain& domain,
-    const Candidate_List& candidates,
-    const Classical_Context& context) override;
+  void compute(const Force_Input& input) override;
+  double domain_cutoff() const override { return meam_data_.candidate_radius; }
 
 private:
-  void compute_forces(const Force_Domain& domain, bool rebuilt);
+  void compute_forces(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const Force_Context& context) override;
+  void compute_from_neighbors(const Force_Domain& domain, bool rebuilt);
   MEAM_Data meam_data_;
 };

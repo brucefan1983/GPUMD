@@ -17,25 +17,59 @@
 #include "force/force_domain.cuh"
 #include "model/group.cuh"
 #include "utilities/gpu_vector.cuh"
+#include <memory>
+
+class NeighborManager;
+
+struct Force_Context {
+  const std::vector<Group>& group;
+  float temperature = 0.0f;
+  const int* global_id = nullptr;
+  bool rebuilt = false;
+};
+
+struct Force_Input {
+  int number_of_atoms;
+  Box& box;
+  const GPU_Vector<int>& type;
+  const GPU_Vector<double>& position;
+  GPU_Vector<double>& potential;
+  GPU_Vector<double>& force;
+  GPU_Vector<double>& virial;
+  const std::vector<Group>& group;
+  float temperature = 0.0f;
+
+  Force_Domain domain(gpuStream_t stream = nullptr) const
+  {
+    return make_force_domain(
+      number_of_atoms,
+      number_of_atoms,
+      number_of_atoms,
+      box,
+      type,
+      position,
+      potential,
+      force,
+      virial,
+      stream);
+  }
+};
 
 class Potential
 {
 public:
-  double rc;
-  Potential(void);
-  virtual ~Potential(void);
-  virtual double partition_cutoff() const { return rc; }
+  double rc = 0.0;
+  virtual ~Potential();
 
-  virtual void compute(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>& group,
-    const float temperature) = 0;
+  virtual void compute(const Force_Input& input);
+  virtual double domain_cutoff() const { return name_ ? rc : 0.0; }
+  virtual double partition_cutoff() const
+  {
+    const double cutoff = domain_cutoff();
+    return cutoff > 0.0 ? cutoff : rc;
+  }
+  void compute_domain(
+    const Force_Domain& domain, const Candidate_List& candidates, const Force_Context& context);
 
   virtual bool is_temperature_dependent() const { return false; }
 
@@ -59,4 +93,14 @@ public:
     const T* f12x,
     const T* f12y,
     const T* f12z);
+
+protected:
+  explicit Potential(const char* name = nullptr, bool check_skin = true);
+  virtual void compute_forces(
+    const Force_Domain& domain, const Candidate_List& candidates, const Force_Context& context);
+
+private:
+  const char* name_;
+  bool check_skin_;
+  std::unique_ptr<NeighborManager> neighbors_;
 };

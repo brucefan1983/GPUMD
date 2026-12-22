@@ -598,7 +598,7 @@ void OrientOrder::pre_run(
   qnarray_.resize(static_cast<size_t>(num_atoms_) * ncol_, 0.0);
   if (!multigpu_) {
     initialize_buffers(num_atoms_);
-    cells_.resize(num_atoms_);
+    sample_->prepare_cells(num_atoms_);
   }
 
   fid_ = fopen("orientorder.out", "a");
@@ -638,8 +638,7 @@ void OrientOrder::compute_order(
   const int n = position.size() / 3;
   const int BLOCK_SIZE = 64;
   int grid_size = (n - 1) / BLOCK_SIZE + 1;
-  find_neighbor(
-    n, rc_, box, position, cells.scan, cells.counts, cells.offsets, cells.contents, NN_, NL_);
+  cells.neighbors(n, rc_, box, position, NN_, NL_);
 
   if (mode_ == "nnn") {
     sort_neighbors<<<grid_size, BLOCK_SIZE>>>(
@@ -758,7 +757,7 @@ void OrientOrder::end_of_step(
       }
     }
   } else {
-    compute_order(box, cells_, atom.position_per_atom, qnarray_.data());
+    compute_order(box, sample_->cells(), atom.position_per_atom, qnarray_.data());
   }
 
   fprintf(fid_, "step = %d\n", step + 1);

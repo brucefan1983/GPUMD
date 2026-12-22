@@ -181,7 +181,6 @@ protected:
   MultiGPU* multigpu_ = nullptr;
   int partition_count() const { return multigpu_ ? multigpu_->number_of_partitions() : 1; }
 
-  void scale_positions_npt(Atom& atom, const double* factors);
   void scale_group(int label, double factor);
   std::vector<double> group_moments_;
   std::vector<GPU_Vector<double>> local_moments_;
@@ -207,6 +206,8 @@ protected:
 
   void velocity_verlet_v(const double time_step, const std::vector<Group>& group, Atom& atom);
   void velocity_verlet_x(const double time_step, const std::vector<Group>& group, Atom& atom);
+
+  void scale_positions_npt(Atom& atom, const double* factors);
 
   void scale_velocity_global(const double factor, Atom& atom);
 

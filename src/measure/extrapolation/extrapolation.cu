@@ -353,7 +353,7 @@ void Extrapolation::dump()
   if (multigpu_)
     atom->cpu_position_per_atom = sample_->get(*multigpu_, &Atom::position_per_atom);
   else
-    atom->position_per_atom.copy_to_host(atom->cpu_position_per_atom.data());
+    sample_->position.get(atom->position_per_atom, atom->cpu_position_per_atom);
 
   // line 1
   fprintf(f, "%d\n", num_atoms_total);

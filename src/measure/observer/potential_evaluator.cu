@@ -23,6 +23,7 @@ Major contributors:
 #include "force/force.cuh"
 #include "force/single_potential.cuh"
 #include "integrate/integrate.cuh"
+#include "measure/transport/reduction.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "multigpu/multigpu.cuh"
@@ -60,26 +61,6 @@ std::vector<std::unique_ptr<Potential>> load_observer_potentials(
   return potentials;
 }
 
-static __global__ void sum_virial_components(size_t n, const double* virial, double* sum)
-{
-  const int tid = threadIdx.x;
-  const size_t offset = blockIdx.x * n;
-  double value = 0.0;
-  for (size_t i = tid; i < n; i += blockDim.x)
-    value += virial[offset + i];
-
-  __shared__ double partial[1024];
-  partial[tid] = value;
-  __syncthreads();
-  for (int k = blockDim.x >> 1; k > 0; k >>= 1) {
-    if (tid < k)
-      partial[tid] += partial[tid + k];
-    __syncthreads();
-  }
-  if (tid == 0)
-    sum[blockIdx.x] = partial[0];
-}
-
 void Potential_Evaluator::resize(int number_of_atoms, MultiGPU* multigpu)
 {
   multigpu_ = multigpu;
@@ -98,14 +79,20 @@ void Potential_Evaluator::resize(int number_of_atoms, MultiGPU* multigpu)
   }
 }
 
-void Potential_Evaluator::prepare_positions(const Force& force, const Box& box, const Atom& atom)
+const GPU_Vector<double>&
+Potential_Evaluator::prepare_positions(const Force& force, const Box& box, const Atom& atom)
 {
-  if (!multigpu_)
-    force.apply_pbc(box, atom.position_per_atom, position_per_atom_);
+  return multigpu_ ? atom.position_per_atom
+                   : force.apply_pbc(box, atom.position_per_atom, position_per_atom_);
 }
 
 void Potential_Evaluator::compute(
-  Force& force, Potential& potential, Box& box, const Atom& atom, const std::vector<Group>& group)
+  Force& force,
+  Potential& potential,
+  Box& box,
+  const GPU_Vector<double>& positions,
+  const Atom& atom,
+  const std::vector<Group>& group)
 {
   const float temperature = static_cast<float>(force.get_temperature());
   if (multigpu_) {
@@ -114,14 +101,15 @@ void Potential_Evaluator::compute(
   }
   compute_single_potential(
     potential,
-    box,
-    position_per_atom_,
-    atom,
-    group,
-    potential_per_atom_,
-    force_per_atom_,
-    virial_per_atom_,
-    temperature);
+    {atom.number_of_atoms,
+     box,
+     atom.type,
+     positions,
+     potential_per_atom_,
+     force_per_atom_,
+     virial_per_atom_,
+     group,
+     temperature});
 }
 
 GPU_Vector<double>& Potential_Evaluator::get_force_per_atom(int p)
@@ -168,8 +156,7 @@ void Potential_Evaluator::sum_virial(double* total)
     if (!virial.size())
       continue;
     gpu_detail::Device_Guard guard(part ? part->device_id : 0, part != nullptr);
-    sum_virial_components<<<6, 1024>>>(virial.size() / 9, virial.data(), virial_sums_[p].data());
-    GPU_CHECK_KERNEL
+    sum_components(virial.size() / 9, 6, virial.data(), virial_sums_[p].data());
     double local[6];
     virial_sums_[p].copy_to_host(local);
     for (int d = 0; d < 6; ++d)

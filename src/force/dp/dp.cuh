@@ -31,16 +31,7 @@ class DP : public Potential
 public:
   DP(const char*, int);
   virtual ~DP(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
+  void compute(const Force_Input& input) override;
   void initialize_dp(const char* filename_dp);
 
 protected:
@@ -81,14 +72,7 @@ protected:
   GPU_Vector<double> dp_atom_energy_gpu_; // [nloc]
   GPU_Vector<double> dp_force_rowmajor_;  // [nloc * 3] row-major model force
   GPU_Vector<double> dp_atom_virial_gpu_; // [nloc * 9] row-major model virial
-  void compute_gpu_edges(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& potential_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom);
+  void compute_gpu_edges(const Force_Input& input);
 
   std::vector<double> dp_ene_all_;
   std::vector<double> dp_ene_atom_;

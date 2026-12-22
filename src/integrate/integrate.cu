@@ -230,6 +230,7 @@ void Integrate::compute1(
 {
   Ensemble& ensemble = *ensemble_;
   set_target_temperature(step, number_of_steps);
+
   if (step == 0) {
     ensemble.initialize_before_first_step(time_step, number_of_steps, group, box, atom, thermo);
   }
@@ -251,6 +252,7 @@ void Integrate::compute2(
 {
   Ensemble& ensemble = *ensemble_;
   set_target_temperature(step, number_of_steps);
+
   ensemble.compute2(time_step, step, number_of_steps, group, box, atom, thermo, force);
   if (
     (is_heat_ensemble(type_) && type_ != EnsembleType::HEAT_TTM) ||

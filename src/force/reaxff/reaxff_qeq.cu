@@ -94,9 +94,9 @@ template <typename real>
 __global__ void gpu_qeq_build_H_and_init(
   const DeviceParamsT<real> params,
   const int N,
-  const size_t candidate_stride,
   const Box box,
   const int hist_count,
+  const size_t neighbor_stride,
   const int* __restrict__ g_NN,
   const int* __restrict__ g_NL,
   const int* __restrict__ g_type,
@@ -140,7 +140,7 @@ __global__ void gpu_qeq_build_H_and_init(
 
     const int nn = g_NN[i];
     for (int m = 0; m < nn; ++m) {
-      const int j = g_NL[candidate_stride * m + i];
+      const int j = g_NL[m * neighbor_stride + i];
       real xij = static_cast<real>(r_ldg(&g_x[j]) - xi);
       real yij = static_cast<real>(r_ldg(&g_y[j]) - yi);
       real zij = static_cast<real>(r_ldg(&g_z[j]) - zi);
@@ -518,17 +518,18 @@ void ReaxFFEngine<real>::solve_qeq(
     gpu_detail::Device_Guard guard(scalars[k]->device_id(), devices != nullptr);
     const auto& local_type = devices ? devices->partition(k).local_type : *type;
     const auto& local_position = devices ? devices->partition(k).local_position : *position;
-    const auto& neighbors = devices ? devices->partition(k).neighbor_manager : e.neighbor_manager_;
+    const auto candidates = candidate_list(
+      devices ? devices->partition(k).neighbor_manager : e.neighbor_manager_, stride);
     CHECK(gpuMemset(scalars[k]->data(), 0, sizeof(double) * 24));
 
     gpu_qeq_build_H_and_init<real><<<grid[k], QEQ_BLOCK_SIZE>>>(
       e.d_params_,
       N,
-      neighbors.get_candidate_stride(),
       box,
       e.qeq_hist_count_,
-      neighbors.get_candidate_NN().data(),
-      neighbors.get_candidate_NL().data(),
+      candidates.stride,
+      candidates.NN,
+      candidates.NL,
       local_type.data(),
       local_position.data(),
       local_position.data() + stride,

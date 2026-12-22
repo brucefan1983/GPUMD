@@ -1,37 +1,138 @@
+/*
+    Copyright 2017 Zheyong Fan and GPUMD development team
+    This file is part of GPUMD.
+    GPUMD is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Lesser General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+    GPUMD is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Lesser General Public License for more details.
+    You should have received a copy of the GNU Lesser General Public License
+    along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+#include "force/neighbor.cuh"
+#include "measure/transport/reduction.cuh"
+#include "model/box.cuh"
 #include "multigpu/local_atoms.cuh"
 #include "sample.cuh"
+#include "utilities/error.cuh"
+#include <cmath>
+#include <limits>
+#include <string>
 
-static __global__ void gpu_sum(const int N, const double* g_data, double* g_data_sum)
+void Structure_Cells::checked_grid(
+  Box& box, double cutoff, int num_atoms, int num_bins[3], const char* name)
 {
-  int number_of_rounds = (N - 1) / 1024 + 1;
-  __shared__ double s_data[1024];
-  s_data[threadIdx.x] = 0.0;
-  for (int round = 0; round < number_of_rounds; ++round) {
-    int n = threadIdx.x + round * 1024;
-    if (n < N) {
-      s_data[threadIdx.x] += g_data[n + blockIdx.x * N];
-    }
+  constexpr long long MIN_CELL_LIMIT = 1LL << 24;
+  constexpr long long CELLS_PER_ATOM_LIMIT = 64;
+  if (box.is_small_box(cutoff)) {
+    PRINT_INPUT_ERROR((std::string() + "The box has a thickness <= 2 " + name +
+                       " radial cutoffs in a periodic direction.\n"
+                       "Please increase the box size or reduce the " +
+                       name + " cutoff.")
+                        .c_str());
   }
-  __syncthreads();
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (threadIdx.x < offset) {
-      s_data[threadIdx.x] += s_data[threadIdx.x + offset];
-    }
-    __syncthreads();
+
+  const double cell_width = 0.5 * cutoff;
+  if (!std::isfinite(1.0 / cell_width)) {
+    PRINT_INPUT_ERROR(
+      (std::string() + "The " + name + " search cutoff is too small for cell binning.").c_str());
   }
-  if (threadIdx.x == 0) {
-    g_data_sum[blockIdx.x] = s_data[0];
+
+  constexpr int max_bins = std::numeric_limits<int>::max();
+  const long long atom_limit = CELLS_PER_ATOM_LIMIT * (num_atoms > 0 ? num_atoms : 1);
+  const long long cell_limit = atom_limit > MIN_CELL_LIMIT ? atom_limit : MIN_CELL_LIMIT;
+  const int max_cells = cell_limit < max_bins ? static_cast<int>(cell_limit) : max_bins;
+  const int periodic[3] = {box.pbc_x, box.pbc_y, box.pbc_z};
+  const double volume = box.get_volume();
+  int num_cells = 1;
+  for (int d = 0; d < 3; ++d) {
+    if (!periodic[d]) {
+      continue;
+    }
+    const double bins = std::floor((volume / box.get_area(d)) / cell_width);
+    if (!(bins >= 1.0 && bins <= max_bins - 2) || static_cast<int>(bins) > max_cells / num_cells) {
+      PRINT_INPUT_ERROR((std::string() + "The " + name +
+                         " cell grid exceeds the supported number of bins.\n"
+                         "Please increase the " +
+                         name + " search cutoff.")
+                          .c_str());
+    }
+    num_cells *= static_cast<int>(bins);
+  }
+
+  box.get_num_bins(cell_width, num_bins);
+  if (!box.pbc_x) {
+    box.thickness_x = 0.0;
+  }
+  if (!box.pbc_y) {
+    box.thickness_y = 0.0;
+  }
+  if (!box.pbc_z) {
+    box.thickness_z = 0.0;
+  }
+}
+
+void Structure_Cells::build(
+  int n,
+  double width,
+  const int* bins,
+  Box& box,
+  const GPU_Vector<double>& position,
+  gpuStream_t stream)
+{
+  find_cell_list(n, width, bins, box, position, scan, counts, offsets, contents, nullptr, stream);
+}
+
+void Structure_Cells::neighbors(
+  int n,
+  double cutoff,
+  Box& box,
+  const GPU_Vector<double>& position,
+  GPU_Vector<int>& NN,
+  GPU_Vector<int>& NL)
+{
+  find_neighbor(n, cutoff, box, position, scan, counts, offsets, contents, NN, NL);
+}
+
+void Measure_Sample::prepare_cells(int n)
+{
+  if (!cells_) {
+    cells_ = std::make_unique<Structure_Cells>();
+    cells_->counts.resize(n);
+    cells_->offsets.resize(n);
+    cells_->contents.resize(n);
   }
 }
 
 void Measure_Sample::begin()
 {
-  virial_ready_ = false;
+  invalidate_forces();
+  position.begin();
+  velocity.begin();
+  spin.begin();
+  mforce.begin();
+  spin_velocity.begin();
+  potential.begin();
+  unwrapped.begin();
   structure_ready_ = false;
   for (auto& field : fields_)
     field.valid = false;
   for (auto& part : parts_)
     part.cutoff = -1;
+}
+
+void Measure_Sample::invalidate_forces()
+{
+  virial_ready_ = 0;
+  force.begin();
+  atom_virial.begin();
+  for (auto& field : fields_)
+    if (field.number == &Atom::force_per_atom || field.number == &Atom::virial_per_atom)
+      field.valid = false;
 }
 
 void Measure_Sample::prepare_virial(MultiGPU* gpu, int components)
@@ -46,10 +147,14 @@ void Measure_Sample::prepare_virial(MultiGPU* gpu, int components)
   }
 }
 
-const std::vector<double>& Measure_Sample::virial(MultiGPU* gpu, GPU_Vector<double>& data)
+const std::vector<double>&
+Measure_Sample::virial(MultiGPU* gpu, GPU_Vector<double>& data, size_t components)
 {
-  if (virial_ready_)
+  if (gpu)
+    components = total_.size();
+  if (virial_ready_ >= components)
     return total_;
+  const size_t count = components - virial_ready_;
   for (size_t p = 0; p < partial_.size(); ++p) {
     auto& local = gpu ? gpu->local_atom(p).virial_per_atom : data;
     const int n = gpu ? gpu->local_atom(p).number_of_atoms : local.size() / 9;
@@ -57,14 +162,13 @@ const std::vector<double>& Measure_Sample::virial(MultiGPU* gpu, GPU_Vector<doub
       continue;
     gpu_detail::Device_Guard guard(gpu ? gpu->device_id(p) : 0, gpu != nullptr);
     const auto stream = gpu ? gpu->stream(p) : nullptr;
-    gpu_sum<<<total_.size(), 1024, 0, stream>>>(n, local.data(), partial_[p].data());
-    GPU_CHECK_KERNEL
+    sum_components(n, count, local.data() + virial_ready_ * n, partial_[p].data(), 1, stream);
   }
   if (gpu)
     gpu->reduce_sum(partial_.data(), total_.data(), total_.size());
   else
-    partial_[0].copy_to_host(total_.data());
-  virial_ready_ = true;
+    partial_[0].copy_to_host(total_.data() + virial_ready_, count);
+  virial_ready_ = components;
   return total_;
 }
 
@@ -247,4 +351,17 @@ Measure_Sample::structure(MultiGPU& gpu, const Atom& atom, const Box& box, doubl
     part.cutoff = cutoff;
   }
   return part;
+}
+
+const std::vector<double>&
+Sample_Field::get(GPU_Vector<double>& source, std::vector<double>& host, bool enabled)
+{
+  if (
+    enabled && (host_ != host.data() || source_ != source.data() || host.size() != source.size())) {
+    host.resize(source.size());
+    source.copy_to_host(host.data());
+    source_ = source.data();
+    host_ = host.data();
+  }
+  return host;
 }

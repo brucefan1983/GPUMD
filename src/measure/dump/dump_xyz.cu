@@ -203,44 +203,21 @@ void Dump_XYZ::pre_run(
     PRINT_INPUT_ERROR("dump_xyz spin_velocity requires TSPIN or spin_vel:R:3 in model.xyz.");
   }
 
-  if (multigpu_)
-    return;
-  if (quantities_.has_force_) {
-    cpu_force_per_atom_.resize(atom.number_of_atoms * 3);
-  }
-  if (has_spin_) {
-    cpu_spin_per_atom_.resize(atom.number_of_atoms * 3);
-  }
-  if (has_mforce_) {
-    cpu_mforce_per_atom_.resize(atom.number_of_atoms * 3);
-  }
-  if (has_spin_velocity_) {
-    cpu_spin_velocity_per_atom_.resize(atom.number_of_atoms * 3);
-  }
-
-  if (quantities_.has_potential_) {
-    cpu_potential_per_atom_.resize(atom.number_of_atoms);
-  }
-  if (use_unwrapped_position_ || quantities_.has_unwrapped_position_) {
-    cpu_unwrapped_position_.resize(atom.number_of_atoms * 3);
-  }
-  if (quantities_.has_virial_) {
-    cpu_virial_per_atom_.resize(atom.number_of_atoms * 9);
-  }
-  if (quantities_.has_bec_) {
+  if (!multigpu_ && quantities_.has_bec_) {
     cpu_bec_.resize(atom.number_of_atoms * 9);
   }
 }
 
 const std::vector<double>& Dump_XYZ::read_quantity(
-  Atom& atom, GPU_Vector<double> Atom::* quantity, std::vector<double>& data, bool enabled)
+  Atom& atom,
+  GPU_Vector<double> Atom::* quantity,
+  Sample_Field& field,
+  bool enabled,
+  std::vector<double>* host)
 {
-  if (enabled) {
-    if (multigpu_)
-      return sample_->get(*multigpu_, quantity, grouping_method_, group_id_);
-    (atom.*quantity).copy_to_host(data.data());
-  }
-  return data;
+  if (enabled && multigpu_)
+    return sample_->get(*multigpu_, quantity, grouping_method_, group_id_);
+  return host ? field.get(atom.*quantity, *host, enabled) : field.get(atom.*quantity, enabled);
 }
 
 void Dump_XYZ::print_tensor(const char* name, const double* tensor)
@@ -407,25 +384,37 @@ void Dump_XYZ::end_of_step(
                       ? sample_->get(*multigpu_, &Atom::model_bec, grouping_method_, group_id_)
                       : cpu_bec_;
   const auto& position = read_quantity(
-    atom, &Atom::position_per_atom, atom.cpu_position_per_atom, !use_unwrapped_position_);
+    atom,
+    &Atom::position_per_atom,
+    sample_->position,
+    !use_unwrapped_position_,
+    &atom.cpu_position_per_atom);
   const auto& velocity = read_quantity(
-    atom, &Atom::velocity_per_atom, atom.cpu_velocity_per_atom, quantities_.has_velocity_);
+    atom,
+    &Atom::velocity_per_atom,
+    sample_->velocity,
+    quantities_.has_velocity_,
+    &atom.cpu_velocity_per_atom);
   const auto& forces =
-    read_quantity(atom, &Atom::force_per_atom, cpu_force_per_atom_, quantities_.has_force_);
-  const auto& spin = read_quantity(atom, &Atom::spin_per_atom, cpu_spin_per_atom_, has_spin_);
-  const auto& mforce =
-    read_quantity(atom, &Atom::mforce_per_atom, cpu_mforce_per_atom_, has_mforce_);
+    read_quantity(atom, &Atom::force_per_atom, sample_->force, quantities_.has_force_);
+  const auto& spin =
+    read_quantity(atom, &Atom::spin_per_atom, sample_->spin, has_spin_, &atom.cpu_spin_per_atom);
+  const auto& mforce = read_quantity(atom, &Atom::mforce_per_atom, sample_->mforce, has_mforce_);
   const auto& spin_velocity = read_quantity(
-    atom, &Atom::spin_velocity_per_atom, cpu_spin_velocity_per_atom_, has_spin_velocity_);
-  const auto& potential = read_quantity(
-    atom, &Atom::potential_per_atom, cpu_potential_per_atom_, quantities_.has_potential_);
+    atom,
+    &Atom::spin_velocity_per_atom,
+    sample_->spin_velocity,
+    has_spin_velocity_,
+    &atom.cpu_spin_velocity_per_atom);
+  const auto& potential =
+    read_quantity(atom, &Atom::potential_per_atom, sample_->potential, quantities_.has_potential_);
   const auto& unwrapped = read_quantity(
     atom,
     &Atom::unwrapped_position,
-    cpu_unwrapped_position_,
+    sample_->unwrapped,
     use_unwrapped_position_ || quantities_.has_unwrapped_position_);
   const auto& virial =
-    read_quantity(atom, &Atom::virial_per_atom, cpu_virial_per_atom_, quantities_.has_virial_);
+    read_quantity(atom, &Atom::virial_per_atom, sample_->atom_virial, quantities_.has_virial_);
 
   if (separated_) {
     std::string filename = filename_ + std::to_string(step + 1);

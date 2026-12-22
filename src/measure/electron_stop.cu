@@ -23,6 +23,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "electron_stop.cuh"
+#include "measure/transport/reduction.cuh"
 #include "model/atom.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -80,37 +81,6 @@ static void __global__ find_stopping_force(
   }
 }
 
-static __global__ void find_stopping_force_sum(int num_atoms, const double* g_force, double* g_sum)
-{
-  //<<<3, 1024>>>
-  int tid = threadIdx.x;
-  int bid = blockIdx.x;
-  int number_of_batches = (num_atoms - 1) / 1024 + 1;
-  __shared__ double s_f[1024];
-  double f = 0.0;
-
-  for (int batch = 0; batch < number_of_batches; ++batch) {
-    int n = tid + batch * 1024;
-    if (n < num_atoms) {
-      f += g_force[n + bid * num_atoms];
-    }
-  }
-
-  s_f[tid] = f;
-  __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_f[tid] += s_f[tid + offset];
-    }
-    __syncthreads();
-  }
-
-  if (tid == 0) {
-    g_sum[bid] = s_f[0];
-  }
-}
-
 static void __global__ apply_electron_stopping(
   const int num_atoms,
   const double* g_stopping_force,
@@ -124,38 +94,6 @@ static void __global__ apply_electron_stopping(
       g_force[d * num_atoms + i] +=
         g_stopping_force[d * num_atoms + i] - static_cast<float>(g_sum[d] / total_atoms);
     }
-  }
-}
-
-static __global__ void find_power_loss(int num_atoms, const double* g_power_loss, double* g_sum)
-{
-  //<<<1, 1024>>>
-  int tid = threadIdx.x;
-  int block_size = blockDim.x;
-
-  int number_of_batches = (num_atoms + block_size - 1) / block_size;
-  __shared__ double s_f[1024];
-  double f = 0.0;
-
-  for (int batch = 0; batch < number_of_batches; ++batch) {
-    int idx = tid + batch * block_size;
-    if (idx < num_atoms) {
-      f += g_power_loss[idx];
-    }
-  }
-
-  s_f[tid] = f;
-  __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_f[tid] += s_f[tid + offset];
-    }
-    __syncthreads();
-  }
-
-  if (tid == 0) {
-    g_sum[0] = s_f[0];
   }
 }
 
@@ -186,8 +124,7 @@ void Electron_Stop::compute_stopping_force(
     work.force.data(),
     work.loss.data());
   GPU_CHECK_KERNEL
-  find_stopping_force_sum<<<3, 1024, 0, stream>>>(n, work.force.data(), work.sum.data());
-  GPU_CHECK_KERNEL
+  sum_components(n, 3, work.force.data(), work.sum.data(), 1, stream);
 }
 
 void Electron_Stop::apply_stopping_force(const double time_step, Atom& atom)
@@ -234,8 +171,7 @@ void Electron_Stop::accumulate_stopping_loss(Atom& atom)
     if (!n)
       continue;
     auto& work = work_[local.index];
-    find_power_loss<<<1, 1024, 0, local.stream>>>(n, work.loss.data(), work.sum.data());
-    GPU_CHECK_KERNEL
+    sum_components(n, 1, work.loss.data(), work.sum.data(), 1, local.stream);
     double power_loss_host;
     work.sum.copy_to_host_async(&power_loss_host, 1, local.stream);
     CHECK(gpuStreamSynchronize(local.stream));

@@ -19,7 +19,8 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #pragma once
-#include "force/classical.cuh"
+#include "force/neighbor.cuh"
+#include "force/potential.cuh"
 
 constexpr int MAX_TYPE_ILP_NEP = 7;
 constexpr int MAX_ILP_NEIGHBOR_CBN = 3;
@@ -57,8 +58,8 @@ struct ILP_Data {
   void set_cutoffs(int i, int j, double normal_rc, double inter_rc, double& rc);
   void initialize(int n, int normal_capacity, double rc, double intra_rc);
   void resize_inter(int slots);
-  template <class Parameters, class... Extra>
-  void compute_interlayer(const Force_Domain& domain, const Parameters& parameters, Extra... extra)
+  template <typename Parameters>
+  void compute_interlayer(const Force_Domain& domain, const Parameters& parameters)
   {
     const int n = domain.num_owned;
     gpu_find_force<<<(domain.num_centers - 1) / 128 + 1, 128, 0, domain.stream>>>(
@@ -84,8 +85,7 @@ struct ILP_Data {
       f12z.data(),
       f12x_ilp_neigh.data(),
       f12y_ilp_neigh.data(),
-      f12z_ilp_neigh.data(),
-      extra...);
+      f12z_ilp_neigh.data());
     GPU_CHECK_KERNEL
     reduce_forces(domain);
   }

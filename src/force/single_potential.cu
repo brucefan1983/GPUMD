@@ -150,34 +150,12 @@ void compute_partitioned_nep(
   }
 }
 
-void compute_single_potential(
-  Potential& potential,
-  Box& box,
-  const GPU_Vector<double>& position_per_atom,
-  const Atom& atom,
-  const std::vector<Group>& group,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const float temperature)
+void compute_single_potential(Potential& potential, Force_Input input)
 {
-  const int number_of_atoms = atom.number_of_atoms;
   check_force_array_sizes(
-    number_of_atoms,
-    atom.type,
-    position_per_atom,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom);
-  clear_force_properties(number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
-  potential.compute(
-    number_of_atoms,
-    box,
-    atom.type,
-    position_per_atom,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom,
-    group,
-    potential.is_temperature_dependent() ? temperature : 0.0f);
+    input.number_of_atoms, input.type, input.position, input.potential, input.force, input.virial);
+  clear_force_properties(input.number_of_atoms, input.potential, input.force, input.virial);
+  if (!potential.is_temperature_dependent())
+    input.temperature = 0.0f;
+  potential.compute(input);
 }

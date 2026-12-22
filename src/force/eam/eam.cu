@@ -28,8 +28,7 @@ Major contributors:
 #include <cstring>
 #define BLOCK_SIZE_FORCE 64
 
-EAM::EAM(FILE* fid, char* name, int num_types, const int number_of_atoms)
-  : Short_Range_Potential("EAM")
+EAM::EAM(FILE* fid, char* name, int num_types, const int number_of_atoms) : Potential("EAM")
 {
   if (strcmp(name, "eam_zhou_2004") == 0) {
     initialize_eam2004zhou(fid, num_types);
@@ -43,7 +42,6 @@ EAM::EAM(FILE* fid, char* name, int num_types, const int number_of_atoms)
 
   eam_data_.Fp.resize(number_of_atoms);
   eam_data_.NN.resize(number_of_atoms);
-  neighbor_manager_.initialize_auto(rc, number_of_atoms);
 }
 
 void EAM::initialize_eam2004zhou(FILE* fid, int num_types)
@@ -523,7 +521,8 @@ void EAM::compute_model(const Force_Domain& domain, const Candidate_List& candid
   GPU_CHECK_KERNEL
 }
 
-void EAM::compute_forces(const Force_Domain& domain, const Candidate_List& candidates)
+void EAM::compute_forces(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
 {
   const size_t centers = domain.num_centers;
   if (eam_data_.NN.size() != centers) {

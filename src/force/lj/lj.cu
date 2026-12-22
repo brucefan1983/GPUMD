@@ -28,7 +28,7 @@ Major contributors:
 // best block size here: 128
 #define BLOCK_SIZE_FORCE 128
 
-LJ::LJ(FILE* fid, int num_types, int num_atoms) : Short_Range_Potential("LJ")
+LJ::LJ(FILE* fid, int num_types) : Potential("LJ")
 {
   printf("Use %d-element LJ potential with elements:\n", num_types);
   if (!(num_types >= 1 && num_types <= MAX_TYPE)) {
@@ -56,8 +56,6 @@ LJ::LJ(FILE* fid, int num_types, int num_atoms) : Short_Range_Potential("LJ")
         rc = cutoff;
     }
   }
-
-  neighbor_manager_.initialize_auto(rc, num_atoms);
 }
 
 LJ::~LJ() = default;
@@ -175,7 +173,8 @@ static __global__ void gpu_find_force(
 }
 
 // Find force and related quantities for pair potentials (A wrapper)
-void LJ::compute_forces(const Force_Domain& domain, const Candidate_List& candidates)
+void LJ::compute_forces(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
 {
   const int grid_size = (domain.num_owned - 1) / BLOCK_SIZE_FORCE + 1;
   const size_t stride = domain.position_stride;

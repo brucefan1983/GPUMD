@@ -39,6 +39,17 @@ struct Candidate_List {
   size_t max_neighbors;
 };
 
+inline bool valid_force_domain(const Force_Domain& domain, const Candidate_List& candidates)
+{
+  return domain.num_owned >= 0 && domain.num_owned <= domain.num_centers &&
+         domain.num_centers <= domain.num_local &&
+         static_cast<size_t>(domain.num_local) <= domain.position_stride &&
+         candidates.num_rows >= domain.num_centers && candidates.num_rows <= domain.num_local &&
+         candidates.stride >= static_cast<size_t>(candidates.num_rows) && domain.type &&
+         domain.position && domain.potential && domain.force && domain.virial && candidates.NN &&
+         candidates.NL && candidates.max_neighbors > 0;
+}
+
 inline Force_Domain make_force_domain(
   int num_owned,
   int num_centers,

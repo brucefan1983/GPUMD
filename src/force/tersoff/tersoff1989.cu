@@ -31,7 +31,7 @@ Major contributors:
 #define BLOCK_SIZE_FORCE 64 // 128 is also good
 
 Tersoff1989::Tersoff1989(FILE* fid, int num_of_types, const int num_atoms)
-  : Short_Range_Potential("Tersoff1989")
+  : Potential("Tersoff1989")
 {
   printf("Use Tersoff-1989 (%d-element) potential with element(s):", num_of_types);
 
@@ -141,7 +141,6 @@ Tersoff1989::Tersoff1989(FILE* fid, int num_of_types, const int num_atoms)
     rc = (ters0_.r2 > ters1_.r2) ? ters0_.r2 : ters1_.r2;
   }
 
-  neighbor_manager_.initialize_auto(rc, num_atoms);
   workspace_.NN.resize(num_atoms);
 }
 
@@ -498,7 +497,8 @@ static __global__ void find_force_tersoff_step2(
 }
 
 // Wrapper of force evaluation for the Tersoff potential
-void Tersoff1989::compute_forces(const Force_Domain& domain, const Candidate_List& candidates)
+void Tersoff1989::compute_forces(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
 {
   const size_t centers = domain.num_centers;
   const size_t stride = domain.position_stride;

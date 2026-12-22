@@ -97,7 +97,6 @@ private:
   GPU_Vector<double> rc_max_j_gpu_;
   GPU_Vector<double> rc_min_k_gpu_;
   GPU_Vector<double> rc_max_k_gpu_;
-  Structure_Cells cells_;
   GPU_Vector<int> NN_;
   GPU_Vector<int> NL_;
 };

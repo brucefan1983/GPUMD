@@ -35,43 +35,6 @@ Major contributors:
 #include <unordered_map>
 #include <utility>
 
-struct Molecular::Workspace {
-  GPU_Vector<float> charges_, coulomb_weights_, charge_derivative_;
-  GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count_, cell_sum_, cell_contents_;
-  int num_types_;
-  GPU_Vector<int> types_;
-  GPU_Vector<float> c6_, c12_;
-  GPU_Vector<int> offsets_, partners_;
-  GPU_Vector<float> lj_weights_;
-  GPU_Vector<int> bond_offsets_, bond_partners_, bond_types_;
-  GPU_Vector<float> bond_k_, bond_r0_;
-  GPU_Vector<MolecularDihedral> dihedrals_;
-  GPU_Vector<MolecularDihedralType> dihedral_types_;
-  GPU_Vector<int> dihedral_offsets_, dihedral_indices_;
-  GPU_Vector<MolecularDihedral> impropers_;
-  GPU_Vector<MolecularImproperType> improper_types_;
-  GPU_Vector<int> improper_offsets_, improper_indices_;
-  GPU_Vector<MolecularAngle> angles_;
-  GPU_Vector<int> angle_offsets_, angle_indices_;
-  GPU_Vector<float> angle_k_, angle_theta0_, angle_pi_minus_theta0_;
-  int owned_ = 0;
-  std::vector<int> ids_;
-
-  void upload(const MolecularInput& input, const MolecularInput& local);
-  void
-  update(const MolecularInput& input, int owned, GPU_Vector<int>& ids, std::vector<int>& index);
-  void compute(
-    Molecular& model,
-    const int* ids,
-    const NeighborManager* neighbors,
-    Box& box,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
-};
-
 template <typename T>
 static void copy_to_gpu(const std::vector<T>& source, GPU_Vector<T>& target)
 {
@@ -1089,23 +1052,23 @@ int get_cell_stencil(const Box& box, const double cutoff, const int num_atoms, i
 }
 } // namespace
 
-void Molecular::compute(
-  const int N,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  GPU_Vector<double>& potential,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial,
-  const std::vector<Group>&,
-  const float)
+void Molecular::compute(const Force_Input& input)
 {
   if (
-    N != num_atoms_ || type.size() != static_cast<size_t>(N) ||
-    position.size() != 3 * type.size()) {
+    input.number_of_atoms != num_atoms_ || input.type.size() != static_cast<size_t>(num_atoms_) ||
+    input.position.size() != 3 * input.type.size()) {
     PRINT_INPUT_ERROR("The atom count must match the fixed molecular topology.");
   }
-  work_[0].compute(*this, nullptr, nullptr, box, position, potential, force, virial);
+  const auto domain = input.domain();
+  auto& work = work_[0];
+  work.compute_pairs(domain, *this);
+  if (work.charges_.size()) {
+    if (pppm_)
+      pppm_->find_force(domain, work.charges_, work.charge_derivative_);
+    else
+      ewald_.find_force(domain, work.charges_, work.charge_derivative_);
+  }
+  work.compute_bonded(domain);
 }
 
 bool Molecular::use_neighbor_list(const Box& box) const
@@ -1129,15 +1092,12 @@ void Molecular::compute_partitions(MultiGPU& devices, Box& box, bool rebuilt, bo
     auto& work = work_[p];
     if (rebuilt)
       work.update(*input_, n, part.local_id, index_);
-    work.compute(
-      *this,
-      part.local_id.data(),
-      use_neighbors ? &part.neighbor_manager : nullptr,
-      box,
-      part.local_position,
-      atom.potential_per_atom,
-      atom.force_per_atom,
-      atom.virial_per_atom);
+    auto domain = part.force_domain(box);
+    domain.stream = nullptr;
+    const auto candidates =
+      use_neighbors ? candidate_list(part.neighbor_manager, part.num_centers) : Candidate_List{};
+    work.compute_pairs(domain, *this, part.local_id.data(), candidates);
+    work.compute_bonded(domain);
     atoms[p] = {
       n,
       atom.charge.data(),
@@ -1159,38 +1119,46 @@ void Molecular::compute_partitions(MultiGPU& devices, Box& box, bool rebuilt, bo
   }
 }
 
-void Molecular::Workspace::compute(
-  Molecular& model,
+void Molecular::Workspace::compute_pairs(
+  const Force_Domain& domain,
+  const Molecular& model,
   const int* ids,
-  const NeighborManager* neighbors,
-  Box& box,
-  const GPU_Vector<double>& position,
-  GPU_Vector<double>& potential,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial)
+  const Candidate_List& candidates)
 {
-  const int N = static_cast<int>(types_.size());
   const double rc = model.rc;
+  const int N = domain.num_local;
+  const Box& box = domain.box;
   int bins[3] = {};
-  const int stencil = get_cell_stencil(box, rc, model.num_atoms_, neighbors ? nullptr : bins);
+  const int stencil = get_cell_stencil(box, rc, model.num_atoms_, candidates.NN ? nullptr : bins);
   Box grid = box;
-  if (!neighbors) {
+  if (!candidates.NN) {
     grid.thickness_x = bins[0];
     grid.thickness_y = bins[1];
     grid.thickness_z = bins[2];
     find_cell_list(
-      N, 1.0, bins, grid, position, cell_scan_, cell_count_, cell_sum_, cell_contents_);
+      N,
+      domain.position_stride,
+      1.0,
+      bins,
+      grid,
+      domain.position,
+      cell_scan_,
+      cell_count_,
+      cell_sum_,
+      cell_contents_,
+      nullptr,
+      domain.stream);
   }
   const int block_size = 128;
-  const int grid_size = (owned_ - 1) / block_size + 1;
-  find_force<<<grid_size, block_size>>>(
+  const int grid_size = (domain.num_owned - 1) / block_size + 1;
+  find_force<<<grid_size, block_size, 0, domain.stream>>>(
     grid,
-    N,
-    owned_,
+    domain.position_stride,
+    domain.num_owned,
     ids,
-    neighbors ? neighbors->get_candidate_NN().data() : nullptr,
-    neighbors ? neighbors->get_candidate_NL().data() : nullptr,
-    neighbors ? neighbors->get_candidate_stride() : 0,
+    candidates.NN,
+    candidates.NL,
+    candidates.stride,
     bins[0],
     bins[1],
     bins[2],
@@ -1209,80 +1177,80 @@ void Molecular::Workspace::compute(
     charges_.size() ? charges_.data() : nullptr,
     coulomb_weights_.size() ? coulomb_weights_.data() : nullptr,
     model.alpha_,
-    position.data(),
-    potential.data(),
-    force.data(),
-    virial.data());
+    domain.position,
+    domain.potential,
+    domain.force,
+    domain.virial);
   GPU_CHECK_KERNEL
-  if (!ids && charges_.size()) {
-    const auto domain =
-      make_force_domain(N, N, N, box, types_, position, potential, force, virial, nullptr);
-    if (model.pppm_)
-      model.pppm_->find_force(domain, charges_, charge_derivative_);
-    else
-      model.ewald_.find_force(domain, charges_, charge_derivative_);
-  }
+}
+
+void Molecular::Workspace::compute_bonded(const Force_Domain& domain)
+{
+  const size_t N = domain.position_stride;
+  const Box& box = domain.box;
+  const int block_size = 128;
+  const int grid_size = (domain.num_owned - 1) / block_size + 1;
   if (bond_partners_.size() > 0) {
-    find_bond_force<<<grid_size, block_size>>>(
+    find_bond_force<<<grid_size, block_size, 0, domain.stream>>>(
       box,
       N,
-      owned_,
+      domain.num_owned,
       bond_offsets_.data(),
       bond_partners_.data(),
       bond_types_.data(),
       bond_k_.data(),
       bond_r0_.data(),
-      position.data(),
-      potential.data(),
-      force.data(),
-      virial.data());
+      domain.position,
+      domain.potential,
+      domain.force,
+      domain.virial);
     GPU_CHECK_KERNEL
   }
   if (angles_.size() > 0) {
-    find_angle_force<<<grid_size, block_size>>>(
+    find_angle_force<<<grid_size, block_size, 0, domain.stream>>>(
       box,
       N,
-      owned_,
+      domain.num_owned,
       angles_.data(),
       angle_offsets_.data(),
       angle_indices_.data(),
       angle_k_.data(),
       angle_theta0_.data(),
       angle_pi_minus_theta0_.data(),
-      position.data(),
-      potential.data(),
-      force.data(),
-      virial.data());
+      domain.position,
+      domain.potential,
+      domain.force,
+      domain.virial);
     GPU_CHECK_KERNEL
   }
   if (dihedrals_.size() > 0) {
-    find_dihedral_force<<<grid_size, block_size>>>(
+    find_dihedral_force<<<grid_size, block_size, 0, domain.stream>>>(
       box,
       N,
-      owned_,
+      domain.num_owned,
       dihedrals_.data(),
       dihedral_types_.data(),
       dihedral_offsets_.data(),
       dihedral_indices_.data(),
-      position.data(),
-      potential.data(),
-      force.data(),
-      virial.data());
+      domain.position,
+      domain.potential,
+      domain.force,
+      domain.virial);
     GPU_CHECK_KERNEL
   }
   if (impropers_.size() > 0) {
-    find_dihedral_force<<<grid_size, block_size>>>(
+    find_dihedral_force<<<grid_size, block_size, 0, domain.stream>>>(
       box,
       N,
-      owned_,
+      domain.num_owned,
       impropers_.data(),
       improper_types_.data(),
       improper_offsets_.data(),
       improper_indices_.data(),
-      position.data(),
-      potential.data(),
-      force.data(),
-      virial.data());
+      domain.position,
+      domain.potential,
+      domain.force,
+      domain.virial);
     GPU_CHECK_KERNEL
   }
 }

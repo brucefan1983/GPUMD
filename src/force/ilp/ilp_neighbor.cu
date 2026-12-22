@@ -589,7 +589,7 @@ void ILP_NEP::update_neighbors(
     reinterpret_cast<const float*>(h_parambs_),
     int(type_map_cpu_.size() / num_nep_),
     nep_group != layers.layer,
-    distributed_,
+    layers.global_id != nullptr,
     domain.num_owned,
     nep_data_.NN_radial.data(),
     nep_data_.NL_radial.data(),

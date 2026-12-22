@@ -20,14 +20,7 @@ Major contributors:
   Paul Erhart: Corrected potential dispatch for observer calculations.
 ------------------------------------------------------------------------------*/
 
-#ifdef USE_DEEPMD
-#include "force/dp/dp.cuh"
-#endif
-#ifdef USE_NNAP
-#include "force/nnap/nnap.cuh"
-#endif
 #include "force.cuh"
-#include "force/classical.cuh"
 #include "force/eam/adp.cuh"
 #include "force/eam/eam.cuh"
 #include "force/eam/eam_alloy.cuh"
@@ -121,22 +114,6 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
       fid_potential, num_types, atom.number_of_atoms, box, multigpu_ != nullptr);
     fcp_ = fcp.get();
     return fcp;
-#ifdef USE_DEEPMD
-  } else if (strcmp(potential_name, "dp") == 0) {
-    if (num_param != 3) {
-      PRINT_INPUT_ERROR("The potential command should contain two parameters, the setting file and "
-                        "the DP potential file.\n");
-    }
-    potential.reset(new DP(tokens[2].c_str(), number_of_atoms));
-#endif
-#ifdef USE_NNAP
-  } else if (strcmp(potential_name, "nnap") == 0 || strcmp(potential_name, "nnap_zbl") == 0) {
-    if (num_param != 3) {
-      PRINT_INPUT_ERROR("The potential command should contain two parameters, the setting file and "
-                        "the NNAP potential file.\n");
-    }
-    potential.reset(new NNAP(tokens[1].c_str(), tokens[2].c_str(), number_of_atoms));
-#endif
   } else if (strcmp(potential_name, "molecular") == 0) {
     if (num_param != 3) {
       PRINT_INPUT_ERROR("The molecular potential requires a force-field file and a topology file.");
@@ -146,7 +123,7 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
     molecular_ = molecular.get();
     return molecular;
   } else if (strcmp(potential_name, "lj") == 0) {
-    potential.reset(new LJ(fid_potential, num_types, number_of_atoms));
+    potential.reset(new LJ(fid_potential, num_types));
   } else if (strcmp(potential_name, "reaxff") == 0) {
     if (num_param != 2) {
       PRINT_INPUT_ERROR("ReaxFF requires exactly one potential file.\n");
@@ -161,8 +138,7 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
       PRINT_INPUT_ERROR("potential should contain an ILP potential file and a NEP map file.\n");
     }
     FILE* fid_nep_map = my_fopen(tokens[2].c_str(), "r");
-    potential.reset(
-      new ILP_NEP(fid_potential, fid_nep_map, num_types, number_of_atoms, multigpu_ != nullptr));
+    potential.reset(new ILP_NEP(fid_potential, fid_nep_map, num_types, number_of_atoms));
     fclose(fid_nep_map);
   } else if (strcmp(potential_name, "tersoff_ilp") == 0) {
     if (num_param != 3) {
@@ -180,7 +156,7 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
     potential.reset(new ILP_TMD_SW(fid_potential, fid_sw, num_types, number_of_atoms));
     fclose(fid_sw);
   } else {
-    PRINT_INPUT_ERROR("illegal potential model.\n");
+    return create_external_potential(potential_name, tokens, number_of_atoms);
   }
 
   return potential;
@@ -249,12 +225,12 @@ void Force::parse_potential(
           PRINT_INPUT_ERROR("Cannot restore potential file position.");
         auto local = create_non_nep_potential(
           tokens, fid_potential, potential_name, num_types, box, atom, run_input);
-        if (!dynamic_cast<Classical_Potential*>(local.get()))
+        if (!(local->domain_cutoff() > 0.0))
           PRINT_INPUT_ERROR("Unsupported partitioned potential.");
         if (p == 0)
           potential = std::move(local);
         else
-          classical_.push_back(std::move(local));
+          domain_potentials_.push_back(std::move(local));
       }
     }
     fclose(fid_potential);
@@ -463,31 +439,13 @@ const GPU_Vector<double>& Force::apply_pbc(
   return wrapped_position;
 }
 
-void Force::compute_potentials(
-  const int number_of_atoms,
-  Box& box,
-  GPU_Vector<double>& position_per_atom,
-  GPU_Vector<int>& type,
-  const std::vector<Group>& group,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+void Force::compute_potentials(const Force_Input& input)
 {
   for (auto& potential : potentials_) {
-    potential->compute(
-      number_of_atoms,
-      box,
-      type,
-      position_per_atom,
-      potential_per_atom,
-      force_per_atom,
-      virial_per_atom,
-      group,
-      temperature_);
+    potential->compute(input);
   }
   if (potential_mode_ == PotentialMode::Average) {
-    average_properties(
-      number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom, nullptr);
+    average_properties(input.number_of_atoms, input.potential, input.force, input.virial, nullptr);
   }
 }
 
@@ -513,14 +471,15 @@ void Force::compute(
     virial_per_atom,
     position_image);
   compute_potentials(
-    number_of_atoms,
-    box,
-    position_per_atom,
-    type,
-    group,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom);
+    {number_of_atoms,
+     box,
+     type,
+     position_per_atom,
+     potential_per_atom,
+     force_per_atom,
+     virial_per_atom,
+     group,
+     static_cast<float>(temperature_)});
 }
 
 void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)

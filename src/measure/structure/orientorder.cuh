@@ -90,7 +90,6 @@ private:
   GPU_Vector<double> cglist_gpu_;
   GPU_Vector<double> qnarray_gpu_;
 
-  Structure_Cells cells_;
   GPU_Vector<int> NN_;
   GPU_Vector<int> NL_;
   GPU_Vector<double> NLD_; // Neighbor distance

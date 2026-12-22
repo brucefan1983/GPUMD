@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "force/classical.cuh"
+#include "force/potential.cuh"
 #include "ilp_neighbor.cuh"
 #include <stdio.h>
 #include <vector>
@@ -46,15 +46,11 @@ struct SW2_Para {
   double lambda[3][3][3], cos0[3][3][3];
 };
 
-class ILP_TMD_SW : public Classical_Potential
+class ILP_TMD_SW : public Potential
 {
 public:
   ILP_TMD_SW(FILE*, FILE*, int, int);
   virtual ~ILP_TMD_SW(void);
-  void compute_domain(
-    const Force_Domain& domain,
-    const Candidate_List& candidates,
-    const Classical_Context& context) override;
 
   // sw term
   void initialize_sw_1985_1(FILE*); // called by the constructor
@@ -62,6 +58,11 @@ public:
   void initialize_sw_1985_3(FILE*); // called by the constructor
 
 protected:
+  void compute_forces(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const Force_Context& context) override;
+
   ILP_TMD_Para ilp_para_;
   ILP_Data ilp_data_;
   SW2_Para sw2_para_;

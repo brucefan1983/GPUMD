@@ -14,8 +14,8 @@
 */
 
 #pragma once
-#include "force/classical.cuh"
 #include "force/nep/nep_neighbor.cuh"
+#include "force/potential.cuh"
 #include "ilp_neighbor.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
@@ -48,6 +48,7 @@ struct NEP_Data_ {
 };
 
 struct ILP_Para {
+  bool sublayer[MAX_TYPE_ILP_NEP] = {};
   float d[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
   float d_Seff[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP]; // d / S_R / r_eff
   float C_6[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
@@ -109,7 +110,7 @@ static_assert(
   (H_PAR_OFFSET * SIZEOF_INT) % alignof(uintptr_t) == 0,
   "H_PAR_OFFSET must preserve pointer alignment");
 
-class ILP_NEP : public Classical_Potential
+class ILP_NEP : public Potential
 {
 public:
   struct ParaMB {
@@ -147,14 +148,16 @@ public:
     int num_para_ann = 0; // number of parameters for the ANN part
   };
 
-  ILP_NEP(FILE*, FILE*, int, int, bool distributed = false);
+  ILP_NEP(FILE*, FILE*, int, int);
   virtual ~ILP_NEP(void);
-  void compute_domain(
-    const Force_Domain& domain,
-    const Candidate_List& candidates,
-    const Classical_Context& context) override;
 
 protected:
+  void compute_forces(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const Force_Context& context) override;
+
+  int neighbor_calls_ = 0;
   ILP_Para ilp_para_;
   ILP_Data ilp_data_;
 
@@ -165,7 +168,6 @@ private:
     const Candidate_List& candidates,
     const ILP_Layers& layers,
     const int* nep_group);
-  bool distributed_;
   GPU_Vector<ILP_NEP_Status> neighbor_error_;
   int num_nep_ = 0;           // number of NEP file
   int max_MN_angular_ = 0;    // max of parambs_[i].MN_angular
@@ -189,7 +191,6 @@ private:
   int nep_group_method_ = 0;
 
   // true if element type is in the sublayer
-  GPU_Vector<bool> sublayer_flag_gpu_;
 
   // save max nep rcut to make sure pbc
   float max_nep_rc_ = 0.0f;

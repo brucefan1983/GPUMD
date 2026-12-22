@@ -21,6 +21,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "add_random_force.cuh"
+#include "measure/transport/reduction.cuh"
 #include "model/atom.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
@@ -45,67 +46,6 @@ static __global__ void add_random_force(
   }
 }
 
-// get the total force
-static __global__ void
-gpu_sum_force(int N, double* g_fx, double* g_fy, double* g_fz, double* total_force)
-{
-  //<<<3, 1024>>>
-  int tid = threadIdx.x;
-  int bid = blockIdx.x;
-  int number_of_batches = (N - 1) / 1024 + 1;
-  __shared__ double s_f[1024];
-  double f = 0.0;
-
-  switch (bid) {
-    case 0:
-      for (int batch = 0; batch < number_of_batches; ++batch) {
-        int n = tid + batch * 1024;
-        if (n < N)
-          f += g_fx[n];
-      }
-      break;
-    case 1:
-      for (int batch = 0; batch < number_of_batches; ++batch) {
-        int n = tid + batch * 1024;
-        if (n < N)
-          f += g_fy[n];
-      }
-      break;
-    case 2:
-      for (int batch = 0; batch < number_of_batches; ++batch) {
-        int n = tid + batch * 1024;
-        if (n < N)
-          f += g_fz[n];
-      }
-      break;
-  }
-  s_f[tid] = f;
-  __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_f[tid] += s_f[tid + offset];
-    }
-    __syncthreads();
-  }
-
-  if (tid == 0) {
-    total_force[bid] = s_f[0];
-  }
-}
-
-// correct the total force
-static __global__ void gpu_correct_force(
-  int N, double one_over_N, double* g_fx, double* g_fy, double* g_fz, const double* total_force)
-{
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < N) {
-    g_fx[i] -= total_force[0] * one_over_N;
-    g_fy[i] -= total_force[1] * one_over_N;
-    g_fz[i] -= total_force[2] * one_over_N;
-  }
-}
-
 void Add_Random_Force::apply_random_force(Atom& atom)
 {
   curand_states_.update(multigpu_);
@@ -119,8 +59,7 @@ void Add_Random_Force::apply_random_force(Atom& atom)
     add_random_force<<<(n - 1) / 64 + 1, 64, 0, stream>>>(
       n, force_variance_, curand_states_.data(p), f, f + n, f + 2 * n);
     GPU_CHECK_KERNEL
-    gpu_sum_force<<<3, 1024, 0, stream>>>(n, f, f + n, f + 2 * n, sums_[p].data());
-    GPU_CHECK_KERNEL
+    sum_components(n, 3, f, sums_[p].data(), 1, stream);
   }
   double total[3];
   if (multigpu_)
@@ -136,9 +75,7 @@ void Add_Random_Force::apply_random_force(Atom& atom)
       sums_[p].copy_from_host_async(total, stream);
       CHECK(gpuStreamSynchronize(stream));
     }
-    gpu_correct_force<<<(n - 1) / 64 + 1, 64, 0, stream>>>(
-      n, 1.0 / atom.number_of_atoms, f, f + n, f + 2 * n, sums_[p].data());
-    GPU_CHECK_KERNEL
+    remove_mean_force(n, atom.number_of_atoms, f, sums_[p].data(), stream);
   }
 }
 

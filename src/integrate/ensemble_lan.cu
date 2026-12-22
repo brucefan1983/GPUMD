@@ -138,7 +138,7 @@ void Langevin_State::remove_momentum(MultiGPU* multi, Atom& atom)
 }
 
 void Langevin_State::measure_groups(
-  Atom& atom, const Group& group, double* ke, int label, gpuStream_t stream)
+  const Atom& atom, const Group& group, double* ke, int label, gpuStream_t stream)
 {
   const int n = atom.number_of_atoms;
   const auto* v = atom.velocity_per_atom.data();
@@ -244,34 +244,37 @@ void Ensemble_LAN::parse_heat_groups(
 void Ensemble_LAN::parse_heat_regions(const std::vector<std::string>& tokens)
 {
   for (int i = 0; i < 6; ++i) {
-    if (!is_valid_real(tokens[5 + i], &source_region_[i])) {
+    if (!is_valid_real(tokens[5 + i], &source_region_.bounds[i])) {
       PRINT_INPUT_ERROR("Heat source region bounds should be numbers.");
     }
-    if (!is_valid_real(tokens[11 + i], &sink_region_[i])) {
+    if (!is_valid_real(tokens[11 + i], &sink_region_.bounds[i])) {
       PRINT_INPUT_ERROR("Heat sink region bounds should be numbers.");
     }
   }
   for (int d = 0; d < 3; ++d) {
     int i = 2 * d;
-    if (!(source_region_[i] >= 0.0 && source_region_[i] <= 1.0 && source_region_[i + 1] >= 0.0 &&
-          source_region_[i + 1] <= 1.0)) {
+    if (!(source_region_.bounds[i] >= 0.0 && source_region_.bounds[i] <= 1.0 &&
+          source_region_.bounds[i + 1] >= 0.0 && source_region_.bounds[i + 1] <= 1.0)) {
       PRINT_INPUT_ERROR("Heat source region bounds should be in [0, 1].");
     }
-    if (!(sink_region_[i] >= 0.0 && sink_region_[i] <= 1.0 && sink_region_[i + 1] >= 0.0 &&
-          sink_region_[i + 1] <= 1.0)) {
+    if (!(sink_region_.bounds[i] >= 0.0 && sink_region_.bounds[i] <= 1.0 &&
+          sink_region_.bounds[i + 1] >= 0.0 && sink_region_.bounds[i + 1] <= 1.0)) {
       PRINT_INPUT_ERROR("Heat sink region bounds should be in [0, 1].");
     }
-    if (source_region_[i] >= source_region_[i + 1]) {
+    if (source_region_.bounds[i] >= source_region_.bounds[i + 1]) {
       PRINT_INPUT_ERROR("Heat source region minimum should be smaller than maximum.");
     }
-    if (sink_region_[i] >= sink_region_[i + 1]) {
+    if (sink_region_.bounds[i] >= sink_region_.bounds[i + 1]) {
       PRINT_INPUT_ERROR("Heat sink region minimum should be smaller than maximum.");
     }
   }
   if (
-    source_region_[0] < sink_region_[1] && sink_region_[0] < source_region_[1] &&
-    source_region_[2] < sink_region_[3] && sink_region_[2] < source_region_[3] &&
-    source_region_[4] < sink_region_[5] && sink_region_[4] < source_region_[5]) {
+    source_region_.bounds[0] < sink_region_.bounds[1] &&
+    sink_region_.bounds[0] < source_region_.bounds[1] &&
+    source_region_.bounds[2] < sink_region_.bounds[3] &&
+    sink_region_.bounds[2] < source_region_.bounds[3] &&
+    source_region_.bounds[4] < sink_region_.bounds[5] &&
+    sink_region_.bounds[4] < source_region_.bounds[5]) {
     PRINT_INPUT_ERROR("Heat source and sink regions cannot overlap.");
   }
 }
@@ -359,20 +362,20 @@ void Ensemble_LAN::parse(const std::vector<std::string>& tokens, const std::vect
   if (use_region_) {
     printf(
       "    heat source fractional region is [%g, %g) [%g, %g) [%g, %g).\n",
-      source_region_[0],
-      source_region_[1],
-      source_region_[2],
-      source_region_[3],
-      source_region_[4],
-      source_region_[5]);
+      source_region_.bounds[0],
+      source_region_.bounds[1],
+      source_region_.bounds[2],
+      source_region_.bounds[3],
+      source_region_.bounds[4],
+      source_region_.bounds[5]);
     printf(
       "    heat sink fractional region is [%g, %g) [%g, %g) [%g, %g).\n",
-      sink_region_[0],
-      sink_region_[1],
-      sink_region_[2],
-      sink_region_[3],
-      sink_region_[4],
-      sink_region_[5]);
+      sink_region_.bounds[0],
+      sink_region_.bounds[1],
+      sink_region_.bounds[2],
+      sink_region_.bounds[3],
+      sink_region_.bounds[4],
+      sink_region_.bounds[5]);
   } else {
     printf("    heat source is group %d in grouping method 0.\n", source);
     printf("    heat sink is group %d in grouping method 0.\n", sink);
@@ -455,97 +458,66 @@ void Ensemble_LAN::integrate_heat_lan_region_half(const Box& box, Atom& atom)
   local_states_.update(multigpu_);
   for (auto local : local_atoms(multigpu_, atom)) {
     const int p = local.index;
-    const int number_of_atoms = local.atom.number_of_atoms;
-    if (!number_of_atoms)
+    const int n = local.atom.number_of_atoms;
+    if (!n)
       continue;
-    const auto& position_per_atom = local.atom.position_per_atom;
-    const auto& mass = local.atom.mass;
-    auto& velocity_per_atom = local.atom.velocity_per_atom;
-    const int number_of_blocks = (number_of_atoms - 1) / 512 + 1;
-    const dim3 grid_size(number_of_blocks, 2);
+    const int blocks = (n - 1) / 512 + 1;
+    const dim3 grid(blocks, 2);
+    const auto* x = local.atom.position_per_atom.data();
+    auto* v = local.atom.velocity_per_atom.data();
+    const auto* mass = local.atom.mass.data();
     double ek2[4];
-    auto& ke =
-      multigpu_ ? local_states_.workspace(p, 4 + 4 * number_of_blocks) : group_kinetic_energy_;
+    auto& ke = multigpu_ ? local_states_.workspace(p, 4 + 4 * blocks) : group_kinetic_energy_;
     auto* states = local_states_.data(p);
-    find_ke_region<<<grid_size, 512, 0, local.stream>>>(
-      number_of_atoms,
+    find_ke_region<<<grid, 512, 0, local.stream>>>(
+      n,
       box,
-      source_region_[0],
-      source_region_[1],
-      source_region_[2],
-      source_region_[3],
-      source_region_[4],
-      source_region_[5],
-      sink_region_[0],
-      sink_region_[1],
-      sink_region_[2],
-      sink_region_[3],
-      sink_region_[4],
-      sink_region_[5],
-      position_per_atom.data(),
-      position_per_atom.data() + number_of_atoms,
-      position_per_atom.data() + 2 * number_of_atoms,
-      mass.data(),
-      velocity_per_atom.data(),
-      velocity_per_atom.data() + number_of_atoms,
-      velocity_per_atom.data() + 2 * number_of_atoms,
+      source_region_,
+      sink_region_,
+      x,
+      x + n,
+      x + 2 * n,
+      mass,
+      v,
+      v + n,
+      v + 2 * n,
       ke.data() + 4);
     GPU_CHECK_KERNEL
 
-    gpu_langevin_region<<<(number_of_atoms - 1) / 128 + 1, 128, 0, local.stream>>>(
+    gpu_langevin_region<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
       states,
-      number_of_atoms,
+      n,
       box,
-      source_region_[0],
-      source_region_[1],
-      source_region_[2],
-      source_region_[3],
-      source_region_[4],
-      source_region_[5],
-      sink_region_[0],
-      sink_region_[1],
-      sink_region_[2],
-      sink_region_[3],
-      sink_region_[4],
-      sink_region_[5],
+      source_region_,
+      sink_region_,
       c1_,
       c2_source_,
       c2_sink_,
-      position_per_atom.data(),
-      position_per_atom.data() + number_of_atoms,
-      position_per_atom.data() + 2 * number_of_atoms,
-      mass.data(),
-      velocity_per_atom.data(),
-      velocity_per_atom.data() + number_of_atoms,
-      velocity_per_atom.data() + 2 * number_of_atoms);
+      x,
+      x + n,
+      x + 2 * n,
+      mass,
+      v,
+      v + n,
+      v + 2 * n);
     GPU_CHECK_KERNEL
 
-    find_ke_region<<<grid_size, 512, 0, local.stream>>>(
-      number_of_atoms,
+    find_ke_region<<<grid, 512, 0, local.stream>>>(
+      n,
       box,
-      source_region_[0],
-      source_region_[1],
-      source_region_[2],
-      source_region_[3],
-      source_region_[4],
-      source_region_[5],
-      sink_region_[0],
-      sink_region_[1],
-      sink_region_[2],
-      sink_region_[3],
-      sink_region_[4],
-      sink_region_[5],
-      position_per_atom.data(),
-      position_per_atom.data() + number_of_atoms,
-      position_per_atom.data() + 2 * number_of_atoms,
-      mass.data(),
-      velocity_per_atom.data(),
-      velocity_per_atom.data() + number_of_atoms,
-      velocity_per_atom.data() + 2 * number_of_atoms,
-      ke.data() + 4 + 2 * number_of_blocks);
+      source_region_,
+      sink_region_,
+      x,
+      x + n,
+      x + 2 * n,
+      mass,
+      v,
+      v + n,
+      v + 2 * n,
+      ke.data() + 4 + 2 * blocks);
     GPU_CHECK_KERNEL
 
-    sum_ke_region<<<4, 512, 0, local.stream>>>(number_of_blocks, ke.data() + 4, ke.data());
+    sum_ke_region<<<4, 512, 0, local.stream>>>(blocks, ke.data() + 4, ke.data());
     GPU_CHECK_KERNEL
 
     if (local.stream)

@@ -182,16 +182,7 @@ void SRO::find_sro(
   int num_bins[3];
   box.get_num_bins(rc_cell_list, num_bins);
 
-  find_cell_list(
-    N,
-    rc_cell_list,
-    num_bins,
-    box,
-    position,
-    cells.scan,
-    cells.counts,
-    cells.offsets,
-    cells.contents);
+  cells.build(N, rc_cell_list, num_bins, box, position);
 
   CHECK(gpuMemset(
     counts.data(),
@@ -242,7 +233,7 @@ void SRO::pre_run(
     rc_square_gpu_.resize(para_.num_shells);
     rc_square_gpu_.copy_from_host(para_.rc_square);
     pair_counts_.resize(para_.num_shells * para_.num_types * para_.num_types, 0);
-    cells_.resize(atom.number_of_atoms);
+    sample_->prepare_cells(atom.number_of_atoms);
   }
 
   fid_ = my_fopen("sro.out", "a");
@@ -303,7 +294,7 @@ void SRO::end_of_step(
       box,
       atom.type,
       is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom,
-      cells_,
+      sample_->cells(),
       atom.number_of_atoms,
       nullptr,
       rc_square_gpu_.data(),

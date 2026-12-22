@@ -34,6 +34,30 @@ Major contributors:
 #include <utility>
 #include <vector>
 
+static __device__ void reduce_spring(double x, double y, double z, double scalar, double* sums)
+{
+  extern __shared__ double s[];
+  const int lid = threadIdx.x;
+  s[lid * 4] = x;
+  s[lid * 4 + 1] = y;
+  s[lid * 4 + 2] = z;
+  s[lid * 4 + 3] = scalar;
+  __syncthreads();
+  for (int stride = blockDim.x >> 1; stride > 0; stride >>= 1) {
+    if (lid < stride) {
+      for (int d = 0; d < 4; ++d) {
+        s[lid * 4 + d] += s[(lid + stride) * 4 + d];
+      }
+    }
+    __syncthreads();
+  }
+  if (lid == 0) {
+    for (int d = 0; d < 4; ++d) {
+      atomicAdd(sums + d, s[d]);
+    }
+  }
+}
+
 static void __global__ gpu_sum_group_mass_pos_reduce(
   const int group_size,
   const int group_size_sum,
@@ -42,12 +66,9 @@ static void __global__ gpu_sum_group_mass_pos_reduce(
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
   const double* __restrict__ g_mass,
-  double* __restrict__ d_sum_mr,
-  double* __restrict__ d_sum_m)
+  double* __restrict__ sums)
 {
-  extern __shared__ double s[];
   const int tid = blockIdx.x * blockDim.x + threadIdx.x;
-  const int lid = threadIdx.x;
   double local_mx = 0.0;
   double local_my = 0.0;
   double local_mz = 0.0;
@@ -60,27 +81,7 @@ static void __global__ gpu_sum_group_mass_pos_reduce(
     local_mz = mass * g_z[atom_id];
     local_m = mass;
   }
-  s[lid * 4 + 0] = local_mx;
-  s[lid * 4 + 1] = local_my;
-  s[lid * 4 + 2] = local_mz;
-  s[lid * 4 + 3] = local_m;
-  __syncthreads();
-
-  for (int stride = blockDim.x >> 1; stride > 0; stride >>= 1) {
-    if (lid < stride) {
-      s[lid * 4 + 0] += s[(lid + stride) * 4 + 0];
-      s[lid * 4 + 1] += s[(lid + stride) * 4 + 1];
-      s[lid * 4 + 2] += s[(lid + stride) * 4 + 2];
-      s[lid * 4 + 3] += s[(lid + stride) * 4 + 3];
-    }
-    __syncthreads();
-  }
-  if (lid == 0) {
-    atomicAdd(&d_sum_mr[0], s[0]);
-    atomicAdd(&d_sum_mr[1], s[1]);
-    atomicAdd(&d_sum_mr[2], s[2]);
-    atomicAdd(&d_sum_m[0], s[3]);
-  }
+  reduce_spring(local_mx, local_my, local_mz, local_m, sums);
 }
 
 static void __global__ gpu_init_ghost_atom_pos(
@@ -155,12 +156,9 @@ static void __global__ gpu_add_spring_ghost_atom_couple(
   double* __restrict__ g_fx,
   double* __restrict__ g_fy,
   double* __restrict__ g_fz,
-  double* __restrict__ d_sum_force,
-  double* __restrict__ d_sum_energy)
+  double* __restrict__ sums)
 {
-  extern __shared__ double s[];
   const int tid = blockIdx.x * blockDim.x + threadIdx.x;
-  const int lid = threadIdx.x;
   double local_fx = 0.0;
   double local_fy = 0.0;
   double local_fz = 0.0;
@@ -184,27 +182,7 @@ static void __global__ gpu_add_spring_ghost_atom_couple(
     g_fy[atom_id] += local_fy;
     g_fz[atom_id] += local_fz;
   }
-  s[lid * 4 + 0] = local_fx;
-  s[lid * 4 + 1] = local_fy;
-  s[lid * 4 + 2] = local_fz;
-  s[lid * 4 + 3] = local_e;
-  __syncthreads();
-
-  for (int stride = blockDim.x >> 1; stride > 0; stride >>= 1) {
-    if (lid < stride) {
-      s[lid * 4 + 0] += s[(lid + stride) * 4 + 0];
-      s[lid * 4 + 1] += s[(lid + stride) * 4 + 1];
-      s[lid * 4 + 2] += s[(lid + stride) * 4 + 2];
-      s[lid * 4 + 3] += s[(lid + stride) * 4 + 3];
-    }
-    __syncthreads();
-  }
-  if (lid == 0) {
-    atomicAdd(&d_sum_force[0], s[0]);
-    atomicAdd(&d_sum_force[1], s[1]);
-    atomicAdd(&d_sum_force[2], s[2]);
-    atomicAdd(&d_sum_energy[0], s[3]);
-  }
+  reduce_spring(local_fx, local_fy, local_fz, local_e, sums);
 }
 
 static void __global__ gpu_add_spring_ghost_atom_decouple(
@@ -221,12 +199,9 @@ static void __global__ gpu_add_spring_ghost_atom_decouple(
   double* __restrict__ g_fx,
   double* __restrict__ g_fy,
   double* __restrict__ g_fz,
-  double* __restrict__ d_sum_force,
-  double* __restrict__ d_sum_energy)
+  double* __restrict__ sums)
 {
-  extern __shared__ double s[];
   const int tid = blockIdx.x * blockDim.x + threadIdx.x;
-  const int lid = threadIdx.x;
   double local_fx = 0.0;
   double local_fy = 0.0;
   double local_fz = 0.0;
@@ -244,27 +219,7 @@ static void __global__ gpu_add_spring_ghost_atom_decouple(
     g_fy[atom_id] += local_fy;
     g_fz[atom_id] += local_fz;
   }
-  s[lid * 4 + 0] = local_fx;
-  s[lid * 4 + 1] = local_fy;
-  s[lid * 4 + 2] = local_fz;
-  s[lid * 4 + 3] = local_e;
-  __syncthreads();
-
-  for (int stride = blockDim.x >> 1; stride > 0; stride >>= 1) {
-    if (lid < stride) {
-      s[lid * 4 + 0] += s[(lid + stride) * 4 + 0];
-      s[lid * 4 + 1] += s[(lid + stride) * 4 + 1];
-      s[lid * 4 + 2] += s[(lid + stride) * 4 + 2];
-      s[lid * 4 + 3] += s[(lid + stride) * 4 + 3];
-    }
-    __syncthreads();
-  }
-  if (lid == 0) {
-    atomicAdd(&d_sum_force[0], s[0]);
-    atomicAdd(&d_sum_force[1], s[1]);
-    atomicAdd(&d_sum_force[2], s[2]);
-    atomicAdd(&d_sum_energy[0], s[3]);
-  }
+  reduce_spring(local_fx, local_fy, local_fz, local_e, sums);
 }
 
 static void __global__ gpu_add_spring_com_com_force(
@@ -969,8 +924,7 @@ void Add_Spring::find_center_of_mass(
       r + n,
       r + 2 * n,
       local.mass.data(),
-      sums_[p].data(),
-      sums_[p].data() + 3);
+      sums_[p].data());
     GPU_CHECK_KERNEL
     double values[4];
     sums_[p].copy_to_host_async(values, stream);
@@ -1032,8 +986,7 @@ void Add_Spring::apply_ghost_atom(Atom& atom, const Group& group)
         f,
         f + n,
         f + 2 * n,
-        sums_[p].data(),
-        sums_[p].data() + 3);
+        sums_[p].data());
     } else {
       gpu_add_spring_ghost_atom_decouple<<<blocks, 64, 64 * 4 * sizeof(double), stream>>>(
         count,
@@ -1049,8 +1002,7 @@ void Add_Spring::apply_ghost_atom(Atom& atom, const Group& group)
         f,
         f + n,
         f + 2 * n,
-        sums_[p].data(),
-        sums_[p].data() + 3);
+        sums_[p].data());
     }
     GPU_CHECK_KERNEL
     double values[4];

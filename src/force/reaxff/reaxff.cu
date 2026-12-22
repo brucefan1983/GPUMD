@@ -192,15 +192,12 @@ void ReaxFFEngine<real>::initialize_buffers(int num_atoms, bool distributed)
 }
 
 template <typename real>
-void ReaxFFEngine<real>::compute(
-  const int N,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  GPU_Vector<double>& potential,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial)
+void ReaxFFEngine<real>::compute(const Force_Input& input)
 {
+  const int N = input.number_of_atoms;
+  auto& box = input.box;
+  const auto& type = input.type;
+  const auto& position = input.position;
   if (N != num_atoms_) {
     initialize_buffers(N);
     qeq_hist_count_ = 0;
@@ -228,6 +225,7 @@ void ReaxFFEngine<real>::compute(
   }
 
   neighbor_manager_.update(N, box, position);
+  const auto candidates = candidate_list(neighbor_manager_, N);
 
   clear_properties();
 
@@ -236,10 +234,11 @@ void ReaxFFEngine<real>::compute(
     solve_qeq(nullptr, &engine, box, &type, &position);
   }
 
-  compute_bond_orders(box, type, position, neighbor_manager_);
+  compute_bond_orders(box, type, position, candidates);
   compute_bonded_terms(box, type, position);
   compute_bond_order_forces();
-  compute_nonbonded_and_flush(N, box, type, position, neighbor_manager_, potential, force, virial);
+  compute_nonbonded_and_flush(
+    N, box, type, position, candidates, input.potential, input.force, input.virial);
 }
 
 template <typename real>
@@ -358,7 +357,7 @@ void ReaxFFEngine<real>::compute_partitions(
       box,
       part.local_type,
       part.local_position,
-      part.neighbor_manager,
+      candidate_list(part.neighbor_manager, part.num_local),
       atom.potential_per_atom,
       atom.force_per_atom,
       atom.virial_per_atom);
@@ -472,21 +471,12 @@ void ReaxFF::compute_partitions(MultiGPU& devices, Box& box, bool rebuilt)
 
 ReaxFF::~ReaxFF() = default;
 
-void ReaxFF::compute(
-  const int N,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  GPU_Vector<double>& potential,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial,
-  const std::vector<Group>&,
-  const float)
+void ReaxFF::compute(const Force_Input& input)
 {
   if (!engine_fp64_.empty()) {
-    engine_fp64_.front()->compute(N, box, type, position, potential, force, virial);
+    engine_fp64_.front()->compute(input);
   } else {
-    engine_fp32_.front()->compute(N, box, type, position, potential, force, virial);
+    engine_fp32_.front()->compute(input);
   }
 }
 

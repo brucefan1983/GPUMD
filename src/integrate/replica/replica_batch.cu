@@ -264,38 +264,12 @@ void Replica_Batch::advance(
       host_noise, static_cast<size_t>(count) * replicas, stream_.get());
 
     for (int s = 0; s < count; ++s) {
-      gpu_velocity_verlet<<<blocks, threads, 0, stream_.get()>>>(
-        true,
-        total,
-        time_step,
-        mass_.data(),
-        position_.data(),
-        position_.data() + total,
-        position_.data() + total * 2,
-        velocity_.data(),
-        velocity_.data() + total,
-        velocity_.data() + total * 2,
-        force_.data(),
-        force_.data() + total,
-        force_.data() + total * 2);
-      GPU_CHECK_KERNEL
+      velocity_verlet_free(
+        true, total, time_step, mass_, position_, velocity_, force_, stream_.get());
       prepare_replica_force(domain, position_.data());
       nep_.compute(domain, N);
-      gpu_velocity_verlet<<<blocks, threads, 0, stream_.get()>>>(
-        false,
-        total,
-        time_step,
-        mass_.data(),
-        position_.data(),
-        position_.data() + total,
-        position_.data() + total * 2,
-        velocity_.data(),
-        velocity_.data() + total,
-        velocity_.data() + total * 2,
-        force_.data(),
-        force_.data() + total,
-        force_.data() + total * 2);
-      GPU_CHECK_KERNEL
+      velocity_verlet_free(
+        false, total, time_step, mass_, position_, velocity_, force_, stream_.get());
       Thermo::compute_batch(
         replicas, N, ndeg, volume, mass_, potential_, velocity_, virial_, thermo_, stream_.get());
       gpu_resamplekin_and_scale_batched<<<blocks, threads, 0, stream_.get()>>>(

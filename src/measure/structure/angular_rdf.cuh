@@ -97,7 +97,6 @@ private:
   std::vector<double> rdf_;
 
   GPU_Vector<double> rdf_g_;
-  Structure_Cells cells_;
 
   // Core function to calculate angular-dependent RDF
   void find_angular_rdf(

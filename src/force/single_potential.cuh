@@ -33,6 +33,9 @@ std::unique_ptr<Potential> create_nep(
   const RunInput& run_input,
   MultiGPU* devices);
 
+std::unique_ptr<Potential> create_external_potential(
+  const char* potential_name, const std::vector<std::string>& tokens, int number_of_atoms);
+
 void clear_force_properties(
   const int number_of_atoms,
   GPU_Vector<double>& potential_per_atom,
@@ -56,13 +59,4 @@ void compute_partitioned_nep(
   bool publish,
   Auxiliary_Force* output = nullptr);
 
-void compute_single_potential(
-  Potential& potential,
-  Box& box,
-  const GPU_Vector<double>& position_per_atom,
-  const Atom& atom,
-  const std::vector<Group>& group,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const float temperature);
+void compute_single_potential(Potential& potential, Force_Input input);

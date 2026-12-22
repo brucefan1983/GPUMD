@@ -1,3 +1,18 @@
+/*
+    Copyright 2017 Zheyong Fan and GPUMD development team
+    This file is part of GPUMD.
+    GPUMD is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Lesser General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+    GPUMD is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Lesser General Public License for more details.
+    You should have received a copy of the GNU Lesser General Public License
+    along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
 #include "correlation.cuh"
 
 static __global__ void store_frame(
@@ -30,19 +45,26 @@ correlate(Correlation_Series series, int step, bool displacement, const double* 
   const size_t current = static_cast<size_t>(step) * series.count;
   const size_t other = static_cast<size_t>(frame) * series.count;
   double x = 0.0, y = 0.0, z = 0.0;
-  for (int i = tid; i < series.count; i += 128) {
-    if (displacement) {
+  if (displacement) {
+    for (int i = tid; i < series.count; i += 128) {
       const double dx = series.x[current + i] - series.x[other + i];
       const double dy = series.y[current + i] - series.y[other + i];
       const double dz = series.z[current + i] - series.z[other + i];
       x += dx * dx;
       y += dy * dy;
       z += dz * dz;
-    } else {
-      const double weight = mass ? mass[i] : 1.0;
-      x += weight * series.x[current + i] * series.x[other + i];
-      y += weight * series.y[current + i] * series.y[other + i];
-      z += weight * series.z[current + i] * series.z[other + i];
+    }
+  } else if (mass) {
+    for (int i = tid; i < series.count; i += 128) {
+      x += mass[i] * series.x[current + i] * series.x[other + i];
+      y += mass[i] * series.y[current + i] * series.y[other + i];
+      z += mass[i] * series.z[current + i] * series.z[other + i];
+    }
+  } else {
+    for (int i = tid; i < series.count; i += 128) {
+      x += series.x[current + i] * series.x[other + i];
+      y += series.y[current + i] * series.y[other + i];
+      z += series.z[current + i] * series.z[other + i];
     }
   }
 

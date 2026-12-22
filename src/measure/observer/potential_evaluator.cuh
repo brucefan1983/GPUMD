@@ -40,11 +40,12 @@ class Potential_Evaluator
 {
 public:
   void resize(int number_of_atoms, MultiGPU* multigpu);
-  void prepare_positions(const Force& force, const Box& box, const Atom& atom);
+  const GPU_Vector<double>& prepare_positions(const Force& force, const Box& box, const Atom& atom);
   void compute(
     Force& force,
     Potential& potential,
     Box& box,
+    const GPU_Vector<double>& positions,
     const Atom& atom,
     const std::vector<Group>& group);
   void sum_virial(double* total);

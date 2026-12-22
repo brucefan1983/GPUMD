@@ -14,7 +14,8 @@
 */
 
 #pragma once
-#include "force/classical.cuh"
+#include "force/angular_workspace.cuh"
+#include "force/potential.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
 
@@ -23,14 +24,16 @@ struct Tersoff1989_Parameters {
   double pi_factor, one_plus_c2overd2, minus_half_over_n;
 };
 
-class Tersoff1989 : public Short_Range_Potential
+class Tersoff1989 : public Potential
 {
 public:
   Tersoff1989(FILE*, int sum_of_types, const int num_atoms);
   virtual ~Tersoff1989(void);
-  void compute_forces(const Force_Domain& domain, const Candidate_List& candidates) override;
 
 protected:
+  void compute_forces(
+    const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&) override;
+
   Tersoff1989_Parameters ters0_;
   Tersoff1989_Parameters ters1_;
   Tersoff1989_Parameters ters2_;

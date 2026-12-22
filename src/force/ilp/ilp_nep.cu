@@ -56,8 +56,8 @@ static inline bool check_sublayer(const char* element)
          strcmp(element, "W") == 0 || strcmp(element, "Te") == 0;
 }
 
-ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms, bool distributed)
-  : Classical_Potential("ILP-NEP", false), distributed_(distributed)
+ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
+  : Potential("ILP-NEP", false)
 {
   // read ILP elements
   printf("Use %d-element ILP potential with elements:\n", num_types);
@@ -72,14 +72,12 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms,
     printf(" %s", atom_symbol);
     ilp_elements[n] = atom_symbol;
     ilp_data_.normal.tmd[n] = check_sublayer(atom_symbol);
-    if (ilp_data_.normal.tmd[n]) {
+    ilp_para_.sublayer[n] = ilp_data_.normal.tmd[n];
+    if (ilp_para_.sublayer[n]) {
       printf("(sublayer)");
     }
   }
   printf("\n");
-  // cp sublayer flags to gpu
-  sublayer_flag_gpu_.resize(MAX_TYPE_ILP_NEP);
-  sublayer_flag_gpu_.copy_from_host(ilp_data_.normal.tmd);
 
   // read ILP group method
   PRINT_SCANF_ERROR(
@@ -498,10 +496,6 @@ void ILP_NEP::resize_workspace(int num_atoms)
   nep_data_.NL_angular.resize_reuse(num_atoms * max_MN_angular_);
   nep_data_.Fp.resize_reuse(num_atoms * max_dim_);
   nep_data_.sum_fxyz.resize_reuse(num_atoms * (max_n_max_angular_ + 1) * NUM_OF_ABC);
-  if (!distributed_) {
-    nep_data_.cpu_NN_radial.resize(num_atoms);
-    nep_data_.cpu_NN_angular.resize(num_atoms);
-  }
 }
 
 static __device__ __forceinline__ float calc_Tap(const float r_ij, const float Rcutinv)
@@ -1135,8 +1129,7 @@ static __global__ void gpu_find_force(
   float* g_f12z,
   float* g_f12x_ilp_neigh,
   float* g_f12y_ilp_neigh,
-  float* g_f12z_ilp_neigh,
-  bool* sublayer_flag)
+  float* g_f12z_ilp_neigh)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
   float s_fx = 0.0f;                              // force_x
@@ -1202,7 +1195,7 @@ static __global__ void gpu_find_force(
       ++cont;
     }
 
-    if (sublayer_flag[type1]) {
+    if (ilp_para.sublayer[type1]) {
       calc_normal_tmd(vet, cont, normal, dnormdri, dnormal);
     } else {
       calc_normal_cbn(vet, cont, normal, dnormdri, dnormal);
@@ -1863,18 +1856,21 @@ static __global__ void gpu_find_force_many_body_nep(
   }
 }
 
-void ILP_NEP::compute_domain(
-  const Force_Domain& domain, const Candidate_List& candidates, const Classical_Context& context)
+void ILP_NEP::compute_forces(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context& context)
 {
+  const auto& group = context.group;
   if (static_cast<size_t>(domain.num_centers) != ilp_data_.NN.size()) {
     resize_workspace(domain.num_centers);
   }
 
-  const auto& group = context.group;
   if (
     static_cast<size_t>(ilp_group_method_) >= group.size() ||
     static_cast<size_t>(ilp_sub_group_method_) >= group.size() ||
     static_cast<size_t>(nep_group_method_) >= group.size() ||
+    group[ilp_group_method_].label.size() < static_cast<size_t>(domain.num_local) ||
+    group[ilp_sub_group_method_].label.size() < static_cast<size_t>(domain.num_local) ||
+    group[nep_group_method_].label.size() < static_cast<size_t>(domain.num_local) ||
     static_cast<size_t>(group[nep_group_method_].number) > nep_map_.size()) {
     PRINT_INPUT_ERROR("Invalid ILP-NEP group method or incomplete NEP group map.");
   }
@@ -1895,15 +1891,18 @@ void ILP_NEP::compute_domain(
   double* g_fx = domain.force;
   double* g_fy = g_fx + domain.num_owned;
   double* g_fz = g_fy + domain.num_owned;
-  ilp_data_.compute_interlayer(domain, ilp_para_, sublayer_flag_gpu_.data());
+  ilp_data_.compute_interlayer(domain, ilp_para_);
 
   // compute NEP
   const int BLOCK_SIZE_NEP = 64;
   const int grid_size_nep = (domain.num_centers - 1) / BLOCK_SIZE_NEP + 1;
   const int owned_grid_size_nep = (domain.num_owned - 1) / BLOCK_SIZE_NEP + 1;
 
-  static int num_calls_n = 0;
-  if (!distributed_ && num_calls_n++ % 1000 == 0) {
+  if (
+    !context.global_id && !domain.stream && domain.num_owned == domain.num_local &&
+    neighbor_calls_++ % 1000 == 0) {
+    nep_data_.cpu_NN_radial.resize(domain.num_centers);
+    nep_data_.cpu_NN_angular.resize(domain.num_centers);
     nep_data_.NN_radial.copy_to_host(nep_data_.cpu_NN_radial.data());
     nep_data_.NN_angular.copy_to_host(nep_data_.cpu_NN_angular.data());
     int radial_actual = 0;
@@ -1917,7 +1916,7 @@ void ILP_NEP::compute_domain(
       }
     }
     std::ofstream output_file("neighbor.out", std::ios_base::app);
-    output_file << "Neighbor info at step " << num_calls_n - 1 << ": "
+    output_file << "Neighbor info at step " << neighbor_calls_ - 1 << ": "
                 << "radial(max=" << max_MN_radial_ << ",actual=" << radial_actual
                 << "), angular(max=" << max_MN_angular_ << ",actual=" << angular_actual << ")."
                 << std::endl;

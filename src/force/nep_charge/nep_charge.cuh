@@ -120,16 +120,7 @@ public:
   virtual ~NEP_Charge(void);
   double partition_cutoff() const override;
   void compute_partitions(MultiGPU& devices, Box& box, bool publish, Auxiliary_Force* output);
-  void compute(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
+  void compute(const Force_Input& input) override;
 
   GPU_Vector<float>& get_charge_reference() override;
 

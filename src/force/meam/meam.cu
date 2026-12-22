@@ -17,6 +17,7 @@ Major contributors:
   Xiaojian Sun: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "force/neighbor.cuh"
 #include "meam.cuh"
 #include "meam_functions.cuh"
 #include "utilities/error.cuh"
@@ -1204,7 +1205,7 @@ bool in_table_range(double value)
 
 } // namespace
 
-MEAM::MEAM(const char* filename, int number_of_types) : Classical_Potential("MEAM")
+MEAM::MEAM(const char* filename, int number_of_types)
 {
   const auto input = read_meam_parameters(filename, number_of_types);
   meam_data_.settings = input.settings;
@@ -1284,47 +1285,36 @@ MEAM::MEAM(const char* filename, int number_of_types) : Classical_Potential("MEA
   printf("Use MEAM potential with %d element(s) and cutoff %.6g Angstrom.\n", number_of_types, rc);
 }
 
-void MEAM::compute(
-  const int n,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  GPU_Vector<double>& energy,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial,
-  const std::vector<Group>&,
-  const float)
+void MEAM::compute(const Force_Input& input)
 {
+  const int n = input.number_of_atoms;
   if (!n)
     return;
-  const auto domain =
-    make_force_domain(n, n, n, box, type, position, energy, force, virial, nullptr);
+  const auto domain = input.domain();
   auto& list = meam_data_.neighbors;
   const double radius = meam_data_.candidate_radius;
   const bool rebuilt = list.needs_update(domain, radius, false);
   if (rebuilt) {
     NeighborManager local;
     local.initialize_auto(radius, n);
-    local.update(n, box, position);
+    local.update(n, input.box, input.position);
     list.build_compact(domain, candidate_list(local, n), radius, 0.75 * rc);
   }
-  compute_forces(domain, rebuilt);
+  compute_from_neighbors(domain, rebuilt);
 }
 
-void MEAM::compute_domain(
-  const Force_Domain& domain, const Candidate_List& candidates, const Classical_Context& context)
+void MEAM::compute_forces(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context& context)
 {
-  if (!domain.num_owned)
-    return;
   auto& list = meam_data_.neighbors;
   const double radius = meam_data_.candidate_radius;
   const bool rebuilt = list.needs_update(domain, radius, context.rebuilt);
   if (rebuilt)
     list.build_compact(domain, candidates, radius, 0.75 * rc);
-  compute_forces(domain, rebuilt);
+  compute_from_neighbors(domain, rebuilt);
 }
 
-void MEAM::compute_forces(const Force_Domain& domain, bool rebuilt)
+void MEAM::compute_from_neighbors(const Force_Domain& domain, bool rebuilt)
 {
   const int n = domain.num_local;
   const auto& box = domain.box;

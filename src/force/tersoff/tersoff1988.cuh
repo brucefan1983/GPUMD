@@ -14,18 +14,21 @@
 */
 
 #pragma once
-#include "force/classical.cuh"
+#include "force/angular_workspace.cuh"
+#include "force/potential.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
 
-class Tersoff1988 : public Short_Range_Potential
+class Tersoff1988 : public Potential
 {
 public:
   Tersoff1988(FILE*, int sum_of_types, const int num_atoms);
   virtual ~Tersoff1988(void);
-  void compute_forces(const Force_Domain& domain, const Candidate_List& candidates) override;
 
 protected:
+  void compute_forces(
+    const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&) override;
+
   int num_types_;
   GPU_Vector<double> ters_;
   Angular_Workspace workspace_;

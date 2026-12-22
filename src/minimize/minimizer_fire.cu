@@ -29,9 +29,7 @@ Major contributors:
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
-__global__ void reduce_products(
+static __global__ void reduce_products(
   int size,
   const double* force,
   const double* velocity,
@@ -61,7 +59,7 @@ __global__ void reduce_products(
 }
 
 template <bool VariableCell>
-__global__ void move_atoms(
+static __global__ void move_atoms(
   int n,
   double dt,
   double factor,
@@ -95,7 +93,6 @@ __global__ void move_atoms(
     }
   }
 }
-} // namespace
 
 void Minimizer_FIRE::Step::adapt(bool reset, bool cell)
 {
@@ -154,8 +151,6 @@ bool Minimizer_FIRE::advance(
   combine(atom, 3, products, stream);
   const bool reset = !(products[0] > 0);
   control.adapt(reset, cell != nullptr);
-  if (stream && products[1] <= 0.0)
-    return false;
   const double force_norm = std::sqrt(products[1]);
   const double velocity_norm = reset ? 0.0 : std::sqrt(products[2]);
   const double dt = control.dt;
@@ -185,7 +180,7 @@ bool Minimizer_FIRE::advance(
         <<<blocks, 128, 0, local.stream>>>(n, dt, factor, mix, reset, strain, f, v, r);
     GPU_CHECK_KERNEL
   }
-  return true;
+  return cell != nullptr || products[1] > 0.0;
 }
 
 bool Minimizer_FIRE::step_fixed(

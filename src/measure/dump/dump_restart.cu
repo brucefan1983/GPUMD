@@ -168,12 +168,12 @@ void Dump_Restart::end_of_step(
       }
     }
   } else {
-    atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
-    atom.velocity_per_atom.copy_to_host(atom.cpu_velocity_per_atom.data());
+    sample_->position.get(atom.position_per_atom, atom.cpu_position_per_atom);
+    sample_->velocity.get(atom.velocity_per_atom, atom.cpu_velocity_per_atom);
     if (atom.has_spin) {
-      atom.spin_per_atom.copy_to_host(atom.cpu_spin_per_atom.data());
+      sample_->spin.get(atom.spin_per_atom, atom.cpu_spin_per_atom);
       if (atom.spin_velocity_initialized) {
-        atom.spin_velocity_per_atom.copy_to_host(atom.cpu_spin_velocity_per_atom.data());
+        sample_->spin_velocity.get(atom.spin_velocity_per_atom, atom.cpu_spin_velocity_per_atom);
       }
     }
   }

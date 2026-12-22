@@ -79,7 +79,6 @@ private:
   GPU_Vector<int> out_ints_;
   GPU_Vector<unsigned long long> out_ulls_;
   GPU_Vector<int> histo_counts_;
-  Structure_Cells cells_;
 
   void
   parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups, const Atom& atom);

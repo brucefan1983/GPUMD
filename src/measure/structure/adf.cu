@@ -208,7 +208,7 @@ void ADF::pre_run(
   adf_.assign(global_ ? adf_bins_ : adf_bins_ * num_triples_, 0);
   if (!multigpu_) {
     initialize_buffers(num_atoms_);
-    cells_.resize(num_atoms_);
+    sample_->prepare_cells(num_atoms_);
   }
   angle_.resize(adf_bins_);
   double delta_theta = 180.0 / adf_bins_;
@@ -260,8 +260,7 @@ void ADF::accumulate(
   const int n = type.size();
   const int BLOCK_SIZE = 64;
   int grid_size = (num_centers - 1) / BLOCK_SIZE + 1;
-  find_neighbor(
-    n, rc_max_, box, position, cells.scan, cells.counts, cells.offsets, cells.contents, NN_, NL_);
+  cells.neighbors(n, rc_max_, box, position, NN_, NL_);
 
   if (global_) {
     gpu_find_adf_global<<<grid_size, BLOCK_SIZE>>>(
@@ -340,7 +339,7 @@ void ADF::end_of_step(
       add_structure_counts(adf_gpu_, adf_);
     }
   } else {
-    accumulate(box, cells_, atom.position_per_atom, atom.type, num_atoms_, nullptr);
+    accumulate(box, sample_->cells(), atom.position_per_atom, atom.type, num_atoms_, nullptr);
     adf_gpu_.copy_to_host(adf_.data());
     CHECK(gpuDeviceSynchronize());
   }

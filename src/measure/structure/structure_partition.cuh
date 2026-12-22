@@ -1,17 +1,41 @@
+/*
+    Copyright 2017 Zheyong Fan and GPUMD development team
+    This file is part of GPUMD.
+    GPUMD is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Lesser General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+    GPUMD is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Lesser General Public License for more details.
+    You should have received a copy of the GNU Lesser General Public License
+    along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
 #pragma once
 
 #include "multigpu/structure_sample.cuh"
+#include "utilities/gpu_scan.cuh"
 
 struct Structure_Cells {
   GPU_Exclusive_Scan scan;
   GPU_Vector<int> counts, offsets, contents;
-
-  void resize(int n)
-  {
-    counts.resize_reuse(n);
-    offsets.resize_reuse(n);
-    contents.resize_reuse(n);
-  }
+  static void checked_grid(Box& box, double cutoff, int num_atoms, int bins[3], const char* name);
+  void build(
+    int n,
+    double width,
+    const int* bins,
+    Box& box,
+    const GPU_Vector<double>& position,
+    gpuStream_t stream = nullptr);
+  void neighbors(
+    int n,
+    double cutoff,
+    Box& box,
+    const GPU_Vector<double>& position,
+    GPU_Vector<int>& NN,
+    GPU_Vector<int>& NL);
 };
 
 struct Structure_Partition {

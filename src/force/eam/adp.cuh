@@ -14,7 +14,8 @@
 */
 
 #pragma once
-#include "force/classical.cuh"
+#include "force/neighbor.cuh"
+#include "force/potential.cuh"
 #include "utilities/gpu_vector.cuh"
 
 struct ADP_Data {
@@ -23,16 +24,18 @@ struct ADP_Data {
   GPU_Vector<int> NN, NL;
 };
 
-class ADP : public Short_Range_Potential
+class ADP : public Potential
 {
 public:
   ADP(const char* file_potential, const int number_of_atoms);
   virtual ~ADP(void);
-  void compute_forces(const Force_Domain& domain, const Candidate_List& candidates) override;
   void initialize(const char* file_potential, const int number_of_atoms);
   void ensure_capacity(int number_of_atoms);
 
 private:
+  void compute_forces(
+    const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&) override;
+
   int nrho_, nr_;
   double drho_, dr_;
   ADP_Data data_;

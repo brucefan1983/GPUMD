@@ -19,6 +19,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_wall.cuh"
+#include "integrate/verlet.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -32,7 +33,7 @@ static __global__ void gpu_find_wall(
     wall[i] = position[i] > right ? 1 : (piston && position[i] < left ? -1 : 0);
 }
 
-static __global__ void gpu_velocity_verlet(
+static __global__ void gpu_wall_verlet(
   const bool is_step1,
   const int number_of_particles,
   EnsembleType type,
@@ -61,10 +62,6 @@ static __global__ void gpu_velocity_verlet(
     double vy = g_vy[i];
     double vz = g_vz[i];
     const double mass_inv = 1.0 / g_mass[i];
-    const double ax = g_fx[i] * mass_inv;
-    const double ay = g_fy[i] * mass_inv;
-    const double az = g_fz[i] * mass_inv;
-
     if (wall[i] > 0) {
       vx = 0;
       vy = 0;
@@ -74,9 +71,9 @@ static __global__ void gpu_velocity_verlet(
       vy = 0;
       vz = 0;
     } else {
-      vx += ax * time_step_half;
-      vy += ay * time_step_half;
-      vz += az * time_step_half;
+      vx = verlet_velocity(vx, g_fx[i], mass_inv, time_step_half);
+      vy = verlet_velocity(vy, g_fy[i], mass_inv, time_step_half);
+      vz = verlet_velocity(vz, g_fz[i], mass_inv, time_step_half);
     }
     g_vx[i] = vx;
     g_vy[i] = vy;
@@ -192,7 +189,7 @@ void Ensemble_Wall::propagate(bool first_step, double time_step, Atom& atom)
     const int n = atoms.number_of_atoms;
     if (!n)
       continue;
-    gpu_velocity_verlet<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
+    gpu_wall_verlet<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
       first_step,
       n,
       type,

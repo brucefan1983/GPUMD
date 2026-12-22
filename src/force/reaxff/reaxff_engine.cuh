@@ -28,6 +28,7 @@ Major contributors:
 #include "utilities/gpu_vector.cuh"
 
 class MultiGPU;
+struct Force_Input;
 
 namespace reaxff
 {
@@ -43,14 +44,7 @@ public:
     const std::vector<float>& init_charges);
   ~ReaxFFEngine() = default;
 
-  void compute(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
+  void compute(const Force_Input& input);
 
   static void
   compute_partitions(MultiGPU& devices, Box& box, ReaxFFEngine<real>** engines, bool rebuilt);
@@ -132,7 +126,7 @@ private:
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
-    const NeighborManager& neighbors,
+    const Candidate_List& candidates,
     bool distributed = false);
 
   void correct_bond_orders(const GPU_Vector<int>& type, int centers);
@@ -152,7 +146,7 @@ private:
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
-    const NeighborManager& neighbors,
+    const Candidate_List& candidates,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial);

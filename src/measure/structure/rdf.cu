@@ -174,16 +174,7 @@ void RDF::find_rdf(
   const double rc_inv_cell_list = 2.0 / rdf_para_.rc;
   int num_bins[3];
   box.get_num_bins(rc_cell_list, num_bins);
-  find_cell_list(
-    N,
-    rc_cell_list,
-    num_bins,
-    box,
-    position,
-    cells.scan,
-    cells.counts,
-    cells.offsets,
-    cells.contents);
+  cells.build(N, rc_cell_list, num_bins, box, position);
 
   gpu_find_rdf_ON1<<<(num_centers - 1) / 256 + 1, 256>>>(
     total,
@@ -224,7 +215,7 @@ void RDF::pre_run(
     return;
   }
   rdf_g_.resize(rdf_para_.num_RDFs * rdf_para_.num_bins, 0);
-  cells_.resize(atom.number_of_atoms);
+  sample_->prepare_cells(atom.number_of_atoms);
 }
 
 void RDF::end_of_step(
@@ -269,7 +260,7 @@ void RDF::end_of_step(
       box,
       atom.type,
       is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom,
-      cells_,
+      sample_->cells(),
       atom.number_of_atoms,
       nullptr,
       atom.number_of_atoms,

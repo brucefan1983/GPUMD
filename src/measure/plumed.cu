@@ -348,7 +348,7 @@ void PLUMED::end_of_step(
 
   step = step_input + 1;
   calculate(step, box, atom);
-  sample_->begin();
+  sample_->invalidate_forces();
 }
 
 void PLUMED::post_run(

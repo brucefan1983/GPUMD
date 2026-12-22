@@ -27,11 +27,9 @@ Major contributors:
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
 constexpr int width_max = 11;
 
-__global__ void reduce_properties(
+static __global__ void reduce_properties(
   int n, const double* force, const double* energy, const double* virial, double* totals)
 {
   const int column = blockIdx.x;
@@ -59,7 +57,6 @@ __global__ void reduce_properties(
   if (!t)
     totals[column] = sums[0];
 }
-} // namespace
 
 void Minimizer::initialize_reduction(MultiGPU* multi, int width, bool pinned)
 {

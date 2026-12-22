@@ -47,6 +47,48 @@ void Ensemble::initialize_group_com_velocity_workspace(const int number_of_group
 }
 
 static __global__ void gpu_velocity_verlet(
+  bool first_step,
+  int n,
+  double time_step,
+  const double* mass,
+  double* position,
+  double* velocity,
+  const double* force)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n) {
+    const double mass_inv = 1.0 / mass[i];
+    const double half_step = time_step * 0.5;
+    const double vx = verlet_velocity(velocity[i], force[i], mass_inv, half_step);
+    const double vy = verlet_velocity(velocity[i + n], force[i + n], mass_inv, half_step);
+    const double vz = verlet_velocity(velocity[i + 2 * n], force[i + 2 * n], mass_inv, half_step);
+    velocity[i] = vx;
+    velocity[i + n] = vy;
+    velocity[i + 2 * n] = vz;
+    if (first_step) {
+      position[i] += vx * time_step;
+      position[i + n] += vy * time_step;
+      position[i + 2 * n] += vz * time_step;
+    }
+  }
+}
+
+void velocity_verlet_free(
+  bool first_step,
+  int n,
+  double time_step,
+  const GPU_Vector<double>& mass,
+  GPU_Vector<double>& position,
+  GPU_Vector<double>& velocity,
+  const GPU_Vector<double>& force,
+  gpuStream_t stream)
+{
+  gpu_velocity_verlet<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+    first_step, n, time_step, mass.data(), position.data(), velocity.data(), force.data());
+  GPU_CHECK_KERNEL
+}
+
+static __global__ void gpu_velocity_verlet_groups(
   const bool is_step1,
   const int number_of_particles,
   const int fixed_group,
@@ -258,42 +300,37 @@ void Ensemble::velocity_verlet(
     const int number_of_atoms = atom.mass.size();
 
     if (fixed_group == -1) {
-      gpu_velocity_verlet<<<(number_of_atoms - 1) / 128 + 1, 128, 0, local.stream>>>(
+      velocity_verlet_free(
         is_step1,
         number_of_atoms,
         time_step,
-        atom.mass.data(),
-        atom.position_per_atom.data(),
-        atom.position_per_atom.data() + number_of_atoms,
-        atom.position_per_atom.data() + number_of_atoms * 2,
-        atom.velocity_per_atom.data(),
-        atom.velocity_per_atom.data() + number_of_atoms,
-        atom.velocity_per_atom.data() + 2 * number_of_atoms,
-        atom.force_per_atom.data(),
-        atom.force_per_atom.data() + number_of_atoms,
-        atom.force_per_atom.data() + 2 * number_of_atoms);
-    } else {
-      gpu_velocity_verlet<<<(number_of_atoms - 1) / 128 + 1, 128, 0, local.stream>>>(
-        is_step1,
-        number_of_atoms,
-        fixed_group,
-        move_group,
-        move_velocity[0],
-        move_velocity[1],
-        move_velocity[2],
-        group[fixed_grouping_method].label.data(),
-        time_step,
-        atom.mass.data(),
-        atom.position_per_atom.data(),
-        atom.position_per_atom.data() + number_of_atoms,
-        atom.position_per_atom.data() + number_of_atoms * 2,
-        atom.velocity_per_atom.data(),
-        atom.velocity_per_atom.data() + number_of_atoms,
-        atom.velocity_per_atom.data() + 2 * number_of_atoms,
-        atom.force_per_atom.data(),
-        atom.force_per_atom.data() + number_of_atoms,
-        atom.force_per_atom.data() + 2 * number_of_atoms);
+        atom.mass,
+        atom.position_per_atom,
+        atom.velocity_per_atom,
+        atom.force_per_atom,
+        local.stream);
+      continue;
     }
+    gpu_velocity_verlet_groups<<<(number_of_atoms - 1) / 128 + 1, 128, 0, local.stream>>>(
+      is_step1,
+      number_of_atoms,
+      fixed_group,
+      move_group,
+      move_velocity[0],
+      move_velocity[1],
+      move_velocity[2],
+      group[fixed_grouping_method].label.data(),
+      time_step,
+      atom.mass.data(),
+      atom.position_per_atom.data(),
+      atom.position_per_atom.data() + number_of_atoms,
+      atom.position_per_atom.data() + number_of_atoms * 2,
+      atom.velocity_per_atom.data(),
+      atom.velocity_per_atom.data() + number_of_atoms,
+      atom.velocity_per_atom.data() + 2 * number_of_atoms,
+      atom.force_per_atom.data(),
+      atom.force_per_atom.data() + number_of_atoms,
+      atom.force_per_atom.data() + 2 * number_of_atoms);
     GPU_CHECK_KERNEL
   }
 }

@@ -1651,19 +1651,7 @@ void NEP_Spin::initialize_model(const NEP_Spin_Model_File& file)
   ann_.q_scaler = data_.parameters.data() + model_.model_parameter_count;
 }
 
-void NEP_Spin::compute(
-  const int,
-  Box&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<double>&,
-  GPU_Vector<double>&,
-  GPU_Vector<double>&,
-  GPU_Vector<double>&,
-  const std::vector<Group>&,
-  const float)
-{
-  PRINT_INPUT_ERROR("NEP_Spin requires spin inputs.");
-}
+void NEP_Spin::compute(const Force_Input&) { PRINT_INPUT_ERROR("NEP_Spin requires spin inputs."); }
 
 void NEP_Spin::check_neighbors(gpuStream_t stream)
 {
@@ -1775,6 +1763,14 @@ void NEP_Spin::compute_small_box(const Force_Domain& domain, const double* spin,
 {
   const auto& box = domain.box;
   const int N = domain.num_owned;
+  if (!N)
+    return;
+  if (
+    N != domain.num_local || N != domain.num_centers ||
+    domain.position_stride != static_cast<size_t>(N))
+    PRINT_INPUT_ERROR("NEP_Spin small boxes require a complete, contiguous system.");
+  if (N != num_atoms_)
+    resize_domain(N);
   constexpr int block_size = 64;
   const int grid_size = (N - 1) / block_size + 1;
   initialize_small_box(box);
@@ -1874,6 +1870,10 @@ void NEP_Spin::compute_large_box(
   const int N = domain.num_centers;
   const int owned = domain.num_owned;
   const size_t local = domain.position_stride;
+  if (!owned)
+    return;
+  if (owned > N || N > domain.num_local || static_cast<size_t>(domain.num_local) > local)
+    PRINT_INPUT_ERROR("Invalid NEP_Spin force domain.");
   if (candidates.num_rows < N || candidates.stride < static_cast<size_t>(N))
     PRINT_INPUT_ERROR("NEP_Spin candidate neighbor list is too small.");
   if (N != num_atoms_ || small_box_initialized_)

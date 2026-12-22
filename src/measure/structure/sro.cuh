@@ -75,7 +75,6 @@ private:
   std::vector<double> cutoffs_;
   GPU_Vector<double> rc_square_gpu_;
   GPU_Vector<unsigned long long> pair_counts_;
-  Structure_Cells cells_;
 
   void parse(const std::vector<std::string>& tokens, const Atom& atom);
   void find_sro(

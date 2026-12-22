@@ -37,7 +37,7 @@ Major contributors:
 #define NNEI MAX_ILP_NEIGHBOR_TMD
 
 ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms)
-  : Classical_Potential("ILP-TMD-SW", false)
+  : Potential("ILP-TMD-SW", false)
 {
   // read ILP TMD potential parameter
   printf("Use %d-element ILP potential with elements:\n", num_types);
@@ -931,16 +931,18 @@ static __global__ void gpu_find_force_sw3_partial(
   }
 }
 
-void ILP_TMD_SW::compute_domain(
-  const Force_Domain& domain, const Candidate_List& candidates, const Classical_Context& context)
+void ILP_TMD_SW::compute_forces(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context& context)
 {
+  const auto& group = context.group;
   if (static_cast<size_t>(domain.num_centers) != ilp_data_.NN.size()) {
     sw2_data_.initialize(ilp_data_, domain.num_centers, NNEI, rc, rc_sw_);
   }
 
   const int grid_size = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
-  const auto& group = context.group;
-  if (group.size() < 2) {
+  if (
+    group.size() < 2 || group[0].label.size() < static_cast<size_t>(domain.num_local) ||
+    group[1].label.size() < static_cast<size_t>(domain.num_local)) {
     PRINT_INPUT_ERROR("ILP-TMD-SW requires layer and sublayer group methods.");
   }
   const int* group_label = group[0].label.data();

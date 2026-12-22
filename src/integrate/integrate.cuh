@@ -28,11 +28,11 @@ class RunInput;
 class Integrate
 {
 private:
+  void set_target_temperature(int step, int number_of_steps);
   std::unique_ptr<Ensemble> ensemble_;
   MultiGPU* multigpu_ = nullptr;
   bool partition_streams_ = false;
   bool thermo_ready_ = false;
-  void set_target_temperature(int step, int number_of_steps);
 
   EnsembleType type_ = EnsembleType::UNKNOWN;
   int fixed_group_ = -1; // ID of the group in which the atoms will be fixed

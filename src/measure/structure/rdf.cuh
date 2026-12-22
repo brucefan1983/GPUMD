@@ -77,7 +77,6 @@ private:
   int sampling_interval_ = 100;
   GPU_Vector<double> rdf_g_;
   std::vector<double> counts_;
-  Structure_Cells cells_;
   RDF_Para rdf_para_;
 
   void find_rdf(

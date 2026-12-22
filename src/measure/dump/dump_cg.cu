@@ -91,7 +91,6 @@ void Dump_CG::pre_run(
   fid_ = my_fopen("train.xyz", "a");
 
   sample_->prepare_virial(multigpu_, 6);
-  cpu_force_per_atom_.resize(atom.number_of_atoms * 3);
   bead_name_.resize(atom.number_of_atoms);
 
   std::ifstream input("bead_name.txt");
@@ -119,7 +118,7 @@ void Dump_CG::output_line2(
 {
   double energy;
   thermo.copy_to_host(&energy, 1, 1);
-  const auto& virial = sample_->virial(multigpu_, virial_per_atom);
+  const auto& virial = sample_->virial(multigpu_, virial_per_atom, 6);
 
   // PBC
   fprintf(
@@ -157,7 +156,8 @@ void Dump_CG::output_line2(
   fprintf(fid_, " Properties=species:S:1:pos:R:3:forces:R:3\n");
 }
 
-void Dump_CG::output_beads(const Group& group, const Atom& atom, const Box& box)
+void Dump_CG::output_beads(
+  const Group& group, const Atom& atom, const Box& box, const std::vector<double>& forces)
 {
   const int N = atom.number_of_atoms;
   const auto& position = atom.cpu_position_per_atom;
@@ -177,7 +177,7 @@ void Dump_CG::output_beads(const Group& group, const Atom& atom, const Box& box)
       mass += atom.cpu_mass[n];
       for (int d = 0; d < 3; ++d) {
         center[d] += (position[first + d * N] + dr[d]) * atom.cpu_mass[n];
-        force[d] += cpu_force_per_atom_[n + d * N];
+        force[d] += forces[n + d * N];
       }
     }
     fprintf(fid_, "%s", bead_name_[first].c_str());
@@ -207,19 +207,18 @@ void Dump_CG::end_of_step(
   }
 
   const Group& g = group[grouping_method_];
-  if (multigpu_) {
+  if (multigpu_)
     atom.cpu_position_per_atom = sample_->get(*multigpu_, &Atom::position_per_atom);
-    cpu_force_per_atom_ = sample_->get(*multigpu_, &Atom::force_per_atom);
-  } else {
-    atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
-    atom.force_per_atom.copy_to_host(cpu_force_per_atom_.data());
-  }
+  else
+    sample_->position.get(atom.position_per_atom, atom.cpu_position_per_atom);
+  const auto& forces = multigpu_ ? sample_->get(*multigpu_, &Atom::force_per_atom)
+                                 : sample_->force.get(atom.force_per_atom);
 
   const double extra_virial =
     (atom.number_of_atoms - g.number) * K_B * integrate.get_temperature2();
   fprintf(fid_, "%d\n", g.number);
   output_line2(box, atom.virial_per_atom, thermo, extra_virial);
-  output_beads(g, atom, box);
+  output_beads(g, atom, box, forces);
   fflush(fid_);
 }
 

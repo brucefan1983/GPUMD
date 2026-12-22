@@ -42,19 +42,10 @@ public:
   virtual ~FCP(void);
   double partition_cutoff() const override;
   void compute_partitions(MultiGPU& devices, Box& box);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
+  void compute(const Force_Input& input) override;
 
 protected:
-  int order_, heat_order_, number2_, number3_, number4_, number5_, number6_;
+  int heat_order_;
   char file_path_[200];
   FCP_Clusters<std::vector<int>, std::vector<float>> model_[7];
   std::vector<float> r0_;

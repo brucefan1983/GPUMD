@@ -24,6 +24,8 @@ class Box;
 class Atom;
 class Group;
 
+class Sample_Field;
+
 class Dump_XYZ : public Action
 {
 public:
@@ -78,17 +80,14 @@ private:
   std::string fmt_;
   FILE* fid_ = nullptr;
 
-  std::vector<double> cpu_unwrapped_position_;
-  std::vector<double> cpu_force_per_atom_;
-  std::vector<double> cpu_spin_per_atom_;
-  std::vector<double> cpu_mforce_per_atom_;
-  std::vector<double> cpu_spin_velocity_per_atom_;
-  std::vector<double> cpu_potential_per_atom_;
-  std::vector<double> cpu_virial_per_atom_;
   std::vector<float> cpu_bec_;
 
   const std::vector<double>& read_quantity(
-    Atom& atom, GPU_Vector<double> Atom::* quantity, std::vector<double>& data, bool enabled);
+    Atom& atom,
+    GPU_Vector<double> Atom::* quantity,
+    Sample_Field& field,
+    bool enabled,
+    std::vector<double>* host = nullptr);
   void print_tensor(const char* name, const double* tensor);
 
   void output_line2(

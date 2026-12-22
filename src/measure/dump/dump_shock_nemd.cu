@@ -29,11 +29,11 @@ static __global__ void gpu_com(
   int N,
   int bins,
   double bin_size,
-  double* g_mass,
-  double* g_x,
-  double* g_vx,
-  double* g_vy,
-  double* g_vz,
+  const double* g_mass,
+  const double* g_x,
+  const double* g_vx,
+  const double* g_vy,
+  const double* g_vz,
   double* com_vx_data,
   double* com_vy_data,
   double* com_vz_data,
@@ -71,14 +71,14 @@ static __global__ void gpu_thermo(
   int N,
   int bins,
   double bin_size,
-  double* g_x,
-  double* g_mass,
-  double* g_vx,
-  double* g_vy,
-  double* g_vz,
-  double* g_pxx,
-  double* g_pyy,
-  double* g_pzz,
+  const double* g_x,
+  const double* g_mass,
+  const double* g_vx,
+  const double* g_vy,
+  const double* g_vz,
+  const double* g_pxx,
+  const double* g_pyy,
+  const double* g_pzz,
   double* temp_data,
   double* com_vx_data,
   double* com_vy_data,
@@ -200,9 +200,8 @@ void Dump_Shock_NEMD::pre_run(
   if (!dump_)
     return;
 
-  n_ = atom.number_of_atoms;
   bins_ = static_cast<int>(box.cpu_h[direction_ * 4] / bin_size_) + 1;
-  if (n_ < bins_)
+  if (atom.number_of_atoms < bins_)
     PRINT_INPUT_ERROR("Too few atoms!");
   for (int i = 0; i < 3; i++)
     if (i != direction_)
@@ -217,12 +216,7 @@ void Dump_Shock_NEMD::pre_run(
     momentum_[p].resize(size_t(bins_) * 4);
     properties_[p].resize(size_t(bins_) * 5);
   }
-  cpu_temp_.resize(bins_);
-  cpu_pxx_.resize(bins_);
-  cpu_pyy_.resize(bins_);
-  cpu_pzz_.resize(bins_);
-  cpu_density_.resize(bins_);
-  cpu_com_vx_.resize(bins_);
+  profile_.resize(6 * size_t(bins_));
 
   temp_file_ = my_fopen("temperature_hist.txt", "w");
   pxx_file_ = my_fopen("pxx_hist.txt", "w");
@@ -237,16 +231,79 @@ void Dump_Shock_NEMD::reduce_profile(std::vector<GPU_Vector<double>>& profile, b
   if (!multigpu_)
     return;
 
-  profile_sum_.resize(profile[0].size());
-  multigpu_->reduce_sum(profile.data(), profile_sum_.data(), profile_sum_.size());
+  multigpu_->reduce_sum(profile.data(), profile_.data(), profile[0].size());
   const int count = broadcast ? multigpu_->number_of_partitions() : 1;
   for (int p = 0; p < count; ++p) {
     gpu_detail::Device_Guard guard(multigpu_->device_id(p));
     if (!multigpu_->local_atom(p).number_of_atoms)
       multigpu_->partition(p).stream.synchronize();
-    profile[p].copy_from_host(profile_sum_.data());
+    profile[p].copy_from_host(profile_.data());
     CHECK(gpuStreamSynchronize(nullptr));
   }
+}
+
+void Dump_Shock_NEMD::sample_momentum(
+  const Atom& atom, GPU_Vector<double>& momentum, gpuStream_t stream)
+{
+  const size_t bins = bins_;
+  momentum.fill_async(0.0, stream);
+  const int n = atom.number_of_atoms;
+  if (!n)
+    return;
+  double* data = momentum.data();
+  gpu_com<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+    n,
+    bins_,
+    bin_size_,
+    atom.mass.data(),
+    atom.position_per_atom.data() + direction_ * n,
+    atom.velocity_per_atom.data(),
+    atom.velocity_per_atom.data() + n,
+    atom.velocity_per_atom.data() + 2 * n,
+    data,
+    data + bins,
+    data + 2 * bins,
+    data + 3 * bins);
+  GPU_CHECK_KERNEL
+}
+
+void Dump_Shock_NEMD::sample_properties(
+  const Atom& atom,
+  GPU_Vector<double>& momentum,
+  GPU_Vector<double>& properties,
+  gpuStream_t stream)
+{
+  const size_t bins = bins_;
+  double* com = momentum.data();
+  gpu_calc1<<<(bins_ - 1) / 128 + 1, 128, 0, stream>>>(
+    bins_, com, com + bins, com + 2 * bins, com + 3 * bins);
+  GPU_CHECK_KERNEL
+  properties.fill_async(0.0, stream);
+  const int n = atom.number_of_atoms;
+  if (n == 0)
+    return;
+  double* data = properties.data();
+  gpu_thermo<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+    n,
+    bins_,
+    bin_size_,
+    atom.position_per_atom.data() + direction_ * n,
+    atom.mass.data(),
+    atom.velocity_per_atom.data(),
+    atom.velocity_per_atom.data() + n,
+    atom.velocity_per_atom.data() + 2 * n,
+    atom.virial_per_atom.data(),
+    atom.virial_per_atom.data() + n,
+    atom.virial_per_atom.data() + 2 * n,
+    data,
+    com,
+    com + bins,
+    com + 2 * bins,
+    data + bins,
+    data + 2 * bins,
+    data + 3 * bins,
+    data + 4 * bins);
+  GPU_CHECK_KERNEL
 }
 
 void Dump_Shock_NEMD::end_of_step(
@@ -265,64 +322,12 @@ void Dump_Shock_NEMD::end_of_step(
 
   const size_t bins = bins_;
   for (auto domain : local_atoms(multigpu_, atom)) {
-    auto& local = domain.atom;
-    const int p = domain.index;
-    const auto stream = domain.stream;
-    momentum_[p].fill_async(0.0, stream);
-    const int n = local.number_of_atoms;
-    if (n == 0)
-      continue;
-    double* data = momentum_[p].data();
-    gpu_com<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
-      n,
-      bins_,
-      bin_size_,
-      local.mass.data(),
-      local.position_per_atom.data() + direction_ * n,
-      local.velocity_per_atom.data(),
-      local.velocity_per_atom.data() + n,
-      local.velocity_per_atom.data() + 2 * n,
-      data,
-      data + bins,
-      data + 2 * bins,
-      data + 3 * bins);
-    GPU_CHECK_KERNEL
+    sample_momentum(domain.atom, momentum_[domain.index], domain.stream);
   }
   reduce_profile(momentum_, true);
   for (auto domain : local_atoms(multigpu_, atom)) {
-    auto& local = domain.atom;
-    const int p = domain.index;
-    const auto stream = domain.stream;
-    double* com = momentum_[p].data();
-    gpu_calc1<<<(bins_ - 1) / 128 + 1, 128, 0, stream>>>(
-      bins_, com, com + bins, com + 2 * bins, com + 3 * bins);
-    GPU_CHECK_KERNEL
-    properties_[p].fill_async(0.0, stream);
-    const int n = local.number_of_atoms;
-    if (n == 0)
-      continue;
-    double* data = properties_[p].data();
-    gpu_thermo<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
-      n,
-      bins_,
-      bin_size_,
-      local.position_per_atom.data() + direction_ * n,
-      local.mass.data(),
-      local.velocity_per_atom.data(),
-      local.velocity_per_atom.data() + n,
-      local.velocity_per_atom.data() + 2 * n,
-      local.virial_per_atom.data(),
-      local.virial_per_atom.data() + n,
-      local.virial_per_atom.data() + 2 * n,
-      data,
-      com,
-      com + bins,
-      com + 2 * bins,
-      data + bins,
-      data + 2 * bins,
-      data + 3 * bins,
-      data + 4 * bins);
-    GPU_CHECK_KERNEL
+    sample_properties(
+      domain.atom, momentum_[domain.index], properties_[domain.index], domain.stream);
   }
   reduce_profile(properties_, false);
   gpu_detail::Device_Guard guard(properties_[0].device_id());
@@ -337,23 +342,22 @@ void Dump_Shock_NEMD::end_of_step(
     momentum_[0].data() + 3 * bins,
     data + 4 * bins);
   GPU_CHECK_KERNEL
-  properties_[0].copy_to_host(cpu_temp_.data(), bins);
-  properties_[0].copy_to_host(cpu_pxx_.data(), bins, bins);
-  properties_[0].copy_to_host(cpu_pyy_.data(), bins, 2 * bins);
-  properties_[0].copy_to_host(cpu_pzz_.data(), bins, 3 * bins);
-  momentum_[0].copy_to_host(cpu_density_.data(), bins, 3 * bins);
-  momentum_[0].copy_to_host(cpu_com_vx_.data(), bins);
-  // write to file
+  double* profile = profile_.data();
+  double* density = profile + 4 * bins;
+  double* velocity = profile + 5 * bins;
+  properties_[0].copy_to_host(profile, 4 * bins);
+  momentum_[0].copy_to_host(density, bins, 3 * bins);
+  momentum_[0].copy_to_host(velocity, bins);
   for (int i = 0; i < bins_; i++) {
-    cpu_com_vx_[i] /= 0.01 * TIME_UNIT_CONVERSION; // to km/s
-    cpu_density_[i] *= 1.660538921;                // to g/cm3
+    velocity[i] /= 0.01 * TIME_UNIT_CONVERSION;
+    density[i] *= 1.660538921;
   }
-  write_to_file(temp_file_, cpu_temp_.data(), bins_);
-  write_to_file(pxx_file_, cpu_pxx_.data(), bins_);
-  write_to_file(pyy_file_, cpu_pyy_.data(), bins_);
-  write_to_file(pzz_file_, cpu_pzz_.data(), bins_);
-  write_to_file(density_file_, cpu_density_.data(), bins_);
-  write_to_file(com_vx_file_, cpu_com_vx_.data(), bins_);
+  write_to_file(temp_file_, profile, bins_);
+  write_to_file(pxx_file_, profile + bins, bins_);
+  write_to_file(pyy_file_, profile + 2 * bins, bins_);
+  write_to_file(pzz_file_, profile + 3 * bins, bins_);
+  write_to_file(density_file_, density, bins_);
+  write_to_file(com_vx_file_, velocity, bins_);
 }
 
 void Dump_Shock_NEMD::post_run(const int, const double, Integrate&, Atom&, Box&)

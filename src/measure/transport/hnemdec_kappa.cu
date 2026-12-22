@@ -28,6 +28,7 @@ Major contributors:
 #include "hnemd_force.cuh"
 #include "hnemdec_kappa.cuh"
 #include "integrate/integrate.cuh"
+#include "measure/transport/reduction.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -155,34 +156,6 @@ static __global__ void gpu_find_per_atom_tensor(
     g_tensor[i + 7 * N] = g_szx[i];
     g_tensor[i + 8 * N] = g_szy[i];
     g_tensor[i + 2 * N] = energy + g_szz[i];
-  }
-}
-
-static __global__ void gpu_sum_tensor(int N, double* g_tensor, double* g_sum_tensor)
-{
-  int tid = threadIdx.x;
-  int bid = blockIdx.x;
-  int number_of_batches = (N - 1) / 1024 + 1;
-  __shared__ double s_t[1024];
-  double t = 0.0;
-
-  for (int batch = 0; batch < number_of_batches; ++batch) {
-    int n = tid + batch * 1024;
-    if (n < N)
-      t += g_tensor[bid * N + n];
-  }
-  s_t[tid] = t;
-  __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_t[tid] += s_t[tid + offset];
-    }
-    __syncthreads();
-  }
-
-  if (tid == 0) {
-    g_sum_tensor[bid] = s_t[0];
   }
 }
 
@@ -351,8 +324,7 @@ void HNEMDEC::post_force(
         tensor.data());
       GPU_CHECK_KERNEL
 
-      gpu_sum_tensor<<<9, 1024>>>(N, tensor.data(), tensor_sum_[p].data());
-      GPU_CHECK_KERNEL
+      sum_components(N, 9, tensor.data(), tensor_sum_[p].data());
     }
     tensor_sum_.sum_to_all();
   }

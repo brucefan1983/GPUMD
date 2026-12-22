@@ -1483,30 +1483,11 @@ void NEP_Charge_Model::compute_small_box(
   }
 }
 
-void NEP_Charge::compute(
-  const int N,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>&,
-  const float)
+void NEP_Charge::compute(const Force_Input& input)
 {
-  const auto domain = make_force_domain(
-    N,
-    N,
-    N,
-    box,
-    type,
-    position_per_atom,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom,
-    nullptr);
+  const auto domain = input.domain();
   compute_single_charge(
-    model_, workspace_, neighbor_manager_, box, position_per_atom, domain, true);
+    model_, workspace_, neighbor_manager_, input.box, input.position, domain, true);
   if (has_dftd3_)
     dftd3_.compute(domain);
 }
