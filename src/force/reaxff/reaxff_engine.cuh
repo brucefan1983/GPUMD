@@ -113,15 +113,13 @@ private:
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
-    const GPU_Vector<int>& NN,
-    const GPU_Vector<int>& NL);
+    const Candidate_List& candidates);
 
   void compute_bond_orders(
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
-    const GPU_Vector<int>& NN,
-    const GPU_Vector<int>& NL);
+    const Candidate_List& candidates);
 
   void
   compute_bonded_terms(Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position);
@@ -132,8 +130,7 @@ private:
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
-    const GPU_Vector<int>& NN,
-    const GPU_Vector<int>& NL,
+    const Candidate_List& candidates,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial);

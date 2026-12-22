@@ -95,6 +95,7 @@ __global__ void gpu_qeq_build_H_and_init(
   const int N,
   const Box box,
   const int hist_count,
+  const size_t neighbor_stride,
   const int* __restrict__ g_NN,
   const int* __restrict__ g_NL,
   const int* __restrict__ g_type,
@@ -138,7 +139,7 @@ __global__ void gpu_qeq_build_H_and_init(
 
     const int nn = g_NN[i];
     for (int m = 0; m < nn; ++m) {
-      const int j = g_NL[static_cast<size_t>(N) * m + i];
+      const int j = g_NL[m * neighbor_stride + i];
       real xij = static_cast<real>(r_ldg(&g_x[j]) - xi);
       real yij = static_cast<real>(r_ldg(&g_y[j]) - yi);
       real zij = static_cast<real>(r_ldg(&g_z[j]) - zi);
@@ -459,8 +460,7 @@ void ReaxFFEngine<real>::solve_qeq(
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
-  const GPU_Vector<int>& NN,
-  const GPU_Vector<int>& NL)
+  const Candidate_List& candidates)
 {
   const int N = num_atoms_;
   const int grid = (N + QEQ_BLOCK_SIZE - 1) / QEQ_BLOCK_SIZE;
@@ -474,8 +474,9 @@ void ReaxFFEngine<real>::solve_qeq(
     N,
     box,
     qeq_hist_count_,
-    NN.data(),
-    NL.data(),
+    candidates.stride,
+    candidates.NN,
+    candidates.NL,
     type.data(),
     position.data(),
     position.data() + N,
@@ -636,16 +637,8 @@ void ReaxFFEngine<real>::solve_qeq(
 }
 
 template void ReaxFFEngine<float>::solve_qeq(
-  Box&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<double>&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<int>&);
+  Box&, const GPU_Vector<int>&, const GPU_Vector<double>&, const Candidate_List&);
 template void ReaxFFEngine<double>::solve_qeq(
-  Box&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<double>&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<int>&);
+  Box&, const GPU_Vector<int>&, const GPU_Vector<double>&, const Candidate_List&);
 
 } // namespace reaxff
