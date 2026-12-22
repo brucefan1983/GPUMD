@@ -47,17 +47,7 @@ void NEP::compute_partitions(MultiGPU& devices, Box& box, float temperature)
       instance.workspace,
       temperature);
     if (dftd3_) {
-      dftd3_[p].compute_large_box(
-        part.num_local,
-        part.num_centers,
-        atom.number_of_atoms,
-        box,
-        part.local_type,
-        part.local_position,
-        atom.potential_per_atom,
-        atom.force_per_atom,
-        atom.virial_per_atom,
-        domain.stream);
+      dftd3_[p].compute_large_box(domain);
     }
   }
 }

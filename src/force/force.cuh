@@ -29,6 +29,9 @@
 
 class RunInput;
 class Spin_Runtime;
+class FCP;
+class Molecular;
+class ReaxFF;
 class Atom;
 class MultiGPU;
 
@@ -126,7 +129,9 @@ private:
   double delta_T_ = 0;
   std::vector<std::unique_ptr<Potential>> potentials_;
   std::unique_ptr<Spin_Runtime> spin_runtime_;
-  bool is_fcp_ = false;
+  FCP* fcp_ = nullptr;
+  Molecular* molecular_ = nullptr;
+  ReaxFF* reaxff_ = nullptr;
   bool has_non_nep_ = false;
   bool single_gpu_nep_ = false;
   bool is_short_range_nep_ = false;

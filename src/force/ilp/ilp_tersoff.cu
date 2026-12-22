@@ -21,7 +21,6 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
-#include "ilp_force_reduction.cuh"
 #include "ilp_tersoff.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -1180,105 +1179,39 @@ static __global__ void find_force_tersoff_step2(
   }
 }
 
-void ILP_TERSOFF::compute_domain(const Classical_Domain& domain)
+void ILP_TERSOFF::compute_domain(
+  const Force_Domain& domain, const Candidate_List& candidates, const Classical_Context& context)
 {
-  if (static_cast<size_t>(domain.centers) != ilp_data_.NN.size()) {
-    tersoff_data_.initialize(ilp_data_, domain.centers, NNEI, rc, rc_tersoff_);
+  if (static_cast<size_t>(domain.num_centers) != ilp_data_.NN.size()) {
+    tersoff_data_.initialize(ilp_data_, domain.num_centers, NNEI, rc, rc_tersoff_);
   }
 
-  const int grid_size = (domain.centers - 1) / BLOCK_SIZE_FORCE + 1;
-  const int owned_grid_size = (domain.owned - 1) / BLOCK_SIZE_FORCE + 1;
-  const auto& group = domain.group;
+  const int grid_size = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
+  const auto& group = context.group;
   if (ilp_group_method_ < 0 || static_cast<size_t>(ilp_group_method_) >= group.size()) {
     PRINT_INPUT_ERROR("Invalid ILP-Tersoff layer group method.");
   }
   const int* group_label = group[ilp_group_method_].label.data();
-  tersoff_data_.update(ilp_data_, domain, group_label, group_label);
+  tersoff_data_.update(
+    ilp_data_, domain, candidates, {group_label, group_label, context.global_id});
   if (b_.size() != tersoff_data_.NL.size()) {
     b_.resize_reuse(tersoff_data_.NL.size());
     bp_.resize_reuse(tersoff_data_.NL.size());
   }
 
-  const double* x = domain.position.data();
-  const double* y = x + domain.stride;
-  const double* z = y + domain.stride;
-  const int* NN = ilp_data_.NN.data();
-  const int* NL = ilp_data_.NL.data();
-  int* reduce_NL = ilp_data_.reduce_NL.data();
-  int* ilp_NL = ilp_data_.ilp_NL.data();
-  int* ilp_NN = ilp_data_.ilp_NN.data();
-
-  double* g_fx = domain.force.data();
-  double* g_fy = g_fx + domain.owned;
-  double* g_fz = g_fy + domain.owned;
-  double* g_virial = domain.virial.data();
-  double* g_potential = domain.potential.data();
-  float* g_f12x = ilp_data_.f12x.data();
-  float* g_f12y = ilp_data_.f12y.data();
-  float* g_f12z = ilp_data_.f12z.data();
-  float* g_f12x_ilp_neigh = ilp_data_.f12x_ilp_neigh.data();
-  float* g_f12y_ilp_neigh = ilp_data_.f12y_ilp_neigh.data();
-  float* g_f12z_ilp_neigh = ilp_data_.f12z_ilp_neigh.data();
-
-  gpu_find_force<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
-    ilp_para_,
-    domain.centers,
-    domain.owned,
-    domain.box,
-    NN,
-    NL,
-    ilp_NN,
-    ilp_NL,
-    domain.type.data(),
-    x,
-    y,
-    z,
-    g_fx,
-    g_fy,
-    g_fz,
-    g_virial,
-    g_potential,
-    g_f12x,
-    g_f12y,
-    g_f12z,
-    g_f12x_ilp_neigh,
-    g_f12y_ilp_neigh,
-    g_f12z_ilp_neigh);
-  GPU_CHECK_KERNEL
-
-  reduce_force_many_body<<<owned_grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
-    domain.owned,
-    domain.centers,
-    domain.box,
-    NN,
-    NL,
-    reduce_NL,
-    ilp_NN,
-    ilp_NL,
-    ilp_data_.ilp_reverse.data(),
-    x,
-    y,
-    z,
-    g_fx,
-    g_fy,
-    g_fz,
-    g_virial,
-    g_f12x,
-    g_f12y,
-    g_f12z,
-    g_f12x_ilp_neigh,
-    g_f12y_ilp_neigh,
-    g_f12z_ilp_neigh);
-  GPU_CHECK_KERNEL
+  const double* x = domain.position;
+  const double* y = x + domain.position_stride;
+  const double* z = y + domain.position_stride;
+  ilp_data_.compute_interlayer(domain, ilp_para_);
 
   // pre-compute the bond order functions and their derivatives
   find_force_tersoff_step1<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
-    domain.centers,
+    domain.num_centers,
     domain.box,
     num_types_,
     tersoff_data_.NN.data(),
     tersoff_data_.NL.data(),
-    domain.type.data(),
+    domain.type,
     ters_.data(),
     x,
     y,
@@ -1289,38 +1222,25 @@ void ILP_TERSOFF::compute_domain(const Classical_Domain& domain)
 
   // pre-compute the partial forces
   find_force_tersoff_step2<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
-    domain.centers,
-    domain.owned,
+    domain.num_centers,
+    domain.num_owned,
     domain.box,
     num_types_,
     tersoff_data_.NN.data(),
     tersoff_data_.NL.data(),
-    domain.type.data(),
+    domain.type,
     ters_.data(),
     b_.data(),
     bp_.data(),
     x,
     y,
     z,
-    g_potential,
+    domain.potential,
     tersoff_data_.f12x.data(),
     tersoff_data_.f12y.data(),
     tersoff_data_.f12z.data());
   GPU_CHECK_KERNEL
 
   // the final step: calculate force and related quantities
-  find_properties_many_body(
-    domain.owned,
-    domain.box,
-    tersoff_data_.NN.data(),
-    tersoff_data_.NL.data(),
-    tersoff_data_.f12x.data(),
-    tersoff_data_.f12y.data(),
-    tersoff_data_.f12z.data(),
-    domain.position,
-    domain.force,
-    domain.virial,
-    domain.centers,
-    domain.stride,
-    domain.stream);
+  tersoff_data_.sum_forces(domain);
 }

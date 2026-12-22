@@ -14,8 +14,7 @@
 */
 
 #pragma once
-#include "model/box.cuh"
-#include "utilities/gpu_vector.cuh"
+#include "force/force_domain.cuh"
 #ifdef USE_HIP
 #include <hipfft/hipfft.h>
 #else
@@ -25,19 +24,9 @@
 class PPPM
 {
 public:
-  PPPM();
-  ~PPPM();
-  void initialize(
-    const float alpha_input, const bool need_peratom_virial_input, const double mesh_spacing_input);
+  void initialize(float alpha, bool need_peratom_virial, double mesh_spacing, bool verbose = true);
   void find_force(
-    const int N,
-    const Box& box,
-    const GPU_Vector<float>& charge,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<float>& D_real,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& potential_per_atom);
+    const Force_Domain& domain, const GPU_Vector<float>& charge, GPU_Vector<float>& D_real);
   struct Para {
     int K0K1K2;             // total number of mesh points
     int K0K1;               // K[0] * K[1]
@@ -56,7 +45,8 @@ public:
       int number_of_charges,
       const Box& box,
       const GPU_Vector<float>& charge,
-      const char* label) const;
+      const char* label,
+      gpuStream_t stream) const;
     void print_force_error(
       int number_of_charges,
       const Box& box,
@@ -64,25 +54,32 @@ public:
       const char* label) const;
   };
 
+  struct Workspace {
+    GPU_Vector<float> kx, ky, kz;
+    GPU_Vector<gpufftComplex> mesh_G, mesh_x, mesh_y, mesh_z, mesh_virial;
+
+    ~Workspace();
+    void destroy_plans();
+    bool prepare(Para& para, const Force_Domain& domain, double spacing, bool peratom_virial);
+    bool update_kernels(const Box& box);
+    void forward(const Para& para, const GPU_Vector<float>& G, GPU_Vector<gpufftComplex>& mesh);
+    void inverse();
+
+  private:
+    gpuStream_t stream_ = nullptr;
+    gpufftHandle plan_, plan_virial_;
+    bool plan_initialized_ = false;
+    bool plan_virial_initialized_ = false;
+    double kernel_box_[18] = {};
+    bool kernels_initialized_ = false;
+  };
+
 private:
   Para para_ = {};
   double mesh_spacing_ = 1.0;
-  GPU_Vector<float> kx_;
-  GPU_Vector<float> ky_;
-  GPU_Vector<float> kz_;
+  bool need_peratom_virial_ = false;
+  bool verbose_ = true;
   GPU_Vector<float> G_;
   GPU_Vector<gpufftComplex> mesh_;
-  GPU_Vector<gpufftComplex> mesh_G_;
-  GPU_Vector<gpufftComplex> mesh_x_;
-  GPU_Vector<gpufftComplex> mesh_y_;
-  GPU_Vector<gpufftComplex> mesh_z_;
-  gpufftHandle plan_;
-  bool plan_initialized_ = false;
-  bool plan_virial_initialized_ = false;
-  void destroy_plans();
-  void allocate_memory();
-
-  bool need_peratom_virial_ = false;
-  GPU_Vector<gpufftComplex> mesh_virial_;
-  gpufftHandle plan_virial_;
+  Workspace work_;
 };

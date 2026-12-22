@@ -59,35 +59,4 @@ public:
     const T* f12x,
     const T* f12y,
     const T* f12z);
-
-protected:
-  void find_properties_many_body(
-    const int number_of_atoms,
-    Box& box,
-    const int* NN,
-    const int* NL,
-    const double* f12x,
-    const double* f12y,
-    const double* f12z,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom,
-    size_t center_stride = 0,
-    size_t position_stride = 0,
-    gpuStream_t stream = nullptr);
-
-  void find_properties_many_body(
-    const int number_of_atoms,
-    Box& box,
-    const int* NN,
-    const int* NL,
-    const float* f12x,
-    const float* f12y,
-    const float* f12z,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom,
-    size_t center_stride = 0,
-    size_t position_stride = 0,
-    gpuStream_t stream = nullptr);
 };

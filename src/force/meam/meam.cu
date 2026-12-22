@@ -1100,7 +1100,7 @@ void reset_screening_data(MEAM_Data& data, const MeamNeighborList& list, gpuStre
 }
 
 bool prepare_screening_certificates(
-  const Classical_Domain& domain,
+  const Force_Domain& domain,
   MEAM_Data& data,
   Positions positions,
   Neighbors neighbors,
@@ -1109,55 +1109,91 @@ bool prepare_screening_certificates(
   bool rebuilt)
 {
   const auto& box = domain.box;
-  const auto& type = domain.type;
-  const auto& position = domain.position;
+  const size_t position_size = 3 * domain.position_stride;
+  const size_t atoms = domain.num_local;
   const auto stream = domain.stream;
   const size_t entries = list.entry_count();
   const double list_radius = data.candidate_radius + MeamNeighborList::compact_skin;
   // A single periodic image must remain valid for each short triangle over the cached interval.
   const double box_width = 4.0 * (list_radius + screen_certificate_skin);
-  if (
-    !box.is_orthogonal || (box.pbc_x && box.thickness_x <= box_width) ||
-    (box.pbc_y && box.thickness_y <= box_width) || (box.pbc_z && box.thickness_z <= box_width) ||
-    entries == 0) {
+  if (!box.is_orthogonal || list.minimum_thickness() <= box_width || entries == 0) {
     data.screen_reference.invalidate();
     return false;
   }
 
   if (
     rebuilt && (data.certificates.size() < entries ||
-                data.screen_reference.position_size() != position.size())) {
+                data.screen_reference.position_size() != position_size)) {
     // Leave room for work arrays and measurements. Screening can run without the cached masks.
     size_t free_bytes = 0;
     size_t total_bytes = 0;
     CHECK(gpuMemGetInfo(&free_bytes, &total_bytes));
     const size_t bytes = list.entry_capacity() * sizeof(unsigned long long) +
-                         position.size() * sizeof(double) + type.size() * sizeof(int);
+                         position_size * sizeof(double) + atoms * sizeof(int);
     if (bytes <= free_bytes / 4) {
       data.certificates.resize_reuse(list.entry_capacity());
-      data.screen_reference.resize(position.size(), type.size());
+      data.screen_reference.resize(position_size, atoms);
     }
   }
   if (
-    data.certificates.size() < entries ||
-    data.screen_reference.position_size() != position.size()) {
+    data.certificates.size() < entries || data.screen_reference.position_size() != position_size) {
     data.screen_reference.invalidate();
     return false;
   }
 
   // A triangle can have two sides affected by deformation relative to the reference box.
   const double deformation_range = 2.0 * (list_radius + screen_certificate_skin);
-  if (data.screen_reference.expired(
-        positions.size, box, position, screen_certificate_skin, deformation_range, stream, &type)) {
+  if (data.screen_reference.expired(domain, screen_certificate_skin, deformation_range, true)) {
     build_screen_certificates<<<
       (positions.size - 1) / screening_atoms_per_block + 1,
       screening_atoms_per_block * screening_threads_per_atom,
       0,
-      stream>>>(box, positions, neighbors, type.data(), model, data.certificates.data());
+      stream>>>(box, positions, neighbors, domain.type, model, data.certificates.data());
     GPU_CHECK_KERNEL
-    data.screen_reference.save(box, position, stream, &type);
+    data.screen_reference.save(domain, true);
   }
   return true;
+}
+
+template <bool FixedWeights>
+void compute_site_forces(
+  const Force_Domain& domain,
+  const Positions& positions,
+  const Neighbors& neighbors,
+  const Model& model,
+  MEAM_Data& data,
+  int active_count)
+{
+  const auto stream = domain.stream;
+  const int blocks = (domain.num_centers - 1) / block_size + 1;
+  site_energies<FixedWeights><<<blocks, block_size, 0, stream>>>(
+    domain.box,
+    positions,
+    neighbors,
+    domain.type,
+    model,
+    data.screening.data(),
+    data.gradients.data(),
+    domain.potential);
+  GPU_CHECK_KERNEL
+  forces_base<FixedWeights><<<(active_count - 1) / block_size + 1, block_size, 0, stream>>>(
+    domain.box,
+    positions,
+    neighbors,
+    domain.type,
+    model,
+    data.screening.data(),
+    data.gradients.data(),
+    active_count,
+    data.active_atoms.data(),
+    data.active_edges.data(),
+    data.bond_ci.data(),
+    data.bond_cj.data(),
+    data.k_bonds.data(),
+    data.k_count.data(),
+    domain.force,
+    domain.virial);
+  GPU_CHECK_KERNEL
 }
 
 bool in_table_range(double value)
@@ -1256,31 +1292,48 @@ void MEAM::compute(
   GPU_Vector<double>& energy,
   GPU_Vector<double>& force,
   GPU_Vector<double>& virial,
-  const std::vector<Group>& group,
+  const std::vector<Group>&,
   const float)
 {
-  compute_domain(
-    {n, n, n, box, type, position, energy, force, virial, neighbor_manager_, nullptr, group});
+  if (!n)
+    return;
+  const auto domain =
+    make_force_domain(n, n, n, box, type, position, energy, force, virial, nullptr);
+  auto& list = meam_data_.neighbors;
+  const double radius = meam_data_.candidate_radius;
+  const bool rebuilt = list.needs_update(domain, radius, false);
+  if (rebuilt) {
+    NeighborManager local;
+    local.initialize_auto(radius, n);
+    local.update(n, box, position);
+    list.build_compact(domain, candidate_list(local, n), radius, 0.75 * rc);
+  }
+  compute_forces(domain, rebuilt);
 }
 
-void MEAM::compute_domain(const Classical_Domain& domain)
+void MEAM::compute_domain(
+  const Force_Domain& domain, const Candidate_List& candidates, const Classical_Context& context)
 {
-  if (domain.owned == 0) {
+  if (!domain.num_owned)
     return;
-  }
-  const int n = domain.stride;
+  auto& list = meam_data_.neighbors;
+  const double radius = meam_data_.candidate_radius;
+  const bool rebuilt = list.needs_update(domain, radius, context.rebuilt);
+  if (rebuilt)
+    list.build_compact(domain, candidates, radius, 0.75 * rc);
+  compute_forces(domain, rebuilt);
+}
+
+void MEAM::compute_forces(const Force_Domain& domain, bool rebuilt)
+{
+  const int n = domain.num_local;
   const auto& box = domain.box;
-  const auto& type = domain.type;
-  auto& energy = domain.potential;
-  auto& force = domain.force;
-  auto& virial = domain.virial;
   const auto stream = domain.stream;
-  if (meam_data_.gradients.size() != static_cast<size_t>(domain.centers)) {
-    meam_data_.gradients.resize_reuse(domain.centers);
+  if (meam_data_.gradients.size() != static_cast<size_t>(domain.num_centers)) {
+    meam_data_.gradients.resize_reuse(domain.num_centers);
   }
   auto& list = meam_data_.neighbors;
   const double near_radius = 0.75 * rc;
-  const bool rebuilt = list.update(domain, meam_data_.candidate_radius, near_radius);
   if (rebuilt) {
     reset_screening_data(meam_data_, list, stream);
   }
@@ -1297,8 +1350,7 @@ void MEAM::compute_domain(const Classical_Domain& domain)
     list.reverse_indices(),
     list.near_counts_data(),
     far_bound * far_bound};
-  const Positions positions{domain.position.data(), n, domain.centers, domain.owned};
-  const int blocks = (domain.centers - 1) / block_size + 1;
+  const Positions positions{domain.position, n, domain.num_centers, domain.num_owned};
   const Model model{
     meam_data_.settings,
     meam_data_.elements.data(),
@@ -1321,7 +1373,7 @@ void MEAM::compute_domain(const Classical_Domain& domain)
     box,
     positions,
     neighbors,
-    type.data(),
+    domain.type,
     model,
     meam_data_.screening.data(),
     meam_data_.partial_screeners.data(),
@@ -1343,65 +1395,10 @@ void MEAM::compute_domain(const Classical_Domain& domain)
   }
   const int active_count = screening_result.active_count;
   CHECK(gpuMemsetAsync(meam_data_.k_count.data(), 0, sizeof(int), stream));
-  if (meam_data_.settings.alloy_rule == 2) {
-    site_energies<true><<<blocks, block_size, 0, stream>>>(
-      box,
-      positions,
-      neighbors,
-      type.data(),
-      model,
-      meam_data_.screening.data(),
-      meam_data_.gradients.data(),
-      energy.data());
-    GPU_CHECK_KERNEL
-    forces_base<true><<<(active_count - 1) / block_size + 1, block_size, 0, stream>>>(
-      box,
-      positions,
-      neighbors,
-      type.data(),
-      model,
-      meam_data_.screening.data(),
-      meam_data_.gradients.data(),
-      active_count,
-      meam_data_.active_atoms.data(),
-      meam_data_.active_edges.data(),
-      meam_data_.bond_ci.data(),
-      meam_data_.bond_cj.data(),
-      meam_data_.k_bonds.data(),
-      meam_data_.k_count.data(),
-      force.data(),
-      virial.data());
-    GPU_CHECK_KERNEL
-  } else {
-    site_energies<false><<<blocks, block_size, 0, stream>>>(
-      box,
-      positions,
-      neighbors,
-      type.data(),
-      model,
-      meam_data_.screening.data(),
-      meam_data_.gradients.data(),
-      energy.data());
-    GPU_CHECK_KERNEL
-    forces_base<false><<<(active_count - 1) / block_size + 1, block_size, 0, stream>>>(
-      box,
-      positions,
-      neighbors,
-      type.data(),
-      model,
-      meam_data_.screening.data(),
-      meam_data_.gradients.data(),
-      active_count,
-      meam_data_.active_atoms.data(),
-      meam_data_.active_edges.data(),
-      meam_data_.bond_ci.data(),
-      meam_data_.bond_cj.data(),
-      meam_data_.k_bonds.data(),
-      meam_data_.k_count.data(),
-      force.data(),
-      virial.data());
-    GPU_CHECK_KERNEL
-  }
+  if (meam_data_.settings.alloy_rule == 2)
+    compute_site_forces<true>(domain, positions, neighbors, model, meam_data_, active_count);
+  else
+    compute_site_forces<false>(domain, positions, neighbors, model, meam_data_, active_count);
   int k_count = 0;
   meam_data_.k_count.copy_to_host_async(&k_count, stream);
   CHECK(gpuStreamSynchronize(stream));
@@ -1409,7 +1406,7 @@ void MEAM::compute_domain(const Classical_Domain& domain)
     box,
     positions,
     neighbors,
-    type.data(),
+    domain.type,
     model,
     meam_data_.screening.data(),
     meam_data_.partial_screeners.data(),
@@ -1419,7 +1416,7 @@ void MEAM::compute_domain(const Classical_Domain& domain)
     meam_data_.bond_cj.data(),
     k_count,
     meam_data_.k_bonds.data(),
-    force.data(),
-    virial.data());
+    domain.force,
+    domain.virial);
   GPU_CHECK_KERNEL
 }

@@ -21,9 +21,9 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "replica_nep.cuh"
-#include "replica_nep_common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <fstream>
 
 NEP_Replica::NEP_Replica(const char* file_potential, const int atom_capacity, const bool verbose)
   : model_(NEP_Model::read(file_potential), verbose), atom_capacity_(atom_capacity)
@@ -99,14 +99,19 @@ void NEP_Replica::report_neighbors(
   NN_radial.copy_to_host_async(workspace.cpu_NN_radial.data(), number_of_atoms, stream);
   NN_angular.copy_to_host_async(workspace.cpu_NN_angular.data(), number_of_atoms, stream);
   CHECK(gpuStreamSynchronize(stream));
-  write_neighbor_info(
-    call_index,
-    number_of_replicas,
-    model_.paramb.MN_radial,
-    model_.paramb.MN_angular,
-    workspace.cpu_NN_radial.data(),
-    workspace.cpu_NN_angular.data(),
-    number_of_atoms);
+  static std::mutex mutex;
+  std::lock_guard<std::mutex> lock(mutex);
+  std::ofstream output("neighbor.out", std::ios_base::app);
+  output << "Neighbor info at step " << call_index;
+  if (number_of_replicas > 1)
+    output << " (batch of " << number_of_replicas << " replicas)";
+  const auto* radial = workspace.cpu_NN_radial.data();
+  const auto* angular = workspace.cpu_NN_angular.data();
+  output << ": radial(max=" << model_.paramb.MN_radial
+         << ",actual=" << *std::max_element(radial, radial + number_of_atoms)
+         << "), angular(max=" << model_.paramb.MN_angular
+         << ",actual=" << *std::max_element(angular, angular + number_of_atoms) << ")."
+         << std::endl;
 }
 
 void NEP_Replica::compute(const Force_Domain& domain, int atoms_per_replica)
@@ -140,13 +145,7 @@ void NEP_Replica::compute(const Force_Domain& domain, int atoms_per_replica)
   } else {
     neighbor.update(rc, domain.box, n, domain.position, stream);
   }
-  const Candidate_List candidates{
-    n,
-    static_cast<size_t>(n),
-    neighbor.NN.data(),
-    neighbor.NL.data(),
-    neighbor.NL.size() / neighbor.NN.size()};
-  model_.compute_large_box(domain, candidates, data, 0.0f);
+  model_.compute_large_box(domain, neighbor.candidates(n), data, 0.0f);
   report_neighbors(
     workspace,
     data.NN_radial,

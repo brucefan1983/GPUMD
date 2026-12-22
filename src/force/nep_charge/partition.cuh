@@ -10,18 +10,34 @@
 #include <algorithm>
 #include <memory>
 
-struct Charge_Domain {
-  int owned;
-  int centers;
-  int stride;
-  Box& box;
-  const GPU_Vector<int>& type;
-  const GPU_Vector<double>& position;
-  GPU_Vector<double>& potential;
-  GPU_Vector<double>& force;
-  GPU_Vector<double>& virial;
-  gpuStream_t stream;
-};
+template <class Model>
+void compute_single_charge(
+  Model& model,
+  typename Model::Workspace& work,
+  NeighborManager& neighbors,
+  Box& box,
+  const GPU_Vector<double>& position,
+  const Force_Domain& domain,
+  bool has_charge)
+{
+  const int n = domain.num_owned;
+  if (has_charge) {
+    if (!box.pbc_x || !box.pbc_y)
+      PRINT_INPUT_ERROR("qNEP MD supports only pbc=\"T T T\" or pbc=\"T T F\".");
+    if (!box.pbc_z)
+      work.slab.prepare(domain);
+  } else if (!box.pbc_x || !box.pbc_y || !box.pbc_z) {
+    PRINT_INPUT_ERROR("Cannot use non-periodic boundaries for vdW NEP models.");
+  }
+  NEP_Expanded_Box ebox;
+  if (get_nep_expanded_box(n, model.cutoff(), box, ebox)) {
+    neighbors.invalidate();
+    model.compute_small_box(domain, ebox, work);
+  } else {
+    neighbors.update(n, box, position);
+    model.compute_large_box(domain, candidate_list(neighbors, n), work);
+  }
+}
 
 static __global__ void sum_charge_field(int n, const float* field, double* result)
 {
@@ -54,6 +70,7 @@ class Charge_Partitions
 public:
   void compute(
     Model& model,
+    typename Model::Workspace& workspace,
     MultiGPU& devices,
     Box& box,
     bool publish,
@@ -65,7 +82,7 @@ public:
       if (!box.pbc_x || !box.pbc_y)
         PRINT_INPUT_ERROR("qNEP MD supports only pbc=\"T T T\" or pbc=\"T T F\".");
       if (!box.pbc_z)
-        model.slab_.prepare(devices, box);
+        workspace.slab.prepare(devices, box);
     } else if (!box.pbc_x || !box.pbc_y || !box.pbc_z) {
       PRINT_INPUT_ERROR("Cannot use non-periodic boundaries for vdW NEP models.");
     }
@@ -83,7 +100,7 @@ public:
       if (publish && has_charge) {
         if (atom.model_charge.size() != size_t(n))
           atom.model_charge.resize_reuse(n);
-        if (model.need_bec_ && atom.model_bec.size() != size_t(9) * n)
+        if (model.options_.need_bec && atom.model_bec.size() != size_t(9) * n)
           atom.model_bec.resize_reuse(size_t(9) * n);
       }
       if (!n)
@@ -100,27 +117,13 @@ public:
           has_charge,
           dispersion != nullptr,
           false);
-      const auto& neighbors = part.neighbor_manager;
-      const auto local = domain(part, box);
-      const double* position = local.position.data();
-      gpu_find_nep_neighbors_large_box<<<(centers - 1) / 64 + 1, 64, 0, local.stream>>>(
+      const auto local = part.force_domain(box);
+      find_nep_neighbors_large_box(
         model.paramb_,
-        part.num_centers,
-        neighbors.get_candidate_stride(),
-        centers,
-        box,
-        local.type.data(),
-        position,
-        position + local.stride,
-        position + 2 * local.stride,
-        neighbors.get_candidate_NN().data(),
-        neighbors.get_candidate_NL().data(),
-        data.NN_radial.data(),
-        data.NL_radial.data(),
-        data.NN_angular.data(),
-        data.NL_angular.data(),
+        local,
+        candidate_list(part.neighbor_manager, local.num_centers),
+        data,
         nullptr);
-      GPU_CHECK_KERNEL
       model.compute_descriptors(local, work.ann, data);
       atoms[p] = {
         n,
@@ -128,27 +131,27 @@ public:
         data.C6.data(),
         data.D_real.data(),
         data.D_C6.data(),
-        local.potential.data(),
-        local.force.data(),
-        local.virial.data()};
+        local.potential,
+        local.force,
+        local.virial};
     }
 
     if (has_charge)
       remove_mean(devices, &NEP_Charge_Data::charge);
 
-    if (model.use_pppm_) {
+    if (model.options_.use_pppm) {
       pppm_.compute(
         devices,
         box,
         atoms,
         model.charge_para_.alpha,
-        model.need_peratom_virial_,
-        model.pppm_spacing_,
+        model.options_.need_peratom_virial,
+        model.options_.spacing,
         has_charge,
         dispersion != nullptr);
     } else {
       if (has_charge)
-        model.ewald_.compute(devices, box, atoms);
+        workspace.ewald.compute(devices, box, atoms);
       if (dispersion)
         dispersion->compute(devices, box, atoms);
     }
@@ -160,16 +163,16 @@ public:
           continue;
         gpu_detail::Device_Guard guard(part.device_id);
         auto& work = partitions_[p];
-        const auto local = domain(part, box);
+        const auto local = part.force_domain(box);
         model.compute_charge_terms(local, work.data);
         if (publish) {
           part.atom.model_charge.copy_from_device_async(work.data.charge.data(), local.stream);
-          if (model.need_bec_)
+          if (model.options_.need_bec)
             model.compute_bec(local, work.ann, work.data, part.atom.model_bec.data());
         }
       }
       if (!box.pbc_z)
-        model.slab_.add_correction(devices, box, atoms);
+        workspace.slab.add_correction(devices, box, atoms);
       remove_mean(devices, &NEP_Charge_Data::D_real);
     }
     if (dispersion) {
@@ -185,20 +188,10 @@ public:
         continue;
       gpu_detail::Device_Guard guard(part.device_id);
       auto& work = partitions_[p];
-      const auto local = domain(part, box);
+      const auto local = part.force_domain(box);
       model.compute_forces(local, work.ann, work.data);
       if (work.d3)
-        work.d3->compute_large_box(
-          local.stride,
-          local.centers,
-          local.owned,
-          box,
-          local.type,
-          local.position,
-          local.potential,
-          local.force,
-          local.virial,
-          local.stream);
+        work.d3->compute_large_box(local);
     }
   }
 
@@ -206,51 +199,49 @@ private:
   struct Partition {
     typename Model::ANN ann;
     NEP_Charge_Data data;
+    GPU_Vector<float> parameters;
+    GPU_Vector<double> energy_reference;
     GPU_Vector<double> sum;
     std::unique_ptr<DFTD3> d3;
   };
   Distributed_PPPM pppm_;
   std::vector<Partition> partitions_;
 
-  static Charge_Domain domain(MultiGPU::Partition& part, Box& box)
-  {
-    auto& atom = part.atom;
-    return {
-      atom.number_of_atoms,
-      part.num_centers,
-      part.num_local,
-      box,
-      part.local_type,
-      part.local_position,
-      atom.potential_per_atom,
-      atom.force_per_atom,
-      atom.virial_per_atom,
-      part.stream.get()};
-  }
-
   void initialize(Model& model, MultiGPU& devices, DFTD3* d3)
   {
     const int count = devices.number_of_partitions();
     partitions_.resize(count);
-    std::vector<float> parameters(model.nep_data.parameters.size());
-    std::vector<double> reference(model.nep_data.energy_reference.size());
-    {
-      gpu_detail::Device_Guard guard(model.nep_data.parameters.device_id());
-      model.nep_data.parameters.copy_to_host(parameters.data());
-      model.nep_data.energy_reference.copy_to_host(reference.data());
-    }
+    std::vector<float> parameters;
+    std::vector<double> reference;
+    const int source = model.parameters_.device_id();
     for (int p = 0; p < count; ++p) {
-      gpu_detail::Device_Guard guard(devices.device_id(p));
+      const int device = devices.device_id(p);
+      gpu_detail::Device_Guard guard(device);
       auto& work = partitions_[p];
-      auto& data = work.data;
-      data.parameters.resize(parameters.size());
-      data.parameters.copy_from_host(parameters.data());
-      data.energy_reference.resize(reference.size());
-      data.energy_reference.copy_from_host(reference.data());
-      work.ann = model.annmb_;
-      model.update_potential(data.parameters.data(), work.ann);
-      work.ann.q_scaler = data.parameters.data() + work.ann.num_para;
-      work.ann.energy_reference = data.energy_reference.data();
+      int prior = 0;
+      while (prior < p && devices.device_id(prior) != device)
+        ++prior;
+      if (device == source) {
+        work.ann = model.annmb_;
+      } else if (prior < p) {
+        work.ann = partitions_[prior].ann;
+      } else {
+        if (parameters.empty()) {
+          gpu_detail::Device_Guard source_guard(source);
+          parameters.resize(model.parameters_.size());
+          reference.resize(model.energy_reference_.size());
+          model.parameters_.copy_to_host(parameters.data());
+          model.energy_reference_.copy_to_host(reference.data());
+        }
+        work.parameters.resize(parameters.size());
+        work.parameters.copy_from_host(parameters.data());
+        work.energy_reference.resize(reference.size());
+        work.energy_reference.copy_from_host(reference.data());
+        work.ann = model.annmb_;
+        model.update_potential(work.parameters.data(), work.ann);
+        work.ann.q_scaler = work.parameters.data() + work.ann.num_para;
+        work.ann.energy_reference = work.energy_reference.data();
+      }
       work.sum.resize(1);
       if (d3) {
         work.d3 = std::make_unique<DFTD3>();

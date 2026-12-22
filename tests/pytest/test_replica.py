@@ -504,9 +504,6 @@ class ReplicaRegression(unittest.TestCase):
                     self.assertEqual(accepted[0], accepted[1])
 
     def test_qnep_matches_plain_gpumd(self):
-        # Replica dynamics has its own copy of qNEP, Ewald and PPPM. On the small-box and
-        # the large-box path, its initial potential energy equals that of an ordinary gpumd
-        # run (PPPM charge spreading uses floating-point atomics, hence the tolerance).
         for solver in ("ewald", "pppm"):
             for size in ("small", "large"):
                 with self.subTest(solver=solver, size=size):
@@ -536,6 +533,60 @@ class ReplicaRegression(unittest.TestCase):
                     for energy in replica_energies:
                         self.assertAlmostEqual(
                             energy, plain_energy, delta=1e-6 * abs(plain_energy))
+
+    def test_r2_qnep_force_energy_virial(self):
+        source = ROOT / "tests/regression/gpumd/fixtures/potentials/t10_qnep3.txt"
+        model = source.read_text()
+        self.assertIn("model qnep3\n", model)
+        properties = "species:S:1:pos:R:3:forces:R:3:energy_atom:R:1:virial:R:9"
+        for mode, length, solver in (("qnep1", 10, "ewald"), ("qnep2", 10, "pppm 0.6"),
+                                     ("qnep3", 18, "pppm 0.6")):
+            with self.subTest(mode=mode, length=length, solver=solver):
+                directory = self.root / mode
+                directory.mkdir()
+                (directory / "nep.txt").write_text(model.replace("model qnep3", f"model {mode}", 1))
+                header = (f'6\npbc="T T T" Lattice="{length} 0 0 0 {length} 0 0 0 {length}" '
+                          'Properties=species:S:1:pos:R:3\n')
+                (directory / "model.xyz").write_text(
+                    header + "H 0.9 1.3 2.0\nO 2.5 1.1 3.1\nH 8.0 1.7 2.7\n"
+                    "O 4.1 4.2 2.8\nH 3.3 4.5 4.2\nO 7.4 2.4 1.9\n")
+                self.run_md(directory, "remd", 1, "replicas 2 exchange 10 temp 300 400",
+                            kspace=solver, dump="force potential virial")
+                tolerance = 5e-6 if solver == "ewald" else 3e-5
+                for replica in range(2):
+                    frame = data_rows(directory / f"trajectory_replica_{replica}.xyz")
+                    self.assertEqual(len(frame), 8)
+                    self.assertIn(f"Properties={properties}", frame[1])
+                    plain = directory / f"plain_{replica}"
+                    plain.mkdir()
+                    shutil.copyfile(directory / "nep.txt", plain / "nep.txt")
+                    (plain / "model.xyz").write_text(
+                        header + "".join(" ".join(row[:4]) + "\n" for row in frame[2:]))
+                    (plain / "run.in").write_text(
+                        f"potential nep.txt\nkspace {solver}\nvelocity 300\nensemble nve\n"
+                        "time_step 0\ndump_xyz 1 ref.xyz precision double force potential virial\n"
+                        "run 1\n")
+                    run = subprocess.run(
+                        [str(BINARY)], cwd=plain, env=ENV, text=True,
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+                    (plain / "run.log").write_text(run.stdout)
+                    self.assertEqual(run.returncode, 0, run.stdout)
+                    reference = data_rows(plain / "ref.xyz")
+                    self.assertEqual(len(reference), len(frame))
+                    self.assertIn(f"Properties={properties}", reference[1])
+                    for atom, (a, b) in enumerate(zip(frame[2:], reference[2:])):
+                        self.assertEqual(a[0], b[0])
+                        self.assertEqual(len(a), 17)
+                        self.assertEqual(len(b), 17)
+                        for column, (x, y) in enumerate(zip(a[1:], b[1:]), 1):
+                            tol = 1e-12 if column < 4 else tolerance
+                            self.assertTrue(
+                                math.isfinite(float(x)) and
+                                math.isclose(float(x), float(y), abs_tol=tol, rel_tol=tol),
+                                f"{replica=} {atom=} {column=}: {x} vs {y}")
+                    for start, end in ((4, 7), (7, 8), (8, 17)):
+                        self.assertGreater(
+                            sum(abs(float(x)) for row in reference[2:] for x in row[start:end]), 1e-5)
 
     def test_species_subset_matches_plain_gpumd(self):
         # For a model.xyz with only some species of a multi-element NEP, gpumd evaluates a

@@ -27,7 +27,6 @@ Major contributors:
   Zheyong Fan: Extended NEP descriptor support.
 ------------------------------------------------------------------------------*/
 
-#include "ilp_force_reduction.cuh"
 #include "ilp_nep.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -1864,19 +1863,14 @@ static __global__ void gpu_find_force_many_body_nep(
   }
 }
 
-// nep part of compute func
-
-// #define CHECK_NEIGHBOR 1
-#define BLOCK_SIZE_ILP 128
-void ILP_NEP::compute_domain(const Classical_Domain& domain)
+void ILP_NEP::compute_domain(
+  const Force_Domain& domain, const Candidate_List& candidates, const Classical_Context& context)
 {
-  if (static_cast<size_t>(domain.centers) != ilp_data_.NN.size()) {
-    resize_workspace(domain.centers);
+  if (static_cast<size_t>(domain.num_centers) != ilp_data_.NN.size()) {
+    resize_workspace(domain.num_centers);
   }
 
-  const int grid_size = (domain.centers - 1) / BLOCK_SIZE_ILP + 1;
-  const int owned_grid_size = (domain.owned - 1) / BLOCK_SIZE_ILP + 1;
-  const auto& group = domain.group;
+  const auto& group = context.group;
   if (
     static_cast<size_t>(ilp_group_method_) >= group.size() ||
     static_cast<size_t>(ilp_sub_group_method_) >= group.size() ||
@@ -1892,85 +1886,21 @@ void ILP_NEP::compute_domain(const Classical_Domain& domain)
   int* g_type_map = type_map_.data();
   const int total_types = type_map_cpu_.size() / num_nep_;
 
-  update_neighbors(domain, group_label_ilp, group_sublabel_ilp, group_label_nep);
-  const double* x = domain.position.data();
-  const double* y = x + domain.stride;
-  const double* z = y + domain.stride;
+  update_neighbors(
+    domain, candidates, {group_label_ilp, group_sublabel_ilp, context.global_id}, group_label_nep);
+  const double* x = domain.position;
+  const double* y = x + domain.position_stride;
+  const double* z = y + domain.position_stride;
 
-  const int* NN = ilp_data_.NN.data();
-  const int* NL = ilp_data_.NL.data();
-  int* reduce_NL = ilp_data_.reduce_NL.data();
-  int* ilp_NL = ilp_data_.ilp_NL.data();
-  int* ilp_NN = ilp_data_.ilp_NN.data();
-
-  double* g_fx = domain.force.data();
-  double* g_fy = g_fx + domain.owned;
-  double* g_fz = g_fy + domain.owned;
-  double* g_virial = domain.virial.data();
-  double* g_potential = domain.potential.data();
-  float* g_f12x = ilp_data_.f12x.data();
-  float* g_f12y = ilp_data_.f12y.data();
-  float* g_f12z = ilp_data_.f12z.data();
-  float* g_f12x_ilp_neigh = ilp_data_.f12x_ilp_neigh.data();
-  float* g_f12y_ilp_neigh = ilp_data_.f12y_ilp_neigh.data();
-  float* g_f12z_ilp_neigh = ilp_data_.f12z_ilp_neigh.data();
-
-  gpu_find_force<<<grid_size, BLOCK_SIZE_ILP, 0, domain.stream>>>(
-    ilp_para_,
-    domain.centers,
-    domain.owned,
-    domain.box,
-    NN,
-    NL,
-    ilp_NN,
-    ilp_NL,
-    domain.type.data(),
-    x,
-    y,
-    z,
-    g_fx,
-    g_fy,
-    g_fz,
-    g_virial,
-    g_potential,
-    g_f12x,
-    g_f12y,
-    g_f12z,
-    g_f12x_ilp_neigh,
-    g_f12y_ilp_neigh,
-    g_f12z_ilp_neigh,
-    sublayer_flag_gpu_.data());
-  GPU_CHECK_KERNEL
-
-  reduce_force_many_body<<<owned_grid_size, BLOCK_SIZE_ILP, 0, domain.stream>>>(
-    domain.owned,
-    domain.centers,
-    domain.box,
-    NN,
-    NL,
-    reduce_NL,
-    ilp_NN,
-    ilp_NL,
-    ilp_data_.ilp_reverse.data(),
-    x,
-    y,
-    z,
-    g_fx,
-    g_fy,
-    g_fz,
-    g_virial,
-    g_f12x,
-    g_f12y,
-    g_f12z,
-    g_f12x_ilp_neigh,
-    g_f12y_ilp_neigh,
-    g_f12z_ilp_neigh);
-  GPU_CHECK_KERNEL
+  double* g_fx = domain.force;
+  double* g_fy = g_fx + domain.num_owned;
+  double* g_fz = g_fy + domain.num_owned;
+  ilp_data_.compute_interlayer(domain, ilp_para_, sublayer_flag_gpu_.data());
 
   // compute NEP
   const int BLOCK_SIZE_NEP = 64;
-  const int grid_size_nep = (domain.centers - 1) / BLOCK_SIZE_NEP + 1;
-  const int owned_grid_size_nep = (domain.owned - 1) / BLOCK_SIZE_NEP + 1;
+  const int grid_size_nep = (domain.num_centers - 1) / BLOCK_SIZE_NEP + 1;
+  const int owned_grid_size_nep = (domain.num_owned - 1) / BLOCK_SIZE_NEP + 1;
 
   static int num_calls_n = 0;
   if (!distributed_ && num_calls_n++ % 1000 == 0) {
@@ -1978,7 +1908,7 @@ void ILP_NEP::compute_domain(const Classical_Domain& domain)
     nep_data_.NN_angular.copy_to_host(nep_data_.cpu_NN_angular.data());
     int radial_actual = 0;
     int angular_actual = 0;
-    for (int n = 0; n < domain.owned; ++n) {
+    for (int n = 0; n < domain.num_owned; ++n) {
       if (radial_actual < nep_data_.cpu_NN_radial[n]) {
         radial_actual = nep_data_.cpu_NN_radial[n];
       }
@@ -2001,18 +1931,18 @@ void ILP_NEP::compute_domain(const Classical_Domain& domain)
     h_parambs_,
     h_annmbs_,
     total_types,
-    domain.centers,
-    domain.owned,
+    domain.num_centers,
+    domain.num_owned,
     domain.box,
     nep_data_.NN_radial.data(),
     nep_data_.NL_radial.data(),
     nep_data_.NN_angular.data(),
     nep_data_.NL_angular.data(),
-    domain.type.data(),
+    domain.type,
     x,
     y,
     z,
-    g_potential,
+    domain.potential,
     energy_reference_.data(),
     nep_data_.Fp.data(),
     nep_data_.sum_fxyz.data());
@@ -2025,12 +1955,12 @@ void ILP_NEP::compute_domain(const Classical_Domain& domain)
     h_parambs_,
     h_annmbs_,
     total_types,
-    domain.owned,
-    domain.centers,
+    domain.num_owned,
+    domain.num_centers,
     domain.box,
     nep_data_.NN_radial.data(),
     nep_data_.NL_radial.data(),
-    domain.type.data(),
+    domain.type,
     x,
     y,
     z,
@@ -2038,7 +1968,7 @@ void ILP_NEP::compute_domain(const Classical_Domain& domain)
     g_fx,
     g_fy,
     g_fz,
-    g_virial);
+    domain.virial);
   GPU_CHECK_KERNEL
 
   find_partial_force_angular<<<grid_size_nep, BLOCK_SIZE_NEP, 0, domain.stream>>>(
@@ -2048,12 +1978,12 @@ void ILP_NEP::compute_domain(const Classical_Domain& domain)
     h_parambs_,
     h_annmbs_,
     total_types,
-    domain.centers,
-    domain.owned,
+    domain.num_centers,
+    domain.num_owned,
     domain.box,
     nep_data_.NN_angular.data(),
     nep_data_.NL_angular.data(),
-    domain.type.data(),
+    domain.type,
     x,
     y,
     z,
@@ -2065,8 +1995,8 @@ void ILP_NEP::compute_domain(const Classical_Domain& domain)
   GPU_CHECK_KERNEL
 
   gpu_find_force_many_body_nep<<<owned_grid_size_nep, BLOCK_SIZE_NEP, 0, domain.stream>>>(
-    domain.owned,
-    domain.centers,
+    domain.num_owned,
+    domain.num_centers,
     domain.box,
     nep_data_.NN_angular.data(),
     nep_data_.NL_angular.data(),
@@ -2079,6 +2009,6 @@ void ILP_NEP::compute_domain(const Classical_Domain& domain)
     g_fx,
     g_fy,
     g_fz,
-    g_virial);
+    domain.virial);
   GPU_CHECK_KERNEL
 }

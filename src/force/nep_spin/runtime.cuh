@@ -18,6 +18,7 @@ Runtime interface for initializing and evaluating NEP-spin potentials.
 ------------------------------------------------------------------------------*/
 
 #pragma once
+#include "force/neighbor.cuh"
 #include "force/potential.cuh"
 #include "model/atom.cuh"
 #include <memory>
@@ -33,11 +34,12 @@ public:
   std::unique_ptr<Potential>
   create_potential(const std::vector<std::string>& tokens, int atoms, MultiGPU* devices);
   void initialize(Atom& atom) const;
-  void compute(Potential& potential, Box& box, Atom& atom) const;
+  void compute(Potential& potential, Box& box, Atom& atom);
   void compute_partitions(Potential& potential, MultiGPU& devices, Box& box);
 
 private:
   void check_command(const std::vector<std::string>& tokens) const;
   std::vector<std::unique_ptr<Potential>> domains_;
   std::vector<int> types_;
+  NeighborManager neighbors_;
 };

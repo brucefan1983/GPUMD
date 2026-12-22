@@ -41,7 +41,10 @@ class ILP_TERSOFF : public Classical_Potential
 public:
   ILP_TERSOFF(FILE*, FILE*, int, int);
   virtual ~ILP_TERSOFF(void);
-  void compute_domain(const Classical_Domain& domain) override;
+  void compute_domain(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const Classical_Context& context) override;
 
   void initialize_tersoff_1988(FILE*);
 

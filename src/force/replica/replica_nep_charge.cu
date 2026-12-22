@@ -24,29 +24,39 @@ Major contributors:
 #include "utilities/error.cuh"
 
 NEP_Charge_Replica::NEP_Charge_Replica(
-  const char* file_potential,
-  const int num_atoms,
-  const RunInput& run_input,
-  const gpuStream_t stream,
-  const bool verbose)
-  : NEP_Charge_Replica_Model(file_potential, num_atoms, run_input, verbose)
+  const char* filename, int n, const RunInput& input, bool verbose)
+  : model_(filename, input, verbose, 1.25), num_atoms_(n), verbose_(verbose)
 {
-  if (stream == nullptr)
-    PRINT_INPUT_ERROR("Replica qNEP evaluation requires an explicit GPU stream.\n");
-  stream_ = stream;
-  ewald_.set_stream(stream);
-  pppm_.set_stream(stream);
-  neighbor_.initialize(rc, num_atoms, paramb_.MN_radial);
 }
 
-void NEP_Charge_Replica::update_candidate_neighbors(
-  const int N,
-  Box& box,
-  const GPU_Vector<double>& position_per_atom,
-  const int*& NN,
-  const int*& NL)
+void NEP_Charge_Replica::prepare_stream(gpuStream_t stream)
 {
-  neighbor_.update(rc, box, N, position_per_atom.data(), stream_);
-  NN = neighbor_.NN.data();
-  NL = neighbor_.NL.data();
+  if (!stream)
+    PRINT_INPUT_ERROR("Replica qNEP evaluation requires an explicit GPU stream.");
+  if (workspaces_.find(stream) != workspaces_.end())
+    return;
+  auto workspace = std::make_unique<Workspace>();
+  model_.initialize(workspace->work, num_atoms_, stream, verbose_ && workspaces_.empty());
+  workspace->neighbor.initialize(model_.cutoff(), num_atoms_, model_.max_neighbors());
+  workspaces_.emplace(stream, std::move(workspace));
+}
+
+void NEP_Charge_Replica::compute(const Force_Domain& domain) const
+{
+  const auto it = workspaces_.find(domain.stream);
+  if (it == workspaces_.end())
+    PRINT_INPUT_ERROR("The qNEP stream has not been prepared.");
+  const int n = domain.num_owned;
+  if (n != num_atoms_)
+    PRINT_INPUT_ERROR("The replica qNEP workspace atom count cannot change.");
+  auto& workspace = *it->second;
+  auto& neighbor = workspace.neighbor;
+  NEP_Expanded_Box ebox;
+  if (get_nep_expanded_box(n, model_.cutoff(), domain.box, ebox)) {
+    neighbor.invalidate();
+    model_.compute_small_box(domain, ebox, workspace.work, REPLICA_SMALL_BOX_NEIGHBORS);
+  } else {
+    neighbor.update(model_.cutoff(), domain.box, n, domain.position, domain.stream);
+    model_.compute_large_box(domain, neighbor.candidates(n), workspace.work);
+  }
 }

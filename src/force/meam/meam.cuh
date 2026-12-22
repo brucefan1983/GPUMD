@@ -75,8 +75,12 @@ public:
     GPU_Vector<double>& virial,
     const std::vector<Group>&,
     const float) override;
-  void compute_domain(const Classical_Domain& domain) override;
+  void compute_domain(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const Classical_Context& context) override;
 
 private:
+  void compute_forces(const Force_Domain& domain, bool rebuilt);
   MEAM_Data meam_data_;
 };

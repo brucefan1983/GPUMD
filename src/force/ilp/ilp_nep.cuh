@@ -149,7 +149,10 @@ public:
 
   ILP_NEP(FILE*, FILE*, int, int, bool distributed = false);
   virtual ~ILP_NEP(void);
-  void compute_domain(const Classical_Domain& domain) override;
+  void compute_domain(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const Classical_Context& context) override;
 
 protected:
   ILP_Para ilp_para_;
@@ -158,7 +161,10 @@ protected:
 private:
   void resize_workspace(int num_atoms);
   void update_neighbors(
-    const Classical_Domain& domain, const int* layer, const int* sublayer, const int* nep_group);
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const ILP_Layers& layers,
+    const int* nep_group);
   bool distributed_;
   GPU_Vector<ILP_NEP_Status> neighbor_error_;
   int num_nep_ = 0;           // number of NEP file

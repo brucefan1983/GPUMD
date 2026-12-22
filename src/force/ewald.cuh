@@ -14,10 +14,9 @@
 */
 
 #pragma once
-#include "utilities/gpu_vector.cuh"
+#include "force/force_domain.cuh"
 #include <memory>
 
-class Box;
 class MultiGPU;
 struct Reciprocal_Atoms;
 
@@ -30,24 +29,17 @@ public:
   void initialize(const float alpha_input);
   void compute(MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms);
   void find_force(
-    const int N,
-    const double* box,
-    const GPU_Vector<float>& source,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<float>& derivative,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& potential_per_atom);
+    const Force_Domain& domain, const GPU_Vector<float>& source, GPU_Vector<float>& derivative);
 
 private:
   const Channel channel_;
-  int num_kpoints_ = 0;
+  int num_kpoints_ = -1;
   double kpoint_box_[9] = {};
   float alpha_ = 0.5f;        // 1 / (2 Angstrom)
   float alpha_factor_ = 1.0f; // 1 / (4 * alpha * alpha)
   struct Workspace;
   std::unique_ptr<Workspace[]> work_;
   int partitions_ = 0;
-  void find_k_and_G(const double* box, MultiGPU* devices);
+  void find_k_and_G(const double* box, MultiGPU* devices, gpuStream_t stream);
   void reduce_structure_factor(MultiGPU& devices);
 };

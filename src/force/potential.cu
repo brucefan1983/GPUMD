@@ -52,8 +52,11 @@ void Classical_Potential::compute(
     neighbor_manager_.initialize_auto(rc, n);
   }
   neighbor_manager_.update(n, box, position);
+  neighbor_manager_.check_cutoff(rc);
   compute_domain(
-    {n, n, n, box, type, position, potential, force, virial, neighbor_manager_, nullptr, group});
+    make_force_domain(n, n, n, box, type, position, potential, force, virial, nullptr),
+    candidate_list(neighbor_manager_, n),
+    {group});
 }
 
 static __global__ void gpu_find_force_many_body(
@@ -152,42 +155,6 @@ static __global__ void gpu_find_force_many_body(
     g_virial[n1 + 7 * number_of_particles] += s_szx;
     g_virial[n1 + 8 * number_of_particles] += s_szy;
   }
-}
-
-void Potential::find_properties_many_body(
-  const int number_of_atoms,
-  Box& box,
-  const int* NN,
-  const int* NL,
-  const double* f12x,
-  const double* f12y,
-  const double* f12z,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  size_t center_stride,
-  size_t position_stride,
-  gpuStream_t stream)
-{
-  const size_t stride_xyz = position_stride ? position_stride : number_of_atoms;
-  const int centers = center_stride ? static_cast<int>(center_stride) : number_of_atoms;
-  find_properties_many_body(
-    {number_of_atoms,
-     centers,
-     static_cast<int>(stride_xyz),
-     stride_xyz,
-     box,
-     nullptr,
-     position_per_atom.data(),
-     nullptr,
-     force_per_atom.data(),
-     virial_per_atom.data(),
-     stream},
-    NN,
-    NL,
-    f12x,
-    f12y,
-    f12z);
 }
 
 static __global__ void gpu_find_force_many_body(
@@ -297,42 +264,6 @@ static __global__ void gpu_find_force_many_body(
     g_virial[n1 + 7 * number_of_particles] += s_szx;
     g_virial[n1 + 8 * number_of_particles] += s_szy;
   }
-}
-
-void Potential::find_properties_many_body(
-  const int number_of_atoms,
-  Box& box,
-  const int* NN,
-  const int* NL,
-  const float* f12x,
-  const float* f12y,
-  const float* f12z,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  size_t center_stride,
-  size_t position_stride,
-  gpuStream_t stream)
-{
-  const size_t stride_xyz = position_stride ? position_stride : number_of_atoms;
-  const int centers = center_stride ? static_cast<int>(center_stride) : number_of_atoms;
-  find_properties_many_body(
-    {number_of_atoms,
-     centers,
-     static_cast<int>(stride_xyz),
-     stride_xyz,
-     box,
-     nullptr,
-     position_per_atom.data(),
-     nullptr,
-     force_per_atom.data(),
-     virial_per_atom.data(),
-     stream},
-    NN,
-    NL,
-    f12x,
-    f12y,
-    f12z);
 }
 
 template <typename T>

@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "utilities/gpu_vector.cuh"
+#include "force/force_domain.cuh"
 #include <string>
 #include <vector>
 
@@ -27,16 +27,9 @@ class NEP_Slab
 {
 public:
   void initialize(const RunInput& run_input, double cutoff);
-  void prepare(const int N, const Box& box, const GPU_Vector<double>& position);
+  void prepare(const Force_Domain& domain);
   void add_correction(
-    const int N,
-    const Box& box,
-    const GPU_Vector<double>& position,
-    const GPU_Vector<float>& charge,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    GPU_Vector<float>& D_real);
+    const Force_Domain& domain, const GPU_Vector<float>& charge, GPU_Vector<float>& D_real);
 
   void prepare(MultiGPU& devices, const Box& box);
   void add_correction(MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms);

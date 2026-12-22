@@ -217,8 +217,10 @@ void NEP_Slab::check_bounds(const Box& box, const double* bounds) const
   }
 }
 
-void NEP_Slab::prepare(const int N, const Box& box, const GPU_Vector<double>& position)
+void NEP_Slab::prepare(const Force_Domain& domain)
 {
+  const auto& box = domain.box;
+  const int N = domain.num_owned;
   check_box(box);
   const int blocks = reduction_blocks(N);
   const size_t partial_size = 3 * static_cast<size_t>(blocks);
@@ -229,40 +231,40 @@ void NEP_Slab::prepare(const int N, const Box& box, const GPU_Vector<double>& po
     totals_.resize(3);
   }
 
-  find_bounds<<<blocks, block_size>>>(N, position.data(), partial_.data());
+  find_bounds<<<blocks, block_size, 0, domain.stream>>>(N, domain.position, partial_.data());
   GPU_CHECK_KERNEL
-  finish_bounds<<<1, block_size>>>(blocks, partial_.data(), totals_.data());
+  finish_bounds<<<1, block_size, 0, domain.stream>>>(blocks, partial_.data(), totals_.data());
   GPU_CHECK_KERNEL
   double bounds[2];
-  totals_.copy_to_host(bounds, 2);
+  if (domain.stream) {
+    totals_.copy_to_host_async(bounds, 2, domain.stream);
+    CHECK(gpuStreamSynchronize(domain.stream));
+  } else {
+    totals_.copy_to_host(bounds, 2);
+  }
   check_bounds(box, bounds);
 }
 
 void NEP_Slab::add_correction(
-  const int N,
-  const Box& box,
-  const GPU_Vector<double>& position,
-  const GPU_Vector<float>& charge,
-  GPU_Vector<double>& potential,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial,
-  GPU_Vector<float>& D_real)
+  const Force_Domain& domain, const GPU_Vector<float>& charge, GPU_Vector<float>& D_real)
 {
+  const int N = domain.num_owned;
+  const auto& box = domain.box;
   const int blocks = reduction_blocks(N);
-  const double* z = position.data() + 2 * N;
-  find_moments<<<blocks, block_size>>>(N, charge.data(), z, partial_.data(), z);
+  const double* z = domain.position + 2 * N;
+  find_moments<<<blocks, block_size, 0, domain.stream>>>(N, charge.data(), z, partial_.data(), z);
   GPU_CHECK_KERNEL
-  finish_moments<<<1, block_size>>>(N, blocks, partial_.data(), totals_.data());
+  finish_moments<<<1, block_size, 0, domain.stream>>>(N, blocks, partial_.data(), totals_.data());
   GPU_CHECK_KERNEL
-  apply_correction<<<(N - 1) / block_size + 1, block_size>>>(
+  apply_correction<<<(N - 1) / block_size + 1, block_size, 0, domain.stream>>>(
     N,
     nep_slab_factor(box.cpu_h),
     charge.data(),
     z,
     totals_.data(),
-    potential.data(),
-    force.data() + 2 * N,
-    virial.data(),
+    domain.potential,
+    domain.force + 2 * N,
+    domain.virial,
     D_real.data(),
     z);
   GPU_CHECK_KERNEL

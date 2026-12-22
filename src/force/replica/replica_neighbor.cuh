@@ -29,9 +29,11 @@ sorted, so a list built at another step gives the same NEP neighbor lists.
 
 #pragma once
 #include "batch_box.cuh"
-#include "model/box.cuh"
+#include "force/force_domain.cuh"
 #include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
+
+constexpr int REPLICA_SMALL_BOX_NEIGHBORS = 2000;
 
 class Replica_Neighbor
 {
@@ -43,6 +45,11 @@ public:
 
   // Forces a rebuild at the next update, e.g. when a batch holds other replicas.
   void invalidate() { valid_ = false; }
+
+  Candidate_List candidates(int n) const
+  {
+    return {n, static_cast<size_t>(n), NN.data(), NL.data(), NL.size() / NN.size()};
+  }
 
   void update(
     const double rc,

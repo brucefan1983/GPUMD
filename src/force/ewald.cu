@@ -39,7 +39,7 @@ void Ewald::initialize(const float alpha_input)
 {
   alpha_ = alpha_input;
   alpha_factor_ = 0.25f / (alpha_ * alpha_);
-  num_kpoints_ = 0;
+  num_kpoints_ = -1;
 }
 
 struct EwaldKPoints {
@@ -337,7 +337,16 @@ struct Ewald::Workspace {
   GPU_Vector<float> kx, ky, kz, G, H;
   GPU_Vector<float> structure, incoming;
 
-  void upload(const EwaldKPoints& table)
+  static void copy_coefficients(
+    GPU_Vector<float>& destination, const std::vector<float>& source, gpuStream_t stream)
+  {
+    if (stream)
+      destination.copy_from_host_async(source.data(), source.size(), stream);
+    else
+      destination.copy_from_host(source.data(), source.size());
+  }
+
+  void upload(const EwaldKPoints& table, gpuStream_t stream)
   {
     const size_t count = table.x.size();
     if (count > kx.size()) {
@@ -350,17 +359,21 @@ struct Ewald::Workspace {
       }
       structure.resize(2 * count);
     }
-    kx.copy_from_host(table.x.data(), count);
-    ky.copy_from_host(table.y.data(), count);
-    kz.copy_from_host(table.z.data(), count);
-    G.copy_from_host(table.g.data(), count);
-    if (!table.h.empty()) {
-      H.copy_from_host(table.h.data(), count);
-    }
+    copy_coefficients(kx, table.x, stream);
+    copy_coefficients(ky, table.y, stream);
+    copy_coefficients(kz, table.z, stream);
+    copy_coefficients(G, table.g, stream);
+    if (!table.h.empty())
+      copy_coefficients(H, table.h, stream);
   }
 
-  void
-  find_structure(int count, int N, const float* source, const double* position, gpuStream_t stream)
+  void find_structure(
+    int count,
+    int N,
+    const float* source,
+    const double* position,
+    size_t stride,
+    gpuStream_t stream)
   {
     if (count == 0) {
       return;
@@ -370,8 +383,8 @@ struct Ewald::Workspace {
       N,
       source,
       position,
-      position + N,
-      position + 2 * N,
+      position + stride,
+      position + 2 * stride,
       kx.data(),
       ky.data(),
       kz.data(),
@@ -385,6 +398,7 @@ struct Ewald::Workspace {
     int N,
     const float* source,
     const double* position,
+    size_t stride,
     EwaldOutput out,
     gpuStream_t stream)
   {
@@ -398,8 +412,8 @@ struct Ewald::Workspace {
         ewald.alpha_factor_,
         source,
         position,
-        position + N,
-        position + 2 * N,
+        position + stride,
+        position + 2 * stride,
         kx.data(),
         ky.data(),
         kz.data(),
@@ -414,8 +428,8 @@ struct Ewald::Workspace {
         ewald.alpha_,
         source,
         position,
-        position + N,
-        position + 2 * N,
+        position + stride,
+        position + 2 * stride,
         kx.data(),
         ky.data(),
         kz.data(),
@@ -429,15 +443,13 @@ struct Ewald::Workspace {
   }
 };
 
-void Ewald::find_k_and_G(const double* box, MultiGPU* devices)
+void Ewald::find_k_and_G(const double* box, MultiGPU* devices, gpuStream_t stream)
 {
   const int count = devices ? devices->number_of_partitions() : 1;
   if (partitions_ != count) {
     partitions_ = count;
     work_.reset(new Workspace[count]);
-  } else if (
-    (devices || channel_ == Channel::Dispersion) && num_kpoints_ > 0 &&
-    std::equal(box, box + 9, kpoint_box_)) {
+  } else if (num_kpoints_ >= 0 && std::equal(box, box + 9, kpoint_box_)) {
     return;
   }
   const auto table = make_kpoints(box, alpha_, alpha_factor_, channel_);
@@ -447,29 +459,29 @@ void Ewald::find_k_and_G(const double* box, MultiGPU* devices)
   num_kpoints_ = static_cast<int>(table.x.size());
   for (int p = 0; p < count; ++p) {
     gpu_detail::Device_Guard guard(devices ? devices->device_id(p) : 0, devices != nullptr);
-    work_[p].upload(table);
-    if (devices) {
-      CHECK(gpuStreamSynchronize(nullptr));
-    }
+    work_[p].upload(table, devices ? devices->stream(p) : stream);
+  }
+  if (devices) {
+    for (int p = 0; p < count; ++p)
+      devices->partition(p).stream.synchronize();
+  } else if (stream) {
+    CHECK(gpuStreamSynchronize(stream));
   }
   std::copy(box, box + 9, kpoint_box_);
 }
 
 void Ewald::find_force(
-  const int N,
-  const double* box,
-  const GPU_Vector<float>& source,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<float>& derivative,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& potential_per_atom)
+  const Force_Domain& domain, const GPU_Vector<float>& source, GPU_Vector<float>& derivative)
 {
-  find_k_and_G(box, nullptr);
-  work_[0].find_structure(num_kpoints_, N, source.data(), position_per_atom.data(), nullptr);
-  const EwaldOutput out{
-    derivative.data(), force_per_atom.data(), virial_per_atom.data(), potential_per_atom.data()};
-  work_[0].add_force(*this, N, source.data(), position_per_atom.data(), out, nullptr);
+  const int N = domain.num_owned;
+  if (!N)
+    return;
+  find_k_and_G(domain.box.cpu_h, nullptr, domain.stream);
+  work_[0].find_structure(
+    num_kpoints_, N, source.data(), domain.position, domain.position_stride, domain.stream);
+  const EwaldOutput out{derivative.data(), domain.force, domain.virial, domain.potential};
+  work_[0].add_force(
+    *this, N, source.data(), domain.position, domain.position_stride, out, domain.stream);
 }
 
 static __global__ void add_structure_factor(int count, const float* incoming, float* structure)
@@ -514,7 +526,7 @@ void Ewald::reduce_structure_factor(MultiGPU& devices)
 
 void Ewald::compute(MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms)
 {
-  find_k_and_G(box.cpu_h, &devices);
+  find_k_and_G(box.cpu_h, &devices, nullptr);
   const bool dispersion = channel_ == Channel::Dispersion;
   for (int p = 0; p < partitions_; ++p) {
     gpu_detail::Device_Guard guard(devices.device_id(p));
@@ -528,6 +540,7 @@ void Ewald::compute(MultiGPU& devices, const Box& box, const Reciprocal_Atoms* a
       atom.number_of_atoms,
       dispersion ? atoms[p].C6 : atoms[p].charge,
       atom.position_per_atom.data(),
+      atom.number_of_atoms,
       devices.stream(p));
   }
   reduce_structure_factor(devices);
@@ -545,6 +558,7 @@ void Ewald::compute(MultiGPU& devices, const Box& box, const Reciprocal_Atoms* a
       atom.number_of_atoms,
       dispersion ? local.C6 : local.charge,
       atom.position_per_atom.data(),
+      atom.number_of_atoms,
       out,
       devices.stream(p));
   }

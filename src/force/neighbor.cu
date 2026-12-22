@@ -225,18 +225,23 @@ static __global__ void gpu_find_neighbor_ON1(
   }
 }
 
+static const double* cell_positions(int n, const GPU_Vector<double>& position)
+{
+  if (position.size() < 3 * static_cast<size_t>(n) || position.size() % 3 != 0)
+    PRINT_INPUT_ERROR("Cell lists require three coordinates per atom.");
+  return position.data();
+}
+
 static int prepare_cell_list(
   int N,
   double rc,
   const int* num_bins,
-  const GPU_Vector<double>& position_per_atom,
+  size_t position_stride,
   GPU_Vector<int>& cell_count,
   GPU_Vector<int>& cell_count_sum,
   GPU_Vector<int>& cell_contents)
 {
-  if (
-    N <= 0 || position_per_atom.size() < 3 * static_cast<size_t>(N) ||
-    position_per_atom.size() % 3 != 0) {
+  if (N <= 0 || position_stride < static_cast<size_t>(N)) {
     PRINT_INPUT_ERROR("Cell lists require three coordinates per atom.");
   }
   if (!(rc > 0.0) || !std::isfinite(rc) || !std::isfinite(1.0 / rc)) {
@@ -273,13 +278,13 @@ static int read_neighbor_status(const int* status, gpuStream_t stream)
   return value;
 }
 
-static void build_cell_list(
+void find_cell_list(
   const int N,
   const size_t position_stride,
   const double rc,
   const int* num_bins,
-  Box& box,
-  const GPU_Vector<double>& position_per_atom,
+  const Box& box,
+  const double* x,
   GPU_Exclusive_Scan& scan,
   GPU_Vector<int>& cell_count,
   GPU_Vector<int>& cell_count_sum,
@@ -287,12 +292,11 @@ static void build_cell_list(
   int* status,
   gpuStream_t stream)
 {
-  const int N_cells = prepare_cell_list(
-    N, rc, num_bins, position_per_atom, cell_count, cell_count_sum, cell_contents);
+  const int N_cells =
+    prepare_cell_list(N, rc, num_bins, position_stride, cell_count, cell_count_sum, cell_contents);
   const int block_size = 256;
   const int grid_size = (N - 1) / block_size + 1;
   const double rc_inv = 1.0 / rc;
-  const double* x = position_per_atom.data();
   const double* y = x + position_stride;
   const double* z = y + position_stride;
   CHECK(gpuMemsetAsync(cell_count.data(), 0, sizeof(int) * N_cells, stream));
@@ -349,13 +353,13 @@ void find_cell_list(
   int* status,
   gpuStream_t stream)
 {
-  build_cell_list(
+  find_cell_list(
     N,
     N,
     rc,
     num_bins,
     box,
-    position_per_atom,
+    cell_positions(N, position_per_atom),
     scan,
     cell_count,
     cell_count_sum,
@@ -443,13 +447,13 @@ static void build_neighbor_list(
   int* required = required_capacity ? required_capacity : fixed_status.data();
   CHECK(gpuMemsetAsync(required, 0, sizeof(int), stream));
   if (!pending || !pending->retry)
-    build_cell_list(
+    find_cell_list(
       num_local,
       position_stride,
       rc_cell_list,
       num_bins,
       box,
-      position_per_atom,
+      cell_positions(num_local, position_per_atom),
       scan,
       cell_count,
       cell_count_sum,

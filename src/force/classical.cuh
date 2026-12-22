@@ -2,18 +2,7 @@
 #include "force/neighbor.cuh"
 #include "force/potential.cuh"
 
-struct Classical_Domain {
-  int owned;
-  int centers;
-  int stride;
-  Box& box;
-  const GPU_Vector<int>& type;
-  const GPU_Vector<double>& position;
-  GPU_Vector<double>& potential;
-  GPU_Vector<double>& force;
-  GPU_Vector<double>& virial;
-  NeighborManager& neighbors;
-  gpuStream_t stream;
+struct Classical_Context {
   const std::vector<Group>& group;
   const int* global_id = nullptr;
   bool rebuilt = false;
@@ -36,7 +25,10 @@ public:
     GPU_Vector<double>& virial,
     const std::vector<Group>&,
     const float) override;
-  virtual void compute_domain(const Classical_Domain& domain) = 0;
+  virtual void compute_domain(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const Classical_Context& context) = 0;
 
 protected:
   NeighborManager neighbor_manager_;
@@ -51,21 +43,10 @@ class Short_Range_Potential : public Classical_Potential
 public:
   using Classical_Potential::Classical_Potential;
 
-  void compute_domain(const Classical_Domain& d) final
+  void compute_domain(
+    const Force_Domain& domain, const Candidate_List& candidates, const Classical_Context&) final
   {
-    d.neighbors.check_cutoff(rc);
-    const auto domain = make_force_domain(
-      d.owned,
-      d.centers,
-      d.stride,
-      d.box,
-      d.type,
-      d.position,
-      d.potential,
-      d.force,
-      d.virial,
-      d.stream);
-    compute_forces(domain, candidate_list(d.neighbors, d.centers));
+    compute_forces(domain, candidates);
   }
 
   virtual void compute_forces(const Force_Domain& domain, const Candidate_List& candidates) = 0;

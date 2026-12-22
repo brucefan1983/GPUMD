@@ -20,8 +20,34 @@ Major contributors:
 
 #pragma once
 
+#include "force/ewald.cuh"
+#include "force/nep/nep_neighbor.cuh"
+#include "force/nep_slab.cuh"
+#include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <vector>
+
+class RunInput;
+
+struct Charge_Options {
+  bool use_pppm = true;
+  bool need_bec = false;
+  bool need_peratom_virial = false;
+  double spacing;
+  void initialize(const RunInput& input, float cutoff, bool has_charge);
+};
+
+struct Charge_Para {
+  float alpha;
+  float two_alpha_over_sqrt_pi;
+};
+
+struct Charge_ZBL {
+  bool enabled = false;
+  float rc_inner = 1.0f;
+  float rc_outer = 2.0f;
+  int atomic_numbers[NUM_ELEMENTS];
+};
 
 struct NEP_Charge_Data {
   GPU_Vector<float> f12x;
@@ -29,14 +55,10 @@ struct NEP_Charge_Data {
   GPU_Vector<float> f12z;
   GPU_Vector<float> Fp;
   GPU_Vector<float> sum_fxyz;
-  GPU_Vector<double> energy_reference;
   GPU_Vector<int> NN_radial;
   GPU_Vector<int> NL_radial;
   GPU_Vector<int> NN_angular;
   GPU_Vector<int> NL_angular;
-  GPU_Vector<float> parameters;
-  std::vector<int> cpu_NN_radial;
-  std::vector<int> cpu_NN_angular;
   GPU_Vector<float> D_real;
   GPU_Vector<float> charge;
   GPU_Vector<float> charge_derivative;
@@ -74,4 +96,90 @@ struct NEP_Charge_Data {
     sum_fxyz.resize(
       num_atoms * (paramb.n_max_angular + 1) * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1));
   }
+};
+
+struct Charge_Neighbors {
+  struct Small_Box {
+    GPU_Vector<int> NN_radial;
+    GPU_Vector<int> NL_radial;
+    GPU_Vector<int> NN_angular;
+    GPU_Vector<int> NL_angular;
+    GPU_Vector<float> r12;
+  } small;
+
+  GPU_Vector<NEP_Neighbor_Error> error;
+  std::vector<int> cpu_radial;
+  std::vector<int> cpu_angular;
+  int calls[2] = {};
+
+  void initialize(int n, bool check);
+  void report(
+    const Force_Domain& domain,
+    GPU_Vector<int>& radial,
+    GPU_Vector<int>& angular,
+    int radial_limit,
+    int angular_limit,
+    int& step);
+
+  template <class ParaMB>
+  void prepare(
+    const ParaMB& paramb,
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    NEP_Charge_Data& data)
+  {
+    static int num_calls = 0;
+    auto* check = domain.stream ? nullptr : error.data();
+    find_nep_neighbors_large_box(paramb, domain, candidates, data, check);
+    if (check)
+      check_nep_neighbors(error);
+    report(
+      domain,
+      data.NN_radial,
+      data.NN_angular,
+      paramb.MN_radial,
+      paramb.MN_angular,
+      domain.stream ? calls[0] : num_calls);
+  }
+
+  template <class ParaMB>
+  void prepare(
+    const ParaMB& paramb, const Force_Domain& domain, const NEP_Expanded_Box& ebox, int capacity)
+  {
+    static int num_calls = 0;
+    const int n = domain.num_owned;
+    auto limits = paramb;
+    if (capacity > 0) {
+      limits.MN_radial = capacity;
+      limits.MN_angular = capacity;
+    }
+    const size_t plane = get_nep_plane_size(n, limits.MN_radial, limits.MN_angular);
+    if (small.NN_radial.size() != static_cast<size_t>(n) || small.NL_radial.size() != plane) {
+      small.NN_radial.resize(n);
+      small.NL_radial.resize(plane);
+      small.NN_angular.resize(n);
+      small.NL_angular.resize(plane);
+      small.r12.resize(plane * 6);
+    }
+    auto* check = domain.stream ? nullptr : error.data();
+    find_nep_neighbors_small_box(limits, domain, ebox, small, check);
+    if (check)
+      check_nep_neighbors(error);
+    report(
+      domain,
+      small.NN_radial,
+      small.NN_angular,
+      paramb.MN_radial,
+      paramb.MN_angular,
+      domain.stream ? calls[1] : num_calls);
+  }
+};
+
+template <class Mesh>
+struct Charge_Workspace {
+  NEP_Charge_Data data;
+  Charge_Neighbors neighbors;
+  Ewald ewald;
+  Mesh pppm;
+  NEP_Slab slab;
 };

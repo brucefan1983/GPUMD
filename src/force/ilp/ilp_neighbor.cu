@@ -18,6 +18,7 @@ Major contributors:
   Hekai Bu: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "ilp_force_reduction.cuh"
 #include "ilp_neighbor.cuh"
 #include "ilp_nep.cuh"
 #include <algorithm>
@@ -442,49 +443,50 @@ static __global__ void build_reduce_neighbor_list(
 template <typename Intra>
 static void filter_neighbors(
   ILP_Data& ilp,
-  const Classical_Domain& domain,
-  const int* layer,
-  const int* sublayer,
+  const Force_Domain& domain,
+  const Candidate_List& candidates,
+  const ILP_Layers& layers,
   Intra intra,
   ILP_Neighbor_Status* status)
 {
-  const int n = domain.centers;
-  const double* x = domain.position.data();
+  const int n = domain.num_centers;
+  const double* x = domain.position;
   ILP_List inter = {ilp.NN.data(), ilp.NL.data(), int(ilp.NL.size() / n), &status->inter};
   filter_ilp_neighbors<<<(n - 1) / 128 + 1, 128, 0, domain.stream>>>(
     n,
-    domain.neighbors.get_candidate_stride(),
-    domain.global_id,
+    candidates.stride,
+    layers.global_id,
     domain.box,
-    domain.neighbors.get_candidate_NN().data(),
-    domain.neighbors.get_candidate_NL().data(),
-    layer,
+    candidates.NN,
+    candidates.NL,
+    layers.layer,
     ilp.inter_cutoff_sq,
     inter,
     intra,
-    domain.type.data(),
+    domain.type,
     ilp.normal,
     x,
-    x + domain.stride,
-    x + 2 * domain.stride,
+    x + domain.position_stride,
+    x + 2 * domain.position_stride,
     ilp.ilp_NN.data(),
     ilp.ilp_NL.data(),
-    sublayer,
+    layers.sublayer,
     status);
   GPU_CHECK_KERNEL
 }
 
 void ILP_Data::build_reverse(
-  const Classical_Domain& domain,
+  const Force_Domain& domain,
+  const int* global_id,
   const int* intra_NN,
   const int* intra_NL,
   ILP_Neighbor_Status* status)
 {
-  const int blocks = (domain.owned - 1) / 128 + 1;
+  const int blocks = (domain.num_owned - 1) / 128 + 1;
   build_reduce_neighbor_list<<<blocks, 128, 0, domain.stream>>>(
-    domain.owned,
-    domain.centers,
-    domain.global_id,
+    domain.num_owned,
+    domain.num_centers,
+    global_id,
     NN.data(),
     NL.data(),
     reduce_NL.data(),
@@ -497,10 +499,42 @@ void ILP_Data::build_reverse(
   GPU_CHECK_KERNEL
 }
 
-void ILP_Intra_Data::update(
-  ILP_Data& ilp, const Classical_Domain& domain, const int* layer, const int* sublayer)
+void ILP_Data::reduce_forces(const Force_Domain& domain)
 {
-  const int n = domain.centers;
+  const int n = domain.num_owned;
+  reduce_force_many_body<<<(n - 1) / 128 + 1, 128, 0, domain.stream>>>(
+    n,
+    domain.num_centers,
+    domain.box,
+    NN.data(),
+    NL.data(),
+    reduce_NL.data(),
+    ilp_NN.data(),
+    ilp_NL.data(),
+    ilp_reverse.data(),
+    domain.position,
+    domain.position + domain.position_stride,
+    domain.position + 2 * domain.position_stride,
+    domain.force,
+    domain.force + n,
+    domain.force + 2 * n,
+    domain.virial,
+    f12x.data(),
+    f12y.data(),
+    f12z.data(),
+    f12x_ilp_neigh.data(),
+    f12y_ilp_neigh.data(),
+    f12z_ilp_neigh.data());
+  GPU_CHECK_KERNEL
+}
+
+void ILP_Intra_Data::update(
+  ILP_Data& ilp,
+  const Force_Domain& domain,
+  const Candidate_List& candidates,
+  const ILP_Layers& layers)
+{
+  const int n = domain.num_centers;
   if (!status.size()) {
     status.resize(1);
     status.fill_async({}, domain.stream);
@@ -508,8 +542,8 @@ void ILP_Intra_Data::update(
   for (int pass = 0; pass < 2; ++pass) {
     ILP_Intra_List intra = {
       intra_cutoff_sq, {NN.data(), NL.data(), int(NL.size() / n), &status.data()->intra}};
-    filter_neighbors(ilp, domain, layer, sublayer, intra, status.data());
-    ilp.build_reverse(domain, NN.data(), NL.data(), status.data());
+    filter_neighbors(ilp, domain, candidates, layers, intra, status.data());
+    ilp.build_reverse(domain, layers.global_id, NN.data(), NL.data(), status.data());
     ILP_Neighbor_Status result;
     status.copy_to_host_async(&result, domain.stream);
     CHECK(gpuStreamSynchronize(domain.stream));
@@ -536,9 +570,12 @@ void ILP_Intra_Data::update(
 }
 
 void ILP_NEP::update_neighbors(
-  const Classical_Domain& domain, const int* layer, const int* sublayer, const int* nep_group)
+  const Force_Domain& domain,
+  const Candidate_List& candidates,
+  const ILP_Layers& layers,
+  const int* nep_group)
 {
-  const int n = domain.centers;
+  const int n = domain.num_centers;
   if (!neighbor_error_.size()) {
     neighbor_error_.resize(1);
     neighbor_error_.fill_async({}, domain.stream);
@@ -547,22 +584,26 @@ void ILP_NEP::update_neighbors(
   ILP_NEP_Lists intra = {
     nep_map_.data(),
     type_map_.data(),
-    domain.type.data(),
+    domain.type,
     nep_group,
     reinterpret_cast<const float*>(h_parambs_),
     int(type_map_cpu_.size() / num_nep_),
-    nep_group != layer,
+    nep_group != layers.layer,
     distributed_,
-    domain.owned,
+    domain.num_owned,
     nep_data_.NN_radial.data(),
     nep_data_.NL_radial.data(),
     nep_data_.NN_angular.data(),
     nep_data_.NL_angular.data(),
     status};
   for (int pass = 0; pass < 2; ++pass) {
-    filter_neighbors(ilp_data_, domain, layer, sublayer, intra, &status->ilp);
+    filter_neighbors(ilp_data_, domain, candidates, layers, intra, &status->ilp);
     ilp_data_.build_reverse(
-      domain, nep_data_.NN_angular.data(), nep_data_.NL_angular.data(), &status->ilp);
+      domain,
+      layers.global_id,
+      nep_data_.NN_angular.data(),
+      nep_data_.NL_angular.data(),
+      &status->ilp);
     ILP_NEP_Status result;
     neighbor_error_.copy_to_host_async(&result, domain.stream);
     CHECK(gpuStreamSynchronize(domain.stream));

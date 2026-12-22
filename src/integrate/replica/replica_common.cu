@@ -611,8 +611,11 @@ Device_Context::~Device_Context()
   }
   CHECK(gpuSetDevice(device_id));
   batch.reset();
-  slots.clear();
+  for (const auto& slot : slots)
+    if (slot->stream.valid())
+      slot->stream.synchronize();
   force.clear();
+  slots.clear();
 }
 
 Replica_Runtime::Replica_Runtime(

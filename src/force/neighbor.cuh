@@ -69,6 +69,20 @@ void report_neighbor_error(const char* message);
 
 void find_cell_list(
   const int N,
+  const size_t position_stride,
+  const double rc,
+  const int* num_bins,
+  const Box& box,
+  const double* x,
+  GPU_Exclusive_Scan& scan,
+  GPU_Vector<int>& cell_count,
+  GPU_Vector<int>& cell_count_sum,
+  GPU_Vector<int>& cell_contents,
+  int* status,
+  gpuStream_t stream);
+
+void find_cell_list(
+  const int N,
   const double rc,
   const int* num_bins,
   Box& box,

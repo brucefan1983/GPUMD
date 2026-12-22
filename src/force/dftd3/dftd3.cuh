@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 class Box;
+struct Force_Domain;
 
 class DFTD3
 {
@@ -38,61 +39,14 @@ public:
 
   float rc_radial = 15.0;
   float rc_angular = 10.0;
-  GPU_Vector<float> cn_w;
-  GPU_Vector<float> cn_dw;
-  GPU_Vector<float> c6_ref;
-  GPU_Vector<float> dc6_sum;
-  GPU_Vector<float> dc8_sum;
-
-  GPU_Vector<int> NN_radial;
-  GPU_Vector<int> NL_radial;
-  GPU_Vector<int> NN_angular;
-  GPU_Vector<int> NL_angular;
-  GPU_Vector<float> r12;
-
-  GPU_Vector<int> cell_count_radial;
-  GPU_Vector<int> cell_count_sum_radial;
-  GPU_Vector<int> cell_contents_radial;
-  GPU_Vector<int> cell_count_angular;
-  GPU_Vector<int> cell_count_sum_angular;
-  GPU_Vector<int> cell_contents_angular;
 
   struct ExpandedBox {
     int num_cells[3];
     float h[18];
   };
 
-  ExpandedBox ebox;
-
-  void compute_small_box(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& potential_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom);
-
-  void compute_large_box(
-    int num_local,
-    int num_centers,
-    int num_owned,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& potential_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom,
-    gpuStream_t stream);
-
-  void compute(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& potential_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom);
+  void compute(const Force_Domain& domain);
+  void compute_large_box(const Force_Domain& domain);
 
   void initialize(
     std::string& ex_functional,
@@ -104,8 +58,31 @@ public:
   void initialize_partition(const DFTD3& source);
 
 private:
-  bool elements_checked_ = false;
-  void check_elements(const int N, const GPU_Vector<int>& type);
-  GPU_Vector<int> overflow_atom_;
+  struct Cell_List {
+    int bins[3];
+    GPU_Vector<int> count;
+    GPU_Vector<int> sum;
+    GPU_Vector<int> contents;
+
+    void update(const Force_Domain& domain, Box& box, double cutoff, GPU_Exclusive_Scan& scan);
+  };
+
+  Cell_List radial_;
+  Cell_List angular_;
   GPU_Exclusive_Scan cell_scan_;
+  GPU_Vector<float> cn_w_;
+  GPU_Vector<float> cn_dw_;
+  GPU_Vector<float> c6_ref_;
+  GPU_Vector<float> dc6_sum_;
+  GPU_Vector<float> dc8_sum_;
+  GPU_Vector<int> NN_radial_;
+  GPU_Vector<int> NL_radial_;
+  GPU_Vector<int> NN_angular_;
+  GPU_Vector<int> NL_angular_;
+  GPU_Vector<float> r12_;
+  GPU_Vector<int> overflow_atom_;
+  bool elements_checked_ = false;
+  void prepare(const Force_Domain& domain);
+  void check_elements(const Force_Domain& domain);
+  void compute_small_box(const Force_Domain& domain, const ExpandedBox& ebox);
 };

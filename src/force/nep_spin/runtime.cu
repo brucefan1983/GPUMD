@@ -28,6 +28,7 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/nep_io/nep_spin_model_file.cuh"
 #include "utilities/run_input.cuh"
+#include <climits>
 #include <cmath>
 #include <fstream>
 
@@ -118,28 +119,45 @@ Spin_Runtime::create_potential(const std::vector<std::string>& tokens, int atoms
       gpu_detail::Device_Guard guard(devices->device_id(p));
       domains_[p] = std::make_unique<NEP_Spin>(file, 0, false);
     }
+  } else {
+    neighbors_.initialize_auto(potential->rc, atoms);
   }
   types_ = potential->spin_types();
   return potential;
 }
 
-void Spin_Runtime::compute(Potential& potential, Box& box, Atom& atom) const
+void Spin_Runtime::compute(Potential& potential, Box& box, Atom& atom)
 {
   auto& model = static_cast<NEP_Spin&>(potential);
-  model.compute(
-    atom.number_of_atoms,
+  const int n = atom.number_of_atoms;
+  if (n <= 0 || n > INT_MAX / 9 || neighbors_.get_candidate_stride() != static_cast<size_t>(n))
+    PRINT_INPUT_ERROR("NEP_Spin input sizes do not match the initialized atom count.");
+  const auto domain = make_force_domain(
+    n,
+    n,
+    n,
     box,
     atom.type,
     atom.position_per_atom,
-    atom.spin_per_atom,
     atom.potential_per_atom,
     atom.force_per_atom,
     atom.virial_per_atom,
-    atom.mforce_per_atom);
-  model.save_force_snapshot(atom, 0);
+    nullptr);
+  if (box.is_small_box(model.rc + NEIGHBOR_SKIN)) {
+    neighbors_.invalidate();
+    model.compute_small_box(domain, atom.spin_per_atom.data(), atom.mforce_per_atom.data());
+  } else {
+    neighbors_.update(n, box, atom.position_per_atom);
+    model.compute_large_box(
+      domain,
+      candidate_list(neighbors_, n),
+      atom.spin_per_atom.data(),
+      atom.mforce_per_atom.data());
+  }
+  model.save_force_snapshot(atom, 0, nullptr);
 }
 
-void Spin_Potential::save_force_snapshot(Atom& atom, int p)
+void Spin_Potential::save_force_snapshot(Atom& atom, int p, gpuStream_t stream)
 {
   if (!snapshots_)
     return;
@@ -148,10 +166,10 @@ void Spin_Potential::save_force_snapshot(Atom& atom, int p)
   if (snapshot.size() != 16 * n)
     snapshot.resize_reuse(16 * n);
   if (n) {
-    atom.force_per_atom.copy_to_device(snapshot.data());
-    atom.mforce_per_atom.copy_to_device(snapshot.data() + 3 * n);
-    atom.potential_per_atom.copy_to_device(snapshot.data() + 6 * n);
-    atom.virial_per_atom.copy_to_device(snapshot.data() + 7 * n);
+    atom.force_per_atom.copy_to_device_async(snapshot.data(), stream);
+    atom.mforce_per_atom.copy_to_device_async(snapshot.data() + 3 * n, stream);
+    atom.potential_per_atom.copy_to_device_async(snapshot.data() + 6 * n, stream);
+    atom.virial_per_atom.copy_to_device_async(snapshot.data() + 7 * n, stream);
   }
   if (static_cast<size_t>(p) + 1 == snapshots_->size())
     snapshots_ = nullptr;
@@ -166,22 +184,31 @@ void Spin_Runtime::compute_partitions(Potential& potential, MultiGPU& devices, B
     auto& atom = part.atom;
     if (atom.number_of_atoms) {
       auto& model = p ? static_cast<NEP_Spin&>(*domains_[p]) : primary;
-      part.stream.synchronize();
+      const auto domain = part.force_domain(box);
+      const size_t local = part.local_type.size();
+      const size_t owned = atom.number_of_atoms;
+      if (local > INT_MAX / 3 || owned > INT_MAX / 9)
+        PRINT_INPUT_ERROR("Too many local and ghost atoms.");
+      if (
+        part.num_local != static_cast<int>(local) || domain.num_owned > domain.num_centers ||
+        domain.num_centers > domain.num_local || part.local_position.size() != 3 * local ||
+        part.local_spin.size() != 3 * local || atom.potential_per_atom.size() != owned ||
+        atom.force_per_atom.size() != 3 * owned || atom.virial_per_atom.size() != 9 * owned ||
+        atom.mforce_per_atom.size() != 3 * owned)
+        PRINT_INPUT_ERROR("NEP_Spin input sizes do not match the initialized atom count.");
       clear_force_properties(
-        atom.number_of_atoms, atom.potential_per_atom, atom.force_per_atom, atom.virial_per_atom);
-      atom.mforce_per_atom.fill(0.0);
-      model.compute(
-        part.num_centers,
-        box,
-        part.local_type,
-        part.local_position,
-        part.local_spin,
+        domain.num_owned,
         atom.potential_per_atom,
         atom.force_per_atom,
         atom.virial_per_atom,
-        atom.mforce_per_atom,
-        &part.neighbor_manager);
+        domain.stream);
+      atom.mforce_per_atom.fill_async(0.0, domain.stream);
+      model.compute_large_box(
+        domain,
+        candidate_list(part.neighbor_manager, domain.num_centers),
+        part.local_spin.data(),
+        atom.mforce_per_atom.data());
     }
-    primary.save_force_snapshot(atom, p);
+    primary.save_force_snapshot(atom, p, part.stream.get());
   }
 }

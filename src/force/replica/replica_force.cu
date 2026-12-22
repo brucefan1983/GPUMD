@@ -90,44 +90,32 @@ void Replica_Force::initialize(
   const RunInput& run_input,
   const bool verbose)
 {
-  if (model_type_ != Model_Type::none)
+  if (energy_nep_ || charge_nep_)
     PRINT_INPUT_ERROR("Replica dynamics supports exactly one potential.\n");
-  potential_file_ = potential_file;
-  number_of_atoms_ = number_of_atoms;
-  run_input_ = &run_input;
-  verbose_ = verbose;
   if (is_nep_charge_potential(potential_file)) {
     if (!box.pbc_x || !box.pbc_y || !box.pbc_z)
       PRINT_INPUT_ERROR("qNEP replica dynamics requires periodic boundaries.\n");
-    model_type_ = Model_Type::charge_nep;
+    charge_nep_ = std::make_unique<NEP_Charge_Replica>(
+      potential_file.c_str(), number_of_atoms, run_input, verbose);
     return;
   }
-  energy_nep_.reset(new NEP_Replica(potential_file.c_str(), number_of_atoms, verbose));
-  model_type_ = Model_Type::energy_nep;
+  energy_nep_ = std::make_unique<NEP_Replica>(potential_file.c_str(), number_of_atoms, verbose);
 }
 
 void Replica_Force::clear()
 {
-  charge_neps_.clear();
+  charge_nep_.reset();
   energy_nep_.reset();
-  model_type_ = Model_Type::none;
 }
 
 void Replica_Force::prepare_stream(const gpuStream_t stream)
 {
-  if (model_type_ == Model_Type::none || stream == nullptr)
+  if ((!energy_nep_ && !charge_nep_) || stream == nullptr)
     PRINT_INPUT_ERROR("Replica force evaluation requires a potential and a GPU stream.\n");
-  if (model_type_ == Model_Type::energy_nep) {
+  if (energy_nep_)
     energy_nep_->prepare_stream(stream);
-    return;
-  }
-  if (charge_neps_.find(stream) == charge_neps_.end()) {
-    const bool verbose = verbose_ && charge_neps_.empty();
-    charge_neps_.emplace(
-      stream,
-      std::unique_ptr<NEP_Charge_Replica>(new NEP_Charge_Replica(
-        potential_file_.c_str(), number_of_atoms_, *run_input_, stream, verbose)));
-  }
+  else
+    charge_nep_->prepare_stream(stream);
 }
 
 void Replica_Force::compute(
@@ -140,7 +128,7 @@ void Replica_Force::compute(
   GPU_Vector<double>& virial_per_atom,
   const gpuStream_t stream)
 {
-  if (model_type_ == Model_Type::none || stream == nullptr)
+  if ((!energy_nep_ && !charge_nep_) || stream == nullptr)
     PRINT_INPUT_ERROR("Replica force evaluation requires a potential and a GPU stream.\n");
   Box stream_box = box;
   check_force_array_sizes(
@@ -154,24 +142,9 @@ void Replica_Force::compute(
   GPU_CHECK_KERNEL
   clear_force_properties(
     number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom, stream);
-  if (model_type_ == Model_Type::energy_nep) {
-    energy_nep_->compute(make_force_domain(
-      number_of_atoms,
-      number_of_atoms,
-      number_of_atoms,
-      stream_box,
-      type,
-      position_per_atom,
-      potential_per_atom,
-      force_per_atom,
-      virial_per_atom,
-      stream));
-    return;
-  }
-  const auto iterator = charge_neps_.find(stream);
-  if (iterator == charge_neps_.end())
-    PRINT_INPUT_ERROR("The qNEP stream has not been prepared.\n");
-  iterator->second->compute(
+  const auto domain = make_force_domain(
+    number_of_atoms,
+    number_of_atoms,
     number_of_atoms,
     stream_box,
     type,
@@ -179,6 +152,9 @@ void Replica_Force::compute(
     potential_per_atom,
     force_per_atom,
     virial_per_atom,
-    {},
-    0.0f);
+    stream);
+  if (energy_nep_)
+    energy_nep_->compute(domain);
+  else
+    charge_nep_->compute(domain);
 }

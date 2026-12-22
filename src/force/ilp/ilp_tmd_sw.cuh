@@ -51,7 +51,10 @@ class ILP_TMD_SW : public Classical_Potential
 public:
   ILP_TMD_SW(FILE*, FILE*, int, int);
   virtual ~ILP_TMD_SW(void);
-  void compute_domain(const Classical_Domain& domain) override;
+  void compute_domain(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const Classical_Context& context) override;
 
   // sw term
   void initialize_sw_1985_1(FILE*); // called by the constructor

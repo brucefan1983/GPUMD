@@ -39,6 +39,12 @@ struct ILP_Neighbor_Status {
   void check() const;
 };
 
+struct ILP_Layers {
+  const int* layer;
+  const int* sublayer;
+  const int* global_id;
+};
+
 struct ILP_Data {
   ILP_Normal_Para normal;
   GPU_Vector<int> NN, NL, reduce_NL;
@@ -51,13 +57,47 @@ struct ILP_Data {
   void set_cutoffs(int i, int j, double normal_rc, double inter_rc, double& rc);
   void initialize(int n, int normal_capacity, double rc, double intra_rc);
   void resize_inter(int slots);
+  template <class Parameters, class... Extra>
+  void compute_interlayer(const Force_Domain& domain, const Parameters& parameters, Extra... extra)
+  {
+    const int n = domain.num_owned;
+    gpu_find_force<<<(domain.num_centers - 1) / 128 + 1, 128, 0, domain.stream>>>(
+      parameters,
+      domain.num_centers,
+      n,
+      domain.box,
+      NN.data(),
+      NL.data(),
+      ilp_NN.data(),
+      ilp_NL.data(),
+      domain.type,
+      domain.position,
+      domain.position + domain.position_stride,
+      domain.position + 2 * domain.position_stride,
+      domain.force,
+      domain.force + n,
+      domain.force + 2 * n,
+      domain.virial,
+      domain.potential,
+      f12x.data(),
+      f12y.data(),
+      f12z.data(),
+      f12x_ilp_neigh.data(),
+      f12y_ilp_neigh.data(),
+      f12z_ilp_neigh.data(),
+      extra...);
+    GPU_CHECK_KERNEL
+    reduce_forces(domain);
+  }
   void build_reverse(
-    const Classical_Domain& domain,
+    const Force_Domain& domain,
+    const int* global_id,
     const int* intra_NN,
     const int* intra_NL,
     ILP_Neighbor_Status* status);
 
 private:
+  void reduce_forces(const Force_Domain& domain);
   double max_normal_rc_ = 0.0;
 };
 
@@ -68,5 +108,14 @@ struct ILP_Intra_Data {
 
   double intra_cutoff_sq;
   void initialize(ILP_Data& ilp, int n, int normal_capacity, double rc, double intra_rc);
-  void update(ILP_Data& ilp, const Classical_Domain& domain, const int* layer, const int* sublayer);
+  void update(
+    ILP_Data& ilp,
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const ILP_Layers& layers);
+  void sum_forces(const Force_Domain& domain) const
+  {
+    Potential::find_properties_many_body(
+      domain, NN.data(), NL.data(), f12x.data(), f12y.data(), f12z.data());
+  }
 };

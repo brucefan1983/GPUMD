@@ -25,7 +25,6 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
-#include "ilp_force_reduction.cuh"
 #include "ilp_tmd_sw.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -932,129 +931,50 @@ static __global__ void gpu_find_force_sw3_partial(
   }
 }
 
-void ILP_TMD_SW::compute_domain(const Classical_Domain& domain)
+void ILP_TMD_SW::compute_domain(
+  const Force_Domain& domain, const Candidate_List& candidates, const Classical_Context& context)
 {
-  if (static_cast<size_t>(domain.centers) != ilp_data_.NN.size()) {
-    sw2_data_.initialize(ilp_data_, domain.centers, NNEI, rc, rc_sw_);
+  if (static_cast<size_t>(domain.num_centers) != ilp_data_.NN.size()) {
+    sw2_data_.initialize(ilp_data_, domain.num_centers, NNEI, rc, rc_sw_);
   }
 
-  const int grid_size = (domain.centers - 1) / BLOCK_SIZE_FORCE + 1;
-  const int owned_grid_size = (domain.owned - 1) / BLOCK_SIZE_FORCE + 1;
-  const auto& group = domain.group;
+  const int grid_size = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
+  const auto& group = context.group;
   if (group.size() < 2) {
     PRINT_INPUT_ERROR("ILP-TMD-SW requires layer and sublayer group methods.");
   }
   const int* group_label = group[0].label.data();
-  sw2_data_.update(ilp_data_, domain, group_label, group[1].label.data());
+  sw2_data_.update(
+    ilp_data_, domain, candidates, {group_label, group[1].label.data(), context.global_id});
 
-  const double* x = domain.position.data();
-  const double* y = x + domain.stride;
-  const double* z = y + domain.stride;
-  const int* NN = ilp_data_.NN.data();
-  const int* NL = ilp_data_.NL.data();
-  int* reduce_NL = ilp_data_.reduce_NL.data();
-  int* ilp_NL = ilp_data_.ilp_NL.data();
-  int* ilp_NN = ilp_data_.ilp_NN.data();
-
+  const double* x = domain.position;
+  const double* y = x + domain.position_stride;
+  const double* z = y + domain.position_stride;
   // initialize force of ilp neighbor temporary vector
   ilp_data_.f12x_ilp_neigh.fill_async(0, domain.stream);
   ilp_data_.f12y_ilp_neigh.fill_async(0, domain.stream);
   ilp_data_.f12z_ilp_neigh.fill_async(0, domain.stream);
 
-  double* g_fx = domain.force.data();
-  double* g_fy = g_fx + domain.owned;
-  double* g_fz = g_fy + domain.owned;
-  double* g_virial = domain.virial.data();
-  double* g_potential = domain.potential.data();
-  float* g_f12x = ilp_data_.f12x.data();
-  float* g_f12y = ilp_data_.f12y.data();
-  float* g_f12z = ilp_data_.f12z.data();
-  float* g_f12x_ilp_neigh = ilp_data_.f12x_ilp_neigh.data();
-  float* g_f12y_ilp_neigh = ilp_data_.f12y_ilp_neigh.data();
-  float* g_f12z_ilp_neigh = ilp_data_.f12z_ilp_neigh.data();
-
-  gpu_find_force<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
-    ilp_para_,
-    domain.centers,
-    domain.owned,
-    domain.box,
-    NN,
-    NL,
-    ilp_NN,
-    ilp_NL,
-    domain.type.data(),
-    x,
-    y,
-    z,
-    g_fx,
-    g_fy,
-    g_fz,
-    g_virial,
-    g_potential,
-    g_f12x,
-    g_f12y,
-    g_f12z,
-    g_f12x_ilp_neigh,
-    g_f12y_ilp_neigh,
-    g_f12z_ilp_neigh);
-  GPU_CHECK_KERNEL
-
-  reduce_force_many_body<<<owned_grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
-    domain.owned,
-    domain.centers,
-    domain.box,
-    NN,
-    NL,
-    reduce_NL,
-    ilp_NN,
-    ilp_NL,
-    ilp_data_.ilp_reverse.data(),
-    x,
-    y,
-    z,
-    g_fx,
-    g_fy,
-    g_fz,
-    g_virial,
-    g_f12x,
-    g_f12y,
-    g_f12z,
-    g_f12x_ilp_neigh,
-    g_f12y_ilp_neigh,
-    g_f12z_ilp_neigh);
-  GPU_CHECK_KERNEL
+  ilp_data_.compute_interlayer(domain, ilp_para_);
 
   // step 1: calculate the partial forces
   gpu_find_force_sw3_partial<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
-    domain.centers,
-    domain.owned,
+    domain.num_centers,
+    domain.num_owned,
     domain.box,
     sw2_para_,
     sw2_data_.NN.data(),
     sw2_data_.NL.data(),
-    domain.type.data(),
+    domain.type,
     x,
     y,
     z,
-    g_potential,
+    domain.potential,
     sw2_data_.f12x.data(),
     sw2_data_.f12y.data(),
     sw2_data_.f12z.data());
   GPU_CHECK_KERNEL
 
   // step 2: calculate force and related quantities
-  find_properties_many_body(
-    domain.owned,
-    domain.box,
-    sw2_data_.NN.data(),
-    sw2_data_.NL.data(),
-    sw2_data_.f12x.data(),
-    sw2_data_.f12y.data(),
-    sw2_data_.f12z.data(),
-    domain.position,
-    domain.force,
-    domain.virial,
-    domain.centers,
-    domain.stride,
-    domain.stream);
+  sw2_data_.sum_forces(domain);
 }

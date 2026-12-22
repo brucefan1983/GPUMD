@@ -1047,7 +1047,6 @@ void NEP::compute(
   }
   report_neighbors(small, N);
   if (dftd3_) {
-    dftd3_[0].compute(
-      N, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+    dftd3_[0].compute(domain);
   }
 }

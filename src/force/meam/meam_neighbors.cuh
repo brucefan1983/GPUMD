@@ -18,24 +18,15 @@
 #include "model/box.cuh"
 #include "utilities/gpu_scan.cuh"
 
-struct Classical_Domain;
+struct Force_Domain;
+struct Candidate_List;
 
 class MeamNeighborReference
 {
 public:
   bool expired(
-    const int atoms,
-    const Box& box,
-    const GPU_Vector<double>& position,
-    double skin,
-    double deformation_range,
-    gpuStream_t stream,
-    const GPU_Vector<int>* species = nullptr);
-  void save(
-    const Box& box,
-    const GPU_Vector<double>& position,
-    gpuStream_t stream,
-    const GPU_Vector<int>* species = nullptr);
+    const Force_Domain& domain, double skin, double deformation_range, bool check_species = false);
+  void save(const Force_Domain& domain, bool check_species = false);
   void resize(size_t positions, size_t species = 0);
   size_t position_size() const { return reference_position_.size(); }
   void invalidate() { ready_ = false; }
@@ -52,7 +43,13 @@ class MeamNeighborList
 public:
   static constexpr double compact_skin = 0.35;
 
-  bool update(const Classical_Domain& domain, double screening_radius, double near_radius);
+  bool needs_update(const Force_Domain& domain, double screening_radius, bool rebuilt);
+  void build_compact(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    double screening_radius,
+    double near_radius);
+  double minimum_thickness() const { return minimum_thickness_; }
 
   const int* atom_indices() const { return atoms_.data(); }
   const int* near_counts_data() const { return near_counts_.data(); }
@@ -62,17 +59,7 @@ public:
   size_t entry_capacity() const { return atoms_.size(); }
 
 private:
-  void build_compact(
-    int n,
-    const Box& box,
-    const double* position,
-    const int* nn,
-    const int* nl,
-    size_t candidate_stride,
-    double radius,
-    double near_radius,
-    gpuStream_t stream);
-
+  double minimum_thickness_ = 0.0;
   GPU_Vector<int> atoms_, near_counts_, error_;
   GPU_Vector<size_t> offsets_, reverse_;
   size_t entries_ = 0;
