@@ -28,6 +28,7 @@ class RunInput;
 class Integrate
 {
 private:
+  void set_target_temperature(int step, int number_of_steps);
   std::unique_ptr<Ensemble> ensemble_;
 
   EnsembleType type_ = EnsembleType::UNKNOWN;

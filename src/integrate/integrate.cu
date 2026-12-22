@@ -44,9 +44,7 @@ Major contributors:
 #include "integrate/ti/ensemble_ti_nep.cuh"
 #include "integrate/ti/ensemble_ti_rs.cuh"
 #include "integrate/ti/ensemble_ti_spring.cuh"
-#include "integrate/wall/ensemble_wall_harmonic.cuh"
-#include "integrate/wall/ensemble_wall_mirror.cuh"
-#include "integrate/wall/ensemble_wall_piston.cuh"
+#include "integrate/wall/ensemble_wall.cuh"
 #include "model/atom.cuh"
 #include "spin/spin_ensemble.cuh"
 #include "utilities/common.cuh"
@@ -196,6 +194,17 @@ void Integrate::finalize(const Atom& atom, const Box& box)
   deform_yz_ = 0;
 }
 
+void Integrate::set_target_temperature(int step, int number_of_steps)
+{
+  const double step_over_number_of_steps = double(step) / number_of_steps;
+  if (type_ == EnsembleType::NVE || type_ == EnsembleType::RPMD || type_ == EnsembleType::TRPMD) {
+    ensemble_->temperature = temperature2_;
+  } else if (is_standard_nvt(type_) || is_standard_npt(type_) || type_ == EnsembleType::PIMD) {
+    ensemble_->temperature =
+      temperature1_ + (temperature2_ - temperature1_) * step_over_number_of_steps;
+  }
+}
+
 void Integrate::compute1(
   const double time_step,
   const int step,
@@ -206,13 +215,7 @@ void Integrate::compute1(
   GPU_Vector<double>& thermo)
 {
   Ensemble& ensemble = *ensemble_;
-  const double step_over_number_of_steps = double(step) / number_of_steps;
-  if (type_ == EnsembleType::NVE || type_ == EnsembleType::RPMD || type_ == EnsembleType::TRPMD) {
-    ensemble.temperature = temperature2_;
-  } else if (is_standard_nvt(type_) || is_standard_npt(type_) || type_ == EnsembleType::PIMD) {
-    ensemble.temperature =
-      temperature1_ + (temperature2_ - temperature1_) * step_over_number_of_steps;
-  }
+  set_target_temperature(step, number_of_steps);
 
   if (step == 0) {
     ensemble.initialize_before_first_step(time_step, number_of_steps, group, box, atom, thermo);
@@ -232,13 +235,7 @@ void Integrate::compute2(
   Force& force)
 {
   Ensemble& ensemble = *ensemble_;
-  const double step_over_number_of_steps = double(step) / number_of_steps;
-  if (type_ == EnsembleType::NVE || type_ == EnsembleType::RPMD || type_ == EnsembleType::TRPMD) {
-    ensemble.temperature = temperature2_;
-  } else if (is_standard_nvt(type_) || is_standard_npt(type_) || type_ == EnsembleType::PIMD) {
-    ensemble.temperature =
-      temperature1_ + (temperature2_ - temperature1_) * step_over_number_of_steps;
-  }
+  set_target_temperature(step, number_of_steps);
 
   ensemble.compute2(time_step, step, number_of_steps, group, box, atom, thermo, force);
   if (
@@ -374,7 +371,7 @@ void Integrate::parse_ensemble(
     ensemble_ = std::make_unique<Ensemble_TI_Spring>(tokens);
   } else if (tokens[1] == "wall_piston") {
     type_ = EnsembleType::WALL_PISTON;
-    ensemble_ = std::make_unique<Ensemble_wall_piston>(tokens);
+    ensemble_ = std::make_unique<Ensemble_Wall>(type_, tokens);
   } else if (tokens[1] == "nphug") {
     type_ = EnsembleType::NPHUG;
     ensemble_ = std::make_unique<Ensemble_NPHug>(tokens);
@@ -383,7 +380,7 @@ void Integrate::parse_ensemble(
     ensemble_ = std::make_unique<Ensemble_TI>(tokens);
   } else if (tokens[1] == "wall_mirror") {
     type_ = EnsembleType::WALL_MIRROR;
-    ensemble_ = std::make_unique<Ensemble_wall_mirror>(tokens);
+    ensemble_ = std::make_unique<Ensemble_Wall>(type_, tokens);
   } else if (tokens[1] == "ti_rs") {
     type_ = EnsembleType::TI_RS;
     auto ensemble_rs = std::make_unique<Ensemble_TI_RS>(tokens);
@@ -398,7 +395,7 @@ void Integrate::parse_ensemble(
     ensemble_ = std::move(ensemble_as);
   } else if (tokens[1] == "wall_harmonic") {
     type_ = EnsembleType::WALL_HARMONIC;
-    ensemble_ = std::make_unique<Ensemble_wall_harmonic>(tokens);
+    ensemble_ = std::make_unique<Ensemble_Wall>(type_, tokens);
   } else if (tokens[1] == "ti_liquid") {
     type_ = EnsembleType::TI_LIQUID;
     ensemble_ = std::make_unique<Ensemble_TI_Liquid>(tokens);
