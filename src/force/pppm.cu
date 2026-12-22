@@ -27,9 +27,10 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/gpu_stream.cuh"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <iostream>
 #include <vector>
 
 namespace
@@ -419,63 +420,111 @@ void __global__ find_potential_and_virial(
 
 } // namespace
 
-PPPM::PPPM() = default;
+PPPM::Workspace::~Workspace() { destroy_plans(); }
 
-PPPM::~PPPM() { destroy_plans(); }
-
-void PPPM::destroy_plans()
+void PPPM::Workspace::destroy_plans()
 {
-  if (plan_initialized_) {
-    gpufftDestroy(plan_);
-    plan_initialized_ = false;
-  }
-  if (plan_virial_initialized_) {
-    gpufftDestroy(plan_virial_);
-    plan_virial_initialized_ = false;
-  }
+  if (!plan_initialized_)
+    return;
+  gpu_detail::Device_Guard guard(kx.device_id());
+  if (
+    gpufftDestroy(plan_) != GPUFFT_SUCCESS ||
+    (plan_virial_initialized_ && gpufftDestroy(plan_virial_) != GPUFFT_SUCCESS))
+    PRINT_INPUT_ERROR("Failed to release PPPM FFT plans.");
+  plan_initialized_ = false;
+  plan_virial_initialized_ = false;
 }
 
-void PPPM::allocate_memory()
+bool PPPM::Workspace::prepare(
+  Para& para, const Force_Domain& domain, double spacing, bool peratom_virial)
 {
+  if (plan_initialized_ && stream_ != domain.stream)
+    PRINT_INPUT_ERROR("Each PPPM stream requires its own workspace.");
+  if (!para.update_mesh(domain.box, spacing))
+    return false;
+  if (plan_initialized_ && stream_)
+    CHECK(gpuStreamSynchronize(stream_));
   destroy_plans();
-  kx_.resize(para_.K0K1K2);
-  ky_.resize(para_.K0K1K2);
-  kz_.resize(para_.K0K1K2);
-  G_.resize(para_.K0K1K2);
-  mesh_.resize(para_.K0K1K2);
-  mesh_G_.resize(para_.K0K1K2);
-  mesh_x_.resize(para_.K0K1K2);
-  mesh_y_.resize(para_.K0K1K2);
-  mesh_z_.resize(para_.K0K1K2);
-  // para_.K[2] is the slowest changing dimension; para_.K[0] is the fastest changing dimension
-  if (gpufftPlan3d(&plan_, para_.K[2], para_.K[1], para_.K[0], GPUFFT_C2C) != GPUFFT_SUCCESS) {
-    std::cout << "GPUFFT error: Plan creation failed" << std::endl;
-    exit(1);
-  }
+  stream_ = domain.stream;
+  kernels_initialized_ = false;
+  const int count = para.K0K1K2;
+  kx.resize(count);
+  ky.resize(count);
+  kz.resize(count);
+  mesh_G.resize(count);
+  mesh_x.resize(count);
+  mesh_y.resize(count);
+  mesh_z.resize(count);
+  if (
+    gpufftPlan3d(&plan_, para.K[2], para.K[1], para.K[0], GPUFFT_C2C) != GPUFFT_SUCCESS ||
+    (stream_ && gpufftSetStream(plan_, stream_) != GPUFFT_SUCCESS))
+    PRINT_INPUT_ERROR("Failed to prepare a PPPM FFT plan.");
   plan_initialized_ = true;
 
-  if (need_peratom_virial_) {
-    mesh_virial_.resize(para_.K0K1K2 * 6);
-    int n[3] = {para_.K[2], para_.K[1], para_.K[0]};
+  if (peratom_virial) {
+    mesh_virial.resize(count * 6);
+    int n[3] = {para.K[2], para.K[1], para.K[0]};
     if (
-      gpufftPlanMany(
-        &plan_virial_, 3, n, NULL, 1, para_.K0K1K2, NULL, 1, para_.K0K1K2, GPUFFT_C2C, 6) !=
-      GPUFFT_SUCCESS) {
-      std::cout << "GPUFFT error: plan_virial creation failed" << std::endl;
-      exit(1);
-    }
+      gpufftPlanMany(&plan_virial_, 3, n, nullptr, 1, count, nullptr, 1, count, GPUFFT_C2C, 6) !=
+        GPUFFT_SUCCESS ||
+      (stream_ && gpufftSetStream(plan_virial_, stream_) != GPUFFT_SUCCESS))
+      PRINT_INPUT_ERROR("Failed to prepare the PPPM virial FFT plan.");
     plan_virial_initialized_ = true;
   }
+  return true;
 }
 
-void PPPM::initialize(
-  const float alpha_input, const bool need_peratom_virial_input, const double mesh_spacing_input)
+bool PPPM::Workspace::update_kernels(const Box& box)
 {
-  destroy_plans();
+  if (kernels_initialized_ && std::equal(box.cpu_h, box.cpu_h + 18, kernel_box_))
+    return false;
+  std::copy(box.cpu_h, box.cpu_h + 18, kernel_box_);
+  kernels_initialized_ = true;
+  return true;
+}
+
+void PPPM::Workspace::forward(
+  const Para& para, const GPU_Vector<float>& G, GPU_Vector<gpufftComplex>& mesh)
+{
+  if (gpufftExecC2C(plan_, mesh.data(), mesh.data(), GPUFFT_FORWARD) != GPUFFT_SUCCESS)
+    PRINT_INPUT_ERROR("PPPM forward FFT failed.");
+  const int blocks = (para.K0K1K2 - 1) / 64 + 1;
+  ik_times_mesh_times_G<<<blocks, 64, 0, stream_>>>(
+    para,
+    kx.data(),
+    ky.data(),
+    kz.data(),
+    G.data(),
+    mesh.data(),
+    mesh_x.data(),
+    mesh_y.data(),
+    mesh_z.data());
+  GPU_CHECK_KERNEL
+  find_mesh_G<<<blocks, 64, 0, stream_>>>(para, G.data(), mesh.data(), mesh_G.data());
+  GPU_CHECK_KERNEL
+}
+
+void PPPM::Workspace::inverse()
+{
+  if (
+    gpufftExecC2C(plan_, mesh_G.data(), mesh_G.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS ||
+    gpufftExecC2C(plan_, mesh_x.data(), mesh_x.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS ||
+    gpufftExecC2C(plan_, mesh_y.data(), mesh_y.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS ||
+    gpufftExecC2C(plan_, mesh_z.data(), mesh_z.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS ||
+    (plan_virial_initialized_ &&
+     gpufftExecC2C(plan_virial_, mesh_virial.data(), mesh_virial.data(), GPUFFT_INVERSE) !=
+       GPUFFT_SUCCESS))
+    PRINT_INPUT_ERROR("PPPM inverse FFT failed.");
+}
+
+void PPPM::initialize(float alpha, bool need_peratom_virial, double mesh_spacing, bool verbose)
+{
+  work_.destroy_plans();
   para_ = {};
-  mesh_spacing_ = mesh_spacing_input;
-  need_peratom_virial_ = need_peratom_virial_input;
-  para_.alpha = alpha_input;
+  mesh_spacing_ = mesh_spacing;
+  need_peratom_virial_ = need_peratom_virial;
+  verbose_ = verbose;
+  para_.alpha = alpha;
   para_.alpha_factor = 0.25f / (para_.alpha * para_.alpha);
 }
 
@@ -524,7 +573,29 @@ void PPPM::Para::print_mesh(const Box& box, double mesh_spacing, const char* lab
 }
 
 void PPPM::Para::print_force_error(
-  int number_of_charges, const Box& box, const GPU_Vector<float>& charge, const char* label) const
+  int number_of_charges,
+  const Box& box,
+  const GPU_Vector<float>& charge,
+  const char* label,
+  gpuStream_t stream) const
+{
+  std::vector<float> q(number_of_charges);
+  const size_t bytes = sizeof(float) * number_of_charges;
+  if (stream) {
+    CHECK(gpuMemcpyAsync(q.data(), charge.data(), bytes, gpuMemcpyDeviceToHost, stream));
+    CHECK(gpuStreamSynchronize(stream));
+  } else {
+    CHECK(gpuMemcpy(q.data(), charge.data(), bytes, gpuMemcpyDeviceToHost));
+  }
+  double sum_of_squared_charges = 0.0;
+  for (const float q_i : q) {
+    sum_of_squared_charges += double(q_i) * q_i;
+  }
+  print_force_error(number_of_charges, box, sum_of_squared_charges, label);
+}
+
+void PPPM::Para::print_force_error(
+  int number_of_charges, const Box& box, double sum_of_squared_charges, const char* label) const
 {
   const double volume = box.get_volume();
   // Root-mean-square force error for ik differentiation and five-point charge assignment
@@ -539,13 +610,6 @@ void PPPM::Para::print_force_error(
     143.0 / 69120.0,
     517231.0 / 106536960.0,
     106640677.0 / 11737571328.0};
-  std::vector<float> q(number_of_charges);
-  CHECK(
-    gpuMemcpy(q.data(), charge.data(), sizeof(float) * number_of_charges, gpuMemcpyDeviceToHost));
-  double sum_of_squared_charges = 0.0;
-  for (const float q_i : q) {
-    sum_of_squared_charges += double(q_i) * q_i;
-  }
   double squared_error = 0.0;
   for (int d = 0; d < 3; ++d) {
     const double thickness = volume / box.get_area(d);
@@ -564,165 +628,120 @@ void PPPM::Para::print_force_error(
 }
 
 void PPPM::find_force(
-  const int N,
-  const Box& box,
-  const GPU_Vector<float>& charge,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<float>& D_real,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& potential_per_atom)
+  const Force_Domain& domain, const GPU_Vector<float>& charge, GPU_Vector<float>& D_real)
 {
-  const bool first_mesh = !plan_initialized_;
-  if (para_.update_mesh(box, mesh_spacing_)) {
-    allocate_memory();
+  const int N = domain.num_owned;
+  if (!N)
+    return;
+  const auto& box = domain.box;
+  const bool first_mesh = para_.K0K1K2 == 0;
+  if (work_.prepare(para_, domain, mesh_spacing_, need_peratom_virial_)) {
+    G_.resize(para_.K0K1K2);
+    mesh_.resize(para_.K0K1K2);
   }
   para_.potential_factor = K_C_SP / N;
-  if (first_mesh) {
+  if (first_mesh && verbose_) {
     para_.print_mesh(box, mesh_spacing_, "PPPM");
-    para_.print_force_error(N, box, charge, "PPPM");
+    para_.print_force_error(N, box, charge, "PPPM", domain.stream);
   }
 
-  find_k_and_G_opt<<<(para_.K0K1K2 - 1) / 64 + 1, 64>>>(
-    para_, kx_.data(), ky_.data(), kz_.data(), G_.data());
+  if (work_.update_kernels(box)) {
+    find_k_and_G_opt<<<(para_.K0K1K2 - 1) / 64 + 1, 64, 0, domain.stream>>>(
+      para_, work_.kx.data(), work_.ky.data(), work_.kz.data(), G_.data());
+    GPU_CHECK_KERNEL
+  }
+
+  set_mesh_to_zero<<<(para_.K0K1K2 - 1) / 64 + 1, 64, 0, domain.stream>>>(para_, mesh_.data());
   GPU_CHECK_KERNEL
 
-  set_mesh_to_zero<<<(para_.K0K1K2 - 1) / 64 + 1, 64>>>(para_, mesh_.data());
-  GPU_CHECK_KERNEL
-
-  find_mesh<<<(N - 1) / 64 + 1, 64>>>(
+  find_mesh<<<(N - 1) / 64 + 1, 64, 0, domain.stream>>>(
     N,
     para_,
     box,
     charge.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
+    domain.position,
+    domain.position + domain.position_stride,
+    domain.position + domain.position_stride * 2,
     mesh_.data());
   GPU_CHECK_KERNEL
 
-  if (gpufftExecC2C(plan_, mesh_.data(), mesh_.data(), GPUFFT_FORWARD) != GPUFFT_SUCCESS) {
-    std::cout << "GPUFFT error: ExecC2C Forward failed" << std::endl;
-    exit(1);
-  }
-
-  ik_times_mesh_times_G<<<(para_.K0K1K2 - 1) / 64 + 1, 64>>>(
-    para_,
-    kx_.data(),
-    ky_.data(),
-    kz_.data(),
-    G_.data(),
-    mesh_.data(),
-    mesh_x_.data(),
-    mesh_y_.data(),
-    mesh_z_.data());
-  GPU_CHECK_KERNEL
-
-  find_mesh_G<<<(para_.K0K1K2 - 1) / 64 + 1, 64>>>(para_, G_.data(), mesh_.data(), mesh_G_.data());
-  GPU_CHECK_KERNEL
-
+  work_.forward(para_, G_, mesh_);
   if (need_peratom_virial_) {
-    find_mesh_virial<<<(para_.K0K1K2 - 1) / 64 + 1, 64>>>(
+    find_mesh_virial<<<(para_.K0K1K2 - 1) / 64 + 1, 64, 0, domain.stream>>>(
       para_,
-      kx_.data(),
-      ky_.data(),
-      kz_.data(),
+      work_.kx.data(),
+      work_.ky.data(),
+      work_.kz.data(),
       G_.data(),
       mesh_.data(),
-      mesh_virial_.data() + para_.K0K1K2 * 0,
-      mesh_virial_.data() + para_.K0K1K2 * 1,
-      mesh_virial_.data() + para_.K0K1K2 * 2,
-      mesh_virial_.data() + para_.K0K1K2 * 3,
-      mesh_virial_.data() + para_.K0K1K2 * 4,
-      mesh_virial_.data() + para_.K0K1K2 * 5);
+      work_.mesh_virial.data() + para_.K0K1K2 * 0,
+      work_.mesh_virial.data() + para_.K0K1K2 * 1,
+      work_.mesh_virial.data() + para_.K0K1K2 * 2,
+      work_.mesh_virial.data() + para_.K0K1K2 * 3,
+      work_.mesh_virial.data() + para_.K0K1K2 * 4,
+      work_.mesh_virial.data() + para_.K0K1K2 * 5);
     GPU_CHECK_KERNEL
   }
 
-  if (gpufftExecC2C(plan_, mesh_G_.data(), mesh_G_.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS) {
-    std::cout << "GPUFFT error: ExecC2C Inverse failed" << std::endl;
-    exit(1);
-  }
-
-  if (gpufftExecC2C(plan_, mesh_x_.data(), mesh_x_.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS) {
-    std::cout << "GPUFFT error: ExecC2C Inverse failed" << std::endl;
-    exit(1);
-  }
-
-  if (gpufftExecC2C(plan_, mesh_y_.data(), mesh_y_.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS) {
-    std::cout << "GPUFFT error: ExecC2C Inverse failed" << std::endl;
-    exit(1);
-  }
-
-  if (gpufftExecC2C(plan_, mesh_z_.data(), mesh_z_.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS) {
-    std::cout << "GPUFFT error: ExecC2C Inverse failed" << std::endl;
-    exit(1);
-  }
-
+  work_.inverse();
   if (need_peratom_virial_) {
-    if (
-      gpufftExecC2C(plan_virial_, mesh_virial_.data(), mesh_virial_.data(), GPUFFT_INVERSE) !=
-      GPUFFT_SUCCESS) {
-      std::cout << "GPUFFT error: ExecC2C Inverse failed" << std::endl;
-      exit(1);
-    }
-
     // get force, virial, and potential in single kernel
-    find_force_virial_potential_from_field<<<(N - 1) / 64 + 1, 64>>>(
+    find_force_virial_potential_from_field<<<(N - 1) / 64 + 1, 64, 0, domain.stream>>>(
       N,
       para_,
       box,
       charge.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + N,
-      position_per_atom.data() + N * 2,
-      mesh_G_.data(),
-      mesh_x_.data(),
-      mesh_y_.data(),
-      mesh_z_.data(),
-      mesh_virial_.data() + para_.K0K1K2 * 0,
-      mesh_virial_.data() + para_.K0K1K2 * 1,
-      mesh_virial_.data() + para_.K0K1K2 * 2,
-      mesh_virial_.data() + para_.K0K1K2 * 3,
-      mesh_virial_.data() + para_.K0K1K2 * 4,
-      mesh_virial_.data() + para_.K0K1K2 * 5,
+      domain.position,
+      domain.position + domain.position_stride,
+      domain.position + domain.position_stride * 2,
+      work_.mesh_G.data(),
+      work_.mesh_x.data(),
+      work_.mesh_y.data(),
+      work_.mesh_z.data(),
+      work_.mesh_virial.data() + para_.K0K1K2 * 0,
+      work_.mesh_virial.data() + para_.K0K1K2 * 1,
+      work_.mesh_virial.data() + para_.K0K1K2 * 2,
+      work_.mesh_virial.data() + para_.K0K1K2 * 3,
+      work_.mesh_virial.data() + para_.K0K1K2 * 4,
+      work_.mesh_virial.data() + para_.K0K1K2 * 5,
       D_real.data(),
-      force_per_atom.data(),
-      force_per_atom.data() + N,
-      force_per_atom.data() + N * 2,
-      virial_per_atom.data(),
-      potential_per_atom.data());
+      domain.force,
+      domain.force + N,
+      domain.force + N * 2,
+      domain.virial,
+      domain.potential);
     GPU_CHECK_KERNEL
   } else {
     // get force only
-    find_force_from_field<<<(N - 1) / 64 + 1, 64>>>(
+    find_force_from_field<<<(N - 1) / 64 + 1, 64, 0, domain.stream>>>(
       N,
       para_,
       box,
       charge.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + N,
-      position_per_atom.data() + N * 2,
-      mesh_G_.data(),
-      mesh_x_.data(),
-      mesh_y_.data(),
-      mesh_z_.data(),
+      domain.position,
+      domain.position + domain.position_stride,
+      domain.position + domain.position_stride * 2,
+      work_.mesh_G.data(),
+      work_.mesh_x.data(),
+      work_.mesh_y.data(),
+      work_.mesh_z.data(),
       D_real.data(),
-      force_per_atom.data(),
-      force_per_atom.data() + N,
-      force_per_atom.data() + N * 2);
+      domain.force,
+      domain.force + N,
+      domain.force + N * 2);
     GPU_CHECK_KERNEL
 
     // then get average potential and virial
-    find_potential_and_virial<<<7, 1024>>>(
+    find_potential_and_virial<<<7, 1024, 0, domain.stream>>>(
       N,
       para_,
       mesh_.data(),
-      kx_.data(),
-      ky_.data(),
-      kz_.data(),
+      work_.kx.data(),
+      work_.ky.data(),
+      work_.kz.data(),
       G_.data(),
-      virial_per_atom.data(),
-      potential_per_atom.data());
+      domain.virial,
+      domain.potential);
     GPU_CHECK_KERNEL
   }
 }

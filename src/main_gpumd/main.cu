@@ -58,7 +58,7 @@ int main()
 {
   print_welcome_information();
   print_compile_information();
-  print_gpu_information();
+  print_gpu_information(false);
 
   print_line_1();
   printf("Started running GPUMD.\n");

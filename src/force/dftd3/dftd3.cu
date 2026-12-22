@@ -57,7 +57,7 @@ const std::string ELEMENTS[NUM_ELEMENTS] = {
   "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu"};
 
 static __device__ __forceinline__ void find_cn_weights(
-  const int N, const int n1, const int z1, const float cn1, float* g_cn_w, float* g_cn_dw)
+  const size_t N, const int n1, const int z1, const float cn1, float* g_cn_w, float* g_cn_dw)
 {
   const int n = num_cn[z1];
   float d1[max_cn];
@@ -115,7 +115,7 @@ void __global__ find_dftd3_coordination_number_small_box(
 
 static __device__ __forceinline__ void find_c6_cached(
   const float* g_c6_ref,
-  const int N,
+  const size_t N,
   const int n2,
   const int z1,
   const int z2,
@@ -629,7 +629,9 @@ template <bool zero_damping>
 __global__ void find_dftd3_force_large_box(
   const DFTD3::DFTD3_Para dftd3_para,
   const float rc,
-  const int N,
+  const size_t N,
+  const int num_centers,
+  const int num_owned,
   const int nx,
   const int ny,
   const int nz,
@@ -653,7 +655,7 @@ __global__ void find_dftd3_force_large_box(
   float* g_dc8_sum)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 >= N) {
+  if (n1 >= num_centers) {
     return;
   }
   int atomic_number_1 = dftd3_para.atomic_number[g_type[n1]];
@@ -769,21 +771,24 @@ __global__ void find_dftd3_force_large_box(
       }
     }
   }
+  g_dc6_sum[n1] = dc6_sum;
+  g_dc8_sum[n1] = dc8_sum;
+  if (n1 >= num_owned) {
+    return;
+  }
   g_fx[n1] += s_fx;
   g_fy[n1] += s_fy;
   g_fz[n1] += s_fz;
-  g_virial[n1 + 0 * N] += s_sxx;
-  g_virial[n1 + 1 * N] += s_syy;
-  g_virial[n1 + 2 * N] += s_szz;
-  g_virial[n1 + 3 * N] += s_sxy;
-  g_virial[n1 + 4 * N] += s_sxz;
-  g_virial[n1 + 5 * N] += s_syz;
-  g_virial[n1 + 6 * N] += s_syx;
-  g_virial[n1 + 7 * N] += s_szx;
-  g_virial[n1 + 8 * N] += s_szy;
+  g_virial[n1 + 0 * num_owned] += s_sxx;
+  g_virial[n1 + 1 * num_owned] += s_syy;
+  g_virial[n1 + 2 * num_owned] += s_szz;
+  g_virial[n1 + 3 * num_owned] += s_sxy;
+  g_virial[n1 + 4 * num_owned] += s_sxz;
+  g_virial[n1 + 5 * num_owned] += s_syz;
+  g_virial[n1 + 6 * num_owned] += s_syx;
+  g_virial[n1 + 7 * num_owned] += s_szx;
+  g_virial[n1 + 8 * num_owned] += s_szy;
   g_potential[n1] += s_pe;
-  g_dc6_sum[n1] = dc6_sum;
-  g_dc8_sum[n1] = dc8_sum;
 }
 
 __global__ void find_dftd3_force_extra_large_box(
@@ -925,53 +930,64 @@ bool set_para(
 
 } // namespace
 
-void DFTD3::compute_small_box(
-  const int N,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+void DFTD3::prepare(const Force_Domain& domain)
 {
-  const size_t size_x12 = static_cast<size_t>(N) * MN;
-  if (NN_radial.size() == 0) {
-    cn_w.resize(N * max_cn);
-    cn_dw.resize(N * max_cn);
-    dc6_sum.resize(N);
-    dc8_sum.resize(N);
+  if (dftd3_para.damping == 1 && !elements_checked_)
+    check_elements(domain);
+  const size_t n = domain.num_local;
+  if (dc6_sum_.size() < n) {
+    cn_w_.resize(n * max_cn);
+    cn_dw_.resize(n * max_cn);
+    dc6_sum_.resize(n);
+    dc8_sum_.resize(n);
+  }
+}
 
-    NN_radial.resize(N);
-    NL_radial.resize(size_x12);
-    NN_angular.resize(N);
-    NL_angular.resize(size_x12);
-    r12.resize(size_x12 * 6);
-    overflow_atom_.resize(1, -1);
+void DFTD3::compute_small_box(const Force_Domain& domain, const ExpandedBox& ebox)
+{
+  prepare(domain);
+  const int N = domain.num_owned;
+  const auto stream = domain.stream;
+  const auto& box = domain.box;
+  const size_t size_x12 = static_cast<size_t>(N) * MN;
+  if (NN_radial_.size() < static_cast<size_t>(N)) {
+    NN_radial_.resize(N);
+    NL_radial_.resize(size_x12);
+    NN_angular_.resize(N);
+    NL_angular_.resize(size_x12);
+    r12_.resize(size_x12 * 6);
+    overflow_atom_.resize(1);
+    overflow_atom_.fill_async(-1, stream);
   }
 
-  find_neighbor_list_small_box<<<(N - 1) / 64 + 1, 64>>>(
+  find_neighbor_list_small_box<<<(N - 1) / 64 + 1, 64, 0, stream>>>(
     rc_radial * rc_radial,
     rc_angular * rc_angular,
     N,
     box,
     ebox,
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    NN_radial.data(),
-    NL_radial.data(),
-    NN_angular.data(),
-    NL_angular.data(),
-    r12.data(),
-    r12.data() + size_x12,
-    r12.data() + size_x12 * 2,
-    r12.data() + size_x12 * 3,
-    r12.data() + size_x12 * 4,
-    r12.data() + size_x12 * 5,
+    domain.position,
+    domain.position + domain.position_stride,
+    domain.position + domain.position_stride * 2,
+    NN_radial_.data(),
+    NL_radial_.data(),
+    NN_angular_.data(),
+    NL_angular_.data(),
+    r12_.data(),
+    r12_.data() + size_x12,
+    r12_.data() + size_x12 * 2,
+    r12_.data() + size_x12 * 3,
+    r12_.data() + size_x12 * 4,
+    r12_.data() + size_x12 * 5,
     overflow_atom_.data());
   GPU_CHECK_KERNEL
   int overflow_atom;
-  overflow_atom_.copy_to_host(&overflow_atom);
+  if (stream) {
+    overflow_atom_.copy_to_host_async(&overflow_atom, stream);
+    CHECK(gpuStreamSynchronize(stream));
+  } else {
+    overflow_atom_.copy_to_host(&overflow_atom);
+  }
   if (overflow_atom >= 0) {
     char message[160];
     snprintf(
@@ -983,218 +999,210 @@ void DFTD3::compute_small_box(
     report_neighbor_error(message);
   }
 
-  find_dftd3_coordination_number_small_box<<<(N - 1) / 64 + 1, 64>>>(
+  find_dftd3_coordination_number_small_box<<<(N - 1) / 64 + 1, 64, 0, stream>>>(
     dftd3_para,
     N,
-    NN_angular.data(),
-    NL_angular.data(),
-    type.data(),
-    r12.data() + size_x12 * 3,
-    r12.data() + size_x12 * 4,
-    r12.data() + size_x12 * 5,
-    cn_w.data(),
-    cn_dw.data());
+    NN_angular_.data(),
+    NL_angular_.data(),
+    domain.type,
+    r12_.data() + size_x12 * 3,
+    r12_.data() + size_x12 * 4,
+    r12_.data() + size_x12 * 5,
+    cn_w_.data(),
+    cn_dw_.data());
   GPU_CHECK_KERNEL
 
   if (dftd3_para.damping == 0) {
-    add_dftd3_force_small_box<false><<<(N - 1) / 64 + 1, 64>>>(
+    add_dftd3_force_small_box<false><<<(N - 1) / 64 + 1, 64, 0, stream>>>(
       dftd3_para,
       N,
-      NN_radial.data(),
-      NL_radial.data(),
-      type.data(),
-      c6_ref.data(),
-      cn_w.data(),
-      cn_dw.data(),
-      r12.data(),
-      r12.data() + size_x12,
-      r12.data() + size_x12 * 2,
-      potential_per_atom.data(),
-      force_per_atom.data(),
-      force_per_atom.data() + N,
-      force_per_atom.data() + N * 2,
-      virial_per_atom.data(),
-      dc6_sum.data(),
-      dc8_sum.data());
+      NN_radial_.data(),
+      NL_radial_.data(),
+      domain.type,
+      c6_ref_.data(),
+      cn_w_.data(),
+      cn_dw_.data(),
+      r12_.data(),
+      r12_.data() + size_x12,
+      r12_.data() + size_x12 * 2,
+      domain.potential,
+      domain.force,
+      domain.force + N,
+      domain.force + N * 2,
+      domain.virial,
+      dc6_sum_.data(),
+      dc8_sum_.data());
   } else {
-    add_dftd3_force_small_box<true><<<(N - 1) / 64 + 1, 64>>>(
+    add_dftd3_force_small_box<true><<<(N - 1) / 64 + 1, 64, 0, stream>>>(
       dftd3_para,
       N,
-      NN_radial.data(),
-      NL_radial.data(),
-      type.data(),
-      c6_ref.data(),
-      cn_w.data(),
-      cn_dw.data(),
-      r12.data(),
-      r12.data() + size_x12,
-      r12.data() + size_x12 * 2,
-      potential_per_atom.data(),
-      force_per_atom.data(),
-      force_per_atom.data() + N,
-      force_per_atom.data() + N * 2,
-      virial_per_atom.data(),
-      dc6_sum.data(),
-      dc8_sum.data());
+      NN_radial_.data(),
+      NL_radial_.data(),
+      domain.type,
+      c6_ref_.data(),
+      cn_w_.data(),
+      cn_dw_.data(),
+      r12_.data(),
+      r12_.data() + size_x12,
+      r12_.data() + size_x12 * 2,
+      domain.potential,
+      domain.force,
+      domain.force + N,
+      domain.force + N * 2,
+      domain.virial,
+      dc6_sum_.data(),
+      dc8_sum_.data());
   }
   GPU_CHECK_KERNEL
 
-  add_dftd3_force_extra_small_box<<<(N - 1) / 64 + 1, 64>>>(
+  add_dftd3_force_extra_small_box<<<(N - 1) / 64 + 1, 64, 0, stream>>>(
     dftd3_para,
     N,
-    NN_angular.data(),
-    NL_angular.data(),
-    type.data(),
-    dc6_sum.data(),
-    dc8_sum.data(),
-    r12.data() + size_x12 * 3,
-    r12.data() + size_x12 * 4,
-    r12.data() + size_x12 * 5,
-    force_per_atom.data(),
-    force_per_atom.data() + N,
-    force_per_atom.data() + N * 2,
-    virial_per_atom.data());
+    NN_angular_.data(),
+    NL_angular_.data(),
+    domain.type,
+    dc6_sum_.data(),
+    dc8_sum_.data(),
+    r12_.data() + size_x12 * 3,
+    r12_.data() + size_x12 * 4,
+    r12_.data() + size_x12 * 5,
+    domain.force,
+    domain.force + N,
+    domain.force + N * 2,
+    domain.virial);
   GPU_CHECK_KERNEL
 }
 
-void DFTD3::compute_large_box(
-  const int N,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+void DFTD3::Cell_List::update(
+  const Force_Domain& domain, Box& box, double cutoff, GPU_Exclusive_Scan& scan)
 {
-  if (dc6_sum.size() < static_cast<size_t>(N)) {
-    const size_t num_weights = static_cast<size_t>(N) * max_cn;
-    cn_w.resize(num_weights);
-    cn_dw.resize(num_weights);
-    dc6_sum.resize(N);
-    dc8_sum.resize(N);
-  }
-
-  int num_bins_radial[3];
-  int num_bins_angular[3];
-  box.get_num_bins(0.5 * rc_radial, num_bins_radial);
-  box.get_num_bins(0.5 * rc_angular, num_bins_angular);
-
+  const double width = 0.5 * cutoff;
+  box.get_num_bins(width, bins);
   find_cell_list(
-    N,
-    0.5 * rc_radial,
-    num_bins_radial,
+    domain.num_local,
+    domain.position_stride,
+    width,
+    bins,
     box,
-    position_per_atom,
-    cell_scan_,
-    cell_count_radial,
-    cell_count_sum_radial,
-    cell_contents_radial);
-  find_cell_list(
-    N,
-    0.5 * rc_angular,
-    num_bins_angular,
-    box,
-    position_per_atom,
-    cell_scan_,
-    cell_count_angular,
-    cell_count_sum_angular,
-    cell_contents_angular);
+    domain.position,
+    scan,
+    count,
+    sum,
+    contents,
+    nullptr,
+    domain.stream);
+}
 
-  find_dftd3_coordination_number_large_box<<<(N - 1) / 64 + 1, 64>>>(
+void DFTD3::compute_large_box(const Force_Domain& domain)
+{
+  prepare(domain);
+  const int N = domain.num_local;
+  const int num_centers = domain.num_centers;
+  const int num_owned = domain.num_owned;
+  const auto stream = domain.stream;
+  Box box = domain.box;
+  radial_.update(domain, box, rc_radial, cell_scan_);
+  angular_.update(domain, box, rc_angular, cell_scan_);
+
+  find_dftd3_coordination_number_large_box<<<(N - 1) / 64 + 1, 64, 0, stream>>>(
     dftd3_para,
     rc_angular,
     N,
-    num_bins_angular[0],
-    num_bins_angular[1],
-    num_bins_angular[2],
+    angular_.bins[0],
+    angular_.bins[1],
+    angular_.bins[2],
     box,
-    type.data(),
-    cell_count_angular.data(),
-    cell_count_sum_angular.data(),
-    cell_contents_angular.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    cn_w.data(),
-    cn_dw.data());
+    domain.type,
+    angular_.count.data(),
+    angular_.sum.data(),
+    angular_.contents.data(),
+    domain.position,
+    domain.position + domain.position_stride,
+    domain.position + domain.position_stride * 2,
+    cn_w_.data(),
+    cn_dw_.data());
   GPU_CHECK_KERNEL
 
   if (dftd3_para.damping == 0) {
-    find_dftd3_force_large_box<false><<<(N - 1) / 64 + 1, 64>>>(
+    find_dftd3_force_large_box<false><<<(num_centers - 1) / 64 + 1, 64, 0, stream>>>(
       dftd3_para,
       rc_radial,
       N,
-      num_bins_radial[0],
-      num_bins_radial[1],
-      num_bins_radial[2],
+      num_centers,
+      num_owned,
+      radial_.bins[0],
+      radial_.bins[1],
+      radial_.bins[2],
       box,
-      type.data(),
-      cell_count_radial.data(),
-      cell_count_sum_radial.data(),
-      cell_contents_radial.data(),
-      c6_ref.data(),
-      cn_w.data(),
-      cn_dw.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + N,
-      position_per_atom.data() + N * 2,
-      potential_per_atom.data(),
-      force_per_atom.data(),
-      force_per_atom.data() + N,
-      force_per_atom.data() + N * 2,
-      virial_per_atom.data(),
-      dc6_sum.data(),
-      dc8_sum.data());
+      domain.type,
+      radial_.count.data(),
+      radial_.sum.data(),
+      radial_.contents.data(),
+      c6_ref_.data(),
+      cn_w_.data(),
+      cn_dw_.data(),
+      domain.position,
+      domain.position + domain.position_stride,
+      domain.position + domain.position_stride * 2,
+      domain.potential,
+      domain.force,
+      domain.force + num_owned,
+      domain.force + num_owned * 2,
+      domain.virial,
+      dc6_sum_.data(),
+      dc8_sum_.data());
   } else {
-    find_dftd3_force_large_box<true><<<(N - 1) / 64 + 1, 64>>>(
+    find_dftd3_force_large_box<true><<<(num_centers - 1) / 64 + 1, 64, 0, stream>>>(
       dftd3_para,
       rc_radial,
       N,
-      num_bins_radial[0],
-      num_bins_radial[1],
-      num_bins_radial[2],
+      num_centers,
+      num_owned,
+      radial_.bins[0],
+      radial_.bins[1],
+      radial_.bins[2],
       box,
-      type.data(),
-      cell_count_radial.data(),
-      cell_count_sum_radial.data(),
-      cell_contents_radial.data(),
-      c6_ref.data(),
-      cn_w.data(),
-      cn_dw.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + N,
-      position_per_atom.data() + N * 2,
-      potential_per_atom.data(),
-      force_per_atom.data(),
-      force_per_atom.data() + N,
-      force_per_atom.data() + N * 2,
-      virial_per_atom.data(),
-      dc6_sum.data(),
-      dc8_sum.data());
+      domain.type,
+      radial_.count.data(),
+      radial_.sum.data(),
+      radial_.contents.data(),
+      c6_ref_.data(),
+      cn_w_.data(),
+      cn_dw_.data(),
+      domain.position,
+      domain.position + domain.position_stride,
+      domain.position + domain.position_stride * 2,
+      domain.potential,
+      domain.force,
+      domain.force + num_owned,
+      domain.force + num_owned * 2,
+      domain.virial,
+      dc6_sum_.data(),
+      dc8_sum_.data());
   }
   GPU_CHECK_KERNEL
 
-  find_dftd3_force_extra_large_box<<<(N - 1) / 64 + 1, 64>>>(
+  find_dftd3_force_extra_large_box<<<(num_owned - 1) / 64 + 1, 64, 0, stream>>>(
     dftd3_para,
     rc_angular,
-    N,
-    num_bins_angular[0],
-    num_bins_angular[1],
-    num_bins_angular[2],
+    num_owned,
+    angular_.bins[0],
+    angular_.bins[1],
+    angular_.bins[2],
     box,
-    type.data(),
-    cell_count_angular.data(),
-    cell_count_sum_angular.data(),
-    cell_contents_angular.data(),
-    dc6_sum.data(),
-    dc8_sum.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
-    force_per_atom.data(),
-    force_per_atom.data() + N,
-    force_per_atom.data() + N * 2,
-    virial_per_atom.data());
+    domain.type,
+    angular_.count.data(),
+    angular_.sum.data(),
+    angular_.contents.data(),
+    dc6_sum_.data(),
+    dc8_sum_.data(),
+    domain.position,
+    domain.position + domain.position_stride,
+    domain.position + domain.position_stride * 2,
+    domain.force,
+    domain.force + num_owned,
+    domain.force + num_owned * 2,
+    domain.virial);
   GPU_CHECK_KERNEL
 }
 
@@ -1207,25 +1215,41 @@ void DFTD3::compute(
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom)
 {
-  if (dftd3_para.damping == 1 && !elements_checked_) {
-    check_elements(N, type);
-  }
-
-  const bool is_small_box = get_expanded_box(rc_radial, box, ebox);
-
-  if (is_small_box) {
-    compute_small_box(
-      N, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
-  } else {
-    compute_large_box(
-      N, box, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
-  }
+  compute(make_force_domain(
+    N,
+    N,
+    N,
+    box,
+    type,
+    position_per_atom,
+    potential_per_atom,
+    force_per_atom,
+    virial_per_atom,
+    nullptr));
 }
 
-void DFTD3::check_elements(const int N, const GPU_Vector<int>& type)
+void DFTD3::compute(const Force_Domain& domain)
 {
+  if (!domain.num_owned)
+    return;
+  ExpandedBox ebox;
+  if (get_expanded_box(rc_radial, domain.box, ebox))
+    compute_small_box(domain, ebox);
+  else
+    compute_large_box(domain);
+}
+
+void DFTD3::check_elements(const Force_Domain& domain)
+{
+  const int N = domain.num_local;
   std::vector<int> h_type(N);
-  CHECK(gpuMemcpy(h_type.data(), type.data(), sizeof(int) * N, gpuMemcpyDeviceToHost));
+  if (domain.stream) {
+    CHECK(gpuMemcpyAsync(
+      h_type.data(), domain.type, sizeof(int) * N, gpuMemcpyDeviceToHost, domain.stream));
+    CHECK(gpuStreamSynchronize(domain.stream));
+  } else {
+    CHECK(gpuMemcpy(h_type.data(), domain.type, sizeof(int) * N, gpuMemcpyDeviceToHost));
+  }
   std::vector<bool> bad(NUM_ELEMENTS, false);
   bool any_bad = false;
   for (int i = 0; i < N; ++i) {
@@ -1256,11 +1280,6 @@ void DFTD3::initialize(
   const int* atomic_numbers,
   const std::string& damping)
 {
-  int num_gpus;
-  CHECK(gpuGetDeviceCount(&num_gpus));
-  if (num_gpus != 1) {
-    PRINT_INPUT_ERROR("DFT-D3 requires a single visible GPU.");
-  }
   if (!(rc_coordination_number > 0.0f && rc_potential >= rc_coordination_number)) {
     PRINT_INPUT_ERROR("dftd3 requires 0 < coordination number cutoff <= potential cutoff.");
   }
@@ -1382,8 +1401,8 @@ void DFTD3::initialize(
     std::cout << "            a2 = " << dftd3_para.a2 << " Angstrom" << std::endl;
   }
 
-  c6_ref.resize(111625);
-  c6_ref.copy_from_host(c6_ref_cpu);
+  c6_ref_.resize(111625);
+  c6_ref_.copy_from_host(c6_ref_cpu);
 
   elements_checked_ = false;
 }

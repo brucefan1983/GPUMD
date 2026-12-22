@@ -71,12 +71,12 @@ __device__ void reduce_block(T* shared, const T& local)
   }
 }
 
-__global__ void find_bounds(int N, const double* position, double* partial)
+__global__ void find_bounds(int N, const double* position, size_t stride, double* partial)
 {
   Bounds local{DBL_MAX, -DBL_MAX};
   for (int n = blockIdx.x * blockDim.x + threadIdx.x; n < N; n += blockDim.x * gridDim.x) {
-    const double z = position[n + 2 * N];
-    if (!isfinite(position[n]) || !isfinite(position[n + N]) || !isfinite(z)) {
+    const double z = position[n + 2 * stride];
+    if (!isfinite(position[n]) || !isfinite(position[n + stride]) || !isfinite(z)) {
       local.merge({-DBL_MAX, DBL_MAX});
     } else {
       local.merge({z, z});
@@ -188,7 +188,7 @@ void NEP_Slab::initialize(const RunInput& run_input, double cutoff)
   }
 }
 
-void NEP_Slab::prepare(const int N, const Box& box, const GPU_Vector<double>& position)
+void NEP_Slab::check_box(const Box& box) const
 {
   if (!unsupported_command_.empty()) {
     const std::string error =
@@ -201,6 +201,25 @@ void NEP_Slab::prepare(const int N, const Box& box, const GPU_Vector<double>& po
   if (box.is_orthogonal && (box.cpu_h[0] <= 0.0 || box.cpu_h[4] <= 0.0)) {
     PRINT_INPUT_ERROR("Slab orthogonal box lengths must be positive.");
   }
+}
+
+void NEP_Slab::check_bounds(const Box& box, const double* bounds) const
+{
+  if (!nep_slab_positions_inside(box.cpu_h[8], bounds[0], bounds[1])) {
+    PRINT_INPUT_ERROR("Slab positions must be finite and atoms must lie within 0 <= z < Lz.");
+  }
+  if (!nep_slab_has_vacuum(box.cpu_h[8], bounds[0], bounds[1], cutoff_)) {
+    PRINT_INPUT_ERROR("Slab vacuum gap must exceed the maximum cutoff.");
+  }
+}
+
+void NEP_Slab::prepare(const Force_Domain& domain)
+{
+  const auto& box = domain.box;
+  const int N = domain.num_owned;
+  if (!N)
+    return;
+  check_box(box);
   const int blocks = reduction_blocks(N);
   const size_t partial_size = 3 * static_cast<size_t>(blocks);
   if (partial_.size() < partial_size) {
@@ -210,45 +229,43 @@ void NEP_Slab::prepare(const int N, const Box& box, const GPU_Vector<double>& po
     totals_.resize(3);
   }
 
-  find_bounds<<<blocks, block_size>>>(N, position.data(), partial_.data());
+  find_bounds<<<blocks, block_size, 0, domain.stream>>>(
+    N, domain.position, domain.position_stride, partial_.data());
   GPU_CHECK_KERNEL
-  finish_bounds<<<1, block_size>>>(blocks, partial_.data(), totals_.data());
+  finish_bounds<<<1, block_size, 0, domain.stream>>>(blocks, partial_.data(), totals_.data());
   GPU_CHECK_KERNEL
   double bounds[2];
-  totals_.copy_to_host(bounds, 2);
-  if (!nep_slab_positions_inside(box.cpu_h[8], bounds[0], bounds[1])) {
-    PRINT_INPUT_ERROR("Slab positions must be finite and atoms must lie within 0 <= z < Lz.");
+  if (domain.stream) {
+    totals_.copy_to_host_async(bounds, 2, domain.stream);
+    CHECK(gpuStreamSynchronize(domain.stream));
+  } else {
+    totals_.copy_to_host(bounds, 2);
   }
-  if (!nep_slab_has_vacuum(box.cpu_h[8], bounds[0], bounds[1], cutoff_)) {
-    PRINT_INPUT_ERROR("Slab vacuum gap must exceed the maximum cutoff.");
-  }
+  check_bounds(box, bounds);
 }
 
 void NEP_Slab::add_correction(
-  const int N,
-  const Box& box,
-  const GPU_Vector<double>& position,
-  const GPU_Vector<float>& charge,
-  GPU_Vector<double>& potential,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial,
-  GPU_Vector<float>& D_real)
+  const Force_Domain& domain, const GPU_Vector<float>& charge, GPU_Vector<float>& D_real)
 {
+  const int N = domain.num_owned;
+  if (!N)
+    return;
+  const auto& box = domain.box;
   const int blocks = reduction_blocks(N);
-  const double* z = position.data() + 2 * N;
-  find_moments<<<blocks, block_size>>>(N, charge.data(), z, partial_.data());
+  const double* z = domain.position + 2 * domain.position_stride;
+  find_moments<<<blocks, block_size, 0, domain.stream>>>(N, charge.data(), z, partial_.data());
   GPU_CHECK_KERNEL
-  finish_moments<<<1, block_size>>>(N, blocks, partial_.data(), totals_.data());
+  finish_moments<<<1, block_size, 0, domain.stream>>>(N, blocks, partial_.data(), totals_.data());
   GPU_CHECK_KERNEL
-  apply_correction<<<(N - 1) / block_size + 1, block_size>>>(
+  apply_correction<<<(N - 1) / block_size + 1, block_size, 0, domain.stream>>>(
     N,
     nep_slab_factor(box.cpu_h),
     charge.data(),
     z,
     totals_.data(),
-    potential.data(),
-    force.data() + 2 * N,
-    virial.data(),
+    domain.potential,
+    domain.force + 2 * N,
+    domain.virial,
     D_real.data());
   GPU_CHECK_KERNEL
 }

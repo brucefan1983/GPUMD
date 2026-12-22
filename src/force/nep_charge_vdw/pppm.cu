@@ -25,8 +25,6 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include <algorithm>
-#include <iostream>
 
 namespace
 {
@@ -426,70 +424,14 @@ find_vdw_self_energy(const int N, const float alpha, const float* g_C6, float* g
 
 } // namespace
 
-PPPM_VDW::PPPM_VDW() = default;
-
-PPPM_VDW::~PPPM_VDW() { destroy_plans(); }
-
-void PPPM_VDW::destroy_plans()
-{
-  if (plan_initialized_) {
-    gpufftDestroy(plan_);
-    plan_initialized_ = false;
-  }
-  if (plan_virial_initialized_) {
-    gpufftDestroy(plan_virial_);
-    plan_virial_initialized_ = false;
-  }
-}
-
-void PPPM_VDW::allocate_memory()
-{
-  destroy_plans();
-  kernels_initialized_ = false;
-  kx_.resize(para_.K0K1K2);
-  ky_.resize(para_.K0K1K2);
-  kz_.resize(para_.K0K1K2);
-  if (para_.has_charge) {
-    G_charge_.resize(para_.K0K1K2);
-    mesh_charge_.resize(para_.K0K1K2);
-  }
-  G_vdw_.resize(para_.K0K1K2);
-  G_vdw_virial_.resize(para_.K0K1K2);
-  mesh_vdw_.resize(para_.K0K1K2);
-  mesh_G_.resize(para_.K0K1K2);
-  mesh_x_.resize(para_.K0K1K2);
-  mesh_y_.resize(para_.K0K1K2);
-  mesh_z_.resize(para_.K0K1K2);
-  // para_.K[2] is the slowest changing dimension; para_.K[0] is the fastest changing dimension
-  if (gpufftPlan3d(&plan_, para_.K[2], para_.K[1], para_.K[0], GPUFFT_C2C) != GPUFFT_SUCCESS) {
-    std::cout << "GPUFFT error: Plan creation failed" << std::endl;
-    exit(1);
-  }
-  plan_initialized_ = true;
-
-  if (need_peratom_virial_) {
-    mesh_virial_.resize(para_.K0K1K2 * 6);
-    int n[3] = {para_.K[2], para_.K[1], para_.K[0]};
-    if (
-      gpufftPlanMany(
-        &plan_virial_, 3, n, NULL, 1, para_.K0K1K2, NULL, 1, para_.K0K1K2, GPUFFT_C2C, 6) !=
-      GPUFFT_SUCCESS) {
-      std::cout << "GPUFFT error: plan_virial creation failed" << std::endl;
-      exit(1);
-    }
-    plan_virial_initialized_ = true;
-  }
-}
-
 void PPPM_VDW::initialize(
   const float alpha_input,
   const bool has_charge_input,
   const bool need_peratom_virial_input,
   const double mesh_spacing_input)
 {
-  destroy_plans();
+  work_.destroy_plans();
   para_ = {};
-  kernels_initialized_ = false;
   para_.has_charge = has_charge_input;
   mesh_spacing_ = mesh_spacing_input;
   need_peratom_virial_ = need_peratom_virial_input;
@@ -498,226 +440,167 @@ void PPPM_VDW::initialize(
 }
 
 void PPPM_VDW::find_force(
-  const int N,
-  const Box& box,
+  const Force_Domain& domain,
   const GPU_Vector<float>& charge,
   const GPU_Vector<float>& C6,
-  const GPU_Vector<double>& position_per_atom,
   GPU_Vector<float>& D_real,
-  GPU_Vector<float>& D_C6,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& potential_per_atom)
+  GPU_Vector<float>& D_C6)
 {
-  const bool first_mesh = !plan_initialized_;
-  if (para_.update_mesh(box, mesh_spacing_)) {
-    allocate_memory();
+  const int N = domain.num_owned;
+  if (!N)
+    return;
+  const auto& box = domain.box;
+  const bool first_mesh = para_.K0K1K2 == 0;
+  if (work_.prepare(para_, domain, mesh_spacing_, need_peratom_virial_)) {
+    if (para_.has_charge) {
+      G_charge_.resize(para_.K0K1K2);
+      mesh_charge_.resize(para_.K0K1K2);
+    }
+    G_vdw_.resize(para_.K0K1K2);
+    G_vdw_virial_.resize(para_.K0K1K2);
+    mesh_vdw_.resize(para_.K0K1K2);
   }
   if (first_mesh) {
     para_.print_mesh(box, mesh_spacing_, para_.has_charge ? "PPPM charge-vdW" : "PPPM vdW");
     if (para_.has_charge) {
-      para_.print_force_error(N, box, charge, "PPPM charge");
+      para_.print_force_error(N, box, charge, "PPPM charge", domain.stream);
     }
   }
 
   // The influence functions depend on the box, grid and fixed alpha, not on the sources.
-  if (!kernels_initialized_ || !std::equal(box.cpu_h, box.cpu_h + 9, kernel_box_)) {
-    find_k_and_G_opt<<<(para_.K0K1K2 - 1) / 64 + 1, 64>>>(
+  if (work_.update_kernels(box)) {
+    find_k_and_G_opt<<<(para_.K0K1K2 - 1) / 64 + 1, 64, 0, domain.stream>>>(
       para_,
-      kx_.data(),
-      ky_.data(),
-      kz_.data(),
+      work_.kx.data(),
+      work_.ky.data(),
+      work_.kz.data(),
       para_.has_charge ? G_charge_.data() : nullptr,
       G_vdw_.data(),
       G_vdw_virial_.data());
     GPU_CHECK_KERNEL
-    std::copy(box.cpu_h, box.cpu_h + 9, kernel_box_);
-    kernels_initialized_ = true;
   }
 
-  set_mesh_to_zero<<<(para_.K0K1K2 - 1) / 64 + 1, 64>>>(
+  set_mesh_to_zero<<<(para_.K0K1K2 - 1) / 64 + 1, 64, 0, domain.stream>>>(
     para_, para_.has_charge ? mesh_charge_.data() : nullptr, mesh_vdw_.data());
   GPU_CHECK_KERNEL
 
   // Both sources use the same grid indices and five-point interpolation weights.
-  find_mesh<<<(N - 1) / 64 + 1, 64>>>(
+  find_mesh<<<(N - 1) / 64 + 1, 64, 0, domain.stream>>>(
     N,
     para_,
     box,
     para_.has_charge ? charge.data() : nullptr,
     C6.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + N,
-    position_per_atom.data() + N * 2,
+    domain.position,
+    domain.position + domain.position_stride,
+    domain.position + domain.position_stride * 2,
     para_.has_charge ? mesh_charge_.data() : nullptr,
     mesh_vdw_.data());
   GPU_CHECK_KERNEL
 
-  if (para_.has_charge) {
-    find_force_channel(
-      false,
-      N,
-      box,
-      charge,
-      position_per_atom,
-      D_real,
-      force_per_atom,
-      virial_per_atom,
-      potential_per_atom);
-  }
-  find_force_channel(
-    true, N, box, C6, position_per_atom, D_C6, force_per_atom, virial_per_atom, potential_per_atom);
+  if (para_.has_charge)
+    find_force_channel(false, domain, charge, D_real);
+  find_force_channel(true, domain, C6, D_C6);
 
-  find_vdw_self_energy<<<(N - 1) / 64 + 1, 64>>>(
-    N, para_.alpha, C6.data(), D_C6.data(), potential_per_atom.data());
+  find_vdw_self_energy<<<(N - 1) / 64 + 1, 64, 0, domain.stream>>>(
+    N, para_.alpha, C6.data(), D_C6.data(), domain.potential);
   GPU_CHECK_KERNEL
 }
 
 void PPPM_VDW::find_force_channel(
-  const bool is_vdw,
-  const int N,
-  const Box& box,
-  const GPU_Vector<float>& source,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<float>& D,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& potential_per_atom)
+  bool is_vdw, const Force_Domain& domain, const GPU_Vector<float>& source, GPU_Vector<float>& D)
 {
+  const int N = domain.num_owned;
+  const auto& box = domain.box;
   GPU_Vector<gpufftComplex>& mesh = is_vdw ? mesh_vdw_ : mesh_charge_;
   const GPU_Vector<float>& G = is_vdw ? G_vdw_ : G_charge_;
   const float* G_virial = is_vdw ? G_vdw_virial_.data() : nullptr;
   const float prefactor = is_vdw ? 1.0f : K_C_SP;
 
-  if (gpufftExecC2C(plan_, mesh.data(), mesh.data(), GPUFFT_FORWARD) != GPUFFT_SUCCESS) {
-    std::cout << "GPUFFT error: ExecC2C Forward failed" << std::endl;
-    exit(1);
-  }
-
-  ik_times_mesh_times_G<<<(para_.K0K1K2 - 1) / 64 + 1, 64>>>(
-    para_,
-    kx_.data(),
-    ky_.data(),
-    kz_.data(),
-    G.data(),
-    mesh.data(),
-    mesh_x_.data(),
-    mesh_y_.data(),
-    mesh_z_.data());
-  GPU_CHECK_KERNEL
-
-  find_mesh_G<<<(para_.K0K1K2 - 1) / 64 + 1, 64>>>(para_, G.data(), mesh.data(), mesh_G_.data());
-  GPU_CHECK_KERNEL
-
+  work_.forward(para_, G, mesh);
   if (need_peratom_virial_) {
-    find_mesh_virial<<<(para_.K0K1K2 - 1) / 64 + 1, 64>>>(
+    find_mesh_virial<<<(para_.K0K1K2 - 1) / 64 + 1, 64, 0, domain.stream>>>(
       para_,
-      kx_.data(),
-      ky_.data(),
-      kz_.data(),
+      work_.kx.data(),
+      work_.ky.data(),
+      work_.kz.data(),
       G.data(),
       G_virial,
       is_vdw,
       mesh.data(),
-      mesh_virial_.data() + para_.K0K1K2 * 0,
-      mesh_virial_.data() + para_.K0K1K2 * 1,
-      mesh_virial_.data() + para_.K0K1K2 * 2,
-      mesh_virial_.data() + para_.K0K1K2 * 3,
-      mesh_virial_.data() + para_.K0K1K2 * 4,
-      mesh_virial_.data() + para_.K0K1K2 * 5);
+      work_.mesh_virial.data() + para_.K0K1K2 * 0,
+      work_.mesh_virial.data() + para_.K0K1K2 * 1,
+      work_.mesh_virial.data() + para_.K0K1K2 * 2,
+      work_.mesh_virial.data() + para_.K0K1K2 * 3,
+      work_.mesh_virial.data() + para_.K0K1K2 * 4,
+      work_.mesh_virial.data() + para_.K0K1K2 * 5);
     GPU_CHECK_KERNEL
   }
 
-  if (gpufftExecC2C(plan_, mesh_G_.data(), mesh_G_.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS) {
-    std::cout << "GPUFFT error: ExecC2C Inverse failed" << std::endl;
-    exit(1);
-  }
-
-  if (gpufftExecC2C(plan_, mesh_x_.data(), mesh_x_.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS) {
-    std::cout << "GPUFFT error: ExecC2C Inverse failed" << std::endl;
-    exit(1);
-  }
-
-  if (gpufftExecC2C(plan_, mesh_y_.data(), mesh_y_.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS) {
-    std::cout << "GPUFFT error: ExecC2C Inverse failed" << std::endl;
-    exit(1);
-  }
-
-  if (gpufftExecC2C(plan_, mesh_z_.data(), mesh_z_.data(), GPUFFT_INVERSE) != GPUFFT_SUCCESS) {
-    std::cout << "GPUFFT error: ExecC2C Inverse failed" << std::endl;
-    exit(1);
-  }
-
+  work_.inverse();
   if (need_peratom_virial_) {
-    if (
-      gpufftExecC2C(plan_virial_, mesh_virial_.data(), mesh_virial_.data(), GPUFFT_INVERSE) !=
-      GPUFFT_SUCCESS) {
-      std::cout << "GPUFFT error: ExecC2C Inverse failed" << std::endl;
-      exit(1);
-    }
-
     // get force, virial, and potential in single kernel
-    find_force_virial_potential_from_field<<<(N - 1) / 64 + 1, 64>>>(
+    find_force_virial_potential_from_field<<<(N - 1) / 64 + 1, 64, 0, domain.stream>>>(
       N,
       para_,
       box,
       prefactor,
       source.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + N,
-      position_per_atom.data() + N * 2,
-      mesh_G_.data(),
-      mesh_x_.data(),
-      mesh_y_.data(),
-      mesh_z_.data(),
-      mesh_virial_.data() + para_.K0K1K2 * 0,
-      mesh_virial_.data() + para_.K0K1K2 * 1,
-      mesh_virial_.data() + para_.K0K1K2 * 2,
-      mesh_virial_.data() + para_.K0K1K2 * 3,
-      mesh_virial_.data() + para_.K0K1K2 * 4,
-      mesh_virial_.data() + para_.K0K1K2 * 5,
+      domain.position,
+      domain.position + domain.position_stride,
+      domain.position + domain.position_stride * 2,
+      work_.mesh_G.data(),
+      work_.mesh_x.data(),
+      work_.mesh_y.data(),
+      work_.mesh_z.data(),
+      work_.mesh_virial.data() + para_.K0K1K2 * 0,
+      work_.mesh_virial.data() + para_.K0K1K2 * 1,
+      work_.mesh_virial.data() + para_.K0K1K2 * 2,
+      work_.mesh_virial.data() + para_.K0K1K2 * 3,
+      work_.mesh_virial.data() + para_.K0K1K2 * 4,
+      work_.mesh_virial.data() + para_.K0K1K2 * 5,
       D.data(),
-      force_per_atom.data(),
-      force_per_atom.data() + N,
-      force_per_atom.data() + N * 2,
-      virial_per_atom.data(),
-      potential_per_atom.data());
+      domain.force,
+      domain.force + N,
+      domain.force + N * 2,
+      domain.virial,
+      domain.potential);
     GPU_CHECK_KERNEL
   } else {
     // get force only
-    find_force_from_field<<<(N - 1) / 64 + 1, 64>>>(
+    find_force_from_field<<<(N - 1) / 64 + 1, 64, 0, domain.stream>>>(
       N,
       para_,
       box,
       prefactor,
       source.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + N,
-      position_per_atom.data() + N * 2,
-      mesh_G_.data(),
-      mesh_x_.data(),
-      mesh_y_.data(),
-      mesh_z_.data(),
+      domain.position,
+      domain.position + domain.position_stride,
+      domain.position + domain.position_stride * 2,
+      work_.mesh_G.data(),
+      work_.mesh_x.data(),
+      work_.mesh_y.data(),
+      work_.mesh_z.data(),
       D.data(),
-      force_per_atom.data(),
-      force_per_atom.data() + N,
-      force_per_atom.data() + N * 2);
+      domain.force,
+      domain.force + N,
+      domain.force + N * 2);
     GPU_CHECK_KERNEL
 
     // then get average potential and virial
-    find_potential_and_virial<<<7, 1024>>>(
+    find_potential_and_virial<<<7, 1024, 0, domain.stream>>>(
       N,
       para_,
       mesh.data(),
-      kx_.data(),
-      ky_.data(),
-      kz_.data(),
+      work_.kx.data(),
+      work_.ky.data(),
+      work_.kz.data(),
       G.data(),
       G_virial,
       is_vdw,
       prefactor / N,
-      virial_per_atom.data(),
-      potential_per_atom.data());
+      domain.virial,
+      domain.potential);
     GPU_CHECK_KERNEL
   }
 }

@@ -2,7 +2,7 @@
 
 import pytest
 
-from input_validation_helpers import CU_INPUTS, POTENTIAL, assert_rejected_input
+from input_validation_helpers import CU_INPUTS, POTENTIAL, REPO_ROOT, assert_rejected_input
 
 
 def _unknown_keyword_input(token_count):
@@ -93,4 +93,25 @@ def test_replicate_rejection(tmp_path, gpumd_command, run_input, expected_stderr
     assert_rejected_input(
         tmp_path, gpumd_command, run_input, expected_stderr, CU_INPUTS,
         expected_stdout=expected_stdout,
+    )
+
+
+@pytest.mark.parametrize('direction', ['x', 'y', 'z'])
+@pytest.mark.parametrize('model', ['nep', 'nep_spin'])
+def test_obsolete_nep_partition_direction(tmp_path, gpumd_command, model, direction):
+    if model == 'nep_spin':
+        from spin_fixtures import FIXTURE, load_fixture, write_xyz
+
+        _, reference = load_fixture()
+        write_xyz(tmp_path / 'model.xyz', reference['cases']['noncollinear'])
+        inputs = {'potential.txt': FIXTURE / 'c3l2s2_fege.nep'}
+    else:
+        inputs = {
+            'model.xyz': REPO_ROOT / 'tests/regression/gpumd/fixtures/systems/t10_diamond_si.xyz',
+            'potential.txt': REPO_ROOT / 'potentials/nep/Si_2022_NEP4_3body.txt',
+        }
+    assert_rejected_input(
+        tmp_path, gpumd_command,
+        f'potential potential.txt {direction}\nensemble nve\nrun 1\n',
+        'Remove the partition direction.', inputs,
     )

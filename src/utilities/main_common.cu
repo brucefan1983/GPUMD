@@ -40,7 +40,7 @@ void print_compile_information(void)
 #endif
 }
 
-void print_gpu_information(void)
+void print_gpu_information(bool enable_peer_access)
 {
   print_line_1();
   printf("GPU information:\n");
@@ -59,6 +59,11 @@ void print_gpu_information(void)
     printf("    Compute capability:      %d.%d\n", prop.major, prop.minor);
     printf("    Amount of global memory: %g GB\n", prop.totalGlobalMem / (1024.0 * 1024 * 1024));
     printf("    Number of SMs:           %d\n", prop.multiProcessorCount);
+  }
+
+  if (!enable_peer_access) {
+    CHECK(gpuSetDevice(0));
+    return;
   }
 
   for (int i = 0; i < num_gpus; i++) {

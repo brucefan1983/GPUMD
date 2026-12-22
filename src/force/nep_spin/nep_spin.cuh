@@ -235,12 +235,10 @@ public:
     GPU_Vector<double>& virial,
     GPU_Vector<double>& mforce);
 
-  void resize_domain(int num_atoms);
-  void invalidate_neighbors() { neighbor_manager_.invalidate(); }
-
   const std::vector<int>& spin_types() const override { return model_.spin_type_active; }
 
 private:
+  void resize_domain(int num_atoms);
   Model model_;
   Data data_;
   NeighborManager neighbor_manager_;

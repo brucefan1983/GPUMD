@@ -218,8 +218,14 @@ multiple replicas share that GPU. For pytest, `GPUMD_COMMAND` (or `GPUMD`) selec
 GPUMD_COMMAND=/path/to/gpumd CUDA_VISIBLE_DEVICES=1 pytest test_replica.py -q
 ```
 
+Set `GPUMD_BASELINE` to an earlier `gpumd` executable to test REMD and PRD restarts
+across builds. If unset, the restart test uses the same executable for both runs.
+
 The tests check:
 
+- NEP forces, energies and virials against a smooth-cutoff dimer reference in small and large boxes
+- isolation between replicas in a batch and neighbor list rebuilds across periodic boundaries
+- qNEP per-atom forces, energies and virials against ordinary MD
 - exchange attempts at every interval for two replicas;
 - alternating neighbor pairs, accepted swaps, and label mappings for four replicas;
 - initial PRD correlation, unaccelerated correlation exits, discrete event clocks,
@@ -297,7 +303,7 @@ training/prediction, integration, restart and minimization cases are included in
 The default suite uses representative cases instead of exhaustive option combinations.
 
 [Additional Spin validation](SPIN_VALIDATION.md) documents existing optional executable-level
-diagnostics and multi-GPU comparisons.
+diagnostics, device visibility checks and multi-GPU training comparisons.
 
 ## PLUMED path-integral bias tests
 

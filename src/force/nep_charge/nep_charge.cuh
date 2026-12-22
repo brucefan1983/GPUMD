@@ -26,11 +26,9 @@
 
 class RunInput;
 
-class NEP_Charge : public Potential
+class NEP_Charge_Model
 {
 public:
-  NEP_Charge_Data nep_data;
-
   struct ParaMB {
     int charge_mode = 0;
     int smooth_cutoff = 1;
@@ -73,26 +71,44 @@ public:
     const double* energy_reference = nullptr;
   };
 
-  struct ZBL {
-    bool enabled = false;
-    float rc_inner = 1.0f;
-    float rc_outer = 2.0f;
-    int atomic_numbers[NUM_ELEMENTS];
+  struct Workspace : Charge_Workspace {
+    PPPM pppm;
   };
 
-  struct Small_Box_Data {
-    GPU_Vector<int> NN_radial;
-    GPU_Vector<int> NL_radial;
-    GPU_Vector<int> NN_angular;
-    GPU_Vector<int> NL_angular;
-    GPU_Vector<float> r12;
-  } small_box_data;
+  NEP_Charge_Model(
+    const char* filename, const RunInput& input, bool verbose = true, double neighbor_factor = 1.0);
+  void initialize(Workspace& work, int n, gpuStream_t stream, bool verbose) const;
+  float cutoff() const { return paramb_.rc_radial; }
+  int max_neighbors() const { return paramb_.MN_radial; }
+  void compute_large_box(
+    const Force_Domain& domain, const Candidate_List& candidates, Workspace& work) const;
+  void compute_small_box(
+    const Force_Domain& domain,
+    const NEP_Expanded_Box& ebox,
+    Workspace& work,
+    int capacity = 0) const;
 
-  struct Charge_Para {
-    float alpha = 0.5f; // 1 / (2 Angstrom)
-    float two_alpha_over_sqrt_pi = 0.564189583547756f;
-  };
+private:
+  friend class NEP_Charge;
+  Charge_Options options_;
+  GPU_Vector<float> parameters_;
+  GPU_Vector<double> energy_reference_;
+  ParaMB paramb_{};
+  ANN annmb_{};
+  Charge_ZBL zbl_{};
+  Charge_Para charge_para_{};
+  void update_potential(float* parameters, ANN& ann) const;
+  void find_force_kspace(const Force_Domain& domain, Workspace& work) const;
+  void compute_descriptors(const Force_Domain& domain, const ANN& ann, NEP_Charge_Data& data) const;
+  void
+  compute_bec(const Force_Domain& domain, const ANN& ann, NEP_Charge_Data& data, float* bec) const;
+  void compute_charge_terms(const Force_Domain& domain, NEP_Charge_Data& data) const;
+  void compute_forces(const Force_Domain& domain, const ANN& ann, NEP_Charge_Data& data) const;
+};
 
+class NEP_Charge : public Potential
+{
+public:
   NEP_Charge(const char* file_potential, const int num_atoms, const RunInput& run_input);
   virtual ~NEP_Charge(void);
   void compute(
@@ -106,48 +122,15 @@ public:
     const std::vector<Group>&,
     const float) override;
 
-  GPU_Vector<float>& get_charge_reference();
+  GPU_Vector<float>& get_charge_reference() override;
 
-  GPU_Vector<float>& get_bec_reference();
+  GPU_Vector<float>& get_bec_reference() override;
 
 private:
-  ParaMB paramb_;
-  ANN annmb_;
-  ZBL zbl_;
-  NEP_Expanded_Box ebox_;
-  DFTD3 dftd3_;
-  Charge_Para charge_para_;
-  Ewald ewald_;
-  PPPM pppm_;
+  NEP_Charge_Model model_;
+  NEP_Charge_Model::Workspace workspace_;
   NeighborManager neighbor_manager_;
-  GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
-  NEP_Slab slab_;
-
-  void update_potential(float* parameters, ANN& ann);
-
-  void compute_small_box(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
-
-  void compute_large_box(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
-
-  bool need_bec_ = false;
-  void check_need_bec(const RunInput& run_input);
-  bool use_pppm_ = true; // use PPPM by default
-  double pppm_spacing_;
-  void check_ewald_pppm(const RunInput& run_input);
   bool has_dftd3_ = false;
+  DFTD3 dftd3_;
   void initialize_dftd3(const RunInput& run_input);
 };

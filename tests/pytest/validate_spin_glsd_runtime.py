@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Full executable GLSD lifecycle and 1/2/4 GPU checks (numpy, allocated GPUs).
+"""Full executable GLSD lifecycle checks with 1/2/4 visible GPUs.
 
 Analytic zero/constant-field, free-diffusion, and deterministic onsite cases
 check the public gpumd path. The bounded tanh ANN is not an equilibrium oracle.
@@ -41,7 +41,7 @@ def main():
     devices=os.environ.get('CUDA_VISIBLE_DEVICES','0,1,2,3').split(',')
     assert len(devices)>=a.gpus,'not enough allocated GPUs'
     layouts=tuple(g for g in (1, 2, 4) if g<=a.gpus)
-    report={'binary_sha256':sha(a.binary),'model_sha256':sha(a.model),'gpu_layouts':layouts,'cases':{}}
+    report={'binary_sha256':sha(a.binary),'model_sha256':sha(a.model),'visible_gpu_counts':layouts,'cases':{}}
     def record(name,data):
         report['cases'][name]=data
         (a.output/'report.json').write_text(json.dumps(report,indent=2))
@@ -55,7 +55,7 @@ def main():
         shutil.copyfile(model or a.model,case/'nep.txt')
         shutil.copyfile(xyz_in or xyz,case/'model.xyz')
         commands=f'ensemble {ens}\ntime_step {dt}\n'+field
-        (case/'run.in').write_text('potential nep.txt x\n'+commands+
+        (case/'run.in').write_text('potential nep.txt\n'+commands+
             'dump_xyz '+str(steps)+' state.xyz precision double velocity force potential virial spin mforce\n'+
             f'dump_restart {steps}\nrun {steps}\n'+extra)
         env=dict(os.environ,CUDA_VISIBLE_DEVICES=','.join(devices[:g]))
@@ -159,7 +159,6 @@ def main():
     assert errors[0]/errors[1]>3.5 and errors[1]/errors[2]>3,errors
     record('onsite_convergence',{'errors':errors})
     # These fixtures are numerical oracles, not calibrated dynamical models.
-    # Compare decompositions with converged midpoint solves at a short timestep.
     bundled_dt = .01
     # Keep physical bath periods at 10 fs and 100 fs as the timestep changes.
     tperiod, pperiod = 10 / bundled_dt, 100 / bundled_dt

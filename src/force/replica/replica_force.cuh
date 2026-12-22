@@ -16,17 +16,19 @@
 /*----------------------------------------------------------------------------80
 Force evaluation of the replicas on one GPU.
 
-Replica dynamics supports one energy NEP or qNEP model. Each replica is
-evaluated on its own stream: an energy NEP keeps one model per GPU with one
-workspace per stream, and a qNEP keeps one model per stream.
 ------------------------------------------------------------------------------*/
 
 #pragma once
 #include "model/box.cuh"
 #include "utilities/gpu_vector.cuh"
-#include <map>
 #include <memory>
 #include <string>
+
+constexpr int REPLICA_SMALL_BOX_NEIGHBORS = 2000;
+
+struct Force_Domain;
+
+void prepare_replica_force(const Force_Domain& domain, double* position);
 
 class NEP_Replica;
 class NEP_Charge_Replica;
@@ -47,7 +49,8 @@ public:
     const RunInput& run_input,
     const bool verbose);
   void clear();
-  bool is_charge_nep() const { return model_type_ == Model_Type::charge_nep; }
+  NEP_Replica& energy_nep() { return *energy_nep_; }
+  bool is_charge_nep() const { return charge_nep_ != nullptr; }
 
   // Allocates the per-stream state; compute() requires it.
   void prepare_stream(const gpuStream_t stream);
@@ -64,12 +67,6 @@ public:
     const gpuStream_t stream);
 
 private:
-  enum class Model_Type { none, energy_nep, charge_nep };
-  Model_Type model_type_ = Model_Type::none;
   std::unique_ptr<NEP_Replica> energy_nep_;
-  std::map<gpuStream_t, std::unique_ptr<NEP_Charge_Replica>> charge_neps_;
-  std::string potential_file_;
-  int number_of_atoms_ = 0;
-  const RunInput* run_input_ = nullptr;
-  bool verbose_ = false;
+  std::unique_ptr<NEP_Charge_Replica> charge_nep_;
 };

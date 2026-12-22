@@ -16,36 +16,29 @@
 /*----------------------------------------------------------------------------80
 Charge NEP (qNEP) for replica dynamics.
 
-One object per replica stream: its qNEP state (descriptors, charges,
-Ewald or PPPM mesh and FFT plans) is only used by that stream, and all of its
-device work runs on it. The candidate neighbor list of the large-box path is a
-Replica_Neighbor on the same stream.
 ------------------------------------------------------------------------------*/
 
 #pragma once
-#include "replica_neighbor.cuh"
-#include "replica_nep_charge_model.cuh"
+#include "force/neighbor.cuh"
+#include "force/nep_charge/nep_charge.cuh"
+#include <map>
+#include <memory>
 
-class RunInput;
-
-class NEP_Charge_Replica : public NEP_Charge_Replica_Model
+class NEP_Charge_Replica
 {
 public:
-  NEP_Charge_Replica(
-    const char* file_potential,
-    const int num_atoms,
-    const RunInput& run_input,
-    gpuStream_t stream,
-    const bool verbose);
-
-protected:
-  void update_candidate_neighbors(
-    const int N,
-    Box& box,
-    const GPU_Vector<double>& position_per_atom,
-    const int*& NN,
-    const int*& NL) override;
+  NEP_Charge_Replica(const char* filename, int n, const RunInput& input, bool verbose);
+  void prepare_stream(gpuStream_t stream);
+  void compute(const Force_Domain& domain) const;
 
 private:
-  Replica_Neighbor neighbor_;
+  struct Workspace {
+    Neighbor neighbor;
+    NEP_Charge_Model::Workspace work;
+  };
+
+  NEP_Charge_Model model_;
+  int num_atoms_;
+  bool verbose_;
+  std::map<gpuStream_t, std::unique_ptr<Workspace>> workspaces_;
 };

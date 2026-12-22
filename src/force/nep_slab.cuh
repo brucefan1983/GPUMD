@@ -14,28 +14,22 @@
 */
 
 #pragma once
-#include "utilities/gpu_vector.cuh"
+#include "force/force_domain.cuh"
 #include <string>
 
-class Box;
 class RunInput;
 
 class NEP_Slab
 {
 public:
   void initialize(const RunInput& run_input, double cutoff);
-  void prepare(const int N, const Box& box, const GPU_Vector<double>& position);
+  void prepare(const Force_Domain& domain);
   void add_correction(
-    const int N,
-    const Box& box,
-    const GPU_Vector<double>& position,
-    const GPU_Vector<float>& charge,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    GPU_Vector<float>& D_real);
+    const Force_Domain& domain, const GPU_Vector<float>& charge, GPU_Vector<float>& D_real);
 
 private:
+  void check_box(const Box& box) const;
+  void check_bounds(const Box& box, const double* bounds) const;
   double cutoff_ = 0.0;
   std::string unsupported_command_;
   GPU_Vector<double> partial_;

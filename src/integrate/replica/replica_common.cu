@@ -611,8 +611,11 @@ Device_Context::~Device_Context()
   }
   CHECK(gpuSetDevice(device_id));
   batch.reset();
-  slots.clear();
+  for (const auto& slot : slots)
+    if (slot->stream.valid())
+      slot->stream.synchronize();
   force.clear();
+  slots.clear();
 }
 
 Replica_Runtime::Replica_Runtime(
@@ -820,7 +823,6 @@ void Replica_Runtime::initialize_batches()
       return;
     }
   }
-  const std::string& potential_file = potential_commands_[0][1];
   if (devices_.front()->force.is_charge_nep()) {
     printf("    batched integration: off (not supported for qNEP).\n");
     return;
@@ -830,7 +832,7 @@ void Replica_Runtime::initialize_batches()
     std::unique_ptr<Replica_Batch> batch(new Replica_Batch(
       device->device_id,
       static_cast<int>(device->slots.size()),
-      potential_file,
+      device->force.energy_nep(),
       source_atom_,
       source_box_));
     if (!batch->supported()) {

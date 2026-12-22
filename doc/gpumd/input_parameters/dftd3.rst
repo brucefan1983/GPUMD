@@ -59,5 +59,3 @@ Notes
 * The user is responsible for not double counting the dispersion correction, i.e., it is not a good idea to add the DFT-D3 correction to a NEP model that has been trained against a dataset containing dispersion correction (no matter what flavor it is).
 
 * The zero damping is available for NEP models only; it is not available for the qNEP charge models (``qnep1``, ``qnep2``, ``qnep3``), where ``dftd3`` accepts only the three parameters (BJ damping).
-
-* Currently cannot use DFT-D3 for the multi-GPU version of NEP.

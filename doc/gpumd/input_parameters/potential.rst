@@ -35,20 +35,9 @@ NEP models must use the :ref:`nep.txt format <nep_txt>` with
 In ordinary :term:`MD`, the last two values on the ``cutoff`` line set the radial and angular neighbor limits per atom.
 If either count exceeds its limit, GPUMD stops before evaluating the NEP descriptors and reports the atom index, count, and limit.
 
-For standard NEP, temperature-dependent NEP, and ``nep_spin`` models, a multi-GPU run can
-optionally specify the spatial partition direction::
-
-  potential <potential_filename> [partition_direction]
-
-Here, ``partition_direction`` can be ``x``, ``y``, or ``z``. These
-correspond to the ``a``, ``b``, and ``c`` directions, respectively, for a
-triclinic box. If the direction is omitted, GPUMD selects it automatically,
-normally along the thickest direction of the box.
-
-The optional partition direction applies only to the multi-GPU implementation
-of standard NEP, temperature-dependent NEP, and ``nep_spin`` models. For ordinary MD, charge and vdW NEP models
-currently use the single-GPU implementation in ``gpumd``; see :ref:`Long-range models <nep_long_range_models>` for their boundary conditions and usage.
-With :ref:`multi_replica <kw_multi_replica>`, complete replicas are assigned to GPUs and the partition-direction parameter is not supported.
+For standard NEP, temperature-dependent NEP, and ``nep_spin`` models, supply only
+the filename. Remove any trailing ``x``, ``y``, or ``z`` partition direction from older inputs.
+See :ref:`Long-range models <nep_long_range_models>` for the boundary conditions and usage of charge and vdW NEP models.
 
 Output
 ------
@@ -61,11 +50,6 @@ Examples
 .. code::
 
    potential Si_NEP.txt
-
-For a multi-GPU NEP run, one can force the decomposition along a specific
-direction, for example::
-
-   potential Si_NEP.txt x
 
 Notes
 -----

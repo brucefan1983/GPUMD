@@ -1,0 +1,66 @@
+/*
+    Copyright 2017 Zheyong Fan and GPUMD development team
+    This file is part of GPUMD.
+    GPUMD is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Lesser General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+    GPUMD is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Lesser General Public License for more details.
+    You should have received a copy of the GNU Lesser General Public License
+    along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+#pragma once
+#include "model/box.cuh"
+#include "utilities/gpu_vector.cuh"
+
+struct Force_Domain {
+  int num_owned;
+  int num_centers;
+  int num_local;
+  size_t position_stride;
+  const Box& box;
+  const int* type;
+  const double* position;
+  double* potential;
+  double* force;
+  double* virial;
+  gpuStream_t stream;
+};
+
+struct Candidate_List {
+  int num_rows;
+  size_t stride;
+  const int* NN;
+  const int* NL;
+  size_t max_neighbors;
+};
+
+inline Force_Domain make_force_domain(
+  int num_owned,
+  int num_centers,
+  int num_local,
+  const Box& box,
+  const GPU_Vector<int>& type,
+  const GPU_Vector<double>& position,
+  GPU_Vector<double>& potential,
+  GPU_Vector<double>& force,
+  GPU_Vector<double>& virial,
+  gpuStream_t stream)
+{
+  return {
+    num_owned,
+    num_centers,
+    num_local,
+    position.size() / 3,
+    box,
+    type.data(),
+    position.data(),
+    potential.data(),
+    force.data(),
+    virial.data(),
+    stream};
+}
