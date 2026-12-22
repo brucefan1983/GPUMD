@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-"""Convert legacy NEP3/NEP4 models and optional NEP4 restarts to the new NEP format."""
+"""Convert legacy NEP3/NEP4 models to format version 1, or export a version-1 model to NEP4."""
 
 import argparse
 import math
@@ -17,6 +17,7 @@ MODELS = {
     "_temperature": ("nep_temperature", 1, 0, 1, 1),
     "_charge1": ("qnep1", 0, 1, 2, 1),
     "_charge2": ("qnep2", 0, 1, 2, 1),
+    "_charge3": ("qnep3", 0, 1, 2, 1),
     "_dipole": ("nep_dipole", 0, 0, 1, 1),
     "_polarizability": ("nep_polarizability", 0, 0, 1, 2),
     "_vdw": ("nep_vdw", 0, 1, 1, 1),
@@ -32,14 +33,17 @@ ELEMENTS = {
 }
 NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\Z")
 FLOAT_MAX = float.fromhex("0x1.fffffep+127")
+MAX_NEURONS = 300
 
 
-def records(stream):
+def records(stream, require_header=False):
     for line_number, line in enumerate(stream, 1):
         text = line.partition("#")[0].rstrip("\r\n")
         if any((ord(c) < 32 and c != "\t") or ord(c) >= 127 for c in text):
             raise ValueError(f"{stream.name}:{line_number}: invalid character")
         tokens = text.split()
+        if require_header and line_number == 1 and not tokens:
+            raise ValueError(f"{stream.name}: expected a model header on the first line")
         if tokens:
             yield f"{stream.name}:{line_number}", tokens
 
@@ -52,7 +56,12 @@ def next_record(source, filename):
 
 
 def read_field(source, filename, name, minimum, maximum):
-    where, tokens = next_record(source, filename)
+    if isinstance(source, dict):
+        if name not in source:
+            raise ValueError(f"{filename}: missing field '{name}'")
+        where, tokens = source.pop(name)
+    else:
+        where, tokens = next_record(source, filename)
     if tokens[0].lower() != name or not minimum <= len(tokens) - 1 <= maximum:
         raise ValueError(f"{where}: malformed {name} line")
     return f"{where}: {name}", tokens[1:]
@@ -67,30 +76,103 @@ def integer(token, minimum, maximum, where):
     return value
 
 
-def float_value(token, where):
+def double_value(token, where):
     if not NUMBER.fullmatch(token):
         raise ValueError(f"{where}: invalid number '{token}'")
     value = float(token)
     nonzero = any(c in "123456789" for c in re.split("[eE]", token)[0])
-    if not math.isfinite(value) or abs(value) > FLOAT_MAX or (value == 0.0 and nonzero):
+    if not math.isfinite(value) or (value == 0.0 and nonzero):
+        raise ValueError(f"{where}: number outside the double range: '{token}'")
+    return value
+
+
+def float_value(token, where):
+    value = double_value(token, where)
+    if abs(value) > FLOAT_MAX:
         raise ValueError(f"{where}: number outside the float range: '{token}'")
     rounded = struct.unpack("f", struct.pack("f", value))[0]
-    if rounded == 0.0 and nonzero:
+    if rounded == 0.0 and value != 0.0:
         raise ValueError(f"{where}: number underflows float: '{token}'")
     return rounded
 
 
-def read_model(filename):
-    with filename.open(encoding="utf-8-sig") as stream:
-        source = records(stream)
+def read_version_one(source, filename):
+    fields = {}
+    blocks = {}
+    for where, tokens in source:
+        block = tokens[0] == "@"
+        if block and len(tokens) != 3:
+            raise ValueError(f"{where}: expected @ <name> <count>")
+        name = tokens[1 if block else 0].lower()
+        if name in fields or name in blocks:
+            raise ValueError(f"{where}: duplicate record '{name}'")
+        if not block:
+            fields[name] = where, tokens
+            continue
+        if name not in ("parameters", "q_scaler", "zbl_parameters"):
+            raise ValueError(f"{where}: unsupported block '{name}'")
+        count = integer(tokens[2], 1, sys.maxsize, where)
+        values = []
+        while len(values) < count:
+            line, row = next(source, (None, None))
+            if line is None:
+                raise ValueError(f"{where}: truncated block '{name}'")
+            if len(values) + len(row) > count:
+                raise ValueError(f"{line}: too many values in '{name}'")
+            for token in row:
+                float_value(token, line)
+            values.extend(row)
+        blocks[name] = values
+
+    where, version = read_field(fields, filename, "format_version", 1, 1)
+    if version != ["1"]:
+        raise ValueError(f"{where}: expected format_version 1")
+    where, values = read_field(fields, filename, "model", 1, 1)
+    name = values[0].lower()
+    suffixes = {layout[0]: suffix for suffix, layout in MODELS.items()}
+    if name not in suffixes:
+        raise ValueError(f"{where}: no NEP4 equivalent for '{name}'")
+    if "smooth_cutoff" in fields:
+        where, values = read_field(fields, filename, "smooth_cutoff", 1, 1)
+        if integer(values[0], 1, 4, where) != 1:
+            raise ValueError(f"{where}: legacy NEP4 requires smooth_cutoff 1")
+    tag = "nep4" + ("_zbl" if "zbl" in fields else "") + suffixes[name]
+    return tag, fields, blocks
+
+
+def read_legacy_data(source, filename, parameters, dim, zbl_count):
+    expected = parameters + dim + zbl_count
+    data = []
+    for where, tokens in source:
+        if len(tokens) != 1:
+            raise ValueError(f"{where}: expected one numeric value per legacy model data line")
+        if len(data) == expected:
+            raise ValueError(f"{where}: unexpected data after {expected} model values")
+        float_value(tokens[0], where)
+        data.append(tokens[0])
+    if len(data) != expected:
+        raise ValueError(
+            f"{filename}: expected {expected} values ({parameters} parameters, "
+            f"{dim} scalers, {zbl_count} ZBL parameters), found {len(data)}"
+        )
+    return data
+
+
+def read_model(filename, reverse=False):
+    with filename.open(encoding="utf-8" if reverse else "utf-8-sig") as stream:
+        source = records(stream, require_header=reverse)
         where, header = next_record(source, filename)
         tag = header[0].lower()
-        if tag == "nep":
+        if reverse:
+            if tag != "nep":
+                raise ValueError(f"{filename}: --reverse expects a 'nep' header on the first line")
+            tag, source, blocks = read_version_one(source, filename)
+        elif tag == "nep":
             version = next(
                 (tokens[1:] for _, tokens in source if tokens[0].lower() == "format_version"), []
             )
             if version == ["1"]:
-                raise ValueError(f"{where}: input already declares format_version 1; no conversion needed")
+                raise ValueError(f"{where}: input already declares format_version 1; use --reverse for NEP4")
             raise ValueError(f"{where}: unsupported or missing format_version")
         is_nep3 = tag in ("nep3", "nep3_zbl")
         if not is_nep3 and not tag.startswith("nep4"):
@@ -141,7 +223,7 @@ def read_model(filename):
         where, values = read_field(source, filename, "cutoff", 4, 2 * num_types + 2)
         if len(values) not in (4, 2 * num_types + 2):
             raise ValueError(f"{where}: expected two cutoffs or one pair per element")
-        if name in ("qnep1", "qnep2") and len(values) != 4:
+        if name in ("qnep1", "qnep2", "qnep3") and len(values) != 4:
             raise ValueError(f"{where}: {name} supports only uniform cutoffs")
         for index in range(0, len(values) - 2, 2):
             radial, angular = [float_value(v, where) for v in values[index:index + 2]]
@@ -172,10 +254,10 @@ def read_model(filename):
         if angular_dim > 135 or dim > 150:
             raise ValueError(f"{where}: descriptor dimension exceeds the supported limit")
         fields.append(("l_max", values))
-        where, values = read_field(source, filename, "ann", 2, 2)
-        n1 = integer(values[0], 1, 300, where)
-        integer(values[1], 0, 0, f"{where}: reserved field")
-        fields.append(("ann", values))
+        where, ann = read_field(source, filename, "ann", 2, 2)
+        n1 = integer(ann[0], 1, MAX_NEURONS, where)
+        integer(ann[1], 0, 0, f"{where}: reserved field")
+        fields.append(("ann", ann))
 
         ann_size = (dim + 2 + extra_outputs) * n1
         ann_types = 1 if is_nep3 else num_types
@@ -183,19 +265,22 @@ def read_model(filename):
         parameters += num_types**2 * ((nr + 1) * (br + 1) + (na + 1) * (ba + 1))
         zbl_count = 5 * num_types * (num_types + 1) if flexible_zbl else 0
         expected = parameters + dim + zbl_count
-        data = []
-        for where, tokens in source:
-            if len(tokens) != 1:
-                raise ValueError(f"{where}: expected one numeric value per legacy model data line")
-            if len(data) == expected:
-                raise ValueError(f"{where}: unexpected data after {expected} model values")
-            float_value(tokens[0], where)
-            data.append(tokens[0])
-        if len(data) != expected:
-            raise ValueError(
-                f"{filename}: expected {expected} values ({parameters} parameters, "
-                f"{dim} scalers, {zbl_count} ZBL parameters), found {len(data)}"
-            )
+        references = []
+        if reverse:
+            if not tensor:
+                where, tokens = read_field(source, filename, "energy_reference", num_types, num_types)
+                references = [double_value(token, where) for token in tokens]
+            if source:
+                raise ValueError(f"{filename}: unsupported field '{next(iter(source))}'")
+            data = []
+            sizes = (("parameters", parameters), ("q_scaler", dim), ("zbl_parameters", zbl_count))
+            for key, count in sizes:
+                values = blocks.get(key, [])
+                if len(values) != count:
+                    raise ValueError(f"{filename}: expected {count} {key} values, found {len(values)}")
+                data.extend(values)
+        else:
+            data = read_legacy_data(source, filename, parameters, dim, zbl_count)
         if flexible_zbl:
             for index in range(parameters + dim, expected, 10):
                 inner = float_value(data[index], str(filename))
@@ -208,20 +293,60 @@ def read_model(filename):
         data = data[:ann_size] * num_types + data[ann_size:]
         parameters += (num_types - 1) * ann_size
 
+    if any(references):
+        if len(set(references)) == 1:
+            bias = num_types * ann_size + globals_count - 1
+            data[bias] = shifted_bias(data[bias], references[0])
+        else:
+            data = add_reference_neurons(data, references, n1, dim, extra_outputs)
+            ann[0] = str(n1 + 1)
+            parameters = len(data) - dim - zbl_count
+
     return {
         "version": 3 if is_nep3 else 4,
         "name": name,
+        "tag": tag,
         "elements": elements,
         "fields": fields,
         "parameters": parameters,
         "dim": dim,
+        "angular_dim": angular_dim,
         "zbl_count": zbl_count,
         "data": data,
         "references": 0 if tensor else num_types,
     }
 
 
-def channel_major(values, model):
+def shifted_bias(token, reference):
+    where = "adjusted output bias"
+    from_double = str(float(token) - reference)
+    from_float = str(float_value(token, "output bias") - reference)
+    if float_value(from_double, where) == float_value(from_float, where):
+        return from_double
+    return from_float
+
+
+def add_reference_neurons(data, references, neurons, dim, extra_outputs):
+    if neurons == MAX_NEURONS:
+        raise ValueError(f"distinct energy references require more than {MAX_NEURONS} neurons")
+    ann_size = neurons * (dim + 2 + extra_outputs)
+    expanded = []
+    for t, reference in enumerate(references):
+        weight = str(reference)
+        float_value(weight, "energy_reference")
+        start = t * ann_size
+        end = start + neurons * dim
+        expanded.extend(data[start:end])
+        expanded.extend(["0"] * dim)
+        for value in ["-20", weight] + ["0"] * extra_outputs:
+            expanded.extend(data[end:end + neurons])
+            expanded.append(value)
+            end += neurons
+    expanded.extend(data[len(references) * ann_size:])
+    return expanded
+
+
+def reorder_descriptors(values, model, reverse=False):
     fields = dict(model["fields"])
     nr, na = map(int, fields["n_max"])
     br, ba = map(int, fields["basis_size"])
@@ -230,11 +355,22 @@ def channel_major(values, model):
     offset = model["parameters"] - pairs * sum(sizes)
     reordered = list(values[:offset])
     for size in sizes:
-        for pair in range(pairs):
-            reordered.extend(values[offset + pair:offset + pairs * size:pairs])
+        stride = size if reverse else pairs
+        for column in range(stride):
+            reordered.extend(values[offset + column:offset + pairs * size:stride])
         offset += pairs * size
     reordered.extend(values[offset:])
     return reordered
+
+
+def legacy_text(model):
+    elements = model["elements"]
+    lines = [f"{model['tag']} {len(elements)} " + " ".join(elements)]
+    for name, values in model["fields"]:
+        label = "ANN" if name == "ann" else name
+        lines.append(label + " " + " ".join(values))
+    lines.extend(reorder_descriptors(model["data"], model, reverse=True))
+    return "\n".join(lines) + "\n"
 
 
 def model_text(model):
@@ -243,7 +379,7 @@ def model_text(model):
     lines.extend(name + " " + " ".join(values) for name, values in model["fields"])
     if model["references"]:
         lines.append("energy_reference " + " ".join(["0"] * model["references"]))
-    data = channel_major(model["data"], model)
+    data = reorder_descriptors(model["data"], model)
     offset = 0
     for name, count in (
         ("parameters", model["parameters"]),
@@ -277,7 +413,7 @@ def restart_text(filename, model):
             count += 1
     if count != model["parameters"]:
         raise ValueError(f"{filename}: expected {model['parameters']} mu/sigma pairs, found {count}")
-    lines[3:] = channel_major(lines[3:], model)
+    lines[3:] = reorder_descriptors(lines[3:], model)
     return "\n".join(lines) + "\n"
 
 
@@ -327,28 +463,33 @@ def main():
         epilog=(
             "Automatically detects legacy NEP3/NEP4 from the model header. "
             "Supports single-hidden-layer NEP3 energy models (with or without ZBL), "
-            "and standard NEP4, temperature, charge1/2, dipole, polarizability, "
-            "vdW and charge-vdW models. Energy references are set to zero. "
+            "and standard NEP4, temperature, charge1/2/3, dipole, polarizability, "
+            "vdW and charge-vdW models. Forward conversion sets energy references to zero. "
             "Expands the shared NEP3 network into identical element-specific networks. "
-            "Writes type-pair descriptors in channel-major order. "
+            "Reverse conversion folds equal references into the common bias and adds one "
+            "constant hidden neuron per element for distinct references. Legacy float32 "
+            "evaluation may round the energies. Only smooth_cutoff 1 is supported. "
             "NEP3 restarts and NEP5 models are not supported. "
             "Conversion does not extend native MD support or preserve an old training trajectory."
         ),
     )
-    parser.add_argument("input", type=Path, help="legacy model file")
-    parser.add_argument("output", type=Path, help="new-format model file")
+    parser.add_argument("input", type=Path, help="input model file")
+    parser.add_argument("output", type=Path, help="output model file")
+    parser.add_argument("--reverse", action="store_true", help="convert format_version 1 to legacy NEP4")
     parser.add_argument("--restart", type=Path, help="optional matching legacy NEP4 restart")
     parser.add_argument("--restart-output", type=Path, help="new-format restart file")
     parser.add_argument("--force", action="store_true", help="overwrite existing output files")
     args = parser.parse_args()
+    if args.reverse and (args.restart or args.restart_output):
+        parser.error("--reverse converts models only and cannot be used with restart options")
     if (args.restart is None) != (args.restart_output is None):
         parser.error("--restart and --restart-output must be supplied together")
     try:
         inputs = [args.input] + ([args.restart] if args.restart else [])
         outputs = [args.output] + ([args.restart_output] if args.restart_output else [])
         check_output_paths(inputs, outputs, args.force)
-        model = read_model(args.input)
-        results = [(args.output, model_text(model))]
+        model = read_model(args.input, args.reverse)
+        results = [(args.output, legacy_text(model) if args.reverse else model_text(model))]
         if args.restart:
             results.append((args.restart_output, restart_text(args.restart, model)))
         write_outputs(results, args.force)
@@ -356,6 +497,14 @@ def main():
         parser.exit(2, f"{parser.prog}: error: {error}\n")
     print(f"{args.input} -> {args.output}: {model['name']}, "
           f"{len(model['elements'])} elements, {model['parameters']} parameters")
+    if args.reverse:
+        neurons = int(dict(model["fields"])["ann"][0])
+        print(f"Legacy output: {model['tag']}, ANN {neurons} 0")
+        if neurons > 120 or model["dim"] > 103 or model["angular_dim"] > 90:
+            print("Warning: check the neuron and descriptor limits of the target NEP4 reader.",
+                  file=sys.stderr)
+        if model["name"] in ("qnep3", "nep_vdw", "qnep3_vdw"):
+            print(f"Warning: verify that the target reader supports '{model['tag']}'.", file=sys.stderr)
     if args.restart:
         print(f"{args.restart} -> {args.restart_output}: {model['parameters']} mu/sigma pairs")
     return 0
