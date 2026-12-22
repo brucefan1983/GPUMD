@@ -55,6 +55,7 @@ public:
     const int num_types,
     const int* atomic_numbers,
     const std::string& damping = "bj");
+  double partition_cutoff(double rc) const;
   void initialize_partition(const DFTD3& source);
 
 private:

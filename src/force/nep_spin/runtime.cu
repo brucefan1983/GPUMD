@@ -103,11 +103,9 @@ void Spin_Runtime::initialize(Atom& atom) const
 }
 
 std::unique_ptr<Potential>
-Spin_Runtime::create_potential(const std::vector<std::string>& tokens, int atoms, MultiGPU* devices)
+Spin_Runtime::create_potential(const std::string& filename, int atoms, MultiGPU* devices)
 {
-  if (tokens.size() == 3 && tokens[2] != "x" && tokens[2] != "y" && tokens[2] != "z")
-    PRINT_INPUT_ERROR("partition direction for multi-GPU NEP can only be x or y or z.");
-  std::ifstream input(tokens[1]);
+  std::ifstream input(filename);
   NEP_Spin_Model_File file;
   std::string error;
   if (!file.read(input, error))

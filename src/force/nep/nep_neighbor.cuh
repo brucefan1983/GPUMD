@@ -45,13 +45,10 @@ struct NEP_Neighbor_Error {
     }
   }
 
-  void check(int gpu = -1) const
+  void check() const
   {
     if (!kind) {
       return;
-    }
-    if (gpu >= 0) {
-      fprintf(stderr, "NEP partition %d (local atom index):\n", gpu);
     }
     char message[200];
     if (kind == Position) {
@@ -110,6 +107,26 @@ inline size_t get_nep_plane_size(int atoms, int radial, int angular)
   }
   return size;
 }
+
+struct NEP_Small_Box_Data {
+  GPU_Vector<int> NN_radial;
+  GPU_Vector<int> NL_radial;
+  GPU_Vector<int> NN_angular;
+  GPU_Vector<int> NL_angular;
+  GPU_Vector<float> r12;
+
+  void resize(int n, int radial, int angular)
+  {
+    const size_t plane = get_nep_plane_size(n, radial, angular);
+    if (NN_radial.size() == static_cast<size_t>(n) && NL_radial.size() == plane)
+      return;
+    NN_radial.resize(n);
+    NL_radial.resize(plane);
+    NN_angular.resize(n);
+    NL_angular.resize(plane);
+    r12.resize(plane * 6);
+  }
+};
 
 struct NEP_Expanded_Box {
   int num_cells[3];

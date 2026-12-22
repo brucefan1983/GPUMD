@@ -40,6 +40,7 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <algorithm>
 #include <cstddef>
 #include <iostream>
 #include <string>
@@ -1208,6 +1209,8 @@ void DFTD3::compute_large_box(const Force_Domain& domain)
 
 void DFTD3::compute(const Force_Domain& domain)
 {
+  if (!domain.num_owned)
+    return;
   ExpandedBox ebox;
   if (get_expanded_box(rc_radial, domain.box, ebox))
     compute_small_box(domain, ebox);
@@ -1381,6 +1384,12 @@ void DFTD3::initialize(
   c6_ref_.copy_from_host(c6_ref_cpu);
 
   elements_checked_ = false;
+}
+
+double DFTD3::partition_cutoff(double rc) const
+{
+  const double radial = rc_radial;
+  return std::max(rc, std::max(radial, 0.5 * radial + rc_angular));
 }
 
 void DFTD3::initialize_partition(const DFTD3& source)

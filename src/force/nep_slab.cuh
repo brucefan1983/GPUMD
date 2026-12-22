@@ -18,7 +18,6 @@
 #include <string>
 #include <vector>
 
-class Box;
 class RunInput;
 class MultiGPU;
 struct Reciprocal_Atoms;

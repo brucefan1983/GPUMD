@@ -15,7 +15,7 @@ expected behavior rather than a baseline executable; they are in
 | `gpumd/` | 142 simulation cases and their fixtures |
 | `nep/` | 24 training and prediction cases and their fixtures |
 | `nesk/` | 32 NeSK training cases and 4 fixed-model prediction cases with their own comparison runner |
-| `multigpu/` | Opt-in NEP89 single-GPU partition correctness and performance checks |
+| `multigpu/` | Correctness and performance checks for logical and physical GPU partitions |
 | `manifest.json` | Shared schema version and default timeout |
 | `run_regression.py` | Shared command-line entry, execution, comparison, and reporting |
 | `../common/` | Shared output checks, device selection, and independent numerical oracles |

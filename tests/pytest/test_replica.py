@@ -338,7 +338,7 @@ class ReplicaRegression(unittest.TestCase):
                          "@ parameters 8\n1\n0\n0\n0\n1\n0\n1\n0\n@ q_scaler 3\n1\n1\n1\n")
         return directory
 
-    def test_r3_restart_cross_version(self):
+    def test_restart_cross_version(self):
         baseline = Path(os.environ.get("GPUMD_BASELINE", BINARY)).resolve()
         cases = (
             ("remd", "replicas 2 exchange 2 temp 300 400"),
@@ -379,7 +379,7 @@ class ReplicaRegression(unittest.TestCase):
                         self.assertAlmostEqual(float(x), float(y), delta=1e-10)
                 self.assert_files_identical(reference, resumed, names)
 
-    def test_r1_nep_smooth_cutoff_dimer(self):
+    def test_nep_smooth_cutoff_dimer(self):
         for length, batch in ((6, 0), (24, 1)):
             with self.subTest(length=length):
                 directory = self.prepare_dimer(f"dimer_{length}", length)
@@ -407,7 +407,7 @@ class ReplicaRegression(unittest.TestCase):
                         for actual, value in zip(row[3:], expected):
                             self.assertAlmostEqual(actual, value, delta=3e-6)
 
-    def test_r1_batched_replica_isolation(self):
+    def test_batched_replica_isolation(self):
         start = self.prepare_large("isolation")
         options = "replicas 3 exchange 10 temp 300 400"
         self.run_md(start, "remd", 1, options, batch=0)
@@ -430,7 +430,7 @@ class ReplicaRegression(unittest.TestCase):
         after = (changed / name).read_text().splitlines()[2].split()[4:7]
         self.assertNotEqual(before, after)
 
-    def test_r4_nep_periodic_batch_rebuild(self):
+    def test_nep_periodic_batch_rebuild(self):
         start = self.prepare_dimer("crossing", 24)
         options = "replicas 3 exchange 100 temp 300 400"
         self.run_md(start, "remd", 1, options, coupling=1e20, batch=0)
@@ -614,7 +614,7 @@ class ReplicaRegression(unittest.TestCase):
                         self.assertAlmostEqual(
                             energy, plain_energy, delta=1e-6 * abs(plain_energy))
 
-    def test_r2_qnep_force_energy_virial(self):
+    def test_qnep_force_energy_virial(self):
         source = ROOT / "tests/regression/gpumd/fixtures/potentials/t10_qnep3.txt"
         model = source.read_text()
         self.assertIn("model qnep3\n", model)

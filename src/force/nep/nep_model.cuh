@@ -1,3 +1,18 @@
+/*
+    Copyright 2017 Zheyong Fan and GPUMD development team
+    This file is part of GPUMD.
+    GPUMD is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Lesser General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+    GPUMD is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Lesser General Public License for more details.
+    You should have received a copy of the GNU Lesser General Public License
+    along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
 #pragma once
 #include "force/nep/nep_neighbor.cuh"
 #include "utilities/common.cuh"
@@ -17,13 +32,7 @@ struct NEP_Workspace {
   GPU_Vector<int> NL_angular;
   GPU_Vector<NEP_Neighbor_Error> error;
 
-  struct Small_Box_Data {
-    GPU_Vector<int> NN_radial;
-    GPU_Vector<int> NL_radial;
-    GPU_Vector<int> NN_angular;
-    GPU_Vector<int> NL_angular;
-    GPU_Vector<float> r12;
-  } small_box;
+  NEP_Small_Box_Data small_box;
 
   void reserve(const NEP_Model& model, size_t num_centers);
 };

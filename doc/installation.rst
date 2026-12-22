@@ -147,7 +147,8 @@ The startup log reports the partition direction and count or the reason for
 using GPU 0 only.
 
 For replica dynamics, :ref:`multi_replica <kw_multi_replica>` assigns complete
-replicas to GPUs. The spatial partition settings above do not apply.
+replicas of an energy NEP or charge NEP system to the visible GPUs.
+The spatial partition settings above do not apply.
 
 GNEP setup
 ==========

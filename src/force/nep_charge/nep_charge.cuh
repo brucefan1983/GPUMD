@@ -77,7 +77,9 @@ public:
     const double* energy_reference = nullptr;
   };
 
-  using Workspace = Charge_Workspace<PPPM>;
+  struct Workspace : Charge_Workspace {
+    PPPM pppm;
+  };
 
   NEP_Charge_Model(
     const char* filename, const RunInput& input, bool verbose = true, double neighbor_factor = 1.0);
@@ -129,9 +131,9 @@ public:
     const std::vector<Group>&,
     const float) override;
 
-  GPU_Vector<float>& get_charge_reference();
+  GPU_Vector<float>& get_charge_reference() override;
 
-  GPU_Vector<float>& get_bec_reference();
+  GPU_Vector<float>& get_bec_reference() override;
 
 private:
   NEP_Charge_Model model_;

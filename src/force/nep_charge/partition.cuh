@@ -1,6 +1,5 @@
 #pragma once
 
-#include "bec.cuh"
 #include "data.cuh"
 #include "force/dftd3/dftd3.cuh"
 #include "force/distributed_pppm.cuh"
@@ -9,35 +8,6 @@
 #include "multigpu/multigpu.cuh"
 #include <algorithm>
 #include <memory>
-
-template <class Model>
-void compute_single_charge(
-  Model& model,
-  typename Model::Workspace& work,
-  NeighborManager& neighbors,
-  Box& box,
-  const GPU_Vector<double>& position,
-  const Force_Domain& domain,
-  bool has_charge)
-{
-  const int n = domain.num_owned;
-  if (has_charge) {
-    if (!box.pbc_x || !box.pbc_y)
-      PRINT_INPUT_ERROR("qNEP MD supports only pbc=\"T T T\" or pbc=\"T T F\".");
-    if (!box.pbc_z)
-      work.slab.prepare(domain);
-  } else if (!box.pbc_x || !box.pbc_y || !box.pbc_z) {
-    PRINT_INPUT_ERROR("Cannot use non-periodic boundaries for vdW NEP models.");
-  }
-  NEP_Expanded_Box ebox;
-  if (get_nep_expanded_box(n, model.cutoff(), box, ebox)) {
-    neighbors.invalidate();
-    model.compute_small_box(domain, ebox, work);
-  } else {
-    neighbors.update(n, box, position);
-    model.compute_large_box(domain, candidate_list(neighbors, n), work);
-  }
-}
 
 static __global__ void sum_charge_field(int n, const float* field, double* result)
 {
@@ -195,8 +165,10 @@ public:
       const auto local =
         output ? output->force_domain(p, box, part.stream.get()) : part.force_domain(box);
       model.compute_forces(local, work.ann, work.data);
-      if (work.d3)
-        work.d3->compute_large_box(local);
+      if (d3) {
+        auto& correction = work.d3 ? *work.d3 : *d3;
+        correction.compute_large_box(local);
+      }
     }
   }
 
@@ -206,11 +178,11 @@ private:
     NEP_Charge_Data data;
     GPU_Vector<float> parameters;
     GPU_Vector<double> energy_reference;
-    GPU_Vector<double> sum;
     std::unique_ptr<DFTD3> d3;
   };
   Distributed_PPPM pppm_;
   std::vector<Partition> partitions_;
+  GPU_Vector<double> sums_[MultiGPU::max_partitions];
 
   void initialize(Model& model, MultiGPU& devices, DFTD3* d3)
   {
@@ -247,8 +219,8 @@ private:
         work.ann.q_scaler = work.parameters.data() + work.ann.num_para;
         work.ann.energy_reference = work.energy_reference.data();
       }
-      work.sum.resize(1);
-      if (d3) {
+      sums_[p].resize(1);
+      if (d3 && (p != 0 || device != source)) {
         work.d3 = std::make_unique<DFTD3>();
         work.d3->initialize_partition(*d3);
       }
@@ -260,23 +232,18 @@ private:
     MultiGPU& devices, Auxiliary_Force* output, GPU_Vector<float> NEP_Charge_Data::* member)
   {
     const int count = devices.number_of_partitions();
-    double local[MultiGPU::max_partitions] = {};
     float* field[MultiGPU::max_partitions] = {};
     for (int p = 0; p < count; ++p) {
       const int n = devices.local_atom(p).number_of_atoms;
       if (!n)
         continue;
       gpu_detail::Device_Guard guard(devices.device_id(p));
-      auto& work = partitions_[p];
-      field[p] = (work.data.*member).data();
-      sum_charge_field<<<1, 256, 0, devices.stream(p)>>>(n, field[p], work.sum.data());
+      field[p] = (partitions_[p].data.*member).data();
+      sum_charge_field<<<1, 256, 0, devices.stream(p)>>>(n, field[p], sums_[p].data());
       GPU_CHECK_KERNEL
-      work.sum.copy_to_host_async(local + p, devices.stream(p));
     }
-    devices.synchronize();
-    double total = 0.0;
-    for (int p = 0; p < count; ++p)
-      total += local[p];
+    double total;
+    devices.reduce_sum(sums_, &total, 1);
     const float mean = float(total / devices.number_of_atoms());
     for (int p = 0; p < count; ++p) {
       const int n = devices.local_atom(p).number_of_atoms;

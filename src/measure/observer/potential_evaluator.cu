@@ -55,7 +55,7 @@ std::vector<std::unique_ptr<Potential>> load_observer_potentials(
       PRINT_INPUT_ERROR((tokens[0] + " requires a NEP energy model: " + tokens[i]).c_str());
     }
     potentials.push_back(
-      force.create_auxiliary_nep(model, filename, atom.number_of_atoms, run_input));
+      create_nep(model, filename, atom.number_of_atoms, run_input, force.multigpu()));
   }
   return potentials;
 }

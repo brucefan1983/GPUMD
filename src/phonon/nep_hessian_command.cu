@@ -564,11 +564,10 @@ void NEP_Hessian_Command::compute(
 {
   if (force.get_number_of_potentials() != 1)
     PRINT_INPUT_ERROR("compute_hessian requires exactly one potential.");
-  if (!force.supports_analytic_hessian())
-    PRINT_INPUT_ERROR(
-      "compute_hessian requires an ordinary, temperature-independent single-GPU NEP model.");
   if (run_input.contains("dftd3"))
     PRINT_INPUT_ERROR("compute_hessian does not support the DFT-D3 dispersion correction.");
+  if (!force.is_short_range_nep())
+    PRINT_INPUT_ERROR("compute_hessian requires an ordinary, temperature-independent NEP model.");
   if (potential_filename.empty())
     PRINT_INPUT_ERROR("compute_hessian could not locate the potential file.");
   const int N = atom.number_of_atoms;

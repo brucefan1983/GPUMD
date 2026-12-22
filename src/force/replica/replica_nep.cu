@@ -24,6 +24,8 @@ Major contributors:
 #include "replica_nep.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <algorithm>
+#include <cmath>
 #include <fstream>
 
 NEP_Replica::NEP_Replica(const char* file_potential, const int atom_capacity, const bool verbose)

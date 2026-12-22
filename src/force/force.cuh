@@ -51,11 +51,6 @@ public:
   MultiGPU* multigpu() const { return multigpu_; }
 
   Auxiliary_Force& compute_auxiliary_nep(Potential& potential, Box& box, float temperature);
-  std::unique_ptr<Potential> create_auxiliary_nep(
-    const std::string& model,
-    const std::string& filename,
-    int number_of_atoms,
-    const RunInput& run_input);
 
   void parse_potential(
     const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input);
@@ -87,19 +82,12 @@ public:
   void wpe_process_command(const std::vector<std::string>& tokens, int current_number_of_atoms);
 #endif
 
-  bool supports_analytic_hessian() const
-  {
-    return potentials_.size() == 1 && single_gpu_nep_ &&
-           !potentials_.front()->is_temperature_dependent();
-  }
   void set_temperature_range(
     const double temperature1, const double temperature2, const int number_of_steps);
   void advance_temperature();
   double get_temperature() const { return temperature_; }
   int get_number_of_potentials() const;
-#ifndef GPUMD_WPE_ENABLED
   bool is_short_range_nep() const { return is_short_range_nep_; }
-#endif
   Potential& get_potential(const int index);
 
 private:
@@ -137,7 +125,6 @@ private:
   Molecular* molecular_ = nullptr;
   ReaxFF* reaxff_ = nullptr;
   bool has_non_nep_ = false;
-  bool single_gpu_nep_ = false;
   bool is_short_range_nep_ = false;
 
   int get_number_of_types(FILE* fid_potential);

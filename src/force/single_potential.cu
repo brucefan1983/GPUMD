@@ -53,20 +53,26 @@ std::string read_nep_model_if_present(const std::string& filename, const Atom& a
   return model;
 }
 
-std::unique_ptr<Potential> create_single_gpu_nep(
+std::unique_ptr<Potential> create_nep(
   const std::string& model,
   const std::string& filename,
   const int number_of_atoms,
-  const RunInput& run_input)
+  const RunInput& run_input,
+  MultiGPU* devices)
 {
   if (model == "nep" || model == "nep_temperature") {
+    if (devices) {
+      gpu_detail::Device_Guard guard(devices->device_id(0));
+      return std::make_unique<NEP>(NEP_Model::read(filename.c_str()), *devices, run_input);
+    }
     return std::make_unique<NEP>(filename.c_str(), number_of_atoms, run_input);
   }
+  const int capacity = devices ? 1 : number_of_atoms;
   if (model == "qnep1" || model == "qnep2" || model == "qnep3") {
-    return std::make_unique<NEP_Charge>(filename.c_str(), number_of_atoms, run_input);
+    return std::make_unique<NEP_Charge>(filename.c_str(), capacity, run_input);
   }
   if (model == "nep_vdw" || model == "qnep3_vdw") {
-    return std::make_unique<NEP_Charge_VDW>(filename.c_str(), number_of_atoms, run_input);
+    return std::make_unique<NEP_Charge_VDW>(filename.c_str(), capacity, run_input);
   }
   PRINT_INPUT_ERROR("illegal potential model.\n");
 }

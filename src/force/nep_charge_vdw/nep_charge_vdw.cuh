@@ -78,7 +78,8 @@ public:
     float c6_ref_sqrt[NUM_ELEMENTS]; // reference amplitudes for the vdW ANN output
   };
 
-  struct Workspace : Charge_Workspace<PPPM_VDW> {
+  struct Workspace : Charge_Workspace {
+    PPPM_VDW pppm;
     Ewald dispersion{Ewald::Channel::Dispersion};
   };
 
@@ -131,9 +132,9 @@ public:
     const std::vector<Group>&,
     const float) override;
 
-  GPU_Vector<float>& get_charge_reference();
+  GPU_Vector<float>& get_charge_reference() override;
 
-  GPU_Vector<float>& get_bec_reference();
+  GPU_Vector<float>& get_bec_reference() override;
 
 private:
   NEP_Charge_VDW_Model model_;

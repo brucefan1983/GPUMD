@@ -75,14 +75,12 @@ def test_spin_nep_reference(tmp_path, gpumd_command, model_name, geometry):
 def test_spin_free_boundaries(tmp_path, monkeypatch, pbc, width):
     model = (FIXTURE / "c3l2s2_fege.nep").read_text()
     lengths = np.array([96, width, 20])
-    # Pairs straddle the x partition and sit on opposite z faces (18 A apart, 2 A via PBC).
     case = dict(types=["Fe"] * 4, positions=[[47, 1, 1], [49, 2, 1],
                                              [47, 1, 19], [49, 2, 19]],
                 spins=[[1, .2, 0], [.4, -.3, .7], [-.2, .8, .5], [.6, .1, -.4]],
                 cell=np.diag(lengths).ravel(), pbc=pbc)
     got = run_case(tmp_path, "free", case, model)
 
-    # Use a single GPU for both controls even when the open cell runs on multiple GPUs.
     devices = os.environ.get("CUDA_VISIBLE_DEVICES", "0").split(",")
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", devices[0])
     case["pbc"] = "T T T"

@@ -27,7 +27,7 @@ class NEP : public Potential
 {
 public:
   NEP(const char* file_potential, const int num_atoms, const RunInput& run_input);
-  NEP(const char* file_potential, const MultiGPU& multigpu, const RunInput& run_input);
+  NEP(const NEP_Model_File& file, const MultiGPU& devices, const RunInput& run_input);
   double partition_cutoff() const override;
   void compute_partitions(MultiGPU& devices, Box& box, float temperature, Auxiliary_Force* output);
   virtual ~NEP(void);
@@ -42,23 +42,24 @@ public:
     const std::vector<Group>&,
     const float temperature) override;
 
-  bool is_temperature_dependent() const override
-  {
-    return instances_[0].model->paramb.model_type == 3;
-  }
+  bool is_temperature_dependent() const override { return model_.paramb.model_type == 3; }
 
 private:
-  struct Instance {
-    std::shared_ptr<const NEP_Model> model;
-    NEP_Workspace workspace;
-  };
-
-  std::vector<Instance> instances_;
-  std::unique_ptr<DFTD3[]> dftd3_;
+  const NEP_Model model_;
+  NEP_Workspace workspace_;
+  DFTD3 dftd3_;
+  bool has_dftd3_ = false;
   NeighborManager neighbor_manager_;
   std::vector<int> cpu_NN_radial_;
   std::vector<int> cpu_NN_angular_;
 
+  struct Partition {
+    std::unique_ptr<NEP_Model> model;
+    NEP_Workspace workspace;
+    std::unique_ptr<DFTD3> dftd3;
+  };
+  std::vector<Partition> partitions_;
+
   void report_neighbors(bool small_box, int n);
-  void initialize_dftd3(const RunInput& run_input, int num_partitions);
+  void initialize_dftd3(const RunInput& run_input);
 };

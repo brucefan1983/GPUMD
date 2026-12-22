@@ -24,6 +24,7 @@ Major contributors:
 #include "force/nep/nep_neighbor.cuh"
 #include "force/nep_slab.cuh"
 #include "utilities/common.cuh"
+#include "utilities/error.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <vector>
 
@@ -99,14 +100,7 @@ struct NEP_Charge_Data {
 };
 
 struct Charge_Neighbors {
-  struct Small_Box {
-    GPU_Vector<int> NN_radial;
-    GPU_Vector<int> NL_radial;
-    GPU_Vector<int> NN_angular;
-    GPU_Vector<int> NL_angular;
-    GPU_Vector<float> r12;
-  } small;
-
+  NEP_Small_Box_Data small;
   GPU_Vector<NEP_Neighbor_Error> error;
   std::vector<int> cpu_radial;
   std::vector<int> cpu_angular;
@@ -153,14 +147,7 @@ struct Charge_Neighbors {
       limits.MN_radial = capacity;
       limits.MN_angular = capacity;
     }
-    const size_t plane = get_nep_plane_size(n, limits.MN_radial, limits.MN_angular);
-    if (small.NN_radial.size() != static_cast<size_t>(n) || small.NL_radial.size() != plane) {
-      small.NN_radial.resize(n);
-      small.NL_radial.resize(plane);
-      small.NN_angular.resize(n);
-      small.NL_angular.resize(plane);
-      small.r12.resize(plane * 6);
-    }
+    small.resize(n, limits.MN_radial, limits.MN_angular);
     auto* check = domain.stream ? nullptr : error.data();
     find_nep_neighbors_small_box(limits, domain, ebox, small, check);
     if (check)
@@ -175,11 +162,38 @@ struct Charge_Neighbors {
   }
 };
 
-template <class Mesh>
 struct Charge_Workspace {
   NEP_Charge_Data data;
   Charge_Neighbors neighbors;
   Ewald ewald;
-  Mesh pppm;
   NEP_Slab slab;
 };
+
+template <class Model>
+inline void compute_single_charge(
+  const Model& model,
+  typename Model::Workspace& work,
+  NeighborManager& neighbors,
+  Box& box,
+  const GPU_Vector<double>& position,
+  const Force_Domain& domain,
+  bool has_charge)
+{
+  const int n = domain.num_owned;
+  if (has_charge) {
+    if (!box.pbc_x || !box.pbc_y)
+      PRINT_INPUT_ERROR("qNEP MD supports only pbc=\"T T T\" or pbc=\"T T F\".");
+    if (!box.pbc_z)
+      work.slab.prepare(domain);
+  } else if (!box.pbc_x || !box.pbc_y || !box.pbc_z) {
+    PRINT_INPUT_ERROR("Cannot use non-periodic boundaries for vdW NEP models.");
+  }
+  NEP_Expanded_Box ebox;
+  if (get_nep_expanded_box(n, model.cutoff(), box, ebox)) {
+    neighbors.invalidate();
+    model.compute_small_box(domain, ebox, work);
+  } else {
+    neighbors.update(n, box, position, domain.stream);
+    model.compute_large_box(domain, candidate_list(neighbors, n), work);
+  }
+}

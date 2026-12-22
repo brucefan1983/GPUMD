@@ -888,9 +888,6 @@ static __global__ void find_force_ZBL(
   }
 }
 
-// Remove the r=0 self interaction from the reciprocal-space charge energy.
-// Its force and virial enter through D_real and the descriptor derivatives.
-
 void NEP_Charge_VDW_Model::find_force_kspace(const Force_Domain& domain, Workspace& work) const
 {
   auto& data = work.data;

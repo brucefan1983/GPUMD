@@ -32,8 +32,6 @@ are the same up to floating-point summation order.
 #include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_stream.cuh"
 #include "utilities/gpu_vector.cuh"
-#include <memory>
-#include <string>
 #include <vector>
 
 class NEP_Replica;

@@ -147,7 +147,7 @@ Ensemble_TI_Nep::Ensemble_TI_Nep(
   if (model == "nep_temperature") {
     PRINT_INPUT_ERROR("ensemble ti_nep does not support a temperature-dependent second NEP.");
   }
-  nep2_ = force.create_auxiliary_nep(model, filename, atom.number_of_atoms, run_input);
+  nep2_ = create_nep(model, filename, atom.number_of_atoms, run_input, force.multigpu());
 
   printf(
     "Thermostat: target temperature is %f k, t_period is %f timesteps.\n",

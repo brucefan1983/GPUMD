@@ -26,11 +26,12 @@ class RunInput;
 
 std::string read_nep_model_if_present(const std::string& filename, const Atom& atom);
 
-std::unique_ptr<Potential> create_single_gpu_nep(
+std::unique_ptr<Potential> create_nep(
   const std::string& model,
   const std::string& filename,
   const int number_of_atoms,
-  const RunInput& run_input);
+  const RunInput& run_input,
+  MultiGPU* devices);
 
 void clear_force_properties(
   const int number_of_atoms,

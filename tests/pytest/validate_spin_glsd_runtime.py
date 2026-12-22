@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Full executable GLSD lifecycle and 1/2/4 GPU checks (numpy, allocated GPUs).
+"""Full executable GLSD lifecycle checks with 1/2/4 visible GPUs.
 
 Analytic zero/constant-field, free-diffusion, and deterministic onsite cases
 check the public gpumd path. The bounded tanh ANN is not an equilibrium oracle.
@@ -15,7 +15,7 @@ import shutil
 import subprocess
 import numpy as np
 from spin_analytic_model import REFERENCE_MODEL, analytic_model, structure as small_structure
-from validate_spin_multigpu import frame, structure, write_xyz, sha
+from validate_spin_multigpu import check_partitions, frame, structure, write_xyz, sha
 
 
 # Independent unit conversion in the test: retain GPUMD's established rounded
@@ -41,12 +41,12 @@ def main():
     devices=os.environ.get('CUDA_VISIBLE_DEVICES','0,1,2,3').split(',')
     assert len(devices)>=a.gpus,'not enough allocated GPUs'
     layouts=tuple(g for g in (1, 2, 4) if g<=a.gpus)
-    report={'binary_sha256':sha(a.binary),'model_sha256':sha(a.model),'gpu_layouts':layouts,'cases':{}}
+    report={'binary_sha256':sha(a.binary),'model_sha256':sha(a.model),'visible_gpu_counts':layouts,'cases':{}}
     def record(name,data):
         report['cases'][name]=data
         (a.output/'report.json').write_text(json.dumps(report,indent=2))
         print(name,data,flush=True)
-    pos,spins,cell,vel=structure((24,4,4))
+    pos,spins,cell,vel=structure((48,6,6))
     xyz=a.output/'bcc.xyz';write_xyz(xyz,pos,spins,cell,vel)
     toy=a.output/'onsite.nep';toy.write_text(analytic_model(True))
     zero=a.output/'zero.nep';zero.write_text(analytic_model(False))
@@ -55,7 +55,7 @@ def main():
         shutil.copyfile(model or a.model,case/'nep.txt')
         shutil.copyfile(xyz_in or xyz,case/'model.xyz')
         commands=f'ensemble {ens}\ntime_step {dt}\n'+field
-        (case/'run.in').write_text('potential nep.txt x\n'+commands+
+        (case/'run.in').write_text('potential nep.txt\n'+commands+
             'dump_xyz '+str(steps)+' state.xyz precision double velocity force potential virial spin mforce\n'+
             f'dump_restart {steps}\nrun {steps}\n'+extra)
         env=dict(os.environ,CUDA_VISIBLE_DEVICES=','.join(devices[:g]))
@@ -66,6 +66,7 @@ def main():
             assert "Input Error" in (case/'run.log').read_text(),case
             return case
         assert result.returncode==0,(case,result.returncode,(case/'run.log').read_text())
+        check_partitions(case, g)
         state=frame(case/'state.xyz')
         assert all(np.isfinite(v).all() for v in state.values()),case
         return case,state
@@ -86,10 +87,14 @@ def main():
         assert math.isclose(converted, expected, rel_tol=5e-15, abs_tol=0)
         record('damping-' + name, converted)
     assert difference(frame(a.output/'custom/state.xyz'), frame(a.output/'order/state.xyz'))['spin'] < 1e-12
+
+    def partitioned_structure(spins):
+        return small_structure(spins).replace('Lattice="20 ', 'Lattice="120 ', 1)
+
     masked_model=a.output/'masked.nep'
     masked_model.write_text(analytic_model(False).replace('spin_type Fe Ge', 'spin_type Fe'))
     masked_xyz=a.output/'masked.xyz'
-    masked_lines=small_structure([[1.,0.,0.]]*4).splitlines()
+    masked_lines=partitioned_structure([[1.,0.,0.]]*4).splitlines()
     masked_lines[-1]='Ge '+masked_lines[-1].split(' ',1)[1]
     masked_xyz.write_text('\n'.join(masked_lines)+'\n')
     symbols=[line.split()[0] for line in masked_xyz.read_text().splitlines()[2:]]
@@ -102,7 +107,7 @@ def main():
         assert np.max(np.abs(masked['mforce'][inactive]))==0
         record(f'masked-noise-g{g}', {'inactive_atoms':int(inactive.sum())})
     # Exact zero and constant-field solution through actual Force::compute.
-    small=a.output/'small.xyz';small.write_text(small_structure([[0,0,0]]*4))
+    small=a.output/'small.xyz';small.write_text(partitioned_structure([[0,0,0]]*4))
     for g in layouts:
         _,z=run(f'zero-g{g}',g,f'nve_glsd {damping(2, 3)} gamma 3',100,10,zero,small)
         assert np.max(np.abs(z['spin']))==0
@@ -159,7 +164,6 @@ def main():
     assert errors[0]/errors[1]>3.5 and errors[1]/errors[2]>3,errors
     record('onsite_convergence',{'errors':errors})
     # These fixtures are numerical oracles, not calibrated dynamical models.
-    # Compare decompositions with converged midpoint solves at a short timestep.
     bundled_dt = .01
     # Keep physical bath periods at 10 fs and 100 fs as the timestep changes.
     tperiod, pperiod = 10 / bundled_dt, 100 / bundled_dt

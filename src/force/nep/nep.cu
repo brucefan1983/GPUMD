@@ -53,7 +53,7 @@ const std::string ELEMENTS[NUM_ELEMENTS] = {
   "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg",
   "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu"};
 
-void NEP::initialize_dftd3(const RunInput& run_input, int num_partitions)
+void NEP::initialize_dftd3(const RunInput& run_input)
 {
   for (const auto& line : run_input.lines()) {
     const std::vector<std::string>& tokens = line.tokens;
@@ -65,43 +65,32 @@ void NEP::initialize_dftd3(const RunInput& run_input, int num_partitions)
       std::string xc_functional = tokens[1];
       float rc_potential = get_double_from_token(tokens[2], __FILE__, __LINE__);
       float rc_coordination_number = get_double_from_token(tokens[3], __FILE__, __LINE__);
-      dftd3_ = std::make_unique<DFTD3[]>(num_partitions);
-      dftd3_[0].initialize(
+      has_dftd3_ = true;
+      dftd3_.initialize(
         xc_functional,
         rc_potential,
         rc_coordination_number,
-        instances_[0].model->paramb.num_types,
-        instances_[0].model->zbl.atomic_numbers,
+        model_.paramb.num_types,
+        model_.zbl.atomic_numbers,
         damping);
       break;
     }
   }
 }
 
-NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_input) : instances_(1)
+NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_input)
+  : model_(NEP_Model::read(file_potential), true)
 {
-  auto& instance = instances_.front();
-  instance.model = std::make_shared<NEP_Model>(NEP_Model::read(file_potential), true);
-  rc = instance.model->paramb.rc_radial_max;
-  instance.workspace.reserve(*instance.model, num_atoms);
-  instance.workspace.error.resize(1, {});
-  neighbor_manager_.initialize(rc, num_atoms, instance.model->paramb.MN_radial);
+  rc = model_.paramb.rc_radial_max;
+  workspace_.reserve(model_, num_atoms);
+  workspace_.error.resize(1, {});
+  neighbor_manager_.initialize(rc, num_atoms, model_.paramb.MN_radial);
   cpu_NN_radial_.resize(num_atoms);
   cpu_NN_angular_.resize(num_atoms);
-  initialize_dftd3(run_input, 1);
+  initialize_dftd3(run_input);
 }
 
 NEP::~NEP() = default;
-
-double NEP::partition_cutoff() const
-{
-  if (!dftd3_) {
-    return rc;
-  }
-  const double radial = dftd3_[0].rc_radial;
-  const double coordination = dftd3_[0].rc_angular;
-  return std::max(rc, std::max(radial, 0.5 * radial + coordination));
-}
 
 NEP_Model_File NEP_Model::read(const char* file_potential)
 {
@@ -880,14 +869,7 @@ void NEP_Model::compute_small_box(
     limits.MN_radial = capacity;
     limits.MN_angular = capacity;
   }
-  const size_t plane = get_nep_plane_size(n, limits.MN_radial, limits.MN_angular);
-  if (small.NN_radial.size() != static_cast<size_t>(n) || small.NL_radial.size() != plane) {
-    small.NN_radial.resize(n);
-    small.NL_radial.resize(plane);
-    small.NN_angular.resize(n);
-    small.NL_angular.resize(plane);
-    small.r12.resize(plane * 6);
-  }
+  small.resize(n, limits.MN_radial, limits.MN_angular);
   auto* error = domain.stream ? nullptr : data.error.data();
   find_nep_neighbors_small_box(limits, domain, ebox, small, error);
   if (error)
@@ -991,11 +973,9 @@ void NEP::report_neighbors(bool small_box, int n)
   int& count = counts[is_temperature_dependent()][small_box];
   if (count++ % 1000)
     return;
-  auto& instance = instances_.front();
-  auto& data = instance.workspace;
-  const auto& paramb = instance.model->paramb;
-  auto& radial = small_box ? data.small_box.NN_radial : data.NN_radial;
-  auto& angular = small_box ? data.small_box.NN_angular : data.NN_angular;
+  const auto& paramb = model_.paramb;
+  auto& radial = small_box ? workspace_.small_box.NN_radial : workspace_.NN_radial;
+  auto& angular = small_box ? workspace_.small_box.NN_angular : workspace_.NN_angular;
   cpu_NN_radial_.resize(n);
   cpu_NN_angular_.resize(n);
   radial.copy_to_host(cpu_NN_radial_.data(), n);
@@ -1022,8 +1002,6 @@ void NEP::compute(
 {
   if (!N)
     return;
-  auto& instance = instances_.front();
-  const auto& model = *instance.model;
   const auto domain = make_force_domain(
     N,
     N,
@@ -1036,17 +1014,16 @@ void NEP::compute(
     virial_per_atom,
     nullptr);
   NEP_Expanded_Box ebox;
-  const bool small = get_nep_expanded_box(N, model.paramb.rc_radial_max, box, ebox);
+  const bool small = get_nep_expanded_box(N, model_.paramb.rc_radial_max, box, ebox);
   if (small) {
     neighbor_manager_.invalidate();
-    model.compute_small_box(domain, ebox, instance.workspace, temperature);
+    model_.compute_small_box(domain, ebox, workspace_, temperature);
   } else {
     neighbor_manager_.update(N, box, position_per_atom);
-    model.compute_large_box(
-      domain, candidate_list(neighbor_manager_, N), instance.workspace, temperature);
+    model_.compute_large_box(domain, candidate_list(neighbor_manager_, N), workspace_, temperature);
   }
   report_neighbors(small, N);
-  if (dftd3_) {
-    dftd3_[0].compute(domain);
+  if (has_dftd3_) {
+    dftd3_.compute(domain);
   }
 }

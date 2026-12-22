@@ -32,7 +32,7 @@ class Spin_Runtime
 public:
   explicit Spin_Runtime(const RunInput& input);
   std::unique_ptr<Potential>
-  create_potential(const std::vector<std::string>& tokens, int atoms, MultiGPU* devices);
+  create_potential(const std::string& filename, int atoms, MultiGPU* devices);
   void initialize(Atom& atom) const;
   void compute(Potential& potential, Box& box, Atom& atom);
   void compute_partitions(Potential& potential, MultiGPU& devices, Box& box);

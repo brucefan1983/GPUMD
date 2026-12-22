@@ -39,6 +39,8 @@ Major contributors:
 #include "utilities/nep_utilities.cuh"
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
+#include <algorithm>
+#include <climits>
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -158,10 +160,14 @@ void Charge_Neighbors::report(
   if (call % 1000)
     return;
   const int n = domain.num_owned;
-  if (domain.stream)
+  if (domain.stream) {
+    radial.copy_to_host_async(cpu_radial.data(), n, domain.stream);
+    angular.copy_to_host_async(cpu_angular.data(), n, domain.stream);
     CHECK(gpuStreamSynchronize(domain.stream));
-  radial.copy_to_host(cpu_radial.data(), n);
-  angular.copy_to_host(cpu_angular.data(), n);
+  } else {
+    radial.copy_to_host(cpu_radial.data(), n);
+    angular.copy_to_host(cpu_angular.data(), n);
+  }
   static std::mutex mutex;
   std::lock_guard<std::mutex> lock(mutex);
   std::ofstream output("neighbor.out", std::ios_base::app);
@@ -357,6 +363,10 @@ NEP_Charge_Model::NEP_Charge_Model(
 
 void NEP_Charge_Model::initialize(Workspace& work, int n, gpuStream_t stream, bool verbose) const
 {
+  const size_t max_neighbors = std::max(paramb_.MN_radial, paramb_.MN_angular);
+  if (stream && (n <= 0 || n * max_neighbors > INT_MAX)) {
+    PRINT_INPUT_ERROR("Replica qNEP neighbor lists exceed the supported index range.");
+  }
   if (options_.use_pppm)
     work.pppm.initialize(
       charge_para_.alpha, options_.need_peratom_virial, options_.spacing, verbose);
@@ -1507,10 +1517,7 @@ GPU_Vector<float>& NEP_Charge::get_bec_reference() { return workspace_.data.bec;
 
 double NEP_Charge::partition_cutoff() const
 {
-  if (!has_dftd3_)
-    return rc;
-  const double radial = dftd3_.rc_radial;
-  return std::max(rc, std::max(radial, 0.5 * radial + dftd3_.rc_angular));
+  return has_dftd3_ ? dftd3_.partition_cutoff(rc) : rc;
 }
 
 void NEP_Charge::compute_partitions(

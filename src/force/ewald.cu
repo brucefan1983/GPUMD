@@ -31,17 +31,6 @@ Major contributors:
 #include <limits>
 #include <vector>
 
-Ewald::Ewald(Channel channel) : channel_(channel) {}
-
-Ewald::~Ewald() = default;
-
-void Ewald::initialize(const float alpha_input)
-{
-  alpha_ = alpha_input;
-  alpha_factor_ = 0.25f / (alpha_ * alpha_);
-  num_kpoints_ = -1;
-}
-
 struct EwaldKPoints {
   std::vector<float> x, y, z, g, h;
 };
@@ -443,12 +432,23 @@ struct Ewald::Workspace {
   }
 };
 
+Ewald::Ewald(Channel channel) : channel_(channel) {}
+
+Ewald::~Ewald() = default;
+
+void Ewald::initialize(const float alpha_input)
+{
+  alpha_ = alpha_input;
+  alpha_factor_ = 0.25f / (alpha_ * alpha_);
+  num_kpoints_ = -1;
+}
+
 void Ewald::find_k_and_G(const double* box, MultiGPU* devices, gpuStream_t stream)
 {
   const int count = devices ? devices->number_of_partitions() : 1;
   if (partitions_ != count) {
     partitions_ = count;
-    work_.reset(new Workspace[count]);
+    work_ = std::make_unique<Workspace[]>(count);
   } else if (num_kpoints_ >= 0 && std::equal(box, box + 9, kpoint_box_)) {
     return;
   }
@@ -464,7 +464,7 @@ void Ewald::find_k_and_G(const double* box, MultiGPU* devices, gpuStream_t strea
   if (devices) {
     for (int p = 0; p < count; ++p)
       devices->partition(p).stream.synchronize();
-  } else if (stream) {
+  } else if (stream && num_kpoints_) {
     CHECK(gpuStreamSynchronize(stream));
   }
   std::copy(box, box + 9, kpoint_box_);

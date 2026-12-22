@@ -42,7 +42,6 @@ Major contributors:
 #include "force/lj/lj.cuh"
 #include "force/meam/meam.cuh"
 #include "force/molecular/molecular.cuh"
-#include "force/nep/nep.cuh"
 #include "force/reaxff/reaxff.cuh"
 #include "force/sw/sw.cuh"
 #include "force/tersoff/tersoff1988.cuh"
@@ -56,7 +55,6 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
-#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -70,17 +68,17 @@ std::unique_ptr<Potential> Force::create_nep_potential(
   const int number_of_atoms,
   const RunInput& run_input)
 {
+  if (tokens.size() != 2) {
+    PRINT_INPUT_ERROR("NEP potentials expect a filename and an optional partition direction.");
+  }
   if (model == "nep_spin") {
     if (!potentials_.empty()) {
       PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
     }
     spin_runtime_.reset(new Spin_Runtime(run_input));
-    return spin_runtime_->create_potential(tokens, number_of_atoms, multigpu_);
+    return spin_runtime_->create_potential(tokens[1], number_of_atoms, multigpu_);
   }
-  if (model == "nep" || model == "nep_temperature") {
-    single_gpu_nep_ = true;
-  }
-  return create_single_gpu_nep(model, tokens[1], number_of_atoms, run_input);
+  return create_nep(model, tokens[1], number_of_atoms, run_input, multigpu_);
 }
 
 std::unique_ptr<Potential> Force::create_non_nep_potential(
@@ -188,17 +186,6 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
   return potential;
 }
 
-std::unique_ptr<Potential> Force::create_auxiliary_nep(
-  const std::string& model,
-  const std::string& filename,
-  int number_of_atoms,
-  const RunInput& run_input)
-{
-  if (multigpu_ && (model == "nep" || model == "nep_temperature"))
-    return std::make_unique<NEP>(filename.c_str(), *multigpu_, run_input);
-  return create_single_gpu_nep(model, filename, multigpu_ ? 1 : number_of_atoms, run_input);
-}
-
 void Force::parse_potential(
   const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input)
 {
@@ -231,9 +218,7 @@ void Force::parse_potential(
   std::unique_ptr<Potential> potential;
   if (multigpu_ && multigpu_->initialized())
     PRINT_INPUT_ERROR("All potentials must be specified before multi-GPU initialization.");
-  if (multigpu_ && is_nep && model != "nep_spin") {
-    potential = create_auxiliary_nep(model, tokens[1], atom.number_of_atoms, run_input);
-  } else if (is_nep) {
+  if (is_nep) {
     potential = create_nep_potential(tokens, model, atom.number_of_atoms, run_input);
   } else {
     if (run_input.contains("dftd3")) {
@@ -275,8 +260,8 @@ void Force::parse_potential(
     fclose(fid_potential);
   }
 
-  const bool dftd3 = run_input.contains("dftd3");
-  is_short_range_nep_ = (potentials_.empty() || is_short_range_nep_) && model == "nep" && !dftd3;
+  is_short_range_nep_ =
+    (potentials_.empty() || is_short_range_nep_) && model == "nep" && !run_input.contains("dftd3");
   potentials_.push_back(std::move(potential));
   if (spin_runtime_ && potentials_.size() != 1) {
     PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");

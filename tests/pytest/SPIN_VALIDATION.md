@@ -106,7 +106,8 @@ python3 tests/pytest/validate_spin_mforce_split.py --devices 1 2 4 \
 
 The runtime comparison covers fixed-spin energies, forces, magnetic forces,
 and virials for different geometries, cutoffs, partition directions, fields,
-energy references, and motion across partitions. It rejects nonfinite results
+energy references, and motion across partitions. The small box runs on one GPU.
+The comparison rejects nonfinite results
 and uses componentwise tolerances. Add `--reference /path/to/reference/gpumd`
 to compare against a separately built reference on one GPU; otherwise, the
 candidate executable supplies the one-GPU reference.

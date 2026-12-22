@@ -10,31 +10,27 @@
 #include "multigpu/multigpu.cuh"
 #include "utilities/error.cuh"
 
-NEP::NEP(const char* file_potential, const MultiGPU& devices, const RunInput& run_input)
-  : instances_(devices.number_of_partitions())
+NEP::NEP(const NEP_Model_File& file, const MultiGPU& devices, const RunInput& run_input)
+  : model_(file, true), partitions_(devices.number_of_partitions())
 {
-  const auto file = NEP_Model::read(file_potential);
-  for (int p = 0; p < devices.number_of_partitions(); ++p) {
+  rc = model_.paramb.rc_radial_max;
+  initialize_dftd3(run_input);
+  CHECK(gpuStreamSynchronize(nullptr));
+  for (int p = 1; p < devices.number_of_partitions(); ++p) {
     const int device = devices.device_id(p);
     gpu_detail::Device_Guard guard(device);
-    auto& model = instances_[p].model;
-    for (int prior = 0; prior < p; ++prior) {
-      if (devices.device_id(prior) == device) {
-        model = instances_[prior].model;
-        break;
-      }
-    }
-    if (!model)
-      model = std::make_shared<NEP_Model>(file, p == 0);
-    if (p == 0) {
-      rc = model->paramb.rc_radial_max;
-      initialize_dftd3(run_input, devices.number_of_partitions());
-    } else if (dftd3_) {
-      dftd3_[p].initialize_partition(dftd3_[0]);
+    auto& local = partitions_[p];
+    if (device != devices.device_id(0))
+      local.model = std::make_unique<NEP_Model>(file, false);
+    if (has_dftd3_) {
+      local.dftd3 = std::make_unique<DFTD3>();
+      local.dftd3->initialize_partition(dftd3_);
     }
     CHECK(gpuStreamSynchronize(nullptr));
   }
 }
+
+double NEP::partition_cutoff() const { return has_dftd3_ ? dftd3_.partition_cutoff(rc) : rc; }
 
 void NEP::compute_partitions(
   MultiGPU& devices, Box& box, float temperature, Auxiliary_Force* output)
@@ -45,16 +41,18 @@ void NEP::compute_partitions(
     if (!atom.number_of_atoms)
       continue;
     gpu_detail::Device_Guard guard(part.device_id);
-    auto& instance = instances_[p];
+    auto& local = partitions_[p];
+    const auto& model = local.model ? *local.model : model_;
     const auto domain =
       output ? output->force_domain(p, box, devices.stream(p)) : part.force_domain(box);
-    instance.model->compute_large_box(
+    model.compute_large_box(
       domain,
       candidate_list(part.neighbor_manager, part.num_centers),
-      instance.workspace,
+      local.workspace,
       temperature);
-    if (dftd3_) {
-      dftd3_[p].compute_large_box(domain);
+    if (has_dftd3_) {
+      auto& d3 = p ? *local.dftd3 : dftd3_;
+      d3.compute_large_box(domain);
     }
   }
 }
