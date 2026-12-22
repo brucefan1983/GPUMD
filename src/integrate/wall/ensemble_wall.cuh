@@ -15,18 +15,12 @@
 
 #pragma once
 #include "integrate/ensemble.cuh"
-#include "model/box.cuh"
-#include "utilities/common.cuh"
-#include "utilities/error.cuh"
-#include "utilities/read_file.cuh"
-#include <math.h>
 #include <string>
-#include <vector>
 
-class Ensemble_wall_mirror : public Ensemble
+class Ensemble_Wall : public Ensemble
 {
 public:
-  Ensemble_wall_mirror(const std::vector<std::string>& tokens);
+  Ensemble_Wall(EnsembleType wall_type, const std::vector<std::string>& tokens);
 
   void initialize_before_first_step(
     const double time_step,
@@ -55,13 +49,12 @@ public:
     GPU_Vector<double>& thermo,
     Force& force) override;
 
-  void init(Box& box, Atom& atom);
+private:
   void propagate(bool first_step, double time_step, Atom& atom);
 
-protected:
-  double mirror_pos_left_;
-  double vp_;
-  std::vector<double> thermo_cpu_;
-  Ensemble_Atom_State<unsigned char> gpu_right_wall_list_;
   double thickness_ = 20;
+  double vp_ = 0.0;
+  double k_ = 10;
+  double wall_pos_left_ = 0.0;
+  Atom_State<signed char> wall_;
 };

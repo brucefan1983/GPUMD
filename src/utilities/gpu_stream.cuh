@@ -33,6 +33,12 @@ public:
     }
   }
 
+  Device_Guard(Device_Guard&& other) noexcept
+    : previous_device_(other.previous_device_), restore_(other.restore_)
+  {
+    other.restore_ = false;
+  }
+
   ~Device_Guard()
   {
     if (restore_)
@@ -43,7 +49,7 @@ public:
   Device_Guard& operator=(const Device_Guard&) = delete;
 
 private:
-  int previous_device_;
+  int previous_device_ = 0;
   bool restore_;
 };
 } // namespace gpu_detail

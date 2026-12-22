@@ -23,52 +23,34 @@ Major contributors:
 #include "force/force.cuh"
 #include "minimizer_sd.cuh"
 #include "model/atom.cuh"
-#include "multigpu/multigpu.cuh"
+#include "multigpu/atom_state.cuh"
+#include "multigpu/local_atoms.cuh"
 #include "utilities/gpu_macro.cuh"
-
-#define MIN_POSITION_STEP 1e-8
-
-const double decreasing_factor = 0.2;
-const double increasing_factor = 1.2;
+#include <cmath>
 
 namespace
 {
+constexpr double decreasing_factor = 0.2;
+constexpr double increasing_factor = 1.2;
+constexpr double min_position_step = 1e-8;
 
 __global__ void update_positions(
-  const int size,
-  const double position_step,
-  const double* force_per_atom,
-  const double* position_per_atom,
-  double* position_per_atom_temp)
-{
-  const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < size) {
-    const double position_change = force_per_atom[n] * position_step;
-    position_per_atom_temp[n] = position_per_atom[n] + position_change;
-  }
-}
-
-__global__ void update_positions_with_fixed_group(
-  const int size,
-  const int num_atoms,
+  const int n,
   const int fixed_group,
   const int* group_id,
   const double position_step,
-  const double* force_per_atom,
-  const double* position_per_atom,
-  double* position_per_atom_temp)
+  const double* force,
+  const double* position,
+  double* trial)
 {
-  const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < size) {
-    double position_change = 0.0;
-    if (group_id[n % num_atoms] != fixed_group) {
-      position_change = force_per_atom[n] * position_step;
-    }
-    position_per_atom_temp[n] = position_per_atom[n] + position_change;
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < 3 * n) {
+    const double change =
+      group_id && group_id[i % n] == fixed_group ? 0.0 : force[i] * position_step;
+    trial[i] = position[i] + change;
   }
 }
-
-} // namespace
+}
 
 void Minimizer_SD::compute(
   Force& force,
@@ -77,114 +59,97 @@ void Minimizer_SD::compute(
   GPU_Vector<double>& position_per_atom,
   std::vector<Group>& group)
 {
-  auto* multigpu = force.multigpu();
-  std::vector<double> position;
-  std::vector<int> image;
-  if (multigpu) {
-    evaluate(force, box, atom, position_per_atom, group);
-  } else {
-    position_per_atom_temp_.resize(static_cast<size_t>(number_of_atoms_) * 3);
-    force_per_atom_temp_.resize(static_cast<size_t>(number_of_atoms_) * 3);
-    potential_per_atom_temp_.resize(number_of_atoms_);
-    force.compute(
-      atom.number_of_atoms,
-      box,
-      position_per_atom,
-      atom.type,
-      group,
-      atom.potential_per_atom,
-      atom.force_per_atom,
-      atom.virial_per_atom);
+  auto* multi = force.multigpu();
+  initialize_reduction(multi, 2);
+  auto current = evaluate(force, box, atom, position_per_atom, group);
+  Atom trial;
+  Atom_State<double, true> saved;
+  Atom_State<int, true> images;
+  if (!multi) {
+    trial.number_of_atoms = number_of_atoms_;
+    trial.position_per_atom.resize(static_cast<size_t>(number_of_atoms_) * 3);
+    trial.force_per_atom.resize(static_cast<size_t>(number_of_atoms_) * 3);
+    trial.potential_per_atom.resize(number_of_atoms_);
   }
 
   double position_step = 0.1;
-  int base = (number_of_steps_ >= 10) ? (number_of_steps_ / 10) : 1;
-
   printf("\nEnergy minimization started.\n");
-
   for (int step = 0; step < number_of_steps_; ++step) {
-    if (!multigpu)
-      calculate_force_square_max(atom.force_per_atom);
-    const double force_max = sqrt(cpu_force_square_max_[0]);
-
+    const double force_max = current.force_max;
     if (force_max < force_tolerance_) {
       printf("    step %d: f_max = %g eV/A.\n", step, force_max);
       break;
     }
 
-    const int size = number_of_atoms_ * 3;
-
-    if (multigpu) {
-      multigpu->gather(&Atom::position_image, image);
-      position = cpu_position_;
-      const double scale = position_step / force_max;
-      for (int i = 0; i < size; ++i) {
-        if (
-          fixed_group_ < 0 ||
-          group[fixed_grouping_method_].cpu_label[i % number_of_atoms_] != fixed_group_)
-          cpu_position_[i] += scale * cpu_force_[i];
+    if (multi) {
+      saved.initialize(multi, number_of_atoms_, 3);
+      images.initialize(multi, number_of_atoms_, 3);
+    }
+    for (auto local : local_atoms(multi, atom)) {
+      auto& a = local.atom;
+      const int n = a.number_of_atoms;
+      if (!n)
+        continue;
+      if (multi) {
+        a.position_per_atom.copy_to_device_async(saved.data(local.index), local.stream);
+        a.position_image.copy_to_device_async(images.data(local.index), local.stream);
       }
-      multigpu->scatter(&Atom::position_per_atom, cpu_position_);
-      const double energy = cpu_total_potential_[0];
-      evaluate(force, box, atom, position_per_atom, group);
-      if (cpu_total_potential_[0] > energy) {
-        multigpu->scatter(&Atom::position_per_atom, position);
-        multigpu->scatter(&Atom::position_image, image);
-        evaluate(force, box, atom, position_per_atom, group);
-        position_step *= decreasing_factor;
-      } else {
-        position_step *= increasing_factor;
-      }
+      const int* labels =
+        fixed_group_ < 0 ? nullptr : local.groups(group)[fixed_grouping_method_].label.data();
+      update_positions<<<(3 * n - 1) / 128 + 1, 128, 0, local.stream>>>(
+        n,
+        fixed_group_,
+        labels,
+        position_step / force_max,
+        a.force_per_atom.data(),
+        multi ? a.position_per_atom.data() : position_per_atom.data(),
+        multi ? a.position_per_atom.data() : trial.position_per_atom.data());
+      GPU_CHECK_KERNEL
+    }
+    Properties next;
+    if (multi) {
+      next = evaluate(force, box, atom, position_per_atom, group);
     } else {
-      if (fixed_group_ < 0) {
-        update_positions<<<(size - 1) / 128 + 1, 128>>>(
-          size,
-          position_step / force_max,
-          atom.force_per_atom.data(),
-          position_per_atom.data(),
-          position_per_atom_temp_.data());
-      } else {
-        update_positions_with_fixed_group<<<(size - 1) / 128 + 1, 128>>>(
-          size,
-          number_of_atoms_,
-          fixed_group_,
-          group[fixed_grouping_method_].label.data(),
-          position_step / force_max,
-          atom.force_per_atom.data(),
-          position_per_atom.data(),
-          position_per_atom_temp_.data());
-      }
-
       force.compute(
-        atom.number_of_atoms,
+        number_of_atoms_,
         box,
-        position_per_atom_temp_,
+        trial.position_per_atom,
         atom.type,
         group,
-        potential_per_atom_temp_,
-        force_per_atom_temp_,
+        trial.potential_per_atom,
+        trial.force_per_atom,
         atom.virial_per_atom);
-
-      calculate_total_potential(atom.potential_per_atom, true);
-
-      if (cpu_total_potential_[1] > cpu_total_potential_[0]) {
-        position_step *= decreasing_factor;
-      } else {
-        position_per_atom_temp_.copy_to_device(position_per_atom.data());
-        force_per_atom_temp_.copy_to_device(atom.force_per_atom.data());
-        potential_per_atom_temp_.copy_to_device(atom.potential_per_atom.data());
-        cpu_total_potential_[0] = cpu_total_potential_[1];
-        position_step *= increasing_factor;
-      }
+      next = measure(trial);
     }
 
-    const double total_potential_smaller = cpu_total_potential_[0];
-
-    if (position_step < MIN_POSITION_STEP) {
+    if (next.energy > current.energy) {
+      if (multi) {
+        saved.update(multi);
+        images.update(multi);
+        for (auto local : local_atoms(multi)) {
+          if (!local.atom.number_of_atoms)
+            continue;
+          local.atom.position_per_atom.copy_from_device_async(
+            saved.data(local.index), local.stream);
+          local.atom.position_image.copy_from_device_async(images.data(local.index), local.stream);
+        }
+        current = evaluate(force, box, atom, position_per_atom, group);
+      }
+      position_step *= decreasing_factor;
+    } else {
+      if (!multi) {
+        trial.position_per_atom.copy_to_device(position_per_atom.data());
+        trial.force_per_atom.copy_to_device(atom.force_per_atom.data());
+        trial.potential_per_atom.copy_to_device(atom.potential_per_atom.data());
+      }
+      current = next;
+      position_step *= increasing_factor;
+    }
+    if (position_step < min_position_step) {
       printf(
         "    step %d: total_potential = %.10f eV, f_max = %.10f eV/A.\n",
         step + 1,
-        total_potential_smaller,
+        current.energy,
         force_max);
       printf("    Position step is 0, SD minimizer can't find a better solution\n");
       break;
@@ -192,15 +157,13 @@ void Minimizer_SD::compute(
 
     if (step == 0) {
       printf(
-        "    step 0: total_potential = %.10f eV, f_max = %.10f eV/A.\n",
-        total_potential_smaller,
-        force_max);
+        "    step 0: total_potential = %.10f eV, f_max = %.10f eV/A.\n", current.energy, force_max);
     }
-    if ((step + 1) % base == 0) {
+    if ((step + 1) % output_interval() == 0) {
       printf(
         "    step %d: total_potential = %.10f eV, f_max = %.10f eV/A.\n",
         step + 1,
-        total_potential_smaller,
+        current.energy,
         force_max);
     }
   }

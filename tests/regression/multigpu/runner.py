@@ -8,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 
 import checks
 from checks import CheckError, exact, require_metrics
@@ -130,6 +131,14 @@ def run_process(binary, directory, env, timeout, log):
             raise
 
 
+def cuda_startup_error(status, text):
+    return (status > 0 and 'GPU information:' in text and 'number of GPUs =' not in text
+            and text.count('CUDA Error:') == 1 and 'Started running GPUMD.' not in text
+            and re.search(r'CUDA Error:\s*File:\s*(?:\S*/)?utilities/main_common\.cu\s+'
+                          r'Line:\s*50\s+Error code:\s*1\s+Error text:\s*invalid argument\s*(?:\n|$)', text)
+            is not None)
+
+
 class Runner:
     def __init__(self, root, args, targets, report):
         self.repo = REPO
@@ -177,8 +186,15 @@ class Runner:
         stage(case.files, directory)
         for i in range(case.spec.get('executions', 1)):
             path = directory / ('run.log' if not i else f'run-{i+1}.log')
-            status = run_process(binary, directory, env, self.args.timeout, path)
-            log = path.read_text(errors='replace')
+            for attempt, delay in enumerate((2, 5, 0), 1):
+                status = run_process(binary, directory, env, self.args.timeout, path)
+                log = path.read_text(errors='replace')
+                if not delay or self.args.backend != 'cuda' or not cuda_startup_error(status, log):
+                    break
+                saved = path.rename(path.with_name(f'{path.stem}-startup-{attempt}.log'))
+                self.report.setdefault('startup_failures', []).append(str(saved))
+                print(f'CUDA startup failed. Saved {saved}. Retrying in {delay}s.')
+                time.sleep(delay)
             try:
                 info = validate_log(case, kind, p, status, log, self.args.backend)
             except CheckError as error:

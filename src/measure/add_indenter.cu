@@ -418,15 +418,9 @@ void Add_Indenter::apply_force(
     }
   }
   const bool sample = step > 0 && step % sample_interval_ == 0;
-  if (multigpu_) {
-    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-      auto& part = multigpu_->partition(p);
-      gpu_detail::Device_Guard guard(part.device_id);
-      apply_local(part.group, part.atom, box, center, sample, work_[p], part.stream.get());
-    }
-  } else {
-    apply_local(group, atom, box, center, sample, work_[0], nullptr);
-  }
+  for (auto local : local_atoms(multigpu_, atom))
+    apply_local(
+      local.groups(group), local.atom, box, center, sample, work_[local.index], local.stream);
   if (!sample) {
     return;
   }

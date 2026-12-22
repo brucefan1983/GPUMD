@@ -32,9 +32,8 @@ public:
   double temperature = 0.0;
 
 protected:
-  using Local = Ensemble::Local;
   Spin_Integrator(MultiGPU* multigpu, Atom& atom, bool inertial);
   MultiGPU* multigpu_;
   int partition_count() const { return multigpu_ ? multigpu_->number_of_partitions() : 1; }
-  Ensemble_Atom_State<double, true> initial_;
+  Atom_State<double, true> initial_;
 };

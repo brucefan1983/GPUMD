@@ -19,7 +19,8 @@ Spin ensemble implementation.
 
 #pragma once
 #include "force/nep_spin/nep_spin.cuh"
-#include "integrate/ensemble_lan.cuh"
+#include "integrate/ensemble.cuh"
+#include "integrate/langevin_state.cuh"
 #include "model/box.cuh"
 #include <memory>
 #include <string>
@@ -66,13 +67,13 @@ private:
   int spin_glsd_midpoint_max_iter_ = 4;
   bool use_spin_tspin_ = false, use_spin_sib_ = false, use_spin_glsd_ = false,
        spin_lattice_enabled_ = true;
-  Ensemble_Atom_State<double, true> modifiers_;
+  Atom_State<double, true> modifiers_;
   void prepare_pressure_virial(Atom& atom);
   void find_spin_thermo(
     const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo);
   Box start_box_;
-  Ensemble_Atom_State<double, true> start_position_, endpoint_position_;
-  Ensemble_Atom_State<int, true> endpoint_images_;
+  Atom_State<double, true> start_position_, endpoint_position_;
+  Atom_State<int, true> endpoint_images_;
   void evaluate(Force& force, Box& box, Atom& atom, const std::vector<Group>& group);
   void
   refresh_endpoint(double, Force&, Box&, Atom&, const std::vector<Group>&, GPU_Vector<double>&);

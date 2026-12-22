@@ -38,7 +38,7 @@ public:
 private:
   void execute_run_in(const RunInput& run_input);
   void perform_a_run(const int number_of_steps);
-  void compute_force();
+  void compute_force(bool partition_streams = false);
   void parse_one_keyword(const std::vector<std::string>& tokens, const RunInput& run_input);
 
   void parse_velocity(const std::vector<std::string>& tokens);

@@ -620,6 +620,213 @@ void MultiGPU::update_metadata(const bool* changed)
   }
 }
 
+std::shared_ptr<MultiGPU::Atom_Layout> MultiGPU::atom_layout(int label, int method)
+{
+  for (const auto& layout : layouts_)
+    if (layout->label == label && layout->method == method)
+      return layout;
+  auto layout = std::make_shared<Atom_Layout>();
+  layout->generation = atom_generation_;
+  layout->label = label;
+  layout->method = method;
+  layout->ids.resize(number_of_partitions_);
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    const auto& part = partitions_[p];
+    auto& ids = layout->ids[p];
+    if (label < 0) {
+      ids = part.cpu_global_id;
+    } else {
+      const auto& g = part.group[method];
+      ids.resize(g.cpu_size[label]);
+      for (int i = 0; i < g.cpu_size[label]; ++i)
+        ids[i] = part.cpu_global_id[g.cpu_contents[g.cpu_size_sum[label] + i]];
+    }
+  }
+  layouts_.push_back(layout);
+  return layout;
+}
+
+const MultiGPU::State_Route* MultiGPU::state_routes(const Atom_Layout& old, const Atom_Layout& next)
+{
+  if (old.label < 0 && old.generation + 1 == next.generation)
+    return migration_;
+  if (
+    remap_valid_ && remap_generation_ == old.generation && remap_label_ == old.label &&
+    remap_method_ == old.method)
+    return remap_;
+
+  const int count = number_of_partitions_;
+  std::vector<int> owner(number_of_atoms(), -1), index(number_of_atoms());
+  std::vector<int> send[max_partitions], receive[max_partitions];
+  for (int p = 0; p < count; ++p) {
+    auto& route = remap_[p];
+    route.active = old.ids[p] != next.ids[p];
+    if (!route.active)
+      continue;
+    send[p].reserve(old.ids[p].size());
+    receive[p].resize(next.ids[p].size());
+    for (size_t i = 0; i < old.ids[p].size(); ++i) {
+      const int id = old.ids[p][i];
+      owner[id] = p;
+      index[id] = i;
+    }
+  }
+  for (int p = 0; p < count; ++p) {
+    if (remap_[p].active) {
+      int offsets[max_partitions] = {};
+      for (int id : next.ids[p]) {
+        if (owner[id] < 0)
+          PRINT_INPUT_ERROR("Per-atom state lost an atom during migration.");
+        ++offsets[owner[id]];
+      }
+      int start = 0;
+      for (int q = 0; q < count; ++q) {
+        const int size = offsets[q];
+        offsets[q] = start;
+        start += size;
+      }
+      for (size_t i = 0; i < next.ids[p].size(); ++i) {
+        const int id = next.ids[p][i];
+        const int q = owner[id];
+        send[q].push_back(index[id]);
+        receive[p][i] = offsets[q]++;
+      }
+    }
+    for (int q = 0; q < count; ++q)
+      remap_[q].starts[p + 1] = send[q].size();
+  }
+  for (int p = 0; p < count; ++p) {
+    auto& route = remap_[p];
+    if (!route.active)
+      continue;
+    if (send[p].size() != old.ids[p].size())
+      PRINT_INPUT_ERROR("Inconsistent state transfer size.");
+    gpu_detail::Device_Guard guard(device_id(p));
+    route.pack.resize_reuse(send[p].size());
+    route.unpack.resize_reuse(receive[p].size());
+    route.pack.copy_from_host_async(send[p].data(), stream(p));
+    route.unpack.copy_from_host_async(receive[p].data(), stream(p));
+    partitions_[p].stream.synchronize();
+  }
+  remap_generation_ = old.generation;
+  remap_label_ = old.label;
+  remap_method_ = old.method;
+  remap_valid_ = true;
+  return remap_;
+}
+
+template <bool pack, typename T>
+static __global__ void
+reorder_state(size_t n, size_t width, size_t planes, const int* order, const T* source, T* dest)
+{
+  const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i >= n * width)
+    return;
+  const size_t atom = i / width;
+  const size_t component = i % width;
+  const size_t other = order ? order[atom] : atom;
+  const size_t local = (pack ? other : atom);
+  const size_t field = planes == 1 ? local * width + component : component * n + local;
+  const size_t packet = (pack ? atom : other) * width + component;
+  dest[pack ? packet : field] = source[pack ? field : packet];
+}
+
+template <bool pack>
+static void reorder_state(
+  size_t n,
+  size_t bytes,
+  size_t planes,
+  const int* order,
+  const void* src,
+  void* dst,
+  gpuStream_t stream)
+{
+  const size_t unit = bytes / planes;
+  if (unit % 8 == 0) {
+    const size_t width = bytes / 8;
+    reorder_state<pack><<<(n * width + 255) / 256, 256, 0, stream>>>(
+      n,
+      width,
+      planes,
+      order,
+      static_cast<const unsigned long long*>(src),
+      static_cast<unsigned long long*>(dst));
+  } else if (unit % 4 == 0) {
+    const size_t width = bytes / 4;
+    reorder_state<pack><<<(n * width + 255) / 256, 256, 0, stream>>>(
+      n,
+      width,
+      planes,
+      order,
+      static_cast<const unsigned int*>(src),
+      static_cast<unsigned int*>(dst));
+  } else {
+    reorder_state<pack><<<(n * bytes + 255) / 256, 256, 0, stream>>>(
+      n,
+      bytes,
+      planes,
+      order,
+      static_cast<const unsigned char*>(src),
+      static_cast<unsigned char*>(dst));
+  }
+  GPU_CHECK_KERNEL
+}
+
+void MultiGPU::pack_state(
+  int p,
+  const State_Route& route,
+  size_t n,
+  size_t next,
+  size_t bytes,
+  size_t planes,
+  const void* field)
+{
+  gpu_detail::Device_Guard guard(device_id(p));
+  auto& send = state_send_[p];
+  send.resize_reuse(n * bytes);
+  state_receive_[p].resize_reuse(next * bytes);
+  if (n)
+    reorder_state<true>(n, bytes, planes, route.pack.data(), field, send.data(), stream(p));
+}
+
+void MultiGPU::transfer_state(const State_Route* route, size_t bytes)
+{
+  const int count = number_of_partitions_;
+  for (int p = 0; p < count; ++p)
+    if (route[p].active)
+      partitions_[p].stream.synchronize();
+  for (int p = 0; p < count; ++p) {
+    if (!route[p].active)
+      continue;
+    auto& dst = state_receive_[p];
+    const size_t sent = route[p].starts[count] * bytes;
+    size_t offset = state_send_[p].size() - sent;
+    if (offset)
+      transfer(p, p, state_send_[p].data() + sent, dst.data(), offset);
+    for (int q = 0; q < count; ++q) {
+      const auto& src = route[q];
+      const size_t size = (src.starts[p + 1] - src.starts[p]) * bytes;
+      if (src.active && size) {
+        transfer(q, p, state_send_[q].data() + src.starts[p] * bytes, dst.data() + offset, size);
+        offset += size;
+      }
+    }
+    if (offset != dst.size())
+      PRINT_INPUT_ERROR("Invalid migration of per-atom state.");
+  }
+  for (int p = 0; p < count; ++p)
+    if (route[p].active)
+      partitions_[p].stream.synchronize();
+}
+
+void MultiGPU::unpack_state(
+  int p, const State_Route& route, size_t n, size_t bytes, size_t planes, void* field)
+{
+  if (n)
+    reorder_state<false>(
+      n, bytes, planes, route.unpack.data(), state_receive_[p].data(), field, stream(p));
+}
+
 void MultiGPU::migrate(Box& box)
 {
   const int count = number_of_partitions_;
@@ -681,6 +888,24 @@ void MultiGPU::migrate(Box& box)
   }
   synchronize();
   update_metadata(changed);
+  bool keep_order = false;
+  for (const auto& layout : layouts_)
+    if (layout->label < 0 && layout.use_count() > 1)
+      keep_order = true;
+  if (keep_order) {
+    for (int p = 0; p < count; ++p) {
+      auto& route = migration_[p];
+      route.active = changed[p];
+      if (!changed[p])
+        continue;
+      auto& data = exchanges_[p];
+      std::copy_n(data.starts, count + 1, route.starts);
+      std::swap(route.pack, data.order);
+    }
+  }
+  ++atom_generation_;
+  layouts_.clear();
+  remap_valid_ = false;
   for (int p = 0; p < count; ++p) {
     if (!changed[p]) {
       continue;
@@ -1265,6 +1490,34 @@ void MultiGPU::exchange_inner(float* const* field)
     }
   }
   synchronize();
+}
+
+void MultiGPU::reduce_sum(const GPU_Vector<double>* partial, double* totals, size_t width)
+{
+  const size_t size = number_of_partitions_ * width;
+  if (partial_sums_.size() < size)
+    partial_sums_.resize(size);
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    if (!local_atom(p).number_of_atoms)
+      continue;
+    if (partial[p].size() < width)
+      PRINT_INPUT_ERROR("Insufficient workspace for partition reduction.");
+    gpu_detail::Device_Guard guard(device_id(p));
+    CHECK(gpuMemcpyAsync(
+      partial_sums_.data() + width * p,
+      partial[p].data(),
+      width * sizeof(double),
+      gpuMemcpyDeviceToHost,
+      stream(p)));
+  }
+  std::fill_n(totals, width, 0.0);
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    if (!local_atom(p).number_of_atoms)
+      continue;
+    partitions_[p].stream.synchronize();
+    for (size_t i = 0; i < width; ++i)
+      totals[i] += partial_sums_[width * p + i];
+  }
 }
 
 void MultiGPU::find_thermo(

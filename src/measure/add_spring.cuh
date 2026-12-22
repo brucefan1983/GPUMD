@@ -14,7 +14,7 @@
 */
 #pragma once
 #include "action.cuh"
-#include "integrate/ensemble.cuh"
+#include "multigpu/atom_state.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <cstdio>
 #include <string>
@@ -61,7 +61,7 @@ private:
 
   void save_restart();
   void load_restart();
-  void advance_ghost();
+  void advance_ghost(Atom& atom);
   void transfer_ghosts(std::vector<double>& positions, bool store);
   void apply_ghost_atom(Atom& atom, const Group& group);
   void find_center_of_mass(
@@ -87,7 +87,7 @@ private:
   double offset_[3] = {0.0, 0.0, 0.0};
   bool init_origin_ = false;
 
-  Ensemble_Atom_State<Spring_Ghost> ghost_atom_pos_;
+  Atom_State<Spring_Ghost> ghost_atom_pos_;
   int ghost_atom_group_size_ = 0;
   std::vector<int> ghost_index_;
   std::vector<double> restart_state_;

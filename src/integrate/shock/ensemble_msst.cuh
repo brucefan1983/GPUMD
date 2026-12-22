@@ -64,7 +64,7 @@ public:
   void get_omega();
   void get_conserved(
     const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo);
-  void get_vsum(const Atom& atom);
+  void get_vsum(Atom& atom);
   void msst_v(Atom& atom);
 
   int N;
@@ -92,6 +92,7 @@ public:
   const double kB = 8.617333262e-5;
   std::vector<double> thermo_cpu;
   void save_velocity(Atom& atom, bool restore);
+  double total_vsum = 0.0;
   std::vector<GPU_Vector<double>> gpu_vsum;
   std::vector<GPU_Vector<double>> gpu_v_backup;
 };

@@ -1,0 +1,80 @@
+#pragma once
+#include "multigpu.cuh"
+
+template <typename T, bool component_major = false>
+class Atom_State
+{
+public:
+  void initialize(MultiGPU* multi, int n, size_t width = 1)
+  {
+    if (multi) {
+      initialize(*multi, -1, 0, width);
+    } else {
+      layout_.reset();
+      fields_.resize(1);
+      if (fields_[0].size() != width * n)
+        fields_[0].resize(width * n);
+    }
+  }
+
+  void initialize(MultiGPU& multi, int group = -1, int method = 0, size_t width = 1)
+  {
+    if (
+      layout_ && layout_->generation == multi.atom_generation() && layout_->label == group &&
+      layout_->method == method && width_ == width)
+      return;
+    width_ = width;
+    layout_ = multi.atom_layout(group, method);
+    fields_.resize(multi.number_of_partitions());
+    for (int p = 0; p < multi.number_of_partitions(); ++p) {
+      gpu_detail::Device_Guard guard(multi.device_id(p));
+      const size_t size = width * layout_->ids[p].size();
+      if (fields_[p].size() != size)
+        fields_[p].resize_reuse(size);
+    }
+  }
+
+  void update(MultiGPU* multi)
+  {
+    if (multi)
+      update(*multi);
+  }
+
+  void update(MultiGPU& multi)
+  {
+    if (!layout_ || layout_->generation == multi.atom_generation())
+      return;
+    auto next = multi.atom_layout(layout_->label, layout_->method);
+    const auto* route = multi.state_routes(*layout_, *next);
+    const int count = multi.number_of_partitions();
+    const size_t bytes = width_ * sizeof(T);
+    for (int p = 0; p < count; ++p) {
+      if (!route[p].active)
+        continue;
+      const size_t size = layout_->ids[p].size();
+      if (size * width_ != fields_[p].size())
+        PRINT_INPUT_ERROR("Per-atom state has an unexpected size.");
+      multi.pack_state(
+        p, route[p], size, next->ids[p].size(), bytes, component_major ? width_ : 1, data(p));
+    }
+    multi.transfer_state(route, bytes);
+    for (int p = 0; p < count; ++p) {
+      if (!route[p].active)
+        continue;
+      gpu_detail::Device_Guard guard(multi.device_id(p));
+      const size_t size = next->ids[p].size();
+      fields_[p].resize_reuse(size * width_);
+      multi.unpack_state(p, route[p], size, bytes, component_major ? width_ : 1, data(p));
+    }
+    layout_ = std::move(next);
+  }
+
+  std::vector<GPU_Vector<T>>& fields() { return fields_; }
+  T* data(int p) { return fields_[p].data(); }
+  const std::vector<int>& ids(int p) const { return layout_->ids[p]; }
+
+private:
+  size_t width_ = 1;
+  std::shared_ptr<MultiGPU::Atom_Layout> layout_;
+  std::vector<GPU_Vector<T>> fields_;
+};

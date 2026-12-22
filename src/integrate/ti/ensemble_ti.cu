@@ -140,7 +140,7 @@ Ensemble_TI::Ensemble_TI(const std::vector<std::string>& tokens)
   c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
 }
 
-void Ensemble_TI::init(const Atom& atom, const GPU_Vector<double>& thermo)
+void Ensemble_TI::init(Atom& atom, const GPU_Vector<double>& thermo)
 {
   printf("Opening TI output file...\n");
   output_file_ = my_fopen("ti.csv", "w");
@@ -149,39 +149,26 @@ void Ensemble_TI::init(const Atom& atom, const GPU_Vector<double>& thermo)
 }
 
 void Ensemble_TI_Base::initialize_springs(
-  const Atom& atom, const GPU_Vector<double>& thermo, bool automatic)
+  Atom& atom, const GPU_Vector<double>& thermo, bool automatic)
 {
   const int N = atom.number_of_atoms;
-  if (multigpu_) {
-    local_states_.initialize(*multigpu_, rand());
-  } else {
-    curand_states_.resize(N);
-    int grid_size = (N - 1) / 128 + 1;
-    initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), N, rand());
-    GPU_CHECK_KERNEL
-  }
-
+  local_states_.initialize(multigpu_, N, rand());
   thermo_cpu_.resize(thermo.size());
   k_.initialize(multigpu_, N);
   set_spring_constants(atom, automatic);
   energy_.resize(partition_count());
   if (!multigpu_)
     energy_[0].resize(N, 0.0);
-  for (auto& component : position_0_)
-    component.initialize(multigpu_, N);
-  for (int p = 0; p < partition_count(); ++p) {
-    const Atom& local = multigpu_ ? multigpu_->local_atom(p) : atom;
-    const int n = local.number_of_atoms;
-    if (!n)
-      continue;
-    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
-    for (int d = 0; d < 3; ++d)
+  position_0_.initialize(multigpu_, N, 3);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int n = local.atom.number_of_atoms;
+    if (n)
       CHECK(gpuMemcpyAsync(
-        position_0_[d].data(p),
-        local.position_per_atom.data() + d * n,
-        sizeof(double) * n,
+        position_0_.data(local.index),
+        local.atom.position_per_atom.data(),
+        sizeof(double) * 3 * n,
         gpuMemcpyDeviceToDevice,
-        multigpu_ ? multigpu_->stream(p) : nullptr));
+        local.stream));
   }
 }
 
@@ -221,8 +208,7 @@ void Ensemble_TI_Base::set_spring_constants(const Atom& atom, bool zero)
 void Ensemble_TI_Base::update_springs()
 {
   k_.update(multigpu_);
-  for (auto& component : position_0_)
-    component.update(multigpu_);
+  position_0_.update(multigpu_);
 }
 
 void Ensemble_TI::find_thermo(
@@ -252,8 +238,8 @@ void Ensemble_TI::close_output_file(const bool print_message)
 void Ensemble_TI_Base::add_spring_force(const Box& box, Atom& atom)
 {
   update_springs();
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
     const int n = local.atom.number_of_atoms;
     if (energy_[p].size() != static_cast<size_t>(n))
       energy_[p].resize(n);
@@ -270,9 +256,9 @@ void Ensemble_TI_Base::add_spring_force(const Box& box, Atom& atom)
       x,
       x + n,
       x + 2 * n,
-      position_0_[0].data(p),
-      position_0_[1].data(p),
-      position_0_[2].data(p),
+      position_0_.data(p),
+      position_0_.data(p) + n,
+      position_0_.data(p) + 2 * n,
       f,
       f + n,
       f + 2 * n);
@@ -291,11 +277,11 @@ double Ensemble_TI_Base::get_espring_sum()
     const gpuStream_t stream = multigpu_ ? multigpu_->stream(p) : nullptr;
     gpu_get_espring_sum<<<1, 1024, 0, stream>>>(energy.size(), energy.data());
     GPU_CHECK_KERNEL
-    double value;
-    energy.copy_to_host_async(&value, 1, stream);
-    CHECK(gpuStreamSynchronize(stream));
-    sum += value;
   }
+  if (multigpu_)
+    multigpu_->reduce_sum(energy_.data(), &sum, 1);
+  else if (energy_[0].size())
+    energy_[0].copy_to_host(&sum, 1);
   return sum;
 }
 

@@ -672,7 +672,7 @@ void Ensemble_MTTK::nhc_temp_integrate(
 
   // scale velocity
   factor_eta_ = exp(-dt2_ * eta_dot_[0]);
-  scale_velocity_global(factor_eta_, atom.velocity_per_atom);
+  scale_velocity_global(factor_eta_, atom);
 
   // propagate eta_dot by 1/4 step
   t_current *= factor_eta_ * factor_eta_;
@@ -805,8 +805,7 @@ static __global__ void gpu_scale_positions(
 
 void Ensemble_MTTK::scale_positions(Atom& atom)
 {
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
     if (!local.atom.number_of_atoms)
       continue;
     int n = local.atom.number_of_atoms;
@@ -877,8 +876,7 @@ static __global__ void gpu_nh_v_press(
 
 void Ensemble_MTTK::nh_v_press(Atom& atom)
 {
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
     if (!local.atom.number_of_atoms)
       continue;
     int n = local.atom.number_of_atoms;

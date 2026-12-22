@@ -44,8 +44,6 @@ public:
 
 private:
   void apply_field(const int md_step, std::vector<Group>& group, Atom& atom, Force& force);
-  void apply_field(
-    const int md_step, std::vector<Group>& group, Atom& atom, Force& force, gpuStream_t stream);
 
   int table_length_ = 0;
   std::vector<double> efield_table_;

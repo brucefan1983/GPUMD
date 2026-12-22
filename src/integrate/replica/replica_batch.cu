@@ -19,9 +19,11 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "force/replica/replica_nep.cuh"
+#include "integrate/svr_utilities.cuh"
+#include "integrate/thermo.cuh"
+#include "integrate/verlet.cuh"
 #include "replica_batch.cuh"
 #include "replica_common.cuh"
-#include "replica_thermo_kernels.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -29,47 +31,6 @@ Major contributors:
 
 namespace
 {
-
-// Same arithmetic as gpu_velocity_verlet in integrate/ensemble.cu.
-__global__ void gpu_velocity_verlet_batched(
-  const bool is_step1,
-  const int number_of_particles,
-  const double g_time_step,
-  const double* g_mass,
-  double* g_x,
-  double* g_y,
-  double* g_z,
-  double* g_vx,
-  double* g_vy,
-  double* g_vz,
-  const double* g_fx,
-  const double* g_fy,
-  const double* g_fz)
-{
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < number_of_particles) {
-    const double time_step = g_time_step;
-    const double time_step_half = time_step * 0.5;
-    double vx = g_vx[i];
-    double vy = g_vy[i];
-    double vz = g_vz[i];
-    const double mass_inv = 1.0 / g_mass[i];
-    const double ax = g_fx[i] * mass_inv;
-    const double ay = g_fy[i] * mass_inv;
-    const double az = g_fz[i] * mass_inv;
-    vx += ax * time_step_half;
-    vy += ay * time_step_half;
-    vz += az * time_step_half;
-    g_vx[i] = vx;
-    g_vy[i] = vy;
-    g_vz[i] = vz;
-    if (is_step1) {
-      g_x[i] += vx * time_step;
-      g_y[i] += vy * time_step;
-      g_z[i] += vz * time_step;
-    }
-  }
-}
 
 // Same as apply_pbc followed by initialize_properties in force/force.cu.
 __global__ void gpu_prepare_force_batched(
@@ -144,7 +105,7 @@ __global__ void gpu_resamplekin_and_scale_batched(
   const int ndeg,
   const double temperature_coupling,
   const double* target_temperature,
-  const double* noise,
+  const SVR_Noise* noise,
   const double* thermo,
   double* velocity_x,
   double* velocity_y,
@@ -154,16 +115,15 @@ __global__ void gpu_resamplekin_and_scale_batched(
   if (atom >= number_of_atoms)
     return;
   const int replica = atom / atoms_per_replica;
-  const double factor = svr_velocity_factor(
+  svr_scale_velocity(
     thermo[replica * 8],
     ndeg,
     target_temperature[replica],
     temperature_coupling,
-    noise[replica * 2],
-    noise[replica * 2 + 1]);
-  velocity_x[atom] *= factor;
-  velocity_y[atom] *= factor;
-  velocity_z[atom] *= factor;
+    noise[replica],
+    velocity_x[atom],
+    velocity_y[atom],
+    velocity_z[atom]);
 }
 
 // Copy `components` blocks of `count` doubles between arrays whose component
@@ -240,8 +200,8 @@ Replica_Batch::Replica_Batch(
   host_target_temperature_.resize(capacity_);
   host_thermo_.resize(static_cast<size_t>(capacity_) * 8);
   for (int b = 0; b < 2; ++b) {
-    noise_[b].resize(static_cast<size_t>(chunk_steps_) * capacity_ * 2);
-    host_noise_[b].resize(static_cast<size_t>(chunk_steps_) * capacity_ * 2);
+    noise_[b].resize(static_cast<size_t>(chunk_steps_) * capacity_);
+    host_noise_[b].resize(static_cast<size_t>(chunk_steps_) * capacity_);
   }
 }
 
@@ -313,7 +273,7 @@ void Replica_Batch::advance(
   const int N = atoms_per_replica_;
   const int total = replicas * N;
   const Ensemble_BDP_Replica& first = *slots[0]->thermostat;
-  const int ndeg = 3 * N - first.removed_degrees_of_freedom;
+  const int ndeg = first.get_degrees_of_freedom(N);
   const double coupling = first.temperature_coupling;
   for (int i = 0; i < replicas; ++i) {
     const Replica_Slot& slot = *slots[i];
@@ -357,18 +317,18 @@ void Replica_Batch::advance(
     const int count = std::min(chunk_steps_, steps - done);
     if (chunk >= 2)
       chunk_done_[b].synchronize(); // host_noise_[b] is reused
-    double* host_noise = host_noise_[b].data();
+    SVR_Noise* host_noise = host_noise_[b].data();
     for (int s = 0; s < count; ++s) {
       for (int i = 0; i < replicas; ++i) {
-        double* value = host_noise + (static_cast<size_t>(s) * replicas + i) * 2;
-        slots[i]->thermostat->draw_svr_noise(ndeg, value[0], value[1]);
+        host_noise[static_cast<size_t>(s) * replicas + i] =
+          slots[i]->thermostat->draw_svr_noise(ndeg);
       }
     }
     noise_[b].copy_from_host_async(
-      host_noise, static_cast<size_t>(count) * replicas * 2, stream_.get());
+      host_noise, static_cast<size_t>(count) * replicas, stream_.get());
 
     for (int s = 0; s < count; ++s) {
-      gpu_velocity_verlet_batched<<<blocks, threads, 0, stream_.get()>>>(
+      gpu_velocity_verlet<<<blocks, threads, 0, stream_.get()>>>(
         true,
         total,
         time_step,
@@ -396,7 +356,7 @@ void Replica_Batch::advance(
         virial_.data());
       GPU_CHECK_KERNEL
       nep_.compute(domain, N);
-      gpu_velocity_verlet_batched<<<blocks, threads, 0, stream_.get()>>>(
+      gpu_velocity_verlet<<<blocks, threads, 0, stream_.get()>>>(
         false,
         total,
         time_step,
@@ -411,24 +371,15 @@ void Replica_Batch::advance(
         force_.data() + total,
         force_.data() + total * 2);
       GPU_CHECK_KERNEL
-      gpu_find_thermo_replicas<<<dim3(8, replicas), 1024, 0, stream_.get()>>>(
-        N,
-        total,
-        ndeg,
-        volume,
-        mass_.data(),
-        potential_.data(),
-        velocity_.data(),
-        virial_.data(),
-        thermo_.data());
-      GPU_CHECK_KERNEL
+      Thermo::compute_batch(
+        replicas, N, ndeg, volume, mass_, potential_, velocity_, virial_, thermo_, stream_.get());
       gpu_resamplekin_and_scale_batched<<<blocks, threads, 0, stream_.get()>>>(
         total,
         N,
         ndeg,
         coupling,
         target_temperature_.data(),
-        noise_[b].data() + static_cast<size_t>(s) * replicas * 2,
+        noise_[b].data() + static_cast<size_t>(s) * replicas,
         thermo_.data(),
         velocity_.data(),
         velocity_.data() + total,

@@ -22,6 +22,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_ber.cuh"
+#include "npt_barostat.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -236,164 +237,6 @@ static __global__ void gpu_berendsen_temperature(
   }
 }
 
-static void cpu_pressure_orthogonal(
-  int deform_x,
-  int deform_y,
-  int deform_z,
-  Box& box,
-  double* p0,
-  double* p_coupling,
-  double* thermo,
-  double* scale_factor)
-{
-  double p[3];
-  CHECK(gpuMemcpy(p, thermo + 2, sizeof(double) * 3, gpuMemcpyDeviceToHost));
-
-  // Disable the barostat components controlled by deform.
-  if (deform_x) {
-    scale_factor[0] = 1.0;
-  } else if (box.pbc_x == 1) {
-    scale_factor[0] = 1.0 - p_coupling[0] * (p0[0] - p[0]);
-    box.cpu_h[0] *= scale_factor[0];
-  } else {
-    scale_factor[0] = 1.0;
-  }
-
-  if (deform_y) {
-    scale_factor[1] = 1.0;
-  } else if (box.pbc_y == 1) {
-    scale_factor[1] = 1.0 - p_coupling[1] * (p0[1] - p[1]);
-    box.cpu_h[4] *= scale_factor[1];
-  } else {
-    scale_factor[1] = 1.0;
-  }
-
-  if (deform_z) {
-    scale_factor[2] = 1.0;
-  } else if (box.pbc_z == 1) {
-    scale_factor[2] = 1.0 - p_coupling[2] * (p0[2] - p[2]);
-    box.cpu_h[8] *= scale_factor[2];
-  } else {
-    scale_factor[2] = 1.0;
-  }
-
-  box.get_inverse();
-}
-
-static void cpu_pressure_isotropic(
-  Box& box, double* p0, double* p_coupling, double* thermo, double& scale_factor)
-{
-  double p[3];
-  CHECK(gpuMemcpy(p, thermo + 2, sizeof(double) * 3, gpuMemcpyDeviceToHost));
-  scale_factor = 1.0 - p_coupling[0] * (p0[0] - (p[0] + p[1] + p[2]) * 0.3333333333333333);
-  box.cpu_h[0] *= scale_factor;
-  box.cpu_h[4] *= scale_factor;
-  box.cpu_h[8] *= scale_factor;
-  box.get_inverse();
-}
-
-static void cpu_pressure_triclinic(
-  int deform_x,
-  int deform_y,
-  int deform_z,
-  int deform_xy,
-  int deform_xz,
-  int deform_yz,
-  Box& box,
-  double* p0,
-  double* p_coupling,
-  double* thermo,
-  double* mu)
-{
-  // p_coupling and p0 are in Voigt notation: xx, yy, zz, yz, xz, xy
-  double p[6]; // but thermo is this order: xx, yy, zz, xy, xz, yz
-  CHECK(gpuMemcpy(p, thermo + 2, sizeof(double) * 6, gpuMemcpyDeviceToHost));
-  mu[0] = 1.0 - p_coupling[0] * (p0[0] - p[0]);    // xx
-  mu[4] = 1.0 - p_coupling[1] * (p0[1] - p[1]);    // yy
-  mu[8] = 1.0 - p_coupling[2] * (p0[2] - p[2]);    // zz
-  mu[3] = mu[1] = -p_coupling[5] * (p0[5] - p[3]); // xy
-  mu[6] = mu[2] = -p_coupling[4] * (p0[4] - p[4]); // xz
-  mu[7] = mu[5] = -p_coupling[3] * (p0[3] - p[5]); // yz
-
-  if (deform_x) {
-    mu[0] = 1.0;
-  }
-  if (deform_y) {
-    mu[4] = 1.0;
-  }
-  if (deform_z) {
-    mu[8] = 1.0;
-  }
-  if (deform_xy) {
-    mu[1] = mu[3] = 0.0;
-  }
-  if (deform_xz) {
-    mu[2] = mu[6] = 0.0;
-  }
-  if (deform_yz) {
-    mu[5] = mu[7] = 0.0;
-  }
-
-  double h_old[9];
-  double h_old_inverse[9];
-  for (int i = 0; i < 9; ++i) {
-    h_old[i] = box.cpu_h[i];
-    h_old_inverse[i] = box.cpu_h[i + 9];
-  }
-  for (int r = 0; r < 3; ++r) {
-    for (int c = 0; c < 3; ++c) {
-      double tmp = 0.0;
-      for (int k = 0; k < 3; ++k) {
-        tmp += mu[r * 3 + k] * h_old[k * 3 + c];
-      }
-      box.cpu_h[r * 3 + c] = tmp;
-    }
-  }
-
-  // Other barostat components can also change a box component controlled
-  // by deform. Restore such components and recompute the actual affine
-  // transformation when needed.
-  bool need_remap = false;
-  if (deform_x && box.cpu_h[0] != h_old[0]) {
-    box.cpu_h[0] = h_old[0];
-    need_remap = true;
-  }
-  if (deform_y && box.cpu_h[4] != h_old[4]) {
-    box.cpu_h[4] = h_old[4];
-    need_remap = true;
-  }
-  if (deform_z && box.cpu_h[8] != h_old[8]) {
-    box.cpu_h[8] = h_old[8];
-    need_remap = true;
-  }
-  if (deform_xy && box.cpu_h[1] != h_old[1]) {
-    box.cpu_h[1] = h_old[1];
-    need_remap = true;
-  }
-  if (deform_xz && box.cpu_h[2] != h_old[2]) {
-    box.cpu_h[2] = h_old[2];
-    need_remap = true;
-  }
-  if (deform_yz && box.cpu_h[5] != h_old[5]) {
-    box.cpu_h[5] = h_old[5];
-    need_remap = true;
-  }
-
-  if (need_remap) {
-    for (int r = 0; r < 3; ++r) {
-      for (int c = 0; c < 3; ++c) {
-        double tmp = 0.0;
-        for (int k = 0; k < 3; ++k) {
-          tmp += box.cpu_h[r * 3 + k] * h_old_inverse[k * 3 + c];
-        }
-        mu[r * 3 + c] = tmp;
-      }
-    }
-  }
-
-  box.get_inverse();
-}
-
 void Ensemble_BER::compute1(
   const double time_step,
   const int,
@@ -422,12 +265,22 @@ void Ensemble_BER::compute2(
 
   find_thermo(box.get_volume(), group, atom, thermo);
 
+  double cpu_thermo[8];
+  if (type == EnsembleType::NPT_BER) {
+    const int width = num_target_pressure_components == 6 ? 6 : 3;
+    if (multigpu_)
+      thermo.copy_to_host(cpu_thermo, width + 2);
+    else
+      CHECK(gpuMemcpy(
+        cpu_thermo + 2, thermo.data() + 2, width * sizeof(double), gpuMemcpyDeviceToHost));
+  }
   if (temperature_coupling > 1.0e-5) {
     if (multigpu_) {
-      double t;
-      thermo.copy_to_host(&t, 1);
+      if (type != EnsembleType::NPT_BER)
+        thermo.copy_to_host(cpu_thermo, 1);
+      const double t = cpu_thermo[0];
       const double factor = sqrt(1.0 + temperature_coupling * (temperature / t - 1.0));
-      scale_velocity_global(factor, atom.velocity_per_atom);
+      scale_velocity_global(factor, atom);
     } else {
       gpu_berendsen_temperature<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
         number_of_atoms,
@@ -442,37 +295,8 @@ void Ensemble_BER::compute2(
   }
 
   if (type == EnsembleType::NPT_BER) {
-    if (num_target_pressure_components == 1) {
-      double scale_factor;
-      cpu_pressure_isotropic(box, target_pressure, pressure_coupling, thermo.data(), scale_factor);
-      scale_positions_npt(atom, &scale_factor);
-    } else if (num_target_pressure_components == 3) {
-      double scale_factor[3];
-      cpu_pressure_orthogonal(
-        deform_x,
-        deform_y,
-        deform_z,
-        box,
-        target_pressure,
-        pressure_coupling,
-        thermo.data(),
-        scale_factor);
-      scale_positions_npt(atom, scale_factor);
-    } else {
-      double mu[9];
-      cpu_pressure_triclinic(
-        deform_x,
-        deform_y,
-        deform_z,
-        deform_xy,
-        deform_xz,
-        deform_yz,
-        box,
-        target_pressure,
-        pressure_coupling,
-        thermo.data(),
-        mu);
-      scale_positions_npt(atom, mu);
-    }
+    double mu[9];
+    update_npt_box(*this, box, cpu_thermo + 2, mu);
+    scale_positions_npt(atom, mu);
   }
 }

@@ -23,7 +23,7 @@ Major contributors:
 
 #include "ensemble_bdp_replica.cuh"
 #include "integrate/svr_utilities.cuh"
-#include "replica_thermo_kernels.cuh"
+#include "integrate/thermo.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -39,8 +39,7 @@ __global__ void gpu_resamplekin_and_scale(
   const int ndeg,
   const double temperature,
   const double temperature_coupling,
-  const double gaussian,
-  const double sum_of_squares,
+  const SVR_Noise noise,
   const double* thermo,
   double* velocity_x,
   double* velocity_y,
@@ -49,11 +48,15 @@ __global__ void gpu_resamplekin_and_scale(
   const int atom = blockIdx.x * blockDim.x + threadIdx.x;
   if (atom >= number_of_atoms)
     return;
-  const double factor = svr_velocity_factor(
-    thermo[0], ndeg, temperature, temperature_coupling, gaussian, sum_of_squares);
-  velocity_x[atom] *= factor;
-  velocity_y[atom] *= factor;
-  velocity_z[atom] *= factor;
+  svr_scale_velocity(
+    thermo[0],
+    ndeg,
+    temperature,
+    temperature_coupling,
+    noise,
+    velocity_x[atom],
+    velocity_y[atom],
+    velocity_z[atom]);
 }
 
 } // namespace
@@ -95,16 +98,13 @@ void Ensemble_BDP_Replica::compute2(
   velocity_verlet(false, time_step, no_group, atom, stream);
   find_thermo(volume, atom, thermo, stream);
   const int ndeg = get_degrees_of_freedom(number_of_atoms);
-  double gaussian = 0.0;
-  double sum_of_squares = 0.0;
-  draw_svr_noise(ndeg, gaussian, sum_of_squares);
+  const SVR_Noise noise = draw_svr_noise(ndeg);
   gpu_resamplekin_and_scale<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
     number_of_atoms,
     ndeg,
     temperature,
     temperature_coupling,
-    gaussian,
-    sum_of_squares,
+    noise,
     thermo.data(),
     atom.velocity_per_atom.data(),
     atom.velocity_per_atom.data() + number_of_atoms,
@@ -116,24 +116,22 @@ void Ensemble_BDP_Replica::find_thermo(
   const double volume, const Atom& atom, GPU_Vector<double>& thermo, const gpuStream_t stream)
 {
   const int N = atom.number_of_atoms;
-  gpu_find_thermo_replicas<<<8, 1024, 0, stream>>>(
-    N,
+  Thermo::compute_batch(
+    1,
     N,
     get_degrees_of_freedom(N),
     volume,
-    atom.mass.data(),
-    atom.potential_per_atom.data(),
-    atom.velocity_per_atom.data(),
-    atom.virial_per_atom.data(),
-    thermo.data());
-  GPU_CHECK_KERNEL
+    atom.mass,
+    atom.potential_per_atom,
+    atom.velocity_per_atom,
+    atom.virial_per_atom,
+    thermo,
+    stream);
 }
 
-void Ensemble_BDP_Replica::draw_svr_noise(const int ndeg, double& gaussian, double& sum_of_squares)
+SVR_Noise Ensemble_BDP_Replica::draw_svr_noise(const int ndeg)
 {
-  const SVR_Noise noise = draw_resamplekin_noise(ndeg, rng_, gaussian_cache_);
-  gaussian = noise.gaussian;
-  sum_of_squares = noise.sum_of_squares;
+  return draw_resamplekin_noise(ndeg, rng_, gaussian_cache_);
 }
 
 void Ensemble_BDP_Replica::seed_rng(const unsigned int seed)

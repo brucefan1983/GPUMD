@@ -60,7 +60,7 @@ public:
 
   // Draws the random numbers of one rescaling exactly as compute2 does, so that
   // batched integration (all replicas of a GPU in one system) keeps each sequence.
-  void draw_svr_noise(const int ndeg, double& gaussian, double& sum_of_squares);
+  SVR_Noise draw_svr_noise(const int ndeg);
 
   void seed_rng(const unsigned int seed);
   std::string export_rng_state() const;

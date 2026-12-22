@@ -17,7 +17,7 @@
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
-#include "multigpu/multigpu.cuh"
+#include "multigpu/local_atoms.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>

@@ -15,7 +15,8 @@
 
 #pragma once
 
-#include "integrate/ensemble_lan.cuh"
+#include "integrate/ensemble.cuh"
+#include "integrate/langevin_state.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <string>
 #include <vector>
@@ -43,13 +44,12 @@ private:
 
   std::vector<double> time_H_host_;
   std::vector<GPU_Vector<double>> time_H_device_;
-  Ensemble_Atom_State<double> history_[3];
-  Ensemble_Atom_State<double> fran_[3];
+  Atom_State<double> history_[3];
+  Atom_State<double> fran_[3];
   Langevin_State local_states_;
-  GPU_Vector<gpurandState> curand_states_;
 
   void update_time_filter(double target_temperature);
-  void refresh_colored_random_force(const Atom& atom);
+  void refresh_colored_random_force(Atom& atom);
   void apply_half_step(Atom& atom);
 };
 

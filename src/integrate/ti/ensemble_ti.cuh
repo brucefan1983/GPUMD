@@ -15,7 +15,6 @@
 
 #pragma once
 #include "integrate/ensemble_lan.cuh"
-#include "integrate/langevin_utilities.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -28,7 +27,7 @@
 class Ensemble_TI_Base : public Ensemble_LAN
 {
 protected:
-  void initialize_springs(const Atom& atom, const GPU_Vector<double>& thermo, bool automatic);
+  void initialize_springs(Atom& atom, const GPU_Vector<double>& thermo, bool automatic);
   void set_spring_constants(const Atom& atom, bool zero = false);
   void add_spring_force(const Box& box, Atom& atom);
   double get_espring_sum();
@@ -38,8 +37,8 @@ protected:
   std::map<std::string, double> spring_map_;
   std::vector<double> cpu_k_;
   std::vector<double> thermo_cpu_;
-  Ensemble_Atom_State<double> k_;
-  Ensemble_Atom_State<double> position_0_[3];
+  Atom_State<double> k_;
+  Atom_State<double, true> position_0_;
 
 private:
   std::vector<GPU_Vector<double>> energy_;
@@ -73,7 +72,7 @@ public:
 
   void find_thermo(
     const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo);
-  void init(const Atom& atom, const GPU_Vector<double>& thermo);
+  void init(Atom& atom, const GPU_Vector<double>& thermo);
 
 protected:
   FILE* output_file_ = nullptr;

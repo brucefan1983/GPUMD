@@ -48,13 +48,14 @@ public:
     const double chi,
     const Group* selected_group,
     const int group_label,
-    Atom& atom);
+    Atom& atom,
+    gpuStream_t stream);
 
   void finalize();
 
 private:
-  GPU_Vector<double> correction_sums_;
-  GPU_Vector<double> correction_parameters_;
+  std::vector<GPU_Vector<double>> correction_sums_;
+  std::vector<GPU_Vector<double>> correction_parameters_;
 
   void correct_velocity(
     const int N,

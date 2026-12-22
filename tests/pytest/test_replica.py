@@ -178,7 +178,7 @@ class ReplicaRegression(unittest.TestCase):
         return state
 
     def run_md(self, directory, mode, steps, options, kspace="", resume=False,
-               coupling=100, expected_error=None, batch=None, dump=""):
+               coupling=100, expected_error=None, batch=None, dump="", binary=BINARY):
         final_temperature = 400 if mode == "remd" else 300
         restart = f" resume {mode}" if resume else ""
         commands = (
@@ -195,7 +195,7 @@ class ReplicaRegression(unittest.TestCase):
         if batch is not None:
             env["GPUMD_REPLICA_BATCH"] = str(batch)
         result = subprocess.run(
-            [str(BINARY)], cwd=directory, text=True, stdout=subprocess.PIPE,
+            [str(binary)], cwd=directory, text=True, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, timeout=120, env=env,
         )
         (directory / "run.log").write_text(result.stdout)
@@ -326,18 +326,63 @@ class ReplicaRegression(unittest.TestCase):
     def test_batched_matches_per_slot_prd(self):
         self.check_batched_matches_per_slot("prd")
 
+    def prepare_dimer(self, name, length):
+        directory = self.prepare(name, free=True)
+        (directory / "model.xyz").write_text(
+            f'4\npbc="T T T" Lattice="{length} 0 0 0 24 0 0 0 24" '
+            'Properties=species:S:1:pos:R:3\n'
+            'C 1 2 2\nC 2.5 3 2.5\nC 1 9 2\nC 1 2 9\n')
+        model = directory / "nep.txt"
+        fields = model.read_text().split("energy_reference")[0]
+        model.write_text(fields + "smooth_cutoff 2\nenergy_reference 0.125\n"
+                         "@ parameters 8\n1\n0\n0\n0\n1\n0\n1\n0\n@ q_scaler 3\n1\n1\n1\n")
+        return directory
+
+    def test_r3_restart_cross_version(self):
+        baseline = Path(os.environ.get("GPUMD_BASELINE", BINARY)).resolve()
+        cases = (
+            ("remd", "replicas 2 exchange 2 temp 300 400"),
+            ("prd", "replicas 2 event 1 dephase 0 correlate 0 distance 1e-8 quench 0.001 1000"),
+        )
+        for mode, options in cases:
+            with self.subTest(mode=mode):
+                start = self.prepare_dimer(f"{mode}_start", 24)
+                self.run_md(start, mode, 1, options, batch=0, binary=baseline)
+                reference = self.copy_restart(start, f"{mode}_reference", mode)
+                resumed = self.copy_restart(start, f"{mode}_resumed", mode)
+                self.run_md(reference, mode, 1, options, resume=True, batch=0, binary=baseline)
+                result = self.run_md(resumed, mode, 1, options, resume=True, batch=1)
+                self.assertIn("batched integration: on", result.stdout)
+                self.assert_restart_state(resumed, mode, 2)
+                names = self.restart_files(reference, mode)
+                self.assertEqual(names, self.restart_files(resumed, mode))
+                if mode == "remd":
+                    names += ["remd_exchange.out", "remd_temperature_status.out", "remd_thermo.out"]
+                else:
+                    basin = "prd_basin_restart.xyz"
+                    names.remove(basin)
+                    old = data_rows(reference / basin)
+                    new = data_rows(resumed / basin)
+                    self.assertEqual(old[:2], new[:2])
+                    self.assertEqual(len(old), len(new))
+                    for a, b in zip(old[2:], new[2:]):
+                        self.assertEqual(a[0], b[0])
+                        self.assertEqual(len(b), 5)
+                        for x, y in zip(a[1:], b[1:]):
+                            self.assertAlmostEqual(float(x), float(y), delta=1e-10)
+                    previous, = events(reference)
+                    event, = events(resumed)
+                    self.assertEqual(previous[:8], event[:8])
+                    self.assertGreater(int(event[11]), 0)
+                    self.assertLess(float(event[10]), 0.001)
+                    for x, y in zip(previous[8:], event[8:]):
+                        self.assertAlmostEqual(float(x), float(y), delta=1e-10)
+                self.assert_files_identical(reference, resumed, names)
+
     def test_r1_nep_smooth_cutoff_dimer(self):
         for length, batch in ((6, 0), (24, 1)):
             with self.subTest(length=length):
-                directory = self.prepare(f"dimer_{length}", free=True)
-                (directory / "model.xyz").write_text(
-                    f'4\npbc="T T T" Lattice="{length} 0 0 0 24 0 0 0 24" '
-                    'Properties=species:S:1:pos:R:3\n'
-                    'C 1 2 2\nC 2.5 3 2.5\nC 1 9 2\nC 1 2 9\n')
-                model = directory / "nep.txt"
-                fields = model.read_text().split("energy_reference")[0]
-                model.write_text(fields + "smooth_cutoff 2\nenergy_reference 0.125\n"
-                                 "@ parameters 8\n1\n0\n0\n0\n1\n0\n1\n0\n@ q_scaler 3\n1\n1\n1\n")
+                directory = self.prepare_dimer(f"dimer_{length}", length)
                 result = self.run_md(directory, "remd", 1, "replicas 3 exchange 10 temp 300 400",
                                      batch=batch, dump="force potential virial")
                 if batch:

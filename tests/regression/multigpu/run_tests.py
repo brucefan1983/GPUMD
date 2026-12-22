@@ -265,7 +265,7 @@ def main(argv=None):
         report_path.parent.mkdir(exist_ok=True, parents=True)
         report_path.write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')
         print('Report:', report_path.resolve())
-        if args.keep or report['status'] != 'PASS':
+        if args.keep or report['status'] != 'PASS' or report.get('startup_failures'):
             print('Retained run files:', root)
         else:
             shutil.rmtree(root)

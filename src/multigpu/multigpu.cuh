@@ -26,6 +26,7 @@ Major contributors:
 #include "model/group.cuh"
 #include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_stream.cuh"
+#include <memory>
 #include <vector>
 
 class Box;
@@ -89,6 +90,7 @@ public:
     return distributed() ? partitions_[p].thermo : *thermo_;
   }
   void transfer(int from, int to, const void* src, void* dst, size_t bytes);
+  void reduce_sum(const GPU_Vector<double>* partial, double* totals, size_t width);
   void find_thermo(
     int effective_atoms,
     double volume,
@@ -185,6 +187,17 @@ public:
   Partition& partition(int p) { return partitions_[p]; }
 
   static constexpr int max_partitions = 8;
+  struct State_Route {
+    bool active = false;
+    int starts[max_partitions + 1] = {};
+    GPU_Vector<int> pack, unpack;
+  };
+  struct Atom_Layout {
+    size_t generation;
+    int label, method;
+    std::vector<std::vector<int>> ids;
+  };
+
   struct MigratingAtom {
     double position[3];
     double velocity[3];
@@ -221,6 +234,30 @@ public:
   const Exchange& exchange(int p) const { return exchanges_[p]; }
 
 private:
+  template <typename T, bool component_major>
+  friend class Atom_State;
+  size_t atom_generation() const { return atom_generation_; }
+  std::shared_ptr<Atom_Layout> atom_layout(int label, int method);
+  const State_Route* state_routes(const Atom_Layout& old, const Atom_Layout& next);
+  void pack_state(
+    int p,
+    const State_Route& route,
+    size_t n,
+    size_t next,
+    size_t bytes,
+    size_t planes,
+    const void* field);
+  void transfer_state(const State_Route* route, size_t bytes);
+  void
+  unpack_state(int p, const State_Route& route, size_t n, size_t bytes, size_t planes, void* field);
+  size_t atom_generation_ = 0;
+  std::vector<std::shared_ptr<Atom_Layout>> layouts_;
+  State_Route migration_[max_partitions];
+  State_Route remap_[max_partitions];
+  GPU_Vector<unsigned char> state_send_[max_partitions], state_receive_[max_partitions];
+  size_t remap_generation_ = 0;
+  int remap_label_ = -1, remap_method_ = -1;
+  bool remap_valid_ = false;
   Atom* atom_ = nullptr;
   std::vector<Group>* group_ = nullptr;
   GPU_Vector<double>* thermo_ = nullptr;
@@ -235,7 +272,7 @@ private:
   GPU_Pinned_Vector<int> changed_;
   GPU_Pinned_Vector<int> host_counts_;
   GPU_Pinned_Vector<int> neighbor_status_;
-  GPU_Pinned_Vector<double> host_thermo_;
+  GPU_Pinned_Vector<double> host_thermo_, partial_sums_;
   Partition partitions_[max_partitions];
   Exchange exchanges_[max_partitions];
   bool peer_access_[max_partitions][max_partitions] = {};

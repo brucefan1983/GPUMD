@@ -1,0 +1,70 @@
+#pragma once
+#include "multigpu.cuh"
+
+struct Local_Atoms {
+  gpu_detail::Device_Guard guard;
+  Atom& atom;
+  gpuStream_t stream;
+  const int* global_id;
+  int index;
+
+  Local_Atoms(MultiGPU* multi, int p, Atom& global, gpuStream_t default_stream = nullptr)
+    : guard(multi ? multi->device_id(p) : 0, multi != nullptr),
+      atom(multi ? multi->local_atom(p) : global),
+      stream(multi ? multi->stream(p) : default_stream),
+      global_id(multi ? multi->partition(p).global_id.data() : nullptr),
+      index(p),
+      groups_(multi ? &multi->local_group(p) : nullptr)
+  {
+  }
+
+  Local_Atoms(MultiGPU* multi, int p) : Local_Atoms(multi, p, multi->local_atom(p)) {}
+
+  std::vector<Group>& groups() const { return *groups_; }
+  const std::vector<Group>& groups(const std::vector<Group>& global) const
+  {
+    return groups_ ? *groups_ : global;
+  }
+  std::vector<Group>& groups(std::vector<Group>& global) const
+  {
+    return groups_ ? *groups_ : global;
+  }
+
+private:
+  std::vector<Group>* groups_;
+};
+
+class Local_Atom_Range
+{
+public:
+  Local_Atom_Range(MultiGPU* multi, Atom* global, gpuStream_t stream)
+    : multi_(multi), global_(global), stream_(stream)
+  {
+  }
+  Local_Atom_Range begin() const { return *this; }
+  Local_Atom_Range end() const
+  {
+    auto last = *this;
+    last.index_ = multi_ ? multi_->number_of_partitions() : 1;
+    return last;
+  }
+  bool operator!=(const Local_Atom_Range& other) const { return index_ != other.index_; }
+  void operator++() { ++index_; }
+  Local_Atoms operator*() const
+  {
+    return Local_Atoms(multi_, index_, global_ ? *global_ : multi_->local_atom(index_), stream_);
+  }
+
+private:
+  MultiGPU* multi_;
+  Atom* global_;
+  gpuStream_t stream_;
+  int index_ = 0;
+};
+
+inline Local_Atom_Range local_atoms(MultiGPU* multi, Atom& global, gpuStream_t stream = nullptr)
+{
+  return {multi, &global, stream};
+}
+
+inline Local_Atom_Range local_atoms(MultiGPU* multi) { return {multi, nullptr, nullptr}; }

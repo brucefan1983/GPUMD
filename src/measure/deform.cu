@@ -73,19 +73,11 @@ static void deform_atoms(Atom& atom, const double deformation_matrix[3][3], gpuS
   GPU_CHECK_KERNEL
 }
 
-static void deform_atoms(MultiGPU* multigpu, Atom& atom, const double deformation_matrix[3][3])
+void deform_atoms(MultiGPU* multigpu, Atom& atom, const double deformation_matrix[3][3])
 {
-  if (!multigpu) {
-    deform_atoms(atom, deformation_matrix, nullptr);
-    return;
-  }
-  for (int p = 0; p < multigpu->number_of_partitions(); ++p) {
-    auto& part = multigpu->partition(p);
-    if (part.atom.number_of_atoms) {
-      gpu_detail::Device_Guard guard(part.device_id);
-      deform_atoms(part.atom, deformation_matrix, part.stream.get());
-    }
-  }
+  for (auto local : local_atoms(multigpu, atom))
+    if (local.atom.number_of_atoms)
+      deform_atoms(local.atom, deformation_matrix, local.stream);
 }
 
 Deform::Deform(const std::vector<std::string>& tokens)

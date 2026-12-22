@@ -102,75 +102,56 @@ void Add_Efield::post_force(
   apply_field(step + 1, group, atom, force);
 }
 
-void Add_Efield::apply_field(const int md_step, std::vector<Group>& group, Atom& atom, Force& force)
-{
-  if (!multigpu_) {
-    apply_field(md_step, group, atom, force, nullptr);
-    return;
-  }
-  for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-    auto& part = multigpu_->partition(p);
-    if (part.group[grouping_method_].cpu_size[group_id_] == 0) {
-      continue;
-    }
-    gpu_detail::Device_Guard guard(part.device_id);
-    apply_field(md_step, part.group, part.atom, force, part.stream.get());
-  }
-}
-
 void Add_Efield::apply_field(
-  const int md_step, std::vector<Group>& group, Atom& atom, Force& force, gpuStream_t stream)
+  const int md_step, std::vector<Group>& groups, Atom& global, Force& force)
 {
   const int table_index = md_step % table_length_;
   const double Ex = efield_table_[0 * table_length_ + table_index];
   const double Ey = efield_table_[1 * table_length_ + table_index];
   const double Ez = efield_table_[2 * table_length_ + table_index];
-  const int num_atoms_total = atom.number_of_atoms;
-  const int group_size = group[grouping_method_].cpu_size[group_id_];
-  const int group_size_sum = group[grouping_method_].cpu_size_sum[group_id_];
+  for (auto local : local_atoms(multigpu_, global)) {
+    Atom& atom = local.atom;
+    const auto stream = local.stream;
+    const auto& g = local.groups(groups)[grouping_method_];
+    const int num_atoms_total = atom.number_of_atoms;
+    const int group_size = g.cpu_size[group_id_];
+    if (!group_size)
+      continue;
+    const int group_size_sum = g.cpu_size_sum[group_id_];
 
-  if (use_bec_) {
-    auto& bec = multigpu_ ? atom.model_bec : force.get_potential(0).get_bec_reference();
-    add_efield_bec<<<(group_size - 1) / 64 + 1, 64, 0, stream>>>(
-      num_atoms_total,
-      group_size,
-      group_size_sum,
-      group[grouping_method_].contents.data(),
-      Ex,
-      Ey,
-      Ez,
-      bec.data(),
-      atom.force_per_atom.data(),
-      atom.force_per_atom.data() + num_atoms_total,
-      atom.force_per_atom.data() + num_atoms_total * 2);
-  } else if (is_nep_charge_) {
-    auto& nep_charge =
-      multigpu_ ? atom.model_charge : force.get_potential(0).get_charge_reference();
-    add_efield<<<(group_size - 1) / 64 + 1, 64, 0, stream>>>(
-      group_size,
-      group_size_sum,
-      group[grouping_method_].contents.data(),
-      Ex,
-      Ey,
-      Ez,
-      nep_charge.data(),
-      atom.force_per_atom.data(),
-      atom.force_per_atom.data() + num_atoms_total,
-      atom.force_per_atom.data() + num_atoms_total * 2);
-  } else {
-    add_efield<<<(group_size - 1) / 64 + 1, 64, 0, stream>>>(
-      group_size,
-      group_size_sum,
-      group[grouping_method_].contents.data(),
-      Ex,
-      Ey,
-      Ez,
-      atom.charge.data(),
-      atom.force_per_atom.data(),
-      atom.force_per_atom.data() + num_atoms_total,
-      atom.force_per_atom.data() + num_atoms_total * 2);
+    if (use_bec_) {
+      auto& bec = multigpu_ ? atom.model_bec : force.get_potential(0).get_bec_reference();
+      add_efield_bec<<<(group_size - 1) / 64 + 1, 64, 0, stream>>>(
+        num_atoms_total,
+        group_size,
+        group_size_sum,
+        g.contents.data(),
+        Ex,
+        Ey,
+        Ez,
+        bec.data(),
+        atom.force_per_atom.data(),
+        atom.force_per_atom.data() + num_atoms_total,
+        atom.force_per_atom.data() + num_atoms_total * 2);
+    } else {
+      const auto& charge =
+        is_nep_charge_
+          ? (multigpu_ ? atom.model_charge : force.get_potential(0).get_charge_reference())
+          : atom.charge;
+      add_efield<<<(group_size - 1) / 64 + 1, 64, 0, stream>>>(
+        group_size,
+        group_size_sum,
+        g.contents.data(),
+        Ex,
+        Ey,
+        Ez,
+        charge.data(),
+        atom.force_per_atom.data(),
+        atom.force_per_atom.data() + num_atoms_total,
+        atom.force_per_atom.data() + num_atoms_total * 2);
+    }
+    GPU_CHECK_KERNEL
   }
-  GPU_CHECK_KERNEL
 }
 
 Add_Efield::Add_Efield(

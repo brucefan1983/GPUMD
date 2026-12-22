@@ -192,6 +192,19 @@ def integrators(potential):
                    verify=verify_adaptive if name == 'adaptive' else None)
 
 
+def verify_qtb_migration(path, p):
+    initial, = frames(path / 'model.xyz')
+    half_box = lattice(initial)[0] * .5
+    previous = initial['data']['pos'][::3]
+    crossings = []
+    for frame in frames(path / STATE):
+        current = frame['data']['pos'][::3]
+        crossings.append(sum(abs(x - y) > half_box for x, y in zip(current, previous)))
+        previous = current
+    exact(crossings == [2, 2, 2, 0, 0, 0, 0, 0], f'{path} QTB migration steps {crossings}')
+    exact(any(frame['data']['vel'][1::3]), f'{path} QTB noise missing')
+
+
 def qtb_ttm(potential):
     model = silicon(nx=44, crossing=True)
     groups = additional_groups(model, metal=True)
@@ -207,6 +220,20 @@ def qtb_ttm(potential):
                  'run.in': '\n'.join(commands) + '\n'}
         yield Case(name, 'integrators', files, (STATE, TTM) if ttm else (STATE,), ALL, minimum=1,
                    verify=verify_ttm if ttm else None, limits={TTM: (2e-6, 1e-8)} if ttm else {})
+
+    atoms = []
+    for direction in (-1, 1):
+        for i in range(3):
+            x = (-direction * (.35 + .7 * i)) % 220.8
+            atoms.append(f'Si {x} {4 + 10 * i} {15 + 7 * direction} 28.085 {.7 * direction} 0 0')
+    header = ('pbc="T T T" Lattice="220.8 0 0 0 30 0 0 0 30" '
+              'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3')
+    commands = ['potential lj.txt', 'time_step 1', 'ensemble nvt_qtb 300 310 100 N_f 8 f_max 120',
+                f'dump_xyz 1 {STATE} {DUMP}', 'run 8']
+    files = {'model.xyz': '\n'.join([str(len(atoms)), header, *atoms, '']),
+             'lj.txt': LJ, 'run.in': '\n'.join(commands) + '\n'}
+    yield Case('migration_qtb', 'integrators', files, (STATE,), (2, 3, 8), minimum=1,
+               verify=verify_qtb_migration)
 
 
 def close(value, target, label, atol=1e-12, rtol=2e-6):

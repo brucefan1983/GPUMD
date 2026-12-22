@@ -187,8 +187,8 @@ Spin_TSPIN::Spin_TSPIN(
   }
   mass_factor_by_type_.resize(partition_count());
   twice_kinetic_energy_.resize(partition_count());
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
     mass_factor_by_type_[p].resize(factors.size());
     mass_factor_by_type_[p].copy_from_host(factors.data());
     if (use_nhc_)
@@ -307,8 +307,8 @@ void Spin_TSPIN::initialize_spin_velocity(
 
 double Spin_TSPIN::find_twice_kinetic_energy(Atom& atom)
 {
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
     const auto& a = local.atom;
     const int n = a.number_of_atoms;
     if (!n)
@@ -324,16 +324,10 @@ double Spin_TSPIN::find_twice_kinetic_energy(Atom& atom)
     GPU_CHECK_KERNEL
   }
   double total = 0.0;
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
-    if (!local.atom.number_of_atoms)
-      continue;
-    if (multigpu_)
-      CHECK(gpuStreamSynchronize(local.stream));
-    double energy;
-    twice_kinetic_energy_[p].copy_to_host(&energy);
-    total += energy;
-  }
+  if (multigpu_)
+    multigpu_->reduce_sum(twice_kinetic_energy_.data(), &total, 1);
+  else if (atom.number_of_atoms)
+    twice_kinetic_energy_[0].copy_to_host(&total);
   return total;
 }
 
@@ -355,8 +349,7 @@ double Spin_TSPIN::find_nhc_factor(const double time_step, Atom& atom)
 
 void Spin_TSPIN::scale_spin_velocity(double factor, Atom& atom)
 {
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
     const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
@@ -370,8 +363,8 @@ void Spin_TSPIN::compute1(const double time_step, Atom& atom)
 {
   if (use_nhc_)
     scale_spin_velocity(find_nhc_factor(time_step, atom), atom);
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
     auto& a = local.atom;
     const int n = a.number_of_atoms;
     if (!n)
@@ -397,8 +390,8 @@ void Spin_TSPIN::compute1(const double time_step, Atom& atom)
 
 void Spin_TSPIN::compute2(const double time_step, Atom& atom)
 {
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
     auto& a = local.atom;
     const int n = a.number_of_atoms;
     if (!n)

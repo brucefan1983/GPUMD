@@ -26,6 +26,7 @@ are the same up to floating-point summation order.
 
 #pragma once
 
+#include "integrate/svr_state.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "utilities/gpu_pinned_vector.cuh"
@@ -89,8 +90,8 @@ private:
   GPU_Vector<double> virial_;
   GPU_Vector<double> thermo_;
   GPU_Vector<double> target_temperature_;
-  GPU_Vector<double> noise_[2];
-  GPU_Pinned_Vector<double> host_noise_[2];
+  GPU_Vector<SVR_Noise> noise_[2];
+  GPU_Pinned_Vector<SVR_Noise> host_noise_[2];
   GPU_Pinned_Vector<double> host_target_temperature_;
   GPU_Pinned_Vector<double> host_thermo_;
 

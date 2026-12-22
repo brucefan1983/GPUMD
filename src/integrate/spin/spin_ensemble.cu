@@ -21,7 +21,6 @@ Major contributors:
 */
 
 #include "glsd.cuh"
-#include "integrate/ensemble_lan.cuh"
 #include "integrator.cuh"
 #include "noise.cuh"
 #include "sib.cuh"
@@ -33,8 +32,7 @@ Spin_Integrator::Spin_Integrator(MultiGPU* multigpu, Atom& atom, bool inertial)
 {
   if (!inertial)
     atom.spin_velocity_initialized = false;
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
     auto& a = local.atom;
     const size_t size = 3 * static_cast<size_t>(a.number_of_atoms);
     if (
@@ -85,13 +83,12 @@ void Spin_Ensemble::langevin_half(bool first, int step, const std::vector<Group>
   const double sigma = sqrt(-expm1(-1.0 / temperature_coupling_) * K_B * temperature);
   const int seed = use_spin_tspin_ ? spin_seed_ : spin_dynamics_seed_;
   const int component = first ? 3 : 9;
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
     auto& a = local.atom;
     const int n = a.number_of_atoms;
     if (!n)
       continue;
-    const auto& groups = multigpu_ ? multigpu_->local_group(p) : group;
+    const auto& groups = local.groups(group);
     thermostat_velocity<<<(n + 127) / 128, 128, 0, local.stream>>>(
       n,
       c,
@@ -109,15 +106,12 @@ void Spin_Ensemble::langevin_half(bool first, int step, const std::vector<Group>
     GPU_CHECK_KERNEL
   }
   if (fixed_group < 0 || group[fixed_grouping_method].cpu_size[fixed_group] == 0) {
-    if (multigpu_)
-      momentum_.remove_momentum(*multigpu_);
-    else
-      Ensemble_LAN::remove_center_of_mass_velocity(atom.mass, atom.velocity_per_atom);
+    momentum_.remove_momentum(multigpu_, atom);
   }
   if (use_spin_tspin_) {
     const auto& tspin = static_cast<const Spin_TSPIN&>(*spin_integrator_);
-    for (int p = 0; p < partition_count(); ++p) {
-      Local local(multigpu_, p, atom);
+    for (auto local : local_atoms(multigpu_, atom)) {
+      const int p = local.index;
       auto& a = local.atom;
       const int n = a.number_of_atoms;
       if (!n)
@@ -269,8 +263,8 @@ void Spin_Ensemble::compute1(
     else
       atom.update_unwrapped_position(box);
     start_position_.initialize(multigpu_, atom.number_of_atoms, 3);
-    for (int p = 0; p < partition_count(); ++p) {
-      Local local(multigpu_, p, atom);
+    for (auto local : local_atoms(multigpu_, atom)) {
+      const int p = local.index;
       start_position_.fields()[p].copy_from_device_async(
         local.atom.unwrapped_position.data(), local.stream);
     }

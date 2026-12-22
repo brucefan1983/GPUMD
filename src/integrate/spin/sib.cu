@@ -201,8 +201,8 @@ void Spin_SIB::compute1(const double time_step, Atom& atom)
       ? 2.0 * alpha_ * gamma_ * K_B * noise_temperature * dt_ps / denominator
       : 0.0;
   initial_.initialize(multigpu_, atom.number_of_atoms, 6);
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
     const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
@@ -227,8 +227,8 @@ void Spin_SIB::compute2(const double time_step, Atom& atom)
   const double dt_ps = time_step * TIME_UNIT_CONVERSION / 1000.0;
   const double drift = gamma_ * dt_ps / (1.0 + alpha_ * alpha_);
   initial_.update(multigpu_);
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
     const int n = local.atom.number_of_atoms;
     if (!n)
       continue;

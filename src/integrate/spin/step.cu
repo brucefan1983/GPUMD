@@ -127,8 +127,8 @@ void Spin_Ensemble::prepare_pressure_virial(Atom& atom)
 {
   if (pressure_virial_.empty())
     return;
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
     const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
@@ -167,8 +167,8 @@ void Spin_Ensemble::evaluate(Force& force, Box& box, Atom& atom, const std::vect
 {
   force.compute(box, atom, group);
   modifiers_.update(multigpu_);
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
     auto& a = local.atom;
     const int n = a.number_of_atoms;
     if (!n)
@@ -201,8 +201,8 @@ void Spin_Ensemble::refresh_endpoint(
   // resample mechanical noise. Magnetic Actions add a constant field on a group
   // or fractional region; the corrector preserves membership under cell scaling.
   modifiers_.initialize(multigpu_, atom.number_of_atoms, 16);
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
     const auto& a = local.atom;
     const int n = a.number_of_atoms;
     if (!n)
@@ -231,8 +231,8 @@ void Spin_Ensemble::refresh_endpoint(
       box.cpu_h[i] = 0.5 * (start_box_.cpu_h[i] + endpoint_box.cpu_h[i]);
     box.get_inverse();
     // Interpolate continuously, then wrap completely in the midpoint cell before force evaluation.
-    for (int p = 0; p < partition_count(); ++p) {
-      Local local(multigpu_, p, atom);
+    for (auto local : local_atoms(multigpu_, atom)) {
+      const int p = local.index;
       auto& a = local.atom;
       const int n = a.number_of_atoms;
       if (!n)
@@ -265,8 +265,8 @@ void Spin_Ensemble::refresh_endpoint(
     box = endpoint_box;
     endpoint_position_.update(multigpu_);
     endpoint_images_.update(multigpu_);
-    for (int p = 0; p < partition_count(); ++p) {
-      Local local(multigpu_, p, atom);
+    for (auto local : local_atoms(multigpu_, atom)) {
+      const int p = local.index;
       local.atom.position_per_atom.copy_from_device_async(endpoint_position_.data(p), local.stream);
       local.atom.position_image.copy_from_device_async(endpoint_images_.data(p), local.stream);
     }

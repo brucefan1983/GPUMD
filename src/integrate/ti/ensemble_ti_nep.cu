@@ -182,14 +182,10 @@ void Ensemble_TI_Nep::init(
   int N = atom.number_of_atoms;
 
   thermo_cpu_.resize(thermo.size());
+  local_states_.initialize(multigpu_, N, rand());
   if (multigpu_) {
-    local_states_.initialize(*multigpu_, rand());
     return;
   }
-  curand_states_.resize(N);
-  int grid_size = (N - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), N, rand());
-  GPU_CHECK_KERNEL
 
   potential_nep2_.resize(N);
   force_nep2_.resize(3 * N);
@@ -304,15 +300,14 @@ void Ensemble_TI_Nep::compute2(
     find_thermo(box, group, atoms, thermo);
     Partition_Evaluation eval(force, *nep2_, box, 0.0f);
     pe_nep2_ = 0.0;
-    for (int p = 0; p < partition_count(); ++p) {
-      Local local(multigpu_, p, atoms);
+    for (auto local : local_atoms(multigpu_, atoms)) {
       const int n = local.atom.number_of_atoms;
       if (n)
         pe_nep2_ += get_pe_nep2(n, local.atom.potential_per_atom, local.stream);
     }
     find_lambda(step, atoms.number_of_atoms);
-    for (int p = 0; p < partition_count(); ++p) {
-      Local local(multigpu_, p, atoms);
+    for (auto local : local_atoms(multigpu_, atoms)) {
+      const int p = local.index;
       const int n = local.atom.number_of_atoms;
       if (n)
         add_nep2_force(

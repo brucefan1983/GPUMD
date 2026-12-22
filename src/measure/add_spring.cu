@@ -859,7 +859,7 @@ void Add_Spring::transfer_ghosts(std::vector<double>& positions, bool store)
   }
 }
 
-void Add_Spring::advance_ghost()
+void Add_Spring::advance_ghost(Atom& atom)
 {
   if (!init_origin_) {
     return;
@@ -870,13 +870,13 @@ void Add_Spring::advance_ghost()
     origin_[2] += velocity_[2];
   } else if (mode_ == MODE_GHOST_ATOM) {
     ghost_atom_pos_.update(multigpu_);
-    for (size_t p = 0; p < sums_.size(); ++p) {
+    for (auto part : local_atoms(multigpu_, atom)) {
+      const int p = part.index;
       const int n = multigpu_ ? ghost_atom_pos_.ids(p).size() : ghost_atom_group_size_;
       if (!n) {
         continue;
       }
-      gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
-      const auto stream = multigpu_ ? multigpu_->stream(p) : nullptr;
+      const auto stream = part.stream;
       gpu_update_ghost_atom_pos<<<(n - 1) / 64 + 1, 64, 0, stream>>>(
         n, ghost_atom_pos_.data(p), velocity_[0], velocity_[1], velocity_[2]);
       GPU_CHECK_KERNEL
@@ -888,8 +888,8 @@ void Add_Spring::setup_force(
   const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
 {
   sums_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
-  for (size_t p = 0; p < sums_.size(); ++p) {
-    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
+  for (auto part : local_atoms(multigpu_, atom)) {
+    const int p = part.index;
     sums_[p].resize(4);
   }
   if (mode_ == MODE_GHOST_ATOM) {
@@ -914,7 +914,7 @@ void Add_Spring::setup_force(
 void Add_Spring::post_force(
   const int step, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
 {
-  advance_ghost();
+  advance_ghost(atom);
   apply_force(group, atom);
   write_output(step);
 }
@@ -949,15 +949,15 @@ void Add_Spring::find_center_of_mass(
   Atom& atom, const Group& group, int label, double center[3], double& inverse_mass)
 {
   double sum[4] = {};
-  for (size_t p = 0; p < sums_.size(); ++p) {
-    const auto& g = multigpu_ ? multigpu_->local_group(p)[grouping_method_] : group;
+  for (auto part : local_atoms(multigpu_, atom)) {
+    const int p = part.index;
+    const auto& g = multigpu_ ? part.groups()[grouping_method_] : group;
     const int count = g.cpu_size[label];
     if (!count) {
       continue;
     }
-    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
-    const auto stream = multigpu_ ? multigpu_->stream(p) : nullptr;
-    const auto& local = multigpu_ ? multigpu_->local_atom(p) : atom;
+    const auto stream = part.stream;
+    const auto& local = part.atom;
     const int n = local.number_of_atoms;
     const double* r = local.unwrapped_position.data();
     sums_[p].fill_async(0.0, stream);
@@ -988,15 +988,15 @@ void Add_Spring::find_center_of_mass(
 void Add_Spring::apply_ghost_atom(Atom& atom, const Group& group)
 {
   force_[0] = force_[1] = force_[2] = energy_ = 0.0;
-  for (size_t p = 0; p < sums_.size(); ++p) {
-    const auto& g = multigpu_ ? multigpu_->local_group(p)[grouping_method_] : group;
+  for (auto part : local_atoms(multigpu_, atom)) {
+    const int p = part.index;
+    const auto& g = multigpu_ ? part.groups()[grouping_method_] : group;
     const int count = g.cpu_size[group_id_];
     if (!count) {
       continue;
     }
-    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
-    const auto stream = multigpu_ ? multigpu_->stream(p) : nullptr;
-    auto& local = multigpu_ ? multigpu_->local_atom(p) : atom;
+    const auto stream = part.stream;
+    auto& local = part.atom;
     const int n = local.number_of_atoms;
     const double* r = local.unwrapped_position.data();
     double* f = local.force_per_atom.data();
@@ -1106,17 +1106,16 @@ void Add_Spring::apply_force(std::vector<Group>& groups, Atom& atom)
         0.5 * (k_decouple_[0] * dx * dx + k_decouple_[1] * dy * dy + k_decouple_[2] * dz * dz);
     }
 
-    for (size_t p = 0; p < sums_.size(); ++p) {
-      const auto& g = multigpu_ ? multigpu_->local_group(p)[grouping_method_] : group;
+    for (auto part : local_atoms(multigpu_, atom)) {
+      const auto& g = multigpu_ ? part.groups()[grouping_method_] : group;
       const int count = g.cpu_size[group_id_];
       const int count2 = mode_ == MODE_COM_COM ? g.cpu_size[group_id_2_] : 0;
       const int max_size = std::max(count, count2);
       if (!max_size) {
         continue;
       }
-      gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
-      const auto stream = multigpu_ ? multigpu_->stream(p) : nullptr;
-      auto& local = multigpu_ ? multigpu_->local_atom(p) : atom;
+      const auto stream = part.stream;
+      auto& local = part.atom;
       const int n = local.number_of_atoms;
       double* f = local.force_per_atom.data();
       const int blocks = (max_size - 1) / 64 + 1;

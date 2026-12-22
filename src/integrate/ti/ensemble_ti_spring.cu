@@ -129,7 +129,7 @@ Ensemble_TI_Spring::Ensemble_TI_Spring(const std::vector<std::string>& tokens)
 }
 
 void Ensemble_TI_Spring::init(
-  const int number_of_steps, const Atom& atom, const GPU_Vector<double>& thermo)
+  const int number_of_steps, Atom& atom, const GPU_Vector<double>& thermo)
 {
   if (auto_switch_) {
     t_switch_ = (int)(number_of_steps * 0.4);
@@ -244,8 +244,8 @@ bool Ensemble_TI_Spring::find_lambda(
     avg_pressure_ += pressure_ / t_equil_;
     if (auto_k_) {
       update_springs();
-      for (int p = 0; p < partition_count(); ++p) {
-        Local local(multigpu_, p, atom);
+      for (auto local : local_atoms(multigpu_, atom)) {
+        const int p = local.index;
         const int n = local.atom.number_of_atoms;
         if (!n)
           continue;
@@ -257,9 +257,9 @@ bool Ensemble_TI_Spring::find_lambda(
           x,
           x + n,
           x + 2 * n,
-          position_0_[0].data(p),
-          position_0_[1].data(p),
-          position_0_[2].data(p));
+          position_0_.data(p),
+          position_0_.data(p) + n,
+          position_0_.data(p) + 2 * n);
         GPU_CHECK_KERNEL
       }
     }
@@ -268,8 +268,8 @@ bool Ensemble_TI_Spring::find_lambda(
   // calculate MSD and spring constants
   if ((step == t_equil_ - 1) && auto_k_) {
     std::vector<double> values;
-    for (int p = 0; p < partition_count(); ++p) {
-      Local local(multigpu_, p, atom);
+    for (auto local : local_atoms(multigpu_, atom)) {
+      const int p = local.index;
       const int n = local.atom.number_of_atoms;
       if (!n)
         continue;

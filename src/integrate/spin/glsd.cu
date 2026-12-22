@@ -133,8 +133,8 @@ Spin_GLSD::Spin_GLSD(
   active_.resize(partition_count());
   iteration_status_.resize(partition_count());
   spin_endpoint_.resize(partition_count());
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
     active_[p].resize(spin_types.size());
     active_[p].copy_from_host(spin_types.data());
     iteration_status_[p].resize(1);
@@ -148,8 +148,8 @@ int Spin_GLSD::midpoint(double dt_ps, double sigma, bool initialize, Atom& atom)
     initial_.initialize(multigpu_, atom.number_of_atoms, 6);
   else
     initial_.update(multigpu_);
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
     const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
@@ -178,8 +178,8 @@ int Spin_GLSD::midpoint(double dt_ps, double sigma, bool initialize, Atom& atom)
     GPU_CHECK_KERNEL
   }
   int status = 0;
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
     if (!local.atom.number_of_atoms)
       continue;
     if (multigpu_)
@@ -221,8 +221,8 @@ void Spin_GLSD::compute2(const double time_step, Atom& atom)
 
 void Spin_GLSD::finish_step(Atom& atom)
 {
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
     if (local.atom.number_of_atoms)
       local.atom.spin_per_atom.copy_from_device_async(spin_endpoint_[p].data(), local.stream);
   }

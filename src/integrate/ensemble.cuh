@@ -18,7 +18,8 @@
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
-#include "multigpu/multigpu.cuh"
+#include "multigpu/atom_state.cuh"
+#include "multigpu/local_atoms.cuh"
 #include "thermo.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <algorithm>
@@ -78,112 +79,6 @@ inline bool is_pimd(const EnsembleType type)
 {
   return type == EnsembleType::RPMD || type == EnsembleType::TRPMD || type == EnsembleType::PIMD;
 }
-
-template <typename T, bool component_major = false>
-class Ensemble_Atom_State
-{
-public:
-  void initialize(MultiGPU* multi, int n, size_t width = 1)
-  {
-    if (multi)
-      initialize(*multi, -1, 0, width);
-    else {
-      fields_.resize(1);
-      if (fields_[0].size() != width * n)
-        fields_[0].resize(width * n);
-    }
-  }
-  void update(MultiGPU* multi)
-  {
-    if (multi)
-      update(*multi);
-  }
-
-  void initialize(MultiGPU& multi, int group = -1, int grouping_method = 0, size_t width = 1)
-  {
-    width_ = width;
-    label_ = group;
-    grouping_method_ = grouping_method;
-    ids_.resize(multi.number_of_partitions());
-    fields_.resize(multi.number_of_partitions());
-    for (int p = 0; p < multi.number_of_partitions(); ++p) {
-      gpu_detail::Device_Guard guard(multi.device_id(p));
-      auto& part = multi.partition(p);
-      auto& ids = ids_[p];
-      ids.resize(size(part));
-      for (size_t i = 0; i < ids.size(); ++i)
-        ids[i] = global_id(part, i);
-      if (fields_[p].size() != width_ * ids.size())
-        fields_[p].resize(width_ * ids.size());
-    }
-  }
-
-  void update(MultiGPU& multi)
-  {
-    bool changed = false;
-    for (int p = 0; p < multi.number_of_partitions() && !changed; ++p) {
-      auto& part = multi.partition(p);
-      const auto& ids = ids_[p];
-      changed = ids.size() != size(part);
-      for (size_t i = 0; i < ids.size() && !changed; ++i)
-        changed = ids[i] != global_id(part, i);
-    }
-    if (!changed)
-      return;
-    multi.synchronize();
-    std::vector<T> global(width_ * multi.number_of_atoms()), local;
-    for (int p = 0; p < multi.number_of_partitions(); ++p) {
-      gpu_detail::Device_Guard guard(multi.device_id(p));
-      local.resize(width_ * ids_[p].size());
-      fields_[p].copy_to_host(local.data());
-      for (size_t i = 0; i < ids_[p].size(); ++i) {
-        if (component_major) {
-          for (size_t d = 0; d < width_; ++d)
-            global[ids_[p][i] + d * multi.number_of_atoms()] = local[i + d * ids_[p].size()];
-        } else
-          std::copy_n(local.data() + width_ * i, width_, global.data() + width_ * ids_[p][i]);
-      }
-    }
-    initialize(multi, label_, grouping_method_, width_);
-    for (int p = 0; p < multi.number_of_partitions(); ++p) {
-      gpu_detail::Device_Guard guard(multi.device_id(p));
-      local.resize(width_ * ids_[p].size());
-      for (size_t i = 0; i < ids_[p].size(); ++i) {
-        if (component_major) {
-          for (size_t d = 0; d < width_; ++d)
-            local[i + d * ids_[p].size()] = global[ids_[p][i] + d * multi.number_of_atoms()];
-        } else
-          std::copy_n(global.data() + width_ * ids_[p][i], width_, local.data() + width_ * i);
-      }
-      fields_[p].copy_from_host(local.data());
-      CHECK(gpuStreamSynchronize(nullptr));
-    }
-  }
-
-  std::vector<GPU_Vector<T>>& fields() { return fields_; }
-  T* data(int p) { return fields_[p].data(); }
-  const std::vector<int>& ids(int p) const { return ids_[p]; }
-
-private:
-  size_t size(const MultiGPU::Partition& part) const
-  {
-    return label_ < 0 ? part.atom.number_of_atoms : part.group[grouping_method_].cpu_size[label_];
-  }
-
-  int global_id(const MultiGPU::Partition& part, size_t i) const
-  {
-    if (label_ < 0)
-      return part.cpu_global_id[i];
-    const auto& g = part.group[grouping_method_];
-    return part.cpu_global_id[g.cpu_contents[g.cpu_size_sum[label_] + i]];
-  }
-
-  size_t width_ = 1;
-  int label_ = -1;
-  int grouping_method_ = 0;
-  std::vector<std::vector<int>> ids_;
-  std::vector<GPU_Vector<T>> fields_;
-};
 
 class Ensemble
 {
@@ -282,21 +177,6 @@ public:
 
   std::vector<double> energy_transferred_n; // energy transferred from system to multiple heat baths
 
-  struct Local {
-    gpu_detail::Device_Guard guard;
-    Atom& atom;
-    gpuStream_t stream;
-    const int* global_id;
-
-    Local(MultiGPU* multi, int p, Atom& global, gpuStream_t default_stream = nullptr)
-      : guard(multi ? multi->partition(p).device_id : 0, multi != nullptr),
-        atom(multi ? multi->partition(p).atom : global),
-        stream(multi ? multi->partition(p).stream.get() : default_stream),
-        global_id(multi ? multi->partition(p).global_id.data() : nullptr)
-    {
-    }
-  };
-
 protected:
   MultiGPU* multigpu_ = nullptr;
   int partition_count() const { return multigpu_ ? multigpu_->number_of_partitions() : 1; }
@@ -328,24 +208,13 @@ protected:
   void velocity_verlet_v(const double time_step, const std::vector<Group>& group, Atom& atom);
   void velocity_verlet_x(const double time_step, const std::vector<Group>& group, Atom& atom);
 
-  void scale_velocity_global(const double factor, GPU_Vector<double>& velocity_per_atom);
+  void scale_velocity_global(const double factor, Atom& atom);
 
-  void find_vc_and_ke(
-    const std::vector<Group>& group,
-    const GPU_Vector<double>& mass,
-    const GPU_Vector<double>& velocity_per_atom,
-    double* vcx,
-    double* vcy,
-    double* vcz,
-    double* ke);
+  const double* group_kinetic_energies(const std::vector<Group>& group, const Atom& atom);
 
   void scale_velocity_local(
     const double factor_1,
     const double factor_2,
-    const double* vcx,
-    const double* vcy,
-    const double* vcz,
-    const double* ke,
     const std::vector<Group>& group,
     GPU_Vector<double>& velocity_per_atom);
 };

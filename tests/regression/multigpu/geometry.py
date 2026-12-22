@@ -3,7 +3,7 @@ import math
 
 from cases import segment
 from checks import exact, frames, lattice, numbers
-from specs import Case
+from specs import Case, PROPERTIES
 
 
 ALL = tuple(range(2, 9))
@@ -138,9 +138,32 @@ def verify_resize(path, p):
         exact(2 < second - first < 3, 'Unexpected separation after resize')
 
 
+def verify_sd_migration(path, p):
+    before, after = frames(path / 'state.xyz')
+    accepted = .1 + .12 + .144
+    rejected = .1728
+    displacement = accepted + rejected * .2
+    for i, x in enumerate(before['data']['pos'][::3]):
+        if i % 2 == 0:
+            edge = lattice(before)[0] if i else lattice(before)[0] / p
+            exact(x + displacement < edge < x + accepted + rejected, 'SD trial did not cross')
+        expected = x + (displacement if i % 2 == 0 else -displacement)
+        for field in ('pos', 'unwrapped_position'):
+            actual = after['data'][field][3 * i]
+            exact(abs(actual - expected) < 1e-6, f'{path} SD rollback atom {i} {field}')
+
+
 def cases(repo, p):
     p = max(p, 2)
     potential = repo / 'potentials/nep/Si_2022_NEP4_3body.txt'
+    atoms = [(x, 8, 8, 0, 0, 0) for x in (109.9, 113.15, 220.3, 2.75)]
+    sample = f'ensemble nve\ndump_xyz 1 state.xyz {PROPERTIES}\nrun 1\n'
+    text = 'potential lj.txt\ntime_step 1e-20\n' + sample + 'minimize sd 1e-10 5\n' + sample
+    files = {'model.xyz': model((220.8, 30, 30), atoms), 'lj.txt': 'lj 1 Si\n.1 2.1 4.5\n',
+             'run.in': text}
+    yield Case('sd_migration', 'geometry', files, ('state.xyz',), (2,), maximum=2,
+               verify=verify_sd_migration)
+
     for name, axis, xyz, steps, verify in (
             ('geometry_exchange', 'x', exchange(p), (2, 2), partial(verify_migration, 0)),
             ('geometry_refill', 'y', refill(p), (4,), partial(verify_migration, 1)),

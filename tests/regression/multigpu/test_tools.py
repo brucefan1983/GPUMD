@@ -132,6 +132,17 @@ def assess(function, *args):
 
 
 class ToolTests(unittest.TestCase):
+    def test_cuda_startup_error(self):
+        message = ('CUDA Error:\n    File:       utilities/main_common.cu\n    Line:       50\n'
+                   '    Error code: 1\n    Error text: invalid argument\n\nGPU information:\n')
+        self.assertTrue(runner.cuda_startup_error(1, message))
+        self.assertFalse(runner.cuda_startup_error(0, message))
+        self.assertFalse(runner.cuda_startup_error(1, message + 'Started running GPUMD.'))
+        self.assertFalse(runner.cuda_startup_error(1, message + 'number of GPUs = 1\n'))
+        self.assertFalse(runner.cuda_startup_error(1, message.replace('50', '51')))
+        self.assertFalse(runner.cuda_startup_error(1, message.replace('code: 1', 'code: 700')))
+        self.assertFalse(runner.cuda_startup_error(1, message + message))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

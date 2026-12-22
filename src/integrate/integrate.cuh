@@ -29,6 +29,10 @@ class Integrate
 {
 private:
   std::unique_ptr<Ensemble> ensemble_;
+  MultiGPU* multigpu_ = nullptr;
+  bool partition_streams_ = false;
+  bool thermo_ready_ = false;
+  void set_target_temperature(int step, int number_of_steps);
 
   EnsembleType type_ = EnsembleType::UNKNOWN;
   int fixed_group_ = -1; // ID of the group in which the atoms will be fixed
@@ -53,8 +57,7 @@ private:
 
 public:
   bool has_ensemble() const;
-  bool compute1_on_partition_streams() const;
-  bool compute2_ends_with_thermo() const;
+  bool compute1_on_partition_streams() const { return partition_streams_; }
   EnsembleType get_type() const;
   int get_fixed_group() const;
   int get_move_group() const;
@@ -85,7 +88,7 @@ public:
   void
   set_deform(int deform_x, int deform_y, int deform_z, int deform_xy, int deform_xz, int deform_yz);
 
-  void bind(MultiGPU& multigpu) { ensemble_->bind(multigpu); }
+  void bind(MultiGPU& multigpu);
   void initialize(double time_step, Atom& atom, Box& box, const std::vector<Group>& group);
 
   void finalize(const Atom& atom, const Box& box);

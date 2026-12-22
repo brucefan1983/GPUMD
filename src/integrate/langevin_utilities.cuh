@@ -56,7 +56,7 @@ static __global__ void gpu_langevin(
 }
 
 // total momentums and total mass
-__device__ double device_momentum[4];
+static __device__ double device_momentum[4];
 
 // get the total momentum in each direction
 static __global__ void gpu_find_momentum(
@@ -120,12 +120,16 @@ static __global__ void gpu_find_momentum(
 }
 
 // correct the momentum
+struct Momentum {
+  double values[4];
+};
+
 static __global__ void gpu_correct_momentum(
-  const int N, double* g_vx, double* g_vy, double* g_vz, const double* totals = nullptr)
+  const int N, double* g_vx, double* g_vy, double* g_vz, bool distributed, Momentum totals)
 {
   int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < N) {
-    const double* momentum = totals ? totals : device_momentum;
+    const double* momentum = distributed ? totals.values : device_momentum;
     double inverse_of_total_mass = 1.0 / momentum[3];
     g_vx[i] -= momentum[0] * inverse_of_total_mass;
     g_vy[i] -= momentum[1] * inverse_of_total_mass;

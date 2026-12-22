@@ -15,31 +15,8 @@
 
 #pragma once
 #include "ensemble.cuh"
-#include "utilities/gpu_macro.cuh"
+#include "langevin_state.cuh"
 #include <string>
-#ifdef USE_HIP
-#include <hiprand/hiprand_kernel.h>
-#else
-#include <curand_kernel.h>
-#endif
-
-class Langevin_State : public Ensemble_Atom_State<gpurandState>
-{
-public:
-  void initialize(
-    MultiGPU& multi,
-    int seed,
-    const Group* group = nullptr,
-    int label = -1,
-    int grouping_method = 0);
-  void remove_momentum(MultiGPU& multi);
-  void apply(MultiGPU& multi, double c1, double c2);
-  double apply_group(MultiGPU& multi, int label, double c1, double c2);
-  GPU_Vector<double>& workspace(int p, int size);
-
-private:
-  std::vector<GPU_Vector<double>> workspace_;
-};
 
 class Ensemble_LAN : public Ensemble
 {
@@ -49,8 +26,6 @@ public:
 
   double get_temperature1() const;
   double get_temperature2() const;
-  static void remove_center_of_mass_velocity(
-    const GPU_Vector<double>& mass, GPU_Vector<double>& velocity_per_atom);
 
   void initialize_run(
     const double time_step, Atom& atom, Box& box, const std::vector<Group>& group) override;
@@ -75,26 +50,15 @@ public:
     Force& force) override;
 
 protected:
-  int N_source_, N_sink_, offset_source_, offset_sink_;
   bool use_region_ = false;
   double source_region_[6];
   double sink_region_[6];
   double c1_, c2_, c2_source_, c2_sink_;
   Langevin_State local_states_, local_source_, local_sink_;
-  GPU_Vector<gpurandState> curand_states_;
-  GPU_Vector<gpurandState> curand_states_source_;
-  GPU_Vector<gpurandState> curand_states_sink_;
 
-  void
-  integrate_nvt_lan_half(const GPU_Vector<double>& mass, GPU_Vector<double>& velocity_per_atom);
-
+  void integrate_nvt_lan_half(Atom& atom);
   void initialize_heat_groups(const std::vector<Group>& group);
-
-  void integrate_heat_lan_half(
-    const std::vector<Group>& group,
-    const GPU_Vector<double>& mass,
-    GPU_Vector<double>& velocity_per_atom);
-
+  void integrate_heat_lan_half(const std::vector<Group>& group, Atom& atom);
   void integrate_heat_lan_region_half(const Box& box, Atom& atom);
 
 private:

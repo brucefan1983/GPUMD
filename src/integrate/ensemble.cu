@@ -25,6 +25,7 @@ Major contributors:
 #include "npt_utilities.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "verlet.cuh"
 #include <cstring>
 #define DIM 3
 
@@ -74,9 +75,6 @@ static __global__ void gpu_velocity_verlet(
     double vy = g_vy[i];
     double vz = g_vz[i];
     const double mass_inv = 1.0 / g_mass[i];
-    const double ax = g_fx[i] * mass_inv;
-    const double ay = g_fy[i] * mass_inv;
-    const double az = g_fz[i] * mass_inv;
     if (group_id[i] == fixed_group) {
       vx = 0.0;
       vy = 0.0;
@@ -92,54 +90,14 @@ static __global__ void gpu_velocity_verlet(
       g_vy[i] = 0.0;
       g_vz[i] = 0.0;
     } else {
-      vx += ax * time_step_half;
-      vy += ay * time_step_half;
-      vz += az * time_step_half;
+      vx = verlet_velocity(vx, g_fx[i], mass_inv, time_step_half);
+      vy = verlet_velocity(vy, g_fy[i], mass_inv, time_step_half);
+      vz = verlet_velocity(vz, g_fz[i], mass_inv, time_step_half);
       g_vx[i] = vx;
       g_vy[i] = vy;
       g_vz[i] = vz;
     }
 
-    if (is_step1) {
-      g_x[i] += vx * time_step;
-      g_y[i] += vy * time_step;
-      g_z[i] += vz * time_step;
-    }
-  }
-}
-
-static __global__ void gpu_velocity_verlet(
-  const bool is_step1,
-  const int number_of_particles,
-  const double g_time_step,
-  const double* g_mass,
-  double* g_x,
-  double* g_y,
-  double* g_z,
-  double* g_vx,
-  double* g_vy,
-  double* g_vz,
-  const double* g_fx,
-  const double* g_fy,
-  const double* g_fz)
-{
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < number_of_particles) {
-    const double time_step = g_time_step;
-    const double time_step_half = time_step * 0.5;
-    double vx = g_vx[i];
-    double vy = g_vy[i];
-    double vz = g_vz[i];
-    const double mass_inv = 1.0 / g_mass[i];
-    const double ax = g_fx[i] * mass_inv;
-    const double ay = g_fy[i] * mass_inv;
-    const double az = g_fz[i] * mass_inv;
-    vx += ax * time_step_half;
-    vy += ay * time_step_half;
-    vz += az * time_step_half;
-    g_vx[i] = vx;
-    g_vy[i] = vy;
-    g_vz[i] = vz;
     if (is_step1) {
       g_x[i] += vx * time_step;
       g_y[i] += vy * time_step;
@@ -209,9 +167,6 @@ static __global__ void gpu_velocity_verlet_v(
     double vy = g_vy[i];
     double vz = g_vz[i];
     const double mass_inv = 1.0 / g_mass[i];
-    const double ax = g_fx[i] * mass_inv;
-    const double ay = g_fy[i] * mass_inv;
-    const double az = g_fz[i] * mass_inv;
     if (has_group) {
       if (group_id[i] == fixed_group || group_id[i] == move_group) {
         g_vx[i] = 0.0;
@@ -220,9 +175,9 @@ static __global__ void gpu_velocity_verlet_v(
         return;
       }
     }
-    vx += ax * time_step_half;
-    vy += ay * time_step_half;
-    vz += az * time_step_half;
+    vx = verlet_velocity(vx, g_fx[i], mass_inv, time_step_half);
+    vy = verlet_velocity(vy, g_fy[i], mass_inv, time_step_half);
+    vz = verlet_velocity(vz, g_fz[i], mass_inv, time_step_half);
     g_vx[i] = vx;
     g_vy[i] = vy;
     g_vz[i] = vz;
@@ -232,18 +187,13 @@ static __global__ void gpu_velocity_verlet_v(
 void Ensemble::velocity_verlet_v(
   const double time_step, const std::vector<Group>& groups, Atom& global)
 {
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, global);
+  for (auto local : local_atoms(multigpu_, global)) {
     Atom& atom = local.atom;
     if (atom.number_of_atoms == 0)
       continue;
-    const auto& group = multigpu_ ? multigpu_->partition(p).group : groups;
+    const auto& group = local.groups(groups);
     int n = atom.number_of_atoms;
-    const int* group_pointer;
-    if (group.size())
-      group_pointer = group[fixed_grouping_method].label.data();
-    else
-      group_pointer = 0;
+    const int* group_pointer = group.empty() ? nullptr : group[fixed_grouping_method].label.data();
 
     gpu_velocity_verlet_v<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
       n,
@@ -266,18 +216,13 @@ void Ensemble::velocity_verlet_v(
 void Ensemble::velocity_verlet_x(
   const double time_step, const std::vector<Group>& groups, Atom& global)
 {
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, global);
+  for (auto local : local_atoms(multigpu_, global)) {
     Atom& atom = local.atom;
     if (atom.number_of_atoms == 0)
       continue;
-    const auto& group = multigpu_ ? multigpu_->partition(p).group : groups;
+    const auto& group = local.groups(groups);
     int n = atom.number_of_atoms;
-    const int* group_pointer;
-    if (group.size())
-      group_pointer = group[fixed_grouping_method].label.data();
-    else
-      group_pointer = 0;
+    const int* group_pointer = group.empty() ? nullptr : group[fixed_grouping_method].label.data();
     gpu_velocity_verlet_x<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
       n,
       group.size(),
@@ -305,12 +250,11 @@ void Ensemble::velocity_verlet(
   Atom& global,
   const gpuStream_t default_stream)
 {
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, global, default_stream);
+  for (auto local : local_atoms(multigpu_, global, default_stream)) {
     Atom& atom = local.atom;
     if (atom.number_of_atoms == 0)
       continue;
-    const auto& group = multigpu_ ? multigpu_->partition(p).group : groups;
+    const auto& group = local.groups(groups);
     const int number_of_atoms = atom.mass.size();
 
     if (fixed_group == -1) {
@@ -420,16 +364,14 @@ gpu_scale_velocity(const int N, const double factor, double* g_vx, double* g_vy,
   }
 }
 
-void Ensemble::scale_velocity_global(const double factor, GPU_Vector<double>& velocity_per_atom)
+void Ensemble::scale_velocity_global(const double factor, Atom& atom)
 {
-  for (int p = 0; p < partition_count(); ++p) {
-    MultiGPU::Partition* part = multigpu_ ? &multigpu_->partition(p) : nullptr;
-    gpu_detail::Device_Guard guard(part ? part->device_id : 0, part != nullptr);
-    auto& v = part ? part->atom.velocity_per_atom : velocity_per_atom;
-    const int number_of_atoms = v.size() / 3;
+  for (auto local : local_atoms(multigpu_, atom)) {
+    auto& v = local.atom.velocity_per_atom;
+    const int number_of_atoms = local.atom.number_of_atoms;
     if (!number_of_atoms)
       continue;
-    const auto stream = part ? part->stream.get() : nullptr;
+    const auto stream = local.stream;
     gpu_scale_velocity<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
       number_of_atoms,
       factor,
@@ -526,26 +468,19 @@ static __global__ void gpu_find_vc_and_ke(
   }
 }
 
-void Ensemble::find_vc_and_ke(
-  const std::vector<Group>& group,
-  const GPU_Vector<double>& mass,
-  const GPU_Vector<double>& velocity_per_atom,
-  double* vcx,
-  double* vcy,
-  double* vcz,
-  double* ke)
+const double* Ensemble::group_kinetic_energies(const std::vector<Group>& group, const Atom& atom)
 {
   const int ng = group[0].number;
   if (multigpu_) {
     local_moments_.resize(partition_count());
-    group_moments_.assign(5 * ng, 0.0);
+    group_moments_.resize(5 * ng);
   }
   for (int p = 0; p < partition_count(); ++p) {
     MultiGPU::Partition* part = multigpu_ ? &multigpu_->partition(p) : nullptr;
     gpu_detail::Device_Guard guard(part ? part->device_id : 0, part != nullptr);
     const auto& g = part ? part->group[0] : group[0];
-    const auto& m = part ? part->atom.mass : mass;
-    const auto& v = part ? part->atom.velocity_per_atom : velocity_per_atom;
+    const auto& m = part ? part->atom.mass : atom.mass;
+    const auto& v = part ? part->atom.velocity_per_atom : atom.velocity_per_atom;
     const int n = m.size();
     if (!n)
       continue;
@@ -565,28 +500,19 @@ void Ensemble::find_vc_and_ke(
       v.data(),
       v.data() + n,
       v.data() + 2 * n,
-      out ? out : vcx,
-      out ? out + ng : vcy,
-      out ? out + 2 * ng : vcz,
-      out ? out + 3 * ng : ke,
+      out ? out : group_com_velocity_x_.data(),
+      out ? out + ng : group_com_velocity_y_.data(),
+      out ? out + 2 * ng : group_com_velocity_z_.data(),
+      out ? out + 3 * ng : group_kinetic_energy_.data(),
       out ? out + 4 * ng : nullptr);
     GPU_CHECK_KERNEL
   }
-  if (!multigpu_)
-    return;
-  auto& multi = *multigpu_;
-  std::vector<double> tmp(group_moments_.size());
-  auto& totals = group_moments_;
-  for (int p = 0; p < multi.number_of_partitions(); ++p) {
-    auto& part = multi.partition(p);
-    if (!part.atom.number_of_atoms)
-      continue;
-    gpu_detail::Device_Guard guard(part.device_id);
-    part.stream.synchronize();
-    local_moments_[p].copy_to_host(tmp.data());
-    for (size_t i = 0; i < tmp.size(); ++i)
-      totals[i] += tmp[i];
+  if (!multigpu_) {
+    group_kinetic_energy_.copy_to_host(group_kinetic_energy_cpu_.data());
+    return group_kinetic_energy_cpu_.data();
   }
+  auto& totals = group_moments_;
+  multigpu_->reduce_sum(local_moments_.data(), totals.data(), totals.size());
   for (int i = 0; i < ng; ++i) {
     const double m = totals[4 * ng + i];
     if (m == 0.0)
@@ -596,8 +522,7 @@ void Ensemble::find_vc_and_ke(
     double vz = totals[2 * ng + i] /= m;
     totals[3 * ng + i] -= m * (vx * vx + vy * vy + vz * vz);
   }
-  if (ke)
-    CHECK(gpuMemcpy(ke, totals.data() + 3 * ng, ng * sizeof(double), gpuMemcpyHostToDevice));
+  return totals.data() + 3 * ng;
 }
 
 static __global__ void gpu_scale_velocity(
@@ -610,7 +535,6 @@ static __global__ void gpu_scale_velocity(
   const double* g_vcx,
   const double* g_vcy,
   const double* g_vcz,
-  const double* g_ke,
   double* g_vx,
   double* g_vy,
   double* g_vz)
@@ -649,10 +573,6 @@ static __global__ void gpu_scale_velocity(
 void Ensemble::scale_velocity_local(
   const double factor_1,
   const double factor_2,
-  const double* vcx,
-  const double* vcy,
-  const double* vcz,
-  const double* ke,
   const std::vector<Group>& group,
   GPU_Vector<double>& velocity_per_atom)
 {
@@ -670,10 +590,9 @@ void Ensemble::scale_velocity_local(
     group[0].label.data(),
     factor_1,
     factor_2,
-    vcx,
-    vcy,
-    vcz,
-    ke,
+    group_com_velocity_x_.data(),
+    group_com_velocity_y_.data(),
+    group_com_velocity_z_.data(),
     velocity_per_atom.data(),
     velocity_per_atom.data() + number_of_atoms,
     velocity_per_atom.data() + 2 * number_of_atoms);
@@ -694,31 +613,27 @@ static __global__ void gpu_scale_group(
 
 void Ensemble::scale_group(int label, double factor)
 {
-  auto& multi = *multigpu_;
-  for (int p = 0; p < multi.number_of_partitions(); ++p) {
-    auto& part = multi.partition(p);
-    auto& group = part.group[0];
-    int count = group.cpu_size[label];
+  for (auto local : local_atoms(multigpu_)) {
+    const auto& group = local.groups()[0];
+    const int count = group.cpu_size[label];
     if (!count)
       continue;
-    gpu_detail::Device_Guard guard(part.device_id);
-    gpu_scale_group<<<(count + 127) / 128, 128, 0, part.stream.get()>>>(
-      part.atom.number_of_atoms,
+    gpu_scale_group<<<(count + 127) / 128, 128, 0, local.stream>>>(
+      local.atom.number_of_atoms,
       count,
       group.contents.data() + group.cpu_size_sum[label],
       factor,
       group_moments_[label],
       group_moments_[group.number + label],
       group_moments_[2 * group.number + label],
-      part.atom.velocity_per_atom.data());
+      local.atom.velocity_per_atom.data());
     GPU_CHECK_KERNEL
   }
 }
 
 void Ensemble::scale_positions_npt(Atom& atom, const double* factors)
 {
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
     const int n = local.atom.number_of_atoms;
     if (!n)
       continue;

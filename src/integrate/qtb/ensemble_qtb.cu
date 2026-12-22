@@ -22,7 +22,6 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_qtb.cuh"
-#include "integrate/langevin_utilities.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -229,13 +228,7 @@ void QTB_Bath::initialize(
     fran_[d].initialize(multi, N);
   }
 
-  if (multi) {
-    local_states_.initialize(*multi, rand());
-  } else {
-    curand_states_.resize(N);
-    initialize_curand_states<<<(N - 1) / 128 + 1, 128>>>(curand_states_.data(), N, rand());
-    GPU_CHECK_KERNEL
-  }
+  local_states_.initialize(multi, N, rand());
   for (size_t p = 0; p < time_H_device_.size(); ++p) {
     gpu_detail::Device_Guard guard(multi ? multi->device_id(p) : 0, multi != nullptr);
     time_H_device_[p].resize(nfreq2_);
@@ -243,7 +236,7 @@ void QTB_Bath::initialize(
     if (!n)
       continue;
     auto stream = multi ? multi->stream(p) : nullptr;
-    auto* states = multi ? local_states_.data(p) : curand_states_.data();
+    auto* states = local_states_.data(p);
     gpu_initialize_qtb_history<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
       states, n, nfreq2_, history_[0].data(p), history_[1].data(p), history_[2].data(p));
     GPU_CHECK_KERNEL
@@ -299,7 +292,7 @@ void QTB_Bath::update_time_filter(const double target_temperature)
   last_filter_temperature_ = target_temperature;
 }
 
-void QTB_Bath::refresh_colored_random_force(const Atom& atom)
+void QTB_Bath::refresh_colored_random_force(Atom& atom)
 {
   const double gamma3_prefactor = sqrt(2.0 * fric_coef_ * 12.0 / h_timestep_);
   local_states_.update(multigpu_);
@@ -308,21 +301,20 @@ void QTB_Bath::refresh_colored_random_force(const Atom& atom)
     if (multigpu_)
       fran_[d].initialize(*multigpu_);
   }
-  for (size_t p = 0; p < time_H_device_.size(); ++p) {
-    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
-    const auto& local = multigpu_ ? multigpu_->local_atom(p) : atom;
-    const int n = local.number_of_atoms;
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
+    const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
-    auto stream = multigpu_ ? multigpu_->stream(p) : nullptr;
-    auto* states = multigpu_ ? local_states_.data(p) : curand_states_.data();
+    auto stream = local.stream;
+    auto* states = local_states_.data(p);
     gpu_refresh_qtb_random_force<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
       states,
       n,
       nfreq2_,
       time_H_device_[p].data(),
       gamma3_prefactor,
-      local.mass.data(),
+      local.atom.mass.data(),
       history_[0].data(p),
       history_[1].data(p),
       history_[2].data(p),
@@ -337,19 +329,18 @@ void QTB_Bath::apply_half_step(Atom& atom)
 {
   for (auto& f : fran_)
     f.update(multigpu_);
-  for (size_t p = 0; p < time_H_device_.size(); ++p) {
-    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
-    auto& local = multigpu_ ? multigpu_->local_atom(p) : atom;
-    const int n = local.number_of_atoms;
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
+    const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
-    auto stream = multigpu_ ? multigpu_->stream(p) : nullptr;
-    auto* v = local.velocity_per_atom.data();
+    auto stream = local.stream;
+    auto* v = local.atom.velocity_per_atom.data();
     gpu_apply_qtb_half_step<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
       n,
       0.5 * dt_,
       fric_coef_,
-      local.mass.data(),
+      local.atom.mass.data(),
       fran_[0].data(p),
       fran_[1].data(p),
       fran_[2].data(p),
@@ -358,10 +349,7 @@ void QTB_Bath::apply_half_step(Atom& atom)
       v + 2 * n);
     GPU_CHECK_KERNEL
   }
-  if (multigpu_)
-    local_states_.remove_momentum(*multigpu_);
-  else
-    Ensemble_LAN::remove_center_of_mass_velocity(atom.mass, atom.velocity_per_atom);
+  local_states_.remove_momentum(multigpu_, atom);
 }
 
 void QTB_Bath::compute1(Atom& atom, double temperature)

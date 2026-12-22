@@ -15,17 +15,11 @@
 
 #pragma once
 #include "action.cuh"
-#include "integrate/ensemble.cuh"
+#include "integrate/langevin_state.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
-#ifdef USE_HIP
-#include <hiprand/hiprand_kernel.h>
-#else
-#include <curand_kernel.h>
-#endif
-
 class Add_Random_Force : public Action
 {
 public:
@@ -49,7 +43,7 @@ public:
     Force& force) override;
 
 private:
-  Ensemble_Atom_State<gpurandState> curand_states_;
+  Langevin_State curand_states_;
   std::vector<GPU_Vector<double>> sums_;
   int seed_;
   double force_variance_ = 0.0;

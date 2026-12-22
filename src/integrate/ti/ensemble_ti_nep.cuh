@@ -16,7 +16,6 @@
 #pragma once
 #include "force/potential.cuh"
 #include "integrate/ensemble_lan.cuh"
-#include "integrate/langevin_utilities.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"

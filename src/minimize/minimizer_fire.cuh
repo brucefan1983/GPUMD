@@ -14,27 +14,17 @@
 */
 
 #pragma once
-#include "force/force.cuh"
 #include "minimizer.cuh"
+#include "multigpu/atom_state.cuh"
 #include "utilities/common.cuh"
+
+struct FIRE_Cell {
+  double force[9] = {};
+  double velocity[9] = {};
+};
 
 class Minimizer_FIRE : public Minimizer
 {
-private:
-  const double f_inc_ = 1.1;
-  const double f_dec_ = 0.5;
-  const double alpha_start_ = 0.25;
-  const double f_alpha_ = 0.99;
-  const double dt_0_ = 1 / TIME_UNIT_CONVERSION; // Time step of 1 fs.
-  const double dt_max_ = 10 * dt_0_;
-  const double dt_min_ = 0.02 * dt_0_;
-  const int N_min_ = 20;
-  const double m_ = 5; // The mass of atoms. Doesn't matter in minimization.
-  double dt_ = dt_0_;
-  double alpha_ = alpha_start_;
-  int N_neg_ = 0;
-  double P_;
-
 public:
   Minimizer_FIRE(const int number_of_atoms, const int number_of_steps, const double force_tolerance)
     : Minimizer(-1, 0, number_of_atoms, number_of_steps, force_tolerance)
@@ -46,5 +36,40 @@ public:
     Box& box,
     Atom& atom,
     GPU_Vector<double>& position_per_atom,
-    std::vector<Group>& group);
+    std::vector<Group>& group) override;
+
+protected:
+  struct Cell {
+    Box& box;
+    double scale;
+    FIRE_Cell state;
+    FIRE_Strain move(bool reset, double dt, double factor, double mix);
+  };
+
+  struct Step {
+    double dt = 1.0 / TIME_UNIT_CONVERSION;
+    double alpha = 0.25;
+    int positive = 0;
+    void adapt(bool reset, bool cell);
+  };
+
+  void initialize_fire(MultiGPU* multi, bool replica = false, bool cell = false);
+  void reset_velocity(Atom& atom, gpuStream_t stream = nullptr);
+  bool step_fixed(
+    const Properties& values,
+    int step,
+    bool verbose,
+    Atom& atom,
+    GPU_Vector<double>& position,
+    Step& control,
+    gpuStream_t stream = nullptr);
+  bool advance(
+    Atom& atom,
+    GPU_Vector<double>& position,
+    Step& control,
+    gpuStream_t stream,
+    Cell* cell = nullptr);
+
+private:
+  Atom_State<double, true> velocity_;
 };

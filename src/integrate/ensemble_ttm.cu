@@ -22,7 +22,6 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_ttm.cuh"
-#include "langevin_utilities.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -893,15 +892,8 @@ void Ensemble_TTM::initialize_run(const double, Atom&, Box& box, const std::vect
   }
 
   const auto& metal = group[parameters_.grouping_method];
-  if (multigpu_) {
-    local_states_.initialize(
-      *multigpu_, rand(), &metal, parameters_.group_id, parameters_.grouping_method);
-  } else {
-    const int n = metal.cpu_size[parameters_.group_id];
-    curand_states_.resize(n);
-    initialize_curand_states<<<(n - 1) / 128 + 1, 128>>>(curand_states_.data(), n, rand());
-    GPU_CHECK_KERNEL
-  }
+  local_states_.initialize_group(
+    multigpu_, metal, parameters_.group_id, parameters_.grouping_method);
   initialize_ttm_common(type, parameters_, box);
 }
 
@@ -912,9 +904,9 @@ void Ensemble_TTM::finalize_run(const Atom&, const Box&) { close_electron_temper
 void Ensemble_TTM::apply_ttm_force_half(
   double half_time_step, const std::vector<Group>& group, Atom& atom)
 {
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
-    const auto& groups = multigpu_ ? multigpu_->local_group(p) : group;
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
+    const auto& groups = local.groups(group);
     const auto& g = groups[parameters_.grouping_method];
     const int count = g.cpu_size[parameters_.group_id];
     if (!count)
@@ -939,11 +931,11 @@ void Ensemble_TTM::apply_ttm_force_half(
 void Ensemble_TTM::update_ttm_force(double time_step, const std::vector<Group>& group, Atom& atom)
 {
   local_states_.update(multigpu_);
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
     auto& work = work_[p];
     work.power.fill_async(0.0, local.stream);
-    const auto& groups = multigpu_ ? multigpu_->local_group(p) : group;
+    const auto& groups = local.groups(group);
     const auto& g = groups[parameters_.grouping_method];
     const int count = g.cpu_size[parameters_.group_id];
     if (!count)
@@ -952,7 +944,7 @@ void Ensemble_TTM::update_ttm_force(double time_step, const std::vector<Group>& 
     const int n = local.atom.number_of_atoms;
     const auto* x = local.atom.position_per_atom.data();
     auto* v = local.atom.velocity_per_atom.data();
-    auto* states = multigpu_ ? local_states_.data(p) : curand_states_.data();
+    auto* states = local_states_.data(p);
     const int blocks = (count - 1) / 128 + 1;
     work.ensure_capacity(count, local.stream);
     gpu_map_atoms_to_grid<<<blocks, 128, 0, local.stream>>>(
@@ -992,9 +984,9 @@ void Ensemble_TTM::update_ttm_force(double time_step, const std::vector<Group>& 
 
 void Ensemble_TTM::accumulate_ttm_power(const std::vector<Group>& group, Atom& atom)
 {
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
-    const auto& groups = multigpu_ ? multigpu_->local_group(p) : group;
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
+    const auto& groups = local.groups(group);
     const auto& g = groups[parameters_.grouping_method];
     const int count = g.cpu_size[parameters_.group_id];
     if (!count)
@@ -1174,7 +1166,7 @@ void Ensemble_TTM::compute1(
   update_box_geometry(box);
 
   if (use_heat_lan_) {
-    integrate_heat_lan_half(group, atom.mass, atom.velocity_per_atom);
+    integrate_heat_lan_half(group, atom);
   }
 
   apply_ttm_force_half(0.5 * time_step, group, atom);
@@ -1199,7 +1191,7 @@ void Ensemble_TTM::compute2(
   velocity_verlet(false, time_step, group, atom);
 
   if (use_heat_lan_) {
-    integrate_heat_lan_half(group, atom.mass, atom.velocity_per_atom);
+    integrate_heat_lan_half(group, atom);
   }
 
   apply_ttm_force_half(0.5 * time_step, group, atom);

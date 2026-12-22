@@ -65,12 +65,13 @@ static __global__ void gpu_msst_v(
   const int shock_direction,
   const double omega,
   const double* g_vsum,
+  double total_vsum,
   const double volume,
   double dthalf)
 {
   const int n = threadIdx.x + blockIdx.x * blockDim.x;
   if (n < N) {
-    const double vsum = g_vsum[0];
+    const double vsum = g_vsum ? g_vsum[0] : total_vsum;
     double mass = g_mass[n];
     double mass_inv = 1.0 / mass;
     double C[3] = {g_f[n] * mass_inv, g_f[n + N] * mass_inv, g_f[n + 2 * N] * mass_inv};
@@ -211,8 +212,8 @@ void Ensemble_MSST::init(
   thermo_cpu.resize(thermo.size());
   gpu_vsum.resize(partition_count());
   gpu_v_backup.resize(partition_count());
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
     gpu_vsum[p].resize(1);
   }
   find_thermo(box, group, atom, thermo);
@@ -230,38 +231,23 @@ void Ensemble_MSST::init(
 
   omega = -sqrt(tscale * total_mass / qmass * ke);
 
-  scale_velocity_global(sqrt(1.0 - tscale), atom.velocity_per_atom);
+  scale_velocity_global(sqrt(1.0 - tscale), atom);
 
   printf("    Initial strain rate %f, reduce temperature by %f\n", omega / v0, tscale);
 }
 
-void Ensemble_MSST::get_vsum(const Atom& atom)
+void Ensemble_MSST::get_vsum(Atom& atom)
 {
-  if (!multigpu_) {
-    gpu_get_vsum<<<1, 1024>>>(N, atom.velocity_per_atom.data(), gpu_vsum[0].data());
-    GPU_CHECK_KERNEL
-    return;
-  }
-  auto& multi = *multigpu_;
-  double total = 0;
-  for (int p = 0; p < multi.number_of_partitions(); ++p) {
-    auto& part = multi.partition(p);
-    if (!part.atom.number_of_atoms)
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int n = local.atom.number_of_atoms;
+    if (!n)
       continue;
-    gpu_detail::Device_Guard guard(part.device_id);
-    gpu_get_vsum<<<1, 1024, 0, part.stream.get()>>>(
-      part.atom.number_of_atoms, part.atom.velocity_per_atom.data(), gpu_vsum[p].data());
+    gpu_get_vsum<<<1, 1024, 0, local.stream>>>(
+      n, local.atom.velocity_per_atom.data(), gpu_vsum[local.index].data());
     GPU_CHECK_KERNEL
-    part.stream.synchronize();
-    double local;
-    gpu_vsum[p].copy_to_host(&local);
-    total += local;
   }
-  for (int p = 0; p < multi.number_of_partitions(); ++p) {
-    gpu_detail::Device_Guard guard(multi.device_id(p));
-    gpu_vsum[p].copy_from_host(&total);
-    CHECK(gpuStreamSynchronize(nullptr));
-  }
+  if (multigpu_)
+    multigpu_->reduce_sum(gpu_vsum.data(), &total_vsum, 1);
 }
 
 void Ensemble_MSST::remap(const double dilation, Box& box, Atom& atom)
@@ -269,8 +255,7 @@ void Ensemble_MSST::remap(const double dilation, Box& box, Atom& atom)
   box.cpu_h[shock_direction * 4] *= dilation;
   box.get_inverse();
 
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
     const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
@@ -325,8 +310,8 @@ void Ensemble_MSST::get_omega()
 void Ensemble_MSST::msst_v(Atom& atom)
 {
   // propagate particle velocities 1/2 step
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
     const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
@@ -338,7 +323,8 @@ void Ensemble_MSST::msst_v(Atom& atom)
       mu,
       shock_direction,
       omega,
-      gpu_vsum[p].data(),
+      multigpu_ ? nullptr : gpu_vsum[p].data(),
+      total_vsum,
       vol,
       dthalf);
     GPU_CHECK_KERNEL
@@ -363,8 +349,8 @@ void Ensemble_MSST::initialize_before_first_step(
 
 void Ensemble_MSST::save_velocity(Atom& atom, bool restore)
 {
-  for (int p = 0; p < partition_count(); ++p) {
-    Local local(multigpu_, p, atom);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int p = local.index;
     auto& v = local.atom.velocity_per_atom;
     if (!v.size())
       continue;

@@ -21,9 +21,10 @@ Major contributors:
 */
 
 #include "force/force.cuh"
-#include "integrate/ensemble.cuh"
 #include "minimizer_spin_fire.cuh"
 #include "model/atom.cuh"
+#include "multigpu/atom_state.cuh"
+#include "multigpu/local_atoms.cuh"
 #include "utilities/error.cuh"
 #include "utilities/read_file.cuh"
 #include <algorithm>
@@ -314,10 +315,6 @@ __global__ void move_spins(
   }
 }
 
-struct Strain {
-  double h[9];
-};
-
 __global__ void move_atoms(
   int n,
   double dt,
@@ -325,7 +322,7 @@ __global__ void move_atoms(
   double ratio,
   double max_step,
   const double* force,
-  Strain strain,
+  FIRE_Strain strain,
   double* velocity,
   double* position)
 {
@@ -403,10 +400,10 @@ Minimizer_Spin_FIRE::Minimizer_Spin_FIRE(
 struct Minimizer_Spin_FIRE::Workspace {
   struct Buffers {
     int max_blocks = 0;
-    GPU_Vector<double> gradient, partial, totals;
+    GPU_Vector<double> gradient, partial;
   };
 
-  const Minimizer_Spin_FIRE& fire;
+  Minimizer_Spin_FIRE& fire;
   Force& force;
   Box& box;
   Atom& atom;
@@ -415,20 +412,20 @@ struct Minimizer_Spin_FIRE::Workspace {
   const int count;
   const double cell_scale;
   Box saved_box;
-  Ensemble_Atom_State<double, true> state;
-  Ensemble_Atom_State<int, true> images;
+  Atom_State<double, true> state;
+  Atom_State<int, true> images;
   std::vector<Buffers> buffers;
-  double stats[NUM_STATS] = {}, spin_stats[3] = {};
+  double stats[NUM_STATS + 15] = {}, spin_stats[3] = {};
   double mechanical_g2 = 0, mechanical_v2 = 0, max_force = 0, max_stress = 0;
   double cell_force[9] = {}, cell_velocity[9] = {};
 
-  struct Local : Ensemble::Local {
+  struct Local : Local_Atoms {
     Buffers& buffer;
     int n, blocks;
     double *radius, *velocity, *saved, *position, *lattice_velocity, *saved_position;
 
     Local(Workspace& w, int p)
-      : Ensemble::Local(w.multi, p, w.atom),
+      : Local_Atoms(w.multi, p, w.atom),
         buffer(w.buffers[p]),
         n(atom.number_of_atoms),
         blocks((n + BLOCK - 1) / BLOCK)
@@ -452,7 +449,7 @@ struct Minimizer_Spin_FIRE::Workspace {
   };
 
   Workspace(
-    const Minimizer_Spin_FIRE& fire, Force& force, Box& box, Atom& atom, std::vector<Group>& group)
+    Minimizer_Spin_FIRE& fire, Force& force, Box& box, Atom& atom, std::vector<Group>& group)
     : fire(fire),
       force(force),
       box(box),
@@ -479,6 +476,7 @@ struct Minimizer_Spin_FIRE::Workspace {
     } else if (multi || atom.position_image.size()) {
       images.initialize(multi, atom.number_of_atoms, 3);
     }
+    fire.initialize_reduction(multi, NUM_STATS + (fire.relax_atoms_ ? 15 : 0));
     state.initialize(multi, atom.number_of_atoms, fire.relax_atoms_ ? 16 : 10);
     for (int p = 0; p < count; ++p) {
       Local local(*this, p);
@@ -567,14 +565,12 @@ struct Minimizer_Spin_FIRE::Workspace {
     auto& buffer = local.buffer;
     auto& a = local.atom;
     const auto stream = local.stream;
-    const int width = NUM_STATS + (fire.relax_atoms_ ? 15 : 0);
-    if (!buffer.totals.size())
-      buffer.totals.resize(width);
+    auto& output = fire.totals_[local.index];
     int blocks = 1;
     if (local.blocks >= 16) {
       if (!buffer.max_blocks) {
         gpuDeviceProp device;
-        CHECK(gpuGetDeviceProperties(&device, buffer.totals.device_id()));
+        CHECK(gpuGetDeviceProperties(&device, output.device_id()));
         buffer.max_blocks = 4 * device.multiProcessorCount;
       }
       blocks = std::min(local.blocks, buffer.max_blocks);
@@ -582,7 +578,7 @@ struct Minimizer_Spin_FIRE::Workspace {
       if (buffer.partial.size() < size)
         buffer.partial.resize(size);
     }
-    double* totals = buffer.totals.data();
+    double* totals = output.data();
     double* partial = buffer.partial.data();
     collect_stats<<<blocks, BLOCK, 0, stream>>>(
       fire.fixed_magnitude_,
@@ -619,30 +615,17 @@ struct Minimizer_Spin_FIRE::Workspace {
 
   void measure()
   {
-    for (int p = 0; p < count; ++p) {
-      Local local(*this, p);
-      if (local.n)
-        collect(local);
-    }
-    std::fill_n(stats, NUM_STATS, 0.0);
-    double lattice_stats[15] = {};
+    const int width = NUM_STATS + (fire.relax_atoms_ ? 15 : 0);
     for (int p = 0; p < count; ++p) {
       Local local(*this, p);
       if (!local.n)
         continue;
-      double values[NUM_STATS + 15];
-      CHECK(gpuStreamSynchronize(local.stream));
-      local.buffer.totals.copy_to_host(values);
-      for (int k = 0; k < NUM_STATS; ++k)
-        stats[k] = (k >= 4 && k < 7) ? std::max(stats[k], values[k]) : stats[k] + values[k];
-      if (fire.relax_atoms_) {
-        for (int k = 0; k < 15; ++k) {
-          const double value = values[NUM_STATS + k];
-          lattice_stats[k] =
-            (k >= 3 && k < 6) ? std::max(lattice_stats[k], value) : lattice_stats[k] + value;
-        }
-      }
+      collect(local);
+      fire.collect(p, width, local.stream);
     }
+    fire.combine(
+      atom, width, stats, nullptr, {4, 5, 6, NUM_STATS + 3, NUM_STATS + 4, NUM_STATS + 5});
+    const double* lattice_stats = stats + NUM_STATS;
     for (int k = 0; k < 3; ++k) {
       spin_stats[k] = stats[k + 1];
       stats[k + 1] += stats[k + 7];
@@ -650,9 +633,6 @@ struct Minimizer_Spin_FIRE::Workspace {
     if (fire.relax_atoms_) {
       mechanical_g2 = lattice_stats[0];
       mechanical_v2 = lattice_stats[1];
-      for (double value : lattice_stats)
-        if (!std::isfinite(value))
-          stats[5] = 1;
       stats[1] += lattice_stats[0];
       stats[2] += lattice_stats[1];
       stats[3] += lattice_stats[2];
@@ -684,7 +664,7 @@ struct Minimizer_Spin_FIRE::Workspace {
         }
       }
     }
-    for (int k = 0; k < NUM_STATS; ++k)
+    for (int k = 0; k < width; ++k)
       if (!std::isfinite(stats[k]))
         stats[5] = 1;
   }
@@ -747,7 +727,7 @@ struct Minimizer_Spin_FIRE::Workspace {
   void move(double dt, double alpha)
   {
     const double ratio = mechanical_g2 > 0 ? sqrt(mechanical_v2 / mechanical_g2) : 0.0;
-    Strain strain = {};
+    FIRE_Strain strain = {};
     if (fire.box_change_) {
       double strain2 = 0;
       for (int k = 0; k < 9; ++k) {

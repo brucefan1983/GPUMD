@@ -26,6 +26,7 @@ Major contributors:
 #include "integrate/ensemble.cuh"
 #include "integrate/integrate.cuh"
 #include "integrate/spin/spin_ensemble.cuh"
+#include "measure/deform.cuh"
 #include "measure/measure.cuh"
 #include "minimize/minimize.cuh"
 #include "model/box.cuh"
@@ -345,9 +346,11 @@ void Run::execute_run_in(const RunInput& run_input)
   print_line_2();
 }
 
-void Run::compute_force()
+void Run::compute_force(bool partition_streams)
 {
-  if (is_pimd(integrate_.get_type())) {
+  if (partition_streams)
+    force_.compute_on_partition_streams(box_);
+  else if (is_pimd(integrate_.get_type())) {
     for (int k = 0; k < integrate_.get_number_of_beads(); ++k) {
       force_.compute(
         atom_.number_of_atoms,
@@ -393,9 +396,7 @@ void Run::perform_a_run(const int number_of_steps)
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
   multigpu_.synchronize();
 
-  const bool partition_streams =
-    multigpu_.distributed() && integrate_.compute1_on_partition_streams();
-  const bool thermo_ready = multigpu_.distributed() && integrate_.compute2_ends_with_thermo();
+  MultiGPU* multi = multigpu_.distributed() ? &multigpu_ : nullptr;
   double initial_time_step = time_step_;
 
   const auto time_begin = std::chrono::high_resolution_clock::now();
@@ -405,18 +406,16 @@ void Run::perform_a_run(const int number_of_steps)
     velocity_.correct_velocity(step, group_, atom_, multigpu_);
     if (adaptive_time_step) {
       time_step_ = initial_time_step;
-      for (int p = 0; p < multigpu_.number_of_partitions(); ++p) {
-        auto& local = multigpu_.local_atom(p);
-        if (!local.number_of_atoms)
+      for (auto local : local_atoms(multi, atom_)) {
+        if (!local.atom.number_of_atoms)
           continue;
-        gpu_detail::Device_Guard guard(multigpu_.device_id(p), multigpu_.distributed());
         double dt = initial_time_step;
         calculate_time_step(
           max_distance_per_step_,
-          local.velocity_per_atom,
+          local.atom.velocity_per_atom,
           initial_time_step,
           dt,
-          multigpu_.stream(p));
+          local.stream);
         time_step_ = std::min(time_step_, dt);
       }
     }
@@ -424,24 +423,17 @@ void Run::perform_a_run(const int number_of_steps)
 
     integrate_.compute1(time_step_, step, number_of_steps, group_, box_, atom_, thermo_);
 
-    if (!partition_streams)
-      multigpu_.synchronize();
     measure_.post_integrate1(step, time_step_, integrate_, group_, atom_, box_, force_);
 
     force_.advance_temperature();
 
     measure_.pre_force(number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
-    if (partition_streams)
-      force_.compute_on_partition_streams(box_);
-    else
-      compute_force();
+    compute_force(integrate_.compute1_on_partition_streams());
 
     multigpu_.update_unwrapped_position(box_);
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
     integrate_.compute2(time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_);
-    if (!thermo_ready)
-      multigpu_.synchronize();
     multigpu_.check_box(box_);
     multigpu_.update_unwrapped_position(box_);
 
@@ -684,8 +676,7 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
     }
     return;
   }
-  for (int p = 0; p < multigpu_.number_of_partitions(); ++p) {
-    gpu_detail::Device_Guard guard(multigpu_.device_id(p), multigpu_.distributed());
+  for (auto local : local_atoms(multigpu_.distributed() ? &multigpu_ : nullptr, atom_)) {
     velocity_.apply_ramp(
       vdim,
       vlo * TIME_UNIT_CONVERSION,
@@ -693,9 +684,10 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
       dim,
       clo,
       chi,
-      selected_group ? &multigpu_.local_group(p)[grouping_method] : nullptr,
+      selected_group ? &local.groups(group_)[grouping_method] : nullptr,
       group_label,
-      multigpu_.local_atom(p));
+      local.atom,
+      local.stream);
   }
   multigpu_.synchronize();
 }
@@ -786,32 +778,6 @@ void Run::parse_run(const std::vector<std::string>& tokens)
     integrate_.get_temperature1(), integrate_.get_temperature2(), number_of_steps);
 
   perform_a_run(number_of_steps);
-}
-
-static __global__ void gpu_deform_atom(
-  int N,
-  double mu0,
-  double mu1,
-  double mu2,
-  double mu3,
-  double mu4,
-  double mu5,
-  double mu6,
-  double mu7,
-  double mu8,
-  double* g_x,
-  double* g_y,
-  double* g_z)
-{
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < N) {
-    double x_old = g_x[i];
-    double y_old = g_y[i];
-    double z_old = g_z[i];
-    g_x[i] = mu0 * x_old + mu1 * y_old + mu2 * z_old;
-    g_y[i] = mu3 * x_old + mu4 * y_old + mu5 * z_old;
-    g_z[i] = mu6 * x_old + mu7 * y_old + mu8 * z_old;
-  }
 }
 
 void Run::parse_change_box(const std::vector<std::string>& tokens)
@@ -934,28 +900,7 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
     }
   } else {
     multigpu_.check_box(box_);
-    for (int p = 0; p < multigpu_.number_of_partitions(); ++p) {
-      auto& local = multigpu_.local_atom(p);
-      if (!local.number_of_atoms)
-        continue;
-      gpu_detail::Device_Guard guard(multigpu_.device_id(p), multigpu_.distributed());
-      const int number_of_atoms = local.number_of_atoms;
-      gpu_deform_atom<<<(number_of_atoms - 1) / 128 + 1, 128, 0, multigpu_.stream(p)>>>(
-        number_of_atoms,
-        deformation_matrix[0][0],
-        deformation_matrix[0][1],
-        deformation_matrix[0][2],
-        deformation_matrix[1][0],
-        deformation_matrix[1][1],
-        deformation_matrix[1][2],
-        deformation_matrix[2][0],
-        deformation_matrix[2][1],
-        deformation_matrix[2][2],
-        local.position_per_atom.data(),
-        local.position_per_atom.data() + number_of_atoms,
-        local.position_per_atom.data() + number_of_atoms * 2);
-      GPU_CHECK_KERNEL
-    }
+    deform_atoms(multigpu_.distributed() ? &multigpu_ : nullptr, atom_, deformation_matrix);
     multigpu_.synchronize();
   }
 

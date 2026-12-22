@@ -59,43 +59,33 @@ void Add_Force::post_force(
   apply_force(step + 1, group, atom);
 }
 
-void Add_Force::apply_force(const int md_step, std::vector<Group>& group, Atom& atom)
-{
-  if (!multigpu_) {
-    apply_force(md_step, group, atom, nullptr);
-    return;
-  }
-  for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-    auto& part = multigpu_->partition(p);
-    if (part.group[grouping_method_].cpu_size[group_id_] == 0) {
-      continue;
-    }
-    gpu_detail::Device_Guard guard(part.device_id);
-    apply_force(md_step, part.group, part.atom, part.stream.get());
-  }
-}
-
-void Add_Force::apply_force(
-  const int md_step, std::vector<Group>& group, Atom& atom, gpuStream_t stream)
+void Add_Force::apply_force(const int md_step, std::vector<Group>& groups, Atom& global)
 {
   const int table_index = md_step % table_length_;
   const double added_fx = force_table_[0 * table_length_ + table_index];
   const double added_fy = force_table_[1 * table_length_ + table_index];
   const double added_fz = force_table_[2 * table_length_ + table_index];
-  const int num_atoms_total = atom.number_of_atoms;
-  const int group_size = group[grouping_method_].cpu_size[group_id_];
-  const int group_size_sum = group[grouping_method_].cpu_size_sum[group_id_];
-  add_force<<<(group_size - 1) / 64 + 1, 64, 0, stream>>>(
-    group_size,
-    group_size_sum,
-    group[grouping_method_].contents.data(),
-    added_fx,
-    added_fy,
-    added_fz,
-    atom.force_per_atom.data(),
-    atom.force_per_atom.data() + num_atoms_total,
-    atom.force_per_atom.data() + num_atoms_total * 2);
-  GPU_CHECK_KERNEL
+  for (auto local : local_atoms(multigpu_, global)) {
+    Atom& atom = local.atom;
+    const auto stream = local.stream;
+    const auto& g = local.groups(groups)[grouping_method_];
+    const int num_atoms_total = atom.number_of_atoms;
+    const int group_size = g.cpu_size[group_id_];
+    if (!group_size)
+      continue;
+    const int group_size_sum = g.cpu_size_sum[group_id_];
+    add_force<<<(group_size - 1) / 64 + 1, 64, 0, stream>>>(
+      group_size,
+      group_size_sum,
+      g.contents.data(),
+      added_fx,
+      added_fy,
+      added_fz,
+      atom.force_per_atom.data(),
+      atom.force_per_atom.data() + num_atoms_total,
+      atom.force_per_atom.data() + num_atoms_total * 2);
+    GPU_CHECK_KERNEL
+  }
 }
 
 Add_Force::Add_Force(const std::vector<std::string>& tokens, const std::vector<Group>& group)

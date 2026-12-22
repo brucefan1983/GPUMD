@@ -14,7 +14,8 @@
 */
 
 #pragma once
-#include "ensemble_lan.cuh"
+#include "ensemble.cuh"
+#include "langevin_state.cuh"
 #include <string>
 
 class Ensemble_Heat_Hybrid : public Ensemble
@@ -49,12 +50,10 @@ protected:
   std::vector<int> thermostat_type_;
   std::vector<int> label_;
   std::vector<int> size_;
-  std::vector<int> offset_;
   std::vector<double> coupling_;
   std::vector<double> c1_;
   std::vector<double> c2_;
   std::vector<Langevin_State> local_states_;
-  std::vector<GPU_Vector<gpurandState>> curand_states_;
   bool has_nhc_ = false;
   bool has_lan_ = false;
   std::vector<int> nhc_labels_;
@@ -63,26 +62,14 @@ protected:
   GPU_Vector<double> gpu_nhc_factors_;
 
   // additional function for scaling velocities in multiple groups
-  void scale_velocity_groups(
-    const GPU_Vector<double>& factors,
-    const GPU_Vector<int>& labels,
-    const double* vcx,
-    const double* vcy,
-    const double* vcz,
-    const double* ke,
-    const std::vector<Group>& group,
-    GPU_Vector<double>& velocity_per_atom);
+  void scale_velocity_groups(const Group& group, Atom& atom);
 
   // Flattened NHC arrays: [thermostat_index * NOSE_HOOVER_CHAIN_LENGTH + chain_index]
   std::vector<double> pos_nhc_;
   std::vector<double> vel_nhc_;
   std::vector<double> mas_nhc_;
 
-  void integrate_heat_hybrid_half(
-    const double time_step,
-    const std::vector<Group>& group,
-    const GPU_Vector<double>& mass,
-    GPU_Vector<double>& velocity_per_atom);
+  void integrate_heat_hybrid_half(double time_step, const std::vector<Group>& group, Atom& atom);
 
   double* get_nhc_pos(int index);
   double* get_nhc_vel(int index);
