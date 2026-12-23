@@ -60,7 +60,8 @@ private:
     Atom& atom,
     const Box& box,
     const double center[3],
-    bool sample);
+    bool sample,
+    gpuStream_t stream);
   void apply_force(const int step, const std::vector<Group>& group, Atom& atom, const Box& box);
 
   int grouping_method_ = -1;

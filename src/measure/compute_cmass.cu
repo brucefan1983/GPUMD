@@ -100,17 +100,11 @@ void ComputeCmass::pre_run(
 void ComputeCmass::sample(
   const Atom& atom, const std::vector<Group>& groups, GPU_Vector<double>& sums, gpuStream_t stream)
 {
-  int selected_count = atom.number_of_atoms;
-  const int* selected_atoms = nullptr;
-  if (grouping_method_ >= 0) {
-    const Group& group = groups[grouping_method_];
-    selected_count = group.cpu_size[group_id_];
-    selected_atoms = group.contents.data() + group.cpu_size_sum[group_id_];
-  }
+  const auto selected = select_group(atom.number_of_atoms, groups, grouping_method_, group_id_);
   sum_mass_and_moments<<<4, block_size, 0, stream>>>(
     atom.number_of_atoms,
-    selected_count,
-    selected_atoms,
+    selected.count,
+    selected.ids,
     atom.mass.data(),
     atom.unwrapped_position.data(),
     sums.data());

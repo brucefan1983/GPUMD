@@ -15,7 +15,7 @@
 
 #pragma once
 
-#include "action.cuh"
+#include "add_force.cuh"
 #include <string>
 #include <vector>
 
@@ -43,12 +43,9 @@ public:
     Force& force) override;
 
 private:
-  void apply_field(const int md_step, std::vector<Group>& group, Atom& atom, Force& force);
-
-  int table_length_ = 0;
-  std::vector<double> efield_table_;
-  int grouping_method_ = 0;
-  int group_id_ = 0;
+  void apply_field(
+    int step, const std::vector<Group>& groups, Atom& atom, Force& force, gpuStream_t stream);
+  Force_Table table_;
   bool is_nep_charge_ = false;
   bool use_bec_ = false;
 };

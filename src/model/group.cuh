@@ -32,6 +32,24 @@ public:
   std::vector<int> cpu_size_sum;
   std::vector<int> cpu_contents;
 
+  const int* ids(int label) const
+  {
+    return cpu_size[label] ? contents.data() + cpu_size_sum[label] : nullptr;
+  }
+
   void update();
   void print_size(const int grouping_method) const;
 };
+
+struct Group_Selection {
+  int count;
+  const int* ids;
+};
+
+inline Group_Selection select_group(int n, const std::vector<Group>& groups, int method, int label)
+{
+  if (method < 0)
+    return {n, nullptr};
+  const auto& group = groups[method];
+  return {group.cpu_size[label], group.ids(label)};
+}
