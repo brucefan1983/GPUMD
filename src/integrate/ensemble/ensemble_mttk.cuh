@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "ensemble.cuh"
+#include "integrate/ensemble.cuh"
 #include "utilities/common.cuh"
 #include "utilities/read_file.cuh"
 #include <math.h>

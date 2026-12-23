@@ -23,7 +23,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_lan.cuh"
-#include "langevin_utilities.cuh"
+#include "integrate/langevin_utilities.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"

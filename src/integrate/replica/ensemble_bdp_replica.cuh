@@ -25,7 +25,7 @@ freedom removed by a zero total momentum (PRD) can be taken into account.
 ------------------------------------------------------------------------------*/
 
 #pragma once
-#include "integrate/ensemble_bdp.cuh"
+#include "integrate/ensemble/ensemble_bdp.cuh"
 #include "integrate/svr_state.cuh"
 #include <string>
 

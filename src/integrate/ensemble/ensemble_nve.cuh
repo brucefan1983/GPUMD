@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "ensemble.cuh"
+#include "integrate/ensemble.cuh"
 #include <string>
 
 class Ensemble_NVE : public Ensemble

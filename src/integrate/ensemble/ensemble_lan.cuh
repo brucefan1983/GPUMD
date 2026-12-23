@@ -14,14 +14,15 @@
 */
 
 #pragma once
-#include "ensemble.cuh"
-#include <random>
+#include "integrate/ensemble.cuh"
+#include "integrate/langevin_state.cuh"
 #include <string>
 
-class Ensemble_BDP : public Ensemble
+class Ensemble_LAN : public Ensemble
 {
 public:
-  Ensemble_BDP(const std::vector<std::string>& tokens, const std::vector<Group>& group);
+  Ensemble_LAN();
+  Ensemble_LAN(const std::vector<std::string>& tokens, const std::vector<Group>& group);
 
   double get_temperature1() const;
   double get_temperature2() const;
@@ -49,24 +50,24 @@ public:
     Force& force) override;
 
 protected:
-  // For derived classes that set the thermostat parameters themselves.
-  Ensemble_BDP() = default;
+  bool use_region_ = false;
+  Langevin_Region source_region_;
+  Langevin_Region sink_region_;
+  double c1_, c2_, c2_source_, c2_sink_;
+  Langevin_State local_states_, baths_[2];
 
-  std::mt19937 rng_;
-  void initialize_rng();
-
-  void integrate_nvt_bdp_2(
-    const double time_step,
-    const double volume,
-    const std::vector<Group>& group,
-    Atom& atom,
-    GPU_Vector<double>& thermo);
-
-  void integrate_heat_bdp_2(const double time_step, const std::vector<Group>& group, Atom& atom);
+  void integrate_nvt_lan_half(Atom& atom);
+  void initialize_heat_groups(const std::vector<Group>& group);
+  void integrate_heat_lan_half(const std::vector<Group>& group, Atom& atom);
+  void integrate_heat_lan_region_half(const Box& box, Atom& atom);
 
 private:
-  void parse(const std::vector<std::string>& tokens, const std::vector<Group>& group);
+  enum class RunMode { NONE, NVT, HEAT_GROUP, HEAT_REGION };
 
+  void parse(const std::vector<std::string>& tokens, const std::vector<Group>& group);
+  void parse_heat_regions(const std::vector<std::string>& tokens);
+
+  RunMode run_mode_ = RunMode::NONE;
   double temperature1_ = 0.0;
   double temperature2_ = 0.0;
 };

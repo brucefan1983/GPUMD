@@ -24,7 +24,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_npt_scr.cuh"
-#include "npt_barostat.cuh"
+#include "integrate/npt_barostat.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"

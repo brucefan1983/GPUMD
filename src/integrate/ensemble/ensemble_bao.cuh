@@ -14,8 +14,8 @@
 */
 
 #pragma once
-#include "ensemble.cuh"
-#include "langevin_state.cuh"
+#include "integrate/ensemble.cuh"
+#include "integrate/langevin_state.cuh"
 #include <string>
 
 class Ensemble_BAO : public Ensemble

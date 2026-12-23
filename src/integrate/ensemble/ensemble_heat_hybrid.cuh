@@ -14,18 +14,14 @@
 */
 
 #pragma once
-#include "ensemble.cuh"
-#include "langevin_state.cuh"
+#include "integrate/ensemble.cuh"
+#include "integrate/langevin_state.cuh"
 #include <string>
 
-class Ensemble_LAN : public Ensemble
+class Ensemble_Heat_Hybrid : public Ensemble
 {
 public:
-  Ensemble_LAN();
-  Ensemble_LAN(const std::vector<std::string>& tokens, const std::vector<Group>& group);
-
-  double get_temperature1() const;
-  double get_temperature2() const;
+  Ensemble_Heat_Hybrid(const std::vector<std::string>& tokens, const std::vector<Group>& group);
 
   void initialize_run(
     const double time_step, Atom& atom, Box& box, const std::vector<Group>& group) override;
@@ -50,24 +46,28 @@ public:
     Force& force) override;
 
 protected:
-  bool use_region_ = false;
-  Langevin_Region source_region_;
-  Langevin_Region sink_region_;
-  double c1_, c2_, c2_source_, c2_sink_;
-  Langevin_State local_states_, baths_[2];
+  int num_thermostats_;
+  std::vector<int> thermostat_type_;
+  std::vector<int> label_;
+  std::vector<int> size_;
+  std::vector<double> coupling_;
+  std::vector<double> c1_;
+  std::vector<double> c2_;
+  std::vector<Langevin_State> local_states_;
+  bool has_nhc_ = false;
+  bool has_lan_ = false;
+  std::vector<int> nhc_labels_;
+  std::vector<double> nhc_factors_;
 
-  void integrate_nvt_lan_half(Atom& atom);
-  void initialize_heat_groups(const std::vector<Group>& group);
-  void integrate_heat_lan_half(const std::vector<Group>& group, Atom& atom);
-  void integrate_heat_lan_region_half(const Box& box, Atom& atom);
+  // Flattened NHC arrays: [thermostat_index * NOSE_HOOVER_CHAIN_LENGTH + chain_index]
+  std::vector<double> pos_nhc_;
+  std::vector<double> vel_nhc_;
+  std::vector<double> mas_nhc_;
 
-private:
-  enum class RunMode { NONE, NVT, HEAT_GROUP, HEAT_REGION };
+  void integrate_heat_hybrid_half(double time_step, const std::vector<Group>& group, Atom& atom);
 
-  void parse(const std::vector<std::string>& tokens, const std::vector<Group>& group);
-  void parse_heat_regions(const std::vector<std::string>& tokens);
-
-  RunMode run_mode_ = RunMode::NONE;
-  double temperature1_ = 0.0;
-  double temperature2_ = 0.0;
+  double* get_nhc_pos(int index);
+  double* get_nhc_vel(int index);
+  double* get_nhc_mas(int index);
+  double target_temperature(int index) const;
 };

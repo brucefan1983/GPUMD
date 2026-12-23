@@ -14,14 +14,17 @@
 */
 
 #pragma once
-#include "ensemble.cuh"
-#include "langevin_state.cuh"
+#include "integrate/ensemble.cuh"
+#include <random>
 #include <string>
 
-class Ensemble_Heat_Hybrid : public Ensemble
+class Ensemble_BDP : public Ensemble
 {
 public:
-  Ensemble_Heat_Hybrid(const std::vector<std::string>& tokens, const std::vector<Group>& group);
+  Ensemble_BDP(const std::vector<std::string>& tokens, const std::vector<Group>& group);
+
+  double get_temperature1() const;
+  double get_temperature2() const;
 
   void initialize_run(
     const double time_step, Atom& atom, Box& box, const std::vector<Group>& group) override;
@@ -46,28 +49,24 @@ public:
     Force& force) override;
 
 protected:
-  int num_thermostats_;
-  std::vector<int> thermostat_type_;
-  std::vector<int> label_;
-  std::vector<int> size_;
-  std::vector<double> coupling_;
-  std::vector<double> c1_;
-  std::vector<double> c2_;
-  std::vector<Langevin_State> local_states_;
-  bool has_nhc_ = false;
-  bool has_lan_ = false;
-  std::vector<int> nhc_labels_;
-  std::vector<double> nhc_factors_;
+  // For derived classes that set the thermostat parameters themselves.
+  Ensemble_BDP() = default;
 
-  // Flattened NHC arrays: [thermostat_index * NOSE_HOOVER_CHAIN_LENGTH + chain_index]
-  std::vector<double> pos_nhc_;
-  std::vector<double> vel_nhc_;
-  std::vector<double> mas_nhc_;
+  std::mt19937 rng_;
+  void initialize_rng();
 
-  void integrate_heat_hybrid_half(double time_step, const std::vector<Group>& group, Atom& atom);
+  void integrate_nvt_bdp_2(
+    const double time_step,
+    const double volume,
+    const std::vector<Group>& group,
+    Atom& atom,
+    GPU_Vector<double>& thermo);
 
-  double* get_nhc_pos(int index);
-  double* get_nhc_vel(int index);
-  double* get_nhc_mas(int index);
-  double target_temperature(int index) const;
+  void integrate_heat_bdp_2(const double time_step, const std::vector<Group>& group, Atom& atom);
+
+private:
+  void parse(const std::vector<std::string>& tokens, const std::vector<Group>& group);
+
+  double temperature1_ = 0.0;
+  double temperature2_ = 0.0;
 };

@@ -14,29 +14,18 @@
 */
 
 #pragma once
-#include "ensemble.cuh"
+#include "integrate/ensemble.cuh"
+#include <random>
 #include <string>
 
-void initialize_nhc(
-  int M, double* pos_eta, double* vel_eta, double* mas_eta, double kT, double dN, double tau);
-
-double nhc(
-  int M,
-  double* pos_eta,
-  double* vel_eta,
-  double* mas_eta,
-  double Ek2,
-  double kT,
-  double dN,
-  double dt2_particle);
-
-class Ensemble_NHC : public Ensemble
+class Ensemble_NPT_SCR : public Ensemble
 {
 public:
-  Ensemble_NHC(const std::vector<std::string>& tokens, const std::vector<Group>& group);
+  Ensemble_NPT_SCR(const std::vector<std::string>& tokens, const Box& box);
 
   double get_temperature1() const;
   double get_temperature2() const;
+  int get_num_target_pressure_components() const;
 
   void initialize_run(
     const double time_step, Atom& atom, Box& box, const std::vector<Group>& group) override;
@@ -61,28 +50,10 @@ public:
     Force& force) override;
 
 protected:
-  double mas_nhc1_[NOSE_HOOVER_CHAIN_LENGTH];
-  double pos_nhc1_[NOSE_HOOVER_CHAIN_LENGTH];
-  double vel_nhc1_[NOSE_HOOVER_CHAIN_LENGTH];
-  double mas_nhc2_[NOSE_HOOVER_CHAIN_LENGTH];
-  double pos_nhc2_[NOSE_HOOVER_CHAIN_LENGTH];
-  double vel_nhc2_[NOSE_HOOVER_CHAIN_LENGTH];
-
-  void integrate_nvt_nhc_half(
-    const double time_step,
-    const double volume,
-    const std::vector<Group>& group,
-    Atom& atom,
-    GPU_Vector<double>& thermo);
-
-  void integrate_heat_nhc_half(const double time_step, const std::vector<Group>& group, Atom& atom);
-
-  void
-  integrate_heat_nhc_power_2(const double time_step, const std::vector<Group>& group, Atom& atom);
+  std::mt19937 rng_;
+  void initialize_rng();
 
 private:
-  void parse(const std::vector<std::string>& tokens, const std::vector<Group>& group);
-
   double temperature1_ = 0.0;
   double temperature2_ = 0.0;
 };
