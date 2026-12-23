@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-void deform_atoms(MultiGPU* multigpu, Atom& atom, const double deformation_matrix[3][3]);
+void deform_atoms(Local_Atom_Range atoms, const double deformation_matrix[3][3]);
 
 class Deform : public Action
 {

@@ -52,10 +52,9 @@ void Spin_Magnetic_Field::pre_run(
     PRINT_INPUT_ERROR("add_mfield requires a Spin potential and spin:R:3.");
   }
   const auto& types = spin->spin_types();
-  const int count = multigpu_ ? multigpu_->number_of_partitions() : 1;
-  active_types_.resize(count);
-  for (int p = 0; p < count; ++p) {
-    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
+  active_types_.resize(local_count());
+  for (auto local : locals(atom)) {
+    const int p = local.index;
     active_types_[p].resize(types.size());
     active_types_[p].copy_from_host(types.data());
   }
@@ -204,17 +203,10 @@ static __global__ void add_mfield(
 
 void Spin_Magnetic_Field::compute(Box& box, const std::vector<Group>& group, Atom& atom) const
 {
-  if (!multigpu_) {
-    compute(box, group, atom, active_types_[0].data(), nullptr);
-    return;
-  }
-  for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-    auto& part = multigpu_->partition(p);
-    if (!part.atom.number_of_atoms)
-      continue;
-    gpu_detail::Device_Guard guard(part.device_id);
-    compute(box, part.group, part.atom, active_types_[p].data(), part.stream.get());
-  }
+  for (auto local : locals(atom))
+    if (local.atom.number_of_atoms)
+      compute(
+        box, local.groups(group), local.atom, active_types_[local.index].data(), local.stream);
 }
 
 void Spin_Magnetic_Field::compute(

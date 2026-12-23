@@ -113,7 +113,8 @@ public:
     GPU_Vector<T> Atom::* field,
     std::vector<T>& values,
     GPU_Vector<T>* source = nullptr,
-    std::vector<T>* scratch = nullptr);
+    std::vector<T>* scratch = nullptr,
+    bool ready = false);
   template <typename T>
   void scatter(GPU_Vector<T> Atom::* field, const std::vector<T>& values)
   {

@@ -775,7 +775,8 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
     }
   } else {
     multigpu_.check_box(box_);
-    deform_atoms(multigpu_.distributed() ? &multigpu_ : nullptr, atom_, deformation_matrix);
+    deform_atoms(
+      local_atoms(multigpu_.distributed() ? &multigpu_ : nullptr, atom_), deformation_matrix);
     multigpu_.synchronize();
   }
 

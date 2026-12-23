@@ -59,14 +59,19 @@ private:
 
   enum StiffnessMode { STIFFNESS_COUPLE = 0, STIFFNESS_DECOUPLE = 1 };
 
-  void save_restart();
+  void save_restart(Atom& atom);
   void load_restart();
   void advance_ghost(Atom& atom);
-  void transfer_ghosts(std::vector<double>& positions, bool store);
-  void apply_ghost_atom(Atom& atom, const Group& group);
-  void find_center_of_mass(
-    Atom& atom, const Group& group, int label, double center[3], double& inverse_mass);
-  void apply_force(std::vector<Group>& groups, Atom& atom);
+  void transfer_ghosts(Atom& atom, std::vector<double>& positions, bool store);
+  void apply_ghost_atom(Atom& atom, const Group& group, bool report);
+  void find_centers(
+    Atom& atom,
+    const Group& group,
+    double center[3],
+    double& inverse_mass,
+    double target[3],
+    double& inverse_mass2);
+  void apply_force(std::vector<Group>& groups, Atom& atom, bool report);
   void write_output(const int step);
 
   SpringMode mode_ = MODE_GHOST_COM;

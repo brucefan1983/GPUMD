@@ -322,7 +322,7 @@ void Add_Indenter::pre_run(
                         "box length.");
     }
   }
-  work_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
+  work_.resize(local_count());
   output_ = my_fopen(filename_.c_str(), "a");
   fprintf(
     output_,
@@ -418,7 +418,7 @@ void Add_Indenter::apply_force(
     }
   }
   const bool sample = step > 0 && step % sample_interval_ == 0;
-  for (auto local : local_atoms(multigpu_, atom))
+  for (auto local : locals(atom))
     apply_local(
       local.groups(group), local.atom, box, center, sample, work_[local.index], local.stream);
   if (!sample) {
@@ -427,16 +427,15 @@ void Add_Indenter::apply_force(
   time_sum_ += elapsed_time_;
   if (++num_samples_ == output_interval_) {
     double total[4] = {};
-    if (multigpu_) {
-      for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-        auto& part = multigpu_->partition(p);
-        gpu_detail::Device_Guard guard(part.device_id);
-        part.stream.synchronize();
-        double local[4];
-        work_[p].total.copy_to_host(local);
-        for (int k = 0; k < 4; ++k) {
-          total[k] += local[k];
-        }
+    if (distributed()) {
+      if (!window_.size())
+        window_.resize(4 * work_.size());
+      for (auto local : locals(atom))
+        work_[local.index].total.copy_to_host_async(window_.data() + 4 * local.index, local.stream);
+      for (auto local : locals(atom)) {
+        CHECK(gpuStreamSynchronize(local.stream));
+        for (int k = 0; k < 4; ++k)
+          total[k] += window_[4 * local.index + k];
       }
     } else {
       work_[0].total.copy_to_host(total);

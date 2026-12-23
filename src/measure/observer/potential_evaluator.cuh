@@ -38,7 +38,7 @@ std::vector<Force::Auxiliary_NEP> load_observer_potentials(
 class Potential_Evaluator
 {
 public:
-  void resize(int number_of_atoms, MultiGPU* multigpu);
+  void resize(int number_of_atoms, const Force& force);
   const GPU_Vector<double>& prepare_positions(const Force& force, const Box& box, const Atom& atom);
   void compute(
     Force& force,

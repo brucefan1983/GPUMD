@@ -89,7 +89,7 @@ void ComputeCmass::pre_run(
     PRINT_INPUT_ERROR(
       "compute_cmass supports classical MD only. PIMD, RPMD, and TRPMD are unsupported.\n");
   }
-  sums_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
+  sums_.resize(local_count());
   file_ = my_fopen("cmass.out", "a");
   fprintf(file_, "# compute_cmass %d", sample_interval_);
   if (grouping_method_ >= 0) {
@@ -136,13 +136,10 @@ void ComputeCmass::end_of_step(
   Force&)
 {
   double sums[4] = {};
-  for (auto local : local_atoms(multigpu_, atom))
+  for (auto local : locals(atom))
     if (local.atom.number_of_atoms)
       accumulate(local.atom, local.groups(groups), sums_[local.index], local.stream);
-  if (multigpu_)
-    multigpu_->reduce_sum(sums_.data(), sums, 4);
-  else
-    sums_[0].copy_to_host(sums);
+  locals(atom).reduce_sum(sums_.data(), sums, 4);
   fprintf(
     file_,
     "%20.10e%20.10e%20.10e%20.10e\n",

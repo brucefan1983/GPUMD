@@ -80,7 +80,7 @@ void Dump_Dipole::pre_run(
     fprintf(file_, "# columns step dipole_x dipole_y dipole_z\n");
     cpu_dipole_.resize(3);
 
-    nep_response_.initialize(file_potential_, atom, multigpu_);
+    nep_response_.initialize(file_potential_, locals(atom));
     if (!nep_response_[0].is_dipole()) {
       PRINT_INPUT_ERROR("dump_dipole requires model nep_dipole.");
     }
@@ -103,7 +103,7 @@ void Dump_Dipole::end_of_step(
     return;
   if (((step + 1) % dump_interval_ != 0))
     return;
-  nep_response_.sum(multigpu_, atom, box, cpu_dipole_);
+  nep_response_.sum(atom, box, cpu_dipole_);
   write_dipole(step);
 }
 

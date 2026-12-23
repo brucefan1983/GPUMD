@@ -1127,10 +1127,7 @@ void ComputeReactCount::end_of_step(
     state_->type_host_.resize(state_->n_atoms_);
     state_->xyz_host_.resize(static_cast<size_t>(state_->n_atoms_) * 3);
   }
-  if (multigpu_)
-    multigpu_->gather(&Atom::type, state_->type_host_);
-  else
-    atom.type.copy_to_host(state_->type_host_.data());
+  sample_->copy_types(atom, state_->type_host_);
   const auto& position = sample_->position.get(atom);
   // GPUMD stores positions as x[N], y[N], z[N]; the core uses xyzxyz.
   const size_t n = static_cast<size_t>(state_->n_atoms_);

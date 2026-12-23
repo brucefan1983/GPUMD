@@ -78,8 +78,6 @@ private:
   std::string fmt_;
   FILE* fid_ = nullptr;
 
-  std::vector<float> cpu_bec_;
-
   void print_tensor(const char* name, const double* tensor);
 
   void output_line2(

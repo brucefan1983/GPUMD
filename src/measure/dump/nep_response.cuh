@@ -17,6 +17,7 @@
 #include "force/nep/nep_neighbor.cuh"
 #include "measure/observer/nep_measurement.cuh"
 #include "model/box.cuh"
+#include "multigpu/local_atoms.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <vector>
@@ -73,8 +74,14 @@ private:
 class Response_Measurement : public NEP_Measurement<NEP_Response>
 {
 public:
-  void sum(MultiGPU* gpu, Atom& atom, Box& box, std::vector<double>& total);
+  void initialize(const std::string& filename, Local_Atom_Range atoms)
+  {
+    gpu_ = atoms.partitions();
+    NEP_Measurement<NEP_Response>::initialize(filename, atoms.global(), gpu_);
+  }
+  void sum(Atom& atom, Box& box, std::vector<double>& total);
 
 private:
+  MultiGPU* gpu_ = nullptr;
   std::vector<GPU_Vector<double>> sums_;
 };

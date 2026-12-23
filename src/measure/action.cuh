@@ -29,6 +29,15 @@ class Force;
 class Action
 {
 protected:
+  Local_Atom_Range locals(Atom& atom) const { return local_atoms(multigpu_, atom); }
+  int local_count() const { return multigpu_ ? multigpu_->number_of_partitions() : 1; }
+  bool distributed() const { return multigpu_ != nullptr; }
+  void accumulate_locals(std::vector<GPU_Vector<double>>& partial, double* total, int width);
+  void share_force_sum(std::vector<GPU_Vector<double>>& partial);
+  const GPU_Vector<float>& model_bec(Atom& atom, Force& force) const;
+  const GPU_Vector<float>& model_charge(Atom& atom, Force& force) const;
+  void parse_force_group(const std::vector<std::string>& tokens, const std::vector<Group>& group);
+  virtual void apply_group_force(int, Atom&, int, const int*, gpuStream_t, Force&) {}
   Measure_Sample* sample_ = nullptr;
   MultiGPU* multigpu_ = nullptr;
   bool sync_after_post_force_ = true;
@@ -89,15 +98,7 @@ public:
   {
   }
 
-  virtual void setup_force(
-    const double /* time_step */,
-    Integrate& /* integrate */,
-    std::vector<Group>& /* group */,
-    Atom& /* atom */,
-    Box& /* box */,
-    Force& /* force */)
-  {
-  }
+  virtual void setup_force(double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&);
 
   virtual void end_of_step(
     const int /* number_of_steps */,
@@ -136,17 +137,7 @@ public:
   {
   }
 
-  virtual void post_force(
-    const int /* step */,
-    const double /* time_step */,
-    Integrate& /* integrate */,
-    std::vector<Group>& /* group */,
-    Atom& /* atom */,
-    Box& /* box */,
-    Force& /* force */)
-  {
-    sync_after_post_force_ = false;
-  }
+  virtual void post_force(int, double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&);
 
   virtual void post_run(
     const int /* number_of_steps */,
@@ -156,4 +147,10 @@ public:
     Box& /* box */)
   {
   }
+
+private:
+  int force_method_ = -1;
+  int force_group_ = -1;
+  std::vector<double> host_values_;
+  void apply_groups(int step, std::vector<Group>& groups, Atom& atom, Force& force);
 };

@@ -24,28 +24,10 @@ class Add_Force : public Action
 public:
   Add_Force(const std::vector<std::string>& tokens, const std::vector<Group>& group);
 
-  void setup_force(
-    const double time_step,
-    Integrate& integrate,
-    std::vector<Group>& group,
-    Atom& atom,
-    Box& box,
-    Force& force) override;
-
-  void post_force(
-    const int step,
-    const double time_step,
-    Integrate& integrate,
-    std::vector<Group>& group,
-    Atom& atom,
-    Box& box,
-    Force& force) override;
-
 private:
-  void apply_force(const int md_step, std::vector<Group>& group, Atom& atom);
+  void apply_group_force(
+    int step, Atom& atom, int count, const int* ids, gpuStream_t stream, Force& force) override;
 
   int table_length_ = 0;
   std::vector<double> force_table_;
-  int grouping_method_ = 0;
-  int group_id_ = 0;
 };

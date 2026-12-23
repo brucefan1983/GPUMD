@@ -107,8 +107,8 @@ void Compute_dpdt::pre_run(
     box.cpu_h[8]);
   fprintf(fid_, "# dt_output %.10e fs\n", time_step * sample_interval * TIME_UNIT_CONVERSION);
   fprintf(fid_, "# columns time_fs dpdt_x dpdt_y dpdt_z P_x P_y P_z\n");
-  workspace_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
-  if (multigpu_)
+  workspace_.resize(local_count());
+  if (distributed())
     partial_.resize(3 * workspace_.size());
   p_integral_[0] = 0.0;
   p_integral_[1] = 0.0;
@@ -129,7 +129,7 @@ void Compute_dpdt::end_of_step(
   Force& force)
 {
   float total[3] = {};
-  for (auto domain : local_atoms(multigpu_, atom)) {
+  for (auto domain : locals(atom)) {
     auto& local = domain.atom;
     const int N = local.number_of_atoms;
     if (!N)
@@ -140,7 +140,7 @@ void Compute_dpdt::end_of_step(
       work.per_atom.resize(3 * size_t(N));
     if (!work.total.size())
       work.total.resize(3);
-    const auto& bec = multigpu_ ? local.model_bec : force.get_potential(0).get_bec_reference();
+    const auto& bec = model_bec(local, force);
     gpu_compute_dpdt<<<(N - 1) / 64 + 1, 64, 0, stream>>>(
       N,
       bec.data(),
@@ -154,13 +154,13 @@ void Compute_dpdt::end_of_step(
 
     gpu_sum_dpdt<<<3, 1024, 0, stream>>>(N, work.per_atom.data(), work.total.data());
     GPU_CHECK_KERNEL
-    if (multigpu_)
+    if (distributed())
       work.total.copy_to_host_async(partial_.data() + 3 * domain.index, stream);
     else
       work.total.copy_to_host(total);
   }
-  if (multigpu_) {
-    for (auto domain : local_atoms(multigpu_)) {
+  if (distributed()) {
+    for (auto domain : locals(atom)) {
       if (!domain.atom.number_of_atoms)
         continue;
       CHECK(gpuStreamSynchronize(domain.stream));

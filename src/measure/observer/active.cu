@@ -140,13 +140,13 @@ void Active::parse(const std::vector<std::string>& tokens)
 }
 
 void Active::pre_run(
-  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force& force)
 {
   exyz_file_ = my_fopen("active.xyz", "a");
   out_file_ = my_fopen("active.out", "a");
-  statistics_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
+  statistics_.resize(local_count());
   cpu_uncertainty_.resize(atom.number_of_atoms);
-  evaluator_.resize(atom.number_of_atoms, multigpu_);
+  evaluator_.resize(atom.number_of_atoms, force);
 }
 
 void Active::end_of_step(
@@ -169,12 +169,11 @@ void Active::end_of_step(
   // Potential 0 is evaluated last and leaves its properties in the scratch arrays for active.xyz.
   for (int potential_index = number_of_potentials - 1; potential_index >= 0; potential_index--) {
     evaluator_.compute(force, auxiliary_potentials_, potential_index, box, positions, atom, group);
-    for (size_t p = 0; p < statistics_.size(); ++p) {
-      auto* part = multigpu_ ? &multigpu_->partition(p) : nullptr;
-      const int n = part ? part->atom.number_of_atoms : atom.number_of_atoms;
+    for (auto local : locals(atom)) {
+      const int p = local.index;
+      const int n = local.atom.number_of_atoms;
       if (!n)
         continue;
-      gpu_detail::Device_Guard guard(part ? part->device_id : 0, part != nullptr);
       auto& stats = statistics_[p];
       if (potential_index == number_of_potentials - 1) {
         if (stats.uncertainty.size() != static_cast<size_t>(n)) {
@@ -197,14 +196,7 @@ void Active::end_of_step(
         compute_uncertainty<<<(n - 1) / 128 + 1, 128>>>(
           n, number_of_potentials, stats.deviation.data(), stats.uncertainty.data());
         GPU_CHECK_KERNEL
-        if (part) {
-          std::vector<double> local(n);
-          stats.uncertainty.copy_to_host(local.data());
-          for (int i = 0; i < n; ++i)
-            cpu_uncertainty_[part->cpu_global_id[i]] = local[i];
-        } else {
-          stats.uncertainty.copy_to_host(cpu_uncertainty_.data());
-        }
+        sample_->copy_local(p, stats.uncertainty, cpu_uncertainty_);
       }
     }
   }

@@ -104,7 +104,6 @@ void Electron_Stop::compute_stopping_force(
   if (work.power.size() == 0) {
     work.power.resize(stopping_power_cpu_.size());
     work.power.copy_from_host_async(stopping_power_cpu_.data(), stream);
-    work.sum.resize(3);
   }
   if (work.loss.size() < static_cast<size_t>(n)) {
     work.force.resize(n * 3);
@@ -124,64 +123,51 @@ void Electron_Stop::compute_stopping_force(
     work.force.data(),
     work.loss.data());
   GPU_CHECK_KERNEL
-  sum_components(n, 3, work.force.data(), work.sum.data(), 1, stream);
 }
 
 void Electron_Stop::apply_stopping_force(const double time_step, Atom& atom)
 {
-  const int count = multigpu_ ? multigpu_->number_of_partitions() : 1;
-  work_.resize(count);
-  double total[3] = {};
-  for (auto local : local_atoms(multigpu_, atom)) {
-    if (!local.atom.number_of_atoms)
-      continue;
-    auto& work = work_[local.index];
-    compute_stopping_force(time_step, local.atom, work, local.stream);
-    if (multigpu_) {
-      double partial[3];
-      work.sum.copy_to_host_async(partial, local.stream);
-      CHECK(gpuStreamSynchronize(local.stream));
-      for (int d = 0; d < 3; ++d)
-        total[d] += partial[d];
-    }
-  }
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : locals(atom)) {
     const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
     auto& work = work_[local.index];
-    if (multigpu_)
-      work.sum.copy_from_host_async(total, local.stream);
+    compute_stopping_force(time_step, local.atom, work, local.stream);
+    sum_components(n, 3, work.force.data(), sums_[local.index].data(), 1, local.stream);
+  }
+  share_force_sum(sums_);
+  for (auto local : locals(atom)) {
+    const int n = local.atom.number_of_atoms;
+    if (!n)
+      continue;
     apply_electron_stopping<<<(n - 1) / 64 + 1, 64, 0, local.stream>>>(
       n,
-      work.force.data(),
+      work_[local.index].force.data(),
       local.atom.force_per_atom.data(),
       atom.number_of_atoms,
-      work.sum.data());
+      sums_[local.index].data());
     GPU_CHECK_KERNEL
   }
-  if (multigpu_)
-    multigpu_->synchronize();
 }
 
 void Electron_Stop::accumulate_stopping_loss(Atom& atom)
 {
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : locals(atom)) {
     const int n = local.atom.number_of_atoms;
-    if (!n)
-      continue;
-    auto& work = work_[local.index];
-    sum_components(n, 1, work.loss.data(), work.sum.data(), 1, local.stream);
-    double power_loss_host;
-    work.sum.copy_to_host_async(&power_loss_host, 1, local.stream);
-    CHECK(gpuStreamSynchronize(local.stream));
-    stopping_power_loss_ += power_loss_host;
+    if (n)
+      sum_components(
+        n, 1, work_[local.index].loss.data(), sums_[local.index].data(), 1, local.stream);
   }
+  accumulate_locals(sums_, &stopping_power_loss_, 1);
 }
 
 void Electron_Stop::setup_force(
   const double time_step, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  work_.resize(local_count());
+  sums_.resize(local_count());
+  for (auto local : locals(atom))
+    sums_[local.index].resize(3);
   apply_stopping_force(time_step, atom);
 }
 

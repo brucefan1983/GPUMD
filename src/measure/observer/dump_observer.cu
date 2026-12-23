@@ -93,7 +93,7 @@ void Dump_Observer::parse(const std::vector<std::string>& tokens)
 }
 
 void Dump_Observer::pre_run(
-  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force& force)
 {
   const int number_of_files = 1 + auxiliary_potentials_.size();
   for (int i = 0; i < number_of_files; i++) {
@@ -107,7 +107,7 @@ void Dump_Observer::pre_run(
   if (has_force_) {
     cpu_force_per_atom_.resize(atom.number_of_atoms * 3);
   }
-  evaluator_.resize(atom.number_of_atoms, multigpu_);
+  evaluator_.resize(atom.number_of_atoms, force);
 }
 
 void Dump_Observer::end_of_step(

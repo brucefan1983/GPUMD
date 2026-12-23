@@ -19,6 +19,7 @@
 #include <memory>
 #include <vector>
 
+class Force;
 class Measure_Sample;
 
 class Sample_Field
@@ -48,6 +49,14 @@ public:
   void bind(MultiGPU* gpu);
   void begin();
   void invalidate_forces();
+  bool packed(int method) const { return gpu_ && method >= 0; }
+  void copy_types(Atom& atom, std::vector<int>& values);
+  void copy_local(int p, GPU_Vector<double>& source, std::vector<double>& values);
+  const std::vector<float>&
+  charge(Atom& atom, Force& force, bool enabled, bool predicted, int method, int group);
+  const std::vector<float>& bec(Atom& atom, Force& force, bool enabled, int method, int group);
+  void read_mass(Atom& atom);
+
   void prepare_cells(int n);
   Structure_Cells& cells() { return *cells_; }
 
@@ -97,6 +106,8 @@ private:
   int method_ = -1;
   std::unique_ptr<Structure_Cells> cells_;
   size_t virial_ready_ = 0;
+  bool fields_ready_ = false;
+  std::vector<float> bec_;
   bool structure_ready_ = false;
   std::vector<double> total_;
   std::vector<GPU_Vector<double>> partial_;

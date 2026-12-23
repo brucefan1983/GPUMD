@@ -203,10 +203,6 @@ void Dump_XYZ::pre_run(
   if (has_spin_velocity_ && !atom.spin_velocity_initialized) {
     PRINT_INPUT_ERROR("dump_xyz spin_velocity requires TSPIN or spin_vel:R:3 in model.xyz.");
   }
-
-  if (!multigpu_ && quantities_.has_bec_) {
-    cpu_bec_.resize(atom.number_of_atoms * 9);
-  }
 }
 
 void Dump_XYZ::print_tensor(const char* name, const double* tensor)
@@ -344,29 +340,12 @@ void Dump_XYZ::end_of_step(
     number_of_atoms_to_dump = groups[grouping_method_].cpu_size[group_id_];
   }
 
-  const bool selected = multigpu_ && grouping_method_ >= 0;
-  if (!multigpu_ && quantities_.has_mass_) {
-    atom.mass.copy_to_host(atom.cpu_mass.data());
-  }
-  if (!multigpu_ && quantities_.has_charge_) {
-    GPU_Vector<float>& pot_charge = force.get_potential(0).get_charge_reference();
-    if (static_cast<int>(pot_charge.size()) == atom.number_of_atoms) {
-      pot_charge.copy_to_host(atom.cpu_charge.data());
-    } else {
-      atom.charge.copy_to_host(atom.cpu_charge.data());
-    }
-  }
-  if (!multigpu_ && quantities_.has_bec_)
-    force.get_potential(0).get_bec_reference().copy_to_host(cpu_bec_.data());
-
-  const auto& charge =
-    multigpu_ && quantities_.has_charge_
-      ? sample_->get(
-          is_nep_charge_ ? &Atom::model_charge : &Atom::charge, grouping_method_, group_id_)
-      : atom.cpu_charge;
-  const auto& bec = multigpu_ && quantities_.has_bec_
-                      ? sample_->get(&Atom::model_bec, grouping_method_, group_id_)
-                      : cpu_bec_;
+  const bool selected = sample_->packed(grouping_method_);
+  if (quantities_.has_mass_)
+    sample_->read_mass(atom);
+  const auto& charge = sample_->charge(
+    atom, force, quantities_.has_charge_, is_nep_charge_, grouping_method_, group_id_);
+  const auto& bec = sample_->bec(atom, force, quantities_.has_bec_, grouping_method_, group_id_);
   const auto& position =
     sample_->position.get(atom, !use_unwrapped_position_, grouping_method_, group_id_);
   const auto& velocity =

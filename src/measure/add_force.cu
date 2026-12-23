@@ -46,44 +46,25 @@ static void __global__ add_force(
   }
 }
 
-void Add_Force::setup_force(
-  const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
-{
-  apply_force(0, group, atom);
-}
-
-void Add_Force::post_force(
-  const int step, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
-{
-  apply_force(step + 1, group, atom);
-}
-
-void Add_Force::apply_force(const int md_step, std::vector<Group>& groups, Atom& global)
+void Add_Force::apply_group_force(
+  int md_step, Atom& atom, int group_size, const int* ids, gpuStream_t stream, Force&)
 {
   const int table_index = md_step % table_length_;
   const double added_fx = force_table_[0 * table_length_ + table_index];
   const double added_fy = force_table_[1 * table_length_ + table_index];
   const double added_fz = force_table_[2 * table_length_ + table_index];
-  for (auto local : local_atoms(multigpu_, global)) {
-    Atom& atom = local.atom;
-    const auto stream = local.stream;
-    const auto& g = local.groups(groups)[grouping_method_];
-    const int num_atoms_total = atom.number_of_atoms;
-    const int group_size = g.cpu_size[group_id_];
-    if (!group_size)
-      continue;
-    const int* ids = Local_Atoms::group_ids(g, group_id_);
-    add_force<<<(group_size - 1) / 64 + 1, 64, 0, stream>>>(
-      group_size,
-      ids,
-      added_fx,
-      added_fy,
-      added_fz,
-      atom.force_per_atom.data(),
-      atom.force_per_atom.data() + num_atoms_total,
-      atom.force_per_atom.data() + num_atoms_total * 2);
-    GPU_CHECK_KERNEL
-  }
+  const int num_atoms_total = atom.number_of_atoms;
+
+  add_force<<<(group_size - 1) / 64 + 1, 64, 0, stream>>>(
+    group_size,
+    ids,
+    added_fx,
+    added_fy,
+    added_fz,
+    atom.force_per_atom.data(),
+    atom.force_per_atom.data() + num_atoms_total,
+    atom.force_per_atom.data() + num_atoms_total * 2);
+  GPU_CHECK_KERNEL
 }
 
 Add_Force::Add_Force(const std::vector<std::string>& tokens, const std::vector<Group>& group)
@@ -97,29 +78,7 @@ Add_Force::Add_Force(const std::vector<std::string>& tokens, const std::vector<G
     PRINT_INPUT_ERROR("add_force should have 5 or 3 parameters.\n");
   }
 
-  // parse grouping method
-  if (!is_valid_int(tokens[1], &grouping_method_)) {
-    PRINT_INPUT_ERROR("grouping method should be an integer.\n");
-  }
-  if (grouping_method_ < 0) {
-    PRINT_INPUT_ERROR("grouping method should >= 0.\n");
-  }
-  if (static_cast<size_t>(grouping_method_) >= group.size()) {
-    PRINT_INPUT_ERROR("grouping method should < maximum number of grouping methods.\n");
-  }
-
-  // parse group id
-  if (!is_valid_int(tokens[2], &group_id_)) {
-    PRINT_INPUT_ERROR("group id should be an integer.\n");
-  }
-  if (group_id_ < 0) {
-    PRINT_INPUT_ERROR("group id should >= 0.\n");
-  }
-  if (group_id_ >= group[grouping_method_].number) {
-    PRINT_INPUT_ERROR("group id should < maximum number of groups in the grouping method.\n");
-  }
-
-  printf("    for atoms in group %d of grouping method %d.\n", group_id_, grouping_method_);
+  parse_force_group(tokens, group);
 
   if (num_param == 6) {
     table_length_ = 1;

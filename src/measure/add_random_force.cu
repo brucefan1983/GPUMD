@@ -48,8 +48,8 @@ static __global__ void add_random_force(
 
 void Add_Random_Force::apply_random_force(Atom& atom)
 {
-  curand_states_.update(multigpu_);
-  for (auto view : local_atoms(multigpu_, atom)) {
+  curand_states_.update();
+  for (auto view : locals(atom)) {
     const int p = view.index;
     const int n = view.atom.number_of_atoms;
     if (!n)
@@ -61,20 +61,14 @@ void Add_Random_Force::apply_random_force(Atom& atom)
     GPU_CHECK_KERNEL
     sum_components(n, 3, f, sums_[p].data(), 1, stream);
   }
-  double total[3];
-  if (multigpu_)
-    multigpu_->reduce_sum(sums_.data(), total, 3);
-  for (auto view : local_atoms(multigpu_, atom)) {
+  share_force_sum(sums_);
+  for (auto view : locals(atom)) {
     const int p = view.index;
     const int n = view.atom.number_of_atoms;
     if (!n)
       continue;
     const auto stream = view.stream;
     auto* f = view.atom.force_per_atom.data();
-    if (multigpu_) {
-      sums_[p].copy_from_host_async(total, stream);
-      CHECK(gpuStreamSynchronize(stream));
-    }
     remove_mean_force(n, atom.number_of_atoms, f, sums_[p].data(), stream);
   }
 }
@@ -82,9 +76,9 @@ void Add_Random_Force::apply_random_force(Atom& atom)
 void Add_Random_Force::setup_force(
   const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
-  curand_states_.initialize(multigpu_, atom.number_of_atoms, seed_);
-  sums_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
-  for (auto local : local_atoms(multigpu_, atom))
+  curand_states_.initialize(locals(atom), seed_);
+  sums_.resize(local_count());
+  for (auto local : locals(atom))
     sums_[local.index].resize(3);
   apply_random_force(atom);
 }

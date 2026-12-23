@@ -817,8 +817,9 @@ static __global__ void sum_response(size_t n, size_t stride, const double* respo
     sum[blockIdx.x] = partial[0];
 }
 
-void Response_Measurement::sum(MultiGPU* gpu, Atom& atom, Box& box, std::vector<double>& total)
+void Response_Measurement::sum(Atom& atom, Box& box, std::vector<double>& total)
 {
+  auto* gpu = gpu_;
   auto* geometry = gpu ? gpu->prepare_auxiliary(box, (*this)[0].cutoff()).geometry : nullptr;
   const int count = gpu ? gpu->number_of_partitions() : 1;
   sums_.resize(count);

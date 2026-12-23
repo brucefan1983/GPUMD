@@ -208,7 +208,7 @@ void ComputeChunk::pre_run(
 {
   sample_every(sample_interval_);
   const size_t nvalues = nchunk_ * quantities_.size();
-  work_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
+  work_.resize(local_count());
   cpu_count_.resize(nchunk_);
   cpu_values_.resize(nvalues);
   count_sum_.assign(nchunk_, 0);
@@ -244,10 +244,10 @@ void ComputeChunk::end_of_step(
   for (int d = 0; d < dim_; ++d) {
     thickness_sum_[d] += box.get_volume() / box.get_area(axis_[d]);
   }
-  for (auto local : local_atoms(multigpu_, atom))
+  for (auto local : locals(atom))
     if (local.atom.number_of_atoms)
       sample(local.atom, box, work_[local.index], local.stream);
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : locals(atom)) {
     if (!local.atom.number_of_atoms)
       continue;
     if (local.stream)

@@ -68,13 +68,18 @@ public:
 private:
   FILE* fid_;
 
-  std::vector<double> cpu_group_sum_;
+  std::vector<GPU_Vector<double>> sums_;
   std::vector<double> cpu_group_sum_ave_;
   struct Workspace {
-    GPU_Vector<double> sum, x, y, z;
+    GPU_Vector<double> x, y, z;
   };
   std::vector<Workspace> work_;
-  void sample(Atom& atom, const std::vector<Group>& group, Workspace& work, gpuStream_t stream);
+  void sample(
+    Atom& atom,
+    const std::vector<Group>& group,
+    Workspace& work,
+    GPU_Vector<double>& sum,
+    gpuStream_t stream);
 
   int number_of_scalars_ = 0;
 

@@ -74,6 +74,7 @@ private:
     GPU_Vector<double> partial, total;
   };
   std::vector<Workspace> work_;
+  GPU_Pinned_Vector<double> window_;
   void apply_local(
     const std::vector<Group>& group,
     Atom& atom,

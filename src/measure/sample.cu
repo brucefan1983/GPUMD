@@ -13,6 +13,7 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+#include "force/force.cuh"
 #include "force/neighbor.cuh"
 #include "measure/transport/reduction.cuh"
 #include "model/box.cuh"
@@ -160,12 +161,67 @@ void Measure_Sample::begin()
 
 void Measure_Sample::invalidate_forces()
 {
+  fields_ready_ = false;
   virial_ready_ = 0;
   force.begin();
   atom_virial.begin();
   for (auto& field : fields_)
     if (field.number == &Atom::force_per_atom || field.number == &Atom::virial_per_atom)
       field.valid = false;
+}
+
+void Measure_Sample::copy_types(Atom& atom, std::vector<int>& values)
+{
+  if (gpu_) {
+    gpu_->gather<int>(&Atom::type, values, nullptr, nullptr, fields_ready_);
+    fields_ready_ = true;
+  } else {
+    atom.type.copy_to_host(values.data());
+  }
+}
+
+void Measure_Sample::copy_local(int p, GPU_Vector<double>& source, std::vector<double>& values)
+{
+  if (!gpu_) {
+    source.copy_to_host(values.data());
+    return;
+  }
+  const auto& ids = gpu_->partition(p).cpu_global_id;
+  host_double_.resize(ids.size());
+  source.copy_to_host(host_double_.data(), ids.size());
+  for (size_t i = 0; i < ids.size(); ++i)
+    values[ids[i]] = host_double_[i];
+}
+
+void Measure_Sample::read_mass(Atom& atom)
+{
+  if (!gpu_)
+    atom.mass.copy_to_host(atom.cpu_mass.data());
+}
+
+const std::vector<float>& Measure_Sample::charge(
+  Atom& atom, Force& force, bool enabled, bool predicted, int method, int group)
+{
+  if (enabled) {
+    if (gpu_)
+      return get(predicted ? &Atom::model_charge : &Atom::charge, method, group);
+    auto& model = force.get_potential(0).get_charge_reference();
+    auto& source = int(model.size()) == atom.number_of_atoms ? model : atom.charge;
+    source.copy_to_host(atom.cpu_charge.data());
+  }
+  return atom.cpu_charge;
+}
+
+const std::vector<float>&
+Measure_Sample::bec(Atom& atom, Force& force, bool enabled, int method, int group)
+{
+  if (enabled) {
+    if (gpu_)
+      return get(&Atom::model_bec, method, group);
+    bec_.resize(size_t(atom.number_of_atoms) * 9);
+    force.get_potential(0).get_bec_reference().copy_to_host(bec_.data());
+  }
+  return bec_;
 }
 
 void Measure_Sample::prepare_virial(int components)
@@ -324,8 +380,10 @@ const std::vector<double>& Measure_Sample::get(Number key, int method, int group
   auto& full = find(key, nullptr, -1, -1);
   auto& values = key == &Atom::position_per_atom ? structure_.position : full.values;
   if (method < 0) {
-    if (!full.valid)
-      gpu.gather<double>(key, values, nullptr, &host_double_);
+    if (!full.valid) {
+      gpu.gather<double>(key, values, nullptr, &host_double_, fields_ready_);
+      fields_ready_ = true;
+    }
     full.valid = true;
     return values;
   }
@@ -351,8 +409,10 @@ const std::vector<float>& Measure_Sample::get(Scalar key, int method, int group)
   auto& gpu = *gpu_;
   auto& full = find(nullptr, key, -1, -1);
   if (method < 0) {
-    if (!full.valid)
-      gpu.gather<float>(key, full.floats, nullptr, &host_float_);
+    if (!full.valid) {
+      gpu.gather<float>(key, full.floats, nullptr, &host_float_, fields_ready_);
+      fields_ready_ = true;
+    }
     full.valid = true;
     return full.floats;
   }

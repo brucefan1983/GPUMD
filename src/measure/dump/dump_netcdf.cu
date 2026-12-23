@@ -41,7 +41,6 @@ Major contributors:
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
-#include "multigpu/multigpu.cuh"
 #include "netcdf.h"
 #include "netcdf_meta.h"
 #include "utilities/common.cuh"
@@ -476,7 +475,7 @@ void DUMP_NETCDF::pre_run(
   const size_t staged_floats = size_t(number_of_atoms_to_dump_) * float_components;
   host_double_.resize(staged_doubles);
   host_float_.resize(staged_floats);
-  if (grouping_method_ >= 0 && !multigpu_) {
+  if (grouping_method_ >= 0 && !distributed()) {
     gather_double_.resize(staged_doubles);
     if (staged_floats > 0) {
       gather_float_.resize(staged_floats);
@@ -716,7 +715,7 @@ void DUMP_NETCDF::stage(
 
 void DUMP_NETCDF::stage(Atom& atom, GPU_Vector<double> Atom::* quantity, int components)
 {
-  if (!multigpu_) {
+  if (!distributed()) {
     stage(atom.*quantity, components, gather_double_, host_double_);
   } else {
     stage_partitioned(quantity, components, host_double_);
@@ -1038,7 +1037,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
     put_packed(potential_var_, atom_start, atom_count);
   }
   if (quantities_.has_charge_) {
-    if (multigpu_) {
+    if (distributed()) {
       stage_partitioned(is_nep_charge_ ? &Atom::model_charge : &Atom::charge, 1, host_float_);
     } else {
       GPU_Vector<float>& pot_charge = force.get_potential(0).get_charge_reference();
@@ -1050,7 +1049,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
     put_packed(charge_var_, atom_start, atom_count);
   }
   if (quantities_.has_bec_) {
-    if (multigpu_) {
+    if (distributed()) {
       stage_partitioned(&Atom::model_bec, 9, host_float_);
     } else {
       stage(force.get_potential(0).get_bec_reference(), 9, gather_float_, host_float_);

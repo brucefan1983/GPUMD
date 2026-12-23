@@ -61,9 +61,9 @@ std::vector<Force::Auxiliary_NEP> load_observer_potentials(
   return potentials;
 }
 
-void Potential_Evaluator::resize(int number_of_atoms, MultiGPU* multigpu)
+void Potential_Evaluator::resize(int number_of_atoms, const Force& force)
 {
-  multigpu_ = multigpu;
+  multigpu_ = force.multigpu();
   const int count = multigpu_ ? multigpu_->number_of_partitions() : 1;
   virial_sums_.resize(count);
   for (int p = 0; p < count; ++p) {

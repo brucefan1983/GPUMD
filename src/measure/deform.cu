@@ -73,9 +73,9 @@ static void deform_atoms(Atom& atom, const double deformation_matrix[3][3], gpuS
   GPU_CHECK_KERNEL
 }
 
-void deform_atoms(MultiGPU* multigpu, Atom& atom, const double deformation_matrix[3][3])
+void deform_atoms(Local_Atom_Range atoms, const double deformation_matrix[3][3])
 {
-  for (auto local : local_atoms(multigpu, atom))
+  for (auto local : atoms)
     if (local.atom.number_of_atoms)
       deform_atoms(local.atom, deformation_matrix, local.stream);
 }
@@ -284,7 +284,7 @@ void Deform::post_integrate1(
     }
     box.get_inverse();
 
-    deform_atoms(multigpu_, atom, deformation_matrix);
+    deform_atoms(locals(atom), deformation_matrix);
     return;
   }
 
@@ -318,5 +318,5 @@ void Deform::post_integrate1(
   }
   box.get_inverse();
 
-  deform_atoms(multigpu_, atom, deformation_matrix);
+  deform_atoms(locals(atom), deformation_matrix);
 }

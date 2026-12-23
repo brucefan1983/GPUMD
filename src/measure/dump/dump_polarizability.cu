@@ -80,7 +80,7 @@ void Dump_Polarizability::pre_run(
     fprintf(file_, "# columns step pol_xx pol_yy pol_zz pol_xy pol_yz pol_zx\n");
     cpu_pol_.resize(6);
 
-    nep_response_.initialize(file_potential_, atom, multigpu_);
+    nep_response_.initialize(file_potential_, locals(atom));
     if (!nep_response_[0].is_polarizability()) {
       PRINT_INPUT_ERROR("dump_polarizability requires model nep_polarizability.");
     }
@@ -103,7 +103,7 @@ void Dump_Polarizability::end_of_step(
     return;
   if (((step + 1) % dump_interval_ != 0))
     return;
-  nep_response_.sum(multigpu_, atom, box, cpu_pol_);
+  nep_response_.sum(atom, box, cpu_pol_);
   write_polarizability(step);
 }
 

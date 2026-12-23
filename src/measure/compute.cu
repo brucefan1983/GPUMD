@@ -55,10 +55,10 @@ void Compute::pre_run(
     return;
 
   int number_of_columns = group[grouping_method].number * number_of_scalars_;
-  cpu_group_sum_.resize(number_of_columns, 0.0);
+  sums_.resize(local_count());
   cpu_group_sum_ave_.resize(number_of_columns, 0.0);
 
-  work_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
+  work_.resize(local_count());
 
   fid_ = my_fopen("compute.out", "a");
 }
@@ -338,13 +338,17 @@ static __global__ void find_group_sum_9(
 }
 
 void Compute::sample(
-  Atom& atom, const std::vector<Group>& group, Workspace& work, gpuStream_t stream)
+  Atom& atom,
+  const std::vector<Group>& group,
+  Workspace& work,
+  GPU_Vector<double>& sum,
+  gpuStream_t stream)
 {
   const int Ng = group[grouping_method].number;
   const int N = atom.number_of_atoms;
 
-  if (work.sum.size() == 0) {
-    work.sum.resize(cpu_group_sum_.size());
+  if (sum.size() == 0) {
+    sum.resize(cpu_group_sum_ave_.size());
   }
   const bool need_vector = compute_jp || compute_jk || compute_momentum;
   if ((compute_temperature || need_vector) && work.x.size() < static_cast<size_t>(N)) {
@@ -370,7 +374,7 @@ void Compute::sample(
       group[grouping_method].size_sum.data(),
       group[grouping_method].contents.data(),
       work.x.data(),
-      work.sum.data() + offset);
+      sum.data() + offset);
     GPU_CHECK_KERNEL
     offset += Ng;
   }
@@ -380,7 +384,7 @@ void Compute::sample(
       group[grouping_method].size_sum.data(),
       group[grouping_method].contents.data(),
       atom.potential_per_atom.data(),
-      work.sum.data() + offset);
+      sum.data() + offset);
     GPU_CHECK_KERNEL
     offset += Ng;
   }
@@ -392,7 +396,7 @@ void Compute::sample(
       atom.force_per_atom.data(),
       atom.force_per_atom.data() + N,
       atom.force_per_atom.data() + 2 * N,
-      work.sum.data() + offset);
+      sum.data() + offset);
     GPU_CHECK_KERNEL
     offset += Ng * 3;
   }
@@ -414,7 +418,7 @@ void Compute::sample(
       atom.virial_per_atom.data() + N * 7,
       atom.virial_per_atom.data() + N * 8,
       atom.virial_per_atom.data() + N * 2,
-      work.sum.data() + offset);
+      sum.data() + offset);
     GPU_CHECK_KERNEL
     offset += Ng * 9;
   }
@@ -449,7 +453,7 @@ void Compute::sample(
       work.x.data(),
       work.y.data(),
       work.z.data(),
-      work.sum.data() + offset);
+      sum.data() + offset);
     GPU_CHECK_KERNEL
     offset += Ng * 3;
   }
@@ -473,7 +477,7 @@ void Compute::sample(
       work.x.data(),
       work.y.data(),
       work.z.data(),
-      work.sum.data() + offset);
+      sum.data() + offset);
     GPU_CHECK_KERNEL
     offset += Ng * 3;
   }
@@ -496,7 +500,7 @@ void Compute::sample(
       work.x.data(),
       work.y.data(),
       work.z.data(),
-      work.sum.data() + offset);
+      sum.data() + offset);
     GPU_CHECK_KERNEL
     offset += Ng * 3;
   }
@@ -518,19 +522,10 @@ void Compute::end_of_step(
   int output_flag = (((step + 1) / sample_interval) % output_interval == 0);
 
   const int Ng = group[grouping_method].number;
-  for (auto local : local_atoms(multigpu_, atom))
+  for (auto local : locals(atom))
     if (local.atom.number_of_atoms)
-      sample(local.atom, local.groups(group), work_[local.index], local.stream);
-
-  for (auto local : local_atoms(multigpu_, atom)) {
-    if (!local.atom.number_of_atoms)
-      continue;
-    if (local.stream)
-      CHECK(gpuStreamSynchronize(local.stream));
-    work_[local.index].sum.copy_to_host(cpu_group_sum_.data());
-    for (int n = 0; n < Ng * number_of_scalars_; ++n)
-      cpu_group_sum_ave_[n] += cpu_group_sum_[n];
-  }
+      sample(local.atom, local.groups(group), work_[local.index], sums_[local.index], local.stream);
+  accumulate_locals(sums_, cpu_group_sum_ave_.data(), Ng * number_of_scalars_);
 
   if (output_flag) {
     if (integrate.get_type() == EnsembleType::HEAT_HYBRID) {
