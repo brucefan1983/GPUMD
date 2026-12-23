@@ -32,6 +32,7 @@ class Langevin_State
 {
 public:
   void initialize(int n, int seed);
+  void initialize_group(const Group& group, int label);
   void apply(Atom& atom, double c1, double c2);
   void apply_group(Atom& atom, const Group& group, int label, double c1, double c2);
   static void measure_groups(const Atom& atom, const Group& group, double* ke);

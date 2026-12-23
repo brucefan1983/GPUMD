@@ -39,6 +39,11 @@ void Langevin_State::initialize(int n, int seed)
   }
 }
 
+void Langevin_State::initialize_group(const Group& group, int label)
+{
+  initialize(group.cpu_size[label], rand());
+}
+
 void Langevin_State::apply(Atom& atom, double c1, double c2)
 {
   const int n = atom.number_of_atoms;
@@ -83,17 +88,36 @@ void Langevin_State::apply_group(Atom& atom, const Group& group, int label, doub
   const int n = atom.number_of_atoms;
   auto* v = atom.velocity_per_atom.data();
   gpu_langevin<<<(count - 1) / 128 + 1, 128>>>(
-    states_.data(),
-    count,
-    group.cpu_size_sum[label],
-    group.contents.data(),
-    c1,
-    c2,
-    atom.mass.data(),
-    v,
-    v + n,
-    v + 2 * n);
+    states_.data(), count, group.ids(label), c1, c2, atom.mass.data(), v, v + n, v + 2 * n);
   GPU_CHECK_KERNEL
+}
+
+void Ensemble::apply_langevin_groups(
+  Atom& atom,
+  const Group& group,
+  int count,
+  Langevin_State* states,
+  const int* labels,
+  const double* c1,
+  const double* c2,
+  double* transferred,
+  const int* active)
+{
+  const int ng = group.number;
+  auto& ke = group_kinetic_energy_;
+  auto* values = group_kinetic_energy_cpu_.data();
+  Langevin_State::measure_groups(atom, group, ke.data());
+  for (int i = 0; i < count; ++i)
+    if (!active || active[i])
+      states[i].apply_group(atom, group, labels[i], c1[i], c2[i]);
+  Langevin_State::measure_groups(atom, group, ke.data() + ng);
+  ke.copy_to_host(values, 2 * ng);
+  for (int i = 0; i < count; ++i) {
+    if (active && !active[i])
+      continue;
+    transferred[i] += 0.5 * values[labels[i]];
+    transferred[i] -= 0.5 * values[ng + labels[i]];
+  }
 }
 
 Ensemble_LAN::Ensemble_LAN() = default;
@@ -247,8 +271,8 @@ void Ensemble_LAN::initialize_heat_groups(const std::vector<Group>& group)
 {
   energy_transferred[0] = 0.0;
   energy_transferred[1] = 0.0;
-  local_source_.initialize(group[0].cpu_size[source], rand());
-  local_sink_.initialize(group[0].cpu_size[sink], rand());
+  baths_[0].initialize_group(group[0], source);
+  baths_[1].initialize_group(group[0], sink);
   initialize_group_kinetic_energy_workspace(2 * group[0].number);
 }
 
@@ -260,18 +284,10 @@ void Ensemble_LAN::integrate_nvt_lan_half(Atom& atom)
 
 void Ensemble_LAN::integrate_heat_lan_half(const std::vector<Group>& group, Atom& atom)
 {
-  const int Ng = group[0].number;
-  auto& ek2 = group_kinetic_energy_cpu_;
-  auto& ke = group_kinetic_energy_;
-  Langevin_State::measure_groups(atom, group[0], ke.data());
-  local_source_.apply_group(atom, group[0], source, c1_, c2_source_);
-  local_sink_.apply_group(atom, group[0], sink, c1_, c2_sink_);
-  Langevin_State::measure_groups(atom, group[0], ke.data() + Ng);
-  ke.copy_to_host(ek2.data());
-  energy_transferred[0] += ek2[source] * 0.5;
-  energy_transferred[1] += ek2[sink] * 0.5;
-  energy_transferred[0] -= ek2[Ng + source] * 0.5;
-  energy_transferred[1] -= ek2[Ng + sink] * 0.5;
+  const int labels[2] = {source, sink};
+  const double c1[2] = {c1_, c1_};
+  const double c2[2] = {c2_source_, c2_sink_};
+  apply_langevin_groups(atom, group[0], 2, baths_, labels, c1, c2, energy_transferred);
 }
 
 void Ensemble_LAN::integrate_heat_lan_region_half(const Box& box, Atom& atom)
