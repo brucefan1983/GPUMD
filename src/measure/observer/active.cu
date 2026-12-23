@@ -140,14 +140,13 @@ void Active::parse(const std::vector<std::string>& tokens)
 }
 
 void Active::pre_run(
-  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   sample_every(check_interval_);
   exyz_file_ = my_fopen("active.xyz", "a");
   out_file_ = my_fopen("active.out", "a");
   statistics_.resize(local_count());
   cpu_uncertainty_.resize(atom.number_of_atoms);
-  evaluator_.resize(atom.number_of_atoms, force);
 }
 
 void Active::end_of_step(
@@ -180,11 +179,11 @@ void Active::end_of_step(
           stats.deviation.resize(3 * n);
           stats.uncertainty.resize(n);
         }
-        stats.mean.fill(0.0);
-        stats.deviation.fill(0.0);
+        stats.mean.fill_async(0.0, local.stream);
+        stats.deviation.fill_async(0.0, local.stream);
       }
       const auto& forces = evaluator_.get_force_per_atom(p);
-      accumulate_force_statistics<<<(3 * n - 1) / 128 + 1, 128>>>(
+      accumulate_force_statistics<<<(3 * n - 1) / 128 + 1, 128, 0, local.stream>>>(
         3 * n,
         number_of_potentials - potential_index,
         forces.data(),
@@ -192,9 +191,11 @@ void Active::end_of_step(
         stats.deviation.data());
       GPU_CHECK_KERNEL
       if (potential_index == 0) {
-        compute_uncertainty<<<(n - 1) / 128 + 1, 128>>>(
+        compute_uncertainty<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
           n, number_of_potentials, stats.deviation.data(), stats.uncertainty.data());
         GPU_CHECK_KERNEL
+        if (local.stream)
+          CHECK(gpuStreamSynchronize(local.stream));
         sample_->copy_local(p, stats.uncertainty, cpu_uncertainty_);
       }
     }

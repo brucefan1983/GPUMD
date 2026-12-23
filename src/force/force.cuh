@@ -73,8 +73,11 @@ public:
     const std::string& filename,
     int number_of_atoms,
     const RunInput& run_input) const;
-  Auxiliary_Force&
-  compute_auxiliary_nep(const Auxiliary_NEP* auxiliary, Box& box, float temperature);
+  Auxiliary_Force& compute_auxiliary_nep(
+    const Auxiliary_NEP* auxiliary,
+    Box& box,
+    float temperature,
+    Auxiliary_Force* previous = nullptr);
 
   void parse_potential(
     const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input);

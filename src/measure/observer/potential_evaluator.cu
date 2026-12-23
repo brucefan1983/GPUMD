@@ -82,8 +82,11 @@ void Potential_Evaluator::resize(int number_of_atoms, const Force& force)
 const GPU_Vector<double>&
 Potential_Evaluator::prepare_positions(const Force& force, const Box& box, const Atom& atom)
 {
-  return multigpu_ ? atom.position_per_atom
-                   : force.apply_pbc(box, atom.position_per_atom, position_per_atom_);
+  if (multigpu_)
+    return atom.position_per_atom;
+  if (!wrapped_)
+    wrapped_ = &force.apply_pbc(box, atom.position_per_atom, position_per_atom_);
+  return *wrapped_;
 }
 
 void Potential_Evaluator::compute(
@@ -98,7 +101,7 @@ void Potential_Evaluator::compute(
   const auto* auxiliary = index ? &potentials[index - 1] : nullptr;
   const float temperature = static_cast<float>(force.get_temperature());
   if (multigpu_) {
-    output_ = &force.compute_auxiliary_nep(auxiliary, box, temperature);
+    output_ = &force.compute_auxiliary_nep(auxiliary, box, temperature, output_);
     return;
   }
   compute_single_potential(
@@ -148,24 +151,31 @@ void Potential_Evaluator::find_thermo(
 void Potential_Evaluator::copy_force(std::vector<double>& force)
 {
   if (multigpu_)
-    multigpu_->gather(&Atom::force_per_atom, force, output_->force.data());
+    multigpu_->gather(&Atom::force_per_atom, force, output_->force.data(), &host_force_, true);
   else
     force_per_atom_.copy_to_host(force.data());
 }
 
 void Potential_Evaluator::sum_virial(double* total)
 {
-  std::fill(total, total + 6, 0.0);
   for (size_t p = 0; p < virial_sums_.size(); ++p) {
     auto* part = multigpu_ ? &multigpu_->partition(p) : nullptr;
     auto& virial = part ? output_->virial[p] : virial_per_atom_;
     if (!virial.size())
       continue;
     gpu_detail::Device_Guard guard(part ? part->device_id : 0, part != nullptr);
-    sum_components(virial.size() / 9, 6, virial.data(), virial_sums_[p].data());
-    double local[6];
-    virial_sums_[p].copy_to_host(local);
-    for (int d = 0; d < 6; ++d)
-      total[d] += local[d];
+    sum_components(
+      virial.size() / 9,
+      6,
+      virial.data(),
+      virial_sums_[p].data(),
+      1,
+      part ? part->stream.get() : nullptr);
   }
+  if (multigpu_)
+    multigpu_->reduce_sum(virial_sums_.data(), total, 6);
+  else if (virial_per_atom_.size())
+    virial_sums_[0].copy_to_host(total);
+  else
+    std::fill_n(total, 6, 0.0);
 }

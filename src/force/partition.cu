@@ -119,14 +119,17 @@ Force::Auxiliary_NEP Force::create_auxiliary_nep(
   return auxiliary;
 }
 
-Auxiliary_Force&
-Force::compute_auxiliary_nep(const Auxiliary_NEP* auxiliary, Box& box, float temperature)
+Auxiliary_Force& Force::compute_auxiliary_nep(
+  const Auxiliary_NEP* auxiliary, Box& box, float temperature, Auxiliary_Force* previous)
 {
   auto& devices = *multigpu_;
   const auto& potential = auxiliary ? *auxiliary->potential : get_potential(0);
   const auto& model = auxiliary ? auxiliary->partition : partitioned_neps_.front();
-  auto& output =
-    devices.prepare_auxiliary(box, potential.rc, potential.partition_cutoff(), !model.nep);
+  const double radius = potential.partition_cutoff();
+  const bool exchange = !model.nep;
+  const bool reuse = previous && previous->cutoff == potential.rc && previous->radius == radius &&
+                     previous->exchange_fields == exchange;
+  auto& output = reuse ? *previous : devices.prepare_auxiliary(box, potential.rc, radius, exchange);
   const int count = devices.number_of_partitions();
   output.potential.resize(count);
   output.force.resize(count);
@@ -134,9 +137,11 @@ Force::compute_auxiliary_nep(const Auxiliary_NEP* auxiliary, Box& box, float tem
   for (int p = 0; p < count; ++p) {
     gpu_detail::Device_Guard guard(devices.device_id(p));
     const int n = devices.local_atom(p).number_of_atoms;
-    output.potential[p].resize_reuse(n);
-    output.force[p].resize_reuse(3 * n);
-    output.virial[p].resize_reuse(9 * n);
+    if (output.potential[p].size() != size_t(n)) {
+      output.potential[p].resize_reuse(n);
+      output.force[p].resize_reuse(3 * n);
+      output.virial[p].resize_reuse(9 * n);
+    }
     if (n)
       clear_force_properties(
         n, output.potential[p], output.force[p], output.virial[p], devices.stream(p));

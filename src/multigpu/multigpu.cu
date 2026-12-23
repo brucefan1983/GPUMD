@@ -1309,6 +1309,9 @@ MultiGPU::prepare_auxiliary(Box& box, double cutoff, double radius, bool exchang
 
   if (!auxiliary_)
     auxiliary_ = std::make_unique<Auxiliary_Force>();
+  auxiliary_->cutoff = cutoff;
+  auxiliary_->radius = radius;
+  auxiliary_->exchange_fields = exchange_fields;
   synchronize();
   if (can_reuse_neighbors(box, cutoff, radius)) {
     auxiliary_->geometry = partitions_;

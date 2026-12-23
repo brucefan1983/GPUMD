@@ -38,6 +38,11 @@ std::vector<Force::Auxiliary_NEP> load_observer_potentials(
 class Potential_Evaluator
 {
 public:
+  void begin()
+  {
+    output_ = nullptr;
+    wrapped_ = nullptr;
+  }
   void resize(int number_of_atoms, const Force& force);
   const GPU_Vector<double>& prepare_positions(const Force& force, const Box& box, const Atom& atom);
   void compute(
@@ -57,6 +62,8 @@ public:
   const double* get_thermo() const { return host_thermo_; }
 
 private:
+  const GPU_Vector<double>* wrapped_ = nullptr;
+  std::vector<double> host_force_;
   MultiGPU* multigpu_ = nullptr;
   Auxiliary_Force* output_ = nullptr;
   std::vector<GPU_Vector<double>> virial_sums_;

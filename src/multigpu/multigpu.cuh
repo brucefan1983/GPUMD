@@ -298,6 +298,9 @@ private:
 };
 
 struct Auxiliary_Force {
+  double cutoff = 0.0;
+  double radius = 0.0;
+  bool exchange_fields = false;
   MultiGPU::Partition* geometry = nullptr;
   std::vector<GPU_Vector<double>> potential, force, virial;
   std::vector<GPU_Vector<int>> changed;

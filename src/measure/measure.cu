@@ -492,6 +492,8 @@ void Measure::pre_run(
   Force& force)
 {
   check_compatibility(adaptive_time_step, integrate, group, force);
+  if (potential_evaluator_)
+    potential_evaluator_->resize(atom.number_of_atoms, force);
   samples_.reserve(actions_.size());
   for (auto& action : actions_) {
     action->pre_run(number_of_steps, time_step, integrate, group, atom, box, force);
@@ -545,6 +547,8 @@ void Measure::end_of_step(
   Force& force)
 {
   sample_.begin();
+  if (potential_evaluator_)
+    potential_evaluator_->begin();
   for (auto* action : samples_) {
     action->end_of_step(
       number_of_steps, step, global_time, integrate, group, atom, box, thermo, force);
