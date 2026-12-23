@@ -37,9 +37,15 @@ public:
     sample_ = &sample;
     multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
   }
+  void apply_every_step(int sample_interval = 0)
+  {
+    updates_atoms_ = true;
+    sample_every(sample_interval);
+  }
+  bool updates_atoms() const { return updates_atoms_; }
   bool samples(int step) const
   {
-    return end_interval_ == 1 || due(step, end_interval_) ||
+    return end_interval_ == 1 || (end_interval_ > 0 && due(step, end_interval_)) ||
            (other_interval_ && due(step, other_interval_));
   }
 
@@ -163,6 +169,7 @@ private:
   double structure_cutoff_ = 0.0;
   int unwrapped_interval_ = 0;
   std::vector<double> host_values_;
+  bool updates_atoms_ = false;
   int end_interval_ = 1;
   int other_interval_ = 0;
 };

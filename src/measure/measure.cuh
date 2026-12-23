@@ -39,6 +39,7 @@ public:
     bool unwrapped = false;
   };
   Step plan(int step);
+  bool has_updates() const { return !updates_.empty(); }
   bool needs_unwrapped_after_force() const { return unwrapped_after_force_; }
   bool parse_action(
     const std::vector<std::string>& tokens,
@@ -113,13 +114,14 @@ public:
 private:
   Measure_Sample sample_;
   bool unwrapped_after_force_ = false;
-  bool has_hnemd_force_ = false;
+  std::vector<Action*> updates_;
+  std::vector<Action*> samples_;
   MultiGPU* multigpu_ = nullptr;
   void check_compatibility(
     const bool adaptive_time_step,
     const Integrate& integrate,
     const std::vector<Group>& group,
-    const Force& force);
+    const Force& force) const;
 
   Potential_Evaluator& get_potential_evaluator();
   std::unique_ptr<Potential_Evaluator> potential_evaluator_;

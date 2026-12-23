@@ -182,7 +182,8 @@ static void __global__ gpu_add_spring_ghost_atom_couple(
     g_fy[atom_id] += local_fy;
     g_fz[atom_id] += local_fz;
   }
-  reduce_spring(local_fx, local_fy, local_fz, local_e, sums);
+  if (sums)
+    reduce_spring(local_fx, local_fy, local_fz, local_e, sums);
 }
 
 static void __global__ gpu_add_spring_ghost_atom_decouple(
@@ -219,7 +220,8 @@ static void __global__ gpu_add_spring_ghost_atom_decouple(
     g_fy[atom_id] += local_fy;
     g_fz[atom_id] += local_fz;
   }
-  reduce_spring(local_fx, local_fy, local_fz, local_e, sums);
+  if (sums)
+    reduce_spring(local_fx, local_fy, local_fz, local_e, sums);
 }
 
 static void __global__ gpu_add_spring_com_com_force(
@@ -984,9 +986,11 @@ void Add_Spring::apply_ghost_atom(Atom& atom, const Group& group, bool report)
         ghost);
       GPU_CHECK_KERNEL
     }
-    sums_[p].fill_async(0.0, stream);
+    if (report)
+      sums_[p].fill_async(0.0, stream);
+    const int shared = report ? 64 * 4 * sizeof(double) : 0;
     if (stiffness_mode_ == STIFFNESS_COUPLE) {
-      gpu_add_spring_ghost_atom_couple<<<blocks, 64, 64 * 4 * sizeof(double), stream>>>(
+      gpu_add_spring_ghost_atom_couple<<<blocks, 64, shared, stream>>>(
         count,
         first,
         g.contents.data(),
@@ -999,9 +1003,9 @@ void Add_Spring::apply_ghost_atom(Atom& atom, const Group& group, bool report)
         f,
         f + n,
         f + 2 * n,
-        sums_[p].data());
+        report ? sums_[p].data() : nullptr);
     } else {
-      gpu_add_spring_ghost_atom_decouple<<<blocks, 64, 64 * 4 * sizeof(double), stream>>>(
+      gpu_add_spring_ghost_atom_decouple<<<blocks, 64, shared, stream>>>(
         count,
         first,
         g.contents.data(),
@@ -1015,7 +1019,7 @@ void Add_Spring::apply_ghost_atom(Atom& atom, const Group& group, bool report)
         f,
         f + n,
         f + 2 * n,
-        sums_[p].data());
+        report ? sums_[p].data() : nullptr);
     }
     GPU_CHECK_KERNEL
   }

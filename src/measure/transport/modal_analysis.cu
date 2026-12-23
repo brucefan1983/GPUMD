@@ -541,7 +541,10 @@ void MODAL_ANALYSIS::read_eigenvectors(std::ifstream& eigfile)
 void MODAL_ANALYSIS::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
-  sample_every(sample_interval);
+  if (method == HNEMA_METHOD)
+    apply_every_step(sample_interval);
+  else
+    sample_every(sample_interval);
   if (!compute)
     return;
   num_modes = last_mode - first_mode + 1;

@@ -248,7 +248,8 @@ void Run::perform_a_run(const int number_of_steps)
   multigpu_.synchronize();
 
   MultiGPU* multi = multigpu_.distributed() ? &multigpu_ : nullptr;
-  const bool stream_verlet = multi && type == EnsembleType::NVE && !atom_.has_spin;
+  const bool updates = measure_.has_updates();
+  const bool stream_verlet = multi && type == EnsembleType::NVE && !atom_.has_spin && !updates;
   const double initial_time_step = time_step_;
   std::vector<GPU_Vector<double>> partial;
   double* single = nullptr;
@@ -266,7 +267,7 @@ void Run::perform_a_run(const int number_of_steps)
 
   for (int step = 0; step < number_of_steps; ++step) {
 
-    const auto sample = multi ? measure_.plan(step) : Measure::Step{true, true, true};
+    const auto sample = measure_.plan(step);
     velocity_.correct_velocity(step, group_, atom_, multigpu_);
     if (adaptive_time_step)
       time_step_ = calculate_time_step(
@@ -275,12 +276,12 @@ void Run::perform_a_run(const int number_of_steps)
 
     integrate_.compute1(time_step_, step, number_of_steps, group_, box_, atom_, thermo_);
 
-    if (sample.atoms)
+    if (updates)
       measure_.post_integrate1(step, time_step_, integrate_, group_, atom_, box_, force_);
 
     force_.advance_temperature();
 
-    if (sample.atoms)
+    if (updates)
       measure_.pre_force(
         number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
     if (integrate_.compute1_on_partition_streams())
@@ -290,7 +291,7 @@ void Run::perform_a_run(const int number_of_steps)
 
     if (!multi || atom_.has_spin || measure_.needs_unwrapped_after_force())
       multigpu_.update_unwrapped_position(box_);
-    if (sample.atoms)
+    if (updates)
       measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
     const bool update_unwrapped =
