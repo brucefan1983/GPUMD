@@ -42,23 +42,29 @@ void MultiGPU::gather(
     synchronize();
   const size_t total = number_of_atoms();
   size_t width = 0;
-  std::vector<T> buffer;
-  auto& local = scratch ? *scratch : buffer;
   for (int p = 0; p < number_of_partitions_; ++p) {
     auto& part = partitions_[p];
     const size_t n = part.atom.number_of_atoms;
     if (!n)
       continue;
     auto& data = source ? source[p] : part.atom.*field;
-    if (!width) {
+    if (!width)
       width = data.size() / n;
-      values.resize(width * total);
-    }
     if (!width || data.size() != width * n)
       PRINT_INPUT_ERROR("Invalid partition data size.");
     gpu_detail::Device_Guard guard(part.device_id);
-    local.resize(data.size());
-    data.copy_to_host(local.data());
+    part.begin_readback(data);
+  }
+  values.resize(width * total);
+  std::vector<T> buffer;
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    auto& part = partitions_[p];
+    const size_t n = part.atom.number_of_atoms;
+    if (!n)
+      continue;
+    auto& data = source ? source[p] : part.atom.*field;
+    gpu_detail::Device_Guard guard(part.device_id);
+    const auto* local = part.finish_readback(data, scratch ? *scratch : buffer);
     for (size_t i = 0; i < n; ++i)
       for (size_t d = 0; d < width; ++d)
         values[part.cpu_global_id[i] + d * total] = local[i + d * n];

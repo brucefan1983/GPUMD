@@ -368,10 +368,8 @@ static void read_group(
       continue;
     const size_t n = local.atom.number_of_atoms;
     auto& source = local.atom.*field;
-    if (!width) {
+    if (!width)
       width = source.size() / n;
-      values.resize(width * total);
-    }
     if (!width || source.size() != width * n)
       PRINT_INPUT_ERROR("Invalid group field size.");
     auto& buffer = packed[local.index];
@@ -380,26 +378,27 @@ static void read_group(
     pack_group<<<(count - 1) / 128 + 1, 128, 0, local.stream>>>(
       count, n, width, g.ids(group), source.data(), buffer.data());
     GPU_CHECK_KERNEL
+    gpu.partition(local.index).begin_readback(buffer);
     written += count;
   }
   if (written != total)
     PRINT_INPUT_ERROR("Inconsistent group size across partitions.");
+  values.resize(width * total);
   for (auto local : local_atoms(&gpu)) {
     const auto& g = local.groups()[method];
     const int count = g.cpu_size[group];
     if (!count)
       continue;
-    host.resize(width * count);
-    CHECK(gpuStreamSynchronize(local.stream));
-    packed[local.index].copy_to_host(host.data());
-    const auto& ids = gpu.partition(local.index).cpu_global_id;
+    auto& part = gpu.partition(local.index);
+    const auto* data = part.finish_readback(packed[local.index], host);
+    const auto& ids = part.cpu_global_id;
     for (int i = 0; i < count; ++i) {
       const int id = ids[g.cpu_contents[g.cpu_size_sum[group] + i]];
       const int row = index[id];
       if (row >= total || global.cpu_label[id] != group)
         PRINT_INPUT_ERROR("Invalid group atom index.");
       for (size_t d = 0; d < width; ++d)
-        values[row + d * total] = host[i + d * count];
+        values[row + d * total] = data[i + d * count];
     }
   }
 }

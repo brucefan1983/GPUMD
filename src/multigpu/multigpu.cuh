@@ -26,6 +26,7 @@ Major contributors:
 #include "model/group.cuh"
 #include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_stream.cuh"
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -55,6 +56,30 @@ public:
     GPU_Vector<int> local_id;
     std::vector<Group> local_group;
     NeighborManager neighbor_manager;
+    GPU_Pinned_Vector<unsigned char> readback;
+
+    template <typename T>
+    void begin_readback(GPU_Vector<T>& source)
+    {
+      constexpr size_t limit = 32 * 1024 * 1024;
+      const size_t bytes = source.size() * sizeof(T);
+      if (bytes > limit)
+        return;
+      if (bytes > readback.size())
+        readback.resize(std::min(bytes + bytes / 8, limit));
+      source.copy_to_host_async(reinterpret_cast<T*>(readback.data()), stream.get());
+    }
+
+    template <typename T>
+    const T* finish_readback(GPU_Vector<T>& source, std::vector<T>& scratch)
+    {
+      CHECK(gpuStreamSynchronize(stream.get()));
+      if (source.size() * sizeof(T) <= readback.size())
+        return reinterpret_cast<const T*>(readback.data());
+      scratch.resize(source.size());
+      source.copy_to_host(scratch.data());
+      return scratch.data();
+    }
 
     Force_Domain force_domain(const Box& box)
     {
