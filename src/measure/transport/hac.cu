@@ -42,6 +42,7 @@ void HAC::pre_run(
   Box&,
   Force&)
 {
+  sample_every(sample_interval);
   if (compute) {
     int number_of_frames = number_of_steps / sample_interval;
     if (Nc > number_of_frames) {
@@ -69,9 +70,6 @@ void HAC::end_of_step(
 {
   if (!compute)
     return;
-  if (!is_sampling_step(step, sample_interval))
-    return;
-
   int nd = (step + 1) / sample_interval - 1;
   int Nd = number_of_steps / sample_interval;
   sample_heat(multigpu_, atom, heat_all_, nd, Nd);

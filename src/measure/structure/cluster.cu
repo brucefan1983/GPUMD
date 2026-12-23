@@ -430,6 +430,7 @@ void Cluster::pre_run(
   Box& box,
   Force&)
 {
+  sample_every(sampling_interval_);
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("Cluster sampling interval should not exceed the number of MD steps.\n");
   }
@@ -494,10 +495,6 @@ void Cluster::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!is_sampling_step(step, sampling_interval_)) {
-    return;
-  }
-
   int h_ints[3] = {};
   unsigned long long h_ulls[2] = {};
   std::vector<int> h_histo(histo_bins_);

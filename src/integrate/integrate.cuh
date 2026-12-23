@@ -57,6 +57,7 @@ private:
 
 public:
   bool has_ensemble() const;
+  bool thermo_optional() const { return thermo_optional_; }
   bool compute1_on_partition_streams() const { return partition_streams_; }
   EnsembleType get_type() const;
   int get_fixed_group() const;
@@ -88,7 +89,7 @@ public:
   void
   set_deform(int deform_x, int deform_y, int deform_z, int deform_xy, int deform_xz, int deform_yz);
 
-  void bind(MultiGPU& multigpu, int thermo_interval = 1);
+  void bind(MultiGPU& multigpu);
   void initialize(double time_step, Atom& atom, Box& box, const std::vector<Group>& group);
 
   void finalize(const Atom& atom, const Box& box);
@@ -110,7 +111,8 @@ public:
     Box& box,
     Atom& atom,
     GPU_Vector<double>& thermo,
-    Force& force);
+    Force& force,
+    bool sample_thermo = true);
 
   void parse_ensemble(
     const std::vector<std::string>& tokens,

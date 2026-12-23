@@ -421,6 +421,7 @@ void DUMP_NETCDF::pre_run(
   Box& box,
   Force& force)
 {
+  sample_every(interval_);
   if (!dump_)
     return;
 
@@ -1103,7 +1104,7 @@ void DUMP_NETCDF::post_run(
 
 void DUMP_NETCDF::end_of_step(
   const int number_of_steps,
-  const int step,
+  const int,
   const double global_time,
   Integrate& integrate,
   std::vector<Group>& group,
@@ -1114,9 +1115,6 @@ void DUMP_NETCDF::end_of_step(
 {
   if (!dump_)
     return;
-  if ((step + 1) % interval_ != 0)
-    return;
-
   write(global_time, box, atom, force);
 }
 

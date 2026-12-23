@@ -34,7 +34,6 @@ Dump_Thermo::Dump_Thermo(const std::vector<std::string>& tokens)
 {
   parse(tokens);
   action_name = "dump_thermo";
-  thermo_interval_ = dump_interval_;
   sync_after_end_of_step_ = false;
 }
 
@@ -110,6 +109,7 @@ void Dump_Thermo::pre_run(
   Box&,
   Force&)
 {
+  sample_every(dump_interval_, Sample::Thermo);
   fid_ = my_fopen("thermo.out", "a");
   fprintf(fid_, "# dump_thermo %d\n", dump_interval_);
   fprintf(fid_, "# format_version 1\n");
@@ -126,7 +126,7 @@ void Dump_Thermo::pre_run(
 
 void Dump_Thermo::end_of_step(
   const int,
-  const int step,
+  const int,
   const double,
   Integrate& integrate,
   std::vector<Group>& group,
@@ -135,9 +135,6 @@ void Dump_Thermo::end_of_step(
   GPU_Vector<double>& gpu_thermo,
   Force&)
 {
-  if ((step + 1) % dump_interval_ != 0)
-    return;
-
   write_thermo_row(
     fid_,
     gpu_thermo,

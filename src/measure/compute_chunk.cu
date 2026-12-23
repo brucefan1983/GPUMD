@@ -206,6 +206,7 @@ ComputeChunk::ComputeChunk(const std::vector<std::string>& tokens, Box& box)
 void ComputeChunk::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
 {
+  sample_every(sample_interval_);
   const size_t nvalues = nchunk_ * quantities_.size();
   work_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
   cpu_count_.resize(nchunk_);
@@ -231,7 +232,7 @@ void ComputeChunk::pre_run(
 
 void ComputeChunk::end_of_step(
   const int,
-  const int step,
+  const int,
   const double,
   Integrate&,
   std::vector<Group>&,
@@ -240,8 +241,6 @@ void ComputeChunk::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!is_sampling_step(step, sample_interval_))
-    return;
   for (int d = 0; d < dim_; ++d) {
     thickness_sum_[d] += box.get_volume() / box.get_area(axis_[d]);
   }

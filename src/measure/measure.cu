@@ -531,19 +531,17 @@ bool Measure::only_thermo() const
          (actions_.size() == 1 && actions_.front()->action_name == "dump_thermo");
 }
 
-int Measure::thermo_interval() const
+Measure::Step Measure::plan(int step) const
 {
-  if (actions_.empty())
-    return 0;
-  return actions_.size() == 1 ? actions_.front()->thermo_interval() : 1;
-}
-
-bool Measure::needs_unwrapped_position(int step) const
-{
-  for (const auto& action : actions_)
-    if (action->needs_unwrapped_position(step))
-      return true;
-  return false;
+  Step result;
+  for (const auto& action : actions_) {
+    if (!action->samples(step))
+      continue;
+    result.atoms |= action->reads_atoms();
+    result.thermo |= action->reads_thermo();
+    result.unwrapped |= action->needs_unwrapped_position(step);
+  }
+  return result;
 }
 
 void Measure::bind(MultiGPU& multigpu)
@@ -613,6 +611,8 @@ void Measure::end_of_step(
 {
   sample_.begin();
   for (auto& action : actions_) {
+    if (!action->samples(step))
+      continue;
     action->end_of_step(
       number_of_steps, step, global_time, integrate, group, atom, box, thermo, force);
     if (multigpu_ && action->sync_after_end_of_step())

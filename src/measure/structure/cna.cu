@@ -493,6 +493,7 @@ void CNA::pre_run(
   Box& box,
   Force&)
 {
+  sample_every(sampling_interval_);
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("CNA sampling interval should not exceed the number of MD steps.\n");
   }
@@ -541,10 +542,6 @@ void CNA::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!is_sampling_step(step, sampling_interval_)) {
-    return;
-  }
-
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
   std::vector<int> h_counts(num_phases);
   if (multigpu_) {

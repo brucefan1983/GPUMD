@@ -63,13 +63,13 @@ static bool is_heat_ensemble(const EnsembleType type)
 
 bool Integrate::has_ensemble() const { return ensemble_ != nullptr; }
 
-void Integrate::bind(MultiGPU& multigpu, int thermo_interval)
+void Integrate::bind(MultiGPU& multigpu)
 {
   multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
   const bool standard = multigpu_ && !dynamic_cast<Spin_Ensemble*>(ensemble_.get());
   thermo_optional_ = standard && (type_ == EnsembleType::NVE || type_ == EnsembleType::NVT_LAN ||
                                   type_ == EnsembleType::NVT_BAO);
-  ensemble_->bind(multigpu, thermo_optional_ ? thermo_interval : 1);
+  ensemble_->bind(multigpu);
   partition_streams_ =
     thermo_optional_ ||
     (standard && (type_ == EnsembleType::NVT_BER || type_ == EnsembleType::NPT_BER ||
@@ -248,9 +248,11 @@ void Integrate::compute2(
   Box& box,
   Atom& atom,
   GPU_Vector<double>& thermo,
-  Force& force)
+  Force& force,
+  bool sample_thermo)
 {
   Ensemble& ensemble = *ensemble_;
+  ensemble.sample_thermo = !thermo_optional_ || sample_thermo || step + 1 == number_of_steps;
   set_target_temperature(step, number_of_steps);
 
   ensemble.compute2(time_step, step, number_of_steps, group, box, atom, thermo, force);

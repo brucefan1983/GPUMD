@@ -197,6 +197,7 @@ void Dump_Shock_NEMD::parse(const std::vector<std::string>& tokens)
 void Dump_Shock_NEMD::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
+  sample_every(dump_interval_);
   if (!dump_)
     return;
 
@@ -308,7 +309,7 @@ void Dump_Shock_NEMD::sample_properties(
 
 void Dump_Shock_NEMD::end_of_step(
   const int,
-  const int step,
+  const int,
   const double,
   Integrate&,
   std::vector<Group>&,
@@ -317,7 +318,7 @@ void Dump_Shock_NEMD::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!dump_ || !is_sampling_step(step, dump_interval_))
+  if (!dump_)
     return;
 
   const size_t bins = bins_;

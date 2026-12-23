@@ -242,7 +242,7 @@ void Run::perform_a_run(const int number_of_steps)
   }
   force_.initialize_partitions(box_);
   multigpu_.prepare_images();
-  integrate_.bind(multigpu_, measure_.thermo_interval());
+  integrate_.bind(multigpu_);
   measure_.bind(multigpu_);
   std::vector<double>().swap(initial_position_);
   std::vector<double>().swap(initial_velocity_);
@@ -264,6 +264,7 @@ void Run::perform_a_run(const int number_of_steps)
 
   for (int step = 0; step < number_of_steps; ++step) {
 
+    const auto sample = multi ? measure_.plan(step) : Measure::Step{};
     velocity_.correct_velocity(step, group_, atom_, multigpu_);
     if (adaptive_time_step) {
       time_step_ = initial_time_step;
@@ -298,15 +299,18 @@ void Run::perform_a_run(const int number_of_steps)
       multigpu_.update_unwrapped_position(box_);
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
-    integrate_.compute2(time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_);
+    integrate_.compute2(
+      time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_, sample.thermo);
     multigpu_.check_box(box_);
-    if (
-      !multi || atom_.has_spin ||
-      (atom_.unwrapped_requested && measure_.needs_unwrapped_position(step)))
+    if (!multi || atom_.has_spin || (atom_.unwrapped_requested && sample.unwrapped))
       multigpu_.update_unwrapped_position(box_);
+    else if (
+      sample.atoms && !sample.thermo && step + 1 != number_of_steps && integrate_.thermo_optional())
+      multi->synchronize();
 
-    measure_.end_of_step(
-      number_of_steps, step, global_time_, integrate_, group_, atom_, box_, thermo_, force_);
+    if (!multi || sample.atoms || sample.thermo)
+      measure_.end_of_step(
+        number_of_steps, step, global_time_, integrate_, group_, atom_, box_, thermo_, force_);
 
     int base = (10 <= number_of_steps) ? (number_of_steps / 10) : 1;
     if (0 == (step + 1) % base) {

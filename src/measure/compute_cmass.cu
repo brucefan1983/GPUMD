@@ -84,6 +84,7 @@ ComputeCmass::ComputeCmass(
 void ComputeCmass::pre_run(
   const int, const double, Integrate& integrate, std::vector<Group>&, Atom&, Box&, Force&)
 {
+  sample_every(sample_interval_);
   if (is_pimd(integrate.get_type())) {
     PRINT_INPUT_ERROR(
       "compute_cmass supports classical MD only. PIMD, RPMD, and TRPMD are unsupported.\n");
@@ -138,7 +139,7 @@ void ComputeCmass::accumulate(
 
 void ComputeCmass::end_of_step(
   const int,
-  const int step,
+  const int,
   const double global_time,
   Integrate&,
   std::vector<Group>& groups,
@@ -147,10 +148,6 @@ void ComputeCmass::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!is_sampling_step(step, sample_interval_)) {
-    return;
-  }
-
   double sums[4] = {};
   for (auto local : local_atoms(multigpu_, atom))
     if (local.atom.number_of_atoms)

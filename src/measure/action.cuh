@@ -33,13 +33,15 @@ protected:
   MultiGPU* multigpu_ = nullptr;
   bool sync_after_post_force_ = true;
   bool sync_after_end_of_step_ = true;
-  int thermo_interval_ = 1;
+  enum class Sample { Atoms, Thermo, Both };
+  Sample sample_data_ = Sample::Both;
+  int end_interval_ = 1;
   int unwrapped_interval_ = 0;
 
-  bool is_sampling_step(int step, int interval)
+  void sample_every(int interval, Sample data = Sample::Atoms)
   {
-    sync_after_end_of_step_ = (step + 1) % interval == 0;
-    return sync_after_end_of_step_;
+    end_interval_ = interval;
+    sample_data_ = data;
   }
 
   void request_unwrapped_position(Atom& atom, int interval)
@@ -54,7 +56,9 @@ public:
     sample_ = &sample;
     multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
   }
-  int thermo_interval() const { return thermo_interval_; }
+  bool samples(int step) const { return end_interval_ <= 1 || (step + 1) % end_interval_ == 0; }
+  bool reads_thermo() const { return sample_data_ != Sample::Atoms; }
+  bool reads_atoms() const { return sample_data_ != Sample::Thermo; }
   bool needs_unwrapped_position(int step) const
   {
     return unwrapped_interval_ > 0 && (step + 1) % unwrapped_interval_ == 0;

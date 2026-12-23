@@ -35,6 +35,7 @@ Major contributors:
 void Compute::pre_run(
   const int, const double, Integrate&, std::vector<Group>& group, Atom&, Box&, Force&)
 {
+  sample_every(sample_interval);
   number_of_scalars_ = 0;
   if (compute_temperature)
     number_of_scalars_ += 1;
@@ -522,9 +523,6 @@ void Compute::end_of_step(
 {
   if (number_of_scalars_ == 0)
     return;
-  if (!is_sampling_step(step, sample_interval))
-    return;
-
   int output_flag = (((step + 1) / sample_interval) % output_interval == 0);
 
   const int Ng = group[grouping_method].number;

@@ -98,6 +98,7 @@ void MSD::pre_run(
   Box& box,
   Force&)
 {
+  sample_every(sample_interval_);
   if (!compute_)
     return;
 
@@ -155,9 +156,6 @@ void MSD::end_of_step(
 {
   if (!compute_)
     return;
-  if (!is_sampling_step(step, sample_interval_))
-    return;
-
   const int sample_step = step / sample_interval_;
   const int correlation_step = sample_step % num_correlation_steps_;
   const size_t step_offset = static_cast<size_t>(correlation_step) * num_atoms_;

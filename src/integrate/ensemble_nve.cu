@@ -53,8 +53,8 @@ void Ensemble_NVE::compute1(
 
 void Ensemble_NVE::compute2(
   const double time_step,
-  const int step,
-  const int number_of_steps,
+  const int,
+  const int,
   const std::vector<Group>& group,
   Box& box,
   Atom& atom,
@@ -63,6 +63,6 @@ void Ensemble_NVE::compute2(
 {
   velocity_verlet(false, time_step, group, atom);
 
-  if (need_thermo(step, number_of_steps))
+  if (sample_thermo)
     find_thermo(box.get_volume(), group, atom, thermo);
 }

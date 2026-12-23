@@ -39,6 +39,7 @@ void IC::pre_run(
   Box& box,
   Force&)
 {
+  sample_every(sample_interval_);
   if (!compute_)
     return;
 
@@ -93,9 +94,6 @@ void IC::end_of_step(
 {
   if (!compute_)
     return;
-  if (!is_sampling_step(step, sample_interval_))
-    return;
-
   const int sample_step = step / sample_interval_;
   const int correlation_step = sample_step % num_correlation_steps_;
   if (multigpu_) {

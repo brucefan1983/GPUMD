@@ -221,6 +221,7 @@ void SRO::pre_run(
   Box& box,
   Force&)
 {
+  sample_every(sampling_interval_);
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("SRO sampling interval should not exceed the number of MD steps.\n");
   }
@@ -262,10 +263,6 @@ void SRO::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!is_sampling_step(step, sampling_interval_)) {
-    return;
-  }
-
   const int K = para_.num_types;
   const int M = para_.num_shells;
   const auto& h_type_counts = atom.cpu_type_size;
