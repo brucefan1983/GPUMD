@@ -19,7 +19,7 @@ Syntax
 Parameters
 ----------
 
-* ``interval_thermo`` and ``interval_exyz`` are the output intervals in MD steps for the thermodynamic and extended XYZ files, respectively.
+* ``interval_thermo`` and ``interval_exyz`` are the output intervals in MD steps for the thermodynamic and extended XYZ files, respectively. Each output starts after its first full interval in each run. When both outputs are due, the models are evaluated only once.
 * Set ``has_velocity`` and ``has_force`` to 1 to include velocities and forces, respectively, in the extended XYZ files. Set a flag to 0 to omit that quantity.
 * ``nep2``, ``nep3``, ... are the optional filenames of up to 27 auxiliary NEP energy models.
   Each must cover the active species. GPUMD matches elements by symbol.

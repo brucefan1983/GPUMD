@@ -139,6 +139,7 @@ void Active::parse(const std::vector<std::string>& tokens)
 void Active::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  sample_every(check_interval_);
   exyz_file_ = my_fopen("active.xyz", "a");
   out_file_ = my_fopen("active.out", "a");
   mean_force_.resize(atom.number_of_atoms * 3);
@@ -150,7 +151,7 @@ void Active::pre_run(
 
 void Active::end_of_step(
   const int,
-  const int step,
+  const int,
   const double global_time,
   Integrate& integrate,
   std::vector<Group>& group,
@@ -159,8 +160,6 @@ void Active::end_of_step(
   GPU_Vector<double>&,
   Force& force)
 {
-  if ((step + 1) % check_interval_ != 0)
-    return;
 
   const int number_of_potentials = 1 + auxiliary_potentials_.size();
   const auto& positions = evaluator_.prepare_positions(force, box, atom);

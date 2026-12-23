@@ -57,6 +57,7 @@ void Dump_Polarizability::parse(const std::vector<std::string>& tokens)
 void Dump_Polarizability::pre_run(
   const int, const double time_step, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
+  sample_every(dump_interval_);
   if (dump_) {
     std::string filename_ = "polarizability.out";
     file_ = my_fopen(filename_.c_str(), "a");
@@ -97,10 +98,7 @@ void Dump_Polarizability::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  // Only evaluate the response at requested output steps.
   if (!dump_)
-    return;
-  if (((step + 1) % dump_interval_ != 0))
     return;
   nep_response_->sum(box, atom.position_per_atom, cpu_pol_.data());
   write_polarizability(step);
@@ -108,9 +106,6 @@ void Dump_Polarizability::end_of_step(
 
 void Dump_Polarizability::write_polarizability(const int step)
 {
-  if ((step + 1) % dump_interval_ != 0)
-    return;
-
   // Write the same polarizability values as the NEP executable:
   // xx, yy, zz, xy, yz, zx
   fprintf(

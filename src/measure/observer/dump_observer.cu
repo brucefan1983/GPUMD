@@ -93,6 +93,7 @@ void Dump_Observer::parse(const std::vector<std::string>& tokens)
 void Dump_Observer::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  sample_every(dump_interval_thermo_, dump_interval_exyz_);
   const int number_of_files = 1 + auxiliary_potentials_.size();
   for (int i = 0; i < number_of_files; i++) {
     const std::string file_number = (number_of_files == 1) ? "" : std::to_string(i);
@@ -119,10 +120,8 @@ void Dump_Observer::end_of_step(
   GPU_Vector<double>&,
   Force& force)
 {
-  const bool write_thermo_now = (step + 1) % dump_interval_thermo_ == 0;
-  const bool write_exyz_now = (step + 1) % dump_interval_exyz_ == 0;
-  if (!write_thermo_now && !write_exyz_now)
-    return;
+  const bool write_thermo_now = due(step, dump_interval_thermo_);
+  const bool write_exyz_now = due(step, dump_interval_exyz_);
 
   const int number_of_atoms_for_temperature =
     integrate.get_number_of_atoms_for_temperature(atom.number_of_atoms, group);

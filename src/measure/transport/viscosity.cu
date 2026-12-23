@@ -32,6 +32,7 @@ Major contributors:
 void Viscosity::pre_run(
   const int number_of_steps, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
 {
+  sample_every(sample_interval);
   if (compute) {
     int number_of_frames = number_of_steps / sample_interval;
     if (Nc > number_of_frames) {
@@ -96,8 +97,6 @@ void Viscosity::end_of_step(
   Force&)
 {
   if (!compute)
-    return;
-  if ((step + 1) % sample_interval != 0)
     return;
 
   const int N = atom.number_of_atoms;

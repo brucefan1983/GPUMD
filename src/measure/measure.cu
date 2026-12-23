@@ -493,6 +493,8 @@ void Measure::end_of_step(
 {
   sample_.begin();
   for (auto& action : actions_) {
+    if (!action->samples(step))
+      continue;
     action->end_of_step(
       number_of_steps, step, global_time, integrate, group, atom, box, thermo, force);
   }

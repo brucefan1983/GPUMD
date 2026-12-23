@@ -195,6 +195,7 @@ ADF::ADF(const std::vector<std::string>& tokens, Box& box, const int number_of_t
 void ADF::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  sample_every(num_interval_);
   if (!compute_) {
     return;
   }
@@ -251,10 +252,6 @@ void ADF::end_of_step(
 {
 
   if (!compute_) {
-    return;
-  }
-
-  if ((step + 1) % num_interval_ != 0) {
     return;
   }
 

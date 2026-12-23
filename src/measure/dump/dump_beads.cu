@@ -76,6 +76,7 @@ void Dump_Beads::parse(const std::vector<std::string>& tokens)
 void Dump_Beads::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  sample_every(dump_interval_);
   if (dump_) {
     if (atom.number_of_beads == 0) {
       PRINT_INPUT_ERROR("Cannot use dump_beads for non-PIMD-related runs.");
@@ -135,7 +136,7 @@ void Dump_Beads::output_line2(FILE* fid, const double time, const Box& box)
 
 void Dump_Beads::end_of_step(
   const int,
-  const int step,
+  const int,
   const double global_time,
   Integrate&,
   std::vector<Group>&,
@@ -145,8 +146,6 @@ void Dump_Beads::end_of_step(
   Force&)
 {
   if (!dump_)
-    return;
-  if ((step + 1) % dump_interval_ != 0)
     return;
 
   const int num_atoms_total = atom.number_of_atoms;

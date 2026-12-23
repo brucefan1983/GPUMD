@@ -199,6 +199,7 @@ void RDF::pre_run(
   Box&,
   Force&)
 {
+  sample_every(sampling_interval_);
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("RDF sampling interval should not exceed the number of MD steps.\n");
   }
@@ -209,7 +210,7 @@ void RDF::pre_run(
 
 void RDF::end_of_step(
   const int,
-  const int step,
+  const int,
   const double,
   Integrate& integrate,
   std::vector<Group>&,
@@ -218,9 +219,6 @@ void RDF::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if ((step + 1) % sampling_interval_ != 0) {
-    return;
-  }
 
   rdf_para_.volume = box.get_volume();
   rdf_para_.density_global = atom.number_of_atoms / rdf_para_.volume;

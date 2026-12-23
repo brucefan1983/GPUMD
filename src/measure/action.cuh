@@ -33,6 +33,12 @@ public:
 
   void bind(Measure_Sample& sample) { sample_ = &sample; }
 
+  bool samples(int step) const
+  {
+    return end_interval_ == 1 || due(step, end_interval_) ||
+           (other_interval_ && due(step, other_interval_));
+  }
+
   std::string action_name = "";
 
   virtual void pre_run(
@@ -113,5 +119,17 @@ public:
   }
 
 protected:
+  void sample_every(int interval, int other = 0)
+  {
+    end_interval_ = interval;
+    other_interval_ = other;
+  }
+
+  static bool due(int step, int interval) { return (step + 1) % interval == 0; }
+
   Measure_Sample* sample_ = nullptr;
+
+private:
+  int end_interval_ = 1;
+  int other_interval_ = 0;
 };

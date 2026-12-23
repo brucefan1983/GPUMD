@@ -36,6 +36,7 @@ Major contributors:
 void Compute::pre_run(
   const int, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
 {
+  sample_every(sample_interval);
   number_of_scalars_ = compute_temperature + compute_potential + 9 * compute_virial +
                        3 * (compute_force + compute_jp + compute_jk + compute_momentum);
   if (number_of_scalars_ == 0)
@@ -307,8 +308,6 @@ void Compute::end_of_step(
   Force&)
 {
   if (number_of_scalars_ == 0)
-    return;
-  if ((step + 1) % sample_interval != 0)
     return;
 
   const Group& selected = group[grouping_method];

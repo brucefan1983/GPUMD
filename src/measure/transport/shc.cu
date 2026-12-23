@@ -45,6 +45,7 @@ void SHC::pre_run(
   Box&,
   Force&)
 {
+  sample_every(sample_interval);
   if (!compute) {
     return;
   }
@@ -181,9 +182,6 @@ void SHC::end_of_step(
   Force&)
 {
   if (!compute) {
-    return;
-  }
-  if ((step + 1) % sample_interval != 0) {
     return;
   }
   int sample_step = step / sample_interval; // 0, 1, ..., Nc-1, Nc, Nc+1, ...

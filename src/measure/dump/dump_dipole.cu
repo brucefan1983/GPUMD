@@ -57,6 +57,7 @@ void Dump_Dipole::parse(const std::vector<std::string>& tokens)
 void Dump_Dipole::pre_run(
   const int, const double time_step, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
+  sample_every(dump_interval_);
   if (dump_) {
     std::string filename_ = "dipole.out";
     file_ = my_fopen(filename_.c_str(), "a");
@@ -97,10 +98,7 @@ void Dump_Dipole::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  // Only evaluate the response at requested output steps.
   if (!dump_)
-    return;
-  if (((step + 1) % dump_interval_ != 0))
     return;
   nep_response_->sum(box, atom.position_per_atom, cpu_dipole_.data());
   write_dipole(step);
@@ -108,9 +106,6 @@ void Dump_Dipole::end_of_step(
 
 void Dump_Dipole::write_dipole(const int step)
 {
-  if ((step + 1) % dump_interval_ != 0)
-    return;
-
   // stress components are in Voigt notation: xx, yy, zz, yz, xz, xy
   fprintf(file_, "%d%20.10e%20.10e%20.10e\n", step, cpu_dipole_[0], cpu_dipole_[1], cpu_dipole_[2]);
   fflush(file_);

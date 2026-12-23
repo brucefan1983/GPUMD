@@ -88,6 +88,7 @@ void __global__ gpu_sum_dpdt(const int N, const float* g_dpdt_per_atom, float* g
 void Compute_dpdt::pre_run(
   const int, const double time_step, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
+  sample_every(sample_interval);
   fid_ = fopen("dpdt.out", "a");
   fprintf(fid_, "# compute_dpdt %d\n", sample_interval);
   fprintf(fid_, "# format_version 1\n");
@@ -136,7 +137,7 @@ void Compute_dpdt::sample(
 
 void Compute_dpdt::end_of_step(
   const int,
-  const int step,
+  const int,
   const double,
   Integrate&,
   std::vector<Group>&,
@@ -145,8 +146,6 @@ void Compute_dpdt::end_of_step(
   GPU_Vector<double>&,
   Force& force)
 {
-  if ((step + 1) % sample_interval != 0)
-    return;
 
   sample(atom, force.get_potential(0).get_bec_reference(), work_, nullptr);
   float total[3];

@@ -214,6 +214,7 @@ void SRO::pre_run(
   Box& box,
   Force&)
 {
+  sample_every(sampling_interval_);
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("SRO sampling interval should not exceed the number of MD steps.\n");
   }
@@ -254,9 +255,6 @@ void SRO::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if ((step + 1) % sampling_interval_ != 0) {
-    return;
-  }
 
   find_sro(
     box,

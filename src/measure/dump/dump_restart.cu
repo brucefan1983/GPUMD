@@ -57,6 +57,7 @@ void Dump_Restart::parse(const std::vector<std::string>& tokens)
 void Dump_Restart::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
 {
+  sample_every(dump_interval_);
   if (dump_) {
     // nothing
   }
@@ -64,7 +65,7 @@ void Dump_Restart::pre_run(
 
 void Dump_Restart::end_of_step(
   const int,
-  const int step,
+  const int,
   const double,
   Integrate&,
   std::vector<Group>& group,
@@ -74,8 +75,6 @@ void Dump_Restart::end_of_step(
   Force&)
 {
   if (!dump_)
-    return;
-  if ((step + 1) % dump_interval_ != 0)
     return;
 
   const int number_of_atoms = atom.number_of_atoms;

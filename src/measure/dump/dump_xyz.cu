@@ -181,6 +181,7 @@ void Dump_XYZ::parse(const std::vector<std::string>& tokens, const std::vector<G
 void Dump_XYZ::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  sample_every(dump_interval_);
   if (split_frames_ > 0) {
     splitter_.reset(filename_, split_frames_);
     fid_ = nullptr;
@@ -336,8 +337,6 @@ void Dump_XYZ::end_of_step(
   GPU_Vector<double>& thermo,
   Force& force)
 {
-  if ((step + 1) % dump_interval_ != 0)
-    return;
 
   int number_of_atoms_to_dump = atom.number_of_atoms;
   if (grouping_method_ >= 0) {

@@ -37,9 +37,9 @@ It must use the :ref:`nep.txt format <nep_txt>` with ``model nep``,
 
 ``gamma_high``: If the maximum gamma exceeds this value, the structure is saved immediately and the simulation stops. This final write is not limited by ``dump_interval``. The default is very large, effectively disabling this stopping condition.
 
-``check_interval``: A positive integer specifying how often to calculate the gamma value. The default value is `1` (check every step).
+``check_interval``: A positive integer specifying how often to calculate the gamma value. The default value is `1` (check every step). Checks take place after each complete interval within a run. For example, an interval of 10 selects steps 10, 20, and 30. A shorter run performs no check.
 
-``dump_interval``: A positive integer specifying the minimum interval between dumps. The default value is `1`.
+``dump_interval``: A positive integer specifying the minimum interval between dumps. The default value is `1`. The first eligible structure in each run is saved immediately.
 
 Output
 ------

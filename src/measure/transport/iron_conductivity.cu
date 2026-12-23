@@ -40,6 +40,7 @@ void IC::pre_run(
   Box& box,
   Force&)
 {
+  sample_every(sample_interval_);
   if (!compute_)
     return;
 
@@ -87,8 +88,6 @@ void IC::end_of_step(
   Force&)
 {
   if (!compute_)
-    return;
-  if ((step + 1) % sample_interval_ != 0)
     return;
 
   const int sample_step = step / sample_interval_;
