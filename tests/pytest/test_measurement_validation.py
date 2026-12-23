@@ -1,5 +1,6 @@
 """Check measurement options and sampling through the GPUMD executable."""
 
+import os
 import subprocess
 
 import numpy as np
@@ -185,3 +186,35 @@ def test_periodic_measurements(tmp_path, gpumd_command, interval, frames):
     actual = positions('extrapolation_dump.xyz')
     assert actual.shape == expected.shape
     np.testing.assert_allclose(actual, expected, atol=1e-8, rtol=0)
+
+
+def test_xyz_output_threads(tmp_path, gpumd_command):
+    model = (
+        '2\npbc="T T T" Lattice="12 0 0 0 6 0 0 0 6" '
+        'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3\n'
+        'Si 1 1 1 28 0.001 0 0\nSi 7 1 1 28 -0.001 0 0\n'
+    )
+    commands = (
+        'replicate 16 16 16\npotential lj.txt\ntime_step 1\nensemble nve\n'
+        'dump_xyz 1 state.xyz precision double mass velocity force\n'
+        'dump_restart 2\nrun 3\n'
+    )
+    reference = {}
+    for workers, background in ((1, 0), (4, 0), (4, 1)):
+        path = tmp_path / f'{workers}-{background}'
+        path.mkdir()
+        (path / 'model.xyz').write_text(model)
+        (path / 'lj.txt').write_text('lj 1 Si\n0.1 2.1 4.5\n')
+        (path / 'run.in').write_text(commands)
+        env = dict(os.environ, GPUMD_OUTPUT_THREADS=str(workers), GPUMD_ASYNC_XYZ=str(background))
+        result = subprocess.run(
+            [gpumd_command], cwd=path, env=env, capture_output=True, text=True, timeout=120
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        for name, count in (('state.xyz', 3), ('restart.xyz', 1)):
+            data = (path / name).read_bytes()
+            assert data.count(b'\n') == (8192 + 2) * count
+            if workers == 1:
+                reference[name] = data
+            else:
+                assert data == reference[name]
