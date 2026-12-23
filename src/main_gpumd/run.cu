@@ -256,15 +256,14 @@ void Run::perform_a_run(const int number_of_steps)
   multigpu_.synchronize();
 
   MultiGPU* multi = multigpu_.distributed() ? &multigpu_ : nullptr;
-  const bool stream_verlet =
-    multi && type == EnsembleType::NVE && !atom_.has_spin && measure_.only_thermo();
+  const bool stream_verlet = multi && type == EnsembleType::NVE && !atom_.has_spin;
   double initial_time_step = time_step_;
 
   const auto time_begin = std::chrono::high_resolution_clock::now();
 
   for (int step = 0; step < number_of_steps; ++step) {
 
-    const auto sample = multi ? measure_.plan(step) : Measure::Step{};
+    const auto sample = multi ? measure_.plan(step) : Measure::Step{true, true, true};
     velocity_.correct_velocity(step, group_, atom_, multigpu_);
     if (adaptive_time_step) {
       time_step_ = initial_time_step;
@@ -285,19 +284,23 @@ void Run::perform_a_run(const int number_of_steps)
 
     integrate_.compute1(time_step_, step, number_of_steps, group_, box_, atom_, thermo_);
 
-    measure_.post_integrate1(step, time_step_, integrate_, group_, atom_, box_, force_);
+    if (sample.atoms)
+      measure_.post_integrate1(step, time_step_, integrate_, group_, atom_, box_, force_);
 
     force_.advance_temperature();
 
-    measure_.pre_force(number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
+    if (sample.atoms)
+      measure_.pre_force(
+        number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
     if (integrate_.compute1_on_partition_streams())
-      force_.compute_on_partition_streams(box_, stream_verlet);
+      force_.compute_on_partition_streams(box_, stream_verlet && !sample.atoms);
     else
       compute_force();
 
     if (!multi || atom_.has_spin || measure_.needs_unwrapped_after_force())
       multigpu_.update_unwrapped_position(box_);
-    measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
+    if (sample.atoms)
+      measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
     integrate_.compute2(
       time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_, sample.thermo);
@@ -308,7 +311,7 @@ void Run::perform_a_run(const int number_of_steps)
       sample.atoms && !sample.thermo && step + 1 != number_of_steps && integrate_.thermo_optional())
       multi->synchronize();
 
-    if (!multi || sample.atoms || sample.thermo)
+    if (sample.atoms || sample.thermo)
       measure_.end_of_step(
         number_of_steps, step, global_time_, integrate_, group_, atom_, box_, thermo_, force_);
 

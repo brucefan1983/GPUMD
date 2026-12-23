@@ -525,12 +525,6 @@ void Measure::check_compatibility(
   }
 }
 
-bool Measure::only_thermo() const
-{
-  return actions_.empty() ||
-         (actions_.size() == 1 && actions_.front()->action_name == "dump_thermo");
-}
-
 Measure::Step Measure::plan(int step) const
 {
   Step result;

@@ -33,7 +33,6 @@ class Measure
 {
 public:
   void bind(MultiGPU& multigpu);
-  bool only_thermo() const;
   struct Step {
     bool atoms = false;
     bool thermo = false;
