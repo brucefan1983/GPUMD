@@ -32,6 +32,13 @@ XYZ_Output::XYZ_Output()
     }
     limit_ = *value - '0';
   }
+  if (const char* value = std::getenv("GPUMD_ASYNC_XYZ")) {
+    if ((*value != '0' && *value != '1') || value[1]) {
+      fprintf(stderr, "GPUMD_ASYNC_XYZ must be 0 or 1.\n");
+      exit(1);
+    }
+    async_ = *value == '1';
+  }
 }
 
 void XYZ_Output::begin(
@@ -42,6 +49,7 @@ void XYZ_Output::begin(
   const int* ids,
   bool packed)
 {
+  wait();
   rows_ = rows;
   stride_ = packed ? size_t(rows) : types.size();
   format_ = precision == 9 ? " %.9g" : precision == 16 ? " %.16g" : " %.17g";
@@ -158,6 +166,70 @@ bool XYZ_Output::write_blocks(FILE* file, int threads, bool restart)
     first += std::min(count * block_size, rows_ - first);
   }
   return true;
+}
+
+void XYZ_Output::snapshot()
+{
+  saved_symbols_ = *symbols_;
+  symbols_ = &saved_symbols_;
+  saved_indices_.resize((1 + groups_.size()) * rows_);
+  saved_values_.resize(columns_.size() * rows_);
+  int* types = saved_indices_.data();
+  for (int n = 0; n < rows_; ++n)
+    types[n] = types_[ids_ ? ids_[n] : n];
+  types_ = types;
+  for (size_t g = 0; g < groups_.size(); ++g) {
+    int* labels = types + (g + 1) * rows_;
+    for (int n = 0; n < rows_; ++n)
+      labels[n] = groups_[g][ids_ ? ids_[n] : n];
+    groups_[g] = labels;
+  }
+  for (size_t d = 0; d < columns_.size(); ++d) {
+    auto& column = columns_[d];
+    double* data = saved_values_.data() + d * rows_;
+    if (column.number && (!ids_ || (packed_ && !column.global))) {
+      std::copy_n(column.number, rows_, data);
+      column.number = data;
+    } else {
+      for (int n = 0; n < rows_; ++n) {
+        const int id = ids_ ? ids_[n] : n;
+        data[n] = column.get(packed_ ? n : id, id);
+      }
+      column = {data, nullptr, Unit::Raw, false};
+    }
+  }
+  ids_ = nullptr;
+}
+
+void XYZ_Output::write_frame(FILE* file, int threads)
+{
+  written_ = write_blocks(file, threads, false) && !fflush(file) && !ferror(file);
+}
+
+void XYZ_Output::wait()
+{
+  if (writer_.joinable())
+    writer_.join();
+  if (!written_) {
+    fprintf(stderr, "Failed to write XYZ data.\n");
+    exit(1);
+  }
+}
+
+void XYZ_Output::submit(FILE* file)
+{
+  const int threads = thread_count();
+  const size_t bytes = sizeof(int) * (1 + groups_.size()) + sizeof(double) * columns_.size();
+  if (threads == 1 || !async_ || size_t(rows_) > (128 * 1024 * 1024) / bytes) {
+    write(file);
+    return;
+  }
+  snapshot();
+  try {
+    writer_ = std::thread(&XYZ_Output::write_frame, this, file, threads);
+  } catch (const std::system_error&) {
+    write(file);
+  }
 }
 
 void XYZ_Output::write(FILE* file, bool restart)

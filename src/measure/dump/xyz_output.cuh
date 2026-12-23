@@ -16,12 +16,16 @@
 #pragma once
 #include <cstdio>
 #include <string>
+#include <thread>
 #include <vector>
 
 class XYZ_Output
 {
 public:
   XYZ_Output();
+  ~XYZ_Output() { wait(); }
+  void submit(FILE* file);
+  void wait();
   void begin(
     int rows,
     const std::vector<std::string>& symbols,
@@ -48,6 +52,14 @@ private:
   };
   static constexpr int max_threads = 8;
   int limit_ = 1;
+  std::thread writer_;
+  bool async_ = true;
+  bool written_ = true;
+  std::vector<std::string> saved_symbols_;
+  std::vector<int> saved_indices_;
+  std::vector<double> saved_values_;
+  void snapshot();
+  void write_frame(FILE* file, int threads);
   std::string blocks_[max_threads];
   int thread_count() const;
   void format_block(int block, int first, int last, bool restart);

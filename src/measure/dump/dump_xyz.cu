@@ -364,6 +364,20 @@ void Dump_XYZ::end_of_step(
   const auto& virial =
     sample_->atom_virial.get(atom, quantities_.has_virial_, grouping_method_, group_id_);
 
+  const int* ids = nullptr;
+  if (grouping_method_ >= 0 && number_of_atoms_to_dump > 0) {
+    const auto& group = groups[grouping_method_];
+    ids = group.cpu_contents.data() + group.cpu_size_sum[group_id_];
+  }
+  auto& xyz = sample_->xyz();
+  xyz.begin(
+    number_of_atoms_to_dump,
+    atom.type_symbols,
+    atom.cpu_type,
+    precision_ == 1 ? 9 : 17,
+    ids,
+    selected);
+
   if (separated_) {
     std::string filename = filename_ + std::to_string(step + 1);
     fid_ = my_fopen(filename.data(), "w");
@@ -381,19 +395,6 @@ void Dump_XYZ::end_of_step(
   // line 2
   output_line2(global_time, box, groups, atom.virial_per_atom, integrate.read_thermo(thermo));
 
-  const int* ids = nullptr;
-  if (grouping_method_ >= 0 && number_of_atoms_to_dump > 0) {
-    const auto& group = groups[grouping_method_];
-    ids = group.cpu_contents.data() + group.cpu_size_sum[group_id_];
-  }
-  auto& xyz = sample_->xyz();
-  xyz.begin(
-    number_of_atoms_to_dump,
-    atom.type_symbols,
-    atom.cpu_type,
-    precision_ == 1 ? 9 : 17,
-    ids,
-    selected);
   xyz.add((use_unwrapped_position_ ? unwrapped : position).data(), 3);
   if (quantities_.has_mass_)
     xyz.mass(mass.data());
@@ -420,13 +421,13 @@ void Dump_XYZ::end_of_step(
   if (quantities_.has_group_)
     for (const auto& group : groups)
       xyz.group(group.cpu_label.data());
-  xyz.write(fid_);
   if (separated_) {
+    xyz.write(fid_);
     fclose(fid_);
   } else {
-    if (split_frames_ > 0) {
+    xyz.submit(fid_);
+    if (split_frames_ > 0)
       splitter_.frame_written();
-    }
   }
 }
 

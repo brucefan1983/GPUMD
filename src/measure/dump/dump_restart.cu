@@ -80,6 +80,8 @@ void Dump_Restart::end_of_step(
   const auto& spin_velocity =
     sample_->spin_velocity.get(atom, atom.has_spin && atom.spin_velocity_initialized);
 
+  auto& xyz = sample_->xyz();
+  xyz.begin(number_of_atoms, atom.type_symbols, atom.cpu_type, 17);
   FILE* fid = my_fopen("restart.xyz", "w");
   fprintf(fid, "%d\n", number_of_atoms);
 
@@ -111,8 +113,6 @@ void Dump_Restart::end_of_step(
   }
   fprintf(fid, "\n");
 
-  auto& xyz = sample_->xyz();
-  xyz.begin(number_of_atoms, atom.type_symbols, atom.cpu_type, 17);
   xyz.add(position.data(), 3);
   xyz.mass(atom.cpu_mass.data());
   xyz.velocity(velocity.data());

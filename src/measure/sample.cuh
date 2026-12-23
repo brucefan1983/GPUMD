@@ -49,6 +49,11 @@ private:
 class Measure_Sample
 {
 public:
+  void finish_output()
+  {
+    if (xyz_)
+      xyz_->wait();
+  }
   XYZ_Output& xyz()
   {
     if (!xyz_)

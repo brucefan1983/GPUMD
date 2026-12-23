@@ -32,6 +32,7 @@ class RunInput;
 class Measure
 {
 public:
+  void finish_output() { sample_.finish_output(); }
   void bind(MultiGPU& multigpu);
   struct Step {
     bool atoms = false;
