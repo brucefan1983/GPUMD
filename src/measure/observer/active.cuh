@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "force/potential.cuh"
+#include "force/force.cuh"
 #include "measure/action.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
@@ -74,6 +74,6 @@ private:
   };
   std::vector<Statistics> statistics_;
   Potential_Evaluator& evaluator_;
-  std::vector<std::unique_ptr<Potential>> auxiliary_potentials_;
+  std::vector<Force::Auxiliary_NEP> auxiliary_potentials_;
   void write_frame(const double global_time, const Box& box, Atom& atom, const double uncertainty);
 };

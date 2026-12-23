@@ -38,10 +38,26 @@ class ReaxFF;
 class Atom;
 class MultiGPU;
 struct Auxiliary_Force;
+struct NEP_Batch;
+struct Potential_Model;
 
 class Force
 {
+  struct Partitioned_NEP {
+    Partitioned_NEP() = default;
+    explicit Partitioned_NEP(Potential& potential);
+    void compute(const NEP_Batch& batch) const;
+    NEP* nep = nullptr;
+    NEP_Charge* charge = nullptr;
+    NEP_Charge_VDW* vdw = nullptr;
+  };
+
 public:
+  struct Auxiliary_NEP {
+    std::unique_ptr<Potential> potential;
+    Partitioned_NEP partition;
+  };
+
   Force(void);
   ~Force();
 
@@ -52,7 +68,13 @@ public:
   void compute_on_partition_streams(Box& box, bool stream_verlet = false);
   MultiGPU* multigpu() const { return multigpu_; }
 
-  Auxiliary_Force& compute_auxiliary_nep(Potential& potential, Box& box, float temperature);
+  Auxiliary_NEP create_auxiliary_nep(
+    const std::string& model,
+    const std::string& filename,
+    int number_of_atoms,
+    const RunInput& run_input) const;
+  Auxiliary_Force&
+  compute_auxiliary_nep(const Auxiliary_NEP* auxiliary, Box& box, float temperature);
 
   void parse_potential(
     const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input);
@@ -93,18 +115,6 @@ public:
   Potential& get_potential(const int index);
 
 private:
-  struct Partitioned_NEP {
-    explicit Partitioned_NEP(Potential& potential);
-    void compute(
-      MultiGPU& devices,
-      Box& box,
-      float temperature,
-      bool publish,
-      Auxiliary_Force* output = nullptr) const;
-    NEP* nep = nullptr;
-    NEP_Charge* charge = nullptr;
-    NEP_Charge_VDW* vdw = nullptr;
-  };
   std::vector<Partitioned_NEP> partitioned_neps_;
   MultiGPU* multigpu_ = nullptr;
   std::vector<std::unique_ptr<Potential>> domain_potentials_;
@@ -118,6 +128,11 @@ private:
 #ifdef GPUMD_WPE_ENABLED
   WpeGpumdStageState wpe_stage_state_;
 #endif
+  std::unique_ptr<Potential> create_nep(
+    const std::string& model,
+    const std::string& filename,
+    int number_of_atoms,
+    const RunInput& run_input) const;
   std::unique_ptr<Potential> create_nep_potential(
     const std::vector<std::string>& tokens,
     const std::string& model,
@@ -125,6 +140,7 @@ private:
     const RunInput& run_input);
   std::unique_ptr<Potential> create_non_nep_potential(
     const std::vector<std::string>& tokens,
+    const Potential_Model& model,
     FILE* fid_potential,
     char* potential_name,
     const int num_types,

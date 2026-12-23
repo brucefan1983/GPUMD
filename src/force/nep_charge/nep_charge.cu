@@ -1501,19 +1501,9 @@ double NEP_Charge::partition_cutoff() const
   return has_dftd3_ ? dftd3_.partition_cutoff(rc) : rc;
 }
 
-void NEP_Charge::compute_partitions(
-  MultiGPU& devices, Box& box, bool publish, Auxiliary_Force* output)
+void NEP_Charge::compute_partitions(const NEP_Batch& batch)
 {
   if (!partitions_)
     partitions_ = std::make_unique<Charge_Partitions<NEP_Charge_Model>>();
-  partitions_->compute(
-    model_,
-    workspace_,
-    devices,
-    box,
-    publish,
-    true,
-    nullptr,
-    has_dftd3_ ? &dftd3_ : nullptr,
-    output);
+  partitions_->compute(model_, workspace_, batch, true, nullptr, has_dftd3_ ? &dftd3_ : nullptr);
 }

@@ -266,6 +266,56 @@ void Integrate::compute2(
     multigpu_->synchronize();
 }
 
+static EnsembleType partition_ensemble(const std::string& name)
+{
+  struct Entry {
+    const char* name;
+    EnsembleType type;
+  };
+  static const Entry entries[] = {
+    {"nve", EnsembleType::NVE},
+    {"nvt_ber", EnsembleType::NVT_BER},
+    {"nvt_bdp", EnsembleType::NVT_BDP},
+    {"nvt_nhc", EnsembleType::NVT_NHC},
+    {"nvt_lan", EnsembleType::NVT_LAN},
+    {"nvt_bao", EnsembleType::NVT_BAO},
+    {"npt_ber", EnsembleType::NPT_BER},
+    {"npt_scr", EnsembleType::NPT_SCR},
+    {"nvt_mttk", EnsembleType::MTTK},
+    {"npt_mttk", EnsembleType::MTTK},
+    {"nph_mttk", EnsembleType::MTTK},
+    {"heat_lan", EnsembleType::HEAT_LAN},
+    {"heat_bdp", EnsembleType::HEAT_BDP},
+    {"heat_nhc", EnsembleType::HEAT_NHC},
+    {"heat_nhc_power", EnsembleType::HEAT_NHC_POWER},
+    {"heat_hybrid", EnsembleType::HEAT_HYBRID},
+    {"msst", EnsembleType::MSST},
+    {"nphug", EnsembleType::NPHUG},
+    {"wall_piston", EnsembleType::WALL_PISTON},
+    {"wall_harmonic", EnsembleType::WALL_HARMONIC},
+    {"wall_mirror", EnsembleType::WALL_MIRROR},
+    {"ti", EnsembleType::TI},
+    {"ti_spring", EnsembleType::TI_SPRING},
+    {"ti_as", EnsembleType::TI_AS},
+    {"ti_rs", EnsembleType::TI_RS},
+    {"ti_liquid", EnsembleType::TI_LIQUID},
+    {"ti_nep", EnsembleType::TI_NEP},
+    {"nvt_qtb", EnsembleType::NVT_QTB},
+    {"npt_qtb", EnsembleType::NPT_QTB},
+    {"ttm", EnsembleType::TTM},
+    {"heat_ttm", EnsembleType::HEAT_TTM},
+  };
+  for (const auto& entry : entries)
+    if (name == entry.name)
+      return entry.type;
+  return EnsembleType::UNKNOWN;
+}
+
+bool Integrate::supports_partitions(const std::string& name)
+{
+  return partition_ensemble(name) != EnsembleType::UNKNOWN || Spin_Ensemble::supports(name);
+}
+
 void Integrate::parse_ensemble(
   const std::vector<std::string>& tokens,
   const Atom& atom,
@@ -285,16 +335,17 @@ void Integrate::parse_ensemble(
   temperature1_ = temperature2_;
 
   // 1. Determine the integration method
-  if (tokens[1] == "nve") {
+  const auto method = partition_ensemble(tokens[1]);
+  if (method == EnsembleType::NVE) {
     ensemble_ = std::make_unique<Ensemble_NVE>(tokens);
-    type_ = EnsembleType::NVE;
+    type_ = method;
   } else if (Spin_Ensemble::supports(tokens[1])) {
     auto ensemble_spin = std::make_unique<Spin_Ensemble>(tokens, atom, group, force);
     type_ = ensemble_spin->type;
     temperature1_ = ensemble_spin->get_temperature1();
     temperature2_ = ensemble_spin->get_temperature2();
     ensemble_ = std::move(ensemble_spin);
-  } else if (tokens[1] == "nvt_ber" || tokens[1] == "npt_ber") {
+  } else if (method == EnsembleType::NVT_BER || method == EnsembleType::NPT_BER) {
     auto ensemble_ber = std::make_unique<Ensemble_BER>(tokens, box);
     type_ = ensemble_ber->type;
     temperature1_ = ensemble_ber->get_temperature1();
@@ -303,7 +354,9 @@ void Integrate::parse_ensemble(
       num_target_pressure_components_ = ensemble_ber->get_num_target_pressure_components();
     }
     ensemble_ = std::move(ensemble_ber);
-  } else if (tokens[1] == "nvt_nhc" || tokens[1] == "heat_nhc" || tokens[1] == "heat_nhc_power") {
+  } else if (
+    method == EnsembleType::NVT_NHC || method == EnsembleType::HEAT_NHC ||
+    method == EnsembleType::HEAT_NHC_POWER) {
     auto ensemble_nhc = std::make_unique<Ensemble_NHC>(tokens, group);
     type_ = ensemble_nhc->type;
     if (type_ == EnsembleType::NVT_NHC) {
@@ -311,7 +364,7 @@ void Integrate::parse_ensemble(
       temperature2_ = ensemble_nhc->get_temperature2();
     }
     ensemble_ = std::move(ensemble_nhc);
-  } else if (tokens[1] == "nvt_lan" || tokens[1] == "heat_lan") {
+  } else if (method == EnsembleType::NVT_LAN || method == EnsembleType::HEAT_LAN) {
     auto ensemble_lan = std::make_unique<Ensemble_LAN>(tokens, group);
     type_ = ensemble_lan->type;
     if (type_ == EnsembleType::NVT_LAN) {
@@ -319,7 +372,7 @@ void Integrate::parse_ensemble(
       temperature2_ = ensemble_lan->get_temperature2();
     }
     ensemble_ = std::move(ensemble_lan);
-  } else if (tokens[1] == "nvt_bdp" || tokens[1] == "heat_bdp") {
+  } else if (method == EnsembleType::NVT_BDP || method == EnsembleType::HEAT_BDP) {
     auto ensemble_bdp = std::make_unique<Ensemble_BDP>(tokens, group);
     type_ = ensemble_bdp->type;
     if (type_ == EnsembleType::NVT_BDP) {
@@ -327,48 +380,48 @@ void Integrate::parse_ensemble(
       temperature2_ = ensemble_bdp->get_temperature2();
     }
     ensemble_ = std::move(ensemble_bdp);
-  } else if (tokens[1] == "nvt_bao") {
+  } else if (method == EnsembleType::NVT_BAO) {
     auto ensemble_bao = std::make_unique<Ensemble_BAO>(tokens);
     type_ = ensemble_bao->type;
     temperature1_ = ensemble_bao->get_temperature1();
     temperature2_ = ensemble_bao->get_temperature2();
     ensemble_ = std::move(ensemble_bao);
-  } else if (tokens[1] == "nvt_qtb") {
+  } else if (method == EnsembleType::NVT_QTB) {
     auto ensemble_qtb = std::make_unique<Ensemble_QTB>(tokens);
     type_ = ensemble_qtb->type;
     temperature1_ = ensemble_qtb->get_temperature1();
     temperature2_ = ensemble_qtb->get_temperature2();
     ensemble_ = std::move(ensemble_qtb);
-  } else if (tokens[1] == "npt_scr") {
+  } else if (method == EnsembleType::NPT_SCR) {
     auto ensemble_scr = std::make_unique<Ensemble_NPT_SCR>(tokens, box);
     type_ = ensemble_scr->type;
     temperature1_ = ensemble_scr->get_temperature1();
     temperature2_ = ensemble_scr->get_temperature2();
     num_target_pressure_components_ = ensemble_scr->get_num_target_pressure_components();
     ensemble_ = std::move(ensemble_scr);
-  } else if (tokens[1] == "nvt_mttk" || tokens[1] == "npt_mttk" || tokens[1] == "nph_mttk") {
-    type_ = EnsembleType::MTTK;
+  } else if (method == EnsembleType::MTTK) {
+    type_ = method;
     auto ensemble_mttk = std::make_unique<Ensemble_MTTK>(tokens);
     temperature1_ = ensemble_mttk->t_start;
     temperature2_ = ensemble_mttk->t_stop;
     ensemble_ = std::move(ensemble_mttk);
-  } else if (tokens[1] == "npt_qtb") {
-    type_ = EnsembleType::NPT_QTB;
+  } else if (method == EnsembleType::NPT_QTB) {
+    type_ = method;
     auto ensemble_npt_qtb = std::make_unique<Ensemble_NPT_QTB>(tokens);
     temperature1_ = ensemble_npt_qtb->t_start;
     temperature2_ = ensemble_npt_qtb->t_stop;
     ensemble_ = std::move(ensemble_npt_qtb);
-  } else if (tokens[1] == "heat_ttm") {
+  } else if (method == EnsembleType::HEAT_TTM) {
     auto ensemble_ttm = std::make_unique<Ensemble_TTM>(tokens, atom, box, group);
     type_ = ensemble_ttm->type;
     ensemble_ = std::move(ensemble_ttm);
-  } else if (tokens[1] == "ttm") {
+  } else if (method == EnsembleType::TTM) {
     auto ensemble_ttm = std::make_unique<Ensemble_TTM>(tokens, atom, box, group);
     type_ = ensemble_ttm->type;
     temperature1_ = 0.0;
     temperature2_ = 0.0;
     ensemble_ = std::move(ensemble_ttm);
-  } else if (tokens[1] == "heat_hybrid") {
+  } else if (method == EnsembleType::HEAT_HYBRID) {
     auto ensemble_hybrid = std::make_unique<Ensemble_Heat_Hybrid>(tokens, group);
     type_ = ensemble_hybrid->type;
     ensemble_ = std::move(ensemble_hybrid);
@@ -383,44 +436,44 @@ void Integrate::parse_ensemble(
       num_target_pressure_components_ = ensemble_pimd->get_num_target_pressure_components();
     }
     ensemble_ = std::move(ensemble_pimd);
-  } else if (tokens[1] == "msst") {
-    type_ = EnsembleType::MSST;
+  } else if (method == EnsembleType::MSST) {
+    type_ = method;
     ensemble_ = std::make_unique<Ensemble_MSST>(tokens);
-  } else if (tokens[1] == "ti_spring") {
-    type_ = EnsembleType::TI_SPRING;
+  } else if (method == EnsembleType::TI_SPRING) {
+    type_ = method;
     ensemble_ = std::make_unique<Ensemble_TI_Spring>(tokens);
-  } else if (tokens[1] == "wall_piston") {
-    type_ = EnsembleType::WALL_PISTON;
+  } else if (method == EnsembleType::WALL_PISTON) {
+    type_ = method;
     ensemble_ = std::make_unique<Ensemble_Wall>(type_, tokens);
-  } else if (tokens[1] == "nphug") {
-    type_ = EnsembleType::NPHUG;
+  } else if (method == EnsembleType::NPHUG) {
+    type_ = method;
     ensemble_ = std::make_unique<Ensemble_NPHug>(tokens);
-  } else if (tokens[1] == "ti") {
-    type_ = EnsembleType::TI;
+  } else if (method == EnsembleType::TI) {
+    type_ = method;
     ensemble_ = std::make_unique<Ensemble_TI>(tokens);
-  } else if (tokens[1] == "wall_mirror") {
-    type_ = EnsembleType::WALL_MIRROR;
+  } else if (method == EnsembleType::WALL_MIRROR) {
+    type_ = method;
     ensemble_ = std::make_unique<Ensemble_Wall>(type_, tokens);
-  } else if (tokens[1] == "ti_rs") {
-    type_ = EnsembleType::TI_RS;
+  } else if (method == EnsembleType::TI_RS) {
+    type_ = method;
     auto ensemble_rs = std::make_unique<Ensemble_TI_RS>(tokens);
     temperature1_ = ensemble_rs->t_start;
     temperature2_ = ensemble_rs->t_stop;
     ensemble_ = std::move(ensemble_rs);
-  } else if (tokens[1] == "ti_as") {
-    type_ = EnsembleType::TI_AS;
+  } else if (method == EnsembleType::TI_AS) {
+    type_ = method;
     auto ensemble_as = std::make_unique<Ensemble_TI_AS>(tokens);
     temperature1_ = ensemble_as->t_start;
     temperature2_ = ensemble_as->t_stop;
     ensemble_ = std::move(ensemble_as);
-  } else if (tokens[1] == "wall_harmonic") {
-    type_ = EnsembleType::WALL_HARMONIC;
+  } else if (method == EnsembleType::WALL_HARMONIC) {
+    type_ = method;
     ensemble_ = std::make_unique<Ensemble_Wall>(type_, tokens);
-  } else if (tokens[1] == "ti_liquid") {
-    type_ = EnsembleType::TI_LIQUID;
+  } else if (method == EnsembleType::TI_LIQUID) {
+    type_ = method;
     ensemble_ = std::make_unique<Ensemble_TI_Liquid>(tokens);
-  } else if (tokens[1] == "ti_nep") {
-    type_ = EnsembleType::TI_NEP;
+  } else if (method == EnsembleType::TI_NEP) {
+    type_ = method;
     ensemble_ = std::make_unique<Ensemble_TI_Nep>(tokens, atom, run_input, force);
   } else {
     PRINT_INPUT_ERROR("Invalid ensemble type.");

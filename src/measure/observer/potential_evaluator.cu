@@ -32,7 +32,7 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_io/compact_nep.cuh"
 
-std::vector<std::unique_ptr<Potential>> load_observer_potentials(
+std::vector<Force::Auxiliary_NEP> load_observer_potentials(
   const std::vector<std::string>& tokens,
   const int first_model,
   const Atom& atom,
@@ -48,7 +48,7 @@ std::vector<std::unique_ptr<Potential>> load_observer_potentials(
       (tokens[0] + " requires a NEP energy model as the primary potential.").c_str());
   }
 
-  std::vector<std::unique_ptr<Potential>> potentials;
+  std::vector<Force::Auxiliary_NEP> potentials;
   for (size_t i = first_model; i < tokens.size(); ++i) {
     const auto filename = prepare_auxiliary_nep_file(tokens[i], atom.type_symbols);
     const auto model = read_nep_model_if_present(filename, atom);
@@ -56,7 +56,7 @@ std::vector<std::unique_ptr<Potential>> load_observer_potentials(
       PRINT_INPUT_ERROR((tokens[0] + " requires a NEP energy model: " + tokens[i]).c_str());
     }
     potentials.push_back(
-      create_nep(model, filename, atom.number_of_atoms, run_input, force.multigpu()));
+      force.create_auxiliary_nep(model, filename, atom.number_of_atoms, run_input));
   }
   return potentials;
 }
@@ -88,19 +88,21 @@ Potential_Evaluator::prepare_positions(const Force& force, const Box& box, const
 
 void Potential_Evaluator::compute(
   Force& force,
-  Potential& potential,
+  const std::vector<Force::Auxiliary_NEP>& potentials,
+  int index,
   Box& box,
   const GPU_Vector<double>& positions,
   const Atom& atom,
   const std::vector<Group>& group)
 {
+  const auto* auxiliary = index ? &potentials[index - 1] : nullptr;
   const float temperature = static_cast<float>(force.get_temperature());
   if (multigpu_) {
-    output_ = &force.compute_auxiliary_nep(potential, box, temperature);
+    output_ = &force.compute_auxiliary_nep(auxiliary, box, temperature);
     return;
   }
   compute_single_potential(
-    potential,
+    auxiliary ? *auxiliary->potential : force.get_potential(0),
     {atom.number_of_atoms,
      box,
      atom.type,

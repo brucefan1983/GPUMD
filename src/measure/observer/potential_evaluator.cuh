@@ -14,6 +14,7 @@
 */
 
 #pragma once
+#include "force/force.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
 #include <string>
@@ -21,15 +22,13 @@
 
 class Atom;
 class Box;
-class Force;
 class Group;
 class Integrate;
 class MultiGPU;
 struct Auxiliary_Force;
-class Potential;
 class RunInput;
 
-std::vector<std::unique_ptr<Potential>> load_observer_potentials(
+std::vector<Force::Auxiliary_NEP> load_observer_potentials(
   const std::vector<std::string>& tokens,
   const int first_model,
   const Atom& atom,
@@ -43,7 +42,8 @@ public:
   const GPU_Vector<double>& prepare_positions(const Force& force, const Box& box, const Atom& atom);
   void compute(
     Force& force,
-    Potential& potential,
+    const std::vector<Force::Auxiliary_NEP>& potentials,
+    int index,
     Box& box,
     const GPU_Vector<double>& positions,
     const Atom& atom,

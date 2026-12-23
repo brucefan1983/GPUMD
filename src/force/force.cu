@@ -55,39 +55,81 @@ Force::Force() = default;
 
 Force::~Force() = default;
 
-static Partition_Mode partition_mode(const std::string& model)
+struct Potential_Model {
+  enum Type {
+    Nep,
+    LJ,
+    SW,
+    Tersoff1988,
+    Tersoff1989,
+    Eam,
+    Alloy,
+    Adp,
+    Meam,
+    IlpNep,
+    IlpTersoff,
+    IlpSw,
+    Fcp,
+    Molecular,
+    Reaxff,
+    External
+  };
+  Type type;
+  Partition_Mode mode;
+  External_Potential::Factory create = nullptr;
+};
+
+static Potential_Model potential_model(const std::string& name)
 {
-  if (model == "nep_ilp" || model == "sw_ilp" || model == "tersoff_ilp")
-    return Partition_Mode::Layers;
-  if (model == "meam")
-    return Partition_Mode::AllRows;
-  if (model == "molecular")
-    return Partition_Mode::Topology;
+  using Model = Potential_Model;
+  if (name == "lj")
+    return {Model::LJ, Partition_Mode::Domain};
+  if (name == "sw")
+    return {Model::SW, Partition_Mode::Domain};
+  if (name == "tersoff_1988")
+    return {Model::Tersoff1988, Partition_Mode::Domain};
+  if (name == "tersoff_1989")
+    return {Model::Tersoff1989, Partition_Mode::Domain};
+  if (name == "eam_zhou_2004" || name == "eam_dai_2006")
+    return {Model::Eam, Partition_Mode::Domain};
+  if (name == "eam/alloy")
+    return {Model::Alloy, Partition_Mode::Domain};
+  if (name == "adp")
+    return {Model::Adp, Partition_Mode::Domain};
+  if (name == "meam")
+    return {Model::Meam, Partition_Mode::AllRows};
+  if (name == "nep_ilp")
+    return {Model::IlpNep, Partition_Mode::Layers};
+  if (name == "tersoff_ilp")
+    return {Model::IlpTersoff, Partition_Mode::Layers};
+  if (name == "sw_ilp")
+    return {Model::IlpSw, Partition_Mode::Layers};
+  if (name == "fcp")
+    return {Model::Fcp, Partition_Mode::Collective};
+  if (name == "reaxff")
+    return {Model::Reaxff, Partition_Mode::Collective};
+  if (name == "molecular")
+    return {Model::Molecular, Partition_Mode::Topology};
   if (
-    model == "nep" || model == "nep_temperature" || model == "nep_spin" || model == "qnep1" ||
-    model == "qnep2" || model == "qnep3" || model == "nep_vdw" || model == "qnep3_vdw" ||
-    model == "fcp" || model == "reaxff")
-    return Partition_Mode::Collective;
-  if (
-    model == "lj" || model == "sw" || model == "tersoff_1988" || model == "tersoff_1989" ||
-    model == "eam_zhou_2004" || model == "eam_dai_2006" || model == "eam/alloy" || model == "adp")
-    return Partition_Mode::Domain;
-  const auto external = external_potential(model);
+    name == "nep" || name == "nep_temperature" || name == "nep_spin" || name == "qnep1" ||
+    name == "qnep2" || name == "qnep3" || name == "nep_vdw" || name == "qnep3_vdw")
+    return {Model::Nep, Partition_Mode::Collective};
+  auto external = external_potential(name);
   if (
     !external.create || external.mode == Partition_Mode::Collective ||
     external.mode == Partition_Mode::Topology)
-    return Partition_Mode::Single;
-  return external.mode;
+    external.mode = Partition_Mode::Single;
+  return {Model::External, external.mode, external.create};
 }
 
 bool Force::supports_partitions(const std::string& model)
 {
-  return partition_mode(model) != Partition_Mode::Single;
+  return potential_model(model).mode != Partition_Mode::Single;
 }
 
 bool Force::supports_partition_direction(const std::string& model)
 {
-  const auto mode = partition_mode(model);
+  const auto mode = potential_model(model).mode;
   return mode == Partition_Mode::Domain || mode == Partition_Mode::Collective ||
          mode == Partition_Mode::AllRows;
 }
@@ -108,11 +150,12 @@ std::unique_ptr<Potential> Force::create_nep_potential(
     spin_runtime_.reset(new Spin_Runtime(run_input));
     return spin_runtime_->create_potential(tokens[1], number_of_atoms, multigpu_);
   }
-  return create_nep(model, tokens[1], number_of_atoms, run_input, multigpu_);
+  return create_nep(model, tokens[1], number_of_atoms, run_input);
 }
 
 std::unique_ptr<Potential> Force::create_non_nep_potential(
   const std::vector<std::string>& tokens,
+  const Potential_Model& model,
   FILE* fid_potential,
   char* potential_name,
   const int num_types,
@@ -122,84 +165,84 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
 {
   const int num_param = tokens.size();
   const int number_of_atoms = multigpu_ ? 1 : atom.number_of_atoms;
-  std::unique_ptr<Potential> potential;
-
-  if (strcmp(potential_name, "tersoff_1989") == 0) {
-    potential.reset(new Tersoff1989(fid_potential, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "tersoff_1988") == 0) {
-    potential.reset(new Tersoff1988(fid_potential, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "sw") == 0) {
-    potential.reset(new SW(fid_potential, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "eam_zhou_2004") == 0) {
-    potential.reset(new EAM(fid_potential, potential_name, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "eam_dai_2006") == 0) {
-    potential.reset(new EAM(fid_potential, potential_name, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "eam/alloy") == 0) {
-    if (num_param != 2) {
-      PRINT_INPUT_ERROR("EAM/alloy expects only the potential filename.");
+  using Model = Potential_Model;
+  switch (model.type) {
+    case Model::Tersoff1989:
+      return std::make_unique<Tersoff1989>(fid_potential, num_types, number_of_atoms);
+    case Model::Tersoff1988:
+      return std::make_unique<Tersoff1988>(fid_potential, num_types, number_of_atoms);
+    case Model::SW:
+      return std::make_unique<SW>(fid_potential, num_types, number_of_atoms);
+    case Model::LJ:
+      return std::make_unique<LJ>(fid_potential, num_types);
+    case Model::Eam:
+      return std::make_unique<EAM>(fid_potential, potential_name, num_types, number_of_atoms);
+    case Model::Alloy:
+      if (num_param != 2)
+        PRINT_INPUT_ERROR("EAM/alloy expects only the potential filename.");
+      return std::make_unique<EAMAlloy>(tokens[1].c_str(), number_of_atoms);
+    case Model::Adp:
+      return std::make_unique<ADP>(tokens[1].c_str(), number_of_atoms);
+    case Model::Meam:
+      if (num_param != 2)
+        PRINT_INPUT_ERROR("MEAM expects only the potential descriptor filename.");
+      return std::make_unique<MEAM>(tokens[1].c_str(), num_types);
+    case Model::Fcp: {
+      auto fcp = std::make_unique<FCP>(
+        fid_potential, num_types, atom.number_of_atoms, box, multigpu_ != nullptr);
+      fcp_ = fcp.get();
+      return fcp;
     }
-    potential = std::make_unique<EAMAlloy>(tokens[1].c_str(), number_of_atoms);
-  } else if (strcmp(potential_name, "adp") == 0) {
-    potential.reset(new ADP(tokens[1].c_str(), number_of_atoms));
-  } else if (strcmp(potential_name, "meam") == 0) {
-    if (num_param != 2) {
-      PRINT_INPUT_ERROR("MEAM expects only the potential descriptor filename.");
+    case Model::Molecular: {
+      if (num_param != 3)
+        PRINT_INPUT_ERROR(
+          "The molecular potential requires a force-field file and a topology file.");
+      auto molecular = std::make_unique<Molecular>(
+        tokens[1].c_str(), tokens[2].c_str(), atom, multigpu_ != nullptr);
+      molecular_ = molecular.get();
+      return molecular;
     }
-    potential = std::make_unique<MEAM>(tokens[1].c_str(), num_types);
-  } else if (strcmp(potential_name, "fcp") == 0) {
-    auto fcp = std::make_unique<FCP>(
-      fid_potential, num_types, atom.number_of_atoms, box, multigpu_ != nullptr);
-    fcp_ = fcp.get();
-    return fcp;
-  } else if (strcmp(potential_name, "molecular") == 0) {
-    if (num_param != 3) {
-      PRINT_INPUT_ERROR("The molecular potential requires a force-field file and a topology file.");
+    case Model::Reaxff: {
+      if (num_param != 2)
+        PRINT_INPUT_ERROR("ReaxFF requires exactly one potential file.\n");
+      all_local_rows_ = true;
+      auto reaxff =
+        std::make_unique<ReaxFF>(fid_potential, num_types, atom, tokens[1], run_input, multigpu_);
+      reaxff_ = reaxff.get();
+      return reaxff;
     }
-    auto molecular =
-      std::make_unique<Molecular>(tokens[1].c_str(), tokens[2].c_str(), atom, multigpu_ != nullptr);
-    molecular_ = molecular.get();
-    return molecular;
-  } else if (strcmp(potential_name, "lj") == 0) {
-    potential.reset(new LJ(fid_potential, num_types));
-  } else if (strcmp(potential_name, "reaxff") == 0) {
-    if (num_param != 2) {
-      PRINT_INPUT_ERROR("ReaxFF requires exactly one potential file.\n");
+    case Model::IlpNep:
+    case Model::IlpTersoff:
+    case Model::IlpSw: {
+      if (num_param != 3) {
+        if (model.type == Model::IlpNep)
+          PRINT_INPUT_ERROR("potential should contain an ILP potential file and a NEP map file.\n");
+        if (model.type == Model::IlpTersoff)
+          PRINT_INPUT_ERROR(
+            "potential should contain ILP potential file and Tersoff potential file.\n");
+        PRINT_INPUT_ERROR("potential should contain ILP potential file and SW potential file.\n");
+      }
+      FILE* secondary = my_fopen(tokens[2].c_str(), "r");
+      std::unique_ptr<Potential> potential;
+      if (model.type == Model::IlpNep)
+        potential = std::make_unique<ILP_NEP>(fid_potential, secondary, num_types, number_of_atoms);
+      else if (model.type == Model::IlpTersoff)
+        potential =
+          std::make_unique<ILP_TERSOFF>(fid_potential, secondary, num_types, number_of_atoms);
+      else
+        potential =
+          std::make_unique<ILP_TMD_SW>(fid_potential, secondary, num_types, number_of_atoms);
+      fclose(secondary);
+      return potential;
     }
-    all_local_rows_ = true;
-    auto reaxff =
-      std::make_unique<ReaxFF>(fid_potential, num_types, atom, tokens[1], run_input, multigpu_);
-    reaxff_ = reaxff.get();
-    return reaxff;
-  } else if (strcmp(potential_name, "nep_ilp") == 0) {
-    if (num_param != 3) {
-      PRINT_INPUT_ERROR("potential should contain an ILP potential file and a NEP map file.\n");
-    }
-    FILE* fid_nep_map = my_fopen(tokens[2].c_str(), "r");
-    potential.reset(new ILP_NEP(fid_potential, fid_nep_map, num_types, number_of_atoms));
-    fclose(fid_nep_map);
-  } else if (strcmp(potential_name, "tersoff_ilp") == 0) {
-    if (num_param != 3) {
-      PRINT_INPUT_ERROR(
-        "potential should contain ILP potential file and Tersoff potential file.\n");
-    }
-    FILE* fid_tersoff = my_fopen(tokens[2].c_str(), "r");
-    potential.reset(new ILP_TERSOFF(fid_potential, fid_tersoff, num_types, number_of_atoms));
-    fclose(fid_tersoff);
-  } else if (strcmp(potential_name, "sw_ilp") == 0) {
-    if (num_param != 3) {
-      PRINT_INPUT_ERROR("potential should contain ILP potential file and SW potential file.\n");
-    }
-    FILE* fid_sw = my_fopen(tokens[2].c_str(), "r");
-    potential.reset(new ILP_TMD_SW(fid_potential, fid_sw, num_types, number_of_atoms));
-    fclose(fid_sw);
-  } else {
-    const auto external = external_potential(potential_name);
-    if (!external.create)
-      PRINT_INPUT_ERROR("illegal potential model.\n");
-    return external.create(tokens, number_of_atoms);
+    case Model::External:
+      if (model.create)
+        return model.create(tokens, number_of_atoms);
+      break;
+    case Model::Nep:
+      break;
   }
-
-  return potential;
+  PRINT_INPUT_ERROR("illegal potential model.\n");
 }
 
 void Force::parse_potential(
@@ -248,10 +291,11 @@ void Force::parse_potential(
     }
     const int num_types = get_number_of_types(fid_potential);
     const std::string name(potential_name);
-    const auto mode = multigpu_ ? partition_mode(name) : Partition_Mode::Single;
+    const auto selected = potential_model(name);
+    const auto mode = selected.mode;
     if (!multigpu_ || mode == Partition_Mode::Collective || mode == Partition_Mode::Topology) {
       potential = create_non_nep_potential(
-        tokens, fid_potential, potential_name, num_types, box, atom, run_input);
+        tokens, selected, fid_potential, potential_name, num_types, box, atom, run_input);
     } else {
       if (mode == Partition_Mode::Single)
         PRINT_INPUT_ERROR(("MultiGPU does not support potential " + name + ".").c_str());
@@ -265,7 +309,7 @@ void Force::parse_potential(
         if (p && fsetpos(fid_potential, &position))
           PRINT_INPUT_ERROR("Cannot restore potential file position.");
         auto local = create_non_nep_potential(
-          tokens, fid_potential, potential_name, num_types, box, atom, run_input);
+          tokens, selected, fid_potential, potential_name, num_types, box, atom, run_input);
         if (!(local->domain_cutoff() > 0.0))
           PRINT_INPUT_ERROR("Unsupported partitioned potential.");
         if (p == 0)

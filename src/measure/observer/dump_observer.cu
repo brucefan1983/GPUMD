@@ -133,9 +133,7 @@ void Dump_Observer::end_of_step(
   const int number_of_potentials = 1 + auxiliary_potentials_.size();
   const auto& positions = evaluator_.prepare_positions(force, box, atom);
   for (int potential_index = 0; potential_index < number_of_potentials; potential_index++) {
-    Potential& potential =
-      potential_index == 0 ? force.get_potential(0) : *auxiliary_potentials_[potential_index - 1];
-    evaluator_.compute(force, potential, box, positions, atom, group);
+    evaluator_.compute(force, auxiliary_potentials_, potential_index, box, positions, atom, group);
     evaluator_.find_thermo(integrate, box, atom, group);
     if (write_exyz_now) {
       write_exyz(global_time, box, atom, potential_index);

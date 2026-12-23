@@ -56,6 +56,7 @@ private:
   int number_of_beads_;
 
 public:
+  static bool supports_partitions(const std::string& name);
   bool has_ensemble() const;
   bool thermo_optional() const { return thermo_optional_; }
   bool compute1_on_partition_streams() const { return partition_streams_; }

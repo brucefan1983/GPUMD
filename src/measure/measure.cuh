@@ -40,6 +40,7 @@ public:
   };
   Step plan(int step);
   bool needs_unwrapped_after_force() const { return unwrapped_after_force_; }
+  static bool supports_partitions(const std::string& name);
   bool parse_action(
     const std::vector<std::string>& tokens,
     Integrate& integrate,

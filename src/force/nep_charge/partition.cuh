@@ -41,14 +41,13 @@ public:
   void compute(
     Model& model,
     typename Model::Workspace& workspace,
-    MultiGPU& devices,
-    Box& box,
-    bool publish,
+    const NEP_Batch& batch,
     bool has_charge,
     Ewald* dispersion,
-    DFTD3* d3,
-    Auxiliary_Force* output)
+    DFTD3* d3)
   {
+    auto& devices = batch.devices;
+    auto& box = batch.box;
     if (has_charge) {
       if (!box.pbc_x || !box.pbc_y)
         PRINT_INPUT_ERROR("qNEP MD supports only pbc=\"T T T\" or pbc=\"T T F\".");
@@ -68,7 +67,7 @@ public:
       auto& atom = part.atom;
       const int n = atom.number_of_atoms;
       gpu_detail::Device_Guard guard(part.device_id);
-      if (publish && has_charge) {
+      if (batch.publish && has_charge) {
         if (atom.model_charge.size() != size_t(n))
           atom.model_charge.resize_reuse(n);
         if (model.options_.need_bec && atom.model_bec.size() != size_t(9) * n)
@@ -79,8 +78,8 @@ public:
       auto& work = partitions_[p];
       auto& data = work.data;
       const size_t capacity = data.NN_radial.size();
-      auto& geometry = output ? output->geometry[p] : part;
-      const size_t centers = geometry.num_centers;
+      const auto local = batch.domain(p);
+      const size_t centers = local.num_centers;
       if (centers > capacity)
         data.resize(
           std::max(centers, capacity + capacity / 8),
@@ -89,14 +88,7 @@ public:
           has_charge,
           dispersion != nullptr,
           false);
-      const auto local =
-        output ? output->force_domain(p, box, part.stream.get()) : part.force_domain(box);
-      find_nep_neighbors_large_box(
-        model.paramb_,
-        local,
-        candidate_list(geometry.neighbor_manager, local.num_centers),
-        data,
-        nullptr);
+      find_nep_neighbors_large_box(model.paramb_, local, batch.candidates(p), data, nullptr);
       model.compute_descriptors(local, work.ann, data);
       atoms[p] = {
         n,
@@ -110,7 +102,7 @@ public:
     }
 
     if (has_charge)
-      remove_mean(devices, output, &NEP_Charge_Data::charge);
+      remove_mean(devices, batch.output, &NEP_Charge_Data::charge);
 
     if (model.options_.use_pppm) {
       pppm_.compute(
@@ -136,10 +128,9 @@ public:
           continue;
         gpu_detail::Device_Guard guard(part.device_id);
         auto& work = partitions_[p];
-        const auto local =
-          output ? output->force_domain(p, box, part.stream.get()) : part.force_domain(box);
+        const auto local = batch.domain(p);
         model.compute_charge_terms(local, work.data);
-        if (publish) {
+        if (batch.publish) {
           part.atom.model_charge.copy_from_device_async(work.data.charge.data(), local.stream);
           if (model.options_.need_bec)
             model.compute_bec(local, work.ann, work.data, part.atom.model_bec.data());
@@ -147,13 +138,13 @@ public:
       }
       if (!box.pbc_z)
         workspace.slab.add_correction(devices, box, atoms);
-      remove_mean(devices, output, &NEP_Charge_Data::D_real);
+      remove_mean(devices, batch.output, &NEP_Charge_Data::D_real);
     }
     if (dispersion) {
       float* field[MultiGPU::max_partitions];
       for (int p = 0; p < count; ++p)
         field[p] = atoms[p].D_C6;
-      devices.exchange_inner(field, output);
+      devices.exchange_inner(field, batch.output);
     }
 
     for (int p = 0; p < count; ++p) {
@@ -162,8 +153,7 @@ public:
         continue;
       gpu_detail::Device_Guard guard(part.device_id);
       auto& work = partitions_[p];
-      const auto local =
-        output ? output->force_domain(p, box, part.stream.get()) : part.force_domain(box);
+      const auto local = batch.domain(p);
       model.compute_forces(local, work.ann, work.data);
       if (d3) {
         auto& correction = work.d3 ? *work.d3 : *d3;

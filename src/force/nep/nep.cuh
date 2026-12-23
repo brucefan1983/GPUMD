@@ -20,7 +20,7 @@
 #include <memory>
 
 class MultiGPU;
-struct Auxiliary_Force;
+struct NEP_Batch;
 class RunInput;
 
 class NEP : public Potential
@@ -29,7 +29,7 @@ public:
   NEP(const char* file_potential, const int num_atoms, const RunInput& run_input);
   NEP(const NEP_Model_File& file, const MultiGPU& devices, const RunInput& run_input);
   double partition_cutoff() const override;
-  void compute_partitions(MultiGPU& devices, Box& box, float temperature, Auxiliary_Force* output);
+  void compute_partitions(const NEP_Batch& batch);
   virtual ~NEP(void);
   void compute(const Force_Input& input) override;
 

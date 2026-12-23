@@ -295,10 +295,25 @@ struct Auxiliary_Force {
   MultiGPU::Partition* geometry = nullptr;
   std::vector<GPU_Vector<double>> potential, force, virial;
   std::vector<GPU_Vector<int>> changed;
+};
 
-  Force_Domain force_domain(int p, const Box& box, gpuStream_t stream)
+struct NEP_Batch {
+  MultiGPU& devices;
+  Box& box;
+  float temperature;
+  bool publish;
+  Auxiliary_Force* output = nullptr;
+
+  MultiGPU::Partition& geometry(int p) const
   {
-    auto& part = geometry[p];
+    return output ? output->geometry[p] : devices.partition(p);
+  }
+
+  Force_Domain domain(int p) const
+  {
+    auto& part = geometry(p);
+    if (!output)
+      return part.force_domain(box);
     return make_force_domain(
       part.atom.number_of_atoms,
       part.num_centers,
@@ -306,9 +321,15 @@ struct Auxiliary_Force {
       box,
       part.local_type,
       part.local_position,
-      potential[p],
-      force[p],
-      virial[p],
-      stream);
+      output->potential[p],
+      output->force[p],
+      output->virial[p],
+      devices.stream(p));
+  }
+
+  Candidate_List candidates(int p) const
+  {
+    auto& part = geometry(p);
+    return candidate_list(part.neighbor_manager, part.num_centers);
   }
 };

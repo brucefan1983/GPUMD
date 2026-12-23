@@ -11,6 +11,19 @@
 #include "multigpu/multigpu.cuh"
 #include "utilities/error.cuh"
 
+std::unique_ptr<Potential> Force::create_nep(
+  const std::string& model,
+  const std::string& filename,
+  int number_of_atoms,
+  const RunInput& run_input) const
+{
+  if (multigpu_ && (model == "nep" || model == "nep_temperature")) {
+    gpu_detail::Device_Guard guard(multigpu_->device_id(0));
+    return std::make_unique<NEP>(NEP_Model::read(filename.c_str()), *multigpu_, run_input);
+  }
+  return create_single_gpu_nep(model, filename, multigpu_ ? 1 : number_of_atoms, run_input);
+}
+
 NEP::NEP(const NEP_Model_File& file, const MultiGPU& devices, const RunInput& run_input)
   : model_(file, true), partitions_(devices.number_of_partitions())
 {
@@ -33,24 +46,16 @@ NEP::NEP(const NEP_Model_File& file, const MultiGPU& devices, const RunInput& ru
 
 double NEP::partition_cutoff() const { return has_dftd3_ ? dftd3_.partition_cutoff(rc) : rc; }
 
-void NEP::compute_partitions(
-  MultiGPU& devices, Box& box, float temperature, Auxiliary_Force* output)
+void NEP::compute_partitions(const NEP_Batch& batch)
 {
-  for (int p = 0; p < devices.number_of_partitions(); ++p) {
-    auto& part = output ? output->geometry[p] : devices.partition(p);
-    auto& atom = part.atom;
-    if (!atom.number_of_atoms)
+  for (auto part : local_atoms(&batch.devices)) {
+    if (!part.atom.number_of_atoms)
       continue;
-    gpu_detail::Device_Guard guard(part.device_id);
+    const int p = part.index;
     auto& local = partitions_[p];
     const auto& model = local.model ? *local.model : model_;
-    const auto domain =
-      output ? output->force_domain(p, box, devices.stream(p)) : part.force_domain(box);
-    model.compute_large_box(
-      domain,
-      candidate_list(part.neighbor_manager, part.num_centers),
-      local.workspace,
-      temperature);
+    const auto domain = batch.domain(p);
+    model.compute_large_box(domain, batch.candidates(p), local.workspace, batch.temperature);
     if (has_dftd3_) {
       auto& d3 = p ? *local.dftd3 : dftd3_;
       d3.compute_large_box(domain);
@@ -91,21 +96,35 @@ Force::Partitioned_NEP::Partitioned_NEP(Potential& potential)
   }
 }
 
-void Force::Partitioned_NEP::compute(
-  MultiGPU& devices, Box& box, float temperature, bool publish, Auxiliary_Force* output) const
+void Force::Partitioned_NEP::compute(const NEP_Batch& batch) const
 {
   if (nep)
-    nep->compute_partitions(devices, box, temperature, output);
+    nep->compute_partitions(batch);
   else if (charge)
-    charge->compute_partitions(devices, box, publish, output);
+    charge->compute_partitions(batch);
   else
-    vdw->compute_partitions(devices, box, publish, output);
+    vdw->compute_partitions(batch);
 }
 
-Auxiliary_Force& Force::compute_auxiliary_nep(Potential& potential, Box& box, float temperature)
+Force::Auxiliary_NEP Force::create_auxiliary_nep(
+  const std::string& model,
+  const std::string& filename,
+  int number_of_atoms,
+  const RunInput& run_input) const
+{
+  Auxiliary_NEP auxiliary;
+  auxiliary.potential = create_nep(model, filename, number_of_atoms, run_input);
+  if (multigpu_)
+    auxiliary.partition = Partitioned_NEP(*auxiliary.potential);
+  return auxiliary;
+}
+
+Auxiliary_Force&
+Force::compute_auxiliary_nep(const Auxiliary_NEP* auxiliary, Box& box, float temperature)
 {
   auto& devices = *multigpu_;
-  const Partitioned_NEP model(potential);
+  const auto& potential = auxiliary ? *auxiliary->potential : get_potential(0);
+  const auto& model = auxiliary ? auxiliary->partition : partitioned_neps_.front();
   auto& output =
     devices.prepare_auxiliary(box, potential.rc, potential.partition_cutoff(), !model.nep);
   const int count = devices.number_of_partitions();
@@ -122,7 +141,7 @@ Auxiliary_Force& Force::compute_auxiliary_nep(Potential& potential, Box& box, fl
       clear_force_properties(
         n, output.potential[p], output.force[p], output.virial[p], devices.stream(p));
   }
-  model.compute(devices, box, temperature, false, &output);
+  model.compute({devices, box, temperature, false, &output});
   devices.synchronize();
   return output;
 }
@@ -194,7 +213,7 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
     spin_runtime_->compute_partitions(*potentials_.front(), multigpu, box);
   } else if (!partitioned_neps_.empty()) {
     for (size_t i = 0; i < partitioned_neps_.size(); ++i)
-      partitioned_neps_[i].compute(multigpu, box, temperature_, i == 0);
+      partitioned_neps_[i].compute({multigpu, box, static_cast<float>(temperature_), i == 0});
   } else if (domain_potentials_.empty()) {
     multigpu.synchronize();
     if (fcp_)

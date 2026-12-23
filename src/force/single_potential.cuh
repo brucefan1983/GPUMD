@@ -20,17 +20,15 @@
 #include <string>
 
 class Atom;
-class MultiGPU;
 class RunInput;
 
 std::string read_nep_model_if_present(const std::string& filename, const Atom& atom);
 
-std::unique_ptr<Potential> create_nep(
+std::unique_ptr<Potential> create_single_gpu_nep(
   const std::string& model,
   const std::string& filename,
   const int number_of_atoms,
-  const RunInput& run_input,
-  MultiGPU* devices);
+  const RunInput& run_input);
 
 enum class Partition_Mode { Single, Domain, Layers, AllRows, Collective, Topology, DomainWithFile };
 
