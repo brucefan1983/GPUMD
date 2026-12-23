@@ -85,7 +85,7 @@ public:
   const std::vector<float>& get(GPU_Vector<float> Atom::* field, int method, int group);
   double structure_cutoff = 0.0;
   Structure_Data structure_data(const Atom& atom, const Box& box, int p, bool bead = false);
-  Structure_Partition& structure(const Atom& atom, const Box& box, double cutoff, int p);
+  Structure_Data histogram_data(const Atom& atom, const Box& box, int p, bool bead = false);
 
 private:
   MultiGPU* gpu_ = nullptr;
@@ -116,6 +116,7 @@ private:
   bool bec_ready_ = false;
   std::vector<float> bec_;
   bool structure_ready_ = false;
+  bool local_structure_ = false;
   std::vector<double> total_;
   std::vector<GPU_Vector<double>> partial_;
   Structure_Sample structure_;

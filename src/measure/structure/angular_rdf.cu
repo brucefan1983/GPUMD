@@ -119,6 +119,7 @@ __device__ __forceinline__ void accumulate_angular_rdf(
 static __global__ void gpu_find_rdf_ON1(
   int num_centers,
   const int* centers,
+  bool compact,
   int total,
   const int N,
   const double density,                   // system density
@@ -205,12 +206,12 @@ static __global__ void gpu_find_rdf_ON1(
                 total,
                 density,
                 rc_square,
-                centers ? rdf_ : rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
+                compact ? rdf_ : rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
                 rdf_bins_,
                 rdf_theta_bins_,
                 r_step_,
                 theta_step_,
-                centers != nullptr);
+                compact);
             }
           }
         }
@@ -222,6 +223,7 @@ static __global__ void gpu_find_rdf_ON1(
 static __global__ void gpu_find_rdf_ON1(
   int num_centers,
   const int* centers,
+  bool compact,
   const int N,
   const double density1,
   const double density2,
@@ -305,12 +307,12 @@ static __global__ void gpu_find_rdf_ON1(
                 num_atom1_,
                 density2,
                 rc_square,
-                centers ? rdf_ : rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
+                compact ? rdf_ : rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
                 rdf_bins_,
                 rdf_theta_bins_,
                 r_step_,
                 theta_step_,
-                centers != nullptr);
+                compact);
             }
           }
         }
@@ -369,12 +371,12 @@ static __global__ void gpu_find_rdf_ON1(
                 num_atom2_,
                 density1,
                 rc_square,
-                centers ? rdf_ : rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
+                compact ? rdf_ : rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
                 rdf_bins_,
                 rdf_theta_bins_,
                 r_step_,
                 theta_step_,
-                centers != nullptr);
+                compact);
             }
           }
         }
@@ -439,13 +441,15 @@ void AngularRDF::find_angular_rdf(
   const double* y = position_per_atom.data() + N;
   const double* z = position_per_atom.data() + N * 2;
 
+  const bool compact = distributed();
   double* rdf_g_ind =
-    rdf_g_.data() + size_t(rdf_atom_) * (centers ? 1 : N) * rdf_r_bins_ * rdf_theta_bins_;
+    rdf_g_.data() + size_t(rdf_atom_) * (compact ? 1 : N) * rdf_r_bins_ * rdf_theta_bins_;
 
   if (rdf_atom_ == 0) {
     gpu_find_rdf_ON1<<<grid_size, block_size>>>(
       num_centers,
       centers,
+      compact,
       rdf_N_,
       N,
       density1[rdf_atom_],
@@ -473,6 +477,7 @@ void AngularRDF::find_angular_rdf(
     gpu_find_rdf_ON1<<<grid_size, block_size>>>(
       num_centers,
       centers,
+      compact,
       N,
       density1[rdf_atom_],
       density2[rdf_atom_],
@@ -601,7 +606,7 @@ void AngularRDF::end_of_step(
   for (auto local : locals(atom)) {
     if (!local.atom.number_of_atoms)
       continue;
-    auto data = sample_->structure_data(atom, box, local.index);
+    auto data = sample_->histogram_data(atom, box, local.index);
     auto& histogram = data.part ? data.part->prepare_histogram(rdf_.size()) : rdf_g_;
     accumulate(box, data.cells, data.position, data.type, data.count, data.centers, histogram);
     if (data.part)

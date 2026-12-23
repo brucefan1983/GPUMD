@@ -275,7 +275,7 @@ void SRO::end_of_step(
   for (auto local : locals(atom)) {
     if (!local.atom.number_of_atoms)
       continue;
-    auto data = sample_->structure_data(atom, box, local.index, is_pimd(integrate.get_type()));
+    auto data = sample_->histogram_data(atom, box, local.index, is_pimd(integrate.get_type()));
     auto& work = work_[local.index];
     find_sro(
       box,

@@ -85,7 +85,15 @@ void Structure_Cells::build(
   const GPU_Vector<double>& position,
   gpuStream_t stream)
 {
+  if (
+    !stream && source == position.data() && n == atoms && cell_width == width &&
+    std::equal(bins, bins + 3, shape))
+    return;
   find_cell_list(n, width, bins, box, position, scan, counts, offsets, contents, nullptr, stream);
+  source = stream ? nullptr : position.data();
+  atoms = n;
+  cell_width = width;
+  std::copy_n(bins, 3, shape);
 }
 
 void Structure_Cells::neighbors(
@@ -96,6 +104,7 @@ void Structure_Cells::neighbors(
   GPU_Vector<int>& NN,
   GPU_Vector<int>& NL)
 {
+  source = nullptr;
   if (!status.size())
     status.resize(1);
   find_neighbor(
@@ -156,10 +165,17 @@ void Measure_Sample::begin()
   potential.begin();
   unwrapped.begin();
   structure_ready_ = false;
+  local_structure_ = false;
+  if (cells_)
+    cells_->source = nullptr;
   for (auto& field : fields_)
     field.valid = false;
-  for (auto& part : parts_)
-    part.cutoff = -1;
+  if (gpu_ && structure_cutoff > 0 && parts_.empty())
+    parts_ = std::vector<Structure_Partition>(gpu_->number_of_partitions());
+  for (auto& part : parts_) {
+    part.ready = false;
+    part.cells.source = nullptr;
+  }
 }
 
 void Measure_Sample::invalidate_charge()
@@ -457,29 +473,30 @@ Structure_Data Measure_Sample::structure_data(const Atom& atom, const Box& box, 
       atom.number_of_atoms,
       nullptr,
       nullptr};
-  auto& part = structure(atom, box, structure_cutoff, p);
-  return {part.type, part.position, part.cells, int(part.owned.size()), part.centers.data(), &part};
-}
-
-Structure_Partition&
-Measure_Sample::structure(const Atom& atom, const Box& box, double cutoff, int p)
-{
-  auto& gpu = *gpu_;
   if (!structure_ready_) {
     get(&Atom::position_per_atom);
-    structure_.prepare(gpu, box, cutoff);
-    if (parts_.empty())
-      parts_ = std::vector<Structure_Partition>(gpu.number_of_partitions());
+    structure_.prepare(*gpu_, box, structure_cutoff);
     structure_ready_ = true;
   }
   auto& part = parts_[p];
-  if (part.cutoff != cutoff) {
-    const double radius = cutoff * box.get_area(gpu.partition_direction()) / box.get_volume() +
-                          16.0 * std::numeric_limits<float>::epsilon();
-    part.prepare(structure_, atom, p, radius);
-    part.cutoff = cutoff;
+  if (!part.ready)
+    part.prepare(structure_, atom, p);
+  return {part.type, part.position, part.cells, int(part.owned.size()), part.centers.data(), &part};
+}
+
+Structure_Data Measure_Sample::histogram_data(const Atom& atom, const Box& box, int p, bool bead)
+{
+  if (!gpu_ || structure_ready_ || bead)
+    return structure_data(atom, box, p, bead);
+  if (!local_structure_) {
+    if (!gpu_->can_reuse_neighbors(box, structure_cutoff, structure_cutoff))
+      return structure_data(atom, box, p);
+    local_structure_ = true;
   }
-  return part;
+  auto& local = gpu_->partition(p);
+  auto& part = parts_[p];
+  return {
+    local.local_type, local.local_position, part.cells, local.atom.number_of_atoms, nullptr, &part};
 }
 
 const std::vector<double>& Sample_Field::get(Atom& atom, bool enabled, int method, int group)

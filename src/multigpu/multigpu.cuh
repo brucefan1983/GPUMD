@@ -152,6 +152,7 @@ public:
   }
   bool update_partitions(Box& box, double cutoff, bool need_ids, bool all_local_rows);
   bool update_topology(int p, int& owned, std::vector<int>& ids);
+  bool can_reuse_neighbors(const Box& box, double cutoff, double radius);
   Auxiliary_Force&
   prepare_auxiliary(Box& box, double cutoff, double radius = 0.0, bool exchange_fields = false);
   void exchange_inner(float* const* field, const Auxiliary_Force* output);
@@ -283,7 +284,6 @@ private:
   std::unique_ptr<Auxiliary_Force> auxiliary_;
   std::unique_ptr<Partition[]> auxiliary_partitions_;
   std::unique_ptr<Exchange[]> auxiliary_exchanges_;
-  bool can_reuse_neighbors(const Box& box, double cutoff, double radius);
   bool needs_staging(int from, int to) const;
   void stage_ghosts(size_t width);
   void transfer_to_current(

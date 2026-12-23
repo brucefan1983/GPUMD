@@ -330,7 +330,7 @@ void ADF::end_of_step(
   for (auto local : locals(atom)) {
     if (!local.atom.number_of_atoms)
       continue;
-    auto data = sample_->structure_data(atom, box, local.index);
+    auto data = sample_->histogram_data(atom, box, local.index);
     auto& work = work_[data.workspace()];
     if (data.part)
       initialize_buffers(work, data.type.size());

@@ -21,6 +21,10 @@
 struct Structure_Cells {
   GPU_Exclusive_Scan scan;
   GPU_Vector<int> counts, offsets, contents, status;
+  const double* source = nullptr;
+  double cell_width = 0;
+  int atoms = 0;
+  int shape[3] = {};
   static void checked_grid(Box& box, double cutoff, int num_atoms, int bins[3], const char* name);
   void build(
     int n,
@@ -68,14 +72,14 @@ struct Structure_Partition {
     return subset;
   }
 
-  double cutoff = -1;
-  void prepare(const Structure_Sample& sample, const Atom& atom, int p, double radius)
+  bool ready = false;
+  void prepare(const Structure_Sample& sample, const Atom& atom, int p)
   {
     id.clear();
     owned.clear();
     const size_t n = atom.number_of_atoms;
     const double center = 0.5 * (sample.lower[p] + sample.upper[p]);
-    const double width = 0.5 * (sample.upper[p] - sample.lower[p]) + radius;
+    const double width = 0.5 * (sample.upper[p] - sample.lower[p]) + sample.radius;
     for (size_t i = 0; i < n; ++i) {
       if (sample.owner[i] == p) {
         owned.push_back(id.size());
@@ -106,6 +110,7 @@ struct Structure_Partition {
     if (centers.size() != owned.size())
       centers.resize_reuse(owned.size());
     centers.copy_from_host(owned.data());
+    ready = true;
   }
 };
 

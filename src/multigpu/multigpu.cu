@@ -1248,8 +1248,8 @@ void MultiGPU::build_neighbors(Box& box, double cutoff, bool need_ids, bool all_
   }
 }
 
-static __global__ void check_auxiliary_positions(
-  int n, int stride, const double* position, const double* local, int* changed)
+static __global__ void
+check_local_positions(int n, int stride, const double* position, const double* local, int* changed)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (
@@ -1265,6 +1265,8 @@ bool MultiGPU::can_reuse_neighbors(const Box& box, double cutoff, double radius)
     box.pbc_x != box_at_build_.pbc_x || box.pbc_y != box_at_build_.pbc_y ||
     box.pbc_z != box_at_build_.pbc_z || !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h))
     return false;
+  if (!auxiliary_)
+    auxiliary_ = std::make_unique<Auxiliary_Force>();
   auto& changed = auxiliary_->changed;
   changed.resize(number_of_partitions_);
   for (int p = 0; p < number_of_partitions_; ++p) {
@@ -1276,7 +1278,7 @@ bool MultiGPU::can_reuse_neighbors(const Box& box, double cutoff, double radius)
     if (!changed[p].size())
       changed[p].resize(1);
     changed[p].fill_async(0, stream(p));
-    check_auxiliary_positions<<<(n - 1) / 128 + 1, 128, 0, stream(p)>>>(
+    check_local_positions<<<(n - 1) / 128 + 1, 128, 0, stream(p)>>>(
       n,
       part.num_local,
       part.atom.position_per_atom.data(),
