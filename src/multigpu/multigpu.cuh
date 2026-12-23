@@ -160,6 +160,7 @@ public:
   void exchange_inner(float* const* field, const Auxiliary_Force* output);
   const std::vector<Group>& groups() const { return *group_; }
   void wait_for_ghost_reads();
+  void order_partition_streams();
   void synchronize();
 
   int number_of_partitions() const { return number_of_partitions_; }
@@ -279,6 +280,7 @@ private:
   GPU_Pinned_Vector<int> neighbor_status_;
   GPU_Pinned_Vector<double> host_thermo_, partial_sums_;
   Partition partitions_[max_partitions];
+  GPU_Event transfer_ready_[max_partitions];
   Exchange exchanges_[max_partitions];
   bool peer_access_[max_partitions][max_partitions] = {};
   GPU_Pinned_Vector<unsigned char> staging_;

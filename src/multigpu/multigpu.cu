@@ -44,6 +44,29 @@ void MultiGPU::synchronize()
   }
 }
 
+void MultiGPU::order_partition_streams()
+{
+  for (int p = 1; p < number_of_partitions_; ++p) {
+    if (device_id(p) != device_id(0)) {
+      synchronize();
+      return;
+    }
+  }
+  if (!transfer_ready_[0].get()) {
+    for (int p = 0; p < number_of_partitions_; ++p)
+      transfer_ready_[p].create(device_id(p));
+  }
+  gpu_detail::Device_Guard guard(device_id(0));
+  auto& first = partitions_[0].stream;
+  for (int p = 1; p < number_of_partitions_; ++p) {
+    transfer_ready_[p].record_on_current_device(stream(p));
+    first.wait_on_current_device(transfer_ready_[p]);
+  }
+  transfer_ready_[0].record_on_current_device(first.get());
+  for (int p = 1; p < number_of_partitions_; ++p)
+    partitions_[p].stream.wait_on_current_device(transfer_ready_[0]);
+}
+
 static int find_partition_direction(const Box& box)
 {
   const double infinity = std::numeric_limits<double>::infinity();
@@ -1421,7 +1444,7 @@ void MultiGPU::exchange_inner(float* const* field, const Auxiliary_Force* output
       n, data.order.data(), field[p], data.send_field.data());
     GPU_CHECK_KERNEL
   }
-  synchronize();
+  order_partition_streams();
   for (int p = 0; p < count; ++p) {
     int offset = local_atom(p).number_of_atoms;
     if (!offset)
@@ -1437,7 +1460,7 @@ void MultiGPU::exchange_inner(float* const* field, const Auxiliary_Force* output
       }
     }
   }
-  synchronize();
+  order_partition_streams();
 }
 
 void MultiGPU::prepare_images()

@@ -210,12 +210,14 @@ struct Distributed_PPPM::Mesh {
     GPU_Vector<Mesh_Bounds> bounds;
     GPU_Vector<gpufftComplex> halo;
     GPU_Vector<double> totals;
-    Mesh_Bounds extent;
+    GPU_Event totals_ready;
   };
 
   PPPM::Para para = {};
   std::unique_ptr<Distributed_FFT> fft;
   Workspace work[MultiGPU::max_partitions];
+  GPU_Pinned_Vector<Mesh_Bounds> extent;
+  GPU_Pinned_Vector<double> host_totals;
   int fields = 0;
 
   void locate(MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms, const char* label);
@@ -227,6 +229,10 @@ void Distributed_PPPM::Mesh::locate(
   MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms, const char* label)
 {
   const int count = devices.number_of_partitions();
+  if (!extent.size()) {
+    extent.resize(count);
+    host_totals.resize(7 * count);
+  }
   for (int p = 0; p < count; ++p) {
     auto& w = work[p];
     auto& atom = devices.local_atom(p);
@@ -236,6 +242,7 @@ void Distributed_PPPM::Mesh::locate(
     if (!w.bounds.size()) {
       w.bounds.resize(1);
       w.totals.resize(7);
+      w.totals_ready.create(devices.device_id(p));
     }
     CHECK(gpuMemsetAsync(w.bounds.data(), 0, sizeof(Mesh_Bounds), stream));
     if (n) {
@@ -251,18 +258,19 @@ void Distributed_PPPM::Mesh::locate(
         w.bounds.data());
       GPU_CHECK_KERNEL
     }
+    w.bounds.copy_to_host_async(extent.data() + p, stream);
   }
   double squared_charge = 0.0;
   for (int p = 0; p < count; ++p) {
     auto& w = work[p];
-    gpu_detail::Device_Guard guard(devices.device_id(p));
     devices.partition(p).stream.synchronize();
-    w.bounds.copy_to_host(&w.extent);
-    squared_charge += w.extent.squared_charge;
+    squared_charge += extent[p].squared_charge;
     const size_t size =
-      static_cast<size_t>(w.extent.left + w.extent.right) * fft->layout(p).plane_size() * fields;
-    if (w.halo.size() < size)
+      static_cast<size_t>(extent[p].left + extent[p].right) * fft->layout(p).plane_size() * fields;
+    if (w.halo.size() < size) {
+      gpu_detail::Device_Guard guard(devices.device_id(p));
       w.halo.resize(size);
+    }
   }
   if (label)
     para.print_force_error(devices.number_of_atoms(), box, squared_charge, label);
@@ -270,11 +278,11 @@ void Distributed_PPPM::Mesh::locate(
 
 void Distributed_PPPM::Mesh::exchange(MultiGPU& devices, bool reverse)
 {
-  devices.synchronize();
+  devices.order_partition_streams();
   const int count = devices.number_of_partitions();
   for (int p = 0; p < count; ++p) {
     const auto& layout = fft->layout(p);
-    const auto& bounds = work[p].extent;
+    const auto& bounds = extent[p];
     const int layers = bounds.left + bounds.right;
     const int plane = layout.plane_size();
     for (int slot = 0; slot < layers;) {
@@ -315,14 +323,14 @@ void Distributed_PPPM::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms* 
     auto& w = work[p];
     const int n = devices.local_atom(p).number_of_atoms;
     CHECK(gpuMemsetAsync(fft->grid(p), 0, sizeof(gpufftComplex) * layout.grid_size(), stream));
-    const size_t halo = static_cast<size_t>(w.extent.left + w.extent.right) * layout.plane_size();
+    const size_t halo = static_cast<size_t>(extent[p].left + extent[p].right) * layout.plane_size();
     if (halo)
       CHECK(gpuMemsetAsync(w.halo.data(), 0, sizeof(gpufftComplex) * halo, stream));
     if (n) {
       mesh_values<0><<<(n - 1) / 128 + 1, 128, 0, stream>>>(
         n,
         layout,
-        w.extent,
+        extent[p],
         w.points.data(),
         fft->grid(p),
         w.halo.data(),
@@ -349,6 +357,10 @@ void Distributed_PPPM::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms* 
         <<<blocks, 128, 0, stream>>>(para, layout, vdw, fft->spectrum(p), work[p].totals.data());
     }
     GPU_CHECK_KERNEL
+    if (fields == 4) {
+      work[p].totals.copy_to_host_async(host_totals.data() + 7 * p, stream);
+      work[p].totals_ready.record_on_current_device(stream);
+    }
   }
   fft->inverse();
   exchange(devices, true);
@@ -356,11 +368,9 @@ void Distributed_PPPM::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms* 
   if (fields == 4) {
     double sum[7] = {};
     for (int p = 0; p < count; ++p) {
-      gpu_detail::Device_Guard guard(devices.device_id(p));
-      double values[7];
-      work[p].totals.copy_to_host(values);
+      work[p].totals_ready.synchronize();
       for (int d = 0; d < 7; ++d)
-        sum[d] += values[d];
+        sum[d] += host_totals[7 * p + d];
     }
     const float scale = (vdw ? 1.0f : K_C_SP) / devices.number_of_atoms();
     for (int d = 0; d < 7; ++d)
@@ -378,7 +388,7 @@ void Distributed_PPPM::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms* 
       mesh_values<10><<<(n - 1) / 128 + 1, 128, 0, stream>>>(
         n,
         layout,
-        w.extent,
+        extent[p],
         w.points.data(),
         fft->grid(p),
         w.halo.data(),
@@ -390,7 +400,7 @@ void Distributed_PPPM::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms* 
       mesh_values<4><<<(n - 1) / 128 + 1, 128, 0, stream>>>(
         n,
         layout,
-        w.extent,
+        extent[p],
         w.points.data(),
         fft->grid(p),
         w.halo.data(),
@@ -401,7 +411,7 @@ void Distributed_PPPM::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms* 
     }
     GPU_CHECK_KERNEL
   }
-  devices.synchronize();
+  devices.order_partition_streams();
 }
 
 Distributed_PPPM::Distributed_PPPM() = default;
