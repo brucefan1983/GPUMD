@@ -502,7 +502,7 @@ void Ewald::reduce_structure_factor(MultiGPU& devices)
   const size_t bytes = 2 * sizeof(float) * count;
   int step = 1;
   for (; step < partitions_; step *= 2) {
-    devices.synchronize();
+    devices.order_partition_streams();
     for (int p = 0; p + step < partitions_; p += 2 * step) {
       auto& local = work_[p];
       gpu_detail::Device_Guard guard(devices.device_id(p));
@@ -516,7 +516,7 @@ void Ewald::reduce_structure_factor(MultiGPU& devices)
     }
   }
   for (step /= 2; step; step /= 2) {
-    devices.synchronize();
+    devices.order_partition_streams();
     for (int p = 0; p + step < partitions_; p += 2 * step) {
       devices.transfer(
         p, p + step, work_[p].structure.data(), work_[p + step].structure.data(), bytes);

@@ -329,19 +329,26 @@ void MultiGPU::transfer_to_current(
   } else if (peer_access_[to][from]) {
     CHECK(gpuMemcpyPeerAsync(dst, target.device_id, src, source.device_id, bytes, stream));
   } else {
-    const size_t capacity = std::min(bytes, staging_limit);
-    if (staging_.size() < capacity)
-      staging_.resize(capacity);
     const auto* input = static_cast<const unsigned char*>(src);
     auto* output = static_cast<unsigned char*>(dst);
     for (size_t offset = 0; offset < bytes;) {
-      const size_t size = std::min(capacity, bytes - offset);
+      const size_t size = std::min(staging_limit / 2, bytes - offset);
+      auto& buffer = staging_[next_staging_];
+      next_staging_ = 1 - next_staging_;
+      if (buffer.receiver >= 0)
+        buffer.copied[buffer.receiver].synchronize();
+      if (buffer.host.size() < size)
+        buffer.host.resize(std::min(size + size / 8, staging_limit / 2));
+      if (!buffer.copied[to].get())
+        buffer.copied[to].create(target.device_id);
       {
         gpu_detail::Device_Guard source_guard(source.device_id);
-        CHECK(gpuMemcpy(staging_.data(), input + offset, size, gpuMemcpyDeviceToHost));
+        CHECK(gpuMemcpy(buffer.host.data(), input + offset, size, gpuMemcpyDeviceToHost));
       }
-      CHECK(gpuMemcpyAsync(output + offset, staging_.data(), size, gpuMemcpyHostToDevice, stream));
-      receive.synchronize();
+      CHECK(
+        gpuMemcpyAsync(output + offset, buffer.host.data(), size, gpuMemcpyHostToDevice, stream));
+      buffer.copied[to].record_on_current_device(stream);
+      buffer.receiver = to;
       offset += size;
     }
   }

@@ -308,7 +308,13 @@ private:
   GPU_Event transfer_ready_[max_partitions];
   Exchange exchanges_[max_partitions];
   bool peer_access_[max_partitions][max_partitions] = {};
-  GPU_Pinned_Vector<unsigned char> staging_;
+  struct Staging_Buffer {
+    GPU_Pinned_Vector<unsigned char> host;
+    GPU_Event copied[max_partitions];
+    int receiver = -1;
+  };
+  Staging_Buffer staging_[2];
+  int next_staging_ = 0;
 
   std::unique_ptr<Auxiliary_Force> auxiliary_;
   std::unique_ptr<Partition[]> auxiliary_partitions_;
