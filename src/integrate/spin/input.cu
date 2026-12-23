@@ -49,9 +49,11 @@ private:
     const std::vector<Group>& group,
     const Box& box,
     const Atom& atom,
-    GPU_Vector<double>& thermo) override
+    GPU_Vector<double>& thermo,
+    double* host,
+    int count) override
   {
-    spin_.find_spin_thermo(group, box, atom, thermo);
+    spin_.find_spin_thermo(group, box, atom, thermo, host, count);
   }
 };
 

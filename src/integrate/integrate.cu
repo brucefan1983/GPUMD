@@ -67,14 +67,14 @@ void Integrate::bind(MultiGPU& multigpu)
 {
   multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
   const bool standard = multigpu_ && !dynamic_cast<Spin_Ensemble*>(ensemble_.get());
-  thermo_optional_ = standard && (type_ == EnsembleType::NVE || type_ == EnsembleType::NVT_LAN ||
-                                  type_ == EnsembleType::NVT_BAO);
   ensemble_->bind(multigpu);
-  partition_streams_ =
-    thermo_optional_ ||
-    (standard && (type_ == EnsembleType::NVT_BER || type_ == EnsembleType::NPT_BER ||
-                  type_ == EnsembleType::NPT_SCR || type_ == EnsembleType::NVT_BDP ||
-                  type_ == EnsembleType::NVT_NHC));
+  scales_after_thermo_ =
+    standard && (type_ == EnsembleType::NVT_BER || type_ == EnsembleType::NPT_BER ||
+                 type_ == EnsembleType::NPT_SCR || type_ == EnsembleType::NVT_BDP ||
+                 type_ == EnsembleType::NVT_NHC);
+  partition_streams_ = scales_after_thermo_ ||
+                       (standard && (type_ == EnsembleType::NVE || type_ == EnsembleType::NVT_LAN ||
+                                     type_ == EnsembleType::NVT_BAO));
 }
 
 EnsembleType Integrate::get_type() const { return type_; }
@@ -235,6 +235,7 @@ void Integrate::compute1(
     ensemble.initialize_before_first_step(time_step, number_of_steps, group, box, atom, thermo);
   }
 
+  ensemble.publish_thermo = !partition_streams_;
   ensemble.compute1(time_step, step, number_of_steps, group, box, atom, thermo);
   if (multigpu_ && !partition_streams_)
     multigpu_->synchronize();
@@ -249,10 +250,11 @@ void Integrate::compute2(
   Atom& atom,
   GPU_Vector<double>& thermo,
   Force& force,
-  bool sample_thermo)
+  bool sample_thermo,
+  bool read_atoms)
 {
   Ensemble& ensemble = *ensemble_;
-  ensemble.sample_thermo = !thermo_optional_ || sample_thermo || step + 1 == number_of_steps;
+  ensemble.publish_thermo = !partition_streams_ || sample_thermo || step + 1 == number_of_steps;
   set_target_temperature(step, number_of_steps);
 
   ensemble.compute2(time_step, step, number_of_steps, group, box, atom, thermo, force);
@@ -262,7 +264,8 @@ void Integrate::compute2(
     type_ == EnsembleType::WALL_PISTON) {
     ensemble.find_thermo(box.get_volume(), group, atom, thermo);
   }
-  if (multigpu_ && !thermo_optional_)
+  const bool atoms_ready = ensemble.publish_thermo && !scales_after_thermo_;
+  if (multigpu_ && (!partition_streams_ || (read_atoms && !atoms_ready)))
     multigpu_->synchronize();
 }
 

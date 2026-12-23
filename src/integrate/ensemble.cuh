@@ -89,7 +89,7 @@ public:
   {
     multigpu_ = multigpu.number_of_partitions() > 1 ? &multigpu : nullptr;
   }
-  bool sample_thermo = true;
+  bool publish_thermo = true;
 
   Ensemble(void);
   virtual ~Ensemble(void);
@@ -142,7 +142,8 @@ public:
     const Atom& atom,
     GPU_Vector<double>& thermo,
     double* host = nullptr,
-    int count = 8);
+    int count = 8,
+    const GPU_Vector<double>* virial = nullptr);
 
   void find_thermo(
     const double volume,
@@ -236,6 +237,13 @@ protected:
 
   void scale_positions_npt(Atom& atom, const double* factors);
 
+  const double* temperature_for_scaling(
+    double volume,
+    const std::vector<Group>& group,
+    const Atom& atom,
+    GPU_Vector<double>& thermo,
+    double* host,
+    int count);
   void scale_velocity_global(const double factor, Atom& atom);
 
   const double* group_kinetic_energies(const std::vector<Group>& group, Atom& atom);

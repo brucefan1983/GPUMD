@@ -63,6 +63,5 @@ void Ensemble_NVE::compute2(
 {
   velocity_verlet(false, time_step, group, atom);
 
-  if (sample_thermo)
-    find_thermo(box.get_volume(), group, atom, thermo);
+  find_thermo(box.get_volume(), group, atom, thermo);
 }

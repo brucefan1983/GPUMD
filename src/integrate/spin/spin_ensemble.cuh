@@ -70,7 +70,12 @@ private:
   Atom_State<double, true> modifiers_;
   void prepare_pressure_virial(Atom& atom);
   void find_spin_thermo(
-    const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo);
+    const std::vector<Group>& group,
+    const Box& box,
+    const Atom& atom,
+    GPU_Vector<double>& thermo,
+    double* host = nullptr,
+    int count = 8);
   Box start_box_;
   Atom_State<double, true> start_position_, endpoint_position_;
   Atom_State<int, true> endpoint_images_;

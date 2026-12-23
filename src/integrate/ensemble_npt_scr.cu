@@ -224,7 +224,8 @@ void Ensemble_NPT_SCR::compute2(
 
   int N_fixed = (fixed_group == -1) ? 0 : group[fixed_grouping_method].cpu_size[fixed_group];
   double cpu_thermo[8];
-  find_thermo(box.get_volume(), group, atom, thermo, cpu_thermo);
+  find_thermo(
+    box.get_volume(), group, atom, thermo, cpu_thermo, num_target_pressure_components == 6 ? 8 : 5);
 
   double ek = cpu_thermo[0];
   int ndeg = 3 * (number_of_atoms - N_fixed);

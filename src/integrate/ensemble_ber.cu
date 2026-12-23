@@ -223,7 +223,7 @@ static __global__ void gpu_berendsen_temperature(
   int N,
   double temperature,
   double coupling,
-  double* g_prop,
+  const double* g_prop,
   double* g_vx,
   double* g_vy,
   double* g_vz)
@@ -264,13 +264,12 @@ void Ensemble_BER::compute2(
   velocity_verlet(false, time_step, group, atom);
 
   double cpu_thermo[8];
-  find_thermo(box.get_volume(), group, atom, thermo, multigpu_ ? cpu_thermo : nullptr);
-  if (!multigpu_ && type == EnsembleType::NPT_BER) {
-    const int width = num_target_pressure_components == 6 ? 6 : 3;
-    thermo.copy_to_host(cpu_thermo + 2, width, 2);
-  }
+  const int count =
+    type == EnsembleType::NVT_BER ? 1 : (num_target_pressure_components == 6 ? 8 : 5);
+  const auto* device_temperature =
+    temperature_for_scaling(box.get_volume(), group, atom, thermo, cpu_thermo, count);
   if (temperature_coupling > 1.0e-5) {
-    if (multigpu_) {
+    if (!device_temperature) {
       const double t = cpu_thermo[0];
       const double factor = sqrt(1.0 + temperature_coupling * (temperature / t - 1.0));
       scale_velocity_global(factor, atom);
@@ -279,7 +278,7 @@ void Ensemble_BER::compute2(
         number_of_atoms,
         temperature,
         temperature_coupling,
-        thermo.data(),
+        device_temperature,
         atom.velocity_per_atom.data(),
         atom.velocity_per_atom.data() + number_of_atoms,
         atom.velocity_per_atom.data() + 2 * number_of_atoms);

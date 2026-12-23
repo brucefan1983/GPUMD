@@ -373,11 +373,14 @@ void Ensemble::find_thermo(
   const Atom& atom,
   GPU_Vector<double>& thermo,
   double* host,
-  int count)
+  int count,
+  const GPU_Vector<double>* virial)
 {
   if (multigpu_) {
+    if (!publish_thermo && !host)
+      return;
     const int n = get_number_of_atoms_for_temperature(atom.number_of_atoms, group);
-    multigpu_->find_thermo(n, volume, thermo, nullptr, nullptr, host, count);
+    multigpu_->find_thermo(n, volume, thermo, virial, nullptr, host, count, publish_thermo);
     return;
   }
   find_thermo(
@@ -386,7 +389,7 @@ void Ensemble::find_thermo(
     atom.mass,
     atom.potential_per_atom,
     atom.velocity_per_atom,
-    atom.virial_per_atom,
+    virial ? virial[0] : atom.virial_per_atom,
     thermo);
   if (host)
     thermo.copy_to_host(host, count);
@@ -421,6 +424,24 @@ gpu_scale_velocity(const int N, const double factor, double* g_vx, double* g_vy,
     g_vy[i] *= factor;
     g_vz[i] *= factor;
   }
+}
+
+const double* Ensemble::temperature_for_scaling(
+  double volume,
+  const std::vector<Group>& group,
+  const Atom& atom,
+  GPU_Vector<double>& thermo,
+  double* host,
+  int count)
+{
+  if (multigpu_) {
+    find_thermo(volume, group, atom, thermo, host, count);
+    return nullptr;
+  }
+  find_thermo(volume, group, atom, thermo);
+  if (count > 2)
+    thermo.copy_to_host(host + 2, count - 2, 2);
+  return thermo.data();
 }
 
 void Ensemble::scale_velocity_global(const double factor, Atom& atom)

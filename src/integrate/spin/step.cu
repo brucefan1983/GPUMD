@@ -141,26 +141,21 @@ void Spin_Ensemble::prepare_pressure_virial(Atom& atom)
 }
 
 void Spin_Ensemble::find_spin_thermo(
-  const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo)
+  const std::vector<Group>& group,
+  const Box& box,
+  const Atom& atom,
+  GPU_Vector<double>& thermo,
+  double* host,
+  int count)
 {
-  if (pressure_virial_.empty()) {
-    find_thermo(box.get_volume(), group, atom, thermo);
-  } else if (multigpu_) {
-    multigpu_->find_thermo(
-      get_number_of_atoms_for_temperature(atom.number_of_atoms, group),
-      box.get_volume(),
-      thermo,
-      pressure_virial_.data());
-  } else {
-    find_thermo(
-      box.get_volume(),
-      group,
-      atom.mass,
-      atom.potential_per_atom,
-      atom.velocity_per_atom,
-      pressure_virial_[0],
-      thermo);
-  }
+  find_thermo(
+    box.get_volume(),
+    group,
+    atom,
+    thermo,
+    host,
+    count,
+    pressure_virial_.empty() ? nullptr : pressure_virial_.data());
 }
 
 void Spin_Ensemble::evaluate(Force& force, Box& box, Atom& atom, const std::vector<Group>& group)

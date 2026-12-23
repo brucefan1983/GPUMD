@@ -32,7 +32,7 @@ private:
   std::unique_ptr<Ensemble> ensemble_;
   MultiGPU* multigpu_ = nullptr;
   bool partition_streams_ = false;
-  bool thermo_optional_ = false;
+  bool scales_after_thermo_ = false;
 
   EnsembleType type_ = EnsembleType::UNKNOWN;
   int fixed_group_ = -1; // ID of the group in which the atoms will be fixed
@@ -58,7 +58,6 @@ private:
 public:
   static bool supports_partitions(const std::string& name);
   bool has_ensemble() const;
-  bool thermo_optional() const { return thermo_optional_; }
   bool compute1_on_partition_streams() const { return partition_streams_; }
   EnsembleType get_type() const;
   int get_fixed_group() const;
@@ -113,7 +112,8 @@ public:
     Atom& atom,
     GPU_Vector<double>& thermo,
     Force& force,
-    bool sample_thermo = true);
+    bool sample_thermo = true,
+    bool read_atoms = true);
 
   void parse_ensemble(
     const std::vector<std::string>& tokens,
