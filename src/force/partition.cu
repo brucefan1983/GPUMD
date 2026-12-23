@@ -201,7 +201,7 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
         atom.virial_per_atom,
         part.stream.get());
     if (!rebuilt && part.num_local > atom.number_of_atoms)
-      part.stream.wait(part.ghost_ready);
+      part.stream.wait_on_current_device(part.ghost_ready);
     if (atom.number_of_atoms && !domain_potentials_.empty()) {
       auto& model = *(p ? domain_potentials_[p - 1] : potentials_.front());
       if (use_labels_ && rebuilt)

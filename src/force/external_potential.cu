@@ -47,11 +47,11 @@ External_Potential external_potential(const std::string& name)
 {
 #ifdef USE_DEEPMD
   if (name == "dp")
-    return {create_dp};
+    return {create_dp, Partition_Mode::Single, true};
 #endif
 #ifdef USE_NNAP
   if (name == "nnap" || name == "nnap_zbl")
-    return {create_nnap};
+    return {create_nnap, Partition_Mode::Single, true};
 #endif
   (void)name;
   return {};

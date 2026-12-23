@@ -48,6 +48,7 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
+#include <cmath>
 #include <cstring>
 #include <vector>
 
@@ -76,6 +77,7 @@ struct Potential_Model {
   };
   Type type;
   Partition_Mode mode;
+  bool second_file = false;
   External_Potential::Factory create = nullptr;
 };
 
@@ -99,17 +101,17 @@ static Potential_Model potential_model(const std::string& name)
   if (name == "meam")
     return {Model::Meam, Partition_Mode::AllRows};
   if (name == "nep_ilp")
-    return {Model::IlpNep, Partition_Mode::Layers};
+    return {Model::IlpNep, Partition_Mode::Layers, true};
   if (name == "tersoff_ilp")
-    return {Model::IlpTersoff, Partition_Mode::Layers};
+    return {Model::IlpTersoff, Partition_Mode::Layers, true};
   if (name == "sw_ilp")
-    return {Model::IlpSw, Partition_Mode::Layers};
+    return {Model::IlpSw, Partition_Mode::Layers, true};
   if (name == "fcp")
     return {Model::Fcp, Partition_Mode::Collective};
   if (name == "reaxff")
     return {Model::Reaxff, Partition_Mode::Collective};
   if (name == "molecular")
-    return {Model::Molecular, Partition_Mode::Topology};
+    return {Model::Molecular, Partition_Mode::Topology, true};
   if (
     name == "nep" || name == "nep_temperature" || name == "nep_spin" || name == "qnep1" ||
     name == "qnep2" || name == "qnep3" || name == "nep_vdw" || name == "qnep3_vdw")
@@ -119,7 +121,7 @@ static Potential_Model potential_model(const std::string& name)
     !external.create || external.mode == Partition_Mode::Collective ||
     external.mode == Partition_Mode::Topology)
     external.mode = Partition_Mode::Single;
-  return {Model::External, external.mode, external.create};
+  return {Model::External, external.mode, external.second_file, external.create};
 }
 
 bool Force::supports_partitions(const std::string& model)
@@ -129,9 +131,8 @@ bool Force::supports_partitions(const std::string& model)
 
 bool Force::supports_partition_direction(const std::string& model)
 {
-  const auto mode = potential_model(model).mode;
-  return mode == Partition_Mode::Domain || mode == Partition_Mode::Collective ||
-         mode == Partition_Mode::AllRows;
+  const auto selected = potential_model(model);
+  return selected.mode != Partition_Mode::Single && !selected.second_file;
 }
 
 std::unique_ptr<Potential> Force::create_nep_potential(
@@ -293,30 +294,38 @@ void Force::parse_potential(
     const std::string name(potential_name);
     const auto selected = potential_model(name);
     const auto mode = selected.mode;
-    if (!multigpu_ || mode == Partition_Mode::Collective || mode == Partition_Mode::Topology) {
-      potential = create_non_nep_potential(
-        tokens, selected, fid_potential, potential_name, num_types, box, atom, run_input);
-    } else {
-      if (mode == Partition_Mode::Single)
-        PRINT_INPUT_ERROR(("MultiGPU does not support potential " + name + ".").c_str());
+    if (multigpu_ && mode == Partition_Mode::Single)
+      PRINT_INPUT_ERROR(("MultiGPU does not support potential " + name + ".").c_str());
+    const bool local =
+      multigpu_ && mode != Partition_Mode::Collective && mode != Partition_Mode::Topology;
+    const int count_models = local ? multigpu_->number_of_partitions() : 1;
+    fpos_t position;
+    if (local) {
       use_labels_ = mode == Partition_Mode::Layers;
       all_local_rows_ = mode == Partition_Mode::AllRows;
-      fpos_t position;
       if (fgetpos(fid_potential, &position))
         PRINT_INPUT_ERROR("Cannot read potential file position.");
-      for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-        gpu_detail::Device_Guard guard(multigpu_->device_id(p));
-        if (p && fsetpos(fid_potential, &position))
-          PRINT_INPUT_ERROR("Cannot restore potential file position.");
-        auto local = create_non_nep_potential(
-          tokens, selected, fid_potential, potential_name, num_types, box, atom, run_input);
-        if (!(local->domain_cutoff() > 0.0))
-          PRINT_INPUT_ERROR("Unsupported partitioned potential.");
-        if (p == 0)
-          potential = std::move(local);
-        else
-          domain_potentials_.push_back(std::move(local));
+    }
+    for (int p = 0; p < count_models; ++p) {
+      gpu_detail::Device_Guard guard(local ? multigpu_->device_id(p) : 0, local);
+      if (p && fsetpos(fid_potential, &position))
+        PRINT_INPUT_ERROR("Cannot restore potential file position.");
+      auto instance = create_non_nep_potential(
+        tokens, selected, fid_potential, potential_name, num_types, box, atom, run_input);
+      if (!instance)
+        PRINT_INPUT_ERROR("Potential creation failed.");
+      if (local) {
+        const double cutoff = instance->domain_cutoff();
+        const double radius = instance->partition_cutoff();
+        if (!(cutoff > 0.0 && radius >= cutoff && std::isfinite(radius)))
+          PRINT_INPUT_ERROR("Invalid partitioned potential cutoff.");
+        if (p && (cutoff != potential->domain_cutoff() || radius != potential->partition_cutoff()))
+          PRINT_INPUT_ERROR("Potential cutoffs differ between partitions.");
       }
+      if (!p)
+        potential = std::move(instance);
+      else
+        domain_potentials_.push_back(std::move(instance));
     }
     fclose(fid_potential);
   }

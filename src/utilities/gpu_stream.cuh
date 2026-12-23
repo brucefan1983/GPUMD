@@ -108,8 +108,10 @@ public:
   void record(const gpuStream_t stream = nullptr)
   {
     gpu_detail::Device_Guard guard(device_id_);
-    CHECK(gpuEventRecord(event_, stream));
+    record_on_current_device(stream);
   }
+
+  void record_on_current_device(gpuStream_t stream) { CHECK(gpuEventRecord(event_, stream)); }
 
   void record(const GPU_Stream& stream);
 
@@ -183,6 +185,11 @@ public:
   void wait(const GPU_Event& event) const
   {
     gpu_detail::Device_Guard guard(device_id_);
+    wait_on_current_device(event);
+  }
+
+  void wait_on_current_device(const GPU_Event& event) const
+  {
     CHECK(gpuStreamWaitEvent(stream_, event.get(), 0));
   }
 

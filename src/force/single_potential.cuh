@@ -30,12 +30,13 @@ std::unique_ptr<Potential> create_single_gpu_nep(
   const int number_of_atoms,
   const RunInput& run_input);
 
-enum class Partition_Mode { Single, Domain, Layers, AllRows, Collective, Topology, DomainWithFile };
+enum class Partition_Mode { Single, Domain, Layers, AllRows, Collective, Topology };
 
 struct External_Potential {
   using Factory = std::unique_ptr<Potential> (*)(const std::vector<std::string>&, int);
   Factory create = nullptr;
   Partition_Mode mode = Partition_Mode::Single;
+  bool second_file = false;
 };
 
 External_Potential external_potential(const std::string& name);
