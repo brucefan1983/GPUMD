@@ -28,14 +28,6 @@ Major contributors:
 #include <cstdlib>
 #include <vector>
 
-static __global__ void initialize_curand_states(gpurandState* state, int N, int seed)
-{
-  int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < N) {
-    gpurand_init(seed, n, 0, &state[n]);
-  }
-}
-
 static __global__ void add_random_force(
   const int N,
   const double force_variance,
@@ -97,8 +89,5 @@ Add_Random_Force::Add_Random_Force(const std::vector<std::string>& tokens, int n
   }
 
   total_force_.resize(3);
-  curand_states_.resize(number_of_atoms);
-  int grid_size = (number_of_atoms - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), number_of_atoms, rand());
-  GPU_CHECK_KERNEL
+  curand_states_.initialize(number_of_atoms, rand());
 }
