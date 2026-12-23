@@ -98,169 +98,106 @@ bool Measure::parse_action(
   const std::string& first_potential_filename,
   const RunInput& run_input)
 {
+  const auto& name = tokens[0];
+  std::unique_ptr<Action> action;
   const int number_of_types = static_cast<int>(atom.type_symbols.size());
-  if (tokens[0] == "dump_thermo") {
-    std::unique_ptr<Action> action;
-    action.reset(new Dump_Thermo(tokens));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "dump_position") {
+  if (name == "dump_thermo") {
+    action = std::make_unique<Dump_Thermo>(tokens);
+  } else if (name == "dump_position") {
     PRINT_INPUT_ERROR("dump_position has been removed. "
                       "Use dump_xyz <interval> <filename> instead.");
-  } else if (tokens[0] == "dump_netcdf") {
+  } else if (name == "dump_netcdf") {
 #ifdef USE_NETCDF
-    std::unique_ptr<Action> action;
-    action.reset(
-      new DUMP_NETCDF(tokens, group, atom, is_nep_charge_potential(first_potential_filename)));
-    actions_.emplace_back(std::move(action));
+    action = std::make_unique<DUMP_NETCDF>(
+      tokens, group, atom, is_nep_charge_potential(first_potential_filename));
 #else
     PRINT_INPUT_ERROR("dump_netcdf is available only when USE_NETCDF flag is set.\n");
 #endif
-  } else if (tokens[0] == "plumed") {
+  } else if (name == "plumed") {
 #ifdef USE_PLUMED
-    std::unique_ptr<Action> action;
-    action.reset(new PLUMED(tokens));
-    actions_.emplace_back(std::move(action));
+    action = std::make_unique<PLUMED>(tokens);
 #else
     PRINT_INPUT_ERROR("plumed is available only when USE_PLUMED flag is set.\n");
 #endif
-  } else if (tokens[0] == "enhanced_sampling") {
-    std::unique_ptr<Action> action;
-    action.reset(new EnhancedSamplingAction(tokens));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "dump_restart") {
-    std::unique_ptr<Action> action;
-    action.reset(new Dump_Restart(tokens));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "dump_velocity") {
+  } else if (name == "enhanced_sampling") {
+    action = std::make_unique<EnhancedSamplingAction>(tokens);
+  } else if (name == "dump_restart") {
+    action = std::make_unique<Dump_Restart>(tokens);
+  } else if (name == "dump_velocity") {
     PRINT_INPUT_ERROR("dump_velocity has been removed. "
                       "Use dump_xyz <interval> <filename> velocity instead.");
-  } else if (tokens[0] == "dump_force") {
+  } else if (name == "dump_force") {
     PRINT_INPUT_ERROR("dump_force has been removed. "
                       "Use dump_xyz <interval> <filename> force instead.");
-  } else if (tokens[0] == "dump_exyz") {
+  } else if (name == "dump_exyz") {
     PRINT_INPUT_ERROR("dump_exyz has been removed. "
                       "Use dump_xyz <interval> <filename> velocity force potential instead.");
-  } else if (tokens[0] == "dump_xyz") {
-    std::unique_ptr<Action> action;
-    action.reset(
-      new Dump_XYZ(tokens, group, atom, is_nep_charge_potential(first_potential_filename)));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "dump_cg") {
-    std::unique_ptr<Action> action;
-    action.reset(new Dump_CG(tokens, group));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "dump_beads") {
-    std::unique_ptr<Action> action;
-    action.reset(new Dump_Beads(tokens));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "dump_observer") {
-    std::unique_ptr<Action> action;
-    action.reset(new Dump_Observer(tokens, atom, run_input, get_potential_evaluator()));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "dump_shock_nemd") {
-    std::unique_ptr<Action> action;
-    action.reset(new Dump_Shock_NEMD(tokens));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "dump_dipole") {
-    std::unique_ptr<Action> action;
-    action.reset(new Dump_Dipole(tokens));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "dump_polarizability") {
-    std::unique_ptr<Action> action;
-    action.reset(new Dump_Polarizability(tokens));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "active") {
-    std::unique_ptr<Action> action;
-    action.reset(new Active(tokens, atom, run_input, get_potential_evaluator()));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_extrapolation") {
-    std::unique_ptr<Action> action;
-    action.reset(new Extrapolation(tokens));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_dos") {
-    std::unique_ptr<Action> action;
-    action.reset(new DOS(tokens, group));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_sdc") {
-    std::unique_ptr<Action> action;
-    action.reset(new SDC(tokens, group));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_msd") {
-    std::unique_ptr<Action> action;
-    action.reset(new MSD(tokens, group, atom));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_cmass") {
-    actions_.emplace_back(std::make_unique<ComputeCmass>(tokens, group, atom));
-  } else if (tokens[0] == "compute_ic") {
-    std::unique_ptr<Action> action;
-    action.reset(new IC(tokens, atom));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_rdf") {
-    std::unique_ptr<Action> action;
-    action.reset(new RDF(tokens, atom.cpu_type_size));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_sro") {
-    std::unique_ptr<Action> action;
-    action.reset(new SRO(tokens, atom));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_cna") {
-    std::unique_ptr<Action> action;
-    action.reset(new CNA(tokens, group));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_xrd") {
-    actions_.emplace_back(new XRD(tokens, group));
-  } else if (tokens[0] == "compute_adf") {
-    std::unique_ptr<Action> action;
-    action.reset(new ADF(tokens, box, number_of_types));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_orientorder") {
-    std::unique_ptr<Action> action;
-    action.reset(new OrientOrder(tokens));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_cluster") {
-    actions_.emplace_back(std::make_unique<Cluster>(tokens, group, atom));
-  } else if (tokens[0] == "compute_angular_rdf") {
-    std::unique_ptr<Action> action;
-    action.reset(new AngularRDF(tokens, box, number_of_types));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_dpdt") {
-    std::unique_ptr<Action> action;
-    action.reset(new Compute_dpdt(tokens, is_nep_charge_potential(first_potential_filename)));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_es") {
-    std::unique_ptr<Action> action;
-    action.reset(new Compute_es(tokens));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_hac") {
-    std::unique_ptr<Action> action;
-    action.reset(new HAC(tokens));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_viscosity") {
-    std::unique_ptr<Action> action;
-    action.reset(new Viscosity(tokens));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_hnemd") {
-    std::unique_ptr<Action> action;
-    action.reset(new HNEMD(tokens));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_hnemdec") {
-    std::unique_ptr<Action> action;
-    action.reset(new HNEMDEC(tokens));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_shc") {
-    std::unique_ptr<Action> action;
-    action.reset(new SHC(tokens, group));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_gkma") {
-    std::unique_ptr<Action> action;
-    action.reset(new MODAL_ANALYSIS(tokens, number_of_types, 0));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_hnema") {
-    std::unique_ptr<Action> action;
-    action.reset(new MODAL_ANALYSIS(tokens, number_of_types, 1));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "deform") {
-    Deform* deform = new Deform(tokens);
+  } else if (name == "dump_xyz") {
+    action = std::make_unique<Dump_XYZ>(
+      tokens, group, atom, is_nep_charge_potential(first_potential_filename));
+  } else if (name == "dump_cg") {
+    action = std::make_unique<Dump_CG>(tokens, group);
+  } else if (name == "dump_beads") {
+    action = std::make_unique<Dump_Beads>(tokens);
+  } else if (name == "dump_observer") {
+    action = std::make_unique<Dump_Observer>(tokens, atom, run_input, get_potential_evaluator());
+  } else if (name == "dump_shock_nemd") {
+    action = std::make_unique<Dump_Shock_NEMD>(tokens);
+  } else if (name == "dump_dipole") {
+    action = std::make_unique<Dump_Dipole>(tokens);
+  } else if (name == "dump_polarizability") {
+    action = std::make_unique<Dump_Polarizability>(tokens);
+  } else if (name == "active") {
+    action = std::make_unique<Active>(tokens, atom, run_input, get_potential_evaluator());
+  } else if (name == "compute_extrapolation") {
+    action = std::make_unique<Extrapolation>(tokens);
+  } else if (name == "compute_dos") {
+    action = std::make_unique<DOS>(tokens, group);
+  } else if (name == "compute_sdc") {
+    action = std::make_unique<SDC>(tokens, group);
+  } else if (name == "compute_msd") {
+    action = std::make_unique<MSD>(tokens, group, atom);
+  } else if (name == "compute_cmass") {
+    action = std::make_unique<ComputeCmass>(tokens, group, atom);
+  } else if (name == "compute_ic") {
+    action = std::make_unique<IC>(tokens, atom);
+  } else if (name == "compute_rdf") {
+    action = std::make_unique<RDF>(tokens, atom.cpu_type_size);
+  } else if (name == "compute_sro") {
+    action = std::make_unique<SRO>(tokens, atom);
+  } else if (name == "compute_cna") {
+    action = std::make_unique<CNA>(tokens, group);
+  } else if (name == "compute_xrd") {
+    action = std::make_unique<XRD>(tokens, group);
+  } else if (name == "compute_adf") {
+    action = std::make_unique<ADF>(tokens, box, number_of_types);
+  } else if (name == "compute_orientorder") {
+    action = std::make_unique<OrientOrder>(tokens);
+  } else if (name == "compute_cluster") {
+    action = std::make_unique<Cluster>(tokens, group, atom);
+  } else if (name == "compute_angular_rdf") {
+    action = std::make_unique<AngularRDF>(tokens, box, number_of_types);
+  } else if (name == "compute_dpdt") {
+    action =
+      std::make_unique<Compute_dpdt>(tokens, is_nep_charge_potential(first_potential_filename));
+  } else if (name == "compute_es") {
+    action = std::make_unique<Compute_es>(tokens);
+  } else if (name == "compute_hac") {
+    action = std::make_unique<HAC>(tokens);
+  } else if (name == "compute_viscosity") {
+    action = std::make_unique<Viscosity>(tokens);
+  } else if (name == "compute_hnemd") {
+    action = std::make_unique<HNEMD>(tokens);
+  } else if (name == "compute_hnemdec") {
+    action = std::make_unique<HNEMDEC>(tokens);
+  } else if (name == "compute_shc") {
+    action = std::make_unique<SHC>(tokens, group);
+  } else if (name == "compute_gkma") {
+    action = std::make_unique<MODAL_ANALYSIS>(tokens, number_of_types, 0);
+  } else if (name == "compute_hnema") {
+    action = std::make_unique<MODAL_ANALYSIS>(tokens, number_of_types, 1);
+  } else if (name == "deform") {
+    auto deform = std::make_unique<Deform>(tokens);
     integrate.set_deform(
       deform->get_deform_x(),
       deform->get_deform_y(),
@@ -268,65 +205,44 @@ bool Measure::parse_action(
       deform->get_deform_xy(),
       deform->get_deform_xz(),
       deform->get_deform_yz());
-    std::unique_ptr<Action> action;
-    action.reset(deform);
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_chunk") {
-    std::unique_ptr<Action> action;
-    action.reset(new ComputeChunk(tokens, box));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_react_count") {
-    std::unique_ptr<Action> action;
-    action.reset(new ComputeReactCount(tokens));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute") {
-    std::unique_ptr<Action> action;
-    action.reset(new Compute(tokens, group));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "electron_stop") {
-    std::unique_ptr<Action> action;
-    action.reset(new Electron_Stop(tokens, atom.number_of_atoms, number_of_types));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "add_random_force") {
-    std::unique_ptr<Action> action;
-    action.reset(new Add_Random_Force(tokens, atom.number_of_atoms));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "add_force") {
-    std::unique_ptr<Action> action;
-    action.reset(new Add_Force(tokens, group));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "add_indenter") {
+    action = std::move(deform);
+  } else if (name == "compute_chunk") {
+    action = std::make_unique<ComputeChunk>(tokens, box);
+  } else if (name == "compute_react_count") {
+    action = std::make_unique<ComputeReactCount>(tokens);
+  } else if (name == "compute") {
+    action = std::make_unique<Compute>(tokens, group);
+  } else if (name == "electron_stop") {
+    action = std::make_unique<Electron_Stop>(tokens, atom.number_of_atoms, number_of_types);
+  } else if (name == "add_random_force") {
+    action = std::make_unique<Add_Random_Force>(tokens, atom.number_of_atoms);
+  } else if (name == "add_force") {
+    action = std::make_unique<Add_Force>(tokens, group);
+  } else if (name == "add_indenter") {
     auto indenter = std::make_unique<Add_Indenter>(tokens, group);
-    for (const auto& action : actions_) {
+    for (const auto& existing : actions_) {
       if (
-        action->action_name == "add_indenter" &&
-        static_cast<const Add_Indenter&>(*action).get_filename() == indenter->get_filename()) {
+        existing->action_name == "add_indenter" &&
+        static_cast<const Add_Indenter&>(*existing).get_filename() == indenter->get_filename()) {
         PRINT_INPUT_ERROR("add_indenter output filenames must be distinct within a run.");
       }
     }
-    actions_.emplace_back(std::move(indenter));
-  } else if (tokens[0] == "add_spring") {
-    std::unique_ptr<Action> action;
-    action.reset(new Add_Spring(tokens, group, atom));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "add_mfield") {
-    std::unique_ptr<Action> action(new Spin_Magnetic_Field(tokens, group));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "add_efield") {
-    std::unique_ptr<Action> action;
-    action.reset(new Add_Efield(tokens, group, is_nep_charge_potential(first_potential_filename)));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "mc") {
-    std::unique_ptr<Action> action;
-    action.reset(new MC(tokens, group, atom, first_potential_filename));
-    actions_.emplace_back(std::move(action));
-  } else if (tokens[0] == "compute_lsqt") {
-    std::unique_ptr<Action> action;
-    action.reset(new LSQT(tokens));
-    actions_.emplace_back(std::move(action));
+    action = std::move(indenter);
+  } else if (name == "add_spring") {
+    action = std::make_unique<Add_Spring>(tokens, group, atom);
+  } else if (name == "add_mfield") {
+    action = std::make_unique<Spin_Magnetic_Field>(tokens, group);
+  } else if (name == "add_efield") {
+    action = std::make_unique<Add_Efield>(
+      tokens, group, is_nep_charge_potential(first_potential_filename));
+  } else if (name == "mc") {
+    action = std::make_unique<MC>(tokens, group, atom, first_potential_filename);
+  } else if (name == "compute_lsqt") {
+    action = std::make_unique<LSQT>(tokens);
   } else {
     return false;
   }
+  actions_.emplace_back(std::move(action));
   return true;
 }
 
