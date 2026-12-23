@@ -24,8 +24,6 @@ class Box;
 class Atom;
 class Group;
 
-class Sample_Field;
-
 class Dump_XYZ : public Action
 {
 public:
@@ -82,12 +80,6 @@ private:
 
   std::vector<float> cpu_bec_;
 
-  const std::vector<double>& read_quantity(
-    Atom& atom,
-    GPU_Vector<double> Atom::* quantity,
-    Sample_Field& field,
-    bool enabled,
-    std::vector<double>* host = nullptr);
   void print_tensor(const char* name, const double* tensor);
 
   void output_line2(

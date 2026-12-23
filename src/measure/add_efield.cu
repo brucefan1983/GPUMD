@@ -32,7 +32,6 @@ Major contributors:
 
 static void __global__ add_efield(
   const int group_size,
-  const int group_size_sum,
   const int* g_group_contents,
   const double Ex,
   const double Ey,
@@ -44,7 +43,7 @@ static void __global__ add_efield(
 {
   const int tid = blockIdx.x * blockDim.x + threadIdx.x;
   if (tid < group_size) {
-    const int atom_id = g_group_contents[group_size_sum + tid];
+    const int atom_id = g_group_contents[tid];
     const double charge = g_charge[atom_id];
     g_fx[atom_id] += charge * Ex;
     g_fy[atom_id] += charge * Ey;
@@ -55,7 +54,6 @@ static void __global__ add_efield(
 static void __global__ add_efield_bec(
   const int num_atoms,
   const int group_size,
-  const int group_size_sum,
   const int* g_group_contents,
   const double Ex,
   const double Ey,
@@ -67,7 +65,7 @@ static void __global__ add_efield_bec(
 {
   const int tid = blockIdx.x * blockDim.x + threadIdx.x;
   if (tid < group_size) {
-    const int atom_id = g_group_contents[group_size_sum + tid];
+    const int atom_id = g_group_contents[tid];
     const double bec[9] = {
       g_bec[atom_id + 0 * num_atoms],
       g_bec[atom_id + 1 * num_atoms],
@@ -117,15 +115,14 @@ void Add_Efield::apply_field(
     const int group_size = g.cpu_size[group_id_];
     if (!group_size)
       continue;
-    const int group_size_sum = g.cpu_size_sum[group_id_];
+    const int* ids = Local_Atoms::group_ids(g, group_id_);
 
     if (use_bec_) {
       auto& bec = multigpu_ ? atom.model_bec : force.get_potential(0).get_bec_reference();
       add_efield_bec<<<(group_size - 1) / 64 + 1, 64, 0, stream>>>(
         num_atoms_total,
         group_size,
-        group_size_sum,
-        g.contents.data(),
+        ids,
         Ex,
         Ey,
         Ez,
@@ -140,8 +137,7 @@ void Add_Efield::apply_field(
           : atom.charge;
       add_efield<<<(group_size - 1) / 64 + 1, 64, 0, stream>>>(
         group_size,
-        group_size_sum,
-        g.contents.data(),
+        ids,
         Ex,
         Ey,
         Ez,

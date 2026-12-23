@@ -195,7 +195,7 @@ void Dump_XYZ::pre_run(
   // %.9g round-trips a float and %.17g round-trips a double.
   fmt_ = (precision_ == 1) ? " %.9g" : " %.17g";
 
-  sample_->prepare_virial(multigpu_, atom.has_spin ? 9 : 6);
+  sample_->prepare_virial(atom.has_spin ? 9 : 6);
   if ((has_spin_ || has_mforce_ || has_spin_velocity_) && !atom.has_spin) {
     PRINT_INPUT_ERROR(
       "dump_xyz spin/mforce/spin_velocity require a NEP-spin model and spin:R:3 in model.xyz.");
@@ -207,18 +207,6 @@ void Dump_XYZ::pre_run(
   if (!multigpu_ && quantities_.has_bec_) {
     cpu_bec_.resize(atom.number_of_atoms * 9);
   }
-}
-
-const std::vector<double>& Dump_XYZ::read_quantity(
-  Atom& atom,
-  GPU_Vector<double> Atom::* quantity,
-  Sample_Field& field,
-  bool enabled,
-  std::vector<double>* host)
-{
-  if (enabled && multigpu_)
-    return sample_->get(*multigpu_, quantity, grouping_method_, group_id_);
-  return host ? field.get(atom.*quantity, *host, enabled) : field.get(atom.*quantity, enabled);
 }
 
 void Dump_XYZ::print_tensor(const char* name, const double* tensor)
@@ -263,7 +251,7 @@ void Dump_XYZ::output_line2(
   // Energy and virials in eV, and symmetric stress in eV/A^3.
   double cpu_thermo[8];
   gpu_thermo.copy_to_host(cpu_thermo, 8);
-  const auto& total = sample_->virial(multigpu_, virial_per_atom);
+  const auto& total = sample_->virial(virial_per_atom);
 
   fprintf(fid_, " energy=");
   fprintf(fid_, fmt_.c_str() + 1, cpu_thermo[1]);
@@ -371,48 +359,33 @@ void Dump_XYZ::end_of_step(
   if (!multigpu_ && quantities_.has_bec_)
     force.get_potential(0).get_bec_reference().copy_to_host(cpu_bec_.data());
 
-  const auto& charge = multigpu_ && quantities_.has_charge_
-                         ? sample_->get(
-                             *multigpu_,
-                             is_nep_charge_ ? &Atom::model_charge : &Atom::charge,
-                             grouping_method_,
-                             group_id_)
-                         : atom.cpu_charge;
+  const auto& charge =
+    multigpu_ && quantities_.has_charge_
+      ? sample_->get(
+          is_nep_charge_ ? &Atom::model_charge : &Atom::charge, grouping_method_, group_id_)
+      : atom.cpu_charge;
   const auto& bec = multigpu_ && quantities_.has_bec_
-                      ? sample_->get(*multigpu_, &Atom::model_bec, grouping_method_, group_id_)
+                      ? sample_->get(&Atom::model_bec, grouping_method_, group_id_)
                       : cpu_bec_;
-  const auto& position = read_quantity(
-    atom,
-    &Atom::position_per_atom,
-    sample_->position,
-    !use_unwrapped_position_,
-    &atom.cpu_position_per_atom);
-  const auto& velocity = read_quantity(
-    atom,
-    &Atom::velocity_per_atom,
-    sample_->velocity,
-    quantities_.has_velocity_,
-    &atom.cpu_velocity_per_atom);
+  const auto& position =
+    sample_->position.get(atom, !use_unwrapped_position_, grouping_method_, group_id_);
+  const auto& velocity =
+    sample_->velocity.get(atom, quantities_.has_velocity_, grouping_method_, group_id_);
   const auto& forces =
-    read_quantity(atom, &Atom::force_per_atom, sample_->force, quantities_.has_force_);
-  const auto& spin =
-    read_quantity(atom, &Atom::spin_per_atom, sample_->spin, has_spin_, &atom.cpu_spin_per_atom);
-  const auto& mforce = read_quantity(atom, &Atom::mforce_per_atom, sample_->mforce, has_mforce_);
-  const auto& spin_velocity = read_quantity(
-    atom,
-    &Atom::spin_velocity_per_atom,
-    sample_->spin_velocity,
-    has_spin_velocity_,
-    &atom.cpu_spin_velocity_per_atom);
+    sample_->force.get(atom, quantities_.has_force_, grouping_method_, group_id_);
+  const auto& spin = sample_->spin.get(atom, has_spin_, grouping_method_, group_id_);
+  const auto& mforce = sample_->mforce.get(atom, has_mforce_, grouping_method_, group_id_);
+  const auto& spin_velocity =
+    sample_->spin_velocity.get(atom, has_spin_velocity_, grouping_method_, group_id_);
   const auto& potential =
-    read_quantity(atom, &Atom::potential_per_atom, sample_->potential, quantities_.has_potential_);
-  const auto& unwrapped = read_quantity(
+    sample_->potential.get(atom, quantities_.has_potential_, grouping_method_, group_id_);
+  const auto& unwrapped = sample_->unwrapped.get(
     atom,
-    &Atom::unwrapped_position,
-    sample_->unwrapped,
-    use_unwrapped_position_ || quantities_.has_unwrapped_position_);
+    use_unwrapped_position_ || quantities_.has_unwrapped_position_,
+    grouping_method_,
+    group_id_);
   const auto& virial =
-    read_quantity(atom, &Atom::virial_per_atom, sample_->atom_virial, quantities_.has_virial_);
+    sample_->atom_virial.get(atom, quantities_.has_virial_, grouping_method_, group_id_);
 
   if (separated_) {
     std::string filename = filename_ + std::to_string(step + 1);

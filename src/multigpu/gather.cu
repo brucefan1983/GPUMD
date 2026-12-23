@@ -24,7 +24,11 @@ void MultiGPU::validate_order()
 }
 
 template <typename T>
-void MultiGPU::gather(GPU_Vector<T> Atom::* field, std::vector<T>& values, GPU_Vector<T>* source)
+void MultiGPU::gather(
+  GPU_Vector<T> Atom::* field,
+  std::vector<T>& values,
+  GPU_Vector<T>* source,
+  std::vector<T>* scratch)
 {
   if (!distributed()) {
     auto& data = source ? source[0] : (*atom_).*field;
@@ -36,7 +40,8 @@ void MultiGPU::gather(GPU_Vector<T> Atom::* field, std::vector<T>& values, GPU_V
   synchronize();
   const size_t total = number_of_atoms();
   size_t width = 0;
-  std::vector<T> local;
+  std::vector<T> buffer;
+  auto& local = scratch ? *scratch : buffer;
   for (int p = 0; p < number_of_partitions_; ++p) {
     auto& part = partitions_[p];
     const size_t n = part.atom.number_of_atoms;
@@ -58,7 +63,9 @@ void MultiGPU::gather(GPU_Vector<T> Atom::* field, std::vector<T>& values, GPU_V
   }
 }
 
+template void MultiGPU::gather(
+  GPU_Vector<double> Atom::*, std::vector<double>&, GPU_Vector<double>*, std::vector<double>*);
+template void MultiGPU::gather(
+  GPU_Vector<float> Atom::*, std::vector<float>&, GPU_Vector<float>*, std::vector<float>*);
 template void
-MultiGPU::gather(GPU_Vector<double> Atom::*, std::vector<double>&, GPU_Vector<double>*);
-template void MultiGPU::gather(GPU_Vector<float> Atom::*, std::vector<float>&, GPU_Vector<float>*);
-template void MultiGPU::gather(GPU_Vector<int> Atom::*, std::vector<int>&, GPU_Vector<int>*);
+MultiGPU::gather(GPU_Vector<int> Atom::*, std::vector<int>&, GPU_Vector<int>*, std::vector<int>*);

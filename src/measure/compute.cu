@@ -500,14 +500,6 @@ void Compute::sample(
     GPU_CHECK_KERNEL
     offset += Ng * 3;
   }
-
-  if (stream) {
-    CHECK(gpuStreamSynchronize(stream));
-  }
-  work.sum.copy_to_host(cpu_group_sum_.data());
-
-  for (int n = 0; n < Ng * number_of_scalars_; ++n)
-    cpu_group_sum_ave_[n] += cpu_group_sum_[n];
 }
 
 void Compute::end_of_step(
@@ -529,6 +521,16 @@ void Compute::end_of_step(
   for (auto local : local_atoms(multigpu_, atom))
     if (local.atom.number_of_atoms)
       sample(local.atom, local.groups(group), work_[local.index], local.stream);
+
+  for (auto local : local_atoms(multigpu_, atom)) {
+    if (!local.atom.number_of_atoms)
+      continue;
+    if (local.stream)
+      CHECK(gpuStreamSynchronize(local.stream));
+    work_[local.index].sum.copy_to_host(cpu_group_sum_.data());
+    for (int n = 0; n < Ng * number_of_scalars_; ++n)
+      cpu_group_sum_ave_[n] += cpu_group_sum_[n];
+  }
 
   if (output_flag) {
     if (integrate.get_type() == EnsembleType::HEAT_HYBRID) {

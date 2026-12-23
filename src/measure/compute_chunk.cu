@@ -247,6 +247,13 @@ void ComputeChunk::end_of_step(
   for (auto local : local_atoms(multigpu_, atom))
     if (local.atom.number_of_atoms)
       sample(local.atom, box, work_[local.index], local.stream);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    if (!local.atom.number_of_atoms)
+      continue;
+    if (local.stream)
+      CHECK(gpuStreamSynchronize(local.stream));
+    accumulate(work_[local.index], box.get_volume());
+  }
   if (++num_samples_ == output_interval_) {
     output_results();
     std::fill(count_sum_.begin(), count_sum_.end(), 0);
@@ -270,7 +277,6 @@ void ComputeChunk::sample(const Atom& atom, const Box& box, Workspace& work, gpu
   const int N = atom.number_of_atoms;
   const int block_size = 128;
   const int grid_size = (N - 1) / block_size + 1;
-  const double volume = box.get_volume();
   const int periodic[3] = {box.pbc_x, box.pbc_y, box.pbc_z};
   BinAxes grid = {};
   for (int d = 0; d < dim_; ++d) {
@@ -320,9 +326,11 @@ void ComputeChunk::sample(const Atom& atom, const Box& box, Workspace& work, gpu
     }
     GPU_CHECK_KERNEL
   }
-  if (stream) {
-    CHECK(gpuStreamSynchronize(stream));
-  }
+}
+
+void ComputeChunk::accumulate(Workspace& work, double volume)
+{
+  const int nvalues = quantities_.size();
   work.count.copy_to_host(cpu_count_.data());
   work.values.copy_to_host(cpu_values_.data());
   for (int c = 0; c < nchunk_; ++c) {

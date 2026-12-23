@@ -15,6 +15,7 @@
 
 #pragma once
 #include "action.cuh"
+#include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_vector.cuh"
 
 class Compute_dpdt : public Action
@@ -59,7 +60,7 @@ private:
     GPU_Vector<float> total;
   };
   std::vector<Workspace> workspace_;
-  std::vector<float> cpu_dpdt_total_;
+  GPU_Pinned_Vector<float> partial_;
   double p_integral_[3];
   double p_integral_dt_;
   double p_integral_time_;

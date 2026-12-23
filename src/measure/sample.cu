@@ -124,6 +124,23 @@ void Measure_Sample::prepare_cells(int n)
   }
 }
 
+void Measure_Sample::bind(MultiGPU* gpu)
+{
+  gpu_ = gpu;
+  if (gpu)
+    for (auto* field :
+         {&position,
+          &velocity,
+          &spin,
+          &spin_velocity,
+          &force,
+          &mforce,
+          &potential,
+          &unwrapped,
+          &atom_virial})
+      field->bind(this);
+}
+
 void Measure_Sample::begin()
 {
   invalidate_forces();
@@ -151,8 +168,9 @@ void Measure_Sample::invalidate_forces()
       field.valid = false;
 }
 
-void Measure_Sample::prepare_virial(MultiGPU* gpu, int components)
+void Measure_Sample::prepare_virial(int components)
 {
+  auto* gpu = gpu_;
   if (total_.size() >= size_t(components))
     return;
   total_.resize(components);
@@ -163,9 +181,9 @@ void Measure_Sample::prepare_virial(MultiGPU* gpu, int components)
   }
 }
 
-const std::vector<double>&
-Measure_Sample::virial(MultiGPU* gpu, GPU_Vector<double>& data, size_t components)
+const std::vector<double>& Measure_Sample::virial(GPU_Vector<double>& data, size_t components)
 {
+  auto* gpu = gpu_;
   if (gpu)
     components = total_.size();
   if (virial_ready_ >= components)
@@ -225,6 +243,7 @@ static void read_group(
   const std::vector<T>* full,
   std::vector<T>& values,
   std::vector<GPU_Vector<T>>& packed,
+  std::vector<T>& host,
   int& previous,
   std::vector<int>& index)
 {
@@ -252,7 +271,8 @@ static void read_group(
         index[global.cpu_contents[global.cpu_size_sum[g] + i]] = i;
     previous = method;
   }
-  packed.resize(gpu.number_of_partitions());
+  if (packed.empty())
+    packed.resize(gpu.number_of_partitions());
   size_t width = 0;
   int written = 0;
   for (auto local : local_atoms(&gpu)) {
@@ -269,15 +289,15 @@ static void read_group(
     if (!width || source.size() != width * n)
       PRINT_INPUT_ERROR("Invalid group field size.");
     auto& buffer = packed[local.index];
-    buffer.resize_reuse(width * count);
+    if (buffer.size() != width * count)
+      buffer.resize_reuse(width * count);
     pack_group<<<(count - 1) / 128 + 1, 128, 0, local.stream>>>(
-      count, n, width, g.contents.data() + g.cpu_size_sum[group], source.data(), buffer.data());
+      count, n, width, Local_Atoms::group_ids(g, group), source.data(), buffer.data());
     GPU_CHECK_KERNEL
     written += count;
   }
   if (written != total)
     PRINT_INPUT_ERROR("Inconsistent group size across partitions.");
-  std::vector<T> host;
   for (auto local : local_atoms(&gpu)) {
     const auto& g = local.groups()[method];
     const int count = g.cpu_size[group];
@@ -298,13 +318,14 @@ static void read_group(
   }
 }
 
-const std::vector<double>& Measure_Sample::get(MultiGPU& gpu, Number key, int method, int group)
+const std::vector<double>& Measure_Sample::get(Number key, int method, int group)
 {
+  auto& gpu = *gpu_;
   auto& full = find(key, nullptr, -1, -1);
   auto& values = key == &Atom::position_per_atom ? structure_.position : full.values;
   if (method < 0) {
     if (!full.valid)
-      gpu.gather(key, values);
+      gpu.gather<double>(key, values, nullptr, &host_double_);
     full.valid = true;
     return values;
   }
@@ -318,18 +339,20 @@ const std::vector<double>& Measure_Sample::get(MultiGPU& gpu, Number key, int me
       full.valid ? &values : nullptr,
       selected.values,
       packed_double_,
+      host_double_,
       method_,
       group_index_);
   selected.valid = true;
   return selected.values;
 }
 
-const std::vector<float>& Measure_Sample::get(MultiGPU& gpu, Scalar key, int method, int group)
+const std::vector<float>& Measure_Sample::get(Scalar key, int method, int group)
 {
+  auto& gpu = *gpu_;
   auto& full = find(nullptr, key, -1, -1);
   if (method < 0) {
     if (!full.valid)
-      gpu.gather(key, full.floats);
+      gpu.gather<float>(key, full.floats, nullptr, &host_float_);
     full.valid = true;
     return full.floats;
   }
@@ -343,6 +366,7 @@ const std::vector<float>& Measure_Sample::get(MultiGPU& gpu, Scalar key, int met
       full.valid ? &full.floats : nullptr,
       selected.floats,
       packed_float_,
+      host_float_,
       method_,
       group_index_);
   selected.valid = true;
@@ -353,7 +377,7 @@ Structure_Partition&
 Measure_Sample::structure(MultiGPU& gpu, const Atom& atom, const Box& box, double cutoff, int p)
 {
   if (!structure_ready_) {
-    get(gpu, &Atom::position_per_atom);
+    get(&Atom::position_per_atom);
     structure_.prepare(gpu, box, cutoff);
     if (parts_.empty())
       parts_ = std::vector<Structure_Partition>(gpu.number_of_partitions());
@@ -369,15 +393,16 @@ Measure_Sample::structure(MultiGPU& gpu, const Atom& atom, const Box& box, doubl
   return part;
 }
 
-const std::vector<double>&
-Sample_Field::get(GPU_Vector<double>& source, std::vector<double>& host, bool enabled)
+const std::vector<double>& Sample_Field::get(Atom& atom, bool enabled, int method, int group)
 {
-  if (
-    enabled && (host_ != host.data() || source_ != source.data() || host.size() != source.size())) {
+  if (enabled && sample_)
+    return sample_->get(source_, method, group);
+  auto& host = host_ ? atom.*host_ : data_;
+  if (enabled && !valid_) {
+    auto& source = atom.*source_;
     host.resize(source.size());
     source.copy_to_host(host.data());
-    source_ = source.data();
-    host_ = host.data();
+    valid_ = true;
   }
   return host;
 }

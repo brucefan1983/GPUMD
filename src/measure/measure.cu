@@ -541,6 +541,7 @@ Measure::Step Measure::plan(int step) const
 void Measure::bind(MultiGPU& multigpu)
 {
   multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
+  sample_.bind(multigpu_);
   for (auto& action : actions_)
     action->bind(multigpu, sample_);
 }

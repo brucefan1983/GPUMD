@@ -108,7 +108,11 @@ public:
   void prepare_images();
   void update_unwrapped_position(const Box& box);
   template <typename T>
-  void gather(GPU_Vector<T> Atom::* field, std::vector<T>& values, GPU_Vector<T>* source = nullptr);
+  void gather(
+    GPU_Vector<T> Atom::* field,
+    std::vector<T>& values,
+    GPU_Vector<T>* source = nullptr,
+    std::vector<T>* scratch = nullptr);
   template <typename T>
   void scatter(GPU_Vector<T> Atom::* field, const std::vector<T>& values)
   {

@@ -29,7 +29,6 @@ Major contributors:
 
 static void __global__ add_force(
   const int group_size,
-  const int group_size_sum,
   const int* g_group_contents,
   const double added_fx,
   const double added_fy,
@@ -40,7 +39,7 @@ static void __global__ add_force(
 {
   const int tid = blockIdx.x * blockDim.x + threadIdx.x;
   if (tid < group_size) {
-    const int atom_id = g_group_contents[group_size_sum + tid];
+    const int atom_id = g_group_contents[tid];
     g_fx[atom_id] += added_fx;
     g_fy[atom_id] += added_fy;
     g_fz[atom_id] += added_fz;
@@ -73,11 +72,10 @@ void Add_Force::apply_force(const int md_step, std::vector<Group>& groups, Atom&
     const int group_size = g.cpu_size[group_id_];
     if (!group_size)
       continue;
-    const int group_size_sum = g.cpu_size_sum[group_id_];
+    const int* ids = Local_Atoms::group_ids(g, group_id_);
     add_force<<<(group_size - 1) / 64 + 1, 64, 0, stream>>>(
       group_size,
-      group_size_sum,
-      g.contents.data(),
+      ids,
       added_fx,
       added_fy,
       added_fz,

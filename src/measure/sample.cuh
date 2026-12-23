@@ -19,52 +19,61 @@
 #include <memory>
 #include <vector>
 
+class Measure_Sample;
+
 class Sample_Field
 {
 public:
-  void begin()
+  Sample_Field(GPU_Vector<double> Atom::* source, std::vector<double> Atom::* host = nullptr)
+    : source_(source), host_(host)
   {
-    source_ = nullptr;
-    host_ = nullptr;
   }
-  const std::vector<double>&
-  get(GPU_Vector<double>& source, std::vector<double>& host, bool enabled = true);
-  const std::vector<double>& get(GPU_Vector<double>& source, bool enabled = true)
-  {
-    return get(source, data_, enabled);
-  }
+  void bind(Measure_Sample* sample) { sample_ = sample; }
+  void begin() { valid_ = false; }
+  const std::vector<double>& get(Atom& atom, bool enabled = true, int method = -1, int group = -1);
 
 private:
-  const double* source_ = nullptr;
-  const double* host_ = nullptr;
+  using Source = GPU_Vector<double> Atom::*;
+  using Host = std::vector<double> Atom::*;
+  Source source_;
+  Host host_;
+  Measure_Sample* sample_ = nullptr;
+  bool valid_ = false;
   std::vector<double> data_;
 };
 
 class Measure_Sample
 {
 public:
+  void bind(MultiGPU* gpu);
   void begin();
   void invalidate_forces();
   void prepare_cells(int n);
   Structure_Cells& cells() { return *cells_; }
 
-  void prepare_virial(MultiGPU* gpu, int components);
-  const std::vector<double>& virial(MultiGPU* gpu, GPU_Vector<double>& data, size_t components);
-  const std::vector<double>& virial(MultiGPU* gpu, GPU_Vector<double>& data)
+  void prepare_virial(int components);
+  const std::vector<double>& virial(GPU_Vector<double>& data, size_t components);
+  const std::vector<double>& virial(GPU_Vector<double>& data)
   {
-    return virial(gpu, data, total_.size());
+    return virial(data, total_.size());
   }
-  Sample_Field position, velocity, force, spin, mforce, spin_velocity, potential, unwrapped,
-    atom_virial;
+  Sample_Field position{&Atom::position_per_atom, &Atom::cpu_position_per_atom};
+  Sample_Field velocity{&Atom::velocity_per_atom, &Atom::cpu_velocity_per_atom};
+  Sample_Field spin{&Atom::spin_per_atom, &Atom::cpu_spin_per_atom};
+  Sample_Field spin_velocity{&Atom::spin_velocity_per_atom, &Atom::cpu_spin_velocity_per_atom};
+  Sample_Field force{&Atom::force_per_atom};
+  Sample_Field mforce{&Atom::mforce_per_atom};
+  Sample_Field potential{&Atom::potential_per_atom};
+  Sample_Field unwrapped{&Atom::unwrapped_position};
+  Sample_Field atom_virial{&Atom::virial_per_atom};
 
-  const std::vector<double>&
-  get(MultiGPU& gpu, GPU_Vector<double> Atom::* field, int method = -1, int group = -1);
-  const std::vector<float>&
-  get(MultiGPU& gpu, GPU_Vector<float> Atom::* field, int method, int group);
+  const std::vector<double>& get(GPU_Vector<double> Atom::* field, int method = -1, int group = -1);
+  const std::vector<float>& get(GPU_Vector<float> Atom::* field, int method, int group);
   Structure_Partition&
   structure(MultiGPU& gpu, const Atom& atom, const Box& box, double cutoff, int p);
 
 private:
+  MultiGPU* gpu_ = nullptr;
   using Number = GPU_Vector<double> Atom::*;
   using Scalar = GPU_Vector<float> Atom::*;
   struct Field {
@@ -81,6 +90,8 @@ private:
   std::deque<Field> fields_;
   std::vector<GPU_Vector<double>> packed_double_;
   std::vector<GPU_Vector<float>> packed_float_;
+  std::vector<double> host_double_;
+  std::vector<float> host_float_;
   std::vector<int> group_index_;
   int method_ = -1;
   std::unique_ptr<Structure_Cells> cells_;

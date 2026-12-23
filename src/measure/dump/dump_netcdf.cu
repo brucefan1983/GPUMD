@@ -727,7 +727,7 @@ template <typename T>
 void DUMP_NETCDF::stage_partitioned(
   GPU_Vector<T> Atom::* quantity, int components, std::vector<T>& host)
 {
-  host = sample_->get(*multigpu_, quantity, grouping_method_, group_id_);
+  host = sample_->get(quantity, grouping_method_, group_id_);
   if (host.size() != size_t(components) * number_of_atoms_to_dump_)
     PRINT_INPUT_ERROR("Invalid NetCDF field size.");
 }

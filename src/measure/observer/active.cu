@@ -232,17 +232,8 @@ void Active::write_frame(
   const double global_time, const Box& box, Atom& atom, const double uncertainty)
 {
   const int number_of_atoms = atom.number_of_atoms;
-  std::vector<double> cpu_position(number_of_atoms * 3);
-  std::vector<double> cpu_velocity(has_velocity_ ? number_of_atoms * 3 : 0);
-  if (multigpu_) {
-    cpu_position = sample_->get(*multigpu_, &Atom::position_per_atom);
-    if (has_velocity_)
-      cpu_velocity = sample_->get(*multigpu_, &Atom::velocity_per_atom);
-  } else {
-    atom.position_per_atom.copy_to_host(cpu_position.data());
-    if (has_velocity_)
-      atom.velocity_per_atom.copy_to_host(cpu_velocity.data());
-  }
+  const auto& cpu_position = sample_->position.get(atom);
+  const auto& cpu_velocity = sample_->velocity.get(atom, has_velocity_);
   std::vector<double> cpu_force(has_force_ ? number_of_atoms * 3 : 0);
   if (has_force_)
     evaluator_.copy_force(cpu_force);

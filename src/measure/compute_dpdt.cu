@@ -108,7 +108,8 @@ void Compute_dpdt::pre_run(
   fprintf(fid_, "# dt_output %.10e fs\n", time_step * sample_interval * TIME_UNIT_CONVERSION);
   fprintf(fid_, "# columns time_fs dpdt_x dpdt_y dpdt_z P_x P_y P_z\n");
   workspace_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
-  cpu_dpdt_total_.resize(3);
+  if (multigpu_)
+    partial_.resize(3 * workspace_.size());
   p_integral_[0] = 0.0;
   p_integral_[1] = 0.0;
   p_integral_[2] = 0.0;
@@ -127,7 +128,7 @@ void Compute_dpdt::end_of_step(
   GPU_Vector<double>&,
   Force& force)
 {
-  cpu_dpdt_total_.assign(3, 0.0f);
+  float total[3] = {};
   for (auto domain : local_atoms(multigpu_, atom)) {
     auto& local = domain.atom;
     const int N = local.number_of_atoms;
@@ -154,25 +155,32 @@ void Compute_dpdt::end_of_step(
     gpu_sum_dpdt<<<3, 1024, 0, stream>>>(N, work.per_atom.data(), work.total.data());
     GPU_CHECK_KERNEL
     if (multigpu_)
-      CHECK(gpuStreamSynchronize(stream));
-    float total[3];
-    work.total.copy_to_host(total);
-    for (int d = 0; d < 3; ++d)
-      cpu_dpdt_total_[d] += total[d];
+      work.total.copy_to_host_async(partial_.data() + 3 * domain.index, stream);
+    else
+      work.total.copy_to_host(total);
+  }
+  if (multigpu_) {
+    for (auto domain : local_atoms(multigpu_)) {
+      if (!domain.atom.number_of_atoms)
+        continue;
+      CHECK(gpuStreamSynchronize(domain.stream));
+      for (int d = 0; d < 3; ++d)
+        total[d] += partial_[3 * domain.index + d];
+    }
   }
 
   p_integral_time_ += p_integral_dt_ * TIME_UNIT_CONVERSION;
   for (int d = 0; d < 3; ++d) {
-    p_integral_[d] += cpu_dpdt_total_[d] * p_integral_dt_; //  e A
-    cpu_dpdt_total_[d] /= TIME_UNIT_CONVERSION;            // e A / fs
+    p_integral_[d] += total[d] * p_integral_dt_;
+    total[d] /= TIME_UNIT_CONVERSION;
   }
   fprintf(
     fid_,
     "%15.8e %g %g %g %g %g %g\n",
     p_integral_time_,
-    cpu_dpdt_total_[0],
-    cpu_dpdt_total_[1],
-    cpu_dpdt_total_[2],
+    total[0],
+    total[1],
+    total[2],
     p_integral_[0],
     p_integral_[1],
     p_integral_[2]);

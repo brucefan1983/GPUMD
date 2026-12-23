@@ -80,5 +80,6 @@ private:
   FILE* fid_ = nullptr;
 
   void sample(const Atom& atom, const Box& box, Workspace& work, gpuStream_t stream);
+  void accumulate(Workspace& work, double volume);
   void output_results();
 };

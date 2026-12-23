@@ -91,7 +91,7 @@ void Dump_CG::pre_run(
   }
   fid_ = my_fopen("train.xyz", "a");
 
-  sample_->prepare_virial(multigpu_, 6);
+  sample_->prepare_virial(6);
   bead_name_.resize(atom.number_of_atoms);
 
   std::ifstream input("bead_name.txt");
@@ -119,7 +119,7 @@ void Dump_CG::output_line2(
 {
   double energy;
   thermo.copy_to_host(&energy, 1, 1);
-  const auto& virial = sample_->virial(multigpu_, virial_per_atom, 6);
+  const auto& virial = sample_->virial(virial_per_atom, 6);
 
   // PBC
   fprintf(
@@ -157,11 +157,11 @@ void Dump_CG::output_line2(
   fprintf(fid_, " Properties=species:S:1:pos:R:3:forces:R:3\n");
 }
 
-void Dump_CG::output_beads(
-  const Group& group, const Atom& atom, const Box& box, const std::vector<double>& forces)
+void Dump_CG::output_beads(const Group& group, Atom& atom, const Box& box)
 {
   const int N = atom.number_of_atoms;
-  const auto& position = atom.cpu_position_per_atom;
+  const auto& position = sample_->position.get(atom);
+  const auto& forces = sample_->force.get(atom);
   for (int b = 0; b < group.number; ++b) {
     const int start = group.cpu_size_sum[b];
     const int first = group.cpu_contents[start];
@@ -204,18 +204,11 @@ void Dump_CG::end_of_step(
   Force&)
 {
   const Group& g = group[grouping_method_];
-  if (multigpu_)
-    atom.cpu_position_per_atom = sample_->get(*multigpu_, &Atom::position_per_atom);
-  else
-    sample_->position.get(atom.position_per_atom, atom.cpu_position_per_atom);
-  const auto& forces = multigpu_ ? sample_->get(*multigpu_, &Atom::force_per_atom)
-                                 : sample_->force.get(atom.force_per_atom);
-
   const double extra_virial =
     (atom.number_of_atoms - g.number) * K_B * integrate.get_temperature2();
   fprintf(fid_, "%d\n", g.number);
   output_line2(box, atom.virial_per_atom, thermo, extra_virial);
-  output_beads(g, atom, box, forces);
+  output_beads(g, atom, box);
   fflush(fid_);
 }
 

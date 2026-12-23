@@ -59,7 +59,6 @@ private:
     const Atom& atom,
     const std::vector<Group>& groups,
     GPU_Vector<double>& work,
-    gpuStream_t stream,
-    double sums[4]);
+    gpuStream_t stream);
   FILE* file_ = nullptr;
 };

@@ -99,24 +99,20 @@ void ComputeCmass::pre_run(
 }
 
 void ComputeCmass::accumulate(
-  const Atom& atom,
-  const std::vector<Group>& groups,
-  GPU_Vector<double>& work,
-  gpuStream_t stream,
-  double sums[4])
+  const Atom& atom, const std::vector<Group>& groups, GPU_Vector<double>& work, gpuStream_t stream)
 {
   int selected_count = atom.number_of_atoms;
   const int* selected_atoms = nullptr;
   if (grouping_method_ >= 0) {
     const Group& group = groups[grouping_method_];
     selected_count = group.cpu_size[group_id_];
-    selected_atoms = group.contents.data() + group.cpu_size_sum[group_id_];
+    selected_atoms = Local_Atoms::group_ids(group, group_id_);
   }
-  if (selected_count == 0) {
-    return;
-  }
-  if (!work.size()) {
+  if (!work.size())
     work.resize(4);
+  if (!selected_count) {
+    work.fill_async(0.0, stream);
+    return;
   }
   sum_mass_and_moments<<<4, block_size, 0, stream>>>(
     atom.number_of_atoms,
@@ -126,15 +122,6 @@ void ComputeCmass::accumulate(
     atom.unwrapped_position.data(),
     work.data());
   GPU_CHECK_KERNEL
-
-  if (stream) {
-    CHECK(gpuStreamSynchronize(stream));
-  }
-  double local[4];
-  work.copy_to_host(local);
-  for (int d = 0; d < 4; ++d) {
-    sums[d] += local[d];
-  }
 }
 
 void ComputeCmass::end_of_step(
@@ -151,7 +138,11 @@ void ComputeCmass::end_of_step(
   double sums[4] = {};
   for (auto local : local_atoms(multigpu_, atom))
     if (local.atom.number_of_atoms)
-      accumulate(local.atom, local.groups(groups), sums_[local.index], local.stream, sums);
+      accumulate(local.atom, local.groups(groups), sums_[local.index], local.stream);
+  if (multigpu_)
+    multigpu_->reduce_sum(sums_.data(), sums, 4);
+  else
+    sums_[0].copy_to_host(sums);
   fprintf(
     file_,
     "%20.10e%20.10e%20.10e%20.10e\n",
