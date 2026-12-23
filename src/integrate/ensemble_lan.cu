@@ -69,13 +69,13 @@ void Langevin_State::initialize_partitions(
     if (!n)
       continue;
     GPU_Vector<int> sequence;
+    std::vector<int> indices;
     if (group) {
-      std::vector<int> indices(n);
+      indices.resize(n);
       for (int i = 0; i < n; ++i)
         indices[i] = rank[ids(p)[i]];
       sequence.resize(n);
-      sequence.copy_from_host(indices.data());
-      CHECK(gpuStreamSynchronize(nullptr));
+      sequence.copy_from_host_async(indices.data(), local.stream);
     }
     initialize_curand_states<<<(n + 127) / 128, 128, 0, local.stream>>>(
       data(p), n, seed, group ? sequence.data() : local.global_id);
@@ -110,7 +110,7 @@ void Langevin_State::apply(MultiGPU* multi, Atom& atom, double c1, double c2)
 
 void Langevin_State::remove_momentum(MultiGPU* multi, Atom& atom)
 {
-  if (multi)
+  if (multi && workspace_.empty())
     workspace_.resize(multi->number_of_partitions());
   for (auto local : local_atoms(multi, atom)) {
     const int n = local.atom.number_of_atoms;
@@ -167,8 +167,7 @@ void Langevin_State::apply_group(
   gpu_langevin<<<(count + 127) / 128, 128, 0, stream>>>(
     data(p),
     count,
-    group.cpu_size_sum[label],
-    group.contents.data(),
+    Local_Atoms::group_ids(group, label),
     c1,
     c2,
     atom.mass.data(),
@@ -456,6 +455,7 @@ void Ensemble_LAN::integrate_heat_lan_half(const std::vector<Group>& group, Atom
 void Ensemble_LAN::integrate_heat_lan_region_half(const Box& box, Atom& atom)
 {
   local_states_.update(multigpu_);
+  double single[4] = {};
   for (auto local : local_atoms(multigpu_, atom)) {
     const int p = local.index;
     const int n = local.atom.number_of_atoms;
@@ -466,7 +466,6 @@ void Ensemble_LAN::integrate_heat_lan_region_half(const Box& box, Atom& atom)
     const auto* x = local.atom.position_per_atom.data();
     auto* v = local.atom.velocity_per_atom.data();
     const auto* mass = local.atom.mass.data();
-    double ek2[4];
     auto& ke = multigpu_ ? local_states_.workspace(p, 4 + 4 * blocks) : group_kinetic_energy_;
     auto* states = local_states_.data(p);
     find_ke_region<<<grid, 512, 0, local.stream>>>(
@@ -520,9 +519,12 @@ void Ensemble_LAN::integrate_heat_lan_region_half(const Box& box, Atom& atom)
     sum_ke_region<<<4, 512, 0, local.stream>>>(blocks, ke.data() + 4, ke.data());
     GPU_CHECK_KERNEL
 
-    if (local.stream)
-      CHECK(gpuStreamSynchronize(local.stream));
-    ke.copy_to_host(ek2, 4);
+    if (!multigpu_)
+      ke.copy_to_host(single, 4);
+  }
+  const auto* values = multigpu_ ? multigpu_->read_partials(local_states_.workspaces(), 4) : single;
+  for (int p = 0; p < partition_count(); ++p) {
+    const auto* ek2 = values + 4 * p;
     energy_transferred[0] += ek2[0] * 0.5;
     energy_transferred[1] += ek2[1] * 0.5;
     energy_transferred[0] -= ek2[2] * 0.5;

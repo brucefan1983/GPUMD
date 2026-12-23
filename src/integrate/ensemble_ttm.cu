@@ -311,7 +311,6 @@ static void print_ttm_settings(const TTM_Parameters& ttm_parameters)
 
 static __global__ void gpu_map_atoms_to_grid(
   const int N_metal,
-  const int offset,
   const int* __restrict__ g_group_contents,
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
@@ -326,7 +325,7 @@ static __global__ void gpu_map_atoms_to_grid(
 {
   int m = blockIdx.x * blockDim.x + threadIdx.x;
   if (m < N_metal) {
-    int n = g_group_contents[offset + m];
+    int n = g_group_contents[m];
     double x = g_x[n];
     double y = g_y[n];
     double z = g_z[n];
@@ -350,7 +349,6 @@ static __global__ void gpu_map_atoms_to_grid(
 
 static __global__ void gpu_apply_ttm_force_half(
   const int N_metal,
-  const int offset,
   const int* __restrict__ g_group_contents,
   const double* __restrict__ g_mass,
   const double* __restrict__ g_ttm_force,
@@ -361,7 +359,7 @@ static __global__ void gpu_apply_ttm_force_half(
 {
   int m = blockIdx.x * blockDim.x + threadIdx.x;
   if (m < N_metal) {
-    int n = g_group_contents[offset + m];
+    int n = g_group_contents[m];
     double inv_mass = 1.0 / g_mass[n];
     g_vx[n] += g_ttm_force[m] * half_dt * inv_mass;
     g_vy[n] += g_ttm_force[m + N_metal] * half_dt * inv_mass;
@@ -372,7 +370,6 @@ static __global__ void gpu_apply_ttm_force_half(
 static __global__ void gpu_update_ttm_force(
   gpurandState* __restrict__ g_state,
   const int N_metal,
-  const int offset,
   const int* __restrict__ g_group_contents,
   const double* __restrict__ g_Te,
   const int* __restrict__ g_active,
@@ -388,7 +385,7 @@ static __global__ void gpu_update_ttm_force(
 {
   int m = blockIdx.x * blockDim.x + threadIdx.x;
   if (m < N_metal) {
-    int n = g_group_contents[offset + m];
+    int n = g_group_contents[m];
     int grid_idx = g_atom_grid[m];
     double Te = g_Te[grid_idx];
     if (g_active[grid_idx] == 0 || Te <= 0.0) {
@@ -432,7 +429,6 @@ static __global__ void gpu_update_ttm_force(
 
 static __global__ void gpu_accumulate_ttm_power(
   const int N_metal,
-  const int offset,
   const int* __restrict__ g_group_contents,
   const int* __restrict__ g_active,
   const int* __restrict__ g_atom_grid,
@@ -445,7 +441,7 @@ static __global__ void gpu_accumulate_ttm_power(
 {
   int m = blockIdx.x * blockDim.x + threadIdx.x;
   if (m < N_metal) {
-    int n = g_group_contents[offset + m];
+    int n = g_group_contents[m];
     int grid_idx = g_atom_grid[m];
     if (g_active[grid_idx] == 0) {
       return;
@@ -908,8 +904,7 @@ void Ensemble_TTM::apply_ttm_force_half(
 {
   for (auto local : local_atoms(multigpu_, atom)) {
     const int p = local.index;
-    const auto& groups = local.groups(group);
-    const auto& g = groups[parameters_.grouping_method];
+    const auto& g = local.groups(group)[parameters_.grouping_method];
     const int count = g.cpu_size[parameters_.group_id];
     if (!count)
       continue;
@@ -918,8 +913,7 @@ void Ensemble_TTM::apply_ttm_force_half(
     work_[p].ensure_capacity(count, local.stream);
     gpu_apply_ttm_force_half<<<(count - 1) / 128 + 1, 128, 0, local.stream>>>(
       count,
-      g.cpu_size_sum[parameters_.group_id],
-      g.contents.data(),
+      local.group_ids(g, parameters_.group_id),
       local.atom.mass.data(),
       work_[p].force.data(),
       half_time_step,
@@ -937,12 +931,11 @@ void Ensemble_TTM::update_ttm_force(double time_step, const std::vector<Group>& 
     const int p = local.index;
     auto& work = work_[p];
     power_[p].fill_async(0.0, local.stream);
-    const auto& groups = local.groups(group);
-    const auto& g = groups[parameters_.grouping_method];
+    const auto& g = local.groups(group)[parameters_.grouping_method];
     const int count = g.cpu_size[parameters_.group_id];
     if (!count)
       continue;
-    const int offset = g.cpu_size_sum[parameters_.group_id];
+    const int* ids = local.group_ids(g, parameters_.group_id);
     const int n = local.atom.number_of_atoms;
     const auto* x = local.atom.position_per_atom.data();
     auto* v = local.atom.velocity_per_atom.data();
@@ -951,8 +944,7 @@ void Ensemble_TTM::update_ttm_force(double time_step, const std::vector<Group>& 
     work.ensure_capacity(count, local.stream);
     gpu_map_atoms_to_grid<<<blocks, 128, 0, local.stream>>>(
       count,
-      offset,
-      g.contents.data(),
+      ids,
       x,
       x + n,
       x + 2 * n,
@@ -967,8 +959,7 @@ void Ensemble_TTM::update_ttm_force(double time_step, const std::vector<Group>& 
     gpu_update_ttm_force<<<blocks, 128, 0, local.stream>>>(
       states,
       count,
-      offset,
-      g.contents.data(),
+      ids,
       work.temperature.data(),
       work.active.data(),
       work.gamma_p.data(),
@@ -988,8 +979,7 @@ void Ensemble_TTM::accumulate_ttm_power(const std::vector<Group>& group, Atom& a
 {
   for (auto local : local_atoms(multigpu_, atom)) {
     const int p = local.index;
-    const auto& groups = local.groups(group);
-    const auto& g = groups[parameters_.grouping_method];
+    const auto& g = local.groups(group)[parameters_.grouping_method];
     const int count = g.cpu_size[parameters_.group_id];
     if (!count)
       continue;
@@ -998,8 +988,7 @@ void Ensemble_TTM::accumulate_ttm_power(const std::vector<Group>& group, Atom& a
     auto& work = work_[p];
     gpu_accumulate_ttm_power<<<(count - 1) / 128 + 1, 128, 0, local.stream>>>(
       count,
-      g.cpu_size_sum[parameters_.group_id],
-      g.contents.data(),
+      local.group_ids(g, parameters_.group_id),
       work.active.data(),
       work.grid_index.data(),
       work.force.data(),

@@ -20,6 +20,7 @@ Major contributors:
   Tobias Hainer: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "ensemble_ti.cuh"
 #include "ensemble_ti_nep.cuh"
 #include "force/force.cuh"
 #include "force/single_potential.cuh"
@@ -44,30 +45,6 @@ static __global__ void gpu_add_nep2_force(
     fy[i] = (1 - lambda) * fy[i] + lambda * fy_nep2[i];
     fz[i] = (1 - lambda) * fz[i] + lambda * fz_nep2[i];
   }
-}
-
-static __global__ void gpu_get_pe_sum(const int N, double* pe)
-{
-  //<<<1, 1024>>>
-  int tid = threadIdx.x;
-  int batch, n;
-  int number_of_batches = (N - 1) / 1024 + 1;
-  __shared__ double s_data[1024];
-  s_data[tid] = 0.0;
-
-  for (batch = 0; batch < number_of_batches; batch++) {
-    n = tid + batch * 1024;
-    if (n < N)
-      s_data[tid] += pe[n];
-  }
-  __syncthreads();
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset)
-      s_data[tid] += s_data[tid + offset];
-    __syncthreads();
-  }
-  if (tid == 0)
-    pe[0] = s_data[0];
 }
 
 } // namespace
@@ -195,20 +172,8 @@ void Ensemble_TI_Nep::init(
 void Ensemble_TI_Nep::find_thermo(
   const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
-  thermo.copy_to_host(thermo_cpu_.data());
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo, thermo_cpu_.data(), 2);
   pe_ = thermo_cpu_[1];
-}
-
-static double get_pe_nep2(int n, GPU_Vector<double>& potential, gpuStream_t stream)
-{
-  double value;
-  gpu_get_pe_sum<<<1, 1024, 0, stream>>>(n, potential.data());
-  GPU_CHECK_KERNEL
-  if (stream)
-    CHECK(gpuStreamSynchronize(stream));
-  potential.copy_to_host(&value, 1);
-  return value;
 }
 
 Ensemble_TI_Nep::~Ensemble_TI_Nep(void) { close_output_file(false); }
@@ -296,27 +261,13 @@ void Ensemble_TI_Nep::compute2(
   GPU_Vector<double>& thermo,
   Force& force)
 {
+  auto* potential = &potential_nep2_;
+  auto* forces = &force_nep2_;
   if (multigpu_) {
     find_thermo(box, group, atoms, thermo);
     auto& output = force.compute_auxiliary_nep(*nep2_, box, 0.0f);
-    pe_nep2_ = 0.0;
-    for (auto local : local_atoms(multigpu_, atoms)) {
-      const int n = local.atom.number_of_atoms;
-      if (n)
-        pe_nep2_ += get_pe_nep2(n, output.potential[local.index], local.stream);
-    }
-    find_lambda(step, atoms.number_of_atoms);
-    for (auto local : local_atoms(multigpu_, atoms)) {
-      const int n = local.atom.number_of_atoms;
-      if (n)
-        add_nep2_force(
-          n,
-          lambda_,
-          local.atom.force_per_atom.data(),
-          output.force[local.index].data(),
-          local.stream);
-    }
-    multigpu_->synchronize();
+    potential = output.potential.data();
+    forces = output.force.data();
   } else {
     compute_single_potential(
       *nep2_,
@@ -329,12 +280,15 @@ void Ensemble_TI_Nep::compute2(
        virial_nep2_,
        group});
     find_thermo(box, group, atoms, thermo);
-    pe_nep2_ = get_pe_nep2(atoms.number_of_atoms, potential_nep2_, nullptr);
-    find_lambda(step, atoms.number_of_atoms);
-    add_nep2_force(
-      atoms.number_of_atoms, lambda_, atoms.force_per_atom.data(), force_nep2_.data(), nullptr);
   }
-
+  pe_nep2_ = sum_ti_energy(multigpu_, potential);
+  find_lambda(step, atoms.number_of_atoms);
+  for (auto local : local_atoms(multigpu_, atoms)) {
+    const int n = local.atom.number_of_atoms;
+    if (n)
+      add_nep2_force(
+        n, lambda_, local.atom.force_per_atom.data(), forces[local.index].data(), local.stream);
+  }
   Ensemble_LAN::compute2(time_step, step, number_of_steps, group, box, atoms, thermo, force);
 }
 

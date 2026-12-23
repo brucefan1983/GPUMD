@@ -1233,14 +1233,12 @@ double Ensemble_TI_Liquid::add_UF_partition_forces(Box& box, bool need_output)
   }
   auto& multi = *multigpu_;
   auto* geometry = multi.prepare_auxiliary(box, cutoff).geometry;
-  double energy = 0.0;
-  for (int p = 0; p < multi.number_of_partitions(); ++p) {
-    auto& part = multi.partition(p);
-    const int n = part.atom.number_of_atoms;
+  for (auto local : local_atoms(&multi)) {
+    const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
-    gpu_detail::Device_Guard guard(part.device_id);
-    const auto stream = part.stream.get();
+    const int p = local.index;
+    const auto stream = local.stream;
     const auto& manager = geometry[p].neighbor_manager;
     const auto& position = geometry[p].local_position;
     auto& values = local_UF_[p];
@@ -1259,7 +1257,7 @@ double Ensemble_TI_Liquid::add_UF_partition_forces(Box& box, bool need_output)
       manager.get_candidate_NN().data(),
       manager.get_candidate_NL().data(),
       position.data(),
-      part.atom.force_per_atom.data(),
+      local.atom.force_per_atom.data(),
       values.data() + 2,
       values.data() + 1);
     GPU_CHECK_KERNEL
@@ -1267,14 +1265,12 @@ double Ensemble_TI_Liquid::add_UF_partition_forces(Box& box, bool need_output)
       gpu_get_UF_sum<<<1, 1024, 0, stream>>>(n, values.data() + 2, values.data());
       GPU_CHECK_KERNEL
     }
-    part.stream.synchronize();
-    double local[2];
-    values.copy_to_host(local, 2);
-    if (local[1] != 0.0)
-      PRINT_INPUT_ERROR("ti_liquid encountered overlapping atoms.");
-    energy += local[0];
   }
-  return energy;
+  double totals[2];
+  multi.reduce_sum(local_UF_.data(), totals, 2);
+  if (totals[1] != 0.0)
+    PRINT_INPUT_ERROR("ti_liquid encountered overlapping atoms.");
+  return totals[0];
 }
 
 void Ensemble_TI_Liquid::get_UF_sum(const int number_of_atoms)

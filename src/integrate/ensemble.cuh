@@ -215,7 +215,7 @@ protected:
 
   void scale_velocity_global(const double factor, Atom& atom);
 
-  const double* group_kinetic_energies(const std::vector<Group>& group, const Atom& atom);
+  const double* group_kinetic_energies(const std::vector<Group>& group, Atom& atom);
 
   void scale_velocity_local(
     const double factor_1,

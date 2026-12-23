@@ -54,7 +54,7 @@ static __global__ void gpu_add_spring_force(
   }
 }
 
-static __global__ void gpu_get_espring_sum(const int N, double* espring)
+static __global__ void gpu_sum_ti_energy(const int N, double* energy)
 {
   //<<<1, 1024>>>
   int tid = threadIdx.x;
@@ -66,7 +66,7 @@ static __global__ void gpu_get_espring_sum(const int N, double* espring)
   for (batch = 0; batch < number_of_batches; batch++) {
     n = tid + batch * 1024;
     if (n < N)
-      s_data[tid] += espring[n];
+      s_data[tid] += energy[n];
   }
   __syncthreads();
   for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
@@ -75,7 +75,7 @@ static __global__ void gpu_get_espring_sum(const int N, double* espring)
     __syncthreads();
   }
   if (tid == 0)
-    espring[0] = s_data[0];
+    energy[0] = s_data[0];
 }
 
 } // namespace
@@ -214,8 +214,7 @@ void Ensemble_TI_Base::update_springs()
 void Ensemble_TI::find_thermo(
   const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
-  thermo.copy_to_host(thermo_cpu_.data());
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo, thermo_cpu_.data(), 2);
   pe_ = thermo_cpu_[1];
   espring_ = get_espring_sum();
 }
@@ -242,7 +241,7 @@ void Ensemble_TI_Base::add_spring_force(const Box& box, Atom& atom)
     const int p = local.index;
     const int n = local.atom.number_of_atoms;
     if (energy_[p].size() != static_cast<size_t>(n))
-      energy_[p].resize(n);
+      energy_[p].resize_reuse(n);
     if (!n)
       continue;
     double* x = local.atom.position_per_atom.data();
@@ -266,24 +265,27 @@ void Ensemble_TI_Base::add_spring_force(const Box& box, Atom& atom)
   }
 }
 
-double Ensemble_TI_Base::get_espring_sum()
+double sum_ti_energy(MultiGPU* multi, GPU_Vector<double>* energy)
 {
   double sum = 0.0;
-  for (int p = 0; p < partition_count(); ++p) {
-    auto& energy = energy_[p];
-    if (!energy.size())
-      continue;
-    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
-    const gpuStream_t stream = multigpu_ ? multigpu_->stream(p) : nullptr;
-    gpu_get_espring_sum<<<1, 1024, 0, stream>>>(energy.size(), energy.data());
+  if (multi) {
+    for (auto local : local_atoms(multi)) {
+      const int n = local.atom.number_of_atoms;
+      if (!n)
+        continue;
+      gpu_sum_ti_energy<<<1, 1024, 0, local.stream>>>(n, energy[local.index].data());
+      GPU_CHECK_KERNEL
+    }
+    multi->reduce_sum(energy, &sum, 1);
+  } else if (energy->size()) {
+    gpu_sum_ti_energy<<<1, 1024>>>(energy->size(), energy->data());
     GPU_CHECK_KERNEL
+    energy->copy_to_host(&sum, 1);
   }
-  if (multigpu_)
-    multigpu_->reduce_sum(energy_.data(), &sum, 1);
-  else if (energy_[0].size())
-    energy_[0].copy_to_host(&sum, 1);
   return sum;
 }
+
+double Ensemble_TI_Base::get_espring_sum() { return sum_ti_energy(multigpu_, energy_.data()); }
 
 void Ensemble_TI::initialize_before_first_step(
   const double,

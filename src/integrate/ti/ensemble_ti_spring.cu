@@ -158,8 +158,7 @@ void Ensemble_TI_Spring::init(
 void Ensemble_TI_Spring::find_thermo(
   const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
-  thermo.copy_to_host(thermo_cpu_.data());
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo, thermo_cpu_.data(), 5);
   pe_ = thermo_cpu_[1];
   pressure_ = (thermo_cpu_[2] + thermo_cpu_[3] + thermo_cpu_[4]) / 3;
 }
@@ -267,18 +266,10 @@ bool Ensemble_TI_Spring::find_lambda(
 
   // calculate MSD and spring constants
   if ((step == t_equil_ - 1) && auto_k_) {
-    std::vector<double> values;
-    for (auto local : local_atoms(multigpu_, atom)) {
-      const int p = local.index;
-      const int n = local.atom.number_of_atoms;
-      if (!n)
-        continue;
-      values.resize(n);
-      CHECK(gpuStreamSynchronize(local.stream));
-      CHECK(gpuMemcpy(values.data(), k_.data(p), sizeof(double) * n, gpuMemcpyDeviceToHost));
-      for (int i = 0; i < n; ++i)
-        cpu_k_[multigpu_ ? k_.ids(p)[i] : i] = values[i];
-    }
+    if (multigpu_)
+      multigpu_->gather<double>(nullptr, cpu_k_, k_.fields().data());
+    else
+      k_.fields()[0].copy_to_host(cpu_k_.data());
     for (int i = 0; i < N; i++) {
       const auto& ele = atom.get_symbol(i);
       if (spring_map_.find(ele) == spring_map_.end())

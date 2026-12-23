@@ -133,7 +133,7 @@ void Spin_Ensemble::prepare_pressure_virial(Atom& atom)
     if (!n)
       continue;
     if (pressure_virial_[p].size() != 6 * static_cast<size_t>(n))
-      pressure_virial_[p].resize(6 * n);
+      pressure_virial_[p].resize_reuse(6 * n);
     project_pressure_virial<<<(n + 127) / 128, 128, 0, local.stream>>>(
       n, local.atom.virial_per_atom.data(), pressure_virial_[p].data());
     GPU_CHECK_KERNEL

@@ -132,6 +132,8 @@ Spin_GLSD::Spin_GLSD(
   }
   active_.resize(partition_count());
   iteration_status_.resize(partition_count());
+  if (multigpu_)
+    host_status_.resize(partition_count());
   spin_endpoint_.resize(partition_count());
   for (auto local : local_atoms(multigpu_, atom)) {
     const int p = local.index;
@@ -148,13 +150,14 @@ int Spin_GLSD::midpoint(double dt_ps, double sigma, bool initialize, Atom& atom)
     initial_.initialize(multigpu_, atom.number_of_atoms, 6);
   else
     initial_.update(multigpu_);
+  int status = 0;
   for (auto local : local_atoms(multigpu_, atom)) {
     const int p = local.index;
     const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
     if (spin_endpoint_[p].size() != 3 * static_cast<size_t>(n))
-      spin_endpoint_[p].resize(3 * n);
+      spin_endpoint_[p].resize_reuse(3 * n);
     iteration_status_[p].fill_async(0, local.stream);
     gpu_glsd_midpoint<<<(n + 127) / 128, 128, 0, local.stream>>>(
       n,
@@ -176,17 +179,18 @@ int Spin_GLSD::midpoint(double dt_ps, double sigma, bool initialize, Atom& atom)
       initial_.data(p) + 3 * n,
       iteration_status_[p].data());
     GPU_CHECK_KERNEL
-  }
-  int status = 0;
-  for (auto local : local_atoms(multigpu_, atom)) {
-    const int p = local.index;
-    if (!local.atom.number_of_atoms)
-      continue;
     if (multigpu_)
+      iteration_status_[p].copy_to_host_async(host_status_.data() + p, local.stream);
+    else
+      iteration_status_[p].copy_to_host(&status);
+  }
+  if (multigpu_) {
+    for (auto local : local_atoms(multigpu_)) {
+      if (!local.atom.number_of_atoms)
+        continue;
       CHECK(gpuStreamSynchronize(local.stream));
-    int value;
-    iteration_status_[p].copy_to_host(&value);
-    status = std::max(status, value);
+      status = std::max(status, host_status_[local.index]);
+    }
   }
   return status;
 }

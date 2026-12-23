@@ -2,14 +2,16 @@
 #include "utilities/common.cuh"
 #include <algorithm>
 
-void MultiGPU::reduce_sum(const GPU_Vector<double>* partial, double* totals, size_t width)
+const double* MultiGPU::read_partials(const GPU_Vector<double>* partial, size_t width)
 {
   const size_t size = number_of_partitions_ * width;
   if (partial_sums_.size() < size)
     partial_sums_.resize(size);
   for (int p = 0; p < number_of_partitions_; ++p) {
-    if (!local_atom(p).number_of_atoms)
+    if (!local_atom(p).number_of_atoms) {
+      std::fill_n(partial_sums_.data() + width * p, width, 0.0);
       continue;
+    }
     if (partial[p].size() < width)
       PRINT_INPUT_ERROR("Insufficient workspace for partition reduction.");
     gpu_detail::Device_Guard guard(device_id(p));
@@ -20,13 +22,21 @@ void MultiGPU::reduce_sum(const GPU_Vector<double>* partial, double* totals, siz
       gpuMemcpyDeviceToHost,
       stream(p)));
   }
+  for (int p = 0; p < number_of_partitions_; ++p)
+    if (local_atom(p).number_of_atoms)
+      partitions_[p].stream.synchronize();
+  return partial_sums_.data();
+}
+
+void MultiGPU::reduce_sum(const GPU_Vector<double>* partial, double* totals, size_t width)
+{
+  const auto* values = read_partials(partial, width);
   std::fill_n(totals, width, 0.0);
   for (int p = 0; p < number_of_partitions_; ++p) {
     if (!local_atom(p).number_of_atoms)
       continue;
-    partitions_[p].stream.synchronize();
     for (size_t i = 0; i < width; ++i)
-      totals[i] += partial_sums_[width * p + i];
+      totals[i] += values[width * p + i];
   }
 }
 

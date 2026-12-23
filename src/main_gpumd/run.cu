@@ -81,40 +81,32 @@ static __global__ void gpu_find_largest_v2(
 
 __device__ double device_v2_max[1];
 
-static void calculate_time_step(
-  double max_distance_per_step,
-  GPU_Vector<double>& velocity_per_atom,
-  double initial_time_step,
-  double& time_step,
-  gpuStream_t stream = nullptr)
+static double calculate_time_step(
+  MultiGPU* multi,
+  Atom& atom,
+  double max_distance,
+  double initial_step,
+  GPU_Vector<double>* partial,
+  double* single)
 {
-  if (max_distance_per_step <= 0.0) {
-    return;
+  double maximum = 0.0;
+  for (auto local : local_atoms(multi, atom)) {
+    const int n = local.atom.number_of_atoms;
+    if (!n)
+      continue;
+    auto* v = local.atom.velocity_per_atom.data();
+    gpu_find_largest_v2<<<1, 1024, 0, local.stream>>>(
+      n, (n - 1) / 1024 + 1, v, v + n, v + 2 * n, multi ? partial[local.index].data() : single);
+    GPU_CHECK_KERNEL
   }
-  const int N = velocity_per_atom.size() / 3;
-  double* gpu_v2_max;
-  CHECK(gpuGetSymbolAddress((void**)&gpu_v2_max, device_v2_max));
-  gpu_find_largest_v2<<<1, 1024, 0, stream>>>(
-    N,
-    (N - 1) / 1024 + 1,
-    velocity_per_atom.data(),
-    velocity_per_atom.data() + N,
-    velocity_per_atom.data() + N * 2,
-    gpu_v2_max);
-  GPU_CHECK_KERNEL
-  if (stream != nullptr) {
-    CHECK(gpuStreamSynchronize(stream));
-  }
-  double cpu_v2_max[1] = {0.0};
-  CHECK(gpuMemcpy(cpu_v2_max, gpu_v2_max, sizeof(double), gpuMemcpyDeviceToHost));
-  double cpu_v_max = sqrt(cpu_v2_max[0]);
-  double time_step_min = max_distance_per_step / cpu_v_max;
-
-  if (time_step_min < initial_time_step) {
-    time_step = time_step_min;
+  if (multi) {
+    const double* values = multi->read_partials(partial, 1);
+    for (int p = 0; p < multi->number_of_partitions(); ++p)
+      maximum = std::max(maximum, values[p]);
   } else {
-    time_step = initial_time_step;
+    CHECK(gpuMemcpy(&maximum, single, sizeof(double), gpuMemcpyDeviceToHost));
   }
+  return maximum > 0.0 ? std::min(initial_step, max_distance / sqrt(maximum)) : initial_step;
 }
 
 static bool parse_initial_replicate(const RunInput& run_input, int replicate_size[3])
@@ -257,7 +249,18 @@ void Run::perform_a_run(const int number_of_steps)
 
   MultiGPU* multi = multigpu_.distributed() ? &multigpu_ : nullptr;
   const bool stream_verlet = multi && type == EnsembleType::NVE && !atom_.has_spin;
-  double initial_time_step = time_step_;
+  const double initial_time_step = time_step_;
+  std::vector<GPU_Vector<double>> partial;
+  double* single = nullptr;
+  if (adaptive_time_step) {
+    if (multi) {
+      partial.resize(multi->number_of_partitions());
+      for (auto local : local_atoms(multi))
+        partial[local.index].resize(1);
+    } else {
+      CHECK(gpuGetSymbolAddress((void**)&single, device_v2_max));
+    }
+  }
 
   const auto time_begin = std::chrono::high_resolution_clock::now();
 
@@ -265,21 +268,9 @@ void Run::perform_a_run(const int number_of_steps)
 
     const auto sample = multi ? measure_.plan(step) : Measure::Step{true, true, true};
     velocity_.correct_velocity(step, group_, atom_, multigpu_);
-    if (adaptive_time_step) {
-      time_step_ = initial_time_step;
-      for (auto local : local_atoms(multi, atom_)) {
-        if (!local.atom.number_of_atoms)
-          continue;
-        double dt = initial_time_step;
-        calculate_time_step(
-          max_distance_per_step_,
-          local.atom.velocity_per_atom,
-          initial_time_step,
-          dt,
-          local.stream);
-        time_step_ = std::min(time_step_, dt);
-      }
-    }
+    if (adaptive_time_step)
+      time_step_ = calculate_time_step(
+        multi, atom_, max_distance_per_step_, initial_time_step, partial.data(), single);
     global_time_ += time_step_;
 
     integrate_.compute1(time_step_, step, number_of_steps, group_, box_, atom_, thermo_);

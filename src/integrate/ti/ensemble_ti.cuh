@@ -24,6 +24,8 @@
 #include <string>
 #include <vector>
 
+double sum_ti_energy(MultiGPU* multi, GPU_Vector<double>* energy);
+
 class Ensemble_TI_Base : public Ensemble_LAN
 {
 protected:

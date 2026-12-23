@@ -189,8 +189,7 @@ Ensemble_MSST::Ensemble_MSST(const std::vector<std::string>& tokens)
 void Ensemble_MSST::find_thermo(
   const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
-  thermo.copy_to_host(thermo_cpu.data());
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo, thermo_cpu.data(), 8);
   ke = 1.5 * kB * N * thermo_cpu[0];
   etotal = ke + thermo_cpu[1];
   vol = box.get_volume();

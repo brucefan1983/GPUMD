@@ -42,7 +42,7 @@ private:
   double f_max_natural_;
   double last_filter_temperature_;
 
-  std::vector<double> time_H_host_;
+  std::vector<double> time_H_host_, omega_H_;
   std::vector<GPU_Vector<double>> time_H_device_;
   Atom_State<double> history_[3];
   Atom_State<double> fran_[3];

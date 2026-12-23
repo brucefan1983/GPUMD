@@ -20,6 +20,11 @@ struct Local_Atoms {
 
   Local_Atoms(MultiGPU* multi, int p) : Local_Atoms(multi, p, multi->local_atom(p)) {}
 
+  static const int* group_ids(const Group& group, int label)
+  {
+    return group.cpu_size[label] ? group.contents.data() + group.cpu_size_sum[label] : nullptr;
+  }
+
   std::vector<Group>& groups() const { return *groups_; }
   const std::vector<Group>& groups(const std::vector<Group>& global) const
   {

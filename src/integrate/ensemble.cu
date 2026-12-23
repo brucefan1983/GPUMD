@@ -509,31 +509,28 @@ static __global__ void gpu_find_vc_and_ke(
   }
 }
 
-const double* Ensemble::group_kinetic_energies(const std::vector<Group>& group, const Atom& atom)
+const double* Ensemble::group_kinetic_energies(const std::vector<Group>& group, Atom& atom)
 {
   const int ng = group[0].number;
   if (multigpu_) {
     local_moments_.resize(partition_count());
     group_moments_.resize(5 * ng);
   }
-  for (int p = 0; p < partition_count(); ++p) {
-    MultiGPU::Partition* part = multigpu_ ? &multigpu_->partition(p) : nullptr;
-    gpu_detail::Device_Guard guard(part ? part->device_id : 0, part != nullptr);
-    const auto& g = part ? part->group[0] : group[0];
-    const auto& m = part ? part->atom.mass : atom.mass;
-    const auto& v = part ? part->atom.velocity_per_atom : atom.velocity_per_atom;
-    const int n = m.size();
+  for (auto local : local_atoms(multigpu_, atom)) {
+    const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
-    const auto stream = part ? part->stream.get() : nullptr;
+    const auto& g = local.groups(group)[0];
+    const auto& m = local.atom.mass;
+    const auto& v = local.atom.velocity_per_atom;
     double* out = nullptr;
-    if (part) {
-      auto& work = local_moments_[p];
+    if (multigpu_) {
+      auto& work = local_moments_[local.index];
       if (work.size() != group_moments_.size())
         work.resize(group_moments_.size());
       out = work.data();
     }
-    gpu_find_vc_and_ke<<<ng, 512, 0, stream>>>(
+    gpu_find_vc_and_ke<<<ng, 512, 0, local.stream>>>(
       g.size.data(),
       g.size_sum.data(),
       g.contents.data(),
@@ -662,7 +659,7 @@ void Ensemble::scale_group(int label, double factor)
     gpu_scale_group<<<(count + 127) / 128, 128, 0, local.stream>>>(
       local.atom.number_of_atoms,
       count,
-      group.contents.data() + group.cpu_size_sum[label],
+      local.group_ids(group, label),
       factor,
       group_moments_[label],
       group_moments_[group.number + label],

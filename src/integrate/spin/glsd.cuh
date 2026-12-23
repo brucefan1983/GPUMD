@@ -22,6 +22,7 @@ References:
 
 #pragma once
 #include "integrator.cuh"
+#include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <cstdint>
 #include <vector>
@@ -58,6 +59,7 @@ private:
   std::uint64_t unconverged_steps_ = 0;
   bool converged_ = false;
   std::vector<GPU_Vector<int>> active_, iteration_status_;
+  GPU_Pinned_Vector<int> host_status_;
   std::vector<GPU_Vector<double>> spin_endpoint_;
   int midpoint(double dt_ps, double sigma, bool initialize, Atom& atom);
 };

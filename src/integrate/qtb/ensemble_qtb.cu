@@ -221,7 +221,8 @@ void QTB_Bath::initialize(
   counter_mu_ = 0;
   last_filter_temperature_ = -1.0;
 
-  time_H_host_.resize(nfreq2_, 0.0);
+  time_H_host_.resize(nfreq2_);
+  omega_H_.resize(nfreq2_);
   time_H_device_.resize(multi ? multi->number_of_partitions() : 1);
   for (int d = 0; d < 3; ++d) {
     history_[d].initialize(multi, N, nfreq2_);
@@ -249,7 +250,7 @@ void QTB_Bath::update_time_filter(const double target_temperature)
     return;
   }
 
-  std::vector<double> omega_H(nfreq2_, 0.0);
+  auto& omega_H = omega_H_;
 
   for (int k = 0; k < nfreq2_; ++k) {
     const double k_shift = k - N_f_;
@@ -283,11 +284,14 @@ void QTB_Bath::update_time_filter(const double target_temperature)
     time_H_host_[n] = value / nfreq2_;
   }
 
-  for (size_t p = 0; p < time_H_device_.size(); ++p) {
-    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
-    time_H_device_[p].copy_from_host(time_H_host_.data());
-    if (multigpu_)
-      CHECK(gpuStreamSynchronize(nullptr));
+  if (multigpu_) {
+    for (auto local : local_atoms(multigpu_)) {
+      time_H_device_[local.index].copy_from_host_async(time_H_host_.data(), local.stream);
+      if (!local.atom.number_of_atoms)
+        CHECK(gpuStreamSynchronize(local.stream));
+    }
+  } else {
+    time_H_device_[0].copy_from_host(time_H_host_.data());
   }
   last_filter_temperature_ = target_temperature;
 }
