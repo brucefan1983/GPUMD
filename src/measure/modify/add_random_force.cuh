@@ -14,18 +14,18 @@
 */
 
 #pragma once
-#include "action.cuh"
+#include "integrate/langevin_state.cuh"
+#include "measure/action.cuh"
 #include "utilities/gpu_vector.cuh"
+#include <string>
+#include <vector>
 
-class Compute_dpdt : public Action
+class Add_Random_Force : public Action
 {
 public:
-  Compute_dpdt(const std::vector<std::string>& tokens, bool is_nep_charge);
+  Add_Random_Force(const std::vector<std::string>& tokens, int number_of_atoms);
 
-  int sample_interval;
-
-  void pre_run(
-    const int number_of_steps,
+  void setup_force(
     const double time_step,
     Integrate& integrate,
     std::vector<Group>& group,
@@ -33,34 +33,19 @@ public:
     Box& box,
     Force& force) override;
 
-  void end_of_step(
-    const int number_of_steps,
+  void post_force(
     const int step,
-    const double global_time,
+    const double time_step,
     Integrate& integrate,
     std::vector<Group>& group,
     Atom& atom,
     Box& box,
-    GPU_Vector<double>& thermo,
     Force& force) override;
-
-  void post_run(
-    const int number_of_steps,
-    const double time_step,
-    Integrate& integrate,
-    Atom& atom,
-    Box& box) override;
-
-  void parse(const std::vector<std::string>& tokens, bool is_nep_charge);
 
 private:
-  struct Workspace {
-    GPU_Vector<float> per_atom, total;
-  };
-  Workspace work_;
-  void sample(const Atom& atom, const GPU_Vector<float>& bec, Workspace& work, gpuStream_t stream);
-  double p_integral_[3];
-  double p_integral_dt_;
-  double p_integral_time_;
-  FILE* fid_;
+  Langevin_State curand_states_;
+  GPU_Vector<double> total_force_;
+  double force_variance_ = 0.0;
+
+  void apply_random_force(Atom& atom);
 };

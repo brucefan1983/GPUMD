@@ -13,7 +13,7 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 #pragma once
-#include "action.cuh"
+#include "measure/action.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <cstdio>
 #include <string>

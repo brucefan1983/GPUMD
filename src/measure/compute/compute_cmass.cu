@@ -20,7 +20,7 @@ Major contributors:
 
 #include "compute_cmass.cuh"
 #include "integrate/integrate.cuh"
-#include "parse_utilities.cuh"
+#include "measure/parse_utilities.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"

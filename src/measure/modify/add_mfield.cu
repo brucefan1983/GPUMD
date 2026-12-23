@@ -20,10 +20,10 @@ Major contributors:
   Chengbing Chen: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "add_mfield.cuh"
 #include "force/force.cuh"
-#include "mfield.cuh"
+#include "force/nep_spin/nep_spin.cuh"
 #include "model/box.cuh"
-#include "nep_spin.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"

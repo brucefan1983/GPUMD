@@ -16,9 +16,9 @@
 #ifdef USE_PLUMED
 
 #pragma once
-#include "action.cuh"
 #include "force/potential.cuh"
 #include "integrate/integrate.cuh"
+#include "measure/action.cuh"
 #include <plumed/wrapper/Plumed.h>
 #include <stdio.h>
 #include <string>

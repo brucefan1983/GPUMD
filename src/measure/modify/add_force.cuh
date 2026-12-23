@@ -15,7 +15,7 @@
 
 #pragma once
 
-#include "action.cuh"
+#include "measure/action.cuh"
 #include <array>
 #include <string>
 #include <vector>

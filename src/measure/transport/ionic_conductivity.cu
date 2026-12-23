@@ -22,7 +22,7 @@ Major contributors:
 --------------------------------------------------------------------------------------------------*/
 
 #include "integrate/integrate.cuh"
-#include "iron_conductivity.cuh"
+#include "ionic_conductivity.cuh"
 #include "measure/parse_utilities.cuh"
 #include "measure/transport/correlation.cuh"
 #include "model/group.cuh"

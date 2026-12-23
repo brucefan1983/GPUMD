@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "action.cuh"
+#include "measure/action.cuh"
 #include "model/group.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>

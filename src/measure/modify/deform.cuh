@@ -14,17 +14,21 @@
 */
 
 #pragma once
-#include "action.cuh"
-#include <memory>
+#include "measure/action.cuh"
 #include <string>
-#include <utility>
 #include <vector>
 
-class ComputeReactCount : public Action
+class Deform : public Action
 {
 public:
-  explicit ComputeReactCount(const std::vector<std::string>& tokens);
-  ~ComputeReactCount() override;
+  Deform(const std::vector<std::string>& tokens);
+
+  int get_deform_x() const;
+  int get_deform_y() const;
+  int get_deform_z() const;
+  int get_deform_xy() const;
+  int get_deform_xz() const;
+  int get_deform_yz() const;
 
   void pre_run(
     const int number_of_steps,
@@ -35,29 +39,21 @@ public:
     Box& box,
     Force& force) override;
 
-  void end_of_step(
-    const int number_of_steps,
+  void post_integrate1(
     const int step,
-    const double global_time,
+    const double time_step,
     Integrate& integrate,
     std::vector<Group>& group,
     Atom& atom,
     Box& box,
-    GPU_Vector<double>& thermo,
     Force& force) override;
 
-  void post_run(
-    const int number_of_steps,
-    const double time_step,
-    Integrate& integrate,
-    Atom& atom,
-    Box& box) override;
-
 private:
-  struct State;
-  std::unique_ptr<State> state_;
-
-  static std::string token_value(const std::vector<std::string>& tokens, int& i);
-  static std::pair<std::string, std::string> split_pair(const std::string& text);
   void parse(const std::vector<std::string>& tokens);
+  void parse_legacy(const std::vector<std::string>& tokens);
+  void parse_general(const std::vector<std::string>& tokens);
+
+  bool use_legacy_format_ = false;
+  int deform_component_[6] = {0, 0, 0, 0, 0, 0};
+  double deform_rate_[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
 };

@@ -14,16 +14,17 @@
 */
 
 #pragma once
-#include "action.cuh"
-#include "model/box.cuh"
-#include "utilities/gpu_vector.cuh"
+#include "measure/action.cuh"
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
-class ComputeChunk : public Action
+class ComputeReactCount : public Action
 {
 public:
-  ComputeChunk(const std::vector<std::string>& tokens, Box& box);
+  explicit ComputeReactCount(const std::vector<std::string>& tokens);
+  ~ComputeReactCount() override;
 
   void pre_run(
     const int number_of_steps,
@@ -53,33 +54,10 @@ public:
     Box& box) override;
 
 private:
-  enum Quantity { Temperature, NumberDensity, MassDensity, Vx, Vy, Vz, Fx, Fy, Fz };
-  std::vector<Quantity> quantities_;
-  int sample_interval_;
-  int output_interval_;
-  int num_samples_ = 0;
+  struct State;
+  std::unique_ptr<State> state_;
 
-  int dim_;
-  int axis_[3];
-  int nlayers_[3];
-  double bins_per_fraction_[3]; // initial face spacing divided by requested bin width
-  int nchunk_ = 1;
-  std::vector<double> volume_fraction_;
-  std::vector<double> center_fraction_;
-  double thickness_sum_[3] = {};
-
-  struct Workspace {
-    GPU_Vector<int> chunk, count;
-    GPU_Vector<double> values;
-  };
-  Workspace work_;
-  std::vector<int> cpu_count_;
-  std::vector<double> cpu_values_;
-  std::vector<long long> count_sum_;
-  std::vector<double> values_sum_;
-  FILE* fid_ = nullptr;
-
-  void sample(const Atom& atom, const Box& box, Workspace& work, gpuStream_t stream);
-  void accumulate(Workspace& work, double volume);
-  void output_results();
+  static std::string token_value(const std::vector<std::string>& tokens, int& i);
+  static std::pair<std::string, std::string> split_pair(const std::string& text);
+  void parse(const std::vector<std::string>& tokens);
 };

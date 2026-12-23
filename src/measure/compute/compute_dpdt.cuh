@@ -14,17 +14,24 @@
 */
 
 #pragma once
-#include "action.cuh"
-#include "force/ewald.cuh"
-#include "force/pppm.cuh"
+#include "measure/action.cuh"
 #include "utilities/gpu_vector.cuh"
 
-class Compute_es : public Action
+class Compute_dpdt : public Action
 {
 public:
-  Compute_es(const std::vector<std::string>& tokens);
+  Compute_dpdt(const std::vector<std::string>& tokens, bool is_nep_charge);
 
   int sample_interval;
+
+  void pre_run(
+    const int number_of_steps,
+    const double time_step,
+    Integrate& integrate,
+    std::vector<Group>& group,
+    Atom& atom,
+    Box& box,
+    Force& force) override;
 
   void end_of_step(
     const int number_of_steps,
@@ -37,29 +44,23 @@ public:
     GPU_Vector<double>& thermo,
     Force& force) override;
 
-  void parse(const std::vector<std::string>& tokens);
+  void post_run(
+    const int number_of_steps,
+    const double time_step,
+    Integrate& integrate,
+    Atom& atom,
+    Box& box) override;
+
+  void parse(const std::vector<std::string>& tokens, bool is_nep_charge);
 
 private:
-  void initialize();
-  void find_force(
-    const int N,
-    Box& box,
-    const GPU_Vector<float>& charge,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& potential_per_atom);
-  int num_kpoints_max_ = 1;
-  int num_kpoints_ = 1;
-  float rc_ = 10.0f;
-  float alpha_ = 0.5f;        // 1 / (2 Angstrom)
-  float alpha_factor_ = 1.0f; // 1 / (4 * alpha * alpha)
-  float two_alpha_over_sqrt_pi_;
-  GPU_Vector<float> kx_;
-  GPU_Vector<float> ky_;
-  GPU_Vector<float> kz_;
-  GPU_Vector<float> G_;
-  GPU_Vector<float> S_real_;
-  GPU_Vector<float> S_imag_;
-  void find_k_and_G(const double* box);
+  struct Workspace {
+    GPU_Vector<float> per_atom, total;
+  };
+  Workspace work_;
+  void sample(const Atom& atom, const GPU_Vector<float>& bec, Workspace& work, gpuStream_t stream);
+  double p_integral_[3];
+  double p_integral_dt_;
+  double p_integral_time_;
+  FILE* fid_;
 };

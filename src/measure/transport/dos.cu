@@ -29,9 +29,9 @@ Major contributors:
 --------------------------------------------------------------------------------------------------*/
 
 #include "dos.cuh"
+#include "measure/parse_utilities.cuh"
 #include "measure/transport/correlation.cuh"
 #include "model/group.cuh"
-#include "parse_utilities.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"

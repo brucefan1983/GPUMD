@@ -14,24 +14,18 @@
 */
 
 #pragma once
-#include "action.cuh"
+
+#include "measure/action.cuh"
+#include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
 
-class Deform : public Action
+class Electron_Stop : public Action
 {
 public:
-  Deform(const std::vector<std::string>& tokens);
+  Electron_Stop(const std::vector<std::string>& tokens, const int num_atoms, const int num_types);
 
-  int get_deform_x() const;
-  int get_deform_y() const;
-  int get_deform_z() const;
-  int get_deform_xy() const;
-  int get_deform_xz() const;
-  int get_deform_yz() const;
-
-  void pre_run(
-    const int number_of_steps,
+  void setup_force(
     const double time_step,
     Integrate& integrate,
     std::vector<Group>& group,
@@ -39,7 +33,7 @@ public:
     Box& box,
     Force& force) override;
 
-  void post_integrate1(
+  void post_force(
     const int step,
     const double time_step,
     Integrate& integrate,
@@ -48,12 +42,36 @@ public:
     Box& box,
     Force& force) override;
 
-private:
-  void parse(const std::vector<std::string>& tokens);
-  void parse_legacy(const std::vector<std::string>& tokens);
-  void parse_general(const std::vector<std::string>& tokens);
+  void end_of_step(
+    const int number_of_steps,
+    const int step,
+    const double global_time,
+    Integrate& integrate,
+    std::vector<Group>& group,
+    Atom& atom,
+    Box& box,
+    GPU_Vector<double>& thermo,
+    Force& force) override;
 
-  bool use_legacy_format_ = false;
-  int deform_component_[6] = {0, 0, 0, 0, 0, 0};
-  double deform_rate_[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+  void post_run(
+    const int number_of_steps,
+    const double time_step,
+    Integrate& integrate,
+    Atom& atom,
+    Box& box) override;
+
+private:
+  int num_points_ = 0;
+  double energy_min_;
+  double energy_max_;
+  double energy_interval_;
+  double stopping_power_loss_ = 0.0;
+  std::vector<double> stopping_power_cpu_;
+  GPU_Vector<double> stopping_power_gpu_;
+  GPU_Vector<double> stopping_force_;
+  GPU_Vector<double> stopping_loss_;
+  GPU_Vector<double> reduction_;
+
+  void apply_stopping_force(const double time_step, Atom& atom);
+  void accumulate_stopping_loss(Atom& atom);
 };

@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "action.cuh"
+#include "measure/action.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <cstdio>
 #include <string>
