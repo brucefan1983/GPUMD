@@ -538,7 +538,7 @@ void AngularRDF::pre_run(
   theta_step_ = 2 * rdf_PI / rdf_theta_bins_;
 
   rdf_N_ = atom.number_of_atoms;
-  num_atoms_ = (multigpu_ ? 1 : atom.number_of_atoms) * rdf_atom_count_;
+  num_atoms_ = (distributed() ? 1 : atom.number_of_atoms) * rdf_atom_count_;
 
   density1_.resize(rdf_atom_count_);
   density2_.resize(rdf_atom_count_);
@@ -555,7 +555,7 @@ void AngularRDF::pre_run(
   }
 
   rdf_.assign(size_t(num_atoms_) * rdf_r_bins_ * rdf_theta_bins_, 0);
-  if (!multigpu_) {
+  if (!distributed()) {
     rdf_g_.resize(rdf_.size(), 0);
     sample_->prepare_cells(atom.number_of_atoms);
   }
@@ -598,7 +598,7 @@ void AngularRDF::end_of_step(
     density2_[a + 1] = atom_id2_typesize_[a] / box.get_volume();
   }
 
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : locals(atom)) {
     if (!local.atom.number_of_atoms)
       continue;
     auto data = sample_->structure_data(atom, box, local.index);
@@ -661,10 +661,10 @@ void AngularRDF::post_run(const int, const double, Integrate& integrate, Atom&, 
   if (is_pimd(integrate.get_type()))
     return;
 
-  if (!multigpu_) {
+  if (rdf_g_.size()) {
     rdf_g_.copy_to_host(rdf_.data());
   }
-  const int rows = multigpu_ ? 1 : rdf_N_;
+  const int rows = num_atoms_ / rdf_atom_count_;
   std::vector<double> rdf_average(rdf_atom_count_ * rdf_r_bins_ * rdf_theta_bins_, 0.0);
   for (int a = 0; a < rdf_atom_count_; a++) {
     for (int m = 0; m < rows; m++) {

@@ -436,19 +436,16 @@ __global__ void gpu_compute_cna(
 }
 } // namespace
 
-void CNA::find_cna(
-  const int N,
-  const Box& box,
-  const GPU_Vector<double>& position,
-  const int num_selected,
-  const int* selected_atoms,
-  Structure_Cells& grid,
-  Workspace& work)
+void CNA::find_cna(int total, const Box& box, const Structure_Data& data, Workspace& work)
 {
+  const int N = data.type.size();
+  const int num_selected = data.count;
+  const int* selected_atoms = data.centers;
+  const auto& position = data.position;
+  auto& grid = data.cells;
   Box cell_box = box;
   int num_bins[3];
-  Structure_Cells::checked_grid(
-    cell_box, rc_, multigpu_ ? multigpu_->number_of_atoms() : N, num_bins, "CNA");
+  Structure_Cells::checked_grid(cell_box, rc_, total, num_bins, "CNA");
 
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
   auto* counts = work.phase_counts.data();
@@ -496,7 +493,7 @@ void CNA::pre_run(
   Box& box,
   Force&)
 {
-  sample_every(sampling_interval_);
+  sample_structure(sampling_interval_, diamond_ ? 2 * rc_ : rc_);
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("CNA sampling interval should not exceed the number of MD steps.\n");
   }
@@ -506,8 +503,8 @@ void CNA::pre_run(
 
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
   counts_.resize(num_phases);
-  work_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
-  if (!multigpu_) {
+  work_.resize(local_count());
+  if (!distributed()) {
     work_[0].phase_counts.resize(num_phases);
     sample_->prepare_cells(atom.number_of_atoms);
     if (diamond_)
@@ -546,39 +543,24 @@ void CNA::end_of_step(
   Force&)
 {
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
-  if (multigpu_) {
-    std::fill(counts_.begin(), counts_.end(), 0);
-    for (auto domain : local_atoms(multigpu_)) {
-      if (!domain.atom.number_of_atoms)
-        continue;
-      auto& part = sample_->structure(atom, box, diamond_ ? 2 * rc_ : rc_, domain.index);
-      auto& centers = part.select_centers(group, grouping_method_, group_id_);
-      if (!centers.size())
-        continue;
-      auto& work = work_[domain.index];
-      if (!work.phase_counts.size())
-        work.phase_counts.resize(num_phases);
-      if (diamond_ && work.nn4_idx.size() < part.id.size() * 4)
-        work.nn4_idx.resize_reuse(part.id.size() * 4);
-      find_cna(
-        part.id.size(), box, part.position, centers.size(), centers.data(), part.cells, work);
+  std::fill(counts_.begin(), counts_.end(), 0);
+  for (auto local : locals(atom)) {
+    if (!local.atom.number_of_atoms)
+      continue;
+    auto data = sample_->structure_data(atom, box, local.index, is_pimd(integrate.get_type()));
+    data.select(group, grouping_method_, group_id_);
+    if (!data.count)
+      continue;
+    auto& work = work_[data.workspace()];
+    if (!work.phase_counts.size())
+      work.phase_counts.resize(num_phases);
+    if (diamond_ && work.nn4_idx.size() < data.type.size() * 4)
+      work.nn4_idx.resize_reuse(data.type.size() * 4);
+    find_cna(atom.number_of_atoms, box, data, work);
+    if (data.part)
       add_structure_counts(work.phase_counts, counts_, &partial_);
-    }
-  } else {
-    int num_selected = atom.number_of_atoms;
-    const int* selected_atoms = nullptr;
-    if (grouping_method_ >= 0) {
-      num_selected = group[grouping_method_].cpu_size[group_id_];
-      selected_atoms =
-        group[grouping_method_].contents.data() + group[grouping_method_].cpu_size_sum[group_id_];
-    }
-
-    const auto& position =
-      is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom;
-    auto& work = work_[0];
-    find_cna(
-      atom.number_of_atoms, box, position, num_selected, selected_atoms, sample_->cells(), work);
-    work.phase_counts.copy_to_host(counts_.data());
+    else
+      work.phase_counts.copy_to_host(counts_.data());
   }
 
   fprintf(fid_, "%d", step + 1);

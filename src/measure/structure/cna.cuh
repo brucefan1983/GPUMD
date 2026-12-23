@@ -75,12 +75,5 @@ private:
   std::vector<int> counts_, partial_;
 
   void parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups);
-  void find_cna(
-    const int N,
-    const Box& box,
-    const GPU_Vector<double>& position,
-    const int num_selected,
-    const int* selected_atoms,
-    Structure_Cells& grid,
-    Workspace& work);
+  void find_cna(int total, const Box& box, const Structure_Data& data, Workspace& work);
 };

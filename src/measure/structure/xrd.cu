@@ -540,7 +540,7 @@ struct XRD::Storage {
     GPU_Vector<double> sums;
   };
   std::vector<Local> work;
-  std::vector<double> amplitudes;
+  std::vector<double> amplitudes, partial;
   std::vector<Node> nodes;
   std::vector<double> intensities;
   std::vector<FormFactor> cpu_factors;
@@ -637,7 +637,7 @@ void XRD::pre_run(
 
   storage_->cpu_factors.resize(atom.type_symbols.size());
   storage_->factor_initialized.assign(storage_->cpu_factors.size(), false);
-  if (!multigpu_)
+  if (!distributed())
     storage_->factors.resize(storage_->cpu_factors.size());
   update_factors(atom, groups);
 
@@ -649,7 +649,7 @@ void XRD::pre_run(
   output_ << std::setprecision(17);
 }
 
-void XRD::update_factors(const Atom& atom, const std::vector<Group>& groups)
+void XRD::update_factors(Atom& atom, const std::vector<Group>& groups)
 {
   const int* indices = nullptr;
   if (grouping_method_ >= 0) {
@@ -676,12 +676,12 @@ void XRD::update_factors(const Atom& atom, const std::vector<Group>& groups)
   }
   if (!changed)
     return;
-  if (!multigpu_) {
+  if (!distributed()) {
     storage_->factors.copy_from_host(storage_->cpu_factors.data());
     return;
   }
-  storage_->work.resize(multigpu_->number_of_partitions());
-  for (auto domain : local_atoms(multigpu_)) {
+  storage_->work.resize(local_count());
+  for (auto domain : locals(atom)) {
     auto& factors = storage_->work[domain.index].factors;
     factors.resize_reuse(storage_->cpu_factors.size());
     factors.copy_from_host(storage_->cpu_factors.data());
@@ -784,21 +784,21 @@ void XRD::update_mesh(const Box& box)
   const size_t buffer_size = std::min(storage_->nodes.size(), static_cast<size_t>(batch_size));
   if (storage_->intensities.size() < buffer_size) {
     storage_->intensities.resize(buffer_size);
-    if (!multigpu_) {
+    if (!distributed()) {
       storage_->gpu_nodes.resize(buffer_size);
       storage_->gpu_intensities.resize(buffer_size);
     }
   }
-  if (!multigpu_ && storage_->nodes.size() <= batch_size) {
+  if (!distributed() && storage_->nodes.size() <= batch_size) {
     storage_->gpu_nodes.copy_from_host(storage_->nodes.data(), storage_->nodes.size());
   }
 }
 
-void XRD::sum_amplitudes(size_t start, int count)
+void XRD::sum_amplitudes(Atom& atom, size_t start, int count)
 {
   auto& amplitudes = storage_->amplitudes;
   amplitudes.assign(2 * count, 0.0);
-  for (auto domain : local_atoms(multigpu_)) {
+  for (auto domain : locals(atom)) {
     auto& local = domain.atom;
     int number_selected = local.number_of_atoms;
     if (!number_selected) {
@@ -817,9 +817,11 @@ void XRD::sum_amplitudes(size_t start, int count)
     auto& nodes = work.nodes;
     auto& factors = work.factors;
     auto& sums = work.sums;
-    nodes.resize_reuse(count);
+    if (nodes.size() != size_t(count))
+      nodes.resize_reuse(count);
     nodes.copy_from_host(storage_->nodes.data() + start);
-    sums.resize_reuse(2 * count);
+    if (sums.size() != size_t(2 * count))
+      sums.resize_reuse(2 * count);
     xrd_intensities<<<count, block_size, storage_->cpu_factors.size() * sizeof(double)>>>(
       nodes.data(),
       local.number_of_atoms,
@@ -832,7 +834,7 @@ void XRD::sum_amplitudes(size_t start, int count)
       sums.data(),
       true);
     GPU_CHECK_KERNEL
-    add_structure_counts(sums, amplitudes);
+    add_structure_counts(sums, amplitudes, &storage_->partial);
   }
   for (int i = 0; i < count; ++i) {
     const double real = amplitudes[i];
@@ -862,14 +864,14 @@ void XRD::end_of_step(
   const auto& positions =
     is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom;
   const int* selected = nullptr;
-  if (!multigpu_ && grouping_method_ >= 0) {
+  if (!distributed() && grouping_method_ >= 0) {
     const auto& group = groups[grouping_method_];
     selected = group.contents.data() + group.cpu_size_sum[group_id_];
   }
   for (size_t start = 0; start < storage_->nodes.size(); start += batch_size) {
     const int count = std::min(storage_->nodes.size() - start, static_cast<size_t>(batch_size));
-    if (multigpu_) {
-      sum_amplitudes(start, count);
+    if (distributed()) {
+      sum_amplitudes(atom, start, count);
     } else {
       if (storage_->nodes.size() > batch_size) {
         storage_->gpu_nodes.copy_from_host(storage_->nodes.data() + start, count);

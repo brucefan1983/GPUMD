@@ -231,14 +231,14 @@ void SRO::pre_run(
   }
 
   counts_.resize(para_.num_shells * para_.num_types * para_.num_types);
-  work_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
-  for (auto local : local_atoms(multigpu_, atom)) {
+  work_.resize(local_count());
+  for (auto local : locals(atom)) {
     auto& work = work_[local.index];
     work.rc_square.resize(para_.num_shells);
     work.rc_square.copy_from_host(para_.rc_square);
     work.counts.resize(counts_.size());
   }
-  if (!multigpu_)
+  if (!distributed())
     sample_->prepare_cells(atom.number_of_atoms);
 
   fid_ = my_fopen("sro.out", "a");
@@ -270,9 +270,9 @@ void SRO::end_of_step(
   const int K = para_.num_types;
   const int M = para_.num_shells;
   const auto& h_type_counts = atom.cpu_type_size;
-  if (multigpu_)
+  if (distributed())
     std::fill(counts_.begin(), counts_.end(), 0ULL);
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : locals(atom)) {
     if (!local.atom.number_of_atoms)
       continue;
     auto data = sample_->structure_data(atom, box, local.index, is_pimd(integrate.get_type()));

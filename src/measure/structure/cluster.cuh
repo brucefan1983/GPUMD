@@ -73,8 +73,11 @@ private:
   std::vector<std::string> selected_symbols_;
   FILE* fid_ = nullptr;
 
-  GPU_Vector<int> active_types_gpu_;
-  GPU_Vector<int> parent_;
+  struct Workspace {
+    GPU_Vector<int> active_types, parent, labels;
+  };
+  std::vector<Workspace> work_;
+  std::vector<int> parent_, local_, sizes_, histogram_;
   GPU_Vector<int> cluster_size_;
   GPU_Vector<int> out_ints_;
   GPU_Vector<unsigned long long> out_ulls_;
@@ -83,10 +86,5 @@ private:
   void
   parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups, const Atom& atom);
   void find_clusters(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    const int* group_label,
-    Structure_Cells& cells);
+    int total, Box& box, const Structure_Data& data, Workspace& work, const int* group_label);
 };

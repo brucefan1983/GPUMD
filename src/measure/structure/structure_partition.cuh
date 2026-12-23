@@ -116,6 +116,23 @@ struct Structure_Data {
   int count;
   const int* centers;
   Structure_Partition* part;
+
+  int workspace() const { return part ? type.device_id() : 0; }
+
+  void select(const std::vector<Group>& groups, int method, int group)
+  {
+    if (method < 0)
+      return;
+    if (part) {
+      auto& selected = part->select_centers(groups, method, group);
+      count = selected.size();
+      centers = selected.data();
+    } else {
+      const auto& g = groups[method];
+      count = g.cpu_size[group];
+      centers = count ? g.contents.data() + g.cpu_size_sum[group] : nullptr;
+    }
+  }
 };
 
 template <typename T>

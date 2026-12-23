@@ -208,8 +208,8 @@ void ADF::pre_run(
   num_atoms_ = atom.number_of_atoms;
   normalization_.resize(global_ ? 1 : num_triples_);
   adf_.assign(normalization_.size() * adf_bins_, 0);
-  work_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
-  if (!multigpu_) {
+  work_.resize(local_count());
+  if (!distributed()) {
     initialize_buffers(work_[0], num_atoms_);
     sample_->prepare_cells(num_atoms_);
   }
@@ -327,11 +327,11 @@ void ADF::end_of_step(
                       "Please increase the box size or reduce the ADF cutoff.");
   }
 
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : locals(atom)) {
     if (!local.atom.number_of_atoms)
       continue;
     auto data = sample_->structure_data(atom, box, local.index);
-    auto& work = work_[multigpu_ ? multigpu_->device_id(local.index) : 0];
+    auto& work = work_[data.workspace()];
     if (data.part)
       initialize_buffers(work, data.type.size());
     accumulate(work, box, data.cells, data.position, data.type, data.count, data.centers);

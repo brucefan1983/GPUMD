@@ -211,7 +211,7 @@ void RDF::pre_run(
     PRINT_INPUT_ERROR("RDF sampling interval should not exceed the number of MD steps.\n");
   }
 
-  if (multigpu_) {
+  if (distributed()) {
     counts_.assign(rdf_para_.num_RDFs * rdf_para_.num_bins, 0.0);
     return;
   }
@@ -235,7 +235,7 @@ void RDF::end_of_step(
   for (int t = 0; t < rdf_para_.num_types; ++t) {
     rdf_para_.density_type[t] = rdf_para_.num_atoms[t] / rdf_para_.volume;
   }
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : locals(atom)) {
     if (!local.atom.number_of_atoms)
       continue;
     auto data = sample_->structure_data(atom, box, local.index, is_pimd(integrate.get_type()));
@@ -256,7 +256,7 @@ void RDF::end_of_step(
 
 void RDF::post_run(const int number_of_steps, const double, Integrate&, Atom& atom, Box&)
 {
-  if (!multigpu_) {
+  if (rdf_g_.size()) {
     counts_.resize(rdf_g_.size());
     rdf_g_.copy_to_host(counts_.data());
   }
