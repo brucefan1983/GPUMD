@@ -109,7 +109,7 @@ void Viscosity::end_of_step(
   for (auto part : locals(atom)) {
     const int p = part.index;
     auto& local = part.atom;
-    gpu_sum_stress<<<NUM_OF_COMPONENTS, 1024>>>(
+    gpu_sum_stress<<<NUM_OF_COMPONENTS, 1024, 0, part.stream>>>(
       local.number_of_atoms,
       Nd,
       nd,

@@ -69,9 +69,10 @@ private:
   const Group* selection_ = nullptr;
   int group_ = -1;
   GPU_Vector<int> ids_;
-  std::vector<double> partial_;
   int steps_ = 0;
   int direction_ = -1;
   int groups_ = 1;
   void add_group(int group, int n, const int* ids, const std::vector<double>* mass);
+  const int* selected_ids(int group) const;
+  void sample_partitions(int sample, bool position);
 };

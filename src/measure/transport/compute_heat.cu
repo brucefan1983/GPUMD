@@ -70,7 +70,8 @@ static __global__ void gpu_compute_heat(
 void compute_heat(
   const GPU_Vector<double>& virial_per_atom,
   const GPU_Vector<double>& velocity_per_atom,
-  GPU_Vector<double>& heat_per_atom)
+  GPU_Vector<double>& heat_per_atom,
+  gpuStream_t stream)
 {
   const int N = velocity_per_atom.size() / 3;
   if (heat_per_atom.size() < static_cast<size_t>(N) * 5) {
@@ -81,7 +82,7 @@ void compute_heat(
   // xx xy xz    0 3 4
   // yx yy yz    6 1 5
   // zx zy zz    7 8 2
-  gpu_compute_heat<<<(N - 1) / 128 + 1, 128>>>(
+  gpu_compute_heat<<<(N - 1) / 128 + 1, 128, 0, stream>>>(
     N,
     virial_per_atom.data(),
     virial_per_atom.data() + N * 3,
@@ -143,7 +144,8 @@ void compute_heat(
   const GPU_Vector<double>& potential,
   const GPU_Vector<double>& virial_per_atom,
   const GPU_Vector<double>& velocity_per_atom,
-  GPU_Vector<double>& heat_per_atom)
+  GPU_Vector<double>& heat_per_atom,
+  gpuStream_t stream)
 {
   const int N = velocity_per_atom.size() / 3;
   if (heat_per_atom.size() < static_cast<size_t>(N) * 5) {
@@ -154,7 +156,7 @@ void compute_heat(
   // xx xy xz    0 3 4
   // yx yy yz    6 1 5
   // zx zy zz    7 8 2
-  gpu_compute_heat<<<(N - 1) / 128 + 1, 128>>>(
+  gpu_compute_heat<<<(N - 1) / 128 + 1, 128, 0, stream>>>(
     N,
     mass.data(),
     potential.data(),
@@ -181,12 +183,14 @@ void sample_heat(const Local_Atom_Range& atoms, TransportBuffer& heat, int offse
   for (auto part : atoms) {
     auto& local = part.atom;
     if (local.number_of_atoms)
-      compute_heat(local.virial_per_atom, local.velocity_per_atom, local.heat_per_atom);
+      compute_heat(
+        local.virial_per_atom, local.velocity_per_atom, local.heat_per_atom, part.stream);
     sum_components(
       local.number_of_atoms,
       5,
       local.heat_per_atom.data(),
       heat[part.index].data() + offset,
-      stride);
+      stride,
+      part.stream);
   }
 }

@@ -95,8 +95,10 @@ public:
     return distributed() ? partitions_[p].thermo : *thermo_;
   }
   void transfer(int from, int to, const void* src, void* dst, size_t bytes);
-  const double* read_partials(const GPU_Vector<double>* partial, size_t width);
-  void reduce_sum(const GPU_Vector<double>* partial, double* totals, size_t width);
+  const double*
+  read_partials(const GPU_Vector<double>* partial, size_t width, bool include_empty = false);
+  void reduce_sum(
+    const GPU_Vector<double>* partial, double* totals, size_t width, bool include_empty = false);
   void find_thermo(
     int effective_atoms,
     double volume,

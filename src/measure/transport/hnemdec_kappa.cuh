@@ -37,9 +37,6 @@ public:
   TransportBuffer mass_type;
   double FACTOR = 0.0;
 
-  TransportBuffer heat_all;
-  TransportBuffer diffusion_all;
-
   void pre_run(
     const int number_of_steps,
     const double time_step,
@@ -80,6 +77,8 @@ public:
   void parse(const std::vector<std::string>& tokens);
 
 private:
+  TransportBuffer currents_;
+  std::vector<double> onsager_;
   TransportBuffer coefficient_;
   std::vector<GPU_Vector<double>> tensor_per_atom_;
   TransportBuffer tensor_sum_;

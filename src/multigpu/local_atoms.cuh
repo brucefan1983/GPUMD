@@ -54,11 +54,12 @@ public:
     return multi_ ? multi_->number_of_atoms() : global_->number_of_atoms;
   }
   int size() const { return multi_ ? multi_->number_of_partitions() : 1; }
-  void reduce_sum(GPU_Vector<double>* partial, double* totals, size_t width) const
+  void reduce_sum(
+    GPU_Vector<double>* partial, double* totals, size_t width, bool include_empty = false) const
   {
     if (multi_)
-      multi_->reduce_sum(partial, totals, width);
-    else if (global_->number_of_atoms) {
+      multi_->reduce_sum(partial, totals, width, include_empty);
+    else if (include_empty || global_->number_of_atoms) {
       if (stream_)
         CHECK(gpuStreamSynchronize(stream_));
       partial[0].copy_to_host(totals, width);

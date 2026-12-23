@@ -70,9 +70,10 @@ public:
     }
   }
 
-  void sum_frames(int components, double* result)
+  void sum_frames(const Local_Atom_Range& atoms, int components, double* result)
   {
-    sum(total_);
+    total_.resize(local_[0].size());
+    atoms.reduce_sum(local_.data(), total_.data(), total_.size(), true);
     std::fill_n(result, components, 0.0);
     for (size_t i = 0; i < total_.size(); i += components)
       for (int d = 0; d < components; ++d)

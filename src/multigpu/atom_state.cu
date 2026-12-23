@@ -100,8 +100,10 @@ void MultiGPU::build_routes(
     route.unpack.resize_reuse(receive[p].size());
     route.pack.copy_from_host_async(send[p].data(), stream(p));
     route.unpack.copy_from_host_async(receive[p].data(), stream(p));
-    partitions_[p].stream.synchronize();
   }
+  for (int p = 0; p < count; ++p)
+    if (routes[p].active)
+      partitions_[p].stream.synchronize();
 }
 
 MultiGPU::Atom_Samples::Block&
@@ -279,8 +281,10 @@ void MultiGPU::pack_state(
 {
   gpu_detail::Device_Guard guard(device_id(p));
   auto& send = state_send_[p];
-  send.resize_reuse(n * bytes);
-  state_receive_[p].resize_reuse(next * bytes);
+  if (send.size() != n * bytes)
+    send.resize_reuse(n * bytes);
+  if (state_receive_[p].size() != next * bytes)
+    state_receive_[p].resize_reuse(next * bytes);
   if (n)
     reorder_state<true>(n, bytes, planes, route.pack.data(), field, send.data(), stream(p));
 }

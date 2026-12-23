@@ -67,14 +67,15 @@ void HNEMD::end_of_step(
 {
   if (!compute)
     return;
-  const int output_flag = ((step + 1) % output_interval == 0);
   const int sample_step = step % output_interval;
+  const bool output_flag = sample_step + 1 == output_interval;
+  sync_after_end_of_step_ = !output_flag;
 
   sample_heat(locals(atom), heat_all, sample_step * NUM_OF_HEAT_COMPONENTS, 1);
 
   if (output_flag) {
     double kappa[NUM_OF_HEAT_COMPONENTS];
-    heat_all.sum_frames(NUM_OF_HEAT_COMPONENTS, kappa);
+    heat_all.sum_frames(locals(atom), NUM_OF_HEAT_COMPONENTS, kappa);
     double factor = KAPPA_UNIT_CONVERSION / output_interval;
     factor /= (box.get_volume() * integrate.get_temperature2() * fe);
 
