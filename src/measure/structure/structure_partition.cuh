@@ -40,9 +40,9 @@ struct Structure_Cells {
 
 struct Structure_Partition {
   GPU_Vector<double> position, histogram;
-  GPU_Vector<int> type, centers;
+  GPU_Vector<int> type, centers, subset;
   Structure_Cells cells;
-  std::vector<int> id, owned, types;
+  std::vector<int> id, owned, types, selected;
   std::vector<double> host;
 
   GPU_Vector<double>& prepare_histogram(size_t size)
@@ -51,6 +51,21 @@ struct Structure_Partition {
       histogram.resize_reuse(size);
     histogram.fill(0.0);
     return histogram;
+  }
+
+  GPU_Vector<int>& select_centers(const std::vector<Group>& groups, int method, int group)
+  {
+    if (method < 0)
+      return centers;
+    selected.clear();
+    for (int i : owned)
+      if (groups[method].cpu_label[id[i]] == group)
+        selected.push_back(i);
+    if (subset.size() != selected.size())
+      subset.resize_reuse(selected.size());
+    if (!selected.empty())
+      subset.copy_from_host(selected.data());
+    return subset;
   }
 
   double cutoff = -1;
@@ -92,6 +107,15 @@ struct Structure_Partition {
       centers.resize_reuse(owned.size());
     centers.copy_from_host(owned.data());
   }
+};
+
+struct Structure_Data {
+  const GPU_Vector<int>& type;
+  const GPU_Vector<double>& position;
+  Structure_Cells& cells;
+  int count;
+  const int* centers;
+  Structure_Partition* part;
 };
 
 template <typename T>

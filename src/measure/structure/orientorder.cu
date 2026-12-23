@@ -743,10 +743,10 @@ void OrientOrder::end_of_step(
     for (auto domain : local_atoms(multigpu_)) {
       if (!domain.atom.number_of_atoms)
         continue;
-      auto& part =
-        sample_->structure(*multigpu_, atom, box, average_ ? 2 * rc_ : rc_, domain.index);
+      auto& part = sample_->structure(atom, box, average_ ? 2 * rc_ : rc_, domain.index);
       initialize_buffers(part.id.size());
-      std::vector<double> local(part.id.size() * ncol_);
+      auto& local = part.host;
+      local.resize(part.id.size() * ncol_);
       compute_order(box, part.cells, part.position, local.data());
       for (size_t i : part.owned) {
         const size_t id = part.id[i];

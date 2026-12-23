@@ -68,8 +68,11 @@ private:
   int group_id_ = -1;
   FILE* fid_ = nullptr;
 
-  GPU_Vector<int> phase_counts_;
-  GPU_Vector<int> nn4_idx_;
+  struct Workspace {
+    GPU_Vector<int> phase_counts, nn4_idx;
+  };
+  std::vector<Workspace> work_;
+  std::vector<int> counts_, partial_;
 
   void parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups);
   void find_cna(
@@ -78,5 +81,6 @@ private:
     const GPU_Vector<double>& position,
     const int num_selected,
     const int* selected_atoms,
-    Structure_Cells& grid);
+    Structure_Cells& grid,
+    Workspace& work);
 };

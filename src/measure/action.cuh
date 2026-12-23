@@ -36,12 +36,19 @@ protected:
   enum class Sample { Atoms, Thermo, Both };
   Sample sample_data_ = Sample::Both;
   int end_interval_ = 1;
+  double structure_cutoff_ = 0.0;
   int unwrapped_interval_ = 0;
 
   void sample_every(int interval, Sample data = Sample::Atoms)
   {
     end_interval_ = interval;
     sample_data_ = data;
+  }
+
+  void sample_structure(int interval, double cutoff)
+  {
+    sample_every(interval);
+    structure_cutoff_ = cutoff;
   }
 
   void request_unwrapped_position(Atom& atom, int interval)
@@ -57,6 +64,7 @@ public:
     multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
   }
   bool samples(int step) const { return end_interval_ <= 1 || (step + 1) % end_interval_ == 0; }
+  double structure_cutoff() const { return structure_cutoff_; }
   bool reads_thermo() const { return sample_data_ != Sample::Atoms; }
   bool reads_atoms() const { return sample_data_ != Sample::Thermo; }
   bool needs_unwrapped_position(int step) const

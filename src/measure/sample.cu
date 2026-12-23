@@ -373,9 +373,24 @@ const std::vector<float>& Measure_Sample::get(Scalar key, int method, int group)
   return selected.floats;
 }
 
-Structure_Partition&
-Measure_Sample::structure(MultiGPU& gpu, const Atom& atom, const Box& box, double cutoff, int p)
+Structure_Data Measure_Sample::structure_data(const Atom& atom, const Box& box, int p, bool bead)
 {
+  if (!gpu_)
+    return {
+      atom.type,
+      bead ? atom.position_beads[0] : atom.position_per_atom,
+      cells(),
+      atom.number_of_atoms,
+      nullptr,
+      nullptr};
+  auto& part = structure(atom, box, structure_cutoff, p);
+  return {part.type, part.position, part.cells, int(part.owned.size()), part.centers.data(), &part};
+}
+
+Structure_Partition&
+Measure_Sample::structure(const Atom& atom, const Box& box, double cutoff, int p)
+{
+  auto& gpu = *gpu_;
   if (!structure_ready_) {
     get(&Atom::position_per_atom);
     structure_.prepare(gpu, box, cutoff);

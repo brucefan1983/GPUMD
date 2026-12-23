@@ -201,7 +201,7 @@ ADF::ADF(const std::vector<std::string>& tokens, Box& box, const int number_of_t
 void ADF::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
-  sample_every(num_interval_);
+  sample_structure(num_interval_, rc_max_);
   if (!compute_) {
     return;
   }
@@ -327,21 +327,18 @@ void ADF::end_of_step(
                       "Please increase the box size or reduce the ADF cutoff.");
   }
 
-  if (multigpu_) {
-    for (auto domain : local_atoms(multigpu_)) {
-      if (!domain.atom.number_of_atoms)
-        continue;
-      auto& part = sample_->structure(*multigpu_, atom, box, rc_max_, domain.index);
-      auto& work = work_[multigpu_->device_id(domain.index)];
-      initialize_buffers(work, part.id.size());
-      accumulate(
-        work, box, part.cells, part.position, part.type, part.owned.size(), part.centers.data());
+  for (auto local : local_atoms(multigpu_, atom)) {
+    if (!local.atom.number_of_atoms)
+      continue;
+    auto data = sample_->structure_data(atom, box, local.index);
+    auto& work = work_[multigpu_ ? multigpu_->device_id(local.index) : 0];
+    if (data.part)
+      initialize_buffers(work, data.type.size());
+    accumulate(work, box, data.cells, data.position, data.type, data.count, data.centers);
+    if (data.part)
       add_structure_counts(work.histogram, adf_, &partial_);
-    }
-  } else {
-    accumulate(
-      work_[0], box, sample_->cells(), atom.position_per_atom, atom.type, num_atoms_, nullptr);
-    work_[0].histogram.copy_to_host(adf_.data());
+    else
+      work.histogram.copy_to_host(adf_.data());
   }
 
   const double delta = 180.0 / adf_bins_;

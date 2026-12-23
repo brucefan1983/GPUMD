@@ -503,7 +503,7 @@ void Cluster::end_of_step(
     for (auto domain : local_atoms(multigpu_)) {
       if (!domain.atom.number_of_atoms)
         continue;
-      auto& part = sample_->structure(*multigpu_, atom, box, rc_, domain.index);
+      auto& part = sample_->structure(atom, box, rc_, domain.index);
       const int n = part.id.size();
       GPU_Vector<int> group_label;
       if (grouping_method_ >= 0) {

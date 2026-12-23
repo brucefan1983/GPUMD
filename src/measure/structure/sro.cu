@@ -221,7 +221,7 @@ void SRO::pre_run(
   Box& box,
   Force&)
 {
-  sample_every(sampling_interval_);
+  sample_structure(sampling_interval_, para_.rc_max);
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("SRO sampling interval should not exceed the number of MD steps.\n");
   }
@@ -230,12 +230,16 @@ void SRO::pre_run(
                       "Please increase the box size or reduce the SRO cutoff.");
   }
 
-  if (!multigpu_) {
-    rc_square_gpu_.resize(para_.num_shells);
-    rc_square_gpu_.copy_from_host(para_.rc_square);
-    pair_counts_.resize(para_.num_shells * para_.num_types * para_.num_types, 0);
-    sample_->prepare_cells(atom.number_of_atoms);
+  counts_.resize(para_.num_shells * para_.num_types * para_.num_types);
+  work_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    auto& work = work_[local.index];
+    work.rc_square.resize(para_.num_shells);
+    work.rc_square.copy_from_host(para_.rc_square);
+    work.counts.resize(counts_.size());
   }
+  if (!multigpu_)
+    sample_->prepare_cells(atom.number_of_atoms);
 
   fid_ = my_fopen("sro.out", "a");
   fprintf(fid_, "# cutoffs");
@@ -266,37 +270,26 @@ void SRO::end_of_step(
   const int K = para_.num_types;
   const int M = para_.num_shells;
   const auto& h_type_counts = atom.cpu_type_size;
-  std::vector<unsigned long long> h_pair_counts(M * K * K, 0ULL);
-  if (multigpu_) {
-    for (auto domain : local_atoms(multigpu_)) {
-      if (!domain.atom.number_of_atoms)
-        continue;
-      auto& part = sample_->structure(*multigpu_, atom, box, para_.rc_max, domain.index);
-      GPU_Vector<double> rc_square(M);
-      rc_square.copy_from_host(para_.rc_square);
-      GPU_Vector<unsigned long long> counts(h_pair_counts.size());
-      find_sro(
-        box,
-        part.type,
-        part.position,
-        part.cells,
-        part.owned.size(),
-        part.centers.data(),
-        rc_square.data(),
-        counts);
-      add_structure_counts(counts, h_pair_counts);
-    }
-  } else {
+  if (multigpu_)
+    std::fill(counts_.begin(), counts_.end(), 0ULL);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    if (!local.atom.number_of_atoms)
+      continue;
+    auto data = sample_->structure_data(atom, box, local.index, is_pimd(integrate.get_type()));
+    auto& work = work_[local.index];
     find_sro(
       box,
-      atom.type,
-      is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom,
-      sample_->cells(),
-      atom.number_of_atoms,
-      nullptr,
-      rc_square_gpu_.data(),
-      pair_counts_);
-    pair_counts_.copy_to_host(h_pair_counts.data());
+      data.type,
+      data.position,
+      data.cells,
+      data.count,
+      data.centers,
+      work.rc_square.data(),
+      work.counts);
+    if (data.part)
+      add_structure_counts(work.counts, counts_, &partial_);
+    else
+      work.counts.copy_to_host(counts_.data());
   }
 
   const int N = atom.number_of_atoms;
@@ -305,13 +298,13 @@ void SRO::end_of_step(
     for (int a = 0; a < K; ++a) {
       unsigned long long z_a = 0ULL;
       for (int b = 0; b < K; ++b) {
-        z_a += h_pair_counts[(s * K + a) * K + b];
+        z_a += counts_[(s * K + a) * K + b];
       }
       for (int b = 0; b < K; ++b) {
         if (N <= 0 || h_type_counts[a] <= 0 || h_type_counts[b] <= 0 || z_a == 0ULL) {
           fprintf(fid_, " nan");
         } else {
-          const unsigned long long n_ab = h_pair_counts[(s * K + a) * K + b];
+          const unsigned long long n_ab = counts_[(s * K + a) * K + b];
           const double p_ab = static_cast<double>(n_ab) / static_cast<double>(z_a);
           const double c_b = static_cast<double>(h_type_counts[b]) / static_cast<double>(N);
           double alpha_ab = 1.0 - p_ab / c_b;

@@ -38,7 +38,7 @@ public:
     bool thermo = false;
     bool unwrapped = false;
   };
-  Step plan(int step) const;
+  Step plan(int step);
   bool needs_unwrapped_after_force() const { return unwrapped_after_force_; }
   bool parse_action(
     const std::vector<std::string>& tokens,

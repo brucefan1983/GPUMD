@@ -206,7 +206,7 @@ void RDF::pre_run(
   Box&,
   Force&)
 {
-  sample_every(sampling_interval_);
+  sample_structure(sampling_interval_, rdf_para_.rc);
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("RDF sampling interval should not exceed the number of MD steps.\n");
   }
@@ -235,33 +235,22 @@ void RDF::end_of_step(
   for (int t = 0; t < rdf_para_.num_types; ++t) {
     rdf_para_.density_type[t] = rdf_para_.num_atoms[t] / rdf_para_.volume;
   }
-  if (multigpu_) {
-    for (auto domain : local_atoms(multigpu_)) {
-      if (!domain.atom.number_of_atoms)
-        continue;
-      auto& part = sample_->structure(*multigpu_, atom, box, rdf_para_.rc, domain.index);
-      auto& histogram = part.prepare_histogram(counts_.size());
-      find_rdf(
-        box,
-        part.type,
-        part.position,
-        part.cells,
-        part.owned.size(),
-        part.centers.data(),
-        atom.number_of_atoms,
-        histogram);
-      add_structure_counts(histogram, counts_, &part.host);
-    }
-  } else {
+  for (auto local : local_atoms(multigpu_, atom)) {
+    if (!local.atom.number_of_atoms)
+      continue;
+    auto data = sample_->structure_data(atom, box, local.index, is_pimd(integrate.get_type()));
+    auto& histogram = data.part ? data.part->prepare_histogram(counts_.size()) : rdf_g_;
     find_rdf(
       box,
-      atom.type,
-      is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom,
-      sample_->cells(),
+      data.type,
+      data.position,
+      data.cells,
+      data.count,
+      data.centers,
       atom.number_of_atoms,
-      nullptr,
-      atom.number_of_atoms,
-      rdf_g_);
+      histogram);
+    if (data.part)
+      add_structure_counts(histogram, counts_, &data.part->host);
   }
 }
 

@@ -517,7 +517,7 @@ void AngularRDF::pre_run(
   Box&,
   Force&)
 {
-  sample_every(num_interval_);
+  sample_structure(num_interval_, r_cut_);
   // if not compute RDF, return directly
   if (!compute_)
     return;
@@ -598,31 +598,14 @@ void AngularRDF::end_of_step(
     density2_[a + 1] = atom_id2_typesize_[a] / box.get_volume();
   }
 
-  if (multigpu_) {
-    for (auto domain : local_atoms(multigpu_)) {
-      if (!domain.atom.number_of_atoms)
-        continue;
-      auto& part = sample_->structure(*multigpu_, atom, box, r_cut_, domain.index);
-      auto& histogram = part.prepare_histogram(rdf_.size());
-      accumulate(
-        box,
-        part.cells,
-        part.position,
-        part.type,
-        part.owned.size(),
-        part.centers.data(),
-        histogram);
-      add_structure_counts(histogram, rdf_, &part.host);
-    }
-  } else {
-    accumulate(
-      box,
-      sample_->cells(),
-      atom.position_per_atom,
-      atom.type,
-      atom.number_of_atoms,
-      nullptr,
-      rdf_g_);
+  for (auto local : local_atoms(multigpu_, atom)) {
+    if (!local.atom.number_of_atoms)
+      continue;
+    auto data = sample_->structure_data(atom, box, local.index);
+    auto& histogram = data.part ? data.part->prepare_histogram(rdf_.size()) : rdf_g_;
+    accumulate(box, data.cells, data.position, data.type, data.count, data.centers, histogram);
+    if (data.part)
+      add_structure_counts(histogram, rdf_, &data.part->host);
   }
 }
 

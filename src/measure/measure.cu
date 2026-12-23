@@ -525,12 +525,15 @@ void Measure::check_compatibility(
   }
 }
 
-Measure::Step Measure::plan(int step) const
+Measure::Step Measure::plan(int step)
 {
+  sample_.structure_cutoff = 0.0;
   Step result;
   for (const auto& action : actions_) {
     if (!action->samples(step))
       continue;
+    if (action->structure_cutoff() > sample_.structure_cutoff)
+      sample_.structure_cutoff = action->structure_cutoff();
     result.atoms |= action->reads_atoms();
     result.thermo |= action->reads_thermo();
     result.unwrapped |= action->needs_unwrapped_position(step);
