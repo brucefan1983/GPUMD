@@ -485,9 +485,8 @@ void Ensemble_MTTK::couple()
 void Ensemble_MTTK::find_current_pressure(
   const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  find_thermo(group, box, atom, thermo);
   double t[8];
-  thermo.copy_to_host(t, 8);
+  find_thermo(group, box, atom, thermo, t, 8);
   if (use_thermostat_)
     t_current = t[0];
   p_current_[0][0] = t[2];
@@ -632,9 +631,25 @@ void Ensemble_MTTK::propagate_box_diagonal()
 }
 
 void Ensemble_MTTK::find_thermo(
-  const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo)
+  const std::vector<Group>& group,
+  const Box& box,
+  const Atom& atom,
+  GPU_Vector<double>& thermo,
+  double* host,
+  int count)
 {
-  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
+  thermo_.compute(
+    get_number_of_atoms_for_temperature(atom.number_of_atoms, group),
+    box.get_volume(),
+    atom.mass,
+    atom.potential_per_atom,
+    atom.velocity_per_atom,
+    atom.virial_per_atom,
+    thermo,
+    nullptr,
+    count);
+  if (host)
+    thermo.copy_to_host(host, count);
 }
 
 double Ensemble_MTTK::find_current_temperature(
@@ -644,9 +659,8 @@ double Ensemble_MTTK::find_current_temperature(
     t_current_from_thermo_ = false;
     return t_current;
   }
-  find_thermo(group, box, atom, thermo);
   double t = 0;
-  thermo.copy_to_host(&t, 1);
+  find_thermo(group, box, atom, thermo, &t, 1);
   return t;
 }
 

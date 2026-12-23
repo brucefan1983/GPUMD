@@ -26,7 +26,6 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include "utilities/read_file.cuh"
 #include <chrono>
 #define DIM 3
 
@@ -44,35 +43,6 @@ Ensemble_BDP::Ensemble_BDP(const std::vector<std::string>& tokens, const std::ve
   parse(tokens, group);
 }
 
-void Ensemble_BDP::parse_heat_groups(
-  const std::vector<std::string>& tokens, const std::vector<Group>& group)
-{
-  if (!is_valid_int(tokens[5], &source)) {
-    PRINT_INPUT_ERROR("Group ID for heat source should be an integer.");
-  }
-  if (!is_valid_int(tokens[6], &sink)) {
-    PRINT_INPUT_ERROR("Group ID for heat sink should be an integer.");
-  }
-  if (group.size() < 1) {
-    PRINT_INPUT_ERROR("Cannot heat/cold without grouping method.");
-  }
-  if (source == sink) {
-    PRINT_INPUT_ERROR("Source and sink cannot be the same group.");
-  }
-  if (source < 0) {
-    PRINT_INPUT_ERROR("Group ID for heat source should >= 0.");
-  }
-  if (source >= group[0].number) {
-    PRINT_INPUT_ERROR("Group ID for heat source should < #groups.");
-  }
-  if (sink < 0) {
-    PRINT_INPUT_ERROR("Group ID for heat sink should >= 0.");
-  }
-  if (sink >= group[0].number) {
-    PRINT_INPUT_ERROR("Group ID for heat sink should < #groups.");
-  }
-}
-
 void Ensemble_BDP::parse(const std::vector<std::string>& tokens, const std::vector<Group>& group)
 {
   const int num_param = tokens.size();
@@ -82,26 +52,7 @@ void Ensemble_BDP::parse(const std::vector<std::string>& tokens, const std::vect
       PRINT_INPUT_ERROR("ensemble nvt_bdp should have 3 parameters.");
     }
 
-    if (!is_valid_real(tokens[2], &temperature1_)) {
-      PRINT_INPUT_ERROR("Initial temperature should be a number.");
-    }
-    if (temperature1_ <= 0.0) {
-      PRINT_INPUT_ERROR("Initial temperature should > 0.");
-    }
-    if (!is_valid_real(tokens[3], &temperature2_)) {
-      PRINT_INPUT_ERROR("Final temperature should be a number.");
-    }
-    if (temperature2_ <= 0.0) {
-      PRINT_INPUT_ERROR("Final temperature should > 0.");
-    }
-    temperature = temperature1_;
-    if (!is_valid_real(tokens[4], &temperature_coupling)) {
-      PRINT_INPUT_ERROR("Temperature coupling should be a number.");
-    }
-    if (temperature_coupling < 1.0) {
-      PRINT_INPUT_ERROR("Temperature coupling should >= 1.");
-    }
-
+    parse_temperature(tokens, temperature1_, temperature2_);
     printf("Use NVT ensemble for this run.\n");
     printf("    choose the Bussi-Donadio-Parrinello method.\n");
     printf("    initial temperature is %g K.\n", temperature1_);
@@ -118,25 +69,7 @@ void Ensemble_BDP::parse(const std::vector<std::string>& tokens, const std::vect
     PRINT_INPUT_ERROR("ensemble heat_bdp should have 5 parameters.");
   }
 
-  if (!is_valid_real(tokens[2], &temperature)) {
-    PRINT_INPUT_ERROR("Temperature should be a number.");
-  }
-  if (temperature <= 0.0) {
-    PRINT_INPUT_ERROR("Temperature should > 0.");
-  }
-  if (!is_valid_real(tokens[3], &temperature_coupling)) {
-    PRINT_INPUT_ERROR("Temperature coupling should be a number.");
-  }
-  if (temperature_coupling < 1.0) {
-    PRINT_INPUT_ERROR("Temperature coupling should >= 1.");
-  }
-  if (!is_valid_real(tokens[4], &delta_temperature)) {
-    PRINT_INPUT_ERROR("Temperature difference should be a number.");
-  }
-  if (delta_temperature >= temperature || delta_temperature <= -temperature) {
-    PRINT_INPUT_ERROR("|Temperature difference| is too large.");
-  }
-
+  parse_heat_temperature(tokens);
   parse_heat_groups(tokens, group);
 
   printf("Integrate with heating and cooling for this run.\n");
@@ -174,11 +107,10 @@ void Ensemble_BDP::integrate_nvt_bdp_2(
   GPU_Vector<double>& thermo)
 {
   velocity_verlet(false, time_step, group, atom);
-  find_thermo(volume, group, atom, thermo);
+  double current_temperature;
+  find_thermo(volume, group, atom, thermo, &current_temperature, 1);
 
   const int ndeg = 3 * get_number_of_atoms_for_temperature(atom.number_of_atoms, group);
-  double current_temperature;
-  thermo.copy_to_host(&current_temperature, 1);
   const double kinetic_energy = current_temperature * (ndeg * K_B * 0.5);
   const auto noise = draw_resamplekin_noise(ndeg, rng_, default_svr_gaussian_cache());
   const double factor =

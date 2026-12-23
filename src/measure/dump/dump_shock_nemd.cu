@@ -146,7 +146,6 @@ Dump_Shock_NEMD::Dump_Shock_NEMD(const std::vector<std::string>& tokens)
 void Dump_Shock_NEMD::parse(const std::vector<std::string>& tokens)
 {
   const int num_param = tokens.size();
-  dump_ = true;
 
   printf("Dump spatial histogram thermo information for piston shock wave simulation, ");
   bool interval_seen = false;
@@ -196,9 +195,7 @@ void Dump_Shock_NEMD::parse(const std::vector<std::string>& tokens)
 void Dump_Shock_NEMD::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
-  if (!dump_)
-    return;
-
+  sample_every(dump_interval_);
   bins_ = static_cast<int>(box.cpu_h[direction_ * 4] / bin_size_) + 1;
   if (atom.number_of_atoms < bins_)
     PRINT_INPUT_ERROR("Too few atoms!");
@@ -285,7 +282,7 @@ void Dump_Shock_NEMD::sample_properties(
 
 void Dump_Shock_NEMD::end_of_step(
   const int,
-  const int step,
+  const int,
   const double,
   Integrate&,
   std::vector<Group>&,
@@ -294,9 +291,6 @@ void Dump_Shock_NEMD::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!dump_ || (step + 1) % dump_interval_ != 0)
-    return;
-
   const size_t bins = bins_;
   sample_momentum(atom, momentum_, nullptr);
   sample_properties(atom, momentum_, properties_, nullptr);
@@ -331,8 +325,6 @@ void Dump_Shock_NEMD::end_of_step(
 
 void Dump_Shock_NEMD::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
-  if (!dump_)
-    return;
   printf("Closing files ...\n");
   fclose(temp_file_);
   fclose(pxx_file_);
@@ -340,5 +332,4 @@ void Dump_Shock_NEMD::post_run(const int, const double, Integrate&, Atom&, Box&)
   fclose(pzz_file_);
   fclose(density_file_);
   fclose(com_vx_file_);
-  dump_ = false;
 }

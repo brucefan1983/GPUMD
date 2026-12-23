@@ -453,6 +453,7 @@ void AngularRDF::pre_run(
   Box&,
   Force&)
 {
+  sample_every(num_interval_);
   // if not compute RDF, return directly
   if (!compute_)
     return;
@@ -496,7 +497,7 @@ void AngularRDF::pre_run(
 
 void AngularRDF::end_of_step(
   const int,
-  const int step,
+  const int,
   const double,
   Integrate& integrate,
   std::vector<Group>&,
@@ -513,11 +514,6 @@ void AngularRDF::end_of_step(
   // if not compute RDF, return directly
   if (!compute_)
     return;
-
-  // if step is not a multiple of num_interval_, return directly
-  if ((step + 1) % num_interval_ != 0) {
-    return;
-  }
 
   if (box.is_small_box(r_cut_)) {
     PRINT_INPUT_ERROR(

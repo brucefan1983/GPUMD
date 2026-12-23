@@ -135,7 +135,6 @@ static __global__ void gpu_correct_momentum(const int N, double* g_vx, double* g
 static __global__ void gpu_langevin(
   gpurandState* g_state,
   const int N,
-  const int offset,
   const int* g_group_contents,
   const double c1,
   const double c2,
@@ -146,7 +145,7 @@ static __global__ void gpu_langevin(
 {
   int m = blockIdx.x * blockDim.x + threadIdx.x;
   if (m < N) {
-    int n = g_group_contents[offset + m];
+    int n = g_group_contents[m];
     apply_langevin(g_state[m], c1, c2, g_mass[n], g_vx[n], g_vy[n], g_vz[n]);
   }
 }

@@ -54,7 +54,7 @@ protected:
   Langevin_Region source_region_;
   Langevin_Region sink_region_;
   double c1_, c2_, c2_source_, c2_sink_;
-  Langevin_State local_states_, local_source_, local_sink_;
+  Langevin_State local_states_, baths_[2];
 
   void integrate_nvt_lan_half(Atom& atom);
   void initialize_heat_groups(const std::vector<Group>& group);
@@ -65,7 +65,6 @@ private:
   enum class RunMode { NONE, NVT, HEAT_GROUP, HEAT_REGION };
 
   void parse(const std::vector<std::string>& tokens, const std::vector<Group>& group);
-  void parse_heat_groups(const std::vector<std::string>& tokens, const std::vector<Group>& group);
   void parse_heat_regions(const std::vector<std::string>& tokens);
 
   RunMode run_mode_ = RunMode::NONE;

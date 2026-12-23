@@ -36,37 +36,20 @@ Major contributors:
 void Compute::pre_run(
   const int, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
 {
-  number_of_scalars_ = 0;
-  if (compute_temperature)
-    number_of_scalars_ += 1;
-  if (compute_potential)
-    number_of_scalars_ += 1;
-  if (compute_force)
-    number_of_scalars_ += 3;
-  if (compute_virial)
-    number_of_scalars_ += 9;
-  if (compute_jp)
-    number_of_scalars_ += 3;
-  if (compute_jk)
-    number_of_scalars_ += 3;
-  if (compute_momentum)
-    number_of_scalars_ += 3;
+  sample_every(sample_interval);
+  number_of_scalars_ = compute_temperature + compute_potential + 9 * compute_virial +
+                       3 * (compute_force + compute_jp + compute_jk + compute_momentum);
   if (number_of_scalars_ == 0)
     return;
 
-  int number_of_columns = group[grouping_method].number * number_of_scalars_;
-  cpu_group_sum_.resize(number_of_columns, 0.0);
-  cpu_group_sum_ave_.resize(number_of_columns, 0.0);
-
-  work_.sum.resize(number_of_columns);
-  const bool need_vector = compute_jp || compute_jk || compute_momentum;
-  if (compute_temperature || need_vector) {
-    work_.x.resize(atom.number_of_atoms);
-  }
-  if (need_vector) {
-    work_.y.resize(atom.number_of_atoms);
-    work_.z.resize(atom.number_of_atoms);
-  }
+  const int columns = group[grouping_method].number * number_of_scalars_;
+  cpu_group_sum_.resize(columns);
+  cpu_group_sum_ave_.resize(columns, 0.0);
+  work_.sum.resize(columns);
+  if (compute_jp || compute_jk || compute_momentum)
+    work_.values.resize(3 * atom.number_of_atoms);
+  else if (compute_temperature)
+    work_.values.resize(atom.number_of_atoms);
 
   fid_ = my_fopen("compute.out", "a");
 }
@@ -174,174 +157,40 @@ static __global__ void find_per_atom_momentum(
   }
 }
 
-static __global__ void find_group_sum_1(
-  const int* g_group_size,
-  const int* g_group_size_sum,
-  const int* g_group_contents,
-  const double* g_in,
-  double* g_out)
+template <int components>
+static __global__ void find_group_sum(
+  const int* size,
+  const int* offsets,
+  const int* contents,
+  int n,
+  const double* values,
+  double* sums)
 {
-  // <<<number_of_groups, 256>>> (one CUDA block for one group of atoms)
-  int tid = threadIdx.x;
-  int bid = blockIdx.x;
-  int group_size = g_group_size[bid];
-  int offset = g_group_size_sum[bid];
-  int number_of_batches = (group_size - 1) / 256 + 1;
-  __shared__ double s_data[256];
-  s_data[tid] = 0.0;
-
-  for (int batch = 0; batch < number_of_batches; batch++) {
-    int k = tid + batch * 256;
-    if (k < group_size) {
-      int n = g_group_contents[offset + k]; // particle index
-      s_data[tid] += g_in[n];
-    }
+  const int tid = threadIdx.x;
+  const int group = blockIdx.x;
+  const int count = size[group];
+  const int start = offsets[group];
+  double total[components] = {};
+  for (int i = tid; i < count; i += blockDim.x) {
+    const int atom = contents[start + i];
+    for (int d = 0; d < components; ++d)
+      total[d] += values[d * n + atom];
   }
-  __syncthreads();
 
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_data[tid] += s_data[tid + offset];
+  __shared__ double partial[components][components == 9 ? 128 : 256];
+  for (int d = 0; d < components; ++d)
+    partial[d][tid] = total[d];
+  __syncthreads();
+  for (int stride = blockDim.x / 2; stride > 0; stride /= 2) {
+    if (tid < stride) {
+      for (int d = 0; d < components; ++d)
+        partial[d][tid] += partial[d][tid + stride];
     }
     __syncthreads();
   }
-
   if (tid == 0) {
-    g_out[bid] = s_data[0];
-  }
-}
-
-static __global__ void find_group_sum_3(
-  const int* g_group_size,
-  const int* g_group_size_sum,
-  const int* g_group_contents,
-  const double* g_fx,
-  const double* g_fy,
-  const double* g_fz,
-  double* g_out)
-{
-  // <<<number_of_groups, 256>>> (one CUDA block for one group of atoms)
-  int tid = threadIdx.x;
-  int bid = blockIdx.x;
-  int group_size = g_group_size[bid];
-  int offset = g_group_size_sum[bid];
-  int number_of_batches = (group_size - 1) / 256 + 1;
-  __shared__ double s_fx[256];
-  __shared__ double s_fy[256];
-  __shared__ double s_fz[256];
-  s_fx[tid] = 0.0;
-  s_fy[tid] = 0.0;
-  s_fz[tid] = 0.0;
-
-  for (int batch = 0; batch < number_of_batches; batch++) {
-    int k = tid + batch * 256;
-    if (k < group_size) {
-      int n = g_group_contents[offset + k]; // particle index
-      s_fx[tid] += g_fx[n];
-      s_fy[tid] += g_fy[n];
-      s_fz[tid] += g_fz[n];
-    }
-  }
-  __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_fx[tid] += s_fx[tid + offset];
-      s_fy[tid] += s_fy[tid + offset];
-      s_fz[tid] += s_fz[tid + offset];
-    }
-    __syncthreads();
-  }
-
-  if (tid == 0) {
-    g_out[bid] = s_fx[0];
-    g_out[bid + gridDim.x] = s_fy[0];
-    g_out[bid + gridDim.x * 2] = s_fz[0];
-  }
-}
-
-static __global__ void find_group_sum_9(
-  const int* g_group_size,
-  const int* g_group_size_sum,
-  const int* g_group_contents,
-  const double* g_xx,
-  const double* g_xy,
-  const double* g_xz,
-  const double* g_yx,
-  const double* g_yy,
-  const double* g_yz,
-  const double* g_zx,
-  const double* g_zy,
-  const double* g_zz,
-  double* g_out)
-{
-  // <<<number_of_groups, 128>>> (one CUDA block for one group of atoms)
-  int tid = threadIdx.x;
-  int bid = blockIdx.x;
-  int group_size = g_group_size[bid];
-  int offset = g_group_size_sum[bid];
-  int number_of_batches = (group_size - 1) / 128 + 1;
-  __shared__ double s_xx[128];
-  __shared__ double s_xy[128];
-  __shared__ double s_xz[128];
-  __shared__ double s_yx[128];
-  __shared__ double s_yy[128];
-  __shared__ double s_yz[128];
-  __shared__ double s_zx[128];
-  __shared__ double s_zy[128];
-  __shared__ double s_zz[128];
-  s_xx[tid] = 0.0;
-  s_xy[tid] = 0.0;
-  s_xz[tid] = 0.0;
-  s_yx[tid] = 0.0;
-  s_yy[tid] = 0.0;
-  s_yz[tid] = 0.0;
-  s_zx[tid] = 0.0;
-  s_zy[tid] = 0.0;
-  s_zz[tid] = 0.0;
-
-  for (int batch = 0; batch < number_of_batches; batch++) {
-    int k = tid + batch * 128;
-    if (k < group_size) {
-      int n = g_group_contents[offset + k]; // particle index
-      s_xx[tid] += g_xx[n];
-      s_xy[tid] += g_xy[n];
-      s_xz[tid] += g_xz[n];
-      s_yx[tid] += g_yx[n];
-      s_yy[tid] += g_yy[n];
-      s_yz[tid] += g_yz[n];
-      s_zx[tid] += g_zx[n];
-      s_zy[tid] += g_zy[n];
-      s_zz[tid] += g_zz[n];
-    }
-  }
-  __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_xx[tid] += s_xx[tid + offset];
-      s_xy[tid] += s_xy[tid + offset];
-      s_xz[tid] += s_xz[tid + offset];
-      s_yx[tid] += s_yx[tid + offset];
-      s_yy[tid] += s_yy[tid + offset];
-      s_yz[tid] += s_yz[tid + offset];
-      s_zx[tid] += s_zx[tid + offset];
-      s_zy[tid] += s_zy[tid + offset];
-      s_zz[tid] += s_zz[tid + offset];
-    }
-    __syncthreads();
-  }
-
-  if (tid == 0) {
-    g_out[bid + gridDim.x * 0] = s_xx[0];
-    g_out[bid + gridDim.x * 1] = s_xy[0];
-    g_out[bid + gridDim.x * 2] = s_xz[0];
-    g_out[bid + gridDim.x * 3] = s_yx[0];
-    g_out[bid + gridDim.x * 4] = s_yy[0];
-    g_out[bid + gridDim.x * 5] = s_yz[0];
-    g_out[bid + gridDim.x * 6] = s_zx[0];
-    g_out[bid + gridDim.x * 7] = s_zy[0];
-    g_out[bid + gridDim.x * 8] = s_zz[0];
+    for (int d = 0; d < components; ++d)
+      sums[d * gridDim.x + group] = partial[d][0];
   }
 }
 
@@ -352,7 +201,8 @@ void Compute::sample(const Atom& atom, const Group& group, Workspace& work, gpuS
   const int* size = group.size.data();
   const int* offset_in_group = group.size_sum.data();
   const int* contents = group.contents.data();
-  int offset = 0;
+  double* values = work.values.data();
+  double* sum = work.sum.data();
   if (compute_temperature) {
     find_per_atom_temperature<<<(N - 1) / 256 + 1, 256, 0, stream>>>(
       N,
@@ -360,52 +210,29 @@ void Compute::sample(const Atom& atom, const Group& group, Workspace& work, gpuS
       atom.velocity_per_atom.data(),
       atom.velocity_per_atom.data() + N,
       atom.velocity_per_atom.data() + 2 * N,
-      work.x.data());
+      values);
     GPU_CHECK_KERNEL
-    find_group_sum_1<<<Ng, 256, 0, stream>>>(
-      size, offset_in_group, contents, work.x.data(), work.sum.data() + offset);
+    find_group_sum<1><<<Ng, 256, 0, stream>>>(size, offset_in_group, contents, N, values, sum);
     GPU_CHECK_KERNEL
-    offset += Ng;
+    sum += Ng;
   }
   if (compute_potential) {
-    find_group_sum_1<<<Ng, 256, 0, stream>>>(
-      size, offset_in_group, contents, atom.potential_per_atom.data(), work.sum.data() + offset);
+    find_group_sum<1><<<Ng, 256, 0, stream>>>(
+      size, offset_in_group, contents, N, atom.potential_per_atom.data(), sum);
     GPU_CHECK_KERNEL
-    offset += Ng;
+    sum += Ng;
   }
   if (compute_force) {
-    find_group_sum_3<<<Ng, 256, 0, stream>>>(
-      size,
-      offset_in_group,
-      contents,
-      atom.force_per_atom.data(),
-      atom.force_per_atom.data() + N,
-      atom.force_per_atom.data() + 2 * N,
-      work.sum.data() + offset);
+    find_group_sum<3>
+      <<<Ng, 256, 0, stream>>>(size, offset_in_group, contents, N, atom.force_per_atom.data(), sum);
     GPU_CHECK_KERNEL
-    offset += Ng * 3;
+    sum += Ng * 3;
   }
   if (compute_virial) {
-    // the virial tensor:
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
-    find_group_sum_9<<<Ng, 128, 0, stream>>>(
-      size,
-      offset_in_group,
-      contents,
-      atom.virial_per_atom.data() + N * 0,
-      atom.virial_per_atom.data() + N * 3,
-      atom.virial_per_atom.data() + N * 4,
-      atom.virial_per_atom.data() + N * 6,
-      atom.virial_per_atom.data() + N * 1,
-      atom.virial_per_atom.data() + N * 5,
-      atom.virial_per_atom.data() + N * 7,
-      atom.virial_per_atom.data() + N * 8,
-      atom.virial_per_atom.data() + N * 2,
-      work.sum.data() + offset);
+    find_group_sum<9><<<Ng, 128, 0, stream>>>(
+      size, offset_in_group, contents, N, atom.virial_per_atom.data(), sum);
     GPU_CHECK_KERNEL
-    offset += Ng * 9;
+    sum += Ng * 9;
   }
   if (compute_jp) {
     // the virial tensor:
@@ -426,21 +253,14 @@ void Compute::sample(const Atom& atom, const Group& group, Workspace& work, gpuS
       atom.velocity_per_atom.data(),
       atom.velocity_per_atom.data() + N,
       atom.velocity_per_atom.data() + 2 * N,
-      work.x.data(),
-      work.y.data(),
-      work.z.data());
+      values,
+      values + N,
+      values + N * 2);
     GPU_CHECK_KERNEL
 
-    find_group_sum_3<<<Ng, 256, 0, stream>>>(
-      size,
-      offset_in_group,
-      contents,
-      work.x.data(),
-      work.y.data(),
-      work.z.data(),
-      work.sum.data() + offset);
+    find_group_sum<3><<<Ng, 256, 0, stream>>>(size, offset_in_group, contents, N, values, sum);
     GPU_CHECK_KERNEL
-    offset += Ng * 3;
+    sum += Ng * 3;
   }
   if (compute_jk) {
     find_per_atom_jk<<<(N - 1) / 256 + 1, 256, 0, stream>>>(
@@ -450,21 +270,14 @@ void Compute::sample(const Atom& atom, const Group& group, Workspace& work, gpuS
       atom.velocity_per_atom.data(),
       atom.velocity_per_atom.data() + N,
       atom.velocity_per_atom.data() + 2 * N,
-      work.x.data(),
-      work.y.data(),
-      work.z.data());
+      values,
+      values + N,
+      values + N * 2);
     GPU_CHECK_KERNEL
 
-    find_group_sum_3<<<Ng, 256, 0, stream>>>(
-      size,
-      offset_in_group,
-      contents,
-      work.x.data(),
-      work.y.data(),
-      work.z.data(),
-      work.sum.data() + offset);
+    find_group_sum<3><<<Ng, 256, 0, stream>>>(size, offset_in_group, contents, N, values, sum);
     GPU_CHECK_KERNEL
-    offset += Ng * 3;
+    sum += Ng * 3;
   }
   if (compute_momentum) {
     find_per_atom_momentum<<<(N - 1) / 256 + 1, 256, 0, stream>>>(
@@ -473,21 +286,13 @@ void Compute::sample(const Atom& atom, const Group& group, Workspace& work, gpuS
       atom.velocity_per_atom.data(),
       atom.velocity_per_atom.data() + N,
       atom.velocity_per_atom.data() + 2 * N,
-      work.x.data(),
-      work.y.data(),
-      work.z.data());
+      values,
+      values + N,
+      values + N * 2);
     GPU_CHECK_KERNEL
 
-    find_group_sum_3<<<Ng, 256, 0, stream>>>(
-      size,
-      offset_in_group,
-      contents,
-      work.x.data(),
-      work.y.data(),
-      work.z.data(),
-      work.sum.data() + offset);
+    find_group_sum<3><<<Ng, 256, 0, stream>>>(size, offset_in_group, contents, N, values, sum);
     GPU_CHECK_KERNEL
-    offset += Ng * 3;
   }
 }
 
@@ -503,8 +308,6 @@ void Compute::end_of_step(
   Force&)
 {
   if (number_of_scalars_ == 0)
-    return;
-  if ((step + 1) % sample_interval != 0)
     return;
 
   const Group& selected = group[grouping_method];
@@ -526,9 +329,13 @@ void Compute::end_of_step(
 
 void Compute::output_results(const Group& group, const double* energy, int num_thermostats)
 {
-  int Ng = group.number;
+  const int Ng = group.number;
+  const int virial_start = compute_temperature + compute_potential + 3 * compute_force;
   for (int n = 0; n < number_of_scalars_; ++n) {
-    int offset = n * Ng;
+    int column = n;
+    if (compute_virial && n >= virial_start && n < virial_start + 9)
+      column = virial_start + VIRIAL_ROW_MAJOR[n - virial_start];
+    const int offset = column * Ng;
     for (int k = 0; k < Ng; k++) {
       double tmp = cpu_group_sum_ave_[k + offset] / output_interval;
       if (compute_temperature && n == 0) {

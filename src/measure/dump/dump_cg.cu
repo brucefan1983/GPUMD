@@ -85,6 +85,7 @@ void Dump_CG::pre_run(
   Box&,
   Force&)
 {
+  sample_every(dump_interval_);
   if (number_of_steps < dump_interval_) {
     PRINT_INPUT_ERROR("dump_cg interval cannot exceed the number of steps.");
   }
@@ -193,7 +194,7 @@ void Dump_CG::output_beads(
 
 void Dump_CG::end_of_step(
   const int,
-  const int step,
+  const int,
   const double,
   Integrate& integrate,
   std::vector<Group>& group,
@@ -202,13 +203,10 @@ void Dump_CG::end_of_step(
   GPU_Vector<double>& thermo,
   Force&)
 {
-  if ((step + 1) % dump_interval_ != 0) {
-    return;
-  }
 
   const Group& g = group[grouping_method_];
-  sample_->position.get(atom.position_per_atom, atom.cpu_position_per_atom);
-  const auto& forces = sample_->force.get(atom.force_per_atom);
+  sample_->position.get(atom);
+  const auto& forces = sample_->force.get(atom);
 
   const double extra_virial =
     (atom.number_of_atoms - g.number) * K_B * integrate.get_temperature2();

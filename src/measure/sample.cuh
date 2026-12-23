@@ -14,11 +14,13 @@
 */
 
 #pragma once
+#include "model/atom.cuh"
 #include "utilities/gpu_scan.cuh"
 #include <memory>
 #include <vector>
 
 class Box;
+class Force;
 
 struct Structure_Cells {
   GPU_Exclusive_Scan scan;
@@ -43,21 +45,22 @@ struct Structure_Cells {
 class Sample_Field
 {
 public:
-  void begin()
+  Sample_Field(GPU_Vector<double> Atom::* source, std::vector<double> Atom::* host = nullptr)
+    : source_(source), host_(host)
   {
-    source_ = nullptr;
-    host_ = nullptr;
-  }
-  const std::vector<double>&
-  get(GPU_Vector<double>& source, std::vector<double>& host, bool enabled = true);
-  const std::vector<double>& get(GPU_Vector<double>& source, bool enabled = true)
-  {
-    return get(source, data_, enabled);
   }
 
+  void begin() { valid_ = false; }
+  GPU_Vector<double>& source(Atom& atom) const { return atom.*source_; }
+  const std::vector<double>& get(Atom& atom, bool enabled = true);
+  const std::vector<double>& read(Atom& atom, std::vector<double>& scratch);
+
 private:
-  const double* source_ = nullptr;
-  const double* host_ = nullptr;
+  using Source = GPU_Vector<double> Atom::*;
+  using Host = std::vector<double> Atom::*;
+  Source source_;
+  Host host_;
+  bool valid_ = false;
   std::vector<double> data_;
 };
 
@@ -66,6 +69,7 @@ class Measure_Sample
 public:
   void begin();
   void invalidate_forces();
+  void invalidate_charge();
   void prepare_cells(int n);
   Structure_Cells& cells() { return *cells_; }
   void prepare_virial(int components);
@@ -74,10 +78,26 @@ public:
   {
     return virial(data, total_.size());
   }
-  Sample_Field position, velocity, force, spin, mforce, spin_velocity, potential, unwrapped,
-    atom_virial;
+  Sample_Field position{&Atom::position_per_atom, &Atom::cpu_position_per_atom};
+  Sample_Field velocity{&Atom::velocity_per_atom, &Atom::cpu_velocity_per_atom};
+  Sample_Field spin{&Atom::spin_per_atom, &Atom::cpu_spin_per_atom};
+  Sample_Field spin_velocity{&Atom::spin_velocity_per_atom, &Atom::cpu_spin_velocity_per_atom};
+  Sample_Field force{&Atom::force_per_atom};
+  Sample_Field mforce{&Atom::mforce_per_atom};
+  Sample_Field potential{&Atom::potential_per_atom};
+  Sample_Field unwrapped{&Atom::unwrapped_position};
+  Sample_Field atom_virial{&Atom::virial_per_atom};
+  Sample_Field mass{&Atom::mass, &Atom::cpu_mass};
+
+  GPU_Vector<float>& charge_source(Atom& atom, Force& force) const;
+  GPU_Vector<float>& bec_source(Force& force) const;
+  const std::vector<float>& charge(Atom& atom, Force& force, bool enabled);
+  const std::vector<float>& bec(Force& force, bool enabled);
 
 private:
+  bool charge_ready_ = false;
+  bool bec_ready_ = false;
+  std::vector<float> bec_;
   std::unique_ptr<Structure_Cells> cells_;
   size_t virial_ready_ = 0;
   std::vector<double> total_;

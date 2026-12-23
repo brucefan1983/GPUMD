@@ -577,6 +577,7 @@ OrientOrder::OrientOrder(const std::vector<std::string>& tokens)
 void OrientOrder::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  sample_every(num_interval_);
   if (!compute_) {
     return;
   }
@@ -641,10 +642,6 @@ void OrientOrder::end_of_step(
 {
 
   if (!compute_) {
-    return;
-  }
-
-  if ((step + 1) % num_interval_ != 0) {
     return;
   }
 

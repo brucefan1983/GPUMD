@@ -118,6 +118,7 @@ void DOS::pre_run(
   Box&,
   Force&)
 {
+  sample_every(sample_interval_);
   if (!compute_)
     return;
   if (num_correlation_steps_ > number_of_steps / sample_interval_) {
@@ -141,8 +142,6 @@ void DOS::end_of_step(
   Force&)
 {
   if (!compute_)
-    return;
-  if ((step + 1) % sample_interval_ != 0)
     return;
 
   const int sample_step = step / sample_interval_;

@@ -609,6 +609,7 @@ void XRD::pre_run(
   Box& box,
   Force&)
 {
+  sample_every(interval_);
   if (interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("compute_xrd interval exceeds the number of run steps.");
   }
@@ -780,9 +781,6 @@ void XRD::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if ((step + 1) % interval_) {
-    return;
-  }
   update_mesh(box);
   update_factors(atom, groups);
   output_ << "# step " << step + 1 << " nodes " << storage_->nodes.size() << " atoms "

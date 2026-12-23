@@ -37,7 +37,6 @@ static constexpr int block_size = 128;
 
 static __global__ void gpu_add_indenter(
   const int group_size,
-  const int group_offset,
   const int* g_contents,
   const Box box,
   const int axis,
@@ -61,7 +60,7 @@ static __global__ void gpu_add_indenter(
   double f[3] = {0.0, 0.0, 0.0};
   double energy = 0.0;
   if (tid < group_size) {
-    const int n = g_contents == nullptr ? tid : g_contents[group_offset + tid];
+    const int n = g_contents == nullptr ? tid : g_contents[tid];
     double d[3] = {g_x[n] - cx, g_y[n] - cy, g_z[n] - cz};
     double penetration = 0.0;
     if (side != 0) {
@@ -328,9 +327,8 @@ void Add_Indenter::pre_run(
                         "box length.");
     }
   }
-  const int group_size =
-    grouping_method_ < 0 ? atom.number_of_atoms : group[grouping_method_].cpu_size[group_id_];
-  const int blocks = (group_size - 1) / block_size + 1;
+  const auto selected = select_group(atom.number_of_atoms, group, grouping_method_, group_id_);
+  const int blocks = (selected.count - 1) / block_size + 1;
   partial_sum_.resize(4 * blocks);
   total_.resize(4);
   output_ = my_fopen(filename_.c_str(), "a");
@@ -365,19 +363,19 @@ void Add_Indenter::post_force(
 }
 
 void Add_Indenter::apply_local(
-  const std::vector<Group>& group, Atom& atom, const Box& box, const double center[3], bool sample)
+  const std::vector<Group>& group,
+  Atom& atom,
+  const Box& box,
+  const double center[3],
+  bool sample,
+  gpuStream_t stream)
 {
-  const int group_size =
-    grouping_method_ < 0 ? atom.number_of_atoms : group[grouping_method_].cpu_size[group_id_];
-  const int group_offset =
-    grouping_method_ < 0 ? 0 : group[grouping_method_].cpu_size_sum[group_id_];
-  const int* contents = grouping_method_ < 0 ? nullptr : group[grouping_method_].contents.data();
-  const int blocks = (group_size - 1) / block_size + 1;
+  const auto selected = select_group(atom.number_of_atoms, group, grouping_method_, group_id_);
+  const int blocks = (selected.count - 1) / block_size + 1;
   const int N = atom.number_of_atoms;
-  gpu_add_indenter<<<blocks, block_size>>>(
-    group_size,
-    group_offset,
-    contents,
+  gpu_add_indenter<<<blocks, block_size, 0, stream>>>(
+    selected.count,
+    selected.ids,
     box,
     axis_,
     side_,
@@ -396,7 +394,7 @@ void Add_Indenter::apply_local(
     partial_sum_.data());
   GPU_CHECK_KERNEL
   if (sample) {
-    gpu_sum_indenter<<<4, block_size>>>(
+    gpu_sum_indenter<<<4, block_size, 0, stream>>>(
       blocks, partial_sum_.data(), num_samples_ == 0, total_.data());
     GPU_CHECK_KERNEL
   }
@@ -413,7 +411,7 @@ void Add_Indenter::apply_force(
     }
   }
   const bool sample = step > 0 && step % sample_interval_ == 0;
-  apply_local(group, atom, box, center, sample);
+  apply_local(group, atom, box, center, sample, nullptr);
   if (!sample) {
     return;
   }

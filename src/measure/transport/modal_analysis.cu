@@ -473,6 +473,7 @@ void MODAL_ANALYSIS::read_eigenvectors(std::ifstream& eigfile)
 void MODAL_ANALYSIS::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  sample_every(sample_interval);
   if (!compute)
     return;
   num_modes = last_mode - first_mode + 1;
@@ -602,8 +603,6 @@ void MODAL_ANALYSIS::end_of_step(
   Force&)
 {
   if (!compute)
-    return;
-  if (!((step + 1) % sample_interval == 0))
     return;
 
   compute_heat(atom.velocity_per_atom, atom.virial_per_atom);

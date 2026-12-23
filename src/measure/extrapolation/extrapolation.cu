@@ -116,6 +116,7 @@ Extrapolation::Extrapolation(const std::vector<std::string>& tokens)
 void Extrapolation::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
+  sample_every(check_interval);
   int N = atom.number_of_atoms;
   printf("~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n");
   printf("Initializing extrapolation grade calculation...\n");
@@ -233,25 +234,22 @@ void Extrapolation::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (step % check_interval == 0) {
-    calculate_gamma();
-    max_gamma = 0;
-    for (int i = 0; i < atom.number_of_atoms; i++) {
-      if (cpu_gamma[i] > max_gamma)
-        max_gamma = cpu_gamma[i];
-    }
-    if (max_gamma > gamma_high) {
-      dump();
-      printf("Current step: %d, gamma = %f\n", step, max_gamma);
-      PRINT_RUNTIME_ERROR(
-        "The extrapolation grade exceeds the upperlimit. Terminating the simulation.");
-    }
-    if (max_gamma >= gamma_low) {
-      if (step == 0 || step - last_dump >= dump_interval) {
-        last_dump = step;
-        dump();
-      }
-    }
+  const int completed = step + 1;
+  calculate_gamma();
+  max_gamma = 0;
+  for (int i = 0; i < atom.number_of_atoms; i++) {
+    if (cpu_gamma[i] > max_gamma)
+      max_gamma = cpu_gamma[i];
+  }
+  if (max_gamma > gamma_high) {
+    dump();
+    printf("Current step: %d, gamma = %f\n", completed, max_gamma);
+    PRINT_RUNTIME_ERROR(
+      "The extrapolation grade exceeds the upperlimit. Terminating the simulation.");
+  }
+  if (max_gamma >= gamma_low && (!last_dump || completed - last_dump >= dump_interval)) {
+    last_dump = completed;
+    dump();
   }
 }
 
@@ -304,7 +302,7 @@ void Extrapolation::calculate_gamma()
 void Extrapolation::dump()
 {
   const int num_atoms_total = atom->number_of_atoms;
-  sample_->position.get(atom->position_per_atom, atom->cpu_position_per_atom);
+  const auto& position = sample_->position.get(*atom);
 
   // line 1
   fprintf(f, "%d\n", num_atoms_total);
@@ -337,7 +335,7 @@ void Extrapolation::dump()
   for (int n = 0; n < num_atoms_total; n++) {
     fprintf(f, "%s", atom->get_symbol(n).c_str());
     for (int d = 0; d < 3; ++d) {
-      fprintf(f, " %.8f", atom->cpu_position_per_atom[n + num_atoms_total * d]);
+      fprintf(f, " %.8f", position[n + num_atoms_total * d]);
     }
     fprintf(f, " %8f\n", cpu_gamma[n]);
   }

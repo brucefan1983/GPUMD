@@ -21,6 +21,7 @@
 #include "thermo.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <algorithm>
+#include <string>
 #include <vector>
 
 #define NOSE_HOOVER_CHAIN_LENGTH 4
@@ -78,6 +79,8 @@ inline bool is_pimd(const EnsembleType type)
   return type == EnsembleType::RPMD || type == EnsembleType::TRPMD || type == EnsembleType::PIMD;
 }
 
+class Langevin_State;
+
 class Ensemble
 {
 public:
@@ -130,7 +133,10 @@ public:
     const double volume,
     const std::vector<Group>& group,
     const Atom& atom,
-    GPU_Vector<double>& thermo);
+    GPU_Vector<double>& thermo,
+    double* host = nullptr,
+    int count = 8,
+    const GPU_Vector<double>* virial = nullptr);
 
   void find_thermo(
     const double volume,
@@ -171,6 +177,29 @@ public:
   std::vector<double> energy_transferred_n; // energy transferred from system to multiple heat baths
 
 protected:
+  void parse_temperature(const std::vector<std::string>& tokens, double& initial, double& final);
+  void parse_heat_temperature(const std::vector<std::string>& tokens);
+  void parse_heat_groups(const std::vector<std::string>& tokens, const std::vector<Group>& group);
+  void parse_pressure(const std::vector<std::string>& tokens, const Box& box, double final);
+
+  void apply_langevin_groups(
+    Atom& atom,
+    const Group& group,
+    int count,
+    Langevin_State* states,
+    const int* labels,
+    const double* c1,
+    const double* c2,
+    double* transferred,
+    const int* active = nullptr);
+  void scale_velocity_groups(
+    const Group& group,
+    Atom& atom,
+    const std::vector<int>& labels,
+    const std::vector<double>& factors);
+  GPU_Vector<int> group_labels_;
+  GPU_Vector<double> group_factors_;
+
   // Reusable workspaces for local heat baths. The kinetic-energy arrays
   // contain twice the physical kinetic energy.
   std::vector<double> group_kinetic_energy_cpu_;
@@ -181,7 +210,8 @@ protected:
   Thermo thermo_;
 
   void initialize_group_kinetic_energy_workspace(const int number_of_groups);
-  void initialize_group_com_velocity_workspace(const int number_of_groups);
+  void initialize_group_com_velocity_workspace(
+    int number_of_groups, const std::vector<int>& labels = {});
 
   void velocity_verlet(
     const bool is_step1,

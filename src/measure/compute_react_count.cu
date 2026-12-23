@@ -1090,6 +1090,7 @@ void ComputeReactCount::pre_run(
   if (!state_->engine_->enabled())
     return;
 
+  sample_every(state_->cfg_.nfreq);
   std::printf("Compute transient-bond reaction statistics.\n");
   std::printf(
     "    interval %d steps, output base %s\n",
@@ -1118,7 +1119,7 @@ void ComputeReactCount::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!state_->engine_->enabled() || (step + 1) % state_->cfg_.nfreq != 0)
+  if (!state_->engine_->enabled())
     return;
   if (atom.number_of_atoms != state_->n_atoms_)
     PRINT_INPUT_ERROR("compute_react_count atom count changed during the run.");

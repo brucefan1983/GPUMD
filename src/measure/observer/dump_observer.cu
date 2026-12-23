@@ -93,6 +93,7 @@ void Dump_Observer::parse(const std::vector<std::string>& tokens)
 void Dump_Observer::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  sample_every(dump_interval_thermo_, dump_interval_exyz_);
   const int number_of_files = 1 + auxiliary_potentials_.size();
   for (int i = 0; i < number_of_files; i++) {
     const std::string file_number = (number_of_files == 1) ? "" : std::to_string(i);
@@ -119,16 +120,15 @@ void Dump_Observer::end_of_step(
   GPU_Vector<double>&,
   Force& force)
 {
-  const bool write_thermo_now = (step + 1) % dump_interval_thermo_ == 0;
-  const bool write_exyz_now = (step + 1) % dump_interval_exyz_ == 0;
-  if (!write_thermo_now && !write_exyz_now)
-    return;
+  const bool write_thermo_now = due(step, dump_interval_thermo_);
+  const bool write_exyz_now = due(step, dump_interval_exyz_);
 
   const int number_of_atoms_for_temperature =
     integrate.get_number_of_atoms_for_temperature(atom.number_of_atoms, group);
   const double temperature_target = integrate.get_target_temperature_of_step();
 
   const int number_of_potentials = 1 + auxiliary_potentials_.size();
+  sample_->invalidate_charge();
   const auto& positions = evaluator_.prepare_positions(force, box, atom);
   for (int potential_index = 0; potential_index < number_of_potentials; potential_index++) {
     Potential& potential =
@@ -236,10 +236,8 @@ void Dump_Observer::write_exyz(
 {
   const int num_atoms_total = atom.position_per_atom.size() / 3;
   FILE* fid_ = exyz_files_[file_index];
-  sample_->position.get(atom.position_per_atom, atom.cpu_position_per_atom);
-  if (has_velocity_) {
-    sample_->velocity.get(atom.velocity_per_atom, atom.cpu_velocity_per_atom);
-  }
+  const auto& position = sample_->position.get(atom);
+  const auto& velocity = sample_->velocity.get(atom, has_velocity_);
   if (has_force_) {
     force_per_atom.copy_to_host(cpu_force_per_atom_.data());
   }
@@ -253,13 +251,12 @@ void Dump_Observer::write_exyz(
   for (int n = 0; n < num_atoms_total; n++) {
     fprintf(fid_, "%s", atom.get_symbol(n).c_str());
     for (int d = 0; d < 3; ++d) {
-      fprintf(fid_, " %.8f", atom.cpu_position_per_atom[n + num_atoms_total * d]);
+      fprintf(fid_, " %.8f", position[n + num_atoms_total * d]);
     }
     if (has_velocity_) {
       const double natural_to_A_per_fs = 1.0 / TIME_UNIT_CONVERSION;
       for (int d = 0; d < 3; ++d) {
-        fprintf(
-          fid_, " %.8f", atom.cpu_velocity_per_atom[n + num_atoms_total * d] * natural_to_A_per_fs);
+        fprintf(fid_, " %.8f", velocity[n + num_atoms_total * d] * natural_to_A_per_fs);
       }
     }
     if (has_force_) {

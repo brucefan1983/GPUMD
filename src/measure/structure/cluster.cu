@@ -413,6 +413,7 @@ void Cluster::pre_run(
   Box& box,
   Force&)
 {
+  sample_every(sampling_interval_);
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("Cluster sampling interval should not exceed the number of MD steps.\n");
   }
@@ -475,9 +476,6 @@ void Cluster::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if ((step + 1) % sampling_interval_ != 0) {
-    return;
-  }
 
   const int* group_label = (grouping_method_ >= 0) ? group[grouping_method_].label.data() : nullptr;
 

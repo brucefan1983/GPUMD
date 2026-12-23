@@ -39,6 +39,11 @@ void Langevin_State::initialize(int n, int seed)
   }
 }
 
+void Langevin_State::initialize_group(const Group& group, int label)
+{
+  initialize(group.cpu_size[label], rand());
+}
+
 void Langevin_State::apply(Atom& atom, double c1, double c2)
 {
   const int n = atom.number_of_atoms;
@@ -83,17 +88,36 @@ void Langevin_State::apply_group(Atom& atom, const Group& group, int label, doub
   const int n = atom.number_of_atoms;
   auto* v = atom.velocity_per_atom.data();
   gpu_langevin<<<(count - 1) / 128 + 1, 128>>>(
-    states_.data(),
-    count,
-    group.cpu_size_sum[label],
-    group.contents.data(),
-    c1,
-    c2,
-    atom.mass.data(),
-    v,
-    v + n,
-    v + 2 * n);
+    states_.data(), count, group.ids(label), c1, c2, atom.mass.data(), v, v + n, v + 2 * n);
   GPU_CHECK_KERNEL
+}
+
+void Ensemble::apply_langevin_groups(
+  Atom& atom,
+  const Group& group,
+  int count,
+  Langevin_State* states,
+  const int* labels,
+  const double* c1,
+  const double* c2,
+  double* transferred,
+  const int* active)
+{
+  const int ng = group.number;
+  auto& ke = group_kinetic_energy_;
+  auto* values = group_kinetic_energy_cpu_.data();
+  Langevin_State::measure_groups(atom, group, ke.data());
+  for (int i = 0; i < count; ++i)
+    if (!active || active[i])
+      states[i].apply_group(atom, group, labels[i], c1[i], c2[i]);
+  Langevin_State::measure_groups(atom, group, ke.data() + ng);
+  ke.copy_to_host(values, 2 * ng);
+  for (int i = 0; i < count; ++i) {
+    if (active && !active[i])
+      continue;
+    transferred[i] += 0.5 * values[labels[i]];
+    transferred[i] -= 0.5 * values[ng + labels[i]];
+  }
 }
 
 Ensemble_LAN::Ensemble_LAN() = default;
@@ -101,35 +125,6 @@ Ensemble_LAN::Ensemble_LAN() = default;
 Ensemble_LAN::Ensemble_LAN(const std::vector<std::string>& tokens, const std::vector<Group>& group)
 {
   parse(tokens, group);
-}
-
-void Ensemble_LAN::parse_heat_groups(
-  const std::vector<std::string>& tokens, const std::vector<Group>& group)
-{
-  if (!is_valid_int(tokens[5], &source)) {
-    PRINT_INPUT_ERROR("Group ID for heat source should be an integer.");
-  }
-  if (!is_valid_int(tokens[6], &sink)) {
-    PRINT_INPUT_ERROR("Group ID for heat sink should be an integer.");
-  }
-  if (group.size() < 1) {
-    PRINT_INPUT_ERROR("Cannot heat/cold without grouping method.");
-  }
-  if (source == sink) {
-    PRINT_INPUT_ERROR("Source and sink cannot be the same group.");
-  }
-  if (source < 0) {
-    PRINT_INPUT_ERROR("Group ID for heat source should >= 0.");
-  }
-  if (source >= group[0].number) {
-    PRINT_INPUT_ERROR("Group ID for heat source should < #groups.");
-  }
-  if (sink < 0) {
-    PRINT_INPUT_ERROR("Group ID for heat sink should >= 0.");
-  }
-  if (sink >= group[0].number) {
-    PRINT_INPUT_ERROR("Group ID for heat sink should < #groups.");
-  }
 }
 
 void Ensemble_LAN::parse_heat_regions(const std::vector<std::string>& tokens)
@@ -180,25 +175,7 @@ void Ensemble_LAN::parse(const std::vector<std::string>& tokens, const std::vect
       PRINT_INPUT_ERROR("ensemble nvt_lan should have 3 parameters.");
     }
 
-    if (!is_valid_real(tokens[2], &temperature1_)) {
-      PRINT_INPUT_ERROR("Initial temperature should be a number.");
-    }
-    if (temperature1_ <= 0.0) {
-      PRINT_INPUT_ERROR("Initial temperature should > 0.");
-    }
-    if (!is_valid_real(tokens[3], &temperature2_)) {
-      PRINT_INPUT_ERROR("Final temperature should be a number.");
-    }
-    if (temperature2_ <= 0.0) {
-      PRINT_INPUT_ERROR("Final temperature should > 0.");
-    }
-    temperature = temperature1_;
-    if (!is_valid_real(tokens[4], &temperature_coupling)) {
-      PRINT_INPUT_ERROR("Temperature coupling should be a number.");
-    }
-    if (temperature_coupling < 1.0) {
-      PRINT_INPUT_ERROR("Temperature coupling should >= 1.");
-    }
+    parse_temperature(tokens, temperature1_, temperature2_);
 
     printf("Use NVT ensemble for this run.\n");
     printf("    choose the Langevin method.\n");
@@ -218,24 +195,7 @@ void Ensemble_LAN::parse(const std::vector<std::string>& tokens, const std::vect
   use_region_ = num_param == 17;
   run_mode_ = use_region_ ? RunMode::HEAT_REGION : RunMode::HEAT_GROUP;
 
-  if (!is_valid_real(tokens[2], &temperature)) {
-    PRINT_INPUT_ERROR("Temperature should be a number.");
-  }
-  if (temperature <= 0.0) {
-    PRINT_INPUT_ERROR("Temperature should > 0.");
-  }
-  if (!is_valid_real(tokens[3], &temperature_coupling)) {
-    PRINT_INPUT_ERROR("Temperature coupling should be a number.");
-  }
-  if (temperature_coupling < 1.0) {
-    PRINT_INPUT_ERROR("Temperature coupling should >= 1.");
-  }
-  if (!is_valid_real(tokens[4], &delta_temperature)) {
-    PRINT_INPUT_ERROR("Temperature difference should be a number.");
-  }
-  if (delta_temperature >= temperature || delta_temperature <= -temperature) {
-    PRINT_INPUT_ERROR("|Temperature difference| is too large.");
-  }
+  parse_heat_temperature(tokens);
 
   if (use_region_) {
     parse_heat_regions(tokens);
@@ -311,8 +271,8 @@ void Ensemble_LAN::initialize_heat_groups(const std::vector<Group>& group)
 {
   energy_transferred[0] = 0.0;
   energy_transferred[1] = 0.0;
-  local_source_.initialize(group[0].cpu_size[source], rand());
-  local_sink_.initialize(group[0].cpu_size[sink], rand());
+  baths_[0].initialize_group(group[0], source);
+  baths_[1].initialize_group(group[0], sink);
   initialize_group_kinetic_energy_workspace(2 * group[0].number);
 }
 
@@ -324,18 +284,10 @@ void Ensemble_LAN::integrate_nvt_lan_half(Atom& atom)
 
 void Ensemble_LAN::integrate_heat_lan_half(const std::vector<Group>& group, Atom& atom)
 {
-  const int Ng = group[0].number;
-  auto& ek2 = group_kinetic_energy_cpu_;
-  auto& ke = group_kinetic_energy_;
-  Langevin_State::measure_groups(atom, group[0], ke.data());
-  local_source_.apply_group(atom, group[0], source, c1_, c2_source_);
-  local_sink_.apply_group(atom, group[0], sink, c1_, c2_sink_);
-  Langevin_State::measure_groups(atom, group[0], ke.data() + Ng);
-  ke.copy_to_host(ek2.data());
-  energy_transferred[0] += ek2[source] * 0.5;
-  energy_transferred[1] += ek2[sink] * 0.5;
-  energy_transferred[0] -= ek2[Ng + source] * 0.5;
-  energy_transferred[1] -= ek2[Ng + sink] * 0.5;
+  const int labels[2] = {source, sink};
+  const double c1[2] = {c1_, c1_};
+  const double c2[2] = {c2_source_, c2_sink_};
+  apply_langevin_groups(atom, group[0], 2, baths_, labels, c1, c2, energy_transferred);
 }
 
 void Ensemble_LAN::integrate_heat_lan_region_half(const Box& box, Atom& atom)

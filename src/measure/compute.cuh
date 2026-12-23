@@ -71,7 +71,7 @@ private:
   std::vector<double> cpu_group_sum_;
   std::vector<double> cpu_group_sum_ave_;
   struct Workspace {
-    GPU_Vector<double> sum, x, y, z;
+    GPU_Vector<double> sum, values;
   };
   Workspace work_;
   int number_of_scalars_ = 0;
