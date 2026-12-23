@@ -17,6 +17,7 @@
 
 #include "multigpu/multigpu.cuh"
 #include "utilities/gpu_vector.cuh"
+#include <initializer_list>
 #include <vector>
 
 struct Correlation_Series {
@@ -43,7 +44,12 @@ public:
   void initialize(MultiGPU& devices, int steps, const std::vector<int>& ids);
   void sample_position(MultiGPU& devices, int sample);
   void sample_velocity(MultiGPU& devices, int sample);
-  void read(int component, GPU_Vector<double>& single, std::vector<double>& output);
+
+  struct Component {
+    GPU_Vector<double>& single;
+    std::vector<double>& output;
+  };
+  void read(std::initializer_list<Component> components);
 
 private:
   struct Block {
@@ -52,14 +58,15 @@ private:
     size_t count;
     GPU_Vector<double> mass;
     GPU_Vector<double> frame[6];
-    GPU_Vector<double> sum[4];
+    GPU_Vector<double> sum;
 
-    Correlation_Series series();
+    Correlation_Series series(size_t steps);
     void find_k(int steps, int step);
   };
 
   MultiGPU::Atom_Samples samples_;
   std::vector<Block> blocks_;
+  std::vector<double> partial_;
   int steps_ = 0;
   int direction_ = -1;
   int groups_ = 1;

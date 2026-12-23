@@ -16,6 +16,7 @@
 #pragma once
 
 #include "multigpu/multigpu.cuh"
+#include <algorithm>
 
 class TransportBuffer
 {
@@ -31,6 +32,13 @@ public:
         local_[p].copy_from_host(initial);
       }
     }
+  }
+
+  void initialize_feedback(MultiGPU* devices, size_t components)
+  {
+    initialize(devices, components);
+    if (devices)
+      feedback_.resize(components);
   }
 
   int count() const { return local_.size(); }
@@ -53,14 +61,25 @@ public:
     }
   }
 
-  void sum_to_all()
+  void sum_frames(int components, double* result)
   {
-    if (count() == 1)
-      return;
     sum(total_);
-    for (auto& values : local_) {
-      gpu_detail::Device_Guard guard(values.device_id());
-      values.copy_from_host(total_.data());
+    std::fill_n(result, components, 0.0);
+    for (size_t i = 0; i < total_.size(); i += components)
+      for (int d = 0; d < components; ++d)
+        result[d] += total_[i + d];
+  }
+
+  void sum_to_all(MultiGPU* devices)
+  {
+    if (!devices)
+      return;
+    devices->reduce_sum(local_.data(), feedback_.data(), feedback_.size());
+    for (int p = 0; p < count(); ++p) {
+      if (!devices->local_atom(p).number_of_atoms)
+        continue;
+      gpu_detail::Device_Guard guard(devices->device_id(p));
+      local_[p].copy_from_host_async(feedback_.data(), devices->stream(p));
     }
   }
 
@@ -76,4 +95,5 @@ public:
 private:
   std::vector<GPU_Vector<double>> local_;
   std::vector<double> total_, partial_;
+  GPU_Pinned_Vector<double> feedback_;
 };

@@ -114,9 +114,7 @@ void IC::write(const char* filename, const double temperature)
   std::vector<double> cpu_msdx(msdx_.size());
   std::vector<double> cpu_msdy(msdy_.size());
   std::vector<double> cpu_msdz(msdz_.size());
-  history_.read(0, msdx_, cpu_msdx);
-  history_.read(1, msdy_, cpu_msdy);
-  history_.read(2, msdz_, cpu_msdz);
+  history_.read({{msdx_, cpu_msdx}, {msdy_, cpu_msdy}, {msdz_, cpu_msdz}});
 
   std::vector<double> ic_x(num_correlation_steps_, 0.0);
   std::vector<double> ic_y(num_correlation_steps_, 0.0);

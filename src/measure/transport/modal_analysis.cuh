@@ -50,9 +50,6 @@ public:
   int atom_begin;         // Beginning atom group/type
   int atom_end;           // End atom group/type
 
-  GPU_Vector<float> jm;
-  GPU_Vector<int> bin_indices_;
-
   GPU_Vector<float> bin_out; // modal binning structure
   GPU_Vector<int> bin_count; // Number of modes per bin when f_flag=1
   GPU_Vector<int> bin_sum;   // Running sum from bin_count
@@ -104,7 +101,6 @@ public:
 private:
   int samples_per_output_; // samples to be averaged for output
   int num_bins_;           // number of bins to output
-  int num_participating_;  // Number of particles participating
   int num_heat_stored_;    // Number of stored heat current elements
 
   double fe_x_ = 0.0;
@@ -112,26 +108,27 @@ private:
   double fe_z_ = 0.0;
   double fe_;
   TransportBuffer force_sum_;
+  int num_participating_;
   GPU_Vector<int> participating_atoms_;
   std::vector<int> cpu_participating_atoms_;
+  GPU_Vector<int> bin_modes_;
   std::vector<float> cpu_bin_out_;
 
   struct Projection {
-    int device;
-    int begin;
+    int device, begin;
     int count;
     gpublasHandle_t handle;
-    GPU_Vector<float> eigx, eigy, eigz;
-    GPU_Vector<float> xdot;
+    GPU_Vector<float> eigenvectors[3];
     GPU_Vector<float> sqrtmass, rsqrtmass;
-    GPU_Vector<float> jmx, jmy, jmz;
-    GPU_Vector<float> smx_, smy_, smz_;
-    GPU_Vector<float> mvx_, mvy_, mvz_;
+    GPU_Vector<float> weighted_velocity[3], scaled_virial[3];
+    GPU_Vector<float> modal_velocity, projected_virial[3];
+
     GPU_Vector<double> velocity, virial;
 
+    void prepare(int num_modes, const int* ids, const GPU_Vector<double>& mass);
     void project(
       int num_modes,
-      const int* participating_atoms,
+      const int* ids,
       const GPU_Vector<double>& velocity_per_atom,
       const GPU_Vector<double>& virial_per_atom);
   };
@@ -139,7 +136,9 @@ private:
   MultiGPU::Atom_Samples samples_;
   GPU_Vector<float> partial_;
   std::vector<Projection> projections_;
-  void merge_projection(GPU_Vector<float> Projection::* field);
+  GPU_Vector<float> jm;
+
+  void merge_projection(int p, const GPU_Vector<float>& source, GPU_Vector<float>& result);
   void compute_heat(Atom& atom);
 
   void set_participating_atoms(const Atom& atom);

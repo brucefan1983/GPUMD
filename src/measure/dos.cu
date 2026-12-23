@@ -186,9 +186,7 @@ void DOS::post_run(const int, const double, Integrate&, Atom&, Box&)
   std::vector<double> cpu_vacx(vacx_.size());
   std::vector<double> cpu_vacy(vacy_.size());
   std::vector<double> cpu_vacz(vacz_.size());
-  history_.read(0, vacx_, cpu_vacx);
-  history_.read(1, vacy_, cpu_vacy);
-  history_.read(2, vacz_, cpu_vacz);
+  history_.read({{vacx_, cpu_vacx}, {vacy_, cpu_vacy}, {vacz_, cpu_vacz}});
 
   normalize_vac(cpu_vacx, cpu_vacy, cpu_vacz);
   output_vac(cpu_vacx, cpu_vacy, cpu_vacz);

@@ -45,7 +45,7 @@ void HNEMD::pre_run(
   if (!multigpu_) {
     atom.heat_per_atom.resize(atom.number_of_atoms * 5);
   }
-  force_sum_.initialize(multigpu_, 3);
+  force_sum_.initialize_feedback(multigpu_, 3);
 }
 
 void HNEMD::post_force(
@@ -76,18 +76,8 @@ void HNEMD::end_of_step(
   sample_heat(multigpu_, atom, heat_all, sample_step * NUM_OF_HEAT_COMPONENTS, 1);
 
   if (output_flag) {
-    const int num = NUM_OF_HEAT_COMPONENTS * output_interval;
-    std::vector<double> heat_cpu(num);
-    heat_all.sum(heat_cpu);
     double kappa[NUM_OF_HEAT_COMPONENTS];
-    for (int n = 0; n < NUM_OF_HEAT_COMPONENTS; n++) {
-      kappa[n] = 0.0;
-    }
-    for (int m = 0; m < output_interval; m++) {
-      for (int n = 0; n < NUM_OF_HEAT_COMPONENTS; n++) {
-        kappa[n] += heat_cpu[m * NUM_OF_HEAT_COMPONENTS + n];
-      }
-    }
+    heat_all.sum_frames(NUM_OF_HEAT_COMPONENTS, kappa);
     double factor = KAPPA_UNIT_CONVERSION / output_interval;
     factor /= (box.get_volume() * integrate.get_temperature2() * fe);
 

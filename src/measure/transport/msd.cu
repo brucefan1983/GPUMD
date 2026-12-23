@@ -24,6 +24,7 @@ Major contributors:
 --------------------------------------------------------------------------------------------------*/
 
 #include "measure/parse_utilities.cuh"
+#include "measure/transport/correlation.cuh"
 #include "model/group.cuh"
 #include "msd.cuh"
 #include "utilities/common.cuh"
@@ -31,63 +32,26 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
 
-namespace
+static __global__ void
+gpu_find_msd_per_group(Correlation_Series series, int step, int num_groups, const int* group_ids)
 {
-
-__global__ void gpu_find_msd_per_group(
-  const int num_atoms,
-  const int num_groups,
-  const int correlation_step,
-  const int num_correlation_steps,
-  const int* group_ids,
-  const double* g_x,
-  const double* g_y,
-  const double* g_z,
-  const double* g_x_start,
-  const double* g_y_start,
-  const double* g_z_start,
-  double* g_msd_x, // [num_groups * time_lags]
-  double* g_msd_y,
-  double* g_msd_z)
-{
-  // Do not use a reduction, instead handle each atom independently.
-  // Reduction does not work well, since atoms in the same group are not necessarily
-  // close in memory.
-
-  // Rewrite as a reduction over each group?
-  // Need the size_sum! Sum 0 to l, 1 to l, etc.
-  int tid = threadIdx.x;
-  int bid = blockIdx.x;
-  const size_t size_sum = static_cast<size_t>(bid) * num_atoms;
-  int number_of_rounds = (num_atoms - 1) / blockDim.x + 1; // rounds needed to sum over all atoms
-
-  for (int round = 0; round < number_of_rounds; ++round) {
-    int n = tid + round * blockDim.x;
-    if (n < num_atoms) {
-
-      int group = group_ids[n];
-      if (group < 0 || group >= num_groups)
-        return;
-
-      double dx = g_x[n] - g_x_start[size_sum + n];
-      double dy = g_y[n] - g_y_start[size_sum + n];
-      double dz = g_z[n] - g_z_start[size_sum + n];
-
-      if (bid <= correlation_step) {
-        int offset = group * num_correlation_steps + correlation_step - bid;
-        atomicAdd(&g_msd_x[offset], dx * dx);
-        atomicAdd(&g_msd_y[offset], dy * dy);
-        atomicAdd(&g_msd_z[offset], dz * dz);
-      } else {
-        int offset = group * num_correlation_steps + correlation_step + gridDim.x - bid;
-        atomicAdd(&g_msd_x[offset], dx * dx);
-        atomicAdd(&g_msd_y[offset], dy * dy);
-        atomicAdd(&g_msd_z[offset], dz * dz);
-      }
-    }
+  const int frame = blockIdx.x;
+  const size_t current = static_cast<size_t>(step) * series.count;
+  const size_t other = static_cast<size_t>(frame) * series.count;
+  const int lag = frame <= step ? step - frame : step + gridDim.x - frame;
+  for (int i = threadIdx.x; i < series.count; i += blockDim.x) {
+    const int group = group_ids[i];
+    if (group < 0 || group >= num_groups)
+      continue;
+    const size_t offset = static_cast<size_t>(group) * gridDim.x + lag;
+    const double dx = series.x[current + i] - series.x[other + i];
+    const double dy = series.y[current + i] - series.y[other + i];
+    const double dz = series.z[current + i] - series.z[other + i];
+    atomicAdd(&series.sum_x[offset], dx * dx);
+    atomicAdd(&series.sum_y[offset], dy * dy);
+    atomicAdd(&series.sum_z[offset], dz * dz);
   }
 }
-} // namespace
 
 void MSD::pre_run(
   const int number_of_steps,
@@ -158,7 +122,6 @@ void MSD::end_of_step(
     return;
   const int sample_step = step / sample_interval_;
   const int correlation_step = sample_step % num_correlation_steps_;
-  const size_t step_offset = static_cast<size_t>(correlation_step) * num_atoms_;
   Correlation_Series series{
     num_atoms_, x_.data(), y_.data(), z_.data(), msdx_.data(), msdy_.data(), msdz_.data()};
   if (multigpu_) {
@@ -178,22 +141,8 @@ void MSD::end_of_step(
 
     if (!multigpu_ && msd_over_all_groups_) {
       gpu_find_msd_per_group<<<num_correlation_steps_, 128>>>(
-        num_atoms_,
-        num_groups_,
-        correlation_step,
-        num_correlation_steps_,
-        groups[grouping_method_].label.data(),
-        x_.data() + step_offset,
-        y_.data() + step_offset,
-        z_.data() + step_offset,
-        x_.data(),
-        y_.data(),
-        z_.data(),
-        msdx_.data(),
-        msdy_.data(),
-        msdz_.data());
+        series, correlation_step, num_groups_, groups[grouping_method_].label.data());
       GPU_CHECK_KERNEL
-
     } else if (!multigpu_) {
       series.find_msd(num_correlation_steps_, correlation_step);
     }
@@ -208,9 +157,7 @@ void MSD::end_of_step(
 
 void MSD::write(const char* filename)
 {
-  history_.read(0, msdx_, msdx_out_);
-  history_.read(1, msdy_, msdy_out_);
-  history_.read(2, msdz_, msdz_out_);
+  history_.read({{msdx_, msdx_out_}, {msdy_, msdy_out_}, {msdz_, msdz_out_}});
 
   std::vector<double> sdc_x(num_correlation_steps_ * num_groups_, 0.0);
   std::vector<double> sdc_y(num_correlation_steps_ * num_groups_, 0.0);

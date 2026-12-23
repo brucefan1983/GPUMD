@@ -68,13 +68,14 @@ static void add_hnemd_force(
   const double fe_z,
   GPU_Vector<double>& virial_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& force_sum)
+  GPU_Vector<double>& force_sum,
+  gpuStream_t stream)
 {
   // the virial tensor:
   // xx xy xz    0 3 4
   // yx yy yz    6 1 5
   // zx zy zz    7 8 2
-  gpu_add_hnemd_force<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
+  gpu_add_hnemd_force<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
     number_of_atoms,
     fe_x,
     fe_y,
@@ -92,7 +93,7 @@ static void add_hnemd_force(
     force_per_atom.data() + number_of_atoms,
     force_per_atom.data() + 2 * number_of_atoms);
 
-  sum_components(number_of_atoms, 3, force_per_atom.data(), force_sum.data());
+  sum_components(number_of_atoms, 3, force_per_atom.data(), force_sum.data(), 1, stream);
 }
 
 void apply_hnemd_force(
@@ -100,10 +101,8 @@ void apply_hnemd_force(
 {
   for (auto part : local_atoms(devices, atom)) {
     auto& local = part.atom;
-    if (!local.number_of_atoms) {
-      force_sum[part.index].fill(0.0);
+    if (!local.number_of_atoms)
       continue;
-    }
     add_hnemd_force(
       local.number_of_atoms,
       fe_x,
@@ -111,9 +110,10 @@ void apply_hnemd_force(
       fe_z,
       local.virial_per_atom,
       local.force_per_atom,
-      force_sum[part.index]);
+      force_sum[part.index],
+      part.stream);
   }
-  force_sum.sum_to_all();
+  force_sum.sum_to_all(devices);
   for (auto part : local_atoms(devices, atom)) {
     auto& local = part.atom;
     if (local.number_of_atoms)
@@ -121,6 +121,7 @@ void apply_hnemd_force(
         local.number_of_atoms,
         atom.number_of_atoms,
         local.force_per_atom.data(),
-        force_sum[part.index].data());
+        force_sum[part.index].data(),
+        part.stream);
   }
 }

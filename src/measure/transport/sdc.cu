@@ -107,9 +107,7 @@ void SDC::post_run(const int, const double, Integrate&, Atom&, Box& box)
   std::vector<double> cpu_vacx(vacx_.size());
   std::vector<double> cpu_vacy(vacy_.size());
   std::vector<double> cpu_vacz(vacz_.size());
-  history_.read(0, vacx_, cpu_vacx);
-  history_.read(1, vacy_, cpu_vacy);
-  history_.read(2, vacz_, cpu_vacz);
+  history_.read({{vacx_, cpu_vacx}, {vacy_, cpu_vacy}, {vacz_, cpu_vacz}});
 
   // normalize by the number of atoms and number of time origins
   const double vac_scaler = 1.0 / ((double)num_atoms_ * (double)num_time_origins_);

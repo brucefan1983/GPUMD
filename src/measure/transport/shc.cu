@@ -333,10 +333,11 @@ void SHC::average_k()
   std::vector<double> ko_negative_cpu(Nc * group_num);
   std::vector<double> ki_positive_cpu(Nc * group_num);
   std::vector<double> ko_positive_cpu(Nc * group_num);
-  history_.read(0, ki_negative_, ki_negative_cpu);
-  history_.read(1, ko_negative_, ko_negative_cpu);
-  history_.read(2, ki_positive_, ki_positive_cpu);
-  history_.read(3, ko_positive_, ko_positive_cpu);
+  history_.read(
+    {{ki_negative_, ki_negative_cpu},
+     {ko_negative_, ko_negative_cpu},
+     {ki_positive_, ki_positive_cpu},
+     {ko_positive_, ko_positive_cpu}});
 
   const double scalar = 1000.0 / TIME_UNIT_CONVERSION / num_time_origins_;
   if (group_id == -1) {
@@ -575,6 +576,7 @@ void CorrelationHistory::Block::find_k(int steps, int step)
   for (int i = 0; i < 2; ++i) {
     const int first = i == 0 ? 3 : 0;
     const int second = 3 - first;
+    double* current = sum.data() + static_cast<size_t>(2 * i) * steps;
     gpu_find_k<<<steps, BLOCK_SIZE_SHC>>>(
       count,
       step,
@@ -584,8 +586,8 @@ void CorrelationHistory::Block::find_k(int steps, int step)
       frame[second].data(),
       frame[second + 1].data(),
       frame[second + 2].data(),
-      sum[i * 2].data(),
-      sum[i * 2 + 1].data());
+      current,
+      current + steps);
     GPU_CHECK_KERNEL
   }
 }
