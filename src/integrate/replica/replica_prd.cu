@@ -287,6 +287,7 @@ private:
   int correlation_winner_ = -1;
   int correlation_quiet_steps_ = 0;
   FILE* event_file_ = nullptr;
+  XYZ_Output trajectory_;
   FILE* trajectory_file_ = nullptr;
   bool trajectory_had_content_ = false;
   Replica_Runtime runtime_;
@@ -810,10 +811,9 @@ void PRD_Driver::write_event_trajectory(const int replica_id, const bool correla
     replica_id < 0 ? 1 : 0);
   write_xyz_box(trajectory_file_, source_box_, 17);
   fprintf(trajectory_file_, "Properties=species:S:1:pos:R:3\n");
-  XYZ_Output xyz;
-  xyz.begin(number_of_atoms, source_atom_.type_symbols, source_atom_.cpu_type, 17);
-  xyz.add(basin_position_.data(), 3);
-  xyz.write(trajectory_file_);
+  trajectory_.begin(number_of_atoms, source_atom_.type_symbols, source_atom_.cpu_type, 17);
+  trajectory_.add(basin_position_.data(), 3);
+  trajectory_.write(trajectory_file_);
 }
 
 void PRD_Driver::accept_event(const Search_Result& result, const bool correlated)

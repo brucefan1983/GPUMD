@@ -362,12 +362,12 @@ void write_restart_xyz(
   slot.atom.position_per_atom.copy_to_host(slot.atom.cpu_position_per_atom.data());
   slot.atom.velocity_per_atom.copy_to_host(slot.atom.cpu_velocity_per_atom.data());
 
+  XYZ_Output xyz;
   FILE* file = my_fopen(filename.c_str(), "w");
   const int number_of_atoms = slot.atom.number_of_atoms;
   fprintf(file, "%d\n", number_of_atoms);
   write_xyz_box(file, slot.box, 17);
   fprintf(file, "Properties=%s %s\n", RESTART_XYZ_PROPERTIES, fields.c_str());
-  XYZ_Output xyz;
   xyz.begin(number_of_atoms, slot.atom.type_symbols, slot.atom.cpu_type, 17);
   xyz.add(slot.atom.cpu_position_per_atom.data(), 3);
   xyz.mass(source_atom.cpu_mass.data());

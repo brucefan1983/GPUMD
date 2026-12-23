@@ -57,6 +57,7 @@ void Dump_Restart::parse(const std::vector<std::string>& tokens)
 void Dump_Restart::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
 {
+  sample_->xyz();
   sample_every(dump_interval_);
 }
 

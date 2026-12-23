@@ -183,6 +183,7 @@ void Dump_XYZ::parse(const std::vector<std::string>& tokens, const std::vector<G
 void Dump_XYZ::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  sample_->xyz();
   sample_every(dump_interval_, Sample::Both);
   if (split_frames_ > 0) {
     splitter_.reset(filename_, split_frames_);

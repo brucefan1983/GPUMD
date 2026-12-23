@@ -15,7 +15,24 @@
 
 #include "utilities/common.cuh"
 #include "xyz_output.cuh"
+#include <algorithm>
 #include <cstdlib>
+#include <system_error>
+#include <thread>
+
+XYZ_Output::XYZ_Output()
+{
+  static const unsigned cores = std::thread::hardware_concurrency();
+  if (cores)
+    limit_ = cores < max_threads ? int(cores) : max_threads;
+  if (const char* value = std::getenv("GPUMD_OUTPUT_THREADS")) {
+    if (*value < '1' || *value > '8' || value[1]) {
+      fprintf(stderr, "GPUMD_OUTPUT_THREADS must be between 1 and 8.\n");
+      exit(1);
+    }
+    limit_ = *value - '0';
+  }
+}
 
 void XYZ_Output::begin(
   int rows,
@@ -78,18 +95,89 @@ double XYZ_Output::Column::get(int row, int id) const
   return number[i];
 }
 
+int XYZ_Output::thread_count() const { return rows_ < 4000 ? 1 : std::min(limit_, rows_ / 2000); }
+
+void XYZ_Output::format_block(int block, int first, int last, bool restart)
+{
+  auto& text = blocks_[block];
+  text.clear();
+  text.reserve(size_t(last - first) * (8 + 16 * columns_.size() + 4 * groups_.size()));
+  char value[64];
+  for (int n = first; n < last; ++n) {
+    const int id = ids_ ? ids_[n] : n;
+    text += (*symbols_)[types_[id]];
+    for (const auto& column : columns_) {
+      const int length =
+        std::snprintf(value, sizeof(value), format_, column.get(packed_ ? n : id, id));
+      if (length < 0 || size_t(length) >= sizeof(value)) {
+        text.clear();
+        return;
+      }
+      text.append(value, length);
+    }
+    for (const int* group : groups_) {
+      const int length = std::snprintf(value, sizeof(value), " %d", group[id]);
+      if (length < 0 || size_t(length) >= sizeof(value)) {
+        text.clear();
+        return;
+      }
+      text.append(value, length);
+    }
+    if (restart)
+      text += ' ';
+    text += '\n';
+  }
+}
+
+bool XYZ_Output::write_blocks(FILE* file, int threads, bool restart)
+{
+  const int block_size = std::min(16384, 1 + (rows_ - 1) / threads);
+  for (int first = 0; first < rows_;) {
+    const int count = std::min(threads, 1 + (rows_ - first - 1) / block_size);
+    std::thread workers[max_threads];
+    for (int b = 1; b < count; ++b) {
+      const int begin = first + b * block_size;
+      const int end = begin + std::min(block_size, rows_ - begin);
+      try {
+        workers[b] = std::thread(&XYZ_Output::format_block, this, b, begin, end, restart);
+      } catch (const std::system_error&) {
+        format_block(b, begin, end, restart);
+      }
+    }
+    format_block(0, first, first + std::min(block_size, rows_ - first), restart);
+    bool ok = true;
+    for (int b = 0; b < count; ++b) {
+      if (workers[b].joinable())
+        workers[b].join();
+      const auto& text = blocks_[b];
+      if (ok && (text.empty() || fwrite(text.data(), 1, text.size(), file) != text.size()))
+        ok = false;
+    }
+    if (!ok)
+      return false;
+    first += std::min(count * block_size, rows_ - first);
+  }
+  return true;
+}
+
 void XYZ_Output::write(FILE* file, bool restart)
 {
-  for (int n = 0; n < rows_; ++n) {
-    const int id = ids_ ? ids_[n] : n;
-    fprintf(file, "%s", (*symbols_)[types_[id]].c_str());
-    for (const auto& column : columns_)
-      fprintf(file, format_, column.get(packed_ ? n : id, id));
-    for (const int* group : groups_)
-      fprintf(file, " %d", group[id]);
-    fputs(restart ? " \n" : "\n", file);
+  const int threads = thread_count();
+  bool ok = true;
+  if (threads > 1)
+    ok = write_blocks(file, threads, restart);
+  else {
+    for (int n = 0; n < rows_; ++n) {
+      const int id = ids_ ? ids_[n] : n;
+      fprintf(file, "%s", (*symbols_)[types_[id]].c_str());
+      for (const auto& column : columns_)
+        fprintf(file, format_, column.get(packed_ ? n : id, id));
+      for (const int* group : groups_)
+        fprintf(file, " %d", group[id]);
+      fputs(restart ? " \n" : "\n", file);
+    }
   }
-  if (fflush(file) || ferror(file)) {
+  if (!ok || fflush(file) || ferror(file)) {
     fprintf(stderr, "Failed to write XYZ data.\n");
     exit(1);
   }

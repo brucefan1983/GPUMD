@@ -21,6 +21,7 @@
 class XYZ_Output
 {
 public:
+  XYZ_Output();
   void begin(
     int rows,
     const std::vector<std::string>& symbols,
@@ -45,6 +46,13 @@ private:
     bool global;
     double get(int row, int id) const;
   };
+  static constexpr int max_threads = 8;
+  int limit_ = 1;
+  std::string blocks_[max_threads];
+  int thread_count() const;
+  void format_block(int block, int first, int last, bool restart);
+  bool write_blocks(FILE* file, int threads, bool restart);
+
   int rows_ = 0;
   size_t stride_ = 0;
   const char* format_ = nullptr;
