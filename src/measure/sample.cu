@@ -13,6 +13,7 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+#include "force/force.cuh"
 #include "force/neighbor.cuh"
 #include "measure/transport/reduction.cuh"
 #include "model/box.cuh"
@@ -110,6 +111,8 @@ void Measure_Sample::prepare_cells(int n)
 void Measure_Sample::begin()
 {
   invalidate_forces();
+  mass.begin();
+  invalidate_charge();
   position.begin();
   velocity.begin();
   spin.begin();
@@ -117,6 +120,12 @@ void Measure_Sample::begin()
   spin_velocity.begin();
   potential.begin();
   unwrapped.begin();
+}
+
+void Measure_Sample::invalidate_charge()
+{
+  charge_ready_ = false;
+  bec_ready_ = false;
 }
 
 void Measure_Sample::invalidate_forces()
@@ -146,15 +155,56 @@ const std::vector<double>& Measure_Sample::virial(GPU_Vector<double>& data, size
   return total_;
 }
 
-const std::vector<double>&
-Sample_Field::get(GPU_Vector<double>& source, std::vector<double>& host, bool enabled)
+const std::vector<double>& Sample_Field::get(Atom& atom, bool enabled)
 {
-  if (
-    enabled && (host_ != host.data() || source_ != source.data() || host.size() != source.size())) {
-    host.resize(source.size());
-    source.copy_to_host(host.data());
-    source_ = source.data();
-    host_ = host.data();
+  auto& host = host_ ? atom.*host_ : data_;
+  if (enabled && !valid_) {
+    auto& field = source(atom);
+    host.resize(field.size());
+    field.copy_to_host(host.data());
+    valid_ = true;
   }
   return host;
+}
+
+const std::vector<double>& Sample_Field::read(Atom& atom, std::vector<double>& scratch)
+{
+  if (valid_)
+    return get(atom);
+  auto& field = source(atom);
+  if (scratch.size() < field.size())
+    scratch.resize(field.size());
+  field.copy_to_host(scratch.data());
+  return scratch;
+}
+
+GPU_Vector<float>& Measure_Sample::charge_source(Atom& atom, Force& force) const
+{
+  auto& model = force.get_potential(0).get_charge_reference();
+  return static_cast<int>(model.size()) == atom.number_of_atoms ? model : atom.charge;
+}
+
+GPU_Vector<float>& Measure_Sample::bec_source(Force& force) const
+{
+  return force.get_potential(0).get_bec_reference();
+}
+
+const std::vector<float>& Measure_Sample::charge(Atom& atom, Force& force, bool enabled)
+{
+  if (enabled && !charge_ready_) {
+    charge_source(atom, force).copy_to_host(atom.cpu_charge.data());
+    charge_ready_ = true;
+  }
+  return atom.cpu_charge;
+}
+
+const std::vector<float>& Measure_Sample::bec(Force& force, bool enabled)
+{
+  if (enabled && !bec_ready_) {
+    auto& field = bec_source(force);
+    bec_.resize(field.size());
+    field.copy_to_host(bec_.data());
+    bec_ready_ = true;
+  }
+  return bec_;
 }

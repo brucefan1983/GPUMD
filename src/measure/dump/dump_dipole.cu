@@ -37,7 +37,6 @@ Dump_Dipole::Dump_Dipole(const std::vector<std::string>& tokens)
 void Dump_Dipole::parse(const std::vector<std::string>& tokens)
 {
   const int num_param = tokens.size();
-  dump_ = true;
   printf("Dump dipole\n");
 
   if (num_param != 3) {
@@ -58,32 +57,30 @@ void Dump_Dipole::pre_run(
   const int, const double time_step, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
   sample_every(dump_interval_);
-  if (dump_) {
-    std::string filename_ = "dipole.out";
-    file_ = my_fopen(filename_.c_str(), "a");
-    fprintf(file_, "# dump_dipole %d\n", dump_interval_);
-    fprintf(file_, "# format_version 1\n");
-    fprintf(file_, "# num_atoms %d\n", atom.number_of_atoms);
-    fprintf(
-      file_,
-      "# cell %.10e %.10e %.10e %.10e %.10e %.10e %.10e %.10e %.10e\n",
-      box.cpu_h[0],
-      box.cpu_h[3],
-      box.cpu_h[6],
-      box.cpu_h[1],
-      box.cpu_h[4],
-      box.cpu_h[7],
-      box.cpu_h[2],
-      box.cpu_h[5],
-      box.cpu_h[8]);
-    fprintf(file_, "# dt_output %.10e fs\n", time_step * dump_interval_ * TIME_UNIT_CONVERSION);
-    fprintf(file_, "# columns step dipole_x dipole_y dipole_z\n");
-    cpu_dipole_.resize(3);
+  std::string filename_ = "dipole.out";
+  file_ = my_fopen(filename_.c_str(), "a");
+  fprintf(file_, "# dump_dipole %d\n", dump_interval_);
+  fprintf(file_, "# format_version 1\n");
+  fprintf(file_, "# num_atoms %d\n", atom.number_of_atoms);
+  fprintf(
+    file_,
+    "# cell %.10e %.10e %.10e %.10e %.10e %.10e %.10e %.10e %.10e\n",
+    box.cpu_h[0],
+    box.cpu_h[3],
+    box.cpu_h[6],
+    box.cpu_h[1],
+    box.cpu_h[4],
+    box.cpu_h[7],
+    box.cpu_h[2],
+    box.cpu_h[5],
+    box.cpu_h[8]);
+  fprintf(file_, "# dt_output %.10e fs\n", time_step * dump_interval_ * TIME_UNIT_CONVERSION);
+  fprintf(file_, "# columns step dipole_x dipole_y dipole_z\n");
+  cpu_dipole_.resize(3);
 
-    nep_response_.reset(new NEP_Response(file_potential_.c_str(), atom));
-    if (!nep_response_->is_dipole()) {
-      PRINT_INPUT_ERROR("dump_dipole requires model nep_dipole.");
-    }
+  nep_response_.reset(new NEP_Response(file_potential_.c_str(), atom));
+  if (!nep_response_->is_dipole()) {
+    PRINT_INPUT_ERROR("dump_dipole requires model nep_dipole.");
   }
 }
 
@@ -98,8 +95,6 @@ void Dump_Dipole::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!dump_)
-    return;
   nep_response_->sum(box, atom.position_per_atom, cpu_dipole_.data());
   write_dipole(step);
 }
@@ -111,10 +106,4 @@ void Dump_Dipole::write_dipole(const int step)
   fflush(file_);
 }
 
-void Dump_Dipole::post_run(const int, const double, Integrate&, Atom&, Box&)
-{
-  if (dump_) {
-    fclose(file_);
-    dump_ = false;
-  }
-}
+void Dump_Dipole::post_run(const int, const double, Integrate&, Atom&, Box&) { fclose(file_); }

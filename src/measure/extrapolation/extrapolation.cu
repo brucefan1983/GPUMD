@@ -302,7 +302,7 @@ void Extrapolation::calculate_gamma()
 void Extrapolation::dump()
 {
   const int num_atoms_total = atom->number_of_atoms;
-  sample_->position.get(atom->position_per_atom, atom->cpu_position_per_atom);
+  const auto& position = sample_->position.get(*atom);
 
   // line 1
   fprintf(f, "%d\n", num_atoms_total);
@@ -335,7 +335,7 @@ void Extrapolation::dump()
   for (int n = 0; n < num_atoms_total; n++) {
     fprintf(f, "%s", atom->get_symbol(n).c_str());
     for (int d = 0; d < 3; ++d) {
-      fprintf(f, " %.8f", atom->cpu_position_per_atom[n + num_atoms_total * d]);
+      fprintf(f, " %.8f", position[n + num_atoms_total * d]);
     }
     fprintf(f, " %8f\n", cpu_gamma[n]);
   }

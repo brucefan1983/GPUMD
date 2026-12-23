@@ -46,14 +46,6 @@ public:
     GPU_Vector<double>& thermo,
     Force& force) override;
 
-  void post_run(
-    const int number_of_steps,
-    const double time_step,
-    Integrate& integrate,
-    Atom& atom,
-    Box& box) override;
-
 private:
-  bool dump_ = false;
   int dump_interval_ = 1;
 };

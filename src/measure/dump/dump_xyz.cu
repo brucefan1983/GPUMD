@@ -201,10 +201,6 @@ void Dump_XYZ::pre_run(
   if (has_spin_velocity_ && !atom.spin_velocity_initialized) {
     PRINT_INPUT_ERROR("dump_xyz spin_velocity requires TSPIN or spin_vel:R:3 in model.xyz.");
   }
-
-  if (quantities_.has_bec_) {
-    cpu_bec_.resize(atom.number_of_atoms * 9);
-  }
 }
 
 void Dump_XYZ::print_tensor(const char* name, const double* tensor)
@@ -343,36 +339,19 @@ void Dump_XYZ::end_of_step(
     number_of_atoms_to_dump = groups[grouping_method_].cpu_size[group_id_];
   }
 
-  if (quantities_.has_mass_) {
-    atom.mass.copy_to_host(atom.cpu_mass.data());
-  }
-  if (quantities_.has_charge_) {
-    GPU_Vector<float>& pot_charge = force.get_potential(0).get_charge_reference();
-    if (static_cast<int>(pot_charge.size()) == atom.number_of_atoms) {
-      pot_charge.copy_to_host(atom.cpu_charge.data());
-    } else {
-      atom.charge.copy_to_host(atom.cpu_charge.data());
-    }
-  }
-  if (quantities_.has_bec_)
-    force.get_potential(0).get_bec_reference().copy_to_host(cpu_bec_.data());
-
-  const auto& charge = atom.cpu_charge;
-  const auto& bec = cpu_bec_;
-  const auto& position = sample_->position.get(
-    atom.position_per_atom, atom.cpu_position_per_atom, !use_unwrapped_position_);
-  const auto& velocity = sample_->velocity.get(
-    atom.velocity_per_atom, atom.cpu_velocity_per_atom, quantities_.has_velocity_);
-  const auto& forces = sample_->force.get(atom.force_per_atom, quantities_.has_force_);
-  const auto& spin = sample_->spin.get(atom.spin_per_atom, atom.cpu_spin_per_atom, has_spin_);
-  const auto& mforce = sample_->mforce.get(atom.mforce_per_atom, has_mforce_);
-  const auto& spin_velocity = sample_->spin_velocity.get(
-    atom.spin_velocity_per_atom, atom.cpu_spin_velocity_per_atom, has_spin_velocity_);
-  const auto& potential =
-    sample_->potential.get(atom.potential_per_atom, quantities_.has_potential_);
-  const auto& unwrapped = sample_->unwrapped.get(
-    atom.unwrapped_position, use_unwrapped_position_ || quantities_.has_unwrapped_position_);
-  const auto& virial = sample_->atom_virial.get(atom.virial_per_atom, quantities_.has_virial_);
+  const auto& mass = sample_->mass.get(atom, quantities_.has_mass_);
+  const auto& charge = sample_->charge(atom, force, quantities_.has_charge_);
+  const auto& bec = sample_->bec(force, quantities_.has_bec_);
+  const auto& position = sample_->position.get(atom, !use_unwrapped_position_);
+  const auto& velocity = sample_->velocity.get(atom, quantities_.has_velocity_);
+  const auto& forces = sample_->force.get(atom, quantities_.has_force_);
+  const auto& spin = sample_->spin.get(atom, has_spin_);
+  const auto& mforce = sample_->mforce.get(atom, has_mforce_);
+  const auto& spin_velocity = sample_->spin_velocity.get(atom, has_spin_velocity_);
+  const auto& potential = sample_->potential.get(atom, quantities_.has_potential_);
+  const auto& unwrapped =
+    sample_->unwrapped.get(atom, use_unwrapped_position_ || quantities_.has_unwrapped_position_);
+  const auto& virial = sample_->atom_virial.get(atom, quantities_.has_virial_);
 
   if (separated_) {
     std::string filename = filename_ + std::to_string(step + 1);
@@ -407,7 +386,7 @@ void Dump_XYZ::end_of_step(
       fprintf(fid_, fmt_.c_str(), positions[m + stride * d]);
     }
     if (quantities_.has_mass_) {
-      fprintf(fid_, fmt_.c_str(), atom.cpu_mass[m]);
+      fprintf(fid_, fmt_.c_str(), mass[m]);
     }
     if (quantities_.has_charge_) {
       fprintf(fid_, fmt_.c_str(), charge[m]);

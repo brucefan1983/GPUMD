@@ -57,7 +57,6 @@ public:
     Box& box) override;
 
 private:
-  bool dump_ = false;
   int dump_interval_ = 1;
   std::string file_potential_;
   FILE* file_;

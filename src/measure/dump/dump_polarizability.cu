@@ -37,7 +37,6 @@ Dump_Polarizability::Dump_Polarizability(const std::vector<std::string>& tokens)
 void Dump_Polarizability::parse(const std::vector<std::string>& tokens)
 {
   const int num_param = tokens.size();
-  dump_ = true;
   printf("Dump polarizability\n");
 
   if (num_param != 3) {
@@ -58,32 +57,30 @@ void Dump_Polarizability::pre_run(
   const int, const double time_step, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
   sample_every(dump_interval_);
-  if (dump_) {
-    std::string filename_ = "polarizability.out";
-    file_ = my_fopen(filename_.c_str(), "a");
-    fprintf(file_, "# dump_polarizability %d\n", dump_interval_);
-    fprintf(file_, "# format_version 1\n");
-    fprintf(file_, "# num_atoms %d\n", atom.number_of_atoms);
-    fprintf(
-      file_,
-      "# cell %.10e %.10e %.10e %.10e %.10e %.10e %.10e %.10e %.10e\n",
-      box.cpu_h[0],
-      box.cpu_h[3],
-      box.cpu_h[6],
-      box.cpu_h[1],
-      box.cpu_h[4],
-      box.cpu_h[7],
-      box.cpu_h[2],
-      box.cpu_h[5],
-      box.cpu_h[8]);
-    fprintf(file_, "# dt_output %.10e fs\n", time_step * dump_interval_ * TIME_UNIT_CONVERSION);
-    fprintf(file_, "# columns step pol_xx pol_yy pol_zz pol_xy pol_yz pol_zx\n");
-    cpu_pol_.resize(6);
+  std::string filename_ = "polarizability.out";
+  file_ = my_fopen(filename_.c_str(), "a");
+  fprintf(file_, "# dump_polarizability %d\n", dump_interval_);
+  fprintf(file_, "# format_version 1\n");
+  fprintf(file_, "# num_atoms %d\n", atom.number_of_atoms);
+  fprintf(
+    file_,
+    "# cell %.10e %.10e %.10e %.10e %.10e %.10e %.10e %.10e %.10e\n",
+    box.cpu_h[0],
+    box.cpu_h[3],
+    box.cpu_h[6],
+    box.cpu_h[1],
+    box.cpu_h[4],
+    box.cpu_h[7],
+    box.cpu_h[2],
+    box.cpu_h[5],
+    box.cpu_h[8]);
+  fprintf(file_, "# dt_output %.10e fs\n", time_step * dump_interval_ * TIME_UNIT_CONVERSION);
+  fprintf(file_, "# columns step pol_xx pol_yy pol_zz pol_xy pol_yz pol_zx\n");
+  cpu_pol_.resize(6);
 
-    nep_response_.reset(new NEP_Response(file_potential_.c_str(), atom));
-    if (!nep_response_->is_polarizability()) {
-      PRINT_INPUT_ERROR("dump_polarizability requires model nep_polarizability.");
-    }
+  nep_response_.reset(new NEP_Response(file_potential_.c_str(), atom));
+  if (!nep_response_->is_polarizability()) {
+    PRINT_INPUT_ERROR("dump_polarizability requires model nep_polarizability.");
   }
 }
 
@@ -98,8 +95,6 @@ void Dump_Polarizability::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!dump_)
-    return;
   nep_response_->sum(box, atom.position_per_atom, cpu_pol_.data());
   write_polarizability(step);
 }
@@ -123,8 +118,5 @@ void Dump_Polarizability::write_polarizability(const int step)
 
 void Dump_Polarizability::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
-  if (dump_) {
-    fclose(file_);
-    dump_ = false;
-  }
+  fclose(file_);
 }

@@ -38,7 +38,6 @@ Dump_Beads::Dump_Beads(const std::vector<std::string>& tokens)
 void Dump_Beads::parse(const std::vector<std::string>& tokens)
 {
   const int num_param = tokens.size();
-  dump_ = true;
   printf("Dump data for beads in PIMD-related runs.\n");
 
   if (num_param != 4) {
@@ -77,23 +76,21 @@ void Dump_Beads::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   sample_every(dump_interval_);
-  if (dump_) {
-    if (atom.number_of_beads == 0) {
-      PRINT_INPUT_ERROR("Cannot use dump_beads for non-PIMD-related runs.");
-    }
-    number_of_beads_ = atom.number_of_beads;
-    fid_.resize(number_of_beads_);
-    for (int k = 0; k < number_of_beads_; ++k) {
-      std::string filename = "beads_dump_" + std::to_string(k) + ".xyz";
-      fid_[k] = my_fopen(filename.c_str(), "a");
-    }
-    cpu_position_.resize(atom.number_of_atoms * 3);
-    if (has_velocity_) {
-      cpu_velocity_.resize(atom.number_of_atoms * 3);
-    }
-    if (has_force_) {
-      cpu_force_.resize(atom.number_of_atoms * 3);
-    }
+  if (atom.number_of_beads == 0) {
+    PRINT_INPUT_ERROR("Cannot use dump_beads for non-PIMD-related runs.");
+  }
+  number_of_beads_ = atom.number_of_beads;
+  fid_.resize(number_of_beads_);
+  for (int k = 0; k < number_of_beads_; ++k) {
+    std::string filename = "beads_dump_" + std::to_string(k) + ".xyz";
+    fid_[k] = my_fopen(filename.c_str(), "a");
+  }
+  cpu_position_.resize(atom.number_of_atoms * 3);
+  if (has_velocity_) {
+    cpu_velocity_.resize(atom.number_of_atoms * 3);
+  }
+  if (has_force_) {
+    cpu_force_.resize(atom.number_of_atoms * 3);
   }
 }
 
@@ -145,9 +142,6 @@ void Dump_Beads::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!dump_)
-    return;
-
   const int num_atoms_total = atom.number_of_atoms;
 
   for (int k = 0; k < atom.number_of_beads; ++k) {
@@ -192,10 +186,7 @@ void Dump_Beads::end_of_step(
 
 void Dump_Beads::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
-  if (dump_) {
-    for (int k = 0; k < number_of_beads_; ++k) {
-      fclose(fid_[k]);
-    }
-    dump_ = false;
+  for (int k = 0; k < number_of_beads_; ++k) {
+    fclose(fid_[k]);
   }
 }

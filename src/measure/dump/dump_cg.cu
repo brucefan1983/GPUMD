@@ -205,8 +205,8 @@ void Dump_CG::end_of_step(
 {
 
   const Group& g = group[grouping_method_];
-  sample_->position.get(atom.position_per_atom, atom.cpu_position_per_atom);
-  const auto& forces = sample_->force.get(atom.force_per_atom);
+  sample_->position.get(atom);
+  const auto& forces = sample_->force.get(atom);
 
   const double extra_virial =
     (atom.number_of_atoms - g.number) * K_B * integrate.get_temperature2();

@@ -56,7 +56,6 @@ public:
     Box& box) override;
 
 private:
-  bool dump_ = false;
   int dump_interval_ = -1;
   int direction_ = 0;
   int bins_;

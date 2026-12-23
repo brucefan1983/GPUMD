@@ -24,6 +24,7 @@ Major contributors:
 
 #include "active.cuh"
 #include "force/force.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "potential_evaluator.cuh"
@@ -162,6 +163,7 @@ void Active::end_of_step(
 {
 
   const int number_of_potentials = 1 + auxiliary_potentials_.size();
+  sample_->invalidate_charge();
   const auto& positions = evaluator_.prepare_positions(force, box, atom);
   const int number_of_atoms = atom.number_of_atoms;
   mean_force_.fill(0.0);
@@ -210,15 +212,11 @@ void Active::write_frame(
 {
   const int number_of_atoms = atom.number_of_atoms;
   // The velocity keyword of a later run reads the host copies in Atom, which active leaves alone.
-  std::vector<double> cpu_position(number_of_atoms * 3);
-  atom.position_per_atom.copy_to_host(cpu_position.data());
-  std::vector<double> cpu_velocity(has_velocity_ ? number_of_atoms * 3 : 0);
-  if (has_velocity_) {
-    atom.velocity_per_atom.copy_to_host(cpu_velocity.data());
-  }
-  std::vector<double> cpu_force(has_force_ ? number_of_atoms * 3 : 0);
+  const auto& cpu_position = sample_->position.read(atom, position_);
+  const auto& cpu_velocity = has_velocity_ ? sample_->velocity.read(atom, velocity_) : velocity_;
   if (has_force_) {
-    evaluator_.get_force_per_atom().copy_to_host(cpu_force.data());
+    force_.resize(number_of_atoms * 3);
+    evaluator_.get_force_per_atom().copy_to_host(force_.data());
   }
   double cpu_thermo[8];
   evaluator_.get_thermo().copy_to_host(cpu_thermo);
@@ -297,7 +295,7 @@ void Active::write_frame(
     }
     if (has_force_) {
       for (int d = 0; d < 3; ++d) {
-        fprintf(exyz_file_, " %.8f", cpu_force[n + number_of_atoms * d]);
+        fprintf(exyz_file_, " %.8f", force_[n + number_of_atoms * d]);
       }
     }
     if (has_uncertainty_) {
