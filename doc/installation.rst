@@ -113,42 +113,18 @@ use ``CUDA_VISIBLE_DEVICES`` to select a subset, for example::
   CUDA_VISIBLE_DEVICES=0 nep
   CUDA_VISIBLE_DEVICES=0,1 nep
 
-.. _gpumd_spatial_partitions:
-
-Spatial partitions in GPUMD
----------------------------
-
-For supported MD and minimization runs, ``gpumd`` divides one simulation box
-among the GPUs visible to the process, with one spatial partition per GPU.
-Select up to eight GPUs on one node. For example, on CUDA systems use
-
-.. code:: sh
+For ordinary molecular dynamics, ``gpumd`` uses the first GPU visible to
+the process. On CUDA systems, select a GPU with ``CUDA_VISIBLE_DEVICES``::
 
   CUDA_VISIBLE_DEVICES=0 gpumd
-  CUDA_VISIBLE_DEVICES=0,1 gpumd
-
-On managed clusters, use the device visibility configured by the scheduler.
-GPUs with similar performance minimize waiting at synchronization points.
-
-GPUMD chooses the thickest periodic direction. The :ref:`potential keyword <kw_potential>`
-describes how to select a direction explicitly. For a partitioned run,
-let :math:`R` be the largest partition cutoff of the potentials plus the
-1 Å neighbor skin. Each periodic thickness must exceed :math:`2R`.
-The partition direction must provide at least eight cells of width
-:math:`R/2` per GPU, including after box changes. If the box is too small
-or the chosen direction is nonperiodic, the run stops. Choose a suitable
-periodic direction, reduce the number of visible GPUs, or use one GPU.
-
-GPUMD checks the entire input before partitioning. Fully nonperiodic systems
-and inputs containing a command or model without spatial partition support
-use the first visible GPU for the entire calculation. Examples include
-Monte Carlo, path-integral dynamics, deposition, and Hessian calculations.
-The startup log reports the partition direction and count or the reason for
-using GPU 0 only.
 
 For replica dynamics, :ref:`multi_replica <kw_multi_replica>` assigns complete
 replicas of an energy NEP or charge NEP system to the visible GPUs.
-The spatial partition settings above do not apply.
+On managed clusters, request GPUs through the scheduler and use the device
+visibility configured by the scheduler.
+
+For multi-GPU runs, GPUs with similar performance are recommended because
+synchronization can cause faster devices to wait for slower ones.
 
 GNEP setup
 ==========

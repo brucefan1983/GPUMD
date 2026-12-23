@@ -315,7 +315,3 @@ tesla to a group or fractional-coordinate region. Magnetic force is
 :math:`-\partial E/\partial \mathbf{s}` in eV/Bohr magneton; it is evaluated
 although spins are fixed. For spin dynamics, see :ref:`SIB <kw_ensemble_sib>`,
 :ref:`TSPIN <kw_ensemble_tspin>`, and :ref:`GLSD <kw_ensemble_glsd>`.
-
-NEP-spin supports :ref:`spatial partitioning across GPUs <gpumd_spatial_partitions>`.
-Use ``potential nep.txt x`` (or ``y``/``z``) to select a periodic partition
-direction. Small systems may gain little speed from multiple GPUs.
