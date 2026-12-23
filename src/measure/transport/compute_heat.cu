@@ -30,7 +30,6 @@ Major contributors:
 
 #include "compute_heat.cuh"
 #include "measure/transport/reduction.cuh"
-#include "multigpu/local_atoms.cuh"
 #include "transport_buffer.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -177,9 +176,9 @@ void compute_heat(
   GPU_CHECK_KERNEL
 }
 
-void sample_heat(MultiGPU* devices, Atom& atom, TransportBuffer& heat, int offset, int stride)
+void sample_heat(const Local_Atom_Range& atoms, TransportBuffer& heat, int offset, int stride)
 {
-  for (auto part : local_atoms(devices, atom)) {
+  for (auto part : atoms) {
     auto& local = part.atom;
     if (local.number_of_atoms)
       compute_heat(local.virial_per_atom, local.velocity_per_atom, local.heat_per_atom);

@@ -30,7 +30,13 @@ Major contributors:
 #define NUM_OF_COMPONENTS 9
 
 void Viscosity::pre_run(
-  const int number_of_steps, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
+  const int number_of_steps,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
+  Atom& atom,
+  Box&,
+  Force&)
 {
   sample_every(sample_interval);
   if (compute) {
@@ -39,7 +45,7 @@ void Viscosity::pre_run(
       PRINT_INPUT_ERROR("The number of viscosity correlation steps should not exceed the number of "
                         "sampled frames.\n");
     }
-    stress_all_.initialize(multigpu_, NUM_OF_COMPONENTS * number_of_frames);
+    stress_all_.initialize(locals(atom), NUM_OF_COMPONENTS * number_of_frames);
   }
 }
 
@@ -100,7 +106,7 @@ void Viscosity::end_of_step(
     return;
   int nd = (step + 1) / sample_interval - 1;
   int Nd = number_of_steps / sample_interval;
-  for (auto part : local_atoms(multigpu_, atom)) {
+  for (auto part : locals(atom)) {
     const int p = part.index;
     auto& local = part.atom;
     gpu_sum_stress<<<NUM_OF_COMPONENTS, 1024>>>(

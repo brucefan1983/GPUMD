@@ -39,7 +39,7 @@ void IC::pre_run(
   Box& box,
   Force&)
 {
-  sample_every(sample_interval_);
+  sample_history(sample_interval_);
   if (!compute_)
     return;
 
@@ -61,22 +61,9 @@ void IC::pre_run(
     PRINT_INPUT_ERROR("No atoms found for the specified type.\n");
   }
 
-  if (multigpu_) {
-    history_.initialize(*multigpu_, num_correlation_steps_, temp_list);
-  } else {
-    type_atom_list_.resize(num_atoms_);
-    type_atom_list_.copy_from_host(temp_list.data());
-  }
+  history_.initialize(locals(atom), num_correlation_steps_, temp_list);
   dt_in_natural_units_ = time_step * sample_interval_;
   dt_in_ps_ = dt_in_natural_units_ * TIME_UNIT_CONVERSION / 1000.0;
-  if (!multigpu_) {
-    x_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
-    y_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
-    z_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
-    msdx_.resize(num_correlation_steps_, 0.0);
-    msdy_.resize(num_correlation_steps_, 0.0);
-    msdz_.resize(num_correlation_steps_, 0.0);
-  }
   volume_ = box.get_volume();
   num_time_origins_ = 0;
 }
@@ -95,26 +82,15 @@ void IC::end_of_step(
   if (!compute_)
     return;
   const int sample_step = step / sample_interval_;
-  const int correlation_step = sample_step % num_correlation_steps_;
-  if (multigpu_) {
-    history_.sample_position(*multigpu_, sample_step);
-  } else {
-    Correlation_Series series{
-      num_atoms_, x_.data(), y_.data(), z_.data(), msdx_.data(), msdy_.data(), msdz_.data()};
-    series.store(correlation_step, atom.unwrapped_position, type_atom_list_.data());
-    if (sample_step >= num_correlation_steps_ - 1)
-      series.find_msd(num_correlation_steps_, correlation_step);
-  }
+  history_.sample_position(atom, sample_step);
   if (sample_step >= num_correlation_steps_ - 1)
     ++num_time_origins_;
 }
 
 void IC::write(const char* filename, const double temperature)
 {
-  std::vector<double> cpu_msdx(msdx_.size());
-  std::vector<double> cpu_msdy(msdy_.size());
-  std::vector<double> cpu_msdz(msdz_.size());
-  history_.read({{msdx_, cpu_msdx}, {msdy_, cpu_msdy}, {msdz_, cpu_msdz}});
+  std::vector<double> cpu_msdx, cpu_msdy, cpu_msdz;
+  history_.read({&cpu_msdx, &cpu_msdy, &cpu_msdz});
 
   std::vector<double> ic_x(num_correlation_steps_, 0.0);
   std::vector<double> ic_y(num_correlation_steps_, 0.0);

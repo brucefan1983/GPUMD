@@ -66,9 +66,6 @@ private:
   double dt_in_natural_units_;
   double dt_in_ps_;
   int target_type_ = -1;
-  GPU_Vector<int> type_atom_list_;
-  GPU_Vector<double> x_, y_, z_;
-  GPU_Vector<double> msdx_, msdy_, msdz_;
   double charge_ = 0.0;
   double volume_ = 0.0;
 

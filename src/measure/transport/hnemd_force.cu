@@ -20,7 +20,6 @@ Major contributors:
 
 #include "hnemd_force.cuh"
 #include "measure/transport/reduction.cuh"
-#include "multigpu/local_atoms.cuh"
 #include "transport_buffer.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -97,9 +96,9 @@ static void add_hnemd_force(
 }
 
 void apply_hnemd_force(
-  MultiGPU* devices, Atom& atom, double fe_x, double fe_y, double fe_z, TransportBuffer& force_sum)
+  const Local_Atom_Range& atoms, double fe_x, double fe_y, double fe_z, TransportBuffer& force_sum)
 {
-  for (auto part : local_atoms(devices, atom)) {
+  for (auto part : atoms) {
     auto& local = part.atom;
     if (!local.number_of_atoms)
       continue;
@@ -113,13 +112,13 @@ void apply_hnemd_force(
       force_sum[part.index],
       part.stream);
   }
-  force_sum.sum_to_all(devices);
-  for (auto part : local_atoms(devices, atom)) {
+  force_sum.sum_to_all(atoms);
+  for (auto part : atoms) {
     auto& local = part.atom;
     if (local.number_of_atoms)
       remove_mean_force(
         local.number_of_atoms,
-        atom.number_of_atoms,
+        atoms.number_of_atoms(),
         local.force_per_atom.data(),
         force_sum[part.index].data(),
         part.stream);

@@ -41,11 +41,8 @@ void HNEMD::pre_run(
 {
   if (!compute)
     return;
-  heat_all.initialize(multigpu_, NUM_OF_HEAT_COMPONENTS * output_interval);
-  if (!multigpu_) {
-    atom.heat_per_atom.resize(atom.number_of_atoms * 5);
-  }
-  force_sum_.initialize_feedback(multigpu_, 3);
+  heat_all.initialize_heat(locals(atom), NUM_OF_HEAT_COMPONENTS * output_interval);
+  force_sum_.initialize_feedback(locals(atom), 3);
 }
 
 void HNEMD::post_force(
@@ -54,7 +51,7 @@ void HNEMD::post_force(
   if (!compute)
     return;
 
-  apply_hnemd_force(multigpu_, atom, fe_x, fe_y, fe_z, force_sum_);
+  apply_hnemd_force(locals(atom), fe_x, fe_y, fe_z, force_sum_);
 }
 
 void HNEMD::end_of_step(
@@ -73,7 +70,7 @@ void HNEMD::end_of_step(
   const int output_flag = ((step + 1) % output_interval == 0);
   const int sample_step = step % output_interval;
 
-  sample_heat(multigpu_, atom, heat_all, sample_step * NUM_OF_HEAT_COMPONENTS, 1);
+  sample_heat(locals(atom), heat_all, sample_step * NUM_OF_HEAT_COMPONENTS, 1);
 
   if (output_flag) {
     double kappa[NUM_OF_HEAT_COMPONENTS];

@@ -15,29 +15,38 @@
 
 #pragma once
 
-#include "multigpu/multigpu.cuh"
+#include "multigpu/local_atoms.cuh"
 #include <algorithm>
 
 class TransportBuffer
 {
 public:
-  void initialize(MultiGPU* devices, size_t length, const double* initial = nullptr)
+  void initialize(const Local_Atom_Range& atoms, size_t length, const double* initial = nullptr)
   {
-    const int count = devices ? devices->number_of_partitions() : 1;
-    local_.resize(count);
-    for (int p = 0; p < count; ++p) {
-      gpu_detail::Device_Guard guard(devices ? devices->device_id(p) : 0, devices != nullptr);
-      local_[p].resize(length);
-      if (initial) {
-        local_[p].copy_from_host(initial);
-      }
+    local_.resize(atoms.size());
+    for (auto part : atoms) {
+      auto& values = local_[part.index];
+      values.resize(length);
+      if (initial)
+        values.copy_from_host(initial);
     }
   }
 
-  void initialize_feedback(MultiGPU* devices, size_t components)
+  void initialize_heat(const Local_Atom_Range& atoms, size_t length)
   {
-    initialize(devices, components);
-    if (devices)
+    initialize(atoms, length);
+    if (atoms.size() == 1) {
+      auto& heat = atoms.global().heat_per_atom;
+      const size_t size = size_t(atoms.number_of_atoms()) * 5;
+      if (heat.size() < size)
+        heat.resize(size);
+    }
+  }
+
+  void initialize_feedback(const Local_Atom_Range& atoms, size_t components)
+  {
+    initialize(atoms, components);
+    if (atoms.size() > 1)
       feedback_.resize(components);
   }
 
@@ -70,17 +79,14 @@ public:
         result[d] += total_[i + d];
   }
 
-  void sum_to_all(MultiGPU* devices)
+  void sum_to_all(const Local_Atom_Range& atoms)
   {
-    if (!devices)
+    if (count() == 1)
       return;
-    devices->reduce_sum(local_.data(), feedback_.data(), feedback_.size());
-    for (int p = 0; p < count(); ++p) {
-      if (!devices->local_atom(p).number_of_atoms)
-        continue;
-      gpu_detail::Device_Guard guard(devices->device_id(p));
-      local_[p].copy_from_host_async(feedback_.data(), devices->stream(p));
-    }
+    atoms.reduce_sum(local_.data(), feedback_.data(), feedback_.size());
+    for (auto part : atoms)
+      if (part.atom.number_of_atoms)
+        local_[part.index].copy_from_host_async(feedback_.data(), part.stream);
   }
 
   double* merge()

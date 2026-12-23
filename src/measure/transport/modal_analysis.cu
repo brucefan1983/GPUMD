@@ -369,7 +369,14 @@ void MODAL_ANALYSIS::compute_heat(Atom& atom)
       block.project(num_modes, nullptr, block.velocity, block.virial);
     }
     if (projections_.size() > 1) {
-      multigpu_->synchronize();
+      int previous = -1;
+      for (const auto& block : projections_) {
+        if (block.device == previous)
+          continue;
+        gpu_detail::Device_Guard guard(block.device);
+        CHECK(gpuStreamSynchronize(nullptr));
+        previous = block.device;
+      }
       for (size_t p = 1; p < projections_.size(); ++p) {
         auto& block = projections_[p];
         merge_projection(p, block.modal_velocity, first.modal_velocity);
@@ -545,7 +552,7 @@ void MODAL_ANALYSIS::pre_run(
   } else if (method == HNEMA_METHOD) {
     samples_per_output_ = output_interval / sample_interval;
     strcpy(output_file_position, "kappamode.out");
-    force_sum_.initialize_feedback(multigpu_, 3);
+    force_sum_.initialize_feedback(locals(atom), 3);
   }
 
   if (num_participating_ <= 0) {
@@ -555,7 +562,7 @@ void MODAL_ANALYSIS::pre_run(
   if (last_mode > 3LL * num_participating_ || num_modes > max_count) {
     PRINT_INPUT_ERROR("Invalid mode range for the participating atoms.");
   }
-  const int parts = multigpu_ ? std::min(multigpu_->number_of_partitions(), num_participating_) : 1;
+  const int parts = std::min(local_count(), num_participating_);
   projections_.resize(parts);
   if (parts > 1)
     partial_.resize(static_cast<size_t>(num_modes) * 3);
@@ -670,7 +677,7 @@ void MODAL_ANALYSIS::post_force(
   if (!compute || method != HNEMA_METHOD)
     return;
 
-  apply_hnemd_force(multigpu_, atom, fe_x_, fe_y_, fe_z_, force_sum_);
+  apply_hnemd_force(locals(atom), fe_x_, fe_y_, fe_z_, force_sum_);
 }
 
 void MODAL_ANALYSIS::end_of_step(

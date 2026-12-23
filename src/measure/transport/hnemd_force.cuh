@@ -17,9 +17,8 @@
 
 double get_hnemd_field_magnitude(const double fe_x, const double fe_y, const double fe_z);
 
-class Atom;
-class MultiGPU;
+class Local_Atom_Range;
 class TransportBuffer;
 
 void apply_hnemd_force(
-  MultiGPU* devices, Atom& atom, double fe_x, double fe_y, double fe_z, TransportBuffer& force_sum);
+  const Local_Atom_Range& atoms, double fe_x, double fe_y, double fe_z, TransportBuffer& force_sum);

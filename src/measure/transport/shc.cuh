@@ -67,12 +67,7 @@ public:
 
 private:
   CorrelationHistory history_;
-  int num_time_origins_;                         // number of time origins for ensemble average
-  int group_size_;                               // number of atoms in group_id
-  GPU_Vector<double> vx_, vy_, vz_;              // Nc frames of velocity data
-  GPU_Vector<double> sx_, sy_, sz_;              // Nc frames of virial data
-  GPU_Vector<double> ki_negative_, ko_negative_; // The correlation functions K(t) with t < 0
-  GPU_Vector<double> ki_positive_, ko_positive_; // The correlation functions K(t) with t > 0
-  std::vector<double> ki_, ko_;                  // The correlation functions K(t) with all t
-  std::vector<double> shc_i_, shc_o_;            // The SHC(omega)
+  int num_time_origins_;
+  std::vector<double> ki_, ko_;
+  std::vector<double> shc_i_, shc_o_;
 };

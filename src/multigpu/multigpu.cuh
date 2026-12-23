@@ -179,6 +179,7 @@ public:
       int partition;
       size_t offset, size;
       double* fields[12];
+      gpuStream_t stream = nullptr;
     };
 
     Block& add(int partition, int begin, int end, const int* selected);

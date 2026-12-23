@@ -49,14 +49,11 @@ void HNEMDEC::pre_run(
     PRINT_INPUT_ERROR("compute for HNEMDEC should be an integer between 0 and number_of_types.\n");
   }
 
-  heat_all.initialize(multigpu_, NUM_OF_HEAT_COMPONENTS * output_interval);
-  if (!multigpu_) {
-    atom.heat_per_atom.resize(atom.number_of_atoms * 5);
-  }
+  heat_all.initialize_heat(locals(atom), NUM_OF_HEAT_COMPONENTS * output_interval);
 
   NUM_OF_DIFFUSION_COMPONENTS = 3 * number_of_types;
   const int N = atom.number_of_atoms;
-  diffusion_all.initialize(multigpu_, NUM_OF_DIFFUSION_COMPONENTS * output_interval);
+  diffusion_all.initialize(locals(atom), NUM_OF_DIFFUSION_COMPONENTS * output_interval);
   cpu_mass_type.assign(number_of_types, 0.0);
 
   double total_mass = 0.0;
@@ -71,12 +68,12 @@ void HNEMDEC::pre_run(
   if (find_mass_type != number_of_types) {
     PRINT_INPUT_ERROR("mass type and element type do not match.\n");
   }
-  mass_type.initialize(multigpu_, number_of_types, cpu_mass_type.data());
+  mass_type.initialize(locals(atom), number_of_types, cpu_mass_type.data());
 
   if (compute == 0) {
     std::vector<double> cpu_coefficient(number_of_types * 2);
     tensor_per_atom_.resize(heat_all.count());
-    tensor_sum_.initialize_feedback(multigpu_, 9);
+    tensor_sum_.initialize_feedback(locals(atom), 9);
 
     const double temperature = integrate.get_temperature1();
     for (int i = 0; i < number_of_types; i++) {
@@ -84,7 +81,7 @@ void HNEMDEC::pre_run(
       cpu_coefficient[i * 2] = (c_hv - 1) / N;
       cpu_coefficient[i * 2 + 1] = K_B * temperature * c_hv;
     }
-    coefficient_.initialize(multigpu_, cpu_coefficient.size(), cpu_coefficient.data());
+    coefficient_.initialize(locals(atom), cpu_coefficient.size(), cpu_coefficient.data());
     FACTOR = 1.0;
   } else {
     const int element_index = compute - 1;
@@ -110,7 +107,7 @@ void HNEMDEC::pre_run(
       }
     }
 
-    coefficient_.initialize(multigpu_, cpu_coefficient.size(), cpu_coefficient.data());
+    coefficient_.initialize(locals(atom), cpu_coefficient.size(), cpu_coefficient.data());
 
     FACTOR = N * (1.0 / partial_mass + 1.0 / element_mass);
     FACTOR = 1.0 / FACTOR;
@@ -277,7 +274,7 @@ void HNEMDEC::post_force(
     return;
 
   if (compute == 0) {
-    for (auto part : local_atoms(multigpu_, atom)) {
+    for (auto part : locals(atom)) {
       const int p = part.index;
       auto& local = part.atom;
       const int N = local.number_of_atoms;
@@ -308,10 +305,10 @@ void HNEMDEC::post_force(
 
       sum_components(N, 9, tensor.data(), tensor_sum_[p].data(), 1, part.stream);
     }
-    tensor_sum_.sum_to_all(multigpu_);
+    tensor_sum_.sum_to_all(locals(atom));
   }
 
-  for (auto part : local_atoms(multigpu_, atom)) {
+  for (auto part : locals(atom)) {
     const int p = part.index;
     auto& local = part.atom;
     const int N = local.number_of_atoms;
@@ -372,7 +369,7 @@ void HNEMDEC::end_of_step(
   const int output_flag = ((step + 1) % output_interval == 0);
   const int sample_step = step % output_interval;
 
-  for (auto part : local_atoms(multigpu_, atom)) {
+  for (auto part : locals(atom)) {
     const int p = part.index;
     auto& local = part.atom;
     if (local.number_of_atoms > 0) {

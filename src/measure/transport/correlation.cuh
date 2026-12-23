@@ -15,7 +15,7 @@
 
 #pragma once
 
-#include "multigpu/multigpu.cuh"
+#include "multigpu/local_atoms.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <initializer_list>
 #include <vector>
@@ -26,50 +26,52 @@ struct Correlation_Series {
   double *sum_x, *sum_y, *sum_z;
 
   void store(int step, const GPU_Vector<double>& values, const int* ids) const;
-  void find_msd(int steps, int step) const;
-  void find_vac(int steps, int step, const double* mass = nullptr) const;
+  void find_msd(int steps, int step, gpuStream_t stream = nullptr) const;
+  void find_vac(int steps, int step, const double* mass, gpuStream_t stream = nullptr) const;
 };
 
 class CorrelationHistory
 {
 public:
   void initialize(
-    MultiGPU& devices,
+    const Local_Atom_Range& atoms,
     int steps,
     const std::vector<Group>& groups,
     int method,
     int group,
-    const std::vector<double>* mass = nullptr,
+    bool mass_weighted = false,
     int direction = -1);
-  void initialize(MultiGPU& devices, int steps, const std::vector<int>& ids);
-  void sample_position(MultiGPU& devices, int sample);
-  void sample_velocity(MultiGPU& devices, int sample);
-
-  struct Component {
-    GPU_Vector<double>& single;
-    std::vector<double>& output;
-  };
-  void read(std::initializer_list<Component> components);
+  void initialize(const Local_Atom_Range& atoms, int steps, const std::vector<int>& ids);
+  void sample_position(const Atom& atom, int sample);
+  void sample_velocity(const Atom& atom, int sample);
+  void read(std::initializer_list<std::vector<double>*> components);
 
 private:
   struct Block {
-    int device;
-    int group;
-    size_t count;
+    int device = 0;
+    int group = 0;
+    size_t count = 0;
+    gpuStream_t stream = nullptr;
     GPU_Vector<double> mass;
     GPU_Vector<double> frame[6];
     GPU_Vector<double> sum;
 
-    Correlation_Series series(size_t steps);
-    void find_k(int steps, int step);
+    void allocate(size_t n, int steps, int groups, bool heat);
+    Correlation_Series series(size_t offset, size_t result, int n);
+    void store_k(const Atom& atom, int direction, int n, size_t offset, const int* ids);
+    void find_k(int steps, int step, int n, size_t start, size_t result);
   };
 
+  MultiGPU* devices_ = nullptr;
   MultiGPU::Atom_Samples samples_;
   std::vector<Block> blocks_;
+  Block single_;
+  const Group* selection_ = nullptr;
+  int group_ = -1;
+  GPU_Vector<int> ids_;
   std::vector<double> partial_;
   int steps_ = 0;
   int direction_ = -1;
   int groups_ = 1;
-  void
-  add_group(MultiGPU& devices, int group, int n, const int* ids, const std::vector<double>* mass);
+  void add_group(int group, int n, const int* ids, const std::vector<double>* mass);
 };

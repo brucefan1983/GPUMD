@@ -178,8 +178,10 @@ void MultiGPU::sample_atoms(
     const auto& atom = local_atom(p);
     const size_t n = atom.number_of_atoms;
     const size_t count = route.pack.size();
-    state_send_[p].resize_reuse(count * bytes);
-    state_receive_[p].resize_reuse(route.unpack.size() * bytes);
+    if (state_send_[p].size() != count * bytes)
+      state_send_[p].resize_reuse(count * bytes);
+    if (state_receive_[p].size() != route.unpack.size() * bytes)
+      state_receive_[p].resize_reuse(route.unpack.size() * bytes);
     if (!count)
       continue;
     if ((atom.*field).size() != 3 * n || (virial_count && atom.virial_per_atom.size() != 9 * n))
@@ -199,7 +201,7 @@ void MultiGPU::sample_atoms(
   for (const auto& block : samples.blocks) {
     const int p = block.partition;
     gpu_detail::Device_Guard guard(device_id(p));
-    unpack_samples<<<(block.size + 127) / 128, 128>>>(
+    unpack_samples<<<(block.size + 127) / 128, 128, 0, block.stream>>>(
       block,
       samples.routes[p].unpack.data(),
       reinterpret_cast<const double*>(state_receive_[p].data()),

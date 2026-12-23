@@ -49,10 +49,7 @@ void HAC::pre_run(
       PRINT_INPUT_ERROR(
         "The number of HAC correlation steps should not exceed the number of sampled frames.\n");
     }
-    heat_all_.initialize(multigpu_, NUM_OF_HEAT_COMPONENTS * number_of_frames);
-    if (!multigpu_) {
-      atom.heat_per_atom.resize(atom.number_of_atoms * 5);
-    }
+    heat_all_.initialize_heat(locals(atom), NUM_OF_HEAT_COMPONENTS * number_of_frames);
   }
 }
 
@@ -72,7 +69,7 @@ void HAC::end_of_step(
     return;
   int nd = (step + 1) / sample_interval - 1;
   int Nd = number_of_steps / sample_interval;
-  sample_heat(multigpu_, atom, heat_all_, nd, Nd);
+  sample_heat(locals(atom), heat_all_, nd, Nd);
 }
 
 // Calculate the Heat current Auto-Correlation function (HAC)

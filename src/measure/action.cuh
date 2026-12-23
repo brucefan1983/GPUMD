@@ -54,6 +54,12 @@ protected:
     sample_data_ = data;
   }
 
+  void sample_history(int interval)
+  {
+    sample_every(interval);
+    sync_after_end_of_step_ = false;
+  }
+
   void sample_structure(int interval, double cutoff)
   {
     sample_every(interval);
