@@ -343,7 +343,10 @@ void Ensemble::find_thermo(
   const double volume,
   const std::vector<Group>& group,
   const Atom& atom,
-  GPU_Vector<double>& thermo)
+  GPU_Vector<double>& thermo,
+  double* host,
+  int count,
+  const GPU_Vector<double>* virial)
 {
   find_thermo(
     volume,
@@ -351,8 +354,10 @@ void Ensemble::find_thermo(
     atom.mass,
     atom.potential_per_atom,
     atom.velocity_per_atom,
-    atom.virial_per_atom,
+    virial ? *virial : atom.virial_per_atom,
     thermo);
+  if (host)
+    thermo.copy_to_host(host, count);
 }
 
 void Ensemble::find_thermo(

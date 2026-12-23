@@ -337,12 +337,10 @@ void Ensemble_NHC::integrate_nvt_nhc_half(
   double dt2 = time_step * 0.5;
 
   const int M = NOSE_HOOVER_CHAIN_LENGTH;
-  find_thermo(volume, group, atom, thermo);
-
-  double ek2[1];
-  thermo.copy_to_host(ek2, 1);
-  ek2[0] *= DIM * number_of_atoms * K_B;
-  double factor = nhc(M, pos_nhc1_, vel_nhc1_, mas_nhc1_, ek2[0], kT, dN, dt2);
+  double ek2;
+  find_thermo(volume, group, atom, thermo, &ek2, 1);
+  ek2 *= DIM * number_of_atoms * K_B;
+  double factor = nhc(M, pos_nhc1_, vel_nhc1_, mas_nhc1_, ek2, kT, dN, dt2);
   scale_velocity_global(factor, atom);
 }
 

@@ -130,7 +130,10 @@ public:
     const double volume,
     const std::vector<Group>& group,
     const Atom& atom,
-    GPU_Vector<double>& thermo);
+    GPU_Vector<double>& thermo,
+    double* host = nullptr,
+    int count = 8,
+    const GPU_Vector<double>* virial = nullptr);
 
   void find_thermo(
     const double volume,

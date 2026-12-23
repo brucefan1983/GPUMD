@@ -27,7 +27,8 @@ public:
     const GPU_Vector<double>& velocity_per_atom,
     const GPU_Vector<double>& virial_per_atom,
     GPU_Vector<double>& thermo,
-    const gpuStream_t stream = nullptr);
+    const gpuStream_t stream = nullptr,
+    int properties = 8);
 
   static void compute_batch(
     const int count,

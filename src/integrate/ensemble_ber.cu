@@ -223,7 +223,7 @@ static __global__ void gpu_berendsen_temperature(
   int N,
   double temperature,
   double coupling,
-  double* g_prop,
+  const double* g_prop,
   double* g_vx,
   double* g_vy,
   double* g_vz)
@@ -268,8 +268,7 @@ void Ensemble_BER::compute2(
   double cpu_thermo[8];
   if (type == EnsembleType::NPT_BER) {
     const int width = num_target_pressure_components == 6 ? 6 : 3;
-    CHECK(
-      gpuMemcpy(cpu_thermo + 2, thermo.data() + 2, width * sizeof(double), gpuMemcpyDeviceToHost));
+    thermo.copy_to_host(cpu_thermo + 2, width, 2);
   }
   if (temperature_coupling > 1.0e-5) {
     gpu_berendsen_temperature<<<(number_of_atoms - 1) / 128 + 1, 128>>>(

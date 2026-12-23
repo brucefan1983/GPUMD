@@ -49,16 +49,11 @@ private:
     const std::vector<Group>& group,
     const Box& box,
     const Atom& atom,
-    GPU_Vector<double>& thermo) override
+    GPU_Vector<double>& thermo,
+    double* host,
+    int count) override
   {
-    Ensemble::find_thermo(
-      box.get_volume(),
-      group,
-      atom.mass,
-      atom.potential_per_atom,
-      atom.velocity_per_atom,
-      pressure_virial_,
-      thermo);
+    Ensemble::find_thermo(box.get_volume(), group, atom, thermo, host, count, &pressure_virial_);
   }
 };
 

@@ -88,7 +88,12 @@ protected:
   void find_current_pressure(
     const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo);
   virtual void find_thermo(
-    const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo);
+    const std::vector<Group>& group,
+    const Box& box,
+    const Atom& atom,
+    GPU_Vector<double>& thermo,
+    double* host = nullptr,
+    int count = 8);
   void get_h_matrix_from_box(Box& box);
   void copy_h_matrix_to_box(Box& box);
   void get_p_hydro();

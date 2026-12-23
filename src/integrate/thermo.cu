@@ -182,9 +182,10 @@ static void launch_thermo(
   const Thermo_Inputs& input,
   GPU_Vector<double>& thermo,
   gpuStream_t stream,
-  int block_size)
+  int block_size,
+  int properties = 8)
 {
-  gpu_find_thermo_single<<<dim3(8, count), block_size, 0, stream>>>(
+  gpu_find_thermo_single<<<dim3(properties, count), block_size, 0, stream>>>(
     atoms_per_system, degrees_of_freedom, volume, input, thermo.data());
   GPU_CHECK_KERNEL
 }
@@ -213,8 +214,11 @@ void Thermo::compute(
   const GPU_Vector<double>& velocity_per_atom,
   const GPU_Vector<double>& virial_per_atom,
   GPU_Vector<double>& thermo,
-  const gpuStream_t stream)
+  const gpuStream_t stream,
+  int properties)
 {
+  if (properties < 1 || properties > 8)
+    PRINT_INPUT_ERROR("Invalid number of thermodynamic properties.");
   const int number_of_atoms = mass.size();
   const Thermo_Inputs input(
     number_of_atoms, mass, potential_per_atom, velocity_per_atom, virial_per_atom);
@@ -237,7 +241,8 @@ void Thermo::compute(
       input,
       thermo,
       stream,
-      block_size);
+      block_size,
+      properties);
     return;
   }
 
@@ -259,7 +264,7 @@ void Thermo::compute(
     partial_.resize(partial_size);
   }
 
-  const dim3 grid(number_of_partial_blocks, 8);
+  const dim3 grid(number_of_partial_blocks, properties);
   gpu_find_thermo_partial<<<grid, 256, 0, stream>>>(number_of_atoms, input, partial_.data());
   GPU_CHECK_KERNEL
 
@@ -267,7 +272,7 @@ void Thermo::compute(
   while (reduction_block_size < number_of_partial_blocks && reduction_block_size < 1024) {
     reduction_block_size <<= 1;
   }
-  gpu_reduce_thermo_partial<<<8, reduction_block_size, 0, stream>>>(
+  gpu_reduce_thermo_partial<<<properties, reduction_block_size, 0, stream>>>(
     number_of_partial_blocks,
     number_of_atoms_for_temperature,
     volume,
