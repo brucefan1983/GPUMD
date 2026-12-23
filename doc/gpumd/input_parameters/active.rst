@@ -19,7 +19,7 @@ Syntax
 Parameters
 ----------
 
-* ``interval`` is the number of MD steps between uncertainty checks. The first check takes place after ``interval`` completed steps in each run.
+* ``interval`` is the number of MD steps between uncertainty checks.
 * Set ``has_velocity``, ``has_force`` and ``has_uncertainty`` to 1 to include velocities, forces and per-atom uncertainties, respectively, in ``active.xyz``. Set a flag to 0 to omit that quantity.
 * ``threshold`` is the non-negative force uncertainty threshold :math:`\delta` in eV/Å.
 * ``nep2``, ``nep3``, ... are the filenames of 1 to 26 auxiliary NEP energy models.
