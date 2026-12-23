@@ -55,6 +55,43 @@ Force::Force() = default;
 
 Force::~Force() = default;
 
+static Partition_Mode partition_mode(const std::string& model)
+{
+  if (model == "nep_ilp" || model == "sw_ilp" || model == "tersoff_ilp")
+    return Partition_Mode::Layers;
+  if (model == "meam")
+    return Partition_Mode::AllRows;
+  if (model == "molecular")
+    return Partition_Mode::Topology;
+  if (
+    model == "nep" || model == "nep_temperature" || model == "nep_spin" || model == "qnep1" ||
+    model == "qnep2" || model == "qnep3" || model == "nep_vdw" || model == "qnep3_vdw" ||
+    model == "fcp" || model == "reaxff")
+    return Partition_Mode::Collective;
+  if (
+    model == "lj" || model == "sw" || model == "tersoff_1988" || model == "tersoff_1989" ||
+    model == "eam_zhou_2004" || model == "eam_dai_2006" || model == "eam/alloy" || model == "adp")
+    return Partition_Mode::Domain;
+  const auto external = external_potential(model);
+  if (
+    !external.create || external.mode == Partition_Mode::Collective ||
+    external.mode == Partition_Mode::Topology)
+    return Partition_Mode::Single;
+  return external.mode;
+}
+
+bool Force::supports_partitions(const std::string& model)
+{
+  return partition_mode(model) != Partition_Mode::Single;
+}
+
+bool Force::supports_partition_direction(const std::string& model)
+{
+  const auto mode = partition_mode(model);
+  return mode == Partition_Mode::Domain || mode == Partition_Mode::Collective ||
+         mode == Partition_Mode::AllRows;
+}
+
 std::unique_ptr<Potential> Force::create_nep_potential(
   const std::vector<std::string>& tokens,
   const std::string& model,
@@ -156,7 +193,10 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
     potential.reset(new ILP_TMD_SW(fid_potential, fid_sw, num_types, number_of_atoms));
     fclose(fid_sw);
   } else {
-    return create_external_potential(potential_name, tokens, number_of_atoms);
+    const auto external = external_potential(potential_name);
+    if (!external.create)
+      PRINT_INPUT_ERROR("illegal potential model.\n");
+    return external.create(tokens, number_of_atoms);
   }
 
   return potential;
@@ -208,14 +248,15 @@ void Force::parse_potential(
     }
     const int num_types = get_number_of_types(fid_potential);
     const std::string name(potential_name);
-    if (!multigpu_ || name == "fcp" || name == "molecular" || name == "reaxff") {
+    const auto mode = multigpu_ ? partition_mode(name) : Partition_Mode::Single;
+    if (!multigpu_ || mode == Partition_Mode::Collective || mode == Partition_Mode::Topology) {
       potential = create_non_nep_potential(
         tokens, fid_potential, potential_name, num_types, box, atom, run_input);
     } else {
-      if (!supports_partitions(name))
+      if (mode == Partition_Mode::Single)
         PRINT_INPUT_ERROR(("MultiGPU does not support potential " + name + ".").c_str());
-      use_labels_ = uses_partition_labels(name);
-      all_local_rows_ = name == "meam";
+      use_labels_ = mode == Partition_Mode::Layers;
+      all_local_rows_ = mode == Partition_Mode::AllRows;
       fpos_t position;
       if (fgetpos(fid_potential, &position))
         PRINT_INPUT_ERROR("Cannot read potential file position.");

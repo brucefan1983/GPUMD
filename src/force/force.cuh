@@ -29,6 +29,9 @@
 
 class RunInput;
 class Spin_Runtime;
+class NEP;
+class NEP_Charge;
+class NEP_Charge_VDW;
 class FCP;
 class Molecular;
 class ReaxFF;
@@ -42,7 +45,6 @@ public:
   Force(void);
   ~Force();
 
-  static bool uses_partition_labels(const std::string& model);
   static bool supports_partitions(const std::string& model);
   static bool supports_partition_direction(const std::string& model);
   void bind(MultiGPU& multigpu);
@@ -91,6 +93,19 @@ public:
   Potential& get_potential(const int index);
 
 private:
+  struct Partitioned_NEP {
+    explicit Partitioned_NEP(Potential& potential);
+    void compute(
+      MultiGPU& devices,
+      Box& box,
+      float temperature,
+      bool publish,
+      Auxiliary_Force* output = nullptr) const;
+    NEP* nep = nullptr;
+    NEP_Charge* charge = nullptr;
+    NEP_Charge_VDW* vdw = nullptr;
+  };
+  std::vector<Partitioned_NEP> partitioned_neps_;
   MultiGPU* multigpu_ = nullptr;
   std::vector<std::unique_ptr<Potential>> domain_potentials_;
   bool use_labels_ = false;

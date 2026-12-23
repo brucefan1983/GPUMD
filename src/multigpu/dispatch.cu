@@ -5,26 +5,6 @@
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
 
-bool Force::uses_partition_labels(const std::string& model)
-{
-  return model == "nep_ilp" || model == "sw_ilp" || model == "tersoff_ilp";
-}
-
-bool Force::supports_partitions(const std::string& model)
-{
-  return model == "molecular" || uses_partition_labels(model) ||
-         supports_partition_direction(model);
-}
-
-bool Force::supports_partition_direction(const std::string& model)
-{
-  return model == "nep" || model == "nep_temperature" || model == "nep_spin" || model == "qnep1" ||
-         model == "qnep2" || model == "qnep3" || model == "nep_vdw" || model == "qnep3_vdw" ||
-         model == "lj" || model == "sw" || model == "tersoff_1988" || model == "tersoff_1989" ||
-         model == "eam_zhou_2004" || model == "eam_dai_2006" || model == "eam/alloy" ||
-         model == "adp" || model == "meam" || model == "fcp" || model == "reaxff";
-}
-
 #ifndef GPUMD_WPE_ENABLED
 static bool supports_distributed_command(const std::vector<std::string>& tokens)
 {

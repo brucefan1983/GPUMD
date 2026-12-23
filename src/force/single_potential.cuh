@@ -21,7 +21,6 @@
 
 class Atom;
 class MultiGPU;
-struct Auxiliary_Force;
 class RunInput;
 
 std::string read_nep_model_if_present(const std::string& filename, const Atom& atom);
@@ -33,8 +32,15 @@ std::unique_ptr<Potential> create_nep(
   const RunInput& run_input,
   MultiGPU* devices);
 
-std::unique_ptr<Potential> create_external_potential(
-  const char* potential_name, const std::vector<std::string>& tokens, int number_of_atoms);
+enum class Partition_Mode { Single, Domain, Layers, AllRows, Collective, Topology, DomainWithFile };
+
+struct External_Potential {
+  using Factory = std::unique_ptr<Potential> (*)(const std::vector<std::string>&, int);
+  Factory create = nullptr;
+  Partition_Mode mode = Partition_Mode::Single;
+};
+
+External_Potential external_potential(const std::string& name);
 
 void clear_force_properties(
   const int number_of_atoms,
@@ -50,13 +56,5 @@ void check_force_array_sizes(
   const GPU_Vector<double>& potential,
   const GPU_Vector<double>& force,
   const GPU_Vector<double>& virial);
-
-void compute_partitioned_nep(
-  Potential& potential,
-  MultiGPU& devices,
-  Box& box,
-  float temperature,
-  bool publish,
-  Auxiliary_Force* output = nullptr);
 
 void compute_single_potential(Potential& potential, Force_Input input);
