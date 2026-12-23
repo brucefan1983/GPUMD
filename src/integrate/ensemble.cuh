@@ -210,7 +210,7 @@ protected:
     const double* c2,
     double* transferred,
     const int* active = nullptr);
-  void scale_group(int label, double factor);
+  void scale_bath_groups(const double* factors);
   void scale_velocity_groups(
     const Group& group,
     Atom& atom,
@@ -218,6 +218,8 @@ protected:
     const std::vector<double>& factors);
   GPU_Vector<int> group_labels_;
   GPU_Vector<double> group_factors_;
+  std::vector<int> bath_labels_;
+  std::vector<GPU_Vector<int>> local_bath_labels_;
   std::vector<double> group_moments_;
   std::vector<GPU_Vector<double>> local_moments_;
 

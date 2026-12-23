@@ -200,9 +200,15 @@ void Ensemble::apply_langevin_groups(
     }
     return;
   }
-  for (int i = 0; i < count; ++i)
-    if (!active || active[i])
-      states[i].update();
+  int baths = 0;
+  for (int i = 0; i < count; ++i) {
+    if (active && !active[i])
+      continue;
+    states[i].update();
+    ++baths;
+  }
+  if (!baths)
+    return;
   if (local_moments_.empty())
     local_moments_.resize(partition_count());
   for (auto local : atom_range(atom)) {
@@ -211,12 +217,15 @@ void Ensemble::apply_langevin_groups(
     const int p = local.index;
     const auto& g = local.groups()[0];
     auto& buffer = local_moments_[p];
-    if (buffer.size() < size_t(2 * count))
-      buffer.resize(2 * count);
+    if (buffer.size() < size_t(2 * baths))
+      buffer.resize(2 * baths);
+    int slot = 0;
     for (int i = 0; i < count; ++i) {
+      if (active && !active[i])
+        continue;
       const int label = labels[i];
-      auto* ke = buffer.data() + i * 2;
-      if ((active && !active[i]) || !g.cpu_size[label]) {
+      auto* ke = buffer.data() + 2 * slot++;
+      if (!g.cpu_size[label]) {
         CHECK(gpuMemsetAsync(ke, 0, 2 * sizeof(double), local.stream));
         continue;
       }
@@ -225,16 +234,18 @@ void Ensemble::apply_langevin_groups(
       Langevin_State::measure_groups(local.atom, g, ke + 1, label, local.stream);
     }
   }
-  const auto* values = multigpu_->read_partials(local_moments_.data(), 2 * count);
+  const auto* values = multigpu_->read_partials(local_moments_.data(), 2 * baths);
+  int slot = 0;
   for (int i = 0; i < count; ++i) {
     if (active && !active[i])
       continue;
     double delta = 0.0;
     for (int p = 0; p < partition_count(); ++p) {
-      const auto* ke = values + 2 * (p * count + i);
+      const auto* ke = values + 2 * (p * baths + slot);
       delta += 0.5 * (ke[0] - ke[1]);
     }
     transferred[i] += delta;
+    ++slot;
   }
 }
 
