@@ -18,6 +18,7 @@ Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "measure/dump/xyz_output.cuh"
 #include "replica_batch.cuh"
 #include "replica_common.cuh"
 #include "replica_scr.cuh"
@@ -154,17 +155,6 @@ bool parse_restart_xyz_properties(const std::string& properties, bool& natural_v
   // Older checkpoints also stored velocities in the internal unit.
   natural_velocity = properties == "species:S:1:pos:R:3:mass:R:1:vel:R:3:vel_natural:R:3";
   return natural_velocity || properties == RESTART_XYZ_PROPERTIES;
-}
-
-void write_restart_xyz_velocity(FILE* file, const std::vector<double>& velocity, const int atom)
-{
-  const size_t n = velocity.size() / 3;
-  fprintf(
-    file,
-    " %.17g %.17g %.17g\n",
-    velocity[atom] / TIME_UNIT_CONVERSION,
-    velocity[atom + n] / TIME_UNIT_CONVERSION,
-    velocity[atom + 2 * n] / TIME_UNIT_CONVERSION);
 }
 
 bool read_restart_xyz_velocity(
@@ -377,17 +367,12 @@ void write_restart_xyz(
   fprintf(file, "%d\n", number_of_atoms);
   write_xyz_box(file, slot.box, 17);
   fprintf(file, "Properties=%s %s\n", RESTART_XYZ_PROPERTIES, fields.c_str());
-  for (int atom = 0; atom < number_of_atoms; ++atom) {
-    fprintf(
-      file,
-      "%s %.17g %.17g %.17g %.17g",
-      slot.atom.get_symbol(atom).c_str(),
-      slot.atom.cpu_position_per_atom[atom],
-      slot.atom.cpu_position_per_atom[atom + number_of_atoms],
-      slot.atom.cpu_position_per_atom[atom + 2 * number_of_atoms],
-      source_atom.cpu_mass[atom]);
-    write_restart_xyz_velocity(file, slot.atom.cpu_velocity_per_atom, atom);
-  }
+  XYZ_Output xyz;
+  xyz.begin(number_of_atoms, slot.atom.type_symbols, slot.atom.cpu_type, 17);
+  xyz.add(slot.atom.cpu_position_per_atom.data(), 3);
+  xyz.mass(source_atom.cpu_mass.data());
+  xyz.velocity(slot.atom.cpu_velocity_per_atom.data(), true);
+  xyz.write(file);
   fclose(file);
 }
 

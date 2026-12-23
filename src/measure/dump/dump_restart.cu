@@ -110,45 +110,18 @@ void Dump_Restart::end_of_step(
   }
   fprintf(fid, "\n");
 
-  for (int n = 0; n < number_of_atoms; n++) {
-    const double natural_to_A_per_fs = 1.0 / TIME_UNIT_CONVERSION;
-    fprintf(
-      fid,
-      "%s %.17g %.17g %.17g %.17g %.17g %.17g %.17g ",
-      atom.get_symbol(n).c_str(),
-      position[n],
-      position[n + number_of_atoms],
-      position[n + 2 * number_of_atoms],
-      atom.cpu_mass[n],
-      velocity[n] * natural_to_A_per_fs,
-      velocity[n + number_of_atoms] * natural_to_A_per_fs,
-      velocity[n + 2 * number_of_atoms] * natural_to_A_per_fs);
-
-    if (atom.has_spin) {
-      fprintf(
-        fid,
-        "%.17g %.17g %.17g ",
-        spin[n],
-        spin[n + number_of_atoms],
-        spin[n + 2 * number_of_atoms]);
-      if (atom.spin_velocity_initialized) {
-        const double natural_to_per_fs = 1.0 / TIME_UNIT_CONVERSION;
-        fprintf(
-          fid,
-          "%.17g %.17g %.17g ",
-          spin_velocity[n] * natural_to_per_fs,
-          spin_velocity[n + number_of_atoms] * natural_to_per_fs,
-          spin_velocity[n + 2 * number_of_atoms] * natural_to_per_fs);
-      }
-    }
-
-    for (const auto& g : group) {
-      fprintf(fid, "%d ", g.cpu_label[n]);
-    }
-
-    fprintf(fid, "\n");
+  auto& xyz = sample_->xyz();
+  xyz.begin(number_of_atoms, atom.type_symbols, atom.cpu_type, 17);
+  xyz.add(position.data(), 3);
+  xyz.mass(atom.cpu_mass.data());
+  xyz.velocity(velocity.data());
+  if (atom.has_spin) {
+    xyz.add(spin.data(), 3);
+    if (atom.spin_velocity_initialized)
+      xyz.velocity(spin_velocity.data());
   }
-
-  fflush(fid);
+  for (const auto& g : group)
+    xyz.group(g.cpu_label.data());
+  xyz.write(fid, true);
   fclose(fid);
 }

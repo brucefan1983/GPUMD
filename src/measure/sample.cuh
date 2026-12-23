@@ -14,6 +14,7 @@
 */
 
 #pragma once
+#include "dump/xyz_output.cuh"
 #include "structure/structure_partition.cuh"
 #include <deque>
 #include <memory>
@@ -48,6 +49,12 @@ private:
 class Measure_Sample
 {
 public:
+  XYZ_Output& xyz()
+  {
+    if (!xyz_)
+      xyz_ = std::make_unique<XYZ_Output>();
+    return *xyz_;
+  }
   void bind(MultiGPU* gpu);
   void begin();
   void invalidate_forces();
@@ -88,6 +95,7 @@ public:
   Structure_Data histogram_data(const Atom& atom, const Box& box, int p, bool bead = false);
 
 private:
+  std::unique_ptr<XYZ_Output> xyz_;
   MultiGPU* gpu_ = nullptr;
   using Number = GPU_Vector<double> Atom::*;
   using Scalar = GPU_Vector<float> Atom::*;
