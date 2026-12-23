@@ -37,6 +37,7 @@ private:
   void check_box(const Box& box) const;
   void check_bounds(const Box& box, const double* bounds) const;
   std::vector<GPU_Vector<double>> partitions_;
+  double origin_ = 0.0;
   double cutoff_ = 0.0;
   std::string unsupported_command_;
   GPU_Vector<double> partial_;

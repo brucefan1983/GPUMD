@@ -106,11 +106,11 @@ __global__ void finish_bounds(int blocks, const double* partial, double* totals)
   }
 }
 
-__global__ void
-find_moments(int N, const float* charge, const double* z, double* partial, const double* origin)
+__global__ void find_moments(
+  int N, const float* charge, const double* z, double* partial, double origin, bool use_first)
 {
   Moments local{0.0, 0.0, 0.0};
-  const double z0 = origin[0];
+  const double z0 = use_first ? z[0] : origin;
   for (int n = blockIdx.x * blockDim.x + threadIdx.x; n < N; n += blockDim.x * gridDim.x) {
     const double q = charge[n];
     const double dz = z[n] - z0;
@@ -152,12 +152,17 @@ __global__ void apply_correction(
   double* fz,
   double* virial,
   float* D_real,
-  const double* origin)
+  double origin,
+  Moments moments)
 {
   const int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
+    if (totals) {
+      origin = z[0];
+      moments = {totals[0], totals[1], totals[2]};
+    }
     const auto contribution = nep_slab_contribution(
-      factor, totals[2], double(charge[n]) - totals[0], z[n] - origin[0] - totals[1]);
+      factor, moments.qz, double(charge[n]) - moments.q, z[n] - origin - moments.z);
     potential[n] += contribution.energy;
     fz[n] += contribution.force_z;
     D_real[n] += float(contribution.charge_derivative);
@@ -257,7 +262,8 @@ void NEP_Slab::add_correction(
   const auto& box = domain.box;
   const int blocks = reduction_blocks(N);
   const double* z = domain.position + 2 * domain.position_stride;
-  find_moments<<<blocks, block_size, 0, domain.stream>>>(N, charge.data(), z, partial_.data(), z);
+  find_moments<<<blocks, block_size, 0, domain.stream>>>(
+    N, charge.data(), z, partial_.data(), 0.0, true);
   GPU_CHECK_KERNEL
   finish_moments<<<1, block_size, 0, domain.stream>>>(N, blocks, partial_.data(), totals_.data());
   GPU_CHECK_KERNEL
@@ -271,7 +277,8 @@ void NEP_Slab::add_correction(
     domain.force + 2 * N,
     domain.virial,
     D_real.data(),
-    z);
+    0.0,
+    {});
   GPU_CHECK_KERNEL
 }
 
@@ -280,38 +287,30 @@ void NEP_Slab::prepare(MultiGPU& devices, const Box& box)
   check_box(box);
   const int count = devices.number_of_partitions();
   partitions_.resize(count);
-  double local[MultiGPU::max_partitions][2];
   for (int p = 0; p < count; ++p) {
     auto& atom = devices.local_atom(p);
     if (!atom.number_of_atoms)
       continue;
     gpu_detail::Device_Guard guard(devices.device_id(p));
     if (!partitions_[p].size())
-      partitions_[p].resize(4);
+      partitions_[p].resize(3);
     find_bounds<<<1, block_size, 0, devices.stream(p)>>>(
       atom.number_of_atoms,
       atom.position_per_atom.data(),
       atom.number_of_atoms,
       partitions_[p].data());
     GPU_CHECK_KERNEL
-    partitions_[p].copy_to_host_async(local[p], 2, devices.stream(p));
   }
-  devices.synchronize();
+  const auto* local = devices.read_partials(partitions_.data(), 2);
   double bounds[] = {DBL_MAX, -DBL_MAX};
   for (int p = 0; p < count; ++p) {
     if (!devices.local_atom(p).number_of_atoms)
       continue;
-    bounds[0] = std::min(bounds[0], local[p][0]);
-    bounds[1] = std::max(bounds[1], local[p][1]);
+    bounds[0] = std::min(bounds[0], local[2 * p]);
+    bounds[1] = std::max(bounds[1], local[2 * p + 1]);
   }
   check_bounds(box, bounds);
-  for (int p = 0; p < count; ++p) {
-    if (!devices.local_atom(p).number_of_atoms)
-      continue;
-    gpu_detail::Device_Guard guard(devices.device_id(p));
-    partitions_[p].copy_from_host(bounds, 1, 3);
-    CHECK(gpuStreamSynchronize(nullptr));
-  }
+  origin_ = bounds[0];
 }
 
 void NEP_Slab::add_correction(MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms)
@@ -323,9 +322,13 @@ void NEP_Slab::add_correction(MultiGPU& devices, const Box& box, const Reciproca
     if (!n)
       continue;
     gpu_detail::Device_Guard guard(devices.device_id(p));
-    double* data = partitions_[p].data();
     find_moments<<<1, block_size, 0, devices.stream(p)>>>(
-      n, atoms[p].charge, atom.position_per_atom.data() + 2 * n, data, data + 3);
+      n,
+      atoms[p].charge,
+      atom.position_per_atom.data() + 2 * n,
+      partitions_[p].data(),
+      origin_,
+      false);
     GPU_CHECK_KERNEL
   }
   double totals[3];
@@ -339,20 +342,18 @@ void NEP_Slab::add_correction(MultiGPU& devices, const Box& box, const Reciproca
     if (!n)
       continue;
     gpu_detail::Device_Guard guard(devices.device_id(p));
-    double* data = partitions_[p].data();
-    partitions_[p].copy_from_host(totals, 3);
-    CHECK(gpuStreamSynchronize(nullptr));
     apply_correction<<<(n - 1) / block_size + 1, block_size, 0, devices.stream(p)>>>(
       n,
       nep_slab_factor(box.cpu_h),
       atoms[p].charge,
       atom.position_per_atom.data() + 2 * n,
-      data,
+      nullptr,
       atoms[p].potential,
       atoms[p].force + 2 * n,
       atoms[p].virial,
       atoms[p].D_real,
-      data + 3);
+      origin_,
+      {totals[0], totals[1], totals[2]});
     GPU_CHECK_KERNEL
   }
 }

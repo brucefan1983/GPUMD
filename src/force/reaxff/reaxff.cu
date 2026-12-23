@@ -176,8 +176,8 @@ void ReaxFFEngine<real>::initialize_buffers(int num_atoms, bool distributed)
     qeq_s_.resize_reuse(N);
     qeq_t_.resize_reuse(N);
     if (!distributed) {
-      qeq_s_hist_.resize(N * QEQ_HIST_LEN, real(0.0));
-      qeq_t_hist_.resize(N * QEQ_HIST_LEN, real(0.0));
+      qeq_history_.initialize(nullptr, num_atoms, 2 * QEQ_HIST_LEN);
+      qeq_history_.fields()[0].fill(real(0.0));
     }
     qeq_r_s_.resize_reuse(N);
     qeq_r_t_.resize_reuse(N);
@@ -251,51 +251,22 @@ void ReaxFFEngine<real>::clear_properties()
 }
 
 template <typename real>
-void ReaxFFEngine<real>::migrate_history(MultiGPU& devices, ReaxFFEngine<real>** engines)
+void ReaxFFEngine<real>::migrate_history(MultiGPU& devices)
 {
-  const int count = devices.number_of_partitions();
-  const int steps = engines[0]->qeq_hist_count_;
-  std::vector<real> history;
-  std::vector<real> local;
-  for (int p = 0; p < count; ++p) {
-    auto& e = *engines[p];
-    const auto& ids = e.history_ids_;
-    if (!steps || ids.empty() || ids == devices.partition(p).cpu_global_id)
-      continue;
-    if (history.empty())
-      history.resize(size_t(devices.number_of_atoms()) * 2 * steps);
-    gpu_detail::Device_Guard guard(devices.device_id(p));
-    const size_t n = ids.size();
-    local.resize(n * 2 * steps);
-    e.qeq_s_hist_.copy_to_host(local.data(), n * steps);
-    e.qeq_t_hist_.copy_to_host(local.data() + n * steps, n * steps);
-    for (size_t i = 0; i < n; ++i)
-      for (int k = 0; k < 2 * steps; ++k)
-        history[size_t(ids[i]) * 2 * steps + k] = local[k * n + i];
-  }
-  for (int p = 0; p < count; ++p) {
-    auto& e = *engines[p];
-    const auto& ids = devices.partition(p).cpu_global_id;
-    if (ids == e.history_ids_)
-      continue;
-    gpu_detail::Device_Guard guard(devices.device_id(p));
-    const size_t n = ids.size();
-    e.history_ids_ = ids;
-    e.qeq_s_hist_.resize_reuse(n * QEQ_HIST_LEN);
-    e.qeq_t_hist_.resize_reuse(n * QEQ_HIST_LEN);
-    if (steps < QEQ_HIST_LEN) {
-      e.qeq_s_hist_.fill(real(0.0));
-      e.qeq_t_hist_.fill(real(0.0));
+  if (history_generation_ == devices.atom_generation())
+    return;
+  if (qeq_history_.fields().empty()) {
+    qeq_history_.initialize(devices, -1, 0, 2 * QEQ_HIST_LEN);
+    for (int p = 0; p < devices.number_of_partitions(); ++p) {
+      gpu_detail::Device_Guard guard(devices.device_id(p));
+      qeq_history_.fields()[p].fill_async(real(0.0), devices.stream(p));
     }
-    if (steps && n) {
-      local.resize(n * 2 * steps);
-      for (size_t i = 0; i < n; ++i)
-        for (int k = 0; k < 2 * steps; ++k)
-          local[k * n + i] = history[size_t(ids[i]) * 2 * steps + k];
-      e.qeq_s_hist_.copy_from_host(local.data(), n * steps);
-      e.qeq_t_hist_.copy_from_host(local.data() + n * steps, n * steps);
-    }
+  } else {
+    qeq_history_.update(devices);
   }
+  for (int p = 0; p < devices.number_of_partitions(); ++p)
+    devices.partition(p).stream.synchronize();
+  history_generation_ = devices.atom_generation();
 }
 
 template <typename real>
@@ -313,7 +284,7 @@ void ReaxFFEngine<real>::compute_partitions(
   const int count = devices.number_of_partitions();
   const bool qeq = engines[0]->d_params_.ctrl.qeq_flag != 0;
   if (qeq && rebuilt)
-    migrate_history(devices, engines);
+    engines[0]->migrate_history(devices);
   real* charges[MultiGPU::max_partitions] = {};
   real* forces[MultiGPU::max_partitions] = {};
   real* virials[MultiGPU::max_partitions] = {};

@@ -34,7 +34,7 @@ template <typename T>
 static void upload_fcp_data(const std::vector<T>& cpu_data, GPU_Vector<T>& gpu_data)
 {
   if (gpu_data.size() != cpu_data.size())
-    gpu_data.resize(cpu_data.size());
+    gpu_data.resize_reuse(cpu_data.size());
   gpu_data.copy_from_host(cpu_data.data());
 }
 
@@ -68,11 +68,9 @@ void FCP::finish_order(int order)
 static void resize_workspace(FCP_Data& data, int n)
 {
   if (data.u.size() != static_cast<size_t>(3 * n)) {
-    data.u.resize(3 * n);
-    data.pfv.resize(13 * n);
+    data.u.resize_reuse(3 * n);
+    data.pfv.resize_reuse(13 * n);
   }
-  if (!data.total_force.size())
-    data.total_force.resize(3);
 }
 
 FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box, bool distributed)
@@ -108,6 +106,7 @@ FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box, bool distr
   if (!distributed) {
     partitions_.resize(1);
     resize_workspace(partitions_[0], N);
+    total_force_.resize(3);
   }
 
   // read in the equilibrium positions and force constants
@@ -1233,7 +1232,7 @@ gpu_correct_force(int N, double one_over_N, double* force, const double* device_
 }
 
 // Wrapper of the above kernels
-void FCP::compute_raw(FCP_Data& data, const Force_Domain& domain)
+void FCP::compute_raw(FCP_Data& data, const Force_Domain& domain, double* total_force)
 {
   const int number_of_atoms = domain.num_local;
   const int owned = domain.num_owned;
@@ -1358,7 +1357,7 @@ void FCP::compute_raw(FCP_Data& data, const Force_Domain& domain)
   GPU_CHECK_KERNEL
 
   gpu_sum_force<<<3, 1024, 0, domain.stream>>>(
-    owned, domain.force, domain.force + owned, domain.force + 2 * owned, data.total_force.data());
+    owned, domain.force, domain.force + owned, domain.force + 2 * owned, total_force);
   GPU_CHECK_KERNEL
 }
 
@@ -1375,8 +1374,8 @@ void FCP::compute(const Force_Input& input)
 {
   const auto domain = input.domain();
   auto& data = partitions_[0];
-  compute_raw(data, domain);
-  correct_force(domain, input.number_of_atoms, data.total_force.data(), {});
+  compute_raw(data, domain, total_force_.data());
+  correct_force(domain, input.number_of_atoms, total_force_.data(), {});
 }
 
 static void select_clusters(
@@ -1418,59 +1417,48 @@ static void select_clusters(
   upload_clusters(order, selection, dst);
 }
 
-void FCP::prepare_partition(FCP_Data& data, int owned, GPU_Vector<int>& ids)
+void FCP::prepare_partition(FCP_Data& data)
 {
-  const int n = ids.size();
-  std::vector<int> current(n);
-  ids.copy_to_host(current.data());
-  if (owned == data.owned && current == data.ids)
-    return;
-  data.owned = owned;
-  data.ids.swap(current);
+  const int n = data.ids.size();
   const int total = r0_.size() / 3;
-  std::vector<int> local(total, -1);
-  std::vector<float> r0(3 * n);
+  local_index_.resize(total, -1);
+  local_r0_.resize(3 * n);
   for (int i = 0; i < n; ++i) {
     const int id = data.ids[i];
-    local[id] = i;
+    local_index_[id] = i;
     for (int d = 0; d < 3; ++d)
-      r0[i + n * d] = r0_[id + total * d];
+      local_r0_[i + n * d] = r0_[id + total * d];
   }
   resize_workspace(data, n);
-  upload_fcp_data(r0, data.r0);
+  upload_fcp_data(local_r0_, data.r0);
   for (int order = 2; order <= 6; ++order)
     if (!model_[order].index.empty())
-      select_clusters(order, owned, local, model_[order], data.clusters[order]);
+      select_clusters(order, data.owned, local_index_, model_[order], data.clusters[order]);
+  for (int id : data.ids)
+    local_index_[id] = -1;
   CHECK(gpuStreamSynchronize(nullptr));
 }
 
-void FCP::compute_partitions(MultiGPU& devices, Box& box)
+void FCP::compute_partitions(MultiGPU& devices, Box& box, bool rebuilt)
 {
   const int count = devices.number_of_partitions();
   partitions_.resize(count);
-  for (int p = 0; p < count; ++p) {
-    auto& part = devices.partition(p);
-    auto& atom = part.atom;
-    if (!atom.number_of_atoms)
-      continue;
-    gpu_detail::Device_Guard guard(part.device_id);
-    auto& data = partitions_[p];
-    prepare_partition(data, atom.number_of_atoms, part.local_id);
-    compute_raw(data, part.force_domain(box));
-  }
-  double3 sum{};
+  partial_forces_.resize(count);
   for (int p = 0; p < count; ++p) {
     auto& part = devices.partition(p);
     if (!part.atom.number_of_atoms)
       continue;
     gpu_detail::Device_Guard guard(part.device_id);
-    double partial[3];
-    partitions_[p].total_force.copy_to_host_async(partial, part.stream.get());
-    part.stream.synchronize();
-    sum.x += partial[0];
-    sum.y += partial[1];
-    sum.z += partial[2];
+    auto& data = partitions_[p];
+    if (rebuilt && devices.update_topology(p, data.owned, data.ids))
+      prepare_partition(data);
+    if (!partial_forces_[p].size())
+      partial_forces_[p].resize(3);
+    compute_raw(data, part.force_domain(box), partial_forces_[p].data());
   }
+  double totals[3];
+  devices.reduce_sum(partial_forces_.data(), totals, 3);
+  const double3 sum = {totals[0], totals[1], totals[2]};
   for (int p = 0; p < count; ++p) {
     auto& part = devices.partition(p);
     if (!part.atom.number_of_atoms)

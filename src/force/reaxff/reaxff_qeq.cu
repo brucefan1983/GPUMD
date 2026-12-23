@@ -492,6 +492,7 @@ void ReaxFFEngine<real>::solve_qeq(
   const int partitions = devices ? devices->number_of_partitions() : 1;
   const int atoms_per_block = QEQ_BLOCK_SIZE / QEQ_SPMV_LANES;
   const auto& ctrl = engines[0]->d_params_.ctrl;
+  auto& history = engines[0]->qeq_history_;
   int owned[MultiGPU::max_partitions];
   int grid[MultiGPU::max_partitions];
   int spmv_grid[MultiGPU::max_partitions];
@@ -534,8 +535,8 @@ void ReaxFFEngine<real>::solve_qeq(
       local_position.data(),
       local_position.data() + stride,
       local_position.data() + 2 * stride,
-      e.qeq_s_hist_.data(),
-      e.qeq_t_hist_.data(),
+      history.data(k),
+      history.data(k) + size_t(N) * QEQ_HIST_LEN,
       e.qeq_H_nn_.data(),
       e.qeq_H_nbr_.data(),
       e.qeq_H_val_.data(),
@@ -703,10 +704,14 @@ void ReaxFFEngine<real>::solve_qeq(
   for (int k = 0; k < partitions; ++k) {
     if (!owned[k])
       continue;
-    auto& e = *engines[k];
     gpu_detail::Device_Guard guard(scalars[k]->device_id(), devices != nullptr);
     gpu_qeq_push_hist_and_sum<real><<<grid[k], QEQ_BLOCK_SIZE>>>(
-      owned[k], s[k], t[k], e.qeq_s_hist_.data(), e.qeq_t_hist_.data(), scalars[k]->data());
+      owned[k],
+      s[k],
+      t[k],
+      history.data(k),
+      history.data(k) + size_t(owned[k]) * QEQ_HIST_LEN,
+      scalars[k]->data());
     GPU_CHECK_KERNEL
   }
 

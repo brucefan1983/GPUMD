@@ -45,8 +45,7 @@ private:
   float alpha_ = 0.0f;
   struct Workspace {
     void upload(const MolecularInput& input, const MolecularInput& local);
-    void
-    update(const MolecularInput& input, int owned, GPU_Vector<int>& ids, std::vector<int>& index);
+    void update(const MolecularInput& input, std::vector<int>& index);
     void compute_pairs(
       const Force_Domain& domain,
       const Molecular& model,

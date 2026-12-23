@@ -30,7 +30,6 @@ struct FCP_Clusters {
 struct FCP_Data {
   FCP_Clusters<GPU_Vector<int>, GPU_Vector<float>> clusters[7];
   GPU_Vector<float> u, r0, pfv;
-  GPU_Vector<double> total_force;
   std::vector<int> ids;
   int owned = 0;
 };
@@ -41,7 +40,7 @@ public:
   FCP(FILE* fid, const int num_types, const int N, const Box& box, bool distributed = false);
   virtual ~FCP(void);
   double partition_cutoff() const override;
-  void compute_partitions(MultiGPU& devices, Box& box);
+  void compute_partitions(MultiGPU& devices, Box& box, bool rebuilt);
   void compute(const Force_Input& input) override;
 
 protected:
@@ -50,9 +49,13 @@ protected:
   FCP_Clusters<std::vector<int>, std::vector<float>> model_[7];
   std::vector<float> r0_;
   std::vector<FCP_Data> partitions_;
+  GPU_Vector<double> total_force_;
+  std::vector<GPU_Vector<double>> partial_forces_;
+  std::vector<int> local_index_;
+  std::vector<float> local_r0_;
   void finish_order(int order);
-  void prepare_partition(FCP_Data& data, int owned, GPU_Vector<int>& ids);
-  void compute_raw(FCP_Data& data, const Force_Domain& domain);
+  void prepare_partition(FCP_Data& data);
+  void compute_raw(FCP_Data& data, const Force_Domain& domain, double* total_force);
   void read_r0(const int N, std::vector<float>& r0);
   void read_fc2(const int N, const Box& box, const std::vector<float>& r0);
   void read_fc3(const int N, const Box& box, const std::vector<float>& r0);

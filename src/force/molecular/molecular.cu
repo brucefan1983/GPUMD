@@ -175,15 +175,9 @@ static void local_terms(
   }
 }
 
-void Molecular::Workspace::update(
-  const MolecularInput& input, int owned, GPU_Vector<int>& ids, std::vector<int>& index)
+void Molecular::Workspace::update(const MolecularInput& input, std::vector<int>& index)
 {
-  std::vector<int> current(ids.size());
-  ids.copy_to_host(current.data());
-  if (owned == owned_ && current == ids_)
-    return;
-  owned_ = owned;
-  ids_.swap(current);
+  const int owned = owned_;
   MolecularInput local;
   for (size_t i = 0; i < ids_.size(); ++i) {
     int id = ids_[i];
@@ -253,6 +247,7 @@ void Molecular::Workspace::update(
   for (int id : ids_)
     index[id] = -1;
   upload(input, local);
+  CHECK(gpuStreamSynchronize(nullptr));
 }
 
 namespace
@@ -1090,10 +1085,9 @@ void Molecular::compute_partitions(MultiGPU& devices, Box& box, bool rebuilt, bo
       continue;
     gpu_detail::Device_Guard guard(part.device_id);
     auto& work = work_[p];
-    if (rebuilt)
-      work.update(*input_, n, part.local_id, index_);
-    auto domain = part.force_domain(box);
-    domain.stream = nullptr;
+    if (rebuilt && devices.update_topology(p, work.owned_, work.ids_))
+      work.update(*input_, index_);
+    const auto domain = part.force_domain(box);
     const auto candidates =
       use_neighbors ? candidate_list(part.neighbor_manager, part.num_centers) : Candidate_List{};
     work.compute_pairs(domain, *this, part.local_id.data(), candidates);

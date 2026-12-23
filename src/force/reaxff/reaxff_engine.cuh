@@ -22,12 +22,12 @@ Major contributors:
 
 #include "force/neighbor.cuh"
 #include "model/box.cuh"
+#include "multigpu/atom_state.cuh"
 #include "reaxff_ffield.cuh"
 #include "reaxff_gpu_utils.cuh"
 #include "reaxff_types.cuh"
 #include "utilities/gpu_vector.cuh"
 
-class MultiGPU;
 struct Force_Input;
 
 namespace reaxff
@@ -55,7 +55,6 @@ private:
   friend struct ReaxFFExchange;
   GPU_Vector<unsigned char> owner_buffer_;
   GPU_Vector<unsigned char> ghost_buffer_;
-  std::vector<int> history_ids_;
   double rc_ = 10.0;
   int num_atoms_ = 0;
   bool has_torsions_ = true;
@@ -96,8 +95,8 @@ private:
   GPU_Vector<real> qeq_H_diag_inv_;
   GPU_Vector<real> qeq_s_;
   GPU_Vector<real> qeq_t_;
-  GPU_Vector<real> qeq_s_hist_;
-  GPU_Vector<real> qeq_t_hist_;
+  Atom_State<real, true> qeq_history_;
+  size_t history_generation_ = size_t(-1);
   GPU_Vector<real> qeq_r_s_;
   GPU_Vector<real> qeq_r_t_;
   GPU_Vector<real> qeq_d_s_;
@@ -112,7 +111,7 @@ private:
   void upload_parameters();
   void clear_properties();
   void initialize_buffers(int num_atoms, bool distributed = false);
-  static void migrate_history(MultiGPU& devices, ReaxFFEngine<real>** engines);
+  void migrate_history(MultiGPU& devices);
   static void compute_partition_bonds(MultiGPU& devices, Box& box, ReaxFFEngine<real>** engines);
 
   static void solve_qeq(

@@ -215,9 +215,10 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
     for (size_t i = 0; i < partitioned_neps_.size(); ++i)
       partitioned_neps_[i].compute({multigpu, box, static_cast<float>(temperature_), i == 0});
   } else if (domain_potentials_.empty()) {
-    multigpu.synchronize();
+    if (reaxff_ || rebuilt)
+      multigpu.synchronize();
     if (fcp_)
-      fcp_->compute_partitions(multigpu, box);
+      fcp_->compute_partitions(multigpu, box, rebuilt);
     else if (molecular_)
       molecular_->compute_partitions(multigpu, box, rebuilt, use_neighbors);
     else if (reaxff_)

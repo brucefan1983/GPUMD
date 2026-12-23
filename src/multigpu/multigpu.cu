@@ -332,6 +332,14 @@ static void ensure_capacity(GPU_Vector<T>& buffer, size_t n)
   }
 }
 
+static __device__ int atom_bin(const double* h, const double* r, int n, int bins)
+{
+  const double s = h[0] * r[0] + h[1] * r[n] + h[2] * r[2 * n];
+  if (!isfinite(s))
+    gpuTrap();
+  return get_bin(s, bins);
+}
+
 static __global__ void classify_atoms(
   int n,
   const double* position,
@@ -347,11 +355,7 @@ static __global__ void classify_atoms(
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < n) {
     const double* h = box.cpu_h + 9 + 3 * direction;
-    const double s = h[0] * position[i] + h[1] * position[n + i] + h[2] * position[2 * n + i];
-    if (!isfinite(s)) {
-      gpuTrap();
-    }
-    const int bin = get_bin(s, bins);
+    const int bin = atom_bin(h, position + i, n, bins);
     int k = -1;
     if (ghosts) {
       const int left = bin - static_cast<long long>(p) * bins / partitions;
@@ -915,6 +919,29 @@ static void resize_local(MultiGPU::Partition& part, bool need_ids)
     part.local_id.resize_reuse(ids);
 }
 
+static __global__ void check_bins_and_pack(
+  int n,
+  Box box,
+  int direction,
+  int bins,
+  const double* position,
+  const double* previous,
+  int stride,
+  const int* send_index,
+  const double* spin,
+  double* values,
+  int* changed)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= n)
+    return;
+  const double* h = box.cpu_h + 9 + 3 * direction;
+  if (atom_bin(h, position + i, n, bins) != atom_bin(h, previous + i, stride, bins))
+    atomicExch(changed, 1);
+  if (send_index && send_index[i] >= 0)
+    pack_ghost_values(n, i, send_index[i], position, spin, values);
+}
+
 static __global__ void check_displacement_and_pack(
   int n,
   Box box,
@@ -952,6 +979,8 @@ bool MultiGPU::needs_rebuild(const Box& box, double cutoff)
     box.pbc_y != box_at_build_.pbc_y || box.pbc_z != box_at_build_.pbc_z)
     return true;
   const bool deformed = !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h);
+  if (cutoff == 0.0 && deformed)
+    return true;
   BoxDeformation deformation{};
   double limit =
     deformed
@@ -971,18 +1000,33 @@ bool MultiGPU::needs_rebuild(const Box& box, double cutoff)
       continue;
     gpu_detail::Device_Guard guard(part.device_id);
     const auto stream = part.stream.get();
-    check_displacement_and_pack<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
-      n,
-      box,
-      deformation,
-      deformed,
-      limit * limit,
-      part.atom.position_per_atom.data(),
-      data.reference.data(),
-      data.starts[4] ? data.bucket.data() : nullptr,
-      part.atom.spin_per_atom.data(),
-      data.send_values.data(),
-      data.changed.data());
+    if (cutoff == 0.0) {
+      check_bins_and_pack<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+        n,
+        box,
+        partition_direction_,
+        number_of_bins_,
+        part.atom.position_per_atom.data(),
+        part.local_position.data(),
+        part.num_local,
+        data.starts[4] ? data.bucket.data() : nullptr,
+        part.atom.spin_per_atom.data(),
+        data.send_values.data(),
+        data.changed.data());
+    } else {
+      check_displacement_and_pack<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+        n,
+        box,
+        deformation,
+        deformed,
+        limit * limit,
+        part.atom.position_per_atom.data(),
+        data.reference.data(),
+        data.starts[4] ? data.bucket.data() : nullptr,
+        part.atom.spin_per_atom.data(),
+        data.send_values.data(),
+        data.changed.data());
+    }
     GPU_CHECK_KERNEL
     data.changed.copy_to_host_async(changed_.data() + p, stream);
   }
@@ -1012,20 +1056,41 @@ void MultiGPU::wait_for_ghost_reads()
   }
 }
 
+bool MultiGPU::update_topology(int p, int& owned, std::vector<int>& ids)
+{
+  auto& part = partitions_[p];
+  const int n = part.atom.number_of_atoms;
+  const size_t count = part.num_local;
+  if (part.cpu_global_id.size() != size_t(n) || count < size_t(n) || part.local_id.size() != count)
+    PRINT_INPUT_ERROR("Invalid partition topology indices.");
+  topology_ghosts_.resize(count - n);
+  if (!topology_ghosts_.empty())
+    part.local_id.copy_to_host(topology_ghosts_.data(), topology_ghosts_.size(), n);
+  if (
+    owned == n && ids.size() == count &&
+    std::equal(part.cpu_global_id.begin(), part.cpu_global_id.end(), ids.begin()) &&
+    std::equal(topology_ghosts_.begin(), topology_ghosts_.end(), ids.begin() + n))
+    return false;
+  owned = n;
+  ids = part.cpu_global_id;
+  ids.insert(ids.end(), topology_ghosts_.begin(), topology_ghosts_.end());
+  return true;
+}
+
 bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool all_local_rows)
 {
-  const bool reuse = cutoff > 0.0;
+  const bool use_neighbors = cutoff > 0.0;
   const int count = number_of_partitions_;
-  const bool rebuild = !reuse || needs_rebuild(box, cutoff);
+  const bool rebuild = needs_rebuild(box, cutoff);
   const GhostLayout layout{atom_->has_spin ? 6u : 3u, rebuild ? (need_ids ? 2u : 1u) : 0u};
   if (rebuild) {
     migrate(box);
     if (count > 1)
       classify(box, true);
-    partitions_valid_ = reuse;
+    partitions_valid_ = true;
     cutoff_at_build_ = cutoff;
     box_at_build_ = box;
-    if (reuse && !changed_.size())
+    if (!changed_.size())
       changed_.resize(count);
   }
   if (rebuild && count > 1) {
@@ -1130,15 +1195,17 @@ bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool al
       part.ghost_ready.record(part.communication);
     }
     assemble(part, data, layout, 0, rebuild ? part.num_local : n, stream);
-    if (rebuild && reuse && n) {
-      data.reference.resize_reuse(part.atom.position_per_atom.size());
-      data.reference.copy_from_device_async(part.atom.position_per_atom.data(), stream);
+    if (rebuild && n) {
+      if (use_neighbors) {
+        data.reference.resize_reuse(part.atom.position_per_atom.size());
+        data.reference.copy_from_device_async(part.atom.position_per_atom.data(), stream);
+      }
       if (!data.changed.size())
         data.changed.resize(1);
       data.changed.fill_async(0, stream);
     }
   }
-  if (rebuild && reuse)
+  if (rebuild && use_neighbors)
     build_neighbors(box, cutoff, need_ids, all_local_rows);
   return rebuild;
 }
