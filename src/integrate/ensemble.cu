@@ -24,7 +24,9 @@ Major contributors:
 #include "ensemble.cuh"
 #include "npt_utilities.cuh"
 #include "utilities/common.cuh"
+#include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/read_file.cuh"
 #include "verlet.cuh"
 #include <cstring>
 #define DIM 3
@@ -32,6 +34,183 @@ Major contributors:
 Ensemble::Ensemble() : energy_transferred{} {}
 
 Ensemble::~Ensemble(void) = default;
+
+void Ensemble::parse_temperature(
+  const std::vector<std::string>& tokens, double& initial, double& final)
+{
+  if (!is_valid_real(tokens[2], &initial)) {
+    PRINT_INPUT_ERROR("Initial temperature should be a number.");
+  }
+  if (initial <= 0.0) {
+    PRINT_INPUT_ERROR("Initial temperature should > 0.");
+  }
+  if (!is_valid_real(tokens[3], &final)) {
+    PRINT_INPUT_ERROR("Final temperature should be a number.");
+  }
+  if (final <= 0.0) {
+    PRINT_INPUT_ERROR("Final temperature should > 0.");
+  }
+  temperature = initial;
+  if (!is_valid_real(tokens[4], &temperature_coupling)) {
+    PRINT_INPUT_ERROR("Temperature coupling should be a number.");
+  }
+  if (temperature_coupling < 1.0) {
+    if (type == EnsembleType::NPT_BER || type == EnsembleType::NVT_BER) {
+      PRINT_INPUT_ERROR(
+        "Temperature coupling should >= 1. \n(We have changed the convention for this "
+        "input starting from GPUMD-V3.0; See the manual for details.)");
+    }
+    PRINT_INPUT_ERROR("Temperature coupling should >= 1.");
+  }
+}
+
+void Ensemble::parse_heat_temperature(const std::vector<std::string>& tokens)
+{
+  if (!is_valid_real(tokens[2], &temperature)) {
+    PRINT_INPUT_ERROR("Temperature should be a number.");
+  }
+  if (temperature <= 0.0) {
+    PRINT_INPUT_ERROR("Temperature should > 0.");
+  }
+  if (!is_valid_real(tokens[3], &temperature_coupling)) {
+    PRINT_INPUT_ERROR("Temperature coupling should be a number.");
+  }
+  if (temperature_coupling < 1.0) {
+    PRINT_INPUT_ERROR("Temperature coupling should >= 1.");
+  }
+
+  if (type != EnsembleType::HEAT_NHC_POWER) {
+    if (!is_valid_real(tokens[4], &delta_temperature)) {
+      PRINT_INPUT_ERROR("Temperature difference should be a number.");
+    }
+    if (delta_temperature >= temperature || delta_temperature <= -temperature) {
+      PRINT_INPUT_ERROR("|Temperature difference| is too large.");
+    }
+  } else {
+    if (!is_valid_real(tokens[4], &delta_temperature)) {
+      PRINT_INPUT_ERROR("Heating power should be a number.");
+    }
+    if (delta_temperature <= 0.0) {
+      PRINT_INPUT_ERROR("Heating power should > 0.");
+    }
+  }
+}
+
+void Ensemble::parse_heat_groups(
+  const std::vector<std::string>& tokens, const std::vector<Group>& group)
+{
+  if (!is_valid_int(tokens[5], &source)) {
+    PRINT_INPUT_ERROR("Group ID for heat source should be an integer.");
+  }
+  if (!is_valid_int(tokens[6], &sink)) {
+    PRINT_INPUT_ERROR("Group ID for heat sink should be an integer.");
+  }
+  if (group.size() < 1) {
+    PRINT_INPUT_ERROR("Cannot heat/cold without grouping method.");
+  }
+  if (source == sink) {
+    PRINT_INPUT_ERROR("Source and sink cannot be the same group.");
+  }
+  if (source < 0) {
+    PRINT_INPUT_ERROR("Group ID for heat source should >= 0.");
+  }
+  if (source >= group[0].number) {
+    PRINT_INPUT_ERROR("Group ID for heat source should < #groups.");
+  }
+  if (sink < 0) {
+    PRINT_INPUT_ERROR("Group ID for heat sink should >= 0.");
+  }
+  if (sink >= group[0].number) {
+    PRINT_INPUT_ERROR("Group ID for heat sink should < #groups.");
+  }
+}
+
+void Ensemble::parse_pressure(const std::vector<std::string>& tokens, const Box& box, double final)
+{
+  const int count = (tokens.size() - 6) / 2;
+  num_target_pressure_components = count;
+  double elastic_modulus[6];
+  for (int i = 0; i < count; ++i) {
+    if (!is_valid_real(tokens[5 + i], &target_pressure[i])) {
+      PRINT_INPUT_ERROR("Pressure should be a number.");
+    }
+  }
+  for (int i = 0; i < count; ++i) {
+    if (!is_valid_real(tokens[5 + count + i], &elastic_modulus[i])) {
+      PRINT_INPUT_ERROR("elastic modulus should be a number.");
+    }
+    if (elastic_modulus[i] <= 0.0) {
+      PRINT_INPUT_ERROR("elastic modulus should > 0.");
+    }
+  }
+  const bool triclinic = box.cpu_h[1] != 0 || box.cpu_h[2] != 0 || box.cpu_h[3] != 0 ||
+                         box.cpu_h[5] != 0 || box.cpu_h[6] != 0 || box.cpu_h[7] != 0;
+  if (count == 1 && triclinic) {
+    PRINT_INPUT_ERROR("Cannot use triclinic box with only 1 target pressure component.");
+  }
+  if (count == 3 && triclinic) {
+    PRINT_INPUT_ERROR("Cannot use triclinic box with only 3 target pressure components.");
+  }
+  if (!box.pbc_x || !box.pbc_y || !box.pbc_z) {
+    if (count == 1) {
+      PRINT_INPUT_ERROR(
+        "Cannot use isotropic pressure with non-periodic boundary in any direction.");
+    }
+    if (count == 6) {
+      PRINT_INPUT_ERROR(
+        "Cannot use 6 pressure components with non-periodic boundary in any direction.");
+    }
+  }
+  double tau_pressure;
+  if (!is_valid_real(tokens.back(), &tau_pressure)) {
+    PRINT_INPUT_ERROR("Pressure coupling should be a number.");
+  }
+  if (tau_pressure < 1.0) {
+    if (type == EnsembleType::NPT_BER) {
+      PRINT_INPUT_ERROR("Pressure coupling should >= 1. \n(We have changed the convention for this "
+                        "input starting from GPUMD-V3.0; See the manual for details.)");
+    }
+    PRINT_INPUT_ERROR("Pressure coupling should >= 1.");
+  }
+  if (type == EnsembleType::NPT_SCR) {
+    printf("Use NPT ensemble for this run.\n");
+    printf("    choose the SCR method.\n");
+    printf("    initial temperature is %g K.\n", temperature);
+    printf("    final temperature is %g K.\n", final);
+    printf("    tau_T is %g time_step.\n", temperature_coupling);
+  } else if (temperature_coupling <= 100000) {
+    printf("Use NPT ensemble for this run.\n");
+    printf("    choose the Berendsen method.\n");
+    printf("    initial temperature is %g K.\n", temperature);
+    printf("    final temperature is %g K.\n", final);
+    printf("    tau_T is %g time_step\n", temperature_coupling);
+  } else {
+    printf("Use NPH ensemble for this run.\n");
+    printf("    choose the Berendsen method.\n");
+    printf("    initial temperature is %g K but will not be used.\n", temperature);
+    printf("    final temperature is %g K but will not be used.\n", final);
+    printf("    tau_T is %g time_step but will not be used.\n", temperature_coupling);
+  }
+  if (count == 1) {
+    printf("    isotropic pressure is %g GPa.\n", target_pressure[0]);
+    printf("    bulk modulus is %g GPa.\n", elastic_modulus[0]);
+  } else {
+    const char* names[] = {"xx", "yy", "zz", "yz", "xz", "xy"};
+    for (int i = 0; i < count; ++i)
+      printf("    pressure_%s is %g GPa.\n", names[i], target_pressure[i]);
+    for (int i = 0; i < count; ++i)
+      printf("    modulus_%s is %g GPa.\n", names[i], elastic_modulus[i]);
+  }
+  printf("    tau_p is %g time_step.\n", tau_pressure);
+  for (int i = 0; i < count; ++i) {
+    pressure_coupling[i] = 1.0 / (tau_pressure * 3.0 * elastic_modulus[i]);
+    if (elastic_modulus[i] > 2.0e3) {
+      pressure_coupling[i] = 0.0;
+    }
+    target_pressure[i] /= PRESSURE_UNIT_CONVERSION;
+    pressure_coupling[i] *= PRESSURE_UNIT_CONVERSION;
+  }
+}
 
 void Ensemble::initialize_group_kinetic_energy_workspace(const int number_of_groups)
 {

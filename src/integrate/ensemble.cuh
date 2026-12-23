@@ -21,6 +21,7 @@
 #include "thermo.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <algorithm>
+#include <string>
 #include <vector>
 
 #define NOSE_HOOVER_CHAIN_LENGTH 4
@@ -174,6 +175,11 @@ public:
   std::vector<double> energy_transferred_n; // energy transferred from system to multiple heat baths
 
 protected:
+  void parse_temperature(const std::vector<std::string>& tokens, double& initial, double& final);
+  void parse_heat_temperature(const std::vector<std::string>& tokens);
+  void parse_heat_groups(const std::vector<std::string>& tokens, const std::vector<Group>& group);
+  void parse_pressure(const std::vector<std::string>& tokens, const Box& box, double final);
+
   // Reusable workspaces for local heat baths. The kinetic-energy arrays
   // contain twice the physical kinetic energy.
   std::vector<double> group_kinetic_energy_cpu_;

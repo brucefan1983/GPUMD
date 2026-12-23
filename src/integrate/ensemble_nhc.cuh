@@ -82,7 +82,6 @@ protected:
 
 private:
   void parse(const std::vector<std::string>& tokens, const std::vector<Group>& group);
-  void parse_heat_groups(const std::vector<std::string>& tokens, const std::vector<Group>& group);
 
   double temperature1_ = 0.0;
   double temperature2_ = 0.0;
