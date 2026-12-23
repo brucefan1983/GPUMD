@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "force/pppm.cuh"
+#include "pppm.cuh"
 
 class PPPM_VDW
 {

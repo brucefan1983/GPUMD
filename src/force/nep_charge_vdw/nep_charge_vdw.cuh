@@ -14,12 +14,12 @@
 */
 
 #pragma once
-#include "force/ewald.cuh"
+#include "force/long_range/ewald.cuh"
+#include "force/long_range/nep_slab.cuh"
+#include "force/long_range/pppm_vdw.cuh"
 #include "force/nep/nep_neighbor.cuh"
 #include "force/nep_charge/data.cuh"
-#include "force/nep_slab.cuh"
 #include "force/potential.cuh"
-#include "pppm.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
 

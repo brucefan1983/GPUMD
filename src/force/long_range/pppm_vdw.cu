@@ -20,8 +20,8 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "force/pppm_kernels.cuh"
-#include "pppm.cuh"
+#include "pppm_kernels.cuh"
+#include "pppm_vdw.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"

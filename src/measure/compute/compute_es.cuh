@@ -14,8 +14,8 @@
 */
 
 #pragma once
-#include "force/ewald.cuh"
-#include "force/pppm.cuh"
+#include "force/long_range/ewald.cuh"
+#include "force/long_range/pppm.cuh"
 #include "measure/action.cuh"
 #include "utilities/gpu_vector.cuh"
 

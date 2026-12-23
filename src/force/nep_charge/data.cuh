@@ -20,9 +20,9 @@ Major contributors:
 
 #pragma once
 
-#include "force/ewald.cuh"
+#include "force/long_range/ewald.cuh"
+#include "force/long_range/nep_slab.cuh"
 #include "force/nep/nep_neighbor.cuh"
-#include "force/nep_slab.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_vector.cuh"

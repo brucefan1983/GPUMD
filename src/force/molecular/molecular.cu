@@ -20,8 +20,8 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "force/long_range/pppm.cuh"
 #include "force/neighbor.cuh"
-#include "force/pppm.cuh"
 #include "input.cuh"
 #include "model/atom.cuh"
 #include "molecular.cuh"
