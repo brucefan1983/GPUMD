@@ -581,7 +581,7 @@ void AngularRDF::end_of_step(
     return;
 
   // if step is not a multiple of num_interval_, return directly
-  if ((step + 1) % num_interval_ != 0) {
+  if (!is_sampling_step(step, num_interval_)) {
     return;
   }
 
@@ -607,7 +607,7 @@ void AngularRDF::end_of_step(
       if (!domain.atom.number_of_atoms)
         continue;
       auto& part = sample_->structure(*multigpu_, atom, box, r_cut_, domain.index);
-      GPU_Vector<double> histogram(rdf_.size(), 0.0);
+      auto& histogram = part.prepare_histogram(rdf_.size());
       accumulate(
         box,
         part.cells,
@@ -616,7 +616,7 @@ void AngularRDF::end_of_step(
         part.owned.size(),
         part.centers.data(),
         histogram);
-      add_structure_counts(histogram, rdf_);
+      add_structure_counts(histogram, rdf_, &part.host);
     }
   } else {
     accumulate(
@@ -684,7 +684,6 @@ void AngularRDF::post_run(const int, const double, Integrate& integrate, Atom&, 
 
   if (!multigpu_) {
     rdf_g_.copy_to_host(rdf_.data());
-    CHECK(gpuDeviceSynchronize());
   }
   const int rows = multigpu_ ? 1 : rdf_N_;
   std::vector<double> rdf_average(rdf_atom_count_ * rdf_r_bins_ * rdf_theta_bins_, 0.0);

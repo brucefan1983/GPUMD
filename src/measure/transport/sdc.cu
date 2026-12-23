@@ -78,7 +78,7 @@ void SDC::end_of_step(
 {
   if (!compute_)
     return;
-  if ((step + 1) % sample_interval_ != 0)
+  if (!is_sampling_step(step, sample_interval_))
     return;
 
   const int sample_step = step / sample_interval_;

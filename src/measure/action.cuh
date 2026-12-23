@@ -33,12 +33,31 @@ protected:
   MultiGPU* multigpu_ = nullptr;
   bool sync_after_post_force_ = true;
   bool sync_after_end_of_step_ = true;
+  int thermo_interval_ = 1;
+  int unwrapped_interval_ = 0;
+
+  bool is_sampling_step(int step, int interval)
+  {
+    sync_after_end_of_step_ = (step + 1) % interval == 0;
+    return sync_after_end_of_step_;
+  }
+
+  void request_unwrapped_position(Atom& atom, int interval)
+  {
+    atom.enable_unwrapped_position();
+    unwrapped_interval_ = interval;
+  }
 
 public:
   void bind(MultiGPU& multigpu, Measure_Sample& sample)
   {
     sample_ = &sample;
     multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
+  }
+  int thermo_interval() const { return thermo_interval_; }
+  bool needs_unwrapped_position(int step) const
+  {
+    return unwrapped_interval_ > 0 && (step + 1) % unwrapped_interval_ == 0;
   }
   bool sync_after_post_force() const { return sync_after_post_force_; }
   bool sync_after_end_of_step() const { return sync_after_end_of_step_; }

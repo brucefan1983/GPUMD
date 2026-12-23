@@ -126,7 +126,7 @@ void Compute_dpdt::end_of_step(
   GPU_Vector<double>&,
   Force& force)
 {
-  if ((step + 1) % sample_interval != 0)
+  if (!is_sampling_step(step, sample_interval))
     return;
 
   cpu_dpdt_total_.assign(3, 0.0f);

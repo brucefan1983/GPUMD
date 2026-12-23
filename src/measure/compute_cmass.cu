@@ -78,7 +78,7 @@ ComputeCmass::ComputeCmass(
       PRINT_INPUT_ERROR("compute_cmass group must contain at least one atom.\n");
     }
   }
-  atom.enable_unwrapped_position();
+  request_unwrapped_position(atom, sample_interval_);
 }
 
 void ComputeCmass::pre_run(
@@ -147,7 +147,7 @@ void ComputeCmass::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if ((step + 1) % sample_interval_ != 0) {
+  if (!is_sampling_step(step, sample_interval_)) {
     return;
   }
 

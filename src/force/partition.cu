@@ -118,7 +118,7 @@ void Force::initialize_partitions(const Box& box)
   multigpu_->initialize(box, rc);
 }
 
-void Force::compute_on_partition_streams(Box& box)
+void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
 {
   auto& multigpu = *multigpu_;
   multigpu.check_box(box);
@@ -192,5 +192,8 @@ void Force::compute_on_partition_streams(Box& box)
           local.stream);
     }
   }
-  multigpu.synchronize();
+  if (stream_verlet && !rebuilt && (is_short_range_nep_ || !domain_potentials_.empty()))
+    multigpu.wait_for_ghost_reads();
+  else
+    multigpu.synchronize();
 }

@@ -34,6 +34,7 @@ Dump_Thermo::Dump_Thermo(const std::vector<std::string>& tokens)
 {
   parse(tokens);
   action_name = "dump_thermo";
+  thermo_interval_ = dump_interval_;
   sync_after_end_of_step_ = false;
 }
 

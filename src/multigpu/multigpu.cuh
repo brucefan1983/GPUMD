@@ -101,7 +101,9 @@ public:
     double volume,
     GPU_Vector<double>& thermo,
     const GPU_Vector<double>* virial = nullptr,
-    const GPU_Vector<double>* potential = nullptr);
+    const GPU_Vector<double>* potential = nullptr,
+    double* host = nullptr,
+    int count = 8);
   void prepare_images();
   void update_unwrapped_position(const Box& box);
   template <typename T>
@@ -145,6 +147,7 @@ public:
   prepare_auxiliary(Box& box, double cutoff, double radius = 0.0, bool exchange_fields = false);
   void exchange_inner(float* const* field, const Auxiliary_Force* output);
   const std::vector<Group>& groups() const { return *group_; }
+  void wait_for_ghost_reads();
   void synchronize();
 
   int number_of_partitions() const { return number_of_partitions_; }
@@ -272,8 +275,8 @@ private:
   bool can_reuse_neighbors(const Box& box, double cutoff, double radius);
   bool needs_staging(int from, int to) const;
   void stage_ghosts(size_t width);
-  void
-  transfer(int from, int to, const void* src, void* dst, size_t bytes, const GPU_Stream& stream);
+  void transfer_to_current(
+    int from, int to, const void* src, void* dst, size_t bytes, const GPU_Stream& stream);
   bool needs_rebuild(const Box& box, double cutoff);
   void migrate(Box& box);
   void classify(const Box& box, bool ghosts);

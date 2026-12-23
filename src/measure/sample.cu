@@ -95,7 +95,23 @@ void Structure_Cells::neighbors(
   GPU_Vector<int>& NN,
   GPU_Vector<int>& NL)
 {
-  find_neighbor(n, cutoff, box, position, scan, counts, offsets, contents, NN, NL);
+  if (!status.size())
+    status.resize(1);
+  find_neighbor(
+    n,
+    cutoff,
+    box,
+    position,
+    scan,
+    counts,
+    offsets,
+    contents,
+    NN,
+    NL,
+    status.data(),
+    false,
+    nullptr,
+    false);
 }
 
 void Measure_Sample::prepare_cells(int n)

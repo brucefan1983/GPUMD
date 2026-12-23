@@ -1,5 +1,6 @@
 #include "multigpu.cuh"
 #include "utilities/common.cuh"
+#include <algorithm>
 
 void MultiGPU::reduce_sum(const GPU_Vector<double>* partial, double* totals, size_t width)
 {
@@ -34,8 +35,12 @@ void MultiGPU::find_thermo(
   double volume,
   GPU_Vector<double>& thermo,
   const GPU_Vector<double>* virial,
-  const GPU_Vector<double>* potential)
+  const GPU_Vector<double>* potential,
+  double* host,
+  int count)
 {
+  if (host && (count < 1 || count > 8))
+    PRINT_INPUT_ERROR("Invalid number of thermodynamic properties.");
   for (int p = 0; p < number_of_partitions_; ++p) {
     auto& part = partitions_[p];
     auto& atom = local_atom(p);
@@ -54,8 +59,11 @@ void MultiGPU::find_thermo(
     if (distributed())
       part.thermo.copy_to_host_async(host_thermo_.data() + 8 * p, 8, stream(p));
   }
-  if (!distributed())
+  if (!distributed()) {
+    if (host)
+      thermo.copy_to_host(host, count);
     return;
+  }
   double total[8] = {};
   for (int p = 0; p < number_of_partitions_; ++p) {
     auto& part = partitions_[p];
@@ -65,6 +73,8 @@ void MultiGPU::find_thermo(
     for (int i = 0; i < 8; ++i)
       total[i] += host_thermo_[8 * p + i];
   }
+  if (host)
+    std::copy_n(total, count, host);
   gpu_detail::Device_Guard guard(0);
   thermo.copy_from_host(total, 8);
   CHECK(gpuStreamSynchronize(nullptr));

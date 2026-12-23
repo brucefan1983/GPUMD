@@ -205,51 +205,52 @@ void ADF::pre_run(
     return;
   }
   num_atoms_ = atom.number_of_atoms;
-  adf_.assign(global_ ? adf_bins_ : adf_bins_ * num_triples_, 0);
+  normalization_.resize(global_ ? 1 : num_triples_);
+  adf_.assign(normalization_.size() * adf_bins_, 0);
+  work_.resize(multigpu_ ? multigpu_->number_of_partitions() : 1);
   if (!multigpu_) {
-    initialize_buffers(num_atoms_);
+    initialize_buffers(work_[0], num_atoms_);
     sample_->prepare_cells(num_atoms_);
   }
   angle_.resize(adf_bins_);
-  double delta_theta = 180.0 / adf_bins_;
-  std::vector<double> r(adf_bins_ + 1);
-  for (int i = 0; i < adf_bins_ + 1; i++) {
-    r[i] = i * delta_theta;
-  }
-  for (int i = 1; i < adf_bins_ + 1; i++) {
-    angle_[i - 1] = (r[i] + r[i - 1]) / 2;
+  const double delta_theta = 180.0 / adf_bins_;
+  for (int i = 0; i < adf_bins_; ++i) {
+    angle_[i] = ((i + 1) * delta_theta + i * delta_theta) / 2;
   }
 
   fid_ = fopen("adf.out", "a");
 };
 
-void ADF::initialize_buffers(int n)
+void ADF::initialize_buffers(Workspace& work, size_t n)
 {
-  if (global_) {
-    adf_gpu_.resize(adf_bins_, 0);
-  } else {
-    adf_gpu_.resize(adf_bins_ * num_triples_, 0);
-    itype_gpu_.resize(num_triples_);
-    itype_gpu_.copy_from_host(itype_cpu_.data());
-    jtype_gpu_.resize(num_triples_);
-    jtype_gpu_.copy_from_host(jtype_cpu_.data());
-    ktype_gpu_.resize(num_triples_);
-    ktype_gpu_.copy_from_host(ktype_cpu_.data());
-    rc_min_j_gpu_.resize(num_triples_);
-    rc_min_j_gpu_.copy_from_host(rc_min_j_cpu_.data());
-    rc_max_j_gpu_.resize(num_triples_);
-    rc_max_j_gpu_.copy_from_host(rc_max_j_cpu_.data());
-    rc_min_k_gpu_.resize(num_triples_);
-    rc_min_k_gpu_.copy_from_host(rc_min_k_cpu_.data());
-    rc_max_k_gpu_.resize(num_triples_);
-    rc_max_k_gpu_.copy_from_host(rc_max_k_cpu_.data());
+  if (!work.histogram.size()) {
+    work.histogram.resize(adf_.size());
+    if (!global_) {
+      work.itype.resize(num_triples_);
+      work.itype.copy_from_host(itype_cpu_.data());
+      work.jtype.resize(num_triples_);
+      work.jtype.copy_from_host(jtype_cpu_.data());
+      work.ktype.resize(num_triples_);
+      work.ktype.copy_from_host(ktype_cpu_.data());
+      work.rc_min_j.resize(num_triples_);
+      work.rc_min_j.copy_from_host(rc_min_j_cpu_.data());
+      work.rc_max_j.resize(num_triples_);
+      work.rc_max_j.copy_from_host(rc_max_j_cpu_.data());
+      work.rc_min_k.resize(num_triples_);
+      work.rc_min_k.copy_from_host(rc_min_k_cpu_.data());
+      work.rc_max_k.resize(num_triples_);
+      work.rc_max_k.copy_from_host(rc_max_k_cpu_.data());
+    }
   }
-
-  NN_.resize(n);
-  NL_.resize(static_cast<size_t>(n) * 200);
+  work.histogram.fill(0);
+  if (work.NN.size() != n) {
+    work.NN.resize_reuse(n);
+    work.NL.resize_reuse(n * 200);
+  }
 }
 
 void ADF::accumulate(
+  Workspace& work,
   Box& box,
   Structure_Cells& cells,
   const GPU_Vector<double>& position,
@@ -260,7 +261,7 @@ void ADF::accumulate(
   const int n = type.size();
   const int BLOCK_SIZE = 64;
   int grid_size = (num_centers - 1) / BLOCK_SIZE + 1;
-  cells.neighbors(n, rc_max_, box, position, NN_, NL_);
+  cells.neighbors(n, rc_max_, box, position, work.NN, work.NL);
 
   if (global_) {
     gpu_find_adf_global<<<grid_size, BLOCK_SIZE>>>(
@@ -268,12 +269,12 @@ void ADF::accumulate(
       num_centers,
       centers,
       box,
-      NN_.data(),
-      NL_.data(),
+      work.NN.data(),
+      work.NL.data(),
       position.data(),
       position.data() + n,
       position.data() + 2 * n,
-      adf_gpu_.data(),
+      work.histogram.data(),
       adf_bins_,
       rc_min_,
       rc_max_);
@@ -284,22 +285,22 @@ void ADF::accumulate(
       num_centers,
       centers,
       box,
-      NN_.data(),
-      NL_.data(),
+      work.NN.data(),
+      work.NL.data(),
       position.data(),
       position.data() + n,
       position.data() + 2 * n,
-      adf_gpu_.data(),
+      work.histogram.data(),
       num_triples_,
       adf_bins_,
       type.data(),
-      itype_gpu_.data(),
-      jtype_gpu_.data(),
-      ktype_gpu_.data(),
-      rc_min_j_gpu_.data(),
-      rc_max_j_gpu_.data(),
-      rc_min_k_gpu_.data(),
-      rc_max_k_gpu_.data());
+      work.itype.data(),
+      work.jtype.data(),
+      work.ktype.data(),
+      work.rc_min_j.data(),
+      work.rc_max_j.data(),
+      work.rc_min_k.data(),
+      work.rc_max_k.data());
     GPU_CHECK_KERNEL
   }
 }
@@ -320,7 +321,7 @@ void ADF::end_of_step(
     return;
   }
 
-  if ((step + 1) % num_interval_ != 0) {
+  if (!is_sampling_step(step, num_interval_)) {
     return;
   }
 
@@ -334,14 +335,16 @@ void ADF::end_of_step(
       if (!domain.atom.number_of_atoms)
         continue;
       auto& part = sample_->structure(*multigpu_, atom, box, rc_max_, domain.index);
-      initialize_buffers(part.id.size());
-      accumulate(box, part.cells, part.position, part.type, part.owned.size(), part.centers.data());
-      add_structure_counts(adf_gpu_, adf_);
+      auto& work = work_[multigpu_->device_id(domain.index)];
+      initialize_buffers(work, part.id.size());
+      accumulate(
+        work, box, part.cells, part.position, part.type, part.owned.size(), part.centers.data());
+      add_structure_counts(work.histogram, adf_, &partial_);
     }
   } else {
-    accumulate(box, sample_->cells(), atom.position_per_atom, atom.type, num_atoms_, nullptr);
-    adf_gpu_.copy_to_host(adf_.data());
-    CHECK(gpuDeviceSynchronize());
+    accumulate(
+      work_[0], box, sample_->cells(), atom.position_per_atom, atom.type, num_atoms_, nullptr);
+    work_[0].histogram.copy_to_host(adf_.data());
   }
 
   const double delta = 180.0 / adf_bins_;
@@ -355,28 +358,17 @@ void ADF::end_of_step(
     fprintf(fid_, "step = %d\n", step);
   }
 
-  for (int i = 0; i < adf_bins_; i++) {
+  for (size_t m = 0; m < normalization_.size(); ++m) {
+    const auto start = adf_.begin() + m * adf_bins_;
+    const auto total = std::accumulate(start, start + adf_bins_, 0ULL);
+    normalization_[m] = total ? total * delta : delta;
+  }
+  for (int i = 0; i < adf_bins_; ++i) {
     fprintf(fid_, "%g ", angle_[i]);
-    if (global_) {
-      const unsigned long long total = std::accumulate(adf_.begin(), adf_.end(), 0ULL);
-      if (total > 0) {
-        fprintf(fid_, "%g\n", adf_[i] / (total * delta * 1.0));
-      } else {
-        fprintf(fid_, "%g\n", adf_[i] / (delta * 1.0));
-      }
-    } else {
-      auto start = adf_.begin();
-      for (int m = 0; m < num_triples_; m++) {
-        const unsigned long long total = std::accumulate(start, start + adf_bins_, 0ULL);
-        if (total > 0) {
-          fprintf(fid_, "%g ", adf_[adf_bins_ * m + i] / (total * delta * 1.0));
-        } else {
-          fprintf(fid_, "%g ", adf_[adf_bins_ * m + i] / (delta * 1.0));
-        }
-        start += adf_bins_;
-      }
-      fprintf(fid_, "\n");
+    for (size_t m = 0; m < normalization_.size(); ++m) {
+      fprintf(fid_, global_ ? "%g" : "%g ", adf_[m * adf_bins_ + i] / normalization_[m]);
     }
+    fprintf(fid_, "\n");
   }
 
   fflush(fid_);

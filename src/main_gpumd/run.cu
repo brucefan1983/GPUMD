@@ -207,11 +207,9 @@ void Run::execute_run_in(const RunInput& run_input)
   print_line_2();
 }
 
-void Run::compute_force(bool partition_streams)
+void Run::compute_force()
 {
-  if (partition_streams)
-    force_.compute_on_partition_streams(box_);
-  else if (is_pimd(integrate_.get_type())) {
+  if (is_pimd(integrate_.get_type())) {
     for (int k = 0; k < integrate_.get_number_of_beads(); ++k) {
       force_.compute(
         atom_.number_of_atoms,
@@ -244,7 +242,7 @@ void Run::perform_a_run(const int number_of_steps)
   }
   force_.initialize_partitions(box_);
   multigpu_.prepare_images();
-  integrate_.bind(multigpu_);
+  integrate_.bind(multigpu_, measure_.thermo_interval());
   measure_.bind(multigpu_);
   std::vector<double>().swap(initial_position_);
   std::vector<double>().swap(initial_velocity_);
@@ -258,6 +256,8 @@ void Run::perform_a_run(const int number_of_steps)
   multigpu_.synchronize();
 
   MultiGPU* multi = multigpu_.distributed() ? &multigpu_ : nullptr;
+  const bool stream_verlet =
+    multi && type == EnsembleType::NVE && !atom_.has_spin && measure_.only_thermo();
   double initial_time_step = time_step_;
 
   const auto time_begin = std::chrono::high_resolution_clock::now();
@@ -289,14 +289,21 @@ void Run::perform_a_run(const int number_of_steps)
     force_.advance_temperature();
 
     measure_.pre_force(number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
-    compute_force(integrate_.compute1_on_partition_streams());
+    if (integrate_.compute1_on_partition_streams())
+      force_.compute_on_partition_streams(box_, stream_verlet);
+    else
+      compute_force();
 
-    multigpu_.update_unwrapped_position(box_);
+    if (!multi || atom_.has_spin || measure_.needs_unwrapped_after_force())
+      multigpu_.update_unwrapped_position(box_);
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
     integrate_.compute2(time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_);
     multigpu_.check_box(box_);
-    multigpu_.update_unwrapped_position(box_);
+    if (
+      !multi || atom_.has_spin ||
+      (atom_.unwrapped_requested && measure_.needs_unwrapped_position(step)))
+      multigpu_.update_unwrapped_position(box_);
 
     measure_.end_of_step(
       number_of_steps, step, global_time_, integrate_, group_, atom_, box_, thermo_, force_);

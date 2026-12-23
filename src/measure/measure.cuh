@@ -33,6 +33,10 @@ class Measure
 {
 public:
   void bind(MultiGPU& multigpu);
+  bool only_thermo() const;
+  int thermo_interval() const;
+  bool needs_unwrapped_after_force() const { return unwrapped_after_force_; }
+  bool needs_unwrapped_position(int step) const;
   bool parse_action(
     const std::vector<std::string>& tokens,
     Integrate& integrate,
@@ -105,6 +109,7 @@ public:
 
 private:
   Measure_Sample sample_;
+  bool unwrapped_after_force_ = false;
   MultiGPU* multigpu_ = nullptr;
   void check_compatibility(
     const bool adaptive_time_step,

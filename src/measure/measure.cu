@@ -309,6 +309,7 @@ bool Measure::parse_action(
   } else if (tokens[0] == "add_spring") {
     std::unique_ptr<Action> action;
     action.reset(new Add_Spring(tokens, group, atom));
+    unwrapped_after_force_ = true;
     actions_.emplace_back(std::move(action));
   } else if (tokens[0] == "add_mfield") {
     std::unique_ptr<Action> action(new Spin_Magnetic_Field(tokens, group));
@@ -524,6 +525,27 @@ void Measure::check_compatibility(
   }
 }
 
+bool Measure::only_thermo() const
+{
+  return actions_.empty() ||
+         (actions_.size() == 1 && actions_.front()->action_name == "dump_thermo");
+}
+
+int Measure::thermo_interval() const
+{
+  if (actions_.empty())
+    return 0;
+  return actions_.size() == 1 ? actions_.front()->thermo_interval() : 1;
+}
+
+bool Measure::needs_unwrapped_position(int step) const
+{
+  for (const auto& action : actions_)
+    if (action->needs_unwrapped_position(step))
+      return true;
+  return false;
+}
+
 void Measure::bind(MultiGPU& multigpu)
 {
   multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
@@ -573,6 +595,7 @@ void Measure::post_run(
       multigpu_->synchronize();
   }
   actions_.clear();
+  unwrapped_after_force_ = false;
   sample_ = Measure_Sample{};
   potential_evaluator_.reset();
 }

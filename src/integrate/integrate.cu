@@ -63,15 +63,15 @@ static bool is_heat_ensemble(const EnsembleType type)
 
 bool Integrate::has_ensemble() const { return ensemble_ != nullptr; }
 
-void Integrate::bind(MultiGPU& multigpu)
+void Integrate::bind(MultiGPU& multigpu, int thermo_interval)
 {
-  ensemble_->bind(multigpu);
   multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
   const bool standard = multigpu_ && !dynamic_cast<Spin_Ensemble*>(ensemble_.get());
-  thermo_ready_ = standard && (type_ == EnsembleType::NVE || type_ == EnsembleType::NVT_LAN ||
-                               type_ == EnsembleType::NVT_BAO);
+  thermo_optional_ = standard && (type_ == EnsembleType::NVE || type_ == EnsembleType::NVT_LAN ||
+                                  type_ == EnsembleType::NVT_BAO);
+  ensemble_->bind(multigpu, thermo_optional_ ? thermo_interval : 1);
   partition_streams_ =
-    thermo_ready_ ||
+    thermo_optional_ ||
     (standard && (type_ == EnsembleType::NVT_BER || type_ == EnsembleType::NPT_BER ||
                   type_ == EnsembleType::NPT_SCR || type_ == EnsembleType::NVT_BDP ||
                   type_ == EnsembleType::NVT_NHC));
@@ -260,7 +260,7 @@ void Integrate::compute2(
     type_ == EnsembleType::WALL_PISTON) {
     ensemble.find_thermo(box.get_volume(), group, atom, thermo);
   }
-  if (multigpu_ && !thermo_ready_)
+  if (multigpu_ && !thermo_optional_)
     multigpu_->synchronize();
 }
 

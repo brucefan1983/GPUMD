@@ -63,7 +63,7 @@ struct BoxDeformation {
   }
 };
 
-int get_neighbor_sort_limit();
+int get_neighbor_sort_limit(int device = -1);
 int grow_neighbor_capacity(int required, int limit);
 void report_neighbor_error(const char* message);
 
@@ -107,7 +107,8 @@ void find_neighbor(
   GPU_Vector<int>& NL,
   int* required_capacity = nullptr,
   bool include_cutoff = false,
-  gpuStream_t stream = nullptr);
+  gpuStream_t stream = nullptr,
+  bool allow_resize = true);
 
 static __device__ void
 get_neighbor_cell_offset_range(const int pbc, const int num_bins, int& begin, int& end)

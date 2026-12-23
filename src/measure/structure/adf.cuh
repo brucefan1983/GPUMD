@@ -65,8 +65,16 @@ public:
   void parse(const std::vector<std::string>& tokens, Box& box, const int number_of_types);
 
 private:
-  void initialize_buffers(int n);
+  struct Workspace {
+    GPU_Vector<unsigned long long> histogram;
+    GPU_Vector<int> itype, jtype, ktype;
+    GPU_Vector<double> rc_min_j, rc_max_j, rc_min_k, rc_max_k;
+    GPU_Vector<int> NN, NL;
+  };
+
+  void initialize_buffers(Workspace& work, size_t n);
   void accumulate(
+    Workspace& work,
     Box& box,
     Structure_Cells& cells,
     const GPU_Vector<double>& position,
@@ -89,14 +97,7 @@ private:
   std::vector<double> rc_min_k_cpu_;
   std::vector<double> rc_max_k_cpu_;
 
-  GPU_Vector<unsigned long long> adf_gpu_;
-  GPU_Vector<int> itype_gpu_;
-  GPU_Vector<int> jtype_gpu_;
-  GPU_Vector<int> ktype_gpu_;
-  GPU_Vector<double> rc_min_j_gpu_;
-  GPU_Vector<double> rc_max_j_gpu_;
-  GPU_Vector<double> rc_min_k_gpu_;
-  GPU_Vector<double> rc_max_k_gpu_;
-  GPU_Vector<int> NN_;
-  GPU_Vector<int> NL_;
+  std::vector<Workspace> work_;
+  std::vector<unsigned long long> partial_;
+  std::vector<double> normalization_;
 };

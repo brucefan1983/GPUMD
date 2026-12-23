@@ -552,8 +552,8 @@ void Ensemble_LAN::compute1(
 
 void Ensemble_LAN::compute2(
   const double time_step,
-  const int,
-  const int,
+  const int step,
+  const int number_of_steps,
   const std::vector<Group>& group,
   Box& box,
   Atom& atom,
@@ -565,7 +565,8 @@ void Ensemble_LAN::compute2(
   if (type == EnsembleType::NVT_LAN) {
     integrate_nvt_lan_half(atom);
 
-    find_thermo(box.get_volume(), group, atom, thermo);
+    if (need_thermo(step, number_of_steps))
+      find_thermo(box.get_volume(), group, atom, thermo);
   } else if (use_region_) {
     integrate_heat_lan_region_half(box, atom);
   } else {

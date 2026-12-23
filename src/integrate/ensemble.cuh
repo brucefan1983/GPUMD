@@ -83,9 +83,10 @@ inline bool is_pimd(const EnsembleType type)
 class Ensemble
 {
 public:
-  void bind(MultiGPU& multigpu)
+  void bind(MultiGPU& multigpu, int thermo_interval = 1)
   {
     multigpu_ = multigpu.number_of_partitions() > 1 ? &multigpu : nullptr;
+    thermo_interval_ = thermo_interval;
   }
 
   Ensemble(void);
@@ -137,7 +138,9 @@ public:
     const double volume,
     const std::vector<Group>& group,
     const Atom& atom,
-    GPU_Vector<double>& thermo);
+    GPU_Vector<double>& thermo,
+    double* host = nullptr,
+    int count = 8);
 
   void find_thermo(
     const double volume,
@@ -179,6 +182,12 @@ public:
 
 protected:
   MultiGPU* multigpu_ = nullptr;
+  int thermo_interval_ = 1;
+  bool need_thermo(int step, int number_of_steps) const
+  {
+    return thermo_interval_ == 1 || step + 1 == number_of_steps ||
+           (thermo_interval_ > 0 && (step + 1) % thermo_interval_ == 0);
+  }
   int partition_count() const { return multigpu_ ? multigpu_->number_of_partitions() : 1; }
 
   void scale_group(int label, double factor);

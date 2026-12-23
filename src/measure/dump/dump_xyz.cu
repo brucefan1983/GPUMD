@@ -48,7 +48,7 @@ Dump_XYZ::Dump_XYZ(
   parse(tokens, groups);
 
   if (use_unwrapped_position_ || quantities_.has_unwrapped_position_) {
-    atom.enable_unwrapped_position();
+    request_unwrapped_position(atom, dump_interval_);
   }
 
   action_name = "dump_xyz";

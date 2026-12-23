@@ -20,7 +20,7 @@
 
 struct Structure_Cells {
   GPU_Exclusive_Scan scan;
-  GPU_Vector<int> counts, offsets, contents;
+  GPU_Vector<int> counts, offsets, contents, status;
   static void checked_grid(Box& box, double cutoff, int num_atoms, int bins[3], const char* name);
   void build(
     int n,
@@ -39,10 +39,19 @@ struct Structure_Cells {
 };
 
 struct Structure_Partition {
-  GPU_Vector<double> position;
+  GPU_Vector<double> position, histogram;
   GPU_Vector<int> type, centers;
   Structure_Cells cells;
-  std::vector<int> id, owned;
+  std::vector<int> id, owned, types;
+  std::vector<double> host;
+
+  GPU_Vector<double>& prepare_histogram(size_t size)
+  {
+    if (histogram.size() != size)
+      histogram.resize_reuse(size);
+    histogram.fill(0.0);
+    return histogram;
+  }
 
   double cutoff = -1;
   void prepare(const Structure_Sample& sample, const Atom& atom, int p, double radius)
@@ -64,27 +73,35 @@ struct Structure_Partition {
       id.push_back(i);
     }
     const size_t size = id.size();
-    std::vector<double> xyz(3 * size);
-    std::vector<int> types(size);
+    if (host.size() < 3 * size)
+      host.resize(3 * size);
+    types.resize(size);
     for (size_t i = 0; i < size; ++i) {
       types[i] = atom.cpu_type[id[i]];
       for (int d = 0; d < 3; ++d) {
-        xyz[i + d * size] = sample.position[id[i] + d * n];
+        host[i + d * size] = sample.position[id[i] + d * n];
       }
     }
-    position.resize_reuse(xyz.size());
-    position.copy_from_host(xyz.data());
-    type.resize_reuse(size);
+    if (type.size() != size) {
+      position.resize_reuse(3 * size);
+      type.resize_reuse(size);
+    }
+    position.copy_from_host(host.data());
     type.copy_from_host(types.data());
-    centers.resize_reuse(owned.size());
+    if (centers.size() != owned.size())
+      centers.resize_reuse(owned.size());
     centers.copy_from_host(owned.data());
   }
 };
 
 template <typename T>
-void add_structure_counts(GPU_Vector<T>& gpu, std::vector<T>& counts)
+void add_structure_counts(
+  GPU_Vector<T>& gpu, std::vector<T>& counts, std::vector<T>* buffer = nullptr)
 {
-  std::vector<T> local(counts.size());
+  std::vector<T> scratch;
+  auto& local = buffer ? *buffer : scratch;
+  if (local.size() < counts.size())
+    local.resize(counts.size());
   gpu.copy_to_host(local.data());
   for (size_t i = 0; i < counts.size(); ++i) {
     counts[i] += local[i];

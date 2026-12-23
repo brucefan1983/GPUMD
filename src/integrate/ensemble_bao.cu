@@ -98,8 +98,8 @@ void Ensemble_BAO::compute1(
 
 void Ensemble_BAO::compute2(
   const double time_step,
-  const int,
-  const int,
+  const int step,
+  const int number_of_steps,
   const std::vector<Group>& group,
   Box& box,
   Atom& atom,
@@ -107,5 +107,6 @@ void Ensemble_BAO::compute2(
   Force&)
 {
   velocity_verlet_v(time_step, group, atom);
-  find_thermo(box.get_volume(), group, atom, thermo);
+  if (need_thermo(step, number_of_steps))
+    find_thermo(box.get_volume(), group, atom, thermo);
 }

@@ -28,6 +28,7 @@ Major contributors:
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 void report_neighbor_error(const char* message)
 {
@@ -50,13 +51,20 @@ static void check_neighbor_array_sizes(
   }
 }
 
-int get_neighbor_sort_limit()
+int get_neighbor_sort_limit(int device)
 {
-  int device;
-  gpuDeviceProp properties;
-  CHECK(gpuGetDevice(&device));
-  CHECK(gpuGetDeviceProperties(&properties, device));
-  return properties.sharedMemPerBlock / sizeof(int);
+  if (device < 0) {
+    CHECK(gpuGetDevice(&device));
+  }
+  static thread_local std::vector<int> limits;
+  if (limits.size() <= static_cast<size_t>(device))
+    limits.resize(device + 1);
+  if (!limits[device]) {
+    gpuDeviceProp properties;
+    CHECK(gpuGetDeviceProperties(&properties, device));
+    limits[device] = properties.sharedMemPerBlock / sizeof(int);
+  }
+  return limits[device];
 }
 
 static int check_neighbor_capacity(size_t capacity, int limit)
@@ -495,9 +503,10 @@ static void build_neighbor_list(
   bool include_cutoff,
   gpuStream_t stream,
   const int* global_id = nullptr,
-  NeighborBuild* pending = nullptr)
+  NeighborBuild* pending = nullptr,
+  bool allow_resize = true)
 {
-  const int max_slots = get_neighbor_sort_limit();
+  const int max_slots = get_neighbor_sort_limit(NN.device_id());
   int MN = get_sort_capacity(num_centers, NN, NL, max_slots);
   const int block_size = 256;
   const int grid_size = (num_centers - 1) / block_size + 1;
@@ -568,7 +577,8 @@ static void build_neighbor_list(
     }
     const int max_neighbors = read_neighbor_status(required, stream);
 
-    if (!resize_neighbor_list(max_neighbors, MN, max_slots, required_capacity && pass == 0, NN, NL))
+    if (!resize_neighbor_list(
+          max_neighbors, MN, max_slots, allow_resize && required_capacity && pass == 0, NN, NL))
       break;
     MN = NL.size() / NN.size();
     CHECK(gpuMemsetAsync(required, 0, sizeof(int), stream));
@@ -590,7 +600,8 @@ void find_neighbor(
   GPU_Vector<int>& NL,
   int* required_capacity,
   bool include_cutoff,
-  gpuStream_t stream)
+  gpuStream_t stream,
+  bool allow_resize)
 {
   build_neighbor_list(
     N,
@@ -608,7 +619,10 @@ void find_neighbor(
     NL,
     required_capacity,
     include_cutoff,
-    stream);
+    stream,
+    nullptr,
+    nullptr,
+    allow_resize);
 }
 
 namespace

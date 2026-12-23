@@ -47,7 +47,7 @@ public:
   static bool supports_partition_direction(const std::string& model);
   void bind(MultiGPU& multigpu);
   void initialize_partitions(const Box& box);
-  void compute_on_partition_streams(Box& box);
+  void compute_on_partition_streams(Box& box, bool stream_verlet = false);
   MultiGPU* multigpu() const { return multigpu_; }
 
   Auxiliary_Force& compute_auxiliary_nep(Potential& potential, Box& box, float temperature);

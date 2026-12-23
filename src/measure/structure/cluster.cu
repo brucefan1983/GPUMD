@@ -494,7 +494,7 @@ void Cluster::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if ((step + 1) % sampling_interval_ != 0) {
+  if (!is_sampling_step(step, sampling_interval_)) {
     return;
   }
 

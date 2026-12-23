@@ -291,15 +291,15 @@ static constexpr size_t staging_limit = 32 * 1024 * 1024;
 
 void MultiGPU::transfer(int from, int to, const void* src, void* dst, size_t bytes)
 {
-  transfer(from, to, src, dst, bytes, partitions_[to].stream);
+  gpu_detail::Device_Guard guard(partitions_[to].device_id);
+  transfer_to_current(from, to, src, dst, bytes, partitions_[to].stream);
 }
 
-void MultiGPU::transfer(
+void MultiGPU::transfer_to_current(
   int from, int to, const void* src, void* dst, size_t bytes, const GPU_Stream& receive)
 {
   const auto& source = partitions_[from];
   const auto& target = partitions_[to];
-  gpu_detail::Device_Guard guard(target.device_id);
   const auto stream = receive.get();
   if (source.device_id == target.device_id) {
     CHECK(gpuMemcpyAsync(dst, src, bytes, gpuMemcpyDeviceToDevice, stream));
@@ -997,6 +997,21 @@ bool MultiGPU::needs_rebuild(const Box& box, double cutoff)
   return rebuild;
 }
 
+void MultiGPU::wait_for_ghost_reads()
+{
+  const int count = number_of_partitions_;
+  for (int p = 0; p < count; ++p) {
+    if (!exchanges_[p].starts[4])
+      continue;
+    const int adjacent[] = {(p + 1) % count, (p + count - 1) % count};
+    for (int k = 0; k < (count == 2 ? 1 : 2); ++k) {
+      auto& peer = partitions_[adjacent[k]];
+      if (peer.num_local > peer.atom.number_of_atoms)
+        partitions_[p].stream.wait(peer.ghost_ready);
+    }
+  }
+}
+
 bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool all_local_rows)
 {
   const bool reuse = cutoff > 0.0;
@@ -1086,7 +1101,7 @@ bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool al
             gpuMemcpyHostToDevice,
             part.communication.get()));
         } else {
-          transfer(
+          transfer_to_current(
             q,
             p,
             src.send_values.data() + start,
@@ -1095,12 +1110,13 @@ bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool al
             rebuild ? part.stream : part.communication);
         }
         if (rebuild)
-          transfer(
+          transfer_to_current(
             q,
             p,
             src.send_metadata.data() + layout.metadata * src.starts[k],
             data.receive_metadata.data() + layout.metadata * offset,
-            sizeof(int) * layout.metadata * size);
+            sizeof(int) * layout.metadata * size,
+            part.stream);
         offset += size;
       }
     }

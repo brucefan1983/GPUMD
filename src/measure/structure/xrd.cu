@@ -852,7 +852,7 @@ void XRD::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if ((step + 1) % interval_) {
+  if (!is_sampling_step(step, interval_)) {
     return;
   }
   update_mesh(box);

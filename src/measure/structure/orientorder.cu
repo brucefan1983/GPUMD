@@ -734,7 +734,7 @@ void OrientOrder::end_of_step(
     return;
   }
 
-  if ((step + 1) % num_interval_ != 0) {
+  if (!is_sampling_step(step, num_interval_)) {
     return;
   }
 

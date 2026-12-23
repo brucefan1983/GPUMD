@@ -522,7 +522,7 @@ void Compute::end_of_step(
 {
   if (number_of_scalars_ == 0)
     return;
-  if ((step + 1) % sample_interval != 0)
+  if (!is_sampling_step(step, sample_interval))
     return;
 
   int output_flag = (((step + 1) / sample_interval) % output_interval == 0);

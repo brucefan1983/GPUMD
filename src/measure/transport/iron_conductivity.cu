@@ -93,7 +93,7 @@ void IC::end_of_step(
 {
   if (!compute_)
     return;
-  if ((step + 1) % sample_interval_ != 0)
+  if (!is_sampling_step(step, sample_interval_))
     return;
 
   const int sample_step = step / sample_interval_;
@@ -156,7 +156,7 @@ void IC::post_run(const int, const double, Integrate& integrate, Atom&, Box&)
 IC::IC(const std::vector<std::string>& tokens, Atom& atom)
 {
   parse(tokens);
-  atom.enable_unwrapped_position();
+  request_unwrapped_position(atom, sample_interval_);
   action_name = "compute_ic";
 }
 

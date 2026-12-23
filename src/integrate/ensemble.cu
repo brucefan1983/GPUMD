@@ -353,11 +353,13 @@ void Ensemble::find_thermo(
   const double volume,
   const std::vector<Group>& group,
   const Atom& atom,
-  GPU_Vector<double>& thermo)
+  GPU_Vector<double>& thermo,
+  double* host,
+  int count)
 {
   if (multigpu_) {
-    multigpu_->find_thermo(
-      get_number_of_atoms_for_temperature(atom.number_of_atoms, group), volume, thermo);
+    const int n = get_number_of_atoms_for_temperature(atom.number_of_atoms, group);
+    multigpu_->find_thermo(n, volume, thermo, nullptr, nullptr, host, count);
     return;
   }
   find_thermo(
@@ -368,6 +370,8 @@ void Ensemble::find_thermo(
     atom.velocity_per_atom,
     atom.virial_per_atom,
     thermo);
+  if (host)
+    thermo.copy_to_host(host, count);
 }
 
 void Ensemble::find_thermo(

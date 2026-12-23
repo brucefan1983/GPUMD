@@ -69,7 +69,7 @@ void HAC::end_of_step(
 {
   if (!compute)
     return;
-  if ((step + 1) % sample_interval != 0)
+  if (!is_sampling_step(step, sample_interval))
     return;
 
   int nd = (step + 1) / sample_interval - 1;

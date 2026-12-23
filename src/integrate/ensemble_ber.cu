@@ -263,21 +263,14 @@ void Ensemble_BER::compute2(
 
   velocity_verlet(false, time_step, group, atom);
 
-  find_thermo(box.get_volume(), group, atom, thermo);
-
   double cpu_thermo[8];
-  if (type == EnsembleType::NPT_BER) {
+  find_thermo(box.get_volume(), group, atom, thermo, multigpu_ ? cpu_thermo : nullptr);
+  if (!multigpu_ && type == EnsembleType::NPT_BER) {
     const int width = num_target_pressure_components == 6 ? 6 : 3;
-    if (multigpu_)
-      thermo.copy_to_host(cpu_thermo, width + 2);
-    else
-      CHECK(gpuMemcpy(
-        cpu_thermo + 2, thermo.data() + 2, width * sizeof(double), gpuMemcpyDeviceToHost));
+    thermo.copy_to_host(cpu_thermo + 2, width, 2);
   }
   if (temperature_coupling > 1.0e-5) {
     if (multigpu_) {
-      if (type != EnsembleType::NPT_BER)
-        thermo.copy_to_host(cpu_thermo, 1);
       const double t = cpu_thermo[0];
       const double factor = sqrt(1.0 + temperature_coupling * (temperature / t - 1.0));
       scale_velocity_global(factor, atom);

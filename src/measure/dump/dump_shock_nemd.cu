@@ -317,7 +317,7 @@ void Dump_Shock_NEMD::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!dump_ || (step + 1) % dump_interval_ != 0)
+  if (!dump_ || !is_sampling_step(step, dump_interval_))
     return;
 
   const size_t bins = bins_;

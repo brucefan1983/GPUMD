@@ -155,7 +155,7 @@ void MSD::end_of_step(
 {
   if (!compute_)
     return;
-  if ((step + 1) % sample_interval_ != 0)
+  if (!is_sampling_step(step, sample_interval_))
     return;
 
   const int sample_step = step / sample_interval_;
@@ -315,7 +315,7 @@ void MSD::post_run(const int, const double, Integrate&, Atom&, Box&)
 MSD::MSD(const std::vector<std::string>& tokens, const std::vector<Group>& groups, Atom& atom)
 {
   parse(tokens, groups);
-  atom.enable_unwrapped_position();
+  request_unwrapped_position(atom, sample_interval_);
   action_name = "compute_msd";
 }
 

@@ -240,7 +240,7 @@ void ComputeChunk::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if ((step + 1) % sample_interval_ != 0)
+  if (!is_sampling_step(step, sample_interval_))
     return;
   for (int d = 0; d < dim_; ++d) {
     thickness_sum_[d] += box.get_volume() / box.get_area(axis_[d]);

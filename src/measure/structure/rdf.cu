@@ -229,7 +229,7 @@ void RDF::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if ((step + 1) % sampling_interval_ != 0) {
+  if (!is_sampling_step(step, sampling_interval_)) {
     return;
   }
 
@@ -243,7 +243,7 @@ void RDF::end_of_step(
       if (!domain.atom.number_of_atoms)
         continue;
       auto& part = sample_->structure(*multigpu_, atom, box, rdf_para_.rc, domain.index);
-      GPU_Vector<double> histogram(counts_.size(), 0.0);
+      auto& histogram = part.prepare_histogram(counts_.size());
       find_rdf(
         box,
         part.type,
@@ -253,7 +253,7 @@ void RDF::end_of_step(
         part.centers.data(),
         atom.number_of_atoms,
         histogram);
-      add_structure_counts(histogram, counts_);
+      add_structure_counts(histogram, counts_, &part.host);
     }
   } else {
     find_rdf(
@@ -270,11 +270,9 @@ void RDF::end_of_step(
 
 void RDF::post_run(const int number_of_steps, const double, Integrate&, Atom& atom, Box&)
 {
-  std::vector<double> rdf_(rdf_para_.num_RDFs * rdf_para_.num_bins, 0);
-  if (multigpu_) {
-    rdf_.swap(counts_);
-  } else {
-    rdf_g_.copy_to_host(rdf_.data());
+  if (!multigpu_) {
+    counts_.resize(rdf_g_.size());
+    rdf_g_.copy_to_host(counts_.data());
   }
 
   FILE* fid = fopen("rdf.out", "a");
@@ -294,11 +292,11 @@ void RDF::post_run(const int number_of_steps, const double, Integrate&, Atom& at
   const int num_repeats = number_of_steps / sampling_interval_;
   for (int bin = 0; bin < rdf_para_.num_bins; bin++) {
     fprintf(fid, "%.5f", bin * rdf_para_.dr + rdf_para_.dr / 2);
-    fprintf(fid, " %.5f", rdf_[bin * rdf_para_.num_RDFs + 0] / num_repeats);
+    fprintf(fid, " %.5f", counts_[bin * rdf_para_.num_RDFs + 0] / num_repeats);
     int count = 1;
     for (int a = 0; a < rdf_para_.num_types; a++) {
       for (int b = a; b < rdf_para_.num_types; b++) {
-        fprintf(fid, " %.5f", rdf_[bin * rdf_para_.num_RDFs + count++] / num_repeats);
+        fprintf(fid, " %.5f", counts_[bin * rdf_para_.num_RDFs + count++] / num_repeats);
       }
     }
     fprintf(fid, "\n");
