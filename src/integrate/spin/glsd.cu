@@ -110,9 +110,8 @@ Spin_GLSD::Spin_GLSD(
   double midpoint_tolerance,
   int seed,
   const std::vector<int>& spin_types,
-  Atom& atom,
-  MultiGPU* multigpu)
-  : Spin_Integrator(multigpu, atom, false),
+  Local_Atom_Range atoms)
+  : Spin_Integrator(atoms, false),
     gamma_(gamma),
     mobility_(mobility),
     spin_temperature_(spin_temperature),
@@ -127,15 +126,15 @@ Spin_GLSD::Spin_GLSD(
     PRINT_INPUT_ERROR(
       "GLSD requires gamma > 0, mobility >= 0, stemp -1 or >= 0, midpoint_tol > 0, and seed > 0.");
   }
-  if (spin_types.size() != atom.type_symbols.size()) {
+  if (spin_types.size() != atoms.global().type_symbols.size()) {
     PRINT_INPUT_ERROR("GLSD spin types do not match the atom types.");
   }
-  active_.resize(partition_count());
-  iteration_status_.resize(partition_count());
-  if (multigpu_)
-    host_status_.resize(partition_count());
-  spin_endpoint_.resize(partition_count());
-  for (auto local : local_atoms(multigpu_, atom)) {
+  active_.resize(atoms_.size());
+  iteration_status_.resize(atoms_.size());
+  if (atoms_.size() > 1)
+    host_status_.resize(atoms_.size());
+  spin_endpoint_.resize(atoms_.size());
+  for (auto local : atoms_) {
     const int p = local.index;
     active_[p].resize(spin_types.size());
     active_[p].copy_from_host(spin_types.data());
@@ -144,14 +143,14 @@ Spin_GLSD::Spin_GLSD(
   }
 }
 
-int Spin_GLSD::midpoint(double dt_ps, double sigma, bool initialize, Atom& atom)
+int Spin_GLSD::midpoint(double dt_ps, double sigma, bool initialize)
 {
   if (initialize)
-    initial_.initialize(multigpu_, atom.number_of_atoms, 6);
+    initial_.initialize(atoms_, 6);
   else
-    initial_.update(multigpu_);
+    initial_.update();
   int status = 0;
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : atoms_) {
     const int p = local.index;
     const int n = local.atom.number_of_atoms;
     if (!n)
@@ -179,13 +178,13 @@ int Spin_GLSD::midpoint(double dt_ps, double sigma, bool initialize, Atom& atom)
       initial_.data(p) + 3 * n,
       iteration_status_[p].data());
     GPU_CHECK_KERNEL
-    if (multigpu_)
+    if (atoms_.size() > 1)
       iteration_status_[p].copy_to_host_async(host_status_.data() + p, local.stream);
     else
       iteration_status_[p].copy_to_host(&status);
   }
-  if (multigpu_) {
-    for (auto local : local_atoms(multigpu_)) {
+  if (atoms_.size() > 1) {
+    for (auto local : atoms_) {
       if (!local.atom.number_of_atoms)
         continue;
       CHECK(gpuStreamSynchronize(local.stream));
@@ -195,7 +194,7 @@ int Spin_GLSD::midpoint(double dt_ps, double sigma, bool initialize, Atom& atom)
   return status;
 }
 
-void Spin_GLSD::compute1(const double time_step, Atom& atom)
+void Spin_GLSD::compute1(const double time_step)
 {
   const double dt_ps = time_step * TIME_UNIT_CONVERSION / 1000.0;
   if (!(dt_ps > 0.0) || !std::isfinite(dt_ps)) {
@@ -208,24 +207,24 @@ void Spin_GLSD::compute1(const double time_step, Atom& atom)
     spin_temperature_ < 0.0 ? 0.0 : (spin_temperature_ == 0.0 ? temperature : spin_temperature_);
   const double sigma = sqrt(2.0 * mobility_ * K_B * noise_temperature * dt_ps);
   iterations_ = 0;
-  const int status = midpoint(dt_ps, sigma, true, atom);
+  const int status = midpoint(dt_ps, sigma, true);
   if (status == 2)
     PRINT_INPUT_ERROR("GLSD midpoint predictor is non-finite; reduce timestep or check fields.");
 }
 
-void Spin_GLSD::compute2(const double time_step, Atom& atom)
+void Spin_GLSD::compute2(const double time_step)
 {
   const double dt_ps = time_step * TIME_UNIT_CONVERSION / 1000.0;
-  const int status = midpoint(dt_ps, 0.0, false, atom);
+  const int status = midpoint(dt_ps, 0.0, false);
   if (status == 2)
     PRINT_INPUT_ERROR("GLSD midpoint iteration is non-finite; reduce timestep or check fields.");
   converged_ = status == 0;
   ++iterations_;
 }
 
-void Spin_GLSD::finish_step(Atom& atom)
+void Spin_GLSD::finish_step()
 {
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : atoms_) {
     const int p = local.index;
     if (local.atom.number_of_atoms)
       local.atom.spin_per_atom.copy_from_device_async(spin_endpoint_[p].data(), local.stream);

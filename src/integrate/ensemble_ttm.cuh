@@ -145,7 +145,7 @@ private:
     const std::string& electron_temperature_init_file_input,
     const std::string& electron_property_file_input,
     const Box& box);
-  void initialize_ttm_gpu_data();
+  void initialize_ttm_gpu_data(Local_Atom_Range atoms);
   void update_box_geometry(const Box& box);
   void open_electron_temperature_file();
   void load_initial_electron_temperatures(const std::string& filename);
@@ -159,5 +159,5 @@ private:
   void update_ttm_force(double time_step, const std::vector<Group>& group, Atom& atom);
   void accumulate_ttm_power(const std::vector<Group>& group, Atom& atom);
 
-  void update_electron_temperature(const double time_step, const int step);
+  void update_electron_temperature(double time_step, int step, Local_Atom_Range atoms);
 };

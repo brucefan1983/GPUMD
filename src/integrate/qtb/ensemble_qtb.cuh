@@ -25,12 +25,11 @@ class QTB_Bath
 {
 public:
   void
-  initialize(MultiGPU* multi, int N, double Tc, double dt_input, double f_max_input, int N_f_input);
-  void compute1(Atom& atom, double temperature);
-  void compute2(Atom& atom);
+  initialize(Local_Atom_Range atoms, double Tc, double dt_input, double f_max_input, int N_f_input);
+  void compute1(Local_Atom_Range atoms, double temperature);
+  void compute2(Local_Atom_Range atoms);
 
 private:
-  MultiGPU* multigpu_ = nullptr;
   int N_f_;
   int nfreq2_;
   int alpha_;
@@ -45,12 +44,12 @@ private:
   std::vector<double> time_H_host_, omega_H_;
   std::vector<GPU_Vector<double>> time_H_device_;
   Atom_State<double> history_[3];
-  Atom_State<double> fran_[3];
+  Atom_State<double, true> fran_;
   Langevin_State local_states_;
 
-  void update_time_filter(double target_temperature);
-  void refresh_colored_random_force(Atom& atom);
-  void apply_half_step(Atom& atom);
+  void update_time_filter(Local_Atom_Range atoms, double target_temperature);
+  void refresh_colored_random_force(Local_Atom_Range atoms);
+  void apply_half_step(Local_Atom_Range atoms);
 };
 
 class Ensemble_QTB : public Ensemble

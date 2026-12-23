@@ -1,5 +1,6 @@
 #pragma once
 #include "multigpu.cuh"
+#include <algorithm>
 
 struct Local_Atoms {
   gpu_detail::Device_Guard guard;
@@ -46,11 +47,34 @@ public:
     : multi_(multi), global_(global), stream_(stream)
   {
   }
+  MultiGPU* partitions() const { return multi_; }
+  Atom& global() const
+  {
+    if (!global_)
+      PRINT_INPUT_ERROR("Global atoms are unavailable for this local range.");
+    return *global_;
+  }
+  int number_of_atoms() const
+  {
+    return multi_ ? multi_->number_of_atoms() : global_->number_of_atoms;
+  }
+  int size() const { return multi_ ? multi_->number_of_partitions() : 1; }
+  void reduce_sum(GPU_Vector<double>* partial, double* totals, size_t width) const
+  {
+    if (multi_)
+      multi_->reduce_sum(partial, totals, width);
+    else if (global_->number_of_atoms) {
+      if (stream_)
+        CHECK(gpuStreamSynchronize(stream_));
+      partial[0].copy_to_host(totals, width);
+    } else
+      std::fill_n(totals, width, 0.0);
+  }
   Local_Atom_Range begin() const { return *this; }
   Local_Atom_Range end() const
   {
     auto last = *this;
-    last.index_ = multi_ ? multi_->number_of_partitions() : 1;
+    last.index_ = size();
     return last;
   }
   bool operator!=(const Local_Atom_Range& other) const { return index_ != other.index_; }

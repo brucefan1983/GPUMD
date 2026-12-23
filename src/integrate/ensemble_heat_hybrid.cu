@@ -43,70 +43,6 @@ Major contributors:
 #include <cstdlib>
 #define DIM 3
 
-static __global__ void gpu_scale_velocity_n_groups(
-  const int number_of_particles,
-  const int num_groups,
-  const int* g_group_labels, // Array of group labels to scale
-  const double* g_factors,   // Array of scaling factors (one per group)
-  const int* g_atom_label,
-  const double* g_vcx,
-  const double* g_vcy,
-  const double* g_vcz,
-  double* g_vx,
-  double* g_vy,
-  double* g_vz)
-{
-  int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < number_of_particles) {
-    int atom_label = g_atom_label[n];
-    double factor = 1.0;
-
-    // Find if this atom belongs to any of the groups we're scaling
-    for (int i = 0; i < num_groups; i++) {
-      if (atom_label == g_group_labels[i]) {
-        factor = g_factors[i];
-        break;
-      }
-    }
-
-    if (factor != 1.0) {
-      double vcx = g_vcx[atom_label];
-      double vcy = g_vcy[atom_label];
-      double vcz = g_vcz[atom_label];
-
-      // Scale velocity while conserving momentum
-      g_vx[n] = vcx + factor * (g_vx[n] - vcx);
-      g_vy[n] = vcy + factor * (g_vy[n] - vcy);
-      g_vz[n] = vcz + factor * (g_vz[n] - vcz);
-    }
-  }
-}
-
-void Ensemble_Heat_Hybrid::scale_velocity_groups(const Group& group, Atom& atom)
-{
-  if (multigpu_) {
-    for (size_t i = 0; i < nhc_labels_.size(); ++i)
-      scale_group(nhc_labels_[i], nhc_factors_[i]);
-    return;
-  }
-  gpu_nhc_factors_.copy_from_host(nhc_factors_.data());
-  const int n = atom.number_of_atoms;
-  auto* v = atom.velocity_per_atom.data();
-  gpu_scale_velocity_n_groups<<<(n + 127) / 128, 128>>>(
-    n,
-    nhc_labels_.size(),
-    gpu_nhc_labels_.data(),
-    gpu_nhc_factors_.data(),
-    group.label.data(),
-    group_com_velocity_x_.data(),
-    group_com_velocity_y_.data(),
-    group_com_velocity_z_.data(),
-    v,
-    v + n,
-    v + 2 * n);
-  GPU_CHECK_KERNEL
-}
-
 Ensemble_Heat_Hybrid::Ensemble_Heat_Hybrid(
   const std::vector<std::string>& tokens, const std::vector<Group>& group)
 {
@@ -212,7 +148,7 @@ Ensemble_Heat_Hybrid::Ensemble_Heat_Hybrid(
 }
 
 void Ensemble_Heat_Hybrid::initialize_run(
-  const double time_step, Atom&, Box&, const std::vector<Group>& group)
+  const double time_step, Atom& atom, Box&, const std::vector<Group>& group)
 {
   size_.resize(num_thermostats_);
   for (int i = 0; i < num_thermostats_; ++i) {
@@ -248,19 +184,14 @@ void Ensemble_Heat_Hybrid::initialize_run(
       has_lan_ = true;
       c1_[i] = exp(-0.5 / coupling_[i]);
       c2_[i] = sqrt((1.0 - c1_[i] * c1_[i]) * K_B * target);
-      local_states_[i].initialize_group(multigpu_, group[0], label_[i]);
+      local_states_[i].initialize_group(atom_range(atom), group[0], label_[i]);
     }
   }
 
-  initialize_group_kinetic_energy_workspace(group[0].number);
+  initialize_group_kinetic_energy_workspace((has_lan_ ? 2 : 1) * group[0].number);
   if (has_nhc_) {
-    initialize_group_com_velocity_workspace(group[0].number);
+    initialize_group_com_velocity_workspace(group[0].number, nhc_labels_);
     nhc_factors_.resize(nhc_labels_.size());
-    if (!multigpu_) {
-      gpu_nhc_labels_.resize(nhc_labels_.size());
-      gpu_nhc_factors_.resize(nhc_factors_.size());
-      gpu_nhc_labels_.copy_from_host(nhc_labels_.data());
-    }
   }
 }
 
@@ -311,45 +242,20 @@ void Ensemble_Heat_Hybrid::integrate_heat_hybrid_half(
       }
     }
 
-    scale_velocity_groups(group[0], atom);
+    scale_velocity_groups(group[0], atom, nhc_labels_, nhc_factors_);
   }
 
-  if (has_lan_) {
-    if (multigpu_) {
-      for (int i = 0; i < num_thermostats_; ++i) {
-        if (thermostat_type_[i] == 1)
-          energy_transferred_n[i] +=
-            local_states_[i].apply_group(*multigpu_, label_[i], c1_[i], c2_[i]);
-      }
-      return;
-    }
-    std::vector<double>& ek2 = group_kinetic_energy_cpu_;
-    GPU_Vector<double>& ke = group_kinetic_energy_;
-
-    Langevin_State::measure_groups(atom, group[0], ke.data());
-
-    ke.copy_to_host(ek2.data());
-    for (int i = 0; i < num_thermostats_; i++) {
-      if (thermostat_type_[i] == 1) {
-        energy_transferred_n[i] += ek2[label_[i]] * 0.5;
-      }
-    }
-
-    for (int i = 0; i < num_thermostats_; i++) {
-      if (thermostat_type_[i] == 1) {
-        local_states_[i].apply_group(atom, group[0], label_[i], c1_[i], c2_[i]);
-      }
-    }
-
-    Langevin_State::measure_groups(atom, group[0], ke.data());
-
-    ke.copy_to_host(ek2.data());
-    for (int i = 0; i < num_thermostats_; i++) {
-      if (thermostat_type_[i] == 1) {
-        energy_transferred_n[i] -= ek2[label_[i]] * 0.5;
-      }
-    }
-  }
+  if (has_lan_)
+    apply_langevin_groups(
+      atom,
+      group[0],
+      num_thermostats_,
+      local_states_.data(),
+      label_.data(),
+      c1_.data(),
+      c2_.data(),
+      energy_transferred_n.data(),
+      thermostat_type_.data());
 }
 
 void Ensemble_Heat_Hybrid::compute1(

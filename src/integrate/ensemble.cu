@@ -33,14 +33,32 @@ Ensemble::Ensemble() : energy_transferred{} {}
 
 Ensemble::~Ensemble(void) = default;
 
+void Ensemble::update_unwrapped_position(Atom& atom, const Box& box)
+{
+  if (multigpu_)
+    multigpu_->update_unwrapped_position(box);
+  else
+    atom.update_unwrapped_position(box);
+}
+
 void Ensemble::initialize_group_kinetic_energy_workspace(const int number_of_groups)
 {
+  if (multigpu_)
+    return;
   group_kinetic_energy_cpu_.resize(number_of_groups);
   group_kinetic_energy_.resize(number_of_groups);
 }
 
-void Ensemble::initialize_group_com_velocity_workspace(const int number_of_groups)
+void Ensemble::initialize_group_com_velocity_workspace(
+  int number_of_groups, const std::vector<int>& labels)
 {
+  if (multigpu_)
+    return;
+  if (!labels.empty()) {
+    group_labels_.resize(labels.size());
+    group_factors_.resize(labels.size());
+    group_labels_.copy_from_host(labels.data());
+  }
   group_com_velocity_x_.resize(number_of_groups);
   group_com_velocity_y_.resize(number_of_groups);
   group_com_velocity_z_.resize(number_of_groups);
@@ -526,7 +544,7 @@ const double* Ensemble::group_kinetic_energies(const std::vector<Group>& group, 
     double* out = nullptr;
     if (multigpu_) {
       auto& work = local_moments_[local.index];
-      if (work.size() != group_moments_.size())
+      if (work.size() < group_moments_.size())
         work.resize(group_moments_.size());
       out = work.data();
     }
@@ -546,7 +564,7 @@ const double* Ensemble::group_kinetic_energies(const std::vector<Group>& group, 
     GPU_CHECK_KERNEL
   }
   if (!multigpu_) {
-    group_kinetic_energy_.copy_to_host(group_kinetic_energy_cpu_.data());
+    group_kinetic_energy_.copy_to_host(group_kinetic_energy_cpu_.data(), ng);
     return group_kinetic_energy_cpu_.data();
   }
   auto& totals = group_moments_;
@@ -667,6 +685,72 @@ void Ensemble::scale_group(int label, double factor)
       local.atom.velocity_per_atom.data());
     GPU_CHECK_KERNEL
   }
+}
+
+static __global__ void gpu_scale_velocity_n_groups(
+  const int number_of_particles,
+  const int num_groups,
+  const int* g_group_labels,
+  const double* g_factors,
+  const int* g_atom_label,
+  const double* g_vcx,
+  const double* g_vcy,
+  const double* g_vcz,
+  double* g_vx,
+  double* g_vy,
+  double* g_vz)
+{
+  int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n < number_of_particles) {
+    int atom_label = g_atom_label[n];
+    double factor = 1.0;
+
+    for (int i = 0; i < num_groups; i++) {
+      if (atom_label == g_group_labels[i]) {
+        factor = g_factors[i];
+        break;
+      }
+    }
+
+    if (factor != 1.0) {
+      double vcx = g_vcx[atom_label];
+      double vcy = g_vcy[atom_label];
+      double vcz = g_vcz[atom_label];
+
+      g_vx[n] = vcx + factor * (g_vx[n] - vcx);
+      g_vy[n] = vcy + factor * (g_vy[n] - vcy);
+      g_vz[n] = vcz + factor * (g_vz[n] - vcz);
+    }
+  }
+}
+
+void Ensemble::scale_velocity_groups(
+  const Group& group,
+  Atom& atom,
+  const std::vector<int>& labels,
+  const std::vector<double>& factors)
+{
+  if (multigpu_) {
+    for (size_t i = 0; i < labels.size(); ++i)
+      scale_group(labels[i], factors[i]);
+    return;
+  }
+  group_factors_.copy_from_host(factors.data());
+  const int n = atom.number_of_atoms;
+  auto* v = atom.velocity_per_atom.data();
+  gpu_scale_velocity_n_groups<<<(n + 127) / 128, 128>>>(
+    n,
+    labels.size(),
+    group_labels_.data(),
+    group_factors_.data(),
+    group.label.data(),
+    group_com_velocity_x_.data(),
+    group_com_velocity_y_.data(),
+    group_com_velocity_z_.data(),
+    v,
+    v + n,
+    v + 2 * n);
+  GPU_CHECK_KERNEL
 }
 
 void Ensemble::scale_positions_npt(Atom& atom, const double* factors)

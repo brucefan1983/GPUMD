@@ -29,13 +29,13 @@ static __global__ void gpu_add_spring_force(
   Box box,
   double lambda,
   double* espring,
-  double* k,
-  double* x,
-  double* y,
-  double* z,
-  double* x0,
-  double* y0,
-  double* z0,
+  const double* k,
+  const double* x,
+  const double* y,
+  const double* z,
+  const double* x0,
+  const double* y0,
+  const double* z0,
   double* fx,
   double* fy,
   double* fz)
@@ -140,7 +140,7 @@ Ensemble_TI::Ensemble_TI(const std::vector<std::string>& tokens)
   c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
 }
 
-void Ensemble_TI::init(Atom& atom, const GPU_Vector<double>& thermo)
+void Ensemble_TI::init(const Atom& atom, const GPU_Vector<double>& thermo)
 {
   printf("Opening TI output file...\n");
   output_file_ = my_fopen("ti.csv", "w");
@@ -149,7 +149,7 @@ void Ensemble_TI::init(Atom& atom, const GPU_Vector<double>& thermo)
 }
 
 void Ensemble_TI_Base::initialize_springs(
-  Atom& atom, const GPU_Vector<double>& thermo, bool automatic)
+  const Atom& atom, const GPU_Vector<double>& thermo, bool automatic)
 {
   const int N = atom.number_of_atoms;
   local_states_.initialize(multigpu_, N, rand());
@@ -160,16 +160,21 @@ void Ensemble_TI_Base::initialize_springs(
   if (!multigpu_)
     energy_[0].resize(N, 0.0);
   position_0_.initialize(multigpu_, N, 3);
-  for (auto local : local_atoms(multigpu_, atom)) {
-    const int n = local.atom.number_of_atoms;
-    if (n)
-      CHECK(gpuMemcpyAsync(
-        position_0_.data(local.index),
-        local.atom.position_per_atom.data(),
-        sizeof(double) * 3 * n,
-        gpuMemcpyDeviceToDevice,
-        local.stream));
+  if (multigpu_) {
+    for (auto local : local_atoms(multigpu_))
+      position_0_.fields()[local.index].copy_from_device_async(
+        local.atom.position_per_atom.data(), local.stream);
+  } else {
+    position_0_.fields()[0].copy_from_device_async(atom.position_per_atom.data(), nullptr);
   }
+}
+
+void Ensemble_TI_Base::collect_spring_constants()
+{
+  if (multigpu_)
+    multigpu_->gather<double>(nullptr, cpu_k_, k_.fields().data());
+  else
+    k_.fields()[0].copy_to_host(cpu_k_.data());
 }
 
 void Ensemble_TI_Base::set_spring_constants(const Atom& atom, bool zero)
@@ -186,29 +191,26 @@ void Ensemble_TI_Base::set_spring_constants(const Atom& atom, bool zero)
     }
   }
   if (!multigpu_) {
-    CHECK(
-      gpuMemcpy(k_.data(0), cpu_k_.data(), sizeof(double) * cpu_k_.size(), gpuMemcpyHostToDevice));
+    k_.fields()[0].copy_from_host(cpu_k_.data());
     return;
   }
-  std::vector<double> local;
-  for (int p = 0; p < partition_count(); ++p) {
-    const auto& ids = k_.ids(p);
+  std::vector<double> values;
+  for (auto local : local_atoms(multigpu_)) {
+    const auto& ids = k_.ids(local.index);
     if (ids.empty())
       continue;
-    gpu_detail::Device_Guard guard(multigpu_->device_id(p));
-    local.resize(ids.size());
+    values.resize(ids.size());
     for (size_t i = 0; i < ids.size(); ++i)
-      local[i] = cpu_k_[ids[i]];
-    CHECK(
-      gpuMemcpy(k_.data(p), local.data(), sizeof(double) * local.size(), gpuMemcpyHostToDevice));
-    CHECK(gpuStreamSynchronize(nullptr));
+      values[i] = cpu_k_[ids[i]];
+    k_.fields()[local.index].copy_from_host_async(values.data(), local.stream);
+    CHECK(gpuStreamSynchronize(local.stream));
   }
 }
 
 void Ensemble_TI_Base::update_springs()
 {
-  k_.update(multigpu_);
-  position_0_.update(multigpu_);
+  k_.update();
+  position_0_.update();
 }
 
 void Ensemble_TI::find_thermo(
@@ -237,14 +239,14 @@ void Ensemble_TI::close_output_file(const bool print_message)
 void Ensemble_TI_Base::add_spring_force(const Box& box, Atom& atom)
 {
   update_springs();
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : atom_range(atom)) {
     const int p = local.index;
     const int n = local.atom.number_of_atoms;
     if (energy_[p].size() != static_cast<size_t>(n))
       energy_[p].resize_reuse(n);
     if (!n)
       continue;
-    double* x = local.atom.position_per_atom.data();
+    const auto* x = local.atom.position_per_atom.data();
     double* f = local.atom.force_per_atom.data();
     gpu_add_spring_force<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
       n,

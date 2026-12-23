@@ -27,12 +27,11 @@ Major contributors:
 #include "spin_ensemble.cuh"
 #include "tspin.cuh"
 
-Spin_Integrator::Spin_Integrator(MultiGPU* multigpu, Atom& atom, bool inertial)
-  : multigpu_(multigpu)
+Spin_Integrator::Spin_Integrator(Local_Atom_Range atoms, bool inertial) : atoms_(atoms)
 {
   if (!inertial)
-    atom.spin_velocity_initialized = false;
-  for (auto local : local_atoms(multigpu_, atom)) {
+    atoms.global().spin_velocity_initialized = false;
+  for (auto local : atoms) {
     auto& a = local.atom;
     const size_t size = 3 * static_cast<size_t>(a.number_of_atoms);
     if (
@@ -83,7 +82,7 @@ void Spin_Ensemble::langevin_half(bool first, int step, const std::vector<Group>
   const double sigma = sqrt(-expm1(-1.0 / temperature_coupling_) * K_B * temperature);
   const int seed = use_spin_tspin_ ? spin_seed_ : spin_dynamics_seed_;
   const int component = first ? 3 : 9;
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : atom_range(atom)) {
     auto& a = local.atom;
     const int n = a.number_of_atoms;
     if (!n)
@@ -106,11 +105,11 @@ void Spin_Ensemble::langevin_half(bool first, int step, const std::vector<Group>
     GPU_CHECK_KERNEL
   }
   if (fixed_group < 0 || group[fixed_grouping_method].cpu_size[fixed_group] == 0) {
-    momentum_.remove_momentum(multigpu_, atom);
+    momentum_.remove_momentum(atom_range(atom));
   }
   if (use_spin_tspin_) {
     const auto& tspin = static_cast<const Spin_TSPIN&>(*spin_integrator_);
-    for (auto local : local_atoms(multigpu_, atom)) {
+    for (auto local : atom_range(atom)) {
       const int p = local.index;
       auto& a = local.atom;
       const int n = a.number_of_atoms;
@@ -183,8 +182,7 @@ void Spin_Ensemble::initialize_run(
       spin_mass_factor_by_type_,
       spin_seed_,
       spin_types,
-      atom,
-      multigpu_));
+      atom_range(atom)));
     spin_integrator_->temperature = temperature;
   } else if (use_spin_sib_) {
     spin_integrator_.reset(new Spin_SIB(
@@ -192,8 +190,7 @@ void Spin_Ensemble::initialize_run(
       spin_dynamics_gamma_,
       spin_dynamics_temperature_,
       spin_dynamics_seed_,
-      atom,
-      multigpu_));
+      atom_range(atom)));
     spin_integrator_->temperature = temperature;
   } else if (use_spin_glsd_) {
     spin_integrator_.reset(new Spin_GLSD(
@@ -203,8 +200,7 @@ void Spin_Ensemble::initialize_run(
       spin_glsd_midpoint_tol_,
       spin_dynamics_seed_,
       spin_types,
-      atom,
-      multigpu_));
+      atom_range(atom)));
     spin_integrator_->temperature = temperature;
   }
 
@@ -258,12 +254,9 @@ void Spin_Ensemble::compute1(
 {
   set_step_temperature(step, steps);
   if (uses_lattice_midpoint()) {
-    if (multigpu_)
-      multigpu_->update_unwrapped_position(box);
-    else
-      atom.update_unwrapped_position(box);
-    start_position_.initialize(multigpu_, atom.number_of_atoms, 3);
-    for (auto local : local_atoms(multigpu_, atom)) {
+    update_unwrapped_position(atom, box);
+    start_position_.initialize(atom_range(atom), 3);
+    for (auto local : atom_range(atom)) {
       const int p = local.index;
       start_position_.fields()[p].copy_from_device_async(
         local.atom.unwrapped_position.data(), local.stream);
@@ -277,7 +270,7 @@ void Spin_Ensemble::compute1(
       langevin_half(true, step, group, atom);
     velocity_verlet(true, dt, group, atom);
   }
-  spin_integrator_->compute1(dt, atom);
+  spin_integrator_->compute1(dt);
   // Capture the next potential evaluation before Actions add their increments.
   // The request is consumed there, so the corrector cannot overwrite it.
   if (!use_spin_tspin_)
@@ -297,7 +290,7 @@ void Spin_Ensemble::compute2(
   const bool midpoint = uses_lattice_midpoint();
   // Finish the spin step and evaluate endpoint forces before the final lattice kick.
   if (use_spin_tspin_)
-    spin_integrator_->compute2(dt, atom);
+    spin_integrator_->compute2(dt);
   if (midpoint)
     refresh_endpoint(dt, force, box, atom, group, thermo);
   if (lattice_) {
@@ -317,10 +310,7 @@ void Spin_Ensemble::compute2(
     find_thermo(box.get_volume(), group, atom, thermo);
   }
   if (!use_spin_tspin_ && !midpoint) {
-    if (multigpu_)
-      multigpu_->update_unwrapped_position(box);
-    else
-      atom.update_unwrapped_position(box);
+    update_unwrapped_position(atom, box);
     refresh_endpoint(dt, force, box, atom, group, thermo);
   }
 }

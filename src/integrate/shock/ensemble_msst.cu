@@ -211,7 +211,7 @@ void Ensemble_MSST::init(
   thermo_cpu.resize(thermo.size());
   gpu_vsum.resize(partition_count());
   gpu_v_backup.resize(partition_count());
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : atom_range(atom)) {
     const int p = local.index;
     gpu_vsum[p].resize(1);
   }
@@ -237,7 +237,7 @@ void Ensemble_MSST::init(
 
 void Ensemble_MSST::get_vsum(Atom& atom)
 {
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : atom_range(atom)) {
     const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
@@ -254,7 +254,7 @@ void Ensemble_MSST::remap(const double dilation, Box& box, Atom& atom)
   box.cpu_h[shock_direction * 4] *= dilation;
   box.get_inverse();
 
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : atom_range(atom)) {
     const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
@@ -309,7 +309,7 @@ void Ensemble_MSST::get_omega()
 void Ensemble_MSST::msst_v(Atom& atom)
 {
   // propagate particle velocities 1/2 step
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : atom_range(atom)) {
     const int p = local.index;
     const int n = local.atom.number_of_atoms;
     if (!n)
@@ -348,7 +348,7 @@ void Ensemble_MSST::initialize_before_first_step(
 
 void Ensemble_MSST::save_velocity(Atom& atom, bool restore)
 {
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : atom_range(atom)) {
     const int p = local.index;
     auto& v = local.atom.velocity_per_atom;
     if (!v.size())

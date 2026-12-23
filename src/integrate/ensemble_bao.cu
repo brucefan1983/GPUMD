@@ -78,7 +78,7 @@ void Ensemble_BAO::initialize_run(const double, Atom& atom, Box&, const std::vec
 {
   c1_ = exp(-1.0 / temperature_coupling);
   c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
-  local_states_.initialize(multigpu_, atom.number_of_atoms, rand());
+  local_states_.initialize(atom_range(atom), rand());
 }
 
 void Ensemble_BAO::compute1(
@@ -92,7 +92,7 @@ void Ensemble_BAO::compute1(
 {
   velocity_verlet_v(time_step, group, atom);
   velocity_verlet_x(0.5 * time_step, group, atom);
-  local_states_.apply(multigpu_, atom, c1_, c2_);
+  local_states_.apply(atom, c1_, c2_);
   velocity_verlet_x(0.5 * time_step, group, atom);
 }
 

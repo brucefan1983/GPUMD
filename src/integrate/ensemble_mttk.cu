@@ -805,7 +805,7 @@ static __global__ void gpu_scale_positions(
 
 void Ensemble_MTTK::scale_positions(Atom& atom)
 {
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : atom_range(atom)) {
     if (!local.atom.number_of_atoms)
       continue;
     int n = local.atom.number_of_atoms;
@@ -876,7 +876,7 @@ static __global__ void gpu_nh_v_press(
 
 void Ensemble_MTTK::nh_v_press(Atom& atom)
 {
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : atom_range(atom)) {
     if (!local.atom.number_of_atoms)
       continue;
     int n = local.atom.number_of_atoms;

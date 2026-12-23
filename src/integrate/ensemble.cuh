@@ -80,6 +80,8 @@ inline bool is_pimd(const EnsembleType type)
   return type == EnsembleType::RPMD || type == EnsembleType::TRPMD || type == EnsembleType::PIMD;
 }
 
+class Langevin_State;
+
 class Ensemble
 {
 public:
@@ -185,7 +187,27 @@ protected:
 
   int partition_count() const { return multigpu_ ? multigpu_->number_of_partitions() : 1; }
 
+  Local_Atom_Range atom_range(Atom& atom) const { return local_atoms(multigpu_, atom); }
+
+  void update_unwrapped_position(Atom& atom, const Box& box);
+  void apply_langevin_groups(
+    Atom& atom,
+    const Group& group,
+    int count,
+    Langevin_State* states,
+    const int* labels,
+    const double* c1,
+    const double* c2,
+    double* transferred,
+    const int* active = nullptr);
   void scale_group(int label, double factor);
+  void scale_velocity_groups(
+    const Group& group,
+    Atom& atom,
+    const std::vector<int>& labels,
+    const std::vector<double>& factors);
+  GPU_Vector<int> group_labels_;
+  GPU_Vector<double> group_factors_;
   std::vector<double> group_moments_;
   std::vector<GPU_Vector<double>> local_moments_;
 
@@ -199,7 +221,8 @@ protected:
   Thermo thermo_;
 
   void initialize_group_kinetic_energy_workspace(const int number_of_groups);
-  void initialize_group_com_velocity_workspace(const int number_of_groups);
+  void initialize_group_com_velocity_workspace(
+    int number_of_groups, const std::vector<int>& labels = {});
 
   void velocity_verlet(
     const bool is_step1,

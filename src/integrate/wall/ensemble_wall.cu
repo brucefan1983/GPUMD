@@ -138,8 +138,8 @@ void Ensemble_Wall::initialize_before_first_step(
   const double, const int, const std::vector<Group>&, Box& box, Atom& atom, GPU_Vector<double>&)
 {
   wall_pos_left_ = 0.0;
-  wall_.initialize(multigpu_, atom.number_of_atoms);
-  for (auto local : local_atoms(multigpu_, atom)) {
+  wall_.initialize(atom_range(atom));
+  for (auto local : atom_range(atom)) {
     const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
@@ -183,8 +183,8 @@ void Ensemble_Wall::compute2(
 
 void Ensemble_Wall::propagate(bool first_step, double time_step, Atom& atom)
 {
-  wall_.update(multigpu_);
-  for (auto local : local_atoms(multigpu_, atom)) {
+  wall_.update();
+  for (auto local : atom_range(atom)) {
     auto& atoms = local.atom;
     const int n = atoms.number_of_atoms;
     if (!n)

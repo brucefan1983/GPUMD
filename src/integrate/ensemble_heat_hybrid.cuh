@@ -58,11 +58,6 @@ protected:
   bool has_lan_ = false;
   std::vector<int> nhc_labels_;
   std::vector<double> nhc_factors_;
-  GPU_Vector<int> gpu_nhc_labels_;
-  GPU_Vector<double> gpu_nhc_factors_;
-
-  // additional function for scaling velocities in multiple groups
-  void scale_velocity_groups(const Group& group, Atom& atom);
 
   // Flattened NHC arrays: [thermostat_index * NOSE_HOOVER_CHAIN_LENGTH + chain_index]
   std::vector<double> pos_nhc_;

@@ -214,7 +214,7 @@ void Ensemble_TI_RS::close_output_file(const bool print_message)
 
 void Ensemble_TI_RS::scale_force(Atom& atom)
 {
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : atom_range(atom)) {
     const int N = local.atom.number_of_atoms;
     if (!N)
       continue;

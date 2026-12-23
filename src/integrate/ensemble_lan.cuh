@@ -54,10 +54,10 @@ protected:
   Langevin_Region source_region_;
   Langevin_Region sink_region_;
   double c1_, c2_, c2_source_, c2_sink_;
-  Langevin_State local_states_, local_source_, local_sink_;
+  Langevin_State local_states_, baths_[2];
 
   void integrate_nvt_lan_half(Atom& atom);
-  void initialize_heat_groups(const std::vector<Group>& group);
+  void initialize_heat_groups(Atom& atom, const Group& group);
   void integrate_heat_lan_half(const std::vector<Group>& group, Atom& atom);
   void integrate_heat_lan_region_half(const Box& box, Atom& atom);
 

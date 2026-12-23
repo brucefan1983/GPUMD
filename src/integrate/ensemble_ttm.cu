@@ -725,23 +725,21 @@ void Ensemble_TTM::Workspace::ensure_capacity(size_t count, gpuStream_t stream)
   }
 }
 
-void Ensemble_TTM::initialize_ttm_gpu_data()
+void Ensemble_TTM::initialize_ttm_gpu_data(Local_Atom_Range atoms)
 {
-  work_.resize(partition_count());
-  power_.resize(partition_count());
+  work_.resize(atoms.size());
+  power_.resize(atoms.size());
   net_energy_.resize(ngrid_total_);
-  for (int p = 0; p < partition_count(); ++p) {
-    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
+  for (auto local : atoms) {
+    const int p = local.index;
     auto& work = work_[p];
     work.temperature.resize(ngrid_total_);
     work.active.resize(ngrid_total_);
     work.gamma_p.resize(ngrid_total_);
     power_[p].resize(ngrid_total_);
-    work.temperature.copy_from_host(T_electron_.data());
-    work.active.copy_from_host(electron_cell_active_.data());
-    work.gamma_p.copy_from_host(electron_gamma_p_nat_.data());
-    if (multigpu_)
-      CHECK(gpuStreamSynchronize(nullptr));
+    work.temperature.copy_from_host_async(T_electron_.data(), local.stream);
+    work.active.copy_from_host_async(electron_cell_active_.data(), local.stream);
+    work.gamma_p.copy_from_host_async(electron_gamma_p_nat_.data(), local.stream);
   }
   open_electron_temperature_file();
   write_electron_temperature_snapshot(0);
@@ -785,7 +783,6 @@ void Ensemble_TTM::initialize_ttm_common(
 
   initialize_electron_grid(
     ttm_parameters.T_e_init, ttm_parameters.infile, ttm_parameters.properties_file, box);
-  initialize_ttm_gpu_data();
 }
 
 Ensemble_TTM::Ensemble_TTM(
@@ -879,20 +876,22 @@ Ensemble_TTM::Ensemble_TTM(
   print_ttm_settings(parameters_);
 }
 
-void Ensemble_TTM::initialize_run(const double, Atom&, Box& box, const std::vector<Group>& group)
+void Ensemble_TTM::initialize_run(
+  const double, Atom& atom, Box& box, const std::vector<Group>& group)
 {
   if (use_heat_lan_) {
     c1_ = exp(-0.5 / temperature_coupling);
     c2_source_ = sqrt((1 - c1_ * c1_) * K_B * (temperature + delta_temperature));
     c2_sink_ = sqrt((1 - c1_ * c1_) * K_B * (temperature - delta_temperature));
 
-    initialize_heat_groups(group);
+    initialize_heat_groups(atom, group[0]);
   }
 
   const auto& metal = group[parameters_.grouping_method];
   local_states_.initialize_group(
-    multigpu_, metal, parameters_.group_id, parameters_.grouping_method);
+    atom_range(atom), metal, parameters_.group_id, parameters_.grouping_method);
   initialize_ttm_common(type, parameters_, box);
+  initialize_ttm_gpu_data(atom_range(atom));
 }
 
 Ensemble_TTM::~Ensemble_TTM(void) { close_electron_temperature_file(); }
@@ -902,7 +901,7 @@ void Ensemble_TTM::finalize_run(const Atom&, const Box&) { close_electron_temper
 void Ensemble_TTM::apply_ttm_force_half(
   double half_time_step, const std::vector<Group>& group, Atom& atom)
 {
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : atom_range(atom)) {
     const int p = local.index;
     const auto& g = local.groups(group)[parameters_.grouping_method];
     const int count = g.cpu_size[parameters_.group_id];
@@ -926,8 +925,8 @@ void Ensemble_TTM::apply_ttm_force_half(
 
 void Ensemble_TTM::update_ttm_force(double time_step, const std::vector<Group>& group, Atom& atom)
 {
-  local_states_.update(multigpu_);
-  for (auto local : local_atoms(multigpu_, atom)) {
+  local_states_.update();
+  for (auto local : atom_range(atom)) {
     const int p = local.index;
     auto& work = work_[p];
     power_[p].fill_async(0.0, local.stream);
@@ -977,7 +976,7 @@ void Ensemble_TTM::update_ttm_force(double time_step, const std::vector<Group>& 
 
 void Ensemble_TTM::accumulate_ttm_power(const std::vector<Group>& group, Atom& atom)
 {
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : atom_range(atom)) {
     const int p = local.index;
     const auto& g = local.groups(group)[parameters_.grouping_method];
     const int count = g.cpu_size[parameters_.group_id];
@@ -1001,15 +1000,12 @@ void Ensemble_TTM::accumulate_ttm_power(const std::vector<Group>& group, Atom& a
   }
 }
 
-void Ensemble_TTM::update_electron_temperature(const double time_step, const int step)
+void Ensemble_TTM::update_electron_temperature(double time_step, int step, Local_Atom_Range atoms)
 {
   double dt_fs = time_step * TIME_UNIT_CONVERSION;
   double del_vol = dx_ * dy_ * dz_;
 
-  if (multigpu_)
-    multigpu_->reduce_sum(power_.data(), net_energy_.data(), ngrid_total_);
-  else
-    power_[0].copy_to_host(net_energy_.data());
+  atoms.reduce_sum(power_.data(), net_energy_.data(), ngrid_total_);
 
   int num_inner_steps = 1;
   double inner_dt = dt_fs;
@@ -1123,11 +1119,9 @@ void Ensemble_TTM::update_electron_temperature(const double time_step, const int
     }
   }
 
-  for (int p = 0; p < partition_count(); ++p) {
-    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
-    work_[p].temperature.copy_from_host(T_electron_.data());
-    if (multigpu_)
-      CHECK(gpuStreamSynchronize(nullptr));
+  for (auto local : atoms) {
+    const int p = local.index;
+    work_[p].temperature.copy_from_host_async(T_electron_.data(), local.stream);
   }
   const int output_step = step + 1;
   if (output_step % electron_temperature_output_interval_ == 0) {
@@ -1179,7 +1173,7 @@ void Ensemble_TTM::compute2(
 
   accumulate_ttm_power(group, atom);
 
-  update_electron_temperature(time_step, step);
+  update_electron_temperature(time_step, step, atom_range(atom));
 
   find_thermo(box.get_volume(), group, atom, thermo);
 }

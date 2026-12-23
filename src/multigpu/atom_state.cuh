@@ -1,15 +1,22 @@
 #pragma once
-#include "multigpu.cuh"
+#include "local_atoms.cuh"
 
 template <typename T, bool component_major = false>
 class Atom_State
 {
 public:
+  void initialize(Local_Atom_Range atoms, size_t width = 1)
+  {
+    initialize(atoms.partitions(), atoms.number_of_atoms(), width);
+  }
+
   void initialize(MultiGPU* multi, int n, size_t width = 1)
   {
     if (multi) {
       initialize(*multi, -1, 0, width);
     } else {
+      multi_ = nullptr;
+      width_ = width;
       layout_.reset();
       fields_.resize(1);
       if (fields_[0].size() != width * n)
@@ -20,9 +27,10 @@ public:
   void initialize(MultiGPU& multi, int group = -1, int method = 0, size_t width = 1)
   {
     if (
-      layout_ && layout_->generation == multi.atom_generation() && layout_->label == group &&
-      layout_->method == method && width_ == width)
+      multi_ == &multi && layout_ && layout_->generation == multi.atom_generation() &&
+      layout_->label == group && layout_->method == method && width_ == width)
       return;
+    multi_ = &multi;
     width_ = width;
     layout_ = multi.atom_layout(group, method);
     fields_.resize(multi.number_of_partitions());
@@ -33,6 +41,8 @@ public:
         fields_[p].resize_reuse(size);
     }
   }
+
+  void update() { update(multi_); }
 
   void update(MultiGPU* multi)
   {
@@ -72,6 +82,9 @@ public:
   std::vector<GPU_Vector<T>>& fields() { return fields_; }
   T* data(int p) { return fields_[p].data(); }
   const std::vector<int>& ids(int p) const { return layout_->ids[p]; }
+
+protected:
+  MultiGPU* multi_ = nullptr;
 
 private:
   size_t width_ = 1;

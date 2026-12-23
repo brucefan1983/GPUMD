@@ -148,10 +148,10 @@ Spin_TSPIN::Spin_TSPIN(
   const std::vector<double>& mass_factor_by_type,
   int seed,
   const std::vector<int>& spin_types,
-  Atom& atom,
-  MultiGPU* multigpu)
-  : Spin_Integrator(multigpu, atom, true), use_nhc_(use_nhc)
+  Local_Atom_Range atoms)
+  : Spin_Integrator(atoms, true), use_nhc_(use_nhc)
 {
+  auto& atom = atoms.global();
   const int number_of_atoms = atom.number_of_atoms;
   const auto atom_count = static_cast<size_t>(number_of_atoms);
   const size_t spin_size = 3 * atom_count;
@@ -185,9 +185,9 @@ Spin_TSPIN::Spin_TSPIN(
   if (number_of_active_atoms_ == 0) {
     PRINT_INPUT_ERROR("TSPIN requires at least one positive mass factor.");
   }
-  mass_factor_by_type_.resize(partition_count());
-  twice_kinetic_energy_.resize(partition_count());
-  for (auto local : local_atoms(multigpu_, atom)) {
+  mass_factor_by_type_.resize(atoms_.size());
+  twice_kinetic_energy_.resize(atoms_.size());
+  for (auto local : atoms_) {
     const int p = local.index;
     mass_factor_by_type_[p].resize(factors.size());
     mass_factor_by_type_[p].copy_from_host(factors.data());
@@ -196,10 +196,10 @@ Spin_TSPIN::Spin_TSPIN(
     CHECK(gpuStreamSynchronize(nullptr));
   }
   initialize_spin_velocity(initial_temperature, seed, atom, factors);
-  if (multigpu_) {
-    multigpu_->scatter(&Atom::spin_velocity_per_atom, atom.cpu_spin_velocity_per_atom);
-    for (int p = 0; p < partition_count(); ++p)
-      multigpu_->local_atom(p).spin_velocity_initialized = true;
+  if (auto* multi = atoms.partitions()) {
+    multi->scatter(&Atom::spin_velocity_per_atom, atom.cpu_spin_velocity_per_atom);
+    for (int p = 0; p < atoms_.size(); ++p)
+      multi->local_atom(p).spin_velocity_initialized = true;
   } else
     atom.spin_velocity_per_atom.copy_from_host(atom.cpu_spin_velocity_per_atom.data());
   if (!use_nhc_)
@@ -219,8 +219,8 @@ void Spin_TSPIN::initialize_spin_velocity(
 {
   if (atom.spin_velocity_initialized) {
     // The device holds the current state; output may leave the host cache stale.
-    if (multigpu_)
-      multigpu_->gather(&Atom::spin_velocity_per_atom, atom.cpu_spin_velocity_per_atom);
+    if (auto* multi = atoms_.partitions())
+      multi->gather(&Atom::spin_velocity_per_atom, atom.cpu_spin_velocity_per_atom);
     else
       atom.spin_velocity_per_atom.copy_to_host(atom.cpu_spin_velocity_per_atom.data());
     const int number_of_atoms = atom.number_of_atoms;
@@ -305,9 +305,9 @@ void Spin_TSPIN::initialize_spin_velocity(
   printf("Initialized TSPIN velocities with seed %d.\n", seed);
 }
 
-double Spin_TSPIN::find_twice_kinetic_energy(Atom& atom)
+double Spin_TSPIN::find_twice_kinetic_energy()
 {
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : atoms_) {
     const int p = local.index;
     const auto& a = local.atom;
     const int n = a.number_of_atoms;
@@ -324,16 +324,13 @@ double Spin_TSPIN::find_twice_kinetic_energy(Atom& atom)
     GPU_CHECK_KERNEL
   }
   double total = 0.0;
-  if (multigpu_)
-    multigpu_->reduce_sum(twice_kinetic_energy_.data(), &total, 1);
-  else if (atom.number_of_atoms)
-    twice_kinetic_energy_[0].copy_to_host(&total);
+  atoms_.reduce_sum(twice_kinetic_energy_.data(), &total, 1);
   return total;
 }
 
-double Spin_TSPIN::find_nhc_factor(const double time_step, Atom& atom)
+double Spin_TSPIN::find_nhc_factor(const double time_step)
 {
-  const double twice_kinetic_energy = find_twice_kinetic_energy(atom);
+  const double twice_kinetic_energy = find_twice_kinetic_energy();
   const double thermal_energy = K_B * temperature;
   const double degrees_of_freedom = 3.0 * number_of_active_atoms_;
   return nhc(
@@ -347,9 +344,9 @@ double Spin_TSPIN::find_nhc_factor(const double time_step, Atom& atom)
     time_step * 0.5);
 }
 
-void Spin_TSPIN::scale_spin_velocity(double factor, Atom& atom)
+void Spin_TSPIN::scale_spin_velocity(double factor)
 {
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : atoms_) {
     const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
@@ -359,11 +356,11 @@ void Spin_TSPIN::scale_spin_velocity(double factor, Atom& atom)
   }
 }
 
-void Spin_TSPIN::compute1(const double time_step, Atom& atom)
+void Spin_TSPIN::compute1(const double time_step)
 {
   if (use_nhc_)
-    scale_spin_velocity(find_nhc_factor(time_step, atom), atom);
-  for (auto local : local_atoms(multigpu_, atom)) {
+    scale_spin_velocity(find_nhc_factor(time_step));
+  for (auto local : atoms_) {
     const int p = local.index;
     auto& a = local.atom;
     const int n = a.number_of_atoms;
@@ -388,9 +385,9 @@ void Spin_TSPIN::compute1(const double time_step, Atom& atom)
   }
 }
 
-void Spin_TSPIN::compute2(const double time_step, Atom& atom)
+void Spin_TSPIN::compute2(const double time_step)
 {
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : atoms_) {
     const int p = local.index;
     auto& a = local.atom;
     const int n = a.number_of_atoms;
@@ -407,5 +404,5 @@ void Spin_TSPIN::compute2(const double time_step, Atom& atom)
     GPU_CHECK_KERNEL
   }
   if (use_nhc_)
-    scale_spin_velocity(find_nhc_factor(time_step, atom), atom);
+    scale_spin_velocity(find_nhc_factor(time_step));
 }

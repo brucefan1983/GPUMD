@@ -26,14 +26,13 @@ class Spin_Integrator
 public:
   virtual ~Spin_Integrator(void) = default;
 
-  virtual void compute1(const double time_step, Atom& atom) = 0;
-  virtual void compute2(const double time_step, Atom& atom) = 0;
+  virtual void compute1(const double time_step) = 0;
+  virtual void compute2(const double time_step) = 0;
 
   double temperature = 0.0;
 
 protected:
-  Spin_Integrator(MultiGPU* multigpu, Atom& atom, bool inertial);
-  MultiGPU* multigpu_;
-  int partition_count() const { return multigpu_ ? multigpu_->number_of_partitions() : 1; }
+  Spin_Integrator(Local_Atom_Range atoms, bool inertial);
+  Local_Atom_Range atoms_;
   Atom_State<double, true> initial_;
 };

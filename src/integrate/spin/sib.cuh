@@ -28,11 +28,10 @@ class Atom;
 class Spin_SIB : public Spin_Integrator
 {
 public:
-  Spin_SIB(
-    double alpha, double gamma, double spin_temperature, int seed, Atom& atom, MultiGPU* multigpu);
+  Spin_SIB(double alpha, double gamma, double spin_temperature, int seed, Local_Atom_Range atoms);
 
-  void compute1(const double time_step, Atom& atom) override;
-  void compute2(const double time_step, Atom& atom) override;
+  void compute1(const double time_step) override;
+  void compute2(const double time_step) override;
 
 private:
   double alpha_;

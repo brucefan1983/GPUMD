@@ -283,7 +283,7 @@ void Ensemble_TI_Nep::compute2(
   }
   pe_nep2_ = sum_ti_energy(multigpu_, potential);
   find_lambda(step, atoms.number_of_atoms);
-  for (auto local : local_atoms(multigpu_, atoms)) {
+  for (auto local : atom_range(atoms)) {
     const int n = local.atom.number_of_atoms;
     if (n)
       add_nep2_force(

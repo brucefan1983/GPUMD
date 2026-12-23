@@ -127,7 +127,7 @@ void Spin_Ensemble::prepare_pressure_virial(Atom& atom)
 {
   if (pressure_virial_.empty())
     return;
-  for (auto local : local_atoms(multigpu_, atom)) {
+  for (auto local : atom_range(atom)) {
     const int p = local.index;
     const int n = local.atom.number_of_atoms;
     if (!n)
@@ -166,8 +166,8 @@ void Spin_Ensemble::find_spin_thermo(
 void Spin_Ensemble::evaluate(Force& force, Box& box, Atom& atom, const std::vector<Group>& group)
 {
   force.compute(box, atom, group);
-  modifiers_.update(multigpu_);
-  for (auto local : local_atoms(multigpu_, atom)) {
+  modifiers_.update();
+  for (auto local : atom_range(atom)) {
     const int p = local.index;
     auto& a = local.atom;
     const int n = a.number_of_atoms;
@@ -200,8 +200,8 @@ void Spin_Ensemble::refresh_endpoint(
   // Reuse each Action's already sampled increment. Replaying post_force would
   // resample mechanical noise. Magnetic Actions add a constant field on a group
   // or fractional region; the corrector preserves membership under cell scaling.
-  modifiers_.initialize(multigpu_, atom.number_of_atoms, 16);
-  for (auto local : local_atoms(multigpu_, atom)) {
+  modifiers_.initialize(atom_range(atom), 16);
+  for (auto local : atom_range(atom)) {
     const int p = local.index;
     const auto& a = local.atom;
     const int n = a.number_of_atoms;
@@ -224,14 +224,14 @@ void Spin_Ensemble::refresh_endpoint(
   const bool midpoint = uses_lattice_midpoint();
   const Box endpoint_box = box;
   if (midpoint) {
-    start_position_.update(multigpu_);
-    endpoint_position_.initialize(multigpu_, atom.number_of_atoms, 3);
-    endpoint_images_.initialize(multigpu_, atom.number_of_atoms, 3);
+    start_position_.update();
+    endpoint_position_.initialize(atom_range(atom), 3);
+    endpoint_images_.initialize(atom_range(atom), 3);
     for (int i = 0; i < 9; ++i)
       box.cpu_h[i] = 0.5 * (start_box_.cpu_h[i] + endpoint_box.cpu_h[i]);
     box.get_inverse();
     // Interpolate continuously, then wrap completely in the midpoint cell before force evaluation.
-    for (auto local : local_atoms(multigpu_, atom)) {
+    for (auto local : atom_range(atom)) {
       const int p = local.index;
       auto& a = local.atom;
       const int n = a.number_of_atoms;
@@ -248,14 +248,14 @@ void Spin_Ensemble::refresh_endpoint(
     evaluate(force, box, atom, group);
   }
   if (use_spin_sib_)
-    spin_integrator_->compute2(dt, atom);
+    spin_integrator_->compute2(dt);
   if (use_spin_glsd_) {
     // With fixed geometry the predictor field already belongs to the midpoint.
     for (int iteration = 0;; ++iteration) {
       auto& glsd = static_cast<Spin_GLSD&>(*spin_integrator_);
-      glsd.compute2(dt, atom);
+      glsd.compute2(dt);
       if (glsd.converged() || iteration + 1 >= spin_glsd_midpoint_max_iter_) {
-        glsd.finish_step(atom);
+        glsd.finish_step();
         break;
       }
       evaluate(force, box, atom, group);
@@ -263,19 +263,16 @@ void Spin_Ensemble::refresh_endpoint(
   }
   if (midpoint) {
     box = endpoint_box;
-    endpoint_position_.update(multigpu_);
-    endpoint_images_.update(multigpu_);
-    for (auto local : local_atoms(multigpu_, atom)) {
+    endpoint_position_.update();
+    endpoint_images_.update();
+    for (auto local : atom_range(atom)) {
       const int p = local.index;
       local.atom.position_per_atom.copy_from_device_async(endpoint_position_.data(p), local.stream);
       local.atom.position_image.copy_from_device_async(endpoint_images_.data(p), local.stream);
     }
   }
   evaluate(force, box, atom, group);
-  if (multigpu_)
-    multigpu_->update_unwrapped_position(box);
-  else
-    atom.update_unwrapped_position(box);
+  update_unwrapped_position(atom, box);
   if (midpoint && !lattice_)
     return; // Coupled Verlet evaluates thermo after its final velocity update.
   prepare_pressure_virial(atom);
