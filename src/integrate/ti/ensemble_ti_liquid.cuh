@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "integrate/ensemble_lan.cuh"
+#include "integrate/ensemble/ensemble_lan.cuh"
 #include "utilities/gpu_scan.cuh"
 #include <cstdio>
 #include <string>

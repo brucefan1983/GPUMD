@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "force/ewald.cuh"
+#include "force/long_range/ewald.cuh"
 #include "force/potential.cuh"
 #include "utilities/gpu_scan.cuh"
 
