@@ -638,7 +638,22 @@ void Ensemble_MTTK::find_thermo(
   double* host,
   int count)
 {
-  Ensemble::find_thermo(box.get_volume(), group, atom, thermo, host, count);
+  if (partition_count() > 1) {
+    Ensemble::find_thermo(box.get_volume(), group, atom, thermo, host, count);
+    return;
+  }
+  thermo_.compute(
+    get_number_of_atoms_for_temperature(atom.number_of_atoms, group),
+    box.get_volume(),
+    atom.mass,
+    atom.potential_per_atom,
+    atom.velocity_per_atom,
+    atom.virial_per_atom,
+    thermo,
+    nullptr,
+    count);
+  if (host)
+    thermo.copy_to_host(host, count);
 }
 
 double Ensemble_MTTK::find_current_temperature(

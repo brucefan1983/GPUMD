@@ -31,6 +31,8 @@ public:
   }
   void bind(Measure_Sample* sample) { sample_ = sample; }
   void begin() { valid_ = false; }
+  GPU_Vector<double>& source(Atom& atom) const { return atom.*source_; }
+  const std::vector<double>& read(Atom& atom, std::vector<double>& scratch);
   const std::vector<double>& get(Atom& atom, bool enabled = true, int method = -1, int group = -1);
 
 private:
@@ -49,13 +51,15 @@ public:
   void bind(MultiGPU* gpu);
   void begin();
   void invalidate_forces();
+  void invalidate_charge();
   bool packed(int method) const { return gpu_ && method >= 0; }
   void copy_types(Atom& atom, std::vector<int>& values);
   void copy_local(int p, GPU_Vector<double>& source, std::vector<double>& values);
   const std::vector<float>&
   charge(Atom& atom, Force& force, bool enabled, bool predicted, int method, int group);
-  const std::vector<float>& bec(Atom& atom, Force& force, bool enabled, int method, int group);
-  void read_mass(Atom& atom);
+  const std::vector<float>& bec(Force& force, bool enabled, int method, int group);
+  GPU_Vector<float>& charge_source(Atom& atom, Force& force) const;
+  GPU_Vector<float>& bec_source(Force& force) const;
 
   void prepare_cells(int n);
   Structure_Cells& cells() { return *cells_; }
@@ -75,6 +79,7 @@ public:
   Sample_Field potential{&Atom::potential_per_atom};
   Sample_Field unwrapped{&Atom::unwrapped_position};
   Sample_Field atom_virial{&Atom::virial_per_atom};
+  Sample_Field mass{&Atom::mass, &Atom::cpu_mass};
 
   const std::vector<double>& get(GPU_Vector<double> Atom::* field, int method = -1, int group = -1);
   const std::vector<float>& get(GPU_Vector<float> Atom::* field, int method, int group);
@@ -107,6 +112,8 @@ private:
   std::unique_ptr<Structure_Cells> cells_;
   size_t virial_ready_ = 0;
   bool fields_ready_ = false;
+  bool charge_ready_ = false;
+  bool bec_ready_ = false;
   std::vector<float> bec_;
   bool structure_ready_ = false;
   std::vector<double> total_;

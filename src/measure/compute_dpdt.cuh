@@ -56,11 +56,11 @@ public:
 
 private:
   struct Workspace {
-    GPU_Vector<float> per_atom;
-    GPU_Vector<float> total;
+    GPU_Vector<float> per_atom, total;
   };
-  std::vector<Workspace> workspace_;
+  std::vector<Workspace> work_;
   GPU_Pinned_Vector<float> partial_;
+  void sample(const Atom& atom, const GPU_Vector<float>& bec, Workspace& work, gpuStream_t stream);
   double p_integral_[3];
   double p_integral_dt_;
   double p_integral_time_;

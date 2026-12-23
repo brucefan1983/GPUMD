@@ -21,8 +21,8 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "add_random_force.cuh"
-#include "measure/transport/reduction.cuh"
 #include "model/atom.cuh"
+#include "transport/reduction.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
 #include <cstdlib>

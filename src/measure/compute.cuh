@@ -70,22 +70,14 @@ private:
 
   std::vector<GPU_Vector<double>> sums_;
   std::vector<double> cpu_group_sum_ave_;
-  struct Workspace {
-    GPU_Vector<double> x, y, z;
-  };
-  std::vector<Workspace> work_;
-  void sample(
-    Atom& atom,
-    const std::vector<Group>& group,
-    Workspace& work,
-    GPU_Vector<double>& sum,
-    gpuStream_t stream);
-
+  std::vector<GPU_Vector<double>> work_;
   int number_of_scalars_ = 0;
 
-  void output_results(const double energy_transferred[], const std::vector<Group>& group);
-
-  // Handle multiple thermal reservoirs
-  void output_results_n(
-    const double energy_transferred_n[], const std::vector<Group>& group, int num_thermostats);
+  void sample(
+    const Atom& atom,
+    const Group& group,
+    GPU_Vector<double>& work,
+    GPU_Vector<double>& sums,
+    gpuStream_t stream);
+  void output_results(const Group& group, const double* energy, int num_thermostats);
 };

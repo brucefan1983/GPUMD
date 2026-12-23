@@ -89,119 +89,6 @@ Potential_Evaluator& Measure::get_potential_evaluator()
   return *potential_evaluator_;
 }
 
-enum class Action_Kind {
-  Other,
-  DumpThermo,
-  DumpNetcdf,
-  Plumed,
-  EnhancedSampling,
-  DumpRestart,
-  DumpXyz,
-  DumpCg,
-  DumpObserver,
-  DumpShockNemd,
-  DumpDipole,
-  DumpPolarizability,
-  Active,
-  ComputeExtrapolation,
-  ComputeDos,
-  ComputeSdc,
-  ComputeMsd,
-  ComputeCmass,
-  ComputeIc,
-  ComputeRdf,
-  ComputeSro,
-  ComputeCna,
-  ComputeXrd,
-  ComputeAdf,
-  ComputeOrientorder,
-  ComputeCluster,
-  ComputeAngularRdf,
-  ComputeDpdt,
-  ComputeHac,
-  ComputeViscosity,
-  ComputeHnemd,
-  ComputeHnemdec,
-  ComputeShc,
-  ComputeGkma,
-  ComputeHnema,
-  Deform,
-  ComputeChunk,
-  ComputeReactCount,
-  Compute,
-  ElectronStop,
-  AddRandomForce,
-  AddForce,
-  AddIndenter,
-  AddSpring,
-  AddMfield,
-  AddEfield,
-};
-
-static Action_Kind partition_action(const std::string& name)
-{
-  struct Entry {
-    const char* name;
-    Action_Kind kind;
-  };
-  static const Entry entries[] = {
-    {"dump_thermo", Action_Kind::DumpThermo},
-    {"dump_netcdf", Action_Kind::DumpNetcdf},
-    {"plumed", Action_Kind::Plumed},
-    {"enhanced_sampling", Action_Kind::EnhancedSampling},
-    {"dump_restart", Action_Kind::DumpRestart},
-    {"dump_xyz", Action_Kind::DumpXyz},
-    {"dump_cg", Action_Kind::DumpCg},
-    {"dump_observer", Action_Kind::DumpObserver},
-    {"dump_shock_nemd", Action_Kind::DumpShockNemd},
-    {"dump_dipole", Action_Kind::DumpDipole},
-    {"dump_polarizability", Action_Kind::DumpPolarizability},
-    {"active", Action_Kind::Active},
-    {"compute_extrapolation", Action_Kind::ComputeExtrapolation},
-    {"compute_dos", Action_Kind::ComputeDos},
-    {"compute_sdc", Action_Kind::ComputeSdc},
-    {"compute_msd", Action_Kind::ComputeMsd},
-    {"compute_cmass", Action_Kind::ComputeCmass},
-    {"compute_ic", Action_Kind::ComputeIc},
-    {"compute_rdf", Action_Kind::ComputeRdf},
-    {"compute_sro", Action_Kind::ComputeSro},
-    {"compute_cna", Action_Kind::ComputeCna},
-    {"compute_xrd", Action_Kind::ComputeXrd},
-    {"compute_adf", Action_Kind::ComputeAdf},
-    {"compute_orientorder", Action_Kind::ComputeOrientorder},
-    {"compute_cluster", Action_Kind::ComputeCluster},
-    {"compute_angular_rdf", Action_Kind::ComputeAngularRdf},
-    {"compute_dpdt", Action_Kind::ComputeDpdt},
-    {"compute_hac", Action_Kind::ComputeHac},
-    {"compute_viscosity", Action_Kind::ComputeViscosity},
-    {"compute_hnemd", Action_Kind::ComputeHnemd},
-    {"compute_hnemdec", Action_Kind::ComputeHnemdec},
-    {"compute_shc", Action_Kind::ComputeShc},
-    {"compute_gkma", Action_Kind::ComputeGkma},
-    {"compute_hnema", Action_Kind::ComputeHnema},
-    {"deform", Action_Kind::Deform},
-    {"compute_chunk", Action_Kind::ComputeChunk},
-    {"compute_react_count", Action_Kind::ComputeReactCount},
-    {"compute", Action_Kind::Compute},
-    {"electron_stop", Action_Kind::ElectronStop},
-    {"add_random_force", Action_Kind::AddRandomForce},
-    {"add_force", Action_Kind::AddForce},
-    {"add_indenter", Action_Kind::AddIndenter},
-    {"add_spring", Action_Kind::AddSpring},
-    {"add_mfield", Action_Kind::AddMfield},
-    {"add_efield", Action_Kind::AddEfield},
-  };
-  for (const auto& entry : entries)
-    if (name == entry.name)
-      return entry.kind;
-  return Action_Kind::Other;
-}
-
-bool Measure::supports_partitions(const std::string& name)
-{
-  return partition_action(name) != Action_Kind::Other;
-}
-
 bool Measure::parse_action(
   const std::vector<std::string>& tokens,
   Integrate& integrate,
@@ -212,106 +99,106 @@ bool Measure::parse_action(
   const RunInput& run_input,
   Force& force)
 {
-  const auto kind = partition_action(tokens[0]);
+  const auto& name = tokens[0];
+  std::unique_ptr<Action> action;
   const int number_of_types = static_cast<int>(atom.type_symbols.size());
-  if (kind == Action_Kind::DumpThermo) {
-    actions_.emplace_back(std::make_unique<Dump_Thermo>(tokens));
-  } else if (tokens[0] == "dump_position") {
+  if (name == "dump_thermo") {
+    action = std::make_unique<Dump_Thermo>(tokens);
+  } else if (name == "dump_position") {
     PRINT_INPUT_ERROR("dump_position has been removed. "
                       "Use dump_xyz <interval> <filename> instead.");
-  } else if (kind == Action_Kind::DumpNetcdf) {
+  } else if (name == "dump_netcdf") {
 #ifdef USE_NETCDF
-    actions_.emplace_back(std::make_unique<DUMP_NETCDF>(
-      tokens, group, atom, is_nep_charge_potential(first_potential_filename)));
+    action = std::make_unique<DUMP_NETCDF>(
+      tokens, group, atom, is_nep_charge_potential(first_potential_filename));
 #else
     PRINT_INPUT_ERROR("dump_netcdf is available only when USE_NETCDF flag is set.\n");
 #endif
-  } else if (kind == Action_Kind::Plumed) {
+  } else if (name == "plumed") {
 #ifdef USE_PLUMED
-    actions_.emplace_back(std::make_unique<PLUMED>(tokens));
+    action = std::make_unique<PLUMED>(tokens);
 #else
     PRINT_INPUT_ERROR("plumed is available only when USE_PLUMED flag is set.\n");
 #endif
-  } else if (kind == Action_Kind::EnhancedSampling) {
-    actions_.emplace_back(std::make_unique<EnhancedSamplingAction>(tokens));
-  } else if (kind == Action_Kind::DumpRestart) {
-    actions_.emplace_back(std::make_unique<Dump_Restart>(tokens));
-  } else if (tokens[0] == "dump_velocity") {
+  } else if (name == "enhanced_sampling") {
+    action = std::make_unique<EnhancedSamplingAction>(tokens);
+  } else if (name == "dump_restart") {
+    action = std::make_unique<Dump_Restart>(tokens);
+  } else if (name == "dump_velocity") {
     PRINT_INPUT_ERROR("dump_velocity has been removed. "
                       "Use dump_xyz <interval> <filename> velocity instead.");
-  } else if (tokens[0] == "dump_force") {
+  } else if (name == "dump_force") {
     PRINT_INPUT_ERROR("dump_force has been removed. "
                       "Use dump_xyz <interval> <filename> force instead.");
-  } else if (tokens[0] == "dump_exyz") {
+  } else if (name == "dump_exyz") {
     PRINT_INPUT_ERROR("dump_exyz has been removed. "
                       "Use dump_xyz <interval> <filename> velocity force potential instead.");
-  } else if (kind == Action_Kind::DumpXyz) {
-    actions_.emplace_back(std::make_unique<Dump_XYZ>(
-      tokens, group, atom, is_nep_charge_potential(first_potential_filename)));
-  } else if (kind == Action_Kind::DumpCg) {
-    actions_.emplace_back(std::make_unique<Dump_CG>(tokens, group));
-  } else if (tokens[0] == "dump_beads") {
-    actions_.emplace_back(std::make_unique<Dump_Beads>(tokens));
-  } else if (kind == Action_Kind::DumpObserver) {
-    actions_.emplace_back(
-      std::make_unique<Dump_Observer>(tokens, atom, run_input, get_potential_evaluator(), force));
-  } else if (kind == Action_Kind::DumpShockNemd) {
-    actions_.emplace_back(std::make_unique<Dump_Shock_NEMD>(tokens));
-  } else if (kind == Action_Kind::DumpDipole) {
-    actions_.emplace_back(std::make_unique<Dump_Dipole>(tokens));
-  } else if (kind == Action_Kind::DumpPolarizability) {
-    actions_.emplace_back(std::make_unique<Dump_Polarizability>(tokens));
-  } else if (kind == Action_Kind::Active) {
-    actions_.emplace_back(
-      std::make_unique<Active>(tokens, atom, run_input, get_potential_evaluator(), force));
-  } else if (kind == Action_Kind::ComputeExtrapolation) {
-    actions_.emplace_back(std::make_unique<Extrapolation>(tokens));
-  } else if (kind == Action_Kind::ComputeDos) {
-    actions_.emplace_back(std::make_unique<DOS>(tokens, group));
-  } else if (kind == Action_Kind::ComputeSdc) {
-    actions_.emplace_back(std::make_unique<SDC>(tokens, group));
-  } else if (kind == Action_Kind::ComputeMsd) {
-    actions_.emplace_back(std::make_unique<MSD>(tokens, group, atom));
-  } else if (kind == Action_Kind::ComputeCmass) {
-    actions_.emplace_back(std::make_unique<ComputeCmass>(tokens, group, atom));
-  } else if (kind == Action_Kind::ComputeIc) {
-    actions_.emplace_back(std::make_unique<IC>(tokens, atom));
-  } else if (kind == Action_Kind::ComputeRdf) {
-    actions_.emplace_back(std::make_unique<RDF>(tokens, atom.cpu_type_size));
-  } else if (kind == Action_Kind::ComputeSro) {
-    actions_.emplace_back(std::make_unique<SRO>(tokens, atom));
-  } else if (kind == Action_Kind::ComputeCna) {
-    actions_.emplace_back(std::make_unique<CNA>(tokens, group));
-  } else if (kind == Action_Kind::ComputeXrd) {
-    actions_.emplace_back(std::make_unique<XRD>(tokens, group));
-  } else if (kind == Action_Kind::ComputeAdf) {
-    actions_.emplace_back(std::make_unique<ADF>(tokens, box, number_of_types));
-  } else if (kind == Action_Kind::ComputeOrientorder) {
-    actions_.emplace_back(std::make_unique<OrientOrder>(tokens));
-  } else if (kind == Action_Kind::ComputeCluster) {
-    actions_.emplace_back(std::make_unique<Cluster>(tokens, group, atom));
-  } else if (kind == Action_Kind::ComputeAngularRdf) {
-    actions_.emplace_back(std::make_unique<AngularRDF>(tokens, box, number_of_types));
-  } else if (kind == Action_Kind::ComputeDpdt) {
-    actions_.emplace_back(
-      std::make_unique<Compute_dpdt>(tokens, is_nep_charge_potential(first_potential_filename)));
-  } else if (tokens[0] == "compute_es") {
-    actions_.emplace_back(std::make_unique<Compute_es>(tokens));
-  } else if (kind == Action_Kind::ComputeHac) {
-    actions_.emplace_back(std::make_unique<HAC>(tokens));
-  } else if (kind == Action_Kind::ComputeViscosity) {
-    actions_.emplace_back(std::make_unique<Viscosity>(tokens));
-  } else if (kind == Action_Kind::ComputeHnemd) {
-    actions_.emplace_back(std::make_unique<HNEMD>(tokens));
-  } else if (kind == Action_Kind::ComputeHnemdec) {
-    actions_.emplace_back(std::make_unique<HNEMDEC>(tokens));
-  } else if (kind == Action_Kind::ComputeShc) {
-    actions_.emplace_back(std::make_unique<SHC>(tokens, group));
-  } else if (kind == Action_Kind::ComputeGkma) {
-    actions_.emplace_back(std::make_unique<MODAL_ANALYSIS>(tokens, number_of_types, 0));
-  } else if (kind == Action_Kind::ComputeHnema) {
-    actions_.emplace_back(std::make_unique<MODAL_ANALYSIS>(tokens, number_of_types, 1));
-  } else if (kind == Action_Kind::Deform) {
+  } else if (name == "dump_xyz") {
+    action = std::make_unique<Dump_XYZ>(
+      tokens, group, atom, is_nep_charge_potential(first_potential_filename));
+  } else if (name == "dump_cg") {
+    action = std::make_unique<Dump_CG>(tokens, group);
+  } else if (name == "dump_beads") {
+    action = std::make_unique<Dump_Beads>(tokens);
+  } else if (name == "dump_observer") {
+    action =
+      std::make_unique<Dump_Observer>(tokens, atom, run_input, get_potential_evaluator(), force);
+  } else if (name == "dump_shock_nemd") {
+    action = std::make_unique<Dump_Shock_NEMD>(tokens);
+  } else if (name == "dump_dipole") {
+    action = std::make_unique<Dump_Dipole>(tokens);
+  } else if (name == "dump_polarizability") {
+    action = std::make_unique<Dump_Polarizability>(tokens);
+  } else if (name == "active") {
+    action = std::make_unique<Active>(tokens, atom, run_input, get_potential_evaluator(), force);
+  } else if (name == "compute_extrapolation") {
+    action = std::make_unique<Extrapolation>(tokens);
+  } else if (name == "compute_dos") {
+    action = std::make_unique<DOS>(tokens, group);
+  } else if (name == "compute_sdc") {
+    action = std::make_unique<SDC>(tokens, group);
+  } else if (name == "compute_msd") {
+    action = std::make_unique<MSD>(tokens, group, atom);
+  } else if (name == "compute_cmass") {
+    action = std::make_unique<ComputeCmass>(tokens, group, atom);
+  } else if (name == "compute_ic") {
+    action = std::make_unique<IC>(tokens, atom);
+  } else if (name == "compute_rdf") {
+    action = std::make_unique<RDF>(tokens, atom.cpu_type_size);
+  } else if (name == "compute_sro") {
+    action = std::make_unique<SRO>(tokens, atom);
+  } else if (name == "compute_cna") {
+    action = std::make_unique<CNA>(tokens, group);
+  } else if (name == "compute_xrd") {
+    action = std::make_unique<XRD>(tokens, group);
+  } else if (name == "compute_adf") {
+    action = std::make_unique<ADF>(tokens, box, number_of_types);
+  } else if (name == "compute_orientorder") {
+    action = std::make_unique<OrientOrder>(tokens);
+  } else if (name == "compute_cluster") {
+    action = std::make_unique<Cluster>(tokens, group, atom);
+  } else if (name == "compute_angular_rdf") {
+    action = std::make_unique<AngularRDF>(tokens, box, number_of_types);
+  } else if (name == "compute_dpdt") {
+    action =
+      std::make_unique<Compute_dpdt>(tokens, is_nep_charge_potential(first_potential_filename));
+  } else if (name == "compute_es") {
+    action = std::make_unique<Compute_es>(tokens);
+  } else if (name == "compute_hac") {
+    action = std::make_unique<HAC>(tokens);
+  } else if (name == "compute_viscosity") {
+    action = std::make_unique<Viscosity>(tokens);
+  } else if (name == "compute_hnemd") {
+    action = std::make_unique<HNEMD>(tokens);
+  } else if (name == "compute_hnemdec") {
+    action = std::make_unique<HNEMDEC>(tokens);
+  } else if (name == "compute_shc") {
+    action = std::make_unique<SHC>(tokens, group);
+  } else if (name == "compute_gkma") {
+    action = std::make_unique<MODAL_ANALYSIS>(tokens, number_of_types, 0);
+  } else if (name == "compute_hnema") {
+    action = std::make_unique<MODAL_ANALYSIS>(tokens, number_of_types, 1);
+  } else if (name == "deform") {
     auto deform = std::make_unique<Deform>(tokens);
     integrate.set_deform(
       deform->get_deform_x(),
@@ -320,45 +207,45 @@ bool Measure::parse_action(
       deform->get_deform_xy(),
       deform->get_deform_xz(),
       deform->get_deform_yz());
-    actions_.emplace_back(std::move(deform));
-  } else if (kind == Action_Kind::ComputeChunk) {
-    actions_.emplace_back(std::make_unique<ComputeChunk>(tokens, box));
-  } else if (kind == Action_Kind::ComputeReactCount) {
-    actions_.emplace_back(std::make_unique<ComputeReactCount>(tokens));
-  } else if (kind == Action_Kind::Compute) {
-    actions_.emplace_back(std::make_unique<Compute>(tokens, group));
-  } else if (kind == Action_Kind::ElectronStop) {
-    actions_.emplace_back(
-      std::make_unique<Electron_Stop>(tokens, atom.number_of_atoms, number_of_types));
-  } else if (kind == Action_Kind::AddRandomForce) {
-    actions_.emplace_back(std::make_unique<Add_Random_Force>(tokens, atom.number_of_atoms));
-  } else if (kind == Action_Kind::AddForce) {
-    actions_.emplace_back(std::make_unique<Add_Force>(tokens, group));
-  } else if (kind == Action_Kind::AddIndenter) {
+    action = std::move(deform);
+  } else if (name == "compute_chunk") {
+    action = std::make_unique<ComputeChunk>(tokens, box);
+  } else if (name == "compute_react_count") {
+    action = std::make_unique<ComputeReactCount>(tokens);
+  } else if (name == "compute") {
+    action = std::make_unique<Compute>(tokens, group);
+  } else if (name == "electron_stop") {
+    action = std::make_unique<Electron_Stop>(tokens, atom.number_of_atoms, number_of_types);
+  } else if (name == "add_random_force") {
+    action = std::make_unique<Add_Random_Force>(tokens, atom.number_of_atoms);
+  } else if (name == "add_force") {
+    action = std::make_unique<Add_Force>(tokens, group);
+  } else if (name == "add_indenter") {
     auto indenter = std::make_unique<Add_Indenter>(tokens, group);
-    for (const auto& action : actions_) {
+    for (const auto& existing : actions_) {
       if (
-        action->action_name == "add_indenter" &&
-        static_cast<const Add_Indenter&>(*action).get_filename() == indenter->get_filename()) {
+        existing->action_name == "add_indenter" &&
+        static_cast<const Add_Indenter&>(*existing).get_filename() == indenter->get_filename()) {
         PRINT_INPUT_ERROR("add_indenter output filenames must be distinct within a run.");
       }
     }
-    actions_.emplace_back(std::move(indenter));
-  } else if (kind == Action_Kind::AddSpring) {
-    actions_.emplace_back(std::make_unique<Add_Spring>(tokens, group, atom));
+    action = std::move(indenter);
+  } else if (name == "add_spring") {
+    action = std::make_unique<Add_Spring>(tokens, group, atom);
     unwrapped_after_force_ = true;
-  } else if (kind == Action_Kind::AddMfield) {
-    actions_.emplace_back(std::make_unique<Spin_Magnetic_Field>(tokens, group));
-  } else if (kind == Action_Kind::AddEfield) {
-    actions_.emplace_back(std::make_unique<Add_Efield>(
-      tokens, group, is_nep_charge_potential(first_potential_filename)));
-  } else if (tokens[0] == "mc") {
-    actions_.emplace_back(std::make_unique<MC>(tokens, group, atom, first_potential_filename));
-  } else if (tokens[0] == "compute_lsqt") {
-    actions_.emplace_back(std::make_unique<LSQT>(tokens));
+  } else if (name == "add_mfield") {
+    action = std::make_unique<Spin_Magnetic_Field>(tokens, group);
+  } else if (name == "add_efield") {
+    action = std::make_unique<Add_Efield>(
+      tokens, group, is_nep_charge_potential(first_potential_filename));
+  } else if (name == "mc") {
+    action = std::make_unique<MC>(tokens, group, atom, first_potential_filename);
+  } else if (name == "compute_lsqt") {
+    action = std::make_unique<LSQT>(tokens);
   } else {
     return false;
   }
+  actions_.emplace_back(std::move(action));
   return true;
 }
 
@@ -366,12 +253,12 @@ void Measure::check_compatibility(
   const bool adaptive_time_step,
   const Integrate& integrate,
   const std::vector<Group>& group,
-  const Force& force) const
+  const Force& force)
 {
   std::vector<std::string> action_names;
   int number_of_hnemd_methods = 0;
   int number_of_modal_methods = 0;
-  bool has_hnemd_force = false;
+  has_hnemd_force_ = false;
   bool has_deform = false;
   bool has_enhanced_sampling = false;
   bool has_indenter = false;
@@ -404,7 +291,7 @@ void Measure::check_compatibility(
       ++number_of_hnemd_methods;
     }
     if (action->action_name == "compute_hnemd" || action->action_name == "compute_hnema") {
-      has_hnemd_force = true;
+      has_hnemd_force_ = true;
     }
     if (action->action_name == "compute_gkma" || action->action_name == "compute_hnema") {
       ++number_of_modal_methods;
@@ -546,7 +433,7 @@ void Measure::check_compatibility(
           .c_str());
     }
     if (
-      has_hnemd_force &&
+      has_hnemd_force_ &&
       (action_name == "add_force" || action_name == "add_efield" || action_name == "add_spring" ||
        action_name == "add_random_force" || action_name == "electron_stop" ||
        action_name == "plumed" || action_name == "enhanced_sampling")) {
@@ -559,6 +446,7 @@ Measure::Step Measure::plan(int step)
 {
   sample_.structure_cutoff = 0.0;
   Step result;
+  result.atoms = has_hnemd_force_;
   for (const auto& action : actions_) {
     if (!action->samples(step))
       continue;

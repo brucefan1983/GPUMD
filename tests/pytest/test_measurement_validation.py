@@ -1,5 +1,8 @@
-"""Reject invalid measurement options through the GPUMD executable."""
+"""Check measurement options and sampling through the GPUMD executable."""
 
+import subprocess
+
+import numpy as np
 import pytest
 
 from input_validation_helpers import CU_INPUTS, POTENTIAL, assert_rejected_input
@@ -127,3 +130,58 @@ def test_measurement_option_rejection(tmp_path, gpumd_command, run_input, expect
 )
 def test_msd_rejection(tmp_path, gpumd_command, run_input, expected_stderr):
     assert_rejected_input(tmp_path, gpumd_command, run_input, expected_stderr, CU_INPUTS)
+
+
+@pytest.mark.parametrize('interval, frames', [(1, [1, 4, 7, 8]), (2, [2, 6, 9]), (4, [4])])
+def test_periodic_measurements(tmp_path, gpumd_command, interval, frames):
+    (tmp_path / 'model.xyz').write_text(
+        '4\n'
+        'pbc="T T T" Lattice="30 0 0 0 30 0 0 0 30" '
+        'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3\n'
+        'Si 5 5 5 28 0.002 0 0\n'
+        'Si 7.4 5 5 28 -0.002 0 0\n'
+        'Si 5 7.4 5 28 0 0.002 0\n'
+        'Si 5 5 7.4 28 0 -0.002 0\n'
+    )
+    for name, value in [('nep.txt', 0.05), ('aux.txt', 0.1)]:
+        (tmp_path / name).write_text(
+            'nep 1 Si\nformat_version 1\nmodel nep\ncutoff 5.6 4.5 100 80\n'
+            'n_max 2 2\nbasis_size 2 2\nl_max 3 0 0\nann 8 0\nenergy_reference 0\n'
+            '@ parameters 131\n' + f'{value}\n' * 131 + '@ q_scaler 12\n' + '1\n' * 12
+        )
+    np.savetxt(tmp_path / 'asi.txt', np.eye(112), fmt='%d', header='Si 112 112', comments='')
+    block = (
+        'ensemble nve\n'
+        'active 3 1 1 1 0 aux.txt\n'
+        'dump_observer 2 3 1 1\n'
+        'compute_extrapolation nep_file aux.txt asi_file asi.txt '
+        f'check_interval {interval} dump_interval 3\n'
+        'dump_xyz 1 state.xyz precision double velocity\n'
+    )
+    (tmp_path / 'run.in').write_text(
+        'potential nep.txt\ntime_step 0.1\n' + block + 'run 7\n' + block + 'run 3\n'
+    )
+    result = subprocess.run(
+        [gpumd_command], cwd=tmp_path, capture_output=True, text=True, timeout=120
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    times = [0.3, 0.6, 1.0]
+    np.testing.assert_allclose(np.loadtxt(tmp_path / 'active.out')[:, 0], times)
+    assert np.loadtxt(tmp_path / 'observer.out').shape[0] == 4
+    headers = (tmp_path / 'observer.xyz').read_text().splitlines()[1::6]
+    np.testing.assert_allclose([float(h.split()[0].split('=')[1]) for h in headers], times)
+
+    def positions(name):
+        lines = (tmp_path / name).read_text().splitlines()
+        assert len(lines) % 6 == 0
+        return np.array(
+            [[line.split()[1:4] for line in lines[i + 2:i + 6]] for i in range(0, len(lines), 6)],
+            dtype=float,
+        )
+
+    trajectory = positions('state.xyz')
+    assert len(trajectory) == 10
+    expected = trajectory[np.array(frames) - 1]
+    actual = positions('extrapolation_dump.xyz')
+    assert actual.shape == expected.shape
+    np.testing.assert_allclose(actual, expected, atol=1e-8, rtol=0)

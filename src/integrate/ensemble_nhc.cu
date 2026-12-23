@@ -27,42 +27,12 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include "utilities/read_file.cuh"
 #include <cmath>
 #define DIM 3
 
 Ensemble_NHC::Ensemble_NHC(const std::vector<std::string>& tokens, const std::vector<Group>& group)
 {
   parse(tokens, group);
-}
-
-void Ensemble_NHC::parse_heat_groups(
-  const std::vector<std::string>& tokens, const std::vector<Group>& group)
-{
-  if (!is_valid_int(tokens[5], &source)) {
-    PRINT_INPUT_ERROR("Group ID for heat source should be an integer.");
-  }
-  if (!is_valid_int(tokens[6], &sink)) {
-    PRINT_INPUT_ERROR("Group ID for heat sink should be an integer.");
-  }
-  if (group.size() < 1) {
-    PRINT_INPUT_ERROR("Cannot heat/cold without grouping method.");
-  }
-  if (source == sink) {
-    PRINT_INPUT_ERROR("Source and sink cannot be the same group.");
-  }
-  if (source < 0) {
-    PRINT_INPUT_ERROR("Group ID for heat source should >= 0.");
-  }
-  if (source >= group[0].number) {
-    PRINT_INPUT_ERROR("Group ID for heat source should < #groups.");
-  }
-  if (sink < 0) {
-    PRINT_INPUT_ERROR("Group ID for heat sink should >= 0.");
-  }
-  if (sink >= group[0].number) {
-    PRINT_INPUT_ERROR("Group ID for heat sink should < #groups.");
-  }
 }
 
 void Ensemble_NHC::parse(const std::vector<std::string>& tokens, const std::vector<Group>& group)
@@ -74,26 +44,7 @@ void Ensemble_NHC::parse(const std::vector<std::string>& tokens, const std::vect
       PRINT_INPUT_ERROR("ensemble nvt_nhc should have 3 parameters.");
     }
 
-    if (!is_valid_real(tokens[2], &temperature1_)) {
-      PRINT_INPUT_ERROR("Initial temperature should be a number.");
-    }
-    if (temperature1_ <= 0.0) {
-      PRINT_INPUT_ERROR("Initial temperature should > 0.");
-    }
-    if (!is_valid_real(tokens[3], &temperature2_)) {
-      PRINT_INPUT_ERROR("Final temperature should be a number.");
-    }
-    if (temperature2_ <= 0.0) {
-      PRINT_INPUT_ERROR("Final temperature should > 0.");
-    }
-    temperature = temperature1_;
-    if (!is_valid_real(tokens[4], &temperature_coupling)) {
-      PRINT_INPUT_ERROR("Temperature coupling should be a number.");
-    }
-    if (temperature_coupling < 1.0) {
-      PRINT_INPUT_ERROR("Temperature coupling should >= 1.");
-    }
-
+    parse_temperature(tokens, temperature1_, temperature2_);
     printf("Use NVT ensemble for this run.\n");
     printf("    choose the Nose-Hoover chain method.\n");
     printf("    initial temperature is %g K.\n", temperature1_);
@@ -116,35 +67,7 @@ void Ensemble_NHC::parse(const std::vector<std::string>& tokens, const std::vect
     PRINT_INPUT_ERROR("Invalid Nose-Hoover chain ensemble type.");
   }
 
-  if (!is_valid_real(tokens[2], &temperature)) {
-    PRINT_INPUT_ERROR("Temperature should be a number.");
-  }
-  if (temperature <= 0.0) {
-    PRINT_INPUT_ERROR("Temperature should > 0.");
-  }
-  if (!is_valid_real(tokens[3], &temperature_coupling)) {
-    PRINT_INPUT_ERROR("Temperature coupling should be a number.");
-  }
-  if (temperature_coupling < 1.0) {
-    PRINT_INPUT_ERROR("Temperature coupling should >= 1.");
-  }
-
-  if (type == EnsembleType::HEAT_NHC) {
-    if (!is_valid_real(tokens[4], &delta_temperature)) {
-      PRINT_INPUT_ERROR("Temperature difference should be a number.");
-    }
-    if (delta_temperature >= temperature || delta_temperature <= -temperature) {
-      PRINT_INPUT_ERROR("|Temperature difference| is too large.");
-    }
-  } else {
-    if (!is_valid_real(tokens[4], &delta_temperature)) {
-      PRINT_INPUT_ERROR("Heating power should be a number.");
-    }
-    if (delta_temperature <= 0.0) {
-      PRINT_INPUT_ERROR("Heating power should > 0.");
-    }
-  }
-
+  parse_heat_temperature(tokens);
   parse_heat_groups(tokens, group);
 
   if (type == EnsembleType::HEAT_NHC) {

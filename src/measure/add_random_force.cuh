@@ -16,10 +16,10 @@
 #pragma once
 #include "action.cuh"
 #include "integrate/langevin_state.cuh"
-#include "utilities/gpu_macro.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
+
 class Add_Random_Force : public Action
 {
 public:

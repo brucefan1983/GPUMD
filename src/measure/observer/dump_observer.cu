@@ -95,6 +95,7 @@ void Dump_Observer::parse(const std::vector<std::string>& tokens)
 void Dump_Observer::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force& force)
 {
+  sample_every(dump_interval_thermo_, Sample::Atoms, dump_interval_exyz_);
   const int number_of_files = 1 + auxiliary_potentials_.size();
   for (int i = 0; i < number_of_files; i++) {
     const std::string file_number = (number_of_files == 1) ? "" : std::to_string(i);
@@ -121,16 +122,15 @@ void Dump_Observer::end_of_step(
   GPU_Vector<double>&,
   Force& force)
 {
-  const bool write_thermo_now = (step + 1) % dump_interval_thermo_ == 0;
-  const bool write_exyz_now = (step + 1) % dump_interval_exyz_ == 0;
-  if (!write_thermo_now && !write_exyz_now)
-    return;
+  const bool write_thermo_now = due(step, dump_interval_thermo_);
+  const bool write_exyz_now = due(step, dump_interval_exyz_);
 
   const int number_of_atoms_for_temperature =
     integrate.get_number_of_atoms_for_temperature(atom.number_of_atoms, group);
   const double temperature_target = integrate.get_target_temperature_of_step();
 
   const int number_of_potentials = 1 + auxiliary_potentials_.size();
+  sample_->invalidate_charge();
   const auto& positions = evaluator_.prepare_positions(force, box, atom);
   for (int potential_index = 0; potential_index < number_of_potentials; potential_index++) {
     evaluator_.compute(force, auxiliary_potentials_, potential_index, box, positions, atom, group);

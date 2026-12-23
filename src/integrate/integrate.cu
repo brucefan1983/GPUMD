@@ -338,11 +338,12 @@ void Integrate::parse_ensemble(
   temperature1_ = temperature2_;
 
   // 1. Determine the integration method
+  const bool spin = Spin_Ensemble::supports(tokens[1]);
   const auto method = partition_ensemble(tokens[1]);
   if (method == EnsembleType::NVE) {
     ensemble_ = std::make_unique<Ensemble_NVE>(tokens);
     type_ = method;
-  } else if (Spin_Ensemble::supports(tokens[1])) {
+  } else if (spin) {
     auto ensemble_spin = std::make_unique<Spin_Ensemble>(tokens, atom, group, force);
     type_ = ensemble_spin->type;
     temperature1_ = ensemble_spin->get_temperature1();
@@ -414,20 +415,14 @@ void Integrate::parse_ensemble(
     temperature1_ = ensemble_npt_qtb->t_start;
     temperature2_ = ensemble_npt_qtb->t_stop;
     ensemble_ = std::move(ensemble_npt_qtb);
-  } else if (method == EnsembleType::HEAT_TTM) {
-    auto ensemble_ttm = std::make_unique<Ensemble_TTM>(tokens, atom, box, group);
-    type_ = ensemble_ttm->type;
-    ensemble_ = std::move(ensemble_ttm);
-  } else if (method == EnsembleType::TTM) {
-    auto ensemble_ttm = std::make_unique<Ensemble_TTM>(tokens, atom, box, group);
-    type_ = ensemble_ttm->type;
-    temperature1_ = 0.0;
-    temperature2_ = 0.0;
-    ensemble_ = std::move(ensemble_ttm);
+  } else if (method == EnsembleType::HEAT_TTM || method == EnsembleType::TTM) {
+    ensemble_ = std::make_unique<Ensemble_TTM>(tokens, atom, box, group);
+    type_ = ensemble_->type;
+    if (type_ == EnsembleType::TTM)
+      temperature1_ = temperature2_ = 0.0;
   } else if (method == EnsembleType::HEAT_HYBRID) {
-    auto ensemble_hybrid = std::make_unique<Ensemble_Heat_Hybrid>(tokens, group);
-    type_ = ensemble_hybrid->type;
-    ensemble_ = std::move(ensemble_hybrid);
+    ensemble_ = std::make_unique<Ensemble_Heat_Hybrid>(tokens, group);
+    type_ = ensemble_->type;
   } else if (
     tokens[1] == "rpmd" || tokens[1] == "trpmd" || tokens[1] == "pimd" || tokens[1] == "pimd_scr") {
     auto ensemble_pimd = std::make_unique<Ensemble_PIMD>(tokens, box);
@@ -493,8 +488,7 @@ void Integrate::parse_ensemble(
   if (type_ != EnsembleType::NVE && type_ != EnsembleType::RPMD && type_ != EnsembleType::TRPMD) {
     has_reference_temperature_ =
       (is_standard_nvt(type_) || is_standard_npt(type_) || type_ == EnsembleType::NPT_QTB ||
-       type_ == EnsembleType::PIMD || tokens[1] == "nvt_mttk" || tokens[1] == "npt_mttk" ||
-       Spin_Ensemble::supports(tokens[1])) &&
+       type_ == EnsembleType::PIMD || tokens[1] == "nvt_mttk" || tokens[1] == "npt_mttk" || spin) &&
       std::isfinite(temperature2_) && temperature2_ > 0.0;
   }
 }

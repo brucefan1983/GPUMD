@@ -28,69 +28,30 @@ class Force;
 
 class Action
 {
-protected:
-  Local_Atom_Range locals(Atom& atom) const { return local_atoms(multigpu_, atom); }
-  int local_count() const { return multigpu_ ? multigpu_->number_of_partitions() : 1; }
-  bool distributed() const { return multigpu_ != nullptr; }
-  void accumulate_locals(std::vector<GPU_Vector<double>>& partial, double* total, int width);
-  void share_force_sum(std::vector<GPU_Vector<double>>& partial);
-  const GPU_Vector<float>& model_bec(Atom& atom, Force& force) const;
-  const GPU_Vector<float>& model_charge(Atom& atom, Force& force) const;
-  void parse_force_group(const std::vector<std::string>& tokens, const std::vector<Group>& group);
-  virtual void apply_group_force(int, Atom&, int, const int*, gpuStream_t, Force&) {}
-  Measure_Sample* sample_ = nullptr;
-  MultiGPU* multigpu_ = nullptr;
-  bool sync_after_post_force_ = true;
-  bool sync_after_end_of_step_ = true;
-  enum class Sample { Atoms, Thermo, Both };
-  Sample sample_data_ = Sample::Both;
-  int end_interval_ = 1;
-  double structure_cutoff_ = 0.0;
-  int unwrapped_interval_ = 0;
-
-  void sample_every(int interval, Sample data = Sample::Atoms)
-  {
-    end_interval_ = interval;
-    sample_data_ = data;
-  }
-
-  void sample_history(int interval)
-  {
-    sample_every(interval);
-    sync_after_end_of_step_ = false;
-  }
-
-  void sample_structure(int interval, double cutoff)
-  {
-    sample_every(interval);
-    structure_cutoff_ = cutoff;
-  }
-
-  void request_unwrapped_position(Atom& atom, int interval)
-  {
-    atom.enable_unwrapped_position();
-    unwrapped_interval_ = interval;
-  }
-
 public:
+  Action(void);
+  virtual ~Action(void);
+
   void bind(MultiGPU& multigpu, Measure_Sample& sample)
   {
     sample_ = &sample;
     multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
   }
-  bool samples(int step) const { return end_interval_ <= 1 || (step + 1) % end_interval_ == 0; }
+  bool samples(int step) const
+  {
+    return end_interval_ == 1 || due(step, end_interval_) ||
+           (other_interval_ && due(step, other_interval_));
+  }
+
   double structure_cutoff() const { return structure_cutoff_; }
   bool reads_thermo() const { return sample_data_ != Sample::Atoms; }
   bool reads_atoms() const { return sample_data_ != Sample::Thermo; }
   bool needs_unwrapped_position(int step) const
   {
-    return unwrapped_interval_ > 0 && (step + 1) % unwrapped_interval_ == 0;
+    return unwrapped_interval_ > 0 && due(step, unwrapped_interval_);
   }
   bool sync_after_post_force() const { return sync_after_post_force_; }
   bool sync_after_end_of_step() const { return sync_after_end_of_step_; }
-  Action(void);
-  virtual ~Action(void);
-
   std::string action_name = "";
 
   virtual void pre_run(
@@ -104,7 +65,7 @@ public:
   {
   }
 
-  virtual void setup_force(double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&);
+  virtual void setup_force(double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&) {}
 
   virtual void end_of_step(
     const int /* number_of_steps */,
@@ -143,7 +104,10 @@ public:
   {
   }
 
-  virtual void post_force(int, double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&);
+  virtual void post_force(int, double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
+  {
+    sync_after_post_force_ = false;
+  }
 
   virtual void post_run(
     const int /* number_of_steps */,
@@ -154,9 +118,51 @@ public:
   {
   }
 
+protected:
+  Local_Atom_Range locals(Atom& atom) const { return local_atoms(multigpu_, atom); }
+  int local_count() const { return multigpu_ ? multigpu_->number_of_partitions() : 1; }
+  bool distributed() const { return multigpu_ != nullptr; }
+  void accumulate_locals(std::vector<GPU_Vector<double>>& partial, double* total, int width);
+  void share_force_sum(std::vector<GPU_Vector<double>>& partial);
+  const GPU_Vector<float>& model_bec(Atom& atom, Force& force) const;
+  const GPU_Vector<float>& model_charge(Atom& atom, Force& force) const;
+  Measure_Sample* sample_ = nullptr;
+  MultiGPU* multigpu_ = nullptr;
+  bool sync_after_post_force_ = true;
+  bool sync_after_end_of_step_ = true;
+  enum class Sample { Atoms, Thermo, Both };
+  void sample_every(int interval, Sample data = Sample::Atoms, int other = 0)
+  {
+    end_interval_ = interval;
+    other_interval_ = other;
+    sample_data_ = data;
+  }
+
+  void sample_history(int interval)
+  {
+    sample_every(interval);
+    sync_after_end_of_step_ = false;
+  }
+
+  void sample_structure(int interval, double cutoff)
+  {
+    sample_every(interval);
+    structure_cutoff_ = cutoff;
+  }
+
+  void request_unwrapped_position(Atom& atom, int interval)
+  {
+    atom.enable_unwrapped_position();
+    unwrapped_interval_ = interval;
+  }
+
+  static bool due(int step, int interval) { return (step + 1) % interval == 0; }
+
 private:
-  int force_method_ = -1;
-  int force_group_ = -1;
+  Sample sample_data_ = Sample::Both;
+  double structure_cutoff_ = 0.0;
+  int unwrapped_interval_ = 0;
   std::vector<double> host_values_;
-  void apply_groups(int step, std::vector<Group>& groups, Atom& atom, Force& force);
+  int end_interval_ = 1;
+  int other_interval_ = 0;
 };

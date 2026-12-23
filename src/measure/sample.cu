@@ -138,13 +138,16 @@ void Measure_Sample::bind(MultiGPU* gpu)
           &mforce,
           &potential,
           &unwrapped,
-          &atom_virial})
+          &atom_virial,
+          &mass})
       field->bind(this);
 }
 
 void Measure_Sample::begin()
 {
   invalidate_forces();
+  mass.begin();
+  invalidate_charge();
   position.begin();
   velocity.begin();
   spin.begin();
@@ -157,6 +160,12 @@ void Measure_Sample::begin()
     field.valid = false;
   for (auto& part : parts_)
     part.cutoff = -1;
+}
+
+void Measure_Sample::invalidate_charge()
+{
+  charge_ready_ = false;
+  bec_ready_ = false;
 }
 
 void Measure_Sample::invalidate_forces()
@@ -193,33 +202,38 @@ void Measure_Sample::copy_local(int p, GPU_Vector<double>& source, std::vector<d
     values[ids[i]] = host_double_[i];
 }
 
-void Measure_Sample::read_mass(Atom& atom)
+GPU_Vector<float>& Measure_Sample::charge_source(Atom& atom, Force& force) const
 {
-  if (!gpu_)
-    atom.mass.copy_to_host(atom.cpu_mass.data());
+  auto& model = force.get_potential(0).get_charge_reference();
+  return static_cast<int>(model.size()) == atom.number_of_atoms ? model : atom.charge;
+}
+
+GPU_Vector<float>& Measure_Sample::bec_source(Force& force) const
+{
+  return force.get_potential(0).get_bec_reference();
 }
 
 const std::vector<float>& Measure_Sample::charge(
   Atom& atom, Force& force, bool enabled, bool predicted, int method, int group)
 {
-  if (enabled) {
-    if (gpu_)
-      return get(predicted ? &Atom::model_charge : &Atom::charge, method, group);
-    auto& model = force.get_potential(0).get_charge_reference();
-    auto& source = int(model.size()) == atom.number_of_atoms ? model : atom.charge;
-    source.copy_to_host(atom.cpu_charge.data());
+  if (enabled && gpu_)
+    return get(predicted ? &Atom::model_charge : &Atom::charge, method, group);
+  if (enabled && !charge_ready_) {
+    charge_source(atom, force).copy_to_host(atom.cpu_charge.data());
+    charge_ready_ = true;
   }
   return atom.cpu_charge;
 }
 
-const std::vector<float>&
-Measure_Sample::bec(Atom& atom, Force& force, bool enabled, int method, int group)
+const std::vector<float>& Measure_Sample::bec(Force& force, bool enabled, int method, int group)
 {
-  if (enabled) {
-    if (gpu_)
-      return get(&Atom::model_bec, method, group);
-    bec_.resize(size_t(atom.number_of_atoms) * 9);
-    force.get_potential(0).get_bec_reference().copy_to_host(bec_.data());
+  if (enabled && gpu_)
+    return get(&Atom::model_bec, method, group);
+  if (enabled && !bec_ready_) {
+    auto& field = bec_source(force);
+    bec_.resize(field.size());
+    field.copy_to_host(bec_.data());
+    bec_ready_ = true;
   }
   return bec_;
 }
@@ -348,7 +362,7 @@ static void read_group(
     if (buffer.size() != width * count)
       buffer.resize_reuse(width * count);
     pack_group<<<(count - 1) / 128 + 1, 128, 0, local.stream>>>(
-      count, n, width, Local_Atoms::group_ids(g, group), source.data(), buffer.data());
+      count, n, width, g.ids(group), source.data(), buffer.data());
     GPU_CHECK_KERNEL
     written += count;
   }
@@ -474,10 +488,21 @@ const std::vector<double>& Sample_Field::get(Atom& atom, bool enabled, int metho
     return sample_->get(source_, method, group);
   auto& host = host_ ? atom.*host_ : data_;
   if (enabled && !valid_) {
-    auto& source = atom.*source_;
-    host.resize(source.size());
-    source.copy_to_host(host.data());
+    auto& field = source(atom);
+    host.resize(field.size());
+    field.copy_to_host(host.data());
     valid_ = true;
   }
   return host;
+}
+
+const std::vector<double>& Sample_Field::read(Atom& atom, std::vector<double>& scratch)
+{
+  if (sample_ || valid_)
+    return get(atom);
+  auto& field = source(atom);
+  if (scratch.size() < field.size())
+    scratch.resize(field.size());
+  field.copy_to_host(scratch.data());
+  return scratch;
 }

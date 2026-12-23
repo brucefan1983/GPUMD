@@ -23,6 +23,7 @@
 #include "thermo.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <algorithm>
+#include <string>
 #include <vector>
 
 #define NOSE_HOOVER_CHAIN_LENGTH 4
@@ -191,6 +192,11 @@ protected:
   Local_Atom_Range atom_range(Atom& atom) const { return local_atoms(multigpu_, atom); }
 
   void update_unwrapped_position(Atom& atom, const Box& box);
+  void parse_temperature(const std::vector<std::string>& tokens, double& initial, double& final);
+  void parse_heat_temperature(const std::vector<std::string>& tokens);
+  void parse_heat_groups(const std::vector<std::string>& tokens, const std::vector<Group>& group);
+  void parse_pressure(const std::vector<std::string>& tokens, const Box& box, double final);
+
   void apply_langevin_groups(
     Atom& atom,
     const Group& group,

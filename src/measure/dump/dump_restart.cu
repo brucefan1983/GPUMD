@@ -25,7 +25,6 @@ Major contributors:
 #include "measure/sample.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
-#include "multigpu/multigpu.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -52,7 +51,6 @@ void Dump_Restart::parse(const std::vector<std::string>& tokens)
   if (dump_interval_ <= 0) {
     PRINT_INPUT_ERROR("restart dump interval should > 0.");
   }
-  dump_ = true;
   printf("Dump restart every %d steps.\n", dump_interval_);
 }
 
@@ -60,22 +58,28 @@ void Dump_Restart::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
 {
   sample_every(dump_interval_);
-  if (dump_) {
-    // nothing
-  }
 }
 
-static void
-write_restart(Measure_Sample& sample, Atom& atom, const Box& box, const std::vector<Group>& group)
+void Dump_Restart::end_of_step(
+  const int,
+  const int,
+  const double,
+  Integrate&,
+  std::vector<Group>& group,
+  Atom& atom,
+  Box& box,
+  GPU_Vector<double>&,
+  Force&)
 {
-  const auto& position = sample.position.get(atom);
-  const auto& velocity = sample.velocity.get(atom);
-  const auto& spin = sample.spin.get(atom, atom.has_spin);
-  const auto& spin_velocity =
-    sample.spin_velocity.get(atom, atom.has_spin && atom.spin_velocity_initialized);
-  FILE* fid = my_fopen("restart.xyz", "w");
-
   const int number_of_atoms = atom.number_of_atoms;
+
+  const auto& position = sample_->position.get(atom);
+  const auto& velocity = sample_->velocity.get(atom);
+  const auto& spin = sample_->spin.get(atom, atom.has_spin);
+  const auto& spin_velocity =
+    sample_->spin_velocity.get(atom, atom.has_spin && atom.spin_velocity_initialized);
+
+  FILE* fid = my_fopen("restart.xyz", "w");
   fprintf(fid, "%d\n", number_of_atoms);
 
   fprintf(
@@ -147,27 +151,4 @@ write_restart(Measure_Sample& sample, Atom& atom, const Box& box, const std::vec
 
   fflush(fid);
   fclose(fid);
-}
-
-void Dump_Restart::end_of_step(
-  const int,
-  const int,
-  const double,
-  Integrate&,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  GPU_Vector<double>&,
-  Force&)
-{
-  if (!dump_)
-    return;
-  write_restart(*sample_, atom, box, group);
-}
-
-void Dump_Restart::post_run(const int, const double, Integrate&, Atom&, Box&)
-{
-  if (dump_) {
-    dump_ = false;
-  }
 }

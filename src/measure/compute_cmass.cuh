@@ -51,14 +51,14 @@ public:
     Box& box) override;
 
 private:
+  void sample(
+    const Atom& atom,
+    const std::vector<Group>& groups,
+    GPU_Vector<double>& sums,
+    gpuStream_t stream);
   int sample_interval_ = 1;
   int grouping_method_ = -1;
   int group_id_ = -1;
   std::vector<GPU_Vector<double>> sums_;
-  void accumulate(
-    const Atom& atom,
-    const std::vector<Group>& groups,
-    GPU_Vector<double>& work,
-    gpuStream_t stream);
   FILE* file_ = nullptr;
 };

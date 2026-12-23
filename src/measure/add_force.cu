@@ -46,24 +46,32 @@ static void __global__ add_force(
   }
 }
 
-void Add_Force::apply_group_force(
-  int md_step, Atom& atom, int group_size, const int* ids, gpuStream_t stream, Force&)
+void Add_Force::setup_force(
+  const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
 {
-  const int table_index = md_step % table_length_;
-  const double added_fx = force_table_[0 * table_length_ + table_index];
-  const double added_fy = force_table_[1 * table_length_ + table_index];
-  const double added_fz = force_table_[2 * table_length_ + table_index];
-  const int num_atoms_total = atom.number_of_atoms;
+  for (auto local : locals(atom))
+    apply_force(0, local.groups(group), local.atom, local.stream);
+}
 
-  add_force<<<(group_size - 1) / 64 + 1, 64, 0, stream>>>(
-    group_size,
-    ids,
-    added_fx,
-    added_fy,
-    added_fz,
-    atom.force_per_atom.data(),
-    atom.force_per_atom.data() + num_atoms_total,
-    atom.force_per_atom.data() + num_atoms_total * 2);
+void Add_Force::post_force(
+  const int step, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
+{
+  for (auto local : locals(atom))
+    apply_force(step + 1, local.groups(group), local.atom, local.stream);
+}
+
+void Add_Force::apply_force(
+  int step, const std::vector<Group>& groups, Atom& atom, gpuStream_t stream)
+{
+  const int n = atom.number_of_atoms;
+  const auto selected = select_group(n, groups, table_.method, table_.group);
+  if (!selected.count)
+    return;
+  const auto& value = table_.at(step);
+  double* f = atom.force_per_atom.data();
+  const int blocks = (selected.count - 1) / 64 + 1;
+  add_force<<<blocks, 64, 0, stream>>>(
+    selected.count, selected.ids, value[0], value[1], value[2], f, f + n, f + 2 * n);
   GPU_CHECK_KERNEL
 }
 
@@ -78,48 +86,68 @@ Add_Force::Add_Force(const std::vector<std::string>& tokens, const std::vector<G
     PRINT_INPUT_ERROR("add_force should have 5 or 3 parameters.\n");
   }
 
-  parse_force_group(tokens, group);
+  table_.parse(tokens, group);
+}
 
-  if (num_param == 6) {
-    table_length_ = 1;
-    force_table_.resize(table_length_ * 3);
-    if (!is_valid_real(tokens[3], &force_table_[0])) {
-      PRINT_INPUT_ERROR("fx should be a number.\n");
+void Force_Table::parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups)
+{
+  if (!is_valid_int(tokens[1], &method)) {
+    PRINT_INPUT_ERROR("grouping method should be an integer.\n");
+  }
+  if (method < 0) {
+    PRINT_INPUT_ERROR("grouping method should >= 0.\n");
+  }
+  if (static_cast<size_t>(method) >= groups.size()) {
+    PRINT_INPUT_ERROR("grouping method should < maximum number of grouping methods.\n");
+  }
+
+  if (!is_valid_int(tokens[2], &group)) {
+    PRINT_INPUT_ERROR("group id should be an integer.\n");
+  }
+  if (group < 0) {
+    PRINT_INPUT_ERROR("group id should >= 0.\n");
+  }
+  if (group >= groups[method].number) {
+    PRINT_INPUT_ERROR("group id should < maximum number of groups in the grouping method.\n");
+  }
+
+  printf("    for atoms in group %d of grouping method %d.\n", group, method);
+
+  const auto& name = tokens[0];
+  const bool field = name == "add_efield";
+  if (tokens.size() >= 6) {
+    const char* labels[3] = {field ? "Ex" : "fx", field ? "Ey" : "fy", field ? "Ez" : "fz"};
+    values.resize(1);
+    for (int d = 0; d < 3; ++d) {
+      if (!is_valid_real(tokens[3 + d], &values[0][d]))
+        PRINT_INPUT_ERROR((std::string(labels[d]) + " should be a number.\n").c_str());
     }
-    if (!is_valid_real(tokens[4], &force_table_[1])) {
-      PRINT_INPUT_ERROR("fy should be a number.\n");
-    }
-    if (!is_valid_real(tokens[5], &force_table_[2])) {
-      PRINT_INPUT_ERROR("fz should be a number.\n");
-    }
-    printf("    fx = %g eV/A.\n", force_table_[0]);
-    printf("    fy = %g eV/A.\n", force_table_[1]);
-    printf("    fz = %g eV/A.\n", force_table_[2]);
-  } else {
-    std::ifstream input(tokens[3]);
-    if (!input.is_open()) {
-      printf("Failed to open %s.\n", tokens[3].c_str());
-      exit(1);
-    }
-    std::vector<std::string> tokens = get_tokens(input);
-    if (tokens.size() != 1) {
-      PRINT_INPUT_ERROR("The first line of the add_force file should have 1 value.");
-    }
-    table_length_ = get_int_from_token(tokens[0], __FILE__, __LINE__);
-    if (table_length_ < 2) {
-      PRINT_INPUT_ERROR("Number of steps in the add_force file should >= 2.\n");
-    } else {
-      printf("    number of values in the add_force file = %d.\n", table_length_);
-    }
-    force_table_.resize(table_length_ * 3);
-    for (int n = 0; n < table_length_; ++n) {
-      std::vector<std::string> tokens = get_tokens(input);
-      if (tokens.size() != 3) {
-        PRINT_INPUT_ERROR("Number of force components at each step should be 3.");
-      }
-      for (int t = 0; t < 3; ++t) {
-        force_table_[t * table_length_ + n] = get_double_from_token(tokens[t], __FILE__, __LINE__);
-      }
-    }
+    for (int d = 0; d < 3; ++d)
+      printf("    %s = %g %s.\n", labels[d], values[0][d], field ? "V/A" : "eV/A");
+    return;
+  }
+
+  std::ifstream input(tokens[3]);
+  if (!input.is_open()) {
+    printf("Failed to open %s.\n", tokens[3].c_str());
+    exit(1);
+  }
+  const auto header = get_tokens(input);
+  if (header.size() != 1)
+    PRINT_INPUT_ERROR(("The first line of the " + name + " file should have 1 value.").c_str());
+  const int length = get_int_from_token(header[0], __FILE__, __LINE__);
+  if (length < 2)
+    PRINT_INPUT_ERROR(("Number of steps in the " + name + " file should >= 2.\n").c_str());
+  printf("    number of values in the %s file = %d.\n", name.c_str(), length);
+
+  values.resize(length);
+  for (auto& value : values) {
+    const auto row = get_tokens(input);
+    if (row.size() != 3)
+      PRINT_INPUT_ERROR(
+        field ? "Number of electric field components at each step should be 3."
+              : "Number of force components at each step should be 3.");
+    for (int d = 0; d < 3; ++d)
+      value[d] = get_double_from_token(row[d], __FILE__, __LINE__);
   }
 }

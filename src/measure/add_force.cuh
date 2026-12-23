@@ -16,18 +16,42 @@
 #pragma once
 
 #include "action.cuh"
+#include <array>
 #include <string>
 #include <vector>
+
+struct Force_Table {
+  int method = 0;
+  int group = 0;
+  std::vector<std::array<double, 3>> values;
+
+  void parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups);
+  const std::array<double, 3>& at(int step) const { return values[step % values.size()]; }
+};
 
 class Add_Force : public Action
 {
 public:
   Add_Force(const std::vector<std::string>& tokens, const std::vector<Group>& group);
 
-private:
-  void apply_group_force(
-    int step, Atom& atom, int count, const int* ids, gpuStream_t stream, Force& force) override;
+  void setup_force(
+    const double time_step,
+    Integrate& integrate,
+    std::vector<Group>& group,
+    Atom& atom,
+    Box& box,
+    Force& force) override;
 
-  int table_length_ = 0;
-  std::vector<double> force_table_;
+  void post_force(
+    const int step,
+    const double time_step,
+    Integrate& integrate,
+    std::vector<Group>& group,
+    Atom& atom,
+    Box& box,
+    Force& force) override;
+
+private:
+  Force_Table table_;
+  void apply_force(int step, const std::vector<Group>& groups, Atom& atom, gpuStream_t stream);
 };

@@ -912,7 +912,7 @@ void Ensemble_TTM::apply_ttm_force_half(
     work_[p].ensure_capacity(count, local.stream);
     gpu_apply_ttm_force_half<<<(count - 1) / 128 + 1, 128, 0, local.stream>>>(
       count,
-      local.group_ids(g, parameters_.group_id),
+      g.ids(parameters_.group_id),
       local.atom.mass.data(),
       work_[p].force.data(),
       half_time_step,
@@ -934,7 +934,7 @@ void Ensemble_TTM::update_ttm_force(double time_step, const std::vector<Group>& 
     const int count = g.cpu_size[parameters_.group_id];
     if (!count)
       continue;
-    const int* ids = local.group_ids(g, parameters_.group_id);
+    const int* ids = g.ids(parameters_.group_id);
     const int n = local.atom.number_of_atoms;
     const auto* x = local.atom.position_per_atom.data();
     auto* v = local.atom.velocity_per_atom.data();
@@ -987,7 +987,7 @@ void Ensemble_TTM::accumulate_ttm_power(const std::vector<Group>& group, Atom& a
     auto& work = work_[p];
     gpu_accumulate_ttm_power<<<(count - 1) / 128 + 1, 128, 0, local.stream>>>(
       count,
-      local.group_ids(g, parameters_.group_id),
+      g.ids(parameters_.group_id),
       work.active.data(),
       work.grid_index.data(),
       work.force.data(),

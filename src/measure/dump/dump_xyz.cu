@@ -30,7 +30,6 @@ Major contributors:
 #include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
-#include "multigpu/multigpu.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -341,11 +340,10 @@ void Dump_XYZ::end_of_step(
   }
 
   const bool selected = sample_->packed(grouping_method_);
-  if (quantities_.has_mass_)
-    sample_->read_mass(atom);
+  const auto& mass = distributed() ? atom.cpu_mass : sample_->mass.get(atom, quantities_.has_mass_);
   const auto& charge = sample_->charge(
     atom, force, quantities_.has_charge_, is_nep_charge_, grouping_method_, group_id_);
-  const auto& bec = sample_->bec(atom, force, quantities_.has_bec_, grouping_method_, group_id_);
+  const auto& bec = sample_->bec(force, quantities_.has_bec_, grouping_method_, group_id_);
   const auto& position =
     sample_->position.get(atom, !use_unwrapped_position_, grouping_method_, group_id_);
   const auto& velocity =
@@ -388,72 +386,72 @@ void Dump_XYZ::end_of_step(
   const size_t stride = selected ? number_of_atoms_to_dump : atom.number_of_atoms;
   for (int n = 0; n < number_of_atoms_to_dump; n++) {
 
-    int m = n;
+    int id = n;
     if (grouping_method_ >= 0) {
       int group_size_sum = groups[grouping_method_].cpu_size_sum[group_id_];
-      m = groups[grouping_method_].cpu_contents[group_size_sum + n];
+      id = groups[grouping_method_].cpu_contents[group_size_sum + n];
     }
 
-    const size_t row = selected ? n : m;
-    fprintf(fid_, "%s", atom.get_symbol(m).c_str());
+    const size_t m = selected ? n : id;
+    fprintf(fid_, "%s", atom.get_symbol(id).c_str());
     for (int d = 0; d < 3; ++d) {
-      fprintf(fid_, fmt_.c_str(), positions[row + stride * d]);
+      fprintf(fid_, fmt_.c_str(), positions[m + stride * d]);
     }
     if (quantities_.has_mass_) {
-      fprintf(fid_, fmt_.c_str(), atom.cpu_mass[m]);
+      fprintf(fid_, fmt_.c_str(), mass[id]);
     }
     if (quantities_.has_charge_) {
-      fprintf(fid_, fmt_.c_str(), charge[row]);
+      fprintf(fid_, fmt_.c_str(), charge[m]);
     }
     if (quantities_.has_bec_) {
       for (int d = 0; d < 9; ++d) {
-        fprintf(fid_, fmt_.c_str(), bec[row + stride * d]);
+        fprintf(fid_, fmt_.c_str(), bec[m + stride * d]);
       }
     }
     if (quantities_.has_velocity_) {
       const double natural_to_A_per_fs = 1.0 / TIME_UNIT_CONVERSION;
       for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, fmt_.c_str(), velocity[row + stride * d] * natural_to_A_per_fs);
+        fprintf(fid_, fmt_.c_str(), velocity[m + stride * d] * natural_to_A_per_fs);
       }
     }
     if (quantities_.has_force_) {
       for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, fmt_.c_str(), forces[row + stride * d]);
+        fprintf(fid_, fmt_.c_str(), forces[m + stride * d]);
       }
     }
     if (has_spin_) {
       for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, fmt_.c_str(), spin[row + stride * d]);
+        fprintf(fid_, fmt_.c_str(), spin[m + stride * d]);
       }
     }
     if (has_mforce_) {
       for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, fmt_.c_str(), mforce[row + stride * d]);
+        fprintf(fid_, fmt_.c_str(), mforce[m + stride * d]);
       }
     }
     if (has_spin_velocity_) {
       const double natural_to_per_fs = 1.0 / TIME_UNIT_CONVERSION;
       for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, fmt_.c_str(), spin_velocity[row + stride * d] * natural_to_per_fs);
+        fprintf(fid_, fmt_.c_str(), spin_velocity[m + stride * d] * natural_to_per_fs);
       }
     }
 
     if (quantities_.has_potential_) {
-      fprintf(fid_, fmt_.c_str(), potential[row]);
+      fprintf(fid_, fmt_.c_str(), potential[m]);
     }
     if (quantities_.has_unwrapped_position_) {
       for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, fmt_.c_str(), unwrapped[row + stride * d]);
+        fprintf(fid_, fmt_.c_str(), unwrapped[m + stride * d]);
       }
     }
     if (quantities_.has_virial_) {
       for (int d = 0; d < 9; ++d) {
-        fprintf(fid_, fmt_.c_str(), virial[row + stride * VIRIAL_ROW_MAJOR[d]]);
+        fprintf(fid_, fmt_.c_str(), virial[m + stride * VIRIAL_ROW_MAJOR[d]]);
       }
     }
     if (quantities_.has_group_) {
       for (const auto& group : groups) {
-        fprintf(fid_, " %d", group.cpu_label[m]);
+        fprintf(fid_, " %d", group.cpu_label[id]);
       }
     }
     fprintf(fid_, "\n");

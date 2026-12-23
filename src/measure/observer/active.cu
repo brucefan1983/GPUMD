@@ -142,6 +142,7 @@ void Active::parse(const std::vector<std::string>& tokens)
 void Active::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force& force)
 {
+  sample_every(check_interval_);
   exyz_file_ = my_fopen("active.xyz", "a");
   out_file_ = my_fopen("active.out", "a");
   statistics_.resize(local_count());
@@ -151,7 +152,7 @@ void Active::pre_run(
 
 void Active::end_of_step(
   const int,
-  const int step,
+  const int,
   const double global_time,
   Integrate& integrate,
   std::vector<Group>& group,
@@ -160,10 +161,8 @@ void Active::end_of_step(
   GPU_Vector<double>&,
   Force& force)
 {
-  if ((step + 1) % check_interval_ != 0)
-    return;
-
   const int number_of_potentials = 1 + auxiliary_potentials_.size();
+  sample_->invalidate_charge();
   const auto& positions = evaluator_.prepare_positions(force, box, atom);
 
   // Potential 0 is evaluated last and leaves its properties in the scratch arrays for active.xyz.
@@ -222,11 +221,12 @@ void Active::write_frame(
   const double global_time, const Box& box, Atom& atom, const double uncertainty)
 {
   const int number_of_atoms = atom.number_of_atoms;
-  const auto& cpu_position = sample_->position.get(atom);
-  const auto& cpu_velocity = sample_->velocity.get(atom, has_velocity_);
-  std::vector<double> cpu_force(has_force_ ? number_of_atoms * 3 : 0);
-  if (has_force_)
-    evaluator_.copy_force(cpu_force);
+  const auto& cpu_position = sample_->position.read(atom, position_);
+  const auto& cpu_velocity = has_velocity_ ? sample_->velocity.read(atom, velocity_) : velocity_;
+  if (has_force_) {
+    force_.resize(number_of_atoms * 3);
+    evaluator_.copy_force(force_);
+  }
   double cpu_thermo[8];
   evaluator_.get_thermo().copy_to_host(cpu_thermo);
   double cpu_total_virial[6];
@@ -304,7 +304,7 @@ void Active::write_frame(
     }
     if (has_force_) {
       for (int d = 0; d < 3; ++d) {
-        fprintf(exyz_file_, " %.8f", cpu_force[n + number_of_atoms * d]);
+        fprintf(exyz_file_, " %.8f", force_[n + number_of_atoms * d]);
       }
     }
     if (has_uncertainty_) {

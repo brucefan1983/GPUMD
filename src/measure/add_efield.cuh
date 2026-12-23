@@ -15,7 +15,7 @@
 
 #pragma once
 
-#include "action.cuh"
+#include "add_force.cuh"
 #include <string>
 #include <vector>
 
@@ -25,12 +25,27 @@ public:
   Add_Efield(
     const std::vector<std::string>& tokens, const std::vector<Group>& group, bool is_nep_charge);
 
-private:
-  void apply_group_force(
-    int step, Atom& atom, int count, const int* ids, gpuStream_t stream, Force& force) override;
+  void setup_force(
+    const double time_step,
+    Integrate& integrate,
+    std::vector<Group>& group,
+    Atom& atom,
+    Box& box,
+    Force& force) override;
 
-  int table_length_ = 0;
-  std::vector<double> efield_table_;
+  void post_force(
+    const int step,
+    const double time_step,
+    Integrate& integrate,
+    std::vector<Group>& group,
+    Atom& atom,
+    Box& box,
+    Force& force) override;
+
+private:
+  void apply_field(
+    int step, const std::vector<Group>& groups, Atom& atom, Force& force, gpuStream_t stream);
+  Force_Table table_;
   bool is_nep_charge_ = false;
   bool use_bec_ = false;
 };

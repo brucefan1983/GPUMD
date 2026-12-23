@@ -69,6 +69,7 @@ private:
   FILE* exyz_file_ = nullptr;
   FILE* out_file_ = nullptr;
   std::vector<double> cpu_uncertainty_;
+  std::vector<double> position_, velocity_, force_;
   struct Statistics {
     GPU_Vector<double> mean, deviation, uncertainty;
   };

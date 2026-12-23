@@ -241,9 +241,9 @@ void ComputeChunk::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  for (int d = 0; d < dim_; ++d) {
-    thickness_sum_[d] += box.get_volume() / box.get_area(axis_[d]);
-  }
+  const double volume = box.get_volume();
+  for (int d = 0; d < dim_; ++d)
+    thickness_sum_[d] += volume / box.get_area(axis_[d]);
   for (auto local : locals(atom))
     if (local.atom.number_of_atoms)
       sample(local.atom, box, work_[local.index], local.stream);
@@ -252,7 +252,7 @@ void ComputeChunk::end_of_step(
       continue;
     if (local.stream)
       CHECK(gpuStreamSynchronize(local.stream));
-    accumulate(work_[local.index], box.get_volume());
+    accumulate(work_[local.index], volume);
   }
   if (++num_samples_ == output_interval_) {
     output_results();

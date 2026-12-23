@@ -24,6 +24,7 @@
 class Atom;
 class Box;
 class Group;
+class Sample_Field;
 
 class DUMP_NETCDF : public Action
 {
@@ -62,7 +63,6 @@ public:
     Box& box) override;
 
 private:
-  bool dump_ = false;
   bool is_nep_charge_ = false;
   int grouping_method_ = -1;
   int group_id_ = 0;
@@ -144,12 +144,11 @@ private:
   void validate_file_definition();
   void append_mismatch(const char* what);
   void put_packed(const int var, const size_t* start, const size_t* count);
+  const std::vector<double>& stage(Atom& atom, Sample_Field& field, int components);
+  const std::vector<float>& stage_charge(Atom& atom, Force& force, bool bec);
   template <typename T>
   void
   stage(GPU_Vector<T>& source, const int components, GPU_Vector<T>& scratch, std::vector<T>& host);
-  template <typename T>
-  void stage_partitioned(GPU_Vector<T> Atom::* quantity, int components, std::vector<T>& host);
-  void stage(Atom& atom, GPU_Vector<double> Atom::* quantity, int components);
   void write(const double global_time, const Box& box, Atom& atom, Force& force);
 };
 

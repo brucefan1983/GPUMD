@@ -1,6 +1,5 @@
 #include "force/force.cuh"
 #include "integrate/integrate.cuh"
-#include "measure/measure.cuh"
 #include "multigpu.cuh"
 #include "utilities/nep_io/compact_nep.cuh"
 #include "utilities/read_file.cuh"
@@ -14,10 +13,70 @@ static bool supports_distributed_command(const std::vector<std::string>& tokens)
     return Integrate::supports_partitions(tokens[1]);
   if (key == "minimize" && tokens.size() >= 2)
     return tokens[1] == "sd" || tokens[1] == "fire" || tokens[1] == "spin_fire";
-  return key == "potential" || key == "potential_mode" || key == "dftd3" || key == "kspace" ||
-         key == "velocity" || key == "velocity_ramp" || key == "correct_velocity" ||
-         key == "ensemble" || key == "fix" || key == "move" || key == "minimize" || key == "run" ||
-         key == "time_step" || key == "change_box" || Measure::supports_partitions(key);
+  static const char* const supported[] = {
+    "potential",
+    "potential_mode",
+    "dftd3",
+    "kspace",
+    "velocity",
+    "velocity_ramp",
+    "correct_velocity",
+    "ensemble",
+    "fix",
+    "move",
+    "minimize",
+    "run",
+    "time_step",
+    "change_box",
+    "dump_thermo",
+    "dump_netcdf",
+    "plumed",
+    "enhanced_sampling",
+    "dump_restart",
+    "dump_xyz",
+    "dump_cg",
+    "dump_observer",
+    "dump_shock_nemd",
+    "dump_dipole",
+    "dump_polarizability",
+    "active",
+    "compute_extrapolation",
+    "compute_dos",
+    "compute_sdc",
+    "compute_msd",
+    "compute_cmass",
+    "compute_ic",
+    "compute_rdf",
+    "compute_sro",
+    "compute_cna",
+    "compute_xrd",
+    "compute_adf",
+    "compute_orientorder",
+    "compute_cluster",
+    "compute_angular_rdf",
+    "compute_dpdt",
+    "compute_hac",
+    "compute_viscosity",
+    "compute_hnemd",
+    "compute_hnemdec",
+    "compute_shc",
+    "compute_gkma",
+    "compute_hnema",
+    "deform",
+    "compute_chunk",
+    "compute_react_count",
+    "compute",
+    "electron_stop",
+    "add_random_force",
+    "add_force",
+    "add_indenter",
+    "add_spring",
+    "add_mfield",
+    "add_efield"};
+  for (const auto* command : supported)
+    if (key == command)
+      return true;
+  return false;
 }
 
 #endif

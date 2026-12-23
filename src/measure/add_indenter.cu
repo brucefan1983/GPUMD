@@ -37,7 +37,6 @@ static constexpr int block_size = 128;
 
 static __global__ void gpu_add_indenter(
   const int group_size,
-  const int group_offset,
   const int* g_contents,
   const Box box,
   const int axis,
@@ -61,7 +60,7 @@ static __global__ void gpu_add_indenter(
   double f[3] = {0.0, 0.0, 0.0};
   double energy = 0.0;
   if (tid < group_size) {
-    const int n = g_contents == nullptr ? tid : g_contents[group_offset + tid];
+    const int n = g_contents == nullptr ? tid : g_contents[tid];
     double d[3] = {g_x[n] - cx, g_y[n] - cy, g_z[n] - cz};
     double penetration = 0.0;
     if (side != 0) {
@@ -363,12 +362,8 @@ void Add_Indenter::apply_local(
   Workspace& work,
   gpuStream_t stream)
 {
-  const int group_size =
-    grouping_method_ < 0 ? atom.number_of_atoms : group[grouping_method_].cpu_size[group_id_];
-  const int group_offset =
-    grouping_method_ < 0 ? 0 : group[grouping_method_].cpu_size_sum[group_id_];
-  const int* contents = grouping_method_ < 0 ? nullptr : group[grouping_method_].contents.data();
-  const int blocks = (group_size + block_size - 1) / block_size;
+  const auto selected = select_group(atom.number_of_atoms, group, grouping_method_, group_id_);
+  const int blocks = (selected.count + block_size - 1) / block_size;
   const int N = atom.number_of_atoms;
   if (!work.total.size()) {
     work.total.resize(4);
@@ -378,9 +373,8 @@ void Add_Indenter::apply_local(
       work.partial.resize(4 * blocks);
     }
     gpu_add_indenter<<<blocks, block_size, 0, stream>>>(
-      group_size,
-      group_offset,
-      contents,
+      selected.count,
+      selected.ids,
       box,
       axis_,
       side_,

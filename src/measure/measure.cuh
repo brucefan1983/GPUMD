@@ -16,7 +16,7 @@
 #pragma once
 #include "action.cuh"
 #include "measure/observer/potential_evaluator.cuh"
-#include "sample.cuh"
+#include "measure/sample.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
 #include <string>
@@ -40,7 +40,6 @@ public:
   };
   Step plan(int step);
   bool needs_unwrapped_after_force() const { return unwrapped_after_force_; }
-  static bool supports_partitions(const std::string& name);
   bool parse_action(
     const std::vector<std::string>& tokens,
     Integrate& integrate,
@@ -114,12 +113,13 @@ public:
 private:
   Measure_Sample sample_;
   bool unwrapped_after_force_ = false;
+  bool has_hnemd_force_ = false;
   MultiGPU* multigpu_ = nullptr;
   void check_compatibility(
     const bool adaptive_time_step,
     const Integrate& integrate,
     const std::vector<Group>& group,
-    const Force& force) const;
+    const Force& force);
 
   Potential_Evaluator& get_potential_evaluator();
   std::unique_ptr<Potential_Evaluator> potential_evaluator_;
