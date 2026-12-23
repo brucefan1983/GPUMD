@@ -553,13 +553,16 @@ void Ensemble::find_thermo(
   GPU_Vector<double>& thermo,
   double* host,
   int count,
-  const GPU_Vector<double>* virial)
+  const GPU_Vector<double>* virial,
+  bool feedback_only)
 {
   if (multigpu_) {
-    if (!publish_thermo && !host)
+    const bool publish = publish_thermo && !feedback_only;
+    double* sample = feedback_only ? nullptr : thermo_sample;
+    if (!publish && !sample && !host)
       return;
     const int n = get_number_of_atoms_for_temperature(atom.number_of_atoms, group);
-    multigpu_->find_thermo(n, volume, thermo, virial, nullptr, host, count, publish_thermo);
+    multigpu_->find_thermo(n, volume, thermo, virial, nullptr, host, count, publish, sample);
     return;
   }
   find_thermo(
@@ -569,7 +572,8 @@ void Ensemble::find_thermo(
     atom.potential_per_atom,
     atom.velocity_per_atom,
     virial ? *virial : atom.virial_per_atom,
-    thermo);
+    thermo,
+    feedback_only ? count : 8);
   if (host)
     thermo.copy_to_host(host, count);
 }
@@ -581,7 +585,8 @@ void Ensemble::find_thermo(
   const GPU_Vector<double>& potential_per_atom,
   const GPU_Vector<double>& velocity_per_atom,
   const GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& thermo)
+  GPU_Vector<double>& thermo,
+  int properties)
 {
   thermo_.compute(
     get_number_of_atoms_for_temperature(mass.size(), group),
@@ -590,7 +595,9 @@ void Ensemble::find_thermo(
     potential_per_atom,
     velocity_per_atom,
     virial_per_atom,
-    thermo);
+    thermo,
+    nullptr,
+    properties);
 }
 
 // Scale the velocity of every particle in the systems by a factor

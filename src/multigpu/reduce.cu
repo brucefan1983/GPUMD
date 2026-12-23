@@ -48,13 +48,14 @@ void MultiGPU::find_thermo(
   const GPU_Vector<double>* potential,
   double* host,
   int count,
-  bool publish)
+  bool publish,
+  double* sample)
 {
-  if (!publish && !host)
+  if (!publish && !sample && !host)
     return;
   if (host && (count < 1 || count > 8))
     PRINT_INPUT_ERROR("Invalid number of thermodynamic properties.");
-  const int properties = publish ? 8 : count;
+  const int properties = publish || sample ? 8 : count;
   for (int p = 0; p < number_of_partitions_; ++p) {
     auto& part = partitions_[p];
     auto& atom = local_atom(p);
@@ -75,6 +76,8 @@ void MultiGPU::find_thermo(
       part.thermo.copy_to_host_async(host_thermo_.data() + 8 * p, properties, stream(p));
   }
   if (!distributed()) {
+    if (sample)
+      thermo.copy_to_host(sample, 8);
     if (host)
       thermo.copy_to_host(host, count);
     return;
@@ -88,6 +91,8 @@ void MultiGPU::find_thermo(
     for (int i = 0; i < properties; ++i)
       total[i] += host_thermo_[8 * p + i];
   }
+  if (sample)
+    std::copy_n(total, 8, sample);
   if (host)
     std::copy_n(total, count, host);
   if (!publish)

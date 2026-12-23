@@ -227,8 +227,7 @@ void Active::write_frame(
     force_.resize(number_of_atoms * 3);
     evaluator_.copy_force(force_);
   }
-  double cpu_thermo[8];
-  evaluator_.get_thermo().copy_to_host(cpu_thermo);
+  const double* cpu_thermo = evaluator_.get_thermo();
   double cpu_total_virial[6];
   evaluator_.sum_virial(cpu_total_virial);
 

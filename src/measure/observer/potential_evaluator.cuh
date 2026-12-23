@@ -54,7 +54,7 @@ public:
     Integrate& integrate, const Box& box, const Atom& atom, const std::vector<Group>& group);
 
   GPU_Vector<double>& get_force_per_atom(int p);
-  GPU_Vector<double>& get_thermo() { return thermo_; }
+  const double* get_thermo() const { return host_thermo_; }
 
 private:
   MultiGPU* multigpu_ = nullptr;
@@ -65,4 +65,5 @@ private:
   GPU_Vector<double> force_per_atom_;
   GPU_Vector<double> virial_per_atom_;
   GPU_Vector<double> thermo_;
+  double host_thermo_[8];
 };

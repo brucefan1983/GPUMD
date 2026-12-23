@@ -26,6 +26,7 @@ Major contributors:
 
 #include "dump_xyz.cuh"
 #include "force/force.cuh"
+#include "integrate/integrate.cuh"
 #include "measure/parse_utilities.cuh"
 #include "measure/sample.cuh"
 #include "model/atom.cuh"
@@ -221,7 +222,7 @@ void Dump_XYZ::output_line2(
   const Box& box,
   std::vector<Group>& groups,
   GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& gpu_thermo)
+  const double* cpu_thermo)
 {
   // time
   fprintf(fid_, "Time=%.8f", time * TIME_UNIT_CONVERSION); // output time is in units of fs
@@ -244,8 +245,6 @@ void Dump_XYZ::output_line2(
   print_tensor("Lattice", lattice);
 
   // Energy and virials in eV, and symmetric stress in eV/A^3.
-  double cpu_thermo[8];
-  gpu_thermo.copy_to_host(cpu_thermo, 8);
   const auto& total = sample_->virial(virial_per_atom);
 
   fprintf(fid_, " energy=");
@@ -327,7 +326,7 @@ void Dump_XYZ::end_of_step(
   const int,
   const int step,
   const double global_time,
-  Integrate&,
+  Integrate& integrate,
   std::vector<Group>& groups,
   Atom& atom,
   Box& box,
@@ -379,7 +378,7 @@ void Dump_XYZ::end_of_step(
   fprintf(fid_, "%d\n", number_of_atoms_to_dump);
 
   // line 2
-  output_line2(global_time, box, groups, atom.virial_per_atom, thermo);
+  output_line2(global_time, box, groups, atom.virial_per_atom, integrate.read_thermo(thermo));
 
   // other lines
   const auto& positions = use_unwrapped_position_ ? unwrapped : position;

@@ -112,13 +112,8 @@ void Dump_CG::pre_run(
 }
 
 void Dump_CG::output_line2(
-  const Box& box,
-  GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& thermo,
-  const double extra_virial)
+  const Box& box, GPU_Vector<double>& virial_per_atom, double energy, const double extra_virial)
 {
-  double energy;
-  thermo.copy_to_host(&energy, 1, 1);
   const auto& virial = sample_->virial(virial_per_atom, 6);
 
   // PBC
@@ -207,7 +202,7 @@ void Dump_CG::end_of_step(
   const double extra_virial =
     (atom.number_of_atoms - g.number) * K_B * integrate.get_temperature2();
   fprintf(fid_, "%d\n", g.number);
-  output_line2(box, atom.virial_per_atom, thermo, extra_virial);
+  output_line2(box, atom.virial_per_atom, *integrate.read_thermo(thermo, 1, 1), extra_virial);
   output_beads(g, atom, box);
   fflush(fid_);
 }

@@ -60,9 +60,6 @@ private:
   std::vector<std::string> bead_name_;
 
   void output_line2(
-    const Box& box,
-    GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& thermo,
-    const double extra_virial);
+    const Box& box, GPU_Vector<double>& virial_per_atom, double energy, const double extra_virial);
   void output_beads(const Group& group, Atom& atom, const Box& box);
 };

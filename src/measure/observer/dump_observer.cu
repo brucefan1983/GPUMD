@@ -175,8 +175,7 @@ void Dump_Observer::output_line2(const double time, const Box& box, FILE* fid_)
     box.cpu_h[8]);
 
   // energy and virial (symmetric tensor) in eV, and stress (symmetric tensor) in eV/A^3
-  double cpu_thermo[8];
-  evaluator_.get_thermo().copy_to_host(cpu_thermo, 8);
+  const double* cpu_thermo = evaluator_.get_thermo();
   evaluator_.sum_virial(cpu_total_virial_.data());
 
   fprintf(fid_, " energy=%.8f", cpu_thermo[1]);

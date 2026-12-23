@@ -54,14 +54,12 @@ void Dump_Thermo::parse(const std::vector<std::string>& tokens)
 
 void write_thermo_row(
   FILE* fid,
-  GPU_Vector<double>& gpu_thermo,
+  const double* thermo,
   const bool thermo_holds_kinetic_energy,
   const double temperature_target,
   const int number_of_atoms_for_temperature,
   const Box& box)
 {
-  double thermo[8];
-  gpu_thermo.copy_to_host(thermo, 8);
   double energy_kin, temperature;
   if (thermo_holds_kinetic_energy) {
     energy_kin = thermo[0];
@@ -137,7 +135,7 @@ void Dump_Thermo::end_of_step(
 {
   write_thermo_row(
     fid_,
-    gpu_thermo,
+    integrate.read_thermo(gpu_thermo),
     is_pimd(integrate.get_type()),
     integrate.get_target_temperature_of_step(),
     integrate.get_number_of_atoms_for_temperature(atom.number_of_atoms, group),

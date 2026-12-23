@@ -91,6 +91,7 @@ public:
     multigpu_ = multigpu.number_of_partitions() > 1 ? &multigpu : nullptr;
   }
   bool publish_thermo = true;
+  double* thermo_sample = nullptr;
 
   Ensemble(void);
   virtual ~Ensemble(void);
@@ -144,7 +145,8 @@ public:
     GPU_Vector<double>& thermo,
     double* host = nullptr,
     int count = 8,
-    const GPU_Vector<double>* virial = nullptr);
+    const GPU_Vector<double>* virial = nullptr,
+    bool feedback_only = false);
 
   void find_thermo(
     const double volume,
@@ -153,7 +155,8 @@ public:
     const GPU_Vector<double>& potential_per_atom,
     const GPU_Vector<double>& velocity_per_atom,
     const GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& thermo);
+    GPU_Vector<double>& thermo,
+    int properties = 8);
 
   // The atoms that the temperature counts: all atoms except those of the fixed and move groups.
   int get_number_of_atoms_for_temperature(

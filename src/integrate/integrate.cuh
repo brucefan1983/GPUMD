@@ -33,6 +33,9 @@ private:
   MultiGPU* multigpu_ = nullptr;
   bool partition_streams_ = false;
   bool scales_after_thermo_ = false;
+  bool thermo_after_step_ = false;
+  bool sample_on_host_ = false;
+  double host_thermo_[8];
 
   EnsembleType type_ = EnsembleType::UNKNOWN;
   int fixed_group_ = -1; // ID of the group in which the atoms will be fixed
@@ -78,6 +81,7 @@ public:
   int get_number_of_beads() const;
   const double* get_energy_transferred() const;
   const std::vector<double>& get_energy_transferred_n() const;
+  const double* read_thermo(GPU_Vector<double>& thermo, int count = 8, int offset = 0);
   void find_thermo(
     const double volume,
     const std::vector<Group>& group,

@@ -70,8 +70,8 @@ void Potential_Evaluator::resize(int number_of_atoms, const Force& force)
     gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
     virial_sums_[p].resize(6);
   }
-  thermo_.resize(8);
   if (!multigpu_) {
+    thermo_.resize(8);
     const auto n = static_cast<size_t>(number_of_atoms);
     potential_per_atom_.resize(n);
     force_per_atom_.resize(3 * n);
@@ -128,7 +128,10 @@ void Potential_Evaluator::find_thermo(
       box.get_volume(),
       thermo_,
       output_->virial.data(),
-      output_->potential.data());
+      output_->potential.data(),
+      host_thermo_,
+      8,
+      false);
     return;
   }
   integrate.find_thermo(
@@ -139,6 +142,7 @@ void Potential_Evaluator::find_thermo(
     atom.velocity_per_atom,
     virial_per_atom_,
     thermo_);
+  thermo_.copy_to_host(host_thermo_, 8);
 }
 
 void Potential_Evaluator::copy_force(std::vector<double>& force)

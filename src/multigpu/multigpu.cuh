@@ -105,7 +105,8 @@ public:
     const GPU_Vector<double>* potential = nullptr,
     double* host = nullptr,
     int count = 8,
-    bool publish = true);
+    bool publish = true,
+    double* sample = nullptr);
   void prepare_images();
   void update_unwrapped_position(const Box& box);
   template <typename T>

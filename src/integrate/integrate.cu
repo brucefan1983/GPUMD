@@ -75,6 +75,11 @@ void Integrate::bind(MultiGPU& multigpu)
   partition_streams_ = scales_after_thermo_ ||
                        (standard && (type_ == EnsembleType::NVE || type_ == EnsembleType::NVT_LAN ||
                                      type_ == EnsembleType::NVT_BAO));
+  thermo_after_step_ = (is_heat_ensemble(type_) && type_ != EnsembleType::HEAT_TTM) ||
+                       type_ == EnsembleType::WALL_MIRROR || type_ == EnsembleType::WALL_HARMONIC ||
+                       type_ == EnsembleType::WALL_PISTON;
+  sample_on_host_ =
+    partition_streams_ || (standard && (type_ == EnsembleType::MTTK || thermo_after_step_));
 }
 
 EnsembleType Integrate::get_type() const { return type_; }
@@ -113,6 +118,15 @@ const double* Integrate::get_energy_transferred() const { return ensemble_->ener
 const std::vector<double>& Integrate::get_energy_transferred_n() const
 {
   return ensemble_->energy_transferred_n;
+}
+
+const double* Integrate::read_thermo(GPU_Vector<double>& thermo, int count, int offset)
+{
+  if (count < 1 || count > 8 || offset < 0 || offset > 8 - count)
+    PRINT_INPUT_ERROR("Invalid thermodynamic sample range.");
+  if (!ensemble_->thermo_sample)
+    thermo.copy_to_host(host_thermo_ + offset, count, offset);
+  return host_thermo_ + offset;
 }
 
 void Integrate::find_thermo(
@@ -231,11 +245,12 @@ void Integrate::compute1(
   Ensemble& ensemble = *ensemble_;
   set_target_temperature(step, number_of_steps);
 
+  ensemble.thermo_sample = nullptr;
   if (step == 0) {
     ensemble.initialize_before_first_step(time_step, number_of_steps, group, box, atom, thermo);
   }
 
-  ensemble.publish_thermo = !partition_streams_;
+  ensemble.publish_thermo = !sample_on_host_;
   ensemble.compute1(time_step, step, number_of_steps, group, box, atom, thermo);
   if (multigpu_ && !partition_streams_)
     multigpu_->synchronize();
@@ -254,17 +269,15 @@ void Integrate::compute2(
   bool read_atoms)
 {
   Ensemble& ensemble = *ensemble_;
-  ensemble.publish_thermo = !partition_streams_ || sample_thermo || step + 1 == number_of_steps;
+  ensemble.publish_thermo = !sample_on_host_ || step + 1 == number_of_steps;
+  ensemble.thermo_sample = sample_on_host_ && sample_thermo ? host_thermo_ : nullptr;
   set_target_temperature(step, number_of_steps);
 
   ensemble.compute2(time_step, step, number_of_steps, group, box, atom, thermo, force);
-  if (
-    (is_heat_ensemble(type_) && type_ != EnsembleType::HEAT_TTM) ||
-    type_ == EnsembleType::WALL_MIRROR || type_ == EnsembleType::WALL_HARMONIC ||
-    type_ == EnsembleType::WALL_PISTON) {
+  if (thermo_after_step_) {
     ensemble.find_thermo(box.get_volume(), group, atom, thermo);
   }
-  const bool atoms_ready = ensemble.publish_thermo && !scales_after_thermo_;
+  const bool atoms_ready = (sample_thermo || ensemble.publish_thermo) && !scales_after_thermo_;
   if (multigpu_ && (!partition_streams_ || (read_atoms && !atoms_ready)))
     multigpu_->synchronize();
 }
