@@ -22,6 +22,10 @@ struct Local_Atoms {
   gpuStream_t stream;
   const int* global_id = nullptr;
   int index = 0;
+  const Group& group(const Group& group, int = 0) const { return group; }
+  const Group& group(const std::vector<Group>& groups, int method) const { return groups[method]; }
+  const std::vector<Group>& groups(const std::vector<Group>& groups) const { return groups; }
+  std::vector<Group>& groups(std::vector<Group>& groups) const { return groups; }
 };
 class Local_Atom_Range
 {
