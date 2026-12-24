@@ -15,9 +15,10 @@
 
 #pragma once
 
+#include "force/force_domain.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
-#include "potential.cuh"
+#include "single_potential.cuh"
 #ifdef GPUMD_WPE_ENABLED
 #include "wpe_stage.cuh"
 #endif
@@ -31,11 +32,25 @@ class RunInput;
 class Spin_Runtime;
 class Atom;
 
+class NeighborManager;
+
+struct Neighbor_View {
+  Candidate_List list;
+  const GPU_Vector<double>& position;
+};
+
 class Force
 {
 public:
   Force(void);
   ~Force();
+
+  void request_neighbors(double cutoff);
+  Candidate_List sampled_neighbors(double cutoff) const
+  {
+    return cutoff <= request_.coverage ? request_.list : Candidate_List{};
+  }
+  Neighbor_View neighbors(int p, const Atom& atom) const;
 
   void parse_potential(
     const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input);
@@ -60,7 +75,8 @@ public:
     const Box& box,
     const GPU_Vector<double>& position,
     GPU_Vector<double>& wrapped_position,
-    int* position_image = nullptr) const;
+    int* position_image = nullptr,
+    gpuStream_t stream = nullptr) const;
 
 #ifdef GPUMD_WPE_ENABLED
   void wpe_process_command(const std::vector<std::string>& tokens, int current_number_of_atoms);
@@ -75,6 +91,9 @@ public:
   Potential& get_potential(const int index);
 
 private:
+  Neighbor_Request request_;
+  std::unique_ptr<NeighborManager> fallback_;
+  void complete_neighbors(Box& box, int n, const GPU_Vector<double>& position);
   enum class PotentialMode { Unspecified, Sum, Average };
   PotentialMode potential_mode_ = PotentialMode::Unspecified;
 
@@ -97,5 +116,11 @@ private:
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom,
     int* position_image);
-  void compute_potentials(const Force_Input& input);
+  void average_properties(
+    int n,
+    GPU_Vector<double>& potential,
+    GPU_Vector<double>& force,
+    GPU_Vector<double>& virial,
+    gpuStream_t stream);
+  void compute_potentials(Force_Input input);
 };

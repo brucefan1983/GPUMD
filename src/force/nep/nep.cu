@@ -1036,9 +1036,7 @@ void NEP::compute(const Force_Input& input)
     neighbor_manager_.invalidate();
     model_.compute_small_box(domain, ebox, workspace_, input.temperature);
   } else {
-    neighbor_manager_.update(
-      N, input.box, input.position, domain.stream, input.atoms_per_system, input.pending_error);
-    compute_forces(domain, candidate_list(neighbor_manager_, N), {input.group, input.temperature});
+    compute_forces(domain, input.neighbors(neighbor_manager_), {input.group, input.temperature});
   }
   static int counts[2][2] = {};
   report_.write(

@@ -35,6 +35,7 @@ Major contributors:
 #include "force/lj/lj.cuh"
 #include "force/meam/meam.cuh"
 #include "force/molecular/molecular.cuh"
+#include "force/neighbor.cuh"
 #include "force/reaxff/reaxff.cuh"
 #include "force/sw/sw.cuh"
 #include "force/tersoff/tersoff1988.cuh"
@@ -47,6 +48,7 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
+#include <cmath>
 #include <vector>
 
 Force::Force() = default;
@@ -87,7 +89,7 @@ static std::unique_ptr<Potential> create_non_nep_potential(
         PRINT_INPUT_ERROR("MEAM expects only the potential descriptor filename.");
       return std::make_unique<MEAM>(tokens[1].c_str(), num_types);
     case Model::Fcp:
-      return std::make_unique<FCP>(file, num_types, n, box);
+      return std::make_unique<FCP>(file, num_types, atom.number_of_atoms, box);
     case Model::Molecular:
       if (tokens.size() != 3)
         PRINT_INPUT_ERROR(
@@ -194,6 +196,8 @@ void Force::parse_potential(
     potential = spin_runtime_->create_potential(tokens[1], atom.number_of_atoms);
   } else {
     potential = create_single_potential(model, tokens, box, atom, run_input);
+    if (!potential)
+      PRINT_INPUT_ERROR("Potential creation failed.");
   }
   is_fcp_ = model.type == Potential_Model::Fcp;
   is_short_range_nep_ = (potentials_.empty() || is_short_range_nep_) &&
@@ -275,6 +279,18 @@ static __global__ void gpu_average_properties(
   }
 }
 
+void Force::average_properties(
+  int n,
+  GPU_Vector<double>& potential,
+  GPU_Vector<double>& force,
+  GPU_Vector<double>& virial,
+  gpuStream_t stream)
+{
+  gpu_average_properties<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+    n, potential.data(), force.data(), virial.data(), static_cast<double>(potentials_.size()));
+  GPU_CHECK_KERNEL
+}
+
 void Force::set_temperature_range(
   const double temperature1, const double temperature2, const int number_of_steps)
 {
@@ -314,7 +330,8 @@ const GPU_Vector<double>& Force::apply_pbc(
   const Box& box,
   const GPU_Vector<double>& position,
   GPU_Vector<double>& wrapped_position,
-  int* position_image) const
+  int* position_image,
+  gpuStream_t stream) const
 {
   if (is_fcp_) {
     return position;
@@ -324,26 +341,47 @@ const GPU_Vector<double>& Force::apply_pbc(
     wrapped_position.resize(position.size());
   }
   const int number_of_atoms = position.size() / 3;
-  gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
+  gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
     number_of_atoms, box, position.data(), wrapped_position.data(), position_image);
   GPU_CHECK_KERNEL
   return wrapped_position;
 }
 
-void Force::compute_potentials(const Force_Input& input)
+void Force::request_neighbors(double cutoff)
 {
+  request_ = {cutoff, {}};
+  fallback_.reset();
+}
+
+void Force::complete_neighbors(Box& box, int n, const GPU_Vector<double>& position)
+{
+  if (request_.list.NN)
+    return;
+  if (!fallback_) {
+    fallback_ = std::make_unique<NeighborManager>();
+    fallback_->initialize_auto(request_.cutoff, n);
+  }
+  fallback_->update(n, box, position);
+  request_.list = candidate_list(*fallback_, n);
+}
+
+Neighbor_View Force::neighbors(int, const Atom& atom) const
+{
+  return {request_.list, atom.position_per_atom};
+}
+
+void Force::compute_potentials(Force_Input input)
+{
+  request_.list = {};
+  request_.coverage = 0;
+  input.request = &request_;
   for (auto& potential : potentials_) {
     potential->compute(input);
   }
+  if (request_.cutoff > 0)
+    complete_neighbors(input.box, input.number_of_atoms, input.position);
   if (potential_mode_ == PotentialMode::Average) {
-    const int n = input.number_of_atoms;
-    gpu_average_properties<<<(n - 1) / 128 + 1, 128>>>(
-      n,
-      input.potential.data(),
-      input.force.data(),
-      input.virial.data(),
-      (double)potentials_.size());
-    GPU_CHECK_KERNEL
+    average_properties(input.number_of_atoms, input.potential, input.force, input.virial, nullptr);
   }
 }
 
@@ -429,4 +467,8 @@ void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)
   atom.mforce_per_atom.fill(0.0);
   GPU_CHECK_KERNEL
   spin_runtime_->compute(*potentials_[0], box, atom);
+  if (request_.cutoff > 0) {
+    request_.list = {};
+    complete_neighbors(box, number_of_atoms, atom.position_per_atom);
+  }
 }
