@@ -194,7 +194,9 @@ void MultiGPU::parse_direction(std::vector<std::string>& tokens)
   if (tokens.size() != 3)
     return;
   const auto model = read_potential_model(tokens[1]);
-  if (model.layout != Potential_Model::Single && !model.second_file) {
+  if (
+    !model.second_file && (model.supports_partitions() || model.type == Potential_Model::Fcp ||
+                           model.type == Potential_Model::Reaxff)) {
     set_direction(tokens[2]);
     tokens.resize(2);
   }

@@ -72,9 +72,9 @@ static Potential_Model non_nep_model(const std::string& name)
   if (name == "sw_ilp")
     return {name, false, Model::IlpSw, Model::Layers, Model::Slot, true};
   if (name == "fcp")
-    return {name, false, Model::Fcp, Model::Collective, Model::Slot};
+    return {name, false, Model::Fcp, Model::Single, Model::Slot};
   if (name == "reaxff")
-    return {name, false, Model::Reaxff, Model::Collective, Model::Slot};
+    return {name, false, Model::Reaxff, Model::Single, Model::Slot};
   if (name == "molecular")
     return {name, false, Model::Molecular, Model::Topology, Model::Slot, true};
   return external_potential(name);

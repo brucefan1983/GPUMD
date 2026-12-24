@@ -268,8 +268,6 @@ public:
     std::vector<int> moved;
   };
 
-  const Exchange& exchange(int p) const { return exchanges_[p]; }
-
 private:
   template <typename T, bool component_major>
   friend class Atom_State;
