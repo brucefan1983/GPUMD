@@ -114,10 +114,9 @@ For temperature-only exchange at constant pressure, omit ``pressure``, for examp
 Notes
 -----
 
-* NVT supports energy NEP and qNEP models; its existing thermostat convention is
-  unchanged. NPT currently supports energy NEP models, isotropic pressure control,
-  orthogonal boxes with periodic boundaries in all directions, and at least two atoms. It initializes canonical velocities with zero total linear
-  momentum and uses ``3N-3`` thermal degrees of freedom.
+* See :ref:`replica_kw_potential` for the potentials supported by each ensemble.
+* NPT uses isotropic pressure control and requires a fully periodic orthogonal box with at least two atoms.
+  It initializes canonical velocities with zero total linear momentum and uses ``3N-3`` thermal degrees of freedom.
 * NPT uses BDP [Bussi2007b]_ and isotropic SCR [Bernetti2020]_, with the same
   stochastic equation as isotropic ``npt_scr`` in ordinary MD. SCR evolves ``ln(V)``
   with no additional ``k_B T / V`` drift; each update scales the box lengths by

@@ -51,7 +51,12 @@ Parameters
 Output
 ------
 
-The requested per-atom properties are written to the specified extended XYZ file(s).
+Frames and atoms are written in order.
+During ordinary MD, writing a frame can overlap the next steps, so the file may lag behind the simulation by one frame.
+All pending output is complete when the run finishes.
+
+Set ``GPUMD_ASYNC_XYZ=0`` to finish writing each frame before continuing the simulation.
+Set ``GPUMD_OUTPUT_THREADS`` to an integer from 1 to 8 to limit the number of threads used for XYZ formatting, including restart output.
 
 Examples
 --------

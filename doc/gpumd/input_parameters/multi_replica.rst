@@ -72,7 +72,7 @@ Notes
 Input files
 ^^^^^^^^^^^
 
-Prepare :ref:`run.in <run_in>`, :ref:`model.xyz <model_xyz>`, and one supported potential file in the working directory, then run ``gpumd`` there.
+Prepare :ref:`run.in <run_in>`, :ref:`model.xyz <model_xyz>`, and the files required by the potential in the working directory, then run ``gpumd`` there.
 All replicas use the same initial structure, species, masses, and simulation box.
 In NPT REMD, each replica subsequently evolves its own box at its assigned temperature and pressure.
 REMD can optionally read a :ref:`temperature ladder file <replica_temperatures>`.
@@ -94,13 +94,20 @@ Other GPUMD commands, including ``deposit``, ``velocity``, and ``minimize``, can
 Potential
 ~~~~~~~~~
 
-Use :ref:`potential <kw_potential>` with exactly one filename::
+Specify one :ref:`potential <kw_potential>` command with the same files as in ordinary MD::
 
-  potential <filename>
+  potential <filename> [<second_filename>]
 
-The supported models are ``nep``, ``qnep1``, ``qnep2``, and ``qnep3``.
-Charge NEP models require periodic boundaries in all three directions.
-GPUs are assigned whole replicas rather than spatial partitions of one system.
+NVT REMD and PRD support the following models.
+
+* Energy NEP, qNEP, NEP-vdW and qNEP-vdW.
+* Lennard-Jones, Stillinger-Weber, Tersoff (1988 and 1989), EAM (Zhou, Dai and alloy), ADP and MEAM.
+* ILP with NEP, Tersoff or Stillinger-Weber, as well as FCP, molecular potentials and ReaxFF.
+
+ILP and molecular potentials require a second file.
+For energy NEP and qNEP, an optional :ref:`dftd3 <kw_dftd3>` command adds the DFT-D3 correction.
+qNEP and vdW models require periodic boundaries in all three directions.
+NPT REMD supports the same list except for qNEP, vdW models, FCP, molecular potentials and ReaxFF.
 
 .. _replica_kw_time_step:
 
@@ -134,16 +141,16 @@ PRD removes center-of-mass motion and requires at least two atoms.
 
 NPT REMD uses BDP with the SCR barostat, zero center-of-mass momentum,
 and :math:`3N-3` thermal degrees of freedom; see :ref:`its ensemble syntax <replica_remd_npt>`.
-It supports energy NEP models and orthogonal boxes.
+It requires a fully periodic orthogonal box and at least two atoms.
 
 .. _replica_kw_kspace:
 
 Electrostatics
 ~~~~~~~~~~~~~~
 
-For qNEP models, :ref:`kspace <kw_kspace>` selects ``pppm`` (the default) or ``ewald``.
+For qNEP and vdW models, :ref:`kspace <kw_kspace>` selects ``pppm`` (the default) or ``ewald``.
 The optional PPPM mesh spacing has the same meaning and allowed range as in ordinary MD.
-This setting has no effect for energy NEP models.
+Models without reciprocal-space interactions ignore this setting.
 The method and an explicitly supplied spacing must match when :ref:`resuming <replica_restart>`.
 
 .. _replica_kw_run:
@@ -182,8 +189,10 @@ See :ref:`replica_trajectory` for filenames and frame contents.
 Batched integration
 ^^^^^^^^^^^^^^^^^^^
 
-For fixed-box NVT REMD and PRD, batching is selected automatically when the GPU
-holds at least two replicas and an eligible large-box energy NEP model. It is used
-for up to 5000 atoms per replica or up to 30000 atoms per GPU. Other cases use the
-per-replica path. The choice and reason are printed at startup.
-NPT REMD always uses the per-replica path because its boxes evolve independently.
+For NVT REMD and PRD, GPUMD can batch replicas of energy NEP, Lennard-Jones, Stillinger-Weber, Tersoff, EAM and ADP models.
+Each GPU selects batching independently when it holds at least two replicas and either the atom count per replica is at most 5000 or the total atom count on that GPU is at most 30000.
+Each periodic box thickness must exceed twice the sum of the cutoff and the neighbor skin (1 Angstrom).
+NPT REMD, runs with DFT-D3 and other models use separate force evaluations for each replica.
+
+The program prints its choice at startup.
+Set ``GPUMD_REPLICA_BATCH=0`` to disable batching or ``GPUMD_REPLICA_BATCH=1`` to bypass the size and replica count thresholds for eligible systems.
