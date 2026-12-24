@@ -35,6 +35,12 @@ Potential::Potential(const char* name, bool check_skin) : name_(name), check_ski
 
 Potential::~Potential() = default;
 
+void Potential::reset_state()
+{
+  if (neighbors_)
+    neighbors_->invalidate();
+}
+
 void Potential::compute(const Force_Input& input)
 {
   if (!name_)
@@ -49,7 +55,7 @@ void Potential::compute(const Force_Input& input)
   if (neighbors_->get_candidate_stride() != static_cast<size_t>(n)) {
     neighbors_->initialize_auto(cutoff, n);
   }
-  neighbors_->update(n, input.box, input.position, input.stream);
+  neighbors_->update(n, input.box, input.position, input.stream, input.atoms_per_system);
   neighbors_->check_cutoff(cutoff);
   compute_domain(input.domain(), candidate_list(*neighbors_, n), {input.group, input.temperature});
 }

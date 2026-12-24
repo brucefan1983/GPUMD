@@ -63,7 +63,7 @@ struct BoxDeformation {
   }
 };
 
-int get_neighbor_sort_limit();
+int get_neighbor_sort_limit(int device = -1);
 int grow_neighbor_capacity(int required, int limit);
 void report_neighbor_error(const char* message);
 
@@ -79,7 +79,8 @@ void find_cell_list(
   GPU_Vector<int>& cell_count_sum,
   GPU_Vector<int>& cell_contents,
   int* status,
-  gpuStream_t stream);
+  gpuStream_t stream,
+  int atoms_per_system = 0);
 
 void find_cell_list(
   const int N,
@@ -227,7 +228,8 @@ public:
     Box& box,
     const GPU_Vector<double>& position_per_atom,
     int* required_capacity = nullptr,
-    gpuStream_t stream = nullptr);
+    gpuStream_t stream = nullptr,
+    int atoms_per_system = 0);
   void find_local_neighbor_from_global(
     const int N,
     const double rc,
@@ -275,7 +277,8 @@ public:
     const int N,
     Box& box,
     const GPU_Vector<double>& position_per_atom,
-    gpuStream_t stream = nullptr);
+    gpuStream_t stream = nullptr,
+    int atoms_per_system = 0);
   void invalidate() { neighbor_.invalidate(); }
   const GPU_Vector<int>& get_candidate_NN() const;
   const GPU_Vector<int>& get_candidate_NL() const;
