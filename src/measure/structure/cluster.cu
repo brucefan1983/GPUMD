@@ -118,8 +118,7 @@ __global__ void gpu_init_cluster_state(
       type,
       active_types);
     parent[i] = sel ? i : -1;
-    if (cluster_size)
-      cluster_size[i] = 0;
+    cluster_size[i] = 0;
   }
 }
 
@@ -324,17 +323,6 @@ __global__ void gpu_reduce_cluster_stats(
   }
 }
 
-int cluster_root(std::vector<int>& parent, int i)
-{
-  if (parent[i] < 0)
-    parent[i] = i;
-  while (parent[i] != i) {
-    parent[i] = parent[parent[i]];
-    i = parent[i];
-  }
-  return i;
-}
-
 bool is_cluster_option_keyword(const std::string& token)
 {
   return token == "min_size" || token == "histo" || token == "group" || token == "types";
@@ -342,21 +330,20 @@ bool is_cluster_option_keyword(const std::string& token)
 } // namespace
 
 void Cluster::find_clusters(
-  int total, Box& box, const Structure_Data& data, Workspace& work, const int* group_label)
+  const int N,
+  Box& box,
+  const GPU_Vector<int>& type,
+  const GPU_Vector<double>& position,
+  const int* group_label)
 {
-  const int N = data.type.size();
-  const auto& position = data.position;
-  auto& cells = data.cells;
   Box cell_box = box;
   int num_bins[3];
-  Structure_Cells::checked_grid(cell_box, rc_, total, num_bins, "cluster");
+  Structure_Cells::checked_grid(cell_box, rc_, N, num_bins, "cluster");
 
-  if (!data.part) {
-    CHECK(gpuMemset(out_ints_.data(), 0, sizeof(int) * 3));
-    CHECK(gpuMemset(out_ulls_.data(), 0, sizeof(unsigned long long) * 2));
-    if (histo_bins_ > 0) {
-      CHECK(gpuMemset(histo_counts_.data(), 0, sizeof(int) * histo_bins_));
-    }
+  CHECK(gpuMemset(out_ints_.data(), 0, sizeof(int) * 3));
+  CHECK(gpuMemset(out_ulls_.data(), 0, sizeof(unsigned long long) * 2));
+  if (histo_bins_ > 0) {
+    CHECK(gpuMemset(histo_counts_.data(), 0, sizeof(int) * histo_bins_));
   }
   if (N <= 0) {
     return;
@@ -370,24 +357,25 @@ void Cluster::find_clusters(
     group_label,
     use_type_filter_,
     num_global_types_,
-    data.type.data(),
-    use_type_filter_ ? work.active_types.data() : nullptr,
-    work.parent.data(),
-    data.part ? nullptr : cluster_size_.data());
+    type.data(),
+    use_type_filter_ ? active_types_gpu_.data() : nullptr,
+    parent_.data(),
+    cluster_size_.data());
   GPU_CHECK_KERNEL
 
   const double rc_cell_list = 0.5 * rc_;
   const double rc_inv_cell_list = 1.0 / rc_cell_list;
 
-  cells.build(N, rc_cell_list, num_bins, cell_box, position);
+  auto& workspace = sample_->cells();
+  workspace.build(N, rc_cell_list, num_bins, cell_box, position);
 
   gpu_unite_clusters<<<grid_size, BLOCK_SIZE>>>(
     N,
     rc_ * rc_,
     cell_box,
-    cells.counts.data(),
-    cells.offsets.data(),
-    cells.contents.data(),
+    workspace.counts.data(),
+    workspace.offsets.data(),
+    workspace.contents.data(),
     num_bins[0],
     num_bins[1],
     num_bins[2],
@@ -395,23 +383,20 @@ void Cluster::find_clusters(
     position.data(),
     position.data() + N,
     position.data() + N * 2,
-    work.parent.data());
+    parent_.data());
   GPU_CHECK_KERNEL
 
-  gpu_flatten_clusters<<<grid_size, BLOCK_SIZE>>>(N, work.parent.data());
+  gpu_flatten_clusters<<<grid_size, BLOCK_SIZE>>>(N, parent_.data());
   GPU_CHECK_KERNEL
 
-  if (data.part)
-    return;
-
-  gpu_count_cluster_sizes<<<grid_size, BLOCK_SIZE>>>(N, work.parent.data(), cluster_size_.data());
+  gpu_count_cluster_sizes<<<grid_size, BLOCK_SIZE>>>(N, parent_.data(), cluster_size_.data());
   GPU_CHECK_KERNEL
 
   gpu_reduce_cluster_stats<<<grid_size, BLOCK_SIZE>>>(
     N,
     min_size_,
     histo_bins_,
-    work.parent.data(),
+    parent_.data(),
     cluster_size_.data(),
     out_ints_.data(),
     out_ulls_.data(),
@@ -428,7 +413,7 @@ void Cluster::pre_run(
   Box& box,
   Force&)
 {
-  sample_structure(sampling_interval_, rc_);
+  sample_every(sampling_interval_);
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("Cluster sampling interval should not exceed the number of MD steps.\n");
   }
@@ -436,18 +421,20 @@ void Cluster::pre_run(
   int num_bins[3];
   Structure_Cells::checked_grid(cell_box, rc_, atom.number_of_atoms, num_bins, "cluster");
 
-  histogram_.resize(histo_bins_);
-  work_.resize(local_count());
-  if (!distributed()) {
-    const int alloc_size = std::max(1, atom.number_of_atoms);
-    work_[0].parent.resize(alloc_size);
-    cluster_size_.resize(alloc_size);
-    sample_->prepare_cells(alloc_size);
-    out_ints_.resize(3, 0);
-    out_ulls_.resize(2, 0ULL);
+  const int alloc_size = std::max(1, atom.number_of_atoms);
+  parent_.resize(alloc_size);
+  cluster_size_.resize(alloc_size);
+  sample_->prepare_cells(alloc_size);
+  out_ints_.resize(3, 0);
+  out_ulls_.resize(2, 0ULL);
 
-    if (histo_bins_ > 0) {
-      histo_counts_.resize(histo_bins_, 0);
+  if (histo_bins_ > 0) {
+    histo_counts_.resize(histo_bins_, 0);
+  }
+  if (use_type_filter_) {
+    active_types_gpu_.resize(std::max(1, num_global_types_), 0);
+    if (num_global_types_ > 0) {
+      active_types_gpu_.copy_from_host(h_active_types_.data());
     }
   }
 
@@ -489,78 +476,20 @@ void Cluster::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  int h_ints[3] = {};
-  unsigned long long h_ulls[2] = {};
-  auto& h_histo = histogram_;
-  if (distributed()) {
-    parent_.assign(atom.number_of_atoms, -1);
-    sizes_.assign(atom.number_of_atoms, 0);
-    std::fill(h_histo.begin(), h_histo.end(), 0);
-  }
-  for (auto local : locals(atom)) {
-    if (!local.atom.number_of_atoms && distributed())
-      continue;
-    auto data = sample_->structure_data(atom, box, local.index, is_pimd(integrate.get_type()));
-    const int n = data.type.size();
-    auto& work = work_[local.index];
-    if (use_type_filter_ && !work.active_types.size()) {
-      work.active_types.resize(num_global_types_);
-      work.active_types.copy_from_host(h_active_types_.data());
-    }
-    const int* group_label = nullptr;
-    if (grouping_method_ >= 0) {
-      auto& g = group[grouping_method_];
-      if (data.part) {
-        local_.resize(n);
-        for (int i = 0; i < n; ++i)
-          local_[i] = g.cpu_label[data.part->id[i]];
-        if (work.labels.size() < size_t(n))
-          work.labels.resize_reuse(n);
-        work.labels.copy_from_host(local_.data(), n);
-        group_label = work.labels.data();
-      } else {
-        group_label = g.label.data();
-      }
-    }
-    if (work.parent.size() < size_t(n))
-      work.parent.resize_reuse(n);
-    find_clusters(atom.number_of_atoms, box, data, work, group_label);
-    if (!data.part)
-      continue;
-    local_.resize(n);
-    work.parent.copy_to_host(local_.data(), n);
-    const auto& id = data.part->id;
-    for (int i = 0; i < n; ++i) {
-      if (local_[i] < 0)
-        continue;
-      int a = cluster_root(parent_, id[i]);
-      int b = cluster_root(parent_, id[local_[i]]);
-      parent_[std::max(a, b)] = std::min(a, b);
-    }
-  }
-  if (distributed()) {
-    for (int i = 0; i < atom.number_of_atoms; ++i) {
-      if (parent_[i] >= 0) {
-        ++h_ints[0];
-        ++sizes_[cluster_root(parent_, i)];
-      }
-    }
-    for (int size : sizes_) {
-      if (size >= min_size_) {
-        ++h_ints[1];
-        h_ints[2] = std::max(h_ints[2], size);
-        h_ulls[0] += size;
-        h_ulls[1] += static_cast<unsigned long long>(size) * size;
-        if (histo_bins_ > 0)
-          ++h_histo[std::min(size - min_size_, histo_bins_ - 1)];
-      }
-    }
-  } else {
-    out_ints_.copy_to_host(h_ints);
-    out_ulls_.copy_to_host(h_ulls);
-    if (histo_bins_ > 0)
-      histo_counts_.copy_to_host(h_histo.data());
-  }
+
+  const int* group_label = (grouping_method_ >= 0) ? group[grouping_method_].label.data() : nullptr;
+
+  find_clusters(
+    atom.number_of_atoms,
+    box,
+    atom.type,
+    is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom,
+    group_label);
+
+  int h_ints[3] = {0, 0, 0};
+  unsigned long long h_ulls[2] = {0ULL, 0ULL};
+  out_ints_.copy_to_host(h_ints);
+  out_ulls_.copy_to_host(h_ulls);
 
   const int n_selected = h_ints[0];
   const int n_clusters = h_ints[1];
@@ -590,6 +519,8 @@ void Cluster::end_of_step(
     s_wt_avg_excl_max);
 
   if (histo_bins_ > 0) {
+    int h_histo[MAX_HISTO_BINS];
+    histo_counts_.copy_to_host(h_histo);
     for (int b = 0; b < histo_bins_; ++b) {
       fprintf(fid_, " %d", h_histo[b]);
     }

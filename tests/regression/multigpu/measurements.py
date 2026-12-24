@@ -278,8 +278,13 @@ def cases(repo, p):
     yield case('snapshots', snapshots, ('group0.xyz', 'all.xyz', 'group1.xyz'), model=moving,
                dt='.15', partitions=(2, 3, 8), verify=check_snapshots)
     yield case('shared_structure', ['compute_cna 1 cutoff 3 group 0 1', 'compute_rdf 3 48 1',
-                                   'compute_adf 1 36 .1 3', 'compute_cluster 1 3 histo 6'],
-               ('cna.out', 'rdf.out', 'adf.out', 'cluster.out'), steps=2, dt='1e-10', partitions=(2, 3))
+                                   'compute_adf 1 36 .1 3'],
+               ('cna.out', 'rdf.out', 'adf.out'), steps=2, dt='1e-10', partitions=(2, 3))
+
+    yield case('cluster', ['compute_cluster 1 3 histo 6'], ['cluster.out'],
+               kind='fallback', reason='compute_cluster.', steps=2, dt='1e-10')
+    yield case('cluster_group', ['compute_cluster 1 3 min_size 2 histo 6 group 0 1 types Si'],
+               ['cluster.out'], kind='fallback', reason='compute_cluster.', steps=2, dt='1e-10')
 
     transport = ['compute_msd 1 4 all_groups 0', 'compute_sdc 1 4', 'compute_dos 1 4 100',
                  'compute_hac 1 4 1', 'compute_viscosity 1 4', 'compute_ic 1 4 0 1']
@@ -297,11 +302,10 @@ def cases(repo, p):
                model=silicon(nx=24, crossing=True), steps=104, dt='.02', verify=partial(check_shc, groups=2))
 
     structure = ['compute_rdf 5.1 80 1', 'compute_adf 1 40 .1 3', 'compute_angular_rdf 5 64 48 1',
-                 'compute_cna 1 cutoff 3', 'compute_sro 1 3 4.1', 'compute_cluster 1 3 histo 6',
+                 'compute_cna 1 cutoff 3', 'compute_sro 1 3 4.1',
                  'compute_xrd 1 1.54 spacing .3 .3 .3', 'compute_orientorder 1 cutoff 3 2 4 6']
     selected = ['compute_cna 1 adaptive rc_max 5 diamond group 0 1',
                 'compute_orientorder 1 nnn 4 2 4 6 1 1 1',
-                'compute_cluster 1 3 min_size 2 histo 6 group 0 1 types Si',
                 'compute_xrd 1 1.54 spacing .3 .3 .3 group 0 1',
                 'compute_angular_rdf 5 64 48 1 atom 0 0', 'compute_adf 1 40 0 0 0 .1 3 .1 3']
     for name, actions in (('structure', structure), ('selected_structure', selected)):
@@ -316,11 +320,13 @@ def cases(repo, p):
     yield case('bins_npt', bins[:2], profiles[:2], ensemble='npt_ber 300 300 100 0 100 1000',
                model=moving, verify=check_cmass)
     external = ['add_force 0 0 .1 0 0', 'add_efield 0 1 .001 0 0 charge', 'electron_stop stop.txt',
-                'add_random_force .0001', 'add_spring ghost_com 0 1 .001 0 0 couple .2 0 .1 0 0']
-    yield case('external', external, ['spring_gm0_g1_s0.out'], model=silicon(crossing=True, charge=True),
+                'add_random_force .0001']
+    yield case('spring_com', ['add_spring ghost_com 0 1 .001 0 0 couple .2 0 .1 0 0'],
+               ['spring_gm0_g1_s0.out'], model=moving, partitions=(2,), kind='fallback', reason='add_spring.')
+    yield case('external', external, [], model=silicon(crossing=True, charge=True),
                partitions=(2,), extra={'stop.txt': '3 0.000001 1\n0.0001\n0.0002\n0.0003\n'})
     yield case('spring_atom', ['add_spring ghost_atom 0 1 .001 0 0 couple .2 0 .1 0 0'],
-               ['spring_gm0_g1_s0.out'], model=moving, partitions=(2,))
+               ['spring_gm0_g1_s0.out'], model=moving, partitions=(2,), kind='fallback', reason='add_spring.')
     yield case('indenter', ['add_indenter .1 sphere 40 8 8 3 1 2 indent.out'], ['indent.out'])
     yield case('netcdf', [f'dump_netcdf 2 traj.nc {PROPERTIES}'], ['traj.nc'], feature='netcdf')
 

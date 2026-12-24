@@ -22,13 +22,6 @@
 
 std::vector<std::string> fcp_parameter_files(const char* filename);
 
-class MultiGPU;
-
-struct Host_Clusters {
-  std::vector<int> atom[6], index;
-  std::vector<float> phi, weight, xij, yij, zij;
-};
-
 struct FCP_Clusters {
   GPU_Vector<int> atom[6], index;
   GPU_Vector<float> phi, weight, xij, yij, zij;
@@ -37,29 +30,20 @@ struct FCP_Clusters {
 struct FCP_Data {
   FCP_Clusters clusters[7];
   GPU_Vector<float> u, r0, pfv;
-  std::vector<int> ids;
-  int owned = 0;
+  GPU_Vector<double> total_force;
 };
 
 class FCP : public Potential
 {
 public:
-  FCP(FILE* fid, const int num_types, const int N, const Box& box, bool distributed = false);
+  FCP(FILE* fid, const int num_types, const int N, const Box& box);
   virtual ~FCP(void);
-  double partition_cutoff() const override;
-  void compute_partitions(MultiGPU& devices, Box& box, bool rebuilt);
   void compute(const Force_Input& input) override;
 
 protected:
   int heat_order_;
   std::string file_path_;
-  Host_Clusters model_[7];
-  std::vector<float> r0_;
-  std::vector<FCP_Data> partitions_;
-  std::vector<GPU_Vector<double>> partial_forces_;
-  std::vector<int> local_index_;
-  std::vector<float> local_r0_;
-  void prepare_partition(FCP_Data& data);
-  void compute_raw(FCP_Data& data, const Force_Domain& domain, double* total_force);
+  FCP_Data fcp_data_;
+  void compute_raw(FCP_Data& data, const Force_Domain& domain);
   void read_r0(const int N, std::vector<float>& r0);
 };

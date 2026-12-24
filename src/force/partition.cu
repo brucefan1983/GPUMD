@@ -1,5 +1,4 @@
 #include "force.cuh"
-#include "force/fcp/fcp.cuh"
 #include "force/molecular/molecular.cuh"
 #include "force/nep/nep.cuh"
 #include "force/nep_charge/nep_charge.cuh"
@@ -137,7 +136,7 @@ void Force::initialize_partitions(const Box& box)
       neighbor_cutoff_ = std::max(neighbor_cutoff_, potential->rc);
     }
   }
-  if (!uses_nep_neighbors() && !fcp_)
+  if (!uses_nep_neighbors())
     neighbor_cutoff_ = rc;
   multigpu_->initialize(box, rc);
 }
@@ -146,20 +145,19 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
 {
   auto& multigpu = *multigpu_;
   multigpu.check_box(box);
-  if (!fcp_) {
-    for (auto local : local_atoms(multigpu_)) {
-      auto& atom = local.atom;
-      if (atom.number_of_atoms)
-        apply_pbc(
-          box,
-          atom.position_per_atom,
-          atom.position_per_atom,
-          atom.position_image.data(),
-          local.stream);
-    }
+
+  for (auto local : local_atoms(multigpu_)) {
+    auto& atom = local.atom;
+    if (atom.number_of_atoms)
+      apply_pbc(
+        box,
+        atom.position_per_atom,
+        atom.position_per_atom,
+        atom.position_image.data(),
+        local.stream);
   }
   const bool use_neighbors = !molecular_ || molecular_->use_neighbor_list(box);
-  const bool need_ids = use_labels_ || fcp_ || molecular_ || reaxff_;
+  const bool need_ids = use_labels_ || molecular_ || reaxff_;
   const bool rebuilt = multigpu.update_partitions(
     box, use_neighbors ? neighbor_cutoff_ : 0.0, need_ids, all_local_rows_ || reaxff_);
   for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
@@ -198,9 +196,7 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
   } else if (domain_potentials_.empty()) {
     if (rebuilt)
       multigpu.synchronize();
-    if (fcp_)
-      fcp_->compute_partitions(multigpu, box, rebuilt);
-    else if (molecular_)
+    if (molecular_)
       molecular_->compute_partitions(multigpu, box, rebuilt, use_neighbors);
     else if (reaxff_)
       reaxff_->compute_partitions(multigpu, box, rebuilt);

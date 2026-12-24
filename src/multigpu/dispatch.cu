@@ -51,7 +51,6 @@ static bool supports_distributed_command(const std::vector<std::string>& tokens)
     "compute_xrd",
     "compute_adf",
     "compute_orientorder",
-    "compute_cluster",
     "compute_angular_rdf",
     "compute_dpdt",
     "compute_hac",
@@ -69,7 +68,6 @@ static bool supports_distributed_command(const std::vector<std::string>& tokens)
     "add_random_force",
     "add_force",
     "add_indenter",
-    "add_spring",
     "add_mfield",
     "add_efield"};
   for (const auto* command : supported)
@@ -96,7 +94,7 @@ static std::string single_gpu_reason(const RunInput& run_input, const Box& box)
     }
     if (key == "potential" && tokens.size() >= 2) {
       const auto model = read_potential_model(get_compact_nep_filename(tokens[1]));
-      if (model.layout == Potential_Model::Single)
+      if (model.type == Potential_Model::Fcp || model.layout == Potential_Model::Single)
         return "potential " + model.name;
     } else if (key == "active" || key == "dump_observer") {
       const auto primary = read_potential_model(get_first_potential_filename(run_input));

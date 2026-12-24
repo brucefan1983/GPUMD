@@ -90,7 +90,7 @@ static std::unique_ptr<Potential> create_non_nep_potential(
         PRINT_INPUT_ERROR("MEAM expects only the potential descriptor filename.");
       return std::make_unique<MEAM>(tokens[1].c_str(), num_types);
     case Model::Fcp:
-      return std::make_unique<FCP>(file, num_types, atom.number_of_atoms, box, devices != nullptr);
+      return std::make_unique<FCP>(file, num_types, atom.number_of_atoms, box);
     case Model::Molecular:
       if (tokens.size() != 3)
         PRINT_INPUT_ERROR(
@@ -224,7 +224,7 @@ void Force::parse_potential(
       }
     }
   }
-  fcp_ = dynamic_cast<FCP*>(potential.get());
+  is_fcp_ = model.type == Potential_Model::Fcp;
   molecular_ = dynamic_cast<Molecular*>(potential.get());
   reaxff_ = dynamic_cast<ReaxFF*>(potential.get());
   is_short_range_nep_ = (potentials_.empty() || is_short_range_nep_) &&
@@ -369,7 +369,7 @@ const GPU_Vector<double>& Force::apply_pbc(
   int* position_image,
   gpuStream_t stream) const
 {
-  if (fcp_) {
+  if (is_fcp_) {
     return position;
   }
 

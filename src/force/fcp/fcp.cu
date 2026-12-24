@@ -21,7 +21,6 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "fcp.cuh"
-#include "multigpu/multigpu.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
@@ -79,6 +78,11 @@ static int read_force_constants(const std::string& path, int order, std::vector<
   return count;
 }
 
+struct Host_Clusters {
+  std::vector<int> atom[6], index;
+  std::vector<float> weight, xij, yij, zij;
+};
+
 static void read_clusters(
   const std::string& path,
   int order,
@@ -87,7 +91,6 @@ static void read_clusters(
   int N,
   const float* r0,
   double& rc,
-  bool distributed,
   Host_Clusters& clusters)
 {
   const auto name = "clusters_order" + std::to_string(order) + ".in";
@@ -131,31 +134,20 @@ static void read_clusters(
       PRINT_INPUT_ERROR("idx_fcs < 0 or >= num_fcs");
     if (order >= 4) {
       clusters.weight[c] = 1.0f / factor;
-      if (!distributed)
-        continue;
+      continue;
     }
 
-    const int centers = order < 4 ? 1 : order - 1;
-    const int sites = distributed ? order : 2;
-    for (int a = 0; a < centers; ++a) {
-      const int i = clusters.atom[a][c];
-      for (int b = a + 1; b < sites; ++b) {
-        const int j = clusters.atom[b][c];
-        double dx = r0[j] - r0[i];
-        double dy = r0[j + N] - r0[i + N];
-        double dz = r0[j + N * 2] - r0[i + N * 2];
-        apply_mic(box, dx, dy, dz);
-        if (order == 2 || distributed) {
-          const double span = std::sqrt(dx * dx + dy * dy + dz * dz);
-          rc = std::max(rc, order == 2 ? span : 0.5 * span);
-        }
-        if (order < 4 && b == 1) {
-          clusters.xij[c] = dx / order;
-          clusters.yij[c] = dy / order;
-          clusters.zij[c] = dz / order;
-        }
-      }
-    }
+    const int i = clusters.atom[0][c];
+    const int j = clusters.atom[1][c];
+    double dx = r0[j] - r0[i];
+    double dy = r0[j + N] - r0[i + N];
+    double dz = r0[j + N * 2] - r0[i + N * 2];
+    apply_mic(box, dx, dy, dz);
+    if (order == 2)
+      rc = std::max(rc, std::sqrt(dx * dx + dy * dy + dz * dz));
+    clusters.xij[c] = dx / order;
+    clusters.yij[c] = dy / order;
+    clusters.zij[c] = dz / order;
   }
   fclose(file);
 }
@@ -174,15 +166,7 @@ static void upload_clusters(int order, const Host_Clusters& src, FCP_Clusters& d
   }
 }
 
-static void resize_workspace(FCP_Data& data, int n)
-{
-  if (data.u.size() != static_cast<size_t>(3 * n)) {
-    data.u.resize_reuse(3 * n);
-    data.pfv.resize_reuse(13 * n);
-  }
-}
-
-FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box, bool distributed)
+FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box)
 {
   printf("Use the %d-element force constant potential with element(s):", num_types);
   for (int n = 0; n < num_types; ++n) {
@@ -214,38 +198,31 @@ FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box, bool distr
   if (N <= 0 || N > std::numeric_limits<int>::max() / 13) {
     PRINT_INPUT_ERROR("Too many atoms for the FCP array indices.");
   }
+  fcp_data_.u.resize(static_cast<size_t>(N) * 3);
+  fcp_data_.pfv.resize(static_cast<size_t>(N) * 13);
+  fcp_data_.total_force.resize(3);
+
+  // read in the equilibrium positions and force constants
   std::vector<float> r0(static_cast<size_t>(N) * 3);
   read_r0(N, r0);
-  if (!distributed) {
-    partitions_.resize(1);
-    resize_workspace(partitions_[0], N);
-    partial_forces_.resize(1);
-    partial_forces_[0].resize(3);
-    partitions_[0].r0.assign(r0);
-  }
-
+  fcp_data_.r0.assign(r0);
   for (int n = 2; n <= std::min(6, std::max(2, order)); ++n) {
-    auto& clusters = model_[n];
-    const int num_fcs = read_force_constants(file_path_, n, clusters.phi);
-    if (!distributed) {
-      partitions_[0].clusters[n].phi.assign(clusters.phi);
-      std::vector<float>().swap(clusters.phi);
+    auto& dst = fcp_data_.clusters[n];
+    int num_fcs;
+    {
+      std::vector<float> phi;
+      num_fcs = read_force_constants(file_path_, n, phi);
+      dst.phi.assign(phi);
     }
-    read_clusters(file_path_, n, num_fcs, box, N, r0.data(), rc, distributed, clusters);
-    if (!distributed) {
-      upload_clusters(n, clusters, partitions_[0].clusters[n]);
-      clusters = {};
-      if (n == 3)
-        std::vector<float>().swap(r0);
-    }
+    Host_Clusters clusters;
+    read_clusters(file_path_, n, num_fcs, box, N, r0.data(), rc, clusters);
+    upload_clusters(n, clusters, dst);
+    if (n == 3)
+      std::vector<float>().swap(r0);
   }
-  if (distributed)
-    r0_.swap(r0);
 }
 
 FCP::~FCP() = default;
-
-double FCP::partition_cutoff() const { return rc > 0.0 ? rc : NEIGHBOR_SKIN; }
 
 void FCP::read_r0(const int N, std::vector<float>& r0)
 {
@@ -591,23 +568,17 @@ static __global__ void gpu_sum_force(int N, const double* force, double* g_f)
 }
 
 // correct the total force
-static __global__ void
-gpu_correct_force(int N, double one_over_N, double* force, const double* device_sum, double3 sum)
+static __global__ void gpu_correct_force(int N, double one_over_N, double* force, const double* sum)
 {
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < N) {
-    if (device_sum) {
-      sum.x = device_sum[0];
-      sum.y = device_sum[1];
-      sum.z = device_sum[2];
-    }
-    force[i] -= sum.x * one_over_N;
-    force[i + N] -= sum.y * one_over_N;
-    force[i + 2 * N] -= sum.z * one_over_N;
+    force[i] -= sum[0] * one_over_N;
+    force[i + N] -= sum[1] * one_over_N;
+    force[i + 2 * N] -= sum[2] * one_over_N;
   }
 }
 
-void FCP::compute_raw(FCP_Data& data, const Force_Domain& domain, double* total_force)
+void FCP::compute_raw(FCP_Data& data, const Force_Domain& domain)
 {
   const int number_of_atoms = domain.num_local;
   const int owned = domain.num_owned;
@@ -731,109 +702,16 @@ void FCP::compute_raw(FCP_Data& data, const Force_Domain& domain, double* total_
 
   GPU_CHECK_KERNEL
 
-  gpu_sum_force<<<3, 1024, 0, domain.stream>>>(owned, domain.force, total_force);
-  GPU_CHECK_KERNEL
-}
-
-static void
-correct_force(const Force_Domain& domain, int total, const double* device_sum, double3 sum)
-{
-  const int owned = domain.num_owned;
-  gpu_correct_force<<<(owned - 1) / 128 + 1, 128, 0, domain.stream>>>(
-    owned, 1.0 / total, domain.force, device_sum, sum);
+  gpu_sum_force<<<3, 1024, 0, domain.stream>>>(owned, domain.force, data.total_force.data());
   GPU_CHECK_KERNEL
 }
 
 void FCP::compute(const Force_Input& input)
 {
   const auto domain = input.domain();
-  auto& data = partitions_[0];
-  compute_raw(data, domain, partial_forces_[0].data());
-  correct_force(domain, input.number_of_atoms, partial_forces_[0].data(), {});
-}
-
-static void select_clusters(
-  int order, int owned, const std::vector<int>& local, const Host_Clusters& src, FCP_Clusters& dst)
-{
-  if (!dst.phi.size())
-    dst.phi.assign(src.phi);
-  Host_Clusters selection;
-  for (size_t i = 0; i < src.index.size(); ++i) {
-    bool needed = false;
-    for (int j = 0; j < (order < 4 ? 1 : order); ++j) {
-      int id = local[src.atom[j][i]];
-      if (id >= 0 && id < owned) {
-        needed = true;
-        break;
-      }
-    }
-    if (!needed)
-      continue;
-    for (int j = 0; j < order; ++j) {
-      int id = local[src.atom[j][i]];
-      if (id < 0)
-        PRINT_INPUT_ERROR("FCP cluster extends beyond the available ghost atoms.");
-      selection.atom[j].push_back(id);
-    }
-    selection.index.push_back(src.index[i]);
-    if (order < 4) {
-      selection.xij.push_back(src.xij[i]);
-      selection.yij.push_back(src.yij[i]);
-      selection.zij.push_back(src.zij[i]);
-    } else {
-      selection.weight.push_back(src.weight[i]);
-    }
-  }
-  upload_clusters(order, selection, dst);
-}
-
-void FCP::prepare_partition(FCP_Data& data)
-{
-  const int n = data.ids.size();
-  const int total = r0_.size() / 3;
-  local_index_.resize(total, -1);
-  local_r0_.resize(3 * n);
-  for (int i = 0; i < n; ++i) {
-    const int id = data.ids[i];
-    local_index_[id] = i;
-    for (int d = 0; d < 3; ++d)
-      local_r0_[i + n * d] = r0_[id + total * d];
-  }
-  resize_workspace(data, n);
-  data.r0.assign(local_r0_);
-  for (int order = 2; order <= 6; ++order)
-    if (!model_[order].index.empty())
-      select_clusters(order, data.owned, local_index_, model_[order], data.clusters[order]);
-  for (int id : data.ids)
-    local_index_[id] = -1;
-  CHECK(gpuStreamSynchronize(nullptr));
-}
-
-void FCP::compute_partitions(MultiGPU& devices, Box& box, bool rebuilt)
-{
-  const int count = devices.number_of_partitions();
-  partitions_.resize(count);
-  partial_forces_.resize(count);
-  for (int p = 0; p < count; ++p) {
-    auto& part = devices.partition(p);
-    if (!part.atom.number_of_atoms)
-      continue;
-    gpu_detail::Device_Guard guard(part.device_id);
-    auto& data = partitions_[p];
-    if (rebuilt && devices.update_topology(p, data.owned, data.ids))
-      prepare_partition(data);
-    if (!partial_forces_[p].size())
-      partial_forces_[p].resize(3);
-    compute_raw(data, part.force_domain(box), partial_forces_[p].data());
-  }
-  double totals[3];
-  devices.reduce_sum(partial_forces_.data(), totals, 3);
-  const double3 sum = {totals[0], totals[1], totals[2]};
-  for (int p = 0; p < count; ++p) {
-    auto& part = devices.partition(p);
-    if (!part.atom.number_of_atoms)
-      continue;
-    gpu_detail::Device_Guard guard(part.device_id);
-    correct_force(part.force_domain(box), devices.number_of_atoms(), nullptr, sum);
-  }
+  const int n = domain.num_owned;
+  compute_raw(fcp_data_, domain);
+  gpu_correct_force<<<(n - 1) / 128 + 1, 128, 0, domain.stream>>>(
+    n, 1.0 / n, domain.force, fcp_data_.total_force.data());
+  GPU_CHECK_KERNEL
 }

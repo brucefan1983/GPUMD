@@ -94,29 +94,29 @@ static void __global__ gpu_init_ghost_atom_pos(
   const double offset_x,
   const double offset_y,
   const double offset_z,
-  Spring_Ghost* __restrict__ ghost_pos)
+  double* __restrict__ ghost_pos)
 {
   const int tid = blockIdx.x * blockDim.x + threadIdx.x;
   if (tid < group_size) {
     const int atom_id = g_group_contents[group_size_sum + tid];
-    ghost_pos[tid].position[0] = g_x[atom_id] + offset_x;
-    ghost_pos[tid].position[1] = g_y[atom_id] + offset_y;
-    ghost_pos[tid].position[2] = g_z[atom_id] + offset_z;
+    ghost_pos[tid * 3 + 0] = g_x[atom_id] + offset_x;
+    ghost_pos[tid * 3 + 1] = g_y[atom_id] + offset_y;
+    ghost_pos[tid * 3 + 2] = g_z[atom_id] + offset_z;
   }
 }
 
 static void __global__ gpu_update_ghost_atom_pos(
   const int group_size,
-  Spring_Ghost* __restrict__ ghost_pos,
+  double* __restrict__ ghost_pos,
   const double vx,
   const double vy,
   const double vz)
 {
   const int tid = blockIdx.x * blockDim.x + threadIdx.x;
   if (tid < group_size) {
-    ghost_pos[tid].position[0] += vx;
-    ghost_pos[tid].position[1] += vy;
-    ghost_pos[tid].position[2] += vz;
+    ghost_pos[tid * 3 + 0] += vx;
+    ghost_pos[tid * 3 + 1] += vy;
+    ghost_pos[tid * 3 + 2] += vz;
   }
 }
 
@@ -150,7 +150,7 @@ static void __global__ gpu_add_spring_ghost_atom_couple(
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
-  const Spring_Ghost* __restrict__ ghost_pos,
+  const double* __restrict__ ghost_pos,
   const double k,
   const double R0,
   double* __restrict__ g_fx,
@@ -165,9 +165,9 @@ static void __global__ gpu_add_spring_ghost_atom_couple(
   double local_e = 0.0;
   if (tid < group_size) {
     const int atom_id = g_group_contents[group_size_sum + tid];
-    const double dx = ghost_pos[tid].position[0] - g_x[atom_id];
-    const double dy = ghost_pos[tid].position[1] - g_y[atom_id];
-    const double dz = ghost_pos[tid].position[2] - g_z[atom_id];
+    const double dx = ghost_pos[tid * 3 + 0] - g_x[atom_id];
+    const double dy = ghost_pos[tid * 3 + 1] - g_y[atom_id];
+    const double dz = ghost_pos[tid * 3 + 2] - g_z[atom_id];
     const double r2 = dx * dx + dy * dy + dz * dz;
     const double r = sqrt(r2);
     const double dr = r - R0;
@@ -182,8 +182,7 @@ static void __global__ gpu_add_spring_ghost_atom_couple(
     g_fy[atom_id] += local_fy;
     g_fz[atom_id] += local_fz;
   }
-  if (sums)
-    reduce_spring(local_fx, local_fy, local_fz, local_e, sums);
+  reduce_spring(local_fx, local_fy, local_fz, local_e, sums);
 }
 
 static void __global__ gpu_add_spring_ghost_atom_decouple(
@@ -193,7 +192,7 @@ static void __global__ gpu_add_spring_ghost_atom_decouple(
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
-  const Spring_Ghost* __restrict__ ghost_pos,
+  const double* __restrict__ ghost_pos,
   const double kx,
   const double ky,
   const double kz,
@@ -209,9 +208,9 @@ static void __global__ gpu_add_spring_ghost_atom_decouple(
   double local_e = 0.0;
   if (tid < group_size) {
     const int atom_id = g_group_contents[group_size_sum + tid];
-    const double dx = ghost_pos[tid].position[0] - g_x[atom_id];
-    const double dy = ghost_pos[tid].position[1] - g_y[atom_id];
-    const double dz = ghost_pos[tid].position[2] - g_z[atom_id];
+    const double dx = ghost_pos[tid * 3 + 0] - g_x[atom_id];
+    const double dy = ghost_pos[tid * 3 + 1] - g_y[atom_id];
+    const double dz = ghost_pos[tid * 3 + 2] - g_z[atom_id];
     local_fx = kx * dx;
     local_fy = ky * dy;
     local_fz = kz * dz;
@@ -220,8 +219,7 @@ static void __global__ gpu_add_spring_ghost_atom_decouple(
     g_fy[atom_id] += local_fy;
     g_fz[atom_id] += local_fz;
   }
-  if (sums)
-    reduce_spring(local_fx, local_fy, local_fz, local_e, sums);
+  reduce_spring(local_fx, local_fy, local_fz, local_e, sums);
 }
 
 static void __global__ gpu_add_spring_com_com_force(
@@ -545,6 +543,7 @@ Add_Spring::Add_Spring(
     }
 
     ghost_atom_group_size_ = restart_group_size_;
+    ghost_atom_pos_.resize(3 * ghost_atom_group_size_);
   } else if (mode_str == "com_com") {
     mode_ = MODE_COM_COM;
     if (num_param < 6) {
@@ -648,7 +647,7 @@ Add_Spring::~Add_Spring()
   }
 }
 
-void Add_Spring::save_restart(Atom& atom)
+void Add_Spring::save_restart()
 {
   if (mode_ == MODE_COM_COM || !init_origin_) {
     return;
@@ -677,7 +676,7 @@ void Add_Spring::save_restart(Atom& atom)
     output << origin_[0] << " " << origin_[1] << " " << origin_[2] << "\n";
   } else {
     std::vector<double> host_pos(state_size);
-    transfer_ghosts(atom, host_pos, false);
+    ghost_atom_pos_.copy_to_host(host_pos.data());
     for (int n = 0; n < ghost_atom_group_size_; ++n) {
       output << host_pos[n * 3 + 0] << " " << host_pos[n * 3 + 1] << " " << host_pos[n * 3 + 2]
              << "\n";
@@ -775,48 +774,14 @@ void Add_Spring::load_restart()
     origin_[1] = state[1];
     origin_[2] = state[2];
   } else {
-    restart_state_.swap(state);
+    ghost_atom_pos_.copy_from_host(state.data());
   }
   init_origin_ = true;
   printf("    Continue spring %d using %s.\n", spring_id_, filename.c_str());
   printf("    Restored ghost state; the input offset is not reapplied.\n");
 }
 
-void Add_Spring::transfer_ghosts(Atom& atom, std::vector<double>& positions, bool store)
-{
-  for (auto part : locals(atom)) {
-    const int p = part.index;
-    const int n = distributed() ? ghost_atom_pos_.ids(p).size() : ghost_atom_group_size_;
-    if (!n) {
-      continue;
-    }
-    const auto stream = part.stream;
-    std::vector<Spring_Ghost> local(n);
-    const auto bytes = n * sizeof(Spring_Ghost);
-    if (!store) {
-      CHECK(gpuMemcpyAsync(
-        local.data(), ghost_atom_pos_.data(p), bytes, gpuMemcpyDeviceToHost, stream));
-      CHECK(gpuStreamSynchronize(stream));
-    }
-    for (int i = 0; i < n; ++i) {
-      const int j = distributed() ? ghost_index_[ghost_atom_pos_.ids(p)[i]] : i;
-      for (int d = 0; d < 3; ++d) {
-        if (store) {
-          local[i].position[d] = positions[3 * j + d];
-        } else {
-          positions[3 * j + d] = local[i].position[d];
-        }
-      }
-    }
-    if (store) {
-      CHECK(gpuMemcpyAsync(
-        ghost_atom_pos_.data(p), local.data(), bytes, gpuMemcpyHostToDevice, stream));
-      CHECK(gpuStreamSynchronize(stream));
-    }
-  }
-}
-
-void Add_Spring::advance_ghost(Atom& atom)
+void Add_Spring::advance_ghost()
 {
   if (!init_origin_) {
     return;
@@ -826,61 +791,31 @@ void Add_Spring::advance_ghost(Atom& atom)
     origin_[1] += velocity_[1];
     origin_[2] += velocity_[2];
   } else if (mode_ == MODE_GHOST_ATOM) {
-    ghost_atom_pos_.update();
-    for (auto part : locals(atom)) {
-      const int p = part.index;
-      const int n = distributed() ? ghost_atom_pos_.ids(p).size() : ghost_atom_group_size_;
-      if (!n) {
-        continue;
-      }
-      const auto stream = part.stream;
-      gpu_update_ghost_atom_pos<<<(n - 1) / 64 + 1, 64, 0, stream>>>(
-        n, ghost_atom_pos_.data(p), velocity_[0], velocity_[1], velocity_[2]);
-      GPU_CHECK_KERNEL
-    }
+    const int block_size = 64;
+    const int grid_size = (ghost_atom_group_size_ - 1) / block_size + 1;
+    gpu_update_ghost_atom_pos<<<grid_size, block_size>>>(
+      ghost_atom_group_size_, ghost_atom_pos_.data(), velocity_[0], velocity_[1], velocity_[2]);
+    GPU_CHECK_KERNEL
   }
 }
 
 void Add_Spring::setup_force(
   const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
 {
-  sums_.resize(local_count());
-  for (auto part : locals(atom)) {
-    const int p = part.index;
-    sums_[p].resize(mode_ == MODE_COM_COM ? 8 : 4);
-  }
-  if (mode_ == MODE_GHOST_ATOM) {
-    if (distributed()) {
-      ghost_atom_pos_.initialize(*locals(atom).partitions(), group_id_, grouping_method_);
-      const auto& g = group[grouping_method_];
-      ghost_index_.resize(atom.number_of_atoms);
-      for (int i = 0; i < ghost_atom_group_size_; ++i) {
-        ghost_index_[g.cpu_contents[g.cpu_size_sum[group_id_] + i]] = i;
-      }
-    } else {
-      ghost_atom_pos_.initialize(nullptr, ghost_atom_group_size_);
-    }
-    if (init_origin_) {
-      transfer_ghosts(atom, restart_state_, true);
-      restart_state_.clear();
-    }
-  }
-  apply_force(group, atom, false);
+  apply_force(group, atom);
 }
 
 void Add_Spring::post_force(
   const int step, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
 {
-  advance_ghost(atom);
-  const bool report = fp_out_ && output_stride_ > 0 && step % output_stride_ == 0;
-  apply_force(group, atom, report);
-  if (report)
-    write_output(step);
+  advance_ghost();
+  apply_force(group, atom);
+  write_output(step);
 }
 
-void Add_Spring::post_run(const int, const double, Integrate&, Atom& atom, Box&)
+void Add_Spring::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
-  save_restart(atom);
+  save_restart();
   if (fp_out_) {
     fclose(fp_out_);
     fp_out_ = nullptr;
@@ -889,160 +824,130 @@ void Add_Spring::post_run(const int, const double, Integrate&, Atom& atom, Box&)
 
 void Add_Spring::write_output(const int step)
 {
-  fprintf(
-    fp_out_,
-    "%d  %d  %g  %g  %g  %g  %g\n",
-    step,
-    mode_,
-    force_[0],
-    force_[1],
-    force_[2],
-    total_force_,
-    energy_);
-  fflush(fp_out_);
+  if (fp_out_ && output_stride_ > 0 && step % output_stride_ == 0) {
+    fprintf(
+      fp_out_,
+      "%d  %d  %g  %g  %g  %g  %g\n",
+      step,
+      mode_,
+      force_[0],
+      force_[1],
+      force_[2],
+      total_force_,
+      energy_);
+    fflush(fp_out_);
+  }
 }
 
-void Add_Spring::find_centers(
-  Atom& atom,
-  const Group& group,
-  double center[3],
-  double& inverse_mass,
-  double target[3],
-  double& inverse_mass2)
+void Add_Spring::find_center_of_mass(
+  Atom& atom, const Group& group, int label, double center[3], double& inverse_mass)
 {
-  const int count = mode_ == MODE_COM_COM ? 2 : 1;
-  for (auto part : locals(atom)) {
-    const auto& g = distributed() ? part.groups()[grouping_method_] : group;
-    const auto& local = part.atom;
-    const int n = local.number_of_atoms;
-    if (!n)
-      continue;
-    const double* r = local.unwrapped_position.data();
-    auto& sums = sums_[part.index];
-    sums.fill_async(0.0, part.stream);
-    for (int i = 0; i < count; ++i) {
-      const int label = i == 0 ? group_id_ : group_id_2_;
-      const int size = g.cpu_size[label];
-      if (!size)
-        continue;
-      gpu_sum_group_mass_pos_reduce<<<
-        (size - 1) / 64 + 1,
-        64,
-        64 * 4 * sizeof(double),
-        part.stream>>>(
-        size,
-        g.cpu_size_sum[label],
-        g.contents.data(),
-        r,
-        r + n,
-        r + 2 * n,
-        local.mass.data(),
-        sums.data() + 4 * i);
-      GPU_CHECK_KERNEL
-    }
-  }
-  double sum[8];
-  locals(atom).reduce_sum(sums_.data(), sum, 4 * count);
+  const int count = group.cpu_size[label];
+  const int n = atom.number_of_atoms;
+  const double* r = atom.unwrapped_position.data();
+  sums_.fill(0.0);
+  gpu_sum_group_mass_pos_reduce<<<(count - 1) / 64 + 1, 64, 64 * 4 * sizeof(double)>>>(
+    count,
+    group.cpu_size_sum[label],
+    group.contents.data(),
+    r,
+    r + n,
+    r + 2 * n,
+    atom.mass.data(),
+    sums_.data());
+  GPU_CHECK_KERNEL
+  double sum[4];
+  sums_.copy_to_host(sum);
   inverse_mass = 1.0 / sum[3];
-  for (int d = 0; d < 3; ++d)
+  for (int d = 0; d < 3; ++d) {
     center[d] = sum[d] * inverse_mass;
-  if (count == 2) {
-    inverse_mass2 = 1.0 / sum[7];
-    for (int d = 0; d < 3; ++d)
-      target[d] = sum[4 + d] * inverse_mass2;
   }
 }
 
-void Add_Spring::apply_ghost_atom(Atom& atom, const Group& group, bool report)
+void Add_Spring::apply_ghost_atom(Atom& atom, const Group& group)
 {
-  for (auto part : locals(atom)) {
-    const int p = part.index;
-    const auto& g = distributed() ? part.groups()[grouping_method_] : group;
-    const int count = g.cpu_size[group_id_];
-    if (!count) {
-      if (report && part.atom.number_of_atoms)
-        sums_[p].fill_async(0.0, part.stream);
-      continue;
-    }
-    const auto stream = part.stream;
-    auto& local = part.atom;
-    const int n = local.number_of_atoms;
-    const double* r = local.unwrapped_position.data();
-    double* f = local.force_per_atom.data();
-    auto* ghost = ghost_atom_pos_.data(p);
-    const int first = g.cpu_size_sum[group_id_];
-    const int blocks = (count - 1) / 64 + 1;
-    if (!init_origin_) {
-      gpu_init_ghost_atom_pos<<<blocks, 64, 0, stream>>>(
-        count,
-        first,
-        g.contents.data(),
-        r,
-        r + n,
-        r + 2 * n,
-        offset_[0],
-        offset_[1],
-        offset_[2],
-        ghost);
-      GPU_CHECK_KERNEL
-    }
-    if (report)
-      sums_[p].fill_async(0.0, stream);
-    const int shared = report ? 64 * 4 * sizeof(double) : 0;
-    if (stiffness_mode_ == STIFFNESS_COUPLE) {
-      gpu_add_spring_ghost_atom_couple<<<blocks, 64, shared, stream>>>(
-        count,
-        first,
-        g.contents.data(),
-        r,
-        r + n,
-        r + 2 * n,
-        ghost,
-        k_couple_,
-        R0_,
-        f,
-        f + n,
-        f + 2 * n,
-        report ? sums_[p].data() : nullptr);
-    } else {
-      gpu_add_spring_ghost_atom_decouple<<<blocks, 64, shared, stream>>>(
-        count,
-        first,
-        g.contents.data(),
-        r,
-        r + n,
-        r + 2 * n,
-        ghost,
-        k_decouple_[0],
-        k_decouple_[1],
-        k_decouple_[2],
-        f,
-        f + n,
-        f + 2 * n,
-        report ? sums_[p].data() : nullptr);
-    }
+  const int count = group.cpu_size[group_id_];
+  const int n = atom.number_of_atoms;
+  const double* r = atom.unwrapped_position.data();
+  double* f = atom.force_per_atom.data();
+  auto* ghost = ghost_atom_pos_.data();
+  const int first = group.cpu_size_sum[group_id_];
+  const int blocks = (count - 1) / 64 + 1;
+  if (!init_origin_) {
+    gpu_init_ghost_atom_pos<<<blocks, 64>>>(
+      count,
+      first,
+      group.contents.data(),
+      r,
+      r + n,
+      r + 2 * n,
+      offset_[0],
+      offset_[1],
+      offset_[2],
+      ghost);
     GPU_CHECK_KERNEL
   }
-  if (report) {
-    double values[4];
-    locals(atom).reduce_sum(sums_.data(), values, 4);
-    for (int d = 0; d < 3; ++d)
-      force_[d] = values[d];
-    energy_ = values[3];
+  sums_.fill(0.0);
+  if (stiffness_mode_ == STIFFNESS_COUPLE) {
+    gpu_add_spring_ghost_atom_couple<<<blocks, 64, 64 * 4 * sizeof(double)>>>(
+      count,
+      first,
+      group.contents.data(),
+      r,
+      r + n,
+      r + 2 * n,
+      ghost,
+      k_couple_,
+      R0_,
+      f,
+      f + n,
+      f + 2 * n,
+      sums_.data());
+  } else {
+    gpu_add_spring_ghost_atom_decouple<<<blocks, 64, 64 * 4 * sizeof(double)>>>(
+      count,
+      first,
+      group.contents.data(),
+      r,
+      r + n,
+      r + 2 * n,
+      ghost,
+      k_decouple_[0],
+      k_decouple_[1],
+      k_decouple_[2],
+      f,
+      f + n,
+      f + 2 * n,
+      sums_.data());
   }
+  GPU_CHECK_KERNEL
+  double values[4];
+  sums_.copy_to_host(values);
+  for (int d = 0; d < 3; ++d) {
+    force_[d] = values[d];
+  }
+  energy_ = values[3];
   init_origin_ = true;
 }
 
-void Add_Spring::apply_force(std::vector<Group>& groups, Atom& atom, bool report)
+void Add_Spring::apply_force(std::vector<Group>& groups, Atom& atom)
 {
+  if (!sums_.size()) {
+    sums_.resize(4);
+  }
+  if (atom.unwrapped_position.size() < atom.position_per_atom.size()) {
+    printf("Warning: unwrapped_position size is less than position_per_atom size.\n");
+  }
   const auto& group = groups[grouping_method_];
   if (mode_ == MODE_GHOST_ATOM) {
-    apply_ghost_atom(atom, group, report);
+    apply_ghost_atom(atom, group);
   } else {
     double center[3], inverse_mass;
+    find_center_of_mass(atom, group, group_id_, center, inverse_mass);
     double target[3], inverse_mass2 = 0.0;
-    find_centers(atom, group, center, inverse_mass, target, inverse_mass2);
-    if (mode_ != MODE_COM_COM) {
+    if (mode_ == MODE_COM_COM) {
+      find_center_of_mass(atom, group, group_id_2_, target, inverse_mass2);
+    } else {
       for (int d = 0; d < 3; ++d) {
         if (!init_origin_) {
           origin_[d] = center[d] + offset_[d];
@@ -1073,52 +978,43 @@ void Add_Spring::apply_force(std::vector<Group>& groups, Atom& atom, bool report
         0.5 * (k_decouple_[0] * dx * dx + k_decouple_[1] * dy * dy + k_decouple_[2] * dz * dz);
     }
 
-    for (auto part : locals(atom)) {
-      const auto& g = distributed() ? part.groups()[grouping_method_] : group;
-      const int count = g.cpu_size[group_id_];
-      const int count2 = mode_ == MODE_COM_COM ? g.cpu_size[group_id_2_] : 0;
-      const int max_size = std::max(count, count2);
-      if (!max_size) {
-        continue;
-      }
-      const auto stream = part.stream;
-      auto& local = part.atom;
-      const int n = local.number_of_atoms;
-      double* f = local.force_per_atom.data();
-      const int blocks = (max_size - 1) / 64 + 1;
-      if (mode_ == MODE_COM_COM) {
-        gpu_add_spring_com_com_force<<<blocks, 64, 0, stream>>>(
-          g.contents.data(),
-          count,
-          g.cpu_size_sum[group_id_],
-          count2,
-          g.cpu_size_sum[group_id_2_],
-          local.mass.data(),
-          force_[0],
-          force_[1],
-          force_[2],
-          f,
-          f + n,
-          f + 2 * n,
-          inverse_mass,
-          inverse_mass2);
-      } else {
-        gpu_add_force_to_group_mass_weighted<<<blocks, 64, 0, stream>>>(
-          count,
-          g.cpu_size_sum[group_id_],
-          g.contents.data(),
-          local.mass.data(),
-          inverse_mass,
-          force_[0],
-          force_[1],
-          force_[2],
-          f,
-          f + n,
-          f + 2 * n);
-      }
-      GPU_CHECK_KERNEL
+    const int count = group.cpu_size[group_id_];
+    const int count2 = mode_ == MODE_COM_COM ? group.cpu_size[group_id_2_] : 0;
+    const int max_size = std::max(count, count2);
+    const int n = atom.number_of_atoms;
+    double* f = atom.force_per_atom.data();
+    const int blocks = (max_size - 1) / 64 + 1;
+    if (mode_ == MODE_COM_COM) {
+      gpu_add_spring_com_com_force<<<blocks, 64>>>(
+        group.contents.data(),
+        count,
+        group.cpu_size_sum[group_id_],
+        count2,
+        group.cpu_size_sum[group_id_2_],
+        atom.mass.data(),
+        force_[0],
+        force_[1],
+        force_[2],
+        f,
+        f + n,
+        f + 2 * n,
+        inverse_mass,
+        inverse_mass2);
+    } else {
+      gpu_add_force_to_group_mass_weighted<<<blocks, 64>>>(
+        count,
+        group.cpu_size_sum[group_id_],
+        group.contents.data(),
+        atom.mass.data(),
+        inverse_mass,
+        force_[0],
+        force_[1],
+        force_[2],
+        f,
+        f + n,
+        f + 2 * n);
     }
+    GPU_CHECK_KERNEL
   }
-  if (report)
-    total_force_ = sqrt(force_[0] * force_[0] + force_[1] * force_[1] + force_[2] * force_[2]);
+  total_force_ = sqrt(force_[0] * force_[0] + force_[1] * force_[1] + force_[2] * force_[2]);
 }

@@ -32,7 +32,6 @@ class Spin_Runtime;
 class NEP;
 class NEP_Charge;
 class NEP_Charge_VDW;
-class FCP;
 class Molecular;
 class ReaxFF;
 class Atom;
@@ -120,7 +119,7 @@ private:
   double delta_T_ = 0;
   std::vector<std::unique_ptr<Potential>> potentials_;
   std::unique_ptr<Spin_Runtime> spin_runtime_;
-  FCP* fcp_ = nullptr;
+  bool is_fcp_ = false;
   Molecular* molecular_ = nullptr;
   ReaxFF* reaxff_ = nullptr;
   bool has_non_nep_ = false;
