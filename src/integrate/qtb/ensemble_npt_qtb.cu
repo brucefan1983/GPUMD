@@ -179,13 +179,18 @@ Ensemble_NPT_QTB::Ensemble_NPT_QTB(const std::vector<std::string>& tokens)
           p_period_[a][b]);
 }
 
-void Ensemble_NPT_QTB::init_mttk(
-  const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo)
+void Ensemble_NPT_QTB::initialize_before_first_step(
+  double time_step,
+  int steps,
+  const std::vector<Group>& group,
+  Box& box,
+  Atom& atom,
+  GPU_Vector<double>& thermo)
 {
   // Call parent init for barostat setup
-  Ensemble_MTTK::init_mttk(group, box, atom, thermo);
+  Ensemble_MTTK::initialize_before_first_step(time_step, steps, group, box, atom, thermo);
   // Then initialize QTB
-  bath_.initialize(atom.number_of_atoms, t_period_, dt_, qtb_f_max_, qtb_N_f_);
+  bath_.initialize(get_local_atoms(atom), t_period_, dt_, qtb_f_max_, qtb_N_f_);
 }
 
 void Ensemble_NPT_QTB::get_target_temp(
@@ -217,8 +222,7 @@ void Ensemble_NPT_QTB::compute1(
 
   // 2. QTB thermostat half-kick (replaces nhc_temp_integrate)
   get_target_temp(step, number_of_steps, group, box, atom, thermo);
-  bath_.prepare_step(atom, t_target);
-  bath_.apply_half_step(atom);
+  bath_.compute1(get_local_atoms(atom), t_target);
 
   // 3. Barostat: update omega_dot and scale velocities
   get_h_matrix_from_box(box);
@@ -258,14 +262,11 @@ void Ensemble_NPT_QTB::compute2(
   nh_omega_dot(group, box, atom, thermo);
 
   // 3. QTB thermostat half-kick (replaces nhc_temp_integrate)
-  bath_.apply_half_step(atom);
+  bath_.compute2(get_local_atoms(atom));
 
   // 4. Pressure chain thermostat
   nhc_press_integrate(atom);
 
   // 5. Compute thermodynamic quantities
   find_thermo(group, box, atom, thermo);
-
-  // 6. Update QTB counter
-  bath_.advance();
 }

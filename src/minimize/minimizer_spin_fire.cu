@@ -23,6 +23,8 @@ Major contributors:
 #include "force/force.cuh"
 #include "minimizer_spin_fire.cuh"
 #include "model/atom.cuh"
+#include "model/atom_state.cuh"
+#include "model/local_atoms.cuh"
 #include "utilities/error.cuh"
 #include "utilities/read_file.cuh"
 #include <algorithm>
@@ -320,7 +322,8 @@ __global__ void move_atoms(
   double ratio,
   double max_step,
   const double* force,
-  const double* strain,
+  FIRE_Strain strain,
+  double* invalid,
   double* velocity,
   double* position)
 {
@@ -338,7 +341,9 @@ __global__ void move_atoms(
     velocity[c * n + i] = v[c] * scale;
     position[c * n + i] = r[c] + dt * v[c] * scale;
     for (int k = 0; k < 3; ++k)
-      position[c * n + i] += strain[3 * c + k] * r[k];
+      position[c * n + i] += strain.h[3 * c + k] * r[k];
+    if (invalid && !isfinite(position[c * n + i]))
+      atomicAdd(invalid, 1.0);
   }
 }
 
@@ -393,102 +398,237 @@ Minimizer_Spin_FIRE::Minimizer_Spin_FIRE(
   relax_atoms_ = !fixed_atoms;
   box_change_ = box_change;
   hydrostatic_strain_ = hydrostatic_strain;
-  position_per_atom_temp_.resize(static_cast<size_t>(number_of_atoms_) * 3);
 }
 
-struct Minimizer_Spin_FIRE::State {
-  explicit State(Minimizer_Spin_FIRE& minimizer) : fire(minimizer) {}
+struct Minimizer_Spin_FIRE::Workspace {
+  struct Buffers {
+    int max_blocks = 0;
+    GPU_Vector<double> gradient, partial;
+  };
 
   Minimizer_Spin_FIRE& fire;
-  int stats_blocks = 1;
-  GPU_Vector<double> stats_partial, radius, gradient, velocity, saved, stats_gpu;
-  GPU_Vector<double> lattice_position, saved_position, lattice_velocity, strain_gpu;
-  GPU_Vector<double> original_position;
-  GPU_Vector<int> original_images;
-  double stats[NUM_STATS + 15];
-  double spin_stats[3] = {}, mechanical_g2 = 0, mechanical_v2 = 0;
+  Force& force;
+  Box& box;
+  Atom& atom;
+  std::vector<Group>& group;
+  const int count;
+  const double cell_scale;
+  Box saved_box;
+  Atom_State<double, true> state;
+  Atom_State<int, true> images;
+  std::vector<Buffers> buffers;
+  double stats[NUM_STATS + 15] = {}, spin_stats[3] = {};
+  double mechanical_g2 = 0, mechanical_v2 = 0, max_force = 0, max_stress = 0;
   double cell_force[9] = {}, cell_velocity[9] = {};
-  double max_force = 0, max_stress = 0;
-  Box working_box, saved_box;
-  double cell_scale;
 
-  void evaluate(Force& force, Atom& atom, const std::vector<Group>& group)
-  {
-    const int n = fire.number_of_atoms_, blocks = (n + BLOCK - 1) / BLOCK;
-    if (fire.relax_atoms_)
-      lattice_position.copy_to_device(fire.position_per_atom_temp_.data());
-    // Atom owns the public evaluation state. Save and restore the caller's
-    // coordinates and images while evaluating the trial configuration.
-    original_position.copy_from_device(atom.position_per_atom.data());
-    if (atom.position_image.size())
-      original_images.copy_from_device(atom.position_image.data());
-    atom.position_per_atom.copy_from_device(fire.position_per_atom_temp_.data());
-    if (atom.position_image.size())
-      atom.position_image.fill(0);
-    force.compute(working_box, atom, group);
-    fire.position_per_atom_temp_.copy_from_device(atom.position_per_atom.data());
-    atom.position_per_atom.copy_from_device(original_position.data());
-    if (atom.position_image.size())
-      atom.position_image.copy_from_device(original_images.data());
-    CHECK(gpuSetDevice(0));
-    project_force<<<blocks, BLOCK>>>(
-      n,
-      fire.fixed_magnitude_,
-      atom.spin_per_atom.data(),
-      radius.data(),
-      atom.mforce_per_atom.data(),
-      gradient.data(),
-      velocity.data());
-    GPU_CHECK_KERNEL
-  }
+  struct Local : Local_Atoms {
+    Buffers& buffer;
+    int n, blocks;
+    double *radius, *velocity, *saved, *position, *lattice_velocity = nullptr,
+                                                  *saved_position = nullptr;
 
-  void measure(const Atom& atom)
-  {
-    const int n = fire.number_of_atoms_;
-    collect_stats<<<stats_blocks, BLOCK>>>(
-      fire.fixed_magnitude_,
-      n,
-      atom.spin_per_atom.data(),
-      atom.mforce_per_atom.data(),
-      atom.potential_per_atom.data(),
-      gradient.data(),
-      velocity.data(),
-      saved.data(),
-      stats_blocks > 1 ? stats_partial.data() : stats_gpu.data());
-    GPU_CHECK_KERNEL
-    if (stats_blocks > 1) {
-      reduce_partials<NUM_STATS, 4, 7>
-        <<<1, BLOCK>>>(stats_blocks, stats_partial.data(), stats_gpu.data());
-      GPU_CHECK_KERNEL
-    }
-    if (fire.relax_atoms_) {
-      double* lattice = stats_gpu.data() + NUM_STATS;
-      collect_lattice_stats<<<stats_blocks, BLOCK>>>(
-        n,
-        lattice_position.data(),
-        saved_position.data(),
-        atom.force_per_atom.data(),
-        lattice_velocity.data(),
-        atom.virial_per_atom.data(),
-        stats_blocks > 1 ? stats_partial.data() : lattice);
-      GPU_CHECK_KERNEL
-      if (stats_blocks > 1) {
-        reduce_partials<15, 3, 6><<<1, BLOCK>>>(stats_blocks, stats_partial.data(), lattice);
-        GPU_CHECK_KERNEL
+    Local(Workspace& w, int p)
+      : Local_Atoms{w.atom, nullptr},
+        buffer(w.buffers[p]),
+        n(atom.number_of_atoms),
+        blocks((n + BLOCK - 1) / BLOCK)
+    {
+      if (!n)
+        return;
+      radius = w.state.data(p);
+      velocity = radius + n;
+      saved = velocity + 3 * n;
+      position = saved + 3 * n;
+      if (w.fire.relax_atoms_) {
+        lattice_velocity = position + 3 * n;
+        saved_position = lattice_velocity + 3 * n;
       }
     }
-    stats_gpu.copy_to_host(stats);
+
+    void copy(double* dst, const double* src) const
+    {
+      CHECK(gpuMemcpyAsync(dst, src, 3 * sizeof(double) * n, gpuMemcpyDeviceToDevice, stream));
+    }
+  };
+
+  Workspace(
+    Minimizer_Spin_FIRE& fire, Force& force, Box& box, Atom& atom, std::vector<Group>& group)
+    : fire(fire),
+      force(force),
+      box(box),
+      atom(atom),
+      group(group),
+      count(1),
+      cell_scale(std::cbrt(box.get_volume())),
+      saved_box(box),
+      buffers(count)
+  {
+    if (fire.box_change_ && (!(cell_scale > 0) || !std::isfinite(cell_scale)))
+      PRINT_INPUT_ERROR("Spin FIRE requires a finite, nonsingular cell.");
+    if (fire.relax_atoms_) {
+      atom.enable_unwrapped_position();
+      atom.update_unwrapped_position(box);
+    } else if (atom.position_image.size()) {
+      images.initialize(make_atom_range(atom), 3);
+    }
+    fire.initialize_reduction(NUM_STATS + (fire.relax_atoms_ ? 15 : 0));
+    state.initialize(make_atom_range(atom), fire.relax_atoms_ ? 16 : 10);
+    for (int p = 0; p < count; ++p) {
+      Local local_atoms(*this, p);
+      auto& a = local_atoms.atom;
+      if (!local_atoms.n)
+        continue;
+      const size_t size = 3 * static_cast<size_t>(local_atoms.n);
+      if (a.spin_per_atom.size() != size || a.mforce_per_atom.size() != size)
+        PRINT_INPUT_ERROR("Spin FIRE requires complete spin and magnetic-force arrays.");
+      state.field(local_atoms).fill_async(0.0, local_atoms.stream);
+      if (fire.relax_atoms_) {
+        local_atoms.copy(local_atoms.position, a.unwrapped_position.data());
+      } else {
+        local_atoms.copy(local_atoms.position, a.position_per_atom.data());
+        if (a.position_image.size())
+          a.position_image.copy_to_device_async(images.data(p), local_atoms.stream);
+      }
+      initialize_radius<<<local_atoms.blocks, BLOCK, 0, local_atoms.stream>>>(
+        local_atoms.n, a.spin_per_atom.data(), local_atoms.radius);
+      GPU_CHECK_KERNEL
+    }
+  }
+
+  void save_state()
+  {
+    saved_box = box;
+    for (int p = 0; p < count; ++p) {
+      Local local_atoms(*this, p);
+      if (!local_atoms.n)
+        continue;
+      local_atoms.copy(local_atoms.saved, local_atoms.atom.spin_per_atom.data());
+      if (fire.relax_atoms_)
+        local_atoms.copy(local_atoms.saved_position, local_atoms.position);
+    }
+  }
+
+  void restore_state()
+  {
+    box = saved_box;
+    for (int p = 0; p < count; ++p) {
+      Local local_atoms(*this, p);
+      if (!local_atoms.n)
+        continue;
+      local_atoms.copy(local_atoms.atom.spin_per_atom.data(), local_atoms.saved);
+      if (fire.relax_atoms_)
+        local_atoms.copy(local_atoms.position, local_atoms.saved_position);
+    }
+  }
+
+  bool evaluate(bool trial = false)
+  {
+    for (int p = 0; p < count; ++p) {
+      Local local_atoms(*this, p);
+      if (!local_atoms.n)
+        continue;
+      if (fire.relax_atoms_)
+        local_atoms.copy(local_atoms.atom.position_per_atom.data(), local_atoms.position);
+      local_atoms.atom.position_image.fill_async(0, local_atoms.stream);
+    }
+    force.compute(box, atom, group);
+    state.update();
+    if (!fire.relax_atoms_)
+      images.update();
+    for (int p = 0; p < count; ++p) {
+      Local local_atoms(*this, p);
+      if (!local_atoms.n)
+        continue;
+      auto& gradient = local_atoms.buffer.gradient;
+      const size_t size = 3 * static_cast<size_t>(local_atoms.n);
+      if (gradient.size() < size)
+        gradient.resize(size);
+      project_force<<<local_atoms.blocks, BLOCK, 0, local_atoms.stream>>>(
+        local_atoms.n,
+        fire.fixed_magnitude_,
+        local_atoms.atom.spin_per_atom.data(),
+        local_atoms.radius,
+        local_atoms.atom.mforce_per_atom.data(),
+        gradient.data(),
+        local_atoms.velocity);
+      GPU_CHECK_KERNEL
+    }
+    return true;
+  }
+
+  void collect(Local& local_atoms)
+  {
+    auto& buffer = local_atoms.buffer;
+    auto& a = local_atoms.atom;
+    const auto stream = local_atoms.stream;
+    auto& output = fire.totals_[local_atoms.index];
+    int blocks = 1;
+    if (local_atoms.blocks >= 16) {
+      if (!buffer.max_blocks) {
+        gpuDeviceProp device;
+        CHECK(gpuGetDeviceProperties(&device, output.device_id()));
+        buffer.max_blocks = 4 * device.multiProcessorCount;
+      }
+      blocks = std::min(local_atoms.blocks, buffer.max_blocks);
+      const size_t size = (fire.relax_atoms_ ? 15 : NUM_STATS) * blocks;
+      if (buffer.partial.size() < size)
+        buffer.partial.resize(size);
+    }
+    double* totals = output.data();
+    double* partial = buffer.partial.data();
+    collect_stats<<<blocks, BLOCK, 0, stream>>>(
+      fire.fixed_magnitude_,
+      local_atoms.n,
+      a.spin_per_atom.data(),
+      a.mforce_per_atom.data(),
+      a.potential_per_atom.data(),
+      buffer.gradient.data(),
+      local_atoms.velocity,
+      local_atoms.saved,
+      blocks > 1 ? partial : totals);
+    GPU_CHECK_KERNEL
+    if (blocks > 1) {
+      reduce_partials<NUM_STATS, 4, 7><<<1, BLOCK, 0, stream>>>(blocks, partial, totals);
+      GPU_CHECK_KERNEL
+    }
+    if (!fire.relax_atoms_)
+      return;
+    totals += NUM_STATS;
+    collect_lattice_stats<<<blocks, BLOCK, 0, stream>>>(
+      local_atoms.n,
+      local_atoms.position,
+      local_atoms.saved_position,
+      a.force_per_atom.data(),
+      local_atoms.lattice_velocity,
+      a.virial_per_atom.data(),
+      blocks > 1 ? partial : totals);
+    GPU_CHECK_KERNEL
+    if (blocks > 1) {
+      reduce_partials<15, 3, 6><<<1, BLOCK, 0, stream>>>(blocks, partial, totals);
+      GPU_CHECK_KERNEL
+    }
+  }
+
+  void measure()
+  {
+    const int width = NUM_STATS + (fire.relax_atoms_ ? 15 : 0);
+    for (int p = 0; p < count; ++p) {
+      Local local_atoms(*this, p);
+      if (!local_atoms.n)
+        continue;
+      collect(local_atoms);
+      fire.collect(p, width, local_atoms.stream);
+    }
+    fire.combine(
+      atom, width, stats, nullptr, {4, 5, 6, NUM_STATS + 3, NUM_STATS + 4, NUM_STATS + 5});
+    const double* lattice_stats = stats + NUM_STATS;
     for (int k = 0; k < 3; ++k) {
       spin_stats[k] = stats[k + 1];
       stats[k + 1] += stats[k + 7];
     }
     if (fire.relax_atoms_) {
-      const double* lattice_stats = stats + NUM_STATS;
       mechanical_g2 = lattice_stats[0];
       mechanical_v2 = lattice_stats[1];
-      for (int k = 0; k < 15; ++k)
-        if (!std::isfinite(lattice_stats[k]))
-          stats[5] = 1;
       stats[1] += lattice_stats[0];
       stats[2] += lattice_stats[1];
       stats[3] += lattice_stats[2];
@@ -497,18 +637,16 @@ struct Minimizer_Spin_FIRE::State {
       max_force = lattice_stats[3];
       max_stress = 0;
       for (int k = 0; k < 9; ++k)
-        max_stress = std::max(
-          max_stress, std::abs(lattice_stats[6 + k]) / working_box.get_volume() * EV_A3_TO_GPA);
+        max_stress =
+          std::max(max_stress, std::abs(lattice_stats[6 + k]) / box.get_volume() * EV_A3_TO_GPA);
       if (fire.box_change_) {
-        // W_ab = -sum r_a dE/dr_b. For r'=(I+eps)r, -dE/deps_ab=W_ba.
-        // Transpose explicitly: spin-orbit interactions need not give symmetric W.
         const int transpose_order[9] = {0, 6, 7, 3, 1, 8, 4, 5, 2};
         const double trace = (lattice_stats[6] + lattice_stats[7] + lattice_stats[8]) / 3;
         max_stress = 0;
         for (int k = 0; k < 9; ++k) {
           const double w = fire.hydrostatic_strain_ ? (k % 4 == 0 ? trace : 0)
                                                     : lattice_stats[6 + transpose_order[k]];
-          max_stress = std::max(max_stress, std::abs(w) / working_box.get_volume() * EV_A3_TO_GPA);
+          max_stress = std::max(max_stress, std::abs(w) / box.get_volume() * EV_A3_TO_GPA);
           cell_force[k] = w / cell_scale;
           stats[1] += cell_force[k] * cell_force[k];
           stats[2] += cell_velocity[k] * cell_velocity[k];
@@ -517,13 +655,12 @@ struct Minimizer_Spin_FIRE::State {
           stats[3] += cell_force[k] * cell_velocity[k];
           stats[6] = std::max(
             stats[6],
-            std::abs(working_box.cpu_h[k] - saved_box.cpu_h[k]) /
-              std::max(
-                1.0, std::max(std::abs(working_box.cpu_h[k]), std::abs(saved_box.cpu_h[k]))));
+            std::abs(box.cpu_h[k] - saved_box.cpu_h[k]) /
+              std::max(1.0, std::max(std::abs(box.cpu_h[k]), std::abs(saved_box.cpu_h[k]))));
         }
       }
     }
-    for (int k = 0; k < NUM_STATS; ++k)
+    for (int k = 0; k < width; ++k)
       if (!std::isfinite(stats[k]))
         stats[5] = 1;
   }
@@ -549,70 +686,142 @@ struct Minimizer_Spin_FIRE::State {
 
   void reset_velocity()
   {
-    velocity.fill(0.0);
-    if (fire.relax_atoms_)
-      lattice_velocity.fill(0.0);
+    for (int p = 0; p < count; ++p) {
+      Local local_atoms(*this, p);
+      if (!local_atoms.n)
+        continue;
+      const size_t bytes = 3 * sizeof(double) * local_atoms.n;
+      CHECK(gpuMemsetAsync(local_atoms.velocity, 0, bytes, local_atoms.stream));
+      if (fire.relax_atoms_)
+        CHECK(gpuMemsetAsync(local_atoms.lattice_velocity, 0, bytes, local_atoms.stream));
+    }
     for (double& v : cell_velocity)
       v = 0;
+  }
+
+  void advance_velocity(double dt)
+  {
+    for (int p = 0; p < count; ++p) {
+      Local local_atoms(*this, p);
+      const int n = local_atoms.n;
+      if (!n)
+        continue;
+      const int blocks = (3 * n + BLOCK - 1) / BLOCK;
+      kick<<<blocks, BLOCK, 0, local_atoms.stream>>>(
+        n, dt, local_atoms.buffer.gradient.data(), local_atoms.velocity);
+      GPU_CHECK_KERNEL
+      if (fire.relax_atoms_) {
+        kick<<<blocks, BLOCK, 0, local_atoms.stream>>>(
+          n, dt, local_atoms.atom.force_per_atom.data(), local_atoms.lattice_velocity);
+        GPU_CHECK_KERNEL
+      }
+    }
+    if (fire.box_change_)
+      for (int k = 0; k < 9; ++k)
+        cell_velocity[k] += dt * cell_force[k];
+  }
+
+  bool move(double dt, double alpha)
+  {
+    const double ratio = mechanical_g2 > 0 ? sqrt(mechanical_v2 / mechanical_g2) : 0.0;
+    FIRE_Strain strain = {};
+    if (fire.box_change_) {
+      double strain2 = 0;
+      for (int k = 0; k < 9; ++k) {
+        cell_velocity[k] = (1 - alpha) * cell_velocity[k] + alpha * ratio * cell_force[k];
+        strain.h[k] = dt * cell_velocity[k] / cell_scale;
+        strain2 += strain.h[k] * strain.h[k];
+      }
+      const double scale = strain2 > 0 ? std::min(1.0, max_cell_strain_ / sqrt(strain2)) : 1.0;
+      for (int k = 0; k < 9; ++k) {
+        strain.h[k] *= scale;
+        cell_velocity[k] *= scale;
+      }
+      for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) {
+          box.cpu_h[3 * i + j] = saved_box.cpu_h[3 * i + j];
+          for (int k = 0; k < 3; ++k)
+            box.cpu_h[3 * i + j] += strain.h[3 * i + k] * saved_box.cpu_h[3 * k + j];
+        }
+      box.get_inverse();
+    }
+
+    for (int p = 0; p < count; ++p) {
+      Local local_atoms(*this, p);
+      const int n = local_atoms.n;
+      if (!n)
+        continue;
+      if (fire.relax_atoms_) {
+        double* invalid = nullptr;
+        if (invalid)
+          CHECK(gpuMemsetAsync(invalid, 0, sizeof(double), local_atoms.stream));
+        move_atoms<<<local_atoms.blocks, BLOCK, 0, local_atoms.stream>>>(
+          n,
+          dt,
+          alpha,
+          ratio,
+          max_atom_displacement_,
+          local_atoms.atom.force_per_atom.data(),
+          strain,
+          invalid,
+          local_atoms.lattice_velocity,
+          local_atoms.position);
+        GPU_CHECK_KERNEL
+      }
+      move_spins<<<local_atoms.blocks, BLOCK, 0, local_atoms.stream>>>(
+        n,
+        fire.fixed_magnitude_,
+        dt,
+        alpha,
+        spin_stats[0] > 0 ? sqrt(spin_stats[1] / spin_stats[0]) : 0.0,
+        stats[7] > 0 ? sqrt(stats[8] / stats[7]) : 0.0,
+        max_spin_angle_,
+        max_spin_displacement_,
+        local_atoms.radius,
+        local_atoms.buffer.gradient.data(),
+        local_atoms.velocity,
+        local_atoms.atom.spin_per_atom.data());
+      GPU_CHECK_KERNEL
+    }
+    return true;
+  }
+
+  void finish()
+  {
+    if (!fire.relax_atoms_) {
+      for (int p = 0; p < count; ++p) {
+        Local local_atoms(*this, p);
+        if (!local_atoms.n)
+          continue;
+        local_atoms.copy(local_atoms.atom.position_per_atom.data(), local_atoms.position);
+        if (local_atoms.atom.position_image.size())
+          local_atoms.atom.position_image.copy_from_device_async(
+            images.data(p), local_atoms.stream);
+      }
+    }
+    if (fire.relax_atoms_) {
+      atom.update_unwrapped_position(box);
+      atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
+    }
+    atom.cpu_spin_per_atom.resize(atom.spin_per_atom.size());
+    atom.spin_per_atom.copy_to_host(atom.cpu_spin_per_atom.data());
   }
 };
 
 void Minimizer_Spin_FIRE::compute(
-  Force& force, Box& box, Atom& atom, GPU_Vector<double>& position, std::vector<Group>& group)
+  Force& force, Box& box, Atom& atom, GPU_Vector<double>&, std::vector<Group>& group)
 {
   CHECK(gpuSetDevice(0));
-  const int n = number_of_atoms_, blocks = (n + BLOCK - 1) / BLOCK;
-  const size_t spin_size = 3 * static_cast<size_t>(n);
-  if (n <= 0 || atom.spin_per_atom.size() != spin_size || atom.mforce_per_atom.size() != spin_size)
-    PRINT_INPUT_ERROR("Spin FIRE requires complete spin and magnetic-force arrays.");
-  State state(*this);
-  // Small systems retain the original reduction order and avoid a second launch.
-  if (blocks >= 16) {
-    gpuDeviceProp device;
-    CHECK(gpuGetDeviceProperties(&device, 0));
-    state.stats_blocks = std::min(blocks, 4 * device.multiProcessorCount);
-  }
-  if (state.stats_blocks > 1)
-    state.stats_partial.resize((relax_atoms_ ? 15 : NUM_STATS) * state.stats_blocks);
-  state.radius.resize(n);
-  state.gradient.resize(3 * n);
-  state.velocity.resize(3 * n, 0.0);
-  state.saved.resize(3 * n);
-  state.stats_gpu.resize(NUM_STATS + (relax_atoms_ ? 15 : 0));
-  if (relax_atoms_) {
-    state.lattice_position.resize(3 * n);
-    state.saved_position.resize(3 * n);
-    state.lattice_velocity.resize(3 * n, 0.0);
-    state.strain_gpu.resize(9, 0.0);
-  }
-  state.working_box = box;
-  state.saved_box = box;
-  state.cell_scale = std::cbrt(box.get_volume());
-  if (box_change_ && (!(state.cell_scale > 0) || !std::isfinite(state.cell_scale)))
-    PRINT_INPUT_ERROR("Spin FIRE requires a finite, nonsingular cell.");
-  if (relax_atoms_) {
-    atom.enable_unwrapped_position();
-    atom.update_unwrapped_position(box);
-    atom.unwrapped_position.copy_to_device(state.lattice_position.data());
-    state.lattice_position.copy_to_device(state.saved_position.data());
-  }
-  // Force dispatch wraps its position buffer. Use a private copy to preserve the
-  // caller's positions, periodic images and lattice velocities exactly.
-  position.copy_to_device(position_per_atom_temp_.data());
-  initialize_radius<<<blocks, BLOCK>>>(n, atom.spin_per_atom.data(), state.radius.data());
-  GPU_CHECK_KERNEL
-  state.original_position.resize(3 * n);
-  if (atom.position_image.size())
-    state.original_images.resize(atom.position_image.size());
-
+  Workspace work(*this, force, box, atom, group);
   double dt = dt_0_, alpha = alpha_start_;
   const double dt_max = relax_atoms_ ? dt_max_joint_ : dt_max_spin_;
   int positive = 0, nonfinite_retries = 0, power_resets = 0, steps = 0, tiny_updates = 0;
   const int interval = std::max(1, number_of_steps_ / 20);
-  atom.spin_per_atom.copy_to_device(state.saved.data());
-  state.evaluate(force, atom, group);
-  state.measure(atom);
-  if (state.stats[5])
+  work.save_state();
+  work.evaluate();
+  work.measure();
+  const auto& stats = work.stats;
+  if (stats[5])
     PRINT_INPUT_ERROR("Spin FIRE encountered a non-finite initial state.");
   printf(
     "\nSpin FIRE: %s magnitude; %s; tolerance %.9e eV/mu_B.\n",
@@ -626,13 +835,13 @@ void Minimizer_Spin_FIRE::compute(
       force_tolerance_,
       stress_tolerance_gpa_,
       int(hydrostatic_strain_));
-  state.report(0, dt);
-  double progress_residual = state.residual();
+  work.report(0, dt);
+  double progress_residual = work.residual();
   int last_progress = 0;
   const char* reason = "maximum_steps";
   const char* stagnation = "none";
   for (; steps < number_of_steps_;) {
-    if (state.residual() <= 1) {
+    if (work.residual() <= 1) {
       reason = "converged";
       break;
     }
@@ -641,107 +850,37 @@ void Minimizer_Spin_FIRE::compute(
       stagnation = "time_step_floor";
       break;
     }
-    atom.spin_per_atom.copy_to_device(state.saved.data());
-    if (relax_atoms_)
-      state.lattice_position.copy_to_device(state.saved_position.data());
-    state.saved_box = state.working_box;
+    work.save_state();
     ++steps;
-    // Semi-implicit Euler FIRE: kick, test power, mix and move. Energy is
-    // diagnostic only: adding a constant to the potential must not affect FIRE.
-    kick<<<(3 * n + BLOCK - 1) / BLOCK, BLOCK>>>(
-      n, dt, state.gradient.data(), state.velocity.data());
-    GPU_CHECK_KERNEL
-    if (relax_atoms_) {
-      kick<<<(3 * n + BLOCK - 1) / BLOCK, BLOCK>>>(
-        n, dt, atom.force_per_atom.data(), state.lattice_velocity.data());
-      GPU_CHECK_KERNEL
-      for (int k = 0; k < 9; ++k)
-        state.cell_velocity[k] += dt * state.cell_force[k];
-    }
-    state.measure(atom);
-    if (state.stats[5])
+    work.advance_velocity(dt);
+    work.measure();
+    if (stats[5])
       PRINT_INPUT_ERROR("Spin FIRE encountered non-finite fictitious velocities.");
-    if (state.stats[3] <= 0) {
-      state.reset_velocity();
+    if (stats[3] <= 0) {
+      work.reset_velocity();
       dt *= f_dec_;
       alpha = alpha_start_;
       positive = 0;
       ++power_resets;
     } else {
-      // Each coordinate block keeps its own velocity norm during FIRE mixing.
-      const double ratio =
-        state.mechanical_g2 > 0 ? sqrt(state.mechanical_v2 / state.mechanical_g2) : 0.0;
-      if (relax_atoms_) {
-        double strain[9] = {}, strain2 = 0;
-        if (box_change_) {
-          for (int k = 0; k < 9; ++k) {
-            state.cell_velocity[k] =
-              (1 - alpha) * state.cell_velocity[k] + alpha * ratio * state.cell_force[k];
-            strain[k] = dt * state.cell_velocity[k] / state.cell_scale;
-            strain2 += strain[k] * strain[k];
-          }
-          const double scale = strain2 > 0 ? std::min(1.0, max_cell_strain_ / sqrt(strain2)) : 1.0;
-          for (int k = 0; k < 9; ++k) {
-            strain[k] *= scale;
-            state.cell_velocity[k] *= scale;
-          }
-          for (int i = 0; i < 3; ++i)
-            for (int j = 0; j < 3; ++j) {
-              state.working_box.cpu_h[3 * i + j] = state.saved_box.cpu_h[3 * i + j];
-              for (int k = 0; k < 3; ++k)
-                state.working_box.cpu_h[3 * i + j] +=
-                  strain[3 * i + k] * state.saved_box.cpu_h[3 * k + j];
-            }
-          state.working_box.get_inverse();
-        }
-        state.strain_gpu.copy_from_host(strain);
-        move_atoms<<<blocks, BLOCK>>>(
-          n,
-          dt,
-          alpha,
-          ratio,
-          max_atom_displacement_,
-          atom.force_per_atom.data(),
-          state.strain_gpu.data(),
-          state.lattice_velocity.data(),
-          state.lattice_position.data());
-        GPU_CHECK_KERNEL
-      }
-      move_spins<<<blocks, BLOCK>>>(
-        n,
-        fixed_magnitude_,
-        dt,
-        alpha,
-        state.spin_stats[0] > 0 ? sqrt(state.spin_stats[1] / state.spin_stats[0]) : 0.0,
-        state.stats[7] > 0 ? sqrt(state.stats[8] / state.stats[7]) : 0.0,
-        max_spin_angle_,
-        max_spin_displacement_,
-        state.radius.data(),
-        state.gradient.data(),
-        state.velocity.data(),
-        atom.spin_per_atom.data());
-      GPU_CHECK_KERNEL
-      state.evaluate(force, atom, group);
-      state.measure(atom);
-      if (state.stats[5]) {
-        state.saved.copy_to_device(atom.spin_per_atom.data());
-        if (relax_atoms_)
-          state.saved_position.copy_to_device(state.lattice_position.data());
-        state.working_box = state.saved_box;
-        state.reset_velocity();
+      const bool valid = work.move(dt, alpha) && work.evaluate(true);
+      if (valid)
+        work.measure();
+      if (!valid || stats[5]) {
+        work.restore_state();
+        work.reset_velocity();
         dt *= f_dec_;
         alpha = alpha_start_;
         positive = 0;
         ++nonfinite_retries;
         tiny_updates = 0;
-        // Restore all endpoint caches as well as spins, including magnetic forces.
-        state.evaluate(force, atom, group);
-        state.measure(atom);
-        if (state.stats[5])
+        work.evaluate();
+        work.measure();
+        if (stats[5])
           PRINT_INPUT_ERROR("Spin FIRE could not restore a finite state.");
       } else {
         tiny_updates =
-          state.stats[6] <= tiny_update_epsilon_factor_ * std::numeric_limits<double>::epsilon()
+          stats[6] <= tiny_update_epsilon_factor_ * std::numeric_limits<double>::epsilon()
             ? tiny_updates + 1
             : 0;
         if (++positive > N_min_) {
@@ -750,16 +889,13 @@ void Minimizer_Spin_FIRE::compute(
         }
       }
     }
-    const double current_residual = state.residual();
-    // Accumulated improvement counts, rather than requiring a 1% improvement
-    // on each step. This conservative limit also catches cycling at a model's
-    // force precision floor; it never relaxes the requested force tolerance.
+    const double current_residual = work.residual();
     if (current_residual < residual_progress_ratio_ * progress_residual) {
       progress_residual = current_residual;
       last_progress = steps;
     }
     if (steps % interval == 0)
-      state.report(steps, dt);
+      work.report(steps, dt);
     if (current_residual <= 1) {
       reason = "converged";
       break;
@@ -772,9 +908,9 @@ void Minimizer_Spin_FIRE::compute(
       break;
     }
   }
-  if (state.residual() <= 1)
+  if (work.residual() <= 1)
     reason = "converged";
-  state.report(steps, dt);
+  work.report(steps, dt);
   printf(
     "Spin FIRE finished: %s; steps %d; power_resets %d; nonfinite_retries %d; stagnation %s.\n",
     reason,
@@ -782,20 +918,5 @@ void Minimizer_Spin_FIRE::compute(
     power_resets,
     nonfinite_retries,
     stagnation);
-  if (relax_atoms_) {
-    box = state.working_box;
-    state.lattice_position.copy_to_device(position.data());
-    // Publish unwrapped optimization coordinates, then rebuild periodic images.
-    // Physical atom/spin velocities have never been used as FIRE velocities.
-    if (atom.position_image.size())
-      atom.position_image.fill(0);
-    force.compute(box, atom, group);
-    CHECK(gpuSetDevice(0));
-    atom.update_unwrapped_position(box);
-    position.copy_to_host(atom.cpu_position_per_atom.data());
-  }
-  // Keep host-side spin state consistent for later commands. Physical velocities
-  // are not FIRE's fictitious velocities and remain unchanged.
-  atom.cpu_spin_per_atom.resize(3 * n);
-  atom.spin_per_atom.copy_to_host(atom.cpu_spin_per_atom.data());
+  work.finish();
 }

@@ -56,7 +56,7 @@ void Minimizer_FIRE_Box_Change::compute(
   std::vector<Group>& group)
 {
   initialize_fire(false, true);
-  reset_velocity();
+  reset_velocity(atom);
   Cell cell{box, std::cbrt(box.get_volume()), {}};
   Step control;
   const double stress_tolerance_GPa = 1e-4;

@@ -193,8 +193,7 @@ void Ensemble_TI_RS::init(const int number_of_steps, const GPU_Vector<double>& t
 void Ensemble_TI_RS::find_ti_thermo(
   const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
-  thermo.copy_to_host(thermo_cpu_.data());
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo, thermo_cpu_.data(), 2);
   pe_ = thermo_cpu_[1];
 }
 
@@ -215,10 +214,14 @@ void Ensemble_TI_RS::close_output_file(const bool print_message)
 
 void Ensemble_TI_RS::scale_force(Atom& atom)
 {
-  int N = atom.number_of_atoms;
-  gpu_scale_force<<<(N - 1) / 128 + 1, 128>>>(
-    N, lambda_, atom.force_per_atom.data(), atom.virial_per_atom.data());
-  GPU_CHECK_KERNEL
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int N = local_atoms.atom.number_of_atoms;
+    if (!N)
+      continue;
+    gpu_scale_force<<<(N - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
+      N, lambda_, local_atoms.atom.force_per_atom.data(), local_atoms.atom.virial_per_atom.data());
+    GPU_CHECK_KERNEL
+  }
 }
 
 void Ensemble_TI_RS::initialize_before_first_step(

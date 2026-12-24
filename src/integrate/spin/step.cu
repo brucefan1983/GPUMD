@@ -109,29 +109,6 @@ __global__ void restore_modifiers(
   }
 }
 
-void evaluate_with_modifiers(
-  Force& force,
-  Box& box,
-  Atom& atom,
-  const std::vector<Group>& group,
-  const Spin_Force_Snapshot& modifiers)
-{
-  const int n = atom.number_of_atoms;
-  force.compute(box, atom, group);
-  restore_modifiers<<<(n + 127) / 128, 128>>>(
-    n,
-    modifiers.force.data(),
-    modifiers.mforce.data(),
-    modifiers.energy.data(),
-    modifiers.virial.data(),
-    atom.spin_per_atom.data(),
-    atom.force_per_atom.data(),
-    atom.mforce_per_atom.data(),
-    atom.potential_per_atom.data(),
-    atom.virial_per_atom.data());
-  GPU_CHECK_KERNEL
-}
-
 __global__ void project_pressure_virial(int n, const double* virial, double* pressure_virial)
 {
   const size_t i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -146,16 +123,65 @@ __global__ void project_pressure_virial(int n, const double* virial, double* pre
 }
 } // namespace
 
-const GPU_Vector<double>& Spin_Ensemble::prepare_pressure_virial(const Atom& atom)
+void Spin_Ensemble::prepare_pressure_virial(Atom& atom)
 {
-  if (pressure_virial_.size() == 0)
-    return atom.virial_per_atom;
+  if (pressure_virial_.empty())
+    return;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    const int n = local_atoms.atom.number_of_atoms;
+    if (!n)
+      continue;
+    if (pressure_virial_[p].size() != 6 * static_cast<size_t>(n))
+      pressure_virial_[p].resize_reuse(6 * n);
+    project_pressure_virial<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
+      n, local_atoms.atom.virial_per_atom.data(), pressure_virial_[p].data());
+    GPU_CHECK_KERNEL
+  }
+}
 
-  const int n = atom.number_of_atoms;
-  project_pressure_virial<<<(n + 127) / 128, 128>>>(
-    n, atom.virial_per_atom.data(), pressure_virial_.data());
-  GPU_CHECK_KERNEL
-  return pressure_virial_;
+void Spin_Ensemble::find_spin_thermo(
+  const std::vector<Group>& group,
+  const Box& box,
+  const Atom& atom,
+  GPU_Vector<double>& thermo,
+  double* host,
+  int count)
+{
+  find_thermo(
+    box.get_volume(),
+    group,
+    atom,
+    thermo,
+    host,
+    count,
+    pressure_virial_.empty() ? nullptr : pressure_virial_.data());
+}
+
+void Spin_Ensemble::evaluate(Force& force, Box& box, Atom& atom, const std::vector<Group>& group)
+{
+  force.compute(box, atom, group);
+  modifiers_.update();
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    auto& a = local_atoms.atom;
+    const int n = a.number_of_atoms;
+    if (!n)
+      continue;
+    const double* delta = modifiers_.data(p);
+    restore_modifiers<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
+      n,
+      delta,
+      delta + 3 * n,
+      delta + 6 * n,
+      delta + 7 * n,
+      a.spin_per_atom.data(),
+      a.force_per_atom.data(),
+      a.mforce_per_atom.data(),
+      a.potential_per_atom.data(),
+      a.virial_per_atom.data());
+    GPU_CHECK_KERNEL
+  }
 }
 
 void Spin_Ensemble::refresh_endpoint(
@@ -169,67 +195,84 @@ void Spin_Ensemble::refresh_endpoint(
   // Reuse each Action's already sampled increment. Replaying post_force would
   // resample mechanical noise. Magnetic Actions add a constant field on a group
   // or fractional region; the corrector preserves membership under cell scaling.
-  const int n = atom.number_of_atoms;
-  capture_modifiers<<<(n + 127) / 128, 128>>>(
-    n,
-    atom.spin_per_atom.data(),
-    atom.force_per_atom.data(),
-    atom.mforce_per_atom.data(),
-    atom.potential_per_atom.data(),
-    atom.virial_per_atom.data(),
-    modifiers_.force.data(),
-    modifiers_.mforce.data(),
-    modifiers_.energy.data(),
-    modifiers_.virial.data());
-  GPU_CHECK_KERNEL
+  modifiers_.initialize(get_local_atoms(atom), 16);
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    const auto& a = local_atoms.atom;
+    const int n = a.number_of_atoms;
+    if (!n)
+      continue;
+    double* delta = modifiers_.data(p);
+    capture_modifiers<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
+      n,
+      a.spin_per_atom.data(),
+      a.force_per_atom.data(),
+      a.mforce_per_atom.data(),
+      a.potential_per_atom.data(),
+      a.virial_per_atom.data(),
+      delta,
+      delta + 3 * n,
+      delta + 6 * n,
+      delta + 7 * n);
+    GPU_CHECK_KERNEL
+  }
   const bool midpoint = uses_lattice_midpoint();
   const Box endpoint_box = box;
   if (midpoint) {
-    endpoint_position_.copy_from_device(atom.position_per_atom.data());
-    endpoint_images_.copy_from_device(atom.position_image.data());
+    start_position_.update();
+    endpoint_position_.initialize(get_local_atoms(atom), 3);
+    endpoint_images_.initialize(get_local_atoms(atom), 3);
     for (int i = 0; i < 9; ++i)
       box.cpu_h[i] = 0.5 * (start_box_.cpu_h[i] + endpoint_box.cpu_h[i]);
     box.get_inverse();
     // Interpolate continuously, then wrap completely in the midpoint cell before force evaluation.
-    midpoint_position<<<(n + 127) / 128, 128>>>(
-      n,
-      box,
-      start_position_.data(),
-      atom.unwrapped_position.data(),
-      atom.position_per_atom.data());
-    GPU_CHECK_KERNEL
-    atom.position_image.fill(0);
-    evaluate_with_modifiers(force, box, atom, group, modifiers_);
+    for (auto local_atoms : get_local_atoms(atom)) {
+      const int p = local_atoms.index;
+      auto& a = local_atoms.atom;
+      const int n = a.number_of_atoms;
+      if (!n)
+        continue;
+      endpoint_position_.field(local_atoms)
+        .copy_from_device_async(a.position_per_atom.data(), local_atoms.stream);
+      endpoint_images_.field(local_atoms)
+        .copy_from_device_async(a.position_image.data(), local_atoms.stream);
+      midpoint_position<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
+        n, box, start_position_.data(p), a.unwrapped_position.data(), a.position_per_atom.data());
+      GPU_CHECK_KERNEL
+      a.position_image.fill_async(0, local_atoms.stream);
+    }
+    evaluate(force, box, atom, group);
   }
   if (use_spin_sib_)
-    spin_integrator_->compute2(dt, atom);
+    spin_integrator_->compute2(dt);
   if (use_spin_glsd_) {
     // With fixed geometry the predictor field already belongs to the midpoint.
     for (int iteration = 0;; ++iteration) {
       auto& glsd = static_cast<Spin_GLSD&>(*spin_integrator_);
-      glsd.compute2(dt, atom);
+      glsd.compute2(dt);
       if (glsd.converged() || iteration + 1 >= spin_glsd_midpoint_max_iter_) {
-        glsd.finish_step(atom);
+        glsd.finish_step();
         break;
       }
-      evaluate_with_modifiers(force, box, atom, group, modifiers_);
+      evaluate(force, box, atom, group);
     }
   }
   if (midpoint) {
     box = endpoint_box;
-    atom.position_per_atom.copy_from_device(endpoint_position_.data());
-    atom.position_image.copy_from_device(endpoint_images_.data());
+    endpoint_position_.update();
+    endpoint_images_.update();
+    for (auto local_atoms : get_local_atoms(atom)) {
+      const int p = local_atoms.index;
+      local_atoms.atom.position_per_atom.copy_from_device_async(
+        endpoint_position_.data(p), local_atoms.stream);
+      local_atoms.atom.position_image.copy_from_device_async(
+        endpoint_images_.data(p), local_atoms.stream);
+    }
   }
-  evaluate_with_modifiers(force, box, atom, group, modifiers_);
-  atom.update_unwrapped_position(box);
+  evaluate(force, box, atom, group);
+  update_unwrapped_position(atom, box);
   if (midpoint && !lattice_)
     return; // Coupled Verlet evaluates thermo after its final velocity update.
-  find_thermo(
-    box.get_volume(),
-    group,
-    atom.mass,
-    atom.potential_per_atom,
-    atom.velocity_per_atom,
-    prepare_pressure_virial(atom),
-    thermo);
+  prepare_pressure_virial(atom);
+  find_spin_thermo(group, box, atom, thermo);
 }

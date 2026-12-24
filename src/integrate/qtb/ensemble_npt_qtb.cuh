@@ -50,11 +50,9 @@ private:
   double qtb_f_max_ = 200.0;
 
 protected:
-  void init_mttk(
-    const std::vector<Group>& group,
-    const Box& box,
-    const Atom& atom,
-    GPU_Vector<double>& thermo) override;
+  void initialize_before_first_step(
+    double, int, const std::vector<Group>& group, Box& box, Atom& atom, GPU_Vector<double>& thermo)
+    override;
   void get_target_temp(
     const int step,
     const int number_of_steps,

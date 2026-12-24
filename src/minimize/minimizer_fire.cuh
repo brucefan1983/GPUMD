@@ -15,11 +15,8 @@
 
 #pragma once
 #include "minimizer.cuh"
+#include "model/atom_state.cuh"
 #include "utilities/common.cuh"
-
-struct FIRE_Strain {
-  double h[9];
-};
 
 struct FIRE_Cell {
   double force[9] = {};
@@ -57,7 +54,7 @@ protected:
   };
 
   void initialize_fire(bool replica = false, bool cell = false);
-  void reset_velocity(gpuStream_t stream = nullptr);
+  void reset_velocity(Atom& atom, gpuStream_t stream = nullptr);
   bool step_fixed(
     const Properties& values,
     int step,
@@ -74,5 +71,5 @@ protected:
     Cell* cell = nullptr);
 
 private:
-  GPU_Vector<double> velocity_;
+  Atom_State<double, true> velocity_;
 };

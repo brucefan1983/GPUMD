@@ -23,6 +23,8 @@ Major contributors:
 #include "force/force.cuh"
 #include "minimizer_sd.cuh"
 #include "model/atom.cuh"
+#include "model/atom_state.cuh"
+#include "model/local_atoms.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <cmath>
 
@@ -59,10 +61,11 @@ void Minimizer_SD::compute(
 {
   initialize_reduction(2);
   auto current = evaluate(force, box, atom, position_per_atom, group);
-  const int n = number_of_atoms_;
-  GPU_Vector<double> trial_position(static_cast<size_t>(n) * 3);
-  GPU_Vector<double> trial_force(static_cast<size_t>(n) * 3);
-  GPU_Vector<double> trial_energy(n);
+  Atom trial;
+  trial.number_of_atoms = number_of_atoms_;
+  trial.position_per_atom.resize(static_cast<size_t>(number_of_atoms_) * 3);
+  trial.force_per_atom.resize(static_cast<size_t>(number_of_atoms_) * 3);
+  trial.potential_per_atom.resize(number_of_atoms_);
 
   double position_step = 0.1;
   printf("\nEnergy minimization started.\n");
@@ -73,33 +76,41 @@ void Minimizer_SD::compute(
       break;
     }
 
-    const int* labels = fixed_group_ < 0 ? nullptr : group[fixed_grouping_method_].label.data();
-    update_positions<<<(3 * n - 1) / 128 + 1, 128>>>(
-      n,
-      fixed_group_,
-      labels,
-      position_step / force_max,
-      atom.force_per_atom.data(),
-      position_per_atom.data(),
-      trial_position.data());
-    GPU_CHECK_KERNEL
+    for (auto local_atoms : make_atom_range(atom)) {
+      auto& a = local_atoms.atom;
+      const int n = a.number_of_atoms;
+      if (!n)
+        continue;
+      const int* labels =
+        fixed_group_ < 0 ? nullptr : local_atoms.group(group, fixed_grouping_method_).label.data();
+      update_positions<<<(3 * n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
+        n,
+        fixed_group_,
+        labels,
+        position_step / force_max,
+        a.force_per_atom.data(),
+        position_per_atom.data(),
+        trial.position_per_atom.data());
+      GPU_CHECK_KERNEL
+    }
+    Properties next;
     force.compute(
       number_of_atoms_,
       box,
-      trial_position,
+      trial.position_per_atom,
       atom.type,
       group,
-      trial_energy,
-      trial_force,
+      trial.potential_per_atom,
+      trial.force_per_atom,
       atom.virial_per_atom);
-    const auto next = measure(trial_force, trial_energy);
+    next = measure(trial);
 
     if (next.energy > current.energy) {
       position_step *= decreasing_factor;
     } else {
-      trial_position.copy_to_device(position_per_atom.data());
-      trial_force.copy_to_device(atom.force_per_atom.data());
-      trial_energy.copy_to_device(atom.potential_per_atom.data());
+      trial.position_per_atom.copy_to_device(position_per_atom.data());
+      trial.force_per_atom.copy_to_device(atom.force_per_atom.data());
+      trial.potential_per_atom.copy_to_device(atom.potential_per_atom.data());
       current = next;
       position_step *= increasing_factor;
     }

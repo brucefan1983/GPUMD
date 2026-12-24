@@ -22,7 +22,7 @@ Major contributors:
 
 #include "force/force.cuh"
 #include "minimizer.cuh"
-#include "model/atom.cuh"
+#include "model/local_atoms.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
 #include <cmath>
@@ -60,38 +60,64 @@ static __global__ void reduce_properties(
 
 void Minimizer::initialize_reduction(int width, bool pinned)
 {
-  totals_.resize(width);
+  const int count = 1;
+  totals_.resize(count);
   if (pinned)
-    pinned_totals_.resize(width);
-}
-
-void Minimizer::read_totals(int width, double* result, gpuStream_t stream)
-{
-  if (stream) {
-    totals_.copy_to_host_async(pinned_totals_.data(), width, stream);
-    CHECK(gpuStreamSynchronize(stream));
-    std::copy_n(pinned_totals_.data(), width, result);
-  } else {
-    totals_.copy_to_host(result, width);
+    partial_.resize(width * count);
+  for (int p = 0; p < count; ++p) {
+    totals_[p].resize(width);
   }
 }
 
-Minimizer::Properties Minimizer::measure(
-  const GPU_Vector<double>& force,
-  const GPU_Vector<double>& potential,
-  const double* virial,
-  gpuStream_t stream)
+void Minimizer::collect(int p, int width, gpuStream_t stream)
 {
-  const int width = virial ? width_max : 2;
-  reduce_properties<<<width, 1024, 0, stream>>>(
-    number_of_atoms_, force.data(), potential.data(), virial, totals_.data());
-  GPU_CHECK_KERNEL
+  if (stream)
+    totals_[p].copy_to_host_async(partial_.data() + p * totals_[p].size(), width, stream);
+}
+
+void Minimizer::combine(
+  Atom& atom, int width, double* result, gpuStream_t stream, std::initializer_list<int> maxima)
+{
+  std::fill_n(result, width, 0.0);
+  if (!stream) {
+    if (atom.number_of_atoms)
+      totals_[0].copy_to_host(result, width);
+    return;
+  }
+  for (auto local_atoms : make_atom_range(atom, stream)) {
+    if (!local_atoms.atom.number_of_atoms)
+      continue;
+    CHECK(gpuStreamSynchronize(local_atoms.stream));
+    const double* values = partial_.data() + local_atoms.index * totals_[local_atoms.index].size();
+    for (int i = 0; i < width; ++i) {
+      const bool maximum = std::find(maxima.begin(), maxima.end(), i) != maxima.end();
+      result[i] = maximum ? std::max(result[i], values[i]) : result[i] + values[i];
+    }
+  }
+}
+
+Minimizer::Properties Minimizer::measure(Atom& atom, bool cell, gpuStream_t stream)
+{
+  const int width = cell ? width_max : 2;
+  for (auto local_atoms : make_atom_range(atom, stream)) {
+    const auto& a = local_atoms.atom;
+    if (!a.number_of_atoms)
+      continue;
+    reduce_properties<<<width, 1024, 0, local_atoms.stream>>>(
+      a.number_of_atoms,
+      a.force_per_atom.data(),
+      a.potential_per_atom.data(),
+      a.virial_per_atom.data(),
+      totals_[local_atoms.index].data());
+    GPU_CHECK_KERNEL
+    collect(local_atoms.index, width, local_atoms.stream);
+  }
   double result[width_max];
-  read_totals(width, result, stream);
+  combine(atom, width, result, stream, {0});
   Properties values = {};
   values.force_max = std::sqrt(result[0]);
   values.energy = result[1];
-  if (virial)
+  if (cell)
     std::copy_n(result + 2, 9, values.virial);
   return values;
 }
@@ -113,6 +139,5 @@ Minimizer::Properties Minimizer::evaluate(
     atom.potential_per_atom,
     atom.force_per_atom,
     atom.virial_per_atom);
-  return measure(
-    atom.force_per_atom, atom.potential_per_atom, cell ? atom.virial_per_atom.data() : nullptr);
+  return measure(atom, cell);
 }

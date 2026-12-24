@@ -43,12 +43,12 @@ Minimizer_FIRE_Replica::Result Minimizer_FIRE_Replica::compute(
     PRINT_INPUT_ERROR("A replica quench requires an explicit GPU stream.");
   Result result;
   Step control;
-  reset_velocity(stream);
+  reset_velocity(atom, stream);
   if (verbose)
     printf("\nEnergy minimization started.\n");
   for (int step = 0; step < number_of_steps_; ++step) {
     force.compute(box, atom, stream);
-    const auto values = measure(atom.force_per_atom, atom.potential_per_atom, nullptr, stream);
+    const auto values = measure(atom, false, stream);
     result.force_max = values.force_max;
     result.total_potential = values.energy;
     if (!std::isfinite(result.force_max) || !std::isfinite(result.total_potential))
