@@ -42,8 +42,6 @@ struct Pair_Row {
     j = iy;
   }
 
-  __device__ static int wrap(int a, int n) { return a < 0 ? a + n : (a >= n ? a - n : a); }
-
   __device__ int next(const Pair_Search& grid, int center)
   {
     if (grid.list.NN)
@@ -51,8 +49,9 @@ struct Pair_Row {
     while (pos == end) {
       if (k == ez)
         return -1;
-      const int cell =
-        wrap(x + i, grid.nx) + grid.nx * (wrap(y + j, grid.ny) + grid.ny * wrap(z + k, grid.nz));
+      const int cell = get_neighbor_cell_index(x, i, grid.nx) +
+                       grid.nx * (get_neighbor_cell_index(y, j, grid.ny) +
+                                  grid.ny * get_neighbor_cell_index(z, k, grid.nz));
       pos = grid.offsets[cell];
       end = pos + grid.counts[cell];
       if (++i == ex) {

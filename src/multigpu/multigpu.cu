@@ -1023,10 +1023,10 @@ bool MultiGPU::needs_rebuild(const Box& box, double cutoff)
   if (cutoff == 0.0 && deformed)
     return true;
   BoxDeformation deformation{};
-  double limit =
-    deformed
-      ? deformation.displacement_limit(box, box_at_build_, rc_ + NEIGHBOR_SKIN, NEIGHBOR_SKIN)
-      : 0.5 * NEIGHBOR_SKIN;
+  double limit = deformed
+                   ? deformation.displacement_limit(
+                       box, box_at_build_, std::max(rc_, cutoff) + NEIGHBOR_SKIN, NEIGHBOR_SKIN)
+                   : 0.5 * NEIGHBOR_SKIN;
   for (int d = 0; d < 3; ++d)
     limit -= std::numeric_limits<float>::epsilon() *
              (box.get_cell_vector_length(d) + box_at_build_.get_cell_vector_length(d));
@@ -1274,9 +1274,9 @@ check_local_positions(int n, int stride, const double* position, const double* l
 bool MultiGPU::can_reuse_positions(const Box& box, double cutoff)
 {
   if (
-    !partitions_valid_ || cutoff > cutoff_at_build_ || cutoff > rc_ ||
-    box.pbc_x != box_at_build_.pbc_x || box.pbc_y != box_at_build_.pbc_y ||
-    box.pbc_z != box_at_build_.pbc_z || !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h))
+    !partitions_valid_ || cutoff > cutoff_at_build_ || box.pbc_x != box_at_build_.pbc_x ||
+    box.pbc_y != box_at_build_.pbc_y || box.pbc_z != box_at_build_.pbc_z ||
+    !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h))
     return false;
   for (int p = 0; p < number_of_partitions_; ++p) {
     auto& part = partitions_[p];
