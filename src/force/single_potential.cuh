@@ -58,6 +58,7 @@ struct Potential_Model {
   bool second_file = false;
   Factory create = nullptr;
 
+  bool is_energy_nep() const { return is_nep && type != Spin && type != Unknown; }
   bool uses_reciprocal_space() const { return type == Charge || type == Vdw; }
 };
 
@@ -72,16 +73,21 @@ std::unique_ptr<Potential> create_single_potential(
   Atom& atom,
   const RunInput& run_input);
 
-std::string read_nep_model_if_present(const std::string& filename, const Atom& atom);
-
-std::unique_ptr<Potential> create_single_gpu_nep(
-  const std::string& model,
+std::unique_ptr<Potential> create_nep(
+  const Potential_Model& model,
   const std::string& filename,
   const int number_of_atoms,
   const RunInput& run_input);
 
-std::unique_ptr<Potential> create_external_potential(
-  const char* potential_name, const std::vector<std::string>& tokens, int number_of_atoms);
+inline __device__ void
+clear_atom_properties(int n, int count, double* potential, double* force, double* virial)
+{
+  potential[n] = 0.0;
+  for (int d = 0; d < 3; ++d)
+    force[n + d * count] = 0.0;
+  for (int d = 0; d < 9; ++d)
+    virial[n + static_cast<size_t>(d) * count] = 0.0;
+}
 
 void clear_force_properties(
   const int number_of_atoms,

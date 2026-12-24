@@ -37,6 +37,57 @@ public:
   bool is_orthogonal = false;
 };
 
+inline __device__ bool wrap_fractional(double& s, int periodic, int* image, int index)
+{
+  if (!periodic || !isfinite(s)) {
+    return false;
+  }
+  double shift;
+  if (s < 0.0) {
+    shift = floor(s);
+    s -= shift;
+  } else if (s > 1.0) {
+    const double upper = ceil(s);
+    shift = upper - 1.0;
+    s = (s - upper) + 1.0;
+  } else {
+    return false;
+  }
+  if (image != nullptr) {
+    image[index] = static_cast<int>(image[index] + shift);
+  }
+  return true;
+}
+
+inline __device__ void wrap_position(
+  const Box& box,
+  int n,
+  int N,
+  const double* position,
+  double* output,
+  bool transform_all,
+  int* image = nullptr)
+{
+  const double x = position[n];
+  const double y = position[n + N];
+  const double z = position[n + 2 * N];
+  double sx = box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z;
+  double sy = box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z;
+  double sz = box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z;
+  const bool wrapped_x = wrap_fractional(sx, box.pbc_x, image, n);
+  const bool wrapped_y = wrap_fractional(sy, box.pbc_y, image, n + N);
+  const bool wrapped_z = wrap_fractional(sz, box.pbc_z, image, n + 2 * N);
+  if (transform_all || wrapped_x || wrapped_y || wrapped_z) {
+    output[n] = box.cpu_h[0] * sx + box.cpu_h[1] * sy + box.cpu_h[2] * sz;
+    output[n + N] = box.cpu_h[3] * sx + box.cpu_h[4] * sy + box.cpu_h[5] * sz;
+    output[n + 2 * N] = box.cpu_h[6] * sx + box.cpu_h[7] * sy + box.cpu_h[8] * sz;
+  } else if (position != output) {
+    output[n] = x;
+    output[n + N] = y;
+    output[n + 2 * N] = z;
+  }
+}
+
 inline __host__ __device__ void apply_mic(const Box& box, double& x12, double& y12, double& z12)
 {
   if (box.is_orthogonal) {

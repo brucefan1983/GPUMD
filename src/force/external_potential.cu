@@ -57,12 +57,3 @@ Potential_Model external_potential(const std::string& name)
 #endif
   return {name, false, Model::Unknown};
 }
-
-std::unique_ptr<Potential> create_external_potential(
-  const char* potential_name, const std::vector<std::string>& tokens, int number_of_atoms)
-{
-  const auto model = external_potential(potential_name);
-  if (!model.create)
-    PRINT_INPUT_ERROR("illegal potential model.\n");
-  return model.create(tokens, number_of_atoms);
-}

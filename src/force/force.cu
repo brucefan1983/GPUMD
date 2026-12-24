@@ -140,7 +140,7 @@ std::unique_ptr<Potential> create_single_potential(
 {
   if (model.is_nep) {
     check_nep_parameters(tokens);
-    return create_single_gpu_nep(model.name, tokens[1], atom.number_of_atoms, run_input);
+    return create_nep(model, tokens[1], atom.number_of_atoms, run_input);
   }
   if (run_input.contains("dftd3"))
     PRINT_INPUT_ERROR("The dftd3 command requires a supported NEP potential.");
@@ -246,51 +246,12 @@ void Force::check_potential_mode() const
   }
 }
 
-static __device__ bool wrap_fractional(double& s, int periodic, int* image, int index)
-{
-  if (!periodic || !isfinite(s)) {
-    return false;
-  }
-  double shift;
-  if (s < 0.0) {
-    shift = floor(s);
-    s -= shift;
-  } else if (s > 1.0) {
-    const double upper = ceil(s);
-    shift = upper - 1.0;
-    s = (s - upper) + 1.0;
-  } else {
-    return false;
-  }
-  if (image != nullptr) {
-    image[index] = static_cast<int>(image[index] + shift);
-  }
-  return true;
-}
-
 static __global__ void
 gpu_apply_pbc(int N, Box box, const double* position, double* wrapped_position, int* image)
 {
   const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < N) {
-    double x = position[n];
-    double y = position[n + N];
-    double z = position[n + 2 * N];
-    double sx = box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z;
-    double sy = box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z;
-    double sz = box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z;
-    const bool wrapped_x = wrap_fractional(sx, box.pbc_x, image, n);
-    const bool wrapped_y = wrap_fractional(sy, box.pbc_y, image, n + N);
-    const bool wrapped_z = wrap_fractional(sz, box.pbc_z, image, n + 2 * N);
-    if (wrapped_position == position || wrapped_x || wrapped_y || wrapped_z) {
-      x = box.cpu_h[0] * sx + box.cpu_h[1] * sy + box.cpu_h[2] * sz;
-      y = box.cpu_h[3] * sx + box.cpu_h[4] * sy + box.cpu_h[5] * sz;
-      z = box.cpu_h[6] * sx + box.cpu_h[7] * sy + box.cpu_h[8] * sz;
-    }
-    wrapped_position[n] = x;
-    wrapped_position[n + N] = y;
-    wrapped_position[n + 2 * N] = z;
-  }
+  if (n < N)
+    wrap_position(box, n, N, position, wrapped_position, position == wrapped_position, image);
 }
 
 static __global__ void gpu_average_properties(

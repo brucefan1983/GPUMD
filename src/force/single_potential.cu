@@ -102,50 +102,30 @@ Potential_Model read_potential_model(const std::string& filename, const Atom& at
   return nep_model(model);
 }
 
-std::string read_nep_model_if_present(const std::string& filename, const Atom& atom)
-{
-  const auto model = read_potential_model(filename, atom);
-  return model.is_nep ? model.name : std::string();
-}
-
-std::unique_ptr<Potential> create_single_gpu_nep(
-  const std::string& model,
+std::unique_ptr<Potential> create_nep(
+  const Potential_Model& model,
   const std::string& filename,
   const int number_of_atoms,
   const RunInput& run_input)
 {
-  const auto type = nep_model(model).type;
-  if (type == Potential_Model::Nep || type == Potential_Model::Temperature) {
+  if (model.type == Potential_Model::Nep || model.type == Potential_Model::Temperature) {
     return std::make_unique<NEP>(filename.c_str(), number_of_atoms, run_input);
   }
-  if (type == Potential_Model::Charge) {
+  if (model.type == Potential_Model::Charge) {
     return std::make_unique<NEP_Charge>(filename.c_str(), number_of_atoms, run_input);
   }
-  if (type == Potential_Model::Vdw) {
+  if (model.type == Potential_Model::Vdw) {
     return std::make_unique<NEP_Charge_VDW>(filename.c_str(), number_of_atoms, run_input);
   }
   PRINT_INPUT_ERROR("illegal potential model.\n");
 }
 
-static __global__ void initialize_properties(
-  int N, double* g_fx, double* g_fy, double* g_fz, double* g_pe, double* g_virial)
+static __global__ void
+initialize_properties(int count, double* potential, double* force, double* virial)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 < N) {
-    g_fx[n1] = 0.0;
-    g_fy[n1] = 0.0;
-    g_fz[n1] = 0.0;
-    g_pe[n1] = 0.0;
-    g_virial[n1 + 0 * N] = 0.0;
-    g_virial[n1 + 1 * N] = 0.0;
-    g_virial[n1 + 2 * N] = 0.0;
-    g_virial[n1 + 3 * N] = 0.0;
-    g_virial[n1 + 4 * N] = 0.0;
-    g_virial[n1 + 5 * N] = 0.0;
-    g_virial[n1 + 6 * N] = 0.0;
-    g_virial[n1 + 7 * N] = 0.0;
-    g_virial[n1 + 8 * N] = 0.0;
-  }
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n < count)
+    clear_atom_properties(n, count, potential, force, virial);
 }
 
 void clear_force_properties(
@@ -156,12 +136,7 @@ void clear_force_properties(
   gpuStream_t stream)
 {
   initialize_properties<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
-    number_of_atoms,
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + number_of_atoms * 2,
-    potential_per_atom.data(),
-    virial_per_atom.data());
+    number_of_atoms, potential_per_atom.data(), force_per_atom.data(), virial_per_atom.data());
   GPU_CHECK_KERNEL
 }
 

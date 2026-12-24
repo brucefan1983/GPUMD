@@ -67,41 +67,14 @@ void mix_input(unsigned long long& hash, const void* values, size_t bytes)
     hash = (hash ^ data[i]) * 1099511628211ULL;
 }
 
-// Wraps atoms into the box. Coordinates are rewritten only when an atom is wrapped:
-// the x -> s -> x round trip is not exact, so rewriting every atom would perturb
-// positions in the last bit at each extra evaluation (e.g. after a resume).
-__device__ bool wrap_replica_axis(double& s, int periodic)
-{
-  if (periodic != 1 || !(s < 0.0 || s > 1.0))
-    return false;
-  s += s < 0.0 ? 1.0 : -1.0;
-  return true;
-}
-
 __global__ void gpu_prepare_replica_force(
   int count, Box box, double* x, double* force, double* potential, double* virial)
 {
   const int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n >= count)
     return;
-  double* y = x + count;
-  double* z = y + count;
-  double sx = box.cpu_h[9] * x[n] + box.cpu_h[10] * y[n] + box.cpu_h[11] * z[n];
-  double sy = box.cpu_h[12] * x[n] + box.cpu_h[13] * y[n] + box.cpu_h[14] * z[n];
-  double sz = box.cpu_h[15] * x[n] + box.cpu_h[16] * y[n] + box.cpu_h[17] * z[n];
-  const bool wrapped_x = wrap_replica_axis(sx, box.pbc_x);
-  const bool wrapped_y = wrap_replica_axis(sy, box.pbc_y);
-  const bool wrapped_z = wrap_replica_axis(sz, box.pbc_z);
-  if (wrapped_x || wrapped_y || wrapped_z) {
-    x[n] = box.cpu_h[0] * sx + box.cpu_h[1] * sy + box.cpu_h[2] * sz;
-    y[n] = box.cpu_h[3] * sx + box.cpu_h[4] * sy + box.cpu_h[5] * sz;
-    z[n] = box.cpu_h[6] * sx + box.cpu_h[7] * sy + box.cpu_h[8] * sz;
-  }
-  potential[n] = 0.0;
-  for (int d = 0; d < 3; ++d)
-    force[n + d * count] = 0.0;
-  for (int d = 0; d < 9; ++d)
-    virial[n + static_cast<size_t>(d) * count] = 0.0;
+  wrap_position(box, n, count, x, x, false);
+  clear_atom_properties(n, count, potential, force, virial);
 }
 
 } // namespace

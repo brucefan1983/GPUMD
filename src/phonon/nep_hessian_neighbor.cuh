@@ -36,34 +36,11 @@ inline bool model_requires_expanded_box(const NEP_Hessian_Model& model, const Bo
 namespace nep_hessian
 {
 
-static __device__ double wrap_fractional(double s, int periodic)
-{
-  if (periodic) {
-    if (s < 0.0)
-      s -= floor(s);
-    else if (s > 1.0)
-      s = (s - ceil(s)) + 1.0;
-  }
-  return s;
-}
-
 static __global__ void wrap_positions(int N, Box box, const double* input, double* position)
 {
   const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n >= N)
-    return;
-  const double x = input[n];
-  const double y = input[n + N];
-  const double z = input[n + 2 * N];
-  const double sx =
-    wrap_fractional(box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z, box.pbc_x);
-  const double sy =
-    wrap_fractional(box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z, box.pbc_y);
-  const double sz =
-    wrap_fractional(box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z, box.pbc_z);
-  position[n] = box.cpu_h[0] * sx + box.cpu_h[1] * sy + box.cpu_h[2] * sz;
-  position[n + N] = box.cpu_h[3] * sx + box.cpu_h[4] * sy + box.cpu_h[5] * sz;
-  position[n + 2 * N] = box.cpu_h[6] * sx + box.cpu_h[7] * sy + box.cpu_h[8] * sz;
+  if (n < N)
+    wrap_position(box, n, N, input, position, true);
 }
 
 static __global__ void find_neighbor_list_large_box(
