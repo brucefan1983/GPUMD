@@ -18,7 +18,7 @@
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
-#include "structure_partition.cuh"
+#include "model/spatial.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>

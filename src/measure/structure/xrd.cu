@@ -20,7 +20,7 @@ Major contributors:
 
 #include "integrate/integrate.cuh"
 #include "measure/parse_utilities.cuh"
-#include "structure_partition.cuh"
+#include "model/spatial.cuh"
 #include "utilities/error.cuh"
 #include "utilities/read_file.cuh"
 #include "xrd.cuh"

@@ -15,7 +15,7 @@
 
 #pragma once
 #include "dump/xyz_output.cuh"
-#include "structure/structure_partition.cuh"
+#include "model/spatial.cuh"
 #include <array>
 #include <deque>
 #include <memory>

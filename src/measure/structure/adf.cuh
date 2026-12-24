@@ -16,7 +16,7 @@
 #pragma once
 #include "measure/action.cuh"
 #include "model/box.cuh"
-#include "structure_partition.cuh"
+#include "model/spatial.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
