@@ -1401,7 +1401,7 @@ int NEP_Spin::Body_Channels::count(void) const
          static_cast<int>(has_q_134);
 }
 
-NEP_Spin::NEP_Spin(const NEP_Spin_Model_File& file, int num_atoms)
+NEP_Spin::NEP_Spin(const NEP_Spin_Model_File& file, int num_atoms, bool print_model)
 {
   try {
     initialize_model(file);
@@ -1426,6 +1426,10 @@ NEP_Spin::NEP_Spin(const NEP_Spin_Model_File& file, int num_atoms)
   data_.spin_cutoff_pair.resize(spin_cutoff_pair.size());
   data_.spin_cutoff_pair.copy_from_host(spin_cutoff_pair.data(), spin_cutoff_pair.size());
 
+  if (!num_atoms)
+    CHECK(gpuStreamSynchronize(nullptr));
+  if (!print_model)
+    return;
   printf(
     "Use NEP-spin potential with %d atom type%s.\n",
     model_.num_types,

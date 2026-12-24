@@ -36,35 +36,18 @@ heat transport, Phys. Rev. B. 104, 104309 (2021).
 #include <string>
 #include <vector>
 
+class Atom;
 struct NEP_Spin_Model_File;
-struct Spin_Force_Snapshot {
-  GPU_Vector<double> force, mforce, energy, virial;
-};
 
 class Spin_Potential : public Potential
 {
 public:
   virtual const std::vector<int>& spin_types() const = 0;
-  void request_force_snapshot(Spin_Force_Snapshot& target) { snapshot_ = &target; }
-
-  void save_force_snapshot(
-    const GPU_Vector<double>& force,
-    const GPU_Vector<double>& mforce,
-    const GPU_Vector<double>& energy,
-    const GPU_Vector<double>& virial,
-    gpuStream_t stream)
-  {
-    if (snapshot_) {
-      snapshot_->force.copy_from_device_async(force.data(), stream);
-      snapshot_->mforce.copy_from_device_async(mforce.data(), stream);
-      snapshot_->energy.copy_from_device_async(energy.data(), stream);
-      snapshot_->virial.copy_from_device_async(virial.data(), stream);
-      snapshot_ = nullptr;
-    }
-  }
+  void request_force_snapshot(std::vector<GPU_Vector<double>>& target) { snapshots_ = &target; }
+  void save_force_snapshot(Atom& atom, int p, gpuStream_t stream);
 
 private:
-  Spin_Force_Snapshot* snapshot_ = nullptr;
+  std::vector<GPU_Vector<double>>* snapshots_ = nullptr;
 };
 
 class NEP_Spin : public Spin_Potential
@@ -212,7 +195,7 @@ private:
   };
 
 public:
-  NEP_Spin(const NEP_Spin_Model_File& file, int num_atoms);
+  NEP_Spin(const NEP_Spin_Model_File& file, int num_atoms, bool print_model);
   virtual ~NEP_Spin(void);
 
   void compute(const Force_Input& input) override;

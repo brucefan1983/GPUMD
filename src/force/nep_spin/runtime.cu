@@ -20,6 +20,7 @@ Major contributors:
   Chengbing Chen: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "force/single_potential.cuh"
 #include "integrate/spin/spin_ensemble.cuh"
 #include "nep_spin.cuh"
 #include "runtime.cuh"
@@ -105,7 +106,7 @@ std::unique_ptr<Potential> Spin_Runtime::create_potential(const std::string& fil
   std::string error;
   if (!file.read(input, error))
     PRINT_INPUT_ERROR(error.c_str());
-  auto potential = std::make_unique<NEP_Spin>(file, atoms);
+  auto potential = std::make_unique<NEP_Spin>(file, atoms, true);
   neighbors_.initialize_auto(potential->rc, atoms);
   types_ = potential->spin_types();
   return potential;
@@ -145,10 +146,23 @@ void Spin_Runtime::compute(Potential& potential, Box& box, Atom& atom, gpuStream
       atom.spin_per_atom.data(),
       atom.mforce_per_atom.data());
   }
-  model->save_force_snapshot(
-    atom.force_per_atom,
-    atom.mforce_per_atom,
-    atom.potential_per_atom,
-    atom.virial_per_atom,
-    stream);
+  model->save_force_snapshot(atom, 0, stream);
+}
+
+void Spin_Potential::save_force_snapshot(Atom& atom, int p, gpuStream_t stream)
+{
+  if (!snapshots_)
+    return;
+  auto& snapshot = (*snapshots_)[p];
+  const size_t n = atom.number_of_atoms;
+  if (snapshot.size() != 16 * n)
+    snapshot.resize_reuse(16 * n);
+  if (n) {
+    atom.force_per_atom.copy_to_device_async(snapshot.data(), stream);
+    atom.mforce_per_atom.copy_to_device_async(snapshot.data() + 3 * n, stream);
+    atom.potential_per_atom.copy_to_device_async(snapshot.data() + 6 * n, stream);
+    atom.virial_per_atom.copy_to_device_async(snapshot.data() + 7 * n, stream);
+  }
+  if (static_cast<size_t>(p) + 1 == snapshots_->size())
+    snapshots_ = nullptr;
 }
