@@ -15,6 +15,7 @@
 
 #pragma once
 #include "measure/action.cuh"
+#include "transport_buffer.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
 #ifdef USE_HIP
@@ -106,7 +107,7 @@ private:
   double fe_y_ = 0.0;
   double fe_z_ = 0.0;
   double fe_;
-  GPU_Vector<double> force_sum_;
+  TransportBuffer force_sum_;
   GPU_Vector<int> participating_atoms_;
   GPU_Vector<int> bin_modes_;
   std::vector<float> cpu_bin_out_;

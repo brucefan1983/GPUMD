@@ -19,7 +19,8 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "hnemd_force.cuh"
-#include "reduction.cuh"
+#include "measure/transport/reduction.cuh"
+#include "transport_buffer.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <cmath>
@@ -59,20 +60,21 @@ static __global__ void gpu_add_hnemd_force(
   }
 }
 
-void apply_hnemd_force(
+static void add_hnemd_force(
   const int number_of_atoms,
   const double fe_x,
   const double fe_y,
   const double fe_z,
   GPU_Vector<double>& virial_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& force_sum)
+  GPU_Vector<double>& force_sum,
+  gpuStream_t stream)
 {
   // the virial tensor:
   // xx xy xz    0 3 4
   // yx yy yz    6 1 5
   // zx zy zz    7 8 2
-  gpu_add_hnemd_force<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
+  gpu_add_hnemd_force<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
     number_of_atoms,
     fe_x,
     fe_y,
@@ -90,5 +92,35 @@ void apply_hnemd_force(
     force_per_atom.data() + number_of_atoms,
     force_per_atom.data() + 2 * number_of_atoms);
 
-  remove_mean_force(number_of_atoms, force_per_atom.data(), force_sum.data());
+  sum_components(number_of_atoms, 3, force_per_atom.data(), force_sum.data(), 1, stream);
+}
+
+void apply_hnemd_force(
+  const Local_Atom_Range& atoms, double fe_x, double fe_y, double fe_z, TransportBuffer& force_sum)
+{
+  for (const auto& local_atoms : atoms) {
+    auto& atom_data = local_atoms.atom;
+    if (!atom_data.number_of_atoms)
+      continue;
+    add_hnemd_force(
+      atom_data.number_of_atoms,
+      fe_x,
+      fe_y,
+      fe_z,
+      atom_data.virial_per_atom,
+      atom_data.force_per_atom,
+      force_sum[local_atoms.index],
+      local_atoms.stream);
+  }
+  force_sum.sum_to_all(atoms);
+  for (const auto& local_atoms : atoms) {
+    auto& atom_data = local_atoms.atom;
+    if (atom_data.number_of_atoms)
+      remove_mean_force(
+        atom_data.number_of_atoms,
+        atoms.number_of_atoms(),
+        atom_data.force_per_atom.data(),
+        force_sum[local_atoms.index].data(),
+        local_atoms.stream);
+  }
 }

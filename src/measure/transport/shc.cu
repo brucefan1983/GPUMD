@@ -45,7 +45,7 @@ void SHC::pre_run(
   Box&,
   Force&)
 {
-  sample_every(sample_interval);
+  sample_history(sample_interval);
   if (!compute) {
     return;
   }
@@ -55,36 +55,10 @@ void SHC::pre_run(
       "The number of SHC correlation steps should not exceed the number of sampled frames.\n");
   }
 
-  num_time_origins_ = 0;
-  if (-1 == group_method) {
-    group_size_ = atom.number_of_atoms;
-    group_num = 1;
-  } else {
-    if (group_id == -1) {
-      group_size_ = atom.number_of_atoms;
-      group_num = group[group_method].number;
-    } else {
-      group_size_ = group[group_method].cpu_size[group_id];
-      group_num = 1;
-    }
-  }
-
-  vx_.resize(static_cast<size_t>(group_size_) * Nc);
-  vy_.resize(static_cast<size_t>(group_size_) * Nc);
-  vz_.resize(static_cast<size_t>(group_size_) * Nc);
-  sx_.resize(static_cast<size_t>(group_size_) * Nc);
-  sy_.resize(static_cast<size_t>(group_size_) * Nc);
-  sz_.resize(static_cast<size_t>(group_size_) * Nc);
-  ki_negative_.resize(Nc * group_num, 0.0);
-  ko_negative_.resize(Nc * group_num, 0.0);
-  ki_positive_.resize(Nc * group_num, 0.0);
-  ko_positive_.resize(Nc * group_num, 0.0);
-  ki_.resize((Nc * 2 - 1) * group_num);
-  ko_.resize((Nc * 2 - 1) * group_num);
+  group_num = group_method >= 0 && group_id < 0 ? group[group_method].number : 1;
+  history_.initialize(get_local_atoms(atom), Nc, group, group_method, group_id, false, direction);
   ki_.assign((Nc * 2 - 1) * group_num, 0.0);
   ko_.assign((Nc * 2 - 1) * group_num, 0.0);
-  shc_i_.resize(num_omega * group_num);
-  shc_o_.resize(num_omega * group_num);
   shc_i_.assign(num_omega * group_num, 0.0);
   shc_o_.assign(num_omega * group_num, 0.0);
 }
@@ -142,7 +116,6 @@ static __global__ void gpu_find_k(
 
 static __global__ void gpu_copy_data(
   const int group_size,
-  const int offset,
   const int* g_group_contents,
   double* g_sx_o,
   double* g_sy_o,
@@ -160,7 +133,7 @@ static __global__ void gpu_copy_data(
   int n = threadIdx.x + blockIdx.x * blockDim.x;
 
   if (n < group_size) {
-    int m = g_group_contents[offset + n];
+    int m = g_group_contents ? g_group_contents[n] : n;
     g_sx_o[n] = g_sx_i[m];
     g_sy_o[n] = g_sy_i[m];
     g_sz_o[n] = g_sz_i[m];
@@ -175,7 +148,7 @@ void SHC::end_of_step(
   const int step,
   const double,
   Integrate&,
-  std::vector<Group>& group,
+  std::vector<Group>&,
   Atom& atom,
   Box&,
   GPU_Vector<double>&,
@@ -184,150 +157,16 @@ void SHC::end_of_step(
   if (!compute) {
     return;
   }
-  int sample_step = step / sample_interval; // 0, 1, ..., Nc-1, Nc, Nc+1, ...
-  int correlation_step = sample_step % Nc;  // 0, 1, ..., Nc-1, 0, 1, ...
-  const size_t offset = static_cast<size_t>(correlation_step) * group_size_;
-
-  const int N = atom.number_of_atoms;
-
-  const int tensor[3][3] = {0, 3, 4, 6, 1, 5, 7, 8, 2};
-  const double* sx_tmp = atom.virial_per_atom.data() + N * tensor[direction][0];
-  const double* sy_tmp = atom.virial_per_atom.data() + N * tensor[direction][1];
-  const double* sz_tmp = atom.virial_per_atom.data() + N * tensor[direction][2];
-  const double* vx_tmp = atom.velocity_per_atom.data();
-  const double* vy_tmp = atom.velocity_per_atom.data() + N;
-  const double* vz_tmp = atom.velocity_per_atom.data() + N * 2;
-
-  if (-1 == group_method) {
-    CHECK(gpuMemcpy(sx_.data() + offset, sx_tmp, sizeof(double) * N, gpuMemcpyDeviceToDevice));
-    CHECK(gpuMemcpy(sy_.data() + offset, sy_tmp, sizeof(double) * N, gpuMemcpyDeviceToDevice));
-    CHECK(gpuMemcpy(sz_.data() + offset, sz_tmp, sizeof(double) * N, gpuMemcpyDeviceToDevice));
-    CHECK(gpuMemcpy(vx_.data() + offset, vx_tmp, sizeof(double) * N, gpuMemcpyDeviceToDevice));
-    CHECK(gpuMemcpy(vy_.data() + offset, vy_tmp, sizeof(double) * N, gpuMemcpyDeviceToDevice));
-    CHECK(gpuMemcpy(vz_.data() + offset, vz_tmp, sizeof(double) * N, gpuMemcpyDeviceToDevice));
-  } else {
-    if (group_id == -1) {
-      for (int n = 1; n < group_num; ++n) {
-        const size_t offset_s =
-          static_cast<size_t>(Nc) * group[group_method].cpu_size_sum[n] +
-          static_cast<size_t>(correlation_step) * group[group_method].cpu_size[n];
-        gpu_copy_data<<<
-          (group[group_method].cpu_size[n] - 1) / BLOCK_SIZE_SHC + 1,
-          BLOCK_SIZE_SHC>>>(
-          group[group_method].cpu_size[n],
-          group[group_method].cpu_size_sum[n],
-          group[group_method].contents.data(),
-          sx_.data() + offset_s,
-          sy_.data() + offset_s,
-          sz_.data() + offset_s,
-          vx_.data() + offset_s,
-          vy_.data() + offset_s,
-          vz_.data() + offset_s,
-          sx_tmp,
-          sy_tmp,
-          sz_tmp,
-          vx_tmp,
-          vy_tmp,
-          vz_tmp);
-        GPU_CHECK_KERNEL
-      }
-    } else {
-      gpu_copy_data<<<(group_size_ - 1) / BLOCK_SIZE_SHC + 1, BLOCK_SIZE_SHC>>>(
-        group_size_,
-        group[group_method].cpu_size_sum[group_id],
-        group[group_method].contents.data(),
-        sx_.data() + offset,
-        sy_.data() + offset,
-        sz_.data() + offset,
-        vx_.data() + offset,
-        vy_.data() + offset,
-        vz_.data() + offset,
-        sx_tmp,
-        sy_tmp,
-        sz_tmp,
-        vx_tmp,
-        vy_tmp,
-        vz_tmp);
-    }
-    GPU_CHECK_KERNEL
-  }
-
-  if (sample_step >= Nc - 1) {
-    ++num_time_origins_;
-
-    if (group_id == -1) {
-      for (int n = 1; n < group_num; ++n) {
-        const size_t offset_s = static_cast<size_t>(Nc) * group[group_method].cpu_size_sum[n];
-        const size_t offset_e =
-          offset_s + static_cast<size_t>(correlation_step) * group[group_method].cpu_size[n];
-        gpu_find_k<<<Nc, BLOCK_SIZE_SHC>>>(
-          group[group_method].cpu_size[n],
-          correlation_step,
-          sx_.data() + offset_e,
-          sy_.data() + offset_e,
-          sz_.data() + offset_e,
-          vx_.data() + offset_s,
-          vy_.data() + offset_s,
-          vz_.data() + offset_s,
-          ki_negative_.data() + Nc * n,
-          ko_negative_.data() + Nc * n);
-        GPU_CHECK_KERNEL
-
-        gpu_find_k<<<Nc, BLOCK_SIZE_SHC>>>(
-          group[group_method].cpu_size[n],
-          correlation_step,
-          vx_.data() + offset_e,
-          vy_.data() + offset_e,
-          vz_.data() + offset_e,
-          sx_.data() + offset_s,
-          sy_.data() + offset_s,
-          sz_.data() + offset_s,
-          ki_positive_.data() + Nc * n,
-          ko_positive_.data() + Nc * n);
-        GPU_CHECK_KERNEL
-      }
-    } else {
-      gpu_find_k<<<Nc, BLOCK_SIZE_SHC>>>(
-        group_size_,
-        correlation_step,
-        sx_.data() + offset,
-        sy_.data() + offset,
-        sz_.data() + offset,
-        vx_.data(),
-        vy_.data(),
-        vz_.data(),
-        ki_negative_.data(),
-        ko_negative_.data());
-      GPU_CHECK_KERNEL
-
-      gpu_find_k<<<Nc, BLOCK_SIZE_SHC>>>(
-        group_size_,
-        correlation_step,
-        vx_.data() + offset,
-        vy_.data() + offset,
-        vz_.data() + offset,
-        sx_.data(),
-        sy_.data(),
-        sz_.data(),
-        ki_positive_.data(),
-        ko_positive_.data());
-      GPU_CHECK_KERNEL
-    }
-  }
+  const int sample_step = step / sample_interval;
+  history_.sample_velocity(atom, sample_step);
 }
 
 void SHC::average_k()
 {
-  std::vector<double> ki_negative_cpu(Nc * group_num);
-  std::vector<double> ko_negative_cpu(Nc * group_num);
-  std::vector<double> ki_positive_cpu(Nc * group_num);
-  std::vector<double> ko_positive_cpu(Nc * group_num);
-  ki_negative_.copy_to_host(ki_negative_cpu.data());
-  ko_negative_.copy_to_host(ko_negative_cpu.data());
-  ki_positive_.copy_to_host(ki_positive_cpu.data());
-  ko_positive_.copy_to_host(ko_positive_cpu.data());
+  std::vector<double> ki_negative_cpu, ko_negative_cpu, ki_positive_cpu, ko_positive_cpu;
+  history_.read({&ki_negative_cpu, &ko_negative_cpu, &ki_positive_cpu, &ko_positive_cpu});
 
-  const double scalar = 1000.0 / TIME_UNIT_CONVERSION / num_time_origins_;
+  const double scalar = 1000.0 / TIME_UNIT_CONVERSION / history_.origins();
   if (group_id == -1) {
     for (int n = 1; n < group_num; ++n) {
       const int offset_k = (Nc * 2 - 1) * n;
@@ -556,4 +395,52 @@ SHC::SHC(const std::vector<std::string>& tokens, const std::vector<Group>& group
 {
   parse(tokens, groups);
   action_name = "compute_shc";
+}
+
+void CorrelationHistory::Block::store_k(
+  const Atom& atom, int direction, int n, size_t offset, const int* ids)
+{
+  const int tensor[3][3] = {0, 3, 4, 6, 1, 5, 7, 8, 2};
+  const size_t N = atom.number_of_atoms;
+  const auto* virial = atom.virial_per_atom.data();
+  const auto* velocity = atom.velocity_per_atom.data();
+  gpu_copy_data<<<(n - 1) / BLOCK_SIZE_SHC + 1, BLOCK_SIZE_SHC>>>(
+    n,
+    ids,
+    frame[3].data() + offset,
+    frame[4].data() + offset,
+    frame[5].data() + offset,
+    frame[0].data() + offset,
+    frame[1].data() + offset,
+    frame[2].data() + offset,
+    virial + N * tensor[direction][0],
+    virial + N * tensor[direction][1],
+    virial + N * tensor[direction][2],
+    velocity,
+    velocity + N,
+    velocity + N * 2);
+  GPU_CHECK_KERNEL
+}
+
+void CorrelationHistory::Block::find_k(int steps, int step, int n, size_t start, size_t result)
+{
+  const size_t offset = start + size_t(n) * step;
+  const size_t stride = sum.size() / 4;
+  for (int i = 0; i < 2; ++i) {
+    const int first = i == 0 ? 3 : 0;
+    const int second = 3 - first;
+    double* current = sum.data() + 2 * i * stride + result;
+    gpu_find_k<<<steps, BLOCK_SIZE_SHC, 0, stream>>>(
+      n,
+      step,
+      frame[first].data() + offset,
+      frame[first + 1].data() + offset,
+      frame[first + 2].data() + offset,
+      frame[second].data() + start,
+      frame[second + 1].data() + start,
+      frame[second + 2].data() + start,
+      current,
+      current + stride);
+    GPU_CHECK_KERNEL
+  }
 }

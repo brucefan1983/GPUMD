@@ -29,8 +29,8 @@ Major contributors:
 --------------------------------------------------------------------------------------------------*/
 
 #include "compute_heat.cuh"
-#include "model/atom.cuh"
-#include "reduction.cuh"
+#include "measure/transport/reduction.cuh"
+#include "transport_buffer.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 
@@ -70,15 +70,19 @@ static __global__ void gpu_compute_heat(
 void compute_heat(
   const GPU_Vector<double>& virial_per_atom,
   const GPU_Vector<double>& velocity_per_atom,
-  GPU_Vector<double>& heat_per_atom)
+  GPU_Vector<double>& heat_per_atom,
+  gpuStream_t stream)
 {
   const int N = velocity_per_atom.size() / 3;
+  if (heat_per_atom.size() < static_cast<size_t>(N) * 5) {
+    heat_per_atom.resize_reuse(static_cast<size_t>(N) * 5);
+  }
 
   // the virial tensor:
   // xx xy xz    0 3 4
   // yx yy yz    6 1 5
   // zx zy zz    7 8 2
-  gpu_compute_heat<<<(N - 1) / 128 + 1, 128>>>(
+  gpu_compute_heat<<<(N - 1) / 128 + 1, 128, 0, stream>>>(
     N,
     virial_per_atom.data(),
     virial_per_atom.data() + N * 3,
@@ -140,15 +144,19 @@ void compute_heat(
   const GPU_Vector<double>& potential,
   const GPU_Vector<double>& virial_per_atom,
   const GPU_Vector<double>& velocity_per_atom,
-  GPU_Vector<double>& heat_per_atom)
+  GPU_Vector<double>& heat_per_atom,
+  gpuStream_t stream)
 {
   const int N = velocity_per_atom.size() / 3;
+  if (heat_per_atom.size() < static_cast<size_t>(N) * 5) {
+    heat_per_atom.resize_reuse(static_cast<size_t>(N) * 5);
+  }
 
   // the virial tensor:
   // xx xy xz    0 3 4
   // yx yy yz    6 1 5
   // zx zy zz    7 8 2
-  gpu_compute_heat<<<(N - 1) / 128 + 1, 128>>>(
+  gpu_compute_heat<<<(N - 1) / 128 + 1, 128, 0, stream>>>(
     N,
     mass.data(),
     potential.data(),
@@ -170,8 +178,22 @@ void compute_heat(
   GPU_CHECK_KERNEL
 }
 
-void sample_heat(Atom& atom, GPU_Vector<double>& heat, size_t offset, size_t stride)
+void sample_heat(const Local_Atom_Range& atoms, TransportBuffer& heat, int offset, int stride)
 {
-  compute_heat(atom.virial_per_atom, atom.velocity_per_atom, atom.heat_per_atom);
-  sum_components(atom.number_of_atoms, 5, atom.heat_per_atom.data(), heat.data() + offset, stride);
+  for (const auto& local_atoms : atoms) {
+    auto& atom_data = local_atoms.atom;
+    if (atom_data.number_of_atoms)
+      compute_heat(
+        atom_data.virial_per_atom,
+        atom_data.velocity_per_atom,
+        atom_data.heat_per_atom,
+        local_atoms.stream);
+    sum_components(
+      atom_data.number_of_atoms,
+      5,
+      atom_data.heat_per_atom.data(),
+      heat[local_atoms.index].data() + offset,
+      stride,
+      local_atoms.stream);
+  }
 }

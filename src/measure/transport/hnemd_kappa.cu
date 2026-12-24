@@ -41,9 +41,8 @@ void HNEMD::pre_run(
 {
   if (!compute)
     return;
-  heat_all.resize(NUM_OF_HEAT_COMPONENTS * output_interval);
-  atom.heat_per_atom.resize(atom.number_of_atoms * 5);
-  force_sum_.resize(3);
+  heat_all.initialize_heat(get_local_atoms(atom), NUM_OF_HEAT_COMPONENTS * output_interval);
+  force_sum_.initialize_feedback(get_local_atoms(atom), 3);
 }
 
 void HNEMD::post_force(
@@ -52,8 +51,7 @@ void HNEMD::post_force(
   if (!compute)
     return;
 
-  apply_hnemd_force(
-    atom.number_of_atoms, fe_x, fe_y, fe_z, atom.virial_per_atom, atom.force_per_atom, force_sum_);
+  apply_hnemd_force(get_local_atoms(atom), fe_x, fe_y, fe_z, force_sum_);
 }
 
 void HNEMD::end_of_step(
@@ -69,24 +67,15 @@ void HNEMD::end_of_step(
 {
   if (!compute)
     return;
-  const int output_flag = ((step + 1) % output_interval == 0);
   const int sample_step = step % output_interval;
+  const bool output_flag = sample_step + 1 == output_interval;
+  sync_after_end_of_step_ = !output_flag;
 
-  sample_heat(atom, heat_all, sample_step * NUM_OF_HEAT_COMPONENTS, 1);
+  sample_heat(get_local_atoms(atom), heat_all, sample_step * NUM_OF_HEAT_COMPONENTS, 1);
 
   if (output_flag) {
-    const int num = NUM_OF_HEAT_COMPONENTS * output_interval;
-    std::vector<double> heat_cpu(num);
-    heat_all.copy_to_host(heat_cpu.data());
     double kappa[NUM_OF_HEAT_COMPONENTS];
-    for (int n = 0; n < NUM_OF_HEAT_COMPONENTS; n++) {
-      kappa[n] = 0.0;
-    }
-    for (int m = 0; m < output_interval; m++) {
-      for (int n = 0; n < NUM_OF_HEAT_COMPONENTS; n++) {
-        kappa[n] += heat_cpu[m * NUM_OF_HEAT_COMPONENTS + n];
-      }
-    }
+    heat_all.sum_frames(get_local_atoms(atom), NUM_OF_HEAT_COMPONENTS, kappa);
     double factor = KAPPA_UNIT_CONVERSION / output_interval;
     factor /= (box.get_volume() * integrate.get_temperature2() * fe);
 

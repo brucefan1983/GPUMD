@@ -23,7 +23,6 @@ Major contributors:
 --------------------------------------------------------------------------------------------------*/
 
 #include "measure/parse_utilities.cuh"
-#include "measure/transport/correlation.cuh"
 #include "model/group.cuh"
 #include "sdc.cuh"
 #include "utilities/common.cuh"
@@ -40,7 +39,7 @@ void SDC::pre_run(
   Box&,
   Force&)
 {
-  sample_every(sample_interval_);
+  sample_history(sample_interval_);
   if (!compute_)
     return;
 
@@ -53,14 +52,8 @@ void SDC::pre_run(
     (grouping_method_ < 0) ? atom.number_of_atoms : groups[grouping_method_].cpu_size[group_id_];
   dt_in_natural_units_ = time_step * sample_interval_;
   dt_in_ps_ = dt_in_natural_units_ * TIME_UNIT_CONVERSION / 1000.0;
-  vx_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
-  vy_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
-  vz_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
-  vacx_.resize(num_correlation_steps_, 0.0);
-  vacy_.resize(num_correlation_steps_, 0.0);
-  vacz_.resize(num_correlation_steps_, 0.0);
-
-  num_time_origins_ = 0;
+  history_.initialize(
+    get_local_atoms(atom), num_correlation_steps_, groups, grouping_method_, group_id_);
 }
 
 void SDC::end_of_step(
@@ -68,7 +61,7 @@ void SDC::end_of_step(
   const int step,
   const double,
   Integrate&,
-  std::vector<Group>& groups,
+  std::vector<Group>&,
   Atom& atom,
   Box&,
   GPU_Vector<double>&,
@@ -76,21 +69,8 @@ void SDC::end_of_step(
 {
   if (!compute_)
     return;
-
   const int sample_step = step / sample_interval_;
-  const int correlation_step = sample_step % num_correlation_steps_;
-  Correlation_Series series{
-    num_atoms_, vx_.data(), vy_.data(), vz_.data(), vacx_.data(), vacy_.data(), vacz_.data()};
-  const int* ids = nullptr;
-  if (grouping_method_ >= 0) {
-    const auto& group = groups[grouping_method_];
-    ids = group.contents.data() + group.cpu_size_sum[group_id_];
-  }
-  series.store(correlation_step, atom.velocity_per_atom, ids);
-  if (sample_step >= num_correlation_steps_ - 1) {
-    series.find_vac(num_correlation_steps_, correlation_step);
-    ++num_time_origins_;
-  }
+  history_.sample_velocity(atom, sample_step);
 }
 
 void SDC::post_run(const int, const double, Integrate&, Atom&, Box& box)
@@ -98,15 +78,11 @@ void SDC::post_run(const int, const double, Integrate&, Atom&, Box& box)
   if (!compute_)
     return;
 
-  std::vector<double> cpu_vacx(vacx_.size());
-  std::vector<double> cpu_vacy(vacy_.size());
-  std::vector<double> cpu_vacz(vacz_.size());
-  vacx_.copy_to_host(cpu_vacx.data());
-  vacy_.copy_to_host(cpu_vacy.data());
-  vacz_.copy_to_host(cpu_vacz.data());
+  std::vector<double> cpu_vacx, cpu_vacy, cpu_vacz;
+  history_.read({&cpu_vacx, &cpu_vacy, &cpu_vacz});
 
   // normalize by the number of atoms and number of time origins
-  const double vac_scaler = 1.0 / ((double)num_atoms_ * (double)num_time_origins_);
+  const double vac_scaler = 1.0 / ((double)num_atoms_ * (double)history_.origins());
   for (int nc = 0; nc < num_correlation_steps_; nc++) {
     cpu_vacx[nc] *= vac_scaler;
     cpu_vacy[nc] *= vac_scaler;

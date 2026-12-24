@@ -15,6 +15,7 @@
 
 #pragma once
 #include "measure/action.cuh"
+#include "transport_buffer.cuh"
 #include "utilities/gpu_vector.cuh"
 
 class HAC : public Action
@@ -57,5 +58,5 @@ public:
   void parse(const std::vector<std::string>& tokens);
 
 private:
-  GPU_Vector<double> heat_all_;
+  TransportBuffer heat_all_;
 };

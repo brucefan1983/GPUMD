@@ -15,6 +15,7 @@
 
 #pragma once
 #include "measure/action.cuh"
+#include "transport_buffer.cuh"
 #include "utilities/gpu_vector.cuh"
 
 class HNEMD : public Action
@@ -29,7 +30,7 @@ public:
   double fe_z = 0.0;
   double fe = 0.0; // magnitude of the driving "force" vector
 
-  GPU_Vector<double> heat_all;
+  TransportBuffer heat_all;
 
   void pre_run(
     const int number_of_steps,
@@ -71,5 +72,5 @@ public:
   HNEMD(const std::vector<std::string>& tokens);
 
 private:
-  GPU_Vector<double> force_sum_;
+  TransportBuffer force_sum_;
 };

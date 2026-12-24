@@ -19,15 +19,18 @@
 void compute_heat(
   const GPU_Vector<double>& virial_per_atom,
   const GPU_Vector<double>& velocity_per_atom,
-  GPU_Vector<double>& heat_per_atom);
+  GPU_Vector<double>& heat_per_atom,
+  gpuStream_t stream = nullptr);
 
 void compute_heat(
   const GPU_Vector<double>& mass,
   const GPU_Vector<double>& potential,
   const GPU_Vector<double>& virial_per_atom,
   const GPU_Vector<double>& velocity_per_atom,
-  GPU_Vector<double>& heat_per_atom);
+  GPU_Vector<double>& heat_per_atom,
+  gpuStream_t stream = nullptr);
 
-class Atom;
+class Local_Atom_Range;
+class TransportBuffer;
 
-void sample_heat(Atom& atom, GPU_Vector<double>& heat, size_t offset, size_t stride);
+void sample_heat(const Local_Atom_Range& atoms, TransportBuffer& heat, int offset, int stride);

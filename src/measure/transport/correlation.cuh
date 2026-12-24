@@ -15,7 +15,10 @@
 
 #pragma once
 
+#include "model/local_atoms.cuh"
 #include "utilities/gpu_vector.cuh"
+#include <initializer_list>
+#include <vector>
 
 struct Correlation_Series {
   int count;
@@ -23,6 +26,53 @@ struct Correlation_Series {
   double *sum_x, *sum_y, *sum_z;
 
   void store(int step, const GPU_Vector<double>& values, const int* ids) const;
-  void find_msd(int steps, int step) const;
-  void find_vac(int steps, int step, const double* mass = nullptr) const;
+  void find_msd(int steps, int step, gpuStream_t stream = nullptr) const;
+  void find_vac(int steps, int step, const double* mass, gpuStream_t stream = nullptr) const;
+};
+
+class CorrelationHistory
+{
+public:
+  void initialize(
+    const Local_Atom_Range& atoms,
+    int steps,
+    const std::vector<Group>& groups,
+    int method,
+    int group,
+    bool mass_weighted = false,
+    int direction = -1);
+  void initialize(const Local_Atom_Range& atoms, int steps, const std::vector<int>& ids);
+  int origins() const { return origins_; }
+  void sample_position(const Atom& atom, int index) { sample(atom, index, true); }
+  void sample_velocity(const Atom& atom, int index) { sample(atom, index, false); }
+  void read(std::initializer_list<std::vector<double>*> components);
+
+private:
+  struct Block {
+    int device = 0;
+    int group = 0;
+    size_t count = 0;
+    gpuStream_t stream = nullptr;
+    GPU_Vector<double> mass;
+    GPU_Vector<double> frame[6];
+    GPU_Vector<double> sum;
+
+    void allocate(size_t n, int steps, int groups, bool heat);
+    Correlation_Series series(size_t offset, size_t result, int n);
+    void store_k(const Atom& atom, int direction, int n, size_t offset, const int* ids);
+    void correlate(
+      bool position, int direction, int steps, int step, int n, size_t start, size_t result);
+    void find_k(int steps, int step, int n, size_t start, size_t result);
+  };
+
+  Block single_;
+  const Group* selection_ = nullptr;
+  int group_ = -1;
+  GPU_Vector<int> ids_;
+  int steps_ = 0;
+  int origins_ = 0;
+  int direction_ = -1;
+  int groups_ = 1;
+  const int* selected_ids(int group) const;
+  void sample(const Atom& atom, int sample, bool position);
 };

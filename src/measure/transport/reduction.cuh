@@ -15,8 +15,15 @@
 
 #pragma once
 
+#include "utilities/gpu_macro.cuh"
 #include <cstddef>
 
 void sum_components(
-  size_t n, int components, const double* values, double* sums, size_t stride = 1);
-void remove_mean_force(int n, double* force, double* sums);
+  size_t n,
+  int components,
+  const double* values,
+  double* sums,
+  size_t stride = 1,
+  gpuStream_t stream = nullptr);
+void remove_mean_force(
+  int n, int total, double* force, const double* sums, gpuStream_t stream = nullptr);

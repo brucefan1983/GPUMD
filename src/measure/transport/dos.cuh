@@ -15,6 +15,7 @@
 
 #pragma once
 #include "measure/action.cuh"
+#include "measure/transport/correlation.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
@@ -63,23 +64,19 @@ public:
     Box& box) override;
 
 private:
+  CorrelationHistory history_;
   int num_atoms_;
   int num_groups_;
   double dt_in_natural_units_;
   double dt_in_ps_;
   const Group* group_;
 
-  GPU_Vector<double> mass_;
-  GPU_Vector<double> vx_, vy_, vz_;
-  GPU_Vector<double> vacx_, vacy_, vacz_;
   std::vector<double> dosx_;
   std::vector<double> dosy_;
   std::vector<double> dosz_;
 
   void parse_num_dos_points(const std::vector<std::string>& tokens, int& k);
   void initialize_parameters(const double time_step, const std::vector<Group>& groups, int n);
-  void allocate_memory();
-  void copy_mass(const GPU_Vector<double>& mass);
   void
   normalize_vac(std::vector<double>& vacx, std::vector<double>& vacy, std::vector<double>& vacz);
   void output_vac(
