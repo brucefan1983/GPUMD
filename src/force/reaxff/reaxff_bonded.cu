@@ -706,36 +706,35 @@ __global__ void gpu_hydrogen_bonds(
 } // namespace
 
 template <typename real>
-void ReaxFFEngine<real>::compute_bonded_terms(
-  Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position)
+void ReaxFFEngine<real>::compute_bonded_terms(const Force_Domain& domain)
 {
   const int N = num_atoms_;
   const int grid = (N + BONDED_BLOCK_SIZE - 1) / BONDED_BLOCK_SIZE;
 
-  gpu_bond_energy<real><<<grid, BONDED_BLOCK_SIZE>>>(
+  gpu_bond_energy<real><<<grid, BONDED_BLOCK_SIZE, 0, domain.stream>>>(
     d_params_,
     N,
-    type.data(),
+    domain.type,
     bond_num_.data(),
     bond_list_.data(),
     atom_state_.data(),
     pe_tmp_.data());
   GPU_CHECK_KERNEL
 
-  gpu_lp_over_under<real><<<grid, BONDED_BLOCK_SIZE>>>(
+  gpu_lp_over_under<real><<<grid, BONDED_BLOCK_SIZE, 0, domain.stream>>>(
     d_params_,
     N,
-    type.data(),
+    domain.type,
     bond_num_.data(),
     bond_list_.data(),
     atom_state_.data(),
     pe_tmp_.data());
   GPU_CHECK_KERNEL
 
-  gpu_valence_angles<real><<<grid, BONDED_BLOCK_SIZE>>>(
+  gpu_valence_angles<real><<<grid, BONDED_BLOCK_SIZE, 0, domain.stream>>>(
     d_params_,
     N,
-    type.data(),
+    domain.type,
     bond_num_.data(),
     bond_list_.data(),
     atom_state_.data(),
@@ -747,10 +746,10 @@ void ReaxFFEngine<real>::compute_bonded_terms(
   GPU_CHECK_KERNEL
 
   if (has_torsions_) {
-    gpu_torsion_angles<real><<<grid, BONDED_BLOCK_SIZE>>>(
+    gpu_torsion_angles<real><<<grid, BONDED_BLOCK_SIZE, 0, domain.stream>>>(
       d_params_,
       N,
-      type.data(),
+      domain.type,
       bond_num_.data(),
       bond_list_.data(),
       atom_state_.data(),
@@ -763,14 +762,14 @@ void ReaxFFEngine<real>::compute_bonded_terms(
   }
 
   if (has_hbonds_) {
-    gpu_hydrogen_bonds<real><<<grid, BONDED_BLOCK_SIZE>>>(
+    gpu_hydrogen_bonds<real><<<grid, BONDED_BLOCK_SIZE, 0, domain.stream>>>(
       d_params_,
       N,
-      box,
-      type.data(),
-      position.data(),
-      position.data() + N,
-      position.data() + 2 * N,
+      domain.box,
+      domain.type,
+      domain.position,
+      domain.position + domain.position_stride,
+      domain.position + 2 * domain.position_stride,
       bond_num_.data(),
       bond_list_.data(),
       hbond_num_.data(),
@@ -784,9 +783,7 @@ void ReaxFFEngine<real>::compute_bonded_terms(
   }
 }
 
-template void
-ReaxFFEngine<float>::compute_bonded_terms(Box&, const GPU_Vector<int>&, const GPU_Vector<double>&);
-template void
-ReaxFFEngine<double>::compute_bonded_terms(Box&, const GPU_Vector<int>&, const GPU_Vector<double>&);
+template void ReaxFFEngine<float>::compute_bonded_terms(const Force_Domain&);
+template void ReaxFFEngine<double>::compute_bonded_terms(const Force_Domain&);
 
 } // namespace reaxff

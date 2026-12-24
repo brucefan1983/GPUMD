@@ -44,6 +44,7 @@ public:
   ~ReaxFFEngine() = default;
 
   void compute(const Force_Input& input);
+  void reset_state() { qeq_hist_count_ = 0; }
 
   GPU_Vector<float>& get_charge_reference() { return charge_float_; }
 
@@ -88,8 +89,7 @@ private:
   GPU_Vector<real> qeq_H_diag_inv_;
   GPU_Vector<real> qeq_s_;
   GPU_Vector<real> qeq_t_;
-  GPU_Vector<real> qeq_s_hist_;
-  GPU_Vector<real> qeq_t_hist_;
+  GPU_Vector<real> qeq_history_;
   GPU_Vector<real> qeq_r_s_;
   GPU_Vector<real> qeq_r_t_;
   GPU_Vector<real> qeq_d_s_;
@@ -102,33 +102,15 @@ private:
   int qeq_hist_count_ = 0;
 
   void upload_parameters();
-  void allocate_buffers(int num_atoms);
-
-  void solve_qeq(
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    const Candidate_List& candidates);
-
-  void compute_bond_orders(
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    const Candidate_List& candidates);
-
-  void
-  compute_bonded_terms(Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position);
-
-  void compute_bond_order_forces();
-
-  void compute_nonbonded_and_flush(
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    const Candidate_List& candidates,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
+  void initialize_buffers(int num_atoms, gpuStream_t stream);
+  void clear_properties(gpuStream_t stream);
+  void solve_qeq(const Force_Domain& domain, const Candidate_List& candidates);
+  void compute_bond_orders(const Force_Domain& domain, const Candidate_List& candidates);
+  void correct_bond_orders(const Force_Domain& domain);
+  void compute_bonded_terms(const Force_Domain& domain);
+  void compute_bond_order_forces(const Force_Domain& domain);
+  void compute_bond_forces(const Force_Domain& domain);
+  void compute_nonbonded_and_flush(const Force_Domain& domain, const Candidate_List& candidates);
 };
 
 } // namespace reaxff

@@ -271,6 +271,13 @@ inline ForceFieldTyped<real> convert_force_field(const ForceFieldHost& src)
   return dst;
 }
 
+bool parse_wrapper(
+  FILE* fid,
+  int num_types,
+  const std::string& wrapper_dir,
+  ForceFieldHost& ff,
+  std::string& error_msg);
+
 bool parse_wrapper_and_ffield(
   FILE* fid,
   int num_types,

@@ -25,23 +25,46 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
 #include <cmath>
-#include <cstring>
+#include <fstream>
 #include <limits>
 #include <vector>
 
 template <typename T>
 static void upload_fcp_data(const std::vector<T>& cpu_data, GPU_Vector<T>& gpu_data)
 {
-  gpu_data.resize(cpu_data.size());
+  if (gpu_data.size() != cpu_data.size())
+    gpu_data.resize_reuse(cpu_data.size());
   gpu_data.copy_from_host(cpu_data.data());
+}
+
+std::vector<std::string> fcp_parameter_files(const char* filename)
+{
+  std::ifstream input(filename);
+  int order, heat_order;
+  std::string header, path;
+  if (!std::getline(input, header) || !(input >> order >> heat_order >> path))
+    PRINT_INPUT_ERROR("Reading error for force constant potential.");
+  std::vector<std::string> files{path + "/r0.in"};
+  for (int n = 2; n <= std::min(6, std::max(2, order)); ++n) {
+    files.push_back(path + "/fcs_order" + std::to_string(n) + ".in");
+    files.push_back(path + "/clusters_order" + std::to_string(n) + ".in");
+  }
+  return files;
+}
+
+static FILE* open_fcp_file(const std::string& path)
+{
+  FILE* fid = my_fopen(path.c_str(), "r");
+  printf("    Reading data from %s\n", path.c_str());
+  return fid;
 }
 
 FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box)
 {
   printf("Use the %d-element force constant potential with element(s):", num_types);
   for (int n = 0; n < num_types; ++n) {
-    char atom_symbol[10];
-    int count = fscanf(fid, "%s", atom_symbol);
+    char atom_symbol[100];
+    int count = fscanf(fid, "%99s", atom_symbol);
     PRINT_SCANF_ERROR(count, 1, "Reading error for FCP potential.");
     printf(" %s", atom_symbol);
   }
@@ -59,9 +82,11 @@ FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box)
   }
 
   // get the path of the files related to the force constants
-  count = fscanf(fid, "%s", file_path_);
+  char path[4096];
+  count = fscanf(fid, "%4095s", path);
   PRINT_SCANF_ERROR(count, 1, "Reading error for force constant potential.");
-  printf("    Use the force constant data in %s.\n", file_path_);
+  file_path_ = path;
+  printf("    Use the force constant data in %s.\n", file_path_.c_str());
 
   if (N <= 0 || N > std::numeric_limits<int>::max() / 13) {
     PRINT_INPUT_ERROR("Too many atoms for the FCP array indices.");
@@ -91,10 +116,7 @@ FCP::~FCP() = default;
 
 void FCP::read_r0(const int N, std::vector<float>& r0)
 {
-  char file[200];
-  strcpy(file, file_path_);
-  strcat(file, "/r0.in");
-  FILE* fid = my_fopen(file, "r");
+  FILE* fid = my_fopen((file_path_ + "/r0.in").c_str(), "r");
 
   for (int n = 0; n < N; n++) {
     int count = fscanf(fid, "%f%f%f", &r0[n], &r0[n + N], &r0[n + N * 2]);
@@ -107,12 +129,7 @@ void FCP::read_r0(const int N, std::vector<float>& r0)
 void FCP::read_fc2(const int N, const Box& box, const std::vector<float>& r0)
 {
   // reading fcs_order2.in
-  char file_fc[200];
-  strcpy(file_fc, file_path_);
-  strcat(file_fc, "/fcs_order2.in");
-  FILE* fid_fc = my_fopen(file_fc, "r");
-
-  printf("    Reading data from %s\n", file_fc);
+  FILE* fid_fc = open_fcp_file(file_path_ + "/fcs_order2.in");
 
   int num_fcs = 0;
   int count = fscanf(fid_fc, "%d", &num_fcs);
@@ -138,12 +155,7 @@ void FCP::read_fc2(const int N, const Box& box, const std::vector<float>& r0)
   }
 
   // reading clusters_order2.in
-  char file_cluster[200];
-  strcpy(file_cluster, file_path_);
-  strcat(file_cluster, "/clusters_order2.in");
-  FILE* fid_cluster = my_fopen(file_cluster, "r");
-
-  printf("    Reading data from %s\n", file_cluster);
+  FILE* fid_cluster = open_fcp_file(file_path_ + "/clusters_order2.in");
 
   int num_clusters;
   count = fscanf(fid_cluster, "%d", &num_clusters);
@@ -202,12 +214,7 @@ void FCP::read_fc2(const int N, const Box& box, const std::vector<float>& r0)
 void FCP::read_fc3(const int N, const Box& box, const std::vector<float>& r0)
 {
   // reading fcs_order3.in
-  char file_fc[200];
-  strcpy(file_fc, file_path_);
-  strcat(file_fc, "/fcs_order3.in");
-  FILE* fid_fc = my_fopen(file_fc, "r");
-
-  printf("    Reading data from %s\n", file_fc);
+  FILE* fid_fc = open_fcp_file(file_path_ + "/fcs_order3.in");
 
   int num_fcs = 0;
   int count = fscanf(fid_fc, "%d", &num_fcs);
@@ -234,12 +241,7 @@ void FCP::read_fc3(const int N, const Box& box, const std::vector<float>& r0)
   }
 
   // reading clusters_order3.in
-  char file_cluster[200];
-  strcpy(file_cluster, file_path_);
-  strcat(file_cluster, "/clusters_order3.in");
-  FILE* fid_cluster = my_fopen(file_cluster, "r");
-
-  printf("    Reading data from %s\n", file_cluster);
+  FILE* fid_cluster = open_fcp_file(file_path_ + "/clusters_order3.in");
 
   int num_clusters;
   count = fscanf(fid_cluster, "%d", &num_clusters);
@@ -303,12 +305,7 @@ void FCP::read_fc3(const int N, const Box& box, const std::vector<float>& r0)
 void FCP::read_fc4(const int N)
 {
   // reading fcs_order4.in
-  char file_fc[200];
-  strcpy(file_fc, file_path_);
-  strcat(file_fc, "/fcs_order4.in");
-  FILE* fid_fc = my_fopen(file_fc, "r");
-
-  printf("    Reading data from %s\n", file_fc);
+  FILE* fid_fc = open_fcp_file(file_path_ + "/fcs_order4.in");
 
   int num_fcs = 0;
   int count = fscanf(fid_fc, "%d", &num_fcs);
@@ -336,12 +333,7 @@ void FCP::read_fc4(const int N)
   }
 
   // reading clusters_order4.in
-  char file_cluster[200];
-  strcpy(file_cluster, file_path_);
-  strcat(file_cluster, "/clusters_order4.in");
-  FILE* fid_cluster = my_fopen(file_cluster, "r");
-
-  printf("    Reading data from %s\n", file_cluster);
+  FILE* fid_cluster = open_fcp_file(file_path_ + "/clusters_order4.in");
 
   int num_clusters;
   count = fscanf(fid_cluster, "%d", &num_clusters);
@@ -431,12 +423,7 @@ void FCP::read_fc4(const int N)
 void FCP::read_fc5(const int N)
 {
   // reading fcs_order5.in
-  char file_fc[200];
-  strcpy(file_fc, file_path_);
-  strcat(file_fc, "/fcs_order5.in");
-  FILE* fid_fc = my_fopen(file_fc, "r");
-
-  printf("    Reading data from %s\n", file_fc);
+  FILE* fid_fc = open_fcp_file(file_path_ + "/fcs_order5.in");
 
   int num_fcs = 0;
   int count = fscanf(fid_fc, "%d", &num_fcs);
@@ -465,12 +452,7 @@ void FCP::read_fc5(const int N)
   }
 
   // reading clusters_order5.in
-  char file_cluster[200];
-  strcpy(file_cluster, file_path_);
-  strcat(file_cluster, "/clusters_order5.in");
-  FILE* fid_cluster = my_fopen(file_cluster, "r");
-
-  printf("    Reading data from %s\n", file_cluster);
+  FILE* fid_cluster = open_fcp_file(file_path_ + "/clusters_order5.in");
 
   int num_clusters;
   count = fscanf(fid_cluster, "%d", &num_clusters);
@@ -593,12 +575,7 @@ void FCP::read_fc5(const int N)
 void FCP::read_fc6(const int N)
 {
   // reading fcs_order6.in
-  char file_fc[200];
-  strcpy(file_fc, file_path_);
-  strcat(file_fc, "/fcs_order6.in");
-  FILE* fid_fc = my_fopen(file_fc, "r");
-
-  printf("    Reading data from %s\n", file_fc);
+  FILE* fid_fc = open_fcp_file(file_path_ + "/fcs_order6.in");
 
   int num_fcs = 0;
   int count = fscanf(fid_fc, "%d", &num_fcs);
@@ -629,12 +606,7 @@ void FCP::read_fc6(const int N)
   }
 
   // reading clusters_order6.in
-  char file_cluster[200];
-  strcpy(file_cluster, file_path_);
-  strcat(file_cluster, "/clusters_order6.in");
-  FILE* fid_cluster = my_fopen(file_cluster, "r");
-
-  printf("    Reading data from %s\n", file_cluster);
+  FILE* fid_cluster = open_fcp_file(file_path_ + "/clusters_order6.in");
 
   int num_clusters;
   count = fscanf(fid_cluster, "%d", &num_clusters);
@@ -1166,14 +1138,13 @@ static __global__ void gpu_sum_force(int N, double* g_fx, double* g_fy, double* 
 }
 
 // correct the total force
-static __global__ void
-gpu_correct_force(int N, double one_over_N, double* g_fx, double* g_fy, double* g_fz, double* g_f)
+static __global__ void gpu_correct_force(int N, double one_over_N, double* force, const double* sum)
 {
   int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < N) {
-    g_fx[i] -= g_f[0] * one_over_N;
-    g_fy[i] -= g_f[1] * one_over_N;
-    g_fz[i] -= g_f[2] * one_over_N;
+    force[i] -= sum[0] * one_over_N;
+    force[i + N] -= sum[1] * one_over_N;
+    force[i + 2 * N] -= sum[2] * one_over_N;
   }
 }
 
@@ -1308,10 +1279,10 @@ void FCP::compute_raw(FCP_Data& data, const Force_Domain& domain)
 
 void FCP::compute(const Force_Input& input)
 {
-  const int n = input.number_of_atoms;
-  double* force = input.force.data();
-  compute_raw(fcp_data_, input.domain());
-  gpu_correct_force<<<(n - 1) / 128 + 1, 128>>>(
-    n, 1.0 / n, force, force + n, force + 2 * n, fcp_data_.total_force.data());
+  const auto domain = input.domain();
+  const int n = domain.num_owned;
+  compute_raw(fcp_data_, domain);
+  gpu_correct_force<<<(n - 1) / 128 + 1, 128, 0, domain.stream>>>(
+    n, 1.0 / n, domain.force, fcp_data_.total_force.data());
   GPU_CHECK_KERNEL
 }

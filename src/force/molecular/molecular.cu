@@ -34,7 +34,8 @@ Major contributors:
 template <typename T>
 static void copy_to_gpu(const std::vector<T>& source, GPU_Vector<T>& target)
 {
-  target.resize(source.size());
+  if (target.size() != source.size())
+    target.resize_reuse(source.size());
   target.copy_from_host(source.data());
 }
 
@@ -302,6 +303,7 @@ __device__ void add_coulomb(
 __global__ void find_force(
   const Box box,
   const size_t N,
+  const size_t owned,
   const int nx,
   const int ny,
   const int nz,
@@ -326,7 +328,7 @@ __global__ void find_force(
   double* virial)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N) {
+  if (i >= owned) {
     return;
   }
 
@@ -397,12 +399,13 @@ __global__ void find_force(
     }
   }
 
-  sum.write(i, N, potential, force, virial);
+  sum.write(i, owned, potential, force, virial);
 }
 
 __global__ void find_bond_force(
   const Box box,
   const size_t N,
+  const size_t owned,
   const int* offsets,
   const int* partners,
   const int* types,
@@ -414,7 +417,7 @@ __global__ void find_bond_force(
   double* virial)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N || offsets[i] == offsets[i + 1]) {
+  if (i >= owned || offsets[i] == offsets[i + 1]) {
     return;
   }
   const double xi = position[i], yi = position[i + N], zi = position[i + 2 * N];
@@ -433,7 +436,7 @@ __global__ void find_bond_force(
       sum.add_force(dx, dy, dz, derivative / r);
     }
   }
-  sum.write(i, N, potential, force, virial);
+  sum.write(i, owned, potential, force, virial);
 }
 
 template <typename T>
@@ -530,6 +533,7 @@ __device__ void write_many_body(
 __global__ void find_angle_force(
   const Box box,
   const size_t N,
+  const size_t owned,
   const MolecularAngle* angles,
   const int* offsets,
   const int* indices,
@@ -542,7 +546,7 @@ __global__ void find_angle_force(
   double* virial)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N || offsets[i] == offsets[i + 1]) {
+  if (i >= owned || offsets[i] == offsets[i + 1]) {
     return;
   }
   float energy = 0.0f, force_sum[3] = {}, w[3][3] = {};
@@ -601,7 +605,7 @@ __global__ void find_angle_force(
       }
     }
   }
-  write_many_body(i, N, energy, force_sum, w, potential, force, virial);
+  write_many_body(i, owned, energy, force_sum, w, potential, force, virial);
 }
 
 __device__ void half_phase_sincos(float arg, float& sine, float& cosine)
@@ -791,6 +795,7 @@ template <typename Parameter>
 __global__ void find_dihedral_force(
   const Box box,
   const size_t N,
+  const size_t owned,
   const MolecularDihedral* terms,
   const Parameter* types,
   const int* offsets,
@@ -801,7 +806,7 @@ __global__ void find_dihedral_force(
   double* virial)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N || offsets[i] == offsets[i + 1]) {
+  if (i >= owned || offsets[i] == offsets[i + 1]) {
     return;
   }
   float energy = 0.0f, force_sum[3] = {}, w[3][3] = {};
@@ -817,7 +822,7 @@ __global__ void find_dihedral_force(
       add_dihedral(box, N, position, term, type, role, 0.0, energy, force_sum, w);
     }
   }
-  write_many_body(i, N, energy, force_sum, w, potential, force, virial);
+  write_many_body(i, owned, energy, force_sum, w, potential, force, virial);
 }
 
 int get_cell_stencil(const Box& box, const double cutoff, const int num_atoms, int bins[3])
@@ -896,10 +901,11 @@ void Molecular::Workspace::compute_pairs(const Force_Domain& domain, double rc, 
     nullptr,
     domain.stream);
   const int block_size = 128;
-  const int grid_size = (N - 1) / block_size + 1;
+  const int grid_size = (domain.num_owned - 1) / block_size + 1;
   find_force<<<grid_size, block_size, 0, domain.stream>>>(
     grid,
-    N,
+    domain.position_stride,
+    domain.num_owned,
     bins[0],
     bins[1],
     bins[2],
@@ -912,11 +918,11 @@ void Molecular::Workspace::compute_pairs(const Force_Domain& domain, double rc, 
     types_.data(),
     c6_.data(),
     c12_.data(),
-    offsets_.size() ? offsets_.data() : nullptr,
-    partners_.size() ? partners_.data() : nullptr,
-    lj_weights_.size() ? lj_weights_.data() : nullptr,
-    charges_.size() ? charges_.data() : nullptr,
-    coulomb_weights_.size() ? coulomb_weights_.data() : nullptr,
+    offsets_.data(),
+    partners_.data(),
+    lj_weights_.data(),
+    charges_.data(),
+    coulomb_weights_.data(),
     alpha,
     domain.position,
     domain.potential,
@@ -927,14 +933,14 @@ void Molecular::Workspace::compute_pairs(const Force_Domain& domain, double rc, 
 
 void Molecular::Workspace::compute_bonded(const Force_Domain& domain)
 {
-  const int N = domain.num_local;
   const Box& box = domain.box;
   const int block_size = 128;
-  const int grid_size = (N - 1) / block_size + 1;
+  const int grid_size = (domain.num_owned - 1) / block_size + 1;
   if (bond_partners_.size() > 0) {
     find_bond_force<<<grid_size, block_size, 0, domain.stream>>>(
       box,
-      N,
+      domain.position_stride,
+      domain.num_owned,
       bond_offsets_.data(),
       bond_partners_.data(),
       bond_types_.data(),
@@ -949,7 +955,8 @@ void Molecular::Workspace::compute_bonded(const Force_Domain& domain)
   if (angles_.size() > 0) {
     find_angle_force<<<grid_size, block_size, 0, domain.stream>>>(
       box,
-      N,
+      domain.position_stride,
+      domain.num_owned,
       angles_.data(),
       angle_offsets_.data(),
       angle_indices_.data(),
@@ -965,7 +972,8 @@ void Molecular::Workspace::compute_bonded(const Force_Domain& domain)
   if (dihedrals_.size() > 0) {
     find_dihedral_force<<<grid_size, block_size, 0, domain.stream>>>(
       box,
-      N,
+      domain.position_stride,
+      domain.num_owned,
       dihedrals_.data(),
       dihedral_types_.data(),
       dihedral_offsets_.data(),
@@ -979,7 +987,8 @@ void Molecular::Workspace::compute_bonded(const Force_Domain& domain)
   if (impropers_.size() > 0) {
     find_dihedral_force<<<grid_size, block_size, 0, domain.stream>>>(
       box,
-      N,
+      domain.position_stride,
+      domain.num_owned,
       impropers_.data(),
       improper_types_.data(),
       improper_offsets_.data(),
