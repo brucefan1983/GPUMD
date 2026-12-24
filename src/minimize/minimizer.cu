@@ -22,7 +22,7 @@ Major contributors:
 
 #include "force/force.cuh"
 #include "minimizer.cuh"
-#include "multigpu/local_atoms.cuh"
+#include "model/local_atoms.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
 #include <cmath>
@@ -86,11 +86,11 @@ void Minimizer::combine(
       totals_[0].copy_to_host(result, width);
     return;
   }
-  for (auto local : local_atoms(multi_, atom, stream)) {
-    if (!local.atom.number_of_atoms)
+  for (auto local_atoms : make_atom_range(multi_, atom, stream)) {
+    if (!local_atoms.atom.number_of_atoms)
       continue;
-    CHECK(gpuStreamSynchronize(local.stream));
-    const double* values = partial_.data() + local.index * totals_[local.index].size();
+    CHECK(gpuStreamSynchronize(local_atoms.stream));
+    const double* values = partial_.data() + local_atoms.index * totals_[local_atoms.index].size();
     for (int i = 0; i < width; ++i) {
       const bool maximum = std::find(maxima.begin(), maxima.end(), i) != maxima.end();
       result[i] = maximum ? std::max(result[i], values[i]) : result[i] + values[i];
@@ -101,18 +101,18 @@ void Minimizer::combine(
 Minimizer::Properties Minimizer::measure(Atom& atom, bool cell, gpuStream_t stream)
 {
   const int width = cell ? width_max : 2;
-  for (auto local : local_atoms(multi_, atom, stream)) {
-    const auto& a = local.atom;
-    if (!a.number_of_atoms)
+  for (auto local_atoms : make_atom_range(multi_, atom, stream)) {
+    const auto& atom_data = local_atoms.atom;
+    if (!atom_data.number_of_atoms)
       continue;
-    reduce_properties<<<width, 1024, 0, local.stream>>>(
-      a.number_of_atoms,
-      a.force_per_atom.data(),
-      a.potential_per_atom.data(),
-      a.virial_per_atom.data(),
-      totals_[local.index].data());
+    reduce_properties<<<width, 1024, 0, local_atoms.stream>>>(
+      atom_data.number_of_atoms,
+      atom_data.force_per_atom.data(),
+      atom_data.potential_per_atom.data(),
+      atom_data.virial_per_atom.data(),
+      totals_[local_atoms.index].data());
     GPU_CHECK_KERNEL
-    collect(local.index, width, local.stream);
+    collect(local_atoms.index, width, local_atoms.stream);
   }
   double result[width_max];
   combine(atom, width, result, stream, {0});

@@ -478,49 +478,6 @@ raise SystemExit(1)
                 0, 2e-7, self.recorder,
             )
 
-    def test_pppm_tensor_bounds_are_field_specific(self):
-        case_id = "qnep_pppm_future_bec"
-        case, = runner.select_cases(runner.read_manifest_data(), "full", [case_id])
-        xyz = ('1\nTime=1 energy=2 virial="0 0 0 0 0 0 0 0 0" stress="0 0 0 0 0 0 0 0 0" '
-               'Properties=species:S:1:pos:R:3:bec:R:9:virial:R:9\nBa' + ' 0' * 21 + '\n')
-        thermo = ("# num_atoms 1\n# columns T KE PE sxx syy szz syz sxz sxy ax ay az bx by bz cx cy cz\n"
-                  + " 0" * 18 + "\n")
-        outputs = {"bec.xyz": (xyz * 2).encode(), "thermo.out": (thermo * 2).encode()}
-        runs = self.make_case(case_id, outputs)["runs"]
-        stream = self.invocation_root / "empty.out"
-        stream.touch()
-        for run in runs.values():
-            run.update(returncode=0, generated_files=list(outputs), stdout_path=stream, stderr_path=stream)
-        candidate = Path(runs["candidate"]["workdir"])
-        for name, text, field, field_limit, exceptions in (
-            ("bec.xyz", xyz, "virial_atol", 1e-4, range(4, 13)),
-            ("thermo.out", thermo, "pressure_atol", 1.2e-6, range(5, 11)),
-        ):
-            rule = case["comparisons"][name]
-            self.assertEqual(rule[field], field_limit)
-            count = len(runner.NUMBER_RE.findall(text))
-            expected = {i + offset: field_limit for offset in (0, count) for i in exceptions}
-            self.assertEqual(runner.tensor_field_bounds(text * 2, rule), expected)
-            with self.assertRaises(runner.ConfigurationError):
-                runner.validate_comparisons({name: rule}, {name}, "other")
-            for column, shift, accepted in (
-                (exceptions[0], field_limit * 0.6, True),
-                (exceptions[-1], field_limit * 1.1, False),
-                (exceptions[0] - 1, field_limit * 0.6, False),
-                (exceptions[-1] + 1, field_limit * 0.6, False),
-                (count, field_limit * 0.6, False),
-            ):
-                match = list(runner.NUMBER_RE.finditer(text))[column - 1]
-                updated = text[:match.start()] + str(float(match[0]) + shift) + text[match.end():]
-                (candidate / name).write_text(text + updated)
-                if accepted:
-                    result = runner.compare_run_pair(runs["baseline"], runs["candidate"], case, self.recorder)
-                    self.assertEqual(result[name][field], field_limit)
-                else:
-                    with self.assertRaisesRegex(runner.ComparisonError, "numeric field"):
-                        runner.compare_run_pair(runs["baseline"], runs["candidate"], case, self.recorder)
-            (candidate / name).write_text(text * 2)
-
     def make_pppm_case(self, case_id):
         executable, case, manifest = self.minimal_run_case(
             case_id,

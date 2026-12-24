@@ -115,7 +115,7 @@ void DOS::pre_run(
   dosy_.assign(num_groups_ * num_dos_points_, 0.0);
   dosz_.assign(num_groups_ * num_dos_points_, 0.0);
   history_.initialize(
-    locals(atom), num_correlation_steps_, group, grouping_method_, group_id_, true);
+    get_local_atoms(atom), num_correlation_steps_, group, grouping_method_, group_id_, true);
 }
 
 void DOS::end_of_step(

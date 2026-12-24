@@ -183,11 +183,11 @@ void RDF::end_of_step(
   for (int t = 0; t < rdf_para_.num_types; ++t) {
     rdf_para_.density_type[t] = rdf_para_.num_atoms[t] / rdf_para_.volume;
   }
-  for (auto local : locals(atom)) {
-    if (!local.atom.number_of_atoms)
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
       continue;
     auto data = sample_->structure_data(
-      atom, box, local.index, Structure_Data::Histogram, is_pimd(integrate.get_type()));
+      atom, box, local_atoms.index, Structure_Data::Histogram, is_pimd(integrate.get_type()));
     auto& histogram = data.histogram(rdf_g_, counts_.size());
     find_rdf(
       box,

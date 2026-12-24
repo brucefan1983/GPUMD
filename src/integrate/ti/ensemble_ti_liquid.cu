@@ -937,7 +937,7 @@ void Ensemble_TI_Liquid::init(const int number_of_steps, const Atom& atom)
   int N = atom.number_of_atoms;
 
   local_states_.initialize(multigpu_, N, rand());
-  local_UF_.resize(partition_count());
+  local_UF_.resize(local_count());
   if (!multigpu_) {
     local_UF_[0].resize(N + 3, 0.0);
   }
@@ -1068,20 +1068,20 @@ void Ensemble_TI_Liquid::add_UF_force(Box box, Atom& atom, Force& engine, bool n
 {
   if (box.is_small_box(neighbor_cutoff()))
     PRINT_INPUT_ERROR("ti_liquid requires each periodic box thickness to be greater than 8 sigma.");
-  for (auto local : atom_range(atom)) {
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
-    const auto stream = local.stream;
-    const auto data = engine.neighbors(local.index, local.atom);
+    const auto stream = local_atoms.stream;
+    const auto data = engine.neighbors(local_atoms.index, local_atoms.atom);
     const size_t stride = data.position.size() / 3;
-    auto& values = local_UF_[local.index];
+    auto& values = local_UF_[local_atoms.index];
     if (values.size() < size_t(n) + 3)
       values.resize_reuse(size_t(n) + 3);
     if (multigpu_)
       CHECK(gpuMemsetAsync(values.data(), 0, 3 * sizeof(double), stream));
     const auto* x = data.position.data();
-    auto* force = local.atom.force_per_atom.data();
+    auto* force = local_atoms.atom.force_per_atom.data();
     calc_UF_force<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
       n,
       data.list,

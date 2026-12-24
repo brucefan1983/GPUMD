@@ -2,7 +2,7 @@
 #include "force/nep/nep.cuh"
 #include "force/nep_spin/runtime.cuh"
 #include "force/single_potential.cuh"
-#include "multigpu/local_atoms.cuh"
+#include "model/local_atoms.cuh"
 #include "multigpu/multigpu.cuh"
 #include "utilities/error.cuh"
 
@@ -29,7 +29,7 @@ double NEP::partition_cutoff() const { return has_dftd3_ ? dftd3_.partition_cuto
 
 void NEP::compute_partitions(const Force_Batch& batch)
 {
-  for (auto part : local_atoms(&batch.devices)) {
+  for (auto part : make_atom_range(&batch.devices)) {
     if (!part.atom.number_of_atoms)
       continue;
     const int p = part.index;
@@ -67,8 +67,7 @@ void MultiGPU::Partition::update_labels(const std::vector<Group>& global)
 
 void Force::initialize_partitions(const Box& box, double requested)
 {
-  request_ = {requested, {}};
-  fallback_.reset();
+  request_neighbors(requested);
   if (!multigpu_)
     return;
   if (potentials_.empty())
@@ -91,7 +90,7 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
   auto& multigpu = *multigpu_;
   multigpu.check_box(box);
 
-  for (auto local : local_atoms(multigpu_)) {
+  for (auto local : make_atom_range(multigpu_)) {
     auto& atom = local.atom;
     if (atom.number_of_atoms)
       apply_pbc(
@@ -147,7 +146,7 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
         {multigpu, box, static_cast<float>(temperature_), i == 0, rebuilt, use_neighbors});
   }
   if (potential_mode_ == PotentialMode::Average) {
-    for (auto local : local_atoms(multigpu_)) {
+    for (auto local : make_atom_range(multigpu_)) {
       auto& atom = local.atom;
       if (atom.number_of_atoms)
         average_properties(

@@ -2712,15 +2712,13 @@
           "mode": "numeric",
           "rtol": 0,
           "atol": 1e-05,
-          "virial_atol": 0.0001,
-          "reason": "Same-mesh drift reached 6.07e-6 for BEC and 3.70e-5 eV for the total virial in the XYZ header."
+          "reason": "Same-mesh qNEP/PPPM BEC comparison: repeated regression observed 6.07e-6 absolute atomicAdd drift."
         },
         "thermo.out": {
           "mode": "numeric",
           "rtol": 0,
           "atol": 2e-07,
-          "pressure_atol": 1.2e-06,
-          "reason": "The pressure bound accounts for same-executable PPPM virial drift at this fixed volume."
+          "reason": "Allow for nondeterministic roundoff from single-precision PPPM mesh atomic additions."
         },
         "dpdt.out": {
           "mode": "numeric",

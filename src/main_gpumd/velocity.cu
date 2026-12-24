@@ -27,7 +27,7 @@ Major contributors:
 
 #include "model/atom.cuh"
 #include "model/group.cuh"
-#include "multigpu/local_atoms.cuh"
+#include "model/local_atoms.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/gpu_vector.cuh"
@@ -547,7 +547,7 @@ void Velocity::correct_velocity(
   const int method = velocity_correction_group_method;
   const int num_groups = method < 0 ? 1 : group[method].number;
   MultiGPU* multi = multigpu.distributed() ? &multigpu : nullptr;
-  auto atoms = local_atoms(multi, atom);
+  auto atoms = make_atom_range(multi, atom);
   correction_sums_.resize(atoms.size());
   correction_parameters_.resize(atoms.size());
   constexpr int batch_size = 32;

@@ -49,7 +49,7 @@ static __global__ void add_random_force(
 void Add_Random_Force::apply_random_force(Atom& atom)
 {
   curand_states_.update();
-  for (auto view : locals(atom)) {
+  for (auto view : get_local_atoms(atom)) {
     const int p = view.index;
     const int n = view.atom.number_of_atoms;
     if (!n)
@@ -62,7 +62,7 @@ void Add_Random_Force::apply_random_force(Atom& atom)
     sum_components(n, 3, f, sums_[p].data(), 1, stream);
   }
   share_force_sum(sums_);
-  for (auto view : locals(atom)) {
+  for (auto view : get_local_atoms(atom)) {
     const int p = view.index;
     const int n = view.atom.number_of_atoms;
     if (!n)
@@ -76,10 +76,10 @@ void Add_Random_Force::apply_random_force(Atom& atom)
 void Add_Random_Force::setup_force(
   const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
-  curand_states_.initialize(locals(atom), seed_);
+  curand_states_.initialize(get_local_atoms(atom), seed_);
   sums_.resize(local_count());
-  for (auto local : locals(atom))
-    sums_[local.index].resize(3);
+  for (auto local_atoms : get_local_atoms(atom))
+    sums_[local_atoms.index].resize(3);
   apply_random_force(atom);
 }
 
@@ -91,6 +91,7 @@ void Add_Random_Force::post_force(
 
 Add_Random_Force::Add_Random_Force(const std::vector<std::string>& tokens, int)
 {
+  apply_every_step();
   const int num_param = tokens.size();
   action_name = "add_random_force";
   printf("Add force.\n");

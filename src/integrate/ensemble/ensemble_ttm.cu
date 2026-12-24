@@ -730,16 +730,16 @@ void Ensemble_TTM::initialize_ttm_gpu_data(Local_Atom_Range atoms)
   work_.resize(atoms.size());
   power_.resize(atoms.size());
   net_energy_.resize(ngrid_total_);
-  for (auto local : atoms) {
-    const int p = local.index;
+  for (auto local_atoms : atoms) {
+    const int p = local_atoms.index;
     auto& work = work_[p];
     work.temperature.resize(ngrid_total_);
     work.active.resize(ngrid_total_);
     work.gamma_p.resize(ngrid_total_);
     power_[p].resize(ngrid_total_);
-    work.temperature.copy_from_host_async(T_electron_.data(), local.stream);
-    work.active.copy_from_host_async(electron_cell_active_.data(), local.stream);
-    work.gamma_p.copy_from_host_async(electron_gamma_p_nat_.data(), local.stream);
+    work.temperature.copy_from_host_async(T_electron_.data(), local_atoms.stream);
+    work.active.copy_from_host_async(electron_cell_active_.data(), local_atoms.stream);
+    work.gamma_p.copy_from_host_async(electron_gamma_p_nat_.data(), local_atoms.stream);
   }
   open_electron_temperature_file();
   write_electron_temperature_snapshot(0);
@@ -889,9 +889,9 @@ void Ensemble_TTM::initialize_run(
 
   const auto& metal = group[parameters_.grouping_method];
   local_states_.initialize_group(
-    atom_range(atom), metal, parameters_.group_id, parameters_.grouping_method);
+    get_local_atoms(atom), metal, parameters_.group_id, parameters_.grouping_method);
   initialize_ttm_common(type, parameters_, box);
-  initialize_ttm_gpu_data(atom_range(atom));
+  initialize_ttm_gpu_data(get_local_atoms(atom));
 }
 
 Ensemble_TTM::~Ensemble_TTM(void) { close_electron_temperature_file(); }
@@ -901,19 +901,19 @@ void Ensemble_TTM::finalize_run(const Atom&, const Box&) { close_electron_temper
 void Ensemble_TTM::apply_ttm_force_half(
   double half_time_step, const std::vector<Group>& group, Atom& atom)
 {
-  for (auto local : atom_range(atom)) {
-    const int p = local.index;
-    const auto& g = local.group(group, parameters_.grouping_method);
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    const auto& g = local_atoms.group(group, parameters_.grouping_method);
     const int count = g.cpu_size[parameters_.group_id];
     if (!count)
       continue;
-    const int n = local.atom.number_of_atoms;
-    auto* v = local.atom.velocity_per_atom.data();
-    work_[p].ensure_capacity(count, local.stream);
-    gpu_apply_ttm_force_half<<<(count - 1) / 128 + 1, 128, 0, local.stream>>>(
+    const int n = local_atoms.atom.number_of_atoms;
+    auto* v = local_atoms.atom.velocity_per_atom.data();
+    work_[p].ensure_capacity(count, local_atoms.stream);
+    gpu_apply_ttm_force_half<<<(count - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
       count,
       g.ids(parameters_.group_id),
-      local.atom.mass.data(),
+      local_atoms.atom.mass.data(),
       work_[p].force.data(),
       half_time_step,
       v,
@@ -926,22 +926,22 @@ void Ensemble_TTM::apply_ttm_force_half(
 void Ensemble_TTM::update_ttm_force(double time_step, const std::vector<Group>& group, Atom& atom)
 {
   local_states_.update();
-  for (auto local : atom_range(atom)) {
-    const int p = local.index;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
     auto& work = work_[p];
-    power_[p].fill_async(0.0, local.stream);
-    const auto& g = local.group(group, parameters_.grouping_method);
+    power_[p].fill_async(0.0, local_atoms.stream);
+    const auto& g = local_atoms.group(group, parameters_.grouping_method);
     const int count = g.cpu_size[parameters_.group_id];
     if (!count)
       continue;
     const int* ids = g.ids(parameters_.group_id);
-    const int n = local.atom.number_of_atoms;
-    const auto* x = local.atom.position_per_atom.data();
-    auto* v = local.atom.velocity_per_atom.data();
+    const int n = local_atoms.atom.number_of_atoms;
+    const auto* x = local_atoms.atom.position_per_atom.data();
+    auto* v = local_atoms.atom.velocity_per_atom.data();
     auto* states = local_states_.data(p);
     const int blocks = (count - 1) / 128 + 1;
-    work.ensure_capacity(count, local.stream);
-    gpu_map_atoms_to_grid<<<blocks, 128, 0, local.stream>>>(
+    work.ensure_capacity(count, local_atoms.stream);
+    gpu_map_atoms_to_grid<<<blocks, 128, 0, local_atoms.stream>>>(
       count,
       ids,
       x,
@@ -955,7 +955,7 @@ void Ensemble_TTM::update_ttm_force(double time_step, const std::vector<Group>& 
       nz_,
       work.grid_index.data());
     GPU_CHECK_KERNEL
-    gpu_update_ttm_force<<<blocks, 128, 0, local.stream>>>(
+    gpu_update_ttm_force<<<blocks, 128, 0, local_atoms.stream>>>(
       states,
       count,
       ids,
@@ -976,16 +976,16 @@ void Ensemble_TTM::update_ttm_force(double time_step, const std::vector<Group>& 
 
 void Ensemble_TTM::accumulate_ttm_power(const std::vector<Group>& group, Atom& atom)
 {
-  for (auto local : atom_range(atom)) {
-    const int p = local.index;
-    const auto& g = local.group(group, parameters_.grouping_method);
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    const auto& g = local_atoms.group(group, parameters_.grouping_method);
     const int count = g.cpu_size[parameters_.group_id];
     if (!count)
       continue;
-    const int n = local.atom.number_of_atoms;
-    auto* v = local.atom.velocity_per_atom.data();
+    const int n = local_atoms.atom.number_of_atoms;
+    auto* v = local_atoms.atom.velocity_per_atom.data();
     auto& work = work_[p];
-    gpu_accumulate_ttm_power<<<(count - 1) / 128 + 1, 128, 0, local.stream>>>(
+    gpu_accumulate_ttm_power<<<(count - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
       count,
       g.ids(parameters_.group_id),
       work.active.data(),
@@ -1119,9 +1119,9 @@ void Ensemble_TTM::update_electron_temperature(double time_step, int step, Local
     }
   }
 
-  for (auto local : atoms) {
-    const int p = local.index;
-    work_[p].temperature.copy_from_host_async(T_electron_.data(), local.stream);
+  for (auto local_atoms : atoms) {
+    const int p = local_atoms.index;
+    work_[p].temperature.copy_from_host_async(T_electron_.data(), local_atoms.stream);
   }
   const int output_step = step + 1;
   if (output_step % electron_temperature_output_interval_ == 0) {
@@ -1173,7 +1173,7 @@ void Ensemble_TTM::compute2(
 
   accumulate_ttm_power(group, atom);
 
-  update_electron_temperature(time_step, step, atom_range(atom));
+  update_electron_temperature(time_step, step, get_local_atoms(atom));
 
   find_thermo(box.get_volume(), group, atom, thermo);
 }

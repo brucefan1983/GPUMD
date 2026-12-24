@@ -453,10 +453,10 @@ void AngularRDF::end_of_step(
     density2_[a + 1] = atom_id2_typesize_[a] / box.get_volume();
   }
 
-  for (auto local : locals(atom)) {
-    if (!local.atom.number_of_atoms)
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
       continue;
-    auto data = sample_->structure_data(atom, box, local.index, Structure_Data::Histogram);
+    auto data = sample_->structure_data(atom, box, local_atoms.index, Structure_Data::Histogram);
     auto& histogram = data.histogram(rdf_g_, rdf_.size());
     accumulate(box, data.cells, data.position, data.type, data.count, data.centers, histogram);
     data.collect(histogram, rdf_);

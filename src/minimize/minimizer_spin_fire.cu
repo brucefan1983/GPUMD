@@ -23,8 +23,8 @@ Major contributors:
 #include "force/force.cuh"
 #include "minimizer_spin_fire.cuh"
 #include "model/atom.cuh"
-#include "multigpu/atom_state.cuh"
-#include "multigpu/local_atoms.cuh"
+#include "model/atom_state.cuh"
+#include "model/local_atoms.cuh"
 #include "utilities/error.cuh"
 #include "utilities/read_file.cuh"
 #include <algorithm>
@@ -425,7 +425,8 @@ struct Minimizer_Spin_FIRE::Workspace {
   struct Local : Local_Atoms {
     Buffers& buffer;
     int n, blocks;
-    double *radius, *velocity, *saved, *position, *lattice_velocity, *saved_position;
+    double *radius, *velocity, *saved, *position, *lattice_velocity = nullptr,
+                                                  *saved_position = nullptr;
 
     Local(Workspace& w, int p)
       : Local_Atoms(w.multi, p, w.atom),
@@ -477,28 +478,28 @@ struct Minimizer_Spin_FIRE::Workspace {
         atom.update_unwrapped_position(box);
       }
     } else if (multi || atom.position_image.size()) {
-      images.initialize(local_atoms(multi, atom), 3);
+      images.initialize(make_atom_range(multi, atom), 3);
     }
     fire.initialize_reduction(multi, NUM_STATS + (fire.relax_atoms_ ? 15 : 0));
-    state.initialize(local_atoms(multi, atom), fire.relax_atoms_ ? 16 : 10);
+    state.initialize(make_atom_range(multi, atom), fire.relax_atoms_ ? 16 : 10);
     for (int p = 0; p < count; ++p) {
-      Local local(*this, p);
-      auto& a = local.atom;
-      if (!local.n)
+      Local local_atoms(*this, p);
+      auto& atom_data = local_atoms.atom;
+      if (!local_atoms.n)
         continue;
-      const size_t size = 3 * static_cast<size_t>(local.n);
-      if (a.spin_per_atom.size() != size || a.mforce_per_atom.size() != size)
+      const size_t size = 3 * static_cast<size_t>(local_atoms.n);
+      if (atom_data.spin_per_atom.size() != size || atom_data.mforce_per_atom.size() != size)
         PRINT_INPUT_ERROR("Spin FIRE requires complete spin and magnetic-force arrays.");
-      state.field(local).fill_async(0.0, local.stream);
+      state.field(local_atoms).fill_async(0.0, local_atoms.stream);
       if (fire.relax_atoms_) {
-        local.copy(local.position, a.unwrapped_position.data());
+        local_atoms.copy(local_atoms.position, atom_data.unwrapped_position.data());
       } else {
-        local.copy(local.position, a.position_per_atom.data());
-        if (a.position_image.size())
-          a.position_image.copy_to_device_async(images.data(p), local.stream);
+        local_atoms.copy(local_atoms.position, atom_data.position_per_atom.data());
+        if (atom_data.position_image.size())
+          atom_data.position_image.copy_to_device_async(images.data(p), local_atoms.stream);
       }
-      initialize_radius<<<local.blocks, BLOCK, 0, local.stream>>>(
-        local.n, a.spin_per_atom.data(), local.radius);
+      initialize_radius<<<local_atoms.blocks, BLOCK, 0, local_atoms.stream>>>(
+        local_atoms.n, atom_data.spin_per_atom.data(), local_atoms.radius);
       GPU_CHECK_KERNEL
     }
   }
@@ -507,12 +508,12 @@ struct Minimizer_Spin_FIRE::Workspace {
   {
     saved_box = box;
     for (int p = 0; p < count; ++p) {
-      Local local(*this, p);
-      if (!local.n)
+      Local local_atoms(*this, p);
+      if (!local_atoms.n)
         continue;
-      local.copy(local.saved, local.atom.spin_per_atom.data());
+      local_atoms.copy(local_atoms.saved, local_atoms.atom.spin_per_atom.data());
       if (fire.relax_atoms_)
-        local.copy(local.saved_position, local.position);
+        local_atoms.copy(local_atoms.saved_position, local_atoms.position);
     }
   }
 
@@ -520,24 +521,24 @@ struct Minimizer_Spin_FIRE::Workspace {
   {
     box = saved_box;
     for (int p = 0; p < count; ++p) {
-      Local local(*this, p);
-      if (!local.n)
+      Local local_atoms(*this, p);
+      if (!local_atoms.n)
         continue;
-      local.copy(local.atom.spin_per_atom.data(), local.saved);
+      local_atoms.copy(local_atoms.atom.spin_per_atom.data(), local_atoms.saved);
       if (fire.relax_atoms_)
-        local.copy(local.position, local.saved_position);
+        local_atoms.copy(local_atoms.position, local_atoms.saved_position);
     }
   }
 
   bool evaluate(bool trial = false)
   {
     for (int p = 0; p < count; ++p) {
-      Local local(*this, p);
-      if (!local.n)
+      Local local_atoms(*this, p);
+      if (!local_atoms.n)
         continue;
       if (fire.relax_atoms_)
-        local.copy(local.atom.position_per_atom.data(), local.position);
-      local.atom.position_image.fill_async(0, local.stream);
+        local_atoms.copy(local_atoms.atom.position_per_atom.data(), local_atoms.position);
+      local_atoms.atom.position_image.fill_async(0, local_atoms.stream);
     }
     if (trial && multi && fire.relax_atoms_) {
       double invalid;
@@ -552,40 +553,40 @@ struct Minimizer_Spin_FIRE::Workspace {
     if (!fire.relax_atoms_)
       images.update();
     for (int p = 0; p < count; ++p) {
-      Local local(*this, p);
-      if (!local.n)
+      Local local_atoms(*this, p);
+      if (!local_atoms.n)
         continue;
-      auto& gradient = local.buffer.gradient;
-      const size_t size = 3 * static_cast<size_t>(local.n);
+      auto& gradient = local_atoms.buffer.gradient;
+      const size_t size = 3 * static_cast<size_t>(local_atoms.n);
       if (gradient.size() < size)
         gradient.resize(size);
-      project_force<<<local.blocks, BLOCK, 0, local.stream>>>(
-        local.n,
+      project_force<<<local_atoms.blocks, BLOCK, 0, local_atoms.stream>>>(
+        local_atoms.n,
         fire.fixed_magnitude_,
-        local.atom.spin_per_atom.data(),
-        local.radius,
-        local.atom.mforce_per_atom.data(),
+        local_atoms.atom.spin_per_atom.data(),
+        local_atoms.radius,
+        local_atoms.atom.mforce_per_atom.data(),
         gradient.data(),
-        local.velocity);
+        local_atoms.velocity);
       GPU_CHECK_KERNEL
     }
     return true;
   }
 
-  void collect(Local& local)
+  void collect(Local& local_atoms)
   {
-    auto& buffer = local.buffer;
-    auto& a = local.atom;
-    const auto stream = local.stream;
-    auto& output = fire.totals_[local.index];
+    auto& buffer = local_atoms.buffer;
+    auto& atom_data = local_atoms.atom;
+    const auto stream = local_atoms.stream;
+    auto& output = fire.totals_[local_atoms.index];
     int blocks = 1;
-    if (local.blocks >= 16) {
+    if (local_atoms.blocks >= 16) {
       if (!buffer.max_blocks) {
         gpuDeviceProp device;
         CHECK(gpuGetDeviceProperties(&device, output.device_id()));
         buffer.max_blocks = 4 * device.multiProcessorCount;
       }
-      blocks = std::min(local.blocks, buffer.max_blocks);
+      blocks = std::min(local_atoms.blocks, buffer.max_blocks);
       const size_t size = (fire.relax_atoms_ ? 15 : NUM_STATS) * blocks;
       if (buffer.partial.size() < size)
         buffer.partial.resize(size);
@@ -594,13 +595,13 @@ struct Minimizer_Spin_FIRE::Workspace {
     double* partial = buffer.partial.data();
     collect_stats<<<blocks, BLOCK, 0, stream>>>(
       fire.fixed_magnitude_,
-      local.n,
-      a.spin_per_atom.data(),
-      a.mforce_per_atom.data(),
-      a.potential_per_atom.data(),
+      local_atoms.n,
+      atom_data.spin_per_atom.data(),
+      atom_data.mforce_per_atom.data(),
+      atom_data.potential_per_atom.data(),
       buffer.gradient.data(),
-      local.velocity,
-      local.saved,
+      local_atoms.velocity,
+      local_atoms.saved,
       blocks > 1 ? partial : totals);
     GPU_CHECK_KERNEL
     if (blocks > 1) {
@@ -611,12 +612,12 @@ struct Minimizer_Spin_FIRE::Workspace {
       return;
     totals += NUM_STATS;
     collect_lattice_stats<<<blocks, BLOCK, 0, stream>>>(
-      local.n,
-      local.position,
-      local.saved_position,
-      a.force_per_atom.data(),
-      local.lattice_velocity,
-      a.virial_per_atom.data(),
+      local_atoms.n,
+      local_atoms.position,
+      local_atoms.saved_position,
+      atom_data.force_per_atom.data(),
+      local_atoms.lattice_velocity,
+      atom_data.virial_per_atom.data(),
       blocks > 1 ? partial : totals);
     GPU_CHECK_KERNEL
     if (blocks > 1) {
@@ -629,11 +630,11 @@ struct Minimizer_Spin_FIRE::Workspace {
   {
     const int width = NUM_STATS + (fire.relax_atoms_ ? 15 : 0);
     for (int p = 0; p < count; ++p) {
-      Local local(*this, p);
-      if (!local.n)
+      Local local_atoms(*this, p);
+      if (!local_atoms.n)
         continue;
-      collect(local);
-      fire.collect(p, width, local.stream);
+      collect(local_atoms);
+      fire.collect(p, width, local_atoms.stream);
     }
     fire.combine(
       atom, width, stats, nullptr, {4, 5, 6, NUM_STATS + 3, NUM_STATS + 4, NUM_STATS + 5});
@@ -703,13 +704,13 @@ struct Minimizer_Spin_FIRE::Workspace {
   void reset_velocity()
   {
     for (int p = 0; p < count; ++p) {
-      Local local(*this, p);
-      if (!local.n)
+      Local local_atoms(*this, p);
+      if (!local_atoms.n)
         continue;
-      const size_t bytes = 3 * sizeof(double) * local.n;
-      CHECK(gpuMemsetAsync(local.velocity, 0, bytes, local.stream));
+      const size_t bytes = 3 * sizeof(double) * local_atoms.n;
+      CHECK(gpuMemsetAsync(local_atoms.velocity, 0, bytes, local_atoms.stream));
       if (fire.relax_atoms_)
-        CHECK(gpuMemsetAsync(local.lattice_velocity, 0, bytes, local.stream));
+        CHECK(gpuMemsetAsync(local_atoms.lattice_velocity, 0, bytes, local_atoms.stream));
     }
     for (double& v : cell_velocity)
       v = 0;
@@ -718,16 +719,17 @@ struct Minimizer_Spin_FIRE::Workspace {
   void advance_velocity(double dt)
   {
     for (int p = 0; p < count; ++p) {
-      Local local(*this, p);
-      const int n = local.n;
+      Local local_atoms(*this, p);
+      const int n = local_atoms.n;
       if (!n)
         continue;
       const int blocks = (3 * n + BLOCK - 1) / BLOCK;
-      kick<<<blocks, BLOCK, 0, local.stream>>>(n, dt, local.buffer.gradient.data(), local.velocity);
+      kick<<<blocks, BLOCK, 0, local_atoms.stream>>>(
+        n, dt, local_atoms.buffer.gradient.data(), local_atoms.velocity);
       GPU_CHECK_KERNEL
       if (fire.relax_atoms_) {
-        kick<<<blocks, BLOCK, 0, local.stream>>>(
-          n, dt, local.atom.force_per_atom.data(), local.lattice_velocity);
+        kick<<<blocks, BLOCK, 0, local_atoms.stream>>>(
+          n, dt, local_atoms.atom.force_per_atom.data(), local_atoms.lattice_velocity);
         GPU_CHECK_KERNEL
       }
     }
@@ -764,30 +766,30 @@ struct Minimizer_Spin_FIRE::Workspace {
     }
 
     for (int p = 0; p < count; ++p) {
-      Local local(*this, p);
-      const int n = local.n;
+      Local local_atoms(*this, p);
+      const int n = local_atoms.n;
       if (!n)
         continue;
       if (fire.relax_atoms_) {
         double* invalid = multi ? fire.totals_[p].data() : nullptr;
         if (invalid)
-          CHECK(gpuMemsetAsync(invalid, 0, sizeof(double), local.stream));
-        move_atoms<<<local.blocks, BLOCK, 0, local.stream>>>(
+          CHECK(gpuMemsetAsync(invalid, 0, sizeof(double), local_atoms.stream));
+        move_atoms<<<local_atoms.blocks, BLOCK, 0, local_atoms.stream>>>(
           n,
           dt,
           alpha,
           ratio,
           max_atom_displacement_,
-          local.atom.force_per_atom.data(),
+          local_atoms.atom.force_per_atom.data(),
           strain,
           invalid,
-          local.lattice_velocity,
-          local.position);
+          local_atoms.lattice_velocity,
+          local_atoms.position);
         GPU_CHECK_KERNEL
         if (multi)
-          fire.collect(p, 1, local.stream);
+          fire.collect(p, 1, local_atoms.stream);
       }
-      move_spins<<<local.blocks, BLOCK, 0, local.stream>>>(
+      move_spins<<<local_atoms.blocks, BLOCK, 0, local_atoms.stream>>>(
         n,
         fire.fixed_magnitude_,
         dt,
@@ -796,10 +798,10 @@ struct Minimizer_Spin_FIRE::Workspace {
         stats[7] > 0 ? sqrt(stats[8] / stats[7]) : 0.0,
         max_spin_angle_,
         max_spin_displacement_,
-        local.radius,
-        local.buffer.gradient.data(),
-        local.velocity,
-        local.atom.spin_per_atom.data());
+        local_atoms.radius,
+        local_atoms.buffer.gradient.data(),
+        local_atoms.velocity,
+        local_atoms.atom.spin_per_atom.data());
       GPU_CHECK_KERNEL
     }
     return true;
@@ -809,12 +811,13 @@ struct Minimizer_Spin_FIRE::Workspace {
   {
     if (!fire.relax_atoms_) {
       for (int p = 0; p < count; ++p) {
-        Local local(*this, p);
-        if (!local.n)
+        Local local_atoms(*this, p);
+        if (!local_atoms.n)
           continue;
-        local.copy(local.atom.position_per_atom.data(), local.position);
-        if (local.atom.position_image.size())
-          local.atom.position_image.copy_from_device_async(images.data(p), local.stream);
+        local_atoms.copy(local_atoms.atom.position_per_atom.data(), local_atoms.position);
+        if (local_atoms.atom.position_image.size())
+          local_atoms.atom.position_image.copy_from_device_async(
+            images.data(p), local_atoms.stream);
       }
     }
     if (multi) {

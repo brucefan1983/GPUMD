@@ -238,12 +238,12 @@ void Ensemble::initialize_group_com_velocity_workspace(
       bath_labels_ = labels;
     group_kinetic_energy_cpu_.resize(number_of_groups);
     group_moments_.resize(5 * bath_labels_.size());
-    local_moments_.resize(partition_count());
-    local_bath_labels_.resize(partition_count());
-    for (auto local : local_atoms(multigpu_)) {
-      auto& ids = local_bath_labels_[local.index];
+    local_moments_.resize(local_count());
+    local_bath_labels_.resize(local_count());
+    for (auto local_atoms : make_atom_range(multigpu_)) {
+      auto& ids = local_bath_labels_[local_atoms.index];
       ids.resize(bath_labels_.size());
-      ids.copy_from_host_async(bath_labels_.data(), local.stream);
+      ids.copy_from_host_async(bath_labels_.data(), local_atoms.stream);
     }
     return;
   }
@@ -440,15 +440,15 @@ static __global__ void gpu_velocity_verlet_v(
 void Ensemble::velocity_verlet_v(
   const double time_step, const std::vector<Group>& groups, Atom& global)
 {
-  for (auto local : atom_range(global)) {
-    Atom& atom = local.atom;
+  for (auto local_atoms : get_local_atoms(global)) {
+    Atom& atom = local_atoms.atom;
     if (atom.number_of_atoms == 0)
       continue;
-    const auto& group = local.groups(groups);
+    const auto& group = local_atoms.groups(groups);
     int n = atom.number_of_atoms;
     const int* group_pointer = group.empty() ? nullptr : group[fixed_grouping_method].label.data();
 
-    gpu_velocity_verlet_v<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
+    gpu_velocity_verlet_v<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
       n,
       group.size(),
       group_pointer,
@@ -469,14 +469,14 @@ void Ensemble::velocity_verlet_v(
 void Ensemble::velocity_verlet_x(
   const double time_step, const std::vector<Group>& groups, Atom& global)
 {
-  for (auto local : atom_range(global)) {
-    Atom& atom = local.atom;
+  for (auto local_atoms : get_local_atoms(global)) {
+    Atom& atom = local_atoms.atom;
     if (atom.number_of_atoms == 0)
       continue;
-    const auto& group = local.groups(groups);
+    const auto& group = local_atoms.groups(groups);
     int n = atom.number_of_atoms;
     const int* group_pointer = group.empty() ? nullptr : group[fixed_grouping_method].label.data();
-    gpu_velocity_verlet_x<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
+    gpu_velocity_verlet_x<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
       n,
       group.size(),
       group_pointer,
@@ -503,11 +503,11 @@ void Ensemble::velocity_verlet(
   Atom& global,
   const gpuStream_t default_stream)
 {
-  for (auto local : local_atoms(multigpu_, global, default_stream)) {
-    Atom& atom = local.atom;
+  for (auto local_atoms : make_atom_range(multigpu_, global, default_stream)) {
+    Atom& atom = local_atoms.atom;
     if (atom.number_of_atoms == 0)
       continue;
-    const auto& group = local.groups(groups);
+    const auto& group = local_atoms.groups(groups);
     const int number_of_atoms = atom.mass.size();
 
     if (fixed_group == -1) {
@@ -519,10 +519,10 @@ void Ensemble::velocity_verlet(
         atom.position_per_atom,
         atom.velocity_per_atom,
         atom.force_per_atom,
-        local.stream);
+        local_atoms.stream);
       continue;
     }
-    gpu_velocity_verlet_groups<<<(number_of_atoms - 1) / 128 + 1, 128, 0, local.stream>>>(
+    gpu_velocity_verlet_groups<<<(number_of_atoms - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
       is_step1,
       number_of_atoms,
       fixed_group,
@@ -646,12 +646,12 @@ const double* Ensemble::temperature_for_scaling(
 
 void Ensemble::scale_velocity_global(const double factor, Atom& atom)
 {
-  for (auto local : local_atoms(multigpu_, atom)) {
-    auto& v = local.atom.velocity_per_atom;
-    const int number_of_atoms = local.atom.number_of_atoms;
+  for (auto local_atoms : make_atom_range(multigpu_, atom)) {
+    auto& v = local_atoms.atom.velocity_per_atom;
+    const int number_of_atoms = local_atoms.atom.number_of_atoms;
     if (!number_of_atoms)
       continue;
-    const auto stream = local.stream;
+    const auto stream = local_atoms.stream;
     gpu_scale_velocity<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
       number_of_atoms,
       factor,
@@ -753,21 +753,21 @@ static __global__ void gpu_find_vc_and_ke(
 const double* Ensemble::group_kinetic_energies(const std::vector<Group>& group, Atom& atom)
 {
   const int ng = multigpu_ ? static_cast<int>(bath_labels_.size()) : group[0].number;
-  for (auto local : atom_range(atom)) {
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
-    const auto& g = local.group(group, 0);
-    const auto& m = local.atom.mass;
-    const auto& v = local.atom.velocity_per_atom;
+    const auto& g = local_atoms.group(group, 0);
+    const auto& m = local_atoms.atom.mass;
+    const auto& v = local_atoms.atom.velocity_per_atom;
     double* out = nullptr;
     if (multigpu_) {
-      auto& work = local_moments_[local.index];
+      auto& work = local_moments_[local_atoms.index];
       if (work.size() < group_moments_.size())
         work.resize(group_moments_.size());
       out = work.data();
     }
-    gpu_find_vc_and_ke<<<ng, 512, 0, local.stream>>>(
+    gpu_find_vc_and_ke<<<ng, 512, 0, local_atoms.stream>>>(
       g.size.data(),
       g.size_sum.data(),
       g.contents.data(),
@@ -780,7 +780,7 @@ const double* Ensemble::group_kinetic_energies(const std::vector<Group>& group, 
       out ? out + 2 * ng : group_com_velocity_z_.data(),
       out ? out + 3 * ng : group_kinetic_energy_.data(),
       out ? out + 4 * ng : nullptr,
-      out ? local_bath_labels_[local.index].data() : nullptr);
+      out ? local_bath_labels_[local_atoms.index].data() : nullptr);
     GPU_CHECK_KERNEL
   }
   if (!multigpu_) {
@@ -897,15 +897,15 @@ static __global__ void gpu_scale_baths(int n, Bath_Scale first, Bath_Scale secon
 void Ensemble::scale_bath_groups(const double* factors)
 {
   const int ng = bath_labels_.size();
-  for (auto local : local_atoms(multigpu_)) {
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : make_atom_range(multigpu_)) {
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
     for (int start = 0; start < ng; start += 2) {
       Bath_Scale pair[2] = {};
       for (int i = start; i < ng && i < start + 2; ++i) {
         pair[i - start] = {
-          select_group(n, local.groups(), 0, bath_labels_[i]),
+          select_group(n, local_atoms.groups(), 0, bath_labels_[i]),
           factors[i],
           group_moments_[i],
           group_moments_[ng + i],
@@ -914,8 +914,8 @@ void Ensemble::scale_bath_groups(const double* factors)
       const int count = pair[0].group.count + pair[1].group.count;
       if (!count)
         continue;
-      gpu_scale_baths<<<(count + 127) / 128, 128, 0, local.stream>>>(
-        n, pair[0], pair[1], local.atom.velocity_per_atom.data());
+      gpu_scale_baths<<<(count + 127) / 128, 128, 0, local_atoms.stream>>>(
+        n, pair[0], pair[1], local_atoms.atom.velocity_per_atom.data());
       GPU_CHECK_KERNEL
     }
   }
@@ -988,19 +988,20 @@ void Ensemble::scale_velocity_groups(
 
 void Ensemble::scale_positions_npt(Atom& atom, const double* factors)
 {
-  for (auto local : local_atoms(multigpu_, atom)) {
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : make_atom_range(multigpu_, atom)) {
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
-    double* x = local.atom.position_per_atom.data();
+    double* x = local_atoms.atom.position_per_atom.data();
     const int blocks = (n + 127) / 128;
     if (num_target_pressure_components == 1) {
-      gpu_pressure_isotropic<<<blocks, 128, 0, local.stream>>>(n, factors[0], x, x + n, x + 2 * n);
+      gpu_pressure_isotropic<<<blocks, 128, 0, local_atoms.stream>>>(
+        n, factors[0], x, x + n, x + 2 * n);
     } else if (num_target_pressure_components == 3) {
-      gpu_pressure_orthogonal<<<blocks, 128, 0, local.stream>>>(
+      gpu_pressure_orthogonal<<<blocks, 128, 0, local_atoms.stream>>>(
         n, factors[0], factors[1], factors[2], x, x + n, x + 2 * n);
     } else {
-      gpu_pressure_triclinic<<<blocks, 128, 0, local.stream>>>(
+      gpu_pressure_triclinic<<<blocks, 128, 0, local_atoms.stream>>>(
         n,
         factors[0],
         factors[1],

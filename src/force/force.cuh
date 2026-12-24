@@ -46,6 +46,7 @@ public:
   ~Force();
 
   void bind(MultiGPU& multigpu);
+  void request_neighbors(double cutoff);
   void initialize_partitions(const Box& box, double requested = 0.0);
   Candidate_List sampled_neighbors(double cutoff) const
   {

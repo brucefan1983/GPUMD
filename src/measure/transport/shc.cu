@@ -56,7 +56,7 @@ void SHC::pre_run(
   }
 
   group_num = group_method >= 0 && group_id < 0 ? group[group_method].number : 1;
-  history_.initialize(locals(atom), Nc, group, group_method, group_id, false, direction);
+  history_.initialize(get_local_atoms(atom), Nc, group, group_method, group_id, false, direction);
   ki_.assign((Nc * 2 - 1) * group_num, 0.0);
   ko_.assign((Nc * 2 - 1) * group_num, 0.0);
   shc_i_.assign(num_omega * group_num, 0.0);

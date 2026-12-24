@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "multigpu/atom_state.cuh"
+#include "model/atom_state.cuh"
 #include "utilities/gpu_macro.cuh"
 #ifdef USE_HIP
 #include <hiprand/hiprand_kernel.h>

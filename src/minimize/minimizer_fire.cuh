@@ -15,7 +15,7 @@
 
 #pragma once
 #include "minimizer.cuh"
-#include "multigpu/atom_state.cuh"
+#include "model/atom_state.cuh"
 #include "utilities/common.cuh"
 
 struct FIRE_Cell {

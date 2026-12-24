@@ -69,7 +69,8 @@ void MSD::pre_run(
   dt_in_ps_ = dt_in_natural_units_ * TIME_UNIT_CONVERSION / 1000.0;
   for (int i = 0; i < 9; ++i)
     cpu_h_[i] = box.cpu_h[i];
-  history_.initialize(locals(atom), num_correlation_steps_, groups, grouping_method_, group_id_);
+  history_.initialize(
+    get_local_atoms(atom), num_correlation_steps_, groups, grouping_method_, group_id_);
 }
 
 void MSD::end_of_step(

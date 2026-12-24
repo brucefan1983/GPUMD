@@ -33,6 +33,7 @@ Major contributors:
 Spin_Magnetic_Field::Spin_Magnetic_Field(
   const std::vector<std::string>& tokens, const std::vector<Group>& group)
 {
+  apply_every_step();
   action_name = "add_mfield";
   std::vector<const char*> fields;
   for (const auto& token : tokens) {
@@ -53,10 +54,10 @@ void Spin_Magnetic_Field::pre_run(
   }
   const auto& types = spin->spin_types();
   active_types_.resize(local_count());
-  for (auto local : locals(atom)) {
-    const int p = local.index;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
     active_types_[p].resize(types.size());
-    active_types_[p].copy_from_host_async(types.data(), local.stream);
+    active_types_[p].copy_from_host_async(types.data(), local_atoms.stream);
   }
 }
 
@@ -203,10 +204,14 @@ static __global__ void add_mfield(
 
 void Spin_Magnetic_Field::compute(Box& box, const std::vector<Group>& group, Atom& atom) const
 {
-  for (auto local : locals(atom))
-    if (local.atom.number_of_atoms)
+  for (auto local_atoms : get_local_atoms(atom))
+    if (local_atoms.atom.number_of_atoms)
       compute(
-        box, local.groups(group), local.atom, active_types_[local.index].data(), local.stream);
+        box,
+        local_atoms.groups(group),
+        local_atoms.atom,
+        active_types_[local_atoms.index].data(),
+        local_atoms.stream);
 }
 
 void Spin_Magnetic_Field::compute(

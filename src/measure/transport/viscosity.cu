@@ -45,7 +45,7 @@ void Viscosity::pre_run(
       PRINT_INPUT_ERROR("The number of viscosity correlation steps should not exceed the number of "
                         "sampled frames.\n");
     }
-    stress_all_.initialize(locals(atom), NUM_OF_COMPONENTS * number_of_frames);
+    stress_all_.initialize(get_local_atoms(atom), NUM_OF_COMPONENTS * number_of_frames);
   }
 }
 
@@ -106,16 +106,16 @@ void Viscosity::end_of_step(
     return;
   int nd = (step + 1) / sample_interval - 1;
   int Nd = number_of_steps / sample_interval;
-  for (auto part : locals(atom)) {
-    const int p = part.index;
-    auto& local = part.atom;
-    gpu_sum_stress<<<NUM_OF_COMPONENTS, 1024, 0, part.stream>>>(
-      local.number_of_atoms,
+  for (const auto& local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    auto& atom_data = local_atoms.atom;
+    gpu_sum_stress<<<NUM_OF_COMPONENTS, 1024, 0, local_atoms.stream>>>(
+      atom_data.number_of_atoms,
       Nd,
       nd,
-      local.mass.data(),
-      local.velocity_per_atom.data(),
-      local.virial_per_atom.data(),
+      atom_data.mass.data(),
+      atom_data.velocity_per_atom.data(),
+      atom_data.virial_per_atom.data(),
       stress_all_[p].data());
     GPU_CHECK_KERNEL
   }

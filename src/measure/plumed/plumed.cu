@@ -113,6 +113,7 @@ void PLUMED::pre_run(
 
 PLUMED::PLUMED(const std::vector<std::string>& tokens)
 {
+  apply_every_step(1);
   parse(tokens);
   action_name = "plumed";
 }
@@ -253,7 +254,7 @@ void PLUMED::calculate(int plumed_step, Box& box, Atom& atom)
   // global PLUMED bias virial uniformly over atoms so that the total virial
   // seen by the GPUMD pressure/barostat is correct without dividing by the
   // pre-existing physical virial.
-  for (auto domain : local_atoms(multigpu_, atom)) {
+  for (auto domain : make_atom_range(multigpu_, atom)) {
     auto& local = domain.atom;
     const int n = local.number_of_atoms;
     if (!n)

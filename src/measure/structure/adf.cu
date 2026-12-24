@@ -331,11 +331,11 @@ void ADF::end_of_step(
                       "Please increase the box size or reduce the ADF cutoff.");
   }
 
-  for (auto local : locals(atom)) {
-    if (!local.atom.number_of_atoms)
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
       continue;
-    auto data = sample_->structure_data(atom, box, local.index, Structure_Data::Histogram);
-    auto& work = work_[local.index];
+    auto data = sample_->structure_data(atom, box, local_atoms.index, Structure_Data::Histogram);
+    auto& work = work_[local_atoms.index];
     if (data.part)
       initialize_buffers(work);
     accumulate(work, box, data.cells, data.position, data.type, data.count, data.centers);

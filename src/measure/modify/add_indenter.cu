@@ -122,11 +122,11 @@ static __global__ void gpu_sum_indenter(
   const int component = blockIdx.x;
   const int lane = threadIdx.x;
   __shared__ double sum[block_size];
-  double local = 0.0;
+  double partial_sum = 0.0;
   for (int n = lane; n < number_of_blocks; n += block_size) {
-    local += g_partial[component * number_of_blocks + n];
+    partial_sum += g_partial[component * number_of_blocks + n];
   }
-  sum[lane] = local;
+  sum[lane] = partial_sum;
   __syncthreads();
   for (int offset = block_size / 2; offset > 0; offset /= 2) {
     if (lane < offset) {
@@ -154,6 +154,7 @@ static double parse_indenter_real(const std::string& token)
 
 Add_Indenter::Add_Indenter(const std::vector<std::string>& tokens, const std::vector<Group>& group)
 {
+  apply_every_step();
   action_name = "add_indenter";
   const int num_param = tokens.size();
   if (num_param < 3) {
@@ -414,23 +415,23 @@ void Add_Indenter::apply_force(
     }
   }
   const bool sample = step > 0 && step % sample_interval_ == 0;
-  for (auto local : locals(atom))
+  for (auto local_atoms : get_local_atoms(atom))
     apply_local(
-      local.groups(group),
-      local.atom,
+      local_atoms.groups(group),
+      local_atoms.atom,
       box,
       center,
       sample,
-      partial_[local.index],
-      totals_[local.index],
-      local.stream);
+      partial_[local_atoms.index],
+      totals_[local_atoms.index],
+      local_atoms.stream);
   if (!sample) {
     return;
   }
   time_sum_ += elapsed_time_;
   if (++num_samples_ == output_interval_) {
     double total[4] = {};
-    locals(atom).reduce_sum(totals_.data(), total, 4, true);
+    get_local_atoms(atom).reduce_sum(totals_.data(), total, 4, true);
     const double mean_time = time_sum_ / num_samples_;
     for (int k = 0; k < 3; ++k) {
       center[k] = origin_[k] + velocity_[k] * mean_time;

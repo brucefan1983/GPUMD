@@ -23,8 +23,8 @@ Major contributors:
 #include "force/force.cuh"
 #include "minimizer_sd.cuh"
 #include "model/atom.cuh"
-#include "multigpu/atom_state.cuh"
-#include "multigpu/local_atoms.cuh"
+#include "model/atom_state.cuh"
+#include "model/local_atoms.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <cmath>
 
@@ -82,28 +82,30 @@ void Minimizer_SD::compute(
     }
 
     if (multi) {
-      saved.initialize(local_atoms(multi, atom), 3);
-      images.initialize(local_atoms(multi, atom), 3);
+      saved.initialize(make_atom_range(multi, atom), 3);
+      images.initialize(make_atom_range(multi, atom), 3);
     }
-    for (auto local : local_atoms(multi, atom)) {
-      auto& a = local.atom;
-      const int n = a.number_of_atoms;
+    for (auto local_atoms : make_atom_range(multi, atom)) {
+      auto& atom_data = local_atoms.atom;
+      const int n = atom_data.number_of_atoms;
       if (!n)
         continue;
       if (multi) {
-        a.position_per_atom.copy_to_device_async(saved.data(local.index), local.stream);
-        a.position_image.copy_to_device_async(images.data(local.index), local.stream);
+        atom_data.position_per_atom.copy_to_device_async(
+          saved.data(local_atoms.index), local_atoms.stream);
+        atom_data.position_image.copy_to_device_async(
+          images.data(local_atoms.index), local_atoms.stream);
       }
       const int* labels =
-        fixed_group_ < 0 ? nullptr : local.group(group, fixed_grouping_method_).label.data();
-      update_positions<<<(3 * n - 1) / 128 + 1, 128, 0, local.stream>>>(
+        fixed_group_ < 0 ? nullptr : local_atoms.group(group, fixed_grouping_method_).label.data();
+      update_positions<<<(3 * n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
         n,
         fixed_group_,
         labels,
         position_step / force_max,
-        a.force_per_atom.data(),
-        multi ? a.position_per_atom.data() : position_per_atom.data(),
-        multi ? a.position_per_atom.data() : trial.position_per_atom.data());
+        atom_data.force_per_atom.data(),
+        multi ? atom_data.position_per_atom.data() : position_per_atom.data(),
+        multi ? atom_data.position_per_atom.data() : trial.position_per_atom.data());
       GPU_CHECK_KERNEL
     }
     Properties next;
@@ -126,12 +128,13 @@ void Minimizer_SD::compute(
       if (multi) {
         saved.update();
         images.update();
-        for (auto local : local_atoms(multi)) {
-          if (!local.atom.number_of_atoms)
+        for (auto local_atoms : make_atom_range(multi)) {
+          if (!local_atoms.atom.number_of_atoms)
             continue;
-          local.atom.position_per_atom.copy_from_device_async(
-            saved.data(local.index), local.stream);
-          local.atom.position_image.copy_from_device_async(images.data(local.index), local.stream);
+          local_atoms.atom.position_per_atom.copy_from_device_async(
+            saved.data(local_atoms.index), local_atoms.stream);
+          local_atoms.atom.position_image.copy_from_device_async(
+            images.data(local_atoms.index), local_atoms.stream);
         }
         current = evaluate(force, box, atom, position_per_atom, group);
       }

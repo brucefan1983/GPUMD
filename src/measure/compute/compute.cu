@@ -319,14 +319,14 @@ void Compute::end_of_step(
     return;
 
   const Group& selected = group[grouping_method];
-  for (auto local : locals(atom))
-    if (local.atom.number_of_atoms)
+  for (auto local_atoms : get_local_atoms(atom))
+    if (local_atoms.atom.number_of_atoms)
       sample(
-        local.atom,
-        local.group(group, grouping_method),
-        work_[local.index],
-        sums_[local.index],
-        local.stream);
+        local_atoms.atom,
+        local_atoms.group(group, grouping_method),
+        work_[local_atoms.index],
+        sums_[local_atoms.index],
+        local_atoms.stream);
   accumulate_locals(sums_, cpu_group_sum_ave_.data(), selected.number * number_of_scalars_);
 
   if (((step + 1) / sample_interval) % output_interval == 0) {

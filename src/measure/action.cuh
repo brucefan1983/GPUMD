@@ -17,7 +17,7 @@
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
-#include "multigpu/local_atoms.cuh"
+#include "model/local_atoms.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
@@ -54,6 +54,7 @@ public:
   double structure_cutoff() const { return structure_cutoff_; }
   bool reads_thermo() const { return sample_data_ != Sample::Atoms; }
   bool reads_atoms() const { return sample_data_ != Sample::Thermo; }
+  bool needs_unwrapped_after_force() const { return unwrapped_after_force_; }
   bool needs_unwrapped_position(int step) const
   {
     return unwrapped_interval_ > 0 && due(step, unwrapped_interval_);
@@ -123,7 +124,7 @@ public:
   }
 
 protected:
-  Local_Atom_Range locals(Atom& atom) const { return local_atoms(multigpu_, atom); }
+  Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(multigpu_, atom); }
   int local_count() const { return multigpu_ ? multigpu_->number_of_partitions() : 1; }
   bool distributed() const { return multigpu_ != nullptr; }
   void accumulate_locals(std::vector<GPU_Vector<double>>& partial, double* total, int width);
@@ -153,6 +154,12 @@ protected:
     structure_cutoff_ = cutoff;
   }
 
+  void request_unwrapped_after_force(Atom& atom)
+  {
+    atom.enable_unwrapped_position();
+    unwrapped_after_force_ = true;
+  }
+
   void request_unwrapped_position(Atom& atom, int interval)
   {
     atom.enable_unwrapped_position();
@@ -164,6 +171,7 @@ protected:
 private:
   Sample sample_data_ = Sample::Both;
   double structure_cutoff_ = 0.0;
+  bool unwrapped_after_force_ = false;
   int unwrapped_interval_ = 0;
   std::vector<double> host_values_;
   Update update_ = Update::None;

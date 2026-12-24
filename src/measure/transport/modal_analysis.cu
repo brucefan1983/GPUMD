@@ -550,7 +550,7 @@ void MODAL_ANALYSIS::pre_run(
   } else if (method == HNEMA_METHOD) {
     samples_per_output_ = output_interval / sample_interval;
     strcpy(output_file_position, "kappamode.out");
-    force_sum_.initialize_feedback(locals(atom), 3);
+    force_sum_.initialize_feedback(get_local_atoms(atom), 3);
   }
 
   if (num_participating_ <= 0) {
@@ -682,7 +682,7 @@ void MODAL_ANALYSIS::post_force(
   if (!compute || method != HNEMA_METHOD)
     return;
 
-  apply_hnemd_force(locals(atom), fe_x_, fe_y_, fe_z_, force_sum_);
+  apply_hnemd_force(get_local_atoms(atom), fe_x_, fe_y_, fe_z_, force_sum_);
 }
 
 void MODAL_ANALYSIS::end_of_step(

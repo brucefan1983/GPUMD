@@ -344,10 +344,11 @@ static bool read_labeled_int(std::ifstream& input, const char* expected_label, i
 Add_Spring::Add_Spring(
   const std::vector<std::string>& tokens, const std::vector<Group>& groups, Atom& atom)
 {
+  apply_every_step();
   const int num_param = tokens.size();
   action_name = "add_spring";
   printf("Add spring.\n");
-  atom.enable_unwrapped_position();
+  request_unwrapped_after_force(atom);
 
   if (num_param < 2) {
     PRINT_INPUT_ERROR("add_spring requires a mode.\n");

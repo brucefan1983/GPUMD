@@ -681,7 +681,7 @@ void XRD::update_factors(Atom& atom, const std::vector<Group>& groups)
     return;
   }
   storage_->work.resize(local_count());
-  for (auto domain : locals(atom)) {
+  for (auto domain : get_local_atoms(atom)) {
     auto& factors = storage_->work[domain.index].factors;
     factors.resize_reuse(storage_->cpu_factors.size());
     factors.copy_from_host(storage_->cpu_factors.data());
@@ -798,7 +798,7 @@ void XRD::sum_amplitudes(Atom& atom, size_t start, int count)
 {
   auto& amplitudes = storage_->amplitudes;
   amplitudes.assign(2 * count, 0.0);
-  for (auto domain : locals(atom)) {
+  for (auto domain : get_local_atoms(atom)) {
     auto& local = domain.atom;
     int number_selected = local.number_of_atoms;
     if (!number_selected) {

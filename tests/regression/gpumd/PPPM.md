@@ -34,26 +34,12 @@ nonnumeric text are compared; nonfinite values are rejected. `neighbor.out`
 remains byte-exact.
 
 `qnep_pppm_future_bec` enables BEC and per-atom virial output in the second run,
-checking initialization for consumers declared after the first run. The
-absolute bounds for this case use zero relative tolerance.
-
-| Output | Fields | Absolute bound |
-|---|---|---|
-| `bec.xyz` | Total `virial` tensor in each frame header | `1e-4` eV |
-| `bec.xyz` | All other fields, including position, BEC, per-atom virial and header stress | `1e-5` |
-| `thermo.out` | Pressure columns `sxx syy szz syz sxz sxy` | `1.2e-6` GPa |
-| `thermo.out` | All other fields, including temperature, energies and cell vectors | `2e-7` |
-| `dpdt.out` | All fields | `2e-6` |
-
-With the same executable and a `28 x 28 x 28` mesh, two runs of the
-1,080-atom fixture differed by `3.702054e-5` eV in the last total xx virial
-and `4.2616e-7` GPa in the corresponding pressure. At the fixed volume of
-`13918.1662` cubic angstroms, the virial bound gives a pressure contribution
-of `160.2177 * 1e-4 / 13918.1662 = 1.1511e-6` GPa, rounded up to `1.2e-6` GPa.
-Earlier calibration measured BEC drift up to `6.07e-6` and DPDT drift up to
-`1e-6`. These bounds address repeatability with unordered single-precision
-accumulations on this mesh. They do not measure solver accuracy or apply
-to other cases.
+checking initialization for consumers declared after the first run. Its
+same-mesh bounds are `1e-5` for `bec.xyz`, `1e-7` for `thermo.out`, and `2e-6`
+for `dpdt.out`. Calibration measured BEC
+drift up to `6.07e-6`, thermodynamic drift up to `4.01e-8`, and DPDT drift up to
+`1e-6`. These bounds account for unordered float atomics; they are not PPPM
+accuracy tolerances or permission to compare different mesh algorithms.
 
 When changing the build environment, validate these bounds with the same
 executable on both sides on the target GPU. Inspect any numerical delta before

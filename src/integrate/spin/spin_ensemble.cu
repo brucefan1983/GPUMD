@@ -31,18 +31,18 @@ Spin_Integrator::Spin_Integrator(Local_Atom_Range atoms, bool inertial) : atoms_
 {
   if (!inertial)
     atoms.global().spin_velocity_initialized = false;
-  for (auto local : atoms) {
-    auto& a = local.atom;
-    const size_t size = 3 * static_cast<size_t>(a.number_of_atoms);
+  for (auto local_atoms : atoms) {
+    auto& atom_data = local_atoms.atom;
+    const size_t size = 3 * static_cast<size_t>(atom_data.number_of_atoms);
     if (
-      !a.has_spin || a.spin_per_atom.size() != size || a.mforce_per_atom.size() != size ||
-      a.spin_velocity_per_atom.size() != size ||
-      a.type.size() != static_cast<size_t>(a.number_of_atoms))
+      !atom_data.has_spin || atom_data.spin_per_atom.size() != size ||
+      atom_data.mforce_per_atom.size() != size || atom_data.spin_velocity_per_atom.size() != size ||
+      atom_data.type.size() != static_cast<size_t>(atom_data.number_of_atoms))
       PRINT_INPUT_ERROR(
         "Spin integration requires complete spin, mforce, spin velocity and type arrays.");
     if (!inertial) {
-      a.spin_velocity_initialized = false;
-      a.spin_velocity_per_atom.fill_async(0.0, local.stream);
+      atom_data.spin_velocity_initialized = false;
+      atom_data.spin_velocity_per_atom.fill_async(0.0, local_atoms.stream);
     }
   }
 }
@@ -82,53 +82,53 @@ void Spin_Ensemble::langevin_half(bool first, int step, const std::vector<Group>
   const double sigma = sqrt(-expm1(-1.0 / temperature_coupling_) * K_B * temperature);
   const int seed = use_spin_tspin_ ? spin_seed_ : spin_dynamics_seed_;
   const int component = first ? 3 : 9;
-  for (auto local : atom_range(atom)) {
-    auto& a = local.atom;
-    const int n = a.number_of_atoms;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    auto& atom_data = local_atoms.atom;
+    const int n = atom_data.number_of_atoms;
     if (!n)
       continue;
-    const auto& groups = local.groups(group);
-    thermostat_velocity<<<(n + 127) / 128, 128, 0, local.stream>>>(
+    const auto& groups = local_atoms.groups(group);
+    thermostat_velocity<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
       n,
       c,
       sigma,
-      a.mass.data(),
+      atom_data.mass.data(),
       nullptr,
       nullptr,
-      local.global_id,
+      local_atoms.global_id,
       fixed_group >= 0 ? groups[fixed_grouping_method].label.data() : nullptr,
       fixed_group,
       seed,
       step,
       component,
-      a.velocity_per_atom.data());
+      atom_data.velocity_per_atom.data());
     GPU_CHECK_KERNEL
   }
   if (fixed_group < 0 || group[fixed_grouping_method].cpu_size[fixed_group] == 0) {
-    momentum_.remove_momentum(atom_range(atom));
+    momentum_.remove_momentum(get_local_atoms(atom));
   }
   if (use_spin_tspin_) {
     const auto& tspin = static_cast<const Spin_TSPIN&>(*spin_integrator_);
-    for (auto local : atom_range(atom)) {
-      const int p = local.index;
-      auto& a = local.atom;
-      const int n = a.number_of_atoms;
+    for (auto local_atoms : get_local_atoms(atom)) {
+      const int p = local_atoms.index;
+      auto& atom_data = local_atoms.atom;
+      const int n = atom_data.number_of_atoms;
       if (!n)
         continue;
-      thermostat_velocity<<<(n + 127) / 128, 128, 0, local.stream>>>(
+      thermostat_velocity<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
         n,
         c,
         sigma,
-        a.mass.data(),
+        atom_data.mass.data(),
         tspin.mass_factors(p),
-        a.type.data(),
-        local.global_id,
+        atom_data.type.data(),
+        local_atoms.global_id,
         nullptr,
         -1,
         seed,
         step,
         component + 3,
-        a.spin_velocity_per_atom.data());
+        atom_data.spin_velocity_per_atom.data());
       GPU_CHECK_KERNEL
     }
   }
@@ -182,7 +182,7 @@ void Spin_Ensemble::initialize_run(
       spin_mass_factor_by_type_,
       spin_seed_,
       spin_types,
-      atom_range(atom)));
+      get_local_atoms(atom)));
     spin_integrator_->temperature = temperature;
   } else if (use_spin_sib_) {
     spin_integrator_.reset(new Spin_SIB(
@@ -190,7 +190,7 @@ void Spin_Ensemble::initialize_run(
       spin_dynamics_gamma_,
       spin_dynamics_temperature_,
       spin_dynamics_seed_,
-      atom_range(atom)));
+      get_local_atoms(atom)));
     spin_integrator_->temperature = temperature;
   } else if (use_spin_glsd_) {
     spin_integrator_.reset(new Spin_GLSD(
@@ -200,14 +200,14 @@ void Spin_Ensemble::initialize_run(
       spin_glsd_midpoint_tol_,
       spin_dynamics_seed_,
       spin_types,
-      atom_range(atom)));
+      get_local_atoms(atom)));
     spin_integrator_->temperature = temperature;
   }
 
   if (type == EnsembleType::MTTK)
-    pressure_virial_.resize(partition_count());
+    pressure_virial_.resize(local_count());
   if (!use_spin_tspin_)
-    modifiers_.fields().resize(partition_count());
+    modifiers_.fields().resize(local_count());
   if (uses_lattice_midpoint()) {
     atom.enable_unwrapped_position();
     if (multigpu_)
@@ -255,10 +255,10 @@ void Spin_Ensemble::compute1(
   set_step_temperature(step, steps);
   if (uses_lattice_midpoint()) {
     update_unwrapped_position(atom, box);
-    start_position_.initialize(atom_range(atom), 3);
-    for (auto local : atom_range(atom)) {
-      start_position_.field(local).copy_from_device_async(
-        local.atom.unwrapped_position.data(), local.stream);
+    start_position_.initialize(get_local_atoms(atom), 3);
+    for (auto local_atoms : get_local_atoms(atom)) {
+      start_position_.field(local_atoms)
+        .copy_from_device_async(local_atoms.atom.unwrapped_position.data(), local_atoms.stream);
     }
     start_box_ = box;
   }

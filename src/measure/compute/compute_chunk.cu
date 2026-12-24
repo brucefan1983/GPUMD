@@ -244,15 +244,15 @@ void ComputeChunk::end_of_step(
   const double volume = box.get_volume();
   for (int d = 0; d < dim_; ++d)
     thickness_sum_[d] += volume / box.get_area(axis_[d]);
-  for (auto local : locals(atom))
-    if (local.atom.number_of_atoms)
-      sample(local.atom, box, work_[local.index], local.stream);
-  for (auto local : locals(atom)) {
-    if (!local.atom.number_of_atoms)
+  for (auto local_atoms : get_local_atoms(atom))
+    if (local_atoms.atom.number_of_atoms)
+      sample(local_atoms.atom, box, work_[local_atoms.index], local_atoms.stream);
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
       continue;
-    if (local.stream)
-      CHECK(gpuStreamSynchronize(local.stream));
-    accumulate(work_[local.index], volume);
+    if (local_atoms.stream)
+      CHECK(gpuStreamSynchronize(local_atoms.stream));
+    accumulate(work_[local_atoms.index], volume);
   }
   if (++num_samples_ == output_interval_) {
     output_results();

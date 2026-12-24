@@ -127,36 +127,41 @@ void Electron_Stop::compute_stopping_force(
 
 void Electron_Stop::apply_stopping_force(const double time_step, Atom& atom)
 {
-  for (auto local : locals(atom)) {
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
-    auto& work = work_[local.index];
-    compute_stopping_force(time_step, local.atom, work, local.stream);
-    sum_components(n, 3, work.force.data(), sums_[local.index].data(), 1, local.stream);
+    auto& work = work_[local_atoms.index];
+    compute_stopping_force(time_step, local_atoms.atom, work, local_atoms.stream);
+    sum_components(n, 3, work.force.data(), sums_[local_atoms.index].data(), 1, local_atoms.stream);
   }
   share_force_sum(sums_);
-  for (auto local : locals(atom)) {
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
-    apply_electron_stopping<<<(n - 1) / 64 + 1, 64, 0, local.stream>>>(
+    apply_electron_stopping<<<(n - 1) / 64 + 1, 64, 0, local_atoms.stream>>>(
       n,
-      work_[local.index].force.data(),
-      local.atom.force_per_atom.data(),
+      work_[local_atoms.index].force.data(),
+      local_atoms.atom.force_per_atom.data(),
       atom.number_of_atoms,
-      sums_[local.index].data());
+      sums_[local_atoms.index].data());
     GPU_CHECK_KERNEL
   }
 }
 
 void Electron_Stop::accumulate_stopping_loss(Atom& atom)
 {
-  for (auto local : locals(atom)) {
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int n = local_atoms.atom.number_of_atoms;
     if (n)
       sum_components(
-        n, 1, work_[local.index].loss.data(), sums_[local.index].data(), 1, local.stream);
+        n,
+        1,
+        work_[local_atoms.index].loss.data(),
+        sums_[local_atoms.index].data(),
+        1,
+        local_atoms.stream);
   }
   accumulate_locals(sums_, &stopping_power_loss_, 1);
 }
@@ -166,8 +171,8 @@ void Electron_Stop::setup_force(
 {
   work_.resize(local_count());
   sums_.resize(local_count());
-  for (auto local : locals(atom))
-    sums_[local.index].resize(3);
+  for (auto local_atoms : get_local_atoms(atom))
+    sums_[local_atoms.index].resize(3);
   apply_stopping_force(time_step, atom);
 }
 
@@ -193,6 +198,7 @@ void Electron_Stop::end_of_step(
 
 Electron_Stop::Electron_Stop(const std::vector<std::string>& tokens, const int, const int num_types)
 {
+  apply_every_step(1);
   const int num_param = tokens.size();
   action_name = "electron_stop";
   printf("Apply electron stopping.\n");

@@ -179,8 +179,8 @@ void SRO::pre_run(
 
   counts_.resize(para_.num_shells * para_.num_types * para_.num_types);
   work_.resize(local_count());
-  for (auto local : locals(atom)) {
-    auto& work = work_[local.index];
+  for (auto local_atoms : get_local_atoms(atom)) {
+    auto& work = work_[local_atoms.index];
     work.rc_square.resize(para_.num_shells);
     work.rc_square.copy_from_host(para_.rc_square);
     work.counts.resize(counts_.size());
@@ -219,12 +219,12 @@ void SRO::end_of_step(
   const auto& h_type_counts = atom.cpu_type_size;
   if (distributed())
     std::fill(counts_.begin(), counts_.end(), 0ULL);
-  for (auto local : locals(atom)) {
-    if (!local.atom.number_of_atoms)
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
       continue;
     auto data = sample_->structure_data(
-      atom, box, local.index, Structure_Data::Histogram, is_pimd(integrate.get_type()));
-    auto& work = work_[local.index];
+      atom, box, local_atoms.index, Structure_Data::Histogram, is_pimd(integrate.get_type()));
+    auto& work = work_[local_atoms.index];
     find_sro(
       box,
       data.type,

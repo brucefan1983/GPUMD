@@ -315,11 +315,11 @@ void Dump_Shock_NEMD::end_of_step(
   Force&)
 {
   const size_t bins = bins_;
-  for (auto domain : locals(atom)) {
+  for (auto domain : get_local_atoms(atom)) {
     sample_momentum(domain.atom, momentum_[domain.index], domain.stream);
   }
   reduce_profile(momentum_, true);
-  for (auto domain : locals(atom)) {
+  for (auto domain : get_local_atoms(atom)) {
     sample_properties(
       domain.atom, momentum_[domain.index], properties_[domain.index], domain.stream);
   }

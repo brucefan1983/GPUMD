@@ -98,29 +98,29 @@ static void add_hnemd_force(
 void apply_hnemd_force(
   const Local_Atom_Range& atoms, double fe_x, double fe_y, double fe_z, TransportBuffer& force_sum)
 {
-  for (auto part : atoms) {
-    auto& local = part.atom;
-    if (!local.number_of_atoms)
+  for (const auto& local_atoms : atoms) {
+    auto& atom_data = local_atoms.atom;
+    if (!atom_data.number_of_atoms)
       continue;
     add_hnemd_force(
-      local.number_of_atoms,
+      atom_data.number_of_atoms,
       fe_x,
       fe_y,
       fe_z,
-      local.virial_per_atom,
-      local.force_per_atom,
-      force_sum[part.index],
-      part.stream);
+      atom_data.virial_per_atom,
+      atom_data.force_per_atom,
+      force_sum[local_atoms.index],
+      local_atoms.stream);
   }
   force_sum.sum_to_all(atoms);
-  for (auto part : atoms) {
-    auto& local = part.atom;
-    if (local.number_of_atoms)
+  for (const auto& local_atoms : atoms) {
+    auto& atom_data = local_atoms.atom;
+    if (atom_data.number_of_atoms)
       remove_mean_force(
-        local.number_of_atoms,
+        atom_data.number_of_atoms,
         atoms.number_of_atoms(),
-        local.force_per_atom.data(),
-        force_sum[part.index].data(),
-        part.stream);
+        atom_data.force_per_atom.data(),
+        force_sum[local_atoms.index].data(),
+        local_atoms.stream);
   }
 }

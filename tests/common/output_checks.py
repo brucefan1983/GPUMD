@@ -241,7 +241,6 @@ def compare_numeric_text(
     rtol: float,
     atol: float,
     recorder: TextDiffRecorder,
-    field_atol: Optional[Dict[int, float]] = None,
 ) -> Dict[str, Any]:
     if not math.isfinite(rtol) or not math.isfinite(atol) or rtol < 0 or atol < 0:
         raise ComparisonError(f"{label}: numeric tolerances must be finite and non-negative")
@@ -262,11 +261,6 @@ def compare_numeric_text(
         raise ComparisonError(
             f"{label}: numeric field count differs ({len(left_numbers)} != {len(right_numbers)})"
         )
-    if field_atol and any(
-        index < 1 or index > len(left_numbers) or not math.isfinite(value) or value < 0
-        for index, value in field_atol.items()
-    ):
-        raise ComparisonError(f"{label}: invalid field-specific absolute tolerance")
     max_abs = 0.0
     max_rel = 0.0
     for index, (left_value, right_value) in enumerate(
@@ -277,13 +271,12 @@ def compare_numeric_text(
         relative = difference / scale if scale else 0.0
         max_abs = max(max_abs, difference)
         max_rel = max(max_rel, relative)
-        limit = field_atol.get(index, atol) if field_atol else atol
-        if not math.isclose(left_value, right_value, rel_tol=rtol, abs_tol=limit):
+        if not math.isclose(left_value, right_value, rel_tol=rtol, abs_tol=atol):
             raise ComparisonError(
                 f"{label}: numeric field {index} differs: "
                 f"{left_value:.17g} vs {right_value:.17g} "
                 f"(abs={difference:.3e}, rel={relative:.3e}, "
-                f"rtol={rtol:.3e}, atol={limit:.3e})"
+                f"rtol={rtol:.3e}, atol={atol:.3e})"
             )
     return {
         "mode": "numeric",

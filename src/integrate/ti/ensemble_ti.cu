@@ -151,18 +151,18 @@ void Ensemble_TI::init(Atom& atom, const GPU_Vector<double>& thermo)
 void Ensemble_TI_Base::initialize_springs(
   Atom& atom, const GPU_Vector<double>& thermo, bool automatic)
 {
-  auto atoms = atom_range(atom);
+  auto atoms = get_local_atoms(atom);
   local_states_.initialize(atoms, rand());
   thermo_cpu_.resize(thermo.size());
   k_.initialize(atoms);
   set_spring_constants(atom, automatic);
   energy_.resize(atoms.size());
   position_0_.initialize(atoms, 3);
-  for (auto local : atoms) {
-    if (!local.atom.number_of_atoms)
+  for (auto local_atoms : atoms) {
+    if (!local_atoms.atom.number_of_atoms)
       continue;
-    position_0_.field(local).copy_from_device_async(
-      local.atom.position_per_atom.data(), local.stream);
+    position_0_.field(local_atoms)
+      .copy_from_device_async(local_atoms.atom.position_per_atom.data(), local_atoms.stream);
   }
 }
 
@@ -216,16 +216,16 @@ void Ensemble_TI::close_output_file(const bool print_message)
 void Ensemble_TI_Base::add_spring_force(const Box& box, Atom& atom)
 {
   update_springs();
-  for (auto local : atom_range(atom)) {
-    const int p = local.index;
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    const int n = local_atoms.atom.number_of_atoms;
     if (energy_[p].size() != static_cast<size_t>(n))
       energy_[p].resize_reuse(n);
     if (!n)
       continue;
-    const auto* x = local.atom.position_per_atom.data();
-    double* f = local.atom.force_per_atom.data();
-    gpu_add_spring_force<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
+    const auto* x = local_atoms.atom.position_per_atom.data();
+    double* f = local_atoms.atom.force_per_atom.data();
+    gpu_add_spring_force<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
       n,
       box,
       lambda_,
@@ -248,11 +248,11 @@ double sum_ti_energy(MultiGPU* multi, GPU_Vector<double>* energy)
 {
   double sum = 0.0;
   if (multi) {
-    for (auto local : local_atoms(multi)) {
-      const int n = local.atom.number_of_atoms;
+    for (auto local_atoms : make_atom_range(multi)) {
+      const int n = local_atoms.atom.number_of_atoms;
       if (!n)
         continue;
-      gpu_sum_ti_energy<<<1, 1024, 0, local.stream>>>(n, energy[local.index].data());
+      gpu_sum_ti_energy<<<1, 1024, 0, local_atoms.stream>>>(n, energy[local_atoms.index].data());
       GPU_CHECK_KERNEL
     }
     multi->reduce_sum(energy, &sum, 1);

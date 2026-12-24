@@ -544,15 +544,15 @@ void CNA::end_of_step(
 {
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
   std::fill(counts_.begin(), counts_.end(), 0);
-  for (auto local : locals(atom)) {
-    if (!local.atom.number_of_atoms)
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
       continue;
     auto data = sample_->structure_data(
-      atom, box, local.index, Structure_Data::Indexed, is_pimd(integrate.get_type()));
+      atom, box, local_atoms.index, Structure_Data::Indexed, is_pimd(integrate.get_type()));
     data.select(group, grouping_method_, group_id_);
     if (!data.count)
       continue;
-    auto& work = work_[local.index];
+    auto& work = work_[local_atoms.index];
     if (!work.phase_counts.size())
       work.phase_counts.resize(num_phases);
     if (diamond_ && work.nn4_idx.size() < data.type.size() * 4)

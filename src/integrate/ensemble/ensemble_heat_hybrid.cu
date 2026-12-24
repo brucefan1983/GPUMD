@@ -183,7 +183,7 @@ void Ensemble_Heat_Hybrid::initialize_run(
       has_lan_ = true;
       c1_[i] = exp(-0.5 / coupling_[i]);
       c2_[i] = sqrt((1.0 - c1_[i] * c1_[i]) * K_B * target);
-      local_states_[i].initialize_group(atom_range(atom), group[0], label_[i]);
+      local_states_[i].initialize_group(get_local_atoms(atom), group[0], label_[i]);
     }
   }
 

@@ -15,7 +15,7 @@
 
 #pragma once
 
-#include "multigpu/local_atoms.cuh"
+#include "model/local_atoms.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <initializer_list>
 #include <vector>

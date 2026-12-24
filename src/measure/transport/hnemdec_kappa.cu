@@ -51,7 +51,7 @@ void HNEMDEC::pre_run(
 
   NUM_OF_DIFFUSION_COMPONENTS = 3 * number_of_types;
   onsager_.resize(NUM_OF_HEAT_COMPONENTS + NUM_OF_DIFFUSION_COMPONENTS);
-  currents_.initialize_heat(locals(atom), onsager_.size() * output_interval);
+  currents_.initialize_heat(get_local_atoms(atom), onsager_.size() * output_interval);
   const int N = atom.number_of_atoms;
   cpu_mass_type.assign(number_of_types, 0.0);
 
@@ -67,12 +67,12 @@ void HNEMDEC::pre_run(
   if (find_mass_type != number_of_types) {
     PRINT_INPUT_ERROR("mass type and element type do not match.\n");
   }
-  mass_type.initialize(locals(atom), number_of_types, cpu_mass_type.data());
+  mass_type.initialize(get_local_atoms(atom), number_of_types, cpu_mass_type.data());
 
   if (compute == 0) {
     std::vector<double> cpu_coefficient(number_of_types * 2);
     tensor_per_atom_.resize(currents_.count());
-    tensor_sum_.initialize_feedback(locals(atom), 9);
+    tensor_sum_.initialize_feedback(get_local_atoms(atom), 9);
 
     const double temperature = integrate.get_temperature1();
     for (int i = 0; i < number_of_types; i++) {
@@ -80,7 +80,7 @@ void HNEMDEC::pre_run(
       cpu_coefficient[i * 2] = (c_hv - 1) / N;
       cpu_coefficient[i * 2 + 1] = K_B * temperature * c_hv;
     }
-    coefficient_.initialize(locals(atom), cpu_coefficient.size(), cpu_coefficient.data());
+    coefficient_.initialize(get_local_atoms(atom), cpu_coefficient.size(), cpu_coefficient.data());
     FACTOR = 1.0;
   } else {
     const int element_index = compute - 1;
@@ -106,7 +106,7 @@ void HNEMDEC::pre_run(
       }
     }
 
-    coefficient_.initialize(locals(atom), cpu_coefficient.size(), cpu_coefficient.data());
+    coefficient_.initialize(get_local_atoms(atom), cpu_coefficient.size(), cpu_coefficient.data());
 
     FACTOR = N * (1.0 / partial_mass + 1.0 / element_mass);
     FACTOR = 1.0 / FACTOR;
@@ -268,52 +268,52 @@ void HNEMDEC::post_force(
     return;
 
   if (compute == 0) {
-    for (auto part : locals(atom)) {
-      const int p = part.index;
-      auto& local = part.atom;
-      const int N = local.number_of_atoms;
+    for (const auto& local_atoms : get_local_atoms(atom)) {
+      const int p = local_atoms.index;
+      auto& atom_data = local_atoms.atom;
+      const int N = atom_data.number_of_atoms;
       auto& tensor = tensor_per_atom_[p];
       if (!N)
         continue;
       if (tensor.size() < static_cast<size_t>(N) * 9) {
         tensor.resize_reuse(static_cast<size_t>(N) * 9);
       }
-      gpu_find_per_atom_tensor<<<(N - 1) / 128 + 1, 128, 0, part.stream>>>(
+      gpu_find_per_atom_tensor<<<(N - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
         N,
-        local.mass.data(),
-        local.potential_per_atom.data(),
-        local.velocity_per_atom.data(),
-        local.velocity_per_atom.data() + N,
-        local.velocity_per_atom.data() + 2 * N,
-        local.virial_per_atom.data() + 0 * N,
-        local.virial_per_atom.data() + 3 * N,
-        local.virial_per_atom.data() + 4 * N,
-        local.virial_per_atom.data() + 6 * N,
-        local.virial_per_atom.data() + 1 * N,
-        local.virial_per_atom.data() + 5 * N,
-        local.virial_per_atom.data() + 7 * N,
-        local.virial_per_atom.data() + 8 * N,
-        local.virial_per_atom.data() + 2 * N,
+        atom_data.mass.data(),
+        atom_data.potential_per_atom.data(),
+        atom_data.velocity_per_atom.data(),
+        atom_data.velocity_per_atom.data() + N,
+        atom_data.velocity_per_atom.data() + 2 * N,
+        atom_data.virial_per_atom.data() + 0 * N,
+        atom_data.virial_per_atom.data() + 3 * N,
+        atom_data.virial_per_atom.data() + 4 * N,
+        atom_data.virial_per_atom.data() + 6 * N,
+        atom_data.virial_per_atom.data() + 1 * N,
+        atom_data.virial_per_atom.data() + 5 * N,
+        atom_data.virial_per_atom.data() + 7 * N,
+        atom_data.virial_per_atom.data() + 8 * N,
+        atom_data.virial_per_atom.data() + 2 * N,
         tensor.data());
       GPU_CHECK_KERNEL
 
-      sum_components(N, 9, tensor.data(), tensor_sum_[p].data(), 1, part.stream);
+      sum_components(N, 9, tensor.data(), tensor_sum_[p].data(), 1, local_atoms.stream);
     }
-    tensor_sum_.sum_to_all(locals(atom));
+    tensor_sum_.sum_to_all(get_local_atoms(atom));
   }
 
-  for (auto part : locals(atom)) {
-    const int p = part.index;
-    auto& local = part.atom;
-    const int N = local.number_of_atoms;
+  for (const auto& local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    auto& atom_data = local_atoms.atom;
+    const int N = atom_data.number_of_atoms;
     if (!N)
       continue;
     if (compute == 0) {
       auto& tensor = tensor_per_atom_[p];
-      gpu_add_heat_flow_driving_force<<<(N - 1) / 128 + 1, 128, 0, part.stream>>>(
+      gpu_add_heat_flow_driving_force<<<(N - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
         N,
         coefficient_[p].data(),
-        local.type.data(),
+        atom_data.type.data(),
         fe_x,
         fe_y,
         fe_z,
@@ -327,21 +327,21 @@ void HNEMDEC::post_force(
         tensor.data() + 8 * N,
         tensor.data() + 2 * N,
         tensor_sum_[p].data(),
-        local.force_per_atom.data(),
-        local.force_per_atom.data() + N,
-        local.force_per_atom.data() + 2 * N);
+        atom_data.force_per_atom.data(),
+        atom_data.force_per_atom.data() + N,
+        atom_data.force_per_atom.data() + 2 * N);
       GPU_CHECK_KERNEL
     } else {
-      gpu_add_color_driving_force<<<(N - 1) / 128 + 1, 128, 0, part.stream>>>(
+      gpu_add_color_driving_force<<<(N - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
         N,
         coefficient_[p].data(),
-        local.type.data(),
+        atom_data.type.data(),
         fe_x,
         fe_y,
         fe_z,
-        local.force_per_atom.data(),
-        local.force_per_atom.data() + N,
-        local.force_per_atom.data() + 2 * N);
+        atom_data.force_per_atom.data(),
+        atom_data.force_per_atom.data() + N,
+        atom_data.force_per_atom.data() + 2 * N);
       GPU_CHECK_KERNEL
     }
   }
@@ -364,31 +364,31 @@ void HNEMDEC::end_of_step(
   const bool output_flag = sample_step + 1 == output_interval;
   sync_after_end_of_step_ = !output_flag;
 
-  for (auto part : locals(atom)) {
-    const int p = part.index;
-    auto& local = part.atom;
-    if (local.number_of_atoms > 0) {
+  for (const auto& local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    auto& atom_data = local_atoms.atom;
+    if (atom_data.number_of_atoms > 0) {
       compute_heat(
-        local.mass,
-        local.potential_per_atom,
-        local.virial_per_atom,
-        local.velocity_per_atom,
-        local.heat_per_atom,
-        part.stream);
+        atom_data.mass,
+        atom_data.potential_per_atom,
+        atom_data.virial_per_atom,
+        atom_data.velocity_per_atom,
+        atom_data.heat_per_atom,
+        local_atoms.stream);
     }
-    gpu_sum_heat_and_diffusion<<<onsager_.size(), 1024, 0, part.stream>>>(
-      local.number_of_atoms,
+    gpu_sum_heat_and_diffusion<<<onsager_.size(), 1024, 0, local_atoms.stream>>>(
+      atom_data.number_of_atoms,
       sample_step,
-      local.type.data(),
+      atom_data.type.data(),
       mass_type[p].data(),
-      local.velocity_per_atom.data(),
-      local.heat_per_atom.data(),
+      atom_data.velocity_per_atom.data(),
+      atom_data.heat_per_atom.data(),
       currents_[p].data());
     GPU_CHECK_KERNEL
   }
 
   if (output_flag) {
-    currents_.sum_frames(locals(atom), onsager_.size(), onsager_.data());
+    currents_.sum_frames(get_local_atoms(atom), onsager_.size(), onsager_.data());
 
     const double temperature = integrate.get_temperature2();
     const double volume = box.get_volume();
@@ -425,6 +425,7 @@ void HNEMDEC::post_run(const int, const double, Integrate&, Atom&, Box&) { compu
 
 HNEMDEC::HNEMDEC(const std::vector<std::string>& tokens)
 {
+  apply_every_step(1);
   parse(tokens);
   action_name = "compute_hnemdec";
 }

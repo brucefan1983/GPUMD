@@ -24,7 +24,7 @@ Major contributors:
 
 #include "force/force.cuh"
 #include "minimizer_fire.cuh"
-#include "multigpu/local_atoms.cuh"
+#include "model/local_atoms.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
 #include <cmath>
@@ -122,8 +122,8 @@ void Minimizer_FIRE::initialize_fire(MultiGPU* multi, bool replica, bool cell)
 
 void Minimizer_FIRE::reset_velocity(Atom& atom, gpuStream_t stream)
 {
-  for (auto local : local_atoms(multi_, atom, stream))
-    velocity_.field(local).fill_async(0.0, local.stream);
+  for (auto local_atoms : make_atom_range(multi_, atom, stream))
+    velocity_.field(local_atoms).fill_async(0.0, local_atoms.stream);
 }
 
 bool Minimizer_FIRE::advance(
@@ -131,20 +131,20 @@ bool Minimizer_FIRE::advance(
 {
   velocity_.update();
   bool include_cell = cell != nullptr;
-  for (auto local : local_atoms(multi_, atom, stream)) {
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : make_atom_range(multi_, atom, stream)) {
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
-    const int p = local.index;
-    reduce_products<<<3, 1024, 0, local.stream>>>(
+    const int p = local_atoms.index;
+    reduce_products<<<3, 1024, 0, local_atoms.stream>>>(
       3 * n,
-      local.atom.force_per_atom.data(),
+      local_atoms.atom.force_per_atom.data(),
       velocity_.data(p),
       include_cell ? cell->state : FIRE_Cell{},
       include_cell,
       totals_[p].data());
     GPU_CHECK_KERNEL
-    collect(p, 3, local.stream);
+    collect(p, 3, local_atoms.stream);
     include_cell = false;
   }
   double products[3];
@@ -164,20 +164,20 @@ bool Minimizer_FIRE::advance(
     if (multi_)
       multi_->check_box(cell->box);
   }
-  for (auto local : local_atoms(multi_, atom, stream)) {
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : make_atom_range(multi_, atom, stream)) {
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
     const int blocks = (n - 1) / 128 + 1;
-    const double* f = local.atom.force_per_atom.data();
-    double* v = velocity_.data(local.index);
-    double* r = multi_ ? local.atom.position_per_atom.data() : position.data();
+    const double* f = local_atoms.atom.force_per_atom.data();
+    double* v = velocity_.data(local_atoms.index);
+    double* r = multi_ ? local_atoms.atom.position_per_atom.data() : position.data();
     if (cell)
       move_atoms<true>
-        <<<blocks, 128, 0, local.stream>>>(n, dt, factor, mix, reset, strain, f, v, r);
+        <<<blocks, 128, 0, local_atoms.stream>>>(n, dt, factor, mix, reset, strain, f, v, r);
     else
       move_atoms<false>
-        <<<blocks, 128, 0, local.stream>>>(n, dt, factor, mix, reset, strain, f, v, r);
+        <<<blocks, 128, 0, local_atoms.stream>>>(n, dt, factor, mix, reset, strain, f, v, r);
     GPU_CHECK_KERNEL
   }
   return cell != nullptr || products[1] > 0.0;

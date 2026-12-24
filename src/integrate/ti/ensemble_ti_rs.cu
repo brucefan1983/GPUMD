@@ -214,12 +214,12 @@ void Ensemble_TI_RS::close_output_file(const bool print_message)
 
 void Ensemble_TI_RS::scale_force(Atom& atom)
 {
-  for (auto local : atom_range(atom)) {
-    const int N = local.atom.number_of_atoms;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int N = local_atoms.atom.number_of_atoms;
     if (!N)
       continue;
-    gpu_scale_force<<<(N - 1) / 128 + 1, 128, 0, local.stream>>>(
-      N, lambda_, local.atom.force_per_atom.data(), local.atom.virial_per_atom.data());
+    gpu_scale_force<<<(N - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
+      N, lambda_, local_atoms.atom.force_per_atom.data(), local_atoms.atom.virial_per_atom.data());
     GPU_CHECK_KERNEL
   }
 }

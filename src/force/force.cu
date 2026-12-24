@@ -377,6 +377,12 @@ const GPU_Vector<double>& Force::apply_pbc(
   return wrapped_position;
 }
 
+void Force::request_neighbors(double cutoff)
+{
+  request_ = {cutoff, {}};
+  fallback_.reset();
+}
+
 void Force::complete_neighbors(Box& box, int n, const GPU_Vector<double>& position)
 {
   if (request_.list.NN)

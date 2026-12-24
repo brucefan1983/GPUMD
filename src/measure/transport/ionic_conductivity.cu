@@ -61,7 +61,7 @@ void IC::pre_run(
     PRINT_INPUT_ERROR("No atoms found for the specified type.\n");
   }
 
-  history_.initialize(locals(atom), num_correlation_steps_, temp_list);
+  history_.initialize(get_local_atoms(atom), num_correlation_steps_, temp_list);
   dt_in_natural_units_ = time_step * sample_interval_;
   dt_in_ps_ = dt_in_natural_units_ * TIME_UNIT_CONVERSION / 1000.0;
   volume_ = box.get_volume();

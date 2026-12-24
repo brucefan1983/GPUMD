@@ -84,8 +84,8 @@ static void __global__ add_efield_bec(
 void Add_Efield::setup_force(
   const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force& force)
 {
-  for (auto local : locals(atom))
-    apply_field(0, local.groups(group), local.atom, force, local.stream);
+  for (auto local_atoms : get_local_atoms(atom))
+    apply_field(0, local_atoms.groups(group), local_atoms.atom, force, local_atoms.stream);
 }
 
 void Add_Efield::post_force(
@@ -97,8 +97,8 @@ void Add_Efield::post_force(
   Box&,
   Force& force)
 {
-  for (auto local : locals(atom))
-    apply_field(step + 1, local.groups(group), local.atom, force, local.stream);
+  for (auto local_atoms : get_local_atoms(atom))
+    apply_field(step + 1, local_atoms.groups(group), local_atoms.atom, force, local_atoms.stream);
 }
 
 void Add_Efield::apply_field(
@@ -143,6 +143,7 @@ void Add_Efield::apply_field(
 Add_Efield::Add_Efield(
   const std::vector<std::string>& tokens, const std::vector<Group>& group, bool is_nep_charge)
 {
+  apply_every_step();
   const int num_param = tokens.size();
   action_name = "add_efield";
   printf("Add electric field.\n");

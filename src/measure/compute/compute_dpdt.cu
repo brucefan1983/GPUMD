@@ -152,23 +152,23 @@ void Compute_dpdt::end_of_step(
   Force& force)
 {
   float total[3] = {};
-  for (auto local : locals(atom)) {
-    if (!local.atom.number_of_atoms)
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
       continue;
-    auto& work = work_[local.index];
-    sample(local.atom, model_bec(local.atom, force), work, local.stream);
+    auto& work = work_[local_atoms.index];
+    sample(local_atoms.atom, model_bec(local_atoms.atom, force), work, local_atoms.stream);
     if (distributed())
-      work.total.copy_to_host_async(partial_.data() + 3 * local.index, local.stream);
+      work.total.copy_to_host_async(partial_.data() + 3 * local_atoms.index, local_atoms.stream);
     else
       work.total.copy_to_host(total);
   }
   if (distributed()) {
-    for (auto local : locals(atom)) {
-      if (!local.atom.number_of_atoms)
+    for (auto local_atoms : get_local_atoms(atom)) {
+      if (!local_atoms.atom.number_of_atoms)
         continue;
-      CHECK(gpuStreamSynchronize(local.stream));
+      CHECK(gpuStreamSynchronize(local_atoms.stream));
       for (int d = 0; d < 3; ++d)
-        total[d] += partial_[3 * local.index + d];
+        total[d] += partial_[3 * local_atoms.index + d];
     }
   }
   p_integral_time_ += p_integral_dt_ * TIME_UNIT_CONVERSION;

@@ -75,13 +75,14 @@ static void deform_atoms(Atom& atom, const double deformation_matrix[3][3], gpuS
 
 void deform_atoms(Local_Atom_Range atoms, const double deformation_matrix[3][3])
 {
-  for (auto local : atoms)
-    if (local.atom.number_of_atoms)
-      deform_atoms(local.atom, deformation_matrix, local.stream);
+  for (auto local_atoms : atoms)
+    if (local_atoms.atom.number_of_atoms)
+      deform_atoms(local_atoms.atom, deformation_matrix, local_atoms.stream);
 }
 
 Deform::Deform(const std::vector<std::string>& tokens)
 {
+  apply_every_step(0, Update::Position);
   parse(tokens);
   action_name = "deform";
 }
@@ -284,7 +285,7 @@ void Deform::post_integrate1(
     }
     box.get_inverse();
 
-    deform_atoms(locals(atom), deformation_matrix);
+    deform_atoms(get_local_atoms(atom), deformation_matrix);
     return;
   }
 
@@ -318,5 +319,5 @@ void Deform::post_integrate1(
   }
   box.get_inverse();
 
-  deform_atoms(locals(atom), deformation_matrix);
+  deform_atoms(get_local_atoms(atom), deformation_matrix);
 }

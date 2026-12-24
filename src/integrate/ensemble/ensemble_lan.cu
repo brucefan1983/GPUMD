@@ -63,8 +63,8 @@ void Langevin_State::initialize_partitions(
     for (int i = 0; i < group->cpu_size[label]; ++i)
       rank[group->cpu_contents[group->cpu_size_sum[label] + i]] = i;
   }
-  for (auto local : local_atoms(&multi)) {
-    const int p = local.index;
+  for (auto local_atoms : make_atom_range(&multi)) {
+    const int p = local_atoms.index;
     const int n = ids(p).size();
     if (!n)
       continue;
@@ -75,13 +75,13 @@ void Langevin_State::initialize_partitions(
       for (int i = 0; i < n; ++i)
         indices[i] = rank[ids(p)[i]];
       sequence.resize(n);
-      sequence.copy_from_host_async(indices.data(), local.stream);
+      sequence.copy_from_host_async(indices.data(), local_atoms.stream);
     }
-    initialize_curand_states<<<(n + 127) / 128, 128, 0, local.stream>>>(
-      data(p), n, seed, group ? sequence.data() : local.global_id);
+    initialize_curand_states<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
+      data(p), n, seed, group ? sequence.data() : local_atoms.global_id);
     GPU_CHECK_KERNEL
     if (group)
-      CHECK(gpuStreamSynchronize(local.stream));
+      CHECK(gpuStreamSynchronize(local_atoms.stream));
   }
 }
 
@@ -96,14 +96,14 @@ GPU_Vector<double>& Langevin_State::workspace(int p, int size)
 void Langevin_State::apply(Atom& atom, double c1, double c2)
 {
   update();
-  auto atoms = local_atoms(multi_, atom);
-  for (auto local : atoms) {
-    const int n = local.atom.number_of_atoms;
+  auto atoms = make_atom_range(multi_, atom);
+  for (auto local_atoms : atoms) {
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
-    auto* v = local.atom.velocity_per_atom.data();
-    gpu_langevin<<<(n + 127) / 128, 128, 0, local.stream>>>(
-      data(local.index), n, c1, c2, local.atom.mass.data(), v, v + n, v + 2 * n);
+    auto* v = local_atoms.atom.velocity_per_atom.data();
+    gpu_langevin<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
+      data(local_atoms.index), n, c1, c2, local_atoms.atom.mass.data(), v, v + n, v + 2 * n);
     GPU_CHECK_KERNEL
   }
   remove_momentum(atoms);
@@ -114,38 +114,38 @@ void Langevin_State::remove_momentum(Local_Atom_Range atoms)
   auto* multi = atoms.partitions();
   if (multi && workspace_.empty())
     workspace_.resize(multi->number_of_partitions());
-  for (auto local : atoms) {
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : atoms) {
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
-    const int p = local.index;
-    auto* v = local.atom.velocity_per_atom.data();
+    const int p = local_atoms.index;
+    auto* v = local_atoms.atom.velocity_per_atom.data();
     auto* output = multi ? workspace(p, 4).data() : nullptr;
-    gpu_find_momentum<<<4, 1024, 0, local.stream>>>(
-      n, local.atom.mass.data(), v, v + n, v + 2 * n, output);
+    gpu_find_momentum<<<4, 1024, 0, local_atoms.stream>>>(
+      n, local_atoms.atom.mass.data(), v, v + n, v + 2 * n, output);
     GPU_CHECK_KERNEL
   }
   Momentum total = {};
   if (multi)
     multi->reduce_sum(workspace_.data(), total.values, 4);
-  for (auto local : atoms) {
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : atoms) {
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
-    auto* v = local.atom.velocity_per_atom.data();
-    gpu_correct_momentum<<<(n + 127) / 128, 128, 0, local.stream>>>(
+    auto* v = local_atoms.atom.velocity_per_atom.data();
+    gpu_correct_momentum<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
       n, v, v + n, v + 2 * n, multi != nullptr, total);
     GPU_CHECK_KERNEL
   }
 }
 
 static void measure_groups(
-  const Local_Atoms& local, const Group& group, double* ke, int count, const int* labels)
+  const Local_Atoms& local_atoms, const Group& group, double* ke, int count, const int* labels)
 {
-  const auto& atom = local.atom;
+  const auto& atom = local_atoms.atom;
   const int n = atom.number_of_atoms;
   const auto* v = atom.velocity_per_atom.data();
-  find_ke<<<count, 512, 0, local.stream>>>(
+  find_ke<<<count, 512, 0, local_atoms.stream>>>(
     group.size.data(),
     group.size_sum.data(),
     group.contents.data(),
@@ -182,35 +182,35 @@ void Ensemble::apply_langevin_groups(
   double* transferred,
   const int* active)
 {
-  auto atoms = atom_range(atom);
+  auto atoms = get_local_atoms(atom);
   for (int i = 0; i < count; ++i)
     if (!active || active[i])
       states[i].update();
   if (multigpu_ && langevin_labels_.empty()) {
     langevin_labels_.resize(atoms.size());
     local_moments_.resize(atoms.size());
-    for (auto local : atoms) {
-      auto& ids = langevin_labels_[local.index];
+    for (auto local_atoms : atoms) {
+      auto& ids = langevin_labels_[local_atoms.index];
       ids.resize(count);
       ids.copy_from_host(labels);
       CHECK(gpuStreamSynchronize(nullptr));
     }
   }
   const int width = multigpu_ ? count : group.number;
-  for (auto local : atoms) {
-    if (!local.atom.number_of_atoms)
+  for (auto local_atoms : atoms) {
+    if (!local_atoms.atom.number_of_atoms)
       continue;
-    const int p = local.index;
-    const auto& g = local.group(group);
+    const int p = local_atoms.index;
+    const auto& g = local_atoms.group(group);
     auto& ke = multigpu_ ? local_moments_[p] : group_kinetic_energy_;
     if (ke.size() < size_t(2 * width))
       ke.resize(2 * width);
     const int* ids = multigpu_ ? langevin_labels_[p].data() : nullptr;
-    measure_groups(local, g, ke.data(), width, ids);
+    measure_groups(local_atoms, g, ke.data(), width, ids);
     for (int i = 0; i < count; ++i)
       if (!active || active[i])
-        states[i].apply_group(local.atom, g, labels[i], c1[i], c2[i], p, local.stream);
-    measure_groups(local, g, ke.data() + width, width, ids);
+        states[i].apply_group(local_atoms.atom, g, labels[i], c1[i], c2[i], p, local_atoms.stream);
+    measure_groups(local_atoms, g, ke.data() + width, width, ids);
   }
   const auto* values = atoms.read_partials(
     multigpu_ ? local_moments_.data() : &group_kinetic_energy_,
@@ -351,7 +351,7 @@ void Ensemble_LAN::initialize_run(const double, Atom& atom, Box&, const std::vec
   c1_ = exp(-0.5 / temperature_coupling);
   if (run_mode_ == RunMode::NVT) {
     c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
-    local_states_.initialize(atom_range(atom), rand());
+    local_states_.initialize(get_local_atoms(atom), rand());
     return;
   }
 
@@ -362,7 +362,7 @@ void Ensemble_LAN::initialize_run(const double, Atom& atom, Box&, const std::vec
   energy_transferred[1] = 0.0;
   if (run_mode_ == RunMode::HEAT_REGION) {
     const int number_of_atoms = atom.number_of_atoms;
-    local_states_.initialize(atom_range(atom), rand());
+    local_states_.initialize(get_local_atoms(atom), rand());
     const int number_of_blocks = (number_of_atoms - 1) / 512 + 1;
     // Four totals followed by the block partial sums, before and after thermostatting.
     initialize_group_kinetic_energy_workspace(4 + 4 * number_of_blocks);
@@ -374,8 +374,8 @@ void Ensemble_LAN::initialize_run(const double, Atom& atom, Box&, const std::vec
 
 void Ensemble_LAN::initialize_heat_groups(Atom& atom, const Group& group)
 {
-  baths_[0].initialize_group(atom_range(atom), group, source);
-  baths_[1].initialize_group(atom_range(atom), group, sink);
+  baths_[0].initialize_group(get_local_atoms(atom), group, source);
+  baths_[1].initialize_group(get_local_atoms(atom), group, sink);
   initialize_group_kinetic_energy_workspace(2 * group.number);
 }
 
@@ -397,19 +397,19 @@ void Ensemble_LAN::integrate_heat_lan_region_half(const Box& box, Atom& atom)
 {
   local_states_.update();
   double single[4] = {};
-  for (auto local : atom_range(atom)) {
-    const int p = local.index;
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
     const int blocks = (n - 1) / 512 + 1;
     const dim3 grid(blocks, 2);
-    const auto* x = local.atom.position_per_atom.data();
-    auto* v = local.atom.velocity_per_atom.data();
-    const auto* mass = local.atom.mass.data();
+    const auto* x = local_atoms.atom.position_per_atom.data();
+    auto* v = local_atoms.atom.velocity_per_atom.data();
+    const auto* mass = local_atoms.atom.mass.data();
     auto& ke = multigpu_ ? local_states_.workspace(p, 4 + 4 * blocks) : group_kinetic_energy_;
     auto* states = local_states_.data(p);
-    find_ke_region<<<grid, 512, 0, local.stream>>>(
+    find_ke_region<<<grid, 512, 0, local_atoms.stream>>>(
       n,
       box,
       source_region_,
@@ -424,7 +424,7 @@ void Ensemble_LAN::integrate_heat_lan_region_half(const Box& box, Atom& atom)
       ke.data() + 4);
     GPU_CHECK_KERNEL
 
-    gpu_langevin_region<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
+    gpu_langevin_region<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
       states,
       n,
       box,
@@ -442,7 +442,7 @@ void Ensemble_LAN::integrate_heat_lan_region_half(const Box& box, Atom& atom)
       v + 2 * n);
     GPU_CHECK_KERNEL
 
-    find_ke_region<<<grid, 512, 0, local.stream>>>(
+    find_ke_region<<<grid, 512, 0, local_atoms.stream>>>(
       n,
       box,
       source_region_,
@@ -457,12 +457,12 @@ void Ensemble_LAN::integrate_heat_lan_region_half(const Box& box, Atom& atom)
       ke.data() + 4 + 2 * blocks);
     GPU_CHECK_KERNEL
 
-    sum_ke_region<<<4, 512, 0, local.stream>>>(blocks, ke.data() + 4, ke.data());
+    sum_ke_region<<<4, 512, 0, local_atoms.stream>>>(blocks, ke.data() + 4, ke.data());
     GPU_CHECK_KERNEL
   }
-  const auto* values = atom_range(atom).read_partials(
+  const auto* values = get_local_atoms(atom).read_partials(
     multigpu_ ? local_states_.workspaces() : &group_kinetic_energy_, single, 4);
-  for (int p = 0; p < partition_count(); ++p) {
+  for (int p = 0; p < local_count(); ++p) {
     const auto* ek2 = values + 4 * p;
     energy_transferred[0] += ek2[0] * 0.5;
     energy_transferred[1] += ek2[1] * 0.5;

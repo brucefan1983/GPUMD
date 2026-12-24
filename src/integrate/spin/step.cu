@@ -127,15 +127,15 @@ void Spin_Ensemble::prepare_pressure_virial(Atom& atom)
 {
   if (pressure_virial_.empty())
     return;
-  for (auto local : atom_range(atom)) {
-    const int p = local.index;
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
     if (pressure_virial_[p].size() != 6 * static_cast<size_t>(n))
       pressure_virial_[p].resize_reuse(6 * n);
-    project_pressure_virial<<<(n + 127) / 128, 128, 0, local.stream>>>(
-      n, local.atom.virial_per_atom.data(), pressure_virial_[p].data());
+    project_pressure_virial<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
+      n, local_atoms.atom.virial_per_atom.data(), pressure_virial_[p].data());
     GPU_CHECK_KERNEL
   }
 }
@@ -162,24 +162,24 @@ void Spin_Ensemble::evaluate(Force& force, Box& box, Atom& atom, const std::vect
 {
   force.compute(box, atom, group);
   modifiers_.update();
-  for (auto local : atom_range(atom)) {
-    const int p = local.index;
-    auto& a = local.atom;
-    const int n = a.number_of_atoms;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    auto& atom_data = local_atoms.atom;
+    const int n = atom_data.number_of_atoms;
     if (!n)
       continue;
     const double* delta = modifiers_.data(p);
-    restore_modifiers<<<(n + 127) / 128, 128, 0, local.stream>>>(
+    restore_modifiers<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
       n,
       delta,
       delta + 3 * n,
       delta + 6 * n,
       delta + 7 * n,
-      a.spin_per_atom.data(),
-      a.force_per_atom.data(),
-      a.mforce_per_atom.data(),
-      a.potential_per_atom.data(),
-      a.virial_per_atom.data());
+      atom_data.spin_per_atom.data(),
+      atom_data.force_per_atom.data(),
+      atom_data.mforce_per_atom.data(),
+      atom_data.potential_per_atom.data(),
+      atom_data.virial_per_atom.data());
     GPU_CHECK_KERNEL
   }
 }
@@ -195,21 +195,21 @@ void Spin_Ensemble::refresh_endpoint(
   // Reuse each Action's already sampled increment. Replaying post_force would
   // resample mechanical noise. Magnetic Actions add a constant field on a group
   // or fractional region; the corrector preserves membership under cell scaling.
-  modifiers_.initialize(atom_range(atom), 16);
-  for (auto local : atom_range(atom)) {
-    const int p = local.index;
-    const auto& a = local.atom;
-    const int n = a.number_of_atoms;
+  modifiers_.initialize(get_local_atoms(atom), 16);
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    const auto& atom_data = local_atoms.atom;
+    const int n = atom_data.number_of_atoms;
     if (!n)
       continue;
     double* delta = modifiers_.data(p);
-    capture_modifiers<<<(n + 127) / 128, 128, 0, local.stream>>>(
+    capture_modifiers<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
       n,
-      a.spin_per_atom.data(),
-      a.force_per_atom.data(),
-      a.mforce_per_atom.data(),
-      a.potential_per_atom.data(),
-      a.virial_per_atom.data(),
+      atom_data.spin_per_atom.data(),
+      atom_data.force_per_atom.data(),
+      atom_data.mforce_per_atom.data(),
+      atom_data.potential_per_atom.data(),
+      atom_data.virial_per_atom.data(),
       delta,
       delta + 3 * n,
       delta + 6 * n,
@@ -220,25 +220,30 @@ void Spin_Ensemble::refresh_endpoint(
   const Box endpoint_box = box;
   if (midpoint) {
     start_position_.update();
-    endpoint_position_.initialize(atom_range(atom), 3);
-    endpoint_images_.initialize(atom_range(atom), 3);
+    endpoint_position_.initialize(get_local_atoms(atom), 3);
+    endpoint_images_.initialize(get_local_atoms(atom), 3);
     for (int i = 0; i < 9; ++i)
       box.cpu_h[i] = 0.5 * (start_box_.cpu_h[i] + endpoint_box.cpu_h[i]);
     box.get_inverse();
     // Interpolate continuously, then wrap completely in the midpoint cell before force evaluation.
-    for (auto local : atom_range(atom)) {
-      const int p = local.index;
-      auto& a = local.atom;
-      const int n = a.number_of_atoms;
+    for (auto local_atoms : get_local_atoms(atom)) {
+      const int p = local_atoms.index;
+      auto& atom_data = local_atoms.atom;
+      const int n = atom_data.number_of_atoms;
       if (!n)
         continue;
-      endpoint_position_.field(local).copy_from_device_async(
-        a.position_per_atom.data(), local.stream);
-      endpoint_images_.field(local).copy_from_device_async(a.position_image.data(), local.stream);
-      midpoint_position<<<(n + 127) / 128, 128, 0, local.stream>>>(
-        n, box, start_position_.data(p), a.unwrapped_position.data(), a.position_per_atom.data());
+      endpoint_position_.field(local_atoms)
+        .copy_from_device_async(atom_data.position_per_atom.data(), local_atoms.stream);
+      endpoint_images_.field(local_atoms)
+        .copy_from_device_async(atom_data.position_image.data(), local_atoms.stream);
+      midpoint_position<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
+        n,
+        box,
+        start_position_.data(p),
+        atom_data.unwrapped_position.data(),
+        atom_data.position_per_atom.data());
       GPU_CHECK_KERNEL
-      a.position_image.fill_async(0, local.stream);
+      atom_data.position_image.fill_async(0, local_atoms.stream);
     }
     evaluate(force, box, atom, group);
   }
@@ -260,10 +265,12 @@ void Spin_Ensemble::refresh_endpoint(
     box = endpoint_box;
     endpoint_position_.update();
     endpoint_images_.update();
-    for (auto local : atom_range(atom)) {
-      const int p = local.index;
-      local.atom.position_per_atom.copy_from_device_async(endpoint_position_.data(p), local.stream);
-      local.atom.position_image.copy_from_device_async(endpoint_images_.data(p), local.stream);
+    for (auto local_atoms : get_local_atoms(atom)) {
+      const int p = local_atoms.index;
+      local_atoms.atom.position_per_atom.copy_from_device_async(
+        endpoint_position_.data(p), local_atoms.stream);
+      local_atoms.atom.position_image.copy_from_device_async(
+        endpoint_images_.data(p), local_atoms.stream);
     }
   }
   evaluate(force, box, atom, group);

@@ -190,7 +190,7 @@ void Ensemble_NPT_QTB::initialize_before_first_step(
   // Call parent init for barostat setup
   Ensemble_MTTK::initialize_before_first_step(time_step, steps, group, box, atom, thermo);
   // Then initialize QTB
-  bath_.initialize(atom_range(atom), t_period_, dt_, qtb_f_max_, qtb_N_f_);
+  bath_.initialize(get_local_atoms(atom), t_period_, dt_, qtb_f_max_, qtb_N_f_);
 }
 
 void Ensemble_NPT_QTB::get_target_temp(
@@ -222,7 +222,7 @@ void Ensemble_NPT_QTB::compute1(
 
   // 2. QTB thermostat half-kick (replaces nhc_temp_integrate)
   get_target_temp(step, number_of_steps, group, box, atom, thermo);
-  bath_.compute1(atom_range(atom), t_target);
+  bath_.compute1(get_local_atoms(atom), t_target);
 
   // 3. Barostat: update omega_dot and scale velocities
   get_h_matrix_from_box(box);
@@ -262,7 +262,7 @@ void Ensemble_NPT_QTB::compute2(
   nh_omega_dot(group, box, atom, thermo);
 
   // 3. QTB thermostat half-kick (replaces nhc_temp_integrate)
-  bath_.compute2(atom_range(atom));
+  bath_.compute2(get_local_atoms(atom));
 
   // 4. Pressure chain thermostat
   nhc_press_integrate(atom);

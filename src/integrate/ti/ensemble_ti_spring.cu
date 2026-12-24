@@ -243,13 +243,13 @@ bool Ensemble_TI_Spring::find_lambda(
     avg_pressure_ += pressure_ / t_equil_;
     if (auto_k_) {
       update_springs();
-      for (auto local : atom_range(atom)) {
-        const int p = local.index;
-        const int n = local.atom.number_of_atoms;
+      for (auto local_atoms : get_local_atoms(atom)) {
+        const int p = local_atoms.index;
+        const int n = local_atoms.atom.number_of_atoms;
         if (!n)
           continue;
-        const auto* x = local.atom.position_per_atom.data();
-        gpu_add_msd<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
+        const auto* x = local_atoms.atom.position_per_atom.data();
+        gpu_add_msd<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
           n,
           box,
           k_.data(p),

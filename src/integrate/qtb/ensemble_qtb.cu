@@ -193,7 +193,8 @@ double Ensemble_QTB::get_temperature2() const { return temperature2_; }
 void Ensemble_QTB::initialize_run(
   const double time_step, Atom& atom, Box&, const std::vector<Group>&)
 {
-  bath_.initialize(atom_range(atom), temperature_coupling, time_step, f_max_input_, n_f_input_);
+  bath_.initialize(
+    get_local_atoms(atom), temperature_coupling, time_step, f_max_input_, n_f_input_);
 }
 
 void QTB_Bath::initialize(
@@ -225,13 +226,13 @@ void QTB_Bath::initialize(
   for (auto& history : history_)
     history.initialize(atoms, nfreq2_);
   local_states_.initialize(atoms, rand());
-  for (auto local : atoms) {
-    const int p = local.index;
+  for (auto local_atoms : atoms) {
+    const int p = local_atoms.index;
     time_H_device_[p].resize_reuse(nfreq2_);
-    const int n = local.atom.number_of_atoms;
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
-    auto stream = local.stream;
+    auto stream = local_atoms.stream;
     auto* states = local_states_.data(p);
     gpu_initialize_qtb_history<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
       states, n, nfreq2_, history_[0].data(p), history_[1].data(p), history_[2].data(p));
@@ -279,12 +280,12 @@ void QTB_Bath::update_time_filter(Local_Atom_Range atoms, const double target_te
     time_H_host_[n] = value / nfreq2_;
   }
 
-  for (auto local : atoms) {
-    auto& filter = time_H_device_[local.index];
-    if (local.stream) {
-      filter.copy_from_host_async(time_H_host_.data(), local.stream);
-      if (!local.atom.number_of_atoms)
-        CHECK(gpuStreamSynchronize(local.stream));
+  for (auto local_atoms : atoms) {
+    auto& filter = time_H_device_[local_atoms.index];
+    if (local_atoms.stream) {
+      filter.copy_from_host_async(time_H_host_.data(), local_atoms.stream);
+      if (!local_atoms.atom.number_of_atoms)
+        CHECK(gpuStreamSynchronize(local_atoms.stream));
     } else {
       filter.copy_from_host(time_H_host_.data());
     }
@@ -299,12 +300,12 @@ void QTB_Bath::refresh_colored_random_force(Local_Atom_Range atoms)
   for (auto& history : history_)
     history.update();
   fran_.initialize(atoms, 3);
-  for (auto local : atoms) {
-    const int p = local.index;
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : atoms) {
+    const int p = local_atoms.index;
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
-    auto stream = local.stream;
+    auto stream = local_atoms.stream;
     auto* states = local_states_.data(p);
     gpu_refresh_qtb_random_force<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
       states,
@@ -312,7 +313,7 @@ void QTB_Bath::refresh_colored_random_force(Local_Atom_Range atoms)
       nfreq2_,
       time_H_device_[p].data(),
       gamma3_prefactor,
-      local.atom.mass.data(),
+      local_atoms.atom.mass.data(),
       history_[0].data(p),
       history_[1].data(p),
       history_[2].data(p),
@@ -326,18 +327,18 @@ void QTB_Bath::refresh_colored_random_force(Local_Atom_Range atoms)
 void QTB_Bath::apply_half_step(Local_Atom_Range atoms)
 {
   fran_.update();
-  for (auto local : atoms) {
-    const int p = local.index;
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : atoms) {
+    const int p = local_atoms.index;
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
-    auto stream = local.stream;
-    auto* v = local.atom.velocity_per_atom.data();
+    auto stream = local_atoms.stream;
+    auto* v = local_atoms.atom.velocity_per_atom.data();
     gpu_apply_qtb_half_step<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
       n,
       0.5 * dt_,
       fric_coef_,
-      local.atom.mass.data(),
+      local_atoms.atom.mass.data(),
       fran_.data(p),
       fran_.data(p) + n,
       fran_.data(p) + 2 * n,
@@ -373,7 +374,7 @@ void Ensemble_QTB::compute1(
   Atom& atom,
   GPU_Vector<double>&)
 {
-  bath_.compute1(atom_range(atom), temperature);
+  bath_.compute1(get_local_atoms(atom), temperature);
   velocity_verlet(true, time_step, group, atom);
 }
 
@@ -389,7 +390,7 @@ void Ensemble_QTB::compute2(
 {
   velocity_verlet(false, time_step, group, atom);
 
-  bath_.compute2(atom_range(atom));
+  bath_.compute2(get_local_atoms(atom));
 
   find_thermo(box.get_volume(), group, atom, thermo);
 }

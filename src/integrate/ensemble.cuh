@@ -16,10 +16,10 @@
 #pragma once
 #include "force/force.cuh"
 #include "model/atom.cuh"
+#include "model/atom_state.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
-#include "multigpu/atom_state.cuh"
-#include "multigpu/local_atoms.cuh"
+#include "model/local_atoms.cuh"
 #include "thermo.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <algorithm>
@@ -191,9 +191,9 @@ public:
 protected:
   MultiGPU* multigpu_ = nullptr;
 
-  int partition_count() const { return multigpu_ ? multigpu_->number_of_partitions() : 1; }
+  int local_count() const { return multigpu_ ? multigpu_->number_of_partitions() : 1; }
 
-  Local_Atom_Range atom_range(Atom& atom) const { return local_atoms(multigpu_, atom); }
+  Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(multigpu_, atom); }
 
   void update_unwrapped_position(Atom& atom, const Box& box);
   void parse_temperature(const std::vector<std::string>& tokens, double& initial, double& final);

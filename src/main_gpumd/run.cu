@@ -90,7 +90,7 @@ static double calculate_time_step(
   double* single)
 {
   double maximum = 0.0;
-  for (auto local : local_atoms(multi, atom)) {
+  for (auto local : make_atom_range(multi, atom)) {
     const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
@@ -257,7 +257,7 @@ void Run::perform_a_run(const int number_of_steps)
   if (adaptive_time_step) {
     if (multi) {
       partial.resize(multi->number_of_partitions());
-      for (auto local : local_atoms(multi))
+      for (auto local : make_atom_range(multi))
         partial[local.index].resize(1);
     } else {
       CHECK(gpuGetSymbolAddress((void**)&single, device_v2_max));
@@ -337,6 +337,7 @@ void Run::perform_a_run(const int number_of_steps)
 
   measure_.post_run(number_of_steps, time_step_, integrate_, atom_, box_);
 
+  force_.request_neighbors(0.0);
   integrate_.finalize(atom_, box_);
   velocity_.finalize();
   max_distance_per_step_ = 0.0;
@@ -547,7 +548,7 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
     }
     return;
   }
-  for (auto local : local_atoms(multigpu_.distributed() ? &multigpu_ : nullptr, atom_)) {
+  for (auto local : make_atom_range(multigpu_.distributed() ? &multigpu_ : nullptr, atom_)) {
     velocity_.apply_ramp(
       vdim,
       vlo * TIME_UNIT_CONVERSION,
@@ -772,7 +773,7 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
   } else {
     multigpu_.check_box(box_);
     deform_atoms(
-      local_atoms(multigpu_.distributed() ? &multigpu_ : nullptr, atom_), deformation_matrix);
+      make_atom_range(multigpu_.distributed() ? &multigpu_ : nullptr, atom_), deformation_matrix);
     multigpu_.synchronize();
   }
 

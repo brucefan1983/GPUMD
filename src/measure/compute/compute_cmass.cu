@@ -130,10 +130,11 @@ void ComputeCmass::end_of_step(
   Force&)
 {
   double sums[4] = {};
-  for (auto local : locals(atom))
-    if (local.atom.number_of_atoms)
-      sample(local.atom, local.groups(groups), sums_[local.index], local.stream);
-  locals(atom).reduce_sum(sums_.data(), sums, 4);
+  for (auto local_atoms : get_local_atoms(atom))
+    if (local_atoms.atom.number_of_atoms)
+      sample(
+        local_atoms.atom, local_atoms.groups(groups), sums_[local_atoms.index], local_atoms.stream);
+  get_local_atoms(atom).reduce_sum(sums_.data(), sums, 4);
   fprintf(
     file_,
     "%20.10e%20.10e%20.10e%20.10e\n",

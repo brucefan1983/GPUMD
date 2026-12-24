@@ -134,8 +134,8 @@ Spin_GLSD::Spin_GLSD(
   if (atoms_.size() > 1)
     host_status_.resize(atoms_.size());
   spin_endpoint_.resize(atoms_.size());
-  for (auto local : atoms_) {
-    const int p = local.index;
+  for (auto local_atoms : atoms_) {
+    const int p = local_atoms.index;
     active_[p].resize(spin_types.size());
     active_[p].copy_from_host(spin_types.data());
     iteration_status_[p].resize(1);
@@ -150,19 +150,19 @@ int Spin_GLSD::midpoint(double dt_ps, double sigma, bool initialize)
   else
     initial_.update();
   int status = 0;
-  for (auto local : atoms_) {
-    const int p = local.index;
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : atoms_) {
+    const int p = local_atoms.index;
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
     if (spin_endpoint_[p].size() != 3 * static_cast<size_t>(n))
       spin_endpoint_[p].resize_reuse(3 * n);
-    iteration_status_[p].fill_async(0, local.stream);
-    gpu_glsd_midpoint<<<(n + 127) / 128, 128, 0, local.stream>>>(
+    iteration_status_[p].fill_async(0, local_atoms.stream);
+    gpu_glsd_midpoint<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
       n,
       active_[p].data(),
-      local.atom.type.data(),
-      local.global_id,
+      local_atoms.atom.type.data(),
+      local_atoms.global_id,
       initialize,
       dt_ps,
       gamma_,
@@ -171,24 +171,24 @@ int Spin_GLSD::midpoint(double dt_ps, double sigma, bool initialize)
       midpoint_tolerance_,
       seed_,
       step_,
-      local.atom.mforce_per_atom.data(),
-      local.atom.spin_per_atom.data(),
+      local_atoms.atom.mforce_per_atom.data(),
+      local_atoms.atom.spin_per_atom.data(),
       initial_.data(p),
       spin_endpoint_[p].data(),
       initial_.data(p) + 3 * n,
       iteration_status_[p].data());
     GPU_CHECK_KERNEL
     if (atoms_.size() > 1)
-      iteration_status_[p].copy_to_host_async(host_status_.data() + p, local.stream);
+      iteration_status_[p].copy_to_host_async(host_status_.data() + p, local_atoms.stream);
     else
       iteration_status_[p].copy_to_host(&status);
   }
   if (atoms_.size() > 1) {
-    for (auto local : atoms_) {
-      if (!local.atom.number_of_atoms)
+    for (auto local_atoms : atoms_) {
+      if (!local_atoms.atom.number_of_atoms)
         continue;
-      CHECK(gpuStreamSynchronize(local.stream));
-      status = std::max(status, host_status_[local.index]);
+      CHECK(gpuStreamSynchronize(local_atoms.stream));
+      status = std::max(status, host_status_[local_atoms.index]);
     }
   }
   return status;
@@ -224,10 +224,11 @@ void Spin_GLSD::compute2(const double time_step)
 
 void Spin_GLSD::finish_step()
 {
-  for (auto local : atoms_) {
-    const int p = local.index;
-    if (local.atom.number_of_atoms)
-      local.atom.spin_per_atom.copy_from_device_async(spin_endpoint_[p].data(), local.stream);
+  for (auto local_atoms : atoms_) {
+    const int p = local_atoms.index;
+    if (local_atoms.atom.number_of_atoms)
+      local_atoms.atom.spin_per_atom.copy_from_device_async(
+        spin_endpoint_[p].data(), local_atoms.stream);
   }
   if (!converged_)
     ++unconverged_steps_;

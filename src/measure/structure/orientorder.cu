@@ -725,11 +725,11 @@ void OrientOrder::end_of_step(
     PRINT_INPUT_ERROR("Cannot use small box for compute_orientorder.");
   }
 
-  for (auto local : locals(atom)) {
-    if (!local.atom.number_of_atoms)
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
       continue;
-    auto data = sample_->structure_data(atom, box, local.index, Structure_Data::Indexed);
-    auto& work = work_[local.index];
+    auto data = sample_->structure_data(atom, box, local_atoms.index, Structure_Data::Indexed);
+    auto& work = work_[local_atoms.index];
     if (data.part) {
       auto& part = *data.part;
       initialize_buffers(work, part.id.size());

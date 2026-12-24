@@ -809,12 +809,12 @@ static __global__ void gpu_scale_positions(
 
 void Ensemble_MTTK::scale_positions(Atom& atom)
 {
-  for (auto local : atom_range(atom)) {
-    if (!local.atom.number_of_atoms)
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
       continue;
-    int n = local.atom.number_of_atoms;
-    gpu_scale_positions<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
-      local.atom.number_of_atoms,
+    int n = local_atoms.atom.number_of_atoms;
+    gpu_scale_positions<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
+      local_atoms.atom.number_of_atoms,
       h_[0][0],
       h_[0][1],
       h_[0][2],
@@ -833,9 +833,9 @@ void Ensemble_MTTK::scale_positions(Atom& atom)
       h_old_inv_[2][0],
       h_old_inv_[2][1],
       h_old_inv_[2][2],
-      local.atom.position_per_atom.data(),
-      local.atom.position_per_atom.data() + n,
-      local.atom.position_per_atom.data() + 2 * n);
+      local_atoms.atom.position_per_atom.data(),
+      local_atoms.atom.position_per_atom.data() + n,
+      local_atoms.atom.position_per_atom.data() + 2 * n);
     GPU_CHECK_KERNEL
   }
 }
@@ -880,16 +880,16 @@ static __global__ void gpu_nh_v_press(
 
 void Ensemble_MTTK::nh_v_press(Atom& atom)
 {
-  for (auto local : atom_range(atom)) {
-    if (!local.atom.number_of_atoms)
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
       continue;
-    int n = local.atom.number_of_atoms;
-    gpu_nh_v_press<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
+    int n = local_atoms.atom.number_of_atoms;
+    gpu_nh_v_press<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
       n,
       dt_,
-      local.atom.velocity_per_atom.data(),
-      local.atom.velocity_per_atom.data() + n,
-      local.atom.velocity_per_atom.data() + 2 * n,
+      local_atoms.atom.velocity_per_atom.data(),
+      local_atoms.atom.velocity_per_atom.data() + n,
+      local_atoms.atom.velocity_per_atom.data() + 2 * n,
       omega_dot_[0][0],
       omega_dot_[0][1],
       omega_dot_[0][2],

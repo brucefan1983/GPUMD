@@ -52,7 +52,8 @@ void SDC::pre_run(
     (grouping_method_ < 0) ? atom.number_of_atoms : groups[grouping_method_].cpu_size[group_id_];
   dt_in_natural_units_ = time_step * sample_interval_;
   dt_in_ps_ = dt_in_natural_units_ * TIME_UNIT_CONVERSION / 1000.0;
-  history_.initialize(locals(atom), num_correlation_steps_, groups, grouping_method_, group_id_);
+  history_.initialize(
+    get_local_atoms(atom), num_correlation_steps_, groups, grouping_method_, group_id_);
 }
 
 void SDC::end_of_step(

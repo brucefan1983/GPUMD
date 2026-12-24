@@ -167,7 +167,7 @@ void EnhancedSamplingEngine::prepare(const int number_of_atoms, MultiGPU* multig
     position_.resize(3 * ids_.size());
     force_.resize(3 * ids_.size());
     virial_.resize(9 * ids_.size());
-    energies_.initialize(local_atoms(multigpu_), 3);
+    energies_.initialize(make_atom_range(multigpu_), 3);
   }
 
   cv_values_.resize(cvs_.size());

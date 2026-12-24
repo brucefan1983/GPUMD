@@ -209,10 +209,10 @@ void Ensemble_MSST::init(
   N = atom.number_of_atoms;
   dthalf = initial_time_step / 2;
   thermo_cpu.resize(thermo.size());
-  gpu_vsum.resize(partition_count());
-  gpu_v_backup.resize(partition_count());
-  for (auto local : atom_range(atom)) {
-    const int p = local.index;
+  gpu_vsum.resize(local_count());
+  gpu_v_backup.resize(local_count());
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
     gpu_vsum[p].resize(1);
   }
   find_thermo(box, group, atom, thermo);
@@ -237,12 +237,12 @@ void Ensemble_MSST::init(
 
 void Ensemble_MSST::get_vsum(Atom& atom)
 {
-  for (auto local : atom_range(atom)) {
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
-    gpu_get_vsum<<<1, 1024, 0, local.stream>>>(
-      n, local.atom.velocity_per_atom.data(), gpu_vsum[local.index].data());
+    gpu_get_vsum<<<1, 1024, 0, local_atoms.stream>>>(
+      n, local_atoms.atom.velocity_per_atom.data(), gpu_vsum[local_atoms.index].data());
     GPU_CHECK_KERNEL
   }
   if (multigpu_)
@@ -254,15 +254,15 @@ void Ensemble_MSST::remap(const double dilation, Box& box, Atom& atom)
   box.cpu_h[shock_direction * 4] *= dilation;
   box.get_inverse();
 
-  for (auto local : atom_range(atom)) {
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
-    gpu_remap<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
+    gpu_remap<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
       n,
       dilation,
-      local.atom.position_per_atom.data() + shock_direction * n,
-      local.atom.velocity_per_atom.data() + shock_direction * n);
+      local_atoms.atom.position_per_atom.data() + shock_direction * n,
+      local_atoms.atom.velocity_per_atom.data() + shock_direction * n);
     GPU_CHECK_KERNEL
   }
 }
@@ -309,16 +309,16 @@ void Ensemble_MSST::get_omega()
 void Ensemble_MSST::msst_v(Atom& atom)
 {
   // propagate particle velocities 1/2 step
-  for (auto local : atom_range(atom)) {
-    const int p = local.index;
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
-    gpu_msst_v<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
+    gpu_msst_v<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
       n,
-      local.atom.force_per_atom.data(),
-      local.atom.velocity_per_atom.data(),
-      local.atom.mass.data(),
+      local_atoms.atom.force_per_atom.data(),
+      local_atoms.atom.velocity_per_atom.data(),
+      local_atoms.atom.mass.data(),
       mu,
       shock_direction,
       omega,
@@ -348,18 +348,18 @@ void Ensemble_MSST::initialize_before_first_step(
 
 void Ensemble_MSST::save_velocity(Atom& atom, bool restore)
 {
-  for (auto local : atom_range(atom)) {
-    const int p = local.index;
-    auto& v = local.atom.velocity_per_atom;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    auto& v = local_atoms.atom.velocity_per_atom;
     if (!v.size())
       continue;
     auto& backup = gpu_v_backup[p];
     if (backup.size() != v.size())
       backup.resize(v.size());
     if (restore) {
-      v.copy_from_device_async(backup.data(), local.stream);
+      v.copy_from_device_async(backup.data(), local_atoms.stream);
     } else {
-      backup.copy_from_device_async(v.data(), local.stream);
+      backup.copy_from_device_async(v.data(), local_atoms.stream);
     }
   }
 }

@@ -27,7 +27,7 @@ PACKAGE_ROOT = Path(__file__).resolve().parent
 # Support direct script execution as well as pytest imports from either suite.
 sys.path.insert(0, str(PACKAGE_ROOT.parent.parent))
 from tests.common.output_checks import (
-    NUMBER_RE, ComparisonError, compare_exact_bytes, compare_numeric_text, normalize_stderr,
+    ComparisonError, compare_exact_bytes, compare_numeric_text, normalize_stderr,
     normalize_stdout, sha256_bytes, sha256_file, validate_csv_output,
     validate_generated_output, validate_xyz_output, validate_yaml_output,
 )
@@ -249,24 +249,19 @@ def validate_comparisons(comparisons: Any, outputs: Set[str], case_id: str) -> N
         raise ConfigurationError(
             f"Case {case_id} comparisons names undeclared output(s): {sorted(unknown_outputs)}"
         )
+    required_keys = {"mode", "rtol", "atol", "reason"}
     for output, comparison in comparisons.items():
-        tolerances = {"rtol", "atol"}
-        if case_id == "qnep_pppm_future_bec":
-            if output == "bec.xyz":
-                tolerances.add("virial_atol")
-            elif output == "thermo.out":
-                tolerances.add("pressure_atol")
-        required_keys = {"mode", "reason"} | tolerances
         if not isinstance(comparison, dict) or set(comparison) != required_keys:
             raise ConfigurationError(
-                f"Case {case_id} comparison for {output} must contain {sorted(required_keys)}"
+                f"Case {case_id} comparison for {output} must contain "
+                "mode, rtol, atol, and reason"
             )
         if comparison["mode"] != "numeric":
             raise ConfigurationError(
                 f"Case {case_id} comparison for {output} only supports "
                 "mode 'numeric'"
             )
-        for tolerance in tolerances:
+        for tolerance in ("rtol", "atol"):
             value = comparison[tolerance]
             if (
                 not is_finite_number(value)
@@ -889,35 +884,6 @@ def read_stream(path: Path) -> bytes:
     return path.read_bytes()
 
 
-def tensor_field_bounds(text: str, comparison: Mapping[str, Any]) -> Dict[int, float]:
-    if "virial_atol" not in comparison and "pressure_atol" not in comparison:
-        return {}
-    bounds = {}
-    first = 1
-    columns = []
-    for line in text.splitlines():
-        count = len(NUMBER_RE.findall(line))
-        if "virial_atol" in comparison and line.startswith("Time="):
-            match = re.search(r'\svirial="([^"]+)"', line)
-            if not match or len(NUMBER_RE.findall(match[1])) != 9:
-                raise ComparisonError("Expected nine total virial components in the XYZ header")
-            start = first + len(NUMBER_RE.findall(line, 0, match.start(1)))
-            for index in range(start, start + 9):
-                bounds[index] = comparison["virial_atol"]
-        elif "pressure_atol" in comparison:
-            if line.startswith("# columns "):
-                columns = line.split()[2:]
-            elif line.strip() and not line.startswith("#"):
-                if count != 18 or columns[3:9] != ["sxx", "syy", "szz", "syz", "sxz", "sxy"]:
-                    raise ComparisonError("Expected six pressure components in an 18-column thermo row")
-                for index in range(first + 3, first + 9):
-                    bounds[index] = comparison["pressure_atol"]
-        first += count
-    if not bounds:
-        raise ComparisonError("Missing tensor fields for the declared comparison")
-    return bounds
-
-
 def compare_run_pair(
     baseline: Mapping[str, Any],
     candidate: Mapping[str, Any],
@@ -975,9 +941,8 @@ def compare_run_pair(
                     float(comparison["rtol"]),
                     float(comparison["atol"]),
                     recorder,
-                    tensor_field_bounds(baseline_text, comparison),
                 )
-                metrics[output].update(comparison)
+                metrics[output]["reason"] = comparison["reason"]
         except (ComparisonError, OSError) as exc:
             comparison_errors.append(str(exc))
 

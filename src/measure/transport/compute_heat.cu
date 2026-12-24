@@ -180,17 +180,20 @@ void compute_heat(
 
 void sample_heat(const Local_Atom_Range& atoms, TransportBuffer& heat, int offset, int stride)
 {
-  for (auto part : atoms) {
-    auto& local = part.atom;
-    if (local.number_of_atoms)
+  for (const auto& local_atoms : atoms) {
+    auto& atom_data = local_atoms.atom;
+    if (atom_data.number_of_atoms)
       compute_heat(
-        local.virial_per_atom, local.velocity_per_atom, local.heat_per_atom, part.stream);
+        atom_data.virial_per_atom,
+        atom_data.velocity_per_atom,
+        atom_data.heat_per_atom,
+        local_atoms.stream);
     sum_components(
-      local.number_of_atoms,
+      atom_data.number_of_atoms,
       5,
-      local.heat_per_atom.data(),
-      heat[part.index].data() + offset,
+      atom_data.heat_per_atom.data(),
+      heat[local_atoms.index].data() + offset,
       stride,
-      part.stream);
+      local_atoms.stream);
   }
 }

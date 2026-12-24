@@ -17,7 +17,7 @@
 #include "force/neighbor.cuh"
 #include "measure/transport/reduction.cuh"
 #include "model/box.cuh"
-#include "multigpu/local_atoms.cuh"
+#include "model/local_atoms.cuh"
 #include "sample.cuh"
 #include "utilities/error.cuh"
 #include <cmath>
@@ -156,13 +156,13 @@ const std::vector<double>& Measure_Sample::virial(GPU_Vector<double>& data, size
   wait_for_fields();
   const size_t count = components - virial_ready_;
   for (size_t p = 0; p < partial_.size(); ++p) {
-    auto& local = gpu ? gpu->local_atom(p).virial_per_atom : data;
-    const int n = gpu ? gpu->local_atom(p).number_of_atoms : local.size() / 9;
+    auto& local_atoms = gpu ? gpu->local_atom(p).virial_per_atom : data;
+    const int n = gpu ? gpu->local_atom(p).number_of_atoms : local_atoms.size() / 9;
     if (!n)
       continue;
     gpu_detail::Device_Guard guard(gpu ? gpu->device_id(p) : 0, gpu != nullptr);
     const auto stream = gpu ? gpu->stream(p) : nullptr;
-    sum_components(n, count, local.data() + virial_ready_ * n, partial_[p].data(), 1, stream);
+    sum_components(n, count, local_atoms.data() + virial_ready_ * n, partial_[p].data(), 1, stream);
   }
   if (gpu)
     gpu->reduce_sum(partial_.data(), total_.data(), total_.size());
@@ -241,36 +241,36 @@ static void read_group(
     packed.resize(gpu.number_of_partitions());
   size_t width = 0;
   int written = 0;
-  for (auto local : local_atoms(&gpu)) {
-    const auto& g = local.groups()[method];
+  for (auto local_atoms : make_atom_range(&gpu)) {
+    const auto& g = local_atoms.groups()[method];
     const int count = g.cpu_size[group];
     if (!count)
       continue;
-    const size_t n = local.atom.number_of_atoms;
-    auto& source = local.atom.*field;
+    const size_t n = local_atoms.atom.number_of_atoms;
+    auto& source = local_atoms.atom.*field;
     if (!width)
       width = source.size() / n;
     if (!width || source.size() != width * n)
       PRINT_INPUT_ERROR("Invalid group field size.");
-    auto& buffer = packed[local.index];
+    auto& buffer = packed[local_atoms.index];
     if (buffer.size() != width * count)
       buffer.resize_reuse(width * count);
-    pack_group<<<(count - 1) / 128 + 1, 128, 0, local.stream>>>(
+    pack_group<<<(count - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
       count, n, width, g.ids(group), source.data(), buffer.data());
     GPU_CHECK_KERNEL
-    gpu.partition(local.index).begin_readback(buffer);
+    gpu.partition(local_atoms.index).begin_readback(buffer);
     written += count;
   }
   if (written != total)
     PRINT_INPUT_ERROR("Inconsistent group size across partitions.");
   values.resize(width * total);
-  for (auto local : local_atoms(&gpu)) {
-    const auto& g = local.groups()[method];
+  for (auto local_atoms : make_atom_range(&gpu)) {
+    const auto& g = local_atoms.groups()[method];
     const int count = g.cpu_size[group];
     if (!count)
       continue;
-    auto& part = gpu.partition(local.index);
-    const auto* data = part.finish_readback(packed[local.index], host);
+    auto& part = gpu.partition(local_atoms.index);
+    const auto* data = part.finish_readback(packed[local_atoms.index], host);
     const auto& ids = part.cpu_global_id;
     for (int i = 0; i < count; ++i) {
       const int id = ids[g.cpu_contents[g.cpu_size_sum[group] + i]];
