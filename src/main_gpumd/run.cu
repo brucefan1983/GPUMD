@@ -229,6 +229,9 @@ void Run::perform_a_run(const int number_of_steps)
     (type == EnsembleType::NVT_QTB || type == EnsembleType::TI_AS || type == EnsembleType::TI_RS)) {
     PRINT_INPUT_ERROR("Adaptive time stepping is not supported by NVT-QTB, TI_AS, or TI_RS.");
   }
+  force_.request_neighbors(std::max(integrate_.neighbor_cutoff(), measure_.neighbor_cutoff()));
+  integrate_.prepare_thermo();
+  measure_.bind_samples();
   integrate_.initialize(time_step_, atom_, box_, group_);
   measure_.pre_run(
     number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);
@@ -244,6 +247,7 @@ void Run::perform_a_run(const int number_of_steps)
 
   for (int step = 0; step < number_of_steps; ++step) {
 
+    const auto sample = measure_.plan(step);
     velocity_.correct_velocity(step, group_, atom_);
 
     calculate_time_step(
@@ -262,7 +266,17 @@ void Run::perform_a_run(const int number_of_steps)
     atom_.update_unwrapped_position(box_);
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
-    integrate_.compute2(time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_);
+    integrate_.compute2(
+      time_step_,
+      step,
+      number_of_steps,
+      group_,
+      box_,
+      atom_,
+      thermo_,
+      force_,
+      sample.thermo,
+      sample.atoms);
     atom_.update_unwrapped_position(box_);
 
     measure_.end_of_step(

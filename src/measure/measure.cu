@@ -76,6 +76,7 @@ Major contributors:
 #include "model/group.cuh"
 #include "utilities/error.cuh"
 #include "utilities/read_file.cuh"
+#include <algorithm>
 #include <iostream>
 #include <string>
 #include <utility>
@@ -116,11 +117,13 @@ bool Measure::parse_action(
   } else if (name == "plumed") {
 #ifdef USE_PLUMED
     action = std::make_unique<PLUMED>(tokens);
+    action->apply_every_step(1);
 #else
     PRINT_INPUT_ERROR("plumed is available only when USE_PLUMED flag is set.\n");
 #endif
   } else if (name == "enhanced_sampling") {
     action = std::make_unique<EnhancedSamplingAction>(tokens);
+    action->apply_every_step(1);
   } else if (name == "dump_restart") {
     action = std::make_unique<Dump_Restart>(tokens);
   } else if (name == "dump_velocity") {
@@ -188,8 +191,10 @@ bool Measure::parse_action(
     action = std::make_unique<Viscosity>(tokens);
   } else if (name == "compute_hnemd") {
     action = std::make_unique<HNEMD>(tokens);
+    action->apply_every_step(1);
   } else if (name == "compute_hnemdec") {
     action = std::make_unique<HNEMDEC>(tokens);
+    action->apply_every_step(1);
   } else if (name == "compute_shc") {
     action = std::make_unique<SHC>(tokens, group);
   } else if (name == "compute_gkma") {
@@ -206,6 +211,7 @@ bool Measure::parse_action(
       deform->get_deform_xz(),
       deform->get_deform_yz());
     action = std::move(deform);
+    action->apply_every_step(0, Action::Update::Position);
   } else if (name == "compute_chunk") {
     action = std::make_unique<ComputeChunk>(tokens, box);
   } else if (name == "compute_react_count") {
@@ -214,10 +220,13 @@ bool Measure::parse_action(
     action = std::make_unique<Compute>(tokens, group);
   } else if (name == "electron_stop") {
     action = std::make_unique<Electron_Stop>(tokens, atom.number_of_atoms, number_of_types);
+    action->apply_every_step(1);
   } else if (name == "add_random_force") {
     action = std::make_unique<Add_Random_Force>(tokens, atom.number_of_atoms);
+    action->apply_every_step();
   } else if (name == "add_force") {
     action = std::make_unique<Add_Force>(tokens, group);
+    action->apply_every_step();
   } else if (name == "add_indenter") {
     auto indenter = std::make_unique<Add_Indenter>(tokens, group);
     for (const auto& existing : actions_) {
@@ -228,15 +237,21 @@ bool Measure::parse_action(
       }
     }
     action = std::move(indenter);
+    action->apply_every_step();
   } else if (name == "add_spring") {
     action = std::make_unique<Add_Spring>(tokens, group, atom);
+    action->apply_every_step();
+    unwrapped_after_force_ = true;
   } else if (name == "add_mfield") {
     action = std::make_unique<Spin_Magnetic_Field>(tokens, group);
+    action->apply_every_step();
   } else if (name == "add_efield") {
     action = std::make_unique<Add_Efield>(
       tokens, group, is_nep_charge_potential(first_potential_filename));
+    action->apply_every_step();
   } else if (name == "mc") {
     action = std::make_unique<MC>(tokens, group, atom, first_potential_filename);
+    action->apply_every_step(0, Action::Update::BeforeForce);
   } else if (name == "compute_lsqt") {
     action = std::make_unique<LSQT>(tokens);
   } else {
@@ -439,6 +454,38 @@ void Measure::check_compatibility(
   }
 }
 
+Measure::Step Measure::plan(int step)
+{
+  sample_.structure_cutoff = 0.0;
+  Step result;
+  samples_.clear();
+  for (const auto& action : actions_) {
+    if (!action->samples(step))
+      continue;
+    samples_.push_back(action.get());
+    if (action->structure_cutoff() > sample_.structure_cutoff)
+      sample_.structure_cutoff = action->structure_cutoff();
+    result.atoms |= action->reads_atoms();
+    result.thermo |= action->reads_thermo();
+    result.unwrapped |= action->needs_unwrapped_position(step);
+  }
+  return result;
+}
+
+double Measure::neighbor_cutoff() const
+{
+  double cutoff = 0.0;
+  for (const auto& action : actions_)
+    cutoff = std::max(cutoff, action->neighbor_cutoff());
+  return cutoff;
+}
+
+void Measure::bind_samples()
+{
+  for (auto& action : actions_)
+    action->bind(sample_);
+}
+
 void Measure::pre_run(
   const int number_of_steps,
   const double time_step,
@@ -450,9 +497,16 @@ void Measure::pre_run(
   Force& force)
 {
   check_compatibility(adaptive_time_step, integrate, group, force);
+  samples_.reserve(actions_.size());
   for (auto& action : actions_) {
-    action->bind(sample_);
     action->pre_run(number_of_steps, time_step, integrate, group, atom, box, force);
+    const auto phase = action->update_phase();
+    if (phase == Action::Update::Position)
+      positions_.push_back(action.get());
+    else if (phase == Action::Update::BeforeForce)
+      before_force_.push_back(action.get());
+    else if (phase == Action::Update::AfterForce)
+      after_force_.push_back(action.get());
   }
 }
 
@@ -464,7 +518,7 @@ void Measure::setup_force(
   Box& box,
   Force& force)
 {
-  for (auto& action : actions_) {
+  for (auto* action : after_force_) {
     action->setup_force(time_step, integrate, group, atom, box, force);
   }
 }
@@ -475,7 +529,12 @@ void Measure::post_run(
   for (auto& action : actions_) {
     action->post_run(number_of_steps, time_step, integrate, atom, box);
   }
+  samples_.clear();
+  positions_.clear();
+  before_force_.clear();
+  after_force_.clear();
   actions_.clear();
+  unwrapped_after_force_ = false;
   sample_ = Measure_Sample{};
   potential_evaluator_.reset();
 }
@@ -492,9 +551,12 @@ void Measure::end_of_step(
   Force& force)
 {
   sample_.begin();
-  for (auto& action : actions_) {
-    if (!action->samples(step))
-      continue;
+  const auto type = integrate.get_type();
+  if (
+    sample_.structure_cutoff > 0 && !has_updates() && force.get_number_of_potentials() == 1 &&
+    (type == EnsembleType::NVE || type == EnsembleType::NVT_LAN || type == EnsembleType::TI_LIQUID))
+    sample_.use_candidates(force.sampled_neighbors(sample_.structure_cutoff));
+  for (auto* action : samples_) {
     action->end_of_step(
       number_of_steps, step, global_time, integrate, group, atom, box, thermo, force);
   }
@@ -509,7 +571,7 @@ void Measure::post_integrate1(
   Box& box,
   Force& force)
 {
-  for (auto& action : actions_) {
+  for (auto* action : positions_) {
     action->post_integrate1(step, time_step, integrate, group, atom, box, force);
   }
 }
@@ -524,7 +586,7 @@ void Measure::pre_force(
   Box& box,
   Force& force)
 {
-  for (auto& action : actions_) {
+  for (auto* action : before_force_) {
     action->pre_force(number_of_steps, step, time_step, integrate, group, atom, box, force);
   }
 }
@@ -538,7 +600,7 @@ void Measure::post_force(
   Box& box,
   Force& force)
 {
-  for (auto& action : actions_) {
+  for (auto* action : after_force_) {
     action->post_force(step, time_step, integrate, group, atom, box, force);
   }
 }
