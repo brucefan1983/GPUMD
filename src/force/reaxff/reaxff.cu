@@ -21,6 +21,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "model/atom.cuh"
+#include "multigpu/local_atoms.cuh"
 #include "reaxff.cuh"
 #include "reaxff_exchange.cuh"
 #include "utilities/error.cuh"
@@ -234,28 +235,27 @@ template <typename real>
 void ReaxFFEngine<real>::compute_partitions(
   MultiGPU& devices, Box& box, ReaxFFEngine<real>** engines, bool rebuilt)
 {
-  const int count = devices.number_of_partitions();
   const bool qeq = engines[0]->d_params_.ctrl.qeq_flag != 0;
   if (qeq && rebuilt)
     engines[0]->migrate_history(devices);
   real* charges[MultiGPU::max_partitions] = {};
   real* forces[MultiGPU::max_partitions] = {};
   real* virials[MultiGPU::max_partitions] = {};
-  for (int p = 0; p < count; ++p) {
+  for (auto local : local_atoms(&devices)) {
+    const int p = local.index;
     auto& part = devices.partition(p);
     auto& e = *engines[p];
     const int n = part.atom.number_of_atoms;
     if (!n)
       continue;
-    gpu_detail::Device_Guard guard(part.device_id);
     if (e.num_atoms_ != part.num_local)
-      e.initialize_buffers(part.num_local, part.stream.get(), true);
-    e.clear_properties(part.stream.get());
+      e.initialize_buffers(part.num_local, local.stream, true);
+    e.clear_properties(local.stream);
     charges[p] = e.charge_.data();
     forces[p] = e.f_tmp_.data();
     virials[p] = e.v_tmp_.data();
     if (!qeq) {
-      gpu_load_charges<<<(n - 1) / 128 + 1, 128, 0, part.stream.get()>>>(
+      gpu_load_charges<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
         n, part.atom.charge.data(), charges[p]);
       GPU_CHECK_KERNEL
     }
@@ -267,16 +267,16 @@ void ReaxFFEngine<real>::compute_partitions(
   compute_partition_bonds(devices, box, engines);
   exchange.reverse_values(forces, 3);
   exchange.reverse_values(virials, 9);
-  for (int p = 0; p < count; ++p) {
+  for (auto local : local_atoms(&devices)) {
+    const int p = local.index;
     auto& part = devices.partition(p);
     auto& atom = part.atom;
     auto& e = *engines[p];
     const int n = atom.number_of_atoms;
     if (!n)
       continue;
-    gpu_detail::Device_Guard guard(part.device_id);
     if (qeq)
-      atom.charge.copy_from_device_async(e.charge_float_.data(), part.stream.get());
+      atom.charge.copy_from_device_async(e.charge_float_.data(), local.stream);
     e.compute_nonbonded_and_flush(
       part.force_domain(box), candidate_list(part.neighbor_manager, part.num_local));
   }

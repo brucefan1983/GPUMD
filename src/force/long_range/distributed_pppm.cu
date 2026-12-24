@@ -15,6 +15,7 @@
 
 #include "distributed_fft.cuh"
 #include "distributed_pppm.cuh"
+#include "multigpu/local_atoms.cuh"
 #include "multigpu/multigpu.cuh"
 #include "pppm_kernels.cuh"
 #include "utilities/common.cuh"
@@ -331,9 +332,9 @@ void Distributed_PPPM::Mesh::exchange(MultiGPU& devices, bool reverse)
 void Distributed_PPPM::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw)
 {
   const int count = devices.number_of_partitions();
-  for (int p = 0; p < count; ++p) {
-    gpu_detail::Device_Guard guard(devices.device_id(p));
-    const auto stream = devices.stream(p);
+  for (auto local : local_atoms(&devices)) {
+    const int p = local.index;
+    const auto stream = local.stream;
     const auto& layout = fft->layout(p);
     auto& w = work[p];
     const int n = devices.local_atom(p).number_of_atoms;
@@ -358,9 +359,9 @@ void Distributed_PPPM::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms* 
   }
   exchange(devices, false);
   fft->forward();
-  for (int p = 0; p < count; ++p) {
-    gpu_detail::Device_Guard guard(devices.device_id(p));
-    const auto stream = devices.stream(p);
+  for (auto local : local_atoms(&devices)) {
+    const int p = local.index;
+    const auto stream = local.stream;
     const auto& layout = fft->layout(p);
     const int blocks = (layout.spectrum_size() - 1) / 128 + 1;
     if (fields == 10) {

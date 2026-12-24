@@ -26,6 +26,7 @@ Major contributors:
 #include "input.cuh"
 #include "model/atom.cuh"
 #include "molecular.cuh"
+#include "multigpu/local_atoms.cuh"
 #include "multigpu/multigpu.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -214,6 +215,9 @@ void Molecular::Workspace::update(Molecular& model, MultiGPU& devices, int p)
 
   const int owned = owned_;
   MolecularInput local;
+  local.types_.reserve(count);
+  if (!input.charges_.empty())
+    local.charges_.reserve(count);
   for (size_t i = 0; i < ids_.size(); ++i) {
     int id = ids_[i];
     index[id] = static_cast<int>(i);
@@ -1121,13 +1125,13 @@ void Molecular::compute_partitions(const Force_Batch& batch)
   if (devices.number_of_atoms() != num_atoms_)
     PRINT_INPUT_ERROR("The atom count must match the fixed molecular topology.");
   Reciprocal_Atoms atoms[MultiGPU::max_partitions] = {};
-  for (int p = 0; p < devices.number_of_partitions(); ++p) {
+  for (auto local : local_atoms(&devices)) {
+    const int p = local.index;
     auto& part = devices.partition(p);
     auto& atom = part.atom;
     const int n = atom.number_of_atoms;
     if (!n)
       continue;
-    gpu_detail::Device_Guard guard(part.device_id);
     auto& work = work_[p];
     if (rebuilt)
       work.update(*this, devices, p);
