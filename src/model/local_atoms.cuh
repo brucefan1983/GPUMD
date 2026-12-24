@@ -36,6 +36,25 @@ public:
   int size() const { return 1; }
   const Local_Atoms* begin() const { return &atoms_; }
   const Local_Atoms* end() const { return &atoms_ + 1; }
+  const double* read_partials(
+    const GPU_Vector<double>* partial,
+    double* values,
+    size_t width,
+    bool include_empty = false) const
+  {
+    if (include_empty || number_of_atoms()) {
+      if (atoms_.stream)
+        CHECK(gpuStreamSynchronize(atoms_.stream));
+      partial->copy_to_host(values, width);
+    } else
+      std::fill_n(values, width, 0.0);
+    return values;
+  }
+  void reduce_sum(
+    GPU_Vector<double>* partial, double* values, size_t width, bool include_empty = false) const
+  {
+    read_partials(partial, values, width, include_empty);
+  }
 
 private:
   Local_Atoms atoms_;
