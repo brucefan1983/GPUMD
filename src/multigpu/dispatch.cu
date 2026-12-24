@@ -94,7 +94,7 @@ static std::string single_gpu_reason(const RunInput& run_input, const Box& box)
     }
     if (key == "potential" && tokens.size() >= 2) {
       const auto model = read_potential_model(get_compact_nep_filename(tokens[1]));
-      if (model.type == Potential_Model::Fcp || model.layout == Potential_Model::Single)
+      if (!model.supports_partitions())
         return "potential " + model.name;
     } else if (key == "active" || key == "dump_observer") {
       const auto primary = read_potential_model(get_first_potential_filename(run_input));

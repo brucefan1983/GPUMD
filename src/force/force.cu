@@ -200,15 +200,12 @@ void Force::parse_potential(
     spin_runtime_.reset(new Spin_Runtime(run_input));
     potential = spin_runtime_->create_potential(tokens[1], atom.number_of_atoms, multigpu_);
   } else {
-    if (multigpu_ && model.layout == Potential_Model::Single)
+    if (multigpu_ && !model.supports_partitions())
       PRINT_INPUT_ERROR(("MultiGPU does not support potential " + model.name + ".").c_str());
     potential = create_single_potential(model, tokens, box, atom, run_input, multigpu_);
     if (!potential)
       PRINT_INPUT_ERROR("Potential creation failed.");
-    if (
-      multigpu_ &&
-      (model.layout == Potential_Model::Domain || model.layout == Potential_Model::Layers ||
-       model.layout == Potential_Model::AllRows)) {
+    if (multigpu_ && model.uses_local_domains()) {
       use_labels_ = model.layout == Potential_Model::Layers;
       const double cutoff = potential->domain_cutoff();
       const double radius = potential->partition_cutoff();
@@ -224,10 +221,8 @@ void Force::parse_potential(
     }
   }
   is_fcp_ = model.type == Potential_Model::Fcp;
-  need_ids_ = use_labels_ || model.layout == Potential_Model::Topology ||
-              model.type == Potential_Model::Reaxff;
-  all_local_rows_ =
-    model.layout == Potential_Model::AllRows || model.type == Potential_Model::Reaxff;
+  need_ids_ = model.needs_atom_ids();
+  all_local_rows_ = model.needs_all_rows();
   is_short_range_nep_ = (potentials_.empty() || is_short_range_nep_) &&
                         model.type == Potential_Model::Nep && !run_input.contains("dftd3");
   potentials_.push_back(std::move(potential));
