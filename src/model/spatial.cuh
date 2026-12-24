@@ -18,8 +18,58 @@
 #include "multigpu/structure_sample.cuh"
 #include "utilities/gpu_scan.cuh"
 
+struct Pair_Search {
+  Candidate_List list;
+  const int *counts, *offsets, *contents;
+  int nx, ny, nz;
+  double inverse_width;
+};
+
+struct Pair_Row {
+  int x, y, z, i, j, k, ix, iy, ex, ey, ez;
+  int pos = 0, end = 0;
+
+  __device__ Pair_Row(const Pair_Search& grid, const Box& box, double rx, double ry, double rz)
+  {
+    if (grid.list.NN)
+      return;
+    int cell;
+    find_cell_id(box, rx, ry, rz, grid.inverse_width, grid.nx, grid.ny, grid.nz, x, y, z, cell);
+    get_neighbor_cell_offset_range(box.pbc_x, grid.nx, ix, ex);
+    get_neighbor_cell_offset_range(box.pbc_y, grid.ny, iy, ey);
+    get_neighbor_cell_offset_range(box.pbc_z, grid.nz, k, ez);
+    i = ix;
+    j = iy;
+  }
+
+  __device__ static int wrap(int a, int n) { return a < 0 ? a + n : (a >= n ? a - n : a); }
+
+  __device__ int next(const Pair_Search& grid, int center)
+  {
+    if (grid.list.NN)
+      return pos < grid.list.NN[center] ? grid.list.NL[center + grid.list.stride * pos++] : -1;
+    while (pos == end) {
+      if (k == ez)
+        return -1;
+      const int cell =
+        wrap(x + i, grid.nx) + grid.nx * (wrap(y + j, grid.ny) + grid.ny * wrap(z + k, grid.nz));
+      pos = grid.offsets[cell];
+      end = pos + grid.counts[cell];
+      if (++i == ex) {
+        i = ix;
+        if (++j == ey) {
+          j = iy;
+          ++k;
+        }
+      }
+    }
+    return grid.contents[pos++];
+  }
+};
+
 struct Structure_Cells {
   Candidate_List candidates{};
+  Pair_Search pairs(double cutoff, Box& box, const GPU_Vector<double>& position);
   GPU_Exclusive_Scan scan;
   GPU_Vector<int> counts, offsets, contents, status;
   const double* source = nullptr;

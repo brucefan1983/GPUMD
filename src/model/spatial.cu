@@ -74,6 +74,17 @@ void Structure_Cells::checked_grid(
   }
 }
 
+Pair_Search Structure_Cells::pairs(double cutoff, Box& box, const GPU_Vector<double>& position)
+{
+  if (candidates.NN)
+    return {candidates, nullptr, nullptr, nullptr, 0, 0, 0, 0};
+  int bins[3];
+  box.get_num_bins(0.5 * cutoff, bins);
+  build(position.size() / 3, 0.5 * cutoff, bins, box, position);
+  return {
+    {}, counts.data(), offsets.data(), contents.data(), bins[0], bins[1], bins[2], 2.0 / cutoff};
+}
+
 void Structure_Cells::build(
   int n,
   double width,

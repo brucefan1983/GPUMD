@@ -56,13 +56,7 @@ __global__ void gpu_find_sro_ON1(
   const double rc_max_square,
   const double* __restrict__ rc_square,
   const Box box,
-  const int* __restrict__ cell_counts,
-  const int* __restrict__ cell_count_sum,
-  const int* __restrict__ cell_contents,
-  const int nx,
-  const int ny,
-  const int nz,
-  const double rc_inv,
+  Pair_Search pairs,
   const double* __restrict__ x,
   const double* __restrict__ y,
   const double* __restrict__ z,
@@ -89,61 +83,25 @@ __global__ void gpu_find_sro_ON1(
     const double x1 = x[n1];
     const double y1 = y[n1];
     const double z1 = z[n1];
-    int cell_id;
-    int cell_id_x;
-    int cell_id_y;
-    int cell_id_z;
-    find_cell_id(box, x1, y1, z1, rc_inv, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
-
-    int z_begin, z_end;
-    int y_begin, y_end;
-    int x_begin, x_end;
-    get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
-    get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
-    get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
-
-    for (int k = z_begin; k < z_end; ++k) {
-      for (int j = y_begin; j < y_end; ++j) {
-        for (int i = x_begin; i < x_end; ++i) {
-          int neighbor_cell = cell_id + k * nx * ny + j * nx + i;
-          if (cell_id_x + i < 0)
-            neighbor_cell += nx;
-          if (cell_id_x + i >= nx)
-            neighbor_cell -= nx;
-          if (cell_id_y + j < 0)
-            neighbor_cell += ny * nx;
-          if (cell_id_y + j >= ny)
-            neighbor_cell -= ny * nx;
-          if (cell_id_z + k < 0)
-            neighbor_cell += nz * ny * nx;
-          if (cell_id_z + k >= nz)
-            neighbor_cell -= nz * ny * nx;
-
-          const int num_atoms_neighbor_cell = cell_counts[neighbor_cell];
-          const int num_atoms_previous_cells = cell_count_sum[neighbor_cell];
-
-          for (int m = 0; m < num_atoms_neighbor_cell; ++m) {
-            const int n2 = cell_contents[num_atoms_previous_cells + m];
-            if (n1 != n2) {
-              double x12 = x[n2] - x1;
-              double y12 = y[n2] - y1;
-              double z12 = z[n2] - z1;
-              apply_mic(box, x12, y12, z12);
-              const double d2 = x12 * x12 + y12 * y12 + z12 * z12;
-              if (!(d2 > 0.0 && d2 <= rc_max_square)) {
-                continue;
-              }
-              const int s = find_sro_shell(d2, rc_square, num_shells);
-              if (s >= 0) {
-                const int b = type[n2];
-                const int pair_idx = (s * num_types + a) * num_types + b;
-                if (use_shared) {
-                  atomicAdd(&s_pair_counts[pair_idx], 1ULL);
-                } else {
-                  atomicAdd(&pair_counts[pair_idx], 1ULL);
-                }
-              }
-            }
+    Pair_Row row(pairs, box, x1, y1, z1);
+    for (int n2 = row.next(pairs, n1); n2 >= 0; n2 = row.next(pairs, n1)) {
+      if (n1 != n2) {
+        double x12 = x[n2] - x1;
+        double y12 = y[n2] - y1;
+        double z12 = z[n2] - z1;
+        apply_mic(box, x12, y12, z12);
+        const double d2 = x12 * x12 + y12 * y12 + z12 * z12;
+        if (!(d2 > 0.0 && d2 <= rc_max_square)) {
+          continue;
+        }
+        const int s = find_sro_shell(d2, rc_square, num_shells);
+        if (s >= 0) {
+          const int b = type[n2];
+          const int pair_idx = (s * num_types + a) * num_types + b;
+          if (use_shared) {
+            atomicAdd(&s_pair_counts[pair_idx], 1ULL);
+          } else {
+            atomicAdd(&pair_counts[pair_idx], 1ULL);
           }
         }
       }
@@ -177,12 +135,7 @@ void SRO::find_sro(
   }
 
   const int N = type.size();
-  const double rc_cell_list = 0.5 * para_.rc_max;
-  const double rc_inv_cell_list = 2.0 / para_.rc_max;
-  int num_bins[3];
-  box.get_num_bins(rc_cell_list, num_bins);
-
-  cells.build(N, rc_cell_list, num_bins, box, position);
+  const auto pairs = cells.pairs(para_.rc_max, box, position);
 
   CHECK(gpuMemset(
     counts.data(),
@@ -197,13 +150,7 @@ void SRO::find_sro(
     para_.rc_max * para_.rc_max,
     rc_square,
     box,
-    cells.counts.data(),
-    cells.offsets.data(),
-    cells.contents.data(),
-    num_bins[0],
-    num_bins[1],
-    num_bins[2],
-    rc_inv_cell_list,
+    pairs,
     position.data(),
     position.data() + N,
     position.data() + N * 2,

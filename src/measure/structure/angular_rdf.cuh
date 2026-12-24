@@ -113,17 +113,10 @@ private:
     Box& box,                                    // Simulation box
     const GPU_Vector<int>& type,                 // Atom types
     const GPU_Vector<double>& position_per_atom, // Atom positions
-    GPU_Vector<int>& cell_count,
-    GPU_Vector<int>& cell_count_sum,
-    GPU_Vector<int>& cell_contents,
-    int num_bins_0,
-    int num_bins_1,
-    int num_bins_2,
-    const double rc_inv_cell_list, // Inverse of cell list cutoff
-    GPU_Vector<double>& rdf_g_,    // RDF results
-    const int rdf_r_bins_,         // Number of radial bins
-    const int rdf_theta_bins_,     // Number of angular bins
-    const double r_step_,          // Radial step size
-    const double theta_step_       // Angular step size
-  );
+    Pair_Search pairs,
+    GPU_Vector<double>& rdf_g_,
+    const int rdf_r_bins_,
+    const int rdf_theta_bins_,
+    const double r_step_,
+    const double theta_step_);
 };
