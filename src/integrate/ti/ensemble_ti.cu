@@ -140,7 +140,7 @@ Ensemble_TI::Ensemble_TI(const std::vector<std::string>& tokens)
   c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
 }
 
-void Ensemble_TI::init(const Atom& atom, const GPU_Vector<double>& thermo)
+void Ensemble_TI::init(Atom& atom, const GPU_Vector<double>& thermo)
 {
   printf("Opening TI output file...\n");
   output_file_ = my_fopen("ti.csv", "w");
@@ -149,33 +149,24 @@ void Ensemble_TI::init(const Atom& atom, const GPU_Vector<double>& thermo)
 }
 
 void Ensemble_TI_Base::initialize_springs(
-  const Atom& atom, const GPU_Vector<double>& thermo, bool automatic)
+  Atom& atom, const GPU_Vector<double>& thermo, bool automatic)
 {
-  const int N = atom.number_of_atoms;
-  local_states_.initialize(multigpu_, N, rand());
+  auto atoms = atom_range(atom);
+  local_states_.initialize(atoms, rand());
   thermo_cpu_.resize(thermo.size());
-  k_.initialize(multigpu_, N);
+  k_.initialize(atoms);
   set_spring_constants(atom, automatic);
-  energy_.resize(partition_count());
-  if (!multigpu_)
-    energy_[0].resize(N, 0.0);
-  position_0_.initialize(multigpu_, N, 3);
-  if (multigpu_) {
-    for (auto local : local_atoms(multigpu_))
-      position_0_.fields()[local.index].copy_from_device_async(
-        local.atom.position_per_atom.data(), local.stream);
-  } else {
-    position_0_.fields()[0].copy_from_device_async(atom.position_per_atom.data(), nullptr);
+  energy_.resize(atoms.size());
+  position_0_.initialize(atoms, 3);
+  for (auto local : atoms) {
+    if (!local.atom.number_of_atoms)
+      continue;
+    position_0_.fields()[local.index].copy_from_device_async(
+      local.atom.position_per_atom.data(), local.stream);
   }
 }
 
-void Ensemble_TI_Base::collect_spring_constants()
-{
-  if (multigpu_)
-    multigpu_->gather<double>(nullptr, cpu_k_, k_.fields().data());
-  else
-    k_.fields()[0].copy_to_host(cpu_k_.data());
-}
+void Ensemble_TI_Base::collect_spring_constants() { k_.gather(cpu_k_); }
 
 void Ensemble_TI_Base::set_spring_constants(const Atom& atom, bool zero)
 {
@@ -190,21 +181,7 @@ void Ensemble_TI_Base::set_spring_constants(const Atom& atom, bool zero)
       cpu_k_[i] = it->second;
     }
   }
-  if (!multigpu_) {
-    k_.fields()[0].copy_from_host(cpu_k_.data());
-    return;
-  }
-  std::vector<double> values;
-  for (auto local : local_atoms(multigpu_)) {
-    const auto& ids = k_.ids(local.index);
-    if (ids.empty())
-      continue;
-    values.resize(ids.size());
-    for (size_t i = 0; i < ids.size(); ++i)
-      values[i] = cpu_k_[ids[i]];
-    k_.fields()[local.index].copy_from_host_async(values.data(), local.stream);
-    CHECK(gpuStreamSynchronize(local.stream));
-  }
+  k_.scatter(cpu_k_);
 }
 
 void Ensemble_TI_Base::update_springs()

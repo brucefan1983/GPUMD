@@ -229,7 +229,7 @@ void QTB_Bath::initialize(
   local_states_.initialize(atoms, rand());
   for (auto local : atoms) {
     const int p = local.index;
-    time_H_device_[p].resize(nfreq2_);
+    time_H_device_[p].resize_reuse(nfreq2_);
     const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
@@ -300,8 +300,7 @@ void QTB_Bath::refresh_colored_random_force(Local_Atom_Range atoms)
   local_states_.update();
   for (auto& history : history_)
     history.update();
-  if (atoms.size() > 1)
-    fran_.initialize(atoms, 3);
+  fran_.initialize(atoms, 3);
   for (auto local : atoms) {
     const int p = local.index;
     const int n = local.atom.number_of_atoms;

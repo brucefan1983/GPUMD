@@ -189,8 +189,7 @@ Spin_TSPIN::Spin_TSPIN(
   twice_kinetic_energy_.resize(atoms_.size());
   for (auto local : atoms_) {
     const int p = local.index;
-    mass_factor_by_type_[p].resize(factors.size());
-    mass_factor_by_type_[p].copy_from_host(factors.data());
+    mass_factor_by_type_[p].assign(factors);
     if (use_nhc_)
       twice_kinetic_energy_[p].resize(1);
     CHECK(gpuStreamSynchronize(nullptr));
@@ -198,8 +197,8 @@ Spin_TSPIN::Spin_TSPIN(
   initialize_spin_velocity(initial_temperature, seed, atom, factors);
   if (auto* multi = atoms.partitions()) {
     multi->scatter(&Atom::spin_velocity_per_atom, atom.cpu_spin_velocity_per_atom);
-    for (int p = 0; p < atoms_.size(); ++p)
-      multi->local_atom(p).spin_velocity_initialized = true;
+    for (auto local : atoms_)
+      local.atom.spin_velocity_initialized = true;
   } else
     atom.spin_velocity_per_atom.copy_from_host(atom.cpu_spin_velocity_per_atom.data());
   if (!use_nhc_)

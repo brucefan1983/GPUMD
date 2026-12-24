@@ -129,7 +129,7 @@ Ensemble_TI_Spring::Ensemble_TI_Spring(const std::vector<std::string>& tokens)
 }
 
 void Ensemble_TI_Spring::init(
-  const int number_of_steps, const Atom& atom, const GPU_Vector<double>& thermo)
+  const int number_of_steps, Atom& atom, const GPU_Vector<double>& thermo)
 {
   if (auto_switch_) {
     t_switch_ = (int)(number_of_steps * 0.4);
