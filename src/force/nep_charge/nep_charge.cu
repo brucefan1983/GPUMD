@@ -342,27 +342,31 @@ void NEP_Charge_Model::initialize(Workspace& work, int n, gpuStream_t stream, bo
       charge_para_.alpha, options_.need_peratom_virial, options_.spacing, verbose);
   else
     work.ewald.initialize(charge_para_.alpha);
-  work.data.resize(n, paramb_, annmb_.dim, true, false, options_.need_bec);
+  work.data.resize(n, paramb_, annmb_.dim, true, false, options_.need_bec, false);
   work.neighbors.error.resize(1, {});
 }
 
 NEP_Charge::NEP_Charge(const char* file_potential, int n, const RunInput& input)
   : owned_model_(std::make_unique<NEP_Charge_Model>(file_potential, input)), model_(*owned_model_)
 {
+  initialize(n, input, nullptr, true);
+}
+
+NEP_Charge::NEP_Charge(
+  const NEP_Charge_Model& model, int n, const RunInput& input, gpuStream_t stream, bool verbose)
+  : model_(model)
+{
+  initialize(n, input, stream, verbose);
+}
+
+void NEP_Charge::initialize(int n, const RunInput& input, gpuStream_t stream, bool verbose)
+{
   rc = model_.cutoff();
-  model_.initialize(workspace_, n, nullptr, true);
+  model_.initialize(workspace_, n, stream, verbose);
   workspace_.slab.initialize(input, rc);
   neighbor_manager_.initialize(rc, n, model_.max_neighbors());
   has_dftd3_ =
     dftd3_.initialize(input, model_.paramb_.num_types, model_.zbl_.atomic_numbers, false);
-}
-
-NEP_Charge::NEP_Charge(const NEP_Charge_Model& model, int n, gpuStream_t stream, bool verbose)
-  : model_(model)
-{
-  rc = model_.cutoff();
-  model_.initialize(workspace_, n, stream, verbose);
-  neighbor_manager_.initialize(rc, n, model_.max_neighbors());
 }
 
 NEP_Charge::~NEP_Charge() = default;
@@ -1091,6 +1095,7 @@ void NEP_Charge_Model::compute_large_box(
   const Force_Domain& domain, const Candidate_List& candidates, Workspace& work) const
 {
   auto& data = work.data;
+  data.reserve_neighbors(domain.num_centers, paramb_.MN_radial, paramb_.MN_angular);
   work.neighbors.prepare(paramb_, domain, candidates, data);
   compute_descriptors(domain, annmb_, data);
   zero_total_charge<<<1, 1024, 0, domain.stream>>>(domain.num_owned, data.charge.data());

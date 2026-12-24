@@ -31,6 +31,7 @@ void prepare_replica_force(const Force_Domain& domain, double* position);
 
 struct NEP_Model;
 class NEP_Charge_Model;
+class NEP_Charge_VDW_Model;
 class RunInput;
 
 Potential_Model read_replica_potential(
@@ -46,8 +47,9 @@ struct Replica_Model {
   void initialize(
     const Potential_Model& model, const std::string& filename, const RunInput& input, bool verbose);
 
-  std::unique_ptr<NEP_Model> energy_nep;
-  std::unique_ptr<NEP_Charge_Model> charge_nep;
+  std::unique_ptr<const NEP_Model> energy_nep;
+  std::unique_ptr<const NEP_Charge_Model> charge_nep;
+  std::unique_ptr<const NEP_Charge_VDW_Model> vdw_nep;
 };
 
 class Replica_Force

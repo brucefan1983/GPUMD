@@ -26,6 +26,7 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
+#include "utilities/run_input.cuh"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -766,7 +767,7 @@ void Replica_Runtime::initialize_batches()
       return;
     }
   }
-  if (!devices_.front()->model.energy_nep) {
+  if (!devices_.front()->model.energy_nep || run_input_.contains("dftd3")) {
     if (!input_.model.supports_local_batch()) {
       printf(
         "    batched integration: off (not supported for %s).\n",

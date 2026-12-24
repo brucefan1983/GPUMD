@@ -24,7 +24,7 @@ class NEP : public Potential
 {
 public:
   NEP(const char* file_potential, const int num_atoms, const RunInput& run_input);
-  NEP(const NEP_Model& model, int num_atoms);
+  NEP(const NEP_Model& model, int num_atoms, const RunInput* input = nullptr);
   virtual ~NEP(void);
   void reset_state() override { neighbor_manager_.invalidate(); }
   void compute(const Force_Input& input) override;
@@ -37,7 +37,8 @@ private:
     const Force_Domain& domain,
     const Candidate_List& candidates,
     const Force_Context& context) override;
-  std::unique_ptr<NEP_Model> owned_model_;
+  NEP(const NEP_Model_File& file, const RunInput& input);
+  std::unique_ptr<const NEP_Model> owned_model_;
   const NEP_Model& model_;
   void initialize(int num_atoms);
   NEP_Workspace workspace_;

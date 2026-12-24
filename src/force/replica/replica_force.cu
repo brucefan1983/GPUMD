@@ -25,6 +25,7 @@ Major contributors:
 #include "force/meam/meam_parameters.cuh"
 #include "force/nep/nep.cuh"
 #include "force/nep_charge/nep_charge.cuh"
+#include "force/nep_charge_vdw/nep_charge_vdw.cuh"
 #include "force/reaxff/reaxff.cuh"
 #include "model/atom.cuh"
 #include "replica_force.cuh"
@@ -162,12 +163,12 @@ Replica_Model::~Replica_Model() = default;
 void Replica_Model::initialize(
   const Potential_Model& model, const std::string& filename, const RunInput& input, bool verbose)
 {
-  if (input.contains("dftd3"))
-    return;
   if (model.type == Potential_Model::Nep) {
     energy_nep = std::make_unique<NEP_Model>(NEP_Model::read(filename.c_str()), verbose);
   } else if (model.type == Potential_Model::Charge) {
     charge_nep = std::make_unique<NEP_Charge_Model>(filename.c_str(), input, verbose);
+  } else if (model.type == Potential_Model::Vdw) {
+    vdw_nep = std::make_unique<NEP_Charge_VDW_Model>(filename.c_str(), input);
   }
 }
 
@@ -182,10 +183,12 @@ void Replica_Force::initialize(
   bool verbose)
 {
   if (shared.energy_nep)
-    potential_ = std::make_unique<NEP>(*shared.energy_nep, atom.number_of_atoms);
+    potential_ = std::make_unique<NEP>(*shared.energy_nep, atom.number_of_atoms, &input);
   else if (shared.charge_nep)
-    potential_ =
-      std::make_unique<NEP_Charge>(*shared.charge_nep, atom.number_of_atoms, stream, verbose);
+    potential_ = std::make_unique<NEP_Charge>(
+      *shared.charge_nep, atom.number_of_atoms, input, stream, verbose);
+  else if (shared.vdw_nep)
+    potential_ = std::make_unique<NEP_Charge_VDW>(*shared.vdw_nep, atom.number_of_atoms, input);
   else
     potential_ = create_single_potential(model, tokens, box, atom, input);
   wrap_ = model.type != Potential_Model::Fcp;

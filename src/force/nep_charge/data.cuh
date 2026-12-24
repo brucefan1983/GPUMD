@@ -22,7 +22,7 @@ Major contributors:
 
 #include "force/long_range/ewald.cuh"
 #include "force/long_range/nep_slab.cuh"
-#include "force/nep/nep_neighbor.cuh"
+#include "force/nep/nep_model.cuh"
 #include "force/potential.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -51,16 +51,7 @@ struct Charge_ZBL {
   int atomic_numbers[NUM_ELEMENTS];
 };
 
-struct NEP_Charge_Data {
-  GPU_Vector<float> f12x;
-  GPU_Vector<float> f12y;
-  GPU_Vector<float> f12z;
-  GPU_Vector<float> Fp;
-  GPU_Vector<float> sum_fxyz;
-  GPU_Vector<int> NN_radial;
-  GPU_Vector<int> NL_radial;
-  GPU_Vector<int> NN_angular;
-  GPU_Vector<int> NL_angular;
+struct NEP_Charge_Data : NEP_Force_Data {
   GPU_Vector<float> D_real;
   GPU_Vector<float> charge;
   GPU_Vector<float> charge_derivative;
@@ -71,7 +62,13 @@ struct NEP_Charge_Data {
 
   template <class ParaMB>
   void resize(
-    size_t num_atoms, const ParaMB& paramb, int dim, bool has_charge, bool has_vdw, bool need_bec)
+    size_t num_atoms,
+    const ParaMB& paramb,
+    int dim,
+    bool has_charge,
+    bool has_vdw,
+    bool need_bec,
+    bool large_box = true)
   {
     if (has_charge) {
       D_real.resize(num_atoms);
@@ -87,16 +84,9 @@ struct NEP_Charge_Data {
       D_C6.resize(num_atoms);
     }
 
-    f12x.resize(num_atoms * paramb.MN_angular);
-    f12y.resize(num_atoms * paramb.MN_angular);
-    f12z.resize(num_atoms * paramb.MN_angular);
-    NN_radial.resize(num_atoms);
-    NL_radial.resize(num_atoms * paramb.MN_radial);
-    NN_angular.resize(num_atoms);
-    NL_angular.resize(num_atoms * paramb.MN_angular);
-    Fp.resize(num_atoms * dim);
-    sum_fxyz.resize(
-      num_atoms * (paramb.n_max_angular + 1) * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1));
+    reserve_descriptors(num_atoms, dim, paramb.n_max_angular, paramb.L_max);
+    if (large_box)
+      reserve_neighbors(num_atoms, paramb.MN_radial, paramb.MN_angular);
   }
 };
 

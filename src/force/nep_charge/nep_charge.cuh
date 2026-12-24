@@ -107,7 +107,8 @@ class NEP_Charge : public Potential
 {
 public:
   NEP_Charge(const char* file_potential, const int num_atoms, const RunInput& run_input);
-  NEP_Charge(const NEP_Charge_Model& model, int n, gpuStream_t stream, bool verbose);
+  NEP_Charge(
+    const NEP_Charge_Model& model, int n, const RunInput& input, gpuStream_t stream, bool verbose);
   void reset_state() override { neighbor_manager_.invalidate(); }
   virtual ~NEP_Charge(void);
   void compute(const Force_Input& input) override;
@@ -117,7 +118,8 @@ public:
   GPU_Vector<float>& get_bec_reference() override;
 
 private:
-  std::unique_ptr<NEP_Charge_Model> owned_model_;
+  void initialize(int n, const RunInput& input, gpuStream_t stream, bool verbose);
+  std::unique_ptr<const NEP_Charge_Model> owned_model_;
   const NEP_Charge_Model& model_;
   NEP_Charge_Model::Workspace workspace_;
   NeighborManager neighbor_manager_;

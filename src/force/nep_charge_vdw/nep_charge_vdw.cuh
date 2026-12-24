@@ -109,6 +109,8 @@ class NEP_Charge_VDW : public Potential
 {
 public:
   NEP_Charge_VDW(const char* file_potential, const int num_atoms, const RunInput& run_input);
+  NEP_Charge_VDW(const NEP_Charge_VDW_Model& model, int n, const RunInput& input);
+  void reset_state() override { neighbor_manager_.invalidate(); }
   virtual ~NEP_Charge_VDW(void);
   void compute(const Force_Input& input) override;
 
@@ -117,7 +119,9 @@ public:
   GPU_Vector<float>& get_bec_reference() override;
 
 private:
-  NEP_Charge_VDW_Model model_;
+  void initialize(int n, const RunInput& input);
+  std::unique_ptr<const NEP_Charge_VDW_Model> owned_model_;
+  const NEP_Charge_VDW_Model& model_;
   NEP_Charge_VDW_Model::Workspace workspace_;
   NeighborManager neighbor_manager_;
 };

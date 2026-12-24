@@ -203,12 +203,24 @@ void NEP_Charge_VDW_Model::initialize(Workspace& work, int n, const RunInput& in
   }
   if (paramb_.has_charge)
     work.slab.initialize(input, full_rc_radial_);
-  work.data.resize(n, paramb_, annmb_.dim, paramb_.has_charge, true, options_.need_bec);
+  work.data.resize(n, paramb_, annmb_.dim, paramb_.has_charge, true, options_.need_bec, false);
   work.neighbors.error.resize(1, {});
 }
 
 NEP_Charge_VDW::NEP_Charge_VDW(const char* file_potential, int n, const RunInput& input)
-  : model_(file_potential, input)
+  : owned_model_(std::make_unique<NEP_Charge_VDW_Model>(file_potential, input)),
+    model_(*owned_model_)
+{
+  initialize(n, input);
+}
+
+NEP_Charge_VDW::NEP_Charge_VDW(const NEP_Charge_VDW_Model& model, int n, const RunInput& input)
+  : model_(model)
+{
+  initialize(n, input);
+}
+
+void NEP_Charge_VDW::initialize(int n, const RunInput& input)
 {
   rc = model_.cutoff();
   model_.initialize(workspace_, n, input);
@@ -907,6 +919,7 @@ void NEP_Charge_VDW_Model::compute_large_box(
   const Force_Domain& domain, const Candidate_List& candidates, Workspace& work) const
 {
   auto& data = work.data;
+  data.reserve_neighbors(domain.num_centers, paramb_.MN_radial, paramb_.MN_angular);
   work.neighbors.prepare(paramb_, domain, candidates, data);
   compute_descriptors(domain, annmb_, data);
   if (paramb_.has_charge) {

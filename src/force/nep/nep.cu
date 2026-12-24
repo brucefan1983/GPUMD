@@ -59,20 +59,33 @@ void NEP::initialize_dftd3(const RunInput& run_input)
   has_dftd3_ = dftd3_.initialize(run_input, model_.paramb.num_types, model_.zbl.atomic_numbers);
 }
 
-NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_input)
-  : owned_model_(std::make_unique<NEP_Model>(NEP_Model::read(file_potential), true)),
-    model_(*owned_model_)
+NEP::NEP(const NEP_Model_File& file, const RunInput& input)
+  : owned_model_(std::make_unique<NEP_Model>(file, true)), model_(*owned_model_)
 {
-  initialize(num_atoms);
-  initialize_dftd3(run_input);
+  rc = model_.paramb.rc_radial_max;
+  initialize_dftd3(input);
 }
 
-NEP::NEP(const NEP_Model& model, int num_atoms) : model_(model) { initialize(num_atoms); }
+NEP::NEP(const char* file_potential, int num_atoms, const RunInput& input)
+  : NEP(NEP_Model::read(file_potential), input)
+{
+  initialize(num_atoms);
+}
+
+NEP::NEP(const NEP_Model& model, int num_atoms, const RunInput* input) : model_(model)
+{
+  rc = model_.paramb.rc_radial_max;
+  if (input)
+    initialize_dftd3(*input);
+  initialize(num_atoms);
+  if (!input)
+    workspace_.reserve_neighbors(num_atoms, model_.paramb.MN_radial, model_.paramb.MN_angular);
+}
 
 void NEP::initialize(int num_atoms)
 {
-  rc = model_.paramb.rc_radial_max;
-  workspace_.reserve(model_, num_atoms);
+  const auto& paramb = model_.paramb;
+  workspace_.reserve_descriptors(num_atoms, model_.ann.dim, paramb.n_max_angular, paramb.L_max);
   workspace_.error.resize(1, {});
   neighbor_manager_.initialize(rc, num_atoms, model_.paramb.MN_radial);
 }
@@ -249,23 +262,29 @@ NEP_Model::NEP_Model(const NEP_Model_File& model, bool verbose)
   ann.c_type_pair = pointer;
 }
 
-void NEP_Workspace::reserve(const NEP_Model& model, size_t num_centers)
+void NEP_Force_Data::reserve_descriptors(size_t n, int dim, int n_max_angular, int L_max)
+{
+  if (n * dim <= Fp.size())
+    return;
+  const size_t capacity = Fp.size() / dim;
+  n = std::max(n, capacity + capacity / 8);
+  Fp.resize(n * dim);
+  sum_fxyz.resize(n * (n_max_angular + 1) * ((L_max + 1) * (L_max + 1) - 1));
+}
+
+void NEP_Force_Data::reserve_neighbors(size_t n, int radial, int angular)
 {
   const size_t capacity = NN_radial.size();
-  if (num_centers <= capacity)
+  if (n <= capacity)
     return;
-  num_centers = std::max(num_centers, capacity + capacity / 8);
-  const auto& paramb = model.paramb;
-  f12x.resize(num_centers * paramb.MN_angular);
-  f12y.resize(num_centers * paramb.MN_angular);
-  f12z.resize(num_centers * paramb.MN_angular);
-  NN_radial.resize(num_centers);
-  NL_radial.resize(num_centers * paramb.MN_radial);
-  NN_angular.resize(num_centers);
-  NL_angular.resize(num_centers * paramb.MN_angular);
-  Fp.resize(num_centers * model.ann.dim);
-  sum_fxyz.resize(
-    num_centers * (paramb.n_max_angular + 1) * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1));
+  n = std::max(n, capacity + capacity / 8);
+  f12x.resize(n * angular);
+  f12y.resize(n * angular);
+  f12z.resize(n * angular);
+  NN_radial.resize(n);
+  NL_radial.resize(n * radial);
+  NN_angular.resize(n);
+  NL_angular.resize(n * angular);
 }
 
 template <bool use_temperature>
@@ -727,7 +746,8 @@ void NEP_Model::compute_large_box(
     return;
   if (!valid_force_domain(domain, candidates))
     PRINT_INPUT_ERROR("Inconsistent NEP domain and candidate neighbor list.");
-  data.reserve(*this, domain.num_centers);
+  data.reserve_descriptors(domain.num_centers, ann.dim, paramb.n_max_angular, paramb.L_max);
+  data.reserve_neighbors(domain.num_centers, paramb.MN_radial, paramb.MN_angular);
   find_nep_neighbors_large_box(
     paramb,
     domain,
@@ -854,7 +874,7 @@ void NEP_Model::compute_small_box(
     return;
   if (n != domain.num_local || n != domain.num_centers)
     PRINT_INPUT_ERROR("Small-box NEP requires a complete system.");
-  data.reserve(*this, n);
+  data.reserve_descriptors(n, ann.dim, paramb.n_max_angular, paramb.L_max);
   auto& small = data.small_box;
   small.resize(n, paramb.MN_radial, paramb.MN_angular);
   find_nep_neighbors_small_box(paramb, domain, ebox, small, data.error.data());
