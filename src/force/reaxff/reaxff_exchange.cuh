@@ -154,9 +154,17 @@ struct reaxff::ReaxFFExchange {
           gpuTrap();
         return;
       }
-      auto& b = bonds[static_cast<size_t>(i) * max_bonds + d];
-      if (ids[b.nbr] != value.id)
-        gpuTrap();
+      auto* row = bonds + static_cast<size_t>(i) * max_bonds;
+      if (ids[row[d].nbr] != value.id) {
+        d = 0;
+        while (d < counts[i] && ids[row[d].nbr] != value.id)
+          ++d;
+        if (d == counts[i]) {
+          gpuTrap();
+          return;
+        }
+      }
+      auto& b = row[d];
       b.Cdbo = add ? b.Cdbo + value.Cdbo : value.Cdbo;
       b.Cdbopi = add ? b.Cdbopi + value.Cdbopi : value.Cdbopi;
       b.Cdbopi2 = add ? b.Cdbopi2 + value.Cdbopi2 : value.Cdbopi2;
