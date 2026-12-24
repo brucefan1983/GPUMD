@@ -137,37 +137,18 @@ void Measure_Sample::prepare_cells(int n)
 void Measure_Sample::bind(MultiGPU* gpu)
 {
   gpu_ = gpu;
-  if (gpu)
-    for (auto* field :
-         {&position,
-          &velocity,
-          &spin,
-          &spin_velocity,
-          &force,
-          &mforce,
-          &potential,
-          &unwrapped,
-          &atom_virial,
-          &mass})
-      field->bind(this);
+  for (auto* field : fields())
+    field->bind(gpu ? this : nullptr);
 }
 
 void Measure_Sample::begin()
 {
   fields_ready_ = true;
   virial_ready_ = 0;
-  force.begin();
-  atom_virial.begin();
-  mass.begin();
   charge_ready_ = false;
   bec_ready_ = false;
-  position.begin();
-  velocity.begin();
-  spin.begin();
-  mforce.begin();
-  spin_velocity.begin();
-  potential.begin();
-  unwrapped.begin();
+  for (auto* field : fields())
+    field->begin();
   structure_ready_ = false;
   local_structure_ = false;
   if (cells_)
@@ -410,61 +391,46 @@ static void read_group(
   }
 }
 
-const std::vector<double>& Measure_Sample::get(Number key, int method, int group)
+template <typename T>
+const std::vector<T>& Measure_Sample::read_field(
+  GPU_Vector<T> Atom::* key,
+  Field& field,
+  std::vector<T>& values,
+  const std::vector<T>* full,
+  std::vector<GPU_Vector<T>>& packed,
+  std::vector<T>& host)
 {
-  wait_for_fields();
-  auto& gpu = *gpu_;
-  auto& full = find(key, nullptr, -1, -1);
-  auto& values = key == &Atom::position_per_atom ? structure_.position : full.values;
-  if (method < 0) {
-    if (!full.valid)
-      gpu.gather<double>(key, values, nullptr, &host_double_, true);
-    full.valid = true;
-    return values;
+  if (!field.valid) {
+    wait_for_fields();
+    if (field.method < 0)
+      gpu_->gather<T>(key, values, nullptr, &host, true);
+    else
+      read_group(
+        *gpu_, key, field.method, field.group, full, values, packed, host, method_, group_index_);
+    field.valid = true;
   }
-  auto& selected = find(key, nullptr, method, group);
-  if (!selected.valid)
-    read_group(
-      gpu,
-      key,
-      method,
-      group,
-      full.valid ? &values : nullptr,
-      selected.values,
-      packed_double_,
-      host_double_,
-      method_,
-      group_index_);
-  selected.valid = true;
-  return selected.values;
+  return values;
 }
 
+const std::vector<double>& Measure_Sample::get(Number key, int method, int group)
+{
+  auto& full = find(key, nullptr, -1, -1);
+  auto& all = key == &Atom::position_per_atom ? structure_.position : full.values;
+  auto& field = method < 0 ? full : find(key, nullptr, method, group);
+  return read_field(
+    key,
+    field,
+    method < 0 ? all : field.values,
+    full.valid ? &all : nullptr,
+    packed_double_,
+    host_double_);
+}
 const std::vector<float>& Measure_Sample::get(Scalar key, int method, int group)
 {
-  wait_for_fields();
-  auto& gpu = *gpu_;
   auto& full = find(nullptr, key, -1, -1);
-  if (method < 0) {
-    if (!full.valid)
-      gpu.gather<float>(key, full.floats, nullptr, &host_float_, true);
-    full.valid = true;
-    return full.floats;
-  }
-  auto& selected = find(nullptr, key, method, group);
-  if (!selected.valid)
-    read_group(
-      gpu,
-      key,
-      method,
-      group,
-      full.valid ? &full.floats : nullptr,
-      selected.floats,
-      packed_float_,
-      host_float_,
-      method_,
-      group_index_);
-  selected.valid = true;
-  return selected.floats;
+  auto& field = method < 0 ? full : find(nullptr, key, method, group);
+  return read_field(
+    key, field, field.floats, full.valid ? &full.floats : nullptr, packed_float_, host_float_);
 }
 
 Structure_Data Measure_Sample::structure_data(const Atom& atom, const Box& box, int p, bool bead)

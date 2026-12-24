@@ -16,6 +16,7 @@
 #pragma once
 #include "dump/xyz_output.cuh"
 #include "structure/structure_partition.cuh"
+#include <array>
 #include <deque>
 #include <memory>
 #include <vector>
@@ -99,6 +100,20 @@ public:
   Structure_Data histogram_data(const Atom& atom, const Box& box, int p, bool bead = false);
 
 private:
+  std::array<Sample_Field*, 10> fields()
+  {
+    return {
+      &position,
+      &velocity,
+      &spin,
+      &spin_velocity,
+      &force,
+      &mforce,
+      &potential,
+      &unwrapped,
+      &atom_virial,
+      &mass};
+  }
   std::unique_ptr<XYZ_Output> xyz_;
   MultiGPU* gpu_ = nullptr;
   using Number = GPU_Vector<double> Atom::*;
@@ -114,6 +129,14 @@ private:
   };
   Field&
   find(GPU_Vector<double> Atom::* number, GPU_Vector<float> Atom::* scalar, int method, int group);
+  template <typename T>
+  const std::vector<T>& read_field(
+    GPU_Vector<T> Atom::* key,
+    Field& field,
+    std::vector<T>& values,
+    const std::vector<T>* full,
+    std::vector<GPU_Vector<T>>& packed,
+    std::vector<T>& host);
   std::deque<Field> fields_;
   std::vector<GPU_Vector<double>> packed_double_;
   std::vector<GPU_Vector<float>> packed_float_;

@@ -321,7 +321,8 @@ void Add_Indenter::pre_run(
                         "box length.");
     }
   }
-  work_.resize(local_count());
+  partial_.resize(local_count());
+  totals_.resize(local_count());
   output_ = my_fopen(filename_.c_str(), "a");
   fprintf(
     output_,
@@ -359,18 +360,19 @@ void Add_Indenter::apply_local(
   const Box& box,
   const double center[3],
   bool sample,
-  Workspace& work,
+  GPU_Vector<double>& partial,
+  GPU_Vector<double>& total,
   gpuStream_t stream)
 {
   const auto selected = select_group(atom.number_of_atoms, group, grouping_method_, group_id_);
   const int blocks = (selected.count + block_size - 1) / block_size;
   const int N = atom.number_of_atoms;
-  if (!work.total.size()) {
-    work.total.resize(4);
+  if (!total.size()) {
+    total.resize(4);
   }
   if (blocks) {
-    if (work.partial.size() < 4 * static_cast<size_t>(blocks)) {
-      work.partial.resize(4 * blocks);
+    if (partial.size() < 4 * static_cast<size_t>(blocks)) {
+      partial.resize(4 * blocks);
     }
     gpu_add_indenter<<<blocks, block_size, 0, stream>>>(
       selected.count,
@@ -390,14 +392,14 @@ void Add_Indenter::apply_local(
       atom.force_per_atom.data() + N,
       atom.force_per_atom.data() + 2 * N,
       sample,
-      work.partial.data());
+      partial.data());
     GPU_CHECK_KERNEL
   }
   if (!sample) {
     return;
   }
   gpu_sum_indenter<<<4, block_size, 0, stream>>>(
-    blocks, work.partial.data(), num_samples_ == 0, work.total.data());
+    blocks, partial.data(), num_samples_ == 0, total.data());
   GPU_CHECK_KERNEL
 }
 
@@ -414,26 +416,21 @@ void Add_Indenter::apply_force(
   const bool sample = step > 0 && step % sample_interval_ == 0;
   for (auto local : locals(atom))
     apply_local(
-      local.groups(group), local.atom, box, center, sample, work_[local.index], local.stream);
+      local.groups(group),
+      local.atom,
+      box,
+      center,
+      sample,
+      partial_[local.index],
+      totals_[local.index],
+      local.stream);
   if (!sample) {
     return;
   }
   time_sum_ += elapsed_time_;
   if (++num_samples_ == output_interval_) {
     double total[4] = {};
-    if (distributed()) {
-      if (!window_.size())
-        window_.resize(4 * work_.size());
-      for (auto local : locals(atom))
-        work_[local.index].total.copy_to_host_async(window_.data() + 4 * local.index, local.stream);
-      for (auto local : locals(atom)) {
-        CHECK(gpuStreamSynchronize(local.stream));
-        for (int k = 0; k < 4; ++k)
-          total[k] += window_[4 * local.index + k];
-      }
-    } else {
-      work_[0].total.copy_to_host(total);
-    }
+    locals(atom).reduce_sum(totals_.data(), total, 4, true);
     const double mean_time = time_sum_ / num_samples_;
     for (int k = 0; k < 3; ++k) {
       center[k] = origin_[k] + velocity_[k] * mean_time;
