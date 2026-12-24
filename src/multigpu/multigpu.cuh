@@ -133,7 +133,6 @@ public:
     double volume,
     GPU_Vector<double>& thermo,
     const GPU_Vector<double>* virial = nullptr,
-    const GPU_Vector<double>* potential = nullptr,
     double* host = nullptr,
     int count = 8,
     bool publish = true,

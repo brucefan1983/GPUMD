@@ -45,7 +45,6 @@ void MultiGPU::find_thermo(
   double volume,
   GPU_Vector<double>& thermo,
   const GPU_Vector<double>* virial,
-  const GPU_Vector<double>* potential,
   double* host,
   int count,
   bool publish,
@@ -61,26 +60,18 @@ void MultiGPU::find_thermo(
     auto& atom = local_atom(p);
     if (!atom.number_of_atoms)
       continue;
-    gpu_detail::Device_Guard guard(device_id(p), distributed());
+    gpu_detail::Device_Guard guard(device_id(p));
     part.thermo_calculator.compute(
       effective_atoms,
       volume,
       atom.mass,
-      potential ? potential[p] : atom.potential_per_atom,
+      atom.potential_per_atom,
       atom.velocity_per_atom,
       virial ? virial[p] : atom.virial_per_atom,
-      local_thermo(p),
+      part.thermo,
       stream(p),
       properties);
-    if (distributed())
-      part.thermo.copy_to_host_async(host_thermo_.data() + 8 * p, properties, stream(p));
-  }
-  if (!distributed()) {
-    if (sample)
-      thermo.copy_to_host(sample, 8);
-    if (host)
-      thermo.copy_to_host(host, count);
-    return;
+    part.thermo.copy_to_host_async(host_thermo_.data() + 8 * p, properties, stream(p));
   }
   double total[8] = {};
   for (int p = 0; p < number_of_partitions_; ++p) {

@@ -576,7 +576,7 @@ void Ensemble::find_thermo(
     if (!publish && !sample && !host)
       return;
     const int n = get_number_of_atoms_for_temperature(atom.number_of_atoms, group);
-    multigpu_->find_thermo(n, volume, thermo, virial, nullptr, host, count, publish, sample);
+    multigpu_->find_thermo(n, volume, thermo, virial, host, count, publish, sample);
     return;
   }
   find_thermo(

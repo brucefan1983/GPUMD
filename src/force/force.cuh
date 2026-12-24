@@ -17,7 +17,7 @@
 
 #include "model/box.cuh"
 #include "model/group.cuh"
-#include "potential.cuh"
+#include "single_potential.cuh"
 #ifdef GPUMD_WPE_ENABLED
 #include "wpe_stage.cuh"
 #endif
@@ -31,7 +31,6 @@ class RunInput;
 class Spin_Runtime;
 class Atom;
 class MultiGPU;
-struct Potential_Model;
 
 class Force
 {
@@ -85,8 +84,7 @@ public:
 private:
   MultiGPU* multigpu_ = nullptr;
   std::vector<std::unique_ptr<Potential>> domain_potentials_;
-  bool use_labels_ = false;
-  bool all_local_rows_ = false;
+  Potential_Model::Layout layout_ = Potential_Model::Single;
   double neighbor_cutoff_ = 0.0;
   bool uses_nep_neighbors() const { return !has_non_nep_ && !spin_runtime_; }
   enum class PotentialMode { Unspecified, Sum, Average };
@@ -100,7 +98,6 @@ private:
   std::vector<std::unique_ptr<Potential>> potentials_;
   std::unique_ptr<Spin_Runtime> spin_runtime_;
   bool is_fcp_ = false;
-  bool need_ids_ = false;
   bool has_non_nep_ = false;
   bool is_short_range_nep_ = false;
 

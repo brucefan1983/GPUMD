@@ -99,8 +99,13 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
         local.stream);
   }
   const bool use_neighbors = potentials_.front()->use_neighbor_list(box);
+  const bool layers = layout_ == Potential_Model::Layers;
+  const bool all_rows = layout_ == Potential_Model::AllRows;
   const bool rebuilt = multigpu.update_partitions(
-    box, use_neighbors ? neighbor_cutoff_ : 0.0, need_ids_, all_local_rows_);
+    box,
+    use_neighbors ? neighbor_cutoff_ : 0.0,
+    layers || layout_ == Potential_Model::Topology,
+    all_rows);
   for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
     auto& part = multigpu.partition(p);
     auto& atom = part.atom;
@@ -116,16 +121,16 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
       part.stream.wait_on_current_device(part.ghost_ready);
     if (atom.number_of_atoms && !domain_potentials_.empty()) {
       auto& model = *(p ? domain_potentials_[p - 1] : potentials_.front());
-      if (use_labels_ && rebuilt)
+      if (layers && rebuilt)
         part.update_labels(multigpu.groups());
-      const int rows = all_local_rows_ ? part.num_local : part.num_centers;
+      const int rows = all_rows ? part.num_local : part.num_centers;
       part.neighbor_manager.check_cutoff(model.domain_cutoff());
       model.compute_domain(
         part.force_domain(box),
         candidate_list(part.neighbor_manager, rows),
         {part.local_group,
          static_cast<float>(temperature_),
-         use_labels_ ? part.local_id.data() : nullptr,
+         layers ? part.local_id.data() : nullptr,
          rebuilt});
     }
   }

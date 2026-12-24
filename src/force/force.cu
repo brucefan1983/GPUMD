@@ -206,7 +206,6 @@ void Force::parse_potential(
     if (!potential)
       PRINT_INPUT_ERROR("Potential creation failed.");
     if (multigpu_ && model.uses_local_domains()) {
-      use_labels_ = model.layout == Potential_Model::Layers;
       const double cutoff = potential->domain_cutoff();
       const double radius = potential->partition_cutoff();
       if (!(cutoff > 0.0 && radius >= cutoff && std::isfinite(radius)))
@@ -221,8 +220,7 @@ void Force::parse_potential(
     }
   }
   is_fcp_ = model.type == Potential_Model::Fcp;
-  need_ids_ = model.needs_atom_ids();
-  all_local_rows_ = model.needs_all_rows();
+  layout_ = model.layout;
   is_short_range_nep_ = (potentials_.empty() || is_short_range_nep_) &&
                         model.type == Potential_Model::Nep && !run_input.contains("dftd3");
   potentials_.push_back(std::move(potential));

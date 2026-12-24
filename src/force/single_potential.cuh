@@ -63,8 +63,6 @@ struct Potential_Model {
   {
     return layout == Domain || layout == Layers || layout == AllRows;
   }
-  bool needs_atom_ids() const { return layout == Layers || layout == Topology; }
-  bool needs_all_rows() const { return layout == AllRows; }
   bool supports_partitions() const { return layout != Single; }
   bool is_energy_nep() const { return is_nep && type != Spin && type != Unknown; }
   bool uses_reciprocal_space() const { return type == Charge || type == Vdw; }
