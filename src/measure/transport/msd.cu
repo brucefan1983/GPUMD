@@ -70,7 +70,6 @@ void MSD::pre_run(
   for (int i = 0; i < 9; ++i)
     cpu_h_[i] = box.cpu_h[i];
   history_.initialize(locals(atom), num_correlation_steps_, groups, grouping_method_, group_id_);
-  num_time_origins_ = 0;
 }
 
 void MSD::end_of_step(
@@ -88,8 +87,7 @@ void MSD::end_of_step(
     return;
   const int sample_step = step / sample_interval_;
   history_.sample_position(atom, sample_step);
-  if (sample_step >= num_correlation_steps_ - 1) {
-    ++num_time_origins_;
+  if (history_.origins()) {
     if (save_output_every_ > 0) {
       if (0 == (step + 1) % save_output_every_) {
         std::string filename("msd_step" + std::to_string(step + 1) + ".out");
@@ -113,9 +111,8 @@ void MSD::write(const char* filename)
 
     // This is the case for empty groups and if the msd has yet to be computed
     double msd_scaler = 0.0;
-    if (num_atoms > 0 && num_time_origins_ > 0) {
-      // num_time_origins_ should be different for each nc
-      msd_scaler = 1.0 / ((double)num_atoms * (double)num_time_origins_);
+    if (num_atoms > 0 && history_.origins() > 0) {
+      msd_scaler = 1.0 / ((double)num_atoms * (double)history_.origins());
     }
 
     int group_index = group_id * num_correlation_steps_;

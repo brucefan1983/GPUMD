@@ -67,7 +67,6 @@ public:
 
 private:
   CorrelationHistory history_;
-  int num_time_origins_;
   std::vector<double> ki_, ko_;
   std::vector<double> shc_i_, shc_o_;
 };

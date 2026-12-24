@@ -163,6 +163,7 @@ void CorrelationHistory::initialize(
   int direction)
 {
   steps_ = steps;
+  origins_ = 0;
   devices_ = atoms.partitions();
   const auto& atom = atoms.global();
   direction_ = direction;
@@ -207,6 +208,7 @@ void CorrelationHistory::initialize(
   const Local_Atom_Range& atoms, int steps, const std::vector<int>& ids)
 {
   steps_ = steps;
+  origins_ = 0;
   devices_ = atoms.partitions();
   if (devices_) {
     add_group(0, ids.size(), ids.data(), nullptr);
@@ -270,6 +272,8 @@ void CorrelationHistory::sample(const Atom& atom, int sample, bool position)
 {
   const int step = sample % steps_;
   const bool ready = sample >= steps_ - 1;
+  if (ready)
+    ++origins_;
   const auto field = position ? &Atom::unwrapped_position : &Atom::velocity_per_atom;
   if (devices_) {
     devices_->sample_atoms(samples_, field, step, direction_ < 0 ? 0 : 3, direction_);

@@ -53,7 +53,6 @@ void SDC::pre_run(
   dt_in_natural_units_ = time_step * sample_interval_;
   dt_in_ps_ = dt_in_natural_units_ * TIME_UNIT_CONVERSION / 1000.0;
   history_.initialize(locals(atom), num_correlation_steps_, groups, grouping_method_, group_id_);
-  num_time_origins_ = 0;
 }
 
 void SDC::end_of_step(
@@ -71,8 +70,6 @@ void SDC::end_of_step(
     return;
   const int sample_step = step / sample_interval_;
   history_.sample_velocity(atom, sample_step);
-  if (sample_step >= num_correlation_steps_ - 1)
-    ++num_time_origins_;
 }
 
 void SDC::post_run(const int, const double, Integrate&, Atom&, Box& box)
@@ -84,7 +81,7 @@ void SDC::post_run(const int, const double, Integrate&, Atom&, Box& box)
   history_.read({&cpu_vacx, &cpu_vacy, &cpu_vacz});
 
   // normalize by the number of atoms and number of time origins
-  const double vac_scaler = 1.0 / ((double)num_atoms_ * (double)num_time_origins_);
+  const double vac_scaler = 1.0 / ((double)num_atoms_ * (double)history_.origins());
   for (int nc = 0; nc < num_correlation_steps_; nc++) {
     cpu_vacx[nc] *= vac_scaler;
     cpu_vacy[nc] *= vac_scaler;

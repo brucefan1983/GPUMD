@@ -42,6 +42,7 @@ public:
     bool mass_weighted = false,
     int direction = -1);
   void initialize(const Local_Atom_Range& atoms, int steps, const std::vector<int>& ids);
+  int origins() const { return origins_; }
   void sample_position(const Atom& atom, int index) { sample(atom, index, true); }
   void sample_velocity(const Atom& atom, int index) { sample(atom, index, false); }
   void read(std::initializer_list<std::vector<double>*> components);
@@ -72,6 +73,7 @@ private:
   int group_ = -1;
   GPU_Vector<int> ids_;
   int steps_ = 0;
+  int origins_ = 0;
   int direction_ = -1;
   int groups_ = 1;
   void add_group(int group, int n, const int* ids, const std::vector<double>* mass);

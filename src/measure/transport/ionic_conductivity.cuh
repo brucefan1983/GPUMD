@@ -62,7 +62,6 @@ public:
 private:
   CorrelationHistory history_;
   int num_atoms_;
-  int num_time_origins_;
   double dt_in_natural_units_;
   double dt_in_ps_;
   int target_type_ = -1;

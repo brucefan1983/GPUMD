@@ -65,7 +65,6 @@ void IC::pre_run(
   dt_in_natural_units_ = time_step * sample_interval_;
   dt_in_ps_ = dt_in_natural_units_ * TIME_UNIT_CONVERSION / 1000.0;
   volume_ = box.get_volume();
-  num_time_origins_ = 0;
 }
 
 void IC::end_of_step(
@@ -83,8 +82,6 @@ void IC::end_of_step(
     return;
   const int sample_step = step / sample_interval_;
   history_.sample_position(atom, sample_step);
-  if (sample_step >= num_correlation_steps_ - 1)
-    ++num_time_origins_;
 }
 
 void IC::write(const char* filename, const double temperature)
@@ -97,9 +94,9 @@ void IC::write(const char* filename, const double temperature)
   std::vector<double> ic_z(num_correlation_steps_, 0.0);
 
   double factor = 0.0;
-  if (num_time_origins_ > 0) {
+  if (history_.origins() > 0) {
     factor = charge_ * charge_ * 1.602176634e7 * 0.5 /
-             (TIME_UNIT_CONVERSION * volume_ * K_B * temperature * num_time_origins_ *
+             (TIME_UNIT_CONVERSION * volume_ * K_B * temperature * history_.origins() *
               dt_in_natural_units_);
   }
 

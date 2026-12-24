@@ -55,7 +55,6 @@ void SHC::pre_run(
       "The number of SHC correlation steps should not exceed the number of sampled frames.\n");
   }
 
-  num_time_origins_ = 0;
   group_num = group_method >= 0 && group_id < 0 ? group[group_method].number : 1;
   history_.initialize(locals(atom), Nc, group, group_method, group_id, false, direction);
   ki_.assign((Nc * 2 - 1) * group_num, 0.0);
@@ -160,8 +159,6 @@ void SHC::end_of_step(
   }
   const int sample_step = step / sample_interval;
   history_.sample_velocity(atom, sample_step);
-  if (sample_step >= Nc - 1)
-    ++num_time_origins_;
 }
 
 void SHC::average_k()
@@ -169,7 +166,7 @@ void SHC::average_k()
   std::vector<double> ki_negative_cpu, ko_negative_cpu, ki_positive_cpu, ko_positive_cpu;
   history_.read({&ki_negative_cpu, &ko_negative_cpu, &ki_positive_cpu, &ko_positive_cpu});
 
-  const double scalar = 1000.0 / TIME_UNIT_CONVERSION / num_time_origins_;
+  const double scalar = 1000.0 / TIME_UNIT_CONVERSION / history_.origins();
   if (group_id == -1) {
     for (int n = 1; n < group_num; ++n) {
       const int offset_k = (Nc * 2 - 1) * n;
