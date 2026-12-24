@@ -26,6 +26,7 @@ are the same up to floating-point summation order.
 
 #pragma once
 
+#include "force/neighbor.cuh"
 #include "integrate/svr_state.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
@@ -85,6 +86,8 @@ private:
   GPU_Stream stream_;
   GPU_Event chunk_done_[2];
 
+  GPU_Vector<Neighbor_Error> error_;
+  GPU_Pinned_Vector<Neighbor_Error> host_error_;
   GPU_Vector<int> type_;
   GPU_Vector<double> mass_;
   GPU_Vector<double> position_;

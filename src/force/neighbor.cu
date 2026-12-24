@@ -578,6 +578,55 @@ void find_neighbor(
 namespace
 {
 
+static __device__ bool moved_beyond_skin(const Box& box, float dx, float dy, float dz, double d2)
+{
+  apply_mic(box, dx, dy, dz);
+  return !(dx * dx + dy * dy + dz * dz < d2);
+}
+
+static __global__ void gpu_update_short_lists(
+  const Box box,
+  const size_t stride,
+  const double* position,
+  double* reference,
+  int* NN,
+  int* NL,
+  float cutoff_square,
+  bool rebuild,
+  Neighbor_Error* error)
+{
+  const int start = blockIdx.x * blockDim.x;
+  const int i = start + threadIdx.x;
+  const double x = position[i];
+  const double y = position[i + stride];
+  const double z = position[i + 2 * stride];
+  if (!isfinite(x) || !isfinite(y) || !isfinite(z))
+    error->record(Neighbor_Error::Position, i, 0, 0);
+  const bool moved = rebuild || moved_beyond_skin(
+                                  box,
+                                  x - reference[i],
+                                  y - reference[i + stride],
+                                  z - reference[i + 2 * stride],
+                                  0.25 * NEIGHBOR_SKIN * NEIGHBOR_SKIN);
+  if (!__syncthreads_or(moved))
+    return;
+  reference[i] = x;
+  reference[i + stride] = y;
+  reference[i + 2 * stride] = z;
+  int count = 0;
+  for (int j = start; j < start + int(blockDim.x); ++j) {
+    if (i == j)
+      continue;
+    float dx = position[j] - x;
+    float dy = position[j + stride] - y;
+    float dz = position[j + 2 * stride] - z;
+    apply_mic(box, dx, dy, dz);
+    if (dx * dx + dy * dy + dz * dz < cutoff_square)
+      NL[size_t(count++) * stride + i] = j;
+  }
+  NN[i] = count;
+}
+
 template <bool deformed>
 __global__ void gpu_check_atom_distance(
   const Box box,
@@ -608,9 +657,7 @@ __global__ void gpu_check_atom_distance(
     float dx = x_new[n] - x_old[n];
     float dy = y_new[n] - y_old[n];
     float dz = z_new[n] - z_old[n];
-    apply_mic(box, dx, dy, dz);
-    const float dr2 = dx * dx + dy * dy + dz * dz;
-    moved = !(dr2 < d2);
+    moved = moved_beyond_skin(box, dx, dy, dz, d2);
   }
   if (moved) {
     atomicExch(changed, 1);
@@ -783,8 +830,11 @@ void Neighbor::find_neighbor_global(
   const GPU_Vector<double>& position_per_atom,
   int* required_capacity,
   gpuStream_t stream,
-  int atoms_per_system)
+  int atoms_per_system,
+  Neighbor_Error* pending_error)
 {
+  if (atoms_per_system < 0 || (atoms_per_system && N % atoms_per_system))
+    PRINT_INPUT_ERROR("A neighbor batch needs equal nonempty systems.");
   if ((explicit_build_ || atoms_per_system) && NN.size() != static_cast<size_t>(N)) {
     initialize(rc, N, 0);
   }
@@ -796,13 +846,32 @@ void Neighbor::find_neighbor_global(
   if (position_at_build_.size() != 3 * static_cast<size_t>(N)) {
     invalidate();
     position_at_build_.resize(3 * static_cast<size_t>(N));
-    changed_.resize(1);
   }
 
-  if (
-    !valid_ || explicit_build_ || batch_atoms_ != atoms_per_system || rc != cutoff_at_build_ ||
-    box.pbc_x != box_at_build_.pbc_x || box.pbc_y != box_at_build_.pbc_y ||
-    box.pbc_z != box_at_build_.pbc_z || check_atom_distance(N, rc, box, x, y, z, stream)) {
+  const bool rebuild = !valid_ || explicit_build_ || batch_atoms_ != atoms_per_system ||
+                       rc != cutoff_at_build_ || box.pbc_x != box_at_build_.pbc_x ||
+                       box.pbc_y != box_at_build_.pbc_y || box.pbc_z != box_at_build_.pbc_z;
+  if (pending_error && atoms_per_system && atoms_per_system <= MAX_SHORT_SYSTEM_ATOMS) {
+    const size_t slots = size_t(N) * (atoms_per_system - 1);
+    if (NL.size() < slots)
+      NL.resize_reuse(slots);
+    const bool changed = rebuild || !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h);
+    gpu_update_short_lists<<<N / atoms_per_system, atoms_per_system, 0, stream>>>(
+      box,
+      N,
+      x,
+      position_at_build_.data(),
+      NN.data(),
+      NL.data(),
+      get_buffered_cutoff_square(rc + NEIGHBOR_SKIN),
+      changed,
+      pending_error);
+    GPU_CHECK_KERNEL
+  } else {
+    if (!changed_.size())
+      changed_.resize(1);
+    else if (!rebuild && !check_atom_distance(N, rc, box, x, y, z, stream))
+      return;
     build_neighbor_list(
       N,
       N,
@@ -827,12 +896,12 @@ void Neighbor::find_neighbor_global(
     double* z0 = y0 + N;
     gpu_update_xyz0<<<(N - 1) / 128 + 1, 128, 0, stream>>>(N, x, y, z, x0, y0, z0, changed_.data());
     GPU_CHECK_KERNEL
-    box_at_build_ = box;
-    cutoff_at_build_ = rc;
-    batch_atoms_ = atoms_per_system;
-    explicit_build_ = false;
-    valid_ = true;
   }
+  box_at_build_ = box;
+  cutoff_at_build_ = rc;
+  batch_atoms_ = atoms_per_system;
+  explicit_build_ = false;
+  valid_ = true;
 }
 
 void find_local_neighbor(
@@ -975,10 +1044,18 @@ void NeighborManager::update(
   Box& box,
   const GPU_Vector<double>& position_per_atom,
   gpuStream_t stream,
-  int atoms_per_system)
+  int atoms_per_system,
+  Neighbor_Error* pending_error)
 {
   neighbor_.find_neighbor_global(
-    N, rc_, box, position_per_atom, required_capacity_.data(), stream, atoms_per_system);
+    N,
+    rc_,
+    box,
+    position_per_atom,
+    required_capacity_.data(),
+    stream,
+    atoms_per_system,
+    pending_error);
 }
 
 const GPU_Vector<int>& NeighborManager::get_candidate_NN() const { return neighbor_.NN; }

@@ -17,6 +17,8 @@
 #include "model/box.cuh"
 #include "utilities/gpu_vector.cuh"
 
+struct Neighbor_Error;
+
 struct Force_Domain {
   int num_owned;
   int num_centers;
@@ -29,6 +31,7 @@ struct Force_Domain {
   double* force;
   double* virial;
   gpuStream_t stream;
+  Neighbor_Error* pending_error = nullptr;
 };
 
 struct Candidate_List {
@@ -60,7 +63,8 @@ inline Force_Domain make_force_domain(
   GPU_Vector<double>& potential,
   GPU_Vector<double>& force,
   GPU_Vector<double>& virial,
-  gpuStream_t stream)
+  gpuStream_t stream,
+  Neighbor_Error* pending_error = nullptr)
 {
   return {
     num_owned,
@@ -73,5 +77,6 @@ inline Force_Domain make_force_domain(
     potential.data(),
     force.data(),
     virial.data(),
-    stream};
+    stream,
+    pending_error};
 }

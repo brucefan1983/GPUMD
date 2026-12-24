@@ -127,6 +127,8 @@ Replica_Batch::Replica_Batch(
       mass[replica * atoms_per_replica_ + atom] = source_atom.cpu_mass[atom];
     }
   }
+  error_.resize(1, {});
+  host_error_.resize(1);
   type_.resize(total);
   type_.copy_from_host(type.data());
   mass_.resize(total);
@@ -240,7 +242,18 @@ void Replica_Batch::advance(
 
   const std::vector<Group> groups;
   const Force_Input input{
-    total, box_, type_, position_, potential_, force_, virial_, groups, 0.0f, stream_.get(), N};
+    total,
+    box_,
+    type_,
+    position_,
+    potential_,
+    force_,
+    virial_,
+    groups,
+    0.0f,
+    stream_.get(),
+    N,
+    error_.data()};
   const auto domain = input.domain();
   const double volume = box_.get_volume();
   const int threads = 128;
@@ -288,9 +301,11 @@ void Replica_Batch::advance(
     done += count;
   }
 
+  error_.copy_to_host_async(host_error_.data(), stream_.get());
   scatter(slots, total);
   thermo_.copy_to_host_async(host_thermo_.data(), static_cast<size_t>(replicas) * 8, stream_.get());
   stream_.synchronize();
+  host_error_[0].check();
   for (int i = 0; i < replicas; ++i) {
     Replica_Slot& slot = *slots[i];
     slot.host_thermo.data()[0] = host_thermo_.data()[i * 8];

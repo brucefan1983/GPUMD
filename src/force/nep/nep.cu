@@ -276,9 +276,9 @@ static __global__ void find_descriptor(
   const int N,
   const int num_owned,
   const Box box,
-  const int* g_NN,
+  int* g_NN,
   const int* g_NL,
-  const int* g_NN_angular,
+  int* g_NN_angular,
   const int* g_NL_angular,
   const int* __restrict__ g_type,
   const double* __restrict__ g_x,
@@ -286,10 +286,15 @@ static __global__ void find_descriptor(
   const double* __restrict__ g_z,
   double* g_pe,
   float* g_Fp,
-  float* g_sum_fxyz)
+  float* g_sum_fxyz,
+  const Neighbor_Error* pending_error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < N) {
+    if (pending_error && pending_error->kind) {
+      g_NN[n1] = 0;
+      g_NN_angular[n1] = 0;
+    }
     int t1 = g_type[n1];
     double x1 = g_x[n1];
     double y1 = g_y[n1];
@@ -723,8 +728,14 @@ void NEP_Model::compute_large_box(
   if (!valid_force_domain(domain, candidates))
     PRINT_INPUT_ERROR("Inconsistent NEP domain and candidate neighbor list.");
   data.reserve(*this, domain.num_centers);
-  find_nep_neighbors_large_box(paramb, domain, candidates, data, data.error.data());
-  check_nep_neighbors(data.error, domain.stream);
+  find_nep_neighbors_large_box(
+    paramb,
+    domain,
+    candidates,
+    data,
+    domain.pending_error ? domain.pending_error : data.error.data());
+  if (!domain.pending_error)
+    check_nep_neighbors(data.error, domain.stream);
   if (paramb.model_type == 3)
     compute_large_box_forces<true>(domain, data, temperature);
   else
@@ -760,7 +771,8 @@ void NEP_Model::compute_large_box_forces(
     domain.position + position_stride * 2,
     domain.potential,
     data.Fp.data(),
-    data.sum_fxyz.data());
+    data.sum_fxyz.data(),
+    domain.pending_error);
   GPU_CHECK_KERNEL
 
   find_force_radial<<<owned_blocks, 64, 0, stream>>>(
@@ -960,7 +972,12 @@ void NEP_Neighbor_Report::write(
     counts = pinned_.data();
     radial.copy_to_host_async(counts, n, domain.stream);
     angular.copy_to_host_async(counts + n, n, domain.stream);
+    Neighbor_Error error{};
+    if (domain.pending_error)
+      CHECK(gpuMemcpyAsync(
+        &error, domain.pending_error, sizeof(error), gpuMemcpyDeviceToHost, domain.stream));
     CHECK(gpuStreamSynchronize(domain.stream));
+    error.check();
   } else {
     counts_.resize(n * 2);
     counts = counts_.data();
@@ -999,7 +1016,8 @@ void NEP::compute(const Force_Input& input)
     neighbor_manager_.invalidate();
     model_.compute_small_box(domain, ebox, workspace_, input.temperature);
   } else {
-    neighbor_manager_.update(N, input.box, input.position, domain.stream, input.atoms_per_system);
+    neighbor_manager_.update(
+      N, input.box, input.position, domain.stream, input.atoms_per_system, input.pending_error);
     compute_forces(domain, candidate_list(neighbor_manager_, N), {input.group, input.temperature});
   }
   static int counts[2][2] = {};

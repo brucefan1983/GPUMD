@@ -42,49 +42,7 @@ private:
   GPU_Pinned_Vector<int> pinned_;
 };
 
-struct NEP_Neighbor_Error {
-  enum Kind { Radial = 1, Angular, Position };
-  int kind, atom, count, capacity;
-
-  __device__ void record(Kind type, int n, int actual, int limit)
-  {
-    if (atomicCAS(&kind, 0, static_cast<int>(type)) == 0) {
-      atom = n;
-      count = actual;
-      capacity = limit;
-    }
-  }
-
-  __device__ void check_counts(int n, int radial, int angular, int max_radial, int max_angular)
-  {
-    if (radial > max_radial) {
-      record(Radial, n, radial, max_radial);
-    } else if (angular > max_angular) {
-      record(Angular, n, angular, max_angular);
-    }
-  }
-
-  void check() const
-  {
-    if (!kind) {
-      return;
-    }
-    char message[200];
-    if (kind == Position) {
-      snprintf(message, sizeof(message), "Non-finite position for atom %d.", atom);
-    } else {
-      snprintf(
-        message,
-        sizeof(message),
-        "NEP %s neighbor count for atom %d is %d, exceeding the model limit of %d.",
-        kind == Radial ? "radial" : "angular",
-        atom,
-        count,
-        capacity);
-    }
-    report_neighbor_error(message);
-  }
-};
+using NEP_Neighbor_Error = Neighbor_Error;
 
 inline void check_nep_neighbors(GPU_Vector<NEP_Neighbor_Error>& error, gpuStream_t stream = nullptr)
 {

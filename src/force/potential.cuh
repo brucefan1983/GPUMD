@@ -41,6 +41,7 @@ struct Force_Input {
 
   gpuStream_t stream = nullptr;
   int atoms_per_system = 0;
+  Neighbor_Error* pending_error = nullptr;
 
   Force_Domain domain() const
   {
@@ -54,7 +55,8 @@ struct Force_Input {
       potential,
       force,
       virial,
-      stream);
+      stream,
+      pending_error);
   }
 };
 
