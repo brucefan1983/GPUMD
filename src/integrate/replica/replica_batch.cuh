@@ -37,7 +37,6 @@ are the same up to floating-point summation order.
 #include <vector>
 
 class Potential;
-struct NEP_Model;
 
 namespace replica
 {
@@ -55,7 +54,6 @@ public:
   Replica_Batch(
     int device_id,
     int capacity,
-    const NEP_Model* nep,
     std::unique_ptr<Potential> local,
     const Atom& source_atom,
     const Box& box);
@@ -63,8 +61,6 @@ public:
 
   Replica_Batch(const Replica_Batch&) = delete;
   Replica_Batch& operator=(const Replica_Batch&) = delete;
-
-  bool supported() const { return supported_; }
 
   // Advance the given slots (all on this device) by steps nvt_bdp steps and
   // update their positions, velocities, forces, potentials, virials, thermo
@@ -79,7 +75,6 @@ private:
   int device_id_;
   int capacity_;
   int atoms_per_replica_;
-  bool supported_ = false;
   Replica_Batch_Statistics statistics_;
   Box box_;
   std::unique_ptr<Potential> model_;

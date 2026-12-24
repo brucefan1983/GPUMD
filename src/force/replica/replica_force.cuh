@@ -66,6 +66,7 @@ public:
     gpuStream_t stream,
     bool verbose);
   void compute(Box& box, Atom& atom, gpuStream_t stream);
+  double domain_cutoff() const { return potential_->domain_cutoff(); }
   void reset_state();
 
 private:

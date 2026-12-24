@@ -34,7 +34,7 @@ static Potential_Model nep_model(const std::string& name)
 {
   using Model = Potential_Model;
   if (name == "nep")
-    return {name, true, Model::Nep, Model::Collective, Model::Slot};
+    return {name, true, Model::Nep, Model::Collective, Model::AutoBatch};
   if (name == "nep_temperature")
     return {name, true, Model::Temperature, Model::Collective};
   if (name == "nep_spin")
@@ -52,7 +52,7 @@ static Potential_Model non_nep_model(const std::string& name)
   if (name == "lj")
     return {name, false, Model::LJ, Model::Domain, Model::Batch};
   if (name == "sw")
-    return {name, false, Model::SW, Model::Domain, Model::Batch};
+    return {name, false, Model::SW, Model::Domain, Model::AutoBatch};
   if (name == "tersoff_1988")
     return {name, false, Model::Tersoff1988, Model::Domain, Model::Batch};
   if (name == "tersoff_1989")

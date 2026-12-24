@@ -18,6 +18,7 @@ Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "force/nep/nep.cuh"
 #include "replica.cuh"
 #include "replica_batch.cuh"
 #include "replica_common.cuh"
@@ -743,6 +744,13 @@ void Replica_Runtime::initialize_batches()
     printf("    batched integration: off (GPUMD_REPLICA_BATCH=0).\n");
     return;
   }
+  const auto& model = input_.model;
+  if (!model.supports_batch() || run_input_.contains("dftd3")) {
+    printf(
+      "    batched integration: off (not supported for %s).\n",
+      model.type == Potential_Model::Charge ? "qNEP" : model.name.c_str());
+    return;
+  }
   if (!is_forced) {
     size_t slots_per_device = 0;
     for (const auto& device : devices_)
@@ -754,6 +762,14 @@ void Replica_Runtime::initialize_batches()
       return;
     }
     const long long atoms_per_replica = source_atom_.number_of_atoms;
+    if (
+      model.replica != Potential_Model::AutoBatch ||
+      (model.layout == Potential_Model::Domain && (atoms_per_replica > MAX_SHORT_SYSTEM_ATOMS ||
+                                                   atoms_per_device > max_batched_atoms_per_gpu))) {
+      printf(
+        "    batched integration: off (set GPUMD_REPLICA_BATCH=1 for %s).\n", model.name.c_str());
+      return;
+    }
     if (
       atoms_per_replica > max_batched_atoms_per_replica &&
       atoms_per_device > max_batched_atoms_per_gpu) {
@@ -767,41 +783,26 @@ void Replica_Runtime::initialize_batches()
       return;
     }
   }
-  if (!devices_.front()->model.energy_nep || run_input_.contains("dftd3")) {
-    if (!input_.model.supports_local_batch()) {
-      printf(
-        "    batched integration: off (not supported for %s).\n",
-        devices_.front()->model.charge_nep ? "qNEP" : input_.model.name.c_str());
-      return;
-    }
-    if (!is_forced) {
-      printf(
-        "    batched integration: off (set GPUMD_REPLICA_BATCH=1 for %s).\n",
-        input_.model.name.c_str());
-      return;
-    }
+  const double cutoff = replica_slots_.front()->force.domain_cutoff();
+  if (!(cutoff > 0) || source_box_.is_small_box(cutoff + NEIGHBOR_SKIN)) {
+    printf("    batched integration: off (the box is too small for batching).\n");
+    return;
   }
+  const int n = source_atom_.number_of_atoms;
   for (auto& device : devices_) {
     CHECK(gpuSetDevice(device->device_id));
+    const int count = static_cast<int>(device->slots.size());
+    if (n <= 0 || count > INT_MAX / n)
+      PRINT_INPUT_ERROR("Replica batch exceeds the supported atom count.");
     std::unique_ptr<Potential> local;
-    if (!device->model.energy_nep)
-      local = create_single_potential(
-        input_.model, input_.potential, source_box_, source_atom_, run_input_);
-    auto batch = std::make_unique<Replica_Batch>(
-      device->device_id,
-      static_cast<int>(device->slots.size()),
-      device->model.energy_nep.get(),
-      std::move(local),
-      source_atom_,
-      source_box_);
-    if (!batch->supported()) {
-      for (auto& other : devices_)
-        other->batch.reset();
-      printf("    batched integration: off (the box needs the small-box NEP path).\n");
-      return;
-    }
+    if (device->model.energy_nep)
+      local = std::make_unique<NEP>(*device->model.energy_nep, n * count);
+    else
+      local =
+        create_single_potential(model, input_.potential, source_box_, source_atom_, run_input_);
+    device->batch = std::make_unique<Replica_Batch>(
+      device->device_id, count, std::move(local), source_atom_, source_box_);
     CHECK(gpuStreamSynchronize(nullptr));
-    device->batch = std::move(batch);
   }
   batch_active_ = true;
   printf("    batched integration: on (one concatenated system per GPU).\n");

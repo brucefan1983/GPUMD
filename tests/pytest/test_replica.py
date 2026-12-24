@@ -479,6 +479,61 @@ class ReplicaRegression(unittest.TestCase):
                 self.assertLess(fx * speed, -0.01)
                 self.assertAlmostEqual(fx, -float(rows[3][4]), delta=3e-6)
 
+    def test_batch_neighbor_overflow(self):
+        options = "replicas 2 exchange 20 temp 300 400"
+        for kind, limits in (("radial", "1 3"), ("angular", "3 1")):
+            start = self.prepare(kind, free=True)
+            model = start / "nep.txt"
+            model.write_text(model.read_text().replace("cutoff 4 4 10 10", f"cutoff 4 4 {limits}"))
+            (start / "model.xyz").write_text(
+                '4\nLattice="24 0 0 0 24 0 0 0 24" pbc="T T T" Properties=species:S:1:pos:R:3\n'
+                'C 2 2 2\nC 3.5 2 2\nC 2 7.5 2\nC 14 14 14\n')
+            self.run_md(start, "remd", 1, options, coupling=1e20, batch=0)
+            path = start / "remd_replica_1_restart.xyz"
+            lines = path.read_text().splitlines()
+            mass = lines[2].split()[4]
+            lines[2:] = [f"C 2 2 2 {mass} 0 0 0", f"C 3.5 2 2 {mass} 0 0 0",
+                         f"C 2 7.5 2 {mass} 0 -0.65 0", f"C 14 14 14 {mass} 0 0 0"]
+            path.write_text("\n".join(lines) + "\n")
+            for batch in (0, 1):
+                with self.subTest(kind=kind, batch=batch):
+                    run = self.copy_restart(start, f"{kind}_{batch}", "remd")
+                    result = self.run_md(run, "remd", 200, options, resume=True, coupling=1e20,
+                                         batch=batch, expected_error=f"NEP {kind} neighbor count")
+                    self.assertIn("batched integration: " + ("on" if batch else "off"), result.stdout)
+                    self.assertIn("is 2, exceeding the model limit of 1", result.stdout)
+                    self.assert_files_identical(start, run, self.restart_files(start, "remd"))
+
+    def test_sw_batch_policy(self):
+        options = "replicas 2 exchange 10 temp 300 400"
+        for repeat in (1, 2):
+            with self.subTest(repeat=repeat):
+                start = self.prepare_sw(f"sw_{repeat}")
+                if repeat == 2:
+                    path = start / "model.xyz"
+                    rows = path.read_text().splitlines()
+                    length = float(rows[1].split('"')[1].split()[0])
+                    rows[0] = str(2 * int(rows[0]))
+                    rows[1] = rows[1].replace(str(length), str(2 * length), 1)
+                    for row in rows[2:]:
+                        atom = row.split()
+                        atom[1] = str(float(atom[1]) + length)
+                        rows.append(" ".join(atom))
+                    path.write_text("\n".join(rows) + "\n")
+                self.run_md(start, "remd", 1, options, batch=0)
+                runs = []
+                for batch in (None, 0, 1):
+                    run = self.copy_restart(start, f"sw_{repeat}_{batch}", "remd")
+                    result = self.run_md(run, "remd", 3, options, resume=True, batch=batch)
+                    enabled = repeat == 1 if batch is None else batch
+                    self.assertIn("batched integration: " + ("on" if enabled else "off"), result.stdout)
+                    self.assert_restart_state(run, "remd", 4)
+                    runs.append(run)
+                for run in runs[1:]:
+                    for i in range(2):
+                        name = f"remd_replica_{i}_restart.xyz"
+                        self.assert_restart_xyz_close(runs[0] / name, run / name, 1e-8)
+
     def test_batch_choice(self):
         # On when one GPU holds at least two replicas and either at most 5000 atoms per
         # replica or at most 30000 atoms in total.
@@ -776,8 +831,9 @@ class ReplicaRegression(unittest.TestCase):
         directory = self.prepare_model(
             "d3", "t10_diamond_si", ROOT / "potentials/nep/Si_2022_NEP4_3body.txt")
         options = "replicas 2 exchange 10 temp 300 400"
-        self.run_md(directory, "remd", 1, options, extra="dftd3 pbe 6.4 3.7 bj",
-                    dump="force potential virial")
+        result = self.run_md(directory, "remd", 1, options, extra="dftd3 pbe 6.4 3.7 bj",
+                             batch=1, dump="force potential virial")
+        self.assertIn("batched integration: off", result.stdout)
         self.check_force_energy_virial(directory, 5e-6)
         self.run_md(directory, "remd", 1, options, extra="dftd3 pbe 6.1 3.7 bj", resume=True,
                     expected_error="potential file does not match")

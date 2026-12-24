@@ -18,7 +18,6 @@ Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "force/nep/nep.cuh"
 #include "force/replica/replica_force.cuh"
 #include "integrate/svr_utilities.cuh"
 #include "integrate/thermo.cuh"
@@ -92,7 +91,6 @@ namespace replica
 Replica_Batch::Replica_Batch(
   const int device_id,
   const int capacity,
-  const NEP_Model* nep,
   std::unique_ptr<Potential> local,
   const Atom& source_atom,
   const Box& box)
@@ -108,16 +106,10 @@ Replica_Batch::Replica_Batch(
   if (capacity_ > INT_MAX / atoms_per_replica_)
     PRINT_INPUT_ERROR("Replica batch exceeds the supported atom count.");
   const int total = capacity_ * atoms_per_replica_;
-  const double cutoff = nep ? nep->paramb.rc_radial_max : model_->domain_cutoff();
-  supported_ = cutoff > 0 && !box_.is_small_box(cutoff + NEIGHBOR_SKIN);
-  if (!supported_)
-    return;
 
   stream_.create(device_id_);
   chunk_done_[0].create(device_id_);
   chunk_done_[1].create(device_id_);
-  if (nep)
-    model_ = std::make_unique<NEP>(*nep, total);
 
   std::vector<int> type(total);
   std::vector<double> mass(total);
@@ -197,8 +189,6 @@ void Replica_Batch::scatter(const std::vector<Replica_Slot*>& slots, const int s
 void Replica_Batch::advance(
   const std::vector<Replica_Slot*>& slots, const int steps, const double time_step)
 {
-  if (!supported_)
-    PRINT_INPUT_ERROR("Internal error: unsupported replica batch was used.");
   if (slots.empty() || steps <= 0)
     return;
   const int replicas = static_cast<int>(slots.size());
