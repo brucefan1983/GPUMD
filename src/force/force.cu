@@ -47,7 +47,6 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
-#include <cstring>
 #include <vector>
 
 Force::Force() = default;
@@ -55,80 +54,81 @@ Force::Force() = default;
 Force::~Force() = default;
 
 static std::unique_ptr<Potential> create_non_nep_potential(
+  const Potential_Model& model,
   const std::vector<std::string>& tokens,
-  FILE* fid_potential,
-  char* potential_name,
-  const int num_types,
+  FILE* file,
+  char* name,
+  int num_types,
   const Box& box,
   Atom& atom,
   const RunInput& run_input)
 {
-  const int num_param = tokens.size();
-  const int number_of_atoms = atom.number_of_atoms;
-  std::unique_ptr<Potential> potential;
-
-  if (strcmp(potential_name, "tersoff_1989") == 0) {
-    potential.reset(new Tersoff1989(fid_potential, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "tersoff_1988") == 0) {
-    potential.reset(new Tersoff1988(fid_potential, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "sw") == 0) {
-    potential.reset(new SW(fid_potential, num_types, number_of_atoms));
-  } else if (
-    strcmp(potential_name, "eam_zhou_2004") == 0 || strcmp(potential_name, "eam_dai_2006") == 0) {
-    potential.reset(new EAM(fid_potential, potential_name, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "eam/alloy") == 0) {
-    if (num_param != 2) {
-      PRINT_INPUT_ERROR("EAM/alloy expects only the potential filename.");
+  const int n = atom.number_of_atoms;
+  using Model = Potential_Model;
+  switch (model.type) {
+    case Model::Tersoff1989:
+      return std::make_unique<Tersoff1989>(file, num_types, n);
+    case Model::Tersoff1988:
+      return std::make_unique<Tersoff1988>(file, num_types, n);
+    case Model::SW:
+      return std::make_unique<SW>(file, num_types, n);
+    case Model::LJ:
+      return std::make_unique<LJ>(file, num_types);
+    case Model::Eam:
+      return std::make_unique<EAM>(file, name, num_types, n);
+    case Model::Alloy:
+      if (tokens.size() != 2)
+        PRINT_INPUT_ERROR("EAM/alloy expects only the potential filename.");
+      return std::make_unique<EAMAlloy>(tokens[1].c_str(), n);
+    case Model::Adp:
+      return std::make_unique<ADP>(tokens[1].c_str(), n);
+    case Model::Meam:
+      if (tokens.size() != 2)
+        PRINT_INPUT_ERROR("MEAM expects only the potential descriptor filename.");
+      return std::make_unique<MEAM>(tokens[1].c_str(), num_types);
+    case Model::Fcp:
+      return std::make_unique<FCP>(file, num_types, n, box);
+    case Model::Molecular:
+      if (tokens.size() != 3)
+        PRINT_INPUT_ERROR(
+          "The molecular potential requires a force-field file and a topology file.");
+      return std::make_unique<Molecular>(tokens[1].c_str(), tokens[2].c_str(), atom);
+    case Model::Reaxff:
+      if (tokens.size() != 2)
+        PRINT_INPUT_ERROR("ReaxFF requires exactly one potential file.\n");
+      return std::make_unique<ReaxFF>(file, num_types, atom, tokens[1], run_input);
+    case Model::IlpNep:
+    case Model::IlpTersoff:
+    case Model::IlpSw: {
+      if (tokens.size() != 3) {
+        if (model.type == Model::IlpNep)
+          PRINT_INPUT_ERROR("potential should contain an ILP potential file and a NEP map file.\n");
+        if (model.type == Model::IlpTersoff)
+          PRINT_INPUT_ERROR(
+            "potential should contain ILP potential file and Tersoff potential file.\n");
+        PRINT_INPUT_ERROR("potential should contain ILP potential file and SW potential file.\n");
+      }
+      FILE* secondary = my_fopen(tokens[2].c_str(), "r");
+      std::unique_ptr<Potential> potential;
+      if (model.type == Model::IlpNep)
+        potential = std::make_unique<ILP_NEP>(file, secondary, num_types, n);
+      else if (model.type == Model::IlpTersoff)
+        potential = std::make_unique<ILP_TERSOFF>(file, secondary, num_types, n);
+      else
+        potential = std::make_unique<ILP_TMD_SW>(file, secondary, num_types, n);
+      fclose(secondary);
+      return potential;
     }
-    potential = std::make_unique<EAMAlloy>(tokens[1].c_str(), number_of_atoms);
-  } else if (strcmp(potential_name, "adp") == 0) {
-    potential.reset(new ADP(tokens[1].c_str(), number_of_atoms));
-  } else if (strcmp(potential_name, "meam") == 0) {
-    if (num_param != 2) {
-      PRINT_INPUT_ERROR("MEAM expects only the potential descriptor filename.");
-    }
-    potential = std::make_unique<MEAM>(tokens[1].c_str(), num_types);
-  } else if (strcmp(potential_name, "fcp") == 0) {
-    potential.reset(new FCP(fid_potential, num_types, number_of_atoms, box));
-  } else if (strcmp(potential_name, "molecular") == 0) {
-    if (num_param != 3) {
-      PRINT_INPUT_ERROR("The molecular potential requires a force-field file and a topology file.");
-    }
-    potential.reset(new Molecular(tokens[1].c_str(), tokens[2].c_str(), atom));
-  } else if (strcmp(potential_name, "lj") == 0) {
-    potential.reset(new LJ(fid_potential, num_types));
-  } else if (strcmp(potential_name, "reaxff") == 0) {
-    if (num_param != 2) {
-      PRINT_INPUT_ERROR("ReaxFF requires exactly one potential file.\n");
-    }
-    potential.reset(new ReaxFF(fid_potential, num_types, atom, tokens[1], run_input));
-  } else if (strcmp(potential_name, "nep_ilp") == 0) {
-    if (num_param != 3) {
-      PRINT_INPUT_ERROR("potential should contain an ILP potential file and a NEP map file.\n");
-    }
-    FILE* fid_nep_map = my_fopen(tokens[2].c_str(), "r");
-    potential.reset(new ILP_NEP(fid_potential, fid_nep_map, num_types, number_of_atoms));
-    fclose(fid_nep_map);
-  } else if (strcmp(potential_name, "tersoff_ilp") == 0) {
-    if (num_param != 3) {
-      PRINT_INPUT_ERROR(
-        "potential should contain ILP potential file and Tersoff potential file.\n");
-    }
-    FILE* fid_tersoff = my_fopen(tokens[2].c_str(), "r");
-    potential.reset(new ILP_TERSOFF(fid_potential, fid_tersoff, num_types, number_of_atoms));
-    fclose(fid_tersoff);
-  } else if (strcmp(potential_name, "sw_ilp") == 0) {
-    if (num_param != 3) {
-      PRINT_INPUT_ERROR("potential should contain ILP potential file and SW potential file.\n");
-    }
-    FILE* fid_sw = my_fopen(tokens[2].c_str(), "r");
-    potential.reset(new ILP_TMD_SW(fid_potential, fid_sw, num_types, number_of_atoms));
-    fclose(fid_sw);
-  } else {
-    return create_external_potential(potential_name, tokens, number_of_atoms);
+    default:
+      PRINT_INPUT_ERROR("illegal potential model.\n");
   }
+}
 
-  return potential;
+static void check_nep_parameters(const std::vector<std::string>& tokens)
+{
+  if (tokens.size() != 2)
+    PRINT_INPUT_ERROR(
+      "NEP potentials expect only the potential filename. Remove the partition direction.");
 }
 
 std::unique_ptr<Potential> create_single_potential(
@@ -139,19 +139,20 @@ std::unique_ptr<Potential> create_single_potential(
   const RunInput& run_input)
 {
   if (model.is_nep) {
-    if (tokens.size() != 2)
-      PRINT_INPUT_ERROR(
-        "NEP potentials expect only the potential filename. Remove the partition direction.");
+    check_nep_parameters(tokens);
     return create_single_gpu_nep(model.name, tokens[1], atom.number_of_atoms, run_input);
   }
   if (run_input.contains("dftd3"))
     PRINT_INPUT_ERROR("The dftd3 command requires a supported NEP potential.");
+  if (model.create)
+    return model.create(tokens, atom.number_of_atoms);
   FILE* file = my_fopen(tokens[1].c_str(), "r");
   char name[100];
   int num_types;
   const int count = fscanf(file, "%99s%d", name, &num_types);
   PRINT_SCANF_ERROR(count, 2, "Reading error for potential header.");
-  auto potential = create_non_nep_potential(tokens, file, name, num_types, box, atom, run_input);
+  auto potential =
+    create_non_nep_potential(model, tokens, file, name, num_types, box, atom, run_input);
   fclose(file);
   return potential;
 }
@@ -185,17 +186,18 @@ void Force::parse_potential(
   }
   const auto model = read_potential_model(tokens[1], atom);
   std::unique_ptr<Potential> potential;
-  if (model.name == "nep_spin") {
-    if (tokens.size() != 2 || !potentials_.empty())
+  if (model.type == Potential_Model::Spin) {
+    check_nep_parameters(tokens);
+    if (!potentials_.empty())
       PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
     spin_runtime_.reset(new Spin_Runtime(run_input));
     potential = spin_runtime_->create_potential(tokens[1], atom.number_of_atoms);
   } else {
     potential = create_single_potential(model, tokens, box, atom, run_input);
   }
-  is_fcp_ = model.name == "fcp";
-  is_short_range_nep_ = (potentials_.empty() || is_short_range_nep_) && model.name == "nep" &&
-                        !run_input.contains("dftd3");
+  is_fcp_ = model.type == Potential_Model::Fcp;
+  is_short_range_nep_ = (potentials_.empty() || is_short_range_nep_) &&
+                        model.type == Potential_Model::Nep && !run_input.contains("dftd3");
   potentials_.push_back(std::move(potential));
   if (spin_runtime_ && potentials_.size() != 1) {
     PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");

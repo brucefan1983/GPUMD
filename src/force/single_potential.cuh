@@ -23,10 +23,46 @@ class Atom;
 class RunInput;
 
 struct Potential_Model {
+  enum Type {
+    Unknown,
+    Nep,
+    Temperature,
+    Spin,
+    Charge,
+    Vdw,
+    LJ,
+    SW,
+    Tersoff1988,
+    Tersoff1989,
+    Eam,
+    Alloy,
+    Adp,
+    Meam,
+    IlpNep,
+    IlpTersoff,
+    IlpSw,
+    Fcp,
+    Molecular,
+    Reaxff,
+    External
+  };
+  enum Layout { Single, Domain, Layers, AllRows, Collective, Topology };
+  enum Replica { Disabled, Slot, Batch };
+  using Factory = std::unique_ptr<Potential> (*)(const std::vector<std::string>&, int);
+
   std::string name;
-  bool is_nep;
-  bool supports_local_batch() const;
+  bool is_nep = false;
+  Type type = Unknown;
+  Layout layout = Single;
+  Replica replica = Disabled;
+  bool second_file = false;
+  Factory create = nullptr;
+
+  bool supports_local_batch() const { return replica == Batch; }
+  bool uses_reciprocal_space() const { return type == Charge || type == Vdw; }
 };
+
+Potential_Model external_potential(const std::string& name);
 
 Potential_Model read_potential_model(const std::string& filename, const Atom& atom);
 

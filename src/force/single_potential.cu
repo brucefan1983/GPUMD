@@ -30,10 +30,54 @@ Major contributors:
 #include <algorithm>
 #include <fstream>
 
-bool Potential_Model::supports_local_batch() const
+static Potential_Model nep_model(const std::string& name)
 {
-  return name == "lj" || name == "sw" || name == "tersoff_1988" || name == "tersoff_1989" ||
-         name == "eam_zhou_2004" || name == "eam_dai_2006" || name == "eam/alloy" || name == "adp";
+  using Model = Potential_Model;
+  if (name == "nep")
+    return {name, true, Model::Nep, Model::Collective, Model::Slot};
+  if (name == "nep_temperature")
+    return {name, true, Model::Temperature, Model::Collective};
+  if (name == "nep_spin")
+    return {name, true, Model::Spin, Model::Collective};
+  if (name == "qnep1" || name == "qnep2" || name == "qnep3")
+    return {name, true, Model::Charge, Model::Collective, Model::Slot};
+  if (name == "nep_vdw" || name == "qnep3_vdw")
+    return {name, true, Model::Vdw, Model::Collective, Model::Slot};
+  return {name, true, Model::Unknown};
+}
+
+static Potential_Model non_nep_model(const std::string& name)
+{
+  using Model = Potential_Model;
+  if (name == "lj")
+    return {name, false, Model::LJ, Model::Domain, Model::Batch};
+  if (name == "sw")
+    return {name, false, Model::SW, Model::Domain, Model::Batch};
+  if (name == "tersoff_1988")
+    return {name, false, Model::Tersoff1988, Model::Domain, Model::Batch};
+  if (name == "tersoff_1989")
+    return {name, false, Model::Tersoff1989, Model::Domain, Model::Batch};
+  if (name == "eam_zhou_2004" || name == "eam_dai_2006")
+    return {name, false, Model::Eam, Model::Domain, Model::Batch};
+  if (name == "eam/alloy")
+    return {name, false, Model::Alloy, Model::Domain, Model::Batch};
+  if (name == "adp")
+    return {name, false, Model::Adp, Model::Domain, Model::Batch};
+  if (name == "meam")
+    return {name, false, Model::Meam, Model::AllRows, Model::Slot};
+  if (name == "nep_ilp")
+    return {name, false, Model::IlpNep, Model::Layers, Model::Slot, true};
+  if (name == "tersoff_ilp")
+    return {name, false, Model::IlpTersoff, Model::Layers, Model::Slot, true};
+  if (name == "sw_ilp")
+    return {name, false, Model::IlpSw, Model::Layers, Model::Slot, true};
+  if (name == "fcp")
+    return {name, false, Model::Fcp, Model::Collective, Model::Slot};
+  if (name == "reaxff")
+    return {name, false, Model::Reaxff, Model::Collective, Model::Slot};
+  if (name == "molecular")
+    return {name, false, Model::Molecular, Model::Topology, Model::Slot, true};
+  return external_potential(name);
 }
 
 Potential_Model read_potential_model(const std::string& filename, const Atom& atom)
@@ -47,7 +91,7 @@ Potential_Model read_potential_model(const std::string& filename, const Atom& at
                         .c_str());
   }
   if (!NEP_File::is_nep_header(header.front())) {
-    return {header.front(), false};
+    return non_nep_model(header.front());
   }
   std::ifstream input(filename);
   std::string model;
@@ -55,7 +99,7 @@ Potential_Model read_potential_model(const std::string& filename, const Atom& at
   if (!NEP_File::read_model_name(input, model, error)) {
     PRINT_INPUT_ERROR(error.c_str());
   }
-  return {model, true};
+  return nep_model(model);
 }
 
 std::string read_nep_model_if_present(const std::string& filename, const Atom& atom)
@@ -70,13 +114,14 @@ std::unique_ptr<Potential> create_single_gpu_nep(
   const int number_of_atoms,
   const RunInput& run_input)
 {
-  if (model == "nep" || model == "nep_temperature") {
+  const auto type = nep_model(model).type;
+  if (type == Potential_Model::Nep || type == Potential_Model::Temperature) {
     return std::make_unique<NEP>(filename.c_str(), number_of_atoms, run_input);
   }
-  if (model == "qnep1" || model == "qnep2" || model == "qnep3") {
+  if (type == Potential_Model::Charge) {
     return std::make_unique<NEP_Charge>(filename.c_str(), number_of_atoms, run_input);
   }
-  if (model == "nep_vdw" || model == "qnep3_vdw") {
+  if (type == Potential_Model::Vdw) {
     return std::make_unique<NEP_Charge_VDW>(filename.c_str(), number_of_atoms, run_input);
   }
   PRINT_INPUT_ERROR("illegal potential model.\n");

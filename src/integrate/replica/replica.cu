@@ -131,9 +131,7 @@ void prepare_potential(
 {
   input.model =
     read_replica_potential(input.potential, run_input, atom, group, input.potential_hash);
-  const auto& name = input.model.name;
-  const bool periodic = name == "qnep1" || name == "qnep2" || name == "qnep3" ||
-                        name == "nep_vdw" || name == "qnep3_vdw";
+  const bool periodic = input.model.uses_reciprocal_space();
   if (periodic && (!box.pbc_x || !box.pbc_y || !box.pbc_z))
     PRINT_INPUT_ERROR(
       "qNEP and vdW replica dynamics require periodic boundaries in all directions.");
@@ -141,7 +139,8 @@ void prepare_potential(
     input.kspace_method = "none";
   if (
     input.ensemble_command.size() > 1 && input.ensemble_command[1] == "npt_scr" &&
-    (name == "fcp" || name == "reaxff" || name == "molecular" || periodic))
+    (input.model.type == Potential_Model::Fcp || input.model.type == Potential_Model::Reaxff ||
+     input.model.layout == Potential_Model::Topology || periodic))
     PRINT_INPUT_ERROR(
       "NPT REMD requires a compatible short-range potential such as an energy NEP model.");
 }

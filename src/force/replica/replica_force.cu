@@ -115,26 +115,24 @@ Potential_Model read_replica_potential(
   hash = hash_file(tokens[1]);
   tokens[1] = get_compact_nep_filename(tokens[1]);
   const auto model = read_potential_model(tokens[1], atom);
-  const auto& name = model.name;
-  if (name == "nep_spin" || name == "nep_temperature")
+  if (model.type == Potential_Model::Spin || model.type == Potential_Model::Temperature)
     PRINT_INPUT_ERROR("Replica dynamics requires a temperature-independent model without spin.");
-  if (name == "dp" || name == "nnap" || name == "nnap_zbl")
+  if (model.replica == Potential_Model::Disabled)
     PRINT_INPUT_ERROR("This external potential does not support replica streams.");
-  const bool layers = name == "nep_ilp" || name == "tersoff_ilp" || name == "sw_ilp";
-  if (tokens.size() != (layers || name == "molecular" ? 3u : 2u))
+  if (tokens.size() != (model.second_file ? 3u : 2u))
     PRINT_INPUT_ERROR("Incorrect number of files for the replica potential.");
   std::vector<std::string> files;
-  if (name == "meam")
+  if (model.type == Potential_Model::Meam)
     files = meam_parameter_files(tokens[1].c_str());
-  if (name == "nep_ilp")
+  if (model.type == Potential_Model::IlpNep)
     files = ilp_nep_files(tokens[2].c_str());
-  if (name == "fcp")
+  if (model.type == Potential_Model::Fcp)
     files = fcp_parameter_files(tokens[1].c_str());
-  if (name == "reaxff") {
+  if (model.type == Potential_Model::Reaxff) {
     files = reaxff_parameter_files(tokens[1].c_str());
     mix_input(hash, atom.cpu_charge.data(), atom.cpu_charge.size() * sizeof(float));
   }
-  if (layers)
+  if (model.layout == Potential_Model::Layers)
     for (const auto& g : group)
       mix_input(hash, g.cpu_label.data(), g.cpu_label.size() * sizeof(int));
   if (tokens.size() == 3)
@@ -166,9 +164,9 @@ void Replica_Model::initialize(
 {
   if (input.contains("dftd3"))
     return;
-  if (model.name == "nep") {
+  if (model.type == Potential_Model::Nep) {
     energy_nep = std::make_unique<NEP_Model>(NEP_Model::read(filename.c_str()), verbose);
-  } else if (model.name == "qnep1" || model.name == "qnep2" || model.name == "qnep3") {
+  } else if (model.type == Potential_Model::Charge) {
     charge_nep = std::make_unique<NEP_Charge_Model>(filename.c_str(), input, verbose);
   }
 }
@@ -190,7 +188,7 @@ void Replica_Force::initialize(
       std::make_unique<NEP_Charge>(*shared.charge_nep, atom.number_of_atoms, stream, verbose);
   else
     potential_ = create_single_potential(model, tokens, box, atom, input);
-  wrap_ = model.name != "fcp";
+  wrap_ = model.type != Potential_Model::Fcp;
   check_force_array_sizes(
     atom.number_of_atoms,
     atom.type,
