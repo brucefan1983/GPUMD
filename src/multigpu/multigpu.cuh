@@ -31,7 +31,6 @@ Major contributors:
 #include <vector>
 
 class Box;
-struct Auxiliary_Force;
 class RunInput;
 
 class MultiGPU
@@ -42,6 +41,7 @@ public:
     GPU_Stream stream;
     GPU_Stream communication;
     GPU_Event ghost_ready;
+    GPU_Vector<int> position_changed;
     Atom atom;
     std::vector<Group> group;
     GPU_Vector<double> thermo;
@@ -192,7 +192,6 @@ public:
   }
   void end_sampling() { sampling_ = false; }
   bool can_reuse_neighbors(const Box& box, double cutoff);
-  Auxiliary_Force& prepare_auxiliary(Box& box, double cutoff);
   void exchange_inner(float* const* field);
   const std::vector<Group>& groups() const { return *group_; }
   void wait_for_ghost_reads();
@@ -320,8 +319,6 @@ private:
   Staging_Buffer staging_[2];
   int next_staging_ = 0;
 
-  std::unique_ptr<Auxiliary_Force> auxiliary_;
-  std::unique_ptr<Partition[]> auxiliary_partitions_;
   bool needs_staging(int from, int to) const;
   void stage_ghosts(size_t width);
   void transfer_to_current(
@@ -336,48 +333,19 @@ private:
   void partition_atoms(const Box& box, const Atom& atom);
 };
 
-struct Auxiliary_Force {
-  double cutoff = 0.0;
-  MultiGPU::Partition* geometry = nullptr;
-  std::vector<GPU_Vector<double>> potential, force, virial;
-  std::vector<GPU_Vector<int>> changed;
-};
-
 struct Force_Batch {
   MultiGPU& devices;
   Box& box;
   float temperature;
   bool publish;
-  Auxiliary_Force* output = nullptr;
   bool rebuilt = false;
   bool use_neighbors = true;
 
-  MultiGPU::Partition& geometry(int p) const
-  {
-    return output ? output->geometry[p] : devices.partition(p);
-  }
-
-  Force_Domain domain(int p) const
-  {
-    auto& part = geometry(p);
-    if (!output)
-      return part.force_domain(box);
-    return make_force_domain(
-      part.atom.number_of_atoms,
-      part.num_centers,
-      part.num_local,
-      box,
-      part.local_type,
-      part.local_position,
-      output->potential[p],
-      output->force[p],
-      output->virial[p],
-      devices.stream(p));
-  }
+  Force_Domain domain(int p) const { return devices.partition(p).force_domain(box); }
 
   Candidate_List candidates(int p) const
   {
-    auto& part = geometry(p);
+    auto& part = devices.partition(p);
     return candidate_list(part.neighbor_manager, part.num_centers);
   }
 };

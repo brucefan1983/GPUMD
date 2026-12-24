@@ -22,7 +22,6 @@ Major contributors:
 
 #include "model/box.cuh"
 #include "model/read_xyz.cuh"
-#include "structure_sample.cuh"
 #include "utilities/read_file.cuh"
 #include <algorithm>
 #include <climits>
@@ -1274,101 +1273,26 @@ bool MultiGPU::can_reuse_neighbors(const Box& box, double cutoff)
     return false;
   if (sampling_ && positions_match_)
     return true;
-  if (!auxiliary_)
-    auxiliary_ = std::make_unique<Auxiliary_Force>();
-  auto& changed = auxiliary_->changed;
-  changed.resize(number_of_partitions_);
   for (int p = 0; p < number_of_partitions_; ++p) {
     auto& part = partitions_[p];
     const int n = part.atom.number_of_atoms;
     if (!n)
       continue;
     gpu_detail::Device_Guard guard(part.device_id);
-    if (!changed[p].size())
-      changed[p].resize(1);
-    changed[p].fill_async(0, stream(p));
+    if (!part.position_changed.size())
+      part.position_changed.resize(1);
+    part.position_changed.fill_async(0, stream(p));
     check_local_positions<<<(n - 1) / 128 + 1, 128, 0, stream(p)>>>(
       n,
       part.num_local,
       part.atom.position_per_atom.data(),
       part.local_position.data(),
-      changed[p].data());
+      part.position_changed.data());
     GPU_CHECK_KERNEL
-    changed[p].copy_to_host_async(changed_.data() + p, stream(p));
+    part.position_changed.copy_to_host_async(changed_.data() + p, stream(p));
   }
   positions_match_ = !any_partition_changed();
   return positions_match_;
-}
-
-Auxiliary_Force& MultiGPU::prepare_auxiliary(Box& box, double cutoff)
-{
-  const int count = number_of_partitions_;
-  const double thickness = box.get_volume() / box.get_area(partition_direction_);
-  if (!(cutoff > 0.0) || !std::isfinite(cutoff) || box.is_small_box(cutoff + NEIGHBOR_SKIN))
-    PRINT_INPUT_ERROR("MultiGPU requires a large box for the auxiliary potential.");
-  if (thickness < 4.0 * count * (cutoff + NEIGHBOR_SKIN))
-    PRINT_INPUT_ERROR("Each GPU partition must have at least 8 cells for the auxiliary potential.");
-
-  if (!auxiliary_)
-    auxiliary_ = std::make_unique<Auxiliary_Force>();
-  auxiliary_->cutoff = cutoff;
-  if (can_reuse_neighbors(box, cutoff)) {
-    auxiliary_->geometry = partitions_;
-    return *auxiliary_;
-  }
-
-  synchronize();
-  if (!auxiliary_partitions_)
-    auxiliary_partitions_ = std::make_unique<Partition[]>(count);
-  auxiliary_->geometry = auxiliary_partitions_.get();
-  Structure_Sample sample(*this, box, cutoff + NEIGHBOR_SKIN);
-  const size_t n = number_of_atoms();
-  for (int p = 0; p < count; ++p) {
-    auto& part = auxiliary_partitions_[p];
-    part.device_id = device_id(p);
-    part.atom.number_of_atoms = local_atom(p).number_of_atoms;
-    part.num_local = part.num_centers = part.atom.number_of_atoms;
-    gpu_detail::Device_Guard guard(part.device_id);
-    if (!part.num_local) {
-      resize_local(part, false);
-      continue;
-    }
-    std::vector<int> ids = partition(p).cpu_global_id;
-    std::vector<int> outer;
-    const double center = 0.5 * (sample.lower[p] + sample.upper[p]);
-    const double half = 0.5 * (sample.upper[p] - sample.lower[p]);
-    const int adjacent[] = {(p + 1) % count, (p + count - 1) % count};
-    for (int k = 0; k < std::min(count - 1, 2); ++k) {
-      const int q = adjacent[k];
-      const auto& source = partition(q);
-      for (int i = 0; i < source.atom.number_of_atoms; ++i) {
-        const int id = source.cpu_global_id[i];
-        double d = sample.fraction[id] - center;
-        d -= std::nearbyint(d);
-        const double distance = std::abs(d) - half;
-        if (distance <= sample.radius) {
-          ids.push_back(id);
-        } else if (distance <= 2 * sample.radius)
-          outer.push_back(id);
-      }
-    }
-    part.num_centers = ids.size();
-    ids.insert(ids.end(), outer.begin(), outer.end());
-    part.num_local = ids.size();
-    resize_local(part, false);
-    std::vector<int> types(ids.size());
-    std::vector<double> position(3 * ids.size());
-    for (size_t i = 0; i < ids.size(); ++i) {
-      types[i] = atom_->cpu_type[ids[i]];
-      for (int d = 0; d < 3; ++d)
-        position[i + d * ids.size()] = sample.position[ids[i] + d * n];
-    }
-    part.local_type.copy_from_host(types.data());
-    part.local_position.copy_from_host(position.data());
-    part.neighbor_manager.build(part.num_local, part.num_centers, cutoff, box, part.local_position);
-  }
-  synchronize();
-  return *auxiliary_;
 }
 
 static __global__ void pack_inner(int n, const int* order, const float* field, float* packed)

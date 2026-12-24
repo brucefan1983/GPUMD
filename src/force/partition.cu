@@ -65,37 +65,6 @@ void MultiGPU::Partition::update_labels(const std::vector<Group>& global)
   }
 }
 
-Auxiliary_Force& Force::compute_auxiliary_nep(
-  Potential& potential, Box& box, float temperature, Auxiliary_Force* previous)
-{
-  auto& devices = *multigpu_;
-  auto& output = previous && previous->cutoff == potential.rc
-                   ? *previous
-                   : devices.prepare_auxiliary(box, potential.rc);
-  const int count = devices.number_of_partitions();
-  output.potential.resize(count);
-  output.force.resize(count);
-  output.virial.resize(count);
-  for (int p = 0; p < count; ++p) {
-    gpu_detail::Device_Guard guard(devices.device_id(p));
-    const int n = devices.local_atom(p).number_of_atoms;
-    if (output.potential[p].size() != size_t(n)) {
-      output.potential[p].resize_reuse(n);
-      output.force[p].resize_reuse(3 * n);
-      output.virial[p].resize_reuse(9 * n);
-    }
-    if (n)
-      clear_force_properties(
-        n, output.potential[p], output.force[p], output.virial[p], devices.stream(p));
-  }
-  auto* model = dynamic_cast<NEP*>(&potential);
-  if (!model || !model->domain_cutoff())
-    PRINT_INPUT_ERROR("Expected a short-range auxiliary NEP.");
-  model->compute_partitions({devices, box, temperature, false, &output});
-  devices.synchronize();
-  return output;
-}
-
 void Force::initialize_partitions(const Box& box)
 {
   if (!multigpu_ || multigpu_->initialized())
@@ -167,7 +136,7 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
       multigpu.synchronize();
     for (size_t i = 0; i < potentials_.size(); ++i)
       potentials_[i]->compute_partitions(
-        {multigpu, box, static_cast<float>(temperature_), i == 0, nullptr, rebuilt, use_neighbors});
+        {multigpu, box, static_cast<float>(temperature_), i == 0, rebuilt, use_neighbors});
   }
   if (potential_mode_ == PotentialMode::Average) {
     for (auto local : local_atoms(multigpu_)) {
