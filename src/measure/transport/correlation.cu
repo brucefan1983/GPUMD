@@ -253,74 +253,60 @@ const int* CorrelationHistory::selected_ids(int group) const
   return group < 0 ? nullptr : selection_->contents.data() + selection_->cpu_size_sum[group];
 }
 
-void CorrelationHistory::sample_partitions(int sample, bool position)
+void CorrelationHistory::Block::correlate(
+  bool position, int direction, int steps, int step, int n, size_t start, size_t result)
+{
+  const size_t offset = start * steps;
+  if (position)
+    series(offset, result, n).find_msd(steps, step, stream);
+  else if (direction >= 0)
+    find_k(steps, step, n, offset, result);
+  else
+    series(offset, result, n)
+      .find_vac(steps, step, mass.size() ? mass.data() + start : nullptr, stream);
+}
+
+void CorrelationHistory::sample(const Atom& atom, int sample, bool position)
 {
   const int step = sample % steps_;
+  const bool ready = sample >= steps_ - 1;
   const auto field = position ? &Atom::unwrapped_position : &Atom::velocity_per_atom;
-  devices_->sample_atoms(samples_, field, step, direction_ < 0 ? 0 : 3, direction_);
-  if (sample < steps_ - 1)
-    return;
-  for (auto& block : blocks_) {
-    gpu_detail::Device_Guard guard(block.device);
-    if (position)
-      block.series(0, 0, block.count).find_msd(steps_, step, block.stream);
-    else if (direction_ >= 0)
-      block.find_k(steps_, step, block.count, 0, 0);
-    else
-      block.series(0, 0, block.count).find_vac(steps_, step, block.mass.data(), block.stream);
-  }
-}
-
-void CorrelationHistory::sample_position(const Atom& atom, int sample)
-{
   if (devices_) {
-    sample_partitions(sample, true);
+    devices_->sample_atoms(samples_, field, step, direction_ < 0 ? 0 : 3, direction_);
+    if (ready)
+      for (auto& block : blocks_) {
+        gpu_detail::Device_Guard guard(block.device);
+        block.correlate(position, direction_, steps_, step, block.count, 0, 0);
+      }
     return;
   }
-  if (!single_.count)
-    return;
-  const int step = sample % steps_;
-  auto series = single_.series(0, 0, single_.count);
-  series.store(step, atom.unwrapped_position, selected_ids(group_));
-  if (sample < steps_ - 1)
-    return;
-  if (selection_ && group_ < 0) {
-    gpu_find_msd_per_group<<<steps_, 128>>>(series, step, groups_, selection_->label.data());
-    GPU_CHECK_KERNEL
-  } else {
-    series.find_msd(steps_, step);
-  }
-}
-
-void CorrelationHistory::sample_velocity(const Atom& atom, int sample)
-{
-  if (devices_) {
-    sample_partitions(sample, false);
-    return;
-  }
-  const int step = sample % steps_;
   const bool all = selection_ && group_ < 0;
+  if (position && all) {
+    if (!single_.count)
+      return;
+    auto series = single_.series(0, 0, single_.count);
+    series.store(step, atom.*field, nullptr);
+    if (ready) {
+      gpu_find_msd_per_group<<<steps_, 128>>>(series, step, groups_, selection_->label.data());
+      GPU_CHECK_KERNEL
+    }
+    return;
+  }
   const int first = all && direction_ >= 0 ? 1 : 0;
   for (int i = first; i < groups_; ++i) {
     const int n = all ? selection_->cpu_size[i] : single_.count;
     if (!n)
       continue;
-    const int start = all ? selection_->cpu_size_sum[i] : 0;
-    const size_t offset = size_t(start) * steps_;
+    const size_t start = all ? selection_->cpu_size_sum[i] : 0;
+    const size_t offset = start * steps_;
     const size_t result = size_t(i) * steps_;
     const int* ids = selected_ids(all ? i : group_);
-    if (direction_ >= 0) {
+    if (direction_ >= 0)
       single_.store_k(atom, direction_, n, offset + size_t(step) * n, ids);
-      if (sample >= steps_ - 1)
-        single_.find_k(steps_, step, n, offset, result);
-    } else {
-      auto series = single_.series(offset, result, n);
-      series.store(step, atom.velocity_per_atom, ids);
-      if (sample >= steps_ - 1) {
-        const double* mass = single_.mass.size() ? single_.mass.data() + start : nullptr;
-        series.find_vac(steps_, step, mass);
-      }
-    }
+    else
+      single_.series(offset, result, n).store(step, atom.*field, ids);
+    if (ready)
+      single_.correlate(position, direction_, steps_, step, n, start, result);
   }
 }
 

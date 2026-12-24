@@ -42,8 +42,8 @@ public:
     bool mass_weighted = false,
     int direction = -1);
   void initialize(const Local_Atom_Range& atoms, int steps, const std::vector<int>& ids);
-  void sample_position(const Atom& atom, int sample);
-  void sample_velocity(const Atom& atom, int sample);
+  void sample_position(const Atom& atom, int index) { sample(atom, index, true); }
+  void sample_velocity(const Atom& atom, int index) { sample(atom, index, false); }
   void read(std::initializer_list<std::vector<double>*> components);
 
 private:
@@ -59,6 +59,8 @@ private:
     void allocate(size_t n, int steps, int groups, bool heat);
     Correlation_Series series(size_t offset, size_t result, int n);
     void store_k(const Atom& atom, int direction, int n, size_t offset, const int* ids);
+    void correlate(
+      bool position, int direction, int steps, int step, int n, size_t start, size_t result);
     void find_k(int steps, int step, int n, size_t start, size_t result);
   };
 
@@ -74,5 +76,5 @@ private:
   int groups_ = 1;
   void add_group(int group, int n, const int* ids, const std::vector<double>* mass);
   const int* selected_ids(int group) const;
-  void sample_partitions(int sample, bool position);
+  void sample(const Atom& atom, int sample, bool position);
 };
