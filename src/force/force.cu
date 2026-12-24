@@ -54,27 +54,7 @@ Force::Force() = default;
 
 Force::~Force() = default;
 
-std::unique_ptr<Potential> Force::create_nep_potential(
-  const std::vector<std::string>& tokens,
-  const std::string& model,
-  const int number_of_atoms,
-  const RunInput& run_input)
-{
-  if (tokens.size() != 2) {
-    PRINT_INPUT_ERROR(
-      "NEP potentials expect only the potential filename. Remove the partition direction.");
-  }
-  if (model == "nep_spin") {
-    if (!potentials_.empty()) {
-      PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
-    }
-    spin_runtime_.reset(new Spin_Runtime(run_input));
-    return spin_runtime_->create_potential(tokens[1], number_of_atoms);
-  }
-  return create_single_gpu_nep(model, tokens[1], number_of_atoms, run_input);
-}
-
-std::unique_ptr<Potential> Force::create_non_nep_potential(
+static std::unique_ptr<Potential> create_non_nep_potential(
   const std::vector<std::string>& tokens,
   FILE* fid_potential,
   char* potential_name,
@@ -93,9 +73,8 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
     potential.reset(new Tersoff1988(fid_potential, num_types, number_of_atoms));
   } else if (strcmp(potential_name, "sw") == 0) {
     potential.reset(new SW(fid_potential, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "eam_zhou_2004") == 0) {
-    potential.reset(new EAM(fid_potential, potential_name, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "eam_dai_2006") == 0) {
+  } else if (
+    strcmp(potential_name, "eam_zhou_2004") == 0 || strcmp(potential_name, "eam_dai_2006") == 0) {
     potential.reset(new EAM(fid_potential, potential_name, num_types, number_of_atoms));
   } else if (strcmp(potential_name, "eam/alloy") == 0) {
     if (num_param != 2) {
@@ -111,7 +90,6 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
     potential = std::make_unique<MEAM>(tokens[1].c_str(), num_types);
   } else if (strcmp(potential_name, "fcp") == 0) {
     potential.reset(new FCP(fid_potential, num_types, number_of_atoms, box));
-    is_fcp_ = true;
   } else if (strcmp(potential_name, "molecular") == 0) {
     if (num_param != 3) {
       PRINT_INPUT_ERROR("The molecular potential requires a force-field file and a topology file.");
@@ -153,6 +131,31 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
   return potential;
 }
 
+std::unique_ptr<Potential> create_single_potential(
+  const Potential_Model& model,
+  const std::vector<std::string>& tokens,
+  const Box& box,
+  Atom& atom,
+  const RunInput& run_input)
+{
+  if (model.is_nep) {
+    if (tokens.size() != 2)
+      PRINT_INPUT_ERROR(
+        "NEP potentials expect only the potential filename. Remove the partition direction.");
+    return create_single_gpu_nep(model.name, tokens[1], atom.number_of_atoms, run_input);
+  }
+  if (run_input.contains("dftd3"))
+    PRINT_INPUT_ERROR("The dftd3 command requires a supported NEP potential.");
+  FILE* file = my_fopen(tokens[1].c_str(), "r");
+  char name[100];
+  int num_types;
+  const int count = fscanf(file, "%99s%d", name, &num_types);
+  PRINT_SCANF_ERROR(count, 2, "Reading error for potential header.");
+  auto potential = create_non_nep_potential(tokens, file, name, num_types, box, atom, run_input);
+  fclose(file);
+  return potential;
+}
+
 void Force::parse_potential(
   const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input)
 {
@@ -180,29 +183,19 @@ void Force::parse_potential(
   if (potential_mode_ != PotentialMode::Unspecified) {
     PRINT_INPUT_ERROR("All potential commands must precede potential_mode.");
   }
-  const auto model = read_nep_model_if_present(tokens[1], atom);
-  const bool is_nep = !model.empty();
+  const auto model = read_potential_model(tokens[1], atom);
   std::unique_ptr<Potential> potential;
-  if (is_nep) {
-    potential = create_nep_potential(tokens, model, atom.number_of_atoms, run_input);
+  if (model.name == "nep_spin") {
+    if (tokens.size() != 2 || !potentials_.empty())
+      PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
+    spin_runtime_.reset(new Spin_Runtime(run_input));
+    potential = spin_runtime_->create_potential(tokens[1], atom.number_of_atoms);
   } else {
-    if (run_input.contains("dftd3")) {
-      PRINT_INPUT_ERROR("The dftd3 command requires a supported NEP potential.");
-    }
-    FILE* fid_potential = my_fopen(tokens[1].c_str(), "r");
-    char potential_name[100];
-    int count = fscanf(fid_potential, "%99s", potential_name);
-    if (count != 1) {
-      PRINT_INPUT_ERROR("reading error for potential file.");
-    }
-    const int num_types = get_number_of_types(fid_potential);
-    potential = create_non_nep_potential(
-      tokens, fid_potential, potential_name, num_types, box, atom, run_input);
-    fclose(fid_potential);
+    potential = create_single_potential(model, tokens, box, atom, run_input);
   }
-
-  is_short_range_nep_ =
-    (potentials_.empty() || is_short_range_nep_) && model == "nep" && !run_input.contains("dftd3");
+  is_fcp_ = model.name == "fcp";
+  is_short_range_nep_ = (potentials_.empty() || is_short_range_nep_) && model.name == "nep" &&
+                        !run_input.contains("dftd3");
   potentials_.push_back(std::move(potential));
   if (spin_runtime_ && potentials_.size() != 1) {
     PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
@@ -210,7 +203,7 @@ void Force::parse_potential(
   if (spin_runtime_) {
     spin_runtime_->initialize(atom);
   }
-  has_non_nep_ = has_non_nep_ || !is_nep;
+  has_non_nep_ = has_non_nep_ || !model.is_nep;
   if (potentials_.size() > 1 && has_non_nep_) {
     PRINT_INPUT_ERROR("Multiple potentials may only be used with NEP potentials.\n");
   }
@@ -226,14 +219,6 @@ void Force::wpe_process_command(
     gpumd_wpe_activate_stage(potentials_, stage);
 }
 #endif
-
-int Force::get_number_of_types(FILE* fid_potential)
-{
-  int num_of_types;
-  int count = fscanf(fid_potential, "%d", &num_of_types);
-  PRINT_SCANF_ERROR(count, 1, "Reading error for number of types.");
-  return num_of_types;
-}
 
 void Force::parse_potential_mode(const std::vector<std::string>& tokens)
 {

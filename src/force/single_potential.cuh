@@ -22,6 +22,20 @@
 class Atom;
 class RunInput;
 
+struct Potential_Model {
+  std::string name;
+  bool is_nep;
+};
+
+Potential_Model read_potential_model(const std::string& filename, const Atom& atom);
+
+std::unique_ptr<Potential> create_single_potential(
+  const Potential_Model& model,
+  const std::vector<std::string>& tokens,
+  const Box& box,
+  Atom& atom,
+  const RunInput& run_input);
+
 std::string read_nep_model_if_present(const std::string& filename, const Atom& atom);
 
 std::unique_ptr<Potential> create_single_gpu_nep(

@@ -81,20 +81,6 @@ private:
 #ifdef GPUMD_WPE_ENABLED
   WpeGpumdStageState wpe_stage_state_;
 #endif
-  std::unique_ptr<Potential> create_nep_potential(
-    const std::vector<std::string>& tokens,
-    const std::string& model,
-    const int number_of_atoms,
-    const RunInput& run_input);
-  std::unique_ptr<Potential> create_non_nep_potential(
-    const std::vector<std::string>& tokens,
-    FILE* fid_potential,
-    char* potential_name,
-    const int num_types,
-    const Box& box,
-    Atom& atom,
-    const RunInput& run_input);
-
   double temperature_ = 0;
   double delta_T_ = 0;
   std::vector<std::unique_ptr<Potential>> potentials_;
@@ -103,7 +89,6 @@ private:
   bool has_non_nep_ = false;
   bool is_short_range_nep_ = false;
 
-  int get_number_of_types(FILE* fid_potential);
   void prepare_compute(
     const int number_of_atoms,
     Box& box,

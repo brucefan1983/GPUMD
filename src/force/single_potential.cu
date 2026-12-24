@@ -30,7 +30,7 @@ Major contributors:
 #include <algorithm>
 #include <fstream>
 
-std::string read_nep_model_if_present(const std::string& filename, const Atom& atom)
+Potential_Model read_potential_model(const std::string& filename, const Atom& atom)
 {
   const auto header = get_potential_header(filename);
   if (!std::equal(
@@ -41,7 +41,7 @@ std::string read_nep_model_if_present(const std::string& filename, const Atom& a
                         .c_str());
   }
   if (!NEP_File::is_nep_header(header.front())) {
-    return {};
+    return {header.front(), false};
   }
   std::ifstream input(filename);
   std::string model;
@@ -49,7 +49,13 @@ std::string read_nep_model_if_present(const std::string& filename, const Atom& a
   if (!NEP_File::read_model_name(input, model, error)) {
     PRINT_INPUT_ERROR(error.c_str());
   }
-  return model;
+  return {model, true};
+}
+
+std::string read_nep_model_if_present(const std::string& filename, const Atom& atom)
+{
+  const auto model = read_potential_model(filename, atom);
+  return model.is_nep ? model.name : std::string();
 }
 
 std::unique_ptr<Potential> create_single_gpu_nep(
