@@ -547,7 +547,8 @@ void CNA::end_of_step(
   for (auto local : locals(atom)) {
     if (!local.atom.number_of_atoms)
       continue;
-    auto data = sample_->structure_data(atom, box, local.index, is_pimd(integrate.get_type()));
+    auto data = sample_->structure_data(
+      atom, box, local.index, Structure_Data::Indexed, is_pimd(integrate.get_type()));
     data.select(group, grouping_method_, group_id_);
     if (!data.count)
       continue;
@@ -557,10 +558,7 @@ void CNA::end_of_step(
     if (diamond_ && work.nn4_idx.size() < data.type.size() * 4)
       work.nn4_idx.resize_reuse(data.type.size() * 4);
     find_cna(atom.number_of_atoms, box, data, work);
-    if (data.part)
-      add_structure_counts(work.phase_counts, counts_, &partial_);
-    else
-      work.phase_counts.copy_to_host(counts_.data());
+    add_structure_counts(work.phase_counts, counts_, &partial_, data.part != nullptr);
   }
 
   fprintf(fid_, "%d", step + 1);

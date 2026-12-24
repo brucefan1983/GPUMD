@@ -96,8 +96,8 @@ public:
   const std::vector<double>& get(GPU_Vector<double> Atom::* field, int method = -1, int group = -1);
   const std::vector<float>& get(GPU_Vector<float> Atom::* field, int method, int group);
   double structure_cutoff = 0.0;
-  Structure_Data structure_data(const Atom& atom, const Box& box, int p, bool bead = false);
-  Structure_Data histogram_data(const Atom& atom, const Box& box, int p, bool bead = false);
+  Structure_Data structure_data(
+    const Atom& atom, const Box& box, int p, Structure_Data::Layout layout, bool bead = false);
 
 private:
   std::array<Sample_Field*, 10> fields()

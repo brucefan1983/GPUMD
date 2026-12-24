@@ -606,11 +606,10 @@ void AngularRDF::end_of_step(
   for (auto local : locals(atom)) {
     if (!local.atom.number_of_atoms)
       continue;
-    auto data = sample_->histogram_data(atom, box, local.index);
-    auto& histogram = data.part ? data.part->prepare_histogram(rdf_.size()) : rdf_g_;
+    auto data = sample_->structure_data(atom, box, local.index, Structure_Data::Histogram);
+    auto& histogram = data.histogram(rdf_g_, rdf_.size());
     accumulate(box, data.cells, data.position, data.type, data.count, data.centers, histogram);
-    if (data.part)
-      add_structure_counts(histogram, rdf_, &data.part->host);
+    data.collect(histogram, rdf_);
   }
 }
 

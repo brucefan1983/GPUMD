@@ -122,6 +122,7 @@ struct Structure_Partition {
 };
 
 struct Structure_Data {
+  enum Layout { Histogram, Indexed };
   const GPU_Vector<int>& type;
   const GPU_Vector<double>& position;
   Structure_Cells& cells;
@@ -129,18 +130,22 @@ struct Structure_Data {
   const int* centers;
   Structure_Partition* part;
 
-  const std::vector<Group>* local_groups = nullptr;
+  GPU_Vector<double>& histogram(GPU_Vector<double>& single, size_t n) const
+  {
+    return part ? part->prepare_histogram(n) : single;
+  }
+  void collect(GPU_Vector<double>& buffer, std::vector<double>& counts) const;
 
   void select(const std::vector<Group>& groups, int method, int group)
   {
     if (method < 0)
       return;
-    if (part && !local_groups) {
+    if (part) {
       auto& selected = part->select_centers(groups, method, group);
       count = selected.size();
       centers = selected.data();
     } else {
-      const auto& g = local_groups ? (*local_groups)[method] : groups[method];
+      const auto& g = groups[method];
       count = g.cpu_size[group];
       centers = count ? g.contents.data() + g.cpu_size_sum[group] : nullptr;
     }
@@ -149,14 +154,23 @@ struct Structure_Data {
 
 template <typename T>
 void add_structure_counts(
-  GPU_Vector<T>& gpu, std::vector<T>& counts, std::vector<T>* buffer = nullptr)
+  GPU_Vector<T>& gpu, std::vector<T>& counts, std::vector<T>* buffer, bool add = true)
 {
-  std::vector<T> scratch;
-  auto& local = buffer ? *buffer : scratch;
+  if (!add) {
+    gpu.copy_to_host(counts.data());
+    return;
+  }
+  auto& local = *buffer;
   if (local.size() < counts.size())
     local.resize(counts.size());
   gpu.copy_to_host(local.data());
   for (size_t i = 0; i < counts.size(); ++i) {
     counts[i] += local[i];
   }
+}
+
+inline void Structure_Data::collect(GPU_Vector<double>& buffer, std::vector<double>& counts) const
+{
+  if (part)
+    add_structure_counts(buffer, counts, &part->host);
 }

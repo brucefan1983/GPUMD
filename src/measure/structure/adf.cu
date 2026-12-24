@@ -330,15 +330,12 @@ void ADF::end_of_step(
   for (auto local : locals(atom)) {
     if (!local.atom.number_of_atoms)
       continue;
-    auto data = sample_->histogram_data(atom, box, local.index);
+    auto data = sample_->structure_data(atom, box, local.index, Structure_Data::Histogram);
     auto& work = work_[local.index];
     if (data.part)
       initialize_buffers(work, data.type.size());
     accumulate(work, box, data.cells, data.position, data.type, data.count, data.centers);
-    if (data.part)
-      add_structure_counts(work.histogram, adf_, &partial_);
-    else
-      work.histogram.copy_to_host(adf_.data());
+    add_structure_counts(work.histogram, adf_, &partial_, data.part != nullptr);
   }
 
   const double delta = 180.0 / adf_bins_;

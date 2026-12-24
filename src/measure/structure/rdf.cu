@@ -238,8 +238,9 @@ void RDF::end_of_step(
   for (auto local : locals(atom)) {
     if (!local.atom.number_of_atoms)
       continue;
-    auto data = sample_->histogram_data(atom, box, local.index, is_pimd(integrate.get_type()));
-    auto& histogram = data.part ? data.part->prepare_histogram(counts_.size()) : rdf_g_;
+    auto data = sample_->structure_data(
+      atom, box, local.index, Structure_Data::Histogram, is_pimd(integrate.get_type()));
+    auto& histogram = data.histogram(rdf_g_, counts_.size());
     find_rdf(
       box,
       data.type,
@@ -249,8 +250,7 @@ void RDF::end_of_step(
       data.centers,
       atom.number_of_atoms,
       histogram);
-    if (data.part)
-      add_structure_counts(histogram, counts_, &data.part->host);
+    data.collect(histogram, counts_);
   }
 }
 

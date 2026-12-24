@@ -433,7 +433,8 @@ const std::vector<float>& Measure_Sample::get(Scalar key, int method, int group)
     key, field, field.floats, full.valid ? &full.floats : nullptr, packed_float_, host_float_);
 }
 
-Structure_Data Measure_Sample::structure_data(const Atom& atom, const Box& box, int p, bool bead)
+Structure_Data Measure_Sample::structure_data(
+  const Atom& atom, const Box& box, int p, Structure_Data::Layout layout, bool bead)
 {
   if (!gpu_)
     return {
@@ -443,36 +444,29 @@ Structure_Data Measure_Sample::structure_data(const Atom& atom, const Box& box, 
       atom.number_of_atoms,
       nullptr,
       nullptr};
+  auto& part = parts_[p];
+  if (!structure_ready_ && !bead && layout == Structure_Data::Histogram) {
+    if (!local_structure_)
+      local_structure_ = gpu_->can_reuse_neighbors(box, structure_cutoff);
+    if (local_structure_) {
+      auto& local = gpu_->partition(p);
+      return {
+        local.local_type,
+        local.local_position,
+        part.cells,
+        local.atom.number_of_atoms,
+        nullptr,
+        &part};
+    }
+  }
   if (!structure_ready_) {
     get(&Atom::position_per_atom);
     structure_.prepare(*gpu_, box, structure_cutoff);
     structure_ready_ = true;
   }
-  auto& part = parts_[p];
   if (!part.ready)
     part.prepare(structure_, atom, p);
   return {part.type, part.position, part.cells, int(part.owned.size()), part.centers.data(), &part};
-}
-
-Structure_Data Measure_Sample::histogram_data(const Atom& atom, const Box& box, int p, bool bead)
-{
-  if (!gpu_ || structure_ready_ || bead)
-    return structure_data(atom, box, p, bead);
-  if (!local_structure_) {
-    if (!gpu_->can_reuse_neighbors(box, structure_cutoff))
-      return structure_data(atom, box, p);
-    local_structure_ = true;
-  }
-  auto& local = gpu_->partition(p);
-  auto& part = parts_[p];
-  return {
-    local.local_type,
-    local.local_position,
-    part.cells,
-    local.atom.number_of_atoms,
-    nullptr,
-    &part,
-    &local.group};
 }
 
 const std::vector<double>& Sample_Field::get(Atom& atom, bool enabled, int method, int group)

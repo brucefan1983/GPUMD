@@ -275,7 +275,8 @@ void SRO::end_of_step(
   for (auto local : locals(atom)) {
     if (!local.atom.number_of_atoms)
       continue;
-    auto data = sample_->histogram_data(atom, box, local.index, is_pimd(integrate.get_type()));
+    auto data = sample_->structure_data(
+      atom, box, local.index, Structure_Data::Histogram, is_pimd(integrate.get_type()));
     auto& work = work_[local.index];
     find_sro(
       box,
@@ -286,10 +287,7 @@ void SRO::end_of_step(
       data.centers,
       work.rc_square.data(),
       work.counts);
-    if (data.part)
-      add_structure_counts(work.counts, counts_, &partial_);
-    else
-      work.counts.copy_to_host(counts_.data());
+    add_structure_counts(work.counts, counts_, &partial_, data.part != nullptr);
   }
 
   const int N = atom.number_of_atoms;

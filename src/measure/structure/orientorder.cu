@@ -728,7 +728,7 @@ void OrientOrder::end_of_step(
   for (auto local : locals(atom)) {
     if (!local.atom.number_of_atoms)
       continue;
-    auto data = sample_->structure_data(atom, box, local.index);
+    auto data = sample_->structure_data(atom, box, local.index, Structure_Data::Indexed);
     auto& work = work_[local.index];
     if (data.part) {
       auto& part = *data.part;
