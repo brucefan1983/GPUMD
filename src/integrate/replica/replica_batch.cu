@@ -194,11 +194,10 @@ void Replica_Batch::advance(
   const int replicas = static_cast<int>(slots.size());
   if (replicas > capacity_)
     PRINT_INPUT_ERROR("Internal error: replica batch capacity exceeded.");
-  CHECK(gpuSetDevice(device_id_));
-
-  // The batch may hold other replicas than in the last advance, or the replicas may
-  // have been changed in between (e.g. a PRD restore).
-  model_->reset_state();
+  if (reset_) {
+    model_->reset_state();
+    reset_ = false;
+  }
 
   ++statistics_.advances;
   statistics_.steps += steps;

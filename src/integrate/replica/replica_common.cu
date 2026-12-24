@@ -708,11 +708,11 @@ void Replica_Runtime::initialize(
     device.slots.push_back(std::move(slot));
   }
 
+  select_slots(nullptr);
   initialize_batches();
 
   printf("    visible/used GPUs: %d/%d; slot distribution:", number_of_devices, used_devices);
   for (const auto& device : devices_) {
-    device->active_slots.resize(device->slots.size(), 1);
     printf(" GPU%d=%zu", device->device_id, device->slots.size());
   }
   printf(".\n");
@@ -831,11 +831,10 @@ void Replica_Runtime::worker_loop(Device_Context& device)
     if (device.stop)
       break;
     const int steps = device.steps;
-    const std::vector<unsigned char> active_slots = device.active_slots;
     device.ready = false;
     lock.unlock();
 
-    advance_device(device, active_slots, steps);
+    advance_device(device, steps);
 
     lock.lock();
     device.finished = true;
@@ -844,31 +843,16 @@ void Replica_Runtime::worker_loop(Device_Context& device)
   }
 }
 
-void Replica_Runtime::advance_device(
-  Device_Context& device, const std::vector<unsigned char>& active_slots, const int steps)
+void Replica_Runtime::advance_device(Device_Context& device, const int steps)
 {
-  CHECK(gpuSetDevice(device.device_id));
-  if (active_slots.size() != device.slots.size())
-    PRINT_INPUT_ERROR("Internal active replica selection is inconsistent.");
-
   if (device.batch) {
-    std::vector<Replica_Slot*> batch_slots;
-    batch_slots.reserve(device.slots.size());
-    for (size_t local_slot = 0; local_slot < device.slots.size(); ++local_slot) {
-      if (active_slots[local_slot])
-        batch_slots.push_back(device.slots[local_slot].get());
-    }
-    if (batch_slots.empty())
-      return;
-    device.batch->advance(batch_slots, steps, time_step_);
+    device.batch->advance(device.active_slots, steps, time_step_);
     return;
   }
 
   for (int local_step = 0; local_step < steps; ++local_step) {
-    for (size_t local_slot = 0; local_slot < device.slots.size(); ++local_slot) {
-      if (!active_slots[local_slot])
-        continue;
-      Replica_Slot& slot = *device.slots[local_slot];
+    for (Replica_Slot* active : device.active_slots) {
+      Replica_Slot& slot = *active;
       if (slot.barostat)
         slot.barostat->apply_pending_update(
           slot.target_temperature, slot.box, slot.atom, slot.stream.get());
@@ -881,114 +865,108 @@ void Replica_Runtime::advance_device(
     }
   }
 
-  for (size_t local_slot = 0; local_slot < device.slots.size(); ++local_slot) {
-    if (!active_slots[local_slot])
-      continue;
-    Replica_Slot& slot = *device.slots[local_slot];
-    slot.thermo.copy_to_host_async(slot.host_thermo.data(), 2, slot.stream.get());
-    slot.complete.record(slot.stream);
+  for (Replica_Slot* slot : device.active_slots) {
+    slot->thermo.copy_to_host_async(slot->host_thermo.data(), 2, slot->stream.get());
+    slot->complete.record(slot->stream);
   }
-  for (size_t local_slot = 0; local_slot < device.slots.size(); ++local_slot) {
-    if (!active_slots[local_slot])
-      continue;
-    Replica_Slot& slot = *device.slots[local_slot];
-    slot.complete.synchronize();
-    slot.potential_energy = slot.host_thermo[1];
+  for (Replica_Slot* slot : device.active_slots) {
+    slot->complete.synchronize();
+    slot->potential_energy = slot->host_thermo[1];
   }
 }
 
-void Replica_Runtime::advance(const std::vector<unsigned char>& active_replicas, const int steps)
+void Replica_Runtime::select_slots(const std::vector<int>* replica_ids)
 {
-  if (active_replicas.size() != replica_slots_.size())
-    PRINT_INPUT_ERROR("Internal active replica selection has the wrong size.");
+  selected_.clear();
+  if (replica_ids) {
+    selected_.resize(replica_slots_.size(), 0);
+    for (int id : *replica_ids) {
+      if (id < 0 || id >= static_cast<int>(replica_slots_.size()))
+        PRINT_INPUT_ERROR("Selected replica ID is out of range.");
+      selected_[id] = 1;
+    }
+  }
+  for (auto& device : devices_) {
+    device->active_slots.clear();
+    device->active_slots.reserve(device->slots.size());
+    for (const auto& slot : device->slots)
+      if (!replica_ids || selected_[slot->replica_id])
+        device->active_slots.push_back(slot.get());
+    if (device->batch)
+      device->batch->invalidate();
+  }
+}
+
+void Replica_Runtime::advance(const int steps)
+{
   if (steps < 0)
     PRINT_INPUT_ERROR("Replica MD block length cannot be negative.");
   if (steps == 0)
     return;
 
   for (auto& device : devices_) {
-    std::lock_guard<std::mutex> lock(device->mutex);
+    if (device->active_slots.empty())
+      continue;
+    std::unique_lock<std::mutex> lock(device->mutex);
     if (!device->worker.joinable())
       PRINT_INPUT_ERROR("Replica GPU workers have not been started.");
-    device->active_slots.resize(device->slots.size());
-    for (size_t local_slot = 0; local_slot < device->slots.size(); ++local_slot) {
-      const int replica_id = device->slots[local_slot]->replica_id;
-      device->active_slots[local_slot] = active_replicas[replica_id];
-    }
     device->steps = steps;
     device->finished = false;
     device->ready = true;
-  }
-  for (auto& device : devices_)
+    lock.unlock();
     device->condition.notify_one();
+  }
   for (auto& device : devices_) {
+    if (device->active_slots.empty())
+      continue;
     std::unique_lock<std::mutex> lock(device->mutex);
     while (!device->finished)
       device->condition.wait(lock);
-  }
-  for (size_t replica_id = 0; replica_id < replica_slots_.size(); ++replica_id) {
-    if (!active_replicas[replica_id])
-      continue;
-    const Replica_Slot& slot = *replica_slots_[replica_id];
-    if (!std::isfinite(slot.potential_energy) || !std::isfinite(slot.host_thermo[0]))
-      PRINT_INPUT_ERROR("multi_replica encountered a non-finite thermodynamic value.");
+    for (const Replica_Slot* slot : device->active_slots)
+      if (!std::isfinite(slot->potential_energy) || !std::isfinite(slot->host_thermo[0]))
+        PRINT_INPUT_ERROR("multi_replica encountered a non-finite thermodynamic value.");
   }
 }
 
 void Replica_Runtime::advance_all(const int steps)
 {
-  advance(std::vector<unsigned char>(replica_slots_.size(), 1), steps);
-}
-
-void Replica_Runtime::compute_forces(const std::vector<unsigned char>& active_replicas)
-{
-  if (active_replicas.size() != replica_slots_.size())
-    PRINT_INPUT_ERROR("Internal active replica selection has the wrong size.");
-
-  for (auto& device : devices_) {
-    CHECK(gpuSetDevice(device->device_id));
-    for (auto& owned_slot : device->slots) {
-      Replica_Slot& slot = *owned_slot;
-      if (!active_replicas[slot.replica_id])
-        continue;
-      slot.force.compute(slot.box, slot.atom, slot.stream.get());
-      slot.complete.record(slot.stream);
-    }
-  }
-  for (auto& device : devices_) {
-    for (auto& owned_slot : device->slots) {
-      Replica_Slot& slot = *owned_slot;
-      if (active_replicas[slot.replica_id])
-        slot.complete.synchronize();
-    }
-  }
-}
-
-void Replica_Runtime::compute_forces_all()
-{
-  compute_forces(std::vector<unsigned char>(replica_slots_.size(), 1));
-}
-
-void Replica_Runtime::compute_forces_selected(const std::vector<int>& replica_ids)
-{
-  std::vector<unsigned char> active_replicas(replica_slots_.size(), 0);
-  for (const int replica_id : replica_ids) {
-    if (replica_id < 0 || replica_id >= static_cast<int>(replica_slots_.size()))
-      PRINT_INPUT_ERROR("Selected replica ID is out of range.");
-    active_replicas[replica_id] = 1;
-  }
-  compute_forces(active_replicas);
+  if (!selected_.empty())
+    select_slots(nullptr);
+  advance(steps);
 }
 
 void Replica_Runtime::advance_selected(const std::vector<int>& replica_ids, const int steps)
 {
-  std::vector<unsigned char> active_replicas(replica_slots_.size(), 0);
-  for (const int replica_id : replica_ids) {
-    if (replica_id < 0 || replica_id >= static_cast<int>(replica_slots_.size()))
-      PRINT_INPUT_ERROR("Selected replica ID is out of range.");
-    active_replicas[replica_id] = 1;
+  select_slots(&replica_ids);
+  advance(steps);
+}
+
+void Replica_Runtime::compute_forces()
+{
+  for (auto& device : devices_) {
+    if (device->active_slots.empty())
+      continue;
+    CHECK(gpuSetDevice(device->device_id));
+    for (Replica_Slot* slot : device->active_slots) {
+      slot->force.compute(slot->box, slot->atom, slot->stream.get());
+      slot->complete.record(slot->stream);
+    }
   }
-  advance(active_replicas, steps);
+  for (auto& device : devices_)
+    for (Replica_Slot* slot : device->active_slots)
+      slot->complete.synchronize();
+}
+
+void Replica_Runtime::compute_forces_all()
+{
+  select_slots(nullptr);
+  compute_forces();
+}
+
+void Replica_Runtime::compute_forces_selected(const std::vector<int>& replica_ids)
+{
+  select_slots(&replica_ids);
+  compute_forces();
 }
 
 } // namespace replica

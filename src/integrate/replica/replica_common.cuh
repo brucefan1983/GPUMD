@@ -224,7 +224,7 @@ struct Device_Context {
   std::thread worker;
   std::mutex mutex;
   std::condition_variable condition;
-  std::vector<unsigned char> active_slots;
+  std::vector<Replica_Slot*> active_slots;
   bool ready = false;
   bool finished = false;
   bool stop = false;
@@ -274,6 +274,7 @@ private:
   std::vector<Group>& source_group_;
   double time_step_;
   bool batch_active_ = false;
+  std::vector<unsigned char> selected_;
   std::vector<Replica_Slot*> replica_slots_;
   std::vector<std::unique_ptr<Device_Context>> devices_;
 
@@ -282,10 +283,10 @@ private:
   void report_batches() const;
   void compute_force(Replica_Slot& slot);
   void worker_loop(Device_Context& device);
-  void
-  advance_device(Device_Context& device, const std::vector<unsigned char>& active_slots, int steps);
-  void advance(const std::vector<unsigned char>& active_replicas, int steps);
-  void compute_forces(const std::vector<unsigned char>& active_replicas);
+  void advance_device(Device_Context& device, int steps);
+  void select_slots(const std::vector<int>* replica_ids);
+  void advance(int steps);
+  void compute_forces();
 };
 
 } // namespace replica

@@ -67,6 +67,7 @@ public:
   // and host_thermo / potential_energy, as the per-slot path does.
   void advance(const std::vector<Replica_Slot*>& slots, int steps, double time_step);
 
+  void invalidate() { reset_ = true; }
   const Replica_Batch_Statistics& statistics() const { return statistics_; }
 
 private:
@@ -75,6 +76,7 @@ private:
   int device_id_;
   int capacity_;
   int atoms_per_replica_;
+  bool reset_ = false;
   Replica_Batch_Statistics statistics_;
   Box box_;
   std::unique_ptr<Potential> model_;
