@@ -25,6 +25,7 @@ class RunInput;
 struct Potential_Model {
   std::string name;
   bool is_nep;
+  bool supports_local_batch() const;
 };
 
 Potential_Model read_potential_model(const std::string& filename, const Atom& atom);

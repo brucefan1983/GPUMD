@@ -30,6 +30,12 @@ Major contributors:
 #include <algorithm>
 #include <fstream>
 
+bool Potential_Model::supports_local_batch() const
+{
+  return name == "lj" || name == "sw" || name == "tersoff_1988" || name == "tersoff_1989" ||
+         name == "eam_zhou_2004" || name == "eam_dai_2006" || name == "eam/alloy" || name == "adp";
+}
+
 Potential_Model read_potential_model(const std::string& filename, const Atom& atom)
 {
   const auto header = get_potential_header(filename);

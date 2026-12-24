@@ -52,7 +52,12 @@ class Replica_Batch
 {
 public:
   Replica_Batch(
-    int device_id, int capacity, const NEP_Model& nep, const Atom& source_atom, const Box& box);
+    int device_id,
+    int capacity,
+    const NEP_Model* nep,
+    std::unique_ptr<Potential> local,
+    const Atom& source_atom,
+    const Box& box);
   ~Replica_Batch();
 
   Replica_Batch(const Replica_Batch&) = delete;

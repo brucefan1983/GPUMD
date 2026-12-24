@@ -269,9 +269,9 @@ int resolve_replicas_per_gpu(const int replicas, const int replicas_per_gpu, con
   CHECK(gpuGetDeviceCount(&number_of_devices));
   if (number_of_devices <= 0)
     mode_error(mode, "found no GPU device.");
-  const int result = replicas_per_gpu > 0 ? replicas_per_gpu
-                                          : (replicas + number_of_devices - 1) / number_of_devices;
-  if (result * number_of_devices < replicas)
+  const int minimum = (replicas - 1) / number_of_devices + 1;
+  const int result = replicas_per_gpu > 0 ? replicas_per_gpu : minimum;
+  if (result < minimum)
     mode_error(mode, "replicas_per_gpu is too small for the visible GPUs.");
   return result;
 }
@@ -669,7 +669,7 @@ void Replica_Runtime::initialize(
   if (number_of_devices <= 0)
     PRINT_INPUT_ERROR("No GPU device is available for multi_replica.");
   const int used_devices = std::min(number_of_devices, replicas);
-  if (replicas_per_gpu * used_devices < replicas)
+  if (replicas_per_gpu < (replicas - 1) / used_devices + 1)
     PRINT_INPUT_ERROR("replicas_per_gpu is too small for the visible GPUs.");
 
   devices_.reserve(used_devices);
@@ -767,19 +767,32 @@ void Replica_Runtime::initialize_batches()
     }
   }
   if (!devices_.front()->model.energy_nep) {
-    printf(
-      "    batched integration: off (not supported for %s).\n",
-      devices_.front()->model.charge_nep ? "qNEP" : input_.model.name.c_str());
-    return;
+    if (!input_.model.supports_local_batch()) {
+      printf(
+        "    batched integration: off (not supported for %s).\n",
+        devices_.front()->model.charge_nep ? "qNEP" : input_.model.name.c_str());
+      return;
+    }
+    if (!is_forced) {
+      printf(
+        "    batched integration: off (set GPUMD_REPLICA_BATCH=1 for %s).\n",
+        input_.model.name.c_str());
+      return;
+    }
   }
   for (auto& device : devices_) {
     CHECK(gpuSetDevice(device->device_id));
-    std::unique_ptr<Replica_Batch> batch(new Replica_Batch(
+    std::unique_ptr<Potential> local;
+    if (!device->model.energy_nep)
+      local = create_single_potential(
+        input_.model, input_.potential, source_box_, source_atom_, run_input_);
+    auto batch = std::make_unique<Replica_Batch>(
       device->device_id,
       static_cast<int>(device->slots.size()),
-      *device->model.energy_nep,
+      device->model.energy_nep.get(),
+      std::move(local),
       source_atom_,
-      source_box_));
+      source_box_);
     if (!batch->supported()) {
       for (auto& other : devices_)
         other->batch.reset();

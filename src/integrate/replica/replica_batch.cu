@@ -92,13 +92,15 @@ namespace replica
 Replica_Batch::Replica_Batch(
   const int device_id,
   const int capacity,
-  const NEP_Model& nep,
+  const NEP_Model* nep,
+  std::unique_ptr<Potential> local,
   const Atom& source_atom,
   const Box& box)
   : device_id_(device_id),
     capacity_(capacity),
     atoms_per_replica_(source_atom.number_of_atoms),
-    box_(box)
+    box_(box),
+    model_(std::move(local))
 {
   if (capacity_ <= 0 || atoms_per_replica_ <= 0)
     PRINT_INPUT_ERROR("Invalid replica batch size.");
@@ -106,7 +108,7 @@ Replica_Batch::Replica_Batch(
   if (capacity_ > INT_MAX / atoms_per_replica_)
     PRINT_INPUT_ERROR("Replica batch exceeds the supported atom count.");
   const int total = capacity_ * atoms_per_replica_;
-  const double cutoff = nep.paramb.rc_radial_max;
+  const double cutoff = nep ? nep->paramb.rc_radial_max : model_->domain_cutoff();
   supported_ = cutoff > 0 && !box_.is_small_box(cutoff + NEIGHBOR_SKIN);
   if (!supported_)
     return;
@@ -114,7 +116,8 @@ Replica_Batch::Replica_Batch(
   stream_.create(device_id_);
   chunk_done_[0].create(device_id_);
   chunk_done_[1].create(device_id_);
-  model_ = std::make_unique<NEP>(nep, total);
+  if (nep)
+    model_ = std::make_unique<NEP>(*nep, total);
 
   std::vector<int> type(total);
   std::vector<double> mass(total);
