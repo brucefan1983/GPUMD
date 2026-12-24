@@ -291,20 +291,26 @@ void MultiGPU::transfer_state(
   for (int p = 0; p < count; ++p) {
     if (!route[p].active)
       continue;
+    auto& part = partitions_[p];
+    gpu_detail::Device_Guard guard(part.device_id);
     auto& dst = state_receive_[p];
-    if (dst.size() != target[p].size() * bytes) {
-      gpu_detail::Device_Guard guard(device_id(p));
+    if (dst.size() != target[p].size() * bytes)
       dst.resize_reuse(target[p].size() * bytes);
-    }
     const size_t sent = route[p].starts[count] * bytes;
     size_t offset = state_send_[p].size() - sent;
     if (offset)
-      transfer(p, p, state_send_[p].data() + sent, dst.data(), offset);
+      transfer_to_current(p, p, state_send_[p].data() + sent, dst.data(), offset, part.stream);
     for (int q = 0; q < count; ++q) {
       const auto& src = route[q];
       const size_t size = (src.starts[p + 1] - src.starts[p]) * bytes;
       if (src.active && size) {
-        transfer(q, p, state_send_[q].data() + src.starts[p] * bytes, dst.data() + offset, size);
+        transfer_to_current(
+          q,
+          p,
+          state_send_[q].data() + src.starts[p] * bytes,
+          dst.data() + offset,
+          size,
+          part.stream);
         offset += size;
       }
     }
