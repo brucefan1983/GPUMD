@@ -16,8 +16,10 @@
 #pragma once
 #include "force/force.cuh"
 #include "model/atom.cuh"
+#include "model/atom_state.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
+#include "model/local_atoms.cuh"
 #include "thermo.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <algorithm>
@@ -84,6 +86,10 @@ class Langevin_State;
 class Ensemble
 {
 public:
+  bool publish_thermo = true;
+  double* thermo_sample = nullptr;
+
+  virtual double neighbor_cutoff() const { return 0.0; }
   Ensemble(void);
   virtual ~Ensemble(void);
 
@@ -136,7 +142,8 @@ public:
     GPU_Vector<double>& thermo,
     double* host = nullptr,
     int count = 8,
-    const GPU_Vector<double>* virial = nullptr);
+    const GPU_Vector<double>* virial = nullptr,
+    bool feedback_only = false);
 
   void find_thermo(
     const double volume,
@@ -145,7 +152,8 @@ public:
     const GPU_Vector<double>& potential_per_atom,
     const GPU_Vector<double>& velocity_per_atom,
     const GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& thermo);
+    GPU_Vector<double>& thermo,
+    int properties = 8);
 
   // The atoms that the temperature counts: all atoms except those of the fixed and move groups.
   int get_number_of_atoms_for_temperature(
@@ -177,6 +185,11 @@ public:
   std::vector<double> energy_transferred_n; // energy transferred from system to multiple heat baths
 
 protected:
+  int local_count() const { return 1; }
+
+  Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(atom); }
+
+  void update_unwrapped_position(Atom& atom, const Box& box);
   void parse_temperature(const std::vector<std::string>& tokens, double& initial, double& final);
   void parse_heat_temperature(const std::vector<std::string>& tokens);
   void parse_heat_groups(const std::vector<std::string>& tokens, const std::vector<Group>& group);
@@ -192,6 +205,7 @@ protected:
     const double* c2,
     double* transferred,
     const int* active = nullptr);
+
   void scale_velocity_groups(
     const Group& group,
     Atom& atom,
@@ -225,9 +239,16 @@ protected:
 
   void scale_positions_npt(Atom& atom, const double* factors);
 
+  const double* temperature_for_scaling(
+    double volume,
+    const std::vector<Group>& group,
+    const Atom& atom,
+    GPU_Vector<double>& thermo,
+    double* host,
+    int count);
   void scale_velocity_global(const double factor, Atom& atom);
 
-  const double* group_kinetic_energies(const std::vector<Group>& group, const Atom& atom);
+  const double* group_kinetic_energies(const std::vector<Group>& group, Atom& atom);
 
   void scale_velocity_local(
     const double factor_1,
