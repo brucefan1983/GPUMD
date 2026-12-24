@@ -91,6 +91,7 @@ void Add_Random_Force::post_force(
 
 Add_Random_Force::Add_Random_Force(const std::vector<std::string>& tokens, int)
 {
+  apply_every_step();
   const int num_param = tokens.size();
   action_name = "add_random_force";
   printf("Add force.\n");

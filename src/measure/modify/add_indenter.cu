@@ -154,6 +154,7 @@ static double parse_indenter_real(const std::string& token)
 
 Add_Indenter::Add_Indenter(const std::vector<std::string>& tokens, const std::vector<Group>& group)
 {
+  apply_every_step();
   action_name = "add_indenter";
   const int num_param = tokens.size();
   if (num_param < 3) {

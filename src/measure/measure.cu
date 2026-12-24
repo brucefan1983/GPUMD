@@ -117,13 +117,11 @@ bool Measure::parse_action(
   } else if (name == "plumed") {
 #ifdef USE_PLUMED
     action = std::make_unique<PLUMED>(tokens);
-    action->apply_every_step(1);
 #else
     PRINT_INPUT_ERROR("plumed is available only when USE_PLUMED flag is set.\n");
 #endif
   } else if (name == "enhanced_sampling") {
     action = std::make_unique<EnhancedSamplingAction>(tokens);
-    action->apply_every_step(1);
   } else if (name == "dump_restart") {
     action = std::make_unique<Dump_Restart>(tokens);
   } else if (name == "dump_velocity") {
@@ -191,10 +189,8 @@ bool Measure::parse_action(
     action = std::make_unique<Viscosity>(tokens);
   } else if (name == "compute_hnemd") {
     action = std::make_unique<HNEMD>(tokens);
-    action->apply_every_step(1);
   } else if (name == "compute_hnemdec") {
     action = std::make_unique<HNEMDEC>(tokens);
-    action->apply_every_step(1);
   } else if (name == "compute_shc") {
     action = std::make_unique<SHC>(tokens, group);
   } else if (name == "compute_gkma") {
@@ -211,7 +207,6 @@ bool Measure::parse_action(
       deform->get_deform_xz(),
       deform->get_deform_yz());
     action = std::move(deform);
-    action->apply_every_step(0, Action::Update::Position);
   } else if (name == "compute_chunk") {
     action = std::make_unique<ComputeChunk>(tokens, box);
   } else if (name == "compute_react_count") {
@@ -220,13 +215,10 @@ bool Measure::parse_action(
     action = std::make_unique<Compute>(tokens, group);
   } else if (name == "electron_stop") {
     action = std::make_unique<Electron_Stop>(tokens, atom.number_of_atoms, number_of_types);
-    action->apply_every_step(1);
   } else if (name == "add_random_force") {
     action = std::make_unique<Add_Random_Force>(tokens, atom.number_of_atoms);
-    action->apply_every_step();
   } else if (name == "add_force") {
     action = std::make_unique<Add_Force>(tokens, group);
-    action->apply_every_step();
   } else if (name == "add_indenter") {
     auto indenter = std::make_unique<Add_Indenter>(tokens, group);
     for (const auto& existing : actions_) {
@@ -237,21 +229,15 @@ bool Measure::parse_action(
       }
     }
     action = std::move(indenter);
-    action->apply_every_step();
   } else if (name == "add_spring") {
     action = std::make_unique<Add_Spring>(tokens, group, atom);
-    action->apply_every_step();
-    unwrapped_after_force_ = true;
   } else if (name == "add_mfield") {
     action = std::make_unique<Spin_Magnetic_Field>(tokens, group);
-    action->apply_every_step();
   } else if (name == "add_efield") {
     action = std::make_unique<Add_Efield>(
       tokens, group, is_nep_charge_potential(first_potential_filename));
-    action->apply_every_step();
   } else if (name == "mc") {
     action = std::make_unique<MC>(tokens, group, atom, first_potential_filename);
-    action->apply_every_step(0, Action::Update::BeforeForce);
   } else if (name == "compute_lsqt") {
     action = std::make_unique<LSQT>(tokens);
   } else {
@@ -500,6 +486,7 @@ void Measure::pre_run(
   samples_.reserve(actions_.size());
   for (auto& action : actions_) {
     action->pre_run(number_of_steps, time_step, integrate, group, atom, box, force);
+    unwrapped_after_force_ |= action->needs_unwrapped_after_force();
     const auto phase = action->update_phase();
     if (phase == Action::Update::Position)
       positions_.push_back(action.get());

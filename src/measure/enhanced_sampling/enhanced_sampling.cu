@@ -71,6 +71,7 @@ static bool enhanced_sampling_is_orthogonal(const Box& box)
 EnhancedSamplingAction::EnhancedSamplingAction(const std::vector<std::string>& tokens)
   : input_line_(0), output_interval_(0), output_is_set_(false), start_is_set_(false), output_(NULL)
 {
+  apply_every_step(1);
   action_name = "enhanced_sampling";
   if (tokens.size() != 2) {
     PRINT_INPUT_ERROR("enhanced_sampling should have one parameter: the input file.\n");

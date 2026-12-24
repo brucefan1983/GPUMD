@@ -143,6 +143,7 @@ void Add_Efield::apply_field(
 Add_Efield::Add_Efield(
   const std::vector<std::string>& tokens, const std::vector<Group>& group, bool is_nep_charge)
 {
+  apply_every_step();
   const int num_param = tokens.size();
   action_name = "add_efield";
   printf("Add electric field.\n");

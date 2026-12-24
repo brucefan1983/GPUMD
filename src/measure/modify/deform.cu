@@ -82,6 +82,7 @@ void deform_atoms(Local_Atom_Range atoms, const double deformation_matrix[3][3])
 
 Deform::Deform(const std::vector<std::string>& tokens)
 {
+  apply_every_step(0, Update::Position);
   parse(tokens);
   action_name = "deform";
 }

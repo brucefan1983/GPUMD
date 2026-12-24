@@ -33,6 +33,7 @@ Major contributors:
 Spin_Magnetic_Field::Spin_Magnetic_Field(
   const std::vector<std::string>& tokens, const std::vector<Group>& group)
 {
+  apply_every_step();
   action_name = "add_mfield";
   std::vector<const char*> fields;
   for (const auto& token : tokens) {

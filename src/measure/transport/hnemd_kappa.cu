@@ -93,6 +93,7 @@ void HNEMD::post_run(const int, const double, Integrate&, Atom&, Box&) { compute
 
 HNEMD::HNEMD(const std::vector<std::string>& tokens)
 {
+  apply_every_step(1);
   parse(tokens);
   action_name = "compute_hnemd";
 }

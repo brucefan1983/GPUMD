@@ -198,6 +198,7 @@ void Electron_Stop::end_of_step(
 
 Electron_Stop::Electron_Stop(const std::vector<std::string>& tokens, const int, const int num_types)
 {
+  apply_every_step(1);
   const int num_param = tokens.size();
   action_name = "electron_stop";
   printf("Apply electron stopping.\n");

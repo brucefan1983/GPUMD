@@ -77,6 +77,7 @@ void Add_Force::apply_force(
 
 Add_Force::Add_Force(const std::vector<std::string>& tokens, const std::vector<Group>& group)
 {
+  apply_every_step();
   const int num_param = tokens.size();
   action_name = "add_force";
   printf("Add force.\n");
