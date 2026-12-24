@@ -164,7 +164,6 @@ void Active::end_of_step(
 {
 
   const int number_of_potentials = 1 + auxiliary_potentials_.size();
-  sample_->invalidate_charge();
   const auto& positions = evaluator_.prepare_positions(force, box, atom);
   const int number_of_atoms = atom.number_of_atoms;
   mean_force_.fill(0.0);
@@ -174,7 +173,8 @@ void Active::end_of_step(
   for (int potential_index = number_of_potentials - 1; potential_index >= 0; potential_index--) {
     Potential& potential =
       potential_index == 0 ? force.get_potential(0) : *auxiliary_potentials_[potential_index - 1];
-    evaluator_.compute(potential, box, positions, atom, group, force.get_temperature());
+    evaluator_.compute(
+      potential, box, positions, atom, group, force.get_temperature(), potential_index == 0);
     accumulate_force_statistics<<<(3 * number_of_atoms - 1) / 128 + 1, 128>>>(
       3 * number_of_atoms,
       number_of_potentials - potential_index,
@@ -212,7 +212,6 @@ void Active::write_frame(
   const double global_time, const Box& box, Atom& atom, const double uncertainty)
 {
   const int number_of_atoms = atom.number_of_atoms;
-  // The velocity keyword of a later run reads the host copies in Atom, which active leaves alone.
   const auto& cpu_position = sample_->position.read(atom, position_);
   const auto& cpu_velocity = has_velocity_ ? sample_->velocity.read(atom, velocity_) : velocity_;
   if (has_force_) {

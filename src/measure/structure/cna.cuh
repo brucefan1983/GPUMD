@@ -15,6 +15,7 @@
 
 #pragma once
 #include "measure/action.cuh"
+#include "model/spatial.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <cstdio>
 #include <string>
@@ -67,14 +68,12 @@ private:
   int group_id_ = -1;
   FILE* fid_ = nullptr;
 
-  GPU_Vector<int> phase_counts_;
-  GPU_Vector<int> nn4_idx_;
+  struct Workspace {
+    GPU_Vector<int> phase_counts, nn4_idx;
+  };
+  std::vector<Workspace> work_;
+  std::vector<int> counts_, partial_;
 
   void parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups);
-  void find_cna(
-    const int N,
-    const Box& box,
-    const GPU_Vector<double>& position,
-    const int num_selected,
-    const int* selected_atoms);
+  void find_cna(int total, const Box& box, const Structure_Data& data, Workspace& work);
 };

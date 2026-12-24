@@ -48,18 +48,38 @@ static __global__ void add_random_force(
 
 void Add_Random_Force::apply_random_force(Atom& atom)
 {
-  const int n = atom.number_of_atoms;
-  double* force = atom.force_per_atom.data();
-  add_random_force<<<(n - 1) / 64 + 1, 64>>>(
-    n, force_variance_, curand_states_.data(), force, force + n, force + 2 * n);
-  GPU_CHECK_KERNEL
-
-  remove_mean_force(n, force, total_force_.data());
+  curand_states_.update();
+  for (auto view : get_local_atoms(atom)) {
+    const int p = view.index;
+    const int n = view.atom.number_of_atoms;
+    if (!n)
+      continue;
+    const auto stream = view.stream;
+    auto* f = view.atom.force_per_atom.data();
+    add_random_force<<<(n - 1) / 64 + 1, 64, 0, stream>>>(
+      n, force_variance_, curand_states_.data(p), f, f + n, f + 2 * n);
+    GPU_CHECK_KERNEL
+    sum_components(n, 3, f, sums_[p].data(), 1, stream);
+  }
+  share_force_sum(sums_);
+  for (auto view : get_local_atoms(atom)) {
+    const int p = view.index;
+    const int n = view.atom.number_of_atoms;
+    if (!n)
+      continue;
+    const auto stream = view.stream;
+    auto* f = view.atom.force_per_atom.data();
+    remove_mean_force(n, atom.number_of_atoms, f, sums_[p].data(), stream);
+  }
 }
 
 void Add_Random_Force::setup_force(
   const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  curand_states_.initialize(get_local_atoms(atom), seed_);
+  sums_.resize(local_count());
+  for (auto local_atoms : get_local_atoms(atom))
+    sums_[local_atoms.index].resize(3);
   apply_random_force(atom);
 }
 
@@ -69,8 +89,9 @@ void Add_Random_Force::post_force(
   apply_random_force(atom);
 }
 
-Add_Random_Force::Add_Random_Force(const std::vector<std::string>& tokens, int number_of_atoms)
+Add_Random_Force::Add_Random_Force(const std::vector<std::string>& tokens, int)
 {
+  apply_every_step();
   const int num_param = tokens.size();
   action_name = "add_random_force";
   printf("Add force.\n");
@@ -88,6 +109,5 @@ Add_Random_Force::Add_Random_Force(const std::vector<std::string>& tokens, int n
     PRINT_INPUT_ERROR("force variance should >= 0.\n");
   }
 
-  total_force_.resize(3);
-  curand_states_.initialize(number_of_atoms, rand());
+  seed_ = rand();
 }

@@ -29,8 +29,7 @@ public:
   void compute(Force&, Box&, Atom&, GPU_Vector<double>&, std::vector<Group>&) override;
 
 private:
-  struct State;
-  GPU_Vector<double> position_per_atom_temp_;
+  struct Workspace;
 
   // FIRE controls in fictitious optimization time, not physical MD time.
   static constexpr double f_inc_ = 1.1;

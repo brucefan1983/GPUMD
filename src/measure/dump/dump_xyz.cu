@@ -26,6 +26,7 @@ Major contributors:
 
 #include "dump_xyz.cuh"
 #include "force/force.cuh"
+#include "integrate/integrate.cuh"
 #include "measure/parse_utilities.cuh"
 #include "measure/sample.cuh"
 #include "model/atom.cuh"
@@ -47,10 +48,11 @@ Dump_XYZ::Dump_XYZ(
   parse(tokens, groups);
 
   if (use_unwrapped_position_ || quantities_.has_unwrapped_position_) {
-    atom.enable_unwrapped_position();
+    request_unwrapped_position(atom, dump_interval_);
   }
 
   action_name = "dump_xyz";
+  sync_after_end_of_step_ = false;
 }
 
 void Dump_XYZ::parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups)
@@ -182,7 +184,7 @@ void Dump_XYZ::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   sample_->xyz();
-  sample_every(dump_interval_);
+  sample_every(dump_interval_, Sample::Both);
   if (split_frames_ > 0) {
     splitter_.reset(filename_, split_frames_);
     fid_ = nullptr;
@@ -221,7 +223,7 @@ void Dump_XYZ::output_line2(
   const Box& box,
   std::vector<Group>& groups,
   GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& gpu_thermo)
+  const double* cpu_thermo)
 {
   // time
   fprintf(fid_, "Time=%.8f", time * TIME_UNIT_CONVERSION); // output time is in units of fs
@@ -244,8 +246,6 @@ void Dump_XYZ::output_line2(
   print_tensor("Lattice", lattice);
 
   // Energy and virials in eV, and symmetric stress in eV/A^3.
-  double cpu_thermo[8];
-  gpu_thermo.copy_to_host(cpu_thermo, 8);
   const auto& total = sample_->virial(virial_per_atom);
 
   fprintf(fid_, " energy=");
@@ -327,32 +327,42 @@ void Dump_XYZ::end_of_step(
   const int,
   const int step,
   const double global_time,
-  Integrate&,
+  Integrate& integrate,
   std::vector<Group>& groups,
   Atom& atom,
   Box& box,
   GPU_Vector<double>& thermo,
   Force& force)
 {
-
   int number_of_atoms_to_dump = atom.number_of_atoms;
   if (grouping_method_ >= 0) {
     number_of_atoms_to_dump = groups[grouping_method_].cpu_size[group_id_];
   }
 
-  const auto& mass = sample_->mass.get(atom, quantities_.has_mass_);
-  const auto& charge = sample_->charge(atom, force, quantities_.has_charge_);
-  const auto& bec = sample_->bec(force, quantities_.has_bec_);
-  const auto& position = sample_->position.get(atom, !use_unwrapped_position_);
-  const auto& velocity = sample_->velocity.get(atom, quantities_.has_velocity_);
-  const auto& forces = sample_->force.get(atom, quantities_.has_force_);
-  const auto& spin = sample_->spin.get(atom, has_spin_);
-  const auto& mforce = sample_->mforce.get(atom, has_mforce_);
-  const auto& spin_velocity = sample_->spin_velocity.get(atom, has_spin_velocity_);
-  const auto& potential = sample_->potential.get(atom, quantities_.has_potential_);
-  const auto& unwrapped =
-    sample_->unwrapped.get(atom, use_unwrapped_position_ || quantities_.has_unwrapped_position_);
-  const auto& virial = sample_->atom_virial.get(atom, quantities_.has_virial_);
+  const bool selected = sample_->packed(grouping_method_);
+  const auto& mass = distributed() ? atom.cpu_mass : sample_->mass.get(atom, quantities_.has_mass_);
+  const auto& charge = sample_->charge(
+    atom, force, quantities_.has_charge_, is_nep_charge_, grouping_method_, group_id_);
+  const auto& bec = sample_->bec(force, quantities_.has_bec_, grouping_method_, group_id_);
+  const auto& position =
+    sample_->position.get(atom, !use_unwrapped_position_, grouping_method_, group_id_);
+  const auto& velocity =
+    sample_->velocity.get(atom, quantities_.has_velocity_, grouping_method_, group_id_);
+  const auto& forces =
+    sample_->force.get(atom, quantities_.has_force_, grouping_method_, group_id_);
+  const auto& spin = sample_->spin.get(atom, has_spin_, grouping_method_, group_id_);
+  const auto& mforce = sample_->mforce.get(atom, has_mforce_, grouping_method_, group_id_);
+  const auto& spin_velocity =
+    sample_->spin_velocity.get(atom, has_spin_velocity_, grouping_method_, group_id_);
+  const auto& potential =
+    sample_->potential.get(atom, quantities_.has_potential_, grouping_method_, group_id_);
+  const auto& unwrapped = sample_->unwrapped.get(
+    atom,
+    use_unwrapped_position_ || quantities_.has_unwrapped_position_,
+    grouping_method_,
+    group_id_);
+  const auto& virial =
+    sample_->atom_virial.get(atom, quantities_.has_virial_, grouping_method_, group_id_);
 
   const int* ids = nullptr;
   if (grouping_method_ >= 0 && number_of_atoms_to_dump > 0) {
@@ -361,7 +371,12 @@ void Dump_XYZ::end_of_step(
   }
   auto& xyz = sample_->xyz();
   xyz.begin(
-    number_of_atoms_to_dump, atom.type_symbols, atom.cpu_type, precision_ == 1 ? 9 : 17, ids);
+    number_of_atoms_to_dump,
+    atom.type_symbols,
+    atom.cpu_type,
+    precision_ == 1 ? 9 : 17,
+    ids,
+    selected);
 
   if (separated_) {
     std::string filename = filename_ + std::to_string(step + 1);
@@ -378,7 +393,7 @@ void Dump_XYZ::end_of_step(
   fprintf(fid_, "%d\n", number_of_atoms_to_dump);
 
   // line 2
-  output_line2(global_time, box, groups, atom.virial_per_atom, thermo);
+  output_line2(global_time, box, groups, atom.virial_per_atom, integrate.read_thermo(thermo));
 
   xyz.add((use_unwrapped_position_ ? unwrapped : position).data(), 3);
   if (quantities_.has_mass_)

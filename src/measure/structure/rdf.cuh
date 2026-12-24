@@ -15,6 +15,7 @@
 
 #pragma once
 #include "measure/action.cuh"
+#include "model/spatial.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
@@ -22,8 +23,6 @@
 
 class Group;
 class Atom;
-
-struct Structure_Cells;
 
 class RDF : public Action
 {
@@ -77,13 +76,16 @@ public:
 private:
   int sampling_interval_ = 100;
   GPU_Vector<double> rdf_g_;
+  std::vector<double> counts_;
   RDF_Para rdf_para_;
 
   void find_rdf(
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
-    Structure_Cells& workspace,
-    GPU_Vector<double>& histogram,
-    gpuStream_t stream);
+    Structure_Cells& cells,
+    int num_centers,
+    const int* centers,
+    int total,
+    GPU_Vector<double>& histogram);
 };

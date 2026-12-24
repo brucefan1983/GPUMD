@@ -142,6 +142,16 @@ struct Charge_Workspace {
   void finish_charge(const Force_Domain& domain);
 };
 
+inline void check_charge_boundaries(const Box& box, bool has_charge)
+{
+  if (has_charge) {
+    if (!box.pbc_x || !box.pbc_y)
+      PRINT_INPUT_ERROR("qNEP MD supports only pbc=\"T T T\" or pbc=\"T T F\".");
+  } else if (!box.pbc_x || !box.pbc_y || !box.pbc_z) {
+    PRINT_INPUT_ERROR("Cannot use non-periodic boundaries for vdW NEP models.");
+  }
+}
+
 template <class Model>
 inline void compute_single_charge(
   const Model& model,
@@ -152,20 +162,14 @@ inline void compute_single_charge(
   const auto domain = input.domain();
   const int n = domain.num_owned;
   auto& box = input.box;
-  if (model.has_charge()) {
-    if (!box.pbc_x || !box.pbc_y)
-      PRINT_INPUT_ERROR("qNEP MD supports only pbc=\"T T T\" or pbc=\"T T F\".");
-    if (!box.pbc_z)
-      work.slab.prepare(domain);
-  } else if (!box.pbc_x || !box.pbc_y || !box.pbc_z) {
-    PRINT_INPUT_ERROR("Cannot use non-periodic boundaries for vdW NEP models.");
-  }
+  check_charge_boundaries(box, model.has_charge());
+  if (!box.pbc_z)
+    work.slab.prepare(domain);
   NEP_Expanded_Box ebox;
   if (get_nep_expanded_box(n, model.cutoff(), box, ebox)) {
     neighbors.invalidate();
     model.compute_small_box(domain, ebox, work);
   } else {
-    neighbors.update(n, box, input.position, domain.stream);
-    model.compute_large_box(domain, candidate_list(neighbors, n), work);
+    model.compute_large_box(domain, input.neighbors(neighbors), work);
   }
 }

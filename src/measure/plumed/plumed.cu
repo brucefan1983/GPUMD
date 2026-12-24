@@ -112,6 +112,7 @@ void PLUMED::pre_run(
 
 PLUMED::PLUMED(const std::vector<std::string>& tokens)
 {
+  apply_every_step(1);
   parse(tokens);
   action_name = "plumed";
 }

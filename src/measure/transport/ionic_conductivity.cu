@@ -24,7 +24,6 @@ Major contributors:
 #include "integrate/integrate.cuh"
 #include "ionic_conductivity.cuh"
 #include "measure/parse_utilities.cuh"
-#include "measure/transport/correlation.cuh"
 #include "model/group.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -40,7 +39,7 @@ void IC::pre_run(
   Box& box,
   Force&)
 {
-  sample_every(sample_interval_);
+  sample_history(sample_interval_);
   if (!compute_)
     return;
 
@@ -62,18 +61,10 @@ void IC::pre_run(
     PRINT_INPUT_ERROR("No atoms found for the specified type.\n");
   }
 
-  type_atom_list_.resize(num_atoms_);
-  type_atom_list_.copy_from_host(temp_list.data());
+  history_.initialize(get_local_atoms(atom), num_correlation_steps_, temp_list);
   dt_in_natural_units_ = time_step * sample_interval_;
   dt_in_ps_ = dt_in_natural_units_ * TIME_UNIT_CONVERSION / 1000.0;
-  x_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
-  y_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
-  z_.resize(static_cast<size_t>(num_atoms_) * num_correlation_steps_);
-  msdx_.resize(num_correlation_steps_, 0.0);
-  msdy_.resize(num_correlation_steps_, 0.0);
-  msdz_.resize(num_correlation_steps_, 0.0);
   volume_ = box.get_volume();
-  num_time_origins_ = 0;
 }
 
 void IC::end_of_step(
@@ -89,35 +80,23 @@ void IC::end_of_step(
 {
   if (!compute_)
     return;
-
   const int sample_step = step / sample_interval_;
-  const int correlation_step = sample_step % num_correlation_steps_;
-  Correlation_Series series{
-    num_atoms_, x_.data(), y_.data(), z_.data(), msdx_.data(), msdy_.data(), msdz_.data()};
-  series.store(correlation_step, atom.unwrapped_position, type_atom_list_.data());
-  if (sample_step >= num_correlation_steps_ - 1) {
-    series.find_msd(num_correlation_steps_, correlation_step);
-    ++num_time_origins_;
-  }
+  history_.sample_position(atom, sample_step);
 }
 
 void IC::write(const char* filename, const double temperature)
 {
-  std::vector<double> cpu_msdx(msdx_.size());
-  std::vector<double> cpu_msdy(msdy_.size());
-  std::vector<double> cpu_msdz(msdz_.size());
-  msdx_.copy_to_host(cpu_msdx.data());
-  msdy_.copy_to_host(cpu_msdy.data());
-  msdz_.copy_to_host(cpu_msdz.data());
+  std::vector<double> cpu_msdx, cpu_msdy, cpu_msdz;
+  history_.read({&cpu_msdx, &cpu_msdy, &cpu_msdz});
 
   std::vector<double> ic_x(num_correlation_steps_, 0.0);
   std::vector<double> ic_y(num_correlation_steps_, 0.0);
   std::vector<double> ic_z(num_correlation_steps_, 0.0);
 
   double factor = 0.0;
-  if (num_time_origins_ > 0) {
+  if (history_.origins() > 0) {
     factor = charge_ * charge_ * 1.602176634e7 * 0.5 /
-             (TIME_UNIT_CONVERSION * volume_ * K_B * temperature * num_time_origins_ *
+             (TIME_UNIT_CONVERSION * volume_ * K_B * temperature * history_.origins() *
               dt_in_natural_units_);
   }
 
@@ -146,7 +125,7 @@ void IC::post_run(const int, const double, Integrate& integrate, Atom&, Box&)
 IC::IC(const std::vector<std::string>& tokens, Atom& atom)
 {
   parse(tokens);
-  atom.enable_unwrapped_position();
+  request_unwrapped_position(atom, sample_interval_);
   action_name = "compute_ic";
 }
 

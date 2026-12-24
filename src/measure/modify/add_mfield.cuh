@@ -54,7 +54,13 @@ public:
 private:
   void parse(const char** param, int num_param, const std::vector<Group>& group);
   void compute(Box& box, const std::vector<Group>& group, Atom& atom) const;
-  GPU_Vector<int> active_types_;
+  void compute(
+    Box& box,
+    const std::vector<Group>& group,
+    Atom& atom,
+    const int* active,
+    gpuStream_t stream) const;
+  std::vector<GPU_Vector<int>> active_types_;
   int mfield_group_method_ = 0;
   int mfield_group_id_ = 0;
   bool mfield_use_region_ = false;

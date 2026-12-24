@@ -271,9 +271,13 @@ __device__ int wrap_bin(int index, const int count)
   return index;
 }
 
-__device__ bool is_special(const int partner, const int* partners, int begin, const int end)
+__device__ bool
+is_special(const int partner, const int* partners, int begin, const int end, const int* ids)
 {
-  while (begin < end && partners[begin] < partner) {
+  if (begin == end)
+    return false;
+  const int id = ids ? ids[partner] : partner;
+  while (begin < end && (ids ? ids[partners[begin]] : partners[begin]) < id) {
     ++begin;
   }
   return begin < end && partners[begin] == partner;
@@ -304,10 +308,51 @@ __device__ void add_coulomb(
   }
 }
 
+struct RegularPair {
+  size_t N;
+  const double* position;
+  double xi, yi, zi, cutoff2;
+  int begin, end;
+  const int* partners;
+  const int* ids;
+  float qi;
+  const float* charges;
+  float alpha;
+  size_t row;
+  const int* types;
+  const float* c6;
+  const float* c12;
+
+  __device__ void add(const Box& box, int j, PairSum& sum) const
+  {
+    const float cutoff2_float = cutoff2;
+    const float inner_cutoff2 = cutoff2_float * (1.0f - 64.0f * FLT_EPSILON);
+    const float outer_cutoff2 = cutoff2_float * (1.0f + 64.0f * FLT_EPSILON);
+    const double raw_x = position[j] - xi, raw_y = position[j + N] - yi,
+                 raw_z = position[j + 2 * N] - zi;
+    float dx, dy, dz;
+    get_pair_displacement(box, raw_x, raw_y, raw_z, dx, dy, dz);
+    const float r2 = dx * dx + dy * dy + dz * dz;
+    if (
+      r2 <= outer_cutoff2 && !is_special(j, partners, begin, end, ids) &&
+      (r2 < inner_cutoff2 || inside_pair_cutoff(box, raw_x, raw_y, raw_z, cutoff2))) {
+      if (charges) {
+        add_coulomb(qi * charges[j], alpha, dx, dy, dz, r2, 1.0f, sum);
+      }
+      const size_t pair = row + types[j];
+      add_pair(c6[pair], c12[pair], dx, dy, dz, r2, 1.0f, sum);
+    }
+  }
+};
+
 __global__ void find_force(
   const Box box,
   const size_t N,
   const size_t owned,
+  const int* ids,
+  const int* NN,
+  const int* NL,
+  const size_t stride,
   const int nx,
   const int ny,
   const int nz,
@@ -340,46 +385,53 @@ __global__ void find_force(
   const size_t row = static_cast<size_t>(types[i]) * num_types;
   const int begin = offsets ? offsets[i] : 0;
   const int end = offsets ? offsets[i + 1] : 0;
-  int ix, iy, iz, cell;
-  find_cell_id(box, xi, yi, zi, 1.0, nx, ny, nz, ix, iy, iz, cell);
-  int x0, x1, y0, y1, z0, z1;
-  get_neighbor_cell_offset_range(box.pbc_x, nx < stencil_size ? nx : stencil_size, x0, x1);
-  get_neighbor_cell_offset_range(box.pbc_y, ny < stencil_size ? ny : stencil_size, y0, y1);
-  get_neighbor_cell_offset_range(box.pbc_z, nz < stencil_size ? nz : stencil_size, z0, z1);
-  const float cutoff2_float = cutoff2;
-  const float inner_cutoff2 = cutoff2_float * (1.0f - 64.0f * FLT_EPSILON);
-  const float outer_cutoff2 = cutoff2_float * (1.0f + 64.0f * FLT_EPSILON);
   PairSum sum = {};
   const float qi = charges ? K_C_SP * charges[i] : 0.0f;
   if (charges) {
     sum.energy_ -= qi * charges[i] * alpha * 0.56418958355f;
   }
-  for (int oz = z0; oz < z1; ++oz) {
-    const int plane = wrap_bin(iz + oz, nz) * ny;
-    for (int oy = y0; oy < y1; ++oy) {
-      const int line = (plane + wrap_bin(iy + oy, ny)) * nx;
-      for (int ox = x0; ox < x1; ++ox) {
-        const int bin = line + wrap_bin(ix + ox, nx);
-        const int first = cell_sum[bin];
-        const int last = first + cell_count[bin];
-        for (int p = first; p < last; ++p) {
-          const int j = cell_contents[p];
-          if (j == i) {
-            continue;
-          }
-          const double raw_x = position[j] - xi, raw_y = position[j + N] - yi,
-                       raw_z = position[j + 2 * N] - zi;
-          float dx, dy, dz;
-          get_pair_displacement(box, raw_x, raw_y, raw_z, dx, dy, dz);
-          const float r2 = dx * dx + dy * dy + dz * dz;
-          if (
-            r2 <= outer_cutoff2 && !is_special(j, partners, begin, end) &&
-            (r2 < inner_cutoff2 || inside_pair_cutoff(box, raw_x, raw_y, raw_z, cutoff2))) {
-            if (charges) {
-              add_coulomb(qi * charges[j], alpha, dx, dy, dz, r2, 1.0f, sum);
+  const RegularPair pair{
+    N,
+    position,
+    xi,
+    yi,
+    zi,
+    cutoff2,
+    begin,
+    end,
+    partners,
+    ids,
+    qi,
+    charges,
+    alpha,
+    row,
+    types,
+    c6,
+    c12};
+  if (NN) {
+    for (int k = 0; k < NN[i]; ++k)
+      pair.add(box, NL[k * stride + i], sum);
+  } else {
+    int ix, iy, iz, cell;
+    find_cell_id(box, xi, yi, zi, 1.0, nx, ny, nz, ix, iy, iz, cell);
+    int x0, x1, y0, y1, z0, z1;
+    get_neighbor_cell_offset_range(box.pbc_x, nx < stencil_size ? nx : stencil_size, x0, x1);
+    get_neighbor_cell_offset_range(box.pbc_y, ny < stencil_size ? ny : stencil_size, y0, y1);
+    get_neighbor_cell_offset_range(box.pbc_z, nz < stencil_size ? nz : stencil_size, z0, z1);
+    for (int oz = z0; oz < z1; ++oz) {
+      const int plane = wrap_bin(iz + oz, nz) * ny;
+      for (int oy = y0; oy < y1; ++oy) {
+        const int line = (plane + wrap_bin(iy + oy, ny)) * nx;
+        for (int ox = x0; ox < x1; ++ox) {
+          const int bin = line + wrap_bin(ix + ox, nx);
+          const int first = cell_sum[bin];
+          const int last = first + cell_count[bin];
+          for (int p = first; p < last; ++p) {
+            const int j = cell_contents[p];
+            if (j == i) {
+              continue;
             }
-            const size_t pair = row + types[j];
-            add_pair(c6[pair], c12[pair], dx, dy, dz, r2, 1.0f, sum);
+            pair.add(box, j, sum);
           }
         }
       }
@@ -844,6 +896,8 @@ int get_cell_stencil(const Box& box, const double cutoff, const int num_atoms, i
     }
   }
 
+  if (!bins)
+    return 0;
   double width = 0.5 * cutoff;
   const int max_cells = std::max(num_atoms, 64);
   for (;;) {
@@ -871,7 +925,10 @@ void Molecular::compute(const Force_Input& input)
     PRINT_INPUT_ERROR("The atom count must match the fixed molecular topology.");
   }
   const auto domain = input.domain();
-  workspace_.compute_pairs(domain, rc, alpha_);
+  Candidate_List candidates{};
+  if (input.request && input.request->coverage >= rc)
+    candidates = input.request->list;
+  workspace_.compute_pairs(domain, *this, nullptr, candidates);
   if (workspace_.charges_.size()) {
     if (pppm_)
       pppm_->find_force(domain, workspace_.charges_, workspace_.charge_derivative_);
@@ -881,35 +938,46 @@ void Molecular::compute(const Force_Input& input)
   workspace_.compute_bonded(domain);
 }
 
-void Molecular::Workspace::compute_pairs(const Force_Domain& domain, double rc, float alpha)
+void Molecular::Workspace::compute_pairs(
+  const Force_Domain& domain,
+  const Molecular& model,
+  const int* ids,
+  const Candidate_List& candidates)
 {
+  const double rc = model.rc;
   const int N = domain.num_local;
   const Box& box = domain.box;
-  int bins[3];
-  const int stencil = get_cell_stencil(box, rc, N, bins);
+  int bins[3] = {};
+  const int stencil = get_cell_stencil(box, rc, domain.num_local, candidates.NN ? nullptr : bins);
   Box grid = box;
-  grid.thickness_x = bins[0];
-  grid.thickness_y = bins[1];
-  grid.thickness_z = bins[2];
-  find_cell_list(
-    N,
-    domain.position_stride,
-    1.0,
-    bins,
-    grid,
-    domain.position,
-    cell_scan_,
-    cell_count_,
-    cell_sum_,
-    cell_contents_,
-    nullptr,
-    domain.stream);
+  if (!candidates.NN) {
+    grid.thickness_x = bins[0];
+    grid.thickness_y = bins[1];
+    grid.thickness_z = bins[2];
+    find_cell_list(
+      N,
+      domain.position_stride,
+      1.0,
+      bins,
+      grid,
+      domain.position,
+      cell_scan_,
+      cell_count_,
+      cell_sum_,
+      cell_contents_,
+      nullptr,
+      domain.stream);
+  }
   const int block_size = 128;
   const int grid_size = (domain.num_owned - 1) / block_size + 1;
   find_force<<<grid_size, block_size, 0, domain.stream>>>(
     grid,
     domain.position_stride,
     domain.num_owned,
+    ids,
+    candidates.NN,
+    candidates.NL,
+    candidates.stride,
     bins[0],
     bins[1],
     bins[2],
@@ -927,7 +995,7 @@ void Molecular::Workspace::compute_pairs(const Force_Domain& domain, double rc, 
     lj_weights_.data(),
     charges_.data(),
     coulomb_weights_.data(),
-    alpha,
+    model.alpha_,
     domain.position,
     domain.potential,
     domain.force,

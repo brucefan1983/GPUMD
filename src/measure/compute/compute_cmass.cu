@@ -78,7 +78,7 @@ ComputeCmass::ComputeCmass(
       PRINT_INPUT_ERROR("compute_cmass group must contain at least one atom.\n");
     }
   }
-  atom.enable_unwrapped_position();
+  request_unwrapped_position(atom, sample_interval_);
 }
 
 void ComputeCmass::pre_run(
@@ -89,7 +89,7 @@ void ComputeCmass::pre_run(
     PRINT_INPUT_ERROR(
       "compute_cmass supports classical MD only. PIMD, RPMD, and TRPMD are unsupported.\n");
   }
-  sums_.resize(4);
+  sums_.resize(local_count());
   file_ = my_fopen("cmass.out", "a");
   fprintf(file_, "# compute_cmass %d", sample_interval_);
   if (grouping_method_ >= 0) {
@@ -102,6 +102,12 @@ void ComputeCmass::sample(
   const Atom& atom, const std::vector<Group>& groups, GPU_Vector<double>& sums, gpuStream_t stream)
 {
   const auto selected = select_group(atom.number_of_atoms, groups, grouping_method_, group_id_);
+  if (!sums.size())
+    sums.resize(4);
+  if (!selected.count) {
+    sums.fill_async(0.0, stream);
+    return;
+  }
   sum_mass_and_moments<<<4, block_size, 0, stream>>>(
     atom.number_of_atoms,
     selected.count,
@@ -123,10 +129,12 @@ void ComputeCmass::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-
-  sample(atom, groups, sums_, nullptr);
-  double sums[4];
-  sums_.copy_to_host(sums);
+  double sums[4] = {};
+  for (auto local_atoms : get_local_atoms(atom))
+    if (local_atoms.atom.number_of_atoms)
+      sample(
+        local_atoms.atom, local_atoms.groups(groups), sums_[local_atoms.index], local_atoms.stream);
+  get_local_atoms(atom).reduce_sum(sums_.data(), sums, 4);
   fprintf(
     file_,
     "%20.10e%20.10e%20.10e%20.10e\n",

@@ -37,6 +37,7 @@ MC::MC(
   Atom& atom,
   const std::string& potential_file_name)
 {
+  apply_every_step(0, Update::BeforeForce);
   action_name = "mc";
   parse_mc(tokens, group, atom, potential_file_name);
 }

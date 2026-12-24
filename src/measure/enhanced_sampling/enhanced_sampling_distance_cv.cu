@@ -120,11 +120,12 @@ EnhancedSamplingDistanceCV::EnhancedSamplingDistanceCV(
     atom_i_(atom_i),
     atom_j_(atom_j),
     use_pbc_(use_pbc),
-    number_of_atoms_(0)
+    index_i_(atom_i),
+    index_j_(atom_j)
 {
 }
 
-void EnhancedSamplingDistanceCV::prepare(const int number_of_atoms)
+void EnhancedSamplingDistanceCV::prepare(const int number_of_atoms, std::vector<int>* ids)
 {
   if (number_of_atoms <= 0) {
     PRINT_INPUT_ERROR("The number of atoms should be positive.\n");
@@ -136,7 +137,14 @@ void EnhancedSamplingDistanceCV::prepare(const int number_of_atoms)
     PRINT_INPUT_ERROR("The two atoms in a distance CV should be different.\n");
   }
 
-  number_of_atoms_ = number_of_atoms;
+  index_i_ = atom_i_;
+  index_j_ = atom_j_;
+  if (ids) {
+    index_i_ = ids->size();
+    ids->push_back(atom_i_);
+    index_j_ = ids->size();
+    ids->push_back(atom_j_);
+  }
   distance_data_.resize(4);
   invalid_distance_.resize(1, 0);
 }
@@ -145,9 +153,9 @@ void EnhancedSamplingDistanceCV::compute(
   const Box& box, const GPU_Vector<double>& position_per_atom, double* g_value)
 {
   gpu_enhanced_sampling_compute_distance<<<1, 1>>>(
-    number_of_atoms_,
-    atom_i_,
-    atom_j_,
+    position_per_atom.size() / 3,
+    index_i_,
+    index_j_,
     use_pbc_,
     box,
     position_per_atom.data(),
@@ -164,9 +172,9 @@ void EnhancedSamplingDistanceCV::add_force_virial(
   double* g_bias_virial)
 {
   gpu_enhanced_sampling_add_distance_force_virial<<<1, 1>>>(
-    number_of_atoms_,
-    atom_i_,
-    atom_j_,
+    force_per_atom.size() / 3,
+    index_i_,
+    index_j_,
     g_derivative,
     distance_data_.data(),
     force_per_atom.data(),

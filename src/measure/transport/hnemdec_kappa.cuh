@@ -15,6 +15,7 @@
 
 #pragma once
 #include "measure/action.cuh"
+#include "transport_buffer.cuh"
 #include "utilities/gpu_vector.cuh"
 
 class HNEMDEC : public Action
@@ -33,11 +34,8 @@ public:
   int number_of_types = 0;
   int NUM_OF_DIFFUSION_COMPONENTS = 0;
   std::vector<double> cpu_mass_type; // atom types' mass
-  GPU_Vector<double> mass_type;
+  TransportBuffer mass_type;
   double FACTOR = 0.0;
-
-  GPU_Vector<double> heat_all;
-  GPU_Vector<double> diffusion_all;
 
   void pre_run(
     const int number_of_steps,
@@ -79,7 +77,9 @@ public:
   void parse(const std::vector<std::string>& tokens);
 
 private:
-  GPU_Vector<double> coefficient_;
-  GPU_Vector<double> tensor_per_atom_;
-  GPU_Vector<double> tensor_sum_;
+  TransportBuffer currents_;
+  std::vector<double> onsager_;
+  TransportBuffer coefficient_;
+  std::vector<GPU_Vector<double>> tensor_per_atom_;
+  TransportBuffer tensor_sum_;
 };

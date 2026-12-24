@@ -30,6 +30,9 @@ class Integrate
 private:
   void set_target_temperature(int step, int number_of_steps);
   std::unique_ptr<Ensemble> ensemble_;
+  bool thermo_after_step_ = false;
+  bool sample_on_host_ = false;
+  double host_thermo_[8];
 
   EnsembleType type_ = EnsembleType::UNKNOWN;
   int fixed_group_ = -1; // ID of the group in which the atoms will be fixed
@@ -54,6 +57,7 @@ private:
 
 public:
   bool has_ensemble() const;
+  double neighbor_cutoff() const { return ensemble_->neighbor_cutoff(); }
   EnsembleType get_type() const;
   int get_fixed_group() const;
   int get_move_group() const;
@@ -73,6 +77,7 @@ public:
   int get_number_of_beads() const;
   const double* get_energy_transferred() const;
   const std::vector<double>& get_energy_transferred_n() const;
+  const double* read_thermo(GPU_Vector<double>& thermo, int count = 8, int offset = 0);
   void find_thermo(
     const double volume,
     const std::vector<Group>& group,
@@ -84,6 +89,7 @@ public:
   void
   set_deform(int deform_x, int deform_y, int deform_z, int deform_xy, int deform_xz, int deform_yz);
 
+  void prepare_thermo();
   void initialize(double time_step, Atom& atom, Box& box, const std::vector<Group>& group);
 
   void finalize(const Atom& atom, const Box& box);
@@ -105,7 +111,9 @@ public:
     Box& box,
     Atom& atom,
     GPU_Vector<double>& thermo,
-    Force& force);
+    Force& force,
+    bool sample_thermo = true,
+    bool read_atoms = true);
 
   void parse_ensemble(
     const std::vector<std::string>& tokens,

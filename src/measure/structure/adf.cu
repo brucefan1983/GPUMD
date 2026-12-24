@@ -39,7 +39,9 @@ namespace
 {
 
 static __global__ void gpu_find_adf_global(
-  const int N,
+  const size_t stride,
+  const int num_centers,
+  const int* centers,
   const Box box,
   const int* __restrict__ NN,
   const int* __restrict__ NL,
@@ -51,21 +53,22 @@ static __global__ void gpu_find_adf_global(
   double rc_min,
   double rc_max)
 {
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  const int row = blockIdx.x * blockDim.x + threadIdx.x;
   const double My_PI = 3.14159265358979323846;
   const double rc_min_sq = rc_min * rc_min;
   const double rc_max_sq = rc_max * rc_max;
   const double delta_theta = 180.0 / adf_bins;
   const double delta_theta_inv = 1.0 / delta_theta;
 
-  if (i < N) {
+  if (row < num_centers) {
+    const int i = centers ? centers[row] : row;
     const double x1 = x[i];
     const double y1 = y[i];
     const double z1 = z[i];
     const int i_neigh = NN[i];
 
     for (int jj = 0; jj < i_neigh; jj++) {
-      const int j = NL[i + jj * N];
+      const int j = NL[i + jj * stride];
       double xij = x[j] - x1;
       double yij = y[j] - y1;
       double zij = z[j] - z1;
@@ -74,7 +77,7 @@ static __global__ void gpu_find_adf_global(
 
       if (dij_sq > 0.0 && dij_sq >= rc_min_sq && dij_sq < rc_max_sq) {
         for (int kk = jj + 1; kk < i_neigh; kk++) {
-          const int k = NL[i + kk * N];
+          const int k = NL[i + kk * stride];
           double xik = x[k] - x1;
           double yik = y[k] - y1;
           double zik = z[k] - z1;
@@ -97,7 +100,9 @@ static __global__ void gpu_find_adf_global(
 }
 
 static __global__ void gpu_find_adf_local(
-  const int N,
+  const size_t stride,
+  const int num_centers,
+  const int* centers,
   const Box box,
   const int* __restrict__ NN,
   const int* __restrict__ NL,
@@ -116,12 +121,13 @@ static __global__ void gpu_find_adf_local(
   const double* rc_min_k,
   const double* rc_max_k)
 {
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  const int row = blockIdx.x * blockDim.x + threadIdx.x;
   const double My_PI = 3.14159265358979323846;
   const double delta_theta = 180.0 / adf_bins;
   const double delta_theta_inv = 1.0 / delta_theta;
 
-  if (i < N) {
+  if (row < num_centers) {
+    const int i = centers ? centers[row] : row;
     const double x1 = x[i];
     const double y1 = y[i];
     const double z1 = z[i];
@@ -133,7 +139,7 @@ static __global__ void gpu_find_adf_local(
         const bool same_jk_selection =
           same_jk_type && rc_min_j[m] == rc_min_k[m] && rc_max_j[m] == rc_max_k[m];
         for (int jj = 0; jj < i_neigh; jj++) {
-          const int j = NL[i + jj * N];
+          const int j = NL[i + jj * stride];
           const int j_type = type[j];
           if (j_type == jtype[m]) {
             double xij = x[j] - x1;
@@ -147,7 +153,7 @@ static __global__ void gpu_find_adf_local(
               dij_sq < rc_max_j[m] * rc_max_j[m]) {
               const int kk_start = same_jk_selection ? (jj + 1) : 0;
               for (int kk = kk_start; kk < i_neigh; kk++) {
-                const int k = NL[i + kk * N];
+                const int k = NL[i + kk * stride];
                 const int k_type = type[k];
                 if (k != j && k_type == ktype[m]) {
                   double xik = x[k] - x1;
@@ -195,49 +201,114 @@ ADF::ADF(const std::vector<std::string>& tokens, Box& box, const int number_of_t
 void ADF::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
-  sample_every(num_interval_);
+  sample_structure(num_interval_, rc_max_);
   if (!compute_) {
     return;
   }
   num_atoms_ = atom.number_of_atoms;
-  if (global_) {
-    adf_.resize(adf_bins_, 0);
-    adf_gpu_.resize(adf_bins_, 0);
-  } else {
-    adf_.resize(adf_bins_ * num_triples_, 0);
-    adf_gpu_.resize(adf_bins_ * num_triples_, 0);
-    itype_gpu_.resize(num_triples_);
-    itype_gpu_.copy_from_host(itype_cpu_.data());
-    jtype_gpu_.resize(num_triples_);
-    jtype_gpu_.copy_from_host(jtype_cpu_.data());
-    ktype_gpu_.resize(num_triples_);
-    ktype_gpu_.copy_from_host(ktype_cpu_.data());
-    rc_min_j_gpu_.resize(num_triples_);
-    rc_min_j_gpu_.copy_from_host(rc_min_j_cpu_.data());
-    rc_max_j_gpu_.resize(num_triples_);
-    rc_max_j_gpu_.copy_from_host(rc_max_j_cpu_.data());
-    rc_min_k_gpu_.resize(num_triples_);
-    rc_min_k_gpu_.copy_from_host(rc_min_k_cpu_.data());
-    rc_max_k_gpu_.resize(num_triples_);
-    rc_max_k_gpu_.copy_from_host(rc_max_k_cpu_.data());
+  normalization_.resize(global_ ? 1 : num_triples_);
+  adf_.assign(normalization_.size() * adf_bins_, 0);
+  work_.resize(local_count());
+  if (!distributed()) {
+    initialize_buffers(work_[0]);
+    sample_->prepare_cells(num_atoms_);
   }
-
   angle_.resize(adf_bins_);
-  double delta_theta = 180.0 / adf_bins_;
-  std::vector<double> r(adf_bins_ + 1);
-  for (int i = 0; i < adf_bins_ + 1; i++) {
-    r[i] = i * delta_theta;
+  const double delta_theta = 180.0 / adf_bins_;
+  for (int i = 0; i < adf_bins_; ++i) {
+    angle_[i] = ((i + 1) * delta_theta + i * delta_theta) / 2;
   }
-  for (int i = 1; i < adf_bins_ + 1; i++) {
-    angle_[i - 1] = (r[i] + r[i - 1]) / 2;
-  }
-
-  sample_->prepare_cells(num_atoms_);
-  NN_.resize(num_atoms_);
-  NL_.resize(num_atoms_ * 200); // 200 is the maximum number of neighbors with bond
 
   fid_ = fopen("adf.out", "a");
 };
+
+void ADF::initialize_buffers(Workspace& work)
+{
+  if (!work.histogram.size()) {
+    work.histogram.resize(adf_.size());
+    if (!global_) {
+      work.itype.resize(num_triples_);
+      work.itype.copy_from_host(itype_cpu_.data());
+      work.jtype.resize(num_triples_);
+      work.jtype.copy_from_host(jtype_cpu_.data());
+      work.ktype.resize(num_triples_);
+      work.ktype.copy_from_host(ktype_cpu_.data());
+      work.rc_min_j.resize(num_triples_);
+      work.rc_min_j.copy_from_host(rc_min_j_cpu_.data());
+      work.rc_max_j.resize(num_triples_);
+      work.rc_max_j.copy_from_host(rc_max_j_cpu_.data());
+      work.rc_min_k.resize(num_triples_);
+      work.rc_min_k.copy_from_host(rc_min_k_cpu_.data());
+      work.rc_max_k.resize(num_triples_);
+      work.rc_max_k.copy_from_host(rc_max_k_cpu_.data());
+    }
+  }
+  work.histogram.fill(0);
+}
+
+void ADF::accumulate(
+  Workspace& work,
+  Box& box,
+  Structure_Cells& cells,
+  const GPU_Vector<double>& position,
+  const GPU_Vector<int>& type,
+  int num_centers,
+  const int* centers)
+{
+  const int n = type.size();
+  const int BLOCK_SIZE = 64;
+  int grid_size = (num_centers - 1) / BLOCK_SIZE + 1;
+  auto list = cells.candidates;
+  if (!list.NN) {
+    if (work.NN.size() != size_t(n)) {
+      work.NN.resize_reuse(n);
+      work.NL.resize_reuse(size_t(n) * 200);
+    }
+    cells.neighbors(n, rc_max_, box, position, work.NN, work.NL);
+    list = {n, size_t(n), work.NN.data(), work.NL.data(), work.NL.size() / n};
+  }
+
+  if (global_) {
+    gpu_find_adf_global<<<grid_size, BLOCK_SIZE>>>(
+      list.stride,
+      num_centers,
+      centers,
+      box,
+      list.NN,
+      list.NL,
+      position.data(),
+      position.data() + n,
+      position.data() + 2 * n,
+      work.histogram.data(),
+      adf_bins_,
+      rc_min_,
+      rc_max_);
+    GPU_CHECK_KERNEL
+  } else {
+    gpu_find_adf_local<<<grid_size, BLOCK_SIZE>>>(
+      list.stride,
+      num_centers,
+      centers,
+      box,
+      list.NN,
+      list.NL,
+      position.data(),
+      position.data() + n,
+      position.data() + 2 * n,
+      work.histogram.data(),
+      num_triples_,
+      adf_bins_,
+      type.data(),
+      work.itype.data(),
+      work.jtype.data(),
+      work.ktype.data(),
+      work.rc_min_j.data(),
+      work.rc_max_j.data(),
+      work.rc_min_k.data(),
+      work.rc_max_k.data());
+    GPU_CHECK_KERNEL
+  }
+}
 
 void ADF::end_of_step(
   const int,
@@ -260,56 +331,14 @@ void ADF::end_of_step(
                       "Please increase the box size or reduce the ADF cutoff.");
   }
 
-  const int BLOCK_SIZE = 64;
-  int grid_size = (num_atoms_ - 1) / BLOCK_SIZE + 1;
-  sample_->cells().neighbors(
-    num_atoms_,
-    rc_max_,
-    box,
-    atom.position_per_atom,
-
-    NN_,
-    NL_);
-
-  if (global_) {
-    gpu_find_adf_global<<<grid_size, BLOCK_SIZE>>>(
-      num_atoms_,
-      box,
-      NN_.data(),
-      NL_.data(),
-      atom.position_per_atom.data(),
-      atom.position_per_atom.data() + num_atoms_,
-      atom.position_per_atom.data() + 2 * num_atoms_,
-      adf_gpu_.data(),
-      adf_bins_,
-      rc_min_,
-      rc_max_);
-    GPU_CHECK_KERNEL
-  } else {
-    gpu_find_adf_local<<<grid_size, BLOCK_SIZE>>>(
-      num_atoms_,
-      box,
-      NN_.data(),
-      NL_.data(),
-      atom.position_per_atom.data(),
-      atom.position_per_atom.data() + num_atoms_,
-      atom.position_per_atom.data() + 2 * num_atoms_,
-      adf_gpu_.data(),
-      num_triples_,
-      adf_bins_,
-      atom.type.data(),
-      itype_gpu_.data(),
-      jtype_gpu_.data(),
-      ktype_gpu_.data(),
-      rc_min_j_gpu_.data(),
-      rc_max_j_gpu_.data(),
-      rc_min_k_gpu_.data(),
-      rc_max_k_gpu_.data());
-    GPU_CHECK_KERNEL
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
+      continue;
+    auto data = sample_->structure_data(atom, box, local_atoms.index, Structure_Data::Histogram);
+    auto& work = work_[local_atoms.index];
+    accumulate(work, box, data.cells, data.position, data.type, data.count, data.centers);
+    data.collect(work.histogram, adf_, partial_);
   }
-
-  adf_gpu_.copy_to_host(adf_.data());
-  CHECK(gpuDeviceSynchronize()); // needed for pre-Pascal GPU
 
   const double delta = 180.0 / adf_bins_;
   fprintf(fid_, "#angles ");
@@ -322,28 +351,17 @@ void ADF::end_of_step(
     fprintf(fid_, "step = %d\n", step);
   }
 
-  for (int i = 0; i < adf_bins_; i++) {
+  for (size_t m = 0; m < normalization_.size(); ++m) {
+    const auto start = adf_.begin() + m * adf_bins_;
+    const auto total = std::accumulate(start, start + adf_bins_, 0ULL);
+    normalization_[m] = total ? total * delta : delta;
+  }
+  for (int i = 0; i < adf_bins_; ++i) {
     fprintf(fid_, "%g ", angle_[i]);
-    if (global_) {
-      const unsigned long long total = std::accumulate(adf_.begin(), adf_.end(), 0ULL);
-      if (total > 0) {
-        fprintf(fid_, "%g\n", adf_[i] / (total * delta * 1.0));
-      } else {
-        fprintf(fid_, "%g\n", adf_[i] / (delta * 1.0));
-      }
-    } else {
-      auto start = adf_.begin();
-      for (int m = 0; m < num_triples_; m++) {
-        const unsigned long long total = std::accumulate(start, start + adf_bins_, 0ULL);
-        if (total > 0) {
-          fprintf(fid_, "%g ", adf_[adf_bins_ * m + i] / (total * delta * 1.0));
-        } else {
-          fprintf(fid_, "%g ", adf_[adf_bins_ * m + i] / (delta * 1.0));
-        }
-        start += adf_bins_;
-      }
-      fprintf(fid_, "\n");
+    for (size_t m = 0; m < normalization_.size(); ++m) {
+      fprintf(fid_, global_ ? "%g" : "%g ", adf_[m * adf_bins_ + i] / normalization_[m]);
     }
+    fprintf(fid_, "\n");
   }
 
   fflush(fid_);

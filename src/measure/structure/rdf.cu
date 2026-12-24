@@ -60,88 +60,49 @@ find_rdf_bin(const double distance_square, const double bin_width, const int num
 
 __global__ void gpu_find_rdf_ON1(
   const int N,
+  const int num_centers,
+  const int* centers,
   const RDF::RDF_Para para,
   const Box box,
-  const int* __restrict__ cell_counts,
-  const int* __restrict__ cell_count_sum,
-  const int* __restrict__ cell_contents,
-  const int nx,
-  const int ny,
-  const int nz,
-  const double rc_inv,
+  Pair_Search pairs,
   const double* __restrict__ x,
   const double* __restrict__ y,
   const double* __restrict__ z,
   const int* __restrict__ type,
   double* rdf_)
 {
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  const int i1 = blockIdx.x * blockDim.x + threadIdx.x;
   double rdf_PI = 3.14159265358979323846;
-  if (n1 < N) {
+  if (i1 < num_centers) {
+    const int n1 = centers ? centers[i1] : i1;
     const double x1 = x[n1];
     const double y1 = y[n1];
     const double z1 = z[n1];
-    int cell_id;
-    int cell_id_x;
-    int cell_id_y;
-    int cell_id_z;
-    find_cell_id(box, x1, y1, z1, rc_inv, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
-
-    int z_begin, z_end;
-    int y_begin, y_end;
-    int x_begin, x_end;
-    get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
-    get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
-    get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
-
-    for (int k = z_begin; k < z_end; ++k) {
-      for (int j = y_begin; j < y_end; ++j) {
-        for (int i = x_begin; i < x_end; ++i) {
-          int neighbor_cell = cell_id + k * nx * ny + j * nx + i;
-          if (cell_id_x + i < 0)
-            neighbor_cell += nx;
-          if (cell_id_x + i >= nx)
-            neighbor_cell -= nx;
-          if (cell_id_y + j < 0)
-            neighbor_cell += ny * nx;
-          if (cell_id_y + j >= ny)
-            neighbor_cell -= ny * nx;
-          if (cell_id_z + k < 0)
-            neighbor_cell += nz * ny * nx;
-          if (cell_id_z + k >= nz)
-            neighbor_cell -= nz * ny * nx;
-
-          const int num_atoms_neighbor_cell = cell_counts[neighbor_cell];
-          const int num_atoms_previous_cells = cell_count_sum[neighbor_cell];
-
-          for (int m = 0; m < num_atoms_neighbor_cell; ++m) {
-            const int n2 = cell_contents[num_atoms_previous_cells + m];
-            if (n1 != n2) {
-              double x12 = x[n2] - x1;
-              double y12 = y[n2] - y1;
-              double z12 = z[n2] - z1;
-              apply_mic(box, x12, y12, z12);
-              const double d2 = x12 * x12 + y12 * y12 + z12 * z12;
-              if (!(d2 > 0.0 && d2 <= para.rc_square)) {
-                continue;
+    Pair_Row row(pairs, box, x1, y1, z1);
+    for (int n2 = row.next(pairs, n1); n2 >= 0; n2 = row.next(pairs, n1)) {
+      if (n1 != n2) {
+        double x12 = x[n2] - x1;
+        double y12 = y[n2] - y1;
+        double z12 = z[n2] - z1;
+        apply_mic(box, x12, y12, z12);
+        const double d2 = x12 * x12 + y12 * y12 + z12 * z12;
+        if (!(d2 > 0.0 && d2 <= para.rc_square)) {
+          continue;
+        }
+        const int w = find_rdf_bin(d2, para.dr, para.num_bins);
+        if (w >= 0) {
+          const double r_mid_square = ((w + 0.5) * para.dr) * ((w + 0.5) * para.dr);
+          const double dV = r_mid_square * 4 * rdf_PI * para.dr;
+          atomicAdd(&rdf_[w * para.num_RDFs + 0], 1 / (N * para.density_global * dV));
+          int count = 1;
+          for (int a = 0; a < para.num_types; ++a) {
+            for (int b = a; b < para.num_types; ++b) {
+              if (type[n1] == para.type_index[a] && type[n2] == para.type_index[b]) {
+                atomicAdd(
+                  &rdf_[w * para.num_RDFs + count],
+                  1 / (para.num_atoms[a] * para.density_type[b] * dV));
               }
-              const int w = find_rdf_bin(d2, para.dr, para.num_bins);
-              if (w >= 0) {
-                const double r_mid_square = ((w + 0.5) * para.dr) * ((w + 0.5) * para.dr);
-                const double dV = r_mid_square * 4 * rdf_PI * para.dr;
-                atomicAdd(&rdf_[w * para.num_RDFs + 0], 1 / (N * para.density_global * dV));
-                int count = 1;
-                for (int a = 0; a < para.num_types; ++a) {
-                  for (int b = a; b < para.num_types; ++b) {
-                    if (type[n1] == para.type_index[a] && type[n2] == para.type_index[b]) {
-                      atomicAdd(
-                        &rdf_[w * para.num_RDFs + count],
-                        1 / (para.num_atoms[a] * para.density_type[b] * dV));
-                    }
-                    ++count;
-                  }
-                }
-              }
+              ++count;
             }
           }
         }
@@ -155,9 +116,11 @@ void RDF::find_rdf(
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
-  Structure_Cells& workspace,
-  GPU_Vector<double>& histogram,
-  gpuStream_t stream)
+  Structure_Cells& cells,
+  int num_centers,
+  const int* centers,
+  int total,
+  GPU_Vector<double>& histogram)
 {
   if (box.is_small_box(rdf_para_.rc)) {
     PRINT_INPUT_ERROR("The box has a thickness <= 2 RDF radial cutoffs in a periodic direction.\n"
@@ -165,23 +128,15 @@ void RDF::find_rdf(
   }
 
   const int N = type.size();
-  const double rc_cell_list = 0.5 * rdf_para_.rc;
-  const double rc_inv_cell_list = 2.0 / rdf_para_.rc;
-  int num_bins[3];
-  box.get_num_bins(rc_cell_list, num_bins);
-  workspace.build(N, rc_cell_list, num_bins, box, position, stream);
+  const auto pairs = cells.pairs(rdf_para_.rc, box, position);
 
-  gpu_find_rdf_ON1<<<(N - 1) / 256 + 1, 256, 0, stream>>>(
-    N,
+  gpu_find_rdf_ON1<<<(num_centers - 1) / 256 + 1, 256>>>(
+    total,
+    num_centers,
+    centers,
     rdf_para_,
     box,
-    workspace.counts.data(),
-    workspace.offsets.data(),
-    workspace.contents.data(),
-    num_bins[0],
-    num_bins[1],
-    num_bins[2],
-    rc_inv_cell_list,
+    pairs,
     position.data(),
     position.data() + N,
     position.data() + N * 2,
@@ -199,11 +154,15 @@ void RDF::pre_run(
   Box&,
   Force&)
 {
-  sample_every(sampling_interval_);
+  sample_structure(sampling_interval_, rdf_para_.rc);
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("RDF sampling interval should not exceed the number of MD steps.\n");
   }
 
+  if (distributed()) {
+    counts_.assign(rdf_para_.num_RDFs * rdf_para_.num_bins, 0.0);
+    return;
+  }
   rdf_g_.resize(rdf_para_.num_RDFs * rdf_para_.num_bins, 0);
   sample_->prepare_cells(atom.number_of_atoms);
 }
@@ -219,25 +178,36 @@ void RDF::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-
   rdf_para_.volume = box.get_volume();
   rdf_para_.density_global = atom.number_of_atoms / rdf_para_.volume;
   for (int t = 0; t < rdf_para_.num_types; ++t) {
     rdf_para_.density_type[t] = rdf_para_.num_atoms[t] / rdf_para_.volume;
   }
-  find_rdf(
-    box,
-    atom.type,
-    is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom,
-    sample_->cells(),
-    rdf_g_,
-    nullptr);
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
+      continue;
+    auto data = sample_->structure_data(
+      atom, box, local_atoms.index, Structure_Data::Histogram, is_pimd(integrate.get_type()));
+    auto& histogram = data.histogram(rdf_g_, counts_.size());
+    find_rdf(
+      box,
+      data.type,
+      data.position,
+      data.cells,
+      data.count,
+      data.centers,
+      atom.number_of_atoms,
+      histogram);
+    data.collect(histogram, counts_);
+  }
 }
 
 void RDF::post_run(const int number_of_steps, const double, Integrate&, Atom& atom, Box&)
 {
-  std::vector<double> rdf_(rdf_para_.num_RDFs * rdf_para_.num_bins, 0);
-  rdf_g_.copy_to_host(rdf_.data());
+  if (rdf_g_.size()) {
+    counts_.resize(rdf_g_.size());
+    rdf_g_.copy_to_host(counts_.data());
+  }
 
   FILE* fid = fopen("rdf.out", "a");
 
@@ -256,11 +226,11 @@ void RDF::post_run(const int number_of_steps, const double, Integrate&, Atom& at
   const int num_repeats = number_of_steps / sampling_interval_;
   for (int bin = 0; bin < rdf_para_.num_bins; bin++) {
     fprintf(fid, "%.5f", bin * rdf_para_.dr + rdf_para_.dr / 2);
-    fprintf(fid, " %.5f", rdf_[bin * rdf_para_.num_RDFs + 0] / num_repeats);
+    fprintf(fid, " %.5f", counts_[bin * rdf_para_.num_RDFs + 0] / num_repeats);
     int count = 1;
     for (int a = 0; a < rdf_para_.num_types; a++) {
       for (int b = a; b < rdf_para_.num_types; b++) {
-        fprintf(fid, " %.5f", rdf_[bin * rdf_para_.num_RDFs + count++] / num_repeats);
+        fprintf(fid, " %.5f", counts_[bin * rdf_para_.num_RDFs + count++] / num_repeats);
       }
     }
     fprintf(fid, "\n");

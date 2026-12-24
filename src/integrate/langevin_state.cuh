@@ -14,31 +14,38 @@
 */
 
 #pragma once
-#include "utilities/gpu_vector.cuh"
+#include "model/atom_state.cuh"
+#include "utilities/gpu_macro.cuh"
 #ifdef USE_HIP
 #include <hiprand/hiprand_kernel.h>
 #else
 #include <curand_kernel.h>
 #endif
 
-class Atom;
-class Group;
-
 struct Langevin_Region {
   double bounds[6];
 };
 
-class Langevin_State
+class Langevin_State : public Atom_State<gpurandState>
 {
 public:
   void initialize(int n, int seed);
-  void initialize_group(const Group& group, int label);
+  void initialize(Local_Atom_Range atoms, int seed) { initialize(atoms.number_of_atoms(), seed); }
+  void
+  initialize_group(Local_Atom_Range atoms, const Group& group, int label, int grouping_method = 0);
+  void remove_momentum(Local_Atom_Range atoms);
   void apply(Atom& atom, double c1, double c2);
-  void apply_group(Atom& atom, const Group& group, int label, double c1, double c2);
-  static void measure_groups(const Atom& atom, const Group& group, double* ke);
-  static void remove_momentum(Atom& atom);
-  gpurandState* data() { return states_.data(); }
+  void apply_group(
+    Atom& atom,
+    const Group& group,
+    int label,
+    double c1,
+    double c2,
+    int p = 0,
+    gpuStream_t stream = nullptr);
+  GPU_Vector<double>& workspace(int p, int size);
+  const GPU_Vector<double>* workspaces() const { return workspace_.data(); }
 
 private:
-  GPU_Vector<gpurandState> states_;
+  std::vector<GPU_Vector<double>> workspace_;
 };

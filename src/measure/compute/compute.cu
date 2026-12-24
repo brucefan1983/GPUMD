@@ -34,7 +34,7 @@ Major contributors:
 #define DIM 3
 
 void Compute::pre_run(
-  const int, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
+  const int, const double, Integrate&, std::vector<Group>& group, Atom&, Box&, Force&)
 {
   sample_every(sample_interval);
   number_of_scalars_ = compute_temperature + compute_potential + 9 * compute_virial +
@@ -43,13 +43,9 @@ void Compute::pre_run(
     return;
 
   const int columns = group[grouping_method].number * number_of_scalars_;
-  cpu_group_sum_.resize(columns);
   cpu_group_sum_ave_.resize(columns, 0.0);
-  work_.sum.resize(columns);
-  if (compute_jp || compute_jk || compute_momentum)
-    work_.values.resize(3 * atom.number_of_atoms);
-  else if (compute_temperature)
-    work_.values.resize(atom.number_of_atoms);
+  sums_.resize(local_count());
+  work_.resize(local_count());
 
   fid_ = my_fopen("compute.out", "a");
 }
@@ -194,15 +190,27 @@ static __global__ void find_group_sum(
   }
 }
 
-void Compute::sample(const Atom& atom, const Group& group, Workspace& work, gpuStream_t stream)
+void Compute::sample(
+  const Atom& atom,
+  const Group& group,
+  GPU_Vector<double>& work,
+  GPU_Vector<double>& sums,
+  gpuStream_t stream)
 {
   const int Ng = group.number;
   const int N = atom.number_of_atoms;
   const int* size = group.size.data();
   const int* offset_in_group = group.size_sum.data();
   const int* contents = group.contents.data();
-  double* values = work.values.data();
-  double* sum = work.sum.data();
+  if (!sums.size())
+    sums.resize(cpu_group_sum_ave_.size());
+  size_t count = compute_temperature ? N : 0;
+  if (compute_jp || compute_jk || compute_momentum)
+    count = 3 * size_t(N);
+  if (work.size() < count)
+    work.resize(count);
+  double* values = work.data();
+  double* sum = sums.data();
   if (compute_temperature) {
     find_per_atom_temperature<<<(N - 1) / 256 + 1, 256, 0, stream>>>(
       N,
@@ -311,10 +319,15 @@ void Compute::end_of_step(
     return;
 
   const Group& selected = group[grouping_method];
-  sample(atom, selected, work_, nullptr);
-  work_.sum.copy_to_host(cpu_group_sum_.data());
-  for (size_t n = 0; n < cpu_group_sum_.size(); ++n)
-    cpu_group_sum_ave_[n] += cpu_group_sum_[n];
+  for (auto local_atoms : get_local_atoms(atom))
+    if (local_atoms.atom.number_of_atoms)
+      sample(
+        local_atoms.atom,
+        local_atoms.group(group, grouping_method),
+        work_[local_atoms.index],
+        sums_[local_atoms.index],
+        local_atoms.stream);
+  accumulate_locals(sums_, cpu_group_sum_ave_.data(), selected.number * number_of_scalars_);
 
   if (((step + 1) / sample_interval) % output_interval == 0) {
     if (integrate.get_type() == EnsembleType::HEAT_HYBRID) {

@@ -225,10 +225,20 @@ void XYZ_Output::write_frame(FILE* file, int threads)
   written_ = write_blocks(file, threads, false) && !fflush(file) && !ferror(file);
 }
 
+static std::thread* pending_writer = nullptr;
+
+static void finish_xyz()
+{
+  if (pending_writer && pending_writer->joinable())
+    pending_writer->join();
+}
+
 void XYZ_Output::wait()
 {
-  if (writer_.joinable())
+  if (writer_.joinable()) {
     writer_.join();
+    pending_writer = nullptr;
+  }
   if (!written_) {
     fprintf(stderr, "Failed to write XYZ data.\n");
     exit(1);
@@ -243,8 +253,14 @@ void XYZ_Output::submit(FILE* file)
     write(file);
     return;
   }
+  static const bool registered = std::atexit(finish_xyz) == 0;
+  if (!registered || pending_writer) {
+    write(file);
+    return;
+  }
   try {
     writer_ = std::thread(&XYZ_Output::write_frame, this, file, threads);
+    pending_writer = &writer_;
   } catch (const std::exception&) {
     write(file);
   }

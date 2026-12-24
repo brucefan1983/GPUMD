@@ -25,6 +25,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "compute_react_count.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "utilities/error.cuh"
@@ -1056,7 +1057,6 @@ struct ComputeReactCount::State {
   std::map<std::string, int> valence_override_;
   int n_atoms_ = 0;
   std::vector<int> type_host_;
-  std::vector<double> position_host_;
   std::vector<double> xyz_host_;
   std::unique_ptr<Engine> engine_;
 };
@@ -1126,19 +1126,18 @@ void ComputeReactCount::end_of_step(
 
   if (static_cast<int>(state_->type_host_.size()) != state_->n_atoms_) {
     state_->type_host_.resize(state_->n_atoms_);
-    state_->position_host_.resize(static_cast<size_t>(state_->n_atoms_) * 3);
     state_->xyz_host_.resize(static_cast<size_t>(state_->n_atoms_) * 3);
   }
-  atom.type.copy_to_host(state_->type_host_.data());
-  atom.position_per_atom.copy_to_host(state_->position_host_.data());
+  sample_->copy_types(atom, state_->type_host_);
+  const auto& position = sample_->position.get(atom);
   // GPUMD stores positions as x[N], y[N], z[N]; the core uses xyzxyz.
   const size_t n = static_cast<size_t>(state_->n_atoms_);
   for (int i = 0; i < state_->n_atoms_; ++i) {
     const size_t atom_index = static_cast<size_t>(i);
     const size_t xyz = xyz_offset(i);
-    state_->xyz_host_[xyz] = state_->position_host_[atom_index];
-    state_->xyz_host_[xyz + 1] = state_->position_host_[n + atom_index];
-    state_->xyz_host_[xyz + 2] = state_->position_host_[2 * n + atom_index];
+    state_->xyz_host_[xyz] = position[atom_index];
+    state_->xyz_host_[xyz + 1] = position[n + atom_index];
+    state_->xyz_host_[xyz + 2] = position[2 * n + atom_index];
   }
 
   state_->engine_->step(

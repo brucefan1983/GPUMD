@@ -16,6 +16,7 @@
 #pragma once
 #include "measure/action.cuh"
 #include "model/box.cuh"
+#include "model/spatial.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
@@ -62,6 +63,13 @@ public:
   void parse(const std::vector<std::string>& tokens);
 
 private:
+  struct Workspace {
+    GPU_Vector<int> llist, NN, NL;
+    GPU_Vector<double> qlm_r, qlm_i, aqlm_r, aqlm_i, cglist, qnarray, NLD;
+  };
+  std::vector<Workspace> work_;
+  void initialize_buffers(Workspace& work, size_t n);
+  void compute_order(Workspace& work, Box& box, const Structure_Data& data, double* values);
   int num_atoms_;
   FILE* fid_;
   std::string mode_ = "cutoff";
@@ -77,16 +85,4 @@ private:
   std::vector<int> llist_;
   std::vector<double> qnarray_;
   std::vector<double> cglist_;
-
-  GPU_Vector<int> llist_gpu_;
-  GPU_Vector<double> qlm_r_gpu_;
-  GPU_Vector<double> qlm_i_gpu_;
-  GPU_Vector<double> aqlm_r_gpu_;
-  GPU_Vector<double> aqlm_i_gpu_;
-  GPU_Vector<double> cglist_gpu_;
-  GPU_Vector<double> qnarray_gpu_;
-
-  GPU_Vector<int> NN_;
-  GPU_Vector<int> NL_;
-  GPU_Vector<double> NLD_; // Neighbor distance
 };

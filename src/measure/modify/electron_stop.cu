@@ -23,6 +23,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "electron_stop.cuh"
+#include "measure/transport/reduction.cuh"
 #include "model/atom.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -80,81 +81,98 @@ static void __global__ find_stopping_force(
   }
 }
 
-static __global__ void
-reduce_stopping(int num_atoms, const double* values, bool average, double* result)
-{
-  const int tid = threadIdx.x;
-  const int offset = blockIdx.x * num_atoms;
-  __shared__ double partial[1024];
-  double sum = 0.0;
-  for (int i = tid; i < num_atoms; i += blockDim.x) {
-    sum += values[offset + i];
-  }
-  partial[tid] = sum;
-  __syncthreads();
-  for (int k = blockDim.x >> 1; k > 0; k >>= 1) {
-    if (tid < k) {
-      partial[tid] += partial[tid + k];
-    }
-    __syncthreads();
-  }
-  if (tid == 0) {
-    result[blockIdx.x] = average ? static_cast<float>(partial[0] / num_atoms) : partial[0];
-  }
-}
-
 static void __global__ apply_electron_stopping(
-  const int num_atoms, const double* g_stopping_force, double* g_force, const double* g_average)
+  const int num_atoms,
+  const double* g_stopping_force,
+  double* g_force,
+  const int total_atoms,
+  const double* g_sum)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < num_atoms) {
     for (int d = 0; d < 3; ++d) {
-      g_force[d * num_atoms + i] += g_stopping_force[d * num_atoms + i] - g_average[d];
+      g_force[d * num_atoms + i] +=
+        g_stopping_force[d * num_atoms + i] - static_cast<float>(g_sum[d] / total_atoms);
     }
   }
 }
 
-void Electron_Stop::apply_stopping_force(const double time_step, Atom& atom)
+void Electron_Stop::compute_stopping_force(
+  const double time_step, Atom& atom, Workspace& work, gpuStream_t stream)
 {
-  find_stopping_force<<<(atom.number_of_atoms - 1) / 64 + 1, 64>>>(
-    atom.number_of_atoms,
+  const int n = atom.number_of_atoms;
+  if (work.power.size() == 0) {
+    work.power.resize(stopping_power_cpu_.size());
+    work.power.copy_from_host_async(stopping_power_cpu_.data(), stream);
+  }
+  if (work.loss.size() < static_cast<size_t>(n)) {
+    work.force.resize(n * 3);
+    work.loss.resize(n);
+  }
+  find_stopping_force<<<(n - 1) / 64 + 1, 64, 0, stream>>>(
+    n,
     num_points_,
     time_step,
     energy_min_,
     energy_max_,
     1.0 / energy_interval_,
-    stopping_power_gpu_.data(),
+    work.power.data(),
     atom.type.data(),
     atom.mass.data(),
     atom.velocity_per_atom.data(),
-    stopping_force_.data(),
-    stopping_loss_.data());
-
+    work.force.data(),
+    work.loss.data());
   GPU_CHECK_KERNEL
+}
 
-  reduce_stopping<<<3, 1024>>>(
-    atom.number_of_atoms, stopping_force_.data(), true, reduction_.data());
-  GPU_CHECK_KERNEL
-
-  apply_electron_stopping<<<(atom.number_of_atoms - 1) / 64 + 1, 64>>>(
-    atom.number_of_atoms, stopping_force_.data(), atom.force_per_atom.data(), reduction_.data());
-  GPU_CHECK_KERNEL
+void Electron_Stop::apply_stopping_force(const double time_step, Atom& atom)
+{
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int n = local_atoms.atom.number_of_atoms;
+    if (!n)
+      continue;
+    auto& work = work_[local_atoms.index];
+    compute_stopping_force(time_step, local_atoms.atom, work, local_atoms.stream);
+    sum_components(n, 3, work.force.data(), sums_[local_atoms.index].data(), 1, local_atoms.stream);
+  }
+  share_force_sum(sums_);
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int n = local_atoms.atom.number_of_atoms;
+    if (!n)
+      continue;
+    apply_electron_stopping<<<(n - 1) / 64 + 1, 64, 0, local_atoms.stream>>>(
+      n,
+      work_[local_atoms.index].force.data(),
+      local_atoms.atom.force_per_atom.data(),
+      atom.number_of_atoms,
+      sums_[local_atoms.index].data());
+    GPU_CHECK_KERNEL
+  }
 }
 
 void Electron_Stop::accumulate_stopping_loss(Atom& atom)
 {
-  reduce_stopping<<<1, 1024>>>(
-    atom.number_of_atoms, stopping_loss_.data(), false, reduction_.data());
-  GPU_CHECK_KERNEL
-
-  double power_loss_host;
-  reduction_.copy_to_host(&power_loss_host, 1);
-  stopping_power_loss_ += power_loss_host;
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int n = local_atoms.atom.number_of_atoms;
+    if (n)
+      sum_components(
+        n,
+        1,
+        work_[local_atoms.index].loss.data(),
+        sums_[local_atoms.index].data(),
+        1,
+        local_atoms.stream);
+  }
+  accumulate_locals(sums_, &stopping_power_loss_, 1);
 }
 
 void Electron_Stop::setup_force(
   const double time_step, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  work_.resize(local_count());
+  sums_.resize(local_count());
+  for (auto local_atoms : get_local_atoms(atom))
+    sums_[local_atoms.index].resize(3);
   apply_stopping_force(time_step, atom);
 }
 
@@ -178,9 +196,9 @@ void Electron_Stop::end_of_step(
   accumulate_stopping_loss(atom);
 }
 
-Electron_Stop::Electron_Stop(
-  const std::vector<std::string>& tokens, const int num_atoms, const int num_types)
+Electron_Stop::Electron_Stop(const std::vector<std::string>& tokens, const int, const int num_types)
 {
+  apply_every_step(1);
   const int num_param = tokens.size();
   action_name = "electron_stop";
   printf("Apply electron stopping.\n");
@@ -234,12 +252,6 @@ Electron_Stop::Electron_Stop(
         get_double_from_token(line_tokens[t], __FILE__, __LINE__);
     }
   }
-
-  stopping_power_gpu_.resize(num_points_ * num_types);
-  stopping_power_gpu_.copy_from_host(stopping_power_cpu_.data());
-  stopping_force_.resize(num_atoms * 3);
-  stopping_loss_.resize(num_atoms);
-  reduction_.resize(3);
 }
 
 void Electron_Stop::post_run(const int, const double, Integrate&, Atom&, Box&)

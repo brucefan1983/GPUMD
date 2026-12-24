@@ -15,6 +15,7 @@
 
 #pragma once
 #include "measure/action.cuh"
+#include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_vector.cuh"
 
 class Compute_dpdt : public Action
@@ -57,7 +58,8 @@ private:
   struct Workspace {
     GPU_Vector<float> per_atom, total;
   };
-  Workspace work_;
+  std::vector<Workspace> work_;
+  GPU_Pinned_Vector<float> partial_;
   void sample(const Atom& atom, const GPU_Vector<float>& bec, Workspace& work, gpuStream_t stream);
   double p_integral_[3];
   double p_integral_dt_;

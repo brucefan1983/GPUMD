@@ -20,7 +20,9 @@ Major contributors:
   Tobias Hainer: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "ensemble_ti.cuh"
 #include "ensemble_ti_nep.cuh"
+#include "force/force.cuh"
 #include "force/single_potential.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_io/compact_nep.cuh"
@@ -43,30 +45,6 @@ static __global__ void gpu_add_nep2_force(
     fy[i] = (1 - lambda) * fy[i] + lambda * fy_nep2[i];
     fz[i] = (1 - lambda) * fz[i] + lambda * fz_nep2[i];
   }
-}
-
-static __global__ void gpu_get_pe_sum(const int N, double* pe)
-{
-  //<<<1, 1024>>>
-  int tid = threadIdx.x;
-  int batch, n;
-  int number_of_batches = (N - 1) / 1024 + 1;
-  __shared__ double s_data[1024];
-  s_data[tid] = 0.0;
-
-  for (batch = 0; batch < number_of_batches; batch++) {
-    n = tid + batch * 1024;
-    if (n < N)
-      s_data[tid] += pe[n];
-  }
-  __syncthreads();
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset)
-      s_data[tid] += s_data[tid + offset];
-    __syncthreads();
-  }
-  if (tid == 0)
-    pe[0] = s_data[0];
 }
 
 } // namespace
@@ -180,9 +158,9 @@ void Ensemble_TI_Nep::init(
   fprintf(output_file_, "lambda,dlambda,pe,pe_nep2\n");
   int N = atom.number_of_atoms;
 
+  thermo_cpu_.resize(thermo.size());
   local_states_.initialize(N, rand());
 
-  thermo_cpu_.resize(thermo.size());
   potential_nep2_.resize(N);
   force_nep2_.resize(3 * N);
   virial_nep2_.resize(9 * N);
@@ -191,19 +169,8 @@ void Ensemble_TI_Nep::init(
 void Ensemble_TI_Nep::find_thermo(
   const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
-  thermo.copy_to_host(thermo_cpu_.data());
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo, thermo_cpu_.data(), 2);
   pe_ = thermo_cpu_[1];
-}
-
-double Ensemble_TI_Nep::get_pe_nep2(const int number_of_atoms)
-{
-  // reduces in place; potential_nep2_ is re-initialized every step
-  double temp;
-  gpu_get_pe_sum<<<1, 1024>>>(number_of_atoms, potential_nep2_.data());
-  GPU_CHECK_KERNEL
-  potential_nep2_.copy_to_host(&temp, 1);
-  return temp;
 }
 
 Ensemble_TI_Nep::~Ensemble_TI_Nep(void) { close_output_file(false); }
@@ -235,18 +202,10 @@ void Ensemble_TI_Nep::close_output_file(const bool print_message)
   }
 }
 
-void Ensemble_TI_Nep::add_nep2_force(Atom& atom)
+static void add_nep2_force(int n, double weight, double* f, const double* f2, gpuStream_t stream)
 {
-  int N = atom.number_of_atoms;
-  gpu_add_nep2_force<<<(N - 1) / 128 + 1, 128>>>(
-    N,
-    lambda_,
-    atom.force_per_atom.data(),
-    atom.force_per_atom.data() + N,
-    atom.force_per_atom.data() + 2 * N,
-    force_nep2_.data(),
-    force_nep2_.data() + N,
-    force_nep2_.data() + 2 * N);
+  gpu_add_nep2_force<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+    n, weight, f, f + n, f + 2 * n, f2, f2 + n, f2 + 2 * n);
   GPU_CHECK_KERNEL
 }
 
@@ -261,19 +220,10 @@ void Ensemble_TI_Nep::initialize_before_first_step(
   init(number_of_steps, atom, thermo);
 }
 
-void Ensemble_TI_Nep::find_lambda(
-  const int step,
-  const Box& box,
-  const std::vector<Group>& group,
-  Atom& atom,
-  GPU_Vector<double>& thermo)
+void Ensemble_TI_Nep::find_lambda(const int step, const int number_of_atoms)
 {
-  find_thermo(box, group, atom, thermo);
   bool need_output = false;
-
   const int t = step - t_equil_;
-  pe_nep2_ = get_pe_nep2(atom.number_of_atoms);
-
   const double r_switch = 1.0 / t_switch_;
 
   if ((t >= 0) && (t <= t_switch_)) {
@@ -292,9 +242,9 @@ void Ensemble_TI_Nep::find_lambda(
       "%.16e,%.16e,%.16e,%.16e\n",
       lambda_,
       dlambda_,
-      pe_ / atom.number_of_atoms,
-      pe_nep2_ / atom.number_of_atoms);
-    F_diff_ += 0.5 * (pe_ - pe_nep2_) * fabs(dlambda_) / atom.number_of_atoms;
+      pe_ / number_of_atoms,
+      pe_nep2_ / number_of_atoms);
+    F_diff_ += 0.5 * (pe_ - pe_nep2_) * fabs(dlambda_) / number_of_atoms;
   }
 }
 
@@ -318,10 +268,11 @@ void Ensemble_TI_Nep::compute2(
      force_nep2_,
      virial_nep2_,
      group});
-
-  find_lambda(step, box, group, atoms, thermo);
-  add_nep2_force(atoms);
-
+  find_thermo(box, group, atoms, thermo);
+  pe_nep2_ = sum_ti_energy(&potential_nep2_);
+  find_lambda(step, atoms.number_of_atoms);
+  add_nep2_force(
+    atoms.number_of_atoms, lambda_, atoms.force_per_atom.data(), force_nep2_.data(), nullptr);
   Ensemble_LAN::compute2(time_step, step, number_of_steps, group, box, atoms, thermo, force);
 }
 

@@ -20,6 +20,7 @@ Major contributors:
 
 #include "ensemble_ti.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <algorithm>
 
 namespace
 {
@@ -28,13 +29,13 @@ static __global__ void gpu_add_spring_force(
   Box box,
   double lambda,
   double* espring,
-  double* k,
-  double* x,
-  double* y,
-  double* z,
-  double* x0,
-  double* y0,
-  double* z0,
+  const double* k,
+  const double* x,
+  const double* y,
+  const double* z,
+  const double* x0,
+  const double* y0,
+  const double* z0,
   double* fx,
   double* fy,
   double* fz)
@@ -53,7 +54,7 @@ static __global__ void gpu_add_spring_force(
   }
 }
 
-static __global__ void gpu_get_espring_sum(const int N, double* espring)
+static __global__ void gpu_sum_ti_energy(const int N, double* energy)
 {
   //<<<1, 1024>>>
   int tid = threadIdx.x;
@@ -65,7 +66,7 @@ static __global__ void gpu_get_espring_sum(const int N, double* espring)
   for (batch = 0; batch < number_of_batches; batch++) {
     n = tid + batch * 1024;
     if (n < N)
-      s_data[tid] += espring[n];
+      s_data[tid] += energy[n];
   }
   __syncthreads();
   for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
@@ -74,7 +75,7 @@ static __global__ void gpu_get_espring_sum(const int N, double* espring)
     __syncthreads();
   }
   if (tid == 0)
-    espring[0] = s_data[0];
+    energy[0] = s_data[0];
 }
 
 } // namespace
@@ -139,7 +140,7 @@ Ensemble_TI::Ensemble_TI(const std::vector<std::string>& tokens)
   c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
 }
 
-void Ensemble_TI::init(const Atom& atom, const GPU_Vector<double>& thermo)
+void Ensemble_TI::init(Atom& atom, const GPU_Vector<double>& thermo)
 {
   printf("Opening TI output file...\n");
   output_file_ = my_fopen("ti.csv", "w");
@@ -148,43 +149,53 @@ void Ensemble_TI::init(const Atom& atom, const GPU_Vector<double>& thermo)
 }
 
 void Ensemble_TI_Base::initialize_springs(
-  const Atom& atom, const GPU_Vector<double>& thermo, bool automatic)
+  Atom& atom, const GPU_Vector<double>& thermo, bool automatic)
 {
-  const int N = atom.number_of_atoms;
-
-  local_states_.initialize(N, rand());
-
+  auto atoms = get_local_atoms(atom);
+  local_states_.initialize(atoms, rand());
   thermo_cpu_.resize(thermo.size());
-  gpu_k_.resize(N);
-  cpu_k_.resize(N);
-  if (automatic) {
-    gpu_k_.fill(0.0);
-  } else {
-    set_spring_constants(atom);
+  k_.initialize(atoms);
+  set_spring_constants(atom, automatic);
+  energy_.resize(atoms.size());
+  position_0_.initialize(atoms, 3);
+  for (auto local_atoms : atoms) {
+    if (!local_atoms.atom.number_of_atoms)
+      continue;
+    position_0_.field(local_atoms)
+      .copy_from_device_async(local_atoms.atom.position_per_atom.data(), local_atoms.stream);
   }
-  gpu_espring_.resize(N);
-  position_0_.resize(3 * N);
-  position_0_.copy_from_device(atom.position_per_atom.data());
 }
 
-void Ensemble_TI_Base::set_spring_constants(const Atom& atom)
+void Ensemble_TI_Base::collect_spring_constants() { k_.gather(cpu_k_); }
+
+void Ensemble_TI_Base::set_spring_constants(const Atom& atom, bool zero)
 {
-  for (int i = 0; i < atom.number_of_atoms; i++) {
-    const auto it = spring_map_.find(atom.get_symbol(i));
-    if (it == spring_map_.end())
-      PRINT_INPUT_ERROR("You must specify the spring constants for all the elements.");
-    cpu_k_[i] = it->second;
+  cpu_k_.resize(atom.number_of_atoms);
+  if (zero) {
+    std::fill(cpu_k_.begin(), cpu_k_.end(), 0.0);
+  } else {
+    for (int i = 0; i < atom.number_of_atoms; i++) {
+      const auto it = spring_map_.find(atom.get_symbol(i));
+      if (it == spring_map_.end())
+        PRINT_INPUT_ERROR("You must specify the spring constants for all the elements.");
+      cpu_k_[i] = it->second;
+    }
   }
-  gpu_k_.copy_from_host(cpu_k_.data());
+  k_.scatter(cpu_k_);
+}
+
+void Ensemble_TI_Base::update_springs()
+{
+  k_.update();
+  position_0_.update();
 }
 
 void Ensemble_TI::find_thermo(
   const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
-  thermo.copy_to_host(thermo_cpu_.data());
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo, thermo_cpu_.data(), 2);
   pe_ = thermo_cpu_[1];
-  espring_ = get_espring_sum(atom.number_of_atoms);
+  espring_ = get_espring_sum();
 }
 
 Ensemble_TI::~Ensemble_TI(void) { close_output_file(false); }
@@ -204,33 +215,47 @@ void Ensemble_TI::close_output_file(const bool print_message)
 
 void Ensemble_TI_Base::add_spring_force(const Box& box, Atom& atom)
 {
-  int N = atom.number_of_atoms;
-  gpu_add_spring_force<<<(N - 1) / 128 + 1, 128>>>(
-    N,
-    box,
-    lambda_,
-    gpu_espring_.data(),
-    gpu_k_.data(),
-    atom.position_per_atom.data(),
-    atom.position_per_atom.data() + N,
-    atom.position_per_atom.data() + 2 * N,
-    position_0_.data(),
-    position_0_.data() + N,
-    position_0_.data() + 2 * N,
-    atom.force_per_atom.data(),
-    atom.force_per_atom.data() + N,
-    atom.force_per_atom.data() + 2 * N);
-  GPU_CHECK_KERNEL
+  update_springs();
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    const int n = local_atoms.atom.number_of_atoms;
+    if (energy_[p].size() != static_cast<size_t>(n))
+      energy_[p].resize_reuse(n);
+    if (!n)
+      continue;
+    const auto* x = local_atoms.atom.position_per_atom.data();
+    double* f = local_atoms.atom.force_per_atom.data();
+    gpu_add_spring_force<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
+      n,
+      box,
+      lambda_,
+      energy_[p].data(),
+      k_.data(p),
+      x,
+      x + n,
+      x + 2 * n,
+      position_0_.data(p),
+      position_0_.data(p) + n,
+      position_0_.data(p) + 2 * n,
+      f,
+      f + n,
+      f + 2 * n);
+    GPU_CHECK_KERNEL
+  }
 }
 
-double Ensemble_TI_Base::get_espring_sum(const int number_of_atoms)
+double sum_ti_energy(GPU_Vector<double>* energy)
 {
-  double temp;
-  gpu_get_espring_sum<<<1, 1024>>>(number_of_atoms, gpu_espring_.data());
-  GPU_CHECK_KERNEL
-  gpu_espring_.copy_to_host(&temp, 1);
-  return temp;
+  double sum = 0.0;
+  if (energy->size()) {
+    gpu_sum_ti_energy<<<1, 1024>>>(energy->size(), energy->data());
+    GPU_CHECK_KERNEL
+    energy->copy_to_host(&sum, 1);
+  }
+  return sum;
 }
+
+double Ensemble_TI_Base::get_espring_sum() { return sum_ti_energy(energy_.data()); }
 
 void Ensemble_TI::initialize_before_first_step(
   const double,

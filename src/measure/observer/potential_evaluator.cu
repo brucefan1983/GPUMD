@@ -83,8 +83,20 @@ void Potential_Evaluator::compute(
   const GPU_Vector<double>& positions,
   const Atom& atom,
   const std::vector<Group>& group,
-  const float temperature)
+  const float temperature,
+  bool primary)
 {
+  auto& charge = potential.get_charge_reference();
+  auto& bec = potential.get_bec_reference();
+  const bool preserve = primary && charge.size();
+  if (preserve) {
+    if (charge_.size() != charge.size())
+      charge_.resize_reuse(charge.size());
+    if (bec_.size() != bec.size())
+      bec_.resize_reuse(bec.size());
+    std::swap(charge_, charge);
+    std::swap(bec_, bec);
+  }
   compute_single_potential(
     potential,
     {atom.number_of_atoms,
@@ -96,6 +108,10 @@ void Potential_Evaluator::compute(
      virial_per_atom_,
      group,
      temperature});
+  if (preserve) {
+    std::swap(charge_, charge);
+    std::swap(bec_, bec);
+  }
 }
 
 void Potential_Evaluator::find_thermo(

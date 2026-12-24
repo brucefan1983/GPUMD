@@ -49,19 +49,14 @@ find_sro_shell(const double distance_square, const double* rc_square, const int 
 }
 
 __global__ void gpu_find_sro_ON1(
-  const int N,
+  const int num_centers,
+  const int* centers,
   const int num_types,
   const int num_shells,
   const double rc_max_square,
   const double* __restrict__ rc_square,
   const Box box,
-  const int* __restrict__ cell_counts,
-  const int* __restrict__ cell_count_sum,
-  const int* __restrict__ cell_contents,
-  const int nx,
-  const int ny,
-  const int nz,
-  const double rc_inv,
+  Pair_Search pairs,
   const double* __restrict__ x,
   const double* __restrict__ y,
   const double* __restrict__ z,
@@ -80,68 +75,33 @@ __global__ void gpu_find_sro_ON1(
     __syncthreads();
   }
 
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 < N) {
+  const int i1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i1 < num_centers) {
+    const int n1 = centers ? centers[i1] : i1;
     const int a = type[n1];
 
     const double x1 = x[n1];
     const double y1 = y[n1];
     const double z1 = z[n1];
-    int cell_id;
-    int cell_id_x;
-    int cell_id_y;
-    int cell_id_z;
-    find_cell_id(box, x1, y1, z1, rc_inv, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
-
-    int z_begin, z_end;
-    int y_begin, y_end;
-    int x_begin, x_end;
-    get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
-    get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
-    get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
-
-    for (int k = z_begin; k < z_end; ++k) {
-      for (int j = y_begin; j < y_end; ++j) {
-        for (int i = x_begin; i < x_end; ++i) {
-          int neighbor_cell = cell_id + k * nx * ny + j * nx + i;
-          if (cell_id_x + i < 0)
-            neighbor_cell += nx;
-          if (cell_id_x + i >= nx)
-            neighbor_cell -= nx;
-          if (cell_id_y + j < 0)
-            neighbor_cell += ny * nx;
-          if (cell_id_y + j >= ny)
-            neighbor_cell -= ny * nx;
-          if (cell_id_z + k < 0)
-            neighbor_cell += nz * ny * nx;
-          if (cell_id_z + k >= nz)
-            neighbor_cell -= nz * ny * nx;
-
-          const int num_atoms_neighbor_cell = cell_counts[neighbor_cell];
-          const int num_atoms_previous_cells = cell_count_sum[neighbor_cell];
-
-          for (int m = 0; m < num_atoms_neighbor_cell; ++m) {
-            const int n2 = cell_contents[num_atoms_previous_cells + m];
-            if (n1 != n2) {
-              double x12 = x[n2] - x1;
-              double y12 = y[n2] - y1;
-              double z12 = z[n2] - z1;
-              apply_mic(box, x12, y12, z12);
-              const double d2 = x12 * x12 + y12 * y12 + z12 * z12;
-              if (!(d2 > 0.0 && d2 <= rc_max_square)) {
-                continue;
-              }
-              const int s = find_sro_shell(d2, rc_square, num_shells);
-              if (s >= 0) {
-                const int b = type[n2];
-                const int pair_idx = (s * num_types + a) * num_types + b;
-                if (use_shared) {
-                  atomicAdd(&s_pair_counts[pair_idx], 1ULL);
-                } else {
-                  atomicAdd(&pair_counts[pair_idx], 1ULL);
-                }
-              }
-            }
+    Pair_Row row(pairs, box, x1, y1, z1);
+    for (int n2 = row.next(pairs, n1); n2 >= 0; n2 = row.next(pairs, n1)) {
+      if (n1 != n2) {
+        double x12 = x[n2] - x1;
+        double y12 = y[n2] - y1;
+        double z12 = z[n2] - z1;
+        apply_mic(box, x12, y12, z12);
+        const double d2 = x12 * x12 + y12 * y12 + z12 * z12;
+        if (!(d2 > 0.0 && d2 <= rc_max_square)) {
+          continue;
+        }
+        const int s = find_sro_shell(d2, rc_square, num_shells);
+        if (s >= 0) {
+          const int b = type[n2];
+          const int pair_idx = (s * num_types + a) * num_types + b;
+          if (use_shared) {
+            atomicAdd(&s_pair_counts[pair_idx], 1ULL);
+          } else {
+            atomicAdd(&pair_counts[pair_idx], 1ULL);
           }
         }
       }
@@ -163,10 +123,11 @@ void SRO::find_sro(
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position,
-  Structure_Cells& workspace,
+  Structure_Cells& cells,
+  int num_centers,
+  const int* centers,
   const double* rc_square,
-  GPU_Vector<unsigned long long>& counts,
-  gpuStream_t stream)
+  GPU_Vector<unsigned long long>& counts)
 {
   if (box.is_small_box(para_.rc_max)) {
     PRINT_INPUT_ERROR("The box has a thickness <= 2 SRO radial cutoffs in a periodic direction.\n"
@@ -174,29 +135,22 @@ void SRO::find_sro(
   }
 
   const int N = type.size();
-  const double rc_cell_list = 0.5 * para_.rc_max;
-  const double rc_inv_cell_list = 2.0 / para_.rc_max;
-  int num_bins[3];
-  box.get_num_bins(rc_cell_list, num_bins);
+  const auto pairs = cells.pairs(para_.rc_max, box, position);
 
-  workspace.build(N, rc_cell_list, num_bins, box, position, stream);
+  CHECK(gpuMemset(
+    counts.data(),
+    0,
+    sizeof(unsigned long long) * para_.num_shells * para_.num_types * para_.num_types));
 
-  CHECK(gpuMemsetAsync(counts.data(), 0, sizeof(unsigned long long) * counts.size(), stream));
-
-  gpu_find_sro_ON1<<<(N - 1) / 256 + 1, 256, 0, stream>>>(
-    N,
+  gpu_find_sro_ON1<<<(num_centers - 1) / 256 + 1, 256>>>(
+    num_centers,
+    centers,
     para_.num_types,
     para_.num_shells,
     para_.rc_max * para_.rc_max,
     rc_square,
     box,
-    workspace.counts.data(),
-    workspace.offsets.data(),
-    workspace.contents.data(),
-    num_bins[0],
-    num_bins[1],
-    num_bins[2],
-    rc_inv_cell_list,
+    pairs,
     position.data(),
     position.data() + N,
     position.data() + N * 2,
@@ -214,7 +168,7 @@ void SRO::pre_run(
   Box& box,
   Force&)
 {
-  sample_every(sampling_interval_);
+  sample_structure(sampling_interval_, para_.rc_max);
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("SRO sampling interval should not exceed the number of MD steps.\n");
   }
@@ -223,11 +177,16 @@ void SRO::pre_run(
                       "Please increase the box size or reduce the SRO cutoff.");
   }
 
-  rc_square_gpu_.resize(para_.num_shells);
-  rc_square_gpu_.copy_from_host(para_.rc_square);
-  pair_counts_.resize(para_.num_shells * para_.num_types * para_.num_types, 0);
-  sample_->prepare_cells(atom.number_of_atoms);
-  cpu_counts_.resize(pair_counts_.size());
+  counts_.resize(para_.num_shells * para_.num_types * para_.num_types);
+  work_.resize(local_count());
+  for (auto local_atoms : get_local_atoms(atom)) {
+    auto& work = work_[local_atoms.index];
+    work.rc_square.resize(para_.num_shells);
+    work.rc_square.copy_from_host(para_.rc_square);
+    work.counts.resize(counts_.size());
+  }
+  if (!distributed())
+    sample_->prepare_cells(atom.number_of_atoms);
 
   fid_ = my_fopen("sro.out", "a");
   fprintf(fid_, "# cutoffs");
@@ -255,21 +214,28 @@ void SRO::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-
-  find_sro(
-    box,
-    atom.type,
-    is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom,
-    sample_->cells(),
-    rc_square_gpu_.data(),
-    pair_counts_,
-    nullptr);
-
   const int K = para_.num_types;
   const int M = para_.num_shells;
   const auto& h_type_counts = atom.cpu_type_size;
-  auto& h_pair_counts = cpu_counts_;
-  pair_counts_.copy_to_host(h_pair_counts.data());
+  if (distributed())
+    std::fill(counts_.begin(), counts_.end(), 0ULL);
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
+      continue;
+    auto data = sample_->structure_data(
+      atom, box, local_atoms.index, Structure_Data::Histogram, is_pimd(integrate.get_type()));
+    auto& work = work_[local_atoms.index];
+    find_sro(
+      box,
+      data.type,
+      data.position,
+      data.cells,
+      data.count,
+      data.centers,
+      work.rc_square.data(),
+      work.counts);
+    data.collect(work.counts, counts_, partial_);
+  }
 
   const int N = atom.number_of_atoms;
   for (int s = 0; s < M; ++s) {
@@ -277,13 +243,13 @@ void SRO::end_of_step(
     for (int a = 0; a < K; ++a) {
       unsigned long long z_a = 0ULL;
       for (int b = 0; b < K; ++b) {
-        z_a += h_pair_counts[(s * K + a) * K + b];
+        z_a += counts_[(s * K + a) * K + b];
       }
       for (int b = 0; b < K; ++b) {
         if (N <= 0 || h_type_counts[a] <= 0 || h_type_counts[b] <= 0 || z_a == 0ULL) {
           fprintf(fid_, " nan");
         } else {
-          const unsigned long long n_ab = h_pair_counts[(s * K + a) * K + b];
+          const unsigned long long n_ab = counts_[(s * K + a) * K + b];
           const double p_ab = static_cast<double>(n_ab) / static_cast<double>(z_a);
           const double c_b = static_cast<double>(h_type_counts[b]) / static_cast<double>(N);
           double alpha_ab = 1.0 - p_ab / c_b;

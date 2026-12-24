@@ -473,7 +473,10 @@ void MODAL_ANALYSIS::read_eigenvectors(std::ifstream& eigfile)
 void MODAL_ANALYSIS::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
-  sample_every(sample_interval);
+  if (method == HNEMA_METHOD)
+    apply_every_step(sample_interval);
+  else
+    sample_every(sample_interval);
   if (!compute)
     return;
   num_modes = last_mode - first_mode + 1;
@@ -485,7 +488,7 @@ void MODAL_ANALYSIS::pre_run(
   } else if (method == HNEMA_METHOD) {
     samples_per_output_ = output_interval / sample_interval;
     strcpy(output_file_position, "kappamode.out");
-    force_sum_.resize(3);
+    force_sum_.initialize_feedback(get_local_atoms(atom), 3);
   }
 
   if (projection_.count <= 0) {
@@ -581,14 +584,7 @@ void MODAL_ANALYSIS::post_force(
   if (!compute || method != HNEMA_METHOD)
     return;
 
-  apply_hnemd_force(
-    atom.number_of_atoms,
-    fe_x_,
-    fe_y_,
-    fe_z_,
-    atom.virial_per_atom,
-    atom.force_per_atom,
-    force_sum_);
+  apply_hnemd_force(get_local_atoms(atom), fe_x_, fe_y_, fe_z_, force_sum_);
 }
 
 void MODAL_ANALYSIS::end_of_step(

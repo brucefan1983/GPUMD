@@ -16,11 +16,16 @@
 #pragma once
 #include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_vector.cuh"
+#include <initializer_list>
 #include <vector>
 class Box;
 class Group;
 class Force;
 class Atom;
+
+struct FIRE_Strain {
+  double h[9];
+};
 
 class Minimizer
 {
@@ -63,12 +68,14 @@ protected:
     GPU_Vector<double>& position_per_atom,
     std::vector<Group>& group,
     bool cell = false);
-  Properties measure(
-    const GPU_Vector<double>& force,
-    const GPU_Vector<double>& potential,
-    const double* virial = nullptr,
-    gpuStream_t stream = nullptr);
-  void read_totals(int width, double* result, gpuStream_t stream);
+  Properties measure(Atom& atom, bool cell = false, gpuStream_t stream = nullptr);
+  void collect(int p, int width, gpuStream_t stream);
+  void combine(
+    Atom& atom,
+    int width,
+    double* result,
+    gpuStream_t stream,
+    std::initializer_list<int> maxima = {});
   int output_interval() const { return number_of_steps_ < 10 ? 1 : number_of_steps_ / 10; }
 
   int fixed_group_ = -1;
@@ -76,8 +83,8 @@ protected:
   int number_of_steps_ = 1000;
   int number_of_atoms_ = 0;
   double force_tolerance_ = 1.0e-6;
-  GPU_Vector<double> totals_;
+  std::vector<GPU_Vector<double>> totals_;
 
 private:
-  GPU_Pinned_Vector<double> pinned_totals_;
+  GPU_Pinned_Vector<double> partial_;
 };

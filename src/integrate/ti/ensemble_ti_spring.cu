@@ -28,12 +28,12 @@ static __global__ void gpu_add_msd(
   int number_of_atoms,
   Box box,
   double* k,
-  double* x,
-  double* y,
-  double* z,
-  double* x0,
-  double* y0,
-  double* z0)
+  const double* x,
+  const double* y,
+  const double* z,
+  const double* x0,
+  const double* y0,
+  const double* z0)
 {
   double dx, dy, dz;
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -129,7 +129,7 @@ Ensemble_TI_Spring::Ensemble_TI_Spring(const std::vector<std::string>& tokens)
 }
 
 void Ensemble_TI_Spring::init(
-  const int number_of_steps, const Atom& atom, const GPU_Vector<double>& thermo)
+  const int number_of_steps, Atom& atom, const GPU_Vector<double>& thermo)
 {
   if (auto_switch_) {
     t_switch_ = (int)(number_of_steps * 0.4);
@@ -158,8 +158,7 @@ void Ensemble_TI_Spring::init(
 void Ensemble_TI_Spring::find_thermo(
   const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
-  thermo.copy_to_host(thermo_cpu_.data());
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo, thermo_cpu_.data(), 5);
   pe_ = thermo_cpu_[1];
   pressure_ = (thermo_cpu_[2] + thermo_cpu_[3] + thermo_cpu_[4]) / 3;
 }
@@ -243,23 +242,31 @@ bool Ensemble_TI_Spring::find_lambda(
   if (step < t_equil_) {
     avg_pressure_ += pressure_ / t_equil_;
     if (auto_k_) {
-      gpu_add_msd<<<(N - 1) / 128 + 1, 128>>>(
-        N,
-        box,
-        gpu_k_.data(),
-        atom.position_per_atom.data(),
-        atom.position_per_atom.data() + N,
-        atom.position_per_atom.data() + 2 * N,
-        position_0_.data(),
-        position_0_.data() + N,
-        position_0_.data() + 2 * N);
-      GPU_CHECK_KERNEL
+      update_springs();
+      for (auto local_atoms : get_local_atoms(atom)) {
+        const int p = local_atoms.index;
+        const int n = local_atoms.atom.number_of_atoms;
+        if (!n)
+          continue;
+        const auto* x = local_atoms.atom.position_per_atom.data();
+        gpu_add_msd<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
+          n,
+          box,
+          k_.data(p),
+          x,
+          x + n,
+          x + 2 * n,
+          position_0_.data(p),
+          position_0_.data(p) + n,
+          position_0_.data(p) + 2 * n);
+        GPU_CHECK_KERNEL
+      }
     }
   }
 
   // calculate MSD and spring constants
   if ((step == t_equil_ - 1) && auto_k_) {
-    gpu_k_.copy_to_host(cpu_k_.data());
+    collect_spring_constants();
     for (int i = 0; i < N; i++) {
       const auto& ele = atom.get_symbol(i);
       if (spring_map_.find(ele) == spring_map_.end())
@@ -311,7 +318,7 @@ void Ensemble_TI_Spring::compute2(
   const bool need_output = find_lambda(step, box, group, atoms, thermo);
   add_spring_force(box, atoms);
   if (need_output) {
-    espring_ = get_espring_sum(atoms.number_of_atoms);
+    espring_ = get_espring_sum();
     fprintf(
       output_file_,
       "%e,%e,%e,%e\n",

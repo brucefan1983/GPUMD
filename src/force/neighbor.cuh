@@ -68,8 +68,25 @@ int get_neighbor_sort_limit(int device = -1);
 int grow_neighbor_capacity(int required, int limit);
 void report_neighbor_error(const char* message);
 
+static __device__ inline int
+find_reverse_neighbor(int i, int j, int n, const int* counts, const int* list)
+{
+  int lo = 0, hi = counts[j] - 1;
+  while (lo <= hi) {
+    const int mid = (lo + hi) / 2;
+    const int other = list[j + static_cast<size_t>(mid) * n];
+    if (other == i)
+      return mid;
+    if (other < i)
+      lo = mid + 1;
+    else
+      hi = mid - 1;
+  }
+  return -1;
+}
+
 struct Neighbor_Error {
-  enum Kind { Radial = 1, Angular, Position };
+  enum Kind { Radial = 1, Angular, Position, Missing };
   int kind, atom, count, capacity;
 
   __device__ void record(Kind type, int n, int actual, int limit)
@@ -96,7 +113,9 @@ struct Neighbor_Error {
       return;
     }
     char message[200];
-    if (kind == Position) {
+    if (kind == Missing) {
+      snprintf(message, sizeof(message), "Missing reverse angular neighbor for atom %d.", atom);
+    } else if (kind == Position) {
       snprintf(message, sizeof(message), "Non-finite position for atom %d.", atom);
     } else {
       snprintf(
@@ -153,7 +172,8 @@ void find_neighbor(
   GPU_Vector<int>& NL,
   int* required_capacity = nullptr,
   bool include_cutoff = false,
-  gpuStream_t stream = nullptr);
+  gpuStream_t stream = nullptr,
+  bool allow_resize = true);
 
 static __device__ void
 get_neighbor_cell_offset_range(const int pbc, const int num_bins, int& begin, int& end)
@@ -237,7 +257,7 @@ static __global__ void gpu_sort_neighbor_list(const int N, const int* NN, int* N
   __syncthreads();
 
   for (int i = tid; i < neighbor_number; i += blockDim.x) {
-    int atom_index = atom_index_copy[i];
+    const int atom_index = atom_index_copy[i];
     int count = 0;
     for (int j = 0; j < neighbor_number; ++j) {
       if (atom_index > atom_index_copy[j]) {
@@ -247,6 +267,15 @@ static __global__ void gpu_sort_neighbor_list(const int N, const int* NN, int* N
     NL[static_cast<size_t>(N) * count + bid] = atom_index;
   }
 }
+
+struct NeighborBuild {
+  int* status = nullptr;
+  bool retry = false;
+  int rows = 0;
+  int capacity = 0;
+  int sort_limit = 0;
+  gpuStream_t stream = nullptr;
+};
 
 class Neighbor
 {
@@ -261,7 +290,8 @@ public:
     Box& box,
     const GPU_Vector<double>& position_per_atom,
     int* required_capacity,
-    gpuStream_t stream);
+    gpuStream_t stream,
+    NeighborBuild* pending = nullptr);
   void find_neighbor_global(
     const int N,
     const double rc,
@@ -313,18 +343,22 @@ public:
     double rc,
     Box& box,
     const GPU_Vector<double>& position_per_atom,
-    gpuStream_t stream = nullptr);
+    gpuStream_t stream = nullptr,
+    NeighborBuild* pending = nullptr);
+  bool finish_build(NeighborBuild& pending);
   void update(
     const int N,
     Box& box,
     const GPU_Vector<double>& position_per_atom,
     gpuStream_t stream = nullptr,
     int atoms_per_system = 0,
-    Neighbor_Error* pending_error = nullptr);
+    Neighbor_Error* pending_error = nullptr,
+    double minimum_cutoff = 0.0);
   void invalidate() { neighbor_.invalidate(); }
   const GPU_Vector<int>& get_candidate_NN() const;
   const GPU_Vector<int>& get_candidate_NL() const;
   size_t get_candidate_stride() const { return neighbor_.NN.size(); }
+  double cutoff() const { return rc_; }
   void check_cutoff(const double requested_cutoff) const;
 
 private:

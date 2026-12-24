@@ -24,7 +24,7 @@ Major contributors:
 
 #include "force/force.cuh"
 #include "minimizer_fire.cuh"
-#include "model/atom.cuh"
+#include "model/local_atoms.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
 #include <cmath>
@@ -117,22 +117,38 @@ void Minimizer_FIRE::Step::adapt(bool reset, bool cell)
 void Minimizer_FIRE::initialize_fire(bool replica, bool cell)
 {
   initialize_reduction(cell ? 11 : 3, replica);
-  velocity_.resize(static_cast<size_t>(number_of_atoms_) * 3);
+  velocity_.initialize(number_of_atoms_, 3);
 }
 
-void Minimizer_FIRE::reset_velocity(gpuStream_t stream) { velocity_.fill_async(0.0, stream); }
+void Minimizer_FIRE::reset_velocity(Atom& atom, gpuStream_t stream)
+{
+  for (auto local_atoms : make_atom_range(atom, stream))
+    velocity_.field(local_atoms).fill_async(0.0, local_atoms.stream);
+}
 
 bool Minimizer_FIRE::advance(
   Atom& atom, GPU_Vector<double>& position, Step& control, gpuStream_t stream, Cell* cell)
 {
-  const int n = atom.number_of_atoms;
-  const double* f = atom.force_per_atom.data();
-  double* v = velocity_.data();
-  reduce_products<<<3, 1024, 0, stream>>>(
-    3 * n, f, v, cell ? cell->state : FIRE_Cell{}, cell != nullptr, totals_.data());
-  GPU_CHECK_KERNEL
+  velocity_.update();
+  bool include_cell = cell != nullptr;
+  for (auto local_atoms : make_atom_range(atom, stream)) {
+    const int n = local_atoms.atom.number_of_atoms;
+    if (!n)
+      continue;
+    const int p = local_atoms.index;
+    reduce_products<<<3, 1024, 0, local_atoms.stream>>>(
+      3 * n,
+      local_atoms.atom.force_per_atom.data(),
+      velocity_.data(p),
+      include_cell ? cell->state : FIRE_Cell{},
+      include_cell,
+      totals_[p].data());
+    GPU_CHECK_KERNEL
+    collect(p, 3, local_atoms.stream);
+    include_cell = false;
+  }
   double products[3];
-  read_totals(3, products, stream);
+  combine(atom, 3, products, stream);
   const bool reset = !(products[0] > 0);
   control.adapt(reset, cell != nullptr);
   const double force_norm = std::sqrt(products[1]);
@@ -143,15 +159,25 @@ bool Minimizer_FIRE::advance(
     force_norm > (cell ? 1e-12 : 0.0) ? control.alpha * velocity_norm / force_norm : 0.0;
 
   FIRE_Strain strain = {};
-  if (cell)
+  if (cell) {
     strain = cell->move(reset, dt, factor, mix);
-  const int blocks = (n - 1) / 128 + 1;
-  double* r = position.data();
-  if (cell)
-    move_atoms<true><<<blocks, 128, 0, stream>>>(n, dt, factor, mix, reset, strain, f, v, r);
-  else
-    move_atoms<false><<<blocks, 128, 0, stream>>>(n, dt, factor, mix, reset, strain, f, v, r);
-  GPU_CHECK_KERNEL
+  }
+  for (auto local_atoms : make_atom_range(atom, stream)) {
+    const int n = local_atoms.atom.number_of_atoms;
+    if (!n)
+      continue;
+    const int blocks = (n - 1) / 128 + 1;
+    const double* f = local_atoms.atom.force_per_atom.data();
+    double* v = velocity_.data(local_atoms.index);
+    double* r = position.data();
+    if (cell)
+      move_atoms<true>
+        <<<blocks, 128, 0, local_atoms.stream>>>(n, dt, factor, mix, reset, strain, f, v, r);
+    else
+      move_atoms<false>
+        <<<blocks, 128, 0, local_atoms.stream>>>(n, dt, factor, mix, reset, strain, f, v, r);
+    GPU_CHECK_KERNEL
+  }
   return cell != nullptr || products[1] > 0.0;
 }
 
@@ -182,7 +208,7 @@ void Minimizer_FIRE::compute(
   std::vector<Group>& group)
 {
   initialize_fire();
-  reset_velocity();
+  reset_velocity(atom);
   Step control;
   printf("\nEnergy minimization started.\n");
   for (int step = 0; step < number_of_steps_; ++step) {

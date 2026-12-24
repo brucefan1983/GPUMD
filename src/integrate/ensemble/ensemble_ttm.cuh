@@ -96,10 +96,6 @@ private:
   bool use_heat_lan_;
   TTM_Parameters parameters_;
 
-  int ttm_grouping_method_;
-  int N_metal_;
-  int offset_metal_;
-
   double Ce_;
   double rho_e_;
   double kappa_e_; // internal conductivity [eV/(fs*K*A)]
@@ -127,28 +123,29 @@ private:
   FILE* electron_temperature_file_ = nullptr;
   int electron_temperature_output_interval_;
 
-  GPU_Vector<double> gpu_T_electron_;
-  GPU_Vector<int> gpu_electron_cell_active_;
-  GPU_Vector<double> gpu_electron_gamma_p_nat_;
-  GPU_Vector<double> gpu_net_energy_;
-  GPU_Vector<int> gpu_atom_grid_index_;
-  GPU_Vector<double> gpu_ttm_force_;
+  struct Workspace {
+    GPU_Vector<double> temperature;
+    GPU_Vector<int> active;
+    GPU_Vector<double> gamma_p;
+    GPU_Vector<int> grid_index;
+    GPU_Vector<double> force;
+
+    void ensure_capacity(size_t count, gpuStream_t stream);
+  };
+  std::vector<Workspace> work_;
+  std::vector<GPU_Vector<double>> power_;
+  std::vector<double> net_energy_;
 
   double box_length_[3];
 
   void initialize_ttm_common(
-    EnsembleType type_input,
-    int ttm_group_size,
-    int ttm_group_offset,
-    const TTM_Parameters& ttm_parameters,
-    const Box& box);
-  void initialize_ttm_random_states();
+    EnsembleType type_input, const TTM_Parameters& ttm_parameters, const Box& box);
   void initialize_electron_grid(
     double T_e_init,
     const std::string& electron_temperature_init_file_input,
     const std::string& electron_property_file_input,
     const Box& box);
-  void initialize_ttm_gpu_data();
+  void initialize_ttm_gpu_data(Local_Atom_Range atoms);
   void update_box_geometry(const Box& box);
   void open_electron_temperature_file();
   void load_initial_electron_temperatures(const std::string& filename);
@@ -158,19 +155,9 @@ private:
   void initialize_active_cells();
   void apply_active_cell_mask();
 
-  void apply_ttm_force_half(
-    const double half_time_step,
-    const std::vector<Group>& group,
-    const GPU_Vector<double>& mass,
-    GPU_Vector<double>& velocity_per_atom);
+  void apply_ttm_force_half(double half_time_step, const std::vector<Group>& group, Atom& atom);
+  void update_ttm_force(double time_step, const std::vector<Group>& group, Atom& atom);
+  void accumulate_ttm_power(const std::vector<Group>& group, Atom& atom);
 
-  void update_ttm_force(
-    const double time_step,
-    const std::vector<Group>& group,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& velocity_per_atom);
-
-  void accumulate_ttm_power(const std::vector<Group>& group, GPU_Vector<double>& velocity_per_atom);
-
-  void update_electron_temperature(const double time_step, const int step);
+  void update_electron_temperature(double time_step, int step, Local_Atom_Range atoms);
 };

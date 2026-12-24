@@ -24,23 +24,27 @@
 #include <string>
 #include <vector>
 
+double sum_ti_energy(GPU_Vector<double>* energy);
+
 class Ensemble_TI_Base : public Ensemble_LAN
 {
 protected:
-  void initialize_springs(const Atom& atom, const GPU_Vector<double>& thermo, bool automatic);
-  void set_spring_constants(const Atom& atom);
+  void initialize_springs(Atom& atom, const GPU_Vector<double>& thermo, bool automatic);
+  void collect_spring_constants();
+  void set_spring_constants(const Atom& atom, bool zero = false);
   void add_spring_force(const Box& box, Atom& atom);
-  double get_espring_sum(const int number_of_atoms);
+  double get_espring_sum();
+  void update_springs();
 
   double lambda_ = 0;
   std::map<std::string, double> spring_map_;
-  GPU_Vector<double> gpu_k_;
   std::vector<double> cpu_k_;
-  GPU_Vector<double> position_0_;
   std::vector<double> thermo_cpu_;
+  Atom_State<double> k_;
+  Atom_State<double, true> position_0_;
 
 private:
-  GPU_Vector<double> gpu_espring_;
+  std::vector<GPU_Vector<double>> energy_;
 };
 
 class Ensemble_TI : public Ensemble_TI_Base
@@ -71,7 +75,7 @@ public:
 
   void find_thermo(
     const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo);
-  void init(const Atom& atom, const GPU_Vector<double>& thermo);
+  void init(Atom& atom, const GPU_Vector<double>& thermo);
 
 protected:
   FILE* output_file_ = nullptr;

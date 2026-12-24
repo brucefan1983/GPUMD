@@ -99,7 +99,6 @@ const double EV_TO_KCAL_PER_MOL = 23.06054783061903;
 
 // GPUMD keeps the per-atom virial in its own component order; this maps it to the row-major
 // order the file uses, as Dump_XYZ does. The BEC is already row-major.
-const int VIRIAL_COMPONENT[9] = {0, 3, 4, 6, 1, 5, 7, 8, 2};
 const int ROW_MAJOR_COMPONENT[9] = {0, 1, 2, 3, 4, 5, 6, 7, 8};
 
 std::vector<std::string> DUMP_NETCDF::active_files_;
@@ -271,7 +270,7 @@ DUMP_NETCDF::DUMP_NETCDF(
   parse(tokens, groups);
 
   if (use_unwrapped_position_ || quantities_.has_unwrapped_position_) {
-    atom.enable_unwrapped_position();
+    request_unwrapped_position(atom, interval_);
   }
 
   action_name = "dump_netcdf";
@@ -464,9 +463,11 @@ void DUMP_NETCDF::pre_run(
   // across the bus is the size of the group rather than of the system.
   const size_t staged_doubles = size_t(number_of_atoms_to_dump_) * double_components;
   const size_t staged_floats = size_t(number_of_atoms_to_dump_) * float_components;
-  host_double_.resize(staged_doubles);
-  host_float_.resize(staged_floats);
-  if (grouping_method_ >= 0) {
+  if (!distributed()) {
+    host_double_.resize(staged_doubles);
+    host_float_.resize(staged_floats);
+  }
+  if (grouping_method_ >= 0 && !distributed()) {
     gather_double_.resize(staged_doubles);
     if (staged_floats > 0) {
       gather_float_.resize(staged_floats);
@@ -706,10 +707,32 @@ void DUMP_NETCDF::stage(
 
 const std::vector<double>& DUMP_NETCDF::stage(Atom& atom, Sample_Field& field, int components)
 {
+  if (distributed()) {
+    const auto& values = field.get(atom, true, grouping_method_, group_id_);
+    if (values.size() != size_t(components) * number_of_atoms_to_dump_)
+      PRINT_INPUT_ERROR("Invalid NetCDF field size.");
+    return values;
+  }
   if (grouping_method_ < 0)
     return field.read(atom, host_double_);
   stage(field.source(atom), components, gather_double_, host_double_);
   return host_double_;
+}
+
+const std::vector<float>& DUMP_NETCDF::stage_charge(Atom& atom, Force& force, bool bec)
+{
+  const int components = bec ? 9 : 1;
+  if (distributed()) {
+    const auto& values =
+      bec ? sample_->bec(force, true, grouping_method_, group_id_)
+          : sample_->charge(atom, force, true, is_nep_charge_, grouping_method_, group_id_);
+    if (values.size() != size_t(components) * number_of_atoms_to_dump_)
+      PRINT_INPUT_ERROR("Invalid NetCDF field size.");
+    return values;
+  }
+  auto& source = bec ? sample_->bec_source(force) : sample_->charge_source(atom, force);
+  stage(source, components, gather_float_, host_float_);
+  return host_float_;
 }
 
 void DUMP_NETCDF::put_packed(const int var, const size_t* start, const size_t* count)
@@ -1015,19 +1038,18 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
     put_packed(potential_var_, atom_start, atom_count);
   }
   if (quantities_.has_charge_) {
-    stage(sample_->charge_source(atom, force), 1, gather_float_, host_float_);
-    pack_scalar_by_precision(precision_, number_to_dump, host_float_, pack_float_, pack_double_);
+    pack_scalar_by_precision(
+      precision_, number_to_dump, stage_charge(atom, force, false), pack_float_, pack_double_);
     put_packed(charge_var_, atom_start, atom_count);
   }
   if (quantities_.has_bec_) {
-    stage(sample_->bec_source(force), 9, gather_float_, host_float_);
     pack_tensor_by_precision(
       precision_,
       number_to_dump,
       rotate,
       cell_transform,
       ROW_MAJOR_COMPONENT,
-      host_float_,
+      stage_charge(atom, force, true),
       pack_float_,
       pack_double_);
     put_packed(bec_var_, tensor_start, tensor_count);
@@ -1038,7 +1060,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
       number_to_dump,
       rotate,
       cell_transform,
-      VIRIAL_COMPONENT,
+      VIRIAL_ROW_MAJOR,
       stage(atom, sample_->atom_virial, 9),
       pack_float_,
       pack_double_);

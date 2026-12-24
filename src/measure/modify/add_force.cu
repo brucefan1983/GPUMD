@@ -49,13 +49,15 @@ static void __global__ add_force(
 void Add_Force::setup_force(
   const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
 {
-  apply_force(0, group, atom, nullptr);
+  for (auto local_atoms : get_local_atoms(atom))
+    apply_force(0, local_atoms.groups(group), local_atoms.atom, local_atoms.stream);
 }
 
 void Add_Force::post_force(
   const int step, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
 {
-  apply_force(step + 1, group, atom, nullptr);
+  for (auto local_atoms : get_local_atoms(atom))
+    apply_force(step + 1, local_atoms.groups(group), local_atoms.atom, local_atoms.stream);
 }
 
 void Add_Force::apply_force(
@@ -75,6 +77,7 @@ void Add_Force::apply_force(
 
 Add_Force::Add_Force(const std::vector<std::string>& tokens, const std::vector<Group>& group)
 {
+  apply_every_step();
   const int num_param = tokens.size();
   action_name = "add_force";
   printf("Add force.\n");

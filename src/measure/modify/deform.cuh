@@ -18,6 +18,8 @@
 #include <string>
 #include <vector>
 
+void deform_atoms(Local_Atom_Range atoms, const double deformation_matrix[3][3]);
+
 class Deform : public Action
 {
 public:

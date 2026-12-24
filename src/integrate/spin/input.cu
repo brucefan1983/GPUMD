@@ -35,15 +35,15 @@ Major contributors:
 class Spin_Ensemble::Lattice_MTTK final : public Ensemble_MTTK
 {
 public:
-  Lattice_MTTK(const std::vector<std::string>& tokens, const GPU_Vector<double>& pressure_virial)
-    : Ensemble_MTTK(tokens), pressure_virial_(pressure_virial)
+  Lattice_MTTK(const std::vector<std::string>& tokens, Spin_Ensemble& spin)
+    : Ensemble_MTTK(tokens), spin_(spin)
   {
   }
 
   double get_temperature_period() const { return t_period_; }
 
 private:
-  const GPU_Vector<double>& pressure_virial_;
+  Spin_Ensemble& spin_;
 
   void find_thermo(
     const std::vector<Group>& group,
@@ -53,7 +53,7 @@ private:
     double* host,
     int count) override
   {
-    Ensemble::find_thermo(box.get_volume(), group, atom, thermo, host, count, &pressure_virial_);
+    spin_.find_spin_thermo(group, box, atom, thermo, host, count);
   }
 };
 
@@ -364,7 +364,7 @@ Spin_Ensemble::Spin_Ensemble(
   std::vector<std::string> lattice(tokens.begin(), tokens.begin() + spin_option_start);
   if (npt) {
     lattice[1] = "npt_mttk";
-    auto mttk = std::make_unique<Lattice_MTTK>(lattice, pressure_virial_);
+    auto mttk = std::make_unique<Lattice_MTTK>(lattice, *this);
     temperature1_ = mttk->t_start;
     temperature2_ = mttk->t_stop;
     temperature = temperature1_;

@@ -39,9 +39,10 @@ gpu_sum_components(size_t n, const double* values, double* sums, size_t stride)
   }
 }
 
-void sum_components(size_t n, int components, const double* values, double* sums, size_t stride)
+void sum_components(
+  size_t n, int components, const double* values, double* sums, size_t stride, gpuStream_t stream)
 {
-  gpu_sum_components<<<components, 1024>>>(n, values, sums, stride);
+  gpu_sum_components<<<components, 1024, 0, stream>>>(n, values, sums, stride);
   GPU_CHECK_KERNEL
 }
 
@@ -56,9 +57,8 @@ gpu_remove_mean_force(int n, double inverse_n, double* force, const double* sums
   }
 }
 
-void remove_mean_force(int n, double* force, double* sums)
+void remove_mean_force(int n, int total, double* force, const double* sums, gpuStream_t stream)
 {
-  sum_components(n, 3, force, sums);
-  gpu_remove_mean_force<<<(n - 1) / 128 + 1, 128>>>(n, 1.0 / n, force, sums);
+  gpu_remove_mean_force<<<(n - 1) / 128 + 1, 128, 0, stream>>>(n, 1.0 / total, force, sums);
   GPU_CHECK_KERNEL
 }

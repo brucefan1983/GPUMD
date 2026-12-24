@@ -49,8 +49,7 @@ void HAC::pre_run(
       PRINT_INPUT_ERROR(
         "The number of HAC correlation steps should not exceed the number of sampled frames.\n");
     }
-    heat_all_.resize(NUM_OF_HEAT_COMPONENTS * number_of_frames);
-    atom.heat_per_atom.resize(atom.number_of_atoms * 5);
+    heat_all_.initialize_heat(get_local_atoms(atom), NUM_OF_HEAT_COMPONENTS * number_of_frames);
   }
 }
 
@@ -68,9 +67,9 @@ void HAC::end_of_step(
 {
   if (!compute)
     return;
-
-  const int frame = (step + 1) / sample_interval - 1;
-  sample_heat(atom, heat_all_, frame, number_of_steps / sample_interval);
+  int nd = (step + 1) / sample_interval - 1;
+  int Nd = number_of_steps / sample_interval;
+  sample_heat(get_local_atoms(atom), heat_all_, nd, Nd);
 }
 
 // Calculate the Heat current Auto-Correlation function (HAC)
@@ -161,8 +160,9 @@ void HAC::post_run(
   GPU_Vector<double> hac_gpu(Nc * NUM_OF_HEAT_COMPONENTS);
   std::vector<double> hac_cpu(Nc * NUM_OF_HEAT_COMPONENTS);
 
+  double* heat = heat_all_.merge();
   // Here, the block size is fixed to 128, which is a good choice
-  gpu_find_hac<<<Nc, 128>>>(Nc, Nd, heat_all_.data(), hac_gpu.data());
+  gpu_find_hac<<<Nc, 128>>>(Nc, Nd, heat, hac_gpu.data());
   GPU_CHECK_KERNEL
 
   hac_gpu.copy_to_host(hac_cpu.data());

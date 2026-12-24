@@ -61,6 +61,7 @@ static __global__ void gpu_sib_predictor_midpoint(
   const double noise_prefactor,
   const std::uint64_t seed,
   const std::uint64_t step,
+  const int* global_id,
   const double* mforce,
   double* spin,
   double* spin_start,
@@ -96,9 +97,10 @@ static __global__ void gpu_sib_predictor_midpoint(
   const double hy = mforce[number_of_atoms + atom];
   const double hz = mforce[2 * number_of_atoms + atom];
   const double sigma = noise_prefactor > 0.0 ? sqrt(noise_prefactor / magnitude) : 0.0;
-  const double nx = sigma * gaussian(seed, atom + 1, step, 0);
-  const double ny = sigma * gaussian(seed, atom + 1, step, 1);
-  const double nz = sigma * gaussian(seed, atom + 1, step, 2);
+  const int id = global_id ? global_id[atom] : atom;
+  const double nx = sigma * gaussian(seed, id + 1, step, 0);
+  const double ny = sigma * gaussian(seed, id + 1, step, 1);
+  const double nz = sigma * gaussian(seed, id + 1, step, 2);
   noise_increment[atom] = nx;
   noise_increment[number_of_atoms + atom] = ny;
   noise_increment[2 * number_of_atoms + atom] = nz;
@@ -166,32 +168,23 @@ static __global__ void gpu_sib_corrector(
   spin[2 * number_of_atoms + atom] = magnitude * out_z;
 }
 
-Spin_SIB::Spin_SIB(double alpha, double gamma, double spin_temperature, int seed, Atom& atom)
-  : alpha_(alpha),
+Spin_SIB::Spin_SIB(
+  double alpha, double gamma, double spin_temperature, int seed, Local_Atom_Range atoms)
+  : Spin_Integrator(atoms, false),
+    alpha_(alpha),
     gamma_(gamma),
     spin_temperature_(spin_temperature),
     seed_(static_cast<std::uint64_t>(seed))
 {
-  const int number_of_atoms = atom.number_of_atoms;
-  const size_t spin_size = 3 * static_cast<size_t>(number_of_atoms);
-  if (
-    !atom.has_spin || atom.spin_per_atom.size() != spin_size ||
-    atom.mforce_per_atom.size() != spin_size) {
-    PRINT_INPUT_ERROR("SIB requires complete spin and mforce arrays.");
-  }
   if (
     !std::isfinite(alpha_) || alpha_ < 0.0 || !std::isfinite(gamma_) || gamma_ <= 0.0 ||
     !std::isfinite(spin_temperature_) || (spin_temperature_ < 0.0 && spin_temperature_ != -1.0) ||
     seed <= 0) {
     PRINT_INPUT_ERROR("SIB requires alpha >= 0, gamma > 0, stemp >= -1, and a positive seed.");
   }
-  atom.spin_velocity_initialized = false;
-  atom.spin_velocity_per_atom.fill(0.0);
-  spin_start_.resize(3 * number_of_atoms);
-  noise_increment_.resize(3 * number_of_atoms);
 }
 
-void Spin_SIB::compute1(const double time_step, Atom& atom)
+void Spin_SIB::compute1(const double time_step)
 {
   const double dt_ps = time_step * TIME_UNIT_CONVERSION / 1000.0;
   const double denominator = 1.0 + alpha_ * alpha_;
@@ -207,34 +200,47 @@ void Spin_SIB::compute1(const double time_step, Atom& atom)
     (alpha_ > 0.0 && noise_temperature > 0.0)
       ? 2.0 * alpha_ * gamma_ * K_B * noise_temperature * dt_ps / denominator
       : 0.0;
-  const int number_of_atoms = atom.number_of_atoms;
-  gpu_sib_predictor_midpoint<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    number_of_atoms,
-    drift,
-    alpha_,
-    noise_prefactor,
-    seed_,
-    step_,
-    atom.mforce_per_atom.data(),
-    atom.spin_per_atom.data(),
-    spin_start_.data(),
-    noise_increment_.data());
-  GPU_CHECK_KERNEL
+  initial_.initialize(atoms_, 6);
+  for (auto local_atoms : atoms_) {
+    const int p = local_atoms.index;
+    const int n = local_atoms.atom.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_sib_predictor_midpoint<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
+      n,
+      drift,
+      alpha_,
+      noise_prefactor,
+      seed_,
+      step_,
+      local_atoms.global_id,
+      local_atoms.atom.mforce_per_atom.data(),
+      local_atoms.atom.spin_per_atom.data(),
+      initial_.data(p),
+      initial_.data(p) + 3 * n);
+    GPU_CHECK_KERNEL
+  }
 }
 
-void Spin_SIB::compute2(const double time_step, Atom& atom)
+void Spin_SIB::compute2(const double time_step)
 {
   const double dt_ps = time_step * TIME_UNIT_CONVERSION / 1000.0;
   const double drift = gamma_ * dt_ps / (1.0 + alpha_ * alpha_);
-  const int number_of_atoms = atom.number_of_atoms;
-  gpu_sib_corrector<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    number_of_atoms,
-    drift,
-    alpha_,
-    spin_start_.data(),
-    noise_increment_.data(),
-    atom.mforce_per_atom.data(),
-    atom.spin_per_atom.data());
-  GPU_CHECK_KERNEL
+  initial_.update();
+  for (auto local_atoms : atoms_) {
+    const int p = local_atoms.index;
+    const int n = local_atoms.atom.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_sib_corrector<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
+      n,
+      drift,
+      alpha_,
+      initial_.data(p),
+      initial_.data(p) + 3 * n,
+      local_atoms.atom.mforce_per_atom.data(),
+      local_atoms.atom.spin_per_atom.data());
+    GPU_CHECK_KERNEL
+  }
   ++step_;
 }
