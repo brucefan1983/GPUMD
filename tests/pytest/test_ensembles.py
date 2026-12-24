@@ -269,6 +269,61 @@ K_B = 8.617343e-5
 
 TIME_UNIT_CONVERSION = 1.018051e1
 
+
+def _run_si_actions(directory, gpumd_command, commands):
+    root = Path(__file__).resolve().parents[2]
+    model = root / 'tests/regression/gpumd/fixtures/systems/t10_diamond_si.xyz'
+    shutil.copyfile(model, directory / 'model.xyz')
+    shutil.copyfile(root / 'potentials/nep/Si_2022_NEP4_3body.txt', directory / 'potential.txt')
+    (directory / 'run.in').write_text(POTENTIAL + 'velocity 300 seed 20260916\n' + commands)
+    subprocess.run([gpumd_command], cwd=directory, check=True, timeout=120)
+
+
+@pytest.mark.parametrize('sigma_squared', [1.0, 3.24])
+def test_ti_liquid_neighbor_range(tmp_path, gpumd_command, sigma_squared):
+    _run_si_actions(
+        tmp_path, gpumd_command,
+        'time_step 0.1\n'
+        f'ensemble ti_liquid temp 1000 tperiod 20 tequil 2 tswitch 4 press 0 sigmasqrd {sigma_squared} p 1\n'
+        'dump_xyz 1 frames.xyz precision double force\nrun 12\n'
+        'minimize sd -1 1\nensemble nve\ndump_thermo 1\nrun 1\n')
+    frames = (tmp_path / 'frames.xyz').read_text().splitlines()
+    count = int(frames[0])
+    assert len(frames) == 12 * (count + 2)
+    length = float(frames[1].split('Lattice="')[1].split()[0])
+    first, second = np.triu_indices(count, 1)
+    expected = []
+    for step in (2, 3, 4, 5, 6, 8, 9, 10, 11):
+        start = step * (count + 2) + 2
+        positions = np.loadtxt(frames[start:start + count], usecols=(1, 2, 3))
+        delta = positions[first] - positions[second]
+        delta -= length * np.rint(delta / length)
+        reduced = np.sum(delta ** 2, axis=1) / sigma_squared
+        expected.append(-8.6173e-5 * 1000 * np.log1p(-np.exp(-reduced[reduced < 16])).sum() / count)
+    observed = np.loadtxt(tmp_path / 'ti_liquid.csv', delimiter=',', skiprows=1, usecols=3)
+    np.testing.assert_allclose(observed, expected, rtol=1e-6, atol=0)
+    thermo = np.loadtxt(tmp_path / 'thermo.out')
+    assert thermo.shape == (18,) and np.isfinite(thermo).all()
+
+
+def test_action_sampling_across_runs(tmp_path, gpumd_command):
+    _run_si_actions(
+        tmp_path, gpumd_command,
+        'time_step 0\nensemble nve\nadd_force 0 0 0.125 0 0\n'
+        'compute_rdf 4.5 50 2\ncompute_adf 3 30 0 3.0\n'
+        'dump_xyz 6 driven.xyz precision double force\nrun 6\n'
+        'ensemble nve\ncompute_rdf 4.5 50 2\ncompute_adf 3 30 0 3.0\n'
+        'dump_xyz 6 free.xyz precision double force\nrun 6\n')
+    driven = np.loadtxt(tmp_path / 'driven.xyz', skiprows=2, usecols=(4, 5, 6))
+    free = np.loadtxt(tmp_path / 'free.xyz', skiprows=2, usecols=(4, 5, 6))
+    np.testing.assert_allclose(driven, free + [0.125, 0, 0], rtol=0, atol=1e-12)
+    for name, rows in [('rdf.out', 50), ('adf.out', 60)]:
+        data = np.loadtxt(tmp_path / name)
+        assert len(data) == 2 * rows
+        assert np.isfinite(data).all() and np.any(data[:, 1:] > 0)
+        np.testing.assert_allclose(data[:rows], data[rows:], rtol=1e-5, atol=1e-6)
+
+
 def _spin_fixture_model():
     return (FIXTURE / "c3l2s2_fege.nep").read_text()
 

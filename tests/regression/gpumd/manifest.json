@@ -2117,7 +2117,7 @@
     },
     {
       "id": "ti_liquid",
-      "description": "Liquid reference TI using an independent Uhlenbeck-Ford cell list",
+      "description": "Liquid reference TI using shared Uhlenbeck-Ford candidates",
       "suites": [
         "ti",
         "first_step_init",
