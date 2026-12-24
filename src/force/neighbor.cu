@@ -321,8 +321,8 @@ static void fill_cell_list(
   const double* y = x + position_stride;
   const double* z = y + position_stride;
   CHECK(gpuMemsetAsync(cell_count.data(), 0, sizeof(int) * N_cells, stream));
-  CHECK(gpuMemsetAsync(cell_count_sum.data(), 0, sizeof(int) * N_cells, stream));
-  CHECK(gpuMemsetAsync(cell_contents.data(), 0, sizeof(int) * N, stream));
+  if (!status)
+    CHECK(gpuMemsetAsync(cell_contents.data(), 0, sizeof(int), stream));
 
   find_cell_counts<<<grid_size, block_size, 0, stream>>>(
     box,
@@ -528,9 +528,10 @@ static void build_neighbor_list(
       {atoms_per_system, num_bins[0] * num_bins[1] * num_bins[2]});
     GPU_CHECK_KERNEL
 
+    if (pass == 1)
+      break;
     const int max_neighbors = read_neighbor_status(required, stream);
-
-    if (!resize_neighbor_list(max_neighbors, MN, max_slots, required_capacity && pass == 0, NN, NL))
+    if (!resize_neighbor_list(max_neighbors, MN, max_slots, required_capacity != nullptr, NN, NL))
       break;
     MN = NL.size() / NN.size();
     CHECK(gpuMemsetAsync(required, 0, sizeof(int), stream));
