@@ -335,7 +335,7 @@ void ADF::end_of_step(
     if (data.part)
       initialize_buffers(work, data.type.size());
     accumulate(work, box, data.cells, data.position, data.type, data.count, data.centers);
-    add_structure_counts(work.histogram, adf_, &partial_, data.part != nullptr);
+    data.collect(work.histogram, adf_, partial_);
   }
 
   const double delta = 180.0 / adf_bins_;

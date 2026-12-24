@@ -121,6 +121,23 @@ struct Structure_Partition {
   }
 };
 
+template <typename T>
+void add_structure_counts(
+  GPU_Vector<T>& gpu, std::vector<T>& counts, std::vector<T>* buffer, bool add = true)
+{
+  if (!add) {
+    gpu.copy_to_host(counts.data());
+    return;
+  }
+  auto& local = *buffer;
+  if (local.size() < counts.size())
+    local.resize(counts.size());
+  gpu.copy_to_host(local.data());
+  for (size_t i = 0; i < counts.size(); ++i) {
+    counts[i] += local[i];
+  }
+}
+
 struct Structure_Data {
   enum Layout { Histogram, Indexed };
   const GPU_Vector<int>& type;
@@ -133,6 +150,11 @@ struct Structure_Data {
   GPU_Vector<double>& histogram(GPU_Vector<double>& single, size_t n) const
   {
     return part ? part->prepare_histogram(n) : single;
+  }
+  template <typename T>
+  void collect(GPU_Vector<T>& buffer, std::vector<T>& counts, std::vector<T>& partial) const
+  {
+    add_structure_counts(buffer, counts, &partial, part != nullptr);
   }
   void collect(GPU_Vector<double>& buffer, std::vector<double>& counts) const;
 
@@ -153,23 +175,6 @@ struct Structure_Data {
     }
   }
 };
-
-template <typename T>
-void add_structure_counts(
-  GPU_Vector<T>& gpu, std::vector<T>& counts, std::vector<T>* buffer, bool add = true)
-{
-  if (!add) {
-    gpu.copy_to_host(counts.data());
-    return;
-  }
-  auto& local = *buffer;
-  if (local.size() < counts.size())
-    local.resize(counts.size());
-  gpu.copy_to_host(local.data());
-  for (size_t i = 0; i < counts.size(); ++i) {
-    counts[i] += local[i];
-  }
-}
 
 inline void Structure_Data::collect(GPU_Vector<double>& buffer, std::vector<double>& counts) const
 {

@@ -558,7 +558,7 @@ void CNA::end_of_step(
     if (diamond_ && work.nn4_idx.size() < data.type.size() * 4)
       work.nn4_idx.resize_reuse(data.type.size() * 4);
     find_cna(atom.number_of_atoms, box, data, work);
-    add_structure_counts(work.phase_counts, counts_, &partial_, data.part != nullptr);
+    data.collect(work.phase_counts, counts_, partial_);
   }
 
   fprintf(fid_, "%d", step + 1);

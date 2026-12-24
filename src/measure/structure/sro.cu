@@ -287,7 +287,7 @@ void SRO::end_of_step(
       data.centers,
       work.rc_square.data(),
       work.counts);
-    add_structure_counts(work.counts, counts_, &partial_, data.part != nullptr);
+    data.collect(work.counts, counts_, partial_);
   }
 
   const int N = atom.number_of_atoms;
