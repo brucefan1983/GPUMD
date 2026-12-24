@@ -64,14 +64,21 @@ def verify_migration(initial, state, p, name):
               f'{name} no internal crossing for P={p}')
 
 
-def verify_md(path, p, name, time):
+def verify_md(path, p, name, time, ensemble, steps):
     initial, = frames(path / 'model.xyz')
     row, = thermo_rows(path / 'thermo.out', 1)
     state, = frames(path / STATE)
     if name in ('nvt_ber', 'nvt_bdp', 'nvt_nhc') or name.startswith(('npt_ber', 'npt_scr')):
-        data = state['data']
-        ke = .5 * math.fsum(data['mass'][i // 3] * (v * 10.18051) ** 2 for i, v in enumerate(data['vel']))
-        close(row[1], ke, f'{name} final kinetic energy', 1e-8, 1e-8)
+        ke_per_kelvin = 1.5 * initial['n'] * 8.617343e-5
+        exact(row[0] > 0, f'{name} invalid temperature')
+        close(row[1], ke_per_kelvin * row[0], f'{name} sampled kinetic energy', 1e-8, 1e-8)
+        if name == 'nvt_ber' or name.startswith('npt_ber'):
+            start, end, tau = map(float, ensemble.split()[1:4])
+            target = start + (end - start) * (steps - 1) / steps
+            expected = row[1] + (ke_per_kelvin * target - row[1]) / tau
+            data = state['data']
+            ke = .5 * math.fsum(data['mass'][i // 3] * (v * 10.18051) ** 2 for i, v in enumerate(data['vel']))
+            close(ke, expected, f'{name} rescaled kinetic energy', 1e-8, 1e-8)
     restart, = frames(path / 'restart.xyz')
     for frame, schema in ((state, SCHEMA), (restart, RESTART_SCHEMA)):
         check_identity(frame, initial, range(initial['n']), dict(schema, group=initial['schema']['group']))
@@ -134,7 +141,7 @@ def integrators(potential):
         time = steps * float(dt)
         heat = ensemble.startswith('heat_')
         spec = dict(name=name, selected=False, kind='short', times=[time], changing_box=False) if heat else {}
-        verify = partial(verify_md, name=name, time=time)
+        verify = partial(verify_md, name=name, time=time, ensemble=ensemble, steps=steps)
         limits = {'compute.out': (.002, 2e-5), 'compute_chunk.out': (.002, 2e-5),
                   'msd.out': (1e-10, 5e-5), 'cmass.out': (2e-6, 2e-5)}
         return Case(name, 'integrators', files, (STATE, 'restart.xyz', 'thermo.out') + outputs,

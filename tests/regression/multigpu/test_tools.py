@@ -300,7 +300,7 @@ class ToolTests(unittest.TestCase):
         self.rewrite_xyz(directory / 'selected.xyz', corrupt)
         self.assertEqual(assess(checks.check_run, directory, initial, spec)[0], 'FAIL')
 
-    def test_berendsen_kinetic_energy_is_sampled_after_rescaling(self):
+    def test_berendsen_kinetic_energy_is_sampled_before_rescaling(self):
         directory, initial, _ = self.sample()
         def velocities(frames):
             for frame in frames:
@@ -311,10 +311,10 @@ class ToolTests(unittest.TestCase):
         row = [200, 3 * 8.617343e-5 * 200] + [0] * 7 + [x for r in self.tiny['box'] for x in r]
         (directory / 'thermo.out').write_text((' '.join(map(str, row)) + '\n') * 2)
         _, spec = cases.correctness('nvt')
-        self.assertEqual(assess(checks.check_run, directory, initial, spec)[0], 'FAIL')
+        self.assertEqual(assess(checks.check_run, directory, initial, spec)[0], 'PASS')
         row[:2] = [201, 3 * 8.617343e-5 * 201]
         (directory / 'thermo.out').write_text((' '.join(map(str, row)) + '\n') * 2)
-        self.assertEqual(assess(checks.check_run, directory, initial, spec)[0], 'PASS')
+        self.assertEqual(assess(checks.check_run, directory, initial, spec)[0], 'FAIL')
 
     def test_nve_drift_is_normalized_per_atom(self):
         initial = {'n': 2}

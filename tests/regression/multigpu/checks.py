@@ -254,6 +254,9 @@ def check_run(directory, initial, spec):
         metrics[prefix + 'potential_sum'] = metric([pe / n], [row[2] / n], 1e-8, 5e-11)
         metrics[prefix + 'header_energy'] = metric([pe / n], [header(frame, 'energy', 1)[0] / n], 1e-8)
         temperature, expected_ke = row[:2]
+        if spec['name'] in ('nvt', 'npt'):
+            temperature += (300 - temperature) / 100
+            expected_ke += (1.5 * n * 8.617343e-5 * 300 - expected_ke) / 100
         metrics[prefix + 'kinetic_sum'] = metric([ke / n], [expected_ke / n], 1e-7, 1e-8)
         metrics[prefix + 'temperature_from_ke'] = metric([2 * ke / (3 * n * 8.617343e-5)],
                                                          [temperature], 1e-5, 1e-8)
