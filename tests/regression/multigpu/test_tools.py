@@ -132,6 +132,18 @@ def assess(function, *args):
 
 
 class ToolTests(unittest.TestCase):
+    def test_partition_frame_contract(self):
+        frame = dict(n=2, meta={'lattice': '8 0 0 0 8 0 0 0 8'},
+                     schema={'id': ('I', 1), 'force': ('R', 3)},
+                     data={'id': [1, 2], 'force': [1., 0., 0., -1., 0., 0.]})
+        for delta, expected in ((1e-12, 0), (1., 1)):
+            data = dict(frame['data'], force=[1. + delta, 0., 0., -1., 0., 0.])
+            metrics = checks.compare_frame(frame, dict(frame, data=data), 'pair', (1e-6, 0))
+            self.assertEqual(metrics['pair:force']['exceedances'], expected)
+        with self.assertRaises(checks.CheckError):
+            data = dict(frame['data'], id=[2, 1])
+            checks.compare_frame(frame, dict(frame, data=data), 'pair', (1e-6, 0))
+
     def test_cuda_startup_error(self):
         message = ('CUDA Error:\n    File:       utilities/main_common.cu\n    Line:       50\n'
                    '    Error code: 1\n    Error text: invalid argument\n\nGPU information:\n')
