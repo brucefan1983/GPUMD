@@ -203,20 +203,13 @@ void MultiGPU::sample_atoms(
       continue;
     const int p = block.partition;
     gpu_detail::Device_Guard guard(device_id(p));
-    unpack_samples<<<(block.size + 127) / 128, 128, 0, block.stream>>>(
+    unpack_samples<<<(block.size + 127) / 128, 128, 0, stream(p)>>>(
       block,
       samples.routes[p].unpack.data(),
       reinterpret_cast<const double*>(state_receive_[p].data()),
       width,
       step);
     GPU_CHECK_KERNEL
-    if (block.stream != stream(p)) {
-      auto& done = state_read_[p];
-      if (!done.get())
-        done.create(device_id(p));
-      done.record_on_current_device(block.stream);
-      partitions_[p].stream.wait_on_current_device(done);
-    }
   }
 }
 

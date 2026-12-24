@@ -117,6 +117,7 @@ private:
   struct Projection {
     int device, begin;
     int count;
+    gpuStream_t stream = nullptr;
     gpublasHandle_t handle;
     GPU_Vector<float> eigenvectors[3];
     GPU_Vector<float> sqrtmass, rsqrtmass;

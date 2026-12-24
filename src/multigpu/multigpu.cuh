@@ -209,7 +209,6 @@ public:
       int partition;
       size_t offset, size;
       double* fields[12];
-      gpuStream_t stream = nullptr;
     };
 
     Block& add(int partition, int begin, int end, const int* selected);
@@ -300,7 +299,7 @@ private:
   GPU_Pinned_Vector<int> neighbor_status_;
   GPU_Pinned_Vector<double> host_thermo_, partial_sums_;
   Partition partitions_[max_partitions];
-  GPU_Event transfer_ready_[max_partitions], state_read_[max_partitions];
+  GPU_Event transfer_ready_[max_partitions];
   Exchange exchanges_[max_partitions];
   bool peer_access_[max_partitions][max_partitions] = {};
   struct Staging_Buffer {

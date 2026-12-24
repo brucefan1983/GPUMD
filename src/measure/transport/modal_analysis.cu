@@ -263,6 +263,8 @@ void MODAL_ANALYSIS::Projection::prepare(
     count, ids, mass.data(), sqrtmass.data(), rsqrtmass.data());
   GPU_CHECK_KERNEL
   CHECK_BLAS(gpublasCreate(&handle));
+  if (stream)
+    CHECK_BLAS(gpublasSetStream(handle, stream));
 }
 
 void MODAL_ANALYSIS::Projection::project(
@@ -275,7 +277,7 @@ void MODAL_ANALYSIS::Projection::project(
 
   const int grid_size = (count - 1) / BLOCK_SIZE + 1;
   // precalculate velocity*sqrt(mass)
-  elemwise_mass_scale<<<grid_size, BLOCK_SIZE>>>(
+  elemwise_mass_scale<<<grid_size, BLOCK_SIZE, 0, stream>>>(
     count,
     ids,
     sqrtmass.data(),
@@ -288,7 +290,7 @@ void MODAL_ANALYSIS::Projection::project(
   GPU_CHECK_KERNEL
 
   // Scale stress tensor by inv(sqrt(mass))
-  prepare_sm<<<grid_size, BLOCK_SIZE>>>(
+  prepare_sm<<<grid_size, BLOCK_SIZE, 0, stream>>>(
     count,
     ids,
     virial_per_atom.data(),
@@ -369,21 +371,13 @@ void MODAL_ANALYSIS::compute_heat(Atom& atom)
       block.project(num_modes, nullptr, block.velocity, block.virial);
     }
     if (projections_.size() > 1) {
-      int previous = -1;
-      for (const auto& block : projections_) {
-        if (block.device == previous)
-          continue;
-        gpu_detail::Device_Guard guard(block.device);
-        CHECK(gpuStreamSynchronize(nullptr));
-        previous = block.device;
-      }
+      multigpu_->order_partition_streams();
       for (size_t p = 1; p < projections_.size(); ++p) {
         auto& block = projections_[p];
         merge_projection(p, block.modal_velocity, first.modal_velocity);
         for (int d = 0; d < 3; ++d)
           merge_projection(p, block.projected_virial[d], first.projected_virial[d]);
       }
-      multigpu_->partition(0).stream.synchronize();
     }
   } else {
     first.project(
@@ -406,10 +400,10 @@ void MODAL_ANALYSIS::compute_heat(Atom& atom)
 
   const int grid_size = (num_modes - 1) / BLOCK_SIZE + 1;
   if (method == GKMA_METHOD) {
-    gpu_update_jm<SET><<<grid_size, BLOCK_SIZE>>>(
+    gpu_update_jm<SET><<<grid_size, BLOCK_SIZE, 0, first.stream>>>(
       num_modes, current[0].data(), current[1].data(), current[2].data(), jm.data());
   } else if (method == HNEMA_METHOD) {
-    gpu_update_jm<ACCUMULATE><<<grid_size, BLOCK_SIZE>>>(
+    gpu_update_jm<ACCUMULATE><<<grid_size, BLOCK_SIZE, 0, first.stream>>>(
       num_modes, current[0].data(), current[1].data(), current[2].data(), jm.data());
   }
   GPU_CHECK_KERNEL
@@ -582,6 +576,7 @@ void MODAL_ANALYSIS::pre_run(
       axis.resize(eig_size);
     GPU_Vector<double> mass;
     if (multigpu_) {
+      block.stream = multigpu_->stream(p);
       block.velocity.resize(3 * n);
       block.virial.resize(9 * n);
       const int* ids = cpu_participating_atoms_.empty() ? nullptr : cpu_participating_atoms_.data();
@@ -673,6 +668,12 @@ void MODAL_ANALYSIS::pre_run(
   size_t bin_out_size = num_bins_ * NUM_OF_HEAT_COMPONENTS;
   bin_out.resize(bin_out_size);
   cpu_bin_out_.resize(bin_out_size);
+  if (multigpu_) {
+    for (const auto& block : projections_) {
+      gpu_detail::Device_Guard guard(block.device);
+      CHECK(gpuStreamSynchronize(nullptr));
+    }
+  }
 }
 
 void MODAL_ANALYSIS::post_force(
@@ -703,7 +704,8 @@ void MODAL_ANALYSIS::end_of_step(
   if (method == HNEMA_METHOD && !((step + 1) % output_interval == 0))
     return;
 
-  gpu_bin_modes<<<num_bins_, BIN_BLOCK>>>(
+  const auto stream = projections_.front().stream;
+  gpu_bin_modes<<<num_bins_, BIN_BLOCK, 0, stream>>>(
     num_modes,
     bin_count.data(),
     bin_sum.data(),
@@ -718,13 +720,14 @@ void MODAL_ANALYSIS::end_of_step(
     float factor =
       KAPPA_UNIT_CONVERSION / (box.get_volume() * temperature * fe_ * (float)samples_per_output_);
     int num_bins_stored = num_bins_ * NUM_OF_HEAT_COMPONENTS;
-    gpu_scale_jm<<<(num_bins_stored - 1) / BLOCK_SIZE + 1, BLOCK_SIZE>>>(
+    gpu_scale_jm<<<(num_bins_stored - 1) / BLOCK_SIZE + 1, BLOCK_SIZE, 0, stream>>>(
       num_bins_stored, factor, bin_out.data());
     GPU_CHECK_KERNEL
   }
 
   // Compute thermal conductivity and output
-  bin_out.copy_to_host(cpu_bin_out_.data());
+  bin_out.copy_to_host_async(cpu_bin_out_.data(), stream);
+  CHECK(gpuStreamSynchronize(stream));
   FILE* fid = fopen(output_file_position, "a");
   for (int i = 0; i < num_bins_; i++) {
     fprintf(
@@ -741,7 +744,7 @@ void MODAL_ANALYSIS::end_of_step(
 
   if (method == HNEMA_METHOD) {
     int grid_size = (num_heat_stored_ - 1) / BLOCK_SIZE + 1;
-    gpu_reset_data<<<grid_size, BLOCK_SIZE>>>(num_heat_stored_, jm.data());
+    gpu_reset_data<<<grid_size, BLOCK_SIZE, 0, stream>>>(num_heat_stored_, jm.data());
     GPU_CHECK_KERNEL
   }
 }
@@ -752,6 +755,8 @@ void MODAL_ANALYSIS::post_run(const int, const double, Integrate&, Atom&, Box&)
     return;
   for (auto& block : projections_) {
     gpu_detail::Device_Guard guard(block.device);
+    if (block.stream)
+      CHECK(gpuStreamSynchronize(block.stream));
     CHECK_BLAS(gpublasDestroy(block.handle));
   }
   compute = 0;

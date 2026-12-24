@@ -233,7 +233,6 @@ void CorrelationHistory::add_group(
     block.group = group;
     gpu_detail::Device_Guard guard(block.device);
     auto& output = samples_.add(p, start, end, ids);
-    output.stream = block.stream;
     block.allocate(output.size, steps_, 1, direction_ >= 0);
     if (mass) {
       std::vector<double> weights(block.count);
