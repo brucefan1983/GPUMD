@@ -39,7 +39,9 @@ struct Force_Input {
   const std::vector<Group>& group;
   float temperature = 0.0f;
 
-  Force_Domain domain(gpuStream_t stream = nullptr) const
+  gpuStream_t stream = nullptr;
+
+  Force_Domain domain() const
   {
     return make_force_domain(
       number_of_atoms,
@@ -66,6 +68,7 @@ public:
   void compute_domain(
     const Force_Domain& domain, const Candidate_List& candidates, const Force_Context& context);
 
+  virtual void reset_state() {}
   virtual bool is_temperature_dependent() const { return false; }
 
   virtual GPU_Vector<float>& get_charge_reference()

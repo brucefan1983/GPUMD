@@ -49,7 +49,7 @@ void Potential::compute(const Force_Input& input)
   if (neighbors_->get_candidate_stride() != static_cast<size_t>(n)) {
     neighbors_->initialize_auto(cutoff, n);
   }
-  neighbors_->update(n, input.box, input.position);
+  neighbors_->update(n, input.box, input.position, input.stream);
   neighbors_->check_cutoff(cutoff);
   compute_domain(input.domain(), candidate_list(*neighbors_, n), {input.group, input.temperature});
 }

@@ -101,9 +101,10 @@ void clear_force_properties(
   const int number_of_atoms,
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+  GPU_Vector<double>& virial_per_atom,
+  gpuStream_t stream)
 {
-  initialize_properties<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
+  initialize_properties<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
     number_of_atoms,
     force_per_atom.data(),
     force_per_atom.data() + number_of_atoms,
@@ -133,7 +134,8 @@ void compute_single_potential(Potential& potential, Force_Input input)
 {
   check_force_array_sizes(
     input.number_of_atoms, input.type, input.position, input.potential, input.force, input.virial);
-  clear_force_properties(input.number_of_atoms, input.potential, input.force, input.virial);
+  clear_force_properties(
+    input.number_of_atoms, input.potential, input.force, input.virial, input.stream);
   if (!potential.is_temperature_dependent())
     input.temperature = 0.0f;
   potential.compute(input);
