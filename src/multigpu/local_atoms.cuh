@@ -21,6 +21,10 @@ struct Local_Atoms {
 
   Local_Atoms(MultiGPU* multi, int p) : Local_Atoms(multi, p, multi->local_atom(p)) {}
 
+  const Group& group(const Group& global, int method = 0) const
+  {
+    return groups_ ? (*groups_)[method] : global;
+  }
   std::vector<Group>& groups() const { return *groups_; }
   const std::vector<Group>& groups(const std::vector<Group>& global) const
   {
@@ -54,17 +58,29 @@ public:
     return multi_ ? multi_->number_of_atoms() : global_->number_of_atoms;
   }
   int size() const { return multi_ ? multi_->number_of_partitions() : 1; }
+  const double* read_partials(
+    const GPU_Vector<double>* partial,
+    double* single,
+    size_t width,
+    bool include_empty = false) const
+  {
+    if (multi_)
+      return multi_->read_partials(partial, width, include_empty);
+    if (include_empty || global_->number_of_atoms) {
+      if (stream_)
+        CHECK(gpuStreamSynchronize(stream_));
+      partial->copy_to_host(single, width);
+    } else
+      std::fill_n(single, width, 0.0);
+    return single;
+  }
   void reduce_sum(
     GPU_Vector<double>* partial, double* totals, size_t width, bool include_empty = false) const
   {
     if (multi_)
       multi_->reduce_sum(partial, totals, width, include_empty);
-    else if (include_empty || global_->number_of_atoms) {
-      if (stream_)
-        CHECK(gpuStreamSynchronize(stream_));
-      partial[0].copy_to_host(totals, width);
-    } else
-      std::fill_n(totals, width, 0.0);
+    else
+      read_partials(partial, totals, width, include_empty);
   }
   Local_Atom_Range begin() const { return *this; }
   Local_Atom_Range end() const

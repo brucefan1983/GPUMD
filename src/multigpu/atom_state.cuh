@@ -24,7 +24,7 @@ public:
       layout_.reset();
       fields_.resize(1);
       if (fields_[0].size() != width * n)
-        fields_[0].resize(width * n);
+        fields_[0].resize_reuse(width * n);
     }
   }
 
@@ -46,6 +46,22 @@ public:
     }
   }
 
+  void gather(std::vector<T>& values)
+  {
+    if (multi_)
+      multi_->gather<T>(nullptr, values, fields_.data());
+    else {
+      values.resize(fields_[0].size());
+      fields_[0].copy_to_host(values.data());
+    }
+  }
+  void scatter(const std::vector<T>& values)
+  {
+    if (multi_)
+      multi_->scatter<T>(nullptr, values, fields_.data());
+    else
+      fields_[0].copy_from_host(values.data(), values.size());
+  }
   void update() { update(multi_); }
 
   void update(MultiGPU* multi)

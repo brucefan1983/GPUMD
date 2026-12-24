@@ -144,13 +144,16 @@ public:
     std::vector<T>* scratch = nullptr,
     bool ready = false);
   template <typename T>
-  void scatter(GPU_Vector<T> Atom::* field, const std::vector<T>& values)
+  void scatter(
+    GPU_Vector<T> Atom::* field, const std::vector<T>& values, GPU_Vector<T>* target = nullptr)
   {
     if (!distributed()) {
-      ((*atom_).*field).copy_from_host(values.data(), values.size());
+      auto& data = target ? target[0] : (*atom_).*field;
+      data.copy_from_host(values.data(), values.size());
       return;
     }
-    synchronize();
+    if (!target)
+      synchronize();
     const size_t total = number_of_atoms();
     const size_t width = values.size() / total;
     std::vector<T> local;
@@ -159,7 +162,7 @@ public:
       const size_t n = part.atom.number_of_atoms;
       if (!n)
         continue;
-      auto& data = part.atom.*field;
+      auto& data = target ? target[p] : part.atom.*field;
       if (
         !width || values.size() != width * total || data.size() != width * n ||
         part.cpu_global_id.size() != n)
@@ -173,8 +176,8 @@ public:
         for (size_t d = 0; d < width; ++d)
           local[i + d * n] = values[id + d * total];
       }
-      data.copy_from_host(local.data());
-      CHECK(gpuStreamSynchronize(nullptr));
+      data.copy_from_host_async(local.data(), part.stream.get());
+      CHECK(gpuStreamSynchronize(part.stream.get()));
     }
   }
   bool update_partitions(Box& box, double cutoff, bool need_ids, bool all_local_rows);
