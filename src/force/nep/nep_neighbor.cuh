@@ -20,8 +20,27 @@ Major contributors:
 
 #pragma once
 #include "force/neighbor.cuh"
+#include "utilities/gpu_pinned_vector.cuh"
 #include <algorithm>
 #include <cmath>
+#include <vector>
+
+class NEP_Neighbor_Report
+{
+public:
+  void write(
+    const Force_Domain& domain,
+    GPU_Vector<int>& radial,
+    GPU_Vector<int>& angular,
+    int radial_limit,
+    int angular_limit,
+    int& calls,
+    int replicas = 1);
+
+private:
+  std::vector<int> counts_;
+  GPU_Pinned_Vector<int> pinned_;
+};
 
 struct NEP_Neighbor_Error {
   enum Kind { Radial = 1, Angular, Position };

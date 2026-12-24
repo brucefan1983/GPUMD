@@ -42,6 +42,7 @@ Major contributors:
 #include <cstddef>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -55,27 +56,7 @@ const std::string ELEMENTS[NUM_ELEMENTS] = {
 
 void NEP::initialize_dftd3(const RunInput& run_input)
 {
-  for (const auto& line : run_input.lines()) {
-    const std::vector<std::string>& tokens = line.tokens;
-    if (!tokens.empty() && tokens[0] == "dftd3") {
-      if (tokens.size() != 4 && tokens.size() != 5) {
-        PRINT_INPUT_ERROR("dftd3 must have 3 parameters and an optional damping (bj or zero).");
-      }
-      std::string damping = tokens.size() == 5 ? tokens[4] : "bj";
-      std::string xc_functional = tokens[1];
-      float rc_potential = get_double_from_token(tokens[2], __FILE__, __LINE__);
-      float rc_coordination_number = get_double_from_token(tokens[3], __FILE__, __LINE__);
-      has_dftd3_ = true;
-      dftd3_.initialize(
-        xc_functional,
-        rc_potential,
-        rc_coordination_number,
-        model_.paramb.num_types,
-        model_.zbl.atomic_numbers,
-        damping);
-      break;
-    }
-  }
+  has_dftd3_ = dftd3_.initialize(run_input, model_.paramb.num_types, model_.zbl.atomic_numbers);
 }
 
 NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_input)
@@ -85,8 +66,6 @@ NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_in
   workspace_.reserve(model_, num_atoms);
   workspace_.error.resize(1, {});
   neighbor_manager_.initialize(rc, num_atoms, model_.paramb.MN_radial);
-  cpu_NN_radial_.resize(num_atoms);
-  cpu_NN_angular_.resize(num_atoms);
   initialize_dftd3(run_input);
 }
 
@@ -963,26 +942,43 @@ void NEP_Model::compute_small_box_forces(
   }
 }
 
-void NEP::report_neighbors(bool small_box, int n)
+void NEP_Neighbor_Report::write(
+  const Force_Domain& domain,
+  GPU_Vector<int>& radial,
+  GPU_Vector<int>& angular,
+  int radial_limit,
+  int angular_limit,
+  int& calls,
+  int replicas)
 {
-  static int counts[2][2] = {};
-  int& count = counts[is_temperature_dependent()][small_box];
-  if (count++ % 1000)
+  const int call = calls++;
+  if (call % 1000)
     return;
-  const auto& paramb = model_.paramb;
-  auto& radial = small_box ? workspace_.small_box.NN_radial : workspace_.NN_radial;
-  auto& angular = small_box ? workspace_.small_box.NN_angular : workspace_.NN_angular;
-  cpu_NN_radial_.resize(n);
-  cpu_NN_angular_.resize(n);
-  radial.copy_to_host(cpu_NN_radial_.data(), n);
-  angular.copy_to_host(cpu_NN_angular_.data(), n);
-  std::ofstream output_file("neighbor.out", std::ios_base::app);
-  output_file << "Neighbor info at step " << count - 1 << ": "
-              << "radial(max=" << paramb.MN_radial
-              << ",actual=" << *std::max_element(cpu_NN_radial_.begin(), cpu_NN_radial_.end())
-              << "), angular(max=" << paramb.MN_angular
-              << ",actual=" << *std::max_element(cpu_NN_angular_.begin(), cpu_NN_angular_.end())
-              << ")." << std::endl;
+  const size_t n = domain.num_owned;
+  int* counts;
+  if (domain.stream) {
+    if (pinned_.size() < n * 2)
+      pinned_.resize(n * 2);
+    counts = pinned_.data();
+    radial.copy_to_host_async(counts, n, domain.stream);
+    angular.copy_to_host_async(counts + n, n, domain.stream);
+    CHECK(gpuStreamSynchronize(domain.stream));
+  } else {
+    counts_.resize(n * 2);
+    counts = counts_.data();
+    radial.copy_to_host(counts, n);
+    angular.copy_to_host(counts + n, n);
+  }
+  const int radial_max = *std::max_element(counts, counts + n);
+  const int angular_max = *std::max_element(counts + n, counts + n * 2);
+  static std::mutex mutex;
+  std::lock_guard<std::mutex> lock(mutex);
+  std::ofstream output("neighbor.out", std::ios_base::app);
+  output << "Neighbor info at step " << call;
+  if (replicas > 1)
+    output << " (batch of " << replicas << " replicas)";
+  output << ": radial(max=" << radial_limit << ",actual=" << radial_max
+         << "), angular(max=" << angular_limit << ",actual=" << angular_max << ")." << std::endl;
 }
 
 void NEP::compute_forces(
@@ -1003,10 +999,17 @@ void NEP::compute(const Force_Input& input)
     neighbor_manager_.invalidate();
     model_.compute_small_box(domain, ebox, workspace_, input.temperature);
   } else {
-    neighbor_manager_.update(N, input.box, input.position);
+    neighbor_manager_.update(N, input.box, input.position, domain.stream);
     compute_forces(domain, candidate_list(neighbor_manager_, N), {input.group, input.temperature});
   }
-  report_neighbors(small, N);
+  static int counts[2][2] = {};
+  report_.write(
+    domain,
+    small ? workspace_.small_box.NN_radial : workspace_.NN_radial,
+    small ? workspace_.small_box.NN_angular : workspace_.NN_angular,
+    model_.paramb.MN_radial,
+    model_.paramb.MN_angular,
+    domain.stream ? calls_[small] : counts[is_temperature_dependent()][small]);
   if (has_dftd3_) {
     dftd3_.compute(domain);
   }

@@ -40,9 +40,8 @@ private:
   DFTD3 dftd3_;
   bool has_dftd3_ = false;
   NeighborManager neighbor_manager_;
-  std::vector<int> cpu_NN_radial_;
-  std::vector<int> cpu_NN_angular_;
+  NEP_Neighbor_Report report_;
+  int calls_[2] = {};
 
-  void report_neighbors(bool small_box, int n);
   void initialize_dftd3(const RunInput& run_input);
 };

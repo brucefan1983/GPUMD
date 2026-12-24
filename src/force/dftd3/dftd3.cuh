@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 class Box;
+class RunInput;
 struct Force_Domain;
 
 class DFTD3
@@ -45,17 +46,11 @@ public:
     float h[18];
   };
 
-  void compute(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& potential_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom);
   void compute(const Force_Domain& domain);
   void compute_large_box(const Force_Domain& domain);
 
+  bool initialize(
+    const RunInput& input, int num_types, const int* atomic_numbers, bool allow_damping = true);
   void initialize(
     std::string& ex_functional,
     const float rc_radial,

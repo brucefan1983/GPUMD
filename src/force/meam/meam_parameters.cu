@@ -781,6 +781,22 @@ private:
 };
 } // namespace
 
+static std::vector<std::string>
+meam_parameter_files(const char* filename, const std::vector<std::string>& input)
+{
+  if (input.size() < 3)
+    input_error(filename, "expected library and parameter paths");
+  std::vector<std::string> paths{resolve_path(filename, input[1])};
+  if (input[2] != "NULL")
+    paths.push_back(resolve_path(filename, input[2]));
+  return paths;
+}
+
+std::vector<std::string> meam_parameter_files(const char* filename)
+{
+  return meam_parameter_files(filename, records(filename, true));
+}
+
 MeamParameters read_meam_parameters(const char* filename, int number_of_types)
 {
   const auto input = records(filename, true);
@@ -803,8 +819,9 @@ MeamParameters read_meam_parameters(const char* filename, int number_of_types)
   if (std::adjacent_find(sorted.begin(), sorted.end()) != sorted.end()) {
     input_error(filename, "the element list contains duplicates");
   }
-  const auto library = resolve_path(filename, input[1]);
-  const auto params = input[2] == "NULL" ? std::string() : resolve_path(filename, input[2]);
+  const auto files = meam_parameter_files(filename, input);
+  const auto& library = files.front();
+  const auto params = files.size() == 1 ? std::string() : files.back();
   auto library_names = names;
   if (input.size() == 4) {
     const auto aliases = get_tokens(input[3]);

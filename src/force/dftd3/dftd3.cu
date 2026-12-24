@@ -40,6 +40,7 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/run_input.cuh"
 #include <cstddef>
 #include <iostream>
 #include <string>
@@ -1206,28 +1207,6 @@ void DFTD3::compute_large_box(const Force_Domain& domain)
   GPU_CHECK_KERNEL
 }
 
-void DFTD3::compute(
-  const int N,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
-{
-  compute(make_force_domain(
-    N,
-    N,
-    N,
-    box,
-    type,
-    position_per_atom,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom,
-    nullptr));
-}
-
 void DFTD3::compute(const Force_Domain& domain)
 {
   if (!domain.num_owned)
@@ -1270,6 +1249,33 @@ void DFTD3::check_elements(const Force_Domain& domain)
     PRINT_INPUT_ERROR(msg.c_str());
   }
   elements_checked_ = true;
+}
+
+bool DFTD3::initialize(
+  const RunInput& input, int num_types, const int* atomic_numbers, bool allow_damping)
+{
+  for (const auto& line : input.lines()) {
+    const auto& tokens = line.tokens;
+    if (tokens.empty() || tokens[0] != "dftd3")
+      continue;
+    if (tokens.size() != 4 && (!allow_damping || tokens.size() != 5)) {
+      if (!allow_damping)
+        PRINT_INPUT_ERROR("dftd3 must have 3 parameters");
+      PRINT_INPUT_ERROR("dftd3 must have 3 parameters and an optional damping (bj or zero).");
+    }
+    std::string functional = tokens[1];
+    const float radial = get_double_from_token(tokens[2], __FILE__, __LINE__);
+    const float angular = get_double_from_token(tokens[3], __FILE__, __LINE__);
+    initialize(
+      functional,
+      radial,
+      angular,
+      num_types,
+      atomic_numbers,
+      tokens.size() == 5 ? tokens[4] : "bj");
+    return true;
+  }
+  return false;
 }
 
 void DFTD3::initialize(

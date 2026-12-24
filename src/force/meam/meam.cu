@@ -1297,7 +1297,7 @@ void MEAM::compute(const Force_Input& input)
   if (rebuilt) {
     NeighborManager local;
     local.initialize_auto(radius, n);
-    local.update(n, input.box, input.position);
+    local.update(n, input.box, input.position, domain.stream);
     list.build_compact(domain, candidate_list(local, n), radius, 0.75 * rc);
   }
   compute_from_neighbors(domain, rebuilt);
