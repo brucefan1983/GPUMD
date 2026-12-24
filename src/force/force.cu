@@ -377,11 +377,37 @@ const GPU_Vector<double>& Force::apply_pbc(
   return wrapped_position;
 }
 
-void Force::compute_potentials(const Force_Input& input)
+void Force::complete_neighbors(Box& box, int n, const GPU_Vector<double>& position)
 {
+  if (request_.list.NN)
+    return;
+  if (!fallback_) {
+    fallback_ = std::make_unique<NeighborManager>();
+    fallback_->initialize_auto(request_.cutoff, n);
+  }
+  fallback_->update(n, box, position);
+  request_.list = candidate_list(*fallback_, n);
+}
+
+Neighbor_View Force::neighbors(int p, const Atom& atom) const
+{
+  if (!multigpu_)
+    return {request_.list, atom.position_per_atom};
+  auto& part = multigpu_->partition(p);
+  return {candidate_list(part.neighbor_manager, part.atom.number_of_atoms), part.local_position};
+}
+
+void Force::compute_potentials(Force_Input input)
+{
+  if (request_.cutoff > 0) {
+    request_.list = {};
+    input.request = &request_;
+  }
   for (auto& potential : potentials_) {
     potential->compute(input);
   }
+  if (input.request)
+    complete_neighbors(input.box, input.number_of_atoms, input.position);
   if (potential_mode_ == PotentialMode::Average) {
     average_properties(input.number_of_atoms, input.potential, input.force, input.virial, nullptr);
   }
@@ -474,4 +500,8 @@ void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)
   atom.mforce_per_atom.fill(0.0);
   GPU_CHECK_KERNEL
   spin_runtime_->compute(*potentials_[0], box, atom);
+  if (request_.cutoff > 0) {
+    request_.list = {};
+    complete_neighbors(box, number_of_atoms, atom.position_per_atom);
+  }
 }

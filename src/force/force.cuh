@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include "force/force_domain.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
 #include "single_potential.cuh"
@@ -31,6 +32,12 @@ class RunInput;
 class Spin_Runtime;
 class Atom;
 class MultiGPU;
+class NeighborManager;
+
+struct Neighbor_View {
+  Candidate_List list;
+  const GPU_Vector<double>& position;
+};
 
 class Force
 {
@@ -39,7 +46,8 @@ public:
   ~Force();
 
   void bind(MultiGPU& multigpu);
-  void initialize_partitions(const Box& box);
+  void initialize_partitions(const Box& box, double requested = 0.0);
+  Neighbor_View neighbors(int p, const Atom& atom) const;
   void compute_on_partition_streams(Box& box, bool stream_verlet = false);
   MultiGPU* multigpu() const { return multigpu_; }
 
@@ -85,6 +93,9 @@ private:
   MultiGPU* multigpu_ = nullptr;
   std::vector<std::unique_ptr<Potential>> domain_potentials_;
   Potential_Model::Layout layout_ = Potential_Model::Single;
+  Neighbor_Request request_;
+  std::unique_ptr<NeighborManager> fallback_;
+  void complete_neighbors(Box& box, int n, const GPU_Vector<double>& position);
   double neighbor_cutoff_ = 0.0;
   bool uses_nep_neighbors() const { return !has_non_nep_ && !spin_runtime_; }
   enum class PotentialMode { Unspecified, Sum, Average };
@@ -115,5 +126,5 @@ private:
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial,
     gpuStream_t stream);
-  void compute_potentials(const Force_Input& input);
+  void compute_potentials(Force_Input input);
 };

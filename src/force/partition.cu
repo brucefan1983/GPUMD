@@ -65,13 +65,16 @@ void MultiGPU::Partition::update_labels(const std::vector<Group>& global)
   }
 }
 
-void Force::initialize_partitions(const Box& box)
+void Force::initialize_partitions(const Box& box, double requested)
 {
-  if (!multigpu_ || multigpu_->initialized())
+  request_ = {requested, {}};
+  fallback_.reset();
+  if (!multigpu_)
     return;
   if (potentials_.empty())
     PRINT_INPUT_ERROR("A potential must be specified before the first run.");
-  double rc = 0.0;
+  neighbor_cutoff_ = requested;
+  double rc = requested;
   for (const auto& potential : potentials_) {
     rc = std::max(rc, potential->partition_cutoff());
     if (uses_nep_neighbors()) {
@@ -103,7 +106,7 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
   const bool all_rows = layout_ == Potential_Model::AllRows;
   const bool rebuilt = multigpu.update_partitions(
     box,
-    use_neighbors ? neighbor_cutoff_ : 0.0,
+    use_neighbors ? neighbor_cutoff_ : request_.cutoff,
     layers || layout_ == Potential_Model::Topology,
     all_rows);
   for (int p = 0; p < multigpu.number_of_partitions(); ++p) {

@@ -287,8 +287,16 @@ static bool enable_peer_access(int device, int other)
 
 void MultiGPU::initialize(const Box& box, double rc)
 {
-  if (!distributed() || initialized())
+  if (!distributed())
     return;
+  if (initialized()) {
+    if (rc_ != rc) {
+      rc_ = rc;
+      partitions_valid_ = false;
+      check_box(box);
+    }
+    return;
+  }
   if (atom_->number_of_beads != 0)
     PRINT_INPUT_ERROR("MultiGPU does not support beads.");
   if (partition_direction_ < 0)
