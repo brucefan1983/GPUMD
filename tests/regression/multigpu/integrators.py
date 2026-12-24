@@ -66,8 +66,12 @@ def verify_migration(initial, state, p, name):
 
 def verify_md(path, p, name, time):
     initial, = frames(path / 'model.xyz')
-    thermo_rows(path / 'thermo.out', 1)
+    row, = thermo_rows(path / 'thermo.out', 1)
     state, = frames(path / STATE)
+    if name in ('nvt_ber', 'nvt_bdp', 'nvt_nhc') or name.startswith(('npt_ber', 'npt_scr')):
+        data = state['data']
+        ke = .5 * math.fsum(data['mass'][i // 3] * (v * 10.18051) ** 2 for i, v in enumerate(data['vel']))
+        close(row[1], ke, f'{name} final kinetic energy', 1e-8, 1e-8)
     restart, = frames(path / 'restart.xyz')
     for frame, schema in ((state, SCHEMA), (restart, RESTART_SCHEMA)):
         check_identity(frame, initial, range(initial['n']), dict(schema, group=initial['schema']['group']))
@@ -359,7 +363,7 @@ def ti_cases(potential):
             ('ti_nep', 'temp 300 nep2 second.txt tswitch 3 tequil 2')):
         files = {'nep.txt': potential}
         if name == 'ti_nep':
-            files['second.txt'] = larger
+            files['nep.txt'], files['second.txt'] = larger, original
         yield ti_case(name, name.replace('_auto', ''), args, model, files)
 
 

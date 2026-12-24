@@ -246,7 +246,8 @@ def check_auxiliary_order(path, p):
 
 
 def auxiliary(potential, p):
-    files = {'model.xyz': silicon(nx=44, crossing=True), 'nep.txt': potential,
+    files = {'model.xyz': silicon(nx=44, crossing=True),
+             'nep.txt': potential.replace('cutoff 5 5 53 53', 'cutoff 5.7 5.7 96 96'),
              'aux.txt': auxiliary_model('nep', 5.6, 401)}
     setup = ['potential nep.txt', 'time_step .15', 'ensemble nve']
     counts = (2, 3, 8)
@@ -301,8 +302,8 @@ def auxiliary(potential, p):
                      limits={name: (3e-5, 3e-4) for name in outputs}, verify=check_identical)
     files = {'model.xyz': silicon(nx=5 * p, length=25 * p), 'nep.txt': potential, 'aux.txt': files['aux.txt'],
              'run.in': 'potential nep.txt\nensemble nve\ndump_observer 1 1 0 1 aux.txt\nrun 1\n'}
-    yield Case('auxiliary_box_limit', 'auxiliary', files, outputs=(), partitions=(2,),
-               kind='reject', reason='at least 8 cells for the auxiliary potential')
+    yield Case('auxiliary_wide', 'auxiliary', files, outputs=('observer0.out', 'observer1.out'), partitions=(2,),
+               kind='fallback', reason='auxiliary cutoff exceeds primary cutoff.')
 
 
 def check_exchange(path, p):
@@ -336,7 +337,8 @@ def exchange():
                 'compute_extrapolation nep_file aux.txt asi_file asi.txt '
                 'gamma_low 0 gamma_high 10000 check_interval 1 dump_interval 1', 'run 4']
     return trajectory('extrapolation_exchange', files, commands, ('extrapolation_dump.xyz',),
-                      group='auxiliary', partitions=(2,), maximum=2, verify=check_exchange, quick=True)
+                      group='auxiliary', partitions=(2,), maximum=2, verify=check_exchange, quick=True,
+                      kind='fallback', reason='auxiliary cutoff exceeds primary cutoff.')
 
 
 def cases(repo, p):

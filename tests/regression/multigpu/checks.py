@@ -253,14 +253,7 @@ def check_run(directory, initial, spec):
                              for j in range(n) for d in range(3))
         metrics[prefix + 'potential_sum'] = metric([pe / n], [row[2] / n], 1e-8, 5e-11)
         metrics[prefix + 'header_energy'] = metric([pe / n], [header(frame, 'energy', 1)[0] / n], 1e-8)
-        # Berendsen thermo is evaluated before velocity rescaling, whereas
-        # dump_xyz sees the rescaled velocities. Honor that established timing.
-        temperature = row[0]
-        expected_ke = row[1]
-        if 'berendsen' in spec:
-            settings = spec['berendsen']
-            temperature += (settings['temperature'] - temperature) / settings['tau']
-            expected_ke = 1.5 * n * 8.617343e-5 * temperature
+        temperature, expected_ke = row[:2]
         metrics[prefix + 'kinetic_sum'] = metric([ke / n], [expected_ke / n], 1e-7, 1e-8)
         metrics[prefix + 'temperature_from_ke'] = metric([2 * ke / (3 * n * 8.617343e-5)],
                                                          [temperature], 1e-5, 1e-8)

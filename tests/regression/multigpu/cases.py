@@ -163,8 +163,6 @@ def correctness(name):
                     'npt': 'npt_ber 300 300 100 0 100 1000'}.get(name, 'nve')
         text += segment(ensemble=ensemble)
         spec['changing_box'] = name == 'npt'
-        if name in ('nvt', 'npt'):
-            spec['berendsen'] = {'temperature': 300, 'tau': 100}
         if name == 'append':
             spec.update(executions=2, times=[.25, .5, .25, .5])
     return text, spec
