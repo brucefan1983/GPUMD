@@ -468,7 +468,6 @@ static __global__ void find_partial_force_angular(
 }
 
 static __global__ void find_properties_many_body_response(
-  const int* ids,
   Neighbor_Error* error,
   const bool is_dipole,
   const int number_of_particles,
@@ -525,7 +524,7 @@ static __global__ void find_properties_many_body_response(
       float f12z = g_f12z[index];
 
       const int slot =
-        find_reverse_neighbor(n1, n2, number_of_particles, ids, g_neighbor_number, g_neighbor_list);
+        find_reverse_neighbor(n1, n2, number_of_particles, g_neighbor_number, g_neighbor_list);
       if (slot < 0) {
         error->record(Neighbor_Error::Missing, n1, 0, 0);
         return;
@@ -658,7 +657,6 @@ void NEP_Response::compute_large_box(
   GPU_CHECK_KERNEL
 
   find_properties_many_body_response<<<grid_size, BLOCK_SIZE>>>(
-    nullptr,
     data_.neighbor_error.data(),
     is_dipole_model,
     N,

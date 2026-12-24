@@ -69,16 +69,15 @@ int grow_neighbor_capacity(int required, int limit);
 void report_neighbor_error(const char* message);
 
 static __device__ inline int
-find_reverse_neighbor(int i, int j, int n, const int* ids, const int* counts, const int* list)
+find_reverse_neighbor(int i, int j, int n, const int* counts, const int* list)
 {
-  const int target = ids ? ids[i] : i;
   int lo = 0, hi = counts[j] - 1;
   while (lo <= hi) {
     const int mid = (lo + hi) / 2;
     const int other = list[j + static_cast<size_t>(mid) * n];
     if (other == i)
       return mid;
-    if ((ids ? ids[other] : other) < target)
+    if (other < i)
       lo = mid + 1;
     else
       hi = mid - 1;

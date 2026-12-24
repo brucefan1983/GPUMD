@@ -91,7 +91,6 @@ struct ILP_Data {
   }
   void build_reverse(
     const Force_Domain& domain,
-    const int* global_id,
     const int* intra_NN,
     const int* intra_NL,
     ILP_Neighbor_Status* status);
