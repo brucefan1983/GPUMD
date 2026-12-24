@@ -25,12 +25,15 @@ public:
              16.0 * std::numeric_limits<float>::epsilon();
     fraction.resize(n);
     owner.resize(n);
+    local.resize(n);
     for (int p = 0; p < gpu.number_of_partitions(); ++p) {
       lower[p] = std::numeric_limits<double>::infinity();
       upper[p] = -std::numeric_limits<double>::infinity();
       const double center = (p + 0.5) / gpu.number_of_partitions();
+      int index = 0;
       for (int id : gpu.partition(p).cpu_global_id) {
         owner[id] = p;
+        local[id] = index++;
         double f = h[0] * position[id] + h[1] * position[id + size_t(n)] +
                    h[2] * position[id + 2 * size_t(n)];
         f -= std::nearbyint(f - center);
@@ -42,7 +45,7 @@ public:
   }
 
   std::vector<double> position, fraction;
-  std::vector<int> owner;
+  std::vector<int> owner, local;
   double lower[MultiGPU::max_partitions], upper[MultiGPU::max_partitions];
   double radius;
 };

@@ -120,3 +120,62 @@ void Structure_Cells::neighbors(
     nullptr,
     false);
 }
+
+void Spatial_Search::begin(MultiGPU* gpu)
+{
+  ready = false;
+  use_local = false;
+  if (cells)
+    cells->source = nullptr;
+  if (gpu && parts.empty())
+    parts = std::vector<Structure_Partition>(gpu->number_of_partitions());
+  for (auto& part : parts) {
+    part.ready = false;
+    part.cells.source = nullptr;
+  }
+}
+
+bool Spatial_Search::needs_positions(
+  MultiGPU* gpu, const Box& box, double cutoff, Structure_Data::Layout layout)
+{
+  if (!gpu || ready)
+    return false;
+  if (layout == Structure_Data::Indexed) {
+    use_local = false;
+    return true;
+  }
+  if (!use_local)
+    use_local = gpu->can_reuse_neighbors(box, cutoff);
+  return !use_local;
+}
+
+Structure_Data Spatial_Search::data(
+  MultiGPU* gpu,
+  const Atom& atom,
+  const Box& box,
+  double cutoff,
+  int p,
+  bool bead,
+  gpuStream_t stream)
+{
+  if (!gpu)
+    return {
+      atom.type,
+      bead ? atom.position_beads[0] : atom.position_per_atom,
+      *cells,
+      atom.number_of_atoms,
+      nullptr,
+      nullptr};
+  auto& part = parts[p];
+  auto& local = gpu->partition(p);
+  const int count = local.atom.number_of_atoms;
+  if (use_local && !ready)
+    return {local.local_type, local.local_position, part.cells, count, nullptr, &part};
+  if (!ready) {
+    sample.prepare(*gpu, box, cutoff);
+    ready = true;
+  }
+  if (!part.ready)
+    part.prepare(sample, atom, p, count, stream);
+  return {part.type, part.position, part.cells, count, part.centers.data(), &part};
+}

@@ -26,11 +26,11 @@
 
 void Measure_Sample::prepare_cells(int n)
 {
-  if (!cells_) {
-    cells_ = std::make_unique<Structure_Cells>();
-    cells_->counts.resize(n);
-    cells_->offsets.resize(n);
-    cells_->contents.resize(n);
+  if (!search_.cells) {
+    search_.cells = std::make_unique<Structure_Cells>();
+    search_.cells->counts.resize(n);
+    search_.cells->offsets.resize(n);
+    search_.cells->contents.resize(n);
   }
 }
 
@@ -49,18 +49,10 @@ void Measure_Sample::begin()
   bec_ready_ = false;
   for (auto* field : fields())
     field->begin();
-  structure_ready_ = false;
-  local_structure_ = false;
-  if (cells_)
-    cells_->source = nullptr;
+  if (structure_cutoff > 0 || search_.cells)
+    search_.begin(gpu_);
   for (auto& field : fields_)
     field.valid = false;
-  if (gpu_ && structure_cutoff > 0 && parts_.empty())
-    parts_ = std::vector<Structure_Partition>(gpu_->number_of_partitions());
-  for (auto& part : parts_) {
-    part.ready = false;
-    part.cells.source = nullptr;
-  }
 }
 
 void Measure_Sample::invalidate_forces()
@@ -315,7 +307,7 @@ const std::vector<T>& Measure_Sample::read_field(
 const std::vector<double>& Measure_Sample::get(Number key, int method, int group)
 {
   auto& full = find(key, nullptr, -1, -1);
-  auto& all = key == &Atom::position_per_atom ? structure_.position : full.values;
+  auto& all = key == &Atom::position_per_atom ? search_.sample.position : full.values;
   auto& field = method < 0 ? full : find(key, nullptr, method, group);
   return read_field(
     key,
@@ -336,37 +328,9 @@ const std::vector<float>& Measure_Sample::get(Scalar key, int method, int group)
 Structure_Data Measure_Sample::structure_data(
   const Atom& atom, const Box& box, int p, Structure_Data::Layout layout, bool bead)
 {
-  if (!gpu_)
-    return {
-      atom.type,
-      bead ? atom.position_beads[0] : atom.position_per_atom,
-      cells(),
-      atom.number_of_atoms,
-      nullptr,
-      nullptr};
-  auto& part = parts_[p];
-  if (!structure_ready_ && !bead && layout == Structure_Data::Histogram) {
-    if (!local_structure_)
-      local_structure_ = gpu_->can_reuse_neighbors(box, structure_cutoff);
-    if (local_structure_) {
-      auto& local = gpu_->partition(p);
-      return {
-        local.local_type,
-        local.local_position,
-        part.cells,
-        local.atom.number_of_atoms,
-        nullptr,
-        &part};
-    }
-  }
-  if (!structure_ready_) {
+  if (search_.needs_positions(gpu_, box, structure_cutoff, bead ? Structure_Data::Indexed : layout))
     get(&Atom::position_per_atom);
-    structure_.prepare(*gpu_, box, structure_cutoff);
-    structure_ready_ = true;
-  }
-  if (!part.ready)
-    part.prepare(structure_, atom, p);
-  return {part.type, part.position, part.cells, int(part.owned.size()), part.centers.data(), &part};
+  return search_.data(gpu_, atom, box, structure_cutoff, p, bead);
 }
 
 const std::vector<double>& Sample_Field::get(Atom& atom, bool enabled, int method, int group)

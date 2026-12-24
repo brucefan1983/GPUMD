@@ -73,7 +73,8 @@ struct Structure_Partition {
   }
 
   bool ready = false;
-  void prepare(const Structure_Sample& sample, const Atom& atom, int p)
+  void
+  prepare(const Structure_Sample& sample, const Atom& atom, int p, int count, gpuStream_t stream)
   {
     id.clear();
     owned.clear();
@@ -84,12 +85,13 @@ struct Structure_Partition {
       ready = true;
       return;
     }
+    owned.resize(count);
     const size_t n = atom.number_of_atoms;
     const double center = 0.5 * (sample.lower[p] + sample.upper[p]);
     const double width = 0.5 * (sample.upper[p] - sample.lower[p]) + sample.radius;
     for (size_t i = 0; i < n; ++i) {
       if (sample.owner[i] == p) {
-        owned.push_back(id.size());
+        owned[sample.local[i]] = id.size();
       } else {
         double d = sample.fraction[i] - center;
         d -= std::nearbyint(d);
@@ -112,11 +114,11 @@ struct Structure_Partition {
       position.resize_reuse(3 * size);
       type.resize_reuse(size);
     }
-    position.copy_from_host(host.data());
-    type.copy_from_host(types.data());
+    position.copy_from_host_async(host.data(), stream);
+    type.copy_from_host_async(types.data(), stream);
     if (centers.size() != owned.size())
       centers.resize_reuse(owned.size());
-    centers.copy_from_host(owned.data());
+    centers.copy_from_host_async(owned.data(), stream);
     ready = true;
   }
 };
@@ -181,3 +183,21 @@ inline void Structure_Data::collect(GPU_Vector<double>& buffer, std::vector<doub
   if (part)
     add_structure_counts(buffer, counts, &part->host);
 }
+
+struct Spatial_Search {
+  std::unique_ptr<Structure_Cells> cells;
+  Structure_Sample sample;
+  std::vector<Structure_Partition> parts;
+  bool ready = false;
+  bool use_local = false;
+  void begin(MultiGPU* gpu);
+  bool needs_positions(MultiGPU* gpu, const Box& box, double cutoff, Structure_Data::Layout layout);
+  Structure_Data data(
+    MultiGPU* gpu,
+    const Atom& atom,
+    const Box& box,
+    double cutoff,
+    int p,
+    bool bead = false,
+    gpuStream_t stream = nullptr);
+};

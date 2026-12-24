@@ -74,7 +74,7 @@ public:
   GPU_Vector<float>& bec_source(Force& force) const;
 
   void prepare_cells(int n);
-  Structure_Cells& cells() { return *cells_; }
+  Structure_Cells& cells() { return *search_.cells; }
 
   void prepare_virial(int components);
   const std::vector<double>& virial(GPU_Vector<double>& data, size_t components);
@@ -144,17 +144,13 @@ private:
   std::vector<float> host_float_;
   std::vector<int> group_index_;
   int method_ = -1;
-  std::unique_ptr<Structure_Cells> cells_;
+  Spatial_Search search_;
   size_t virial_ready_ = 0;
   bool fields_ready_ = false;
   void wait_for_fields();
   bool charge_ready_ = false;
   bool bec_ready_ = false;
   std::vector<float> bec_;
-  bool structure_ready_ = false;
-  bool local_structure_ = false;
   std::vector<double> total_;
   std::vector<GPU_Vector<double>> partial_;
-  Structure_Sample structure_;
-  std::vector<Structure_Partition> parts_;
 };
