@@ -393,7 +393,6 @@ __global__ void gpu_torsion_angles(
   const DeviceParamsT<real> params,
   const int stride,
   const int num_owned,
-  const int* __restrict__ g_id,
   const int* __restrict__ g_type,
   const int* __restrict__ g_bond_num,
   BondDataT<real>* g_bond_list,
@@ -418,9 +417,7 @@ __global__ void gpu_torsion_angles(
     const size_t idx_jk = static_cast<size_t>(j) * max_bonds + m_jk;
     const BondDataT<real>& b_jk = g_bond_list[idx_jk];
     const int k = b_jk.nbr;
-    if (
-      (g_id ? g_id[j] > g_id[k] : j > k) || (j == k && m_jk >= b_jk.sym_index) ||
-      b_jk.BO <= thb_cut)
+    if (j > k || (j == k && m_jk >= b_jk.sym_index) || b_jk.BO <= thb_cut)
       continue;
 
     const int tk = params.map_type(g_type[k]);
@@ -712,7 +709,7 @@ __global__ void gpu_hydrogen_bonds(
 } // namespace
 
 template <typename real>
-void ReaxFFEngine<real>::compute_bonded_terms(const Force_Domain& domain, const int* ids)
+void ReaxFFEngine<real>::compute_bonded_terms(const Force_Domain& domain)
 {
   const int N = domain.num_owned;
   const int stride = domain.num_local;
@@ -758,7 +755,6 @@ void ReaxFFEngine<real>::compute_bonded_terms(const Force_Domain& domain, const 
       d_params_,
       stride,
       N,
-      ids,
       domain.type,
       bond_num_.data(),
       bond_list_.data(),
@@ -794,7 +790,7 @@ void ReaxFFEngine<real>::compute_bonded_terms(const Force_Domain& domain, const 
   }
 }
 
-template void ReaxFFEngine<float>::compute_bonded_terms(const Force_Domain&, const int*);
-template void ReaxFFEngine<double>::compute_bonded_terms(const Force_Domain&, const int*);
+template void ReaxFFEngine<float>::compute_bonded_terms(const Force_Domain&);
+template void ReaxFFEngine<double>::compute_bonded_terms(const Force_Domain&);
 
 } // namespace reaxff

@@ -20,9 +20,7 @@ Major contributors:
   Benrui Tang: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "multigpu/multigpu.cuh"
 #include "reaxff_engine.cuh"
-#include "reaxff_exchange.cuh"
 #include "reaxff_gpu_utils.cuh"
 #include "reaxff_math.cuh"
 #include "utilities/error.cuh"
@@ -97,8 +95,7 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
   BondDataT<real>* g_bond_list,
   AtomBondStateT<real>* g_state,
   int* g_hbond_num,
-  int* g_hbond_list,
-  const bool filter_qeq)
+  int* g_hbond_list)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N)
@@ -115,7 +112,6 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
   const int max_hbonds = params.ctrl.max_hbonds;
 
   int nb = 0;
-  int num_qeq = 0;
   int nhb = 0;
   real total_bo_p = real(0.0);
 
@@ -129,12 +125,6 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
     const real r2 = xij * xij + yij * yij + zij * zij;
     if (r2 < real(1.0e-10))
       continue;
-    if (filter_qeq) {
-      if (r2 <= real(1.0e-10) || r2 >= params.ctrl.nonb_cut * params.ctrl.nonb_cut)
-        continue;
-      if (++num_qeq > params.ctrl.max_nbrs)
-        break;
-    }
 
     const int tj = params.map_type(g_type[j]);
     if (
@@ -255,7 +245,6 @@ __global__ void gpu_compute_corrected_bo_and_lp(
 template <typename real>
 __global__ void gpu_bo_forces_pass1(
   const int N,
-  const int* __restrict__ g_id,
   const int max_bonds,
   const int* __restrict__ g_bond_num,
   const BondDataT<real>* __restrict__ g_bond_list,
@@ -275,7 +264,7 @@ __global__ void gpu_bo_forces_pass1(
     const size_t idx_ij = static_cast<size_t>(i) * max_bonds + m;
     const BondDataT<real>& b = g_bond_list[idx_ij];
     const int j = b.nbr;
-    if ((g_id ? g_id[i] > g_id[j] : i > j) || b.sym_index < 0 || (i == j && m >= b.sym_index))
+    if (i > j || b.sym_index < 0 || (i == j && m >= b.sym_index))
       continue;
 
     const size_t idx_ji = static_cast<size_t>(j) * max_bonds + b.sym_index;
@@ -300,7 +289,6 @@ template <typename real>
 __global__ void gpu_bo_forces_pass2(
   const int stride,
   const int num_owned,
-  const int* __restrict__ g_id,
   const int max_bonds,
   const int* __restrict__ g_bond_num,
   const BondDataT<real>* __restrict__ g_bond_list,
@@ -325,7 +313,7 @@ __global__ void gpu_bo_forces_pass2(
     const size_t idx_ij = static_cast<size_t>(i) * max_bonds + m;
     const BondDataT<real>& b = g_bond_list[idx_ij];
     const int j = b.nbr;
-    if ((g_id ? g_id[i] > g_id[j] : i > j) || b.sym_index < 0 || (i == j && m >= b.sym_index))
+    if (i > j || b.sym_index < 0 || (i == j && m >= b.sym_index))
       continue;
     if (b.d <= real(1.0e-10))
       continue;
@@ -365,7 +353,7 @@ void ReaxFFEngine<real>::compute_bond_orders(
   const bool use_qeq_nbr = (d_params_.ctrl.qeq_flag != 0) &&
                            (d_params_.ctrl.nonb_cut >= d_params_.ctrl.bond_cut) &&
                            (!has_hbonds_ || d_params_.ctrl.nonb_cut >= d_params_.ctrl.hbond_cut);
-  if (use_qeq_nbr && domain.num_owned == N) {
+  if (use_qeq_nbr) {
     gpu_build_bond_list_and_uncorrected_bo<real, true><<<grid, BO_BLOCK_SIZE, 0, domain.stream>>>(
       d_params_,
       N,
@@ -381,8 +369,7 @@ void ReaxFFEngine<real>::compute_bond_orders(
       bond_list_.data(),
       atom_state_.data(),
       hb_num_ptr,
-      hb_list_ptr,
-      false);
+      hb_list_ptr);
   } else {
     gpu_build_bond_list_and_uncorrected_bo<real, false><<<grid, BO_BLOCK_SIZE, 0, domain.stream>>>(
       d_params_,
@@ -399,8 +386,7 @@ void ReaxFFEngine<real>::compute_bond_orders(
       bond_list_.data(),
       atom_state_.data(),
       hb_num_ptr,
-      hb_list_ptr,
-      use_qeq_nbr);
+      hb_list_ptr);
   }
   GPU_CHECK_KERNEL
 }
@@ -416,14 +402,13 @@ void ReaxFFEngine<real>::correct_bond_orders(const Force_Domain& domain)
 }
 
 template <typename real>
-void ReaxFFEngine<real>::compute_bond_order_forces(const Force_Domain& domain, const int* ids)
+void ReaxFFEngine<real>::compute_bond_order_forces(const Force_Domain& domain)
 {
   const int N = domain.num_owned;
   const int grid = (N + BO_BLOCK_SIZE - 1) / BO_BLOCK_SIZE;
 
   gpu_bo_forces_pass1<real><<<grid, BO_BLOCK_SIZE, 0, domain.stream>>>(
     N,
-    ids,
     d_params_.ctrl.max_bonds,
     bond_num_.data(),
     bond_list_.data(),
@@ -435,14 +420,13 @@ void ReaxFFEngine<real>::compute_bond_order_forces(const Force_Domain& domain, c
 }
 
 template <typename real>
-void ReaxFFEngine<real>::compute_bond_forces(const Force_Domain& domain, const int* ids)
+void ReaxFFEngine<real>::compute_bond_forces(const Force_Domain& domain)
 {
   const int N = domain.num_owned;
   const int grid = (N + BO_BLOCK_SIZE - 1) / BO_BLOCK_SIZE;
   gpu_bo_forces_pass2<real><<<grid, BO_BLOCK_SIZE, 0, domain.stream>>>(
     domain.num_local,
     N,
-    ids,
     d_params_.ctrl.max_bonds,
     bond_num_.data(),
     bond_list_.data(),
@@ -457,71 +441,13 @@ void ReaxFFEngine<real>::compute_bond_forces(const Force_Domain& domain, const i
   GPU_CHECK_KERNEL
 }
 
-template <typename real>
-void ReaxFFEngine<real>::compute_partition_bonds(
-  MultiGPU& devices, Box& box, ReaxFFEngine<real>** engines)
-{
-  ReaxFFExchange exchange(devices, engines);
-  AtomBondStateT<real>* states[MultiGPU::max_partitions] = {};
-  BondDataT<real>* bonds[MultiGPU::max_partitions] = {};
-  int* counts[MultiGPU::max_partitions] = {};
-  const int count = devices.number_of_partitions();
-  for (int p = 0; p < count; ++p) {
-    auto& part = devices.partition(p);
-    if (!part.atom.number_of_atoms)
-      continue;
-    gpu_detail::Device_Guard guard(part.device_id);
-    auto& engine = *engines[p];
-    states[p] = engine.atom_state_.data();
-    bonds[p] = engine.bond_list_.data();
-    counts[p] = engine.bond_num_.data();
-    engine.compute_bond_orders(
-      part.force_domain(box), candidate_list(part.neighbor_manager, part.num_local));
-  }
-  exchange.exchange_state(states, false, &AtomBondStateT<real>::Delta_p);
-  exchange.exchange_state(states, false, &AtomBondStateT<real>::Delta_boc);
-
-  for (int p = 0; p < count; ++p) {
-    auto& part = devices.partition(p);
-    const int n = part.atom.number_of_atoms;
-    if (!n)
-      continue;
-    gpu_detail::Device_Guard guard(part.device_id);
-    const auto domain = part.force_domain(box);
-    engines[p]->correct_bond_orders(domain);
-    engines[p]->compute_bonded_terms(domain, part.local_id.data());
-  }
-  exchange.exchange_state(states, true, &AtomBondStateT<real>::CdDelta);
-  exchange.exchange_bonds(bonds, counts, engines[0]->d_params_.ctrl.max_bonds);
-
-  for (int p = 0; p < count; ++p) {
-    auto& part = devices.partition(p);
-    if (!part.atom.number_of_atoms)
-      continue;
-    gpu_detail::Device_Guard guard(part.device_id);
-    engines[p]->compute_bond_order_forces(part.force_domain(box), part.local_id.data());
-  }
-  exchange.exchange_state(states, true, &AtomBondStateT<real>::CdDelta_p);
-
-  for (int p = 0; p < count; ++p) {
-    auto& part = devices.partition(p);
-    if (!part.atom.number_of_atoms)
-      continue;
-    gpu_detail::Device_Guard guard(part.device_id);
-    engines[p]->compute_bond_forces(part.force_domain(box), part.local_id.data());
-  }
-}
-
-template void ReaxFFEngine<float>::compute_partition_bonds(MultiGPU&, Box&, ReaxFFEngine<float>**);
-template void
-ReaxFFEngine<double>::compute_partition_bonds(MultiGPU&, Box&, ReaxFFEngine<double>**);
 template void ReaxFFEngine<float>::compute_bond_orders(const Force_Domain&, const Candidate_List&);
 template void ReaxFFEngine<double>::compute_bond_orders(const Force_Domain&, const Candidate_List&);
 template void ReaxFFEngine<float>::correct_bond_orders(const Force_Domain&);
 template void ReaxFFEngine<double>::correct_bond_orders(const Force_Domain&);
-template void ReaxFFEngine<float>::compute_bond_order_forces(const Force_Domain&, const int*);
-template void ReaxFFEngine<double>::compute_bond_order_forces(const Force_Domain&, const int*);
-template void ReaxFFEngine<float>::compute_bond_forces(const Force_Domain&, const int*);
-template void ReaxFFEngine<double>::compute_bond_forces(const Force_Domain&, const int*);
+template void ReaxFFEngine<float>::compute_bond_order_forces(const Force_Domain&);
+template void ReaxFFEngine<double>::compute_bond_order_forces(const Force_Domain&);
+template void ReaxFFEngine<float>::compute_bond_forces(const Force_Domain&);
+template void ReaxFFEngine<double>::compute_bond_forces(const Force_Domain&);
 
 } // namespace reaxff

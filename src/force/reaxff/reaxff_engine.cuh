@@ -22,7 +22,6 @@ Major contributors:
 
 #include "force/neighbor.cuh"
 #include "model/box.cuh"
-#include "multigpu/atom_state.cuh"
 #include "reaxff_ffield.cuh"
 #include "reaxff_gpu_utils.cuh"
 #include "reaxff_types.cuh"
@@ -47,15 +46,9 @@ public:
   void compute(const Force_Input& input);
   void reset_state() { qeq_hist_count_ = 0; }
 
-  static void
-  compute_partitions(MultiGPU& devices, Box& box, ReaxFFEngine<real>** engines, bool rebuilt);
-
   GPU_Vector<float>& get_charge_reference() { return charge_float_; }
 
 private:
-  friend struct ReaxFFExchange;
-  GPU_Vector<unsigned char> owner_buffer_;
-  GPU_Vector<unsigned char> ghost_buffer_;
   double rc_ = 10.0;
   int num_atoms_ = 0;
   bool has_torsions_ = true;
@@ -95,7 +88,7 @@ private:
   GPU_Vector<real> qeq_H_diag_inv_;
   GPU_Vector<real> qeq_s_;
   GPU_Vector<real> qeq_t_;
-  Atom_State<real, true> qeq_history_;
+  GPU_Vector<real> qeq_history_;
   GPU_Vector<real> qeq_r_s_;
   GPU_Vector<real> qeq_r_t_;
   GPU_Vector<real> qeq_d_s_;
@@ -104,24 +97,18 @@ private:
   GPU_Vector<real> qeq_q_t_;
   GPU_Vector<real> qeq_z_s_;
   GPU_Vector<real> qeq_z_t_;
-  std::vector<GPU_Vector<double>> qeq_scalars_;
+  GPU_Vector<double> qeq_scalars_;
   int qeq_hist_count_ = 0;
 
   void upload_parameters(const ForceFieldTyped<real>& ff);
-  void initialize_buffers(int num_atoms, gpuStream_t stream, bool distributed = false);
+  void initialize_buffers(int num_atoms, gpuStream_t stream);
   void clear_properties(gpuStream_t stream);
-  void migrate_history(MultiGPU& devices);
-  static void compute_partition_bonds(MultiGPU& devices, Box& box, ReaxFFEngine<real>** engines);
-  static void solve_qeq(
-    MultiGPU* devices,
-    ReaxFFEngine<real>** engines,
-    const Box& box,
-    const Force_Domain* single = nullptr);
+  void solve_qeq(const Force_Domain& domain, const Candidate_List& candidates);
   void compute_bond_orders(const Force_Domain& domain, const Candidate_List& candidates);
   void correct_bond_orders(const Force_Domain& domain);
-  void compute_bonded_terms(const Force_Domain& domain, const int* ids = nullptr);
-  void compute_bond_order_forces(const Force_Domain& domain, const int* ids = nullptr);
-  void compute_bond_forces(const Force_Domain& domain, const int* ids = nullptr);
+  void compute_bonded_terms(const Force_Domain& domain);
+  void compute_bond_order_forces(const Force_Domain& domain);
+  void compute_bond_forces(const Force_Domain& domain);
   void compute_nonbonded_and_flush(const Force_Domain& domain, const Candidate_List& candidates);
 };
 

@@ -21,7 +21,6 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "reaxff_engine.cuh"
-#include "reaxff_exchange.cuh"
 #include "reaxff_math.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -454,206 +453,126 @@ __global__ void gpu_qeq_combine_charges(
   q_float[i] = static_cast<float>(qi);
 }
 
-void reduce_qeq_scalars(
-  MultiGPU& devices, GPU_Vector<double>* scalars, int offset, int count, double* sum)
-{
-  double totals[20];
-  devices.reduce_sum(scalars, totals, offset + count);
-  for (int i = offset; i < offset + count; ++i)
-    sum[i] = totals[i];
-  for (int k = 0; k < devices.number_of_partitions(); ++k) {
-    if (!devices.local_atom(k).number_of_atoms)
-      continue;
-    gpu_detail::Device_Guard guard(devices.device_id(k));
-    CHECK(gpuMemcpyAsync(
-      scalars[k].data() + offset,
-      sum + offset,
-      sizeof(double) * count,
-      gpuMemcpyHostToDevice,
-      devices.stream(k)));
-  }
-}
-
 } // namespace
 
 template <typename real>
-void ReaxFFEngine<real>::solve_qeq(
-  MultiGPU* devices, ReaxFFEngine<real>** engines, const Box& box, const Force_Domain* single)
+void ReaxFFEngine<real>::solve_qeq(const Force_Domain& domain, const Candidate_List& candidates)
 {
-  ReaxFFExchange exchange(devices, engines);
-  const int partitions = devices ? devices->number_of_partitions() : 1;
+  const int N = domain.num_owned;
+  const int grid = (N + QEQ_BLOCK_SIZE - 1) / QEQ_BLOCK_SIZE;
   const int atoms_per_block = QEQ_BLOCK_SIZE / QEQ_SPMV_LANES;
-  const auto& ctrl = engines[0]->d_params_.ctrl;
-  auto& history = engines[0]->qeq_history_;
-  int owned[MultiGPU::max_partitions];
-  int grid[MultiGPU::max_partitions];
-  int spmv_grid[MultiGPU::max_partitions];
-  auto& scalars = engines[0]->qeq_scalars_;
-  if (scalars.empty())
-    scalars.resize(partitions);
-  gpuStream_t streams[MultiGPU::max_partitions];
-  const int* types[MultiGPU::max_partitions];
-  real* s[MultiGPU::max_partitions] = {};
-  real* t[MultiGPU::max_partitions] = {};
-  real* ds[MultiGPU::max_partitions] = {};
-  real* dt[MultiGPU::max_partitions] = {};
+  const int spmv_grid = (N + atoms_per_block - 1) / atoms_per_block;
 
-  for (int k = 0; k < partitions; ++k) {
-    auto& e = *engines[k];
-    const auto domain = devices ? devices->partition(k).force_domain(box) : *single;
-    streams[k] = domain.stream;
-    types[k] = domain.type;
-    owned[k] = domain.num_owned;
-    const int N = owned[k];
-    if (!N)
-      continue;
-    grid[k] = (N + QEQ_BLOCK_SIZE - 1) / QEQ_BLOCK_SIZE;
-    spmv_grid[k] = (N + atoms_per_block - 1) / atoms_per_block;
-    s[k] = e.qeq_s_.data();
-    t[k] = e.qeq_t_.data();
-    ds[k] = e.qeq_d_s_.data();
-    dt[k] = e.qeq_d_t_.data();
-    gpu_detail::Device_Guard guard(devices ? devices->device_id(k) : 0, devices != nullptr);
-    const auto candidates = candidate_list(
-      devices ? devices->partition(k).neighbor_manager : e.neighbor_manager_, domain.num_local);
-    if (!scalars[k].size())
-      scalars[k].resize(24);
-    CHECK(gpuMemsetAsync(scalars[k].data(), 0, sizeof(double) * 24, domain.stream));
+  auto* s_hist = qeq_history_.data();
+  auto* t_hist = s_hist + static_cast<size_t>(N) * QEQ_HIST_LEN;
+  CHECK(gpuMemsetAsync(qeq_scalars_.data(), 0, sizeof(double) * 24, domain.stream));
 
-    gpu_qeq_build_H_and_init<real><<<grid[k], QEQ_BLOCK_SIZE, 0, streams[k]>>>(
-      e.d_params_,
-      N,
-      box,
-      e.qeq_hist_count_,
-      candidates.stride,
-      candidates.NN,
-      candidates.NL,
-      types[k],
-      domain.position,
-      domain.position + domain.position_stride,
-      domain.position + 2 * domain.position_stride,
-      history.data(k),
-      history.data(k) + size_t(N) * QEQ_HIST_LEN,
-      e.qeq_H_nn_.data(),
-      e.qeq_H_nbr_.data(),
-      e.qeq_H_val_.data(),
-      e.qeq_H_diag_.data(),
-      e.qeq_H_diag_inv_.data(),
-      s[k],
-      t[k],
-      scalars[k].data());
-    GPU_CHECK_KERNEL
-  }
+  gpu_qeq_build_H_and_init<real><<<grid, QEQ_BLOCK_SIZE, 0, domain.stream>>>(
+    d_params_,
+    N,
+    domain.box,
+    qeq_hist_count_,
+    candidates.stride,
+    candidates.NN,
+    candidates.NL,
+    domain.type,
+    domain.position,
+    domain.position + domain.position_stride,
+    domain.position + 2 * domain.position_stride,
+    s_hist,
+    t_hist,
+    qeq_H_nn_.data(),
+    qeq_H_nbr_.data(),
+    qeq_H_val_.data(),
+    qeq_H_diag_.data(),
+    qeq_H_diag_inv_.data(),
+    qeq_s_.data(),
+    qeq_t_.data(),
+    qeq_scalars_.data());
+  GPU_CHECK_KERNEL
 
-  if (devices)
-    exchange.forward_values(s, t);
-  for (int k = 0; k < partitions; ++k) {
-    if (!owned[k])
-      continue;
-    auto& e = *engines[k];
-    gpu_detail::Device_Guard guard(scalars[k].device_id(), devices != nullptr);
-    gpu_qeq_dual_init_res<real><<<spmv_grid[k], QEQ_BLOCK_SIZE, 0, streams[k]>>>(
-      e.d_params_,
-      owned[k],
-      ctrl.max_nbrs,
-      types[k],
-      e.qeq_H_nn_.data(),
-      e.qeq_H_nbr_.data(),
-      e.qeq_H_val_.data(),
-      e.qeq_H_diag_.data(),
-      e.qeq_H_diag_inv_.data(),
-      s[k],
-      t[k],
-      e.qeq_r_s_.data(),
-      e.qeq_r_t_.data(),
-      e.qeq_z_s_.data(),
-      e.qeq_z_t_.data(),
-      ds[k],
-      dt[k],
-      scalars[k].data());
-    GPU_CHECK_KERNEL
-  }
+  const int max_nbrs = d_params_.ctrl.max_nbrs;
 
-  const double tol2 = double(ctrl.qeq_tol) * double(ctrl.qeq_tol);
-  const int check_freq = ctrl.qeq_check_freq;
+  gpu_qeq_dual_init_res<real><<<spmv_grid, QEQ_BLOCK_SIZE, 0, domain.stream>>>(
+    d_params_,
+    N,
+    max_nbrs,
+    domain.type,
+    qeq_H_nn_.data(),
+    qeq_H_nbr_.data(),
+    qeq_H_val_.data(),
+    qeq_H_diag_.data(),
+    qeq_H_diag_inv_.data(),
+    qeq_s_.data(),
+    qeq_t_.data(),
+    qeq_r_s_.data(),
+    qeq_r_t_.data(),
+    qeq_z_s_.data(),
+    qeq_z_t_.data(),
+    qeq_d_s_.data(),
+    qeq_d_t_.data(),
+    qeq_scalars_.data());
+  GPU_CHECK_KERNEL
+
+  const double tol2 = double(d_params_.ctrl.qeq_tol) * double(d_params_.ctrl.qeq_tol);
+  const int check_freq = d_params_.ctrl.qeq_check_freq;
   double h_sc[20] = {0.0};
   bool converged = false;
   int final_next_p = 0;
-  if (devices)
-    reduce_qeq_scalars(*devices, scalars.data(), 0, sc_idx(0, SC_OFF_RN_T2) + 1, h_sc);
 
-  for (int iter = 0; iter < ctrl.qeq_maxiter; ++iter) {
+  for (int iter = 0; iter < d_params_.ctrl.qeq_maxiter; ++iter) {
     const int p = iter & 1;
     const int next_p = p ^ 1;
     final_next_p = next_p;
 
-    if (devices)
-      exchange.forward_values(ds, dt);
-    for (int k = 0; k < partitions; ++k) {
-      if (!owned[k])
-        continue;
-      auto& e = *engines[k];
-      gpu_detail::Device_Guard guard(scalars[k].device_id(), devices != nullptr);
-      gpu_qeq_dual_matvec_dot<real><<<spmv_grid[k], QEQ_BLOCK_SIZE, 0, streams[k]>>>(
-        owned[k],
-        ctrl.max_nbrs,
-        p,
-        next_p,
-        e.qeq_H_nn_.data(),
-        e.qeq_H_nbr_.data(),
-        e.qeq_H_val_.data(),
-        e.qeq_H_diag_.data(),
-        ds[k],
-        dt[k],
-        e.qeq_q_s_.data(),
-        e.qeq_q_t_.data(),
-        scalars[k].data());
-      GPU_CHECK_KERNEL
-    }
+    gpu_qeq_dual_matvec_dot<real><<<spmv_grid, QEQ_BLOCK_SIZE, 0, domain.stream>>>(
+      N,
+      max_nbrs,
+      p,
+      next_p,
+      qeq_H_nn_.data(),
+      qeq_H_nbr_.data(),
+      qeq_H_val_.data(),
+      qeq_H_diag_.data(),
+      qeq_d_s_.data(),
+      qeq_d_t_.data(),
+      qeq_q_s_.data(),
+      qeq_q_t_.data(),
+      qeq_scalars_.data());
+    GPU_CHECK_KERNEL
 
-    if (devices)
-      reduce_qeq_scalars(*devices, scalars.data(), sc_idx(p, SC_OFF_DQ_S), 2, h_sc);
-    for (int k = 0; k < partitions; ++k) {
-      if (!owned[k])
-        continue;
-      auto& e = *engines[k];
-      gpu_detail::Device_Guard guard(scalars[k].device_id(), devices != nullptr);
-      gpu_qeq_dual_update_xr_dot<real><<<grid[k], QEQ_BLOCK_SIZE, 0, streams[k]>>>(
-        owned[k],
-        p,
-        next_p,
-        e.qeq_H_diag_inv_.data(),
-        ds[k],
-        dt[k],
-        e.qeq_q_s_.data(),
-        e.qeq_q_t_.data(),
-        s[k],
-        t[k],
-        e.qeq_r_s_.data(),
-        e.qeq_r_t_.data(),
-        e.qeq_z_s_.data(),
-        e.qeq_z_t_.data(),
-        scalars[k].data());
-      GPU_CHECK_KERNEL
-    }
+    gpu_qeq_dual_update_xr_dot<real><<<grid, QEQ_BLOCK_SIZE, 0, domain.stream>>>(
+      N,
+      p,
+      next_p,
+      qeq_H_diag_inv_.data(),
+      qeq_d_s_.data(),
+      qeq_d_t_.data(),
+      qeq_q_s_.data(),
+      qeq_q_t_.data(),
+      qeq_s_.data(),
+      qeq_t_.data(),
+      qeq_r_s_.data(),
+      qeq_r_t_.data(),
+      qeq_z_s_.data(),
+      qeq_z_t_.data(),
+      qeq_scalars_.data());
+    GPU_CHECK_KERNEL
 
-    if (devices)
-      reduce_qeq_scalars(*devices, scalars.data(), sc_idx(next_p, SC_OFF_SIG_S), 6, h_sc);
-    for (int k = 0; k < partitions; ++k) {
-      if (!owned[k])
-        continue;
-      auto& e = *engines[k];
-      gpu_detail::Device_Guard guard(scalars[k].device_id(), devices != nullptr);
-      gpu_qeq_dual_update_d<real><<<grid[k], QEQ_BLOCK_SIZE, 0, streams[k]>>>(
-        owned[k], p, next_p, e.qeq_z_s_.data(), e.qeq_z_t_.data(), ds[k], dt[k], scalars[k].data());
-      GPU_CHECK_KERNEL
-    }
+    gpu_qeq_dual_update_d<real><<<grid, QEQ_BLOCK_SIZE, 0, domain.stream>>>(
+      N,
+      p,
+      next_p,
+      qeq_z_s_.data(),
+      qeq_z_t_.data(),
+      qeq_d_s_.data(),
+      qeq_d_t_.data(),
+      qeq_scalars_.data());
+    GPU_CHECK_KERNEL
 
-    if ((iter + 1) % check_freq == 0 || iter + 1 == ctrl.qeq_maxiter) {
-      if (!devices) {
-        scalars[0].copy_to_host_async(h_sc, 20, streams[0]);
-        CHECK(gpuStreamSynchronize(streams[0]));
-      }
+    if ((iter + 1) % check_freq == 0 || iter + 1 == d_params_.ctrl.qeq_maxiter) {
+      qeq_scalars_.copy_to_host_async(h_sc, 20, domain.stream);
+      CHECK(gpuStreamSynchronize(domain.stream));
       const double bns2 = h_sc[SC_BN_S2];
       const double bnt2 = h_sc[SC_BN_T2];
       const double rns2 = h_sc[sc_idx(next_p, SC_OFF_RN_S2)];
@@ -661,6 +580,7 @@ void ReaxFFEngine<real>::solve_qeq(
       if (
         !std::isfinite(bns2) || !std::isfinite(bnt2) || !std::isfinite(rns2) ||
         !std::isfinite(rnt2)) {
+        qeq_hist_count_ = 0;
         PRINT_INPUT_ERROR("ReaxFF QEq produced non-finite residuals.\n");
       }
       const bool conv_s = (bns2 < 1.0e-30) || (rns2 <= tol2 * bns2);
@@ -679,68 +599,49 @@ void ReaxFFEngine<real>::solve_qeq(
     const double rel_t = (h_sc[SC_BN_T2] > 1.0e-30)
                            ? std::sqrt(h_sc[sc_idx(final_next_p, SC_OFF_RN_T2)] / h_sc[SC_BN_T2])
                            : 0.0;
+    qeq_hist_count_ = 0;
     char msg[256];
     std::snprintf(
       msg,
       sizeof(msg),
       "ReaxFF QEq failed to converge within %d iterations (rel_res_s=%.3e, rel_res_t=%.3e, "
       "tol=%.3e).\n",
-      ctrl.qeq_maxiter,
+      d_params_.ctrl.qeq_maxiter,
       rel_s,
       rel_t,
-      double(ctrl.qeq_tol));
+      double(d_params_.ctrl.qeq_tol));
     PRINT_INPUT_ERROR(msg);
   }
 
-  for (int k = 0; k < partitions; ++k) {
-    if (!owned[k])
-      continue;
-    gpu_detail::Device_Guard guard(scalars[k].device_id(), devices != nullptr);
-    gpu_qeq_push_hist_and_sum<real><<<grid[k], QEQ_BLOCK_SIZE, 0, streams[k]>>>(
-      owned[k],
-      s[k],
-      t[k],
-      history.data(k),
-      history.data(k) + size_t(owned[k]) * QEQ_HIST_LEN,
-      scalars[k].data());
-    GPU_CHECK_KERNEL
-  }
+  gpu_qeq_push_hist_and_sum<real><<<grid, QEQ_BLOCK_SIZE, 0, domain.stream>>>(
+    N, qeq_s_.data(), qeq_t_.data(), s_hist, t_hist, qeq_scalars_.data());
+  GPU_CHECK_KERNEL
 
-  if (devices) {
-    devices->reduce_sum(scalars.data(), h_sc, SC_SUM_T + 1);
-  } else {
-    CHECK(gpuMemcpyAsync(
-      h_sc + SC_SUM_S,
-      scalars[0].data() + SC_SUM_S,
-      2 * sizeof(double),
-      gpuMemcpyDeviceToHost,
-      streams[0]));
-    CHECK(gpuStreamSynchronize(streams[0]));
-  }
+  double h_sum_st[2] = {0.0, 0.0};
+  CHECK(gpuMemcpyAsync(
+    h_sum_st,
+    qeq_scalars_.data() + SC_SUM_S,
+    sizeof(h_sum_st),
+    gpuMemcpyDeviceToHost,
+    domain.stream));
+  CHECK(gpuStreamSynchronize(domain.stream));
   if (
-    !std::isfinite(h_sc[SC_SUM_S]) || !std::isfinite(h_sc[SC_SUM_T]) ||
-    std::fabs(h_sc[SC_SUM_T]) <= 1.0e-30) {
+    !std::isfinite(h_sum_st[0]) || !std::isfinite(h_sum_st[1]) ||
+    std::fabs(h_sum_st[1]) <= 1.0e-30) {
+    qeq_hist_count_ = 0;
     PRINT_INPUT_ERROR("ReaxFF QEq encountered degenerate or non-finite sum(t); cannot enforce "
                       "charge neutrality.\n");
   }
+  if (qeq_hist_count_ < QEQ_HIST_LEN)
+    ++qeq_hist_count_;
 
-  const real u = static_cast<real>(h_sc[SC_SUM_S] / h_sc[SC_SUM_T]);
-  for (int k = 0; k < partitions; ++k) {
-    auto& e = *engines[k];
-    if (e.qeq_hist_count_ < QEQ_HIST_LEN)
-      ++e.qeq_hist_count_;
-    if (!owned[k])
-      continue;
-    gpu_detail::Device_Guard guard(scalars[k].device_id(), devices != nullptr);
-    gpu_qeq_combine_charges<real><<<grid[k], QEQ_BLOCK_SIZE, 0, streams[k]>>>(
-      owned[k], u, s[k], t[k], e.charge_.data(), e.charge_float_.data());
-    GPU_CHECK_KERNEL
-  }
+  const real u = static_cast<real>(h_sum_st[0] / h_sum_st[1]);
+  gpu_qeq_combine_charges<real><<<grid, QEQ_BLOCK_SIZE, 0, domain.stream>>>(
+    N, u, qeq_s_.data(), qeq_t_.data(), charge_.data(), charge_float_.data());
+  GPU_CHECK_KERNEL
 }
 
-template void
-ReaxFFEngine<float>::solve_qeq(MultiGPU*, ReaxFFEngine<float>**, const Box&, const Force_Domain*);
-template void
-ReaxFFEngine<double>::solve_qeq(MultiGPU*, ReaxFFEngine<double>**, const Box&, const Force_Domain*);
+template void ReaxFFEngine<float>::solve_qeq(const Force_Domain&, const Candidate_List&);
+template void ReaxFFEngine<double>::solve_qeq(const Force_Domain&, const Candidate_List&);
 
 } // namespace reaxff

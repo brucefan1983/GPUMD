@@ -100,7 +100,7 @@ static std::unique_ptr<Potential> create_non_nep_potential(
     case Model::Reaxff:
       if (tokens.size() != 2)
         PRINT_INPUT_ERROR("ReaxFF requires exactly one potential file.\n");
-      return std::make_unique<ReaxFF>(file, num_types, atom, tokens[1], run_input, devices);
+      return std::make_unique<ReaxFF>(file, num_types, atom, tokens[1], run_input);
     case Model::IlpNep:
     case Model::IlpTersoff:
     case Model::IlpSw: {
