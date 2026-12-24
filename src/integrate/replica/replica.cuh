@@ -25,6 +25,7 @@ integrate/replica/replica_common.cuh for how they are integrated.
 ------------------------------------------------------------------------------*/
 
 #pragma once
+#include "force/single_potential.cuh"
 #include <string>
 #include <vector>
 
@@ -40,12 +41,9 @@ namespace replica
 {
 
 struct Replica_Input {
-  // As in run.in; the potential file named here identifies the model in restarts.
-  std::vector<std::vector<std::string>> potential_commands;
-  // The same commands with the file actually loaded: for a multi-element NEP model,
-  // gpumd evaluates a compact copy restricted to the species of model.xyz, whose type
-  // indices are those assigned when model.xyz is read.
-  std::vector<std::vector<std::string>> model_commands;
+  std::vector<std::string> potential;
+  Potential_Model model;
+  unsigned long long potential_hash = 0;
   std::vector<std::string> ensemble_command;
   std::vector<std::string> multi_replica_command;
   std::vector<std::string> dump_xyz_command;

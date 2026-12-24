@@ -18,6 +18,7 @@ Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "replica.cuh"
 #include "replica_batch.cuh"
 #include "replica_common.cuh"
 #include "replica_scr.cuh"
@@ -52,25 +53,6 @@ std::string trim_left(const std::string& value)
 {
   const size_t first = value.find_first_not_of(" \t\r\n");
   return first == std::string::npos ? std::string() : value.substr(first);
-}
-
-unsigned long long hash_file(const std::string& filename)
-{
-  std::ifstream input(filename, std::ios::binary);
-  if (!input.is_open())
-    PRINT_INPUT_ERROR("Cannot open the multi_replica potential file.");
-
-  unsigned long long hash = 1469598103934665603ULL;
-  char buffer[8192];
-  while (input.good()) {
-    input.read(buffer, sizeof(buffer));
-    const std::streamsize count = input.gcount();
-    for (std::streamsize i = 0; i < count; ++i) {
-      hash ^= static_cast<unsigned char>(buffer[i]);
-      hash *= 1099511628211ULL;
-    }
-  }
-  return hash;
 }
 
 bool extract_quoted_value(const std::string& line, const std::string& key, std::string& value)
@@ -262,23 +244,6 @@ unsigned int draw_internal_seed()
 {
   const unsigned int seed = static_cast<unsigned int>(rand());
   return seed == 0 ? 1 : seed;
-}
-
-unsigned long long validate_potential(
-  const std::vector<std::vector<std::string>>& potential_commands,
-  const Box& box,
-  const char* mode,
-  std::string& kspace_method)
-{
-  if (potential_commands.size() != 1 || potential_commands[0].size() != 2)
-    mode_error(mode, "currently requires exactly one standard NEP potential command.");
-  if (is_nep_charge_potential(potential_commands[0][1])) {
-    if (!box.pbc_x || !box.pbc_y || !box.pbc_z)
-      mode_error("qNEP", std::string(mode) + " requires periodic boundaries in all directions.");
-  } else {
-    kspace_method = "none";
-  }
-  return hash_file(potential_commands[0][1]);
 }
 
 void parse_nvt_bdp(
@@ -529,6 +494,7 @@ Replica_Slot::Replica_Slot(const int replica_id, const int device_id)
     device_id(device_id),
     stream(device_id),
     complete(device_id),
+    force(group),
     host_thermo(2, 0.0)
 {
 }
@@ -572,6 +538,7 @@ void Replica_State::restore(Replica_Slot& slot)
   if (slot.device_id != device_id_)
     PRINT_INPUT_ERROR("Cannot restore a replica state on a different GPU.");
   CHECK(gpuSetDevice(device_id_));
+  slot.force.reset_state();
   position_.copy_to_device_async(slot.atom.position_per_atom.data(), slot.stream.get());
   if (store_velocity_) {
     velocity_.copy_to_device_async(slot.atom.velocity_per_atom.data(), slot.stream.get());
@@ -614,23 +581,21 @@ Device_Context::~Device_Context()
   for (const auto& slot : slots)
     if (slot->stream.valid())
       slot->stream.synchronize();
-  force.clear();
   slots.clear();
 }
 
 Replica_Runtime::Replica_Runtime(
-  const std::vector<std::vector<std::string>>& potential_commands,
+  const Replica_Input& input,
   const RunInput& run_input,
   Atom& source_atom,
   Box& source_box,
-  std::vector<Group>& source_group,
-  const double time_step)
-  : potential_commands_(potential_commands),
+  std::vector<Group>& source_group)
+  : input_(input),
     run_input_(run_input),
     source_atom_(source_atom),
     source_box_(source_box),
     source_group_(source_group),
-    time_step_(time_step)
+    time_step_(input.time_step)
 {
 }
 
@@ -678,49 +643,17 @@ void Replica_Runtime::clone_source_state(Replica_Slot& slot) const
   }
 }
 
-void Replica_Runtime::initialize_device_force(Device_Context& device)
-{
-  CHECK(gpuSetDevice(device.device_id));
-  if (potential_commands_[0].size() != 2)
-    PRINT_INPUT_ERROR("potential should have one parameter.");
-  device.force.initialize(
-    potential_commands_[0][1],
-    source_box_,
-    source_atom_.number_of_atoms,
-    run_input_,
-    devices_.empty() || &device == devices_.front().get());
-}
-
-void Replica_Runtime::compute_force(Device_Context& device, Replica_Slot& slot)
+void Replica_Runtime::compute_force(Replica_Slot& slot)
 {
   CHECK(gpuSetDevice(slot.device_id));
   if (!slot.thermostat)
     PRINT_INPUT_ERROR("Replica slot has no thermostat.");
-  device.force.prepare_stream(slot.stream.get());
-  device.force.compute(
-    slot.atom.number_of_atoms,
-    slot.box,
-    slot.atom.position_per_atom,
-    slot.atom.type,
-    slot.atom.potential_per_atom,
-    slot.atom.force_per_atom,
-    slot.atom.virial_per_atom,
-    slot.stream.get());
+  slot.force.compute(slot.box, slot.atom, slot.stream.get());
   slot.thermostat->find_thermo(slot.box.get_volume(), slot.atom, slot.thermo, slot.stream.get());
   slot.thermo.copy_to_host_async(slot.host_thermo.data(), 2, slot.stream.get());
   slot.complete.record(slot.stream);
   slot.complete.synchronize();
   slot.potential_energy = slot.host_thermo[1];
-}
-
-Replica_Force& Replica_Runtime::force(Replica_Slot& slot)
-{
-  for (auto& device : devices_) {
-    if (device->device_id == slot.device_id)
-      return device->force;
-  }
-  PRINT_INPUT_ERROR("Replica slot is not assigned to an active GPU.");
-  return devices_[0]->force;
 }
 
 void Replica_Runtime::initialize(
@@ -742,7 +675,9 @@ void Replica_Runtime::initialize(
   devices_.reserve(used_devices);
   for (int device_id = 0; device_id < used_devices; ++device_id) {
     std::unique_ptr<Device_Context> device(new Device_Context(device_id));
-    initialize_device_force(*device);
+    CHECK(gpuSetDevice(device_id));
+    device->model.initialize(
+      input_.model, input_.potential[1], source_atom_.number_of_atoms, run_input_, device_id == 0);
     devices_.push_back(std::move(device));
   }
 
@@ -755,10 +690,18 @@ void Replica_Runtime::initialize(
     std::unique_ptr<Replica_Slot> slot(new Replica_Slot(replica_id, device.device_id));
     clone_source_state(*slot);
     initializer.initialize_slot(*slot);
+    slot->force.initialize(
+      device.model,
+      input_.model,
+      input_.potential,
+      slot->box,
+      slot->atom,
+      run_input_,
+      slot->stream.get());
     // Public atom allocation enqueues initialization on the default stream.
     // Complete it before computing forces on the slot's non-blocking stream.
     CHECK(gpuStreamSynchronize(nullptr));
-    compute_force(device, *slot);
+    compute_force(*slot);
     replica_slots_[replica_id] = slot.get();
     device.slots.push_back(std::move(slot));
   }
@@ -823,8 +766,10 @@ void Replica_Runtime::initialize_batches()
       return;
     }
   }
-  if (devices_.front()->force.is_charge_nep()) {
-    printf("    batched integration: off (not supported for qNEP).\n");
+  if (!devices_.front()->model.energy_nep) {
+    printf(
+      "    batched integration: off (not supported for %s).\n",
+      devices_.front()->model.charge_nep ? "qNEP" : input_.model.name.c_str());
     return;
   }
   for (auto& device : devices_) {
@@ -832,7 +777,7 @@ void Replica_Runtime::initialize_batches()
     std::unique_ptr<Replica_Batch> batch(new Replica_Batch(
       device->device_id,
       static_cast<int>(device->slots.size()),
-      device->force.energy_nep(),
+      *device->model.energy_nep,
       source_atom_,
       source_box_));
     if (!batch->supported()) {
@@ -925,15 +870,7 @@ void Replica_Runtime::advance_device(
         slot.barostat->apply_pending_update(
           slot.target_temperature, slot.box, slot.atom, slot.stream.get());
       slot.thermostat->compute1(time_step_, slot.atom, slot.stream.get());
-      device.force.compute(
-        slot.atom.number_of_atoms,
-        slot.box,
-        slot.atom.position_per_atom,
-        slot.atom.type,
-        slot.atom.potential_per_atom,
-        slot.atom.force_per_atom,
-        slot.atom.virial_per_atom,
-        slot.stream.get());
+      slot.force.compute(slot.box, slot.atom, slot.stream.get());
       slot.thermostat->compute2(
         time_step_, slot.box.get_volume(), slot.atom, slot.thermo, slot.stream.get());
       if (slot.barostat)
@@ -1011,15 +948,7 @@ void Replica_Runtime::compute_forces(const std::vector<unsigned char>& active_re
       Replica_Slot& slot = *owned_slot;
       if (!active_replicas[slot.replica_id])
         continue;
-      device->force.compute(
-        slot.atom.number_of_atoms,
-        slot.box,
-        slot.atom.position_per_atom,
-        slot.atom.type,
-        slot.atom.potential_per_atom,
-        slot.atom.force_per_atom,
-        slot.atom.virial_per_atom,
-        slot.stream.get());
+      slot.force.compute(slot.box, slot.atom, slot.stream.get());
       slot.complete.record(slot.stream);
     }
   }
