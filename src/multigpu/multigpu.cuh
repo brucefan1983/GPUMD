@@ -315,6 +315,7 @@ private:
   void stage_ghosts(size_t width);
   void transfer_to_current(
     int from, int to, const void* src, void* dst, size_t bytes, const GPU_Stream& stream);
+  bool any_partition_changed();
   bool needs_rebuild(const Box& box, double cutoff);
   void migrate(Box& box);
   void classify(const Box& box, bool ghosts);

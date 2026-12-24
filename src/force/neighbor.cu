@@ -544,6 +544,8 @@ static void build_neighbor_list(
       {atoms_per_system, num_bins[0] * num_bins[1] * num_bins[2]});
     GPU_CHECK_KERNEL
 
+    if (pending && pending->retry)
+      break;
     if (pending) {
       pending->capacity = MN;
       pending->sort_limit = max_slots;
@@ -1067,7 +1069,7 @@ void NeighborManager::build(
   neighbor_.build(
     num_local, num_centers, rc, box, position_per_atom, required_capacity_.data(), stream, pending);
   rc_ = rc;
-  initialized_ = !pending || !num_centers;
+  initialized_ = !pending || pending->retry || !num_centers;
   if (pending) {
     pending->rows = num_centers;
     pending->stream = stream;
