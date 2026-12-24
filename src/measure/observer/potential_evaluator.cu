@@ -26,7 +26,6 @@ Major contributors:
 #include "measure/transport/reduction.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
-#include "multigpu/multigpu.cuh"
 #include "potential_evaluator.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -36,8 +35,7 @@ std::vector<std::unique_ptr<Potential>> load_observer_potentials(
   const std::vector<std::string>& tokens,
   const int first_model,
   const Atom& atom,
-  const RunInput& run_input,
-  Force& force)
+  const RunInput& run_input)
 {
 #ifdef GPUMD_WPE_ENABLED
   PRINT_INPUT_ERROR((tokens[0] + " is not supported with WPE.").c_str());
@@ -55,58 +53,42 @@ std::vector<std::unique_ptr<Potential>> load_observer_potentials(
     if (!model.is_energy_nep()) {
       PRINT_INPUT_ERROR((tokens[0] + " requires a NEP energy model: " + tokens[i]).c_str());
     }
-    potentials.push_back(
-      create_nep(model, filename, atom.number_of_atoms, run_input, force.multigpu()));
+    potentials.push_back(create_nep(model, filename, atom.number_of_atoms, run_input));
   }
   return potentials;
 }
 
-void Potential_Evaluator::resize(int number_of_atoms, const Force& force)
+void Potential_Evaluator::resize(const int number_of_atoms)
 {
-  multigpu_ = force.multigpu();
-  const int count = multigpu_ ? multigpu_->number_of_partitions() : 1;
-  virial_sums_.resize(count);
-  for (int p = 0; p < count; ++p) {
-    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : 0, multigpu_ != nullptr);
-    virial_sums_[p].resize(6);
+  const auto N = static_cast<size_t>(number_of_atoms);
+  if (potential_per_atom_.size() == N) {
+    return;
   }
-  if (!multigpu_) {
-    thermo_.resize(8);
-    const auto n = static_cast<size_t>(number_of_atoms);
-    potential_per_atom_.resize(n);
-    force_per_atom_.resize(3 * n);
-    virial_per_atom_.resize(9 * n);
-  }
+  potential_per_atom_.resize(N);
+  force_per_atom_.resize(3 * N);
+  virial_per_atom_.resize(9 * N);
+  total_virial_.resize(6);
+  thermo_.resize(8);
 }
 
 const GPU_Vector<double>&
 Potential_Evaluator::prepare_positions(const Force& force, const Box& box, const Atom& atom)
 {
-  if (multigpu_)
-    return atom.position_per_atom;
-  if (!wrapped_)
-    wrapped_ = &force.apply_pbc(box, atom.position_per_atom, position_per_atom_);
-  return *wrapped_;
+  return force.apply_pbc(box, atom.position_per_atom, position_per_atom_);
 }
 
 void Potential_Evaluator::compute(
-  Force& force,
-  const std::vector<std::unique_ptr<Potential>>& potentials,
-  int index,
+  Potential& potential,
   Box& box,
   const GPU_Vector<double>& positions,
   const Atom& atom,
-  const std::vector<Group>& group)
+  const std::vector<Group>& group,
+  const float temperature,
+  bool primary)
 {
-  auto& model = index ? *potentials[index - 1] : force.get_potential(0);
-  const float temperature = static_cast<float>(force.get_temperature());
-  if (multigpu_) {
-    output_ = &force.compute_auxiliary_nep(model, box, temperature, output_);
-    return;
-  }
-  auto& charge = model.get_charge_reference();
-  auto& bec = model.get_bec_reference();
-  const bool preserve = index == 0 && charge.size();
+  auto& charge = potential.get_charge_reference();
+  auto& bec = potential.get_bec_reference();
+  const bool preserve = primary && charge.size();
   if (preserve) {
     if (charge_.size() != charge.size())
       charge_.resize_reuse(charge.size());
@@ -116,7 +98,7 @@ void Potential_Evaluator::compute(
     std::swap(bec_, bec);
   }
   compute_single_potential(
-    model,
+    potential,
     {atom.number_of_atoms,
      box,
      atom.type,
@@ -132,26 +114,9 @@ void Potential_Evaluator::compute(
   }
 }
 
-GPU_Vector<double>& Potential_Evaluator::get_force_per_atom(int p)
-{
-  return multigpu_ ? output_->force[p] : force_per_atom_;
-}
-
 void Potential_Evaluator::find_thermo(
   Integrate& integrate, const Box& box, const Atom& atom, const std::vector<Group>& group)
 {
-  if (multigpu_) {
-    multigpu_->find_thermo(
-      integrate.get_number_of_atoms_for_temperature(atom.number_of_atoms, group),
-      box.get_volume(),
-      thermo_,
-      output_->virial.data(),
-      output_->potential.data(),
-      host_thermo_,
-      8,
-      false);
-    return;
-  }
   integrate.find_thermo(
     box.get_volume(),
     group,
@@ -160,37 +125,10 @@ void Potential_Evaluator::find_thermo(
     atom.velocity_per_atom,
     virial_per_atom_,
     thermo_);
-  thermo_.copy_to_host(host_thermo_, 8);
-}
-
-void Potential_Evaluator::copy_force(std::vector<double>& force)
-{
-  if (multigpu_)
-    multigpu_->gather(&Atom::force_per_atom, force, output_->force.data(), &host_force_, true);
-  else
-    force_per_atom_.copy_to_host(force.data());
 }
 
 void Potential_Evaluator::sum_virial(double* total)
 {
-  for (size_t p = 0; p < virial_sums_.size(); ++p) {
-    auto* part = multigpu_ ? &multigpu_->partition(p) : nullptr;
-    auto& virial = part ? output_->virial[p] : virial_per_atom_;
-    if (!virial.size())
-      continue;
-    gpu_detail::Device_Guard guard(part ? part->device_id : 0, part != nullptr);
-    sum_components(
-      virial.size() / 9,
-      6,
-      virial.data(),
-      virial_sums_[p].data(),
-      1,
-      part ? part->stream.get() : nullptr);
-  }
-  if (multigpu_)
-    multigpu_->reduce_sum(virial_sums_.data(), total, 6);
-  else if (virial_per_atom_.size())
-    virial_sums_[0].copy_to_host(total);
-  else
-    std::fill_n(total, 6, 0.0);
+  sum_components(potential_per_atom_.size(), 6, virial_per_atom_.data(), total_virial_.data());
+  total_virial_.copy_to_host(total);
 }

@@ -334,7 +334,8 @@ static EnsembleType partition_ensemble(const std::string& name)
 
 bool Integrate::supports_partitions(const std::string& name)
 {
-  return partition_ensemble(name) != EnsembleType::UNKNOWN || Spin_Ensemble::supports(name);
+  return name != "ti_nep" &&
+         (partition_ensemble(name) != EnsembleType::UNKNOWN || Spin_Ensemble::supports(name));
 }
 
 void Integrate::parse_ensemble(
@@ -486,7 +487,7 @@ void Integrate::parse_ensemble(
     ensemble_ = std::make_unique<Ensemble_TI_Liquid>(tokens);
   } else if (method == EnsembleType::TI_NEP) {
     type_ = method;
-    ensemble_ = std::make_unique<Ensemble_TI_Nep>(tokens, atom, run_input, force);
+    ensemble_ = std::make_unique<Ensemble_TI_Nep>(tokens, atom, run_input);
   } else {
     PRINT_INPUT_ERROR("Invalid ensemble type.");
   }

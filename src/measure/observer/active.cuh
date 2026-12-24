@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "force/force.cuh"
+#include "force/potential.cuh"
 #include "measure/action.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
@@ -30,8 +30,7 @@ public:
     const std::vector<std::string>& tokens,
     const Atom& atom,
     const RunInput& run_input,
-    Potential_Evaluator& evaluator,
-    Force& force);
+    Potential_Evaluator& evaluator);
   void pre_run(
     const int number_of_steps,
     const double time_step,
@@ -70,10 +69,9 @@ private:
   FILE* out_file_ = nullptr;
   std::vector<double> cpu_uncertainty_;
   std::vector<double> position_, velocity_, force_;
-  struct Statistics {
-    GPU_Vector<double> mean, deviation, uncertainty;
-  };
-  std::vector<Statistics> statistics_;
+  GPU_Vector<double> mean_force_;
+  GPU_Vector<double> squared_force_deviation_sum_;
+  GPU_Vector<double> gpu_uncertainty_;
   Potential_Evaluator& evaluator_;
   std::vector<std::unique_ptr<Potential>> auxiliary_potentials_;
   void write_frame(const double global_time, const Box& box, Atom& atom, const double uncertainty);

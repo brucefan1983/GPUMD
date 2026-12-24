@@ -32,7 +32,6 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
-#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -77,12 +76,11 @@ Active::Active(
   const std::vector<std::string>& tokens,
   const Atom& atom,
   const RunInput& run_input,
-  Potential_Evaluator& evaluator,
-  Force& force)
+  Potential_Evaluator& evaluator)
   : evaluator_(evaluator)
 {
   parse(tokens);
-  auxiliary_potentials_ = load_observer_potentials(tokens, 6, atom, run_input, force);
+  auxiliary_potentials_ = load_observer_potentials(tokens, 6, atom, run_input);
   action_name = "active";
 }
 
@@ -146,8 +144,11 @@ void Active::pre_run(
   sample_every(check_interval_);
   exyz_file_ = my_fopen("active.xyz", "a");
   out_file_ = my_fopen("active.out", "a");
-  statistics_.resize(local_count());
+  mean_force_.resize(atom.number_of_atoms * 3);
+  squared_force_deviation_sum_.resize(atom.number_of_atoms * 3);
+  gpu_uncertainty_.resize(atom.number_of_atoms);
   cpu_uncertainty_.resize(atom.number_of_atoms);
+  evaluator_.resize(atom.number_of_atoms);
 }
 
 void Active::end_of_step(
@@ -161,45 +162,34 @@ void Active::end_of_step(
   GPU_Vector<double>&,
   Force& force)
 {
+
   const int number_of_potentials = 1 + auxiliary_potentials_.size();
   const auto& positions = evaluator_.prepare_positions(force, box, atom);
+  const int number_of_atoms = atom.number_of_atoms;
+  mean_force_.fill(0.0);
+  squared_force_deviation_sum_.fill(0.0);
 
   // Potential 0 is evaluated last and leaves its properties in the scratch arrays for active.xyz.
   for (int potential_index = number_of_potentials - 1; potential_index >= 0; potential_index--) {
-    evaluator_.compute(force, auxiliary_potentials_, potential_index, box, positions, atom, group);
-    for (auto local : locals(atom)) {
-      const int p = local.index;
-      const int n = local.atom.number_of_atoms;
-      if (!n)
-        continue;
-      auto& stats = statistics_[p];
-      if (potential_index == number_of_potentials - 1) {
-        if (stats.uncertainty.size() != static_cast<size_t>(n)) {
-          stats.mean.resize(3 * n);
-          stats.deviation.resize(3 * n);
-          stats.uncertainty.resize(n);
-        }
-        stats.mean.fill_async(0.0, local.stream);
-        stats.deviation.fill_async(0.0, local.stream);
-      }
-      const auto& forces = evaluator_.get_force_per_atom(p);
-      accumulate_force_statistics<<<(3 * n - 1) / 128 + 1, 128, 0, local.stream>>>(
-        3 * n,
-        number_of_potentials - potential_index,
-        forces.data(),
-        stats.mean.data(),
-        stats.deviation.data());
-      GPU_CHECK_KERNEL
-      if (potential_index == 0) {
-        compute_uncertainty<<<(n - 1) / 128 + 1, 128, 0, local.stream>>>(
-          n, number_of_potentials, stats.deviation.data(), stats.uncertainty.data());
-        GPU_CHECK_KERNEL
-        if (local.stream)
-          CHECK(gpuStreamSynchronize(local.stream));
-        sample_->copy_local(p, stats.uncertainty, cpu_uncertainty_);
-      }
-    }
+    Potential& potential =
+      potential_index == 0 ? force.get_potential(0) : *auxiliary_potentials_[potential_index - 1];
+    evaluator_.compute(
+      potential, box, positions, atom, group, force.get_temperature(), potential_index == 0);
+    accumulate_force_statistics<<<(3 * number_of_atoms - 1) / 128 + 1, 128>>>(
+      3 * number_of_atoms,
+      number_of_potentials - potential_index,
+      evaluator_.get_force_per_atom().data(),
+      mean_force_.data(),
+      squared_force_deviation_sum_.data());
+    GPU_CHECK_KERNEL
   }
+  compute_uncertainty<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
+    number_of_atoms,
+    number_of_potentials,
+    squared_force_deviation_sum_.data(),
+    gpu_uncertainty_.data());
+  GPU_CHECK_KERNEL
+  gpu_uncertainty_.copy_to_host(cpu_uncertainty_.data());
   // A NaN, from a model with forces that are not finite, ranks above every number.
   double uncertainty = cpu_uncertainty_.front();
   for (double value : cpu_uncertainty_) {
@@ -226,9 +216,10 @@ void Active::write_frame(
   const auto& cpu_velocity = has_velocity_ ? sample_->velocity.read(atom, velocity_) : velocity_;
   if (has_force_) {
     force_.resize(number_of_atoms * 3);
-    evaluator_.copy_force(force_);
+    evaluator_.get_force_per_atom().copy_to_host(force_.data());
   }
-  const double* cpu_thermo = evaluator_.get_thermo();
+  double cpu_thermo[8];
+  evaluator_.get_thermo().copy_to_host(cpu_thermo);
   double cpu_total_virial[6];
   evaluator_.sum_virial(cpu_total_virial);
 

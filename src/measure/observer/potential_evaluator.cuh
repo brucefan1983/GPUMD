@@ -14,7 +14,6 @@
 */
 
 #pragma once
-#include "force/force.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
 #include <string>
@@ -22,56 +21,44 @@
 
 class Atom;
 class Box;
+class Force;
 class Group;
 class Integrate;
-class MultiGPU;
-struct Auxiliary_Force;
+class Potential;
 class RunInput;
 
 std::vector<std::unique_ptr<Potential>> load_observer_potentials(
   const std::vector<std::string>& tokens,
   const int first_model,
   const Atom& atom,
-  const RunInput& run_input,
-  Force& force);
+  const RunInput& run_input);
 
 class Potential_Evaluator
 {
 public:
-  void begin()
-  {
-    output_ = nullptr;
-    wrapped_ = nullptr;
-  }
-  void resize(int number_of_atoms, const Force& force);
+  void resize(const int number_of_atoms);
   const GPU_Vector<double>& prepare_positions(const Force& force, const Box& box, const Atom& atom);
   void compute(
-    Force& force,
-    const std::vector<std::unique_ptr<Potential>>& potentials,
-    int index,
+    Potential& potential,
     Box& box,
     const GPU_Vector<double>& positions,
     const Atom& atom,
-    const std::vector<Group>& group);
-  void sum_virial(double* total);
-  void copy_force(std::vector<double>& force);
+    const std::vector<Group>& group,
+    const float temperature,
+    bool primary);
   void find_thermo(
     Integrate& integrate, const Box& box, const Atom& atom, const std::vector<Group>& group);
+  void sum_virial(double* total);
 
-  GPU_Vector<double>& get_force_per_atom(int p);
-  const double* get_thermo() const { return host_thermo_; }
+  GPU_Vector<double>& get_force_per_atom() { return force_per_atom_; }
+  GPU_Vector<double>& get_thermo() { return thermo_; }
 
 private:
-  const GPU_Vector<double>* wrapped_ = nullptr;
-  std::vector<double> host_force_;
-  MultiGPU* multigpu_ = nullptr;
-  Auxiliary_Force* output_ = nullptr;
-  std::vector<GPU_Vector<double>> virial_sums_;
   GPU_Vector<float> charge_, bec_;
   GPU_Vector<double> position_per_atom_;
   GPU_Vector<double> potential_per_atom_;
   GPU_Vector<double> force_per_atom_;
   GPU_Vector<double> virial_per_atom_;
+  GPU_Vector<double> total_virial_;
   GPU_Vector<double> thermo_;
-  double host_thermo_[8];
 };

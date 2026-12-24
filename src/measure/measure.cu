@@ -96,8 +96,7 @@ bool Measure::parse_action(
   Atom& atom,
   Box& box,
   const std::string& first_potential_filename,
-  const RunInput& run_input,
-  Force& force)
+  const RunInput& run_input)
 {
   const auto& name = tokens[0];
   std::unique_ptr<Action> action;
@@ -143,8 +142,7 @@ bool Measure::parse_action(
   } else if (name == "dump_beads") {
     action = std::make_unique<Dump_Beads>(tokens);
   } else if (name == "dump_observer") {
-    action =
-      std::make_unique<Dump_Observer>(tokens, atom, run_input, get_potential_evaluator(), force);
+    action = std::make_unique<Dump_Observer>(tokens, atom, run_input, get_potential_evaluator());
   } else if (name == "dump_shock_nemd") {
     action = std::make_unique<Dump_Shock_NEMD>(tokens);
   } else if (name == "dump_dipole") {
@@ -152,7 +150,7 @@ bool Measure::parse_action(
   } else if (name == "dump_polarizability") {
     action = std::make_unique<Dump_Polarizability>(tokens);
   } else if (name == "active") {
-    action = std::make_unique<Active>(tokens, atom, run_input, get_potential_evaluator(), force);
+    action = std::make_unique<Active>(tokens, atom, run_input, get_potential_evaluator());
   } else if (name == "compute_extrapolation") {
     action = std::make_unique<Extrapolation>(tokens);
   } else if (name == "compute_dos") {
@@ -492,8 +490,6 @@ void Measure::pre_run(
   Force& force)
 {
   check_compatibility(adaptive_time_step, integrate, group, force);
-  if (potential_evaluator_)
-    potential_evaluator_->resize(atom.number_of_atoms, force);
   samples_.reserve(actions_.size());
   for (auto& action : actions_) {
     action->pre_run(number_of_steps, time_step, integrate, group, atom, box, force);
@@ -556,8 +552,6 @@ void Measure::end_of_step(
   if (multigpu_)
     multigpu_->begin_sampling();
   sample_.begin();
-  if (potential_evaluator_)
-    potential_evaluator_->begin();
   for (auto* action : samples_) {
     action->end_of_step(
       number_of_steps, step, global_time, integrate, group, atom, box, thermo, force);

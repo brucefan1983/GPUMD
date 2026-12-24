@@ -71,7 +71,12 @@ public:
     Force& force) override;
 
   FILE* f;
+  std::vector<GPU_Vector<double>> asi_list;
+  GPU_Vector<double> gamma_full; // N x B_size
+  GPU_Vector<double> gamma;      // maximum of each component: N
   std::vector<double> cpu_gamma;
+  GPU_Vector<double*> blas_A, blas_x, blas_y;
+  std::vector<double*> cpu_blas_A, cpu_blas_x, cpu_blas_y;
   Atom* atom;
   Box* box;
   int B_size_per_atom;
@@ -83,20 +88,10 @@ public:
   double max_gamma; // global maximum
   std::string asi_file_name;
   std::string nep_file_name;
+  std::unique_ptr<NEP_Extrapolation> nep_extrapolation;
+  gpublasHandle_t handle;
 
 private:
-  struct Workspace {
-    std::vector<GPU_Vector<double>> asi;
-    GPU_Vector<double> gamma_full, gamma;
-    GPU_Vector<double*> blas_A, blas_x, blas_y;
-    std::vector<double*> cpu_blas_A, cpu_blas_x, cpu_blas_y;
-    gpublasHandle_t handle;
-  };
-
-  NEP_Measurement<NEP_Extrapolation> models_;
-  std::vector<Workspace> workspaces_;
-  void prepare_projection(int p, int n, const int* ids);
-  void project(Workspace& workspace, int n);
   void load_asi();
   void dump();
   void calculate_gamma();

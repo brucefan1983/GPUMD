@@ -62,5 +62,5 @@ private:
   FILE* file_;
   std::vector<double> cpu_pol_;
   void write_polarizability(const int step);
-  Response_Measurement nep_response_;
+  std::unique_ptr<NEP_Response> nep_response_;
 };

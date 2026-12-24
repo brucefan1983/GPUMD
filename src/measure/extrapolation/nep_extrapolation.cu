@@ -23,15 +23,13 @@ Major contributors:
   Shuning Pan: NEP extrapolation grades.
 ------------------------------------------------------------------------------*/
 
+#include "model/atom.cuh"
 #include "nep_extrapolation.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_io/nep_model_file.cuh"
 #include "utilities/nep_utilities.cuh"
-#include "utilities/read_file.cuh"
 #include <cmath>
-#include <fstream>
-#include <iostream>
 #include <vector>
 
 static __device__ void apply_ann_one_layer(
@@ -219,30 +217,30 @@ static __global__ void find_descriptor(
   }
 }
 
-NEP_Extrapolation::NEP_Extrapolation(const NEP_Model_File& model)
+NEP_Extrapolation::NEP_Extrapolation(const char* file_potential, const Atom& atom)
+  : num_atoms_(atom.number_of_atoms)
 {
+  const auto model = read_nep_measurement(file_potential);
   if (model.name != "nep" && model.name != "nep_dipole" && model.name != "nep_polarizability") {
     PRINT_INPUT_ERROR(
       "compute_extrapolation supports model nep, nep_dipole or nep_polarizability.");
   }
   paramb_.initialize(model);
+  data_.initialize(
+    model,
+    paramb_,
+    atom,
+    "There is atom in model.xyz that is not allowed in the extrapolation NEP.");
   annmb_.num_neurons1 = model.num_neurons1;
   annmb_.dim = model.layout.dim;
   // Polarizability stores two complete ANNs before the descriptor coefficients.
   annmb_.num_para_ann = model.layout.number_of_variables_ann * model.layout.ann_count;
   annmb_.num_para = model.layout.number_of_variables;
-  data_.initialize(model);
   update_potential(data_.parameters.data());
   annmb_.q_scaler = data_.parameters.data() + annmb_.num_para;
-  B_size_per_atom_ = annmb_.num_neurons1 * (annmb_.dim + 2);
-}
 
-void NEP_Extrapolation::set_types(const std::vector<int>& type, bool distributed)
-{
-  if (!data_.set_types(type, paramb_, annmb_.dim, distributed))
-    return;
-  num_atoms_ = type.size();
   potential_per_atom_.resize(num_atoms_);
+  B_size_per_atom_ = annmb_.num_neurons1 * (annmb_.dim + 2);
   B_projection_.resize(static_cast<size_t>(num_atoms_) * B_size_per_atom_);
 }
 
@@ -261,23 +259,21 @@ void NEP_Extrapolation::update_potential(float* parameters)
   annmb_.c_type_pair = parameters + annmb_.num_para_ann;
 }
 
-void NEP_Extrapolation::compute_large_box(
-  Box& box, const GPU_Vector<double>& position, MultiGPU::Partition* part)
+void NEP_Extrapolation::compute_large_box(Box& box, const GPU_Vector<double>& position)
 {
   const int BLOCK_SIZE = 64;
   const int N = num_atoms_;
-  const int N2 = part ? part->atom.number_of_atoms : N;
-  const int grid_size = (N2 - 1) / BLOCK_SIZE + 1;
+  const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
-  data_.find_neighbors(paramb_, N, box, position, part, N2);
-  check_nep_neighbors(data_.neighbor_error);
+  find_nep_neighbors_large_box(
+    paramb_, N, box, data_.type, position, data_.neighbor, data_, data_.neighbor_error);
 
   find_descriptor<<<grid_size, BLOCK_SIZE>>>(
     paramb_,
     annmb_,
     N,
     0,
-    N2,
+    N,
     box,
     data_.NN_radial.data(),
     data_.NL_radial.data(),
@@ -332,18 +328,16 @@ void NEP_Extrapolation::compute_small_box(Box& box, const GPU_Vector<double>& po
   GPU_CHECK_KERNEL
 }
 
-void NEP_Extrapolation::compute(
-  Box& box, const GPU_Vector<double>& position, MultiGPU::Partition* part)
+void NEP_Extrapolation::compute(Box& box, const GPU_Vector<double>& position)
 {
   potential_per_atom_.fill(0.0);
 
-  const bool is_small_box =
-    !part && get_nep_expanded_box(num_atoms_, paramb_.rc_radial_max, box, ebox_);
+  const bool is_small_box = get_nep_expanded_box(num_atoms_, paramb_.rc_radial_max, box, ebox_);
   if (is_small_box) {
     data_.neighbor.invalidate();
     small_box_data_.resize(num_atoms_, paramb_.MN_radial, paramb_.MN_angular);
     compute_small_box(box, position);
   } else {
-    compute_large_box(box, position, part);
+    compute_large_box(box, position);
   }
 }

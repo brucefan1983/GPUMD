@@ -31,7 +31,6 @@ Major contributors:
 #include "potential_evaluator.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
-#include "utilities/gpu_macro.cuh"
 #include "utilities/gpu_vector.cuh"
 #include "utilities/read_file.cuh"
 #include <vector>
@@ -40,12 +39,11 @@ Dump_Observer::Dump_Observer(
   const std::vector<std::string>& tokens,
   const Atom& atom,
   const RunInput& run_input,
-  Potential_Evaluator& evaluator,
-  Force& force)
+  Potential_Evaluator& evaluator)
   : evaluator_(evaluator)
 {
   parse(tokens);
-  auxiliary_potentials_ = load_observer_potentials(tokens, 5, atom, run_input, force);
+  auxiliary_potentials_ = load_observer_potentials(tokens, 5, atom, run_input);
   action_name = "dump_observer";
 }
 
@@ -109,6 +107,7 @@ void Dump_Observer::pre_run(
   if (has_force_) {
     cpu_force_per_atom_.resize(atom.number_of_atoms * 3);
   }
+  evaluator_.resize(atom.number_of_atoms);
 }
 
 void Dump_Observer::end_of_step(
@@ -132,16 +131,22 @@ void Dump_Observer::end_of_step(
   const int number_of_potentials = 1 + auxiliary_potentials_.size();
   const auto& positions = evaluator_.prepare_positions(force, box, atom);
   for (int potential_index = 0; potential_index < number_of_potentials; potential_index++) {
-    evaluator_.compute(force, auxiliary_potentials_, potential_index, box, positions, atom, group);
+    Potential& potential =
+      potential_index == 0 ? force.get_potential(0) : *auxiliary_potentials_[potential_index - 1];
+    evaluator_.compute(
+      potential, box, positions, atom, group, force.get_temperature(), potential_index == 0);
     evaluator_.find_thermo(integrate, box, atom, group);
+    double cpu_thermo[8];
+    evaluator_.get_thermo().copy_to_host(cpu_thermo);
     if (write_exyz_now) {
-      write_exyz(global_time, box, atom, potential_index);
+      write_exyz(
+        global_time, box, atom, evaluator_.get_force_per_atom(), cpu_thermo, potential_index);
     }
     if (write_thermo_now) {
       // Ensemble::find_thermo stores the temperature, also under PIMD.
       write_thermo_row(
         thermo_files_[potential_index],
-        evaluator_.get_thermo(),
+        cpu_thermo,
         false,
         temperature_target,
         number_of_atoms_for_temperature,
@@ -150,7 +155,8 @@ void Dump_Observer::end_of_step(
   }
 }
 
-void Dump_Observer::output_line2(const double time, const Box& box, FILE* fid_)
+void Dump_Observer::output_line2(
+  const double time, const Box& box, const double* cpu_thermo, FILE* fid_)
 {
   // time
   fprintf(fid_, "Time=%.8f", time * TIME_UNIT_CONVERSION); // output time is in units of fs
@@ -174,7 +180,6 @@ void Dump_Observer::output_line2(const double time, const Box& box, FILE* fid_)
     box.cpu_h[8]);
 
   // energy and virial (symmetric tensor) in eV, and stress (symmetric tensor) in eV/A^3
-  const double* cpu_thermo = evaluator_.get_thermo();
   evaluator_.sum_virial(cpu_total_virial_.data());
 
   fprintf(fid_, " energy=%.8f", cpu_thermo[1]);
@@ -218,14 +223,20 @@ void Dump_Observer::output_line2(const double time, const Box& box, FILE* fid_)
 }
 
 void Dump_Observer::write_exyz(
-  const double global_time, const Box& box, Atom& atom, const int file_index)
+  const double global_time,
+  const Box& box,
+  Atom& atom,
+  GPU_Vector<double>& force_per_atom,
+  const double* cpu_thermo,
+  const int file_index)
 {
-  const int num_atoms_total = atom.number_of_atoms;
+  const int num_atoms_total = atom.position_per_atom.size() / 3;
   FILE* fid_ = exyz_files_[file_index];
   const auto& position = sample_->position.get(atom);
   const auto& velocity = sample_->velocity.get(atom, has_velocity_);
-  if (has_force_)
-    evaluator_.copy_force(cpu_force_per_atom_);
+  if (has_force_) {
+    force_per_atom.copy_to_host(cpu_force_per_atom_.data());
+  }
 
   auto& xyz = sample_->xyz();
   xyz.begin(num_atoms_total, atom.type_symbols, atom.cpu_type, 8);
@@ -233,7 +244,7 @@ void Dump_Observer::write_exyz(
   fprintf(fid_, "%d\n", num_atoms_total);
 
   // line 2
-  output_line2(global_time, box, fid_);
+  output_line2(global_time, box, cpu_thermo, fid_);
 
   xyz.add(position.data(), 3);
   if (has_velocity_)

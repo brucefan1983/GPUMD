@@ -31,10 +31,7 @@ class Ensemble_TI_Nep : public Ensemble_LAN
 {
 public:
   Ensemble_TI_Nep(
-    const std::vector<std::string>& tokens,
-    const Atom& atom,
-    const RunInput& run_input,
-    Force& force);
+    const std::vector<std::string>& tokens, const Atom& atom, const RunInput& run_input);
   ~Ensemble_TI_Nep(void) override;
 
   void finalize_run(const Atom& atom, const Box& box) override;

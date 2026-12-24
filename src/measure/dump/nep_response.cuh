@@ -14,13 +14,12 @@
 */
 
 #pragma once
-#include "force/nep/nep_neighbor.cuh"
 #include "measure/observer/nep_measurement.cuh"
 #include "model/box.cuh"
-#include "multigpu/local_atoms.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
-#include <vector>
+
+class Atom;
 
 class NEP_Response
 {
@@ -40,18 +39,12 @@ public:
     const float* q_scaler;
   };
 
-  explicit NEP_Response(const NEP_Model_File& model);
-  static const char* type_error()
-  {
-    return "There is atom in model.xyz that is not allowed in the response NEP.";
-  }
-  void set_types(const std::vector<int>& type, bool distributed);
-  double cutoff() const { return paramb_.rc_radial_max; }
+  NEP_Response(const char* file_potential, const Atom& atom);
   bool is_dipole() const;
   bool is_polarizability() const;
 
-  const GPU_Vector<double>&
-  compute(Box& box, const GPU_Vector<double>& position, MultiGPU::Partition* part);
+  const GPU_Vector<double>& compute(Box& box, const GPU_Vector<double>& position);
+  void sum(Box& box, const GPU_Vector<double>& position, double* total);
 
 private:
   NEP_Measurement_Data data_;
@@ -63,25 +56,11 @@ private:
   GPU_Vector<double> potential_per_atom_;
   GPU_Vector<double> force_per_atom_;
   GPU_Vector<double> virial_per_atom_;
+  GPU_Vector<double> sum_;
   int model_type_ = 0; // 1=dipole, 2=polarizability
   int num_atoms_ = 0;
 
   void update_potential(float* parameters);
-  void compute_large_box(Box& box, const GPU_Vector<double>& position, MultiGPU::Partition* part);
+  void compute_large_box(Box& box, const GPU_Vector<double>& position);
   void compute_small_box(Box& box, const GPU_Vector<double>& position);
-};
-
-class Response_Measurement : public NEP_Measurement<NEP_Response>
-{
-public:
-  void initialize(const std::string& filename, Local_Atom_Range atoms)
-  {
-    gpu_ = atoms.partitions();
-    NEP_Measurement<NEP_Response>::initialize(filename, atoms.global(), gpu_);
-  }
-  void sum(Atom& atom, Box& box, std::vector<double>& total);
-
-private:
-  MultiGPU* gpu_ = nullptr;
-  std::vector<GPU_Vector<double>> sums_;
 };

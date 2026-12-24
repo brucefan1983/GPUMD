@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "force/force.cuh"
+#include "force/potential.cuh"
 #include "measure/action.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
@@ -30,8 +30,7 @@ public:
     const std::vector<std::string>& tokens,
     const Atom& atom,
     const RunInput& run_input,
-    Potential_Evaluator& evaluator,
-    Force& force);
+    Potential_Evaluator& evaluator);
   void pre_run(
     const int number_of_steps,
     const double time_step,
@@ -71,6 +70,12 @@ private:
   std::vector<double> cpu_total_virial_;
   Potential_Evaluator& evaluator_;
   std::vector<std::unique_ptr<Potential>> auxiliary_potentials_;
-  void output_line2(const double time, const Box& box, FILE* fid_);
-  void write_exyz(const double global_time, const Box& box, Atom& atom, const int file_index);
+  void output_line2(const double time, const Box& box, const double* cpu_thermo, FILE* fid_);
+  void write_exyz(
+    const double global_time,
+    const Box& box,
+    Atom& atom,
+    GPU_Vector<double>& force_per_atom,
+    const double* cpu_thermo,
+    const int file_index);
 };

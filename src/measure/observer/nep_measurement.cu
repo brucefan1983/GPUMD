@@ -67,70 +67,32 @@ void NEP_Measurement_Parameters::initialize(const NEP_Model_File& model)
   num_c_radial = num_types_sq * (n_max_radial + 1) * (basis_size_radial + 1);
 }
 
-void NEP_Measurement_Data::initialize(const NEP_Model_File& model)
+void NEP_Measurement_Data::initialize(
+  const NEP_Model_File& model,
+  const NEP_Measurement_Parameters& params,
+  const Atom& atom,
+  const char* type_error)
 {
+  const auto mapped_type = atom.map_types(model.elements);
+  for (const int t : mapped_type) {
+    if (t < 0)
+      PRINT_INPUT_ERROR(type_error);
+  }
+  const int n = atom.number_of_atoms;
+  type.resize(n);
+  type.copy_from_host(mapped_type.data());
   const int num_para = model.layout.number_of_variables;
   parameters.resize(num_para + model.layout.dim);
   parameters.copy_from_host(model.parameters.data(), model.parameters.size());
   parameters.copy_from_host(model.q_scaler.data(), model.q_scaler.size(), num_para);
-}
-
-bool NEP_Measurement_Data::set_types(
-  const std::vector<int>& mapped_type,
-  const NEP_Measurement_Parameters& params,
-  int dim,
-  bool distributed)
-{
-  if (type.size() == mapped_type.size()) {
-    type.copy_from_host(mapped_type.data());
-    return false;
-  }
-  const int n = mapped_type.size();
-  type.resize(n);
-  type.copy_from_host(mapped_type.data());
-  if (!neighbor_error.size())
-    neighbor_error.resize(1, {});
-  if (!distributed) {
-    neighbor.initialize(params.rc_radial_max, n, params.MN_radial);
-  }
+  neighbor_error.resize(1, {});
+  neighbor.initialize(params.rc_radial_max, n, params.MN_radial);
   NN_radial.resize(n);
   NL_radial.resize(static_cast<size_t>(n) * params.MN_radial);
   NN_angular.resize(n);
   NL_angular.resize(static_cast<size_t>(n) * params.MN_angular);
-  Fp.resize(static_cast<size_t>(n) * dim);
+  Fp.resize(static_cast<size_t>(n) * model.layout.dim);
   sum_fxyz.resize(
     static_cast<size_t>(n) * (params.n_max_angular + 1) *
     ((params.L_max + 1) * (params.L_max + 1) - 1));
-  return true;
-}
-
-void NEP_Measurement_Data::find_neighbors(
-  const NEP_Measurement_Parameters& paramb,
-  int n,
-  Box& box,
-  const GPU_Vector<double>& position,
-  MultiGPU::Partition* part,
-  int centers)
-{
-  if (!part)
-    neighbor.update(n, box, position);
-  const auto candidates = candidate_list(part ? part->neighbor_manager : neighbor, centers);
-  gpu_find_nep_neighbors_large_box<<<(centers - 1) / 64 + 1, 64>>>(
-    paramb,
-    centers,
-    candidates.stride,
-    n,
-    box,
-    type.data(),
-    position.data(),
-    position.data() + n,
-    position.data() + 2 * static_cast<size_t>(n),
-    candidates.NN,
-    candidates.NL,
-    NN_radial.data(),
-    NL_radial.data(),
-    NN_angular.data(),
-    NL_angular.data(),
-    neighbor_error.data());
-  GPU_CHECK_KERNEL
 }

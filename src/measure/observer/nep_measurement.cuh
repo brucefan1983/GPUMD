@@ -15,12 +15,10 @@
 
 #pragma once
 #include "force/nep/nep_neighbor.cuh"
-#include "model/atom.cuh"
-#include "multigpu/multigpu.cuh"
 #include "utilities/common.cuh"
-#include "utilities/nep_io/nep_model_file.cuh"
-#include <memory>
-#include <vector>
+
+class Atom;
+class NEP_Model_File;
 
 NEP_Model_File read_nep_measurement(const char* file_potential);
 
@@ -56,58 +54,9 @@ struct NEP_Measurement_Data {
   GPU_Vector<int> type;
   GPU_Vector<NEP_Neighbor_Error> neighbor_error;
   NeighborManager neighbor;
-  void initialize(const NEP_Model_File& model);
-  bool set_types(
-    const std::vector<int>& mapped_type,
+  void initialize(
+    const NEP_Model_File& model,
     const NEP_Measurement_Parameters& params,
-    int dim,
-    bool distributed);
-  void find_neighbors(
-    const NEP_Measurement_Parameters& paramb,
-    int n,
-    Box& box,
-    const GPU_Vector<double>& position,
-    MultiGPU::Partition* part,
-    int centers);
-};
-
-template <class Model>
-class NEP_Measurement
-{
-public:
-  void initialize(const std::string& filename, const Atom& atom, MultiGPU* gpu)
-  {
-    const auto model = read_nep_measurement(filename.c_str());
-    const auto mapped = atom.map_types(model.elements);
-    type_map_.resize(atom.type_symbols.size());
-    for (size_t i = 0; i < mapped.size(); ++i) {
-      if (mapped[i] < 0)
-        PRINT_INPUT_ERROR(Model::type_error());
-      type_map_[atom.cpu_type[i]] = mapped[i];
-    }
-    const int count = gpu ? gpu->number_of_partitions() : 1;
-    models_.clear();
-    for (int p = 0; p < count; ++p) {
-      gpu_detail::Device_Guard guard(gpu ? gpu->device_id(p) : 0, gpu != nullptr);
-      models_.emplace_back(new Model(model));
-      if (!gpu) {
-        models_.back()->set_types(mapped, false);
-      }
-    }
-  }
-
-  Model& operator[](int p) { return *models_[p]; }
-
-  void prepare(int p, MultiGPU::Partition& part)
-  {
-    std::vector<int> type(part.num_local);
-    part.local_type.copy_to_host(type.data(), type.size());
-    for (int& t : type)
-      t = type_map_[t];
-    models_[p]->set_types(type, true);
-  }
-
-private:
-  std::vector<std::unique_ptr<Model>> models_;
-  std::vector<int> type_map_;
+    const Atom& atom,
+    const char* type_error);
 };

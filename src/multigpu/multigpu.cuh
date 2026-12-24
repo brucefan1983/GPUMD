@@ -101,7 +101,7 @@ public:
 
   ~MultiGPU();
   static int requested_partitions();
-  int select_partitions(int partitions, const RunInput& input, const Box& box, Atom& atom);
+  int select_partitions(int partitions, const RunInput& input, const Box& box);
   void parse_direction(std::vector<std::string>& tokens);
   void configure(int partitions, Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo);
   void initialize(const Box& box, double rc);

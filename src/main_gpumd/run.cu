@@ -153,7 +153,7 @@ Run::Run(const RunInput& run_input, int partitions)
   }
 
   multigpu_.configure(
-    multigpu_.select_partitions(partitions, run_input, box_, atom_), atom_, group_, thermo_);
+    multigpu_.select_partitions(partitions, run_input, box_), atom_, group_, thermo_);
   force_.bind(multigpu_);
 
   print_line_1();
@@ -429,14 +429,7 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
     force_.check_potential_mode();
     parse_run(tokens);
   } else if (!measure_.parse_action(
-               tokens,
-               integrate_,
-               group_,
-               atom_,
-               box_,
-               first_potential_filename_,
-               run_input,
-               force_)) {
+               tokens, integrate_, group_, atom_, box_, first_potential_filename_, run_input)) {
     PRINT_KEYWORD_ERROR(tokens[0].c_str());
   }
 }

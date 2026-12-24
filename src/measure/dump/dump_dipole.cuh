@@ -62,5 +62,5 @@ private:
   FILE* file_;
   std::vector<double> cpu_dipole_;
   void write_dipole(const int step);
-  Response_Measurement nep_response_;
+  std::unique_ptr<NEP_Response> nep_response_;
 };
