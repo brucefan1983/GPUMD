@@ -477,10 +477,10 @@ struct Minimizer_Spin_FIRE::Workspace {
         atom.update_unwrapped_position(box);
       }
     } else if (multi || atom.position_image.size()) {
-      images.initialize(multi, atom.number_of_atoms, 3);
+      images.initialize(local_atoms(multi, atom), 3);
     }
     fire.initialize_reduction(multi, NUM_STATS + (fire.relax_atoms_ ? 15 : 0));
-    state.initialize(multi, atom.number_of_atoms, fire.relax_atoms_ ? 16 : 10);
+    state.initialize(local_atoms(multi, atom), fire.relax_atoms_ ? 16 : 10);
     for (int p = 0; p < count; ++p) {
       Local local(*this, p);
       auto& a = local.atom;
@@ -489,7 +489,7 @@ struct Minimizer_Spin_FIRE::Workspace {
       const size_t size = 3 * static_cast<size_t>(local.n);
       if (a.spin_per_atom.size() != size || a.mforce_per_atom.size() != size)
         PRINT_INPUT_ERROR("Spin FIRE requires complete spin and magnetic-force arrays.");
-      state.fields()[p].fill_async(0.0, local.stream);
+      state.field(local).fill_async(0.0, local.stream);
       if (fire.relax_atoms_) {
         local.copy(local.position, a.unwrapped_position.data());
       } else {
@@ -548,9 +548,9 @@ struct Minimizer_Spin_FIRE::Workspace {
     } else {
       force.compute(box, atom, group);
     }
-    state.update(multi);
+    state.update();
     if (!fire.relax_atoms_)
-      images.update(multi);
+      images.update();
     for (int p = 0; p < count; ++p) {
       Local local(*this, p);
       if (!local.n)

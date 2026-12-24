@@ -82,8 +82,8 @@ void Minimizer_SD::compute(
     }
 
     if (multi) {
-      saved.initialize(multi, number_of_atoms_, 3);
-      images.initialize(multi, number_of_atoms_, 3);
+      saved.initialize(local_atoms(multi, atom), 3);
+      images.initialize(local_atoms(multi, atom), 3);
     }
     for (auto local : local_atoms(multi, atom)) {
       auto& a = local.atom;
@@ -95,7 +95,7 @@ void Minimizer_SD::compute(
         a.position_image.copy_to_device_async(images.data(local.index), local.stream);
       }
       const int* labels =
-        fixed_group_ < 0 ? nullptr : local.groups(group)[fixed_grouping_method_].label.data();
+        fixed_group_ < 0 ? nullptr : local.group(group, fixed_grouping_method_).label.data();
       update_positions<<<(3 * n - 1) / 128 + 1, 128, 0, local.stream>>>(
         n,
         fixed_group_,
@@ -124,8 +124,8 @@ void Minimizer_SD::compute(
 
     if (next.energy > current.energy) {
       if (multi) {
-        saved.update(multi);
-        images.update(multi);
+        saved.update();
+        images.update();
         for (auto local : local_atoms(multi)) {
           if (!local.atom.number_of_atoms)
             continue;

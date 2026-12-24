@@ -123,13 +123,13 @@ void Minimizer_FIRE::initialize_fire(MultiGPU* multi, bool replica, bool cell)
 void Minimizer_FIRE::reset_velocity(Atom& atom, gpuStream_t stream)
 {
   for (auto local : local_atoms(multi_, atom, stream))
-    velocity_.fields()[local.index].fill_async(0.0, local.stream);
+    velocity_.field(local).fill_async(0.0, local.stream);
 }
 
 bool Minimizer_FIRE::advance(
   Atom& atom, GPU_Vector<double>& position, Step& control, gpuStream_t stream, Cell* cell)
 {
-  velocity_.update(multi_);
+  velocity_.update();
   bool include_cell = cell != nullptr;
   for (auto local : local_atoms(multi_, atom, stream)) {
     const int n = local.atom.number_of_atoms;
