@@ -130,7 +130,6 @@ void Dump_Observer::end_of_step(
   const double temperature_target = integrate.get_target_temperature_of_step();
 
   const int number_of_potentials = 1 + auxiliary_potentials_.size();
-  sample_->invalidate_charge();
   const auto& positions = evaluator_.prepare_positions(force, box, atom);
   for (int potential_index = 0; potential_index < number_of_potentials; potential_index++) {
     evaluator_.compute(force, auxiliary_potentials_, potential_index, box, positions, atom, group);

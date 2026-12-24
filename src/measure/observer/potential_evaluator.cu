@@ -32,7 +32,7 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_io/compact_nep.cuh"
 
-std::vector<Force::Auxiliary_NEP> load_observer_potentials(
+std::vector<std::unique_ptr<Potential>> load_observer_potentials(
   const std::vector<std::string>& tokens,
   const int first_model,
   const Atom& atom,
@@ -48,7 +48,7 @@ std::vector<Force::Auxiliary_NEP> load_observer_potentials(
       (tokens[0] + " requires a NEP energy model as the primary potential.").c_str());
   }
 
-  std::vector<Force::Auxiliary_NEP> potentials;
+  std::vector<std::unique_ptr<Potential>> potentials;
   for (size_t i = first_model; i < tokens.size(); ++i) {
     const auto filename = prepare_auxiliary_nep_file(tokens[i], atom.type_symbols);
     const auto model = read_potential_model(filename, atom);
@@ -56,7 +56,7 @@ std::vector<Force::Auxiliary_NEP> load_observer_potentials(
       PRINT_INPUT_ERROR((tokens[0] + " requires a NEP energy model: " + tokens[i]).c_str());
     }
     potentials.push_back(
-      force.create_auxiliary_nep(model, filename, atom.number_of_atoms, run_input));
+      create_nep(model, filename, atom.number_of_atoms, run_input, force.multigpu()));
   }
   return potentials;
 }
@@ -91,21 +91,32 @@ Potential_Evaluator::prepare_positions(const Force& force, const Box& box, const
 
 void Potential_Evaluator::compute(
   Force& force,
-  const std::vector<Force::Auxiliary_NEP>& potentials,
+  const std::vector<std::unique_ptr<Potential>>& potentials,
   int index,
   Box& box,
   const GPU_Vector<double>& positions,
   const Atom& atom,
   const std::vector<Group>& group)
 {
-  const auto* auxiliary = index ? &potentials[index - 1] : nullptr;
+  auto& model = index ? *potentials[index - 1] : force.get_potential(0);
   const float temperature = static_cast<float>(force.get_temperature());
   if (multigpu_) {
-    output_ = &force.compute_auxiliary_nep(auxiliary, box, temperature, output_);
+    output_ = &force.compute_auxiliary_nep(model, box, temperature, output_);
     return;
   }
+  auto& charge = model.get_charge_reference();
+  auto& bec = model.get_bec_reference();
+  const bool preserve = index == 0 && charge.size();
+  if (preserve) {
+    if (charge_.size() != charge.size())
+      charge_.resize_reuse(charge.size());
+    if (bec_.size() != bec.size())
+      bec_.resize_reuse(bec.size());
+    std::swap(charge_, charge);
+    std::swap(bec_, bec);
+  }
   compute_single_potential(
-    auxiliary ? *auxiliary->potential : force.get_potential(0),
+    model,
     {atom.number_of_atoms,
      box,
      atom.type,
@@ -115,6 +126,10 @@ void Potential_Evaluator::compute(
      virial_per_atom_,
      group,
      temperature});
+  if (preserve) {
+    std::swap(charge_, charge);
+    std::swap(bec_, bec);
+  }
 }
 
 GPU_Vector<double>& Potential_Evaluator::get_force_per_atom(int p)

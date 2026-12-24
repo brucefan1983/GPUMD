@@ -179,10 +179,9 @@ public:
   }
   bool update_partitions(Box& box, double cutoff, bool need_ids, bool all_local_rows);
   bool update_topology(int p, int& owned, std::vector<int>& ids);
-  bool can_reuse_neighbors(const Box& box, double cutoff, double radius);
-  Auxiliary_Force&
-  prepare_auxiliary(Box& box, double cutoff, double radius = 0.0, bool exchange_fields = false);
-  void exchange_inner(float* const* field, const Auxiliary_Force* output);
+  bool can_reuse_neighbors(const Box& box, double cutoff);
+  Auxiliary_Force& prepare_auxiliary(Box& box, double cutoff);
+  void exchange_inner(float* const* field);
   const std::vector<Group>& groups() const { return *group_; }
   void wait_for_ghost_reads();
   void order_partition_streams();
@@ -312,7 +311,6 @@ private:
 
   std::unique_ptr<Auxiliary_Force> auxiliary_;
   std::unique_ptr<Partition[]> auxiliary_partitions_;
-  std::unique_ptr<Exchange[]> auxiliary_exchanges_;
   bool needs_staging(int from, int to) const;
   void stage_ghosts(size_t width);
   void transfer_to_current(
@@ -328,8 +326,6 @@ private:
 
 struct Auxiliary_Force {
   double cutoff = 0.0;
-  double radius = 0.0;
-  bool exchange_fields = false;
   MultiGPU::Partition* geometry = nullptr;
   std::vector<GPU_Vector<double>> potential, force, virial;
   std::vector<GPU_Vector<int>> changed;

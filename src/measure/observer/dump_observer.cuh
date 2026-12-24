@@ -70,7 +70,7 @@ private:
   std::vector<double> cpu_force_per_atom_;
   std::vector<double> cpu_total_virial_;
   Potential_Evaluator& evaluator_;
-  std::vector<Force::Auxiliary_NEP> auxiliary_potentials_;
+  std::vector<std::unique_ptr<Potential>> auxiliary_potentials_;
   void output_line2(const double time, const Box& box, FILE* fid_);
   void write_exyz(const double global_time, const Box& box, Atom& atom, const int file_index);
 };

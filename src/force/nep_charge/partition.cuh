@@ -114,7 +114,7 @@ public:
     }
 
     if (has_charge)
-      remove_mean(devices, batch.output, &NEP_Charge_Data::charge);
+      remove_mean(devices, &NEP_Charge_Data::charge);
 
     if (model.options_.use_pppm) {
       pppm_.compute(
@@ -157,13 +157,13 @@ public:
       }
       if (!box.pbc_z)
         workspace.slab.add_correction(devices, box, atoms);
-      remove_mean(devices, batch.output, &NEP_Charge_Data::D_real);
+      remove_mean(devices, &NEP_Charge_Data::D_real);
     }
     if (dispersion) {
       float* field[MultiGPU::max_partitions];
       for (int p = 0; p < count; ++p)
         field[p] = atoms[p].D_C6;
-      devices.exchange_inner(field, batch.output);
+      devices.exchange_inner(field);
     }
 
     for (int p = 0; p < count; ++p) {
@@ -240,8 +240,7 @@ private:
     }
   }
 
-  void remove_mean(
-    MultiGPU& devices, Auxiliary_Force* output, GPU_Vector<float> NEP_Charge_Data::* member)
+  void remove_mean(MultiGPU& devices, GPU_Vector<float> NEP_Charge_Data::* member)
   {
     const int count = devices.number_of_partitions();
     float* field[MultiGPU::max_partitions] = {};
@@ -265,6 +264,6 @@ private:
       subtract_charge_mean<<<(n - 1) / 128 + 1, 128, 0, devices.stream(p)>>>(n, mean, field[p]);
       GPU_CHECK_KERNEL
     }
-    devices.exchange_inner(field, output);
+    devices.exchange_inner(field);
   }
 };

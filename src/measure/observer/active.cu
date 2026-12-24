@@ -162,7 +162,6 @@ void Active::end_of_step(
   Force& force)
 {
   const int number_of_potentials = 1 + auxiliary_potentials_.size();
-  sample_->invalidate_charge();
   const auto& positions = evaluator_.prepare_positions(force, box, atom);
 
   // Potential 0 is evaluated last and leaves its properties in the scratch arrays for active.xyz.

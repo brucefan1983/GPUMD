@@ -28,7 +28,7 @@ class MultiGPU;
 struct Auxiliary_Force;
 class RunInput;
 
-std::vector<Force::Auxiliary_NEP> load_observer_potentials(
+std::vector<std::unique_ptr<Potential>> load_observer_potentials(
   const std::vector<std::string>& tokens,
   const int first_model,
   const Atom& atom,
@@ -47,7 +47,7 @@ public:
   const GPU_Vector<double>& prepare_positions(const Force& force, const Box& box, const Atom& atom);
   void compute(
     Force& force,
-    const std::vector<Force::Auxiliary_NEP>& potentials,
+    const std::vector<std::unique_ptr<Potential>>& potentials,
     int index,
     Box& box,
     const GPU_Vector<double>& positions,
@@ -67,6 +67,7 @@ private:
   MultiGPU* multigpu_ = nullptr;
   Auxiliary_Force* output_ = nullptr;
   std::vector<GPU_Vector<double>> virial_sums_;
+  GPU_Vector<float> charge_, bec_;
   GPU_Vector<double> position_per_atom_;
   GPU_Vector<double> potential_per_atom_;
   GPU_Vector<double> force_per_atom_;

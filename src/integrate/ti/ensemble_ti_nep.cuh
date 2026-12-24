@@ -71,7 +71,7 @@ protected:
   double pe_, pe_nep2_;
   double F_diff_ = 0; // Helmholtz free energy difference F(NEP1) - F(NEP2) (eV/atom)
   bool auto_switch_ = true;
-  Force::Auxiliary_NEP nep2_;
+  std::unique_ptr<Potential> nep2_;
   // per-atom properties computed with the second potential
   GPU_Vector<double> potential_nep2_;
   GPU_Vector<double> force_nep2_;

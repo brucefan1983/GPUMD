@@ -63,7 +63,6 @@ public:
   void bind(MultiGPU* gpu);
   void begin();
   void invalidate_forces();
-  void invalidate_charge();
   bool packed(int method) const { return gpu_ && method >= 0; }
   void copy_types(Atom& atom, std::vector<int>& values);
   void copy_local(int p, GPU_Vector<double>& source, std::vector<double>& values);

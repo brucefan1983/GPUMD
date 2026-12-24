@@ -182,15 +182,6 @@ void Measure_Sample::begin()
   }
 }
 
-void Measure_Sample::invalidate_charge()
-{
-  for (auto& field : fields_)
-    if (field.scalar == &Atom::model_charge || field.scalar == &Atom::model_bec)
-      field.valid = false;
-  charge_ready_ = false;
-  bec_ready_ = false;
-}
-
 void Measure_Sample::invalidate_forces()
 {
   fields_ready_ = false;
@@ -502,7 +493,7 @@ Structure_Data Measure_Sample::histogram_data(const Atom& atom, const Box& box, 
   if (!gpu_ || structure_ready_ || bead)
     return structure_data(atom, box, p, bead);
   if (!local_structure_) {
-    if (!gpu_->can_reuse_neighbors(box, structure_cutoff, structure_cutoff))
+    if (!gpu_->can_reuse_neighbors(box, structure_cutoff))
       return structure_data(atom, box, p);
     local_structure_ = true;
   }

@@ -1285,10 +1285,10 @@ check_local_positions(int n, int stride, const double* position, const double* l
     atomicExch(changed, 1);
 }
 
-bool MultiGPU::can_reuse_neighbors(const Box& box, double cutoff, double radius)
+bool MultiGPU::can_reuse_neighbors(const Box& box, double cutoff)
 {
   if (
-    !partitions_valid_ || cutoff > cutoff_at_build_ || radius > rc_ ||
+    !partitions_valid_ || cutoff > cutoff_at_build_ || cutoff > rc_ ||
     box.pbc_x != box_at_build_.pbc_x || box.pbc_y != box_at_build_.pbc_y ||
     box.pbc_z != box_at_build_.pbc_z || !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h))
     return false;
@@ -1325,24 +1325,20 @@ bool MultiGPU::can_reuse_neighbors(const Box& box, double cutoff, double radius)
   return match;
 }
 
-Auxiliary_Force&
-MultiGPU::prepare_auxiliary(Box& box, double cutoff, double radius, bool exchange_fields)
+Auxiliary_Force& MultiGPU::prepare_auxiliary(Box& box, double cutoff)
 {
   const int count = number_of_partitions_;
-  radius = std::max(radius, cutoff);
   const double thickness = box.get_volume() / box.get_area(partition_direction_);
-  if (!(cutoff > 0.0) || !std::isfinite(radius) || box.is_small_box(radius + NEIGHBOR_SKIN))
+  if (!(cutoff > 0.0) || !std::isfinite(cutoff) || box.is_small_box(cutoff + NEIGHBOR_SKIN))
     PRINT_INPUT_ERROR("MultiGPU requires a large box for the auxiliary potential.");
-  if (thickness < 4.0 * count * (radius + NEIGHBOR_SKIN))
+  if (thickness < 4.0 * count * (cutoff + NEIGHBOR_SKIN))
     PRINT_INPUT_ERROR("Each GPU partition must have at least 8 cells for the auxiliary potential.");
 
   if (!auxiliary_)
     auxiliary_ = std::make_unique<Auxiliary_Force>();
   auxiliary_->cutoff = cutoff;
-  auxiliary_->radius = radius;
-  auxiliary_->exchange_fields = exchange_fields;
   synchronize();
-  if (can_reuse_neighbors(box, cutoff, radius)) {
+  if (can_reuse_neighbors(box, cutoff)) {
     auxiliary_->geometry = partitions_;
     return *auxiliary_;
   }
@@ -1350,8 +1346,7 @@ MultiGPU::prepare_auxiliary(Box& box, double cutoff, double radius, bool exchang
   if (!auxiliary_partitions_)
     auxiliary_partitions_ = std::make_unique<Partition[]>(count);
   auxiliary_->geometry = auxiliary_partitions_.get();
-  std::vector<int> send[max_partitions][2];
-  Structure_Sample sample(*this, box, radius + NEIGHBOR_SKIN);
+  Structure_Sample sample(*this, box, cutoff + NEIGHBOR_SKIN);
   const size_t n = number_of_atoms();
   for (int p = 0; p < count; ++p) {
     auto& part = auxiliary_partitions_[p];
@@ -1368,14 +1363,8 @@ MultiGPU::prepare_auxiliary(Box& box, double cutoff, double radius, bool exchang
     const double center = 0.5 * (sample.lower[p] + sample.upper[p]);
     const double half = 0.5 * (sample.upper[p] - sample.lower[p]);
     const int adjacent[] = {(p + 1) % count, (p + count - 1) % count};
-    const int sources = exchange_fields ? std::min(count - 1, 2) : count;
-    for (int k = 0; k < sources; ++k) {
-      const int q = exchange_fields ? adjacent[k] : k;
-      if (q == p)
-        continue;
-      const int separation = std::abs(q - p);
-      if (separation != 1 && separation != count - 1)
-        continue;
+    for (int k = 0; k < std::min(count - 1, 2); ++k) {
+      const int q = adjacent[k];
       const auto& source = partition(q);
       for (int i = 0; i < source.atom.number_of_atoms; ++i) {
         const int id = source.cpu_global_id[i];
@@ -1384,8 +1373,6 @@ MultiGPU::prepare_auxiliary(Box& box, double cutoff, double radius, bool exchang
         const double distance = std::abs(d) - half;
         if (distance <= sample.radius) {
           ids.push_back(id);
-          if (exchange_fields)
-            send[q][k].push_back(i);
         } else if (distance <= 2 * sample.radius)
           outer.push_back(id);
       }
@@ -1405,21 +1392,6 @@ MultiGPU::prepare_auxiliary(Box& box, double cutoff, double radius, bool exchang
     part.local_position.copy_from_host(position.data());
     part.neighbor_manager.build(part.num_local, part.num_centers, cutoff, box, part.local_position);
   }
-  if (exchange_fields) {
-    if (!auxiliary_exchanges_)
-      auxiliary_exchanges_ = std::make_unique<Exchange[]>(count);
-    for (int p = 0; p < count; ++p) {
-      gpu_detail::Device_Guard guard(device_id(p));
-      auto& data = auxiliary_exchanges_[p];
-      data.starts[0] = 0;
-      data.starts[1] = send[p][0].size();
-      data.starts[2] = data.starts[1] + send[p][1].size();
-      ensure_capacity(data.order, data.starts[2]);
-      for (int k = 0; k < 2; ++k)
-        data.order.copy_from_host(send[p][k].data(), data.size(k), data.starts[k]);
-      CHECK(gpuStreamSynchronize(nullptr));
-    }
-  }
   synchronize();
   return *auxiliary_;
 }
@@ -1431,13 +1403,11 @@ static __global__ void pack_inner(int n, const int* order, const float* field, f
     packed[i] = field[order[i]];
 }
 
-void MultiGPU::exchange_inner(float* const* field, const Auxiliary_Force* output)
+void MultiGPU::exchange_inner(float* const* field)
 {
-  auto* routes =
-    output && output->geometry != partitions_ ? auxiliary_exchanges_.get() : exchanges_;
   const int count = number_of_partitions_;
   for (int p = 0; p < count; ++p) {
-    auto& data = routes[p];
+    auto& data = exchanges_[p];
     const int n = data.starts[2];
     if (!n)
       continue;
@@ -1455,7 +1425,7 @@ void MultiGPU::exchange_inner(float* const* field, const Auxiliary_Force* output
     const int adjacent[] = {(p + 1) % count, (p + count - 1) % count};
     for (int k = 0; k < 2; ++k) {
       const int q = adjacent[k];
-      auto& src = routes[q];
+      auto& src = exchanges_[q];
       const int n = src.size(k);
       if (n) {
         transfer(q, p, src.send_field.data() + src.starts[k], field[p] + offset, sizeof(float) * n);

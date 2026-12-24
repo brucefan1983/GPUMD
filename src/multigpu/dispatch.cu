@@ -99,17 +99,20 @@ static std::string single_gpu_reason(const RunInput& run_input, const Box& box)
       if (model.layout == Potential_Model::Single)
         return "potential " + model.name;
     } else if (key == "active" || key == "dump_observer") {
+      const auto primary = read_potential_model(get_first_potential_filename(run_input));
+      if (primary.type != Potential_Model::Nep || run_input.contains("dftd3"))
+        return key + " primary model";
       for (size_t i = key == "active" ? 6 : 5; i < tokens.size(); ++i) {
         const auto model = read_potential_model(tokens[i]);
-        if (model.layout == Potential_Model::Single)
-          return key + " model " + model.name;
+        if (model.type != Potential_Model::Nep)
+          return key + " auxiliary model";
       }
     } else if (key == "ensemble" && tokens.size() >= 2 && tokens[1] == "ti_nep") {
       for (size_t i = 2; i + 1 < tokens.size(); i += 2) {
         if (tokens[i] == "nep2") {
           const auto model = read_potential_model(tokens[i + 1]);
-          if (model.layout == Potential_Model::Single)
-            return "ti_nep model " + model.name;
+          if (model.type != Potential_Model::Nep || run_input.contains("dftd3"))
+            return "ti_nep auxiliary model";
         }
       }
     }

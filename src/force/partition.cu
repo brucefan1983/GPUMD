@@ -92,30 +92,13 @@ void Force::Partitioned_NEP::compute(const NEP_Batch& batch) const
     vdw->compute_partitions(batch);
 }
 
-Force::Auxiliary_NEP Force::create_auxiliary_nep(
-  const Potential_Model& model,
-  const std::string& filename,
-  int number_of_atoms,
-  const RunInput& run_input) const
-{
-  Auxiliary_NEP auxiliary;
-  auxiliary.potential = create_nep(model, filename, number_of_atoms, run_input, multigpu_);
-  if (multigpu_)
-    auxiliary.partition = Partitioned_NEP(*auxiliary.potential);
-  return auxiliary;
-}
-
 Auxiliary_Force& Force::compute_auxiliary_nep(
-  const Auxiliary_NEP* auxiliary, Box& box, float temperature, Auxiliary_Force* previous)
+  Potential& potential, Box& box, float temperature, Auxiliary_Force* previous)
 {
   auto& devices = *multigpu_;
-  const auto& potential = auxiliary ? *auxiliary->potential : get_potential(0);
-  const auto& model = auxiliary ? auxiliary->partition : partitioned_neps_.front();
-  const double radius = potential.partition_cutoff();
-  const bool exchange = !model.nep;
-  const bool reuse = previous && previous->cutoff == potential.rc && previous->radius == radius &&
-                     previous->exchange_fields == exchange;
-  auto& output = reuse ? *previous : devices.prepare_auxiliary(box, potential.rc, radius, exchange);
+  auto& output = previous && previous->cutoff == potential.rc
+                   ? *previous
+                   : devices.prepare_auxiliary(box, potential.rc);
   const int count = devices.number_of_partitions();
   output.potential.resize(count);
   output.force.resize(count);
@@ -132,7 +115,10 @@ Auxiliary_Force& Force::compute_auxiliary_nep(
       clear_force_properties(
         n, output.potential[p], output.force[p], output.virial[p], devices.stream(p));
   }
-  model.compute({devices, box, temperature, !auxiliary, &output});
+  auto* model = dynamic_cast<NEP*>(&potential);
+  if (!model || !model->domain_cutoff())
+    PRINT_INPUT_ERROR("Expected a short-range auxiliary NEP.");
+  model->compute_partitions({devices, box, temperature, false, &output});
   devices.synchronize();
   return output;
 }
