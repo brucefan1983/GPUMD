@@ -185,7 +185,7 @@ class ReplicaRegression(unittest.TestCase):
 
     def run_md(self, directory, mode, steps, options, kspace="", resume=False,
                coupling=100, expected_error=None, batch=None, dump="", binary=BINARY, dump_interval=1,
-               potential="nep.txt", time_step=1, extra=""):
+               potential="nep.txt", time_step=1, extra="", output_threads=None):
         final_temperature = 400 if mode == "remd" else 300
         restart = f" resume {mode}" if resume else ""
         commands = (
@@ -203,6 +203,8 @@ class ReplicaRegression(unittest.TestCase):
         env = dict(ENV)
         if batch is not None:
             env["GPUMD_REPLICA_BATCH"] = str(batch)
+        if output_threads is not None:
+            env["GPUMD_OUTPUT_THREADS"] = str(output_threads)
         result = subprocess.run(
             [str(binary)], cwd=directory, text=True, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, timeout=120, env=env,
@@ -563,6 +565,32 @@ class ReplicaRegression(unittest.TestCase):
         directory = self.prepare_large("batch_keyword")
         self.run_md(directory, "remd", 10, "replicas 4 exchange 10 temp 300 400 batch 1",
                     expected_error="Unknown multi_replica option.")
+
+    def test_remd_output_threads(self):
+        start = self.prepare_large("start", repeat=3)
+        options = "replicas 2 exchange 10 temp 300 400"
+        self.run_md(start, "remd", 1, options)
+        runs = []
+        for threads in (1, 4):
+            run = self.copy_restart(start, f"threads_{threads}", "remd")
+            self.run_md(run, "remd", 1, options, resume=True, output_threads=threads,
+                        dump="mass velocity force potential virial")
+            runs.append(run)
+        trajectories = [f"trajectory_replica_{i}.xyz" for i in range(2)]
+        self.assert_files_identical(*runs, trajectories + self.restart_files(runs[0], "remd"))
+        self.assert_restart_state(runs[0], "remd", 2)
+        for i, name in enumerate(trajectories):
+            frame = data_rows(runs[0] / name)
+            restart = data_rows(runs[0] / f"remd_replica_{i}_restart.xyz")
+            self.assertEqual(frame[0], ["6750"])
+            self.assertEqual(len(frame), 6752)
+            self.assertIn("step=2", frame[1])
+            self.assertIn(f"replica={i}", frame[1])
+            for atom, saved in zip(frame[2:], restart[2:]):
+                self.assertEqual(len(atom), 21)
+                self.assertEqual(atom[0], saved[0])
+                for value, expected in zip(atom[1:8], saved[1:]):
+                    self.assertTrue(math.isclose(float(value), float(expected), rel_tol=2e-15))
 
     def test_remd_resume_preserves_schedule(self):
         # A checkpoint between exchanges must retain the mapping and global schedule.
