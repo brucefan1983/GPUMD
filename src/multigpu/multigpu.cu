@@ -1098,6 +1098,7 @@ void MultiGPU::wait_for_ghost_reads()
 
 bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool all_local_rows)
 {
+  positions_match_ = false;
   const bool use_neighbors = cutoff > 0.0;
   const int count = number_of_partitions_;
   const bool rebuild = needs_rebuild(box, cutoff);
@@ -1271,6 +1272,8 @@ bool MultiGPU::can_reuse_neighbors(const Box& box, double cutoff)
     box.pbc_x != box_at_build_.pbc_x || box.pbc_y != box_at_build_.pbc_y ||
     box.pbc_z != box_at_build_.pbc_z || !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h))
     return false;
+  if (sampling_ && positions_match_)
+    return true;
   if (!auxiliary_)
     auxiliary_ = std::make_unique<Auxiliary_Force>();
   auto& changed = auxiliary_->changed;
@@ -1293,7 +1296,8 @@ bool MultiGPU::can_reuse_neighbors(const Box& box, double cutoff)
     GPU_CHECK_KERNEL
     changed[p].copy_to_host_async(changed_.data() + p, stream(p));
   }
-  return !any_partition_changed();
+  positions_match_ = !any_partition_changed();
+  return positions_match_;
 }
 
 Auxiliary_Force& MultiGPU::prepare_auxiliary(Box& box, double cutoff)

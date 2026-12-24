@@ -101,7 +101,7 @@ public:
 
   ~MultiGPU();
   static int requested_partitions();
-  static int select_partitions(int partitions, const RunInput& input, const Box& box);
+  int select_partitions(int partitions, const RunInput& input, const Box& box, Atom& atom);
   void parse_direction(std::vector<std::string>& tokens);
   void configure(int partitions, Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo);
   void initialize(const Box& box, double rc);
@@ -181,6 +181,12 @@ public:
     }
   }
   bool update_partitions(Box& box, double cutoff, bool need_ids, bool all_local_rows);
+  void begin_sampling()
+  {
+    sampling_ = true;
+    positions_match_ = false;
+  }
+  void end_sampling() { sampling_ = false; }
   bool can_reuse_neighbors(const Box& box, double cutoff);
   Auxiliary_Force& prepare_auxiliary(Box& box, double cutoff);
   void exchange_inner(float* const* field);
@@ -292,6 +298,8 @@ private:
   int number_of_bins_ = 0;
   double rc_ = 0.0;
   Box box_at_build_{};
+  bool sampling_ = false;
+  bool positions_match_ = false;
   double cutoff_at_build_ = 0.0;
   bool partitions_valid_ = false;
   GPU_Pinned_Vector<int> changed_;

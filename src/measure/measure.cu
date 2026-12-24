@@ -553,6 +553,8 @@ void Measure::end_of_step(
   GPU_Vector<double>& thermo,
   Force& force)
 {
+  if (multigpu_)
+    multigpu_->begin_sampling();
   sample_.begin();
   if (potential_evaluator_)
     potential_evaluator_->begin();
@@ -562,6 +564,8 @@ void Measure::end_of_step(
     if (multigpu_ && action->sync_after_end_of_step())
       multigpu_->synchronize();
   }
+  if (multigpu_)
+    multigpu_->end_sampling();
 }
 
 void Measure::post_integrate1(
