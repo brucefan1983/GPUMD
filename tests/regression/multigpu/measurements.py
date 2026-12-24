@@ -277,6 +277,10 @@ def cases(repo, p):
                  f'dump_xyz 2 all.xyz {PROPERTIES}', f'dump_xyz 2 group1.xyz group 0 1 {PROPERTIES}']
     yield case('snapshots', snapshots, ('group0.xyz', 'all.xyz', 'group1.xyz'), model=moving,
                dt='.15', partitions=(2, 3, 8), verify=check_snapshots)
+    yield case('shared_pairs', ['compute_rdf 4 41 1', 'compute_adf 1 36 .1 3',
+                                'compute_angular_rdf 4 40 36 1', 'compute_sro 1 3 4.1'],
+               ('rdf.out', 'adf.out', 'angular_rdf.out', 'sro.out'), steps=2,
+               dt='1e-10', partitions=(2, 3))
     yield case('shared_structure', ['compute_cna 1 cutoff 3 group 0 1', 'compute_rdf 3 48 1',
                                    'compute_adf 1 36 .1 3'],
                ('cna.out', 'rdf.out', 'adf.out'), steps=2, dt='1e-10', partitions=(2, 3))

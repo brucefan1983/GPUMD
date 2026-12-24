@@ -382,10 +382,35 @@ def verify_sd(path, p):
     close(pos[3] - pos[0], 2.4, f'{path} SD trial decision', 1e-8, 0)
 
 
+def verify_outer_ti(path, p):
+    verify_ti(path, p, 'ti_liquid', False, False)
+    states = list(frames(path / STATE))
+    exact(len(states) == 10, f'{path} missing liquid TI frames')
+    scale = 25 * 300 * 8.6173e-5
+    with (path / 'ti_liquid.csv').open() as stream:
+        rows = list(csv.reader(stream))[1:]
+    for row, step in zip(rows, (2, 3, 4, 5, 7, 8, 9)):
+        data = states[step]['data']
+        dx = data['pos'][3] - data['pos'][0] - 220.8
+        exact(10 < abs(dx) < 11, f'{path} unexpected periodic separation')
+        q = 1 / math.expm1(dx * dx / 9)
+        close(float(row[3]), .5 * scale * math.log1p(q), f'{path} UF energy', 1e-12, 3e-6)
+        fx = -2 * scale * dx * q * float(row[0]) / 9
+        close(data['force'][0], fx, f'{path} UF force', 1e-11, 3e-6)
+        close(data['force'][3], -fx, f'{path} reverse UF force', 1e-11, 3e-6)
+
+
 def dimer_cases():
     header = ('pbc="T T T" Lattice="220.8 0 0 0 30 0 0 0 30" '
               'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3')
     model = f'2\n{header}\nSi 109.1 8 8 28.085 0 0 0\nSi 111.7 8 8 28.085 0 0 0\n'
+    outer = f'2\n{header}\nSi 0.4 8 8 28.085 0 0 0\nSi 210.8 8 8 28.085 0 0 0\n'
+    commands = ['potential lj.txt', 'time_step 1e-8', 'ensemble nve', 'run 2',
+                'ensemble ti_liquid temp 300 sigmasqrd 9 p 25 tswitch 3 tequil 2',
+                f'dump_xyz 1 {STATE} {DUMP}', 'run 10', 'ensemble nve', 'run 2']
+    files = {'lj.txt': LJ, 'model.xyz': outer, 'run.in': '\n'.join(commands) + '\n'}
+    yield Case('ti_liquid_outer', 'ti', files, (STATE, 'ti_liquid.csv', 'ti_liquid.yaml'),
+               (2, 3), verify=verify_outer_ti, minimum=1)
     for steps in (1, 2):
         commands = ['potential lj.txt', f'minimize sd 1e-10 {steps}', 'time_step 1e-20',
                     'ensemble nve', f'dump_xyz 1 {STATE} {DUMP}', 'run 1']
