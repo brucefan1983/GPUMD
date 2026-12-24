@@ -745,43 +745,11 @@ void Replica_Runtime::initialize_batches()
     return;
   }
   const auto& model = input_.model;
-  if (!model.supports_batch() || run_input_.contains("dftd3")) {
+  if (model.replica != Potential_Model::Batch || run_input_.contains("dftd3")) {
     printf(
       "    batched integration: off (not supported for %s).\n",
       model.type == Potential_Model::Charge ? "qNEP" : model.name.c_str());
     return;
-  }
-  if (!is_forced) {
-    size_t slots_per_device = 0;
-    for (const auto& device : devices_)
-      slots_per_device = std::max(slots_per_device, device->slots.size());
-    const long long atoms_per_device =
-      static_cast<long long>(slots_per_device) * source_atom_.number_of_atoms;
-    if (slots_per_device < 2) {
-      printf("    batched integration: off (one replica per GPU).\n");
-      return;
-    }
-    const long long atoms_per_replica = source_atom_.number_of_atoms;
-    if (
-      model.replica != Potential_Model::AutoBatch ||
-      (model.layout == Potential_Model::Domain && (atoms_per_replica > MAX_SHORT_SYSTEM_ATOMS ||
-                                                   atoms_per_device > max_batched_atoms_per_gpu))) {
-      printf(
-        "    batched integration: off (set GPUMD_REPLICA_BATCH=1 for %s).\n", model.name.c_str());
-      return;
-    }
-    if (
-      atoms_per_replica > max_batched_atoms_per_replica &&
-      atoms_per_device > max_batched_atoms_per_gpu) {
-      printf(
-        "    batched integration: off (%lld atoms per replica > %lld and %lld atoms per GPU > "
-        "%lld).\n",
-        atoms_per_replica,
-        max_batched_atoms_per_replica,
-        atoms_per_device,
-        max_batched_atoms_per_gpu);
-      return;
-    }
   }
   const double cutoff = replica_slots_.front()->force.domain_cutoff();
   if (!(cutoff > 0) || source_box_.is_small_box(cutoff + NEIGHBOR_SKIN)) {
@@ -790,8 +758,26 @@ void Replica_Runtime::initialize_batches()
   }
   const int n = source_atom_.number_of_atoms;
   for (auto& device : devices_) {
-    CHECK(gpuSetDevice(device->device_id));
     const int count = static_cast<int>(device->slots.size());
+    const long long atoms_per_device = static_cast<long long>(n) * count;
+    if (!is_forced && count < 2) {
+      printf("    GPU%d batched integration: off (one replica per GPU).\n", device->device_id);
+      continue;
+    }
+    if (
+      !is_forced && n > max_batched_atoms_per_replica &&
+      atoms_per_device > max_batched_atoms_per_gpu) {
+      printf(
+        "    GPU%d batched integration: off (%d atoms per replica > %lld and %lld atoms per GPU > "
+        "%lld).\n",
+        device->device_id,
+        n,
+        max_batched_atoms_per_replica,
+        atoms_per_device,
+        max_batched_atoms_per_gpu);
+      continue;
+    }
+    CHECK(gpuSetDevice(device->device_id));
     if (n <= 0 || count > INT_MAX / n)
       PRINT_INPUT_ERROR("Replica batch exceeds the supported atom count.");
     std::unique_ptr<Potential> local;
@@ -803,9 +789,10 @@ void Replica_Runtime::initialize_batches()
     device->batch = std::make_unique<Replica_Batch>(
       device->device_id, count, std::move(local), source_atom_, source_box_);
     CHECK(gpuStreamSynchronize(nullptr));
+    batch_active_ = true;
+    printf(
+      "    GPU%d batched integration: on (one concatenated system per GPU).\n", device->device_id);
   }
-  batch_active_ = true;
-  printf("    batched integration: on (one concatenated system per GPU).\n");
 }
 
 void Replica_Runtime::start_workers()

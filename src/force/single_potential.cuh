@@ -47,7 +47,7 @@ struct Potential_Model {
     External
   };
   enum Layout { Single, Domain, Layers, AllRows, Collective, Topology };
-  enum Replica { Disabled, Slot, Batch, AutoBatch };
+  enum Replica { Disabled, Slot, Batch };
   using Factory = std::unique_ptr<Potential> (*)(const std::vector<std::string>&, int);
 
   std::string name;
@@ -58,7 +58,6 @@ struct Potential_Model {
   bool second_file = false;
   Factory create = nullptr;
 
-  bool supports_batch() const { return replica == Batch || replica == AutoBatch; }
   bool uses_reciprocal_space() const { return type == Charge || type == Vdw; }
 };
 
