@@ -25,6 +25,10 @@ struct Local_Atoms {
   {
     return groups_ ? (*groups_)[method] : global;
   }
+  const Group& group(const std::vector<Group>& global, int method) const
+  {
+    return groups(global)[method];
+  }
   std::vector<Group>& groups() const { return *groups_; }
   const std::vector<Group>& groups(const std::vector<Group>& global) const
   {

@@ -561,7 +561,7 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
       dim,
       clo,
       chi,
-      selected_group ? &local.groups(group_)[grouping_method] : nullptr,
+      selected_group ? &local.group(group_, grouping_method) : nullptr,
       group_label,
       local.atom,
       local.stream);

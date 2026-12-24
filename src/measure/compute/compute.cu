@@ -323,7 +323,7 @@ void Compute::end_of_step(
     if (local.atom.number_of_atoms)
       sample(
         local.atom,
-        local.groups(group)[grouping_method],
+        local.group(group, grouping_method),
         work_[local.index],
         sums_[local.index],
         local.stream);

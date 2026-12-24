@@ -440,7 +440,7 @@ static __global__ void gpu_velocity_verlet_v(
 void Ensemble::velocity_verlet_v(
   const double time_step, const std::vector<Group>& groups, Atom& global)
 {
-  for (auto local : local_atoms(multigpu_, global)) {
+  for (auto local : atom_range(global)) {
     Atom& atom = local.atom;
     if (atom.number_of_atoms == 0)
       continue;
@@ -469,7 +469,7 @@ void Ensemble::velocity_verlet_v(
 void Ensemble::velocity_verlet_x(
   const double time_step, const std::vector<Group>& groups, Atom& global)
 {
-  for (auto local : local_atoms(multigpu_, global)) {
+  for (auto local : atom_range(global)) {
     Atom& atom = local.atom;
     if (atom.number_of_atoms == 0)
       continue;
@@ -757,7 +757,7 @@ const double* Ensemble::group_kinetic_energies(const std::vector<Group>& group, 
     const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
-    const auto& g = local.groups(group)[0];
+    const auto& g = local.group(group, 0);
     const auto& m = local.atom.mass;
     const auto& v = local.atom.velocity_per_atom;
     double* out = nullptr;

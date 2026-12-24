@@ -46,8 +46,15 @@ public:
     }
   }
 
+  void check_scalar_layout() const
+  {
+    if (width_ != 1 || (layout_ && layout_->label >= 0))
+      PRINT_INPUT_ERROR("Expected one scalar per atom.");
+  }
+
   void gather(std::vector<T>& values)
   {
+    check_scalar_layout();
     if (multi_)
       multi_->gather<T>(nullptr, values, fields_.data());
     else {
@@ -57,6 +64,9 @@ public:
   }
   void scatter(const std::vector<T>& values)
   {
+    check_scalar_layout();
+    if (values.size() != (multi_ ? size_t(multi_->number_of_atoms()) : fields_[0].size()))
+      PRINT_INPUT_ERROR("Atom state size mismatch.");
     if (multi_)
       multi_->scatter<T>(nullptr, values, fields_.data());
     else
@@ -99,6 +109,7 @@ public:
   }
 
   std::vector<GPU_Vector<T>>& fields() { return fields_; }
+  GPU_Vector<T>& field(const Local_Atoms& local) { return fields_[local.index]; }
   T* data(int p) { return fields_[p].data(); }
   const std::vector<int>& ids(int p) const { return layout_->ids[p]; }
 
