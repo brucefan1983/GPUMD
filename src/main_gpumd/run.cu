@@ -301,6 +301,7 @@ void Run::perform_a_run(const int number_of_steps)
 
   measure_.post_run(number_of_steps, time_step_, integrate_, atom_, box_);
 
+  force_.request_neighbors(0.0);
   integrate_.finalize(atom_, box_);
   velocity_.finalize();
   max_distance_per_step_ = 0.0;
