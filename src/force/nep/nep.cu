@@ -42,6 +42,7 @@ Major contributors:
 #include <cstddef>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -55,39 +56,38 @@ const std::string ELEMENTS[NUM_ELEMENTS] = {
 
 void NEP::initialize_dftd3(const RunInput& run_input)
 {
-  for (const auto& line : run_input.lines()) {
-    const std::vector<std::string>& tokens = line.tokens;
-    if (!tokens.empty() && tokens[0] == "dftd3") {
-      if (tokens.size() != 4 && tokens.size() != 5) {
-        PRINT_INPUT_ERROR("dftd3 must have 3 parameters and an optional damping (bj or zero).");
-      }
-      std::string damping = tokens.size() == 5 ? tokens[4] : "bj";
-      std::string xc_functional = tokens[1];
-      float rc_potential = get_double_from_token(tokens[2], __FILE__, __LINE__);
-      float rc_coordination_number = get_double_from_token(tokens[3], __FILE__, __LINE__);
-      has_dftd3_ = true;
-      dftd3_.initialize(
-        xc_functional,
-        rc_potential,
-        rc_coordination_number,
-        model_.paramb.num_types,
-        model_.zbl.atomic_numbers,
-        damping);
-      break;
-    }
-  }
+  has_dftd3_ = dftd3_.initialize(run_input, model_.paramb.num_types, model_.zbl.atomic_numbers);
 }
 
-NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_input)
-  : model_(NEP_Model::read(file_potential), true)
+NEP::NEP(const NEP_Model_File& file, const RunInput& input)
+  : owned_model_(std::make_unique<NEP_Model>(file, true)), model_(*owned_model_)
 {
   rc = model_.paramb.rc_radial_max;
-  workspace_.reserve(model_, num_atoms);
+  initialize_dftd3(input);
+}
+
+NEP::NEP(const char* file_potential, int num_atoms, const RunInput& input)
+  : NEP(NEP_Model::read(file_potential), input)
+{
+  initialize(num_atoms);
+}
+
+NEP::NEP(const NEP_Model& model, int num_atoms, const RunInput* input) : model_(model)
+{
+  rc = model_.paramb.rc_radial_max;
+  if (input)
+    initialize_dftd3(*input);
+  initialize(num_atoms);
+  if (!input)
+    workspace_.reserve_neighbors(num_atoms, model_.paramb.MN_radial, model_.paramb.MN_angular);
+}
+
+void NEP::initialize(int num_atoms)
+{
+  const auto& paramb = model_.paramb;
+  workspace_.reserve_descriptors(num_atoms, model_.ann.dim, paramb.n_max_angular, paramb.L_max);
   workspace_.error.resize(1, {});
   neighbor_manager_.initialize(rc, num_atoms, model_.paramb.MN_radial);
-  cpu_NN_radial_.resize(num_atoms);
-  cpu_NN_angular_.resize(num_atoms);
-  initialize_dftd3(run_input);
 }
 
 NEP::~NEP() = default;
@@ -262,23 +262,29 @@ NEP_Model::NEP_Model(const NEP_Model_File& model, bool verbose)
   ann.c_type_pair = pointer;
 }
 
-void NEP_Workspace::reserve(const NEP_Model& model, size_t num_centers)
+void NEP_Force_Data::reserve_descriptors(size_t n, int dim, int n_max_angular, int L_max)
+{
+  if (n * dim <= Fp.size())
+    return;
+  const size_t capacity = Fp.size() / dim;
+  n = std::max(n, capacity + capacity / 8);
+  Fp.resize(n * dim);
+  sum_fxyz.resize(n * (n_max_angular + 1) * ((L_max + 1) * (L_max + 1) - 1));
+}
+
+void NEP_Force_Data::reserve_neighbors(size_t n, int radial, int angular)
 {
   const size_t capacity = NN_radial.size();
-  if (num_centers <= capacity)
+  if (n <= capacity)
     return;
-  num_centers = std::max(num_centers, capacity + capacity / 8);
-  const auto& paramb = model.paramb;
-  f12x.resize(num_centers * paramb.MN_angular);
-  f12y.resize(num_centers * paramb.MN_angular);
-  f12z.resize(num_centers * paramb.MN_angular);
-  NN_radial.resize(num_centers);
-  NL_radial.resize(num_centers * paramb.MN_radial);
-  NN_angular.resize(num_centers);
-  NL_angular.resize(num_centers * paramb.MN_angular);
-  Fp.resize(num_centers * model.ann.dim);
-  sum_fxyz.resize(
-    num_centers * (paramb.n_max_angular + 1) * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1));
+  n = std::max(n, capacity + capacity / 8);
+  f12x.resize(n * angular);
+  f12y.resize(n * angular);
+  f12z.resize(n * angular);
+  NN_radial.resize(n);
+  NL_radial.resize(n * radial);
+  NN_angular.resize(n);
+  NL_angular.resize(n * angular);
 }
 
 template <bool use_temperature>
@@ -289,9 +295,9 @@ static __global__ void find_descriptor(
   const int N,
   const int num_owned,
   const Box box,
-  const int* g_NN,
+  int* g_NN,
   const int* g_NL,
-  const int* g_NN_angular,
+  int* g_NN_angular,
   const int* g_NL_angular,
   const int* __restrict__ g_type,
   const double* __restrict__ g_x,
@@ -299,10 +305,15 @@ static __global__ void find_descriptor(
   const double* __restrict__ g_z,
   double* g_pe,
   float* g_Fp,
-  float* g_sum_fxyz)
+  float* g_sum_fxyz,
+  const Neighbor_Error* pending_error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < N) {
+    if (pending_error && pending_error->kind) {
+      g_NN[n1] = 0;
+      g_NN_angular[n1] = 0;
+    }
     int t1 = g_type[n1];
     double x1 = g_x[n1];
     double y1 = g_y[n1];
@@ -735,11 +746,16 @@ void NEP_Model::compute_large_box(
     return;
   if (!valid_force_domain(domain, candidates))
     PRINT_INPUT_ERROR("Inconsistent NEP domain and candidate neighbor list.");
-  data.reserve(*this, domain.num_centers);
-  auto* error = domain.stream ? nullptr : data.error.data();
-  find_nep_neighbors_large_box(paramb, domain, candidates, data, error);
-  if (error)
-    check_nep_neighbors(data.error);
+  data.reserve_descriptors(domain.num_centers, ann.dim, paramb.n_max_angular, paramb.L_max);
+  data.reserve_neighbors(domain.num_centers, paramb.MN_radial, paramb.MN_angular);
+  find_nep_neighbors_large_box(
+    paramb,
+    domain,
+    candidates,
+    data,
+    domain.pending_error ? domain.pending_error : data.error.data());
+  if (!domain.pending_error)
+    check_nep_neighbors(data.error, domain.stream);
   if (paramb.model_type == 3)
     compute_large_box_forces<true>(domain, data, temperature);
   else
@@ -775,7 +791,8 @@ void NEP_Model::compute_large_box_forces(
     domain.position + position_stride * 2,
     domain.potential,
     data.Fp.data(),
-    data.sum_fxyz.data());
+    data.sum_fxyz.data(),
+    domain.pending_error);
   GPU_CHECK_KERNEL
 
   find_force_radial<<<owned_blocks, 64, 0, stream>>>(
@@ -850,26 +867,18 @@ void NEP_Model::compute_small_box(
   const Force_Domain& domain,
   const NEP_Expanded_Box& ebox,
   NEP_Workspace& data,
-  float temperature,
-  int capacity) const
+  float temperature) const
 {
   const int n = domain.num_owned;
   if (n == 0)
     return;
   if (n != domain.num_local || n != domain.num_centers)
     PRINT_INPUT_ERROR("Small-box NEP requires a complete system.");
-  data.reserve(*this, n);
+  data.reserve_descriptors(n, ann.dim, paramb.n_max_angular, paramb.L_max);
   auto& small = data.small_box;
-  auto limits = paramb;
-  if (capacity > 0) {
-    limits.MN_radial = capacity;
-    limits.MN_angular = capacity;
-  }
-  small.resize(n, limits.MN_radial, limits.MN_angular);
-  auto* error = domain.stream ? nullptr : data.error.data();
-  find_nep_neighbors_small_box(limits, domain, ebox, small, error);
-  if (error)
-    check_nep_neighbors(data.error);
+  small.resize(n, paramb.MN_radial, paramb.MN_angular);
+  find_nep_neighbors_small_box(paramb, domain, ebox, small, data.error.data());
+  check_nep_neighbors(data.error, domain.stream);
   if (paramb.model_type == 3)
     compute_small_box_forces<true>(domain, data, temperature);
   else
@@ -963,26 +972,48 @@ void NEP_Model::compute_small_box_forces(
   }
 }
 
-void NEP::report_neighbors(bool small_box, int n)
+void NEP_Neighbor_Report::write(
+  const Force_Domain& domain,
+  GPU_Vector<int>& radial,
+  GPU_Vector<int>& angular,
+  int radial_limit,
+  int angular_limit,
+  int& calls,
+  int replicas)
 {
-  static int counts[2][2] = {};
-  int& count = counts[is_temperature_dependent()][small_box];
-  if (count++ % 1000)
+  const int call = calls++;
+  if (call % 1000)
     return;
-  const auto& paramb = model_.paramb;
-  auto& radial = small_box ? workspace_.small_box.NN_radial : workspace_.NN_radial;
-  auto& angular = small_box ? workspace_.small_box.NN_angular : workspace_.NN_angular;
-  cpu_NN_radial_.resize(n);
-  cpu_NN_angular_.resize(n);
-  radial.copy_to_host(cpu_NN_radial_.data(), n);
-  angular.copy_to_host(cpu_NN_angular_.data(), n);
-  std::ofstream output_file("neighbor.out", std::ios_base::app);
-  output_file << "Neighbor info at step " << count - 1 << ": "
-              << "radial(max=" << paramb.MN_radial
-              << ",actual=" << *std::max_element(cpu_NN_radial_.begin(), cpu_NN_radial_.end())
-              << "), angular(max=" << paramb.MN_angular
-              << ",actual=" << *std::max_element(cpu_NN_angular_.begin(), cpu_NN_angular_.end())
-              << ")." << std::endl;
+  const size_t n = domain.num_owned;
+  int* counts;
+  if (domain.stream) {
+    if (pinned_.size() < n * 2)
+      pinned_.resize(n * 2);
+    counts = pinned_.data();
+    radial.copy_to_host_async(counts, n, domain.stream);
+    angular.copy_to_host_async(counts + n, n, domain.stream);
+    Neighbor_Error error{};
+    if (domain.pending_error)
+      CHECK(gpuMemcpyAsync(
+        &error, domain.pending_error, sizeof(error), gpuMemcpyDeviceToHost, domain.stream));
+    CHECK(gpuStreamSynchronize(domain.stream));
+    error.check();
+  } else {
+    counts_.resize(n * 2);
+    counts = counts_.data();
+    radial.copy_to_host(counts, n);
+    angular.copy_to_host(counts + n, n);
+  }
+  const int radial_max = *std::max_element(counts, counts + n);
+  const int angular_max = *std::max_element(counts + n, counts + n * 2);
+  static std::mutex mutex;
+  std::lock_guard<std::mutex> lock(mutex);
+  std::ofstream output("neighbor.out", std::ios_base::app);
+  output << "Neighbor info at step " << call;
+  if (replicas > 1)
+    output << " (batch of " << replicas << " replicas)";
+  output << ": radial(max=" << radial_limit << ",actual=" << radial_max
+         << "), angular(max=" << angular_limit << ",actual=" << angular_max << ")." << std::endl;
 }
 
 void NEP::compute_forces(
@@ -1000,13 +1031,24 @@ void NEP::compute(const Force_Input& input)
   NEP_Expanded_Box ebox;
   const bool small = get_nep_expanded_box(N, model_.paramb.rc_radial_max, input.box, ebox);
   if (small) {
+    if (input.atoms_per_system)
+      PRINT_INPUT_ERROR("Batched NEP evaluation requires a large box.");
     neighbor_manager_.invalidate();
     model_.compute_small_box(domain, ebox, workspace_, input.temperature);
   } else {
-    neighbor_manager_.update(N, input.box, input.position);
+    neighbor_manager_.update(
+      N, input.box, input.position, domain.stream, input.atoms_per_system, input.pending_error);
     compute_forces(domain, candidate_list(neighbor_manager_, N), {input.group, input.temperature});
   }
-  report_neighbors(small, N);
+  static int counts[2][2] = {};
+  report_.write(
+    domain,
+    small ? workspace_.small_box.NN_radial : workspace_.NN_radial,
+    small ? workspace_.small_box.NN_angular : workspace_.NN_angular,
+    model_.paramb.MN_radial,
+    model_.paramb.MN_angular,
+    domain.stream ? calls_[small] : counts[is_temperature_dependent()][small],
+    input.atoms_per_system ? N / input.atoms_per_system : 1);
   if (has_dftd3_) {
     dftd3_.compute(domain);
   }

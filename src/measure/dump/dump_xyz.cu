@@ -181,6 +181,7 @@ void Dump_XYZ::parse(const std::vector<std::string>& tokens, const std::vector<G
 void Dump_XYZ::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  sample_->xyz();
   sample_every(dump_interval_);
   if (split_frames_ > 0) {
     splitter_.reset(filename_, split_frames_);
@@ -353,12 +354,21 @@ void Dump_XYZ::end_of_step(
     sample_->unwrapped.get(atom, use_unwrapped_position_ || quantities_.has_unwrapped_position_);
   const auto& virial = sample_->atom_virial.get(atom, quantities_.has_virial_);
 
+  const int* ids = nullptr;
+  if (grouping_method_ >= 0 && number_of_atoms_to_dump > 0) {
+    const auto& group = groups[grouping_method_];
+    ids = group.cpu_contents.data() + group.cpu_size_sum[group_id_];
+  }
+  auto& xyz = sample_->xyz();
+  xyz.begin(
+    number_of_atoms_to_dump, atom.type_symbols, atom.cpu_type, precision_ == 1 ? 9 : 17, ids);
+
   if (separated_) {
     std::string filename = filename_ + std::to_string(step + 1);
     fid_ = my_fopen(filename.data(), "w");
   } else if (split_frames_ > 0 && splitter_.needs_new_file()) {
     if (fid_ != nullptr) {
-      fclose(fid_);
+      close_xyz(fid_);
     }
     const std::string filename = splitter_.next_filename();
     fid_ = my_fopen(filename.c_str(), "w");
@@ -370,94 +380,46 @@ void Dump_XYZ::end_of_step(
   // line 2
   output_line2(global_time, box, groups, atom.virial_per_atom, thermo);
 
-  // other lines
-  const auto& positions = use_unwrapped_position_ ? unwrapped : position;
-  const size_t stride = atom.number_of_atoms;
-  for (int n = 0; n < number_of_atoms_to_dump; n++) {
-
-    int m = n;
-    if (grouping_method_ >= 0) {
-      int group_size_sum = groups[grouping_method_].cpu_size_sum[group_id_];
-      m = groups[grouping_method_].cpu_contents[group_size_sum + n];
-    }
-
-    fprintf(fid_, "%s", atom.get_symbol(m).c_str());
-    for (int d = 0; d < 3; ++d) {
-      fprintf(fid_, fmt_.c_str(), positions[m + stride * d]);
-    }
-    if (quantities_.has_mass_) {
-      fprintf(fid_, fmt_.c_str(), mass[m]);
-    }
-    if (quantities_.has_charge_) {
-      fprintf(fid_, fmt_.c_str(), charge[m]);
-    }
-    if (quantities_.has_bec_) {
-      for (int d = 0; d < 9; ++d) {
-        fprintf(fid_, fmt_.c_str(), bec[m + stride * d]);
-      }
-    }
-    if (quantities_.has_velocity_) {
-      const double natural_to_A_per_fs = 1.0 / TIME_UNIT_CONVERSION;
-      for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, fmt_.c_str(), velocity[m + stride * d] * natural_to_A_per_fs);
-      }
-    }
-    if (quantities_.has_force_) {
-      for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, fmt_.c_str(), forces[m + stride * d]);
-      }
-    }
-    if (has_spin_) {
-      for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, fmt_.c_str(), spin[m + stride * d]);
-      }
-    }
-    if (has_mforce_) {
-      for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, fmt_.c_str(), mforce[m + stride * d]);
-      }
-    }
-    if (has_spin_velocity_) {
-      const double natural_to_per_fs = 1.0 / TIME_UNIT_CONVERSION;
-      for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, fmt_.c_str(), spin_velocity[m + stride * d] * natural_to_per_fs);
-      }
-    }
-
-    if (quantities_.has_potential_) {
-      fprintf(fid_, fmt_.c_str(), potential[m]);
-    }
-    if (quantities_.has_unwrapped_position_) {
-      for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, fmt_.c_str(), unwrapped[m + stride * d]);
-      }
-    }
-    if (quantities_.has_virial_) {
-      for (int d = 0; d < 9; ++d) {
-        fprintf(fid_, fmt_.c_str(), virial[m + stride * VIRIAL_ROW_MAJOR[d]]);
-      }
-    }
-    if (quantities_.has_group_) {
-      for (const auto& group : groups) {
-        fprintf(fid_, " %d", group.cpu_label[m]);
-      }
-    }
-    fprintf(fid_, "\n");
-  }
+  xyz.add((use_unwrapped_position_ ? unwrapped : position).data(), 3);
+  if (quantities_.has_mass_)
+    xyz.mass(mass.data());
+  if (quantities_.has_charge_)
+    xyz.add(charge.data());
+  if (quantities_.has_bec_)
+    xyz.add(bec.data(), 9);
+  if (quantities_.has_velocity_)
+    xyz.velocity(velocity.data());
+  if (quantities_.has_force_)
+    xyz.add(forces.data(), 3);
+  if (has_spin_)
+    xyz.add(spin.data(), 3);
+  if (has_mforce_)
+    xyz.add(mforce.data(), 3);
+  if (has_spin_velocity_)
+    xyz.velocity(spin_velocity.data());
+  if (quantities_.has_potential_)
+    xyz.add(potential.data());
+  if (quantities_.has_unwrapped_position_)
+    xyz.add(unwrapped.data(), 3);
+  if (quantities_.has_virial_)
+    xyz.virial(virial.data(), VIRIAL_ROW_MAJOR);
+  if (quantities_.has_group_)
+    for (const auto& group : groups)
+      xyz.group(group.cpu_label.data());
   if (separated_) {
-    fclose(fid_);
+    xyz.write(fid_);
+    close_xyz(fid_);
   } else {
-    fflush(fid_);
-    if (split_frames_ > 0) {
+    xyz.submit(fid_);
+    if (split_frames_ > 0)
       splitter_.frame_written();
-    }
   }
 }
 
 void Dump_XYZ::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   if (separated_ == 0 && fid_ != nullptr) {
-    fclose(fid_);
+    close_xyz(fid_);
     fid_ = nullptr;
   }
 }

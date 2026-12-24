@@ -40,8 +40,11 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/run_input.cuh"
+#include <algorithm>
 #include <cstddef>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -377,80 +380,12 @@ void __global__ add_dftd3_force_extra_small_box(
   }
 }
 
-bool get_expanded_box(const double rc, const Box& box, DFTD3::ExpandedBox& ebox)
-{
-  const bool is_small_box = box.is_small_box(rc);
-  if (is_small_box) {
-    const double volume = box.get_volume();
-    const double thickness_x = volume / box.get_area(0);
-    const double thickness_y = volume / box.get_area(1);
-    const double thickness_z = volume / box.get_area(2);
-    ebox.num_cells[0] = box.pbc_x ? int(ceil(2.0 * rc / thickness_x)) : 1;
-    ebox.num_cells[1] = box.pbc_y ? int(ceil(2.0 * rc / thickness_y)) : 1;
-    ebox.num_cells[2] = box.pbc_z ? int(ceil(2.0 * rc / thickness_z)) : 1;
-
-    if (thickness_x > 10 * rc || thickness_y > 10 * rc || thickness_z > 10 * rc) {
-      std::cout << "Error:\n"
-                << "    The box has\n"
-                << "        a thickness <= 2 D3 cutoffs in a periodic direction.\n"
-                << "        and a thickness > 10 D3 cutoffs in another direction.\n"
-                << "    Please increase the periodic direction(s).\n";
-      exit(1);
-    }
-
-    ebox.h[0] = box.cpu_h[0] * ebox.num_cells[0];
-    ebox.h[3] = box.cpu_h[3] * ebox.num_cells[0];
-    ebox.h[6] = box.cpu_h[6] * ebox.num_cells[0];
-    ebox.h[1] = box.cpu_h[1] * ebox.num_cells[1];
-    ebox.h[4] = box.cpu_h[4] * ebox.num_cells[1];
-    ebox.h[7] = box.cpu_h[7] * ebox.num_cells[1];
-    ebox.h[2] = box.cpu_h[2] * ebox.num_cells[2];
-    ebox.h[5] = box.cpu_h[5] * ebox.num_cells[2];
-    ebox.h[8] = box.cpu_h[8] * ebox.num_cells[2];
-
-    ebox.h[9] = ebox.h[4] * ebox.h[8] - ebox.h[5] * ebox.h[7];
-    ebox.h[10] = ebox.h[2] * ebox.h[7] - ebox.h[1] * ebox.h[8];
-    ebox.h[11] = ebox.h[1] * ebox.h[5] - ebox.h[2] * ebox.h[4];
-    ebox.h[12] = ebox.h[5] * ebox.h[6] - ebox.h[3] * ebox.h[8];
-    ebox.h[13] = ebox.h[0] * ebox.h[8] - ebox.h[2] * ebox.h[6];
-    ebox.h[14] = ebox.h[2] * ebox.h[3] - ebox.h[0] * ebox.h[5];
-    ebox.h[15] = ebox.h[3] * ebox.h[7] - ebox.h[4] * ebox.h[6];
-    ebox.h[16] = ebox.h[1] * ebox.h[6] - ebox.h[0] * ebox.h[7];
-    ebox.h[17] = ebox.h[0] * ebox.h[4] - ebox.h[1] * ebox.h[3];
-    double det = ebox.h[0] * (ebox.h[4] * ebox.h[8] - ebox.h[5] * ebox.h[7]) +
-                 ebox.h[1] * (ebox.h[5] * ebox.h[6] - ebox.h[3] * ebox.h[8]) +
-                 ebox.h[2] * (ebox.h[3] * ebox.h[7] - ebox.h[4] * ebox.h[6]);
-    for (int n = 9; n < 18; n++) {
-      ebox.h[n] /= det;
-    }
-  }
-
-  return is_small_box;
-}
-
-static __device__ void apply_mic_small_box(
-  const Box& box, const DFTD3::ExpandedBox& ebox, float& x12, float& y12, float& z12)
-{
-  float sx12 = ebox.h[9] * x12 + ebox.h[10] * y12 + ebox.h[11] * z12;
-  float sy12 = ebox.h[12] * x12 + ebox.h[13] * y12 + ebox.h[14] * z12;
-  float sz12 = ebox.h[15] * x12 + ebox.h[16] * y12 + ebox.h[17] * z12;
-  if (box.pbc_x == 1)
-    sx12 -= nearbyint(sx12);
-  if (box.pbc_y == 1)
-    sy12 -= nearbyint(sy12);
-  if (box.pbc_z == 1)
-    sz12 -= nearbyint(sz12);
-  x12 = ebox.h[0] * sx12 + ebox.h[1] * sy12 + ebox.h[2] * sz12;
-  y12 = ebox.h[3] * sx12 + ebox.h[4] * sy12 + ebox.h[5] * sz12;
-  z12 = ebox.h[6] * sx12 + ebox.h[7] * sy12 + ebox.h[8] * sz12;
-}
-
 static __global__ void find_neighbor_list_small_box(
   const float rc_radial_sq,
   const float rc_angular_sq,
   const int N,
   const Box box,
-  const DFTD3::ExpandedBox ebox,
+  const Expanded_Box ebox,
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
@@ -490,12 +425,12 @@ static __global__ void find_neighbor_list_small_box(
             float y12 = g_y[n2] - y1 + delta[1];
             float z12 = g_z[n2] - z1 + delta[2];
 
-            apply_mic_small_box(box, ebox, x12, y12, z12);
+            apply_mic(box, ebox, x12, y12, z12);
 
             float distance_square = x12 * x12 + y12 * y12 + z12 * z12;
             if (
-              (distance_square < rc_radial_sq && count_radial == MN) ||
-              (distance_square < rc_angular_sq && count_angular == MN)) {
+              overflow_atom && ((distance_square < rc_radial_sq && count_radial == MN) ||
+                                (distance_square < rc_angular_sq && count_angular == MN))) {
               atomicCAS(overflow_atom, -1, n1);
               return;
             }
@@ -943,19 +878,31 @@ void DFTD3::prepare(const Force_Domain& domain)
   }
 }
 
-void DFTD3::compute_small_box(const Force_Domain& domain, const ExpandedBox& ebox)
+void DFTD3::compute_small_box(const Force_Domain& domain, const Expanded_Box& ebox)
 {
   prepare(domain);
   const int N = domain.num_owned;
   const auto stream = domain.stream;
   const auto& box = domain.box;
-  const size_t size_x12 = static_cast<size_t>(N) * MN;
+  if (!ebox.max_neighbors)
+    return;
+  const size_t slots = std::min(MN, ebox.max_neighbors);
+  if (
+    N > std::numeric_limits<int>::max() / 9 ||
+    static_cast<size_t>(N) > std::numeric_limits<size_t>::max() / (6 * slots))
+    report_neighbor_error("DFT-D3 small-box arrays exceed the supported index range.");
+  const size_t size_x12 = static_cast<size_t>(N) * slots;
   if (NN_radial_.size() < static_cast<size_t>(N)) {
     NN_radial_.resize(N);
-    NL_radial_.resize(size_x12);
     NN_angular_.resize(N);
+  }
+  if (NL_radial_.size() < size_x12) {
+    NL_radial_.resize(size_x12);
     NL_angular_.resize(size_x12);
     r12_.resize(size_x12 * 6);
+  }
+  const bool check_overflow = ebox.max_neighbors > MN;
+  if (check_overflow && !overflow_atom_.size()) {
     overflow_atom_.resize(1);
     overflow_atom_.fill_async(-1, stream);
   }
@@ -979,24 +926,26 @@ void DFTD3::compute_small_box(const Force_Domain& domain, const ExpandedBox& ebo
     r12_.data() + size_x12 * 3,
     r12_.data() + size_x12 * 4,
     r12_.data() + size_x12 * 5,
-    overflow_atom_.data());
+    check_overflow ? overflow_atom_.data() : nullptr);
   GPU_CHECK_KERNEL
-  int overflow_atom;
-  if (stream) {
-    overflow_atom_.copy_to_host_async(&overflow_atom, stream);
-    CHECK(gpuStreamSynchronize(stream));
-  } else {
-    overflow_atom_.copy_to_host(&overflow_atom);
-  }
-  if (overflow_atom >= 0) {
-    char message[160];
-    snprintf(
-      message,
-      sizeof(message),
-      "DFT-D3 small-box neighbor count for atom %d exceeds the limit of %d.",
-      overflow_atom,
-      MN);
-    report_neighbor_error(message);
+  if (check_overflow) {
+    int overflow_atom;
+    if (stream) {
+      overflow_atom_.copy_to_host_async(&overflow_atom, stream);
+      CHECK(gpuStreamSynchronize(stream));
+    } else {
+      overflow_atom_.copy_to_host(&overflow_atom);
+    }
+    if (overflow_atom >= 0) {
+      char message[160];
+      snprintf(
+        message,
+        sizeof(message),
+        "DFT-D3 small-box neighbor count for atom %d exceeds the limit of %d.",
+        overflow_atom,
+        MN);
+      report_neighbor_error(message);
+    }
   }
 
   find_dftd3_coordination_number_small_box<<<(N - 1) / 64 + 1, 64, 0, stream>>>(
@@ -1206,37 +1155,18 @@ void DFTD3::compute_large_box(const Force_Domain& domain)
   GPU_CHECK_KERNEL
 }
 
-void DFTD3::compute(
-  const int N,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
-{
-  compute(make_force_domain(
-    N,
-    N,
-    N,
-    box,
-    type,
-    position_per_atom,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom,
-    nullptr));
-}
-
 void DFTD3::compute(const Force_Domain& domain)
 {
   if (!domain.num_owned)
     return;
-  ExpandedBox ebox;
-  if (get_expanded_box(rc_radial, domain.box, ebox))
+  if (domain.box.is_small_box(rc_radial)) {
+    Expanded_Box ebox;
+    if (ebox.initialize(domain.box, rc_radial, domain.num_owned) != Expanded_Box::Valid)
+      report_neighbor_error("Invalid DFT-D3 expanded box or periodic image count.");
     compute_small_box(domain, ebox);
-  else
+  } else {
     compute_large_box(domain);
+  }
 }
 
 void DFTD3::check_elements(const Force_Domain& domain)
@@ -1270,6 +1200,33 @@ void DFTD3::check_elements(const Force_Domain& domain)
     PRINT_INPUT_ERROR(msg.c_str());
   }
   elements_checked_ = true;
+}
+
+bool DFTD3::initialize(
+  const RunInput& input, int num_types, const int* atomic_numbers, bool allow_damping)
+{
+  for (const auto& line : input.lines()) {
+    const auto& tokens = line.tokens;
+    if (tokens.empty() || tokens[0] != "dftd3")
+      continue;
+    if (tokens.size() != 4 && (!allow_damping || tokens.size() != 5)) {
+      if (!allow_damping)
+        PRINT_INPUT_ERROR("dftd3 must have 3 parameters");
+      PRINT_INPUT_ERROR("dftd3 must have 3 parameters and an optional damping (bj or zero).");
+    }
+    std::string functional = tokens[1];
+    const float radial = get_double_from_token(tokens[2], __FILE__, __LINE__);
+    const float angular = get_double_from_token(tokens[3], __FILE__, __LINE__);
+    initialize(
+      functional,
+      radial,
+      angular,
+      num_types,
+      atomic_numbers,
+      tokens.size() == 5 ? tokens[4] : "bj");
+    return true;
+  }
+  return false;
 }
 
 void DFTD3::initialize(

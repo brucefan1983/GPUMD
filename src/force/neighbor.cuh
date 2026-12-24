@@ -23,6 +23,7 @@
 #include <limits>
 
 constexpr double NEIGHBOR_SKIN = 1.0;
+constexpr int MAX_SHORT_SYSTEM_ATOMS = 256;
 
 inline double get_buffered_cell_size(double radius)
 {
@@ -63,9 +64,53 @@ struct BoxDeformation {
   }
 };
 
-int get_neighbor_sort_limit();
+int get_neighbor_sort_limit(int device = -1);
 int grow_neighbor_capacity(int required, int limit);
 void report_neighbor_error(const char* message);
+
+struct Neighbor_Error {
+  enum Kind { Radial = 1, Angular, Position };
+  int kind, atom, count, capacity;
+
+  __device__ void record(Kind type, int n, int actual, int limit)
+  {
+    if (atomicCAS(&kind, 0, static_cast<int>(type)) == 0) {
+      atom = n;
+      count = actual;
+      capacity = limit;
+    }
+  }
+
+  __device__ void check_counts(int n, int radial, int angular, int max_radial, int max_angular)
+  {
+    if (radial > max_radial) {
+      record(Radial, n, radial, max_radial);
+    } else if (angular > max_angular) {
+      record(Angular, n, angular, max_angular);
+    }
+  }
+
+  void check() const
+  {
+    if (!kind) {
+      return;
+    }
+    char message[200];
+    if (kind == Position) {
+      snprintf(message, sizeof(message), "Non-finite position for atom %d.", atom);
+    } else {
+      snprintf(
+        message,
+        sizeof(message),
+        "NEP %s neighbor count for atom %d is %d, exceeding the model limit of %d.",
+        kind == Radial ? "radial" : "angular",
+        atom,
+        count,
+        capacity);
+    }
+    report_neighbor_error(message);
+  }
+};
 
 void find_cell_list(
   const int N,
@@ -79,7 +124,8 @@ void find_cell_list(
   GPU_Vector<int>& cell_count_sum,
   GPU_Vector<int>& cell_contents,
   int* status,
-  gpuStream_t stream);
+  gpuStream_t stream,
+  int atoms_per_system = 0);
 
 void find_cell_list(
   const int N,
@@ -178,11 +224,8 @@ static __device__ void find_cell_id(
 }
 
 // The rank-based sort requires unique atom indices in each neighbor list.
-static __global__ void
-gpu_sort_neighbor_list(const int N, const int* NN, int* NL, const int* rebuild = nullptr)
+static __global__ void gpu_sort_neighbor_list(const int N, const int* NN, int* NL)
 {
-  if (rebuild && !*rebuild)
-    return;
   int bid = blockIdx.x;
   int tid = threadIdx.x;
   int neighbor_number = NN[bid];
@@ -211,8 +254,6 @@ public:
   GPU_Vector<int> NN, NL; // global neighbor list
   void initialize(const double rc, const int num_atoms, const int num_neighbors);
   void invalidate() { valid_ = false; }
-  void initialize_batch(double rc, int capacity, int num_neighbors);
-  Candidate_List update_batch(const Force_Domain& domain, double rc, int atoms_per_replica = 0);
   void build(
     int num_local,
     int num_centers,
@@ -227,7 +268,9 @@ public:
     Box& box,
     const GPU_Vector<double>& position_per_atom,
     int* required_capacity = nullptr,
-    gpuStream_t stream = nullptr);
+    gpuStream_t stream = nullptr,
+    int atoms_per_system = 0,
+    Neighbor_Error* pending_error = nullptr);
   void find_local_neighbor_from_global(
     const int N,
     const double rc,
@@ -275,7 +318,9 @@ public:
     const int N,
     Box& box,
     const GPU_Vector<double>& position_per_atom,
-    gpuStream_t stream = nullptr);
+    gpuStream_t stream = nullptr,
+    int atoms_per_system = 0,
+    Neighbor_Error* pending_error = nullptr);
   void invalidate() { neighbor_.invalidate(); }
   const GPU_Vector<int>& get_candidate_NN() const;
   const GPU_Vector<int>& get_candidate_NL() const;

@@ -25,9 +25,12 @@ Major contributors:
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <vector>
 
 class Atom;
 class RunInput;
+
+std::vector<std::string> reaxff_parameter_files(const char* filename);
 
 class ReaxFF : public Potential
 {
@@ -41,6 +44,7 @@ public:
   virtual ~ReaxFF(void);
 
   void compute(const Force_Input& input) override;
+  void reset_state() override;
 
   GPU_Vector<float>& get_charge_reference() override;
 

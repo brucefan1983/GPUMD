@@ -61,7 +61,7 @@ public:
     ~Workspace();
     void destroy_plans();
     bool prepare(Para& para, const Force_Domain& domain, double spacing, bool peratom_virial);
-    bool update_kernels(const Box& box);
+    bool box_changed() const { return box_changed_; }
     void forward(const Para& para, const GPU_Vector<float>& G, GPU_Vector<gpufftComplex>& mesh);
     void inverse();
 
@@ -71,7 +71,7 @@ public:
     bool plan_initialized_ = false;
     bool plan_virial_initialized_ = false;
     double kernel_box_[18] = {};
-    bool kernels_initialized_ = false;
+    bool box_changed_ = false;
   };
 
 private:

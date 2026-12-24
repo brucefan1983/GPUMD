@@ -22,7 +22,10 @@
 #include "utilities/nep_utilities.cuh"
 #include <cstdint>
 #include <stdio.h>
+#include <string>
 #include <vector>
+
+std::vector<std::string> ilp_nep_files(const char* filename);
 
 // C, h-BN, TMD
 struct ILP_NEP_Status {

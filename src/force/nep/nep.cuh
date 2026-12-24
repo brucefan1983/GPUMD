@@ -24,7 +24,9 @@ class NEP : public Potential
 {
 public:
   NEP(const char* file_potential, const int num_atoms, const RunInput& run_input);
+  NEP(const NEP_Model& model, int num_atoms, const RunInput* input = nullptr);
   virtual ~NEP(void);
+  void reset_state() override { neighbor_manager_.invalidate(); }
   void compute(const Force_Input& input) override;
 
   double domain_cutoff() const override { return has_dftd3_ ? 0.0 : rc; }
@@ -35,14 +37,16 @@ private:
     const Force_Domain& domain,
     const Candidate_List& candidates,
     const Force_Context& context) override;
-  const NEP_Model model_;
+  NEP(const NEP_Model_File& file, const RunInput& input);
+  std::unique_ptr<const NEP_Model> owned_model_;
+  const NEP_Model& model_;
+  void initialize(int num_atoms);
   NEP_Workspace workspace_;
   DFTD3 dftd3_;
   bool has_dftd3_ = false;
   NeighborManager neighbor_manager_;
-  std::vector<int> cpu_NN_radial_;
-  std::vector<int> cpu_NN_angular_;
+  NEP_Neighbor_Report report_;
+  int calls_[2] = {};
 
-  void report_neighbors(bool small_box, int n);
   void initialize_dftd3(const RunInput& run_input);
 };

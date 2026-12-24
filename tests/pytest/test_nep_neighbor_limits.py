@@ -57,6 +57,16 @@ def test_nep_neighbor_limits(tmp_path, gpumd_command, replicate, radial, angular
         assert 'radial(max=46,actual=46), angular(max=34,actual=34)' in counts
 
 
+@pytest.mark.parametrize('shift', [0, 96])
+def test_nep_small_box_translation(tmp_path, gpumd_command, shift):
+    xyz = ('3\nLattice="128 0 0 0 8 0 0 0 16" Properties=species:S:1:pos:R:3 pbc="T T T"\n'
+           f'C {2.5 + shift} 3 3\nC {4.000002 + shift} 3 3\nC {8.2 + shift} 3 3\n')
+    commands = POTENTIAL + 'velocity 300 seed 42\ntime_step 0\nensemble nve\ndump_thermo 1\nrun 1\n'
+    _run(tmp_path, gpumd_command, xyz, commands, 2, 1, None)
+    counts = (tmp_path / 'neighbor.out').read_text()
+    assert 'radial(max=2,actual=2), angular(max=1,actual=1)' in counts
+
+
 @pytest.mark.parametrize('kind, left, right, radial, angular_count', [
     ('radial', 6, 14.25, 1, 0),
     ('angular', 6.5, 13.75, 2, 1),
@@ -95,3 +105,45 @@ def test_nep_nonfinite_position(tmp_path, gpumd_command, length, x, vx, error):
     assert_rejected_input(tmp_path, gpumd_command, POTENTIAL + 'time_step 20\nensemble nve\nrun 1\n',
                           error, {'potential.txt': CARBON},
                           expected_outputs=('neighbor.out',) if vx else ())
+
+
+@pytest.mark.parametrize('width', [5, 16])
+def test_nep_hessian_long_axis(tmp_path, gpumd_command, width):
+    matrices = []
+    for height in (16, 128):
+        path = tmp_path / str(height)
+        path.mkdir()
+        (path / 'potential.txt').write_bytes(CARBON.read_bytes())
+        (path / 'model.xyz').write_text(
+            f'3\nLattice="{width} 0 0 0 16 0 0 0 {height}" pbc="T T T" '
+            'Properties=species:S:1:pos:R:3\nC 1 2 2\nC 3 3.5 2.25\nC 2.5 2 2\n')
+        (path / 'run.in').write_text(POTENTIAL + 'compute_hessian analytic\n')
+        result = subprocess.run(
+            [gpumd_command], cwd=path, capture_output=True, text=True, timeout=120,
+            env={**os.environ, **resolve_device_environment(None)},
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        matrix = np.loadtxt(path / 'hessian.out')
+        assert matrix.shape == (9, 9) and np.isfinite(matrix).all() and np.any(matrix)
+        matrices.append(matrix)
+    np.testing.assert_allclose(*matrices, rtol=1e-5, atol=1e-5)
+
+
+def test_d3_expanded_box_resize(tmp_path, gpumd_command):
+    results = []
+    for width, height in ((4, 16), (8, 128)):
+        path = tmp_path / str(width)
+        path.mkdir()
+        xyz = (f'2\nLattice="{width} 0 0 0 16 0 0 0 {height}" pbc="T T F" '
+               'Properties=species:S:1:pos:R:3:vel:R:3\n'
+               f'C {width / 8} 2 2 0 0 0\nC {3 * width / 8} 3.5 2.25 0 0 0\n')
+        commands = POTENTIAL + 'dftd3 pbe 6 4\ntime_step 0\n'
+        if width == 8:
+            commands += 'ensemble nve\nrun 1\nchange_box -4 0 0\n'
+        commands += ('ensemble nve\ndump_thermo 1\n'
+                     'dump_xyz 1 state.xyz force potential virial precision double\nrun 1\n')
+        _run(path, gpumd_command, xyz, commands, 80, 47, None)
+        values = np.loadtxt(path / 'state.xyz', skiprows=2, usecols=range(1, 17))
+        assert values.shape == (2, 16) and np.isfinite(values).all()
+        results.append(values)
+    np.testing.assert_allclose(*results, rtol=1e-5, atol=1e-5)

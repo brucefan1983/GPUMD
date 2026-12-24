@@ -19,6 +19,7 @@
 #include "gpu_macro.cuh"
 #include <algorithm>
 #include <limits>
+#include <vector>
 
 namespace
 {
@@ -107,6 +108,12 @@ public:
     size_ = size;
   }
 
+  void assign(const std::vector<T>& values)
+  {
+    resize_reuse(values.size());
+    copy_from_host(values.data());
+  }
+
   void copy_from_host(const T* h_data) { copy_from_host(h_data, size_, 0); }
 
   void copy_from_host(const T* h_data, const size_t size) { copy_from_host(h_data, size, 0); }
@@ -143,11 +150,11 @@ public:
       CHECK(gpuMemcpyAsync(data_, d_data, size_ * sizeof(T), gpuMemcpyDeviceToDevice, stream));
   }
 
-  void copy_to_host(T* h_data) { copy_to_host(h_data, size_, 0); }
+  void copy_to_host(T* h_data) const { copy_to_host(h_data, size_, 0); }
 
-  void copy_to_host(T* h_data, const size_t size) { copy_to_host(h_data, size, 0); }
+  void copy_to_host(T* h_data, const size_t size) const { copy_to_host(h_data, size, 0); }
 
-  void copy_to_host(T* h_data, const size_t size, const size_t offset)
+  void copy_to_host(T* h_data, const size_t size, const size_t offset) const
   {
     if (valid_copy(h_data, size, offset))
       CHECK(gpuMemcpy(h_data, data_ + offset, size * sizeof(T), gpuMemcpyDeviceToHost));

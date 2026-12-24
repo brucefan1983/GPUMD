@@ -51,13 +51,14 @@ public:
     const GPU_Vector<double>& force,
     const GPU_Vector<double>& mforce,
     const GPU_Vector<double>& energy,
-    const GPU_Vector<double>& virial)
+    const GPU_Vector<double>& virial,
+    gpuStream_t stream)
   {
     if (snapshot_) {
-      snapshot_->force.copy_from_device(force.data());
-      snapshot_->mforce.copy_from_device(mforce.data());
-      snapshot_->energy.copy_from_device(energy.data());
-      snapshot_->virial.copy_from_device(virial.data());
+      snapshot_->force.copy_from_device_async(force.data(), stream);
+      snapshot_->mforce.copy_from_device_async(mforce.data(), stream);
+      snapshot_->energy.copy_from_device_async(energy.data(), stream);
+      snapshot_->virial.copy_from_device_async(virial.data(), stream);
       snapshot_ = nullptr;
     }
   }

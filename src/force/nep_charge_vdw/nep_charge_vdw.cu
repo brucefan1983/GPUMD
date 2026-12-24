@@ -203,12 +203,24 @@ void NEP_Charge_VDW_Model::initialize(Workspace& work, int n, const RunInput& in
   }
   if (paramb_.has_charge)
     work.slab.initialize(input, full_rc_radial_);
-  work.data.resize(n, paramb_, annmb_.dim, paramb_.has_charge, true, options_.need_bec);
-  work.neighbors.initialize(n, true);
+  work.data.resize(n, paramb_, annmb_.dim, paramb_.has_charge, true, options_.need_bec, false);
+  work.neighbors.error.resize(1, {});
 }
 
 NEP_Charge_VDW::NEP_Charge_VDW(const char* file_potential, int n, const RunInput& input)
-  : model_(file_potential, input)
+  : owned_model_(std::make_unique<NEP_Charge_VDW_Model>(file_potential, input)),
+    model_(*owned_model_)
+{
+  initialize(n, input);
+}
+
+NEP_Charge_VDW::NEP_Charge_VDW(const NEP_Charge_VDW_Model& model, int n, const RunInput& input)
+  : model_(model)
+{
+  initialize(n, input);
+}
+
+void NEP_Charge_VDW::initialize(int n, const RunInput& input)
 {
   rc = model_.cutoff();
   model_.initialize(workspace_, n, input);
@@ -900,16 +912,14 @@ void NEP_Charge_VDW_Model::find_force_kspace(const Force_Domain& domain, Workspa
   if (!paramb_.has_charge)
     return;
   compute_charge_terms(domain, data);
-  if (!domain.box.pbc_z)
-    work.slab.add_correction(domain, data.charge, data.D_real);
-  zero_mean_D_real<<<1, 1024, 0, domain.stream>>>(domain.num_owned, data.D_real.data());
-  GPU_CHECK_KERNEL
+  work.finish_charge(domain);
 }
 
 void NEP_Charge_VDW_Model::compute_large_box(
   const Force_Domain& domain, const Candidate_List& candidates, Workspace& work) const
 {
   auto& data = work.data;
+  data.reserve_neighbors(domain.num_centers, paramb_.MN_radial, paramb_.MN_angular);
   work.neighbors.prepare(paramb_, domain, candidates, data);
   compute_descriptors(domain, annmb_, data);
   if (paramb_.has_charge) {
@@ -1093,12 +1103,12 @@ void NEP_Charge_VDW_Model::compute_forces(
 }
 
 void NEP_Charge_VDW_Model::compute_small_box(
-  const Force_Domain& domain, const NEP_Expanded_Box& ebox, Workspace& work, int capacity) const
+  const Force_Domain& domain, const NEP_Expanded_Box& ebox, Workspace& work) const
 {
   const int N = domain.num_owned;
   const int BLOCK_SIZE = 64;
   const int grid_size = (N - 1) / BLOCK_SIZE + 1;
-  work.neighbors.prepare(paramb_, domain, ebox, capacity);
+  work.neighbors.prepare(paramb_, domain, ebox);
   auto& small_box_data = work.neighbors.small;
   auto& nep_data = work.data;
   const size_t size_x12 = small_box_data.r12.size() / 6;
@@ -1242,9 +1252,7 @@ void NEP_Charge_VDW_Model::compute_small_box(
 
 void NEP_Charge_VDW::compute(const Force_Input& input)
 {
-  const auto domain = input.domain();
-  compute_single_charge(
-    model_, workspace_, neighbor_manager_, input.box, input.position, domain, model_.has_charge());
+  compute_single_charge(model_, workspace_, neighbor_manager_, input);
 }
 
 GPU_Vector<float>& NEP_Charge_VDW::get_charge_reference() { return workspace_.data.charge; }

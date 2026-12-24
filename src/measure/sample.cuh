@@ -14,6 +14,7 @@
 */
 
 #pragma once
+#include "dump/xyz_output.cuh"
 #include "model/atom.cuh"
 #include "utilities/gpu_scan.cuh"
 #include <memory>
@@ -67,6 +68,17 @@ private:
 class Measure_Sample
 {
 public:
+  void finish_output()
+  {
+    if (xyz_)
+      xyz_->wait();
+  }
+  XYZ_Output& xyz()
+  {
+    if (!xyz_)
+      xyz_ = std::make_unique<XYZ_Output>();
+    return *xyz_;
+  }
   void begin();
   void invalidate_forces();
   void invalidate_charge();
@@ -95,6 +107,7 @@ public:
   const std::vector<float>& bec(Force& force, bool enabled);
 
 private:
+  std::unique_ptr<XYZ_Output> xyz_;
   bool charge_ready_ = false;
   bool bec_ready_ = false;
   std::vector<float> bec_;

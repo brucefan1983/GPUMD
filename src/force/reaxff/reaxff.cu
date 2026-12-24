@@ -33,11 +33,10 @@ namespace reaxff
 template <typename real>
 ReaxFFEngine<real>::ReaxFFEngine(
   const ForceFieldHost& ff_host, int num_atoms, double rc, const std::vector<float>& init_charges)
-  : rc_(rc), ff_typed_(convert_force_field<real>(ff_host))
+  : rc_(rc)
 {
-  upload_parameters();
-  allocate_buffers(num_atoms);
-  neighbor_manager_.initialize(rc_, num_atoms, ff_typed_.ctrl.max_nbrs);
+  upload_parameters(convert_force_field<real>(ff_host));
+  initialize_buffers(num_atoms, nullptr);
 
   if (static_cast<int>(init_charges.size()) == num_atoms) {
     std::vector<real> q_real(num_atoms);
@@ -50,134 +49,98 @@ ReaxFFEngine<real>::ReaxFFEngine(
 }
 
 template <typename real>
-void ReaxFFEngine<real>::upload_parameters()
+void ReaxFFEngine<real>::upload_parameters(const ForceFieldTyped<real>& ff)
 {
-  d_sbp_.resize(ff_typed_.sbp.size());
-  d_sbp_.copy_from_host(ff_typed_.sbp.data());
+  d_sbp_.assign(ff.sbp);
+  d_tbp_.assign(ff.tbp);
+  d_thbp_.assign(ff.thbp);
+  d_fbp_.assign(ff.fbp);
+  d_hbp_.assign(ff.hbp);
+  d_lr_table_.assign(ff.lr_table);
 
-  d_tbp_.resize(ff_typed_.tbp.size());
-  d_tbp_.copy_from_host(ff_typed_.tbp.data());
-
-  d_thbp_.resize(ff_typed_.thbp.size());
-  d_thbp_.copy_from_host(ff_typed_.thbp.data());
-
-  d_fbp_.resize(ff_typed_.fbp.size());
-  d_fbp_.copy_from_host(ff_typed_.fbp.data());
-
-  d_hbp_.resize(ff_typed_.hbp.size());
-  d_hbp_.copy_from_host(ff_typed_.hbp.data());
-
-  if (!ff_typed_.lr_table.empty()) {
-    d_lr_table_.resize(ff_typed_.lr_table.size());
-    d_lr_table_.copy_from_host(ff_typed_.lr_table.data());
-    d_params_.lr_table = d_lr_table_.data();
-  } else {
-    d_params_.lr_table = nullptr;
-  }
-
-  d_params_.num_ff_types = ff_typed_.num_ff_types;
-  d_params_.num_gpumd_types = ff_typed_.num_gpumd_types;
-  for (int i = 0; i < MAX_GPUMD_TYPES; ++i) {
-    d_params_.type_map[i] = ff_typed_.type_map[i];
-  }
-  for (int i = 0; i < MAX_GLOBAL_PARAMS; ++i) {
-    d_params_.gp[i] = ff_typed_.gp[i];
-  }
-  d_params_.ctrl = ff_typed_.ctrl;
-
+  d_params_ = ff.make_host_view();
   d_params_.sbp = d_sbp_.data();
   d_params_.tbp = d_tbp_.data();
   d_params_.thbp = d_thbp_.data();
   d_params_.fbp = d_fbp_.data();
   d_params_.hbp = d_hbp_.data();
+  d_params_.lr_table = d_lr_table_.data();
 
   has_torsions_ = false;
   has_hbonds_ = false;
-  const int ng = ff_typed_.num_gpumd_types;
-  const int nf = ff_typed_.num_ff_types;
+  const int ng = ff.num_gpumd_types;
+  const int nf = ff.num_ff_types;
   for (int a = 0; a < ng; ++a) {
-    const int ta = ff_typed_.type_map[a];
+    const int ta = ff.type_map[a];
     for (int b = 0; b < ng; ++b) {
-      const int tb = ff_typed_.type_map[b];
+      const int tb = ff.type_map[b];
       for (int c = 0; c < ng; ++c) {
-        const int tc = ff_typed_.type_map[c];
-        if (
-          ff_typed_.ctrl.hbond_cut > real(0.0) &&
-          ff_typed_.hbp[(ta * nf + tb) * nf + tc].r0_hb > real(0.0)) {
+        const int tc = ff.type_map[c];
+        if (ff.ctrl.hbond_cut > real(0.0) && ff.hbp[(ta * nf + tb) * nf + tc].r0_hb > real(0.0)) {
           has_hbonds_ = true;
         }
         for (int d = 0; d < ng; ++d) {
-          const int td = ff_typed_.type_map[d];
-          if (ff_typed_.fbp[((ta * nf + tb) * nf + tc) * nf + td].cnt > 0) {
+          const int td = ff.type_map[d];
+          if (ff.fbp[((ta * nf + tb) * nf + tc) * nf + td].cnt > 0) {
             has_torsions_ = true;
           }
         }
       }
     }
   }
-
-  // Release host parameter tables after GPU upload (ctrl metadata stays in ff_typed_.ctrl)
-  ff_typed_.sbp.clear();
-  ff_typed_.sbp.shrink_to_fit();
-  ff_typed_.tbp.clear();
-  ff_typed_.tbp.shrink_to_fit();
-  ff_typed_.thbp.clear();
-  ff_typed_.thbp.shrink_to_fit();
-  ff_typed_.fbp.clear();
-  ff_typed_.fbp.shrink_to_fit();
-  ff_typed_.hbp.clear();
-  ff_typed_.hbp.shrink_to_fit();
-  ff_typed_.lr_table.clear();
-  ff_typed_.lr_table.shrink_to_fit();
 }
 
 template <typename real>
-void ReaxFFEngine<real>::allocate_buffers(int num_atoms)
+void ReaxFFEngine<real>::initialize_buffers(int num_atoms, gpuStream_t stream)
 {
+  neighbor_manager_.initialize(rc_, num_atoms, d_params_.ctrl.max_nbrs);
+  qeq_hist_count_ = 0;
   num_atoms_ = num_atoms;
   const size_t N = static_cast<size_t>(num_atoms);
   const size_t max_b = static_cast<size_t>(d_params_.ctrl.max_bonds);
   const size_t max_hb = static_cast<size_t>(d_params_.ctrl.max_hbonds);
   const size_t max_nb = static_cast<size_t>(d_params_.ctrl.max_nbrs);
 
-  bond_num_.resize(N, 0);
-  bond_list_.resize(N * max_b);
-  atom_state_.resize(N);
-  dE_dBOp_arr_.resize(N * max_b, real(0.0));
-  dE_dBOp_pi_arr_.resize(N * max_b, real(0.0));
-  dE_dBOp_pi2_arr_.resize(N * max_b, real(0.0));
+  bond_num_.resize_reuse(N);
+  bond_list_.resize_reuse(N * max_b);
+  atom_state_.resize_reuse(N);
+  dE_dBOp_arr_.resize_reuse(N * max_b);
+  dE_dBOp_pi_arr_.resize_reuse(N * max_b);
+  dE_dBOp_pi2_arr_.resize_reuse(N * max_b);
 
   if (has_hbonds_) {
-    hbond_num_.resize(N, 0);
-    hbond_list_.resize(N * max_hb, 0);
+    hbond_num_.resize_reuse(N);
+    hbond_list_.resize_reuse(N * max_hb);
   }
 
-  pe_tmp_.resize(N, real(0.0));
-  f_tmp_.resize(N * 3, real(0.0));
-  v_tmp_.resize(N * 9, real(0.0));
+  pe_tmp_.resize_reuse(N);
+  f_tmp_.resize_reuse(N * 3);
+  v_tmp_.resize_reuse(N * 9);
 
-  charge_.resize(N, real(0.0));
-  charge_float_.resize(N, 0.0f);
+  charge_.resize_reuse(N);
+  charge_float_.resize_reuse(N);
+  charge_.fill_async(real(0.0), stream);
+  charge_float_.fill_async(0.0f, stream);
 
   if (d_params_.ctrl.qeq_flag != 0) {
-    qeq_H_nn_.resize(N, 0);
-    qeq_H_nbr_.resize(N * max_nb, 0);
-    qeq_H_val_.resize(N * max_nb, real(0.0));
-    qeq_H_diag_.resize(N, real(1.0));
-    qeq_H_diag_inv_.resize(N, real(1.0));
-    qeq_s_.resize(N, real(0.0));
-    qeq_t_.resize(N, real(0.0));
-    qeq_s_hist_.resize(N * QEQ_HIST_LEN, real(0.0));
-    qeq_t_hist_.resize(N * QEQ_HIST_LEN, real(0.0));
-    qeq_r_s_.resize(N, real(0.0));
-    qeq_r_t_.resize(N, real(0.0));
-    qeq_d_s_.resize(N, real(0.0));
-    qeq_d_t_.resize(N, real(0.0));
-    qeq_q_s_.resize(N, real(0.0));
-    qeq_q_t_.resize(N, real(0.0));
-    qeq_z_s_.resize(N, real(0.0));
-    qeq_z_t_.resize(N, real(0.0));
-    qeq_scalars_.resize(24, 0.0);
+    qeq_H_nn_.resize_reuse(N);
+    qeq_H_nbr_.resize_reuse(N * max_nb);
+    qeq_H_val_.resize_reuse(N * max_nb);
+    qeq_H_diag_.resize_reuse(N);
+    qeq_H_diag_inv_.resize_reuse(N);
+    qeq_s_.resize_reuse(N);
+    qeq_t_.resize_reuse(N);
+    qeq_history_.resize_reuse(2 * N * QEQ_HIST_LEN);
+    qeq_history_.fill_async(real(0.0), stream);
+    qeq_r_s_.resize_reuse(N);
+    qeq_r_t_.resize_reuse(N);
+    qeq_d_s_.resize_reuse(N);
+    qeq_d_t_.resize_reuse(N);
+    qeq_q_s_.resize_reuse(N);
+    qeq_q_t_.resize_reuse(N);
+    qeq_z_s_.resize_reuse(N);
+    qeq_z_t_.resize_reuse(N);
+    qeq_scalars_.resize_reuse(24);
   }
 }
 
@@ -186,13 +149,8 @@ void ReaxFFEngine<real>::compute(const Force_Input& input)
 {
   const int N = input.number_of_atoms;
   auto& box = input.box;
-  const auto& type = input.type;
-  const auto& position = input.position;
-  if (N != num_atoms_) {
-    allocate_buffers(N);
-    neighbor_manager_.initialize(rc_, N, ff_typed_.ctrl.max_nbrs);
-    qeq_hist_count_ = 0;
-  }
+  if (N != num_atoms_)
+    initialize_buffers(N, input.stream);
 
   const double volume = box.get_volume();
   const double tx = volume / box.get_area(0);
@@ -215,22 +173,27 @@ void ReaxFFEngine<real>::compute(const Force_Input& input)
     PRINT_INPUT_ERROR(msg);
   }
 
-  neighbor_manager_.update(N, box, position);
+  neighbor_manager_.update(N, box, input.position, input.stream);
   const auto candidates = candidate_list(neighbor_manager_, N);
+  const auto domain = input.domain();
+  clear_properties(domain.stream);
+  if (d_params_.ctrl.qeq_flag)
+    solve_qeq(domain, candidates);
+  compute_bond_orders(domain, candidates);
+  correct_bond_orders(domain);
+  compute_bonded_terms(domain);
+  compute_bond_order_forces(domain);
+  compute_bond_forces(domain);
+  compute_nonbonded_and_flush(domain, candidates);
+}
 
-  CHECK(gpuMemset(pe_tmp_.data(), 0, sizeof(real) * N));
-  CHECK(gpuMemset(f_tmp_.data(), 0, sizeof(real) * 3 * N));
-  CHECK(gpuMemset(v_tmp_.data(), 0, sizeof(real) * 9 * N));
-
-  if (d_params_.ctrl.qeq_flag) {
-    solve_qeq(box, type, position, candidates);
-  }
-
-  compute_bond_orders(box, type, position, candidates);
-  compute_bonded_terms(box, type, position);
-  compute_bond_order_forces();
-  compute_nonbonded_and_flush(
-    box, type, position, candidates, input.potential, input.force, input.virial);
+template <typename real>
+void ReaxFFEngine<real>::clear_properties(gpuStream_t stream)
+{
+  const int N = num_atoms_;
+  CHECK(gpuMemsetAsync(pe_tmp_.data(), 0, sizeof(real) * N, stream));
+  CHECK(gpuMemsetAsync(f_tmp_.data(), 0, sizeof(real) * 3 * N, stream));
+  CHECK(gpuMemsetAsync(v_tmp_.data(), 0, sizeof(real) * 9 * N, stream));
 }
 
 } // namespace reaxff
@@ -248,6 +211,21 @@ std::string get_parent_dir(const std::string& path)
 }
 
 } // namespace
+
+std::vector<std::string> reaxff_parameter_files(const char* filename)
+{
+  FILE* fid = my_fopen(filename, "r");
+  int num_types;
+  const int count = std::fscanf(fid, "%*s%d", &num_types);
+  PRINT_SCANF_ERROR(count, 1, "Reading error for ReaxFF potential.");
+  reaxff::ForceFieldHost ff;
+  std::string err;
+  const bool valid = reaxff::parse_wrapper(fid, num_types, get_parent_dir(filename), ff, err);
+  std::fclose(fid);
+  if (!valid)
+    PRINT_INPUT_ERROR(err.c_str());
+  return {ff.ffield_path};
+}
 
 ReaxFF::ReaxFF(
   FILE* fid,
@@ -323,6 +301,14 @@ void ReaxFF::compute(const Force_Input& input)
   } else {
     engine_fp32_->compute(input);
   }
+}
+
+void ReaxFF::reset_state()
+{
+  if (engine_fp64_)
+    engine_fp64_->reset_state();
+  else
+    engine_fp32_->reset_state();
 }
 
 GPU_Vector<float>& ReaxFF::get_charge_reference()

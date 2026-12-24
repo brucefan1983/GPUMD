@@ -19,7 +19,6 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "force/replica/replica_force.cuh"
-#include "force/replica/replica_nep.cuh"
 #include "integrate/svr_utilities.cuh"
 #include "integrate/thermo.cuh"
 #include "integrate/verlet.cuh"
@@ -92,27 +91,25 @@ namespace replica
 Replica_Batch::Replica_Batch(
   const int device_id,
   const int capacity,
-  NEP_Replica& nep,
+  std::unique_ptr<Potential> local,
   const Atom& source_atom,
   const Box& box)
   : device_id_(device_id),
     capacity_(capacity),
     atoms_per_replica_(source_atom.number_of_atoms),
     box_(box),
-    nep_(nep)
+    model_(std::move(local))
 {
   if (capacity_ <= 0 || atoms_per_replica_ <= 0)
     PRINT_INPUT_ERROR("Invalid replica batch size.");
   gpu_detail::Device_Guard guard(device_id_);
+  if (capacity_ > INT_MAX / atoms_per_replica_)
+    PRINT_INPUT_ERROR("Replica batch exceeds the supported atom count.");
   const int total = capacity_ * atoms_per_replica_;
-  supported_ = !nep_.uses_small_box(box_);
-  if (!supported_)
-    return;
 
   stream_.create(device_id_);
   chunk_done_[0].create(device_id_);
   chunk_done_[1].create(device_id_);
-  nep_.prepare_stream(stream_.get(), total);
 
   std::vector<int> type(total);
   std::vector<double> mass(total);
@@ -122,6 +119,8 @@ Replica_Batch::Replica_Batch(
       mass[replica * atoms_per_replica_ + atom] = source_atom.cpu_mass[atom];
     }
   }
+  error_.resize(1, {});
+  host_error_.resize(1);
   type_.resize(total);
   type_.copy_from_host(type.data());
   mass_.resize(total);
@@ -190,18 +189,15 @@ void Replica_Batch::scatter(const std::vector<Replica_Slot*>& slots, const int s
 void Replica_Batch::advance(
   const std::vector<Replica_Slot*>& slots, const int steps, const double time_step)
 {
-  if (!supported_)
-    PRINT_INPUT_ERROR("Internal error: unsupported replica batch was used.");
   if (slots.empty() || steps <= 0)
     return;
   const int replicas = static_cast<int>(slots.size());
   if (replicas > capacity_)
     PRINT_INPUT_ERROR("Internal error: replica batch capacity exceeded.");
-  CHECK(gpuSetDevice(device_id_));
-
-  // The batch may hold other replicas than in the last advance, or the replicas may
-  // have been changed in between (e.g. a PRD restore).
-  nep_.invalidate_neighbor_list(stream_.get());
+  if (reset_) {
+    model_->reset_state();
+    reset_ = false;
+  }
 
   ++statistics_.advances;
   statistics_.steps += steps;
@@ -227,22 +223,27 @@ void Replica_Batch::advance(
     slot->complete.record(slot->stream);
     stream_.wait(slot->complete);
   }
+  if (position_.size() != 3 * static_cast<size_t>(total))
+    position_.resize_reuse(3 * static_cast<size_t>(total));
   gather(slots, total);
   target_temperature_.copy_from_host_async(
     host_target_temperature_.data(), replicas, stream_.get());
 
-  const Force_Domain domain{
+  const std::vector<Group> groups;
+  const Force_Input input{
     total,
-    total,
-    total,
-    static_cast<size_t>(total),
     box_,
-    type_.data(),
-    position_.data(),
-    potential_.data(),
-    force_.data(),
-    virial_.data(),
-    stream_.get()};
+    type_,
+    position_,
+    potential_,
+    force_,
+    virial_,
+    groups,
+    0.0f,
+    stream_.get(),
+    N,
+    error_.data()};
+  const auto domain = input.domain();
   const double volume = box_.get_volume();
   const int threads = 128;
   const int blocks = (total - 1) / threads + 1;
@@ -267,7 +268,7 @@ void Replica_Batch::advance(
       velocity_verlet_free(
         true, total, time_step, mass_, position_, velocity_, force_, stream_.get());
       prepare_replica_force(domain, position_.data());
-      nep_.compute(domain, N);
+      model_->compute(input);
       velocity_verlet_free(
         false, total, time_step, mass_, position_, velocity_, force_, stream_.get());
       Thermo::compute_batch(
@@ -289,9 +290,11 @@ void Replica_Batch::advance(
     done += count;
   }
 
+  error_.copy_to_host_async(host_error_.data(), stream_.get());
   scatter(slots, total);
   thermo_.copy_to_host_async(host_thermo_.data(), static_cast<size_t>(replicas) * 8, stream_.get());
   stream_.synchronize();
+  host_error_[0].check();
   for (int i = 0; i < replicas; ++i) {
     Replica_Slot& slot = *slots[i];
     slot.host_thermo.data()[0] = host_thermo_.data()[i * 8];

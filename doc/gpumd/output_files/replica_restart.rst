@@ -30,10 +30,10 @@ Notes
 -----
 
 * Restart files with an incompatible format are rejected.
-* ``run.in``, ``model.xyz``, and the potential file are still required.
+* ``run.in``, ``model.xyz``, and all potential files are still required.
   Preserve atom count, species, masses, initial model box, potential content, replica count, time step, ensemble, and exchange parameters.
   NPT restores each replica's orthogonal box from its checkpoint; PBC must match the input model.
-  For charge NEP models, also keep the ``kspace`` command: the method and an explicit PPPM spacing are stored and must match.
+  Keep any ``dftd3`` settings, ``kspace`` method and explicit PPPM spacing unchanged.
   A restart that stores ``pppm`` without a spacing matches only a ``kspace`` command without a spacing.
 * REMD resume cannot request positive ``equilibrate``.
 * Restarts are written at normal completion, not periodically.

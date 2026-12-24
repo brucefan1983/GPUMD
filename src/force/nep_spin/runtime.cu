@@ -111,7 +111,7 @@ std::unique_ptr<Potential> Spin_Runtime::create_potential(const std::string& fil
   return potential;
 }
 
-void Spin_Runtime::compute(Potential& potential, Box& box, Atom& atom)
+void Spin_Runtime::compute(Potential& potential, Box& box, Atom& atom, gpuStream_t stream)
 {
   auto* model = dynamic_cast<NEP_Spin*>(&potential);
   if (!model)
@@ -133,12 +133,12 @@ void Spin_Runtime::compute(Potential& potential, Box& box, Atom& atom)
     atom.potential_per_atom,
     atom.force_per_atom,
     atom.virial_per_atom,
-    nullptr);
+    stream);
   if (box.is_small_box(model->rc + NEIGHBOR_SKIN)) {
     neighbors_.invalidate();
     model->compute_small_box(domain, atom.spin_per_atom.data(), atom.mforce_per_atom.data());
   } else {
-    neighbors_.update(n, box, atom.position_per_atom);
+    neighbors_.update(n, box, atom.position_per_atom, stream);
     model->compute_large_box(
       domain,
       candidate_list(neighbors_, n),
@@ -146,5 +146,9 @@ void Spin_Runtime::compute(Potential& potential, Box& box, Atom& atom)
       atom.mforce_per_atom.data());
   }
   model->save_force_snapshot(
-    atom.force_per_atom, atom.mforce_per_atom, atom.potential_per_atom, atom.virial_per_atom);
+    atom.force_per_atom,
+    atom.mforce_per_atom,
+    atom.potential_per_atom,
+    atom.virial_per_atom,
+    stream);
 }

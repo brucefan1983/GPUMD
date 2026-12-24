@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include <string>
 #include <vector>
 
 struct MeamElement {
@@ -60,4 +61,5 @@ struct MeamParameters {
 
 constexpr int MEAM_TABLE_POINTS = 1000;
 
+std::vector<std::string> meam_parameter_files(const char* filename);
 MeamParameters read_meam_parameters(const char* filename, int number_of_types);

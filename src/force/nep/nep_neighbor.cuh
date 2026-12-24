@@ -20,83 +20,42 @@ Major contributors:
 
 #pragma once
 #include "force/neighbor.cuh"
+#include "utilities/gpu_pinned_vector.cuh"
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
-struct NEP_Neighbor_Error {
-  enum Kind { Radial = 1, Angular, Position };
-  int kind, atom, count, capacity;
+class NEP_Neighbor_Report
+{
+public:
+  void write(
+    const Force_Domain& domain,
+    GPU_Vector<int>& radial,
+    GPU_Vector<int>& angular,
+    int radial_limit,
+    int angular_limit,
+    int& calls,
+    int replicas = 1);
 
-  __device__ void record(Kind type, int n, int actual, int limit)
-  {
-    if (atomicCAS(&kind, 0, static_cast<int>(type)) == 0) {
-      atom = n;
-      count = actual;
-      capacity = limit;
-    }
-  }
-
-  __device__ void check_counts(int n, int radial, int angular, int max_radial, int max_angular)
-  {
-    if (radial > max_radial) {
-      record(Radial, n, radial, max_radial);
-    } else if (angular > max_angular) {
-      record(Angular, n, angular, max_angular);
-    }
-  }
-
-  void check() const
-  {
-    if (!kind) {
-      return;
-    }
-    char message[200];
-    if (kind == Position) {
-      snprintf(message, sizeof(message), "Non-finite position for atom %d.", atom);
-    } else {
-      snprintf(
-        message,
-        sizeof(message),
-        "NEP %s neighbor count for atom %d is %d, exceeding the model limit of %d.",
-        kind == Radial ? "radial" : "angular",
-        atom,
-        count,
-        capacity);
-    }
-    report_neighbor_error(message);
-  }
+private:
+  std::vector<int> counts_;
+  GPU_Pinned_Vector<int> pinned_;
 };
 
-inline void check_nep_neighbors(GPU_Vector<NEP_Neighbor_Error>& error)
-{
-  NEP_Neighbor_Error result;
-  error.copy_to_host(&result);
-  result.check();
-}
+using NEP_Neighbor_Error = Neighbor_Error;
 
-inline int get_nep_image_count(
-  int atoms, double rc, const Box& box, int* num_cells, bool limit_thickness = true)
+inline void check_nep_neighbors(GPU_Vector<NEP_Neighbor_Error>& error, gpuStream_t stream = nullptr)
 {
-  const int periodic[3] = {box.pbc_x, box.pbc_y, box.pbc_z};
-  const double volume = box.get_volume();
-  long long images = atoms;
-  for (int d = 0; d < 3; ++d) {
-    const double thickness = volume / box.get_area(d);
-    if (limit_thickness && thickness > 10 * rc) {
-      report_neighbor_error("NEP small box has a direction longer than 10 radial cutoffs. "
-                            "Please increase the short periodic direction(s).");
-    }
-    const double cells = periodic[d] ? std::ceil(2.0 * rc / thickness) : 1;
-    if (!(cells >= 1 && cells <= INT_MAX)) {
-      report_neighbor_error("Invalid NEP small-box image count.");
-    }
-    num_cells[d] = static_cast<int>(cells);
-    images *= num_cells[d];
-    if (images - 1 > INT_MAX) {
-      report_neighbor_error("NEP small-box neighbor count exceeds the integer index range.");
-    }
+  if (!error.size())
+    return;
+  NEP_Neighbor_Error result;
+  if (stream) {
+    error.copy_to_host_async(&result, stream);
+    CHECK(gpuStreamSynchronize(stream));
+  } else {
+    error.copy_to_host(&result);
   }
-  return static_cast<int>(images - 1);
+  result.check();
 }
 
 inline size_t get_nep_plane_size(int atoms, int radial, int angular)
@@ -128,64 +87,20 @@ struct NEP_Small_Box_Data {
   }
 };
 
-struct NEP_Expanded_Box {
-  int num_cells[3];
-  float h[18];
-};
+using NEP_Expanded_Box = Expanded_Box;
 
-inline bool get_nep_expanded_box(int N, const double rc, const Box& box, NEP_Expanded_Box& ebox)
+inline bool get_nep_expanded_box(int N, double rc, const Box& box, NEP_Expanded_Box& ebox)
 {
-  const bool is_small_box = box.is_small_box(rc + NEIGHBOR_SKIN);
-  if (is_small_box) {
-    get_nep_image_count(N, rc, box, ebox.num_cells);
-
-    for (int d = 0; d < 3; ++d) {
-      for (int i = d; i < 9; i += 3) {
-        ebox.h[i] = box.cpu_h[i] * ebox.num_cells[d];
-      }
-    }
-
-    ebox.h[9] = ebox.h[4] * ebox.h[8] - ebox.h[5] * ebox.h[7];
-    ebox.h[10] = ebox.h[2] * ebox.h[7] - ebox.h[1] * ebox.h[8];
-    ebox.h[11] = ebox.h[1] * ebox.h[5] - ebox.h[2] * ebox.h[4];
-    ebox.h[12] = ebox.h[5] * ebox.h[6] - ebox.h[3] * ebox.h[8];
-    ebox.h[13] = ebox.h[0] * ebox.h[8] - ebox.h[2] * ebox.h[6];
-    ebox.h[14] = ebox.h[2] * ebox.h[3] - ebox.h[0] * ebox.h[5];
-    ebox.h[15] = ebox.h[3] * ebox.h[7] - ebox.h[4] * ebox.h[6];
-    ebox.h[16] = ebox.h[1] * ebox.h[6] - ebox.h[0] * ebox.h[7];
-    ebox.h[17] = ebox.h[0] * ebox.h[4] - ebox.h[1] * ebox.h[3];
-    double det = ebox.h[0] * (ebox.h[4] * ebox.h[8] - ebox.h[5] * ebox.h[7]) +
-                 ebox.h[1] * (ebox.h[5] * ebox.h[6] - ebox.h[3] * ebox.h[8]) +
-                 ebox.h[2] * (ebox.h[3] * ebox.h[7] - ebox.h[4] * ebox.h[6]);
-    if (!std::isfinite(det) || det == 0.0) {
-      report_neighbor_error("Invalid NEP expanded box.");
-    }
-    for (int n = 9; n < 18; n++) {
-      ebox.h[n] /= det;
-      if (!std::isfinite(ebox.h[n])) {
-        report_neighbor_error("Non-finite NEP expanded box inverse.");
-      }
-    }
-  }
-
-  return is_small_box;
-}
-
-inline __device__ void apply_nep_mic_small_box(
-  const Box& box, const NEP_Expanded_Box& ebox, float& x12, float& y12, float& z12)
-{
-  float sx12 = ebox.h[9] * x12 + ebox.h[10] * y12 + ebox.h[11] * z12;
-  float sy12 = ebox.h[12] * x12 + ebox.h[13] * y12 + ebox.h[14] * z12;
-  float sz12 = ebox.h[15] * x12 + ebox.h[16] * y12 + ebox.h[17] * z12;
-  if (box.pbc_x == 1)
-    sx12 -= nearbyint(sx12);
-  if (box.pbc_y == 1)
-    sy12 -= nearbyint(sy12);
-  if (box.pbc_z == 1)
-    sz12 -= nearbyint(sz12);
-  x12 = ebox.h[0] * sx12 + ebox.h[1] * sy12 + ebox.h[2] * sz12;
-  y12 = ebox.h[3] * sx12 + ebox.h[4] * sy12 + ebox.h[5] * sz12;
-  z12 = ebox.h[6] * sx12 + ebox.h[7] * sy12 + ebox.h[8] * sz12;
+  if (!box.is_small_box(rc + NEIGHBOR_SKIN))
+    return false;
+  const auto status = ebox.initialize(box, rc, N);
+  if (status == Expanded_Box::InvalidImages)
+    report_neighbor_error("Invalid NEP small-box image count.");
+  if (status == Expanded_Box::InvalidBox)
+    report_neighbor_error("Invalid NEP expanded box.");
+  if (status == Expanded_Box::InvalidInverse)
+    report_neighbor_error("Non-finite NEP expanded box inverse.");
+  return true;
 }
 
 struct NEP_Cutoffs {
@@ -287,11 +202,11 @@ static __global__ void gpu_find_nep_neighbors_small_box(
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < N) {
-    float x1 = g_x[n1];
-    float y1 = g_y[n1];
-    float z1 = g_z[n1];
+    const double x1 = g_x[n1];
+    const double y1 = g_y[n1];
+    const double z1 = g_z[n1];
     const int t1 = g_type[n1];
-    if (!isfinite(x1) || !isfinite(y1) || !isfinite(z1)) {
+    if (!isfinite(float(x1)) || !isfinite(float(y1)) || !isfinite(float(z1))) {
       if (error)
         error->record(NEP_Neighbor_Error::Position, n1, 0, 0);
       else
@@ -314,11 +229,11 @@ static __global__ void gpu_find_nep_neighbors_small_box(
             delta[1] = box.float_h[3] * ia + box.float_h[4] * ib + box.float_h[5] * ic;
             delta[2] = box.float_h[6] * ia + box.float_h[7] * ib + box.float_h[8] * ic;
 
-            float x12 = g_x[n2] + delta[0] - x1;
-            float y12 = g_y[n2] + delta[1] - y1;
-            float z12 = g_z[n2] + delta[2] - z1;
+            float x12 = g_x[n2] - x1 + delta[0];
+            float y12 = g_y[n2] - y1 + delta[1];
+            float z12 = g_z[n2] - z1 + delta[2];
 
-            apply_nep_mic_small_box(box, ebox, x12, y12, z12);
+            apply_mic(box, ebox, x12, y12, z12);
 
             float distance_square = float(x12 * x12 + y12 * y12 + z12 * z12);
 

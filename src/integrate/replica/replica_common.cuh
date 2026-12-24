@@ -41,6 +41,7 @@ namespace replica
 
 class Replica_Batch;
 class SCR_Barostat;
+struct Replica_Input;
 
 struct Replica_Slot {
   Replica_Slot(int replica_id, int device_id);
@@ -59,6 +60,7 @@ struct Replica_Slot {
   GPU_Event complete;
   Atom atom;
   std::vector<Group> group;
+  Replica_Force force;
   GPU_Vector<double> thermo;
   std::unique_ptr<Ensemble_BDP_Replica> thermostat;
   std::unique_ptr<SCR_Barostat> barostat; // only for NPT replica modes
@@ -68,7 +70,6 @@ struct Replica_Slot {
 bool values_match(double first, double second);
 bool file_has_content(const std::string& filename);
 std::string trim_left(const std::string& value);
-unsigned long long hash_file(const std::string& filename);
 bool extract_quoted_value(const std::string& line, const std::string& key, std::string& value);
 bool extract_token_value(const std::string& line, const std::string& key, std::string& value);
 void validate_xyz_box(const std::string& comment, const Box& reference, const char* mode);
@@ -77,7 +78,6 @@ void validate_xyz_box(const std::string& comment, const Box& reference, const ch
 // an additional vel_natural property are accepted, using that internal-unit value.
 extern const char RESTART_XYZ_PROPERTIES[];
 bool parse_restart_xyz_properties(const std::string& properties, bool& natural_velocity);
-void write_restart_xyz_velocity(FILE* file, const std::vector<double>& velocity, int atom);
 bool read_restart_xyz_velocity(
   std::istream& input, bool natural_velocity, std::vector<double>& velocity, int atom);
 
@@ -117,12 +117,6 @@ void parse_dump_xyz(
   bool& dump_velocity,
   Replica_XYZ_Fields* fields = nullptr);
 unsigned int draw_internal_seed();
-// One NEP or qNEP potential; kspace_method becomes "none" for NEP. Returns the file hash.
-unsigned long long validate_potential(
-  const std::vector<std::vector<std::string>>& potential_commands,
-  const Box& box,
-  const char* mode,
-  std::string& kspace_method);
 // ensemble nvt_bdp T1 T2 tau_T
 void parse_nvt_bdp(
   const std::vector<std::string>& ensemble_command,
@@ -223,13 +217,13 @@ struct Device_Context {
   Device_Context& operator=(const Device_Context&) = delete;
 
   int device_id;
-  Replica_Force force;
+  Replica_Model model;
   std::unique_ptr<Replica_Batch> batch; // set when batched integration is enabled
   std::vector<std::unique_ptr<Replica_Slot>> slots;
   std::thread worker;
   std::mutex mutex;
   std::condition_variable condition;
-  std::vector<unsigned char> active_slots;
+  std::vector<Replica_Slot*> active_slots;
   bool ready = false;
   bool finished = false;
   bool stop = false;
@@ -247,12 +241,11 @@ public:
   };
 
   Replica_Runtime(
-    const std::vector<std::vector<std::string>>& potential_commands,
+    const Replica_Input& input,
     const RunInput& run_input,
     Atom& source_atom,
     Box& source_box,
-    std::vector<Group>& source_group,
-    double time_step);
+    std::vector<Group>& source_group);
   ~Replica_Runtime();
 
   Replica_Runtime(const Replica_Runtime&) = delete;
@@ -268,32 +261,31 @@ public:
   void advance_selected(const std::vector<int>& replica_ids, int steps);
   void compute_forces_all();
   void compute_forces_selected(const std::vector<int>& replica_ids);
-  Replica_Force& force(Replica_Slot& slot);
 
   std::vector<Replica_Slot*>& slots() { return replica_slots_; }
   const std::vector<Replica_Slot*>& slots() const { return replica_slots_; }
 
 private:
-  const std::vector<std::vector<std::string>>& potential_commands_;
+  const Replica_Input& input_;
   const RunInput& run_input_;
   Atom& source_atom_;
   Box& source_box_;
   std::vector<Group>& source_group_;
   double time_step_;
   bool batch_active_ = false;
+  std::vector<unsigned char> selected_;
   std::vector<Replica_Slot*> replica_slots_;
   std::vector<std::unique_ptr<Device_Context>> devices_;
 
   void clone_source_state(Replica_Slot& slot) const;
-  void initialize_device_force(Device_Context& device);
   void initialize_batches();
   void report_batches() const;
-  void compute_force(Device_Context& device, Replica_Slot& slot);
+  void compute_force(Replica_Slot& slot);
   void worker_loop(Device_Context& device);
-  void
-  advance_device(Device_Context& device, const std::vector<unsigned char>& active_slots, int steps);
-  void advance(const std::vector<unsigned char>& active_replicas, int steps);
-  void compute_forces(const std::vector<unsigned char>& active_replicas);
+  void advance_device(Device_Context& device, int steps);
+  void select_slots(const std::vector<int>* replica_ids);
+  void advance(int steps);
+  void compute_forces();
 };
 
 } // namespace replica

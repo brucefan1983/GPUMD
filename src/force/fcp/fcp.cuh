@@ -17,7 +17,10 @@
 #include "force/potential.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
+#include <string>
 #include <vector>
+
+std::vector<std::string> fcp_parameter_files(const char* filename);
 
 struct FCP_Clusters {
   GPU_Vector<int> atom[6], index;
@@ -39,13 +42,8 @@ public:
 
 protected:
   int heat_order_;
-  char file_path_[200];
+  std::string file_path_;
   FCP_Data fcp_data_;
   void compute_raw(FCP_Data& data, const Force_Domain& domain);
   void read_r0(const int N, std::vector<float>& r0);
-  void read_fc2(const int N, const Box& box, const std::vector<float>& r0);
-  void read_fc3(const int N, const Box& box, const std::vector<float>& r0);
-  void read_fc4(const int N);
-  void read_fc5(const int N);
-  void read_fc6(const int N);
 };

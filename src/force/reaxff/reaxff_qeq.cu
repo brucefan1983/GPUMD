@@ -456,33 +456,31 @@ __global__ void gpu_qeq_combine_charges(
 } // namespace
 
 template <typename real>
-void ReaxFFEngine<real>::solve_qeq(
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  const Candidate_List& candidates)
+void ReaxFFEngine<real>::solve_qeq(const Force_Domain& domain, const Candidate_List& candidates)
 {
-  const int N = num_atoms_;
+  const int N = domain.num_owned;
   const int grid = (N + QEQ_BLOCK_SIZE - 1) / QEQ_BLOCK_SIZE;
   const int atoms_per_block = QEQ_BLOCK_SIZE / QEQ_SPMV_LANES;
   const int spmv_grid = (N + atoms_per_block - 1) / atoms_per_block;
 
-  CHECK(gpuMemset(qeq_scalars_.data(), 0, sizeof(double) * 24));
+  auto* s_hist = qeq_history_.data();
+  auto* t_hist = s_hist + static_cast<size_t>(N) * QEQ_HIST_LEN;
+  CHECK(gpuMemsetAsync(qeq_scalars_.data(), 0, sizeof(double) * 24, domain.stream));
 
-  gpu_qeq_build_H_and_init<real><<<grid, QEQ_BLOCK_SIZE>>>(
+  gpu_qeq_build_H_and_init<real><<<grid, QEQ_BLOCK_SIZE, 0, domain.stream>>>(
     d_params_,
     N,
-    box,
+    domain.box,
     qeq_hist_count_,
     candidates.stride,
     candidates.NN,
     candidates.NL,
-    type.data(),
-    position.data(),
-    position.data() + N,
-    position.data() + 2 * N,
-    qeq_s_hist_.data(),
-    qeq_t_hist_.data(),
+    domain.type,
+    domain.position,
+    domain.position + domain.position_stride,
+    domain.position + 2 * domain.position_stride,
+    s_hist,
+    t_hist,
     qeq_H_nn_.data(),
     qeq_H_nbr_.data(),
     qeq_H_val_.data(),
@@ -495,11 +493,11 @@ void ReaxFFEngine<real>::solve_qeq(
 
   const int max_nbrs = d_params_.ctrl.max_nbrs;
 
-  gpu_qeq_dual_init_res<real><<<spmv_grid, QEQ_BLOCK_SIZE>>>(
+  gpu_qeq_dual_init_res<real><<<spmv_grid, QEQ_BLOCK_SIZE, 0, domain.stream>>>(
     d_params_,
     N,
     max_nbrs,
-    type.data(),
+    domain.type,
     qeq_H_nn_.data(),
     qeq_H_nbr_.data(),
     qeq_H_val_.data(),
@@ -527,7 +525,7 @@ void ReaxFFEngine<real>::solve_qeq(
     const int next_p = p ^ 1;
     final_next_p = next_p;
 
-    gpu_qeq_dual_matvec_dot<real><<<spmv_grid, QEQ_BLOCK_SIZE>>>(
+    gpu_qeq_dual_matvec_dot<real><<<spmv_grid, QEQ_BLOCK_SIZE, 0, domain.stream>>>(
       N,
       max_nbrs,
       p,
@@ -543,7 +541,7 @@ void ReaxFFEngine<real>::solve_qeq(
       qeq_scalars_.data());
     GPU_CHECK_KERNEL
 
-    gpu_qeq_dual_update_xr_dot<real><<<grid, QEQ_BLOCK_SIZE>>>(
+    gpu_qeq_dual_update_xr_dot<real><<<grid, QEQ_BLOCK_SIZE, 0, domain.stream>>>(
       N,
       p,
       next_p,
@@ -561,7 +559,7 @@ void ReaxFFEngine<real>::solve_qeq(
       qeq_scalars_.data());
     GPU_CHECK_KERNEL
 
-    gpu_qeq_dual_update_d<real><<<grid, QEQ_BLOCK_SIZE>>>(
+    gpu_qeq_dual_update_d<real><<<grid, QEQ_BLOCK_SIZE, 0, domain.stream>>>(
       N,
       p,
       next_p,
@@ -573,7 +571,8 @@ void ReaxFFEngine<real>::solve_qeq(
     GPU_CHECK_KERNEL
 
     if ((iter + 1) % check_freq == 0 || iter + 1 == d_params_.ctrl.qeq_maxiter) {
-      qeq_scalars_.copy_to_host(h_sc, 20);
+      qeq_scalars_.copy_to_host_async(h_sc, 20, domain.stream);
+      CHECK(gpuStreamSynchronize(domain.stream));
       const double bns2 = h_sc[SC_BN_S2];
       const double bnt2 = h_sc[SC_BN_T2];
       const double rns2 = h_sc[sc_idx(next_p, SC_OFF_RN_S2)];
@@ -614,12 +613,18 @@ void ReaxFFEngine<real>::solve_qeq(
     PRINT_INPUT_ERROR(msg);
   }
 
-  gpu_qeq_push_hist_and_sum<real><<<grid, QEQ_BLOCK_SIZE>>>(
-    N, qeq_s_.data(), qeq_t_.data(), qeq_s_hist_.data(), qeq_t_hist_.data(), qeq_scalars_.data());
+  gpu_qeq_push_hist_and_sum<real><<<grid, QEQ_BLOCK_SIZE, 0, domain.stream>>>(
+    N, qeq_s_.data(), qeq_t_.data(), s_hist, t_hist, qeq_scalars_.data());
   GPU_CHECK_KERNEL
 
   double h_sum_st[2] = {0.0, 0.0};
-  qeq_scalars_.copy_to_host(h_sum_st, 2, SC_SUM_S);
+  CHECK(gpuMemcpyAsync(
+    h_sum_st,
+    qeq_scalars_.data() + SC_SUM_S,
+    sizeof(h_sum_st),
+    gpuMemcpyDeviceToHost,
+    domain.stream));
+  CHECK(gpuStreamSynchronize(domain.stream));
   if (
     !std::isfinite(h_sum_st[0]) || !std::isfinite(h_sum_st[1]) ||
     std::fabs(h_sum_st[1]) <= 1.0e-30) {
@@ -631,14 +636,12 @@ void ReaxFFEngine<real>::solve_qeq(
     ++qeq_hist_count_;
 
   const real u = static_cast<real>(h_sum_st[0] / h_sum_st[1]);
-  gpu_qeq_combine_charges<real><<<grid, QEQ_BLOCK_SIZE>>>(
+  gpu_qeq_combine_charges<real><<<grid, QEQ_BLOCK_SIZE, 0, domain.stream>>>(
     N, u, qeq_s_.data(), qeq_t_.data(), charge_.data(), charge_float_.data());
   GPU_CHECK_KERNEL
 }
 
-template void ReaxFFEngine<float>::solve_qeq(
-  Box&, const GPU_Vector<int>&, const GPU_Vector<double>&, const Candidate_List&);
-template void ReaxFFEngine<double>::solve_qeq(
-  Box&, const GPU_Vector<int>&, const GPU_Vector<double>&, const Candidate_List&);
+template void ReaxFFEngine<float>::solve_qeq(const Force_Domain&, const Candidate_List&);
+template void ReaxFFEngine<double>::solve_qeq(const Force_Domain&, const Candidate_List&);
 
 } // namespace reaxff

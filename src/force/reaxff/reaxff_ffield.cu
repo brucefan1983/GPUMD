@@ -735,7 +735,7 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
   return true;
 }
 
-bool parse_wrapper_and_ffield(
+bool parse_wrapper(
   FILE* fid, int num_types, const std::string& wrapper_dir, ForceFieldHost& ff, std::string& err)
 {
   if (num_types <= 0 || num_types > MAX_GPUMD_TYPES) {
@@ -755,11 +755,9 @@ bool parse_wrapper_and_ffield(
   }
 
   char buf[1024];
-  bool has_ffield = false;
-  bool override_nonb_cut = false;
-  bool override_nonb_low = false;
-  double custom_nonb_cut = 10.0;
-  double custom_nonb_low = 0.0;
+  ff.ffield_path.clear();
+  ff.ctrl.nonb_cut = -1.0;
+  ff.ctrl.nonb_low = -1.0;
   int wline = 1;
   const std::string wname = "reaxff wrapper";
 
@@ -786,7 +784,6 @@ bool parse_wrapper_and_ffield(
 
     if (key == "ffield") {
       ff.ffield_path = val;
-      has_ffield = true;
     } else if (key == "precision") {
       const std::string lv = to_lower(val);
       if (lv == "single" || lv == "float" || lv == "fp32") {
@@ -877,8 +874,7 @@ bool parse_wrapper_and_ffield(
         err = "ReaxFF 'nonb_cut' must be > 0";
         return false;
       }
-      custom_nonb_cut = dval;
-      override_nonb_cut = true;
+      ff.ctrl.nonb_cut = dval;
     } else if (key == "nonb_low") {
       if (!parse_double(val, wname, wline, dval, err))
         return false;
@@ -886,8 +882,7 @@ bool parse_wrapper_and_ffield(
         err = "ReaxFF 'nonb_low' must be >= 0";
         return false;
       }
-      custom_nonb_low = dval;
-      override_nonb_low = true;
+      ff.ctrl.nonb_low = dval;
     } else if (key == "max_nbrs") {
       if (!parse_int(val, wname, wline, ival, err))
         return false;
@@ -926,24 +921,32 @@ bool parse_wrapper_and_ffield(
     }
   }
 
-  if (!has_ffield) {
+  if (ff.ffield_path.empty()) {
     err = "ReaxFF wrapper file must specify 'ffield <path_to_ffield.reax>'";
     return false;
   }
 
-  std::string resolved_path = ff.ffield_path;
-  if (!wrapper_dir.empty() && !resolved_path.empty() && resolved_path[0] != '/') {
-    std::ifstream probe(resolved_path);
+  if (!wrapper_dir.empty() && ff.ffield_path[0] != '/') {
+    std::ifstream probe(ff.ffield_path);
     if (!probe.is_open())
-      resolved_path = wrapper_dir + "/" + ff.ffield_path;
+      ff.ffield_path = wrapper_dir + "/" + ff.ffield_path;
   }
+  return true;
+}
 
+bool parse_wrapper_and_ffield(
+  FILE* fid, int num_types, const std::string& wrapper_dir, ForceFieldHost& ff, std::string& err)
+{
+  if (!parse_wrapper(fid, num_types, wrapper_dir, ff, err))
+    return false;
+  const double custom_nonb_low = ff.ctrl.nonb_low;
+  const double custom_nonb_cut = ff.ctrl.nonb_cut;
+  const auto& resolved_path = ff.ffield_path;
   if (!parse_ffield_file(resolved_path, ff, err))
     return false;
-
-  if (override_nonb_low)
+  if (custom_nonb_low >= 0.0)
     ff.ctrl.nonb_low = custom_nonb_low;
-  if (override_nonb_cut)
+  if (custom_nonb_cut > 0.0)
     ff.ctrl.nonb_cut = custom_nonb_cut;
   if (ff.ctrl.nonb_low < 0.0 || ff.ctrl.nonb_cut <= ff.ctrl.nonb_low) {
     err = "Invalid ReaxFF nonbonded taper cutoffs: require 0 <= nonb_low < nonb_cut";

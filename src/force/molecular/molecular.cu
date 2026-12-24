@@ -31,16 +31,9 @@ Major contributors:
 #include <cfloat>
 #include <cmath>
 
-template <typename T>
-static void copy_to_gpu(const std::vector<T>& source, GPU_Vector<T>& target)
-{
-  target.resize(source.size());
-  target.copy_from_host(source.data());
-}
-
 Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom)
 {
-  const MolecularInput input = read_molecular_input(forcefield, topology, atom);
+  MolecularInput input = read_molecular_input(forcefield, topology, atom);
   rc = input.cutoff_;
   bool charged = false;
   for (int i = 0; i < atom.number_of_atoms; ++i) {
@@ -60,55 +53,67 @@ Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom)
     }
     atom.cpu_charge = input.charges_;
     atom.charge.copy_from_host(atom.cpu_charge.data());
+  } else {
+    input.charges_.clear();
   }
-  workspace_.upload(input, charged);
+  workspace_.cell_contents_.resize(input.types_.size());
+  workspace_.upload_parameters(input);
+  workspace_.upload_topology(input, atom.number_of_atoms);
 }
 
-void Molecular::Workspace::upload(const MolecularInput& input, bool charged)
+void Molecular::Workspace::upload_parameters(const MolecularInput& input)
 {
-  if (charged) {
-    copy_to_gpu(input.charges_, charges_);
-    charge_derivative_.resize(input.types_.size());
-    if (!input.partners_.empty()) {
-      copy_to_gpu(input.coulomb_weights_, coulomb_weights_);
-    }
-  }
-  cell_contents_.resize(input.types_.size());
   num_types_ = input.num_types_;
-  copy_to_gpu(input.types_, types_);
-  copy_to_gpu(input.c6_, c6_);
-  copy_to_gpu(input.c12_, c12_);
-  if (!input.partners_.empty()) {
-    copy_to_gpu(input.offsets_, offsets_);
-    copy_to_gpu(input.partners_, partners_);
-    copy_to_gpu(input.lj_weights_, lj_weights_);
-  }
+  c6_.assign(input.c6_);
+  c12_.assign(input.c12_);
   if (!input.bond_partners_.empty()) {
-    copy_to_gpu(input.bond_offsets_, bond_offsets_);
-    copy_to_gpu(input.bond_partners_, bond_partners_);
-    copy_to_gpu(input.bond_types_, bond_types_);
-    copy_to_gpu(input.bond_k_, bond_k_);
-    copy_to_gpu(input.bond_r0_, bond_r0_);
+    bond_k_.assign(input.bond_k_);
+    bond_r0_.assign(input.bond_r0_);
   }
-  if (!input.dihedrals_.empty()) {
-    copy_to_gpu(input.dihedrals_, dihedrals_);
-    copy_to_gpu(input.dihedral_types_, dihedral_types_);
-    copy_to_gpu(input.dihedral_offsets_, dihedral_offsets_);
-    copy_to_gpu(input.dihedral_indices_, dihedral_indices_);
-  }
-  if (!input.impropers_.empty()) {
-    copy_to_gpu(input.impropers_, impropers_);
-    copy_to_gpu(input.improper_types_, improper_types_);
-    copy_to_gpu(input.improper_offsets_, improper_offsets_);
-    copy_to_gpu(input.improper_indices_, improper_indices_);
-  }
+  if (!input.dihedrals_.empty())
+    dihedral_types_.assign(input.dihedral_types_);
+  if (!input.impropers_.empty())
+    improper_types_.assign(input.improper_types_);
   if (!input.angles_.empty()) {
-    copy_to_gpu(input.angles_, angles_);
-    copy_to_gpu(input.angle_offsets_, angle_offsets_);
-    copy_to_gpu(input.angle_indices_, angle_indices_);
-    copy_to_gpu(input.angle_k_, angle_k_);
-    copy_to_gpu(input.angle_theta0_, angle_theta0_);
-    copy_to_gpu(input.angle_pi_minus_theta0_, angle_pi_minus_theta0_);
+    angle_k_.assign(input.angle_k_);
+    angle_theta0_.assign(input.angle_theta0_);
+    angle_pi_minus_theta0_.assign(input.angle_pi_minus_theta0_);
+  }
+}
+
+void Molecular::Workspace::upload_topology(const MolecularInput& input, int owned)
+{
+  types_.assign(input.types_);
+  charges_.assign(input.charges_);
+  if (!input.charges_.empty()) {
+    coulomb_weights_.assign(input.coulomb_weights_);
+    if (charge_derivative_.size() != static_cast<size_t>(owned))
+      charge_derivative_.resize_reuse(owned);
+  }
+  partners_.assign(input.partners_);
+  if (!input.partners_.empty()) {
+    offsets_.assign(input.offsets_);
+    lj_weights_.assign(input.lj_weights_);
+  }
+  bond_partners_.assign(input.bond_partners_);
+  if (!input.bond_partners_.empty()) {
+    bond_offsets_.assign(input.bond_offsets_);
+    bond_types_.assign(input.bond_types_);
+  }
+  dihedrals_.assign(input.dihedrals_);
+  if (!input.dihedrals_.empty()) {
+    dihedral_offsets_.assign(input.dihedral_offsets_);
+    dihedral_indices_.assign(input.dihedral_indices_);
+  }
+  impropers_.assign(input.impropers_);
+  if (!input.impropers_.empty()) {
+    improper_offsets_.assign(input.improper_offsets_);
+    improper_indices_.assign(input.improper_indices_);
+  }
+  angles_.assign(input.angles_);
+  if (!input.angles_.empty()) {
+    angle_offsets_.assign(input.angle_offsets_);
+    angle_indices_.assign(input.angle_indices_);
   }
 }
 
@@ -302,6 +307,7 @@ __device__ void add_coulomb(
 __global__ void find_force(
   const Box box,
   const size_t N,
+  const size_t owned,
   const int nx,
   const int ny,
   const int nz,
@@ -326,7 +332,7 @@ __global__ void find_force(
   double* virial)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N) {
+  if (i >= owned) {
     return;
   }
 
@@ -397,12 +403,13 @@ __global__ void find_force(
     }
   }
 
-  sum.write(i, N, potential, force, virial);
+  sum.write(i, owned, potential, force, virial);
 }
 
 __global__ void find_bond_force(
   const Box box,
   const size_t N,
+  const size_t owned,
   const int* offsets,
   const int* partners,
   const int* types,
@@ -414,7 +421,7 @@ __global__ void find_bond_force(
   double* virial)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N || offsets[i] == offsets[i + 1]) {
+  if (i >= owned || offsets[i] == offsets[i + 1]) {
     return;
   }
   const double xi = position[i], yi = position[i + N], zi = position[i + 2 * N];
@@ -433,7 +440,7 @@ __global__ void find_bond_force(
       sum.add_force(dx, dy, dz, derivative / r);
     }
   }
-  sum.write(i, N, potential, force, virial);
+  sum.write(i, owned, potential, force, virial);
 }
 
 template <typename T>
@@ -530,6 +537,7 @@ __device__ void write_many_body(
 __global__ void find_angle_force(
   const Box box,
   const size_t N,
+  const size_t owned,
   const MolecularAngle* angles,
   const int* offsets,
   const int* indices,
@@ -542,7 +550,7 @@ __global__ void find_angle_force(
   double* virial)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N || offsets[i] == offsets[i + 1]) {
+  if (i >= owned || offsets[i] == offsets[i + 1]) {
     return;
   }
   float energy = 0.0f, force_sum[3] = {}, w[3][3] = {};
@@ -601,7 +609,7 @@ __global__ void find_angle_force(
       }
     }
   }
-  write_many_body(i, N, energy, force_sum, w, potential, force, virial);
+  write_many_body(i, owned, energy, force_sum, w, potential, force, virial);
 }
 
 __device__ void half_phase_sincos(float arg, float& sine, float& cosine)
@@ -791,6 +799,7 @@ template <typename Parameter>
 __global__ void find_dihedral_force(
   const Box box,
   const size_t N,
+  const size_t owned,
   const MolecularDihedral* terms,
   const Parameter* types,
   const int* offsets,
@@ -801,7 +810,7 @@ __global__ void find_dihedral_force(
   double* virial)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N || offsets[i] == offsets[i + 1]) {
+  if (i >= owned || offsets[i] == offsets[i + 1]) {
     return;
   }
   float energy = 0.0f, force_sum[3] = {}, w[3][3] = {};
@@ -817,7 +826,7 @@ __global__ void find_dihedral_force(
       add_dihedral(box, N, position, term, type, role, 0.0, energy, force_sum, w);
     }
   }
-  write_many_body(i, N, energy, force_sum, w, potential, force, virial);
+  write_many_body(i, owned, energy, force_sum, w, potential, force, virial);
 }
 
 int get_cell_stencil(const Box& box, const double cutoff, const int num_atoms, int bins[3])
@@ -855,10 +864,10 @@ int get_cell_stencil(const Box& box, const double cutoff, const int num_atoms, i
 
 void Molecular::compute(const Force_Input& input)
 {
+  const size_t n = workspace_.types_.size();
   if (
-    static_cast<size_t>(input.number_of_atoms) != workspace_.cell_contents_.size() ||
-    input.type.size() != workspace_.cell_contents_.size() ||
-    input.position.size() != 3 * workspace_.cell_contents_.size()) {
+    static_cast<size_t>(input.number_of_atoms) != n || input.type.size() != n ||
+    input.position.size() != 3 * n) {
     PRINT_INPUT_ERROR("The atom count must match the fixed molecular topology.");
   }
   const auto domain = input.domain();
@@ -896,10 +905,11 @@ void Molecular::Workspace::compute_pairs(const Force_Domain& domain, double rc, 
     nullptr,
     domain.stream);
   const int block_size = 128;
-  const int grid_size = (N - 1) / block_size + 1;
+  const int grid_size = (domain.num_owned - 1) / block_size + 1;
   find_force<<<grid_size, block_size, 0, domain.stream>>>(
     grid,
-    N,
+    domain.position_stride,
+    domain.num_owned,
     bins[0],
     bins[1],
     bins[2],
@@ -912,11 +922,11 @@ void Molecular::Workspace::compute_pairs(const Force_Domain& domain, double rc, 
     types_.data(),
     c6_.data(),
     c12_.data(),
-    offsets_.size() ? offsets_.data() : nullptr,
-    partners_.size() ? partners_.data() : nullptr,
-    lj_weights_.size() ? lj_weights_.data() : nullptr,
-    charges_.size() ? charges_.data() : nullptr,
-    coulomb_weights_.size() ? coulomb_weights_.data() : nullptr,
+    partners_.size() ? offsets_.data() : nullptr,
+    partners_.data(),
+    lj_weights_.data(),
+    charges_.data(),
+    coulomb_weights_.data(),
     alpha,
     domain.position,
     domain.potential,
@@ -927,14 +937,14 @@ void Molecular::Workspace::compute_pairs(const Force_Domain& domain, double rc, 
 
 void Molecular::Workspace::compute_bonded(const Force_Domain& domain)
 {
-  const int N = domain.num_local;
   const Box& box = domain.box;
   const int block_size = 128;
-  const int grid_size = (N - 1) / block_size + 1;
+  const int grid_size = (domain.num_owned - 1) / block_size + 1;
   if (bond_partners_.size() > 0) {
     find_bond_force<<<grid_size, block_size, 0, domain.stream>>>(
       box,
-      N,
+      domain.position_stride,
+      domain.num_owned,
       bond_offsets_.data(),
       bond_partners_.data(),
       bond_types_.data(),
@@ -949,7 +959,8 @@ void Molecular::Workspace::compute_bonded(const Force_Domain& domain)
   if (angles_.size() > 0) {
     find_angle_force<<<grid_size, block_size, 0, domain.stream>>>(
       box,
-      N,
+      domain.position_stride,
+      domain.num_owned,
       angles_.data(),
       angle_offsets_.data(),
       angle_indices_.data(),
@@ -965,7 +976,8 @@ void Molecular::Workspace::compute_bonded(const Force_Domain& domain)
   if (dihedrals_.size() > 0) {
     find_dihedral_force<<<grid_size, block_size, 0, domain.stream>>>(
       box,
-      N,
+      domain.position_stride,
+      domain.num_owned,
       dihedrals_.data(),
       dihedral_types_.data(),
       dihedral_offsets_.data(),
@@ -979,7 +991,8 @@ void Molecular::Workspace::compute_bonded(const Force_Domain& domain)
   if (impropers_.size() > 0) {
     find_dihedral_force<<<grid_size, block_size, 0, domain.stream>>>(
       box,
-      N,
+      domain.position_stride,
+      domain.num_owned,
       impropers_.data(),
       improper_types_.data(),
       improper_offsets_.data(),

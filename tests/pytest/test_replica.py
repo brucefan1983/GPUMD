@@ -19,13 +19,21 @@ pytestmark = pytest.mark.slow
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "replica"
+REGRESSION = ROOT / "tests/regression/gpumd/fixtures"
 BINARY = Path(os.environ.get("GPUMD", ROOT / "src/gpumd")).resolve()
 WORKDIR = os.environ.get("REPLICA_TEST_WORKDIR")
 ENV = dict(os.environ)
 # Keep a user-selected GPU (including UUIDs) while testing multiple streams on it.
-ENV["CUDA_VISIBLE_DEVICES"] = ENV.get("CUDA_VISIBLE_DEVICES", "0").split(",")[0]
+for device_variable in ("CUDA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES"):
+    ENV[device_variable] = ENV.get(device_variable, "0").split(",", 1)[0].strip()
 # Batched integration is chosen automatically unless a test forces it.
 ENV.pop("GPUMD_REPLICA_BATCH", None)
+
+
+def write_pbte_model(directory, charge):
+    example = "qnep_train" if charge else "nep_train"
+    text = (ROOT / f"examples/{example}/nep.txt").read_text()
+    (directory / "nep.txt").write_text(text.replace("cutoff 8 4 73 8", "cutoff 8 4 80 10", 1))
 
 
 def metadata(directory, mode):
@@ -89,8 +97,7 @@ class ReplicaRegression(unittest.TestCase):
             shutil.copyfile(
                 ROOT / "examples/gpumd_static_qnep/model.xyz", directory / "model.xyz"
             )
-            potential = "qnep_train" if charge else "nep_train"
-            shutil.copyfile(ROOT / f"examples/{potential}/nep.txt", directory / "nep.txt")
+            write_pbte_model(directory, charge)
         return directory
 
     def prepare_large(self, name, charge=False, repeat=2):
@@ -117,8 +124,7 @@ class ReplicaRegression(unittest.TestCase):
             output.write(f'pbc="T T T" Lattice="{header}" Properties=species:S:1:pos:R:3\n')
             for symbol, position in atoms:
                 output.write(f"{symbol} {position[0]!r} {position[1]!r} {position[2]!r}\n")
-        potential = "qnep_train" if charge else "nep_train"
-        shutil.copyfile(ROOT / f"examples/{potential}/nep.txt", directory / "nep.txt")
+        write_pbte_model(directory, charge)
         return directory
 
     def copy_restart(self, source, name, mode):
@@ -178,14 +184,17 @@ class ReplicaRegression(unittest.TestCase):
         return state
 
     def run_md(self, directory, mode, steps, options, kspace="", resume=False,
-               coupling=100, expected_error=None, batch=None, dump="", binary=BINARY, dump_interval=1):
+               coupling=100, expected_error=None, batch=None, dump="", binary=BINARY, dump_interval=1,
+               potential="nep.txt", time_step=1, extra="", output_threads=None):
         final_temperature = 400 if mode == "remd" else 300
         restart = f" resume {mode}" if resume else ""
         commands = (
-            "potential nep.txt\ntime_step 1\n"
+            f"potential {potential}\ntime_step {time_step}\n"
             f"ensemble nvt_bdp 300 {final_temperature} {coupling}\n"
             f"multi_replica {mode} {options}{restart}\n"
         )
+        if extra:
+            commands += extra + "\n"
         if kspace:
             commands += f"kspace {kspace}\n"
         if dump:
@@ -194,6 +203,8 @@ class ReplicaRegression(unittest.TestCase):
         env = dict(ENV)
         if batch is not None:
             env["GPUMD_REPLICA_BATCH"] = str(batch)
+        if output_threads is not None:
+            env["GPUMD_OUTPUT_THREADS"] = str(output_threads)
         result = subprocess.run(
             [str(binary)], cwd=directory, text=True, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, timeout=120, env=env,
@@ -326,10 +337,10 @@ class ReplicaRegression(unittest.TestCase):
     def test_batched_matches_per_slot_prd(self):
         self.check_batched_matches_per_slot("prd")
 
-    def prepare_dimer(self, name, length):
+    def prepare_dimer(self, name, length, height=24, pbc_z="T"):
         directory = self.prepare(name, free=True)
         (directory / "model.xyz").write_text(
-            f'4\npbc="T T T" Lattice="{length} 0 0 0 24 0 0 0 24" '
+            f'4\npbc="T T {pbc_z}" Lattice="{length} 0 0 0 24 0 0 0 {height}" '
             'Properties=species:S:1:pos:R:3\n'
             'C 1 2 2\nC 2.5 3 2.5\nC 1 9 2\nC 1 2 9\n')
         model = directory / "nep.txt"
@@ -380,24 +391,33 @@ class ReplicaRegression(unittest.TestCase):
                 self.assert_files_identical(reference, resumed, names)
 
     def test_nep_smooth_cutoff_dimer(self):
-        for length, batch in ((6, 0), (24, 1)):
-            with self.subTest(length=length):
-                directory = self.prepare_dimer(f"dimer_{length}", length)
+        cases = [(6, 24, "T", 0), (5, 64, "T", None), (5, 64, "F", 1),
+                 (10, 24, "T", None), (24, 24, "T", 1)]
+        for length, height, pbc_z, batch in cases:
+            with self.subTest(length=length, pbc_z=pbc_z, batch=batch):
+                directory = self.prepare_dimer(f"dimer_{length}_{pbc_z}", length, height, pbc_z)
                 result = self.run_md(directory, "remd", 1, "replicas 3 exchange 10 temp 300 400",
                                      batch=batch, dump="force potential virial")
-                if batch:
-                    self.assertIn("batched integration: on", result.stdout)
+                self.assertIn("batched integration: " + ("on" if length > 10 else "off"), result.stdout)
                 for replica in range(3):
                     lines = (directory / f"trajectory_replica_{replica}.xyz").read_text().splitlines()
                     rows = [list(map(float, line.split()[1:])) for line in lines[2:]]
                     self.assertEqual(len(rows), 4)
                     dr = [rows[1][d] - rows[0][d] for d in range(3)]
-                    r = math.sqrt(sum(x * x for x in dr))
-                    x = r / 4
-                    activation = math.tanh(1 - x**3 * (10 - 15 * x + 6 * x**2))
-                    slope = -(1 - activation**2) * 30 * x**2 * (1 - x)**2 / 4
-                    force = [2 * slope * d / r for d in dr]
-                    virial = [-0.5 * d * f for d in dr for f in force]
+                    images = [dr]
+                    if length == 5:
+                        images.append([dr[0] - length, dr[1], dr[2]])
+                    radii = [math.sqrt(sum(d * d for d in image)) / 4 for image in images]
+                    activation = math.tanh(sum(1 - x**3 * (10 - 15 * x + 6 * x**2) for x in radii))
+                    force = [0.0] * 3
+                    virial = [0.0] * 9
+                    for image, x in zip(images, radii):
+                        slope = -(1 - activation**2) * 30 * x**2 * (1 - x)**2 / 4
+                        for i, d in enumerate(image):
+                            f = 2 * slope * d / (4 * x)
+                            force[i] += f
+                            for j in range(3):
+                                virial[3 * j + i] -= 0.5 * image[j] * f
                     for atom, row in enumerate(rows):
                         expected = [0.0] * 3 + [0.125] + [0.0] * 9
                         if atom < 2:
@@ -408,7 +428,12 @@ class ReplicaRegression(unittest.TestCase):
                             self.assertAlmostEqual(actual, value, delta=3e-6)
 
     def test_batched_replica_isolation(self):
-        start = self.prepare_large("isolation")
+        self.check_batch_isolation(self.prepare_large("isolation"))
+
+    def test_sw_batch_isolation(self):
+        self.check_batch_isolation(self.prepare_sw("isolation"))
+
+    def check_batch_isolation(self, start):
         options = "replicas 3 exchange 10 temp 300 400"
         self.run_md(start, "remd", 1, options, batch=0)
         reference = self.copy_restart(start, "reference", "remd")
@@ -465,6 +490,61 @@ class ReplicaRegression(unittest.TestCase):
                 self.assertLess(fx * speed, -0.01)
                 self.assertAlmostEqual(fx, -float(rows[3][4]), delta=3e-6)
 
+    def test_batch_neighbor_overflow(self):
+        options = "replicas 2 exchange 20 temp 300 400"
+        for kind, limits in (("radial", "1 3"), ("angular", "3 1")):
+            start = self.prepare(kind, free=True)
+            model = start / "nep.txt"
+            model.write_text(model.read_text().replace("cutoff 4 4 10 10", f"cutoff 4 4 {limits}"))
+            (start / "model.xyz").write_text(
+                '4\nLattice="24 0 0 0 24 0 0 0 24" pbc="T T T" Properties=species:S:1:pos:R:3\n'
+                'C 2 2 2\nC 3.5 2 2\nC 2 7.5 2\nC 14 14 14\n')
+            self.run_md(start, "remd", 1, options, coupling=1e20, batch=0)
+            path = start / "remd_replica_1_restart.xyz"
+            lines = path.read_text().splitlines()
+            mass = lines[2].split()[4]
+            lines[2:] = [f"C 2 2 2 {mass} 0 0 0", f"C 3.5 2 2 {mass} 0 0 0",
+                         f"C 2 7.5 2 {mass} 0 -0.65 0", f"C 14 14 14 {mass} 0 0 0"]
+            path.write_text("\n".join(lines) + "\n")
+            for batch in (0, 1):
+                with self.subTest(kind=kind, batch=batch):
+                    run = self.copy_restart(start, f"{kind}_{batch}", "remd")
+                    result = self.run_md(run, "remd", 200, options, resume=True, coupling=1e20,
+                                         batch=batch, expected_error=f"NEP {kind} neighbor count")
+                    self.assertIn("batched integration: " + ("on" if batch else "off"), result.stdout)
+                    self.assertIn("is 2, exceeding the model limit of 1", result.stdout)
+                    self.assert_files_identical(start, run, self.restart_files(start, "remd"))
+
+    def test_sw_batch_policy(self):
+        options = "replicas 2 exchange 1 temp 300 400"
+        for repeat in (1, 2):
+            with self.subTest(repeat=repeat):
+                start = self.prepare_sw(f"sw_{repeat}")
+                if repeat == 2:
+                    path = start / "model.xyz"
+                    rows = path.read_text().splitlines()
+                    length = float(rows[1].split('"')[1].split()[0])
+                    rows[0] = str(2 * int(rows[0]))
+                    rows[1] = rows[1].replace(str(length), str(2 * length), 1)
+                    for row in rows[2:]:
+                        atom = row.split()
+                        atom[1] = str(float(atom[1]) + length)
+                        rows.append(" ".join(atom))
+                    path.write_text("\n".join(rows) + "\n")
+                self.run_md(start, "remd", 1, options, batch=0)
+                runs = []
+                for batch in (None, 0, 1):
+                    run = self.copy_restart(start, f"sw_{repeat}_{batch}", "remd")
+                    result = self.run_md(run, "remd", 3, options, resume=True, batch=batch)
+                    enabled = batch != 0
+                    self.assertIn("batched integration: " + ("on" if enabled else "off"), result.stdout)
+                    self.assert_restart_state(run, "remd", 4)
+                    runs.append(run)
+                for run in runs[1:]:
+                    for i in range(2):
+                        name = f"remd_replica_{i}_restart.xyz"
+                        self.assert_restart_xyz_close(runs[0] / name, run / name, 1e-8)
+
     def test_batch_choice(self):
         # On when one GPU holds at least two replicas and either at most 5000 atoms per
         # replica or at most 30000 atoms in total.
@@ -485,6 +565,32 @@ class ReplicaRegression(unittest.TestCase):
         directory = self.prepare_large("batch_keyword")
         self.run_md(directory, "remd", 10, "replicas 4 exchange 10 temp 300 400 batch 1",
                     expected_error="Unknown multi_replica option.")
+
+    def test_remd_output_threads(self):
+        start = self.prepare_large("start", repeat=3)
+        options = "replicas 2 exchange 10 temp 300 400"
+        self.run_md(start, "remd", 1, options)
+        runs = []
+        for threads in (1, 4):
+            run = self.copy_restart(start, f"threads_{threads}", "remd")
+            self.run_md(run, "remd", 1, options, resume=True, output_threads=threads,
+                        dump="mass velocity force potential virial")
+            runs.append(run)
+        trajectories = [f"trajectory_replica_{i}.xyz" for i in range(2)]
+        self.assert_files_identical(*runs, trajectories + self.restart_files(runs[0], "remd"))
+        self.assert_restart_state(runs[0], "remd", 2)
+        for i, name in enumerate(trajectories):
+            frame = data_rows(runs[0] / name)
+            restart = data_rows(runs[0] / f"remd_replica_{i}_restart.xyz")
+            self.assertEqual(frame[0], ["6750"])
+            self.assertEqual(len(frame), 6752)
+            self.assertIn("step=2", frame[1])
+            self.assertIn(f"replica={i}", frame[1])
+            for atom, saved in zip(frame[2:], restart[2:]):
+                self.assertEqual(len(atom), 21)
+                self.assertEqual(atom[0], saved[0])
+                for value, expected in zip(atom[1:8], saved[1:]):
+                    self.assertTrue(math.isclose(float(value), float(expected), rel_tol=2e-15))
 
     def test_remd_resume_preserves_schedule(self):
         # A checkpoint between exchanges must retain the mapping and global schedule.
@@ -618,7 +724,6 @@ class ReplicaRegression(unittest.TestCase):
         source = ROOT / "tests/regression/gpumd/fixtures/potentials/t10_qnep3.txt"
         model = source.read_text()
         self.assertIn("model qnep3\n", model)
-        properties = "species:S:1:pos:R:3:forces:R:3:energy_atom:R:1:virial:R:9"
         for mode, length, solver in (("qnep1", 10, "ewald"), ("qnep2", 10, "pppm 0.6"),
                                      ("qnep3", 18, "pppm 0.6")):
             with self.subTest(mode=mode, length=length, solver=solver):
@@ -633,40 +738,263 @@ class ReplicaRegression(unittest.TestCase):
                 self.run_md(directory, "remd", 1, "replicas 2 exchange 10 temp 300 400",
                             kspace=solver, dump="force potential virial")
                 tolerance = 5e-6 if solver == "ewald" else 3e-5
-                for replica in range(2):
-                    frame = data_rows(directory / f"trajectory_replica_{replica}.xyz")
-                    self.assertEqual(len(frame), 8)
-                    self.assertIn(f"Properties={properties}", frame[1])
-                    plain = directory / f"plain_{replica}"
-                    plain.mkdir()
-                    shutil.copyfile(directory / "nep.txt", plain / "nep.txt")
-                    (plain / "model.xyz").write_text(
-                        header + "".join(" ".join(row[:4]) + "\n" for row in frame[2:]))
-                    (plain / "run.in").write_text(
-                        f"potential nep.txt\nkspace {solver}\nvelocity 300\nensemble nve\n"
-                        "time_step 0\ndump_xyz 1 ref.xyz precision double force potential virial\n"
-                        "run 1\n")
-                    run = subprocess.run(
-                        [str(BINARY)], cwd=plain, env=ENV, text=True,
-                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
-                    (plain / "run.log").write_text(run.stdout)
-                    self.assertEqual(run.returncode, 0, run.stdout)
-                    reference = data_rows(plain / "ref.xyz")
-                    self.assertEqual(len(reference), len(frame))
-                    self.assertIn(f"Properties={properties}", reference[1])
-                    for atom, (a, b) in enumerate(zip(frame[2:], reference[2:])):
-                        self.assertEqual(a[0], b[0])
-                        self.assertEqual(len(a), 17)
-                        self.assertEqual(len(b), 17)
-                        for column, (x, y) in enumerate(zip(a[1:], b[1:]), 1):
-                            tol = 1e-12 if column < 4 else tolerance
-                            self.assertTrue(
-                                math.isfinite(float(x)) and
-                                math.isclose(float(x), float(y), abs_tol=tol, rel_tol=tol),
-                                f"{replica=} {atom=} {column=}: {x} vs {y}")
-                    for start, end in ((4, 7), (7, 8), (8, 17)):
-                        self.assertGreater(
-                            sum(abs(float(x)) for row in reference[2:] for x in row[start:end]), 1e-5)
+                self.check_force_energy_virial(directory, tolerance)
+
+    def check_force_energy_virial(self, directory, tolerance, batched=(), auxiliary=()):
+        commands = [line for line in (directory / "run.in").read_text().splitlines()
+                    if line.startswith(("potential ", "kspace ", "dftd3 "))]
+        files = commands[0].split()[1:]
+        properties = "species:S:1:pos:R:3:forces:R:3:energy_atom:R:1:virial:R:9"
+        model = (directory / "model.xyz").read_text().splitlines()
+        for replica in range(2):
+            name = f"trajectory_replica_{replica}.xyz"
+            frame = data_rows(directory / name)
+            self.assertEqual(len(frame), int(model[0]) + 2)
+            self.assertIn(f"Properties={properties}", frame[1])
+            plain = directory / f"plain_{replica}"
+            plain.mkdir()
+            for filename in [*files, *auxiliary]:
+                shutil.copyfile(directory / filename, plain / filename)
+            rows = [" ".join(row[:4] + original.split()[4:])
+                    for row, original in zip(frame[2:], model[2:])]
+            (plain / "model.xyz").write_text("\n".join(model[:2] + rows) + "\n")
+            (plain / "run.in").write_text(
+                "\n".join(commands) + "\nvelocity 300\nensemble nve\n"
+                "time_step 0\ndump_xyz 1 ref.xyz precision double force potential virial\n"
+                "run 1\n")
+            run = subprocess.run(
+                [str(BINARY)], cwd=plain, env=ENV, text=True,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+            (plain / "run.log").write_text(run.stdout)
+            self.assertEqual(run.returncode, 0, run.stdout)
+            reference = data_rows(plain / "ref.xyz")
+            frames = [frame] + [data_rows(run / name) for run in batched]
+            for actual in frames:
+                self.assertEqual(len(actual), len(reference))
+                self.assertIn(f"Properties={properties}", actual[1])
+                self.assertIn(f"Properties={properties}", reference[1])
+                for atom, (a, b) in enumerate(zip(actual[2:], reference[2:])):
+                    self.assertEqual(a[0], b[0])
+                    self.assertEqual(len(a), 17)
+                    self.assertEqual(len(b), 17)
+                    for column, (x, y) in enumerate(zip(a[1:], b[1:]), 1):
+                        tol = 1e-12 if column < 4 else tolerance
+                        self.assertTrue(
+                            math.isfinite(float(x)) and
+                            math.isclose(float(x), float(y), abs_tol=tol, rel_tol=tol),
+                            f"{replica=} {atom=} {column=}: {x} vs {y}")
+            for start, end in ((4, 7), (7, 8), (8, 17)):
+                self.assertGreater(
+                    sum(abs(float(x)) for row in reference[2:] for x in row[start:end]), 1e-5)
+
+    def prepare_model(self, name, system, potential):
+        directory = self.root / name
+        directory.mkdir()
+        shutil.copyfile(REGRESSION / f"systems/{system}.xyz", directory / "model.xyz")
+        shutil.copyfile(potential, directory / "nep.txt")
+        return directory
+
+    def prepare_sw(self, name):
+        return self.prepare_model(name, "t10_diamond_si", ROOT / "potentials/sw/Si_Stillinger_1985.txt")
+
+    def test_local_force_energy_virial(self):
+        options = "replicas 2 exchange 2 temp 300 400"
+        cases = [
+            ("nep", "t10_diamond_si", ROOT / "potentials/nep/Si_2022_NEP4_3body.txt"),
+            ("sw", "t10_diamond_si", ROOT / "potentials/sw/Si_Stillinger_1985.txt"),
+            ("tersoff_1988", "t10_tersoff_1988_c", REGRESSION / "potentials/t10_tersoff1988.txt"),
+            ("tersoff_1989", "t10_diamond_si", ROOT / "potentials/tersoff/Si_Tersoff_1989.txt"),
+            ("eam_zhou", "t10_eam_dai_cu", ROOT / "potentials/eam/Cu_Zhou_2004.txt"),
+            ("eam_dai", "t10_eam_dai_cu", ROOT / "potentials/eam/Cu_Dai_2006.txt"),
+            ("alloy", "t10_eam_alloy_cuni", ROOT / "potentials/eam/CuNi.eam.alloy"),
+            ("adp", "t10_adp_ta", ROOT / "potentials/adp/Ta.adp.txt"),
+            ("lj", "t10_lj_modal", REGRESSION / "potentials/neighbor_alias_lj.txt"),
+        ]
+        for name, system, potential in cases:
+            with self.subTest(model=name):
+                start = self.prepare_model(name, system, potential)
+                self.run_md(start, "remd", 1, options, batch=0)
+                runs = []
+                for batch in (0, None, 1):
+                    run = self.copy_restart(start, f"{name}_{batch}", "remd")
+                    result = self.run_md(run, "remd", 1, options, resume=True, batch=batch,
+                                         dump="force potential virial")
+                    enabled = batch != 0
+                    self.assertIn("batched integration: " + ("on" if enabled else "off"), result.stdout)
+                    if enabled:
+                        self.assertIn("Batched integration:", result.stdout)
+                    self.assert_restart_state(run, "remd", 2)
+                    runs.append(run)
+                self.check_force_energy_virial(runs[0], 5e-6, batched=runs[1:])
+
+    def test_nep_neighbor_limits(self):
+        for charge in (False, True):
+            for length in (12, 24):
+                for kind, limits in (("radial", "2 3"), ("angular", "3 2")):
+                    with self.subTest(charge=charge, length=length, kind=kind):
+                        directory = self.root / f"{charge}_{length}_{kind}"
+                        directory.mkdir()
+                        example = "qnep_train" if charge else "nep_train"
+                        model = (ROOT / f"examples/{example}/nep.txt").read_text()
+                        self.assertIn("cutoff 8 4 73 8", model)
+                        (directory / "nep.txt").write_text(
+                            model.replace("cutoff 8 4 73 8", f"cutoff 8 4 {limits}", 1))
+                        (directory / "model.xyz").write_text(
+                            f'4\nLattice="{length} 0 0 0 {length} 0 0 0 {length}" '
+                            'pbc="T T T" Properties=species:S:1:pos:R:3\n'
+                            'Te 2 2 2\nPb 3.5 2 2\nTe 2 3.5 2\nPb 2 2 3.5\n')
+                        message = f"NEP {kind} neighbor count"
+                        (directory / "run.in").write_text(
+                            "potential nep.txt\nvelocity 300\ntime_step 0.5\nensemble nve\nrun 1\n")
+                        run = subprocess.run([str(BINARY)], cwd=directory, env=ENV, text=True,
+                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+                        self.assertEqual(run.returncode, 1, run.stdout)
+                        self.assertIn(message, run.stdout)
+                        self.assertIn("is 3, exceeding the model limit of 2", run.stdout)
+                        result = self.run_md(directory, "remd", 1, "replicas 2 exchange 10 temp 300 400",
+                                             expected_error=message)
+                        self.assertIn("is 3, exceeding the model limit of 2", result.stdout)
+
+    def test_sw_prd_resume(self):
+        directory = self.prepare_sw("sw")
+        options = self.prd_options(interval=2, distance=1.0)
+        self.run_md(directory, "prd", 2, options, batch=0)
+        result = self.run_md(directory, "prd", 2, options, resume=True, batch=1)
+        self.assertIn("Batched integration:", result.stdout)
+        self.assert_restart_state(directory, "prd", 4)
+
+    def test_reject_multiple_potentials(self):
+        directory = self.prepare_sw("two")
+        self.run_md(directory, "remd", 1, "replicas 2 exchange 10 temp 300 400",
+                    extra="potential nep.txt", expected_error="one potential command")
+
+    def test_dftd3_restart(self):
+        directory = self.prepare_model(
+            "d3", "t10_diamond_si", ROOT / "potentials/nep/Si_2022_NEP4_3body.txt")
+        options = "replicas 2 exchange 10 temp 300 400"
+        result = self.run_md(directory, "remd", 1, options, extra="dftd3 pbe 6.4 3.7 bj",
+                             batch=1, dump="force potential virial")
+        self.assertIn("batched integration: off", result.stdout)
+        self.check_force_energy_virial(directory, 5e-6)
+        self.run_md(directory, "remd", 1, options, extra="dftd3 pbe 6.1 3.7 bj", resume=True,
+                    expected_error="potential file does not match")
+
+    def test_vdw_force_energy_virial(self):
+        for model, solver in (("t10_nep_vdw", "ewald"), ("t10_qnep3_vdw", "pppm")):
+            with self.subTest(model=model):
+                directory = self.prepare_model(
+                    model, "t10_long_range_ttt", REGRESSION / f"potentials/{model}.txt")
+                self.run_md(directory, "remd", 1, "replicas 2 exchange 10 temp 300 400",
+                            kspace=solver, dump="force potential virial")
+                self.check_force_energy_virial(directory, 3e-5)
+
+    def test_molecular_topology_restart(self):
+        directory = self.root / "chain"
+        directory.mkdir()
+        for name in ("chain.ff", "chain.top", "chain.xyz"):
+            shutil.copyfile(REGRESSION / "molecular" / name, directory / name)
+        (directory / "chain.xyz").rename(directory / "model.xyz")
+        potential = "chain.ff chain.top"
+        options = "replicas 2 exchange 10 temp 300 400"
+        self.run_md(directory, "remd", 1, options, potential=potential, dump="force potential virial")
+        self.check_force_energy_virial(directory, 5e-6)
+        self.run_md(directory, "remd", 1, options, potential=potential, resume=True)
+        self.assert_restart_state(directory, "remd", 2)
+        topology = directory / "chain.top"
+        topology.write_text(topology.read_text().replace("0.5 0.5", "0.4 0.5"))
+        self.run_md(directory, "remd", 1, options, potential=potential, resume=True,
+                    expected_error="potential file does not match")
+
+    def test_meam_parameter_restart(self):
+        source = ROOT / "potentials/meam/Ge"
+        directory = self.prepare_model("meam", "t10_meam_ge", source / "meam.txt")
+        files = ("library.meam", "Ge.meam")
+        for filename in files:
+            shutil.copyfile(source / filename, directory / filename)
+        options = "replicas 2 exchange 10 temp 300 400"
+        self.run_md(directory, "remd", 1, options, dump="force potential virial")
+        self.check_force_energy_virial(directory, 1e-5, auxiliary=files)
+        self.run_md(directory, "remd", 1, options, resume=True)
+        for filename in files:
+            with self.subTest(filename=filename):
+                path = directory / filename
+                path.write_text(path.read_text().replace("1.880", "1.890", 1)
+                                if filename == "Ge.meam" else path.read_text() + "\n")
+                self.run_md(directory, "remd", 1, options, resume=True,
+                            expected_error="potential file does not match")
+                shutil.copyfile(source / filename, path)
+
+    def test_ilp_groups(self):
+        directory = self.root / "ilp"
+        directory.mkdir()
+        source = ROOT / "potentials/hybrid_sw_ilp"
+        shutil.copyfile(source / "sw_ilp_mos2_ILP_oywg_2018.txt", directory / "ilp.txt")
+        shutil.copyfile(source / "sw_ilp_mos2_SW_jjw_2018.txt", directory / "sw.txt")
+        (directory / "model.xyz").write_text(
+            '4\nLattice="40 0 0 0 40 0 0 0 40" pbc="T T T" '
+            'Properties=species:S:1:pos:R:3:group:I:2\n'
+            'Mo 5 5 10 0 0\nS 7.5 5 10 0 1\nMo 5 24 10 0 0\nS 5 24 15 1 2\n')
+        potential = "ilp.txt sw.txt"
+        self.run_md(directory, "remd", 1, "replicas 2 exchange 10 temp 300 400",
+                    potential=potential, dump="force potential virial")
+        self.check_force_energy_virial(directory, 5e-6)
+
+    def test_fcp_unwrapped_positions(self):
+        directory = self.root / "fcp"
+        directory.mkdir()
+        (directory / "model.xyz").write_text(
+            '3\nLattice="20 0 0 0 16 0 0 0 16" pbc="T T T" Properties=species:S:1:pos:R:3\n'
+            'Si 1.3 6.04 5.94\nSi -0.29 6.06 5.98\nSi 18.47 5.96 6.07\n')
+        (directory / "fcp.txt").write_text("fcp 1 Si\n2 2\n.\n")
+        (directory / "r0.in").write_text("1.375 6 6\n-0.125 6 6\n18.375 6 6\n")
+        (directory / "clusters_order2.in").write_text(
+            "5\n0 2 0\n2 0 0\n1 0 0\n0 1 0\n1 1 0\n")
+        (directory / "fcs_order2.in").write_text("1\n" + "".join(
+            f"{a} {b} {4 + a if a == b else 0}\n" for a in range(3) for b in range(3)))
+        options = "replicas 2 exchange 10 temp 300 400"
+        self.run_md(directory, "remd", 1, options, potential="fcp.txt", dump="force potential virial")
+        for replica in range(2):
+            rows = data_rows(directory / f"trajectory_replica_{replica}.xyz")
+            self.assertLess(float(rows[3][1]), 0)
+        files = ("r0.in", "clusters_order2.in", "fcs_order2.in")
+        self.check_force_energy_virial(directory, 5e-6, auxiliary=files)
+        (directory / "r0.in").write_text("1.38 6 6\n-0.125 6 6\n18.375 6 6\n")
+        self.run_md(directory, "remd", 1, options, potential="fcp.txt", resume=True,
+                    expected_error="potential file does not match")
+
+    def test_reaxff_charge(self):
+        directory = self.root / "reaxff"
+        directory.mkdir()
+        (directory / "model.xyz").write_text(
+            '7\nLattice="30 0 0 0 16 0 0 0 16" pbc="T T T" '
+            'Properties=species:S:1:pos:R:3:charge:R:1\n'
+            'O 10 6 6 -0.25\nO 11.48 6 6 -0.25\nH 9.12 6.84 6 0.25\n'
+            'H 12.86 6.15 6.66 0.25\nO 7.45 7.8 6.1 -0.5\n'
+            'H 6.8 7.2 6.7 0.25\nH 7.4 8.86 6.2 0.25\n')
+        (directory / "potential.txt").write_text(
+            "reaxff 2 O H\nffield ffield.reax\nprecision double\nqeq 1\nqeq_tol 1e-10\n"
+            "tabulate 0\nbond_cut 2\nnonb_cut 5\nhbond_cut 4\n")
+        values = [2, 3, 1, 2, 3, 0, 1, 1, 1, 1, 0, 0, 5, 0, 2, 3, 2, 1, 0, 2,
+                  1, 1, 0, 3, 2, 1, 0, 2, 6, .1, 2, 1, 1, .2, 0, 1, 0, 0, 2]
+        lines = ["Synthetic peroxide", str(len(values)), *map(str, values), "2", "", "", "",
+                 "O .9 2 16 1.5 .08 1 .8 6", "5 2 2 2 0 8 16 2", "0 1 0 1 2 1 0 0", "-1 2 0 2 1 0 0 0",
+                 "H .7 1 1 1.2 .04 1 0 1", "5 2 1 2 0 4 14 1", "0 1 0 1 2 1 0 0", "-1 2 0 1 1 0 0 0",
+                 "3", ""]
+        for pair in ("1 1", "1 2", "2 2"):
+            lines.extend([f"{pair} 40 5 0 -.3 0 1 0 .1", "2 -.2 4 0 -.018 6 1 0"])
+        lines.extend(["0", "2", "2 1 1 70 12 1 .2 1 .1 2", "2 1 2 68 8 1 .2 1 .1 2",
+                      "1", "2 1 1 2 3 2 1 -.3 1", "1", "1 2 1 1.9 -4 3 2"])
+        field = directory / "ffield.reax"
+        field.write_text("\n".join(lines) + "\n")
+        options = "replicas 2 exchange 2 temp 300 400"
+        self.run_md(directory, "remd", 5, options, time_step=0.1, potential="potential.txt",
+                    dump="force potential virial", dump_interval=5)
+        self.check_force_energy_virial(directory, 5e-6, auxiliary=(field.name,))
+        self.run_md(directory, "remd", 1, options, time_step=0.1, potential="potential.txt", resume=True)
+        self.assert_restart_state(directory, "remd", 6)
+        field.write_text(field.read_text().replace("1.9 -4", "1.9 -3"))
+        self.run_md(directory, "remd", 1, options, time_step=0.1, potential="potential.txt", resume=True,
+                    expected_error="potential file does not match")
 
     def test_species_subset_matches_plain_gpumd(self):
         # For a model.xyz with only some species of a multi-element NEP, gpumd evaluates a

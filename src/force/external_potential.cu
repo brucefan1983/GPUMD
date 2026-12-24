@@ -21,31 +21,39 @@
 #endif
 #include "single_potential.cuh"
 #include "utilities/error.cuh"
-#include <cstring>
 
-std::unique_ptr<Potential> create_external_potential(
-  const char* potential_name, const std::vector<std::string>& tokens, int number_of_atoms)
-{
 #ifdef USE_DEEPMD
-  if (strcmp(potential_name, "dp") == 0) {
-    if (tokens.size() != 3) {
-      PRINT_INPUT_ERROR("The potential command should contain two parameters, the setting file and "
-                        "the DP potential file.\n");
-    }
-    return std::make_unique<DP>(tokens[2].c_str(), number_of_atoms);
+static std::unique_ptr<Potential> create_dp(const std::vector<std::string>& tokens, int n)
+{
+  if (tokens.size() != 3) {
+    PRINT_INPUT_ERROR("The potential command should contain two parameters, the setting file and "
+                      "the DP potential file.\n");
   }
+  return std::make_unique<DP>(tokens[2].c_str(), n);
+}
+#endif
+
+#ifdef USE_NNAP
+static std::unique_ptr<Potential> create_nnap(const std::vector<std::string>& tokens, int n)
+{
+  if (tokens.size() != 3) {
+    PRINT_INPUT_ERROR("The potential command should contain two parameters, the setting file and "
+                      "the NNAP potential file.\n");
+  }
+  return std::make_unique<NNAP>(tokens[1].c_str(), tokens[2].c_str(), n);
+}
+#endif
+
+Potential_Model external_potential(const std::string& name)
+{
+  using Model = Potential_Model;
+#ifdef USE_DEEPMD
+  if (name == "dp")
+    return {name, false, Model::External, Model::Single, Model::Disabled, true, create_dp};
 #endif
 #ifdef USE_NNAP
-  if (strcmp(potential_name, "nnap") == 0 || strcmp(potential_name, "nnap_zbl") == 0) {
-    if (tokens.size() != 3) {
-      PRINT_INPUT_ERROR("The potential command should contain two parameters, the setting file and "
-                        "the NNAP potential file.\n");
-    }
-    return std::make_unique<NNAP>(tokens[1].c_str(), tokens[2].c_str(), number_of_atoms);
-  }
+  if (name == "nnap" || name == "nnap_zbl")
+    return {name, false, Model::External, Model::Single, Model::Disabled, true, create_nnap};
 #endif
-  (void)potential_name;
-  (void)tokens;
-  (void)number_of_atoms;
-  PRINT_INPUT_ERROR("illegal potential model.\n");
+  return {name, false, Model::Unknown};
 }

@@ -59,6 +59,8 @@ public:
     Box& box,
     Force& force);
 
+  void finish_output() { sample_.finish_output(); }
+
   void post_run(
     const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box);
 

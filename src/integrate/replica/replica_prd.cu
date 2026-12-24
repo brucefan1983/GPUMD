@@ -21,6 +21,7 @@ Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "measure/dump/xyz_output.cuh"
 #include "minimize/minimizer_fire_replica.cuh"
 #include "model/read_xyz.cuh"
 #include "replica.cuh"
@@ -267,7 +268,6 @@ public:
 
 private:
   PRD_Config config_;
-  const std::vector<std::vector<std::string>>& potential_commands_;
   const std::vector<std::string>& ensemble_command_;
   std::string kspace_method_;
   Atom& source_atom_;
@@ -286,6 +286,7 @@ private:
   int correlation_winner_ = -1;
   int correlation_quiet_steps_ = 0;
   FILE* event_file_ = nullptr;
+  XYZ_Output trajectory_;
   FILE* trajectory_file_ = nullptr;
   bool trajectory_had_content_ = false;
   Replica_Runtime runtime_;
@@ -332,15 +333,14 @@ PRD_Driver::PRD_Driver(
   Atom& source_atom,
   Box& source_box,
   std::vector<Group>& source_group)
-  : potential_commands_(input.potential_commands),
-    ensemble_command_(input.ensemble_command),
+  : ensemble_command_(input.ensemble_command),
     kspace_method_(input.kspace_method),
     source_atom_(source_atom),
     source_box_(source_box),
     time_step_(input.time_step),
     number_of_steps_(input.number_of_steps),
-    runtime_(
-      input.model_commands, run_input, source_atom, source_box, source_group, input.time_step)
+    potential_hash_(input.potential_hash),
+    runtime_(input, run_input, source_atom, source_box, source_group)
 {
   config_.parse(input.multi_replica_command, input.dump_xyz_command);
 }
@@ -381,7 +381,6 @@ void PRD_Driver::validate_input()
     config_.event_distance >= 0.5 * minimum_periodic_thickness)
     PRINT_INPUT_ERROR("PRD event distance should be less than half the shortest "
                       "periodic box thickness.");
-  potential_hash_ = validate_potential(potential_commands_, source_box_, "PRD", kspace_method_);
   double final_temperature = 0.0;
   parse_nvt_bdp(ensemble_command_, "PRD", temperature_, final_temperature, temperature_coupling_);
   if (!values_match(temperature_, final_temperature))
@@ -513,7 +512,7 @@ void PRD_Driver::close_output()
     event_file_ = nullptr;
   }
   if (trajectory_file_) {
-    fclose(trajectory_file_);
+    close_xyz(trajectory_file_);
     trajectory_file_ = nullptr;
   }
 }
@@ -545,8 +544,9 @@ void PRD_Driver::quench_slot(const int replica_id)
   Replica_Slot& slot = *runtime_.slots()[replica_id];
   CHECK(gpuSetDevice(slot.device_id));
   PRD_Slot_Data& data = *slot_data_[replica_id];
+  slot.force.reset_state();
   data.quench_result =
-    data.minimizer.compute(runtime_.force(slot), slot.box, slot.atom, slot.stream.get(), false);
+    data.minimizer.compute(slot.force, slot.box, slot.atom, slot.stream.get(), false);
 }
 
 void PRD_Driver::quench(const std::vector<int>& replica_ids)
@@ -621,6 +621,7 @@ void PRD_Driver::broadcast_hot_position(const int replica_id)
 
   for (Replica_Slot* slot : runtime_.slots()) {
     CHECK(gpuSetDevice(slot->device_id));
+    slot->force.reset_state();
     slot->atom.position_per_atom.copy_from_host_async(hot_position_.data(), slot->stream.get());
   }
   for (Replica_Slot* slot : runtime_.slots())
@@ -809,16 +810,9 @@ void PRD_Driver::write_event_trajectory(const int replica_id, const bool correla
     replica_id < 0 ? 1 : 0);
   write_xyz_box(trajectory_file_, source_box_, 17);
   fprintf(trajectory_file_, "Properties=species:S:1:pos:R:3\n");
-  for (int atom = 0; atom < number_of_atoms; ++atom) {
-    fprintf(
-      trajectory_file_,
-      "%s %.17g %.17g %.17g\n",
-      source_atom_.get_symbol(atom).c_str(),
-      basin_position_[atom],
-      basin_position_[atom + number_of_atoms],
-      basin_position_[atom + 2 * number_of_atoms]);
-  }
-  fflush(trajectory_file_);
+  trajectory_.begin(number_of_atoms, source_atom_.type_symbols, source_atom_.cpu_type, 17);
+  trajectory_.add(basin_position_.data(), 3);
+  trajectory_.write(trajectory_file_);
 }
 
 void PRD_Driver::accept_event(const Search_Result& result, const bool correlated)
@@ -882,17 +876,12 @@ void PRD_Driver::write_restart_basin() const
     "dynamics_step=%lld clock_step=%lld\n",
     global_dynamics_step(),
     clock_);
-  for (int atom = 0; atom < number_of_atoms; ++atom) {
-    fprintf(
-      file,
-      "%s %.17g %.17g %.17g %.17g\n",
-      source_atom_.get_symbol(atom).c_str(),
-      basin_position_[atom],
-      basin_position_[atom + number_of_atoms],
-      basin_position_[atom + 2 * number_of_atoms],
-      source_atom_.cpu_mass[atom]);
-  }
-  fclose(file);
+  XYZ_Output xyz;
+  xyz.begin(number_of_atoms, source_atom_.type_symbols, source_atom_.cpu_type, 17);
+  xyz.add(basin_position_.data(), 3);
+  xyz.mass(source_atom_.cpu_mass.data());
+  xyz.write(file);
+  close_xyz(file);
 }
 
 void PRD_Driver::write_restart_metadata() const

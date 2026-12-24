@@ -29,6 +29,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "main_gpumd/velocity.cuh"
+#include "measure/dump/xyz_output.cuh"
 #include "model/read_xyz.cuh"
 #include "replica.cuh"
 #include "replica_common.cuh"
@@ -414,7 +415,6 @@ private:
   Barostat_Input barostat_input_;
   std::vector<std::string> restart_scr_states_;
   long long restart_scr_counter_ = -1;
-  const std::vector<std::vector<std::string>>& potential_commands_;
   const std::vector<std::string>& ensemble_command_;
   std::string kspace_method_;
   Atom& source_atom_;
@@ -434,6 +434,7 @@ private:
   std::vector<double> exchange_probability_sum_;
   Replica_Runtime runtime_;
   std::vector<FILE*> trajectory_files_;
+  XYZ_Output xyz_;
   std::vector<double> trajectory_force_, trajectory_potential_, trajectory_virial_;
 
   void validate_input();
@@ -492,15 +493,14 @@ REMD_Driver::REMD_Driver(
   Atom& source_atom,
   Box& source_box,
   std::vector<Group>& source_group)
-  : potential_commands_(input.potential_commands),
-    ensemble_command_(input.ensemble_command),
+  : ensemble_command_(input.ensemble_command),
     kspace_method_(input.kspace_method),
     source_atom_(source_atom),
     source_box_(source_box),
     time_step_(input.time_step),
     number_of_steps_(input.number_of_steps),
-    runtime_(
-      input.model_commands, run_input, source_atom, source_box, source_group, input.time_step)
+    potential_hash_(input.potential_hash),
+    runtime_(input, run_input, source_atom, source_box, source_group)
 {
   if (
     ensemble_command_.size() < 2 ||
@@ -549,12 +549,11 @@ void REMD_Driver::validate_input()
     PRINT_INPUT_ERROR("REMD run steps should be positive.");
   if (source_atom_.number_of_atoms <= 0)
     PRINT_INPUT_ERROR("REMD requires a non-empty model.");
-  potential_hash_ = validate_potential(potential_commands_, source_box_, "REMD", kspace_method_);
   double input_temperature_1 = 0.0;
   double input_temperature_2 = 0.0;
   if (config_.is_npt) {
-    if (source_atom_.number_of_atoms < 2 || kspace_method_ != "none")
-      PRINT_INPUT_ERROR("NPT REMD requires at least two atoms and an energy NEP model (no qNEP).");
+    if (source_atom_.number_of_atoms < 2)
+      PRINT_INPUT_ERROR("NPT REMD requires at least two atoms.");
     const auto& b = barostat_input_;
     temperature_coupling_ = b.temperature_coupling;
     if (
@@ -1013,7 +1012,7 @@ void REMD_Driver::close_trajectory_files()
 {
   for (FILE* file : trajectory_files_) {
     if (file)
-      fclose(file);
+      close_xyz(file);
   }
   trajectory_files_.clear();
 }
@@ -1071,32 +1070,19 @@ void REMD_Driver::write_trajectories(const long long step)
       quantities.force ? ":forces:R:3" : "",
       quantities.potential ? ":energy_atom:R:1" : "",
       quantities.virial ? ":virial:R:9" : "");
-    for (int i = 0; i < n; ++i) {
-      fprintf(
-        file,
-        "%s %.16g %.16g %.16g",
-        slot->atom.get_symbol(i).c_str(),
-        slot->atom.cpu_position_per_atom[i],
-        slot->atom.cpu_position_per_atom[i + n],
-        slot->atom.cpu_position_per_atom[i + 2 * n]);
-      if (quantities.mass)
-        fprintf(file, " %.16g", source_atom_.cpu_mass[i]);
-      if (velocity)
-        for (int d = 0; d < 3; ++d)
-          fprintf(
-            file, " %.16g", slot->atom.cpu_velocity_per_atom[i + d * n] / TIME_UNIT_CONVERSION);
-      if (quantities.force)
-        for (int d = 0; d < 3; ++d)
-          fprintf(file, " %.16g", trajectory_force_[i + d * n]);
-      if (quantities.potential)
-        fprintf(file, " %.16g", trajectory_potential_[i]);
-      if (quantities.virial)
-        for (int d = 0; d < 9; ++d)
-          fprintf(
-            file, " %.16g", trajectory_virial_[i + static_cast<size_t>(VIRIAL_ROW_MAJOR[d]) * n]);
-      fprintf(file, "\n");
-    }
-    fflush(file);
+    xyz_.begin(n, atom.type_symbols, atom.cpu_type, 16);
+    xyz_.add(atom.cpu_position_per_atom.data(), 3);
+    if (quantities.mass)
+      xyz_.mass(source_atom_.cpu_mass.data());
+    if (velocity)
+      xyz_.velocity(atom.cpu_velocity_per_atom.data(), true);
+    if (quantities.force)
+      xyz_.add(trajectory_force_.data(), 3);
+    if (quantities.potential)
+      xyz_.add(trajectory_potential_.data());
+    if (quantities.virial)
+      xyz_.virial(trajectory_virial_.data(), VIRIAL_ROW_MAJOR);
+    xyz_.write(file);
   }
 }
 

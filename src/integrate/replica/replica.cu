@@ -20,6 +20,7 @@ Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "force/replica/replica_force.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -29,7 +30,6 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/main_common.cuh"
-#include "utilities/nep_io/compact_nep.cuh"
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
 #include <cstdio>
@@ -42,6 +42,7 @@ replica::Replica_Input parse_run_input(const RunInput& run_input)
   replica::Replica_Input input;
   input.time_step = 1.0 / TIME_UNIT_CONVERSION;
   bool has_kspace = false;
+  bool has_dftd3 = false;
   const auto& lines = run_input.lines();
   int last_command = -1;
   for (int n = 0; n < static_cast<int>(lines.size()); ++n) {
@@ -54,7 +55,13 @@ replica::Replica_Input parse_run_input(const RunInput& run_input)
       continue;
     const std::string& keyword = command[0];
     if (keyword == "potential") {
-      input.potential_commands.push_back(command);
+      if (!input.potential.empty() || (command.size() != 2 && command.size() != 3))
+        PRINT_INPUT_ERROR("Replica dynamics requires one potential command with one or two files.");
+      input.potential = command;
+    } else if (keyword == "dftd3") {
+      if (has_dftd3)
+        PRINT_INPUT_ERROR("Only one dftd3 command is allowed.");
+      has_dftd3 = true;
     } else if (keyword == "time_step") {
       double time_step_in_fs = 0.0;
       if (
@@ -103,16 +110,39 @@ replica::Replica_Input parse_run_input(const RunInput& run_input)
     } else {
       PRINT_INPUT_ERROR(
         "A multi_replica run supports potential, time_step, multi_replica, ensemble, "
-        "kspace, dump_xyz, and run commands only.");
+        "kspace, dftd3, dump_xyz, and run commands only.");
     }
   }
   if (
     input.multi_replica_command.empty() || input.ensemble_command.empty() ||
-    input.potential_commands.empty() || input.number_of_steps <= 0)
+    input.potential.empty() || input.number_of_steps <= 0)
     PRINT_INPUT_ERROR("Replica input is missing potential, multi_replica, ensemble, or run.");
   if (input.multi_replica_command.size() < 2)
     PRINT_INPUT_ERROR("Invalid multi_replica command.");
   return input;
+}
+
+void prepare_potential(
+  replica::Replica_Input& input,
+  const RunInput& run_input,
+  const Box& box,
+  const Atom& atom,
+  const std::vector<Group>& group)
+{
+  input.model =
+    read_replica_potential(input.potential, run_input, atom, group, input.potential_hash);
+  const bool periodic = input.model.uses_reciprocal_space();
+  if (periodic && (!box.pbc_x || !box.pbc_y || !box.pbc_z))
+    PRINT_INPUT_ERROR(
+      "qNEP and vdW replica dynamics require periodic boundaries in all directions.");
+  if (!periodic)
+    input.kspace_method = "none";
+  if (
+    input.ensemble_command.size() > 1 && input.ensemble_command[1] == "npt_scr" &&
+    (input.model.type == Potential_Model::Fcp || input.model.type == Potential_Model::Reaxff ||
+     input.model.layout == Potential_Model::Topology || periodic))
+    PRINT_INPUT_ERROR(
+      "NPT REMD requires a compatible short-range potential such as an energy NEP model.");
 }
 
 } // namespace
@@ -131,12 +161,7 @@ void run_replica(const RunInput& run_input)
   Box box;
   std::vector<Group> group;
   initialize_position(run_input, has_velocity_in_xyz, box, group, atom);
-  // Reading model.xyz prepares the compact NEP files and assigns their atom types.
-  input.model_commands = input.potential_commands;
-  for (auto& command : input.model_commands) {
-    if (command.size() >= 2)
-      command[1] = get_compact_nep_filename(command[1]);
-  }
+  prepare_potential(input, run_input, box, atom, group);
   print_line_1();
   printf("Finished initializing positions and related parameters.\n");
   print_line_2();

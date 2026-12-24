@@ -70,11 +70,6 @@ public:
     int num_types;
   };
 
-  struct ExpandedBox {
-    int num_cells[3];
-    float h[18];
-  };
-
   ParaMB paramb{};
   ANN annmb{};
   ZBL zbl{};
