@@ -1090,12 +1090,12 @@ void NEP_Charge_VDW_Model::compute_forces(
 }
 
 void NEP_Charge_VDW_Model::compute_small_box(
-  const Force_Domain& domain, const NEP_Expanded_Box& ebox, Workspace& work, int capacity) const
+  const Force_Domain& domain, const NEP_Expanded_Box& ebox, Workspace& work) const
 {
   const int N = domain.num_owned;
   const int BLOCK_SIZE = 64;
   const int grid_size = (N - 1) / BLOCK_SIZE + 1;
-  work.neighbors.prepare(paramb_, domain, ebox, capacity);
+  work.neighbors.prepare(paramb_, domain, ebox);
   auto& small_box_data = work.neighbors.small;
   auto& nep_data = work.data;
   const size_t size_x12 = small_box_data.r12.size() / 6;

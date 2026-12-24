@@ -18,8 +18,8 @@ Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "force/nep/nep.cuh"
 #include "force/replica/replica_force.cuh"
-#include "force/replica/replica_nep.cuh"
 #include "integrate/svr_utilities.cuh"
 #include "integrate/thermo.cuh"
 #include "integrate/verlet.cuh"
@@ -92,27 +92,29 @@ namespace replica
 Replica_Batch::Replica_Batch(
   const int device_id,
   const int capacity,
-  NEP_Replica& nep,
+  const NEP_Model& nep,
   const Atom& source_atom,
   const Box& box)
   : device_id_(device_id),
     capacity_(capacity),
     atoms_per_replica_(source_atom.number_of_atoms),
-    box_(box),
-    nep_(nep)
+    box_(box)
 {
   if (capacity_ <= 0 || atoms_per_replica_ <= 0)
     PRINT_INPUT_ERROR("Invalid replica batch size.");
   gpu_detail::Device_Guard guard(device_id_);
+  if (capacity_ > INT_MAX / atoms_per_replica_)
+    PRINT_INPUT_ERROR("Replica batch exceeds the supported atom count.");
   const int total = capacity_ * atoms_per_replica_;
-  supported_ = !nep_.uses_small_box(box_);
+  const double cutoff = nep.paramb.rc_radial_max;
+  supported_ = cutoff > 0 && !box_.is_small_box(cutoff + NEIGHBOR_SKIN);
   if (!supported_)
     return;
 
   stream_.create(device_id_);
   chunk_done_[0].create(device_id_);
   chunk_done_[1].create(device_id_);
-  nep_.prepare_stream(stream_.get(), total);
+  model_ = std::make_unique<NEP>(nep, total);
 
   std::vector<int> type(total);
   std::vector<double> mass(total);
@@ -201,7 +203,7 @@ void Replica_Batch::advance(
 
   // The batch may hold other replicas than in the last advance, or the replicas may
   // have been changed in between (e.g. a PRD restore).
-  nep_.invalidate_neighbor_list(stream_.get());
+  model_->reset_state();
 
   ++statistics_.advances;
   statistics_.steps += steps;
@@ -227,22 +229,16 @@ void Replica_Batch::advance(
     slot->complete.record(slot->stream);
     stream_.wait(slot->complete);
   }
+  if (position_.size() != 3 * static_cast<size_t>(total))
+    position_.resize_reuse(3 * static_cast<size_t>(total));
   gather(slots, total);
   target_temperature_.copy_from_host_async(
     host_target_temperature_.data(), replicas, stream_.get());
 
-  const Force_Domain domain{
-    total,
-    total,
-    total,
-    static_cast<size_t>(total),
-    box_,
-    type_.data(),
-    position_.data(),
-    potential_.data(),
-    force_.data(),
-    virial_.data(),
-    stream_.get()};
+  const std::vector<Group> groups;
+  const Force_Input input{
+    total, box_, type_, position_, potential_, force_, virial_, groups, 0.0f, stream_.get(), N};
+  const auto domain = input.domain();
   const double volume = box_.get_volume();
   const int threads = 128;
   const int blocks = (total - 1) / threads + 1;
@@ -267,7 +263,7 @@ void Replica_Batch::advance(
       velocity_verlet_free(
         true, total, time_step, mass_, position_, velocity_, force_, stream_.get());
       prepare_replica_force(domain, position_.data());
-      nep_.compute(domain, N);
+      model_->compute(input);
       velocity_verlet_free(
         false, total, time_step, mass_, position_, velocity_, force_, stream_.get());
       Thermo::compute_batch(

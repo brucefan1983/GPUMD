@@ -23,11 +23,11 @@ Major contributors:
 #include "force/fcp/fcp.cuh"
 #include "force/ilp/ilp_nep.cuh"
 #include "force/meam/meam_parameters.cuh"
+#include "force/nep/nep.cuh"
+#include "force/nep_charge/nep_charge.cuh"
 #include "force/reaxff/reaxff.cuh"
 #include "model/atom.cuh"
 #include "replica_force.cuh"
-#include "replica_nep.cuh"
-#include "replica_nep_charge.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_io/compact_nep.cuh"
@@ -162,34 +162,32 @@ Replica_Model::Replica_Model() = default;
 Replica_Model::~Replica_Model() = default;
 
 void Replica_Model::initialize(
-  const Potential_Model& model,
-  const std::string& filename,
-  int n,
-  const RunInput& input,
-  bool verbose)
+  const Potential_Model& model, const std::string& filename, const RunInput& input, bool verbose)
 {
   if (input.contains("dftd3"))
     return;
-  if (model.name == "nep")
-    energy_nep = std::make_unique<NEP_Replica>(filename.c_str(), n, verbose);
-  if (model.name == "qnep1" || model.name == "qnep2" || model.name == "qnep3")
-    charge_nep = std::make_unique<NEP_Charge_Replica>(filename.c_str(), n, input, verbose);
+  if (model.name == "nep") {
+    energy_nep = std::make_unique<NEP_Model>(NEP_Model::read(filename.c_str()), verbose);
+  } else if (model.name == "qnep1" || model.name == "qnep2" || model.name == "qnep3") {
+    charge_nep = std::make_unique<NEP_Charge_Model>(filename.c_str(), input, verbose);
+  }
 }
 
 void Replica_Force::initialize(
-  Replica_Model& shared,
+  const Replica_Model& shared,
   const Potential_Model& model,
   const std::vector<std::string>& tokens,
   const Box& box,
   Atom& atom,
   const RunInput& input,
-  gpuStream_t stream)
+  gpuStream_t stream,
+  bool verbose)
 {
-  shared_ = &shared;
   if (shared.energy_nep)
-    shared.energy_nep->prepare_stream(stream);
+    potential_ = std::make_unique<NEP>(*shared.energy_nep, atom.number_of_atoms);
   else if (shared.charge_nep)
-    shared.charge_nep->prepare_stream(stream);
+    potential_ =
+      std::make_unique<NEP_Charge>(*shared.charge_nep, atom.number_of_atoms, stream, verbose);
   else
     potential_ = create_single_potential(model, tokens, box, atom, input);
   wrap_ = model.name != "fcp";
@@ -202,11 +200,7 @@ void Replica_Force::initialize(
     atom.virial_per_atom);
 }
 
-void Replica_Force::reset_state()
-{
-  if (potential_)
-    potential_->reset_state();
-}
+void Replica_Force::reset_state() { potential_->reset_state(); }
 
 void Replica_Force::compute(Box& box, Atom& atom, gpuStream_t stream)
 {
@@ -228,10 +222,5 @@ void Replica_Force::compute(Box& box, Atom& atom, gpuStream_t stream)
   else
     clear_force_properties(
       input.number_of_atoms, input.potential, input.force, input.virial, stream);
-  if (potential_)
-    potential_->compute(input);
-  else if (shared_->energy_nep)
-    shared_->energy_nep->compute(domain);
-  else
-    shared_->charge_nep->compute(domain);
+  potential_->compute(input);
 }

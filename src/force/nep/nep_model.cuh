@@ -107,8 +107,7 @@ struct NEP_Model {
     const Force_Domain& domain,
     const NEP_Expanded_Box& ebox,
     NEP_Workspace& data,
-    float temperature,
-    int capacity = 0) const;
+    float temperature) const;
 
 private:
   GPU_Vector<float> parameters_;

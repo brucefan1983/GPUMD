@@ -85,10 +85,7 @@ public:
   void compute_large_box(
     const Force_Domain& domain, const Candidate_List& candidates, Workspace& work) const;
   void compute_small_box(
-    const Force_Domain& domain,
-    const NEP_Expanded_Box& ebox,
-    Workspace& work,
-    int capacity = 0) const;
+    const Force_Domain& domain, const NEP_Expanded_Box& ebox, Workspace& work) const;
 
 private:
   Charge_Options options_;

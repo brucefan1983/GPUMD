@@ -676,8 +676,7 @@ void Replica_Runtime::initialize(
   for (int device_id = 0; device_id < used_devices; ++device_id) {
     std::unique_ptr<Device_Context> device(new Device_Context(device_id));
     CHECK(gpuSetDevice(device_id));
-    device->model.initialize(
-      input_.model, input_.potential[1], source_atom_.number_of_atoms, run_input_, device_id == 0);
+    device->model.initialize(input_.model, input_.potential[1], run_input_, device_id == 0);
     devices_.push_back(std::move(device));
   }
 
@@ -697,7 +696,8 @@ void Replica_Runtime::initialize(
       slot->box,
       slot->atom,
       run_input_,
-      slot->stream.get());
+      slot->stream.get(),
+      replica_id == 0);
     // Public atom allocation enqueues initialization on the default stream.
     // Complete it before computing forces on the slot's non-blocking stream.
     CHECK(gpuStreamSynchronize(nullptr));
@@ -786,6 +786,7 @@ void Replica_Runtime::initialize_batches()
       printf("    batched integration: off (the box needs the small-box NEP path).\n");
       return;
     }
+    CHECK(gpuStreamSynchronize(nullptr));
     device->batch = std::move(batch);
   }
   batch_active_ = true;

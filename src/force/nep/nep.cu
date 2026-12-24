@@ -60,13 +60,21 @@ void NEP::initialize_dftd3(const RunInput& run_input)
 }
 
 NEP::NEP(const char* file_potential, const int num_atoms, const RunInput& run_input)
-  : model_(NEP_Model::read(file_potential), true)
+  : owned_model_(std::make_unique<NEP_Model>(NEP_Model::read(file_potential), true)),
+    model_(*owned_model_)
+{
+  initialize(num_atoms);
+  initialize_dftd3(run_input);
+}
+
+NEP::NEP(const NEP_Model& model, int num_atoms) : model_(model) { initialize(num_atoms); }
+
+void NEP::initialize(int num_atoms)
 {
   rc = model_.paramb.rc_radial_max;
   workspace_.reserve(model_, num_atoms);
   workspace_.error.resize(1, {});
   neighbor_manager_.initialize(rc, num_atoms, model_.paramb.MN_radial);
-  initialize_dftd3(run_input);
 }
 
 NEP::~NEP() = default;
@@ -715,10 +723,8 @@ void NEP_Model::compute_large_box(
   if (!valid_force_domain(domain, candidates))
     PRINT_INPUT_ERROR("Inconsistent NEP domain and candidate neighbor list.");
   data.reserve(*this, domain.num_centers);
-  auto* error = domain.stream ? nullptr : data.error.data();
-  find_nep_neighbors_large_box(paramb, domain, candidates, data, error);
-  if (error)
-    check_nep_neighbors(data.error);
+  find_nep_neighbors_large_box(paramb, domain, candidates, data, data.error.data());
+  check_nep_neighbors(data.error, domain.stream);
   if (paramb.model_type == 3)
     compute_large_box_forces<true>(domain, data, temperature);
   else
@@ -829,8 +835,7 @@ void NEP_Model::compute_small_box(
   const Force_Domain& domain,
   const NEP_Expanded_Box& ebox,
   NEP_Workspace& data,
-  float temperature,
-  int capacity) const
+  float temperature) const
 {
   const int n = domain.num_owned;
   if (n == 0)
@@ -839,16 +844,9 @@ void NEP_Model::compute_small_box(
     PRINT_INPUT_ERROR("Small-box NEP requires a complete system.");
   data.reserve(*this, n);
   auto& small = data.small_box;
-  auto limits = paramb;
-  if (capacity > 0) {
-    limits.MN_radial = capacity;
-    limits.MN_angular = capacity;
-  }
-  small.resize(n, limits.MN_radial, limits.MN_angular);
-  auto* error = domain.stream ? nullptr : data.error.data();
-  find_nep_neighbors_small_box(limits, domain, ebox, small, error);
-  if (error)
-    check_nep_neighbors(data.error);
+  small.resize(n, paramb.MN_radial, paramb.MN_angular);
+  find_nep_neighbors_small_box(paramb, domain, ebox, small, data.error.data());
+  check_nep_neighbors(data.error, domain.stream);
   if (paramb.model_type == 3)
     compute_small_box_forces<true>(domain, data, temperature);
   else
@@ -996,10 +994,12 @@ void NEP::compute(const Force_Input& input)
   NEP_Expanded_Box ebox;
   const bool small = get_nep_expanded_box(N, model_.paramb.rc_radial_max, input.box, ebox);
   if (small) {
+    if (input.atoms_per_system)
+      PRINT_INPUT_ERROR("Batched NEP evaluation requires a large box.");
     neighbor_manager_.invalidate();
     model_.compute_small_box(domain, ebox, workspace_, input.temperature);
   } else {
-    neighbor_manager_.update(N, input.box, input.position, domain.stream);
+    neighbor_manager_.update(N, input.box, input.position, domain.stream, input.atoms_per_system);
     compute_forces(domain, candidate_list(neighbor_manager_, N), {input.group, input.temperature});
   }
   static int counts[2][2] = {};
@@ -1009,7 +1009,8 @@ void NEP::compute(const Force_Input& input)
     small ? workspace_.small_box.NN_angular : workspace_.NN_angular,
     model_.paramb.MN_radial,
     model_.paramb.MN_angular,
-    domain.stream ? calls_[small] : counts[is_temperature_dependent()][small]);
+    domain.stream ? calls_[small] : counts[is_temperature_dependent()][small],
+    input.atoms_per_system ? N / input.atoms_per_system : 1);
   if (has_dftd3_) {
     dftd3_.compute(domain);
   }

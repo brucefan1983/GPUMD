@@ -86,10 +86,17 @@ struct NEP_Neighbor_Error {
   }
 };
 
-inline void check_nep_neighbors(GPU_Vector<NEP_Neighbor_Error>& error)
+inline void check_nep_neighbors(GPU_Vector<NEP_Neighbor_Error>& error, gpuStream_t stream = nullptr)
 {
+  if (!error.size())
+    return;
   NEP_Neighbor_Error result;
-  error.copy_to_host(&result);
+  if (stream) {
+    error.copy_to_host_async(&result, stream);
+    CHECK(gpuStreamSynchronize(stream));
+  } else {
+    error.copy_to_host(&result);
+  }
   result.check();
 }
 

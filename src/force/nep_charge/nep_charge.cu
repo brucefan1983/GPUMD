@@ -178,7 +178,7 @@ void Charge_Options::initialize(const RunInput& run_input, float cutoff, bool ha
 }
 
 NEP_Charge_Model::NEP_Charge_Model(
-  const char* file_potential, const RunInput& run_input, bool verbose, double neighbor_factor)
+  const char* file_potential, const RunInput& run_input, bool verbose)
 {
   std::ifstream input(file_potential);
   if (!input.is_open()) {
@@ -249,16 +249,12 @@ NEP_Charge_Model::NEP_Charge_Model(
   if (verbose)
     printf("    angular cutoff = %g A.\n", paramb_.rc_angular);
 
-  if (verbose)
+  if (verbose) {
     printf("    MN_radial = %d.\n", model.max_radial);
-  if (verbose)
     printf("    MN_angular = %d.\n", model.max_angular);
-  paramb_.MN_radial = static_cast<int>(std::ceil(neighbor_factor * model.max_radial));
-  paramb_.MN_angular = static_cast<int>(std::ceil(neighbor_factor * model.max_angular));
-  if (verbose && neighbor_factor != 1.0) {
-    printf("    enlarged MN_radial = %d.\n", paramb_.MN_radial);
-    printf("    enlarged MN_angular = %d.\n", paramb_.MN_angular);
   }
+  paramb_.MN_radial = model.max_radial;
+  paramb_.MN_angular = model.max_angular;
 
   paramb_.n_max_radial = model.n_max_radial;
   paramb_.smooth_cutoff = model.smooth_cutoff;
@@ -347,12 +343,11 @@ void NEP_Charge_Model::initialize(Workspace& work, int n, gpuStream_t stream, bo
   else
     work.ewald.initialize(charge_para_.alpha);
   work.data.resize(n, paramb_, annmb_.dim, true, false, options_.need_bec);
-  if (!stream)
-    work.neighbors.error.resize(1, {});
+  work.neighbors.error.resize(1, {});
 }
 
 NEP_Charge::NEP_Charge(const char* file_potential, int n, const RunInput& input)
-  : model_(file_potential, input)
+  : owned_model_(std::make_unique<NEP_Charge_Model>(file_potential, input)), model_(*owned_model_)
 {
   rc = model_.cutoff();
   model_.initialize(workspace_, n, nullptr, true);
@@ -360,6 +355,14 @@ NEP_Charge::NEP_Charge(const char* file_potential, int n, const RunInput& input)
   neighbor_manager_.initialize(rc, n, model_.max_neighbors());
   has_dftd3_ =
     dftd3_.initialize(input, model_.paramb_.num_types, model_.zbl_.atomic_numbers, false);
+}
+
+NEP_Charge::NEP_Charge(const NEP_Charge_Model& model, int n, gpuStream_t stream, bool verbose)
+  : model_(model)
+{
+  rc = model_.cutoff();
+  model_.initialize(workspace_, n, stream, verbose);
+  neighbor_manager_.initialize(rc, n, model_.max_neighbors());
 }
 
 NEP_Charge::~NEP_Charge() = default;
@@ -1286,12 +1289,12 @@ void NEP_Charge_Model::compute_forces(
 }
 
 void NEP_Charge_Model::compute_small_box(
-  const Force_Domain& domain, const NEP_Expanded_Box& ebox, Workspace& work, int capacity) const
+  const Force_Domain& domain, const NEP_Expanded_Box& ebox, Workspace& work) const
 {
   const int N = domain.num_owned;
   const int BLOCK_SIZE = 64;
   const int grid_size = (N - 1) / BLOCK_SIZE + 1;
-  work.neighbors.prepare(paramb_, domain, ebox, capacity);
+  work.neighbors.prepare(paramb_, domain, ebox);
   auto& small_box_data = work.neighbors.small;
   auto& nep_data = work.data;
   const size_t size_x12 = small_box_data.r12.size() / 6;

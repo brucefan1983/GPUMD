@@ -179,11 +179,8 @@ static __device__ void find_cell_id(
 }
 
 // The rank-based sort requires unique atom indices in each neighbor list.
-static __global__ void
-gpu_sort_neighbor_list(const int N, const int* NN, int* NL, const int* rebuild = nullptr)
+static __global__ void gpu_sort_neighbor_list(const int N, const int* NN, int* NL)
 {
-  if (rebuild && !*rebuild)
-    return;
   int bid = blockIdx.x;
   int tid = threadIdx.x;
   int neighbor_number = NN[bid];
@@ -212,8 +209,6 @@ public:
   GPU_Vector<int> NN, NL; // global neighbor list
   void initialize(const double rc, const int num_atoms, const int num_neighbors);
   void invalidate() { valid_ = false; }
-  void initialize_batch(double rc, int capacity, int num_neighbors);
-  Candidate_List update_batch(const Force_Domain& domain, double rc, int atoms_per_replica = 0);
   void build(
     int num_local,
     int num_centers,

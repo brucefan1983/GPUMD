@@ -25,14 +25,12 @@ Force evaluation of the replicas on one GPU.
 #include <memory>
 #include <string>
 
-constexpr int REPLICA_SMALL_BOX_NEIGHBORS = 2000;
-
 struct Force_Domain;
 
 void prepare_replica_force(const Force_Domain& domain, double* position);
 
-class NEP_Replica;
-class NEP_Charge_Replica;
+struct NEP_Model;
+class NEP_Charge_Model;
 class RunInput;
 
 Potential_Model read_replica_potential(
@@ -46,14 +44,10 @@ struct Replica_Model {
   Replica_Model();
   ~Replica_Model();
   void initialize(
-    const Potential_Model& model,
-    const std::string& filename,
-    int n,
-    const RunInput& input,
-    bool verbose);
+    const Potential_Model& model, const std::string& filename, const RunInput& input, bool verbose);
 
-  std::unique_ptr<NEP_Replica> energy_nep;
-  std::unique_ptr<NEP_Charge_Replica> charge_nep;
+  std::unique_ptr<NEP_Model> energy_nep;
+  std::unique_ptr<NEP_Charge_Model> charge_nep;
 };
 
 class Replica_Force
@@ -61,19 +55,19 @@ class Replica_Force
 public:
   explicit Replica_Force(const std::vector<Group>& group) : group_(group) {}
   void initialize(
-    Replica_Model& shared,
+    const Replica_Model& shared,
     const Potential_Model& model,
     const std::vector<std::string>& tokens,
     const Box& box,
     Atom& atom,
     const RunInput& input,
-    gpuStream_t stream);
+    gpuStream_t stream,
+    bool verbose);
   void compute(Box& box, Atom& atom, gpuStream_t stream);
   void reset_state();
 
 private:
   const std::vector<Group>& group_;
-  Replica_Model* shared_ = nullptr;
   std::unique_ptr<Potential> potential_;
   bool wrap_ = true;
 };

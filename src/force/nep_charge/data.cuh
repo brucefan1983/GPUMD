@@ -114,10 +114,8 @@ struct Charge_Neighbors {
     NEP_Charge_Data& data)
   {
     static int num_calls = 0;
-    auto* check = domain.stream ? nullptr : error.data();
-    find_nep_neighbors_large_box(paramb, domain, candidates, data, check);
-    if (check)
-      check_nep_neighbors(error);
+    find_nep_neighbors_large_box(paramb, domain, candidates, data, error.data());
+    check_nep_neighbors(error, domain.stream);
     report.write(
       domain,
       data.NN_radial,
@@ -128,21 +126,13 @@ struct Charge_Neighbors {
   }
 
   template <class ParaMB>
-  void prepare(
-    const ParaMB& paramb, const Force_Domain& domain, const NEP_Expanded_Box& ebox, int capacity)
+  void prepare(const ParaMB& paramb, const Force_Domain& domain, const NEP_Expanded_Box& ebox)
   {
     static int num_calls = 0;
     const int n = domain.num_owned;
-    auto limits = paramb;
-    if (capacity > 0) {
-      limits.MN_radial = capacity;
-      limits.MN_angular = capacity;
-    }
-    small.resize(n, limits.MN_radial, limits.MN_angular);
-    auto* check = domain.stream ? nullptr : error.data();
-    find_nep_neighbors_small_box(limits, domain, ebox, small, check);
-    if (check)
-      check_nep_neighbors(error);
+    small.resize(n, paramb.MN_radial, paramb.MN_angular);
+    find_nep_neighbors_small_box(paramb, domain, ebox, small, error.data());
+    check_nep_neighbors(error, domain.stream);
     report.write(
       domain,
       small.NN_radial,
