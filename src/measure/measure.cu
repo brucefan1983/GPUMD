@@ -212,7 +212,7 @@ bool Measure::parse_action(
       deform->get_deform_xz(),
       deform->get_deform_yz());
     action = std::move(deform);
-    action->apply_every_step();
+    action->apply_every_step(0, Action::Update::Position);
   } else if (name == "compute_chunk") {
     action = std::make_unique<ComputeChunk>(tokens, box);
   } else if (name == "compute_react_count") {
@@ -252,7 +252,7 @@ bool Measure::parse_action(
     action->apply_every_step();
   } else if (name == "mc") {
     action = std::make_unique<MC>(tokens, group, atom, first_potential_filename);
-    action->apply_every_step();
+    action->apply_every_step(0, Action::Update::BeforeForce);
   } else if (name == "compute_lsqt") {
     action = std::make_unique<LSQT>(tokens);
   } else {
@@ -497,8 +497,13 @@ void Measure::pre_run(
   samples_.reserve(actions_.size());
   for (auto& action : actions_) {
     action->pre_run(number_of_steps, time_step, integrate, group, atom, box, force);
-    if (action->updates_atoms())
-      updates_.push_back(action.get());
+    const auto phase = action->update_phase();
+    if (phase == Action::Update::Position)
+      positions_.push_back(action.get());
+    else if (phase == Action::Update::BeforeForce)
+      before_force_.push_back(action.get());
+    else if (phase == Action::Update::AfterForce)
+      after_force_.push_back(action.get());
     if (multigpu_)
       multigpu_->synchronize();
   }
@@ -512,7 +517,7 @@ void Measure::setup_force(
   Box& box,
   Force& force)
 {
-  for (auto* action : updates_) {
+  for (auto* action : after_force_) {
     action->setup_force(time_step, integrate, group, atom, box, force);
     if (multigpu_)
       multigpu_->synchronize();
@@ -528,7 +533,9 @@ void Measure::post_run(
       multigpu_->synchronize();
   }
   samples_.clear();
-  updates_.clear();
+  positions_.clear();
+  before_force_.clear();
+  after_force_.clear();
   actions_.clear();
   unwrapped_after_force_ = false;
   sample_ = Measure_Sample{};
@@ -566,7 +573,7 @@ void Measure::post_integrate1(
   Box& box,
   Force& force)
 {
-  for (auto* action : updates_) {
+  for (auto* action : positions_) {
     action->post_integrate1(step, time_step, integrate, group, atom, box, force);
   }
 }
@@ -581,7 +588,7 @@ void Measure::pre_force(
   Box& box,
   Force& force)
 {
-  for (auto* action : updates_) {
+  for (auto* action : before_force_) {
     action->pre_force(number_of_steps, step, time_step, integrate, group, atom, box, force);
   }
 }
@@ -595,9 +602,9 @@ void Measure::post_force(
   Box& box,
   Force& force)
 {
-  for (auto* action : updates_) {
+  for (auto* action : after_force_) {
     action->post_force(step, time_step, integrate, group, atom, box, force);
-    if (multigpu_ && action->sync_after_post_force())
+    if (multigpu_)
       multigpu_->synchronize();
   }
 }

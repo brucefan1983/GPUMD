@@ -39,7 +39,10 @@ public:
     bool unwrapped = false;
   };
   Step plan(int step);
-  bool has_updates() const { return !updates_.empty(); }
+  bool has_updates() const
+  {
+    return !positions_.empty() || !before_force_.empty() || !after_force_.empty();
+  }
   bool needs_unwrapped_after_force() const { return unwrapped_after_force_; }
   bool parse_action(
     const std::vector<std::string>& tokens,
@@ -116,7 +119,7 @@ public:
 private:
   Measure_Sample sample_;
   bool unwrapped_after_force_ = false;
-  std::vector<Action*> updates_;
+  std::vector<Action*> positions_, before_force_, after_force_;
   std::vector<Action*> samples_;
   MultiGPU* multigpu_ = nullptr;
   void check_compatibility(

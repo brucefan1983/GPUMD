@@ -37,12 +37,13 @@ public:
     sample_ = &sample;
     multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
   }
-  void apply_every_step(int sample_interval = 0)
+  enum class Update { None, Position, BeforeForce, AfterForce };
+  void apply_every_step(int sample_interval = 0, Update phase = Update::AfterForce)
   {
-    updates_atoms_ = true;
+    update_ = phase;
     sample_every(sample_interval);
   }
-  bool updates_atoms() const { return updates_atoms_; }
+  Update update_phase() const { return update_; }
   bool samples(int step) const
   {
     return end_interval_ == 1 || (end_interval_ > 0 && due(step, end_interval_)) ||
@@ -56,7 +57,6 @@ public:
   {
     return unwrapped_interval_ > 0 && due(step, unwrapped_interval_);
   }
-  bool sync_after_post_force() const { return sync_after_post_force_; }
   bool sync_after_end_of_step() const { return sync_after_end_of_step_; }
   std::string action_name = "";
 
@@ -110,10 +110,7 @@ public:
   {
   }
 
-  virtual void post_force(int, double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
-  {
-    sync_after_post_force_ = false;
-  }
+  virtual void post_force(int, double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&) {}
 
   virtual void post_run(
     const int /* number_of_steps */,
@@ -134,7 +131,6 @@ protected:
   const GPU_Vector<float>& model_charge(Atom& atom, Force& force) const;
   Measure_Sample* sample_ = nullptr;
   MultiGPU* multigpu_ = nullptr;
-  bool sync_after_post_force_ = true;
   bool sync_after_end_of_step_ = true;
   enum class Sample { Atoms, Thermo, Both };
   void sample_every(int interval, Sample data = Sample::Atoms, int other = 0)
@@ -169,7 +165,7 @@ private:
   double structure_cutoff_ = 0.0;
   int unwrapped_interval_ = 0;
   std::vector<double> host_values_;
-  bool updates_atoms_ = false;
+  Update update_ = Update::None;
   int end_interval_ = 1;
   int other_interval_ = 0;
 };
