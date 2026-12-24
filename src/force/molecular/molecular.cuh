@@ -46,7 +46,7 @@ private:
   struct Workspace {
     void upload_parameters(const MolecularInput& input);
     void upload_topology(const MolecularInput& input, int owned);
-    void update(const MolecularInput& input, std::vector<int>& index);
+    void update(Molecular& model, MultiGPU& devices, int p);
     void compute_pairs(
       const Force_Domain& domain,
       const Molecular& model,
@@ -78,6 +78,6 @@ private:
   std::unique_ptr<Workspace[]> work_;
   std::unique_ptr<Distributed_PPPM> distributed_pppm_;
   std::unique_ptr<MolecularInput> input_;
-  std::vector<int> index_;
+  std::vector<int> index_, mapped_, ghosts_;
   int num_atoms_;
 };

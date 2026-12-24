@@ -178,7 +178,6 @@ public:
     }
   }
   bool update_partitions(Box& box, double cutoff, bool need_ids, bool all_local_rows);
-  bool update_topology(int p, int& owned, std::vector<int>& ids);
   bool can_reuse_neighbors(const Box& box, double cutoff);
   Auxiliary_Force& prepare_auxiliary(Box& box, double cutoff);
   void exchange_inner(float* const* field);
@@ -292,7 +291,6 @@ private:
   Box box_at_build_{};
   double cutoff_at_build_ = 0.0;
   bool partitions_valid_ = false;
-  std::vector<int> topology_ghosts_;
   GPU_Pinned_Vector<int> changed_;
   GPU_Pinned_Vector<int> host_counts_;
   GPU_Pinned_Vector<int> neighbor_status_;

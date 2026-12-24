@@ -1096,27 +1096,6 @@ void MultiGPU::wait_for_ghost_reads()
   }
 }
 
-bool MultiGPU::update_topology(int p, int& owned, std::vector<int>& ids)
-{
-  auto& part = partitions_[p];
-  const int n = part.atom.number_of_atoms;
-  const size_t count = part.num_local;
-  if (part.cpu_global_id.size() != size_t(n) || count < size_t(n) || part.local_id.size() != count)
-    PRINT_INPUT_ERROR("Invalid partition topology indices.");
-  topology_ghosts_.resize(count - n);
-  if (!topology_ghosts_.empty())
-    part.local_id.copy_to_host(topology_ghosts_.data(), topology_ghosts_.size(), n);
-  if (
-    owned == n && ids.size() == count &&
-    std::equal(part.cpu_global_id.begin(), part.cpu_global_id.end(), ids.begin()) &&
-    std::equal(topology_ghosts_.begin(), topology_ghosts_.end(), ids.begin() + n))
-    return false;
-  owned = n;
-  ids = part.cpu_global_id;
-  ids.insert(ids.end(), topology_ghosts_.begin(), topology_ghosts_.end());
-  return true;
-}
-
 bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool all_local_rows)
 {
   const bool use_neighbors = cutoff > 0.0;

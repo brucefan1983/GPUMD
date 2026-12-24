@@ -32,7 +32,6 @@ Major contributors:
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
-#include <unordered_map>
 #include <utility>
 
 Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom, bool distributed)
@@ -69,6 +68,8 @@ Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom, b
   }
   if (distributed) {
     index_.resize(num_atoms_, -1);
+    mapped_.resize(
+      std::max({input.angles_.size(), input.dihedrals_.size(), input.impropers_.size()}), -1);
     input_ = std::make_unique<MolecularInput>(std::move(input));
   } else {
     work_[0].cell_contents_.resize(input.types_.size());
@@ -160,6 +161,7 @@ static void local_terms(
   int owned,
   const std::vector<int>& ids,
   const std::vector<int>& index,
+  std::vector<int>& mapped,
   const std::vector<T>& terms,
   const std::vector<int>& offsets,
   const std::vector<int>& indices,
@@ -169,25 +171,47 @@ static void local_terms(
 {
   if (terms.empty())
     return;
-  std::unordered_map<int, int> mapped;
   local_offsets.push_back(0);
   for (int i = 0; i < owned; ++i) {
     int id = ids[i];
     for (int j = offsets[id]; j < offsets[id + 1]; ++j) {
       const int t = indices[j] / roles;
-      auto entry = mapped.emplace(t, static_cast<int>(local.size()));
-      if (entry.second) {
+      if (mapped[t] < 0) {
+        mapped[t] = static_cast<int>(local.size());
         local.push_back(terms[t]);
         remap_term(index, local.back());
       }
-      local_indices.push_back(roles * entry.first->second + indices[j] % roles);
+      local_indices.push_back(roles * mapped[t] + indices[j] % roles);
     }
     local_offsets.push_back(static_cast<int>(local_indices.size()));
   }
+  for (int i = 0; i < owned; ++i)
+    for (int j = offsets[ids[i]]; j < offsets[ids[i] + 1]; ++j)
+      mapped[indices[j] / roles] = -1;
 }
 
-void Molecular::Workspace::update(const MolecularInput& input, std::vector<int>& index)
+void Molecular::Workspace::update(Molecular& model, MultiGPU& devices, int p)
 {
+  const auto& input = *model.input_;
+  auto& index = model.index_;
+  auto& mapped = model.mapped_;
+  auto& part = devices.partition(p);
+  const int n = part.atom.number_of_atoms;
+  const size_t count = part.num_local;
+  if (part.cpu_global_id.size() != size_t(n) || count < size_t(n) || part.local_id.size() != count)
+    PRINT_INPUT_ERROR("Invalid partition topology indices.");
+  model.ghosts_.resize(count - n);
+  if (!model.ghosts_.empty())
+    part.local_id.copy_to_host(model.ghosts_.data(), model.ghosts_.size(), n);
+  if (
+    owned_ == n && ids_.size() == count &&
+    std::equal(part.cpu_global_id.begin(), part.cpu_global_id.end(), ids_.begin()) &&
+    std::equal(model.ghosts_.begin(), model.ghosts_.end(), ids_.begin() + n))
+    return;
+  owned_ = n;
+  ids_ = part.cpu_global_id;
+  ids_.insert(ids_.end(), model.ghosts_.begin(), model.ghosts_.end());
+
   const int owned = owned_;
   MolecularInput local;
   for (size_t i = 0; i < ids_.size(); ++i) {
@@ -229,6 +253,7 @@ void Molecular::Workspace::update(const MolecularInput& input, std::vector<int>&
     owned,
     ids_,
     index,
+    mapped,
     input.angles_,
     input.angle_offsets_,
     input.angle_indices_,
@@ -239,6 +264,7 @@ void Molecular::Workspace::update(const MolecularInput& input, std::vector<int>&
     owned,
     ids_,
     index,
+    mapped,
     input.dihedrals_,
     input.dihedral_offsets_,
     input.dihedral_indices_,
@@ -249,6 +275,7 @@ void Molecular::Workspace::update(const MolecularInput& input, std::vector<int>&
     owned,
     ids_,
     index,
+    mapped,
     input.impropers_,
     input.improper_offsets_,
     input.improper_indices_,
@@ -1102,8 +1129,8 @@ void Molecular::compute_partitions(const Force_Batch& batch)
       continue;
     gpu_detail::Device_Guard guard(part.device_id);
     auto& work = work_[p];
-    if (rebuilt && devices.update_topology(p, work.owned_, work.ids_))
-      work.update(*input_, index_);
+    if (rebuilt)
+      work.update(*this, devices, p);
     const auto domain = part.force_domain(box);
     const auto candidates =
       use_neighbors ? candidate_list(part.neighbor_manager, part.num_centers) : Candidate_List{};
