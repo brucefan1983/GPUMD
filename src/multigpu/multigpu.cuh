@@ -120,6 +120,10 @@ public:
     return distributed() ? partitions_[p].thermo : *thermo_;
   }
   void transfer(int from, int to, const void* src, void* dst, size_t bytes);
+  void receive(int from, int to, const void* src, void* dst, size_t bytes)
+  {
+    transfer_to_current(from, to, src, dst, bytes, partitions_[to].stream);
+  }
   const double*
   read_partials(const GPU_Vector<double>* partial, size_t width, bool include_empty = false);
   void reduce_sum(

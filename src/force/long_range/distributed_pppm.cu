@@ -314,13 +314,13 @@ void Distributed_PPPM::Mesh::exchange(MultiGPU& devices, bool reverse)
       auto* grid = fft->grid(q) + first * plane;
       const int n = planes * plane;
       const size_t bytes = sizeof(gpufftComplex) * n;
+      gpu_detail::Device_Guard guard(devices.device_id(reverse ? p : q));
       if (reverse) {
         for (int m = 0; m < fields; ++m)
-          devices.transfer(q, p, grid + m * owner.grid_size(), halo + m * layers * plane, bytes);
+          devices.receive(q, p, grid + m * owner.grid_size(), halo + m * layers * plane, bytes);
       } else {
         auto* incoming = fft->spectrum(q);
-        devices.transfer(p, q, halo, incoming, bytes);
-        gpu_detail::Device_Guard guard(devices.device_id(q));
+        devices.receive(p, q, halo, incoming, bytes);
         add_planes<<<(n - 1) / 128 + 1, 128, 0, devices.stream(q)>>>(n, incoming, grid);
         GPU_CHECK_KERNEL
       }

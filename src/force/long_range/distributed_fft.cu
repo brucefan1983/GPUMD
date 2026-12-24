@@ -163,13 +163,14 @@ void Distributed_FFT::transform(bool inverse)
     }
   }
   devices_.order_partition_streams();
-  for (int p = 0; p < count; ++p) {
-    const auto from = split_range(rows, p, count);
-    auto* send = inverse ? grid(p) : spectrum(p);
-    for (int q = 0; q < count; ++q) {
-      const auto to = split_range(columns, q, count);
-      auto* receive = inverse ? spectrum(q) : grid(q);
-      devices_.transfer(
+  for (int q = 0; q < count; ++q) {
+    gpu_detail::Device_Guard guard(devices_.device_id(q));
+    const auto to = split_range(columns, q, count);
+    auto* receive = inverse ? spectrum(q) : grid(q);
+    for (int p = 0; p < count; ++p) {
+      const auto from = split_range(rows, p, count);
+      auto* send = inverse ? grid(p) : spectrum(p);
+      devices_.receive(
         p,
         q,
         send + to.begin * from.count * batch,

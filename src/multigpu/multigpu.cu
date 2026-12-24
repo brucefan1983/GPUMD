@@ -319,7 +319,7 @@ static constexpr size_t staging_limit = 32 * 1024 * 1024;
 void MultiGPU::transfer(int from, int to, const void* src, void* dst, size_t bytes)
 {
   gpu_detail::Device_Guard guard(partitions_[to].device_id);
-  transfer_to_current(from, to, src, dst, bytes, partitions_[to].stream);
+  receive(from, to, src, dst, bytes);
 }
 
 void MultiGPU::transfer_to_current(
@@ -749,14 +749,14 @@ void MultiGPU::migrate(Box& box)
       auto& src = exchanges_[q];
       const int size = src.size(p);
       if (size) {
-        transfer(
+        receive(
           q,
           p,
           src.send.data() + src.starts[p],
           data.receive.data() + offset,
           sizeof(MigratingAtom) * size);
         if (part.atom.has_spin)
-          transfer(
+          receive(
             q,
             p,
             src.send_values.data() + 6 * src.starts[p],
@@ -1397,13 +1397,14 @@ void MultiGPU::exchange_inner(float* const* field)
     int offset = local_atom(p).number_of_atoms;
     if (!offset)
       continue;
+    gpu_detail::Device_Guard guard(device_id(p));
     const int adjacent[] = {(p + 1) % count, (p + count - 1) % count};
     for (int k = 0; k < 2; ++k) {
       const int q = adjacent[k];
       auto& src = exchanges_[q];
       const int n = src.size(k);
       if (n) {
-        transfer(q, p, src.send_field.data() + src.starts[k], field[p] + offset, sizeof(float) * n);
+        receive(q, p, src.send_field.data() + src.starts[k], field[p] + offset, sizeof(float) * n);
         offset += n;
       }
     }

@@ -35,8 +35,6 @@ void MultiGPU::reduce_sum(
   const auto* values = read_partials(partial, width, include_empty);
   std::fill_n(totals, width, 0.0);
   for (int p = 0; p < number_of_partitions_; ++p) {
-    if (!include_empty && !local_atom(p).number_of_atoms)
-      continue;
     for (size_t i = 0; i < width; ++i)
       totals[i] += values[width * p + i];
   }
