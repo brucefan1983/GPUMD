@@ -42,7 +42,11 @@ private:
   struct Workspace {
     void upload_parameters(const MolecularInput& input);
     void upload_topology(const MolecularInput& input, int owned);
-    void compute_pairs(const Force_Domain& domain, double rc, float alpha);
+    void compute_pairs(
+      const Force_Domain& domain,
+      const Molecular& model,
+      const int* ids,
+      const Candidate_List& candidates);
     void compute_bonded(const Force_Domain& domain);
     GPU_Vector<float> charges_, coulomb_weights_, charge_derivative_;
     GPU_Exclusive_Scan cell_scan_;
