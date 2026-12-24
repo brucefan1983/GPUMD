@@ -19,7 +19,26 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "action.cuh"
+#include "force/force.cuh"
 
 Action::Action(void) = default;
 
 Action::~Action(void) = default;
+
+const GPU_Vector<float>& Action::model_bec(Atom&, Force& force) const
+{
+  return force.get_potential(0).get_bec_reference();
+}
+
+const GPU_Vector<float>& Action::model_charge(Atom&, Force& force) const
+{
+  return force.get_potential(0).get_charge_reference();
+}
+
+void Action::accumulate_locals(std::vector<GPU_Vector<double>>& partial, double* total, int width)
+{
+  host_values_.resize(width);
+  partial[0].copy_to_host(host_values_.data(), width);
+  for (int i = 0; i < width; ++i)
+    total[i] += host_values_[i];
+}
