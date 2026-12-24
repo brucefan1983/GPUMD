@@ -638,18 +638,8 @@ void Ensemble_MTTK::find_thermo(
   double* host,
   int count)
 {
-  thermo_.compute(
-    get_number_of_atoms_for_temperature(atom.number_of_atoms, group),
-    box.get_volume(),
-    atom.mass,
-    atom.potential_per_atom,
-    atom.velocity_per_atom,
-    atom.virial_per_atom,
-    thermo,
-    nullptr,
-    count);
-  if (host)
-    thermo.copy_to_host(host, count);
+  Ensemble::find_thermo(
+    box.get_volume(), group, atom, thermo, host, count, nullptr, host != nullptr);
 }
 
 double Ensemble_MTTK::find_current_temperature(
@@ -819,31 +809,35 @@ static __global__ void gpu_scale_positions(
 
 void Ensemble_MTTK::scale_positions(Atom& atom)
 {
-  int n = atom.number_of_atoms;
-  gpu_scale_positions<<<(n - 1) / 128 + 1, 128>>>(
-    atom.number_of_atoms,
-    h_[0][0],
-    h_[0][1],
-    h_[0][2],
-    h_[1][0],
-    h_[1][1],
-    h_[1][2],
-    h_[2][0],
-    h_[2][1],
-    h_[2][2],
-    h_old_inv_[0][0],
-    h_old_inv_[0][1],
-    h_old_inv_[0][2],
-    h_old_inv_[1][0],
-    h_old_inv_[1][1],
-    h_old_inv_[1][2],
-    h_old_inv_[2][0],
-    h_old_inv_[2][1],
-    h_old_inv_[2][2],
-    atom.position_per_atom.data(),
-    atom.position_per_atom.data() + n,
-    atom.position_per_atom.data() + 2 * n);
-  GPU_CHECK_KERNEL
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
+      continue;
+    int n = local_atoms.atom.number_of_atoms;
+    gpu_scale_positions<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
+      local_atoms.atom.number_of_atoms,
+      h_[0][0],
+      h_[0][1],
+      h_[0][2],
+      h_[1][0],
+      h_[1][1],
+      h_[1][2],
+      h_[2][0],
+      h_[2][1],
+      h_[2][2],
+      h_old_inv_[0][0],
+      h_old_inv_[0][1],
+      h_old_inv_[0][2],
+      h_old_inv_[1][0],
+      h_old_inv_[1][1],
+      h_old_inv_[1][2],
+      h_old_inv_[2][0],
+      h_old_inv_[2][1],
+      h_old_inv_[2][2],
+      local_atoms.atom.position_per_atom.data(),
+      local_atoms.atom.position_per_atom.data() + n,
+      local_atoms.atom.position_per_atom.data() + 2 * n);
+    GPU_CHECK_KERNEL
+  }
 }
 
 static __global__ void gpu_nh_v_press(
@@ -886,23 +880,27 @@ static __global__ void gpu_nh_v_press(
 
 void Ensemble_MTTK::nh_v_press(Atom& atom)
 {
-  int n = atom.number_of_atoms;
-  gpu_nh_v_press<<<(n - 1) / 128 + 1, 128>>>(
-    n,
-    dt_,
-    atom.velocity_per_atom.data(),
-    atom.velocity_per_atom.data() + n,
-    atom.velocity_per_atom.data() + 2 * n,
-    omega_dot_[0][0],
-    omega_dot_[0][1],
-    omega_dot_[0][2],
-    omega_dot_[1][0],
-    omega_dot_[1][1],
-    omega_dot_[1][2],
-    omega_dot_[2][0],
-    omega_dot_[2][1],
-    omega_dot_[2][2]);
-  GPU_CHECK_KERNEL
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
+      continue;
+    int n = local_atoms.atom.number_of_atoms;
+    gpu_nh_v_press<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
+      n,
+      dt_,
+      local_atoms.atom.velocity_per_atom.data(),
+      local_atoms.atom.velocity_per_atom.data() + n,
+      local_atoms.atom.velocity_per_atom.data() + 2 * n,
+      omega_dot_[0][0],
+      omega_dot_[0][1],
+      omega_dot_[0][2],
+      omega_dot_[1][0],
+      omega_dot_[1][1],
+      omega_dot_[1][2],
+      omega_dot_[2][0],
+      omega_dot_[2][1],
+      omega_dot_[2][2]);
+    GPU_CHECK_KERNEL
+  }
 }
 
 void Ensemble_MTTK::initialize_before_first_step(

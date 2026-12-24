@@ -56,5 +56,5 @@ private:
   double vp_ = 0.0;
   double k_ = 10;
   double wall_pos_left_ = 0.0;
-  GPU_Vector<signed char> wall_;
+  Atom_State<signed char> wall_;
 };

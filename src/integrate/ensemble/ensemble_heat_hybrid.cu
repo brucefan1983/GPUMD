@@ -147,7 +147,7 @@ Ensemble_Heat_Hybrid::Ensemble_Heat_Hybrid(
 }
 
 void Ensemble_Heat_Hybrid::initialize_run(
-  const double time_step, Atom&, Box&, const std::vector<Group>& group)
+  const double time_step, Atom& atom, Box&, const std::vector<Group>& group)
 {
   size_.resize(num_thermostats_);
   for (int i = 0; i < num_thermostats_; ++i) {
@@ -183,7 +183,7 @@ void Ensemble_Heat_Hybrid::initialize_run(
       has_lan_ = true;
       c1_[i] = exp(-0.5 / coupling_[i]);
       c2_[i] = sqrt((1.0 - c1_[i] * c1_[i]) * K_B * target);
-      local_states_[i].initialize_group(group[0], label_[i]);
+      local_states_[i].initialize_group(get_local_atoms(atom), group[0], label_[i]);
     }
   }
 

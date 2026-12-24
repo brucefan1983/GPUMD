@@ -138,18 +138,20 @@ void Ensemble_Wall::initialize_before_first_step(
   const double, const int, const std::vector<Group>&, Box& box, Atom& atom, GPU_Vector<double>&)
 {
   wall_pos_left_ = 0.0;
-  const int n = atom.number_of_atoms;
-  wall_.resize(n);
-  if (!n)
-    return;
-  gpu_find_wall<<<(n - 1) / 128 + 1, 128>>>(
-    n,
-    type == EnsembleType::WALL_PISTON,
-    thickness_,
-    box.cpu_h[0] - thickness_,
-    wall_.data(),
-    atom.position_per_atom.data());
-  GPU_CHECK_KERNEL
+  wall_.initialize(get_local_atoms(atom));
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int n = local_atoms.atom.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_find_wall<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
+      n,
+      type == EnsembleType::WALL_PISTON,
+      thickness_,
+      box.cpu_h[0] - thickness_,
+      wall_.data(local_atoms.index),
+      local_atoms.atom.position_per_atom.data());
+    GPU_CHECK_KERNEL
+  }
 }
 
 void Ensemble_Wall::compute1(
@@ -179,29 +181,33 @@ void Ensemble_Wall::compute2(
   propagate(false, time_step, atoms);
 }
 
-void Ensemble_Wall::propagate(bool first_step, double time_step, Atom& atoms)
+void Ensemble_Wall::propagate(bool first_step, double time_step, Atom& atom)
 {
-  const int n = atoms.number_of_atoms;
-  if (!n)
-    return;
-  gpu_wall_verlet<<<(n - 1) / 128 + 1, 128>>>(
-    first_step,
-    n,
-    type,
-    vp_,
-    k_,
-    wall_pos_left_,
-    wall_.data(),
-    time_step,
-    atoms.mass.data(),
-    atoms.position_per_atom.data(),
-    atoms.position_per_atom.data() + n,
-    atoms.position_per_atom.data() + 2 * n,
-    atoms.velocity_per_atom.data(),
-    atoms.velocity_per_atom.data() + n,
-    atoms.velocity_per_atom.data() + 2 * n,
-    atoms.force_per_atom.data(),
-    atoms.force_per_atom.data() + n,
-    atoms.force_per_atom.data() + 2 * n);
-  GPU_CHECK_KERNEL
+  wall_.update();
+  for (auto local_atoms : get_local_atoms(atom)) {
+    auto& atoms = local_atoms.atom;
+    const int n = atoms.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_wall_verlet<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
+      first_step,
+      n,
+      type,
+      vp_,
+      k_,
+      wall_pos_left_,
+      wall_.data(local_atoms.index),
+      time_step,
+      atoms.mass.data(),
+      atoms.position_per_atom.data(),
+      atoms.position_per_atom.data() + n,
+      atoms.position_per_atom.data() + 2 * n,
+      atoms.velocity_per_atom.data(),
+      atoms.velocity_per_atom.data() + n,
+      atoms.velocity_per_atom.data() + 2 * n,
+      atoms.force_per_atom.data(),
+      atoms.force_per_atom.data() + n,
+      atoms.force_per_atom.data() + 2 * n);
+    GPU_CHECK_KERNEL
+  }
 }
