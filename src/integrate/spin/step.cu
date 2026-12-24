@@ -164,8 +164,8 @@ void Spin_Ensemble::evaluate(Force& force, Box& box, Atom& atom, const std::vect
   modifiers_.update();
   for (auto local_atoms : get_local_atoms(atom)) {
     const int p = local_atoms.index;
-    auto& a = local_atoms.atom;
-    const int n = a.number_of_atoms;
+    auto& atom_data = local_atoms.atom;
+    const int n = atom_data.number_of_atoms;
     if (!n)
       continue;
     const double* delta = modifiers_.data(p);
@@ -175,11 +175,11 @@ void Spin_Ensemble::evaluate(Force& force, Box& box, Atom& atom, const std::vect
       delta + 3 * n,
       delta + 6 * n,
       delta + 7 * n,
-      a.spin_per_atom.data(),
-      a.force_per_atom.data(),
-      a.mforce_per_atom.data(),
-      a.potential_per_atom.data(),
-      a.virial_per_atom.data());
+      atom_data.spin_per_atom.data(),
+      atom_data.force_per_atom.data(),
+      atom_data.mforce_per_atom.data(),
+      atom_data.potential_per_atom.data(),
+      atom_data.virial_per_atom.data());
     GPU_CHECK_KERNEL
   }
 }
@@ -198,18 +198,18 @@ void Spin_Ensemble::refresh_endpoint(
   modifiers_.initialize(get_local_atoms(atom), 16);
   for (auto local_atoms : get_local_atoms(atom)) {
     const int p = local_atoms.index;
-    const auto& a = local_atoms.atom;
-    const int n = a.number_of_atoms;
+    const auto& atom_data = local_atoms.atom;
+    const int n = atom_data.number_of_atoms;
     if (!n)
       continue;
     double* delta = modifiers_.data(p);
     capture_modifiers<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
       n,
-      a.spin_per_atom.data(),
-      a.force_per_atom.data(),
-      a.mforce_per_atom.data(),
-      a.potential_per_atom.data(),
-      a.virial_per_atom.data(),
+      atom_data.spin_per_atom.data(),
+      atom_data.force_per_atom.data(),
+      atom_data.mforce_per_atom.data(),
+      atom_data.potential_per_atom.data(),
+      atom_data.virial_per_atom.data(),
       delta,
       delta + 3 * n,
       delta + 6 * n,
@@ -228,18 +228,22 @@ void Spin_Ensemble::refresh_endpoint(
     // Interpolate continuously, then wrap completely in the midpoint cell before force evaluation.
     for (auto local_atoms : get_local_atoms(atom)) {
       const int p = local_atoms.index;
-      auto& a = local_atoms.atom;
-      const int n = a.number_of_atoms;
+      auto& atom_data = local_atoms.atom;
+      const int n = atom_data.number_of_atoms;
       if (!n)
         continue;
       endpoint_position_.field(local_atoms)
-        .copy_from_device_async(a.position_per_atom.data(), local_atoms.stream);
+        .copy_from_device_async(atom_data.position_per_atom.data(), local_atoms.stream);
       endpoint_images_.field(local_atoms)
-        .copy_from_device_async(a.position_image.data(), local_atoms.stream);
+        .copy_from_device_async(atom_data.position_image.data(), local_atoms.stream);
       midpoint_position<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
-        n, box, start_position_.data(p), a.unwrapped_position.data(), a.position_per_atom.data());
+        n,
+        box,
+        start_position_.data(p),
+        atom_data.unwrapped_position.data(),
+        atom_data.position_per_atom.data());
       GPU_CHECK_KERNEL
-      a.position_image.fill_async(0, local_atoms.stream);
+      atom_data.position_image.fill_async(0, local_atoms.stream);
     }
     evaluate(force, box, atom, group);
   }

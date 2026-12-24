@@ -1,6 +1,6 @@
 /*
     Copyright 2017 Zheyong Fan and GPUMD development team
-    This file is part of GPUMD.
+    This file is local_atoms of GPUMD.
     GPUMD is free software: you can redistribute it and/or modify
     it under the terms of the GNU Lesser General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
@@ -26,8 +26,8 @@ public:
   void initialize(const Local_Atom_Range& atoms, size_t length, const double* initial = nullptr)
   {
     local_.resize(atoms.size());
-    for (auto part : atoms) {
-      auto& values = local_[part.index];
+    for (auto local_atoms : atoms) {
+      auto& values = local_[local_atoms.index];
       values.resize(length);
       if (initial)
         values.copy_from_host(initial);
@@ -87,9 +87,9 @@ public:
     if (count() == 1)
       return;
     atoms.reduce_sum(local_.data(), feedback_.data(), feedback_.size());
-    for (auto part : atoms)
-      if (part.atom.number_of_atoms)
-        local_[part.index].copy_from_host_async(feedback_.data(), part.stream);
+    for (auto local_atoms : atoms)
+      if (local_atoms.atom.number_of_atoms)
+        local_[local_atoms.index].copy_from_host_async(feedback_.data(), local_atoms.stream);
   }
 
   double* merge()

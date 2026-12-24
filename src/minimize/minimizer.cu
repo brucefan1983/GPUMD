@@ -100,14 +100,14 @@ Minimizer::Properties Minimizer::measure(Atom& atom, bool cell, gpuStream_t stre
 {
   const int width = cell ? width_max : 2;
   for (auto local_atoms : make_atom_range(atom, stream)) {
-    const auto& a = local_atoms.atom;
-    if (!a.number_of_atoms)
+    const auto& atom_data = local_atoms.atom;
+    if (!atom_data.number_of_atoms)
       continue;
     reduce_properties<<<width, 1024, 0, local_atoms.stream>>>(
-      a.number_of_atoms,
-      a.force_per_atom.data(),
-      a.potential_per_atom.data(),
-      a.virial_per_atom.data(),
+      atom_data.number_of_atoms,
+      atom_data.force_per_atom.data(),
+      atom_data.potential_per_atom.data(),
+      atom_data.virial_per_atom.data(),
       totals_[local_atoms.index].data());
     GPU_CHECK_KERNEL
     collect(local_atoms.index, width, local_atoms.stream);

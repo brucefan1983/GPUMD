@@ -475,22 +475,22 @@ struct Minimizer_Spin_FIRE::Workspace {
     state.initialize(make_atom_range(atom), fire.relax_atoms_ ? 16 : 10);
     for (int p = 0; p < count; ++p) {
       Local local_atoms(*this, p);
-      auto& a = local_atoms.atom;
+      auto& atom_data = local_atoms.atom;
       if (!local_atoms.n)
         continue;
       const size_t size = 3 * static_cast<size_t>(local_atoms.n);
-      if (a.spin_per_atom.size() != size || a.mforce_per_atom.size() != size)
+      if (atom_data.spin_per_atom.size() != size || atom_data.mforce_per_atom.size() != size)
         PRINT_INPUT_ERROR("Spin FIRE requires complete spin and magnetic-force arrays.");
       state.field(local_atoms).fill_async(0.0, local_atoms.stream);
       if (fire.relax_atoms_) {
-        local_atoms.copy(local_atoms.position, a.unwrapped_position.data());
+        local_atoms.copy(local_atoms.position, atom_data.unwrapped_position.data());
       } else {
-        local_atoms.copy(local_atoms.position, a.position_per_atom.data());
-        if (a.position_image.size())
-          a.position_image.copy_to_device_async(images.data(p), local_atoms.stream);
+        local_atoms.copy(local_atoms.position, atom_data.position_per_atom.data());
+        if (atom_data.position_image.size())
+          atom_data.position_image.copy_to_device_async(images.data(p), local_atoms.stream);
       }
       initialize_radius<<<local_atoms.blocks, BLOCK, 0, local_atoms.stream>>>(
-        local_atoms.n, a.spin_per_atom.data(), local_atoms.radius);
+        local_atoms.n, atom_data.spin_per_atom.data(), local_atoms.radius);
       GPU_CHECK_KERNEL
     }
   }
@@ -559,7 +559,7 @@ struct Minimizer_Spin_FIRE::Workspace {
   void collect(Local& local_atoms)
   {
     auto& buffer = local_atoms.buffer;
-    auto& a = local_atoms.atom;
+    auto& atom_data = local_atoms.atom;
     const auto stream = local_atoms.stream;
     auto& output = fire.totals_[local_atoms.index];
     int blocks = 1;
@@ -579,9 +579,9 @@ struct Minimizer_Spin_FIRE::Workspace {
     collect_stats<<<blocks, BLOCK, 0, stream>>>(
       fire.fixed_magnitude_,
       local_atoms.n,
-      a.spin_per_atom.data(),
-      a.mforce_per_atom.data(),
-      a.potential_per_atom.data(),
+      atom_data.spin_per_atom.data(),
+      atom_data.mforce_per_atom.data(),
+      atom_data.potential_per_atom.data(),
       buffer.gradient.data(),
       local_atoms.velocity,
       local_atoms.saved,
@@ -598,9 +598,9 @@ struct Minimizer_Spin_FIRE::Workspace {
       local_atoms.n,
       local_atoms.position,
       local_atoms.saved_position,
-      a.force_per_atom.data(),
+      atom_data.force_per_atom.data(),
       local_atoms.lattice_velocity,
-      a.virial_per_atom.data(),
+      atom_data.virial_per_atom.data(),
       blocks > 1 ? partial : totals);
     GPU_CHECK_KERNEL
     if (blocks > 1) {

@@ -32,17 +32,17 @@ Spin_Integrator::Spin_Integrator(Local_Atom_Range atoms, bool inertial) : atoms_
   if (!inertial)
     atoms.global().spin_velocity_initialized = false;
   for (auto local_atoms : atoms) {
-    auto& a = local_atoms.atom;
-    const size_t size = 3 * static_cast<size_t>(a.number_of_atoms);
+    auto& atom_data = local_atoms.atom;
+    const size_t size = 3 * static_cast<size_t>(atom_data.number_of_atoms);
     if (
-      !a.has_spin || a.spin_per_atom.size() != size || a.mforce_per_atom.size() != size ||
-      a.spin_velocity_per_atom.size() != size ||
-      a.type.size() != static_cast<size_t>(a.number_of_atoms))
+      !atom_data.has_spin || atom_data.spin_per_atom.size() != size ||
+      atom_data.mforce_per_atom.size() != size || atom_data.spin_velocity_per_atom.size() != size ||
+      atom_data.type.size() != static_cast<size_t>(atom_data.number_of_atoms))
       PRINT_INPUT_ERROR(
         "Spin integration requires complete spin, mforce, spin velocity and type arrays.");
     if (!inertial) {
-      a.spin_velocity_initialized = false;
-      a.spin_velocity_per_atom.fill_async(0.0, local_atoms.stream);
+      atom_data.spin_velocity_initialized = false;
+      atom_data.spin_velocity_per_atom.fill_async(0.0, local_atoms.stream);
     }
   }
 }
@@ -83,8 +83,8 @@ void Spin_Ensemble::langevin_half(bool first, int step, const std::vector<Group>
   const int seed = use_spin_tspin_ ? spin_seed_ : spin_dynamics_seed_;
   const int component = first ? 3 : 9;
   for (auto local_atoms : get_local_atoms(atom)) {
-    auto& a = local_atoms.atom;
-    const int n = a.number_of_atoms;
+    auto& atom_data = local_atoms.atom;
+    const int n = atom_data.number_of_atoms;
     if (!n)
       continue;
     const auto& groups = local_atoms.groups(group);
@@ -92,7 +92,7 @@ void Spin_Ensemble::langevin_half(bool first, int step, const std::vector<Group>
       n,
       c,
       sigma,
-      a.mass.data(),
+      atom_data.mass.data(),
       nullptr,
       nullptr,
       local_atoms.global_id,
@@ -101,7 +101,7 @@ void Spin_Ensemble::langevin_half(bool first, int step, const std::vector<Group>
       seed,
       step,
       component,
-      a.velocity_per_atom.data());
+      atom_data.velocity_per_atom.data());
     GPU_CHECK_KERNEL
   }
   if (fixed_group < 0 || group[fixed_grouping_method].cpu_size[fixed_group] == 0) {
@@ -111,24 +111,24 @@ void Spin_Ensemble::langevin_half(bool first, int step, const std::vector<Group>
     const auto& tspin = static_cast<const Spin_TSPIN&>(*spin_integrator_);
     for (auto local_atoms : get_local_atoms(atom)) {
       const int p = local_atoms.index;
-      auto& a = local_atoms.atom;
-      const int n = a.number_of_atoms;
+      auto& atom_data = local_atoms.atom;
+      const int n = atom_data.number_of_atoms;
       if (!n)
         continue;
       thermostat_velocity<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
         n,
         c,
         sigma,
-        a.mass.data(),
+        atom_data.mass.data(),
         tspin.mass_factors(p),
-        a.type.data(),
+        atom_data.type.data(),
         local_atoms.global_id,
         nullptr,
         -1,
         seed,
         step,
         component + 3,
-        a.spin_velocity_per_atom.data());
+        atom_data.spin_velocity_per_atom.data());
       GPU_CHECK_KERNEL
     }
   }

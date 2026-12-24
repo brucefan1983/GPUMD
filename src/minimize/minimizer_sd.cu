@@ -77,8 +77,8 @@ void Minimizer_SD::compute(
     }
 
     for (auto local_atoms : make_atom_range(atom)) {
-      auto& a = local_atoms.atom;
-      const int n = a.number_of_atoms;
+      auto& atom_data = local_atoms.atom;
+      const int n = atom_data.number_of_atoms;
       if (!n)
         continue;
       const int* labels =
@@ -88,7 +88,7 @@ void Minimizer_SD::compute(
         fixed_group_,
         labels,
         position_step / force_max,
-        a.force_per_atom.data(),
+        atom_data.force_per_atom.data(),
         position_per_atom.data(),
         trial.position_per_atom.data());
       GPU_CHECK_KERNEL
