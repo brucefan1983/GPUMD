@@ -34,6 +34,7 @@ public:
   void get_inverse(void);
   void get_num_bins(const double rc, int num_bins[]);
   bool is_small_box(const double cutoff) const;
+  int get_max_image_neighbors(int atoms, double rc, int num_cells[3]) const;
   bool is_orthogonal = false;
 };
 
@@ -178,4 +179,29 @@ inline __host__ __device__ void apply_mic(const Box& box, float& x12, float& y12
     y12 = box.float_h[3] * sx12 + box.float_h[4] * sy12 + box.float_h[5] * sz12;
     z12 = box.float_h[6] * sx12 + box.float_h[7] * sy12 + box.float_h[8] * sz12;
   }
+}
+
+struct Expanded_Box {
+  int num_cells[3];
+  float h[18];
+  int max_neighbors;
+  enum Status { Valid, InvalidImages, InvalidBox, InvalidInverse };
+  Status initialize(const Box& box, double rc, int atoms);
+};
+
+inline __device__ void
+apply_mic(const Box& box, const Expanded_Box& ebox, float& x12, float& y12, float& z12)
+{
+  float sx12 = ebox.h[9] * x12 + ebox.h[10] * y12 + ebox.h[11] * z12;
+  float sy12 = ebox.h[12] * x12 + ebox.h[13] * y12 + ebox.h[14] * z12;
+  float sz12 = ebox.h[15] * x12 + ebox.h[16] * y12 + ebox.h[17] * z12;
+  if (box.pbc_x == 1)
+    sx12 -= nearbyint(sx12);
+  if (box.pbc_y == 1)
+    sy12 -= nearbyint(sy12);
+  if (box.pbc_z == 1)
+    sz12 -= nearbyint(sz12);
+  x12 = ebox.h[0] * sx12 + ebox.h[1] * sy12 + ebox.h[2] * sz12;
+  y12 = ebox.h[3] * sx12 + ebox.h[4] * sy12 + ebox.h[5] * sz12;
+  z12 = ebox.h[6] * sx12 + ebox.h[7] * sy12 + ebox.h[8] * sz12;
 }

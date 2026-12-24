@@ -1659,7 +1659,9 @@ void NEP_Spin::check_neighbors(gpuStream_t stream)
 
 void NEP_Spin::initialize_small_box(const Box& box)
 {
-  const int neighbors = get_nep_image_count(num_atoms_, rc, box, expanded_box_.num_cells, false);
+  const int neighbors = box.get_max_image_neighbors(num_atoms_, rc, expanded_box_.num_cells);
+  if (neighbors < 0)
+    report_neighbor_error("Invalid NEP small-box image count.");
   const int slots = std::max(1, std::min(neighbors, paramb_.MN_radial));
   if (!small_box_initialized_ || slots > small_box_capacity_) {
     resize_small_box_storage(slots);
