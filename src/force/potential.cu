@@ -41,6 +41,25 @@ void Potential::reset_state()
     neighbors_->invalidate();
 }
 
+Candidate_List Force_Input::neighbors(NeighborManager& manager) const
+{
+  const bool publish = request && !request->list.NN;
+  manager.update(
+    number_of_atoms,
+    box,
+    position,
+    stream,
+    atoms_per_system,
+    pending_error,
+    publish ? request->cutoff : 0.0);
+  auto list = candidate_list(manager, number_of_atoms);
+  if (publish) {
+    request->list = list;
+    request->coverage = std::max(manager.cutoff(), request->cutoff);
+  }
+  return list;
+}
+
 void Potential::compute(const Force_Input& input)
 {
   if (!name_)
@@ -55,10 +74,8 @@ void Potential::compute(const Force_Input& input)
   if (neighbors_->get_candidate_stride() != static_cast<size_t>(n)) {
     neighbors_->initialize_auto(cutoff, n);
   }
-  neighbors_->update(
-    n, input.box, input.position, input.stream, input.atoms_per_system, input.pending_error);
   neighbors_->check_cutoff(cutoff);
-  compute_domain(input.domain(), candidate_list(*neighbors_, n), {input.group, input.temperature});
+  compute_domain(input.domain(), input.neighbors(*neighbors_), {input.group, input.temperature});
 }
 
 void Potential::compute_domain(
