@@ -57,6 +57,16 @@ def test_nep_neighbor_limits(tmp_path, gpumd_command, replicate, radial, angular
         assert 'radial(max=46,actual=46), angular(max=34,actual=34)' in counts
 
 
+@pytest.mark.parametrize('shift', [0, 96])
+def test_nep_small_box_translation(tmp_path, gpumd_command, shift):
+    xyz = ('3\nLattice="128 0 0 0 8 0 0 0 16" Properties=species:S:1:pos:R:3 pbc="T T T"\n'
+           f'C {2.5 + shift} 3 3\nC {4.000002 + shift} 3 3\nC {8.2 + shift} 3 3\n')
+    commands = POTENTIAL + 'velocity 300 seed 42\ntime_step 0\nensemble nve\ndump_thermo 1\nrun 1\n'
+    _run(tmp_path, gpumd_command, xyz, commands, 2, 1, None)
+    counts = (tmp_path / 'neighbor.out').read_text()
+    assert 'radial(max=2,actual=2), angular(max=1,actual=1)' in counts
+
+
 @pytest.mark.parametrize('kind, left, right, radial, angular_count', [
     ('radial', 6, 14.25, 1, 0),
     ('angular', 6.5, 13.75, 2, 1),

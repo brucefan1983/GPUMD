@@ -202,11 +202,11 @@ static __global__ void gpu_find_nep_neighbors_small_box(
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < N) {
-    float x1 = g_x[n1];
-    float y1 = g_y[n1];
-    float z1 = g_z[n1];
+    const double x1 = g_x[n1];
+    const double y1 = g_y[n1];
+    const double z1 = g_z[n1];
     const int t1 = g_type[n1];
-    if (!isfinite(x1) || !isfinite(y1) || !isfinite(z1)) {
+    if (!isfinite(float(x1)) || !isfinite(float(y1)) || !isfinite(float(z1))) {
       if (error)
         error->record(NEP_Neighbor_Error::Position, n1, 0, 0);
       else
@@ -229,9 +229,9 @@ static __global__ void gpu_find_nep_neighbors_small_box(
             delta[1] = box.float_h[3] * ia + box.float_h[4] * ib + box.float_h[5] * ic;
             delta[2] = box.float_h[6] * ia + box.float_h[7] * ib + box.float_h[8] * ic;
 
-            float x12 = g_x[n2] + delta[0] - x1;
-            float y12 = g_y[n2] + delta[1] - y1;
-            float z12 = g_z[n2] + delta[2] - z1;
+            float x12 = g_x[n2] - x1 + delta[0];
+            float y12 = g_y[n2] - y1 + delta[1];
+            float z12 = g_z[n2] - z1 + delta[2];
 
             apply_mic(box, ebox, x12, y12, z12);
 
