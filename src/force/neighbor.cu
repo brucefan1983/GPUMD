@@ -1098,11 +1098,12 @@ void NeighborManager::update(
   const GPU_Vector<double>& position_per_atom,
   gpuStream_t stream,
   int atoms_per_system,
-  Neighbor_Error* pending_error)
+  Neighbor_Error* pending_error,
+  double minimum_cutoff)
 {
   neighbor_.find_neighbor_global(
     N,
-    rc_,
+    std::max(rc_, minimum_cutoff),
     box,
     position_per_atom,
     required_capacity_.data(),

@@ -170,7 +170,6 @@ inline void compute_single_charge(
     neighbors.invalidate();
     model.compute_small_box(domain, ebox, work);
   } else {
-    neighbors.update(n, box, input.position, domain.stream);
-    model.compute_large_box(domain, candidate_list(neighbors, n), work);
+    model.compute_large_box(domain, input.neighbors(neighbors), work);
   }
 }

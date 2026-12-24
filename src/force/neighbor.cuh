@@ -352,7 +352,8 @@ public:
     const GPU_Vector<double>& position_per_atom,
     gpuStream_t stream = nullptr,
     int atoms_per_system = 0,
-    Neighbor_Error* pending_error = nullptr);
+    Neighbor_Error* pending_error = nullptr,
+    double minimum_cutoff = 0.0);
   void invalidate() { neighbor_.invalidate(); }
   const GPU_Vector<int>& get_candidate_NN() const;
   const GPU_Vector<int>& get_candidate_NL() const;

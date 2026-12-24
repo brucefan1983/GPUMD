@@ -42,6 +42,11 @@ struct Candidate_List {
   size_t max_neighbors;
 };
 
+struct Neighbor_Request {
+  double cutoff = 0.0;
+  Candidate_List list{};
+};
+
 inline bool valid_force_domain(const Force_Domain& domain, const Candidate_List& candidates)
 {
   return domain.num_owned >= 0 && domain.num_owned <= domain.num_centers &&

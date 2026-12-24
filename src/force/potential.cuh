@@ -44,6 +44,9 @@ struct Force_Input {
   int atoms_per_system = 0;
   Neighbor_Error* pending_error = nullptr;
 
+  Neighbor_Request* request = nullptr;
+  Candidate_List neighbors(NeighborManager& manager) const;
+
   Force_Domain domain() const
   {
     return make_force_domain(
