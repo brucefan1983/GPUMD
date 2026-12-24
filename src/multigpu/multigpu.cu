@@ -1257,14 +1257,7 @@ void MultiGPU::build_neighbors(Box& box, double cutoff, bool all_local_rows)
       const int rows = all_local_rows ? part.num_local : part.num_centers;
       pending[p].status = neighbor_status_.data() + p;
       part.neighbor_manager.build(
-        part.num_local,
-        rows,
-        cutoff,
-        box,
-        part.local_position,
-        part.stream.get(),
-        part.neighbor_ids(),
-        &pending[p]);
+        part.num_local, rows, cutoff, box, part.local_position, part.stream.get(), &pending[p]);
     }
     bool retry = false;
     for (int p = 0; p < number_of_partitions_; ++p) {

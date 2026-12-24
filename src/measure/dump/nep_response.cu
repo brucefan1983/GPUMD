@@ -658,7 +658,7 @@ void NEP_Response::compute_large_box(
   GPU_CHECK_KERNEL
 
   find_properties_many_body_response<<<grid_size, BLOCK_SIZE>>>(
-    part ? part->neighbor_ids() : nullptr,
+    nullptr,
     data_.neighbor_error.data(),
     is_dipole_model,
     N,

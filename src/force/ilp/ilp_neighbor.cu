@@ -370,7 +370,7 @@ static __device__ void find_reverse(
       atomicExch(&status->missing, 1);
       return;
     }
-    const int slot = find_reverse_neighbor(i, j, n, global_id, counts, list);
+    const int slot = find_reverse_neighbor(i, j, n, nullptr, counts, list);
     if (slot < 0) {
       atomicExch(&status->missing, 1);
       return;

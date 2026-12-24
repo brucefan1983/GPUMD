@@ -56,7 +56,6 @@ public:
     GPU_Vector<int> local_id;
     std::vector<Group> local_group;
     NeighborManager neighbor_manager;
-    const int* neighbor_ids() const { return local_id.size() ? local_id.data() : nullptr; }
     GPU_Pinned_Vector<unsigned char> readback;
 
     template <typename T>

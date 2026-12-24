@@ -452,16 +452,10 @@ static void sort_neighbor_list(
   int MN,
   const GPU_Vector<int>& NN,
   GPU_Vector<int>& NL,
-  gpuStream_t stream,
-  const int* global_id)
+  gpuStream_t stream)
 {
-  if (global_id) {
-    gpu_sort_neighbor_list<true><<<num_centers, std::min(1024, MN), MN * sizeof(int), stream>>>(
-      candidate_stride, NN.data(), NL.data(), global_id);
-  } else {
-    gpu_sort_neighbor_list<<<num_centers, std::min(1024, MN), MN * sizeof(int), stream>>>(
-      candidate_stride, NN.data(), NL.data());
-  }
+  gpu_sort_neighbor_list<<<num_centers, std::min(1024, MN), MN * sizeof(int), stream>>>(
+    candidate_stride, NN.data(), NL.data());
   GPU_CHECK_KERNEL
 }
 
@@ -483,7 +477,6 @@ static void build_neighbor_list(
   bool include_cutoff,
   gpuStream_t stream,
   int atoms_per_system = 0,
-  const int* global_id = nullptr,
   NeighborBuild* pending = nullptr,
   bool allow_resize = true)
 {
@@ -568,7 +561,7 @@ static void build_neighbor_list(
     CHECK(gpuMemsetAsync(required, 0, sizeof(int), stream));
   }
 
-  sort_neighbor_list(num_centers, candidate_stride, MN, NN, NL, stream, global_id);
+  sort_neighbor_list(num_centers, candidate_stride, MN, NN, NL, stream);
 }
 
 void find_neighbor(
@@ -605,7 +598,6 @@ void find_neighbor(
     include_cutoff,
     stream,
     0,
-    nullptr,
     nullptr,
     allow_resize);
 }
@@ -812,7 +804,6 @@ void Neighbor::build(
   const GPU_Vector<double>& position_per_atom,
   int* required_capacity,
   gpuStream_t stream,
-  const int* global_id,
   NeighborBuild* pending)
 {
   const size_t position_stride = position_per_atom.size() / 3;
@@ -859,7 +850,6 @@ void Neighbor::build(
     true,
     stream,
     0,
-    global_id,
     pending);
 }
 
@@ -1069,28 +1059,18 @@ void NeighborManager::build(
   Box& box,
   const GPU_Vector<double>& position_per_atom,
   gpuStream_t stream,
-  const int* global_id,
   NeighborBuild* pending)
 {
   if (required_capacity_.size() == 0) {
     required_capacity_.resize(1);
   }
   neighbor_.build(
-    num_local,
-    num_centers,
-    rc,
-    box,
-    position_per_atom,
-    required_capacity_.data(),
-    stream,
-    global_id,
-    pending);
+    num_local, num_centers, rc, box, position_per_atom, required_capacity_.data(), stream, pending);
   rc_ = rc;
   initialized_ = !pending || !num_centers;
   if (pending) {
     pending->rows = num_centers;
     pending->stream = stream;
-    pending->global_id = global_id;
   }
 }
 
@@ -1105,13 +1085,7 @@ bool NeighborManager::finish_build(NeighborBuild& pending)
     return false;
   }
   sort_neighbor_list(
-    pending.rows,
-    static_cast<int>(NN.size()),
-    pending.capacity,
-    NN,
-    NL,
-    pending.stream,
-    pending.global_id);
+    pending.rows, static_cast<int>(NN.size()), pending.capacity, NN, NL, pending.stream);
   initialized_ = true;
   return true;
 }
