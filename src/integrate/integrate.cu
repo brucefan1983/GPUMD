@@ -453,7 +453,9 @@ void Integrate::parse_ensemble(
   } else if (method == EnsembleType::TI_SPRING) {
     type_ = method;
     ensemble_ = std::make_unique<Ensemble_TI_Spring>(tokens);
-  } else if (method == EnsembleType::WALL_PISTON) {
+  } else if (
+    method == EnsembleType::WALL_PISTON || method == EnsembleType::WALL_MIRROR ||
+    method == EnsembleType::WALL_HARMONIC) {
     type_ = method;
     ensemble_ = std::make_unique<Ensemble_Wall>(type_, tokens);
   } else if (method == EnsembleType::NPHUG) {
@@ -462,9 +464,6 @@ void Integrate::parse_ensemble(
   } else if (method == EnsembleType::TI) {
     type_ = method;
     ensemble_ = std::make_unique<Ensemble_TI>(tokens);
-  } else if (method == EnsembleType::WALL_MIRROR) {
-    type_ = method;
-    ensemble_ = std::make_unique<Ensemble_Wall>(type_, tokens);
   } else if (method == EnsembleType::TI_RS) {
     type_ = method;
     auto ensemble_rs = std::make_unique<Ensemble_TI_RS>(tokens);
@@ -477,9 +476,6 @@ void Integrate::parse_ensemble(
     temperature1_ = ensemble_as->t_start;
     temperature2_ = ensemble_as->t_stop;
     ensemble_ = std::move(ensemble_as);
-  } else if (method == EnsembleType::WALL_HARMONIC) {
-    type_ = method;
-    ensemble_ = std::make_unique<Ensemble_Wall>(type_, tokens);
   } else if (method == EnsembleType::TI_LIQUID) {
     type_ = method;
     ensemble_ = std::make_unique<Ensemble_TI_Liquid>(tokens);

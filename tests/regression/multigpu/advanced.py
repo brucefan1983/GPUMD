@@ -199,9 +199,9 @@ def simulation(name, files, kind, axis='x', counts=(2, 3), quick=False, reason='
     source = 'topology.in' if kind == 'molecular' else axis
     commands = [f'potential potential.txt {source}', 'time_step .025']
     if reason:
-        commands.extend(['ensemble nve', 'run 1'])
+        commands.extend(['ensemble nve', 'dump_thermo 1', 'run 1'])
         files['run.in'] = '\n'.join(commands) + '\n'
-        return Case(name, 'advanced', files, (), (2,), axis, kind='fallback' if kind == 'fcp' else 'reject',
+        return Case(name, 'advanced', files, ('thermo.out',) if kind == 'fcp' else (), (2,), axis, kind='fallback' if kind == 'fcp' else 'reject',
                     reason='potential fcp.' if kind == 'fcp' else reason)
     fields = PROPERTIES if kind == 'fcp' else PROPERTIES + ' charge'
     for steps in (3, 4):

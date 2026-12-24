@@ -140,6 +140,8 @@ struct Structure_Data {
   {
     if (method < 0)
       return;
+    if (part && !part->ready)
+      PRINT_INPUT_ERROR("Group selection requires indexed structure data.");
     if (part) {
       auto& selected = part->select_centers(groups, method, group);
       count = selected.size();

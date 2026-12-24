@@ -284,7 +284,7 @@ void Run::perform_a_run(const int number_of_steps)
     if (updates)
       measure_.pre_force(
         number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
-    if (integrate_.compute1_on_partition_streams())
+    if (multi && (!updates || integrate_.compute1_on_partition_streams()))
       force_.compute_on_partition_streams(box_, stream_verlet && !sample.atoms);
     else
       compute_force();
