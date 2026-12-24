@@ -468,6 +468,8 @@ static __global__ void find_partial_force_angular(
 }
 
 static __global__ void find_properties_many_body_response(
+  const int* ids,
+  Neighbor_Error* error,
   const bool is_dipole,
   const int number_of_particles,
   const int N1,
@@ -522,22 +524,13 @@ static __global__ void find_properties_many_body_response(
       float f12y = g_f12y[index];
       float f12z = g_f12z[index];
 
-      int l = 0;
-      int r = g_neighbor_number[n2];
-      int m = 0;
-      int tmp_value = 0;
-      while (l < r) {
-        m = (l + r) >> 1;
-        tmp_value = g_neighbor_list[static_cast<size_t>(number_of_particles) * m + n2];
-        if (tmp_value < n1) {
-          l = m + 1;
-        } else if (tmp_value > n1) {
-          r = m - 1;
-        } else {
-          break;
-        }
+      const int slot =
+        find_reverse_neighbor(n1, n2, number_of_particles, ids, g_neighbor_number, g_neighbor_list);
+      if (slot < 0) {
+        error->record(Neighbor_Error::Missing, n1, 0, 0);
+        return;
       }
-      index = static_cast<size_t>(number_of_particles) * ((l + r) >> 1) + n2;
+      index = static_cast<size_t>(number_of_particles) * slot + n2;
       float f21x = g_f12x[index];
       float f21y = g_f12y[index];
       float f21z = g_f12z[index];
@@ -665,6 +658,8 @@ void NEP_Response::compute_large_box(
   GPU_CHECK_KERNEL
 
   find_properties_many_body_response<<<grid_size, BLOCK_SIZE>>>(
+    part ? part->neighbor_ids() : nullptr,
+    data_.neighbor_error.data(),
     is_dipole_model,
     N,
     N1,
@@ -683,6 +678,7 @@ void NEP_Response::compute_large_box(
     force_per_atom_.data() + N * 2,
     virial_per_atom_.data());
   GPU_CHECK_KERNEL
+  check_nep_neighbors(data_.neighbor_error);
 }
 
 void NEP_Response::compute_small_box(Box& box, const GPU_Vector<double>& position)

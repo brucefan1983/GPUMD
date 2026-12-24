@@ -45,6 +45,7 @@ public:
   ~ReaxFFEngine() = default;
 
   void compute(const Force_Input& input);
+  void reset_state() { qeq_hist_count_ = 0; }
 
   static void
   compute_partitions(MultiGPU& devices, Box& box, ReaxFFEngine<real>** engines, bool rebuilt);
@@ -60,7 +61,6 @@ private:
   bool has_torsions_ = true;
   bool has_hbonds_ = true;
 
-  ForceFieldTyped<real> ff_typed_;
   DeviceParamsT<real> d_params_{};
 
   GPU_Vector<SingleBodyParamsT<real>> d_sbp_;
@@ -96,7 +96,6 @@ private:
   GPU_Vector<real> qeq_s_;
   GPU_Vector<real> qeq_t_;
   Atom_State<real, true> qeq_history_;
-  size_t history_generation_ = size_t(-1);
   GPU_Vector<real> qeq_r_s_;
   GPU_Vector<real> qeq_r_t_;
   GPU_Vector<real> qeq_d_s_;
@@ -105,50 +104,25 @@ private:
   GPU_Vector<real> qeq_q_t_;
   GPU_Vector<real> qeq_z_s_;
   GPU_Vector<real> qeq_z_t_;
-  GPU_Vector<double> qeq_scalars_;
+  std::vector<GPU_Vector<double>> qeq_scalars_;
   int qeq_hist_count_ = 0;
 
-  void upload_parameters();
-  void clear_properties();
-  void initialize_buffers(int num_atoms, bool distributed = false);
+  void upload_parameters(const ForceFieldTyped<real>& ff);
+  void initialize_buffers(int num_atoms, gpuStream_t stream, bool distributed = false);
+  void clear_properties(gpuStream_t stream);
   void migrate_history(MultiGPU& devices);
   static void compute_partition_bonds(MultiGPU& devices, Box& box, ReaxFFEngine<real>** engines);
-
   static void solve_qeq(
     MultiGPU* devices,
     ReaxFFEngine<real>** engines,
-    Box& box,
-    const GPU_Vector<int>* type = nullptr,
-    const GPU_Vector<double>* position = nullptr);
-
-  void compute_bond_orders(
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    const Candidate_List& candidates,
-    bool distributed = false);
-
-  void correct_bond_orders(const GPU_Vector<int>& type, int centers);
-
-  void compute_bonded_terms(
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    int num_owned = -1,
-    const int* id = nullptr);
-
-  void compute_bond_order_forces(int num_owned = -1, const int* id = nullptr);
-  void compute_bond_forces(int num_owned, const int* id);
-
-  void compute_nonbonded_and_flush(
-    int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    const Candidate_List& candidates,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
+    const Box& box,
+    const Force_Domain* single = nullptr);
+  void compute_bond_orders(const Force_Domain& domain, const Candidate_List& candidates);
+  void correct_bond_orders(const Force_Domain& domain);
+  void compute_bonded_terms(const Force_Domain& domain, const int* ids = nullptr);
+  void compute_bond_order_forces(const Force_Domain& domain, const int* ids = nullptr);
+  void compute_bond_forces(const Force_Domain& domain, const int* ids = nullptr);
+  void compute_nonbonded_and_flush(const Force_Domain& domain, const Candidate_List& candidates);
 };
 
 } // namespace reaxff

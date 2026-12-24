@@ -19,54 +19,58 @@ Force evaluation of the replicas on one GPU.
 ------------------------------------------------------------------------------*/
 
 #pragma once
+#include "force/single_potential.cuh"
 #include "model/box.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
 #include <string>
 
-constexpr int REPLICA_SMALL_BOX_NEIGHBORS = 2000;
-
 struct Force_Domain;
 
 void prepare_replica_force(const Force_Domain& domain, double* position);
 
-class NEP_Replica;
-class NEP_Charge_Replica;
+struct NEP_Model;
+class NEP_Charge_Model;
+class NEP_Charge_VDW_Model;
 class RunInput;
+
+Potential_Model read_replica_potential(
+  std::vector<std::string>& tokens,
+  const RunInput& run_input,
+  const Atom& atom,
+  const std::vector<Group>& group,
+  unsigned long long& hash);
+
+struct Replica_Model {
+  Replica_Model();
+  ~Replica_Model();
+  void initialize(
+    const Potential_Model& model, const std::string& filename, const RunInput& input, bool verbose);
+
+  std::unique_ptr<const NEP_Model> energy_nep;
+  std::unique_ptr<const NEP_Charge_Model> charge_nep;
+  std::unique_ptr<const NEP_Charge_VDW_Model> vdw_nep;
+};
 
 class Replica_Force
 {
 public:
-  Replica_Force();
-  ~Replica_Force();
-
-  // potential_file is the file of the potential command of run.in; verbose prints the
-  // model information (once for all GPUs).
+  explicit Replica_Force(const std::vector<Group>& group) : group_(group) {}
   void initialize(
-    const std::string& potential_file,
+    const Replica_Model& shared,
+    const Potential_Model& model,
+    const std::vector<std::string>& tokens,
     const Box& box,
-    const int number_of_atoms,
-    const RunInput& run_input,
-    const bool verbose);
-  void clear();
-  NEP_Replica& energy_nep() { return *energy_nep_; }
-  bool is_charge_nep() const { return charge_nep_ != nullptr; }
-
-  // Allocates the per-stream state; compute() requires it.
-  void prepare_stream(const gpuStream_t stream);
-
-  // Wraps positions into the box and evaluates potential, force and virial on a stream.
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<int>& type,
-    GPU_Vector<double>& potential_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom,
-    const gpuStream_t stream);
+    Atom& atom,
+    const RunInput& input,
+    gpuStream_t stream,
+    bool verbose);
+  void compute(Box& box, Atom& atom, gpuStream_t stream);
+  double domain_cutoff() const { return potential_->domain_cutoff(); }
+  void reset_state();
 
 private:
-  std::unique_ptr<NEP_Replica> energy_nep_;
-  std::unique_ptr<NEP_Charge_Replica> charge_nep_;
+  const std::vector<Group>& group_;
+  std::unique_ptr<Potential> potential_;
+  bool wrap_ = true;
 };

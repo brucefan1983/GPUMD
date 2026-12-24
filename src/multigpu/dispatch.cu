@@ -1,8 +1,7 @@
-#include "force/force.cuh"
+#include "force/single_potential.cuh"
 #include "integrate/integrate.cuh"
 #include "multigpu.cuh"
 #include "utilities/nep_io/compact_nep.cuh"
-#include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
 
 #ifndef GPUMD_WPE_ENABLED
@@ -96,21 +95,21 @@ static std::string single_gpu_reason(const RunInput& run_input, const Box& box)
       return key;
     }
     if (key == "potential" && tokens.size() >= 2) {
-      const auto model = get_potential_model(get_compact_nep_filename(tokens[1]));
-      if (!Force::supports_partitions(model))
-        return "potential " + model;
+      const auto model = read_potential_model(get_compact_nep_filename(tokens[1]));
+      if (model.layout == Potential_Model::Single)
+        return "potential " + model.name;
     } else if (key == "active" || key == "dump_observer") {
       for (size_t i = key == "active" ? 6 : 5; i < tokens.size(); ++i) {
-        const auto model = get_potential_model(tokens[i]);
-        if (!Force::supports_partitions(model))
-          return key + " model " + model;
+        const auto model = read_potential_model(tokens[i]);
+        if (model.layout == Potential_Model::Single)
+          return key + " model " + model.name;
       }
     } else if (key == "ensemble" && tokens.size() >= 2 && tokens[1] == "ti_nep") {
       for (size_t i = 2; i + 1 < tokens.size(); i += 2) {
         if (tokens[i] == "nep2") {
-          const auto model = get_potential_model(tokens[i + 1]);
-          if (!Force::supports_partitions(model))
-            return "ti_nep model " + model;
+          const auto model = read_potential_model(tokens[i + 1]);
+          if (model.layout == Potential_Model::Single)
+            return "ti_nep model " + model.name;
         }
       }
     }
@@ -136,7 +135,10 @@ int MultiGPU::select_partitions(int partitions, const RunInput& run_input, const
 void MultiGPU::parse_direction(std::vector<std::string>& tokens)
 {
 #ifndef GPUMD_WPE_ENABLED
-  if (tokens.size() == 3 && Force::supports_partition_direction(get_potential_model(tokens[1]))) {
+  if (tokens.size() != 3)
+    return;
+  const auto model = read_potential_model(tokens[1]);
+  if (model.layout != Potential_Model::Single && !model.second_file) {
     set_direction(tokens[2]);
     tokens.resize(2);
   }

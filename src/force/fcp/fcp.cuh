@@ -17,18 +17,25 @@
 #include "force/potential.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
+#include <string>
 #include <vector>
+
+std::vector<std::string> fcp_parameter_files(const char* filename);
 
 class MultiGPU;
 
-template <typename I, typename F>
+struct Host_Clusters {
+  std::vector<int> atom[6], index;
+  std::vector<float> phi, weight, xij, yij, zij;
+};
+
 struct FCP_Clusters {
-  I atom[6], index;
-  F xij, yij, zij, weight, phi;
+  GPU_Vector<int> atom[6], index;
+  GPU_Vector<float> phi, weight, xij, yij, zij;
 };
 
 struct FCP_Data {
-  FCP_Clusters<GPU_Vector<int>, GPU_Vector<float>> clusters[7];
+  FCP_Clusters clusters[7];
   GPU_Vector<float> u, r0, pfv;
   std::vector<int> ids;
   int owned = 0;
@@ -45,21 +52,14 @@ public:
 
 protected:
   int heat_order_;
-  char file_path_[200];
-  FCP_Clusters<std::vector<int>, std::vector<float>> model_[7];
+  std::string file_path_;
+  Host_Clusters model_[7];
   std::vector<float> r0_;
   std::vector<FCP_Data> partitions_;
-  GPU_Vector<double> total_force_;
   std::vector<GPU_Vector<double>> partial_forces_;
   std::vector<int> local_index_;
   std::vector<float> local_r0_;
-  void finish_order(int order);
   void prepare_partition(FCP_Data& data);
   void compute_raw(FCP_Data& data, const Force_Domain& domain, double* total_force);
   void read_r0(const int N, std::vector<float>& r0);
-  void read_fc2(const int N, const Box& box, const std::vector<float>& r0);
-  void read_fc3(const int N, const Box& box, const std::vector<float>& r0);
-  void read_fc4(const int N);
-  void read_fc5(const int N);
-  void read_fc6(const int N);
 };

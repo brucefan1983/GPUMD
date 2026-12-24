@@ -176,7 +176,6 @@ private:
     const int count = devices.number_of_partitions();
     const int layers = outer ? 4 : 2;
     const size_t bytes = sizeof(Value) * width;
-    devices.synchronize();
     for (int p = 0; p < count; ++p) {
       const auto& part = devices.partition(p);
       const int owned = part.atom.number_of_atoms;

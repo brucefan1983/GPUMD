@@ -1,9 +1,24 @@
+/*
+    Copyright 2017 Zheyong Fan and GPUMD development team
+    This file is part of GPUMD.
+    GPUMD is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Lesser General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+    GPUMD is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Lesser General Public License for more details.
+    You should have received a copy of the GNU Lesser General Public License
+    along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
 #pragma once
 
 #include "data.cuh"
 #include "force/dftd3/dftd3.cuh"
-#include "force/distributed_pppm.cuh"
-#include "force/ewald.cuh"
+#include "force/long_range/distributed_pppm.cuh"
+#include "force/long_range/ewald.cuh"
 #include "force/nep/nep_neighbor.cuh"
 #include "multigpu/multigpu.cuh"
 #include <algorithm>
@@ -39,23 +54,18 @@ class Charge_Partitions
 {
 public:
   void compute(
-    Model& model,
+    const Model& model,
     typename Model::Workspace& workspace,
     const NEP_Batch& batch,
-    bool has_charge,
     Ewald* dispersion,
     DFTD3* d3)
   {
     auto& devices = batch.devices;
     auto& box = batch.box;
-    if (has_charge) {
-      if (!box.pbc_x || !box.pbc_y)
-        PRINT_INPUT_ERROR("qNEP MD supports only pbc=\"T T T\" or pbc=\"T T F\".");
-      if (!box.pbc_z)
-        workspace.slab.prepare(devices, box);
-    } else if (!box.pbc_x || !box.pbc_y || !box.pbc_z) {
-      PRINT_INPUT_ERROR("Cannot use non-periodic boundaries for vdW NEP models.");
-    }
+    const bool has_charge = model.has_charge();
+    check_charge_boundaries(box, has_charge);
+    if (!box.pbc_z)
+      workspace.slab.prepare(devices, box);
 
     if (partitions_.empty())
       initialize(model, devices, d3);
@@ -88,7 +98,9 @@ public:
           has_charge,
           dispersion != nullptr,
           false);
-      find_nep_neighbors_large_box(model.paramb_, local, batch.candidates(p), data, nullptr);
+      find_nep_neighbors_large_box(
+        model.paramb_, local, batch.candidates(p), data, work.error.data());
+      work.error.copy_to_host_async(errors_.data() + p, local.stream);
       model.compute_descriptors(local, work.ann, data);
       atoms[p] = {
         n,
@@ -119,6 +131,13 @@ public:
         workspace.ewald.compute(devices, box, atoms);
       if (dispersion)
         dispersion->compute(devices, box, atoms);
+    }
+
+    for (int p = 0; p < count; ++p) {
+      if (devices.local_atom(p).number_of_atoms && errors_[p].kind) {
+        fprintf(stderr, "Partition %d, local index.\n", p);
+        errors_[p].check();
+      }
     }
 
     if (has_charge) {
@@ -166,18 +185,21 @@ private:
   struct Partition {
     typename Model::ANN ann;
     NEP_Charge_Data data;
+    GPU_Vector<NEP_Neighbor_Error> error;
     GPU_Vector<float> parameters;
     GPU_Vector<double> energy_reference;
     std::unique_ptr<DFTD3> d3;
   };
   Distributed_PPPM pppm_;
   std::vector<Partition> partitions_;
+  GPU_Pinned_Vector<NEP_Neighbor_Error> errors_;
   GPU_Vector<double> sums_[MultiGPU::max_partitions];
 
-  void initialize(Model& model, MultiGPU& devices, DFTD3* d3)
+  void initialize(const Model& model, MultiGPU& devices, DFTD3* d3)
   {
     const int count = devices.number_of_partitions();
     partitions_.resize(count);
+    errors_.resize(count);
     std::vector<float> parameters;
     std::vector<double> reference;
     const int source = model.parameters_.device_id();
@@ -200,16 +222,16 @@ private:
           model.parameters_.copy_to_host(parameters.data());
           model.energy_reference_.copy_to_host(reference.data());
         }
-        work.parameters.resize(parameters.size());
-        work.parameters.copy_from_host(parameters.data());
-        work.energy_reference.resize(reference.size());
-        work.energy_reference.copy_from_host(reference.data());
+        work.parameters.assign(parameters);
+        work.energy_reference.assign(reference);
         work.ann = model.annmb_;
         model.update_potential(work.parameters.data(), work.ann);
         work.ann.q_scaler = work.parameters.data() + work.ann.num_para;
         work.ann.energy_reference = work.energy_reference.data();
       }
-      sums_[p].resize(1);
+      work.error.resize(1, {});
+      if (model.has_charge())
+        sums_[p].resize(1);
       if (d3 && (p != 0 || device != source)) {
         work.d3 = std::make_unique<DFTD3>();
         work.d3->initialize_partition(*d3);

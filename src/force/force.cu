@@ -49,173 +49,62 @@ Major contributors:
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
 #include <cmath>
-#include <cstring>
 #include <vector>
 
 Force::Force() = default;
 
 Force::~Force() = default;
 
-struct Potential_Model {
-  enum Type {
-    Nep,
-    LJ,
-    SW,
-    Tersoff1988,
-    Tersoff1989,
-    Eam,
-    Alloy,
-    Adp,
-    Meam,
-    IlpNep,
-    IlpTersoff,
-    IlpSw,
-    Fcp,
-    Molecular,
-    Reaxff,
-    External
-  };
-  Type type;
-  Partition_Mode mode;
-  bool second_file = false;
-  External_Potential::Factory create = nullptr;
-};
-
-static Potential_Model potential_model(const std::string& name)
-{
-  using Model = Potential_Model;
-  if (name == "lj")
-    return {Model::LJ, Partition_Mode::Domain};
-  if (name == "sw")
-    return {Model::SW, Partition_Mode::Domain};
-  if (name == "tersoff_1988")
-    return {Model::Tersoff1988, Partition_Mode::Domain};
-  if (name == "tersoff_1989")
-    return {Model::Tersoff1989, Partition_Mode::Domain};
-  if (name == "eam_zhou_2004" || name == "eam_dai_2006")
-    return {Model::Eam, Partition_Mode::Domain};
-  if (name == "eam/alloy")
-    return {Model::Alloy, Partition_Mode::Domain};
-  if (name == "adp")
-    return {Model::Adp, Partition_Mode::Domain};
-  if (name == "meam")
-    return {Model::Meam, Partition_Mode::AllRows};
-  if (name == "nep_ilp")
-    return {Model::IlpNep, Partition_Mode::Layers, true};
-  if (name == "tersoff_ilp")
-    return {Model::IlpTersoff, Partition_Mode::Layers, true};
-  if (name == "sw_ilp")
-    return {Model::IlpSw, Partition_Mode::Layers, true};
-  if (name == "fcp")
-    return {Model::Fcp, Partition_Mode::Collective};
-  if (name == "reaxff")
-    return {Model::Reaxff, Partition_Mode::Collective};
-  if (name == "molecular")
-    return {Model::Molecular, Partition_Mode::Topology, true};
-  if (
-    name == "nep" || name == "nep_temperature" || name == "nep_spin" || name == "qnep1" ||
-    name == "qnep2" || name == "qnep3" || name == "nep_vdw" || name == "qnep3_vdw")
-    return {Model::Nep, Partition_Mode::Collective};
-  auto external = external_potential(name);
-  if (
-    !external.create || external.mode == Partition_Mode::Collective ||
-    external.mode == Partition_Mode::Topology)
-    external.mode = Partition_Mode::Single;
-  return {Model::External, external.mode, external.second_file, external.create};
-}
-
-bool Force::supports_partitions(const std::string& model)
-{
-  return potential_model(model).mode != Partition_Mode::Single;
-}
-
-bool Force::supports_partition_direction(const std::string& model)
-{
-  const auto selected = potential_model(model);
-  return selected.mode != Partition_Mode::Single && !selected.second_file;
-}
-
-std::unique_ptr<Potential> Force::create_nep_potential(
-  const std::vector<std::string>& tokens,
-  const std::string& model,
-  const int number_of_atoms,
-  const RunInput& run_input)
-{
-  if (tokens.size() != 2) {
-    PRINT_INPUT_ERROR("NEP potentials expect a filename and an optional partition direction.");
-  }
-  if (model == "nep_spin") {
-    if (!potentials_.empty()) {
-      PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
-    }
-    spin_runtime_.reset(new Spin_Runtime(run_input));
-    return spin_runtime_->create_potential(tokens[1], number_of_atoms, multigpu_);
-  }
-  return create_nep(model, tokens[1], number_of_atoms, run_input);
-}
-
-std::unique_ptr<Potential> Force::create_non_nep_potential(
-  const std::vector<std::string>& tokens,
+static std::unique_ptr<Potential> create_non_nep_potential(
   const Potential_Model& model,
-  FILE* fid_potential,
-  char* potential_name,
-  const int num_types,
+  const std::vector<std::string>& tokens,
+  FILE* file,
+  char* name,
+  int num_types,
   const Box& box,
   Atom& atom,
-  const RunInput& run_input)
+  const RunInput& run_input,
+  MultiGPU* devices)
 {
-  const int num_param = tokens.size();
-  const int number_of_atoms = multigpu_ ? 1 : atom.number_of_atoms;
+  const int n = devices ? 1 : atom.number_of_atoms;
   using Model = Potential_Model;
   switch (model.type) {
     case Model::Tersoff1989:
-      return std::make_unique<Tersoff1989>(fid_potential, num_types, number_of_atoms);
+      return std::make_unique<Tersoff1989>(file, num_types, n);
     case Model::Tersoff1988:
-      return std::make_unique<Tersoff1988>(fid_potential, num_types, number_of_atoms);
+      return std::make_unique<Tersoff1988>(file, num_types, n);
     case Model::SW:
-      return std::make_unique<SW>(fid_potential, num_types, number_of_atoms);
+      return std::make_unique<SW>(file, num_types, n);
     case Model::LJ:
-      return std::make_unique<LJ>(fid_potential, num_types);
+      return std::make_unique<LJ>(file, num_types);
     case Model::Eam:
-      return std::make_unique<EAM>(fid_potential, potential_name, num_types, number_of_atoms);
+      return std::make_unique<EAM>(file, name, num_types, n);
     case Model::Alloy:
-      if (num_param != 2)
+      if (tokens.size() != 2)
         PRINT_INPUT_ERROR("EAM/alloy expects only the potential filename.");
-      return std::make_unique<EAMAlloy>(tokens[1].c_str(), number_of_atoms);
+      return std::make_unique<EAMAlloy>(tokens[1].c_str(), n);
     case Model::Adp:
-      return std::make_unique<ADP>(tokens[1].c_str(), number_of_atoms);
+      return std::make_unique<ADP>(tokens[1].c_str(), n);
     case Model::Meam:
-      if (num_param != 2)
+      if (tokens.size() != 2)
         PRINT_INPUT_ERROR("MEAM expects only the potential descriptor filename.");
       return std::make_unique<MEAM>(tokens[1].c_str(), num_types);
-    case Model::Fcp: {
-      auto fcp = std::make_unique<FCP>(
-        fid_potential, num_types, atom.number_of_atoms, box, multigpu_ != nullptr);
-      fcp_ = fcp.get();
-      return fcp;
-    }
-    case Model::Molecular: {
-      if (num_param != 3)
+    case Model::Fcp:
+      return std::make_unique<FCP>(file, num_types, atom.number_of_atoms, box, devices != nullptr);
+    case Model::Molecular:
+      if (tokens.size() != 3)
         PRINT_INPUT_ERROR(
           "The molecular potential requires a force-field file and a topology file.");
-      auto molecular = std::make_unique<Molecular>(
-        tokens[1].c_str(), tokens[2].c_str(), atom, multigpu_ != nullptr);
-      molecular_ = molecular.get();
-      return molecular;
-    }
-    case Model::Reaxff: {
-      if (num_param != 2)
+      return std::make_unique<Molecular>(
+        tokens[1].c_str(), tokens[2].c_str(), atom, devices != nullptr);
+    case Model::Reaxff:
+      if (tokens.size() != 2)
         PRINT_INPUT_ERROR("ReaxFF requires exactly one potential file.\n");
-      all_local_rows_ = true;
-      auto reaxff =
-        std::make_unique<ReaxFF>(fid_potential, num_types, atom, tokens[1], run_input, multigpu_);
-      reaxff_ = reaxff.get();
-      return reaxff;
-    }
+      return std::make_unique<ReaxFF>(file, num_types, atom, tokens[1], run_input, devices);
     case Model::IlpNep:
     case Model::IlpTersoff:
     case Model::IlpSw: {
-      if (num_param != 3) {
+      if (tokens.size() != 3) {
         if (model.type == Model::IlpNep)
           PRINT_INPUT_ERROR("potential should contain an ILP potential file and a NEP map file.\n");
         if (model.type == Model::IlpTersoff)
@@ -226,24 +115,51 @@ std::unique_ptr<Potential> Force::create_non_nep_potential(
       FILE* secondary = my_fopen(tokens[2].c_str(), "r");
       std::unique_ptr<Potential> potential;
       if (model.type == Model::IlpNep)
-        potential = std::make_unique<ILP_NEP>(fid_potential, secondary, num_types, number_of_atoms);
+        potential = std::make_unique<ILP_NEP>(file, secondary, num_types, n);
       else if (model.type == Model::IlpTersoff)
-        potential =
-          std::make_unique<ILP_TERSOFF>(fid_potential, secondary, num_types, number_of_atoms);
+        potential = std::make_unique<ILP_TERSOFF>(file, secondary, num_types, n);
       else
-        potential =
-          std::make_unique<ILP_TMD_SW>(fid_potential, secondary, num_types, number_of_atoms);
+        potential = std::make_unique<ILP_TMD_SW>(file, secondary, num_types, n);
       fclose(secondary);
       return potential;
     }
-    case Model::External:
-      if (model.create)
-        return model.create(tokens, number_of_atoms);
-      break;
-    case Model::Nep:
-      break;
+    default:
+      PRINT_INPUT_ERROR("illegal potential model.\n");
   }
-  PRINT_INPUT_ERROR("illegal potential model.\n");
+}
+
+static void check_nep_parameters(const std::vector<std::string>& tokens)
+{
+  if (tokens.size() != 2)
+    PRINT_INPUT_ERROR(
+      "NEP potentials expect only the potential filename. Remove the partition direction.");
+}
+
+std::unique_ptr<Potential> create_single_potential(
+  const Potential_Model& model,
+  const std::vector<std::string>& tokens,
+  const Box& box,
+  Atom& atom,
+  const RunInput& run_input,
+  MultiGPU* devices)
+{
+  if (model.is_nep) {
+    check_nep_parameters(tokens);
+    return create_nep(model, tokens[1], atom.number_of_atoms, run_input, devices);
+  }
+  if (run_input.contains("dftd3"))
+    PRINT_INPUT_ERROR("The dftd3 command requires a supported NEP potential.");
+  if (model.create)
+    return model.create(tokens, devices ? 1 : atom.number_of_atoms);
+  FILE* file = my_fopen(tokens[1].c_str(), "r");
+  char name[100];
+  int num_types;
+  const int count = fscanf(file, "%99s%d", name, &num_types);
+  PRINT_SCANF_ERROR(count, 2, "Reading error for potential header.");
+  auto potential =
+    create_non_nep_potential(model, tokens, file, name, num_types, box, atom, run_input, devices);
+  fclose(file);
+  return potential;
 }
 
 void Force::parse_potential(
@@ -273,65 +189,46 @@ void Force::parse_potential(
   if (potential_mode_ != PotentialMode::Unspecified) {
     PRINT_INPUT_ERROR("All potential commands must precede potential_mode.");
   }
-  const auto model = read_nep_model_if_present(tokens[1], atom);
-  const bool is_nep = !model.empty();
-  std::unique_ptr<Potential> potential;
   if (multigpu_ && multigpu_->initialized())
     PRINT_INPUT_ERROR("All potentials must be specified before multi-GPU initialization.");
-  if (is_nep) {
-    potential = create_nep_potential(tokens, model, atom.number_of_atoms, run_input);
+  const auto model = read_potential_model(tokens[1], atom);
+  std::unique_ptr<Potential> potential;
+  if (model.type == Potential_Model::Spin) {
+    check_nep_parameters(tokens);
+    if (!potentials_.empty())
+      PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
+    spin_runtime_.reset(new Spin_Runtime(run_input));
+    potential = spin_runtime_->create_potential(tokens[1], atom.number_of_atoms, multigpu_);
   } else {
-    if (run_input.contains("dftd3")) {
-      PRINT_INPUT_ERROR("The dftd3 command requires a supported NEP potential.");
-    }
-    FILE* fid_potential = my_fopen(tokens[1].c_str(), "r");
-    char potential_name[100];
-    int count = fscanf(fid_potential, "%99s", potential_name);
-    if (count != 1) {
-      PRINT_INPUT_ERROR("reading error for potential file.");
-    }
-    const int num_types = get_number_of_types(fid_potential);
-    const std::string name(potential_name);
-    const auto selected = potential_model(name);
-    const auto mode = selected.mode;
-    if (multigpu_ && mode == Partition_Mode::Single)
-      PRINT_INPUT_ERROR(("MultiGPU does not support potential " + name + ".").c_str());
-    const bool local =
-      multigpu_ && mode != Partition_Mode::Collective && mode != Partition_Mode::Topology;
-    const int count_models = local ? multigpu_->number_of_partitions() : 1;
-    fpos_t position;
-    if (local) {
-      use_labels_ = mode == Partition_Mode::Layers;
-      all_local_rows_ = mode == Partition_Mode::AllRows;
-      if (fgetpos(fid_potential, &position))
-        PRINT_INPUT_ERROR("Cannot read potential file position.");
-    }
-    for (int p = 0; p < count_models; ++p) {
-      gpu_detail::Device_Guard guard(local ? multigpu_->device_id(p) : 0, local);
-      if (p && fsetpos(fid_potential, &position))
-        PRINT_INPUT_ERROR("Cannot restore potential file position.");
-      auto instance = create_non_nep_potential(
-        tokens, selected, fid_potential, potential_name, num_types, box, atom, run_input);
-      if (!instance)
-        PRINT_INPUT_ERROR("Potential creation failed.");
-      if (local) {
-        const double cutoff = instance->domain_cutoff();
-        const double radius = instance->partition_cutoff();
-        if (!(cutoff > 0.0 && radius >= cutoff && std::isfinite(radius)))
-          PRINT_INPUT_ERROR("Invalid partitioned potential cutoff.");
-        if (p && (cutoff != potential->domain_cutoff() || radius != potential->partition_cutoff()))
+    if (multigpu_ && model.layout == Potential_Model::Single)
+      PRINT_INPUT_ERROR(("MultiGPU does not support potential " + model.name + ".").c_str());
+    potential = create_single_potential(model, tokens, box, atom, run_input, multigpu_);
+    if (!potential)
+      PRINT_INPUT_ERROR("Potential creation failed.");
+    if (
+      multigpu_ &&
+      (model.layout == Potential_Model::Domain || model.layout == Potential_Model::Layers ||
+       model.layout == Potential_Model::AllRows)) {
+      use_labels_ = model.layout == Potential_Model::Layers;
+      all_local_rows_ = model.layout == Potential_Model::AllRows;
+      const double cutoff = potential->domain_cutoff();
+      const double radius = potential->partition_cutoff();
+      if (!(cutoff > 0.0 && radius >= cutoff && std::isfinite(radius)))
+        PRINT_INPUT_ERROR("Invalid partitioned potential cutoff.");
+      for (int p = 1; p < multigpu_->number_of_partitions(); ++p) {
+        gpu_detail::Device_Guard guard(multigpu_->device_id(p));
+        auto local = create_single_potential(model, tokens, box, atom, run_input, multigpu_);
+        if (!local || local->domain_cutoff() != cutoff || local->partition_cutoff() != radius)
           PRINT_INPUT_ERROR("Potential cutoffs differ between partitions.");
+        domain_potentials_.push_back(std::move(local));
       }
-      if (!p)
-        potential = std::move(instance);
-      else
-        domain_potentials_.push_back(std::move(instance));
     }
-    fclose(fid_potential);
   }
-
-  is_short_range_nep_ =
-    (potentials_.empty() || is_short_range_nep_) && model == "nep" && !run_input.contains("dftd3");
+  fcp_ = dynamic_cast<FCP*>(potential.get());
+  molecular_ = dynamic_cast<Molecular*>(potential.get());
+  reaxff_ = dynamic_cast<ReaxFF*>(potential.get());
+  is_short_range_nep_ = (potentials_.empty() || is_short_range_nep_) &&
+                        model.type == Potential_Model::Nep && !run_input.contains("dftd3");
   potentials_.push_back(std::move(potential));
   if (spin_runtime_ && potentials_.size() != 1) {
     PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
@@ -339,7 +236,7 @@ void Force::parse_potential(
   if (spin_runtime_) {
     spin_runtime_->initialize(atom);
   }
-  has_non_nep_ = has_non_nep_ || !is_nep;
+  has_non_nep_ = has_non_nep_ || !model.is_nep;
   if (potentials_.size() > 1 && has_non_nep_) {
     PRINT_INPUT_ERROR("Multiple potentials may only be used with NEP potentials.\n");
   }
@@ -355,14 +252,6 @@ void Force::wpe_process_command(
     gpumd_wpe_activate_stage(potentials_, stage);
 }
 #endif
-
-int Force::get_number_of_types(FILE* fid_potential)
-{
-  int num_of_types;
-  int count = fscanf(fid_potential, "%d", &num_of_types);
-  PRINT_SCANF_ERROR(count, 1, "Reading error for number of types.");
-  return num_of_types;
-}
 
 void Force::parse_potential_mode(const std::vector<std::string>& tokens)
 {
@@ -388,51 +277,12 @@ void Force::check_potential_mode() const
   }
 }
 
-static __device__ bool wrap_fractional(double& s, int periodic, int* image, int index)
-{
-  if (!periodic || !isfinite(s)) {
-    return false;
-  }
-  double shift;
-  if (s < 0.0) {
-    shift = floor(s);
-    s -= shift;
-  } else if (s > 1.0) {
-    const double upper = ceil(s);
-    shift = upper - 1.0;
-    s = (s - upper) + 1.0;
-  } else {
-    return false;
-  }
-  if (image != nullptr) {
-    image[index] = static_cast<int>(image[index] + shift);
-  }
-  return true;
-}
-
 static __global__ void
 gpu_apply_pbc(int N, Box box, const double* position, double* wrapped_position, int* image)
 {
   const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < N) {
-    double x = position[n];
-    double y = position[n + N];
-    double z = position[n + 2 * N];
-    double sx = box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z;
-    double sy = box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z;
-    double sz = box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z;
-    const bool wrapped_x = wrap_fractional(sx, box.pbc_x, image, n);
-    const bool wrapped_y = wrap_fractional(sy, box.pbc_y, image, n + N);
-    const bool wrapped_z = wrap_fractional(sz, box.pbc_z, image, n + 2 * N);
-    if (wrapped_position == position || wrapped_x || wrapped_y || wrapped_z) {
-      x = box.cpu_h[0] * sx + box.cpu_h[1] * sy + box.cpu_h[2] * sz;
-      y = box.cpu_h[3] * sx + box.cpu_h[4] * sy + box.cpu_h[5] * sz;
-      z = box.cpu_h[6] * sx + box.cpu_h[7] * sy + box.cpu_h[8] * sz;
-    }
-    wrapped_position[n] = x;
-    wrapped_position[n + N] = y;
-    wrapped_position[n + 2 * N] = z;
-  }
+  if (n < N)
+    wrap_position(box, n, N, position, wrapped_position, position == wrapped_position, image);
 }
 
 static __global__ void gpu_average_properties(

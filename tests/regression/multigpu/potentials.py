@@ -65,7 +65,7 @@ def ilp_cases(name, files, commands):
         tiny = nep.replace('cutoff 7 4 358 71', 'cutoff 7 4 ' + capacity, 1)
         exact(tiny != nep, f'{model}: unexpected NEP cutoff')
         yield Case('ilp_nep_' + key + '_overflow', 'potentials', {**inputs, model: tiny},
-                   outputs=(), partitions=(2,), kind='trap')
+                   outputs=(), partitions=(2,), kind='reject', reason='NEP ' + key + ' neighbor count')
     yield trajectory('ilp_nep_migration', {**files, 'model.xyz': ilp_migration()},
                      [commands[1], 'time_step .02', 'ensemble nve', 'run 4'],
                      partitions=(2,), maximum=2, verify=check_ilp_migration)
@@ -278,6 +278,18 @@ def auxiliary(potential, p):
     limits = {name: (3e-5, 3e-4) for name in outputs}
     yield trajectory('auxiliary_nep', files, commands, outputs, group='auxiliary', partitions=counts,
                      limits=limits, verify=check_auxiliary, repeat=True, spec={'control': 'auxiliary_plain'})
+
+    response = {'model.xyz': silicon(nx=24, crossing=True), 'lj.txt': 'lj 1 Si\n0.1 2.1 6.0\n',
+                'dip.txt': files['dip.txt'], 'pol.txt': files['pol.txt']}
+    commands = ['potential lj.txt', 'time_step .15', 'ensemble nve',
+                'dump_dipole 1 dip.txt', 'dump_polarizability 1 pol.txt', 'run 3']
+    outputs = ('dipole.out', 'polarizability.out')
+    yield trajectory('response_lj', response, commands, outputs, group='auxiliary',
+                     partitions=(2, 3), limits={name: (3e-5, 3e-4) for name in outputs})
+    tiny = files['dip.txt'].replace('100 80', '100 1', 1)
+    yield Case('response_overflow', 'auxiliary',
+               {**response, 'dip.txt': tiny, 'run.in': '\n'.join(commands) + '\n'},
+               outputs=(), partitions=(2,), kind='reject', reason='NEP angular neighbor count')
 
     files['model.xyz'] = silicon(nx=44, sparse=True)
     files['nep.txt'] = files['aux.txt']

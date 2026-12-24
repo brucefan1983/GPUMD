@@ -20,8 +20,8 @@ Major contributors:
   Chengbing Chen: Initial implementation.
 */
 
-#include "integrate/ensemble_mttk.cuh"
-#include "integrate/ensemble_nhc.cuh"
+#include "integrate/ensemble/ensemble_mttk.cuh"
+#include "integrate/ensemble/ensemble_nhc.cuh"
 #include "integrator.cuh"
 #include "model/atom.cuh"
 #include "spin_ensemble.cuh"

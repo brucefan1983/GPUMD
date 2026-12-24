@@ -240,27 +240,31 @@ void MultiGPU::set_direction(const std::string& direction)
   partition_direction_ = d;
 }
 
-void MultiGPU::check_box(const Box& box)
+bool MultiGPU::check_box(const Box& box, bool trial)
 {
   if (!distributed())
-    return;
+    return true;
   const int pbc[] = {box.pbc_x, box.pbc_y, box.pbc_z};
   if (partition_direction_ < 0 || !pbc[partition_direction_])
     PRINT_INPUT_ERROR("The multi-GPU partition direction must be periodic.");
   const double radius = rc_ + NEIGHBOR_SKIN;
-  if (!(rc_ > 0.0) || !std::isfinite(radius) || box.is_small_box(radius)) {
-    PRINT_INPUT_ERROR("MultiGPU requires a large box.");
-  }
   const double thickness = box.get_volume() / box.get_area(partition_direction_);
   const double bins = floor(thickness / (0.5 * radius));
-  if (!std::isfinite(bins) || bins < 0 || bins > INT_MAX) {
-    PRINT_INPUT_ERROR("Invalid number of cells in multi-GPU partition.");
-  }
-  if (bins < 8 * number_of_partitions_) {
-    PRINT_INPUT_ERROR("Each GPU partition must have at least 8 cells. Reduce the number of visible "
-                      "GPUs or increase the box size.");
+  const char* error = nullptr;
+  if (!(rc_ > 0.0) || !std::isfinite(radius) || box.is_small_box(radius))
+    error = "MultiGPU requires a large box.";
+  else if (!std::isfinite(bins) || bins < 0 || bins > INT_MAX)
+    error = "Invalid number of cells in multi-GPU partition.";
+  else if (bins < 8 * number_of_partitions_)
+    error = "Each GPU partition must have at least 8 cells. Reduce the number of visible "
+            "GPUs or increase the box size.";
+  if (error) {
+    if (trial)
+      return false;
+    PRINT_INPUT_ERROR(error);
   }
   number_of_bins_ = static_cast<int>(bins);
+  return true;
 }
 
 static bool enable_peer_access(int device, int other)
@@ -1237,11 +1241,11 @@ bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool al
     }
   }
   if (rebuild && use_neighbors)
-    build_neighbors(box, cutoff, need_ids, all_local_rows);
+    build_neighbors(box, cutoff, all_local_rows);
   return rebuild;
 }
 
-void MultiGPU::build_neighbors(Box& box, double cutoff, bool need_ids, bool all_local_rows)
+void MultiGPU::build_neighbors(Box& box, double cutoff, bool all_local_rows)
 {
   NeighborBuild pending[max_partitions];
   for (int pass = 0; pass < 2; ++pass) {
@@ -1251,7 +1255,6 @@ void MultiGPU::build_neighbors(Box& box, double cutoff, bool need_ids, bool all_
         continue;
       gpu_detail::Device_Guard guard(part.device_id);
       const int rows = all_local_rows ? part.num_local : part.num_centers;
-      const int* local_id = need_ids ? part.local_id.data() : nullptr;
       pending[p].status = neighbor_status_.data() + p;
       part.neighbor_manager.build(
         part.num_local,
@@ -1260,7 +1263,7 @@ void MultiGPU::build_neighbors(Box& box, double cutoff, bool need_ids, bool all_
         box,
         part.local_position,
         part.stream.get(),
-        local_id,
+        part.neighbor_ids(),
         &pending[p]);
     }
     bool retry = false;

@@ -20,9 +20,9 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "force/distributed_pppm.cuh"
+#include "force/long_range/distributed_pppm.cuh"
+#include "force/long_range/pppm.cuh"
 #include "force/neighbor.cuh"
-#include "force/pppm.cuh"
 #include "input.cuh"
 #include "model/atom.cuh"
 #include "molecular.cuh"
@@ -34,14 +34,6 @@ Major contributors:
 #include <cmath>
 #include <unordered_map>
 #include <utility>
-
-template <typename T>
-static void copy_to_gpu(const std::vector<T>& source, GPU_Vector<T>& target)
-{
-  if (target.size() != source.size())
-    target.resize_reuse(source.size());
-  target.copy_from_host(source.data());
-}
 
 Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom, bool distributed)
   : work_(new Workspace[distributed ? MultiGPU::max_partitions : 1]),
@@ -79,50 +71,69 @@ Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom, b
     index_.resize(num_atoms_, -1);
     input_ = std::make_unique<MolecularInput>(std::move(input));
   } else {
-    work_[0].owned_ = num_atoms_;
-    work_[0].upload(input, input);
+    work_[0].cell_contents_.resize(input.types_.size());
+    work_[0].upload_parameters(input);
+    work_[0].upload_topology(input, num_atoms_);
+  }
+}
+
+void Molecular::Workspace::upload_parameters(const MolecularInput& input)
+{
+  num_types_ = input.num_types_;
+  c6_.assign(input.c6_);
+  c12_.assign(input.c12_);
+  if (!input.bond_partners_.empty()) {
+    bond_k_.assign(input.bond_k_);
+    bond_r0_.assign(input.bond_r0_);
+  }
+  if (!input.dihedrals_.empty())
+    dihedral_types_.assign(input.dihedral_types_);
+  if (!input.impropers_.empty())
+    improper_types_.assign(input.improper_types_);
+  if (!input.angles_.empty()) {
+    angle_k_.assign(input.angle_k_);
+    angle_theta0_.assign(input.angle_theta0_);
+    angle_pi_minus_theta0_.assign(input.angle_pi_minus_theta0_);
+  }
+}
+
+void Molecular::Workspace::upload_topology(const MolecularInput& input, int owned)
+{
+  types_.assign(input.types_);
+  charges_.assign(input.charges_);
+  if (!input.charges_.empty()) {
+    coulomb_weights_.assign(input.coulomb_weights_);
+    if (charge_derivative_.size() != static_cast<size_t>(owned))
+      charge_derivative_.resize_reuse(owned);
+  }
+  partners_.assign(input.partners_);
+  if (!input.partners_.empty()) {
+    offsets_.assign(input.offsets_);
+    lj_weights_.assign(input.lj_weights_);
+  }
+  bond_partners_.assign(input.bond_partners_);
+  if (!input.bond_partners_.empty()) {
+    bond_offsets_.assign(input.bond_offsets_);
+    bond_types_.assign(input.bond_types_);
+  }
+  dihedrals_.assign(input.dihedrals_);
+  if (!input.dihedrals_.empty()) {
+    dihedral_offsets_.assign(input.dihedral_offsets_);
+    dihedral_indices_.assign(input.dihedral_indices_);
+  }
+  impropers_.assign(input.impropers_);
+  if (!input.impropers_.empty()) {
+    improper_offsets_.assign(input.improper_offsets_);
+    improper_indices_.assign(input.improper_indices_);
+  }
+  angles_.assign(input.angles_);
+  if (!input.angles_.empty()) {
+    angle_offsets_.assign(input.angle_offsets_);
+    angle_indices_.assign(input.angle_indices_);
   }
 }
 
 Molecular::~Molecular() = default;
-
-void Molecular::Workspace::upload(const MolecularInput& input, const MolecularInput& local)
-{
-  if (!c6_.size()) {
-    num_types_ = input.num_types_;
-    copy_to_gpu(input.c6_, c6_);
-    copy_to_gpu(input.c12_, c12_);
-    copy_to_gpu(input.bond_k_, bond_k_);
-    copy_to_gpu(input.bond_r0_, bond_r0_);
-    copy_to_gpu(input.dihedral_types_, dihedral_types_);
-    copy_to_gpu(input.improper_types_, improper_types_);
-    copy_to_gpu(input.angle_k_, angle_k_);
-    copy_to_gpu(input.angle_theta0_, angle_theta0_);
-    copy_to_gpu(input.angle_pi_minus_theta0_, angle_pi_minus_theta0_);
-  }
-  if (!local.charges_.empty()) {
-    copy_to_gpu(local.charges_, charges_);
-    copy_to_gpu(local.coulomb_weights_, coulomb_weights_);
-    if (charge_derivative_.size() != static_cast<size_t>(owned_))
-      charge_derivative_.resize_reuse(owned_);
-  }
-  copy_to_gpu(local.types_, types_);
-  copy_to_gpu(local.offsets_, offsets_);
-  copy_to_gpu(local.partners_, partners_);
-  copy_to_gpu(local.lj_weights_, lj_weights_);
-  copy_to_gpu(local.bond_offsets_, bond_offsets_);
-  copy_to_gpu(local.bond_partners_, bond_partners_);
-  copy_to_gpu(local.bond_types_, bond_types_);
-  copy_to_gpu(local.dihedrals_, dihedrals_);
-  copy_to_gpu(local.dihedral_offsets_, dihedral_offsets_);
-  copy_to_gpu(local.dihedral_indices_, dihedral_indices_);
-  copy_to_gpu(local.impropers_, impropers_);
-  copy_to_gpu(local.improper_offsets_, improper_offsets_);
-  copy_to_gpu(local.improper_indices_, improper_indices_);
-  copy_to_gpu(local.angles_, angles_);
-  copy_to_gpu(local.angle_offsets_, angle_offsets_);
-  copy_to_gpu(local.angle_indices_, angle_indices_);
-}
 
 static int local_atom(const std::vector<int>& index, int id)
 {
@@ -246,7 +257,9 @@ void Molecular::Workspace::update(const MolecularInput& input, std::vector<int>&
     local.improper_indices_);
   for (int id : ids_)
     index[id] = -1;
-  upload(input, local);
+  if (!c6_.size())
+    upload_parameters(input);
+  upload_topology(local, owned);
   CHECK(gpuStreamSynchronize(nullptr));
 }
 
@@ -1165,11 +1178,11 @@ void Molecular::Workspace::compute_pairs(
     types_.data(),
     c6_.data(),
     c12_.data(),
-    offsets_.size() ? offsets_.data() : nullptr,
-    partners_.size() ? partners_.data() : nullptr,
-    lj_weights_.size() ? lj_weights_.data() : nullptr,
-    charges_.size() ? charges_.data() : nullptr,
-    coulomb_weights_.size() ? coulomb_weights_.data() : nullptr,
+    partners_.size() ? offsets_.data() : nullptr,
+    partners_.data(),
+    lj_weights_.data(),
+    charges_.data(),
+    coulomb_weights_.data(),
     model.alpha_,
     domain.position,
     domain.potential,
@@ -1180,14 +1193,13 @@ void Molecular::Workspace::compute_pairs(
 
 void Molecular::Workspace::compute_bonded(const Force_Domain& domain)
 {
-  const size_t N = domain.position_stride;
   const Box& box = domain.box;
   const int block_size = 128;
   const int grid_size = (domain.num_owned - 1) / block_size + 1;
   if (bond_partners_.size() > 0) {
     find_bond_force<<<grid_size, block_size, 0, domain.stream>>>(
       box,
-      N,
+      domain.position_stride,
       domain.num_owned,
       bond_offsets_.data(),
       bond_partners_.data(),
@@ -1203,7 +1215,7 @@ void Molecular::Workspace::compute_bonded(const Force_Domain& domain)
   if (angles_.size() > 0) {
     find_angle_force<<<grid_size, block_size, 0, domain.stream>>>(
       box,
-      N,
+      domain.position_stride,
       domain.num_owned,
       angles_.data(),
       angle_offsets_.data(),
@@ -1220,7 +1232,7 @@ void Molecular::Workspace::compute_bonded(const Force_Domain& domain)
   if (dihedrals_.size() > 0) {
     find_dihedral_force<<<grid_size, block_size, 0, domain.stream>>>(
       box,
-      N,
+      domain.position_stride,
       domain.num_owned,
       dihedrals_.data(),
       dihedral_types_.data(),
@@ -1235,7 +1247,7 @@ void Molecular::Workspace::compute_bonded(const Force_Domain& domain)
   if (impropers_.size() > 0) {
     find_dihedral_force<<<grid_size, block_size, 0, domain.stream>>>(
       box,
-      N,
+      domain.position_stride,
       domain.num_owned,
       impropers_.data(),
       improper_types_.data(),

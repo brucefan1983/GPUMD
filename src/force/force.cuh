@@ -61,15 +61,13 @@ public:
   Force(void);
   ~Force();
 
-  static bool supports_partitions(const std::string& model);
-  static bool supports_partition_direction(const std::string& model);
   void bind(MultiGPU& multigpu);
   void initialize_partitions(const Box& box);
   void compute_on_partition_streams(Box& box, bool stream_verlet = false);
   MultiGPU* multigpu() const { return multigpu_; }
 
   Auxiliary_NEP create_auxiliary_nep(
-    const std::string& model,
+    const Potential_Model& model,
     const std::string& filename,
     int number_of_atoms,
     const RunInput& run_input) const;
@@ -131,26 +129,6 @@ private:
 #ifdef GPUMD_WPE_ENABLED
   WpeGpumdStageState wpe_stage_state_;
 #endif
-  std::unique_ptr<Potential> create_nep(
-    const std::string& model,
-    const std::string& filename,
-    int number_of_atoms,
-    const RunInput& run_input) const;
-  std::unique_ptr<Potential> create_nep_potential(
-    const std::vector<std::string>& tokens,
-    const std::string& model,
-    const int number_of_atoms,
-    const RunInput& run_input);
-  std::unique_ptr<Potential> create_non_nep_potential(
-    const std::vector<std::string>& tokens,
-    const Potential_Model& model,
-    FILE* fid_potential,
-    char* potential_name,
-    const int num_types,
-    const Box& box,
-    Atom& atom,
-    const RunInput& run_input);
-
   double temperature_ = 0;
   double delta_T_ = 0;
   std::vector<std::unique_ptr<Potential>> potentials_;
@@ -161,7 +139,6 @@ private:
   bool has_non_nep_ = false;
   bool is_short_range_nep_ = false;
 
-  int get_number_of_types(FILE* fid_potential);
   void prepare_compute(
     const int number_of_atoms,
     Box& box,

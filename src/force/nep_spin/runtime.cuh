@@ -34,7 +34,7 @@ public:
   std::unique_ptr<Potential>
   create_potential(const std::string& filename, int atoms, MultiGPU* devices);
   void initialize(Atom& atom) const;
-  void compute(Potential& potential, Box& box, Atom& atom);
+  void compute(Potential& potential, Box& box, Atom& atom, gpuStream_t stream = nullptr);
   void compute_partitions(Potential& potential, MultiGPU& devices, Box& box);
 
 private:

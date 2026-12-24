@@ -187,90 +187,68 @@ __global__ void gpu_reaxff_nonbonded_and_flush_large(
 
 template <typename real>
 void ReaxFFEngine<real>::compute_nonbonded_and_flush(
-  int N,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  const Candidate_List& candidates,
-  GPU_Vector<double>& potential,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial)
+  const Force_Domain& domain, const Candidate_List& candidates)
 {
-  const int stride = num_atoms_;
-  if (!N)
-    return;
+  const int N = domain.num_owned;
+  const int stride = domain.num_local;
   const int atoms_per_block = NB_BLOCK_SIZE / NB_LANES;
   const int grid = (N + atoms_per_block - 1) / atoms_per_block;
   const bool use_qeq_nbr = (d_params_.ctrl.qeq_flag != 0);
   if (use_qeq_nbr) {
-    gpu_reaxff_nonbonded_and_flush_large<real, true><<<grid, NB_BLOCK_SIZE>>>(
+    gpu_reaxff_nonbonded_and_flush_large<real, true><<<grid, NB_BLOCK_SIZE, 0, domain.stream>>>(
       d_params_,
       N,
       stride,
-      box,
+      domain.box,
       d_params_.ctrl.max_nbrs,
       qeq_H_nn_.data(),
       qeq_H_nbr_.data(),
-      type.data(),
-      position.data(),
-      position.data() + stride,
-      position.data() + 2 * stride,
+      domain.type,
+      domain.position,
+      domain.position + domain.position_stride,
+      domain.position + 2 * domain.position_stride,
       charge_.data(),
       pe_tmp_.data(),
       f_tmp_.data(),
       f_tmp_.data() + stride,
       f_tmp_.data() + 2 * stride,
       v_tmp_.data(),
-      potential.data(),
-      force.data(),
-      force.data() + N,
-      force.data() + 2 * N,
-      virial.data());
+      domain.potential,
+      domain.force,
+      domain.force + N,
+      domain.force + 2 * N,
+      domain.virial);
   } else {
-    gpu_reaxff_nonbonded_and_flush_large<real, false><<<grid, NB_BLOCK_SIZE>>>(
+    gpu_reaxff_nonbonded_and_flush_large<real, false><<<grid, NB_BLOCK_SIZE, 0, domain.stream>>>(
       d_params_,
       N,
       stride,
-      box,
+      domain.box,
       candidates.stride,
       candidates.NN,
       candidates.NL,
-      type.data(),
-      position.data(),
-      position.data() + stride,
-      position.data() + 2 * stride,
+      domain.type,
+      domain.position,
+      domain.position + domain.position_stride,
+      domain.position + 2 * domain.position_stride,
       charge_.data(),
       pe_tmp_.data(),
       f_tmp_.data(),
       f_tmp_.data() + stride,
       f_tmp_.data() + 2 * stride,
       v_tmp_.data(),
-      potential.data(),
-      force.data(),
-      force.data() + N,
-      force.data() + 2 * N,
-      virial.data());
+      domain.potential,
+      domain.force,
+      domain.force + N,
+      domain.force + 2 * N,
+      domain.virial);
   }
   GPU_CHECK_KERNEL
 }
 
-template void ReaxFFEngine<float>::compute_nonbonded_and_flush(
-  int,
-  Box&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<double>&,
-  const Candidate_List&,
-  GPU_Vector<double>&,
-  GPU_Vector<double>&,
-  GPU_Vector<double>&);
-template void ReaxFFEngine<double>::compute_nonbonded_and_flush(
-  int,
-  Box&,
-  const GPU_Vector<int>&,
-  const GPU_Vector<double>&,
-  const Candidate_List&,
-  GPU_Vector<double>&,
-  GPU_Vector<double>&,
-  GPU_Vector<double>&);
+template void
+ReaxFFEngine<float>::compute_nonbonded_and_flush(const Force_Domain&, const Candidate_List&);
+template void
+ReaxFFEngine<double>::compute_nonbonded_and_flush(const Force_Domain&, const Candidate_List&);
 
 } // namespace reaxff

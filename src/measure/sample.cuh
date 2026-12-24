@@ -125,6 +125,7 @@ private:
   std::unique_ptr<Structure_Cells> cells_;
   size_t virial_ready_ = 0;
   bool fields_ready_ = false;
+  void wait_for_fields();
   bool charge_ready_ = false;
   bool bec_ready_ = false;
   std::vector<float> bec_;

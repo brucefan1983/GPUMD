@@ -23,5 +23,4 @@ int is_valid_real(const char*, double*);
 int is_valid_real(const std::string&, double*);
 std::vector<std::string> get_potential_header(const std::string& filename_potential);
 std::vector<std::string> get_atom_symbols(const std::string& filename_potential);
-std::string get_potential_model(const std::string& potential_file_name);
 bool is_nep_charge_potential(const std::string& potential_file_name);

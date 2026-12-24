@@ -11,24 +11,10 @@
 #include "multigpu/multigpu.cuh"
 #include "utilities/error.cuh"
 
-std::unique_ptr<Potential> Force::create_nep(
-  const std::string& model,
-  const std::string& filename,
-  int number_of_atoms,
-  const RunInput& run_input) const
-{
-  if (multigpu_ && (model == "nep" || model == "nep_temperature")) {
-    gpu_detail::Device_Guard guard(multigpu_->device_id(0));
-    return std::make_unique<NEP>(NEP_Model::read(filename.c_str()), *multigpu_, run_input);
-  }
-  return create_single_gpu_nep(model, filename, multigpu_ ? 1 : number_of_atoms, run_input);
-}
-
 NEP::NEP(const NEP_Model_File& file, const MultiGPU& devices, const RunInput& run_input)
-  : model_(file, true), partitions_(devices.number_of_partitions())
+  : NEP(file, run_input)
 {
-  rc = model_.paramb.rc_radial_max;
-  initialize_dftd3(run_input);
+  partitions_.resize(devices.number_of_partitions());
   CHECK(gpuStreamSynchronize(nullptr));
   for (int p = 1; p < devices.number_of_partitions(); ++p) {
     const int device = devices.device_id(p);
@@ -107,13 +93,13 @@ void Force::Partitioned_NEP::compute(const NEP_Batch& batch) const
 }
 
 Force::Auxiliary_NEP Force::create_auxiliary_nep(
-  const std::string& model,
+  const Potential_Model& model,
   const std::string& filename,
   int number_of_atoms,
   const RunInput& run_input) const
 {
   Auxiliary_NEP auxiliary;
-  auxiliary.potential = create_nep(model, filename, number_of_atoms, run_input);
+  auxiliary.potential = create_nep(model, filename, number_of_atoms, run_input, multigpu_);
   if (multigpu_)
     auxiliary.partition = Partitioned_NEP(*auxiliary.potential);
   return auxiliary;
@@ -146,7 +132,7 @@ Auxiliary_Force& Force::compute_auxiliary_nep(
       clear_force_properties(
         n, output.potential[p], output.force[p], output.virial[p], devices.stream(p));
   }
-  model.compute({devices, box, temperature, false, &output});
+  model.compute({devices, box, temperature, !auxiliary, &output});
   devices.synchronize();
   return output;
 }
@@ -188,7 +174,7 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
   }
   const bool use_neighbors = !molecular_ || molecular_->use_neighbor_list(box);
   const bool rebuilt = multigpu.update_partitions(
-    box, use_neighbors ? neighbor_cutoff_ : 0.0, has_non_nep_, all_local_rows_);
+    box, use_neighbors ? neighbor_cutoff_ : 0.0, has_non_nep_, all_local_rows_ || reaxff_);
   for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
     auto& part = multigpu.partition(p);
     auto& atom = part.atom;
@@ -220,7 +206,7 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
     for (size_t i = 0; i < partitioned_neps_.size(); ++i)
       partitioned_neps_[i].compute({multigpu, box, static_cast<float>(temperature_), i == 0});
   } else if (domain_potentials_.empty()) {
-    if (reaxff_ || rebuilt)
+    if (rebuilt)
       multigpu.synchronize();
     if (fcp_)
       fcp_->compute_partitions(multigpu, box, rebuilt);

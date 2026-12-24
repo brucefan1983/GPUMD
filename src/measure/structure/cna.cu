@@ -551,7 +551,7 @@ void CNA::end_of_step(
     data.select(group, grouping_method_, group_id_);
     if (!data.count)
       continue;
-    auto& work = work_[data.workspace()];
+    auto& work = work_[local.index];
     if (!work.phase_counts.size())
       work.phase_counts.resize(num_phases);
     if (diamond_ && work.nn4_idx.size() < data.type.size() * 4)

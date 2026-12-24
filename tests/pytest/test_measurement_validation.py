@@ -1,12 +1,14 @@
 """Check measurement options and sampling through the GPUMD executable."""
 
 import os
+from pathlib import Path
 import subprocess
 
 import numpy as np
 import pytest
 
 from input_validation_helpers import CU_INPUTS, POTENTIAL, assert_rejected_input
+from tests.common.runtime import resolve_device_environment
 
 
 # MSD option checks that must reach an actual run use the original seeded setup.
@@ -188,33 +190,92 @@ def test_periodic_measurements(tmp_path, gpumd_command, interval, frames):
     np.testing.assert_allclose(actual, expected, atol=1e-8, rtol=0)
 
 
+def _run_xyz(path, gpumd_command, commands, workers, background):
+    with (path / 'model.xyz').open('w') as model:
+        model.write(
+            '16000\npbc="T T T" Lattice="120 0 0 0 120 0 0 0 240" '
+            'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3:group:I:2\n'
+        )
+        for i in range(16000):
+            symbol, mass = ('Si', 28) if (i // 4) % 2 == 0 else ('Ge', 73)
+            x, y, z = i % 20, i // 20 % 20, i // 400
+            group = i % 4 if i else 3
+            velocity = 0.001 if i % 2 == 0 else -0.001
+            model.write(f'{symbol} {6*x+1} {6*y+1} {6*z+1} {mass} {velocity} 0 0 {group} {i%3}\n')
+    (path / 'lj.txt').write_text('lj 2 Si Ge\n' + '0.1 2.1 4.5\n' * 4)
+    (path / 'run.in').write_text('potential lj.txt\ntime_step 1\n' + commands)
+    env = dict(os.environ, GPUMD_OUTPUT_THREADS=str(workers), GPUMD_ASYNC_XYZ=str(background))
+    env.update(resolve_device_environment(None))
+    return subprocess.run(
+        [gpumd_command], cwd=path, env=env, capture_output=True, text=True, timeout=120
+    )
+
+
 def test_xyz_output_threads(tmp_path, gpumd_command):
-    model = (
-        '2\npbc="T T T" Lattice="12 0 0 0 6 0 0 0 6" '
-        'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3\n'
-        'Si 1 1 1 28 0.001 0 0\nSi 7 1 1 28 -0.001 0 0\n'
+    fields = 'precision double mass velocity force group_labels'
+    block = (
+        'ensemble nve\ndump_restart 2\n'
+        f'dump_xyz 1 state.xyz {fields}\n'
+        f'dump_xyz 1 part.xyz group 0 3 split 2 {fields}\n'
     )
     commands = (
-        'replicate 16 16 16\npotential lj.txt\ntime_step 1\nensemble nve\n'
-        'dump_xyz 1 state.xyz precision double mass velocity force\n'
-        'dump_restart 2\nrun 3\n'
+        block + f'dump_xyz 3 low.xyz group 0 0 {fields}\n'
+        f'dump_xyz 3 edge.xyz group 0 1 {fields}\nrun 3\n' + block + 'run 2\n'
     )
     reference = {}
-    for workers, background in ((1, 0), (4, 0), (4, 1)):
+    for workers, background in ((1, 0), (2, 1), (4, 0), (8, 1)):
         path = tmp_path / f'{workers}-{background}'
         path.mkdir()
-        (path / 'model.xyz').write_text(model)
-        (path / 'lj.txt').write_text('lj 1 Si\n0.1 2.1 4.5\n')
-        (path / 'run.in').write_text(commands)
-        env = dict(os.environ, GPUMD_OUTPUT_THREADS=str(workers), GPUMD_ASYNC_XYZ=str(background))
-        result = subprocess.run(
-            [gpumd_command], cwd=path, env=env, capture_output=True, text=True, timeout=120
-        )
+        result = _run_xyz(path, gpumd_command, commands, workers, background)
         assert result.returncode == 0, result.stdout + result.stderr
-        for name, count in (('state.xyz', 3), ('restart.xyz', 1)):
-            data = (path / name).read_bytes()
-            assert data.count(b'\n') == (8192 + 2) * count
-            if workers == 1:
-                reference[name] = data
-            else:
-                assert data == reference[name]
+        files = {f.name: f.read_bytes() for f in path.glob('*.xyz') if f.name != 'model.xyz'}
+        if workers == 1:
+            reference = files
+        else:
+            assert files.keys() == reference.keys()
+            for name in files:
+                assert files[name] == reference[name], name
+
+    state = reference['state.xyz'].splitlines()
+    assert len(state) == 5 * 16002
+    parts = []
+    for index, count in enumerate((2, 1, 2), 1):
+        lines = reference[f'part_{index:04d}.xyz'].splitlines()
+        assert len(lines) == count * 4003
+        parts.extend(lines)
+    for step in range(5):
+        frame = state[step * 16002:(step + 1) * 16002]
+        part = parts[step * 4003:(step + 1) * 4003]
+        assert frame[0] == b'16000' and part[0] == b'4001'
+        assert frame[1] == part[1] and frame[1].startswith(f'Time={step + 1}.00000000 '.encode())
+        assert float(frame[2].split()[1]) == pytest.approx(1 + 0.001 * (step + 1))
+        assert part[2:] == [frame[2]] + frame[5::4]
+    third = state[2 * 16002:3 * 16002]
+    assert reference['low.xyz'].splitlines() == [b'3999', third[1]] + third[6::4]
+    assert reference['edge.xyz'].splitlines() == [b'4000', third[1]] + third[3::4]
+    restart = reference['restart.xyz'].splitlines()
+    assert len(restart) == 16002 and restart[0] == b'16000'
+    for row, saved in zip(state[-16000:], restart[2:]):
+        fields = row.split()
+        assert saved.split() == fields[:8] + fields[-2:]
+
+
+@pytest.mark.parametrize('workers, background, error', [
+    (0, 1, 'GPUMD_OUTPUT_THREADS'),
+    (9, 1, 'GPUMD_OUTPUT_THREADS'),
+    (2, 2, 'GPUMD_ASYNC_XYZ'),
+])
+def test_xyz_output_options(tmp_path, gpumd_command, workers, background, error):
+    commands = 'ensemble nve\ndump_xyz 1 state.xyz\nrun 1\n'
+    result = _run_xyz(tmp_path, gpumd_command, commands, workers, background)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert error in result.stderr
+
+
+@pytest.mark.skipif(not Path('/dev/full').is_char_device(), reason='requires /dev/full')
+@pytest.mark.parametrize('background', [0, 1])
+def test_xyz_output_write_failure(tmp_path, gpumd_command, background):
+    commands = 'ensemble nve\ndump_xyz 1 /dev/full\nrun 1\n'
+    result = _run_xyz(tmp_path, gpumd_command, commands, 4, background)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert 'Failed to write XYZ data' in result.stderr

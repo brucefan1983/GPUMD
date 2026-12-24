@@ -105,11 +105,11 @@ std::vector<std::string> get_atom_symbols(const std::string& filename_potential)
   return {tokens.begin() + 2, tokens.end()};
 }
 
-std::string get_potential_model(const std::string& potential_file_name)
+bool is_nep_charge_potential(const std::string& potential_file_name)
 {
   std::ifstream input_potential(potential_file_name);
   if (!input_potential.is_open()) {
-    PRINT_INPUT_ERROR(("Cannot open potential file: " + potential_file_name).c_str());
+    PRINT_INPUT_ERROR("Cannot open potential file.");
   }
   std::string line;
   std::getline(input_potential, line);
@@ -125,13 +125,7 @@ std::string get_potential_model(const std::string& potential_file_name)
     if (!NEP_File::read_model_name(input_potential, model, error)) {
       PRINT_INPUT_ERROR(error.c_str());
     }
-    return model;
+    return model == "qnep1" || model == "qnep2" || model == "qnep3" || model == "qnep3_vdw";
   }
-  return tokens[0];
-}
-
-bool is_nep_charge_potential(const std::string& potential_file_name)
-{
-  const auto model = get_potential_model(potential_file_name);
-  return model == "qnep1" || model == "qnep2" || model == "qnep3" || model == "qnep3_vdw";
+  return false;
 }

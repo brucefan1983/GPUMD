@@ -26,15 +26,17 @@ are the same up to floating-point summation order.
 
 #pragma once
 
+#include "force/neighbor.cuh"
 #include "integrate/svr_state.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_stream.cuh"
 #include "utilities/gpu_vector.cuh"
+#include <memory>
 #include <vector>
 
-class NEP_Replica;
+class Potential;
 
 namespace replica
 {
@@ -50,20 +52,22 @@ class Replica_Batch
 {
 public:
   Replica_Batch(
-    int device_id, int capacity, NEP_Replica& nep, const Atom& source_atom, const Box& box);
+    int device_id,
+    int capacity,
+    std::unique_ptr<Potential> local,
+    const Atom& source_atom,
+    const Box& box);
   ~Replica_Batch();
 
   Replica_Batch(const Replica_Batch&) = delete;
   Replica_Batch& operator=(const Replica_Batch&) = delete;
-
-  // False when the box would need GPUMD's small-box NEP path.
-  bool supported() const { return supported_; }
 
   // Advance the given slots (all on this device) by steps nvt_bdp steps and
   // update their positions, velocities, forces, potentials, virials, thermo
   // and host_thermo / potential_energy, as the per-slot path does.
   void advance(const std::vector<Replica_Slot*>& slots, int steps, double time_step);
 
+  void invalidate() { reset_ = true; }
   const Replica_Batch_Statistics& statistics() const { return statistics_; }
 
 private:
@@ -72,13 +76,15 @@ private:
   int device_id_;
   int capacity_;
   int atoms_per_replica_;
-  bool supported_ = false;
+  bool reset_ = false;
   Replica_Batch_Statistics statistics_;
   Box box_;
-  NEP_Replica& nep_;
+  std::unique_ptr<Potential> model_;
   GPU_Stream stream_;
   GPU_Event chunk_done_[2];
 
+  GPU_Vector<Neighbor_Error> error_;
+  GPU_Pinned_Vector<Neighbor_Error> host_error_;
   GPU_Vector<int> type_;
   GPU_Vector<double> mass_;
   GPU_Vector<double> position_;

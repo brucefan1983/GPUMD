@@ -182,8 +182,6 @@ void MultiGPU::sample_atoms(
     const size_t count = route.pack.size();
     if (state_send_[p].size() != count * bytes)
       state_send_[p].resize_reuse(count * bytes);
-    if (state_receive_[p].size() != route.unpack.size() * bytes)
-      state_receive_[p].resize_reuse(route.unpack.size() * bytes);
     if (!count)
       continue;
     if ((atom.*field).size() != 3 * n || (virial_count && atom.virial_per_atom.size() != 9 * n))
@@ -199,8 +197,10 @@ void MultiGPU::sample_atoms(
       reinterpret_cast<double*>(state_send_[p].data()));
     GPU_CHECK_KERNEL
   }
-  transfer_state(samples.routes.data(), bytes);
+  transfer_state(samples.routes.data(), samples.ids, bytes);
   for (const auto& block : samples.blocks) {
+    if (!block.size)
+      continue;
     const int p = block.partition;
     gpu_detail::Device_Guard guard(device_id(p));
     unpack_samples<<<(block.size + 127) / 128, 128, 0, block.stream>>>(
@@ -210,6 +210,13 @@ void MultiGPU::sample_atoms(
       width,
       step);
     GPU_CHECK_KERNEL
+    if (block.stream != stream(p)) {
+      auto& done = state_read_[p];
+      if (!done.get())
+        done.create(device_id(p));
+      done.record_on_current_device(block.stream);
+      partitions_[p].stream.wait_on_current_device(done);
+    }
   }
 }
 
@@ -271,25 +278,18 @@ static void reorder_state(
 }
 
 void MultiGPU::pack_state(
-  int p,
-  const State_Route& route,
-  size_t n,
-  size_t next,
-  size_t bytes,
-  size_t planes,
-  const void* field)
+  int p, const State_Route& route, size_t n, size_t bytes, size_t planes, const void* field)
 {
   gpu_detail::Device_Guard guard(device_id(p));
   auto& send = state_send_[p];
   if (send.size() != n * bytes)
     send.resize_reuse(n * bytes);
-  if (state_receive_[p].size() != next * bytes)
-    state_receive_[p].resize_reuse(next * bytes);
   if (n)
     reorder_state<true>(n, bytes, planes, route.pack.data(), field, send.data(), stream(p));
 }
 
-void MultiGPU::transfer_state(const State_Route* route, size_t bytes)
+void MultiGPU::transfer_state(
+  const State_Route* route, const std::vector<std::vector<int>>& target, size_t bytes)
 {
   const int count = number_of_partitions_;
   for (int p = 0; p < count; ++p)
@@ -299,6 +299,10 @@ void MultiGPU::transfer_state(const State_Route* route, size_t bytes)
     if (!route[p].active)
       continue;
     auto& dst = state_receive_[p];
+    if (dst.size() != target[p].size() * bytes) {
+      gpu_detail::Device_Guard guard(device_id(p));
+      dst.resize_reuse(target[p].size() * bytes);
+    }
     const size_t sent = route[p].starts[count] * bytes;
     size_t offset = state_send_[p].size() - sent;
     if (offset)

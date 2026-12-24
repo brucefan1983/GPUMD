@@ -383,7 +383,7 @@ void Dump_XYZ::end_of_step(
     fid_ = my_fopen(filename.data(), "w");
   } else if (split_frames_ > 0 && splitter_.needs_new_file()) {
     if (fid_ != nullptr) {
-      fclose(fid_);
+      close_xyz(fid_);
     }
     const std::string filename = splitter_.next_filename();
     fid_ = my_fopen(filename.c_str(), "w");
@@ -423,7 +423,7 @@ void Dump_XYZ::end_of_step(
       xyz.group(group.cpu_label.data());
   if (separated_) {
     xyz.write(fid_);
-    fclose(fid_);
+    close_xyz(fid_);
   } else {
     xyz.submit(fid_);
     if (split_frames_ > 0)
@@ -434,7 +434,7 @@ void Dump_XYZ::end_of_step(
 void Dump_XYZ::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   if (separated_ == 0 && fid_ != nullptr) {
-    fclose(fid_);
+    close_xyz(fid_);
     fid_ = nullptr;
   }
 }

@@ -17,8 +17,17 @@
 #include "xyz_output.cuh"
 #include <algorithm>
 #include <cstdlib>
-#include <system_error>
+#include <exception>
+#include <new>
 #include <thread>
+
+void close_xyz(FILE* file)
+{
+  if (file && fclose(file) != 0) {
+    fprintf(stderr, "Failed to close XYZ file.\n");
+    exit(1);
+  }
+}
 
 XYZ_Output::XYZ_Output()
 {
@@ -52,7 +61,10 @@ void XYZ_Output::begin(
   wait();
   rows_ = rows;
   stride_ = packed ? size_t(rows) : types.size();
-  format_ = precision == 9 ? " %.9g" : precision == 16 ? " %.16g" : " %.17g";
+  if (precision == 8)
+    format_ = " %.8f";
+  else
+    format_ = precision == 9 ? " %.9g" : precision == 16 ? " %.16g" : " %.17g";
   symbols_ = &symbols;
   types_ = types.data();
   ids_ = ids;
@@ -106,11 +118,11 @@ double XYZ_Output::Column::get(int row, int id) const
 int XYZ_Output::thread_count() const { return rows_ < 4000 ? 1 : std::min(limit_, rows_ / 2000); }
 
 void XYZ_Output::format_block(int block, int first, int last, bool restart)
-{
+try {
   auto& text = blocks_[block];
   text.clear();
   text.reserve(size_t(last - first) * (8 + 16 * columns_.size() + 4 * groups_.size()));
-  char value[64];
+  char value[336];
   for (int n = first; n < last; ++n) {
     const int id = ids_ ? ids_[n] : n;
     text += (*symbols_)[types_[id]];
@@ -135,6 +147,8 @@ void XYZ_Output::format_block(int block, int first, int last, bool restart)
       text += ' ';
     text += '\n';
   }
+} catch (const std::exception&) {
+  blocks_[block].clear();
 }
 
 bool XYZ_Output::write_blocks(FILE* file, int threads, bool restart)
@@ -148,7 +162,7 @@ bool XYZ_Output::write_blocks(FILE* file, int threads, bool restart)
       const int end = begin + std::min(block_size, rows_ - begin);
       try {
         workers[b] = std::thread(&XYZ_Output::format_block, this, b, begin, end, restart);
-      } catch (const std::system_error&) {
+      } catch (const std::exception&) {
         format_block(b, begin, end, restart);
       }
     }
@@ -168,12 +182,16 @@ bool XYZ_Output::write_blocks(FILE* file, int threads, bool restart)
   return true;
 }
 
-void XYZ_Output::snapshot()
+bool XYZ_Output::snapshot()
 {
-  saved_symbols_ = *symbols_;
+  try {
+    saved_symbols_ = *symbols_;
+    saved_indices_.resize((1 + groups_.size()) * rows_);
+    saved_values_.resize(columns_.size() * rows_);
+  } catch (const std::bad_alloc&) {
+    return false;
+  }
   symbols_ = &saved_symbols_;
-  saved_indices_.resize((1 + groups_.size()) * rows_);
-  saved_values_.resize(columns_.size() * rows_);
   int* types = saved_indices_.data();
   for (int n = 0; n < rows_; ++n)
     types[n] = types_[ids_ ? ids_[n] : n];
@@ -199,6 +217,7 @@ void XYZ_Output::snapshot()
     }
   }
   ids_ = nullptr;
+  return true;
 }
 
 void XYZ_Output::write_frame(FILE* file, int threads)
@@ -206,10 +225,20 @@ void XYZ_Output::write_frame(FILE* file, int threads)
   written_ = write_blocks(file, threads, false) && !fflush(file) && !ferror(file);
 }
 
+static std::thread* pending_writer = nullptr;
+
+static void finish_xyz()
+{
+  if (pending_writer && pending_writer->joinable())
+    pending_writer->join();
+}
+
 void XYZ_Output::wait()
 {
-  if (writer_.joinable())
+  if (writer_.joinable()) {
     writer_.join();
+    pending_writer = nullptr;
+  }
   if (!written_) {
     fprintf(stderr, "Failed to write XYZ data.\n");
     exit(1);
@@ -220,14 +249,19 @@ void XYZ_Output::submit(FILE* file)
 {
   const int threads = thread_count();
   const size_t bytes = sizeof(int) * (1 + groups_.size()) + sizeof(double) * columns_.size();
-  if (threads == 1 || !async_ || size_t(rows_) > (128 * 1024 * 1024) / bytes) {
+  if (threads == 1 || !async_ || size_t(rows_) > (128 * 1024 * 1024) / bytes || !snapshot()) {
     write(file);
     return;
   }
-  snapshot();
+  static const bool registered = std::atexit(finish_xyz) == 0;
+  if (!registered || pending_writer) {
+    write(file);
+    return;
+  }
   try {
     writer_ = std::thread(&XYZ_Output::write_frame, this, file, threads);
-  } catch (const std::system_error&) {
+    pending_writer = &writer_;
+  } catch (const std::exception&) {
     write(file);
   }
 }

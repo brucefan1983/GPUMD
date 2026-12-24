@@ -331,7 +331,7 @@ void ADF::end_of_step(
     if (!local.atom.number_of_atoms)
       continue;
     auto data = sample_->histogram_data(atom, box, local.index);
-    auto& work = work_[data.workspace()];
+    auto& work = work_[local.index];
     if (data.part)
       initialize_buffers(work, data.type.size());
     accumulate(work, box, data.cells, data.position, data.type, data.count, data.centers);

@@ -74,6 +74,58 @@ bool Box::is_small_box(const double cutoff) const
          (pbc_z && volume / get_area(2) <= 2.0 * cutoff);
 }
 
+int Box::get_max_image_neighbors(int atoms, double rc, int num_cells[3]) const
+{
+  if (atoms <= 0 || !(rc > 0) || !std::isfinite(rc))
+    return -1;
+  const int periodic[3] = {pbc_x, pbc_y, pbc_z};
+  const double volume = get_volume();
+  long long images = atoms;
+  for (int d = 0; d < 3; ++d) {
+    const double thickness = volume / get_area(d);
+    if (!(thickness > 0) || !std::isfinite(thickness))
+      return -1;
+    const double cells = periodic[d] ? std::ceil(2.0 * rc / thickness) : 1;
+    if (!(cells >= 1 && cells <= std::numeric_limits<int>::max()))
+      return -1;
+    num_cells[d] = static_cast<int>(cells);
+    images *= num_cells[d];
+    if (images - 1 > std::numeric_limits<int>::max())
+      return -1;
+  }
+  return static_cast<int>(images - 1);
+}
+
+Expanded_Box::Status Expanded_Box::initialize(const Box& box, double rc, int atoms)
+{
+  max_neighbors = box.get_max_image_neighbors(atoms, rc, num_cells);
+  if (max_neighbors < 0)
+    return InvalidImages;
+  for (int d = 0; d < 3; ++d) {
+    for (int i = d; i < 9; i += 3)
+      h[i] = box.cpu_h[i] * num_cells[d];
+  }
+  h[9] = h[4] * h[8] - h[5] * h[7];
+  h[10] = h[2] * h[7] - h[1] * h[8];
+  h[11] = h[1] * h[5] - h[2] * h[4];
+  h[12] = h[5] * h[6] - h[3] * h[8];
+  h[13] = h[0] * h[8] - h[2] * h[6];
+  h[14] = h[2] * h[3] - h[0] * h[5];
+  h[15] = h[3] * h[7] - h[4] * h[6];
+  h[16] = h[1] * h[6] - h[0] * h[7];
+  h[17] = h[0] * h[4] - h[1] * h[3];
+  const double det = h[0] * (h[4] * h[8] - h[5] * h[7]) + h[1] * (h[5] * h[6] - h[3] * h[8]) +
+                     h[2] * (h[3] * h[7] - h[4] * h[6]);
+  if (!std::isfinite(det) || det == 0.0)
+    return InvalidBox;
+  for (int n = 9; n < 18; ++n) {
+    h[n] /= det;
+    if (!std::isfinite(h[n]))
+      return InvalidInverse;
+  }
+  return Valid;
+}
+
 void Box::get_inverse(void)
 {
   is_orthogonal = cpu_h[1] == 0 && cpu_h[2] == 0 && cpu_h[3] == 0 && cpu_h[5] == 0 &&

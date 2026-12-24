@@ -112,16 +112,16 @@ Ensemble_TI_Nep::Ensemble_TI_Nep(
 #ifdef GPUMD_WPE_ENABLED
   PRINT_INPUT_ERROR("ensemble ti_nep is not supported with WPE.");
 #endif
-  const auto primary = read_nep_model_if_present(get_first_potential_filename(run_input), atom);
-  if (primary.empty() || primary == "nep_spin") {
+  const auto primary = read_potential_model(get_first_potential_filename(run_input), atom);
+  if (!primary.is_energy_nep()) {
     PRINT_INPUT_ERROR("ensemble ti_nep requires a NEP as the primary potential.");
   }
   filename = prepare_auxiliary_nep_file(filename, atom.type_symbols);
-  const auto model = read_nep_model_if_present(filename, atom);
-  if (model.empty() || model == "nep_spin") {
+  const auto model = read_potential_model(filename, atom);
+  if (!model.is_energy_nep()) {
     PRINT_INPUT_ERROR("nep2 requires a NEP energy model.");
   }
-  if (model == "nep_temperature") {
+  if (model.type == Potential_Model::Temperature) {
     PRINT_INPUT_ERROR("ensemble ti_nep does not support a temperature-dependent second NEP.");
   }
   nep2_ = force.create_auxiliary_nep(model, filename, atom.number_of_atoms, run_input);

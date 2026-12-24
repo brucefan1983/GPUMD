@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "force/ewald.cuh"
+#include "force/long_range/ewald.cuh"
 #include "force/potential.cuh"
 #include "utilities/gpu_scan.cuh"
 
@@ -44,7 +44,8 @@ private:
   std::unique_ptr<PPPM> pppm_;
   float alpha_ = 0.0f;
   struct Workspace {
-    void upload(const MolecularInput& input, const MolecularInput& local);
+    void upload_parameters(const MolecularInput& input);
+    void upload_topology(const MolecularInput& input, int owned);
     void update(const MolecularInput& input, std::vector<int>& index);
     void compute_pairs(
       const Force_Domain& domain,

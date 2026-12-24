@@ -20,6 +20,9 @@ DEPFLAGS = -MMD -MP -MF $(basename $@).d -MT $@
 INC = -I./
 LDFLAGS = 
 LIBS = -lhipblas -lhipsolver -lhipfft
+ifndef OS
+LIBS += -lpthread
+endif
 NESK_LIBS = -lhipblas -lhipsolver
 
 

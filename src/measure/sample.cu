@@ -154,9 +154,13 @@ void Measure_Sample::bind(MultiGPU* gpu)
 
 void Measure_Sample::begin()
 {
-  invalidate_forces();
+  fields_ready_ = true;
+  virial_ready_ = 0;
+  force.begin();
+  atom_virial.begin();
   mass.begin();
-  invalidate_charge();
+  charge_ready_ = false;
+  bec_ready_ = false;
   position.begin();
   velocity.begin();
   spin.begin();
@@ -180,6 +184,9 @@ void Measure_Sample::begin()
 
 void Measure_Sample::invalidate_charge()
 {
+  for (auto& field : fields_)
+    if (field.scalar == &Atom::model_charge || field.scalar == &Atom::model_bec)
+      field.valid = false;
   charge_ready_ = false;
   bec_ready_ = false;
 }
@@ -195,11 +202,19 @@ void Measure_Sample::invalidate_forces()
       field.valid = false;
 }
 
+void Measure_Sample::wait_for_fields()
+{
+  if (gpu_ && !fields_ready_) {
+    gpu_->synchronize();
+    fields_ready_ = true;
+  }
+}
+
 void Measure_Sample::copy_types(Atom& atom, std::vector<int>& values)
 {
   if (gpu_) {
-    gpu_->gather<int>(&Atom::type, values, nullptr, nullptr, fields_ready_);
-    fields_ready_ = true;
+    wait_for_fields();
+    gpu_->gather<int>(&Atom::type, values, nullptr, nullptr, true);
   } else {
     atom.type.copy_to_host(values.data());
   }
@@ -274,6 +289,7 @@ const std::vector<double>& Measure_Sample::virial(GPU_Vector<double>& data, size
     components = total_.size();
   if (virial_ready_ >= components)
     return total_;
+  wait_for_fields();
   const size_t count = components - virial_ready_;
   for (size_t p = 0; p < partial_.size(); ++p) {
     auto& local = gpu ? gpu->local_atom(p).virial_per_atom : data;
@@ -405,14 +421,13 @@ static void read_group(
 
 const std::vector<double>& Measure_Sample::get(Number key, int method, int group)
 {
+  wait_for_fields();
   auto& gpu = *gpu_;
   auto& full = find(key, nullptr, -1, -1);
   auto& values = key == &Atom::position_per_atom ? structure_.position : full.values;
   if (method < 0) {
-    if (!full.valid) {
-      gpu.gather<double>(key, values, nullptr, &host_double_, fields_ready_);
-      fields_ready_ = true;
-    }
+    if (!full.valid)
+      gpu.gather<double>(key, values, nullptr, &host_double_, true);
     full.valid = true;
     return values;
   }
@@ -435,13 +450,12 @@ const std::vector<double>& Measure_Sample::get(Number key, int method, int group
 
 const std::vector<float>& Measure_Sample::get(Scalar key, int method, int group)
 {
+  wait_for_fields();
   auto& gpu = *gpu_;
   auto& full = find(nullptr, key, -1, -1);
   if (method < 0) {
-    if (!full.valid) {
-      gpu.gather<float>(key, full.floats, nullptr, &host_float_, fields_ready_);
-      fields_ready_ = true;
-    }
+    if (!full.valid)
+      gpu.gather<float>(key, full.floats, nullptr, &host_float_, true);
     full.valid = true;
     return full.floats;
   }
@@ -495,7 +509,13 @@ Structure_Data Measure_Sample::histogram_data(const Atom& atom, const Box& box, 
   auto& local = gpu_->partition(p);
   auto& part = parts_[p];
   return {
-    local.local_type, local.local_position, part.cells, local.atom.number_of_atoms, nullptr, &part};
+    local.local_type,
+    local.local_position,
+    part.cells,
+    local.atom.number_of_atoms,
+    nullptr,
+    &part,
+    &local.group};
 }
 
 const std::vector<double>& Sample_Field::get(Atom& atom, bool enabled, int method, int group)

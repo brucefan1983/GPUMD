@@ -200,6 +200,23 @@ def modal_cases():
                        verify=partial(check_modal, output, samples), limits={output: (1e-7, 5e-4)},
                        spec={'control': name} if selection else {})
 
+    commands = ['potential lj.txt', 'time_step .02', 'ensemble nve', 'compute_msd 1 4',
+                'compute_shc 1 100 0 8 100', 'compute_gkma 26 1 12 f_bin_size 1',
+                'compute_sdc 1 4', 'run 104']
+    files = {'model.xyz': model, 'run.in': '\n'.join(commands) + '\n',
+             'lj.txt': 'lj 2 Si C\n' + '.1 2.1 4.5\n' * 4,
+             'eigenvector.in': eigenvectors(len(centers), project=True)}
+    yield Case('history_widths', 'measurements', files,
+               ('msd.out', 'shc.out', 'heatmode.out', 'sdc.out'), (2, 3), verify=check_history_widths,
+               limits={'heatmode.out': (1e-7, 5e-4)})
+
+
+def check_history_widths(path, p):
+    check_shc(path, p)
+    check_modal('heatmode.out', 4, path, p)
+    for name in ('msd.out', 'sdc.out'):
+        check_shape(name, 4, 7, path, p)
+
 
 def netcdf(path):
     text = subprocess.check_output(['ncdump', '-p', '9,17', str(path)], text=True, timeout=60)

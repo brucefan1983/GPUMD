@@ -14,12 +14,12 @@
 */
 
 #pragma once
-#include "force/ewald.cuh"
+#include "force/long_range/ewald.cuh"
+#include "force/long_range/nep_slab.cuh"
+#include "force/long_range/pppm_vdw.cuh"
 #include "force/nep/nep_neighbor.cuh"
 #include "force/nep_charge/data.cuh"
-#include "force/nep_slab.cuh"
 #include "force/potential.cuh"
-#include "pppm.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
@@ -90,10 +90,7 @@ public:
   void compute_large_box(
     const Force_Domain& domain, const Candidate_List& candidates, Workspace& work) const;
   void compute_small_box(
-    const Force_Domain& domain,
-    const NEP_Expanded_Box& ebox,
-    Workspace& work,
-    int capacity = 0) const;
+    const Force_Domain& domain, const NEP_Expanded_Box& ebox, Workspace& work) const;
 
 private:
   friend class Charge_Partitions<NEP_Charge_VDW_Model>;
@@ -118,6 +115,8 @@ class NEP_Charge_VDW : public Potential
 {
 public:
   NEP_Charge_VDW(const char* file_potential, const int num_atoms, const RunInput& run_input);
+  NEP_Charge_VDW(const NEP_Charge_VDW_Model& model, int n, const RunInput& input);
+  void reset_state() override { neighbor_manager_.invalidate(); }
   virtual ~NEP_Charge_VDW(void);
   void compute_partitions(const NEP_Batch& batch);
   void compute(const Force_Input& input) override;
@@ -127,7 +126,9 @@ public:
   GPU_Vector<float>& get_bec_reference() override;
 
 private:
-  NEP_Charge_VDW_Model model_;
+  void initialize(int n, const RunInput& input);
+  std::unique_ptr<const NEP_Charge_VDW_Model> owned_model_;
+  const NEP_Charge_VDW_Model& model_;
   NEP_Charge_VDW_Model::Workspace workspace_;
   std::unique_ptr<Charge_Partitions<NEP_Charge_VDW_Model>> partitions_;
   NeighborManager neighbor_manager_;

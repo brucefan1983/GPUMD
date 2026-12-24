@@ -32,6 +32,7 @@ static std::unique_ptr<Potential> create_dp(const std::vector<std::string>& toke
   return std::make_unique<DP>(tokens[2].c_str(), n);
 }
 #endif
+
 #ifdef USE_NNAP
 static std::unique_ptr<Potential> create_nnap(const std::vector<std::string>& tokens, int n)
 {
@@ -43,16 +44,16 @@ static std::unique_ptr<Potential> create_nnap(const std::vector<std::string>& to
 }
 #endif
 
-External_Potential external_potential(const std::string& name)
+Potential_Model external_potential(const std::string& name)
 {
+  using Model = Potential_Model;
 #ifdef USE_DEEPMD
   if (name == "dp")
-    return {create_dp, Partition_Mode::Single, true};
+    return {name, false, Model::External, Model::Single, Model::Disabled, true, create_dp};
 #endif
 #ifdef USE_NNAP
   if (name == "nnap" || name == "nnap_zbl")
-    return {create_nnap, Partition_Mode::Single, true};
+    return {name, false, Model::External, Model::Single, Model::Disabled, true, create_nnap};
 #endif
-  (void)name;
-  return {};
+  return {name, false, Model::Unknown};
 }

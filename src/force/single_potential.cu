@@ -30,18 +30,70 @@ Major contributors:
 #include <algorithm>
 #include <fstream>
 
-std::string read_nep_model_if_present(const std::string& filename, const Atom& atom)
+static Potential_Model nep_model(const std::string& name)
+{
+  using Model = Potential_Model;
+  if (name == "nep")
+    return {name, true, Model::Nep, Model::Collective, Model::Batch};
+  if (name == "nep_temperature")
+    return {name, true, Model::Temperature, Model::Collective};
+  if (name == "nep_spin")
+    return {name, true, Model::Spin, Model::Collective};
+  if (name == "qnep1" || name == "qnep2" || name == "qnep3")
+    return {name, true, Model::Charge, Model::Collective, Model::Slot};
+  if (name == "nep_vdw" || name == "qnep3_vdw")
+    return {name, true, Model::Vdw, Model::Collective, Model::Slot};
+  return {name, true, Model::Unknown};
+}
+
+static Potential_Model non_nep_model(const std::string& name)
+{
+  using Model = Potential_Model;
+  if (name == "lj")
+    return {name, false, Model::LJ, Model::Domain, Model::Batch};
+  if (name == "sw")
+    return {name, false, Model::SW, Model::Domain, Model::Batch};
+  if (name == "tersoff_1988")
+    return {name, false, Model::Tersoff1988, Model::Domain, Model::Batch};
+  if (name == "tersoff_1989")
+    return {name, false, Model::Tersoff1989, Model::Domain, Model::Batch};
+  if (name == "eam_zhou_2004" || name == "eam_dai_2006")
+    return {name, false, Model::Eam, Model::Domain, Model::Batch};
+  if (name == "eam/alloy")
+    return {name, false, Model::Alloy, Model::Domain, Model::Batch};
+  if (name == "adp")
+    return {name, false, Model::Adp, Model::Domain, Model::Batch};
+  if (name == "meam")
+    return {name, false, Model::Meam, Model::AllRows, Model::Slot};
+  if (name == "nep_ilp")
+    return {name, false, Model::IlpNep, Model::Layers, Model::Slot, true};
+  if (name == "tersoff_ilp")
+    return {name, false, Model::IlpTersoff, Model::Layers, Model::Slot, true};
+  if (name == "sw_ilp")
+    return {name, false, Model::IlpSw, Model::Layers, Model::Slot, true};
+  if (name == "fcp")
+    return {name, false, Model::Fcp, Model::Collective, Model::Slot};
+  if (name == "reaxff")
+    return {name, false, Model::Reaxff, Model::Collective, Model::Slot};
+  if (name == "molecular")
+    return {name, false, Model::Molecular, Model::Topology, Model::Slot, true};
+  return external_potential(name);
+}
+
+Potential_Model read_potential_model(const std::string& filename, const Atom* atom)
 {
   const auto header = get_potential_header(filename);
-  if (!std::equal(
-        header.begin() + 2, header.end(), atom.type_symbols.begin(), atom.type_symbols.end())) {
+  if (
+    atom &&
+    !std::equal(
+      header.begin() + 2, header.end(), atom->type_symbols.begin(), atom->type_symbols.end())) {
     PRINT_INPUT_ERROR(("The atomic species and/or the order of the species are not consistent "
                        "between the multiple potentials: " +
                        filename)
                         .c_str());
   }
   if (!NEP_File::is_nep_header(header.front())) {
-    return {};
+    return non_nep_model(header.front());
   }
   std::ifstream input(filename);
   std::string model;
@@ -49,46 +101,37 @@ std::string read_nep_model_if_present(const std::string& filename, const Atom& a
   if (!NEP_File::read_model_name(input, model, error)) {
     PRINT_INPUT_ERROR(error.c_str());
   }
-  return model;
+  return nep_model(model);
 }
 
-std::unique_ptr<Potential> create_single_gpu_nep(
-  const std::string& model,
+std::unique_ptr<Potential> create_nep(
+  const Potential_Model& model,
   const std::string& filename,
   const int number_of_atoms,
-  const RunInput& run_input)
+  const RunInput& run_input,
+  MultiGPU* devices)
 {
-  if (model == "nep" || model == "nep_temperature") {
+  if (model.type == Potential_Model::Nep || model.type == Potential_Model::Temperature) {
+    if (devices)
+      return std::make_unique<NEP>(NEP_Model::read(filename.c_str()), *devices, run_input);
     return std::make_unique<NEP>(filename.c_str(), number_of_atoms, run_input);
   }
-  if (model == "qnep1" || model == "qnep2" || model == "qnep3") {
-    return std::make_unique<NEP_Charge>(filename.c_str(), number_of_atoms, run_input);
+  if (model.type == Potential_Model::Charge) {
+    return std::make_unique<NEP_Charge>(filename.c_str(), devices ? 1 : number_of_atoms, run_input);
   }
-  if (model == "nep_vdw" || model == "qnep3_vdw") {
-    return std::make_unique<NEP_Charge_VDW>(filename.c_str(), number_of_atoms, run_input);
+  if (model.type == Potential_Model::Vdw) {
+    return std::make_unique<NEP_Charge_VDW>(
+      filename.c_str(), devices ? 1 : number_of_atoms, run_input);
   }
   PRINT_INPUT_ERROR("illegal potential model.\n");
 }
 
-static __global__ void initialize_properties(
-  int N, double* g_fx, double* g_fy, double* g_fz, double* g_pe, double* g_virial)
+static __global__ void
+initialize_properties(int count, double* potential, double* force, double* virial)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 < N) {
-    g_fx[n1] = 0.0;
-    g_fy[n1] = 0.0;
-    g_fz[n1] = 0.0;
-    g_pe[n1] = 0.0;
-    g_virial[n1 + 0 * N] = 0.0;
-    g_virial[n1 + 1 * N] = 0.0;
-    g_virial[n1 + 2 * N] = 0.0;
-    g_virial[n1 + 3 * N] = 0.0;
-    g_virial[n1 + 4 * N] = 0.0;
-    g_virial[n1 + 5 * N] = 0.0;
-    g_virial[n1 + 6 * N] = 0.0;
-    g_virial[n1 + 7 * N] = 0.0;
-    g_virial[n1 + 8 * N] = 0.0;
-  }
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n < count)
+    clear_atom_properties(n, count, potential, force, virial);
 }
 
 void clear_force_properties(
@@ -99,12 +142,7 @@ void clear_force_properties(
   gpuStream_t stream)
 {
   initialize_properties<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
-    number_of_atoms,
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + number_of_atoms * 2,
-    potential_per_atom.data(),
-    virial_per_atom.data());
+    number_of_atoms, potential_per_atom.data(), force_per_atom.data(), virial_per_atom.data());
   GPU_CHECK_KERNEL
 }
 
@@ -128,7 +166,8 @@ void compute_single_potential(Potential& potential, Force_Input input)
 {
   check_force_array_sizes(
     input.number_of_atoms, input.type, input.position, input.potential, input.force, input.virial);
-  clear_force_properties(input.number_of_atoms, input.potential, input.force, input.virial);
+  clear_force_properties(
+    input.number_of_atoms, input.potential, input.force, input.virial, input.stream);
   if (!potential.is_temperature_dependent())
     input.temperature = 0.0f;
   potential.compute(input);

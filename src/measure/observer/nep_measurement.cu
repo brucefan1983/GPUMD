@@ -88,8 +88,9 @@ bool NEP_Measurement_Data::set_types(
   const int n = mapped_type.size();
   type.resize(n);
   type.copy_from_host(mapped_type.data());
-  if (!distributed) {
+  if (!neighbor_error.size())
     neighbor_error.resize(1, {});
+  if (!distributed) {
     neighbor.initialize(params.rc_radial_max, n, params.MN_radial);
   }
   NN_radial.resize(n);
@@ -111,27 +112,25 @@ void NEP_Measurement_Data::find_neighbors(
   MultiGPU::Partition* part,
   int centers)
 {
-  if (!part) {
-    find_nep_neighbors_large_box(paramb, n, box, type, position, neighbor, *this, neighbor_error);
-    return;
-  }
-  const auto& candidates = part->neighbor_manager;
+  if (!part)
+    neighbor.update(n, box, position);
+  const auto candidates = candidate_list(part ? part->neighbor_manager : neighbor, centers);
   gpu_find_nep_neighbors_large_box<<<(centers - 1) / 64 + 1, 64>>>(
     paramb,
     centers,
-    candidates.get_candidate_stride(),
+    candidates.stride,
     n,
     box,
     type.data(),
     position.data(),
     position.data() + n,
     position.data() + 2 * static_cast<size_t>(n),
-    candidates.get_candidate_NN().data(),
-    candidates.get_candidate_NL().data(),
+    candidates.NN,
+    candidates.NL,
     NN_radial.data(),
     NL_radial.data(),
     NN_angular.data(),
     NL_angular.data(),
-    nullptr);
+    neighbor_error.data());
   GPU_CHECK_KERNEL
 }

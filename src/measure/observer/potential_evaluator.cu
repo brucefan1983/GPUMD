@@ -42,8 +42,8 @@ std::vector<Force::Auxiliary_NEP> load_observer_potentials(
 #ifdef GPUMD_WPE_ENABLED
   PRINT_INPUT_ERROR((tokens[0] + " is not supported with WPE.").c_str());
 #endif
-  const auto primary = read_nep_model_if_present(get_first_potential_filename(run_input), atom);
-  if (primary.empty() || primary == "nep_spin") {
+  const auto primary = read_potential_model(get_first_potential_filename(run_input), atom);
+  if (!primary.is_energy_nep()) {
     PRINT_INPUT_ERROR(
       (tokens[0] + " requires a NEP energy model as the primary potential.").c_str());
   }
@@ -51,8 +51,8 @@ std::vector<Force::Auxiliary_NEP> load_observer_potentials(
   std::vector<Force::Auxiliary_NEP> potentials;
   for (size_t i = first_model; i < tokens.size(); ++i) {
     const auto filename = prepare_auxiliary_nep_file(tokens[i], atom.type_symbols);
-    const auto model = read_nep_model_if_present(filename, atom);
-    if (model.empty() || model == "nep_spin") {
+    const auto model = read_potential_model(filename, atom);
+    if (!model.is_energy_nep()) {
       PRINT_INPUT_ERROR((tokens[0] + " requires a NEP energy model: " + tokens[i]).c_str());
     }
     potentials.push_back(

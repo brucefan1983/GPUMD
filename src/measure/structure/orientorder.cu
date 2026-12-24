@@ -729,7 +729,7 @@ void OrientOrder::end_of_step(
     if (!local.atom.number_of_atoms)
       continue;
     auto data = sample_->structure_data(atom, box, local.index);
-    auto& work = work_[data.workspace()];
+    auto& work = work_[local.index];
     if (data.part) {
       auto& part = *data.part;
       initialize_buffers(work, part.id.size());

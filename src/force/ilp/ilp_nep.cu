@@ -56,6 +56,31 @@ static inline bool check_sublayer(const char* element)
          strcmp(element, "W") == 0 || strcmp(element, "Te") == 0;
 }
 
+static std::vector<std::string> ilp_nep_files(FILE* map, int& group_method)
+{
+  int n;
+  PRINT_SCANF_ERROR(fscanf(map, "%d", &group_method), 1, "Reading error for NEP group method.");
+  PRINT_SCANF_ERROR(fscanf(map, "%d", &n), 1, "Reading error for the number of NEP file.");
+  if (n <= 0)
+    PRINT_INPUT_ERROR("ILP-NEP requires at least one NEP file.");
+  std::vector<std::string> files;
+  for (int i = 0; i < n; ++i) {
+    char file[1024];
+    PRINT_SCANF_ERROR(fscanf(map, "%1023s", file), 1, "reading error for NEP filename");
+    files.emplace_back(file);
+  }
+  return files;
+}
+
+std::vector<std::string> ilp_nep_files(const char* filename)
+{
+  FILE* map = my_fopen(filename, "r");
+  int group_method;
+  auto files = ilp_nep_files(map, group_method);
+  fclose(map);
+  return files;
+}
+
 ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
   : Potential("ILP-NEP", false)
 {
@@ -128,20 +153,10 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
     }
   }
 
-  // read NEP group method from nep map file
-  PRINT_SCANF_ERROR(
-    fscanf(fid_nep_map, "%d", &nep_group_method_), 1, "Reading error for NEP group method.");
+  const auto files = ilp_nep_files(fid_nep_map, nep_group_method_);
+  num_nep_ = static_cast<int>(files.size());
   printf("Use group method %d to identify molecule for NEP.\n", nep_group_method_);
-
-  // read the number of NEP file
-  PRINT_SCANF_ERROR(
-    fscanf(fid_nep_map, "%d", &num_nep_), 1, "Reading error for the number of NEP file.");
   printf("NEP file number: %d\n", num_nep_);
-
-  // init parameter vectors
-  if (num_nep_ <= 0) {
-    PRINT_INPUT_ERROR("ILP-NEP requires at least one NEP file.");
-  }
   parambs_.resize(num_nep_);
   annmbs_.resize(num_nep_);
   max_nep_rc_ = 0.0;
@@ -154,13 +169,9 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
   std::vector<std::vector<float>> all_ann_para({}); // save paras
   for (int i = 0; i < num_nep_; ++i) {
     printf("\nReading NEP %d.\n", i);
-    char nep_file[100];
-    int count = fscanf(fid_nep_map, "%s", nep_file);
-    PRINT_SCANF_ERROR(count, 1, "reading error for NEP filename");
-
-    std::ifstream input(nep_file);
+    std::ifstream input(files[i]);
     if (!input.is_open()) {
-      const std::string error = "Cannot open potential file " + std::string(nep_file) + ".";
+      const std::string error = "Cannot open potential file " + files[i] + ".";
       PRINT_INPUT_ERROR(error.c_str());
     }
     NEP_Model_File model;

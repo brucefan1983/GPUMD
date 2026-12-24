@@ -415,7 +415,6 @@ private:
   Barostat_Input barostat_input_;
   std::vector<std::string> restart_scr_states_;
   long long restart_scr_counter_ = -1;
-  const std::vector<std::vector<std::string>>& potential_commands_;
   const std::vector<std::string>& ensemble_command_;
   std::string kspace_method_;
   Atom& source_atom_;
@@ -494,15 +493,14 @@ REMD_Driver::REMD_Driver(
   Atom& source_atom,
   Box& source_box,
   std::vector<Group>& source_group)
-  : potential_commands_(input.potential_commands),
-    ensemble_command_(input.ensemble_command),
+  : ensemble_command_(input.ensemble_command),
     kspace_method_(input.kspace_method),
     source_atom_(source_atom),
     source_box_(source_box),
     time_step_(input.time_step),
     number_of_steps_(input.number_of_steps),
-    runtime_(
-      input.model_commands, run_input, source_atom, source_box, source_group, input.time_step)
+    potential_hash_(input.potential_hash),
+    runtime_(input, run_input, source_atom, source_box, source_group)
 {
   if (
     ensemble_command_.size() < 2 ||
@@ -551,12 +549,11 @@ void REMD_Driver::validate_input()
     PRINT_INPUT_ERROR("REMD run steps should be positive.");
   if (source_atom_.number_of_atoms <= 0)
     PRINT_INPUT_ERROR("REMD requires a non-empty model.");
-  potential_hash_ = validate_potential(potential_commands_, source_box_, "REMD", kspace_method_);
   double input_temperature_1 = 0.0;
   double input_temperature_2 = 0.0;
   if (config_.is_npt) {
-    if (source_atom_.number_of_atoms < 2 || kspace_method_ != "none")
-      PRINT_INPUT_ERROR("NPT REMD requires at least two atoms and an energy NEP model (no qNEP).");
+    if (source_atom_.number_of_atoms < 2)
+      PRINT_INPUT_ERROR("NPT REMD requires at least two atoms.");
     const auto& b = barostat_input_;
     temperature_coupling_ = b.temperature_coupling;
     if (
@@ -1015,7 +1012,7 @@ void REMD_Driver::close_trajectory_files()
 {
   for (FILE* file : trajectory_files_) {
     if (file)
-      fclose(file);
+      close_xyz(file);
   }
   trajectory_files_.clear();
 }

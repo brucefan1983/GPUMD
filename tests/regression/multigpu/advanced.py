@@ -69,7 +69,7 @@ def peroxide(p, axis, precision, qeq, tabulate, outer=False, empty=False, copies
             'model.xyz': model(p * width, axis, sites, True, copies)}
 
 
-def fcp(p, order=6, width=20.0625, missing=False):
+def fcp(p, order=6, width=20.0625, missing=False, wide=False):
     sites, reference = [], []
     clusters = {n: [] for n in range(2, order + 1)}
     for k in range(p):
@@ -88,6 +88,11 @@ def fcp(p, order=6, width=20.0625, missing=False):
             clusters[3].extend([(a, b, c), (b, a, c), (c, a, b)])
         for n in range(4, order + 1):
             clusters[n].extend([(a, b) + (c,) * (n - 2), (b,) * n])
+        if wide:
+            d = len(sites)
+            reference.append(f'{edge + 9} 6 6')
+            sites.append(('Si', edge + 8.97, 6.01, 6.02, .001, 0))
+            clusters[order].append((c, a, d) if order == 3 else (a, b, c, c, c, d))
     files = {'model.xyz': model(p * width, 'x', sites), 'fc/r0.in': '\n'.join(reference) + '\n',
              'potential.txt': f'fcp 1 Si\n{order} {min(order, 3)}\nfc\n'}
     for n, rows in clusters.items():
@@ -210,6 +215,8 @@ def cases(repo, p):
     p = max(p, 2)
     yield simulation('fcp_harmonic', fcp(p, 2), 'fcp')
     yield simulation('fcp_sixth', fcp(p), 'fcp', counts=ALL, quick=True)
+    yield simulation('fcp_third_span', fcp(p, 3, 32.0625, wide=True), 'fcp')
+    yield simulation('fcp_sixth_span', fcp(p, 6, 32.0625, wide=True), 'fcp')
     yield simulation('fcp_cutoff', fcp(p, 2, width=15.5), 'fcp', reason='at least 8 cells')
     yield simulation('fcp_missing', fcp(p, 2, missing=True), 'fcp',
                      reason='FCP cluster extends beyond the available ghost atoms')

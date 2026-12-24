@@ -70,6 +70,11 @@ def verify_long_range(model, axis, crossing, per_atom, path, p):
             for key, (_, width) in schema.items():
                 expected = select(reference['data'][key], ids, width)
                 exact(list(sample['data'][key]) == expected, f'{path}: wrong group 1 {key}')
+    if 'before.xyz' in commands:
+        before, = frames(path / 'before.xyz')
+        for field in ('charge', 'bec'):
+            exact(before['data'][field] != states[0]['data'][field],
+                  f'{path}: stale {field} after re-evaluating the primary potential')
     if 'compute_dpdt' in commands:
         verify_dpdt(path, states)
     if 'active ' in commands:
@@ -79,6 +84,8 @@ def verify_long_range(model, axis, crossing, per_atom, path, p):
             exact(len(list(frames(path / filename))) == len(states), f'{path}: missing {filename} frames')
         if 'wide.txt' in commands:
             check_auxiliary_order(path, p)
+    if 'deform yy' in commands:
+        exact(lattice(initial)[4] < 20 < lattice(states[-1])[4], f'{path}: PPPM mesh did not grow')
     if 'change_box' in commands:
         lengths = [lattice(f)[0] for f in states]
         exact(len(lengths) == 3 and lengths[0] < lengths[1] and abs(lengths[2] - lengths[0]) < 1e-8,
@@ -190,6 +197,8 @@ def cases(repo, p):
         yield case(method + '_slab', model, method, xyz=slab, steps=1, dt='1e-12', counts=(2, 3),
                    spec=dict(control=base, compare_control=check_slab))
     yield case('pppm_resize', steps=1, counts=(2, 3, 8), resize=True)
+    yield case('pppm_vdw_deform', 'nep_vdw', 'pppm 1', counts=(2, 3), steps=3,
+               actions=('deform yy 1',), per_atom=False)
     yield case('pppm_npt', ensemble='npt_ber 300 310 100 0 100 1000', steps=4, per_atom=False)
     yield case('qnep_d3', 'qnep3', prefix=('dftd3 pbe 6.4 3.7',))
     yield case('qnep_efield', dt='1e-12', steps=1, counts=(2, 3),
@@ -214,6 +223,12 @@ def cases(repo, p):
     outputs = ('active.out', 'active.xyz', 'observer0.out', 'observer1.out', 'observer0.xyz', 'observer1.xyz')
     yield case('qnep_observer_active', extra=extra, actions=actions, outputs=outputs,
                counts=ALL, spec=dict(control='qnep3_vdw_pppm'), quick=True)
+    frames_before = (f'dump_xyz 1 before.xyz {PROPERTIES} charge bec',
+                     f'dump_xyz 1 before_group.xyz group 0 1 {PROPERTIES} charge bec')
+    frames_after = (f'dump_xyz 1 group1.xyz group 0 1 {PROPERTIES} charge bec',)
+    yield case('qnep_observer_npt', method='ewald', ensemble='npt_ber 300 310 100 30 100 100',
+               steps=1, counts=(2, 3), extra=extra, actions=frames_before + actions + frames_after,
+               outputs=outputs + ('before.xyz', 'before_group.xyz', 'group1.xyz'))
     short = extra['aux.txt'].replace('cutoff 6 4 128 128', 'cutoff 5.5 4 128 128', 1)
     wide = models['qnep3_vdw'].read_text().replace('cutoff 6 4 128 128', 'cutoff 6.5 4 128 128', 1)
     exact('cutoff 5.5 ' in short and 'cutoff 6.5 ' in wide, 'Unexpected auxiliary qNEP cutoffs')
@@ -233,7 +248,9 @@ def cases(repo, p):
         potential = models[model].read_text().replace('cutoff 6 4 128 128', 'cutoff 6 4 ' + limits, 1)
         files = {'nep.txt': potential, 'model.xyz': interfaces(p),
                  'run.in': 'potential nep.txt x\ntime_step .05\nensemble nve\nrun 1\n'}
-        yield Case(model + '_overflow', 'long_range', files, (), (2,), kind='trap')
+        kind = 'radial' if model == 'qnep3' else 'angular'
+        yield Case(model + '_overflow', 'long_range', files, (), (2,), kind='reject',
+                   reason=f'NEP {kind} neighbor count for atom')
     for name, model, xyz, reason in (
             ('vdw_open', 'nep_vdw', slab, 'Cannot use non-periodic boundaries for vdW NEP models.'),
             ('qnep_open', 'qnep3', slab.replace('T T F', 'T F T'), 'qNEP MD supports only'),

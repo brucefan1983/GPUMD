@@ -270,6 +270,7 @@ void NEP_Extrapolation::compute_large_box(
   const int grid_size = (N2 - 1) / BLOCK_SIZE + 1;
 
   data_.find_neighbors(paramb_, N, box, position, part, N2);
+  check_nep_neighbors(data_.neighbor_error);
 
   find_descriptor<<<grid_size, BLOCK_SIZE>>>(
     paramb_,

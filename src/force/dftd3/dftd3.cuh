@@ -19,7 +19,9 @@
 #include <string>
 #include <vector>
 class Box;
+class RunInput;
 struct Force_Domain;
+struct Expanded_Box;
 
 class DFTD3
 {
@@ -40,14 +42,11 @@ public:
   float rc_radial = 15.0;
   float rc_angular = 10.0;
 
-  struct ExpandedBox {
-    int num_cells[3];
-    float h[18];
-  };
-
   void compute(const Force_Domain& domain);
   void compute_large_box(const Force_Domain& domain);
 
+  bool initialize(
+    const RunInput& input, int num_types, const int* atomic_numbers, bool allow_damping = true);
   void initialize(
     std::string& ex_functional,
     const float rc_radial,
@@ -85,5 +84,5 @@ private:
   bool elements_checked_ = false;
   void prepare(const Force_Domain& domain);
   void check_elements(const Force_Domain& domain);
-  void compute_small_box(const Force_Domain& domain, const ExpandedBox& ebox);
+  void compute_small_box(const Force_Domain& domain, const Expanded_Box& ebox);
 };

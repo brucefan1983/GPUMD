@@ -111,6 +111,9 @@ INC = -I./ -Iforce -Ilib/wpe -I"$(WPE_INTEGRATION)"
 
 LDFLAGS =
 LIBS = -lcublas -lcusolver -lcufft
+ifndef OS
+LIBS += -lpthread
+endif
 
 
 ###########################################################

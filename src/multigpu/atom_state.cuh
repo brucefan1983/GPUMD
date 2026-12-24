@@ -4,6 +4,10 @@
 template <typename T, bool component_major = false>
 class Atom_State
 {
+  static_assert(
+    !component_major || sizeof(T) == 1 || sizeof(T) == 4 || sizeof(T) == 8,
+    "Component-major atom state requires 1-, 4- or 8-byte elements.");
+
 public:
   void initialize(Local_Atom_Range atoms, size_t width = 1)
   {
@@ -64,10 +68,9 @@ public:
       const size_t size = layout_->ids[p].size();
       if (size * width_ != fields_[p].size())
         PRINT_INPUT_ERROR("Per-atom state has an unexpected size.");
-      multi.pack_state(
-        p, route[p], size, next->ids[p].size(), bytes, component_major ? width_ : 1, data(p));
+      multi.pack_state(p, route[p], size, bytes, component_major ? width_ : 1, data(p));
     }
-    multi.transfer_state(route, bytes);
+    multi.transfer_state(route, next->ids, bytes);
     for (int p = 0; p < count; ++p) {
       if (!route[p].active)
         continue;

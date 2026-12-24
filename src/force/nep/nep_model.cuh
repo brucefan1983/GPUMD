@@ -18,9 +18,7 @@
 #include "utilities/common.cuh"
 #include "utilities/nep_io/nep_model_file.cuh"
 
-struct NEP_Model;
-
-struct NEP_Workspace {
+struct NEP_Force_Data {
   GPU_Vector<float> f12x;
   GPU_Vector<float> f12y;
   GPU_Vector<float> f12z;
@@ -30,11 +28,14 @@ struct NEP_Workspace {
   GPU_Vector<int> NL_radial;
   GPU_Vector<int> NN_angular;
   GPU_Vector<int> NL_angular;
+
+  void reserve_descriptors(size_t n, int dim, int n_max_angular, int L_max);
+  void reserve_neighbors(size_t n, int radial, int angular);
+};
+
+struct NEP_Workspace : NEP_Force_Data {
   GPU_Vector<NEP_Neighbor_Error> error;
-
   NEP_Small_Box_Data small_box;
-
-  void reserve(const NEP_Model& model, size_t num_centers);
 };
 
 struct NEP_Model {
@@ -107,8 +108,7 @@ struct NEP_Model {
     const Force_Domain& domain,
     const NEP_Expanded_Box& ebox,
     NEP_Workspace& data,
-    float temperature,
-    int capacity = 0) const;
+    float temperature) const;
 
 private:
   GPU_Vector<float> parameters_;

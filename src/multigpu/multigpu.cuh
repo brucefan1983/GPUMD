@@ -56,6 +56,7 @@ public:
     GPU_Vector<int> local_id;
     std::vector<Group> local_group;
     NeighborManager neighbor_manager;
+    const int* neighbor_ids() const { return local_id.size() ? local_id.data() : nullptr; }
     GPU_Pinned_Vector<unsigned char> readback;
 
     template <typename T>
@@ -106,7 +107,7 @@ public:
   void configure(int partitions, Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo);
   void initialize(const Box& box, double rc);
   void set_direction(const std::string& direction);
-  void check_box(const Box& box);
+  bool check_box(const Box& box, bool trial = false);
   size_t atom_generation() const { return atom_generation_; }
   bool initialized() const { return number_of_bins_ > 0; }
   bool distributed() const { return number_of_partitions_ > 1; }
@@ -268,14 +269,9 @@ private:
   void build_routes(
     State_Route* routes, const std::vector<std::vector<int>>& target, const Atom_Layout* source);
   void pack_state(
-    int p,
-    const State_Route& route,
-    size_t n,
-    size_t next,
-    size_t bytes,
-    size_t planes,
-    const void* field);
-  void transfer_state(const State_Route* route, size_t bytes);
+    int p, const State_Route& route, size_t n, size_t bytes, size_t planes, const void* field);
+  void transfer_state(
+    const State_Route* route, const std::vector<std::vector<int>>& target, size_t bytes);
   void
   unpack_state(int p, const State_Route& route, size_t n, size_t bytes, size_t planes, void* field);
   void validate_order();
@@ -305,7 +301,7 @@ private:
   GPU_Pinned_Vector<int> neighbor_status_;
   GPU_Pinned_Vector<double> host_thermo_, partial_sums_;
   Partition partitions_[max_partitions];
-  GPU_Event transfer_ready_[max_partitions];
+  GPU_Event transfer_ready_[max_partitions], state_read_[max_partitions];
   Exchange exchanges_[max_partitions];
   bool peer_access_[max_partitions][max_partitions] = {};
   struct Staging_Buffer {
@@ -326,7 +322,7 @@ private:
   bool needs_rebuild(const Box& box, double cutoff);
   void migrate(Box& box);
   void classify(const Box& box, bool ghosts);
-  void build_neighbors(Box& box, double cutoff, bool need_ids, bool all_local_rows);
+  void build_neighbors(Box& box, double cutoff, bool all_local_rows);
   void update_metadata(const bool* changed);
 
   void partition_atoms(const Box& box, const Atom& atom);

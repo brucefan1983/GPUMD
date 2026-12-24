@@ -15,12 +15,12 @@
 
 #pragma once
 #include "force/dftd3/dftd3.cuh"
-#include "force/ewald.cuh"
+#include "force/long_range/ewald.cuh"
+#include "force/long_range/nep_slab.cuh"
+#include "force/long_range/pppm.cuh"
 #include "force/nep/nep_neighbor.cuh"
 #include "force/nep_charge/data.cuh"
-#include "force/nep_slab.cuh"
 #include "force/potential.cuh"
-#include "force/pppm.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
@@ -80,18 +80,15 @@ public:
     PPPM pppm;
   };
 
-  NEP_Charge_Model(
-    const char* filename, const RunInput& input, bool verbose = true, double neighbor_factor = 1.0);
+  NEP_Charge_Model(const char* filename, const RunInput& input, bool verbose = true);
   void initialize(Workspace& work, int n, gpuStream_t stream, bool verbose) const;
+  bool has_charge() const { return true; }
   float cutoff() const { return paramb_.rc_radial; }
   int max_neighbors() const { return paramb_.MN_radial; }
   void compute_large_box(
     const Force_Domain& domain, const Candidate_List& candidates, Workspace& work) const;
   void compute_small_box(
-    const Force_Domain& domain,
-    const NEP_Expanded_Box& ebox,
-    Workspace& work,
-    int capacity = 0) const;
+    const Force_Domain& domain, const NEP_Expanded_Box& ebox, Workspace& work) const;
 
 private:
   friend class Charge_Partitions<NEP_Charge_Model>;
@@ -116,6 +113,9 @@ class NEP_Charge : public Potential
 {
 public:
   NEP_Charge(const char* file_potential, const int num_atoms, const RunInput& run_input);
+  NEP_Charge(
+    const NEP_Charge_Model& model, int n, const RunInput& input, gpuStream_t stream, bool verbose);
+  void reset_state() override { neighbor_manager_.invalidate(); }
   virtual ~NEP_Charge(void);
   double partition_cutoff() const override;
   void compute_partitions(const NEP_Batch& batch);
@@ -126,11 +126,12 @@ public:
   GPU_Vector<float>& get_bec_reference() override;
 
 private:
-  NEP_Charge_Model model_;
+  void initialize(int n, const RunInput& input, gpuStream_t stream, bool verbose);
+  std::unique_ptr<const NEP_Charge_Model> owned_model_;
+  const NEP_Charge_Model& model_;
   NEP_Charge_Model::Workspace workspace_;
   std::unique_ptr<Charge_Partitions<NEP_Charge_Model>> partitions_;
   NeighborManager neighbor_manager_;
   bool has_dftd3_ = false;
   DFTD3 dftd3_;
-  void initialize_dftd3(const RunInput& run_input);
 };

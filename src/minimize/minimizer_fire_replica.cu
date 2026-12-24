@@ -47,15 +47,7 @@ Minimizer_FIRE_Replica::Result Minimizer_FIRE_Replica::compute(
   if (verbose)
     printf("\nEnergy minimization started.\n");
   for (int step = 0; step < number_of_steps_; ++step) {
-    force.compute(
-      atom.number_of_atoms,
-      box,
-      atom.position_per_atom,
-      atom.type,
-      atom.potential_per_atom,
-      atom.force_per_atom,
-      atom.virial_per_atom,
-      stream);
+    force.compute(box, atom, stream);
     const auto values = measure(atom, false, stream);
     result.force_max = values.force_max;
     result.total_potential = values.energy;

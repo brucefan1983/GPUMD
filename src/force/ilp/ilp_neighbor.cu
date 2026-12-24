@@ -169,7 +169,6 @@ struct ILP_NEP_Lists {
   const float* parameters;
   int num_types;
   bool check_group;
-  bool distributed;
   int owned;
   int* radial_counts;
   int* radial_list;
@@ -221,13 +220,7 @@ struct ILP_NEP_Lists {
 
   __device__ void finish(int i)
   {
-    if (distributed) {
-      if (radial > radial_capacity || angular > angular_capacity) {
-        gpuTrap();
-      }
-    } else {
-      status->nep.check_counts(i, radial, angular, radial_capacity, angular_capacity);
-    }
+    status->nep.check_counts(i, radial, angular, radial_capacity, angular_capacity);
     radial_counts[i] = radial <= radial_capacity ? radial : 0;
     angular_counts[i] = angular <= angular_capacity ? angular : 0;
   }
@@ -370,7 +363,6 @@ static __device__ void find_reverse(
   int* reverse,
   ILP_Neighbor_Status* status)
 {
-  const int target = global_id ? global_id[i] : i;
   for (int k = 0; k < counts[i]; ++k) {
     const int index = i + k * n;
     const int j = list[index];
@@ -378,26 +370,13 @@ static __device__ void find_reverse(
       atomicExch(&status->missing, 1);
       return;
     }
-    int lo = 0, hi = counts[j] - 1;
-    while (lo <= hi) {
-      const int mid = (lo + hi) / 2;
-      const int other = list[j + mid * n];
-      if (other == i) {
-        if (reverse) {
-          reverse[index] = mid;
-        }
-        break;
-      }
-      if ((global_id ? global_id[other] : other) < target) {
-        lo = mid + 1;
-      } else {
-        hi = mid - 1;
-      }
-    }
-    if (lo > hi) {
+    const int slot = find_reverse_neighbor(i, j, n, global_id, counts, list);
+    if (slot < 0) {
       atomicExch(&status->missing, 1);
       return;
     }
+    if (reverse)
+      reverse[index] = slot;
   }
 }
 
@@ -589,7 +568,6 @@ void ILP_NEP::update_neighbors(
     reinterpret_cast<const float*>(h_parambs_),
     int(type_map_cpu_.size() / num_nep_),
     nep_group != layers.layer,
-    layers.global_id != nullptr,
     domain.num_owned,
     nep_data_.NN_radial.data(),
     nep_data_.NL_radial.data(),

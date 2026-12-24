@@ -34,8 +34,60 @@ public:
   void get_inverse(void);
   void get_num_bins(const double rc, int num_bins[]);
   bool is_small_box(const double cutoff) const;
+  int get_max_image_neighbors(int atoms, double rc, int num_cells[3]) const;
   bool is_orthogonal = false;
 };
+
+inline __device__ bool wrap_fractional(double& s, int periodic, int* image, int index)
+{
+  if (!periodic || !isfinite(s)) {
+    return false;
+  }
+  double shift;
+  if (s < 0.0) {
+    shift = floor(s);
+    s -= shift;
+  } else if (s > 1.0) {
+    const double upper = ceil(s);
+    shift = upper - 1.0;
+    s = (s - upper) + 1.0;
+  } else {
+    return false;
+  }
+  if (image != nullptr) {
+    image[index] = static_cast<int>(image[index] + shift);
+  }
+  return true;
+}
+
+inline __device__ void wrap_position(
+  const Box& box,
+  int n,
+  int N,
+  const double* position,
+  double* output,
+  bool transform_all,
+  int* image = nullptr)
+{
+  const double x = position[n];
+  const double y = position[n + N];
+  const double z = position[n + 2 * N];
+  double sx = box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z;
+  double sy = box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z;
+  double sz = box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z;
+  const bool wrapped_x = wrap_fractional(sx, box.pbc_x, image, n);
+  const bool wrapped_y = wrap_fractional(sy, box.pbc_y, image, n + N);
+  const bool wrapped_z = wrap_fractional(sz, box.pbc_z, image, n + 2 * N);
+  if (transform_all || wrapped_x || wrapped_y || wrapped_z) {
+    output[n] = box.cpu_h[0] * sx + box.cpu_h[1] * sy + box.cpu_h[2] * sz;
+    output[n + N] = box.cpu_h[3] * sx + box.cpu_h[4] * sy + box.cpu_h[5] * sz;
+    output[n + 2 * N] = box.cpu_h[6] * sx + box.cpu_h[7] * sy + box.cpu_h[8] * sz;
+  } else if (position != output) {
+    output[n] = x;
+    output[n + N] = y;
+    output[n + 2 * N] = z;
+  }
+}
 
 inline __host__ __device__ void apply_mic(const Box& box, double& x12, double& y12, double& z12)
 {
@@ -127,4 +179,29 @@ inline __host__ __device__ void apply_mic(const Box& box, float& x12, float& y12
     y12 = box.float_h[3] * sx12 + box.float_h[4] * sy12 + box.float_h[5] * sz12;
     z12 = box.float_h[6] * sx12 + box.float_h[7] * sy12 + box.float_h[8] * sz12;
   }
+}
+
+struct Expanded_Box {
+  int num_cells[3];
+  float h[18];
+  int max_neighbors;
+  enum Status { Valid, InvalidImages, InvalidBox, InvalidInverse };
+  Status initialize(const Box& box, double rc, int atoms);
+};
+
+inline __device__ void
+apply_mic(const Box& box, const Expanded_Box& ebox, float& x12, float& y12, float& z12)
+{
+  float sx12 = ebox.h[9] * x12 + ebox.h[10] * y12 + ebox.h[11] * z12;
+  float sy12 = ebox.h[12] * x12 + ebox.h[13] * y12 + ebox.h[14] * z12;
+  float sz12 = ebox.h[15] * x12 + ebox.h[16] * y12 + ebox.h[17] * z12;
+  if (box.pbc_x == 1)
+    sx12 -= nearbyint(sx12);
+  if (box.pbc_y == 1)
+    sy12 -= nearbyint(sy12);
+  if (box.pbc_z == 1)
+    sz12 -= nearbyint(sz12);
+  x12 = ebox.h[0] * sx12 + ebox.h[1] * sy12 + ebox.h[2] * sz12;
+  y12 = ebox.h[3] * sx12 + ebox.h[4] * sy12 + ebox.h[5] * sz12;
+  z12 = ebox.h[6] * sx12 + ebox.h[7] * sy12 + ebox.h[8] * sz12;
 }

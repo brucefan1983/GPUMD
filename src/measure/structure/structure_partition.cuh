@@ -77,6 +77,13 @@ struct Structure_Partition {
   {
     id.clear();
     owned.clear();
+    if (sample.lower[p] > sample.upper[p]) {
+      position.resize_reuse(0);
+      type.resize_reuse(0);
+      centers.resize_reuse(0);
+      ready = true;
+      return;
+    }
     const size_t n = atom.number_of_atoms;
     const double center = 0.5 * (sample.lower[p] + sample.upper[p]);
     const double width = 0.5 * (sample.upper[p] - sample.lower[p]) + sample.radius;
@@ -122,18 +129,18 @@ struct Structure_Data {
   const int* centers;
   Structure_Partition* part;
 
-  int workspace() const { return part ? type.device_id() : 0; }
+  const std::vector<Group>* local_groups = nullptr;
 
   void select(const std::vector<Group>& groups, int method, int group)
   {
     if (method < 0)
       return;
-    if (part) {
+    if (part && !local_groups) {
       auto& selected = part->select_centers(groups, method, group);
       count = selected.size();
       centers = selected.data();
     } else {
-      const auto& g = groups[method];
+      const auto& g = local_groups ? (*local_groups)[method] : groups[method];
       count = g.cpu_size[group];
       centers = count ? g.contents.data() + g.cpu_size_sum[group] : nullptr;
     }

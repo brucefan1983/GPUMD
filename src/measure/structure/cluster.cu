@@ -502,7 +502,7 @@ void Cluster::end_of_step(
       continue;
     auto data = sample_->structure_data(atom, box, local.index, is_pimd(integrate.get_type()));
     const int n = data.type.size();
-    auto& work = work_[data.workspace()];
+    auto& work = work_[local.index];
     if (use_type_filter_ && !work.active_types.size()) {
       work.active_types.resize(num_global_types_);
       work.active_types.copy_from_host(h_active_types_.data());
