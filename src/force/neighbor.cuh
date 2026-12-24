@@ -358,6 +358,7 @@ public:
   const GPU_Vector<int>& get_candidate_NN() const;
   const GPU_Vector<int>& get_candidate_NL() const;
   size_t get_candidate_stride() const { return neighbor_.NN.size(); }
+  double cutoff() const { return rc_; }
   void check_cutoff(const double requested_cutoff) const;
 
 private:

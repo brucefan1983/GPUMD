@@ -125,8 +125,10 @@ void Spatial_Search::begin(MultiGPU* gpu)
 {
   ready = false;
   use_local = false;
-  if (cells)
+  if (cells) {
     cells->source = nullptr;
+    cells->candidates = {};
+  }
   if (gpu && parts.empty())
     parts = std::vector<Structure_Partition>(gpu->number_of_partitions());
   for (auto& part : parts) {
@@ -169,8 +171,11 @@ Structure_Data Spatial_Search::data(
   auto& part = parts[p];
   auto& local = gpu->partition(p);
   const int count = local.atom.number_of_atoms;
-  if (use_local && !ready)
+  part.cells.candidates = {};
+  if (use_local && !ready) {
+    part.cells.candidates = candidate_list(local.neighbor_manager, count);
     return {local.local_type, local.local_position, part.cells, count, nullptr, &part};
+  }
   if (!ready) {
     sample.prepare(*gpu, box, cutoff);
     ready = true;

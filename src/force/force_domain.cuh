@@ -45,6 +45,7 @@ struct Candidate_List {
 struct Neighbor_Request {
   double cutoff = 0.0;
   Candidate_List list{};
+  double coverage = 0.0;
 };
 
 inline bool valid_force_domain(const Force_Domain& domain, const Candidate_List& candidates)

@@ -58,8 +58,10 @@ Candidate_List Force_Input::neighbors(NeighborManager& manager) const
     pending_error,
     publish ? request->cutoff : 0.0);
   auto list = candidate_list(manager, number_of_atoms);
-  if (publish)
+  if (publish) {
     request->list = list;
+    request->coverage = std::max(manager.cutoff(), request->cutoff);
+  }
   return list;
 }
 

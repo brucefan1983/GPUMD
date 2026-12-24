@@ -399,14 +399,13 @@ Neighbor_View Force::neighbors(int p, const Atom& atom) const
 
 void Force::compute_potentials(Force_Input input)
 {
-  if (request_.cutoff > 0) {
-    request_.list = {};
-    input.request = &request_;
-  }
+  request_.list = {};
+  request_.coverage = 0;
+  input.request = &request_;
   for (auto& potential : potentials_) {
     potential->compute(input);
   }
-  if (input.request)
+  if (request_.cutoff > 0)
     complete_neighbors(input.box, input.number_of_atoms, input.position);
   if (potential_mode_ == PotentialMode::Average) {
     average_properties(input.number_of_atoms, input.potential, input.force, input.virial, nullptr);

@@ -47,6 +47,10 @@ public:
 
   void bind(MultiGPU& multigpu);
   void initialize_partitions(const Box& box, double requested = 0.0);
+  Candidate_List sampled_neighbors(double cutoff) const
+  {
+    return cutoff <= request_.coverage ? request_.list : Candidate_List{};
+  }
   Neighbor_View neighbors(int p, const Atom& atom) const;
   void compute_on_partition_streams(Box& box, bool stream_verlet = false);
   MultiGPU* multigpu() const { return multigpu_; }

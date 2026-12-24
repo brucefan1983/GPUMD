@@ -559,6 +559,11 @@ void Measure::end_of_step(
   Force& force)
 {
   sample_.begin();
+  const auto type = integrate.get_type();
+  if (
+    !multigpu_ && sample_.structure_cutoff > 0 && !has_updates() &&
+    (type == EnsembleType::NVE || type == EnsembleType::NVT_LAN || type == EnsembleType::TI_LIQUID))
+    sample_.cells().candidates = force.sampled_neighbors(sample_.structure_cutoff);
   for (auto* action : samples_) {
     action->end_of_step(
       number_of_steps, step, global_time, integrate, group, atom, box, thermo, force);

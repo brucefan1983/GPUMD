@@ -19,6 +19,7 @@
 #include "utilities/gpu_scan.cuh"
 
 struct Structure_Cells {
+  Candidate_List candidates{};
   GPU_Exclusive_Scan scan;
   GPU_Vector<int> counts, offsets, contents, status;
   const double* source = nullptr;
