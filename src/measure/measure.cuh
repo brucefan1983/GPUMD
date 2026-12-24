@@ -39,6 +39,7 @@ public:
     bool unwrapped = false;
   };
   Step plan(int step);
+  double neighbor_cutoff() const;
   bool has_updates() const
   {
     return !positions_.empty() || !before_force_.empty() || !after_force_.empty();

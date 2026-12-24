@@ -76,6 +76,7 @@ Major contributors:
 #include "model/group.cuh"
 #include "utilities/error.cuh"
 #include "utilities/read_file.cuh"
+#include <algorithm>
 #include <iostream>
 #include <string>
 #include <utility>
@@ -469,6 +470,14 @@ Measure::Step Measure::plan(int step)
     result.unwrapped |= action->needs_unwrapped_position(step);
   }
   return result;
+}
+
+double Measure::neighbor_cutoff() const
+{
+  double cutoff = 0.0;
+  for (const auto& action : actions_)
+    cutoff = std::max(cutoff, action->neighbor_cutoff());
+  return cutoff;
 }
 
 void Measure::bind(MultiGPU& multigpu)

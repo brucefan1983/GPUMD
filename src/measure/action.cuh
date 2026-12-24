@@ -31,6 +31,7 @@ class Action
 public:
   Action(void);
   virtual ~Action(void);
+  virtual double neighbor_cutoff() const { return 0.0; }
 
   void bind(MultiGPU& multigpu, Measure_Sample& sample)
   {

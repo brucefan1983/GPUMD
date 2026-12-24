@@ -93,6 +93,7 @@ public:
   bool publish_thermo = true;
   double* thermo_sample = nullptr;
 
+  virtual double neighbor_cutoff() const { return 0.0; }
   Ensemble(void);
   virtual ~Ensemble(void);
 
