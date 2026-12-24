@@ -203,14 +203,14 @@ def simulation(name, files, kind, axis='x', counts=(2, 3), quick=False, reason='
         files['run.in'] = '\n'.join(commands) + '\n'
         return Case(name, 'advanced', files, ('thermo.out',) if kind == 'fcp' else (), (2,), axis, kind='fallback' if kind == 'fcp' else 'reject',
                     reason='potential fcp.' if kind == 'fcp' else reason)
+    fallback = {'fcp': 'potential fcp.', 'fixed': 'potential reaxff.', 'qeq': 'potential reaxff.'}.get(kind, '')
     fields = PROPERTIES if kind == 'fcp' else PROPERTIES + ' charge'
     for steps in (3, 4):
         commands += ['ensemble nve', 'dump_thermo 1', f'dump_xyz 1 state.xyz {fields}',
                      f'dump_restart {steps}', f'run {steps}']
     files['run.in'] = '\n'.join(commands) + '\n'
     return Case(name, 'advanced', files, partitions=counts, axis=axis, quick=quick, maximum=maximum,
-                kind='fallback' if kind == 'fcp' else 'distributed',
-                reason='potential fcp.' if kind == 'fcp' else '', verify=partial(verify, axis, kind))
+                kind='fallback' if fallback else 'distributed', reason=fallback, verify=partial(verify, axis, kind))
 
 
 def cases(repo, p):

@@ -255,6 +255,7 @@ def auxiliary(potential, p):
     observer = ['dump_observer 2 2 1 1 aux.txt']
     outputs = ('observer0.out', 'observer1.out', 'observer0.xyz', 'observer1.xyz')
     yield trajectory('auxiliary_observer', files, setup + observer + ['run 4'], outputs,
+                     kind='fallback', reason='dump_observer.',
                      group='auxiliary', partitions=counts, limits={n: (3e-5, 3e-4) for n in outputs},
                      spec={'control': 'auxiliary_plain'})
     mixed = {**files, 'short.txt': auxiliary_model('nep', 4.7, 402)}
@@ -266,7 +267,8 @@ def auxiliary(potential, p):
     commands = setup + [active + 'short.txt aux.txt', observe + 'aux.txt short.txt', 'run 1',
                         'ensemble nve', observe + 'short.txt aux.txt', active + 'aux.txt short.txt', 'run 1']
     mixed_outputs = outputs + ('observer2.out', 'observer2.xyz', 'active.out', 'active.xyz')
-    yield trajectory('auxiliary_order', mixed, commands, mixed_outputs, group='auxiliary',
+    yield trajectory('auxiliary_order', mixed, commands, mixed_outputs, kind='fallback', reason='active.',
+                     group='auxiliary',
                      partitions=counts_mixed, limits={n: (3e-5, 3e-4) for n in mixed_outputs},
                      verify=check_auxiliary_order, spec={'control': 'auxiliary_order_plain'})
     files.update({'dip.txt': auxiliary_model('nep_dipole', 5.5, 424),
@@ -277,7 +279,8 @@ def auxiliary(potential, p):
         'compute_extrapolation nep_file aux.txt asi_file asi.txt check_interval 1 dump_interval 2', 'run 4']
     outputs += ('active.out', 'active.xyz', 'dipole.out', 'polarizability.out', 'extrapolation_dump.xyz')
     limits = {name: (3e-5, 3e-4) for name in outputs}
-    yield trajectory('auxiliary_nep', files, commands, outputs, group='auxiliary', partitions=counts,
+    yield trajectory('auxiliary_nep', files, commands, outputs, kind='fallback', reason='active.',
+                     group='auxiliary', partitions=counts,
                      limits=limits, verify=check_auxiliary, repeat=True, spec={'control': 'auxiliary_plain'})
 
     response = {'model.xyz': silicon(nx=24, crossing=True), 'lj.txt': 'lj 1 Si\n0.1 2.1 6.0\n',
@@ -285,8 +288,12 @@ def auxiliary(potential, p):
     commands = ['potential lj.txt', 'time_step .15', 'ensemble nve',
                 'dump_dipole 1 dip.txt', 'dump_polarizability 1 pol.txt', 'run 3']
     outputs = ('dipole.out', 'polarizability.out')
-    yield trajectory('response_lj', response, commands, outputs, group='auxiliary',
+    yield trajectory('response_lj', response, commands, outputs, kind='fallback', reason='dump_dipole.',
+                     group='auxiliary',
                      partitions=(2, 3), limits={name: (3e-5, 3e-4) for name in outputs})
+    yield trajectory('response_polarizability', response, commands[:3] + commands[4:],
+                     ('polarizability.out',), group='auxiliary', partitions=(2,),
+                     kind='fallback', reason='dump_polarizability.')
     tiny = files['dip.txt'].replace('100 80', '100 1', 1)
     yield Case('response_overflow', 'auxiliary',
                {**response, 'dip.txt': tiny, 'run.in': '\n'.join(commands) + '\n'},
@@ -298,12 +305,13 @@ def auxiliary(potential, p):
     commands = setup + ['active 1 1 1 1 1 aux.txt', 'dump_observer 1 1 0 0', 'dump_polarizability 1 pol.txt',
                         'compute_extrapolation nep_file pol.txt asi_file asi.txt', 'run 2']
     outputs = ('active.out', 'observer.out', 'observer.xyz', 'polarizability.out', 'extrapolation_dump.xyz')
-    yield trajectory('auxiliary_identity', files, commands, outputs, group='auxiliary', partitions=(2, 4, 8),
+    yield trajectory('auxiliary_identity', files, commands, outputs, kind='fallback', reason='active.',
+                     group='auxiliary', partitions=(2, 4, 8),
                      limits={name: (3e-5, 3e-4) for name in outputs}, verify=check_identical)
     files = {'model.xyz': silicon(nx=5 * p, length=25 * p), 'nep.txt': potential, 'aux.txt': files['aux.txt'],
              'run.in': 'potential nep.txt\nensemble nve\ndump_observer 1 1 0 1 aux.txt\nrun 1\n'}
     yield Case('auxiliary_wide', 'auxiliary', files, outputs=('observer0.out', 'observer1.out'), partitions=(2,),
-               kind='fallback', reason='auxiliary cutoff exceeds primary cutoff.')
+               kind='fallback', reason='dump_observer.')
 
 
 def check_exchange(path, p):
@@ -338,7 +346,7 @@ def exchange():
                 'gamma_low 0 gamma_high 10000 check_interval 1 dump_interval 1', 'run 4']
     return trajectory('extrapolation_exchange', files, commands, ('extrapolation_dump.xyz',),
                       group='auxiliary', partitions=(2,), maximum=2, verify=check_exchange, quick=True,
-                      kind='fallback', reason='auxiliary cutoff exceeds primary cutoff.')
+                      kind='fallback', reason='compute_extrapolation.')
 
 
 def cases(repo, p):

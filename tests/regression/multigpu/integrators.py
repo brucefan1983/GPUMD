@@ -345,6 +345,8 @@ def ti_case(name, kind, args, model, potentials, dimers=False):
         outputs += (kind + '.yaml',)
     verify = partial(verify_ti, kind=kind, automatic=name.endswith('_auto'), dimers=dimers)
     return Case(name, 'ti', files, outputs, (2, 3) if dimers else ALL, verify=verify, minimum=1,
+                kind='fallback' if kind == 'ti_nep' else 'distributed',
+                reason='ensemble ti_nep.' if kind == 'ti_nep' else '',
                 limits={f: (3e-5, 3e-4) for f in outputs[1:]}, quick=name == 'dimer_ti_auto')
 
 
@@ -365,6 +367,13 @@ def ti_cases(potential):
         if name == 'ti_nep':
             files['nep.txt'], files['second.txt'] = larger, original
         yield ti_case(name, name.replace('_auto', ''), args, model, files)
+        if name == 'ti_liquid':
+            for suffix, sigma, radius in (('local', '1', '4'), ('wide', '2.25', '6')):
+                case = ti_case('ti_liquid_' + suffix, name, args.replace('2.25', sigma), model, files)
+                case.files['run.in'] = case.files['run.in'].replace('run 10', f'compute_rdf {radius} 41 2\nrun 10')
+                case.outputs += ('rdf.out',)
+                case.partitions = (2, 3)
+                yield case
 
 
 def verify_sd(path, p):

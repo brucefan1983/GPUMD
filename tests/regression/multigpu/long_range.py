@@ -222,7 +222,7 @@ def cases(repo, p):
     yield case('qnep_average', prefix=('potential aux.txt', 'potential_mode average'), extra=extra)
     actions = ('active 1 1 1 1 0 aux.txt', 'dump_observer 1 1 1 1 aux.txt')
     outputs = ('active.out', 'active.xyz', 'observer0.out', 'observer1.out', 'observer0.xyz', 'observer1.xyz')
-    yield case('qnep_observer_active', extra=extra, actions=actions, outputs=outputs, fallback='active primary model.',
+    yield case('qnep_observer_active', extra=extra, actions=actions, outputs=outputs, fallback='active.',
                counts=ALL, spec=dict(control='qnep3_vdw_pppm'), quick=True)
     frames_before = (f'dump_xyz 1 before.xyz {PROPERTIES} charge bec',
                      f'dump_xyz 1 before_group.xyz group 0 1 {PROPERTIES} charge bec')
@@ -230,10 +230,10 @@ def cases(repo, p):
     npt = 'npt_ber 300 310 100 30 100 100'
     yield case('qnep_npt_control', method='ewald', ensemble=npt, steps=1, counts=(2, 3))
     yield case('qnep_npt_observer_first', method='ewald', ensemble=npt, steps=1, counts=(2, 3),
-               extra=extra, actions=actions, outputs=outputs, fallback='active primary model.', spec=dict(control='qnep_npt_control'))
+               extra=extra, actions=actions, outputs=outputs, fallback='active.', spec=dict(control='qnep_npt_control'))
     yield case('qnep_observer_npt', method='ewald', ensemble=npt,
                steps=1, counts=(2, 3), extra=extra, actions=frames_before + actions + frames_after,
-               fallback='active primary model.',
+               fallback='active.',
                outputs=outputs + ('before.xyz', 'before_group.xyz', 'group1.xyz'))
     short = extra['aux.txt'].replace('cutoff 6 4 128 128', 'cutoff 5.5 4 128 128', 1)
     wide = models['qnep3_vdw'].read_text().replace('cutoff 6 4 128 128', 'cutoff 6.5 4 128 128', 1)
@@ -241,14 +241,14 @@ def cases(repo, p):
     yield case('qnep_auxiliary_cutoffs', method='ewald', counts=(2, 3), crossing=True,
                extra={'short.txt': short, 'wide.txt': wide},
                actions=('active 1 1 1 1 0 short.txt wide.txt', 'dump_observer 1 1 1 1 short.txt wide.txt'),
-               outputs=outputs + ('observer2.out', 'observer2.xyz'), fallback='active primary model.',
+               outputs=outputs + ('observer2.out', 'observer2.xyz'), fallback='active.',
                spec=dict(control='qnep3_vdw_ewald'))
     commands = ['potential nep.txt', 'time_step .01', 'ensemble ti_nep temp 300 nep2 aux.txt tswitch 3 tequil 2',
                 f'dump_xyz 10 state.xyz {PROPERTIES}', 'run 10']
     files = {'nep.txt': auxiliary_model('nep', 5.5, 671, 'H O'), 'aux.txt': models['qnep3'],
              'model.xyz': interfaces(p), 'run.in': '\n'.join(commands) + '\n'}
     yield Case('qnep_ti_nep', 'long_range', files, ('state.xyz', 'ti_nep.csv', 'ti_nep.yaml'),
-               kind='fallback', reason='ti_nep auxiliary model.',
+               kind='fallback', reason='ensemble ti_nep.',
                verify=partial(verify_ti, kind='ti_nep', automatic=False, dimers=False))
 
     for keyword, action in zip(('active', 'dump_observer'), actions):
@@ -256,7 +256,7 @@ def cases(repo, p):
         yield Case('qnep_aux_' + keyword, 'long_range',
                    {**files, 'run.in': '\n'.join(commands) + '\n'},
                    ('active.out',) if keyword == 'active' else ('observer0.out', 'observer1.out'),
-                   (2, 3), kind='fallback', reason=keyword + ' auxiliary model.')
+                   (2, 3), kind='fallback', reason=keyword + '.')
     slab = interfaces(p).replace('T T T', 'T T F')
     for model, limits in (('qnep3', '1 128'), ('qnep3_vdw', '128 1')):
         potential = models[model].read_text().replace('cutoff 6 4 128 128', 'cutoff 6 4 ' + limits, 1)
