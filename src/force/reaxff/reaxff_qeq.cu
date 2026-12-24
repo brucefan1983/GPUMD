@@ -458,7 +458,7 @@ __global__ void gpu_qeq_combine_charges(
 template <typename real>
 void ReaxFFEngine<real>::solve_qeq(const Force_Domain& domain, const Candidate_List& candidates)
 {
-  const int N = num_atoms_;
+  const int N = domain.num_owned;
   const int grid = (N + QEQ_BLOCK_SIZE - 1) / QEQ_BLOCK_SIZE;
   const int atoms_per_block = QEQ_BLOCK_SIZE / QEQ_SPMV_LANES;
   const int spmv_grid = (N + atoms_per_block - 1) / atoms_per_block;

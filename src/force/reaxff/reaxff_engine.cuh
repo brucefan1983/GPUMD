@@ -54,7 +54,6 @@ private:
   bool has_torsions_ = true;
   bool has_hbonds_ = true;
 
-  ForceFieldTyped<real> ff_typed_;
   DeviceParamsT<real> d_params_{};
 
   GPU_Vector<SingleBodyParamsT<real>> d_sbp_;
@@ -101,7 +100,7 @@ private:
   GPU_Vector<double> qeq_scalars_;
   int qeq_hist_count_ = 0;
 
-  void upload_parameters();
+  void upload_parameters(const ForceFieldTyped<real>& ff);
   void initialize_buffers(int num_atoms, gpuStream_t stream);
   void clear_properties(gpuStream_t stream);
   void solve_qeq(const Force_Domain& domain, const Candidate_List& candidates);

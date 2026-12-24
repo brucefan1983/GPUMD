@@ -19,6 +19,7 @@
 #include "gpu_macro.cuh"
 #include <algorithm>
 #include <limits>
+#include <vector>
 
 namespace
 {
@@ -105,6 +106,12 @@ public:
         resize(size);
     }
     size_ = size;
+  }
+
+  void assign(const std::vector<T>& values)
+  {
+    resize_reuse(values.size());
+    copy_from_host(values.data());
   }
 
   void copy_from_host(const T* h_data) { copy_from_host(h_data, size_, 0); }

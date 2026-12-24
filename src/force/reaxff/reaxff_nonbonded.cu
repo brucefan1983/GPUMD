@@ -83,6 +83,7 @@ template <typename real, bool use_row_major>
 __global__ void gpu_reaxff_nonbonded_and_flush_large(
   const DeviceParamsT<real> params,
   const int N,
+  const int stride,
   const Box box,
   const size_t neighbor_stride,
   const int* __restrict__ g_NN,
@@ -177,7 +178,7 @@ __global__ void gpu_reaxff_nonbonded_and_flush_large(
     g_fz[i] += double(s_fz + g_fz_tmp[i]);
 #pragma unroll
     for (int c = 0; c < 9; ++c) {
-      g_virial[i + c * N] += double(s_vir[c] + g_v_tmp[i + c * N]);
+      g_virial[i + c * N] += double(s_vir[c] + g_v_tmp[i + c * stride]);
     }
   }
 }
@@ -188,7 +189,8 @@ template <typename real>
 void ReaxFFEngine<real>::compute_nonbonded_and_flush(
   const Force_Domain& domain, const Candidate_List& candidates)
 {
-  const int N = num_atoms_;
+  const int N = domain.num_owned;
+  const int stride = domain.num_local;
   const int atoms_per_block = NB_BLOCK_SIZE / NB_LANES;
   const int grid = (N + atoms_per_block - 1) / atoms_per_block;
   const bool use_qeq_nbr = (d_params_.ctrl.qeq_flag != 0);
@@ -196,6 +198,7 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
     gpu_reaxff_nonbonded_and_flush_large<real, true><<<grid, NB_BLOCK_SIZE, 0, domain.stream>>>(
       d_params_,
       N,
+      stride,
       domain.box,
       d_params_.ctrl.max_nbrs,
       qeq_H_nn_.data(),
@@ -207,8 +210,8 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
       charge_.data(),
       pe_tmp_.data(),
       f_tmp_.data(),
-      f_tmp_.data() + N,
-      f_tmp_.data() + 2 * N,
+      f_tmp_.data() + stride,
+      f_tmp_.data() + 2 * stride,
       v_tmp_.data(),
       domain.potential,
       domain.force,
@@ -219,6 +222,7 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
     gpu_reaxff_nonbonded_and_flush_large<real, false><<<grid, NB_BLOCK_SIZE, 0, domain.stream>>>(
       d_params_,
       N,
+      stride,
       domain.box,
       candidates.stride,
       candidates.NN,
@@ -230,8 +234,8 @@ void ReaxFFEngine<real>::compute_nonbonded_and_flush(
       charge_.data(),
       pe_tmp_.data(),
       f_tmp_.data(),
-      f_tmp_.data() + N,
-      f_tmp_.data() + 2 * N,
+      f_tmp_.data() + stride,
+      f_tmp_.data() + 2 * stride,
       v_tmp_.data(),
       domain.potential,
       domain.force,

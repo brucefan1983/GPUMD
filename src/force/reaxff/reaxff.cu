@@ -33,9 +33,9 @@ namespace reaxff
 template <typename real>
 ReaxFFEngine<real>::ReaxFFEngine(
   const ForceFieldHost& ff_host, int num_atoms, double rc, const std::vector<float>& init_charges)
-  : rc_(rc), ff_typed_(convert_force_field<real>(ff_host))
+  : rc_(rc)
 {
-  upload_parameters();
+  upload_parameters(convert_force_field<real>(ff_host));
   initialize_buffers(num_atoms, nullptr);
 
   if (static_cast<int>(init_charges.size()) == num_atoms) {
@@ -49,91 +49,51 @@ ReaxFFEngine<real>::ReaxFFEngine(
 }
 
 template <typename real>
-void ReaxFFEngine<real>::upload_parameters()
+void ReaxFFEngine<real>::upload_parameters(const ForceFieldTyped<real>& ff)
 {
-  d_sbp_.resize(ff_typed_.sbp.size());
-  d_sbp_.copy_from_host(ff_typed_.sbp.data());
+  d_sbp_.assign(ff.sbp);
+  d_tbp_.assign(ff.tbp);
+  d_thbp_.assign(ff.thbp);
+  d_fbp_.assign(ff.fbp);
+  d_hbp_.assign(ff.hbp);
+  d_lr_table_.assign(ff.lr_table);
 
-  d_tbp_.resize(ff_typed_.tbp.size());
-  d_tbp_.copy_from_host(ff_typed_.tbp.data());
-
-  d_thbp_.resize(ff_typed_.thbp.size());
-  d_thbp_.copy_from_host(ff_typed_.thbp.data());
-
-  d_fbp_.resize(ff_typed_.fbp.size());
-  d_fbp_.copy_from_host(ff_typed_.fbp.data());
-
-  d_hbp_.resize(ff_typed_.hbp.size());
-  d_hbp_.copy_from_host(ff_typed_.hbp.data());
-
-  if (!ff_typed_.lr_table.empty()) {
-    d_lr_table_.resize(ff_typed_.lr_table.size());
-    d_lr_table_.copy_from_host(ff_typed_.lr_table.data());
-    d_params_.lr_table = d_lr_table_.data();
-  } else {
-    d_params_.lr_table = nullptr;
-  }
-
-  d_params_.num_ff_types = ff_typed_.num_ff_types;
-  d_params_.num_gpumd_types = ff_typed_.num_gpumd_types;
-  for (int i = 0; i < MAX_GPUMD_TYPES; ++i) {
-    d_params_.type_map[i] = ff_typed_.type_map[i];
-  }
-  for (int i = 0; i < MAX_GLOBAL_PARAMS; ++i) {
-    d_params_.gp[i] = ff_typed_.gp[i];
-  }
-  d_params_.ctrl = ff_typed_.ctrl;
-
+  d_params_ = ff.make_host_view();
   d_params_.sbp = d_sbp_.data();
   d_params_.tbp = d_tbp_.data();
   d_params_.thbp = d_thbp_.data();
   d_params_.fbp = d_fbp_.data();
   d_params_.hbp = d_hbp_.data();
+  d_params_.lr_table = d_lr_table_.data();
 
   has_torsions_ = false;
   has_hbonds_ = false;
-  const int ng = ff_typed_.num_gpumd_types;
-  const int nf = ff_typed_.num_ff_types;
+  const int ng = ff.num_gpumd_types;
+  const int nf = ff.num_ff_types;
   for (int a = 0; a < ng; ++a) {
-    const int ta = ff_typed_.type_map[a];
+    const int ta = ff.type_map[a];
     for (int b = 0; b < ng; ++b) {
-      const int tb = ff_typed_.type_map[b];
+      const int tb = ff.type_map[b];
       for (int c = 0; c < ng; ++c) {
-        const int tc = ff_typed_.type_map[c];
-        if (
-          ff_typed_.ctrl.hbond_cut > real(0.0) &&
-          ff_typed_.hbp[(ta * nf + tb) * nf + tc].r0_hb > real(0.0)) {
+        const int tc = ff.type_map[c];
+        if (ff.ctrl.hbond_cut > real(0.0) && ff.hbp[(ta * nf + tb) * nf + tc].r0_hb > real(0.0)) {
           has_hbonds_ = true;
         }
         for (int d = 0; d < ng; ++d) {
-          const int td = ff_typed_.type_map[d];
-          if (ff_typed_.fbp[((ta * nf + tb) * nf + tc) * nf + td].cnt > 0) {
+          const int td = ff.type_map[d];
+          if (ff.fbp[((ta * nf + tb) * nf + tc) * nf + td].cnt > 0) {
             has_torsions_ = true;
           }
         }
       }
     }
   }
-
-  // Release host parameter tables after GPU upload (ctrl metadata stays in ff_typed_.ctrl)
-  ff_typed_.sbp.clear();
-  ff_typed_.sbp.shrink_to_fit();
-  ff_typed_.tbp.clear();
-  ff_typed_.tbp.shrink_to_fit();
-  ff_typed_.thbp.clear();
-  ff_typed_.thbp.shrink_to_fit();
-  ff_typed_.fbp.clear();
-  ff_typed_.fbp.shrink_to_fit();
-  ff_typed_.hbp.clear();
-  ff_typed_.hbp.shrink_to_fit();
-  ff_typed_.lr_table.clear();
-  ff_typed_.lr_table.shrink_to_fit();
 }
 
 template <typename real>
 void ReaxFFEngine<real>::initialize_buffers(int num_atoms, gpuStream_t stream)
 {
-  neighbor_manager_.initialize(rc_, num_atoms, ff_typed_.ctrl.max_nbrs);
+  neighbor_manager_.initialize(rc_, num_atoms, d_params_.ctrl.max_nbrs);
   qeq_hist_count_ = 0;
   num_atoms_ = num_atoms;
   const size_t N = static_cast<size_t>(num_atoms);

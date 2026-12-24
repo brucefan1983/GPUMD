@@ -40,7 +40,8 @@ private:
   std::unique_ptr<PPPM> pppm_;
   float alpha_ = 0.0f;
   struct Workspace {
-    void upload(const MolecularInput& input, bool charged);
+    void upload_parameters(const MolecularInput& input);
+    void upload_topology(const MolecularInput& input, int owned);
     void compute_pairs(const Force_Domain& domain, double rc, float alpha);
     void compute_bonded(const Force_Domain& domain);
     GPU_Vector<float> charges_, coulomb_weights_, charge_derivative_;

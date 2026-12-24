@@ -46,9 +46,4 @@ protected:
   FCP_Data fcp_data_;
   void compute_raw(FCP_Data& data, const Force_Domain& domain);
   void read_r0(const int N, std::vector<float>& r0);
-  void read_fc2(const int N, const Box& box, const std::vector<float>& r0);
-  void read_fc3(const int N, const Box& box, const std::vector<float>& r0);
-  void read_fc4(const int N);
-  void read_fc5(const int N);
-  void read_fc6(const int N);
 };
