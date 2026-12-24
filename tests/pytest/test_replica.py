@@ -335,10 +335,10 @@ class ReplicaRegression(unittest.TestCase):
     def test_batched_matches_per_slot_prd(self):
         self.check_batched_matches_per_slot("prd")
 
-    def prepare_dimer(self, name, length):
+    def prepare_dimer(self, name, length, height=24, pbc_z="T"):
         directory = self.prepare(name, free=True)
         (directory / "model.xyz").write_text(
-            f'4\npbc="T T T" Lattice="{length} 0 0 0 24 0 0 0 24" '
+            f'4\npbc="T T {pbc_z}" Lattice="{length} 0 0 0 24 0 0 0 {height}" '
             'Properties=species:S:1:pos:R:3\n'
             'C 1 2 2\nC 2.5 3 2.5\nC 1 9 2\nC 1 2 9\n')
         model = directory / "nep.txt"
@@ -389,24 +389,33 @@ class ReplicaRegression(unittest.TestCase):
                 self.assert_files_identical(reference, resumed, names)
 
     def test_nep_smooth_cutoff_dimer(self):
-        for length, batch in ((6, 0), (24, 1)):
-            with self.subTest(length=length):
-                directory = self.prepare_dimer(f"dimer_{length}", length)
+        cases = [(6, 24, "T", 0), (5, 64, "T", None), (5, 64, "F", 1),
+                 (10, 24, "T", None), (24, 24, "T", 1)]
+        for length, height, pbc_z, batch in cases:
+            with self.subTest(length=length, pbc_z=pbc_z, batch=batch):
+                directory = self.prepare_dimer(f"dimer_{length}_{pbc_z}", length, height, pbc_z)
                 result = self.run_md(directory, "remd", 1, "replicas 3 exchange 10 temp 300 400",
                                      batch=batch, dump="force potential virial")
-                if batch:
-                    self.assertIn("batched integration: on", result.stdout)
+                self.assertIn("batched integration: " + ("on" if length > 10 else "off"), result.stdout)
                 for replica in range(3):
                     lines = (directory / f"trajectory_replica_{replica}.xyz").read_text().splitlines()
                     rows = [list(map(float, line.split()[1:])) for line in lines[2:]]
                     self.assertEqual(len(rows), 4)
                     dr = [rows[1][d] - rows[0][d] for d in range(3)]
-                    r = math.sqrt(sum(x * x for x in dr))
-                    x = r / 4
-                    activation = math.tanh(1 - x**3 * (10 - 15 * x + 6 * x**2))
-                    slope = -(1 - activation**2) * 30 * x**2 * (1 - x)**2 / 4
-                    force = [2 * slope * d / r for d in dr]
-                    virial = [-0.5 * d * f for d in dr for f in force]
+                    images = [dr]
+                    if length == 5:
+                        images.append([dr[0] - length, dr[1], dr[2]])
+                    radii = [math.sqrt(sum(d * d for d in image)) / 4 for image in images]
+                    activation = math.tanh(sum(1 - x**3 * (10 - 15 * x + 6 * x**2) for x in radii))
+                    force = [0.0] * 3
+                    virial = [0.0] * 9
+                    for image, x in zip(images, radii):
+                        slope = -(1 - activation**2) * 30 * x**2 * (1 - x)**2 / 4
+                        for i, d in enumerate(image):
+                            f = 2 * slope * d / (4 * x)
+                            force[i] += f
+                            for j in range(3):
+                                virial[3 * j + i] -= 0.5 * image[j] * f
                     for atom, row in enumerate(rows):
                         expected = [0.0] * 3 + [0.125] + [0.0] * 9
                         if atom < 2:
@@ -505,7 +514,7 @@ class ReplicaRegression(unittest.TestCase):
                     self.assert_files_identical(start, run, self.restart_files(start, "remd"))
 
     def test_sw_batch_policy(self):
-        options = "replicas 2 exchange 10 temp 300 400"
+        options = "replicas 2 exchange 1 temp 300 400"
         for repeat in (1, 2):
             with self.subTest(repeat=repeat):
                 start = self.prepare_sw(f"sw_{repeat}")
@@ -525,7 +534,7 @@ class ReplicaRegression(unittest.TestCase):
                 for batch in (None, 0, 1):
                     run = self.copy_restart(start, f"sw_{repeat}_{batch}", "remd")
                     result = self.run_md(run, "remd", 3, options, resume=True, batch=batch)
-                    enabled = repeat == 1 if batch is None else batch
+                    enabled = batch != 0
                     self.assertIn("batched integration: " + ("on" if enabled else "off"), result.stdout)
                     self.assert_restart_state(run, "remd", 4)
                     runs.append(run)
@@ -703,7 +712,7 @@ class ReplicaRegression(unittest.TestCase):
                 tolerance = 5e-6 if solver == "ewald" else 3e-5
                 self.check_force_energy_virial(directory, tolerance)
 
-    def check_force_energy_virial(self, directory, tolerance, batched=None, auxiliary=()):
+    def check_force_energy_virial(self, directory, tolerance, batched=(), auxiliary=()):
         commands = [line for line in (directory / "run.in").read_text().splitlines()
                     if line.startswith(("potential ", "kspace ", "dftd3 "))]
         files = commands[0].split()[1:]
@@ -731,9 +740,7 @@ class ReplicaRegression(unittest.TestCase):
             (plain / "run.log").write_text(run.stdout)
             self.assertEqual(run.returncode, 0, run.stdout)
             reference = data_rows(plain / "ref.xyz")
-            frames = [frame]
-            if batched is not None:
-                frames.append(data_rows(batched / name))
+            frames = [frame] + [data_rows(run / name) for run in batched]
             for actual in frames:
                 self.assertEqual(len(actual), len(reference))
                 self.assertIn(f"Properties={properties}", actual[1])
@@ -765,9 +772,14 @@ class ReplicaRegression(unittest.TestCase):
     def test_local_force_energy_virial(self):
         options = "replicas 2 exchange 2 temp 300 400"
         cases = [
+            ("nep", "t10_diamond_si", ROOT / "potentials/nep/Si_2022_NEP4_3body.txt"),
             ("sw", "t10_diamond_si", ROOT / "potentials/sw/Si_Stillinger_1985.txt"),
-            ("tersoff", "t10_diamond_si", ROOT / "potentials/tersoff/Si_Tersoff_1989.txt"),
-            ("eam", "t10_eam_dai_cu", ROOT / "potentials/eam/Cu_Dai_2006.txt"),
+            ("tersoff_1988", "t10_tersoff_1988_c", REGRESSION / "potentials/t10_tersoff1988.txt"),
+            ("tersoff_1989", "t10_diamond_si", ROOT / "potentials/tersoff/Si_Tersoff_1989.txt"),
+            ("eam_zhou", "t10_eam_dai_cu", ROOT / "potentials/eam/Cu_Zhou_2004.txt"),
+            ("eam_dai", "t10_eam_dai_cu", ROOT / "potentials/eam/Cu_Dai_2006.txt"),
+            ("alloy", "t10_eam_alloy_cuni", ROOT / "potentials/eam/CuNi.eam.alloy"),
+            ("adp", "t10_adp_ta", ROOT / "potentials/adp/Ta.adp.txt"),
             ("lj", "t10_lj_modal", REGRESSION / "potentials/neighbor_alias_lj.txt"),
         ]
         for name, system, potential in cases:
@@ -775,16 +787,17 @@ class ReplicaRegression(unittest.TestCase):
                 start = self.prepare_model(name, system, potential)
                 self.run_md(start, "remd", 1, options, batch=0)
                 runs = []
-                for batch in (0, 1):
+                for batch in (0, None, 1):
                     run = self.copy_restart(start, f"{name}_{batch}", "remd")
                     result = self.run_md(run, "remd", 1, options, resume=True, batch=batch,
                                          dump="force potential virial")
-                    self.assertIn("batched integration: " + ("on" if batch else "off"), result.stdout)
-                    if batch:
+                    enabled = batch != 0
+                    self.assertIn("batched integration: " + ("on" if enabled else "off"), result.stdout)
+                    if enabled:
                         self.assertIn("Batched integration:", result.stdout)
                     self.assert_restart_state(run, "remd", 2)
                     runs.append(run)
-                self.check_force_energy_virial(runs[0], 5e-6, batched=runs[1])
+                self.check_force_energy_virial(runs[0], 5e-6, batched=runs[1:])
 
     def test_nep_neighbor_limits(self):
         for charge in (False, True):
