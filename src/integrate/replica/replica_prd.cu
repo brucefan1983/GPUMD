@@ -21,6 +21,7 @@ Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "measure/dump/xyz_output.cuh"
 #include "minimize/minimizer_fire_replica.cuh"
 #include "model/read_xyz.cuh"
 #include "replica.cuh"
@@ -285,6 +286,7 @@ private:
   int correlation_winner_ = -1;
   int correlation_quiet_steps_ = 0;
   FILE* event_file_ = nullptr;
+  XYZ_Output trajectory_;
   FILE* trajectory_file_ = nullptr;
   bool trajectory_had_content_ = false;
   Replica_Runtime runtime_;
@@ -808,16 +810,9 @@ void PRD_Driver::write_event_trajectory(const int replica_id, const bool correla
     replica_id < 0 ? 1 : 0);
   write_xyz_box(trajectory_file_, source_box_, 17);
   fprintf(trajectory_file_, "Properties=species:S:1:pos:R:3\n");
-  for (int atom = 0; atom < number_of_atoms; ++atom) {
-    fprintf(
-      trajectory_file_,
-      "%s %.17g %.17g %.17g\n",
-      source_atom_.get_symbol(atom).c_str(),
-      basin_position_[atom],
-      basin_position_[atom + number_of_atoms],
-      basin_position_[atom + 2 * number_of_atoms]);
-  }
-  fflush(trajectory_file_);
+  trajectory_.begin(number_of_atoms, source_atom_.type_symbols, source_atom_.cpu_type, 17);
+  trajectory_.add(basin_position_.data(), 3);
+  trajectory_.write(trajectory_file_);
 }
 
 void PRD_Driver::accept_event(const Search_Result& result, const bool correlated)
@@ -881,16 +876,11 @@ void PRD_Driver::write_restart_basin() const
     "dynamics_step=%lld clock_step=%lld\n",
     global_dynamics_step(),
     clock_);
-  for (int atom = 0; atom < number_of_atoms; ++atom) {
-    fprintf(
-      file,
-      "%s %.17g %.17g %.17g %.17g\n",
-      source_atom_.get_symbol(atom).c_str(),
-      basin_position_[atom],
-      basin_position_[atom + number_of_atoms],
-      basin_position_[atom + 2 * number_of_atoms],
-      source_atom_.cpu_mass[atom]);
-  }
+  XYZ_Output xyz;
+  xyz.begin(number_of_atoms, source_atom_.type_symbols, source_atom_.cpu_type, 17);
+  xyz.add(basin_position_.data(), 3);
+  xyz.mass(source_atom_.cpu_mass.data());
+  xyz.write(file);
   fclose(file);
 }
 

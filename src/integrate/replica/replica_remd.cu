@@ -29,6 +29,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "main_gpumd/velocity.cuh"
+#include "measure/dump/xyz_output.cuh"
 #include "model/read_xyz.cuh"
 #include "replica.cuh"
 #include "replica_common.cuh"
@@ -433,6 +434,7 @@ private:
   std::vector<double> exchange_probability_sum_;
   Replica_Runtime runtime_;
   std::vector<FILE*> trajectory_files_;
+  XYZ_Output xyz_;
   std::vector<double> trajectory_force_, trajectory_potential_, trajectory_virial_;
 
   void validate_input();
@@ -1068,32 +1070,19 @@ void REMD_Driver::write_trajectories(const long long step)
       quantities.force ? ":forces:R:3" : "",
       quantities.potential ? ":energy_atom:R:1" : "",
       quantities.virial ? ":virial:R:9" : "");
-    for (int i = 0; i < n; ++i) {
-      fprintf(
-        file,
-        "%s %.16g %.16g %.16g",
-        slot->atom.get_symbol(i).c_str(),
-        slot->atom.cpu_position_per_atom[i],
-        slot->atom.cpu_position_per_atom[i + n],
-        slot->atom.cpu_position_per_atom[i + 2 * n]);
-      if (quantities.mass)
-        fprintf(file, " %.16g", source_atom_.cpu_mass[i]);
-      if (velocity)
-        for (int d = 0; d < 3; ++d)
-          fprintf(
-            file, " %.16g", slot->atom.cpu_velocity_per_atom[i + d * n] / TIME_UNIT_CONVERSION);
-      if (quantities.force)
-        for (int d = 0; d < 3; ++d)
-          fprintf(file, " %.16g", trajectory_force_[i + d * n]);
-      if (quantities.potential)
-        fprintf(file, " %.16g", trajectory_potential_[i]);
-      if (quantities.virial)
-        for (int d = 0; d < 9; ++d)
-          fprintf(
-            file, " %.16g", trajectory_virial_[i + static_cast<size_t>(VIRIAL_ROW_MAJOR[d]) * n]);
-      fprintf(file, "\n");
-    }
-    fflush(file);
+    xyz_.begin(n, atom.type_symbols, atom.cpu_type, 16);
+    xyz_.add(atom.cpu_position_per_atom.data(), 3);
+    if (quantities.mass)
+      xyz_.mass(source_atom_.cpu_mass.data());
+    if (velocity)
+      xyz_.velocity(atom.cpu_velocity_per_atom.data(), true);
+    if (quantities.force)
+      xyz_.add(trajectory_force_.data(), 3);
+    if (quantities.potential)
+      xyz_.add(trajectory_potential_.data());
+    if (quantities.virial)
+      xyz_.virial(trajectory_virial_.data(), VIRIAL_ROW_MAJOR);
+    xyz_.write(file);
   }
 }
 
