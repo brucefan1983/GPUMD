@@ -34,7 +34,7 @@ To create a spatial supercell instead, use :ref:`replicate <kw_replicate>`.
 The optional ``per_gpu`` is the capacity per GPU, defaulting to the replica count divided by the number of visible GPUs, rounded up.
 Total capacity must accommodate all replicas.
 Replicas are assigned round-robin and remain resident in GPU memory.
-One process uses the visible GPUs on a single node; select GPUs with ``CUDA_VISIBLE_DEVICES`` or the job scheduler.
+One process uses the visible GPUs on a single node.
 
 Output
 ------
@@ -72,7 +72,7 @@ Notes
 Input files
 ^^^^^^^^^^^
 
-Prepare :ref:`run.in <run_in>`, :ref:`model.xyz <model_xyz>`, and the files required by the potential in the working directory, then run ``gpumd`` there.
+Prepare :ref:`run.in <run_in>`, :ref:`model.xyz <model_xyz>`, and the required potential files in the working directory, then run ``gpumd`` there.
 All replicas use the same initial structure, species, masses, and simulation box.
 In NPT REMD, each replica subsequently evolves its own box at its assigned temperature and pressure.
 REMD can optionally read a :ref:`temperature ladder file <replica_temperatures>`.
@@ -94,20 +94,13 @@ Other GPUMD commands, including ``deposit``, ``velocity``, and ``minimize``, can
 Potential
 ~~~~~~~~~
 
-Specify one :ref:`potential <kw_potential>` command with the same files as in ordinary MD::
+Use one :ref:`potential <kw_potential>` command as in ordinary MD.
+ILP and molecular potentials require two filenames.
 
-  potential <filename> [<second_filename>]
-
-NVT REMD and PRD support the following models.
-
-* Energy NEP, qNEP, NEP-vdW and qNEP-vdW.
-* Lennard-Jones, Stillinger-Weber, Tersoff (1988 and 1989), EAM (Zhou, Dai and alloy), ADP and MEAM.
-* ILP with NEP, Tersoff or Stillinger-Weber, as well as FCP, molecular potentials and ReaxFF.
-
-ILP and molecular potentials require a second file.
-For energy NEP and qNEP, an optional :ref:`dftd3 <kw_dftd3>` command adds the DFT-D3 correction.
+NVT REMD and PRD support all built-in potentials except spin and temperature-dependent models.
+NPT REMD also excludes qNEP, vdW models, FCP, molecular potentials and ReaxFF.
 qNEP and vdW models require periodic boundaries in all three directions.
-NPT REMD supports the same list except for qNEP, vdW models, FCP, molecular potentials and ReaxFF.
+Energy NEP and qNEP models support the optional :ref:`dftd3 <kw_dftd3>` correction.
 
 .. _replica_kw_time_step:
 
@@ -141,7 +134,6 @@ PRD removes center-of-mass motion and requires at least two atoms.
 
 NPT REMD uses BDP with the SCR barostat, zero center-of-mass momentum,
 and :math:`3N-3` thermal degrees of freedom; see :ref:`its ensemble syntax <replica_remd_npt>`.
-It requires a fully periodic orthogonal box and at least two atoms.
 
 .. _replica_kw_kspace:
 
@@ -150,7 +142,6 @@ Electrostatics
 
 For qNEP and vdW models, :ref:`kspace <kw_kspace>` selects ``pppm`` (the default) or ``ewald``.
 The optional PPPM mesh spacing has the same meaning and allowed range as in ordinary MD.
-Models without reciprocal-space interactions ignore this setting.
 The method and an explicitly supplied spacing must match when :ref:`resuming <replica_restart>`.
 
 .. _replica_kw_run:
@@ -189,10 +180,4 @@ See :ref:`replica_trajectory` for filenames and frame contents.
 Batched integration
 ^^^^^^^^^^^^^^^^^^^
 
-For NVT REMD and PRD, GPUMD can batch replicas of energy NEP, Lennard-Jones, Stillinger-Weber, Tersoff, EAM and ADP models.
-Each GPU selects batching independently when it holds at least two replicas and either the atom count per replica is at most 5000 or the total atom count on that GPU is at most 30000.
-Each periodic box thickness must exceed twice the sum of the cutoff and the neighbor skin (1 Angstrom).
-NPT REMD, runs with DFT-D3 and other models use separate force evaluations for each replica.
-
-The program prints its choice at startup.
-Set ``GPUMD_REPLICA_BATCH=0`` to disable batching or ``GPUMD_REPLICA_BATCH=1`` to bypass the size and replica count thresholds for eligible systems.
+GPUMD automatically selects batching for eligible NVT REMD and PRD runs.

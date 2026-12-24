@@ -33,8 +33,7 @@ Notes
 * ``run.in``, ``model.xyz``, and all potential files are still required.
   Preserve atom count, species, masses, initial model box, potential content, replica count, time step, ensemble, and exchange parameters.
   NPT restores each replica's orthogonal box from its checkpoint; PBC must match the input model.
-  Keep auxiliary parameter files, molecular topology, ILP group labels, initial ReaxFF charges and any ``dftd3`` settings unchanged when applicable.
-  For qNEP and vdW models, the ``kspace`` method and any explicit PPPM spacing must match.
+  Keep any ``dftd3`` settings, ``kspace`` method and explicit PPPM spacing unchanged.
   A restart that stores ``pppm`` without a spacing matches only a ``kspace`` command without a spacing.
 * REMD resume cannot request positive ``equilibrate``.
 * Restarts are written at normal completion, not periodically.
