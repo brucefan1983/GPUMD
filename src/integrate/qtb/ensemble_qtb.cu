@@ -224,8 +224,6 @@ void QTB_Bath::initialize(
   time_H_device_.resize(atoms.size());
   for (auto& history : history_)
     history.initialize(atoms, nfreq2_);
-  fran_.initialize(atoms, 3);
-
   local_states_.initialize(atoms, rand());
   for (auto local : atoms) {
     const int p = local.index;

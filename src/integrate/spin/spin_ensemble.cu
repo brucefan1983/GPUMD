@@ -257,8 +257,7 @@ void Spin_Ensemble::compute1(
     update_unwrapped_position(atom, box);
     start_position_.initialize(atom_range(atom), 3);
     for (auto local : atom_range(atom)) {
-      const int p = local.index;
-      start_position_.fields()[p].copy_from_device_async(
+      start_position_.field(local).copy_from_device_async(
         local.atom.unwrapped_position.data(), local.stream);
     }
     start_box_ = box;

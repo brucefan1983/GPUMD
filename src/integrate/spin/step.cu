@@ -232,9 +232,9 @@ void Spin_Ensemble::refresh_endpoint(
       const int n = a.number_of_atoms;
       if (!n)
         continue;
-      endpoint_position_.fields()[p].copy_from_device_async(
+      endpoint_position_.field(local).copy_from_device_async(
         a.position_per_atom.data(), local.stream);
-      endpoint_images_.fields()[p].copy_from_device_async(a.position_image.data(), local.stream);
+      endpoint_images_.field(local).copy_from_device_async(a.position_image.data(), local.stream);
       midpoint_position<<<(n + 127) / 128, 128, 0, local.stream>>>(
         n, box, start_position_.data(p), a.unwrapped_position.data(), a.position_per_atom.data());
       GPU_CHECK_KERNEL

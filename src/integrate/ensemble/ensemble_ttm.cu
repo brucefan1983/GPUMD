@@ -903,7 +903,7 @@ void Ensemble_TTM::apply_ttm_force_half(
 {
   for (auto local : atom_range(atom)) {
     const int p = local.index;
-    const auto& g = local.groups(group)[parameters_.grouping_method];
+    const auto& g = local.group(group, parameters_.grouping_method);
     const int count = g.cpu_size[parameters_.group_id];
     if (!count)
       continue;
@@ -930,7 +930,7 @@ void Ensemble_TTM::update_ttm_force(double time_step, const std::vector<Group>& 
     const int p = local.index;
     auto& work = work_[p];
     power_[p].fill_async(0.0, local.stream);
-    const auto& g = local.groups(group)[parameters_.grouping_method];
+    const auto& g = local.group(group, parameters_.grouping_method);
     const int count = g.cpu_size[parameters_.group_id];
     if (!count)
       continue;
@@ -978,7 +978,7 @@ void Ensemble_TTM::accumulate_ttm_power(const std::vector<Group>& group, Atom& a
 {
   for (auto local : atom_range(atom)) {
     const int p = local.index;
-    const auto& g = local.groups(group)[parameters_.grouping_method];
+    const auto& g = local.group(group, parameters_.grouping_method);
     const int count = g.cpu_size[parameters_.group_id];
     if (!count)
       continue;

@@ -161,7 +161,7 @@ void Ensemble_TI_Base::initialize_springs(
   for (auto local : atoms) {
     if (!local.atom.number_of_atoms)
       continue;
-    position_0_.fields()[local.index].copy_from_device_async(
+    position_0_.field(local).copy_from_device_async(
       local.atom.position_per_atom.data(), local.stream);
   }
 }
