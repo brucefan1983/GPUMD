@@ -145,7 +145,7 @@ bool Spatial_Search::needs_positions(
     return true;
   }
   if (!use_local)
-    use_local = gpu->can_reuse_neighbors(box, cutoff);
+    use_local = gpu->can_reuse_positions(box, cutoff);
   return !use_local;
 }
 

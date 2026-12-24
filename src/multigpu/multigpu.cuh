@@ -184,13 +184,7 @@ public:
     }
   }
   bool update_partitions(Box& box, double cutoff, bool need_ids, bool all_local_rows);
-  void begin_sampling()
-  {
-    sampling_ = true;
-    positions_match_ = false;
-  }
-  void end_sampling() { sampling_ = false; }
-  bool can_reuse_neighbors(const Box& box, double cutoff);
+  bool can_reuse_positions(const Box& box, double cutoff);
   void exchange_inner(float* const* field);
   const std::vector<Group>& groups() const { return *group_; }
   void wait_for_ghost_reads();
@@ -298,8 +292,6 @@ private:
   int number_of_bins_ = 0;
   double rc_ = 0.0;
   Box box_at_build_{};
-  bool sampling_ = false;
-  bool positions_match_ = false;
   double cutoff_at_build_ = 0.0;
   bool partitions_valid_ = false;
   GPU_Pinned_Vector<int> changed_;
