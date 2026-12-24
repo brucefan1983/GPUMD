@@ -262,7 +262,7 @@ void Dump_Observer::write_exyz(
 void Dump_Observer::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   for (auto* fid : exyz_files_) {
-    fclose(fid);
+    close_xyz(fid);
   }
   for (auto* fid : thermo_files_) {
     fclose(fid);

@@ -1012,7 +1012,7 @@ void REMD_Driver::close_trajectory_files()
 {
   for (FILE* file : trajectory_files_) {
     if (file)
-      fclose(file);
+      close_xyz(file);
   }
   trajectory_files_.clear();
 }

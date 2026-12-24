@@ -17,8 +17,17 @@
 #include "xyz_output.cuh"
 #include <algorithm>
 #include <cstdlib>
-#include <system_error>
+#include <exception>
+#include <new>
 #include <thread>
+
+void close_xyz(FILE* file)
+{
+  if (file && fclose(file) != 0) {
+    fprintf(stderr, "Failed to close XYZ file.\n");
+    exit(1);
+  }
+}
 
 XYZ_Output::XYZ_Output()
 {
@@ -109,7 +118,7 @@ double XYZ_Output::Column::get(int row, int id) const
 int XYZ_Output::thread_count() const { return rows_ < 4000 ? 1 : std::min(limit_, rows_ / 2000); }
 
 void XYZ_Output::format_block(int block, int first, int last, bool restart)
-{
+try {
   auto& text = blocks_[block];
   text.clear();
   text.reserve(size_t(last - first) * (8 + 16 * columns_.size() + 4 * groups_.size()));
@@ -138,6 +147,8 @@ void XYZ_Output::format_block(int block, int first, int last, bool restart)
       text += ' ';
     text += '\n';
   }
+} catch (const std::exception&) {
+  blocks_[block].clear();
 }
 
 bool XYZ_Output::write_blocks(FILE* file, int threads, bool restart)
@@ -151,7 +162,7 @@ bool XYZ_Output::write_blocks(FILE* file, int threads, bool restart)
       const int end = begin + std::min(block_size, rows_ - begin);
       try {
         workers[b] = std::thread(&XYZ_Output::format_block, this, b, begin, end, restart);
-      } catch (const std::system_error&) {
+      } catch (const std::exception&) {
         format_block(b, begin, end, restart);
       }
     }
@@ -171,12 +182,16 @@ bool XYZ_Output::write_blocks(FILE* file, int threads, bool restart)
   return true;
 }
 
-void XYZ_Output::snapshot()
+bool XYZ_Output::snapshot()
 {
-  saved_symbols_ = *symbols_;
+  try {
+    saved_symbols_ = *symbols_;
+    saved_indices_.resize((1 + groups_.size()) * rows_);
+    saved_values_.resize(columns_.size() * rows_);
+  } catch (const std::bad_alloc&) {
+    return false;
+  }
   symbols_ = &saved_symbols_;
-  saved_indices_.resize((1 + groups_.size()) * rows_);
-  saved_values_.resize(columns_.size() * rows_);
   int* types = saved_indices_.data();
   for (int n = 0; n < rows_; ++n)
     types[n] = types_[ids_ ? ids_[n] : n];
@@ -202,6 +217,7 @@ void XYZ_Output::snapshot()
     }
   }
   ids_ = nullptr;
+  return true;
 }
 
 void XYZ_Output::write_frame(FILE* file, int threads)
@@ -223,14 +239,13 @@ void XYZ_Output::submit(FILE* file)
 {
   const int threads = thread_count();
   const size_t bytes = sizeof(int) * (1 + groups_.size()) + sizeof(double) * columns_.size();
-  if (threads == 1 || !async_ || size_t(rows_) > (128 * 1024 * 1024) / bytes) {
+  if (threads == 1 || !async_ || size_t(rows_) > (128 * 1024 * 1024) / bytes || !snapshot()) {
     write(file);
     return;
   }
-  snapshot();
   try {
     writer_ = std::thread(&XYZ_Output::write_frame, this, file, threads);
-  } catch (const std::system_error&) {
+  } catch (const std::exception&) {
     write(file);
   }
 }

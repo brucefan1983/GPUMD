@@ -176,6 +176,6 @@ void Dump_Beads::end_of_step(
 void Dump_Beads::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   for (int k = 0; k < number_of_beads_; ++k) {
-    fclose(fid_[k]);
+    close_xyz(fid_[k]);
   }
 }

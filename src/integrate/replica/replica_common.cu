@@ -340,7 +340,7 @@ void write_restart_xyz(
   xyz.mass(source_atom.cpu_mass.data());
   xyz.velocity(slot.atom.cpu_velocity_per_atom.data(), true);
   xyz.write(file);
-  fclose(file);
+  close_xyz(file);
 }
 
 std::string read_restart_xyz_header(

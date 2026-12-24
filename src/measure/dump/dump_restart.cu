@@ -123,5 +123,5 @@ void Dump_Restart::end_of_step(
   for (const auto& g : group)
     xyz.group(g.cpu_label.data());
   xyz.write(fid, true);
-  fclose(fid);
+  close_xyz(fid);
 }

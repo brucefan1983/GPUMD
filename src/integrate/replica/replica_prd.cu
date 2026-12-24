@@ -512,7 +512,7 @@ void PRD_Driver::close_output()
     event_file_ = nullptr;
   }
   if (trajectory_file_) {
-    fclose(trajectory_file_);
+    close_xyz(trajectory_file_);
     trajectory_file_ = nullptr;
   }
 }
@@ -881,7 +881,7 @@ void PRD_Driver::write_restart_basin() const
   xyz.add(basin_position_.data(), 3);
   xyz.mass(source_atom_.cpu_mass.data());
   xyz.write(file);
-  fclose(file);
+  close_xyz(file);
 }
 
 void PRD_Driver::write_restart_metadata() const

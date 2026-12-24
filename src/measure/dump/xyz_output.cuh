@@ -19,6 +19,8 @@
 #include <thread>
 #include <vector>
 
+void close_xyz(FILE* file);
+
 class XYZ_Output
 {
 public:
@@ -58,7 +60,7 @@ private:
   std::vector<std::string> saved_symbols_;
   std::vector<int> saved_indices_;
   std::vector<double> saved_values_;
-  void snapshot();
+  bool snapshot();
   void write_frame(FILE* file, int threads);
   std::string blocks_[max_threads];
   int thread_count() const;

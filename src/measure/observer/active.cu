@@ -297,6 +297,6 @@ void Active::write_frame(
 
 void Active::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
-  fclose(exyz_file_);
+  close_xyz(exyz_file_);
   fclose(out_file_);
 }
