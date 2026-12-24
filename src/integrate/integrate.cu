@@ -65,11 +65,6 @@ bool Integrate::has_ensemble() const { return ensemble_ != nullptr; }
 
 void Integrate::prepare_thermo()
 {
-  const bool spin = dynamic_cast<Spin_Ensemble*>(ensemble_.get()) != nullptr;
-  scales_after_thermo_ =
-    !spin && (type_ == EnsembleType::NVT_BER || type_ == EnsembleType::NPT_BER ||
-              type_ == EnsembleType::NPT_SCR || type_ == EnsembleType::NVT_BDP ||
-              type_ == EnsembleType::NVT_NHC);
   thermo_after_step_ = (is_heat_ensemble(type_) && type_ != EnsembleType::HEAT_TTM) ||
                        type_ == EnsembleType::WALL_MIRROR || type_ == EnsembleType::WALL_HARMONIC ||
                        type_ == EnsembleType::WALL_PISTON;
@@ -261,15 +256,12 @@ void Integrate::compute2(
 {
   Ensemble& ensemble = *ensemble_;
   const bool publish = !sample_on_host_ || step + 1 == number_of_steps;
-  const bool refresh = scales_after_thermo_ && (sample_thermo || step + 1 == number_of_steps);
-  ensemble.publish_thermo = publish && !refresh;
-  ensemble.thermo_sample = sample_on_host_ && sample_thermo && !refresh ? host_thermo_ : nullptr;
+  ensemble.publish_thermo = publish;
+  ensemble.thermo_sample = sample_on_host_ && sample_thermo ? host_thermo_ : nullptr;
   set_target_temperature(step, number_of_steps);
 
   ensemble.compute2(time_step, step, number_of_steps, group, box, atom, thermo, force);
-  ensemble.publish_thermo = publish;
-  ensemble.thermo_sample = sample_on_host_ && sample_thermo ? host_thermo_ : nullptr;
-  if (thermo_after_step_ || refresh) {
+  if (thermo_after_step_) {
     ensemble.find_thermo(box.get_volume(), group, atom, thermo);
   }
 }

@@ -30,7 +30,6 @@ class Integrate
 private:
   void set_target_temperature(int step, int number_of_steps);
   std::unique_ptr<Ensemble> ensemble_;
-  bool scales_after_thermo_ = false;
   bool thermo_after_step_ = false;
   bool sample_on_host_ = false;
   double host_thermo_[8];
