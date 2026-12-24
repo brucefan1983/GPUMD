@@ -93,6 +93,7 @@ void Dump_Observer::parse(const std::vector<std::string>& tokens)
 void Dump_Observer::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  sample_->xyz();
   sample_every(dump_interval_thermo_, dump_interval_exyz_);
   const int number_of_files = 1 + auxiliary_potentials_.size();
   for (int i = 0; i < number_of_files; i++) {
@@ -242,32 +243,20 @@ void Dump_Observer::write_exyz(
     force_per_atom.copy_to_host(cpu_force_per_atom_.data());
   }
 
+  auto& xyz = sample_->xyz();
+  xyz.begin(num_atoms_total, atom.type_symbols, atom.cpu_type, 8);
   // line 1
   fprintf(fid_, "%d\n", num_atoms_total);
 
   // line 2
   output_line2(global_time, box, gpu_thermo, fid_);
 
-  for (int n = 0; n < num_atoms_total; n++) {
-    fprintf(fid_, "%s", atom.get_symbol(n).c_str());
-    for (int d = 0; d < 3; ++d) {
-      fprintf(fid_, " %.8f", position[n + num_atoms_total * d]);
-    }
-    if (has_velocity_) {
-      const double natural_to_A_per_fs = 1.0 / TIME_UNIT_CONVERSION;
-      for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, " %.8f", velocity[n + num_atoms_total * d] * natural_to_A_per_fs);
-      }
-    }
-    if (has_force_) {
-      for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, " %.8f", cpu_force_per_atom_[n + num_atoms_total * d]);
-      }
-    }
-    fprintf(fid_, "\n");
-  }
-
-  fflush(fid_);
+  xyz.add(position.data(), 3);
+  if (has_velocity_)
+    xyz.velocity(velocity.data());
+  if (has_force_)
+    xyz.add(cpu_force_per_atom_.data(), 3);
+  xyz.write(fid_);
 }
 
 void Dump_Observer::post_run(const int, const double, Integrate&, Atom&, Box&)

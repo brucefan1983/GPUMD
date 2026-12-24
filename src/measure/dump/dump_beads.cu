@@ -21,6 +21,7 @@ Major contributors:
 --------------------------------------------------------------------------------------------------*/
 
 #include "dump_beads.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
@@ -75,6 +76,7 @@ void Dump_Beads::parse(const std::vector<std::string>& tokens)
 void Dump_Beads::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  sample_->xyz();
   sample_every(dump_interval_);
   if (atom.number_of_beads == 0) {
     PRINT_INPUT_ERROR("Cannot use dump_beads for non-PIMD-related runs.");
@@ -143,6 +145,7 @@ void Dump_Beads::end_of_step(
   Force&)
 {
   const int num_atoms_total = atom.number_of_atoms;
+  auto& xyz = sample_->xyz();
 
   for (int k = 0; k < atom.number_of_beads; ++k) {
 
@@ -154,33 +157,19 @@ void Dump_Beads::end_of_step(
       atom.force_beads[k].copy_to_host(cpu_force_.data());
     }
 
+    xyz.begin(num_atoms_total, atom.type_symbols, atom.cpu_type, 8);
     // line 1
     fprintf(fid_[k], "%d\n", num_atoms_total);
 
     // line 2
     output_line2(fid_[k], global_time, box);
 
-    // other lines
-    for (int n = 0; n < num_atoms_total; n++) {
-      fprintf(fid_[k], "%s", atom.get_symbol(n).c_str());
-      for (int d = 0; d < 3; ++d) {
-        fprintf(fid_[k], " %.8f", cpu_position_[n + num_atoms_total * d]);
-      }
-      if (has_velocity_) {
-        const double natural_to_A_per_fs = 1.0 / TIME_UNIT_CONVERSION;
-        for (int d = 0; d < 3; ++d) {
-          fprintf(fid_[k], " %.8f", cpu_velocity_[n + num_atoms_total * d] * natural_to_A_per_fs);
-        }
-      }
-      if (has_force_) {
-        for (int d = 0; d < 3; ++d) {
-          fprintf(fid_[k], " %.8f", cpu_force_[n + num_atoms_total * d]);
-        }
-      }
-      fprintf(fid_[k], "\n");
-    }
-
-    fflush(fid_[k]);
+    xyz.add(cpu_position_.data(), 3);
+    if (has_velocity_)
+      xyz.velocity(cpu_velocity_.data());
+    if (has_force_)
+      xyz.add(cpu_force_.data(), 3);
+    xyz.write(fid_[k]);
   }
 }
 

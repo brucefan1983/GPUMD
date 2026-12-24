@@ -140,6 +140,7 @@ void Active::parse(const std::vector<std::string>& tokens)
 void Active::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  sample_->xyz();
   sample_every(check_interval_);
   exyz_file_ = my_fopen("active.xyz", "a");
   out_file_ = my_fopen("active.out", "a");
@@ -223,6 +224,8 @@ void Active::write_frame(
   double cpu_total_virial[6];
   evaluator_.sum_virial(cpu_total_virial);
 
+  auto& xyz = sample_->xyz();
+  xyz.begin(number_of_atoms, atom.type_symbols, atom.cpu_type, 8);
   // The time is in fs, the energy and the virial in eV, and the stress in eV/A^3.
   fprintf(exyz_file_, "%d\n", number_of_atoms);
   fprintf(exyz_file_, "Time=%.8f", global_time * TIME_UNIT_CONVERSION);
@@ -282,28 +285,14 @@ void Active::write_frame(
   }
   fprintf(exyz_file_, "\n");
 
-  const double natural_to_A_per_fs = 1.0 / TIME_UNIT_CONVERSION;
-  for (int n = 0; n < number_of_atoms; n++) {
-    fprintf(exyz_file_, "%s", atom.get_symbol(n).c_str());
-    for (int d = 0; d < 3; ++d) {
-      fprintf(exyz_file_, " %.8f", cpu_position[n + number_of_atoms * d]);
-    }
-    if (has_velocity_) {
-      for (int d = 0; d < 3; ++d) {
-        fprintf(exyz_file_, " %.8f", cpu_velocity[n + number_of_atoms * d] * natural_to_A_per_fs);
-      }
-    }
-    if (has_force_) {
-      for (int d = 0; d < 3; ++d) {
-        fprintf(exyz_file_, " %.8f", force_[n + number_of_atoms * d]);
-      }
-    }
-    if (has_uncertainty_) {
-      fprintf(exyz_file_, " %.8f", cpu_uncertainty_[n]);
-    }
-    fprintf(exyz_file_, "\n");
-  }
-  fflush(exyz_file_);
+  xyz.add(cpu_position.data(), 3);
+  if (has_velocity_)
+    xyz.velocity(cpu_velocity.data());
+  if (has_force_)
+    xyz.add(force_.data(), 3);
+  if (has_uncertainty_)
+    xyz.add(cpu_uncertainty_.data());
+  xyz.write(exyz_file_);
 }
 
 void Active::post_run(const int, const double, Integrate&, Atom&, Box&)
