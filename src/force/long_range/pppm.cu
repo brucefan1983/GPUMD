@@ -440,13 +440,17 @@ bool PPPM::Workspace::prepare(
 {
   if (plan_initialized_ && stream_ != domain.stream)
     PRINT_INPUT_ERROR("Each PPPM stream requires its own workspace.");
+  const double* h = domain.box.cpu_h;
+  box_changed_ = !plan_initialized_ || !std::equal(h, h + 18, kernel_box_);
+  if (!box_changed_)
+    return false;
+  std::copy(h, h + 18, kernel_box_);
   if (!para.update_mesh(domain.box, spacing))
     return false;
   if (plan_initialized_ && stream_)
     CHECK(gpuStreamSynchronize(stream_));
   destroy_plans();
   stream_ = domain.stream;
-  kernels_initialized_ = false;
   const int count = para.K0K1K2;
   kx.resize(count);
   ky.resize(count);
@@ -471,15 +475,6 @@ bool PPPM::Workspace::prepare(
       PRINT_INPUT_ERROR("Failed to prepare the PPPM virial FFT plan.");
     plan_virial_initialized_ = true;
   }
-  return true;
-}
-
-bool PPPM::Workspace::update_kernels(const Box& box)
-{
-  if (kernels_initialized_ && std::equal(box.cpu_h, box.cpu_h + 18, kernel_box_))
-    return false;
-  std::copy(box.cpu_h, box.cpu_h + 18, kernel_box_);
-  kernels_initialized_ = true;
   return true;
 }
 
@@ -645,7 +640,7 @@ void PPPM::find_force(
     para_.print_force_error(N, box, charge, "PPPM", domain.stream);
   }
 
-  if (work_.update_kernels(box)) {
+  if (work_.box_changed()) {
     find_k_and_G_opt<<<(para_.K0K1K2 - 1) / 64 + 1, 64, 0, domain.stream>>>(
       para_, work_.kx.data(), work_.ky.data(), work_.kz.data(), G_.data());
     GPU_CHECK_KERNEL

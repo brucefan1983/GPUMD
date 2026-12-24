@@ -468,7 +468,7 @@ void PPPM_VDW::find_force(
   }
 
   // The influence functions depend on the box, grid and fixed alpha, not on the sources.
-  if (work_.update_kernels(box)) {
+  if (work_.box_changed()) {
     find_k_and_G_opt<<<(para_.K0K1K2 - 1) / 64 + 1, 64, 0, domain.stream>>>(
       para_,
       work_.kx.data(),

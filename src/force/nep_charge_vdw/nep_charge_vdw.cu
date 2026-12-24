@@ -204,7 +204,7 @@ void NEP_Charge_VDW_Model::initialize(Workspace& work, int n, const RunInput& in
   if (paramb_.has_charge)
     work.slab.initialize(input, full_rc_radial_);
   work.data.resize(n, paramb_, annmb_.dim, paramb_.has_charge, true, options_.need_bec);
-  work.neighbors.initialize(n, true);
+  work.neighbors.error.resize(1, {});
 }
 
 NEP_Charge_VDW::NEP_Charge_VDW(const char* file_potential, int n, const RunInput& input)
@@ -900,10 +900,7 @@ void NEP_Charge_VDW_Model::find_force_kspace(const Force_Domain& domain, Workspa
   if (!paramb_.has_charge)
     return;
   compute_charge_terms(domain, data);
-  if (!domain.box.pbc_z)
-    work.slab.add_correction(domain, data.charge, data.D_real);
-  zero_mean_D_real<<<1, 1024, 0, domain.stream>>>(domain.num_owned, data.D_real.data());
-  GPU_CHECK_KERNEL
+  work.finish_charge(domain);
 }
 
 void NEP_Charge_VDW_Model::compute_large_box(
@@ -1242,9 +1239,7 @@ void NEP_Charge_VDW_Model::compute_small_box(
 
 void NEP_Charge_VDW::compute(const Force_Input& input)
 {
-  const auto domain = input.domain();
-  compute_single_charge(
-    model_, workspace_, neighbor_manager_, input.box, input.position, domain, model_.has_charge());
+  compute_single_charge(model_, workspace_, neighbor_manager_, input);
 }
 
 GPU_Vector<float>& NEP_Charge_VDW::get_charge_reference() { return workspace_.data.charge; }

@@ -23,6 +23,7 @@ Major contributors:
 #include "force/long_range/ewald.cuh"
 #include "force/long_range/nep_slab.cuh"
 #include "force/nep/nep_neighbor.cuh"
+#include "force/potential.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_vector.cuh"
@@ -102,18 +103,8 @@ struct NEP_Charge_Data {
 struct Charge_Neighbors {
   NEP_Small_Box_Data small;
   GPU_Vector<NEP_Neighbor_Error> error;
-  std::vector<int> cpu_radial;
-  std::vector<int> cpu_angular;
+  NEP_Neighbor_Report report;
   int calls[2] = {};
-
-  void initialize(int n, bool check);
-  void report(
-    const Force_Domain& domain,
-    GPU_Vector<int>& radial,
-    GPU_Vector<int>& angular,
-    int radial_limit,
-    int angular_limit,
-    int& step);
 
   template <class ParaMB>
   void prepare(
@@ -127,7 +118,7 @@ struct Charge_Neighbors {
     find_nep_neighbors_large_box(paramb, domain, candidates, data, check);
     if (check)
       check_nep_neighbors(error);
-    report(
+    report.write(
       domain,
       data.NN_radial,
       data.NN_angular,
@@ -152,7 +143,7 @@ struct Charge_Neighbors {
     find_nep_neighbors_small_box(limits, domain, ebox, small, check);
     if (check)
       check_nep_neighbors(error);
-    report(
+    report.write(
       domain,
       small.NN_radial,
       small.NN_angular,
@@ -167,6 +158,8 @@ struct Charge_Workspace {
   Charge_Neighbors neighbors;
   Ewald ewald;
   NEP_Slab slab;
+
+  void finish_charge(const Force_Domain& domain);
 };
 
 template <class Model>
@@ -174,13 +167,12 @@ inline void compute_single_charge(
   const Model& model,
   typename Model::Workspace& work,
   NeighborManager& neighbors,
-  Box& box,
-  const GPU_Vector<double>& position,
-  const Force_Domain& domain,
-  bool has_charge)
+  const Force_Input& input)
 {
+  const auto domain = input.domain();
   const int n = domain.num_owned;
-  if (has_charge) {
+  auto& box = input.box;
+  if (model.has_charge()) {
     if (!box.pbc_x || !box.pbc_y)
       PRINT_INPUT_ERROR("qNEP MD supports only pbc=\"T T T\" or pbc=\"T T F\".");
     if (!box.pbc_z)
@@ -193,7 +185,7 @@ inline void compute_single_charge(
     neighbors.invalidate();
     model.compute_small_box(domain, ebox, work);
   } else {
-    neighbors.update(n, box, position, domain.stream);
+    neighbors.update(n, box, input.position, domain.stream);
     model.compute_large_box(domain, candidate_list(neighbors, n), work);
   }
 }

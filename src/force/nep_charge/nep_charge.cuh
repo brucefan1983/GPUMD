@@ -78,6 +78,7 @@ public:
   NEP_Charge_Model(
     const char* filename, const RunInput& input, bool verbose = true, double neighbor_factor = 1.0);
   void initialize(Workspace& work, int n, gpuStream_t stream, bool verbose) const;
+  bool has_charge() const { return true; }
   float cutoff() const { return paramb_.rc_radial; }
   int max_neighbors() const { return paramb_.MN_radial; }
   void compute_large_box(
@@ -123,5 +124,4 @@ private:
   NeighborManager neighbor_manager_;
   bool has_dftd3_ = false;
   DFTD3 dftd3_;
-  void initialize_dftd3(const RunInput& run_input);
 };
