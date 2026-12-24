@@ -716,69 +716,14 @@ const double spline100[][4] = {
   {0.313392159433000, 130.578037878597000, -18.813490995166400, -16.780165757696200},
   {-0.141130719794000, 135.895955565553000, -39.553369974307900, 10.181676915205200}};
 
-__device__ __forceinline__ int wrap_cell_index(int index, int n)
-{
-  if (index < 0)
-    return index + n;
-  if (index >= n)
-    return index - n;
-  return index;
-}
-
-struct UF_Pair_Sum {
-  double energy = 0.0, fx = 0.0, fy = 0.0, fz = 0.0;
-
-  __device__ void add(
-    const Box& box,
-    double dx,
-    double dy,
-    double dz,
-    double cutoff_sq,
-    double sigma_sqrd,
-    double scale,
-    double* overlap)
-  {
-    apply_mic(box, dx, dy, dz);
-    const double r2 = dx * dx + dy * dy + dz * dz;
-    if (r2 >= cutoff_sq)
-      return;
-    if (r2 == 0.0) {
-      atomicAdd(overlap, 1.0);
-      return;
-    }
-    const double q = 1.0 / expm1(r2 / sigma_sqrd);
-    const double factor = -2.0 * scale * q / sigma_sqrd;
-    energy += log1p(q);
-    fx += dx * factor;
-    fy += dy * factor;
-    fz += dz * factor;
-  }
-
-  __device__ void
-  apply(double scale, double weight, double& e, double& x, double& y, double& z) const
-  {
-    e = 0.5 * scale * energy;
-    x = (1.0 - weight) * x + weight * fx;
-    y = (1.0 - weight) * y + weight * fy;
-    z = (1.0 - weight) * z + weight * fz;
-  }
-};
-
 static __global__ void calc_UF_force(
   const int N,
-  const int* centers,
+  Candidate_List list,
   const Box box,
   const double cutoff_sq,
   const double sigma_sqrd,
   const double scale,
   const double lambda,
-  const int nx,
-  const int ny,
-  const int nz,
-  const double inv_cell_width,
-  const int* cell_count,
-  const int* cell_count_sum,
-  const int* cell_contents,
   const double* x,
   const double* y,
   const double* z,
@@ -791,39 +736,29 @@ static __global__ void calc_UF_force(
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N)
     return;
-  const int n1 = centers ? centers[i] : i;
-
-  const double x1 = x[n1];
-  const double y1 = y[n1];
-  const double z1 = z[n1];
-  int cx, cy, cz, cell_id;
-  find_cell_id(box, x1, y1, z1, inv_cell_width, nx, ny, nz, cx, cy, cz, cell_id);
-  int x_begin, x_end, y_begin, y_end, z_begin, z_end;
-  get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
-  get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
-  get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
-
-  UF_Pair_Sum sum;
-  for (int k = z_begin; k < z_end; ++k) {
-    const int iz = wrap_cell_index(cz + k, nz);
-    for (int j = y_begin; j < y_end; ++j) {
-      const int iy = wrap_cell_index(cy + j, ny);
-      for (int i = x_begin; i < x_end; ++i) {
-        const int ix = wrap_cell_index(cx + i, nx);
-        const int cell = ix + nx * (iy + ny * iz);
-        const int begin = cell_count_sum[cell];
-        const int end = begin + cell_count[cell];
-        for (int m = begin; m < end; ++m) {
-          const int n2 = cell_contents[m];
-          if (n2 == n1)
-            continue;
-          sum.add(box, x[n2] - x1, y[n2] - y1, z[n2] - z1, cutoff_sq, sigma_sqrd, scale, overlap);
-        }
-      }
+  double energy = 0.0, sx = 0.0, sy = 0.0, sz = 0.0;
+  for (int j = 0; j < list.NN[i]; ++j) {
+    const int k = list.NL[j * list.stride + i];
+    double dx = x[k] - x[i], dy = y[k] - y[i], dz = z[k] - z[i];
+    apply_mic(box, dx, dy, dz);
+    const double r2 = dx * dx + dy * dy + dz * dz;
+    if (r2 >= cutoff_sq)
+      continue;
+    if (r2 == 0.0) {
+      atomicAdd(overlap, 1.0);
+      continue;
     }
+    const double q = 1.0 / expm1(r2 / sigma_sqrd);
+    const double factor = -2.0 * scale * q / sigma_sqrd;
+    energy += log1p(q);
+    sx += dx * factor;
+    sy += dy * factor;
+    sz += dz * factor;
   }
-
-  sum.apply(scale, lambda, eUF[i], fx[i], fy[i], fz[i]);
+  eUF[i] = 0.5 * scale * energy;
+  fx[i] = (1.0 - lambda) * fx[i] + lambda * sx;
+  fy[i] = (1.0 - lambda) * fy[i] + lambda * sy;
+  fz[i] = (1.0 - lambda) * fz[i] + lambda * sz;
 }
 
 static __global__ void gpu_get_UF_sum(const int N, const double* eUF, double* ti_values)
@@ -1004,7 +939,6 @@ void Ensemble_TI_Liquid::init(const int number_of_steps, const Atom& atom)
   local_states_.initialize(multigpu_, N, rand());
   local_UF_.resize(partition_count());
   if (!multigpu_) {
-    search_.cells = std::make_unique<Structure_Cells>();
     local_UF_[0].resize(N + 3, 0.0);
   }
 }
@@ -1128,25 +1062,19 @@ void Ensemble_TI_Liquid::close_output_file(const bool print_message)
   }
 }
 
-void Ensemble_TI_Liquid::add_UF_force(Box box, Atom& atom, bool need_output)
+double Ensemble_TI_Liquid::neighbor_cutoff() const { return sqrt(cutoff_sq_); }
+
+void Ensemble_TI_Liquid::add_UF_force(Box box, Atom& atom, Force& engine, bool need_output)
 {
-  const double cutoff = sqrt(cutoff_sq_);
-  if (box.is_small_box(cutoff))
+  if (box.is_small_box(neighbor_cutoff()))
     PRINT_INPUT_ERROR("ti_liquid requires each periodic box thickness to be greater than 8 sigma.");
-  search_.begin(multigpu_);
-  if (search_.needs_positions(multigpu_, box, cutoff, Structure_Data::Histogram))
-    multigpu_->gather(&Atom::position_per_atom, search_.sample.position);
-  int bins[3];
-  Structure_Cells::checked_grid(box, cutoff, atom.number_of_atoms, bins, "ti_liquid UF");
   for (auto local : atom_range(atom)) {
     const int n = local.atom.number_of_atoms;
     if (!n)
       continue;
     const auto stream = local.stream;
-    auto data = search_.data(multigpu_, atom, box, cutoff, local.index, false, stream);
+    const auto data = engine.neighbors(local.index, local.atom);
     const size_t stride = data.position.size() / 3;
-    auto& cells = data.cells;
-    cells.build(stride, 0.5 * cutoff, bins, box, data.position, stream);
     auto& values = local_UF_[local.index];
     if (values.size() < size_t(n) + 3)
       values.resize_reuse(size_t(n) + 3);
@@ -1156,19 +1084,12 @@ void Ensemble_TI_Liquid::add_UF_force(Box box, Atom& atom, bool need_output)
     auto* force = local.atom.force_per_atom.data();
     calc_UF_force<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
       n,
-      data.centers,
+      data.list,
       box,
       cutoff_sq_,
       sigma_sqrd_,
       p_ / beta_,
       lambda_,
-      bins[0],
-      bins[1],
-      bins[2],
-      2.0 / cutoff,
-      cells.counts.data(),
-      cells.offsets.data(),
-      cells.contents.data(),
       x,
       x + stride,
       x + 2 * stride,
@@ -1229,7 +1150,7 @@ void Ensemble_TI_Liquid::compute2(
 
   const bool need_output = find_lambda(step);
 
-  add_UF_force(box, atoms, need_output);
+  add_UF_force(box, atoms, force_object, need_output);
 
   Ensemble_LAN::compute2(time_step, step, number_of_steps, group, box, atoms, thermo, force_object);
 
