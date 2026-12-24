@@ -94,7 +94,7 @@ void Dump_Observer::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   sample_->xyz();
-  sample_every(dump_interval_thermo_, dump_interval_exyz_);
+  sample_every(dump_interval_thermo_, Sample::Atoms, dump_interval_exyz_);
   const int number_of_files = 1 + auxiliary_potentials_.size();
   for (int i = 0; i < number_of_files; i++) {
     const std::string file_number = (number_of_files == 1) ? "" : std::to_string(i);
@@ -129,27 +129,24 @@ void Dump_Observer::end_of_step(
   const double temperature_target = integrate.get_target_temperature_of_step();
 
   const int number_of_potentials = 1 + auxiliary_potentials_.size();
-  sample_->invalidate_charge();
   const auto& positions = evaluator_.prepare_positions(force, box, atom);
   for (int potential_index = 0; potential_index < number_of_potentials; potential_index++) {
     Potential& potential =
       potential_index == 0 ? force.get_potential(0) : *auxiliary_potentials_[potential_index - 1];
-    evaluator_.compute(potential, box, positions, atom, group, force.get_temperature());
+    evaluator_.compute(
+      potential, box, positions, atom, group, force.get_temperature(), potential_index == 0);
     evaluator_.find_thermo(integrate, box, atom, group);
+    double cpu_thermo[8];
+    evaluator_.get_thermo().copy_to_host(cpu_thermo);
     if (write_exyz_now) {
       write_exyz(
-        global_time,
-        box,
-        atom,
-        evaluator_.get_force_per_atom(),
-        evaluator_.get_thermo(),
-        potential_index);
+        global_time, box, atom, evaluator_.get_force_per_atom(), cpu_thermo, potential_index);
     }
     if (write_thermo_now) {
       // Ensemble::find_thermo stores the temperature, also under PIMD.
       write_thermo_row(
         thermo_files_[potential_index],
-        evaluator_.get_thermo(),
+        cpu_thermo,
         false,
         temperature_target,
         number_of_atoms_for_temperature,
@@ -159,7 +156,7 @@ void Dump_Observer::end_of_step(
 }
 
 void Dump_Observer::output_line2(
-  const double time, const Box& box, GPU_Vector<double>& gpu_thermo, FILE* fid_)
+  const double time, const Box& box, const double* cpu_thermo, FILE* fid_)
 {
   // time
   fprintf(fid_, "Time=%.8f", time * TIME_UNIT_CONVERSION); // output time is in units of fs
@@ -183,8 +180,6 @@ void Dump_Observer::output_line2(
     box.cpu_h[8]);
 
   // energy and virial (symmetric tensor) in eV, and stress (symmetric tensor) in eV/A^3
-  double cpu_thermo[8];
-  gpu_thermo.copy_to_host(cpu_thermo, 8);
   evaluator_.sum_virial(cpu_total_virial_.data());
 
   fprintf(fid_, " energy=%.8f", cpu_thermo[1]);
@@ -232,7 +227,7 @@ void Dump_Observer::write_exyz(
   const Box& box,
   Atom& atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& gpu_thermo,
+  const double* cpu_thermo,
   const int file_index)
 {
   const int num_atoms_total = atom.position_per_atom.size() / 3;
@@ -249,7 +244,7 @@ void Dump_Observer::write_exyz(
   fprintf(fid_, "%d\n", num_atoms_total);
 
   // line 2
-  output_line2(global_time, box, gpu_thermo, fid_);
+  output_line2(global_time, box, cpu_thermo, fid_);
 
   xyz.add(position.data(), 3);
   if (has_velocity_)

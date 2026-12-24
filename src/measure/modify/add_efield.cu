@@ -84,7 +84,8 @@ static void __global__ add_efield_bec(
 void Add_Efield::setup_force(
   const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force& force)
 {
-  apply_field(0, group, atom, force, nullptr);
+  for (auto local_atoms : get_local_atoms(atom))
+    apply_field(0, local_atoms.groups(group), local_atoms.atom, force, local_atoms.stream);
 }
 
 void Add_Efield::post_force(
@@ -96,7 +97,8 @@ void Add_Efield::post_force(
   Box&,
   Force& force)
 {
-  apply_field(step + 1, group, atom, force, nullptr);
+  for (auto local_atoms : get_local_atoms(atom))
+    apply_field(step + 1, local_atoms.groups(group), local_atoms.atom, force, local_atoms.stream);
 }
 
 void Add_Efield::apply_field(
@@ -110,7 +112,7 @@ void Add_Efield::apply_field(
   double* f = atom.force_per_atom.data();
   const int blocks = (selected.count - 1) / 64 + 1;
   if (use_bec_) {
-    const auto& bec = force.get_potential(0).get_bec_reference();
+    const auto& bec = model_bec(atom, force);
     add_efield_bec<<<blocks, 64, 0, stream>>>(
       n,
       selected.count,
@@ -123,8 +125,7 @@ void Add_Efield::apply_field(
       f + n,
       f + 2 * n);
   } else {
-    const auto& charge =
-      is_nep_charge_ ? force.get_potential(0).get_charge_reference() : atom.charge;
+    const auto& charge = is_nep_charge_ ? model_charge(atom, force) : atom.charge;
     add_efield<<<blocks, 64, 0, stream>>>(
       selected.count,
       selected.ids,

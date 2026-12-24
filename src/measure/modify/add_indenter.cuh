@@ -55,13 +55,6 @@ public:
     Force& force) override;
 
 private:
-  void apply_local(
-    const std::vector<Group>& group,
-    Atom& atom,
-    const Box& box,
-    const double center[3],
-    bool sample,
-    gpuStream_t stream);
   void apply_force(const int step, const std::vector<Group>& group, Atom& atom, const Box& box);
 
   int grouping_method_ = -1;
@@ -77,8 +70,16 @@ private:
   double velocity_[3] = {0.0, 0.0, 0.0}; // A/fs
   double elapsed_time_ = 0.0;            // fs since the beginning of this run
   double time_sum_ = 0.0;
-  GPU_Vector<double> partial_sum_;
-  GPU_Vector<double> total_;
+  std::vector<GPU_Vector<double>> partial_, totals_;
+  void apply_local(
+    const std::vector<Group>& group,
+    Atom& atom,
+    const Box& box,
+    const double center[3],
+    bool sample,
+    GPU_Vector<double>& partial,
+    GPU_Vector<double>& total,
+    gpuStream_t stream);
   std::string filename_;
   FILE* output_ = nullptr;
 };

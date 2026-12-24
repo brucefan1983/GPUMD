@@ -145,6 +145,7 @@ private:
   void append_mismatch(const char* what);
   void put_packed(const int var, const size_t* start, const size_t* count);
   const std::vector<double>& stage(Atom& atom, Sample_Field& field, int components);
+  const std::vector<float>& stage_charge(Atom& atom, Force& force, bool bec);
   template <typename T>
   void
   stage(GPU_Vector<T>& source, const int components, GPU_Vector<T>& scratch, std::vector<T>& host);

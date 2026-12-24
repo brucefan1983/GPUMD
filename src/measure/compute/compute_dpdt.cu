@@ -107,8 +107,9 @@ void Compute_dpdt::pre_run(
     box.cpu_h[8]);
   fprintf(fid_, "# dt_output %.10e fs\n", time_step * sample_interval * TIME_UNIT_CONVERSION);
   fprintf(fid_, "# columns time_fs dpdt_x dpdt_y dpdt_z P_x P_y P_z\n");
-  work_.per_atom.resize(3 * atom.number_of_atoms);
-  work_.total.resize(3);
+  work_.resize(local_count());
+  if (distributed())
+    partial_.resize(3 * work_.size());
   p_integral_[0] = 0.0;
   p_integral_[1] = 0.0;
   p_integral_[2] = 0.0;
@@ -120,6 +121,10 @@ void Compute_dpdt::sample(
   const Atom& atom, const GPU_Vector<float>& bec, Workspace& work, gpuStream_t stream)
 {
   const int N = atom.number_of_atoms;
+  if (work.per_atom.size() < 3 * size_t(N))
+    work.per_atom.resize(3 * size_t(N));
+  if (!work.total.size())
+    work.total.resize(3);
   gpu_compute_dpdt<<<(N - 1) / 64 + 1, 64, 0, stream>>>(
     N,
     bec.data(),
@@ -146,10 +151,26 @@ void Compute_dpdt::end_of_step(
   GPU_Vector<double>&,
   Force& force)
 {
-
-  sample(atom, force.get_potential(0).get_bec_reference(), work_, nullptr);
-  float total[3];
-  work_.total.copy_to_host(total);
+  float total[3] = {};
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
+      continue;
+    auto& work = work_[local_atoms.index];
+    sample(local_atoms.atom, model_bec(local_atoms.atom, force), work, local_atoms.stream);
+    if (distributed())
+      work.total.copy_to_host_async(partial_.data() + 3 * local_atoms.index, local_atoms.stream);
+    else
+      work.total.copy_to_host(total);
+  }
+  if (distributed()) {
+    for (auto local_atoms : get_local_atoms(atom)) {
+      if (!local_atoms.atom.number_of_atoms)
+        continue;
+      CHECK(gpuStreamSynchronize(local_atoms.stream));
+      for (int d = 0; d < 3; ++d)
+        total[d] += partial_[3 * local_atoms.index + d];
+    }
+  }
   p_integral_time_ += p_integral_dt_ * TIME_UNIT_CONVERSION;
   for (int d = 0; d < 3; ++d) {
     p_integral_[d] += total[d] * p_integral_dt_;

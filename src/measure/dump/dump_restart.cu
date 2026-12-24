@@ -36,6 +36,7 @@ Dump_Restart::Dump_Restart(const std::vector<std::string>& tokens)
 {
   parse(tokens);
   action_name = "dump_restart";
+  sync_after_end_of_step_ = false;
 }
 
 void Dump_Restart::parse(const std::vector<std::string>& tokens)

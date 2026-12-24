@@ -53,10 +53,10 @@ static __global__ void gpu_deform_atom(
   }
 }
 
-static void deform_atoms(Atom& atom, const double deformation_matrix[3][3])
+static void deform_atoms(Atom& atom, const double deformation_matrix[3][3], gpuStream_t stream)
 {
   const int number_of_atoms = atom.number_of_atoms;
-  gpu_deform_atom<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
+  gpu_deform_atom<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
     number_of_atoms,
     deformation_matrix[0][0],
     deformation_matrix[0][1],
@@ -71,6 +71,13 @@ static void deform_atoms(Atom& atom, const double deformation_matrix[3][3])
     atom.position_per_atom.data() + number_of_atoms,
     atom.position_per_atom.data() + number_of_atoms * 2);
   GPU_CHECK_KERNEL
+}
+
+void deform_atoms(Local_Atom_Range atoms, const double deformation_matrix[3][3])
+{
+  for (auto local_atoms : atoms)
+    if (local_atoms.atom.number_of_atoms)
+      deform_atoms(local_atoms.atom, deformation_matrix, local_atoms.stream);
 }
 
 Deform::Deform(const std::vector<std::string>& tokens)
@@ -277,7 +284,7 @@ void Deform::post_integrate1(
     }
     box.get_inverse();
 
-    deform_atoms(atom, deformation_matrix);
+    deform_atoms(get_local_atoms(atom), deformation_matrix);
     return;
   }
 
@@ -311,5 +318,5 @@ void Deform::post_integrate1(
   }
   box.get_inverse();
 
-  deform_atoms(atom, deformation_matrix);
+  deform_atoms(get_local_atoms(atom), deformation_matrix);
 }

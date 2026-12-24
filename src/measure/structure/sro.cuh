@@ -15,6 +15,7 @@
 
 #pragma once
 #include "measure/action.cuh"
+#include "model/spatial.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <cstdio>
 #include <string>
@@ -25,8 +26,6 @@ class Box;
 class Force;
 class Group;
 class Integrate;
-
-struct Structure_Cells;
 
 class SRO : public Action
 {
@@ -74,17 +73,21 @@ private:
   FILE* fid_ = nullptr;
   SRO_Para para_;
   std::vector<double> cutoffs_;
-  GPU_Vector<double> rc_square_gpu_;
-  GPU_Vector<unsigned long long> pair_counts_;
-  std::vector<unsigned long long> cpu_counts_;
+  struct Workspace {
+    GPU_Vector<double> rc_square;
+    GPU_Vector<unsigned long long> counts;
+  };
+  std::vector<Workspace> work_;
+  std::vector<unsigned long long> counts_, partial_;
 
   void parse(const std::vector<std::string>& tokens, const Atom& atom);
   void find_sro(
     Box& box,
     const GPU_Vector<int>& type,
     const GPU_Vector<double>& position,
-    Structure_Cells& workspace,
+    Structure_Cells& cells,
+    int num_centers,
+    const int* centers,
     const double* rc_square,
-    GPU_Vector<unsigned long long>& counts,
-    gpuStream_t stream);
+    GPU_Vector<unsigned long long>& counts);
 };

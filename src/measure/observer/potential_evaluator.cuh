@@ -44,7 +44,8 @@ public:
     const GPU_Vector<double>& positions,
     const Atom& atom,
     const std::vector<Group>& group,
-    const float temperature);
+    const float temperature,
+    bool primary);
   void find_thermo(
     Integrate& integrate, const Box& box, const Atom& atom, const std::vector<Group>& group);
   void sum_virial(double* total);
@@ -53,6 +54,7 @@ public:
   GPU_Vector<double>& get_thermo() { return thermo_; }
 
 private:
+  GPU_Vector<float> charge_, bec_;
   GPU_Vector<double> position_per_atom_;
   GPU_Vector<double> potential_per_atom_;
   GPU_Vector<double> force_per_atom_;

@@ -85,5 +85,5 @@ private:
     const Box& box,
     std::vector<Group>& group,
     GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& gpu_thermo);
+    const double* cpu_thermo);
 };

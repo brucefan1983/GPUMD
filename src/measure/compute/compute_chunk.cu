@@ -204,13 +204,11 @@ ComputeChunk::ComputeChunk(const std::vector<std::string>& tokens, Box& box)
 }
 
 void ComputeChunk::pre_run(
-  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
+  const int, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
 {
   sample_every(sample_interval_);
   const size_t nvalues = nchunk_ * quantities_.size();
-  work_.chunk.resize(atom.number_of_atoms);
-  work_.count.resize(nchunk_);
-  work_.values.resize(nvalues);
+  work_.resize(local_count());
   cpu_count_.resize(nchunk_);
   cpu_values_.resize(nvalues);
   count_sum_.assign(nchunk_, 0);
@@ -246,8 +244,16 @@ void ComputeChunk::end_of_step(
   const double volume = box.get_volume();
   for (int d = 0; d < dim_; ++d)
     thickness_sum_[d] += volume / box.get_area(axis_[d]);
-  sample(atom, box, work_, nullptr);
-  accumulate(work_, volume);
+  for (auto local_atoms : get_local_atoms(atom))
+    if (local_atoms.atom.number_of_atoms)
+      sample(local_atoms.atom, box, work_[local_atoms.index], local_atoms.stream);
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
+      continue;
+    if (local_atoms.stream)
+      CHECK(gpuStreamSynchronize(local_atoms.stream));
+    accumulate(work_[local_atoms.index], volume);
+  }
   if (++num_samples_ == output_interval_) {
     output_results();
     std::fill(count_sum_.begin(), count_sum_.end(), 0);
@@ -261,6 +267,13 @@ void ComputeChunk::post_run(const int, const double, Integrate&, Atom&, Box&) { 
 
 void ComputeChunk::sample(const Atom& atom, const Box& box, Workspace& work, gpuStream_t stream)
 {
+  if (work.count.size() == 0) {
+    work.count.resize(nchunk_);
+    work.values.resize(cpu_values_.size());
+  }
+  if (work.chunk.size() < static_cast<size_t>(atom.number_of_atoms)) {
+    work.chunk.resize(atom.number_of_atoms);
+  }
   const int N = atom.number_of_atoms;
   const int block_size = 128;
   const int grid_size = (N - 1) / block_size + 1;

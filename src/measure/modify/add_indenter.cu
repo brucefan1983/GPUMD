@@ -122,11 +122,11 @@ static __global__ void gpu_sum_indenter(
   const int component = blockIdx.x;
   const int lane = threadIdx.x;
   __shared__ double sum[block_size];
-  double local = 0.0;
+  double partial_sum = 0.0;
   for (int n = lane; n < number_of_blocks; n += block_size) {
-    local += g_partial[component * number_of_blocks + n];
+    partial_sum += g_partial[component * number_of_blocks + n];
   }
-  sum[lane] = local;
+  sum[lane] = partial_sum;
   __syncthreads();
   for (int offset = block_size / 2; offset > 0; offset /= 2) {
     if (lane < offset) {
@@ -291,13 +291,7 @@ Add_Indenter::~Add_Indenter()
 }
 
 void Add_Indenter::pre_run(
-  const int,
-  const double,
-  Integrate& integrate,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box& box,
-  Force&)
+  const int, const double, Integrate& integrate, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
   const auto type = integrate.get_type();
   if (
@@ -327,10 +321,8 @@ void Add_Indenter::pre_run(
                         "box length.");
     }
   }
-  const auto selected = select_group(atom.number_of_atoms, group, grouping_method_, group_id_);
-  const int blocks = (selected.count - 1) / block_size + 1;
-  partial_sum_.resize(4 * blocks);
-  total_.resize(4);
+  partial_.resize(local_count());
+  totals_.resize(local_count());
   output_ = my_fopen(filename_.c_str(), "a");
   fprintf(
     output_,
@@ -368,36 +360,47 @@ void Add_Indenter::apply_local(
   const Box& box,
   const double center[3],
   bool sample,
+  GPU_Vector<double>& partial,
+  GPU_Vector<double>& total,
   gpuStream_t stream)
 {
   const auto selected = select_group(atom.number_of_atoms, group, grouping_method_, group_id_);
-  const int blocks = (selected.count - 1) / block_size + 1;
+  const int blocks = (selected.count + block_size - 1) / block_size;
   const int N = atom.number_of_atoms;
-  gpu_add_indenter<<<blocks, block_size, 0, stream>>>(
-    selected.count,
-    selected.ids,
-    box,
-    axis_,
-    side_,
-    stiffness_,
-    radius_,
-    center[0],
-    center[1],
-    center[2],
-    atom.position_per_atom.data(),
-    atom.position_per_atom.data() + N,
-    atom.position_per_atom.data() + 2 * N,
-    atom.force_per_atom.data(),
-    atom.force_per_atom.data() + N,
-    atom.force_per_atom.data() + 2 * N,
-    sample,
-    partial_sum_.data());
-  GPU_CHECK_KERNEL
-  if (sample) {
-    gpu_sum_indenter<<<4, block_size, 0, stream>>>(
-      blocks, partial_sum_.data(), num_samples_ == 0, total_.data());
+  if (!total.size()) {
+    total.resize(4);
+  }
+  if (blocks) {
+    if (partial.size() < 4 * static_cast<size_t>(blocks)) {
+      partial.resize(4 * blocks);
+    }
+    gpu_add_indenter<<<blocks, block_size, 0, stream>>>(
+      selected.count,
+      selected.ids,
+      box,
+      axis_,
+      side_,
+      stiffness_,
+      radius_,
+      center[0],
+      center[1],
+      center[2],
+      atom.position_per_atom.data(),
+      atom.position_per_atom.data() + N,
+      atom.position_per_atom.data() + 2 * N,
+      atom.force_per_atom.data(),
+      atom.force_per_atom.data() + N,
+      atom.force_per_atom.data() + 2 * N,
+      sample,
+      partial.data());
     GPU_CHECK_KERNEL
   }
+  if (!sample) {
+    return;
+  }
+  gpu_sum_indenter<<<4, block_size, 0, stream>>>(
+    blocks, partial.data(), num_samples_ == 0, total.data());
+  GPU_CHECK_KERNEL
 }
 
 void Add_Indenter::apply_force(
@@ -411,14 +414,23 @@ void Add_Indenter::apply_force(
     }
   }
   const bool sample = step > 0 && step % sample_interval_ == 0;
-  apply_local(group, atom, box, center, sample, nullptr);
+  for (auto local_atoms : get_local_atoms(atom))
+    apply_local(
+      local_atoms.groups(group),
+      local_atoms.atom,
+      box,
+      center,
+      sample,
+      partial_[local_atoms.index],
+      totals_[local_atoms.index],
+      local_atoms.stream);
   if (!sample) {
     return;
   }
   time_sum_ += elapsed_time_;
   if (++num_samples_ == output_interval_) {
-    double total[4];
-    total_.copy_to_host(total);
+    double total[4] = {};
+    get_local_atoms(atom).reduce_sum(totals_.data(), total, 4, true);
     const double mean_time = time_sum_ / num_samples_;
     for (int k = 0; k < 3; ++k) {
       center[k] = origin_[k] + velocity_[k] * mean_time;

@@ -70,12 +70,12 @@ private:
   std::vector<double> cpu_total_virial_;
   Potential_Evaluator& evaluator_;
   std::vector<std::unique_ptr<Potential>> auxiliary_potentials_;
-  void output_line2(const double time, const Box& box, GPU_Vector<double>& gpu_thermo, FILE* fid_);
+  void output_line2(const double time, const Box& box, const double* cpu_thermo, FILE* fid_);
   void write_exyz(
     const double global_time,
     const Box& box,
     Atom& atom,
     GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& gpu_thermo,
+    const double* cpu_thermo,
     const int file_index);
 };

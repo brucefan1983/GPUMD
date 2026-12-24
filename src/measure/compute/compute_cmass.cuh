@@ -59,6 +59,6 @@ private:
   int sample_interval_ = 1;
   int grouping_method_ = -1;
   int group_id_ = -1;
-  GPU_Vector<double> sums_;
+  std::vector<GPU_Vector<double>> sums_;
   FILE* file_ = nullptr;
 };

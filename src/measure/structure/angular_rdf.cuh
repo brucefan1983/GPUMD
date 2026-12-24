@@ -18,11 +18,10 @@
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
+#include "model/spatial.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
-
-struct Structure_Cells;
 
 class AngularRDF : public Action
 {
@@ -76,6 +75,14 @@ public:
   void parse(const std::vector<std::string>& tokens, Box& box, const int number_of_types);
 
 private:
+  void accumulate(
+    Box& box,
+    Structure_Cells& cells,
+    const GPU_Vector<double>& position,
+    const GPU_Vector<int>& type,
+    int num_centers,
+    const int* centers,
+    GPU_Vector<double>& histogram);
   int num_atoms_;
   int rdf_atom_count_ = 1;
   int rdf_N_;
@@ -93,11 +100,23 @@ private:
 
   // Core function to calculate angular-dependent RDF
   void find_angular_rdf(
-    int pair,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position_per_atom,
-    const Structure_Cells& workspace,
-    const int* num_bins,
-    double rc_inv_cell_list);
+    int num_centers,
+    const int* centers,
+    const int rdf_atom_, // Current atom pair index
+    int* atom_id1_,      // Array of first atom type IDs
+    int* atom_id2_,      // Array of second atom type IDs
+    std::vector<int>& atom_id1_typesize,
+    std::vector<int>& atom_id2_typesize,
+    std::vector<double>& density1,
+    std::vector<double>& density2,
+    double rc,                                   // Cutoff radius
+    Box& box,                                    // Simulation box
+    const GPU_Vector<int>& type,                 // Atom types
+    const GPU_Vector<double>& position_per_atom, // Atom positions
+    Pair_Search pairs,
+    GPU_Vector<double>& rdf_g_,
+    const int rdf_r_bins_,
+    const int rdf_theta_bins_,
+    const double r_step_,
+    const double theta_step_);
 };

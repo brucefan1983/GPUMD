@@ -44,7 +44,8 @@ public:
 
 private:
   Langevin_State curand_states_;
-  GPU_Vector<double> total_force_;
+  std::vector<GPU_Vector<double>> sums_;
+  int seed_;
   double force_variance_ = 0.0;
 
   void apply_random_force(Atom& atom);

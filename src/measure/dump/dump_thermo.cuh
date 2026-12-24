@@ -26,7 +26,7 @@ class Box;
 // Otherwise the kinetic energy is 1.5 * k_B * T times the atoms that the temperature counts.
 void write_thermo_row(
   FILE* fid,
-  GPU_Vector<double>& gpu_thermo,
+  const double* thermo,
   const bool thermo_holds_kinetic_energy,
   const double temperature_target,
   const int number_of_atoms_for_temperature,

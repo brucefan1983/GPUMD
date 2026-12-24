@@ -72,7 +72,7 @@ private:
     GPU_Vector<int> chunk, count;
     GPU_Vector<double> values;
   };
-  Workspace work_;
+  std::vector<Workspace> work_;
   std::vector<int> cpu_count_;
   std::vector<double> cpu_values_;
   std::vector<long long> count_sum_;
