@@ -173,8 +173,9 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
     }
   }
   const bool use_neighbors = !molecular_ || molecular_->use_neighbor_list(box);
+  const bool need_ids = use_labels_ || fcp_ || molecular_ || reaxff_;
   const bool rebuilt = multigpu.update_partitions(
-    box, use_neighbors ? neighbor_cutoff_ : 0.0, has_non_nep_, all_local_rows_ || reaxff_);
+    box, use_neighbors ? neighbor_cutoff_ : 0.0, need_ids, all_local_rows_ || reaxff_);
   for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
     auto& part = multigpu.partition(p);
     auto& atom = part.atom;
@@ -197,7 +198,10 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
       model.compute_domain(
         part.force_domain(box),
         candidate_list(part.neighbor_manager, rows),
-        {part.local_group, static_cast<float>(temperature_), part.local_id.data(), rebuilt});
+        {part.local_group,
+         static_cast<float>(temperature_),
+         use_labels_ ? part.local_id.data() : nullptr,
+         rebuilt});
     }
   }
   if (spin_runtime_) {
