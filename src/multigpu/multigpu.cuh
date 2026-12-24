@@ -332,12 +332,14 @@ struct Auxiliary_Force {
   std::vector<GPU_Vector<int>> changed;
 };
 
-struct NEP_Batch {
+struct Force_Batch {
   MultiGPU& devices;
   Box& box;
   float temperature;
   bool publish;
   Auxiliary_Force* output = nullptr;
+  bool rebuilt = false;
+  bool use_neighbors = true;
 
   MultiGPU::Partition& geometry(int p) const
   {

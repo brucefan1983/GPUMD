@@ -29,28 +29,13 @@
 
 class RunInput;
 class Spin_Runtime;
-class NEP;
-class NEP_Charge;
-class NEP_Charge_VDW;
-class Molecular;
-class ReaxFF;
 class Atom;
 class MultiGPU;
 struct Auxiliary_Force;
-struct NEP_Batch;
 struct Potential_Model;
 
 class Force
 {
-  struct Partitioned_NEP {
-    Partitioned_NEP() = default;
-    explicit Partitioned_NEP(Potential& potential);
-    void compute(const NEP_Batch& batch) const;
-    NEP* nep = nullptr;
-    NEP_Charge* charge = nullptr;
-    NEP_Charge_VDW* vdw = nullptr;
-  };
-
 public:
   Force(void);
   ~Force();
@@ -102,7 +87,6 @@ public:
   Potential& get_potential(const int index);
 
 private:
-  std::vector<Partitioned_NEP> partitioned_neps_;
   MultiGPU* multigpu_ = nullptr;
   std::vector<std::unique_ptr<Potential>> domain_potentials_;
   bool use_labels_ = false;
@@ -120,8 +104,7 @@ private:
   std::vector<std::unique_ptr<Potential>> potentials_;
   std::unique_ptr<Spin_Runtime> spin_runtime_;
   bool is_fcp_ = false;
-  Molecular* molecular_ = nullptr;
-  ReaxFF* reaxff_ = nullptr;
+  bool need_ids_ = false;
   bool has_non_nep_ = false;
   bool is_short_range_nep_ = false;
 

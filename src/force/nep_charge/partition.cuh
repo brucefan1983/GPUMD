@@ -56,7 +56,7 @@ public:
   void compute(
     const Model& model,
     typename Model::Workspace& workspace,
-    const NEP_Batch& batch,
+    const Force_Batch& batch,
     Ewald* dispersion,
     DFTD3* d3)
   {

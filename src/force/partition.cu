@@ -1,10 +1,6 @@
 #include "force.cuh"
-#include "force/molecular/molecular.cuh"
 #include "force/nep/nep.cuh"
-#include "force/nep_charge/nep_charge.cuh"
-#include "force/nep_charge_vdw/nep_charge_vdw.cuh"
 #include "force/nep_spin/runtime.cuh"
-#include "force/reaxff/reaxff.cuh"
 #include "force/single_potential.cuh"
 #include "multigpu/local_atoms.cuh"
 #include "multigpu/multigpu.cuh"
@@ -31,7 +27,7 @@ NEP::NEP(const NEP_Model_File& file, const MultiGPU& devices, const RunInput& ru
 
 double NEP::partition_cutoff() const { return has_dftd3_ ? dftd3_.partition_cutoff(rc) : rc; }
 
-void NEP::compute_partitions(const NEP_Batch& batch)
+void NEP::compute_partitions(const Force_Batch& batch)
 {
   for (auto part : local_atoms(&batch.devices)) {
     if (!part.atom.number_of_atoms)
@@ -67,28 +63,6 @@ void MultiGPU::Partition::update_labels(const std::vector<Group>& global)
     g.label.resize_reuse(num_local);
     g.label.copy_from_host_async(g.cpu_label.data(), stream.get());
   }
-}
-
-Force::Partitioned_NEP::Partitioned_NEP(Potential& potential)
-{
-  nep = dynamic_cast<NEP*>(&potential);
-  if (!nep)
-    charge = dynamic_cast<NEP_Charge*>(&potential);
-  if (!nep && !charge) {
-    vdw = dynamic_cast<NEP_Charge_VDW*>(&potential);
-    if (!vdw)
-      PRINT_INPUT_ERROR("Unsupported partitioned NEP model.");
-  }
-}
-
-void Force::Partitioned_NEP::compute(const NEP_Batch& batch) const
-{
-  if (nep)
-    nep->compute_partitions(batch);
-  else if (charge)
-    charge->compute_partitions(batch);
-  else
-    vdw->compute_partitions(batch);
 }
 
 Auxiliary_Force& Force::compute_auxiliary_nep(
@@ -132,7 +106,6 @@ void Force::initialize_partitions(const Box& box)
   for (const auto& potential : potentials_) {
     rc = std::max(rc, potential->partition_cutoff());
     if (uses_nep_neighbors()) {
-      partitioned_neps_.emplace_back(*potential);
       neighbor_cutoff_ = std::max(neighbor_cutoff_, potential->rc);
     }
   }
@@ -156,10 +129,9 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
         atom.position_image.data(),
         local.stream);
   }
-  const bool use_neighbors = !molecular_ || molecular_->use_neighbor_list(box);
-  const bool need_ids = use_labels_ || molecular_ || reaxff_;
+  const bool use_neighbors = potentials_.front()->use_neighbor_list(box);
   const bool rebuilt = multigpu.update_partitions(
-    box, use_neighbors ? neighbor_cutoff_ : 0.0, need_ids, all_local_rows_ || reaxff_);
+    box, use_neighbors ? neighbor_cutoff_ : 0.0, need_ids_, all_local_rows_);
   for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
     auto& part = multigpu.partition(p);
     auto& atom = part.atom;
@@ -190,18 +162,12 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
   }
   if (spin_runtime_) {
     spin_runtime_->compute_partitions(*potentials_.front(), multigpu, box);
-  } else if (!partitioned_neps_.empty()) {
-    for (size_t i = 0; i < partitioned_neps_.size(); ++i)
-      partitioned_neps_[i].compute({multigpu, box, static_cast<float>(temperature_), i == 0});
   } else if (domain_potentials_.empty()) {
-    if (rebuilt)
+    if (rebuilt && has_non_nep_)
       multigpu.synchronize();
-    if (molecular_)
-      molecular_->compute_partitions(multigpu, box, rebuilt, use_neighbors);
-    else if (reaxff_)
-      reaxff_->compute_partitions(multigpu, box, rebuilt);
-    else
-      PRINT_INPUT_ERROR("Unsupported partitioned potential.");
+    for (size_t i = 0; i < potentials_.size(); ++i)
+      potentials_[i]->compute_partitions(
+        {multigpu, box, static_cast<float>(temperature_), i == 0, nullptr, rebuilt, use_neighbors});
   }
   if (potential_mode_ == PotentialMode::Average) {
     for (auto local : local_atoms(multigpu_)) {

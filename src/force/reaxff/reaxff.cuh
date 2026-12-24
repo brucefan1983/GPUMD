@@ -47,7 +47,7 @@ public:
   void compute(const Force_Input& input) override;
   void reset_state() override;
 
-  void compute_partitions(MultiGPU& devices, Box& box, bool rebuilt);
+  void compute_partitions(const Force_Batch& batch) override;
   GPU_Vector<float>& get_charge_reference() override;
 
 private:

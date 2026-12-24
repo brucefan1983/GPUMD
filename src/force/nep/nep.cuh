@@ -20,7 +20,6 @@
 #include <memory>
 
 class MultiGPU;
-struct NEP_Batch;
 class RunInput;
 
 class NEP : public Potential
@@ -29,7 +28,7 @@ public:
   NEP(const char* file_potential, const int num_atoms, const RunInput& run_input);
   NEP(const NEP_Model_File& file, const MultiGPU& devices, const RunInput& run_input);
   double partition_cutoff() const override;
-  void compute_partitions(const NEP_Batch& batch);
+  void compute_partitions(const Force_Batch& batch) override;
   NEP(const NEP_Model& model, int num_atoms, const RunInput* input = nullptr);
   virtual ~NEP(void);
   void reset_state() override { neighbor_manager_.invalidate(); }

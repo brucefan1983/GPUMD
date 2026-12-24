@@ -35,8 +35,8 @@ class Molecular : public Potential
 public:
   Molecular(const char* forcefield, const char* topology, Atom& atom, bool distributed = false);
   ~Molecular() override;
-  bool use_neighbor_list(const Box& box) const;
-  void compute_partitions(MultiGPU& devices, Box& box, bool rebuilt, bool use_neighbors);
+  bool use_neighbor_list(const Box& box) const override;
+  void compute_partitions(const Force_Batch& batch) override;
   void compute(const Force_Input& input) override;
 
 private:

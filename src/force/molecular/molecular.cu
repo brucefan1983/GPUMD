@@ -1085,8 +1085,12 @@ bool Molecular::use_neighbor_list(const Box& box) const
   return box.get_volume() <= std::max(num_atoms_, 64) * diameter * diameter * diameter;
 }
 
-void Molecular::compute_partitions(MultiGPU& devices, Box& box, bool rebuilt, bool use_neighbors)
+void Molecular::compute_partitions(const Force_Batch& batch)
 {
+  auto& devices = batch.devices;
+  auto& box = batch.box;
+  const bool rebuilt = batch.rebuilt;
+  const bool use_neighbors = batch.use_neighbors;
   if (devices.number_of_atoms() != num_atoms_)
     PRINT_INPUT_ERROR("The atom count must match the fixed molecular topology.");
   Reciprocal_Atoms atoms[MultiGPU::max_partitions] = {};

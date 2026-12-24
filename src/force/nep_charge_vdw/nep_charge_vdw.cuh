@@ -26,7 +26,6 @@
 
 class RunInput;
 
-struct NEP_Batch;
 template <class Model>
 class Charge_Partitions;
 
@@ -118,7 +117,7 @@ public:
   NEP_Charge_VDW(const NEP_Charge_VDW_Model& model, int n, const RunInput& input);
   void reset_state() override { neighbor_manager_.invalidate(); }
   virtual ~NEP_Charge_VDW(void);
-  void compute_partitions(const NEP_Batch& batch);
+  void compute_partitions(const Force_Batch& batch) override;
   void compute(const Force_Input& input) override;
 
   GPU_Vector<float>& get_charge_reference() override;

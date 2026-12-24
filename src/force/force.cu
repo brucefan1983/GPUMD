@@ -210,7 +210,6 @@ void Force::parse_potential(
       (model.layout == Potential_Model::Domain || model.layout == Potential_Model::Layers ||
        model.layout == Potential_Model::AllRows)) {
       use_labels_ = model.layout == Potential_Model::Layers;
-      all_local_rows_ = model.layout == Potential_Model::AllRows;
       const double cutoff = potential->domain_cutoff();
       const double radius = potential->partition_cutoff();
       if (!(cutoff > 0.0 && radius >= cutoff && std::isfinite(radius)))
@@ -225,8 +224,10 @@ void Force::parse_potential(
     }
   }
   is_fcp_ = model.type == Potential_Model::Fcp;
-  molecular_ = dynamic_cast<Molecular*>(potential.get());
-  reaxff_ = dynamic_cast<ReaxFF*>(potential.get());
+  need_ids_ = use_labels_ || model.layout == Potential_Model::Topology ||
+              model.type == Potential_Model::Reaxff;
+  all_local_rows_ =
+    model.layout == Potential_Model::AllRows || model.type == Potential_Model::Reaxff;
   is_short_range_nep_ = (potentials_.empty() || is_short_range_nep_) &&
                         model.type == Potential_Model::Nep && !run_input.contains("dftd3");
   potentials_.push_back(std::move(potential));

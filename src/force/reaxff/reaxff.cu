@@ -394,8 +394,11 @@ static void compute_reaxff_partitions(
   reaxff::ReaxFFEngine<real>::compute_partitions(devices, box, engines, rebuilt);
 }
 
-void ReaxFF::compute_partitions(MultiGPU& devices, Box& box, bool rebuilt)
+void ReaxFF::compute_partitions(const Force_Batch& batch)
 {
+  auto& devices = batch.devices;
+  auto& box = batch.box;
+  const bool rebuilt = batch.rebuilt;
   if (!engine_fp64_.empty())
     compute_reaxff_partitions(devices, box, rebuilt, engine_fp64_);
   else

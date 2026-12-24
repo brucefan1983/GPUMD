@@ -41,6 +41,11 @@ void Potential::reset_state()
     neighbors_->invalidate();
 }
 
+void Potential::compute_partitions(const Force_Batch&)
+{
+  PRINT_INPUT_ERROR("Missing partitioned potential implementation.");
+}
+
 void Potential::compute(const Force_Input& input)
 {
   if (!name_)

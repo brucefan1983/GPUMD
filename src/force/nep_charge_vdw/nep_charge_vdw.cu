@@ -1260,7 +1260,7 @@ GPU_Vector<float>& NEP_Charge_VDW::get_charge_reference() { return workspace_.da
 
 GPU_Vector<float>& NEP_Charge_VDW::get_bec_reference() { return workspace_.data.bec; }
 
-void NEP_Charge_VDW::compute_partitions(const NEP_Batch& batch)
+void NEP_Charge_VDW::compute_partitions(const Force_Batch& batch)
 {
   if (!partitions_)
     partitions_ = std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>();
