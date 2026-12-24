@@ -39,7 +39,7 @@ namespace
 {
 
 static __global__ void gpu_find_adf_global(
-  const int N,
+  const size_t stride,
   const int num_centers,
   const int* centers,
   const Box box,
@@ -68,7 +68,7 @@ static __global__ void gpu_find_adf_global(
     const int i_neigh = NN[i];
 
     for (int jj = 0; jj < i_neigh; jj++) {
-      const int j = NL[i + jj * N];
+      const int j = NL[i + jj * stride];
       double xij = x[j] - x1;
       double yij = y[j] - y1;
       double zij = z[j] - z1;
@@ -77,7 +77,7 @@ static __global__ void gpu_find_adf_global(
 
       if (dij_sq > 0.0 && dij_sq >= rc_min_sq && dij_sq < rc_max_sq) {
         for (int kk = jj + 1; kk < i_neigh; kk++) {
-          const int k = NL[i + kk * N];
+          const int k = NL[i + kk * stride];
           double xik = x[k] - x1;
           double yik = y[k] - y1;
           double zik = z[k] - z1;
@@ -100,7 +100,7 @@ static __global__ void gpu_find_adf_global(
 }
 
 static __global__ void gpu_find_adf_local(
-  const int N,
+  const size_t stride,
   const int num_centers,
   const int* centers,
   const Box box,
@@ -139,7 +139,7 @@ static __global__ void gpu_find_adf_local(
         const bool same_jk_selection =
           same_jk_type && rc_min_j[m] == rc_min_k[m] && rc_max_j[m] == rc_max_k[m];
         for (int jj = 0; jj < i_neigh; jj++) {
-          const int j = NL[i + jj * N];
+          const int j = NL[i + jj * stride];
           const int j_type = type[j];
           if (j_type == jtype[m]) {
             double xij = x[j] - x1;
@@ -153,7 +153,7 @@ static __global__ void gpu_find_adf_local(
               dij_sq < rc_max_j[m] * rc_max_j[m]) {
               const int kk_start = same_jk_selection ? (jj + 1) : 0;
               for (int kk = kk_start; kk < i_neigh; kk++) {
-                const int k = NL[i + kk * N];
+                const int k = NL[i + kk * stride];
                 const int k_type = type[k];
                 if (k != j && k_type == ktype[m]) {
                   double xik = x[k] - x1;
@@ -210,7 +210,7 @@ void ADF::pre_run(
   adf_.assign(normalization_.size() * adf_bins_, 0);
   work_.resize(local_count());
   if (!distributed()) {
-    initialize_buffers(work_[0], num_atoms_);
+    initialize_buffers(work_[0]);
     sample_->prepare_cells(num_atoms_);
   }
   angle_.resize(adf_bins_);
@@ -222,7 +222,7 @@ void ADF::pre_run(
   fid_ = fopen("adf.out", "a");
 };
 
-void ADF::initialize_buffers(Workspace& work, size_t n)
+void ADF::initialize_buffers(Workspace& work)
 {
   if (!work.histogram.size()) {
     work.histogram.resize(adf_.size());
@@ -244,10 +244,6 @@ void ADF::initialize_buffers(Workspace& work, size_t n)
     }
   }
   work.histogram.fill(0);
-  if (work.NN.size() != n) {
-    work.NN.resize_reuse(n);
-    work.NL.resize_reuse(n * 200);
-  }
 }
 
 void ADF::accumulate(
@@ -262,16 +258,24 @@ void ADF::accumulate(
   const int n = type.size();
   const int BLOCK_SIZE = 64;
   int grid_size = (num_centers - 1) / BLOCK_SIZE + 1;
-  cells.neighbors(n, rc_max_, box, position, work.NN, work.NL);
+  auto list = cells.candidates;
+  if (!list.NN) {
+    if (work.NN.size() != size_t(n)) {
+      work.NN.resize_reuse(n);
+      work.NL.resize_reuse(size_t(n) * 200);
+    }
+    cells.neighbors(n, rc_max_, box, position, work.NN, work.NL);
+    list = {n, size_t(n), work.NN.data(), work.NL.data(), work.NL.size() / n};
+  }
 
   if (global_) {
     gpu_find_adf_global<<<grid_size, BLOCK_SIZE>>>(
-      n,
+      list.stride,
       num_centers,
       centers,
       box,
-      work.NN.data(),
-      work.NL.data(),
+      list.NN,
+      list.NL,
       position.data(),
       position.data() + n,
       position.data() + 2 * n,
@@ -282,12 +286,12 @@ void ADF::accumulate(
     GPU_CHECK_KERNEL
   } else {
     gpu_find_adf_local<<<grid_size, BLOCK_SIZE>>>(
-      n,
+      list.stride,
       num_centers,
       centers,
       box,
-      work.NN.data(),
-      work.NL.data(),
+      list.NN,
+      list.NL,
       position.data(),
       position.data() + n,
       position.data() + 2 * n,
@@ -333,7 +337,7 @@ void ADF::end_of_step(
     auto data = sample_->structure_data(atom, box, local.index, Structure_Data::Histogram);
     auto& work = work_[local.index];
     if (data.part)
-      initialize_buffers(work, data.type.size());
+      initialize_buffers(work);
     accumulate(work, box, data.cells, data.position, data.type, data.count, data.centers);
     data.collect(work.histogram, adf_, partial_);
   }

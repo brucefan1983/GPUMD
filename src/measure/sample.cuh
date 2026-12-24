@@ -74,6 +74,11 @@ public:
   GPU_Vector<float>& bec_source(Force& force) const;
 
   void prepare_cells(int n);
+  void use_candidates(Candidate_List list)
+  {
+    if (search_.cells)
+      search_.cells->candidates = list;
+  }
   Structure_Cells& cells() { return *search_.cells; }
 
   void prepare_virial(int components);

@@ -72,7 +72,7 @@ private:
     GPU_Vector<int> NN, NL;
   };
 
-  void initialize_buffers(Workspace& work, size_t n);
+  void initialize_buffers(Workspace& work);
   void accumulate(
     Workspace& work,
     Box& box,
