@@ -229,11 +229,12 @@ static __global__ void find_ke(
   const double* g_vx,
   const double* g_vy,
   const double* g_vz,
-  double* g_ke)
+  double* g_ke,
+  const int* labels)
 {
   //<<<number_of_groups, 512>>>
   int tid = threadIdx.x;
-  int bid = blockIdx.x;
+  int bid = labels ? labels[blockIdx.x] : blockIdx.x;
   int group_size = g_group_size[bid];
   int offset = g_group_size_sum[bid];
   int number_of_batches = (group_size - 1) / 512 + 1;
@@ -260,7 +261,7 @@ static __global__ void find_ke(
   }
 
   if (tid == 0) {
-    g_ke[bid] = s_ke[0];
+    g_ke[blockIdx.x] = s_ke[0];
   } // kinetic energy times 2
 }
 

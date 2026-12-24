@@ -219,7 +219,7 @@ protected:
   GPU_Vector<int> group_labels_;
   GPU_Vector<double> group_factors_;
   std::vector<int> bath_labels_;
-  std::vector<GPU_Vector<int>> local_bath_labels_;
+  std::vector<GPU_Vector<int>> local_bath_labels_, langevin_labels_;
   std::vector<double> group_moments_;
   std::vector<GPU_Vector<double>> local_moments_;
 

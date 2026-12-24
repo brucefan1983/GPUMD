@@ -46,8 +46,6 @@ public:
     double c2,
     int p = 0,
     gpuStream_t stream = nullptr);
-  static void measure_groups(
-    const Atom& atom, const Group& group, double* ke, int label = -1, gpuStream_t stream = nullptr);
   GPU_Vector<double>& workspace(int p, int size);
   const GPU_Vector<double>* workspaces() const { return workspace_.data(); }
 
