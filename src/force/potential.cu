@@ -41,11 +41,6 @@ void Potential::reset_state()
     neighbors_->invalidate();
 }
 
-void Potential::compute_partitions(const Force_Batch&)
-{
-  PRINT_INPUT_ERROR("Missing partitioned potential implementation.");
-}
-
 Candidate_List Force_Input::neighbors(NeighborManager& manager) const
 {
   const bool publish = request && !request->list.NN;

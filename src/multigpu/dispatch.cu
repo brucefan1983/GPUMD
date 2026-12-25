@@ -72,7 +72,7 @@ static bool supports_distributed_command(const std::vector<std::string>& tokens)
 }
 
 #endif
-static std::string single_gpu_reason(const RunInput& run_input, const Box& box)
+static std::string single_gpu_reason(const RunInput& run_input, const Box& box, const Atom& atom)
 {
 #ifdef GPUMD_WPE_ENABLED
   return "WPE";
@@ -88,7 +88,7 @@ static std::string single_gpu_reason(const RunInput& run_input, const Box& box)
       return key;
     }
     if (key == "potential" && tokens.size() >= 2) {
-      const auto model = read_potential_model(get_compact_nep_filename(tokens[1]));
+      const auto model = read_potential_model(get_compact_nep_filename(tokens[1]), atom);
       if (!model.supports_partitions())
         return "potential " + model.name;
     }
@@ -99,10 +99,11 @@ static std::string single_gpu_reason(const RunInput& run_input, const Box& box)
 #endif
 }
 
-int MultiGPU::select_partitions(int partitions, const RunInput& run_input, const Box& box)
+int MultiGPU::select_partitions(
+  int partitions, const RunInput& run_input, const Box& box, const Atom& atom)
 {
   if (partitions > 1) {
-    const auto reason = single_gpu_reason(run_input, box);
+    const auto reason = single_gpu_reason(run_input, box, atom);
     if (!reason.empty()) {
       printf("Using GPU 0 only: %s.\n", reason.c_str());
       partitions = 1;

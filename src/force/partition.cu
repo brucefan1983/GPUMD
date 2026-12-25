@@ -6,6 +6,11 @@
 #include "multigpu/multigpu.cuh"
 #include "utilities/error.cuh"
 
+void Potential::compute_partitions(const Force_Batch&)
+{
+  PRINT_INPUT_ERROR("Missing partitioned potential implementation.");
+}
+
 NEP::NEP(const NEP_Model_File& file, const MultiGPU& devices, const RunInput& run_input)
   : NEP(file, run_input)
 {
@@ -73,16 +78,13 @@ void Force::initialize_partitions(const Box& box, double requested)
   if (!multigpu_)
     return;
   neighbor_cutoff_ = requested;
-  double rc = 0.0;
+  double halo_cutoff = 0.5 * requested;
   for (const auto& potential : potentials_) {
-    rc = std::max(rc, potential->partition_cutoff());
-    if (uses_nep_neighbors()) {
-      neighbor_cutoff_ = std::max(neighbor_cutoff_, potential->rc);
-    }
+    const double cutoff = potential->partition_cutoff();
+    halo_cutoff = std::max(halo_cutoff, cutoff);
+    neighbor_cutoff_ = std::max(neighbor_cutoff_, uses_nep_neighbors() ? potential->rc : cutoff);
   }
-  if (!uses_nep_neighbors())
-    neighbor_cutoff_ = std::max(requested, rc);
-  multigpu_->initialize(box, std::max(rc, 0.5 * requested));
+  multigpu_->initialize(box, halo_cutoff);
 }
 
 void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
@@ -90,15 +92,15 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
   auto& multigpu = *multigpu_;
   multigpu.check_box(box);
 
-  for (auto local : make_atom_range(multigpu_)) {
-    auto& atom = local.atom;
+  for (auto local_atoms : make_atom_range(multigpu_)) {
+    auto& atom = local_atoms.atom;
     if (atom.number_of_atoms)
       apply_pbc(
         box,
         atom.position_per_atom,
         atom.position_per_atom,
         atom.position_image.data(),
-        local.stream);
+        local_atoms.stream);
   }
   const bool use_neighbors = potentials_.front()->use_neighbor_list(box);
   const bool layers = layout_ == Potential_Model::Layers;
@@ -108,17 +110,17 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
     use_neighbors ? neighbor_cutoff_ : request_.cutoff,
     layers || layout_ == Potential_Model::Topology,
     all_rows);
-  for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
+  for (auto local_atoms : make_atom_range(multigpu_)) {
+    const int p = local_atoms.index;
     auto& part = multigpu.partition(p);
-    auto& atom = part.atom;
-    gpu_detail::Device_Guard guard(part.device_id);
+    auto& atom = local_atoms.atom;
     if (atom.number_of_atoms && !spin_runtime_)
       clear_force_properties(
         atom.number_of_atoms,
         atom.potential_per_atom,
         atom.force_per_atom,
         atom.virial_per_atom,
-        part.stream.get());
+        local_atoms.stream);
     if (!rebuilt && part.num_local > atom.number_of_atoms)
       part.stream.wait_on_current_device(part.ghost_ready);
     if (atom.number_of_atoms && !domain_potentials_.empty()) {
@@ -146,15 +148,15 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
         {multigpu, box, static_cast<float>(temperature_), i == 0, rebuilt, use_neighbors});
   }
   if (potential_mode_ == PotentialMode::Average) {
-    for (auto local : make_atom_range(multigpu_)) {
-      auto& atom = local.atom;
+    for (auto local_atoms : make_atom_range(multigpu_)) {
+      auto& atom = local_atoms.atom;
       if (atom.number_of_atoms)
         average_properties(
           atom.number_of_atoms,
           atom.potential_per_atom,
           atom.force_per_atom,
           atom.virial_per_atom,
-          local.stream);
+          local_atoms.stream);
     }
   }
   if (stream_verlet && !rebuilt && (is_short_range_nep_ || !domain_potentials_.empty()))

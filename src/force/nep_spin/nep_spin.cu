@@ -1445,11 +1445,6 @@ NEP_Spin::NEP_Spin(const NEP_Spin_Model_File& file, int num_atoms, bool print_mo
     model_.spin_cutoff);
 }
 
-double NEP_Spin::partition_cutoff() const
-{
-  return zbl_.enabled ? std::max(rc, static_cast<double>(zbl_.rc_outer)) : rc;
-}
-
 void NEP_Spin::resize_domain(int num_atoms)
 {
   num_atoms_ = num_atoms;

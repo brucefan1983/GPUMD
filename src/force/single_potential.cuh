@@ -63,19 +63,17 @@ struct Potential_Model {
   {
     return layout == Domain || layout == Layers || layout == AllRows;
   }
-  bool supports_partitions() const { return layout != Single; }
+  bool supports_partitions() const
+  {
+    return uses_local_domains() || layout == Topology || (layout == Collective && is_nep);
+  }
   bool is_energy_nep() const { return is_nep && type != Spin && type != Unknown; }
   bool uses_reciprocal_space() const { return type == Charge || type == Vdw; }
 };
 
 Potential_Model external_potential(const std::string& name);
 
-Potential_Model read_potential_model(const std::string& filename, const Atom* atom = nullptr);
-
-inline Potential_Model read_potential_model(const std::string& filename, const Atom& atom)
-{
-  return read_potential_model(filename, &atom);
-}
+Potential_Model read_potential_model(const std::string& filename, const Atom& atom);
 
 std::unique_ptr<Potential> create_single_potential(
   const Potential_Model& model,
@@ -89,8 +87,7 @@ std::unique_ptr<Potential> create_nep(
   const Potential_Model& model,
   const std::string& filename,
   const int number_of_atoms,
-  const RunInput& run_input,
-  MultiGPU* devices = nullptr);
+  const RunInput& run_input);
 
 inline __device__ void
 clear_atom_properties(int n, int count, double* potential, double* force, double* virial)

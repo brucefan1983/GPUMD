@@ -1120,8 +1120,6 @@ void Molecular::compute_partitions(const Force_Batch& batch)
 {
   auto& devices = batch.devices;
   auto& box = batch.box;
-  const bool rebuilt = batch.rebuilt;
-  const bool use_neighbors = batch.use_neighbors;
   if (devices.number_of_atoms() != num_atoms_)
     PRINT_INPUT_ERROR("The atom count must match the fixed molecular topology.");
   Reciprocal_Atoms atoms[MultiGPU::max_partitions] = {};
@@ -1133,12 +1131,10 @@ void Molecular::compute_partitions(const Force_Batch& batch)
     if (!n)
       continue;
     auto& work = work_[p];
-    if (rebuilt)
+    if (batch.rebuilt)
       work.update(*this, devices, p);
-    const auto domain = part.force_domain(box);
-    const auto candidates =
-      use_neighbors ? candidate_list(part.neighbor_manager, part.num_centers) : Candidate_List{};
-    work.compute_pairs(domain, *this, part.local_id.data(), candidates);
+    const auto domain = batch.domain(p);
+    work.compute_pairs(domain, *this, part.local_id.data(), batch.candidates(p));
     work.compute_bonded(domain);
     atoms[p] = {
       n,

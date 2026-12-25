@@ -35,6 +35,7 @@ Major contributors:
 #include "force/lj/lj.cuh"
 #include "force/meam/meam.cuh"
 #include "force/molecular/molecular.cuh"
+#include "force/nep/nep.cuh"
 #include "force/reaxff/reaxff.cuh"
 #include "force/sw/sw.cuh"
 #include "force/tersoff/tersoff1988.cuh"
@@ -145,7 +146,10 @@ std::unique_ptr<Potential> create_single_potential(
 {
   if (model.is_nep) {
     check_nep_parameters(tokens);
-    return create_nep(model, tokens[1], atom.number_of_atoms, run_input, devices);
+    if (
+      devices && (model.type == Potential_Model::Nep || model.type == Potential_Model::Temperature))
+      return std::make_unique<NEP>(NEP_Model::read(tokens[1].c_str()), *devices, run_input);
+    return create_nep(model, tokens[1], devices ? 1 : atom.number_of_atoms, run_input);
   }
   if (run_input.contains("dftd3"))
     PRINT_INPUT_ERROR("The dftd3 command requires a supported NEP potential.");
@@ -199,10 +203,7 @@ void Force::parse_potential(
   if (multigpu_ && multigpu_->initialized())
     PRINT_INPUT_ERROR("All potentials must be specified before multi-GPU initialization.");
   const auto model = read_potential_model(tokens[1], atom);
-  if (
-    tokens.size() == 3 && !model.second_file &&
-    (model.supports_partitions() || model.type == Potential_Model::Fcp ||
-     model.type == Potential_Model::Reaxff)) {
+  if (tokens.size() == 3 && !model.second_file && model.layout != Potential_Model::Single) {
     devices.set_direction(tokens[2]);
     tokens.resize(2);
   }

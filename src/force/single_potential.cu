@@ -72,21 +72,19 @@ static Potential_Model non_nep_model(const std::string& name)
   if (name == "sw_ilp")
     return {name, false, Model::IlpSw, Model::Layers, Model::Slot, true};
   if (name == "fcp")
-    return {name, false, Model::Fcp, Model::Single, Model::Slot};
+    return {name, false, Model::Fcp, Model::Collective, Model::Slot};
   if (name == "reaxff")
-    return {name, false, Model::Reaxff, Model::Single, Model::Slot};
+    return {name, false, Model::Reaxff, Model::Collective, Model::Slot};
   if (name == "molecular")
     return {name, false, Model::Molecular, Model::Topology, Model::Slot, true};
   return external_potential(name);
 }
 
-Potential_Model read_potential_model(const std::string& filename, const Atom* atom)
+Potential_Model read_potential_model(const std::string& filename, const Atom& atom)
 {
   const auto header = get_potential_header(filename);
-  if (
-    atom &&
-    !std::equal(
-      header.begin() + 2, header.end(), atom->type_symbols.begin(), atom->type_symbols.end())) {
+  if (!std::equal(
+        header.begin() + 2, header.end(), atom.type_symbols.begin(), atom.type_symbols.end())) {
     PRINT_INPUT_ERROR(("The atomic species and/or the order of the species are not consistent "
                        "between the multiple potentials: " +
                        filename)
@@ -108,20 +106,16 @@ std::unique_ptr<Potential> create_nep(
   const Potential_Model& model,
   const std::string& filename,
   const int number_of_atoms,
-  const RunInput& run_input,
-  MultiGPU* devices)
+  const RunInput& run_input)
 {
   if (model.type == Potential_Model::Nep || model.type == Potential_Model::Temperature) {
-    if (devices)
-      return std::make_unique<NEP>(NEP_Model::read(filename.c_str()), *devices, run_input);
     return std::make_unique<NEP>(filename.c_str(), number_of_atoms, run_input);
   }
   if (model.type == Potential_Model::Charge) {
-    return std::make_unique<NEP_Charge>(filename.c_str(), devices ? 1 : number_of_atoms, run_input);
+    return std::make_unique<NEP_Charge>(filename.c_str(), number_of_atoms, run_input);
   }
   if (model.type == Potential_Model::Vdw) {
-    return std::make_unique<NEP_Charge_VDW>(
-      filename.c_str(), devices ? 1 : number_of_atoms, run_input);
+    return std::make_unique<NEP_Charge_VDW>(filename.c_str(), number_of_atoms, run_input);
   }
   PRINT_INPUT_ERROR("illegal potential model.\n");
 }

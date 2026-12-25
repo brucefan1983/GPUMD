@@ -20,7 +20,7 @@
 #include "force/long_range/distributed_pppm.cuh"
 #include "force/long_range/ewald.cuh"
 #include "force/nep/nep_neighbor.cuh"
-#include "multigpu/multigpu.cuh"
+#include "model/local_atoms.cuh"
 #include <algorithm>
 #include <memory>
 
@@ -72,11 +72,11 @@ public:
 
     const int count = devices.number_of_partitions();
     Reciprocal_Atoms atoms[MultiGPU::max_partitions] = {};
-    for (int p = 0; p < count; ++p) {
-      auto& part = devices.partition(p);
-      auto& atom = part.atom;
+    const auto atoms_by_partition = make_atom_range(&devices);
+    for (auto local_atoms : atoms_by_partition) {
+      const int p = local_atoms.index;
+      auto& atom = local_atoms.atom;
       const int n = atom.number_of_atoms;
-      gpu_detail::Device_Guard guard(part.device_id);
       if (batch.publish && has_charge) {
         if (atom.model_charge.size() != size_t(n))
           atom.model_charge.resize_reuse(n);
@@ -141,18 +141,18 @@ public:
     }
 
     if (has_charge) {
-      for (int p = 0; p < count; ++p) {
-        auto& part = devices.partition(p);
-        if (!part.atom.number_of_atoms)
+      for (auto local_atoms : atoms_by_partition) {
+        if (!local_atoms.atom.number_of_atoms)
           continue;
-        gpu_detail::Device_Guard guard(part.device_id);
+        const int p = local_atoms.index;
         auto& work = partitions_[p];
         const auto local = batch.domain(p);
         model.compute_charge_terms(local, work.data);
         if (batch.publish) {
-          part.atom.model_charge.copy_from_device_async(work.data.charge.data(), local.stream);
+          local_atoms.atom.model_charge.copy_from_device_async(
+            work.data.charge.data(), local.stream);
           if (model.options_.need_bec)
-            model.compute_bec(local, work.ann, work.data, part.atom.model_bec.data());
+            model.compute_bec(local, work.ann, work.data, local_atoms.atom.model_bec.data());
         }
       }
       if (!box.pbc_z)
@@ -166,11 +166,10 @@ public:
       devices.exchange_inner(field);
     }
 
-    for (int p = 0; p < count; ++p) {
-      auto& part = devices.partition(p);
-      if (!part.atom.number_of_atoms)
+    for (auto local_atoms : atoms_by_partition) {
+      if (!local_atoms.atom.number_of_atoms)
         continue;
-      gpu_detail::Device_Guard guard(part.device_id);
+      const int p = local_atoms.index;
       auto& work = partitions_[p];
       const auto local = batch.domain(p);
       model.compute_forces(local, work.ann, work.data);
@@ -242,26 +241,26 @@ private:
 
   void remove_mean(MultiGPU& devices, GPU_Vector<float> NEP_Charge_Data::* member)
   {
-    const int count = devices.number_of_partitions();
+    const auto atoms = make_atom_range(&devices);
     float* field[MultiGPU::max_partitions] = {};
-    for (int p = 0; p < count; ++p) {
-      const int n = devices.local_atom(p).number_of_atoms;
+    for (auto local_atoms : atoms) {
+      const int n = local_atoms.atom.number_of_atoms;
       if (!n)
         continue;
-      gpu_detail::Device_Guard guard(devices.device_id(p));
+      const int p = local_atoms.index;
       field[p] = (partitions_[p].data.*member).data();
-      sum_charge_field<<<1, 256, 0, devices.stream(p)>>>(n, field[p], sums_[p].data());
+      sum_charge_field<<<1, 256, 0, local_atoms.stream>>>(n, field[p], sums_[p].data());
       GPU_CHECK_KERNEL
     }
     double total;
     devices.reduce_sum(sums_, &total, 1);
     const float mean = float(total / devices.number_of_atoms());
-    for (int p = 0; p < count; ++p) {
-      const int n = devices.local_atom(p).number_of_atoms;
+    for (auto local_atoms : atoms) {
+      const int n = local_atoms.atom.number_of_atoms;
       if (!n)
         continue;
-      gpu_detail::Device_Guard guard(devices.device_id(p));
-      subtract_charge_mean<<<(n - 1) / 128 + 1, 128, 0, devices.stream(p)>>>(n, mean, field[p]);
+      const int p = local_atoms.index;
+      subtract_charge_mean<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(n, mean, field[p]);
       GPU_CHECK_KERNEL
     }
     devices.exchange_inner(field);
