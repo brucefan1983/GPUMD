@@ -62,6 +62,12 @@ public:
     return *xyz_;
   }
   void bind(MultiGPU* gpu);
+  MultiGPU* multigpu() const { return gpu_; }
+  void synchronize()
+  {
+    if (gpu_)
+      gpu_->synchronize();
+  }
   void begin();
   void invalidate_forces();
   bool packed(int method) const { return gpu_ && method >= 0; }

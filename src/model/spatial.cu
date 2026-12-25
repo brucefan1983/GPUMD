@@ -132,6 +132,83 @@ void Structure_Cells::neighbors(
     false);
 }
 
+void Spatial_Search::prepare(MultiGPU& gpu, const Box& box, double cutoff)
+{
+  const int n = gpu.number_of_atoms();
+  const int direction = gpu.partition_direction();
+  const double* h = box.cpu_h + 9 + 3 * direction;
+  radius = cutoff * box.get_area(direction) / box.get_volume() +
+           16.0 * std::numeric_limits<float>::epsilon();
+  fraction.resize(n);
+  owner.resize(n);
+  local_index.resize(n);
+  for (int p = 0; p < gpu.number_of_partitions(); ++p) {
+    lower[p] = std::numeric_limits<double>::infinity();
+    upper[p] = -std::numeric_limits<double>::infinity();
+    const double center = (p + 0.5) / gpu.number_of_partitions();
+    int index = 0;
+    for (int id : gpu.partition(p).cpu_global_id) {
+      owner[id] = p;
+      local_index[id] = index++;
+      double f =
+        h[0] * position[id] + h[1] * position[id + size_t(n)] + h[2] * position[id + 2 * size_t(n)];
+      f -= std::nearbyint(f - center);
+      fraction[id] = f;
+      lower[p] = std::min(lower[p], f);
+      upper[p] = std::max(upper[p], f);
+    }
+  }
+}
+
+void Structure_Partition::prepare(
+  const Spatial_Search& sample, const Atom& atom, int p, int count, gpuStream_t stream)
+{
+  id.clear();
+  owned.clear();
+  if (sample.lower[p] > sample.upper[p]) {
+    position.resize_reuse(0);
+    type.resize_reuse(0);
+    centers.resize_reuse(0);
+    ready = true;
+    return;
+  }
+  owned.resize(count);
+  const size_t n = atom.number_of_atoms;
+  const double center = 0.5 * (sample.lower[p] + sample.upper[p]);
+  const double width = 0.5 * (sample.upper[p] - sample.lower[p]) + sample.radius;
+  for (size_t i = 0; i < n; ++i) {
+    if (sample.owner[i] == p) {
+      owned[sample.local_index[i]] = id.size();
+    } else {
+      double d = sample.fraction[i] - center;
+      d -= std::nearbyint(d);
+      if (std::abs(d) > width)
+        continue;
+    }
+    id.push_back(i);
+  }
+  const size_t size = id.size();
+  if (host.size() < 3 * size)
+    host.resize(3 * size);
+  types.resize(size);
+  for (size_t i = 0; i < size; ++i) {
+    types[i] = atom.cpu_type[id[i]];
+    for (int d = 0; d < 3; ++d) {
+      host[i + d * size] = sample.position[id[i] + d * n];
+    }
+  }
+  if (type.size() != size) {
+    position.resize_reuse(3 * size);
+    type.resize_reuse(size);
+  }
+  position.copy_from_host_async(host.data(), stream);
+  type.copy_from_host_async(types.data(), stream);
+  if (centers.size() != owned.size())
+    centers.resize_reuse(owned.size());
+  centers.copy_from_host_async(owned.data(), stream);
+  ready = true;
+}
+
 void Spatial_Search::begin(MultiGPU* gpu)
 {
   ready = false;
@@ -180,18 +257,18 @@ Structure_Data Spatial_Search::data(
       nullptr,
       nullptr};
   auto& part = parts[p];
-  auto& local = gpu->partition(p);
-  const int count = local.atom.number_of_atoms;
+  auto& partition = gpu->partition(p);
+  const int count = partition.atom.number_of_atoms;
   part.cells.candidates = {};
   if (use_local && !ready) {
-    part.cells.candidates = candidate_list(local.neighbor_manager, count);
-    return {local.local_type, local.local_position, part.cells, count, nullptr, &part};
+    part.cells.candidates = candidate_list(partition.neighbor_manager, count);
+    return {partition.local_type, partition.local_position, part.cells, count, nullptr, &part};
   }
   if (!ready) {
-    sample.prepare(*gpu, box, cutoff);
+    prepare(*gpu, box, cutoff);
     ready = true;
   }
   if (!part.ready)
-    part.prepare(sample, atom, p, count, stream);
+    part.prepare(*this, atom, p, count, stream);
   return {part.type, part.position, part.cells, count, part.centers.data(), &part};
 }

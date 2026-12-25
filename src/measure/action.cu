@@ -20,10 +20,17 @@ Major contributors:
 
 #include "action.cuh"
 #include "force/force.cuh"
+#include "sample.cuh"
 
 Action::Action(void) = default;
 
 Action::~Action(void) = default;
+
+void Action::bind(Measure_Sample& sample)
+{
+  sample_ = &sample;
+  multigpu_ = sample.multigpu();
+}
 
 const GPU_Vector<float>& Action::model_bec(Atom& atom, Force& force) const
 {

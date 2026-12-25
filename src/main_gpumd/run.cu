@@ -226,7 +226,6 @@ void Run::perform_a_run(const int number_of_steps)
     box_, std::max(integrate_.neighbor_cutoff(), measure_.neighbor_cutoff()));
   multigpu_.prepare_images();
   integrate_.bind(multigpu_);
-  measure_.bind(multigpu_);
   std::vector<double>().swap(initial_position_);
   std::vector<double>().swap(initial_velocity_);
   integrate_.initialize(time_step_, atom_, box_, group_);

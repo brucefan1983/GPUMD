@@ -33,11 +33,7 @@ public:
   virtual ~Action(void);
   virtual double neighbor_cutoff() const { return 0.0; }
 
-  void bind(MultiGPU& multigpu, Measure_Sample& sample)
-  {
-    sample_ = &sample;
-    multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
-  }
+  void bind(Measure_Sample& sample);
   enum class Update { None, Position, BeforeForce, AfterForce };
   void apply_every_step(int sample_interval = 0, Update phase = Update::AfterForce)
   {

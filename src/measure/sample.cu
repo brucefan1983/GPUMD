@@ -281,7 +281,7 @@ const std::vector<T>& Measure_Sample::read_field(
 const std::vector<double>& Measure_Sample::get(Number key, int method, int group)
 {
   auto& full = find(key, nullptr, -1, -1);
-  auto& all = key == &Atom::position_per_atom ? search_.sample.position : full.values;
+  auto& all = key == &Atom::position_per_atom ? search_.position : full.values;
   auto& field = method < 0 ? full : find(key, nullptr, method, group);
   return read_field(
     key,

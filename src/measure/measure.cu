@@ -466,12 +466,10 @@ double Measure::neighbor_cutoff() const
   return cutoff;
 }
 
-void Measure::bind(MultiGPU& multigpu)
+void Measure::bind_samples()
 {
-  multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
-  sample_.bind(multigpu_);
   for (auto& action : actions_)
-    action->bind(multigpu, sample_);
+    action->bind(sample_);
 }
 
 void Measure::pre_run(
@@ -484,6 +482,8 @@ void Measure::pre_run(
   Box& box,
   Force& force)
 {
+  sample_.bind(force.multigpu());
+  bind_samples();
   check_compatibility(adaptive_time_step, integrate, group, force);
   samples_.reserve(actions_.size());
   for (auto& action : actions_) {
@@ -496,8 +496,7 @@ void Measure::pre_run(
       before_force_.push_back(action.get());
     else if (phase == Action::Update::AfterForce)
       after_force_.push_back(action.get());
-    if (multigpu_)
-      multigpu_->synchronize();
+    sample_.synchronize();
   }
 }
 
@@ -511,8 +510,7 @@ void Measure::setup_force(
 {
   for (auto* action : after_force_) {
     action->setup_force(time_step, integrate, group, atom, box, force);
-    if (multigpu_)
-      multigpu_->synchronize();
+    sample_.synchronize();
   }
 }
 
@@ -521,8 +519,7 @@ void Measure::post_run(
 {
   for (auto& action : actions_) {
     action->post_run(number_of_steps, time_step, integrate, atom, box);
-    if (multigpu_)
-      multigpu_->synchronize();
+    sample_.synchronize();
   }
   samples_.clear();
   positions_.clear();
@@ -548,15 +545,15 @@ void Measure::end_of_step(
   sample_.begin();
   const auto type = integrate.get_type();
   if (
-    !multigpu_ && sample_.structure_cutoff > 0 && !has_updates() &&
+    !sample_.multigpu() && sample_.structure_cutoff > 0 && !has_updates() &&
     force.get_number_of_potentials() == 1 &&
     (type == EnsembleType::NVE || type == EnsembleType::NVT_LAN || type == EnsembleType::TI_LIQUID))
     sample_.use_candidates(force.sampled_neighbors(sample_.structure_cutoff));
   for (auto* action : samples_) {
     action->end_of_step(
       number_of_steps, step, global_time, integrate, group, atom, box, thermo, force);
-    if (multigpu_ && action->sync_after_end_of_step())
-      multigpu_->synchronize();
+    if (action->sync_after_end_of_step())
+      sample_.synchronize();
   }
 }
 
@@ -600,7 +597,6 @@ void Measure::post_force(
 {
   for (auto* action : after_force_) {
     action->post_force(step, time_step, integrate, group, atom, box, force);
-    if (multigpu_)
-      multigpu_->synchronize();
+    sample_.synchronize();
   }
 }

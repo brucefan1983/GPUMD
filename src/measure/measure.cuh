@@ -32,7 +32,7 @@ class RunInput;
 class Measure
 {
 public:
-  void bind(MultiGPU& multigpu);
+  void bind_samples();
   struct Step {
     bool atoms = false;
     bool thermo = false;
@@ -121,7 +121,6 @@ private:
   bool unwrapped_after_force_ = false;
   std::vector<Action*> positions_, before_force_, after_force_;
   std::vector<Action*> samples_;
-  MultiGPU* multigpu_ = nullptr;
   void check_compatibility(
     const bool adaptive_time_step,
     const Integrate& integrate,

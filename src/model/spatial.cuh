@@ -15,7 +15,7 @@
 
 #pragma once
 
-#include "multigpu/structure_sample.cuh"
+#include "multigpu/multigpu.cuh"
 #include "utilities/gpu_scan.cuh"
 
 struct Pair_Search {
@@ -92,6 +92,8 @@ struct Structure_Cells {
     GPU_Vector<int>& NL);
 };
 
+struct Spatial_Search;
+
 struct Structure_Partition {
   GPU_Vector<double> position, histogram;
   GPU_Vector<int> type, centers, subset;
@@ -124,53 +126,7 @@ struct Structure_Partition {
 
   bool ready = false;
   void
-  prepare(const Structure_Sample& sample, const Atom& atom, int p, int count, gpuStream_t stream)
-  {
-    id.clear();
-    owned.clear();
-    if (sample.lower[p] > sample.upper[p]) {
-      position.resize_reuse(0);
-      type.resize_reuse(0);
-      centers.resize_reuse(0);
-      ready = true;
-      return;
-    }
-    owned.resize(count);
-    const size_t n = atom.number_of_atoms;
-    const double center = 0.5 * (sample.lower[p] + sample.upper[p]);
-    const double width = 0.5 * (sample.upper[p] - sample.lower[p]) + sample.radius;
-    for (size_t i = 0; i < n; ++i) {
-      if (sample.owner[i] == p) {
-        owned[sample.local[i]] = id.size();
-      } else {
-        double d = sample.fraction[i] - center;
-        d -= std::nearbyint(d);
-        if (std::abs(d) > width)
-          continue;
-      }
-      id.push_back(i);
-    }
-    const size_t size = id.size();
-    if (host.size() < 3 * size)
-      host.resize(3 * size);
-    types.resize(size);
-    for (size_t i = 0; i < size; ++i) {
-      types[i] = atom.cpu_type[id[i]];
-      for (int d = 0; d < 3; ++d) {
-        host[i + d * size] = sample.position[id[i] + d * n];
-      }
-    }
-    if (type.size() != size) {
-      position.resize_reuse(3 * size);
-      type.resize_reuse(size);
-    }
-    position.copy_from_host_async(host.data(), stream);
-    type.copy_from_host_async(types.data(), stream);
-    if (centers.size() != owned.size())
-      centers.resize_reuse(owned.size());
-    centers.copy_from_host_async(owned.data(), stream);
-    ready = true;
-  }
+  prepare(const Spatial_Search& sample, const Atom& atom, int p, int count, gpuStream_t stream);
 };
 
 template <typename T>
@@ -236,10 +192,14 @@ inline void Structure_Data::collect(GPU_Vector<double>& buffer, std::vector<doub
 
 struct Spatial_Search {
   std::unique_ptr<Structure_Cells> cells;
-  Structure_Sample sample;
+  std::vector<double> position, fraction;
+  std::vector<int> owner, local_index;
+  double lower[MultiGPU::max_partitions], upper[MultiGPU::max_partitions];
+  double radius;
   std::vector<Structure_Partition> parts;
   bool ready = false;
   bool use_local = false;
+  void prepare(MultiGPU& gpu, const Box& box, double cutoff);
   void begin(MultiGPU* gpu);
   bool needs_positions(MultiGPU* gpu, const Box& box, double cutoff, Structure_Data::Layout layout);
   Structure_Data data(
