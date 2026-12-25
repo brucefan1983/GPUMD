@@ -18,21 +18,12 @@ void Force::initialize_partitions(const Box& box, double requested)
   request_neighbors(requested);
   if (potentials_.empty())
     PRINT_INPUT_ERROR("A potential must be specified before the first run.");
-  if (!multigpu_)
+  if (!multigpu_ || multigpu_->initialized())
     return;
   double cutoff = 0.0;
   for (const auto& potential : potentials_)
     cutoff = std::max(cutoff, potential->rc);
-  if (!multigpu_->initialized() && !has_non_nep_ && !spin_runtime_) {
-    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-      auto& part = multigpu_->partition(p);
-      gpu_detail::Device_Guard guard(part.device_id);
-      part.neighbor_error.resize(1, {});
-      part.host_neighbor_error.resize(1);
-      part.host_neighbor_error.fill({});
-    }
-  }
-  multigpu_->initialize(box, cutoff);
+  multigpu_->initialize(box, cutoff, !has_non_nep_ && !spin_runtime_);
 }
 
 void Force::compute_on_partition_streams(Box& box, bool stream_verlet)

@@ -300,18 +300,8 @@ static bool enable_peer_access(int device, int other)
   return status == gpuErrorPeerAccessAlreadyEnabled;
 }
 
-void MultiGPU::initialize(const Box& box, double rc)
+void MultiGPU::initialize(const Box& box, double rc, bool check_neighbors)
 {
-  if (!distributed())
-    return;
-  if (initialized()) {
-    if (rc_ != rc) {
-      rc_ = rc;
-      partitions_valid_ = false;
-      check_box(box);
-    }
-    return;
-  }
   if (atom_->number_of_beads != 0)
     PRINT_INPUT_ERROR("MultiGPU does not support beads.");
   if (partition_direction_ < 0)
@@ -323,9 +313,16 @@ void MultiGPU::initialize(const Box& box, double rc)
   printf("GPU partitions along %c = %d.\n", "xyz"[partition_direction_], number_of_partitions_);
   partition_atoms(box, atom);
   for (int p = 0; p < number_of_partitions_; ++p) {
-    initialize_partition(partitions_[p], atom, group, local_thermo_[p]);
-    const int device = partitions_[p].device_id;
+    auto& part = partitions_[p];
+    initialize_partition(part, atom, group, local_thermo_[p]);
+    const int device = part.device_id;
     gpu_detail::Device_Guard guard(device);
+    if (check_neighbors) {
+      part.neighbor_error.resize(1);
+      part.neighbor_error.fill_async({}, part.stream.get());
+      part.host_neighbor_error.resize(1);
+      part.host_neighbor_error.fill({});
+    }
     for (int q = 0; q < number_of_partitions_; ++q) {
       const int other = partitions_[q].device_id;
       if (device != other) {

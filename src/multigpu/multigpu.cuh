@@ -109,7 +109,7 @@ public:
   ~MultiGPU();
   static int requested_partitions();
   void configure(int partitions, Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo);
-  void initialize(const Box& box, double rc);
+  void initialize(const Box& box, double rc, bool check_neighbors);
   void set_direction(const std::string& direction);
   static double neighbor_cells(const Box& box, double cutoff);
   void check_box(const Box& box);
