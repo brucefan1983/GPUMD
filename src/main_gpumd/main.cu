@@ -86,20 +86,20 @@ int main()
   if (!multi_replica) {
     check_initialization_order(run_input);
   }
-  Deposition deposition;
   if (multi_replica) {
     run_replica(run_input);
   } else if (has_gcmc(run_input)) {
     run_gcmc(run_input);
-  } else if (!deposition.has_deposition(run_input)) {
+  } else if (!run_input.contains("deposit")) {
     Run run(run_input);
   } else {
     if (run_input.contains("add_indenter")) {
       PRINT_INPUT_ERROR("add_indenter is not supported with deposit.");
     }
+    Deposition deposition;
     deposition.initialize(run_input);
     for (int i = 0; i < deposition.num_subruns; ++i) {
-      RunInput subrun_input = deposition.prepare_subrun(i);
+      RunInput subrun_input = deposition.prepare_subrun(run_input, i);
       Run run(subrun_input);
     }
   }
