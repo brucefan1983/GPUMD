@@ -50,7 +50,7 @@ class Force
 public:
   Force(void);
   ~Force();
-  int select_partitions(int partitions, const RunInput& input, const Box& box, const Atom& atom);
+  int select_partitions(int partitions, const RunInput& input, const Box& box, Atom& atom);
 
   void request_neighbors(double cutoff);
   void initialize_partitions(const Box& box);

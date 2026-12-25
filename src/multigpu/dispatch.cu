@@ -1,12 +1,64 @@
 #include "force/force.cuh"
 #include "force/molecular/input.cuh"
+#include "force/nep_spin/runtime.cuh"
 #include "force/single_potential.cuh"
 #include "integrate/integrate.cuh"
 #include "multigpu.cuh"
 #include "utilities/nep_io/compact_nep.cuh"
+#include "utilities/nep_io/nep_model_file.cuh"
 #include "utilities/run_input.cuh"
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
 
 #ifndef GPUMD_WPE_ENABLED
+static double required_cutoff(const RunInput& input)
+{
+  double required = 0.0, cutoff = 0.0;
+  bool scale = false, mirror = false;
+  for (const auto& line : input.lines()) {
+    const auto& t = line.tokens;
+    if (t.empty())
+      continue;
+    const auto& key = t[0];
+    if (key == "run") {
+      if (mirror && cutoff > 0)
+        return -1;
+      required = std::max(required, scale ? cutoff / 0.95 : cutoff);
+      cutoff = 0.0;
+      scale = mirror = false;
+    } else if (t.size() > 1) {
+      if (key == "ensemble") {
+        scale = t[1] == "npt_ber" || t[1] == "npt_scr";
+        mirror = t[1] == "wall_mirror";
+      } else if (key == "compute_rdf" || key == "compute_angular_rdf")
+        cutoff = std::max(cutoff, std::atof(t[1].c_str()));
+      else if (key == "compute_sro")
+        cutoff = std::max(cutoff, std::atof(t.back().c_str()));
+      else if (key == "compute_adf") {
+        if (t.size() == 5)
+          cutoff = std::max(cutoff, std::atof(t[4].c_str()));
+        for (size_t i = 9; i < t.size(); i += 7)
+          cutoff = std::max({cutoff, std::atof(t[i - 2].c_str()), std::atof(t[i].c_str())});
+      } else if (key == "compute_cna" && t.size() >= 3) {
+        double rc = t[2] == "cutoff" && t.size() > 3 ? std::atof(t[3].c_str()) : 6.0;
+        for (size_t i = 3; i + 1 < t.size(); ++i)
+          if (t[i] == "rc_max")
+            rc = std::atof(t[i + 1].c_str());
+        cutoff =
+          std::max(cutoff, std::find(t.begin(), t.end(), "diamond") == t.end() ? rc : 2 * rc);
+      } else if (key == "compute_orientorder" && t.size() >= 5) {
+        double rc = t[2] == "cutoff" ? std::atof(t[3].c_str()) : 6.0;
+        size_t i = 5 + std::strtoul(t[4].c_str(), nullptr, 10);
+        if (i < t.size() && std::atoi(t[i].c_str()))
+          rc *= 2;
+        cutoff = std::max(cutoff, rc);
+      }
+    }
+  }
+  return required;
+}
+
 static bool supports_command(const std::string& key)
 {
   static const char* const supported[] = {
@@ -15,8 +67,6 @@ static bool supports_command(const std::string& key)
     "potential_mode",
     "kspace",
     "velocity",
-    "velocity_ramp",
-    "correct_velocity",
     "fix",
     "move",
     "run",
@@ -51,7 +101,6 @@ static bool supports_command(const std::string& key)
     "compute_react_count",
     "compute",
     "electron_stop",
-    "add_random_force",
     "add_force",
     "add_indenter",
     "add_mfield",
@@ -64,14 +113,15 @@ static bool supports_command(const std::string& key)
 #endif
 
 static std::string single_gpu_reason(
-  const RunInput& run_input,
-  const Box& box,
-  const Atom& atom,
-  std::unique_ptr<MolecularInput>& molecular)
+  const RunInput& run_input, const Box& box, Atom& atom, std::unique_ptr<MolecularInput>& molecular)
 {
 #ifdef GPUMD_WPE_ENABLED
   return "WPE";
 #else
+  const double required = required_cutoff(run_input);
+  if (required < 0)
+    return "structure analysis with a moving mirror";
+  double cutoff = 0;
   bool ewald = false;
   for (const auto& line : run_input.lines()) {
     const auto& tokens = line.tokens;
@@ -94,16 +144,41 @@ static std::string single_gpu_reason(
       ewald = tokens[1] == "ewald";
     if (key != "potential" || tokens.size() < 2)
       continue;
-    const auto model = read_potential_model(get_compact_nep_filename(tokens[1]), atom);
+    const auto filename = get_compact_nep_filename(tokens[1]);
+    const auto model = read_potential_model(filename, atom);
     using Model = Potential_Model;
-    if (model.layout == Model::Domain || (model.layout == Model::Collective && model.is_nep))
+    if (model.layout == Model::Domain || (model.layout == Model::Collective && model.is_nep)) {
+      if (required > cutoff) {
+        if (model.type == Model::Spin) {
+          const auto file = Spin_Runtime::read_model(filename);
+          cutoff = std::max<double>(
+            cutoff,
+            std::max(
+              {file.rc_radial,
+               file.rc_angular,
+               *std::max_element(file.spin_cutoff.begin(), file.spin_cutoff.end())}));
+        } else if (model.is_nep) {
+          NEP_Model_File file;
+          std::ifstream input(filename);
+          std::string error;
+          if (!file.read(input, error) || !file.validate_md(error))
+            PRINT_INPUT_ERROR(error.c_str());
+          cutoff = std::max<double>(
+            cutoff, *std::max_element(file.rc_radial.begin(), file.rc_radial.end()));
+        } else {
+          cutoff = std::max<double>(
+            cutoff, create_non_nep_potential(model, tokens, box, atom, run_input, 1)->rc);
+        }
+      }
       continue;
+    }
     if (model.type != Model::Molecular)
       return "potential " + model.name;
     if (tokens.size() != 3)
       continue;
     molecular = std::make_unique<MolecularInput>(
       read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), atom));
+    cutoff = std::max<double>(cutoff, molecular->cutoff_);
     if (!molecular->pppm_spacing_)
       for (float charge : molecular->charges_)
         if (charge != 0.0f)
@@ -113,6 +188,8 @@ static std::string single_gpu_reason(
       std::max(1048576.0, 64.0 * atom.number_of_atoms))
       return "sparse molecular grid";
   }
+  if (required > cutoff)
+    return "structure cutoff";
   if (ewald)
     return "kspace ewald";
   if (!box.pbc_x && !box.pbc_y && !box.pbc_z)
@@ -121,8 +198,7 @@ static std::string single_gpu_reason(
 #endif
 }
 
-int Force::select_partitions(
-  int partitions, const RunInput& run_input, const Box& box, const Atom& atom)
+int Force::select_partitions(int partitions, const RunInput& run_input, const Box& box, Atom& atom)
 {
   if (partitions <= 1)
     return partitions;
