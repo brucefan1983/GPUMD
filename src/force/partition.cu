@@ -42,9 +42,7 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
         atom.position_image.data(),
         local_atoms.stream);
   }
-  const bool use_neighbors = potentials_.front()->use_neighbor_list(box);
-  const bool rebuilt =
-    multigpu.update_partitions(box, use_neighbors ? neighbor_cutoff_ : request_.cutoff);
+  const bool rebuilt = multigpu.update_partitions(box, neighbor_cutoff_);
   for (auto local_atoms : make_atom_range(multigpu_)) {
     const int p = local_atoms.index;
     auto& part = multigpu.partition(p);
@@ -68,7 +66,7 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
       auto& copies = domain_potentials_[i];
       if (copies.empty()) {
         potentials_[i]->compute_partitions(
-          {multigpu, box, static_cast<float>(temperature_), i == 0, rebuilt, use_neighbors});
+          {multigpu, box, static_cast<float>(temperature_), i == 0, rebuilt});
         continue;
       }
       for (auto local_atoms : make_atom_range(multigpu_)) {

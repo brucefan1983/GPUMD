@@ -112,6 +112,7 @@ public:
   void configure(int partitions, Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo);
   void initialize(const Box& box, double rc);
   void set_direction(const std::string& direction);
+  static double neighbor_cells(const Box& box, double cutoff);
   bool check_box(const Box& box, bool trial = false);
   size_t atom_generation() const { return atom_generation_; }
   bool initialized() const { return number_of_bins_ > 0; }
@@ -332,14 +333,11 @@ struct Force_Batch {
   float temperature;
   bool publish;
   bool rebuilt = false;
-  bool use_neighbors = true;
 
   Force_Domain domain(int p) const { return devices.partition(p).force_domain(box); }
 
   Candidate_List candidates(int p) const
   {
-    if (!use_neighbors)
-      return {};
     auto& part = devices.partition(p);
     return candidate_list(part.neighbor_manager, part.num_centers);
   }

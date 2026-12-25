@@ -35,7 +35,6 @@ class Molecular : public Potential
 public:
   Molecular(MolecularInput input, Atom& atom, bool distributed = false);
   ~Molecular() override;
-  bool use_neighbor_list(const Box& box) const override;
   void compute_partitions(const Force_Batch& batch) override;
   void compute(const Force_Input& input) override;
 

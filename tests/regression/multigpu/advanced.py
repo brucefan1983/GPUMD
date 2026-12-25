@@ -222,6 +222,9 @@ def cases(repo, p):
     yield simulation('fcp_cutoff', fcp(p, 2, width=15.5), 'fcp', reason='at least 8 cells')
     yield simulation('fcp_missing', fcp(p, 2, missing=True), 'fcp',
                      reason='FCP cluster extends beyond the available ghost atoms')
+    sparse = chain(p, 'x', '')
+    sparse['model.xyz'] = sparse['model.xyz'].replace(' 16 0 0 0 16"', ' 1024 0 0 0 1024"')
+    yield simulation('molecular_sparse', sparse, 'molecular', counts=(2,), fallback='sparse molecular grid.')
     yield simulation('molecular_chain', chain(p, 'x', ''), 'molecular')
     yield simulation('molecular_ewald', chain(p, 'y', 'ewald'), 'molecular', 'y', quick=True,
                      fallback='molecular Ewald.')

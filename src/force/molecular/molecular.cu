@@ -1109,12 +1109,6 @@ void Molecular::compute(const Force_Input& input)
   work.compute_bonded(domain);
 }
 
-bool Molecular::use_neighbor_list(const Box& box) const
-{
-  const double diameter = 2.0 * (rc + NEIGHBOR_SKIN);
-  return box.get_volume() <= std::max(num_atoms_, 64) * diameter * diameter * diameter;
-}
-
 void Molecular::compute_partitions(const Force_Batch& batch)
 {
   auto& devices = batch.devices;
@@ -1164,7 +1158,7 @@ void Molecular::Workspace::compute_pairs(
   const int N = domain.num_local;
   const Box& box = domain.box;
   int bins[3] = {};
-  const int stencil = get_cell_stencil(box, rc, model.num_atoms_, candidates.NN ? nullptr : bins);
+  const int stencil = get_cell_stencil(box, rc, domain.num_local, candidates.NN ? nullptr : bins);
   Box grid = box;
   if (!candidates.NN) {
     grid.thickness_x = bins[0];

@@ -72,7 +72,6 @@ public:
 
   virtual void compute(const Force_Input& input);
   virtual void compute_partitions(const Force_Batch& batch);
-  virtual bool use_neighbor_list(const Box&) const { return true; }
   virtual double domain_cutoff() const { return name_ ? rc : 0.0; }
   virtual double partition_cutoff() const
   {

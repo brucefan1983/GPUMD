@@ -384,6 +384,7 @@ class ToolTests(unittest.TestCase):
                 ('potential nep_ilp.', ('ilp_nep',)),
                 ('potential tersoff_ilp.', ('ilp_tersoff',)),
                 ('potential sw_ilp.', ('ilp_sw',)),
+                ('sparse molecular grid.', ('molecular_sparse',)),
                 ('plumed.', ('plumed_classical', 'plumed_snapshot'))):
             for name in names:
                 case = catalogue[name]

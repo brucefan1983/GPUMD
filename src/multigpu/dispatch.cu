@@ -102,6 +102,10 @@ static std::string single_gpu_reason(
           for (float charge : molecular->charges_)
             if (charge != 0.0f)
               return "molecular Ewald";
+        if (
+          MultiGPU::neighbor_cells(box, molecular->cutoff_) >
+          std::max(1048576.0, 64.0 * atom.number_of_atoms))
+          return "sparse molecular grid";
       }
     }
   }
