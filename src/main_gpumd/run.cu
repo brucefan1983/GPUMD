@@ -240,7 +240,6 @@ void Run::perform_a_run(const int number_of_steps)
   }
   force_.request_neighbors(integrate_.neighbor_cutoff());
   integrate_.prepare_thermo();
-  measure_.bind_samples();
   integrate_.initialize(time_step_, atom_, box_, group_);
   measure_.pre_run(
     number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);

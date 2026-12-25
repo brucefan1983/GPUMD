@@ -32,7 +32,6 @@ class RunInput;
 class Measure
 {
 public:
-  void bind_samples();
   struct Step {
     bool atoms = false;
     bool thermo = false;

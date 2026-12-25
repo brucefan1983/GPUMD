@@ -449,19 +449,12 @@ Measure::Step Measure::plan(int step)
     if (!action->samples(step))
       continue;
     samples_.push_back(action.get());
-    if (action->structure_cutoff() > sample_.structure_cutoff)
-      sample_.structure_cutoff = action->structure_cutoff();
+    sample_.structure_cutoff = std::max(sample_.structure_cutoff, action->structure_cutoff());
     result.atoms |= action->reads_atoms();
     result.thermo |= action->reads_thermo();
     result.unwrapped |= action->needs_unwrapped_position(step);
   }
   return result;
-}
-
-void Measure::bind_samples()
-{
-  for (auto& action : actions_)
-    action->bind(sample_);
 }
 
 void Measure::pre_run(
@@ -477,6 +470,7 @@ void Measure::pre_run(
   check_compatibility(adaptive_time_step, integrate, group, force);
   samples_.reserve(actions_.size());
   for (auto& action : actions_) {
+    action->bind(sample_);
     action->pre_run(number_of_steps, time_step, integrate, group, atom, box, force);
     const auto phase = action->update_phase();
     if (phase == Action::Update::Position)
@@ -527,6 +521,8 @@ void Measure::end_of_step(
   GPU_Vector<double>& thermo,
   Force& force)
 {
+  if (samples_.empty())
+    return;
   sample_.begin();
   const auto type = integrate.get_type();
   if (
