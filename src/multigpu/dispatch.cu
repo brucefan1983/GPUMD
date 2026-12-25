@@ -1,3 +1,4 @@
+#include "force/molecular/input.cuh"
 #include "force/single_potential.cuh"
 #include "integrate/integrate.cuh"
 #include "multigpu.cuh"
@@ -15,7 +16,6 @@ static bool supports_distributed_command(const std::vector<std::string>& tokens)
   static const char* const supported[] = {
     "potential",
     "potential_mode",
-    "dftd3",
     "kspace",
     "velocity",
     "velocity_ramp",
@@ -29,7 +29,6 @@ static bool supports_distributed_command(const std::vector<std::string>& tokens)
     "change_box",
     "dump_thermo",
     "dump_netcdf",
-    "plumed",
     "enhanced_sampling",
     "dump_restart",
     "dump_xyz",
@@ -77,6 +76,7 @@ static std::string single_gpu_reason(const RunInput& run_input, const Box& box, 
 #ifdef GPUMD_WPE_ENABLED
   return "WPE";
 #else
+  bool ewald = false;
   for (const auto& line : run_input.lines()) {
     const auto& tokens = line.tokens;
     if (tokens.empty() || tokens[0] == "replicate")
@@ -87,12 +87,23 @@ static std::string single_gpu_reason(const RunInput& run_input, const Box& box, 
         return key + " " + tokens[1];
       return key;
     }
+    if (key == "kspace" && tokens.size() >= 2)
+      ewald = tokens[1] == "ewald";
     if (key == "potential" && tokens.size() >= 2) {
       const auto model = read_potential_model(get_compact_nep_filename(tokens[1]), atom);
       if (!model.supports_partitions())
         return "potential " + model.name;
+      if (model.type == Potential_Model::Molecular && tokens.size() == 3) {
+        const auto input = read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), atom);
+        if (!input.pppm_spacing_)
+          for (float charge : input.charges_)
+            if (charge != 0.0f)
+              return "molecular Ewald";
+      }
     }
   }
+  if (ewald)
+    return "kspace ewald";
   if (!box.pbc_x && !box.pbc_y && !box.pbc_z)
     return "no periodic direction";
   return {};

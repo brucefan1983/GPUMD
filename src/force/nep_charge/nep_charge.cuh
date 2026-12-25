@@ -116,7 +116,6 @@ public:
     const NEP_Charge_Model& model, int n, const RunInput& input, gpuStream_t stream, bool verbose);
   void reset_state() override { neighbor_manager_.invalidate(); }
   virtual ~NEP_Charge(void);
-  double partition_cutoff() const override;
   void compute_partitions(const Force_Batch& batch) override;
   void compute(const Force_Input& input) override;
 

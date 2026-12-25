@@ -42,7 +42,6 @@ const double ENERGY_UNIT_CONVERSION = N_A * E_C / 1000; // from eV to kJ/mol
 
 static __global__ void gpu_add_plumed_virial(
   const int N,
-  const int total,
   const double vxx,
   const double vyy,
   const double vzz,
@@ -64,7 +63,7 @@ static __global__ void gpu_add_plumed_virial(
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < N) {
-    const double inv_N = 1.0 / total;
+    const double inv_N = 1.0 / N;
     g_sxx[i] += vxx * inv_N;
     g_syy[i] += vyy * inv_N;
     g_szz[i] += vzz * inv_N;
@@ -208,13 +207,8 @@ void PLUMED::init(const double ts, const double T)
 
 void PLUMED::calculate(int plumed_step, Box& box, Atom& atom)
 {
-  if (multigpu_) {
-    multigpu_->gather(&Atom::force_per_atom, cpu_f_vector_);
-    multigpu_->gather(&Atom::position_per_atom, cpu_q_vector_);
-  } else {
-    atom.force_per_atom.copy_to_host(cpu_f_vector_.data());
-    atom.position_per_atom.copy_to_host(cpu_q_vector_.data());
-  }
+  atom.force_per_atom.copy_to_host(cpu_f_vector_.data());
+  atom.position_per_atom.copy_to_host(cpu_q_vector_.data());
 
   cpu_b_vector_[0] = box.cpu_h[0];
   cpu_b_vector_[1] = box.cpu_h[3];
@@ -244,44 +238,33 @@ void PLUMED::calculate(int plumed_step, Box& box, Atom& atom)
   plumed_cmd(plumed_main_, "performCalc", NULL);
   plumed_cmd(plumed_main_, "getBias", &bias_energy_);
 
-  if (multigpu_) {
-    multigpu_->scatter(&Atom::force_per_atom, cpu_f_vector_);
-  } else {
-    atom.force_per_atom.copy_from_host(cpu_f_vector_.data());
-  }
+  atom.force_per_atom.copy_from_host(cpu_f_vector_.data());
 
   // PLUMED and GPUMD use opposite virial sign conventions. Distribute the
   // global PLUMED bias virial uniformly over atoms so that the total virial
   // seen by the GPUMD pressure/barostat is correct without dividing by the
   // pre-existing physical virial.
-  for (auto domain : make_atom_range(multigpu_, atom)) {
-    auto& local = domain.atom;
-    const int n = local.number_of_atoms;
-    if (!n)
-      continue;
-    gpu_add_plumed_virial<<<(n - 1) / 128 + 1, 128>>>(
-      n,
-      n_atom_,
-      -cpu_v_vector_[0],
-      -cpu_v_vector_[4],
-      -cpu_v_vector_[8],
-      -cpu_v_vector_[1],
-      -cpu_v_vector_[2],
-      -cpu_v_vector_[5],
-      -cpu_v_vector_[3],
-      -cpu_v_vector_[6],
-      -cpu_v_vector_[7],
-      local.virial_per_atom.data() + n * 0,
-      local.virial_per_atom.data() + n * 1,
-      local.virial_per_atom.data() + n * 2,
-      local.virial_per_atom.data() + n * 3,
-      local.virial_per_atom.data() + n * 4,
-      local.virial_per_atom.data() + n * 5,
-      local.virial_per_atom.data() + n * 6,
-      local.virial_per_atom.data() + n * 7,
-      local.virial_per_atom.data() + n * 8);
-    GPU_CHECK_KERNEL
-  }
+  gpu_add_plumed_virial<<<(n_atom_ - 1) / 128 + 1, 128>>>(
+    n_atom_,
+    -cpu_v_vector_[0],
+    -cpu_v_vector_[4],
+    -cpu_v_vector_[8],
+    -cpu_v_vector_[1],
+    -cpu_v_vector_[2],
+    -cpu_v_vector_[5],
+    -cpu_v_vector_[3],
+    -cpu_v_vector_[6],
+    -cpu_v_vector_[7],
+    atom.virial_per_atom.data() + n_atom_ * 0,
+    atom.virial_per_atom.data() + n_atom_ * 1,
+    atom.virial_per_atom.data() + n_atom_ * 2,
+    atom.virial_per_atom.data() + n_atom_ * 3,
+    atom.virial_per_atom.data() + n_atom_ * 4,
+    atom.virial_per_atom.data() + n_atom_ * 5,
+    atom.virial_per_atom.data() + n_atom_ * 6,
+    atom.virial_per_atom.data() + n_atom_ * 7,
+    atom.virial_per_atom.data() + n_atom_ * 8);
+  GPU_CHECK_KERNEL
 }
 
 void PLUMED::setup_force(

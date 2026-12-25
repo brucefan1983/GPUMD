@@ -163,6 +163,8 @@ def cases(repo, p):
     def case(name, model='qnep3_vdw', method='pppm', axis='x', xyz=None, counts=(3,), actions=(),
              outputs=(), extra=None, prefix=(), ensemble='nve', steps=2, dt='.05', per_atom=True,
              quick=False, crossing=False, resize=False, spec=None, feature='', repeat=False, fallback=''):
+        if method == 'ewald' and not fallback:
+            fallback = 'kspace ewald.'
         fields = PROPERTIES if per_atom else PROPERTIES.replace(' virial', '')
         if model.startswith('qnep'):
             fields += ' charge bec'
@@ -201,15 +203,15 @@ def cases(repo, p):
     yield case('pppm_vdw_deform', 'nep_vdw', 'pppm 1', counts=(2, 3), steps=3,
                actions=('deform yy 1',), per_atom=False)
     yield case('pppm_npt', ensemble='npt_ber 300 310 100 0 100 1000', steps=4, per_atom=False)
-    yield case('qnep_d3', 'qnep3', prefix=('dftd3 pbe 6.4 3.7',))
+    yield case('qnep_d3', 'qnep3', prefix=('dftd3 pbe 6.4 3.7',), fallback='dftd3.')
     yield case('qnep_efield', dt='1e-12', steps=1, counts=(2, 3),
                actions=('add_efield 0 0 .2 .1 -.3 charge', 'add_efield 0 1 .1 -.2 .3 bec'),
                spec=dict(control='pppm_periodic', compare_control=check_efield))
     yield case('qnep_dpdt', actions=('compute_dpdt 1',), outputs=('dpdt.out',),
                steps=4, counts=(2, 3, 8), quick=True, repeat=True)
-    yield case('qnep_group_charge_bec', method='ewald', counts=(2, 3, 8), crossing=True,
+    yield case('qnep_group_charge_bec', method='pppm', counts=(2, 3, 8), crossing=True,
                actions=(f'dump_xyz 1 group1.xyz group 0 1 {PROPERTIES} charge bec',),
-               outputs=('group1.xyz',), spec=dict(control='qnep3_vdw_ewald'))
+               outputs=('group1.xyz',), spec=dict(control='qnep3_vdw_pppm'))
     yield case('qnep_netcdf', actions=(f'dump_netcdf 1 traj.nc {PROPERTIES} charge bec',),
                outputs=('traj.nc',), feature='netcdf')
     for model in models:
@@ -228,21 +230,21 @@ def cases(repo, p):
                      f'dump_xyz 1 before_group.xyz group 0 1 {PROPERTIES} charge bec')
     frames_after = (f'dump_xyz 1 group1.xyz group 0 1 {PROPERTIES} charge bec',)
     npt = 'npt_ber 300 310 100 30 100 100'
-    yield case('qnep_npt_control', method='ewald', ensemble=npt, steps=1, counts=(2, 3))
-    yield case('qnep_npt_observer_first', method='ewald', ensemble=npt, steps=1, counts=(2, 3),
+    yield case('qnep_npt_control', method='pppm', ensemble=npt, steps=1, counts=(2, 3))
+    yield case('qnep_npt_observer_first', method='pppm', ensemble=npt, steps=1, counts=(2, 3),
                extra=extra, actions=actions, outputs=outputs, fallback='active.', spec=dict(control='qnep_npt_control'))
-    yield case('qnep_observer_npt', method='ewald', ensemble=npt,
+    yield case('qnep_observer_npt', method='pppm', ensemble=npt,
                steps=1, counts=(2, 3), extra=extra, actions=frames_before + actions + frames_after,
                fallback='active.',
                outputs=outputs + ('before.xyz', 'before_group.xyz', 'group1.xyz'))
     short = extra['aux.txt'].replace('cutoff 6 4 128 128', 'cutoff 5.5 4 128 128', 1)
     wide = models['qnep3_vdw'].read_text().replace('cutoff 6 4 128 128', 'cutoff 6.5 4 128 128', 1)
     exact('cutoff 5.5 ' in short and 'cutoff 6.5 ' in wide, 'Unexpected auxiliary qNEP cutoffs')
-    yield case('qnep_auxiliary_cutoffs', method='ewald', counts=(2, 3), crossing=True,
+    yield case('qnep_auxiliary_cutoffs', method='pppm', counts=(2, 3), crossing=True,
                extra={'short.txt': short, 'wide.txt': wide},
                actions=('active 1 1 1 1 0 short.txt wide.txt', 'dump_observer 1 1 1 1 short.txt wide.txt'),
                outputs=outputs + ('observer2.out', 'observer2.xyz'), fallback='active.',
-               spec=dict(control='qnep3_vdw_ewald'))
+               spec=dict(control='qnep3_vdw_pppm'))
     commands = ['potential nep.txt', 'time_step .01', 'ensemble ti_nep temp 300 nep2 aux.txt tswitch 3 tequil 2',
                 f'dump_xyz 10 state.xyz {PROPERTIES}', 'run 10']
     files = {'nep.txt': auxiliary_model('nep', 5.5, 671, 'H O'), 'aux.txt': models['qnep3'],

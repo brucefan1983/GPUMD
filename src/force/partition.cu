@@ -22,15 +22,9 @@ NEP::NEP(const NEP_Model_File& file, const MultiGPU& devices, const RunInput& ru
     auto& local = partitions_[p];
     if (device != devices.device_id(0))
       local.model = std::make_unique<NEP_Model>(file, false);
-    if (has_dftd3_) {
-      local.dftd3 = std::make_unique<DFTD3>();
-      local.dftd3->initialize_partition(dftd3_);
-    }
     CHECK(gpuStreamSynchronize(nullptr));
   }
 }
-
-double NEP::partition_cutoff() const { return has_dftd3_ ? dftd3_.partition_cutoff(rc) : rc; }
 
 void NEP::compute_partitions(const Force_Batch& batch)
 {
@@ -42,10 +36,6 @@ void NEP::compute_partitions(const Force_Batch& batch)
     const auto& model = local.model ? *local.model : model_;
     const auto domain = batch.domain(p);
     model.compute_large_box(domain, batch.candidates(p), local.workspace, batch.temperature);
-    if (has_dftd3_) {
-      auto& d3 = p ? *local.dftd3 : dftd3_;
-      d3.compute_large_box(domain);
-    }
   }
 }
 

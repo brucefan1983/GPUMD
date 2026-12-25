@@ -27,7 +27,6 @@ class NEP : public Potential
 public:
   NEP(const char* file_potential, const int num_atoms, const RunInput& run_input);
   NEP(const NEP_Model_File& file, const MultiGPU& devices, const RunInput& run_input);
-  double partition_cutoff() const override;
   void compute_partitions(const Force_Batch& batch) override;
   NEP(const NEP_Model& model, int num_atoms, const RunInput* input = nullptr);
   virtual ~NEP(void);
@@ -56,7 +55,6 @@ private:
   struct Partition {
     std::unique_ptr<NEP_Model> model;
     NEP_Workspace workspace;
-    std::unique_ptr<DFTD3> dftd3;
   };
   std::vector<Partition> partitions_;
 

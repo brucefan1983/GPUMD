@@ -349,10 +349,10 @@ def cases(repo, p):
     plumed = [f'd: DISTANCE ATOMS={a + 1},{b + 1}', 'b: RESTRAINT ARG=d AT=0.25 KAPPA=60',
               'PRINT ARG=d,b.bias STRIDE=1 FILE=colvar.out']
     yield case('plumed_classical', ['plumed bias.dat 1 0'], ['colvar.out'], model=moving,
-               ensemble=NVT, extra={'bias.dat': '\n'.join(plumed) + '\n'}, feature='plumed')
+               ensemble=NVT, extra={'bias.dat': '\n'.join(plumed) + '\n'}, feature='plumed', kind='fallback', reason='plumed.')
     yield case('plumed_snapshot', [f'dump_xyz 2 before.xyz {PROPERTIES}', 'plumed bias.dat 2 0'],
                ['before.xyz', 'colvar.out'], model=moving, steps=2, verify=check_bias_update,
-               extra={'bias.dat': '\n'.join(plumed) + '\n'}, feature='plumed')
+               extra={'bias.dat': '\n'.join(plumed) + '\n'}, feature='plumed', kind='fallback', reason='plumed.')
     react = ['dump_cg 2 0', 'compute_react_count 1 rc radius Si:2.2 valence Si:4 perception mutual']
     outputs = ['train.xyz', 'rc.species.out', 'rc.bond.out', 'rc.coord.out']
     yield case('cg_react_count', react, outputs, model=silicon(nx=44), ensemble=NVT, verify=check_cg,

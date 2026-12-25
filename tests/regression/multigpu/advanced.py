@@ -204,6 +204,8 @@ def simulation(name, files, kind, axis='x', counts=(2, 3), quick=False, reason='
         return Case(name, 'advanced', files, ('thermo.out',) if kind == 'fcp' else (), (2,), axis, kind='fallback' if kind == 'fcp' else 'reject',
                     reason='potential fcp.' if kind == 'fcp' else reason)
     fallback = {'fcp': 'potential fcp.', 'fixed': 'potential reaxff.', 'qeq': 'potential reaxff.'}.get(kind, '')
+    if name == 'molecular_ewald':
+        fallback = 'molecular Ewald.'
     fields = PROPERTIES if kind == 'fcp' else PROPERTIES + ' charge'
     for steps in (3, 4):
         commands += ['ensemble nve', 'dump_thermo 1', f'dump_xyz 1 state.xyz {fields}',
@@ -226,7 +228,7 @@ def cases(repo, p):
     yield simulation('molecular_ewald', chain(p, 'y', 'ewald'), 'molecular', 'y', quick=True)
     yield simulation('molecular_pppm', chain(p, 'x', 'pppm'), 'molecular', counts=ALL, quick=True)
     yield simulation('molecular_empty', chain(p, 'z', 'pppm', empty=True), 'molecular', 'z', (3, 8))
-    yield simulation('molecular_missing', chain(p, 'x', 'ewald', missing=True), 'molecular',
+    yield simulation('molecular_missing', chain(p, 'x', 'pppm', missing=True), 'molecular',
                      reason='A molecular topology atom is outside the partition ghost region')
     yield simulation('reaxff_qeq', peroxide(p, 'x', 'double', True, 0), 'qeq', counts=ALL, quick=True)
     yield simulation('reaxff_table', peroxide(p, 'z', 'single', True, 4096), 'qeq', 'z', (2, 3, 8))

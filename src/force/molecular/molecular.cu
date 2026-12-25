@@ -1148,12 +1148,8 @@ void Molecular::compute_partitions(const Force_Batch& batch)
   }
   if (!input_->charges_.empty()) {
     devices.synchronize();
-    if (distributed_pppm_) {
-      distributed_pppm_->compute(
-        devices, box, atoms, alpha_, true, input_->pppm_spacing_, true, false);
-    } else {
-      ewald_.compute(devices, box, atoms);
-    }
+    distributed_pppm_->compute(
+      devices, box, atoms, alpha_, true, input_->pppm_spacing_, true, false);
   }
 }
 

@@ -1363,18 +1363,3 @@ void DFTD3::initialize(
 
   elements_checked_ = false;
 }
-
-double DFTD3::partition_cutoff(double rc) const
-{
-  const double radial = rc_radial;
-  return std::max(rc, std::max(radial, 0.5 * radial + rc_angular));
-}
-
-void DFTD3::initialize_partition(const DFTD3& source)
-{
-  dftd3_para = source.dftd3_para;
-  rc_radial = source.rc_radial;
-  rc_angular = source.rc_angular;
-  c6_ref_.resize(source.c6_ref_.size());
-  c6_ref_.copy_from_host(c6_ref_cpu);
-}

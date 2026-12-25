@@ -1264,5 +1264,5 @@ void NEP_Charge_VDW::compute_partitions(const Force_Batch& batch)
 {
   if (!partitions_)
     partitions_ = std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>();
-  partitions_->compute(model_, workspace_, batch, &workspace_.dispersion, nullptr);
+  partitions_->compute(model_, workspace_, batch, true);
 }

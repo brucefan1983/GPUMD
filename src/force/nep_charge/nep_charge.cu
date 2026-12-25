@@ -1473,14 +1473,9 @@ GPU_Vector<float>& NEP_Charge::get_charge_reference() { return workspace_.data.c
 
 GPU_Vector<float>& NEP_Charge::get_bec_reference() { return workspace_.data.bec; }
 
-double NEP_Charge::partition_cutoff() const
-{
-  return has_dftd3_ ? dftd3_.partition_cutoff(rc) : rc;
-}
-
 void NEP_Charge::compute_partitions(const Force_Batch& batch)
 {
   if (!partitions_)
     partitions_ = std::make_unique<Charge_Partitions<NEP_Charge_Model>>();
-  partitions_->compute(model_, workspace_, batch, nullptr, has_dftd3_ ? &dftd3_ : nullptr);
+  partitions_->compute(model_, workspace_, batch, false);
 }

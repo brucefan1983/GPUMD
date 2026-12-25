@@ -76,7 +76,7 @@ def cases(repo, p):
                    ('thermo.out', 'mcmd.out', 'restart.xyz'), unep, verify=verify_mc)
     yield fallback('pimd', 'ensemble pimd.', si,
                    setup + ['ensemble pimd 4 300 320 20', 'dump_thermo 1', 'run 2'], ('thermo.out',))
-    yield fallback('static_d3', 'compute_cohesive.', si,
+    yield fallback('static_d3', 'dftd3.', si,
                    setup[:2] + ['dftd3 pbe 5 4 bj', 'time_step 1e-12'] + md + [static],
                    ('thermo.out', 'cohesive.out'))
     gcmc = 'mc gcmc 1 1 300 300 .5 1 1 Si -4 28.085 0 seed 721 overlap_cutoff 1 Si 2'

@@ -17,9 +17,6 @@
 #include "force/force_domain.cuh"
 #include <memory>
 
-class MultiGPU;
-struct Reciprocal_Atoms;
-
 class Ewald
 {
 public:
@@ -27,7 +24,6 @@ public:
   explicit Ewald(Channel channel = Channel::Charge);
   ~Ewald();
   void initialize(const float alpha_input);
-  void compute(MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms);
   void find_force(
     const Force_Domain& domain, const GPU_Vector<float>& source, GPU_Vector<float>& derivative);
 
@@ -38,8 +34,6 @@ private:
   float alpha_ = 0.5f;        // 1 / (2 Angstrom)
   float alpha_factor_ = 1.0f; // 1 / (4 * alpha * alpha)
   struct Workspace;
-  std::unique_ptr<Workspace[]> work_;
-  int partitions_ = 0;
-  void find_k_and_G(const double* box, MultiGPU* devices, gpuStream_t stream);
-  void reduce_structure_factor(MultiGPU& devices);
+  std::unique_ptr<Workspace> work_;
+  void find_k_and_G(const double* box, gpuStream_t stream);
 };

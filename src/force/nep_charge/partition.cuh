@@ -16,9 +16,7 @@
 #pragma once
 
 #include "data.cuh"
-#include "force/dftd3/dftd3.cuh"
 #include "force/long_range/distributed_pppm.cuh"
-#include "force/long_range/ewald.cuh"
 #include "force/nep/nep_neighbor.cuh"
 #include "model/local_atoms.cuh"
 #include <algorithm>
@@ -57,8 +55,7 @@ public:
     const Model& model,
     typename Model::Workspace& workspace,
     const Force_Batch& batch,
-    Ewald* dispersion,
-    DFTD3* d3)
+    bool dispersion)
   {
     auto& devices = batch.devices;
     auto& box = batch.box;
@@ -68,7 +65,7 @@ public:
       workspace.slab.prepare(devices, box);
 
     if (partitions_.empty())
-      initialize(model, devices, d3);
+      initialize(model, devices);
 
     const int count = devices.number_of_partitions();
     Reciprocal_Atoms atoms[MultiGPU::max_partitions] = {};
@@ -96,7 +93,7 @@ public:
           model.paramb_,
           model.annmb_.dim,
           has_charge,
-          dispersion != nullptr,
+          dispersion,
           false);
       find_nep_neighbors_large_box(
         model.paramb_, local, batch.candidates(p), data, work.error.data());
@@ -116,22 +113,15 @@ public:
     if (has_charge)
       remove_mean(devices, &NEP_Charge_Data::charge);
 
-    if (model.options_.use_pppm) {
-      pppm_.compute(
-        devices,
-        box,
-        atoms,
-        model.charge_para_.alpha,
-        model.options_.need_peratom_virial,
-        model.options_.spacing,
-        has_charge,
-        dispersion != nullptr);
-    } else {
-      if (has_charge)
-        workspace.ewald.compute(devices, box, atoms);
-      if (dispersion)
-        dispersion->compute(devices, box, atoms);
-    }
+    pppm_.compute(
+      devices,
+      box,
+      atoms,
+      model.charge_para_.alpha,
+      model.options_.need_peratom_virial,
+      model.options_.spacing,
+      has_charge,
+      dispersion);
 
     for (int p = 0; p < count; ++p) {
       if (devices.local_atom(p).number_of_atoms && errors_[p].kind) {
@@ -173,10 +163,6 @@ public:
       auto& work = partitions_[p];
       const auto local = batch.domain(p);
       model.compute_forces(local, work.ann, work.data);
-      if (d3) {
-        auto& correction = work.d3 ? *work.d3 : *d3;
-        correction.compute_large_box(local);
-      }
     }
   }
 
@@ -187,14 +173,13 @@ private:
     GPU_Vector<NEP_Neighbor_Error> error;
     GPU_Vector<float> parameters;
     GPU_Vector<double> energy_reference;
-    std::unique_ptr<DFTD3> d3;
   };
   Distributed_PPPM pppm_;
   std::vector<Partition> partitions_;
   GPU_Pinned_Vector<NEP_Neighbor_Error> errors_;
   GPU_Vector<double> sums_[MultiGPU::max_partitions];
 
-  void initialize(const Model& model, MultiGPU& devices, DFTD3* d3)
+  void initialize(const Model& model, MultiGPU& devices)
   {
     const int count = devices.number_of_partitions();
     partitions_.resize(count);
@@ -231,10 +216,6 @@ private:
       work.error.resize(1, {});
       if (model.has_charge())
         sums_[p].resize(1);
-      if (d3 && (p != 0 || device != source)) {
-        work.d3 = std::make_unique<DFTD3>();
-        work.d3->initialize_partition(*d3);
-      }
       CHECK(gpuStreamSynchronize(nullptr));
     }
   }

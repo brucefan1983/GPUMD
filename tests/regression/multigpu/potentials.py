@@ -174,11 +174,12 @@ def dispersion(potential, p):
         yield trajectory(control, files, ['potential nep.txt'] + protocol, partitions=counts, axis=axis)
         commands = ['potential nep.txt', f'dftd3 pbe {cutoffs} {mode}'] + protocol
         yield trajectory('d3_' + mode, files, commands, partitions=counts, axis=axis,
+                         kind='fallback', reason='dftd3.',
                          spec={'control': control, 'compare_control': check_dispersion})
     files = {'model.xyz': silicon(nx=6 * p, length=30 * p), 'nep.txt': potential,
              'run.in': 'potential nep.txt\ndftd3 pbe 6.4 3.7 bj\nensemble nve\nrun 1\n'}
-    yield Case('d3_box_limit', 'potentials', files, outputs=(), partitions=(2,),
-               kind='reject', reason='at least 8 cells')
+    yield trajectory('d3_box_limit', files, files['run.in'].splitlines(), partitions=(2,),
+                     kind='fallback', reason='dftd3.')
 
 
 def auxiliary_model(kind, radius, seed, species='Si'):
