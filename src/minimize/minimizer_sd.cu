@@ -153,7 +153,8 @@ void Minimizer_SD::compute(
       auto& position = multi_ ? local_atoms.atom.position_per_atom : position_per_atom;
       position.copy_from_device_async(saved_position.data(local_atoms.index), local_atoms.stream);
     }
-    evaluate(force, box, atom, position_per_atom, group);
+    auto& work_position = multi_ ? position_per_atom : saved_position.fields().front();
+    evaluate(force, box, atom, work_position, group);
   }
   printf("Energy minimization finished.\n");
 }
