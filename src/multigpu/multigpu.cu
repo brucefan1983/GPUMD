@@ -1077,12 +1077,11 @@ void MultiGPU::wait_for_ghost_reads()
   }
 }
 
-bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool all_local_rows)
+bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids)
 {
   const bool use_neighbors = cutoff > 0.0;
   const int count = number_of_partitions_;
-  const bool rebuild =
-    need_ids != ids_at_build_ || all_local_rows != all_rows_at_build_ || needs_rebuild(box, cutoff);
+  const bool rebuild = need_ids != ids_at_build_ || needs_rebuild(box, cutoff);
   const GhostLayout layout{atom_->has_spin ? 6u : 3u, rebuild ? (need_ids ? 2u : 1u) : 0u};
   if (rebuild) {
     migrate(box);
@@ -1091,7 +1090,6 @@ bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool al
     partitions_valid_ = true;
     cutoff_at_build_ = cutoff;
     ids_at_build_ = need_ids;
-    all_rows_at_build_ = all_local_rows;
     box_at_build_ = box;
     if (!changed_.size())
       changed_.resize(count);
@@ -1206,11 +1204,11 @@ bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool al
     }
   }
   if (rebuild && use_neighbors)
-    build_neighbors(box, cutoff, all_local_rows);
+    build_neighbors(box, cutoff);
   return rebuild;
 }
 
-void MultiGPU::build_neighbors(Box& box, double cutoff, bool all_local_rows)
+void MultiGPU::build_neighbors(Box& box, double cutoff)
 {
   NeighborBuild pending[max_partitions];
   for (int p = 0; p < number_of_partitions_; ++p) {
@@ -1218,7 +1216,7 @@ void MultiGPU::build_neighbors(Box& box, double cutoff, bool all_local_rows)
     if (!part.num_local)
       continue;
     gpu_detail::Device_Guard guard(part.device_id);
-    const int rows = all_local_rows ? part.num_local : part.num_centers;
+    const int rows = part.num_centers;
     pending[p].status = neighbor_status_.data() + p;
     part.neighbor_manager.build(
       part.num_local, rows, cutoff, box, part.local_position, part.stream.get(), &pending[p]);

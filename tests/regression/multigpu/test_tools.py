@@ -380,6 +380,10 @@ class ToolTests(unittest.TestCase):
                 ('compute_hnema.', ('hnema', 'hnema_range')),
                 ('enhanced_sampling.', ('enhanced_sampling',)),
                 ('ensemble ti_liquid.', ('ti_liquid', 'ti_liquid_outer', 'ti_liquid_local', 'ti_liquid_wide')),
+                ('potential meam.', ('meam',)),
+                ('potential nep_ilp.', ('ilp_nep',)),
+                ('potential tersoff_ilp.', ('ilp_tersoff',)),
+                ('potential sw_ilp.', ('ilp_sw',)),
                 ('plumed.', ('plumed_classical', 'plumed_snapshot'))):
             for name in names:
                 case = catalogue[name]

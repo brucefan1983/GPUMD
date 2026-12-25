@@ -19,58 +19,6 @@ def trajectory(name, files, commands, outputs=(), group='potentials', **options)
     return Case(name, group, inputs, ('state.xyz', 'restart.xyz', 'thermo.out') + outputs, **options)
 
 
-def ilp_migration():
-    lines = ['36', 'pbc="T T F" Lattice="207 0 0 0 40 0 0 0 20" '
-             'Properties=species:S:1:pos:R:3:vel:R:3:group:I:1']
-    ring = ((0, 0), (.71, 1.23), (2.13, 1.23), (2.84, 0), (2.13, -1.23), (.71, -1.23))
-    for edge in (69, 103.5, 138):
-        for layer, vx in enumerate((.02, -.02)):
-            for dx, dy in ring:
-                x = edge - .001 + dx + .2 * layer
-                lines.append(f'C {x} {20 + dy} {8 + 3.35 * layer} {vx} 0 0 {layer}')
-    return '\n'.join(lines) + '\n'
-
-
-def check_ilp_migration(path, p):
-    for name, counts in (('model.xyz', (13, 25, 35)), ('state.xyz', (12, 24, 36))):
-        frame, = frames(path / name)
-        x = frame['data']['pos'][::3]
-        owned = sum(v < 103.5 for v in x)
-        local = (sum(v < 138 for v in x), sum(v >= 69 for v in x))
-        exact((owned, *local) == counts, f'{path}: unexpected ILP ownership or halo size in {name}')
-
-
-def ilp_cases(name, files, commands):
-    filename = commands[1].split()[1]
-    lines = files[filename].read_text().splitlines()
-    pairs = int(lines[0].split()[1]) ** 2
-    parameters = [line.rsplit(maxsplit=2) for line in lines[-pairs:]]
-    exact(all(float(row[-1]) == 16 for row in parameters), f'{filename}: unexpected ILP cutoff')
-    inputs = {**files, 'run.in': '\n'.join(commands) + '\n'}
-    for key, cutoffs in (('intralayer', '2.0 2.0'), ('normal', '17.0 16.0')):
-        invalid = lines[:-pairs] + [row[0] + ' ' + cutoffs for row in parameters]
-        yield Case(name + '_' + key + '_limit', 'potentials', {**inputs, filename: '\n'.join(invalid) + '\n'},
-                   outputs=(), partitions=(2,), kind='reject',
-                   reason=f'ILP {key} cutoff exceeds the maximum interlayer cutoff')
-    if name != 'ilp_nep':
-        copies = '25 9 1' if name == 'ilp_tersoff' else '23 13 1'
-        short = lines[:-pairs] + [f'{row[0]} {row[1]} 6.5' for row in parameters]
-        yield trajectory(name + '_cutoff', {**files, filename: '\n'.join(short) + '\n'},
-                         ['replicate ' + copies] + commands[1:], partitions=(2,), maximum=2)
-        return
-
-    model = 'C_2024_NEP4.txt'
-    nep = files[model].read_text()
-    for key, capacity in (('radial', '1 71'), ('angular', '358 1')):
-        tiny = nep.replace('cutoff 7 4 358 71', 'cutoff 7 4 ' + capacity, 1)
-        exact(tiny != nep, f'{model}: unexpected NEP cutoff')
-        yield Case('ilp_nep_' + key + '_overflow', 'potentials', {**inputs, model: tiny},
-                   outputs=(), partitions=(2,), kind='reject', reason='NEP ' + key + ' neighbor count')
-    yield trajectory('ilp_nep_migration', {**files, 'model.xyz': ilp_migration()},
-                     [commands[1], 'time_step .02', 'ensemble nve', 'run 4'],
-                     partitions=(2,), maximum=2, verify=check_ilp_migration)
-
-
 def classical(repo):
     package = repo / 'tests/regression'
     fixtures = json.loads((package / 'gpumd/manifest.json').read_text())['fixtures']
@@ -93,11 +41,11 @@ def classical(repo):
             files[item['target']] = roots[origin] / path
         commands = ['replicate ' + copies, 'potential ' + descriptor, 'velocity 75 seed 113',
                     'time_step .02', 'ensemble nve', 'run 2']
-        counts = (2, 3, 4) if name == 'meam' else (2, 3)
-        if name.startswith('ilp_'):
-            counts = (2, 3, 4, 8)
-            yield from ilp_cases(name, files, commands)
-        yield trajectory(name, files, commands, partitions=counts, quick=name == 'eam_alloy')
+        if name == 'meam' or name.startswith('ilp_'):
+            model = files[descriptor.split()[0]].read_text().split()[0]
+            yield trajectory(name, files, commands, partitions=(2,), kind='fallback', reason=f'potential {model}.')
+        else:
+            yield trajectory(name, files, commands, partitions=(2, 3), quick=name == 'eam_alloy')
 
     files = {'model.xyz': silicon('y', nx=44, sparse=True, crossing=True),
              'lj.txt': 'lj 1 Si\n0.1 2.1 4.5\n'}

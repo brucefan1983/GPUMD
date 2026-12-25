@@ -260,7 +260,7 @@ void Force::parse_potential(
     }
     if (!potential)
       PRINT_INPUT_ERROR("Potential creation failed.");
-    if (multigpu_ && model.uses_local_domains()) {
+    if (multigpu_ && model.layout == Potential_Model::Domain) {
       const double cutoff = potential->domain_cutoff();
       const double radius = potential->partition_cutoff();
       if (!(cutoff > 0.0 && radius >= cutoff && std::isfinite(radius)))

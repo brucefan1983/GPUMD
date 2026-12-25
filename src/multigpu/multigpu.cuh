@@ -57,7 +57,6 @@ public:
     GPU_Vector<double> local_spin;
     GPU_Vector<int> local_type;
     GPU_Vector<int> local_id;
-    std::vector<Group> local_group;
     NeighborManager neighbor_manager;
     GPU_Pinned_Vector<unsigned char> readback;
 
@@ -106,8 +105,6 @@ public:
         host_neighbor_error[0].check();
       }
     }
-
-    void update_labels(const std::vector<Group>& global);
   };
 
   ~MultiGPU();
@@ -192,7 +189,7 @@ public:
       CHECK(gpuStreamSynchronize(part.stream.get()));
     }
   }
-  bool update_partitions(Box& box, double cutoff, bool need_ids, bool all_local_rows);
+  bool update_partitions(Box& box, double cutoff, bool need_ids);
   bool can_reuse_positions(const Box& box, double cutoff);
   void exchange_inner(float* const* field);
   const std::vector<Group>& groups() const { return *group_; }
@@ -300,7 +297,6 @@ private:
   double cutoff_at_build_ = 0.0;
   bool partitions_valid_ = false;
   bool ids_at_build_ = false;
-  bool all_rows_at_build_ = false;
   GPU_Pinned_Vector<int> changed_;
   GPU_Pinned_Vector<int> host_counts_;
   GPU_Pinned_Vector<int> neighbor_status_;
@@ -325,7 +321,7 @@ private:
   bool needs_rebuild(const Box& box, double cutoff);
   void migrate(Box& box);
   void classify(const Box& box, bool ghosts);
-  void build_neighbors(Box& box, double cutoff, bool all_local_rows);
+  void build_neighbors(Box& box, double cutoff);
   void update_metadata(const bool* changed);
 
   void partition_atoms(const Box& box, const Atom& atom);

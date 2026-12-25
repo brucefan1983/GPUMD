@@ -10,27 +10,6 @@ void Potential::compute_partitions(const Force_Batch&)
   PRINT_INPUT_ERROR("Missing partitioned potential implementation.");
 }
 
-void MultiGPU::Partition::update_labels(const std::vector<Group>& global)
-{
-  const int owned = atom.number_of_atoms;
-  std::vector<int> ghosts(num_local - owned);
-  if (!ghosts.empty()) {
-    stream.synchronize();
-    local_id.copy_to_host(ghosts.data(), ghosts.size(), owned);
-  }
-  local_group.resize(global.size());
-  for (size_t m = 0; m < global.size(); ++m) {
-    auto& g = local_group[m];
-    g.number = global[m].number;
-    g.cpu_label.reserve(num_local);
-    g.cpu_label = group[m].cpu_label;
-    for (int id : ghosts)
-      g.cpu_label.push_back(global[m].cpu_label[id]);
-    g.label.resize_reuse(num_local);
-    g.label.copy_from_host_async(g.cpu_label.data(), stream.get());
-  }
-}
-
 void Force::initialize_partitions(const Box& box, double requested)
 {
   request_neighbors(requested);
@@ -64,13 +43,8 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
         local_atoms.stream);
   }
   const bool use_neighbors = potentials_.front()->use_neighbor_list(box);
-  const bool layers = layout_ == Potential_Model::Layers;
-  const bool all_rows = layout_ == Potential_Model::AllRows;
   const bool rebuilt = multigpu.update_partitions(
-    box,
-    use_neighbors ? neighbor_cutoff_ : request_.cutoff,
-    layers || layout_ == Potential_Model::Topology,
-    all_rows);
+    box, use_neighbors ? neighbor_cutoff_ : request_.cutoff, layout_ == Potential_Model::Topology);
   for (auto local_atoms : make_atom_range(multigpu_)) {
     const int p = local_atoms.index;
     auto& part = multigpu.partition(p);
@@ -103,19 +77,13 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
         const int p = local_atoms.index;
         auto& part = multigpu.partition(p);
         auto& model = *(p ? copies[p - 1] : potentials_[i]);
-        if (layers && rebuilt)
-          part.update_labels(multigpu.groups());
-        const int rows = all_rows ? part.num_local : part.num_centers;
         part.neighbor_manager.check_cutoff(model.domain_cutoff());
         auto domain = part.force_domain(box);
         domain.pending_error = part.neighbor_error.data();
         model.compute_domain(
           domain,
-          candidate_list(part.neighbor_manager, rows),
-          {part.local_group,
-           static_cast<float>(temperature_),
-           layers ? part.local_id.data() : nullptr,
-           rebuilt});
+          candidate_list(part.neighbor_manager, part.num_centers),
+          {part.group, static_cast<float>(temperature_)});
         if (
           domain.pending_error &&
           (i + 1 == potentials_.size() || domain_potentials_[i + 1].empty()))

@@ -59,13 +59,9 @@ struct Potential_Model {
   bool second_file = false;
   Factory create = nullptr;
 
-  bool uses_local_domains() const
-  {
-    return layout == Domain || layout == Layers || layout == AllRows;
-  }
   bool supports_partitions() const
   {
-    return uses_local_domains() || layout == Topology || (layout == Collective && is_nep);
+    return layout == Domain || layout == Topology || (layout == Collective && is_nep);
   }
   bool is_energy_nep() const { return is_nep && type != Spin && type != Unknown; }
   bool uses_reciprocal_space() const { return type == Charge || type == Vdw; }
