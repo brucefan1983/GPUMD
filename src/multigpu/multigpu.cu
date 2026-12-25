@@ -45,13 +45,17 @@ void MultiGPU::synchronize()
     partitions_[p].check_neighbor_error(p);
 }
 
-void MultiGPU::order_partition_streams()
+void MultiGPU::order_partition_streams(const State_Route* routes)
 {
-  for (int p = 1; p < number_of_partitions_; ++p) {
-    if (device_id(p) != device_id(0)) {
+  if (device_id(0) != device_id(number_of_partitions_ - 1)) {
+    if (!routes) {
       synchronize();
       return;
     }
+    for (int p = 0; p < number_of_partitions_; ++p)
+      if (routes[p].active)
+        partitions_[p].stream.synchronize();
+    return;
   }
   if (!transfer_ready_[0].get()) {
     for (int p = 0; p < number_of_partitions_; ++p)
@@ -231,6 +235,7 @@ void MultiGPU::configure(
   if (distributed()) {
     host_counts_.resize(max_partitions * partitions);
     neighbor_status_.resize(partitions);
+    changed_.resize(partitions);
     partial_sums_.resize(8 * partitions);
     thermo.resize(12, 0.0);
     CHECK(gpuStreamSynchronize(nullptr));
@@ -645,9 +650,6 @@ void MultiGPU::update_metadata(const bool* changed)
 void MultiGPU::migrate(Box& box)
 {
   const int count = number_of_partitions_;
-  if (count == 1) {
-    return;
-  }
   classify(box, false);
   bool changed[max_partitions] = {};
   int received[max_partitions] = {};
@@ -703,11 +705,9 @@ void MultiGPU::migrate(Box& box)
   }
   synchronize();
   update_metadata(changed);
-  bool keep_order = false;
-  for (const auto& layout : layouts_)
-    if (layout->label < 0 && layout.use_count() > 1)
-      keep_order = true;
-  if (keep_order) {
+  for (const auto& layout : layouts_) {
+    if (layout->label >= 0 || layout.use_count() == 1)
+      continue;
     for (int p = 0; p < count; ++p) {
       auto& route = migration_[p];
       route.active = changed[p];
@@ -717,6 +717,7 @@ void MultiGPU::migrate(Box& box)
       std::copy_n(data.starts, count + 1, route.starts);
       std::swap(route.pack, data.order);
     }
+    break;
   }
   ++atom_generation_;
   layouts_.clear();
@@ -954,11 +955,15 @@ static __global__ void check_displacement_and_pack(
     atomicExch(changed, 1);
 }
 
+bool MultiGPU::same_periodicity(const Box& box) const
+{
+  return box.pbc_x == box_at_build_.pbc_x && box.pbc_y == box_at_build_.pbc_y &&
+         box.pbc_z == box_at_build_.pbc_z;
+}
+
 bool MultiGPU::needs_rebuild(const Box& box)
 {
-  if (
-    !partitions_valid_ || box.pbc_x != box_at_build_.pbc_x || box.pbc_y != box_at_build_.pbc_y ||
-    box.pbc_z != box_at_build_.pbc_z)
+  if (!partitions_valid_ || !same_periodicity(box))
     return true;
   const bool deformed = !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h);
   BoxDeformation deformation{};
@@ -1035,12 +1040,7 @@ bool MultiGPU::update_partitions(Box& box)
   const size_t width = atom_->has_spin ? 6 : 3;
   if (rebuild) {
     migrate(box);
-    if (count > 1)
-      classify(box, true);
-    if (!changed_.size())
-      changed_.resize(count);
-  }
-  if (rebuild && count > 1) {
+    classify(box, true);
     for (int p = 0; p < count; ++p) {
       auto& part = partitions_[p];
       auto& data = exchanges_[p];
@@ -1068,10 +1068,9 @@ bool MultiGPU::update_partitions(Box& box)
       GPU_CHECK_KERNEL
     }
     synchronize();
-  }
-
-  if (!rebuild)
+  } else {
     stage_ghosts(width);
+  }
   for (int p = 0; p < count; ++p) {
     auto& part = partitions_[p];
     auto& data = exchanges_[p];
@@ -1119,13 +1118,12 @@ bool MultiGPU::update_partitions(Box& box)
             rebuild ? part.stream : part.communication);
         }
         if (rebuild)
-          transfer_to_current(
+          receive(
             q,
             p,
             src.send_metadata.data() + src.starts[k],
             data.receive_metadata.data() + offset,
-            sizeof(int2) * size,
-            part.stream);
+            sizeof(int2) * size);
         offset += size;
       }
     }
@@ -1201,8 +1199,7 @@ check_local_positions(int n, int stride, const double* position, const double* l
 bool MultiGPU::can_reuse_positions(const Box& box, double cutoff)
 {
   if (
-    !partitions_valid_ || cutoff > rc_ || box.pbc_x != box_at_build_.pbc_x ||
-    box.pbc_y != box_at_build_.pbc_y || box.pbc_z != box_at_build_.pbc_z ||
+    !partitions_valid_ || cutoff > rc_ || !same_periodicity(box) ||
     !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h))
     return false;
   for (int p = 0; p < number_of_partitions_; ++p) {

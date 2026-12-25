@@ -36,6 +36,13 @@ class RunInput;
 class MultiGPU
 {
 public:
+  static constexpr int max_partitions = 8;
+  struct State_Route {
+    bool active = false;
+    int starts[max_partitions + 1] = {};
+    GPU_Vector<int> pack, unpack;
+  };
+
   struct Partition {
     int device_id = -1;
     GPU_Stream stream;
@@ -154,6 +161,7 @@ public:
   void scatter(
     GPU_Vector<T> Atom::* field, const std::vector<T>& values, GPU_Vector<T>* target = nullptr)
   {
+    validate_order();
     if (!target)
       synchronize();
     const size_t total = number_of_atoms();
@@ -165,16 +173,12 @@ public:
       if (!n)
         continue;
       auto& data = target ? target[p] : part.atom.*field;
-      if (
-        !width || values.size() != width * total || data.size() != width * n ||
-        part.cpu_global_id.size() != n)
+      if (!width || values.size() != width * total || data.size() != width * n)
         PRINT_INPUT_ERROR("Invalid distributed atom field.");
       gpu_detail::Device_Guard guard(part.device_id);
       local.resize(data.size());
       for (size_t i = 0; i < n; ++i) {
         const size_t id = part.cpu_global_id[i];
-        if (id >= total)
-          PRINT_INPUT_ERROR("Invalid global atom index.");
         for (size_t d = 0; d < width; ++d)
           local[i + d * n] = values[id + d * total];
       }
@@ -187,19 +191,13 @@ public:
   void exchange_inner(float* const* field);
   const std::vector<Group>& groups() const { return *group_; }
   void wait_for_ghost_reads();
-  void order_partition_streams();
+  void order_partition_streams(const State_Route* routes = nullptr);
   void synchronize();
 
   int number_of_partitions() const { return number_of_partitions_; }
   int partition_direction() const { return partition_direction_; }
   Partition& partition(int p) { return partitions_[p]; }
 
-  static constexpr int max_partitions = 8;
-  struct State_Route {
-    bool active = false;
-    int starts[max_partitions + 1] = {};
-    GPU_Vector<int> pack, unpack;
-  };
   struct Atom_Layout {
     size_t generation;
     int label, method;
@@ -262,12 +260,12 @@ private:
     State_Route* routes, const std::vector<std::vector<int>>& target, const Atom_Layout* source);
   void pack_state(
     int p, const State_Route& route, size_t n, size_t bytes, size_t planes, const void* field);
-  void order_state_transfers(const State_Route* routes);
   void transfer_state(
     const State_Route* route, const std::vector<std::vector<int>>& target, size_t bytes);
   void
   unpack_state(int p, const State_Route& route, size_t n, size_t bytes, size_t planes, void* field);
   void validate_order();
+  bool same_periodicity(const Box& box) const;
   size_t validated_generation_ = size_t(-1);
   size_t atom_generation_ = 0;
   std::vector<std::shared_ptr<Atom_Layout>> layouts_;
