@@ -35,7 +35,14 @@ def check_shc(path, p, groups=1):
         exact(rows[99][0] == 0 and rows[-1][0] == 100, f'{path}: SHC time or frequency grid')
 
 
+def snapshot_commands(interval):
+    return [f'dump_xyz {interval} group0.xyz group 0 0 {PROPERTIES}',
+            f'dump_xyz {interval} all.xyz {PROPERTIES}',
+            f'dump_xyz {interval} group1.xyz group 0 1 {PROPERTIES}']
+
+
 def check_history(path, p):
+    check_snapshots(path, p)
     initial, = frames(path / 'model.xyz')
     final, = frames(path / 'state.xyz')
     start = initial['data']['pos'][::3]
@@ -62,11 +69,12 @@ def history_migration():
         x = (-vx * (i + 1.5)) % 220.8
         rows.append(f'Si {x} {4 + 10 * (i % 3)} {7 + 15 * (i // 3)} 28.085 {vx} 0 0 {i % 2}')
     commands = ['potential lj.txt', 'time_step 1', 'ensemble nve', 'compute_msd 1 4 all_groups 0',
-                'compute_sdc 1 4 group 0 1', 'dump_xyz 10 state.xyz precision double velocity', 'run 10']
+                'compute_sdc 1 4 group 0 1', *snapshot_commands(5), 'dump_restart 10',
+                f'dump_xyz 10 state.xyz {PROPERTIES}', 'run 10']
     files = {'model.xyz': '\n'.join(rows) + '\n', 'lj.txt': 'lj 1 Si\n0.1 2.1 4.5\n',
              'run.in': '\n'.join(commands) + '\n'}
-    return Case('history_migration', 'measurements', files, ('state.xyz', 'msd.out', 'sdc.out'),
-                (2, 3, 8), verify=check_history)
+    outputs = ('state.xyz', 'restart.xyz', 'group0.xyz', 'all.xyz', 'group1.xyz', 'msd.out', 'sdc.out')
+    return Case('history_migration', 'measurements', files, outputs, (2, 3, 8), verify=check_history)
 
 
 def check_snapshots(path, p):
@@ -271,9 +279,7 @@ def cases(repo, p):
         return Case(name, 'measurements', files, STATE + tuple(outputs),
                     verify=partial(check_measurement, verify), **options)
 
-    snapshots = [f'dump_xyz 2 group0.xyz group 0 0 {PROPERTIES}',
-                 f'dump_xyz 2 all.xyz {PROPERTIES}', f'dump_xyz 2 group1.xyz group 0 1 {PROPERTIES}']
-    yield case('snapshots', snapshots, ('group0.xyz', 'all.xyz', 'group1.xyz'), model=moving,
+    yield case('snapshots', snapshot_commands(2), ('group0.xyz', 'all.xyz', 'group1.xyz'), model=moving,
                dt='.15', partitions=(2, 3, 8), verify=check_snapshots)
     yield case('shared_pairs', ['compute_rdf 4 41 1', 'compute_adf 1 36 .1 3',
                                 'compute_angular_rdf 4 40 36 1', 'compute_sro 1 3 4.1'],
