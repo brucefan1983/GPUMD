@@ -152,13 +152,14 @@ protected:
 
   void request_unwrapped_after_force(Atom& atom)
   {
-    atom.enable_unwrapped_position();
+    request_unwrapped_position(atom, 0);
     unwrapped_after_force_ = true;
   }
 
   void request_unwrapped_position(Atom& atom, int interval)
   {
-    atom.enable_unwrapped_position();
+    if (atom.position_per_atom.size())
+      atom.enable_unwrapped_position();
     unwrapped_interval_ = interval;
   }
 

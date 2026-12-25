@@ -140,7 +140,8 @@ public:
     int count = 8,
     bool publish = true,
     double* sample = nullptr);
-  void prepare_images();
+  void enable_unwrapped_position();
+  bool unwrapped_enabled() const { return unwrapped_enabled_; }
   void update_unwrapped_position(const Box& box);
   template <typename T>
   void gather(

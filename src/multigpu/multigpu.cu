@@ -1277,19 +1277,14 @@ void MultiGPU::exchange_inner(float* const* field)
   order_partition_streams();
 }
 
-void MultiGPU::prepare_images()
+void MultiGPU::enable_unwrapped_position()
 {
-  if (!distributed() || !atom_->unwrapped_requested || unwrapped_enabled_)
+  if (unwrapped_enabled_)
     return;
   synchronize();
   for (int p = 0; p < number_of_partitions_; ++p) {
-    auto& atom = local_atom(p);
     gpu_detail::Device_Guard guard(device_id(p));
-    if (atom.number_of_atoms) {
-      atom.position_image.fill(0);
-      atom.unwrapped_position.resize_reuse(atom.position_per_atom.size());
-      atom.unwrapped_position.copy_from_device(atom.position_per_atom.data());
-    }
+    local_atom(p).enable_unwrapped_position();
   }
   synchronize();
   unwrapped_enabled_ = true;
@@ -1297,11 +1292,7 @@ void MultiGPU::prepare_images()
 
 void MultiGPU::update_unwrapped_position(const Box& box)
 {
-  if (!distributed()) {
-    atom_->update_unwrapped_position(box);
-    return;
-  }
-  if (!atom_->unwrapped_requested)
+  if (!unwrapped_enabled_)
     return;
   synchronize();
   for (int p = 0; p < number_of_partitions_; ++p) {

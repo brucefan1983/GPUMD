@@ -30,6 +30,8 @@ void Action::bind(Measure_Sample& sample)
 {
   sample_ = &sample;
   multigpu_ = sample.multigpu();
+  if (multigpu_ && (unwrapped_interval_ || unwrapped_after_force_))
+    multigpu_->enable_unwrapped_position();
 }
 
 const GPU_Vector<float>& Action::model_bec(Atom& atom, Force& force) const

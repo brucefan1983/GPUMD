@@ -224,7 +224,8 @@ void Run::perform_a_run(const int number_of_steps)
   }
   force_.initialize_partitions(
     box_, std::max(integrate_.neighbor_cutoff(), measure_.neighbor_cutoff()));
-  multigpu_.prepare_images();
+  MultiGPU* multi = multigpu_.active();
+  const auto atoms = make_atom_range(multi, atom_);
   integrate_.bind(multigpu_);
   std::vector<double>().swap(initial_position_);
   std::vector<double>().swap(initial_velocity_);
@@ -233,15 +234,13 @@ void Run::perform_a_run(const int number_of_steps)
     number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);
 
   compute_force();
-  multigpu_.update_unwrapped_position(box_);
+  atoms.update_unwrapped_position(box_);
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
   multigpu_.synchronize();
 
-  MultiGPU* multi = multigpu_.active();
   const bool updates = measure_.has_updates();
   const bool stream_verlet = multi && type == EnsembleType::NVE && !atom_.has_spin && !updates;
   const double initial_time_step = time_step_;
-  const auto atoms = make_atom_range(multi, atom_);
   if (adaptive_time_step && max_v2_.empty()) {
     max_v2_.resize(atoms.size());
     for (auto local_atoms : atoms)
@@ -275,13 +274,13 @@ void Run::perform_a_run(const int number_of_steps)
       compute_force();
 
     if (!multi || atom_.has_spin || measure_.needs_unwrapped_after_force())
-      multigpu_.update_unwrapped_position(box_);
+      atoms.update_unwrapped_position(box_);
     if (updates)
       measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
     const bool update_unwrapped =
-      !multi || atom_.has_spin || (atom_.unwrapped_requested && sample.unwrapped);
-    const bool read_atoms = sample.atoms && !(update_unwrapped && atom_.unwrapped_requested);
+      !multi || (multi->unwrapped_enabled() && (atom_.has_spin || sample.unwrapped));
+    const bool read_atoms = sample.atoms && !update_unwrapped;
     integrate_.compute2(
       time_step_,
       step,
@@ -295,7 +294,7 @@ void Run::perform_a_run(const int number_of_steps)
       read_atoms);
     multigpu_.check_box(box_);
     if (update_unwrapped)
-      multigpu_.update_unwrapped_position(box_);
+      atoms.update_unwrapped_position(box_);
 
     if (sample.atoms || sample.thermo)
       measure_.end_of_step(

@@ -98,9 +98,10 @@ public:
   }
   void enable_unwrapped_position() const
   {
-    global().enable_unwrapped_position();
     if (multi_)
-      multi_->prepare_images();
+      multi_->enable_unwrapped_position();
+    else
+      global().enable_unwrapped_position();
   }
   const double* read_partials(
     const GPU_Vector<double>* partial,

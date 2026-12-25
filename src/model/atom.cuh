@@ -51,7 +51,6 @@ public:
   GPU_Vector<double> potential_per_atom;     // per-atom potential energy (1 component)
   GPU_Vector<float> model_charge;
   GPU_Vector<float> model_bec;
-  bool unwrapped_requested = false;
   bool has_spin = false;
   bool spin_velocity_initialized = false;
   // for beads in PIMD

@@ -221,9 +221,6 @@ static __global__ void gpu_update_unwrapped_position(
 
 void Atom::enable_unwrapped_position()
 {
-  unwrapped_requested = true;
-  if (position_per_atom.size() == 0)
-    return;
   const size_t required_size = 3 * static_cast<size_t>(number_of_atoms);
   if (unwrapped_position.size() < required_size) {
     unwrapped_position.resize(required_size);
