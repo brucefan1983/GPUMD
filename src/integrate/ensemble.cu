@@ -842,36 +842,68 @@ void Ensemble::scale_velocity_local(
   scale_bath_groups(atom, group, factors);
 }
 
+static void
+scale_npt_coordinates(int n, double* x, int components, const double* factors, gpuStream_t stream)
+{
+  if (!n)
+    return;
+  const int blocks = (n + 127) / 128;
+  if (components == 1) {
+    gpu_pressure_isotropic<<<blocks, 128, 0, stream>>>(n, factors[0], x, x + n, x + 2 * n);
+  } else if (components == 3) {
+    gpu_pressure_orthogonal<<<blocks, 128, 0, stream>>>(
+      n, factors[0], factors[1], factors[2], x, x + n, x + 2 * n);
+  } else {
+    gpu_pressure_triclinic<<<blocks, 128, 0, stream>>>(
+      n,
+      factors[0],
+      factors[1],
+      factors[2],
+      factors[3],
+      factors[4],
+      factors[5],
+      factors[6],
+      factors[7],
+      factors[8],
+      x,
+      x + n,
+      x + 2 * n);
+  }
+  GPU_CHECK_KERNEL
+}
+
 void Ensemble::scale_positions_npt(Atom& atom, const double* factors)
 {
-  for (auto local_atoms : get_local_atoms(atom)) {
-    const int n = local_atoms.atom.number_of_atoms;
-    if (!n)
-      continue;
-    double* x = local_atoms.atom.position_per_atom.data();
-    const int blocks = (n + 127) / 128;
-    if (num_target_pressure_components == 1) {
-      gpu_pressure_isotropic<<<blocks, 128, 0, local_atoms.stream>>>(
-        n, factors[0], x, x + n, x + 2 * n);
-    } else if (num_target_pressure_components == 3) {
-      gpu_pressure_orthogonal<<<blocks, 128, 0, local_atoms.stream>>>(
-        n, factors[0], factors[1], factors[2], x, x + n, x + 2 * n);
-    } else {
-      gpu_pressure_triclinic<<<blocks, 128, 0, local_atoms.stream>>>(
-        n,
-        factors[0],
-        factors[1],
-        factors[2],
-        factors[3],
-        factors[4],
-        factors[5],
-        factors[6],
-        factors[7],
-        factors[8],
-        x,
-        x + n,
-        x + 2 * n);
+  const int components = num_target_pressure_components;
+  const bool sample = multigpu_ && multigpu_->structure_cutoff > 0;
+  if (sample) {
+    double minimum = factors[0];
+    if (components == 3)
+      minimum = std::min({factors[0], factors[1], factors[2]});
+    if (components == 6) {
+      double distortion = 0;
+      for (int i = 0; i < 9; ++i) {
+        double change = factors[i] - (i % 4 == 0);
+        distortion += change * change;
+      }
+      minimum = 1.0 - sqrt(distortion);
     }
-    GPU_CHECK_KERNEL
+    if (!(minimum * multigpu_->cutoff() >= multigpu_->structure_cutoff))
+      PRINT_INPUT_ERROR("NPT deformation exceeds the structure neighbor margin. Reduce the time "
+                        "step or analysis cutoff, or use one GPU.");
+  }
+  for (auto local_atoms : get_local_atoms(atom)) {
+    auto& local = local_atoms.atom;
+    scale_npt_coordinates(
+      local.number_of_atoms,
+      local.position_per_atom.data(),
+      components,
+      factors,
+      local_atoms.stream);
+    if (sample) {
+      auto& part = multigpu_->partition(local_atoms.index);
+      scale_npt_coordinates(
+        part.num_local, part.local_position.data(), components, factors, local_atoms.stream);
+    }
   }
 }

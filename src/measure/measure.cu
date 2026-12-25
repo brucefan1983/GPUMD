@@ -454,6 +454,8 @@ Measure::Step Measure::plan(int step)
     result.thermo |= action->reads_thermo();
     result.unwrapped |= action->needs_unwrapped_position(step);
   }
+  if (sample_.multigpu())
+    sample_.multigpu()->structure_cutoff = sample_.structure_cutoff;
   return result;
 }
 

@@ -186,6 +186,7 @@ public:
     }
   }
   bool update_partitions(Box& box);
+  double structure_cutoff = 0;
   double cutoff() const { return rc_; }
   void exchange_inner(float* const* field);
   const std::vector<Group>& groups() const { return *group_; }
