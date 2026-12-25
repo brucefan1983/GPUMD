@@ -187,7 +187,6 @@ void Ensemble_Heat_Hybrid::initialize_run(
     }
   }
 
-  initialize_group_kinetic_energy_workspace((has_lan_ ? 2 : 1) * group[0].number);
   if (has_nhc_) {
     initialize_baths(atom, group[0].number, nhc_labels_);
     nhc_factors_.resize(nhc_labels_.size());

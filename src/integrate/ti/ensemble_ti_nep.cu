@@ -135,8 +135,7 @@ Ensemble_TI_Nep::Ensemble_TI_Nep(
   c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
 }
 
-void Ensemble_TI_Nep::init(
-  const int number_of_steps, const Atom& atom, const GPU_Vector<double>& thermo)
+void Ensemble_TI_Nep::init(const int number_of_steps, Atom& atom, const GPU_Vector<double>& thermo)
 {
   if (auto_switch_) {
     t_switch_ = (int)(number_of_steps * 0.4);
@@ -159,7 +158,7 @@ void Ensemble_TI_Nep::init(
   int N = atom.number_of_atoms;
 
   thermo_cpu_.resize(thermo.size());
-  local_states_.initialize(N, rand());
+  local_states_.initialize(get_local_atoms(atom), rand());
 
   potential_nep2_.resize(N);
   force_nep2_.resize(3 * N);

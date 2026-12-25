@@ -29,8 +29,7 @@ struct Langevin_Region {
 class Langevin_State : public Atom_State<gpurandState>
 {
 public:
-  void initialize(int n, int seed);
-  void initialize(Local_Atom_Range atoms, int seed) { initialize(atoms.number_of_atoms(), seed); }
+  void initialize(Local_Atom_Range atoms, int seed);
   void
   initialize_group(Local_Atom_Range atoms, const Group& group, int label, int grouping_method = 0);
   void remove_momentum(Local_Atom_Range atoms);

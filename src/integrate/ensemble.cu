@@ -217,12 +217,6 @@ void Ensemble::update_unwrapped_position(Atom& atom, const Box& box)
   get_local_atoms(atom).update_unwrapped_position(box);
 }
 
-void Ensemble::initialize_group_kinetic_energy_workspace(const int number_of_groups)
-{
-  group_kinetic_energy_cpu_.resize(number_of_groups);
-  group_kinetic_energy_.resize(number_of_groups);
-}
-
 void Ensemble::initialize_baths(Atom& atom, int number_of_groups, const std::vector<int>& labels)
 {
   bath_labels_ = labels;

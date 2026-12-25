@@ -214,10 +214,10 @@ protected:
   std::vector<GPU_Vector<int>> local_bath_labels_, langevin_labels_;
   std::vector<double> group_moments_, group_kinetic_energy_cpu_;
   std::vector<GPU_Vector<double>> local_moments_;
-  GPU_Vector<double> group_kinetic_energy_;
+  std::vector<GPU_Vector<double>> langevin_energy_;
+  std::vector<double> langevin_totals_;
   Thermo thermo_;
 
-  void initialize_group_kinetic_energy_workspace(const int number_of_groups);
   void initialize_baths(Atom& atom, int number_of_groups, const std::vector<int>& labels);
 
   void velocity_verlet(

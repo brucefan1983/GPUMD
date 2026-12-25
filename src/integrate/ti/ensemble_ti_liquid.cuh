@@ -48,7 +48,7 @@ public:
   double fe(double x, const double coef[4], const double sum_spline[106], int index);
   double neighbor_cutoff() const override;
   void add_UF_force(Box box, Atom& atom, Force& force, bool need_output);
-  void init(const int number_of_steps, const Atom& atom);
+  void init(const int number_of_steps, Atom& atom);
   bool find_lambda(const int step);
   double switch_func(double t);
   double dswitch_func(double t);
