@@ -582,8 +582,8 @@ void Measure::post_force(
   Box& box,
   Force& force)
 {
-  for (auto* action : after_force_) {
+  for (auto* action : after_force_)
     action->post_force(step, time_step, integrate, group, atom, box, force);
-    sample_.synchronize();
-  }
+  if (!after_force_.empty())
+    integrate.wait_for_modifiers();
 }

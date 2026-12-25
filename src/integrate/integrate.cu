@@ -254,6 +254,12 @@ void Integrate::compute1(
     multigpu_->synchronize();
 }
 
+void Integrate::wait_for_modifiers()
+{
+  if (multigpu_ && !partition_streams_)
+    multigpu_->synchronize();
+}
+
 void Integrate::compute2(
   const double time_step,
   const int step,
