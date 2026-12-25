@@ -213,13 +213,13 @@ protected:
   void scale_bath_groups(Atom& atom, const std::vector<Group>& groups, const double* factors);
   std::vector<int> bath_labels_;
   std::vector<GPU_Vector<int>> local_bath_labels_, langevin_labels_;
-  std::vector<double> group_moments_, group_kinetic_energy_cpu_;
+  std::vector<double> group_moments_;
   std::vector<GPU_Vector<double>> local_moments_;
   std::vector<GPU_Vector<double>> langevin_energy_;
   std::vector<double> langevin_totals_;
   Thermo thermo_;
 
-  void initialize_baths(Atom& atom, int number_of_groups, const std::vector<int>& labels);
+  void initialize_baths(Atom& atom, const std::vector<int>& labels);
 
   void velocity_verlet(
     const bool is_step1,
@@ -242,7 +242,7 @@ protected:
     int count);
   void scale_velocity_global(const double factor, Atom& atom);
 
-  const double* group_kinetic_energies(const std::vector<Group>& group, Atom& atom);
+  const double* find_bath_kinetic_energies(const std::vector<Group>& group, Atom& atom);
 
   void
   scale_velocity_local(double first, double second, const std::vector<Group>& group, Atom& atom);

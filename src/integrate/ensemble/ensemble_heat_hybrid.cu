@@ -158,7 +158,7 @@ void Ensemble_Heat_Hybrid::initialize_run(
   c1_.resize(num_thermostats_);
   c2_.resize(num_thermostats_);
   local_states_.resize(num_thermostats_);
-  nhc_labels_.clear();
+  std::vector<int> nhc_labels;
   energy_transferred_n.resize(num_thermostats_, 0.0);
 
   // Resize NHC arrays
@@ -169,8 +169,7 @@ void Ensemble_Heat_Hybrid::initialize_run(
   for (int i = 0; i < num_thermostats_; i++) {
     double target = target_temperature(i);
     if (thermostat_type_[i] == 0) {
-      has_nhc_ = true;
-      nhc_labels_.push_back(label_[i]);
+      nhc_labels.push_back(label_[i]);
       initialize_nhc(
         NOSE_HOOVER_CHAIN_LENGTH,
         get_nhc_pos(i),
@@ -187,10 +186,9 @@ void Ensemble_Heat_Hybrid::initialize_run(
     }
   }
 
-  if (has_nhc_) {
-    initialize_baths(atom, group[0].number, nhc_labels_);
-    nhc_factors_.resize(nhc_labels_.size());
-  }
+  nhc_factors_.resize(nhc_labels.size());
+  if (!nhc_labels.empty())
+    initialize_baths(atom, nhc_labels);
 }
 
 double Ensemble_Heat_Hybrid::target_temperature(int index) const
@@ -216,8 +214,8 @@ double* Ensemble_Heat_Hybrid::get_nhc_mas(int index)
 void Ensemble_Heat_Hybrid::integrate_heat_hybrid_half(
   double time_step, const std::vector<Group>& group, Atom& atom)
 {
-  if (has_nhc_) {
-    const double* ek2 = group_kinetic_energies(group, atom);
+  if (!nhc_factors_.empty()) {
+    const double* ek2 = find_bath_kinetic_energies(group, atom);
     int nhc_index = 0;
     for (int i = 0; i < num_thermostats_; i++) {
       if (thermostat_type_[i] == 0) {
@@ -231,11 +229,11 @@ void Ensemble_Heat_Hybrid::integrate_heat_hybrid_half(
           pos_eta,
           vel_eta,
           mas_eta,
-          ek2[label_[i]],
+          ek2[nhc_index],
           kT,
           dN,
           time_step * 0.5);
-        energy_transferred_n[i] += ek2[label_[i]] * 0.5 * (1.0 - factor * factor);
+        energy_transferred_n[i] += ek2[nhc_index] * 0.5 * (1.0 - factor * factor);
         nhc_factors_[nhc_index++] = factor;
       }
     }

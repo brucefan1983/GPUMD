@@ -235,11 +235,10 @@ void Ensemble::update_unwrapped_position(Atom& atom, const Box& box)
   get_local_atoms(atom).update_unwrapped_position(box);
 }
 
-void Ensemble::initialize_baths(Atom& atom, int number_of_groups, const std::vector<int>& labels)
+void Ensemble::initialize_baths(Atom& atom, const std::vector<int>& labels)
 {
   bath_labels_ = labels;
   const auto atoms = get_local_atoms(atom);
-  group_kinetic_energy_cpu_.resize(number_of_groups);
   group_moments_.resize((atoms.size() == 1 ? 4 : 5) * labels.size());
   local_moments_.resize(atoms.size());
   local_bath_labels_.resize(atoms.size());
@@ -663,7 +662,7 @@ static __global__ void gpu_find_vc_and_ke(
   int tid = threadIdx.x;
   int bid = blockIdx.x;
 
-  const int label = labels ? labels[bid] : bid;
+  const int label = labels[bid];
   int group_size = g_group_size[label];
   int offset = g_group_size_sum[label];
   int number_of_batches = (group_size - 1) / 512 + 1;
@@ -731,7 +730,7 @@ static __global__ void gpu_find_vc_and_ke(
   }
 }
 
-const double* Ensemble::group_kinetic_energies(const std::vector<Group>& group, Atom& atom)
+const double* Ensemble::find_bath_kinetic_energies(const std::vector<Group>& group, Atom& atom)
 {
   const int ng = bath_labels_.size();
   const auto atoms = get_local_atoms(atom);
@@ -762,17 +761,18 @@ const double* Ensemble::group_kinetic_energies(const std::vector<Group>& group, 
   }
   auto& totals = group_moments_;
   atoms.reduce_sum(local_moments_.data(), totals.data(), totals.size());
-  for (int i = 0; i < ng; ++i) {
-    const double m = local ? 0.0 : totals[4 * ng + i];
-    if (m != 0.0) {
+  if (!local) {
+    for (int i = 0; i < ng; ++i) {
+      const double m = totals[4 * ng + i];
+      if (m == 0.0)
+        continue;
       double vx = totals[i] /= m;
       double vy = totals[ng + i] /= m;
       double vz = totals[2 * ng + i] /= m;
       totals[3 * ng + i] -= m * (vx * vx + vy * vy + vz * vz);
     }
-    group_kinetic_energy_cpu_[bath_labels_[i]] = totals[3 * ng + i];
   }
-  return group_kinetic_energy_cpu_.data();
+  return totals.data() + 3 * ng;
 }
 
 struct Bath_Scale {
