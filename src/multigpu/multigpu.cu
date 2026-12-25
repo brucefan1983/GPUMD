@@ -72,18 +72,6 @@ void MultiGPU::order_partition_streams(const State_Route* routes)
     partitions_[p].stream.wait_on_current_device(transfer_ready_[0]);
 }
 
-static int find_partition_direction(const Box& box)
-{
-  const double infinity = std::numeric_limits<double>::infinity();
-  const double area_x = box.pbc_x ? box.get_area(0) : infinity;
-  const double area_y = box.pbc_y ? box.get_area(1) : infinity;
-  const double area_z = box.pbc_z ? box.get_area(2) : infinity;
-  if (area_y <= area_x && area_y <= area_z) {
-    return 1;
-  }
-  return area_x <= area_z ? 0 : 2;
-}
-
 static __host__ __device__ int get_bin(double s, int bins)
 {
   s -= floor(s);
@@ -244,14 +232,50 @@ void MultiGPU::configure(
   }
 }
 
-void MultiGPU::set_direction(const std::string& direction)
+static int find_partition_direction(const Box& box, const Atom& atom, int count, double radius)
 {
-  const int d = direction == "x" ? 0 : direction == "y" ? 1 : direction == "z" ? 2 : -1;
-  if (d < 0)
-    PRINT_INPUT_ERROR("partition direction for multi-GPU runs can only be x or y or z.");
-  if (partition_direction_ >= 0 && partition_direction_ != d)
-    PRINT_INPUT_ERROR("All potentials must use the same partition direction.");
-  partition_direction_ = d;
+  const char* axis = std::getenv("GPUMD_PARTITION_AXIS");
+  if (axis) {
+    for (int d = 0; d < 3; ++d)
+      if (axis[0] == "xyz"[d] && !axis[1])
+        return d;
+    PRINT_INPUT_ERROR("GPUMD_PARTITION_AXIS must be x, y or z.");
+  }
+  const int periodic[] = {box.pbc_x, box.pbc_y, box.pbc_z};
+  int best = -1;
+  int peak = INT_MAX;
+  for (int d : {1, 0, 2}) {
+    if (!periodic[d])
+      continue;
+    const double cells = floor(box.get_volume() / box.get_area(d) / (0.5 * radius));
+    if (!(cells >= 8 * count && cells <= INT_MAX))
+      continue;
+    int centers[MultiGPU::max_partitions] = {};
+    const int bins = cells;
+    const double* h = box.cpu_h + 9 + 3 * d;
+    const auto& r = atom.cpu_position_per_atom;
+    const size_t n = atom.number_of_atoms;
+    for (size_t i = 0; i < n; ++i) {
+      double s = h[0] * r[i] + h[1] * r[i + n] + h[2] * r[i + 2 * n];
+      if (!std::isfinite(s))
+        PRINT_INPUT_ERROR("Invalid fractional coordinate in multi-GPU initialization.");
+      int bin = get_bin(s, bins);
+      int p = get_owner(bin, bins, count);
+      ++centers[p];
+      if (bin - static_cast<long long>(p) * bins / count < 2)
+        ++centers[(p + count - 1) % count];
+      else if (static_cast<long long>(p + 1) * bins / count - bin <= 2)
+        ++centers[(p + 1) % count];
+    }
+    const int load = *std::max_element(centers, centers + count);
+    if (best < 0 || load < peak || (load == peak && box.get_area(d) < box.get_area(best))) {
+      best = d;
+      peak = load;
+    }
+  }
+  if (best < 0)
+    PRINT_INPUT_ERROR("Each GPU partition must have at least 8 cells in a periodic direction.");
+  return best;
 }
 
 double MultiGPU::neighbor_cells(const Box& box, double cutoff)
@@ -309,8 +333,8 @@ void MultiGPU::initialize(const Box& box, double rc, bool check_neighbors)
 {
   if (atom_->number_of_beads != 0)
     PRINT_INPUT_ERROR("MultiGPU does not support beads.");
-  if (partition_direction_ < 0)
-    partition_direction_ = find_partition_direction(box);
+  partition_direction_ =
+    find_partition_direction(box, *atom_, number_of_partitions_, rc + NEIGHBOR_SKIN);
   rc_ = rc;
   check_box(box);
   const auto& atom = *atom_;
