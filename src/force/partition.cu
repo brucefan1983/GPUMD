@@ -1,6 +1,5 @@
 #include "force.cuh"
 #include "force/nep_spin/runtime.cuh"
-#include "force/single_potential.cuh"
 #include "model/local_atoms.cuh"
 #include "multigpu/multigpu.cuh"
 #include "utilities/error.cuh"
@@ -43,47 +42,47 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
     const int p = local_atoms.index;
     auto& part = multigpu.partition(p);
     auto& atom = local_atoms.atom;
-    if (atom.number_of_atoms && !spin_runtime_)
+    if (atom.number_of_atoms) {
       clear_force_properties(
         atom.number_of_atoms,
         atom.potential_per_atom,
         atom.force_per_atom,
         atom.virial_per_atom,
         local_atoms.stream);
+      if (spin_runtime_)
+        atom.mforce_per_atom.fill_async(0.0, local_atoms.stream);
+    }
     if (!rebuilt && part.num_local > atom.number_of_atoms)
       part.stream.wait_on_current_device(part.ghost_ready);
   }
   if (spin_runtime_) {
     spin_runtime_->compute_partitions(*potentials_.front(), multigpu, box);
-  } else {
-    if (rebuilt && layout_ == Potential_Model::Topology)
-      multigpu.synchronize();
-    for (size_t i = 0; i < potentials_.size(); ++i) {
-      auto& copies = domain_potentials_[i];
-      if (copies.empty()) {
-        potentials_[i]->compute_partitions(
-          {multigpu, box, static_cast<float>(temperature_), i == 0, rebuilt});
+    multigpu.synchronize();
+    return;
+  }
+  for (size_t i = 0; i < potentials_.size(); ++i) {
+    auto& copies = domain_potentials_[i];
+    if (copies.empty()) {
+      potentials_[i]->compute_partitions(
+        {multigpu, box, static_cast<float>(temperature_), i == 0, rebuilt});
+      continue;
+    }
+    for (auto local_atoms : make_atom_range(multigpu_)) {
+      if (!local_atoms.atom.number_of_atoms)
         continue;
-      }
-      for (auto local_atoms : make_atom_range(multigpu_)) {
-        if (!local_atoms.atom.number_of_atoms)
-          continue;
-        const int p = local_atoms.index;
-        auto& part = multigpu.partition(p);
-        auto& model = *(p ? copies[p - 1] : potentials_[i]);
-        part.neighbor_manager.check_cutoff(model.domain_cutoff());
-        auto domain = part.force_domain(box);
-        domain.pending_error = part.neighbor_error.data();
-        model.compute_domain(
-          domain,
-          candidate_list(part.neighbor_manager, part.num_centers),
-          {part.group, static_cast<float>(temperature_)});
-        if (
-          domain.pending_error &&
-          (i + 1 == potentials_.size() || domain_potentials_[i + 1].empty()))
-          part.neighbor_error.copy_to_host_async(
-            part.host_neighbor_error.data(), local_atoms.stream);
-      }
+      const int p = local_atoms.index;
+      auto& part = multigpu.partition(p);
+      auto& model = *(p ? copies[p - 1] : potentials_[i]);
+      part.neighbor_manager.check_cutoff(model.domain_cutoff());
+      auto domain = part.force_domain(box);
+      domain.pending_error = part.neighbor_error.data();
+      model.compute_domain(
+        domain,
+        candidate_list(part.neighbor_manager, part.num_centers),
+        {part.group, static_cast<float>(temperature_)});
+      if (
+        domain.pending_error && (i + 1 == potentials_.size() || domain_potentials_[i + 1].empty()))
+        part.neighbor_error.copy_to_host_async(part.host_neighbor_error.data(), local_atoms.stream);
     }
   }
   if (potential_mode_ == PotentialMode::Average) {

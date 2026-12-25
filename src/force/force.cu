@@ -274,7 +274,6 @@ void Force::parse_potential(
     }
   }
   is_fcp_ = model.type == Potential_Model::Fcp;
-  layout_ = model.layout;
   is_short_range_nep_ = (potentials_.empty() || is_short_range_nep_) &&
                         model.type == Potential_Model::Nep && !run_input.contains("dftd3");
   potentials_.push_back(std::move(potential));

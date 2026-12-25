@@ -105,7 +105,6 @@ private:
   MultiGPU* multigpu_ = nullptr;
   std::vector<std::unique_ptr<NEP_Model>> nep_models_;
   std::vector<std::vector<std::unique_ptr<Potential>>> domain_potentials_;
-  Potential_Model::Layout layout_ = Potential_Model::Single;
   Neighbor_Request request_;
   std::unique_ptr<NeighborManager> fallback_;
   void complete_neighbors(Box& box, int n, const GPU_Vector<double>& position);

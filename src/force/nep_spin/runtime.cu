@@ -203,13 +203,6 @@ void Spin_Runtime::compute_partitions(Potential& potential, MultiGPU& devices, B
         atom.force_per_atom.size() != 3 * owned || atom.virial_per_atom.size() != 9 * owned ||
         atom.mforce_per_atom.size() != 3 * owned)
         PRINT_INPUT_ERROR("NEP_Spin input sizes do not match the initialized atom count.");
-      clear_force_properties(
-        domain.num_owned,
-        atom.potential_per_atom,
-        atom.force_per_atom,
-        atom.virial_per_atom,
-        domain.stream);
-      atom.mforce_per_atom.fill_async(0.0, domain.stream);
       model.compute_large_box(
         domain,
         candidate_list(part.neighbor_manager, domain.num_centers),

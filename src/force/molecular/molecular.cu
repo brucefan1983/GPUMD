@@ -1115,6 +1115,8 @@ void Molecular::compute_partitions(const Force_Batch& batch)
   auto& box = batch.box;
   if (devices.number_of_atoms() != num_atoms_)
     PRINT_INPUT_ERROR("The atom count must match the fixed molecular topology.");
+  if (batch.rebuilt)
+    devices.synchronize();
   Reciprocal_Atoms atoms[MultiGPU::max_partitions] = {};
   for (auto local : make_atom_range(&devices)) {
     const int p = local.index;
