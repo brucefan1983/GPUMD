@@ -17,17 +17,13 @@
 #include "force/dftd3/dftd3.cuh"
 #include "force/nep/nep_model.cuh"
 #include "force/potential.cuh"
-#include <memory>
 
-class MultiGPU;
 class RunInput;
 
 class NEP : public Potential
 {
 public:
   NEP(const char* file_potential, const int num_atoms, const RunInput& run_input);
-  NEP(const NEP_Model_File& file, const MultiGPU& devices, const RunInput& run_input);
-  void compute_partitions(const Force_Batch& batch) override;
   NEP(const NEP_Model& model, int num_atoms, const RunInput* input = nullptr);
   virtual ~NEP(void);
   void reset_state() override { neighbor_manager_.invalidate(); }
@@ -51,12 +47,6 @@ private:
   NeighborManager neighbor_manager_;
   NEP_Neighbor_Report report_;
   int calls_[2] = {};
-
-  struct Partition {
-    std::unique_ptr<NEP_Model> model;
-    NEP_Workspace workspace;
-  };
-  std::vector<Partition> partitions_;
 
   void initialize_dftd3(const RunInput& run_input);
 };

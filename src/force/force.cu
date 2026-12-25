@@ -146,9 +146,6 @@ std::unique_ptr<Potential> create_single_potential(
 {
   if (model.is_nep) {
     check_nep_parameters(tokens);
-    if (
-      devices && (model.type == Potential_Model::Nep || model.type == Potential_Model::Temperature))
-      return std::make_unique<NEP>(NEP_Model::read(tokens[1].c_str()), *devices, run_input);
     return create_nep(model, tokens[1], devices ? 1 : atom.number_of_atoms, run_input);
   }
   if (run_input.contains("dftd3"))
@@ -217,7 +214,31 @@ void Force::parse_potential(
   } else {
     if (multigpu_ && !model.supports_partitions())
       PRINT_INPUT_ERROR(("MultiGPU does not support potential " + model.name + ".").c_str());
-    potential = create_single_potential(model, tokens, box, atom, run_input, multigpu_);
+    if (multigpu_)
+      domain_potentials_.emplace_back();
+    if (
+      multigpu_ &&
+      (model.type == Potential_Model::Nep || model.type == Potential_Model::Temperature)) {
+      check_nep_parameters(tokens);
+      const auto file = NEP_Model::read(tokens[1].c_str());
+      NEP_Model* parameters = nullptr;
+      for (int p = 0; p < devices.number_of_partitions(); ++p) {
+        const int device = devices.device_id(p);
+        gpu_detail::Device_Guard guard(device);
+        if (!p || device != devices.device_id(0)) {
+          nep_models_.push_back(std::make_unique<NEP_Model>(file, p == 0));
+          parameters = nep_models_.back().get();
+        }
+        auto local = std::make_unique<NEP>(*parameters, 1);
+        if (!p)
+          potential = std::move(local);
+        else
+          domain_potentials_.back().push_back(std::move(local));
+        CHECK(gpuStreamSynchronize(nullptr));
+      }
+    } else {
+      potential = create_single_potential(model, tokens, box, atom, run_input, multigpu_);
+    }
     if (!potential)
       PRINT_INPUT_ERROR("Potential creation failed.");
     if (multigpu_ && model.uses_local_domains()) {
@@ -230,7 +251,7 @@ void Force::parse_potential(
         auto local = create_single_potential(model, tokens, box, atom, run_input, multigpu_);
         if (!local || local->domain_cutoff() != cutoff || local->partition_cutoff() != radius)
           PRINT_INPUT_ERROR("Potential cutoffs differ between partitions.");
-        domain_potentials_.push_back(std::move(local));
+        domain_potentials_.back().push_back(std::move(local));
       }
     }
   }
