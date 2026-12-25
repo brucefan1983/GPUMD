@@ -174,7 +174,7 @@ std::unique_ptr<Potential> create_single_potential(
 }
 
 void Force::parse_potential(
-  std::vector<std::string> tokens,
+  const std::vector<std::string>& tokens,
   const Box& box,
   Atom& atom,
   const RunInput& run_input,
@@ -208,9 +208,6 @@ void Force::parse_potential(
     PRINT_INPUT_ERROR("All potential commands must precede potential_mode.");
   }
   const auto model = read_potential_model(tokens[1], atom);
-  if (tokens.size() == 3 && !model.second_file)
-    PRINT_INPUT_ERROR(
-      "Unexpected potential argument. Use GPUMD_PARTITION_AXIS for partition selection.");
   if (multigpu_)
     domain_potentials_.emplace_back();
   if (model.type == Potential_Model::Spin || (multigpu_ && model.is_nep))

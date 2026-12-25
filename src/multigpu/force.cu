@@ -5,7 +5,6 @@
 #include "model/local_atoms.cuh"
 #include "multigpu/multigpu.cuh"
 #include "utilities/error.cuh"
-#include <climits>
 #include <cmath>
 
 void Potential::compute_partitions(const Force_Batch&)
@@ -169,17 +168,6 @@ void Force::compute_spin_partitions(Box& box)
     if (atom.number_of_atoms) {
       auto& model = p ? static_cast<NEP_Spin&>(*copies[p - 1]) : primary;
       const auto domain = part.force_domain(box);
-      const size_t local = part.local_type.size();
-      const size_t owned = atom.number_of_atoms;
-      if (local > INT_MAX / 3 || owned > INT_MAX / 9)
-        PRINT_INPUT_ERROR("Too many local and ghost atoms.");
-      if (
-        part.num_local != static_cast<int>(local) || domain.num_owned > domain.num_centers ||
-        domain.num_centers > domain.num_local || part.local_position.size() != 3 * local ||
-        part.local_spin.size() != 3 * local || atom.potential_per_atom.size() != owned ||
-        atom.force_per_atom.size() != 3 * owned || atom.virial_per_atom.size() != 9 * owned ||
-        atom.mforce_per_atom.size() != 3 * owned)
-        PRINT_INPUT_ERROR("NEP_Spin input sizes do not match the initialized atom count.");
       model.compute_large_box(
         domain,
         candidate_list(part.neighbor_manager, domain.num_centers),

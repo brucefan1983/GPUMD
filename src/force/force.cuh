@@ -63,7 +63,7 @@ public:
   Candidate_List requested_neighbors() const { return request_.list; }
 
   void parse_potential(
-    std::vector<std::string> tokens,
+    const std::vector<std::string>& tokens,
     const Box& box,
     Atom& atom,
     const RunInput& run_input,
