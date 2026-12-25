@@ -305,9 +305,8 @@ void Run::perform_a_run(const int number_of_steps)
     if (update_unwrapped)
       atoms.update_unwrapped_position(box_);
 
-    if (sample.atoms || sample.thermo)
-      measure_.end_of_step(
-        number_of_steps, step, global_time_, integrate_, group_, atom_, box_, thermo_, force_);
+    measure_.end_of_step(
+      number_of_steps, step, global_time_, integrate_, group_, atom_, box_, thermo_, force_);
 
     if ((step + 1) % progress_interval == 0) {
       printf("    %d steps completed.\n", step + 1);

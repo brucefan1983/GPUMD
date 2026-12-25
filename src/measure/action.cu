@@ -63,15 +63,11 @@ void Action::share_sum(std::vector<GPU_Vector<double>>& partial, size_t width, b
 
 void Action::accumulate_locals(std::vector<GPU_Vector<double>>& partial, double* total, int width)
 {
-  const double* values = nullptr;
-  if (multigpu_) {
-    values = multigpu_->read_partials(partial.data(), width);
-  } else {
-    host_values_.resize(width);
+  host_values_.resize(width);
+  if (multigpu_)
+    multigpu_->reduce_sum(partial.data(), host_values_.data(), width);
+  else
     partial[0].copy_to_host(host_values_.data(), width);
-    values = host_values_.data();
-  }
-  for (int p = 0; p < local_count(); ++p)
-    for (int d = 0; d < width; ++d)
-      total[d] += values[p * width + d];
+  for (int d = 0; d < width; ++d)
+    total[d] += host_values_[d];
 }
