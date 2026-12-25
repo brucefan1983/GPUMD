@@ -44,6 +44,20 @@ struct Charge_Para {
   float two_alpha_over_sqrt_pi;
 };
 
+struct Charge_Weights {
+  GPU_Vector<float> parameters;
+  GPU_Vector<double> energy_reference;
+
+  void upload(const NEP_Model_File& model)
+  {
+    const int count = model.layout.number_of_variables;
+    parameters.resize(count + model.layout.dim);
+    parameters.copy_from_host(model.parameters.data(), model.parameters.size());
+    parameters.copy_from_host(model.q_scaler.data(), model.q_scaler.size(), count);
+    energy_reference.assign(model.energy_reference);
+  }
+};
+
 struct Charge_ZBL {
   bool enabled = false;
   float rc_inner = 1.0f;
@@ -61,7 +75,7 @@ struct NEP_Charge_Data : NEP_Force_Data {
   GPU_Vector<float> bec;
 
   template <class ParaMB>
-  void resize(
+  void reserve(
     size_t num_atoms,
     const ParaMB& paramb,
     int dim,
@@ -70,6 +84,12 @@ struct NEP_Charge_Data : NEP_Force_Data {
     bool need_bec,
     bool large_box = true)
   {
+    if (large_box) {
+      reserve_neighbors(num_atoms, paramb.MN_radial, paramb.MN_angular);
+      if (num_atoms <= (has_charge ? charge.size() : C6.size()))
+        return;
+      num_atoms = NN_radial.size();
+    }
     if (has_charge) {
       D_real.resize(num_atoms);
       charge.resize(num_atoms);
@@ -85,8 +105,6 @@ struct NEP_Charge_Data : NEP_Force_Data {
     }
 
     reserve_descriptors(num_atoms, dim, paramb.n_max_angular, paramb.L_max);
-    if (large_box)
-      reserve_neighbors(num_atoms, paramb.MN_radial, paramb.MN_angular);
   }
 };
 
@@ -97,14 +115,9 @@ struct Charge_Neighbors {
   int calls[2] = {};
 
   template <class ParaMB>
-  void prepare(
-    const ParaMB& paramb,
-    const Force_Domain& domain,
-    const Candidate_List& candidates,
-    NEP_Charge_Data& data)
+  void check(const ParaMB& paramb, const Force_Domain& domain, NEP_Charge_Data& data)
   {
     static int num_calls = 0;
-    find_nep_neighbors_large_box(paramb, domain, candidates, data, error.data());
     check_nep_neighbors(error, domain.stream);
     report.write(
       domain,

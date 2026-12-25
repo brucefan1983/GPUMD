@@ -36,6 +36,21 @@ public:
   int size() const { return 1; }
   const Local_Atoms* begin() const { return &atoms_; }
   const Local_Atoms* end() const { return &atoms_ + 1; }
+  void gather(GPU_Vector<double> Atom::* field, std::vector<double>& values) const
+  {
+    const auto& data = global().*field;
+    values.resize(data.size());
+    data.copy_to_host(values.data());
+  }
+  void scatter(GPU_Vector<double> Atom::* field, const std::vector<double>& values) const
+  {
+    auto& data = global().*field;
+    if (data.size() != values.size())
+      PRINT_INPUT_ERROR("Atom field size mismatch.");
+    data.copy_from_host(values.data());
+  }
+  void update_unwrapped_position(const Box& box) const { global().update_unwrapped_position(box); }
+  void enable_unwrapped_position() const { global().enable_unwrapped_position(); }
   const double* read_partials(
     const GPU_Vector<double>* partial,
     double* values,
@@ -51,7 +66,10 @@ public:
     return values;
   }
   void reduce_sum(
-    GPU_Vector<double>* partial, double* values, size_t width, bool include_empty = false) const
+    const GPU_Vector<double>* partial,
+    double* values,
+    size_t width,
+    bool include_empty = false) const
   {
     read_partials(partial, values, width, include_empty);
   }

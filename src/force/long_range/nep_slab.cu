@@ -104,10 +104,11 @@ __global__ void finish_bounds(int blocks, const double* partial, double* totals)
   }
 }
 
-__global__ void find_moments(int N, const float* charge, const double* z, double* partial)
+__global__ void find_moments(
+  int N, const float* charge, const double* z, double* partial, double origin, bool use_first)
 {
   Moments local{0.0, 0.0, 0.0};
-  const double z0 = z[0];
+  const double z0 = use_first ? z[0] : origin;
   for (int n = blockIdx.x * blockDim.x + threadIdx.x; n < N; n += blockDim.x * gridDim.x) {
     const double q = charge[n];
     const double dz = z[n] - z0;
@@ -148,12 +149,18 @@ __global__ void apply_correction(
   double* potential,
   double* fz,
   double* virial,
-  float* D_real)
+  float* D_real,
+  double origin,
+  Moments moments)
 {
   const int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
+    if (totals) {
+      origin = z[0];
+      moments = {totals[0], totals[1], totals[2]};
+    }
     const auto contribution = nep_slab_contribution(
-      factor, totals[2], double(charge[n]) - totals[0], z[n] - z[0] - totals[1]);
+      factor, moments.qz, double(charge[n]) - moments.q, z[n] - origin - moments.z);
     potential[n] += contribution.energy;
     fz[n] += contribution.force_z;
     D_real[n] += float(contribution.charge_derivative);
@@ -213,6 +220,54 @@ void NEP_Slab::check_bounds(const Box& box, const double* bounds) const
   }
 }
 
+void NEP_Slab::compute_bounds(const Force_Domain& domain, int blocks, double* partial)
+{
+  find_bounds<<<blocks, block_size, 0, domain.stream>>>(
+    domain.num_owned, domain.position, domain.position_stride, partial);
+  GPU_CHECK_KERNEL
+}
+
+void NEP_Slab::compute_moments(
+  const Force_Domain& domain,
+  const float* charge,
+  int blocks,
+  double* partial,
+  double origin,
+  bool use_first)
+{
+  const double* z = domain.position + 2 * domain.position_stride;
+  find_moments<<<blocks, block_size, 0, domain.stream>>>(
+    domain.num_owned, charge, z, partial, origin, use_first);
+  GPU_CHECK_KERNEL
+}
+
+void NEP_Slab::correct(
+  const Force_Domain& domain,
+  const float* charge,
+  float* derivative,
+  const double* totals,
+  double origin,
+  const double* moments)
+{
+  const int n = domain.num_owned;
+  Moments values{};
+  if (moments)
+    values = {moments[0], moments[1], moments[2]};
+  apply_correction<<<(n - 1) / block_size + 1, block_size, 0, domain.stream>>>(
+    n,
+    nep_slab_factor(domain.box.cpu_h),
+    charge,
+    domain.position + 2 * domain.position_stride,
+    totals,
+    domain.potential,
+    domain.force + 2 * n,
+    domain.virial,
+    derivative,
+    origin,
+    values);
+  GPU_CHECK_KERNEL
+}
+
 void NEP_Slab::prepare(const Force_Domain& domain)
 {
   const auto& box = domain.box;
@@ -229,9 +284,7 @@ void NEP_Slab::prepare(const Force_Domain& domain)
     totals_.resize(3);
   }
 
-  find_bounds<<<blocks, block_size, 0, domain.stream>>>(
-    N, domain.position, domain.position_stride, partial_.data());
-  GPU_CHECK_KERNEL
+  compute_bounds(domain, blocks, partial_.data());
   finish_bounds<<<1, block_size, 0, domain.stream>>>(blocks, partial_.data(), totals_.data());
   GPU_CHECK_KERNEL
   double bounds[2];
@@ -250,22 +303,9 @@ void NEP_Slab::add_correction(
   const int N = domain.num_owned;
   if (!N)
     return;
-  const auto& box = domain.box;
   const int blocks = reduction_blocks(N);
-  const double* z = domain.position + 2 * domain.position_stride;
-  find_moments<<<blocks, block_size, 0, domain.stream>>>(N, charge.data(), z, partial_.data());
-  GPU_CHECK_KERNEL
+  compute_moments(domain, charge.data(), blocks, partial_.data(), 0.0, true);
   finish_moments<<<1, block_size, 0, domain.stream>>>(N, blocks, partial_.data(), totals_.data());
   GPU_CHECK_KERNEL
-  apply_correction<<<(N - 1) / block_size + 1, block_size, 0, domain.stream>>>(
-    N,
-    nep_slab_factor(box.cpu_h),
-    charge.data(),
-    z,
-    totals_.data(),
-    domain.potential,
-    domain.force + 2 * N,
-    domain.virial,
-    D_real.data());
-  GPU_CHECK_KERNEL
+  correct(domain, charge.data(), D_real.data(), totals_.data(), 0.0, nullptr);
 }

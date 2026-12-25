@@ -317,14 +317,8 @@ NEP_Charge_Model::NEP_Charge_Model(
     paramb_.num_types_sq * (paramb_.n_max_radial + 1) * (paramb_.basis_size_radial + 1);
 
   // Store ANN parameters, type-pair-major descriptor coefficients and scalers in one buffer.
-  parameters_.resize(annmb_.num_para + annmb_.dim);
-  parameters_.copy_from_host(model.parameters.data(), model.parameters.size());
-  parameters_.copy_from_host(model.q_scaler.data(), model.q_scaler.size(), annmb_.num_para);
-  update_potential(parameters_.data(), annmb_);
-  annmb_.q_scaler = parameters_.data() + annmb_.num_para;
-  energy_reference_.resize(model.energy_reference.size());
-  energy_reference_.copy_from_host(model.energy_reference.data());
-  annmb_.energy_reference = energy_reference_.data();
+  weights_.upload(model);
+  annmb_ = make_ann(weights_);
 
   charge_para_.alpha = float(PI) / paramb_.rc_radial;
   charge_para_.two_alpha_over_sqrt_pi = 2.0f * charge_para_.alpha / sqrt(float(PI));
@@ -342,7 +336,7 @@ void NEP_Charge_Model::initialize(Workspace& work, int n, gpuStream_t stream, bo
       charge_para_.alpha, options_.need_peratom_virial, options_.spacing, verbose);
   else
     work.ewald.initialize(charge_para_.alpha);
-  work.data.resize(n, paramb_, annmb_.dim, true, false, options_.need_bec, false);
+  work.data.reserve(n, paramb_, annmb_.dim, true, false, options_.need_bec, false);
   work.neighbors.error.resize(1, {});
 }
 
@@ -371,10 +365,13 @@ void NEP_Charge::initialize(int n, const RunInput& input, gpuStream_t stream, bo
 
 NEP_Charge::~NEP_Charge() = default;
 
-void NEP_Charge_Model::update_potential(float* parameters, ANN& ann) const
+NEP_Charge_Model::ANN NEP_Charge_Model::make_ann(const Charge_Weights& weights) const
 {
+  ANN ann = annmb_;
+  ann.q_scaler = weights.parameters.data() + ann.num_para;
+  ann.energy_reference = weights.energy_reference.data();
   const int num_outputs = 2;
-  float* pointer = parameters;
+  const float* pointer = weights.parameters.data();
   for (int t = 0; t < paramb_.num_types; ++t) {
     ann.w0[t] = pointer;
     pointer += ann.num_neurons1 * ann.dim;
@@ -389,6 +386,7 @@ void NEP_Charge_Model::update_potential(float* parameters, ANN& ann) const
   pointer += 1;
 
   ann.c_type_pair = pointer;
+  return ann;
 }
 
 template <>
@@ -1091,12 +1089,22 @@ void NEP_Charge_Model::find_force_kspace(const Force_Domain& domain, Workspace& 
     work.ewald.find_force(domain, data.charge, data.D_real);
 }
 
+void NEP_Charge_Model::find_neighbors(
+  const Force_Domain& domain,
+  const Candidate_List& candidates,
+  NEP_Charge_Data& data,
+  NEP_Neighbor_Error* error) const
+{
+  data.reserve(domain.num_centers, paramb_, annmb_.dim, has_charge(), has_dispersion(), false);
+  find_nep_neighbors_large_box(paramb_, domain, candidates, data, error);
+}
+
 void NEP_Charge_Model::compute_large_box(
   const Force_Domain& domain, const Candidate_List& candidates, Workspace& work) const
 {
   auto& data = work.data;
-  data.reserve_neighbors(domain.num_centers, paramb_.MN_radial, paramb_.MN_angular);
-  work.neighbors.prepare(paramb_, domain, candidates, data);
+  find_neighbors(domain, candidates, data, work.neighbors.error.data());
+  work.neighbors.check(paramb_, domain, data);
   compute_descriptors(domain, annmb_, data);
   zero_total_charge<<<1, 1024, 0, domain.stream>>>(domain.num_owned, data.charge.data());
   GPU_CHECK_KERNEL

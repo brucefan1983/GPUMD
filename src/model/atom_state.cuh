@@ -44,6 +44,12 @@ public:
     fields_[0].copy_from_host(values.data(), values.size());
   }
   void update() {}
+  void initialize_group(Local_Atom_Range, const Group& group, int label, int)
+  {
+    initialize(group.cpu_size[label]);
+  }
+  int global_id(int, int i) const { return i; }
+  Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(atom); }
   std::vector<GPU_Vector<T>>& fields() { return fields_; }
   GPU_Vector<T>& field(const Local_Atoms& local_atoms) { return fields_[local_atoms.index]; }
   T* data(int index) { return fields_[index].data(); }

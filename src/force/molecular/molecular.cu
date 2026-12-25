@@ -31,10 +31,8 @@ Major contributors:
 #include <cfloat>
 #include <cmath>
 
-Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom)
+float Molecular::prepare_charges(MolecularInput& input, Atom& atom)
 {
-  MolecularInput input = read_molecular_input(forcefield, topology, atom);
-  rc = input.cutoff_;
   bool charged = false;
   for (int i = 0; i < atom.number_of_atoms; ++i) {
     if (atom.cpu_charge[i] != 0.0f && atom.cpu_charge[i] != input.charges_[i]) {
@@ -43,26 +41,36 @@ Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom)
     if (input.charges_[i] != 0.0f)
       charged = true;
   }
-  if (charged) {
-    alpha_ = 3.5 / rc;
+  if (!charged) {
+    input.charges_.clear();
+    return 0.0f;
+  }
+  atom.cpu_charge = input.charges_;
+  return 3.5 / input.cutoff_;
+}
+
+Molecular::Molecular(MolecularInput input, Atom& atom)
+{
+  rc = input.cutoff_;
+  const float alpha = prepare_charges(input, atom);
+  if (!input.charges_.empty()) {
     if (input.pppm_spacing_ > 0.0) {
       pppm_ = std::make_unique<PPPM>();
-      pppm_->initialize(alpha_, true, input.pppm_spacing_);
+      pppm_->initialize(alpha, true, input.pppm_spacing_);
     } else {
-      ewald_.initialize(alpha_);
+      ewald_.initialize(alpha);
     }
-    atom.cpu_charge = input.charges_;
     atom.charge.copy_from_host(atom.cpu_charge.data());
-  } else {
-    input.charges_.clear();
   }
   workspace_.cell_contents_.resize(input.types_.size());
-  workspace_.upload_parameters(input);
+  workspace_.upload_parameters(input, alpha);
   workspace_.upload_topology(input, atom.number_of_atoms);
 }
 
-void Molecular::Workspace::upload_parameters(const MolecularInput& input)
+void Molecular::Workspace::upload_parameters(const MolecularInput& input, float alpha)
 {
+  cutoff_ = input.cutoff_;
+  alpha_ = alpha;
   num_types_ = input.num_types_;
   c6_.assign(input.c6_);
   c12_.assign(input.c12_);
@@ -928,7 +936,7 @@ void Molecular::compute(const Force_Input& input)
   Candidate_List candidates{};
   if (input.request && input.request->coverage >= rc)
     candidates = input.request->list;
-  workspace_.compute_pairs(domain, *this, nullptr, candidates);
+  workspace_.compute_pairs(domain, nullptr, candidates);
   if (workspace_.charges_.size()) {
     if (pppm_)
       pppm_->find_force(domain, workspace_.charges_, workspace_.charge_derivative_);
@@ -939,12 +947,9 @@ void Molecular::compute(const Force_Input& input)
 }
 
 void Molecular::Workspace::compute_pairs(
-  const Force_Domain& domain,
-  const Molecular& model,
-  const int* ids,
-  const Candidate_List& candidates)
+  const Force_Domain& domain, const int* ids, const Candidate_List& candidates)
 {
-  const double rc = model.rc;
+  const double rc = cutoff_;
   const int N = domain.num_local;
   const Box& box = domain.box;
   int bins[3] = {};
@@ -995,7 +1000,7 @@ void Molecular::Workspace::compute_pairs(
     lj_weights_.data(),
     charges_.data(),
     coulomb_weights_.data(),
-    model.alpha_,
+    alpha_,
     domain.position,
     domain.potential,
     domain.force,

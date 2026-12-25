@@ -86,23 +86,32 @@ public:
     const Force_Domain& domain, const Candidate_List& candidates, Workspace& work) const;
   void compute_small_box(
     const Force_Domain& domain, const NEP_Expanded_Box& ebox, Workspace& work) const;
-
-private:
-  Charge_Options options_;
-  GPU_Vector<float> parameters_;
-  GPU_Vector<double> energy_reference_;
-  ParaMB paramb_{};
-  ANN annmb_{};
-  Charge_ZBL zbl_{};
-  Charge_Para charge_para_{};
-  float full_rc_radial_;
-  void update_potential(float* parameters, ANN& ann) const;
-  void find_force_kspace(const Force_Domain& domain, Workspace& work) const;
+  const Charge_Options& options() const { return options_; }
+  float alpha() const { return charge_para_.alpha; }
+  float slab_cutoff() const { return full_rc_radial_; }
+  bool has_dispersion() const { return true; }
+  const Charge_Weights& weights() const { return weights_; }
+  ANN make_ann(const Charge_Weights& weights) const;
+  void find_neighbors(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    NEP_Charge_Data& data,
+    NEP_Neighbor_Error* error) const;
   void compute_descriptors(const Force_Domain& domain, const ANN& ann, NEP_Charge_Data& data) const;
   void
   compute_bec(const Force_Domain& domain, const ANN& ann, NEP_Charge_Data& data, float* bec) const;
   void compute_charge_terms(const Force_Domain& domain, NEP_Charge_Data& data) const;
   void compute_forces(const Force_Domain& domain, const ANN& ann, NEP_Charge_Data& data) const;
+
+private:
+  Charge_Options options_;
+  Charge_Weights weights_;
+  ParaMB paramb_{};
+  ANN annmb_{};
+  Charge_ZBL zbl_{};
+  Charge_Para charge_para_{};
+  float full_rc_radial_;
+  void find_force_kspace(const Force_Domain& domain, Workspace& work) const;
 };
 
 class NEP_Charge_VDW : public Potential

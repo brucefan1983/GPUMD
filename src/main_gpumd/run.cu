@@ -457,7 +457,6 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
     PRINT_INPUT_ERROR("velocity_ramp requires finite coordinates with chi > clo and finite width.");
   }
 
-  const Group* selected_group = nullptr;
   int group_label = -1;
   int grouping_method = -1;
   if (num_param == 10) {
@@ -469,10 +468,9 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
       grouping_method >= static_cast<int>(group_.size())) {
       PRINT_INPUT_ERROR("velocity_ramp grouping method is out of range.");
     }
-    selected_group = &group_[grouping_method];
     if (
       !is_valid_int(tokens[9], &group_label) || group_label < 0 ||
-      group_label >= selected_group->number) {
+      group_label >= group_[grouping_method].number) {
       PRINT_INPUT_ERROR("velocity_ramp group label is out of range.");
     }
   }
@@ -480,22 +478,15 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
   printf("Add a linear velocity ramp once.\n");
   printf("    %s from %g to %g A/fs.\n", tokens[1].c_str(), vlo, vhi);
   printf("    %s from %g to %g A.\n", tokens[4].c_str(), clo, chi);
-  if (selected_group != nullptr) {
+  if (grouping_method >= 0) {
     printf("    for group %d in grouping method %d.\n", group_label, grouping_method);
   } else {
     printf("    for the whole system.\n");
   }
 
-  velocity_.apply_ramp(
-    vdim,
-    vlo * TIME_UNIT_CONVERSION,
-    vhi * TIME_UNIT_CONVERSION,
-    dim,
-    clo,
-    chi,
-    selected_group,
-    group_label,
-    atom_);
+  vlo *= TIME_UNIT_CONVERSION;
+  vhi *= TIME_UNIT_CONVERSION;
+  velocity_.apply_ramp(vdim, vlo, vhi, dim, clo, chi, grouping_method, group_label, group_, atom_);
 }
 
 void Run::parse_correct_velocity(

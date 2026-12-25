@@ -914,7 +914,7 @@ Ensemble_TI_Liquid::fe(double x, const double coef[4], const double sum_spline[1
   return result;
 }
 
-void Ensemble_TI_Liquid::init(const int number_of_steps, const Atom& atom)
+void Ensemble_TI_Liquid::init(const int number_of_steps, Atom& atom)
 {
   if (auto_switch_) {
     t_switch_ = (int)(number_of_steps * 0.4);
@@ -936,7 +936,7 @@ void Ensemble_TI_Liquid::init(const int number_of_steps, const Atom& atom)
   fprintf(output_file_, "lambda,dlambda,pe,eUF\n");
   int N = atom.number_of_atoms;
 
-  local_states_.initialize(N, rand());
+  local_states_.initialize(get_local_atoms(atom), rand());
   local_UF_.resize(local_count());
   {
     local_UF_[0].resize(N + 3, 0.0);

@@ -318,7 +318,7 @@ void Ensemble_TI_Spring::compute2(
   const bool need_output = find_lambda(step, box, group, atoms, thermo);
   add_spring_force(box, atoms);
   if (need_output) {
-    espring_ = get_espring_sum();
+    espring_ = get_espring_sum(atoms);
     fprintf(
       output_file_,
       "%e,%e,%e,%e\n",

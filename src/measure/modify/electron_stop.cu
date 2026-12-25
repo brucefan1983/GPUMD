@@ -135,7 +135,7 @@ void Electron_Stop::apply_stopping_force(const double time_step, Atom& atom)
     compute_stopping_force(time_step, local_atoms.atom, work, local_atoms.stream);
     sum_components(n, 3, work.force.data(), sums_[local_atoms.index].data(), 1, local_atoms.stream);
   }
-  share_force_sum(sums_);
+  share_sum(sums_, 3);
   for (auto local_atoms : get_local_atoms(atom)) {
     const int n = local_atoms.atom.number_of_atoms;
     if (!n)

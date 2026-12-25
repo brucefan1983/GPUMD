@@ -25,7 +25,6 @@ Major contributors:
 #include "nep_spin.cuh"
 #include "runtime.cuh"
 #include "utilities/error.cuh"
-#include "utilities/nep_io/nep_spin_model_file.cuh"
 #include "utilities/run_input.cuh"
 #include <climits>
 #include <cmath>
@@ -95,19 +94,24 @@ void Spin_Runtime::initialize(Atom& atom) const
         PRINT_INPUT_ERROR("Active spin components must be finite.");
     }
   }
-  atom.spin_per_atom.copy_from_host(atom.cpu_spin_per_atom.data());
-  atom.spin_velocity_per_atom.copy_from_host(atom.cpu_spin_velocity_per_atom.data());
 }
 
-std::unique_ptr<Potential> Spin_Runtime::create_potential(const std::string& filename, int atoms)
+NEP_Spin_Model_File Spin_Runtime::read_model(const std::string& filename)
 {
   std::ifstream input(filename);
   NEP_Spin_Model_File file;
   std::string error;
   if (!file.read(input, error))
     PRINT_INPUT_ERROR(error.c_str());
+  return file;
+}
+
+std::unique_ptr<Potential>
+Spin_Runtime::create_potential(const NEP_Spin_Model_File& file, int atoms)
+{
   auto potential = std::make_unique<NEP_Spin>(file, atoms, true);
-  neighbors_.initialize_auto(potential->rc, atoms);
+  if (atoms)
+    neighbors_.initialize_auto(potential->rc, atoms);
   types_ = potential->spin_types();
   return potential;
 }

@@ -204,10 +204,16 @@ void Dump_Shock_NEMD::pre_run(
       slice_vol_ *= box.cpu_h[i * 4]; // create vectors to store hist
   slice_vol_ *= bin_size_;
 
-  const size_t bins = bins_;
-  momentum_.resize(4 * bins);
-  properties_.resize(5 * bins);
-  profile_.resize(6 * bins);
+  const int count = local_count();
+  momentum_.resize(count);
+  properties_.resize(count);
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    momentum_[p].resize(size_t(bins_) * 4);
+    properties_[p].resize(size_t(bins_) * 5);
+  }
+  profile_.resize(6 * size_t(bins_));
+
   temp_file_ = my_fopen("temperature_hist.txt", "w");
   pxx_file_ = my_fopen("pxx_hist.txt", "w");
   pyy_file_ = my_fopen("pyy_hist.txt", "w");
@@ -292,9 +298,16 @@ void Dump_Shock_NEMD::end_of_step(
   Force&)
 {
   const size_t bins = bins_;
-  sample_momentum(atom, momentum_, nullptr);
-  sample_properties(atom, momentum_, properties_, nullptr);
-  double* data = properties_.data();
+  for (auto domain : get_local_atoms(atom)) {
+    sample_momentum(domain.atom, momentum_[domain.index], domain.stream);
+  }
+  share_sum(momentum_, 4 * bins);
+  for (auto domain : get_local_atoms(atom)) {
+    sample_properties(
+      domain.atom, momentum_[domain.index], properties_[domain.index], domain.stream);
+  }
+  share_sum(properties_, 5 * bins, false);
+  double* data = properties_[0].data();
   gpu_calc2<<<(bins_ - 1) / 128 + 1, 128>>>(
     bins_,
     slice_vol_,
@@ -302,15 +315,15 @@ void Dump_Shock_NEMD::end_of_step(
     data + bins,
     data + 2 * bins,
     data + 3 * bins,
-    momentum_.data() + 3 * bins,
+    momentum_[0].data() + 3 * bins,
     data + 4 * bins);
   GPU_CHECK_KERNEL
   double* profile = profile_.data();
   double* density = profile + 4 * bins;
   double* velocity = profile + 5 * bins;
-  properties_.copy_to_host(profile, 4 * bins);
-  momentum_.copy_to_host(density, bins, 3 * bins);
-  momentum_.copy_to_host(velocity, bins);
+  properties_[0].copy_to_host(profile, 4 * bins);
+  momentum_[0].copy_to_host(density, bins, 3 * bins);
+  momentum_[0].copy_to_host(velocity, bins);
   for (int i = 0; i < bins_; i++) {
     velocity[i] /= 0.01 * TIME_UNIT_CONVERSION;
     density[i] *= 1.660538921;
