@@ -29,6 +29,7 @@ Major contributors:
 #include "measure/modify/deform.cuh"
 #include "minimize/minimize.cuh"
 #include "model/box.cuh"
+#include "model/local_atoms.cuh"
 #include "model/read_xyz.cuh"
 #include "phonon/hessian.cuh"
 #include "phonon/nep_hessian_command.cuh"
@@ -79,33 +80,24 @@ static __global__ void gpu_find_largest_v2(
   }
 }
 
-__device__ double device_v2_max[1];
-
 static double calculate_time_step(
-  MultiGPU* multi,
-  Atom& atom,
+  const Local_Atom_Range& atoms,
   double max_distance,
   double initial_step,
-  GPU_Vector<double>* partial,
-  double* single)
+  GPU_Vector<double>* max_v2)
 {
-  double maximum = 0.0;
-  for (auto local : make_atom_range(multi, atom)) {
-    const int n = local.atom.number_of_atoms;
+  for (auto local_atoms : atoms) {
+    const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
-    auto* v = local.atom.velocity_per_atom.data();
-    gpu_find_largest_v2<<<1, 1024, 0, local.stream>>>(
-      n, (n - 1) / 1024 + 1, v, v + n, v + 2 * n, multi ? partial[local.index].data() : single);
+    auto* v = local_atoms.atom.velocity_per_atom.data();
+    gpu_find_largest_v2<<<1, 1024, 0, local_atoms.stream>>>(
+      n, (n - 1) / 1024 + 1, v, v + n, v + 2 * n, max_v2[local_atoms.index].data());
     GPU_CHECK_KERNEL
   }
-  if (multi) {
-    const double* values = multi->read_partials(partial, 1);
-    for (int p = 0; p < multi->number_of_partitions(); ++p)
-      maximum = std::max(maximum, values[p]);
-  } else {
-    CHECK(gpuMemcpy(&maximum, single, sizeof(double), gpuMemcpyDeviceToHost));
-  }
+  double single;
+  const double* values = atoms.read_partials(max_v2, &single, 1);
+  const double maximum = *std::max_element(values, values + atoms.size());
   return maximum > 0.0 ? std::min(initial_step, max_distance / sqrt(maximum)) : initial_step;
 }
 
@@ -250,16 +242,11 @@ void Run::perform_a_run(const int number_of_steps)
   const bool updates = measure_.has_updates();
   const bool stream_verlet = multi && type == EnsembleType::NVE && !atom_.has_spin && !updates;
   const double initial_time_step = time_step_;
-  std::vector<GPU_Vector<double>> partial;
-  double* single = nullptr;
-  if (adaptive_time_step) {
-    if (multi) {
-      partial.resize(multi->number_of_partitions());
-      for (auto local : make_atom_range(multi))
-        partial[local.index].resize(1);
-    } else {
-      CHECK(gpuGetSymbolAddress((void**)&single, device_v2_max));
-    }
+  const auto atoms = make_atom_range(multi, atom_);
+  if (adaptive_time_step && max_v2_.empty()) {
+    max_v2_.resize(atoms.size());
+    for (auto local_atoms : atoms)
+      max_v2_[local_atoms.index].resize(1);
   }
 
   const auto time_begin = std::chrono::high_resolution_clock::now();
@@ -269,8 +256,8 @@ void Run::perform_a_run(const int number_of_steps)
     const auto sample = measure_.plan(step);
     velocity_.correct_velocity(step, group_, atom_, multigpu_);
     if (adaptive_time_step)
-      time_step_ = calculate_time_step(
-        multi, atom_, max_distance_per_step_, initial_time_step, partial.data(), single);
+      time_step_ =
+        calculate_time_step(atoms, max_distance_per_step_, initial_time_step, max_v2_.data());
     global_time_ += time_step_;
 
     integrate_.compute1(time_step_, step, number_of_steps, group_, box_, atom_, thermo_);
@@ -503,7 +490,6 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
     PRINT_INPUT_ERROR("velocity_ramp requires finite coordinates with chi > clo and finite width.");
   }
 
-  const Group* selected_group = nullptr;
   int group_label = -1;
   int grouping_method = -1;
   if (num_param == 10) {
@@ -515,10 +501,9 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
       grouping_method >= static_cast<int>(group_.size())) {
       PRINT_INPUT_ERROR("velocity_ramp grouping method is out of range.");
     }
-    selected_group = &group_[grouping_method];
     if (
       !is_valid_int(tokens[9], &group_label) || group_label < 0 ||
-      group_label >= selected_group->number) {
+      group_label >= group_[grouping_method].number) {
       PRINT_INPUT_ERROR("velocity_ramp group label is out of range.");
     }
   }
@@ -526,40 +511,20 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
   printf("Add a linear velocity ramp once.\n");
   printf("    %s from %g to %g A/fs.\n", tokens[1].c_str(), vlo, vhi);
   printf("    %s from %g to %g A.\n", tokens[4].c_str(), clo, chi);
-  if (selected_group != nullptr) {
+  if (grouping_method >= 0) {
     printf("    for group %d in grouping method %d.\n", group_label, grouping_method);
   } else {
     printf("    for the whole system.\n");
   }
 
-  if (multigpu_.distributed() && !multigpu_.initialized()) {
-    if (has_velocity_in_xyz_ && initial_velocity_.empty())
-      initial_velocity_ = atom_.cpu_velocity_per_atom;
-    const int n = atom_.number_of_atoms;
-    for (int i = 0; i < n; ++i) {
-      if (selected_group && selected_group->cpu_label[i] != group_label)
-        continue;
-      const double r = atom_.cpu_position_per_atom[i + dim * n];
-      const double fraction = std::min(1.0, std::max(0.0, (r - clo) / (chi - clo)));
-      atom_.cpu_velocity_per_atom[i + vdim * n] +=
-        ((1.0 - fraction) * vlo + fraction * vhi) * TIME_UNIT_CONVERSION;
-    }
-    return;
-  }
-  for (auto local : make_atom_range(multigpu_.distributed() ? &multigpu_ : nullptr, atom_)) {
-    velocity_.apply_ramp(
-      vdim,
-      vlo * TIME_UNIT_CONVERSION,
-      vhi * TIME_UNIT_CONVERSION,
-      dim,
-      clo,
-      chi,
-      selected_group ? &local.group(group_, grouping_method) : nullptr,
-      group_label,
-      local.atom,
-      local.stream);
-  }
-  multigpu_.synchronize();
+  if (
+    multigpu_.distributed() && !multigpu_.initialized() && has_velocity_in_xyz_ &&
+    initial_velocity_.empty())
+    initial_velocity_ = atom_.cpu_velocity_per_atom;
+  vlo *= TIME_UNIT_CONVERSION;
+  vhi *= TIME_UNIT_CONVERSION;
+  velocity_.apply_ramp(
+    vdim, vlo, vhi, dim, clo, chi, grouping_method, group_label, group_, atom_, multigpu_);
 }
 
 void Run::parse_correct_velocity(

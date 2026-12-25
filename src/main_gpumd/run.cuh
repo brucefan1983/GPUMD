@@ -67,6 +67,7 @@ private:
   std::vector<double> initial_position_;
   std::vector<double> initial_velocity_;
   MultiGPU multigpu_;
+  std::vector<GPU_Vector<double>> max_v2_;
   Force force_;
   Integrate integrate_;
   Measure measure_;

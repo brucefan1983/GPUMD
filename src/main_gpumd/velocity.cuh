@@ -46,10 +46,11 @@ public:
     const int dim,
     const double clo,
     const double chi,
-    const Group* selected_group,
-    const int group_label,
+    const int method,
+    const int label,
+    const std::vector<Group>& group,
     Atom& atom,
-    gpuStream_t stream);
+    MultiGPU& multigpu);
 
   void finalize();
 

@@ -439,30 +439,30 @@ static __global__ void apply_velocity_correction(
   }
 }
 
+static __host__ __device__ double
+interpolate_velocity(double r, double clo, double chi, double vlo, double vhi)
+{
+  if (r <= clo)
+    return vlo;
+  if (r >= chi)
+    return vhi;
+  const double fraction = (r - clo) / (chi - clo);
+  return (1.0 - fraction) * vlo + fraction * vhi;
+}
+
 static __global__ void apply_velocity_ramp(
-  const int count,
-  const int* contents,
-  const double vlo,
-  const double vhi,
-  const double clo,
-  const double chi,
+  Group_Selection selection,
+  double vlo,
+  double vhi,
+  double clo,
+  double chi,
   const double* position,
   double* velocity)
 {
   const int k = blockIdx.x * blockDim.x + threadIdx.x;
-  if (k < count) {
-    const int n = contents == nullptr ? k : contents[k];
-    const double r = position[n];
-    double dv;
-    if (r <= clo) {
-      dv = vlo;
-    } else if (r >= chi) {
-      dv = vhi;
-    } else {
-      const double s = (r - clo) / (chi - clo);
-      dv = (1.0 - s) * vlo + s * vhi;
-    }
-    velocity[n] += dv;
+  if (k < selection.count) {
+    const int n = selection.ids ? selection.ids[k] : k;
+    velocity[n] += interpolate_velocity(position[n], clo, chi, vlo, vhi);
   }
 }
 
@@ -473,28 +473,40 @@ void Velocity::apply_ramp(
   const int dim,
   const double clo,
   const double chi,
-  const Group* selected_group,
-  const int group_label,
+  const int method,
+  const int label,
+  const std::vector<Group>& group,
   Atom& atom,
-  gpuStream_t stream)
+  MultiGPU& multigpu)
 {
-  const int N = atom.number_of_atoms;
-  const int count = selected_group == nullptr ? N : selected_group->cpu_size[group_label];
-  if (count == 0) {
+  MultiGPU* multi = multigpu.distributed() ? &multigpu : nullptr;
+  if (multi && !multi->initialized()) {
+    const int n = atom.number_of_atoms;
+    for (int i = 0; i < n; ++i) {
+      if (method >= 0 && group[method].cpu_label[i] != label)
+        continue;
+      const double r = atom.cpu_position_per_atom[i + dim * n];
+      atom.cpu_velocity_per_atom[i + vdim * n] += interpolate_velocity(r, clo, chi, vlo, vhi);
+    }
     return;
   }
-  const int* contents = selected_group ? selected_group->ids(group_label) : nullptr;
-  const int block_size = 128;
-  apply_velocity_ramp<<<(count - 1) / block_size + 1, block_size, 0, stream>>>(
-    count,
-    contents,
-    vlo,
-    vhi,
-    clo,
-    chi,
-    atom.position_per_atom.data() + dim * N,
-    atom.velocity_per_atom.data() + vdim * N);
-  GPU_CHECK_KERNEL
+  for (auto local_atoms : make_atom_range(multi, atom)) {
+    auto& local_atom = local_atoms.atom;
+    const int n = local_atom.number_of_atoms;
+    const auto selection = select_group(n, local_atoms.groups(group), method, label);
+    if (!selection.count)
+      continue;
+    apply_velocity_ramp<<<(selection.count - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
+      selection,
+      vlo,
+      vhi,
+      clo,
+      chi,
+      local_atom.position_per_atom.data() + dim * n,
+      local_atom.velocity_per_atom.data() + vdim * n);
+    GPU_CHECK_KERNEL
+  }
+  multigpu.synchronize();
 }
 
 static void correct_group_velocity(
