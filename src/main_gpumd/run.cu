@@ -145,7 +145,7 @@ Run::Run(const RunInput& run_input, int partitions)
   }
 
   multigpu_.configure(
-    multigpu_.select_partitions(partitions, run_input, box_, atom_), atom_, group_, thermo_);
+    force_.select_partitions(partitions, run_input, box_, atom_), atom_, group_, thermo_);
 
   print_line_1();
   printf("Finished initializing positions and related parameters.\n");

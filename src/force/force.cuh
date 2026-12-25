@@ -29,6 +29,7 @@
 #include <vector>
 
 class RunInput;
+struct MolecularInput;
 struct NEP_Model;
 class Spin_Runtime;
 class Atom;
@@ -45,6 +46,7 @@ class Force
 public:
   Force(void);
   ~Force();
+  int select_partitions(int partitions, const RunInput& input, const Box& box, const Atom& atom);
 
   void request_neighbors(double cutoff);
   void initialize_partitions(const Box& box, double requested = 0.0);
@@ -99,6 +101,7 @@ public:
   Potential& get_potential(const int index);
 
 private:
+  std::unique_ptr<MolecularInput> molecular_input_;
   MultiGPU* multigpu_ = nullptr;
   std::vector<std::unique_ptr<NEP_Model>> nep_models_;
   std::vector<std::vector<std::unique_ptr<Potential>>> domain_potentials_;

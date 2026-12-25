@@ -34,6 +34,7 @@ Major contributors:
 #include "force/ilp/ilp_tmd_sw.cuh"
 #include "force/lj/lj.cuh"
 #include "force/meam/meam.cuh"
+#include "force/molecular/input.cuh"
 #include "force/molecular/molecular.cuh"
 #include "force/nep/nep.cuh"
 #include "force/nep_charge/partition.cuh"
@@ -98,7 +99,7 @@ static std::unique_ptr<Potential> create_non_nep_potential(
         PRINT_INPUT_ERROR(
           "The molecular potential requires a force-field file and a topology file.");
       return std::make_unique<Molecular>(
-        tokens[1].c_str(), tokens[2].c_str(), atom, devices != nullptr);
+        read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), atom), atom, devices != nullptr);
     case Model::Reaxff:
       if (tokens.size() != 2)
         PRINT_INPUT_ERROR("ReaxFF requires exactly one potential file.\n");
@@ -242,6 +243,12 @@ void Force::parse_potential(
           domain_potentials_.back().push_back(std::move(local));
         CHECK(gpuStreamSynchronize(nullptr));
       }
+    } else if (
+      model.type == Potential_Model::Molecular && molecular_input_ && tokens.size() == 3 &&
+      !run_input.contains("dftd3")) {
+      potential =
+        std::make_unique<Molecular>(std::move(*molecular_input_), atom, multigpu_ != nullptr);
+      molecular_input_.reset();
     } else {
       potential = create_single_potential(model, tokens, box, atom, run_input, multigpu_);
     }

@@ -1,3 +1,4 @@
+#include "force/force.cuh"
 #include "force/molecular/input.cuh"
 #include "force/single_potential.cuh"
 #include "integrate/integrate.cuh"
@@ -71,7 +72,11 @@ static bool supports_distributed_command(const std::vector<std::string>& tokens)
 }
 
 #endif
-static std::string single_gpu_reason(const RunInput& run_input, const Box& box, const Atom& atom)
+static std::string single_gpu_reason(
+  const RunInput& run_input,
+  const Box& box,
+  const Atom& atom,
+  std::unique_ptr<MolecularInput>& molecular)
 {
 #ifdef GPUMD_WPE_ENABLED
   return "WPE";
@@ -94,9 +99,10 @@ static std::string single_gpu_reason(const RunInput& run_input, const Box& box, 
       if (!model.supports_partitions())
         return "potential " + model.name;
       if (model.type == Potential_Model::Molecular && tokens.size() == 3) {
-        const auto input = read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), atom);
-        if (!input.pppm_spacing_)
-          for (float charge : input.charges_)
+        molecular = std::make_unique<MolecularInput>(
+          read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), atom));
+        if (!molecular->pppm_spacing_)
+          for (float charge : molecular->charges_)
             if (charge != 0.0f)
               return "molecular Ewald";
       }
@@ -110,11 +116,11 @@ static std::string single_gpu_reason(const RunInput& run_input, const Box& box, 
 #endif
 }
 
-int MultiGPU::select_partitions(
+int Force::select_partitions(
   int partitions, const RunInput& run_input, const Box& box, const Atom& atom)
 {
   if (partitions > 1) {
-    const auto reason = single_gpu_reason(run_input, box, atom);
+    const auto reason = single_gpu_reason(run_input, box, atom, molecular_input_);
     if (!reason.empty()) {
       printf("Using GPU 0 only: %s.\n", reason.c_str());
       partitions = 1;

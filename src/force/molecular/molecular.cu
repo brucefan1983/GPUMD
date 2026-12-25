@@ -35,11 +35,10 @@ Major contributors:
 #include <cmath>
 #include <utility>
 
-Molecular::Molecular(const char* forcefield, const char* topology, Atom& atom, bool distributed)
+Molecular::Molecular(MolecularInput input, Atom& atom, bool distributed)
   : work_(new Workspace[distributed ? MultiGPU::max_partitions : 1]),
     num_atoms_(atom.number_of_atoms)
 {
-  MolecularInput input = read_molecular_input(forcefield, topology, atom);
   rc = input.cutoff_;
   bool charged = false;
   for (int i = 0; i < num_atoms_; ++i) {
@@ -1136,6 +1135,8 @@ void Molecular::compute_partitions(const Force_Batch& batch)
     const auto domain = batch.domain(p);
     work.compute_pairs(domain, *this, part.local_id.data(), batch.candidates(p));
     work.compute_bonded(domain);
+    if (!distributed_pppm_)
+      continue;
     atoms[p] = {
       n,
       atom.charge.data(),
@@ -1146,7 +1147,7 @@ void Molecular::compute_partitions(const Force_Batch& batch)
       atom.force_per_atom.data(),
       atom.virial_per_atom.data()};
   }
-  if (!input_->charges_.empty()) {
+  if (distributed_pppm_) {
     devices.synchronize();
     distributed_pppm_->compute(
       devices, box, atoms, alpha_, true, input_->pppm_spacing_, true, false);
