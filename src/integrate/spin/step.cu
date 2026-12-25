@@ -219,6 +219,7 @@ void Spin_Ensemble::refresh_endpoint(
   const bool midpoint = uses_lattice_midpoint();
   const Box endpoint_box = box;
   if (midpoint) {
+    spin_integrator_->update_initial();
     start_position_.update();
     endpoint_position_.initialize(get_local_atoms(atom), 3);
     endpoint_images_.initialize(get_local_atoms(atom), 3);
@@ -246,6 +247,8 @@ void Spin_Ensemble::refresh_endpoint(
       atom_data.position_image.fill_async(0, local_atoms.stream);
     }
     evaluate(force, box, atom, group);
+    endpoint_position_.update();
+    endpoint_images_.update();
   }
   if (use_spin_sib_)
     spin_integrator_->compute2(dt);
@@ -259,12 +262,14 @@ void Spin_Ensemble::refresh_endpoint(
         break;
       }
       evaluate(force, box, atom, group);
+      if (midpoint) {
+        endpoint_position_.update();
+        endpoint_images_.update();
+      }
     }
   }
   if (midpoint) {
     box = endpoint_box;
-    endpoint_position_.update();
-    endpoint_images_.update();
     for (auto local_atoms : get_local_atoms(atom)) {
       const int p = local_atoms.index;
       local_atoms.atom.position_per_atom.copy_from_device_async(

@@ -296,9 +296,6 @@ void QTB_Bath::update_time_filter(Local_Atom_Range atoms, const double target_te
 void QTB_Bath::refresh_colored_random_force(Local_Atom_Range atoms)
 {
   const double gamma3_prefactor = sqrt(2.0 * fric_coef_ * 12.0 / h_timestep_);
-  local_states_.update();
-  for (auto& history : history_)
-    history.update();
   fran_.initialize(atoms, 3);
   for (auto local_atoms : atoms) {
     const int p = local_atoms.index;
@@ -352,6 +349,9 @@ void QTB_Bath::apply_half_step(Local_Atom_Range atoms)
 
 void QTB_Bath::compute1(Local_Atom_Range atoms, double temperature)
 {
+  local_states_.update();
+  for (auto& history : history_)
+    history.update();
   if (counter_mu_ == 0) {
     update_time_filter(atoms, temperature);
     refresh_colored_random_force(atoms);
