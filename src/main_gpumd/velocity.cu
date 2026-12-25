@@ -180,12 +180,7 @@ static __global__ void find_center_sums(
   for (int k = blockIdx.x * blockDim.x + threadIdx.x; k < selection.count;
        k += blockDim.x * gridDim.x) {
     const int n = selection.ids ? selection.ids[k] : k;
-    const double m = mass[n];
-    values[0] += m;
-    for (int d = 0; d < 3; ++d) {
-      values[1 + d] += m * position[n + d * N];
-      values[4 + d] += m * velocity[n + d * N];
-    }
+    add_center_sums(n, N, mass, position, velocity, values);
   }
   sum_correction_components(values);
   if (threadIdx.x == 0) {
@@ -197,7 +192,7 @@ static __global__ void find_center_sums(
 
 struct Velocity_Correction {
   double values[9];
-  __device__ double operator[](int i) const { return values[i]; }
+  __device__ operator const double*() const { return values; }
 };
 
 static __host__ __device__ void correction_center(const double* values, double* parameters)
@@ -251,22 +246,7 @@ static __global__ void find_rotation_sums(
   for (int k = blockIdx.x * blockDim.x + threadIdx.x; k < selection.count;
        k += blockDim.x * gridDim.x) {
     const int n = selection.ids ? selection.ids[k] : k;
-    const double m = mass[n];
-    const double x = position[n] - parameters[0];
-    const double y = position[n + N] - parameters[1];
-    const double z = position[n + 2 * N] - parameters[2];
-    const double vx = velocity[n] - parameters[3];
-    const double vy = velocity[n + N] - parameters[4];
-    const double vz = velocity[n + 2 * N] - parameters[5];
-    values[0] += m * (y * y + z * z);
-    values[1] += m * (x * x + z * z);
-    values[2] += m * (x * x + y * y);
-    values[3] -= m * x * y;
-    values[4] -= m * y * z;
-    values[5] -= m * x * z;
-    values[6] += m * (y * vz - z * vy);
-    values[7] += m * (z * vx - x * vz);
-    values[8] += m * (x * vy - y * vx);
+    add_rotation_sums(n, N, mass, position, velocity, parameters, values);
   }
   sum_correction_components(values);
   if (threadIdx.x == 0) {
@@ -287,15 +267,7 @@ static __global__ void apply_velocity_correction(
   for (int k = blockIdx.x * blockDim.x + threadIdx.x; k < selection.count;
        k += blockDim.x * gridDim.x) {
     const int n = selection.ids ? selection.ids[k] : k;
-    const double x = position[n] - parameters[0];
-    const double y = position[n + N] - parameters[1];
-    const double z = position[n + 2 * N] - parameters[2];
-    velocity[n] -= parameters[3];
-    velocity[n + N] -= parameters[4];
-    velocity[n + 2 * N] -= parameters[5];
-    velocity[n] -= parameters[7] * z - parameters[8] * y;
-    velocity[n + N] -= parameters[8] * x - parameters[6] * z;
-    velocity[n + 2 * N] -= parameters[6] * y - parameters[7] * x;
+    subtract_motion(n, N, position, parameters, velocity);
   }
 }
 
@@ -412,8 +384,7 @@ static void correct_group_velocity(
 void Velocity::correct_velocity(
   const int step, const std::vector<Group>& group, const Local_Atom_Range& atoms)
 {
-  const int N = atoms.number_of_atoms();
-  if (!do_velocity_correction || step % velocity_correction_interval != 0 || N == 0) {
+  if (!do_velocity_correction || step % velocity_correction_interval != 0) {
     return;
   }
 
@@ -437,14 +408,14 @@ void Velocity::correct_velocity(
       break;
     for (int phase = 0; phase < 3; ++phase) {
       const int width = phase == 0 ? 7 : 9;
-      for (auto local : atoms) {
-        auto& a = local.atom;
-        const int n = a.number_of_atoms;
+      for (auto local_atoms : atoms) {
+        auto& atom = local_atoms.atom;
+        const int n = atom.number_of_atoms;
         if (!n)
           continue;
-        const auto stream = local.stream;
-        auto& sums = correction_sums_[local.index];
-        auto& parameters = correction_parameters_[local.index];
+        const auto stream = local_atoms.stream;
+        auto& sums = correction_sums_[local_atoms.index];
+        auto& parameters = correction_parameters_[local_atoms.index];
         if (phase == 0) {
           const size_t required =
             9 * static_cast<size_t>(std::min((n - 1) / CORRECTION_BLOCK_SIZE + 1, 1024));
@@ -454,7 +425,7 @@ void Velocity::correct_velocity(
             parameters.resize(9 * batch);
         }
         for (int i = 0; i < batch; ++i) {
-          const auto selection = select_group(n, local.groups(group), method, labels[i]);
+          const auto selection = select_group(n, local_atoms.groups(group), method, labels[i]);
           auto* values = parameters.data() + width * i;
           if (!selection.count) {
             if (phase < 2)
@@ -462,7 +433,7 @@ void Velocity::correct_velocity(
             continue;
           }
           correct_group_velocity(
-            phase, a, selection, sums.data(), values, multi ? correction + i : nullptr, stream);
+            phase, atom, selection, sums.data(), values, multi ? correction + i : nullptr, stream);
         }
       }
       if (multi && phase < 2) {
