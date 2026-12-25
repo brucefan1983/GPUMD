@@ -197,12 +197,6 @@ public:
   int partition_direction() const { return partition_direction_; }
   Partition& partition(int p) { return partitions_[p]; }
 
-  struct Atom_Layout {
-    size_t generation;
-    int label, method;
-    std::vector<std::vector<int>> ids;
-  };
-
   struct Atom_Samples {
     std::vector<std::vector<int>> ids;
     std::vector<State_Route> routes;
@@ -253,25 +247,18 @@ public:
 private:
   template <typename T, bool component_major>
   friend class Atom_State;
-  std::shared_ptr<Atom_Layout> atom_layout(int label, int method);
-  const State_Route* state_routes(const std::shared_ptr<Atom_Layout>& old, const Atom_Layout& next);
-  void build_routes(
-    State_Route* routes, const std::vector<std::vector<int>>& target, const Atom_Layout* source);
+  void build_routes(State_Route* routes, const std::vector<std::vector<int>>& target);
   void pack_state(
     int p, const State_Route& route, size_t n, size_t bytes, size_t planes, const void* field);
-  void transfer_state(
-    const State_Route* route, const std::vector<std::vector<int>>& target, size_t bytes);
+  void transfer_state(const State_Route* route, size_t bytes);
   void
   unpack_state(int p, const State_Route& route, size_t n, size_t bytes, size_t planes, void* field);
   void validate_order();
   bool same_periodicity(const Box& box) const;
   size_t validated_generation_ = size_t(-1);
   size_t atom_generation_ = 0;
-  std::vector<std::shared_ptr<Atom_Layout>> layouts_;
   State_Route migration_[max_partitions];
-  State_Route remap_[max_partitions];
   GPU_Vector<unsigned char> state_send_[max_partitions], state_receive_[max_partitions];
-  std::weak_ptr<Atom_Layout> remap_source_;
   Atom* atom_ = nullptr;
   std::vector<Group>* group_ = nullptr;
   bool unwrapped_enabled_ = false;

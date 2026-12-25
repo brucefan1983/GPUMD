@@ -27,14 +27,13 @@ public:
   void initialize(Local_Atom_Range atoms, size_t width = 1)
   {
     if (atoms.partitions())
-      initialize_partitions(*atoms.partitions(), -1, 0, width);
+      initialize_partitions(*atoms.partitions(), width);
     else
       initialize(atoms.number_of_atoms(), width);
   }
   void initialize(int count, size_t width = 1)
   {
     multi_ = nullptr;
-    layout_.reset();
     width_ = width;
     fields_.resize(1);
     if (fields_[0].size() != width * count)
@@ -63,59 +62,50 @@ public:
   }
   void update()
   {
-    if (!layout_ || layout_->generation == multi_->atom_generation())
+    if (!multi_ || generation_ == multi_->atom_generation())
       return;
     auto& multi = *multi_;
-    auto next = multi.atom_layout(layout_->label, layout_->method);
-    const auto* route = multi.state_routes(layout_, *next);
+    if (generation_ + 1 != multi.atom_generation())
+      PRINT_INPUT_ERROR("Per-atom state missed a migration.");
+    const auto* route = multi.migration_;
     const int count = multi.number_of_partitions();
     const size_t bytes = width_ * sizeof(T);
     for (int p = 0; p < count; ++p) {
       if (!route[p].active)
         continue;
-      const size_t size = layout_->ids[p].size();
+      const size_t size = fields_[p].size() / width_;
       if (size * width_ != fields_[p].size())
         PRINT_INPUT_ERROR("Per-atom state has an unexpected size.");
       multi.pack_state(p, route[p], size, bytes, component_major ? width_ : 1, data(p));
     }
-    multi.transfer_state(route, next->ids, bytes);
+    multi.transfer_state(route, bytes);
     for (int p = 0; p < count; ++p) {
       if (!route[p].active)
         continue;
       gpu_detail::Device_Guard guard(multi.device_id(p));
-      const size_t size = next->ids[p].size();
+      const size_t size = multi.local_atom(p).number_of_atoms;
       fields_[p].resize_reuse(size * width_);
       multi.unpack_state(p, route[p], size, bytes, component_major ? width_ : 1, data(p));
     }
-    layout_ = std::move(next);
+    generation_ = multi.atom_generation();
   }
 
-  void initialize_group(Local_Atom_Range atoms, const Group& group, int label, int method)
-  {
-    if (atoms.partitions())
-      initialize_partitions(*atoms.partitions(), label, method, 1);
-    else
-      initialize(group.cpu_size[label]);
-  }
-  int global_id(int p, int i) const { return layout_ ? layout_->ids[p][i] : i; }
+  int global_id(int p, int i) const { return multi_ ? multi_->partition(p).cpu_global_id[i] : i; }
   Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(multi_, atom); }
   std::vector<GPU_Vector<T>>& fields() { return fields_; }
   GPU_Vector<T>& field(const Local_Atoms& local_atoms) { return fields_[local_atoms.index]; }
   T* data(int p) { return fields_[p].data(); }
 
 private:
-  void initialize_partitions(MultiGPU& multi, int group, int method, size_t width)
+  void initialize_partitions(MultiGPU& multi, size_t width)
   {
-    auto layout = multi.atom_layout(group, method);
-    if (layout_ == layout && width_ == width)
-      return;
     multi_ = &multi;
+    generation_ = multi.atom_generation();
     width_ = width;
-    layout_ = std::move(layout);
     fields_.resize(multi.number_of_partitions());
     for (int p = 0; p < multi.number_of_partitions(); ++p) {
       gpu_detail::Device_Guard guard(multi.device_id(p));
-      const size_t size = width * layout_->ids[p].size();
+      const size_t size = width * multi.local_atom(p).number_of_atoms;
       if (fields_[p].size() != size)
         fields_[p].resize_reuse(size);
     }
@@ -123,12 +113,12 @@ private:
 
   void check_scalar_layout() const
   {
-    if (width_ != 1 || (layout_ && layout_->label >= 0))
+    if (width_ != 1)
       PRINT_INPUT_ERROR("Expected one scalar per atom.");
   }
 
   MultiGPU* multi_ = nullptr;
   size_t width_ = 1;
-  std::shared_ptr<MultiGPU::Atom_Layout> layout_;
+  size_t generation_ = 0;
   std::vector<GPU_Vector<T>> fields_;
 };

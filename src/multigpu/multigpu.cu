@@ -729,23 +729,16 @@ void MultiGPU::migrate(Box& box)
   }
   synchronize();
   update_metadata(changed);
-  for (const auto& layout : layouts_) {
-    if (layout->label >= 0 || layout.use_count() == 1)
+  for (int p = 0; p < count; ++p) {
+    auto& route = migration_[p];
+    route.active = changed[p];
+    if (!changed[p])
       continue;
-    for (int p = 0; p < count; ++p) {
-      auto& route = migration_[p];
-      route.active = changed[p];
-      if (!changed[p])
-        continue;
-      auto& data = exchanges_[p];
-      std::copy_n(data.starts, count + 1, route.starts);
-      std::swap(route.pack, data.order);
-    }
-    break;
+    auto& data = exchanges_[p];
+    std::copy_n(data.starts, count + 1, route.starts);
+    std::swap(route.pack, data.order);
   }
   ++atom_generation_;
-  layouts_.clear();
-  remap_source_.reset();
   for (int p = 0; p < count; ++p) {
     if (!changed[p]) {
       continue;
