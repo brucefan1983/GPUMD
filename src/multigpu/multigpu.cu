@@ -250,9 +250,12 @@ void MultiGPU::set_direction(const std::string& direction)
 double MultiGPU::neighbor_cells(const Box& box, double cutoff)
 {
   const double width = get_buffered_cell_size(cutoff + NEIGHBOR_SKIN);
+  const int periodic[] = {box.pbc_x, box.pbc_y, box.pbc_z};
+  const double volume = box.get_volume();
   double cells = 1;
   for (int d = 0; d < 3; ++d)
-    cells *= std::max(1.0, std::floor(box.get_volume() / box.get_area(d) / width));
+    if (periodic[d])
+      cells *= std::max(1.0, std::floor(volume / box.get_area(d) / width));
   return cells;
 }
 
@@ -832,16 +835,15 @@ static __global__ void assemble_atoms(
   const int i = first + blockIdx.x * blockDim.x + threadIdx.x;
   if (i < end) {
     const int j = i - owned;
+    const size_t offset = i < owned ? 0 : size_t(j) * (local_spin ? 6 : 3);
     if (local_id) {
       local_id[i] = i < owned ? id[i] : metadata[j].y;
       local_type[i] = i < owned ? type[i] : metadata[j].x;
     }
     for (int d = 0; d < 3; ++d) {
-      local_position[i + d * local] =
-        i < owned ? position[i + d * owned] : values[(local_spin ? 6u : 3u) * size_t(j) + d];
+      local_position[i + d * local] = i < owned ? position[i + d * owned] : values[offset + d];
       if (local_spin)
-        local_spin[i + d * local] =
-          i < owned ? spin[i + d * owned] : values[(local_spin ? 6u : 3u) * size_t(j) + d + 3];
+        local_spin[i + d * local] = i < owned ? spin[i + d * owned] : values[offset + d + 3];
     }
   }
 }
@@ -1043,8 +1045,6 @@ bool MultiGPU::update_partitions(Box& box)
     migrate(box);
     if (count > 1)
       classify(box, true);
-    partitions_valid_ = true;
-    box_at_build_ = box;
     if (!changed_.size())
       changed_.resize(count);
   }
@@ -1154,21 +1154,26 @@ bool MultiGPU::update_partitions(Box& box)
       data.changed.fill_async(0, stream);
     }
   }
-  if (rebuild)
+  if (rebuild) {
     build_neighbors(box);
+    box_at_build_ = box;
+    partitions_valid_ = true;
+  }
   return rebuild;
 }
 
 void MultiGPU::build_neighbors(Box& box)
 {
   const double cells = neighbor_cells(box, rc_);
+  const bool check_memory =
+    cells > 16777216 && (!partitions_valid_ || cells > neighbor_cells(box_at_build_, rc_));
   NeighborBuild pending[max_partitions];
   for (int p = 0; p < number_of_partitions_; ++p) {
     auto& part = partitions_[p];
     if (!part.num_local)
       continue;
     gpu_detail::Device_Guard guard(part.device_id);
-    if (cells > 16777216) {
+    if (check_memory) {
       size_t available, total;
       CHECK(gpuMemGetInfo(&available, &total));
       if (cells * 2 * sizeof(int) > available)

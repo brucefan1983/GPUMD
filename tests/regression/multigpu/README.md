@@ -78,6 +78,11 @@ The long check runs 1000 NVE steps with a silicon potential.
 | `dispatch` | Single-device fallback reasons and outputs including fully nonperiodic boxes, consistent axes and independent replica allocation |
 | `errors` | Invalid commands and partition counts, conflicting axes and radial/angular neighbor overflow |
 
+MEAM, ILP, liquid TI, GKMA, HNEMA and native enhanced sampling check GPU 0 fallback.
+Molecular cases exercise the common neighbor list, topology remapping after migration,
+empty partitions, PPPM and fallback for very sparse grids or direct Ewald.
+The spin ZBL case sets the outer radius equal to the angular cutoff.
+
 Positive comparisons use the same generated input and checks on each target.
 The runner reuses the ordinary result within a case for identical input hashes.
 When both targets run at the same P it also compares their outputs directly.

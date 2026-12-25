@@ -106,7 +106,7 @@ def fcp(p, order=6, width=20.0625, missing=False, wide=False):
     return files
 
 
-def chain(p, axis, method, empty=False, missing=False):
+def chain(p, axis, method, empty=False, missing=False, drift=0):
     width = 30.0625
     lines = ['molecular 1 C', 'cutoff 5', 'types 2', '0 C', '1 C', 'pairs 3',
              '0 0 3.2 .003', '0 1 3.4 .005', '1 1 3.6 .004', 'bond_types 1', '0 23 1.53',
@@ -122,7 +122,7 @@ def chain(p, axis, method, empty=False, missing=False):
         for x, y, z, t, q in ((1.53, 6, 6, 1, -.25), (-.59, 7.41, 6, 0, .125),
                               (14 if missing else 6.8, 7.2, 6.5, 1, .125),
                               (2.12, 6, 7.41, 0, -.25), (-.0021, 6, 6, 1, .25)):
-            speed = .018 if x == -.0021 else -.001
+            speed = drift + (.018 if x == -.0021 else -.001)
             sites.append(('C', edge + x, y, z, speed, 0))
             terms['atoms'].append((t, q if method else 0))
         terms['bonds'].extend([(a, b, 0), (b, c, 0), (c, d, 0)])
@@ -225,6 +225,7 @@ def cases(repo, p):
     sparse = chain(p, 'x', '')
     sparse['model.xyz'] = sparse['model.xyz'].replace(' 16 0 0 0 16"', ' 1024 0 0 0 1024"')
     yield simulation('molecular_sparse', sparse, 'molecular', counts=(2,), fallback='sparse molecular grid.')
+    yield simulation('molecular_migration', chain(p, 'x', '', drift=8), 'molecular')
     yield simulation('molecular_chain', chain(p, 'x', ''), 'molecular')
     yield simulation('molecular_ewald', chain(p, 'y', 'ewald'), 'molecular', 'y', quick=True,
                      fallback='molecular Ewald.')

@@ -389,10 +389,20 @@ class ToolTests(unittest.TestCase):
             for name in names:
                 case = catalogue[name]
                 self.assertEqual((case.kind, case.reason), ('fallback', reason), name)
-        for name in ('molecular_chain', 'molecular_pppm', 'pppm_slab', 'qnep_mixed',
+        for name in ('molecular_chain', 'molecular_migration', 'molecular_pppm', 'spin_zbl', 'pppm_slab', 'qnep_mixed',
                      'qnep3_pppm', 'nep_vdw_pppm', 'qnep3_vdw_pppm', 'spin_nvt_lan_glsd',
                      'sd_migration', 'structure', 'selected_structure', 'history_widths'):
             self.assertEqual(catalogue[name].kind, 'distributed', name)
+
+    def test_partition_neighborhoods(self):
+        catalogue = cli.catalogue(2)
+        for name in ('molecular_chain', 'molecular_sparse', 'molecular_migration'):
+            frame = cases.only_frame(self.xyz(catalogue[name].files['model.xyz']))
+            cells = math.prod(math.floor(length / 3.000001) for length in checks.lattice(frame)[::4])
+            self.assertEqual(cells > 1048576, name == 'molecular_sparse')
+            if name == 'molecular_migration':
+                self.assertGreater(min(frame['data']['vel'][::3]) * .025 * 3, .5)
+        self.assertIn('zbl 1 5', catalogue['spin_zbl'].files['nep.txt'])
 
     def test_partition_interfaces(self):
         for p in range(2, 9):

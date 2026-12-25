@@ -229,6 +229,9 @@ def cases(repo, p):
 
     yield from fire_cases(model, p)
     yield spin('fire_tspin', 'nve_tspin mass_factor 1.5', 'tspin', counts=(2, 3, 8), fire=True, velocity=True)
+    zbl = spin('zbl', 'nve', 'fixed', counts=(2, 3))
+    zbl.files['nep.txt'] = model.read_text().replace('model nep_spin\n', 'model nep_spin\nzbl 1 5\n')
+    yield zbl
     yield spin('fixed', 'nve', 'fixed', counts=(2, 3), crossing=True)
     yield spin('field', 'nve', 'fixed', actions=FIELD, counts=(2, 3),
                spec={'control': 'spin_fixed', 'compare_control': check_field})
