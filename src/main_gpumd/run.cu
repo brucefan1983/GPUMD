@@ -28,6 +28,7 @@ Major contributors:
 #include "measure/modify/deform.cuh"
 #include "minimize/minimize.cuh"
 #include "model/box.cuh"
+#include "model/local_atoms.cuh"
 #include "model/read_xyz.cuh"
 #include "phonon/hessian.cuh"
 #include "phonon/nep_hessian_command.cuh"
@@ -39,76 +40,51 @@ Major contributors:
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
 #include "velocity.cuh"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 
-static __global__ void gpu_find_largest_v2(
-  int N, int number_of_rounds, double* g_vx, double* g_vy, double* g_vz, double* g_v2_max)
+static __global__ void find_max_speed_squared(int n, const double* velocity, double* result)
 {
-  int tid = threadIdx.x;
-  __shared__ double s_data[1024];
-  s_data[tid] = 0.0;
-  for (int round = 0; round < number_of_rounds; ++round) {
-    int n = round * 1024 + tid;
-    if (n < N) {
-      double vx = g_vx[n];
-      double vy = g_vy[n];
-      double vz = g_vz[n];
-      double v2 = vx * vx + vy * vy + vz * vz;
-      if (s_data[tid] < v2) {
-        s_data[tid] = v2;
-      }
-    }
+  const int tid = threadIdx.x;
+  __shared__ double maximum[1024];
+  double value = 0.0;
+  for (int i = tid; i < n; i += blockDim.x) {
+    const double vx = velocity[i];
+    const double vy = velocity[i + n];
+    const double vz = velocity[i + 2 * n];
+    value = fmax(value, vx * vx + vy * vy + vz * vz);
   }
+  maximum[tid] = value;
   __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      if (s_data[tid] < s_data[tid + offset]) {
-        s_data[tid] = s_data[tid + offset];
-      }
-    }
+  for (int offset = blockDim.x / 2; offset; offset /= 2) {
+    if (tid < offset)
+      maximum[tid] = fmax(maximum[tid], maximum[tid + offset]);
     __syncthreads();
   }
-
-  if (tid == 0) {
-    g_v2_max[0] = s_data[0];
-  }
+  if (tid == 0)
+    *result = maximum[0];
 }
 
-__device__ double device_v2_max[1];
-
-static void calculate_time_step(
-  double max_distance_per_step,
-  GPU_Vector<double>& velocity_per_atom,
-  double initial_time_step,
-  double& time_step)
+static double calculate_time_step(
+  const Local_Atom_Range& atoms,
+  double max_distance,
+  double initial_step,
+  GPU_Vector<double>* max_v2)
 {
-  if (max_distance_per_step <= 0.0) {
-    return;
+  for (auto local_atoms : atoms) {
+    const auto& atom = local_atoms.atom;
+    if (!atom.number_of_atoms)
+      continue;
+    find_max_speed_squared<<<1, 1024, 0, local_atoms.stream>>>(
+      atom.number_of_atoms, atom.velocity_per_atom.data(), max_v2[local_atoms.index].data());
+    GPU_CHECK_KERNEL
   }
-  const int N = velocity_per_atom.size() / 3;
-  double* gpu_v2_max;
-  CHECK(gpuGetSymbolAddress((void**)&gpu_v2_max, device_v2_max));
-  gpu_find_largest_v2<<<1, 1024>>>(
-    N,
-    (N - 1) / 1024 + 1,
-    velocity_per_atom.data(),
-    velocity_per_atom.data() + N,
-    velocity_per_atom.data() + N * 2,
-    gpu_v2_max);
-  GPU_CHECK_KERNEL
-  double cpu_v2_max[1] = {0.0};
-  CHECK(gpuMemcpy(cpu_v2_max, gpu_v2_max, sizeof(double), gpuMemcpyDeviceToHost));
-  double cpu_v_max = sqrt(cpu_v2_max[0]);
-  double time_step_min = max_distance_per_step / cpu_v_max;
-
-  if (time_step_min < initial_time_step) {
-    time_step = time_step_min;
-  } else {
-    time_step = initial_time_step;
-  }
+  double single;
+  const auto* values = atoms.read_partials(max_v2, &single, 1);
+  const double maximum = *std::max_element(values, values + atoms.size());
+  return maximum > 0.0 ? std::min(initial_step, max_distance / sqrt(maximum)) : initial_step;
 }
 
 static void
@@ -274,7 +250,13 @@ void Run::perform_a_run(const int number_of_steps)
   atom_.update_unwrapped_position(box_);
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
 
-  double initial_time_step = time_step_;
+  const auto atoms = make_atom_range(atom_);
+  const double initial_time_step = time_step_;
+  if (adaptive_time_step && max_v2_.empty()) {
+    max_v2_.resize(atoms.size());
+    for (auto local_atoms : atoms)
+      max_v2_[local_atoms.index].resize(1);
+  }
 
   const auto time_begin = std::chrono::high_resolution_clock::now();
 
@@ -283,8 +265,9 @@ void Run::perform_a_run(const int number_of_steps)
     const auto sample = measure_.plan(step);
     velocity_.correct_velocity(step, group_, atom_);
 
-    calculate_time_step(
-      max_distance_per_step_, atom_.velocity_per_atom, initial_time_step, time_step_);
+    if (adaptive_time_step)
+      time_step_ =
+        calculate_time_step(atoms, max_distance_per_step_, initial_time_step, max_v2_.data());
     global_time_ += time_step_;
 
     integrate_.compute1(time_step_, step, number_of_steps, group_, box_, atom_, thermo_);
