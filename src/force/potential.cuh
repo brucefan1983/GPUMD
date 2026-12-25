@@ -73,11 +73,6 @@ public:
   virtual void compute(const Force_Input& input);
   virtual void compute_partitions(const Force_Batch& batch);
   virtual double domain_cutoff() const { return name_ ? rc : 0.0; }
-  virtual double partition_cutoff() const
-  {
-    const double cutoff = domain_cutoff();
-    return cutoff > 0.0 ? cutoff : rc;
-  }
   void compute_domain(
     const Force_Domain& domain, const Candidate_List& candidates, const Force_Context& context);
 

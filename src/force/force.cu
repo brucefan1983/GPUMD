@@ -262,13 +262,12 @@ void Force::parse_potential(
       PRINT_INPUT_ERROR("Potential creation failed.");
     if (multigpu_ && model.layout == Potential_Model::Domain) {
       const double cutoff = potential->domain_cutoff();
-      const double radius = potential->partition_cutoff();
-      if (!(cutoff > 0.0 && radius >= cutoff && std::isfinite(radius)))
+      if (!(cutoff > 0.0 && potential->rc >= cutoff && std::isfinite(potential->rc)))
         PRINT_INPUT_ERROR("Invalid partitioned potential cutoff.");
       for (int p = 1; p < multigpu_->number_of_partitions(); ++p) {
         gpu_detail::Device_Guard guard(multigpu_->device_id(p));
         auto local = create_single_potential(model, tokens, box, atom, run_input, multigpu_);
-        if (!local || local->domain_cutoff() != cutoff || local->partition_cutoff() != radius)
+        if (!local || local->domain_cutoff() != cutoff || local->rc != potential->rc)
           PRINT_INPUT_ERROR("Potential cutoffs differ between partitions.");
         domain_potentials_.back().push_back(std::move(local));
       }

@@ -109,8 +109,6 @@ private:
   Neighbor_Request request_;
   std::unique_ptr<NeighborManager> fallback_;
   void complete_neighbors(Box& box, int n, const GPU_Vector<double>& position);
-  double neighbor_cutoff_ = 0.0;
-  bool uses_nep_neighbors() const { return !has_non_nep_ && !spin_runtime_; }
   enum class PotentialMode { Unspecified, Sum, Average };
   PotentialMode potential_mode_ = PotentialMode::Unspecified;
 

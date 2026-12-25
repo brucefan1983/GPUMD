@@ -960,18 +960,18 @@ static __global__ void check_displacement_and_pack(
     atomicExch(changed, 1);
 }
 
-bool MultiGPU::needs_rebuild(const Box& box, double cutoff)
+bool MultiGPU::needs_rebuild(const Box& box)
 {
   if (
-    !partitions_valid_ || cutoff != cutoff_at_build_ || box.pbc_x != box_at_build_.pbc_x ||
-    box.pbc_y != box_at_build_.pbc_y || box.pbc_z != box_at_build_.pbc_z)
+    !partitions_valid_ || box.pbc_x != box_at_build_.pbc_x || box.pbc_y != box_at_build_.pbc_y ||
+    box.pbc_z != box_at_build_.pbc_z)
     return true;
   const bool deformed = !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h);
   BoxDeformation deformation{};
-  double limit = deformed
-                   ? deformation.displacement_limit(
-                       box, box_at_build_, std::max(rc_, cutoff) + NEIGHBOR_SKIN, NEIGHBOR_SKIN)
-                   : 0.5 * NEIGHBOR_SKIN;
+  double limit =
+    deformed
+      ? deformation.displacement_limit(box, box_at_build_, rc_ + NEIGHBOR_SKIN, NEIGHBOR_SKIN)
+      : 0.5 * NEIGHBOR_SKIN;
   for (int d = 0; d < 3; ++d)
     limit -= std::numeric_limits<float>::epsilon() *
              (box.get_cell_vector_length(d) + box_at_build_.get_cell_vector_length(d));
@@ -1034,17 +1034,16 @@ void MultiGPU::wait_for_ghost_reads()
   }
 }
 
-bool MultiGPU::update_partitions(Box& box, double cutoff)
+bool MultiGPU::update_partitions(Box& box)
 {
   const int count = number_of_partitions_;
-  const bool rebuild = needs_rebuild(box, cutoff);
+  const bool rebuild = needs_rebuild(box);
   const size_t width = atom_->has_spin ? 6 : 3;
   if (rebuild) {
     migrate(box);
     if (count > 1)
       classify(box, true);
     partitions_valid_ = true;
-    cutoff_at_build_ = cutoff;
     box_at_build_ = box;
     if (!changed_.size())
       changed_.resize(count);
@@ -1156,13 +1155,13 @@ bool MultiGPU::update_partitions(Box& box, double cutoff)
     }
   }
   if (rebuild)
-    build_neighbors(box, cutoff);
+    build_neighbors(box);
   return rebuild;
 }
 
-void MultiGPU::build_neighbors(Box& box, double cutoff)
+void MultiGPU::build_neighbors(Box& box)
 {
-  const double cells = neighbor_cells(box, cutoff);
+  const double cells = neighbor_cells(box, rc_);
   NeighborBuild pending[max_partitions];
   for (int p = 0; p < number_of_partitions_; ++p) {
     auto& part = partitions_[p];
@@ -1178,7 +1177,7 @@ void MultiGPU::build_neighbors(Box& box, double cutoff)
     const int rows = part.num_centers;
     pending[p].status = neighbor_status_.data() + p;
     part.neighbor_manager.build(
-      part.num_local, rows, cutoff, box, part.local_position, part.stream.get(), &pending[p]);
+      part.num_local, rows, rc_, box, part.local_position, part.stream.get(), &pending[p]);
   }
   for (int p = 0; p < number_of_partitions_; ++p) {
     auto& build = pending[p];
@@ -1188,7 +1187,7 @@ void MultiGPU::build_neighbors(Box& box, double cutoff)
     gpu_detail::Device_Guard guard(part.device_id);
     if (!part.neighbor_manager.finish_build(build))
       part.neighbor_manager.build(
-        part.num_local, build.rows, cutoff, box, part.local_position, build.stream, &build);
+        part.num_local, build.rows, rc_, box, part.local_position, build.stream, &build);
   }
 }
 
@@ -1205,7 +1204,7 @@ check_local_positions(int n, int stride, const double* position, const double* l
 bool MultiGPU::can_reuse_positions(const Box& box, double cutoff)
 {
   if (
-    !partitions_valid_ || cutoff > cutoff_at_build_ || box.pbc_x != box_at_build_.pbc_x ||
+    !partitions_valid_ || cutoff > rc_ || box.pbc_x != box_at_build_.pbc_x ||
     box.pbc_y != box_at_build_.pbc_y || box.pbc_z != box_at_build_.pbc_z ||
     !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h))
     return false;

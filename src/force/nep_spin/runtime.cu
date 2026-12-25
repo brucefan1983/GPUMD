@@ -110,6 +110,9 @@ Spin_Runtime::create_potential(const std::string& filename, int atoms, MultiGPU*
   std::string error;
   if (!file.read(input, error))
     PRINT_INPUT_ERROR(error.c_str());
+  if (devices && file.enable_zbl && file.zbl_rc_outer > file.rc_angular)
+    PRINT_INPUT_ERROR(
+      "Multi-GPU NEP-spin requires the ZBL outer cutoff to fit the angular cutoff.");
   auto potential = std::make_unique<NEP_Spin>(file, devices ? 0 : atoms, true);
   if (devices) {
     domains_.resize(devices->number_of_partitions());

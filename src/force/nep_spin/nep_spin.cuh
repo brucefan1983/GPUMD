@@ -207,11 +207,6 @@ public:
     const double* spin,
     double* mforce);
 
-  double partition_cutoff() const override
-  {
-    return zbl_.enabled && zbl_.rc_outer > rc ? zbl_.rc_outer : rc;
-  }
-
   const std::vector<int>& spin_types() const override { return model_.spin_type_active; }
 
 private:

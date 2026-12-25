@@ -17,14 +17,10 @@ void Force::initialize_partitions(const Box& box, double requested)
     PRINT_INPUT_ERROR("A potential must be specified before the first run.");
   if (!multigpu_)
     return;
-  neighbor_cutoff_ = requested;
-  double halo_cutoff = 0.5 * requested;
-  for (const auto& potential : potentials_) {
-    const double cutoff = potential->partition_cutoff();
-    halo_cutoff = std::max(halo_cutoff, cutoff);
-    neighbor_cutoff_ = std::max(neighbor_cutoff_, uses_nep_neighbors() ? potential->rc : cutoff);
-  }
-  multigpu_->initialize(box, halo_cutoff);
+  double cutoff = 0.0;
+  for (const auto& potential : potentials_)
+    cutoff = std::max(cutoff, potential->rc);
+  multigpu_->initialize(box, cutoff);
 }
 
 void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
@@ -42,7 +38,7 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
         atom.position_image.data(),
         local_atoms.stream);
   }
-  const bool rebuilt = multigpu.update_partitions(box, neighbor_cutoff_);
+  const bool rebuilt = multigpu.update_partitions(box);
   for (auto local_atoms : make_atom_range(multigpu_)) {
     const int p = local_atoms.index;
     auto& part = multigpu.partition(p);

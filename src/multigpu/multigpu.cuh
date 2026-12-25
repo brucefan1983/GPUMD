@@ -190,7 +190,7 @@ public:
       CHECK(gpuStreamSynchronize(part.stream.get()));
     }
   }
-  bool update_partitions(Box& box, double cutoff);
+  bool update_partitions(Box& box);
   bool can_reuse_positions(const Box& box, double cutoff);
   void exchange_inner(float* const* field);
   const std::vector<Group>& groups() const { return *group_; }
@@ -295,7 +295,6 @@ private:
   int number_of_bins_ = 0;
   double rc_ = 0.0;
   Box box_at_build_{};
-  double cutoff_at_build_ = 0.0;
   bool partitions_valid_ = false;
   GPU_Pinned_Vector<int> changed_;
   GPU_Pinned_Vector<int> host_counts_;
@@ -318,10 +317,10 @@ private:
   void transfer_to_current(
     int from, int to, const void* src, void* dst, size_t bytes, const GPU_Stream& stream);
   bool any_partition_changed();
-  bool needs_rebuild(const Box& box, double cutoff);
+  bool needs_rebuild(const Box& box);
   void migrate(Box& box);
   void classify(const Box& box, bool ghosts);
-  void build_neighbors(Box& box, double cutoff);
+  void build_neighbors(Box& box);
   void update_metadata(const bool* changed);
 
   void partition_atoms(const Box& box, const Atom& atom);
