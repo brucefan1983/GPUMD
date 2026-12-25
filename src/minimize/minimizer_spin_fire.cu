@@ -459,7 +459,7 @@ struct Minimizer_Spin_FIRE::Workspace {
       box(box),
       atom(atom),
       group(group),
-      multi(force.multigpu()),
+      multi(fire.multi_),
       count(multi ? multi->number_of_partitions() : 1),
       cell_scale(std::cbrt(box.get_volume())),
       saved_box(box),
@@ -480,7 +480,7 @@ struct Minimizer_Spin_FIRE::Workspace {
     } else if (multi || atom.position_image.size()) {
       images.initialize(make_atom_range(multi, atom), 3);
     }
-    fire.initialize_reduction(multi, NUM_STATS + (fire.relax_atoms_ ? 15 : 0));
+    fire.initialize_reduction(NUM_STATS + (fire.relax_atoms_ ? 15 : 0));
     state.initialize(make_atom_range(multi, atom), fire.relax_atoms_ ? 16 : 10);
     for (int p = 0; p < count; ++p) {
       Local local_atoms(*this, p);
@@ -841,6 +841,7 @@ void Minimizer_Spin_FIRE::compute(
   Force& force, Box& box, Atom& atom, GPU_Vector<double>&, std::vector<Group>& group)
 {
   CHECK(gpuSetDevice(0));
+  multi_ = force.multigpu();
   Workspace work(*this, force, box, atom, group);
   double dt = dt_0_, alpha = alpha_start_;
   const double dt_max = relax_atoms_ ? dt_max_joint_ : dt_max_spin_;

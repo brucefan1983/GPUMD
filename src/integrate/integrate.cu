@@ -284,7 +284,7 @@ void Integrate::compute2(
     multigpu_->synchronize();
 }
 
-static EnsembleType partition_ensemble(const std::string& name)
+static EnsembleType parse_ensemble_type(const std::string& name)
 {
   struct Entry {
     const char* name;
@@ -331,8 +331,9 @@ static EnsembleType partition_ensemble(const std::string& name)
 
 bool Integrate::supports_partitions(const std::string& name)
 {
-  return name != "ti_nep" &&
-         (partition_ensemble(name) != EnsembleType::UNKNOWN || Spin_Ensemble::supports(name));
+  const auto method = parse_ensemble_type(name);
+  return method == EnsembleType::UNKNOWN ? Spin_Ensemble::supports(name)
+                                         : method != EnsembleType::TI_NEP;
 }
 
 void Integrate::parse_ensemble(
@@ -355,7 +356,7 @@ void Integrate::parse_ensemble(
 
   // 1. Determine the integration method
   const bool spin = Spin_Ensemble::supports(tokens[1]);
-  const auto method = partition_ensemble(tokens[1]);
+  const auto method = parse_ensemble_type(tokens[1]);
   if (method == EnsembleType::NVE) {
     ensemble_ = std::make_unique<Ensemble_NVE>(tokens);
     type_ = method;

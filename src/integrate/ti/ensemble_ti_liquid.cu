@@ -936,7 +936,7 @@ void Ensemble_TI_Liquid::init(const int number_of_steps, const Atom& atom)
   fprintf(output_file_, "lambda,dlambda,pe,eUF\n");
   int N = atom.number_of_atoms;
 
-  local_states_.initialize(multigpu_, N, rand());
+  local_states_.initialize(N, rand(), multigpu_);
   local_UF_.resize(local_count());
   if (!multigpu_) {
     local_UF_[0].resize(N + 3, 0.0);

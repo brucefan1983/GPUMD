@@ -33,7 +33,7 @@ Minimizer_FIRE_Replica::Minimizer_FIRE_Replica(
   const int number_of_atoms, const int number_of_steps, const double force_tolerance)
   : Minimizer_FIRE(number_of_atoms, number_of_steps, force_tolerance)
 {
-  initialize_fire(nullptr, true);
+  initialize_fire(true);
 }
 
 Minimizer_FIRE_Replica::Result Minimizer_FIRE_Replica::compute(

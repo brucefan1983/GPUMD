@@ -244,19 +244,10 @@ void Ensemble_TI_Base::add_spring_force(const Box& box, Atom& atom)
   }
 }
 
-double sum_ti_energy(MultiGPU* multi, GPU_Vector<double>* energy)
+double sum_ti_energy(GPU_Vector<double>* energy)
 {
   double sum = 0.0;
-  if (multi) {
-    for (auto local_atoms : make_atom_range(multi)) {
-      const int n = local_atoms.atom.number_of_atoms;
-      if (!n)
-        continue;
-      gpu_sum_ti_energy<<<1, 1024, 0, local_atoms.stream>>>(n, energy[local_atoms.index].data());
-      GPU_CHECK_KERNEL
-    }
-    multi->reduce_sum(energy, &sum, 1);
-  } else if (energy->size()) {
+  if (energy->size()) {
     gpu_sum_ti_energy<<<1, 1024>>>(energy->size(), energy->data());
     GPU_CHECK_KERNEL
     energy->copy_to_host(&sum, 1);
@@ -264,7 +255,21 @@ double sum_ti_energy(MultiGPU* multi, GPU_Vector<double>* energy)
   return sum;
 }
 
-double Ensemble_TI_Base::get_espring_sum() { return sum_ti_energy(multigpu_, energy_.data()); }
+double Ensemble_TI_Base::get_espring_sum()
+{
+  if (!multigpu_)
+    return sum_ti_energy(energy_.data());
+  for (auto local_atoms : make_atom_range(multigpu_)) {
+    const int n = local_atoms.atom.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_sum_ti_energy<<<1, 1024, 0, local_atoms.stream>>>(n, energy_[local_atoms.index].data());
+    GPU_CHECK_KERNEL
+  }
+  double sum;
+  multigpu_->reduce_sum(energy_.data(), &sum, 1);
+  return sum;
+}
 
 void Ensemble_TI::initialize_before_first_step(
   const double,

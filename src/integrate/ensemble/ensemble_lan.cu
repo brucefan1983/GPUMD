@@ -30,7 +30,7 @@ Major contributors:
 #include "utilities/read_file.cuh"
 #include <cstdlib>
 
-void Langevin_State::initialize(MultiGPU* multi, int n, int seed)
+void Langevin_State::initialize(int n, int seed, MultiGPU* multi)
 {
   if (multi) {
     initialize_partitions(*multi, seed, nullptr, -1, 0);
@@ -49,7 +49,7 @@ void Langevin_State::initialize_group(
   if (auto* multi = atoms.partitions())
     initialize_partitions(*multi, rand(), &group, label, grouping_method);
   else
-    initialize(nullptr, group.cpu_size[label], rand());
+    initialize(group.cpu_size[label], rand());
 }
 
 void Langevin_State::initialize_partitions(

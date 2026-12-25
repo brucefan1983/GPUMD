@@ -29,10 +29,10 @@ struct Langevin_Region {
 class Langevin_State : public Atom_State<gpurandState>
 {
 public:
-  void initialize(MultiGPU* multi, int n, int seed);
+  void initialize(int n, int seed, MultiGPU* multi = nullptr);
   void initialize(Local_Atom_Range atoms, int seed)
   {
-    initialize(atoms.partitions(), atoms.number_of_atoms(), seed);
+    initialize(atoms.number_of_atoms(), seed, atoms.partitions());
   }
   void
   initialize_group(Local_Atom_Range atoms, const Group& group, int label, int grouping_method = 0);

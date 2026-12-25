@@ -114,10 +114,10 @@ void Minimizer_FIRE::Step::adapt(bool reset, bool cell)
   }
 }
 
-void Minimizer_FIRE::initialize_fire(MultiGPU* multi, bool replica, bool cell)
+void Minimizer_FIRE::initialize_fire(bool replica, bool cell)
 {
-  initialize_reduction(multi, cell ? 11 : 3, replica);
-  velocity_.initialize(multi, number_of_atoms_, 3);
+  initialize_reduction(cell ? 11 : 3, replica);
+  velocity_.initialize(multi_, number_of_atoms_, 3);
 }
 
 void Minimizer_FIRE::reset_velocity(Atom& atom, gpuStream_t stream)
@@ -209,7 +209,8 @@ void Minimizer_FIRE::compute(
   GPU_Vector<double>& position_per_atom,
   std::vector<Group>& group)
 {
-  initialize_fire(force.multigpu());
+  multi_ = force.multigpu();
+  initialize_fire();
   reset_velocity(atom);
   Step control;
   printf("\nEnergy minimization started.\n");

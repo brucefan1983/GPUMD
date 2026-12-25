@@ -58,15 +58,14 @@ static __global__ void reduce_properties(
     totals[column] = sums[0];
 }
 
-void Minimizer::initialize_reduction(MultiGPU* multi, int width, bool pinned)
+void Minimizer::initialize_reduction(int width, bool pinned)
 {
-  multi_ = multi;
-  const int count = multi ? multi->number_of_partitions() : 1;
+  const int count = multi_ ? multi_->number_of_partitions() : 1;
   totals_.resize(count);
-  if (multi || pinned)
+  if (multi_ || pinned)
     partial_.resize(width * count);
   for (int p = 0; p < count; ++p) {
-    gpu_detail::Device_Guard guard(multi ? multi->device_id(p) : 0, multi != nullptr);
+    gpu_detail::Device_Guard guard(multi_ ? multi_->device_id(p) : 0, multi_ != nullptr);
     totals_[p].resize(width);
   }
 }

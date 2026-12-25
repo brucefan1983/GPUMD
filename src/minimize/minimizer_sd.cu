@@ -59,13 +59,14 @@ void Minimizer_SD::compute(
   GPU_Vector<double>& position_per_atom,
   std::vector<Group>& group)
 {
-  auto* multi = force.multigpu();
-  initialize_reduction(multi, 2);
+  multi_ = force.multigpu();
+  initialize_reduction(2);
+  const auto atoms = make_atom_range(multi_, atom);
   auto current = evaluate(force, box, atom, position_per_atom, group);
   Atom trial;
   Atom_State<double, true> saved;
   Atom_State<int, true> images;
-  if (!multi) {
+  if (!multi_) {
     trial.number_of_atoms = number_of_atoms_;
     trial.position_per_atom.resize(static_cast<size_t>(number_of_atoms_) * 3);
     trial.force_per_atom.resize(static_cast<size_t>(number_of_atoms_) * 3);
@@ -81,16 +82,16 @@ void Minimizer_SD::compute(
       break;
     }
 
-    if (multi) {
-      saved.initialize(make_atom_range(multi, atom), 3);
-      images.initialize(make_atom_range(multi, atom), 3);
+    if (multi_) {
+      saved.initialize(atoms, 3);
+      images.initialize(atoms, 3);
     }
-    for (auto local_atoms : make_atom_range(multi, atom)) {
+    for (auto local_atoms : atoms) {
       auto& atom_data = local_atoms.atom;
       const int n = atom_data.number_of_atoms;
       if (!n)
         continue;
-      if (multi) {
+      if (multi_) {
         atom_data.position_per_atom.copy_to_device_async(
           saved.data(local_atoms.index), local_atoms.stream);
         atom_data.position_image.copy_to_device_async(
@@ -104,12 +105,12 @@ void Minimizer_SD::compute(
         labels,
         position_step / force_max,
         atom_data.force_per_atom.data(),
-        multi ? atom_data.position_per_atom.data() : position_per_atom.data(),
-        multi ? atom_data.position_per_atom.data() : trial.position_per_atom.data());
+        multi_ ? atom_data.position_per_atom.data() : position_per_atom.data(),
+        multi_ ? atom_data.position_per_atom.data() : trial.position_per_atom.data());
       GPU_CHECK_KERNEL
     }
     Properties next;
-    if (multi) {
+    if (multi_) {
       next = evaluate(force, box, atom, position_per_atom, group);
     } else {
       force.compute(
@@ -125,10 +126,10 @@ void Minimizer_SD::compute(
     }
 
     if (next.energy > current.energy) {
-      if (multi) {
+      if (multi_) {
         saved.update();
         images.update();
-        for (auto local_atoms : make_atom_range(multi)) {
+        for (auto local_atoms : atoms) {
           if (!local_atoms.atom.number_of_atoms)
             continue;
           local_atoms.atom.position_per_atom.copy_from_device_async(
@@ -140,7 +141,7 @@ void Minimizer_SD::compute(
       }
       position_step *= decreasing_factor;
     } else {
-      if (!multi) {
+      if (!multi_) {
         trial.position_per_atom.copy_to_device(position_per_atom.data());
         trial.force_per_atom.copy_to_device(atom.force_per_atom.data());
         trial.potential_per_atom.copy_to_device(atom.potential_per_atom.data());

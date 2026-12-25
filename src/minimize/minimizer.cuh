@@ -61,7 +61,7 @@ protected:
     double virial[9];
   };
 
-  void initialize_reduction(MultiGPU* multi, int width, bool pinned = false);
+  void initialize_reduction(int width, bool pinned = false);
   Properties evaluate(
     Force& force,
     Box& box,

@@ -55,7 +55,8 @@ void Minimizer_FIRE_Box_Change::compute(
   GPU_Vector<double>& position_per_atom,
   std::vector<Group>& group)
 {
-  initialize_fire(force.multigpu(), false, true);
+  multi_ = force.multigpu();
+  initialize_fire(false, true);
   reset_velocity(atom);
   Cell cell{box, std::cbrt(box.get_volume()), {}};
   Step control;

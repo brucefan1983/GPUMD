@@ -159,7 +159,7 @@ void Ensemble_TI_Nep::init(
   int N = atom.number_of_atoms;
 
   thermo_cpu_.resize(thermo.size());
-  local_states_.initialize(multigpu_, N, rand());
+  local_states_.initialize(N, rand());
 
   potential_nep2_.resize(N);
   force_nep2_.resize(3 * N);
@@ -269,7 +269,7 @@ void Ensemble_TI_Nep::compute2(
      virial_nep2_,
      group});
   find_thermo(box, group, atoms, thermo);
-  pe_nep2_ = sum_ti_energy(nullptr, &potential_nep2_);
+  pe_nep2_ = sum_ti_energy(&potential_nep2_);
   find_lambda(step, atoms.number_of_atoms);
   add_nep2_force(
     atoms.number_of_atoms, lambda_, atoms.force_per_atom.data(), force_nep2_.data(), nullptr);

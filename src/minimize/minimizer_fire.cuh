@@ -53,7 +53,7 @@ protected:
     void adapt(bool reset, bool cell);
   };
 
-  void initialize_fire(MultiGPU* multi, bool replica = false, bool cell = false);
+  void initialize_fire(bool replica = false, bool cell = false);
   void reset_velocity(Atom& atom, gpuStream_t stream = nullptr);
   bool step_fixed(
     const Properties& values,
