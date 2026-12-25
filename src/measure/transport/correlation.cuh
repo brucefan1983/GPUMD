@@ -49,8 +49,6 @@ public:
 
 private:
   struct Block {
-    int device = 0;
-    int group = 0;
     size_t count = 0;
     gpuStream_t stream = nullptr;
     GPU_Vector<double> mass;
@@ -68,13 +66,12 @@ private:
   };
 
   Block single_;
-  const Group* selection_ = nullptr;
-  int group_ = -1;
+  const Group* all_groups_ = nullptr;
+  Group_Selection selected_{};
   GPU_Vector<int> ids_;
   int steps_ = 0;
   int origins_ = 0;
   int direction_ = -1;
-  int groups_ = 1;
-  const int* selected_ids(int group) const;
+  int group_count() const { return all_groups_ ? all_groups_->number : 1; }
   void sample(const Atom& atom, int sample, bool position);
 };
