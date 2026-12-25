@@ -49,7 +49,7 @@ void Measure_Sample::begin()
   for (auto* field : fields())
     field->begin();
   if (structure_cutoff > 0 || search_.cells)
-    search_.begin(gpu_);
+    search_.begin();
   for (auto& field : double_fields_)
     field.valid = false;
   for (auto& field : float_fields_)
@@ -203,11 +203,20 @@ const std::vector<float>& Measure_Sample::get(GPU_Vector<float> Atom::* key, int
 }
 
 Structure_Data Measure_Sample::structure_data(
-  const Atom& atom, const Box& box, int p, Structure_Data::Layout layout, bool bead)
+  const Atom& atom, const Box&, int p, Structure_Data::Layout, bool bead)
 {
-  if (search_.needs_positions(gpu_, box, structure_cutoff, bead ? Structure_Data::Indexed : layout))
-    search_.position = get(&Atom::position_per_atom);
-  return search_.data(gpu_, atom, box, structure_cutoff, p, bead);
+  if (!gpu_)
+    return search_.data(atom, bead);
+  if (structure_cutoff > gpu_->cutoff())
+    PRINT_INPUT_ERROR("Structure cutoff exceeds the partition neighbor radius.");
+  if (search_.parts.empty())
+    search_.parts = std::vector<Structure_Partition>(gpu_->number_of_partitions());
+  auto& part = search_.parts[p];
+  auto& local = gpu_->partition(p);
+  part.partition = &local;
+  part.cells.candidates = candidate_list(local.neighbor_manager, local.num_centers);
+  return {
+    local.local_type, local.local_position, part.cells, local.atom.number_of_atoms, nullptr, &part};
 }
 
 const std::vector<double>& Sample_Field::get(Atom& atom, bool enabled, int method, int group)

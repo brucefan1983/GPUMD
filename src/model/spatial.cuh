@@ -92,13 +92,10 @@ struct Structure_Cells {
     GPU_Vector<int>& NL);
 };
 
-struct Spatial_Search;
-
 struct Structure_Partition {
-  GPU_Vector<double> position, histogram;
-  GPU_Vector<int> type, centers, subset;
+  GPU_Vector<double> histogram;
   Structure_Cells cells;
-  std::vector<int> id, owned, types, selected;
+  MultiGPU::Partition* partition;
   std::vector<double> host;
 
   GPU_Vector<double>& prepare_histogram(size_t size)
@@ -108,25 +105,6 @@ struct Structure_Partition {
     histogram.fill(0.0);
     return histogram;
   }
-
-  GPU_Vector<int>& select_centers(const std::vector<Group>& groups, int method, int group)
-  {
-    if (method < 0)
-      return centers;
-    selected.clear();
-    for (int i : owned)
-      if (groups[method].cpu_label[id[i]] == group)
-        selected.push_back(i);
-    if (subset.size() != selected.size())
-      subset.resize_reuse(selected.size());
-    if (!selected.empty())
-      subset.copy_from_host(selected.data());
-    return subset;
-  }
-
-  bool ready = false;
-  void
-  prepare(const Spatial_Search& sample, const Atom& atom, int p, int count, gpuStream_t stream);
 };
 
 template <typename T>
@@ -153,7 +131,7 @@ struct Structure_Data {
   Structure_Cells& cells;
   int count;
   const int* centers;
-  Structure_Partition* part;
+  Structure_Partition* part = nullptr;
 
   GPU_Vector<double>& histogram(GPU_Vector<double>& single, size_t n) const
   {
@@ -172,11 +150,12 @@ struct Structure_Data {
     if (buffer.size() != type.size() * columns)
       PRINT_INPUT_ERROR("Unexpected structure output size.");
     if (part) {
-      part->host.resize(buffer.size());
-      buffer.copy_to_host(part->host.data());
-      for (size_t i : part->owned)
+      const auto& ids = part->partition->cpu_global_id;
+      part->host.resize(ids.size() * columns);
+      buffer.copy_to_host(part->host.data(), part->host.size());
+      for (size_t i = 0; i < ids.size(); ++i)
         std::copy_n(
-          part->host.data() + i * columns, columns, values.data() + size_t(part->id[i]) * columns);
+          part->host.data() + i * columns, columns, values.data() + size_t(ids[i]) * columns);
       return;
     }
     buffer.copy_to_host(values.data());
@@ -186,17 +165,9 @@ struct Structure_Data {
   {
     if (method < 0)
       return;
-    if (part && !part->ready)
-      PRINT_INPUT_ERROR("Group selection requires indexed structure data.");
-    if (part) {
-      auto& selected = part->select_centers(groups, method, group);
-      count = selected.size();
-      centers = selected.data();
-    } else {
-      const auto& g = groups[method];
-      count = g.cpu_size[group];
-      centers = count ? g.contents.data() + g.cpu_size_sum[group] : nullptr;
-    }
+    const auto& g = part ? part->partition->group[method] : groups[method];
+    count = g.cpu_size[group];
+    centers = count ? g.contents.data() + g.cpu_size_sum[group] : nullptr;
   }
 };
 
@@ -208,22 +179,7 @@ inline void Structure_Data::collect(GPU_Vector<double>& buffer, std::vector<doub
 
 struct Spatial_Search {
   std::unique_ptr<Structure_Cells> cells;
-  std::vector<double> position, fraction;
-  std::vector<int> owner, local_index;
-  double lower[MultiGPU::max_partitions], upper[MultiGPU::max_partitions];
-  double radius;
   std::vector<Structure_Partition> parts;
-  bool ready = false;
-  bool use_local = false;
-  void prepare(MultiGPU& gpu, const Box& box, double cutoff);
-  void begin(MultiGPU* gpu);
-  bool needs_positions(MultiGPU* gpu, const Box& box, double cutoff, Structure_Data::Layout layout);
-  Structure_Data data(
-    MultiGPU* gpu,
-    const Atom& atom,
-    const Box& box,
-    double cutoff,
-    int p,
-    bool bead = false,
-    gpuStream_t stream = nullptr);
+  void begin();
+  Structure_Data data(const Atom& atom, bool bead);
 };

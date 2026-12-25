@@ -1198,43 +1198,6 @@ void MultiGPU::build_neighbors(Box& box)
   }
 }
 
-static __global__ void
-check_local_positions(int n, int stride, const double* position, const double* local, int* changed)
-{
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (
-    i < n && (position[i] != local[i] || position[i + n] != local[i + stride] ||
-              position[i + 2 * n] != local[i + 2 * stride]))
-    atomicExch(changed, 1);
-}
-
-bool MultiGPU::can_reuse_positions(const Box& box, double cutoff)
-{
-  if (
-    !partitions_valid_ || cutoff > rc_ || !same_periodicity(box) ||
-    !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h))
-    return false;
-  for (int p = 0; p < number_of_partitions_; ++p) {
-    auto& part = partitions_[p];
-    const int n = part.atom.number_of_atoms;
-    if (!n)
-      continue;
-    gpu_detail::Device_Guard guard(part.device_id);
-    if (!part.position_changed.size())
-      part.position_changed.resize(1);
-    part.position_changed.fill_async(0, stream(p));
-    check_local_positions<<<(n - 1) / 128 + 1, 128, 0, stream(p)>>>(
-      n,
-      part.num_local,
-      part.atom.position_per_atom.data(),
-      part.local_position.data(),
-      part.position_changed.data());
-    GPU_CHECK_KERNEL
-    part.position_changed.copy_to_host_async(changed_.data() + p, stream(p));
-  }
-  return !any_partition_changed();
-}
-
 static __global__ void pack_inner(int n, const int* order, const float* field, float* packed)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;

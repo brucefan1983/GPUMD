@@ -49,7 +49,6 @@ public:
     GPU_Stream stream;
     GPU_Stream communication;
     GPU_Event ghost_ready;
-    GPU_Vector<int> position_changed;
     GPU_Vector<Neighbor_Error> neighbor_error;
     GPU_Pinned_Vector<Neighbor_Error> host_neighbor_error;
 
@@ -187,7 +186,7 @@ public:
     }
   }
   bool update_partitions(Box& box);
-  bool can_reuse_positions(const Box& box, double cutoff);
+  double cutoff() const { return rc_; }
   void exchange_inner(float* const* field);
   const std::vector<Group>& groups() const { return *group_; }
   void wait_for_ghost_reads();
