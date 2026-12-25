@@ -19,9 +19,9 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "model/box.cuh"
+#include "multigpu/distributed_pppm.cuh"
 #include "multigpu/multigpu.cuh"
 #include "nep_slab.cuh"
-#include "reciprocal.cuh"
 #include "utilities/error.cuh"
 #include "utilities/nep_slab.cuh"
 #include "utilities/run_input.cuh"

@@ -13,14 +13,13 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-#pragma once
-
-#include "data.cuh"
-#include "force/long_range/distributed_pppm.cuh"
+#include "distributed_pppm.cuh"
 #include "force/nep/nep_model.cuh"
 #include "force/nep/nep_neighbor.cuh"
+#include "force/nep_charge/data.cuh"
 #include "force/nep_charge/nep_charge.cuh"
 #include "force/nep_charge_vdw/nep_charge_vdw.cuh"
+#include "force/single_potential.cuh"
 #include "model/local_atoms.cuh"
 #include <algorithm>
 #include <memory>
@@ -276,3 +275,11 @@ private:
     devices.exchange_inner(field);
   }
 };
+
+std::unique_ptr<Potential>
+create_charge_partitions(const Potential_Model& model, const char* filename, const RunInput& input)
+{
+  if (model.type == Potential_Model::Charge)
+    return std::make_unique<Charge_Partitions<NEP_Charge_Model>>(filename, input);
+  return std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(filename, input);
+}

@@ -79,6 +79,9 @@ std::unique_ptr<Potential> create_single_potential(
   const RunInput& run_input,
   MultiGPU* devices = nullptr);
 
+std::unique_ptr<Potential>
+create_charge_partitions(const Potential_Model& model, const char* filename, const RunInput& input);
+
 std::unique_ptr<Potential> create_nep(
   const Potential_Model& model,
   const std::string& filename,

@@ -20,13 +20,13 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "force/long_range/distributed_pppm.cuh"
 #include "force/long_range/pppm.cuh"
 #include "force/neighbor.cuh"
 #include "input.cuh"
 #include "model/atom.cuh"
 #include "model/local_atoms.cuh"
 #include "molecular.cuh"
+#include "multigpu/distributed_pppm.cuh"
 #include "multigpu/multigpu.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"

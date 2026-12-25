@@ -37,7 +37,6 @@ Major contributors:
 #include "force/molecular/input.cuh"
 #include "force/molecular/molecular.cuh"
 #include "force/nep/nep.cuh"
-#include "force/nep_charge/partition.cuh"
 #include "force/reaxff/reaxff.cuh"
 #include "force/sw/sw.cuh"
 #include "force/tersoff/tersoff1988.cuh"
@@ -148,11 +147,8 @@ std::unique_ptr<Potential> create_single_potential(
 {
   if (model.is_nep) {
     check_nep_parameters(tokens);
-    if (devices && model.type == Potential_Model::Charge)
-      return std::make_unique<Charge_Partitions<NEP_Charge_Model>>(tokens[1].c_str(), run_input);
-    if (devices && model.type == Potential_Model::Vdw)
-      return std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(
-        tokens[1].c_str(), run_input);
+    if (devices && model.uses_reciprocal_space())
+      return create_charge_partitions(model, tokens[1].c_str(), run_input);
     return create_nep(model, tokens[1], devices ? 1 : atom.number_of_atoms, run_input);
   }
   if (run_input.contains("dftd3"))

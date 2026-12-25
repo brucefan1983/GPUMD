@@ -15,9 +15,9 @@
 
 #include "distributed_fft.cuh"
 #include "distributed_pppm.cuh"
+#include "force/long_range/pppm_kernels.cuh"
 #include "model/local_atoms.cuh"
 #include "multigpu/multigpu.cuh"
-#include "pppm_kernels.cuh"
 #include "utilities/common.cuh"
 #include <algorithm>
 

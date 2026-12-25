@@ -1,4 +1,4 @@
-#include "force.cuh"
+#include "force/force.cuh"
 #include "force/nep_spin/runtime.cuh"
 #include "model/local_atoms.cuh"
 #include "multigpu/multigpu.cuh"
