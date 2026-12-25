@@ -47,7 +47,6 @@ public:
 
     Atom atom;
     std::vector<Group> group;
-    GPU_Vector<double> thermo;
     Thermo thermo_calculator;
     std::vector<int> cpu_global_id;
     GPU_Vector<int> global_id;
@@ -290,7 +289,8 @@ private:
   GPU_Pinned_Vector<int> changed_;
   GPU_Pinned_Vector<int> host_counts_;
   GPU_Pinned_Vector<int> neighbor_status_;
-  GPU_Pinned_Vector<double> host_thermo_, partial_sums_;
+  GPU_Vector<double> local_thermo_[max_partitions];
+  GPU_Pinned_Vector<double> partial_sums_;
   Partition partitions_[max_partitions];
   GPU_Event transfer_ready_[max_partitions];
   Exchange exchanges_[max_partitions];

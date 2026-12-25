@@ -253,7 +253,7 @@ void Run::perform_a_run(const int number_of_steps)
   for (int step = 0; step < number_of_steps; ++step) {
 
     const auto sample = measure_.plan(step);
-    velocity_.correct_velocity(step, group_, atom_, multigpu_);
+    velocity_.correct_velocity(step, group_, atoms);
     if (adaptive_time_step)
       time_step_ =
         calculate_time_step(atoms, max_distance_per_step_, initial_time_step, max_v2_.data());
@@ -524,7 +524,16 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
   vlo *= TIME_UNIT_CONVERSION;
   vhi *= TIME_UNIT_CONVERSION;
   velocity_.apply_ramp(
-    vdim, vlo, vhi, dim, clo, chi, grouping_method, group_label, group_, atom_, multigpu_);
+    vdim,
+    vlo,
+    vhi,
+    dim,
+    clo,
+    chi,
+    grouping_method,
+    group_label,
+    group_,
+    make_atom_range(multigpu_.active(), atom_));
 }
 
 void Run::parse_correct_velocity(

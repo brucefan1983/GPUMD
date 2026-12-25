@@ -68,21 +68,15 @@ void MultiGPU::find_thermo(
       atom.potential_per_atom,
       atom.velocity_per_atom,
       virial ? virial[p] : atom.virial_per_atom,
-      part.thermo,
+      local_thermo_[p],
       stream(p),
       properties);
-    part.thermo.copy_to_host_async(host_thermo_.data() + 8 * p, properties, stream(p));
   }
-  double total[8] = {};
-  for (int p = 0; p < number_of_partitions_; ++p) {
-    auto& part = partitions_[p];
-    if (!part.atom.number_of_atoms)
-      continue;
-    part.stream.synchronize();
-    part.check_neighbor_error(p);
-    for (int i = 0; i < properties; ++i)
-      total[i] += host_thermo_[8 * p + i];
-  }
+  double total[8];
+  reduce_sum(local_thermo_, total, properties);
+  for (int p = 0; p < number_of_partitions_; ++p)
+    if (local_atom(p).number_of_atoms)
+      partitions_[p].check_neighbor_error(p);
   if (sample)
     std::copy_n(total, 8, sample);
   if (host)

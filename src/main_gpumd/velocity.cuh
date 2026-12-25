@@ -18,7 +18,7 @@
 #include "utilities/gpu_vector.cuh"
 #include <vector>
 
-class MultiGPU;
+class Local_Atom_Range;
 class Atom;
 class Group;
 
@@ -37,7 +37,7 @@ public:
     int seed);
 
   void
-  correct_velocity(const int step, const std::vector<Group>& group, Atom& atom, MultiGPU& multigpu);
+  correct_velocity(const int step, const std::vector<Group>& group, const Local_Atom_Range& atoms);
 
   void apply_ramp(
     const int vdim,
@@ -49,8 +49,7 @@ public:
     const int method,
     const int label,
     const std::vector<Group>& group,
-    Atom& atom,
-    MultiGPU& multigpu);
+    const Local_Atom_Range& atoms);
 
   void finalize();
 

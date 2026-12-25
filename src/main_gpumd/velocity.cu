@@ -476,11 +476,11 @@ void Velocity::apply_ramp(
   const int method,
   const int label,
   const std::vector<Group>& group,
-  Atom& atom,
-  MultiGPU& multigpu)
+  const Local_Atom_Range& atoms)
 {
-  MultiGPU* multi = multigpu.active();
+  auto* multi = atoms.partitions();
   if (multi && !multi->initialized()) {
+    auto& atom = atoms.global();
     const int n = atom.number_of_atoms;
     for (int i = 0; i < n; ++i) {
       if (method >= 0 && group[method].cpu_label[i] != label)
@@ -490,7 +490,7 @@ void Velocity::apply_ramp(
     }
     return;
   }
-  for (auto local_atoms : make_atom_range(multi, atom)) {
+  for (auto local_atoms : atoms) {
     auto& local_atom = local_atoms.atom;
     const int n = local_atom.number_of_atoms;
     const auto selection = select_group(n, local_atoms.groups(group), method, label);
@@ -506,7 +506,8 @@ void Velocity::apply_ramp(
       local_atom.velocity_per_atom.data() + vdim * n);
     GPU_CHECK_KERNEL
   }
-  multigpu.synchronize();
+  if (multi)
+    multi->synchronize();
 }
 
 static void correct_group_velocity(
@@ -549,17 +550,16 @@ static void correct_group_velocity(
 }
 
 void Velocity::correct_velocity(
-  const int step, const std::vector<Group>& group, Atom& atom, MultiGPU& multigpu)
+  const int step, const std::vector<Group>& group, const Local_Atom_Range& atoms)
 {
-  const int N = atom.number_of_atoms;
+  const int N = atoms.number_of_atoms();
   if (!do_velocity_correction || step % velocity_correction_interval != 0 || N == 0) {
     return;
   }
 
   const int method = velocity_correction_group_method;
   const int num_groups = method < 0 ? 1 : group[method].number;
-  MultiGPU* multi = multigpu.active();
-  auto atoms = make_atom_range(multi, atom);
+  auto* multi = atoms.partitions();
   correction_sums_.resize(atoms.size());
   correction_parameters_.resize(atoms.size());
   constexpr int batch_size = 32;

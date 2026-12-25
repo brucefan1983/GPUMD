@@ -140,8 +140,11 @@ static void update_partition_metadata(
   }
 }
 
-static void
-initialize_partition(MultiGPU::Partition& part, const Atom& atom, const std::vector<Group>& group)
+static void initialize_partition(
+  MultiGPU::Partition& part,
+  const Atom& atom,
+  const std::vector<Group>& group,
+  GPU_Vector<double>& thermo)
 {
   const size_t N = atom.number_of_atoms;
   const int n = static_cast<int>(part.cpu_global_id.size());
@@ -180,7 +183,7 @@ initialize_partition(MultiGPU::Partition& part, const Atom& atom, const std::vec
   part.stream.create(part.device_id);
   part.communication.create(part.device_id);
   part.ghost_ready.create(part.device_id);
-  allocate_memory_gpu(part.group, local, part.thermo);
+  allocate_memory_gpu(part.group, local, thermo);
   local.position_image.resize(3 * n, 0);
   part.global_id.resize(n);
   part.global_id.copy_from_host(part.cpu_global_id.data());
@@ -228,7 +231,7 @@ void MultiGPU::configure(
   if (distributed()) {
     host_counts_.resize(max_partitions * partitions);
     neighbor_status_.resize(partitions);
-    host_thermo_.resize(8 * partitions);
+    partial_sums_.resize(8 * partitions);
     thermo.resize(12, 0.0);
     CHECK(gpuStreamSynchronize(nullptr));
   } else {
@@ -327,7 +330,7 @@ void MultiGPU::initialize(const Box& box, double rc)
   printf("GPU partitions along %c = %d.\n", "xyz"[partition_direction_], number_of_partitions_);
   partition_atoms(box, atom);
   for (int p = 0; p < number_of_partitions_; ++p) {
-    initialize_partition(partitions_[p], atom, group);
+    initialize_partition(partitions_[p], atom, group, local_thermo_[p]);
     const int device = partitions_[p].device_id;
     gpu_detail::Device_Guard guard(device);
     for (int q = 0; q < number_of_partitions_; ++q) {
