@@ -140,19 +140,11 @@ private:
     int method,
     int group,
     std::deque<Field<T>>& fields,
-    std::vector<GPU_Vector<T>>& packed,
-    std::vector<T>& host,
-    std::vector<T>* position = nullptr);
-  template <typename T>
-  void read_group(Field<T>& field, std::vector<GPU_Vector<T>>& packed, std::vector<T>& host);
+    std::vector<T>& host);
   std::deque<Field<double>> double_fields_;
   std::deque<Field<float>> float_fields_;
-  std::vector<GPU_Vector<double>> packed_double_;
-  std::vector<GPU_Vector<float>> packed_float_;
   std::vector<double> host_double_;
   std::vector<float> host_float_;
-  std::vector<int> group_index_;
-  int indexed_method_ = -1;
   Spatial_Search search_;
   size_t virial_ready_ = 0;
   bool charge_ready_ = false;

@@ -150,151 +150,63 @@ const std::vector<double>& Measure_Sample::virial(GPU_Vector<double>& data, size
 }
 
 template <typename T>
-static __global__ void
-pack_group(int count, int n, int width, const int* ids, const T* data, T* packed)
-{
-  const int i = blockDim.x * blockIdx.x + threadIdx.x;
-  if (i < count)
-    for (int d = 0; d < width; ++d)
-      packed[i + size_t(d) * count] = data[ids[i] + size_t(d) * n];
-}
-
-template <typename T>
 const std::vector<T>& Measure_Sample::read_field(
   GPU_Vector<T> Atom::* key,
   int method,
   int group,
   std::deque<Field<T>>& fields,
-  std::vector<GPU_Vector<T>>& packed,
-  std::vector<T>& host,
-  std::vector<T>* position)
+  std::vector<T>& host)
 {
   if (method < 0)
     group = -1;
   Field<T>* match = nullptr;
-  const std::vector<T>* full = nullptr;
-  for (auto& field : fields) {
-    if (field.source != key)
-      continue;
-    if (field.method == method && field.group == group)
+  for (auto& field : fields)
+    if (field.source == key && field.method == method && field.group == group) {
       match = &field;
-    if (field.method < 0 && field.valid)
-      full = position ? position : &field.values;
-  }
+      break;
+    }
   if (!match) {
     fields.push_back({key, method, group, false, {}});
     match = &fields.back();
   }
-  auto& values = method < 0 && position ? *position : match->values;
+  auto& values = match->values;
   if (match->valid)
     return values;
-  match->valid = true;
-  auto& gpu = *gpu_;
   if (method < 0) {
-    gpu.gather<T>(key, values, nullptr, &host, true);
-    return values;
-  }
-  if (full) {
-    const auto& global = gpu.groups()[method];
-    const int total = global.cpu_size[group];
-    const size_t n = gpu.number_of_atoms();
-    const size_t width = full->size() / n;
-    values.resize(width * total);
-    for (int i = 0; i < total; ++i) {
-      const int id = global.cpu_contents[global.cpu_size_sum[group] + i];
-      for (size_t d = 0; d < width; ++d)
-        values[i + d * total] = (*full)[id + d * n];
-    }
-    return values;
-  }
-  read_group(*match, packed, host);
-  return values;
-}
-
-template <typename T>
-void Measure_Sample::read_group(
-  Field<T>& field, std::vector<GPU_Vector<T>>& packed, std::vector<T>& host)
-{
-  auto& gpu = *gpu_;
-  auto& values = field.values;
-  const int method = field.method;
-  const int group = field.group;
-  const auto& global = gpu.groups()[method];
-  const int total = global.cpu_size[group];
-  if (!total) {
-    values.clear();
-    return;
-  }
-  if (indexed_method_ != method) {
-    group_index_.resize(gpu.number_of_atoms());
-    for (int g = 0; g < global.number; ++g)
-      for (int i = 0; i < global.cpu_size[g]; ++i)
-        group_index_[global.cpu_contents[global.cpu_size_sum[g] + i]] = i;
-    indexed_method_ = method;
-  }
-  if (packed.empty())
-    packed.resize(gpu.number_of_partitions());
-  size_t width = 0;
-  int written = 0;
-  for (auto local_atoms : make_atom_range(&gpu)) {
-    const auto& g = local_atoms.groups()[method];
+    gpu_->gather<T>(key, values, nullptr, &host, true);
+  } else {
+    const auto& full = read_field(key, -1, -1, fields, host);
+    const auto& g = gpu_->groups()[method];
     const int count = g.cpu_size[group];
-    if (!count)
-      continue;
-    const size_t n = local_atoms.atom.number_of_atoms;
-    auto& source = local_atoms.atom.*field.source;
-    if (!width)
-      width = source.size() / n;
-    if (!width || source.size() != width * n)
-      PRINT_INPUT_ERROR("Invalid group field size.");
-    auto& buffer = packed[local_atoms.index];
-    if (buffer.size() != width * count)
-      buffer.resize_reuse(width * count);
-    pack_group<<<(count - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
-      count, n, width, g.ids(group), source.data(), buffer.data());
-    GPU_CHECK_KERNEL
-    gpu.partition(local_atoms.index).begin_readback(buffer);
-    written += count;
-  }
-  if (written != total)
-    PRINT_INPUT_ERROR("Inconsistent group size across partitions.");
-  values.resize(width * total);
-  for (auto local_atoms : make_atom_range(&gpu)) {
-    const auto& g = local_atoms.groups()[method];
-    const int count = g.cpu_size[group];
-    if (!count)
-      continue;
-    auto& part = gpu.partition(local_atoms.index);
-    const auto* data = part.finish_readback(packed[local_atoms.index], host);
-    const auto& ids = part.cpu_global_id;
+    const size_t n = gpu_->number_of_atoms();
+    const size_t width = full.size() / n;
+    values.resize(width * count);
     for (int i = 0; i < count; ++i) {
-      const int id = ids[g.cpu_contents[g.cpu_size_sum[group] + i]];
-      const int row = group_index_[id];
-      if (row >= total || global.cpu_label[id] != group)
-        PRINT_INPUT_ERROR("Invalid group atom index.");
+      const int id = g.cpu_contents[g.cpu_size_sum[group] + i];
       for (size_t d = 0; d < width; ++d)
-        values[row + d * total] = data[i + d * count];
+        values[i + d * count] = full[id + d * n];
     }
   }
+  match->valid = true;
+  return values;
 }
 
 const std::vector<double>&
 Measure_Sample::get(GPU_Vector<double> Atom::* key, int method, int group)
 {
-  auto* positions = key == &Atom::position_per_atom ? &search_.position : nullptr;
-  return read_field(key, method, group, double_fields_, packed_double_, host_double_, positions);
+  return read_field(key, method, group, double_fields_, host_double_);
 }
 
 const std::vector<float>& Measure_Sample::get(GPU_Vector<float> Atom::* key, int method, int group)
 {
-  return read_field(key, method, group, float_fields_, packed_float_, host_float_);
+  return read_field(key, method, group, float_fields_, host_float_);
 }
 
 Structure_Data Measure_Sample::structure_data(
   const Atom& atom, const Box& box, int p, Structure_Data::Layout layout, bool bead)
 {
   if (search_.needs_positions(gpu_, box, structure_cutoff, bead ? Structure_Data::Indexed : layout))
-    get(&Atom::position_per_atom);
+    search_.position = get(&Atom::position_per_atom);
   return search_.data(gpu_, atom, box, structure_cutoff, p, bead);
 }
 
