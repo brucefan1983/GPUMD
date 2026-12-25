@@ -189,7 +189,7 @@ void Ensemble_Heat_Hybrid::initialize_run(
 
   initialize_group_kinetic_energy_workspace((has_lan_ ? 2 : 1) * group[0].number);
   if (has_nhc_) {
-    initialize_group_com_velocity_workspace(group[0].number, nhc_labels_);
+    initialize_baths(atom, group[0].number, nhc_labels_);
     nhc_factors_.resize(nhc_labels_.size());
   }
 }
@@ -241,7 +241,7 @@ void Ensemble_Heat_Hybrid::integrate_heat_hybrid_half(
       }
     }
 
-    scale_velocity_groups(group[0], atom, nhc_labels_, nhc_factors_);
+    scale_bath_groups(atom, group, nhc_factors_.data());
   }
 
   if (has_lan_)

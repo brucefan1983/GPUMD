@@ -209,26 +209,16 @@ protected:
     double* transferred,
     const int* active = nullptr);
 
-  void scale_velocity_groups(
-    const Group& group,
-    Atom& atom,
-    const std::vector<int>& labels,
-    const std::vector<double>& factors);
-  GPU_Vector<int> group_labels_;
-  GPU_Vector<double> group_factors_;
-
-  // Reusable workspaces for local heat baths. The kinetic-energy arrays
-  // contain twice the physical kinetic energy.
-  std::vector<double> group_kinetic_energy_cpu_;
-  GPU_Vector<double> group_com_velocity_x_;
-  GPU_Vector<double> group_com_velocity_y_;
-  GPU_Vector<double> group_com_velocity_z_;
+  void scale_bath_groups(Atom& atom, const std::vector<Group>& groups, const double* factors);
+  std::vector<int> bath_labels_;
+  std::vector<GPU_Vector<int>> local_bath_labels_, langevin_labels_;
+  std::vector<double> group_moments_, group_kinetic_energy_cpu_;
+  std::vector<GPU_Vector<double>> local_moments_;
   GPU_Vector<double> group_kinetic_energy_;
   Thermo thermo_;
 
   void initialize_group_kinetic_energy_workspace(const int number_of_groups);
-  void initialize_group_com_velocity_workspace(
-    int number_of_groups, const std::vector<int>& labels = {});
+  void initialize_baths(Atom& atom, int number_of_groups, const std::vector<int>& labels);
 
   void velocity_verlet(
     const bool is_step1,
@@ -253,9 +243,6 @@ protected:
 
   const double* group_kinetic_energies(const std::vector<Group>& group, Atom& atom);
 
-  void scale_velocity_local(
-    const double factor_1,
-    const double factor_2,
-    const std::vector<Group>& group,
-    GPU_Vector<double>& velocity_per_atom);
+  void
+  scale_velocity_local(double first, double second, const std::vector<Group>& group, Atom& atom);
 };

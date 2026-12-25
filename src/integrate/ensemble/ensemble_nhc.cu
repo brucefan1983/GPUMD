@@ -157,8 +157,7 @@ void Ensemble_NHC::initialize_run(
   energy_transferred[0] = 0.0;
   energy_transferred[1] = 0.0;
 
-  initialize_group_kinetic_energy_workspace(group[0].number);
-  initialize_group_com_velocity_workspace(group[0].number);
+  initialize_baths(atom, group[0].number, {source, sink});
 }
 
 // The Nose-Hover thermostat integrator
@@ -289,7 +288,7 @@ void Ensemble_NHC::integrate_heat_nhc_half(
   energy_transferred[0] += ek2[label_1] * 0.5 * (1.0 - factor_1 * factor_1);
   energy_transferred[1] += ek2[label_2] * 0.5 * (1.0 - factor_2 * factor_2);
 
-  scale_velocity_local(factor_1, factor_2, group, atom.velocity_per_atom);
+  scale_velocity_local(factor_1, factor_2, group, atom);
 }
 
 // integrate by one step, with a constant heating/cooling power (custom command
@@ -335,7 +334,7 @@ void Ensemble_NHC::integrate_heat_nhc_power_2(
   energy_transferred[0] -= dE_in;
   energy_transferred[1] += dE_out;
 
-  scale_velocity_local(factor_1, factor_2, group, atom.velocity_per_atom);
+  scale_velocity_local(factor_1, factor_2, group, atom);
 }
 
 void Ensemble_NHC::compute1(

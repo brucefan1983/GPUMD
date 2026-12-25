@@ -214,7 +214,7 @@ void Ensemble::parse_pressure(const std::vector<std::string>& tokens, const Box&
 
 void Ensemble::update_unwrapped_position(Atom& atom, const Box& box)
 {
-  atom.update_unwrapped_position(box);
+  get_local_atoms(atom).update_unwrapped_position(box);
 }
 
 void Ensemble::initialize_group_kinetic_energy_workspace(const int number_of_groups)
@@ -223,17 +223,20 @@ void Ensemble::initialize_group_kinetic_energy_workspace(const int number_of_gro
   group_kinetic_energy_.resize(number_of_groups);
 }
 
-void Ensemble::initialize_group_com_velocity_workspace(
-  int number_of_groups, const std::vector<int>& labels)
+void Ensemble::initialize_baths(Atom& atom, int number_of_groups, const std::vector<int>& labels)
 {
-  if (!labels.empty()) {
-    group_labels_.resize(labels.size());
-    group_factors_.resize(labels.size());
-    group_labels_.copy_from_host(labels.data());
+  bath_labels_ = labels;
+  const auto atoms = get_local_atoms(atom);
+  group_kinetic_energy_cpu_.resize(number_of_groups);
+  group_moments_.resize((atoms.size() == 1 ? 4 : 5) * labels.size());
+  local_moments_.resize(atoms.size());
+  local_bath_labels_.resize(atoms.size());
+  for (auto local_atoms : atoms) {
+    const int p = local_atoms.index;
+    local_moments_[p].resize(group_moments_.size());
+    local_bath_labels_[p].resize(labels.size());
+    local_bath_labels_[p].copy_from_host_async(bath_labels_.data(), local_atoms.stream);
   }
-  group_com_velocity_x_.resize(number_of_groups);
-  group_com_velocity_y_.resize(number_of_groups);
-  group_com_velocity_z_.resize(number_of_groups);
 }
 
 static __global__ void gpu_velocity_verlet(
@@ -718,14 +721,17 @@ static __global__ void gpu_find_vc_and_ke(
 
 const double* Ensemble::group_kinetic_energies(const std::vector<Group>& group, Atom& atom)
 {
-  const int ng = group[0].number;
-  for (auto local_atoms : get_local_atoms(atom)) {
+  const int ng = bath_labels_.size();
+  const auto atoms = get_local_atoms(atom);
+  const bool local = atoms.size() == 1;
+  for (auto local_atoms : atoms) {
     const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
     const auto& g = local_atoms.group(group, 0);
     const auto& m = local_atoms.atom.mass;
     const auto& v = local_atoms.atom.velocity_per_atom;
+    double* out = local_moments_[local_atoms.index].data();
     gpu_find_vc_and_ke<<<ng, 512, 0, local_atoms.stream>>>(
       g.size.data(),
       g.size_sum.data(),
@@ -734,146 +740,80 @@ const double* Ensemble::group_kinetic_energies(const std::vector<Group>& group, 
       v.data(),
       v.data() + n,
       v.data() + 2 * n,
-      group_com_velocity_x_.data(),
-      group_com_velocity_y_.data(),
-      group_com_velocity_z_.data(),
-      group_kinetic_energy_.data(),
-      nullptr,
-      nullptr);
+      out,
+      out + ng,
+      out + 2 * ng,
+      out + 3 * ng,
+      local ? nullptr : out + 4 * ng,
+      local_bath_labels_[local_atoms.index].data());
     GPU_CHECK_KERNEL
   }
-  group_kinetic_energy_.copy_to_host(group_kinetic_energy_cpu_.data(), ng);
+  auto& totals = group_moments_;
+  atoms.reduce_sum(local_moments_.data(), totals.data(), totals.size());
+  for (int i = 0; i < ng; ++i) {
+    const double m = local ? 0.0 : totals[4 * ng + i];
+    if (m != 0.0) {
+      double vx = totals[i] /= m;
+      double vy = totals[ng + i] /= m;
+      double vz = totals[2 * ng + i] /= m;
+      totals[3 * ng + i] -= m * (vx * vx + vy * vy + vz * vz);
+    }
+    group_kinetic_energy_cpu_[bath_labels_[i]] = totals[3 * ng + i];
+  }
   return group_kinetic_energy_cpu_.data();
 }
 
-static __global__ void gpu_scale_velocity(
-  const int number_of_particles,
-  const int label_1,
-  const int label_2,
-  const int* g_atom_label,
-  const double factor_1,
-  const double factor_2,
-  const double* g_vcx,
-  const double* g_vcy,
-  const double* g_vcz,
-  double* g_vx,
-  double* g_vy,
-  double* g_vz)
+struct Bath_Scale {
+  Group_Selection group;
+  double factor, vx, vy, vz;
+};
+
+static __global__ void gpu_scale_baths(int n, Bath_Scale first, Bath_Scale second, double* v)
 {
-  // <<<(N - 1) / BLOCK_SIZE + 1, BLOCK_SIZE>>>
+  const int i = blockDim.x * blockIdx.x + threadIdx.x;
+  if (i < first.group.count + second.group.count) {
+    const bool left = i < first.group.count;
+    const auto& bath = left ? first : second;
+    const int j = bath.group.ids[left ? i : i - first.group.count];
+    v[j] = bath.vx + bath.factor * (v[j] - bath.vx);
+    v[j + n] = bath.vy + bath.factor * (v[j + n] - bath.vy);
+    v[j + 2 * n] = bath.vz + bath.factor * (v[j + 2 * n] - bath.vz);
+  }
+}
 
-  int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < number_of_particles) {
-    int atom_label = g_atom_label[n];
-
-    if (atom_label == label_1) {
-      // center of mass velocity for the source
-      double vcx = g_vcx[atom_label];
-      double vcy = g_vcy[atom_label];
-      double vcz = g_vcz[atom_label];
-
-      // momentum is conserved
-      g_vx[n] = vcx + factor_1 * (g_vx[n] - vcx);
-      g_vy[n] = vcy + factor_1 * (g_vy[n] - vcy);
-      g_vz[n] = vcz + factor_1 * (g_vz[n] - vcz);
-    }
-    if (atom_label == label_2) {
-      // center of mass velocity for the sink
-      double vcx = g_vcx[atom_label];
-      double vcy = g_vcy[atom_label];
-      double vcz = g_vcz[atom_label];
-
-      // momentum is conserved
-      g_vx[n] = vcx + factor_2 * (g_vx[n] - vcx);
-      g_vy[n] = vcy + factor_2 * (g_vy[n] - vcy);
-      g_vz[n] = vcz + factor_2 * (g_vz[n] - vcz);
+void Ensemble::scale_bath_groups(
+  Atom& atom, const std::vector<Group>& groups, const double* factors)
+{
+  const int ng = bath_labels_.size();
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int n = local_atoms.atom.number_of_atoms;
+    if (!n)
+      continue;
+    for (int start = 0; start < ng; start += 2) {
+      Bath_Scale pair[2] = {};
+      for (int i = start; i < ng && i < start + 2; ++i) {
+        pair[i - start] = {
+          select_group(n, local_atoms.groups(groups), 0, bath_labels_[i]),
+          factors[i],
+          group_moments_[i],
+          group_moments_[ng + i],
+          group_moments_[2 * ng + i]};
+      }
+      const int count = pair[0].group.count + pair[1].group.count;
+      if (!count)
+        continue;
+      gpu_scale_baths<<<(count + 127) / 128, 128, 0, local_atoms.stream>>>(
+        n, pair[0], pair[1], local_atoms.atom.velocity_per_atom.data());
+      GPU_CHECK_KERNEL
     }
   }
 }
 
 void Ensemble::scale_velocity_local(
-  const double factor_1,
-  const double factor_2,
-  const std::vector<Group>& group,
-  GPU_Vector<double>& velocity_per_atom)
+  double first, double second, const std::vector<Group>& group, Atom& atom)
 {
-  const int number_of_atoms = velocity_per_atom.size() / 3;
-
-  gpu_scale_velocity<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    number_of_atoms,
-    source,
-    sink,
-    group[0].label.data(),
-    factor_1,
-    factor_2,
-    group_com_velocity_x_.data(),
-    group_com_velocity_y_.data(),
-    group_com_velocity_z_.data(),
-    velocity_per_atom.data(),
-    velocity_per_atom.data() + number_of_atoms,
-    velocity_per_atom.data() + 2 * number_of_atoms);
-  GPU_CHECK_KERNEL
-}
-
-static __global__ void gpu_scale_velocity_n_groups(
-  const int number_of_particles,
-  const int num_groups,
-  const int* g_group_labels,
-  const double* g_factors,
-  const int* g_atom_label,
-  const double* g_vcx,
-  const double* g_vcy,
-  const double* g_vcz,
-  double* g_vx,
-  double* g_vy,
-  double* g_vz)
-{
-  int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < number_of_particles) {
-    int atom_label = g_atom_label[n];
-    double factor = 1.0;
-
-    for (int i = 0; i < num_groups; i++) {
-      if (atom_label == g_group_labels[i]) {
-        factor = g_factors[i];
-        break;
-      }
-    }
-
-    if (factor != 1.0) {
-      double vcx = g_vcx[atom_label];
-      double vcy = g_vcy[atom_label];
-      double vcz = g_vcz[atom_label];
-
-      g_vx[n] = vcx + factor * (g_vx[n] - vcx);
-      g_vy[n] = vcy + factor * (g_vy[n] - vcy);
-      g_vz[n] = vcz + factor * (g_vz[n] - vcz);
-    }
-  }
-}
-
-void Ensemble::scale_velocity_groups(
-  const Group& group,
-  Atom& atom,
-  const std::vector<int>& labels,
-  const std::vector<double>& factors)
-{
-  group_factors_.copy_from_host(factors.data());
-  const int n = atom.number_of_atoms;
-  auto* v = atom.velocity_per_atom.data();
-  gpu_scale_velocity_n_groups<<<(n + 127) / 128, 128>>>(
-    n,
-    labels.size(),
-    group_labels_.data(),
-    group_factors_.data(),
-    group.label.data(),
-    group_com_velocity_x_.data(),
-    group_com_velocity_y_.data(),
-    group_com_velocity_z_.data(),
-    v,
-    v + n,
-    v + 2 * n);
-  GPU_CHECK_KERNEL
+  const double factors[2] = {first, second};
+  scale_bath_groups(atom, group, factors);
 }
 
 void Ensemble::scale_positions_npt(Atom& atom, const double* factors)
