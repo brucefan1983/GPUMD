@@ -239,18 +239,18 @@ void Run::perform_a_run(const int number_of_steps)
     PRINT_INPUT_ERROR("Adaptive time stepping is not supported by NVT-QTB, TI_AS, or TI_RS.");
   }
   force_.request_neighbors(integrate_.neighbor_cutoff());
-  integrate_.prepare_thermo();
   integrate_.initialize(time_step_, atom_, box_, group_);
   measure_.pre_run(
     number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);
 
   // setup force for the first integrate step
+  const auto atoms = make_atom_range(atom_);
   compute_force();
-  atom_.update_unwrapped_position(box_);
+  atoms.update_unwrapped_position(box_);
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
 
-  const auto atoms = make_atom_range(atom_);
   const double initial_time_step = time_step_;
+  const int progress_interval = std::max(1, number_of_steps / 10);
   if (adaptive_time_step && max_v2_.empty()) {
     max_v2_.resize(atoms.size());
     for (auto local_atoms : atoms)
@@ -278,7 +278,7 @@ void Run::perform_a_run(const int number_of_steps)
     measure_.pre_force(number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
     compute_force();
 
-    atom_.update_unwrapped_position(box_);
+    atoms.update_unwrapped_position(box_);
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
     integrate_.compute2(
@@ -292,13 +292,12 @@ void Run::perform_a_run(const int number_of_steps)
       force_,
       sample.thermo,
       sample.atoms);
-    atom_.update_unwrapped_position(box_);
+    atoms.update_unwrapped_position(box_);
 
     measure_.end_of_step(
       number_of_steps, step, global_time_, integrate_, group_, atom_, box_, thermo_, force_);
 
-    int base = (10 <= number_of_steps) ? (number_of_steps / 10) : 1;
-    if (0 == (step + 1) % base) {
+    if ((step + 1) % progress_interval == 0) {
       printf("    %d steps completed.\n", step + 1);
       fflush(stdout);
     }
