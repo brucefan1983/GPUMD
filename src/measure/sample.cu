@@ -50,7 +50,9 @@ void Measure_Sample::begin()
     field->begin();
   if (structure_cutoff > 0 || search_.cells)
     search_.begin(gpu_);
-  for (auto& field : fields_)
+  for (auto& field : double_fields_)
+    field.valid = false;
+  for (auto& field : float_fields_)
     field.valid = false;
 }
 
@@ -59,8 +61,8 @@ void Measure_Sample::invalidate_forces()
   virial_ready_ = 0;
   force.begin();
   atom_virial.begin();
-  for (auto& field : fields_)
-    if (field.number == &Atom::force_per_atom || field.number == &Atom::virial_per_atom)
+  for (auto& field : double_fields_)
+    if (field.source == &Atom::force_per_atom || field.source == &Atom::virial_per_atom)
       field.valid = false;
 }
 
@@ -147,24 +149,6 @@ const std::vector<double>& Measure_Sample::virial(GPU_Vector<double>& data, size
   return total_;
 }
 
-Measure_Sample::Field& Measure_Sample::find(Number number, Scalar scalar, int method, int group)
-{
-  if (method < 0)
-    group = -1;
-  for (auto& field : fields_)
-    if (
-      field.number == number && field.scalar == scalar && field.method == method &&
-      field.group == group)
-      return field;
-  fields_.emplace_back();
-  auto& field = fields_.back();
-  field.number = number;
-  field.scalar = scalar;
-  field.method = method;
-  field.group = group;
-  return field;
-}
-
 template <typename T>
 static __global__ void
 pack_group(int count, int n, int width, const int* ids, const T* data, T* packed)
@@ -176,25 +160,43 @@ pack_group(int count, int n, int width, const int* ids, const T* data, T* packed
 }
 
 template <typename T>
-static void read_group(
-  MultiGPU& gpu,
-  GPU_Vector<T> Atom::* field,
+const std::vector<T>& Measure_Sample::read_field(
+  GPU_Vector<T> Atom::* key,
   int method,
   int group,
-  const std::vector<T>* full,
-  std::vector<T>& values,
+  std::deque<Field<T>>& fields,
   std::vector<GPU_Vector<T>>& packed,
   std::vector<T>& host,
-  int& previous,
-  std::vector<int>& index)
+  std::vector<T>* position)
 {
-  const auto& global = gpu.groups()[method];
-  const int total = global.cpu_size[group];
-  if (!total) {
-    values.clear();
-    return;
+  if (method < 0)
+    group = -1;
+  Field<T>* match = nullptr;
+  const std::vector<T>* full = nullptr;
+  for (auto& field : fields) {
+    if (field.source != key)
+      continue;
+    if (field.method == method && field.group == group)
+      match = &field;
+    if (field.method < 0 && field.valid)
+      full = position ? position : &field.values;
+  }
+  if (!match) {
+    fields.push_back({key, method, group, false, {}});
+    match = &fields.back();
+  }
+  auto& values = method < 0 && position ? *position : match->values;
+  if (match->valid)
+    return values;
+  match->valid = true;
+  auto& gpu = *gpu_;
+  if (method < 0) {
+    gpu.gather<T>(key, values, nullptr, &host, true);
+    return values;
   }
   if (full) {
+    const auto& global = gpu.groups()[method];
+    const int total = global.cpu_size[group];
     const size_t n = gpu.number_of_atoms();
     const size_t width = full->size() / n;
     values.resize(width * total);
@@ -203,14 +205,32 @@ static void read_group(
       for (size_t d = 0; d < width; ++d)
         values[i + d * total] = (*full)[id + d * n];
     }
+    return values;
+  }
+  read_group(*match, packed, host);
+  return values;
+}
+
+template <typename T>
+void Measure_Sample::read_group(
+  Field<T>& field, std::vector<GPU_Vector<T>>& packed, std::vector<T>& host)
+{
+  auto& gpu = *gpu_;
+  auto& values = field.values;
+  const int method = field.method;
+  const int group = field.group;
+  const auto& global = gpu.groups()[method];
+  const int total = global.cpu_size[group];
+  if (!total) {
+    values.clear();
     return;
   }
-  if (previous != method) {
-    index.resize(gpu.number_of_atoms());
+  if (indexed_method_ != method) {
+    group_index_.resize(gpu.number_of_atoms());
     for (int g = 0; g < global.number; ++g)
       for (int i = 0; i < global.cpu_size[g]; ++i)
-        index[global.cpu_contents[global.cpu_size_sum[g] + i]] = i;
-    previous = method;
+        group_index_[global.cpu_contents[global.cpu_size_sum[g] + i]] = i;
+    indexed_method_ = method;
   }
   if (packed.empty())
     packed.resize(gpu.number_of_partitions());
@@ -222,7 +242,7 @@ static void read_group(
     if (!count)
       continue;
     const size_t n = local_atoms.atom.number_of_atoms;
-    auto& source = local_atoms.atom.*field;
+    auto& source = local_atoms.atom.*field.source;
     if (!width)
       width = source.size() / n;
     if (!width || source.size() != width * n)
@@ -249,7 +269,7 @@ static void read_group(
     const auto& ids = part.cpu_global_id;
     for (int i = 0; i < count; ++i) {
       const int id = ids[g.cpu_contents[g.cpu_size_sum[group] + i]];
-      const int row = index[id];
+      const int row = group_index_[id];
       if (row >= total || global.cpu_label[id] != group)
         PRINT_INPUT_ERROR("Invalid group atom index.");
       for (size_t d = 0; d < width; ++d)
@@ -258,45 +278,16 @@ static void read_group(
   }
 }
 
-template <typename T>
-const std::vector<T>& Measure_Sample::read_field(
-  GPU_Vector<T> Atom::* key,
-  Field& field,
-  std::vector<T>& values,
-  const std::vector<T>* full,
-  std::vector<GPU_Vector<T>>& packed,
-  std::vector<T>& host)
+const std::vector<double>&
+Measure_Sample::get(GPU_Vector<double> Atom::* key, int method, int group)
 {
-  if (!field.valid) {
-    if (field.method < 0)
-      gpu_->gather<T>(key, values, nullptr, &host, true);
-    else
-      read_group(
-        *gpu_, key, field.method, field.group, full, values, packed, host, method_, group_index_);
-    field.valid = true;
-  }
-  return values;
+  auto* positions = key == &Atom::position_per_atom ? &search_.position : nullptr;
+  return read_field(key, method, group, double_fields_, packed_double_, host_double_, positions);
 }
 
-const std::vector<double>& Measure_Sample::get(Number key, int method, int group)
+const std::vector<float>& Measure_Sample::get(GPU_Vector<float> Atom::* key, int method, int group)
 {
-  auto& full = find(key, nullptr, -1, -1);
-  auto& all = key == &Atom::position_per_atom ? search_.position : full.values;
-  auto& field = method < 0 ? full : find(key, nullptr, method, group);
-  return read_field(
-    key,
-    field,
-    method < 0 ? all : field.values,
-    full.valid ? &all : nullptr,
-    packed_double_,
-    host_double_);
-}
-const std::vector<float>& Measure_Sample::get(Scalar key, int method, int group)
-{
-  auto& full = find(nullptr, key, -1, -1);
-  auto& field = method < 0 ? full : find(nullptr, key, method, group);
-  return read_field(
-    key, field, field.floats, full.valid ? &full.floats : nullptr, packed_float_, host_float_);
+  return read_field(key, method, group, float_fields_, packed_float_, host_float_);
 }
 
 Structure_Data Measure_Sample::structure_data(

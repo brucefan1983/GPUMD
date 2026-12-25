@@ -126,34 +126,33 @@ private:
   }
   std::unique_ptr<XYZ_Output> xyz_;
   MultiGPU* gpu_ = nullptr;
-  using Number = GPU_Vector<double> Atom::*;
-  using Scalar = GPU_Vector<float> Atom::*;
+  template <typename T>
   struct Field {
-    Number number = nullptr;
-    Scalar scalar = nullptr;
-    int method = -1;
-    int group = -1;
+    using Source = GPU_Vector<T> Atom::*;
+    Source source;
+    int method, group;
     bool valid = false;
-    std::vector<double> values;
-    std::vector<float> floats;
+    std::vector<T> values;
   };
-  Field&
-  find(GPU_Vector<double> Atom::* number, GPU_Vector<float> Atom::* scalar, int method, int group);
   template <typename T>
   const std::vector<T>& read_field(
     GPU_Vector<T> Atom::* key,
-    Field& field,
-    std::vector<T>& values,
-    const std::vector<T>* full,
+    int method,
+    int group,
+    std::deque<Field<T>>& fields,
     std::vector<GPU_Vector<T>>& packed,
-    std::vector<T>& host);
-  std::deque<Field> fields_;
+    std::vector<T>& host,
+    std::vector<T>* position = nullptr);
+  template <typename T>
+  void read_group(Field<T>& field, std::vector<GPU_Vector<T>>& packed, std::vector<T>& host);
+  std::deque<Field<double>> double_fields_;
+  std::deque<Field<float>> float_fields_;
   std::vector<GPU_Vector<double>> packed_double_;
   std::vector<GPU_Vector<float>> packed_float_;
   std::vector<double> host_double_;
   std::vector<float> host_float_;
   std::vector<int> group_index_;
-  int method_ = -1;
+  int indexed_method_ = -1;
   Spatial_Search search_;
   size_t virial_ready_ = 0;
   bool charge_ready_ = false;
