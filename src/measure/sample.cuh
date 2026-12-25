@@ -66,7 +66,6 @@ public:
   void invalidate_forces();
   bool packed(int method) const { return gpu_ && method >= 0; }
   void copy_types(Atom& atom, std::vector<int>& values);
-  void copy_local(int p, GPU_Vector<double>& source, std::vector<double>& values);
   const std::vector<float>&
   charge(Atom& atom, Force& force, bool enabled, bool predicted, int method, int group);
   const std::vector<float>& bec(Force& force, bool enabled, int method, int group);
@@ -151,8 +150,6 @@ private:
   int method_ = -1;
   Spatial_Search search_;
   size_t virial_ready_ = 0;
-  bool fields_ready_ = false;
-  void wait_for_fields();
   bool charge_ready_ = false;
   bool bec_ready_ = false;
   std::vector<float> bec_;

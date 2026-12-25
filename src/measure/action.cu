@@ -39,15 +39,11 @@ void Action::share_force_sum(std::vector<GPU_Vector<double>>& partial)
 {
   if (!multigpu_)
     return;
-  constexpr int width = 3;
-  double total[width];
-  multigpu_->reduce_sum(partial.data(), total, width);
+  host_values_.resize(3);
+  multigpu_->reduce_sum(partial.data(), host_values_.data(), 3);
   for (auto local_atoms : make_atom_range(multigpu_))
     if (local_atoms.atom.number_of_atoms)
-      partial[local_atoms.index].copy_from_host_async(total, width, local_atoms.stream);
-  for (auto local_atoms : make_atom_range(multigpu_))
-    if (local_atoms.atom.number_of_atoms)
-      CHECK(gpuStreamSynchronize(local_atoms.stream));
+      partial[local_atoms.index].copy_from_host_async(host_values_.data(), 3, local_atoms.stream);
 }
 
 void Action::accumulate_locals(std::vector<GPU_Vector<double>>& partial, double* total, int width)

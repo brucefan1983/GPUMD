@@ -43,7 +43,6 @@ void Measure_Sample::bind(MultiGPU* gpu)
 
 void Measure_Sample::begin()
 {
-  fields_ready_ = true;
   virial_ready_ = 0;
   charge_ready_ = false;
   bec_ready_ = false;
@@ -57,7 +56,6 @@ void Measure_Sample::begin()
 
 void Measure_Sample::invalidate_forces()
 {
-  fields_ready_ = false;
   virial_ready_ = 0;
   force.begin();
   atom_virial.begin();
@@ -66,35 +64,13 @@ void Measure_Sample::invalidate_forces()
       field.valid = false;
 }
 
-void Measure_Sample::wait_for_fields()
-{
-  if (gpu_ && !fields_ready_) {
-    gpu_->synchronize();
-    fields_ready_ = true;
-  }
-}
-
 void Measure_Sample::copy_types(Atom& atom, std::vector<int>& values)
 {
   if (gpu_) {
-    wait_for_fields();
     gpu_->gather<int>(&Atom::type, values, nullptr, nullptr, true);
   } else {
     atom.type.copy_to_host(values.data());
   }
-}
-
-void Measure_Sample::copy_local(int p, GPU_Vector<double>& source, std::vector<double>& values)
-{
-  if (!gpu_) {
-    source.copy_to_host(values.data());
-    return;
-  }
-  const auto& ids = gpu_->partition(p).cpu_global_id;
-  host_double_.resize(ids.size());
-  source.copy_to_host(host_double_.data(), ids.size());
-  for (size_t i = 0; i < ids.size(); ++i)
-    values[ids[i]] = host_double_[i];
 }
 
 GPU_Vector<float>& Measure_Sample::charge_source(Atom& atom, Force& force) const
@@ -153,7 +129,6 @@ const std::vector<double>& Measure_Sample::virial(GPU_Vector<double>& data, size
     components = total_.size();
   if (virial_ready_ >= components)
     return total_;
-  wait_for_fields();
   const size_t count = components - virial_ready_;
   for (size_t p = 0; p < partial_.size(); ++p) {
     auto& local_atoms = gpu ? gpu->local_atom(p).virial_per_atom : data;
@@ -293,7 +268,6 @@ const std::vector<T>& Measure_Sample::read_field(
   std::vector<T>& host)
 {
   if (!field.valid) {
-    wait_for_fields();
     if (field.method < 0)
       gpu_->gather<T>(key, values, nullptr, &host, true);
     else
