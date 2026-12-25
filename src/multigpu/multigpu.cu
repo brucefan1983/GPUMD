@@ -261,31 +261,24 @@ double MultiGPU::neighbor_cells(const Box& box, double cutoff)
   return cells;
 }
 
-bool MultiGPU::check_box(const Box& box, bool trial)
+void MultiGPU::check_box(const Box& box)
 {
   if (!distributed())
-    return true;
+    return;
   const int pbc[] = {box.pbc_x, box.pbc_y, box.pbc_z};
   if (partition_direction_ < 0 || !pbc[partition_direction_])
     PRINT_INPUT_ERROR("The multi-GPU partition direction must be periodic.");
   const double radius = rc_ + NEIGHBOR_SKIN;
+  if (!(rc_ > 0.0) || !std::isfinite(radius) || box.is_small_box(radius))
+    PRINT_INPUT_ERROR("MultiGPU requires a large box.");
   const double thickness = box.get_volume() / box.get_area(partition_direction_);
   const double bins = floor(thickness / (0.5 * radius));
-  const char* error = nullptr;
-  if (!(rc_ > 0.0) || !std::isfinite(radius) || box.is_small_box(radius))
-    error = "MultiGPU requires a large box.";
-  else if (!std::isfinite(bins) || bins < 0 || bins > INT_MAX)
-    error = "Invalid number of cells in multi-GPU partition.";
-  else if (bins < 8 * number_of_partitions_)
-    error = "Each GPU partition must have at least 8 cells. Reduce the number of visible "
-            "GPUs or increase the box size.";
-  if (error) {
-    if (trial)
-      return false;
-    PRINT_INPUT_ERROR(error);
-  }
+  if (!std::isfinite(bins) || bins < 0 || bins > INT_MAX)
+    PRINT_INPUT_ERROR("Invalid number of cells in multi-GPU partition.");
+  if (bins < 8 * number_of_partitions_)
+    PRINT_INPUT_ERROR("Each GPU partition must have at least 8 cells. Reduce the number of visible "
+                      "GPUs or increase the box size.");
   number_of_bins_ = static_cast<int>(bins);
-  return true;
 }
 
 static bool enable_peer_access(int device, int other)

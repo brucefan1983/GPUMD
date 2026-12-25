@@ -112,7 +112,7 @@ public:
   void initialize(const Box& box, double rc);
   void set_direction(const std::string& direction);
   static double neighbor_cells(const Box& box, double cutoff);
-  bool check_box(const Box& box, bool trial = false);
+  void check_box(const Box& box);
   size_t atom_generation() const { return atom_generation_; }
   bool initialized() const { return number_of_bins_ > 0; }
   bool distributed() const { return number_of_partitions_ > 1; }
