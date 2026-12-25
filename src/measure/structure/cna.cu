@@ -70,11 +70,7 @@ struct Positions {
 };
 
 struct CellList {
-  const int* counts;
-  const int* offsets;
-  const int* atoms;
-  int nx, ny, nz;
-  double inverse_width;
+  Pair_Search pairs;
   double cutoff_sq;
 };
 
@@ -208,12 +204,6 @@ __device__ __forceinline__ int classify_14_shell(const Vec3* shell, const double
   return n_444 == 6 && n_666 == 8 ? PHASE_BCC : PHASE_OTHER;
 }
 
-__device__ __forceinline__ int offset_cell(const int cell, const int offset, const int bins)
-{
-  const int index = cell + offset;
-  return index < 0 ? index + bins : (index >= bins ? index - bins : index);
-}
-
 template <int Capacity, bool Sorted>
 __device__ __forceinline__ int find_neighbors(
   const Box& box,
@@ -223,67 +213,41 @@ __device__ __forceinline__ int find_neighbors(
   int (&ids)[Capacity],
   double (&distances_sq)[Capacity])
 {
-  int cx, cy, cz, cell_id;
-  find_cell_id(
-    box,
-    pos.x[center],
-    pos.y[center],
-    pos.z[center],
-    cells.inverse_width,
-    cells.nx,
-    cells.ny,
-    cells.nz,
-    cx,
-    cy,
-    cz,
-    cell_id);
-  int x_begin, x_end, y_begin, y_end, z_begin, z_end;
-  get_neighbor_cell_offset_range(box.pbc_x, cells.nx, x_begin, x_end);
-  get_neighbor_cell_offset_range(box.pbc_y, cells.ny, y_begin, y_end);
-  get_neighbor_cell_offset_range(box.pbc_z, cells.nz, z_begin, z_end);
-
+  if (cells.pairs.list.NN && center >= cells.pairs.list.num_rows)
+    return 0;
+  Pair_Row row(cells.pairs, box, pos.x[center], pos.y[center], pos.z[center]);
   int count = 0;
-  for (int z = z_begin; z < z_end; ++z) {
-    const int layer = cells.nx * cells.ny * offset_cell(cz, z, cells.nz);
-    for (int y = y_begin; y < y_end; ++y) {
-      const int row = layer + cells.nx * offset_cell(cy, y, cells.ny);
-      for (int x = x_begin; x < x_end; ++x) {
-        const int cell = row + offset_cell(cx, x, cells.nx);
-        const int offset = cells.offsets[cell];
-        for (int i = offset; i < offset + cells.counts[cell]; ++i) {
-          const int neighbor = cells.atoms[i];
-          if (neighbor == center) {
-            continue;
-          }
-          const double d2 = norm_squared(displacement(box, pos, center, neighbor));
-          if (!(d2 > 0.0 && d2 <= cells.cutoff_sq)) {
-            continue;
-          }
-          if (!Sorted) {
-            if (count == Capacity) {
-              return Capacity + 1;
-            }
-            ids[count++] = neighbor;
-            continue;
-          }
-
-          // Strict lexicographic order makes the result independent of cell-list fill order.
-          int rank = count;
-          while (rank > 0 && (d2 < distances_sq[rank - 1] ||
-                              (d2 == distances_sq[rank - 1] && neighbor < ids[rank - 1]))) {
-            --rank;
-          }
-          if (rank < Capacity) {
-            count += count < Capacity;
-            for (int j = count - 1; j > rank; --j) {
-              ids[j] = ids[j - 1];
-              distances_sq[j] = distances_sq[j - 1];
-            }
-            ids[rank] = neighbor;
-            distances_sq[rank] = d2;
-          }
-        }
+  for (int neighbor = row.next(cells.pairs, center); neighbor >= 0;
+       neighbor = row.next(cells.pairs, center)) {
+    if (neighbor == center) {
+      continue;
+    }
+    const double d2 = norm_squared(displacement(box, pos, center, neighbor));
+    if (!(d2 > 0.0 && d2 <= cells.cutoff_sq)) {
+      continue;
+    }
+    if (!Sorted) {
+      if (count == Capacity) {
+        return Capacity + 1;
       }
+      ids[count++] = neighbor;
+      continue;
+    }
+
+    // Strict lexicographic order makes the result independent of cell-list fill order.
+    int rank = count;
+    while (rank > 0 && (d2 < distances_sq[rank - 1] ||
+                        (d2 == distances_sq[rank - 1] && neighbor < ids[rank - 1]))) {
+      --rank;
+    }
+    if (rank < Capacity) {
+      count += count < Capacity;
+      for (int j = count - 1; j > rank; --j) {
+        ids[j] = ids[j - 1];
+        distances_sq[j] = distances_sq[j - 1];
+      }
+      ids[rank] = neighbor;
+      distances_sq[rank] = d2;
     }
   }
   return count;
@@ -454,20 +418,9 @@ void CNA::find_cna(int total, const Box& box, const Structure_Data& data, Worksp
     return;
   }
 
-  const double cell_width = 0.5 * rc_;
-  grid.build(N, cell_width, num_bins, cell_box, position);
   const Positions pos{
     position.data(), position.data() + N, position.data() + 2 * static_cast<size_t>(N)};
-  const CellList cells{
-    grid.counts.data(),
-    grid.offsets.data(),
-    grid.contents.data(),
-    num_bins[0],
-    num_bins[1],
-    num_bins[2],
-    1.0 / cell_width,
-    rc_ * rc_};
-
+  const CellList cells{grid.pairs(rc_, cell_box, position), rc_ * rc_};
   const int blocks = (num_selected - 1) / 256 + 1;
   if (diamond_) {
     gpu_find_nn4<<<(N - 1) / 256 + 1, 256>>>(N, cell_box, pos, cells, work.nn4_idx.data());

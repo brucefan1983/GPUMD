@@ -303,7 +303,7 @@ training/prediction, integration, restart and minimization cases are included in
 The default suite uses representative cases instead of exhaustive option combinations.
 
 [Additional Spin validation](SPIN_VALIDATION.md) documents existing optional executable-level
-diagnostics, device visibility checks and multi-GPU training comparisons.
+diagnostics and multi-GPU comparisons for MD and training.
 
 ## PLUMED path-integral bias tests
 

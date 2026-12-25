@@ -20,25 +20,54 @@ Major contributors:
 
 #include "action.cuh"
 #include "force/force.cuh"
+#include "sample.cuh"
 
 Action::Action(void) = default;
 
 Action::~Action(void) = default;
 
-const GPU_Vector<float>& Action::model_bec(Atom&, Force& force) const
+void Action::bind(Measure_Sample& sample)
 {
-  return force.get_potential(0).get_bec_reference();
+  sample_ = &sample;
+  multigpu_ = sample.multigpu();
+  if (multigpu_ && unwrapped_interval_)
+    multigpu_->enable_unwrapped_position();
 }
 
-const GPU_Vector<float>& Action::model_charge(Atom&, Force& force) const
+const GPU_Vector<float>& Action::model_bec(Atom& atom, Force& force) const
 {
-  return force.get_potential(0).get_charge_reference();
+  return multigpu_ ? atom.model_bec : force.get_potential(0).get_bec_reference();
+}
+
+const GPU_Vector<float>& Action::model_charge(Atom& atom, Force& force) const
+{
+  return multigpu_ ? atom.model_charge : force.get_potential(0).get_charge_reference();
+}
+
+void Action::share_sum(std::vector<GPU_Vector<double>>& partial, size_t width, bool broadcast)
+{
+  if (!multigpu_)
+    return;
+  host_values_.resize(width);
+  multigpu_->reduce_sum(partial.data(), host_values_.data(), width);
+  for (auto local_atoms : make_atom_range(multigpu_)) {
+    if (!local_atoms.atom.number_of_atoms && local_atoms.index != 0)
+      continue;
+    partial[local_atoms.index].copy_from_host_async(host_values_.data(), width, local_atoms.stream);
+    if (!broadcast || !local_atoms.atom.number_of_atoms)
+      CHECK(gpuStreamSynchronize(local_atoms.stream));
+    if (!broadcast)
+      break;
+  }
 }
 
 void Action::accumulate_locals(std::vector<GPU_Vector<double>>& partial, double* total, int width)
 {
   host_values_.resize(width);
-  partial[0].copy_to_host(host_values_.data(), width);
-  for (int i = 0; i < width; ++i)
-    total[i] += host_values_[i];
+  if (multigpu_)
+    multigpu_->reduce_sum(partial.data(), host_values_.data(), width);
+  else
+    partial[0].copy_to_host(host_values_.data(), width);
+  for (int d = 0; d < width; ++d)
+    total[d] += host_values_[d];
 }

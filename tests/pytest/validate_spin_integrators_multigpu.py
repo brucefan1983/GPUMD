@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import numpy as np
 from spin_fixtures import FIXTURE
-from validate_spin_multigpu import compare, frame, sha, structure, write_xyz
+from validate_spin_multigpu import check_partitions, compare, frame, sha, structure, write_xyz
 
 
 def main():
@@ -22,7 +22,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     devices = os.environ.get('CUDA_VISIBLE_DEVICES', '0,1,2,3').split(',')
     assert len(devices) >= 4, 'four allocated GPUs required'
-    positions, spins, cell, velocity = structure((24, 4, 4))
+    positions, spins, cell, velocity = structure((48, 6, 6))
     source = args.output / 'input.xyz'
     write_xyz(source, positions, spins, cell, velocity)
     report = {'binary_sha256': sha(args.binary), 'visible_gpu_counts': (1, 2, 4), 'cases': {}}
@@ -45,6 +45,7 @@ def main():
             result = subprocess.run([str(args.binary)], cwd=directory, env=env,
                                     stdout=log, stderr=subprocess.STDOUT)
         assert result.returncode == 0, (directory, (directory / 'run.log').read_text()[-3000:])
+        check_partitions(directory, count)
         values = frame(directory / 'state.xyz')
         assert all(np.isfinite(values[key]).all() for key in fields), directory
         return directory, values

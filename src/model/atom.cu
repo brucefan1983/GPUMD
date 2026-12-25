@@ -229,12 +229,12 @@ void Atom::enable_unwrapped_position()
   }
 }
 
-void Atom::update_unwrapped_position(const Box& box)
+void Atom::update_unwrapped_position(const Box& box, gpuStream_t stream)
 {
   if (unwrapped_position.size() == 0)
     return;
 
-  gpu_update_unwrapped_position<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
+  gpu_update_unwrapped_position<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
     number_of_atoms,
     box,
     position_per_atom.data(),

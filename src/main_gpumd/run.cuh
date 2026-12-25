@@ -23,6 +23,7 @@ class RunInput;
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
+#include "multigpu/multigpu.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
 #include "velocity.cuh"
@@ -32,7 +33,7 @@ class RunInput;
 class Run
 {
 public:
-  Run(const RunInput& run_input);
+  explicit Run(const RunInput& run_input, int partitions = 1);
 
 private:
   void execute_run_in(const RunInput& run_input, size_t first);
@@ -52,7 +53,7 @@ private:
   bool has_replicate_ = false;
   int replicate_size_[3] = {1, 1, 1};
   std::string first_potential_filename_;
-  double global_time_ = 0.0; // run time of entire simulation (fs)
+  double global_time_ = 0.0;
   double time_step_ = 1.0 / TIME_UNIT_CONVERSION;
   double max_distance_per_step_ = -1.0;
   std::vector<GPU_Vector<double>> max_v2_;
@@ -62,6 +63,7 @@ private:
   Box box_;
   std::vector<Group> group_;
 
+  MultiGPU multigpu_;
   Force force_;
   Integrate integrate_;
   Measure measure_;

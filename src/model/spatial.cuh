@@ -15,12 +15,8 @@
 
 #pragma once
 
-#include "atom.cuh"
-#include "force/force_domain.cuh"
-#include "force/neighbor.cuh"
-#include "group.cuh"
+#include "multigpu/multigpu.cuh"
 #include "utilities/gpu_scan.cuh"
-#include <memory>
 
 struct Pair_Search {
   Candidate_List list;
@@ -96,6 +92,21 @@ struct Structure_Cells {
     GPU_Vector<int>& NL);
 };
 
+struct Structure_Partition {
+  GPU_Vector<double> histogram;
+  Structure_Cells cells;
+  MultiGPU::Partition* partition;
+  std::vector<double> host;
+
+  GPU_Vector<double>& prepare_histogram(size_t size)
+  {
+    if (histogram.size() != size)
+      histogram.resize_reuse(size);
+    histogram.fill(0.0);
+    return histogram;
+  }
+};
+
 template <typename T>
 void add_structure_counts(
   GPU_Vector<T>& gpu, std::vector<T>& counts, std::vector<T>* buffer, bool add = true)
@@ -120,12 +131,16 @@ struct Structure_Data {
   Structure_Cells& cells;
   int count;
   const int* centers;
+  Structure_Partition* part = nullptr;
 
-  GPU_Vector<double>& histogram(GPU_Vector<double>& single, size_t) const { return single; }
+  GPU_Vector<double>& histogram(GPU_Vector<double>& single, size_t n) const
+  {
+    return part ? part->prepare_histogram(n) : single;
+  }
   template <typename T>
   void collect(GPU_Vector<T>& buffer, std::vector<T>& counts, std::vector<T>& partial) const
   {
-    add_structure_counts(buffer, counts, &partial, false);
+    add_structure_counts(buffer, counts, &partial, part != nullptr);
   }
   void collect(GPU_Vector<double>& buffer, std::vector<double>& counts) const;
 
@@ -134,6 +149,15 @@ struct Structure_Data {
   {
     if (buffer.size() != type.size() * columns)
       PRINT_INPUT_ERROR("Unexpected structure output size.");
+    if (part) {
+      const auto& ids = part->partition->cpu_global_id;
+      part->host.resize(ids.size() * columns);
+      buffer.copy_to_host(part->host.data(), part->host.size());
+      for (size_t i = 0; i < ids.size(); ++i)
+        std::copy_n(
+          part->host.data() + i * columns, columns, values.data() + size_t(ids[i]) * columns);
+      return;
+    }
     buffer.copy_to_host(values.data());
   }
 
@@ -141,16 +165,21 @@ struct Structure_Data {
   {
     if (method < 0)
       return;
-    const auto& g = groups[method];
+    const auto& g = part ? part->partition->group[method] : groups[method];
     count = g.cpu_size[group];
     centers = count ? g.contents.data() + g.cpu_size_sum[group] : nullptr;
   }
 };
 
-inline void Structure_Data::collect(GPU_Vector<double>&, std::vector<double>&) const {}
+inline void Structure_Data::collect(GPU_Vector<double>& buffer, std::vector<double>& counts) const
+{
+  if (part)
+    add_structure_counts(buffer, counts, &part->host);
+}
 
 struct Spatial_Search {
   std::unique_ptr<Structure_Cells> cells;
+  std::vector<Structure_Partition> parts;
   void begin();
   Structure_Data data(const Atom& atom, bool bead);
 };

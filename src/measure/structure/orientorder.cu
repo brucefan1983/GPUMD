@@ -633,7 +633,19 @@ void OrientOrder::compute_order(Workspace& work, Box& box, const Structure_Data&
   initialize_buffers(work, n);
   const int BLOCK_SIZE = 64;
   int grid_size = (n - 1) / BLOCK_SIZE + 1;
-  data.cells.neighbors(n, rc_, box, position, work.NN, work.NL);
+  const auto& candidates = data.cells.candidates;
+  if (data.part) {
+    auto domain = data.part->partition->force_domain(box);
+    domain.stream = nullptr;
+    work.NN.fill(0);
+    if (work.NL.size() < n * candidates.max_neighbors) {
+      work.NL.resize_reuse(n * candidates.max_neighbors);
+      if (mode_ == "nnn")
+        work.NLD.resize_reuse(work.NL.size());
+    }
+    find_local_neighbor(domain, candidates, rc_, work.NN, work.NL);
+  } else
+    data.cells.neighbors(n, rc_, box, position, work.NN, work.NL);
   work.qlm_r.fill(0.0);
   work.qlm_i.fill(0.0);
   work.qnarray.fill(0.0);

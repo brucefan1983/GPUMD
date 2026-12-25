@@ -15,6 +15,7 @@ expected behavior rather than a baseline executable; they are in
 | `gpumd/` | 142 simulation cases and their fixtures |
 | `nep/` | 24 training and prediction cases and their fixtures |
 | `nesk/` | 32 NeSK training cases and 4 fixed-model prediction cases with their own comparison runner |
+| `multigpu/` | Correctness and performance checks for logical and physical GPU partitions |
 | `manifest.json` | Shared schema version and default timeout |
 | `run_regression.py` | Shared command-line entry, execution, comparison, and reporting |
 | `../common/` | Shared output checks, device selection, and independent numerical oracles |
@@ -28,6 +29,13 @@ The usual entry point and suite options apply to both collections.
 The NeSK suite has its own runner and comparison rules. Run its 36 cases separately
 using the commands in [nesk/README.md](nesk/README.md). The shared `--suite full`
 command covers the 166 GPUMD/NEP differential cases.
+
+The [multi-GPU package](multigpu/README.md) has a separate standard-library
+runner for CUDA and HIP. It compares single-device calculations with logical
+partitions on one GPU or physical partitions on multiple GPUs. Logical tests
+use a separate `-DZHEYONG` build and select one to eight partitions per case.
+The runner keeps a JSON report and preserves failed runs. Run these checks
+separately from `--suite full`.
 
 ## Running the tests
 

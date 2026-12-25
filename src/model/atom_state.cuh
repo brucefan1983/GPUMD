@@ -15,46 +15,101 @@
 
 #pragma once
 #include "local_atoms.cuh"
+
 template <typename T, bool component_major = false>
 class Atom_State
 {
+  static_assert(
+    !component_major || sizeof(T) == 1 || sizeof(T) == 4 || sizeof(T) == 8,
+    "Component-major atom state requires 1-, 4- or 8-byte elements.");
+
 public:
   void initialize(Local_Atom_Range atoms, size_t width = 1)
   {
-    initialize(atoms.number_of_atoms(), width);
+    multi_ = atoms.partitions();
+    generation_ = multi_ ? multi_->atom_generation() : 0;
+    width_ = width;
+    fields_.resize(atoms.size());
+    for (auto local_atoms : atoms) {
+      auto& buffer = field(local_atoms);
+      size_t size = width * local_atoms.atom.number_of_atoms;
+      if (buffer.size() != size)
+        buffer.resize_reuse(size);
+    }
   }
   void initialize(int count, size_t width = 1)
   {
+    multi_ = nullptr;
     width_ = width;
     fields_.resize(1);
     if (fields_[0].size() != width * count)
       fields_[0].resize_reuse(width * count);
   }
+
   void gather(std::vector<T>& values)
   {
-    if (width_ != 1)
-      PRINT_INPUT_ERROR("Expected one scalar per atom.");
-    values.resize(fields_[0].size());
-    fields_[0].copy_to_host(values.data());
+    check_scalar_layout();
+    if (multi_)
+      multi_->gather<T>(nullptr, values, fields_.data());
+    else {
+      values.resize(fields_[0].size());
+      fields_[0].copy_to_host(values.data());
+    }
   }
   void scatter(const std::vector<T>& values)
   {
-    if (width_ != 1 || values.size() != fields_[0].size())
+    check_scalar_layout();
+    if (values.size() != (multi_ ? size_t(multi_->number_of_atoms()) : fields_[0].size()))
       PRINT_INPUT_ERROR("Atom state size mismatch.");
-    fields_[0].copy_from_host(values.data(), values.size());
+    if (multi_)
+      multi_->scatter<T>(nullptr, values, fields_.data());
+    else
+      fields_[0].copy_from_host(values.data(), values.size());
   }
-  void update() {}
-  void initialize_group(Local_Atom_Range, const Group& group, int label, int)
+  void update()
   {
-    initialize(group.cpu_size[label]);
+    if (!multi_ || generation_ == multi_->atom_generation())
+      return;
+    auto& multi = *multi_;
+    if (generation_ + 1 != multi.atom_generation())
+      PRINT_INPUT_ERROR("Per-atom state missed a migration.");
+    const auto* route = multi.migration_;
+    const int count = multi.number_of_partitions();
+    const size_t bytes = width_ * sizeof(T);
+    for (int p = 0; p < count; ++p) {
+      if (!route[p].active)
+        continue;
+      const size_t size = fields_[p].size() / width_;
+      if (size * width_ != fields_[p].size())
+        PRINT_INPUT_ERROR("Per-atom state has an unexpected size.");
+      multi.pack_state(p, route[p], size, bytes, component_major ? width_ : 1, data(p));
+    }
+    multi.transfer_state(route, bytes);
+    for (int p = 0; p < count; ++p) {
+      if (!route[p].active)
+        continue;
+      gpu_detail::Device_Guard guard(multi.device_id(p));
+      const size_t size = route[p].count;
+      fields_[p].resize_reuse(size * width_);
+      multi.unpack_state(p, route[p], size, bytes, component_major ? width_ : 1, data(p));
+    }
+    generation_ = multi.atom_generation();
   }
-  int global_id(int, int i) const { return i; }
-  Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(atom); }
+
+  Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(multi_, atom); }
   std::vector<GPU_Vector<T>>& fields() { return fields_; }
   GPU_Vector<T>& field(const Local_Atoms& local_atoms) { return fields_[local_atoms.index]; }
-  T* data(int index) { return fields_[index].data(); }
+  T* data(int p) { return fields_[p].data(); }
 
 private:
+  void check_scalar_layout() const
+  {
+    if (width_ != 1)
+      PRINT_INPUT_ERROR("Expected one scalar per atom.");
+  }
+
+  MultiGPU* multi_ = nullptr;
   size_t width_ = 1;
+  size_t generation_ = 0;
   std::vector<GPU_Vector<T>> fields_;
 };

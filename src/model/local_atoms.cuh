@@ -14,70 +14,145 @@
 */
 
 #pragma once
-#include "atom.cuh"
-#include "group.cuh"
+#include "multigpu/multigpu.cuh"
 #include <algorithm>
+
 struct Local_Atoms {
+  gpu_detail::Device_Guard guard;
   Atom& atom;
   gpuStream_t stream;
-  const int* global_id = nullptr;
-  int index = 0;
-  const Group& group(const Group& group, int = 0) const { return group; }
-  const Group& group(const std::vector<Group>& groups, int method) const { return groups[method]; }
-  const std::vector<Group>& groups(const std::vector<Group>& groups) const { return groups; }
-  std::vector<Group>& groups(std::vector<Group>& groups) const { return groups; }
+  const int* global_id;
+  int index;
+
+  Local_Atoms(MultiGPU* multi, int p, Atom& global, gpuStream_t default_stream = nullptr)
+    : guard(multi ? multi->device_id(p) : 0, multi != nullptr),
+      atom(multi ? multi->local_atom(p) : global),
+      stream(multi ? multi->stream(p) : default_stream),
+      global_id(multi ? multi->partition(p).global_id.data() : nullptr),
+      index(p),
+      groups_(multi ? &multi->partition(p).group : nullptr)
+  {
+  }
+
+  const Group& group(const Group& global, int method = 0) const
+  {
+    return groups_ ? (*groups_)[method] : global;
+  }
+  const Group& group(const std::vector<Group>& global, int method) const
+  {
+    return groups(global)[method];
+  }
+  const std::vector<Group>& groups(const std::vector<Group>& global) const
+  {
+    return groups_ ? *groups_ : global;
+  }
+  std::vector<Group>& groups(std::vector<Group>& global) const
+  {
+    return groups_ ? *groups_ : global;
+  }
+
+private:
+  std::vector<Group>* groups_;
 };
+
 class Local_Atom_Range
 {
 public:
-  Local_Atom_Range(Atom& atom, gpuStream_t stream = nullptr) : atoms_{atom, stream} {}
-  Atom& global() const { return atoms_.atom; }
-  int number_of_atoms() const { return global().number_of_atoms; }
-  int size() const { return 1; }
-  const Local_Atoms* begin() const { return &atoms_; }
-  const Local_Atoms* end() const { return &atoms_ + 1; }
+  Local_Atom_Range(MultiGPU* multi, Atom& global, gpuStream_t stream)
+    : multi_(multi), global_(global), stream_(stream)
+  {
+  }
+  MultiGPU* partitions() const { return multi_; }
+  Atom& global() const { return global_; }
+  int number_of_atoms() const { return global_.number_of_atoms; }
+  int size() const { return multi_ ? multi_->number_of_partitions() : 1; }
   void gather(GPU_Vector<double> Atom::* field, std::vector<double>& values) const
   {
+    if (multi_) {
+      multi_->gather(field, values);
+      return;
+    }
     const auto& data = global().*field;
     values.resize(data.size());
     data.copy_to_host(values.data());
   }
   void scatter(GPU_Vector<double> Atom::* field, const std::vector<double>& values) const
   {
+    if (multi_) {
+      multi_->scatter(field, values);
+      return;
+    }
     auto& data = global().*field;
     if (data.size() != values.size())
       PRINT_INPUT_ERROR("Atom field size mismatch.");
     data.copy_from_host(values.data());
   }
-  void update_unwrapped_position(const Box& box) const { global().update_unwrapped_position(box); }
-  void enable_unwrapped_position() const { global().enable_unwrapped_position(); }
+  void update_unwrapped_position(const Box& box) const
+  {
+    if (multi_) {
+      multi_->update_unwrapped_position(box);
+      return;
+    }
+    global().update_unwrapped_position(box);
+  }
+  void enable_unwrapped_position() const
+  {
+    if (multi_)
+      multi_->enable_unwrapped_position();
+    else
+      global().enable_unwrapped_position();
+  }
   const double* read_partials(
     const GPU_Vector<double>* partial,
-    double* values,
+    double* single,
     size_t width,
     bool include_empty = false) const
   {
+    if (multi_)
+      return multi_->read_partials(partial, width, include_empty);
     if (include_empty || number_of_atoms()) {
-      if (atoms_.stream)
-        CHECK(gpuStreamSynchronize(atoms_.stream));
-      partial->copy_to_host(values, width);
+      if (stream_)
+        CHECK(gpuStreamSynchronize(stream_));
+      partial->copy_to_host(single, width);
     } else
-      std::fill_n(values, width, 0.0);
-    return values;
+      std::fill_n(single, width, 0.0);
+    return single;
   }
   void reduce_sum(
     const GPU_Vector<double>* partial,
-    double* values,
+    double* totals,
     size_t width,
     bool include_empty = false) const
   {
-    read_partials(partial, values, width, include_empty);
+    if (multi_)
+      multi_->reduce_sum(partial, totals, width, include_empty);
+    else
+      read_partials(partial, totals, width, include_empty);
   }
+  Local_Atom_Range begin() const { return *this; }
+  Local_Atom_Range end() const
+  {
+    auto last = *this;
+    last.index_ = size();
+    return last;
+  }
+  bool operator!=(const Local_Atom_Range& other) const { return index_ != other.index_; }
+  void operator++() { ++index_; }
+  Local_Atoms operator*() const { return Local_Atoms(multi_, index_, global_, stream_); }
 
 private:
-  Local_Atoms atoms_;
+  MultiGPU* multi_;
+  Atom& global_;
+  gpuStream_t stream_;
+  int index_ = 0;
 };
-inline Local_Atom_Range make_atom_range(Atom& atom, gpuStream_t stream = nullptr)
+
+inline Local_Atom_Range make_atom_range(MultiGPU* multi, Atom& global, gpuStream_t stream = nullptr)
 {
-  return {atom, stream};
+  return {multi, global, stream};
+}
+
+inline Local_Atom_Range make_atom_range(MultiGPU* multi)
+{
+  return {multi, multi->global_atom(), nullptr};
 }

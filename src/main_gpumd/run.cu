@@ -113,7 +113,7 @@ parse_velocity(const std::vector<std::string>& tokens, double& initial_temperatu
   }
 }
 
-Run::Run(const RunInput& run_input)
+Run::Run(const RunInput& run_input, int partitions)
 {
   print_line_1();
   printf("Started initializing positions and related parameters.\n");
@@ -154,7 +154,8 @@ Run::Run(const RunInput& run_input)
       "Initialized velocities with %s T = %g K.\n", velocity ? "input" : "default", temperature);
   }
 
-  allocate_memory_gpu(group_, atom_, thermo_);
+  multigpu_.configure(
+    force_.select_partitions(partitions, run_input, box_, atom_), atom_, group_, thermo_);
 
   print_line_1();
   printf("Finished initializing positions and related parameters.\n");
@@ -230,16 +231,20 @@ void Run::perform_a_run(const int number_of_steps)
     PRINT_INPUT_ERROR("Adaptive time stepping is not supported by NVT-QTB, TI_AS, or TI_RS.");
   }
   force_.request_neighbors(integrate_.neighbor_cutoff());
-  integrate_.initialize(time_step_, atom_, box_, group_);
+  force_.initialize_partitions(box_);
+  MultiGPU* multi = multigpu_.active();
+  const auto atoms = make_atom_range(multi, atom_);
+  integrate_.initialize(time_step_, atom_, box_, group_, multigpu_);
   measure_.pre_run(
     number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);
 
-  // setup force for the first integrate step
-  const auto atoms = make_atom_range(atom_);
   compute_force();
   atoms.update_unwrapped_position(box_);
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
+  multigpu_.synchronize();
 
+  const bool stream_verlet =
+    multi && type == EnsembleType::NVE && !atom_.has_spin && !measure_.has_updates();
   const double initial_time_step = time_step_;
   const int progress_interval = std::max(1, number_of_steps / 10);
   if (adaptive_time_step && max_v2_.empty()) {
@@ -267,9 +272,13 @@ void Run::perform_a_run(const int number_of_steps)
     force_.advance_temperature();
 
     measure_.pre_force(number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
-    compute_force();
+    if (multi)
+      force_.compute_on_partition_streams(box_, stream_verlet && !sample.atoms);
+    else
+      compute_force();
 
-    atoms.update_unwrapped_position(box_);
+    if (!multi || atom_.has_spin)
+      atoms.update_unwrapped_position(box_);
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
     integrate_.compute2(
@@ -282,8 +291,11 @@ void Run::perform_a_run(const int number_of_steps)
       thermo_,
       force_,
       sample.thermo,
-      sample.atoms);
-    atoms.update_unwrapped_position(box_);
+      sample.atoms,
+      sample.unwrapped);
+    multigpu_.check_box(box_);
+    if (!multi)
+      atom_.update_unwrapped_position(box_);
 
     measure_.end_of_step(
       number_of_steps, step, global_time_, integrate_, group_, atom_, box_, thermo_, force_);
@@ -294,6 +306,7 @@ void Run::perform_a_run(const int number_of_steps)
     }
   }
 
+  multigpu_.synchronize();
   measure_.finish_output();
   print_line_1();
   const auto time_finish = std::chrono::high_resolution_clock::now();
@@ -328,11 +341,12 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
 #endif
 
   if (tokens[0] == "potential") {
-    force_.parse_potential(tokens, box_, atom_, run_input);
+    force_.parse_potential(tokens, box_, atom_, run_input, multigpu_);
   } else if (tokens[0] == "potential_mode") {
     force_.parse_potential_mode(tokens);
   } else if (tokens[0] == "minimize") {
     force_.check_potential_mode();
+    force_.initialize_partitions(box_);
     Minimize minimize;
     minimize.parse_minimize(
       tokens,
@@ -456,7 +470,16 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
   vlo *= TIME_UNIT_CONVERSION;
   vhi *= TIME_UNIT_CONVERSION;
   velocity_.apply_ramp(
-    vdim, vlo, vhi, dim, clo, chi, grouping_method, group_label, group_, make_atom_range(atom_));
+    vdim,
+    vlo,
+    vhi,
+    dim,
+    clo,
+    chi,
+    grouping_method,
+    group_label,
+    group_,
+    make_atom_range(multigpu_.active(), atom_));
 }
 
 void Run::parse_correct_velocity(
@@ -540,7 +563,6 @@ void Run::parse_run(const std::vector<std::string>& tokens)
     PRINT_INPUT_ERROR("An ensemble must be specified before each run.");
   }
   printf("Run %d steps.\n", number_of_steps);
-
   // set target temperature for temperature-dependent NEP
   force_.set_temperature_range(
     integrate_.get_temperature1(), integrate_.get_temperature2(), number_of_steps);
@@ -655,7 +677,20 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
   }
   box_ = new_box;
 
-  deform_atoms(make_atom_range(atom_), deformation_matrix);
+  if (multigpu_.distributed() && !multigpu_.initialized()) {
+    auto& x = atom_.cpu_position_per_atom;
+    const int n = atom_.number_of_atoms;
+    for (int i = 0; i < n; ++i) {
+      double old[3] = {x[i], x[i + n], x[i + 2 * n]};
+      for (int d = 0; d < 3; ++d)
+        x[i + d * n] = deformation_matrix[d][0] * old[0] + deformation_matrix[d][1] * old[1] +
+                       deformation_matrix[d][2] * old[2];
+    }
+  } else {
+    multigpu_.check_box(box_);
+    deform_atoms(make_atom_range(multigpu_.active(), atom_), deformation_matrix);
+    multigpu_.synchronize();
+  }
 
   printf("    Changed box h = [a, b, c] is\n");
   for (int d1 = 0; d1 < 3; ++d1) {

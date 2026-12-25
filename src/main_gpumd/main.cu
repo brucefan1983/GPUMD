@@ -89,13 +89,17 @@ int main()
   if (multi_replica) {
     run_replica(run_input);
   } else if (has_gcmc(run_input)) {
+    if (MultiGPU::requested_partitions() > 1)
+      printf("Using GPU 0 only: mc gcmc.\n");
     run_gcmc(run_input);
   } else if (!run_input.contains("deposit")) {
-    Run run(run_input);
+    Run run(run_input, MultiGPU::requested_partitions());
   } else {
     if (run_input.contains("add_indenter")) {
       PRINT_INPUT_ERROR("add_indenter is not supported with deposit.");
     }
+    if (MultiGPU::requested_partitions() > 1)
+      printf("Using GPU 0 only: deposit.\n");
     Deposition deposition;
     deposition.initialize(run_input);
     for (int i = 0; i < deposition.num_subruns; ++i) {

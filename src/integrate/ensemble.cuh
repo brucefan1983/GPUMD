@@ -86,6 +86,7 @@ class Langevin_State;
 class Ensemble
 {
 public:
+  void bind(MultiGPU& multigpu) { multigpu_ = multigpu.active(); }
   bool publish_thermo = true;
   double* thermo_sample = nullptr;
 
@@ -185,11 +186,13 @@ public:
   std::vector<double> energy_transferred_n; // energy transferred from system to multiple heat baths
 
 protected:
-  int local_count() const { return 1; }
+  MultiGPU* multigpu_ = nullptr;
+
+  int local_count() const { return multigpu_ ? multigpu_->number_of_partitions() : 1; }
 
   Local_Atom_Range get_local_atoms(Atom& atom, gpuStream_t stream = nullptr) const
   {
-    return make_atom_range(atom, stream);
+    return make_atom_range(multigpu_, atom, stream);
   }
 
   void initialize_lattice(Ensemble& lattice) const;
@@ -203,7 +206,7 @@ protected:
     Atom& atom,
     const Group& group,
     int count,
-    Langevin_State* states,
+    Langevin_State& states,
     const int* labels,
     const double* c1,
     const double* c2,

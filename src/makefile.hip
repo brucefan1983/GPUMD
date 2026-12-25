@@ -20,6 +20,9 @@ DEPFLAGS = -MMD -MP -MF $(basename $@).d -MT $@
 INC = -I./
 LDFLAGS = 
 LIBS = -lhipblas -lhipsolver -lhipfft
+ifndef OS
+LIBS += -lpthread
+endif
 NESK_LIBS = -lhipblas -lhipsolver
 
 
@@ -28,6 +31,7 @@ NESK_LIBS = -lhipblas -lhipsolver
 ###########################################################
 SOURCES_GPUMD =                   \
 	$(wildcard main_gpumd/*.cu)   \
+	$(wildcard multigpu/*.cu)     \
 	$(wildcard minimize/*.cu)     \
 	$(wildcard phonon/*.cu)       \
 	$(wildcard integrate/*.cu)    \

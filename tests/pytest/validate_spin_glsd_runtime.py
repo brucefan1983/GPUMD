@@ -15,7 +15,7 @@ import shutil
 import subprocess
 import numpy as np
 from spin_analytic_model import REFERENCE_MODEL, analytic_model, structure as small_structure
-from validate_spin_multigpu import frame, structure, write_xyz, sha
+from validate_spin_multigpu import check_partitions, frame, structure, write_xyz, sha
 
 
 # Independent unit conversion in the test: retain GPUMD's established rounded
@@ -46,7 +46,7 @@ def main():
         report['cases'][name]=data
         (a.output/'report.json').write_text(json.dumps(report,indent=2))
         print(name,data,flush=True)
-    pos,spins,cell,vel=structure((24,4,4))
+    pos,spins,cell,vel=structure((48,6,6))
     xyz=a.output/'bcc.xyz';write_xyz(xyz,pos,spins,cell,vel)
     toy=a.output/'onsite.nep';toy.write_text(analytic_model(True))
     zero=a.output/'zero.nep';zero.write_text(analytic_model(False))
@@ -66,6 +66,7 @@ def main():
             assert "Input Error" in (case/'run.log').read_text(),case
             return case
         assert result.returncode==0,(case,result.returncode,(case/'run.log').read_text())
+        check_partitions(case, g)
         state=frame(case/'state.xyz')
         assert all(np.isfinite(v).all() for v in state.values()),case
         return case,state
@@ -86,10 +87,14 @@ def main():
         assert math.isclose(converted, expected, rel_tol=5e-15, abs_tol=0)
         record('damping-' + name, converted)
     assert difference(frame(a.output/'custom/state.xyz'), frame(a.output/'order/state.xyz'))['spin'] < 1e-12
+
+    def partitioned_structure(spins):
+        return small_structure(spins).replace('Lattice="20 ', 'Lattice="120 ', 1)
+
     masked_model=a.output/'masked.nep'
     masked_model.write_text(analytic_model(False).replace('spin_type Fe Ge', 'spin_type Fe'))
     masked_xyz=a.output/'masked.xyz'
-    masked_lines=small_structure([[1.,0.,0.]]*4).splitlines()
+    masked_lines=partitioned_structure([[1.,0.,0.]]*4).splitlines()
     masked_lines[-1]='Ge '+masked_lines[-1].split(' ',1)[1]
     masked_xyz.write_text('\n'.join(masked_lines)+'\n')
     symbols=[line.split()[0] for line in masked_xyz.read_text().splitlines()[2:]]
@@ -102,7 +107,7 @@ def main():
         assert np.max(np.abs(masked['mforce'][inactive]))==0
         record(f'masked-noise-g{g}', {'inactive_atoms':int(inactive.sum())})
     # Exact zero and constant-field solution through actual Force::compute.
-    small=a.output/'small.xyz';small.write_text(small_structure([[0,0,0]]*4))
+    small=a.output/'small.xyz';small.write_text(partitioned_structure([[0,0,0]]*4))
     for g in layouts:
         _,z=run(f'zero-g{g}',g,f'nve_glsd {damping(2, 3)} gamma 3',100,10,zero,small)
         assert np.max(np.abs(z['spin']))==0

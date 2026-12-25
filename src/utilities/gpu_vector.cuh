@@ -98,7 +98,9 @@ public:
   void resize_reuse(const size_t size)
   {
     if (size > capacity_) {
-      resize(size);
+      const size_t limit = std::numeric_limits<size_t>::max() / sizeof(T);
+      const size_t extra = std::min(capacity_ / 8, limit - capacity_);
+      resize(std::max(size, capacity_ + extra));
     } else if (size > 0) {
       int current_device;
       CHECK(gpuGetDevice(&current_device));

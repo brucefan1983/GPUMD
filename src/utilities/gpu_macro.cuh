@@ -51,9 +51,15 @@ Major contributors:
 #define gpuError_t hipError_t
 #define gpuSuccess hipSuccess
 #define gpuErrorMemoryAllocation hipErrorOutOfMemory
+#define gpuErrorPeerAccessAlreadyEnabled hipErrorPeerAccessAlreadyEnabled
 #define gpuGetErrorString hipGetErrorString
 #define gpuGetLastError hipGetLastError
 #define gpuTrap() __builtin_trap()
+
+inline bool gpu_peer_access_unavailable(gpuError_t status)
+{
+  return status == hipErrorPeerAccessUnsupported || status == hipErrorNotSupported;
+}
 
 // device manipulation
 #define gpuSetDevice hipSetDevice
@@ -184,9 +190,16 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define gpuError_t cudaError_t
 #define gpuSuccess cudaSuccess
 #define gpuErrorMemoryAllocation cudaErrorMemoryAllocation
+#define gpuErrorPeerAccessAlreadyEnabled cudaErrorPeerAccessAlreadyEnabled
 #define gpuGetErrorString cudaGetErrorString
 #define gpuGetLastError cudaGetLastError
 #define gpuTrap() __trap()
+
+inline bool gpu_peer_access_unavailable(gpuError_t status)
+{
+  return status == cudaErrorPeerAccessUnsupported || status == cudaErrorNotSupported ||
+         status == cudaErrorTooManyPeers;
+}
 
 // device manipulation
 #define gpuSetDevice cudaSetDevice

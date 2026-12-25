@@ -20,6 +20,7 @@
 #include <memory>
 
 class NeighborManager;
+struct Force_Batch;
 
 struct Force_Context {
   const std::vector<Group>& group;
@@ -70,6 +71,7 @@ public:
   virtual ~Potential();
 
   virtual void compute(const Force_Input& input);
+  virtual void compute_partitions(const Force_Batch& batch);
   virtual double domain_cutoff() const { return name_ ? rc : 0.0; }
   void compute_domain(
     const Force_Domain& domain, const Candidate_List& candidates, const Force_Context& context);

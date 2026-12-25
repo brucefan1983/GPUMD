@@ -139,7 +139,8 @@ void Integrate::set_deform(
   deform_yz_ = new_deform_yz;
 }
 
-void Integrate::initialize(double time_step, Atom& atom, Box& box, const std::vector<Group>& group)
+void Integrate::initialize(
+  double time_step, Atom& atom, Box& box, const std::vector<Group>& group, MultiGPU& multigpu)
 {
   if (is_pimd(type_) && fixed_group_ >= 0) {
     PRINT_INPUT_ERROR("fix is incompatible with PIMD, RPMD, and TRPMD within a run.");
@@ -168,6 +169,19 @@ void Integrate::initialize(double time_step, Atom& atom, Box& box, const std::ve
   thermo_after_step_ = (is_heat_ensemble(type_) && type_ != EnsembleType::HEAT_TTM) ||
                        type_ == EnsembleType::WALL_MIRROR || type_ == EnsembleType::WALL_HARMONIC ||
                        type_ == EnsembleType::WALL_PISTON;
+  multigpu_ = multigpu.active();
+  const bool spin = dynamic_cast<Spin_Ensemble*>(ensemble_.get()) != nullptr;
+  const bool standard = multigpu_ && !spin;
+  ensemble_->bind(multigpu);
+  scales_after_thermo_ =
+    !spin && (type_ == EnsembleType::NVT_BER || type_ == EnsembleType::NPT_BER ||
+              type_ == EnsembleType::NPT_SCR || type_ == EnsembleType::NVT_BDP ||
+              type_ == EnsembleType::NVT_NHC);
+  partition_streams_ =
+    standard && (scales_after_thermo_ || type_ == EnsembleType::NVE ||
+                 type_ == EnsembleType::NVT_LAN || type_ == EnsembleType::NVT_BAO);
+  sample_on_host_ =
+    partition_streams_ || (standard && (type_ == EnsembleType::MTTK || thermo_after_step_));
   Ensemble& ensemble = *ensemble_;
   ensemble.fixed_group = fixed_group_;
   ensemble.fixed_grouping_method = fixed_grouping_method_;
@@ -236,6 +250,14 @@ void Integrate::compute1(
 
   ensemble.publish_thermo = !sample_on_host_;
   ensemble.compute1(time_step, step, number_of_steps, group, box, atom, thermo);
+  if (multigpu_ && !partition_streams_)
+    multigpu_->synchronize();
+}
+
+void Integrate::wait_for_modifiers()
+{
+  if (multigpu_ && !partition_streams_)
+    multigpu_->synchronize();
 }
 
 void Integrate::compute2(
@@ -248,7 +270,8 @@ void Integrate::compute2(
   GPU_Vector<double>& thermo,
   Force& force,
   bool sample_thermo,
-  bool)
+  bool read_atoms,
+  bool unwrapped)
 {
   Ensemble& ensemble = *ensemble_;
   const bool publish = !sample_on_host_ || step + 1 == number_of_steps;
@@ -260,6 +283,15 @@ void Integrate::compute2(
   if (thermo_after_step_) {
     ensemble.find_thermo(box.get_volume(), group, atom, thermo);
   }
+  if (!multigpu_)
+    return;
+  if (!partition_streams_)
+    multigpu_->synchronize();
+  if (multigpu_->unwrapped_enabled() && (unwrapped || atom.has_spin))
+    multigpu_->update_unwrapped_position(box);
+  else if (
+    partition_streams_ && read_atoms && (scales_after_thermo_ || (!sample_thermo && !publish)))
+    multigpu_->synchronize();
 }
 
 static EnsembleType parse_ensemble_type(const std::string& name)
@@ -305,6 +337,14 @@ static EnsembleType parse_ensemble_type(const std::string& name)
     if (name == entry.name)
       return entry.type;
   return EnsembleType::UNKNOWN;
+}
+
+bool Integrate::supports_partitions(const std::string& name)
+{
+  const auto method = parse_ensemble_type(name);
+  return method == EnsembleType::UNKNOWN
+           ? Spin_Ensemble::supports(name)
+           : method != EnsembleType::TI_NEP && method != EnsembleType::TI_LIQUID;
 }
 
 void Integrate::parse_ensemble(

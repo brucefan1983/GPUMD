@@ -29,26 +29,45 @@
 #include <vector>
 
 class RunInput;
+struct MolecularInput;
+struct NEP_Model;
 class Spin_Runtime;
+struct NEP_Spin_Model_File;
 class Atom;
-
+class MultiGPU;
 class NeighborManager;
+
+std::unique_ptr<Potential> create_non_nep_potential(
+  const Potential_Model& model,
+  const std::vector<std::string>& tokens,
+  const Box& box,
+  Atom& atom,
+  const RunInput& run_input,
+  int n);
 
 class Force
 {
 public:
   Force(void);
   ~Force();
+  int select_partitions(int partitions, const RunInput& input, const Box& box, Atom& atom);
 
   void request_neighbors(double cutoff);
+  void initialize_partitions(const Box& box);
   Candidate_List sampled_neighbors(double cutoff) const
   {
     return cutoff <= request_.coverage ? request_.list : Candidate_List{};
   }
+  void compute_on_partition_streams(Box& box, bool stream_verlet = false);
+  MultiGPU* multigpu() const { return multigpu_; }
   Candidate_List requested_neighbors() const { return request_.list; }
 
   void parse_potential(
-    const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input);
+    const std::vector<std::string>& tokens,
+    const Box& box,
+    Atom& atom,
+    const RunInput& run_input,
+    MultiGPU& devices);
 
   void parse_potential_mode(const std::vector<std::string>& tokens);
   void check_potential_mode() const;
@@ -86,6 +105,21 @@ public:
   Potential& get_potential(const int index);
 
 private:
+  std::unique_ptr<Potential> create_domain_partitions(
+    const Potential_Model& model,
+    const std::vector<std::string>& tokens,
+    const Box& box,
+    Atom& atom,
+    const RunInput& input);
+  static std::unique_ptr<Potential> create_charge_partitions(
+    const Potential_Model& model, const char* filename, const RunInput& input);
+  static std::unique_ptr<Potential> create_molecular_partitions(MolecularInput input, Atom& atom);
+  std::unique_ptr<Potential> create_spin_partitions(const NEP_Spin_Model_File& file);
+  void compute_spin_partitions(Box& box);
+  std::unique_ptr<MolecularInput> molecular_input_;
+  MultiGPU* multigpu_ = nullptr;
+  std::vector<std::unique_ptr<NEP_Model>> nep_models_;
+  std::vector<std::vector<std::unique_ptr<Potential>>> domain_potentials_;
   Neighbor_Request request_;
   std::unique_ptr<NeighborManager> fallback_;
   void complete_neighbors(Box& box, int n, const GPU_Vector<double>& position);

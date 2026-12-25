@@ -111,6 +111,9 @@ INC = -I./ -Iforce -Ilib/wpe -I"$(WPE_INTEGRATION)"
 
 LDFLAGS =
 LIBS = -lcublas -lcusolver -lcufft
+ifndef OS
+LIBS += -lpthread
+endif
 
 
 ###########################################################
@@ -119,6 +122,7 @@ LIBS = -lcublas -lcusolver -lcufft
 
 SOURCES_GPUMD =                   \
 	$(wildcard main_gpumd/*.cu)   \
+	$(wildcard multigpu/*.cu)     \
 	$(wildcard minimize/*.cu)     \
 	$(wildcard phonon/*.cu)       \
 	$(wildcard integrate/*.cu)    \
@@ -155,6 +159,7 @@ HEADERS =                         \
 	$(wildcard utilities/*.cuh)   \
 	$(wildcard utilities/*/*.cuh) \
 	$(wildcard main_gpumd/*.cuh)  \
+	$(wildcard multigpu/*.cuh)    \
 	$(wildcard integrate/*.cuh)   \
 	$(wildcard integrate/*/*.cuh) \
 	$(wildcard mc/*.cuh)          \
