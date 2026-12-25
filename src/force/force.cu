@@ -195,7 +195,8 @@ void Force::parse_potential(
     if (!potentials_.empty())
       PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
     spin_runtime_.reset(new Spin_Runtime(run_input));
-    potential = spin_runtime_->create_potential(tokens[1], atom.number_of_atoms);
+    const auto file = Spin_Runtime::read_model(tokens[1]);
+    potential = spin_runtime_->create_potential(file, atom.number_of_atoms);
   } else {
     potential = create_single_potential(model, tokens, box, atom, run_input);
     if (!potential)
@@ -210,6 +211,8 @@ void Force::parse_potential(
   }
   if (spin_runtime_) {
     spin_runtime_->initialize(atom);
+    atom.spin_per_atom.copy_from_host(atom.cpu_spin_per_atom.data());
+    atom.spin_velocity_per_atom.copy_from_host(atom.cpu_spin_velocity_per_atom.data());
   }
   has_non_nep_ = has_non_nep_ || !model.is_nep;
   if (potentials_.size() > 1 && has_non_nep_) {
