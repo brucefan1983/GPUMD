@@ -49,6 +49,7 @@ public:
       PRINT_INPUT_ERROR("Atom field size mismatch.");
     data.copy_from_host(values.data());
   }
+  void update_unwrapped_position(const Box& box) const { global().update_unwrapped_position(box); }
   void enable_unwrapped_position() const { global().enable_unwrapped_position(); }
   const double* read_partials(
     const GPU_Vector<double>* partial,

@@ -14,6 +14,7 @@
 */
 
 #pragma once
+#include "model/local_atoms.cuh"
 #include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <initializer_list>
@@ -46,6 +47,8 @@ public:
 
   virtual ~Minimizer() = default;
 
+  void run(Force& force, Box& box, Atom& atom, std::vector<Group>& group);
+
   virtual void compute(
     Force& force,
     Box& box,
@@ -60,6 +63,10 @@ protected:
     double virial[9];
   };
 
+  Local_Atom_Range get_local_atoms(Atom& atom, gpuStream_t stream = nullptr) const
+  {
+    return make_atom_range(atom, stream);
+  }
   void initialize_reduction(int width, bool pinned = false);
   Properties evaluate(
     Force& force,

@@ -458,21 +458,22 @@ struct Minimizer_Spin_FIRE::Workspace {
       box(box),
       atom(atom),
       group(group),
-      count(1),
+      count(fire.get_local_atoms(atom).size()),
       cell_scale(std::cbrt(box.get_volume())),
       saved_box(box),
       buffers(count)
   {
     if (fire.box_change_ && (!(cell_scale > 0) || !std::isfinite(cell_scale)))
       PRINT_INPUT_ERROR("Spin FIRE requires a finite, nonsingular cell.");
+    const auto atoms = fire.get_local_atoms(atom);
     if (fire.relax_atoms_) {
-      atom.enable_unwrapped_position();
-      atom.update_unwrapped_position(box);
-    } else if (atom.position_image.size()) {
-      images.initialize(make_atom_range(atom), 3);
+      atoms.enable_unwrapped_position();
+      atoms.update_unwrapped_position(box);
+    } else if (count > 1 || atom.position_image.size()) {
+      images.initialize(atoms, 3);
     }
     fire.initialize_reduction(NUM_STATS + (fire.relax_atoms_ ? 15 : 0));
-    state.initialize(make_atom_range(atom), fire.relax_atoms_ ? 16 : 10);
+    state.initialize(atoms, fire.relax_atoms_ ? 16 : 10);
     for (int p = 0; p < count; ++p) {
       Local local_atoms(*this, p);
       auto& atom_data = local_atoms.atom;
@@ -799,12 +800,12 @@ struct Minimizer_Spin_FIRE::Workspace {
             images.data(p), local_atoms.stream);
       }
     }
+    const auto atoms = fire.get_local_atoms(atom);
     if (fire.relax_atoms_) {
-      atom.update_unwrapped_position(box);
-      atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
+      atoms.update_unwrapped_position(box);
+      atoms.gather(&Atom::position_per_atom, atom.cpu_position_per_atom);
     }
-    atom.cpu_spin_per_atom.resize(atom.spin_per_atom.size());
-    atom.spin_per_atom.copy_to_host(atom.cpu_spin_per_atom.data());
+    atoms.gather(&Atom::spin_per_atom, atom.cpu_spin_per_atom);
   }
 };
 

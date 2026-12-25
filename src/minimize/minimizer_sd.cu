@@ -60,13 +60,12 @@ void Minimizer_SD::compute(
   std::vector<Group>& group)
 {
   initialize_reduction(2);
+  const auto atoms = get_local_atoms(atom);
+  const bool partitioned = atoms.size() > 1;
   auto current = evaluate(force, box, atom, position_per_atom, group);
-  Atom trial;
-  trial.number_of_atoms = number_of_atoms_;
-  trial.position_per_atom.resize(static_cast<size_t>(number_of_atoms_) * 3);
-  trial.force_per_atom.resize(static_cast<size_t>(number_of_atoms_) * 3);
-  trial.potential_per_atom.resize(number_of_atoms_);
-
+  Atom_State<double, true> saved_position, saved_force;
+  Atom_State<int, true> images;
+  bool retry = false;
   double position_step = 0.1;
   printf("\nEnergy minimization started.\n");
   for (int step = 0; step < number_of_steps_; ++step) {
@@ -76,11 +75,25 @@ void Minimizer_SD::compute(
       break;
     }
 
-    for (auto local_atoms : make_atom_range(atom)) {
+    if (!retry) {
+      saved_position.initialize(atoms, 3);
+      saved_force.initialize(atoms, 3);
+      if (partitioned)
+        images.initialize(atoms, 3);
+    }
+    for (auto local_atoms : atoms) {
       auto& atom_data = local_atoms.atom;
       const int n = atom_data.number_of_atoms;
       if (!n)
         continue;
+      const int p = local_atoms.index;
+      auto& position = partitioned ? atom_data.position_per_atom : position_per_atom;
+      if (!retry) {
+        position.copy_to_device_async(saved_position.data(p), local_atoms.stream);
+        atom_data.force_per_atom.copy_to_device_async(saved_force.data(p), local_atoms.stream);
+        if (partitioned)
+          atom_data.position_image.copy_to_device_async(images.data(p), local_atoms.stream);
+      }
       const int* labels =
         fixed_group_ < 0 ? nullptr : local_atoms.group(group, fixed_grouping_method_).label.data();
       update_positions<<<(3 * n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
@@ -88,29 +101,25 @@ void Minimizer_SD::compute(
         fixed_group_,
         labels,
         position_step / force_max,
-        atom_data.force_per_atom.data(),
-        position_per_atom.data(),
-        trial.position_per_atom.data());
+        saved_force.data(p),
+        saved_position.data(p),
+        position.data());
       GPU_CHECK_KERNEL
     }
-    Properties next;
-    force.compute(
-      number_of_atoms_,
-      box,
-      trial.position_per_atom,
-      atom.type,
-      group,
-      trial.potential_per_atom,
-      trial.force_per_atom,
-      atom.virial_per_atom);
-    next = measure(trial);
-
-    if (next.energy > current.energy) {
+    const auto next = evaluate(force, box, atom, position_per_atom, group);
+    retry = next.energy > current.energy;
+    if (retry) {
+      saved_position.update();
+      saved_force.update();
+      if (partitioned) {
+        images.update();
+        for (auto local_atoms : atoms)
+          if (local_atoms.atom.number_of_atoms)
+            local_atoms.atom.position_image.copy_from_device_async(
+              images.data(local_atoms.index), local_atoms.stream);
+      }
       position_step *= decreasing_factor;
     } else {
-      trial.position_per_atom.copy_to_device(position_per_atom.data());
-      trial.force_per_atom.copy_to_device(atom.force_per_atom.data());
-      trial.potential_per_atom.copy_to_device(atom.potential_per_atom.data());
       current = next;
       position_step *= increasing_factor;
     }
@@ -137,5 +146,15 @@ void Minimizer_SD::compute(
     }
   }
 
+  if (retry) {
+    for (auto local_atoms : atoms) {
+      if (!local_atoms.atom.number_of_atoms)
+        continue;
+      auto& position = partitioned ? local_atoms.atom.position_per_atom : position_per_atom;
+      position.copy_from_device_async(saved_position.data(local_atoms.index), local_atoms.stream);
+    }
+    auto& work_position = partitioned ? position_per_atom : saved_position.fields().front();
+    evaluate(force, box, atom, work_position, group);
+  }
   printf("Energy minimization finished.\n");
 }
