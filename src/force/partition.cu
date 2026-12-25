@@ -68,10 +68,10 @@ void MultiGPU::Partition::update_labels(const std::vector<Group>& global)
 void Force::initialize_partitions(const Box& box, double requested)
 {
   request_neighbors(requested);
-  if (!multigpu_)
-    return;
   if (potentials_.empty())
     PRINT_INPUT_ERROR("A potential must be specified before the first run.");
+  if (!multigpu_)
+    return;
   neighbor_cutoff_ = requested;
   double rc = 0.0;
   for (const auto& potential : potentials_) {

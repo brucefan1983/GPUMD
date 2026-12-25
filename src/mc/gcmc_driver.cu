@@ -748,7 +748,7 @@ void run_gcmc(const RunInput& run_input)
   for (int i = 0; i < driver.num_subruns; ++i) {
     RunInput subrun_input = driver.prepare_subrun(i);
     {
-      Run run(subrun_input, 1);
+      Run run(subrun_input);
     }
     driver.mc_step(i);
   }

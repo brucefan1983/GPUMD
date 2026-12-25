@@ -45,7 +45,6 @@ public:
   Force(void);
   ~Force();
 
-  void bind(MultiGPU& multigpu);
   void request_neighbors(double cutoff);
   void initialize_partitions(const Box& box, double requested = 0.0);
   Candidate_List sampled_neighbors(double cutoff) const
@@ -57,7 +56,11 @@ public:
   MultiGPU* multigpu() const { return multigpu_; }
 
   void parse_potential(
-    const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input);
+    std::vector<std::string> tokens,
+    const Box& box,
+    Atom& atom,
+    const RunInput& run_input,
+    MultiGPU& devices);
 
   void parse_potential_mode(const std::vector<std::string>& tokens);
   void check_potential_mode() const;

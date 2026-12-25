@@ -110,18 +110,3 @@ int MultiGPU::select_partitions(int partitions, const RunInput& run_input, const
   }
   return partitions;
 }
-
-void MultiGPU::parse_direction(std::vector<std::string>& tokens)
-{
-#ifndef GPUMD_WPE_ENABLED
-  if (tokens.size() != 3)
-    return;
-  const auto model = read_potential_model(tokens[1]);
-  if (
-    !model.second_file && (model.supports_partitions() || model.type == Potential_Model::Fcp ||
-                           model.type == Potential_Model::Reaxff)) {
-    set_direction(tokens[2]);
-    tokens.resize(2);
-  }
-#endif
-}

@@ -163,9 +163,16 @@ std::unique_ptr<Potential> create_single_potential(
 }
 
 void Force::parse_potential(
-  const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input)
+  std::vector<std::string> tokens,
+  const Box& box,
+  Atom& atom,
+  const RunInput& run_input,
+  MultiGPU& devices)
 {
+  multigpu_ = devices.distributed() ? &devices : nullptr;
 #ifdef GPUMD_WPE_ENABLED
+  if (multigpu_)
+    PRINT_INPUT_ERROR("MultiGPU does not support WPE.");
   const int number_of_atoms = atom.number_of_atoms;
   if (tokens.size() != 2u) {
     PRINT_INPUT_ERROR("Wisevolve Potential Engine integration supports exactly one potential file "
@@ -192,6 +199,13 @@ void Force::parse_potential(
   if (multigpu_ && multigpu_->initialized())
     PRINT_INPUT_ERROR("All potentials must be specified before multi-GPU initialization.");
   const auto model = read_potential_model(tokens[1], atom);
+  if (
+    tokens.size() == 3 && !model.second_file &&
+    (model.supports_partitions() || model.type == Potential_Model::Fcp ||
+     model.type == Potential_Model::Reaxff)) {
+    devices.set_direction(tokens[2]);
+    tokens.resize(2);
+  }
   std::unique_ptr<Potential> potential;
   if (model.type == Potential_Model::Spin) {
     check_nep_parameters(tokens);
@@ -298,15 +312,6 @@ static __global__ void gpu_average_properties(
     g_virial[n1 + 7 * N] /= denominator;
     g_virial[n1 + 8 * N] /= denominator;
   }
-}
-
-void Force::bind(MultiGPU& multigpu)
-{
-  multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
-#ifdef GPUMD_WPE_ENABLED
-  if (multigpu_)
-    PRINT_INPUT_ERROR("MultiGPU does not support WPE.");
-#endif
 }
 
 void Force::average_properties(

@@ -154,7 +154,6 @@ Run::Run(const RunInput& run_input, int partitions)
 
   multigpu_.configure(
     multigpu_.select_partitions(partitions, run_input, box_), atom_, group_, thermo_);
-  force_.bind(multigpu_);
 
   print_line_1();
   printf("Finished initializing positions and related parameters.\n");
@@ -177,7 +176,6 @@ void Run::execute_run_in(const RunInput& run_input)
       std::vector<std::string> tokens = line.tokens;
       if (tokens.size() >= 2 && tokens[0] == "potential") {
         tokens[1] = get_compact_nep_filename(tokens[1]);
-        multigpu_.parse_direction(tokens);
       }
       if (has_replicate_ && first_effective_command && tokens[0] == "replicate") {
         first_effective_command = false;
@@ -359,7 +357,7 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
 #endif
 
   if (tokens[0] == "potential") {
-    force_.parse_potential(tokens, box_, atom_, run_input);
+    force_.parse_potential(tokens, box_, atom_, run_input, multigpu_);
   } else if (tokens[0] == "potential_mode") {
     force_.parse_potential_mode(tokens);
   } else if (tokens[0] == "minimize") {

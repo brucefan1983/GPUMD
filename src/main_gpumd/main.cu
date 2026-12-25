@@ -90,7 +90,7 @@ int main()
     deposition.initialize(run_input);
     for (int i = 0; i < deposition.num_subruns; ++i) {
       RunInput subrun_input = deposition.prepare_subrun(i);
-      Run run(subrun_input, 1);
+      Run run(subrun_input);
     }
   }
 
