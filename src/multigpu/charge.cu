@@ -93,8 +93,9 @@ public:
       auto& work = partitions_[p];
       auto& data = work.data;
       const auto local = batch.domain(p);
-      model.find_neighbors(local, batch.candidates(p), data, work.error.data());
-      work.error.copy_to_host_async(errors_.data() + p, local.stream);
+      auto& part = devices.partition(p);
+      model.find_neighbors(local, batch.candidates(p), data, part.neighbor_error.data());
+      part.neighbor_error.copy_to_host_async(part.host_neighbor_error.data(), local.stream);
       model.compute_descriptors(local, work.ann, data);
       atoms[p] = {
         n,
@@ -120,12 +121,8 @@ public:
       has_charge,
       dispersion);
 
-    for (int p = 0; p < count; ++p) {
-      if (devices.local_atom(p).number_of_atoms && errors_[p].kind) {
-        fprintf(stderr, "Partition %d, local index.\n", p);
-        errors_[p].check();
-      }
-    }
+    for (int p = 0; p < count; ++p)
+      devices.partition(p).check_neighbor_error(p);
 
     if (has_charge) {
       for (auto local_atoms : atoms_by_partition) {
@@ -169,19 +166,16 @@ private:
   struct Partition {
     typename Model::ANN ann;
     NEP_Charge_Data data;
-    GPU_Vector<NEP_Neighbor_Error> error;
     Charge_Weights weights;
   };
   Distributed_PPPM pppm_;
   std::vector<Partition> partitions_;
-  GPU_Pinned_Vector<NEP_Neighbor_Error> errors_;
   GPU_Vector<double> sums_[MultiGPU::max_partitions];
 
   void initialize(const Model& model, MultiGPU& devices)
   {
     const int count = devices.number_of_partitions();
     partitions_.resize(count);
-    errors_.resize(count);
     std::vector<float> parameters;
     std::vector<double> reference;
     const auto& weights = model.weights();
@@ -204,7 +198,6 @@ private:
         work.weights.energy_reference.assign(reference);
         work.ann = model.make_ann(work.weights);
       }
-      work.error.resize(1, {});
       if (model.has_charge())
         sums_[p].resize(1);
       CHECK(gpuStreamSynchronize(nullptr));

@@ -50,8 +50,6 @@ void MultiGPU::find_thermo(
   bool publish,
   double* sample)
 {
-  if (!publish && !sample && !host)
-    return;
   if (host && (count < 1 || count > 8))
     PRINT_INPUT_ERROR("Invalid number of thermodynamic properties.");
   const int properties = publish || sample ? 8 : count;

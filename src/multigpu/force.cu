@@ -23,6 +23,15 @@ void Force::initialize_partitions(const Box& box, double requested)
   double cutoff = 0.0;
   for (const auto& potential : potentials_)
     cutoff = std::max(cutoff, potential->rc);
+  if (!multigpu_->initialized() && !has_non_nep_ && !spin_runtime_) {
+    for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
+      auto& part = multigpu_->partition(p);
+      gpu_detail::Device_Guard guard(part.device_id);
+      part.neighbor_error.resize(1, {});
+      part.host_neighbor_error.resize(1);
+      part.host_neighbor_error.fill({});
+    }
+  }
   multigpu_->initialize(box, cutoff);
 }
 
@@ -83,8 +92,7 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
         domain,
         candidate_list(part.neighbor_manager, part.num_centers),
         {part.group, static_cast<float>(temperature_)});
-      if (
-        domain.pending_error && (i + 1 == potentials_.size() || domain_potentials_[i + 1].empty()))
+      if (domain.pending_error && i + 1 == potentials_.size())
         part.neighbor_error.copy_to_host_async(part.host_neighbor_error.data(), local_atoms.stream);
     }
   }
@@ -126,11 +134,6 @@ std::unique_ptr<Potential> Force::create_domain_partitions(
     if (model.is_nep) {
       if (!p || part.device_id != multigpu_->device_id(0))
         nep_models_.push_back(std::make_unique<NEP_Model>(file, p == 0));
-      if (!part.neighbor_error.size()) {
-        part.neighbor_error.resize(1, {});
-        part.host_neighbor_error.resize(1);
-        part.host_neighbor_error.fill({});
-      }
       local = std::make_unique<NEP>(*nep_models_.back(), 1);
       CHECK(gpuStreamSynchronize(nullptr));
     } else {
@@ -167,13 +170,12 @@ std::unique_ptr<Potential> Force::create_spin_partitions(const NEP_Spin_Model_Fi
 
 void Force::compute_spin_partitions(Box& box)
 {
-  auto& devices = *multigpu_;
   auto& primary = static_cast<NEP_Spin&>(*potentials_.front());
   auto& copies = domain_potentials_.front();
-  for (int p = 0; p < devices.number_of_partitions(); ++p) {
-    auto& part = devices.partition(p);
-    gpu_detail::Device_Guard guard(part.device_id);
-    auto& atom = part.atom;
+  for (auto local_atoms : make_atom_range(multigpu_)) {
+    const int p = local_atoms.index;
+    auto& part = multigpu_->partition(p);
+    auto& atom = local_atoms.atom;
     if (atom.number_of_atoms) {
       auto& model = p ? static_cast<NEP_Spin&>(*copies[p - 1]) : primary;
       const auto domain = part.force_domain(box);
@@ -194,6 +196,6 @@ void Force::compute_spin_partitions(Box& box)
         part.local_spin.data(),
         atom.mforce_per_atom.data());
     }
-    primary.save_force_snapshot(atom, p, part.stream.get());
+    primary.save_force_snapshot(atom, p, local_atoms.stream);
   }
 }
