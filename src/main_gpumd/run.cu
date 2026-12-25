@@ -243,9 +243,8 @@ void Run::perform_a_run(const int number_of_steps)
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
   multigpu_.synchronize();
 
-  const bool updates = measure_.has_updates();
-  const bool partition_force = multi && (!updates || integrate_.compute1_on_partition_streams());
-  const bool stream_verlet = multi && type == EnsembleType::NVE && !atom_.has_spin && !updates;
+  const bool stream_verlet =
+    multi && type == EnsembleType::NVE && !atom_.has_spin && !measure_.has_updates();
   const double initial_time_step = time_step_;
   const int progress_interval = std::max(1, number_of_steps / 10);
   if (adaptive_time_step && max_v2_.empty()) {
@@ -268,23 +267,19 @@ void Run::perform_a_run(const int number_of_steps)
 
     integrate_.compute1(time_step_, step, number_of_steps, group_, box_, atom_, thermo_);
 
-    if (updates)
-      measure_.post_integrate1(step, time_step_, integrate_, group_, atom_, box_, force_);
+    measure_.post_integrate1(step, time_step_, integrate_, group_, atom_, box_, force_);
 
     force_.advance_temperature();
 
-    if (updates)
-      measure_.pre_force(
-        number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
-    if (partition_force)
+    measure_.pre_force(number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
+    if (multi)
       force_.compute_on_partition_streams(box_, stream_verlet && !sample.atoms);
     else
       compute_force();
 
     if (!multi || atom_.has_spin)
       atoms.update_unwrapped_position(box_);
-    if (updates)
-      measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
+    measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
     const bool update_unwrapped =
       !multi || (multi->unwrapped_enabled() && (atom_.has_spin || sample.unwrapped));
