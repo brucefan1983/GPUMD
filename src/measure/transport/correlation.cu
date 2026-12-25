@@ -196,19 +196,15 @@ void CorrelationHistory::initialize(
   const int n = selection_ && !all ? selection_->cpu_size[group] : atom.number_of_atoms;
   if (devices_) {
     const auto* mass = mass_weighted ? &atom.cpu_mass : nullptr;
-    if (!selection_) {
-      add_group(0, n, nullptr, mass);
-      return;
-    }
     const int first = all && direction_ >= 0 ? 1 : 0;
     for (int i = first; i < groups_; ++i) {
       const int id = all ? i : group;
-      if (selection_->cpu_size[id])
-        add_group(
-          i,
-          selection_->cpu_size[id],
-          selection_->cpu_contents.data() + selection_->cpu_size_sum[id],
-          mass);
+      const int count = all ? selection_->cpu_size[i] : n;
+      if (!count)
+        continue;
+      const int* ids =
+        selection_ ? selection_->cpu_contents.data() + selection_->cpu_size_sum[id] : nullptr;
+      add_group(i, count, ids, mass);
     }
     return;
   }
@@ -236,6 +232,7 @@ void CorrelationHistory::add_group(
   int group, int n, const int* ids, const std::vector<double>* mass)
 {
   const int count = devices_->number_of_partitions();
+  samples_.ids.resize(count);
   for (int p = 0; p < count; ++p) {
     const int start = static_cast<size_t>(n) * p / count;
     const int end = static_cast<size_t>(n) * (p + 1) / count;
@@ -247,17 +244,19 @@ void CorrelationHistory::add_group(
     block.stream = devices_->stream(p);
     block.group = group;
     gpu_detail::Device_Guard guard(block.device);
-    auto& output = samples_.add(p, start, end, ids);
-    block.allocate(output.size, steps_, 1, direction_ >= 0);
+    auto& selected = samples_.ids[p];
+    block.allocate(end - start, steps_, 1, direction_ >= 0);
+    block.output = {p, selected.size(), block.count, {}};
+    for (int i = start; i < end; ++i)
+      selected.push_back(ids ? ids[i] : i);
     if (mass) {
       std::vector<double> weights(block.count);
       for (size_t i = 0; i < block.count; ++i)
-        weights[i] = (*mass)[samples_.ids[p][output.offset + i]];
-      block.mass.resize(block.count);
-      block.mass.copy_from_host(weights.data());
+        weights[i] = (*mass)[selected[block.output.offset + i]];
+      block.mass.assign(weights);
     }
     for (int i = 0; i < (direction_ < 0 ? 3 : 6); ++i)
-      output.fields[i] = block.frame[i].data();
+      block.output.fields[i] = block.frame[i].data();
   }
 }
 
@@ -287,17 +286,19 @@ void CorrelationHistory::sample(const Atom& atom, int sample, bool position)
   const bool ready = sample >= steps_ - 1;
   if (ready)
     ++origins_;
+  const auto field = position ? &Atom::unwrapped_position : &Atom::velocity_per_atom;
   if (devices_) {
-    devices_->sample_atoms(
-      samples_, position ? &Atom::unwrapped_position : &Atom::velocity_per_atom, step, direction_);
-    if (ready)
-      for (auto& block : blocks_) {
-        gpu_detail::Device_Guard guard(block.device);
+    if (blocks_.empty())
+      return;
+    devices_->sample_atoms(samples_, field, direction_);
+    for (auto& block : blocks_) {
+      gpu_detail::Device_Guard guard(block.device);
+      devices_->store_sample(samples_, block.output, step);
+      if (ready)
         block.correlate(position, direction_, steps_, step, block.count, 0, 0);
-      }
+    }
     return;
   }
-  const auto field = position ? &Atom::unwrapped_position : &Atom::velocity_per_atom;
   const bool all = selection_ && group_ < 0;
   if (position && all) {
     if (!single_.count)

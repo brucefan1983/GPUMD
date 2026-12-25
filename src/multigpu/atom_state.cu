@@ -101,18 +101,6 @@ void MultiGPU::build_routes(
       partitions_[p].stream.synchronize();
 }
 
-MultiGPU::Atom_Samples::Block&
-MultiGPU::Atom_Samples::add(int partition, int begin, int end, const int* selected)
-{
-  if (partition >= static_cast<int>(ids.size()))
-    ids.resize(partition + 1);
-  auto& group = ids[partition];
-  blocks.push_back({partition, group.size(), static_cast<size_t>(end - begin), {}});
-  for (int i = begin; i < end; ++i)
-    group.push_back(selected ? selected[i] : i);
-  return blocks.back();
-}
-
 static unsigned char* state_buffer(GPU_Vector<unsigned char>& buffer, size_t bytes)
 {
   if (buffer.size() != bytes)
@@ -145,7 +133,7 @@ static __global__ void pack_samples(
 }
 
 static __global__ void unpack_samples(
-  MultiGPU::Atom_Samples::Block block, const int* index, const double* receive, int width, int step)
+  MultiGPU::Sample_Block block, const int* index, const double* receive, int width, int step)
 {
   const size_t i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= block.size)
@@ -155,22 +143,18 @@ static __global__ void unpack_samples(
     block.fields[d][step * block.size + i] = receive[atom * width + d];
 }
 
-void MultiGPU::sample_atoms(
-  Atom_Samples& samples, GPU_Vector<double> Atom::* field, int step, int direction)
+void MultiGPU::sample_atoms(Atom_Samples& samples, GPU_Vector<double> Atom::* field, int direction)
 {
-  if (samples.blocks.empty())
-    return;
   if (direction >= 3)
     PRINT_INPUT_ERROR("Invalid virial components for atom sampling.");
   if (samples.routes.empty() || samples.generation != atom_generation_) {
-    samples.ids.resize(number_of_partitions_);
     samples.routes.resize(number_of_partitions_);
     build_routes(samples.routes.data(), samples.ids, nullptr);
     samples.generation = atom_generation_;
   }
   const int virial_count = direction < 0 ? 0 : 3;
-  const int width = 3 + virial_count;
-  const size_t bytes = width * sizeof(double);
+  samples.width = 3 + virial_count;
+  const size_t bytes = samples.width * sizeof(double);
   for (int p = 0; p < number_of_partitions_; ++p) {
     gpu_detail::Device_Guard guard(device_id(p));
     const auto& route = samples.routes[p];
@@ -194,19 +178,18 @@ void MultiGPU::sample_atoms(
     GPU_CHECK_KERNEL
   }
   transfer_state(samples.routes.data(), samples.ids, bytes);
-  for (const auto& block : samples.blocks) {
-    if (!block.size)
-      continue;
-    const int p = block.partition;
-    gpu_detail::Device_Guard guard(device_id(p));
-    unpack_samples<<<(block.size + 127) / 128, 128, 0, stream(p)>>>(
-      block,
-      samples.routes[p].unpack.data(),
-      reinterpret_cast<const double*>(state_receive_[p].data()),
-      width,
-      step);
-    GPU_CHECK_KERNEL
-  }
+}
+
+void MultiGPU::store_sample(const Atom_Samples& samples, const Sample_Block& block, int step)
+{
+  const int p = block.partition;
+  unpack_samples<<<(block.size + 127) / 128, 128, 0, stream(p)>>>(
+    block,
+    samples.routes[p].unpack.data(),
+    reinterpret_cast<const double*>(state_receive_[p].data()),
+    samples.width,
+    step);
+  GPU_CHECK_KERNEL
 }
 
 template <bool pack, typename T>

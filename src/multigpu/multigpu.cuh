@@ -207,20 +207,18 @@ public:
   };
 
   struct Atom_Samples {
-    struct Block {
-      int partition;
-      size_t offset, size;
-      double* fields[6];
-    };
-
-    Block& add(int partition, int begin, int end, const int* selected);
-    std::vector<Block> blocks;
     std::vector<std::vector<int>> ids;
     std::vector<State_Route> routes;
+    int width = 0;
     size_t generation = 0;
   };
-  void
-  sample_atoms(Atom_Samples& samples, GPU_Vector<double> Atom::* field, int step, int direction);
+  struct Sample_Block {
+    int partition;
+    size_t offset, size;
+    double* fields[6];
+  };
+  void sample_atoms(Atom_Samples& samples, GPU_Vector<double> Atom::* field, int direction);
+  void store_sample(const Atom_Samples& samples, const Sample_Block& block, int step);
 
   struct MigratingAtom {
     double position[3];
