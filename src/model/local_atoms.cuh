@@ -51,7 +51,10 @@ public:
     return values;
   }
   void reduce_sum(
-    GPU_Vector<double>* partial, double* values, size_t width, bool include_empty = false) const
+    const GPU_Vector<double>* partial,
+    double* values,
+    size_t width,
+    bool include_empty = false) const
   {
     read_partials(partial, values, width, include_empty);
   }

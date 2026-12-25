@@ -482,7 +482,7 @@ void Ensemble::velocity_verlet(
   Atom& global,
   const gpuStream_t default_stream)
 {
-  for (auto local_atoms : make_atom_range(global, default_stream)) {
+  for (auto local_atoms : get_local_atoms(global, default_stream)) {
     Atom& atom = local_atoms.atom;
     if (atom.number_of_atoms == 0)
       continue;
@@ -612,7 +612,7 @@ const double* Ensemble::temperature_for_scaling(
 
 void Ensemble::scale_velocity_global(const double factor, Atom& atom)
 {
-  for (auto local_atoms : make_atom_range(atom)) {
+  for (auto local_atoms : get_local_atoms(atom)) {
     auto& v = local_atoms.atom.velocity_per_atom;
     const int number_of_atoms = local_atoms.atom.number_of_atoms;
     if (!number_of_atoms)
@@ -878,7 +878,7 @@ void Ensemble::scale_velocity_groups(
 
 void Ensemble::scale_positions_npt(Atom& atom, const double* factors)
 {
-  for (auto local_atoms : make_atom_range(atom)) {
+  for (auto local_atoms : get_local_atoms(atom)) {
     const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;

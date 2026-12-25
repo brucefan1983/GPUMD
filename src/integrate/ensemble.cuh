@@ -187,7 +187,10 @@ public:
 protected:
   int local_count() const { return 1; }
 
-  Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(atom); }
+  Local_Atom_Range get_local_atoms(Atom& atom, gpuStream_t stream = nullptr) const
+  {
+    return make_atom_range(atom, stream);
+  }
 
   void update_unwrapped_position(Atom& atom, const Box& box);
   void parse_temperature(const std::vector<std::string>& tokens, double& initial, double& final);

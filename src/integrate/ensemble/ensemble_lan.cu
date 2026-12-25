@@ -55,7 +55,7 @@ GPU_Vector<double>& Langevin_State::workspace(int p, int size)
 void Langevin_State::apply(Atom& atom, double c1, double c2)
 {
   update();
-  auto atoms = make_atom_range(atom);
+  auto atoms = get_local_atoms(atom);
   for (auto local_atoms : atoms) {
     const int n = local_atoms.atom.number_of_atoms;
     if (!n)
