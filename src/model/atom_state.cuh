@@ -83,7 +83,7 @@ public:
       if (!route[p].active)
         continue;
       gpu_detail::Device_Guard guard(multi.device_id(p));
-      const size_t size = multi.local_atom(p).number_of_atoms;
+      const size_t size = route[p].count;
       fields_[p].resize_reuse(size * width_);
       multi.unpack_state(p, route[p], size, bytes, component_major ? width_ : 1, data(p));
     }

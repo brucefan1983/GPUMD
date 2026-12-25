@@ -729,20 +729,12 @@ void MultiGPU::migrate(Box& box)
   }
   synchronize();
   update_metadata(changed);
+  ++atom_generation_;
   for (int p = 0; p < count; ++p) {
     auto& route = migration_[p];
     route.active = changed[p];
     if (!changed[p])
       continue;
-    auto& data = exchanges_[p];
-    std::copy_n(data.starts, count + 1, route.starts);
-    std::swap(route.pack, data.order);
-  }
-  ++atom_generation_;
-  for (int p = 0; p < count; ++p) {
-    if (!changed[p]) {
-      continue;
-    }
     auto& part = partitions_[p];
     auto& data = exchanges_[p];
     gpu_detail::Device_Guard guard(part.device_id);
@@ -770,6 +762,9 @@ void MultiGPU::migrate(Box& box)
     const int outgoing = data.starts[count];
     const int kept = part.atom.number_of_atoms - outgoing;
     const int n = kept + received[p];
+    route.count = n;
+    std::copy_n(data.starts, count + 1, route.starts);
+    std::swap(route.pack, data.order);
     resize_owned(part, n);
     if (n) {
       auto& atom = part.atom;

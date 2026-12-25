@@ -85,6 +85,7 @@ void MultiGPU::build_routes(State_Route* routes, const std::vector<std::vector<i
     auto& route = routes[p];
     const auto& ids = partitions_[p].cpu_global_id;
     route.active = true;
+    route.count = target[p].size();
     send[p].reserve(ids.size());
     receive[p].resize(target[p].size());
     for (size_t i = 0; i < ids.size(); ++i) {
@@ -96,25 +97,23 @@ void MultiGPU::build_routes(State_Route* routes, const std::vector<std::vector<i
     }
   }
   for (int p = 0; p < count; ++p) {
-    if (routes[p].active) {
-      int offsets[max_partitions] = {};
-      for (int id : target[p]) {
-        if (id < 0 || id >= number_of_atoms() || owner[id] < 0)
-          PRINT_INPUT_ERROR("Per-atom state lost an atom during migration.");
-        ++offsets[owner[id]];
-      }
-      int start = 0;
-      for (int q = 0; q < count; ++q) {
-        const int size = offsets[q];
-        offsets[q] = start;
-        start += size;
-      }
-      for (size_t i = 0; i < target[p].size(); ++i) {
-        const int id = target[p][i];
-        const int q = owner[id];
-        send[q].push_back(index[id]);
-        receive[p][i] = offsets[q]++;
-      }
+    int offsets[max_partitions] = {};
+    for (int id : target[p]) {
+      if (id < 0 || id >= number_of_atoms() || owner[id] < 0)
+        PRINT_INPUT_ERROR("Per-atom state lost an atom during migration.");
+      ++offsets[owner[id]];
+    }
+    int start = 0;
+    for (int q = 0; q < count; ++q) {
+      const int size = offsets[q];
+      offsets[q] = start;
+      start += size;
+    }
+    for (size_t i = 0; i < target[p].size(); ++i) {
+      const int id = target[p][i];
+      const int q = owner[id];
+      send[q].push_back(index[id]);
+      receive[p][i] = offsets[q]++;
     }
     for (int q = 0; q < count; ++q)
       routes[q].starts[p + 1] = send[q].size();
@@ -128,8 +127,7 @@ void MultiGPU::build_routes(State_Route* routes, const std::vector<std::vector<i
     route.unpack.copy_from_host_async(receive[p].data(), stream(p));
   }
   for (int p = 0; p < count; ++p)
-    if (routes[p].active)
-      partitions_[p].stream.synchronize();
+    partitions_[p].stream.synchronize();
 }
 
 static unsigned char* state_buffer(GPU_Vector<unsigned char>& buffer, size_t bytes)
@@ -298,8 +296,7 @@ void MultiGPU::transfer_state(const State_Route* route, size_t bytes)
       continue;
     auto& part = partitions_[p];
     gpu_detail::Device_Guard guard(part.device_id);
-    const size_t expected =
-      (route == migration_ ? size_t(part.atom.number_of_atoms) : route[p].unpack.size()) * bytes;
+    const size_t expected = route[p].count * bytes;
     auto* dst = state_buffer(state_receive_[p], expected);
     const size_t sent = route[p].starts[count] * bytes;
     size_t offset = state_send_[p].size() - sent;

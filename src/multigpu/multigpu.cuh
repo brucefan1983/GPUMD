@@ -39,6 +39,7 @@ public:
   static constexpr int max_partitions = 8;
   struct State_Route {
     bool active = false;
+    size_t count = 0;
     int starts[max_partitions + 1] = {};
     GPU_Vector<int> pack, unpack;
   };
