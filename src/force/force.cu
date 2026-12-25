@@ -34,6 +34,7 @@ Major contributors:
 #include "force/ilp/ilp_tmd_sw.cuh"
 #include "force/lj/lj.cuh"
 #include "force/meam/meam.cuh"
+#include "force/molecular/input.cuh"
 #include "force/molecular/molecular.cuh"
 #include "force/neighbor.cuh"
 #include "force/reaxff/reaxff.cuh"
@@ -94,7 +95,8 @@ static std::unique_ptr<Potential> create_non_nep_potential(
       if (tokens.size() != 3)
         PRINT_INPUT_ERROR(
           "The molecular potential requires a force-field file and a topology file.");
-      return std::make_unique<Molecular>(tokens[1].c_str(), tokens[2].c_str(), atom);
+      return std::make_unique<Molecular>(
+        read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), atom), atom);
     case Model::Reaxff:
       if (tokens.size() != 2)
         PRINT_INPUT_ERROR("ReaxFF requires exactly one potential file.\n");
