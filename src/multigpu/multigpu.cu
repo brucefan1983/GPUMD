@@ -119,6 +119,25 @@ void MultiGPU::partition_atoms(const Box& box, const Atom& atom)
   }
 }
 
+static void update_partition_metadata(
+  MultiGPU::Partition& part, const Atom& atom, const std::vector<Group>& group)
+{
+  const auto& ids = part.cpu_global_id;
+  part.atom.cpu_type.resize(ids.size());
+  for (size_t i = 0; i < ids.size(); ++i)
+    part.atom.cpu_type[i] = atom.cpu_type[ids[i]];
+  part.atom.update_type_size();
+  part.group.resize(group.size());
+  for (size_t m = 0; m < group.size(); ++m) {
+    auto& local = part.group[m];
+    local.number = group[m].number;
+    local.cpu_label.resize(ids.size());
+    for (size_t i = 0; i < ids.size(); ++i)
+      local.cpu_label[i] = group[m].cpu_label[ids[i]];
+    local.update();
+  }
+}
+
 static void
 initialize_partition(MultiGPU::Partition& part, const Atom& atom, const std::vector<Group>& group)
 {
@@ -130,7 +149,7 @@ initialize_partition(MultiGPU::Partition& part, const Atom& atom, const std::vec
   Atom& local = part.atom;
   local.number_of_atoms = n;
   local.type_symbols = atom.type_symbols;
-  local.cpu_type.resize(n);
+  update_partition_metadata(part, atom, group);
   local.cpu_mass.resize(n);
   local.cpu_charge.resize(n);
   local.cpu_position_per_atom.resize(3 * n);
@@ -143,7 +162,6 @@ initialize_partition(MultiGPU::Partition& part, const Atom& atom, const std::vec
   }
   for (int i = 0; i < n; ++i) {
     const int id = part.cpu_global_id[i];
-    local.cpu_type[i] = atom.cpu_type[id];
     local.cpu_mass[i] = atom.cpu_mass[id];
     local.cpu_charge[i] = atom.cpu_charge[id];
     for (int d = 0; d < 3; ++d) {
@@ -154,18 +172,6 @@ initialize_partition(MultiGPU::Partition& part, const Atom& atom, const std::vec
         local.cpu_spin_velocity_per_atom[i + d * n] = atom.cpu_spin_velocity_per_atom[id + d * N];
       }
     }
-  }
-  local.update_type_size();
-
-  part.group.resize(group.size());
-  for (size_t m = 0; m < group.size(); ++m) {
-    Group& g = part.group[m];
-    g.number = group[m].number;
-    g.cpu_label.resize(n);
-    for (int i = 0; i < n; ++i) {
-      g.cpu_label[i] = group[m].cpu_label[part.cpu_global_id[i]];
-    }
-    g.update();
   }
 
   gpu_detail::Device_Guard guard(part.device_id);
@@ -368,9 +374,8 @@ void MultiGPU::transfer_to_current(
 template <typename T>
 static void ensure_capacity(GPU_Vector<T>& buffer, size_t n)
 {
-  if (buffer.size() < n) {
-    buffer.resize(std::max(n, buffer.size() + buffer.size() / 8));
-  }
+  if (buffer.size() < n)
+    buffer.resize_reuse(n);
 }
 
 static __device__ int atom_bin(const double* h, const double* r, int n, int bins)
@@ -599,62 +604,34 @@ static void resize_owned(MultiGPU::Partition& part, int n)
   }
 }
 
-static void append_metadata(
-  const MultiGPU::Partition& part,
-  int i,
-  std::vector<int>& ids,
-  std::vector<int>& types,
-  std::vector<std::vector<int>>& labels)
-{
-  ids.push_back(part.cpu_global_id[i]);
-  types.push_back(part.atom.cpu_type[i]);
-  for (size_t m = 0; m < labels.size(); ++m) {
-    labels[m].push_back(part.group[m].cpu_label[i]);
-  }
-}
-
 void MultiGPU::update_metadata(const bool* changed)
 {
-  std::vector<int> ids[max_partitions], types[max_partitions];
-  std::vector<std::vector<int>> labels[max_partitions];
   for (int p = 0; p < number_of_partitions_; ++p) {
-    if (!changed[p]) {
+    auto& moved = exchanges_[p].moved;
+    if (moved.empty())
       continue;
+    auto& ids = partitions_[p].cpu_global_id;
+    for (int& index : moved) {
+      const int id = ids[index];
+      ids[index] = -1;
+      index = id;
     }
-    const auto& part = partitions_[p];
-    const int n = part.atom.number_of_atoms;
-    ids[p].reserve(n);
-    types[p].reserve(n);
-    labels[p].resize(part.group.size());
-    std::vector<char> left(n, 0);
-    for (int i : exchanges_[p].moved) {
-      left[i] = 1;
-    }
-    for (int i = 0; i < n; ++i) {
-      if (!left[i]) {
-        append_metadata(part, i, ids[p], types[p], labels[p]);
-      }
-    }
-    for (int q = 0; q < number_of_partitions_; ++q) {
-      const auto& src = exchanges_[q];
-      for (int j = src.starts[p]; j < src.starts[p + 1]; ++j) {
-        append_metadata(partitions_[q], src.moved[j], ids[p], types[p], labels[p]);
-      }
-    }
+    ids.erase(std::remove(ids.begin(), ids.end(), -1), ids.end());
   }
   for (int p = 0; p < number_of_partitions_; ++p) {
-    if (!changed[p]) {
+    if (!changed[p])
       continue;
-    }
     auto& part = partitions_[p];
+    auto& ids = part.cpu_global_id;
+    for (int q = 0; q < number_of_partitions_; ++q) {
+      const auto& src = exchanges_[q];
+      if (src.size(p))
+        ids.insert(
+          ids.end(), src.moved.begin() + src.starts[p], src.moved.begin() + src.starts[p + 1]);
+    }
+    update_partition_metadata(part, *atom_, *group_);
     gpu_detail::Device_Guard guard(part.device_id);
-    part.cpu_global_id.swap(ids[p]);
-    part.atom.cpu_type.swap(types[p]);
-    part.atom.update_type_size();
-    for (size_t m = 0; m < part.group.size(); ++m) {
-      auto& g = part.group[m];
-      g.cpu_label.swap(labels[p][m]);
-      g.update();
+    for (auto& g : part.group) {
       g.label.resize_reuse(g.cpu_label.size());
       g.contents.resize_reuse(g.cpu_contents.size());
       g.label.copy_from_host_async(g.cpu_label.data(), part.stream.get());
@@ -1107,7 +1084,8 @@ bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool al
 {
   const bool use_neighbors = cutoff > 0.0;
   const int count = number_of_partitions_;
-  const bool rebuild = needs_rebuild(box, cutoff);
+  const bool rebuild =
+    need_ids != ids_at_build_ || all_local_rows != all_rows_at_build_ || needs_rebuild(box, cutoff);
   const GhostLayout layout{atom_->has_spin ? 6u : 3u, rebuild ? (need_ids ? 2u : 1u) : 0u};
   if (rebuild) {
     migrate(box);
@@ -1115,6 +1093,8 @@ bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool al
       classify(box, true);
     partitions_valid_ = true;
     cutoff_at_build_ = cutoff;
+    ids_at_build_ = need_ids;
+    all_rows_at_build_ = all_local_rows;
     box_at_build_ = box;
     if (!changed_.size())
       changed_.resize(count);
@@ -1156,20 +1136,18 @@ bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool al
     auto& part = partitions_[p];
     auto& data = exchanges_[p];
     const int n = part.atom.number_of_atoms;
-    part.num_local = part.num_centers = n;
     gpu_detail::Device_Guard guard(part.device_id);
-    if (count > 1) {
-      const int adjacent[] = {(p + 1) % count, (p + count - 1) % count};
-      for (int k = 0; k < 4; ++k) {
-        const int size = exchanges_[adjacent[k % 2]].size(k);
-        part.num_local += size;
-        if (k < 2) {
-          part.num_centers += size;
-        }
-      }
+    const int adjacent[] = {(p + 1) % count, (p + count - 1) % count};
+    if (rebuild) {
+      const auto& right = exchanges_[adjacent[0]];
+      const auto& left = exchanges_[adjacent[1]];
+      part.num_centers = n + right.size(0) + left.size(1);
+      part.num_local = part.num_centers + right.size(2) + left.size(3);
+      resize_local(part, need_ids);
       ensure_capacity(data.receive_values, layout.values * (part.num_local - n));
-      if (rebuild)
-        ensure_capacity(data.receive_metadata, layout.metadata * (part.num_local - n));
+      ensure_capacity(data.receive_metadata, layout.metadata * (part.num_local - n));
+    }
+    if (part.num_local > n) {
       int offset = 0;
       for (int k = 0; k < (count == 2 ? 1 : 4); ++k) {
         const int q = adjacent[k % 2];
@@ -1211,7 +1189,6 @@ bool MultiGPU::update_partitions(Box& box, double cutoff, bool need_ids, bool al
         offset += size;
       }
     }
-    resize_local(part, need_ids);
     if (part.num_local == 0) {
       continue;
     }
@@ -1327,10 +1304,10 @@ void MultiGPU::exchange_inner(float* const* field)
       continue;
     gpu_detail::Device_Guard guard(device_id(p));
     const int adjacent[] = {(p + 1) % count, (p + count - 1) % count};
-    for (int k = 0; k < 2; ++k) {
+    for (int k = 0; k < (count == 2 ? 1 : 2); ++k) {
       const int q = adjacent[k];
       auto& src = exchanges_[q];
-      const int n = src.size(k);
+      const int n = count == 2 ? src.starts[2] : src.size(k);
       if (n) {
         receive(q, p, src.send_field.data() + src.starts[k], field[p] + offset, sizeof(float) * n);
         offset += n;

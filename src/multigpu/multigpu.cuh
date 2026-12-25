@@ -293,6 +293,8 @@ private:
   Box box_at_build_{};
   double cutoff_at_build_ = 0.0;
   bool partitions_valid_ = false;
+  bool ids_at_build_ = false;
+  bool all_rows_at_build_ = false;
   GPU_Pinned_Vector<int> changed_;
   GPU_Pinned_Vector<int> host_counts_;
   GPU_Pinned_Vector<int> neighbor_status_;
