@@ -53,7 +53,7 @@ protected:
   std::vector<double> coupling_;
   std::vector<double> c1_;
   std::vector<double> c2_;
-  std::vector<Langevin_State> local_states_;
+  Langevin_State local_states_;
   bool has_lan_ = false;
   std::vector<double> nhc_factors_;
 

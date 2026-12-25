@@ -157,7 +157,6 @@ void Ensemble_Heat_Hybrid::initialize_run(
   // Resize vectors
   c1_.resize(num_thermostats_);
   c2_.resize(num_thermostats_);
-  local_states_.resize(num_thermostats_);
   std::vector<int> nhc_labels;
   energy_transferred_n.resize(num_thermostats_, 0.0);
 
@@ -182,7 +181,7 @@ void Ensemble_Heat_Hybrid::initialize_run(
       has_lan_ = true;
       c1_[i] = exp(-0.5 / coupling_[i]);
       c2_[i] = sqrt((1.0 - c1_[i] * c1_[i]) * K_B * target);
-      local_states_[i].initialize_group(get_local_atoms(atom), group[0], label_[i]);
+      local_states_.initialize_group(get_local_atoms(atom), group[0], label_[i]);
     }
   }
 
@@ -246,7 +245,7 @@ void Ensemble_Heat_Hybrid::integrate_heat_hybrid_half(
       atom,
       group[0],
       num_thermostats_,
-      local_states_.data(),
+      local_states_,
       label_.data(),
       c1_.data(),
       c2_.data(),

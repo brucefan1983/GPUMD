@@ -48,7 +48,7 @@ void Langevin_State::initialize_group(
   Local_Atom_Range atoms, const Group& group, int label, int grouping_method)
 {
   const int seed = rand();
-  Atom_State<gpurandState>::initialize_group(atoms, group, label, grouping_method);
+  Atom_State<gpurandState>::initialize(atoms);
   std::vector<int> rank;
   if (atoms.size() > 1) {
     rank.resize(atoms.number_of_atoms());
@@ -57,7 +57,8 @@ void Langevin_State::initialize_group(
   }
   for (auto local_atoms : atoms) {
     const int p = local_atoms.index;
-    const int n = field(local_atoms).size();
+    const auto& local = atoms.partitions() ? local_atoms.groups()[grouping_method] : group;
+    const int n = local.cpu_size[label];
     if (!n)
       continue;
     GPU_Vector<int> sequence;
@@ -65,12 +66,12 @@ void Langevin_State::initialize_group(
     if (!rank.empty()) {
       indices.resize(n);
       for (int i = 0; i < n; ++i)
-        indices[i] = rank[global_id(p, i)];
+        indices[i] = rank[global_id(p, local.cpu_contents[local.cpu_size_sum[label] + i])];
       sequence.resize(n);
       sequence.copy_from_host_async(indices.data(), local_atoms.stream);
     }
     initialize_curand_states<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
-      data(p), n, seed, sequence.data());
+      data(p), n, seed, sequence.data(), local.ids(label));
     GPU_CHECK_KERNEL
     if (!rank.empty())
       CHECK(gpuStreamSynchronize(local_atoms.stream));
@@ -167,7 +168,7 @@ void Ensemble::apply_langevin_groups(
   Atom& atom,
   const Group& group,
   int count,
-  Langevin_State* states,
+  Langevin_State& states,
   const int* labels,
   const double* c1,
   const double* c2,
@@ -175,9 +176,7 @@ void Ensemble::apply_langevin_groups(
   const int* active)
 {
   auto atoms = get_local_atoms(atom);
-  for (int i = 0; i < count; ++i)
-    if (!active || active[i])
-      states[i].update();
+  states.update();
   if (langevin_labels_.empty()) {
     langevin_labels_.resize(atoms.size());
     langevin_energy_.resize(atoms.size());
@@ -199,7 +198,7 @@ void Ensemble::apply_langevin_groups(
     measure_groups(local_atoms, g, ke.data(), count, ids);
     for (int i = 0; i < count; ++i)
       if (!active || active[i])
-        states[i].apply_group(local_atoms.atom, g, labels[i], c1[i], c2[i], p, local_atoms.stream);
+        states.apply_group(local_atoms.atom, g, labels[i], c1[i], c2[i], p, local_atoms.stream);
     measure_groups(local_atoms, g, ke.data() + count, count, ids);
   }
   const auto* values =
@@ -358,8 +357,8 @@ void Ensemble_LAN::initialize_run(const double, Atom& atom, Box&, const std::vec
 
 void Ensemble_LAN::initialize_heat_groups(Atom& atom, const Group& group)
 {
-  baths_[0].initialize_group(get_local_atoms(atom), group, source);
-  baths_[1].initialize_group(get_local_atoms(atom), group, sink);
+  baths_.initialize_group(get_local_atoms(atom), group, source);
+  baths_.initialize_group(get_local_atoms(atom), group, sink);
 }
 
 void Ensemble_LAN::integrate_nvt_lan_half(Atom& atom)

@@ -206,7 +206,7 @@ protected:
     Atom& atom,
     const Group& group,
     int count,
-    Langevin_State* states,
+    Langevin_State& states,
     const int* labels,
     const double* c1,
     const double* c2,
