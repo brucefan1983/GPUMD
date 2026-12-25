@@ -64,9 +64,9 @@ def test_parser_rejection(tmp_path, gpumd_command, run_input, expected_stderr):
             id='replicate_after_velocity',
         ),
         pytest.param(
+            'velocity 300 seed 20260920\n'
             'change_box 6\n'
             'potential potential.txt\n'
-            'velocity 300 seed 20260920\n'
             'time_step 0.1\n'
             '\n'
             'ensemble nve\n'
