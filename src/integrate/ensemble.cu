@@ -212,6 +212,24 @@ void Ensemble::parse_pressure(const std::vector<std::string>& tokens, const Box&
   }
 }
 
+void Ensemble::initialize_lattice(Ensemble& lattice) const
+{
+  lattice.fixed_group = fixed_group;
+  lattice.move_group = move_group;
+  lattice.fixed_grouping_method = fixed_grouping_method;
+  lattice.move_grouping_method = move_grouping_method;
+  if (move_group >= 0)
+    for (int i = 0; i < 3; ++i)
+      lattice.move_velocity[i] = move_velocity[i];
+  lattice.deform_x = deform_x;
+  lattice.deform_y = deform_y;
+  lattice.deform_z = deform_z;
+  lattice.deform_xy = deform_xy;
+  lattice.deform_xz = deform_xz;
+  lattice.deform_yz = deform_yz;
+  lattice.temperature = temperature;
+}
+
 void Ensemble::update_unwrapped_position(Atom& atom, const Box& box)
 {
   get_local_atoms(atom).update_unwrapped_position(box);

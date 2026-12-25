@@ -245,6 +245,8 @@ void Ensemble_MSST::get_vsum(Atom& atom)
       n, local_atoms.atom.velocity_per_atom.data(), gpu_vsum[local_atoms.index].data());
     GPU_CHECK_KERNEL
   }
+  if (local_count() > 1)
+    get_local_atoms(atom).reduce_sum(gpu_vsum.data(), &total_vsum, 1);
 }
 
 void Ensemble_MSST::remap(const double dilation, Box& box, Atom& atom)
@@ -320,7 +322,7 @@ void Ensemble_MSST::msst_v(Atom& atom)
       mu,
       shock_direction,
       omega,
-      gpu_vsum[p].data(),
+      local_count() > 1 ? nullptr : gpu_vsum[p].data(),
       total_vsum,
       vol,
       dthalf);

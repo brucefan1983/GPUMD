@@ -192,6 +192,7 @@ protected:
     return make_atom_range(atom, stream);
   }
 
+  void initialize_lattice(Ensemble& lattice) const;
   void update_unwrapped_position(Atom& atom, const Box& box);
   void parse_temperature(const std::vector<std::string>& tokens, double& initial, double& final);
   void parse_heat_temperature(const std::vector<std::string>& tokens);
