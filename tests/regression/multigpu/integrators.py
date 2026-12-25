@@ -352,8 +352,8 @@ def ti_case(name, kind, args, model, potentials, dimers=False):
         outputs += (kind + '.yaml',)
     verify = partial(verify_ti, kind=kind, automatic=name.endswith('_auto'), dimers=dimers)
     return Case(name, 'ti', files, outputs, (2, 3) if dimers else ALL, verify=verify, minimum=1,
-                kind='fallback' if kind == 'ti_nep' else 'distributed',
-                reason='ensemble ti_nep.' if kind == 'ti_nep' else '',
+                kind='fallback' if kind in ('ti_liquid', 'ti_nep') else 'distributed',
+                reason=f'ensemble {kind}.' if kind in ('ti_liquid', 'ti_nep') else '',
                 limits={f: (3e-5, 3e-4) for f in outputs[1:]}, quick=name == 'dimer_ti_auto')
 
 
@@ -417,7 +417,7 @@ def dimer_cases():
                 f'dump_xyz 1 {STATE} {DUMP}', 'run 10', 'ensemble nve', 'run 2']
     files = {'lj.txt': LJ, 'model.xyz': outer, 'run.in': '\n'.join(commands) + '\n'}
     yield Case('ti_liquid_outer', 'ti', files, (STATE, 'ti_liquid.csv', 'ti_liquid.yaml'),
-               (2, 3), verify=verify_outer_ti, minimum=1)
+               (2, 3), verify=verify_outer_ti, kind='fallback', reason='ensemble ti_liquid.')
     for steps in (1, 2):
         commands = ['potential lj.txt', f'minimize sd 1e-10 {steps}', 'time_step 1e-20',
                     'ensemble nve', f'dump_xyz 1 {STATE} {DUMP}', 'run 1']

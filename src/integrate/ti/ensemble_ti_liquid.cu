@@ -936,9 +936,9 @@ void Ensemble_TI_Liquid::init(const int number_of_steps, const Atom& atom)
   fprintf(output_file_, "lambda,dlambda,pe,eUF\n");
   int N = atom.number_of_atoms;
 
-  local_states_.initialize(N, rand(), multigpu_);
+  local_states_.initialize(N, rand());
   local_UF_.resize(local_count());
-  if (!multigpu_) {
+  {
     local_UF_[0].resize(N + 3, 0.0);
   }
 }
@@ -1078,8 +1078,6 @@ void Ensemble_TI_Liquid::add_UF_force(Box box, Atom& atom, Force& engine, bool n
     auto& values = local_UF_[local_atoms.index];
     if (values.size() < size_t(n) + 3)
       values.resize_reuse(size_t(n) + 3);
-    if (multigpu_)
-      CHECK(gpuMemsetAsync(values.data(), 0, 3 * sizeof(double), stream));
     const auto* x = data.position.data();
     auto* force = local_atoms.atom.force_per_atom.data();
     calc_UF_force<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
@@ -1155,11 +1153,7 @@ void Ensemble_TI_Liquid::compute2(
   Ensemble_LAN::compute2(time_step, step, number_of_steps, group, box, atoms, thermo, force_object);
 
   double ti_values[3] = {};
-  if (multigpu_) {
-    multigpu_->reduce_sum(local_UF_.data(), ti_values, 3);
-    if (need_output)
-      thermo.copy_to_host(ti_values + 1, 1, 1);
-  } else {
+  {
     if (need_output) {
       gpu_store_ti_pe<<<1, 1>>>(thermo.data(), local_UF_[0].data());
       GPU_CHECK_KERNEL

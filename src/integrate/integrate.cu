@@ -332,8 +332,9 @@ static EnsembleType parse_ensemble_type(const std::string& name)
 bool Integrate::supports_partitions(const std::string& name)
 {
   const auto method = parse_ensemble_type(name);
-  return method == EnsembleType::UNKNOWN ? Spin_Ensemble::supports(name)
-                                         : method != EnsembleType::TI_NEP;
+  return method == EnsembleType::UNKNOWN
+           ? Spin_Ensemble::supports(name)
+           : method != EnsembleType::TI_NEP && method != EnsembleType::TI_LIQUID;
 }
 
 void Integrate::parse_ensemble(

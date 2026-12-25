@@ -441,12 +441,9 @@ void Force::complete_neighbors(Box& box, int n, const GPU_Vector<double>& positi
   request_.list = candidate_list(*fallback_, n);
 }
 
-Neighbor_View Force::neighbors(int p, const Atom& atom) const
+Neighbor_View Force::neighbors(int, const Atom& atom) const
 {
-  if (!multigpu_)
-    return {request_.list, atom.position_per_atom};
-  auto& part = multigpu_->partition(p);
-  return {candidate_list(part.neighbor_manager, part.atom.number_of_atoms), part.local_position};
+  return {request_.list, atom.position_per_atom};
 }
 
 void Force::compute_potentials(Force_Input input)
