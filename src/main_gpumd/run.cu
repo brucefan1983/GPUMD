@@ -158,7 +158,7 @@ Run::Run(const RunInput& run_input)
   } else {
     if (velocity && !seed)
       skip_default_velocity_draws(atom_.cpu_velocity_per_atom.size());
-    velocity_.initialize_cpu(false, temperature, atom_, seed > 0, seed);
+    velocity_.initialize_cpu(temperature, atom_, seed > 0, seed);
     printf(
       "Initialized velocities with %s T = %g K.\n", velocity ? "input" : "default", temperature);
   }
@@ -263,7 +263,7 @@ void Run::perform_a_run(const int number_of_steps)
   for (int step = 0; step < number_of_steps; ++step) {
 
     const auto sample = measure_.plan(step);
-    velocity_.correct_velocity(step, group_, atom_);
+    velocity_.correct_velocity(step, group_, atoms);
 
     if (adaptive_time_step)
       time_step_ =
