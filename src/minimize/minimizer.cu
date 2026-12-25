@@ -145,16 +145,16 @@ Minimizer::Properties Minimizer::evaluate(
 {
   if (multi_) {
     force.compute(box, atom, group);
-  } else {
-    force.compute(
-      atom.number_of_atoms,
-      box,
-      position_per_atom,
-      atom.type,
-      group,
-      atom.potential_per_atom,
-      atom.force_per_atom,
-      atom.virial_per_atom);
+    return measure(atom, cell);
   }
+  force.compute(
+    atom.number_of_atoms,
+    box,
+    position_per_atom,
+    atom.type,
+    group,
+    atom.potential_per_atom,
+    atom.force_per_atom,
+    atom.virial_per_atom);
   return measure(atom, cell);
 }

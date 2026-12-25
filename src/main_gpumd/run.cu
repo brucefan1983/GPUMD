@@ -22,7 +22,6 @@ Major contributors:
 
 #include "cohesive.cuh"
 #include "force/force.cuh"
-#include "force/single_potential.cuh"
 #include "integrate/ensemble.cuh"
 #include "integrate/integrate.cuh"
 #include "measure/measure.cuh"
@@ -44,7 +43,6 @@ Major contributors:
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstdlib>
 
 static __global__ void find_max_speed_squared(int n, const double* velocity, double* result)
 {
@@ -246,9 +244,10 @@ void Run::perform_a_run(const int number_of_steps)
   multigpu_.synchronize();
 
   const bool updates = measure_.has_updates();
+  const bool partition_force = multi && (!updates || integrate_.compute1_on_partition_streams());
   const bool stream_verlet = multi && type == EnsembleType::NVE && !atom_.has_spin && !updates;
-  const int progress_interval = std::max(1, number_of_steps / 10);
   const double initial_time_step = time_step_;
+  const int progress_interval = std::max(1, number_of_steps / 10);
   if (adaptive_time_step && max_v2_.empty()) {
     max_v2_.resize(atoms.size());
     for (auto local_atoms : atoms)
@@ -277,7 +276,7 @@ void Run::perform_a_run(const int number_of_steps)
     if (updates)
       measure_.pre_force(
         number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
-    if (multi && (!updates || integrate_.compute1_on_partition_streams()))
+    if (partition_force)
       force_.compute_on_partition_streams(box_, stream_verlet && !sample.atoms);
     else
       compute_force();
