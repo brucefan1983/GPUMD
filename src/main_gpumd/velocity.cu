@@ -314,9 +314,10 @@ void Velocity::apply_ramp(
   if (multi && !multi->initialized()) {
     auto& atom = atoms.global();
     const int n = atom.number_of_atoms;
-    for (int i = 0; i < n; ++i) {
-      if (method >= 0 && group[method].cpu_label[i] != label)
-        continue;
+    const int count = method < 0 ? n : group[method].cpu_size[label];
+    for (int k = 0; k < count; ++k) {
+      const int i =
+        method < 0 ? k : group[method].cpu_contents[group[method].cpu_size_sum[label] + k];
       const double r = atom.cpu_position_per_atom[i + dim * n];
       atom.cpu_velocity_per_atom[i + vdim * n] += interpolate_velocity(r, clo, chi, vlo, vhi);
     }
@@ -384,9 +385,8 @@ static void correct_group_velocity(
 void Velocity::correct_velocity(
   const int step, const std::vector<Group>& group, const Local_Atom_Range& atoms)
 {
-  if (!do_velocity_correction || step % velocity_correction_interval != 0) {
+  if (!do_velocity_correction || step % velocity_correction_interval != 0)
     return;
-  }
 
   const int method = velocity_correction_group_method;
   const int num_groups = method < 0 ? 1 : group[method].number;
@@ -394,12 +394,13 @@ void Velocity::correct_velocity(
   correction_sums_.resize(atoms.size());
   correction_parameters_.resize(atoms.size());
   constexpr int batch_size = 32;
+  const int capacity = multi ? batch_size : 1;
   int labels[batch_size];
   Velocity_Correction correction[batch_size];
   double totals[9 * batch_size];
   for (int next = 0; next < num_groups;) {
     int batch = 0;
-    while (next < num_groups && batch < (multi ? batch_size : 1)) {
+    while (next < num_groups && batch < capacity) {
       if (method < 0 || group[method].cpu_size[next])
         labels[batch++] = next;
       ++next;

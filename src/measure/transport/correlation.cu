@@ -243,10 +243,9 @@ void CorrelationHistory::add_group(
       continue;
     blocks_.emplace_back();
     auto& block = blocks_.back();
-    block.device = devices_->device_id(p);
     block.stream = devices_->stream(p);
     block.group = group;
-    gpu_detail::Device_Guard guard(block.device);
+    gpu_detail::Device_Guard guard(devices_->device_id(p));
     auto& selected = samples_.ids[p];
     block.allocate(end - start, steps_, 1, direction_ >= 0);
     block.output = {p, selected.size(), block.count, {}};
@@ -288,7 +287,7 @@ void CorrelationHistory::sample(const Atom& atom, int sample, bool position)
       return;
     devices_->sample_atoms(samples_, field, direction_);
     for (auto& block : blocks_) {
-      gpu_detail::Device_Guard guard(block.device);
+      gpu_detail::Device_Guard guard(devices_->device_id(block.output.partition));
       devices_->store_sample(samples_, block.output, step);
       if (ready)
         block.correlate(position, direction_, steps_, step, block.count, 0, 0);
@@ -343,12 +342,12 @@ void CorrelationHistory::read(std::initializer_list<std::vector<double>*> compon
     const size_t end = std::min(start + batch, blocks_.size());
     for (size_t i = start; i < end; ++i) {
       auto& block = blocks_[i];
-      gpu_detail::Device_Guard guard(block.device);
+      gpu_detail::Device_Guard guard(devices_->device_id(block.output.partition));
       block.sum.copy_to_host_async(partial.data() + (i - start) * width, block.stream);
     }
     for (size_t i = start; i < end; ++i) {
       auto& block = blocks_[i];
-      gpu_detail::Device_Guard guard(block.device);
+      gpu_detail::Device_Guard guard(devices_->device_id(block.output.partition));
       CHECK(gpuStreamSynchronize(block.stream));
       const size_t offset = static_cast<size_t>(block.group) * steps_;
       const double* source = partial.data() + (i - start) * width;

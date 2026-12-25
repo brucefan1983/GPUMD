@@ -50,7 +50,6 @@ public:
 private:
   struct Block {
     MultiGPU::Sample_Block output{};
-    int device = 0;
     int group = 0;
     size_t count = 0;
     gpuStream_t stream = nullptr;
