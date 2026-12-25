@@ -27,9 +27,25 @@ public:
   void add_correction(
     const Force_Domain& domain, const GPU_Vector<float>& charge, GPU_Vector<float>& D_real);
 
-private:
   void check_box(const Box& box) const;
   void check_bounds(const Box& box, const double* bounds) const;
+  static void compute_bounds(const Force_Domain& domain, int blocks, double* partial);
+  static void compute_moments(
+    const Force_Domain& domain,
+    const float* charge,
+    int blocks,
+    double* partial,
+    double origin,
+    bool use_first);
+  static void correct(
+    const Force_Domain& domain,
+    const float* charge,
+    float* derivative,
+    const double* totals,
+    double origin,
+    const double* moments);
+
+private:
   double cutoff_ = 0.0;
   std::string unsupported_command_;
   GPU_Vector<double> partial_;
