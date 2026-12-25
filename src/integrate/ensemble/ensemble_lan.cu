@@ -57,7 +57,7 @@ void Langevin_State::initialize_group(
   }
   for (auto local_atoms : atoms) {
     const int p = local_atoms.index;
-    const auto& local = atoms.partitions() ? local_atoms.groups()[grouping_method] : group;
+    const auto& local = local_atoms.group(group, grouping_method);
     const int n = local.cpu_size[label];
     if (!n)
       continue;
@@ -65,8 +65,10 @@ void Langevin_State::initialize_group(
     std::vector<int> indices;
     if (!rank.empty()) {
       indices.resize(n);
+      const auto& ids = atoms.partitions()->partition(p).cpu_global_id;
+      const int start = local.cpu_size_sum[label];
       for (int i = 0; i < n; ++i)
-        indices[i] = rank[global_id(p, local.cpu_contents[local.cpu_size_sum[label] + i])];
+        indices[i] = rank[ids[local.cpu_contents[start + i]]];
       sequence.resize(n);
       sequence.copy_from_host_async(indices.data(), local_atoms.stream);
     }

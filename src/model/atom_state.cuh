@@ -26,10 +26,16 @@ class Atom_State
 public:
   void initialize(Local_Atom_Range atoms, size_t width = 1)
   {
-    if (atoms.partitions())
-      initialize_partitions(*atoms.partitions(), width);
-    else
-      initialize(atoms.number_of_atoms(), width);
+    multi_ = atoms.partitions();
+    generation_ = multi_ ? multi_->atom_generation() : 0;
+    width_ = width;
+    fields_.resize(atoms.size());
+    for (auto local_atoms : atoms) {
+      auto& buffer = field(local_atoms);
+      size_t size = width * local_atoms.atom.number_of_atoms;
+      if (buffer.size() != size)
+        buffer.resize_reuse(size);
+    }
   }
   void initialize(int count, size_t width = 1)
   {
@@ -90,27 +96,12 @@ public:
     generation_ = multi.atom_generation();
   }
 
-  int global_id(int p, int i) const { return multi_ ? multi_->partition(p).cpu_global_id[i] : i; }
   Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(multi_, atom); }
   std::vector<GPU_Vector<T>>& fields() { return fields_; }
   GPU_Vector<T>& field(const Local_Atoms& local_atoms) { return fields_[local_atoms.index]; }
   T* data(int p) { return fields_[p].data(); }
 
 private:
-  void initialize_partitions(MultiGPU& multi, size_t width)
-  {
-    multi_ = &multi;
-    generation_ = multi.atom_generation();
-    width_ = width;
-    fields_.resize(multi.number_of_partitions());
-    for (int p = 0; p < multi.number_of_partitions(); ++p) {
-      gpu_detail::Device_Guard guard(multi.device_id(p));
-      const size_t size = width * multi.local_atom(p).number_of_atoms;
-      if (fields_[p].size() != size)
-        fields_[p].resize_reuse(size);
-    }
-  }
-
   void check_scalar_layout() const
   {
     if (width_ != 1)
