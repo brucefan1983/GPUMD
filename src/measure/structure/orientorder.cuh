@@ -69,7 +69,7 @@ private:
   };
   std::vector<Workspace> work_;
   void initialize_buffers(Workspace& work, size_t n);
-  void compute_order(Workspace& work, Box& box, const Structure_Data& data, double* values);
+  void compute_order(Workspace& work, Box& box, const Structure_Data& data);
   int num_atoms_;
   FILE* fid_;
   std::string mode_ = "cutoff";
