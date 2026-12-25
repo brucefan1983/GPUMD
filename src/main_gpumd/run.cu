@@ -236,8 +236,7 @@ void Run::perform_a_run(const int number_of_steps)
   force_.initialize_partitions(box_);
   MultiGPU* multi = multigpu_.active();
   const auto atoms = make_atom_range(multi, atom_);
-  integrate_.bind(multigpu_);
-  integrate_.initialize(time_step_, atom_, box_, group_);
+  integrate_.initialize(time_step_, atom_, box_, group_, multigpu_);
   measure_.pre_run(
     number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);
 

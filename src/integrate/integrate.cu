@@ -63,26 +63,6 @@ static bool is_heat_ensemble(const EnsembleType type)
 
 bool Integrate::has_ensemble() const { return ensemble_ != nullptr; }
 
-void Integrate::bind(MultiGPU& multigpu)
-{
-  multigpu_ = multigpu.active();
-  const bool spin = dynamic_cast<Spin_Ensemble*>(ensemble_.get()) != nullptr;
-  const bool standard = multigpu_ && !spin;
-  ensemble_->bind(multigpu);
-  scales_after_thermo_ =
-    !spin && (type_ == EnsembleType::NVT_BER || type_ == EnsembleType::NPT_BER ||
-              type_ == EnsembleType::NPT_SCR || type_ == EnsembleType::NVT_BDP ||
-              type_ == EnsembleType::NVT_NHC);
-  partition_streams_ =
-    standard && (scales_after_thermo_ || type_ == EnsembleType::NVE ||
-                 type_ == EnsembleType::NVT_LAN || type_ == EnsembleType::NVT_BAO);
-  thermo_after_step_ = (is_heat_ensemble(type_) && type_ != EnsembleType::HEAT_TTM) ||
-                       type_ == EnsembleType::WALL_MIRROR || type_ == EnsembleType::WALL_HARMONIC ||
-                       type_ == EnsembleType::WALL_PISTON;
-  sample_on_host_ =
-    partition_streams_ || (standard && (type_ == EnsembleType::MTTK || thermo_after_step_));
-}
-
 EnsembleType Integrate::get_type() const { return type_; }
 
 int Integrate::get_fixed_group() const { return fixed_group_; }
@@ -159,7 +139,8 @@ void Integrate::set_deform(
   deform_yz_ = new_deform_yz;
 }
 
-void Integrate::initialize(double time_step, Atom& atom, Box& box, const std::vector<Group>& group)
+void Integrate::initialize(
+  double time_step, Atom& atom, Box& box, const std::vector<Group>& group, MultiGPU& multigpu)
 {
   if (is_pimd(type_) && fixed_group_ >= 0) {
     PRINT_INPUT_ERROR("fix is incompatible with PIMD, RPMD, and TRPMD within a run.");
@@ -188,6 +169,19 @@ void Integrate::initialize(double time_step, Atom& atom, Box& box, const std::ve
   thermo_after_step_ = (is_heat_ensemble(type_) && type_ != EnsembleType::HEAT_TTM) ||
                        type_ == EnsembleType::WALL_MIRROR || type_ == EnsembleType::WALL_HARMONIC ||
                        type_ == EnsembleType::WALL_PISTON;
+  multigpu_ = multigpu.active();
+  const bool spin = dynamic_cast<Spin_Ensemble*>(ensemble_.get()) != nullptr;
+  const bool standard = multigpu_ && !spin;
+  ensemble_->bind(multigpu);
+  scales_after_thermo_ =
+    !spin && (type_ == EnsembleType::NVT_BER || type_ == EnsembleType::NPT_BER ||
+              type_ == EnsembleType::NPT_SCR || type_ == EnsembleType::NVT_BDP ||
+              type_ == EnsembleType::NVT_NHC);
+  partition_streams_ =
+    standard && (scales_after_thermo_ || type_ == EnsembleType::NVE ||
+                 type_ == EnsembleType::NVT_LAN || type_ == EnsembleType::NVT_BAO);
+  sample_on_host_ =
+    partition_streams_ || (standard && (type_ == EnsembleType::MTTK || thermo_after_step_));
   Ensemble& ensemble = *ensemble_;
   ensemble.fixed_group = fixed_group_;
   ensemble.fixed_grouping_method = fixed_grouping_method_;
