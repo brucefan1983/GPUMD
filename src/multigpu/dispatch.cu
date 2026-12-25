@@ -30,7 +30,6 @@ static bool supports_distributed_command(const std::vector<std::string>& tokens)
     "change_box",
     "dump_thermo",
     "dump_netcdf",
-    "enhanced_sampling",
     "dump_restart",
     "dump_xyz",
     "dump_cg",

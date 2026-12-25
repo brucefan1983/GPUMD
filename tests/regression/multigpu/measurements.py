@@ -342,7 +342,7 @@ def cases(repo, p):
                 'bias second harmonic arg other center 80 kappa 0.0002',
                 'bias third harmonic arg across center 2.1 kappa 0.02']
     yield case('enhanced_sampling', ['enhanced_sampling bias.in'], ['bias.out'], steps=6, model=moving,
-               extra={'bias.in': '\n'.join(sampling) + '\n'}, verify=check_bias,
+               extra={'bias.in': '\n'.join(sampling) + '\n'}, verify=check_bias, kind='fallback', reason='enhanced_sampling.',
                limits={'bias.out': (3e-5, 3e-4)})
     plumed = [f'd: DISTANCE ATOMS={a + 1},{b + 1}', 'b: RESTRAINT ARG=d AT=0.25 KAPPA=60',
               'PRINT ARG=d,b.bias STRIDE=1 FILE=colvar.out']

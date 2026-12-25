@@ -299,7 +299,7 @@ void EnhancedSamplingAction::pre_run(
   if (!enhanced_sampling_is_orthogonal(box)) {
     PRINT_INPUT_ERROR("Enhanced sampling V1A requires an orthogonal simulation box.\n");
   }
-  engine_.prepare(atom.number_of_atoms, multigpu_);
+  engine_.prepare(atom.number_of_atoms);
   output_ = my_fopen(output_filename_.c_str(), "w");
   engine_.write_header(output_);
 }

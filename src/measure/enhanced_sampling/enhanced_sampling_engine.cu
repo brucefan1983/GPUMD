@@ -67,13 +67,10 @@ static __global__ void gpu_enhanced_sampling_sum_bias_energy(
 }
 
 static __global__ void gpu_enhanced_sampling_add_bias_energy(
-  const int local_size,
-  const int number_of_atoms,
-  const double* g_total_bias_energy,
-  double* g_potential)
+  const int number_of_atoms, const double* g_total_bias_energy, double* g_potential)
 {
   const int atom_index = blockIdx.x * blockDim.x + threadIdx.x;
-  if (atom_index < local_size) {
+  if (atom_index < number_of_atoms) {
     g_potential[atom_index] += g_total_bias_energy[0] / number_of_atoms;
   }
 }
@@ -145,7 +142,7 @@ int EnhancedSamplingEngine::get_number_of_biases() const
   return static_cast<int>(biases_.size());
 }
 
-void EnhancedSamplingEngine::prepare(const int number_of_atoms, MultiGPU* multigpu)
+void EnhancedSamplingEngine::prepare(const int number_of_atoms)
 {
   if (number_of_atoms <= 0) {
     PRINT_INPUT_ERROR("Enhanced sampling requires at least one atom.\n");
@@ -158,20 +155,8 @@ void EnhancedSamplingEngine::prepare(const int number_of_atoms, MultiGPU* multig
   }
 
   number_of_atoms_ = number_of_atoms;
-  multigpu_ = multigpu;
-  ids_.clear();
   for (const auto& cv : cvs_) {
-    cv->prepare(number_of_atoms_, multigpu_ ? &ids_ : nullptr);
-  }
-  if (multigpu_) {
-    const auto atoms = make_atom_range(multigpu_);
-    indices_.clear();
-    indices_.resize(atoms.size());
-    positions_.initialize(atoms, 3 * ids_.size());
-    forces_.initialize(atoms, 3 * ids_.size());
-    virials_.initialize(atoms, 9 * ids_.size());
-    changes_.resize(12 * ids_.size());
-    energies_.initialize(atoms, 3);
+    cv->prepare(number_of_atoms_);
   }
 
   cv_values_.resize(cvs_.size());
@@ -188,123 +173,9 @@ void EnhancedSamplingEngine::prepare(const int number_of_atoms, MultiGPU* multig
   cpu_bias_derivatives_.resize(biases_.size());
 }
 
-static __global__ void
-collect_cv_positions(int n, int count, const int* index, const double* position, double* selected)
-{
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < count)
-    for (int d = 0; d < 3; ++d)
-      selected[d * count + i] = index[i] < 0 ? 0.0 : position[d * n + index[i]];
-}
-
-static __global__ void add_cv_bias(
-  int n,
-  int count,
-  const int* index,
-  const double* forces,
-  const double* virials,
-  double* force,
-  double* virial)
-{
-  const int d = threadIdx.x;
-  for (int i = 0; i < count; ++i) {
-    const int j = index[i];
-    if (j < 0)
-      continue;
-    if (d < 3)
-      force[d * n + j] += forces[d * count + i];
-    virial[d * n + j] += virials[d * count + i];
-  }
-}
-
-void EnhancedSamplingEngine::collect_positions()
-{
-  multigpu_->synchronize();
-  const auto atoms = make_atom_range(multigpu_);
-  if (!indices_[0].size() || generation_ != multigpu_->atom_generation()) {
-    std::vector<int> local(number_of_atoms_, -1), index(ids_.size());
-    for (auto local_atoms : atoms) {
-      const int p = local_atoms.index;
-      const auto& ids = multigpu_->partition(p).cpu_global_id;
-      for (size_t i = 0; i < ids.size(); ++i)
-        local[ids[i]] = i;
-      for (size_t i = 0; i < ids_.size(); ++i)
-        index[i] = local[ids_[i]];
-      indices_[p].assign(index);
-      for (int id : ids)
-        local[id] = -1;
-    }
-    generation_ = multigpu_->atom_generation();
-  }
-  for (auto local_atoms : atoms) {
-    const int p = local_atoms.index;
-    const auto& atom = local_atoms.atom;
-    collect_cv_positions<<<(ids_.size() + 127) / 128, 128>>>(
-      atom.number_of_atoms,
-      ids_.size(),
-      indices_[p].data(),
-      atom.position_per_atom.data(),
-      positions_[p].data());
-    GPU_CHECK_KERNEL
-  }
-  positions_.merge();
-  forces_[0].fill(0.0);
-  virials_[0].fill(0.0);
-}
-
-void EnhancedSamplingEngine::distribute_bias(bool collect_output_energy)
-{
-  forces_[0].copy_to_host(changes_.data());
-  virials_[0].copy_to_host(changes_.data() + forces_[0].size());
-  total_bias_energy_.copy_to_host(&cpu_total_bias_energy_);
-  for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-    gpu_detail::Device_Guard guard(multigpu_->device_id(p));
-    auto& local = multigpu_->local_atom(p);
-    const int n = local.number_of_atoms;
-    if (!n) {
-      energies_[p].fill(0.0);
-      continue;
-    }
-    if (p) {
-      forces_[p].copy_from_host(changes_.data());
-      virials_[p].copy_from_host(changes_.data() + forces_[0].size());
-    }
-    add_cv_bias<<<1, 9>>>(
-      n,
-      ids_.size(),
-      indices_[p].data(),
-      forces_[p].data(),
-      virials_[p].data(),
-      local.force_per_atom.data(),
-      local.virial_per_atom.data());
-    GPU_CHECK_KERNEL
-    energies_[p].copy_from_host(&cpu_total_bias_energy_, 1, 2);
-    double* potential = local.potential_per_atom.data();
-    double* energies = energies_[p].data();
-    if (collect_output_energy) {
-      gpu_enhanced_sampling_sum_potential<<<1, 1024>>>(n, potential, energies);
-      GPU_CHECK_KERNEL
-    }
-    gpu_enhanced_sampling_add_bias_energy<<<(n - 1) / 128 + 1, 128>>>(
-      n, number_of_atoms_, energies + 2, potential);
-    GPU_CHECK_KERNEL
-    if (collect_output_energy) {
-      gpu_enhanced_sampling_sum_potential<<<1, 1024>>>(n, potential, energies + 1);
-      GPU_CHECK_KERNEL
-    }
-  }
-  if (collect_output_energy) {
-    std::vector<double> total;
-    energies_.sum(total);
-    potential_before_after_.copy_from_host(total.data(), 2);
-  }
-}
-
 void EnhancedSamplingEngine::calculate(const Box& box, Atom& atom, const bool collect_output_energy)
 {
-  if (multigpu_) {
-    collect_positions();
-  } else if (collect_output_energy) {
+  if (collect_output_energy) {
     gpu_enhanced_sampling_sum_potential<<<1, 1024>>>(
       number_of_atoms_, atom.potential_per_atom.data(), potential_before_after_.data());
     GPU_CHECK_KERNEL
@@ -314,8 +185,7 @@ void EnhancedSamplingEngine::calculate(const Box& box, Atom& atom, const bool co
   total_bias_virial_.fill(0.0);
 
   for (size_t cv_index = 0; cv_index < cvs_.size(); ++cv_index) {
-    cvs_[cv_index]->compute(
-      box, multigpu_ ? positions_[0] : atom.position_per_atom, cv_values_.data() + cv_index);
+    cvs_[cv_index]->compute(box, atom.position_per_atom, cv_values_.data() + cv_index);
   }
 
   // These kernels are launched in the default stream. Their order is what
@@ -335,19 +205,15 @@ void EnhancedSamplingEngine::calculate(const Box& box, Atom& atom, const bool co
   for (size_t cv_index = 0; cv_index < cvs_.size(); ++cv_index) {
     cvs_[cv_index]->add_force_virial(
       cv_derivatives_.data() + cv_index,
-      multigpu_ ? forces_[0] : atom.force_per_atom,
-      multigpu_ ? virials_[0] : atom.virial_per_atom,
+      atom.force_per_atom,
+      atom.virial_per_atom,
       total_bias_virial_.data());
   }
 
-  if (multigpu_) {
-    distribute_bias(collect_output_energy);
-    return;
-  }
   const int block_size = 128;
   const int grid_size = (number_of_atoms_ - 1) / block_size + 1;
   gpu_enhanced_sampling_add_bias_energy<<<grid_size, block_size>>>(
-    number_of_atoms_, number_of_atoms_, total_bias_energy_.data(), atom.potential_per_atom.data());
+    number_of_atoms_, total_bias_energy_.data(), atom.potential_per_atom.data());
   GPU_CHECK_KERNEL
 
   if (collect_output_energy) {

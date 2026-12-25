@@ -378,13 +378,14 @@ class ToolTests(unittest.TestCase):
                 ('molecular Ewald.', ('molecular_ewald',)),
                 ('compute_gkma.', ('gkma', 'gkma_signed', 'gkma_signed_range')),
                 ('compute_hnema.', ('hnema', 'hnema_range')),
+                ('enhanced_sampling.', ('enhanced_sampling',)),
                 ('plumed.', ('plumed_classical', 'plumed_snapshot'))):
             for name in names:
                 case = catalogue[name]
                 self.assertEqual((case.kind, case.reason), ('fallback', reason), name)
         for name in ('molecular_chain', 'molecular_pppm', 'pppm_slab', 'qnep_mixed',
                      'qnep3_pppm', 'nep_vdw_pppm', 'qnep3_vdw_pppm', 'spin_nvt_lan_glsd',
-                     'sd_migration', 'structure', 'selected_structure', 'enhanced_sampling'):
+                     'sd_migration', 'structure', 'selected_structure', 'history_widths'):
             self.assertEqual(catalogue[name].kind, 'distributed', name)
 
     def test_partition_interfaces(self):
