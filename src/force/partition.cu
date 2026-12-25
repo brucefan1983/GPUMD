@@ -43,8 +43,8 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
         local_atoms.stream);
   }
   const bool use_neighbors = potentials_.front()->use_neighbor_list(box);
-  const bool rebuilt = multigpu.update_partitions(
-    box, use_neighbors ? neighbor_cutoff_ : request_.cutoff, layout_ == Potential_Model::Topology);
+  const bool rebuilt =
+    multigpu.update_partitions(box, use_neighbors ? neighbor_cutoff_ : request_.cutoff);
   for (auto local_atoms : make_atom_range(multigpu_)) {
     const int p = local_atoms.index;
     auto& part = multigpu.partition(p);

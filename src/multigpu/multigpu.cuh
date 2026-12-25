@@ -189,7 +189,7 @@ public:
       CHECK(gpuStreamSynchronize(part.stream.get()));
     }
   }
-  bool update_partitions(Box& box, double cutoff, bool need_ids);
+  bool update_partitions(Box& box, double cutoff);
   bool can_reuse_positions(const Box& box, double cutoff);
   void exchange_inner(float* const* field);
   const std::vector<Group>& groups() const { return *group_; }
@@ -254,8 +254,8 @@ public:
     GPU_Event host_ready;
     GPU_Vector<double> send_values;
     GPU_Vector<double> receive_values;
-    GPU_Vector<int> send_metadata;
-    GPU_Vector<int> receive_metadata;
+    GPU_Vector<int2> send_metadata;
+    GPU_Vector<int2> receive_metadata;
     GPU_Vector<float> send_field;
     int starts[max_partitions + 1] = {};
     int size(int k) const { return starts[k + 1] - starts[k]; }
@@ -296,7 +296,6 @@ private:
   Box box_at_build_{};
   double cutoff_at_build_ = 0.0;
   bool partitions_valid_ = false;
-  bool ids_at_build_ = false;
   GPU_Pinned_Vector<int> changed_;
   GPU_Pinned_Vector<int> host_counts_;
   GPU_Pinned_Vector<int> neighbor_status_;
