@@ -57,10 +57,12 @@ public:
 private:
   MultiGPU* multigpu_ = nullptr;
   std::vector<int> ids_;
-  GPU_Vector<double> position_, force_, virial_;
+  size_t generation_ = 0;
+  std::vector<GPU_Vector<int>> indices_;
+  std::vector<double> changes_;
+  TransportBuffer positions_, forces_, virials_;
   TransportBuffer energies_;
   void collect_positions();
-  void apply_changes(GPU_Vector<double> Atom::* field, GPU_Vector<double>& changes);
   void distribute_bias(bool collect_output_energy);
   int number_of_atoms_;
   std::vector<std::unique_ptr<EnhancedSamplingCV>> cvs_;
