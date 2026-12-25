@@ -465,9 +465,9 @@ void Velocity::apply_ramp(
   const int method,
   const int label,
   const std::vector<Group>& group,
-  Atom& atom)
+  const Local_Atom_Range& atoms)
 {
-  for (auto local_atoms : make_atom_range(atom)) {
+  for (auto local_atoms : atoms) {
     auto& local_atom = local_atoms.atom;
     const int n = local_atom.number_of_atoms;
     const auto selection = select_group(n, local_atoms.groups(group), method, label);

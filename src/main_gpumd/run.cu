@@ -25,6 +25,7 @@ Major contributors:
 #include "integrate/ensemble.cuh"
 #include "integrate/integrate.cuh"
 #include "measure/measure.cuh"
+#include "measure/modify/deform.cuh"
 #include "minimize/minimize.cuh"
 #include "model/box.cuh"
 #include "model/read_xyz.cuh"
@@ -482,7 +483,8 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
 
   vlo *= TIME_UNIT_CONVERSION;
   vhi *= TIME_UNIT_CONVERSION;
-  velocity_.apply_ramp(vdim, vlo, vhi, dim, clo, chi, grouping_method, group_label, group_, atom_);
+  velocity_.apply_ramp(
+    vdim, vlo, vhi, dim, clo, chi, grouping_method, group_label, group_, make_atom_range(atom_));
 }
 
 void Run::parse_correct_velocity(
@@ -572,32 +574,6 @@ void Run::parse_run(const std::vector<std::string>& tokens)
     integrate_.get_temperature1(), integrate_.get_temperature2(), number_of_steps);
 
   perform_a_run(number_of_steps);
-}
-
-static __global__ void gpu_deform_atom(
-  int N,
-  double mu0,
-  double mu1,
-  double mu2,
-  double mu3,
-  double mu4,
-  double mu5,
-  double mu6,
-  double mu7,
-  double mu8,
-  double* g_x,
-  double* g_y,
-  double* g_z)
-{
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < N) {
-    double x_old = g_x[i];
-    double y_old = g_y[i];
-    double z_old = g_z[i];
-    g_x[i] = mu0 * x_old + mu1 * y_old + mu2 * z_old;
-    g_y[i] = mu3 * x_old + mu4 * y_old + mu5 * z_old;
-    g_z[i] = mu6 * x_old + mu7 * y_old + mu8 * z_old;
-  }
 }
 
 void Run::parse_change_box(const std::vector<std::string>& tokens)
@@ -707,22 +683,7 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
   }
   box_ = new_box;
 
-  const int number_of_atoms = atom_.number_of_atoms;
-  gpu_deform_atom<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    number_of_atoms,
-    deformation_matrix[0][0],
-    deformation_matrix[0][1],
-    deformation_matrix[0][2],
-    deformation_matrix[1][0],
-    deformation_matrix[1][1],
-    deformation_matrix[1][2],
-    deformation_matrix[2][0],
-    deformation_matrix[2][1],
-    deformation_matrix[2][2],
-    atom_.position_per_atom.data(),
-    atom_.position_per_atom.data() + number_of_atoms,
-    atom_.position_per_atom.data() + number_of_atoms * 2);
-  GPU_CHECK_KERNEL
+  deform_atoms(make_atom_range(atom_), deformation_matrix);
 
   printf("    Changed box h = [a, b, c] is\n");
   for (int d1 = 0; d1 < 3; ++d1) {

@@ -20,6 +20,7 @@
 
 class Atom;
 class Group;
+class Local_Atom_Range;
 
 class Velocity
 {
@@ -47,7 +48,7 @@ public:
     const int method,
     const int label,
     const std::vector<Group>& group,
-    Atom& atom);
+    const Local_Atom_Range& atoms);
 
   void finalize();
 
