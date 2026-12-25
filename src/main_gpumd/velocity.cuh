@@ -18,9 +18,9 @@
 #include "utilities/gpu_vector.cuh"
 #include <vector>
 
-class Local_Atom_Range;
 class Atom;
 class Group;
+class Local_Atom_Range;
 
 class Velocity
 {
@@ -31,8 +31,7 @@ public:
 
   void initialize_cpu(const double initial_temperature, Atom& atom, bool use_seed, int seed);
 
-  void
-  correct_velocity(const int step, const std::vector<Group>& group, const Local_Atom_Range& atoms);
+  void correct_velocity(int step, const std::vector<Group>& group, const Local_Atom_Range& atoms);
 
   void apply_ramp(
     const int vdim,
@@ -51,12 +50,6 @@ public:
 private:
   std::vector<GPU_Vector<double>> correction_sums_;
   std::vector<GPU_Vector<double>> correction_parameters_;
-
-  void correct_velocity(
-    const int N,
-    const std::vector<double>& cpu_mass,
-    const std::vector<double>& cpu_position_per_atom,
-    std::vector<double>& cpu_velocity_per_atom);
 
   void scale(
     const double initial_temperature,

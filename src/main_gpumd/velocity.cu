@@ -33,7 +33,7 @@ Major contributors:
 #include "utilities/gpu_vector.cuh"
 #include "velocity.cuh"
 #include <algorithm>
-#include <cstring>
+#include <cstdlib>
 #include <vector>
 
 void Velocity::scale(
@@ -58,112 +58,7 @@ void Velocity::scale(
   }
 }
 
-static void get_random_velocities(const int N, double* vx, double* vy, double* vz)
-{
-  for (int n = 0; n < N; ++n) {
-    vx[n] = -1.0 + (rand() * 2.0) / RAND_MAX;
-    vy[n] = -1.0 + (rand() * 2.0) / RAND_MAX;
-    vz[n] = -1.0 + (rand() * 2.0) / RAND_MAX;
-  }
-}
-
-static void get_random_velocities_by_seed(const int N, double* vx, double* vy, double* vz, int seed)
-{
-  unsigned int s = (unsigned int)seed;
-  for (int n = 0; n < N; ++n) {
-    srand(s + n * 3);
-    vx[n] = -1.0 + (rand() * 2.0) / RAND_MAX;
-    srand(s + n * 3 + 1);
-    vy[n] = -1.0 + (rand() * 2.0) / RAND_MAX;
-    srand(s + n * 3 + 2);
-    vz[n] = -1.0 + (rand() * 2.0) / RAND_MAX;
-  }
-}
-
-static void zero_linear_momentum(const int N, const double* m, double* vx, double* vy, double* vz)
-{
-  double center_of_mass_velocity[3] = {0.0, 0.0, 0.0};
-  double total_mass = 0.0;
-  for (int n = 0; n < N; ++n) {
-    total_mass += m[n];
-    center_of_mass_velocity[0] += m[n] * vx[n];
-    center_of_mass_velocity[1] += m[n] * vy[n];
-    center_of_mass_velocity[2] += m[n] * vz[n];
-  }
-  center_of_mass_velocity[0] /= total_mass;
-  center_of_mass_velocity[1] /= total_mass;
-  center_of_mass_velocity[2] /= total_mass;
-  for (int n = 0; n < N; ++n) {
-    vx[n] -= center_of_mass_velocity[0];
-    vy[n] -= center_of_mass_velocity[1];
-    vz[n] -= center_of_mass_velocity[2];
-  }
-}
-
-static void get_center(
-  const int N, double r0[3], const double* m, const double* x, const double* y, const double* z)
-{
-  double mass_total = 0;
-  for (int i = 0; i < N; i++) {
-    double mass = m[i];
-    mass_total += mass;
-    r0[0] += x[i] * mass;
-    r0[1] += y[i] * mass;
-    r0[2] += z[i] * mass;
-  }
-  r0[0] /= mass_total;
-  r0[1] /= mass_total;
-  r0[2] /= mass_total;
-}
-
-static void get_angular_momentum(
-  const int N,
-  double L[3],
-  const double r0[3],
-  const double* m,
-  const double* x,
-  const double* y,
-  const double* z,
-  const double* vx,
-  const double* vy,
-  const double* vz)
-{
-  for (int i = 0; i < N; i++) {
-    const double dx = x[i] - r0[0];
-    const double dy = y[i] - r0[1];
-    const double dz = z[i] - r0[2];
-    L[0] += m[i] * (dy * vz[i] - dz * vy[i]);
-    L[1] += m[i] * (dz * vx[i] - dx * vz[i]);
-    L[2] += m[i] * (dx * vy[i] - dy * vx[i]);
-  }
-}
-
-static void get_inertia(
-  const int N,
-  double I[3][3],
-  const double r0[3],
-  const double* m,
-  const double* x,
-  const double* y,
-  const double* z)
-{
-  for (int i = 0; i < N; i++) {
-    const double dx = x[i] - r0[0];
-    const double dy = y[i] - r0[1];
-    const double dz = z[i] - r0[2];
-    I[0][0] += m[i] * (dy * dy + dz * dz);
-    I[1][1] += m[i] * (dx * dx + dz * dz);
-    I[2][2] += m[i] * (dx * dx + dy * dy);
-    I[0][1] -= m[i] * dx * dy;
-    I[1][2] -= m[i] * dy * dz;
-    I[0][2] -= m[i] * dx * dz;
-  }
-  I[1][0] = I[0][1];
-  I[2][1] = I[1][2];
-  I[2][0] = I[0][2];
-}
-
-static __host__ __device__ double
+static __host__ __device__ void
 get_angular_velocity(const double I[3][3], const double L[3], double w[3])
 {
   double inverse[3][3]; // inverse of I
@@ -181,7 +76,7 @@ get_angular_velocity(const double I[3][3], const double L[3], double w[3])
                        I[0][1] * I[1][0] * I[2][2] - I[2][0] * I[1][1] * I[0][2];
   if (determinant > -1.0e-10 && determinant < 1.0e-10) {
     w[0] = w[1] = w[2] = 0.0;
-    return determinant;
+    return;
   }
   for (int i = 0; i < 3; i++) {
     for (int j = 0; j < 3; j++) {
@@ -192,93 +87,58 @@ get_angular_velocity(const double I[3][3], const double L[3], double w[3])
   w[0] = inverse[0][0] * L[0] + inverse[0][1] * L[1] + inverse[0][2] * L[2];
   w[1] = inverse[1][0] * L[0] + inverse[1][1] * L[1] + inverse[1][2] * L[2];
   w[2] = inverse[2][0] * L[0] + inverse[2][1] * L[1] + inverse[2][2] * L[2];
-
-  return determinant;
 }
 
-// v_i = v_i - w x dr_i
-static void zero_angular_momentum(
-  const int N,
-  const double w[3],
-  const double r0[3],
-  const double* x,
-  const double* y,
-  const double* z,
-  double* vx,
-  double* vy,
-  double* vz)
+static __host__ __device__ void add_center_sums(
+  int n, int N, const double* mass, const double* position, const double* velocity, double* values)
 {
-  for (int i = 0; i < N; i++) {
-    const double dx = x[i] - r0[0];
-    const double dy = y[i] - r0[1];
-    const double dz = z[i] - r0[2];
-    vx[i] -= w[1] * dz - w[2] * dy;
-    vy[i] -= w[2] * dx - w[0] * dz;
-    vz[i] -= w[0] * dy - w[1] * dx;
+  const double m = mass[n];
+  values[0] += m;
+  for (int d = 0; d < 3; ++d) {
+    values[1 + d] += m * position[n + d * N];
+    values[4 + d] += m * velocity[n + d * N];
   }
 }
 
-void Velocity::correct_velocity(
-  const int N,
-  const std::vector<double>& cpu_mass,
-  const std::vector<double>& cpu_position_per_atom,
-  std::vector<double>& cpu_velocity_per_atom)
+static __host__ __device__ void add_rotation_sums(
+  int n,
+  int N,
+  const double* mass,
+  const double* position,
+  const double* velocity,
+  const double* parameters,
+  double* values)
 {
-  zero_linear_momentum(
-    N,
-    cpu_mass.data(),
-    cpu_velocity_per_atom.data(),
-    cpu_velocity_per_atom.data() + N,
-    cpu_velocity_per_atom.data() + N * 2);
+  const double m = mass[n];
+  const double x = position[n] - parameters[0];
+  const double y = position[n + N] - parameters[1];
+  const double z = position[n + 2 * N] - parameters[2];
+  const double vx = velocity[n] - parameters[3];
+  const double vy = velocity[n + N] - parameters[4];
+  const double vz = velocity[n + 2 * N] - parameters[5];
+  values[0] += m * (y * y + z * z);
+  values[1] += m * (x * x + z * z);
+  values[2] += m * (x * x + y * y);
+  values[3] -= m * x * y;
+  values[4] -= m * y * z;
+  values[5] -= m * x * z;
+  values[6] += m * (y * vz - z * vy);
+  values[7] += m * (z * vx - x * vz);
+  values[8] += m * (x * vy - y * vx);
+}
 
-  double r0[3] = {0, 0, 0}; // center of mass position
-  get_center(
-    N,
-    r0,
-    cpu_mass.data(),
-    cpu_position_per_atom.data(),
-    cpu_position_per_atom.data() + N,
-    cpu_position_per_atom.data() + N * 2);
-
-  double L[3] = {0, 0, 0}; // angular momentum
-  get_angular_momentum(
-    N,
-    L,
-    r0,
-    cpu_mass.data(),
-    cpu_position_per_atom.data(),
-    cpu_position_per_atom.data() + N,
-    cpu_position_per_atom.data() + N * 2,
-    cpu_velocity_per_atom.data(),
-    cpu_velocity_per_atom.data() + N,
-    cpu_velocity_per_atom.data() + N * 2);
-
-  double I[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}}; // moment of inertia
-  get_inertia(
-    N,
-    I,
-    r0,
-    cpu_mass.data(),
-    cpu_position_per_atom.data(),
-    cpu_position_per_atom.data() + N,
-    cpu_position_per_atom.data() + N * 2);
-
-  double w[3]; // angular velocity
-  double determinant = get_angular_velocity(I, L, w);
-  if (determinant > -1.0e-10 && determinant < 1.0e-10) {
-    return; // do not correct the angular velocity to avoid NaN
-  }
-
-  zero_angular_momentum(
-    N,
-    w,
-    r0,
-    cpu_position_per_atom.data(),
-    cpu_position_per_atom.data() + N,
-    cpu_position_per_atom.data() + N * 2,
-    cpu_velocity_per_atom.data(),
-    cpu_velocity_per_atom.data() + N,
-    cpu_velocity_per_atom.data() + N * 2);
+static __host__ __device__ void
+subtract_motion(int n, int N, const double* position, const double* parameters, double* velocity)
+{
+  const double x = position[n] - parameters[0];
+  const double y = position[n + N] - parameters[1];
+  const double z = position[n + 2 * N] - parameters[2];
+  velocity[n] -= parameters[3];
+  velocity[n + N] -= parameters[4];
+  velocity[n + 2 * N] -= parameters[5];
+  velocity[n] -= parameters[7] * z - parameters[8] * y;
+  velocity[n + N] -= parameters[8] * x - parameters[6] * z;
+  velocity[n + 2 * N] -= parameters[6] * y - parameters[7] * x;
 }
 
 static constexpr int CORRECTION_BLOCK_SIZE = 128;
@@ -624,32 +484,26 @@ void Velocity::correct_velocity(
 
 void Velocity::initialize_cpu(const double initial_temperature, Atom& atom, bool use_seed, int seed)
 {
-  const int N = atom.number_of_atoms;
-
-  do_velocity_correction = false;
-  {
-    if (use_seed) {
-      get_random_velocities_by_seed(
-        N,
-        atom.cpu_velocity_per_atom.data(),
-        atom.cpu_velocity_per_atom.data() + N,
-        atom.cpu_velocity_per_atom.data() + N * 2,
-        seed);
-    } else {
-      get_random_velocities(
-        N,
-        atom.cpu_velocity_per_atom.data(),
-        atom.cpu_velocity_per_atom.data() + N,
-        atom.cpu_velocity_per_atom.data() + N * 2);
+  const int n = atom.number_of_atoms;
+  const auto* mass = atom.cpu_mass.data();
+  const auto* position = atom.cpu_position_per_atom.data();
+  auto* velocity = atom.cpu_velocity_per_atom.data();
+  double center[7] = {}, rotation[9] = {}, parameters[9];
+  for (int i = 0; i < n; ++i) {
+    for (int d = 0; d < 3; ++d) {
+      if (use_seed)
+        srand(static_cast<unsigned int>(seed) + 3u * i + d);
+      velocity[i + d * n] = -1.0 + (rand() * 2.0) / RAND_MAX;
     }
-    correct_velocity(N, atom.cpu_mass, atom.cpu_position_per_atom, atom.cpu_velocity_per_atom);
-    scale(
-      initial_temperature,
-      atom.cpu_mass,
-      atom.cpu_velocity_per_atom.data(),
-      atom.cpu_velocity_per_atom.data() + N,
-      atom.cpu_velocity_per_atom.data() + N * 2);
+    add_center_sums(i, n, mass, position, velocity, center);
   }
+  correction_center(center, parameters);
+  for (int i = 0; i < n; ++i)
+    add_rotation_sums(i, n, mass, position, velocity, parameters, rotation);
+  correction_rotation(rotation, parameters);
+  for (int i = 0; i < n; ++i)
+    subtract_motion(i, n, position, parameters, velocity);
+  scale(initial_temperature, atom.cpu_mass, velocity, velocity + n, velocity + 2 * n);
 }
 
 void Velocity::finalize()
