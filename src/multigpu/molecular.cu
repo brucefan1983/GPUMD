@@ -14,9 +14,9 @@
 */
 
 #include "distributed_pppm.cuh"
+#include "force/force.cuh"
 #include "force/molecular/input.cuh"
 #include "force/molecular/molecular.cuh"
-#include "force/single_potential.cuh"
 #include "model/local_atoms.cuh"
 #include <algorithm>
 #include <utility>
@@ -50,7 +50,7 @@ private:
   void update(MultiGPU& devices, int p);
 };
 
-std::unique_ptr<Potential> create_molecular_partitions(MolecularInput input, Atom& atom)
+std::unique_ptr<Potential> Force::create_molecular_partitions(MolecularInput input, Atom& atom)
 {
   return std::make_unique<Molecular_Partitions>(std::move(input), atom);
 }

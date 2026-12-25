@@ -93,7 +93,10 @@ static std::string single_gpu_reason(
       ewald = tokens[1] == "ewald";
     if (key == "potential" && tokens.size() >= 2) {
       const auto model = read_potential_model(get_compact_nep_filename(tokens[1]), atom);
-      if (!model.supports_partitions())
+      using Model = Potential_Model;
+      if (
+        model.layout != Model::Domain && model.layout != Model::Topology &&
+        !(model.layout == Model::Collective && model.is_nep))
         return "potential " + model.name;
       if (model.type == Potential_Model::Molecular && tokens.size() == 3) {
         molecular = std::make_unique<MolecularInput>(

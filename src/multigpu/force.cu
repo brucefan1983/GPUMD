@@ -1,10 +1,12 @@
 #include "force/force.cuh"
+#include "force/nep/nep.cuh"
 #include "force/nep_spin/nep_spin.cuh"
 #include "force/nep_spin/runtime.cuh"
 #include "model/local_atoms.cuh"
 #include "multigpu/multigpu.cuh"
 #include "utilities/error.cuh"
 #include <climits>
+#include <cmath>
 
 void Potential::compute_partitions(const Force_Batch&)
 {
@@ -65,8 +67,7 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
   for (size_t i = 0; i < potentials_.size(); ++i) {
     auto& copies = domain_potentials_[i];
     if (copies.empty()) {
-      potentials_[i]->compute_partitions(
-        {multigpu, box, static_cast<float>(temperature_), i == 0, rebuilt});
+      potentials_[i]->compute_partitions({multigpu, box, i == 0, rebuilt});
       continue;
     }
     for (auto local_atoms : make_atom_range(multigpu_)) {
@@ -107,13 +108,56 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
     multigpu.synchronize();
 }
 
+std::unique_ptr<Potential> Force::create_domain_partitions(
+  const Potential_Model& model,
+  const std::vector<std::string>& tokens,
+  const Box& box,
+  Atom& atom,
+  const RunInput& input)
+{
+  NEP_Model_File file;
+  if (model.is_nep)
+    file = NEP_Model::read(tokens[1].c_str());
+  std::unique_ptr<Potential> primary;
+  for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
+    auto& part = multigpu_->partition(p);
+    gpu_detail::Device_Guard guard(part.device_id);
+    std::unique_ptr<Potential> local;
+    if (model.is_nep) {
+      if (!p || part.device_id != multigpu_->device_id(0))
+        nep_models_.push_back(std::make_unique<NEP_Model>(file, p == 0));
+      if (!part.neighbor_error.size()) {
+        part.neighbor_error.resize(1, {});
+        part.host_neighbor_error.resize(1);
+        part.host_neighbor_error.fill({});
+      }
+      local = std::make_unique<NEP>(*nep_models_.back(), 1);
+      CHECK(gpuStreamSynchronize(nullptr));
+    } else {
+      local = create_non_nep_potential(model, tokens, box, atom, input, 1);
+    }
+    if (!local)
+      PRINT_INPUT_ERROR("Potential creation failed.");
+    const double cutoff = local->domain_cutoff();
+    if (!p) {
+      if (!(cutoff > 0.0 && local->rc >= cutoff && std::isfinite(local->rc)))
+        PRINT_INPUT_ERROR("Invalid partitioned potential cutoff.");
+      primary = std::move(local);
+    } else {
+      if (cutoff != primary->domain_cutoff() || local->rc != primary->rc)
+        PRINT_INPUT_ERROR("Potential cutoffs differ between partitions.");
+      domain_potentials_.back().push_back(std::move(local));
+    }
+  }
+  return primary;
+}
+
 std::unique_ptr<Potential> Force::create_spin_partitions(const NEP_Spin_Model_File& file)
 {
   if (file.enable_zbl && file.zbl_rc_outer > file.rc_angular)
     PRINT_INPUT_ERROR(
       "Multi-GPU NEP-spin requires the ZBL outer cutoff to fit the angular cutoff.");
   auto potential = spin_runtime_->create_potential(file, 0);
-  domain_potentials_.emplace_back();
   for (int p = 1; p < multigpu_->number_of_partitions(); ++p) {
     gpu_detail::Device_Guard guard(multigpu_->device_id(p));
     domain_potentials_.back().push_back(std::make_unique<NEP_Spin>(file, 0, false));

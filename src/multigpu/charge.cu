@@ -14,12 +14,12 @@
 */
 
 #include "distributed_pppm.cuh"
+#include "force/force.cuh"
 #include "force/nep/nep_model.cuh"
 #include "force/nep/nep_neighbor.cuh"
 #include "force/nep_charge/data.cuh"
 #include "force/nep_charge/nep_charge.cuh"
 #include "force/nep_charge_vdw/nep_charge_vdw.cuh"
-#include "force/single_potential.cuh"
 #include "model/local_atoms.cuh"
 #include <algorithm>
 #include <cfloat>
@@ -190,13 +190,8 @@ private:
       const int device = devices.device_id(p);
       gpu_detail::Device_Guard guard(device);
       auto& work = partitions_[p];
-      int prior = 0;
-      while (prior < p && devices.device_id(prior) != device)
-        ++prior;
       if (device == source) {
         work.ann = model.make_ann(weights);
-      } else if (prior < p) {
-        work.ann = partitions_[prior].ann;
       } else {
         if (parameters.empty()) {
           gpu_detail::Device_Guard source_guard(source);
@@ -296,8 +291,8 @@ private:
   }
 };
 
-std::unique_ptr<Potential>
-create_charge_partitions(const Potential_Model& model, const char* filename, const RunInput& input)
+std::unique_ptr<Potential> Force::create_charge_partitions(
+  const Potential_Model& model, const char* filename, const RunInput& input)
 {
   if (model.type == Potential_Model::Charge)
     return std::make_unique<Charge_Partitions<NEP_Charge_Model>>(filename, input);

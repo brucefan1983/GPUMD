@@ -57,7 +57,7 @@ Force::Force() = default;
 
 Force::~Force() = default;
 
-static std::unique_ptr<Potential> create_non_nep_potential(
+static std::unique_ptr<Potential> read_non_nep_potential(
   const Potential_Model& model,
   const std::vector<std::string>& tokens,
   FILE* file,
@@ -66,9 +66,8 @@ static std::unique_ptr<Potential> create_non_nep_potential(
   const Box& box,
   Atom& atom,
   const RunInput& run_input,
-  MultiGPU* devices)
+  int n)
 {
-  const int n = devices ? 1 : atom.number_of_atoms;
   using Model = Potential_Model;
   switch (model.type) {
     case Model::Tersoff1989:
@@ -137,33 +136,41 @@ static void check_nep_parameters(const std::vector<std::string>& tokens)
       "NEP potentials expect only the potential filename. Remove the partition direction.");
 }
 
-std::unique_ptr<Potential> create_single_potential(
+std::unique_ptr<Potential> create_non_nep_potential(
   const Potential_Model& model,
   const std::vector<std::string>& tokens,
   const Box& box,
   Atom& atom,
   const RunInput& run_input,
-  MultiGPU* devices)
+  int n)
 {
-  if (model.is_nep) {
-    check_nep_parameters(tokens);
-    if (devices && model.uses_reciprocal_space())
-      return create_charge_partitions(model, tokens[1].c_str(), run_input);
-    return create_nep(model, tokens[1], devices ? 1 : atom.number_of_atoms, run_input);
-  }
   if (run_input.contains("dftd3"))
     PRINT_INPUT_ERROR("The dftd3 command requires a supported NEP potential.");
   if (model.create)
-    return model.create(tokens, devices ? 1 : atom.number_of_atoms);
+    return model.create(tokens, n);
   FILE* file = my_fopen(tokens[1].c_str(), "r");
   char name[100];
   int num_types;
   const int count = fscanf(file, "%99s%d", name, &num_types);
   PRINT_SCANF_ERROR(count, 2, "Reading error for potential header.");
   auto potential =
-    create_non_nep_potential(model, tokens, file, name, num_types, box, atom, run_input, devices);
+    read_non_nep_potential(model, tokens, file, name, num_types, box, atom, run_input, n);
   fclose(file);
   return potential;
+}
+
+std::unique_ptr<Potential> create_single_potential(
+  const Potential_Model& model,
+  const std::vector<std::string>& tokens,
+  const Box& box,
+  Atom& atom,
+  const RunInput& run_input)
+{
+  if (model.is_nep) {
+    check_nep_parameters(tokens);
+    return create_nep(model, tokens[1], atom.number_of_atoms, run_input);
+  }
+  return create_non_nep_potential(model, tokens, box, atom, run_input, atom.number_of_atoms);
 }
 
 void Force::parse_potential(
@@ -207,9 +214,12 @@ void Force::parse_potential(
     devices.set_direction(tokens[2]);
     tokens.resize(2);
   }
+  if (multigpu_)
+    domain_potentials_.emplace_back();
+  if (model.type == Potential_Model::Spin || (multigpu_ && model.is_nep))
+    check_nep_parameters(tokens);
   std::unique_ptr<Potential> potential;
   if (model.type == Potential_Model::Spin) {
-    check_nep_parameters(tokens);
     if (!potentials_.empty())
       PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
     spin_runtime_.reset(new Spin_Runtime(run_input));
@@ -218,63 +228,27 @@ void Force::parse_potential(
       potential = create_spin_partitions(file);
     else
       potential = spin_runtime_->create_potential(file, atom.number_of_atoms);
-  } else {
-    if (multigpu_ && !model.supports_partitions())
-      PRINT_INPUT_ERROR(("MultiGPU does not support potential " + model.name + ".").c_str());
+  } else if (
+    model.type == Potential_Model::Molecular && molecular_input_ && tokens.size() == 3 &&
+    !run_input.contains("dftd3")) {
     if (multigpu_)
-      domain_potentials_.emplace_back();
-    if (
-      multigpu_ &&
-      (model.type == Potential_Model::Nep || model.type == Potential_Model::Temperature)) {
-      check_nep_parameters(tokens);
-      const auto file = NEP_Model::read(tokens[1].c_str());
-      NEP_Model* parameters = nullptr;
-      for (int p = 0; p < devices.number_of_partitions(); ++p) {
-        const int device = devices.device_id(p);
-        gpu_detail::Device_Guard guard(device);
-        if (!p || device != devices.device_id(0)) {
-          nep_models_.push_back(std::make_unique<NEP_Model>(file, p == 0));
-          parameters = nep_models_.back().get();
-        }
-        auto& part = devices.partition(p);
-        if (!part.neighbor_error.size()) {
-          part.neighbor_error.resize(1, {});
-          part.host_neighbor_error.resize(1);
-          part.host_neighbor_error.fill({});
-        }
-        auto local = std::make_unique<NEP>(*parameters, 1);
-        if (!p)
-          potential = std::move(local);
-        else
-          domain_potentials_.back().push_back(std::move(local));
-        CHECK(gpuStreamSynchronize(nullptr));
-      }
-    } else if (
-      model.type == Potential_Model::Molecular && molecular_input_ && tokens.size() == 3 &&
-      !run_input.contains("dftd3")) {
-      if (multigpu_)
-        potential = create_molecular_partitions(std::move(*molecular_input_), atom);
-      else
-        potential = std::make_unique<Molecular>(std::move(*molecular_input_), atom);
-      molecular_input_.reset();
-    } else {
-      potential = create_single_potential(model, tokens, box, atom, run_input, multigpu_);
-    }
-    if (!potential)
-      PRINT_INPUT_ERROR("Potential creation failed.");
-    if (multigpu_ && model.layout == Potential_Model::Domain) {
-      const double cutoff = potential->domain_cutoff();
-      if (!(cutoff > 0.0 && potential->rc >= cutoff && std::isfinite(potential->rc)))
-        PRINT_INPUT_ERROR("Invalid partitioned potential cutoff.");
-      for (int p = 1; p < multigpu_->number_of_partitions(); ++p) {
-        gpu_detail::Device_Guard guard(multigpu_->device_id(p));
-        auto local = create_single_potential(model, tokens, box, atom, run_input, multigpu_);
-        if (!local || local->domain_cutoff() != cutoff || local->rc != potential->rc)
-          PRINT_INPUT_ERROR("Potential cutoffs differ between partitions.");
-        domain_potentials_.back().push_back(std::move(local));
-      }
-    }
+      potential = create_molecular_partitions(std::move(*molecular_input_), atom);
+    else
+      potential = std::make_unique<Molecular>(std::move(*molecular_input_), atom);
+    molecular_input_.reset();
+  } else if (!multigpu_) {
+    potential = create_single_potential(model, tokens, box, atom, run_input);
+  } else if (model.uses_reciprocal_space()) {
+    potential = create_charge_partitions(model, tokens[1].c_str(), run_input);
+  } else if (
+    model.layout == Potential_Model::Domain || model.type == Potential_Model::Nep ||
+    model.type == Potential_Model::Temperature) {
+    potential = create_domain_partitions(model, tokens, box, atom, run_input);
+  } else {
+    PRINT_INPUT_ERROR(("MultiGPU does not support potential " + model.name + ".").c_str());
   }
+  if (!potential)
+    PRINT_INPUT_ERROR("Potential creation failed.");
   is_fcp_ = model.type == Potential_Model::Fcp;
   is_short_range_nep_ = (potentials_.empty() || is_short_range_nep_) &&
                         model.type == Potential_Model::Nep && !run_input.contains("dftd3");

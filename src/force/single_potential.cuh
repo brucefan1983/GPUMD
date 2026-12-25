@@ -20,8 +20,6 @@
 #include <string>
 
 class Atom;
-class MultiGPU;
-struct MolecularInput;
 class RunInput;
 
 struct Potential_Model {
@@ -60,10 +58,6 @@ struct Potential_Model {
   bool second_file = false;
   Factory create = nullptr;
 
-  bool supports_partitions() const
-  {
-    return layout == Domain || layout == Topology || (layout == Collective && is_nep);
-  }
   bool is_energy_nep() const { return is_nep && type != Spin && type != Unknown; }
   bool uses_reciprocal_space() const { return type == Charge || type == Vdw; }
 };
@@ -77,13 +71,7 @@ std::unique_ptr<Potential> create_single_potential(
   const std::vector<std::string>& tokens,
   const Box& box,
   Atom& atom,
-  const RunInput& run_input,
-  MultiGPU* devices = nullptr);
-
-std::unique_ptr<Potential> create_molecular_partitions(MolecularInput input, Atom& atom);
-
-std::unique_ptr<Potential>
-create_charge_partitions(const Potential_Model& model, const char* filename, const RunInput& input);
+  const RunInput& run_input);
 
 std::unique_ptr<Potential> create_nep(
   const Potential_Model& model,

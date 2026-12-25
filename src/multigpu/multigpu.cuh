@@ -320,7 +320,6 @@ private:
 struct Force_Batch {
   MultiGPU& devices;
   Box& box;
-  float temperature;
   bool publish;
   bool rebuilt = false;
 

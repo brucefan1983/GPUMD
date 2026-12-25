@@ -42,6 +42,14 @@ struct Neighbor_View {
   const GPU_Vector<double>& position;
 };
 
+std::unique_ptr<Potential> create_non_nep_potential(
+  const Potential_Model& model,
+  const std::vector<std::string>& tokens,
+  const Box& box,
+  Atom& atom,
+  const RunInput& run_input,
+  int n);
+
 class Force
 {
 public:
@@ -102,6 +110,15 @@ public:
   Potential& get_potential(const int index);
 
 private:
+  std::unique_ptr<Potential> create_domain_partitions(
+    const Potential_Model& model,
+    const std::vector<std::string>& tokens,
+    const Box& box,
+    Atom& atom,
+    const RunInput& input);
+  static std::unique_ptr<Potential> create_charge_partitions(
+    const Potential_Model& model, const char* filename, const RunInput& input);
+  static std::unique_ptr<Potential> create_molecular_partitions(MolecularInput input, Atom& atom);
   std::unique_ptr<Potential> create_spin_partitions(const NEP_Spin_Model_File& file);
   void compute_spin_partitions(Box& box);
   std::unique_ptr<MolecularInput> molecular_input_;
