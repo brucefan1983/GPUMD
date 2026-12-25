@@ -195,7 +195,7 @@ def verify(axis, kind, path, p):
               f'{path}: expected nonneutral first partition')
 
 
-def simulation(name, files, kind, axis='x', counts=(2, 3), quick=False, reason='', maximum=8):
+def simulation(name, files, kind, axis='x', counts=(2, 3), quick=False, reason='', maximum=8, fallback=''):
     source = 'topology.in' if kind == 'molecular' else axis
     commands = [f'potential potential.txt {source}', 'time_step .025']
     if reason:
@@ -203,9 +203,7 @@ def simulation(name, files, kind, axis='x', counts=(2, 3), quick=False, reason='
         files['run.in'] = '\n'.join(commands) + '\n'
         return Case(name, 'advanced', files, ('thermo.out',) if kind == 'fcp' else (), (2,), axis, kind='fallback' if kind == 'fcp' else 'reject',
                     reason='potential fcp.' if kind == 'fcp' else reason)
-    fallback = {'fcp': 'potential fcp.', 'fixed': 'potential reaxff.', 'qeq': 'potential reaxff.'}.get(kind, '')
-    if name == 'molecular_ewald':
-        fallback = 'molecular Ewald.'
+    fallback = fallback or {'fcp': 'potential fcp.', 'fixed': 'potential reaxff.', 'qeq': 'potential reaxff.'}.get(kind, '')
     fields = PROPERTIES if kind == 'fcp' else PROPERTIES + ' charge'
     for steps in (3, 4):
         commands += ['ensemble nve', 'dump_thermo 1', f'dump_xyz 1 state.xyz {fields}',
@@ -225,7 +223,8 @@ def cases(repo, p):
     yield simulation('fcp_missing', fcp(p, 2, missing=True), 'fcp',
                      reason='FCP cluster extends beyond the available ghost atoms')
     yield simulation('molecular_chain', chain(p, 'x', ''), 'molecular')
-    yield simulation('molecular_ewald', chain(p, 'y', 'ewald'), 'molecular', 'y', quick=True)
+    yield simulation('molecular_ewald', chain(p, 'y', 'ewald'), 'molecular', 'y', quick=True,
+                     fallback='molecular Ewald.')
     yield simulation('molecular_pppm', chain(p, 'x', 'pppm'), 'molecular', counts=ALL, quick=True)
     yield simulation('molecular_empty', chain(p, 'z', 'pppm', empty=True), 'molecular', 'z', (3, 8))
     yield simulation('molecular_missing', chain(p, 'x', 'pppm', missing=True), 'molecular',

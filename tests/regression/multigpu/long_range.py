@@ -221,6 +221,8 @@ def cases(repo, p):
                    spec=dict(control=name + '_minus', compare_control=check_derivative))
 
     extra = {'aux.txt': qnep.replace('\n1.4\n', '\n.95\n').replace('\n-1.6\n', '\n-1.1\n')}
+    yield case('qnep_mixed', prefix=('potential aux.txt', 'potential_mode average'),
+               extra={'aux.txt': auxiliary_model('nep', 5.5, 671, 'H O')}, counts=(2, 3))
     yield case('qnep_average', prefix=('potential aux.txt', 'potential_mode average'), extra=extra)
     actions = ('active 1 1 1 1 0 aux.txt', 'dump_observer 1 1 1 1 aux.txt')
     outputs = ('active.out', 'active.xyz', 'observer0.out', 'observer1.out', 'observer0.xyz', 'observer1.xyz')

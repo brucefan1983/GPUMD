@@ -370,6 +370,21 @@ class ToolTests(unittest.TestCase):
                 with self.assertRaises(checks.CheckError):
                     cli.geometry.verify_migration(0, self.root, p)
 
+    def test_partition_dispatch(self):
+        catalogue = cli.catalogue()
+        for reason, names in (
+                ('dftd3.', ('d3_bj', 'd3_zero', 'd3_box_limit', 'qnep_d3')),
+                ('kspace ewald.', ('qnep3_ewald', 'nep_vdw_ewald', 'qnep3_vdw_ewald')),
+                ('molecular Ewald.', ('molecular_ewald',)),
+                ('plumed.', ('plumed_classical', 'plumed_snapshot'))):
+            for name in names:
+                case = catalogue[name]
+                self.assertEqual((case.kind, case.reason), ('fallback', reason), name)
+        for name in ('molecular_chain', 'molecular_pppm', 'pppm_slab', 'qnep_mixed',
+                     'qnep3_pppm', 'nep_vdw_pppm', 'qnep3_vdw_pppm', 'spin_nvt_lan_glsd',
+                     'sd_migration', 'structure', 'selected_structure', 'enhanced_sampling'):
+            self.assertEqual(catalogue[name].kind, 'distributed', name)
+
     def test_partition_interfaces(self):
         for p in range(2, 9):
             for spin in (False, True):
