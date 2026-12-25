@@ -35,12 +35,11 @@ public:
   Run(const RunInput& run_input);
 
 private:
-  void execute_run_in(const RunInput& run_input);
+  void execute_run_in(const RunInput& run_input, size_t first);
   void perform_a_run(const int number_of_steps);
   void compute_force();
   void parse_one_keyword(const std::vector<std::string>& tokens, const RunInput& run_input);
 
-  void parse_velocity(const std::vector<std::string>& tokens);
   void parse_velocity_ramp(const std::vector<std::string>& tokens);
   void parse_change_box(const std::vector<std::string>& tokens);
   void
@@ -48,7 +47,6 @@ private:
   void parse_time_step(const std::vector<std::string>& tokens);
   void parse_run(const std::vector<std::string>& tokens);
 
-  int has_velocity_in_xyz_ = 0;
   bool has_seen_dftd3_command_ = false;
   bool has_seen_kspace_command_ = false;
   bool has_replicate_ = false;

@@ -40,6 +40,7 @@ Major contributors:
 #include "velocity.cuh"
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 
 static __global__ void gpu_find_largest_v2(
   int N, int number_of_rounds, double* g_vx, double* g_vy, double* g_vz, double* g_v2_max)
@@ -109,19 +110,37 @@ static void calculate_time_step(
   }
 }
 
-static bool parse_initial_replicate(const RunInput& run_input, int replicate_size[3])
+static void
+parse_velocity(const std::vector<std::string>& tokens, double& initial_temperature, int& seed)
 {
-  for (const auto& line : run_input.lines()) {
-    if (line.tokens.empty()) {
-      continue;
-    }
-    if (line.tokens[0] != "replicate") {
-      return false;
-    }
-    parse_replicate(line.tokens, replicate_size);
-    return true;
+  const int num_param = tokens.size();
+  if (num_param > 32)
+    PRINT_INPUT_ERROR("The number of parameters should be less than 32.\n");
+  if (!(num_param == 2 || num_param == 4)) {
+    PRINT_INPUT_ERROR("velocity should have 1 or 3 parameters.\n");
   }
-  return false;
+
+  if (!is_valid_real(tokens[1], &initial_temperature)) {
+    PRINT_INPUT_ERROR("initial temperature should be a real number.\n");
+  }
+  if (initial_temperature <= 0.0) {
+    PRINT_INPUT_ERROR("initial temperature should be a positive number.\n");
+  }
+
+  if (num_param == 4) {
+    if (tokens[2] != "seed") {
+      PRINT_INPUT_ERROR("The second parameter for velocity should be 'seed'.\n");
+    }
+    if (!is_valid_int(tokens[3], &seed) || seed <= 0) {
+      PRINT_INPUT_ERROR("seed should be a positive integer.\n");
+    }
+  }
+}
+
+static void skip_default_velocity_draws(size_t count)
+{
+  for (size_t i = 0; i < count; ++i)
+    std::rand();
 }
 
 Run::Run(const RunInput& run_input)
@@ -131,9 +150,16 @@ Run::Run(const RunInput& run_input)
   fflush(stdout);
   print_line_2();
 
-  has_replicate_ = parse_initial_replicate(run_input, replicate_size_);
+  const auto& lines = run_input.lines();
+  size_t first = 0;
+  while (first < lines.size() && lines[first].tokens.empty())
+    ++first;
+  has_replicate_ = first < lines.size() && lines[first].tokens[0] == "replicate";
+  if (has_replicate_)
+    parse_replicate(lines[first++].tokens, replicate_size_);
 
-  initialize_position(run_input, has_velocity_in_xyz_, box_, group_, atom_);
+  int has_velocity_in_xyz = 0;
+  initialize_position(run_input, has_velocity_in_xyz, box_, group_, atom_);
   first_potential_filename_ = get_first_potential_filename(run_input);
 
   if (has_replicate_) {
@@ -144,12 +170,20 @@ Run::Run(const RunInput& run_input)
     PRINT_INPUT_ERROR("Number of atoms should >= 2.");
   }
 
-  velocity_.initialize_cpu(has_velocity_in_xyz_, 300, atom_, false, 123);
+  const auto* velocity = run_input.find_first("velocity");
+  double temperature = 300.0;
+  int seed = 0;
+  if (velocity)
+    parse_velocity(velocity->tokens, temperature, seed);
 
-  if (has_velocity_in_xyz_) {
+  if (has_velocity_in_xyz) {
     printf("Initialized velocities with data in model.xyz.\n");
   } else {
-    printf("Initialized velocities with default T = 300 K.\n");
+    if (velocity && !seed)
+      skip_default_velocity_draws(atom_.cpu_velocity_per_atom.size());
+    velocity_.initialize_cpu(false, temperature, atom_, seed > 0, seed);
+    printf(
+      "Initialized velocities with %s T = %g K.\n", velocity ? "input" : "default", temperature);
   }
 
   allocate_memory_gpu(group_, atom_, thermo_);
@@ -159,28 +193,26 @@ Run::Run(const RunInput& run_input)
   fflush(stdout);
   print_line_2();
 
-  execute_run_in(run_input);
+  execute_run_in(run_input, first);
 }
 
-void Run::execute_run_in(const RunInput& run_input)
+void Run::execute_run_in(const RunInput& run_input, size_t first)
 {
   print_line_1();
   printf("Started executing the commands in run.in.\n");
   fflush(stdout);
   print_line_2();
 
-  bool first_effective_command = true;
-  for (const auto& line : run_input.lines()) {
-    if (!line.tokens.empty()) {
-      std::vector<std::string> tokens = line.tokens;
-      if (tokens.size() >= 2 && tokens[0] == "potential") {
-        tokens[1] = get_compact_nep_filename(tokens[1]);
-      }
-      if (has_replicate_ && first_effective_command && tokens[0] == "replicate") {
-        first_effective_command = false;
-        continue;
-      }
-      first_effective_command = false;
+  const auto& lines = run_input.lines();
+  for (size_t i = first; i < lines.size(); ++i) {
+    const auto& tokens = lines[i].tokens;
+    if (tokens.empty() || tokens[0] == "velocity")
+      continue;
+    if (tokens[0] == "potential" && tokens.size() >= 2) {
+      auto potential = tokens;
+      potential[1] = get_compact_nep_filename(tokens[1]);
+      parse_one_keyword(potential, run_input);
+    } else {
       parse_one_keyword(tokens, run_input);
     }
   }
@@ -362,8 +394,6 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
     cohesive.compute(box_, atom_, group_, force_);
   } else if (tokens[0] == "change_box") {
     parse_change_box(tokens);
-  } else if (tokens[0] == "velocity") {
-    parse_velocity(tokens);
   } else if (tokens[0] == "velocity_ramp") {
     parse_velocity_ramp(tokens);
   } else if (tokens[0] == "ensemble") {
@@ -392,40 +422,6 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
   } else if (!measure_.parse_action(
                tokens, integrate_, group_, atom_, box_, first_potential_filename_, run_input)) {
     PRINT_KEYWORD_ERROR(tokens[0].c_str());
-  }
-}
-
-void Run::parse_velocity(const std::vector<std::string>& tokens)
-{
-  const int num_param = tokens.size();
-  double initial_temperature;
-  int seed = 0;
-  bool use_seed = false;
-  if (!(num_param == 2 || num_param == 4)) {
-    PRINT_INPUT_ERROR("velocity should have 1 or 3 parameters.\n");
-  }
-
-  if (!is_valid_real(tokens[1], &initial_temperature)) {
-    PRINT_INPUT_ERROR("initial temperature should be a real number.\n");
-  }
-  if (initial_temperature <= 0.0) {
-    PRINT_INPUT_ERROR("initial temperature should be a positive number.\n");
-  }
-
-  if (num_param == 4) {
-    if (tokens[2] != "seed") {
-      PRINT_INPUT_ERROR("The second parameter for velocity should be 'seed'.\n");
-    }
-    use_seed = true;
-    if (!is_valid_int(tokens[3], &seed) || seed <= 0) {
-      PRINT_INPUT_ERROR("seed should be a positive integer.\n");
-    }
-  }
-
-  velocity_.initialize_cpu(has_velocity_in_xyz_, initial_temperature, atom_, use_seed, seed);
-  atom_.velocity_per_atom.copy_from_host(atom_.cpu_velocity_per_atom.data());
-  if (!has_velocity_in_xyz_) {
-    printf("Initialized velocities with input T = %g K.\n", initial_temperature);
   }
 }
 

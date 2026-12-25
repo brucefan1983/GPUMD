@@ -532,7 +532,6 @@ void Velocity::initialize_cpu(
 {
   const int N = atom.number_of_atoms;
 
-  do_velocity_correction = false;
   if (!has_velocity_in_xyz) {
     if (use_seed) {
       get_random_velocities_by_seed(
