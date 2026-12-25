@@ -43,7 +43,6 @@ Major contributors:
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstdlib>
 
 static __global__ void find_max_speed_squared(int n, const double* velocity, double* result)
 {
@@ -114,12 +113,6 @@ parse_velocity(const std::vector<std::string>& tokens, double& initial_temperatu
   }
 }
 
-static void skip_default_velocity_draws(size_t count)
-{
-  for (size_t i = 0; i < count; ++i)
-    std::rand();
-}
-
 Run::Run(const RunInput& run_input)
 {
   print_line_1();
@@ -156,8 +149,6 @@ Run::Run(const RunInput& run_input)
   if (has_velocity_in_xyz) {
     printf("Initialized velocities with data in model.xyz.\n");
   } else {
-    if (velocity && !seed)
-      skip_default_velocity_draws(atom_.cpu_velocity_per_atom.size());
     velocity_.initialize_cpu(temperature, atom_, seed > 0, seed);
     printf(
       "Initialized velocities with %s T = %g K.\n", velocity ? "input" : "default", temperature);

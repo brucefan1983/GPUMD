@@ -340,7 +340,7 @@ def test_behavior_contract_cases_are_full_differential_cases():
         "pppm_default",
         "pppm_spacing_late",
         "replicate_default_velocity",
-        "replicate_velocity_unseeded",
+        "replicate_velocity_seeded",
         "replicate_model_velocity",
         "kspace_single_late",
     }

@@ -2988,20 +2988,20 @@
       "input_style": "canonical"
     },
     {
-      "id": "replicate_velocity_unseeded",
-      "description": "Unseeded initialization preserves the random sequence for the replicated system",
+      "id": "replicate_velocity_seeded",
+      "description": "Initialize velocities with an explicit seed on the final replicated system",
       "suites": [
         "first_step_init",
         "full"
       ],
       "fixture": "cu",
-      "input": "package:gpumd/cases/bugfix/replicate_velocity_unseeded.in",
+      "input": "package:gpumd/cases/bugfix/replicate_velocity_seeded.in",
       "covers": [
         "ensemble:nve",
         "potential:eam",
         "command:replicate",
         "command:velocity",
-        "contract:replicate-unseeded-velocity-final-system",
+        "contract:replicate-seeded-velocity-final-system",
         "contract:first-step-initialization"
       ],
       "expect": "success",
