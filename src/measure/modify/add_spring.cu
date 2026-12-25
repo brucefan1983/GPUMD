@@ -348,7 +348,7 @@ Add_Spring::Add_Spring(
   const int num_param = tokens.size();
   action_name = "add_spring";
   printf("Add spring.\n");
-  request_unwrapped_after_force(atom);
+  atom.enable_unwrapped_position();
 
   if (num_param < 2) {
     PRINT_INPUT_ERROR("add_spring requires a mode.\n");

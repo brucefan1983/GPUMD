@@ -43,7 +43,6 @@ public:
   {
     return !positions_.empty() || !before_force_.empty() || !after_force_.empty();
   }
-  bool needs_unwrapped_after_force() const { return unwrapped_after_force_; }
   bool parse_action(
     const std::vector<std::string>& tokens,
     Integrate& integrate,
@@ -117,7 +116,6 @@ public:
 
 private:
   Measure_Sample sample_;
-  bool unwrapped_after_force_ = false;
   std::vector<Action*> positions_, before_force_, after_force_;
   std::vector<Action*> samples_;
   void check_compatibility(

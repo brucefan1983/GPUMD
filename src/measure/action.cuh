@@ -49,7 +49,6 @@ public:
   double structure_cutoff() const { return structure_cutoff_; }
   bool reads_thermo() const { return sample_data_ != Sample::Atoms; }
   bool reads_atoms() const { return sample_data_ != Sample::Thermo; }
-  bool needs_unwrapped_after_force() const { return unwrapped_after_force_; }
   bool needs_unwrapped_position(int step) const
   {
     return unwrapped_interval_ > 0 && due(step, unwrapped_interval_);
@@ -148,12 +147,6 @@ protected:
     structure_cutoff_ = cutoff;
   }
 
-  void request_unwrapped_after_force(Atom& atom)
-  {
-    atom.enable_unwrapped_position();
-    unwrapped_after_force_ = true;
-  }
-
   void request_unwrapped_position(Atom& atom, int interval)
   {
     atom.enable_unwrapped_position();
@@ -165,7 +158,6 @@ protected:
 private:
   Sample sample_data_ = Sample::Both;
   double structure_cutoff_ = 0.0;
-  bool unwrapped_after_force_ = false;
   int unwrapped_interval_ = 0;
   std::vector<double> host_values_;
   Update update_ = Update::None;

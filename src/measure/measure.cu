@@ -478,7 +478,6 @@ void Measure::pre_run(
   samples_.reserve(actions_.size());
   for (auto& action : actions_) {
     action->pre_run(number_of_steps, time_step, integrate, group, atom, box, force);
-    unwrapped_after_force_ |= action->needs_unwrapped_after_force();
     const auto phase = action->update_phase();
     if (phase == Action::Update::Position)
       positions_.push_back(action.get());
@@ -513,7 +512,6 @@ void Measure::post_run(
   before_force_.clear();
   after_force_.clear();
   actions_.clear();
-  unwrapped_after_force_ = false;
   sample_ = Measure_Sample{};
   potential_evaluator_.reset();
 }
