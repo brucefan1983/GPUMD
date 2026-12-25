@@ -17,7 +17,10 @@
 
 #include "data.cuh"
 #include "force/long_range/distributed_pppm.cuh"
+#include "force/nep/nep_model.cuh"
 #include "force/nep/nep_neighbor.cuh"
+#include "force/nep_charge/nep_charge.cuh"
+#include "force/nep_charge_vdw/nep_charge_vdw.cuh"
 #include "model/local_atoms.cuh"
 #include <algorithm>
 #include <memory>
@@ -48,21 +51,27 @@ static __global__ void subtract_charge_mean(int n, float mean, float* field)
 }
 
 template <class Model>
-class Charge_Partitions
+class Charge_Partitions : public Potential
 {
 public:
-  void compute(
-    const Model& model,
-    typename Model::Workspace& workspace,
-    const Force_Batch& batch,
-    bool dispersion)
+  Charge_Partitions(const char* filename, const RunInput& input) : model_(filename, input)
   {
+    rc = model_.cutoff();
+    neighbors_.MN_radial = model_.paramb_.MN_radial;
+    neighbors_.MN_angular = model_.paramb_.MN_angular;
+    initialize_cutoffs(model_, input);
+  }
+
+  void compute_partitions(const Force_Batch& batch) override
+  {
+    const auto& model = model_;
+    const bool dispersion = dispersion_;
     auto& devices = batch.devices;
     auto& box = batch.box;
     const bool has_charge = model.has_charge();
     check_charge_boundaries(box, has_charge);
     if (!box.pbc_z)
-      workspace.slab.prepare(devices, box);
+      slab_.prepare(devices, box);
 
     if (partitions_.empty())
       initialize(model, devices);
@@ -95,8 +104,7 @@ public:
           has_charge,
           dispersion,
           false);
-      find_nep_neighbors_large_box(
-        model.paramb_, local, batch.candidates(p), data, work.error.data());
+      find_nep_neighbors_large_box(neighbors_, local, batch.candidates(p), data, work.error.data());
       work.error.copy_to_host_async(errors_.data() + p, local.stream);
       model.compute_descriptors(local, work.ann, data);
       atoms[p] = {
@@ -146,7 +154,7 @@ public:
         }
       }
       if (!box.pbc_z)
-        workspace.slab.add_correction(devices, box, atoms);
+        slab_.add_correction(devices, box, atoms);
       remove_mean(devices, &NEP_Charge_Data::D_real);
     }
     if (dispersion) {
@@ -167,6 +175,27 @@ public:
   }
 
 private:
+  Model model_;
+  NEP_Model::ParaMB neighbors_{};
+  bool dispersion_ = false;
+  void initialize_cutoffs(const NEP_Charge_Model& model, const RunInput& input)
+  {
+    std::fill_n(neighbors_.rc_radial, NUM_ELEMENTS, model.paramb_.rc_radial);
+    std::fill_n(neighbors_.rc_angular, NUM_ELEMENTS, model.paramb_.rc_angular);
+    slab_.initialize(input, rc);
+  }
+
+  void initialize_cutoffs(const NEP_Charge_VDW_Model& model, const RunInput& input)
+  {
+    dispersion_ = true;
+    const auto& parameters = model.paramb_;
+    std::copy_n(parameters.rc_radial_type, parameters.num_types, neighbors_.rc_radial);
+    std::copy_n(parameters.rc_angular_type, parameters.num_types, neighbors_.rc_angular);
+    if (model.has_charge())
+      slab_.initialize(input, model.full_rc_radial_);
+  }
+
+  NEP_Slab slab_;
   struct Partition {
     typename Model::ANN ann;
     NEP_Charge_Data data;

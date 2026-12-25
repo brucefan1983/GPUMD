@@ -29,7 +29,6 @@ Major contributors:
 
 #include "force/neighbor.cuh"
 #include "force/nep_charge/charge_kernels.cuh"
-#include "force/nep_charge/partition.cuh"
 #include "nep_charge.cuh"
 #include "nep_charge_small_box.cuh"
 #include "utilities/common.cuh"
@@ -1472,10 +1471,3 @@ void NEP_Charge::compute(const Force_Input& input)
 GPU_Vector<float>& NEP_Charge::get_charge_reference() { return workspace_.data.charge; }
 
 GPU_Vector<float>& NEP_Charge::get_bec_reference() { return workspace_.data.bec; }
-
-void NEP_Charge::compute_partitions(const Force_Batch& batch)
-{
-  if (!partitions_)
-    partitions_ = std::make_unique<Charge_Partitions<NEP_Charge_Model>>();
-  partitions_->compute(model_, workspace_, batch, false);
-}
