@@ -32,19 +32,16 @@ class RunInput;
 class Measure
 {
 public:
-  void bind_samples();
   struct Step {
     bool atoms = false;
     bool thermo = false;
     bool unwrapped = false;
   };
   Step plan(int step);
-  double neighbor_cutoff() const;
   bool has_updates() const
   {
     return !positions_.empty() || !before_force_.empty() || !after_force_.empty();
   }
-  bool needs_unwrapped_after_force() const { return unwrapped_after_force_; }
   bool parse_action(
     const std::vector<std::string>& tokens,
     Integrate& integrate,
@@ -118,7 +115,6 @@ public:
 
 private:
   Measure_Sample sample_;
-  bool unwrapped_after_force_ = false;
   std::vector<Action*> positions_, before_force_, after_force_;
   std::vector<Action*> samples_;
   void check_compatibility(

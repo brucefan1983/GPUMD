@@ -622,17 +622,12 @@ void Velocity::correct_velocity(
     multi->synchronize();
 }
 
-void Velocity::initialize_cpu(
-  const bool has_velocity_in_xyz,
-  const double initial_temperature,
-  Atom& atom,
-  bool use_seed,
-  int seed)
+void Velocity::initialize_cpu(const double initial_temperature, Atom& atom, bool use_seed, int seed)
 {
   const int N = atom.number_of_atoms;
 
   do_velocity_correction = false;
-  if (!has_velocity_in_xyz) {
+  {
     if (use_seed) {
       get_random_velocities_by_seed(
         N,

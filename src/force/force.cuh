@@ -37,11 +37,6 @@ class Atom;
 class MultiGPU;
 class NeighborManager;
 
-struct Neighbor_View {
-  Candidate_List list;
-  const GPU_Vector<double>& position;
-};
-
 std::unique_ptr<Potential> create_non_nep_potential(
   const Potential_Model& model,
   const std::vector<std::string>& tokens,
@@ -63,9 +58,9 @@ public:
   {
     return cutoff <= request_.coverage ? request_.list : Candidate_List{};
   }
-  Neighbor_View neighbors(int p, const Atom& atom) const;
   void compute_on_partition_streams(Box& box, bool stream_verlet = false);
   MultiGPU* multigpu() const { return multigpu_; }
+  Candidate_List requested_neighbors() const { return request_.list; }
 
   void parse_potential(
     std::vector<std::string> tokens,

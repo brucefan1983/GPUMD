@@ -678,7 +678,6 @@ void REMD_Driver::initialize_slot(Replica_Slot& slot)
     } else {
       Velocity velocity;
       velocity.initialize_cpu(
-        false,
         config_.temperatures[slot.replica_id],
         slot.atom,
         true,

@@ -934,13 +934,8 @@ void Ensemble_TI_Liquid::init(const int number_of_steps, Atom& atom)
     t_equil_);
   output_file_ = my_fopen("ti_liquid.csv", "w");
   fprintf(output_file_, "lambda,dlambda,pe,eUF\n");
-  int N = atom.number_of_atoms;
-
   local_states_.initialize(get_local_atoms(atom), rand());
-  local_UF_.resize(local_count());
-  {
-    local_UF_[0].resize(N + 3, 0.0);
-  }
+  uf_values_.resize(size_t(atom.number_of_atoms) + 3, 0.0);
 }
 
 Ensemble_TI_Liquid::~Ensemble_TI_Liquid(void) { close_output_file(false); }
@@ -1068,39 +1063,30 @@ void Ensemble_TI_Liquid::add_UF_force(Box box, Atom& atom, Force& engine, bool n
 {
   if (box.is_small_box(neighbor_cutoff()))
     PRINT_INPUT_ERROR("ti_liquid requires each periodic box thickness to be greater than 8 sigma.");
-  for (auto local_atoms : get_local_atoms(atom)) {
-    const int n = local_atoms.atom.number_of_atoms;
-    if (!n)
-      continue;
-    const auto stream = local_atoms.stream;
-    const auto data = engine.neighbors(local_atoms.index, local_atoms.atom);
-    const size_t stride = data.position.size() / 3;
-    auto& values = local_UF_[local_atoms.index];
-    if (values.size() < size_t(n) + 3)
-      values.resize_reuse(size_t(n) + 3);
-    const auto* x = data.position.data();
-    auto* force = local_atoms.atom.force_per_atom.data();
-    calc_UF_force<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
-      n,
-      data.list,
-      box,
-      cutoff_sq_,
-      sigma_sqrd_,
-      p_ / beta_,
-      lambda_,
-      x,
-      x + stride,
-      x + 2 * stride,
-      force,
-      force + n,
-      force + 2 * n,
-      values.data() + 3,
-      values.data() + 2);
+  const int n = atom.number_of_atoms;
+  const auto* x = atom.position_per_atom.data();
+  auto* force = atom.force_per_atom.data();
+  auto* values = uf_values_.data();
+  calc_UF_force<<<(n - 1) / 128 + 1, 128>>>(
+    n,
+    engine.requested_neighbors(),
+    box,
+    cutoff_sq_,
+    sigma_sqrd_,
+    p_ / beta_,
+    lambda_,
+    x,
+    x + n,
+    x + 2 * n,
+    force,
+    force + n,
+    force + 2 * n,
+    values + 3,
+    values + 2);
+  GPU_CHECK_KERNEL
+  if (need_output) {
+    gpu_get_UF_sum<<<1, 1024>>>(n, values + 3, values);
     GPU_CHECK_KERNEL
-    if (need_output) {
-      gpu_get_UF_sum<<<1, 1024, 0, stream>>>(n, values.data() + 3, values.data());
-      GPU_CHECK_KERNEL
-    }
   }
 }
 
@@ -1152,16 +1138,14 @@ void Ensemble_TI_Liquid::compute2(
 
   Ensemble_LAN::compute2(time_step, step, number_of_steps, group, box, atoms, thermo, force_object);
 
-  double ti_values[3] = {};
-  {
-    if (need_output) {
-      gpu_store_ti_pe<<<1, 1>>>(thermo.data(), local_UF_[0].data());
-      GPU_CHECK_KERNEL
-    } else if (step + 1 != number_of_steps) {
-      return;
-    }
-    local_UF_[0].copy_to_host(ti_values, 3);
+  if (need_output) {
+    gpu_store_ti_pe<<<1, 1>>>(thermo.data(), uf_values_.data());
+    GPU_CHECK_KERNEL
+  } else if (step + 1 != number_of_steps) {
+    return;
   }
+  double ti_values[3];
+  uf_values_.copy_to_host(ti_values, 3);
   if (ti_values[2] != 0.0)
     PRINT_INPUT_ERROR("ti_liquid encountered overlapping atoms.");
 

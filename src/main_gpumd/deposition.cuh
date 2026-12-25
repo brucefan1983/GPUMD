@@ -30,8 +30,6 @@ class RunInput;
 class Deposition
 {
 public:
-  std::vector<std::vector<std::string>> subrun_lines;
-
   int interval = 0;
   int direction = 2;
   int num_subruns = 0;
@@ -56,8 +54,7 @@ public:
   std::vector<FileAtom> file_atoms;
 
   void initialize(const RunInput& run_input);
-  RunInput prepare_subrun(int run_idx);
-  bool has_deposition(const RunInput& run_input);
+  RunInput prepare_subrun(const RunInput& run_input, int run_idx);
 
 private:
   static void copy_file(const std::string& in_file, const std::string& out_file);

@@ -66,7 +66,7 @@ protected:
   double target_pressure_ = 0;
   double E_diff_ = 0, E_ref_ = 0;
   bool auto_switch_ = true;
-  std::vector<GPU_Vector<double>> local_UF_;
+  GPU_Vector<double> uf_values_;
 
 private:
   void close_output_file(const bool print_message);

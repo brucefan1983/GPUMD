@@ -29,12 +29,7 @@ public:
   int velocity_correction_interval = 1000;
   int velocity_correction_group_method = -1;
 
-  void initialize_cpu(
-    const bool has_velocity_in_xyz,
-    const double initial_temperature,
-    Atom& atom,
-    bool use_seed,
-    int seed);
+  void initialize_cpu(const double initial_temperature, Atom& atom, bool use_seed, int seed);
 
   void
   correct_velocity(const int step, const std::vector<Group>& group, const Local_Atom_Range& atoms);

@@ -185,6 +185,9 @@ void Integrate::initialize(double time_step, Atom& atom, Box& box, const std::ve
     }
   }
 
+  thermo_after_step_ = (is_heat_ensemble(type_) && type_ != EnsembleType::HEAT_TTM) ||
+                       type_ == EnsembleType::WALL_MIRROR || type_ == EnsembleType::WALL_HARMONIC ||
+                       type_ == EnsembleType::WALL_PISTON;
   Ensemble& ensemble = *ensemble_;
   ensemble.fixed_group = fixed_group_;
   ensemble.fixed_grouping_method = fixed_grouping_method_;

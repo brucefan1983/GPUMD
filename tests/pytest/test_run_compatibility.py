@@ -199,3 +199,38 @@ def test_dump_cg_requires_nonempty_beads(tmp_path, gpumd_command):
     result = _execute(tmp_path, gpumd_command, run, {'potential.txt': CU_INPUTS['potential.txt']})
     _assert_error(result, 'dump_cg requires consecutive bead labels starting from zero.')
     assert not (tmp_path / 'train.xyz').exists()
+
+
+def test_deposition_initializes_only_the_first_subrun(tmp_path, gpumd_command):
+    fixtures = REPO_ROOT / 'tests/regression/gpumd/fixtures'
+    inputs = {
+        'model.xyz': fixtures / 'systems/deposition_lj_no_velocity.xyz',
+        'potential.txt': fixtures / 'potentials/neighbor_alias_lj.txt',
+        'add_atoms.txt': fixtures / 'deposition/add_atoms_ar.txt',
+    }
+    run_input = (
+        'deposit 1 -1 0 file add_atoms.txt\n'
+        'potential potential.txt\n'
+        'velocity 300 seed 20260918\n'
+        'change_box 1\n'
+        'minimize sd 1e-6 1\n'
+        'velocity_ramp vx 0 0 x 0 12\n'
+        'time_step 1e-20\n'
+        'ensemble nve\n'
+        'run 1\n'
+    )
+    result = _execute(tmp_path, gpumd_command, run_input, inputs)
+    _assert_success(result)
+    assert result.stdout.count('Energy minimization started.') == 1
+    assert result.stdout.count('Change box:') == 1
+    assert result.stdout.count('Add a linear velocity ramp once.') == 1
+    assert result.stdout.count('Initialized velocities with input T') == 1
+    assert (tmp_path / 'run.in.original').read_text() == run_input
+    final = (tmp_path / 'run.in').read_text().splitlines()
+    assert [line.split()[0] for line in final if line.strip()] == [
+        'potential', 'time_step', 'ensemble', 'dump_xyz', 'run',
+    ]
+    for index in (0, 1):
+        lines = (tmp_path / f'deposited_{index}.xyz').read_text().splitlines()
+        assert int(lines[0]) == 2 + index
+        assert 'vel:R:3' in lines[1]

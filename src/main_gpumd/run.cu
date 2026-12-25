@@ -46,38 +46,26 @@ Major contributors:
 #include <cmath>
 #include <cstdlib>
 
-static __global__ void gpu_find_largest_v2(
-  int N, int number_of_rounds, double* g_vx, double* g_vy, double* g_vz, double* g_v2_max)
+static __global__ void find_max_speed_squared(int n, const double* velocity, double* result)
 {
-  int tid = threadIdx.x;
-  __shared__ double s_data[1024];
-  s_data[tid] = 0.0;
-  for (int round = 0; round < number_of_rounds; ++round) {
-    int n = round * 1024 + tid;
-    if (n < N) {
-      double vx = g_vx[n];
-      double vy = g_vy[n];
-      double vz = g_vz[n];
-      double v2 = vx * vx + vy * vy + vz * vz;
-      if (s_data[tid] < v2) {
-        s_data[tid] = v2;
-      }
-    }
+  const int tid = threadIdx.x;
+  __shared__ double maximum[1024];
+  double value = 0.0;
+  for (int i = tid; i < n; i += blockDim.x) {
+    const double vx = velocity[i];
+    const double vy = velocity[i + n];
+    const double vz = velocity[i + 2 * n];
+    value = fmax(value, vx * vx + vy * vy + vz * vz);
   }
+  maximum[tid] = value;
   __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      if (s_data[tid] < s_data[tid + offset]) {
-        s_data[tid] = s_data[tid + offset];
-      }
-    }
+  for (int offset = blockDim.x / 2; offset; offset /= 2) {
+    if (tid < offset)
+      maximum[tid] = fmax(maximum[tid], maximum[tid + offset]);
     __syncthreads();
   }
-
-  if (tid == 0) {
-    g_v2_max[0] = s_data[0];
-  }
+  if (tid == 0)
+    *result = maximum[0];
 }
 
 static double calculate_time_step(
@@ -87,33 +75,44 @@ static double calculate_time_step(
   GPU_Vector<double>* max_v2)
 {
   for (auto local_atoms : atoms) {
-    const int n = local_atoms.atom.number_of_atoms;
-    if (!n)
+    const auto& atom = local_atoms.atom;
+    if (!atom.number_of_atoms)
       continue;
-    auto* v = local_atoms.atom.velocity_per_atom.data();
-    gpu_find_largest_v2<<<1, 1024, 0, local_atoms.stream>>>(
-      n, (n - 1) / 1024 + 1, v, v + n, v + 2 * n, max_v2[local_atoms.index].data());
+    find_max_speed_squared<<<1, 1024, 0, local_atoms.stream>>>(
+      atom.number_of_atoms, atom.velocity_per_atom.data(), max_v2[local_atoms.index].data());
     GPU_CHECK_KERNEL
   }
   double single;
-  const double* values = atoms.read_partials(max_v2, &single, 1);
+  const auto* values = atoms.read_partials(max_v2, &single, 1);
   const double maximum = *std::max_element(values, values + atoms.size());
   return maximum > 0.0 ? std::min(initial_step, max_distance / sqrt(maximum)) : initial_step;
 }
 
-static bool parse_initial_replicate(const RunInput& run_input, int replicate_size[3])
+static void
+parse_velocity(const std::vector<std::string>& tokens, double& initial_temperature, int& seed)
 {
-  for (const auto& line : run_input.lines()) {
-    if (line.tokens.empty()) {
-      continue;
-    }
-    if (line.tokens[0] != "replicate") {
-      return false;
-    }
-    parse_replicate(line.tokens, replicate_size);
-    return true;
+  const int num_param = tokens.size();
+  if (num_param > 32)
+    PRINT_INPUT_ERROR("The number of parameters should be less than 32.\n");
+  if (!(num_param == 2 || num_param == 4)) {
+    PRINT_INPUT_ERROR("velocity should have 1 or 3 parameters.\n");
   }
-  return false;
+
+  if (!is_valid_real(tokens[1], &initial_temperature)) {
+    PRINT_INPUT_ERROR("initial temperature should be a real number.\n");
+  }
+  if (initial_temperature <= 0.0) {
+    PRINT_INPUT_ERROR("initial temperature should be a positive number.\n");
+  }
+
+  if (num_param == 4) {
+    if (tokens[2] != "seed") {
+      PRINT_INPUT_ERROR("The second parameter for velocity should be 'seed'.\n");
+    }
+    if (!is_valid_int(tokens[3], &seed) || seed <= 0) {
+      PRINT_INPUT_ERROR("seed should be a positive integer.\n");
+    }
+  }
 }
 
 Run::Run(const RunInput& run_input, int partitions)
@@ -123,9 +122,16 @@ Run::Run(const RunInput& run_input, int partitions)
   fflush(stdout);
   print_line_2();
 
-  has_replicate_ = parse_initial_replicate(run_input, replicate_size_);
+  const auto& lines = run_input.lines();
+  size_t first = 0;
+  while (first < lines.size() && lines[first].tokens.empty())
+    ++first;
+  has_replicate_ = first < lines.size() && lines[first].tokens[0] == "replicate";
+  if (has_replicate_)
+    parse_replicate(lines[first++].tokens, replicate_size_);
 
-  initialize_position(run_input, has_velocity_in_xyz_, box_, group_, atom_);
+  int has_velocity_in_xyz = 0;
+  initialize_position(run_input, has_velocity_in_xyz, box_, group_, atom_);
   first_potential_filename_ = get_first_potential_filename(run_input);
 
   if (has_replicate_) {
@@ -136,12 +142,18 @@ Run::Run(const RunInput& run_input, int partitions)
     PRINT_INPUT_ERROR("Number of atoms should >= 2.");
   }
 
-  velocity_.initialize_cpu(has_velocity_in_xyz_, 300, atom_, false, 123);
+  const auto* velocity = run_input.find_first("velocity");
+  double temperature = 300.0;
+  int seed = 0;
+  if (velocity)
+    parse_velocity(velocity->tokens, temperature, seed);
 
-  if (has_velocity_in_xyz_) {
+  if (has_velocity_in_xyz) {
     printf("Initialized velocities with data in model.xyz.\n");
   } else {
-    printf("Initialized velocities with default T = 300 K.\n");
+    velocity_.initialize_cpu(temperature, atom_, seed > 0, seed);
+    printf(
+      "Initialized velocities with %s T = %g K.\n", velocity ? "input" : "default", temperature);
   }
 
   multigpu_.configure(
@@ -152,28 +164,26 @@ Run::Run(const RunInput& run_input, int partitions)
   fflush(stdout);
   print_line_2();
 
-  execute_run_in(run_input);
+  execute_run_in(run_input, first);
 }
 
-void Run::execute_run_in(const RunInput& run_input)
+void Run::execute_run_in(const RunInput& run_input, size_t first)
 {
   print_line_1();
   printf("Started executing the commands in run.in.\n");
   fflush(stdout);
   print_line_2();
 
-  bool first_effective_command = true;
-  for (const auto& line : run_input.lines()) {
-    if (!line.tokens.empty()) {
-      std::vector<std::string> tokens = line.tokens;
-      if (tokens.size() >= 2 && tokens[0] == "potential") {
-        tokens[1] = get_compact_nep_filename(tokens[1]);
-      }
-      if (has_replicate_ && first_effective_command && tokens[0] == "replicate") {
-        first_effective_command = false;
-        continue;
-      }
-      first_effective_command = false;
+  const auto& lines = run_input.lines();
+  for (size_t i = first; i < lines.size(); ++i) {
+    const auto& tokens = lines[i].tokens;
+    if (tokens.empty() || tokens[0] == "velocity")
+      continue;
+    if (tokens[0] == "potential" && tokens.size() >= 2) {
+      auto potential = tokens;
+      potential[1] = get_compact_nep_filename(tokens[1]);
+      parse_one_keyword(potential, run_input);
+    } else {
       parse_one_keyword(tokens, run_input);
     }
   }
@@ -222,13 +232,10 @@ void Run::perform_a_run(const int number_of_steps)
     (type == EnsembleType::NVT_QTB || type == EnsembleType::TI_AS || type == EnsembleType::TI_RS)) {
     PRINT_INPUT_ERROR("Adaptive time stepping is not supported by NVT-QTB, TI_AS, or TI_RS.");
   }
-  force_.initialize_partitions(
-    box_, std::max(integrate_.neighbor_cutoff(), measure_.neighbor_cutoff()));
+  force_.initialize_partitions(box_, integrate_.neighbor_cutoff());
   MultiGPU* multi = multigpu_.active();
   const auto atoms = make_atom_range(multi, atom_);
   integrate_.bind(multigpu_);
-  std::vector<double>().swap(initial_position_);
-  std::vector<double>().swap(initial_velocity_);
   integrate_.initialize(time_step_, atom_, box_, group_);
   measure_.pre_run(
     number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);
@@ -240,6 +247,7 @@ void Run::perform_a_run(const int number_of_steps)
 
   const bool updates = measure_.has_updates();
   const bool stream_verlet = multi && type == EnsembleType::NVE && !atom_.has_spin && !updates;
+  const int progress_interval = std::max(1, number_of_steps / 10);
   const double initial_time_step = time_step_;
   if (adaptive_time_step && max_v2_.empty()) {
     max_v2_.resize(atoms.size());
@@ -253,6 +261,7 @@ void Run::perform_a_run(const int number_of_steps)
 
     const auto sample = measure_.plan(step);
     velocity_.correct_velocity(step, group_, atoms);
+
     if (adaptive_time_step)
       time_step_ =
         calculate_time_step(atoms, max_distance_per_step_, initial_time_step, max_v2_.data());
@@ -273,7 +282,7 @@ void Run::perform_a_run(const int number_of_steps)
     else
       compute_force();
 
-    if (!multi || atom_.has_spin || measure_.needs_unwrapped_after_force())
+    if (!multi || atom_.has_spin)
       atoms.update_unwrapped_position(box_);
     if (updates)
       measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
@@ -300,8 +309,7 @@ void Run::perform_a_run(const int number_of_steps)
       measure_.end_of_step(
         number_of_steps, step, global_time_, integrate_, group_, atom_, box_, thermo_, force_);
 
-    int base = (10 <= number_of_steps) ? (number_of_steps / 10) : 1;
-    if (0 == (step + 1) % base) {
+    if ((step + 1) % progress_interval == 0) {
       printf("    %d steps completed.\n", step + 1);
       fflush(stdout);
     }
@@ -348,10 +356,6 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
   } else if (tokens[0] == "minimize") {
     force_.check_potential_mode();
     force_.initialize_partitions(box_);
-    if (atom_.has_spin && !initial_position_.empty()) {
-      atom_.cpu_position_per_atom.swap(initial_position_);
-      initial_position_.clear();
-    }
     Minimize minimize;
     minimize.parse_minimize(
       tokens,
@@ -386,8 +390,6 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
     cohesive.compute(box_, atom_, group_, force_);
   } else if (tokens[0] == "change_box") {
     parse_change_box(tokens);
-  } else if (tokens[0] == "velocity") {
-    parse_velocity(tokens);
   } else if (tokens[0] == "velocity_ramp") {
     parse_velocity_ramp(tokens);
   } else if (tokens[0] == "ensemble") {
@@ -416,48 +418,6 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
   } else if (!measure_.parse_action(
                tokens, integrate_, group_, atom_, box_, first_potential_filename_, run_input)) {
     PRINT_KEYWORD_ERROR(tokens[0].c_str());
-  }
-}
-
-void Run::parse_velocity(const std::vector<std::string>& tokens)
-{
-  const int num_param = tokens.size();
-  double initial_temperature;
-  int seed = 0;
-  bool use_seed = false;
-  if (!(num_param == 2 || num_param == 4)) {
-    PRINT_INPUT_ERROR("velocity should have 1 or 3 parameters.\n");
-  }
-
-  if (!is_valid_real(tokens[1], &initial_temperature)) {
-    PRINT_INPUT_ERROR("initial temperature should be a real number.\n");
-  }
-  if (initial_temperature <= 0.0) {
-    PRINT_INPUT_ERROR("initial temperature should be a positive number.\n");
-  }
-
-  if (num_param == 4) {
-    if (tokens[2] != "seed") {
-      PRINT_INPUT_ERROR("The second parameter for velocity should be 'seed'.\n");
-    }
-    use_seed = true;
-    if (!is_valid_int(tokens[3], &seed) || seed <= 0) {
-      PRINT_INPUT_ERROR("seed should be a positive integer.\n");
-    }
-  }
-
-  if (!initial_position_.empty())
-    initial_position_.swap(atom_.cpu_position_per_atom);
-  if (!initial_velocity_.empty())
-    atom_.cpu_velocity_per_atom = initial_velocity_;
-  velocity_.initialize_cpu(has_velocity_in_xyz_, initial_temperature, atom_, use_seed, seed);
-  if (!initial_position_.empty())
-    initial_position_.swap(atom_.cpu_position_per_atom);
-  if (!multigpu_.distributed() || multigpu_.initialized())
-    make_atom_range(multigpu_.active(), atom_)
-      .scatter(&Atom::velocity_per_atom, atom_.cpu_velocity_per_atom);
-  if (!has_velocity_in_xyz_) {
-    printf("Initialized velocities with input T = %g K.\n", initial_temperature);
   }
 }
 
@@ -516,10 +476,6 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
     printf("    for the whole system.\n");
   }
 
-  if (
-    multigpu_.distributed() && !multigpu_.initialized() && has_velocity_in_xyz_ &&
-    initial_velocity_.empty())
-    initial_velocity_ = atom_.cpu_velocity_per_atom;
   vlo *= TIME_UNIT_CONVERSION;
   vhi *= TIME_UNIT_CONVERSION;
   velocity_.apply_ramp(
@@ -732,8 +688,6 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
 
   if (multigpu_.distributed() && !multigpu_.initialized()) {
     auto& x = atom_.cpu_position_per_atom;
-    if (!has_velocity_in_xyz_ && initial_position_.empty())
-      initial_position_ = x;
     const int n = atom_.number_of_atoms;
     for (int i = 0; i < n; ++i) {
       double old[3] = {x[i], x[i + n], x[i + 2 * n]};
