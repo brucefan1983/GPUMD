@@ -98,7 +98,7 @@ static std::unique_ptr<Potential> create_non_nep_potential(
         PRINT_INPUT_ERROR(
           "The molecular potential requires a force-field file and a topology file.");
       return std::make_unique<Molecular>(
-        read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), atom), atom, devices != nullptr);
+        read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), atom), atom);
     case Model::Reaxff:
       if (tokens.size() != 2)
         PRINT_INPUT_ERROR("ReaxFF requires exactly one potential file.\n");
@@ -213,7 +213,11 @@ void Force::parse_potential(
     if (!potentials_.empty())
       PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
     spin_runtime_.reset(new Spin_Runtime(run_input));
-    potential = spin_runtime_->create_potential(tokens[1], atom.number_of_atoms, multigpu_);
+    const auto file = Spin_Runtime::read_model(tokens[1]);
+    if (multigpu_)
+      potential = create_spin_partitions(file);
+    else
+      potential = spin_runtime_->create_potential(file, atom.number_of_atoms);
   } else {
     if (multigpu_ && !model.supports_partitions())
       PRINT_INPUT_ERROR(("MultiGPU does not support potential " + model.name + ".").c_str());
@@ -248,8 +252,10 @@ void Force::parse_potential(
     } else if (
       model.type == Potential_Model::Molecular && molecular_input_ && tokens.size() == 3 &&
       !run_input.contains("dftd3")) {
-      potential =
-        std::make_unique<Molecular>(std::move(*molecular_input_), atom, multigpu_ != nullptr);
+      if (multigpu_)
+        potential = create_molecular_partitions(std::move(*molecular_input_), atom);
+      else
+        potential = std::make_unique<Molecular>(std::move(*molecular_input_), atom);
       molecular_input_.reset();
     } else {
       potential = create_single_potential(model, tokens, box, atom, run_input, multigpu_);
@@ -278,6 +284,10 @@ void Force::parse_potential(
   }
   if (spin_runtime_) {
     spin_runtime_->initialize(atom);
+    if (!multigpu_) {
+      atom.spin_per_atom.copy_from_host(atom.cpu_spin_per_atom.data());
+      atom.spin_velocity_per_atom.copy_from_host(atom.cpu_spin_velocity_per_atom.data());
+    }
   }
   has_non_nep_ = has_non_nep_ || !model.is_nep;
   if (potentials_.size() > 1 && has_non_nep_) {

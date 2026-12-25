@@ -21,6 +21,7 @@
 
 class Atom;
 class MultiGPU;
+struct MolecularInput;
 class RunInput;
 
 struct Potential_Model {
@@ -78,6 +79,8 @@ std::unique_ptr<Potential> create_single_potential(
   Atom& atom,
   const RunInput& run_input,
   MultiGPU* devices = nullptr);
+
+std::unique_ptr<Potential> create_molecular_partitions(MolecularInput input, Atom& atom);
 
 std::unique_ptr<Potential>
 create_charge_partitions(const Potential_Model& model, const char* filename, const RunInput& input);

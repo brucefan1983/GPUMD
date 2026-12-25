@@ -124,7 +124,7 @@ protected:
   int local_count() const { return multigpu_ ? multigpu_->number_of_partitions() : 1; }
   bool distributed() const { return multigpu_ != nullptr; }
   void accumulate_locals(std::vector<GPU_Vector<double>>& partial, double* total, int width);
-  void share_force_sum(std::vector<GPU_Vector<double>>& partial);
+  void share_sum(std::vector<GPU_Vector<double>>& partial, size_t width, bool broadcast = true);
   const GPU_Vector<float>& model_bec(Atom& atom, Force& force) const;
   const GPU_Vector<float>& model_charge(Atom& atom, Force& force) const;
   Measure_Sample* sample_ = nullptr;

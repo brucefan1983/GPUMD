@@ -64,7 +64,6 @@ private:
   FILE *temp_file_, *pxx_file_, *pyy_file_, *pzz_file_, *density_file_, *com_vx_file_;
   std::vector<GPU_Vector<double>> momentum_, properties_;
   std::vector<double> profile_;
-  void reduce_profile(std::vector<GPU_Vector<double>>& profile, bool broadcast);
   void sample_momentum(const Atom& atom, GPU_Vector<double>& momentum, gpuStream_t stream);
   void sample_properties(
     const Atom& atom,

@@ -22,11 +22,9 @@ Major contributors:
 
 #include "force/single_potential.cuh"
 #include "integrate/spin/spin_ensemble.cuh"
-#include "multigpu/multigpu.cuh"
 #include "nep_spin.cuh"
 #include "runtime.cuh"
 #include "utilities/error.cuh"
-#include "utilities/nep_io/nep_spin_model_file.cuh"
 #include "utilities/run_input.cuh"
 #include <climits>
 #include <cmath>
@@ -96,33 +94,24 @@ void Spin_Runtime::initialize(Atom& atom) const
         PRINT_INPUT_ERROR("Active spin components must be finite.");
     }
   }
-  if (domains_.empty()) {
-    atom.spin_per_atom.copy_from_host(atom.cpu_spin_per_atom.data());
-    atom.spin_velocity_per_atom.copy_from_host(atom.cpu_spin_velocity_per_atom.data());
-  }
 }
 
-std::unique_ptr<Potential>
-Spin_Runtime::create_potential(const std::string& filename, int atoms, MultiGPU* devices)
+NEP_Spin_Model_File Spin_Runtime::read_model(const std::string& filename)
 {
   std::ifstream input(filename);
   NEP_Spin_Model_File file;
   std::string error;
   if (!file.read(input, error))
     PRINT_INPUT_ERROR(error.c_str());
-  if (devices && file.enable_zbl && file.zbl_rc_outer > file.rc_angular)
-    PRINT_INPUT_ERROR(
-      "Multi-GPU NEP-spin requires the ZBL outer cutoff to fit the angular cutoff.");
-  auto potential = std::make_unique<NEP_Spin>(file, devices ? 0 : atoms, true);
-  if (devices) {
-    domains_.resize(devices->number_of_partitions());
-    for (int p = 1; p < devices->number_of_partitions(); ++p) {
-      gpu_detail::Device_Guard guard(devices->device_id(p));
-      domains_[p] = std::make_unique<NEP_Spin>(file, 0, false);
-    }
-  } else {
+  return file;
+}
+
+std::unique_ptr<Potential>
+Spin_Runtime::create_potential(const NEP_Spin_Model_File& file, int atoms)
+{
+  auto potential = std::make_unique<NEP_Spin>(file, atoms, true);
+  if (atoms)
     neighbors_.initialize_auto(potential->rc, atoms);
-  }
   types_ = potential->spin_types();
   return potential;
 }
@@ -180,35 +169,4 @@ void Spin_Potential::save_force_snapshot(Atom& atom, int p, gpuStream_t stream)
   }
   if (static_cast<size_t>(p) + 1 == snapshots_->size())
     snapshots_ = nullptr;
-}
-
-void Spin_Runtime::compute_partitions(Potential& potential, MultiGPU& devices, Box& box)
-{
-  auto& primary = static_cast<NEP_Spin&>(potential);
-  for (int p = 0; p < devices.number_of_partitions(); ++p) {
-    auto& part = devices.partition(p);
-    gpu_detail::Device_Guard guard(part.device_id);
-    auto& atom = part.atom;
-    if (atom.number_of_atoms) {
-      auto& model = p ? static_cast<NEP_Spin&>(*domains_[p]) : primary;
-      const auto domain = part.force_domain(box);
-      const size_t local = part.local_type.size();
-      const size_t owned = atom.number_of_atoms;
-      if (local > INT_MAX / 3 || owned > INT_MAX / 9)
-        PRINT_INPUT_ERROR("Too many local and ghost atoms.");
-      if (
-        part.num_local != static_cast<int>(local) || domain.num_owned > domain.num_centers ||
-        domain.num_centers > domain.num_local || part.local_position.size() != 3 * local ||
-        part.local_spin.size() != 3 * local || atom.potential_per_atom.size() != owned ||
-        atom.force_per_atom.size() != 3 * owned || atom.virial_per_atom.size() != 9 * owned ||
-        atom.mforce_per_atom.size() != 3 * owned)
-        PRINT_INPUT_ERROR("NEP_Spin input sizes do not match the initialized atom count.");
-      model.compute_large_box(
-        domain,
-        candidate_list(part.neighbor_manager, domain.num_centers),
-        part.local_spin.data(),
-        atom.mforce_per_atom.data());
-    }
-    primary.save_force_snapshot(atom, p, part.stream.get());
-  }
 }

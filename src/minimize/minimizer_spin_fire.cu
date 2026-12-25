@@ -411,7 +411,6 @@ struct Minimizer_Spin_FIRE::Workspace {
   Box& box;
   Atom& atom;
   std::vector<Group>& group;
-  MultiGPU* multi;
   const int count;
   const double cell_scale;
   Box saved_box;
@@ -429,7 +428,7 @@ struct Minimizer_Spin_FIRE::Workspace {
                                                   *saved_position = nullptr;
 
     Local(Workspace& w, int p)
-      : Local_Atoms(w.multi, p, w.atom),
+      : Local_Atoms(w.fire.multi_, p, w.atom),
         buffer(w.buffers[p]),
         n(atom.number_of_atoms),
         blocks((n + BLOCK - 1) / BLOCK)
@@ -459,29 +458,22 @@ struct Minimizer_Spin_FIRE::Workspace {
       box(box),
       atom(atom),
       group(group),
-      multi(fire.multi_),
-      count(multi ? multi->number_of_partitions() : 1),
+      count(fire.get_local_atoms(atom).size()),
       cell_scale(std::cbrt(box.get_volume())),
       saved_box(box),
       buffers(count)
   {
     if (fire.box_change_ && (!(cell_scale > 0) || !std::isfinite(cell_scale)))
       PRINT_INPUT_ERROR("Spin FIRE requires a finite, nonsingular cell.");
-    if (multi)
-      multi->synchronize();
+    const auto atoms = fire.get_local_atoms(atom);
     if (fire.relax_atoms_) {
-      atom.enable_unwrapped_position();
-      if (multi) {
-        multi->prepare_images();
-        multi->update_unwrapped_position(box);
-      } else {
-        atom.update_unwrapped_position(box);
-      }
-    } else if (multi || atom.position_image.size()) {
-      images.initialize(make_atom_range(multi, atom), 3);
+      atoms.enable_unwrapped_position();
+      atoms.update_unwrapped_position(box);
+    } else if (count > 1 || atom.position_image.size()) {
+      images.initialize(atoms, 3);
     }
     fire.initialize_reduction(NUM_STATS + (fire.relax_atoms_ ? 15 : 0));
-    state.initialize(make_atom_range(multi, atom), fire.relax_atoms_ ? 16 : 10);
+    state.initialize(atoms, fire.relax_atoms_ ? 16 : 10);
     for (int p = 0; p < count; ++p) {
       Local local_atoms(*this, p);
       auto& atom_data = local_atoms.atom;
@@ -540,7 +532,7 @@ struct Minimizer_Spin_FIRE::Workspace {
         local_atoms.copy(local_atoms.atom.position_per_atom.data(), local_atoms.position);
       local_atoms.atom.position_image.fill_async(0, local_atoms.stream);
     }
-    if (trial && multi && fire.relax_atoms_) {
+    if (trial && fire.multi_ && fire.relax_atoms_) {
       double invalid;
       fire.combine(atom, 1, &invalid, nullptr);
       if (invalid)
@@ -760,7 +752,7 @@ struct Minimizer_Spin_FIRE::Workspace {
           for (int k = 0; k < 3; ++k)
             box.cpu_h[3 * i + j] += strain.h[3 * i + k] * saved_box.cpu_h[3 * k + j];
         }
-      if (multi && !multi->check_box(box, true))
+      if (fire.multi_ && !fire.multi_->check_box(box, true))
         return false;
       box.get_inverse();
     }
@@ -771,7 +763,7 @@ struct Minimizer_Spin_FIRE::Workspace {
       if (!n)
         continue;
       if (fire.relax_atoms_) {
-        double* invalid = multi ? fire.totals_[p].data() : nullptr;
+        double* invalid = fire.multi_ ? fire.totals_[p].data() : nullptr;
         if (invalid)
           CHECK(gpuMemsetAsync(invalid, 0, sizeof(double), local_atoms.stream));
         move_atoms<<<local_atoms.blocks, BLOCK, 0, local_atoms.stream>>>(
@@ -786,7 +778,7 @@ struct Minimizer_Spin_FIRE::Workspace {
           local_atoms.lattice_velocity,
           local_atoms.position);
         GPU_CHECK_KERNEL
-        if (multi)
+        if (fire.multi_)
           fire.collect(p, 1, local_atoms.stream);
       }
       move_spins<<<local_atoms.blocks, BLOCK, 0, local_atoms.stream>>>(
@@ -820,20 +812,12 @@ struct Minimizer_Spin_FIRE::Workspace {
             images.data(p), local_atoms.stream);
       }
     }
-    if (multi) {
-      if (fire.relax_atoms_) {
-        multi->update_unwrapped_position(box);
-        multi->gather(&Atom::position_per_atom, atom.cpu_position_per_atom);
-      }
-      multi->gather(&Atom::spin_per_atom, atom.cpu_spin_per_atom);
-    } else {
-      if (fire.relax_atoms_) {
-        atom.update_unwrapped_position(box);
-        atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
-      }
-      atom.cpu_spin_per_atom.resize(atom.spin_per_atom.size());
-      atom.spin_per_atom.copy_to_host(atom.cpu_spin_per_atom.data());
+    const auto atoms = fire.get_local_atoms(atom);
+    if (fire.relax_atoms_) {
+      atoms.update_unwrapped_position(box);
+      atoms.gather(&Atom::position_per_atom, atom.cpu_position_per_atom);
     }
+    atoms.gather(&Atom::spin_per_atom, atom.cpu_spin_per_atom);
   }
 };
 
@@ -841,7 +825,6 @@ void Minimizer_Spin_FIRE::compute(
   Force& force, Box& box, Atom& atom, GPU_Vector<double>&, std::vector<Group>& group)
 {
   CHECK(gpuSetDevice(0));
-  multi_ = force.multigpu();
   Workspace work(*this, force, box, atom, group);
   double dt = dt_0_, alpha = alpha_start_;
   const double dt_max = relax_atoms_ ? dt_max_joint_ : dt_max_spin_;

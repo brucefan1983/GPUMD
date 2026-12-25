@@ -195,12 +195,9 @@ Spin_TSPIN::Spin_TSPIN(
     CHECK(gpuStreamSynchronize(nullptr));
   }
   initialize_spin_velocity(initial_temperature, seed, atom, factors);
-  if (auto* multi = atoms.partitions()) {
-    multi->scatter(&Atom::spin_velocity_per_atom, atom.cpu_spin_velocity_per_atom);
-    for (auto local_atoms : atoms_)
-      local_atoms.atom.spin_velocity_initialized = true;
-  } else
-    atom.spin_velocity_per_atom.copy_from_host(atom.cpu_spin_velocity_per_atom.data());
+  atoms_.scatter(&Atom::spin_velocity_per_atom, atom.cpu_spin_velocity_per_atom);
+  for (auto local_atoms : atoms_)
+    local_atoms.atom.spin_velocity_initialized = true;
   if (!use_nhc_)
     return;
   initialize_nhc(
@@ -218,10 +215,7 @@ void Spin_TSPIN::initialize_spin_velocity(
 {
   if (atom.spin_velocity_initialized) {
     // The device holds the current state; output may leave the host cache stale.
-    if (auto* multi = atoms_.partitions())
-      multi->gather(&Atom::spin_velocity_per_atom, atom.cpu_spin_velocity_per_atom);
-    else
-      atom.spin_velocity_per_atom.copy_to_host(atom.cpu_spin_velocity_per_atom.data());
+    atoms_.gather(&Atom::spin_velocity_per_atom, atom.cpu_spin_velocity_per_atom);
     const int number_of_atoms = atom.number_of_atoms;
     for (int component = 0; component < 3; ++component) {
       for (int atom_index = 0; atom_index < number_of_atoms; ++atom_index) {

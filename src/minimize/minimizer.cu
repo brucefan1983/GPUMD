@@ -58,6 +58,18 @@ static __global__ void reduce_properties(
     totals[column] = sums[0];
 }
 
+void Minimizer::run(Force& force, Box& box, Atom& atom, std::vector<Group>& group)
+{
+  multi_ = force.multigpu();
+  if (multi_)
+    multi_->synchronize();
+  compute(force, box, atom, atom.position_per_atom, group);
+  if (multi_) {
+    multi_->check_box(box);
+    multi_->synchronize();
+  }
+}
+
 void Minimizer::initialize_reduction(int width, bool pinned)
 {
   const int count = multi_ ? multi_->number_of_partitions() : 1;
@@ -85,7 +97,7 @@ void Minimizer::combine(
       totals_[0].copy_to_host(result, width);
     return;
   }
-  for (auto local_atoms : make_atom_range(multi_, atom, stream)) {
+  for (auto local_atoms : get_local_atoms(atom, stream)) {
     if (!local_atoms.atom.number_of_atoms)
       continue;
     CHECK(gpuStreamSynchronize(local_atoms.stream));
@@ -100,7 +112,7 @@ void Minimizer::combine(
 Minimizer::Properties Minimizer::measure(Atom& atom, bool cell, gpuStream_t stream)
 {
   const int width = cell ? width_max : 2;
-  for (auto local_atoms : make_atom_range(multi_, atom, stream)) {
+  for (auto local_atoms : get_local_atoms(atom, stream)) {
     const auto& atom_data = local_atoms.atom;
     if (!atom_data.number_of_atoms)
       continue;

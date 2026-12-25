@@ -24,62 +24,53 @@ Major contributors:
 #include "force/neighbor.cuh"
 #include "input.cuh"
 #include "model/atom.cuh"
-#include "model/local_atoms.cuh"
 #include "molecular.cuh"
-#include "multigpu/distributed_pppm.cuh"
-#include "multigpu/multigpu.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
-#include <utility>
 
-Molecular::Molecular(MolecularInput input, Atom& atom, bool distributed)
-  : work_(new Workspace[distributed ? MultiGPU::max_partitions : 1]),
-    num_atoms_(atom.number_of_atoms)
+float Molecular::prepare_charges(MolecularInput& input, Atom& atom)
 {
-  rc = input.cutoff_;
   bool charged = false;
-  for (int i = 0; i < num_atoms_; ++i) {
+  for (int i = 0; i < atom.number_of_atoms; ++i) {
     if (atom.cpu_charge[i] != 0.0f && atom.cpu_charge[i] != input.charges_[i]) {
       PRINT_INPUT_ERROR("The model.xyz charge conflicts with the molecular topology.");
     }
     if (input.charges_[i] != 0.0f)
       charged = true;
   }
-  if (charged) {
-    alpha_ = 3.5 / rc;
-    if (input.pppm_spacing_ > 0.0) {
-      if (distributed) {
-        distributed_pppm_ = std::make_unique<Distributed_PPPM>();
-      } else {
-        pppm_ = std::make_unique<PPPM>();
-        pppm_->initialize(alpha_, true, input.pppm_spacing_);
-      }
-    } else {
-      ewald_.initialize(alpha_);
-    }
-    atom.cpu_charge = input.charges_;
-    if (!distributed)
-      atom.charge.copy_from_host(atom.cpu_charge.data());
-  } else {
+  if (!charged) {
     input.charges_.clear();
+    return 0.0f;
   }
-  if (distributed) {
-    index_.resize(num_atoms_, -1);
-    mapped_.resize(
-      std::max({input.angles_.size(), input.dihedrals_.size(), input.impropers_.size()}), -1);
-    input_ = std::make_unique<MolecularInput>(std::move(input));
-  } else {
-    work_[0].cell_contents_.resize(input.types_.size());
-    work_[0].upload_parameters(input);
-    work_[0].upload_topology(input, num_atoms_);
-  }
+  atom.cpu_charge = input.charges_;
+  return 3.5 / input.cutoff_;
 }
 
-void Molecular::Workspace::upload_parameters(const MolecularInput& input)
+Molecular::Molecular(MolecularInput input, Atom& atom)
 {
+  rc = input.cutoff_;
+  const float alpha = prepare_charges(input, atom);
+  if (!input.charges_.empty()) {
+    if (input.pppm_spacing_ > 0.0) {
+      pppm_ = std::make_unique<PPPM>();
+      pppm_->initialize(alpha, true, input.pppm_spacing_);
+    } else {
+      ewald_.initialize(alpha);
+    }
+    atom.charge.copy_from_host(atom.cpu_charge.data());
+  }
+  workspace_.cell_contents_.resize(input.types_.size());
+  workspace_.upload_parameters(input, alpha);
+  workspace_.upload_topology(input, atom.number_of_atoms);
+}
+
+void Molecular::Workspace::upload_parameters(const MolecularInput& input, float alpha)
+{
+  cutoff_ = input.cutoff_;
+  alpha_ = alpha;
   num_types_ = input.num_types_;
   c6_.assign(input.c6_);
   c12_.assign(input.c12_);
@@ -135,163 +126,6 @@ void Molecular::Workspace::upload_topology(const MolecularInput& input, int owne
 }
 
 Molecular::~Molecular() = default;
-
-static int local_atom(const std::vector<int>& index, int id)
-{
-  if (index[id] < 0)
-    PRINT_INPUT_ERROR("A molecular topology atom is outside the partition ghost region.");
-  return index[id];
-}
-
-static void remap_term(const std::vector<int>& index, MolecularAngle& angle)
-{
-  angle.first_ = local_atom(index, angle.first_);
-  angle.center_ = local_atom(index, angle.center_);
-  angle.last_ = local_atom(index, angle.last_);
-}
-
-static void remap_term(const std::vector<int>& index, MolecularDihedral& term)
-{
-  for (int& id : term.atoms_)
-    id = local_atom(index, id);
-}
-
-template <int roles, typename T>
-static void local_terms(
-  int owned,
-  const std::vector<int>& ids,
-  const std::vector<int>& index,
-  std::vector<int>& mapped,
-  const std::vector<T>& terms,
-  const std::vector<int>& offsets,
-  const std::vector<int>& indices,
-  std::vector<T>& local,
-  std::vector<int>& local_offsets,
-  std::vector<int>& local_indices)
-{
-  if (terms.empty())
-    return;
-  local_offsets.push_back(0);
-  for (int i = 0; i < owned; ++i) {
-    int id = ids[i];
-    for (int j = offsets[id]; j < offsets[id + 1]; ++j) {
-      const int t = indices[j] / roles;
-      if (mapped[t] < 0) {
-        mapped[t] = static_cast<int>(local.size());
-        local.push_back(terms[t]);
-        remap_term(index, local.back());
-      }
-      local_indices.push_back(roles * mapped[t] + indices[j] % roles);
-    }
-    local_offsets.push_back(static_cast<int>(local_indices.size()));
-  }
-  for (int i = 0; i < owned; ++i)
-    for (int j = offsets[ids[i]]; j < offsets[ids[i] + 1]; ++j)
-      mapped[indices[j] / roles] = -1;
-}
-
-void Molecular::Workspace::update(Molecular& model, MultiGPU& devices, int p)
-{
-  const auto& input = *model.input_;
-  auto& index = model.index_;
-  auto& mapped = model.mapped_;
-  auto& part = devices.partition(p);
-  const int n = part.atom.number_of_atoms;
-  const size_t count = part.num_local;
-  if (part.cpu_global_id.size() != size_t(n) || count < size_t(n) || part.local_id.size() != count)
-    PRINT_INPUT_ERROR("Invalid partition topology indices.");
-  model.ghosts_.resize(count - n);
-  if (!model.ghosts_.empty())
-    part.local_id.copy_to_host(model.ghosts_.data(), model.ghosts_.size(), n);
-  if (
-    owned_ == n && ids_.size() == count &&
-    std::equal(part.cpu_global_id.begin(), part.cpu_global_id.end(), ids_.begin()) &&
-    std::equal(model.ghosts_.begin(), model.ghosts_.end(), ids_.begin() + n))
-    return;
-  owned_ = n;
-  ids_ = part.cpu_global_id;
-  ids_.insert(ids_.end(), model.ghosts_.begin(), model.ghosts_.end());
-
-  const int owned = owned_;
-  MolecularInput local;
-  local.types_.reserve(count);
-  if (!input.charges_.empty())
-    local.charges_.reserve(count);
-  for (size_t i = 0; i < ids_.size(); ++i) {
-    int id = ids_[i];
-    index[id] = static_cast<int>(i);
-    local.types_.push_back(input.types_[id]);
-    if (!input.charges_.empty())
-      local.charges_.push_back(input.charges_[id]);
-  }
-  if (!input.partners_.empty()) {
-    local.offsets_.push_back(0);
-    for (int i = 0; i < owned; ++i) {
-      int id = ids_[i];
-      for (int j = input.offsets_[id]; j < input.offsets_[id + 1]; ++j) {
-        int partner = input.partners_[j];
-        if (
-          index[partner] < 0 && input.lj_weights_[j] == 0.0f &&
-          (input.charges_.empty() || input.charges_[id] == 0.0f || input.charges_[partner] == 0.0f))
-          continue;
-        local.partners_.push_back(local_atom(index, partner));
-        local.lj_weights_.push_back(input.lj_weights_[j]);
-        local.coulomb_weights_.push_back(input.coulomb_weights_[j]);
-      }
-      local.offsets_.push_back(static_cast<int>(local.partners_.size()));
-    }
-  }
-  if (!input.bond_partners_.empty()) {
-    local.bond_offsets_.push_back(0);
-    for (int i = 0; i < owned; ++i) {
-      int id = ids_[i];
-      for (int j = input.bond_offsets_[id]; j < input.bond_offsets_[id + 1]; ++j) {
-        local.bond_partners_.push_back(local_atom(index, input.bond_partners_[j]));
-        local.bond_types_.push_back(input.bond_types_[j]);
-      }
-      local.bond_offsets_.push_back(static_cast<int>(local.bond_partners_.size()));
-    }
-  }
-  local_terms<1>(
-    owned,
-    ids_,
-    index,
-    mapped,
-    input.angles_,
-    input.angle_offsets_,
-    input.angle_indices_,
-    local.angles_,
-    local.angle_offsets_,
-    local.angle_indices_);
-  local_terms<4>(
-    owned,
-    ids_,
-    index,
-    mapped,
-    input.dihedrals_,
-    input.dihedral_offsets_,
-    input.dihedral_indices_,
-    local.dihedrals_,
-    local.dihedral_offsets_,
-    local.dihedral_indices_);
-  local_terms<4>(
-    owned,
-    ids_,
-    index,
-    mapped,
-    input.impropers_,
-    input.improper_offsets_,
-    input.improper_indices_,
-    local.impropers_,
-    local.improper_offsets_,
-    local.improper_indices_);
-  for (int id : ids_)
-    index[id] = -1;
-  if (!c6_.size())
-    upload_parameters(input);
-  upload_topology(local, owned);
-  CHECK(gpuStreamSynchronize(nullptr));
-}
 
 namespace
 {
@@ -1092,71 +926,30 @@ int get_cell_stencil(const Box& box, const double cutoff, const int num_atoms, i
 
 void Molecular::compute(const Force_Input& input)
 {
+  const size_t n = workspace_.types_.size();
   if (
-    input.number_of_atoms != num_atoms_ || input.type.size() != static_cast<size_t>(num_atoms_) ||
-    input.position.size() != 3 * input.type.size()) {
+    static_cast<size_t>(input.number_of_atoms) != n || input.type.size() != n ||
+    input.position.size() != 3 * n) {
     PRINT_INPUT_ERROR("The atom count must match the fixed molecular topology.");
   }
   const auto domain = input.domain();
-  auto& work = work_[0];
-  work.compute_pairs(domain, *this);
-  if (work.charges_.size()) {
+  Candidate_List candidates{};
+  if (input.request && input.request->coverage >= rc)
+    candidates = input.request->list;
+  workspace_.compute_pairs(domain, nullptr, candidates);
+  if (workspace_.charges_.size()) {
     if (pppm_)
-      pppm_->find_force(domain, work.charges_, work.charge_derivative_);
+      pppm_->find_force(domain, workspace_.charges_, workspace_.charge_derivative_);
     else
-      ewald_.find_force(domain, work.charges_, work.charge_derivative_);
+      ewald_.find_force(domain, workspace_.charges_, workspace_.charge_derivative_);
   }
-  work.compute_bonded(domain);
-}
-
-void Molecular::compute_partitions(const Force_Batch& batch)
-{
-  auto& devices = batch.devices;
-  auto& box = batch.box;
-  if (devices.number_of_atoms() != num_atoms_)
-    PRINT_INPUT_ERROR("The atom count must match the fixed molecular topology.");
-  if (batch.rebuilt)
-    devices.synchronize();
-  Reciprocal_Atoms atoms[MultiGPU::max_partitions] = {};
-  for (auto local : make_atom_range(&devices)) {
-    const int p = local.index;
-    auto& part = devices.partition(p);
-    auto& atom = part.atom;
-    const int n = atom.number_of_atoms;
-    if (!n)
-      continue;
-    auto& work = work_[p];
-    if (batch.rebuilt)
-      work.update(*this, devices, p);
-    const auto domain = batch.domain(p);
-    work.compute_pairs(domain, *this, part.local_id.data(), batch.candidates(p));
-    work.compute_bonded(domain);
-    if (!distributed_pppm_)
-      continue;
-    atoms[p] = {
-      n,
-      atom.charge.data(),
-      nullptr,
-      work.charge_derivative_.data(),
-      nullptr,
-      atom.potential_per_atom.data(),
-      atom.force_per_atom.data(),
-      atom.virial_per_atom.data()};
-  }
-  if (distributed_pppm_) {
-    devices.synchronize();
-    distributed_pppm_->compute(
-      devices, box, atoms, alpha_, true, input_->pppm_spacing_, true, false);
-  }
+  workspace_.compute_bonded(domain);
 }
 
 void Molecular::Workspace::compute_pairs(
-  const Force_Domain& domain,
-  const Molecular& model,
-  const int* ids,
-  const Candidate_List& candidates)
+  const Force_Domain& domain, const int* ids, const Candidate_List& candidates)
 {
-  const double rc = model.rc;
+  const double rc = cutoff_;
   const int N = domain.num_local;
   const Box& box = domain.box;
   int bins[3] = {};
@@ -1207,7 +1000,7 @@ void Molecular::Workspace::compute_pairs(
     lj_weights_.data(),
     charges_.data(),
     coulomb_weights_.data(),
-    model.alpha_,
+    alpha_,
     domain.position,
     domain.potential,
     domain.force,

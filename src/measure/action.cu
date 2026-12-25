@@ -42,15 +42,21 @@ const GPU_Vector<float>& Action::model_charge(Atom& atom, Force& force) const
   return multigpu_ ? atom.model_charge : force.get_potential(0).get_charge_reference();
 }
 
-void Action::share_force_sum(std::vector<GPU_Vector<double>>& partial)
+void Action::share_sum(std::vector<GPU_Vector<double>>& partial, size_t width, bool broadcast)
 {
   if (!multigpu_)
     return;
-  host_values_.resize(3);
-  multigpu_->reduce_sum(partial.data(), host_values_.data(), 3);
-  for (auto local_atoms : make_atom_range(multigpu_))
-    if (local_atoms.atom.number_of_atoms)
-      partial[local_atoms.index].copy_from_host_async(host_values_.data(), 3, local_atoms.stream);
+  host_values_.resize(width);
+  multigpu_->reduce_sum(partial.data(), host_values_.data(), width);
+  for (auto local_atoms : make_atom_range(multigpu_)) {
+    if (!local_atoms.atom.number_of_atoms && local_atoms.index != 0)
+      continue;
+    partial[local_atoms.index].copy_from_host_async(host_values_.data(), width, local_atoms.stream);
+    if (!broadcast || !local_atoms.atom.number_of_atoms)
+      CHECK(gpuStreamSynchronize(local_atoms.stream));
+    if (!broadcast)
+      break;
+  }
 }
 
 void Action::accumulate_locals(std::vector<GPU_Vector<double>>& partial, double* total, int width)

@@ -59,9 +59,9 @@ void Minimizer_SD::compute(
   GPU_Vector<double>& position_per_atom,
   std::vector<Group>& group)
 {
-  multi_ = force.multigpu();
   initialize_reduction(2);
-  const auto atoms = make_atom_range(multi_, atom);
+  const auto atoms = get_local_atoms(atom);
+  const bool partitioned = atoms.size() > 1;
   auto current = evaluate(force, box, atom, position_per_atom, group);
   Atom_State<double, true> saved_position, saved_force;
   Atom_State<int, true> images;
@@ -78,7 +78,7 @@ void Minimizer_SD::compute(
     if (!retry) {
       saved_position.initialize(atoms, 3);
       saved_force.initialize(atoms, 3);
-      if (multi_)
+      if (partitioned)
         images.initialize(atoms, 3);
     }
     for (auto local_atoms : atoms) {
@@ -87,11 +87,11 @@ void Minimizer_SD::compute(
       if (!n)
         continue;
       const int p = local_atoms.index;
-      auto& position = multi_ ? atom_data.position_per_atom : position_per_atom;
+      auto& position = partitioned ? atom_data.position_per_atom : position_per_atom;
       if (!retry) {
         position.copy_to_device_async(saved_position.data(p), local_atoms.stream);
         atom_data.force_per_atom.copy_to_device_async(saved_force.data(p), local_atoms.stream);
-        if (multi_)
+        if (partitioned)
           atom_data.position_image.copy_to_device_async(images.data(p), local_atoms.stream);
       }
       const int* labels =
@@ -111,7 +111,7 @@ void Minimizer_SD::compute(
     if (retry) {
       saved_position.update();
       saved_force.update();
-      if (multi_) {
+      if (partitioned) {
         images.update();
         for (auto local_atoms : atoms)
           if (local_atoms.atom.number_of_atoms)
@@ -150,10 +150,10 @@ void Minimizer_SD::compute(
     for (auto local_atoms : atoms) {
       if (!local_atoms.atom.number_of_atoms)
         continue;
-      auto& position = multi_ ? local_atoms.atom.position_per_atom : position_per_atom;
+      auto& position = partitioned ? local_atoms.atom.position_per_atom : position_per_atom;
       position.copy_from_device_async(saved_position.data(local_atoms.index), local_atoms.stream);
     }
-    auto& work_position = multi_ ? position_per_atom : saved_position.fields().front();
+    auto& work_position = partitioned ? position_per_atom : saved_position.fields().front();
     evaluate(force, box, atom, work_position, group);
   }
   printf("Energy minimization finished.\n");

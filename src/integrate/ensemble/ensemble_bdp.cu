@@ -87,15 +87,14 @@ double Ensemble_BDP::get_temperature1() const { return temperature1_; }
 
 double Ensemble_BDP::get_temperature2() const { return temperature2_; }
 
-void Ensemble_BDP::initialize_run(const double, Atom&, Box&, const std::vector<Group>& group)
+void Ensemble_BDP::initialize_run(const double, Atom& atom, Box&, const std::vector<Group>&)
 {
   initialize_rng();
   if (type == EnsembleType::HEAT_BDP) {
     // initialize the energies transferred from the system to the baths
     energy_transferred[0] = 0.0;
     energy_transferred[1] = 0.0;
-    initialize_group_kinetic_energy_workspace(group[0].number);
-    initialize_group_com_velocity_workspace(group[0].number);
+    initialize_baths(atom, {source, sink});
   }
 }
 
@@ -130,9 +129,9 @@ void Ensemble_BDP::integrate_heat_bdp_2(
   double sigma_2 = dN2 * kT2 * 0.5;
 
   velocity_verlet(false, time_step, group, atom);
-  const double* ek = group_kinetic_energies(group, atom);
-  const double ek1 = 0.5 * ek[source];
-  const double ek2 = 0.5 * ek[sink];
+  const double* ek = find_bath_kinetic_energies(group, atom);
+  const double ek1 = 0.5 * ek[0];
+  const double ek2 = 0.5 * ek[1];
 
   // get the re-scaling factors
   double factor_1 = resamplekin(ek1, sigma_1, dN1, temperature_coupling, rng_);
@@ -144,7 +143,7 @@ void Ensemble_BDP::integrate_heat_bdp_2(
   energy_transferred[0] += ek1 * (1.0 - factor_1 * factor_1);
   energy_transferred[1] += ek2 * (1.0 - factor_2 * factor_2);
 
-  scale_velocity_local(factor_1, factor_2, group, atom.velocity_per_atom);
+  scale_velocity_local(factor_1, factor_2, group, atom);
 }
 
 void Ensemble_BDP::compute1(

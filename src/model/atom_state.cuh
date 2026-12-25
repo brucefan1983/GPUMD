@@ -123,6 +123,15 @@ public:
     layout_ = std::move(next);
   }
 
+  void initialize_group(Local_Atom_Range atoms, const Group& group, int label, int method)
+  {
+    if (atoms.partitions())
+      initialize(*atoms.partitions(), label, method);
+    else
+      initialize(nullptr, group.cpu_size[label]);
+  }
+  int global_id(int p, int i) const { return layout_ ? layout_->ids[p][i] : i; }
+  Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(multi_, atom); }
   std::vector<GPU_Vector<T>>& fields() { return fields_; }
   GPU_Vector<T>& field(const Local_Atoms& local_atoms) { return fields_[local_atoms.index]; }
   T* data(int p) { return fields_[p].data(); }

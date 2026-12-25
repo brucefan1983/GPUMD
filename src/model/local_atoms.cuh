@@ -77,6 +77,41 @@ public:
     return multi_ ? multi_->number_of_atoms() : global_->number_of_atoms;
   }
   int size() const { return multi_ ? multi_->number_of_partitions() : 1; }
+  void gather(GPU_Vector<double> Atom::* field, std::vector<double>& values) const
+  {
+    if (multi_) {
+      multi_->gather(field, values);
+      return;
+    }
+    const auto& data = global().*field;
+    values.resize(data.size());
+    data.copy_to_host(values.data());
+  }
+  void scatter(GPU_Vector<double> Atom::* field, const std::vector<double>& values) const
+  {
+    if (multi_) {
+      multi_->scatter(field, values);
+      return;
+    }
+    auto& data = global().*field;
+    if (data.size() != values.size())
+      PRINT_INPUT_ERROR("Atom field size mismatch.");
+    data.copy_from_host(values.data());
+  }
+  void update_unwrapped_position(const Box& box) const
+  {
+    if (multi_) {
+      multi_->update_unwrapped_position(box);
+      return;
+    }
+    global().update_unwrapped_position(box);
+  }
+  void enable_unwrapped_position() const
+  {
+    global().enable_unwrapped_position();
+    if (multi_)
+      multi_->prepare_images();
+  }
   const double* read_partials(
     const GPU_Vector<double>* partial,
     double* single,
@@ -94,7 +129,10 @@ public:
     return single;
   }
   void reduce_sum(
-    GPU_Vector<double>* partial, double* totals, size_t width, bool include_empty = false) const
+    const GPU_Vector<double>* partial,
+    double* totals,
+    size_t width,
+    bool include_empty = false) const
   {
     if (multi_)
       multi_->reduce_sum(partial, totals, width, include_empty);

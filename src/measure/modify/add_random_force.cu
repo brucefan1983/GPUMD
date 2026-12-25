@@ -61,7 +61,7 @@ void Add_Random_Force::apply_random_force(Atom& atom)
     GPU_CHECK_KERNEL
     sum_components(n, 3, f, sums_[p].data(), 1, stream);
   }
-  share_force_sum(sums_);
+  share_sum(sums_, 3);
   for (auto view : get_local_atoms(atom)) {
     const int p = view.index;
     const int n = view.atom.number_of_atoms;

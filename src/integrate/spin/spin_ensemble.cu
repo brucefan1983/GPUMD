@@ -153,25 +153,9 @@ void Spin_Ensemble::initialize_run(
   const auto& spin_types = potential_->spin_types();
 
   if (lattice_) {
-    if (multigpu_)
-      lattice_->bind(*multigpu_);
-    lattice_->fixed_group = fixed_group;
-    lattice_->move_group = move_group;
-    lattice_->fixed_grouping_method = fixed_grouping_method;
-    lattice_->move_grouping_method = move_grouping_method;
-    if (move_group >= 0)
-      for (int i = 0; i < 3; ++i)
-        lattice_->move_velocity[i] = move_velocity[i];
-    lattice_->deform_x = deform_x;
-    lattice_->deform_y = deform_y;
-    lattice_->deform_z = deform_z;
-    lattice_->deform_xy = deform_xy;
-    lattice_->deform_xz = deform_xz;
-    lattice_->deform_yz = deform_yz;
-    lattice_->temperature = temperature;
-  }
-  if (lattice_)
+    initialize_lattice(*lattice_);
     lattice_->initialize_run(time_step, atom, box, group);
+  }
   spin_integrator_.reset();
   if (use_spin_tspin_) {
     spin_integrator_.reset(new Spin_TSPIN(
@@ -209,9 +193,7 @@ void Spin_Ensemble::initialize_run(
   if (!use_spin_tspin_)
     modifiers_.fields().resize(local_count());
   if (uses_lattice_midpoint()) {
-    atom.enable_unwrapped_position();
-    if (multigpu_)
-      multigpu_->prepare_images();
+    get_local_atoms(atom).enable_unwrapped_position();
   }
 }
 

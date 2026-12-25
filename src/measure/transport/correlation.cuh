@@ -59,6 +59,8 @@ private:
 
     void allocate(size_t n, int steps, int groups, bool heat);
     Correlation_Series series(size_t offset, size_t result, int n);
+    void load_mass(const Atom& atom, const int* ids);
+    void read(std::initializer_list<std::vector<double>*> components, size_t size);
     void store_k(const Atom& atom, int direction, int n, size_t offset, const int* ids);
     void correlate(
       bool position, int direction, int steps, int step, int n, size_t start, size_t result);

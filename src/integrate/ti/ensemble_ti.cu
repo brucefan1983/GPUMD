@@ -191,11 +191,11 @@ void Ensemble_TI_Base::update_springs()
 }
 
 void Ensemble_TI::find_thermo(
-  const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
+  const Box& box, const std::vector<Group>& group, Atom& atom, GPU_Vector<double>& thermo)
 {
   Ensemble::find_thermo(box.get_volume(), group, atom, thermo, thermo_cpu_.data(), 2);
   pe_ = thermo_cpu_[1];
-  espring_ = get_espring_sum();
+  espring_ = get_espring_sum(atom);
 }
 
 Ensemble_TI::~Ensemble_TI(void) { close_output_file(false); }
@@ -255,11 +255,10 @@ double sum_ti_energy(GPU_Vector<double>* energy)
   return sum;
 }
 
-double Ensemble_TI_Base::get_espring_sum()
+double Ensemble_TI_Base::get_espring_sum(Atom& atom)
 {
-  if (!multigpu_)
-    return sum_ti_energy(energy_.data());
-  for (auto local_atoms : make_atom_range(multigpu_)) {
+  const auto atoms = get_local_atoms(atom);
+  for (auto local_atoms : atoms) {
     const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
@@ -267,7 +266,7 @@ double Ensemble_TI_Base::get_espring_sum()
     GPU_CHECK_KERNEL
   }
   double sum;
-  multigpu_->reduce_sum(energy_.data(), &sum, 1);
+  atoms.reduce_sum(energy_.data(), &sum, 1);
   return sum;
 }
 

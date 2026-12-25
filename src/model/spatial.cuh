@@ -166,6 +166,22 @@ struct Structure_Data {
   }
   void collect(GPU_Vector<double>& buffer, std::vector<double>& counts) const;
 
+  void
+  collect_rows(const GPU_Vector<double>& buffer, std::vector<double>& values, size_t columns) const
+  {
+    if (buffer.size() != type.size() * columns)
+      PRINT_INPUT_ERROR("Unexpected structure output size.");
+    if (part) {
+      part->host.resize(buffer.size());
+      buffer.copy_to_host(part->host.data());
+      for (size_t i : part->owned)
+        std::copy_n(
+          part->host.data() + i * columns, columns, values.data() + size_t(part->id[i]) * columns);
+      return;
+    }
+    buffer.copy_to_host(values.data());
+  }
+
   void select(const std::vector<Group>& groups, int method, int group)
   {
     if (method < 0)

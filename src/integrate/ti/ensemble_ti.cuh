@@ -33,7 +33,7 @@ protected:
   void collect_spring_constants();
   void set_spring_constants(const Atom& atom, bool zero = false);
   void add_spring_force(const Box& box, Atom& atom);
-  double get_espring_sum();
+  double get_espring_sum(Atom& atom);
   void update_springs();
 
   double lambda_ = 0;
@@ -74,7 +74,7 @@ public:
     Force& force) override;
 
   void find_thermo(
-    const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo);
+    const Box& box, const std::vector<Group>& group, Atom& atom, GPU_Vector<double>& thermo);
   void init(Atom& atom, const GPU_Vector<double>& thermo);
 
 protected:

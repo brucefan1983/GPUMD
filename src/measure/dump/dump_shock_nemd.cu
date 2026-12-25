@@ -20,7 +20,6 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "dump_shock_nemd.cuh"
-#include "multigpu/multigpu.cuh"
 #include "utilities/gpu_macro.cuh"
 
 namespace
@@ -208,8 +207,8 @@ void Dump_Shock_NEMD::pre_run(
   const int count = local_count();
   momentum_.resize(count);
   properties_.resize(count);
-  for (int p = 0; p < count; ++p) {
-    gpu_detail::Device_Guard guard(multigpu_ ? multigpu_->device_id(p) : atom.mass.device_id());
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
     momentum_[p].resize(size_t(bins_) * 4);
     properties_[p].resize(size_t(bins_) * 5);
   }
@@ -221,22 +220,6 @@ void Dump_Shock_NEMD::pre_run(
   pzz_file_ = my_fopen("pzz_hist.txt", "w");
   density_file_ = my_fopen("density_hist.txt", "w");
   com_vx_file_ = my_fopen("vp_hist.txt", "w");
-}
-
-void Dump_Shock_NEMD::reduce_profile(std::vector<GPU_Vector<double>>& profile, bool broadcast)
-{
-  if (!multigpu_)
-    return;
-
-  multigpu_->reduce_sum(profile.data(), profile_.data(), profile[0].size());
-  const int count = broadcast ? multigpu_->number_of_partitions() : 1;
-  for (int p = 0; p < count; ++p) {
-    gpu_detail::Device_Guard guard(multigpu_->device_id(p));
-    if (!multigpu_->local_atom(p).number_of_atoms)
-      multigpu_->partition(p).stream.synchronize();
-    profile[p].copy_from_host(profile_.data());
-    CHECK(gpuStreamSynchronize(nullptr));
-  }
 }
 
 void Dump_Shock_NEMD::sample_momentum(
@@ -318,13 +301,12 @@ void Dump_Shock_NEMD::end_of_step(
   for (auto domain : get_local_atoms(atom)) {
     sample_momentum(domain.atom, momentum_[domain.index], domain.stream);
   }
-  reduce_profile(momentum_, true);
+  share_sum(momentum_, 4 * bins);
   for (auto domain : get_local_atoms(atom)) {
     sample_properties(
       domain.atom, momentum_[domain.index], properties_[domain.index], domain.stream);
   }
-  reduce_profile(properties_, false);
-  gpu_detail::Device_Guard guard(properties_[0].device_id());
+  share_sum(properties_, 5 * bins, false);
   double* data = properties_[0].data();
   gpu_calc2<<<(bins_ - 1) / 128 + 1, 128>>>(
     bins_,

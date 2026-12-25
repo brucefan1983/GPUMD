@@ -54,9 +54,7 @@ protected:
   std::vector<double> c1_;
   std::vector<double> c2_;
   std::vector<Langevin_State> local_states_;
-  bool has_nhc_ = false;
   bool has_lan_ = false;
-  std::vector<int> nhc_labels_;
   std::vector<double> nhc_factors_;
 
   // Flattened NHC arrays: [thermostat_index * NOSE_HOOVER_CHAIN_LENGTH + chain_index]

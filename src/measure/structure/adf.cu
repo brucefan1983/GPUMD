@@ -209,10 +209,10 @@ void ADF::pre_run(
   normalization_.resize(global_ ? 1 : num_triples_);
   adf_.assign(normalization_.size() * adf_bins_, 0);
   work_.resize(local_count());
-  if (!distributed()) {
-    initialize_buffers(work_[0]);
+  for (auto local_atoms : get_local_atoms(atom))
+    initialize_buffers(work_[local_atoms.index]);
+  if (!distributed())
     sample_->prepare_cells(num_atoms_);
-  }
   angle_.resize(adf_bins_);
   const double delta_theta = 180.0 / adf_bins_;
   for (int i = 0; i < adf_bins_; ++i) {
@@ -336,8 +336,8 @@ void ADF::end_of_step(
       continue;
     auto data = sample_->structure_data(atom, box, local_atoms.index, Structure_Data::Histogram);
     auto& work = work_[local_atoms.index];
-    if (data.part)
-      initialize_buffers(work);
+    if (distributed())
+      work.histogram.fill(0);
     accumulate(work, box, data.cells, data.position, data.type, data.count, data.centers);
     data.collect(work.histogram, adf_, partial_);
   }

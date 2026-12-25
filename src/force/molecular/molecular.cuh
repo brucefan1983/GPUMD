@@ -21,8 +21,6 @@
 #include <memory>
 
 class Atom;
-class Distributed_PPPM;
-class MultiGPU;
 class PPPM;
 struct MolecularInput;
 struct MolecularAngle;
@@ -33,30 +31,27 @@ struct MolecularImproperType;
 class Molecular : public Potential
 {
 public:
-  Molecular(MolecularInput input, Atom& atom, bool distributed = false);
+  Molecular(MolecularInput input, Atom& atom);
   ~Molecular() override;
-  void compute_partitions(const Force_Batch& batch) override;
   void compute(const Force_Input& input) override;
 
-private:
-  Ewald ewald_;
-  std::unique_ptr<PPPM> pppm_;
-  float alpha_ = 0.0f;
+  static float prepare_charges(MolecularInput& input, Atom& atom);
   struct Workspace {
-    void upload_parameters(const MolecularInput& input);
+    void upload_parameters(const MolecularInput& input, float alpha);
     void upload_topology(const MolecularInput& input, int owned);
-    void update(Molecular& model, MultiGPU& devices, int p);
-    void compute_pairs(
-      const Force_Domain& domain,
-      const Molecular& model,
-      const int* ids = nullptr,
-      const Candidate_List& candidates = {});
+    void
+    compute_pairs(const Force_Domain& domain, const int* ids, const Candidate_List& candidates);
     void compute_bonded(const Force_Domain& domain);
-    GPU_Vector<float> charges_, coulomb_weights_, charge_derivative_;
+    GPU_Vector<float> charges_, charge_derivative_;
+    GPU_Vector<int> types_, cell_contents_;
+
+  private:
+    GPU_Vector<float> coulomb_weights_;
     GPU_Exclusive_Scan cell_scan_;
-    GPU_Vector<int> cell_count_, cell_sum_, cell_contents_;
+    GPU_Vector<int> cell_count_, cell_sum_;
+    double cutoff_;
+    float alpha_;
     int num_types_;
-    GPU_Vector<int> types_;
     GPU_Vector<float> c6_, c12_;
     GPU_Vector<int> offsets_, partners_;
     GPU_Vector<float> lj_weights_;
@@ -71,12 +66,10 @@ private:
     GPU_Vector<MolecularAngle> angles_;
     GPU_Vector<int> angle_offsets_, angle_indices_;
     GPU_Vector<float> angle_k_, angle_theta0_, angle_pi_minus_theta0_;
-    int owned_ = 0;
-    std::vector<int> ids_;
   };
-  std::unique_ptr<Workspace[]> work_;
-  std::unique_ptr<Distributed_PPPM> distributed_pppm_;
-  std::unique_ptr<MolecularInput> input_;
-  std::vector<int> index_, mapped_, ghosts_;
-  int num_atoms_;
+
+private:
+  Ewald ewald_;
+  std::unique_ptr<PPPM> pppm_;
+  Workspace workspace_;
 };

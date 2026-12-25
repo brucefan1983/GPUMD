@@ -153,6 +153,28 @@ Correlation_Series CorrelationHistory::Block::series(size_t offset, size_t resul
     sum.data() + result + 2 * stride};
 }
 
+void CorrelationHistory::Block::load_mass(const Atom& atom, const int* ids)
+{
+  mass.resize(count);
+  if (ids) {
+    gpu_copy_mass<<<(count - 1) / 128 + 1, 128>>>(count, ids, atom.mass.data(), mass.data());
+    GPU_CHECK_KERNEL
+  } else {
+    mass.copy_from_device(atom.mass.data());
+  }
+}
+
+void CorrelationHistory::Block::read(
+  std::initializer_list<std::vector<double>*> components, size_t size)
+{
+  size_t offset = 0;
+  for (auto* values : components) {
+    values->resize(size);
+    sum.copy_to_host(values->data(), size, offset);
+    offset += size;
+  }
+}
+
 void CorrelationHistory::initialize(
   const Local_Atom_Range& atoms,
   int steps,
@@ -172,36 +194,27 @@ void CorrelationHistory::initialize(
   const bool all = selection_ && group < 0;
   groups_ = all ? selection_->number : 1;
   const int n = selection_ && !all ? selection_->cpu_size[group] : atom.number_of_atoms;
-  if (!devices_) {
-    single_.allocate(n, steps_, groups_, direction_ >= 0);
-    if (mass_weighted && n) {
-      single_.mass.resize(n);
-      if (selection_) {
-        const int offset = all ? 0 : selection_->cpu_size_sum[group];
-        gpu_copy_mass<<<(n - 1) / 128 + 1, 128>>>(
-          n, selection_->contents.data() + offset, atom.mass.data(), single_.mass.data());
-        GPU_CHECK_KERNEL
-      } else {
-        single_.mass.copy_from_device(atom.mass.data());
-      }
+  if (devices_) {
+    const auto* mass = mass_weighted ? &atom.cpu_mass : nullptr;
+    if (!selection_) {
+      add_group(0, n, nullptr, mass);
+      return;
+    }
+    const int first = all && direction_ >= 0 ? 1 : 0;
+    for (int i = first; i < groups_; ++i) {
+      const int id = all ? i : group;
+      if (selection_->cpu_size[id])
+        add_group(
+          i,
+          selection_->cpu_size[id],
+          selection_->cpu_contents.data() + selection_->cpu_size_sum[id],
+          mass);
     }
     return;
   }
-  const auto* mass = mass_weighted ? &atom.cpu_mass : nullptr;
-  if (!selection_) {
-    add_group(0, n, nullptr, mass);
-    return;
-  }
-  const int first = all && direction_ >= 0 ? 1 : 0;
-  for (int i = first; i < groups_; ++i) {
-    const int id = all ? i : group;
-    if (selection_->cpu_size[id])
-      add_group(
-        i,
-        selection_->cpu_size[id],
-        selection_->cpu_contents.data() + selection_->cpu_size_sum[id],
-        mass);
-  }
+  single_.allocate(n, steps_, groups_, direction_ >= 0);
+  if (mass_weighted && n)
+    single_.load_mass(atom, selection_ ? selected_ids(all ? 0 : group) : nullptr);
 }
 
 void CorrelationHistory::initialize(
@@ -274,9 +287,9 @@ void CorrelationHistory::sample(const Atom& atom, int sample, bool position)
   const bool ready = sample >= steps_ - 1;
   if (ready)
     ++origins_;
-  const auto field = position ? &Atom::unwrapped_position : &Atom::velocity_per_atom;
   if (devices_) {
-    devices_->sample_atoms(samples_, field, step, direction_);
+    devices_->sample_atoms(
+      samples_, position ? &Atom::unwrapped_position : &Atom::velocity_per_atom, step, direction_);
     if (ready)
       for (auto& block : blocks_) {
         gpu_detail::Device_Guard guard(block.device);
@@ -284,6 +297,7 @@ void CorrelationHistory::sample(const Atom& atom, int sample, bool position)
       }
     return;
   }
+  const auto field = position ? &Atom::unwrapped_position : &Atom::velocity_per_atom;
   const bool all = selection_ && group_ < 0;
   if (position && all) {
     if (!single_.count)
@@ -320,12 +334,7 @@ void CorrelationHistory::read(std::initializer_list<std::vector<double>*> compon
     PRINT_INPUT_ERROR("Invalid number of correlation components.");
   const size_t size = size_t(steps_) * groups_;
   if (!devices_) {
-    size_t offset = 0;
-    for (auto* values : components) {
-      values->resize(size);
-      single_.sum.copy_to_host(values->data(), size, offset);
-      offset += size;
-    }
+    single_.read(components, size);
     return;
   }
   for (auto* values : components)

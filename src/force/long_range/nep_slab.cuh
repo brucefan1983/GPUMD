@@ -16,11 +16,8 @@
 #pragma once
 #include "force/force_domain.cuh"
 #include <string>
-#include <vector>
 
 class RunInput;
-class MultiGPU;
-struct Reciprocal_Atoms;
 
 class NEP_Slab
 {
@@ -30,14 +27,25 @@ public:
   void add_correction(
     const Force_Domain& domain, const GPU_Vector<float>& charge, GPU_Vector<float>& D_real);
 
-  void prepare(MultiGPU& devices, const Box& box);
-  void add_correction(MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms);
-
-private:
   void check_box(const Box& box) const;
   void check_bounds(const Box& box, const double* bounds) const;
-  std::vector<GPU_Vector<double>> partitions_;
-  double origin_ = 0.0;
+  static void compute_bounds(const Force_Domain& domain, int blocks, double* partial);
+  static void compute_moments(
+    const Force_Domain& domain,
+    const float* charge,
+    int blocks,
+    double* partial,
+    double origin,
+    bool use_first);
+  static void correct(
+    const Force_Domain& domain,
+    const float* charge,
+    float* derivative,
+    const double* totals,
+    double origin,
+    const double* moments);
+
+private:
   double cutoff_ = 0.0;
   std::string unsupported_command_;
   GPU_Vector<double> partial_;

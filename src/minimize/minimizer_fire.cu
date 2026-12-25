@@ -117,12 +117,13 @@ void Minimizer_FIRE::Step::adapt(bool reset, bool cell)
 void Minimizer_FIRE::initialize_fire(bool replica, bool cell)
 {
   initialize_reduction(cell ? 11 : 3, replica);
-  velocity_.initialize(multi_, number_of_atoms_, 3);
 }
 
 void Minimizer_FIRE::reset_velocity(Atom& atom, gpuStream_t stream)
 {
-  for (auto local_atoms : make_atom_range(multi_, atom, stream))
+  const auto atoms = get_local_atoms(atom, stream);
+  velocity_.initialize(atoms, 3);
+  for (auto local_atoms : atoms)
     velocity_.field(local_atoms).fill_async(0.0, local_atoms.stream);
 }
 
@@ -131,7 +132,7 @@ bool Minimizer_FIRE::advance(
 {
   velocity_.update();
   bool include_cell = cell != nullptr;
-  for (auto local_atoms : make_atom_range(multi_, atom, stream)) {
+  for (auto local_atoms : get_local_atoms(atom, stream)) {
     const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
@@ -161,17 +162,15 @@ bool Minimizer_FIRE::advance(
   FIRE_Strain strain = {};
   if (cell) {
     strain = cell->move(reset, dt, factor, mix);
-    if (multi_)
-      multi_->check_box(cell->box);
   }
-  for (auto local_atoms : make_atom_range(multi_, atom, stream)) {
+  for (auto local_atoms : get_local_atoms(atom, stream)) {
     const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
     const int blocks = (n - 1) / 128 + 1;
     const double* f = local_atoms.atom.force_per_atom.data();
     double* v = velocity_.data(local_atoms.index);
-    double* r = multi_ ? local_atoms.atom.position_per_atom.data() : position.data();
+    double* r = local_atoms.global_id ? local_atoms.atom.position_per_atom.data() : position.data();
     if (cell)
       move_atoms<true>
         <<<blocks, 128, 0, local_atoms.stream>>>(n, dt, factor, mix, reset, strain, f, v, r);
@@ -209,7 +208,6 @@ void Minimizer_FIRE::compute(
   GPU_Vector<double>& position_per_atom,
   std::vector<Group>& group)
 {
-  multi_ = force.multigpu();
   initialize_fire();
   reset_velocity(atom);
   Step control;
@@ -219,7 +217,5 @@ void Minimizer_FIRE::compute(
     if (step_fixed(values, step, true, atom, position_per_atom, control))
       break;
   }
-  if (multi_)
-    multi_->synchronize();
   printf("Energy minimization finished.\n");
 }

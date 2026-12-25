@@ -21,25 +21,23 @@ Runtime interface for initializing and evaluating NEP-spin potentials.
 #include "force/neighbor.cuh"
 #include "force/potential.cuh"
 #include "model/atom.cuh"
+#include "utilities/nep_io/nep_spin_model_file.cuh"
 #include <memory>
 #include <string>
 
 class RunInput;
-class MultiGPU;
 
 class Spin_Runtime
 {
 public:
   explicit Spin_Runtime(const RunInput& input);
-  std::unique_ptr<Potential>
-  create_potential(const std::string& filename, int atoms, MultiGPU* devices);
+  static NEP_Spin_Model_File read_model(const std::string& filename);
+  std::unique_ptr<Potential> create_potential(const NEP_Spin_Model_File& file, int atoms);
   void initialize(Atom& atom) const;
   void compute(Potential& potential, Box& box, Atom& atom, gpuStream_t stream = nullptr);
-  void compute_partitions(Potential& potential, MultiGPU& devices, Box& box);
 
 private:
   void check_command(const std::vector<std::string>& tokens) const;
-  std::vector<std::unique_ptr<Potential>> domains_;
   std::vector<int> types_;
   NeighborManager neighbors_;
 };

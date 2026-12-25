@@ -55,7 +55,6 @@ void Minimizer_FIRE_Box_Change::compute(
   GPU_Vector<double>& position_per_atom,
   std::vector<Group>& group)
 {
-  multi_ = force.multigpu();
   initialize_fire(false, true);
   reset_velocity(atom);
   Cell cell{box, std::cbrt(box.get_volume()), {}};
@@ -104,7 +103,5 @@ void Minimizer_FIRE_Box_Change::compute(
     }
     advance(atom, position_per_atom, control, nullptr, &cell);
   }
-  if (multi_)
-    multi_->synchronize();
   printf("Energy minimization finished.\n\n");
 }

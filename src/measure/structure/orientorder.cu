@@ -594,10 +594,8 @@ void OrientOrder::pre_run(
   }
   qnarray_.resize(static_cast<size_t>(num_atoms_) * ncol_, 0.0);
   work_.resize(local_count());
-  if (!distributed()) {
-    initialize_buffers(work_[0], num_atoms_);
+  if (!distributed())
     sample_->prepare_cells(num_atoms_);
-  }
 
   fid_ = fopen("orientorder.out", "a");
 };
@@ -628,11 +626,11 @@ void OrientOrder::initialize_buffers(Workspace& work, size_t n)
     work.NLD.resize_reuse(n * 200);
 }
 
-void OrientOrder::compute_order(
-  Workspace& work, Box& box, const Structure_Data& data, double* values)
+void OrientOrder::compute_order(Workspace& work, Box& box, const Structure_Data& data)
 {
   const auto& position = data.position;
   const int n = data.type.size();
+  initialize_buffers(work, n);
   const int BLOCK_SIZE = 64;
   int grid_size = (n - 1) / BLOCK_SIZE + 1;
   data.cells.neighbors(n, rc_, box, position, work.NN, work.NL);
@@ -702,7 +700,7 @@ void OrientOrder::compute_order(
     nnn_);
   GPU_CHECK_KERNEL
 
-  work.qnarray.copy_to_host(values);
+  data.collect_rows(work.qnarray, qnarray_, ncol_);
 }
 
 void OrientOrder::end_of_step(
@@ -730,17 +728,7 @@ void OrientOrder::end_of_step(
       continue;
     auto data = sample_->structure_data(atom, box, local_atoms.index, Structure_Data::Indexed);
     auto& work = work_[local_atoms.index];
-    if (data.part) {
-      auto& part = *data.part;
-      initialize_buffers(work, part.id.size());
-      part.host.resize(part.id.size() * ncol_);
-      compute_order(work, box, data, part.host.data());
-      for (size_t i : part.owned)
-        std::copy_n(
-          part.host.data() + i * ncol_, ncol_, qnarray_.data() + size_t(part.id[i]) * ncol_);
-    } else {
-      compute_order(work, box, data, qnarray_.data());
-    }
+    compute_order(work, box, data);
   }
 
   fprintf(fid_, "step = %d\n", step + 1);

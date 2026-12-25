@@ -29,11 +29,7 @@ struct Langevin_Region {
 class Langevin_State : public Atom_State<gpurandState>
 {
 public:
-  void initialize(int n, int seed, MultiGPU* multi = nullptr);
-  void initialize(Local_Atom_Range atoms, int seed)
-  {
-    initialize(atoms.number_of_atoms(), seed, atoms.partitions());
-  }
+  void initialize(Local_Atom_Range atoms, int seed);
   void
   initialize_group(Local_Atom_Range atoms, const Group& group, int label, int grouping_method = 0);
   void remove_momentum(Local_Atom_Range atoms);
@@ -50,7 +46,5 @@ public:
   const GPU_Vector<double>* workspaces() const { return workspace_.data(); }
 
 private:
-  void initialize_partitions(
-    MultiGPU& multi, int seed, const Group* group, int label, int grouping_method);
   std::vector<GPU_Vector<double>> workspace_;
 };

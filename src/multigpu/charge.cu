@@ -22,6 +22,7 @@
 #include "force/single_potential.cuh"
 #include "model/local_atoms.cuh"
 #include <algorithm>
+#include <cfloat>
 #include <memory>
 
 static __global__ void sum_charge_field(int n, const float* field, double* result)
@@ -56,21 +57,20 @@ public:
   Charge_Partitions(const char* filename, const RunInput& input) : model_(filename, input)
   {
     rc = model_.cutoff();
-    neighbors_.MN_radial = model_.paramb_.MN_radial;
-    neighbors_.MN_angular = model_.paramb_.MN_angular;
-    initialize_cutoffs(model_, input);
+    if (model_.has_charge())
+      slab_.initialize(input, model_.slab_cutoff());
   }
 
   void compute_partitions(const Force_Batch& batch) override
   {
     const auto& model = model_;
-    const bool dispersion = dispersion_;
+    const bool dispersion = model.has_dispersion();
     auto& devices = batch.devices;
     auto& box = batch.box;
     const bool has_charge = model.has_charge();
     check_charge_boundaries(box, has_charge);
     if (!box.pbc_z)
-      slab_.prepare(devices, box);
+      prepare_slab(batch);
 
     if (partitions_.empty())
       initialize(model, devices);
@@ -85,25 +85,15 @@ public:
       if (batch.publish && has_charge) {
         if (atom.model_charge.size() != size_t(n))
           atom.model_charge.resize_reuse(n);
-        if (model.options_.need_bec && atom.model_bec.size() != size_t(9) * n)
+        if (model.options().need_bec && atom.model_bec.size() != size_t(9) * n)
           atom.model_bec.resize_reuse(size_t(9) * n);
       }
       if (!n)
         continue;
       auto& work = partitions_[p];
       auto& data = work.data;
-      const size_t capacity = data.NN_radial.size();
       const auto local = batch.domain(p);
-      const size_t centers = local.num_centers;
-      if (centers > capacity)
-        data.resize(
-          std::max(centers, capacity + capacity / 8),
-          model.paramb_,
-          model.annmb_.dim,
-          has_charge,
-          dispersion,
-          false);
-      find_nep_neighbors_large_box(neighbors_, local, batch.candidates(p), data, work.error.data());
+      model.find_neighbors(local, batch.candidates(p), data, work.error.data());
       work.error.copy_to_host_async(errors_.data() + p, local.stream);
       model.compute_descriptors(local, work.ann, data);
       atoms[p] = {
@@ -124,9 +114,9 @@ public:
       devices,
       box,
       atoms,
-      model.charge_para_.alpha,
-      model.options_.need_peratom_virial,
-      model.options_.spacing,
+      model.alpha(),
+      model.options().need_peratom_virial,
+      model.options().spacing,
       has_charge,
       dispersion);
 
@@ -148,12 +138,12 @@ public:
         if (batch.publish) {
           local_atoms.atom.model_charge.copy_from_device_async(
             work.data.charge.data(), local.stream);
-          if (model.options_.need_bec)
+          if (model.options().need_bec)
             model.compute_bec(local, work.ann, work.data, local_atoms.atom.model_bec.data());
         }
       }
       if (!box.pbc_z)
-        slab_.add_correction(devices, box, atoms);
+        correct_slab(batch, atoms);
       remove_mean(devices, &NEP_Charge_Data::D_real);
     }
     if (dispersion) {
@@ -175,32 +165,12 @@ public:
 
 private:
   Model model_;
-  NEP_Model::ParaMB neighbors_{};
-  bool dispersion_ = false;
-  void initialize_cutoffs(const NEP_Charge_Model& model, const RunInput& input)
-  {
-    std::fill_n(neighbors_.rc_radial, NUM_ELEMENTS, model.paramb_.rc_radial);
-    std::fill_n(neighbors_.rc_angular, NUM_ELEMENTS, model.paramb_.rc_angular);
-    slab_.initialize(input, rc);
-  }
-
-  void initialize_cutoffs(const NEP_Charge_VDW_Model& model, const RunInput& input)
-  {
-    dispersion_ = true;
-    const auto& parameters = model.paramb_;
-    std::copy_n(parameters.rc_radial_type, parameters.num_types, neighbors_.rc_radial);
-    std::copy_n(parameters.rc_angular_type, parameters.num_types, neighbors_.rc_angular);
-    if (model.has_charge())
-      slab_.initialize(input, model.full_rc_radial_);
-  }
-
   NEP_Slab slab_;
   struct Partition {
     typename Model::ANN ann;
     NEP_Charge_Data data;
     GPU_Vector<NEP_Neighbor_Error> error;
-    GPU_Vector<float> parameters;
-    GPU_Vector<double> energy_reference;
+    Charge_Weights weights;
   };
   Distributed_PPPM pppm_;
   std::vector<Partition> partitions_;
@@ -214,7 +184,8 @@ private:
     errors_.resize(count);
     std::vector<float> parameters;
     std::vector<double> reference;
-    const int source = model.parameters_.device_id();
+    const auto& weights = model.weights();
+    const int source = weights.parameters.device_id();
     for (int p = 0; p < count; ++p) {
       const int device = devices.device_id(p);
       gpu_detail::Device_Guard guard(device);
@@ -223,28 +194,77 @@ private:
       while (prior < p && devices.device_id(prior) != device)
         ++prior;
       if (device == source) {
-        work.ann = model.annmb_;
+        work.ann = model.make_ann(weights);
       } else if (prior < p) {
         work.ann = partitions_[prior].ann;
       } else {
         if (parameters.empty()) {
           gpu_detail::Device_Guard source_guard(source);
-          parameters.resize(model.parameters_.size());
-          reference.resize(model.energy_reference_.size());
-          model.parameters_.copy_to_host(parameters.data());
-          model.energy_reference_.copy_to_host(reference.data());
+          parameters.resize(weights.parameters.size());
+          reference.resize(weights.energy_reference.size());
+          weights.parameters.copy_to_host(parameters.data());
+          weights.energy_reference.copy_to_host(reference.data());
         }
-        work.parameters.assign(parameters);
-        work.energy_reference.assign(reference);
-        work.ann = model.annmb_;
-        model.update_potential(work.parameters.data(), work.ann);
-        work.ann.q_scaler = work.parameters.data() + work.ann.num_para;
-        work.ann.energy_reference = work.energy_reference.data();
+        work.weights.parameters.assign(parameters);
+        work.weights.energy_reference.assign(reference);
+        work.ann = model.make_ann(work.weights);
       }
       work.error.resize(1, {});
       if (model.has_charge())
         sums_[p].resize(1);
       CHECK(gpuStreamSynchronize(nullptr));
+    }
+  }
+
+  GPU_Vector<double> slab_sums_[MultiGPU::max_partitions];
+  double slab_origin_ = 0.0;
+
+  void prepare_slab(const Force_Batch& batch)
+  {
+    auto& devices = batch.devices;
+    slab_.check_box(batch.box);
+    for (auto local_atoms : make_atom_range(&devices)) {
+      if (!local_atoms.atom.number_of_atoms)
+        continue;
+      const int p = local_atoms.index;
+      if (!slab_sums_[p].size())
+        slab_sums_[p].resize(3);
+      NEP_Slab::compute_bounds(batch.domain(p), 1, slab_sums_[p].data());
+    }
+    const auto* local = devices.read_partials(slab_sums_, 2);
+    double bounds[] = {DBL_MAX, -DBL_MAX};
+    for (int p = 0; p < devices.number_of_partitions(); ++p) {
+      if (!devices.local_atom(p).number_of_atoms)
+        continue;
+      bounds[0] = std::min(bounds[0], local[2 * p]);
+      bounds[1] = std::max(bounds[1], local[2 * p + 1]);
+    }
+    slab_.check_bounds(batch.box, bounds);
+    slab_origin_ = bounds[0];
+  }
+
+  void correct_slab(const Force_Batch& batch, const Reciprocal_Atoms* atoms)
+  {
+    auto& devices = batch.devices;
+    const auto range = make_atom_range(&devices);
+    for (auto local_atoms : range) {
+      if (!local_atoms.atom.number_of_atoms)
+        continue;
+      const int p = local_atoms.index;
+      NEP_Slab::compute_moments(
+        batch.domain(p), atoms[p].charge, 1, slab_sums_[p].data(), slab_origin_, false);
+    }
+    double sums[3];
+    devices.reduce_sum(slab_sums_, sums, 3);
+    sums[1] /= devices.number_of_atoms();
+    sums[2] -= sums[0] * sums[1];
+    sums[0] /= devices.number_of_atoms();
+    for (auto local_atoms : range) {
+      if (!local_atoms.atom.number_of_atoms)
+        continue;
+      const int p = local_atoms.index;
+      NEP_Slab::correct(
+        batch.domain(p), atoms[p].charge, atoms[p].D_real, nullptr, slab_origin_, sums);
     }
   }
 
