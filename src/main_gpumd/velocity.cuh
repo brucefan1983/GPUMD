@@ -48,8 +48,7 @@ public:
   void finalize();
 
 private:
-  std::vector<GPU_Vector<double>> correction_sums_;
-  std::vector<GPU_Vector<double>> correction_parameters_;
+  GPU_Vector<double> correction_sums_;
 
   void scale(
     const double initial_temperature,

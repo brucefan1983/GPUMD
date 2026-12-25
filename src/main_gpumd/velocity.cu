@@ -190,11 +190,6 @@ static __global__ void find_center_sums(
   }
 }
 
-struct Velocity_Correction {
-  double values[9];
-  __device__ operator const double*() const { return values; }
-};
-
 static __host__ __device__ void correction_center(const double* values, double* parameters)
 {
   for (int d = 0; d < 6; ++d)
@@ -211,8 +206,7 @@ static __host__ __device__ void correction_rotation(const double* values, double
 }
 
 template <int count>
-static __global__ void
-reduce_correction(int num_blocks, const double* sums, bool partial, double* parameters)
+static __global__ void reduce_correction(int num_blocks, const double* sums, double* parameters)
 {
   double values[count] = {};
   for (int k = threadIdx.x; k < num_blocks; k += blockDim.x)
@@ -220,10 +214,7 @@ reduce_correction(int num_blocks, const double* sums, bool partial, double* para
       values[d] += sums[d * num_blocks + k];
   sum_correction_components(values);
   if (threadIdx.x == 0) {
-    if (partial) {
-      for (int d = 0; d < count; ++d)
-        parameters[d] = values[d];
-    } else if (count == 7) {
+    if (count == 7) {
       correction_center(values, parameters);
     } else {
       correction_rotation(values, parameters);
@@ -231,14 +222,13 @@ reduce_correction(int num_blocks, const double* sums, bool partial, double* para
   }
 }
 
-template <typename Parameters>
 static __global__ void find_rotation_sums(
   const int N,
   Group_Selection selection,
   const double* mass,
   const double* position,
   const double* velocity,
-  Parameters parameters,
+  const double* parameters,
   double* sums)
 {
   // Six independent inertia components followed by angular momentum.
@@ -256,12 +246,11 @@ static __global__ void find_rotation_sums(
   }
 }
 
-template <typename Parameters>
 static __global__ void apply_velocity_correction(
   const int N,
   Group_Selection selection,
   const double* position,
-  Parameters parameters,
+  const double* parameters,
   double* velocity)
 {
   for (int k = blockIdx.x * blockDim.x + threadIdx.x; k < selection.count;
@@ -310,19 +299,6 @@ void Velocity::apply_ramp(
   const std::vector<Group>& group,
   const Local_Atom_Range& atoms)
 {
-  auto* multi = atoms.partitions();
-  if (multi && !multi->initialized()) {
-    auto& atom = atoms.global();
-    const int n = atom.number_of_atoms;
-    const int count = method < 0 ? n : group[method].cpu_size[label];
-    for (int k = 0; k < count; ++k) {
-      const int i =
-        method < 0 ? k : group[method].cpu_contents[group[method].cpu_size_sum[label] + k];
-      const double r = atom.cpu_position_per_atom[i + dim * n];
-      atom.cpu_velocity_per_atom[i + vdim * n] += interpolate_velocity(r, clo, chi, vlo, vhi);
-    }
-    return;
-  }
   for (auto local_atoms : atoms) {
     auto& local_atom = local_atoms.atom;
     const int n = local_atom.number_of_atoms;
@@ -339,119 +315,50 @@ void Velocity::apply_ramp(
       local_atom.velocity_per_atom.data() + vdim * n);
     GPU_CHECK_KERNEL
   }
-  if (multi)
-    multi->synchronize();
-}
-
-static void correct_group_velocity(
-  int phase,
-  Atom& atom,
-  Group_Selection selection,
-  double* sums,
-  double* values,
-  const Velocity_Correction* correction,
-  gpuStream_t stream)
-{
-  const int n = atom.number_of_atoms;
-  const double* x = atom.position_per_atom.data();
-  double* v = atom.velocity_per_atom.data();
-  const int blocks = std::min((selection.count - 1) / CORRECTION_BLOCK_SIZE + 1, 1024);
-  if (phase == 0) {
-    find_center_sums<<<blocks, CORRECTION_BLOCK_SIZE, 0, stream>>>(
-      n, selection, atom.mass.data(), x, v, sums);
-    GPU_CHECK_KERNEL
-    reduce_correction<7>
-      <<<1, CORRECTION_BLOCK_SIZE, 0, stream>>>(blocks, sums, correction != nullptr, values);
-  } else if (phase == 1) {
-    if (correction)
-      find_rotation_sums<<<blocks, CORRECTION_BLOCK_SIZE, 0, stream>>>(
-        n, selection, atom.mass.data(), x, v, *correction, sums);
-    else
-      find_rotation_sums<<<blocks, CORRECTION_BLOCK_SIZE, 0, stream>>>(
-        n, selection, atom.mass.data(), x, v, values, sums);
-    GPU_CHECK_KERNEL
-    reduce_correction<9>
-      <<<1, CORRECTION_BLOCK_SIZE, 0, stream>>>(blocks, sums, correction != nullptr, values);
-  } else if (correction) {
-    apply_velocity_correction<<<blocks, CORRECTION_BLOCK_SIZE, 0, stream>>>(
-      n, selection, x, *correction, v);
-  } else {
-    apply_velocity_correction<<<blocks, CORRECTION_BLOCK_SIZE, 0, stream>>>(
-      n, selection, x, values, v);
-  }
-  GPU_CHECK_KERNEL
 }
 
 void Velocity::correct_velocity(
-  const int step, const std::vector<Group>& group, const Local_Atom_Range& atoms)
+  int step, const std::vector<Group>& group, const Local_Atom_Range& atoms)
 {
   if (!do_velocity_correction || step % velocity_correction_interval != 0)
     return;
 
   const int method = velocity_correction_group_method;
   const int num_groups = method < 0 ? 1 : group[method].number;
-  auto* multi = atoms.partitions();
-  correction_sums_.resize(atoms.size());
-  correction_parameters_.resize(atoms.size());
-  constexpr int batch_size = 32;
-  const int capacity = multi ? batch_size : 1;
-  int labels[batch_size];
-  Velocity_Correction correction[batch_size];
-  double totals[9 * batch_size];
-  for (int next = 0; next < num_groups;) {
-    int batch = 0;
-    while (next < num_groups && batch < capacity) {
-      if (method < 0 || group[method].cpu_size[next])
-        labels[batch++] = next;
-      ++next;
-    }
-    if (!batch)
-      break;
-    for (int phase = 0; phase < 3; ++phase) {
-      const int width = phase == 0 ? 7 : 9;
-      for (auto local_atoms : atoms) {
-        auto& atom = local_atoms.atom;
-        const int n = atom.number_of_atoms;
-        if (!n)
-          continue;
-        const auto stream = local_atoms.stream;
-        auto& sums = correction_sums_[local_atoms.index];
-        auto& parameters = correction_parameters_[local_atoms.index];
-        if (phase == 0) {
-          const size_t required =
-            9 * static_cast<size_t>(std::min((n - 1) / CORRECTION_BLOCK_SIZE + 1, 1024));
-          if (sums.size() < required)
-            sums.resize(required);
-          if (parameters.size() < 9 * static_cast<size_t>(batch))
-            parameters.resize(9 * batch);
-        }
-        for (int i = 0; i < batch; ++i) {
-          const auto selection = select_group(n, local_atoms.groups(group), method, labels[i]);
-          auto* values = parameters.data() + width * i;
-          if (!selection.count) {
-            if (phase < 2)
-              CHECK(gpuMemsetAsync(values, 0, width * sizeof(double), stream));
-            continue;
-          }
-          correct_group_velocity(
-            phase, atom, selection, sums.data(), values, multi ? correction + i : nullptr, stream);
-        }
-      }
-      if (multi && phase < 2) {
-        atoms.reduce_sum(correction_parameters_.data(), totals, width * batch);
-        for (int i = 0; i < batch; ++i) {
-          if (phase == 0) {
-            correction[i] = {};
-            correction_center(totals + width * i, correction[i].values);
-          } else {
-            correction_rotation(totals + width * i, correction[i].values);
-          }
-        }
-      }
+  for (auto local_atoms : atoms) {
+    auto& atom = local_atoms.atom;
+    const int n = atom.number_of_atoms;
+    if (!n)
+      continue;
+    const auto stream = local_atoms.stream;
+    const int max_blocks = std::min((n - 1) / CORRECTION_BLOCK_SIZE + 1, 1024);
+    const size_t required = 9 * (max_blocks + 1);
+    if (correction_sums_.size() < required)
+      correction_sums_.resize(required);
+    auto* sums = correction_sums_.data();
+    auto* values = sums + 9 * max_blocks;
+    const auto* x = atom.position_per_atom.data();
+    auto* v = atom.velocity_per_atom.data();
+    for (int label = 0; label < num_groups; ++label) {
+      const auto selection = select_group(n, local_atoms.groups(group), method, label);
+      if (!selection.count)
+        continue;
+      const int blocks = std::min((selection.count - 1) / CORRECTION_BLOCK_SIZE + 1, max_blocks);
+      find_center_sums<<<blocks, CORRECTION_BLOCK_SIZE, 0, stream>>>(
+        n, selection, atom.mass.data(), x, v, sums);
+      GPU_CHECK_KERNEL
+      reduce_correction<7><<<1, CORRECTION_BLOCK_SIZE, 0, stream>>>(blocks, sums, values);
+      GPU_CHECK_KERNEL
+      find_rotation_sums<<<blocks, CORRECTION_BLOCK_SIZE, 0, stream>>>(
+        n, selection, atom.mass.data(), x, v, values, sums);
+      GPU_CHECK_KERNEL
+      reduce_correction<9><<<1, CORRECTION_BLOCK_SIZE, 0, stream>>>(blocks, sums, values);
+      GPU_CHECK_KERNEL
+      apply_velocity_correction<<<blocks, CORRECTION_BLOCK_SIZE, 0, stream>>>(
+        n, selection, x, values, v);
+      GPU_CHECK_KERNEL
     }
   }
-  if (multi)
-    multi->synchronize();
 }
 
 void Velocity::initialize_cpu(const double initial_temperature, Atom& atom, bool use_seed, int seed)
