@@ -207,8 +207,6 @@ void Force::parse_potential(
   if (potential_mode_ != PotentialMode::Unspecified) {
     PRINT_INPUT_ERROR("All potential commands must precede potential_mode.");
   }
-  if (multigpu_ && multigpu_->initialized())
-    PRINT_INPUT_ERROR("All potentials must be specified before multi-GPU initialization.");
   const auto model = read_potential_model(tokens[1], atom);
   if (tokens.size() == 3 && !model.second_file && model.layout != Potential_Model::Single) {
     devices.set_direction(tokens[2]);

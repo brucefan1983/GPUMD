@@ -13,9 +13,8 @@ void Potential::compute_partitions(const Force_Batch&)
   PRINT_INPUT_ERROR("Missing partitioned potential implementation.");
 }
 
-void Force::initialize_partitions(const Box& box, double requested)
+void Force::initialize_partitions(const Box& box)
 {
-  request_neighbors(requested);
   if (potentials_.empty())
     PRINT_INPUT_ERROR("A potential must be specified before the first run.");
   if (!multigpu_ || multigpu_->initialized())

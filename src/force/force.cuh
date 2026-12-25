@@ -53,7 +53,7 @@ public:
   int select_partitions(int partitions, const RunInput& input, const Box& box, const Atom& atom);
 
   void request_neighbors(double cutoff);
-  void initialize_partitions(const Box& box, double requested = 0.0);
+  void initialize_partitions(const Box& box);
   Candidate_List sampled_neighbors(double cutoff) const
   {
     return cutoff <= request_.coverage ? request_.list : Candidate_List{};
