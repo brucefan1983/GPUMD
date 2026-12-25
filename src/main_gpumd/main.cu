@@ -49,7 +49,7 @@ static void check_initialization_order(const RunInput& run_input)
       potential_closed = true;
     } else if (
       key == "change_box" || key == "velocity_ramp" || key == "correct_velocity" ||
-      key == "ensemble") {
+      key == "add_random_force" || key == "ensemble") {
       velocity_closed = true;
     } else if (key == "velocity") {
       if (has_velocity)
@@ -57,7 +57,7 @@ static void check_initialization_order(const RunInput& run_input)
       if (velocity_closed)
         PRINT_INPUT_ERROR(("run.in line " + std::to_string(line.line_number) +
                            ": velocity must appear before velocity_ramp, correct_velocity, "
-                           "change_box, minimize, ensemble or run.")
+                           "change_box, add_random_force, minimize, ensemble or run.")
                             .c_str());
       has_velocity = true;
     } else if (key == "potential" && potential_closed) {

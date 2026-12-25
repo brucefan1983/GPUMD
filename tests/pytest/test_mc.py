@@ -251,6 +251,7 @@ def test_gcmc_writes_outputs_at_the_steps_of_the_whole_run(tmp_path, gpumd_comma
     run_in = (
         'potential nep_C.txt\n'
         'velocity 300 seed 11\n'
+        'change_box 0\n'
         'time_step 1\n'
         'ensemble nvt_lan 300 300 100\n'
         'mc gcmc 10 1 300 300 0.5 1 1 C -100 12.011 auto seed 3\n'
@@ -261,6 +262,8 @@ def test_gcmc_writes_outputs_at_the_steps_of_the_whole_run(tmp_path, gpumd_comma
     result = _run(tmp_path, gpumd_command, run_in)
     assert result.returncode == 0, result.stdout + result.stderr
 
+    assert result.stdout.count('Change box:') == 1
+    assert result.stdout.count('Initialized velocities with input T') == 1
     thermo = np.loadtxt(tmp_path / 'thermo.out', ndmin=2)
     assert thermo.shape[0] == 12
     assert np.isfinite(thermo).all()
