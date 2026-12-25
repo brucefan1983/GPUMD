@@ -191,9 +191,10 @@ void CorrelationHistory::initialize(
   const int n = atoms.number_of_atoms();
   selected_ = all_groups_ ? Group_Selection{n, all_groups_->contents.data()}
                           : select_group(n, groups, method, group);
-  single_.allocate(selected_.count, steps, group_count(), direction >= 0);
-  if (mass_weighted && selected_.count)
-    single_.load_mass(atoms.global(), selected_.ids);
+  const int skipped = first_group() ? all_groups_->cpu_size[0] : 0;
+  single_.allocate(selected_.count - skipped, steps, group_count(), direction >= 0);
+  if (mass_weighted && single_.count)
+    single_.load_mass(atoms.global(), selected_.ids ? selected_.ids + skipped : nullptr);
 }
 
 void CorrelationHistory::initialize(const Local_Atom_Range&, int steps, const std::vector<int>& ids)
@@ -237,12 +238,11 @@ void CorrelationHistory::sample(const Atom& atom, int sample, bool position)
     }
     return;
   }
-  const int first = all_groups_ && direction_ >= 0 ? 1 : 0;
-  for (int i = first; i < group_count(); ++i) {
+  size_t start = 0;
+  for (int i = first_group(); i < group_count(); ++i) {
     const int n = all_groups_ ? all_groups_->cpu_size[i] : selected_.count;
     if (!n)
       continue;
-    const size_t start = all_groups_ ? all_groups_->cpu_size_sum[i] : 0;
     const size_t offset = start * steps_;
     const size_t result = size_t(i) * steps_;
     const int* ids = all_groups_ ? all_groups_->ids(i) : selected_.ids;
@@ -252,6 +252,7 @@ void CorrelationHistory::sample(const Atom& atom, int sample, bool position)
       single_.series(offset, result, n).store(step, atom.*field, ids);
     if (ready)
       single_.correlate(position, direction_, steps_, step, n, start, result);
+    start += n;
   }
 }
 

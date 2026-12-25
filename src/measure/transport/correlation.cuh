@@ -72,6 +72,7 @@ private:
   int steps_ = 0;
   int origins_ = 0;
   int direction_ = -1;
+  int first_group() const { return all_groups_ && direction_ >= 0 ? 1 : 0; }
   int group_count() const { return all_groups_ ? all_groups_->number : 1; }
   void sample(const Atom& atom, int sample, bool position);
 };
