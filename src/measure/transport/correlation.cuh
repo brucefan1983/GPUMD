@@ -72,14 +72,14 @@ private:
   MultiGPU::Atom_Samples samples_;
   std::vector<Block> blocks_;
   Block single_;
-  const Group* selection_ = nullptr;
-  int group_ = -1;
+  const Group* all_groups_ = nullptr;
+  Group_Selection selected_{};
   GPU_Vector<int> ids_;
   int steps_ = 0;
   int origins_ = 0;
   int direction_ = -1;
-  int groups_ = 1;
+  int first_group() const { return all_groups_ && direction_ >= 0 ? 1 : 0; }
+  int group_count() const { return all_groups_ ? all_groups_->number : 1; }
   void add_group(int group, int n, const int* ids, const std::vector<double>* mass);
-  const int* selected_ids(int group) const;
   void sample(const Atom& atom, int sample, bool position);
 };
