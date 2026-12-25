@@ -137,7 +137,7 @@ static __global__ void pack_samples(
     packet[d] = values[d * n + atom];
   const int tensor[3][3] = {{0, 3, 4}, {6, 1, 5}, {7, 8, 2}};
   for (int d = 0; d < virial_count; ++d) {
-    const int component = virial_count == 3 ? tensor[direction][d] : d;
+    const int component = tensor[direction][d];
     packet[3 + d] = virial[component * n + atom];
   }
 }
@@ -154,17 +154,11 @@ static __global__ void unpack_samples(
 }
 
 void MultiGPU::sample_atoms(
-  Atom_Samples& samples,
-  GPU_Vector<double> Atom::* field,
-  int step,
-  int virial_count,
-  int direction)
+  Atom_Samples& samples, GPU_Vector<double> Atom::* field, int step, int direction)
 {
   if (samples.blocks.empty())
     return;
-  if (
-    (virial_count != 0 && virial_count != 3 && virial_count != 9) ||
-    (virial_count == 3 && (direction < 0 || direction >= 3)))
+  if (direction >= 3)
     PRINT_INPUT_ERROR("Invalid virial components for atom sampling.");
   if (samples.routes.empty() || samples.generation != atom_generation_) {
     samples.ids.resize(number_of_partitions_);
@@ -172,6 +166,7 @@ void MultiGPU::sample_atoms(
     build_routes(samples.routes.data(), samples.ids, nullptr);
     samples.generation = atom_generation_;
   }
+  const int virial_count = direction < 0 ? 0 : 3;
   const int width = 3 + virial_count;
   const size_t bytes = width * sizeof(double);
   for (int p = 0; p < number_of_partitions_; ++p) {

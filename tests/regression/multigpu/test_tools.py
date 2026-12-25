@@ -376,6 +376,8 @@ class ToolTests(unittest.TestCase):
                 ('dftd3.', ('d3_bj', 'd3_zero', 'd3_box_limit', 'qnep_d3')),
                 ('kspace ewald.', ('qnep3_ewald', 'nep_vdw_ewald', 'qnep3_vdw_ewald')),
                 ('molecular Ewald.', ('molecular_ewald',)),
+                ('compute_gkma.', ('gkma', 'gkma_signed', 'gkma_signed_range')),
+                ('compute_hnema.', ('hnema', 'hnema_range')),
                 ('plumed.', ('plumed_classical', 'plumed_snapshot'))):
             for name in names:
                 case = catalogue[name]

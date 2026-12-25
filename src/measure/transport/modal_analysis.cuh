@@ -108,23 +108,17 @@ private:
   double fe_z_ = 0.0;
   double fe_;
   TransportBuffer force_sum_;
-  int num_participating_;
   GPU_Vector<int> participating_atoms_;
-  std::vector<int> cpu_participating_atoms_;
   GPU_Vector<int> bin_modes_;
   std::vector<float> cpu_bin_out_;
 
   struct Projection {
-    int device, begin;
     int count;
-    gpuStream_t stream = nullptr;
     gpublasHandle_t handle;
     GPU_Vector<float> eigenvectors[3];
     GPU_Vector<float> sqrtmass, rsqrtmass;
     GPU_Vector<float> weighted_velocity[3], scaled_virial[3];
     GPU_Vector<float> modal_velocity, projected_virial[3];
-
-    GPU_Vector<double> velocity, virial;
 
     void prepare(int num_modes, const int* ids, const GPU_Vector<double>& mass);
     void project(
@@ -134,13 +128,11 @@ private:
       const GPU_Vector<double>& virial_per_atom);
   };
 
-  MultiGPU::Atom_Samples samples_;
-  GPU_Vector<float> partial_;
-  std::vector<Projection> projections_;
+  Projection projection_;
   GPU_Vector<float> jm;
 
-  void merge_projection(int p, const GPU_Vector<float>& source, GPU_Vector<float>& result);
-  void compute_heat(Atom& atom);
+  void compute_heat(
+    const GPU_Vector<double>& velocity_per_atom, const GPU_Vector<double>& virial_per_atom);
 
   void set_participating_atoms(const Atom& atom);
   void read_eigenvectors(std::ifstream& eigfile);

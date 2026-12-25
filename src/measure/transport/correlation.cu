@@ -276,7 +276,7 @@ void CorrelationHistory::sample(const Atom& atom, int sample, bool position)
     ++origins_;
   const auto field = position ? &Atom::unwrapped_position : &Atom::velocity_per_atom;
   if (devices_) {
-    devices_->sample_atoms(samples_, field, step, direction_ < 0 ? 0 : 3, direction_);
+    devices_->sample_atoms(samples_, field, step, direction_);
     if (ready)
       for (auto& block : blocks_) {
         gpu_detail::Device_Guard guard(block.device);

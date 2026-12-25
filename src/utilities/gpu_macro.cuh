@@ -108,7 +108,6 @@ inline bool gpu_peer_access_unavailable(gpuError_t status)
 #define gpublasDgemvBatched hipblasDgemvBatched
 #define gpublasDestroy hipblasDestroy
 #define gpublasCreate hipblasCreate
-#define gpublasSetStream hipblasSetStream
 #define GPUBLAS_SIDE_LEFT HIPBLAS_SIDE_LEFT
 #define GPUBLAS_OP_N HIPBLAS_OP_N
 
@@ -252,7 +251,6 @@ inline bool gpu_peer_access_unavailable(gpuError_t status)
 #endif
 #define gpublasDestroy cublasDestroy
 #define gpublasCreate cublasCreate
-#define gpublasSetStream cublasSetStream
 #define GPUBLAS_SIDE_LEFT CUBLAS_SIDE_LEFT
 #define GPUBLAS_OP_N CUBLAS_OP_N
 

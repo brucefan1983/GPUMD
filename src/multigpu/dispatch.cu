@@ -53,8 +53,6 @@ static bool supports_distributed_command(const std::vector<std::string>& tokens)
     "compute_hnemd",
     "compute_hnemdec",
     "compute_shc",
-    "compute_gkma",
-    "compute_hnema",
     "deform",
     "compute_chunk",
     "compute_react_count",

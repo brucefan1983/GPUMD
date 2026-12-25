@@ -128,7 +128,7 @@ public:
   {
     return distributed() ? partitions_[p].thermo : *thermo_;
   }
-  void transfer(int from, int to, const void* src, void* dst, size_t bytes);
+
   void receive(int from, int to, const void* src, void* dst, size_t bytes)
   {
     transfer_to_current(from, to, src, dst, bytes, partitions_[to].stream);
@@ -220,7 +220,7 @@ public:
     struct Block {
       int partition;
       size_t offset, size;
-      double* fields[12];
+      double* fields[6];
     };
 
     Block& add(int partition, int begin, int end, const int* selected);
@@ -229,12 +229,8 @@ public:
     std::vector<State_Route> routes;
     size_t generation = 0;
   };
-  void sample_atoms(
-    Atom_Samples& samples,
-    GPU_Vector<double> Atom::* field,
-    int step,
-    int virial_count = 0,
-    int direction = 0);
+  void
+  sample_atoms(Atom_Samples& samples, GPU_Vector<double> Atom::* field, int step, int direction);
 
   struct MigratingAtom {
     double position[3];

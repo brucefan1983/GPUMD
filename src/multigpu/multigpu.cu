@@ -331,12 +331,6 @@ void MultiGPU::initialize(const Box& box, double rc)
 
 static constexpr size_t staging_limit = 32 * 1024 * 1024;
 
-void MultiGPU::transfer(int from, int to, const void* src, void* dst, size_t bytes)
-{
-  gpu_detail::Device_Guard guard(partitions_[to].device_id);
-  receive(from, to, src, dst, bytes);
-}
-
 void MultiGPU::transfer_to_current(
   int from, int to, const void* src, void* dst, size_t bytes, const GPU_Stream& receive)
 {
