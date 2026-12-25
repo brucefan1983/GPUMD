@@ -26,9 +26,9 @@ def classical(repo):
     for name, fixture, copies, descriptor in (
             ('eam_zhou', 'cu', '28 2 2', 'potential.txt'),
             ('eam_dai', 't10_eam_dai_cu', '13 1 1', 'potential.txt'),
-            ('eam_alloy', 't10_eam_alloy_cuni', '16 1 1', 'potential.txt x'),
+            ('eam_alloy', 't10_eam_alloy_cuni', '16 1 1', 'potential.txt'),
             ('adp', 't10_adp_ta', '15 1 1', 'potential.txt'),
-            ('meam', 't10_meam_ge', '11 1 1', 'potential.txt x'),
+            ('meam', 't10_meam_ge', '11 1 1', 'potential.txt'),
             ('sw', 't10_sw_si', '10 1 1', 'potential.txt'),
             ('tersoff_1989', 't10_tersoff_1989_si', '9 1 1', 'potential.txt'),
             ('tersoff_1988', 't10_tersoff_1988_c', '8 1 1', 'potential.txt'),
