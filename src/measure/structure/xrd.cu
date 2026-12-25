@@ -462,7 +462,7 @@ const FormFactor* find_builtin_form_factor(const std::string& symbol)
   return nullptr;
 }
 
-__global__ void xrd_intensities(
+__global__ void xrd_amplitudes(
   const Node* nodes,
   const int number_atoms,
   const int number_selected,
@@ -471,8 +471,7 @@ __global__ void xrd_intensities(
   const int* types,
   const FormFactor* factors,
   const double* positions,
-  double* intensities,
-  const bool amplitudes)
+  double* amplitudes)
 {
   extern __shared__ double weights[];
   __shared__ double real_parts[block_size];
@@ -513,12 +512,9 @@ __global__ void xrd_intensities(
     }
     __syncthreads();
   }
-  if (lane == 0 && amplitudes) {
-    intensities[blockIdx.x] = real_parts[0];
-    intensities[blockIdx.x + gridDim.x] = imag_parts[0];
-  } else if (lane == 0) {
-    intensities[blockIdx.x] =
-      node.lp * (real_parts[0] * real_parts[0] + imag_parts[0] * imag_parts[0]) / number_selected;
+  if (lane == 0) {
+    amplitudes[blockIdx.x] = real_parts[0];
+    amplitudes[blockIdx.x + gridDim.x] = imag_parts[0];
   }
 }
 
@@ -540,7 +536,7 @@ struct XRD::Storage {
 
   Local_Atom_Range atoms;
   std::vector<Node> nodes;
-  std::vector<double> intensities, amplitudes;
+  std::vector<double> amplitudes;
   std::vector<FormFactor> cpu_factors;
   std::vector<bool> factor_initialized;
   std::vector<GPU_Vector<FormFactor>> factors;
@@ -774,14 +770,12 @@ void XRD::update_mesh(const Box& box)
     return;
   }
   const size_t buffer_size = std::min(storage_->nodes.size(), static_cast<size_t>(batch_size));
-  storage_->intensities.resize(buffer_size);
-  if (distributed())
-    storage_->amplitudes.resize(2 * buffer_size);
+  storage_->amplitudes.resize(2 * buffer_size);
   for (auto local_atoms : storage_->atoms) {
     auto& nodes = storage_->gpu_nodes[local_atoms.index];
     if (nodes.size() < buffer_size) {
       nodes.resize(buffer_size);
-      storage_->results[local_atoms.index].resize(distributed() ? 2 * buffer_size : buffer_size);
+      storage_->results[local_atoms.index].resize(2 * buffer_size);
     }
     if (storage_->nodes.size() <= batch_size)
       nodes.copy_from_host_async(storage_->nodes.data(), buffer_size, local_atoms.stream);
@@ -826,7 +820,7 @@ void XRD::end_of_step(
       if (storage_->nodes.size() > batch_size)
         nodes.copy_from_host_async(storage_->nodes.data() + start, count, local_atoms.stream);
       const auto& positions = bead ? local.position_beads[0] : local.position_per_atom;
-      xrd_intensities<<<count, block_size, num_factors * sizeof(double), local_atoms.stream>>>(
+      xrd_amplitudes<<<count, block_size, num_factors * sizeof(double), local_atoms.stream>>>(
         nodes.data(),
         local.number_of_atoms,
         selected.count,
@@ -835,30 +829,22 @@ void XRD::end_of_step(
         local.type.data(),
         storage_->factors[p].data(),
         positions.data(),
-        result.data(),
-        distributed());
+        result.data());
       GPU_CHECK_KERNEL
     }
-    if (distributed()) {
-      auto& amplitudes = storage_->amplitudes;
-      atoms.reduce_sum(storage_->results.data(), amplitudes.data(), 2 * count);
-      for (int i = 0; i < count; ++i) {
-        const double real = amplitudes[i];
-        const double imag = amplitudes[i + count];
-        storage_->intensities[i] =
-          storage_->nodes[start + i].lp * (real * real + imag * imag) / number_selected_;
-      }
-    } else {
-      storage_->results[0].copy_to_host(storage_->intensities.data(), count);
-    }
+    auto& amplitudes = storage_->amplitudes;
+    atoms.reduce_sum(storage_->results.data(), amplitudes.data(), 2 * count);
     for (int i = 0; i < count; ++i) {
       const auto& node = storage_->nodes[start + i];
-      if (!std::isfinite(storage_->intensities[i])) {
+      const double real = amplitudes[i];
+      const double imag = amplitudes[i + count];
+      const double intensity = node.lp * (real * real + imag * imag) / number_selected_;
+      if (!std::isfinite(intensity)) {
         PRINT_INPUT_ERROR(
           "compute_xrd produced a nonfinite intensity. Check coordinates and wavelength.");
       }
       output_ << node.h << ' ' << node.k << ' ' << node.l << ' ' << node.two_theta << ' '
-              << storage_->intensities[i] << '\n';
+              << intensity << '\n';
     }
   }
   output_.flush();
