@@ -171,6 +171,7 @@ def integrators(potential):
     yield md('fixed_moving', NVT, ('fix 0', 'move 1 .0001 0 0'))
     yield md('group_method', NVT, ('fix 1 0', 'move 1 1 .0001 0 0', 'compute_cmass 1 group 1 2'),
              ('cmass.out',), model=additional_groups(bulk))
+    yield md('global_correct', prefix=('correct_velocity 10',), steps=12, partitions=(2, 3))
     yield md('ramp_correct', prefix=('velocity_ramp vx -0.0001 0.0001 x 0 80 group 0 1',
                                      'correct_velocity 10 0'), steps=12)
     yield md('box', NVT, ('deform xx 0.001 xy 0.0001',),
@@ -180,8 +181,8 @@ def integrators(potential):
     yield md('fire_box', prefix=('minimize fire 1e-6 3 1 0',))
     yield md('fire_hydrostatic', prefix=('minimize fire 1e-6 3 1 1',))
     yield md('sd_fixed', prefix=('fix 0', 'minimize sd 1e-6 2'))
-    yield md('velocity_after_minimize', model=silicon(seeded=True),
-             prefix=('change_box .04 .013 .06', 'minimize fire 1e-6 2', 'velocity 300 seed 987'))
+    yield md('velocity_before_minimize', model=silicon(seeded=True),
+             prefix=('velocity 300 seed 987', 'change_box .04 .013 .06', 'minimize fire 1e-6 2'))
     yield md('migration_nvt', 'nvt_lan 300 310 100',
              ('compute_cmass 1 group 0 1', 'compute_msd 1 4 all_groups 0'),
              ('cmass.out', 'msd.out'), model=moving, steps=6, partitions=ALL)

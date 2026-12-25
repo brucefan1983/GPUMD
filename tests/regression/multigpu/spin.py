@@ -208,7 +208,7 @@ def cases(repo, p):
         xyz = interfaces(p, axis, empty=empty, spin=True, spin_velocity=velocity, seeded=fire)
         setup = [f'potential nep.txt {axis}', 'time_step .05']
         if fire:
-            setup += ['change_box .2 -.1 .1', 'minimize spin_fire 1e-12 4 1 0', 'velocity 300 seed 5524']
+            setup += ['velocity 300 seed 5524', 'change_box .2 -.1 .1', 'minimize spin_fire 1e-12 4 1 0']
 
         def segment(n):
             return ['ensemble ' + ensemble, *actions, 'dump_thermo 1', f'dump_restart {n}',
