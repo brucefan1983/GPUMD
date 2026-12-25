@@ -1256,7 +1256,6 @@ void MultiGPU::update_unwrapped_position(const Box& box)
 {
   if (!unwrapped_enabled_)
     return;
-  synchronize();
   for (int p = 0; p < number_of_partitions_; ++p) {
     auto& atom = local_atom(p);
     gpu_detail::Device_Guard guard(device_id(p));
@@ -1264,7 +1263,7 @@ void MultiGPU::update_unwrapped_position(const Box& box)
     if (atom.unwrapped_position.size() != size)
       atom.unwrapped_position.resize_reuse(size);
     if (size)
-      atom.update_unwrapped_position(box);
+      atom.update_unwrapped_position(box, stream(p));
   }
   synchronize();
 }

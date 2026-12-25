@@ -281,9 +281,6 @@ void Run::perform_a_run(const int number_of_steps)
       atoms.update_unwrapped_position(box_);
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
-    const bool update_unwrapped =
-      !multi || (multi->unwrapped_enabled() && (atom_.has_spin || sample.unwrapped));
-    const bool read_atoms = sample.atoms && !update_unwrapped;
     integrate_.compute2(
       time_step_,
       step,
@@ -294,10 +291,11 @@ void Run::perform_a_run(const int number_of_steps)
       thermo_,
       force_,
       sample.thermo,
-      read_atoms);
+      sample.atoms,
+      sample.unwrapped);
     multigpu_.check_box(box_);
-    if (update_unwrapped)
-      atoms.update_unwrapped_position(box_);
+    if (!multi)
+      atom_.update_unwrapped_position(box_);
 
     measure_.end_of_step(
       number_of_steps, step, global_time_, integrate_, group_, atom_, box_, thermo_, force_);

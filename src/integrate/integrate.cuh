@@ -117,7 +117,8 @@ public:
     GPU_Vector<double>& thermo,
     Force& force,
     bool sample_thermo = true,
-    bool read_atoms = true);
+    bool read_atoms = true,
+    bool unwrapped = false);
 
   void parse_ensemble(
     const std::vector<std::string>& tokens,

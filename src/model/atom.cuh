@@ -69,5 +69,5 @@ public:
   void update_type_size();
   void print_type_size() const;
   void enable_unwrapped_position();
-  void update_unwrapped_position(const Box& box);
+  void update_unwrapped_position(const Box& box, gpuStream_t stream = nullptr);
 };

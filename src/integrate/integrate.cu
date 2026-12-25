@@ -264,7 +264,8 @@ void Integrate::compute2(
   GPU_Vector<double>& thermo,
   Force& force,
   bool sample_thermo,
-  bool read_atoms)
+  bool read_atoms,
+  bool unwrapped)
 {
   Ensemble& ensemble = *ensemble_;
   const bool publish = !sample_on_host_ || step + 1 == number_of_steps;
@@ -276,8 +277,14 @@ void Integrate::compute2(
   if (thermo_after_step_) {
     ensemble.find_thermo(box.get_volume(), group, atom, thermo);
   }
-  const bool atoms_ready = !scales_after_thermo_ && (sample_thermo || publish);
-  if (multigpu_ && (!partition_streams_ || (read_atoms && !atoms_ready)))
+  if (!multigpu_)
+    return;
+  if (!partition_streams_)
+    multigpu_->synchronize();
+  if (multigpu_->unwrapped_enabled() && (unwrapped || atom.has_spin))
+    multigpu_->update_unwrapped_position(box);
+  else if (
+    partition_streams_ && read_atoms && (scales_after_thermo_ || (!sample_thermo && !publish)))
     multigpu_->synchronize();
 }
 
