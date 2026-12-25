@@ -34,11 +34,6 @@ class Atom;
 
 class NeighborManager;
 
-struct Neighbor_View {
-  Candidate_List list;
-  const GPU_Vector<double>& position;
-};
-
 class Force
 {
 public:
@@ -50,7 +45,7 @@ public:
   {
     return cutoff <= request_.coverage ? request_.list : Candidate_List{};
   }
-  Neighbor_View neighbors(int p, const Atom& atom) const;
+  Candidate_List requested_neighbors() const { return request_.list; }
 
   void parse_potential(
     const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input);

@@ -458,14 +458,6 @@ Measure::Step Measure::plan(int step)
   return result;
 }
 
-double Measure::neighbor_cutoff() const
-{
-  double cutoff = 0.0;
-  for (const auto& action : actions_)
-    cutoff = std::max(cutoff, action->neighbor_cutoff());
-  return cutoff;
-}
-
 void Measure::bind_samples()
 {
   for (auto& action : actions_)

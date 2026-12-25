@@ -31,7 +31,6 @@ class Action
 public:
   Action(void);
   virtual ~Action(void);
-  virtual double neighbor_cutoff() const { return 0.0; }
 
   void bind(Measure_Sample& sample) { sample_ = &sample; }
   enum class Update { None, Position, BeforeForce, AfterForce };

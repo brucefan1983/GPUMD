@@ -238,7 +238,7 @@ void Run::perform_a_run(const int number_of_steps)
     (type == EnsembleType::NVT_QTB || type == EnsembleType::TI_AS || type == EnsembleType::TI_RS)) {
     PRINT_INPUT_ERROR("Adaptive time stepping is not supported by NVT-QTB, TI_AS, or TI_RS.");
   }
-  force_.request_neighbors(std::max(integrate_.neighbor_cutoff(), measure_.neighbor_cutoff()));
+  force_.request_neighbors(integrate_.neighbor_cutoff());
   integrate_.prepare_thermo();
   measure_.bind_samples();
   integrate_.initialize(time_step_, atom_, box_, group_);
