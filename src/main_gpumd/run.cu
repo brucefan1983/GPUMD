@@ -237,7 +237,7 @@ void Run::perform_a_run(const int number_of_steps)
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
   multigpu_.synchronize();
 
-  MultiGPU* multi = multigpu_.distributed() ? &multigpu_ : nullptr;
+  MultiGPU* multi = multigpu_.active();
   const bool updates = measure_.has_updates();
   const bool stream_verlet = multi && type == EnsembleType::NVE && !atom_.has_spin && !updates;
   const double initial_time_step = time_step_;
@@ -455,7 +455,8 @@ void Run::parse_velocity(const std::vector<std::string>& tokens)
   if (!initial_position_.empty())
     initial_position_.swap(atom_.cpu_position_per_atom);
   if (!multigpu_.distributed() || multigpu_.initialized())
-    multigpu_.scatter(&Atom::velocity_per_atom, atom_.cpu_velocity_per_atom);
+    make_atom_range(multigpu_.active(), atom_)
+      .scatter(&Atom::velocity_per_atom, atom_.cpu_velocity_per_atom);
   if (!has_velocity_in_xyz_) {
     printf("Initialized velocities with input T = %g K.\n", initial_temperature);
   }
@@ -734,8 +735,7 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
     }
   } else {
     multigpu_.check_box(box_);
-    deform_atoms(
-      make_atom_range(multigpu_.distributed() ? &multigpu_ : nullptr, atom_), deformation_matrix);
+    deform_atoms(make_atom_range(multigpu_.active(), atom_), deformation_matrix);
     multigpu_.synchronize();
   }
 

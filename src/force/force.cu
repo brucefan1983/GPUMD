@@ -173,7 +173,7 @@ void Force::parse_potential(
   const RunInput& run_input,
   MultiGPU& devices)
 {
-  multigpu_ = devices.distributed() ? &devices : nullptr;
+  multigpu_ = devices.active();
 #ifdef GPUMD_WPE_ENABLED
   if (multigpu_)
     PRINT_INPUT_ERROR("MultiGPU does not support WPE.");

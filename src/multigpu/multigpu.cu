@@ -215,7 +215,6 @@ void MultiGPU::configure(
 {
   atom_ = &atom;
   group_ = &group;
-  thermo_ = &thermo;
   if (partitions < 1 || partitions > max_partitions)
     PRINT_INPUT_ERROR("The number of GPU partitions must be between 1 and 8.");
   number_of_partitions_ = partitions;

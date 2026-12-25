@@ -117,15 +117,12 @@ public:
   size_t atom_generation() const { return atom_generation_; }
   bool initialized() const { return number_of_bins_ > 0; }
   bool distributed() const { return number_of_partitions_ > 1; }
+  MultiGPU* active() { return distributed() ? this : nullptr; }
+  Atom& global_atom() const { return *atom_; }
   int number_of_atoms() const { return atom_->number_of_atoms; }
   int device_id(int p) const { return partitions_[p].device_id; }
   gpuStream_t stream(int p) const { return partitions_[p].stream.get(); }
-  Atom& local_atom(int p) { return distributed() ? partitions_[p].atom : *atom_; }
-  std::vector<Group>& local_group(int p) { return distributed() ? partitions_[p].group : *group_; }
-  GPU_Vector<double>& local_thermo(int p)
-  {
-    return distributed() ? partitions_[p].thermo : *thermo_;
-  }
+  Atom& local_atom(int p) { return partitions_[p].atom; }
 
   void receive(int from, int to, const void* src, void* dst, size_t bytes)
   {
@@ -157,11 +154,6 @@ public:
   void scatter(
     GPU_Vector<T> Atom::* field, const std::vector<T>& values, GPU_Vector<T>* target = nullptr)
   {
-    if (!distributed()) {
-      auto& data = target ? target[0] : (*atom_).*field;
-      data.copy_from_host(values.data(), values.size());
-      return;
-    }
     if (!target)
       synchronize();
     const size_t total = number_of_atoms();
@@ -288,7 +280,6 @@ private:
   bool remap_valid_ = false;
   Atom* atom_ = nullptr;
   std::vector<Group>* group_ = nullptr;
-  GPU_Vector<double>* thermo_ = nullptr;
   bool unwrapped_enabled_ = false;
   int number_of_partitions_ = 1;
   int partition_direction_ = -1;

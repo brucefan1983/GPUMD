@@ -26,45 +26,19 @@ class Atom_State
 public:
   void initialize(Local_Atom_Range atoms, size_t width = 1)
   {
-    initialize(atoms.partitions(), atoms.number_of_atoms(), width);
+    if (atoms.partitions())
+      initialize_partitions(*atoms.partitions(), -1, 0, width);
+    else
+      initialize(atoms.number_of_atoms(), width);
   }
-
-  void initialize(MultiGPU* multi, int n, size_t width = 1)
+  void initialize(int count, size_t width = 1)
   {
-    if (multi) {
-      initialize(*multi, -1, 0, width);
-    } else {
-      multi_ = nullptr;
-      width_ = width;
-      layout_.reset();
-      fields_.resize(1);
-      if (fields_[0].size() != width * n)
-        fields_[0].resize_reuse(width * n);
-    }
-  }
-
-  void initialize(MultiGPU& multi, int group = -1, int method = 0, size_t width = 1)
-  {
-    if (
-      multi_ == &multi && layout_ && layout_->generation == multi.atom_generation() &&
-      layout_->label == group && layout_->method == method && width_ == width)
-      return;
-    multi_ = &multi;
+    multi_ = nullptr;
+    layout_.reset();
     width_ = width;
-    layout_ = multi.atom_layout(group, method);
-    fields_.resize(multi.number_of_partitions());
-    for (int p = 0; p < multi.number_of_partitions(); ++p) {
-      gpu_detail::Device_Guard guard(multi.device_id(p));
-      const size_t size = width * layout_->ids[p].size();
-      if (fields_[p].size() != size)
-        fields_[p].resize_reuse(size);
-    }
-  }
-
-  void check_scalar_layout() const
-  {
-    if (width_ != 1 || (layout_ && layout_->label >= 0))
-      PRINT_INPUT_ERROR("Expected one scalar per atom.");
+    fields_.resize(1);
+    if (fields_[0].size() != width * count)
+      fields_[0].resize_reuse(width * count);
   }
 
   void gather(std::vector<T>& values)
@@ -87,18 +61,11 @@ public:
     else
       fields_[0].copy_from_host(values.data(), values.size());
   }
-  void update() { update(multi_); }
-
-  void update(MultiGPU* multi)
+  void update()
   {
-    if (multi)
-      update(*multi);
-  }
-
-  void update(MultiGPU& multi)
-  {
-    if (!layout_ || layout_->generation == multi.atom_generation())
+    if (!layout_ || layout_->generation == multi_->atom_generation())
       return;
+    auto& multi = *multi_;
     auto next = multi.atom_layout(layout_->label, layout_->method);
     const auto* route = multi.state_routes(*layout_, *next);
     const int count = multi.number_of_partitions();
@@ -126,21 +93,42 @@ public:
   void initialize_group(Local_Atom_Range atoms, const Group& group, int label, int method)
   {
     if (atoms.partitions())
-      initialize(*atoms.partitions(), label, method);
+      initialize_partitions(*atoms.partitions(), label, method, 1);
     else
-      initialize(nullptr, group.cpu_size[label]);
+      initialize(group.cpu_size[label]);
   }
   int global_id(int p, int i) const { return layout_ ? layout_->ids[p][i] : i; }
   Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(multi_, atom); }
   std::vector<GPU_Vector<T>>& fields() { return fields_; }
   GPU_Vector<T>& field(const Local_Atoms& local_atoms) { return fields_[local_atoms.index]; }
   T* data(int p) { return fields_[p].data(); }
-  const std::vector<int>& ids(int p) const { return layout_->ids[p]; }
-
-protected:
-  MultiGPU* multi_ = nullptr;
 
 private:
+  void initialize_partitions(MultiGPU& multi, int group, int method, size_t width)
+  {
+    if (
+      multi_ == &multi && layout_ && layout_->generation == multi.atom_generation() &&
+      layout_->label == group && layout_->method == method && width_ == width)
+      return;
+    multi_ = &multi;
+    width_ = width;
+    layout_ = multi.atom_layout(group, method);
+    fields_.resize(multi.number_of_partitions());
+    for (int p = 0; p < multi.number_of_partitions(); ++p) {
+      gpu_detail::Device_Guard guard(multi.device_id(p));
+      const size_t size = width * layout_->ids[p].size();
+      if (fields_[p].size() != size)
+        fields_[p].resize_reuse(size);
+    }
+  }
+
+  void check_scalar_layout() const
+  {
+    if (width_ != 1 || (layout_ && layout_->label >= 0))
+      PRINT_INPUT_ERROR("Expected one scalar per atom.");
+  }
+
+  MultiGPU* multi_ = nullptr;
   size_t width_ = 1;
   std::shared_ptr<MultiGPU::Atom_Layout> layout_;
   std::vector<GPU_Vector<T>> fields_;

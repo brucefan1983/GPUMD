@@ -65,7 +65,7 @@ bool Integrate::has_ensemble() const { return ensemble_ != nullptr; }
 
 void Integrate::bind(MultiGPU& multigpu)
 {
-  multigpu_ = multigpu.distributed() ? &multigpu : nullptr;
+  multigpu_ = multigpu.active();
   const bool spin = dynamic_cast<Spin_Ensemble*>(ensemble_.get()) != nullptr;
   const bool standard = multigpu_ && !spin;
   ensemble_->bind(multigpu);

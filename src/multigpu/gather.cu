@@ -31,12 +31,6 @@ void MultiGPU::gather(
   std::vector<T>* scratch,
   bool ready)
 {
-  if (!distributed()) {
-    auto& data = source ? source[0] : (*atom_).*field;
-    values.resize(data.size());
-    data.copy_to_host(values.data());
-    return;
-  }
   validate_order();
   if (!ready)
     synchronize();

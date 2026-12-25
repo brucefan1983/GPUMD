@@ -479,7 +479,7 @@ void Velocity::apply_ramp(
   Atom& atom,
   MultiGPU& multigpu)
 {
-  MultiGPU* multi = multigpu.distributed() ? &multigpu : nullptr;
+  MultiGPU* multi = multigpu.active();
   if (multi && !multi->initialized()) {
     const int n = atom.number_of_atoms;
     for (int i = 0; i < n; ++i) {
@@ -558,7 +558,7 @@ void Velocity::correct_velocity(
 
   const int method = velocity_correction_group_method;
   const int num_groups = method < 0 ? 1 : group[method].number;
-  MultiGPU* multi = multigpu.distributed() ? &multigpu : nullptr;
+  MultiGPU* multi = multigpu.active();
   auto atoms = make_atom_range(multi, atom);
   correction_sums_.resize(atoms.size());
   correction_parameters_.resize(atoms.size());

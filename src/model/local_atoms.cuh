@@ -30,11 +30,9 @@ struct Local_Atoms {
       stream(multi ? multi->stream(p) : default_stream),
       global_id(multi ? multi->partition(p).global_id.data() : nullptr),
       index(p),
-      groups_(multi ? &multi->local_group(p) : nullptr)
+      groups_(multi ? &multi->partition(p).group : nullptr)
   {
   }
-
-  Local_Atoms(MultiGPU* multi, int p) : Local_Atoms(multi, p, multi->local_atom(p)) {}
 
   const Group& group(const Group& global, int method = 0) const
   {
@@ -61,21 +59,13 @@ private:
 class Local_Atom_Range
 {
 public:
-  Local_Atom_Range(MultiGPU* multi, Atom* global, gpuStream_t stream)
+  Local_Atom_Range(MultiGPU* multi, Atom& global, gpuStream_t stream)
     : multi_(multi), global_(global), stream_(stream)
   {
   }
   MultiGPU* partitions() const { return multi_; }
-  Atom& global() const
-  {
-    if (!global_)
-      PRINT_INPUT_ERROR("Global atoms are unavailable for this local range.");
-    return *global_;
-  }
-  int number_of_atoms() const
-  {
-    return multi_ ? multi_->number_of_atoms() : global_->number_of_atoms;
-  }
+  Atom& global() const { return global_; }
+  int number_of_atoms() const { return global_.number_of_atoms; }
   int size() const { return multi_ ? multi_->number_of_partitions() : 1; }
   void gather(GPU_Vector<double> Atom::* field, std::vector<double>& values) const
   {
@@ -120,7 +110,7 @@ public:
   {
     if (multi_)
       return multi_->read_partials(partial, width, include_empty);
-    if (include_empty || global_->number_of_atoms) {
+    if (include_empty || number_of_atoms()) {
       if (stream_)
         CHECK(gpuStreamSynchronize(stream_));
       partial->copy_to_host(single, width);
@@ -148,21 +138,21 @@ public:
   }
   bool operator!=(const Local_Atom_Range& other) const { return index_ != other.index_; }
   void operator++() { ++index_; }
-  Local_Atoms operator*() const
-  {
-    return Local_Atoms(multi_, index_, global_ ? *global_ : multi_->local_atom(index_), stream_);
-  }
+  Local_Atoms operator*() const { return Local_Atoms(multi_, index_, global_, stream_); }
 
 private:
   MultiGPU* multi_;
-  Atom* global_;
+  Atom& global_;
   gpuStream_t stream_;
   int index_ = 0;
 };
 
 inline Local_Atom_Range make_atom_range(MultiGPU* multi, Atom& global, gpuStream_t stream = nullptr)
 {
-  return {multi, &global, stream};
+  return {multi, global, stream};
 }
 
-inline Local_Atom_Range make_atom_range(MultiGPU* multi) { return {multi, nullptr, nullptr}; }
+inline Local_Atom_Range make_atom_range(MultiGPU* multi)
+{
+  return {multi, multi->global_atom(), nullptr};
+}

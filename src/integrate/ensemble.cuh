@@ -86,10 +86,7 @@ class Langevin_State;
 class Ensemble
 {
 public:
-  void bind(MultiGPU& multigpu)
-  {
-    multigpu_ = multigpu.number_of_partitions() > 1 ? &multigpu : nullptr;
-  }
+  void bind(MultiGPU& multigpu) { multigpu_ = multigpu.active(); }
   bool publish_thermo = true;
   double* thermo_sample = nullptr;
 
