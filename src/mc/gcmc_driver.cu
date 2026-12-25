@@ -73,25 +73,6 @@ int find_nep_type(const std::vector<std::string>& atom_symbols, const std::strin
   return -1;
 }
 
-bool is_one_shot_keyword(const std::string& keyword)
-{
-  static const char* one_shot_keywords[] = {
-    "replicate",
-    "change_box",
-    "minimize",
-    "compute_phonon",
-    "compute_hessian",
-    "compute_cohesive",
-    "compute_elastic",
-    "velocity_ramp"};
-  for (const char* one_shot_keyword : one_shot_keywords) {
-    if (keyword == one_shot_keyword) {
-      return true;
-    }
-  }
-  return false;
-}
-
 std::string format_real(const double value)
 {
   char buffer[32];
@@ -543,7 +524,7 @@ void GCMC_Driver::analyze_run(const RunInput& run_input)
         PRINT_INPUT_ERROR("number of steps should be an integer.\n");
       }
       run_line_ = n;
-    } else if (is_one_shot_keyword(tokens[0]) && run_line_ >= 0) {
+    } else if (input_lines[n].first_subrun_only() && run_line_ >= 0) {
       const std::string error = tokens[0] + " should appear before run when mc gcmc is used.\n";
       PRINT_INPUT_ERROR(error.c_str());
     }
@@ -595,7 +576,7 @@ void GCMC_Driver::build_subruns(const RunInput& run_input)
         if (get_subrun_output_line(input_lines[n], num_steps_md_, k, subrun_line)) {
           lines.emplace_back(subrun_line);
         }
-      } else if (k == 0 || !is_one_shot_keyword(tokens[0])) {
+      } else if (k == 0 || !input_lines[n].first_subrun_only()) {
         lines.emplace_back(input_lines[n].raw_line);
       }
     }
