@@ -2989,7 +2989,7 @@
     },
     {
       "id": "replicate_velocity_unseeded",
-      "description": "Unseeded velocity reset follows default initialization of the final replicated system",
+      "description": "Unseeded initialization preserves the random sequence for the replicated system",
       "suites": [
         "first_step_init",
         "full"

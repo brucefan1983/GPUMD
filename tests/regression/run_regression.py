@@ -194,35 +194,33 @@ def validate_input_command_order(input_path: Path, case_id: str, style: str) -> 
             f"Case {case_id} must place replicate at the first effective command"
         )
 
-    # Compatibility cases relax placement of run settings and Actions around
-    # ensemble and may append another potential between completed runs. The
-    # replicate and one-global-command rules still apply.
-
-    for keyword in ("dftd3", "kspace"):
+    for keyword in ("dftd3", "kspace", "velocity"):
         if keywords.count(keyword) > 1:
             raise ConfigurationError(
                 f"Case {case_id} contains more than one {keyword} command"
             )
 
-    first_run = keywords.index("run") if "run" in keywords else len(keywords)
-    potential_indices = [i for i, keyword in enumerate(keywords) if keyword == "potential"]
-    if potential_indices and style == "canonical":
-        if max(potential_indices) >= first_run:
-            raise ConfigurationError(
-                f"Case {case_id} must place all potential commands before the first run"
-            )
-        for index in range(min(potential_indices), max(potential_indices) + 1):
-            if keywords[index] != "potential":
-                raise ConfigurationError(
-                    f"Case {case_id} potential commands must form one contiguous block"
-                )
-    elif potential_indices and min(potential_indices) >= first_run:
+    first_calculation = next(
+        (i for i, key in enumerate(keywords) if key in ("minimize", "run")), len(keywords)
+    )
+    if "potential" in keywords[first_calculation:]:
         raise ConfigurationError(
-            f"Case {case_id} must place its first potential before the first run"
+            f"Case {case_id} must place all potential commands before the first minimize or run"
         )
-    first_ensemble = keywords.index("ensemble") if "ensemble" in keywords else len(keywords)
-    if "velocity" in keywords[min(first_ensemble, first_run):]:
-        raise ConfigurationError(f"Case {case_id} must place velocity before the first ensemble or run")
+    if style == "canonical":
+        first = keywords.index("potential")
+        count = keywords.count("potential")
+        if keywords[first:first + count] != ["potential"] * count:
+            raise ConfigurationError(
+                f"Case {case_id} potential commands must form one contiguous block"
+            )
+    if "velocity" in keywords:
+        for key in keywords[:keywords.index("velocity")]:
+            if key in (
+                "change_box", "velocity_ramp", "correct_velocity", "add_random_force",
+                "minimize", "ensemble", "run",
+            ):
+                raise ConfigurationError(f"Case {case_id} must place velocity before {key}")
 
 
 def ensemble_keywords(path: Path, case_id: str) -> List[str]:

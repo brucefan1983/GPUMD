@@ -318,11 +318,11 @@ boundary. Pending non-immediate settings are consumed by the next `run`, and
 compatibility cases preserve that supported behavior.
 
 For canonical and compatibility inputs, `replicate`, when present, is the
-first effective command; comments and blank lines may precede it. `dftd3` and
-`kspace` may each occur at most once. Canonical inputs keep a contiguous
-potential block before the first run. Compatibility inputs may append another
-potential between completed runs. Place `velocity` before the first `ensemble`
-or `run` command.
+first effective command. Comments and blank lines may precede it. `dftd3`,
+`kspace` and `velocity` may each occur at most once. Declare all potentials
+before the first `minimize` or `run`. Canonical inputs keep a contiguous
+potential block. Place `velocity` before `velocity_ramp`, `correct_velocity`,
+`change_box`, `add_random_force`, `minimize`, `ensemble` and `run`.
 
 ## Reports and retained work
 

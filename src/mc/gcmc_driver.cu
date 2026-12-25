@@ -73,25 +73,6 @@ int find_nep_type(const std::vector<std::string>& atom_symbols, const std::strin
   return -1;
 }
 
-bool is_one_shot_keyword(const std::string& keyword)
-{
-  static const char* one_shot_keywords[] = {
-    "replicate",
-    "change_box",
-    "minimize",
-    "compute_phonon",
-    "compute_hessian",
-    "compute_cohesive",
-    "compute_elastic",
-    "velocity_ramp"};
-  for (const char* one_shot_keyword : one_shot_keywords) {
-    if (keyword == one_shot_keyword) {
-      return true;
-    }
-  }
-  return false;
-}
-
 std::string format_real(const double value)
 {
   char buffer[32];
@@ -310,23 +291,19 @@ public:
   int num_subruns = 0;
 
   void initialize(const RunInput& run_input);
-  RunInput prepare_subrun(int run_idx);
-  void mc_step(int run_idx);
+  RunInput prepare_subrun(const RunInput& run_input, int run_idx);
+  void mc_step(const RunInput& run_input, int run_idx);
 
 private:
   void parse_gcmc(const std::vector<std::string>& tokens);
   void analyze_run(const RunInput& run_input);
-  void build_subruns(const RunInput& run_input);
   void create_ensemble(const RunInput& run_input, const Atom& atom);
 
-  std::vector<std::string> input_raw_lines_;
-  std::vector<std::vector<std::string>> subrun_lines_;
   std::vector<std::string> atom_symbols_in_nep_;
   std::vector<std::string> type_symbols_;
   std::unique_ptr<MC_Ensemble_GCMC> gcmc_;
 
   int gcmc_line_ = -1;
-  int run_line_ = -1;
   int num_steps_md_ = 0;
   int num_steps_total_ = 0;
   double temperature_initial_ = 0.0;
@@ -501,6 +478,7 @@ void GCMC_Driver::parse_gcmc(const std::vector<std::string>& tokens)
 
 void GCMC_Driver::analyze_run(const RunInput& run_input)
 {
+  bool has_run = false;
   int number_of_potentials = 0;
   const std::vector<RunInputLine>& input_lines = run_input.lines();
   for (int n = 0; n < (int)input_lines.size(); ++n) {
@@ -536,19 +514,19 @@ void GCMC_Driver::analyze_run(const RunInput& run_input)
     } else if (tokens[0] == "potential_mode") {
       PRINT_INPUT_ERROR("mc gcmc cannot be used together with potential_mode.");
     } else if (tokens[0] == "run") {
-      if (run_line_ >= 0) {
+      if (has_run) {
         PRINT_INPUT_ERROR("run should appear only once in run.in when mc gcmc is used.\n");
       }
       if (tokens.size() < 2 || !is_valid_int(tokens[1], &num_steps_total_)) {
         PRINT_INPUT_ERROR("number of steps should be an integer.\n");
       }
-      run_line_ = n;
-    } else if (is_one_shot_keyword(tokens[0]) && run_line_ >= 0) {
+      has_run = true;
+    } else if (has_run && input_lines[n].first_subrun_only()) {
       const std::string error = tokens[0] + " should appear before run when mc gcmc is used.\n";
       PRINT_INPUT_ERROR(error.c_str());
     }
   }
-  if (run_line_ < 0) {
+  if (!has_run) {
     PRINT_INPUT_ERROR("run.in should contain a run keyword when mc gcmc is used.\n");
   }
 
@@ -561,43 +539,6 @@ void GCMC_Driver::analyze_run(const RunInput& run_input)
   for (const auto& line : input_lines) {
     if (!line.tokens.empty()) {
       check_output_intervals(line.tokens, num_steps_md_);
-    }
-  }
-}
-
-void GCMC_Driver::build_subruns(const RunInput& run_input)
-{
-  const std::vector<RunInputLine>& input_lines = run_input.lines();
-  std::string dump_line =
-    "dump_xyz " + std::to_string(num_steps_md_) + " " + SUBRUN_XYZ + " mass velocity";
-  if (num_grouping_methods_ > 0) {
-    dump_line += " group_labels";
-  }
-  dump_line += " precision double";
-
-  subrun_lines_.assign(num_subruns, std::vector<std::string>());
-  for (int k = 0; k < num_subruns; ++k) {
-    std::vector<std::string>& lines = subrun_lines_[k];
-    for (int n = 0; n < (int)input_lines.size(); ++n) {
-      const std::vector<std::string>& tokens = input_lines[n].tokens;
-      if (n == gcmc_line_) {
-        continue;
-      }
-      if (n == run_line_) {
-        lines.emplace_back(dump_line);
-        lines.emplace_back("run " + std::to_string(num_steps_md_));
-      } else if (tokens.empty()) {
-        lines.emplace_back(input_lines[n].raw_line);
-      } else if (tokens[0] == "ensemble") {
-        lines.emplace_back(get_subrun_ensemble_line(input_lines[n], k, num_subruns));
-      } else if (is_periodic_output_keyword(tokens[0])) {
-        std::string subrun_line;
-        if (get_subrun_output_line(input_lines[n], num_steps_md_, k, subrun_line)) {
-          lines.emplace_back(subrun_line);
-        }
-      } else if (k == 0 || !is_one_shot_keyword(tokens[0])) {
-        lines.emplace_back(input_lines[n].raw_line);
-      }
     }
   }
 }
@@ -653,9 +594,6 @@ void GCMC_Driver::initialize(const RunInput& run_input)
       "gcmc_subrun.xyz already exists; move or remove it before running mc gcmc.\n");
   }
 
-  for (const auto& line : run_input.lines()) {
-    input_raw_lines_.emplace_back(line.raw_line);
-  }
   const std::string potential_file_name = get_first_potential_filename(run_input);
   if (potential_file_name.empty()) {
     PRINT_INPUT_ERROR("There is no 'potential' keyword in run.in.");
@@ -684,28 +622,52 @@ void GCMC_Driver::initialize(const RunInput& run_input)
                       "methods in model.xyz.\n");
   }
 
-  build_subruns(run_input);
   create_ensemble(run_input, atom);
   copy_file("model.xyz", "model.xyz.original");
   printf("Split run.in into %d sub-runs of %d steps for mc gcmc.\n", num_subruns, num_steps_md_);
 }
 
-RunInput GCMC_Driver::prepare_subrun(int run_idx)
+RunInput GCMC_Driver::prepare_subrun(const RunInput& run_input, int run_idx)
 {
   printf("Running sub-run %d / %d.\n", run_idx + 1, num_subruns);
   fflush(stdout);
 
-  return RunInput(subrun_lines_[run_idx]);
+  std::vector<std::string> lines;
+  for (const auto& line : run_input.lines()) {
+    const auto& tokens = line.tokens;
+    if (tokens.empty()) {
+      lines.push_back(line.raw_line);
+      continue;
+    }
+    const auto& key = tokens[0];
+    if (key == "mc" || (run_idx && line.first_subrun_only()))
+      continue;
+    if (key == "run") {
+      const auto steps = std::to_string(num_steps_md_);
+      lines.emplace_back(
+        "dump_xyz " + steps + " " + SUBRUN_XYZ + " mass velocity" +
+        (num_grouping_methods_ ? " group_labels" : "") + " precision double");
+      lines.emplace_back("run " + steps);
+    } else if (key == "ensemble") {
+      lines.emplace_back(get_subrun_ensemble_line(line, run_idx, num_subruns));
+    } else if (is_periodic_output_keyword(key)) {
+      std::string output;
+      if (get_subrun_output_line(line, num_steps_md_, run_idx, output))
+        lines.push_back(output);
+    } else {
+      lines.push_back(line.raw_line);
+    }
+  }
+  return RunInput(lines);
 }
 
-void GCMC_Driver::mc_step(int run_idx)
+void GCMC_Driver::mc_step(const RunInput& run_input, int run_idx)
 {
   std::remove("model.xyz");
   if (std::rename(SUBRUN_XYZ, "model.xyz") != 0) {
     PRINT_INPUT_ERROR("Failed to move gcmc_subrun.xyz to model.xyz.");
   }
 
-  RunInput run_input(input_raw_lines_);
   Atom atom;
   Box box;
   std::vector<Group> groups;
@@ -746,10 +708,9 @@ void run_gcmc(const RunInput& run_input)
   GCMC_Driver driver;
   driver.initialize(run_input);
   for (int i = 0; i < driver.num_subruns; ++i) {
-    RunInput subrun_input = driver.prepare_subrun(i);
     {
-      Run run(subrun_input);
+      Run run(driver.prepare_subrun(run_input, i));
     }
-    driver.mc_step(i);
+    driver.mc_step(run_input, i);
   }
 }

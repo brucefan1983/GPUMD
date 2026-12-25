@@ -27,9 +27,9 @@ For an ordinary MD simulation:
 1. If needed, use :ref:`replicate <kw_replicate>` before loading a potential.
 2. Load the interaction model with :ref:`potential <kw_potential>`.
    To combine several NEP models, follow the ``potential`` commands with :ref:`potential_mode <kw_potential_mode>`.
-3. If needed, relax the structure with :ref:`minimize <kw_minimize>`.
-4. Set the initial temperature with :ref:`velocity <kw_velocity>` if ``model.xyz`` does not supply velocities.
+3. Set the initial temperature with :ref:`velocity <kw_velocity>` if ``model.xyz`` does not supply velocities.
    The default is 300 K. If velocities are supplied, GPUMD uses them and ignores this initial-temperature setting.
+4. If needed, relax the structure with :ref:`minimize <kw_minimize>`.
 5. Choose the :ref:`ensemble <kw_ensemble>` and :ref:`time step <kw_time_step>`, then add the required control, measurement, and output commands.
 6. Execute :ref:`run <kw_run>` for the desired number of steps.
 

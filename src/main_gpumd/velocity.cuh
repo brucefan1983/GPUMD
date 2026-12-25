@@ -20,6 +20,7 @@
 
 class Atom;
 class Group;
+class Local_Atom_Range;
 
 class Velocity
 {
@@ -28,14 +29,9 @@ public:
   int velocity_correction_interval = 1000;
   int velocity_correction_group_method = -1;
 
-  void initialize_cpu(
-    const bool has_velocity_in_xyz,
-    const double initial_temperature,
-    Atom& atom,
-    bool use_seed,
-    int seed);
+  void initialize_cpu(const double initial_temperature, Atom& atom, bool use_seed, int seed);
 
-  void correct_velocity(const int step, const std::vector<Group>& group, Atom& atom);
+  void correct_velocity(int step, const std::vector<Group>& group, const Local_Atom_Range& atoms);
 
   void apply_ramp(
     const int vdim,
@@ -47,19 +43,12 @@ public:
     const int method,
     const int label,
     const std::vector<Group>& group,
-    Atom& atom);
+    const Local_Atom_Range& atoms);
 
   void finalize();
 
 private:
   GPU_Vector<double> correction_sums_;
-  GPU_Vector<double> correction_parameters_;
-
-  void correct_velocity(
-    const int N,
-    const std::vector<double>& cpu_mass,
-    const std::vector<double>& cpu_position_per_atom,
-    std::vector<double>& cpu_velocity_per_atom);
 
   void scale(
     const double initial_temperature,

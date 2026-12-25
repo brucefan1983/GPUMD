@@ -63,13 +63,6 @@ static bool is_heat_ensemble(const EnsembleType type)
 
 bool Integrate::has_ensemble() const { return ensemble_ != nullptr; }
 
-void Integrate::prepare_thermo()
-{
-  thermo_after_step_ = (is_heat_ensemble(type_) && type_ != EnsembleType::HEAT_TTM) ||
-                       type_ == EnsembleType::WALL_MIRROR || type_ == EnsembleType::WALL_HARMONIC ||
-                       type_ == EnsembleType::WALL_PISTON;
-}
-
 EnsembleType Integrate::get_type() const { return type_; }
 
 int Integrate::get_fixed_group() const { return fixed_group_; }
@@ -172,6 +165,9 @@ void Integrate::initialize(double time_step, Atom& atom, Box& box, const std::ve
     }
   }
 
+  thermo_after_step_ = (is_heat_ensemble(type_) && type_ != EnsembleType::HEAT_TTM) ||
+                       type_ == EnsembleType::WALL_MIRROR || type_ == EnsembleType::WALL_HARMONIC ||
+                       type_ == EnsembleType::WALL_PISTON;
   Ensemble& ensemble = *ensemble_;
   ensemble.fixed_group = fixed_group_;
   ensemble.fixed_grouping_method = fixed_grouping_method_;
