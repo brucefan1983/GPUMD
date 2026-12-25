@@ -42,6 +42,9 @@ public:
     GPU_Stream communication;
     GPU_Event ghost_ready;
     GPU_Vector<int> position_changed;
+    GPU_Vector<Neighbor_Error> neighbor_error;
+    GPU_Pinned_Vector<Neighbor_Error> host_neighbor_error;
+
     Atom atom;
     std::vector<Group> group;
     GPU_Vector<double> thermo;
@@ -94,6 +97,14 @@ public:
         atom.force_per_atom,
         atom.virial_per_atom,
         stream.get());
+    }
+
+    void check_neighbor_error(int p) const
+    {
+      if (host_neighbor_error.size() && host_neighbor_error[0].kind) {
+        fprintf(stderr, "Partition %d, local index.\n", p);
+        host_neighbor_error[0].check();
+      }
     }
 
     void update_labels(const std::vector<Group>& global);

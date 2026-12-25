@@ -517,10 +517,15 @@ class ToolTests(unittest.TestCase):
                 runner.validate_log(case, 'physical', 2, 0, bad, 'cuda')
         case.kind, case.reason = 'reject', 'partition direction'
         runner.validate_log(case, 'logical', 2, 1, single + 'Input Error: partition direction', 'cuda')
-        case.kind = 'trap'
-        runner.validate_log(case, 'logical', 2, 1, single + axis + 'CUDA Error:\nError code: 715', 'cuda')
-        with self.assertRaises(checks.CheckError):
-            runner.validate_log(case, 'logical', 2, 1, single + axis + 'CUDA Error:\nError code: 700', 'cuda')
+        for key in ('radial', 'angular'):
+            case.name = 'overflow_' + key
+            case.reason = f'NEP {key} neighbor count for atom'
+            error = f'Input Error:\nError text: {case.reason} 1312 is 28, exceeding the model limit of 1.'
+            runner.validate_log(case, 'logical', 2, 1, single + axis + error, 'cuda')
+            for bad in (error, axis + error.replace(key, 'other'), axis + error.replace('28', '1'),
+                        axis + 'CUDA Error:\nError code: 715', axis + error + 'CUDA Error'):
+                with self.assertRaises(checks.CheckError):
+                    runner.validate_log(case, 'logical', 2, 1, single + bad, 'cuda')
 
     def test_catalogue_and_selection(self):
         base = cli.catalogue()

@@ -82,8 +82,8 @@ Positive comparisons use the same generated input and checks on each target.
 The runner reuses the ordinary result within a case for identical input hashes.
 When both targets run at the same P it also compares their outputs directly.
 The replica case checks scheduling and the temperature ladder independently.
-Failure cases require the expected diagnostic. A GPU trap must occur in a
-partitioned run and report a supported error code.
+Failure cases require the expected diagnostic. Radial and angular overflow cases require a
+partitioned run and an input error reporting a neighbor count above the model limit.
 
 Checks include numerical finiteness, output shape, atom identity, thermo and
 frame consistency, and comparisons against controls. The restart check uses

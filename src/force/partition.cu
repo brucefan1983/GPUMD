@@ -107,13 +107,20 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
           part.update_labels(multigpu.groups());
         const int rows = all_rows ? part.num_local : part.num_centers;
         part.neighbor_manager.check_cutoff(model.domain_cutoff());
+        auto domain = part.force_domain(box);
+        domain.pending_error = part.neighbor_error.data();
         model.compute_domain(
-          part.force_domain(box),
+          domain,
           candidate_list(part.neighbor_manager, rows),
           {part.local_group,
            static_cast<float>(temperature_),
            layers ? part.local_id.data() : nullptr,
            rebuilt});
+        if (
+          domain.pending_error &&
+          (i + 1 == potentials_.size() || domain_potentials_[i + 1].empty()))
+          part.neighbor_error.copy_to_host_async(
+            part.host_neighbor_error.data(), local_atoms.stream);
       }
     }
   }

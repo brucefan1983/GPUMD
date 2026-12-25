@@ -41,6 +41,8 @@ void MultiGPU::synchronize()
       CHECK(gpuDeviceSynchronize());
     }
   }
+  for (int p = 0; p < number_of_partitions_; ++p)
+    partitions_[p].check_neighbor_error(p);
 }
 
 void MultiGPU::order_partition_streams()
@@ -1058,6 +1060,7 @@ bool MultiGPU::any_partition_changed()
     if (!partitions_[p].atom.number_of_atoms)
       continue;
     partitions_[p].stream.synchronize();
+    partitions_[p].check_neighbor_error(p);
     if (changed_[p])
       rebuild = true;
   }

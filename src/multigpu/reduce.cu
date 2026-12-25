@@ -79,6 +79,7 @@ void MultiGPU::find_thermo(
     if (!part.atom.number_of_atoms)
       continue;
     part.stream.synchronize();
+    part.check_neighbor_error(p);
     for (int i = 0; i < properties; ++i)
       total[i] += host_thermo_[8 * p + i];
   }

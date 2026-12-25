@@ -236,6 +236,12 @@ void Force::parse_potential(
           nep_models_.push_back(std::make_unique<NEP_Model>(file, p == 0));
           parameters = nep_models_.back().get();
         }
+        auto& part = devices.partition(p);
+        if (!part.neighbor_error.size()) {
+          part.neighbor_error.resize(1, {});
+          part.host_neighbor_error.resize(1);
+          part.host_neighbor_error.fill({});
+        }
         auto local = std::make_unique<NEP>(*parameters, 1);
         if (!p)
           potential = std::move(local);

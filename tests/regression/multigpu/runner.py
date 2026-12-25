@@ -19,7 +19,7 @@ from common.output_checks import sha256_file
 from common.runtime import require_executable
 
 
-NEGATIVE = ('invalid_count', 'reject', 'trap')
+NEGATIVE = ('invalid_count', 'reject')
 
 
 def devices(backend, selection):
@@ -52,7 +52,7 @@ def environment(backend, visible, kind, p, override=None):
 def validate_log(case, kind, p, status, log, backend):
     finished = 'Finished running GPUMD.' in log
     failed = 'CUDA Error' in log or 'HIP Error' in log
-    if failed and case.kind != 'trap':
+    if failed:
         diagnostic = re.search(r'Error text:\s*([^\n]+)', log)
         raise CheckError(diagnostic[1] if diagnostic else f'{backend} runtime error')
     exact('DEBUG is on:' in log, 'Use -DDEBUG for reproducible GPUMD comparisons')
@@ -60,18 +60,16 @@ def validate_log(case, kind, p, status, log, backend):
     exact(re.findall(r'number of GPUs = (\d+)', log) == [str(visible)], 'Incorrect visible GPU count')
     if case.kind in NEGATIVE:
         exact(status != 0 and not finished, 'Expected failure, GPUMD succeeded')
-        if case.kind == 'trap':
-            codes = r'715|719' if backend == 'cuda' else r'710|715|719'
-            exact(failed and re.search(r'Error code:\s*(' + codes + r')\b', log),
-                  'Expected GPU trap for neighbor overflow')
-            exact(f'GPU partitions along {case.axis} = {p}.' in log, 'Trap outside partitioned run')
-        else:
-            if case.name == 'geometry_shrink':
-                exact(f'GPU partitions along x = {p}.' in log and log.count('Speed of this run') == 1
-                      and log.find('Change box:') > log.find('Speed of this run'),
-                      'Expected first run to complete before shrinking the box')
-            exact(status > 0 and 'Input Error' in log and case.reason in log,
-                  f'Expected input error containing {case.reason!r}')
+        exact(status > 0 and 'Input Error' in log and case.reason in log,
+              f'Expected input error containing {case.reason!r}')
+        if case.name in ('overflow_radial', 'overflow_angular'):
+            exact(f'GPU partitions along {case.axis} = {p}.' in log, 'Overflow outside partitioned run')
+            match = re.search(re.escape(case.reason) + r' \d+ is (\d+), exceeding the model limit of 1\.', log)
+            exact(match and int(match[1]) > 1, 'Expected neighbor count above one')
+        if case.name == 'geometry_shrink':
+            exact(f'GPU partitions along x = {p}.' in log and log.count('Speed of this run') == 1
+                  and log.find('Change box:') > log.find('Speed of this run'),
+                  'Expected first run to complete before shrinking the box')
         return {}
     exact(status == 0 and finished, f'GPUMD did not finish normally (status {status})')
     distributed = case.kind == 'distributed' and p > 1
