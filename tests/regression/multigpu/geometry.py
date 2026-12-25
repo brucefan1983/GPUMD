@@ -171,7 +171,7 @@ def cases(repo, p):
             ('geometry_open', 'z', halo(p, False), (1,), partial(verify_halo, False))):
         selected = axis != 'z'
         dt = .25 if selected else .001
-        text = f'potential nep.txt {axis}\ntime_step {dt}\n'
+        text = f'potential nep.txt\ntime_step {dt}\n'
         for count in steps:
             if selected:
                 text += 'compute_cmass 1 group 0 1\n'
@@ -190,7 +190,7 @@ def cases(repo, p):
     x = before * .5 * (8 / (8 * p + 1) + 1 / p)
     atoms = [(x, 4, 8, .001, 0, 0), (x + 2.6, 4, 8, -.001, 0, 0)]
     step = segment(1, 1, selected=False)
-    text = 'potential nep.txt x\ntime_step .001\n' + step + f'change_box -{CELL} 0 0\n' + step
+    text = 'potential nep.txt\ntime_step .001\n' + step + f'change_box -{CELL} 0 0\n' + step
     files = {'model.xyz': model((before, 20, 20), atoms), 'nep.txt': potential, 'run.in': text}
     spec = dict(kind='short', name='geometry_resize', changing_box=True, selected=False,
                 times=[.001, .002])
@@ -210,16 +210,16 @@ def cases(repo, p):
         name = 'geometry_auto_' + axis
         spec = dict(kind='short', name=name, changing_box=False, selected=False, times=[.001])
         yield Case(name, 'geometry', files, partitions=(2, 3, 8), axis=axis, quick=axis == 'z', spec=spec)
-        explicit = f'potential nep.txt {excluded}\nensemble nve\nrun 1\n'
+        explicit = 'potential nep.txt\nensemble nve\nrun 1\n'
         yield Case('geometry_reject_' + excluded, 'geometry', {**files, 'run.in': explicit},
-                   outputs=(), partitions=(2,), kind='reject', reason='partition direction must be periodic',
+                   outputs=(), partitions=(2,), axis=excluded, kind='reject', reason='partition direction must be periodic',
                    quick=excluded == 'x')
 
     files = {'model.xyz': model((length - .5, 20, length + 18), atoms, 'T T F'),
              'nep.txt': potential, 'run.in': auto}
     yield Case('geometry_short_periodic', 'geometry', files, (), ALL, kind='reject', reason=MIN_CELLS)
 
-    run = 'potential nep.txt x\ntime_step .25\nensemble nve\nrun 1\n'
+    run = 'potential nep.txt\ntime_step .25\nensemble nve\nrun 1\n'
     shrink = run + 'change_box -.5 0 0\nensemble nve\nrun 1\n'
     for name, box, text, reason in (
             ('geometry_undersized', (length - .5, 20, 20), run, MIN_CELLS),

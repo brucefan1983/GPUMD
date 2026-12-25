@@ -96,9 +96,9 @@ def test_replicate_rejection(tmp_path, gpumd_command, run_input, expected_stderr
     )
 
 
-@pytest.mark.parametrize('direction', ['xx', 'Y', 'xy'])
+@pytest.mark.parametrize('direction', ['x', 'y', 'z'])
 @pytest.mark.parametrize('model', ['nep', 'nep_spin'])
-def test_invalid_nep_partition_direction(tmp_path, gpumd_command, model, direction):
+def test_obsolete_nep_partition_direction(tmp_path, gpumd_command, model, direction):
     if model == 'nep_spin':
         from spin_fixtures import FIXTURE, load_fixture, write_xyz
 
@@ -113,7 +113,7 @@ def test_invalid_nep_partition_direction(tmp_path, gpumd_command, model, directi
     assert_rejected_input(
         tmp_path, gpumd_command,
         f'potential potential.txt {direction}\nensemble nve\nrun 1\n',
-        'partition direction for multi-GPU runs can only be x or y or z.', inputs,
+        'Remove the partition direction.', inputs,
     )
 
 

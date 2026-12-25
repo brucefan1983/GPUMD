@@ -196,8 +196,8 @@ def verify(axis, kind, path, p):
 
 
 def simulation(name, files, kind, axis='x', counts=(2, 3), quick=False, reason='', maximum=8, fallback=''):
-    source = 'topology.in' if kind == 'molecular' else axis
-    commands = [f'potential potential.txt {source}', 'time_step .025']
+    source = ' topology.in' if kind == 'molecular' else ''
+    commands = [f'potential potential.txt{source}', 'time_step .025']
     if reason:
         commands.extend(['ensemble nve', 'dump_thermo 1', 'run 1'])
         files['run.in'] = '\n'.join(commands) + '\n'

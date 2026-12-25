@@ -83,14 +83,13 @@ static __host__ __device__ int get_owner(int bin, int bins, int partitions)
   return static_cast<int>(((static_cast<long long>(bin) + 1) * partitions - 1) / bins);
 }
 
-static int find_partition(
-  const double* h, const double* r, const size_t N, const int bins, const int number_of_partitions)
+static int initial_bin(const double* h, const double* r, const size_t N, const int bins)
 {
   const double s = h[0] * r[0] + h[1] * r[N] + h[2] * r[2 * N];
   if (!std::isfinite(s)) {
     PRINT_INPUT_ERROR("Invalid fractional coordinate in multi-GPU initialization.");
   }
-  return get_owner(get_bin(s, bins), bins, number_of_partitions);
+  return get_bin(s, bins);
 }
 
 void MultiGPU::partition_atoms(const Box& box, const Atom& atom)
@@ -101,14 +100,16 @@ void MultiGPU::partition_atoms(const Box& box, const Atom& atom)
   size_t count[max_partitions] = {};
 
   for (size_t n = 0; n < N; ++n) {
-    const int p = find_partition(h, r + n, N, number_of_bins_, number_of_partitions_);
+    const int p =
+      get_owner(initial_bin(h, r + n, N, number_of_bins_), number_of_bins_, number_of_partitions_);
     ++count[p];
   }
   for (int p = 0; p < number_of_partitions_; ++p) {
     partitions_[p].cpu_global_id.reserve(count[p]);
   }
   for (size_t n = 0; n < N; ++n) {
-    const int p = find_partition(h, r + n, N, number_of_bins_, number_of_partitions_);
+    const int p =
+      get_owner(initial_bin(h, r + n, N, number_of_bins_), number_of_bins_, number_of_partitions_);
     partitions_[p].cpu_global_id.push_back(static_cast<int>(n));
   }
 }
@@ -256,10 +257,7 @@ static int find_partition_direction(const Box& box, const Atom& atom, int count,
     const auto& r = atom.cpu_position_per_atom;
     const size_t n = atom.number_of_atoms;
     for (size_t i = 0; i < n; ++i) {
-      double s = h[0] * r[i] + h[1] * r[i + n] + h[2] * r[i + 2 * n];
-      if (!std::isfinite(s))
-        PRINT_INPUT_ERROR("Invalid fractional coordinate in multi-GPU initialization.");
-      int bin = get_bin(s, bins);
+      const int bin = initial_bin(h, r.data() + i, n, bins);
       int p = get_owner(bin, bins, count);
       ++centers[p];
       if (bin - static_cast<long long>(p) * bins / count < 2)
@@ -274,7 +272,7 @@ static int find_partition_direction(const Box& box, const Atom& atom, int count,
     }
   }
   if (best < 0)
-    PRINT_INPUT_ERROR("Each GPU partition must have at least 8 cells in a periodic direction.");
+    PRINT_INPUT_ERROR("Each GPU partition must have at least 8 cells.");
   return best;
 }
 

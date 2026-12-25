@@ -93,7 +93,16 @@ def cases(repo, p):
                partitions=(2,), kind='replica', verify=verify_replica, quick=True)
 
     model = silicon()
-    matching = [pot + ' x', pot + ' x', 'potential_mode sum', 'time_step .01', nve,
+    vacuum = model.replace('16.32 0 0 0 16.32', '16.32 0 0 0 400')
+    exact(vacuum != model, 'Vacuum test requires a long periodic z axis')
+    yield Case('vacuum', 'dispatch', inputs(vacuum, potential, [pot, 'time_step .01', nve,
+               'dump_thermo 1', 'dump_restart 1', 'dump_xyz 1 state.xyz ' + PROPERTIES, 'run 1']),
+               partitions=(2, 3), quick=True)
+    yield fallback('group_correct', 'correct_velocity.', model, [pot, 'correct_velocity 10 0'] + md,
+                   ('thermo.out',))
+    yield fallback('random', 'add_random_force.', model, [pot, 'add_random_force .0001'] + md,
+                   ('thermo.out',))
+    matching = [pot, pot, 'potential_mode sum', 'time_step .01', nve,
                 'dump_thermo 1', 'dump_restart 1', 'dump_xyz 1 state.xyz ' + PROPERTIES, 'run 1']
     yield Case('matching_axes', 'dispatch', inputs(model, potential, matching), partitions=(2,))
     valid = [pot, nve, 'run 1']
@@ -109,9 +118,9 @@ def cases(repo, p):
             ('missing_mode', [pot] + valid, 'Multiple potentials require'),
             ('missing_ensemble', [pot, 'run 1'], 'An ensemble must be specified'),
             ('invalid_axis', [pot + ' xy'], 'partition direction'),
-            ('conflict', conflict + [nve, 'run 1'], 'same partition direction'),
+            ('conflict', conflict + [nve, 'run 1'], 'Remove the partition direction.'),
             ('invalid_axis_fallback', [pot + ' xy', static], 'partition direction'),
-            ('conflict_fallback', conflict + [static], 'same partition direction')):
+            ('conflict_fallback', conflict + [static], 'Remove the partition direction.')):
         yield Case(name, 'errors', inputs(model, potential, commands), outputs=(), partitions=(2,),
                    kind='reject', reason=reason, quick=name == 'conflict_fallback')
 

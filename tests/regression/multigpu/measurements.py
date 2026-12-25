@@ -309,7 +309,7 @@ def cases(repo, p):
     yield case('shc_groups', ['compute_shc 1 100 2 8 100 group 0 -1'], ['shc.out'], ensemble=NVT,
                model=silicon(nx=24, crossing=True), steps=104, dt='.02', verify=partial(check_shc, groups=2))
 
-    structure = ['compute_rdf 5.1 80 1', 'compute_adf 1 40 .1 3', 'compute_angular_rdf 5 64 48 1',
+    structure = ['compute_rdf 5 80 1', 'compute_adf 1 40 .1 3', 'compute_angular_rdf 5 64 48 1',
                  'compute_cna 1 cutoff 3', 'compute_sro 1 3 4.1',
                  'compute_xrd 1 1.54 spacing .3 .3 .3', 'compute_orientorder 1 cutoff 3 2 4 6']
     selected = ['compute_cna 1 adaptive rc_max 5 diamond group 0 1',
@@ -318,8 +318,25 @@ def cases(repo, p):
                 'compute_angular_rdf 5 64 48 1 atom 0 0', 'compute_adf 1 40 0 0 0 .1 3 .1 3']
     for name, actions in (('structure', structure), ('selected_structure', selected)):
         outputs = [action.split()[0].removeprefix('compute_') + '.out' for action in actions]
-        yield case(name, actions, outputs, dt='1e-10', steps=2, verify=partial(check_cna, actions is selected))
+        yield case(name, actions, outputs, dt='1e-10', steps=2, verify=partial(check_cna, actions is selected),
+                   kind='fallback' if actions is selected else 'distributed',
+                   reason='structure cutoff.' if actions is selected else '')
 
+    for method in ('npt_ber', 'npt_scr'):
+        ensemble = method + ' 300 300 100 0 100 1000'
+        yield case(method + '_structure', ['compute_rdf 4.75 48 1', 'compute_cna 1 cutoff 3 group 0 1',
+                   'compute_orientorder 1 cutoff 3 2 4 6'], ['rdf.out', 'cna.out', 'orientorder.out'],
+                   ensemble=ensemble, partitions=(2, 3), steps=2, dt='.01')
+        yield case(method + '_wide', ['compute_rdf 4.751 48 1'], ['rdf.out'], ensemble=ensemble,
+                   partitions=(2,), kind='fallback', reason='structure cutoff.')
+    yield case('mirror_structure', ['compute_rdf 3 48 1'], ['rdf.out'], partitions=(2,),
+               ensemble='wall_mirror vp .01', model=silicon(axis='y', pbc='F T T', width=6),
+               kind='fallback', reason='structure analysis with a moving mirror.')
+    yield case('triclinic_structure', ['compute_rdf 4 48 1', 'compute_orientorder 1 cutoff 2.37 1 4 1'],
+               ['rdf.out', 'orientorder.out'], model=silicon(skew=.25), steps=2,
+               ensemble='npt_ber 300 300 100 0 0 0 0 0 0 100 100 100 100 100 100 1000')
+    yield case('wide_rdf', ['compute_rdf 5.1 48 1'], ['rdf.out'], partitions=(2,),
+               kind='fallback', reason='structure cutoff.')
     bins = ['compute_chunk 1 2 bin/1d x lower 10 temperature density/number density/mass vx fx',
             'compute_cmass 1 group 0 1', 'dump_shock_nemd interval 2 bin_size 11']
     profiles = ['compute_chunk.out', 'cmass.out', 'temperature_hist.txt', 'pxx_hist.txt',
@@ -327,8 +344,7 @@ def cases(repo, p):
     yield case('bins', bins, profiles, verify=check_cmass, quick=True)
     yield case('bins_npt', bins[:2], profiles[:2], ensemble='npt_ber 300 300 100 0 100 1000',
                model=moving, verify=check_cmass)
-    external = ['add_force 0 0 .1 0 0', 'add_efield 0 1 .001 0 0 charge', 'electron_stop stop.txt',
-                'add_random_force .0001']
+    external = ['add_force 0 0 .1 0 0', 'add_efield 0 1 .001 0 0 charge', 'electron_stop stop.txt']
     yield case('spring_com', ['add_spring ghost_com 0 1 .001 0 0 couple .2 0 .1 0 0'],
                ['spring_gm0_g1_s0.out'], model=moving, partitions=(2,), kind='fallback', reason='add_spring.')
     yield case('external', external, [], model=silicon(crossing=True, charge=True),

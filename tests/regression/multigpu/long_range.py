@@ -168,7 +168,7 @@ def cases(repo, p):
         fields = PROPERTIES if per_atom else PROPERTIES.replace(' virial', '')
         if model.startswith('qnep'):
             fields += ' charge bec'
-        commands = [f'potential nep.txt {axis}', *prefix, 'kspace ' + method, 'time_step ' + dt]
+        commands = ['potential nep.txt', *prefix, 'kspace ' + method, 'time_step ' + dt]
         segment = ['ensemble ' + ensemble, *actions, 'dump_thermo 1', f'dump_restart {steps}',
                    f'dump_xyz 1 state.xyz {fields}', f'run {steps}']
         commands += segment
@@ -265,7 +265,7 @@ def cases(repo, p):
     for model, limits in (('qnep3', '1 128'), ('qnep3_vdw', '128 1')):
         potential = models[model].read_text().replace('cutoff 6 4 128 128', 'cutoff 6 4 ' + limits, 1)
         files = {'nep.txt': potential, 'model.xyz': interfaces(p),
-                 'run.in': 'potential nep.txt x\ntime_step .05\nensemble nve\nrun 1\n'}
+                 'run.in': 'potential nep.txt\ntime_step .05\nensemble nve\nrun 1\n'}
         kind = 'radial' if model == 'qnep3' else 'angular'
         yield Case(model + '_overflow', 'long_range', files, (), (2,), kind='reject',
                    reason=f'NEP {kind} neighbor count for atom')
@@ -275,5 +275,5 @@ def cases(repo, p):
             ('qnep_gap', 'qnep3_vdw', interfaces(p, gap=False).replace('T T T', 'T T F'),
              'Slab vacuum gap must exceed')):
         files = {'nep.txt': models[model], 'model.xyz': xyz,
-                 'run.in': 'potential nep.txt x\ntime_step .05\nensemble nve\nrun 1\n'}
+                 'run.in': 'potential nep.txt\ntime_step .05\nensemble nve\nrun 1\n'}
         yield Case(name, 'long_range', files, (), (2,), kind='reject', reason=reason)

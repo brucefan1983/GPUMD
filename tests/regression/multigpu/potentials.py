@@ -49,7 +49,7 @@ def classical(repo):
 
     files = {'model.xyz': silicon('y', nx=44, sparse=True, crossing=True),
              'lj.txt': 'lj 1 Si\n0.1 2.1 4.5\n'}
-    commands = ['potential lj.txt y', 'time_step .25', 'ensemble nve', 'run 3', 'ensemble nve', 'run 2']
+    commands = ['potential lj.txt', 'time_step .25', 'ensemble nve', 'run 3', 'ensemble nve', 'run 2']
     yield trajectory('lj_migration', files, commands, partitions=(2, 3, 4), axis='y', quick=True)
 
 

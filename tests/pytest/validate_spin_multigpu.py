@@ -89,12 +89,13 @@ def check_partitions(directory, gpus, axis='x'):
 def execute(args, name, xyz, gpus, ensemble='nve', steps=1, dt=0, field='', reference=False, direction=''):
     path = args.output/name; path.mkdir()
     shutil.copyfile(args.model,path/'nep.txt'); shutil.copyfile(xyz,path/'model.xyz')
-    potential = 'potential nep.txt' + (' ' + direction if direction else '')
+    potential = 'potential nep.txt'
     run = (f'{potential}\n'
            f'ensemble {ensemble}\ntime_step {dt}\n'+field+
            f'dump_xyz {steps} state.xyz precision double velocity force potential spin mforce virial\nrun {steps}\n')
     (path/'run.in').write_text(run)
     env = dict(os.environ); env['CUDA_VISIBLE_DEVICES'] = ','.join(args.devices[:gpus])
+    env['GPUMD_PARTITION_AXIS'] = direction or 'x'
     exe = args.reference if reference and args.reference else args.binary
     start=time.perf_counter()
     with (path/'run.log').open('w') as log:

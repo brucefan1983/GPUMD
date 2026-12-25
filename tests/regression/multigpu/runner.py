@@ -37,7 +37,7 @@ def devices(backend, selection):
 
 def environment(backend, visible, kind, p, override=None):
     env = os.environ.copy()
-    for name in ('HIP_VISIBLE_DEVICES', 'CUDA_VISIBLE_DEVICES', 'GPUMD_ZHEYONG_PARTITIONS'):
+    for name in ('HIP_VISIBLE_DEVICES', 'CUDA_VISIBLE_DEVICES', 'GPUMD_ZHEYONG_PARTITIONS', 'GPUMD_PARTITION_AXIS'):
         env.pop(name, None)
     count = p if kind == 'physical' else 1
     exact(1 <= count <= len(visible), 'Insufficient selected GPUs')
@@ -181,6 +181,8 @@ class Runner:
         expected = self.report['executables'][build]['sha256']
         exact(self.digest(binary) == expected, 'Executable changed during tests')
         env = environment(self.args.backend, self.args.devices, kind, p, case.spec.get('value'))
+        if case.name not in ('auto', 'si_auto', 'vacuum') and not case.name.startswith('geometry_auto_'):
+            env['GPUMD_PARTITION_AXIS'] = case.axis
         stage(case.files, directory)
         for i in range(case.spec.get('executions', 1)):
             path = directory / ('run.log' if not i else f'run-{i+1}.log')

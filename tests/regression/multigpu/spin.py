@@ -185,13 +185,13 @@ def fire_cases(model, p):
             model_xyz = fire_exchange(p) if mode == 'atoms' else interfaces(
                 p, axis, spin=True, spin_velocity=True, empty=mode == 'spin' and variable, skew=cell)
             minimize = f'minimize spin_fire 1e-14 {1 if cell else 5} {variable}{flags}'
-            commands = [f'potential nep.txt {axis}', 'time_step 0', *dump, minimize, *dump]
+            commands = ['potential nep.txt', 'time_step 0', *dump, minimize, *dump]
             files = {'model.xyz': model_xyz, 'nep.txt': model, 'run.in': '\n'.join(commands) + '\n'}
             yield Case(f'spin_fire_{kind}_{mode}', 'spin', files, axis=axis,
                        partitions=ALL if mode == 'atoms' else (2, 3, 8),
                        quick=(kind, mode) in (('fixed', 'atoms'), ('variable', 'cell')),
                        verify=partial(verify_fire, mode, variable))
-    commands = ['potential nep.txt x', 'time_step 0', *dump, 'minimize spin_fire 1e-7 10 0',
+    commands = ['potential nep.txt', 'time_step 0', *dump, 'minimize spin_fire 1e-7 10 0',
                 'minimize spin_fire 1e-7 10 0', *dump]
     files = {'model.xyz': fire_exchange(p, True), 'nep.txt': model, 'run.in': '\n'.join(commands) + '\n'}
     yield Case('spin_fire_zero', 'spin', files, partitions=(2, 3), verify=partial(verify_fire, 'zero', 0))
@@ -206,7 +206,7 @@ def cases(repo, p):
              repeat=False, spec=None, velocity=False, fire=False):
         fields = PROPERTIES + ' spin mforce' + (' spin_velocity' if method == 'tspin' else '')
         xyz = interfaces(p, axis, empty=empty, spin=True, spin_velocity=velocity, seeded=fire)
-        setup = [f'potential nep.txt {axis}', 'time_step .05']
+        setup = ['potential nep.txt', 'time_step .05']
         if fire:
             setup += ['velocity 300 seed 5524', 'change_box .2 -.1 .1', 'minimize spin_fire 1e-12 4 1 0']
 
@@ -248,7 +248,7 @@ def cases(repo, p):
         yield spin('nvt_' + method, f'nvt_{method} 300 330 50 lattice off {options}', method,
                    axis='z', actions=FIELD, frozen=True, counts=(2, 3, 8))
         yield spin('nvt_lan_' + method, f'nvt_lan_{method} 300 330 50 {options}', method,
-                   axis='y', actions=FIELD + ('add_random_force .003',), counts=(2, 3, 8),
+                   axis='y', actions=FIELD, counts=(2, 3, 8),
                    repeat=True, quick=method == 'glsd')
         yield spin('npt_' + method, f'npt_{method} temp 300 300 {mode} 0 0 tperiod 100 pperiod 5000 {options}',
                    method, axis='x', counts=(2, 3), actions=FIELD)

@@ -144,14 +144,13 @@ def segment(steps=10, interval=5, ensemble='nve', selected=True, restart=True):
 
 def correctness(name):
     axis = 'xyz'.index(name[-1]) if name.startswith('axis_') else 0
-    direction = '' if name == 'auto' else ' ' + 'xyz'[axis]
-    text = 'potential potential.txt{}\ntime_step .05\n'.format(direction)
+    text = 'potential potential.txt\ntime_step .05\n'
     spec = {'name': name, 'axis': axis, 'executions': 1, 'times': [.25, .5],
             'steps': [10], 'selected': True, 'kind': 'short', 'changing_box': False}
     if name.startswith('energy_'):
         # A short NVE check; this does not establish long-time energy stability.
         dt = '.1' if name == 'energy_water' else '.25'
-        text = 'potential potential.txt x\ntime_step {}\nensemble nve\n'.format(dt)
+        text = 'potential potential.txt\ntime_step {}\nensemble nve\n'.format(dt)
         text += 'dump_thermo 10\nrun 100\n'
         spec.update(kind='energy', times=[], selected=False, steps=[100], samples=10)
     elif name == 'multi_run':
@@ -171,7 +170,7 @@ def correctness(name):
 def performance(phase):
     tile = PERFORMANCE[phase]
     dt = '.25' if phase == 'water' else '.5'
-    text = 'replicate {} {} {}\npotential potential.txt x\n'.format(*tile)
+    text = 'replicate {} {} {}\npotential potential.txt\n'.format(*tile)
     text += 'time_step {}\nensemble nve\nrun {}\n'.format(dt, WARMUP)
     # One final thermo sample synchronizes GPU work before GPUMD stops its timer.
     text += 'ensemble nve\ndump_thermo {}\nrun {}\n'.format(STEPS, STEPS)
@@ -215,9 +214,8 @@ def cases(repo, p, names=None):
                    repeat=name in ('axis_x', 'empty'))
 
     for axis in ('auto', 'x', 'y', 'z'):
-        direction = '' if axis == 'auto' else ' ' + axis
         cut = 'x' if axis == 'auto' else axis
-        text = 'potential nep.txt' + direction + '\ntime_step 1e-12\n' + segment(1, 1)
+        text = 'potential nep.txt\ntime_step 1e-12\n' + segment(1, 1)
         text += 'time_step .25\n' + segment(3, 3)
         files = {'model.xyz': silicon(cut), 'run.in': text,
                  'nep.txt': repo / 'potentials/nep/Si_2022_NEP4_3body.txt'}
@@ -228,7 +226,7 @@ def cases(repo, p, names=None):
                    (1,) + ALL, cut, quick=True, minimum=1, spec=spec)
 
     files = {'model.xyz': silicon(nx=36, seeded=True), 'nep.txt': repo / 'potentials/nep/Si_2022_NEP4_3body.txt',
-             'run.in': 'potential nep.txt x\nvelocity 300 seed 987\ntime_step .25\n'
+             'run.in': 'potential nep.txt\nvelocity 300 seed 987\ntime_step .25\n'
                        'ensemble nve\ndump_thermo 10\nrun 1000\n'}
     yield Case('nve_1000', 'nep89', files, ('thermo.out',), feature='long',
                spec=dict(name='energy_solid', kind='energy', samples=100))

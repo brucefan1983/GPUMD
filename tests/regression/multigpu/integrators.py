@@ -144,8 +144,11 @@ def integrators(potential):
         verify = partial(verify_md, name=name, time=time, ensemble=ensemble, steps=steps)
         limits = {'compute.out': (.002, 2e-5), 'compute_chunk.out': (.002, 2e-5),
                   'msd.out': (1e-10, 5e-5), 'cmass.out': (2e-6, 2e-5)}
+        reason = {'global_correct': 'correct_velocity.', 'ramp_correct': 'velocity_ramp.',
+                  'box': 'velocity_ramp.'}.get(name, '')
         return Case(name, 'integrators', files, (STATE, 'restart.xyz', 'thermo.out') + outputs,
-                    partitions, axis, minimum=1, quick=quick, verify=verify, spec=spec, repeat=name == 'nvt_lan',
+                    kind='fallback' if reason else 'distributed', reason=reason,
+                    partitions=partitions, axis=axis, minimum=1, quick=quick, verify=verify, spec=spec, repeat=name == 'nvt_lan',
                     limits={k: limits[k] for k in outputs})
 
     for e in ('nvt_ber', 'nvt_nhc', 'nvt_bdp', 'nvt_lan', 'nvt_bao'):
