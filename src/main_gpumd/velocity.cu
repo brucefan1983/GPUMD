@@ -27,6 +27,7 @@ Major contributors:
 
 #include "model/atom.cuh"
 #include "model/group.cuh"
+#include "model/local_atoms.cuh"
 #include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/gpu_vector.cuh"
@@ -308,9 +309,7 @@ static __device__ void sum_correction_components(double (&values)[NUM_COMPONENTS
 
 static __global__ void find_center_sums(
   const int N,
-  const int group_size,
-  const int group_offset,
-  const int* contents,
+  Group_Selection selection,
   const double* mass,
   const double* position,
   const double* velocity,
@@ -318,8 +317,9 @@ static __global__ void find_center_sums(
 {
   // Total mass, mass-weighted position, and linear momentum.
   double values[7] = {0.0};
-  for (int k = blockIdx.x * blockDim.x + threadIdx.x; k < group_size; k += blockDim.x * gridDim.x) {
-    const int n = contents == nullptr ? k : contents[group_offset + k];
+  for (int k = blockIdx.x * blockDim.x + threadIdx.x; k < selection.count;
+       k += blockDim.x * gridDim.x) {
+    const int n = selection.ids ? selection.ids[k] : k;
     const double m = mass[n];
     values[0] += m;
     for (int d = 0; d < 3; ++d) {
@@ -335,28 +335,41 @@ static __global__ void find_center_sums(
   }
 }
 
-static __global__ void
-find_correction_center(const int num_blocks, const double* sums, double* parameters)
+static __host__ __device__ void correction_center(const double* values, double* parameters)
 {
-  double values[7] = {0.0};
-  for (int k = threadIdx.x; k < num_blocks; k += blockDim.x) {
-    for (int d = 0; d < 7; ++d) {
+  for (int d = 0; d < 6; ++d)
+    parameters[d] = values[d + 1] / values[0];
+}
+
+static __host__ __device__ void correction_rotation(const double* values, double* parameters)
+{
+  const double I[3][3] = {
+    {values[0], values[3], values[5]},
+    {values[3], values[1], values[4]},
+    {values[5], values[4], values[2]}};
+  get_angular_velocity(I, values + 6, parameters + 6);
+}
+
+template <int count>
+static __global__ void reduce_correction(int num_blocks, const double* sums, double* parameters)
+{
+  double values[count] = {};
+  for (int k = threadIdx.x; k < num_blocks; k += blockDim.x)
+    for (int d = 0; d < count; ++d)
       values[d] += sums[d * num_blocks + k];
-    }
-  }
   sum_correction_components(values);
   if (threadIdx.x == 0) {
-    for (int d = 0; d < 6; ++d) {
-      parameters[d] = values[d + 1] / values[0];
+    if (count == 7) {
+      correction_center(values, parameters);
+    } else {
+      correction_rotation(values, parameters);
     }
   }
 }
 
 static __global__ void find_rotation_sums(
   const int N,
-  const int group_size,
-  const int group_offset,
-  const int* contents,
+  Group_Selection selection,
   const double* mass,
   const double* position,
   const double* velocity,
@@ -365,8 +378,9 @@ static __global__ void find_rotation_sums(
 {
   // Six independent inertia components followed by angular momentum.
   double values[9] = {0.0};
-  for (int k = blockIdx.x * blockDim.x + threadIdx.x; k < group_size; k += blockDim.x * gridDim.x) {
-    const int n = contents == nullptr ? k : contents[group_offset + k];
+  for (int k = blockIdx.x * blockDim.x + threadIdx.x; k < selection.count;
+       k += blockDim.x * gridDim.x) {
+    const int n = selection.ids ? selection.ids[k] : k;
     const double m = mass[n];
     const double x = position[n] - parameters[0];
     const double y = position[n + N] - parameters[1];
@@ -392,36 +406,16 @@ static __global__ void find_rotation_sums(
   }
 }
 
-static __global__ void
-find_correction_rotation(const int num_blocks, const double* sums, double* parameters)
-{
-  double values[9] = {0.0};
-  for (int k = threadIdx.x; k < num_blocks; k += blockDim.x) {
-    for (int d = 0; d < 9; ++d) {
-      values[d] += sums[d * num_blocks + k];
-    }
-  }
-  sum_correction_components(values);
-  if (threadIdx.x == 0) {
-    const double I[3][3] = {
-      {values[0], values[3], values[5]},
-      {values[3], values[1], values[4]},
-      {values[5], values[4], values[2]}};
-    get_angular_velocity(I, values + 6, parameters + 6);
-  }
-}
-
 static __global__ void apply_velocity_correction(
   const int N,
-  const int group_size,
-  const int group_offset,
-  const int* contents,
+  Group_Selection selection,
   const double* position,
   const double* parameters,
   double* velocity)
 {
-  for (int k = blockIdx.x * blockDim.x + threadIdx.x; k < group_size; k += blockDim.x * gridDim.x) {
-    const int n = contents == nullptr ? k : contents[group_offset + k];
+  for (int k = blockIdx.x * blockDim.x + threadIdx.x; k < selection.count;
+       k += blockDim.x * gridDim.x) {
+    const int n = selection.ids ? selection.ids[k] : k;
     const double x = position[n] - parameters[0];
     const double y = position[n + N] - parameters[1];
     const double z = position[n + 2 * N] - parameters[2];
@@ -434,30 +428,30 @@ static __global__ void apply_velocity_correction(
   }
 }
 
+static __host__ __device__ double
+interpolate_velocity(double r, double clo, double chi, double vlo, double vhi)
+{
+  if (r <= clo)
+    return vlo;
+  if (r >= chi)
+    return vhi;
+  const double fraction = (r - clo) / (chi - clo);
+  return (1.0 - fraction) * vlo + fraction * vhi;
+}
+
 static __global__ void apply_velocity_ramp(
-  const int count,
-  const int* contents,
-  const double vlo,
-  const double vhi,
-  const double clo,
-  const double chi,
+  Group_Selection selection,
+  double vlo,
+  double vhi,
+  double clo,
+  double chi,
   const double* position,
   double* velocity)
 {
   const int k = blockIdx.x * blockDim.x + threadIdx.x;
-  if (k < count) {
-    const int n = contents == nullptr ? k : contents[k];
-    const double r = position[n];
-    double dv;
-    if (r <= clo) {
-      dv = vlo;
-    } else if (r >= chi) {
-      dv = vhi;
-    } else {
-      const double s = (r - clo) / (chi - clo);
-      dv = (1.0 - s) * vlo + s * vhi;
-    }
-    velocity[n] += dv;
+  if (k < selection.count) {
+    const int n = selection.ids ? selection.ids[k] : k;
+    velocity[n] += interpolate_velocity(position[n], clo, chi, vlo, vhi);
   }
 }
 
@@ -468,93 +462,63 @@ void Velocity::apply_ramp(
   const int dim,
   const double clo,
   const double chi,
-  const Group* selected_group,
-  const int group_label,
+  const int method,
+  const int label,
+  const std::vector<Group>& group,
   Atom& atom)
 {
-  const int N = atom.number_of_atoms;
-  const int count = selected_group == nullptr ? N : selected_group->cpu_size[group_label];
-  if (count == 0) {
-    return;
+  for (auto local_atoms : make_atom_range(atom)) {
+    auto& local_atom = local_atoms.atom;
+    const int n = local_atom.number_of_atoms;
+    const auto selection = select_group(n, local_atoms.groups(group), method, label);
+    if (!selection.count)
+      continue;
+    apply_velocity_ramp<<<(selection.count - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
+      selection,
+      vlo,
+      vhi,
+      clo,
+      chi,
+      local_atom.position_per_atom.data() + dim * n,
+      local_atom.velocity_per_atom.data() + vdim * n);
+    GPU_CHECK_KERNEL
   }
-  const int* contents = selected_group == nullptr ? nullptr
-                                                  : selected_group->contents.data() +
-                                                      selected_group->cpu_size_sum[group_label];
-  const int block_size = 128;
-  apply_velocity_ramp<<<(count - 1) / block_size + 1, block_size>>>(
-    count,
-    contents,
-    vlo,
-    vhi,
-    clo,
-    chi,
-    atom.position_per_atom.data() + dim * N,
-    atom.velocity_per_atom.data() + vdim * N);
-  GPU_CHECK_KERNEL
 }
 
 void Velocity::correct_velocity(const int step, const std::vector<Group>& group, Atom& atom)
 {
-  const int N = atom.number_of_atoms;
-  if (!do_velocity_correction || step % velocity_correction_interval != 0 || N == 0) {
+  const int n = atom.number_of_atoms;
+  if (!do_velocity_correction || step % velocity_correction_interval != 0 || !n)
     return;
-  }
 
-  const Group* selected_group =
-    velocity_correction_group_method < 0 ? nullptr : &group[velocity_correction_group_method];
-  const int num_groups = selected_group == nullptr ? 1 : selected_group->number;
-  const int* contents = selected_group == nullptr ? nullptr : selected_group->contents.data();
-  const int max_blocks = std::min((N - 1) / CORRECTION_BLOCK_SIZE + 1, 1024);
-  const size_t required_size = 9 * static_cast<size_t>(max_blocks);
-  if (correction_sums_.size() < required_size) {
-    correction_sums_.resize(required_size);
-  }
-  if (correction_parameters_.size() == 0) {
+  const int method = velocity_correction_group_method;
+  const int num_groups = method < 0 ? 1 : group[method].number;
+  const int max_blocks = std::min((n - 1) / CORRECTION_BLOCK_SIZE + 1, 1024);
+  const size_t required = 9 * static_cast<size_t>(max_blocks);
+  if (correction_sums_.size() < required)
+    correction_sums_.resize(required);
+  if (!correction_parameters_.size())
     correction_parameters_.resize(9);
-  }
 
-  for (int g = 0; g < num_groups; ++g) {
-    const int group_size = selected_group == nullptr ? N : selected_group->cpu_size[g];
-    const int group_offset = selected_group == nullptr ? 0 : selected_group->cpu_size_sum[g];
-    if (group_size == 0) {
+  const double* x = atom.position_per_atom.data();
+  double* v = atom.velocity_per_atom.data();
+  auto* sums = correction_sums_.data();
+  auto* values = correction_parameters_.data();
+  for (int label = 0; label < num_groups; ++label) {
+    const auto selection = select_group(n, group, method, label);
+    if (!selection.count)
       continue;
-    }
-    const int num_blocks = std::min((group_size - 1) / CORRECTION_BLOCK_SIZE + 1, max_blocks);
-    find_center_sums<<<num_blocks, CORRECTION_BLOCK_SIZE>>>(
-      N,
-      group_size,
-      group_offset,
-      contents,
-      atom.mass.data(),
-      atom.position_per_atom.data(),
-      atom.velocity_per_atom.data(),
-      correction_sums_.data());
+    const int blocks = std::min((selection.count - 1) / CORRECTION_BLOCK_SIZE + 1, max_blocks);
+    find_center_sums<<<blocks, CORRECTION_BLOCK_SIZE>>>(n, selection, atom.mass.data(), x, v, sums);
     GPU_CHECK_KERNEL
-    find_correction_center<<<1, CORRECTION_BLOCK_SIZE>>>(
-      num_blocks, correction_sums_.data(), correction_parameters_.data());
+    reduce_correction<7><<<1, CORRECTION_BLOCK_SIZE>>>(blocks, sums, values);
     GPU_CHECK_KERNEL
-    find_rotation_sums<<<num_blocks, CORRECTION_BLOCK_SIZE>>>(
-      N,
-      group_size,
-      group_offset,
-      contents,
-      atom.mass.data(),
-      atom.position_per_atom.data(),
-      atom.velocity_per_atom.data(),
-      correction_parameters_.data(),
-      correction_sums_.data());
+    find_rotation_sums<<<blocks, CORRECTION_BLOCK_SIZE>>>(
+      n, selection, atom.mass.data(), x, v, values, sums);
     GPU_CHECK_KERNEL
-    find_correction_rotation<<<1, CORRECTION_BLOCK_SIZE>>>(
-      num_blocks, correction_sums_.data(), correction_parameters_.data());
+    reduce_correction<9><<<1, CORRECTION_BLOCK_SIZE>>>(blocks, sums, values);
     GPU_CHECK_KERNEL
-    apply_velocity_correction<<<num_blocks, CORRECTION_BLOCK_SIZE>>>(
-      N,
-      group_size,
-      group_offset,
-      contents,
-      atom.position_per_atom.data(),
-      correction_parameters_.data(),
-      atom.velocity_per_atom.data());
+    apply_velocity_correction<<<blocks, CORRECTION_BLOCK_SIZE>>>(n, selection, x, values, v);
     GPU_CHECK_KERNEL
   }
 }
