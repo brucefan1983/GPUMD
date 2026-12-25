@@ -720,7 +720,7 @@ void MultiGPU::migrate(Box& box)
   }
   ++atom_generation_;
   layouts_.clear();
-  remap_valid_ = false;
+  remap_source_.reset();
   for (int p = 0; p < count; ++p) {
     if (!changed[p]) {
       continue;

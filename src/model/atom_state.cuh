@@ -67,7 +67,7 @@ public:
       return;
     auto& multi = *multi_;
     auto next = multi.atom_layout(layout_->label, layout_->method);
-    const auto* route = multi.state_routes(*layout_, *next);
+    const auto* route = multi.state_routes(layout_, *next);
     const int count = multi.number_of_partitions();
     const size_t bytes = width_ * sizeof(T);
     for (int p = 0; p < count; ++p) {
@@ -106,13 +106,12 @@ public:
 private:
   void initialize_partitions(MultiGPU& multi, int group, int method, size_t width)
   {
-    if (
-      multi_ == &multi && layout_ && layout_->generation == multi.atom_generation() &&
-      layout_->label == group && layout_->method == method && width_ == width)
+    auto layout = multi.atom_layout(group, method);
+    if (layout_ == layout && width_ == width)
       return;
     multi_ = &multi;
     width_ = width;
-    layout_ = multi.atom_layout(group, method);
+    layout_ = std::move(layout);
     fields_.resize(multi.number_of_partitions());
     for (int p = 0; p < multi.number_of_partitions(); ++p) {
       gpu_detail::Device_Guard guard(multi.device_id(p));

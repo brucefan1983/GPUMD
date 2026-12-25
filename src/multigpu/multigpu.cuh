@@ -259,11 +259,12 @@ private:
   template <typename T, bool component_major>
   friend class Atom_State;
   std::shared_ptr<Atom_Layout> atom_layout(int label, int method);
-  const State_Route* state_routes(const Atom_Layout& old, const Atom_Layout& next);
+  const State_Route* state_routes(const std::shared_ptr<Atom_Layout>& old, const Atom_Layout& next);
   void build_routes(
     State_Route* routes, const std::vector<std::vector<int>>& target, const Atom_Layout* source);
   void pack_state(
     int p, const State_Route& route, size_t n, size_t bytes, size_t planes, const void* field);
+  void order_state_transfers(const State_Route* routes);
   void transfer_state(
     const State_Route* route, const std::vector<std::vector<int>>& target, size_t bytes);
   void
@@ -275,9 +276,7 @@ private:
   State_Route migration_[max_partitions];
   State_Route remap_[max_partitions];
   GPU_Vector<unsigned char> state_send_[max_partitions], state_receive_[max_partitions];
-  size_t remap_generation_ = 0;
-  int remap_label_ = -1, remap_method_ = -1;
-  bool remap_valid_ = false;
+  std::weak_ptr<Atom_Layout> remap_source_;
   Atom* atom_ = nullptr;
   std::vector<Group>* group_ = nullptr;
   bool unwrapped_enabled_ = false;
