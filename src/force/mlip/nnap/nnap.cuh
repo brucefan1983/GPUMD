@@ -17,14 +17,12 @@
  * NNAP interface for GPUMD
  */
 
-#ifdef USE_NNAP
 #pragma once
-#include "force/neighbor.cuh"
-#include "force/potential.cuh"
+#include "force/mlip/mlip.cuh"
 #include "utilities/common.cuh"
 #include <jni.h>
 
-class NNAP : public Potential
+class NNAP : public MLIP
 {
 public:
   struct ZBL {
@@ -37,17 +35,15 @@ public:
     float typewise_cutoff_factor = 0.0f;
   };
 
-  NNAP(const char* setting_file, const char* nnap_file, int num_atoms);
-  virtual ~NNAP(void);
-
-  void compute(const Force_Input& input) override;
+  explicit NNAP(const Config& config);
+  ~NNAP() override;
 
 private:
+  void evaluate(const Frame& frame) override;
   ZBL zbl_;
 
   JNIEnv* mEnv_ = NULL;
   jobject mCore_ = NULL;
-  Neighbor neighbor_;
   int nn_max_ = 200;
   int num_types_ = 0;
 
@@ -55,4 +51,3 @@ private:
   GPU_Vector<float> nl_dy_;
   GPU_Vector<float> nl_dz_;
 };
-#endif

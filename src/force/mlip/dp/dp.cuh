@@ -13,11 +13,9 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-#ifdef USE_DEEPMD
 #pragma once
 #include "DeepPot.h"
-#include "force/neighbor.cuh"
-#include "force/potential.cuh"
+#include "force/mlip/mlip.cuh"
 #include "utilities/gpu_scan.cuh"
 #include <cstddef>
 #include <cstdint>
@@ -26,26 +24,21 @@
 
 namespace deepmd_compat = deepmd;
 
-class DP : public Potential
+class DP : public MLIP
 {
 public:
-  DP(const char*, int);
-  virtual ~DP(void);
-  void compute(const Force_Input& input) override;
-  void initialize_dp(const char* filename_dp);
+  explicit DP(const Config& config);
 
-protected:
+private:
+  void evaluate(const Frame& frame) override;
+  void compute_gpu_edges(const Frame& frame);
+  void initialize_dp(const char* filename_dp, int device_id);
+
   double ener_unit_cvt_factor_;
   double dist_unit_cvt_factor_;
   double force_unit_cvt_factor_;
   double virial_unit_cvt_factor_;
 
-  // Device-resident neighbor list: the global list is built at rc + skin and
-  // reused across steps until an atom drifts more than skin/2, then filtered
-  // to the true cutoff rc each step.
-  Neighbor dp_neighbor_;
-  GPU_Vector<int> dp_NN_local_; // per-step neighbor counts within rc
-  GPU_Vector<int> dp_NL_local_; // per-step neighbor list within rc (stride N)
   GPU_Vector<double> dp_position_gpu_;
   std::vector<int> type_cpu_;
   GPU_Vector<double> e_f_v_gpu_; // packed host-path output, or int64 source row pointer
@@ -66,13 +59,12 @@ protected:
   // the compact edge schema on the GPU, run the exported model on those device
   // tensors, and scatter the device outputs back into GPUMD arrays.  No host
   // neighbor-list build and no per-step host-device coordinate/result copies.
-  GPU_Vector<int> dp_edge_index_;         // [2 * nedge]: row 0 = src, row 1 = dst
-  GPU_Vector<double> dp_edge_vec_;        // [nedge * 3] minimum-image bond vectors
+  GPU_Vector<int> dp_edge_index_;         // canonical source indices
+  GPU_Vector<float> dp_edge_vec_;         // [nedge * 3] minimum-image bond vectors
   GPU_Vector<int> dp_edge_offset_;        // [nloc] exclusive scan of NN
   GPU_Vector<double> dp_atom_energy_gpu_; // [nloc]
   GPU_Vector<double> dp_force_rowmajor_;  // [nloc * 3] row-major model force
   GPU_Vector<double> dp_atom_virial_gpu_; // [nloc * 9] row-major model virial
-  void compute_gpu_edges(const Force_Input& input);
 
   std::vector<double> dp_ene_all_;
   std::vector<double> dp_ene_atom_;
@@ -82,7 +74,5 @@ protected:
 
   void set_dp_coeff();
 
-private:
   GPU_Exclusive_Scan edge_scan_;
 };
-#endif
