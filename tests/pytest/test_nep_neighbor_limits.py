@@ -215,3 +215,16 @@ def test_nep_zbl_angular_cutoff(tmp_path, gpumd_command, zbl, mixed, invalid_pai
         assert result.returncode == 1 and f'outer ZBL cutoff for {invalid_pair}' in log, log
     else:
         assert result.returncode == 0, log
+
+
+@pytest.mark.parametrize('mode', ['sum', 'average'])
+@pytest.mark.parametrize('first', [False, True])
+def test_shared_nep_list_checks_each_model(tmp_path, gpumd_command, mode, first):
+    xyz = ('3\nLattice="24 0 0 0 24 0 0 0 24" pbc="T T T" Properties=species:S:1:pos:R:3\n'
+           'C 10 10 10\nC 11.5 10 10\nC 13 10 10\n')
+    (tmp_path / 'other.txt').write_bytes(CARBON.read_bytes())
+    other = 'potential other.txt\n'
+    commands = POTENTIAL + other if first else other + POTENTIAL
+    commands += (f'potential_mode {mode}\nvelocity 300 seed 42\ntime_step 0\n'
+                 'ensemble nve\ndump_thermo 1\nrun 1\n')
+    _run(tmp_path, gpumd_command, xyz, commands, 2, 1, 'angular')
