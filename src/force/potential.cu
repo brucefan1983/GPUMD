@@ -41,6 +41,10 @@ void Potential::reset_state()
 
 Candidate_List Force_Input::neighbors(NeighborManager& manager) const
 {
+  if (
+    request && request->list.NN && request->coverage == manager.cutoff() &&
+    request->list.num_rows == number_of_atoms)
+    return request->list;
   const bool publish = request && !request->list.NN;
   manager.update(
     number_of_atoms,
