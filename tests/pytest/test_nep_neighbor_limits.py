@@ -184,3 +184,34 @@ def test_d3_expanded_box_resize(tmp_path, gpumd_command):
         assert values.shape == (2, 16) and np.isfinite(values).all()
         results.append(values)
     np.testing.assert_allclose(*results, rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.parametrize('zbl, mixed, invalid_pair', [
+    ('1 3', None, None), ('1 3.01', None, 'C-C'),
+    ('1 4 1', None, None), ('1 4 2', None, 'C-C'),
+    ('0 0', 3.5, None), ('0 0', 3.51, 'C-Si'),
+])
+def test_nep_zbl_angular_cutoff(tmp_path, gpumd_command, zbl, mixed, invalid_pair):
+    model = (
+        'nep 2 C Si\nformat_version 1\nmodel nep\ncutoff 5 3 5 4 100 80\n'
+        'n_max 2 2\nbasis_size 2 2\nl_max 3 0 0\nann 8 0\nenergy_reference 0 0\n'
+        f'zbl {zbl}\n@ parameters 297\n' + '0.05\n' * 297 + '@ q_scaler 12\n' + '1\n' * 12
+    )
+    if mixed is not None:
+        model += '@ zbl_parameters 30\n'
+        for outer in (3, mixed, 4):
+            model += f'1\n{outer}\n' + '0.1\n1\n' * 4
+    (tmp_path / 'potential.txt').write_text(model)
+    (tmp_path / 'model.xyz').write_text(
+        '2\nLattice="24 0 0 0 24 0 0 0 24" Properties=species:S:1:pos:R:3:vel:R:3\n'
+        'C 10 10 10 0 0 0\nSi 12 10 10 0 0 0\n')
+    (tmp_path / 'run.in').write_text(POTENTIAL + 'time_step 0\nensemble nve\nrun 1\n')
+    result = subprocess.run(
+        [gpumd_command], cwd=tmp_path, capture_output=True, text=True, timeout=120,
+        env={**os.environ, **resolve_device_environment(None)},
+    )
+    log = result.stdout + result.stderr
+    if invalid_pair:
+        assert result.returncode == 1 and f'outer ZBL cutoff for {invalid_pair}' in log, log
+    else:
+        assert result.returncode == 0, log

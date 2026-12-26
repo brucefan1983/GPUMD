@@ -21,6 +21,7 @@ Major contributors:
 #include "nep_file.cuh"
 #include "nep_model_file.cuh"
 #include "utilities/nep_utilities.cuh"
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -328,6 +329,33 @@ bool NEP_Model_File::validate_md(std::string& error) const
     max_angular > std::numeric_limits<int>::max() / 2) {
     error = "Invalid neighbor capacities for native MD.";
     return false;
+  }
+  if (
+    !enable_zbl ||
+    (!flexible_zbl && zbl_rc_outer <= *std::min_element(rc_angular.begin(), rc_angular.end())))
+    return true;
+  std::vector<float> radii;
+  if (use_typewise_cutoff_zbl) {
+    float radius[sizeof(COVALENT_RADIUS) / sizeof(float)];
+    if (gpuMemcpyFromSymbol(radius, COVALENT_RADIUS, sizeof(radius)) != gpuSuccess)
+      return fail(error, "cannot read covalent radii for ZBL.");
+    for (const auto& element : elements)
+      radii.push_back(radius[NEP_File::atomic_number(element) - 1]);
+  }
+  int index = 0;
+  for (int i = 0; i < num_types; ++i) {
+    for (int j = i; j < num_types; ++j, index += 10) {
+      float outer = zbl_rc_outer;
+      if (flexible_zbl)
+        outer = zbl_parameters[index + 1];
+      else if (use_typewise_cutoff_zbl)
+        outer = std::min(outer, (radii[i] + radii[j]) * typewise_cutoff_zbl_factor);
+      if (outer > (rc_angular[i] + rc_angular[j]) * 0.5f)
+        return fail(
+          error,
+          "The outer ZBL cutoff for " + elements[i] + "-" + elements[j] +
+            " must not exceed the angular cutoff.");
+    }
   }
   return true;
 }
