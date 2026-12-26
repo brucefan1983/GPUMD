@@ -19,16 +19,19 @@ NNAP interface for GPUMD
 Major contributors:
   Qing'an Li: Initial implementation.
   Ke Xu: Corrected JNI method lookup and JVM initialization.
+  Benrui Tang: External MLIP layout and fixed-capacity neighbor bound.
 ------------------------------------------------------------------------------*/
 
 #include "nnap.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_utilities.cuh"
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <string>
 
 #define BLOCK_SIZE_NNAP 256
@@ -185,10 +188,7 @@ static void computeGPUMD_(
   }
 }
 
-REGISTER_MLIP("nnap", NNAP);
-REGISTER_MLIP("nnap_zbl", NNAP);
-
-NNAP::NNAP(const Config& config)
+NNAP::NNAP(const MLIP_Config& config)
 {
   const char* setting_file = config.settings.c_str();
   const char* nnap_file = config.require_model();
@@ -326,6 +326,12 @@ NNAP::~NNAP(void)
   }
 }
 
+void NNAP::reset_state()
+{
+  Potential::reset_state();
+  neighbor_.invalidate();
+}
+
 static __global__ void valid_nl_(
   const int number_of_particles,
   const Box box,
@@ -442,13 +448,32 @@ static __global__ void find_force_ZBL(
   }
 }
 
-void NNAP::evaluate(const Frame& frame)
+void NNAP::compute(const Force_Input& input)
 {
-  const int number_of_atoms = frame.N;
-  const auto& box = frame.box;
-  const auto& position = frame.position;
-  const auto list = candidates(frame, nn_max_);
-  const size_t size = static_cast<size_t>(number_of_atoms) * nn_max_;
+  if (input.number_of_atoms <= 0) {
+    return;
+  }
+  check_mlip_single_system(input);
+
+  const int number_of_atoms = input.number_of_atoms;
+  Box& box = input.box;
+  const auto& position = input.position;
+  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
+    PRINT_INPUT_ERROR("Cannot use small box for NNAP.");
+  }
+
+  const size_t N = static_cast<size_t>(number_of_atoms);
+  if (neighbor_.NN.size() != N) {
+    if (nn_max_ <= 0 || nn_max_ > get_neighbor_sort_limit()) {
+      PRINT_INPUT_ERROR("Invalid NNAP neighbor capacity.");
+    }
+    neighbor_.initialize(rc, number_of_atoms, 0);
+    // Keep candidate NL bound aligned with fixed-size nl_dx_/nl_dy_/nl_dz_ buffers.
+    neighbor_.NL.resize(N * static_cast<size_t>(nn_max_));
+  }
+  neighbor_.find_neighbor_global(number_of_atoms, rc, box, position, nullptr);
+
+  const size_t size = N * static_cast<size_t>(nn_max_);
   if (nl_dx_.size() != size) {
     nl_dx_.resize(size);
     nl_dy_.resize(size);
@@ -458,8 +483,8 @@ void NNAP::evaluate(const Frame& frame)
   valid_nl_<<<grid_size, BLOCK_SIZE_NNAP>>>(
     number_of_atoms,
     box,
-    list.NN,
-    list.NL,
+    neighbor_.NN.data(),
+    neighbor_.NL.data(),
     position.data(),
     position.data() + number_of_atoms,
     position.data() + number_of_atoms * 2,
@@ -474,17 +499,17 @@ void NNAP::evaluate(const Frame& frame)
     mCore_,
     number_of_atoms,
     nn_max_,
-    list.NN,
-    list.NL,
+    neighbor_.NN.data(),
+    neighbor_.NL.data(),
     nl_dx_.data(),
     nl_dy_.data(),
     nl_dz_.data(),
-    frame.type.data(),
-    frame.force.data(),
-    frame.force.data() + number_of_atoms,
-    frame.force.data() + 2 * number_of_atoms,
-    frame.virial.data(),
-    frame.energy.data());
+    input.type.data(),
+    input.force.data(),
+    input.force.data() + number_of_atoms,
+    input.force.data() + 2 * number_of_atoms,
+    input.virial.data(),
+    input.potential.data());
   if (exceptionCheck_(mEnv_))
     PRINT_INPUT_ERROR("Fail when call computeGPUMD");
 
@@ -494,17 +519,22 @@ void NNAP::evaluate(const Frame& frame)
       number_of_atoms,
       zbl_,
       box,
-      list.NN,
-      list.NL,
+      neighbor_.NN.data(),
+      neighbor_.NL.data(),
       nl_dx_.data(),
       nl_dy_.data(),
       nl_dz_.data(),
-      frame.type.data(),
-      frame.force.data(),
-      frame.force.data() + number_of_atoms,
-      frame.force.data() + 2 * number_of_atoms,
-      frame.virial.data(),
-      frame.energy.data());
+      input.type.data(),
+      input.force.data(),
+      input.force.data() + number_of_atoms,
+      input.force.data() + 2 * number_of_atoms,
+      input.virial.data(),
+      input.potential.data());
     GPU_CHECK_KERNEL
   }
+}
+
+std::unique_ptr<Potential> create_nnap_potential(const MLIP_Config& config)
+{
+  return std::make_unique<NNAP>(config);
 }

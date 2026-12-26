@@ -19,10 +19,12 @@
 
 #pragma once
 #include "force/mlip/mlip.cuh"
+#include "force/neighbor.cuh"
+#include "force/potential.cuh"
 #include "utilities/common.cuh"
 #include <jni.h>
 
-class NNAP : public MLIP
+class NNAP : public Potential
 {
 public:
   struct ZBL {
@@ -35,15 +37,18 @@ public:
     float typewise_cutoff_factor = 0.0f;
   };
 
-  explicit NNAP(const Config& config);
+  explicit NNAP(const MLIP_Config& config);
   ~NNAP() override;
 
+  void compute(const Force_Input& input) override;
+  void reset_state() override;
+
 private:
-  void evaluate(const Frame& frame) override;
   ZBL zbl_;
 
   JNIEnv* mEnv_ = NULL;
   jobject mCore_ = NULL;
+  Neighbor neighbor_;
   int nn_max_ = 200;
   int num_types_ = 0;
 
