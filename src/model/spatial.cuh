@@ -15,8 +15,12 @@
 
 #pragma once
 
-#include "multigpu/multigpu.cuh"
+#include "atom.cuh"
+#include "force/force_domain.cuh"
+#include "force/neighbor.cuh"
+#include "group.cuh"
 #include "utilities/gpu_scan.cuh"
+#include <memory>
 
 struct Pair_Search {
   Candidate_List list;
@@ -103,7 +107,8 @@ struct Structure_Cells {
 struct Structure_Partition {
   GPU_Vector<double> histogram;
   Structure_Cells cells;
-  MultiGPU::Partition* partition;
+  const std::vector<int>* global_ids = nullptr;
+  const std::vector<Group>* groups = nullptr;
   std::vector<double> host;
 
   GPU_Vector<double>& prepare_histogram(size_t size)
@@ -158,7 +163,7 @@ struct Structure_Data {
     if (buffer.size() != type.size() * columns)
       PRINT_INPUT_ERROR("Unexpected structure output size.");
     if (part) {
-      const auto& ids = part->partition->cpu_global_id;
+      const auto& ids = *part->global_ids;
       part->host.resize(ids.size() * columns);
       buffer.copy_to_host(part->host.data(), part->host.size());
       for (size_t i = 0; i < ids.size(); ++i)
@@ -173,7 +178,7 @@ struct Structure_Data {
   {
     if (method < 0)
       return;
-    const auto& g = part ? part->partition->group[method] : groups[method];
+    const auto& g = (part ? *part->groups : groups)[method];
     count = g.cpu_size[group];
     centers = count ? g.contents.data() + g.cpu_size_sum[group] : nullptr;
   }

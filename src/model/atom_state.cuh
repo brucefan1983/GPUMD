@@ -82,7 +82,7 @@ public:
       if (!route[p].active)
         continue;
       gpu_detail::Device_Guard guard(multi.device_id(p));
-      const size_t size = fields_[p].size() / width_;
+      const size_t size = route[p].pack.size() ? route[p].pack.size() : route[p].kept;
       if (size * width_ != fields_[p].size())
         PRINT_INPUT_ERROR("Per-atom state has an unexpected size.");
       multi.pack_state(p, route[p], size, bytes, planes, data(p));

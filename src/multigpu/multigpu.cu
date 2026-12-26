@@ -522,7 +522,7 @@ prepare_indices(MultiGPU::Exchange& data, int n, int buckets, bool keep_local, g
 {
   ensure_capacity(data.index, n);
   ensure_capacity(data.offset, n);
-  ensure_capacity(data.order, n);
+  data.order.resize_reuse(n);
   for (int k = 0; k < buckets; ++k) {
     if (data.size(k) != 0) {
       select_atoms(data, n, k, data.starts[k], stream);
@@ -708,15 +708,15 @@ void MultiGPU::migrate(Box& box)
       ensure_capacity(data.send_values, 6 * n);
       ensure_capacity(data.receive_values, 6 * received);
     }
+    if (outgoing) {
+      prepare_indices(data, n, count, true, stream);
+      std::swap(route.pack, data.order);
+      route.pack.copy_to_host_async(data.moved.data(), outgoing, stream);
+    } else {
+      route.pack.resize_reuse(0);
+    }
     if (n) {
       ensure_capacity(data.send, n);
-      if (outgoing) {
-        prepare_indices(data, n, count, true, stream);
-        std::swap(route.pack, data.order);
-        route.pack.copy_to_host_async(data.moved.data(), outgoing, stream);
-      } else {
-        route.pack.resize_reuse(0);
-      }
       pack_atoms<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
         n,
         route.pack.data(),

@@ -193,7 +193,6 @@ public:
   double structure_cutoff = 0;
   double cutoff() const { return rc_; }
   void exchange_inner(float* const* field);
-  const std::vector<Group>& groups() const { return *group_; }
   void wait_for_ghost_reads();
   void order_partition_streams(const State_Route* routes = nullptr);
   void synchronize();

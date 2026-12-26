@@ -164,7 +164,8 @@ Structure_Data Measure_Sample::structure_data(
     search_.parts = std::vector<Structure_Partition>(gpu_->number_of_partitions());
   auto& part = search_.parts[p];
   auto& local = gpu_->partition(p);
-  part.partition = &local;
+  part.global_ids = &local.cpu_global_id;
+  part.groups = &local.group;
   part.cells.candidates = candidate_list(local.neighbor_manager, local.num_centers);
   part.cells.global_id = local.local_id.data();
   return {

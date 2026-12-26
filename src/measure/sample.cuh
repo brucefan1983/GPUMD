@@ -16,6 +16,7 @@
 #pragma once
 #include "dump/xyz_output.cuh"
 #include "model/spatial.cuh"
+#include "multigpu/multigpu.cuh"
 #include <array>
 #include <memory>
 #include <vector>
