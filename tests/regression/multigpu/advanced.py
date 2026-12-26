@@ -226,6 +226,7 @@ def cases(repo, p):
     sparse['model.xyz'] = sparse['model.xyz'].replace(' 16 0 0 0 16"', ' 1024 0 0 0 1024"')
     yield simulation('molecular_sparse', sparse, 'molecular', counts=(2,), fallback='sparse molecular grid.')
     yield simulation('molecular_migration', chain(p, 'x', '', drift=8), 'molecular')
+    yield simulation('molecular_pppm_migration', chain(p, 'x', 'pppm', drift=8), 'molecular')
     yield simulation('molecular_chain', chain(p, 'x', ''), 'molecular')
     yield simulation('molecular_ewald', chain(p, 'y', 'ewald'), 'molecular', 'y', quick=True,
                      fallback='molecular Ewald.')

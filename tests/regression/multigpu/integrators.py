@@ -3,7 +3,7 @@ from functools import partial
 import math
 import random
 
-from checks import RESTART_SCHEMA, SCHEMA, check_identity, exact, frames, lattice, numbers, thermo_rows
+from checks import RESTART_SCHEMA, SCHEMA, check_identity, exact, frames, lattice, numbers, select, thermo_rows
 from specs import Case, PROPERTIES
 from systems import silicon
 
@@ -220,6 +220,20 @@ def verify_qtb_migration(path, p):
     exact(any(frame['data']['vel'][1::3]), f'{path} QTB noise missing')
 
 
+def verify_ttm_migration(path, p):
+    verify_ttm(path, p)
+    initial, = frames(path / 'model.xyz')
+    state, = frames(path / STATE)
+    metal, = frames(path / 'metal.xyz')
+    before = initial['data']['pos'][::3]
+    after = state['data']['pos'][::3]
+    half_box = lattice(initial)[0] * .5
+    exact(sum(abs(x - y) > half_box for x, y in zip(before, after)) == 6, f'{path} missing TTM crossings')
+    ids = [i for i, g in enumerate(initial['data']['group'][1::2]) if g == 1]
+    for key, (_, width) in state['schema'].items():
+        exact(list(metal['data'][key]) == select(state['data'][key], ids, width), f'{path} metal {key}')
+
+
 def qtb_ttm(potential):
     model = silicon(nx=44, crossing=True)
     groups = additional_groups(model, metal=True)
@@ -249,6 +263,15 @@ def qtb_ttm(potential):
              'lj.txt': LJ, 'run.in': '\n'.join(commands) + '\n'}
     yield Case('migration_qtb', 'integrators', files, (STATE,), (2, 3, 8), minimum=1,
                verify=verify_qtb_migration)
+
+    groups = [f'{row} {i % 3} {int(i % 3 == 2)}' for i, row in enumerate(atoms)]
+    groups.extend(f'Si {x} 15 15 28.085 0 0 0 2 0' for x in range(10, 211, 10))
+    commands = ['potential lj.txt', 'time_step 1', 'ensemble heat_ttm 300 100 10 0 1 ' + metal,
+                f'dump_xyz 6 metal.xyz group 1 1 {DUMP}', f'dump_xyz 6 {STATE} {DUMP}', 'run 6']
+    files = {'model.xyz': '\n'.join([str(len(groups)), header + ':group:I:2', *groups, '']),
+             'lj.txt': LJ, 'run.in': '\n'.join(commands) + '\n'}
+    yield Case('migration_heat_ttm', 'integrators', files, (STATE, 'metal.xyz', TTM), (2, 3, 8),
+               verify=verify_ttm_migration, limits={TTM: (2e-6, 1e-8)})
 
 
 def close(value, target, label, atol=1e-12, rtol=2e-6):

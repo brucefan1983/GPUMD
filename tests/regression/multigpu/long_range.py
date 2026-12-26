@@ -199,6 +199,7 @@ def cases(repo, p):
         slab = interfaces(p).replace('T T T', 'T T F')
         yield case(method + '_slab', model, method, xyz=slab, steps=1, dt='1e-12', counts=(2, 3),
                    spec=dict(control=base, compare_control=check_slab))
+    yield case('pppm_empty_global', xyz=interfaces(p, empty=True), counts=(2, 3, 8), per_atom=False)
     yield case('pppm_resize', steps=1, counts=(2, 3, 8), resize=True)
     yield case('pppm_vdw_deform', 'nep_vdw', 'pppm 1', counts=(2, 3), steps=3,
                actions=('deform yy 1',), per_atom=False)

@@ -400,11 +400,11 @@ class ToolTests(unittest.TestCase):
 
     def test_partition_neighborhoods(self):
         catalogue = cli.catalogue(2)
-        for name in ('molecular_chain', 'molecular_sparse', 'molecular_migration'):
+        for name in ('molecular_chain', 'molecular_sparse', 'molecular_migration', 'molecular_pppm_migration'):
             frame = cases.only_frame(self.xyz(catalogue[name].files['model.xyz']))
             cells = math.prod(math.floor(length / 3.000001) for length in checks.lattice(frame)[::4])
             self.assertEqual(cells > 1048576, name == 'molecular_sparse')
-            if name == 'molecular_migration':
+            if name.endswith('_migration'):
                 self.assertGreater(min(frame['data']['vel'][::3]) * .025 * 3, .5)
         self.assertIn('zbl 1 6', catalogue['spin_zbl'].files['nep.txt'])
 
