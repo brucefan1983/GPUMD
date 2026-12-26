@@ -28,8 +28,6 @@ public:
   {
     rc = input_.cutoff_;
     alpha_ = Molecular::prepare_charges(input_, atom);
-    if (!input_.charges_.empty())
-      pppm_ = std::make_unique<Distributed_PPPM>();
     index_.resize(atom.number_of_atoms, -1);
     mapped_.resize(
       std::max({input_.angles_.size(), input_.dihedrals_.size(), input_.impropers_.size()}), -1);
@@ -44,7 +42,7 @@ private:
   };
   MolecularInput input_;
   float alpha_;
-  std::unique_ptr<Distributed_PPPM> pppm_;
+  Distributed_PPPM pppm_;
   std::unique_ptr<Partition[]> partitions_;
   std::vector<int> index_, mapped_, ghosts_;
   void update(MultiGPU& devices, int p);
@@ -217,7 +215,7 @@ void Molecular_Partitions::update(MultiGPU& devices, int p)
 void Molecular_Partitions::compute_partitions(const Force_Batch& batch)
 {
   auto& devices = batch.devices;
-  auto& box = batch.box;
+  const bool has_charge = !input_.charges_.empty();
   if (size_t(devices.number_of_atoms()) != index_.size())
     PRINT_INPUT_ERROR("The atom count must match the fixed molecular topology.");
   if (!partitions_)
@@ -228,7 +226,7 @@ void Molecular_Partitions::compute_partitions(const Force_Batch& batch)
   for (auto local : make_atom_range(&devices)) {
     const int p = local.index;
     auto& part = devices.partition(p);
-    auto& atom = part.atom;
+    auto& atom = local.atom;
     const int n = atom.number_of_atoms;
     if (!n)
       continue;
@@ -238,7 +236,7 @@ void Molecular_Partitions::compute_partitions(const Force_Batch& batch)
     const auto domain = batch.domain(p);
     work.compute_pairs(domain, part.local_id.data(), batch.candidates(p));
     work.compute_bonded(domain);
-    if (!pppm_)
+    if (!has_charge)
       continue;
     atoms[p] = {
       n,
@@ -246,12 +244,10 @@ void Molecular_Partitions::compute_partitions(const Force_Batch& batch)
       nullptr,
       work.charge_derivative_.data(),
       nullptr,
-      atom.potential_per_atom.data(),
-      atom.force_per_atom.data(),
-      atom.virial_per_atom.data()};
+      domain.potential,
+      domain.force,
+      domain.virial};
   }
-  if (pppm_) {
-    devices.synchronize();
-    pppm_->compute(devices, box, atoms, alpha_, true, input_.pppm_spacing_, true, false);
-  }
+  if (has_charge)
+    pppm_.compute(devices, batch.box, atoms, alpha_, true, input_.pppm_spacing_, true, false);
 }
